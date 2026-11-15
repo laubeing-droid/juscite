@@ -56,6 +56,17 @@ export class OpencodeSidecar {
 
   constructor(private cfg: SidecarConfig) {}
 
+  /**
+   * BH-09 (FIX-09): lifecycle hook for dependents (OpencodeClient). Every
+   * (re)spawn draws a fresh port+password, so anything that cached the old
+   * endpoint is dead weight the moment this process exits - the handler must
+   * drop it right here, not on the next lucky call.
+   */
+  private exitHandlers = new Set<() => void>();
+  onExit(handler: () => void): void {
+    this.exitHandlers.add(handler);
+  }
+
   getState() {
     return this.state;
   }
@@ -146,6 +157,9 @@ export class OpencodeSidecar {
         this.lastError = redact(`sidecar exited code=${code} ${this.lastError.slice(-512)}`);
         this.endpoint = undefined;
       }
+      // BH-09 (FIX-09): notify dependents on EVERY exit, including superseded
+      // ones (stop()/restart()) - those also invalidate the cached endpoint.
+      for (const h of this.exitHandlers) h();
     });
 
     try {

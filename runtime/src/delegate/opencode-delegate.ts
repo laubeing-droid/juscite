@@ -124,6 +124,18 @@ export class OpenCodeDelegate implements TurnDelegate {
       live.resolve = resolve;
       live.reject = reject;
     });
+    // BH-08 (FIX-08): a sidecar death mid-turn means the terminal kernel event
+    // never arrives - awaiting `settled` alone would hang execute forever, so
+    // the finally below (live entry + onEvent handler release) never runs: one
+    // leaked handler per broken stream, and the next turn on the same session
+    // double-emits through the stale handler. Guardrail trips and interrupts
+    // abort this signal (TurnManager trip()/interruptTurn), so racing that
+    // abort releases live + handler the moment the turn is terminated.
+    const abortSettle = new Promise<void>((resolve) => {
+      const onAbortSettle = () => resolve();
+      if (input.signal.aborted) onAbortSettle();
+      else input.signal.addEventListener('abort', onAbortSettle, { once: true });
+    });
     live.settle = (err?: Error) => {
       if (live.finished) return;
       live.finished = true;
@@ -150,8 +162,14 @@ export class OpenCodeDelegate implements TurnDelegate {
       // that landed while the turn was wiring up still stops the prompt (the
       // finally below unwires the just-registered live entry)
       if (input.signal.aborted) return;
-      await this.client.sessionPromptAsync(sessionId, input.prompt, live.restrictedTools);
-      await settled;
+      // BH-08 (FIX-08): both waits race the abort - no await in here may
+      // outlive the turn's termination (a hung prompt_async on a dead sidecar
+      // must not strand the live entry any more than a missing terminal event)
+      await Promise.race([
+        this.client.sessionPromptAsync(sessionId, input.prompt, live.restrictedTools),
+        abortSettle,
+      ]);
+      await Promise.race([settled, abortSettle]);
     } finally {
       live.off();
       this.live.delete(input.turnId);

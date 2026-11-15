@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh08 — confirmed 未修缺陷复现（台账 BH-08，中）。
+ * probe-bug-bh08 — 回归守卫（原缺陷 BH-08 已修，FIX-08）。
  *
- * 缺陷：sidecar 中途死亡后终态事件永不到达 → execute 永挂（await settled 无超时）
- * → finally 永不执行 → live 条目 + client.onEvent handler 永久滞留；
+ * 原缺陷：sidecar 中途死亡后终态事件永不到达 → execute 永挂（await settled
+ * 无超时）→ finally 永不执行 → live 条目 + client.onEvent handler 永久滞留；
  * 同线程下一 turn 复用同一 sessionId，其内核事件同时命中滞留 handler ——
  * 同一条回复被两个 turnId 各发一遍（双气泡）。
- * runtime/src/delegate/opencode-delegate.ts:110-115。
+ * runtime/src/delegate/opencode-delegate.ts（execute 收口）。
  *
- * 本探针：进程内 rig（hardcap 4000ms 收敛 turn 行）+ Set 版假内核客户端
- * （真实 OpencodeClient 的 handlers 是 Set——可同时挂多个 turn 的 handler）。
- * 复现 → BUG-CONFIRMED + exit 0。修复后本探针应翻绿：trip/interrupt 后 settle execute。
+ * 修复（FIX-08）：execute 内 settled/prompt_async 均与 abortSettle 竞速 ——
+ * 护栏 trip()/interruptTurn 的 signal abort 当刻让 finally 走到，live 条目与
+ * onEvent handler 即时释放。本探针（原复现 rig 原样保留）翻转为守卫：
+ *   G1 hardcap 收敛当刻 live=0、handlers=0（不再"死一次漏一套"）；
+ *   G2 同线程下一 turn 零 stale turnId 重复发射（双气泡源消除）；
+ *   G3 下一 turn 正常收敛 completed 且结束后 live/handler 归 0（正常路径不回退）。
+ * 全过 → GUARD-PASS + exit 0；任一失败 → exit 1。
  */
 import { makeRig, sleep } from './rig.mjs';
 
@@ -32,15 +36,16 @@ try {
   rig.bus.subscribe(rig.thread.id, (ev) => seen.push({ kind: ev.kind, turnId: ev.turnId }));
 
   const t1 = rig.turns.startTurn(rig.thread.id, { prompt: 'never settles' });
-  await sleep(4800); // > hardcap: turn row converges aborted, execute stays hung
+  await sleep(4800); // > hardcap: turn row converges aborted; execute must be released WITH it
   const afterCap = {
     rowStatus: rig.store.getTurn(t1.turnId).status,
     liveEntries: rig.delegate.live.size,
     handlers: client.handlers.size,
   };
-  console.log(`afterHardcap: ${JSON.stringify(afterCap)} (turn 行已收敛，live/handler 滞留=泄漏面)`);
+  console.log(`afterHardcap: ${JSON.stringify(afterCap)} (turn 行收敛当刻 live/handler 必须已释放)`);
 
-  // second turn on the SAME thread reuses sessionId -> its events hit BOTH handlers
+  // second turn on the SAME thread reuses sessionId -> with the stale handler
+  // gone, its events must attribute to t2 ONLY (no double turnId emission)
   const t2 = rig.turns.startTurn(rig.thread.id, { prompt: 'second' });
   await sleep(150);
   client.dispatch({ type: 'message.part.updated', properties: { part: { id: 'p2', type: 'text', text: 'turn-two reply' } } });
@@ -50,17 +55,32 @@ try {
 
   const t2StartIdx = seen.findIndex((e) => e.turnId === t2.turnId);
   const staleDupes = seen.filter((e, i) => e.turnId === t1.turnId && i > t2StartIdx && e.kind !== 'turn_aborted').map((e) => e.kind);
-  console.log(`afterSecondTurn: liveEntries=${rig.delegate.live.size} handlers=${client.handlers.size} t2Status=${rig.store.getTurn(t2.turnId).status}`);
+  const afterT2 = {
+    liveEntries: rig.delegate.live.size,
+    handlers: client.handlers.size,
+    t2Status: rig.store.getTurn(t2.turnId).status,
+  };
+  console.log(`afterSecondTurn: ${JSON.stringify(afterT2)}`);
   console.log(`duplicateEventsForStaleTurn(turn1, after t2 started)=${JSON.stringify(staleDupes)}`);
 
-  const repro = afterCap.rowStatus === 'aborted' && afterCap.liveEntries >= 1 && afterCap.handlers >= 1 &&
-    staleDupes.includes('assistant_text_delta') && staleDupes.includes('item_created');
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-08]: 死 sidecar 的 live/handler 滞留 + 同线程下一 turn 事件被双 turnId 重复发射（泄漏+双气泡）');
-  } else {
-    console.log('NOT-REPRODUCED [BH-08]: execute 生命周期已随护栏收敛（可能已修复——请把断言翻转为回归守卫）');
+  const checks = [
+    ['G1', 'hardcap 收敛当刻释放：turn 行 aborted 且 live=0、handlers=0',
+      afterCap.rowStatus === 'aborted' && afterCap.liveEntries === 0 && afterCap.handlers === 0],
+    ['G2', '同线程下一 turn 零 stale turnId 重复发射（双气泡源消除）', staleDupes.length === 0],
+    ['G3', '下一 turn 正常收敛 completed 且结束后 live/handler 归 0（正常路径不回退）',
+      afterT2.t2Status === 'completed' && afterT2.liveEntries === 0 && afterT2.handlers === 0],
+  ];
+  let ok = true;
+  for (const [id, desc, pass] of checks) {
+    console.log(`${pass ? 'PASS' : 'FAIL'} [${id}] ${desc}`);
+    if (!pass) ok = false;
   }
-  process.exitCode = repro ? 0 : 2;
+  if (ok) {
+    console.log('GUARD-PASS [BH-08]: execute 生命周期随护栏/中断当刻收口（live/handler 即时释放、无 stale 重复发射）');
+  } else {
+    console.log('GUARD-FAIL [BH-08]: execute 收口回退——live/handler 滞留或 stale turn 重复发射复发');
+  }
+  process.exitCode = ok ? 0 : 1;
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
