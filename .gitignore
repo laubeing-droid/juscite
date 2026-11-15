@@ -24,3 +24,4 @@ probes/screenshots/
 .DS_Store
 Thumbs.db
 .tmp-bughunt/
+.tmp-fix11/

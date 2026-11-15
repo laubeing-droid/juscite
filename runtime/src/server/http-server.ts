@@ -9,7 +9,7 @@ import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { workspaceStatus } from './workspace.js';
-import type { RuntimeApiError, RuntimeInfoResponse } from '../contract/types.js';
+import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 
 export interface ServerConfig {
@@ -320,8 +320,27 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   // GET /v1/usage - minimal aggregate over persisted usage events (A10; the
-  // events themselves are emitted per turn since the SPEC §11 usage guardrail)
+  // events themselves are emitted per turn since the SPEC §11 usage guardrail).
+  // FIX-11 last mile: ?group_by=thread must answer the ORIGINAL wire shape
+  // {group_by, buckets[], totals} with snake_case fields (thread_id,
+  // input_tokens, ...) - the composer usage footer + Settings token-economy
+  // summary read exactly that (renderer chunk use-thread-usage-s-7Tv2Z3.js:
+  // parsed.buckets.find(thread_id|key|id|label) then input_tokens/...;
+  // aggregation semantics ported from the original buildThreadUsageResponse,
+  // juscite-Kun版/juscite/dist/services/usage-service.js:318-347). The earlier
+  // alignment-table grep missed these lazy chunks (recorded "no consumer") and
+  // the shim answered its own {threads,total} camelCase shape -> parsed.buckets
+  // undefined -> footer permanently 「暂无用量」.
   router.get('/v1/usage', (_req, m) => {
+    const groupBy = m.query.get('group_by');
+    if (groupBy && groupBy !== 'thread' && groupBy !== 'runtime') {
+      // named refusal, not silent garbage - the original 400s unknown groupings
+      // (usage.js:48-49); day/model are not in this build (no shell consumer)
+      throw new RuntimeApiError('validation_error', `unsupported usage grouping: ${groupBy}`, 400);
+    }
+    if (groupBy === 'thread') {
+      return buildThreadUsageGrouping(store.usageEvents());
+    }
     const threadId = m.query.get('threadId') ?? undefined;
     const events = store.usageEvents(threadId ?? undefined);
     const sum = (list: typeof events) => {
@@ -406,4 +425,95 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.post('/data-compliance/:action', stub501('data-compliance (spec §2 P2)'));
   router.get('/data-compliance/:action/:sub', stub501('data-compliance (spec §2 P2)'));
   router.post('/data-compliance/:action/:sub', stub501('data-compliance (spec §2 P2)'));
+}
+
+/** One usage event = one finished assistant message (delegate emits under the
+ * message.updated finish guard), so each event contributes turns:1 - same
+ * counting the original UsageCounter applies per record. */
+interface UsageBucketCounters {
+  thread_id: string;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  cache_miss_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  cost_cny: number;
+  cache_savings_usd: number;
+  cache_savings_cny: number;
+  token_economy_savings_tokens: number;
+  token_economy_savings_usd: number;
+  token_economy_savings_cny: number;
+  turns: number;
+}
+
+function emptyUsageBucket(threadId: string): UsageBucketCounters {
+  return {
+    thread_id: threadId,
+    input_tokens: 0,
+    output_tokens: 0,
+    reasoning_tokens: 0,
+    cached_tokens: 0,
+    cache_miss_tokens: 0,
+    total_tokens: 0,
+    cost_usd: 0,
+    cost_cny: 0,
+    cache_savings_usd: 0,
+    cache_savings_cny: 0,
+    token_economy_savings_tokens: 0,
+    token_economy_savings_usd: 0,
+    token_economy_savings_cny: 0,
+    turns: 0,
+  };
+}
+
+/** FIX-11: original GET /v1/usage?group_by=thread wire shape over the persisted
+ * kind='usage' events (each carries the flat tokens/cost mirror). Events carry
+ * no CNY/savings sources in this build -> those counters stay honest 0 (the
+ * renderer treats 0 as absent; cost falls back to USD*7.2 client-side). */
+function buildThreadUsageGrouping(events: { threadId: string }[]) {
+  const buckets = new Map<string, UsageBucketCounters>();
+  for (const ev of events) {
+    const bucket = buckets.get(ev.threadId) ?? emptyUsageBucket(ev.threadId);
+    const t = ((ev as { tokens?: unknown }).tokens ?? {}) as { input?: unknown; output?: unknown; reasoning?: unknown; cache?: { read?: unknown; write?: unknown } };
+    const input = Number(t.input ?? 0);
+    const output = Number(t.output ?? 0);
+    bucket.input_tokens += input;
+    bucket.output_tokens += output;
+    bucket.reasoning_tokens += Number(t.reasoning ?? 0);
+    bucket.cached_tokens += Number(t.cache?.read ?? 0);
+    bucket.cache_miss_tokens += Number(t.cache?.write ?? 0);
+    bucket.total_tokens += input + output;
+    bucket.cost_usd += Number((ev as { cost?: unknown }).cost ?? 0);
+    bucket.turns += 1;
+    buckets.set(ev.threadId, bucket);
+  }
+  // original finalizeCacheRate: events always report numeric cache read/write
+  // (hasCacheTelemetry), rate null when there was no cache traffic at all
+  const finalize = (b: UsageBucketCounters) => {
+    const cacheTotal = b.cached_tokens + b.cache_miss_tokens;
+    return { ...b, cache_hit_rate: cacheTotal > 0 ? b.cached_tokens / cacheTotal : null };
+  };
+  const finalized = [...buckets.values()]
+    .map(finalize)
+    .sort((a, b) => b.total_tokens - a.total_tokens || a.thread_id.localeCompare(b.thread_id));
+  const totals = finalized.reduce<UsageBucketCounters & { cache_hit_rate: number | null; thread_count: number }>((acc, b) => {
+    acc.input_tokens += b.input_tokens;
+    acc.output_tokens += b.output_tokens;
+    acc.reasoning_tokens += b.reasoning_tokens;
+    acc.cached_tokens += b.cached_tokens;
+    acc.cache_miss_tokens += b.cache_miss_tokens;
+    acc.total_tokens += b.total_tokens;
+    acc.cost_usd += b.cost_usd;
+    acc.cost_cny += b.cost_cny;
+    acc.cache_savings_usd += b.cache_savings_usd;
+    acc.cache_savings_cny += b.cache_savings_cny;
+    acc.token_economy_savings_tokens += b.token_economy_savings_tokens;
+    acc.token_economy_savings_usd += b.token_economy_savings_usd;
+    acc.token_economy_savings_cny += b.token_economy_savings_cny;
+    acc.turns += b.turns;
+    return acc;
+  }, { ...finalize(emptyUsageBucket('')), thread_count: finalized.length });
+  return { group_by: 'thread', buckets: finalized, totals };
 }
