@@ -11,10 +11,14 @@
  * the runtime HTTP face (GET /v1/runtime/gui-tool-context - see
  * server/gui-tools.ts for the resolution ladder).
  *
- * Tool surface (names + input schemas mirror the original six exactly):
+ * Tool surface (names + input schemas mirror the original exactly):
  *   get_goal / create_goal / update_goal   (goal trio)
  *   todo_list / todo_write                 (todo pair)
  *   create_plan                            (plan-mode file change)
+ *   search_skills / load_skill / refresh_skills / install_skill
+ *                                          (B3 skill quartet; data source =
+ *                                          read-only resources/skills tree +
+ *                                          ~/.juscite/skills user root)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -26,10 +30,11 @@
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { boundToolPayloadText } from './output-guard.js';
 import { resolveUnderRoot } from '../server/path-guard.js';
+import { SkillCatalog } from './skill-catalog.js';
 
 const RUNTIME_URL = process.env.JUSCITE_RUNTIME_URL ?? '';
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
@@ -141,14 +146,19 @@ async function userInputAsk(args: Record<string, unknown>, ctx: { threadId: stri
  * Non-asking policies answer {required:false} immediately (whitelist
  * fallback mode - SPEC §6: 未配置审批时的兜底).
  */
-async function approvalAsk(threadId: string, tool: string, args: Record<string, unknown>): Promise<{ approvalId: string; decision: string } | null> {
+async function approvalAsk(
+  threadId: string,
+  tool: string,
+  args: Record<string, unknown>,
+  toolPolicy: 'auto' | 'on-request' | 'never',
+): Promise<{ approvalId: string; decision: string } | null> {
   const res = await fetch(`${RUNTIME_URL}/v1/runtime/approvals/ask`, {
     method: 'POST',
     headers: {
       ...(RUNTIME_TOKEN ? { authorization: `Bearer ${RUNTIME_TOKEN}` } : {}),
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ threadId, tool, args }),
+    body: JSON.stringify({ threadId, tool, args, policy: toolPolicy }),
     signal: AbortSignal.timeout(APPROVAL_ASK_TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => null)) as { required?: boolean; approvalId?: string; decision?: string; message?: string } | null;
@@ -348,6 +358,104 @@ async function createPlan(args: Record<string, unknown>, ctx: { threadId: string
 }
 
 // ---------------------------------------------------------------------------
+// B3 skill quartet (original adapters/tool/builtin-skill-tools.js)
+//
+// Data source: the packaged resources/skills tree (read-only native root,
+// 93 top-level packages discovered to depth 5 exactly like the original) plus
+// ~/.juscite/skills (supplemental user root, written only by install_skill).
+// Output shapes follow the audit §B1 per-tool table field by field.
+// ---------------------------------------------------------------------------
+
+const skillCatalog = new SkillCatalog();
+
+/** search_skills: concise candidates only; the model reads one with load_skill. */
+async function searchSkills(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  await skillCatalog.ensureLoaded();
+  const query = typeof args.query === 'string' ? args.query : '';
+  const limit = typeof args.limit === 'number' ? args.limit : undefined;
+  const diagnostics = skillCatalog.diagnostics();
+  return {
+    enabled: diagnostics.enabled,
+    discoveredSkills: diagnostics.skills.length,
+    matches: skillCatalog.search({ query, limit }).map((skill) => ({
+      id: skill.id,
+      name: skill.name,
+      ...(skill.description ? { description: skill.description } : {}),
+      source: skill.source,
+      legacy: skill.legacy,
+      score: skill.score,
+      reason: skill.reason,
+      triggers: skill.triggers,
+    })),
+    validationErrors: diagnostics.validationErrors,
+  };
+}
+
+/** load_skill: exactly one skill; a miss returns suggestions (≤5), not isError. */
+async function loadSkill(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  await skillCatalog.ensureLoaded();
+  const skillId = typeof args.skill_id === 'string' ? args.skill_id.trim() : '';
+  if (!skillId) throw new ToolError('skill_id is required');
+  const skill = skillCatalog.load(skillId);
+  if (!skill) {
+    const suggestions = skillCatalog.search({ query: skillId, limit: 5 }).map((candidate) => ({ id: candidate.id, name: candidate.name }));
+    return {
+      found: false,
+      requestedSkillId: skillId,
+      message:
+        suggestions.length > 0
+          ? 'The requested skill is not installed under that exact id. Use one of the returned ids or continue without it.'
+          : 'The requested skill is not installed. Continue with the currently advertised tools instead of retrying the same id.',
+      suggestions,
+    };
+  }
+  return {
+    id: skill.id,
+    name: skill.name,
+    ...(skill.description ? { description: skill.description } : {}),
+    source: skill.source,
+    legacy: skill.legacy,
+    allowedTools: skill.allowedTools,
+    instructions: skillCatalog.instructionsOf(skill),
+  };
+}
+
+/** refresh_skills: rescan every configured root. */
+async function refreshSkills(): Promise<Record<string, unknown>> {
+  const diagnostics = await skillCatalog.refresh();
+  return {
+    refreshed: true,
+    enabled: diagnostics.enabled,
+    roots: diagnostics.roots,
+    discoveredSkills: diagnostics.skills.length,
+    skillNames: diagnostics.skills.map((skill) => skill.name),
+    validationErrors: diagnostics.validationErrors,
+  };
+}
+
+/** install_skill: copy a local skill package into ~/.juscite/skills. */
+async function installSkill(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const rawPath = typeof args.source_path === 'string' ? args.source_path.trim() : '';
+  if (!rawPath) throw new ToolError('source_path is required');
+  let installed;
+  try {
+    installed = await skillCatalog.installFromPath(resolve(rawPath), args.overwrite === true);
+  } catch (err) {
+    throw new ToolError(String((err as Error)?.message ?? err));
+  }
+  const diagnostics = skillCatalog.diagnostics();
+  return {
+    installed: true,
+    skillName: installed.skillName,
+    sourcePath: installed.sourcePath,
+    targetPath: installed.targetPath,
+    userSkillRoot: installed.userSkillRoot,
+    discoveredSkills: diagnostics.skills.length,
+    roots: diagnostics.roots,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // MCP stdio protocol (JSON-RPC 2.0, newline-delimited)
 // ---------------------------------------------------------------------------
 
@@ -355,6 +463,9 @@ interface ToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Original defineTool policy space. Drives the executor's approval ask
+   * (approval-gate.ts askToolApproval); omitted = pre-B3 on-request face. */
+  policy: 'auto' | 'on-request' | 'never';
   run: (args: Record<string, unknown>, ctx: { threadId: string; workspace?: string; mode: string }) => Promise<Record<string, unknown> | ToolResultIsError>;
 }
 
@@ -364,6 +475,7 @@ const TOOLS: ToolDef[] = [
     name: 'get_goal',
     description: 'Get the current goal for this thread, including status, budgets, usage, and remaining token budget.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'on-request',
     run: (_args, ctx) => getGoal(ctx),
   },
   {
@@ -379,6 +491,7 @@ const TOOLS: ToolDef[] = [
       required: ['objective'],
       additionalProperties: false,
     },
+    policy: 'on-request',
     run: (args, ctx) => createGoal(args, ctx),
   },
   {
@@ -393,12 +506,14 @@ const TOOLS: ToolDef[] = [
       required: ['status'],
       additionalProperties: false,
     },
+    policy: 'on-request',
     run: (args, ctx) => updateGoal(args, ctx),
   },
   {
     name: 'todo_list',
     description: 'Return the current thread todo list. Use this to inspect structured progress state.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'on-request',
     run: (_args, ctx) => todoList(ctx),
   },
   {
@@ -439,6 +554,7 @@ const TOOLS: ToolDef[] = [
       required: ['todos'],
       additionalProperties: false,
     },
+    policy: 'on-request',
     run: (args, ctx) => todoWrite(args, ctx),
   },
   {
@@ -458,6 +574,7 @@ const TOOLS: ToolDef[] = [
       required: ['markdown', 'operation'],
       additionalProperties: false,
     },
+    policy: 'on-request',
     run: (args, ctx) => createPlan(args, ctx),
   },
   // A7 用户输入追问 - same implementation under both names (original
@@ -504,6 +621,7 @@ const TOOLS: ToolDef[] = [
       },
       required: [],
     },
+    policy: 'on-request',
     run: (args, ctx) => userInputAsk(args, ctx),
   },
   {
@@ -543,7 +661,62 @@ const TOOLS: ToolDef[] = [
       },
       required: [],
     },
+    policy: 'on-request',
     run: (args, ctx) => userInputAsk(args, ctx),
+  },
+  // ---- B3 skill quartet (original builtin-skill-tools.js) ----
+  {
+    name: 'search_skills',
+    description:
+      'Search the skill catalog only after checking Juscite native tools, workflows, and packaged skills and identifying a capability gap. Native skills are preferred; user/project/plugin skills are supplemental fallbacks. Returns concise candidates only; use load_skill to read one selected skill.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Short description of the current legal or office task.' },
+        limit: { type: 'number', description: 'Maximum number of candidate skills to return. Defaults to 20, maximum 100.' },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => searchSkills(args),
+  },
+  {
+    name: 'load_skill',
+    description:
+      'Load exactly one selected skill. Prefer a Juscite-native skill; load a supplemental user/project/plugin skill only for a concrete gap the native path cannot satisfy or when the user explicitly requires that named skill.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        skill_id: { type: 'string', description: 'Exact skill id returned by search_skills.' },
+      },
+      required: ['skill_id'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => loadSkill(args),
+  },
+  {
+    name: 'refresh_skills',
+    description: 'Rescan all configured skill roots and refresh the available skills list. Use after installing or modifying skills manually.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'auto',
+    run: () => refreshSkills(),
+  },
+  {
+    name: 'install_skill',
+    description:
+      'Install a skill from a local directory into the Juscite user skills folder (~/.juscite/skills) and make it available immediately. The source directory must contain a SKILL.md or skill.json file.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source_path: { type: 'string', description: 'Absolute path to a directory containing a skill package (with SKILL.md or skill.json).' },
+        overwrite: { type: 'boolean', description: 'If true, overwrite an existing skill with the same name.' },
+      },
+      required: ['source_path'],
+      additionalProperties: false,
+    },
+    policy: 'on-request',
+    run: (args) => installSkill(args),
   },
 ];
 
@@ -590,7 +763,7 @@ async function handleRpc(msg: any): Promise<void> {
           // user-input pair is a GUI gate tool - it never enters the approval
           // gate (original policy auto + isInteractiveGuiGateTool exemption,
           // local-tool-host.js:190-196)
-          const approval = USER_INPUT_TOOL_NAMES.has(tool.name) ? null : await approvalAsk(ctx.threadId, tool.name, args);
+          const approval = USER_INPUT_TOOL_NAMES.has(tool.name) ? null : await approvalAsk(ctx.threadId, tool.name, args, tool.policy);
           if (approval !== null && approval.decision !== 'allow') {
             throw new ToolError(`tool ${tool.name} not approved (${approval.decision}) - approval ${approval.approvalId}`);
           }

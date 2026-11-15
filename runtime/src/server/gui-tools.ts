@@ -35,12 +35,30 @@ export const USER_INPUT_TOOL_NAMES = ['user_input', 'request_user_input'] as con
 export const GUI_TOOL_NAMES = [...GOAL_TOOL_NAMES, ...TODO_TOOL_NAMES, ...PLAN_TOOL_NAMES, ...USER_INPUT_TOOL_NAMES] as const;
 export type GuiToolName = (typeof GUI_TOOL_NAMES)[number];
 
-/** The kernel prefixes MCP tool ids with the server id (`<server>_<tool>`),
- * e.g. `juscite-gui_create_goal`. Strip the known prefixes; exact-name match
- * against the enumeration (audit B1 §③: 具名放行清单, not prefix guessing). */
-export function guiToolNameOf(kernelToolId: string): GuiToolName | undefined {
+/** B3 skill tools: legal-domain MCP tools that also need the per-turn thread
+ * context (approval gate attribution + workspace), even though they are not
+ * GUI tools. They ride the same exact-tool record ladder (no fallback). */
+export const SKILL_TOOL_NAMES = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'] as const;
+export type SkillToolName = (typeof SKILL_TOOL_NAMES)[number];
+
+/** Every local MCP tool that resolves a thread through the exact-tool record
+ * ladder: GUI surface + the B3 skill quartet. */
+export const MCP_CONTEXT_TOOL_NAMES = [...GUI_TOOL_NAMES, ...SKILL_TOOL_NAMES] as const;
+export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
+
+/** Strip the known own-server prefixes and match the context tool surface.
+ * Exact-name matching only (no prefix guessing): a foreign id carrying a
+ * listed name without our `juscite-gui_`/`juscite_gui_` prefix stays
+ * unresolved. */
+export function mcpContextToolNameOf(kernelToolId: string): McpContextToolName | undefined {
   const bare = kernelToolId.replace(/^juscite[-_]gui_/, '');
-  return (GUI_TOOL_NAMES as readonly string[]).includes(bare) ? (bare as GuiToolName) : undefined;
+  return (MCP_CONTEXT_TOOL_NAMES as readonly string[]).includes(bare) ? (bare as McpContextToolName) : undefined;
+}
+
+/** GUI-only view of the same resolver (goal/todo/create_plan/user_input). */
+export function guiToolNameOf(kernelToolId: string): GuiToolName | undefined {
+  const bare = mcpContextToolNameOf(kernelToolId);
+  return bare && (GUI_TOOL_NAMES as readonly string[]).includes(bare) ? (bare as GuiToolName) : undefined;
 }
 
 /** Per-tool freshness window: a record older than this is stale (the kernel
@@ -51,21 +69,24 @@ const RECORD_TTL_MS = 120_000;
 interface GuiRecord {
   threadId: string;
   sessionId: string;
-  tool: GuiToolName;
+  tool: McpContextToolName;
   at: number;
 }
 
 export class GuiToolContext {
   private records: GuiRecord[] = [];
 
-  /** Called by the delegate on every GUI tool part sighting (kernel event). */
-  record(threadId: string, sessionId: string, tool: GuiToolName): void {
+  /** Called by the delegate on every local MCP tool part sighting (kernel
+   * event). Despite the historical class name this registry covers the GUI
+   * surface AND the B3 skill quartet - both resolve through the same
+   * exact-tool record ladder. */
+  record(threadId: string, sessionId: string, tool: McpContextToolName): void {
     this.records.push({ threadId, sessionId, tool, at: Date.now() });
     if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
   }
 
   /**
-   * Resolve the thread a GUI tool call should operate on.
+   * Resolve the thread a local MCP tool call should operate on.
    *
    * B2-1/A4 线程亲和性修复 (2026-11-15): the earlier fallback ladder (any
    * fresh GUI record → most-recently-updated thread) could attribute a tool
@@ -75,7 +96,7 @@ export class GuiToolContext {
    * and the caller fails closed (mcp-server ToolError "no active thread
    * context") - a named refusal beats writing todos/goals to the wrong thread.
    */
-  resolve(tool: GuiToolName, store: Store): { threadId: string; workspace?: string; mode: string } | undefined {
+  resolve(tool: McpContextToolName, store: Store): { threadId: string; workspace?: string; mode: string } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
     const hit = fresh.at(-1);
     const thread = hit ? store.getThread(hit.threadId) : undefined;

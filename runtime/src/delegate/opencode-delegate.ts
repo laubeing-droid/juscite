@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
-import { guiToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
+import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
 import { isAllowedToolId } from '../server/tool-allowlist.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
@@ -488,12 +488,13 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
           const toolName = String(part.tool ?? state.title ?? 'tool');
           let tracked = live.toolItems.get(partId);
           if (!tracked) {
-            // A4: a GUI tool (goal/todo/create_plan) part sighting happens right
-            // before the kernel executes the MCP call - record the owning thread
-            // so the MCP server's /gui-tool-context resolution hits THIS thread
-            // (gui-tools.ts resolution ladder step 1)
-            const guiTool = guiToolNameOf(toolName);
-            if (guiTool && this.opts.guiTools) this.opts.guiTools.record(input.threadId, live.sessionId, guiTool);
+            // A4/B3: a local MCP tool (GUI goal/todo/create_plan/user_input or
+            // the skill quartet) part sighting happens right before the kernel
+            // executes the MCP call - record the owning thread so the MCP
+            // server's /gui-tool-context resolution hits THIS thread
+            // (gui-tools.ts exact-tool record ladder)
+            const contextTool = mcpContextToolNameOf(toolName);
+            if (contextTool && this.opts.guiTools) this.opts.guiTools.record(input.threadId, live.sessionId, contextTool);
             const callItem: TurnItem = {
               id: `item_${randomUUID()}`,
               turnId: input.turnId,
