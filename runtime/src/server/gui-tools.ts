@@ -41,9 +41,20 @@ export type GuiToolName = (typeof GUI_TOOL_NAMES)[number];
 export const SKILL_TOOL_NAMES = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'] as const;
 export type SkillToolName = (typeof SKILL_TOOL_NAMES)[number];
 
+/** B3-3 文书四工具: document_skill_execute needs the thread workspace, the
+ * preferences ask needs the owning thread, and request_office_fallback needs
+ * the exact (threadId, turnId) key of the eligibility registry. Same ladder. */
+export const DOC_TOOL_NAMES = [
+  'document_skill_execute',
+  'request_document_preferences',
+  'resolve_legal_document_template',
+  'request_office_fallback',
+] as const;
+export type DocToolName = (typeof DOC_TOOL_NAMES)[number];
+
 /** Every local MCP tool that resolves a thread through the exact-tool record
- * ladder: GUI surface + the B3 skill quartet. */
-export const MCP_CONTEXT_TOOL_NAMES = [...GUI_TOOL_NAMES, ...SKILL_TOOL_NAMES] as const;
+ * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet. */
+export const MCP_CONTEXT_TOOL_NAMES = [...GUI_TOOL_NAMES, ...SKILL_TOOL_NAMES, ...DOC_TOOL_NAMES] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 
 /** Strip the known own-server prefixes and match the context tool surface.
@@ -68,6 +79,9 @@ const RECORD_TTL_MS = 120_000;
 
 interface GuiRecord {
   threadId: string;
+  /** Owning turn at sighting time (request_office_fallback's scope:'turn'
+   * eligibility key; optional for callers that predate B3-3). */
+  turnId?: string;
   sessionId: string;
   tool: McpContextToolName;
   at: number;
@@ -78,10 +92,10 @@ export class GuiToolContext {
 
   /** Called by the delegate on every local MCP tool part sighting (kernel
    * event). Despite the historical class name this registry covers the GUI
-   * surface AND the B3 skill quartet - both resolve through the same
+   * surface AND the B3 skill/document quartets - both resolve through the same
    * exact-tool record ladder. */
-  record(threadId: string, sessionId: string, tool: McpContextToolName): void {
-    this.records.push({ threadId, sessionId, tool, at: Date.now() });
+  record(threadId: string, sessionId: string, tool: McpContextToolName, turnId?: string): void {
+    this.records.push({ threadId, ...(turnId ? { turnId } : {}), sessionId, tool, at: Date.now() });
     if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
   }
 
@@ -96,11 +110,11 @@ export class GuiToolContext {
    * and the caller fails closed (mcp-server ToolError "no active thread
    * context") - a named refusal beats writing todos/goals to the wrong thread.
    */
-  resolve(tool: McpContextToolName, store: Store): { threadId: string; workspace?: string; mode: string } | undefined {
+  resolve(tool: McpContextToolName, store: Store): { threadId: string; turnId?: string; workspace?: string; mode: string } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
     const hit = fresh.at(-1);
     const thread = hit ? store.getThread(hit.threadId) : undefined;
     if (!thread) return undefined;
-    return { threadId: thread.id, workspace: thread.workspace, mode: thread.mode };
+    return { threadId: thread.id, ...(hit?.turnId ? { turnId: hit.turnId } : {}), workspace: thread.workspace, mode: thread.mode };
   }
 }

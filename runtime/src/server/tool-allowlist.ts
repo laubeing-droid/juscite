@@ -90,9 +90,19 @@ export function isAllowedToolId(kernelToolId: string): boolean {
  *    on-request/suggest - original defineTool policy semantics). */
 export type ToolPolicyFace = 'denied' | 'gui-gate' | 'approval-gate' | 'whitelist-fallback';
 
-/** Original defineTool policies for the B3 skill quartet (builtin-skill-tools.js
- *  per-tool table): search/load/refresh are auto, install is on-request. */
-const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set(['search_skills', 'load_skill', 'refresh_skills']);
+/** Original defineTool policies for the B3 skill quartet + B3-3 document
+ * quartet (builtin-skill-tools.js / builtin-document-*.js per-tool tables):
+ * search/load/refresh and all four document tools are auto, install is
+ * on-request. */
+const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'search_skills',
+  'load_skill',
+  'refresh_skills',
+  'document_skill_execute',
+  'request_document_preferences',
+  'resolve_legal_document_template',
+  'request_office_fallback',
+]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {
   if (!isAllowedToolId(kernelToolId)) return 'denied';
