@@ -345,13 +345,14 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
       'bash', 'edit', 'write', 'read', 'grep', 'webfetch', 'websearch', 'task',
       'pkulaw-search', 'yuandian_search', 'qcc-legal-lookup',
       'rawcurl_govcn', 'mcp_faban_fetch', 'juscite-gui_todo_write',
+      'load_skill', 'compress_context',
     ];
     rig.turns.startTurn(rig.thread.id, { prompt: 'wl' });
     await sleep(250);
     const t = rig.calls.promptAsync[0]?.tools ?? {};
-    check('S6-1', '⑥ 白名单硬失败触发：未配置外部源（rawcurl_govcn/mcp_faban_fetch）恒 false，绝不静默放行；白名单内放行',
-      t.rawcurl_govcn === false && t.mcp_faban_fetch === false && t['pkulaw-search'] === true && t.yuandian_search === true
-      && t['qcc-legal-lookup'] === true && t['juscite-gui_todo_write'] === true && t.bash === false,
+    check('S6-1', '⑥ 白名单硬失败触发：未配置外部源（rawcurl_govcn/mcp_faban_fetch/pkulaw-* 前缀）恒 false，绝不静默放行；具名清单内放行',
+      t.rawcurl_govcn === false && t.mcp_faban_fetch === false && t['pkulaw-search'] === false && t.yuandian_search === false
+      && t['qcc-legal-lookup'] === false && t['juscite-gui_todo_write'] === true && t.load_skill === true && t.compress_context === true && t.bash === false,
       JSON.stringify(t));
   } finally {
     rig.done();
@@ -380,8 +381,8 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
     check('S6-2', '⑥ 白名单在 opencode config：危险内置工具静态 deny（bash/edit/write/apply_patch=false）',
       opencodeJson.tools?.bash === false && opencodeJson.tools?.edit === false && opencodeJson.tools?.write === false && opencodeJson.tools?.apply_patch === false,
       JSON.stringify(opencodeJson.tools));
-    check('S6-3', '⑥ 提示词层约束随 sidecar 落盘（AGENTS.md @cwd）：不可核验标注 + gov.cn 禁绕行 + 白名单工具口径',
-      agentsMd.includes('不可核验') && agentsMd.includes('gov.cn') && agentsMd.includes('pkulaw-'),
+    check('S6-3', '⑥ 提示词层约束随 sidecar 落盘（AGENTS.md @cwd）：不可核验标注 + gov.cn 禁绕行 + 具名放行清单口径（B3：前缀措辞撤）',
+      agentsMd.includes('不可核验') && agentsMd.includes('gov.cn') && agentsMd.includes('具名放行清单') && !agentsMd.includes('pkulaw-/yuandian'),
       `bytes=${agentsMd.length}`);
   } finally {
     await sidecar.stop();

@@ -15,7 +15,9 @@ import { OpenCodeDelegate } from '../delegate/opencode-delegate.js';
 import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
 import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
-import { GuiToolContext } from '../server/gui-tools.js';
+import { GuiToolContext, GUI_TOOL_NAMES } from '../server/gui-tools.js';
+import { McpFaceMonitor } from '../server/mcp-face.js';
+import { LEGAL_TOOL_NAMES } from '../server/tool-allowlist.js';
 import { ApprovalGate } from '../server/approval-gate.js';
 import { UserInputGate } from '../server/user-input-gate.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
@@ -155,6 +157,7 @@ function main(): void {
   const guiTools = new GuiToolContext();
   let delegate;
   let kernel: KernelSessionOps | undefined;
+  let mcpFace: McpFaceMonitor | undefined;
   if (delegateKind === 'opencode') {
     const sidecar = new OpencodeSidecar({
       dataDir,
@@ -172,9 +175,20 @@ function main(): void {
         approvalTimeoutMs: gateTimeoutMs,
       },
     });
+    // B3: one client instance shared by the delegate and the MCP face monitor
+    // (capabilities.mcp + GET /v1/runtime/tools read the SAME kernel the
+    // turns run on; writeConfig registers exactly this server id)
+    const client = new OpencodeClient(sidecar);
+    mcpFace = new McpFaceMonitor({
+      client,
+      configuredServerIds: ['juscite-gui'],
+      approvalPolicy: config.approvalPolicy ?? 'auto', // same default the approval ask route applies
+      legalToolNames: LEGAL_TOOL_NAMES,
+      guiToolNames: GUI_TOOL_NAMES,
+    });
     delegate = new OpenCodeDelegate(
       sidecar,
-      new OpencodeClient(sidecar),
+      client,
       {
         guiTools,
         provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
@@ -203,7 +217,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here

@@ -12,7 +12,9 @@ import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, guiToolNameOf } from './gui-tools.js';
+import { GuiToolContext, guiToolNameOf, GUI_TOOL_NAMES } from './gui-tools.js';
+import { LEGAL_TOOL_NAMES } from './tool-allowlist.js';
+import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
 import type { UserInputGate } from './user-input-gate.js';
@@ -46,6 +48,9 @@ export interface RuntimeContext {
   gate: ApprovalGate;
   /** A7: user-input gate - the POST /v1/user-inputs/{id} face parks/resolves here. */
   userInputGate: UserInputGate;
+  /** B3: kernel MCP face monitor (capabilities.mcp + /v1/runtime/tools).
+   * Absent on the stub delegate - the honest stub face applies then. */
+  mcpFace?: McpFaceMonitor;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -192,7 +197,7 @@ function handleSse(
 function registerRoutes(router: Router, ctx: RuntimeContext): void {
   const { store, bus, turns, config } = ctx;
 
-  router.get('/v1/runtime/info', () => {
+  router.get('/v1/runtime/info', async () => {
     const info: RuntimeInfoResponse = {
       host: config.host,
       port: config.port,
@@ -212,13 +217,18 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         web: { fetch: { available: false }, search: { available: false } },
         chat: { status: 'available', enabled: true },
         tools: { status: 'available', enabled: true },
+        // B3: capabilities.mcp is the REAL face (live kernel tool enumeration
+        // - server/mcp-face.ts) on the opencode delegate; the stub delegate
+        // honestly reports unavailable+disabled (probe-approvals guards that
+        // stub face). Shape mirrors the original contracts/capabilities.js
+        // mcp block (configuredServers/connectedServers/toolCount/lastError).
+        mcp: ctx.mcpFace ? await ctx.mcpFace.capability() : stubMcpFace(),
         // decision #9 (NEXT-SESSION-PROMPT): these endpoints are not in this
         // build - report honestly instead of advertising routes that 404
         skills: { status: 'unavailable', enabled: false },
         attachments: { status: 'unavailable', enabled: false },
         memory: { status: 'unavailable', enabled: false },
         knowledge: { status: 'unavailable', enabled: false },
-        mcp: { status: 'unavailable', enabled: false },
         delegation: { status: 'unavailable', enabled: false },
         review: { status: 'unavailable', enabled: false },
       },
@@ -540,7 +550,24 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/skills', stub501('skills list'));
   router.post('/v1/skills/refresh', stub501('skills refresh'));
   router.post('/v1/skills/install', stub501('skills install'));
-  router.get('/v1/runtime/tools', stub501('runtime tools diagnostics'));
+  // B3: REAL tools diagnostics (was a decision-#9 501 stub). Lists the
+  // kernel-registered tool ids with name/source/policy (named allow-list
+  // decision), the configured MCP servers, and the live mcp capability face.
+  // Under the stub delegate there is no kernel: an honest empty tool list +
+  // the stub mcp face (never a fake enumeration).
+  router.get('/v1/runtime/tools', async () =>
+    ctx.mcpFace
+      ? await ctx.mcpFace.toolsDiagnostics()
+      : {
+          delegate: 'stub' as const,
+          approvalPolicy: config.approvalPolicy,
+          enumerated: false,
+          mcp: stubMcpFace(),
+          servers: [],
+          allowList: { kind: 'named-exact' as const, legal: [...LEGAL_TOOL_NAMES], gui: [...GUI_TOOL_NAMES] },
+          tools: [],
+        },
+  );
   router.post('/v1/model/generate', stub501('model generate'));
   router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.post('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));

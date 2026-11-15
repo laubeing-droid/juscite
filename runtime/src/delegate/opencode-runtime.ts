@@ -305,8 +305,8 @@ export class OpencodeSidecar {
       [
         '# juscite runtime agent rules（SPEC §11 工具白名单硬失败 · 提示词层约束）',
         '',
-        '- 可用工具以运行时白名单为准（deny-by-default）。未配置/未放行的外部来源（如未接入的法宝 MCP）不存在可用通道：不得声称已查询；确需转述其内容时必须标注「不可核验」。',
-        '- 禁止以 bash/curl/wget/webfetch 等任何方式绕行抓取 gov.cn、flk.npc.gov.cn 等外部法源页面；法源检索只走白名单内的法律工具（pkulaw-/yuandian/qcc-legal- 前缀）。',
+        '- 可用工具以运行时白名单为准（deny-by-default，具名放行清单）。未配置/未放行的外部来源（如未接入的法宝 MCP）不存在可用通道：不得声称已查询；确需转述其内容时必须标注「不可核验」。',
+        '- 禁止以 bash/curl/wget/webfetch 等任何方式绕行抓取 gov.cn、flk.npc.gov.cn 等外部法源页面；法源检索只走白名单内的法律工具（具名放行清单：audit B1 的 11 个法律工具名 + juscite-gui 工具名，未入清单即不可用）。',
         '- 引用法条/案例一律以工具返回的摘录与来源路径为据，不得凭记忆编造条文号、案号或内容。',
         '',
       ].join('\n'),
