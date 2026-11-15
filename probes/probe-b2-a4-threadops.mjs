@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+/**
+ * probe-b2-a4-threadops — A4 会话管理五端点 + goal/todo/create_plan 三工具联动
+ * （ROADMAP B2 行 A4，验收 = ROADMAP A4 DoD：fork 产新线程历史可读 / goal+todos
+ * 状态机 / compact 真实压缩并出 compaction 事件 / resume-thread 重挂历史）。
+ *
+ * 回归守卫语义（缺陷已不在）：改动前五端点全部 501 具名 stub、GUI 工具模型
+ * 不可调用；本探针断言它们已真实在位。任一回退（501/stub/静默无效果）→ FAIL
+ * + exit 1。
+ *
+ * Phase 1（spawnRt，stub delegate，HTTP 面）：
+ *   1. fork：POST fork → 新线程 relation/forkedFrom 系列字段/todos 复制；GET
+ *      新线程 turns[].items 历史可读；父线程不受影响；404 语义
+ *   2. goal 状态机：null→create(objective)→active→paused/complete/budget；
+ *      无 goal 更新 400；DELETE cleared 幂等；goal_updated/goal_cleared 事件
+ *   3. todos 状态机：null→set→get；单 in_progress 约束 400；内容/数量校验；
+ *      id 复用；plan-source 路径校验；DELETE 幂等；todos_updated/cleared 事件
+ *   4. compact：真实压缩（replacedTokens>0、summary 含 reason+digest marker、
+ *      compaction item 落库、compaction_started/completed 事件）；空线程 noop；
+ *      404 语义
+ *   5. resume-thread：重挂历史（新线程 turns[].items 可读、message_count>0、
+ *      session_id 回显、summary 标题）；mode 覆盖；404 语义
+ *   6. GUI 三工具经 MCP local server（tools/mcp-server.js）真实可调用且效果
+ *      经端点可见：initialize/tools/list 6 工具；create_goal→GET goal 可见；
+ *      重复 create_goal isError；todo_write 降级多余 in_progress→GET todos
+ *      可见；update_goal complete；create_plan 落盘 .juscitesdd/plan/；
+ *      agent 线程 create_plan isError（Plan mode 门）
+ *
+ * Phase 2（makeRig 式进程内，真实 OpenCodeDelegate + 假内核 client）：
+ *   7. kernel 联动：fork 调 client.sessionFork 并挂新 session；compact 调
+ *      session.summarize（provider/model 实参）
+ *   8. 白名单：restrictedTools 放行 juscite-gui_* / 裸名 GUI 工具 + 法律前缀，
+ *      其余全 false
+ *   9. GUI 工具 part 事件 → GuiToolContext 记录 → resolve 命中该线程
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawnRt, waitReady, req, collectSse, cleanupRt, makeChecks, sleep, REPO_ROOT } from './rig.mjs';
+
+const PORT = 18948;
+const MCP_ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'tools', 'mcp-server.js');
+const { check, finish } = makeChecks();
+
+if (!existsSync(MCP_ENTRY)) {
+  console.error(`FAIL: ${MCP_ENTRY} not found; build first`);
+  process.exit(1);
+}
+
+// ===========================================================================
+// Phase 1 — spawned runtime, HTTP face (stub delegate: kernel hooks absent,
+// endpoints must still fully work - API-only tier)
+// ===========================================================================
+const rt = spawnRt({ port: PORT });
+try {
+  const ready = await waitReady(rt);
+  check('A4-BOOT', 'runtime ready', Boolean(ready), rt.stderr.slice(-200));
+
+  const waitTurnDone = async (tid, turnId, ms = 8000) => {
+    const t0 = Date.now();
+    for (;;) {
+      const r = await req(rt, `/v1/threads/${tid}/turns/${turnId}`);
+      if (r.json?.status && r.json.status !== 'running' && r.json.status !== 'queued') return r.json.status;
+      if (Date.now() - t0 > ms) return `timeout:${r.json?.status}`;
+      await sleep(150);
+    }
+  };
+  const runTurn = async (tid, prompt) => {
+    const r = await req(rt, `/v1/threads/${tid}/turns`, { method: 'POST', body: { prompt } });
+    if (r.status !== 200) throw new Error(`turn start ${r.status}: ${r.text.slice(0, 200)}`);
+    await waitTurnDone(tid, r.json.turnId);
+    return r.json;
+  };
+
+  // ---- 1. fork ----
+  {
+    const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'fork 源' } });
+    const tid = th.json.id;
+    await runTurn(tid, '第一条消息');
+    await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ content: '待办甲', status: 'pending' }] } });
+    // goal must NOT ride along on fork (original copies todos only)
+    await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { objective: '不该被 fork 带走' } });
+
+    const fk = await req(rt, `/v1/threads/${tid}/fork`, { method: 'POST', body: {} });
+    check('FORK-1', 'POST fork → 200 新线程', fk.status === 200 && typeof fk.json?.id === 'string' && fk.json.id !== tid, `${fk.status} ${fk.text.slice(0, 120)}`);
+    check('FORK-2', 'fork 血缘字段（relation/forkedFrom 系列/forkedAt/计数）', fk.json.relation === 'fork' && fk.json.forkedFromThreadId === tid && fk.json.forkedFromTitle === 'fork 源' && typeof fk.json.forkedAt === 'string' && fk.json.forkedFromTurnCount === 1 && fk.json.forkedFromMessageCount === 1, JSON.stringify({ relation: fk.json.relation, from: fk.json.forkedFromThreadId, turns: fk.json.forkedFromTurnCount, msgs: fk.json.forkedFromMessageCount }));
+    check('FORK-3', 'fork 标题默认 "<parent> fork"', fk.json.title === 'fork 源 fork', fk.json.title);
+    check('FORK-4', 'fork 响应携带 turns[] 历史（含 user_message+assistant_text）', Array.isArray(fk.json.turns) && fk.json.turns.length === 1 && fk.json.turns[0].items.some((i) => i.kind === 'user_message') && fk.json.turns[0].items.some((i) => i.kind === 'assistant_text'), JSON.stringify((fk.json.turns ?? []).map((t) => t.items.map((i) => i.kind))));
+    check('FORK-5', 'todos 随 fork 复制（goal 不复制——源线程有 goal）', fk.json.todos?.items?.length === 1 && fk.json.todos.items[0].content === '待办甲' && fk.json.goal === undefined, JSON.stringify({ todos: fk.json.todos?.items?.length, goal: fk.json.goal }));
+    const detail = await req(rt, `/v1/threads/${fk.json.id}`);
+    check('FORK-6', 'GET 新线程历史可读（turns[].items 完整）', detail.status === 200 && detail.json.turns?.length === 1 && detail.json.turns[0].items.length >= 2 && detail.json.relation === 'fork', `${detail.status} turns=${detail.json.turns?.length}`);
+    const parent = await req(rt, `/v1/threads/${tid}`);
+    check('FORK-7', '父线程不受影响（无 relation、turns 原样）', parent.status === 200 && parent.json.relation === undefined && parent.json.turns.length === 1, JSON.stringify({ relation: parent.json.relation, turns: parent.json.turns.length }));
+    const ghost = await req(rt, '/v1/threads/thread_none/fork', { method: 'POST', body: {} });
+    check('FORK-8', 'fork 未知线程 → 404 not_found', ghost.status === 404 && ghost.json?.code === 'not_found', `${ghost.status} ${ghost.json?.code}`);
+  }
+
+  // ---- 2. goal 状态机 ----
+  {
+    const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'goal 线程' } });
+    const tid = th.json.id;
+    const g0 = await req(rt, `/v1/threads/${tid}/goal`);
+    check('GOAL-1', 'GET goal 初始 {goal:null}', g0.status === 200 && g0.json.goal === null, g0.text.slice(0, 120));
+    const noGoal = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { status: 'active' } });
+    check('GOAL-2', '无 goal 时仅改状态 → 400 validation_error（no goal exists）', noGoal.status === 400 && noGoal.json?.code === 'validation_error' && /no goal exists/i.test(String(noGoal.json?.message)), `${noGoal.status} ${noGoal.json?.message}`);
+    const mk = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { objective: '  完成合同审查  ', tokenBudget: 5000 } });
+    check('GOAL-3', 'create（objective+budget）→ active + trim + budget', mk.status === 200 && mk.json.goal.status === 'active' && mk.json.goal.objective === '完成合同审查' && mk.json.goal.tokenBudget === 5000 && mk.json.goal.tokensUsed === 0, mk.text.slice(0, 200));
+    const g1 = await req(rt, `/v1/threads/${tid}/goal`);
+    check('GOAL-4', 'GET goal 回读一致', g1.json.goal?.objective === '完成合同审查' && g1.json.goal?.status === 'active', g1.text.slice(0, 120));
+    const threadDetail = await req(rt, `/v1/threads/${tid}`);
+    check('GOAL-5', '线程详情携带 goal（渲染端 threadFromCore 读点）', threadDetail.json.goal?.objective === '完成合同审查', JSON.stringify(threadDetail.json.goal ?? null));
+    const badStatus = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { status: 'bogus' } });
+    const badBudget = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { tokenBudget: -5 } });
+    check('GOAL-6', '非法 status/budget → 400', badStatus.status === 400 && badBudget.status === 400, `${badStatus.status}/${badBudget.status}`);
+    const pause = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { status: 'paused' } });
+    const complete = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { status: 'complete' } });
+    check('GOAL-7', '状态机迁移 active→paused→complete', pause.json.goal?.status === 'paused' && complete.json.goal?.status === 'complete', `${pause.json.goal?.status}->${complete.json.goal?.status}`);
+    const budgetNull = await req(rt, `/v1/threads/${tid}/goal`, { method: 'POST', body: { tokenBudget: null } });
+    check('GOAL-8', 'tokenBudget:null 清除预算（objective 保留）', budgetNull.json.goal?.tokenBudget === undefined && budgetNull.json.goal?.objective === '完成合同审查', JSON.stringify(budgetNull.json.goal ?? null));
+    const del1 = await req(rt, `/v1/threads/${tid}/goal`, { method: 'DELETE' });
+    const del2 = await req(rt, `/v1/threads/${tid}/goal`, { method: 'DELETE' });
+    const g2 = await req(rt, `/v1/threads/${tid}/goal`);
+    check('GOAL-9', 'DELETE cleared:true → 幂等 false → goal:null', del1.json.cleared === true && del2.json.cleared === false && g2.json.goal === null, `${del1.json.cleared}/${del2.json.cleared}`);
+    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'goal_cleared'), 5000);
+    const kinds = frames.map((f) => f.kind);
+    check('GOAL-10', '事件流 goal_updated×N + goal_cleared（事件携带 goal/cleared 字段）', kinds.filter((k) => k === 'goal_updated').length >= 4 && kinds.includes('goal_cleared') && frames.find((f) => f.kind === 'goal_updated')?.data?.goal?.objective === '完成合同审查', kinds.join(','));
+    const ghost = await req(rt, '/v1/threads/thread_none/goal');
+    check('GOAL-11', 'goal 未知线程 → 404', ghost.status === 404, String(ghost.status));
+  }
+
+  // ---- 3. todos 状态机 ----
+  {
+    const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'todos 线程' } });
+    const tid = th.json.id;
+    const t0 = await req(rt, `/v1/threads/${tid}/todos`);
+    check('TODO-1', 'GET todos 初始 {todos:null}', t0.status === 200 && t0.json.todos === null, t0.text.slice(0, 120));
+    const set1 = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ content: '步骤一', status: 'completed' }, { content: '步骤二', status: 'in_progress' }] } });
+    check('TODO-2', 'set 两项 → id 生成 + threadId + updatedAt', set1.status === 200 && set1.json.todos.items.length === 2 && set1.json.todos.items.every((i) => typeof i.id === 'string' && i.id) && set1.json.todos.threadId === tid, set1.text.slice(0, 200));
+    const firstId = set1.json.todos.items[0].id;
+    const back = await req(rt, `/v1/threads/${tid}/todos`);
+    check('TODO-3', 'GET 回读一致；线程详情携带 todos', back.json.todos?.items?.length === 2 && (await req(rt, `/v1/threads/${tid}`)).json.todos?.items?.length === 2, back.text.slice(0, 120));
+    const twoActive = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'in_progress' }] } });
+    check('TODO-4', '两个 in_progress → 400 validation_error', twoActive.status === 400 && twoActive.json?.code === 'validation_error' && /in_progress/i.test(String(twoActive.json?.message)), `${twoActive.status} ${twoActive.json?.message}`);
+    const empty = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ content: '   ', status: 'pending' }] } });
+    check('TODO-5', '空白 content → 400', empty.status === 400, String(empty.status));
+    const over = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: Array.from({ length: 201 }, (_, i) => ({ content: `t${i}`, status: 'pending' })) } });
+    check('TODO-6', '>200 项 → 400', over.status === 400, String(over.status));
+    const reuse = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ id: firstId, content: '步骤一（改）', status: 'pending' }, { content: '步骤二', status: 'pending' }] } });
+    check('TODO-7', '带 id 复用：同 id 更新（content/status 变更）', reuse.json.todos?.items?.some((i) => i.id === firstId && i.content === '步骤一（改）' && i.status === 'pending'), reuse.text.slice(0, 200));
+    const badSource = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ content: 'p', status: 'pending', source: { kind: 'plan', planId: 'p1', relativePath: 'evil/out.md', ordinal: 0, contentHash: 'h' } }] } });
+    const goodSource = await req(rt, `/v1/threads/${tid}/todos`, { method: 'POST', body: { todos: [{ content: 'p', status: 'pending', source: { kind: 'plan', planId: 'p1', relativePath: '.juscitesdd/plan/feat.md', ordinal: 0, contentHash: 'h' } }] } });
+    check('TODO-8', 'plan-source 路径校验：越界 400 / .juscitesdd/plan 直下 .md 放行', badSource.status === 400 && goodSource.status === 200 && goodSource.json.todos.items[0].source?.planId === 'p1', `${badSource.status}/${goodSource.status}`);
+    const del1 = await req(rt, `/v1/threads/${tid}/todos`, { method: 'DELETE' });
+    const del2 = await req(rt, `/v1/threads/${tid}/todos`, { method: 'DELETE' });
+    check('TODO-9', 'DELETE cleared:true → 幂等 false → todos:null', del1.json.cleared === true && del2.json.cleared === false && (await req(rt, `/v1/threads/${tid}/todos`)).json.todos === null, `${del1.json.cleared}/${del2.json.cleared}`);
+    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'todos_cleared'), 5000);
+    const kinds = frames.map((f) => f.kind);
+    check('TODO-10', '事件流 todos_updated×N + todos_cleared（事件携带 todos/cleared）', kinds.filter((k) => k === 'todos_updated').length >= 3 && kinds.includes('todos_cleared') && frames.find((f) => f.kind === 'todos_updated')?.data?.todos?.threadId === tid, kinds.join(','));
+  }
+
+  // ---- 4. compact ----
+  {
+    const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'compact 线程' } });
+    const tid = th.json.id;
+    await runTurn(tid, '第一轮：合同主体条款审查');
+    await runTurn(tid, '第二轮：违约责任条款审查');
+    const cp = await req(rt, `/v1/threads/${tid}/compact`, { method: 'POST', body: { reason: '探针压缩' } });
+    check('CMP-1', 'POST compact → 200 CompactResponse 形状', cp.status === 200 && cp.json.threadId === tid && typeof cp.json.replacedTokens === 'number' && Array.isArray(cp.json.pinnedConstraints) && typeof cp.json.summary === 'string', cp.text.slice(0, 200));
+    check('CMP-2', '真实压缩：replacedTokens>0、summary 含 reason 与真实内容', cp.json.replacedTokens > 0 && cp.json.summary.includes('Reason: 探针压缩') && cp.json.summary.includes('User: 第一轮') && cp.json.summary.includes('digest marker: <juscite:tool_digest'), `tokens=${cp.json.replacedTokens} len=${cp.json.summary.length}`);
+    check('CMP-3', 'digest 链：sourceDigest(16 hex)+digestMarker+sourceItemIds', /^[0-9a-f]{16}$/.test(String(cp.json.sourceDigest)) && String(cp.json.digestMarker).includes('sha256=') && Array.isArray(cp.json.sourceItemIds) && cp.json.sourceItemIds.length >= 1, JSON.stringify({ d: cp.json.sourceDigest, n: cp.json.sourceItemIds?.length }));
+    const detail = await req(rt, `/v1/threads/${tid}`);
+    const compItems = (detail.json.turns ?? []).flatMap((t) => t.items).filter((i) => i.kind === 'compaction');
+    check('CMP-4', 'compaction item 落库（turns[].items 可见，summary/replacedTokens 完整）', compItems.length === 1 && compItems[0].replacedTokens === cp.json.replacedTokens && compItems[0].summary === cp.json.summary, `items=${compItems.length}`);
+    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'compaction_completed'), 5000);
+    const kinds = frames.map((f) => f.kind);
+    const completed = frames.find((f) => f.kind === 'compaction_completed');
+    check('CMP-5', 'compaction 事件：started + completed（completed 带 replacedTokens/summary）', kinds.includes('compaction_started') && kinds.includes('compaction_completed') && completed?.data?.replacedTokens === cp.json.replacedTokens && typeof completed?.data?.summary === 'string', kinds.join(','));
+    const emptyTh = await req(rt, '/v1/threads', { method: 'POST', body: { title: '空 compact' } });
+    const cp0 = await req(rt, `/v1/threads/${emptyTh.json.id}/compact`, { method: 'POST', body: {} });
+    check('CMP-6', '空线程 compact → noop（replacedTokens=0、no compaction needed）', cp0.status === 200 && cp0.json.replacedTokens === 0 && /no compaction needed/.test(cp0.json.summary), cp0.text.slice(0, 120));
+    const ghost = await req(rt, '/v1/threads/thread_none/compact', { method: 'POST', body: {} });
+    check('CMP-7', 'compact 未知线程 → 404', ghost.status === 404, String(ghost.status));
+  }
+
+  // ---- 5. resume-thread ----
+  {
+    const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'resume 源' } });
+    const tid = th.json.id;
+    await runTurn(tid, '历史消息甲');
+    const rs = await req(rt, `/v1/sessions/${tid}/resume-thread`, { method: 'POST', body: { mode: 'plan' } });
+    check('RSM-1', 'POST resume-thread → 200 {thread_id,session_id,message_count,summary}', rs.status === 200 && typeof rs.json.thread_id === 'string' && rs.json.thread_id !== tid && rs.json.session_id === tid && rs.json.message_count >= 2 && rs.json.summary === 'resume 源 resumed', rs.text.slice(0, 200));
+    const detail = await req(rt, `/v1/threads/${rs.json.thread_id}`);
+    const items = (detail.json.turns ?? []).flatMap((t) => t.items);
+    check('RSM-2', '重挂历史：新线程 turns[].items 可读（user_message+assistant_text）+ mode 覆盖生效', detail.status === 200 && items.some((i) => i.kind === 'user_message' && i.text === '历史消息甲') && items.some((i) => i.kind === 'assistant_text') && detail.json.mode === 'plan', `${detail.status} mode=${detail.json.mode} items=${items.length}`);
+    check('RSM-3', 'resume 血缘：forkedFromThreadId 指向源线程，relation 默认 primary（原版 createThreadRecord 语义）', detail.json.forkedFromThreadId === tid && detail.json.relation === 'primary', JSON.stringify({ from: detail.json.forkedFromThreadId, relation: detail.json.relation }));
+    const ghost = await req(rt, '/v1/sessions/ses_none/resume-thread', { method: 'POST', body: {} });
+    check('RSM-4', '未知 session → 404 not_found', ghost.status === 404 && ghost.json?.code === 'not_found', `${ghost.status} ${ghost.json?.code}`);
+  }
+
+  // ---- 6. GUI 三工具经 MCP local server 真实可调用 ----
+  {
+    const wsDir = mkdtempSync(join(tmpdir(), 'juscite-a4-planws-'));
+    // create the PLAN thread first so the agent thread is the most recently
+    // updated one - gui-context fallback resolution picks the latest thread
+    const thP = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'MCP plan 线程', mode: 'plan', workspace: wsDir } });
+    const tidP = thP.json.id;
+    const thA = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'MCP agent 线程' } });
+    const tidA = thA.json.id;
+
+    const mcp = spawn(process.execPath, [MCP_ENTRY], {
+      env: { ...process.env, JUSCITE_RUNTIME_URL: rt.base, JUSCITE_RUNTIME_TOKEN: rt.token },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let mcpErr = '';
+    mcp.stderr.on('data', (d) => (mcpErr += String(d)));
+    const pending = new Map();
+    let nextId = 1;
+    let buf = '';
+    mcp.stdout.on('data', (d) => {
+      buf += String(d);
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.id !== undefined && pending.has(msg.id)) {
+            pending.get(msg.id)(msg);
+            pending.delete(msg.id);
+          }
+        } catch { /* skip */ }
+      }
+    });
+    const rpc = (method, params) =>
+      new Promise((resolve) => {
+        const id = nextId++;
+        pending.set(id, resolve);
+        mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      });
+    const notify = (method, params) => mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
+    const callTool = async (name, args) => {
+      const res = await rpc('tools/call', { name, arguments: args });
+      const text = res.result?.content?.[0]?.text;
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch { /* keep raw */ }
+      return { isError: res.result?.isError === true, parsed, raw: text };
+    };
+
+    try {
+      const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'probe', version: '0' } });
+      notify('notifications/initialized', {});
+      check('MCP-1', 'MCP initialize → serverInfo juscite-gui + tools 能力', init.result?.serverInfo?.name === 'juscite-gui' && init.result?.capabilities?.tools !== undefined, JSON.stringify(init.result?.serverInfo ?? init.error));
+      const list = await rpc('tools/list', {});
+      const names = (list.result?.tools ?? []).map((t) => t.name).sort();
+      check('MCP-2', 'tools/list → 六工具（goal 三 + todo 二 + create_plan）', JSON.stringify(names) === JSON.stringify(['create_goal', 'create_plan', 'get_goal', 'todo_list', 'todo_write', 'update_goal']), names.join(','));
+
+      // context resolution: no gui part recorded yet (stub delegate) → fallback
+      // = most recently updated thread = tidA (created last among goal-ops threads)
+      const g0 = await callTool('get_goal', {});
+      check('MCP-3', 'get_goal 空目标 → {goal:null,remainingTokens:null}（上下文解析到 tidA）', g0.parsed?.goal === null && g0.parsed?.remainingTokens === null && !g0.isError, g0.raw?.slice(0, 120));
+      const mk = await callTool('create_goal', { objective: '经 MCP 设立的目标', token_budget: 8000 });
+      check('MCP-4', 'create_goal → active + remainingTokens 预算', mk.parsed?.goal?.status === 'active' && mk.parsed?.remainingTokens === 8000, mk.raw?.slice(0, 160));
+      const viaApi = await req(rt, `/v1/threads/${tidA}/goal`);
+      check('MCP-5', '效果经端点可见：GET goal 读到 MCP 写入的目标', viaApi.json.goal?.objective === '经 MCP 设立的目标' && viaApi.json.goal.tokenBudget === 8000, viaApi.text.slice(0, 160));
+      const dup = await callTool('create_goal', { objective: '再来一个' });
+      check('MCP-6', '重复 create_goal → isError（已存在目标）', dup.isError && /already has a goal/.test(String(dup.parsed?.error)), String(dup.parsed?.error).slice(0, 120));
+      const tw = await callTool('todo_write', { todos: [
+        { content: 'MCP 甲', status: 'in_progress' },
+        { content: 'MCP 乙', status: 'in_progress' },
+        { content: 'MCP 丙', status: 'pending' },
+      ] });
+      const todosApi = await req(rt, `/v1/threads/${tidA}/todos`);
+      const inProg = todosApi.json.todos.items.filter((i) => i.status === 'in_progress');
+      check('MCP-7', 'todo_write → 端点可见 + 多余 in_progress 降级为 pending', tw.parsed?.todos?.items?.length === 3 && todosApi.json.todos.items.length === 3 && inProg.length === 1 && inProg[0].content === 'MCP 甲', JSON.stringify(todosApi.json.todos.items.map((i) => `${i.content}:${i.status}`)));
+      const tl = await callTool('todo_list', {});
+      check('MCP-8', 'todo_list 回读三条', tl.parsed?.todos?.items?.length === 3, String(tl.parsed?.todos?.items?.length));
+      const up = await callTool('update_goal', { status: 'complete' });
+      check('MCP-9', 'update_goal → complete + completionBudgetReport', up.parsed?.goal?.status === 'complete' && typeof up.parsed?.completionBudgetReport === 'string', up.raw?.slice(0, 160));
+      const goalAfter = await req(rt, `/v1/threads/${tidA}/goal`);
+      check('MCP-10', 'update_goal 效果经端点可见', goalAfter.json.goal?.status === 'complete', goalAfter.text.slice(0, 120));
+
+      // create_plan: bump tidP updated_at so fallback resolution picks the plan thread
+      await req(rt, `/v1/threads/${tidP}`, { method: 'PATCH', body: { title: 'MCP plan 线程（激活）' } });
+      await sleep(10);
+      const plan = await callTool('create_plan', { markdown: '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条', operation: 'draft', title: '探针计划 Feature', source_request: '做一个探针计划' });
+      check('MCP-11', 'create_plan（plan 线程）→ 结构化输出（relative_path/hash/bytes）', !plan.isError && plan.parsed?.relative_path?.startsWith('.juscitesdd/plan/') && /^[0-9a-f]{16}$/.test(String(plan.parsed?.content_hash)) && plan.parsed?.byte_size > 0, plan.raw?.slice(0, 200));
+      const planFile = join(wsDir, String(plan.parsed?.relative_path ?? '_'));
+      const planOk = existsSync(planFile) && readFileSync(planFile, 'utf8') === '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条';
+      check('MCP-12', '计划落盘 <workspace>/.juscitesdd/plan/*.md 且内容逐字一致', planOk, planFile);
+      const planAgain = await callTool('create_plan', { markdown: '# 第二版', operation: 'refine', title: '探针计划 Feature' });
+      check('MCP-13', '二次 create_plan 不撞名（-2 后缀新文件）', planAgain.parsed?.relative_path !== plan.parsed?.relative_path && existsSync(join(wsDir, String(planAgain.parsed?.relative_path))), `${plan.parsed?.relative_path} vs ${planAgain.parsed?.relative_path}`);
+      // agent-mode thread must refuse: bump tidA back to most-recent
+      await req(rt, `/v1/threads/${tidA}`, { method: 'PATCH', body: { title: 'MCP agent 线程（回切）' } });
+      await sleep(10);
+      const planDeny = await callTool('create_plan', { markdown: '# 不该写', operation: 'draft' });
+      check('MCP-14', 'agent 线程 create_plan → isError（Plan mode 门）', planDeny.isError && /Plan mode/.test(String(planDeny.parsed?.error)), String(planDeny.parsed?.error).slice(0, 120));
+    } finally {
+      mcp.kill('SIGKILL');
+      try { rmSync(wsDir, { recursive: true, force: true }); } catch { /* Windows handle lag */ }
+    }
+  }
+} finally {
+  cleanupRt(rt);
+}
+
+// ===========================================================================
+// Phase 2 — in-process: real OpenCodeDelegate + fake kernel client
+// ===========================================================================
+{
+  const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
+  const { openStore } = await imp('store/db.js');
+  const { EventBus } = await imp('server/events.js');
+  const { TurnManager } = await imp('delegate/turn-manager.js');
+  const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+  const { forkThread, compactThread } = await imp('server/thread-ops.js');
+  const { GuiToolContext, guiToolNameOf } = await imp('server/gui-tools.js');
+
+  const dataDir = mkdtempSync(join(tmpdir(), 'juscite-a4-rig-'));
+  const store = openStore(dataDir);
+  const bus = new EventBus(store);
+  const kernel = { forked: [], summarized: [] };
+  let handler = null;
+  const promptCalls = [];
+  const fakeClient = {
+    ensurePump: async () => {},
+    onEvent: (h) => { handler = h; return () => { handler = null; }; },
+    sessionCreate: async () => 'ses_orig_2',
+    sessionPromptAsync: async (sessionId, text, tools) => { promptCalls.push({ sessionId, text, tools }); },
+    sessionAbort: async () => {},
+    toolIds: async () => ['bash', 'edit', 'write', 'pkulaw-search', 'yuandian_lookup', 'juscite-gui_create_goal', 'create_goal', 'todo_write', 'juscite-gui_create_plan', 'webfetch'],
+    health: async () => ({ healthy: true }),
+    providers: async () => ({}),
+    sessionFork: async (id) => { kernel.forked.push(id); return 'ses_forked_9'; },
+    sessionSummarize: async (id, providerID, modelID) => { kernel.summarized.push({ id, providerID, modelID }); return true; },
+  };
+  const sidecar = { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }) };
+  const gui = new GuiToolContext();
+  const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools: gui, provider: { id: 'glm-coding-plan', model: 'glm-5.3-flash' } }, store);
+  const turns = new TurnManager(store, bus, delegate);
+
+  // kernel continuation: fork + compact
+  store.createThread({ id: 'thread_k', title: 'k', status: 'idle', mode: 'agent' });
+  store.setThreadSession('thread_k', 'ses_orig');
+  const turnK = store.createTurn({ id: 'turn_k1', thread_id: 'thread_k', status: 'completed' });
+  store.createItem({ id: 'item_k1', turnId: 'turn_k1', threadId: 'thread_k', role: 'user', status: 'completed', createdAt: new Date().toISOString(), kind: 'user_message', text: '内核联动消息' });
+  store.createItem({ id: 'item_k2', turnId: 'turn_k1', threadId: 'thread_k', role: 'assistant', status: 'completed', createdAt: new Date().toISOString(), kind: 'assistant_text', text: '内核联动的较长回复内容，用于让 compact 有真实的可折叠历史。' });
+  const forked = await forkThread(store, bus, delegate, 'thread_k', {}, 'glm-5.3-flash');
+  check('KRN-1', 'fork 调 kernel session.fork 且新线程挂新 session', kernel.forked.length === 1 && kernel.forked[0] === 'ses_orig' && store.getThread(forked.id)?.opencode_session === 'ses_forked_9', JSON.stringify({ forked: kernel.forked, sess: store.getThread(forked.id)?.opencode_session }));
+  const cp = await compactThread(store, bus, delegate, 'thread_k', { reason: 'krn' });
+  check('KRN-2', 'compact 调 kernel session.summarize（provider/model 实参）+ API 压缩并行', kernel.summarized.length === 1 && kernel.summarized[0].id === 'ses_orig' && kernel.summarized[0].providerID === 'glm-coding-plan' && kernel.summarized[0].modelID === 'glm-5.3-flash' && cp.replacedTokens > 0, JSON.stringify(kernel.summarized));
+
+  // whitelist + gui record through a real TurnManager round
+  const t2 = turns.startTurn('thread_k', { prompt: '白名单轮' });
+  await sleep(120); // delegate wires session + prompt_async
+  handler?.({ type: 'message.part.updated', properties: { part: { id: 'p_tool', type: 'tool', tool: 'juscite-gui_create_goal', state: { status: 'running', input: { objective: 'x' } } } } });
+  handler?.({ type: 'message.updated', properties: { info: { role: 'assistant', id: 'm1', finish: 'stop' } } });
+  handler?.({ type: 'session.idle', properties: {} });
+  await sleep(150);
+  const tools = promptCalls[0]?.tools ?? {};
+  check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与法律前缀放行，其余全 false', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['pkulaw-search'] === true && tools['yuandian_lookup'] === true && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
+  const resolved = gui.resolve('create_goal', store);
+  check('KRN-4', 'GUI tool part 事件 → 上下文记录 → resolve 命中该线程', resolved?.threadId === 'thread_k', JSON.stringify(resolved));
+  check('KRN-5', 'guiToolNameOf：前缀剥离 + 非法名拒绝', guiToolNameOf('juscite-gui_todo_write') === 'todo_write' && guiToolNameOf('create_plan') === 'create_plan' && guiToolNameOf('bash') === undefined, JSON.stringify([guiToolNameOf('juscite-gui_todo_write'), guiToolNameOf('create_plan'), guiToolNameOf('bash')]));
+
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle; disposable */ }
+}
+
+const code = finish('probe-b2-a4-threadops');
+process.exit(code);

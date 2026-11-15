@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import type {
   ContractThread,
   RuntimeEvent,
+  ThreadGoal,
   ThreadRecord,
+  ThreadTodoList,
   TurnItem,
   TurnRecord,
 } from '../contract/types.js';
@@ -18,6 +20,13 @@ export interface Store {
   listThreads(limit?: number): ThreadRecord[];
   updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model'>>): ThreadRecord | undefined;
   deleteThread(id: string): void;
+  /** A4 goal/todos columns (raw JSON strings; null clears). Touches updated_at. */
+  updateThreadGoal(id: string, goalJson: string | null): void;
+  updateThreadTodos(id: string, todosJson: string | null): void;
+  /** A4 resume-thread: thread owning a kernel session id (else undefined). */
+  findThreadBySession(sessionId: string): ThreadRecord | undefined;
+  /** A4 compact: all items of a thread, oldest turn first, in-turn order. */
+  listItemsOfThread(threadId: string): TurnItem[];
 
   createTurn(t: Omit<TurnRecord, 'created_at' | 'updated_at'>): TurnRecord;
   getTurn(id: string): TurnRecord | undefined;
@@ -51,8 +60,14 @@ export interface Store {
   setThreadSession(threadId: string, sessionId: string): void;
 }
 
-/** Wire shape for a thread row (renderer contract, camelCase ISO timestamps). */
+/** Wire shape for a thread row (renderer contract, camelCase ISO timestamps).
+ * A4: goal/todos JSON columns hydrate onto the wire object (the renderer reads
+ * thread.goal/thread.todos directly - AppShell threadFromCore); fork lineage
+ * columns ride along the same way. Corrupt JSON degrades to absent - the events
+ * ledger stays the source of truth (BH-10 precedent: outside writers). */
 export function toContractThread(t: ThreadRecord): ContractThread {
+  const goal = parseJsonColumn<ThreadGoal>(t.goal, 'goal');
+  const todos = parseJsonColumn<ThreadTodoList>(t.todos, 'todos');
   return {
     id: t.id,
     title: t.title,
@@ -60,9 +75,28 @@ export function toContractThread(t: ThreadRecord): ContractThread {
     mode: t.mode,
     ...(t.workspace ? { workspace: t.workspace } : {}),
     ...(t.model ? { model: t.model } : {}),
+    ...(t.relation === 'fork' || t.relation === 'side' || t.relation === 'primary' ? { relation: t.relation } : {}),
+    ...(t.parent_thread_id ? { parentThreadId: t.parent_thread_id } : {}),
+    ...(t.forked_from_thread_id ? { forkedFromThreadId: t.forked_from_thread_id } : {}),
+    ...(t.forked_from_title ? { forkedFromTitle: t.forked_from_title } : {}),
+    ...(t.forked_at ? { forkedAt: t.forked_at } : {}),
+    ...(typeof t.forked_from_message_count === 'number' ? { forkedFromMessageCount: t.forked_from_message_count } : {}),
+    ...(typeof t.forked_from_turn_count === 'number' ? { forkedFromTurnCount: t.forked_from_turn_count } : {}),
+    ...(goal ? { goal } : {}),
+    ...(todos ? { todos } : {}),
     createdAt: new Date(t.created_at).toISOString(),
     updatedAt: new Date(t.updated_at).toISOString(),
   };
+}
+
+function parseJsonColumn<T>(raw: string | null | undefined, what: string): T | undefined {
+  if (raw === null || raw === undefined || raw === '') return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    process.stderr.write(`[juscite] store: unparseable ${what} column skipped (corrupt payload)\n`);
+    return undefined;
+  }
 }
 
 /**
@@ -98,6 +132,15 @@ CREATE TABLE IF NOT EXISTS threads (
   workspace TEXT,
   model TEXT,
   opencode_session TEXT,
+  relation TEXT,
+  parent_thread_id TEXT,
+  forked_from_thread_id TEXT,
+  forked_from_title TEXT,
+  forked_at TEXT,
+  forked_from_message_count INTEGER,
+  forked_from_turn_count INTEGER,
+  goal TEXT,
+  todos TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -180,6 +223,25 @@ export function openStore(dataDir: string): Store {
   } catch {
     /* column already exists */
   }
+  // A4 会话管理 columns (B2): goal/todos/fork lineage on threads created
+  // before this build - same in-place pattern as opencode_session above
+  for (const col of [
+    `ALTER TABLE threads ADD COLUMN relation TEXT`,
+    `ALTER TABLE threads ADD COLUMN parent_thread_id TEXT`,
+    `ALTER TABLE threads ADD COLUMN forked_from_thread_id TEXT`,
+    `ALTER TABLE threads ADD COLUMN forked_from_title TEXT`,
+    `ALTER TABLE threads ADD COLUMN forked_at TEXT`,
+    `ALTER TABLE threads ADD COLUMN forked_from_message_count INTEGER`,
+    `ALTER TABLE threads ADD COLUMN forked_from_turn_count INTEGER`,
+    `ALTER TABLE threads ADD COLUMN goal TEXT`,
+    `ALTER TABLE threads ADD COLUMN todos TEXT`,
+  ]) {
+    try {
+      db.exec(col);
+    } catch {
+      /* column already exists */
+    }
+  }
 
   const now = () => Date.now();
   const rowToThread = (r: any): ThreadRecord => ({ ...r });
@@ -189,9 +251,31 @@ export function openStore(dataDir: string): Store {
     createThread(t) {
       const ts = now();
       db.prepare(
-        `INSERT INTO threads (id, title, status, mode, workspace, model, created_at, updated_at)
-         VALUES (@id, @title, @status, @mode, @workspace, @model, @created_at, @updated_at)`,
-      ).run({ workspace: null, model: null, ...t, created_at: ts, updated_at: ts });
+        `INSERT INTO threads (id, title, status, mode, workspace, model, opencode_session,
+                              relation, parent_thread_id, forked_from_thread_id, forked_from_title,
+                              forked_at, forked_from_message_count, forked_from_turn_count,
+                              goal, todos, created_at, updated_at)
+         VALUES (@id, @title, @status, @mode, @workspace, @model, @opencode_session,
+                 @relation, @parent_thread_id, @forked_from_thread_id, @forked_from_title,
+                 @forked_at, @forked_from_message_count, @forked_from_turn_count,
+                 @goal, @todos, @created_at, @updated_at)`,
+      ).run({
+        workspace: null,
+        model: null,
+        opencode_session: null,
+        relation: null,
+        parent_thread_id: null,
+        forked_from_thread_id: null,
+        forked_from_title: null,
+        forked_at: null,
+        forked_from_message_count: null,
+        forked_from_turn_count: null,
+        goal: null,
+        todos: null,
+        ...t,
+        created_at: ts,
+        updated_at: ts,
+      });
       return store.getThread(t.id)!;
     },
     getThread(id) {
@@ -215,6 +299,23 @@ export function openStore(dataDir: string): Store {
       db.prepare('DELETE FROM items WHERE thread_id = ?').run(id);
       db.prepare('DELETE FROM turns WHERE thread_id = ?').run(id);
       db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+    },
+    updateThreadGoal(id, goalJson) {
+      db.prepare('UPDATE threads SET goal = ?, updated_at = ? WHERE id = ?').run(goalJson, now(), id);
+    },
+    updateThreadTodos(id, todosJson) {
+      db.prepare('UPDATE threads SET todos = ?, updated_at = ? WHERE id = ?').run(todosJson, now(), id);
+    },
+    findThreadBySession(sessionId) {
+      const r = db
+        .prepare('SELECT * FROM threads WHERE opencode_session = ? ORDER BY updated_at DESC LIMIT 1')
+        .get(sessionId) as any;
+      return r ? rowToThread(r) : undefined;
+    },
+    listItemsOfThread(threadId) {
+      const out: TurnItem[] = [];
+      for (const turn of store.listTurnsOfThread(threadId)) out.push(...store.listItemsOfTurn(turn.id));
+      return out;
     },
 
     createTurn(t) {

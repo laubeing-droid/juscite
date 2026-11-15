@@ -69,18 +69,15 @@ while (!readyLine && Date.now() - t0 < 12000) await new Promise((r) => setTimeou
 if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 
 // ---- 1. full walk of the named-stub surface (spec §2 P1/P2, decision #9) ----
+// A4 会话管理 five endpoints (fork / goal GET+POST+DELETE / todos
+// GET+POST+DELETE / compact / resume-thread) graduated from stub to REAL
+// implementations (ROADMAP B2, 2026-11-15) - removed from the 501 walk on the
+// same change; guarded by probes/probe-b2-a4-threadops.mjs (same pattern as
+// the H3 workspace/status graduation below).
 const stubRoutes = [
-  ['POST', '/v1/threads/t1/fork'],
-  ['POST', '/v1/threads/t1/goal'],
-  ['GET', '/v1/threads/t1/goal'],
-  ['DELETE', '/v1/threads/t1/goal'],
-  ['GET', '/v1/threads/t1/todos'],
-  ['POST', '/v1/threads/t1/todos'],
-  ['POST', '/v1/threads/t1/compact'],
   ['POST', '/v1/approvals/ap_x'],
   ['POST', '/v1/user-inputs/ui_x'],
   ['POST', '/v1/user-input/ui_x'],
-  ['POST', '/v1/sessions/s1/resume-thread'],
   ['GET', '/v1/attachments'],
   ['POST', '/v1/attachments'],
   ['POST', '/v1/attachments/from-file'],

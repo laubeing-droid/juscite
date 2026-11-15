@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
 import { StubDelegate } from '../delegate/types.js';
@@ -14,6 +15,8 @@ import { OpenCodeDelegate } from '../delegate/opencode-delegate.js';
 import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
 import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
+import { GuiToolContext } from '../server/gui-tools.js';
+import type { KernelSessionOps } from '../server/thread-ops.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -125,7 +128,12 @@ function main(): void {
   );
   const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
   const delegateKind = process.env.JUSCITE_DELEGATE === 'stub' || !providerReady ? 'stub' : 'opencode';
+  // A4: GUI tool context registry - the delegate records goal/todo/create_plan
+  // tool part sightings; the MCP server resolves the owning thread through
+  // GET /v1/runtime/gui-tool-context (server/gui-tools.ts)
+  const guiTools = new GuiToolContext();
   let delegate;
+  let kernel: KernelSessionOps | undefined;
   if (delegateKind === 'opencode') {
     const sidecar = new OpencodeSidecar({
       dataDir,
@@ -134,9 +142,24 @@ function main(): void {
       providerApiKey: providerApiKey!,
       providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
       model: providerModel!,
+      guiMcp: {
+        // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
+        serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),
+        runtimeUrl: `http://${host}:${port}`,
+        runtimeToken: insecure ? '' : token,
+      },
     });
-    delegate = new OpenCodeDelegate(sidecar, new OpencodeClient(sidecar), {}, store);
-    process.stderr.write('[juscite runtime] delegate=opencode\n');
+    delegate = new OpenCodeDelegate(
+      sidecar,
+      new OpencodeClient(sidecar),
+      {
+        guiTools,
+        provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
+      },
+      store,
+    );
+    kernel = delegate;
+    process.stderr.write('[juscite runtime] delegate=opencode (gui mcp: juscite-gui)\n');
   } else {
     process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub or provider config missing)\n');
     delegate = new StubDelegate();
@@ -155,7 +178,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel! });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here

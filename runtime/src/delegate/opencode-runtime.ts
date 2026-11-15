@@ -18,6 +18,13 @@ export interface SidecarConfig {
   model: string;
   host?: string;
   preferredPort?: number;
+  /** A4/B3: registers the juscite-gui MCP local server (goal/todo/create_plan)
+   * in the opencode.json mcp section when present (opencode delegate only). */
+  guiMcp?: {
+    serverScript: string;
+    runtimeUrl: string;
+    runtimeToken: string;
+  };
 }
 
 export interface SidecarEndpoint {
@@ -220,7 +227,31 @@ export class OpencodeSidecar {
           },
         },
       },
-      mcp: {},
+      // A4/B3: juscite-gui local MCP server - the model's door to the
+      // goal/todo/create_plan GUI tools (kernel spawns it from this entry;
+      // effects land back on the runtime HTTP face, tools/mcp-server.ts).
+      // The legal-tool servers (B1/B3 main body) keep the mcp section
+      // otherwise empty - deny-by-default stays authoritative.
+      mcp: {
+        ...(this.cfg.guiMcp
+          ? {
+              'juscite-gui': {
+                type: 'local' as const,
+                // process.execPath = node in dev, the Electron binary when the
+                // shell spawns this runtime - ELECTRON_RUN_AS_NODE makes the
+                // latter behave as plain node for the child too
+                command: [process.execPath, this.cfg.guiMcp.serverScript],
+                environment: {
+                  ELECTRON_RUN_AS_NODE: '1',
+                  JUSCITE_RUNTIME_URL: this.cfg.guiMcp.runtimeUrl,
+                  JUSCITE_RUNTIME_TOKEN: this.cfg.guiMcp.runtimeToken,
+                },
+                enabled: true,
+                timeout: 15_000,
+              },
+            }
+          : {}),
+      },
     };
     writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
   }
