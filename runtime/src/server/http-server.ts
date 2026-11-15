@@ -14,8 +14,10 @@ import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js'
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
 import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES } from './gui-tools.js';
-import { LEGAL_TOOL_NAMES } from './tool-allowlist.js';
+import { LEGAL_TOOL_NAMES, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
+import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
+import type { McpToolProvider } from '../mcp/provider.js';
 import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
 import type { UserInputGate } from './user-input-gate.js';
@@ -59,6 +61,10 @@ export interface RuntimeContext {
   /** B3: kernel MCP face monitor (capabilities.mcp + /v1/runtime/tools).
    * Absent on the stub delegate - the honest stub face applies then. */
   mcpFace?: McpFaceMonitor;
+  /** B5: runtime-side external MCP provider (pkulaw etc.). Its SDK clients
+   * live in this process; tools/mcp-server.ts reaches it through the internal
+   * /v1/runtime/mcp/* routes (token never enters kernel config). */
+  mcpProvider?: McpToolProvider;
   /** B3-3: document_skill_execute structural-limitation eligibility +
    * request_office_fallback turn-scoped grants. Optional so existing
    * in-process probes keep their face; createHttpServer supplies one. */
@@ -651,10 +657,96 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
           enumerated: false,
           mcp: stubMcpFace(),
           servers: [],
-          allowList: { kind: 'named-exact' as const, legal: [...LEGAL_TOOL_NAMES], gui: [...GUI_TOOL_NAMES] },
+          allowList: {
+            kind: 'named-exact' as const,
+            legal: [...LEGAL_TOOL_NAMES],
+            gui: [...GUI_TOOL_NAMES],
+            proxy: [...MCP_PROXY_TOOL_NAMES],
+            external: externalToolNames(),
+          },
           tools: [],
         },
   );
+  // ---- B5 external MCP face (internal; tools/mcp-server.ts calls these) ----
+  // The SDK clients and their credentials live HERE, never in the kernel
+  // config or the local-server environment. Catalog snapshots are sanitized
+  // (no headers/env); call results pass the same approval gate as the other
+  // MCP executors (policy comes from the catalog record, never the caller).
+  router.get('/v1/runtime/mcp/catalog', async () => {
+    if (!ctx.mcpProvider) {
+      return {
+        enabled: false,
+        initialized: true,
+        primaryLegalSource: null,
+        search: {
+          enabled: false,
+          mode: 'auto',
+          active: false,
+          indexedToolCount: 0,
+          advertisedToolCount: 0,
+          topKDefault: 5,
+          topKMax: 10,
+          minScore: 0.15,
+        },
+        servers: [],
+        tools: [],
+      };
+    }
+    return ctx.mcpProvider.catalogSnapshot();
+  });
+
+  router.post('/v1/runtime/mcp/call', async (_req, _m, body: any) => {
+    const provider = ctx.mcpProvider;
+    if (!provider) {
+      throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
+    }
+    const toolId = typeof body?.toolId === 'string' ? body.toolId.trim() : '';
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    const args = body?.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments)
+      ? (body.arguments as Record<string, unknown>)
+      : {};
+    if (!toolId) throw new RuntimeApiError('validation_error', 'mcp/call requires toolId', 400);
+    if (!threadId) throw new RuntimeApiError('validation_error', 'mcp/call requires threadId', 400);
+    const record = provider.getRecord(toolId);
+    if (!record) throw new RuntimeApiError('not_found', `unknown MCP tool: ${toolId}`, 404);
+    if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    const approval = await askToolApproval(ctx.gate, store, bus, config.approvalPolicy ?? 'auto', {
+      threadId,
+      tool: record.normalizedName,
+      args,
+      toolPolicy: record.policy,
+    });
+    if (approval.required && approval.decision !== 'allow') {
+      throw new RuntimeApiError(
+        'forbidden',
+        `tool ${record.normalizedName} not approved (${approval.decision}) - approval ${approval.approvalId}`,
+        403,
+      );
+    }
+    let result: unknown;
+    try {
+      result = await provider.callTool(toolId, args);
+    } catch (err) {
+      // provider errors are already secret-redacted; surface as a named
+      // upstream failure rather than a generic 500 with a raw message
+      throw new RuntimeApiError('provider_unavailable', String((err as Error)?.message ?? err), 503);
+    }
+    return {
+      serverId: record.serverId,
+      toolName: record.toolName,
+      toolId,
+      result,
+      isError: Boolean(result && typeof result === 'object' && (result as any).isError === true),
+    };
+  });
+
+  router.post('/v1/runtime/mcp/refresh', async () => {
+    if (!ctx.mcpProvider) {
+      throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
+    }
+    return ctx.mcpProvider.refreshCatalog();
+  });
+
   router.post('/v1/model/generate', stub501('model generate'));
   router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.post('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
