@@ -398,3 +398,22 @@
 - 「就位待接线」的护栏件要在载体落地同批接线：§11 ②retrieval-limit 在 B2-5 落模块时即注明"端点实装时强制接入"，B5-1 C 类端点转真时同批接上（mcp-server 源经 limitRetrievalInjection）——护栏与载体不同批=护栏永远差一步。
 - 原版实现正本只读取证后改写（F2：壳进程内服务→runtime 进程内服务），改写保留原版语义锚点（MemoryRecord origin/sourceIterationId 记录形状），不重发明数据模型。
 - 模型工具族与 HTTP 端点族同批交付时，两边形状各对齐各自的消费端（工具对原版 tool-provider 形状表、端点对壳 IPC 面），一套代码两个合同面，探针分开守。
+
+---
+
+## 2026-11-16 [项目] B6 批次记账收口（C4 附件全量 / B6 工具结果流式，两提交）——bh21/bh18 回归守卫第二轮翻转（501 接真+具名拒绝档）；记账轮 tsc+六探针复核全绿
+
+**施工（git show 逐件取证）**：
+- **B6-1 C4 附件全量**（`79e416c`，23 文件 +2703）：`runtime/src/attachments/` 模块族 5 件——attachment-turn.ts（445 行，附件进内核链）+ attachment-store.ts（292，上传/幂等同 id+scope 合并）+ document-map.ts（178）+ contracts.ts（188）+ attachment-ocr.ts（86）+ `server/attachments.ts`（246，端点族转真：POST/POST from-file/GET :id/GET :id content/diagnostics 集合级路径）+ turn-manager/delegate/opencode-client 进内核接线 + MCP 工具面；魔数解析图片尺寸（非图片库依赖）；threadId scope 绑定（跨线程 content 403）；声明 MIME 与内容不符→400 attachment_validation_failed。**决策 #9 的具名降级对（FIX-20 501 拒绝）随功能落地退役**。
+- **B6-2 工具结果流式**（`564f0b2`，7 文件 +808）：`runtime/src/server/tool-stream.ts`（152 行）——onUpdate→tool_result 增量渲染；原版语义锚点只读取证后改写：载荷=累积快照+partial:true+工具侧 ≥100ms 节流（原版 builtin-bash-tool.js:43-56,101-118），载体 data_compliance 终态形状不回归。
+
+**回归守卫第二轮翻转（本批关键账）**：FIX-20 的 probe-bug-bh21 与 FIX-17 的 probe-bug-bh18 原守卫语义是"未实现面具名 501"——C4/A4/C2 转真后同批翻转：bh21 改守"attachmentIds 摘除 501 接真（真实 id 200+item 落账）；bogus id/畸形内联 400 attachment_validation_failed 具名拒绝（**绝不静默丢**——FIX-20 的原始缺陷语义'静默吞'仍是守卫红线）"；bh18 改守"DELETE todos→200 cleared:false（A4 真面）/review 具名 501/knowledge/file DELETE→400（C2 真面参数校验）/diagnostics 独立命中（C4 真面 200）"。501 守卫→真实现守卫是翻转纪律的第二次应用（第一次是缺陷翻绿）。
+
+**记账轮复核（2026-11-16 实跑，仓根 cwd，串行）**：tsc → TSC_OK；probe-b6-c4-attachments **ALL PASS 33 checks** / probe-b6-stream **18 checks** 全部 exit 0；被动面 probe-bug-bh21 / probe-bug-bh18（翻转后新语义）/ probe-deferred-stubs（attachments channels 档）/ probe-approvals 同轮 PASS。
+
+**清单行注记（本轮同步）**：feature-checklist C4 ◆→✔（后置解除：上传/from-file/尺寸/诊断/进内核全链+B6-2 流式）、B6 ◉→✔（onUpdate→tool_result 增量渲染）；defect-probe-map §七 增补 B6 两探针+bh21/bh18 第二轮翻转注记。
+
+**工法卡（单位层）**：
+- "具名 501"守卫的功能落地是翻转不是废弃：bh21 从"守 501"翻为"守 200+item 落账+具名 400"——原始缺陷语义（静默丢）降级为永久红线保留在断言里，功能翻新不洗白历史缺陷。
+- 附件类功能的四件套一次交付：存储（幂等+scope）+校验（魔数非扩展名）+进内核链+工具面——缺任何一件都是"能上传不能用"；scope 越权（跨线程 403）是附件系统第一安全面。
+- 流式节流参数要从原版取证（≥100ms+partial:true+累积快照）而非自定——节流太急=渲染端丢帧，太缓=UI 无增长感；原版数值是调过的。
