@@ -38,9 +38,9 @@
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| C1 | 记忆 | /v1/memory CRUD + diagnostics；Scope/Category。**具名后置（决策 #9）：不进本次构建**，端点 501 具名 stub，capabilities 如实报 unavailable | ◆ |
-| C2 | 知识库 | sync/search/agent-sources/retrieve/diagnostics/tree；folder/file 管理；L1-L5 分层。**具名后置（决策 #9）：同 C1** | ◆ |
-| C3 | 知识检索引用 | GB/T 7714 citation 字段、LegalSearchResult(sourceType/authority)。**具名后置：随 C2** | ◆ |
+| C1 | 记忆 | /v1/memory CRUD + diagnostics；Scope/Category。**具名后置（决策 #9）已解除——B5-2 施工完成（2026-11-16，`95e15af`）**：FileMemoryStore（memory/ 模块族 store/policy/injector）+ server/memory.ts CRUD+diagnostics 真实现；probe-b5-c1-memory 29 checks 记账轮复核绿 | ✔ |
+| C2 | 知识库 | sync/search/agent-sources/retrieve/diagnostics/tree；folder/file 管理；L1-L5 分层。**具名后置（决策 #9）已解除——B5-1 施工完成（2026-11-16，`67c5090`）**：knowledge/ 模块族（store/sqlite-index/text-extractor/pyramid-router/query-planner 等 12 件）+ 14 端点转真 + 14 模型工具（形状对齐原版 knowledge-tool-provider）；§11 ②检索限流器同批真接线（retrieval-limit 预算 2000）；probe-b5-c2-knowledge 38 checks 记账轮复核绿 | ✔ |
+| C3 | 知识检索引用 | GB/T 7714 citation 字段、LegalSearchResult(sourceType/authority)。**具名后置已解除——随 B5-1/B5-2 施工完成（2026-11-16）**：citation-engine（211 行）+ citation-verifier（308 行）；probe-b5-c3-citation 15 checks 记账轮复核绿 | ✔ |
 | C4 | 附件 | base64 / from-file 上传、图片尺寸、textFallback、诊断、内容读取。**具名后置（决策 #9）：同 C1**；StartTurnRequest.attachments 非空时拒绝（501），不静默丢弃 | ◆ |
 
 ## D. 技能系统（[runtime]+[资源]）
@@ -68,7 +68,7 @@
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
 | F1 | Schedule 任务 | claw:task:run/task:create-from-text、schedule:status；Schedule MCP stdio server（claw-schedule-mcp-node-entry） | ◆ |
-| F2 | 学习迭代 | learning-iteration:status/list/get/queue/cancel/rollback | ◆ |
+| F2 | 学习迭代 | learning-iteration:status/list/get/queue/cancel/rollback。**B5-3 施工完成（2026-11-16，`e5e1b61`）**：learning-iteration.ts（2322 行，原版壳 LearningIterationRuntime 只读取证后改写为 runtime 进程内服务）六命令全通、走真 C2 通道（MemoryRecord origin='learning-iteration'+sourceIterationId）；probe-b5-f2-learn 25 checks 记账轮复核绿（无启动 ERROR） | ✔ |
 
 ## G. 文档/办公（[壳]+[资源]）
 
