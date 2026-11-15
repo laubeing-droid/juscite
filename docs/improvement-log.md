@@ -285,3 +285,40 @@
 - 黑盒自愈链实测先沿"谁杀、谁拉、怎么武装真实链路"三问代码考古定案再动手——本例 watchdog 只杀不拉、复活在 SSE 重连循环；用壳公开 preload 桥（用户同款调用）武装被测链，不 mock 任何一环。
 - 移植上游实现要逐行对意图：原版 runGit 丢弃 cwd 属上游真缺陷（报告打错目录），照抄=复制缺陷——移植即修正并在头注留档差异。
 - 打包态探针的前置是"探针与产物同步"：轻量重打+探针自验 byte-equal、过期即红，防止拿旧壳测新代码得出假结论。
+
+---
+
+## 2026-11-15 [项目] B2 · SPEC §11 七项护栏逐项盘点与补齐：①⑦共享模块落成、②限流器就位、③旋钮化、⑥提示词层补件——固化探针 probe-b2-guardrails11（20 checks）+ 相关回归全绿
+
+**盘点结论（七项逐项：已实现 / 本批补齐 / 证据）**：
+
+| # | 护栏 | 结论 | 证据 |
+|---|---|---|---|
+| ① | 工具输出截断（>8000 头4000+尾1000+标注；清单>100KB 计数摘要） | **本批补齐**（此前全缺） | 落点两处均无收口：mcp-server.ts tools/call 线材文本裸 JSON.stringify 直发；delegate tool_result 镜像直存 state.output。本批新增 `runtime/src/tools/output-guard.ts`（truncateToolText / summarizeOversizedLists / boundToolPayloadText / boundToolOutput）并接线两面（mcp-server.ts tools/call 三处 send；opencode-delegate.ts tool_result item）。触发实测：S1-1 真子进程 todo_write 21KB→raw=5076 含省略标注且端点仍全量 200 条（截断只作用模型面）；S1-2 113KB 清单→{count:99,truncated:true} 摘要 raw=210；S1-3 delegate 镜像 9000 字符→store+tool_call_finished 事件均 5074 有界；S1-3b 小输出 "ok" 保形 |
+| ② | 检索注入限流（≤2000 token、top-N、引用化） | **本批补齐限流器；载体待 C 类端点** | 载体现为具名 501 stub（decision #9；SPEC 落点原文"C 类端点实现时"；ROADMAP 排 B3/C2 后批）——端点未实装即无注入面。本批新增 `runtime/src/server/retrieval-limit.ts`（limitRetrievalInjection：保守 CJK token 估算、top-N=8、每源预算粗裁+尾丢兜底、`>` 引用块+来源行），端点实装时强制接入（模块头注明）。触发实测：S2-1..4——30 源×长摘录→estimate=1600≤2000、included=8/30、引用化在位、2 短源不误伤 |
+| ③ | 静默 150s 收尾 | **已实现+已实测（复核口径，复核通过）** | turn-manager.ts SILENCE_MS=150_000 + watchdog trip('silence')→failed+具名 error+解锁（B0 起在位）。本批仅加 env 旋钮 JUSCITE_TURN_SILENCE_MS（默认 150s 不变；watchdog tick 随短预算等比缩小）使缩短档可真实触发。复核实测：S3 子进程 400ms 档 failed+"silent"+解锁 elapsed=422ms；真值档复跑 probe-stress-longsession B1 trip=150,810ms（150s 默认未被旋钮改动坐实） |
+| ④ | 单 turn 硬上限 30min（env 可调）+事件数熔断 | **已实现** | turn-manager.ts HARD_CAP_MS（JUSCITE_TURN_HARD_CAP_MS）+EVENT_CAP=10_000（B0 起在位；FIX-19 同步路径熔断）。复核实测：S4 子进程 400ms 档 aborted+"hard cap"+解锁 elapsed=428ms；既有 probe-regress-guardrails g-1/g-2（万条熔断/150ms hardcap）同轮复跑 ALL PASS |
+| ⑤ | usage 必发 | **已实现（FIX-11，复核口径，复核通过）** | opencode-delegate.ts message.updated(finish)→usage 事件（嵌套 UsageSnapshot 子对象+平铺 tokens/cost 镜像，usageEmitted 按消息 id 去重）。复核实测：S5-1..3——120/45/0.0123 全字段到位、平铺镜像在位、同 id 重发不重复 |
+| ⑥ | 工具白名单硬失败 | **结构层已实现；提示词层本批补齐** | 结构层（B0/A4 起在位）：writeConfig tools 静态 deny + delegate 每请求 deny-by-default 映射+法律白名单正则（probe-regress-tools 5 checks 复跑绿）。本批补 SPEC 行内点名的提示词约束：opencode-runtime writeAgentRules 落 AGENTS.md 于 sidecar cwd（opencode 标准 project-rules 位）——未配置外部来源→「不可核验」标注、禁 raw-curl gov.cn 绕行、引用只走白名单法律工具。触发实测：S6-1 未配置源 id（rawcurl_govcn/mcp_faban_fetch）恒 false；S6-2 真 sidecar spawn 读回 opencode.json 静态 deny；S6-3 AGENTS.md 随配置落盘（317B，含三要素）。注：内核是否采读 AGENTS.md 未做真内核取证（零额度），机制在位、采信待 in-vivo——与 EV-02 同类口径 |
+| ⑦ | 危险路径防护（附件/知识库/合规路径逃逸） | **plan 面已有；共享守卫本批落成；C 类端点 501=fail-closed** | 既有：createPlan 双行 containment 检查（mcp-server.ts，B2-1 起在位）。本批：新增 `runtime/src/server/path-guard.ts`（resolveUnderRoot：NUL 拒+词法规范化+relative containment，../链/盘符切换/UNC 统一拒绝），createPlan 改走共享守卫（原双行实现并入）。附件/知识库/合规端点现 501 具名 stub——无路径面即无逃逸面。触发实测：S7-1 模块九向量（../×3、盘外绝对、UNC、NUL 拒；根内相对/根内绝对放行）；S7-2 真 MCP create_plan 逃逸实参→具名 isError+零落盘（词法门先拦，共享守卫为纵深）；S7-3 knowledge/data-compliance/attachments 路径载荷→501 not_implemented |
+
+**施工面**：新增 3 模块（runtime/src/tools/output-guard.ts、runtime/src/server/retrieval-limit.ts、runtime/src/server/path-guard.ts）+ 新探针 probes/probe-b2-guardrails11.mjs（20 checks，七项各一档触发断言）；改动 4 文件（tools/mcp-server.ts、delegate/opencode-delegate.ts、delegate/turn-manager.ts、delegate/opencode-runtime.ts）+ probe-regress-guardrails.mjs 头注同步（silence 旋钮事实）。SPEC 无冲突项（②"C 类端点实现时"与 ROADMAP B3/C2 排期一致，无 erratum 候选）。
+
+**验证（本日实跑，仓根 cwd）**：tsc TSC_OK；probe-b2-guardrails11 ALL PASS（20）；直接相关回归全绿——regress-guardrails 5 / regress-tools 5 / regress-event-shape 13 / regress-part-echo 6 / b2-a4 60 / b2-a6 43 / b2-a7 40 / b2-p1 17 / bh08 / bh09 / bh11 / bh12 / bh20 / bh22 翻转守卫 / health / sse / envchain 23 / session-reuse 5 / turn-delegate（真内核）/ stress-longsession 6（B1 真值 150,810ms 复验）。
+
+**如实注记**：① runtime/dist 已更新，packaging/out/app-dir 产物树随之过期（probe-l5-watchdog 的 byte-equal 自验会红）——按既有口径由 repack-lite + E-3 哈希基线裁定联动，本批不动 packaging；②限流器暂无运行时调用方（载体未到），为 B3/C2 端点实装时的强制收口件，探针直接触发验证其约束力。
+
+---
+
+## 2026-11-15 [项目] B2 批次五件记账收口（A4/A6/A7/P1 事件族/§11 盘点，五提交）——记账轮 tsc+8 探针复核全绿；功能清单与 spec 行注记同步
+
+**施工（git show 逐件取证，五提交）**：B2-1 A4 `0406e9c`（thread-ops.ts 659 行五端点 fork/goal/todos/compact/resume-thread + mcp-server.ts 三工具 goal/todo/create_plan + store/contract 扩展）；B2-2 A6 `714b71f`（approval-gate.ts 196 行：delegate 拦截→卡片→裁决→放行/拒绝，旧 501 stub 摘除、probe-approvals 改版真裁决面）；B2-3 A7 `544ebe4`（user-input-gate.ts 276 行：questions[]→表单→回填→继续，决策 #9 后置解除）；B2-4 P1 事件族 `b99b4a1`（pipeline_stage/tool_call_ready/tool_result_upload_wait/tool_storm_suppressed 四 kind 补齐，载荷按原版 contracts/events.js 与渲染端实读点取证，风暴断路器从只断流改断流+具名事件）；B2-5 §11 盘点 `c3aba70`（七项逐项盘点与触发实测详见上一条施工方条目，不重复记账）。
+
+**记账轮复核（本日实跑，仓根 cwd，全绿）**：tsc → TSC_OK；probe-b2-a4-threadops **ALL PASS 65 checks** / probe-b2-a6-approval **46 checks** / probe-b2-a7-questions **40 checks** / probe-b2-p1-events **17 checks** / probe-b2-guardrails11 **20 checks**（施工方条目记 60/43 为当时口径，后续提交探针加档，以本轮 65/46 为准）；被动面 probe-approvals（真裁决面+A6 白名单降级具名档）/ probe-deferred-stubs（stub 面收敛）/ probe-regress-guardrails（5 checks）同轮 PASS。probe-l5-watchdog 本轮**未跑**：runtime/dist 更新后 packaging app-dir 产物树按设计 byte-equal 自验会红（施工方如实注记在案，repack-lite+E-3 联动），非回归。
+
+**清单与规格行注记（本轮同步）**：feature-checklist A4 ◆→✔（五端点+三工具+65 checks）、A6 ◉→✔（完整版施工，历史白名单降级注记保留不删）、A7 ◉→✔（后置解除，40 checks）；spec §2 P1 kind 行加"全族在位"注记（四件补齐+其余随 A4/A6/A7 同批在位，17 checks）；spec §11 护栏表加盘点注记（七项全实现+逐项真触发，详见 improvement-log B2 §11 条）；defect-probe-map §五"silence 无旋钮"行更新（JUSCITE_TURN_SILENCE_MS 旋钮现已存在，turn-manager.ts:24）+ §七 增补 B2 五探针。
+
+**工法卡（单位层）**：
+- 批次记账与施工方自记账分工：施工方记施工细节（§11 逐项表），记账轮记批次总账+独立复核+清单/规格行翻转——引用不重复，两账互指可审计。
+- "501 具名 stub"是活账：升级真实现时 stub 探针同批改版摘单（probe-approvals/deferred-stubs），capabilities 如实面同步；stub 面收敛本身要有探针守卫。
+- 探针 checks 数会随后续提交加档——复核记录写"本轮实跑 N checks"并注明与历史口径的差异来源，避免后人拿两个数字互斥打假。

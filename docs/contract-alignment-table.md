@@ -183,15 +183,44 @@ runtime 发端基座（`runtime/src/server/events.ts:28-36`）：`{seq:number, t
 |---|---|---|
 | 整 kind | 无 case → default return | ➖ 死重量（原版同） |
 
-**pipeline_stage**：我方不发；AppShell 无 case——P1 缺失面（原版发、渲染也不读），无对表格。
+**tool_call_ready**（发端 opencode-delegate.ts 工具 part 首见，`{toolName, callId, readyCount}` + envelope itemId=工具 item id；B2 P1 事件族 2026-11-15）
+
+| 字段 | 渲染端读取 | 判定 |
+|---|---|---|
+| callId / toolName | `toolReadyFromEvent`（AppShell:4399-4417）**必读**：任一为空/缺失 → return null → `case "tool_call_ready"` 整帧丢弃（AppShell:4479-4483）；非空则 `sink.onTool` upsert 工具卡（status running） | ✅ 已对齐（原版 ToolCallReadyEvent，原版 contracts/events.js:123-128；触发=内核工具 part 首见——调用已决定待执行，对应原版 item 落账后 dispatch 前发射 agent-loop.js:3213-3219） |
+| readyCount | `meta.readyCount`（typeof number 才带，AppShell:4412） | ✅（int>0，本 turn 已就绪调用序号；原版 chunk 路径同携） |
+| itemId | `meta.sourceItemId`（可选，AppShell:4409） | ✅ |
+
+**tool_result_upload_wait**（发端 opencode-delegate.ts fireSteer——同 turn steer 续轮（step>0 交换）携带既有 tool_result 再上传；`{status:'waiting', toolResultCount}`；B2 P1 事件族 2026-11-15）
+
+| 字段 | 渲染端读取 | 判定 |
+|---|---|---|
+| status / toolResultCount | `runtimeStatusFromEvent`（AppShell:4432-4439）→ `sink.onRuntimeStatus`（AppShell:4484-4487）；toolResultCount 非数则 0 | ✅ 已对齐（原版 ToolUploadStatusEvent，contracts/events.js:129-133；触发口径=原版 stepIndex>0 且 turn 有 tool_result 才发，agent-loop.js:1835-1845——toolResultCount=0 不发，同守卫） |
+| turnId / timestamp | turnKey 取 `event.turnId ?? threadId ?? seq`；createdAt=timestamp | ✅ |
+
+**tool_storm_suppressed**（发端 turn-manager.ts 事件风暴断路器 trip 当刻——FIX-19/BH-20 断路器原只断流不出事件，2026-11-15 B2 P1 事件族补事件；`{toolName, callId, message}` 归因风暴现场最后工具身份；无工具身份的纯文本风暴不发——契约要求 toolName/callId 非空，占位身份即死帧）
+
+| 字段 | 渲染端读取 | 判定 |
+|---|---|---|
+| callId / toolName | `runtimeStatusFromEvent`（AppShell:4453-4467）**必读**：任一为空 → null → `case "tool_storm_suppressed"` 整帧丢弃（AppShell:4494-4497） | ✅ 已对齐（原版 ToolStormSuppressedEvent，contracts/events.js:134-139；**触发映射具名差异**：原版=dispatch 级 repeat-loop 断路器（agent-loop.js:3974-4004），我方无 dispatch 层（内核自执行工具）→ 映射到我们拥有的 §11 事件风暴断路器 trip，erratum candidate 见 §5 注） |
+| message | 抑制卡正文（AppShell:4462） | ✅（`event count exceeded 10000 - tool storm suppressed while streaming <tool>`） |
+| itemId / turnId / timestamp | itemId 兜底卡 key（AppShell:4458）；turnId/createdAt 同上 | ✅ |
+
+**pipeline_stage**（发端 opencode-delegate.ts 交换生命周期 setup→input_received→pre_send→post_send→response_received + stub 回退档同发；`{stage, label, details?}`；B2 P1 事件族 2026-11-15）
+
+| 字段 | 渲染端读取 | 判定 |
+|---|---|---|
+| 整 kind | dispatch 无 case → default return（AppShell:4464-4573） | ➖ 死重量（原版同构也发也忽略）；`seq` 仍经 onSeq 推水位（AppShell:5276-5279） |
+| stage / label / details | 本次对表未见读取点 | ➖（形状对齐原版 PipelineStageEvent，contracts/events.js:172-177 + PipelineStage 12 值枚举 :43-56；label=原版 PIPELINE_STAGE_LABELS 稳定表 agent-loop.js:126-140；details 键 camelCase——stepIndex/stopReason/toolCallCount 原版口径。实现面为 delegate 真实阶段——内核内部步骤（input_cached/input_routed/input_compressed/input_remembered/prefix_stability_warning/pre_start/post_start）无 delegate 侧对应动作，诚实不发） |
 
 ---
 
 ## 3. 渲染端会处理、runtime 从不发出的 kind（缺失面，非失配）
 
-`approval_requested`（读 approvalId/toolName/summary，AppShell:5308-5331——白名单降级路径不触发，具名在档）、`approval_resolved`、`user_input_requested/resolved`、`tool_call_ready`（读 callId/toolName，AppShell:4386-4404）、`compaction_started/completed`、`goal_*`、`todos_*`、`tool_catalog_changed`、`tool_storm_suppressed`、`tool_result_upload_wait`。
+`approval_requested`（读 approvalId/toolName/summary，AppShell:5308-5331——白名单降级路径不触发，具名在档）、`approval_resolved`、`user_input_requested/resolved`、`compaction_started/completed`、`goal_*`、`todos_*`、`tool_catalog_changed`。
 
 全部走 501/不可用降级（decision #9 具名降级边界），渲染端 tolerate 缺失 ✅。
+（2026-11-15 B2 P1 事件族移出四 kind：`tool_call_ready`、`tool_result_upload_wait`、`tool_storm_suppressed`、`pipeline_stage` 已实现发射，见 §2.4 对应行。）
 
 ---
 
@@ -230,4 +259,4 @@ runtime 发端基座（`runtime/src/server/events.ts:28-36`）：`{seq:number, t
 | tool_call_started / tool_call_finished 无 item（死帧） | §2.3 | **已闭合**：FIX-22 方案①补携 item（批5 `9947d67`，业主位追认 2026-11-15；§2.3 两行已翻 ✅） |
 | POST turns 静默吞 attachmentIds | §4.1/§4.2 | BH-21（低） |
 
-其余逐格汇总（口径：上表 ❌/➖ 之外的全部格子）：§2.1 turn_completed/turn_failed/turn_aborted ✅（turn_started/turn_steered ➖ 死重量，原版同构）；§2.2 item 类 7 形态全部 ✅（item_updated 附带 BH-12 库侧注记，非线材失配）；§2.4 error ✅、heartbeat ✅（onSeq 推水位）、thread_created/updated ➖（原版同）；§4.1 REST 共 **11 端点 = 8 ✅ + 2 ❌（上表 BH-01/BH-21）+ 1 ➖（GET /v1/usage 无消费者）**；线材基座（§1）✅；§3 缺失面 12 kind tolerate 降级 ✅。
+其余逐格汇总（口径：上表 ❌/➖ 之外的全部格子）：§2.1 turn_completed/turn_failed/turn_aborted ✅（turn_started/turn_steered ➖ 死重量，原版同构）；§2.2 item 类 7 形态全部 ✅（item_updated 附带 BH-12 库侧注记，非线材失配）；§2.4 error ✅、heartbeat ✅（onSeq 推水位）、thread_created/updated ➖（原版同）、tool_call_ready ✅、tool_result_upload_wait ✅、tool_storm_suppressed ✅（触发映射具名差异，erratum candidate：SPEC §3 P1 事件族按消费端代码对齐——原版 dispatch 级断路器语义在无 dispatch 层架构上映射为事件风暴断路器 trip 归因发射）、pipeline_stage ➖（死重量，原版同构，载荷形状对齐）；§4.1 REST 共 **11 端点 = 8 ✅ + 2 ❌（上表 BH-01/BH-21）+ 1 ➖（GET /v1/usage 无消费者）**；线材基座（§1）✅；§3 缺失面其余 kind tolerate 降级 ✅（本批四 kind 已移出转正）。
