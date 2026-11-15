@@ -255,7 +255,15 @@ try {
       check('MCP-1', 'MCP initialize → serverInfo juscite-gui + tools 能力', init.result?.serverInfo?.name === 'juscite-gui' && init.result?.capabilities?.tools !== undefined, JSON.stringify(init.result?.serverInfo ?? init.error));
       const list = await rpc('tools/list', {});
       const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-      check('MCP-2', 'tools/list → 六工具（goal 三 + todo 二 + create_plan）', JSON.stringify(names) === JSON.stringify(['create_goal', 'create_plan', 'get_goal', 'todo_list', 'todo_write', 'update_goal']), names.join(','));
+      // FLIPPED 2026-11-15 (B2/A7): the catalog grew beyond the A4 six - the
+      // user-input pair (user_input/request_user_input) joined via
+      // probes/probe-b2-a7-questions.mjs - so the guard is presence-based now:
+      // the A4 six must all be there, nothing else may sneak in unaccounted.
+      const A4_SIX = ['create_goal', 'create_plan', 'get_goal', 'todo_list', 'todo_write', 'update_goal'];
+      const A7_PAIR = ['request_user_input', 'user_input'];
+      check('MCP-2', 'tools/list → A4 六工具在册（goal 三 + todo 二 + create_plan；A7 追问对另册在册）',
+        A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && names.length === A4_SIX.length + A7_PAIR.length,
+        names.join(','));
 
       // context resolution: no gui part recorded yet (stub delegate) → fallback
       // = most recently updated thread = tidA (created last among goal-ops threads)

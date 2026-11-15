@@ -35,6 +35,15 @@ const GUI_PLAN_RELATIVE_DIR = '.juscitesdd/plan';
 /** A6: how long the approval long-poll may hang (mirrors the runtime gate's
  * TTL, JUSCITE_APPROVAL_TIMEOUT_MS / default 120s; +15s client margin). */
 const APPROVAL_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_APPROVAL_TIMEOUT_MS) || 120_000) + 15_000;
+/** A7: how long the user-input long-poll may hang. The park has NO idle TTL
+ * (original semantics; the renderer form waits indefinitely) - its bound is
+ * the turn hard cap (turn-manager, JUSCITE_TURN_HARD_CAP_MS / default 30min)
+ * + 60s client margin. */
+const USER_INPUT_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000) + 60_000;
+/** A7: the interactive GUI gate tool pair (original local-tool-host.js:291-292
+ * built the same implementation under both names). They intentionally suspend
+ * the turn awaiting the user and never enter the approval gate. */
+const USER_INPUT_TOOL_NAMES = new Set(['user_input', 'request_user_input']);
 
 if (!RUNTIME_URL) {
   process.stderr.write('[juscite-gui] JUSCITE_RUNTIME_URL not set - tools will fail until the runtime config carries it\n');
@@ -67,6 +76,51 @@ async function resolveThreadContext(tool: string): Promise<{ threadId: string; w
 }
 
 class ToolError extends Error {}
+
+/** A7: a tool result that must surface as MCP isError while still carrying a
+ * structured output (cancelled user inputs keep their {status:'cancelled'}
+ * resolution as the tool output the model reads - original local-tool-host
+ * execute: isError = resolution.status === 'cancelled'). */
+class ToolResultIsError {
+  constructor(readonly output: Record<string, unknown>) {}
+}
+
+// ---------------------------------------------------------------------------
+// A7 user-input ask (executor-side; original local-tool-host createUserInputTool
+// + agent-loop awaitUserInput, executed over the runtime HTTP face)
+// ---------------------------------------------------------------------------
+
+/**
+ * Park a structured question for the GUI user and wait for the answer.
+ * The runtime emits user_input_requested (shell form), the adjudication
+ * (POST /v1/user-inputs/{id}) releases the park, and the resolution returns
+ * as this tool's output - the kernel conversation continues in the same turn.
+ */
+async function userInputAsk(args: Record<string, unknown>, ctx: { threadId: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const body: Record<string, unknown> = { threadId: ctx.threadId };
+  if (args.prompt !== undefined) body.prompt = args.prompt;
+  if (args.question !== undefined) body.question = args.question;
+  if (args.message !== undefined) body.message = args.message;
+  if (args.questions !== undefined) body.questions = args.questions;
+  const res = await fetch(`${RUNTIME_URL}/v1/runtime/user-inputs/ask`, {
+    method: 'POST',
+    headers: {
+      ...(RUNTIME_TOKEN ? { authorization: `Bearer ${RUNTIME_TOKEN}` } : {}),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(USER_INPUT_ASK_TIMEOUT_MS),
+  });
+  const resolution = (await res.json().catch(() => null)) as { inputId?: string; status?: string; answers?: unknown; message?: string } | null;
+  if (res.status !== 200) {
+    throw new ToolError(`user input ask failed (${res.status}: ${resolution?.message ?? 'no message'})`);
+  }
+  const output = { ...(resolution ?? {}) } as Record<string, unknown>;
+  // original execute semantics: a cancelled ask is an isError tool output
+  // (the model sees the user declined and wraps up; the turn never hangs)
+  if (output.status === 'cancelled') return new ToolResultIsError(output);
+  return output;
+}
 
 // ---------------------------------------------------------------------------
 // A6 approval interception (the executor-side gate)
@@ -296,7 +350,7 @@ interface ToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  run: (args: Record<string, unknown>, ctx: { threadId: string; workspace?: string; mode: string }) => Promise<Record<string, unknown>>;
+  run: (args: Record<string, unknown>, ctx: { threadId: string; workspace?: string; mode: string }) => Promise<Record<string, unknown> | ToolResultIsError>;
 }
 
 const string = (description: string) => ({ type: 'string', description });
@@ -401,6 +455,91 @@ const TOOLS: ToolDef[] = [
     },
     run: (args, ctx) => createPlan(args, ctx),
   },
+  // A7 用户输入追问 - same implementation under both names (original
+  // local-tool-host.js:258-292). inputSchema mirrors the original's
+  // {prompt|question|message} free-question surface plus the structured
+  // questions[] the original executor accepted (declared here so strict
+  // schema validation forwards it - the original schema omitted it, audit
+  // §A7 "可选 questions[] 结构问").
+  {
+    name: 'user_input',
+    description:
+      'Ask the GUI user a structured question and wait for the answer. Use questions[] for structured fields (each {question, options?[{label,description}], header?, id?}); without it the free-text prompt/question/message becomes one text field. The tool suspends until the user answers or cancels; a cancelled ask returns isError.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: string('Free-text question shown when no questions[] is given.'),
+        question: string('Alias of prompt.'),
+        message: string('Alias of prompt.'),
+        questions: {
+          type: 'array',
+          description: 'Optional structured questions; each becomes one form field.',
+          items: {
+            type: 'object',
+            properties: {
+              header: string('Section header (default "Question N").'),
+              id: string('Answer key (default "{inputId}_{n}").'),
+              question: string('Required. The question text.'),
+              options: {
+                type: 'array',
+                description: 'Selectable options; empty = free-text field.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: string('Required. Option label.'),
+                    description: string('Option explanation shown under the label.'),
+                  },
+                  required: ['label'],
+                },
+              },
+            },
+            required: ['question'],
+          },
+        },
+      },
+      required: [],
+    },
+    run: (args, ctx) => userInputAsk(args, ctx),
+  },
+  {
+    name: 'request_user_input',
+    description: 'Ask the GUI user a structured question and wait for the answer (legacy alias of user_input - identical behavior).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: string('Free-text question shown when no questions[] is given.'),
+        question: string('Alias of prompt.'),
+        message: string('Alias of prompt.'),
+        questions: {
+          type: 'array',
+          description: 'Optional structured questions; each becomes one form field.',
+          items: {
+            type: 'object',
+            properties: {
+              header: string('Section header (default "Question N").'),
+              id: string('Answer key (default "{inputId}_{n}").'),
+              question: string('Required. The question text.'),
+              options: {
+                type: 'array',
+                description: 'Selectable options; empty = free-text field.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: string('Required. Option label.'),
+                    description: string('Option explanation shown under the label.'),
+                  },
+                  required: ['label'],
+                },
+              },
+            },
+            required: ['question'],
+          },
+        },
+      },
+      required: [],
+    },
+    run: (args, ctx) => userInputAsk(args, ctx),
+  },
 ];
 
 const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
@@ -442,13 +581,22 @@ async function handleRpc(msg: any): Promise<void> {
         try {
           const ctx = await resolveThreadContext(tool.name);
           // A6: park the call for adjudication first - allow runs the tool,
-          // anything else refuses without executing
-          const approval = await approvalAsk(ctx.threadId, tool.name, args);
+          // anything else refuses without executing. A7: the interactive
+          // user-input pair is a GUI gate tool - it never enters the approval
+          // gate (original policy auto + isInteractiveGuiGateTool exemption,
+          // local-tool-host.js:190-196)
+          const approval = USER_INPUT_TOOL_NAMES.has(tool.name) ? null : await approvalAsk(ctx.threadId, tool.name, args);
           if (approval !== null && approval.decision !== 'allow') {
             throw new ToolError(`tool ${tool.name} not approved (${approval.decision}) - approval ${approval.approvalId}`);
           }
           const output = await tool.run(args, ctx);
-          send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(output) }] } });
+          if (output instanceof ToolResultIsError) {
+            // tool-level failure with a structured payload (cancelled user
+            // input): MCP convention = result.isError, output stays readable
+            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(output.output) }], isError: true } });
+          } else {
+            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(output) }] } });
+          }
         } catch (err) {
           const message = err instanceof ToolError ? err.message : String((err as Error)?.message ?? err);
           // tool-level failure: MCP convention = result.isError, not a protocol error

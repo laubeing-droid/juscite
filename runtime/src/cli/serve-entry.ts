@@ -17,6 +17,7 @@ import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
 import { GuiToolContext } from '../server/gui-tools.js';
 import { ApprovalGate } from '../server/approval-gate.js';
+import { UserInputGate } from '../server/user-input-gate.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
@@ -97,6 +98,13 @@ function main(): void {
   // event flow before the guardrail would kill the turn).
   const gateTimeoutMs = Number(process.env.JUSCITE_APPROVAL_TIMEOUT_MS) || 120_000;
   const gate = new ApprovalGate(store, bus, { timeoutMs: gateTimeoutMs });
+  // A7 用户输入追问: the gate owns pending inputs (the MCP executor parks
+  // asks here; POST /v1/user-inputs/{id} resolves them). No idle TTL (original
+  // semantics - the form waits for the human); the turn hard cap bounds the
+  // park and the delegate converges still-pending inputs to cancelled on turn
+  // end. Also wired into TurnManager: a parked turn is waiting for a human,
+  // not silent (silence-guardrail skip).
+  const userInputGate = new UserInputGate();
   // asking policies arm the kernel interactive gate; auto/never (unconfigured)
   // keep the SPEC §6 whitelist fallback face
   const askingPolicy = (['on-request', 'suggest', 'untrusted'] as const).includes(config.approvalPolicy as 'on-request');
@@ -170,6 +178,7 @@ function main(): void {
         guiTools,
         provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
         approvalGate: gate,
+        userInputGate,
       },
       store,
     );
@@ -179,7 +188,7 @@ function main(): void {
     process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub or provider config missing)\n');
     delegate = new StubDelegate();
   }
-  const turns = new TurnManager(store, bus, delegate, config.approvalPolicy);
+  const turns = new TurnManager(store, bus, delegate, config.approvalPolicy, userInputGate);
 
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
@@ -193,7 +202,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here

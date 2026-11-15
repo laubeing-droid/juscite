@@ -5,7 +5,9 @@
  * REAL implementation now (gate + delegate permission interception) - this
  * probe asserts the real endpoint face (unknown id -> 404 not_found, invalid
  * body -> 400 validation_error; never a 501/404-less stub) and keeps:
- *  - user-inputs endpoints still honest 501 stubs (A7, separate order);
+ *  - user-inputs endpoints REAL too (B2/A7 landed 2026-11-15 - unknown id
+ *    answers 404; the full questions chain lives in
+ *    probes/probe-b2-a7-questions.mjs);
  *  - capabilities honesty (memory/knowledge/attachments/skills/mcp unavailable);
  *  - the checklist A6 row still NAMES the whitelist mode (SPEC §6 口径: the
  *    whitelist stays as the "approval not configured" fallback).
@@ -80,10 +82,18 @@ if (noBody.status !== 400 || noBody.body?.code !== 'validation_error') {
   fail(`missing approval body should be 400 validation_error: ${JSON.stringify(noBody)}`);
 }
 
-// user-inputs adjudication stays an honest named stub (A7, separate order)
-const userInput = await jfetch('/v1/user-inputs/ui_probe', { method: 'POST', body: JSON.stringify({ answers: {} }) });
-if (userInput.status !== 501 || userInput.body?.code !== 'not_implemented') {
-  fail(`user-inputs endpoint should be 501 not_implemented: ${JSON.stringify(userInput)}`);
+// user-inputs adjudication is REAL (B2/A7 landed 2026-11-15): unknown id
+// answers 404 not_found; a 501 here means the questions chain regressed to a
+// stub. Body validated first - {answers:{}} (object, not array) is a 400
+// validation_error even for an unknown id (original zod face, same order as
+// the approvals route)
+const uiBad = await jfetch('/v1/user-inputs/ui_probe', { method: 'POST', body: JSON.stringify({ answers: {} }) });
+if (uiBad.status !== 400 || uiBad.body?.code !== 'validation_error') {
+  fail(`user-inputs invalid body should be 400 validation_error: ${JSON.stringify(uiBad)}`);
+}
+const uiUnknown = await jfetch('/v1/user-inputs/ui_probe', { method: 'POST', body: JSON.stringify({ cancelled: true }) });
+if (uiUnknown.status !== 404 || uiUnknown.body?.code !== 'not_found') {
+  fail(`user-inputs endpoint should answer 404 not_found for unknown id: ${JSON.stringify(uiUnknown)}`);
 }
 
 // capabilities must not advertise the unimplemented features as available
@@ -112,5 +122,5 @@ if (!a6row || !/白名单/.test(a6row)) {
 child.kill('SIGTERM');
 await new Promise((r) => setTimeout(r, 800));
 rmSync(dataDir, { recursive: true, force: true });
-console.log('PASS: probe-approvals (real adjudication face 404/400 / user-inputs 501 honest / capabilities honest / A6 whitelist-fallback named)');
+console.log('PASS: probe-approvals (real adjudication face 404/400 / user-inputs real 404/400 / capabilities honest / A6 whitelist-fallback named)');
 process.exit(0);
