@@ -32,9 +32,10 @@ import { GUI_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 
 /** The 11 legal-domain tools (audit §B1: "18 工具名单"=7 通用+11 法律特有;
- * ROADMAP B3/B1. Their MCP executor implementations land with B3-4 - the
- * names are pinned HERE first so registration and allow-list can never
- * drift apart). */
+ * ROADMAP B3/B1. The skill quartet's executors live in tools/skill-catalog.ts +
+ * tools/mcp-server.ts (landed 2026-11-15); the other seven land with B3-4. The
+ * names are pinned HERE first so registration and allow-list can never drift
+ * apart). */
 export const LEGAL_TOOL_NAMES = [
   'data_compliance',
   'search_skills',
@@ -81,15 +82,26 @@ export function isAllowedToolId(kernelToolId: string): boolean {
  *    fail-closed for EVERY approval policy, see header);
  *  - gui-gate: the interactive user-input pair - suspends the turn on
  *    purpose, never enters the approval gate (original GUI-gate exemption);
- *  - approval-gate / whitelist-fallback: allowed MCP tool under an asking
- *    policy (executor gate parks it) / a non-asking policy (SPEC §6 兜底). */
+ *  - approval-gate: allowed MCP tool whose definition policy parks it under
+ *    the current runtime policy (install_skill on-request under an asking
+ *    policy; auto tools under untrusted; every tool under untrusted);
+ *  - whitelist-fallback: allowed MCP tool that runs without a human park
+ *    (non-asking runtime policy, or an auto-policy skill tool under
+ *    on-request/suggest - original defineTool policy semantics). */
 export type ToolPolicyFace = 'denied' | 'gui-gate' | 'approval-gate' | 'whitelist-fallback';
+
+/** Original defineTool policies for the B3 skill quartet (builtin-skill-tools.js
+ *  per-tool table): search/load/refresh are auto, install is on-request. */
+const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set(['search_skills', 'load_skill', 'refresh_skills']);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {
   if (!isAllowedToolId(kernelToolId)) return 'denied';
   const bare = ALLOWED_TOOL_NAMES.has(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
   if ((USER_INPUT_TOOL_NAMES as readonly string[]).includes(bare)) return 'gui-gate';
-  return ASKING_APPROVAL_POLICIES.has(approvalPolicy) ? 'approval-gate' : 'whitelist-fallback';
+  if (!ASKING_APPROVAL_POLICIES.has(approvalPolicy)) return 'whitelist-fallback';
+  // auto tools skip the park under on-request/suggest (untrusted still asks)
+  if (AUTO_POLICY_TOOL_NAMES.has(bare) && approvalPolicy !== 'untrusted') return 'whitelist-fallback';
+  return 'approval-gate';
 }
 
 /** Kernel built-in face observed in tool.ids() enumeration (improvement-log

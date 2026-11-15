@@ -12,7 +12,7 @@ import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, guiToolNameOf, GUI_TOOL_NAMES } from './gui-tools.js';
+import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import type { ApprovalGate } from './approval-gate.js';
@@ -430,12 +430,13 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     resumeThread(store, bus, ctx.kernel, m.params.id!, { workspace: body?.workspace, model: body?.model, mode: body?.mode }, ctx.servedModel),
   );
 
-  // A4/B3: GUI tool (goal/todo/create_plan) context resolution - the MCP local
-  // server (tools/mcp-server.ts) asks here which thread a model tool call
-  // should operate on (the kernel gives MCP calls no session identity).
+  // A4/B3: local MCP tool (GUI goal/todo/create_plan/user_input + the skill
+  // quartet) context resolution - the MCP local server (tools/mcp-server.ts)
+  // asks here which thread a model tool call should operate on (the kernel
+  // gives MCP calls no session identity).
   router.get('/v1/runtime/gui-tool-context', (_req, m) => {
     const asked = m.query.get('tool') ?? '';
-    const tool = guiToolNameOf(asked);
+    const tool = mcpContextToolNameOf(asked);
     const resolved = tool ? ctx.guiTools?.resolve(tool, store) : undefined;
     if (!resolved) throw { code: 'conflict', message: `no thread context for gui tool ${asked}` } as any;
     return resolved;
@@ -444,12 +445,16 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // A6 (internal, called by tools/mcp-server.ts): the MCP executor's approval
   // interception. Asks BEFORE a tool runs under an asking policy, long-polls
   // until the shell adjudicates (POST /v1/approvals/{id}) or the TTL expires.
+  // `policy` is the tool definition's own policy (auto / on-request / never):
+  // auto skill tools bypass the human park under on-request/suggest, while
+  // install_skill (on-request) and every never tool go through the gate.
   // The shell renderer never calls this route.
   router.post('/v1/runtime/approvals/ask', (_req, _m, body: any) =>
     askToolApproval(ctx.gate, store, bus, ctx.config.approvalPolicy ?? 'auto', {
       threadId: String(body?.threadId ?? ''),
       tool: String(body?.tool ?? ''),
       ...(body?.args !== undefined && typeof body.args === 'object' ? { args: body.args as Record<string, unknown> } : {}),
+      ...(typeof body?.policy === 'string' ? { toolPolicy: body.policy } : {}),
     }),
   );
 

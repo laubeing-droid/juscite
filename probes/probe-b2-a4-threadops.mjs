@@ -310,8 +310,12 @@ try {
       const names = (list.result?.tools ?? []).map((t) => t.name).sort();
       const A4_SIX = ['create_goal', 'create_plan', 'get_goal', 'todo_list', 'todo_write', 'update_goal'];
       const A7_PAIR = ['request_user_input', 'user_input'];
-      check('MCP-2', 'tools/list → A4 六工具在册（goal 三 + todo 二 + create_plan；A7 追问对另册在册）',
-        A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && names.length === A4_SIX.length + A7_PAIR.length,
+      // B3-2: the skill quartet shares the juscite-gui MCP server (work order
+      // §①: register into the existing B2-1 server), so the catalog is 12 now.
+      const B3_SKILLS = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'];
+      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具在册',
+        A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

@@ -147,6 +147,10 @@ export class ApprovalGate {
  * whitelist fallback face, no asks). */
 export const ASKING_APPROVAL_POLICIES = new Set(['on-request', 'suggest', 'untrusted']);
 
+/** Per-tool policy carried by MCP tool definitions (original
+ * local-tool-host.js defineTool policy space). */
+export type McpToolPolicy = 'auto' | 'on-request' | 'never';
+
 let askToolApprovalSeq = 0;
 
 /**
@@ -157,6 +161,15 @@ let askToolApprovalSeq = 0;
  * through `permission:{bash:'ask'}`; this executor-side gate is therefore
  * the working interception point on this kernel).
  *
+ * Per-tool policy (original LocalToolHost.shouldAskApproval semantics):
+ *   never      -> named refusal, the tool never runs;
+ *   auto       -> no park under on-request/suggest; untrusted still parks
+ *                 (conservative: this build has no per-session "always
+ *                 allow" list to exempt it);
+ *   on-request -> parks under every asking policy.
+ * A missing toolPolicy keeps the pre-B3 behavior (on-request) for callers
+ * that do not carry a definition policy.
+ *
  * Long-polls until adjudication (the shell card / POST /v1/approvals/{id}
  * resolves it; TTL expiry converges it fail-closed). Returns
  * {required:false} when the runtime policy does not ask.
@@ -166,8 +179,12 @@ export async function askToolApproval(
   store: Store,
   bus: EventBus,
   policy: string,
-  input: { threadId: string; tool: string; args?: Record<string, unknown> },
+  input: { threadId: string; tool: string; args?: Record<string, unknown>; toolPolicy?: McpToolPolicy },
 ): Promise<{ required: false } | { required: true; approvalId: string; decision: ApprovalOutcome }> {
+  const toolPolicy = input.toolPolicy ?? 'on-request';
+  if (toolPolicy === 'never') {
+    throw new RuntimeApiError('forbidden', `tool ${input.tool} is policy=never and cannot run`, 403);
+  }
   // B2-1/A4 (2026-11-15): the running-turn attribution check runs BEFORE the
   // policy early-exit - under a non-asking policy (auto) a GUI tool call with
   // no owning running turn used to slip straight through ({required:false} with
@@ -179,6 +196,9 @@ export async function askToolApproval(
     throw new RuntimeApiError('turn_not_running', `no running turn on thread ${input.threadId} to approve ${input.tool}`, 409);
   }
   if (!ASKING_APPROVAL_POLICIES.has(policy)) return { required: false };
+  // auto tools skip the human park under on-request/suggest (original policy
+  // semantics); untrusted keeps asking them (no session allow-list here)
+  if (toolPolicy === 'auto' && policy !== 'untrusted') return { required: false };
   const args = input.args ?? {};
   const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})`;
   // unique per call: the model may retry or call the same tool twice in one
