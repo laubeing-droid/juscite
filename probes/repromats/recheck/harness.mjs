@@ -6,15 +6,16 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)); // probes/repromats/recheck -> repo root
+const imp = (rel) => import(pathToFileURL(join(ROOT, rel)).href);
 
 export async function makeRig() {
-  const { openStore } = await import(join(ROOT, 'runtime/dist/store/db.js'));
-  const { EventBus } = await import(join(ROOT, 'runtime/dist/server/events.js'));
-  const { TurnManager } = await import(join(ROOT, 'runtime/dist/delegate/turn-manager.js'));
-  const { OpenCodeDelegate } = await import(join(ROOT, 'runtime/dist/delegate/opencode-delegate.js'));
+  const { openStore } = await imp('runtime/dist/store/db.js');
+  const { EventBus } = await imp('runtime/dist/server/events.js');
+  const { TurnManager } = await imp('runtime/dist/delegate/turn-manager.js');
+  const { OpenCodeDelegate } = await imp('runtime/dist/delegate/opencode-delegate.js');
 
   const dataDir = mkdtempSync(join(tmpdir(), 'juscite-recheck-rig-'));
   const store = openStore(dataDir);
@@ -29,9 +30,15 @@ export async function makeRig() {
     onEvent: (h) => { handler = h; return () => { handler = null; }; },
     sessionCreate: async () => 'ses_test_1',
     sessionPromptAsync: async (sessionId, text, tools) => {
-      calls.promptAsync.push({ sessionId, text, tools });
+      const rec = { sessionId, text, tools, ok: true };
+      calls.promptAsync.push(rec);
       const n = calls.promptAsync.length;
-      if (promptBehavior) return promptBehavior(n, sessionId, text);
+      try {
+        if (promptBehavior) await promptBehavior(n, sessionId, text);
+      } catch (e) {
+        rec.ok = false;
+        throw e;
+      }
     },
     sessionAbort: async (id) => { calls.aborts.push(id); },
     toolIds: async () => ['bash', 'edit', 'write', 'read', 'grep', 'pkulaw-search'],
