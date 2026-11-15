@@ -1,0 +1,211 @@
+/**
+ * Turn lifecycle manager - single write entry, per-thread serialization.
+ * Mirrors original semantics: docs/archaeology/01 §2.4.
+ */
+import { randomUUID } from 'node:crypto';
+import type { EventBus } from '../server/events.js';
+import type { Store } from '../store/db.js';
+import type { StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
+import { RuntimeApiError } from '../contract/types.js';
+import type { TurnDelegate } from './types.js';
+
+export interface StartTurnParams {
+  prompt: string;
+  displayText?: string;
+  model?: string;
+  mode?: string;
+  attachmentIds?: string[];
+  attachments?: unknown[];
+}
+
+/** SPEC §11 guardrail knobs (hard cap env-tunable, silence/limits fixed). */
+const SILENCE_MS = 150_000;
+const HARD_CAP_MS = Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000;
+const EVENT_CAP = 10_000;
+
+export class TurnManager {
+  private aborts = new Map<string, AbortController>();
+
+  constructor(
+    private store: Store,
+    private bus: EventBus,
+    private delegate: TurnDelegate,
+  ) {}
+
+  startTurn(threadId: string, params: StartTurnParams): StartTurnResponse {
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    if (!params.prompt || typeof params.prompt !== 'string') {
+      throw new RuntimeApiError('validation_error', 'prompt is required', 400);
+    }
+    const running = this.store.runningTurnOfThread(threadId);
+    if (running) {
+      throw new RuntimeApiError('turn_in_progress', `thread ${threadId} already has a running turn`, 409);
+    }
+
+    const turn = this.store.createTurn({ id: `turn_${randomUUID()}`, thread_id: threadId, status: 'running' });
+    try {
+      const userItem: TurnItem = {
+        id: `item_${turn.id}_user`,
+        turnId: turn.id,
+        threadId,
+        role: 'user',
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        kind: 'user_message',
+        text: params.prompt,
+        displayText: params.displayText ?? params.prompt,
+      };
+      this.store.createItem(userItem);
+      this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
+      this.bus.emit(threadId, 'item_created', { item: userItem }, { turnId: turn.id, itemId: userItem.id });
+
+      // async execution - POST returns immediately (original contract)
+      const ac = new AbortController();
+      this.aborts.set(turn.id, ac);
+      void this.runTurn(turn, params, ac).finally(() => this.aborts.delete(turn.id));
+
+      return { threadId, turnId: turn.id, userMessageItemId: userItem.id };
+    } catch (err: any) {
+      // never leave a zombie 'running' row behind: a throw between createTurn
+      // and runTurn would block the thread forever (owner-visible 2026-11-15)
+      this.finishTurn(turn.id, 'failed', err?.message ?? String(err));
+      throw err;
+    }
+  }
+
+  private async runTurn(turn: TurnRecord, params: StartTurnParams, ac: AbortController): Promise<void> {
+    const signal = ac.signal;
+    let eventCount = 0;
+    let lastActivity = Date.now();
+    let guard: 'silence' | 'hardcap' | 'eventstorm' | undefined;
+    const trip = (reason: NonNullable<typeof guard>) => {
+      if (guard) return;
+      guard = reason;
+      ac.abort();
+      void this.delegate.abort(turn);
+      tripGuard.rejectWith(reason);
+    };
+    const emit = (kind: any, fields: Record<string, unknown>, itemId?: string) => {
+      eventCount += 1;
+      lastActivity = Date.now();
+      if (eventCount > EVENT_CAP) trip('eventstorm');
+      return this.bus.emit(turn.thread_id, kind, fields, { turnId: turn.id, itemId });
+    };
+    // arrivals after an interrupt/guardrail abort must not resurrect items the
+    // discard path just removed (or persist into an aborted turn at all)
+    const createItem = (item: TurnItem) => (signal.aborted ? item : this.store.createItem(item));
+
+    // SPEC §11 guardrails: no turn may run forever - a hung kernel previously
+    // locked its thread behind 409 turn_in_progress with no self-heal (arch05 §3)
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastActivity > SILENCE_MS) trip('silence');
+    }, 5_000);
+    const hardcap = setTimeout(() => trip('hardcap'), HARD_CAP_MS);
+
+    // rejecting this promise wins the race when a guardrail trips, so the turn
+    // converges promptly even while the delegate promise is still pending
+    const tripGuard = (() => {
+      let rejectGuard: ((err: Error) => void) | undefined;
+      const guardFailure = new Promise<never>((_, reject) => {
+        rejectGuard = reject;
+      });
+      guardFailure.catch(() => {}); // racing a losing rejection would surface as unhandled
+      const rejectWith = (reason: NonNullable<typeof guard>) => {
+        rejectGuard?.(Object.assign(new Error(`turn guardrail: ${reason}`), { guardrail: reason }));
+      };
+      return { guardFailure, rejectWith };
+    })();
+
+    try {
+      const run = this.delegate.execute({
+        threadId: turn.thread_id,
+        turnId: turn.id,
+        prompt: params.prompt,
+        model: params.model ?? this.store.getThread(turn.thread_id)?.model,
+        mode: params.mode,
+        approvalPolicy: 'auto',
+        workspace: this.store.getThread(turn.thread_id)?.workspace,
+        emit,
+        createItem,
+        signal,
+      });
+      run.catch(() => {}); // the race may already be lost to a guardrail - keep the loser handled
+      await Promise.race([run, tripGuard.guardFailure]);
+      this.finishTurn(turn.id, 'completed');
+    } catch (err: any) {
+      if (err?.guardrail) {
+        const capLabel = HARD_CAP_MS >= 60_000 ? `${Math.round(HARD_CAP_MS / 60_000)}min` : `${HARD_CAP_MS}ms`;
+        const message =
+          err.guardrail === 'silence'
+            ? `event stream silent for over ${Math.round(SILENCE_MS / 1000)}s - turn finalized by guardrail`
+            : err.guardrail === 'hardcap'
+              ? `turn exceeded its ${capLabel} hard cap (JUSCITE_TURN_HARD_CAP_MS)`
+              : `event count exceeded ${EVENT_CAP} - event storm breaker`;
+        this.bus.emit(turn.thread_id, 'error', { message }, { turnId: turn.id });
+        // silence/storm -> failed; hard cap -> aborted (externally terminated)
+        this.finishTurn(turn.id, err.guardrail === 'hardcap' ? 'aborted' : 'failed', message);
+        return;
+      }
+      if (signal.aborted || err?.code === 'aborted') {
+        this.finishTurn(turn.id, 'aborted');
+        return;
+      }
+      const message = err?.message ?? String(err);
+      const item: TurnItem = {
+        id: `item_${randomUUID()}`,
+        turnId: turn.id,
+        threadId: turn.thread_id,
+        role: 'system',
+        status: 'failed',
+        createdAt: new Date().toISOString(),
+        kind: 'error',
+        message,
+      };
+      this.store.createItem(item);
+      emit('item_created', { item }, item.id);
+      this.bus.emit(turn.thread_id, 'error', { message }, { turnId: turn.id });
+      this.finishTurn(turn.id, 'failed', message);
+    } finally {
+      clearInterval(watchdog);
+      clearTimeout(hardcap);
+    }
+  }
+
+  /** Converge open items then emit the terminal event (original semantics). */
+  private finishTurn(turnId: string, status: 'completed' | 'failed' | 'aborted', error?: string): void {
+    const turn = this.store.getTurn(turnId);
+    if (!turn) return;
+    if (turn.status !== 'running' && turn.status !== 'queued') return;
+    this.store.updateTurn(turnId, { status, error });
+    const kind = status === 'completed' ? 'turn_completed' : status === 'failed' ? 'turn_failed' : 'turn_aborted';
+    this.bus.emit(turn.thread_id, kind, { status, text: status === 'completed' ? undefined : error, message: error }, {
+      turnId,
+    });
+  }
+
+  /** SPEC §4: abort the kernel turn, emit turn_aborted, optional item discard. */
+  interruptTurn(threadId: string, turnId: string, discard = false): void {
+    const turn = this.store.getTurn(turnId);
+    if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
+    if (turn.status !== 'running') throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
+    // mark aborted FIRST so the still-running runTurn converging later cannot
+    // flip the terminal event to turn_completed (original semantics: interrupt
+    // ends the turn with turn_aborted, arch01 §2.4)
+    this.store.updateTurn(turnId, { status: 'aborted' });
+    this.bus.emit(threadId, 'turn_aborted', { status: 'aborted' }, { turnId });
+    if (discard) this.store.deleteTurnItemsExcept(turnId, `item_${turnId}_user`);
+    this.aborts.get(turnId)?.abort();
+    void this.delegate.abort(turn);
+  }
+
+  steerTurn(threadId: string, turnId: string, payload: Record<string, unknown>): void {
+    const turn = this.store.getTurn(turnId);
+    if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
+    if (turn.status !== 'running') throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
+    this.bus.emit(threadId, 'turn_steered', payload, { turnId });
+    // queue + inject into the running turn (SPEC §4) - the opencode delegate
+    // appends a session message the kernel queues for the busy turn
+    void this.delegate.steer?.(turn, payload);
+  }
+}

@@ -1,0 +1,30 @@
+# deps
+node_modules/
+
+# build outputs
+runtime/dist/
+*.tsbuildinfo
+packaging/out/
+packaging/.eb-cache/
+
+# vendored shell artifacts (assembled locally, not reviewed as source)
+vendor/shell/
+
+# opencode kernel binary (hash-baseline tracked in packaging/hashes/)
+vendor/opencode/
+vendor/opencode-*.zip
+
+# local state
+runtime/.env
+*.local/
+.local/
+probes/out/
+probes/screenshots/
+*.log
+.DS_Store
+Thumbs.db
+.tmp-bughunt/
+
+# 内部文档不入库（2026-11-15 推送事故后业主裁定）
+docs/
+README.md

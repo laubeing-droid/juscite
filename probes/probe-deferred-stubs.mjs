@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+/**
+ * probe-deferred-stubs - guard for the decision-#9 named-deferral surface
+ * (spec §2 P1/P2 + feature-checklist notes). Every deferred route must answer
+ * 501 {code:"not_implemented"} - never a bare 404 and never a silent fake -
+ * and the implemented surfaces (usage aggregate, turn-attachments refusal)
+ * must behave as documented.
+ * Usage: node probes/probe-deferred-stubs.mjs [--runtime-dist runtime/dist] [--port 18908]
+ *
+ * Checks:
+ *  1. every named-stub route -> 501 {code:"not_implemented"} (full route walk)
+ *  2. POST turns with non-empty attachments -> 501 not_implemented (never silently dropped)
+ *  3. GET /v1/usage -> 200 aggregate shape; after a stub turn total.turns >= 1
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const args = process.argv.slice(2);
+const argOf = (name, def) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : def;
+};
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const runtimeDist = argOf('--runtime-dist', 'runtime/dist');
+const port = Number(argOf('--port', '18908'));
+const TOKEN = 'probe-token-123';
+
+const entry = join(REPO_ROOT, runtimeDist, 'cli', 'serve-entry.js');
+if (!existsSync(entry)) {
+  console.error(`FAIL: ${entry} not found; build first (npm run build in runtime/)`);
+  process.exit(1);
+}
+
+const dataDir = mkdtempSync(join(tmpdir(), 'juscite-probe-stubs-'));
+const child = spawn(process.execPath, [entry, '--host', '127.0.0.1', '--port', String(port), '--data-dir', dataDir], {
+  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let readyLine = null;
+child.stdout.on('data', (d) => {
+  for (const line of String(d).split('\n')) {
+    if (line.startsWith('JUSCITE_READY ')) readyLine = line.slice('JUSCITE_READY '.length).trim();
+  }
+});
+const base = `http://127.0.0.1:${port}`;
+const jfetch = async (path, opts = {}) => {
+  const res = await fetch(base + path, {
+    ...opts,
+    // hard per-call timeout: a silent server hang must surface as a named
+    // failure, not as a probe that never returns
+    signal: AbortSignal.timeout(8000),
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', ...(opts.headers ?? {}) },
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+const fail = async (msg) => {
+  console.error('FAIL:', msg);
+  child.kill('SIGKILL');
+  await new Promise((r) => setTimeout(r, 800));
+  rmSync(dataDir, { recursive: true, force: true });
+  process.exit(1);
+};
+
+const t0 = Date.now();
+while (!readyLine && Date.now() - t0 < 12000) await new Promise((r) => setTimeout(r, 200));
+if (!readyLine) await fail('no JUSCITE_READY line within 12s');
+
+// ---- 1. full walk of the named-stub surface (spec §2 P1/P2, decision #9) ----
+const stubRoutes = [
+  ['POST', '/v1/threads/t1/fork'],
+  ['POST', '/v1/threads/t1/goal'],
+  ['GET', '/v1/threads/t1/goal'],
+  ['DELETE', '/v1/threads/t1/goal'],
+  ['GET', '/v1/threads/t1/todos'],
+  ['POST', '/v1/threads/t1/todos'],
+  ['POST', '/v1/threads/t1/compact'],
+  ['POST', '/v1/approvals/ap_x'],
+  ['POST', '/v1/user-inputs/ui_x'],
+  ['POST', '/v1/user-input/ui_x'],
+  ['POST', '/v1/sessions/s1/resume-thread'],
+  ['GET', '/v1/attachments'],
+  ['POST', '/v1/attachments'],
+  ['POST', '/v1/attachments/from-file'],
+  ['GET', '/v1/attachments/a1'],
+  ['GET', '/v1/attachments/a1/content'],
+  ['GET', '/v1/attachments/a1/diagnostics'],
+  ['GET', '/v1/memory'],
+  ['POST', '/v1/memory'],
+  ['GET', '/v1/memory/diagnostics'],
+  ['PATCH', '/v1/memory/m1'],
+  ['DELETE', '/v1/memory/m1'],
+  ['GET', '/v1/knowledge/tree'],
+  ['POST', '/v1/knowledge/sync'],
+  ['POST', '/v1/knowledge/search'],
+  ['GET', '/v1/skills'],
+  ['POST', '/v1/skills/refresh'],
+  ['POST', '/v1/skills/install'],
+  ['GET', '/v1/runtime/tools'],
+  ['POST', '/v1/model/generate'],
+  ['GET', '/v1/workspace/status'],
+  ['GET', '/v1/threads/t1/review'],
+  ['POST', '/v1/threads/t1/review'],
+  ['GET', '/data-compliance/status'],
+  ['POST', '/data-compliance/request'],
+];
+const badStubs = [];
+for (const [method, path] of stubRoutes) {
+  const res = await jfetch(path, { method, body: method === 'GET' || method === 'DELETE' ? undefined : '{}' });
+  if (res.status !== 501 || res.body?.code !== 'not_implemented') {
+    badStubs.push(`${method} ${path} -> ${res.status} ${JSON.stringify(res.body)?.slice(0, 80)}`);
+  }
+}
+if (badStubs.length > 0) await fail(`named-stub surface broken (${badStubs.length}/${stubRoutes.length}):\n  ${badStubs.join('\n  ')}`);
+console.log(`stub surface OK: ${stubRoutes.length}/${stubRoutes.length} routes answer 501 not_implemented`);
+
+// ---- 2. turn attachments refusal (never silently drop submitted content) ----
+const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });
+if (created.status !== 200 || !created.body?.id) await fail(`thread create failed: ${JSON.stringify(created)}`);
+const tid = created.body.id;
+const attTurn = await jfetch(`/v1/threads/${tid}/turns`, {
+  method: 'POST',
+  body: JSON.stringify({ prompt: '带附件', attachments: [{ name: 'a.txt', base64: 'aGk=' }] }),
+});
+if (attTurn.status !== 501 || attTurn.body?.code !== 'not_implemented') {
+  await fail(`turn with attachments should 501 not_implemented (not silently drop): ${JSON.stringify(attTurn)}`);
+}
+console.log('turn attachments refusal OK: 501 not_implemented');
+
+// ---- 3. usage aggregate (A10): empty then after a stub turn ----
+const usageEmpty = await jfetch('/v1/usage');
+if (usageEmpty.status !== 200 || !Array.isArray(usageEmpty.body?.threads) || typeof usageEmpty.body?.total?.turns !== 'number') {
+  await fail(`usage shape wrong: ${JSON.stringify(usageEmpty)}`);
+}
+const stubTurn = await jfetch(`/v1/threads/${tid}/turns`, { method: 'POST', body: JSON.stringify({ prompt: 'usage 探针' }) });
+if (stubTurn.status !== 200 || !stubTurn.body?.turnId) await fail(`stub turn failed: ${JSON.stringify(stubTurn)}`);
+await new Promise((r) => setTimeout(r, 1500)); // stub streams ~13 chunks @20ms
+const usage = await jfetch('/v1/usage');
+const total = usage.body?.total;
+if (usage.status !== 200 || !total || total.turns < 1) await fail(`usage after turn wrong: ${JSON.stringify(usage.body)}`);
+for (const k of ['inputTokens', 'outputTokens', 'reasoningTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cost']) {
+  if (typeof total[k] !== 'number') await fail(`usage.total.${k} not numeric: ${JSON.stringify(total)}`);
+}
+const usageEv = await jfetch(`/v1/threads/${tid}/events?since_seq=0`);
+void usageEv; // event-level usage assertion covered by probe-turn-delegate (real kernel stream)
+console.log(`usage aggregate OK: total.turns=${total.turns} in=${total.inputTokens} out=${total.outputTokens} (stub honest-zero allowed)`);
+console.log('PASS: probe-deferred-stubs (stub surface/attachments refusal/usage aggregate)');
+child.kill('SIGTERM');
+await new Promise((r) => setTimeout(r, 800));
+rmSync(dataDir, { recursive: true, force: true });
+process.exit(0);

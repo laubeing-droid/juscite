@@ -1,0 +1,255 @@
+/**
+ * Juscite runtime contract types.
+ *
+ * Shapes mirror the shell-side contract exactly (docs/spec-shim-runtime.md,
+ * facts from docs/archaeology/01). Do not change shapes without updating the
+ * spec and the probes.
+ */
+
+export type TurnStatus = 'queued' | 'running' | 'completed' | 'failed' | 'aborted';
+export type ThreadStatus = 'idle' | 'running' | 'archived';
+export type ThreadMode = 'agent' | 'plan';
+export type ApprovalPolicy = 'on-request' | 'untrusted' | 'never' | 'auto' | 'suggest';
+export type SandboxMode =
+  | 'read-only'
+  | 'workspace-write'
+  | 'danger-full-access'
+  | 'external-sandbox';
+
+export interface ThreadRecord {
+  id: string;
+  title: string;
+  status: ThreadStatus;
+  mode: ThreadMode;
+  workspace?: string;
+  model?: string;
+  /** opencode kernel session carrying this thread's conversation (A1). */
+  opencode_session?: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TurnRecord {
+  id: string;
+  thread_id: string;
+  status: TurnStatus;
+  error?: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export type ItemType =
+  | 'user_message'
+  | 'assistant_text'
+  | 'assistant_reasoning'
+  | 'tool_call'
+  | 'tool_result'
+  | 'approval'
+  | 'user_input'
+  | 'compaction'
+  | 'review'
+  | 'error';
+
+export interface ItemRecord {
+  id: string;
+  thread_id: string;
+  turn_id: string;
+  type: ItemType;
+  payload: Record<string, unknown>;
+  created_at: number;
+  seq_in_turn: number;
+}
+
+/** Base envelope carried by every SSE event payload. */
+export interface EventEnvelope {
+  seq: number;
+  timestamp: number;
+  threadId: string;
+  turnId?: string;
+  itemId?: string;
+}
+
+export type EventKind =
+  // P0
+  | 'turn_started'
+  | 'turn_completed'
+  | 'turn_failed'
+  | 'turn_aborted'
+  | 'turn_steered'
+  | 'item_created'
+  | 'item_updated'
+  | 'item_completed'
+  | 'assistant_text_delta'
+  | 'assistant_reasoning_delta'
+  | 'tool_call_started'
+  | 'tool_call_finished'
+  | 'approval_requested'
+  | 'approval_resolved'
+  | 'usage'
+  | 'error'
+  | 'heartbeat'
+  // P1
+  | 'thread_created'
+  | 'thread_updated'
+  | 'user_input_requested'
+  | 'user_input_resolved'
+  | 'tool_call_ready'
+  | 'compaction_started'
+  | 'compaction_completed'
+  | 'goal_updated'
+  | 'goal_cleared'
+  | 'todos_updated'
+  | 'todos_cleared'
+  | 'tool_catalog_changed'
+  | 'tool_storm_suppressed'
+  | 'tool_result_upload_wait'
+  | 'pipeline_stage';
+
+export interface RuntimeEvent extends EventEnvelope {
+  kind: EventKind;
+  /** kind-specific payload; for item events contains the full item record. */
+  data: Record<string, unknown>;
+}
+
+// ---- Wire contract (shell renderer merge shapes - mirrors the original
+// runtime contract: contracts/events.js + contracts/items.js, archaeology 01
+// §2.2/§3). The Workbench drops events whose payloads diverge from these
+// shapes - owner-visible: nothing rendered although every HTTP probe was
+// green (2026-11-15). ----
+
+export type TurnItemRole = 'user' | 'assistant' | 'system' | 'tool';
+export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted';
+
+/** Discriminator is `kind`; fields are FLAT (no payload sub-object). */
+export interface TurnItem {
+  id: string;
+  turnId: string;
+  threadId: string;
+  role: TurnItemRole;
+  status: TurnItemStatus;
+  createdAt: string;
+  finishedAt?: string;
+  kind: ItemType;
+  // user_message
+  text?: string;
+  displayText?: string;
+  attachmentIds?: string[];
+  // assistant_reasoning
+  signature?: string;
+  // tool_call / tool_result
+  toolName?: string;
+  callId?: string;
+  toolKind?: 'tool_call' | 'command_execution' | 'file_change';
+  arguments?: Record<string, unknown>;
+  summary?: string;
+  output?: unknown;
+  isError?: boolean;
+  // error
+  message?: string;
+  code?: string;
+}
+
+/** Contract event: ISO-string timestamp, kind-specific fields FLAT on top. */
+export interface ContractEvent {
+  seq: number;
+  timestamp: string;
+  threadId: string;
+  turnId?: string;
+  itemId?: string;
+  kind: EventKind;
+  /** title/status for thread lifecycle; status/text/message for turn lifecycle; item for item events. */
+  [field: string]: unknown;
+}
+
+export interface ContractThread {
+  id: string;
+  title: string;
+  status: ThreadStatus;
+  mode: ThreadMode;
+  workspace?: string;
+  model?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StartTurnResponse {
+  threadId: string;
+  turnId: string;
+  userMessageItemId: string;
+}
+
+/** Stable error codes exposed by the original runtime contract. */
+export const ERROR_CODES = [
+  'validation_error',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'conflict',
+  'rate_limited',
+  'turn_in_progress',
+  'turn_not_running',
+  'approval_not_pending',
+  'capability_unavailable',
+  'provider_unavailable',
+  'policy_blocked',
+  'model_modality_unsupported',
+  'attachment_validation_failed',
+  'internal_error',
+  'not_implemented',
+  'aborted',
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export class RuntimeApiError extends Error {
+  code: ErrorCode;
+  status: number;
+  details?: unknown;
+  constructor(code: ErrorCode, message: string, status = 400, details?: unknown) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export const STATUS_OF_CODE: Record<ErrorCode, number> = {
+  validation_error: 400,
+  unauthorized: 401,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  rate_limited: 429,
+  turn_in_progress: 409,
+  turn_not_running: 409,
+  approval_not_pending: 409,
+  capability_unavailable: 503,
+  provider_unavailable: 503,
+  policy_blocked: 403,
+  model_modality_unsupported: 400,
+  attachment_validation_failed: 400,
+  internal_error: 500,
+  not_implemented: 501,
+  aborted: 499,
+};
+
+export interface RuntimeInfoResponse {
+  host: string;
+  port: number;
+  dataDir: string;
+  configPath?: string;
+  model?: string;
+  approvalPolicy?: string;
+  sandboxMode?: string;
+  tokenEconomyMode?: boolean;
+  insecure?: boolean;
+  startedAt: string;
+  pid?: number;
+  capabilities: Record<
+    string,
+    // standard capability status shape
+    | { status: 'available' | 'disabled' | 'unavailable'; enabled: boolean }
+    // per-feature extension shape (e.g. web.fetch/web.search booleans the
+    // shell Workbench reads unguarded - missing key crashes the renderer)
+    | Record<string, { available: boolean }>>;
+}

@@ -1,0 +1,378 @@
+/**
+ * OpenCodeDelegate - TurnDelegate implementation delegating turns to the
+ * opencode kernel (session per thread, prompt_async + global SSE mapping).
+ * Event mapping table: docs/spec-shim-runtime.md §5.
+ */
+import { randomUUID } from 'node:crypto';
+import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js';
+import type { TurnItem, TurnRecord } from '../contract/types.js';
+import { OpencodeSidecar } from './opencode-runtime.js';
+import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
+
+interface LiveTurn {
+  input: DelegateTurnInput;
+  sessionId: string;
+  off: () => void;
+  settle: (err?: Error) => void;
+  resolve: () => void;
+  reject: (err: any) => void;
+  /** per-partID items - user-message echo parts must not bleed into the assistant's */
+  textParts: Map<string, TurnItem>;
+  reasoningParts: Map<string, TurnItem>;
+  toolItems: Map<string, { callItemId: string; callItem: TurnItem; lastStatus?: string }>;
+  /** usage emitted once per assistant message id (message.updated can repeat) */
+  usageEmitted: Set<string>;
+  /** steers waiting for the current exchange to end (runtime-side queue) */
+  steerQueue: string[];
+  /** a kernel exchange is in flight (prompt fired, idle not yet seen) */
+  runInFlight: boolean;
+  finished: boolean;
+}
+
+export class OpenCodeDelegate implements TurnDelegate {
+  readonly name = 'opencode';
+  private live = new Map<string, LiveTurn>(); // by runtime turn id
+  /** steers that arrived before the turn's kernel session existed (sidecar warmup) */
+  private steerBuffer = new Map<string, string[]>();
+
+  constructor(
+    private sidecar: OpencodeSidecar,
+    private client: OpencodeClient,
+    private opts: { agent?: string } = {},
+    private sessions?: ThreadSessions,
+  ) {
+    // event routing happens per-turn via the subscription taken in execute();
+    // a constructor-level global router here would double-handle every event
+    // (duplicate deltas / tool_result items) alongside the per-turn one.
+  }
+
+  async execute(input: DelegateTurnInput): Promise<void> {
+    await this.sidecar.ensureReady();
+    await this.client.ensurePump();
+
+    // one kernel session per runtime thread - the kernel keeps conversation
+    // history in the session, so subsequent turns continue in context (A1
+    // 多轮上下文连续; arch03 §1.4 前端会话↔opencode session 映射复用)
+    let sessionId = this.sessions?.getThreadSession(input.threadId);
+    if (!sessionId) {
+      sessionId = await this.client.sessionCreate(`Juscite thread ${input.threadId}`);
+      this.sessions?.setThreadSession(input.threadId, sessionId);
+    }
+    const live: LiveTurn = {
+      input,
+      sessionId,
+      off: () => {},
+      settle: () => {},
+      resolve: () => {},
+      reject: () => {},
+      textParts: new Map(),
+      reasoningParts: new Map(),
+      toolItems: new Map(),
+      usageEmitted: new Set(),
+      steerQueue: [],
+      runInFlight: false,
+      finished: false,
+    };
+    // wire the real resolvers BEFORE prompt_async: a terminal event arriving
+    // while the HTTP call is in flight must settle this promise, not a no-op
+    // (a missed settle hangs the turn as 'running' until process restart)
+    const settled = new Promise<void>((resolve, reject) => {
+      live.resolve = resolve;
+      live.reject = reject;
+    });
+    live.settle = (err?: Error) => {
+      if (live.finished) return;
+      live.finished = true;
+      if (err) live.reject(err);
+      else live.resolve();
+    };
+    live.off = this.client.onEvent((ev) => {
+      // session isolation: ignore events of other sessions, but tolerate
+      // kernels that omit sessionID on the event properties
+      const evSession = ev.properties?.sessionID;
+      if (typeof evSession === 'string' && evSession !== live.sessionId) return;
+      this.onSessionEvent(live, ev);
+    });
+    this.live.set(input.turnId, live);
+
+    input.signal.addEventListener('abort', () => {
+      void this.client.sessionAbort(sessionId).catch(() => {});
+    });
+
+    try {
+      // steers that arrived during sidecar warmup (before the session existed)
+      // join the queue - they fire when the initial exchange goes idle
+      const buffered = this.steerBuffer.get(input.turnId) ?? [];
+      this.steerBuffer.delete(input.turnId);
+      live.steerQueue.push(...buffered);
+      live.runInFlight = true;
+      await this.client.sessionPromptAsync(sessionId, input.prompt, await this.restrictedTools());
+      await settled;
+    } finally {
+      live.off();
+      this.live.delete(input.turnId);
+      this.steerBuffer.delete(input.turnId); // turn over - late steers cannot reach it
+    }
+  }
+
+  /** Fire one queued steer exchange; kernel is idle here, so prompt_async runs. */
+  private fireSteer(live: LiveTurn): void {
+    const text = live.steerQueue.shift()!;
+    live.runInFlight = true;
+    this.client
+      .sessionPromptAsync(live.sessionId, text)
+      .catch(() => {
+        // kernel refused the steer exchange - drop the remainder and converge
+        // rather than holding the turn for exchanges that will never run
+        live.steerQueue = [];
+        live.runInFlight = false;
+        live.settle();
+      });
+  }
+
+  async steer(turn: TurnRecord, payload: Record<string, unknown>): Promise<void> {
+    const text =
+      typeof payload.text === 'string' && payload.text
+        ? payload.text
+        : typeof payload.message === 'string' && payload.message
+          ? payload.message
+          : typeof payload.prompt === 'string' && payload.prompt
+            ? payload.prompt
+            : JSON.stringify(payload);
+    const live = this.live.get(turn.id);
+    if (!live) {
+      // the turn is executing but its kernel session does not exist yet
+      // (sidecar warmup) - buffer it; execute() flushes into the queue
+      const buf = this.steerBuffer.get(turn.id) ?? [];
+      buf.push(text);
+      this.steerBuffer.set(turn.id, buf);
+      return;
+    }
+    // SPEC §4 named choice: session-internal message injection, runtime-queued.
+    // Kernel fact (forensics 2026-11-15): a prompt_async accepted while the
+    // kernel is busy is stored but NOT auto-run (message row stranded, no
+    // assistant reply) - so the queue drains only when the session goes idle.
+    if (live.runInFlight) {
+      live.steerQueue.push(text);
+      return;
+    }
+    this.fireSteer(live);
+  }
+
+  /**
+   * Per-request deny-by-default tool map (SPEC §5 restrictedTools; arch03 §1.5):
+   * enumerate every kernel tool id, default all to false, then allow the
+   * legalwork whitelist prefixes (pkulaw-/yuandian/qcc- MCP tool names).
+   * Unknown self-connected MCP results never reach the model unvetted.
+   */
+  private restrictedToolsAllow = [/^(?:pkulaw-|yuandian(?:_|-))/, /^qcc-legal-/];
+  private async restrictedTools(): Promise<Record<string, boolean>> {
+    let ids: string[] = [];
+    try {
+      ids = await this.client.toolIds();
+    } catch {
+      // enumeration failed -> config-layer static denies (writeConfig tools)
+      // remain the only guard; request-level stays all-off for the known set
+      return { bash: false, edit: false, write: false, apply_patch: false, task: false, webfetch: false, websearch: false };
+    }
+    const map: Record<string, boolean> = {};
+    for (const id of ids) map[id] = this.restrictedToolsAllow.some((re) => re.test(id));
+    return map;
+  }
+
+  private onSessionEvent(live: LiveTurn, ev: OpencodeEvent): void {
+    const { input } = live;
+    const p = ev.properties ?? {};
+    switch (ev.type) {
+      case 'message.part.updated': {
+        const part = p.part ?? {};
+        const partId = String(part.id ?? randomUUID());
+        const type = String(part.type ?? '');
+        const nowIso = () => new Date().toISOString();
+        if (type === 'text') {
+          const finished = Boolean(part.time?.end);
+          let item = live.textParts.get(partId);
+          if (item === undefined) {
+            // the kernel seeds the assistant text part with the user prompt on
+            // creation (observed live: echo shows the user their own text as
+            // the reply). Exact-match guard - no fuzzy matching (owner ruling
+            // style: fixed kernel constants only).
+            const seed = String(part.text ?? '');
+            item = {
+              id: `item_${randomUUID()}`,
+              turnId: input.turnId,
+              threadId: input.threadId,
+              role: 'assistant',
+              status: finished ? 'completed' : 'running',
+              createdAt: nowIso(),
+              kind: 'assistant_text',
+              text: seed === input.prompt ? '' : seed,
+              ...(finished ? { finishedAt: nowIso() } : {}),
+            };
+            live.textParts.set(partId, item);
+            // the renderer instantiates bubbles from item_created - required
+            // for assistant text/reasoning (owner-visible: reply never rendered)
+            input.emit('item_created', { item }, item.id);
+          } else {
+            item.text = String(part.text ?? '');
+            if (finished) {
+              item.status = 'completed';
+              item.finishedAt = nowIso();
+            }
+          }
+          // the renderer renders assistant text ONLY from *_delta events
+          // (emitItem ignores assistant_text/item_completed) - the finishing
+          // delta carries the full accumulated text, then item_completed
+          // finalizes the contract record
+          input.emit('assistant_text_delta', { item }, item.id);
+          if (finished) {
+            input.createItem(item);
+            input.emit('item_completed', { item }, item.id);
+          }
+        } else if (type === 'reasoning') {
+          const finished = Boolean(part.time?.end);
+          let item = live.reasoningParts.get(partId);
+          if (item === undefined) {
+            item = {
+              id: `item_${randomUUID()}`,
+              turnId: input.turnId,
+              threadId: input.threadId,
+              role: 'assistant',
+              status: finished ? 'completed' : 'running',
+              createdAt: nowIso(),
+              kind: 'assistant_reasoning',
+              text: String(part.text ?? ''),
+              ...(finished ? { finishedAt: nowIso() } : {}),
+            };
+            live.reasoningParts.set(partId, item);
+            input.emit('item_created', { item }, item.id);
+          } else {
+            item.text = String(part.text ?? '');
+            if (finished) {
+              item.status = 'completed';
+              item.finishedAt = nowIso();
+            }
+          }
+          input.emit('assistant_reasoning_delta', { item }, item.id);
+          if (finished) {
+            input.createItem(item);
+            input.emit('item_completed', { item }, item.id);
+          }
+        } else if (type === 'tool') {
+          const state = part.state ?? {};
+          const toolName = String(part.tool ?? state.title ?? 'tool');
+          let tracked = live.toolItems.get(partId);
+          if (!tracked) {
+            const callItem: TurnItem = {
+              id: `item_${randomUUID()}`,
+              turnId: input.turnId,
+              threadId: input.threadId,
+              role: 'tool',
+              status: state.status === 'completed' || state.status === 'error' ? 'completed' : 'running',
+              createdAt: nowIso(),
+              kind: 'tool_call',
+              toolName,
+              callId: partId,
+              toolKind: 'tool_call',
+              arguments: (state.input ?? {}) as Record<string, unknown>,
+            };
+            tracked = { callItemId: callItem.id, callItem, lastStatus: String(state.status ?? '') };
+            live.toolItems.set(partId, tracked);
+            input.createItem(callItem);
+            input.emit('item_created', { item: callItem }, callItem.id);
+            input.emit('tool_call_started', { toolName, callId: partId }, callItem.id);
+          } else if (String(state.status ?? '') !== tracked.lastStatus) {
+            // tool_call item mutates in place (pending -> running -> ...) -
+            // item_updated is the contract channel for that (P0 kind set)
+            tracked.lastStatus = String(state.status ?? '');
+            input.emit('item_updated', { item: tracked.callItem }, tracked.callItemId);
+          }
+          if (state.status === 'completed' || state.status === 'error') {
+            const isError = state.status === 'error';
+            const resultItem: TurnItem = {
+              id: `item_${randomUUID()}`,
+              turnId: input.turnId,
+              threadId: input.threadId,
+              role: 'tool',
+              status: isError ? 'failed' : 'completed',
+              createdAt: nowIso(),
+              kind: 'tool_result',
+              toolName,
+              callId: partId,
+              toolKind: 'tool_call',
+              output: isError ? String(state.error ?? 'tool error') : state.output ?? '',
+              isError,
+            };
+            input.createItem(resultItem);
+            input.emit('item_created', { item: resultItem }, resultItem.id);
+            input.emit('tool_call_finished', { toolName, callId: partId }, tracked.callItemId);
+          }
+        }
+        break;
+      }
+      case 'message.updated': {
+        const info = p.info ?? {};
+        if (info.role === 'assistant') {
+          // SPEC §11 usage 必发: token/cost observability per turn; guard by
+          // message id - message.updated can fire repeatedly with finish set
+          const msgId = String(info.id ?? '');
+          if (info.finish && msgId && !live.usageEmitted.has(msgId)) {
+            live.usageEmitted.add(msgId);
+            const tokens = (info.tokens ?? {}) as Record<string, any>;
+            input.emit('usage', {
+              model: `${String(info.providerID ?? '')}/${String(info.modelID ?? '')}`,
+              tokens: {
+                input: Number(tokens.input ?? 0),
+                output: Number(tokens.output ?? 0),
+                reasoning: Number(tokens.reasoning ?? 0),
+                cache: {
+                  read: Number(tokens.cache?.read ?? 0),
+                  write: Number(tokens.cache?.write ?? 0),
+                },
+              },
+              cost: Number(info.cost ?? 0),
+            });
+          }
+          if (info.finish === 'stop') {
+            // a queued steer's exchange is still owed - only its idle converges;
+            // settling here would end the turn before the steer reply streams
+            if (live.steerQueue.length === 0) live.settle();
+          }
+        }
+        break;
+      }
+      case 'session.idle': {
+        // authoritative end marker for prompt_async flows; a queued steer
+        // exchange fires NOW (the kernel does not auto-run messages accepted
+        // while busy - forensics 2026-11-15), and its idle settles the turn
+        live.runInFlight = false;
+        if (live.steerQueue.length > 0) {
+          this.fireSteer(live);
+          break;
+        }
+        live.settle();
+        break;
+      }
+      case 'session.error': {
+        const err = p.error ?? p;
+        live.settle(new Error(typeof err === 'string' ? err : String(err?.message ?? JSON.stringify(err))));
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  async abort(turn: TurnRecord): Promise<void> {
+    const live = this.live.get(turn.id);
+    if (live) await this.client.sessionAbort(live.sessionId).catch(() => {});
+  }
+
+  /** Diagnostic passthrough for probes. */
+  async diagnostics(): Promise<{ health: unknown; providers: unknown }> {
+    return {
+      health: await this.client.health().catch((e: unknown) => ({ error: String(e) })),
+      providers: await this.client.providers().catch((e: unknown) => ({ error: String(e) })),
+    };
+  }
+}
