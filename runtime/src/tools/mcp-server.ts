@@ -35,18 +35,17 @@ import { createInterface } from 'node:readline';
 import { boundToolPayloadText } from './output-guard.js';
 import { resolveUnderRoot } from '../server/path-guard.js';
 import { SkillCatalog } from './skill-catalog.js';
+import { RUNTIME_URL, runtimeFetch, runtimeUserInputAsk } from './runtime-face.js';
+import { documentSkillExecute } from './document-skill.js';
+import { requestDocumentPreferences } from './document-preferences.js';
+import { resolveLegalDocumentTemplateTool } from './legal-templates.js';
+import { officeFallbackEligible, requestOfficeFallback } from './office-fallback-client.js';
 
-const RUNTIME_URL = process.env.JUSCITE_RUNTIME_URL ?? '';
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
 const GUI_PLAN_RELATIVE_DIR = '.juscitesdd/plan';
 /** A6: how long the approval long-poll may hang (mirrors the runtime gate's
  * TTL, JUSCITE_APPROVAL_TIMEOUT_MS / default 120s; +15s client margin). */
 const APPROVAL_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_APPROVAL_TIMEOUT_MS) || 120_000) + 15_000;
-/** A7: how long the user-input long-poll may hang. The park has NO idle TTL
- * (original semantics; the renderer form waits indefinitely) - its bound is
- * the turn hard cap (turn-manager, JUSCITE_TURN_HARD_CAP_MS / default 30min)
- * + 60s client margin. */
-const USER_INPUT_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000) + 60_000;
 /** A7: the interactive GUI gate tool pair (original local-tool-host.js:291-292
  * built the same implementation under both names). They intentionally suspend
  * the turn awaiting the user and never enter the approval gate. */
@@ -60,21 +59,8 @@ if (!RUNTIME_URL) {
 // runtime HTTP face
 // ---------------------------------------------------------------------------
 
-async function runtimeFetch(path: string, init?: { method?: string; body?: unknown }): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${RUNTIME_URL}${path}`, {
-    method: init?.method ?? 'GET',
-    headers: {
-      ...(RUNTIME_TOKEN ? { authorization: `Bearer ${RUNTIME_TOKEN}` } : {}),
-      ...(init?.body !== undefined ? { 'content-type': 'application/json' } : {}),
-    },
-    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-    signal: AbortSignal.timeout(20_000),
-  });
-  return { status: res.status, body: await res.json().catch(() => null) };
-}
-
 /** Resolve the thread this tool call operates on (see server/gui-tools.ts). */
-async function resolveThreadContext(tool: string): Promise<{ threadId: string; workspace?: string; mode: string }> {
+async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string }> {
   const r = await runtimeFetch(`/v1/runtime/gui-tool-context?tool=${encodeURIComponent(tool)}`);
   if (r.status !== 200 || !r.body?.threadId) {
     throw new ToolError(`no active thread context for ${tool} (start a turn first)`);
@@ -89,7 +75,13 @@ class ToolError extends Error {}
  * resolution as the tool output the model reads - original local-tool-host
  * execute: isError = resolution.status === 'cancelled'). */
 class ToolResultIsError {
-  constructor(readonly output: Record<string, unknown>) {}
+  constructor(readonly output: unknown) {}
+}
+
+/** B3-3 document tools return {output,isError} (the original execute contract)
+ * instead of throwing for expected refusals; adapt to the MCP convention. */
+function outcome<T extends object>(value: { output: T; isError?: boolean }): Record<string, unknown> | ToolResultIsError {
+  return value.isError ? new ToolResultIsError(value.output) : (value.output as unknown as Record<string, unknown>);
 }
 
 // ---------------------------------------------------------------------------
@@ -109,16 +101,8 @@ async function userInputAsk(args: Record<string, unknown>, ctx: { threadId: stri
   if (args.question !== undefined) body.question = args.question;
   if (args.message !== undefined) body.message = args.message;
   if (args.questions !== undefined) body.questions = args.questions;
-  const res = await fetch(`${RUNTIME_URL}/v1/runtime/user-inputs/ask`, {
-    method: 'POST',
-    headers: {
-      ...(RUNTIME_TOKEN ? { authorization: `Bearer ${RUNTIME_TOKEN}` } : {}),
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(USER_INPUT_ASK_TIMEOUT_MS),
-  });
-  const resolution = (await res.json().catch(() => null)) as { inputId?: string; status?: string; answers?: unknown; message?: string } | null;
+  const res = await runtimeUserInputAsk(body);
+  const resolution = res.body as { inputId?: string; status?: string; answers?: unknown; message?: string } | null;
   if (res.status !== 200) {
     throw new ToolError(`user input ask failed (${res.status}: ${resolution?.message ?? 'no message'})`);
   }
@@ -718,6 +702,88 @@ const TOOLS: ToolDef[] = [
     policy: 'on-request',
     run: (args) => installSkill(args),
   },
+  // ---- B3-3 文书四工具 (original builtin-document-*.js) ----
+  {
+    name: 'document_skill_execute',
+    description:
+      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
+        operation: {
+          type: 'string',
+          enum: ['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
+          description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
+        },
+        content: {
+          type: 'string',
+          description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.',
+        },
+        outputPath: {
+          type: 'string',
+          description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.',
+        },
+        profile: {
+          type: 'string',
+          enum: ['legal-default', 'academic', 'litigation'],
+          description: 'Optional Word formatting profile for inline docx/from-markdown.',
+        },
+        args: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Advanced worker arguments after the operation, e.g. ["--input","a.docx","--output","b.docx"]. Paths may be relative to the thread workspace.',
+        },
+      },
+      required: ['kind', 'operation'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: async (args, ctx) => outcome(await documentSkillExecute(args, ctx)),
+  },
+  {
+    name: 'request_document_preferences',
+    description:
+      'Request document drafting preferences from the user before generating a legal document. Given a document type (complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment) and an optional case summary, this tool presents document-type-specific Chinese preference questions and returns the user selections. Always call this tool before drafting any legal document when a document-drafting skill is active.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        documentType: {
+          type: 'string',
+          description: 'Type of legal document to draft. Use one of: complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment. Use "unknown" if uncertain.',
+        },
+        caseSummary: { type: 'string', description: 'Optional brief summary of the case or document context, used to personalize the prompt.' },
+      },
+      required: ['documentType'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: async (args, ctx) => outcome(await requestDocumentPreferences(args, ctx)),
+  },
+  {
+    name: 'resolve_legal_document_template',
+    description:
+      'Resolve a hidden built-in legal document template by document type and case context. Use this before autonomously drafting a civil complaint or civil answer when the user has not supplied or selected a custom template. A user-uploaded or explicitly supplied custom template always has higher priority and must not be overridden. If a matching embedded template is returned, follow its structure before creating a structure from scratch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        documentType: { type: 'string', enum: ['complaint', 'answer'], description: 'Use complaint for 民事起诉状 and answer for 民事答辩状.' },
+        query: { type: 'string', description: 'Case cause and concise task context. Include the exact or likely案由, such as 民间借贷纠纷、物业服务合同纠纷.' },
+      },
+      required: ['documentType', 'query'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: async (args) => outcome(resolveLegalDocumentTemplateTool(args)),
+  },
+  {
+    name: 'request_office_fallback',
+    description:
+      "Unlock Office MCP for the current turn only after Juscite's trusted document_skill_execute tool recorded a genuine structural limitation. Model-created tickets/files cannot unlock it.",
+    inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    policy: 'auto',
+    run: async (_args, ctx) => outcome(await requestOfficeFallback(ctx)),
+  },
 ];
 
 const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
@@ -741,13 +807,22 @@ async function handleRpc(msg: any): Promise<void> {
       case 'ping':
         send({ jsonrpc: '2.0', id: msg.id, result: {} });
         return;
-      case 'tools/list':
+      case 'tools/list': {
+        // B3-3: original shouldAdvertise(context) for request_office_fallback -
+        // visible only while a document_skill_execute structural limitation is
+        // still eligible. The status call fails closed to "not advertised".
+        // Each listing re-reads the runtime registry (cheap local call), so a
+        // kernel that refreshes tools per turn sees the tool appear right after
+        // the structural result; kernel cache cadence itself is kernel-side.
+        const advertiseOfficeFallback = await officeFallbackEligible();
+        const visible = TOOLS.filter((tool) => tool.name !== 'request_office_fallback' || advertiseOfficeFallback);
         send({
           jsonrpc: '2.0',
           id: msg.id,
-          result: { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
+          result: { tools: visible.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
         });
         return;
+      }
       case 'tools/call': {
         const name = String(msg.params?.name ?? '');
         const tool = TOOLS.find((t) => t.name === name);

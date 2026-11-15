@@ -19,6 +19,7 @@ import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
+import { OfficeFallbackRegistry } from './office-fallback.js';
 
 export interface ServerConfig {
   host: string;
@@ -51,6 +52,10 @@ export interface RuntimeContext {
   /** B3: kernel MCP face monitor (capabilities.mcp + /v1/runtime/tools).
    * Absent on the stub delegate - the honest stub face applies then. */
   mcpFace?: McpFaceMonitor;
+  /** B3-3: document_skill_execute structural-limitation eligibility +
+   * request_office_fallback turn-scoped grants. Optional so existing
+   * in-process probes keep their face; createHttpServer supplies one. */
+  officeFallback?: OfficeFallbackRegistry;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -77,10 +82,11 @@ const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 
 export function createHttpServer(ctx: RuntimeContext): Server {
   const router = new Router();
-  registerRoutes(router, ctx);
+  const effectiveCtx: RuntimeContext = ctx.officeFallback ? ctx : { ...ctx, officeFallback: new OfficeFallbackRegistry() };
+  registerRoutes(router, effectiveCtx);
 
   return createServer((req, res) => {
-    void handle(ctx, router, req, res).catch((err) => {
+    void handle(effectiveCtx, router, req, res).catch((err) => {
       if (!res.headersSent) sendJson(res, 500, { code: 'internal_error', message: String(err?.message ?? err) });
       else res.end();
     });
@@ -441,6 +447,45 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     if (!resolved) throw { code: 'conflict', message: `no thread context for gui tool ${asked}` } as any;
     return resolved;
   });
+
+  // B3-3 (internal, called by tools/mcp-server.ts): office fallback
+  // eligibility. document_skill_execute marks a turn only after the trusted
+  // worker reported a genuine structural limitation; request_office_fallback
+  // consumes it once and grants scope:'turn'. tools/list advertises the tool
+  // only while any eligibility is live (original shouldAdvertise).
+  router.post('/v1/runtime/office-fallback/mark', (_req, _m, body: any) => {
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    const turnId = typeof body?.turnId === 'string' ? body.turnId.trim() : '';
+    const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+    const operation = typeof body?.operation === 'string' ? body.operation.trim() : '';
+    if (!threadId || !turnId || !reason) {
+      throw new RuntimeApiError('validation_error', 'office fallback mark requires threadId, turnId, reason', 400);
+    }
+    const turn = store.getTurn(turnId);
+    if (!turn || turn.thread_id !== threadId) {
+      throw new RuntimeApiError('not_found', `turn ${turnId} not found on thread ${threadId}`, 404);
+    }
+    ctx.officeFallback!.mark(threadId, turnId, { reason, operation });
+    return { marked: true, scope: 'turn' };
+  });
+
+  router.post('/v1/runtime/office-fallback/consume', (_req, _m, body: any) => {
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    const turnId = typeof body?.turnId === 'string' ? body.turnId.trim() : '';
+    if (!threadId || !turnId) {
+      throw new RuntimeApiError('validation_error', 'office fallback consume requires threadId, turnId', 400);
+    }
+    const turn = store.getTurn(turnId);
+    if (!turn || turn.thread_id !== threadId) {
+      throw new RuntimeApiError('not_found', `turn ${turnId} not found on thread ${threadId}`, 404);
+    }
+    const evidence = ctx.officeFallback!.consume(threadId, turnId);
+    if (!evidence) return { eligible: false };
+    ctx.officeFallback!.grant(threadId, turnId);
+    return { eligible: true, scope: 'turn', ...evidence };
+  });
+
+  router.get('/v1/runtime/office-fallback/status', () => ({ eligible: ctx.officeFallback!.hasAnyEligible() }));
 
   // A6 (internal, called by tools/mcp-server.ts): the MCP executor's approval
   // interception. Asks BEFORE a tool runs under an asking policy, long-polls

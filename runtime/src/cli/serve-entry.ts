@@ -20,6 +20,7 @@ import { McpFaceMonitor } from '../server/mcp-face.js';
 import { LEGAL_TOOL_NAMES } from '../server/tool-allowlist.js';
 import { ApprovalGate } from '../server/approval-gate.js';
 import { UserInputGate } from '../server/user-input-gate.js';
+import { OfficeFallbackRegistry } from '../server/office-fallback.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
@@ -217,7 +218,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, officeFallback: new OfficeFallbackRegistry() });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here
