@@ -112,4 +112,5 @@
 - 回归（10）：rig.mjs（底座）+ probe-regress-{envchain,event-shape,servedmodel,part-echo,tools,steer-queue,session-reuse,guardrails,http-face}.mjs
 - 复现（23）：probe-bug-bh01…bh23.mjs —— **2026-11-15 修复批1-5 后**：bh01..bh22 已全部完成两步翻绿（断言翻转为回归守卫 + 同提交落地修复），记账轮复核实跑全部 exit 0；bh23 维持 BUG-CONFIRMED(机理) + exit 0 口径（EV-01 真内核取证挂账，未翻转）
 - 压测（3）：probe-stress-{concurrency,faultinjection,longsession}.mjs
+- 稳定性三件（2026-11-15 增补，提交 `5843c55`，非深挖轮口径）：probe-l5-watchdog.mjs（打包态自愈链 L5-PASS 20 checks，含 FIX-09 联动）/ probe-g1-pipeline.mjs（G1 流水线五步全链，app-dir+baseline 双树 8 checks）/ probe-h3-status.mjs（H3 workspace/status 真实现 7 checks）——记账轮 2026-11-15 复核实跑三探针全绿；probe-deferred-stubs 同步摘除 workspace/status 501 stub 档
 - 复现材料原件保留于 probes/repromats/（三路取证在案，不改动）
