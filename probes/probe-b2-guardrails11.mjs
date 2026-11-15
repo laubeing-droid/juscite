@@ -112,7 +112,11 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
 
 // ===========================================================================
 // S1 (① MCP face) + S7 (⑦ live create_plan) + C-class fail-closed —
-// spawned runtime (stub delegate) + real mcp-server.js child
+// B2-1/A4 (2026-11-15): in-process rig with a REAL OpenCodeDelegate (fake
+// kernel client) + real mcp-server.js + real HTTP face. The old spawnRt(stub)
+// variant leaned on the removed latest-thread fallback to attribute MCP calls;
+// exact attribution needs the delegate's tool-part records, pushed here in the
+// live-traffic order (part sighting -> record -> kernel executes the MCP call).
 // ===========================================================================
 {
   const PORT = 18979;
@@ -120,23 +124,54 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
   if (!existsSync(MCP_ENTRY)) {
     check('S1-0', 'mcp-server.js built', false, MCP_ENTRY);
   } else {
-    let rt = spawnRt({ port: PORT });
-    await waitReady(rt);
-    if (rt.dead) {
-      // port conflict house rule: wait 3s, retry once
-      await sleep(3000);
-      cleanupRt(rt);
-      rt = spawnRt({ port: PORT });
-      await waitReady(rt);
-    }
+    const { openStore } = await imp('store/db.js');
+    const { EventBus } = await imp('server/events.js');
+    const { TurnManager } = await imp('delegate/turn-manager.js');
+    const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+    const { ApprovalGate } = await imp('server/approval-gate.js');
+    const { GuiToolContext } = await imp('server/gui-tools.js');
+    const { createHttpServer } = await imp('server/http-server.js');
+    const dataDir = mkdtempSync(join(tmpdir(), 'juscite-b2-s1-'));
+    const store = openStore(dataDir);
+    const bus = new EventBus(store);
+    const gate = new ApprovalGate(store, bus, { timeoutMs: 1200 });
+    const guiTools = new GuiToolContext();
+    let handler = null;
+    const fakeClient = {
+      ensurePump: async () => {},
+      onEvent: (h) => { handler = h; return () => { handler = null; }; },
+      sessionCreate: async () => 'ses_s1',
+      sessionPromptAsync: async () => {},
+      sessionAbort: async () => {},
+      toolIds: async () => ['bash', 'edit', 'write', 'juscite-gui_todo_write', 'juscite-gui_create_plan'],
+      health: async () => ({ healthy: true }),
+      providers: async () => ({}),
+    };
+    const sidecar = { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({}) };
+    const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools }, store);
+    const turns = new TurnManager(store, bus, delegate, 'auto');
+    const server = createHttpServer({
+      config: { host: '127.0.0.1', port: PORT, dataDir, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
+      store, bus, turns, servedModel: 'glm-5.3-flash', guiTools, gate,
+    });
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT, '127.0.0.1', resolve); });
+    const localRt = { base: `http://127.0.0.1:${PORT}`, token: '' };
+    const localReq = (p, opts = {}) => req(localRt, p, opts);
+    let partNo = 0;
+    const pushGuiPart = (tool) =>
+      handler?.({ type: 'message.part.updated', properties: { part: { id: `p_s1_${tool}_${++partNo}`, type: 'tool', tool: `juscite-gui_${tool}`, state: { status: 'running', input: {} } } } });
+    const startTurnOn = async (threadId, prompt) => {
+      const t = turns.startTurn(threadId, { prompt });
+      await sleep(150);
+      return t;
+    };
     try {
-      // agent thread FIRST (todo legs resolve to it while it is the freshest)
-      const thA = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'S1 截断档' } });
-      const tidA = thA.json.id;
+      const store_A = store.createThread({ id: 'thread_s1_a', title: 'S1 截断档', status: 'idle', mode: 'agent' });
+      void store_A;
 
       // spawn the REAL MCP server against this runtime face
       const mcp = spawn(process.execPath, [MCP_ENTRY], {
-        env: { ...process.env, JUSCITE_RUNTIME_URL: rt.base, JUSCITE_RUNTIME_TOKEN: rt.token },
+        env: { ...process.env, JUSCITE_RUNTIME_URL: localRt.base, JUSCITE_RUNTIME_TOKEN: '' },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       let mcpErr = '';
@@ -176,17 +211,20 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
       };
       await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'probe', version: '0' } });
       notify('notifications/initialized', {});
+      const tidA = 'thread_s1_a';
+      const tA = await startTurnOn(tidA, 'S1 载荷档');
 
       // ---- S1-1: >8000 chars -> head 4000 + tail 1000 + omission marker ----
       {
         const todos = Array.from({ length: 200 }, (_, i) => ({ id: `t${i}`, content: `待办条目 ${i} `.repeat(6), status: 'pending' }));
+        pushGuiPart('todo_write');
         const r = await callTool('todo_write', { todos });
         const raw = String(r.raw);
         check('S1-1', '① MCP 线材 >8000 字符截断：raw 有界（≈头4000+尾1000+标注）、含省略标注、头尾保真',
           !r.isError && raw.length >= 4900 && raw.length <= 5600 && raw.includes('已截断') && raw.startsWith('{"todos"'),
           `len=${raw.length} marked=${raw.includes('已截断')}`);
         // effect still lands in full on the runtime face (bounding is model-face only)
-        const viaApi = await req(rt, `/v1/threads/${tidA}/todos`);
+        const viaApi = await localReq(`/v1/threads/${tidA}/todos`);
         check('S1-1b', '① 截断只作用于模型面：端点 GET todos 仍全量 200 条',
           viaApi.json?.todos?.items?.length === 200, `items=${viaApi.json?.todos?.items?.length}`);
       }
@@ -196,6 +234,7 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
         // server caps todo content at 1000 chars (thread-ops) — 99 items ×
         // ~992 chars ≈ 113KB serialized > 100KB threshold, all under the cap
         const big = Array.from({ length: 99 }, (_, i) => ({ id: `b${i}`, content: `大清单条目 ${i} `.repeat(i < 10 ? 124 : 110), status: 'pending' }));
+        pushGuiPart('todo_write');
         const r = await callTool('todo_write', { todos: big });
         const raw = String(r.raw);
         const sum = r.parsed?.todos?.items;
@@ -203,13 +242,15 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
           !r.isError && r.parsed !== null && sum?.truncated === true && sum?.count === 99 && typeof sum?.note === 'string' && raw.length < 8000,
           `len=${raw.length} summary=${JSON.stringify(sum ?? null).slice(0, 100)}`);
       }
+      turns.interruptTurn(tidA, tA.turnId, false);
+      await sleep(120);
 
       // ---- S7 live: create_plan path escape -> named refusal, zero write ----
       {
         const wsDir = mkdtempSync(join(tmpdir(), 'juscite-b2-ws-'));
-        // plan thread created LAST = freshest for gui-context fallback resolution
-        const thP = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'S7 计划档', mode: 'plan', workspace: wsDir } });
-        void thP;
+        store.createThread({ id: 'thread_s1_p', title: 'S7 计划档', status: 'idle', mode: 'plan', workspace: wsDir });
+        const tP = await startTurnOn('thread_s1_p', 'S7 逃逸档');
+        pushGuiPart('create_plan');
         const esc = await callTool('create_plan', {
           markdown: '# 逃逸尝试',
           operation: 'draft',
@@ -220,22 +261,26 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
         check('S7-2', '⑦ 真实 MCP create_plan 逃逸实参 → 具名 isError 且零落盘',
           esc.isError && /escaped|\.juscitesdd/.test(String(esc.parsed?.error)) && !wroteOutside,
           String(esc.parsed?.error).slice(0, 120));
+        turns.interruptTurn('thread_s1_p', tP.turnId, false);
+        await sleep(120);
         try { rmSync(wsDir, { recursive: true, force: true }); } catch { /* disposable */ }
       }
 
       // ---- S7-3: C-class endpoints carry no path face -> 501 fail-closed ----
       {
-        const k = await req(rt, '/v1/knowledge/file', { method: 'POST', body: { path: '../../escape.md', content: 'x' } });
-        const d = await req(rt, '/data-compliance/task', { method: 'POST', body: { path: '..\\..\\escape' } });
-        const a = await req(rt, '/v1/attachments', { method: 'POST', body: { path: '../../escape.pdf' } });
+        const k = await localReq('/v1/knowledge/file', { method: 'POST', body: { path: '../../escape.md', content: 'x' } });
+        const d = await localReq('/data-compliance/task', { method: 'POST', body: { path: '..\\..\\escape' } });
+        const a = await localReq('/v1/attachments', { method: 'POST', body: { path: '../../escape.pdf' } });
         check('S7-3', '⑦ knowledge/data-compliance/attachments 路径载荷 → 501 not_implemented（fail-closed，无路径面可逃逸）',
           k.status === 501 && k.json?.code === 'not_implemented' && d.status === 501 && a.status === 501,
           `knowledge=${k.status}/${k.json?.code} compliance=${d.status} attachments=${a.status}`);
       }
 
       mcp.kill();
+      void mcpErr;
     } finally {
-      cleanupRt(rt);
+      await new Promise((r) => server.close(r));
+      try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle */ }
     }
   }
 }

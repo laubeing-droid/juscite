@@ -15,9 +15,9 @@
  *     GUI tool BEFORE the kernel executes the MCP call, and knows both the
  *     kernel session and the owning runtime thread -> record() here.
  *  2. The MCP server asks GET /v1/runtime/gui-tool-context which resolves the
- *     freshest record for that tool (fallbacks: any fresh GUI record, then the
- *     most recently updated thread - deterministic for the stub delegate and
- *     for quiet installs).
+ *     freshest EXACT-tool record (no cross-tool, no latest-thread fallback -
+ *     B2-1/A4: guessing a thread can misattribute writes; no record = named
+ *     refusal, fail closed).
  */
 import type { Store } from '../store/db.js';
 
@@ -64,11 +64,21 @@ export class GuiToolContext {
     if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
   }
 
-  /** Resolve the thread a GUI tool call should operate on. */
+  /**
+   * Resolve the thread a GUI tool call should operate on.
+   *
+   * B2-1/A4 线程亲和性修复 (2026-11-15): the earlier fallback ladder (any
+   * fresh GUI record → most-recently-updated thread) could attribute a tool
+   * call to a thread that has nothing to do with the running turn - the
+   * original injects context.threadId per turn, exactly. Now ONLY the freshest
+   * EXACT-tool record within the TTL resolves; anything else returns undefined
+   * and the caller fails closed (mcp-server ToolError "no active thread
+   * context") - a named refusal beats writing todos/goals to the wrong thread.
+   */
   resolve(tool: GuiToolName, store: Store): { threadId: string; workspace?: string; mode: string } | undefined {
-    const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS);
-    const hit = [...fresh].reverse().find((r) => r.tool === tool) ?? [...fresh].reverse().find((r) => GUI_TOOL_NAMES.includes(r.tool));
-    const thread = hit ? store.getThread(hit.threadId) : store.listThreads(1)[0];
+    const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
+    const hit = fresh.at(-1);
+    const thread = hit ? store.getThread(hit.threadId) : undefined;
     if (!thread) return undefined;
     return { threadId: thread.id, workspace: thread.workspace, mode: thread.mode };
   }

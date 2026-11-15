@@ -35,8 +35,12 @@
  *   D turn 终止过期：interrupt → delegate 收尾 expireTurn → approval_resolved
  *     expired + expired item → 迟到裁决 409
  *   E 白名单兜底（SPEC §6）：auto 策略下 stray permission ask → fail-closed
- *     直接 'reject' 回内核、零事件零卡片；on-request 策略工具面 = 白名单 +
- *     bash/edit/webfetch 可问（write/apply_patch 无 permission 旋钮保持拒绝）
+ *     直接 'reject' 回内核、零事件零卡片。B2-2/A6 护栏反转修复（2026-11-15）：
+ *     复核坐实 1.19.5 serve 对自家 bash/edit 直执行不问、对 MCP 调用亦无门，
+ *     旧版 asking 策略把三件套放行 = 真机裸跑（比 auto 更宽）。修复后任何
+ *     策略工具面 = 纯白名单（bash/edit/webfetch/write/apply_patch 恒拒）+
+ *     writeConfig 静态 deny 恒全量（WL-CFG 档）；交互审批只活在 MCP 执行器门
+ *     （Phase 3）与 stray permission.asked 处理（A/E 档）。
  *
  * Phase 3（MCP 执行器门 = 1.19.5 真内核上实际生效的拦截位；考古 2026-11-15：
  * serve 二进制对自家 bash 直执行不问（live 实测 permission:{bash:'ask'} 无
@@ -51,7 +55,7 @@
  *   I auto 兜底：MCP 工具零门直执行（required:false 路径）
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -86,8 +90,34 @@ try {
   const { EventBus } = await imp('server/events.js');
   const { TurnManager } = await imp('delegate/turn-manager.js');
   const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+  const { OpencodeSidecar } = await imp('delegate/opencode-runtime.js');
   const { ApprovalGate } = await imp('server/approval-gate.js');
   const { createHttpServer } = await imp('server/http-server.js');
+
+  // ---- WL-CFG: kernel config static deny is FULL for every policy ----
+  // B2-2/A6: the asking branch used to drop bash/edit from tools:{} and set
+  // permission 'ask' knobs - betting on a gate the 1.19.5 serve binary does
+  // not honor. The config must now deny all four built-ins and carry no ask
+  // knobs regardless of approvalPark.
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'juscite-a6-cfg-'));
+    const sc = new OpencodeSidecar({
+      dataDir: dir, binPath: 'X:/nonexistent/opencode.exe',
+      providerBaseUrl: 'http://127.0.0.1:1', providerApiKey: 'k', providerName: 'zhipu', model: 'm',
+      approvalPark: true,
+    });
+    const cfgPath = join(dir, 'opencode.json');
+    (sc).writeConfig(cfgPath); // private-at-TS, runtime-reachable on the compiled class
+    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+    check('WL-CFG-1', 'writeConfig 静态 deny 恒全量（bash/edit/write/apply_patch 全 false，不随策略收窄）',
+      JSON.stringify(cfg.tools) === JSON.stringify({ bash: false, edit: false, write: false, apply_patch: false }),
+      JSON.stringify(cfg.tools));
+    check('WL-CFG-2', '无 permission ask 旋钮、无 agent 级 ask 拷贝（内核不问，旋钮=裸跑伪装）',
+      cfg.permission?.bash === undefined && cfg.permission?.edit === undefined && cfg.permission?.webfetch === undefined
+        && cfg.agent?.build?.permission === undefined,
+      JSON.stringify({ permission: cfg.permission, agentPerm: cfg.agent?.build?.permission ?? null }));
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows handle lag */ }
+  }
 
   const TOOL_IDS = ['bash', 'edit', 'write', 'apply_patch', 'webfetch', 'websearch', 'read', 'grep', 'task',
     'pkulaw-search', 'yuandian_search', 'qcc-legal-lookup', 'juscite-gui_create_goal', 'create_goal'];
@@ -148,8 +178,11 @@ try {
       const th = rig.store.createThread({ id: 'thread_a', title: 'A 放行', status: 'idle', mode: 'agent' });
       const started = rig.turns.startTurn('thread_a', { prompt: '删除临时目录' });
       await sleep(200); // delegate wires session + fires prompt_async
-      check('WL-ON-1', 'on-request 工具面：可问三件套放行 + 白名单放行 + 无旋钮危险件仍拒',
-        rig.promptCalls[0]?.tools?.bash === true && rig.promptCalls[0]?.tools?.edit === true && rig.promptCalls[0]?.tools?.webfetch === true
+      // FLIPPED 2026-11-15 (B2-2/A6 guardrail inversion fix): the asking policy
+      // must NOT widen the tool face - bash/edit/webfetch stay denied for EVERY
+      // policy (the 1.19.5 serve kernel runs its own built-ins without asking)
+      check('WL-ON-1', 'on-request 工具面 = 纯白名单（护栏反转修复：bash/edit/webfetch 恒拒，不再因可问而放行）',
+        rig.promptCalls[0]?.tools?.bash === false && rig.promptCalls[0]?.tools?.edit === false && rig.promptCalls[0]?.tools?.webfetch === false
           && rig.promptCalls[0]?.tools?.write === false && rig.promptCalls[0]?.tools?.apply_patch === false
           && rig.promptCalls[0]?.tools?.['pkulaw-search'] === true && rig.promptCalls[0]?.tools?.['qcc-legal-lookup'] === true
           && rig.promptCalls[0]?.tools?.['juscite-gui_create_goal'] === true && rig.promptCalls[0]?.tools?.read === false,
@@ -337,9 +370,10 @@ try {
     const bus = new EventBus(store);
     const gate = new ApprovalGate(store, bus, { timeoutMs: 1200 });
     const guiTools = new GuiToolContext();
+    let handler = null;
     const fakeClient = {
       ensurePump: async () => {},
-      onEvent: () => () => {},
+      onEvent: (h) => { handler = h; return () => { handler = null; }; },
       sessionCreate: async () => 'ses_mcp',
       sessionPromptAsync: async () => {},
       sessionAbort: async () => {},
@@ -348,8 +382,18 @@ try {
       health: async () => ({ healthy: true }),
       providers: async () => ({}),
     };
+    // B2-1/A4: GUI tool context now resolves ONLY from the delegate's exact-tool
+    // part record - push the kernel tool part (what the real kernel surfaces
+    // right BEFORE executing the MCP call) so the registry carries the owning
+    // thread, exactly as live traffic does.
+    let partNo = 0;
+    const pushGuiPart = (tool) =>
+      handler?.({ type: 'message.part.updated', properties: { part: { id: `part_gui_${tool}_${++partNo}`, type: 'tool', tool: `juscite-gui_${tool}`, state: { status: 'running', input: {} } } } });
     const sidecar = { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }) };
-    const delegate = new OpenCodeDelegate(sidecar, fakeClient, { approvalGate: gate }, store);
+    // B2-1/A4: the delegate must record GUI parts into the registry the MCP
+    // face resolves from (exact attribution replaced the old latest-thread
+    // fallback, which needed no wiring)
+    const delegate = new OpenCodeDelegate(sidecar, fakeClient, { approvalGate: gate, guiTools }, store);
     const turns = new TurnManager(store, bus, delegate, 'on-request');
     const server = createHttpServer({
       config: { host: '127.0.0.1', port: PORT, dataDir, insecure: true, token: '', approvalPolicy: 'on-request', startedAt: new Date() },
@@ -425,6 +469,7 @@ try {
       await sleep(150);
 
       // ---- F. MCP allow: the call truly suspends, then executes ----
+      pushGuiPart('todo_write'); // kernel surfaces the tool part, THEN executes the MCP call
       const todoPromise = callTool('todo_write', { todos: [{ content: '审批后写入', status: 'pending' }] });
       const asked = await waitApprovalRequested('thread_m');
       check('MCP-ALW-1', 'MCP todo_write 挂起 → approval_requested（appr_mcp_{turn}_{tool}，summary 含实参）',
@@ -445,6 +490,7 @@ try {
       check('MCP-ALW-6', 'approval_resolved allowed 在账（SSE 重放可复原）', resolved?.status === 'allowed' && resolved?.approvalId === asked.approvalId, JSON.stringify(resolved ?? null));
 
       // ---- G. MCP deny: named refusal, tool never runs ----
+      pushGuiPart('create_goal');
       const goalPromise = callTool('create_goal', { objective: '不该成立的目标' });
       const asked2 = await waitApprovalRequested('thread_m', asked.approvalId);
       const deny = await req(localRt, `/v1/approvals/${asked2.approvalId}`, { method: 'POST', body: { decision: 'deny', reason: '探针拒绝' } });
@@ -457,6 +503,7 @@ try {
       check('MCP-DNY-4', 'denied item 落库', Boolean(deniedItem) && deniedItem?.approvalId === asked2.approvalId && deniedItem?.toolName === 'create_goal', JSON.stringify(deniedItem ?? null));
 
       // ---- H. MCP timeout: TTL expiry converges the parked call ----
+      pushGuiPart('get_goal');
       const listPromise = callTool('get_goal', {});
       const asked3 = await waitApprovalRequested('thread_m', asked2.approvalId);
       void asked3;
@@ -472,11 +519,11 @@ try {
         const dataDir2 = mkdtempSync(join(tmpdir(), 'juscite-a6-mcp-auto-'));
         const store2 = openStore(dataDir2);
         const bus2 = new EventBus(store2);
-        const turns2 = new TurnManager(store2, bus2, new OpenCodeDelegate(sidecar, fakeClient, {}, store2), 'auto');
+        const turns2 = new TurnManager(store2, bus2, new OpenCodeDelegate(sidecar, fakeClient, { guiTools }, store2), 'auto');
         const gate2 = new ApprovalGate(store2, bus2, { timeoutMs: 1200 });
         const server2 = createHttpServer({
           config: { host: '127.0.0.1', port: PORT + 1, dataDir: dataDir2, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
-          store: store2, bus: bus2, turns: turns2, servedModel: 'glm-5.3-flash', guiTools: new GuiToolContext(), gate: gate2,
+          store: store2, bus: bus2, turns: turns2, servedModel: 'glm-5.3-flash', guiTools, gate: gate2,
         });
         await new Promise((resolve, reject) => { server2.once('error', reject); server2.listen(PORT + 1, '127.0.0.1', resolve); });
         const rt2 = { base: `http://127.0.0.1:${PORT + 1}`, token: '' };
@@ -511,6 +558,9 @@ try {
           store2.createThread({ id: 'thread_auto', title: 'auto 门', status: 'idle', mode: 'agent' });
           const t2 = turns2.startTurn('thread_auto', { prompt: '直接查目标' });
           await sleep(150);
+          // B2-1/A4: record the GUI part exactly like live traffic (the delegate
+          // of THIS running turn owns the handler now)
+          handler?.({ type: 'message.part.updated', properties: { part: { id: 'part_auto_goal', type: 'tool', tool: 'juscite-gui_get_goal', state: { status: 'running', input: {} } } } });
           const t0 = Date.now();
           const res2 = await (async () => {
             const id = id2++;
@@ -523,6 +573,24 @@ try {
           check('MCP-AUTO-1', 'auto 兜底：MCP 工具零门直执行（required:false 路径，无 approval_requested）',
             res2.result?.isError !== true && /goal/.test(String(text2)) && !store2.eventsSince('thread_auto', 0).some((e) => e.kind === 'approval_requested'),
             `${String(text2).slice(0, 80)} | t=${Date.now() - t0}ms`);
+
+          // ---- J. orphaned attribution (B2-1/A4): auto + fresh GUI record but
+          // NO running turn -> refuse, never execute on an unowned thread ----
+          turns2.interruptTurn('thread_auto', t2.turnId, false); // turn no longer running
+          await sleep(120);
+          const res3 = await (async () => {
+            const id = id2++;
+            return new Promise((resolve) => {
+              pending2.set(id, resolve);
+              mcp2.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'get_goal', arguments: {} } })}\n`);
+            });
+          })();
+          const text3 = res3.result?.content?.[0]?.text;
+          let orphanErr = '';
+          try { orphanErr = String(JSON.parse(String(text3)).error ?? ''); } catch { orphanErr = String(text3); }
+          check('MCP-ORPHAN-1', '孤儿归因（auto 且无 running turn）→ 具名拒绝（turn_not_running 409 面，不再静默直跑）',
+            res3.result?.isError === true && /approval gate refused|turn_not_running|no running turn/i.test(orphanErr),
+            orphanErr.slice(0, 140));
         } finally {
           mcp2.kill('SIGKILL');
           await new Promise((r) => server2.close(r));

@@ -27,10 +27,12 @@ export interface SidecarConfig {
     /** A6: mirrors the runtime gate TTL so the MCP long-poll outlives it. */
     approvalTimeoutMs?: number;
   };
-  /** A6 审批: an asking approval policy sets the kernel permission knobs to
-   * 'ask' for the dangerous built-ins (bash/edit/webfetch). Absent = the
-   * auto/never whitelist fallback (SPEC §6): static denies stay in force. */
-  permissionAsk?: boolean;
+  /** (renamed 2026-11-15, B2-2/A6) the old permissionAsk armed kernel permission
+   * knobs and relaxed the static deny list - dropped with the guardrail-inversion
+   * fix (see writeConfig notes). approvalPark only widens the kernel-side MCP
+   * timeout so a human-adjudication park outlives the approval TTL; it gates
+   * NOTHING else. */
+  approvalPark?: boolean;
 }
 
 export interface SidecarEndpoint {
@@ -214,21 +216,18 @@ export class OpencodeSidecar {
       $schema: 'https://opencode.ai/config.json',
       permission: {
         external_directory: { '*': 'allow' },
-        // A6: asking approval policies arm the kernel interactive gate for the
-        // permission-knob built-ins (agent config `permission` keys, SDK 1.19.5
-        // types.gen) - the kernel then suspends those tool calls and emits
-        // permission.updated instead of executing them silently
-        ...(this.cfg.permissionAsk ? { edit: 'ask', bash: 'ask', webfetch: 'ask' } : {}),
       },
-      // §6 default path: dangerous tools denied at the kernel config layer;
-      // the authoritative per-request deny-by-default map is built from
-      // tool.ids() in the delegate (arch03 §1.5). A6 approval mode: bash/edit
-      // drop off the static deny list (the interactive gate replaces the
-      // blanket deny); write/apply_patch keep it - they have no 1.19.5
-      // permission knob, so enabling them ungated would be a hole.
-      tools: this.cfg.permissionAsk
-        ? { write: false, apply_patch: false }
-        : { bash: false, edit: false, write: false, apply_patch: false },
+      // §6 default path: dangerous built-ins denied at the kernel config layer
+      // for EVERY approval policy; the authoritative per-request deny-by-default
+      // map is built from tool.ids() in the delegate (arch03 §1.5).
+      // B2-2/A6 护栏反转修复 (2026-11-15): the asking-policy branch that used to
+      // drop bash/edit here (and set `permission:{bash:'ask',...}` knobs) banked
+      // on a kernel gate that does not exist - the 1.19.5 serve binary executes
+      // its own built-ins without asking (live forensics: no permission.asked),
+      // so asking policies ended up WIDER than auto. Static deny now stays full
+      // regardless of policy; interactive approvals live at the MCP-executor
+      // gate (approval-gate.ts), which only governs juscite-gui MCP tools.
+      tools: { bash: false, edit: false, write: false, apply_patch: false },
       model: `${this.cfg.providerName}/${this.cfg.model}`,
       provider: {
         [this.cfg.providerName]: {
@@ -246,10 +245,6 @@ export class OpencodeSidecar {
           },
         },
       },
-      // A6: the permission knobs ALSO ride the default agent (SDK Agent type
-      // carries `permission` - serve-mode may only honor the agent-level copy;
-      // both placements are schema-valid, live-check 2026-11-15).
-      ...(this.cfg.permissionAsk ? { agent: { build: { permission: { edit: 'ask', bash: 'ask', webfetch: 'ask' } } } } : {}),
       // A4/B3: juscite-gui local MCP server - the model's door to the
       // goal/todo/create_plan GUI tools (kernel spawns it from this entry;
       // effects land back on the runtime HTTP face, tools/mcp-server.ts).
@@ -281,7 +276,7 @@ export class OpencodeSidecar {
                 // (turn hard cap bound, no idle TTL), so the timeout takes
                 // the max of both parks.
                 timeout: Math.max(
-                  this.cfg.permissionAsk
+                  this.cfg.approvalPark
                     ? (this.cfg.guiMcp.approvalTimeoutMs ?? 120_000) + 30_000
                     : 15_000,
                   // A7 user-input park bound: turn hard cap + margin (same

@@ -144,7 +144,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     kernelSession = sessionId; // the entry-registered abort listener can now reach the kernel
     // computed before the live entry exists, so any fireSteer (late-duplicate
     // session.idle included) always finds a ready map on the LiveTurn
-    const restrictedTools = await this.restrictedTools(input.approvalPolicy);
+    const restrictedTools = await this.restrictedTools();
     const live: LiveTurn = {
       input,
       sessionId,
@@ -348,36 +348,35 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
    * for kernels that forward MCP ids unprefixed).
    * Unknown self-connected MCP results never reach the model unvetted.
    *
-   * A6 (SPEC §6): with an ASKING approval policy (on-request/suggest/untrusted)
-   * the dangerous built-ins that have a kernel permission knob (bash/edit/
-   * webfetch - opencode agent config `permission` keys) are ENABLED behind the
-   * interactive gate instead of silently denied: the kernel suspends the call
-   * (permission.updated), the runtime surfaces approval_requested, and only an
-   * explicit allow releases it (sessionPermissionReply 'once'). write /
-   * apply_patch stay denied - they have no 1.19.5 permission knob, enabling
-   * them ungated would be a hole, not an approval. auto/never (unconfigured
-   * approval) keep the pure whitelist face - the 兜底 path.
+   * A6 (SPEC §6) — B2-2/A6 护栏反转修复 (2026-11-15): the earlier revision let
+   * an ASKING approval policy (on-request/suggest/untrusted) ENABLE the
+   * dangerous built-ins (bash/edit/webfetch) betting on the kernel permission
+   * gate (`permission:{bash:'ask'}`). Live forensics: the 1.19.5 serve binary
+   * executes its own built-ins WITHOUT asking (no permission.asked), and the
+   * kernel gives MCP calls no gate either - so "asking" policies were WIDER
+   * than auto (bash/edit/webfetch ran ungated on real kernels: guardrail
+   * inversion). The built-ins now stay denied for EVERY policy; the
+   * interactive approval that actually suspends calls on this kernel is the
+   * MCP-executor gate (approval-gate.ts askToolApproval), which only governs
+   * juscite-gui MCP tools. Stray kernel permission asks are still handled
+   * below (asking policy → card, otherwise fail-closed reject).
    */
   private restrictedToolsAllow = [/^(?:pkulaw-|yuandian(?:_|-))/, /^qcc-legal-/];
   private static readonly ASKING_POLICIES = new Set(['on-request', 'suggest', 'untrusted']);
-  private static readonly ASKABLE_TOOLS = ['bash', 'edit', 'webfetch'];
-  private async restrictedTools(approvalPolicy: string): Promise<Record<string, boolean>> {
-    const asking = OpenCodeDelegate.ASKING_POLICIES.has(approvalPolicy);
+  private async restrictedTools(): Promise<Record<string, boolean>> {
     let ids: string[] = [];
     try {
       ids = await this.client.toolIds();
     } catch {
       // enumeration failed -> config-layer static denies (writeConfig tools)
       // remain the only guard; request-level stays all-off for the known set
-      // (approval mode only ever ENABLES the askable trio - never this fallback)
       return { bash: false, edit: false, write: false, apply_patch: false, task: false, webfetch: false, websearch: false };
     }
     const map: Record<string, boolean> = {};
     for (const id of ids) {
       map[id] =
         this.restrictedToolsAllow.some((re) => re.test(id)) ||
-        guiToolNameOf(id) !== undefined ||
-        (asking && OpenCodeDelegate.ASKABLE_TOOLS.includes(id));
+        guiToolNameOf(id) !== undefined;
     }
     return map;
   }

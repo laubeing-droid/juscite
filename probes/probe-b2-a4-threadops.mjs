@@ -21,10 +21,12 @@
  *   5. resume-thread：重挂历史（新线程 turns[].items 可读、message_count>0、
  *      session_id 回显、summary 标题）；mode 覆盖；404 语义
  *   6. GUI 三工具经 MCP local server（tools/mcp-server.js）真实可调用且效果
- *      经端点可见：initialize/tools/list 6 工具；create_goal→GET goal 可见；
- *      重复 create_goal isError；todo_write 降级多余 in_progress→GET todos
- *      可见；update_goal complete；create_plan 落盘 .juscitesdd/plan/；
- *      agent 线程 create_plan isError（Plan mode 门）
+ *      经端点可见（B2-1/A4 后为 in-process 真 delegate rig：工具 part 先行
+ *      记录、exact-tool 归因）：initialize/tools/list 6 工具；无记录/跨工具
+ *      → 具名拒绝（ATTR-NO-REC/ATTR-CROSS）；B 线程更新更晚仍精确归因 A
+ *      （ATTR-LATEST）；create_goal→GET goal 可见；重复 create_goal isError；
+ *      todo_write 降级多余 in_progress→GET todos 可见；update_goal complete；
+ *      create_plan 落盘 .juscitesdd/plan/；agent 线程 create_plan isError
  *
  * Phase 2（makeRig 式进程内，真实 OpenCodeDelegate + 假内核 client）：
  *   7. kernel 联动：fork 调 client.sessionFork 并挂新 session；compact 调
@@ -199,18 +201,55 @@ try {
     check('RSM-4', '未知 session → 404 not_found', ghost.status === 404 && ghost.json?.code === 'not_found', `${ghost.status} ${ghost.json?.code}`);
   }
 
-  // ---- 6. GUI 三工具经 MCP local server 真实可调用 ----
+  // ---- 6. GUI 三工具经 MCP local server 真实可调用（in-process rig）----
+  // B2-1/A4 (2026-11-15): the old §6 ran against the spawned STUB runtime and
+  // leaned on the removed fallback ladder (any GUI record → latest thread) to
+  // attribute MCP calls. Thread affinity is exact now: only the delegate's
+  // exact-tool part record resolves, so the MCP tier runs on a real
+  // OpenCodeDelegate rig (fake kernel client, real mcp-server.js + real HTTP
+  // face) where tool parts are pushed exactly like live kernel traffic
+  // (part sighting → record → kernel executes the MCP call).
   {
+    const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
+    const { openStore } = await imp('store/db.js');
+    const { EventBus } = await imp('server/events.js');
+    const { TurnManager } = await imp('delegate/turn-manager.js');
+    const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+    const { ApprovalGate } = await imp('server/approval-gate.js');
+    const { GuiToolContext } = await imp('server/gui-tools.js');
+    const { createHttpServer } = await imp('server/http-server.js');
+
     const wsDir = mkdtempSync(join(tmpdir(), 'juscite-a4-planws-'));
-    // create the PLAN thread first so the agent thread is the most recently
-    // updated one - gui-context fallback resolution picks the latest thread
-    const thP = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'MCP plan 线程', mode: 'plan', workspace: wsDir } });
-    const tidP = thP.json.id;
-    const thA = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'MCP agent 线程' } });
-    const tidA = thA.json.id;
+    const dataDir = mkdtempSync(join(tmpdir(), 'juscite-a4-mcp-'));
+    const store = openStore(dataDir);
+    const bus = new EventBus(store);
+    const gate = new ApprovalGate(store, bus, { timeoutMs: 1200 });
+    const guiTools = new GuiToolContext();
+    let handler = null;
+    const fakeClient = {
+      ensurePump: async () => {},
+      onEvent: (h) => { handler = h; return () => { handler = null; }; },
+      sessionCreate: async () => 'ses_a4',
+      sessionPromptAsync: async () => {},
+      sessionAbort: async () => {},
+      toolIds: async () => ['bash', 'juscite-gui_create_goal', 'juscite-gui_todo_write', 'juscite-gui_todo_list', 'juscite-gui_update_goal', 'juscite-gui_create_plan'],
+      health: async () => ({ healthy: true }),
+      providers: async () => ({}),
+    };
+    const sidecar = { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }) };
+    const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools }, store);
+    const turns = new TurnManager(store, bus, delegate, 'auto');
+    const PORT6 = PORT + 2;
+    const server = createHttpServer({
+      config: { host: '127.0.0.1', port: PORT6, dataDir, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
+      store, bus, turns, servedModel: 'glm-5.3-flash', guiTools, gate,
+    });
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT6, '127.0.0.1', resolve); });
+    const localRt = { base: `http://127.0.0.1:${PORT6}`, token: '' };
+    const localReq = (p, opts = {}) => req(localRt, p, opts);
 
     const mcp = spawn(process.execPath, [MCP_ENTRY], {
-      env: { ...process.env, JUSCITE_RUNTIME_URL: rt.base, JUSCITE_RUNTIME_TOKEN: rt.token },
+      env: { ...process.env, JUSCITE_RUNTIME_URL: localRt.base, JUSCITE_RUNTIME_TOKEN: '' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let mcpErr = '';
@@ -248,6 +287,19 @@ try {
       try { parsed = JSON.parse(text); } catch { /* keep raw */ }
       return { isError: res.result?.isError === true, parsed, raw: text };
     };
+    // live-traffic order: the kernel surfaces the tool part, THEN executes the
+    // MCP call - the delegate records the owning thread on the part sighting
+    let partNo = 0;
+    const pushGuiPart = (threadId, tool) => {
+      // record must land on THIS thread's live turn: startTurn wires the
+      // delegate's event handler for the owning thread
+      handler?.({ type: 'message.part.updated', properties: { part: { id: `p_${threadId}_${tool}_${++partNo}`, type: 'tool', tool: `juscite-gui_${tool}`, state: { status: 'running', input: {} } } } });
+    };
+    const startTurnOn = async (threadId, prompt) => {
+      const t = turns.startTurn(threadId, { prompt });
+      await sleep(150); // delegate wires session + registers the event handler
+      return t;
+    };
 
     try {
       const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'probe', version: '0' } });
@@ -255,59 +307,102 @@ try {
       check('MCP-1', 'MCP initialize → serverInfo juscite-gui + tools 能力', init.result?.serverInfo?.name === 'juscite-gui' && init.result?.capabilities?.tools !== undefined, JSON.stringify(init.result?.serverInfo ?? init.error));
       const list = await rpc('tools/list', {});
       const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-      // FLIPPED 2026-11-15 (B2/A7): the catalog grew beyond the A4 six - the
-      // user-input pair (user_input/request_user_input) joined via
-      // probes/probe-b2-a7-questions.mjs - so the guard is presence-based now:
-      // the A4 six must all be there, nothing else may sneak in unaccounted.
       const A4_SIX = ['create_goal', 'create_plan', 'get_goal', 'todo_list', 'todo_write', 'update_goal'];
       const A7_PAIR = ['request_user_input', 'user_input'];
       check('MCP-2', 'tools/list → A4 六工具在册（goal 三 + todo 二 + create_plan；A7 追问对另册在册）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && names.length === A4_SIX.length + A7_PAIR.length,
         names.join(','));
 
-      // context resolution: no gui part recorded yet (stub delegate) → fallback
-      // = most recently updated thread = tidA (created last among goal-ops threads)
+      // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan
+      store.createThread({ id: 'thread_gui_a', title: 'MCP agent 线程', status: 'idle', mode: 'agent' });
+      store.createThread({ id: 'thread_gui_b', title: 'MCP 干扰线程', status: 'idle', mode: 'agent' });
+      store.createThread({ id: 'thread_gui_p', title: 'MCP plan 线程', status: 'idle', mode: 'plan', workspace: wsDir });
+      const tidA = 'thread_gui_a';
+      const tidB = 'thread_gui_b';
+      const tidP = 'thread_gui_p';
+      // B carries its OWN todos so a misattributed todo_list would be observable
+      await localReq(`/v1/threads/${tidB}/todos`, { method: 'POST', body: { todos: [{ content: 'B 线程专属', status: 'pending' }] } });
+
+      // ---- ATTR-NO-REC: no GUI part recorded at all → named refusal ----
+      // (old fallback would have "resolved" to the most recently updated
+      // thread and RUN - the confirmed B2-1/A4 misattribution hole)
+      const noRec = await callTool('get_goal', {});
+      check('ATTR-NO-REC-1', '无 exact-tool 记录 → 具名拒绝（no active thread context；不再兜底到最新线程）',
+        noRec.isError && /no active thread context/i.test(String(noRec.parsed?.error ?? noRec.raw)), String(noRec.parsed?.error ?? noRec.raw).slice(0, 120));
+
+      // ---- positive chain on A: parts pushed per call, exactly live traffic ----
+      const tA = await startTurnOn(tidA, '整理目标与待办');
+      pushGuiPart(tidA, 'get_goal');
       const g0 = await callTool('get_goal', {});
-      check('MCP-3', 'get_goal 空目标 → {goal:null,remainingTokens:null}（上下文解析到 tidA）', g0.parsed?.goal === null && g0.parsed?.remainingTokens === null && !g0.isError, g0.raw?.slice(0, 120));
+      check('MCP-3', 'get_goal 空目标 → {goal:null,remainingTokens:null}（exact 归因到 tidA）', g0.parsed?.goal === null && g0.parsed?.remainingTokens === null && !g0.isError, g0.raw?.slice(0, 120));
+      pushGuiPart(tidA, 'create_goal');
       const mk = await callTool('create_goal', { objective: '经 MCP 设立的目标', token_budget: 8000 });
       check('MCP-4', 'create_goal → active + remainingTokens 预算', mk.parsed?.goal?.status === 'active' && mk.parsed?.remainingTokens === 8000, mk.raw?.slice(0, 160));
-      const viaApi = await req(rt, `/v1/threads/${tidA}/goal`);
+      const viaApi = await localReq(`/v1/threads/${tidA}/goal`);
       check('MCP-5', '效果经端点可见：GET goal 读到 MCP 写入的目标', viaApi.json.goal?.objective === '经 MCP 设立的目标' && viaApi.json.goal.tokenBudget === 8000, viaApi.text.slice(0, 160));
       const dup = await callTool('create_goal', { objective: '再来一个' });
       check('MCP-6', '重复 create_goal → isError（已存在目标）', dup.isError && /already has a goal/.test(String(dup.parsed?.error)), String(dup.parsed?.error).slice(0, 120));
+
+      // ---- ATTR-CROSS: create_goal recorded, todo_write NOT → refuse ----
+      // (old cross-tool fallback rung would have attributed to create_goal's thread)
+      const cross = await callTool('todo_write', { todos: [{ content: '不该写进来', status: 'pending' }] });
+      check('ATTR-CROSS-1', '跨工具不兜底：仅 create_goal 有记录时 todo_write → 具名拒绝',
+        cross.isError && /no active thread context/i.test(String(cross.parsed?.error ?? cross.raw)), String(cross.parsed?.error ?? cross.raw).slice(0, 120));
+
+      // ---- ATTR-LATEST: B bumped to most-recent, todo_write record on A → A ----
+      await localReq(`/v1/threads/${tidB}`, { method: 'PATCH', body: { title: 'MCP 干扰线程（最新）' } });
+      await sleep(10);
+      pushGuiPart(tidA, 'todo_write');
       const tw = await callTool('todo_write', { todos: [
         { content: 'MCP 甲', status: 'in_progress' },
         { content: 'MCP 乙', status: 'in_progress' },
         { content: 'MCP 丙', status: 'pending' },
       ] });
-      const todosApi = await req(rt, `/v1/threads/${tidA}/todos`);
-      const inProg = todosApi.json.todos.items.filter((i) => i.status === 'in_progress');
-      check('MCP-7', 'todo_write → 端点可见 + 多余 in_progress 降级为 pending', tw.parsed?.todos?.items?.length === 3 && todosApi.json.todos.items.length === 3 && inProg.length === 1 && inProg[0].content === 'MCP 甲', JSON.stringify(todosApi.json.todos.items.map((i) => `${i.content}:${i.status}`)));
+      const todosA = await localReq(`/v1/threads/${tidA}/todos`);
+      const todosB = await localReq(`/v1/threads/${tidB}/todos`);
+      const inProg = todosA.json.todos.items.filter((i) => i.status === 'in_progress');
+      check('MCP-7', 'todo_write → 端点可见 + 多余 in_progress 降级为 pending', tw.parsed?.todos?.items?.length === 3 && todosA.json.todos.items.length === 3 && inProg.length === 1 && inProg[0].content === 'MCP 甲', JSON.stringify(todosA.json.todos.items.map((i) => `${i.content}:${i.status}`)));
+      check('ATTR-LATEST-1', '线程亲和：B 更新更晚，todo_write 仍精确落在 A（B 的 todos 不被污染）',
+        todosB.json.todos.items.length === 1 && todosB.json.todos.items[0].content === 'B 线程专属',
+        JSON.stringify(todosB.json.todos.items.map((i) => i.content)));
+      pushGuiPart(tidA, 'todo_list');
       const tl = await callTool('todo_list', {});
-      check('MCP-8', 'todo_list 回读三条', tl.parsed?.todos?.items?.length === 3, String(tl.parsed?.todos?.items?.length));
+      check('MCP-8', 'todo_list 回读三条（A 的）', tl.parsed?.todos?.items?.length === 3, String(tl.parsed?.todos?.items?.length));
+      pushGuiPart(tidA, 'update_goal');
       const up = await callTool('update_goal', { status: 'complete' });
       check('MCP-9', 'update_goal → complete + completionBudgetReport', up.parsed?.goal?.status === 'complete' && typeof up.parsed?.completionBudgetReport === 'string', up.raw?.slice(0, 160));
-      const goalAfter = await req(rt, `/v1/threads/${tidA}/goal`);
+      const goalAfter = await localReq(`/v1/threads/${tidA}/goal`);
       check('MCP-10', 'update_goal 效果经端点可见', goalAfter.json.goal?.status === 'complete', goalAfter.text.slice(0, 120));
+      turns.interruptTurn(tidA, tA.turnId, false);
+      await sleep(120);
 
-      // create_plan: bump tidP updated_at so fallback resolution picks the plan thread
-      await req(rt, `/v1/threads/${tidP}`, { method: 'PATCH', body: { title: 'MCP plan 线程（激活）' } });
-      await sleep(10);
+      // ---- create_plan on the plan thread (exact attribution, no bump tricks) ----
+      const tP = await startTurnOn(tidP, '出一个计划');
+      pushGuiPart(tidP, 'create_plan');
       const plan = await callTool('create_plan', { markdown: '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条', operation: 'draft', title: '探针计划 Feature', source_request: '做一个探针计划' });
       check('MCP-11', 'create_plan（plan 线程）→ 结构化输出（relative_path/hash/bytes）', !plan.isError && plan.parsed?.relative_path?.startsWith('.juscitesdd/plan/') && /^[0-9a-f]{16}$/.test(String(plan.parsed?.content_hash)) && plan.parsed?.byte_size > 0, plan.raw?.slice(0, 200));
       const planFile = join(wsDir, String(plan.parsed?.relative_path ?? '_'));
       const planOk = existsSync(planFile) && readFileSync(planFile, 'utf8') === '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条';
       check('MCP-12', '计划落盘 <workspace>/.juscitesdd/plan/*.md 且内容逐字一致', planOk, planFile);
+      pushGuiPart(tidP, 'create_plan');
       const planAgain = await callTool('create_plan', { markdown: '# 第二版', operation: 'refine', title: '探针计划 Feature' });
       check('MCP-13', '二次 create_plan 不撞名（-2 后缀新文件）', planAgain.parsed?.relative_path !== plan.parsed?.relative_path && existsSync(join(wsDir, String(planAgain.parsed?.relative_path))), `${plan.parsed?.relative_path} vs ${planAgain.parsed?.relative_path}`);
-      // agent-mode thread must refuse: bump tidA back to most-recent
-      await req(rt, `/v1/threads/${tidA}`, { method: 'PATCH', body: { title: 'MCP agent 线程（回切）' } });
-      await sleep(10);
+      turns.interruptTurn(tidP, tP.turnId, false);
+      await sleep(120);
+
+      // ---- agent thread create_plan → Plan mode gate refusal ----
+      const tA2 = await startTurnOn(tidA, 'agent 不许出计划');
+      pushGuiPart(tidA, 'create_plan');
       const planDeny = await callTool('create_plan', { markdown: '# 不该写', operation: 'draft' });
       check('MCP-14', 'agent 线程 create_plan → isError（Plan mode 门）', planDeny.isError && /Plan mode/.test(String(planDeny.parsed?.error)), String(planDeny.parsed?.error).slice(0, 120));
+      turns.interruptTurn(tidA, tA2.turnId, false);
+      await sleep(120);
     } finally {
       mcp.kill('SIGKILL');
+      await new Promise((r) => server.close(r));
+      try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle */ }
       try { rmSync(wsDir, { recursive: true, force: true }); } catch { /* Windows handle lag */ }
+      void mcpErr;
     }
   }
 } finally {
@@ -371,6 +466,9 @@ try {
   check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与法律前缀放行，其余全 false', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['pkulaw-search'] === true && tools['yuandian_lookup'] === true && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
   const resolved = gui.resolve('create_goal', store);
   check('KRN-4', 'GUI tool part 事件 → 上下文记录 → resolve 命中该线程', resolved?.threadId === 'thread_k', JSON.stringify(resolved));
+  // B2-1/A4 negatives: no cross-tool rung, no latest-thread fallback
+  check('KRN-4b', '跨工具不兜底：仅 create_goal 有记录 → resolve(todo_write) undefined', gui.resolve('todo_write', store) === undefined, JSON.stringify(gui.resolve('todo_write', store) ?? null));
+  check('KRN-4c', '无记录不兜底：全新注册表 resolve(create_goal) undefined（不取最新线程）', new GuiToolContext().resolve('create_goal', store) === undefined, 'undefined expected');
   check('KRN-5', 'guiToolNameOf：前缀剥离 + 非法名拒绝', guiToolNameOf('juscite-gui_todo_write') === 'todo_write' && guiToolNameOf('create_plan') === 'create_plan' && guiToolNameOf('bash') === undefined, JSON.stringify([guiToolNameOf('juscite-gui_todo_write'), guiToolNameOf('create_plan'), guiToolNameOf('bash')]));
 
   try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle; disposable */ }

@@ -93,7 +93,7 @@
 | 实测过程事故两则（数据隔离/工件管理，2026-11-14） | 工程过程纪律，非产品代码 | 工法卡在档（.ps1 落盘执行/大文件哈希即时算） |
 | BH-23 现场可达性 | 需真内核取证（真 key 会话抓 /event 原始流，查 role=user 的 part.updated 帧数>1） | `probe-bug-bh23.mjs` 已锁机理（构造序列）；真内核轮跑通后在文件头补记 |
 | spec-erratum-candidate SE-01/02/03 | 勘误候选，待业主批量裁定，非代码缺陷 | SE-01 与 BH-02 修复联动（delta=增量勘误）；SE-02/SE-03 为清单口径修正，无代码面 |
-| SILENCE_MS env 旋钮 | 不存在（代码常量）——非缺陷，为护栏可测性注记 | 已以真值探针覆盖（§四）；若施工方未来加旋钮，guardrails 探针可平移补小值档 |
+| SILENCE_MS env 旋钮 | ~~不存在（代码常量）~~ **2026-11-15 B2-5 更新：旋钮已存在**——JUSCITE_TURN_SILENCE_MS（turn-manager.ts:24，默认 150s 不变） | 小值档已实测：probe-b2-guardrails11 S3 以 400ms 档真触发（failed+"silent"+解锁）；150s 真值档仍由 probe-stress-longsession 覆盖（150,810ms 复验） |
 
 ## 六、cleared 面（反例扛住）的守卫归属
 
@@ -113,4 +113,5 @@
 - 复现（23）：probe-bug-bh01…bh23.mjs —— **2026-11-15 修复批1-5 后**：bh01..bh22 已全部完成两步翻绿（断言翻转为回归守卫 + 同提交落地修复），记账轮复核实跑全部 exit 0；bh23 维持 BUG-CONFIRMED(机理) + exit 0 口径（EV-01 真内核取证挂账，未翻转）
 - 压测（3）：probe-stress-{concurrency,faultinjection,longsession}.mjs
 - 稳定性三件（2026-11-15 增补，提交 `5843c55`，非深挖轮口径）：probe-l5-watchdog.mjs（打包态自愈链 L5-PASS 20 checks，含 FIX-09 联动）/ probe-g1-pipeline.mjs（G1 流水线五步全链，app-dir+baseline 双树 8 checks）/ probe-h3-status.mjs（H3 workspace/status 真实现 7 checks）——记账轮 2026-11-15 复核实跑三探针全绿；probe-deferred-stubs 同步摘除 workspace/status 501 stub 档
+- B2 批次五件（2026-11-15 增补，提交 `0406e9c`/`714b71f`/`544ebe4`/`b99b4a1`/`c3aba70`）：probe-b2-a4-threadops（65 checks）/ probe-b2-a6-approval（46）/ probe-b2-a7-questions（40）/ probe-b2-p1-events（17）/ probe-b2-guardrails11（20）——记账轮同日复核实跑全绿；probe-approvals/probe-deferred-stubs 随 501 stub 摘除同批改版。注：runtime/dist 更新后 packaging 产物树过期，probe-l5-watchdog byte-equal 自验按设计会红（repack-lite+E-3 联动，非回归）
 - 复现材料原件保留于 probes/repromats/（三路取证在案，不改动）
