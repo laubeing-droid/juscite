@@ -35,13 +35,8 @@
 import type { ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { RuntimeApiError } from '../contract/types.js';
-import { detailOf, sharedSkillCatalog, summaryOf, type SkillDiagnostics } from '../tools/skill-catalog.js';
-
-/** Config kill switch (original capabilities.skills.enabled=false state). */
-function skillsDisabledByConfig(): boolean {
-  const value = (process.env.JUSCITE_SKILLS ?? '').trim().toLowerCase();
-  return value === 'off' || value === '0' || value === 'false';
-}
+import { detailOf, sharedSkillCatalog, skillsDisabledByConfig, summaryOf, type SkillDiagnostics } from '../tools/skill-catalog.js';
+import { sharedSkillInjector, type SkillActivationRecord, type SkillInjectionSummary } from '../tools/skill-injection.js';
 
 function catalog(): SkillDiagnostics {
   return sharedSkillCatalog().diagnostics();
@@ -152,4 +147,37 @@ export async function skillsCapabilityFace(): Promise<{
     return { status: 'available', enabled: true, available: true, configuredRoots, discoveredSkills };
   }
   return { status: 'unavailable', enabled: true, available: false, reason: 'no Skills discovered', configuredRoots, discoveredSkills };
+}
+
+/** D3 技能注入 diagnostics face for GET /v1/runtime/tools - the original
+ * toolDiagnostics().skills block (runtime-factory.js: `skills:
+ * skillRuntime.diagnostics()`), carrying the audit-pinned observability:
+ * lastActivations[{skillId,reason,score}] + lastInjection
+ * {activeSkillIds,injectedBytes,budgetBytes(24KB),blockedToolNames}. The
+ * disabled face mirrors the original's no-skill-runtime fallback (lastInjection
+ * absent until the first injection resolves). */
+export interface SkillsToolDiagnostics {
+  enabled: boolean;
+  roots: string[];
+  skills: ReturnType<typeof summaryOf>[];
+  validationErrors: SkillDiagnostics['validationErrors'];
+  lastActivations: SkillActivationRecord[];
+  lastInjection?: SkillInjectionSummary;
+}
+
+export async function skillsToolDiagnosticsFace(): Promise<SkillsToolDiagnostics> {
+  if (skillsDisabledByConfig()) {
+    return { enabled: false, roots: [], skills: [], validationErrors: [], lastActivations: [] };
+  }
+  await sharedSkillCatalog().ensureLoaded();
+  const diag = catalog();
+  const injector = sharedSkillInjector().diagnostics();
+  return {
+    enabled: diag.enabled,
+    roots: diag.roots,
+    skills: diag.skills.map(summaryOf),
+    validationErrors: diag.validationErrors,
+    lastActivations: injector.lastActivations,
+    ...(injector.lastInjection ? { lastInjection: injector.lastInjection } : {}),
+  };
 }

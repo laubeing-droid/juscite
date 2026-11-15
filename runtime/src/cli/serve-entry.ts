@@ -25,6 +25,7 @@ import type { KernelSessionOps } from '../server/thread-ops.js';
 import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
+import { sharedSkillInjector } from '../tools/skill-injection.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -220,6 +221,10 @@ function main(): void {
         approvalGate: gate,
         userInputGate,
         mcp: mcpProvider,
+        // D3 技能注入 (ROADMAP B4): per-turn trigger matching + injection over
+        // the shared catalog (same discovery truth as /v1/skills and the
+        // juscite-gui MCP quartet; JUSCITE_SKILLS=off keeps the face dormant).
+        skills: sharedSkillInjector(),
       },
       store,
     );

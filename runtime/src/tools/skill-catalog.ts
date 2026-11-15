@@ -136,7 +136,8 @@ const STOPWORDS = new Set([
   'this',
 ]);
 
-const FOREIGN_LAW_TERMS =
+/** D3 技能注入 reuses the SAME foreign-law gate as discovery (one truth). */
+export const FOREIGN_LAW_TERMS =
   /(?:foreign\s*(?:law|legal)|international\s*(?:law|legal)|US\s+law|English\s+law|common\s+law|civil\s+law\b|GDPR|jurisdiction|treaty|US\s+Code|Federal\s+Rules|UK\s+law|EU\s+law)/i;
 
 interface SkillManifest {
@@ -207,6 +208,14 @@ export function defaultSkillConfig(env: NodeJS.ProcessEnv = process.env): Resolv
     userSkillRoot: env.JUSCITE_USER_SKILL_ROOT?.trim() ? resolve(env.JUSCITE_USER_SKILL_ROOT.trim()) : DEFAULT_USER_SKILL_ROOT,
     legacySkillMd: true,
   };
+}
+
+/** Config kill switch for the WHOLE skill face - list/refresh/install
+ * (server/skills.ts) and D3 技能注入 (tools/skill-injection.ts) read ONE
+ * config truth (original capabilities.skills.enabled=false state). */
+export function skillsDisabledByConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = (env.JUSCITE_SKILLS ?? '').trim().toLowerCase();
+  return value === 'off' || value === '0' || value === 'false';
 }
 
 // ---------------------------------------------------------------------------
@@ -520,7 +529,7 @@ function errorMessage(error: unknown): string {
 // keywords / scoring
 // ---------------------------------------------------------------------------
 
-function tokenizeForSkillMatch(value: string): Set<string> {
+export function tokenizeForSkillMatch(value: string): Set<string> {
   const normalized = value
     .toLowerCase()
     .normalize('NFKC')
@@ -594,7 +603,7 @@ function isForeignLawOnlySkill(entry: string): boolean {
   return enCount > 200 && FOREIGN_LAW_TERMS.test(entry);
 }
 
-function scoreKeywordMatch(keywords: string[], promptTerms: Set<string>, lowerPrompt: string): number {
+export function scoreKeywordMatch(keywords: string[], promptTerms: Set<string>, lowerPrompt: string): number {
   if (keywords.length === 0 || promptTerms.size === 0) return 0;
   let exactPhraseScore = 0;
   let sharedTerms = 0;
@@ -609,7 +618,9 @@ function scoreKeywordMatch(keywords: string[], promptTerms: Set<string>, lowerPr
   return sharedTerms >= 2 ? Math.min(sharedTerms, 8) * 10 : 0;
 }
 
-function explicitSkillMention(skill: SkillEntry, prompt: string): string | undefined {
+/** D3 技能注入 reuses the SAME matcher primitives as search_skills - one
+ * truth for "what makes a skill hit", never a forked copy. */
+export function explicitSkillMention(skill: SkillEntry, prompt: string): string | undefined {
   const lower = prompt.toLowerCase();
   const id = skill.id.toLowerCase();
   const name = skill.name.toLowerCase();
@@ -618,7 +629,7 @@ function explicitSkillMention(skill: SkillEntry, prompt: string): string | undef
   return undefined;
 }
 
-function safePatternMatches(pattern: string, prompt: string): boolean {
+export function safePatternMatches(pattern: string, prompt: string): boolean {
   try {
     return new RegExp(pattern, 'i').test(prompt);
   } catch {
