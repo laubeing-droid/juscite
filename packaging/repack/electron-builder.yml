@@ -1,0 +1,22 @@
+# electron-builder config - NSIS-only repack of the assembled app-dir
+# (docs/construction-playbook.md §4.4, skeleton per docs/archaeology/04 §2:
+#  appId/productName/nsis oneClick+perMachine+allowToChangeInstallationDirectory,
+#  signAndEditExecutable:false - exe is already branded via rcedit in the
+#  baseline, eb must not touch it; electronVersion explicit 34.5.1).
+appId: com.laubeing-droid.juscite
+productName: Juscite
+electronVersion: 34.5.1
+directories:
+  output: ../out/dist
+  buildResources: .
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Juscite-Setup-${version}-${arch}.${ext}

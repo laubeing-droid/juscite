@@ -1,0 +1,97 @@
+/**
+ * Turn executor boundary. The only seam where the opencode kernel plugs in.
+ * Implementations must be call-compatible with docs/spec-shim-runtime.md §4-§6.
+ *
+ * Current implementation: StubDelegate (honest placeholder - emits a marked
+ * notice so probes can detect it). The real OpenCodeDelegate lands next.
+ */
+import type { TurnItem, TurnRecord } from '../contract/types.js';
+
+export interface DelegateTurnInput {
+  threadId: string;
+  turnId: string;
+  prompt: string;
+  model?: string;
+  mode?: string;
+  approvalPolicy: string;
+  workspace?: string;
+  /** Emit runtime events for this turn (item/delta/approval/...). */
+  emit: (kind: any, fields: Record<string, unknown>, itemId?: string) => void;
+  /** Persist a contract item through the store-backed helper. */
+  createItem: (item: TurnItem) => TurnItem;
+  /** abort signal wired to the turn's Interrupt call. */
+  signal: AbortSignal;
+}
+
+export interface TurnDelegate {
+  readonly name: string;
+  /** Run the turn to completion. Resolves when the turn finishes (success or failure). */
+  execute(input: DelegateTurnInput): Promise<void>;
+  /** Best-effort abort of the running turn. */
+  abort(turn: TurnRecord): Promise<void>;
+  /**
+   * Inject steering content into the running turn (SPEC §4: 入队注入).
+   * Optional: the stub has no injection point; the opencode delegate appends a
+   * session message the kernel queues for the busy turn (message.queue, 1.19.5).
+   */
+  steer?(turn: TurnRecord, payload: Record<string, unknown>): Promise<void>;
+}
+
+/** Thread→kernel-session continuity (A1 multi-turn context). */
+export interface ThreadSessions {
+  getThreadSession(threadId: string): string | undefined;
+  setThreadSession(threadId: string, sessionId: string): void;
+}
+
+/** Visible placeholder so probes/shell can detect delegation is not wired. */
+export class StubDelegate implements TurnDelegate {
+  readonly name = 'stub';
+  private controllers = new Map<string, AbortController>();
+
+  async execute(input: DelegateTurnInput): Promise<void> {
+    const ac = new AbortController();
+    this.controllers.set(input.turnId, ac);
+    const notice =
+      '[juscite runtime] delegate = stub; opencode v1.19.5 delegation lands in the next build (docs/spec-shim-runtime.md §5).';
+    const item: TurnItem = {
+      id: `item_${input.turnId}_text`,
+      turnId: input.turnId,
+      threadId: input.threadId,
+      role: 'assistant',
+      status: 'running',
+      createdAt: new Date().toISOString(),
+      kind: 'assistant_text',
+      text: '',
+    };
+    // stream the notice as deltas so shell streaming UI is exercised (contract
+    // shape: each delta carries the full accumulated item)
+    for (const chunk of notice.match(/.{1,24}/g) ?? []) {
+      if (ac.signal.aborted) {
+        // interrupted mid-stream: converge without completing/persisting the
+        // item - a late createItem would resurrect items discard just removed
+        this.controllers.delete(input.turnId);
+        return;
+      }
+      item.text += chunk;
+      input.emit('assistant_text_delta', { item }, item.id);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    item.status = 'completed';
+    item.finishedAt = new Date().toISOString();
+    input.emit('item_completed', { item }, item.id);
+    input.createItem(item);
+    // SPEC §11 usage 必发: the stub consumes nothing - report honest zeros so
+    // the P0 kind set stays complete on the stub path too
+    input.emit('usage', {
+      model: 'stub',
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      cost: 0,
+    });
+    this.controllers.delete(input.turnId);
+  }
+
+  async abort(turn: TurnRecord): Promise<void> {
+    this.controllers.get(turn.id)?.abort();
+    this.controllers.delete(turn.id);
+  }
+}

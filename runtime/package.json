@@ -1,0 +1,23 @@
+{
+  "name": "juscite-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "author": "laubeing-droid",
+  "type": "module",
+  "description": "Juscite shim runtime - shell contract HTTP/SSE + SQLite store + opencode delegate",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/cli/serve-entry.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@opencode-ai/sdk": "1.19.5",
+    "better-sqlite3": "12.11.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "@types/node": "^22.10.0",
+    "@types/better-sqlite3": "^7.6.12"
+  }
+}

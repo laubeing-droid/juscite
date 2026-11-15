@@ -1,0 +1,65 @@
+/**
+ * Minimal path router with `:param` segments; first registered match wins
+ * (same semantics as the original runtime router, docs/archaeology/01 §2.1).
+ */
+import type { IncomingMessage } from 'node:http';
+
+export interface RouteMatch {
+  params: Record<string, string>;
+  query: URLSearchParams;
+}
+
+export type Handler = (req: IncomingMessage, match: RouteMatch, body: unknown) => Promise<unknown> | unknown;
+
+interface RouteDef {
+  method: string;
+  segments: string[];
+  handler: Handler;
+}
+
+export class Router {
+  private routes: RouteDef[] = [];
+
+  add(method: string, path: string, handler: Handler): void {
+    const segments = path.split('/').filter((s) => s.length > 0);
+    this.routes.push({ method: method.toUpperCase(), segments, handler });
+  }
+
+  get(path: string, h: Handler) { this.add('GET', path, h); }
+  post(path: string, h: Handler) { this.add('POST', path, h); }
+  patch(path: string, h: Handler) { this.add('PATCH', path, h); }
+  delete(path: string, h: Handler) { this.add('DELETE', path, h); }
+
+  /** Returns null when nothing matches. Special value 'method_mismatch' when path matched with another verb. */
+  resolve(method: string, pathname: string): { handler: Handler; params: Record<string, string> } | null | 'method_mismatch' {
+    const parts = pathname.split('/').filter((s) => s.length > 0);
+    let pathMatched = false;
+    for (const r of this.routes) {
+      if (r.segments.length !== parts.length) continue;
+      const params: Record<string, string> = {};
+      let ok = true;
+      for (let i = 0; i < r.segments.length; i++) {
+        const seg = r.segments[i]!;
+        const actual = parts[i]!;
+        if (seg.startsWith(':')) params[seg.slice(1)] = decodeURIComponent(actual);
+        else if (seg !== actual) { ok = false; break; }
+      }
+      if (!ok) continue;
+      pathMatched = true;
+      if (r.method === method.toUpperCase()) return { handler: r.handler, params };
+    }
+    return pathMatched ? 'method_mismatch' : null;
+  }
+}
+
+export async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024 * 1024): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > maxBytes) throw new Error('body too large');
+    chunks.push(c as Buffer);
+  }
+  if (chunks.length === 0) return undefined;
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}

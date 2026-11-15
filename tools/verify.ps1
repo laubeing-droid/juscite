@@ -1,0 +1,166 @@
+﻿# verify.ps1 - Juscite 0.2.0 delivery verification (playbook 4.6)
+# Sections: 1) identity scan (brand-scan.mjs)  2) integrity hashes
+#           3) distribution artifacts         4) -TestRun (data-isolated launch)
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1
+#   powershell ... -File tools\verify.ps1 -RegenerateHashes   # after skill/resource edits
+#   powershell ... -File tools\verify.ps1 -TestRun            # launches the app (isolated)
+# NOTE: this file and integrity-hashes.txt MUST stay UTF-8 with BOM (PS 5.1).
+
+param(
+  [switch]$RegenerateHashes,
+  [switch]$TestRun
+)
+
+$ErrorActionPreference = 'Stop'
+
+$toolRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = Split-Path -Parent $toolRoot
+$appDir   = Join-Path $repoRoot 'packaging\out\app-dir'
+$distDir  = Join-Path $repoRoot 'packaging\out\dist'
+$hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
+$sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+
+# Expected distribution artifacts (real SHA-256, computed from the actual files).
+$expectedArtifacts = @(
+  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '8c38305d1a6b1fc22614c68ccbc13856e77445c0f56e80e1ac0e4ef539f017ec' },
+  @{ Path = 'Juscite-0.2.0-win-x64.zip';    Sha256 = '67c77aa8ab54f68fc89d4ec25b47fa580aa66af8e847cad5b55fee3d3ed25ac8' }
+)
+
+function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
+function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
+
+# ---------------------------------------------------------------------------
+# Manifest of business-critical files (relative to app-dir root).
+# ---------------------------------------------------------------------------
+$fixedManifest = @(
+  'Juscite.exe',
+  'resources\app.asar',
+  'resources\app-update.yml',
+  'resources\error-report.config.json',
+  'resources\app\bin\opencode.exe',
+  'resources\app.asar.unpacked\node_modules\better-sqlite3\build\Release\better_sqlite3.node',
+  'resources\app.asar.unpacked\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe',
+  'resources\app.asar.unpacked\juscite\node_modules\@napi-rs\canvas-win32-x64-msvc\skia.win32-x64-msvc.node'
+)
+function Get-Manifest {
+  $items = New-Object System.Collections.Generic.List[string]
+  foreach ($f in $fixedManifest) { $items.Add($f) }
+  foreach ($sub in @('resources\app.asar.unpacked\juscite\dist', 'resources\app.asar.unpacked\juscite\node_modules\@opencode-ai\sdk')) {
+    $base = Join-Path $appDir $sub
+    if (-not (Test-Path $base)) { continue }
+    Get-ChildItem -LiteralPath $base -Recurse -File | ForEach-Object {
+      $rel = $_.FullName.Substring($appDir.Length + 1)
+      $items.Add($rel)
+    }
+  }
+  return $items
+}
+
+# ---------------------------------------------------------------------------
+# Section 1 - identity / legacy-name scan (delegates to tools/brand-scan.mjs)
+# ---------------------------------------------------------------------------
+if (-not $TestRun) {
+  Write-Output '=== [1/3] identity scan (brand-scan.mjs over assembled app-dir) ==='
+  & node (Join-Path $toolRoot 'brand-scan.mjs') --dir $appDir
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'identity scan reported violations (see output above)' }
+  Write-Pass 'identity scan clean'
+}
+
+# ---------------------------------------------------------------------------
+# Section 2 - integrity hashes (generate / verify, same code path both ways)
+# ---------------------------------------------------------------------------
+Write-Output '=== [2/3] integrity hashes ==='
+$manifest = Get-Manifest
+if ($RegenerateHashes) {
+  $lines = New-Object System.Collections.Generic.List[string]
+  foreach ($rel in $manifest) {
+    $abs = Join-Path $appDir $rel
+    if (-not (Test-Path -LiteralPath $abs)) { Write-Fail ("manifest file missing: " + $rel) }
+    $h = (Get-FileHash -LiteralPath $abs -Algorithm SHA256).Hash.ToLowerInvariant()
+    $lines.Add($h + '  ' + ($rel -replace '\\', '/'))
+  }
+  $lines.Sort()
+  [System.IO.File]::WriteAllLines($hashFile, $lines, (New-Object System.Text.UTF8Encoding $true))
+  Write-Pass ("regenerated " + $lines.Count + " hashes -> " + $hashFile)
+} else {
+  if (-not (Test-Path $hashFile)) { Write-Fail 'integrity-hashes.txt missing (run -RegenerateHashes once)' }
+  $rows = [System.IO.File]::ReadAllLines($hashFile)
+  $bad = 0; $checked = 0
+  foreach ($row in $rows) {
+    if ([string]::IsNullOrWhiteSpace($row)) { continue }
+    $parts = $row -split '  ', 2
+    if ($parts.Count -ne 2) { Write-Fail ("unparseable hash row: " + $row) }
+    $rel = ($parts[1] -replace '/', '\')
+    $abs = Join-Path $appDir $rel
+    if (-not (Test-Path -LiteralPath $abs)) { Write-Output ("[FAIL] missing " + $rel); $bad++; continue }
+    $h = (Get-FileHash -LiteralPath $abs -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checked++
+    if (-not [string]::Equals($h, $parts[0], [System.StringComparison]::Ordinal)) {
+      Write-Output ("[FAIL] hash mismatch " + $rel); $bad++
+    }
+  }
+  if ($bad -gt 0) { Write-Fail ($bad.ToString() + " hash failures of " + $checked) }
+  Write-Pass ("integrity hashes verified: " + $checked + " files")
+}
+
+# ---------------------------------------------------------------------------
+# Section 3 - distribution artifacts exist and match expected SHA-256
+# ---------------------------------------------------------------------------
+if (-not $TestRun) {
+  Write-Output '=== [3/3] distribution artifacts ==='
+  foreach ($a in $expectedArtifacts) {
+    $p = Join-Path $distDir $a.Path
+    if (-not (Test-Path -LiteralPath $p)) { Write-Fail ("artifact missing: " + $a.Path) }
+    $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not [string]::Equals($h, $a.Sha256, [System.StringComparison]::Ordinal)) {
+      Write-Fail ("artifact hash mismatch: " + $a.Path + " expected " + $a.Sha256 + " got " + $h)
+    }
+    Write-Pass ($a.Path + " sha256 " + $h)
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Section 4 - -TestRun: data-isolated launch check from the portable zip
+# ---------------------------------------------------------------------------
+if ($TestRun) {
+  Write-Output '=== [-TestRun] isolated launch check ==='
+  $zip = Join-Path $distDir 'Juscite-0.2.0-win-x64.zip'
+  if (-not (Test-Path -LiteralPath $zip)) { Write-Fail 'portable zip not found' }
+  $userData = Join-Path $env:APPDATA 'Juscite'
+  $backup = $null
+  if (Test-Path -LiteralPath $userData) {
+    $backup = Join-Path $env:TEMP ("juscite-userdata-backup-" + (Get-Date -Format 'yyyyMMddHHmmss'))
+    Move-Item -LiteralPath $userData -Destination $backup
+    Write-Output ("backed up userData -> " + $backup)
+  }
+  $runDir = Join-Path $env:TEMP ("juscite-test-" + (Get-Date -Format 'yyyyMMddHHmmss'))
+  New-Item -ItemType Directory -Path $runDir | Out-Null
+  try {
+    & $sevenZip x ("-o" + $runDir) $zip | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Fail '7z extraction of portable zip failed' }
+    $exe = Join-Path $runDir 'Juscite.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { Write-Fail 'Juscite.exe not at zip root (layout broken)' }
+    $proc = Start-Process -FilePath $exe -WorkingDirectory $runDir -PassThru
+    Start-Sleep -Seconds 15
+    $live = @(Get-Process -Name 'Juscite' -ErrorAction SilentlyContinue)
+    if ($live.Count -lt 1) { Write-Fail 'no Juscite process alive after 15s' }
+    $titled = @($live | Where-Object { $_.MainWindowTitle -like 'Juscite*' })
+    if ($titled.Count -lt 1) { Write-Fail 'no window titled Juscite*' }
+    Write-Pass ("processes: " + $live.Count + ", windowed: " + $titled.Count)
+    if (-not (Test-Path -LiteralPath $userData)) { Write-Fail 'userData dir not initialized' }
+    $markers = @('logs', 'device-id.json', 'gui-update-schedule.json') | Where-Object { Test-Path -LiteralPath (Join-Path $userData $_) }
+    if ($markers.Count -lt 1) { Write-Output '[WARN] no known userData marker found (review manually)' }
+    else { Write-Pass ("userData markers: " + ($markers -join ', ')) }
+  } finally {
+    Get-Process -Name 'Juscite' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 2
+    if (Test-Path -LiteralPath $runDir) { Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $userData) { Remove-Item -LiteralPath $userData -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($backup -and (Test-Path -LiteralPath $backup)) { Move-Item -LiteralPath $backup -Destination $userData; Write-Output 'userData backup restored' }
+  }
+  Write-Pass 'isolated launch check finished'
+}
+
+Write-Pass 'ALL CHECKS PASSED'
+exit 0

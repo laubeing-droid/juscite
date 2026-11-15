@@ -1,0 +1,165 @@
+/**
+ * CLI entry - spawned by the Electron shell with ELECTRON_RUN_AS_NODE=1.
+ * Contract: docs/spec-shim-runtime.md §1 (args/env/readiness/health).
+ */
+import { parseArgs } from 'node:util';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { openStore } from '../store/db.js';
+import { EventBus } from '../server/events.js';
+import { StubDelegate } from '../delegate/types.js';
+import { TurnManager } from '../delegate/turn-manager.js';
+import { OpenCodeDelegate } from '../delegate/opencode-delegate.js';
+import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
+import { OpencodeClient } from '../delegate/opencode-client.js';
+import { createHttpServer, type ServerConfig } from '../server/http-server.js';
+
+/** Load runtime/.env without overriding existing env (credentials stay local). */
+function loadLocalEnv(): void {
+  // dist/cli -> runtime root is two levels up
+  const envPath = join(import.meta.dirname ?? '.', '..', '..', '.env');
+  if (!existsSync(envPath)) return;
+  const lines = readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2];
+  }
+}
+
+const DEFAULT_PORT = 8899;
+
+function parseCli() {
+  const { values } = parseArgs({
+    options: {
+      host: { type: 'string', default: process.env.JUSCITE_HOST ?? '127.0.0.1' },
+      port: { type: 'string', default: String(process.env.JUSCITE_PORT ?? DEFAULT_PORT) },
+      'data-dir': { type: 'string', default: process.env.JUSCITE_DATA_DIR ?? join(homedir(), '.juscite', 'juscite') },
+      'auth-mode': { type: 'string', default: process.env.JUSCITE_AUTH_MODE ?? 'api_key' },
+      'codex-binary': { type: 'string', default: process.env.JUSCITE_CODEX_BINARY },
+      'base-url': { type: 'string', default: process.env.JUSCITE_BASE_URL },
+      'endpoint-format': { type: 'string', default: process.env.JUSCITE_ENDPOINT_FORMAT ?? 'chat_completions' },
+      model: { type: 'string', default: process.env.JUSCITE_MODEL },
+      'approval-policy': { type: 'string', default: process.env.JUSCITE_APPROVAL_POLICY ?? 'auto' },
+      'sandbox-mode': { type: 'string', default: process.env.JUSCITE_SANDBOX_MODE ?? 'danger-full-access' },
+      'token-economy-mode': { type: 'string', default: process.env.JUSCITE_TOKEN_ECONOMY_MODE ?? 'false' },
+      insecure: { type: 'boolean', default: false },
+    },
+    strict: false,
+  });
+  return values;
+}
+
+function main(): void {
+  loadLocalEnv();
+  const cli = parseCli();
+  const port = Number(cli.port ?? DEFAULT_PORT);
+  const host = String(cli.host ?? '127.0.0.1');
+  const dataDir = String(cli['data-dir'] ?? join(homedir(), '.juscite', 'juscite'));
+  const token = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
+  const insecure = cli.insecure === true || token === '';
+
+  mkdirSync(dataDir, { recursive: true });
+
+  const config: ServerConfig = {
+    host,
+    port,
+    dataDir,
+    model: cli.model ? String(cli.model) : undefined,
+    approvalPolicy: String(cli['approval-policy']),
+    sandboxMode: String(cli['sandbox-mode']),
+    tokenEconomyMode: String(cli['token-economy-mode']) === 'true',
+    insecure,
+    token,
+    startedAt: new Date(),
+  };
+
+  const store = openStore(dataDir);
+  const bus = new EventBus(store);
+
+  // delegate selection: opencode (default) | stub (explicit fallback).
+  // Provider credentials resolve across channels (owner-approved 2026-11-14,
+  // decision 4 "shell env > .env" implemented end to end):
+  //   key/baseUrl/model: JUSCITE_API_KEY/JUSCITE_BASE_URL/JUSCITE_MODEL
+  //     (the channel the shell passes: settings-page value or bare env)
+  //   > DEEPSEEK_API_KEY (bare-env gate name the shell's
+  //     hasConfiguredModelAuth accepts; shell overrides inherited
+  //     JUSCITE_API_KEY with "" when settings are empty, so this must rank)
+  //   > OPENCODE_PROVIDER_API_KEY/OPENCODE_PROVIDER_BASE_URL/OPENCODE_MODEL
+  //     (diagnostic/probe channel)
+  //   > runtime/.env via loadLocalEnv (dev state, already merged into
+  //     process.env above without overriding real env)
+  // baseURL/model fall back to the zhipu Coding Plan defaults (SPEC §10).
+  const pick = (...vals: Array<string | undefined>): string | undefined =>
+    vals.find((v) => v !== undefined && v.trim() !== '');
+  // The shell's renderer pushes legacy product defaults on every launch
+  // (JUSCITE_BASE_URL='https://api.deepseek.com', JUSCITE_MODEL='deepseek-flash')
+  // even when the user configured nothing. Exact-match sentinels - never
+  // prefix/normalize matching (owner ruling 2026-11-14: the shell constants
+  // are fixed; fuzzy matching would invite false positives).
+  const isLegacyShellDefault = (v: string | undefined): boolean =>
+    v === 'https://api.deepseek.com' || v === 'deepseek-flash';
+  const providerApiKey = pick(
+    process.env.JUSCITE_API_KEY,
+    process.env.DEEPSEEK_API_KEY,
+    process.env.OPENCODE_PROVIDER_API_KEY,
+  );
+  const providerBaseUrl = pick(
+    isLegacyShellDefault(process.env.JUSCITE_BASE_URL) ? undefined : process.env.JUSCITE_BASE_URL,
+    process.env.OPENCODE_PROVIDER_BASE_URL,
+    'https://open.bigmodel.cn/api/coding/paas/v4',
+  );
+  const providerModel = pick(
+    isLegacyShellDefault(process.env.JUSCITE_MODEL) ? undefined : process.env.JUSCITE_MODEL,
+    process.env.OPENCODE_MODEL,
+    'glm-5.3-flash',
+  );
+  const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
+  const delegateKind = process.env.JUSCITE_DELEGATE === 'stub' || !providerReady ? 'stub' : 'opencode';
+  let delegate;
+  if (delegateKind === 'opencode') {
+    const sidecar = new OpencodeSidecar({
+      dataDir,
+      binPath: OpencodeSidecar.resolveBin(process.env.JUSCITE_OPENCODE_BIN),
+      providerBaseUrl: providerBaseUrl!,
+      providerApiKey: providerApiKey!,
+      providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
+      model: providerModel!,
+    });
+    delegate = new OpenCodeDelegate(sidecar, new OpencodeClient(sidecar), {}, store);
+    process.stderr.write('[juscite runtime] delegate=opencode\n');
+  } else {
+    process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub or provider config missing)\n');
+    delegate = new StubDelegate();
+  }
+  const turns = new TurnManager(store, bus, delegate);
+
+  // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
+  // a turn row left 'running' by a killed process would block its thread
+  // forever (owner-visible: one dead turn locked the 你好 thread across
+  // restarts). Converge leftovers to aborted before the listener opens.
+  let recovered = 0;
+  for (const t of store.listRunningTurns()) {
+    store.updateTurn(t.id, { status: 'aborted' });
+    bus.emit(t.thread_id, 'turn_aborted', { status: 'aborted' }, { turnId: t.id });
+    recovered += 1;
+  }
+  if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
+
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel! });
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    // shell owns port fallback; a busy port must fail loudly here
+    process.stderr.write(`juscite runtime listen failed: ${err.code ?? ''} ${err.message}\n`);
+    process.exit(1);
+  });
+
+  server.listen(port, host, () => {
+    // readiness line parsed by the shell: `JUSCITE_READY ` prefix + single-line JSON
+    process.stdout.write(
+      `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port })}\n`,
+    );
+  });
+}
+
+main();

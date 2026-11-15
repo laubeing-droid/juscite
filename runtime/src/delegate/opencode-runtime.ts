@@ -1,0 +1,255 @@
+/**
+ * opencode sidecar lifecycle: spawn `opencode serve`, generate config, readiness
+ * probe, health, teardown. Facts from docs/archaeology/03 §1.1-1.2.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import net from 'node:net';
+
+export interface SidecarConfig {
+  dataDir: string;
+  binPath: string;
+  /** OpenAI-compatible provider settings (from runtime/.env). */
+  providerBaseUrl: string;
+  providerApiKey: string;
+  providerName: string;
+  model: string;
+  host?: string;
+  preferredPort?: number;
+}
+
+export interface SidecarEndpoint {
+  baseUrl: string;
+  password: string;
+  port: number;
+}
+
+/** Mask credential-shaped material before it enters lastError (SPEC §5 尾部脱敏). */
+function redact(s: string): string {
+  return s
+    .replace(/("(?:api_?key|apikey|key|token|password|secret)"\s*:\s*")[^"]+/gi, '$1[redacted]')
+    .replace(/\b(?:sk|key|token)[_-][A-Za-z0-9._-]{12,}\b/gi, '[redacted]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer [redacted]');
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as { port: number };
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', reject);
+  });
+}
+
+export class OpencodeSidecar {
+  private proc?: ChildProcess;
+  private password?: string;
+  private endpoint?: SidecarEndpoint;
+  private state: 'stopped' | 'starting' | 'ready' | 'unavailable' = 'stopped';
+  private starting?: Promise<SidecarEndpoint>;
+  private lastError = '';
+  private generation = 0;
+
+  constructor(private cfg: SidecarConfig) {}
+
+  getState() {
+    return this.state;
+  }
+  getEndpoint(): SidecarEndpoint | undefined {
+    return this.state === 'ready' ? this.endpoint : undefined;
+  }
+  /** Kernel identity reported by /global/health (baseline check aid). */
+  kernelVersion?: string;
+
+  static resolveBin(explicit?: string): string {
+    if (explicit && existsSync(explicit)) return explicit;
+    // packaged layout (arch04 §4): shell spawns this runtime via the Electron
+    // binary (ELECTRON_RUN_AS_NODE), so execPath = <app-dir>/Juscite.exe and
+    // the kernel mount lives at <app-dir>/resources/app/bin/opencode.exe
+    const packaged = join(dirname(process.execPath), 'resources', 'app', 'bin', 'opencode.exe');
+    if (existsSync(packaged)) return packaged;
+    // dev layout: <runtime root>/vendor/opencode/package/bin/opencode.exe
+    // runtime root = dist/../.. when compiled (dist/delegate/.. -> runtime/)
+    let dir = join(import.meta.dirname ?? '.');
+    for (let i = 0; i < 6; i++) {
+      const candidate = join(dir, 'vendor', 'opencode', 'package', 'bin', 'opencode.exe');
+      if (existsSync(candidate)) return candidate;
+      dir = join(dir, '..');
+    }
+    throw new Error(
+      'opencode.exe not found: set JUSCITE_OPENCODE_BIN or place vendor/opencode/package/bin/opencode.exe',
+    );
+  }
+
+  async ensureReady(timeoutMs = 30_000): Promise<SidecarEndpoint> {
+    if (this.state === 'ready' && this.endpoint) return this.endpoint;
+    if (this.state === 'starting' && this.starting) return this.starting;
+    const starting = this.start(timeoutMs);
+    this.starting = starting;
+    return starting;
+  }
+
+  private async start(timeoutMs: number): Promise<SidecarEndpoint> {
+    this.generation++;
+    const gen = this.generation;
+    this.state = 'starting';
+
+    // XDG quarantine - all kernel state inside our data dir
+    const xdg = (name: string) => {
+      const p = join(this.cfg.dataDir, 'opencode-runtime', name);
+      mkdirSync(p, { recursive: true });
+      return p;
+    };
+    const configDir = xdg('config');
+    const configPath = join(this.cfg.dataDir, 'opencode', 'opencode.json');
+    mkdirSync(join(this.cfg.dataDir, 'opencode'), { recursive: true });
+    this.writeConfig(configPath);
+
+    const port = this.cfg.preferredPort ?? (await freePort());
+    this.password = randomBytes(16).toString('base64url');
+
+    const proc = spawn(
+      this.cfg.binPath,
+      ['serve', '--hostname', this.cfg.host ?? '127.0.0.1', '--port', String(port)],
+      {
+        cwd: configDir, // instance dir; .opencode/agent under cwd is auto-loaded
+        env: {
+          ...process.env,
+          XDG_CONFIG_HOME: configDir,
+          XDG_DATA_HOME: xdg('data'),
+          XDG_CACHE_HOME: xdg('cache'),
+          XDG_STATE_HOME: xdg('state'),
+          OPENCODE_CONFIG: configPath,
+          OPENCODE_SERVER_PASSWORD: this.password!,
+          // the kernel interpolates {env:JUSCITE_PROVIDER_API_KEY} from the
+          // config - no plaintext key at rest in <dataDir>/opencode/opencode.json
+          JUSCITE_PROVIDER_API_KEY: this.cfg.providerApiKey,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      },
+    );
+    this.proc = proc;
+    // kernel stdout is talkative and has no consumer: an unread 64KB pipe
+    // buffer would stall the sidecar - drain and discard
+    proc.stdout?.resume();
+    proc.stderr?.on('data', (d) => {
+      this.lastError = redact(String(d)).slice(-4096);
+    });
+    proc.on('exit', (code) => {
+      if (gen === this.generation) {
+        this.state = 'unavailable';
+        this.lastError = redact(`sidecar exited code=${code} ${this.lastError.slice(-512)}`);
+        this.endpoint = undefined;
+      }
+    });
+
+    try {
+      await this.waitReady(port, timeoutMs, gen);
+    } catch (err: any) {
+      // a superseded attempt (stop/restart bumped the generation) must not
+      // clobber the state a newer start() already converged
+      if (gen === this.generation) {
+        this.state = 'unavailable';
+        this.lastError = String(err?.message ?? err);
+      }
+      throw err;
+    }
+    this.state = 'ready';
+    this.endpoint = {
+      baseUrl: `http://127.0.0.1:${port}`,
+      password: this.password!,
+      port,
+    };
+    return this.endpoint;
+  }
+
+  private writeConfig(configPath: string): void {
+    const config = {
+      $schema: 'https://opencode.ai/config.json',
+      permission: { external_directory: { '*': 'allow' } },
+      // §6 default path: dangerous tools denied at the kernel config layer;
+      // the authoritative per-request deny-by-default map is built from
+      // tool.ids() in the delegate (arch03 §1.5)
+      tools: { bash: false, edit: false, write: false, apply_patch: false },
+      model: `${this.cfg.providerName}/${this.cfg.model}`,
+      provider: {
+        [this.cfg.providerName]: {
+          npm: '@ai-sdk/openai-compatible',
+          options: {
+            baseURL: this.cfg.providerBaseUrl,
+            // env-reference form (arch03 §1.2 fact: apiKey "{env:...}" is
+            // interpolated by the kernel) - no plaintext key at rest
+            apiKey: '{env:JUSCITE_PROVIDER_API_KEY}',
+            headerTimeout: false,
+            chunkTimeout: false,
+          },
+          models: {
+            [this.cfg.model]: { limit: { context: 200000, output: 32768 } },
+          },
+        },
+      },
+      mcp: {},
+    };
+    writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+  }
+
+  private async waitReady(port: number, timeoutMs: number, gen: number): Promise<void> {
+    const base = `http://127.0.0.1:${port}`;
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      if (gen !== this.generation) throw new Error('sidecar start superseded by stop/restart');
+      try {
+        // new kernel: /global/health returns {healthy, version}
+        const h = await fetch(`${base}/global/health`, { signal: AbortSignal.timeout(1000) });
+        if (h.ok) {
+          const body = (await h.json()) as { healthy?: boolean; version?: string };
+          if (body.healthy === true) {
+            if (typeof body.version === 'string') this.kernelVersion = body.version;
+            return;
+          }
+        }
+      } catch {
+        /* fallback probe below */
+      }
+      try {
+        // old kernel fallback: /config/providers
+        const p = await fetch(`${base}/config/providers`, {
+          headers: { authorization: `Basic ${Buffer.from(`opencode:${this.password}`).toString('base64')}` },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (p.ok) {
+          const body = (await p.json()) as { providers?: unknown[] };
+          if (Array.isArray(body.providers)) return;
+        }
+      } catch {
+        /* keep polling */
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new Error(`opencode sidecar not ready within ${timeoutMs}ms; lastError=${redact(this.lastError).slice(-300)}`);
+  }
+
+  async stop(): Promise<void> {
+    this.generation++;
+    const proc = this.proc;
+    this.proc = undefined;
+    this.state = 'stopped';
+    this.endpoint = undefined;
+    if (proc?.exitCode === null) {
+      proc.kill();
+      await new Promise((r) => setTimeout(r, 500));
+      if (proc.exitCode === null) proc.kill('SIGKILL');
+    }
+  }
+
+  /** Teardown + restart (used when config/credentials change). */
+  async restart(): Promise<void> {
+    await this.stop();
+    return this.ensureReady().then(() => undefined);
+  }
+}
