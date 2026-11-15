@@ -363,3 +363,20 @@
 - 工具白名单的形态从"前缀正则猜测"换为"具名精确表"的教训在 audit §B1：pkulaw-/yuandian/qcc-legal- 前缀正则一个都没匹配上真实工具名（注册了但被拒=白干）——放行决策的键是**工具名本身**，前缀/形状猜测在具名系统里必然 miss；server id 前缀是传输细节（自己配的）可剥离，名字是决策键。
 - 外部源工具名动态注册也要守住具名纪律：只收 provider 实际列出的名字（catalog 结算时），永不猜测；权威清单（LEGAL）与动态清单（EXTERNAL）分表，防"第 12 个"式的口径漂移。
 - 权威清单钉在代码里（const 数组）而非文档里——注册与放行共用同一正本，永不漂移；文档引用代码行号作为出处。
+
+---
+
+## 2026-11-16 [项目] B4 批次记账收口（D2 技能管理端点 / D3 技能注入全链，两提交）——记账轮 tsc+两新探针复核全绿（含一次瞬时失败如实留档）
+
+**施工（git show 逐件取证）**：
+- **B4-1 D2**（`2e2655f`，10 文件 +875）：`runtime/src/server/skills.ts`（155 行）——GET /v1/skills 列表（envelope {enabled,roots,skills[],validationErrors[]}）+ GET /v1/skills/:id 详情 + refresh/install；与 juscite-gui MCP 技能四工具**同源**（同一 sharedSkillCatalog 访问器，管理面与工具面不脱钩）；skills≥91（D1 口径）；501 stub 摘除（probe-deferred-stubs 同步改版）。被动面：probe-regress-part-echo 增 aug-1..4 档（B3-5 调研 prompt 增广的 seed 守卫/不落库回归）。
+- **B4-2 D3**（`e04eb56`，7 文件 +1062）：`runtime/src/tools/skill-injection.ts`（306 行）——SkillManifest 触发匹配（explicit > command 前缀 > pattern > fileType，priority 计入分值排序）+ 活动上限 3 + 注入预算 24KB（超限按优先级截断并**标注块随注入文本走**：点名被截技能+指引 load_skill 找回）+ diagnostics.lastInjection 全链路可观测；supplemental（用户根安装）只认显式点名（原版 autoActivateUserSkills=false 默认闭位）、legacy 无 manifest 零自动激活——默认闭位纪律照抄原版。
+
+**记账轮复核（2026-11-16 实跑，仓根 cwd）**：tsc → TSC_OK；probe-b4-d2-skills **ALL PASS 18 checks** / probe-b4-d3-inject **ALL PASS 24 checks**；被动面 probe-approvals / probe-deferred-stubs PASS，probe-regress-part-echo 首跑 exit=1（无诊断输出，与同批探针并行跑疑似固定端口段冲突）、**立即复跑+二次复跑均 ALL PASS 10 checks**——瞬时冲突非代码回归，如实留档（后续长批次复核改为串行跑防假红）。
+
+**清单行注记（本轮同步）**：feature-checklist D2 ◆→✔（后置解除：/v1/skills 列表/详情/refresh/install 真实现+与 MCP 工具面同源）、D3 ◉→✔（注入全链：匹配语义/上限 3/预算 24KB/截断标注/lastInjection 可观测）；defect-probe-map §七 增补 B4 两探针。
+
+**工法卡（单位层）**：
+- 管理面与工具面必须同源（同一 catalog 访问器）：/v1/skills 管理端点与 juscite-gui MCP 技能四工具读同一 sharedSkillCatalog——两套数据源=两套真值，漂移只是时间问题（探针 A 档把"同源"本身当断言）。
+- 预算截断要"可观测地输"：超预算技能不是静默丢弃，标注块随注入文本走（点名谁被截、怎么找回）——静默丢=用户永远不知道模型为什么"不会"某技能。
+- 探针固定端口段+并行复核=偶发假红：复核轮串行跑探针；出现无诊断输出的 exit 1 先复跑再定性，不据单次假红改代码。
