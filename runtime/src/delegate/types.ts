@@ -43,6 +43,20 @@ export interface ThreadSessions {
   setThreadSession(threadId: string, sessionId: string): void;
 }
 
+/**
+ * Test seam for the deterministic non-zero usage tier (probe-bug-bh11): an
+ * EXPLICIT env fixture "input,output,costUsd" makes the stub report synthetic
+ * numbers. Absent/malformed -> null -> the stub keeps its honest zeros
+ * (consumed nothing). Never set in production paths.
+ */
+export function stubUsageFixture(): { input: number; output: number; costUsd: number } | null {
+  const raw = process.env.JUSCITE_STUB_USAGE_FIXTURE ?? '';
+  if (!raw) return null;
+  const parts = raw.split(',').map((s) => Number(s.trim()));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  return { input: parts[0]!, output: parts[1]!, costUsd: parts[2]! };
+}
+
 /** Visible placeholder so probes/shell can detect delegation is not wired. */
 export class StubDelegate implements TurnDelegate {
   readonly name = 'stub';
@@ -82,27 +96,32 @@ export class StubDelegate implements TurnDelegate {
     input.emit('item_completed', { item }, item.id);
     input.createItem(item);
     // SPEC §11 usage 必发: the stub consumes nothing - report honest zeros so
-    // the P0 kind set stays complete on the stub path too
+    // the P0 kind set stays complete on the stub path too (fixture env override
+    // = probe-bh11 non-zero tier only; shape identical either way)
+    const fixture = stubUsageFixture();
+    const inTok = fixture?.input ?? 0;
+    const outTok = fixture?.output ?? 0;
+    const costUsd = fixture?.costUsd ?? 0;
     input.emit('usage', {
       model: 'stub',
       // BH-11 (FIX-11): nested UsageSnapshot (renderer reads event.usage);
       // the stub consumed nothing - honest zeros, cacheHitRate null (no cache
       // traffic to report, not a guessed 0)
       usage: {
-        promptTokens: 0,
-        completionTokens: 0,
+        promptTokens: inTok,
+        completionTokens: outTok,
         reasoningTokens: 0,
-        totalTokens: 0,
+        totalTokens: inTok + outTok,
         cachedTokens: 0,
         cacheHitTokens: 0,
         cacheMissTokens: 0,
         cacheHitRate: null,
         turns: 1,
-        costUsd: 0,
+        costUsd,
       },
       // flat mirror kept for the /v1/usage aggregate + probe read points
-      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-      cost: 0,
+      tokens: { input: inTok, output: outTok, reasoning: 0, cache: { read: 0, write: 0 } },
+      cost: costUsd,
     });
     this.controllers.delete(input.turnId);
   }

@@ -12,6 +12,14 @@
  * 验证口径留真内核轮：真 key 会话抓全局 /event 原始流，查 role=user 的
  * message 的 part.updated 帧数，>1 帧即坐实。
  *
+ * 真内核取证事实（2026-11-15，EV-01 轮，kernel 1.19.5 + glm-5.3-flash，
+ * 原始流样本 .tmp-bughunt/ev01-round2-kernel-event-raw.jsonl）：role=user 的
+ * text part 全程恰 1 帧（创建帧即全文、无 time.end、无后续帧）→ 未坐实，
+ * 维持 unconfirmed；同口径 in-vivo（JUSCITE_DELEGATE=opencode 起真 runtime、
+ * 一条短消息）assistant_text_delta / 落库 items 零用户原文污染
+ * （.tmp-bughunt/ev01-round1-summary.json）。附带观测：该路径 assistant text
+ * part 首帧为空串（非用户原文 seed），创建帧守卫前提本会话未触发。
+ *
  * 复现（构造序列下用户原文以 assistant_text_delta 发出）→ BUG-CONFIRMED(机理) + exit 0。
  * 修复后本探针应翻绿：映射看 role（或回显 part 只认首帧）。
  */

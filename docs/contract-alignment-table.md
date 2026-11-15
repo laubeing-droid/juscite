@@ -211,7 +211,7 @@ runtime 发端基座（`runtime/src/server/events.ts:28-36`）：`{seq:number, t
 | `PATCH /v1/threads/{id}` | ContractThread | rename/archive 只看 ok | ✅ |
 | `DELETE /v1/threads/{id}` | `{ok:true}` | 只看 ok | ✅ |
 | `GET /v1/runtime/info` | RuntimeInfoResponse + capabilities.web.{fetch,search}（:167-200） | `getRuntimeInfo`（AppShell:5064-5074）透传；capabilities.web 无守卫读取已被我方满足 | ✅ |
-| `GET /v1/usage` | `{threads[],total}`（inputTokens/outputTokens…，:301-328） | 渲染端无消费点（grep `v1/usage` AppShell/Workbench 零命中）；仅探针使用 | ➖（自说自话面，暂无消费者） |
+| `GET /v1/usage` | ~~`{threads[],total}`（inputTokens/outputTokens…）~~ → `?group_by=thread` 已回原版 `{group_by,buckets[],totals}`（蛇形字段，对齐原版 buildThreadUsageResponse；http-server.ts buildThreadUsageGrouping，FIX-11 2026-11-15）；无参默认 `{threads[],total}` 保留（probe-deferred-stubs 钉住） | **有消费点（勘误）**：懒加载 chunk `use-thread-usage-s-7Tv2Z3.js` 的 `loadThreadUsage` 读 `parsed.buckets[].thread_id + input_tokens/…`（作曲区用量条），SettingsView 读 `parsed.totals.token_economy_savings_*`；首轮 grep 只扫了 AppShell/Workbench 漏了懒 chunk | ✅（FIX-11 已修，装机 CDP 实测气泡底部「69 tokens·cache 100%·1 回合」） |
 
 ### 4.2 请求侧（壳→runtime 实际发的形状，01 路 IM 40 端点形状核对）
 
