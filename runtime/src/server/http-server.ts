@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, readJsonBody, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
-import { toContractThread, type Store } from '../store/db.js';
+import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import type { RuntimeApiError, RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 
@@ -223,6 +223,14 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const thread = store.getThread(m.params.id!);
     if (!thread) throw { code: 'not_found', message: `thread ${m.params.id} not found` } as any;
     const running = store.runningTurnOfThread(thread.id);
+    // turns[] with hydrated items (original getThread semantics: ThreadSchema
+    // turns[] + per-turn items, dist/server/routes/threads.js) - the shell IM
+    // poll loop (waitForAssistantResult) finds its target turn here and the
+    // renderer builds history blocks from turns[].items (BH-01/FIX-01)
+    const turns = store.listTurnsOfThread(thread.id).map((t) => toContractTurn(t, store.listItemsOfTurn(t.id)));
+    // SSE resume watermark: shells subscribe since_seq=latestSeq instead of
+    // replaying the whole ledger from 0 (renderer thread.latestSeq ?? 0)
+    const latestSeq = store.maxSeqOf(thread.id);
     // shell IM polls this endpoint (1.5s cadence) for result status + latest text
     return {
       ...toContractThread(thread),
@@ -230,6 +238,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       // what the runtime actually serves so the shell labels stay truthful
       model: ctx.servedModel,
       status: running ? 'running' : thread.status,
+      turns,
+      latestSeq,
       runningTurnId: running?.id,
       latestAssistantText: store.latestAssistantText(thread.id),
     };
@@ -274,15 +284,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/threads/:id/turns/:turnId', (_req, m) => {
     const turn = store.getTurn(m.params.turnId!);
     if (!turn || turn.thread_id !== m.params.id) throw { code: 'not_found', message: 'turn not found' } as any;
-    return {
-      id: turn.id,
-      threadId: turn.thread_id,
-      status: turn.status,
-      error: turn.error,
-      createdAt: new Date(turn.created_at).toISOString(),
-      updatedAt: new Date(turn.updated_at).toISOString(),
-      items: store.listItemsOfTurn(turn.id),
-    };
+    // same wire shape as thread-detail turns[] entries (TurnSchema + hydrate)
+    return toContractTurn(turn, store.listItemsOfTurn(turn.id));
   });
 
   router.post('/v1/threads/:id/turns/:turnId/interrupt', (_req, m, body: any) => {

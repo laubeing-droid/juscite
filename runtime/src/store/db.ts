@@ -23,12 +23,17 @@ export interface Store {
   getTurn(id: string): TurnRecord | undefined;
   updateTurn(id: string, patch: Partial<Pick<TurnRecord, 'status' | 'error'>>): TurnRecord | undefined;
   runningTurnOfThread(threadId: string): TurnRecord | undefined;
+  /** All turns of a thread, oldest first (thread detail turns[] hydrate, BH-01/FIX-01). */
+  listTurnsOfThread(threadId: string): TurnRecord[];
   /** All queued/running turns across threads - startup crash recovery sweep (A12). */
   listRunningTurns(): TurnRecord[];
 
   createItem(item: TurnItem): TurnItem;
   getItem(id: string): TurnItem | undefined;
   listItemsOfTurn(turnId: string): TurnItem[];
+  /** Write item state back (BH-12/FIX-12: item_updated must reach the store,
+   * not just the events ledger). Updates an existing row only - never inserts. */
+  updateItem(id: string, patch: Partial<TurnItem>): TurnItem | undefined;
   /** Discard semantics (SPEC §4 interrupt): drop a turn's items except the kept one. */
   deleteTurnItemsExcept(turnId: string, keepItemId: string): void;
   /** Latest assistant text payload fields for shell polling (GET /v1/threads/{id}). */
@@ -57,6 +62,30 @@ export function toContractThread(t: ThreadRecord): ContractThread {
     ...(t.model ? { model: t.model } : {}),
     createdAt: new Date(t.created_at).toISOString(),
     updatedAt: new Date(t.updated_at).toISOString(),
+  };
+}
+
+/**
+ * Wire shape for a turn with hydrated items (original TurnSchema + hydrate
+ * semantics, dist/server/routes/threads.js getThread: turns[] each carry their
+ * items; Zod-default fields arrive as their parse-time defaults). The prompt is
+ * the turn's user_message item - this runtime keeps prompts as items, not turn
+ * columns.
+ */
+export function toContractTurn(t: TurnRecord, items: TurnItem[]) {
+  return {
+    id: t.id,
+    threadId: t.thread_id,
+    status: t.status,
+    error: t.error,
+    prompt: items.find((i) => i.kind === 'user_message')?.text ?? '',
+    steering: [],
+    attachmentIds: [],
+    activeSkillIds: [],
+    injectedMemoryIds: [],
+    createdAt: new Date(t.created_at).toISOString(),
+    updatedAt: new Date(t.updated_at).toISOString(),
+    items,
   };
 }
 
@@ -188,6 +217,11 @@ export function openStore(dataDir: string): Store {
         .get(threadId) as any;
       return r ? rowToTurn(r) : undefined;
     },
+    listTurnsOfThread(threadId) {
+      return (
+        db.prepare(`SELECT * FROM turns WHERE thread_id = ? ORDER BY created_at, rowid`).all(threadId) as any[]
+      ).map(rowToTurn);
+    },
     listRunningTurns() {
       return (
         db.prepare(`SELECT * FROM turns WHERE status IN ('queued','running') ORDER BY created_at`).all() as any[]
@@ -239,6 +273,13 @@ export function openStore(dataDir: string): Store {
     },
     deleteTurnItemsExcept(turnId, keepItemId) {
       db.prepare('DELETE FROM items WHERE turn_id = ? AND id <> ?').run(turnId, keepItemId);
+    },
+    updateItem(id, patch) {
+      const cur = store.getItem(id);
+      if (!cur) return undefined;
+      const next = { ...cur, ...patch };
+      db.prepare('UPDATE items SET payload = ? WHERE id = ?').run(JSON.stringify(next), id);
+      return next;
     },
 
     appendEvent(ev) {

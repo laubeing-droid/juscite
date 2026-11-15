@@ -2,10 +2,11 @@
 /**
  * probe-regress-event-shape - 事件/条目载荷形状契约（防复发回归，必须跑绿）。
  *
- * 修复档案（improvement-log 2026-11-15「本轮最大缺陷」）：
+ * 修复档案（improvement-log 2026-11-15「本轮最大缺陷」+ FIX-02/BH-02 增量语义翻转）：
  *   - 判别字段 kind、时间戳 ISO 字符串、字段 camelCase 平铺（无 data 包装）
- *   - delta 携带完整累积 item（item 为完整合同对象：role/status/createdAt）
- *   - 收尾文本必须以 delta 形式补发（渲染端只认 delta 画气泡）
+ *   - delta 携带完整合同 item 对象（id/kind/role/status/createdAt），item.text 为增量
+ *     （FIX-02/BH-02：消费链三方——渲染端追加/壳代理拼接/原版 runtime——均按增量设计）
+ *   - 收尾以 delta 形式补发剩余增量（渲染端只认 delta 画气泡；增量拼接==落库全文）
  *   - 心跳 = 完整事件帧（event: heartbeat + seq），非注释行
  *   - events.created_at 库内整型毫秒（线材仍 ISO）
  *   - 线程 REST 响应 camelCase（createdAt 非 created_at）
@@ -50,21 +51,22 @@ try {
   for (const f of frames) walk(f.data, `seq${f.seq}`);
   check('sse-3', '全帧深扫无 snake_case 键（camelCase 契约）', snakes.length === 0, snakes.slice(0, 5).join(','));
 
-  // delta carries the full accumulated item (complete contract object)
+  // delta carries a complete contract item object; its text is the INCREMENT
   const deltas = frames.filter((f) => f.kind === 'assistant_text_delta');
   check('delta-1', 'assistant_text_delta ≥2 条且携带完整 item 对象（id/kind/role/status/createdAt）',
     deltas.length >= 2 && deltas.every((d) => d.data.item?.id && d.data.item?.kind === 'assistant_text' && d.data.item?.role === 'assistant' && typeof d.data.item?.status === 'string' && ISO.test(d.data.item?.createdAt ?? '')),
     `deltas=${deltas.length}`);
-  const lens = deltas.map((d) => String(d.data.item?.text ?? '').length);
-  const monotone = lens.every((l, i) => i === 0 || l >= lens[i - 1]);
-  check('delta-2', 'delta.item.text 为累积全文（单调不减）', monotone, `lens=${JSON.stringify(lens)}`);
-
-  // final text delta: the closing delta re-emits the full accumulated text
-  const lastDelta = deltas.at(-1)?.data.item?.text ?? '';
   const turnDetail = await req(rt, `/v1/threads/${th.json.id}/turns/${turn.json.turnId}`);
   const storedText = String((turnDetail.json.items ?? []).find((i) => i.kind === 'assistant_text')?.text ?? '');
-  check('delta-3', '收尾 delta 补发完整文本（渲染端只认 delta 画气泡）',
-    lastDelta.length > 0 && lastDelta === storedText, `lastDelta=${lastDelta.length}ch stored=${storedText.length}ch`);
+  const deltaTexts = deltas.map((d) => String(d.data.item?.text ?? ''));
+  const lens = deltaTexts.map((t) => t.length);
+  check('delta-2', 'delta.item.text 为增量语义（每帧非空增量，无空帧/无全文帧）',
+    storedText.length > 0 && lens.every((l) => l > 0 && l < storedText.length), `lens=${JSON.stringify(lens)} stored=${storedText.length}ch`);
+
+  // increments must reassemble the persisted full text exactly (closing delta
+  // delivers only the remainder - zero loss, zero inflation)
+  check('delta-3', '增量拼接与落库全文逐字符全等（收尾补剩余增量，零丢失零膨胀）',
+    storedText.length > 0 && deltaTexts.join('') === storedText, `joined=${deltaTexts.join('').length}ch stored=${storedText.length}ch`);
 
   // event ordering: item_completed comes after the last delta of that item
   const lastDeltaIdx = frames.map((f) => f.kind).lastIndexOf('assistant_text_delta');

@@ -77,9 +77,12 @@ if (process.argv.includes('--hardcap-child')) {
     const started = rig.turns.startTurn(rig.thread.id, { prompt: 'storm' });
     await sleep(100);
     let emitted = 0;
-    // drive through the delegate's own emit seam: push raw kernel part frames (each -> one delta)
+    // drive through the delegate's own emit seam: push raw kernel part frames
+    // (each -> one delta). Since FIX-02 the wire delta is an increment
+    // (emittedLength diff), so identical text frames emit nothing - each push
+    // must GROW the part text to keep producing one delta event per frame.
     for (let i = 0; i < 10050; i++) {
-      rig.pushEvent('message.part.updated', { part: { id: 'pS', type: 'text', text: 'x'.repeat(20) } });
+      rig.pushEvent('message.part.updated', { part: { id: 'pS', type: 'text', text: 'x'.repeat(20 * (i + 1)) } });
       emitted += 1;
       if (i % 500 === 0) await sleep(0);
     }
