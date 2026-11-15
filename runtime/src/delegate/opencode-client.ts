@@ -110,12 +110,18 @@ export class OpencodeClient {
    * prompt_async parts array as FilePartInput {type:'file', mime, filename,
    * url} - url carries the data: URL (base64 content-addressed by the
    * attachment store). Only present when the resolved turn actually has
-   * image attachments on an image-input model. */
+   * image attachments on an image-input model.
+   * A3+K1 (ROADMAP B7): `model` ({providerID, modelID}, SDK 1.19.5
+   * SessionPromptAsyncData body.model) re-points THIS exchange at a catalog
+   * entry - the /model switch reaches the sidecar on the wire here; the
+   * kernel's message.updated then reports the actual providerID/modelID it
+   * ran (mapped into usage events downstream). */
   async sessionPromptAsync(
     sessionId: string,
     text: string,
     tools?: Record<string, boolean>,
     files?: Array<{ mime: string; filename: string; url: string }>,
+    model?: { providerID: string; modelID: string },
   ): Promise<void> {
     // SDK 1.19.5 shape: path params go under `path` (Options = ... & Omit<TData,'url'>)
     const parts: Record<string, unknown>[] = [{ type: 'text', text }];
@@ -124,7 +130,7 @@ export class OpencodeClient {
     }
     const res: any = await this.sdk().session.promptAsync({
       path: { id: sessionId },
-      body: { parts, ...(tools ? { tools } : {}) },
+      body: { parts, ...(tools ? { tools } : {}), ...(model ? { model } : {}) },
     } as any);
     // SDK default is ThrowOnError=false: HTTP failures come back as `.error`, not throw -
     // must surface them or the turn hangs forever with no terminal event

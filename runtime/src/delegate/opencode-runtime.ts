@@ -16,6 +16,11 @@ export interface SidecarConfig {
   providerApiKey: string;
   providerName: string;
   model: string;
+  /** A3+K1 (ROADMAP B7): every model this runtime serves - writeConfig
+   * declares ALL of them under the provider (opencode.json models 多条目) so
+   * a /model switch can actually re-point a turn at another served entry.
+   * Absent (older rigs/probes) -> [model]. */
+  models?: string[];
   host?: string;
   preferredPort?: number;
   /** A4/B3: registers the juscite-gui MCP local server (goal/todo/create_plan)
@@ -244,9 +249,18 @@ export class OpencodeSidecar {
             headerTimeout: false,
             chunkTimeout: false,
           },
-          models: {
-            [this.cfg.model]: { limit: { context: 200000, output: 32768 } },
-          },
+          // A3+K1 (ROADMAP B7): one entry PER served model (models 多条目) -
+          // the kernel's /config/providers upstream list then carries the
+          // whole catalog, and a turn's prompt_async body.model may re-point
+          // at any entry (sessionPromptAsync model param). config.model above
+          // stays the primary; older callers without cfg.models keep the
+          // exact pre-B7 single-entry config.
+          models: Object.fromEntries(
+            (this.cfg.models?.length ? this.cfg.models : [this.cfg.model]).map((id) => [
+              id,
+              { limit: { context: 200000, output: 32768 } },
+            ]),
+          ),
         },
       },
       // A4/B3: juscite-gui local MCP server - the model's door to the

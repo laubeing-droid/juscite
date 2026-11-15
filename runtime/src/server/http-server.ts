@@ -51,6 +51,7 @@ import {
   parseCreateTaskRequest,
 } from './data-compliance.js';
 import { estimateInputTokenCost } from './model-pricing.js';
+import { resolveModelCatalog, resolveSelectionModel, threadModelFace, type ModelCatalog } from './model-face.js';
 import {
   createMemoryFace,
   deleteMemoryFace,
@@ -138,6 +139,21 @@ export interface RuntimeContext {
    * capability_unavailable (diagnostics keeps the all-zero 200) and
    * capabilities.attachments reports the disabled shape. */
   attachmentStore?: FileAttachmentStore;
+  /** A3+K1 (ROADMAP B7): the served-model catalog (primary + pro + flash).
+   * Optional for pre-B7 in-process rigs - createHttpServer defaults it from
+   * servedModel so every route sees a catalog. */
+  modelCatalog?: ModelCatalog;
+  /** A3+K1: live kernel provider list (GET /config/providers mapper). Wired
+   * by serve-entry from the SAME OpencodeClient the turns run on; absent on
+   * the stub delegate (no kernel to read - the route reports an honest empty
+   * live face, never a fabricated enumeration). */
+  modelsProviders?: () => Promise<unknown>;
+  /** A3+K1: sidecar warm hook for /v1/runtime/models - the kernel boots
+   * lazily on first turn (existing lifecycle), so a live provider read before
+   * any turn needs this to ensureReady first. Booting the local kernel costs
+   * nothing (no model call, no quota); failure lands in the route's named
+   * lastError, never a fake list. */
+  kernelWarm?: () => Promise<void>;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -168,6 +184,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     ...ctx,
     officeFallback: ctx.officeFallback ?? new OfficeFallbackRegistry(),
     dataCompliance: ctx.dataCompliance ?? new DataComplianceTaskService({ dataDir: ctx.config.dataDir }),
+    // A3+K1: pre-B7 in-process rigs build createHttpServer without a catalog -
+    // default it from the served model so the routes never see undefined
+    modelCatalog: ctx.modelCatalog ?? resolveModelCatalog(ctx.servedModel),
   };
   // F2: the learning-iteration busy gate reads the REAL compliance task rows
   // (original isBusy checked GET /data-compliance/tasks; here both live in
@@ -355,6 +374,17 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       port: config.port,
       dataDir: config.dataDir,
       model: config.model,
+      // A3+K1 (ROADMAP B7 DoD "runtime/info 回显一致"): the served catalog the
+      // runtime resolves selections against. `model` above stays the raw
+      // config mirror (the shell's runtimeModelMatches compares it with its
+      // own JUSCITE_MODEL env - untouched); this block is the truthful face
+      // (primary = servedModel chain resolution, pro/flash the /model targets).
+      models: {
+        primary: ctx.modelCatalog!.primary,
+        pro: ctx.modelCatalog!.pro,
+        flash: ctx.modelCatalog!.flash,
+        entries: ctx.modelCatalog!.entries,
+      },
       approvalPolicy: config.approvalPolicy,
       sandboxMode: config.sandboxMode,
       tokenEconomyMode: config.tokenEconomyMode,
@@ -405,24 +435,35 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
 
   router.get('/v1/threads', (_req, m) => {
     const limit = Number(m.query.get('limit') ?? 100);
-    // same clamp as the detail endpoint: legacy rows carry pre-pin preset ids,
-    // the list face must agree with GET /v1/threads/:id (BH-15/FIX-15)
-    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100).map((t) => ({ ...toContractThread(t), model: ctx.servedModel })) };
+    // A3+K1 (ROADMAP B7): the SAME face function as the detail endpoint -
+    // a catalog-member row reports its member, a legacy/pre-pin row clamps to
+    // the primary (BH-15/FIX-15: 两面一致 invariant, upgraded to the catalog)
+    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100).map((t) => ({ ...toContractThread(t), model: threadModelFace(t.model, ctx.modelCatalog!) })) };
   });
 
   router.post('/v1/threads', (_req, _m, body: any) => {
+    const selection = typeof body?.model === 'string' ? body.model.trim() : '';
+    // A3+K1: the persisted thread model is the RESOLVED concrete entry for a
+    // concrete selection (pro/flash token or a served catalog id); the "auto"
+    // SELECTION persists as "auto" (original thread-service stores
+    // request.model verbatim, Kun dist/services/thread-service.js:51) so each
+    // turn keeps routing independently; unknown shell preset ids
+    // (glm-4.5/glm-4-air/kimi-k2...) clamp to the primary - the kernel never
+    // receives an id outside the catalog (FIX-15/BH-15 caliber).
+    const resolvedModel =
+      selection.toLowerCase() === 'auto'
+        ? 'auto'
+        : resolveSelectionModel(selection || undefined, ctx.modelCatalog!);
     const rec = store.createThread({
       id: `thread_${randomUUID()}`,
       title: typeof body?.title === 'string' && body.title ? body.title : '新会话',
       status: 'idle',
       mode: body?.mode === 'plan' ? 'plan' : 'agent',
       workspace: typeof body?.workspace === 'string' ? body.workspace : undefined,
-      // the runtime serves exactly one model (servedModel); the shell composer
-      // sends legacy preset ids (glm-4.5/glm-4-air) that the provider rejects
-      model: ctx.servedModel,
+      model: resolvedModel,
     });
     bus.emit(rec.id, 'thread_created', { title: rec.title, status: rec.status });
-    return toContractThread(rec);
+    return { ...toContractThread(rec), model: threadModelFace(rec.model, ctx.modelCatalog!) };
   });
 
   router.get('/v1/threads/:id', (_req, m) => {
@@ -440,9 +481,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // shell IM polls this endpoint (1.5s cadence) for result status + latest text
     return {
       ...toContractThread(thread),
-      // threads created before the model pin carry legacy preset ids - report
-      // what the runtime actually serves so the shell labels stay truthful
-      model: ctx.servedModel,
+      // A3+K1: same face function as the list endpoint (BH-15/FIX-15 两面
+      // 一致) - catalog-member rows report their member, legacy rows and the
+      // persisted "auto" selection report the primary
+      model: threadModelFace(thread.model, ctx.modelCatalog!),
       status: running ? 'running' : thread.status,
       turns,
       latestSeq,
@@ -501,11 +543,24 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       attachmentIds.push(uploaded.id);
     }
     await validateTurnAttachmentIds(ctx.attachmentStore, attachmentIds);
+    // A3+K1 (ROADMAP B7): the shell composer/IM command sends the model
+    // selection on the turn body (AppShell sendUserMessage body.model,
+    // out/renderer AppShell:4762; shell main runPrompt turnBody.model).
+    // Concrete selections resolve to the catalog entry NOW (the turn row /
+    // delegate see a kernel-runnable id); "auto" stays "auto" - the delegate
+    // routes it per turn over the actual prompt (original resolveTurnModel
+    // semantics). Absent selection -> undefined -> TurnManager falls back to
+    // the thread row (its persisted resolved model / "auto" selection).
+    const turnSelection = typeof body?.model === 'string' && body.model.trim() ? body.model : undefined;
+    const turnModel = turnSelection === undefined
+      ? undefined
+      : turnSelection.trim().toLowerCase() === 'auto'
+        ? 'auto'
+        : resolveSelectionModel(turnSelection, ctx.modelCatalog!);
     return turns.startTurn(m.params.id!, {
       prompt: String(body?.prompt ?? ''),
       displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
-      // pinned to the served model - the kernel never forwards shell preset ids
-      model: ctx.servedModel,
+      model: turnModel,
       mode: typeof body?.mode === 'string' ? body.mode : undefined,
       attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
     });
@@ -600,7 +655,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // goal/todos (AppShell get/set/clearThreadGoal/Todos) - POST is the original
   // "PUT"-style mutator verb.
   router.post('/v1/threads/:id/fork', async (_req, m, body: any) =>
-    forkThread(store, bus, ctx.kernel, m.params.id!, { relation: body?.relation, title: body?.title }, ctx.servedModel),
+    forkThread(store, bus, ctx.kernel, m.params.id!, { relation: body?.relation, title: body?.title }, ctx.servedModel, ctx.modelCatalog),
   );
   router.get('/v1/threads/:id/goal', (_req, m) => ({ goal: getGoal(store, m.params.id!) }));
   router.post('/v1/threads/:id/goal', (_req, m, body: any) =>
@@ -614,7 +669,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     compactThread(store, bus, ctx.kernel, m.params.id!, { reason: body?.reason, budgetTokens: body?.budgetTokens }),
   );
   router.post('/v1/sessions/:id/resume-thread', async (_req, m, body: any) =>
-    resumeThread(store, bus, ctx.kernel, m.params.id!, { workspace: body?.workspace, model: body?.model, mode: body?.mode }, ctx.servedModel),
+    resumeThread(store, bus, ctx.kernel, m.params.id!, { workspace: body?.workspace, model: body?.model, mode: body?.mode }, ctx.servedModel, ctx.modelCatalog),
   );
 
   // A4/B3: local MCP tool (GUI goal/todo/create_plan/user_input + the skill
@@ -952,6 +1007,48 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
           skills,
         };
   });
+  // ---- A3+K1 (ROADMAP B7): model face ----
+  // GET /v1/runtime/models - the live upstream model list (K1 "providers:live"
+  // caliber): providers as the KERNEL sees them (GET /config/providers over
+  // the same OpencodeClient the turns run on - the B3 McpFaceMonitor
+  // precedent), plus the runtime catalog and the /model selection mapping.
+  // This is the assertion surface of the config->kernel leg: writeConfig
+  // declares the catalog 多条目, the kernel's provider list must carry every
+  // entry. Stub delegate (no kernel) -> honest empty live face.
+  router.get('/v1/runtime/models', async () => {
+    const catalog = ctx.modelCatalog!;
+    const base = {
+      servedModel: ctx.servedModel,
+      catalog: { primary: catalog.primary, pro: catalog.pro, flash: catalog.flash, entries: catalog.entries },
+      selection: { auto: 'per-turn route', pro: catalog.pro, flash: catalog.flash },
+    };
+    if (!ctx.modelsProviders) {
+      return { ...base, delegate: 'stub' as const, source: 'unavailable' as const, providers: [] };
+    }
+    try {
+      // the kernel boots lazily on first turn - a live provider read before
+      // any turn warms it here (local boot: no model call, no quota)
+      await ctx.kernelWarm?.();
+      const body = (await ctx.modelsProviders()) as { providers?: Array<Record<string, any>> };
+      const providers = Array.isArray(body?.providers)
+        ? body.providers.map((p) => ({
+            id: String(p?.id ?? ''),
+            name: String(p?.name ?? ''),
+            models: Object.keys(p?.models ?? {}),
+          }))
+        : [];
+      return { ...base, delegate: 'opencode' as const, source: 'kernel' as const, providers };
+    } catch (err: any) {
+      return {
+        ...base,
+        delegate: 'opencode' as const,
+        source: 'unavailable' as const,
+        providers: [],
+        lastError: String(err?.message ?? err).slice(0, 300),
+      };
+    }
+  });
+
   // ---- B5 external MCP face (internal; tools/mcp-server.ts calls these) ----
   // The SDK clients and their credentials live HERE, never in the kernel
   // config or the local-server environment. Catalog snapshots are sanitized

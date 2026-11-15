@@ -11,6 +11,8 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { EventBus } from './events.js';
+import type { ModelCatalog } from './model-face.js';
+import { threadModelFace } from './model-face.js';
 import type { Store } from '../store/db.js';
 import { toContractThread, toContractTurn } from '../store/db.js';
 import {
@@ -55,6 +57,7 @@ export async function forkThread(
   threadId: string,
   options: { relation?: unknown; title?: unknown },
   servedModel?: string,
+  modelCatalog?: ModelCatalog,
 ): Promise<ContractThread> {
   const parent = store.getThread(threadId);
   if (!parent) throw notFound(`thread ${threadId}`);
@@ -83,7 +86,7 @@ export async function forkThread(
   const kernelSession = parent.opencode_session ? await kernelFork(kernel, parent.opencode_session) : undefined;
   if (kernelSession) store.setThreadSession(rec.id, kernelSession);
   bus.emit(rec.id, 'thread_created', { title: rec.title, status: rec.status });
-  return threadDetail(store, rec.id, servedModel);
+  return threadDetail(store, rec.id, servedModel, modelCatalog);
 }
 
 // ---------------------------------------------------------------------------
@@ -97,6 +100,7 @@ export async function resumeThread(
   sessionId: string,
   options: { workspace?: unknown; model?: unknown; mode?: unknown },
   servedModel?: string,
+  modelCatalog?: ModelCatalog,
 ): Promise<ResumeThreadResponse> {
   const source = store.getThread(sessionId) ?? store.findThreadBySession(sessionId);
   if (!source) throw notFound(`session ${sessionId}`);
@@ -126,7 +130,7 @@ export async function resumeThread(
   if (kernelSession) store.setThreadSession(rec.id, kernelSession);
   bus.emit(rec.id, 'thread_created', { title: rec.title, status: rec.status });
 
-  const detail = threadDetail(store, rec.id, servedModel);
+  const detail = threadDetail(store, rec.id, servedModel, modelCatalog);
   const messageCount = detail.turns.reduce<number>(
     (sum, t) => sum + (((t as { items?: unknown[] }).items?.length) ?? 0),
     0,
@@ -205,13 +209,18 @@ function rethreadTodos(todos: ThreadTodoList, threadId: string, now: string): Th
 
 /** GET /v1/threads/:id wire shape (turns[] hydrated + servedModel override) -
  * shared by fork/resume responses so the renderer's threadFromCore sees the
- * exact same object the detail endpoint serves. */
-function threadDetail(store: Store, threadId: string, servedModel?: string): ContractThread & { turns: unknown[]; latestSeq: number } {
+ * exact same object the detail endpoint serves. A3+K1: with the catalog the
+ * override is the SAME face function as the list/detail endpoints
+ * (catalog-member row reports its member; legacy/auto rows report the
+ * primary) - BH-15/FIX-15 两面一致 invariant. */
+function threadDetail(store: Store, threadId: string, servedModel?: string, modelCatalog?: ModelCatalog): ContractThread & { turns: unknown[]; latestSeq: number } {
   const thread = store.getThread(threadId)!;
   const turns = store.listTurnsOfThread(threadId).map((t) => toContractTurn(t, store.listItemsOfTurn(t.id)));
   return {
     ...toContractThread(thread),
-    ...(servedModel ? { model: servedModel } : {}),
+    ...(servedModel
+      ? { model: modelCatalog ? threadModelFace(thread.model, modelCatalog) : servedModel }
+      : {}),
     turns,
     latestSeq: store.maxSeqOf(threadId),
   };
