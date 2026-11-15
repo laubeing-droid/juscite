@@ -8,6 +8,7 @@ import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 import { guiToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
+import type { ApprovalGate } from '../server/approval-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 
@@ -33,6 +34,9 @@ interface LiveTurn {
    *  re-sent with every steer exchange - the kernel tool face must stay
    *  deny-by-default + legal whitelist mid-turn, never config defaults */
   restrictedTools: Record<string, boolean>;
+  /** A6: kernel permission ids already surfaced as approvals (reconnect
+   *  replay of permission.updated must not double-park the gate) */
+  askedPermissions: Set<string>;
   /** a kernel exchange is in flight (prompt fired, idle not yet seen) */
   runInFlight: boolean;
   finished: boolean;
@@ -51,7 +55,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   constructor(
     private sidecar: OpencodeSidecar,
     private client: OpencodeClient,
-    private opts: { agent?: string; guiTools?: GuiToolContext; provider?: { id: string; model: string } } = {},
+    private opts: { agent?: string; guiTools?: GuiToolContext; provider?: { id: string; model: string }; approvalGate?: ApprovalGate } = {},
     private sessions?: ThreadSessions,
   ) {
     // event routing happens per-turn via the subscription taken in execute();
@@ -100,7 +104,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     kernelSession = sessionId; // the entry-registered abort listener can now reach the kernel
     // computed before the live entry exists, so any fireSteer (late-duplicate
     // session.idle included) always finds a ready map on the LiveTurn
-    const restrictedTools = await this.restrictedTools();
+    const restrictedTools = await this.restrictedTools(input.approvalPolicy);
     const live: LiveTurn = {
       input,
       sessionId,
@@ -115,6 +119,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       reasoningEmitted: new Map(),
       toolItems: new Map(),
       usageEmitted: new Set(),
+      askedPermissions: new Set(),
       steerQueue: [],
       runInFlight: false,
       finished: false,
@@ -177,6 +182,10 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       this.live.delete(input.turnId);
       this.steerBuffer.delete(input.turnId); // turn over - late steers cannot reach it
       this.closedTurns.add(input.turnId); // BH-22/FIX-21: steer() drops, never re-buffers
+      // A6: no approval may outlive its turn - expire the still-pending ones
+      // (the parked kernel asks get their 'reject' answer, cards resolve
+      // 'expired'). Runs on every exit path: idle, error, abort, guardrail.
+      this.opts.approvalGate?.expireTurn(input.turnId);
     }
   }
 
@@ -243,20 +252,37 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
    * server - exact 具名清单 after prefix strip, audit B1 §③; bare names kept
    * for kernels that forward MCP ids unprefixed).
    * Unknown self-connected MCP results never reach the model unvetted.
+   *
+   * A6 (SPEC §6): with an ASKING approval policy (on-request/suggest/untrusted)
+   * the dangerous built-ins that have a kernel permission knob (bash/edit/
+   * webfetch - opencode agent config `permission` keys) are ENABLED behind the
+   * interactive gate instead of silently denied: the kernel suspends the call
+   * (permission.updated), the runtime surfaces approval_requested, and only an
+   * explicit allow releases it (sessionPermissionReply 'once'). write /
+   * apply_patch stay denied - they have no 1.19.5 permission knob, enabling
+   * them ungated would be a hole, not an approval. auto/never (unconfigured
+   * approval) keep the pure whitelist face - the 兜底 path.
    */
   private restrictedToolsAllow = [/^(?:pkulaw-|yuandian(?:_|-))/, /^qcc-legal-/];
-  private async restrictedTools(): Promise<Record<string, boolean>> {
+  private static readonly ASKING_POLICIES = new Set(['on-request', 'suggest', 'untrusted']);
+  private static readonly ASKABLE_TOOLS = ['bash', 'edit', 'webfetch'];
+  private async restrictedTools(approvalPolicy: string): Promise<Record<string, boolean>> {
+    const asking = OpenCodeDelegate.ASKING_POLICIES.has(approvalPolicy);
     let ids: string[] = [];
     try {
       ids = await this.client.toolIds();
     } catch {
       // enumeration failed -> config-layer static denies (writeConfig tools)
       // remain the only guard; request-level stays all-off for the known set
+      // (approval mode only ever ENABLES the askable trio - never this fallback)
       return { bash: false, edit: false, write: false, apply_patch: false, task: false, webfetch: false, websearch: false };
     }
     const map: Record<string, boolean> = {};
     for (const id of ids) {
-      map[id] = this.restrictedToolsAllow.some((re) => re.test(id)) || guiToolNameOf(id) !== undefined;
+      map[id] =
+        this.restrictedToolsAllow.some((re) => re.test(id)) ||
+        guiToolNameOf(id) !== undefined ||
+        (asking && OpenCodeDelegate.ASKABLE_TOOLS.includes(id));
     }
     return map;
   }
@@ -495,6 +521,83 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       case 'session.error': {
         const err = p.error ?? p;
         live.settle(new Error(typeof err === 'string' ? err : String(err?.message ?? JSON.stringify(err))));
+        break;
+      }
+      case 'permission.asked':
+      case 'permission.updated': {
+        // A6 审批拦截 (SPEC §5 permission row): the kernel suspended a tool
+        // call and asks. Surface approval_requested with the full adjudication
+        // context, park the decision in the gate, and answer the kernel only
+        // when the adjudication resolves (allow -> 'once' releases exactly
+        // this call; deny/expired -> 'reject' - the parked call fails without
+        // executing).
+        // Wire shapes (both handled):
+        //  - 'permission.asked' (the 1.19.5 SERVE binary's name - string-proven
+        //    in vendored opencode.exe; SDK v2 gen types): {id, sessionID,
+        //    permission, patterns[], metadata, always[], tool?{messageID,callID}}
+        //  - 'permission.updated' (SDK v1 gen types, forward-compat):
+        //    {id, type, pattern?, sessionID, messageID, callID?, title, metadata}
+        const asked = ev.type === 'permission.asked'
+          ? {
+              id: p.id,
+              type: p.permission,
+              pattern: Array.isArray(p.patterns) ? p.patterns : p.pattern,
+              callID: p.tool?.callID,
+              metadata: p.metadata,
+            }
+          : { id: p.id, type: p.type, pattern: p.pattern, callID: p.callID, metadata: p.metadata };
+        const permissionId = String(asked.id ?? '');
+        if (!permissionId || live.askedPermissions.has(permissionId)) break;
+        live.askedPermissions.add(permissionId);
+        const replyReject = () => {
+          void this.client.sessionPermissionReply(live.sessionId, permissionId, 'reject').catch((err: unknown) => {
+            process.stderr.write(`[juscite runtime] permission reject reply failed: ${err instanceof Error ? err.message : String(err)}\n`);
+          });
+        };
+        if (!this.opts.approvalGate || !OpenCodeDelegate.ASKING_POLICIES.has(input.approvalPolicy)) {
+          // whitelist-fallback policies (auto/never - unconfigured approval,
+          // SPEC §6 兜底) never arm the kernel ask path; a stray ask anyway
+          // is answered fail-closed, no card, no event
+          replyReject();
+          break;
+        }
+        if (input.signal.aborted) {
+          // turn already terminated - answer the kernel so its parked call
+          // converges; no event (the turn's emit guard would drop it anyway)
+          replyReject();
+          break;
+        }
+        const meta = (asked.metadata ?? {}) as Record<string, unknown>;
+        const toolName = String(meta.toolName ?? meta.tool ?? asked.type ?? 'tool');
+        // summary format = original buildApprovalSummary (local-tool-host.js:
+        // `Run {toolName}({k=v,...})`); the kernel hands us the ask payload in
+        // metadata.args/command or the permission pattern (bash command / file path)
+        const argsSource = meta.args ?? meta.command ?? (Array.isArray(asked.pattern) ? asked.pattern.join(' ') : asked.pattern);
+        const summary = `Run ${toolName}(${typeof argsSource === 'object' && argsSource !== null
+          ? Object.entries(argsSource as Record<string, unknown>).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')
+          : String(argsSource ?? '')})`;
+        const approvalId = `appr_${String(asked.callID ?? permissionId)}`;
+        if (this.opts.approvalGate.get(approvalId)?.status === 'pending') break; // never double-park one ask
+        input.emit('approval_requested', { approvalId, toolName, status: 'pending', summary });
+        void this.opts.approvalGate
+          .request({
+            id: approvalId,
+            threadId: input.threadId,
+            turnId: input.turnId,
+            toolName,
+            summary,
+            sessionId: live.sessionId,
+            permissionId,
+            status: 'pending',
+            createdAt: new Date().toISOString(),
+          })
+          .then((outcome) => {
+            this.client
+              .sessionPermissionReply(live.sessionId, permissionId, outcome === 'allow' ? 'once' : 'reject')
+              .catch((err: unknown) => {
+                process.stderr.write(`[juscite runtime] permission reply failed: ${err instanceof Error ? err.message : String(err)}\n`);
+              });
+          });
         break;
       }
       default:

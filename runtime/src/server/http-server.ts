@@ -13,6 +13,8 @@ import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js'
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
 import { GuiToolContext, guiToolNameOf } from './gui-tools.js';
+import type { ApprovalGate } from './approval-gate.js';
+import { askToolApproval } from './approval-gate.js';
 
 export interface ServerConfig {
   host: string;
@@ -38,6 +40,8 @@ export interface RuntimeContext {
   kernel?: KernelSessionOps;
   /** A4: GUI tool (goal/todo/create_plan) live-thread resolution (MCP server callback). */
   guiTools?: GuiToolContext;
+  /** A6: approval gate - the POST /v1/approvals/{id} face parks/resolves here. */
+  gate: ApprovalGate;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -423,7 +427,47 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     return resolved;
   });
 
-  router.post('/v1/approvals/:id', stub501('approvals'));
+  // A6 (internal, called by tools/mcp-server.ts): the MCP executor's approval
+  // interception. Asks BEFORE a tool runs under an asking policy, long-polls
+  // until the shell adjudicates (POST /v1/approvals/{id}) or the TTL expires.
+  // The shell renderer never calls this route.
+  router.post('/v1/runtime/approvals/ask', (_req, _m, body: any) =>
+    askToolApproval(ctx.gate, store, bus, ctx.config.approvalPolicy ?? 'auto', {
+      threadId: String(body?.threadId ?? ''),
+      tool: String(body?.tool ?? ''),
+      ...(body?.args !== undefined && typeof body.args === 'object' ? { args: body.args as Record<string, unknown> } : {}),
+    }),
+  );
+
+  // A6 审批裁决 (ROADMAP B2/A6; semantics ported from the original
+  // server/routes/approvals.js + contracts/approvals.js):
+  //   body {decision:'allow'|'deny', reason?} -> 200 {approvalId,decision,status}
+  //   invalid body -> 400 validation_error (zod issues carry the same fields)
+  //   unknown id -> 404 not_found; already decided/expired -> 409 conflict.
+  // Resolving emits approval_resolved on the owning thread (SSE replay
+  // reconstructs card state) and, on deny, persists the kind:'approval' item;
+  // allow releases the parked kernel tool call ('once').
+  router.post('/v1/approvals/:id', (_req, m, body: any) => {
+    if (body === null || typeof body !== 'object' || (body.decision !== 'allow' && body.decision !== 'deny')) {
+      throw new RuntimeApiError(
+        'validation_error',
+        `invalid approval body: decision must be 'allow' or 'deny'`,
+        400,
+        [{ path: ['decision'], message: "required, one of 'allow' | 'deny'" }],
+      );
+    }
+    const reason = body.reason !== undefined ? (typeof body.reason === 'string' ? body.reason : undefined) : undefined;
+    if (body.reason !== undefined && reason === undefined) {
+      throw new RuntimeApiError('validation_error', 'approval reason must be a string', 400, [{ path: ['reason'], message: 'must be a string' }]);
+    }
+    const approvalId = m.params.id!;
+    const approval = ctx.gate.get(approvalId);
+    if (!approval) throw new RuntimeApiError('not_found', `approval not found: ${approvalId}`, 404);
+    if (!ctx.gate.decide(approvalId, body.decision, reason)) {
+      throw new RuntimeApiError('conflict', `approval already decided: ${approvalId}`, 409);
+    }
+    return { approvalId, decision: body.decision, status: body.decision === 'allow' ? 'allowed' : 'denied' };
+  });
   router.post('/v1/user-inputs/:id', stub501('user-inputs'));
   router.post('/v1/user-input/:id', stub501('user-inputs (legacy spelling)'));
   router.get('/v1/attachments', stub501('attachments list'));

@@ -1,0 +1,196 @@
+/**
+ * A6 审批交互 - in-memory approval gate + adjudication side effects.
+ *
+ * Semantics ported from the original runtime (juscite-Kun版
+ * dist/adapters/in-memory-approval-gate.js + dist/domain/approval.js +
+ * dist/server/routes/approvals.js):
+ *  - request() parks a promise; decide() resolves it ('allow' | 'deny');
+ *  - HTTP adjudication (POST /v1/approvals/{id}) maps 404 unknown /
+ *    409 already-decided exactly like the original ERRORS.* codes;
+ *  - every finalization (allowed / denied / expired) emits `approval_resolved`
+ *    on the owning thread so SSE replay reconstructs the card state, and
+ *    denied/expired outcomes persist a kind:'approval' item (the original
+ *    produces the item on decision≠allow; allow lets the tool execute).
+ *
+ * Expiry paths (original had the domain function but no proven runtime
+ * trigger - arch note in .tmp-bughunt/audit/named-caliber-1.md §A6):
+ *  - TTL: each pending approval carries a timer (JUSCITE_APPROVAL_TIMEOUT_MS,
+ *    default 120s) - expiry answers the kernel 'reject' (fail-closed) so the
+ *    turn converges instead of hanging until the 150s silence guardrail;
+ *  - turn end: the delegate expires all still-pending approvals of its turn
+ *    (interrupt / guardrail trip / completion) via expireTurn().
+ */
+import type { EventBus } from './events.js';
+import type { Store } from '../store/db.js';
+import type { TurnItem } from '../contract/types.js';
+import { RuntimeApiError } from '../contract/types.js';
+
+export type ApprovalOutcome = 'allow' | 'deny' | 'expired';
+export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';
+
+export interface ApprovalEntry {
+  /** Wire id: `appr_{callId}` (original format; falls back to the kernel permission id). */
+  id: string;
+  threadId: string;
+  turnId: string;
+  toolName: string;
+  summary: string;
+  /** Kernel-facing refs the delegate uses to answer the suspended permission. */
+  sessionId: string;
+  permissionId: string;
+  status: ApprovalStatus;
+  reason?: string;
+  createdAt: string;
+  decidedAt?: string;
+}
+
+interface PendingRecord {
+  entry: ApprovalEntry;
+  resolve: (outcome: ApprovalOutcome) => void;
+  timer?: NodeJS.Timeout;
+}
+
+export class ApprovalGate {
+  private entries = new Map<string, PendingRecord>();
+  private resolvedOrder: string[] = [];
+
+  constructor(
+    store: Store,
+    bus: EventBus,
+    private opts: { timeoutMs: number },
+  ) {
+    this.deps = { store, bus };
+  }
+
+  private deps: { store: Store; bus: EventBus };
+
+  /** Park a pending approval. Resolves when decided or expired. */
+  request(entry: ApprovalEntry): Promise<ApprovalOutcome> {
+    return new Promise<ApprovalOutcome>((resolve) => {
+      const record: PendingRecord = { entry, resolve };
+      // TTL expiry converges the turn fail-closed: the parked kernel tool call
+      // gets its 'reject' answer, the card resolves 'expired'
+      record.timer = setTimeout(() => this.finalize(entry.id, 'expired'), this.opts.timeoutMs);
+      record.timer.unref?.();
+      this.entries.set(entry.id, record);
+    });
+  }
+
+  get(approvalId: string): ApprovalEntry | undefined {
+    return this.entries.get(approvalId)?.entry;
+  }
+
+  /** HTTP adjudication: false = unknown id OR not pending anymore (409 face). */
+  decide(approvalId: string, decision: 'allow' | 'deny', reason?: string): boolean {
+    const record = this.entries.get(approvalId);
+    if (!record || record.entry.status !== 'pending') return false;
+    record.entry.reason = reason;
+    this.finalize(approvalId, decision);
+    return true;
+  }
+
+  /** Expire every still-pending approval of a turn (turn end / interrupt). */
+  expireTurn(turnId: string): void {
+    for (const { entry } of this.entries.values()) {
+      if (entry.turnId === turnId && entry.status === 'pending') this.finalize(entry.id, 'expired');
+    }
+  }
+
+  private finalize(approvalId: string, outcome: ApprovalOutcome): void {
+    const record = this.entries.get(approvalId);
+    if (!record || record.entry.status !== 'pending') return;
+    clearTimeout(record.timer);
+    const entry = record.entry;
+    entry.status = outcome === 'allow' ? 'allowed' : outcome === 'deny' ? 'denied' : 'expired';
+    entry.decidedAt = new Date().toISOString();
+    // resolved entries STAY (original gate semantics: a re-adjudication must
+    // hit the 409 "already decided" face, never a fresh 404); a bounded FIFO
+    // keeps the residency list from growing unbounded over process life
+    this.resolvedOrder.push(approvalId);
+    while (this.resolvedOrder.length > 256) {
+      const oldest = this.resolvedOrder.shift()!;
+      const oldestRecord = this.entries.get(oldest);
+      if (oldestRecord && oldestRecord.entry.status !== 'pending') this.entries.delete(oldest);
+    }
+    // SSE replay truth: every resolution is a persisted approval_resolved frame
+    this.deps.bus.emit(entry.threadId, 'approval_resolved', {
+      approvalId: entry.id,
+      toolName: entry.toolName,
+      status: entry.status,
+      summary: entry.summary,
+    }, { turnId: entry.turnId });
+    // decision≠allow -> approval item on the ledger (original makeApprovalItem
+    // semantics; allow lets the kernel execute, its own tool items speak then)
+    if (outcome !== 'allow') {
+      const item: TurnItem = {
+        id: `item_${entry.id}`,
+        turnId: entry.turnId,
+        threadId: entry.threadId,
+        role: 'tool',
+        status: entry.status,
+        createdAt: entry.createdAt,
+        finishedAt: entry.decidedAt,
+        kind: 'approval',
+        approvalId: entry.id,
+        toolName: entry.toolName,
+        summary: entry.summary,
+      };
+      this.deps.store.createItem(item);
+      this.deps.bus.emit(entry.threadId, 'item_created', { item }, { turnId: entry.turnId, itemId: item.id });
+    }
+    record.resolve(outcome);
+  }
+}
+
+/** Policies that arm the interactive approval gate (contracts/policy.js
+ * five-value space; auto/never = unconfigured approval -> the SPEC §6
+ * whitelist fallback face, no asks). */
+export const ASKING_APPROVAL_POLICIES = new Set(['on-request', 'suggest', 'untrusted']);
+
+let askToolApprovalSeq = 0;
+
+/**
+ * A6 MCP-executor interception: the juscite-gui local MCP server asks here
+ * BEFORE executing a tool call (the kernel gives MCP calls no permission
+ * gate, and the 1.19.5 serve binary fires no permission.asked for its own
+ * built-ins either - live forensics 2026-11-15, bash executed straight
+ * through `permission:{bash:'ask'}`; this executor-side gate is therefore
+ * the working interception point on this kernel).
+ *
+ * Long-polls until adjudication (the shell card / POST /v1/approvals/{id}
+ * resolves it; TTL expiry converges it fail-closed). Returns
+ * {required:false} when the runtime policy does not ask.
+ */
+export async function askToolApproval(
+  gate: ApprovalGate,
+  store: Store,
+  bus: EventBus,
+  policy: string,
+  input: { threadId: string; tool: string; args?: Record<string, unknown> },
+): Promise<{ required: false } | { required: true; approvalId: string; decision: ApprovalOutcome }> {
+  if (!ASKING_APPROVAL_POLICIES.has(policy)) return { required: false };
+  const turn = store.runningTurnOfThread(input.threadId);
+  if (!turn) {
+    // a tool call with no owning running turn is orphaned - fail closed
+    throw new RuntimeApiError('turn_not_running', `no running turn on thread ${input.threadId} to approve ${input.tool}`, 409);
+  }
+  const args = input.args ?? {};
+  const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})`;
+  // unique per call: the model may retry or call the same tool twice in one
+  // turn (live forensics 2026-11-15: kernel-side MCP timeout + retry made the
+  // (turn,tool) key collide) - a fresh seq keeps every ask its own approval
+  const approvalId = `appr_mcp_${turn.id}_${input.tool}_${++askToolApprovalSeq}`;
+  bus.emit(input.threadId, 'approval_requested', { approvalId, toolName: input.tool, status: 'pending', summary }, { turnId: turn.id });
+  const decision = await gate.request({
+    id: approvalId,
+    threadId: input.threadId,
+    turnId: turn.id,
+    toolName: input.tool,
+    summary,
+    sessionId: store.getThreadSession(input.threadId) ?? '',
+    permissionId: approvalId, // no kernel ask behind an MCP-originated approval
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  });
+  return { required: true, approvalId, decision };
+}

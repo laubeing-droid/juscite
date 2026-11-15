@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 /**
- * probe-approvals - A6 named degradation guard (spec §6 / §9).
- * The runtime runs the whitelist mode (1.19.5 has no stable interactive
- * permission path): no approval events, approvals endpoints answer 501
- * not_implemented, and the degradation MUST be named in the checklist -
- * never silent. Usage: node probes/probe-approvals.mjs [--port 18907]
+ * probe-approvals - A6 guard (spec §6 / §9).
+ * FLIPPED 2026-11-15 (B2/A6 审批交互完整版): the adjudication endpoint is a
+ * REAL implementation now (gate + delegate permission interception) - this
+ * probe asserts the real endpoint face (unknown id -> 404 not_found, invalid
+ * body -> 400 validation_error; never a 501/404-less stub) and keeps:
+ *  - user-inputs endpoints still honest 501 stubs (A7, separate order);
+ *  - capabilities honesty (memory/knowledge/attachments/skills/mcp unavailable);
+ *  - the checklist A6 row still NAMES the whitelist mode (SPEC §6 口径: the
+ *    whitelist stays as the "approval not configured" fallback).
+ * The full allow/deny/timeout chain lives in probe-b2-a6-approval.mjs.
+ * Usage: node probes/probe-approvals.mjs [--port 18907]
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -58,11 +64,23 @@ const t0 = Date.now();
 while (!readyLine && Date.now() - t0 < 12000) await new Promise((r) => setTimeout(r, 200));
 if (!readyLine) fail('no JUSCITE_READY line within 12s');
 
-// approvals/user-inputs adjudication endpoints are named stubs (501), not 404
-const approval = await jfetch('/v1/approvals/approval_probe', { method: 'POST', body: JSON.stringify({ decision: 'approve' }) });
-if (approval.status !== 501 || approval.body?.code !== 'not_implemented') {
-  fail(`approvals endpoint should be 501 not_implemented: ${JSON.stringify(approval)}`);
+// adjudication endpoint is REAL: unknown id answers the original 404 face
+// (pre-flip this was the 501 named stub - a 501/404-less response is a regression)
+const unknown = await jfetch('/v1/approvals/appr_probe_none', { method: 'POST', body: JSON.stringify({ decision: 'allow' }) });
+if (unknown.status !== 404 || unknown.body?.code !== 'not_found' || !/approval not found/.test(String(unknown.body?.message))) {
+  fail(`approvals endpoint should answer 404 not_found for unknown id: ${JSON.stringify(unknown)}`);
 }
+// invalid body -> 400 validation_error (original zod face; validated before existence)
+const badBody = await jfetch('/v1/approvals/appr_probe_none', { method: 'POST', body: JSON.stringify({ decision: 'approve' }) });
+if (badBody.status !== 400 || badBody.body?.code !== 'validation_error') {
+  fail(`invalid approval body should be 400 validation_error: ${JSON.stringify(badBody)}`);
+}
+const noBody = await jfetch('/v1/approvals/appr_probe_none', { method: 'POST' });
+if (noBody.status !== 400 || noBody.body?.code !== 'validation_error') {
+  fail(`missing approval body should be 400 validation_error: ${JSON.stringify(noBody)}`);
+}
+
+// user-inputs adjudication stays an honest named stub (A7, separate order)
 const userInput = await jfetch('/v1/user-inputs/ui_probe', { method: 'POST', body: JSON.stringify({ answers: {} }) });
 if (userInput.status !== 501 || userInput.body?.code !== 'not_implemented') {
   fail(`user-inputs endpoint should be 501 not_implemented: ${JSON.stringify(userInput)}`);
@@ -78,16 +96,21 @@ for (const key of ['memory', 'knowledge', 'attachments', 'skills', 'mcp']) {
   }
 }
 if (info.body?.capabilities?.chat?.status !== 'available') fail('capabilities.chat should stay available');
+if (info.body?.approvalPolicy !== 'auto') {
+  fail(`unconfigured approval policy must report the whitelist fallback 'auto': ${JSON.stringify(info.body?.approvalPolicy)}`);
+}
 
-// the degradation must be NAMED in the checklist (spec §6: 具名不静默)
+// the whitelist fallback mode must stay NAMED in the checklist (spec §6: 具名
+// 不静默 - the whitelist is the "approval not configured" 兜底, so the A6 row
+// keeps naming it whichever wording the ledger uses)
 const checklist = readFileSync(join(REPO_ROOT, 'docs', 'feature-checklist.md'), 'utf8');
 const a6row = checklist.split('\n').find((l) => l.startsWith('| A6 '));
-if (!a6row || !a6row.includes('映射降级：白名单模式')) {
-  fail(`feature-checklist A6 row lacks the named degradation record: ${(a6row ?? '<missing>').slice(0, 120)}`);
+if (!a6row || !/白名单/.test(a6row)) {
+  fail(`feature-checklist A6 row lacks the named whitelist-mode record: ${(a6row ?? '<missing>').slice(0, 120)}`);
 }
 
 child.kill('SIGTERM');
 await new Promise((r) => setTimeout(r, 800));
 rmSync(dataDir, { recursive: true, force: true });
-console.log('PASS: probe-approvals (501 named stubs / honest capabilities / A6 whitelist-mode named record)');
+console.log('PASS: probe-approvals (real adjudication face 404/400 / user-inputs 501 honest / capabilities honest / A6 whitelist-fallback named)');
 process.exit(0);
