@@ -48,8 +48,8 @@
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
 | D1 | 技能库 | 93 目录/91 SKILL.md 全量可用（类案检索/合同审查/证据链/法律解释 8 法/文书生成/合规/脱敏/商标/英美法 24 子库） | ◉ |
-| D2 | 技能管理 | /v1/skills 列表 + refresh/install；壳 skill:list/read-file/save-file/import/open-root、skillhub。**具名后置（决策 #9）：同 C1**，端点 501 具名 stub | ◆ |
-| D3 | 技能注入 | SkillManifest（triggers/allowedTools/priority）、活动技能上限 3、注入预算 24KB | ◉ |
+| D2 | 技能管理 | /v1/skills 列表 + refresh/install；壳 skill:list/read-file/save-file/import/open-root、skillhub。**具名后置（决策 #9）已解除——B4-1 施工完成（2026-11-16，`2e2655f`）**：runtime/src/server/skills.ts 列表（envelope 逐字段+skills≥91）/详情/refresh/install 真实现，501 stub 摘除；与 juscite-gui MCP 技能四工具**同源**（同一 sharedSkillCatalog）；probe-b4-d2-skills 18 checks 记账轮复核绿 | ✔（壳侧 IPC 面原样） |
+| D3 | 技能注入 | SkillManifest（triggers/allowedTools/priority）、活动技能上限 3、注入预算 24KB。**B4-2 施工完成（2026-11-16，`e04eb56`）**：skill-injection.ts 触发匹配四档（explicit>command>pattern>fileType，priority 计分）+ 上限 3 + 预算 24KB（超限按优先级截断、标注块随注入文本走：点名被截技能+load_skill 找回指引）+ diagnostics.lastInjection 全链可观测；supplemental 只认显式点名/legacy 零自动激活（原版默认闭位照抄）；probe-b4-d3-inject 24 checks 记账轮复核绿 | ✔ |
 
 ## E. IM 通道（[壳]，功能零削减承诺项）
 
