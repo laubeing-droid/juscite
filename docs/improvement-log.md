@@ -380,3 +380,21 @@
 - 管理面与工具面必须同源（同一 catalog 访问器）：/v1/skills 管理端点与 juscite-gui MCP 技能四工具读同一 sharedSkillCatalog——两套数据源=两套真值，漂移只是时间问题（探针 A 档把"同源"本身当断言）。
 - 预算截断要"可观测地输"：超预算技能不是静默丢弃，标注块随注入文本走（点名谁被截、怎么找回）——静默丢=用户永远不知道模型为什么"不会"某技能。
 - 探针固定端口段+并行复核=偶发假红：复核轮串行跑探针；出现无诊断输出的 exit 1 先复跑再定性，不据单次假红改代码。
+
+---
+
+## 2026-11-16 [项目] B5 批次记账收口（C2 知识库全量 / C3 引用规范+C1 记忆 / F2 学习迭代六命令，三提交）——记账轮 tsc+五探针复核全绿（本批起串行跑，零假红）
+
+**施工（git show 逐件取证）**：
+- **B5-1 C2 知识库全量**（`67c5090`，32 文件 +6630）：`runtime/src/knowledge/` 模块族 12 件——knowledge-store.ts（1138 行，sync/search/retrieve/tree/L1-L5 分层/folder-file 管理）+ legal-external-search.ts（680）+ knowledge-sqlite-index.ts（473）+ text-extractor.ts（525）+ citation-engine/verifier（211/308）+ pyramid-router/query-planner/knowledge-graph/writing-style/contracts；`server/knowledge.ts`（279 行，14 端点转真）+ knowledge-tool-output.ts（模型工具输出收口）+ MCP 面 14 工具（形状对齐原版 knowledge-tool-provider.js）；retrieval-limit 真接线（§11 ②限流器从"就位待接线"转"运行时在用"——mcp-server 源经 limitRetrievalInjection 预算 2000）。
+- **B5-2 C3+C1**（`95e15af`，18 文件 +2609）：C3 引用规范 GB/T 7714（citation 字段+LegalSearchResult sourceType/authority，随 B5-1 的 citation-engine/verifier 收口）+ C1 记忆 FileMemoryStore（memory/ 模块族：contracts 279/store 405/policy 100/injector 62 + server/memory.ts 205 CRUD+diagnostics，Scope/Category 语义）。
+- **B5-3 F2 学习迭代六命令**（`e5e1b61`，9 文件 +3221）：`learning/learning-iteration.ts`（2322 行，正本=原版壳 LearningIterationRuntime out/main/index.cjs:10542 起只读取证，改写为 runtime 进程内服务）——status/list/get/queue/cancel/rollback 全通，走真 C2 通道（MemoryRecord origin='learning-iteration'+sourceIterationId）。
+
+**记账轮复核（2026-11-16 实跑，仓根 cwd，全串行零假红）**：tsc → TSC_OK；probe-b5-c2-knowledge **ALL PASS 38 checks**（14 端点行为断言+14 工具具名放行+§11 限流收口件在位）/ probe-b5-c1-memory **29** / probe-b5-c3-citation **15** / probe-b5-f2-learn **25**（六命令全通无启动 ERROR）/ probe-b4-d3-toolface **10**（B4 补充面随批入账）全部 exit 0；被动面 probe-approvals / probe-deferred-stubs（C 类 stub 大面积摘除后改版）同轮 PASS。
+
+**清单行注记（本轮同步）**：feature-checklist C1 ◆→✔（后置解除：CRUD+diagnostics+Scope/Category）、C2 ◆→✔（后置解除：14 端点+L1-L5+14 模型工具）、C3 ◆→✔（GB/T 7714+sourceType/authority）、F2 ◆→✔（六命令走真 C2 通道）；defect-probe-map §七 增补 B5 探针族。
+
+**工法卡（单位层）**：
+- 「就位待接线」的护栏件要在载体落地同批接线：§11 ②retrieval-limit 在 B2-5 落模块时即注明"端点实装时强制接入"，B5-1 C 类端点转真时同批接上（mcp-server 源经 limitRetrievalInjection）——护栏与载体不同批=护栏永远差一步。
+- 原版实现正本只读取证后改写（F2：壳进程内服务→runtime 进程内服务），改写保留原版语义锚点（MemoryRecord origin/sourceIterationId 记录形状），不重发明数据模型。
+- 模型工具族与 HTTP 端点族同批交付时，两边形状各对齐各自的消费端（工具对原版 tool-provider 形状表、端点对壳 IPC 面），一套代码两个合同面，探针分开守。
