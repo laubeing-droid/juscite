@@ -14,8 +14,12 @@
  *
  * 本探针（回归守卫）：spawn → 断言 DELETE todos（A4 已升真实现，2026-11-15
  * B2）→ 200 {cleared:false}（todos 状态机在位，守卫转 probe-b2-a4-threadops）；
- * DELETE review/knowledge 仍 → 501 not_implemented（message 具名）；
- * diagnostics 独立命中（message 是 attachment diagnostics）。
+ * DELETE review 仍 → 501 not_implemented（message 具名）；DELETE knowledge/
+ * file 已随 C2 升真实现（2026-11-16 B5）→ 缺参 400 validation_error 具名
+ * （守卫转 probe-b5-c2-knowledge.mjs）；
+ * diagnostics 优先级纪律（C4 升真实现后口径，2026-11-16）：集合级
+ * GET /v1/attachments/diagnostics 命中自己的真面 → 200 {enabled:true,...}，
+ * 绝不被 /v1/attachments/:id 吞参（404/501 都是回退）。
  * 任一回退 → FAIL + exit 1。
  */
 import { spawnRt, waitReady, req, cleanupRt } from './rig.mjs';
@@ -48,16 +52,23 @@ try {
   console.log(`GET /v1/attachments/diagnostics -> ${diag.status}/${diag.json?.code} "${String(diag.json?.message ?? '').slice(0, 60)}"`);
 
   const todosRight = todosDel.status === 200 && todosDel.json?.cleared === false;
-  const named = { '/v1/threads/:id/review': 'review', '/v1/knowledge/file': 'knowledge' };
-  const deletesRight = rows.filter((r) => named[r.path]).every((r) => r.status === 501 && r.code === 'not_implemented' &&
-    String(r.msg).includes(named[r.path] ?? '\u0000'));
-  const diagRight = diag.status === 501 && diag.json?.code === 'not_implemented' &&
-    /attachment diagnostics/.test(String(diag.json?.message ?? ''));
-  const ok = todosRight && deletesRight && diagRight;
+  // DELETE review 保持具名 501（P2 面未施工）；DELETE knowledge/file 已随 C2
+  // 升真实现（2026-11-16，ROADMAP B5）——缺参数的具名 400 validation_error
+  // （不再是原缺陷的 method_mismatch 400 "method not allowed"），守卫转
+  // probe-b5-c2-knowledge.mjs
+  const reviewRight = rows.find((r) => r.path === '/v1/threads/:id/review')?.status === 501
+    && rows.find((r) => r.path === '/v1/threads/:id/review')?.code === 'not_implemented';
+  const knowledgeDel = rows.find((r) => r.path === '/v1/knowledge/file');
+  const knowledgeRight = knowledgeDel?.status === 400 && knowledgeDel?.code === 'validation_error'
+    && /path query parameter is required/.test(knowledgeDel?.msg ?? '');
+  // C4 升真实现（2026-11-16）：diagnostics 是集合级真面（200 {enabled:true}）；
+  // 501（退回 stub）或 404（被 :id 吞参）都是优先级纪律回退
+  const diagRight = diag.status === 200 && diag.json?.enabled === true && diag.json?.code === undefined;
+  const ok = todosRight && reviewRight && knowledgeRight && diagRight;
   if (ok) {
-    console.log('PASS [BH-18 回归守卫]: DELETE todos → 200 cleared:false（A4 真实现）；review/knowledge 具名 501；diagnostics 独立命中');
+    console.log('PASS [BH-18 回归守卫]: DELETE todos → 200 cleared:false（A4 真实现）；review 具名 501；knowledge/file DELETE 具名 400（C2 真面参数校验）；diagnostics 独立命中（C4 真面 200）');
   } else {
-    console.log('FAIL [BH-18 回归守卫]: todos 真实现/DELETE 具名 501 / diagnostics 优先级回退');
+    console.log('FAIL [BH-18 回归守卫]: todos 真实现/DELETE 具名档位 / diagnostics 优先级回退（见上行状态码）');
   }
   process.exitCode = ok ? 0 : 1;
 } catch (err) {

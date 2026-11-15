@@ -160,6 +160,12 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
         rootDir: join(dataDir, 'knowledge'),
         sourceRoots: [],
       }),
+      // C4: the S7-3 attachments check exercises the REAL upload validation -
+      // same serve-entry wiring (store enabled, default config)
+      attachmentStore: new (await imp('attachments/attachment-store.js')).FileAttachmentStore({
+        rootDir: join(dataDir, 'attachments'),
+        config: { enabled: true, maxImageBytes: 5 * 1024 * 1024, maxImageDimension: 4096, allowedMimeTypes: ['*/*'], textFallbackMaxBase64Bytes: 512 * 1024, textFallbackMaxImageDimension: 1280, textFallbackPreferredMimeType: 'image/webp' },
+      }),
     });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT, '127.0.0.1', resolve); });
     const localRt = { base: `http://127.0.0.1:${PORT}`, token: '' };
@@ -274,7 +280,13 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
       }
 
       // ---- S7-3: path faces stay guarded ----
-      // attachments are still named 501 stubs (no path face). The
+      // The attachments family graduated to a REAL implementation too (C4,
+      // ROADMAP B6, 2026-11-16): a from-file style path payload hits the real
+      // upload validation - {path} alone is not a valid upload body -> 400
+      // attachment_validation_failed (named), still zero reads outside the
+      // managed roots (the real from-file face routes through the SHARED
+      // path guard resolveUnderRoot; guarded by
+      // probes/probe-b6-c4-attachments.mjs B8). The
       // data-compliance family graduated to a REAL implementation (B3-4/I1,
       // 2026-11-15): an unparsable path payload is a named 400 refusal before
       // any file access. The knowledge family graduated to a REAL
@@ -286,10 +298,11 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
         const k = await localReq('/v1/knowledge/file', { method: 'POST', body: { path: '../../escape.md', content: 'x' } });
         const d = await localReq('/data-compliance/tasks', { method: 'POST', body: { path: '..\\..\\escape' } });
         const a = await localReq('/v1/attachments', { method: 'POST', body: { path: '../../escape.pdf' } });
-        check('S7-3', '⑦ knowledge 真实现路径逃逸载荷 → 400 具名拒绝（受管根零落盘）；attachments 501 fail-closed；data-compliance 400 具名拒绝',
+        check('S7-3', '⑦ knowledge 真实现路径逃逸载荷 → 400 具名拒绝（受管根零落盘）；attachments 真面坏载荷 → 400 attachment_validation_failed 具名拒绝（C4：无 dataBase64/name 不落库不读盘）；data-compliance 400 具名拒绝',
           k.status === 400 && k.json?.code === 'validation_error' && /escapes|Invalid knowledge path/.test(String(k.json?.message))
-            && d.status === 400 && typeof d.json?.error === 'string' && a.status === 501,
-          `knowledge=${k.status}/${k.json?.code} compliance=${d.status}/${String(d.json?.error).slice(0, 60)} attachments=${a.status}`);
+            && d.status === 400 && typeof d.json?.error === 'string'
+            && a.status === 400 && a.json?.code === 'attachment_validation_failed',
+          `knowledge=${k.status}/${k.json?.code} compliance=${d.status}/${String(d.json?.error).slice(0, 60)} attachments=${a.status}/${a.json?.code}`);
       }
 
       mcp.kill();

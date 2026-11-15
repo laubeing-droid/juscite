@@ -114,7 +114,10 @@ export function toContractTurn(t: TurnRecord, items: TurnItem[]) {
     error: t.error,
     prompt: items.find((i) => i.kind === 'user_message')?.text ?? '',
     steering: [],
-    attachmentIds: [],
+    // C4: the turn's attachment reference ids (original TurnSchema.attachmentIds,
+    // contracts/turns.js:57) - mirrored from the user_message item where the
+    // reference channel persists (thread-level inheritance reads the same).
+    attachmentIds: items.find((i) => i.kind === 'user_message')?.attachmentIds ?? [],
     activeSkillIds: [],
     injectedMemoryIds: [],
     createdAt: new Date(t.created_at).toISOString(),

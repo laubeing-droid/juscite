@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { ATTACHMENT_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -76,6 +76,14 @@ export const MEMORY_FAMILY_TOOL_NAMES = MEMORY_TOOL_NAMES;
  * is encoded in AUTO_POLICY_TOOL_NAMES below. */
 export const LEARNING_FAMILY_TOOL_NAMES = LEARNING_TOOL_NAMES;
 
+/** C4 附件三工具 (ROADMAP B6, 2026-11-16; audit named-caliber-2.md §3): the
+ * attachment read face (get / read_content / diagnostics) - executors go
+ * through the runtime /v1/attachments/* HTTP face; ALL THREE are read-only
+ * with policy auto (no mutating attachment tool exists - uploads are user-side
+ * GUI actions), so the whole family rides whitelist-fallback under asking
+ * policies and parks under untrusted, like the knowledge family. */
+export const ATTACHMENT_FAMILY_TOOL_NAMES = ATTACHMENT_TOOL_NAMES;
+
 /**
  * B5: external MCP sources are exposed through the runtime's own local MCP
  * server (tools/mcp-server.ts). Their tool names are added here as EXACT names
@@ -110,6 +118,7 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...KNOWLEDGE_TOOL_NAMES,
   ...MEMORY_TOOL_NAMES,
   ...LEARNING_TOOL_NAMES,
+  ...ATTACHMENT_TOOL_NAMES,
 ]);
 
 /**
@@ -190,6 +199,9 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'learning_iteration_status',
   'learning_iteration_list',
   'learning_iteration_get',
+  // C4 attachment trio (ROADMAP B6): all read-only -> auto (no mutating
+  // attachment tool; uploads are user-side GUI actions).
+  ...ATTACHMENT_TOOL_NAMES,
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {

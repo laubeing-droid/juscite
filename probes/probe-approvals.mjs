@@ -109,9 +109,13 @@ if (uiUnknown.status !== 404 || uiUnknown.body?.code !== 'not_found') {
 // C1 flip (ROADMAP B5, 2026-11-16): memory graduated to the REAL face as well
 // (five /v1/memory/* routes; guarded by probes/probe-b5-c1-memory.mjs) - it
 // leaves the unavailable loop too, with its own graduation assertion below.
+// C4 flip (ROADMAP B6, 2026-11-16): attachments graduated to the REAL face
+// (five routes + real turn channels; guarded by
+// probes/probe-b6-c4-attachments.mjs) - it leaves the unavailable loop too,
+// with its own graduation assertion below.
 const info = await jfetch('/v1/runtime/info');
 if (info.status !== 200) fail(`runtime info failed: ${JSON.stringify(info)}`);
-for (const key of ['attachments', 'mcp']) {
+for (const key of ['mcp']) {
   const cap = info.body?.capabilities?.[key];
   if (!cap || cap.status !== 'unavailable' || cap.enabled !== false) {
     fail(`capabilities.${key} should honestly report {status:'unavailable',enabled:false}, got ${JSON.stringify(cap)}`);
@@ -125,6 +129,11 @@ const memoryCap = info.body?.capabilities?.memory;
 if (!memoryCap || memoryCap.status !== 'available' || memoryCap.enabled !== true || memoryCap.available !== true
   || JSON.stringify(memoryCap.scopes) !== JSON.stringify(['user', 'workspace', 'project']) || memoryCap.maxInjectedRecords !== 8) {
   fail(`capabilities.memory should report the real C1 face {status:'available',enabled:true,available:true,scopes,maxInjectedRecords:8}, got ${JSON.stringify(memoryCap)}`);
+}
+const attachCap = info.body?.capabilities?.attachments;
+if (!attachCap || attachCap.status !== 'available' || attachCap.enabled !== true || attachCap.available !== true
+  || attachCap.maxImageBytes !== 5 * 1024 * 1024 || attachCap.textFallbackPreferredMimeType !== 'image/webp') {
+  fail(`capabilities.attachments should report the real C4 face {status:'available',enabled:true,available:true,maxImageBytes,textFallbackPreferredMimeType}, got ${JSON.stringify(attachCap)}`);
 }
 const skillsCap = info.body?.capabilities?.skills;
 if (!skillsCap || skillsCap.status !== 'available' || skillsCap.enabled !== true || skillsCap.available !== true

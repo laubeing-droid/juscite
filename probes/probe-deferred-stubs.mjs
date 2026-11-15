@@ -3,13 +3,14 @@
  * probe-deferred-stubs - guard for the decision-#9 named-deferral surface
  * (spec §2 P1/P2 + feature-checklist notes). Every deferred route must answer
  * 501 {code:"not_implemented"} - never a bare 404 and never a silent fake -
- * and the implemented surfaces (usage aggregate, turn-attachments refusal)
+ * and the implemented surfaces (turn-attachments channels, usage aggregate)
  * must behave as documented.
  * Usage: node probes/probe-deferred-stubs.mjs [--runtime-dist runtime/dist] [--port 18908]
  *
  * Checks:
  *  1. every named-stub route -> 501 {code:"not_implemented"} (full route walk)
- *  2. POST turns with non-empty attachments -> 501 not_implemented (never silently dropped)
+ *  2. POST turns with a nonexistent attachment id -> 400 attachment_validation_failed
+ *     (C4 real face; named refusal - never silent, never 501)
  *  3. GET /v1/usage -> 200 aggregate shape; after a stub turn total.turns >= 1
  */
 import { spawn } from 'node:child_process';
@@ -91,13 +92,14 @@ if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 // stubs to the REAL implementations (ROADMAP B5/C2, 2026-11-16) - same
 // removal pattern; guarded by probes/probe-b5-c2-knowledge.mjs, with the
 // real tree/diagnostics faces asserted right after the walk below.
+// C4 附件五路由 (upload/from-file/:id/:id/content/collection-level diagnostics)
+// graduated from the decision-#9 501 stubs to the REAL implementations
+// (ROADMAP B6/C4, 2026-11-16) - same removal pattern; guarded by
+// probes/probe-b6-c4-attachments.mjs, with the real graduation guard right
+// after the walk below. GET /v1/attachments (the list face the ORIGINAL
+// contract never had) keeps its named 501 in the walk.
 const stubRoutes = [
   ['GET', '/v1/attachments'],
-  ['POST', '/v1/attachments'],
-  ['POST', '/v1/attachments/from-file'],
-  ['GET', '/v1/attachments/a1'],
-  ['GET', '/v1/attachments/a1/content'],
-  ['GET', '/v1/attachments/a1/diagnostics'],
   // C1 记忆五路由 graduated from the decision-#9 501 stubs to the REAL
   // implementations (ROADMAP B5/C1, 2026-11-16) - same removal pattern as the
   // knowledge family; guarded by probes/probe-b5-c1-memory.mjs, with the real
@@ -212,18 +214,40 @@ if (mInfo.body?.capabilities?.memory?.status !== 'available' || mInfo.body?.capa
 }
 console.log('memory graduation OK: diagnostics/list 200 real face + capabilities.memory available');
 
-// ---- 2. turn attachments refusal (never silently drop submitted content) ----
+// ---- 2. turn attachments channels (C4 real face, 2026-11-16) ----
+// The BH-21/FIX-20 named 501 retired WITH the C4 work order: both channels
+// are real now (probes/probe-b6-c4-attachments.mjs guards the full family).
+// The never-silently-drop red line stays, upgraded: a NONEXISTENT reference
+// id is a named 400 attachment_validation_failed (never a silent 200 drop,
+// never a 501 refusal).
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });
 if (created.status !== 200 || !created.body?.id) await fail(`thread create failed: ${JSON.stringify(created)}`);
 const tid = created.body.id;
 const attTurn = await jfetch(`/v1/threads/${tid}/turns`, {
   method: 'POST',
-  body: JSON.stringify({ prompt: '带附件', attachments: [{ name: 'a.txt', base64: 'aGk=' }] }),
+  body: JSON.stringify({ prompt: '带附件', attachmentIds: ['att_probe_1'] }),
 });
-if (attTurn.status !== 501 || attTurn.body?.code !== 'not_implemented') {
-  await fail(`turn with attachments should 501 not_implemented (not silently drop): ${JSON.stringify(attTurn)}`);
+if (attTurn.status !== 400 || attTurn.body?.code !== 'attachment_validation_failed') {
+  await fail(`turn with a nonexistent attachment id should 400 attachment_validation_failed (named refusal, never silent, never 501): ${JSON.stringify(attTurn)}`);
 }
-console.log('turn attachments refusal OK: 501 not_implemented');
+console.log('turn attachments channel OK: bogus id -> 400 attachment_validation_failed (named refusal)');
+
+// C4 graduation guard: the attachment family is REAL now - the collection
+// level diagnostics answers 200 {enabled,rootDir,count,totalBytes} and
+// capabilities.attachments is available (a 501 here means the face regressed
+// back to a stub). Full family semantics live in
+// probes/probe-b6-c4-attachments.mjs.
+const aDiag = await jfetch('/v1/attachments/diagnostics');
+if (aDiag.status !== 200 || aDiag.body?.enabled !== true || typeof aDiag.body?.rootDir !== 'string'
+  || typeof aDiag.body?.count !== 'number' || typeof aDiag.body?.totalBytes !== 'number') {
+  await fail(`GET /v1/attachments/diagnostics must answer the real face (C4): ${JSON.stringify(aDiag)?.slice(0, 200)}`);
+}
+const aInfo = await jfetch('/v1/runtime/info');
+const aCap = aInfo.body?.capabilities?.attachments;
+if (aCap?.status !== 'available' || aCap?.enabled !== true || aCap?.available !== true) {
+  await fail(`capabilities.attachments must be available (C4): ${JSON.stringify(aCap)}`);
+}
+console.log('attachments graduation OK: diagnostics 200 real face + capabilities.attachments available');
 
 // ---- 3. usage aggregate (A10): empty then after a stub turn ----
 const usageEmpty = await jfetch('/v1/usage');
@@ -242,7 +266,7 @@ for (const k of ['inputTokens', 'outputTokens', 'reasoningTokens', 'cacheReadTok
 const usageEv = await jfetch(`/v1/threads/${tid}/events?since_seq=0`);
 void usageEv; // event-level usage assertion covered by probe-turn-delegate (real kernel stream)
 console.log(`usage aggregate OK: total.turns=${total.turns} in=${total.inputTokens} out=${total.outputTokens} (stub honest-zero allowed)`);
-console.log('PASS: probe-deferred-stubs (stub surface/attachments refusal/usage aggregate)');
+console.log('PASS: probe-deferred-stubs (stub surface/attachments channels/usage aggregate)');
 child.kill('SIGTERM');
 await new Promise((r) => setTimeout(r, 800));
 rmSync(dataDir, { recursive: true, force: true });

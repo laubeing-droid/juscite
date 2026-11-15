@@ -17,6 +17,7 @@ import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
 import type { SkillResolver, SkillResolution } from '../tools/skill-injection.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
+import { attachmentPromptBlocks, clampAttachmentContext } from '../attachments/attachment-turn.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 
 interface LiveTurn {
@@ -107,6 +108,21 @@ function withSkillInjection(prompt: string, resolution: SkillResolution | null):
 function withMemoryInjection(prompt: string, resolution: MemoryTurnResolution | null): string {
   if (!resolution?.injectionText) return prompt;
   return `${prompt}\n\n${resolution.injectionText}`;
+}
+
+/** C4 注入通道 (ROADMAP B6, audit named-caliber-2.md §3 ② turn 集成): append
+ * the resolved attachment blocks (textFallbacks + <attachment_context> with
+ * file access/document map/OCR + the vision note) to the kernel-facing
+ * prompt - the architecture translation of the original
+ * attachResolvedAttachmentContextToHistory + attachTextFallbacksToLatestUser
+ * Message. Appended LAST (after skill/memory): attachment content is
+ * per-turn user content, closest to the message it rides. No-op without a
+ * resolution - attachment-less turns keep their exact prompt bytes. */
+function withAttachmentInjection(prompt: string, attachments: import('../attachments/attachment-turn.js').TurnAttachmentsResolution | undefined): string {
+  if (!attachments) return prompt;
+  const blocks = attachmentPromptBlocks(attachments);
+  if (!blocks) return prompt;
+  return `${prompt}\n\n${clampAttachmentContext(blocks)}`;
 }
 
 export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
@@ -298,14 +314,20 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // guard holds on injected turns too.
     // C1 ④: the memory instruction block appends after the skill block (the
     // seed guard covers the whole kernel-facing text either way).
-    const kernelPrompt = withMemoryInjection(
-      withSkillInjection(
-        isLegalResearchWorkflowPrompt(input.prompt)
-          ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-          : input.prompt,
-        skillResolution,
+    // C4 ⑤: the attachment blocks (textFallbacks + <attachment_context> +
+    // vision note) append after memory - per-turn user content rides closest
+    // to the message; the seed guard covers them the same way.
+    const kernelPrompt = withAttachmentInjection(
+      withMemoryInjection(
+        withSkillInjection(
+          isLegalResearchWorkflowPrompt(input.prompt)
+            ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+            : input.prompt,
+          skillResolution,
+        ),
+        memoryResolution,
       ),
-      memoryResolution,
+      input.attachments,
     );
     const live: LiveTurn = {
       input,
@@ -380,8 +402,20 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // response_received, agent-loop.js:1822/:3039/:3068/:3264). The initial
       // exchange is step 0; a fresh turn carries no tool results yet, so
       // tool_result_upload_wait (step>0-only) honestly never fires here.
+      // C4: pre_send carries the original attachmentRequestPipelineDetails
+      // (agent-loop.js:3044-3054) - the probe-assertable surface that the
+      // resolved attachments reached the kernel send.
       this.stage(live, 'input_received', { stepIndex: live.exchangeNo });
-      this.stage(live, 'pre_send');
+      const attachmentDetails = input.attachments?.pipelineDetails ?? {};
+      this.stage(live, 'pre_send', Object.keys(attachmentDetails).length > 0 ? attachmentDetails : undefined);
+      // C4: image attachments ride the kernel exchange as data-URL file parts
+      // (visual models only - resolveTurnAttachments routed text-only models
+      // to the textFallback channel already).
+      const imageFiles = (input.attachments?.imageAttachments ?? []).map((image) => ({
+        mime: image.mimeType,
+        filename: image.name,
+        url: `data:${image.mimeType};base64,${image.dataBase64}`,
+      }));
       // BH-08 (FIX-08): both waits race the abort - no await in here may
       // outlive the turn's termination (a hung prompt_async on a dead sidecar
       // must not strand the live entry any more than a missing terminal event)
@@ -389,7 +423,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // record a send that never happened; the TurnManager emit guard drops
       // late frames anyway once the signal is aborted)
       const fired = this.client
-        .sessionPromptAsync(sessionId, live.seedPrompt, live.restrictedTools)
+        .sessionPromptAsync(sessionId, live.seedPrompt, live.restrictedTools, imageFiles.length > 0 ? imageFiles : undefined)
         .then(() => this.stage(live, 'post_send'));
       await Promise.race([fired, abortSettle]);
       await Promise.race([settled, abortSettle]);
