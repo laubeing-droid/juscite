@@ -30,6 +30,11 @@ export class TurnManager {
     private store: Store,
     private bus: EventBus,
     private delegate: TurnDelegate,
+    /** A6: runtime-level approval policy (CLI --approval-policy /
+     * JUSCITE_APPROVAL_POLICY, default 'auto'). Asking policies arm the
+     * delegate's permission interception; auto/never keep the SPEC §6
+     * whitelist fallback face. */
+    private approvalPolicy: string = 'auto',
   ) {}
 
   startTurn(threadId: string, params: StartTurnParams): StartTurnResponse {
@@ -146,7 +151,7 @@ export class TurnManager {
         prompt: params.prompt,
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
         mode: params.mode,
-        approvalPolicy: 'auto',
+        approvalPolicy: this.approvalPolicy,
         workspace: this.store.getThread(turn.thread_id)?.workspace,
         emit,
         createItem,

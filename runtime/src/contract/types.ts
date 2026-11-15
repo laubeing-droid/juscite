@@ -129,8 +129,10 @@ export interface RuntimeEvent extends EventEnvelope {
 
 export type TurnItemRole = 'user' | 'assistant' | 'system' | 'tool';
 /** 'expired' (approval) / 'cancelled' (user_input) are the original's
- * clone-finalization terminal states (thread-service cloneItemForFork). */
-export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'expired' | 'cancelled';
+ * clone-finalization terminal states (thread-service cloneItemForFork);
+ * 'allowed'/'denied' are the A6 approval-item terminal states (original
+ * ApprovalTurnItem enum, contracts/items.js:70-76). */
+export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'expired' | 'cancelled' | 'allowed' | 'denied';
 
 /** Discriminator is `kind`; fields are FLAT (no payload sub-object). */
 export interface TurnItem {
@@ -156,6 +158,8 @@ export interface TurnItem {
   summary?: string;
   output?: unknown;
   isError?: boolean;
+  // approval (A6 ApprovalTurnItem, original contracts/items.js:70-76)
+  approvalId?: string;
   // error
   message?: string;
   code?: string;

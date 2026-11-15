@@ -16,6 +16,7 @@ import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
 import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
 import { GuiToolContext } from '../server/gui-tools.js';
+import { ApprovalGate } from '../server/approval-gate.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
@@ -89,6 +90,17 @@ function main(): void {
   const store = openStore(dataDir);
   const bus = new EventBus(store);
 
+  // A6 审批: the gate owns pending approvals (delegate parks kernel permission
+  // asks here; POST /v1/approvals/{id} resolves them). TTL keeps a parked turn
+  // converging even when nobody clicks the card (default 120s < the 150s
+  // silence guardrail, so the expiry's 'reject' reply restarts the kernel
+  // event flow before the guardrail would kill the turn).
+  const gateTimeoutMs = Number(process.env.JUSCITE_APPROVAL_TIMEOUT_MS) || 120_000;
+  const gate = new ApprovalGate(store, bus, { timeoutMs: gateTimeoutMs });
+  // asking policies arm the kernel interactive gate; auto/never (unconfigured)
+  // keep the SPEC §6 whitelist fallback face
+  const askingPolicy = (['on-request', 'suggest', 'untrusted'] as const).includes(config.approvalPolicy as 'on-request');
+
   // delegate selection: opencode (default) | stub (explicit fallback).
   // Provider credentials resolve across channels (owner-approved 2026-11-14,
   // decision 4 "shell env > .env" implemented end to end):
@@ -142,11 +154,13 @@ function main(): void {
       providerApiKey: providerApiKey!,
       providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
       model: providerModel!,
+      permissionAsk: askingPolicy,
       guiMcp: {
         // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
         serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),
         runtimeUrl: `http://${host}:${port}`,
         runtimeToken: insecure ? '' : token,
+        approvalTimeoutMs: gateTimeoutMs,
       },
     });
     delegate = new OpenCodeDelegate(
@@ -155,6 +169,7 @@ function main(): void {
       {
         guiTools,
         provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
+        approvalGate: gate,
       },
       store,
     );
@@ -164,7 +179,7 @@ function main(): void {
     process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub or provider config missing)\n');
     delegate = new StubDelegate();
   }
-  const turns = new TurnManager(store, bus, delegate);
+  const turns = new TurnManager(store, bus, delegate, config.approvalPolicy);
 
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
@@ -178,7 +193,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here

@@ -32,6 +32,9 @@ import { createInterface } from 'node:readline';
 const RUNTIME_URL = process.env.JUSCITE_RUNTIME_URL ?? '';
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
 const GUI_PLAN_RELATIVE_DIR = '.juscitesdd/plan';
+/** A6: how long the approval long-poll may hang (mirrors the runtime gate's
+ * TTL, JUSCITE_APPROVAL_TIMEOUT_MS / default 120s; +15s client margin). */
+const APPROVAL_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_APPROVAL_TIMEOUT_MS) || 120_000) + 15_000;
 
 if (!RUNTIME_URL) {
   process.stderr.write('[juscite-gui] JUSCITE_RUNTIME_URL not set - tools will fail until the runtime config carries it\n');
@@ -64,6 +67,42 @@ async function resolveThreadContext(tool: string): Promise<{ threadId: string; w
 }
 
 class ToolError extends Error {}
+
+// ---------------------------------------------------------------------------
+// A6 approval interception (the executor-side gate)
+// ---------------------------------------------------------------------------
+
+/**
+ * Ask the runtime whether this tool call may run BEFORE executing it. The
+ * kernel gives MCP calls no permission gate, and the 1.19.5 serve binary asks
+ * nothing for its own built-ins either (live forensics 2026-11-15: bash ran
+ * straight through `permission:{bash:'ask'}`) - so THIS executor is the
+ * interception point that actually suspends tool calls on this kernel.
+ * Under an asking runtime approval policy the call parks an approval
+ * (approval_requested -> shell card) and long-polls the adjudication:
+ *   allow                -> null-ish pass-through, the tool runs
+ *   deny / expired (TTL) -> ToolError (named isError refusal, tool never runs)
+ * Non-asking policies answer {required:false} immediately (whitelist
+ * fallback mode - SPEC §6: 未配置审批时的兜底).
+ */
+async function approvalAsk(threadId: string, tool: string, args: Record<string, unknown>): Promise<{ approvalId: string; decision: string } | null> {
+  const res = await fetch(`${RUNTIME_URL}/v1/runtime/approvals/ask`, {
+    method: 'POST',
+    headers: {
+      ...(RUNTIME_TOKEN ? { authorization: `Bearer ${RUNTIME_TOKEN}` } : {}),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ threadId, tool, args }),
+    signal: AbortSignal.timeout(APPROVAL_ASK_TIMEOUT_MS),
+  });
+  const body = (await res.json().catch(() => null)) as { required?: boolean; approvalId?: string; decision?: string; message?: string } | null;
+  if (res.status === 200) {
+    if (body?.required !== true) return null; // gate not armed (policy not asking)
+    return { approvalId: String(body.approvalId ?? ''), decision: String(body.decision ?? '') };
+  }
+  // 409 no running turn / double-park, 5xx runtime trouble: fail closed
+  throw new ToolError(`approval gate refused ${tool} (${res.status}: ${body?.message ?? 'no message'})`);
+}
 
 // ---------------------------------------------------------------------------
 // goal tools (original adapters/tool/goal-tools.js)
@@ -402,6 +441,12 @@ async function handleRpc(msg: any): Promise<void> {
         const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
         try {
           const ctx = await resolveThreadContext(tool.name);
+          // A6: park the call for adjudication first - allow runs the tool,
+          // anything else refuses without executing
+          const approval = await approvalAsk(ctx.threadId, tool.name, args);
+          if (approval !== null && approval.decision !== 'allow') {
+            throw new ToolError(`tool ${tool.name} not approved (${approval.decision}) - approval ${approval.approvalId}`);
+          }
           const output = await tool.run(args, ctx);
           send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(output) }] } });
         } catch (err) {

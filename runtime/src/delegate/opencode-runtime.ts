@@ -24,7 +24,13 @@ export interface SidecarConfig {
     serverScript: string;
     runtimeUrl: string;
     runtimeToken: string;
+    /** A6: mirrors the runtime gate TTL so the MCP long-poll outlives it. */
+    approvalTimeoutMs?: number;
   };
+  /** A6 审批: an asking approval policy sets the kernel permission knobs to
+   * 'ask' for the dangerous built-ins (bash/edit/webfetch). Absent = the
+   * auto/never whitelist fallback (SPEC §6): static denies stay in force. */
+  permissionAsk?: boolean;
 }
 
 export interface SidecarEndpoint {
@@ -205,11 +211,23 @@ export class OpencodeSidecar {
   private writeConfig(configPath: string): void {
     const config = {
       $schema: 'https://opencode.ai/config.json',
-      permission: { external_directory: { '*': 'allow' } },
+      permission: {
+        external_directory: { '*': 'allow' },
+        // A6: asking approval policies arm the kernel interactive gate for the
+        // permission-knob built-ins (agent config `permission` keys, SDK 1.19.5
+        // types.gen) - the kernel then suspends those tool calls and emits
+        // permission.updated instead of executing them silently
+        ...(this.cfg.permissionAsk ? { edit: 'ask', bash: 'ask', webfetch: 'ask' } : {}),
+      },
       // §6 default path: dangerous tools denied at the kernel config layer;
       // the authoritative per-request deny-by-default map is built from
-      // tool.ids() in the delegate (arch03 §1.5)
-      tools: { bash: false, edit: false, write: false, apply_patch: false },
+      // tool.ids() in the delegate (arch03 §1.5). A6 approval mode: bash/edit
+      // drop off the static deny list (the interactive gate replaces the
+      // blanket deny); write/apply_patch keep it - they have no 1.19.5
+      // permission knob, so enabling them ungated would be a hole.
+      tools: this.cfg.permissionAsk
+        ? { write: false, apply_patch: false }
+        : { bash: false, edit: false, write: false, apply_patch: false },
       model: `${this.cfg.providerName}/${this.cfg.model}`,
       provider: {
         [this.cfg.providerName]: {
@@ -227,6 +245,10 @@ export class OpencodeSidecar {
           },
         },
       },
+      // A6: the permission knobs ALSO ride the default agent (SDK Agent type
+      // carries `permission` - serve-mode may only honor the agent-level copy;
+      // both placements are schema-valid, live-check 2026-11-15).
+      ...(this.cfg.permissionAsk ? { agent: { build: { permission: { edit: 'ask', bash: 'ask', webfetch: 'ask' } } } } : {}),
       // A4/B3: juscite-gui local MCP server - the model's door to the
       // goal/todo/create_plan GUI tools (kernel spawns it from this entry;
       // effects land back on the runtime HTTP face, tools/mcp-server.ts).
@@ -245,9 +267,19 @@ export class OpencodeSidecar {
                   ELECTRON_RUN_AS_NODE: '1',
                   JUSCITE_RUNTIME_URL: this.cfg.guiMcp.runtimeUrl,
                   JUSCITE_RUNTIME_TOKEN: this.cfg.guiMcp.runtimeToken,
+                  ...(this.cfg.guiMcp.approvalTimeoutMs !== undefined
+                    ? { JUSCITE_APPROVAL_TIMEOUT_MS: String(this.cfg.guiMcp.approvalTimeoutMs) }
+                    : {}),
                 },
                 enabled: true,
-                timeout: 15_000,
+                // A6: under an asking policy a parked tool call waits for a
+                // HUMAN adjudication - the kernel-side MCP timeout must cover
+                // the approval TTL (+ margin) or the kernel kills the call
+                // mid-park (live forensics 2026-11-15). Fallback mode keeps
+                // the plain 15s.
+                timeout: this.cfg.permissionAsk
+                  ? (this.cfg.guiMcp.approvalTimeoutMs ?? 120_000) + 30_000
+                  : 15_000,
               },
             }
           : {}),

@@ -74,8 +74,11 @@ if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 // implementations (ROADMAP B2, 2026-11-15) - removed from the 501 walk on the
 // same change; guarded by probes/probe-b2-a4-threadops.mjs (same pattern as
 // the H3 workspace/status graduation below).
+// A6 审批裁决 POST /v1/approvals/{id} graduated from stub to REAL
+// implementation (ROADMAP B2/A6, 2026-11-15) - same removal pattern; guarded
+// by probes/probe-b2-a6-approval.mjs + probes/probe-approvals.mjs, with the
+// real 404-not_found face asserted right after the walk below.
 const stubRoutes = [
-  ['POST', '/v1/approvals/ap_x'],
   ['POST', '/v1/user-inputs/ui_x'],
   ['POST', '/v1/user-input/ui_x'],
   ['GET', '/v1/attachments'],
@@ -114,6 +117,15 @@ for (const [method, path] of stubRoutes) {
 }
 if (badStubs.length > 0) await fail(`named-stub surface broken (${badStubs.length}/${stubRoutes.length}):\n  ${badStubs.join('\n  ')}`);
 console.log(`stub surface OK: ${stubRoutes.length}/${stubRoutes.length} routes answer 501 not_implemented`);
+
+// A6 graduation guard: the adjudication endpoint must answer the REAL face -
+// 404 not_found for an unknown id (a 501 here means the approval chain
+// regressed back to a stub)
+const appr = await jfetch('/v1/approvals/ap_x', { method: 'POST', body: JSON.stringify({ decision: 'allow' }) });
+if (appr.status !== 404 || appr.body?.code !== 'not_found') {
+  await fail(`POST /v1/approvals/{unknown} must answer 404 not_found (A6 real face): ${JSON.stringify(appr)}`);
+}
+console.log('approvals graduation OK: unknown id answers 404 not_found');
 
 // ---- 2. turn attachments refusal (never silently drop submitted content) ----
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });

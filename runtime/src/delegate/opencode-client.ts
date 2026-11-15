@@ -124,6 +124,20 @@ export class OpencodeClient {
     if (err) throw new Error(`session abort failed: ${typeof err === 'string' ? err : JSON.stringify(err).slice(0, 300)}`);
   }
 
+  /** A6 审批回填: answer a suspended kernel permission ask
+   * (POST /session/{id}/permissions/{permissionID}, body {response}).
+   * 'once' releases THIS call only (an 'always' would durably widen the
+   * kernel's permission set - a card click must never do that);
+   * 'reject' denies and converges the parked tool call. */
+  async sessionPermissionReply(sessionId: string, permissionId: string, response: 'once' | 'always' | 'reject'): Promise<void> {
+    const res: any = await (this.sdk() as any).postSessionIdPermissionsPermissionId({
+      path: { id: sessionId, permissionID: permissionId },
+      body: { response },
+    } as any);
+    const err = res?.error;
+    if (err) throw new Error(`permission reply failed: ${typeof err === 'string' ? err : JSON.stringify(err).slice(0, 300)}`);
+  }
+
   /** A4 fork/resume: kernel-side session fork - the new session carries the
    * full conversation context (POST /session/{id}/fork -> Session). */
   async sessionFork(sessionId: string): Promise<string> {
