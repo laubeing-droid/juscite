@@ -100,7 +100,9 @@ const stubRoutes = [
   ['GET', '/v1/skills'],
   ['POST', '/v1/skills/refresh'],
   ['POST', '/v1/skills/install'],
-  ['GET', '/v1/runtime/tools'],
+  // GET /v1/runtime/tools graduated from stub to REAL implementation (B3 MCP
+  // 地基, 2026-11-15) - same removal pattern; guarded by
+  // probes/probe-b3-mcp.mjs, with the real face asserted right after the walk.
   ['POST', '/v1/model/generate'],
   // GET /v1/workspace/status graduated from stub to real implementation (H3,
   // ROADMAP B1) - it must now answer 200 WorkspaceStatus, guarded by
@@ -141,6 +143,16 @@ if (uiB.status !== 404 || uiB.body?.code !== 'not_found') {
   await fail(`POST /v1/user-input/{unknown} (legacy spelling) must answer 404 not_found (A7 real face): ${JSON.stringify(uiB)}`);
 }
 console.log('user-inputs graduation OK: both spellings answer 404 not_found');
+
+// B3 graduation guard: GET /v1/runtime/tools is a REAL diagnostics endpoint
+// now - 200 with the named allow-list and the honest stub mcp face (a 501
+// here means the tools diagnostics regressed back to a stub)
+const rt = await jfetch('/v1/runtime/tools');
+if (rt.status !== 200 || Array.isArray(rt.body?.tools) === false || rt.body?.allowList?.kind !== 'named-exact'
+  || Array.isArray(rt.body?.allowList?.legal) === false || rt.body?.delegate !== 'stub' || rt.body?.mcp?.status !== 'unavailable') {
+  await fail(`GET /v1/runtime/tools must answer the real diagnostics face (B3): ${JSON.stringify(rt)?.slice(0, 200)}`);
+}
+console.log('runtime-tools graduation OK: 200 real diagnostics face (named allow-list + honest stub mcp)');
 
 // ---- 2. turn attachments refusal (never silently drop submitted content) ----
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });

@@ -60,7 +60,10 @@ export async function makeRig({ hardCapMs, sidecar: sidecarOverride, client: cli
       }
     },
     sessionAbort: async (id) => { calls.aborts.push(id); },
-    toolIds: async () => ['bash', 'edit', 'write', 'read', 'grep', 'webfetch', 'websearch', 'task', 'pkulaw-search', 'yuandian_search', 'qcc-legal-lookup'],
+    // B3 (2026-11-15): fixture carries the NAMED allow-list face - legal tool
+    // names (bare), a prefixed juscite-gui GUI tool, and a pkulaw-* style
+    // prefix id that must stay DENIED (prefix guessing is gone: audit B1 §③)
+    toolIds: async () => ['bash', 'edit', 'write', 'read', 'grep', 'webfetch', 'websearch', 'task', 'load_skill', 'compress_context', 'juscite-gui_create_goal', 'pkulaw-search'],
     health: async () => ({ healthy: true }),
     providers: async () => ({}),
   };

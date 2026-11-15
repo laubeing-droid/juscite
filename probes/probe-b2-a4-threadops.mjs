@@ -31,7 +31,8 @@
  * Phase 2（makeRig 式进程内，真实 OpenCodeDelegate + 假内核 client）：
  *   7. kernel 联动：fork 调 client.sessionFork 并挂新 session；compact 调
  *      session.summarize（provider/model 实参）
- *   8. 白名单：restrictedTools 放行 juscite-gui_* / 裸名 GUI 工具 + 法律前缀，
+ *   8. 白名单：restrictedTools 放行 juscite-gui_* / 裸名 GUI 工具 + 具名法律
+ *      工具名（B3 翻转 2026-11-15：前缀猜测通道撤——pkulaw-* 恒 false），
  *      其余全 false
  *   9. GUI 工具 part 事件 → GuiToolContext 记录 → resolve 命中该线程
  */
@@ -433,7 +434,7 @@ try {
     sessionCreate: async () => 'ses_orig_2',
     sessionPromptAsync: async (sessionId, text, tools) => { promptCalls.push({ sessionId, text, tools }); },
     sessionAbort: async () => {},
-    toolIds: async () => ['bash', 'edit', 'write', 'pkulaw-search', 'yuandian_lookup', 'juscite-gui_create_goal', 'create_goal', 'todo_write', 'juscite-gui_create_plan', 'webfetch'],
+    toolIds: async () => ['bash', 'edit', 'write', 'pkulaw-search', 'yuandian_lookup', 'load_skill', 'juscite-gui_create_goal', 'create_goal', 'todo_write', 'juscite-gui_create_plan', 'webfetch'],
     health: async () => ({ healthy: true }),
     providers: async () => ({}),
     sessionFork: async (id) => { kernel.forked.push(id); return 'ses_forked_9'; },
@@ -463,7 +464,7 @@ try {
   handler?.({ type: 'session.idle', properties: {} });
   await sleep(150);
   const tools = promptCalls[0]?.tools ?? {};
-  check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与法律前缀放行，其余全 false', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['pkulaw-search'] === true && tools['yuandian_lookup'] === true && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
+  check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与具名法律工具放行，前缀猜测恒拒，其余全 false', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['load_skill'] === true && tools['pkulaw-search'] === false && tools['yuandian_lookup'] === false && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
   const resolved = gui.resolve('create_goal', store);
   check('KRN-4', 'GUI tool part 事件 → 上下文记录 → resolve 命中该线程', resolved?.threadId === 'thread_k', JSON.stringify(resolved));
   // B2-1/A4 negatives: no cross-tool rung, no latest-thread fallback

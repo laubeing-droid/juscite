@@ -8,6 +8,7 @@ import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 import { guiToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
+import { isAllowedToolId } from '../server/tool-allowlist.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
@@ -341,12 +342,15 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
 
   /**
    * Per-request deny-by-default tool map (SPEC §5 restrictedTools; arch03 §1.5):
-   * enumerate every kernel tool id, default all to false, then allow the
-   * legal-domain whitelist prefixes (pkulaw-/yuandian/qcc- MCP tool names) and
-   * the A4 GUI tool enumeration (goal/todo/create_plan via the juscite-gui MCP
-   * server - exact 具名清单 after prefix strip, audit B1 §③; bare names kept
-   * for kernels that forward MCP ids unprefixed).
-   * Unknown self-connected MCP results never reach the model unvetted.
+   * enumerate every kernel tool id, default all to false, then allow the NAMED
+   * allow-list (B3 flip 2026-11-15, audit B1 §②-3/③: 放行表=具名清单，非前缀
+   * 猜测) - the 11 legal-domain tool names + the juscite-gui GUI tools
+   * (exact-name match after ONE server-id prefix strip; bare names match for
+   * kernels that forward MCP ids unprefixed; server/tool-allowlist.ts).
+   * The old pkulaw-/yuandian/qcc-legal- prefix regexes matched none of the
+   * legalwork names (registered tools stayed denied) and allowed unseen
+   * external tools on sight - both sides of that are gone; B5 servers add
+   * their exact names to the list when they land.
    *
    * A6 (SPEC §6) — B2-2/A6 护栏反转修复 (2026-11-15): the earlier revision let
    * an ASKING approval policy (on-request/suggest/untrusted) ENABLE the
@@ -361,7 +365,6 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
    * juscite-gui MCP tools. Stray kernel permission asks are still handled
    * below (asking policy → card, otherwise fail-closed reject).
    */
-  private restrictedToolsAllow = [/^(?:pkulaw-|yuandian(?:_|-))/, /^qcc-legal-/];
   private static readonly ASKING_POLICIES = new Set(['on-request', 'suggest', 'untrusted']);
   private async restrictedTools(): Promise<Record<string, boolean>> {
     let ids: string[] = [];
@@ -374,9 +377,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     }
     const map: Record<string, boolean> = {};
     for (const id of ids) {
-      map[id] =
-        this.restrictedToolsAllow.some((re) => re.test(id)) ||
-        guiToolNameOf(id) !== undefined;
+      map[id] = isAllowedToolId(id);
     }
     return map;
   }

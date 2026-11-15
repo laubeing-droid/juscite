@@ -1,0 +1,136 @@
+/**
+ * B3 MCP foundation: the NAMED tool allow-list (audit
+ * .tmp-bughunt/audit/named-caliber-1.md §B1 ②-3/③) + kernel tool
+ * classification for the diagnostics face (GET /v1/runtime/tools).
+ *
+ * B3 flip (2026-11-15): the allow decision is an EXACT-NAME list - the
+ * pkulaw-/yuandian/qcc-legal- prefix regexes it replaces were allow-on-sight
+ * guessing that matched NONE of the legalwork tool names (a registered tool
+ * stayed denied at the kernel = 注册了但被拒=白干). External legal-source
+ * servers (B5) must ADD their exact tool names here when they land; until
+ * then they stay fail-closed.
+ *
+ * List composition (work order B3 MCP 地基 ①):
+ *  - the 11 legal-domain tool names (audit §B1 per-tool shape table);
+ *  - the B2-registered juscite-gui GUI tool names (goal trio / todo pair /
+ *    create_plan / the A7 user-input pair, server/gui-tools.ts);
+ *  - the approval-policy-allowed KERNEL face: the EMPTY set. The 1.19.5 serve
+ *    binary executes its own built-ins without asking (live forensics
+ *    2026-11-15) and the kernel gives MCP calls no permission gate, so no
+ *    kernel built-in is allow-listed under ANY policy (B2-2/A6
+ *    guardrail-inversion ruling). Interactive approval governs juscite-gui
+ *    MCP tools at the executor gate only (approval-gate.ts askToolApproval).
+ *
+ * Name matching: the kernel prefixes MCP tool ids with the server id
+ * (`<server>_<tool>`, e.g. `juscite-gui_create_goal`). One such prefix may be
+ * stripped before the exact-name match - the server id is transport detail
+ * we configured ourselves (writeConfig mcp section); the TOOL NAME is the
+ * decision key. A bare id that already names an allowed tool matches as-is
+ * (kernels that forward MCP ids unprefixed).
+ */
+import { GUI_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
+
+/** The 11 legal-domain tools (audit §B1: "18 工具名单"=7 通用+11 法律特有;
+ * ROADMAP B3/B1. Their MCP executor implementations land with B3-4 - the
+ * names are pinned HERE first so registration and allow-list can never
+ * drift apart). */
+export const LEGAL_TOOL_NAMES = [
+  'data_compliance',
+  'search_skills',
+  'load_skill',
+  'refresh_skills',
+  'install_skill',
+  'document_skill_execute',
+  'request_document_preferences',
+  'resolve_legal_document_template',
+  'request_office_fallback',
+  'fact_verification_finalize',
+  'compress_context',
+] as const;
+export type LegalToolName = (typeof LEGAL_TOOL_NAMES)[number];
+
+/** The named allow-list - exact names, never prefix guessing. */
+export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([...LEGAL_TOOL_NAMES, ...GUI_TOOL_NAMES]);
+
+/**
+ * OUR MCP server namespace: writeConfig names every server we register with a
+ * `juscite-` id (today `juscite-gui`; B3-4's legal-tool server joins the same
+ * namespace). The prefix strip below is bounded to THIS namespace - it is
+ * transport normalization for our own servers, NOT tool-name guessing: an id
+ * like `evil_load_skill` or `pkulaw-load_skill` carries no juscite- server
+ * prefix and stays denied (fail-closed against unknown servers).
+ */
+const JUSCITE_MCP_SERVER_PREFIX_RE = /^juscite-[a-z0-9-]+_/;
+
+/** Strip ONE own-namespace server prefix (`juscite-gui_create_goal` ->
+ * `create_goal`); anything else passes through unchanged. Names containing
+ * underscores themselves (`data_compliance`) match exactly BEFORE any
+ * stripping, so the strip can never smuggle a foreign id in. */
+export function bareToolName(kernelToolId: string): string {
+  return kernelToolId.replace(JUSCITE_MCP_SERVER_PREFIX_RE, '');
+}
+
+/** The per-request restrictedTools allow decision (SPEC §5). */
+export function isAllowedToolId(kernelToolId: string): boolean {
+  return ALLOWED_TOOL_NAMES.has(kernelToolId) || ALLOWED_TOOL_NAMES.has(bareToolName(kernelToolId));
+}
+
+/** Per-tool policy face for the diagnostics endpoint:
+ *  - denied: not on the named allow-list (kernel built-ins and unknown ids -
+ *    fail-closed for EVERY approval policy, see header);
+ *  - gui-gate: the interactive user-input pair - suspends the turn on
+ *    purpose, never enters the approval gate (original GUI-gate exemption);
+ *  - approval-gate / whitelist-fallback: allowed MCP tool under an asking
+ *    policy (executor gate parks it) / a non-asking policy (SPEC §6 兜底). */
+export type ToolPolicyFace = 'denied' | 'gui-gate' | 'approval-gate' | 'whitelist-fallback';
+
+export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {
+  if (!isAllowedToolId(kernelToolId)) return 'denied';
+  const bare = ALLOWED_TOOL_NAMES.has(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
+  if ((USER_INPUT_TOOL_NAMES as readonly string[]).includes(bare)) return 'gui-gate';
+  return ASKING_APPROVAL_POLICIES.has(approvalPolicy) ? 'approval-gate' : 'whitelist-fallback';
+}
+
+/** Kernel built-in face observed in tool.ids() enumeration (improvement-log
+ * 2026-11-15 实测 14 工具; underscore carriers MUST be listed here or the
+ * `<server>_<tool>` shape heuristic would mislabel them). */
+export const KERNEL_BUILTIN_IDS = new Set([
+  'bash',
+  'edit',
+  'write',
+  'apply_patch',
+  'read',
+  'grep',
+  'glob',
+  'list',
+  'ls',
+  'task',
+  'webfetch',
+  'websearch',
+]);
+
+/** Source classification for the diagnostics face: `mcp:<server-id>` for our
+ * own namespace servers (writeConfig), `mcp:unprefixed` for an allowed bare
+ * name (kernels that forward MCP ids unprefixed), `kernel-builtin` for the
+ * known kernel face, `unknown` for anything else (denied by the named list
+ * regardless of label - observation only). */
+export function describeKernelTool(kernelToolId: string, approvalPolicy: string): {
+  id: string;
+  name: string;
+  source: string;
+  allowed: boolean;
+  policy: ToolPolicyFace;
+} {
+  const allowed = isAllowedToolId(kernelToolId);
+  const bare = ALLOWED_TOOL_NAMES.has(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
+  const serverMatch = /^(juscite-[a-z0-9-]+)_(.+)$/.exec(kernelToolId);
+  const source = serverMatch
+    ? `mcp:${serverMatch[1]}`
+    : allowed
+      ? 'mcp:unprefixed'
+      : KERNEL_BUILTIN_IDS.has(kernelToolId)
+        ? 'kernel-builtin'
+        : 'unknown';
+  return { id: kernelToolId, name: allowed ? bare : kernelToolId, source, allowed, policy: toolPolicyFace(kernelToolId, approvalPolicy) };
+}

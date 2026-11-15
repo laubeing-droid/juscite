@@ -119,8 +119,11 @@ try {
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows handle lag */ }
   }
 
+  // B3 (2026-11-15): the allow face is the NAMED list (legal tool names +
+  // juscite-gui names); pkulaw-*/yuandian* prefix ids stay DENIED (prefix
+  // guessing withdrawn, audit B1 §③)
   const TOOL_IDS = ['bash', 'edit', 'write', 'apply_patch', 'webfetch', 'websearch', 'read', 'grep', 'task',
-    'pkulaw-search', 'yuandian_search', 'qcc-legal-lookup', 'juscite-gui_create_goal', 'create_goal'];
+    'pkulaw-search', 'yuandian_search', 'load_skill', 'compress_context', 'juscite-gui_create_goal', 'create_goal'];
 
   const makeRig = async ({ policy, approvalTimeoutMs = 1200, port }) => {
     const dataDir = mkdtempSync(join(tmpdir(), `juscite-a6-${policy}-`));
@@ -181,10 +184,11 @@ try {
       // FLIPPED 2026-11-15 (B2-2/A6 guardrail inversion fix): the asking policy
       // must NOT widen the tool face - bash/edit/webfetch stay denied for EVERY
       // policy (the 1.19.5 serve kernel runs its own built-ins without asking)
-      check('WL-ON-1', 'on-request 工具面 = 纯白名单（护栏反转修复：bash/edit/webfetch 恒拒，不再因可问而放行）',
+      check('WL-ON-1', 'on-request 工具面 = 纯具名白名单（护栏反转修复：bash/edit/webfetch 恒拒；B3：前缀猜测撤，具名法律工具放行）',
         rig.promptCalls[0]?.tools?.bash === false && rig.promptCalls[0]?.tools?.edit === false && rig.promptCalls[0]?.tools?.webfetch === false
           && rig.promptCalls[0]?.tools?.write === false && rig.promptCalls[0]?.tools?.apply_patch === false
-          && rig.promptCalls[0]?.tools?.['pkulaw-search'] === true && rig.promptCalls[0]?.tools?.['qcc-legal-lookup'] === true
+          && rig.promptCalls[0]?.tools?.['pkulaw-search'] === false && rig.promptCalls[0]?.tools?.['yuandian_search'] === false
+          && rig.promptCalls[0]?.tools?.load_skill === true && rig.promptCalls[0]?.tools?.compress_context === true
           && rig.promptCalls[0]?.tools?.['juscite-gui_create_goal'] === true && rig.promptCalls[0]?.tools?.read === false,
         JSON.stringify(rig.promptCalls[0]?.tools));
 
@@ -327,9 +331,10 @@ try {
       const th = rig.store.createThread({ id: 'thread_e', title: 'E 兜底', status: 'idle', mode: 'agent' });
       const started = rig.turns.startTurn('thread_e', { prompt: 'auto 模式' });
       await sleep(200);
-      check('WL-OFF-1', 'auto 工具面 = 纯白名单兜底：可问三件套也全关',
+      check('WL-OFF-1', 'auto 工具面 = 纯具名白名单兜底：可问三件套全关、前缀猜测撤、具名清单放行',
         rig.promptCalls[0]?.tools?.bash === false && rig.promptCalls[0]?.tools?.edit === false && rig.promptCalls[0]?.tools?.webfetch === false
-          && rig.promptCalls[0]?.tools?.['pkulaw-search'] === true && rig.promptCalls[0]?.tools?.['juscite-gui_create_goal'] === true,
+          && rig.promptCalls[0]?.tools?.['pkulaw-search'] === false && rig.promptCalls[0]?.tools?.load_skill === true
+          && rig.promptCalls[0]?.tools?.['juscite-gui_create_goal'] === true,
         JSON.stringify(rig.promptCalls[0]?.tools));
       rig.push('permission.updated', { id: 'perm_e1', type: 'bash', sessionID: 'ses_1', messageID: 'msg_e1', callID: 'call_e1', title: 'Bash', metadata: { toolName: 'bash', command: 'ls' } });
       await sleep(200);
