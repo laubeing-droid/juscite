@@ -2,6 +2,7 @@
 
 - 日期：2026-11-15 · 编制：报告汇编员（缺陷详情与证据见 `docs/bug-hunt-report-0.2.0.md`）
 - 排序：confirmed 缺陷按严重度（高→中→低）；同档内按 BH 编号。**未入库施工单**：BH-23（unconfirmed）单独列 §四取证挂账。
+- **2026-11-15 记账回写（记账员）**：FIX-01..FIX-22 全部已修（批1-5 五提交：`bbe3dc5`/`f420d4b`/`384437b`/`47cd12f`/`9947d67`）+ 记账轮独立复核全绿（tsc TSC_OK；回归 9 探针 76 checks ALL PASS；翻转后 bh01-22 全部 exit 0；压测 3 全绿，silence 真值 trip=150,919ms；probe-sse/probe-leak-sse PASS）。探针翻转均与修复同提交完成（红线①②履行；FIX-14 哈希基线随 E-3 业主裁定未收官）。逐单状态见各节"状态"行。未闭合挂账：SE-01 spec 勘误（FIX-02 验收项4）、契约对表 §2.3 翻行（FIX-22 验收项3）、E-3 哈希基线（FIX-14）、EV-01/EV-02（§四）。
 - 探针语义与修复信号（各 probe-bug-bhNN.mjs 文件头自述 + `docs/defect-probe-map.md` §七，汇编员实读 probe-bug-bh01.mjs:12-15/:52 核实）：复现探针断言的是**缺陷存在**，BUG-CONFIRMED + exit 0 = 缺陷在；**修复落地后的第一信号 = 按现行断言跑出 exit 2（NOT-REPRODUCED，缺陷已不在）**，随即将断言翻转为回归守卫语义（转 probe-regress 口径）并保持 exit 0 绿——翻转与修复同一提交内完成。本表各单"翻绿"均指完成该两步后的终态。
 - 验收总门槛（每单修完即跑，全批修完全量跑）：
   1. 本单 `node probes/probe-bug-bhNN.mjs` 先跑出 exit 2（NOT-REPRODUCED，修复信号），断言翻转后 exit 0 全绿；
@@ -29,6 +30,8 @@
 
 ### FIX-01（BH-01 · 高）GET /v1/threads/:id 补 turns[] 与 latestSeq
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批1 `bbe3dc5`；probe-bug-bh01 同批翻转为回归守卫（turns[] TurnSchema 对齐+hydrate、latestSeq==MAX(seq)、壳等价轮询收敛），2026-11-15 复核实跑 exit 0（4 checks）；验收项 event-shape/session-reuse 同轮全绿。
+
 - **位置**：`runtime/src/server/http-server.ts:222-236`
 - **现状**：`probes/probe-bug-bh01.mjs` BUG-CONFIRMED——detail 无 turns 数组（壳 targetTurn 恒 undefined）；壳等价轮询循环（判停逻辑逐语义等价：找 targetTurn、找不到 continue；节奏压缩为 3s 紧凑死限、无 1.5s 间隔——probe-bug-bh01.mjs:34-47 "verbatim semantics, shortened deadline"）在 runtime turn 已 completed 后仍不收敛；无 latestSeq（订阅起点退化为 0 → 全量重放）。原始实跑 `probes/repromats/recheck/rep-im-poll-shape.mjs 18751`（同设计，3s 死限内 221 次轮询均不收敛）。
 - **建议修法**：返回体加 `turns: [...]`（每 turn 至少 `{id,status,error?,items:[...]}`，形状对齐原版 TurnSchema + hydrate 语义——原版参照 `../juscite-Kun版/juscite/dist/server/routes/threads.js` getThread() 的 `turns: z.array(TurnSchema).default([])` + hydrate 灌 items）与 `latestSeq`（取 store.maxSeqOf(thread.id)）。列表端点（GET /v1/threads）不动。自造字段 `latestAssistantText`/`runningTurnId` 可保留（无害）或顺手删（壳零消费）。
@@ -39,6 +42,8 @@
   3. `node probes/probe-regress-session-reuse.mjs` 全绿（多轮会话不受 turns 组装影响）。
 
 ### FIX-02（BH-02 · 高）流式 delta 改增量语义（emittedLength 差分）
+
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批1 `bbe3dc5`；probe-bug-bh02 同批翻转（追加重放与落库真相逐字符全等）；**红线履行**：regress-event-shape delta-2/delta-3 断言同提交联动翻转，part-echo 未动且实跑 6 checks 绿（预判"仍成立"验证）。**未闭合**：验收项4 SE-01 spec 勘误一句未入档（spec-shim-runtime.md:97-99 仍为内核事件勘误口径，业主裁定前置）。
 
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:217,227,250,256` + `runtime/src/delegate/types.ts:76`（stub 同改）
 - **现状**：`probes/probe-bug-bh02.mjs` BUG-CONFIRMED；原始实跑 `probes/repromats/falsify/probe-r1-delta-append.mjs`：118 字符真相按渲染端追加语义重放成 358 字符（3.0x）。
@@ -56,6 +61,8 @@
 
 ### FIX-03（BH-03 · 中）interrupt(discard) 后迟到事件的 emit 守卫
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批2 `f420d4b`；probe-bug-bh03 同批翻转（迟到 delta/item_completed/usage 全吞、账本零入账、终态照发），复核实跑 exit 0；guardrails/event-shape 验收项同轮绿。
+
 - **位置**：`runtime/src/delegate/turn-manager.ts:89-94`（emit 包装）对照 `:97`（createItem 已有守卫）
 - **现状**：`probes/probe-bug-bh03.mjs` BUG-CONFIRMED；原始实跑：turn_aborted seq=5 后迟到 delta/item_completed/usage 各 1 条入账（seq6/7/8），live SSE + 重放均可见被丢弃内容。
 - **建议修法**：runTurn 的 emit 包装加 `if (signal.aborted) return`（对业务 kind 直接吞掉；heartbeat 不在该路径）；**不误伤 turn 终态事件**（turn_aborted 等走 bus 直发不经该包装）。或备选：interruptTurn 后立即解绑 delegate onEvent。与 FIX-07 共用 emit 拒发出口，建议组 A 同批。
@@ -66,6 +73,8 @@
   3. `node probes/probe-regress-event-shape.mjs` 全绿。
 
 ### FIX-04（BH-04 · 中）seq 水位多写者冲突自愈（或单实例锁）
+
+> **状态（2026-11-15 记账）**已修 ✅ 复核 PASS ✅ —— 批4 `47cd12f`（选自愈方案：UNIQUE 冲突弃 cache 重读水位重试）；probe-bug-bh04 同批翻转（双进程交替发 turn 全 200、seq 稠密单调），复核实跑 exit 0（4 checks）；stress-concurrency/stress-faultinjection 验收项同轮 ALL PASS。
 
 - **位置**：`runtime/src/server/events.ts:59-74`（seqCache cache-once）+ `runtime/src/cli/serve-entry.ts:77-79`（openStore 无单实例锁）
 - **现状**：`probes/probe-bug-bh04.mjs` BUG-CONFIRMED；原始实跑（02 路 probe-dual-process.mjs，18840/18841 双进程同 dataDir）：turn3ViaA 500 "UNIQUE constraint failed: events.thread_id, events.seq"，此后 A 进程每个 turn 都 500。
@@ -78,6 +87,8 @@
 
 ### FIX-05（BH-05 · 中）steer 补发失败不再静默：error 事件 + failed 收敛
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批2 `f420d4b`；probe-bug-bh05 同批翻转（补发失败具名 error+failed 收敛，无静默清队列），复核实跑 exit 0（5 checks）；regress-steer-queue 8 checks 同轮绿。
+
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:119-131`（fireSteer 的 catch）
 - **现状**：`probes/probe-bug-bh05.mjs` BUG-CONFIRMED；原始实跑：`turn_steered accepted: 2` 但补发失败后 steer attempts 1/succeeded 0、error/turn_failed 事件 0、终态 completed。
 - **建议修法**：catch 分支不清队列改为：发 error 事件（具名，如 `steer re-send failed`）+ turn 以 failed（或带注记 completed）收敛；可选 ensureReady 后重试一次再降级（重试仍败必须具名失败，不得回到静默）。注意与 FIX-21（孤儿清扫）同面，建议组 B 同批。
@@ -87,6 +98,8 @@
   2. `node probes/probe-regress-steer-queue.mjs` 全绿（idle 补发/warmup 缓冲/settle 竞态的**成功**路径不回退）。
 
 ### FIX-06（BH-06 · 中）steer 补发交换透传 restrictedTools
+
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批2 `f420d4b`；probe-bug-bh06 同批翻转（steer 交换 prompt_async 实参 hasTools=true），复核实跑 exit 0（6 checks）；regress-tools/regress-steer-queue 验收项同轮绿。
 
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:119-131`（fireSteer 两参调用）对照 `:109`（首发有）
 - **现状**：`probes/probe-bug-bh06.mjs` BUG-CONFIRMED；原始实跑（02 路 D-02）：`promptCalls: [{text:"main prompt",hasTools:true},{text:"steer text",hasTools:false}]`。
@@ -99,6 +112,8 @@
 
 ### FIX-07（BH-07 · 中）预热窗口 abort 检查 + emit 拒发
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批2 `f420d4b`；probe-bug-bh07 同批翻转（abort 后 prompt 零补发、零幽灵事件、收敛 aborted），复核实跑 exit 0；同出口 bh03 复跑绿、guardrails 验收项同轮绿。
+
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:49-116`
 - **现状**：`probes/probe-bug-bh07.mjs` BUG-CONFIRMED；原始实跑（02 路 D-01，ensureReady 延时 400ms）：`promptFiredAfterAbort: 1`、`abortCallsTotal: 0`、`ghostEventsAfterAbort: [item_created, assistant_text_delta ×2, item_completed, usage]`。
 - **建议修法**：execute 在 ensureReady / ensurePump / sessionCreate / prompt_async 四步之间各插 `if (input.signal.aborted) return`（返回已中止语义，不烧配额）；emit 闭包加 aborted 拒发（与 createItem 守卫对称——与 FIX-03 同一出口，组 A 同批）。abort 监听器注册时机提前到 execute 入口（对已 aborted 的 signal 手动触发一次）。
@@ -109,6 +124,8 @@
   3. `node probes/probe-regress-guardrails.mjs` 全绿。
 
 ### FIX-08（BH-08 · 中）sidecar 死亡后 execute 生命周期收口
+
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批3 `384437b`；probe-bug-bh08 同批翻转（护栏/中断当刻收口：live/handler 即时释放、无 stale 重复发射），复核实跑 exit 0；guardrails/session-reuse/stress-faultinjection 验收项同轮绿。
 
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:110-115`（execute `await settled` 无超时兜底）
 - **现状**：`probes/probe-bug-bh08.mjs` BUG-CONFIRMED；原始实跑（02 路 D-03）：hardcap 收敛后 `liveEntries:1, handlers:1`；第二 turn 后 `duplicateEventsForStaleTurn: [item_created, assistant_text_delta, usage]`。
@@ -121,6 +138,8 @@
 
 ### FIX-09（BH-09 · 中）sidecar 重启后客户端跟随（接线 reset）
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批3 `384437b`；probe-bug-bh09 同批翻转（sidecar exit → client.reset() 接线，重生后请求打新端点），复核实跑 exit 0；stress-faultinjection 验收项同轮 ALL PASS。
+
 - **位置**：`runtime/src/delegate/opencode-client.ts:24-36`（sdk() 缓存）；`reset()`（:38-44）当前全仓零调用
 - **现状**：`probes/probe-bug-bh09.mjs` BUG-CONFIRMED；02 路进程内直测：sidecar 重生后 endpoint#2（端口/密码均变），sessionCreate 仍打 #1 死端口 `TypeError: fetch failed`。
 - **建议修法**（二选一）：OpencodeSidecar exit 回调里注入 `client.reset()`（生命周期闭环）；或 sdk() 缓存建库时的 endpoint 端口/密码、与 `sidecar.getEndpoint()` 不一致时丢弃缓存重建。顺手给 pump 重连加退避上限（client.ts:75-79 当前每 1s 无上限重连死端口）。
@@ -131,6 +150,8 @@
 
 ### FIX-10（BH-10 · 中）events 坏行逐行容错 + SSE 先探后发
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批4 `47cd12f`；probe-bug-bh10 同批翻转（坏行跳过+好帧照发+具名告警、usage 200），复核实跑 exit 0（7 checks）；probe-sse 验收项同轮 PASS。
+
 - **位置**：`runtime/src/store/db.ts:253-269`（eventsSince/usageEvents 裸 JSON.parse）+ `runtime/src/server/http-server.ts:140-143`（SSE 先表头后解析）
 - **现状**：`probes/probe-bug-bh10.mjs` BUG-CONFIRMED；原始实跑：坏行注入后 `SSE status: 200 | frames: 0 | bytes: 0`、`/v1/usage 500`，其余功能不受影响。
 - **建议修法**：eventsSince/usageEvents 逐行 try/catch，坏行跳过（可计数+stderr 一次具名告警，便于人工清理）；SSE 分支先探一行成功再 initSseResponse（或整批 map 完成后再写表头）。
@@ -140,6 +161,8 @@
   2. `node probes/probe-sse.mjs` 全绿（重放/水位/心跳不回退）。
 
 ### FIX-11（BH-11 · 中）usage 事件改嵌套 UsageSnapshot 形状
+
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批4 `47cd12f`；probe-bug-bh11 同批翻转（event.usage 子对象 UsageSnapshot 字段名，平铺 tokens/cost 镜像保留→读点不破），复核实跑 exit 0；regress-event-shape 13 checks 同轮绿（平铺未删，验收项3 免跑口径）。
 
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:322-334` + `runtime/src/delegate/types.ts:85-89`（stub 同改）
 - **现状**：`probes/probe-bug-bh11.mjs` BUG-CONFIRMED；渲染端读 `event.usage` 子对象（AppShell:4555-4556 → usageFromCore，AppShell:4081-4112），我方发平铺 `{model, tokens, cost}` → 事件被静默丢弃、用量 UI 永不显示。
@@ -152,6 +175,8 @@
 
 ### FIX-12（BH-12 · 中）items 状态回写 + finishTurn 收敛 open items
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批1 `bbe3dc5`；probe-bug-bh12 同批翻转（completed/failed 两路径库回显均无 running 态 tool_call），复核实跑 exit 0（6 checks）；guardrails 绿；bh01 复跑绿（turns[].items 无僵尸，验收项3）。
+
 - **位置**：`runtime/src/store/db.ts:197-242`（Store 无 updateItem）+ `runtime/src/delegate/turn-manager.ts:176-185`（finishTurn 注释"Converge open items"但只改 turn 行）
 - **现状**：`probes/probe-bug-bh12.mjs` BUG-CONFIRMED；原始实跑（03 路 C2/C3）：tool_call 事件流 completed、库回显 running（成功与失败路径同样）。
 - **建议修法**：Store 加 item 状态回写（updateItemStatus/updateItem）；事件流 item_updated 时回写；finishTurn 收敛该 turn 全部 open items（对齐原版语义：approval→expired、user_input→cancelled，arch01 §2.4）。
@@ -163,6 +188,8 @@
 
 ### FIX-13（BH-13 · 中）redact 增补三正则 + lastError 滚动追加
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批4 `47cd12f`；probe-bug-bh13 同批翻转，**红线履行**：复跑输出"六形态全部 [redacted]"（A 组增补三形态覆盖 + B 组现行三对照保持）；regress-envchain 23 checks 同轮绿。EV-02 in-vivo 定界维持 UNKNOWN（不阻塞，§四）。
+
 - **位置**：`runtime/src/delegate/opencode-runtime.ts:29-35`（redact）+ `:141`（lastError 逐 chunk 覆盖）
 - **现状**：`probes/probe-bug-bh13.mjs` BUG-CONFIRMED（内含 B 组对照）；原始实跑（01 路端到端真生产代码、假内核预埋、marker 全合成）：env-dump 裸赋值 / 智谱 hex.secret / URL ?apikey= 三形态 LEAKED 并出现在 turn 失败报文 tail；B 组三形态全部 [redacted]。
 - **建议修法**：redact 增补三条：kv 赋值形态 `/(?:api_?key|apikey|token|secret)[=:]\s*[^\s"',]{8,}/gi`、URL 查询串 `/(?:api_?key|apikey|token)=([^&\s"]{8,})/gi`、智谱形态 `/\b[0-9a-f]{16}\.[A-Za-z0-9]{16,}\b/g`；lastError 改滚动追加（`+=` + 尾部截断防无界）。**红线：B 组对照三形态必须保持 [redacted]。**
@@ -172,6 +199,8 @@
   2. `node probes/probe-regress-envchain.mjs` 全绿（{env:} 无字面量、哨兵、三环优先级不回退）。
 
 ### FIX-14（BH-14 · 中）packaging 资源树 pipeline.py 补 import json
+
+> **状态（2026-11-15 记账）**：代码已修 ✅ 复核 PASS ✅（单方不收官 ⚠）—— 批4 `47cd12f` 提交内只有探针翻转；修复本体落 gitignore 的 packaging/out 资源树（.gitignore:7，**commit diff 不可见**），文件实况 `import json` 在位（pipeline.py:16），probe-bug-bh14 对 app-dir+baseline 双份守卫复核实跑 exit 0。**未闭合**：产物哈希基线重建随 E-3 业主裁定联动（红线③，探针 NOTE 明示不校验哈希）——裁定前本单不单方面收官。
 
 - **位置**：`packaging/out/app-dir/resources/document/pipeline.py:152,187`
 - **现状**：`probes/probe-bug-bh14.mjs` BUG-CONFIRMED；01 路 grep+sed 实读复验（文件头无 `import json`，:152/:187 两处 `json.dumps`）。
@@ -187,6 +216,8 @@
 
 ### FIX-15（BH-15 · 低）servedModel 钳制覆盖列表面
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批5 `9947d67`；probe-bug-bh15 同批翻转（列表与单查两面同为 servedModel），复核实跑 exit 0；regress-servedmodel 同批补列表档断言（6→7 checks）同轮绿。
+
 - **位置**：`runtime/src/server/http-server.ts:202-205`
 - **现状**：`probes/probe-bug-bh15.mjs` BUG-CONFIRMED；原始实跑：`list model: "glm-4-air"`（遗留 id）vs `detail model: "glm-5.3-flash"`。
 - **建议修法**：列表 map 时同样以 servedModel 覆盖 model 字段（一行）。
@@ -194,6 +225,8 @@
 - **验收断言**：`node probes/probe-bug-bh15.mjs` 翻绿（list 与 detail 同为 servedModel）；`node probes/probe-regress-servedmodel.mjs` 全绿（建/单查/turn 管道/回退链不回退，建议同批给该探针补列表档断言）。
 
 ### FIX-16（BH-16 + BH-17 合单 · 低）入口错误档位：validation_error 与 400/404
+
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批5 `9947d67`；probe-bug-bh16 + probe-bug-bh17 同批翻转（畸形/超限→400 validation_error、坏百分号→400/404 非 500，服务存活），复核实跑双 exit 0；regress-http-face 4 checks 同轮绿。
 
 - **位置**：`runtime/src/server/router.ts:55-65`（readJsonBody）+ `http-server.ts:87`（SSE decode）+ `router.ts:44`（resolve decode）+ `http-server.ts:111-122`（catch）
 - **现状**：`probes/probe-bug-bh16.mjs`、`probes/probe-bug-bh17.mjs` BUG-CONFIRMED；原始实跑：malformedJson/oversizedBody 均 500 internal_error（183ms，服务不死）；`%zz` 路径 500 "URI malformed"。
@@ -206,6 +239,8 @@
 
 ### FIX-17（BH-18 · 低）3 个 DELETE 补具名 501 + diagnostics 路由优先级
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批5 `9947d67`；probe-bug-bh18 同批翻转（三 DELETE → 具名 501；diagnostics 独立命中 message 语义正确），复核实跑 exit 0。
+
 - **位置**：`runtime/src/server/http-server.ts:336-373`（stub 注册表）
 - **现状**：`probes/probe-bug-bh18.mjs` BUG-CONFIRMED；原始实跑（54 路由全扫）：`DELETE /v1/threads/:id/todos|review`、`DELETE /v1/knowledge/file` 均 400 "method not allowed"；`GET /v1/attachments/diagnostics` 被 `/v1/attachments/:id` 吞参。
 - **建议修法**：stub 注册表补 `DELETE /v1/threads/:id/todos`、`DELETE /v1/threads/:id/review`、`DELETE /v1/knowledge/*` 三条具名 501；diagnostics 静态路由先于 `:id` 参数路由匹配。
@@ -213,6 +248,8 @@
 - **验收断言**：`node probes/probe-bug-bh18.mjs` 翻绿：三 DELETE → 501 not_implemented；diagnostics 独立命中（message 语义正确）。
 
 ### FIX-18（BH-19 · 低）SSE 背压：处理 res.write 返回值
+
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批5 `9947d67`；probe-bug-bh19 同批翻转（滞留连接宽限销毁、销毁后零写入、堆无残留），复核实跑 exit 0；probe-sse + probe-leak-sse 验收项同轮 PASS（L-04a）。
 
 - **位置**：`runtime/src/server/sse.ts:10-12`
 - **现状**：`probes/probe-bug-bh19.mjs` BUG-CONFIRMED；原始实跑（--expose-gc）：零消费订阅 + ~1MB payload → 服务端 RSS +13MB（对照 +2MB）。
@@ -224,6 +261,8 @@
 
 ### FIX-19（BH-20 · 低）护栏 trip 检查移入 emit 同步路径
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批5 `9947d67`；probe-bug-bh20 同批翻转（同步风暴 10001 事件→failed+"event storm breaker"、单终态、无 unhandledRejection），复核实跑 exit 0；guardrails 5 checks 同轮绿。
+
 - **位置**：`runtime/src/delegate/turn-manager.ts:121-135`（Promise.race）
 - **现状**：`probes/probe-bug-bh20.mjs` BUG-CONFIRMED（机理；现场可达 unconfirmed——现有两个 delegate 均无法同步内爆，探针文件头已注明）；原始实跑（03 路 D4）：同步 emit 10001 事件 → trip 触发但终态 completed、无 error 事件。
 - **建议修法**：trip 检查置于 emit 计数同步路径——eventCount 超限当刻置 aborted 标志并直接抛/拒绝（race 前后均生效），不等微任务排队的 rejection。
@@ -234,6 +273,8 @@
 
 ### FIX-20（BH-21 · 低）POST turns 拦 attachmentIds 同发 501
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批5 `9947d67`；probe-bug-bh21 同批翻转（attachmentIds 非空→501 not_implemented；旧字段名拦截保留；无附件路径不误伤），复核实跑 exit 0。
+
 - **位置**：`runtime/src/server/http-server.ts:255-272`
 - **现状**：`probes/probe-bug-bh21.mjs` BUG-CONFIRMED；代码对表：只拦 `body.attachments`，渲染端实际字段名 `attachmentIds`（AppShell:4783-4784）→ 附件 id 被静默吞。
 - **建议修法**：拦 `body.attachmentIds` 非空同发 501（与 decision #9 具名降级边界对齐，杜绝未来附件能力补齐后的静默丢内容暗口）。reasoningEffort/guiPlan 保持静默忽略（未实现面，非失配——如需具名可另立单）。
@@ -242,6 +283,8 @@
 
 ### FIX-21（BH-22 · 低）steerBuffer 孤儿清扫
 
+> **状态（2026-11-15 记账）**：已修 ✅ 复核 PASS ✅ —— 批2 `f420d4b`；probe-bug-bh22 同批翻转（孤儿 steer 被清扫/拒绝，buffer 归零），复核实跑 exit 0（3 checks）；regress-steer-queue 同轮绿。
+
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:143-150`（清理只在 execute finally :114）
 - **现状**：`probes/probe-bug-bh22.mjs` BUG-CONFIRMED；原始实跑：turn completed 后 steer → `steerBufferEntries: 1`，500ms 后仍在。
 - **建议修法**：finishTurn 或 steer 入口处对非 running turn 的 buffer 条目清扫/报错（拒绝非 running steer 或即弃+日志）。建议与 FIX-05/FIX-06 组 B 同批（同 steer 面）。
@@ -249,6 +292,8 @@
 - **验收断言**：`node probes/probe-bug-bh22.mjs` 翻绿（孤儿 steer 被清扫/拒绝，buffer 归零）；`node probes/probe-regress-steer-queue.mjs` 全绿。
 
 ### FIX-22（契约对表遗留 · 低）tool_call_started / tool_call_finished 死帧对齐
+
+> **状态（2026-11-15 记账）**：代码已修 ✅ 复核 PASS ✅（选方案①携带 item）—— 批5 `9947d67`；regress-event-shape 同批补 tool-1 断言（"tool_call_started/finished 携带完整 item 合同对象"）复跑 13 checks 绿；regress-tools 同轮绿。**未闭合**：验收项3 契约对表 §2.3 两行 ❌→✅ 未翻（contract-alignment-table.md:145/:151 仍记"无 item"、:230 仍列本单为开口跟踪单）——文档侧挂账待补。
 
 - **来源**：`docs/contract-alignment-table.md` §2.3/§5 两条 ❌——两事件发 `{toolName,callId}` **无 item**，渲染端 `if (event.item) emitItem(...)`（AppShell:4483-4487）将整事件丢弃（死帧；原版 ItemEvent 携带 item）。实际渲染由 item_created 承载，影响轻，故未进缺陷台账（非 BH 条目），本单为对表遗留的**补录跟踪单**，不再悬空。
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:283`（tool_call_started）/ `:308`（tool_call_finished）
@@ -262,6 +307,8 @@
 ---
 
 ## 四、取证挂账单（非修复单；需真内核额度或业主输入）
+
+> **状态（2026-11-15 记账）**：EV-01/EV-02 均维持挂账未动——probe-bug-bh23 仍为机理复现口径（未翻转，设计如此），待真内核额度；EV-02 无新观测，维持 UNKNOWN。
 
 ### EV-01（BH-23 · unconfirmed）真内核取证：用户回显 part 是否发后续帧
 
