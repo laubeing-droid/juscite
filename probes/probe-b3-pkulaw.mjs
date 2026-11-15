@@ -921,6 +921,10 @@ async function waitFor(fn, timeoutMs, label) {
       JUSCITE_API_KEY: 'synthetic-b3-pkulaw-key',
       JUSCITE_OPENCODE_BIN: process.execPath,
       JUSCITE_MCP_CONFIG: mcpConfigPath,
+      // B4-2/D3 isolation: the pkulaw chain under test needs the STATIC tool
+      // face; a machine's user skills declaring allowedTools would legitimately
+      // narrow it (probe-b4-d3-toolface owns that face)
+      JUSCITE_SKILLS: 'off',
     },
   });
   if (!(await waitReady(rt, 12_000))) {
@@ -934,6 +938,7 @@ async function waitFor(fn, timeoutMs, label) {
         JUSCITE_API_KEY: 'synthetic-b3-pkulaw-key',
         JUSCITE_OPENCODE_BIN: process.execPath,
         JUSCITE_MCP_CONFIG: mcpConfigPath,
+        JUSCITE_SKILLS: 'off',
       },
     });
     if (!(await waitReady(rt, 12_000))) {

@@ -22,6 +22,14 @@
  *   data_compliance / fact_verification_finalize / compress_context
  *                                          (B3-4 合规与上下文 trio; see the
  *                                          per-tool modules and audit §B1)
+ *   knowledge_search / _list_tree / _read_file / _write_file / _create_folder /
+ *   _move / _classify / _delete / _sync / _diagnostics / _auto_retrieve /
+ *   _legal_external_sources / _citation_verify / _writing_style
+ *                                          (C2 knowledge 14; ROADMAP B5,
+ *                                          audit named-caliber-2.md §1; all
+ *          executors go through the runtime /v1/knowledge/* HTTP face -
+ *          single store writer lives there; auto_retrieve rides the SPEC §11
+ *          limitRetrievalInjection ≤2000-token hard bound)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -38,6 +46,24 @@ import { createInterface } from 'node:readline';
 import { boundToolPayloadText } from './output-guard.js';
 import { resolveUnderRoot } from '../server/path-guard.js';
 import { sharedSkillCatalog } from './skill-catalog.js';
+import { limitRetrievalInjection, estimateTokens } from '../server/retrieval-limit.js';
+import {
+  compactKnowledgeAutoRetrieveToolOutput,
+  compactKnowledgeSearchToolOutput,
+  compactKnowledgeTreeToolOutput,
+  KNOWLEDGE_TREE_DEFAULT_LIMIT,
+  KNOWLEDGE_TREE_MAX_LIMIT,
+} from './knowledge-tool-output.js';
+import { legalExternalSearch } from '../knowledge/legal-external-search.js';
+import {
+  citationReferenceSearchQueries,
+  extractReferenceEntries,
+  verifyPaperCitations,
+  type VerifyDocument,
+} from '../knowledge/citation-verifier.js';
+import { buildWritingStyleInstruction } from '../knowledge/writing-style.js';
+import { KNOWLEDGE_SYNC_MAX_FILES } from '../knowledge/contracts.js';
+import { DEFAULT_KNOWLEDGE_SYNC_MAX_FILES } from '../knowledge/knowledge-store.js';
 import { RUNTIME_URL, runtimeFetch, runtimeUserInputAsk } from './runtime-face.js';
 import { documentSkillExecute } from './document-skill.js';
 import { requestDocumentPreferences } from './document-preferences.js';
@@ -450,6 +476,278 @@ async function installSkill(args: Record<string, unknown>): Promise<Record<strin
     userSkillRoot: installed.userSkillRoot,
     discoveredSkills: diagnostics.skills.length,
     roots: diagnostics.roots,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// C2 knowledge 14 (ROADMAP B5; original adapters/tool/knowledge-tool-provider.js
+// executed in-process against the store - this process holds no store, so every
+// executor goes through the runtime /v1/knowledge/* HTTP face, the same
+// single-writer discipline as the goal/todo tools). Model-facing retrieval
+// output rides the SPEC §11 limitRetrievalInjection hard bound (≤2000 tokens,
+// top-8) - retrieval-limit.ts names knowledge as the C 类面 that MUST pass
+// through it, and knowledge_auto_retrieve is exactly that injection point.
+// ---------------------------------------------------------------------------
+
+/** Knowledge face fetch with the named-error convention (face 503 -> ToolError). */
+async function knowledgeFace(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<any> {
+  const res = await runtimeFetch(path, { timeoutMs: 20_000, ...init });
+  if (res.status !== 200) {
+    throw new ToolError(`knowledge face ${path} failed (${res.status}: ${res.body?.message ?? res.body?.error ?? 'no message'})`);
+  }
+  return res.body;
+}
+
+/** Binary office/PDF/image shapes read through the extraction face, everything
+ * else as UTF-8 (same split as the original readKnowledgeFileText). */
+const EXTRACTED_DOCUMENT_RE = /\.(?:pdf|docx?|pptx?|xlsx?|png|jpe?g|webp|bmp|tiff?)$/i;
+const MODEL_LINE_MAX_CHARS = 240;
+
+function modelKnowledgeTextLines(content: string): string[] {
+  return content.split('\n').flatMap((line) => {
+    if (line.length <= MODEL_LINE_MAX_CHARS) return [line];
+    const chunks: string[] = [];
+    for (let offset = 0; offset < line.length; offset += MODEL_LINE_MAX_CHARS) {
+      chunks.push(line.slice(offset, offset + MODEL_LINE_MAX_CHARS));
+    }
+    return chunks;
+  });
+}
+
+async function readKnowledgeFileText(filePath: string): Promise<{ path: string; content: string; extractionMethod: 'document-text' | 'utf8-read' }> {
+  if (EXTRACTED_DOCUMENT_RE.test(filePath)) {
+    const extracted = await knowledgeFace(`/v1/knowledge/file/extract-text?path=${encodeURIComponent(filePath)}`);
+    const content = extracted?.text ?? '';
+    if (!String(content).trim()) {
+      throw new ToolError(`no extractable text found in ${filePath}`);
+    }
+    return { path: String(extracted.path ?? filePath), content: String(content), extractionMethod: 'document-text' };
+  }
+  const result = await knowledgeFace(`/v1/knowledge/file?path=${encodeURIComponent(filePath)}&encoding=utf8`);
+  return { path: String(result.path ?? filePath), content: String(result.content ?? ''), extractionMethod: 'utf8-read' };
+}
+
+async function knowledgeSearch(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  const query = typeof args.query === 'string' ? args.query.trim() : '';
+  if (!query) return new ToolResultIsError({ error: 'query is required' });
+  const limit = typeof args.limit === 'number' && Number.isFinite(args.limit)
+    ? Math.max(1, Math.min(20, Math.floor(args.limit)))
+    : 8;
+  const layer = ['principle', 'architecture', 'standard', 'implementation', 'experience'].includes(String(args.layer))
+    ? String(args.layer)
+    : undefined;
+  const body = await knowledgeFace(
+    `/v1/knowledge/search?q=${encodeURIComponent(query)}&top_k=${limit}&include_content=false${layer ? `&layer=${layer}` : ''}`,
+  );
+  return compactKnowledgeSearchToolOutput({ query, layer: layer ?? 'all', sources: body?.hits ?? [] });
+}
+
+async function knowledgeListTree(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const prefix = typeof args.prefix === 'string' && args.prefix.trim() ? args.prefix.trim() : undefined;
+  const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
+  const limit = Math.max(1, Math.min(KNOWLEDGE_TREE_MAX_LIMIT, Math.floor(Number(args.limit) || KNOWLEDGE_TREE_DEFAULT_LIMIT)));
+  const body = await knowledgeFace(`/v1/knowledge/tree${prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''}`);
+  return compactKnowledgeTreeToolOutput(body?.nodes ?? [], offset, limit);
+}
+
+async function knowledgeReadFile(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  const filePath = typeof args.path === 'string' ? args.path.trim() : '';
+  if (!filePath) return new ToolResultIsError({ error: 'path is required' });
+  try {
+    const result = await readKnowledgeFileText(filePath);
+    const allLines = modelKnowledgeTextLines(result.content);
+    const offset = Math.max(1, Math.floor(Number(args.offset) || 1));
+    const limit = Math.max(1, Math.min(500, Math.floor(Number(args.limit) || 200)));
+    if (offset > allLines.length) {
+      return new ToolResultIsError({
+        path: result.path,
+        error: `offset ${offset} is beyond the file's ${allLines.length} lines; use offset=${Math.max(1, allLines.length)} or lower.`,
+        total_lines: allLines.length,
+      });
+    }
+    const selected = allLines.slice(offset - 1, offset - 1 + limit);
+    const content = selected.join('\n');
+    const endLine = Math.min(allLines.length, offset - 1 + selected.length);
+    const truncated = endLine < allLines.length;
+    return {
+      path: result.path,
+      extraction_method: result.extractionMethod,
+      content,
+      start_line: offset,
+      end_line: endLine,
+      total_lines: allLines.length,
+      truncated,
+      ...(truncated
+        ? { note: `[showing lines ${offset}-${endLine} of ${allLines.length}. Use offset=${endLine + 1} to continue reading.]` }
+        : {}),
+    };
+  } catch (err) {
+    return new ToolResultIsError({ error: `failed to read file: ${String((err as Error)?.message ?? err)}` });
+  }
+}
+
+async function knowledgeWriteFile(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const filePath = typeof args.path === 'string' ? args.path.trim() : '';
+  const content = typeof args.content === 'string' ? args.content : '';
+  if (!filePath) throw new ToolError('path is required');
+  return knowledgeFace('/v1/knowledge/file', { method: 'POST', body: { path: filePath, content, encoding: 'utf8' } });
+}
+
+async function knowledgeCreateFolder(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const folderPath = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : '';
+  if (!folderPath) throw new ToolError('path is required');
+  return knowledgeFace('/v1/knowledge/folder', { method: 'POST', body: { path: folderPath } });
+}
+
+async function knowledgeMove(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const sourcePath = typeof args.sourcePath === 'string' ? args.sourcePath.trim() : '';
+  const destPath = typeof args.destPath === 'string' ? args.destPath.trim() : '';
+  if (!sourcePath || !destPath) throw new ToolError('sourcePath and destPath are required');
+  return knowledgeFace('/v1/knowledge/move', { method: 'POST', body: { sourcePath, destPath } });
+}
+
+async function knowledgeClassify(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const paths = Array.isArray(args.paths)
+    ? args.paths.filter((path): path is string => typeof path === 'string' && path.trim().length > 0)
+    : undefined;
+  const targetRoot = typeof args.targetRoot === 'string' ? args.targetRoot.trim() : undefined;
+  const dryRun = args.dryRun === true;
+  return knowledgeFace('/v1/knowledge/classify', {
+    method: 'POST',
+    body: { ...(paths ? { paths } : {}), ...(targetRoot ? { targetRoot } : {}), dryRun },
+    timeoutMs: 120_000,
+  });
+}
+
+async function knowledgeDelete(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const filePath = typeof args.path === 'string' ? args.path.trim() : '';
+  if (!filePath) throw new ToolError('path is required');
+  return knowledgeFace(`/v1/knowledge/file?path=${encodeURIComponent(filePath)}`, { method: 'DELETE' });
+}
+
+async function knowledgeSync(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const maxFiles = typeof args.maxFiles === 'number' && Number.isFinite(args.maxFiles)
+    ? Math.max(1, Math.min(KNOWLEDGE_SYNC_MAX_FILES, Math.floor(args.maxFiles)))
+    : DEFAULT_KNOWLEDGE_SYNC_MAX_FILES;
+  return knowledgeFace('/v1/knowledge/sync', { method: 'POST', body: { maxFiles }, timeoutMs: 120_000 });
+}
+
+async function knowledgeDiagnostics(): Promise<Record<string, unknown>> {
+  const body = await knowledgeFace('/v1/knowledge/diagnostics');
+  return body?.knowledge ?? body ?? {};
+}
+
+async function knowledgeAutoRetrieve(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  const query = typeof args.query === 'string' ? args.query.trim() : '';
+  if (!query) return new ToolResultIsError({ error: 'query is required' });
+  const excludeExpired = args.excludeExpired !== false;
+  const layer = ['principle', 'architecture', 'standard', 'implementation', 'experience'].includes(String(args.layer))
+    ? String(args.layer)
+    : undefined;
+  const qs = new URLSearchParams({ q: query, exclude_expired: String(excludeExpired) });
+  if (layer) qs.set('layer', layer);
+  const result = await knowledgeFace(`/v1/knowledge/retrieve?${qs.toString()}`, { timeoutMs: 60_000 });
+  // SPEC §11 强制收口：进入内核上下文的检索结果必须经 limitRetrievalInjection
+  // （≤2000 token / top-8 精要 / 原文引用化）—— B2-5 预埋件的强制实现。
+  const limited = limitRetrievalInjection(
+    (result?.sources ?? []).map((source: { path?: string; title?: string; excerpt?: string }) => ({
+      path: String(source.path ?? ''),
+      title: source.title ? String(source.title) : undefined,
+      excerpt: String(source.excerpt ?? ''),
+    })),
+  );
+  const output = compactKnowledgeAutoRetrieveToolOutput({
+    contextText: limited.text,
+    sources: result?.sources ?? [],
+    consultedExternal: result?.consultedExternal === true,
+    latencyMs: Number(result?.latencyMs ?? 0),
+    bibliography: String(result?.bibliography ?? ''),
+    citations: Array.isArray(result?.citations) ? result.citations.map(String) : [],
+  });
+  return {
+    ...output,
+    _injection: {
+      tokenEstimate: limited.tokenEstimate,
+      budgetTokens: 2000,
+      includedCount: limited.includedCount,
+      totalSources: limited.totalSources,
+      truncated: limited.truncated,
+      reestimated: estimateTokens(limited.text),
+    },
+  };
+}
+
+async function knowledgeLegalExternalSources(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const query = typeof args.query === 'string' ? args.query.trim() : '';
+  if (!query) return { error: 'query is required' } as Record<string, unknown>;
+  // Network happens in THIS process (same as the original in-process tool);
+  // failures are honest fail-soft records=[] + guidance summary.
+  const result = await legalExternalSearch(query);
+  return result as unknown as Record<string, unknown>;
+}
+
+async function flattenKnowledgeFiles(nodes: Array<{ kind: 'file' | 'folder'; name: string; path: string; children?: unknown[] }>, out: VerifyDocument[] = []): Promise<VerifyDocument[]> {
+  for (const node of nodes) {
+    if (node.kind === 'file') out.push({ title: node.name, relativePath: node.path });
+    if (Array.isArray(node.children)) await flattenKnowledgeFiles(node.children as never, out);
+  }
+  return out;
+}
+
+async function knowledgeCitationVerify(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  const draft = typeof args.draft === 'string' ? args.draft : '';
+  if (!draft) return new ToolResultIsError({ error: 'draft is required' });
+  const diagnostics = await knowledgeDiagnostics();
+  if (Number(diagnostics.documentCount ?? 0) === 0) {
+    return new ToolResultIsError({
+      verificationPassed: false,
+      documentStats: { totalCitations: 0, verified: 0, notFound: 0, contentMismatch: 0, suspicious: 0 },
+      checks: [],
+      recommendations: ['知识库为空，无法核验引用。请先同步知识库。'],
+    });
+  }
+  const references = extractReferenceEntries(draft);
+  const tree = await knowledgeFace('/v1/knowledge/tree');
+  const allDocs = await flattenKnowledgeFiles(tree?.nodes ?? []);
+  let result = verifyPaperCitations(draft, { documents: allDocs, chunks: [] });
+  // Filename pass unresolved -> focused search per reference (original two-pass).
+  if (result.documentStats.notFound > 0 || result.documentStats.contentMismatch > 0) {
+    for (const reference of references.slice(0, 50)) {
+      for (const query of citationReferenceSearchQueries(reference.text)) {
+        const hits = await knowledgeFace(`/v1/knowledge/search?q=${encodeURIComponent(query.slice(0, 500))}&top_k=5`);
+        for (const hit of hits?.hits ?? []) {
+          if (!allDocs.some((d) => d.relativePath === hit.relativePath)) {
+            allDocs.push({ title: hit.title, relativePath: hit.relativePath, keywords: hit.keywords });
+          }
+        }
+        if ((hits?.hits ?? []).length > 0) break;
+      }
+    }
+    result = verifyPaperCitations(draft, { documents: allDocs, chunks: [] });
+  }
+  const hasCitations = result.documentStats.totalCitations > 0;
+  const hasVerificationErrors = result.documentStats.notFound > 0 || result.documentStats.contentMismatch > 0;
+  const recommendations = hasCitations
+    ? result.recommendations
+    : ['未发现 [N] 格式的正文引用标记，不能视为已完成引用核验。'];
+  const payload = {
+    ...result,
+    recommendations,
+    verificationPassed: hasCitations && !hasVerificationErrors,
+  };
+  return new ToolResultIsError(payload);
+}
+
+function knowledgeWritingStyle(args: Record<string, unknown>): Record<string, unknown> {
+  const documentType = typeof args.documentType === 'string' ? args.documentType.trim() : undefined;
+  return {
+    documentType: documentType ?? 'generic',
+    instruction: buildWritingStyleInstruction(documentType),
+    principles: [
+      '法律三段论结构（大前提→小前提→结论）',
+      '请求权基础分析方法',
+      '每个论点必须有法律依据或案例支撑',
+    ],
   };
 }
 
@@ -907,6 +1205,228 @@ const TOOLS: ToolDef[] = [
     },
     policy: 'auto',
     run: (args, ctx) => compressContextTool(args, ctx),
+  },
+  // ---- C2 knowledge 14 (ROADMAP B5; original knowledge-tool-provider.js,
+  // policy:'auto' on ALL 14 like the original defineTool tables) ----
+  {
+    name: 'knowledge_search',
+    description:
+      'Search the local legal knowledge base for relevant source files and compact excerpts by semantic keyword query. Returns ranked source references and snippets; use knowledge_read_file only when the exact full passage is needed. Supports pyramid layer filtering — pass a layer (principle, architecture, standard, implementation, experience) to narrow results. Do not call this again for the same question when knowledge_auto_retrieve already returned usable local evidence.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query for legal terms, clauses, case names, or keywords' },
+        limit: { type: 'number', minimum: 1, maximum: 20, description: 'Max results considered by retrieval (default 8, max 20); model-facing output is compacted further' },
+        layer: { type: 'string', enum: ['principle', 'architecture', 'standard', 'implementation', 'experience'], description: 'Optional: restrict to a specific knowledge layer. The knowledge base has 5 layers: L1原则, L2架构, L3规范, L4实现, L5经验. Use this when you know what abstraction level you need.' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeSearch(args),
+  },
+  {
+    name: 'knowledge_list_tree',
+    description:
+      'List one bounded page of the managed knowledge-base folder. Folder entries include childCount but do not recursively embed every descendant; pass prefix to open a folder and offset to continue. Prefer knowledge_search when looking for content.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prefix: { type: 'string', description: 'Optional subfolder path to list. Omit to list the root.' },
+        offset: { type: 'number', minimum: 0, description: 'Zero-based page offset. Default 0.' },
+        limit: { type: 'number', minimum: 1, maximum: KNOWLEDGE_TREE_MAX_LIMIT, description: `Page size. Default ${KNOWLEDGE_TREE_DEFAULT_LIMIT}, max ${KNOWLEDGE_TREE_MAX_LIMIT}.` },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeListTree(args),
+  },
+  {
+    name: 'knowledge_read_file',
+    description:
+      'Read model-consumable text from a specific file in the managed knowledge base by relative path. Text files are read as UTF-8; PDF/Office/image documents use the same extraction/OCR pipeline as indexing. Returns at most the first 200 lines (or a page via offset/limit) to bound token cost; use offset to continue reading a large document page by page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative file path within the knowledge base (e.g. "contracts/NDA.md" or "法规/民法典.pdf")' },
+        offset: { type: 'number', description: '1-based starting line. Default 1.' },
+        limit: { type: 'number', description: 'Max lines to return. Default 200, max 500.' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeReadFile(args),
+  },
+  {
+    name: 'knowledge_write_file',
+    description:
+      'Create or overwrite a file in the managed knowledge base. The content is plain text (UTF-8). Use this to save generated documents, legal memos, research notes, or any text content into the knowledge base for future reference.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative file path within the knowledge base (e.g. "memos/分析报告.md" or "合同审查/2024-供应商合同.md"). Parent folders are auto-created.' },
+        content: { type: 'string', description: 'File content as plain UTF-8 text' },
+      },
+      required: ['path', 'content'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeWriteFile(args),
+  },
+  {
+    name: 'knowledge_create_folder',
+    description:
+      'Create a new folder under managed root. Use this to organize documents into categories (e.g. "合同审查", "法规汇编", "案例研究"). Parent folders are auto-created.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative folder path (e.g. "项目文档/2024")' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeCreateFolder(args),
+  },
+  {
+    name: 'knowledge_move',
+    description:
+      'Move or rename a file or folder within the managed knowledge base. Use this to reorganize documents, fix naming, or move files between folders. Works for both files and folders.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourcePath: { type: 'string', description: 'Current relative path of the file or folder' },
+        destPath: { type: 'string', description: 'New relative path (can include different parent folder for move, or just new name for rename)' },
+      },
+      required: ['sourcePath', 'destPath'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeMove(args),
+  },
+  {
+    name: 'knowledge_classify',
+    description:
+      'Automatically classify managed knowledge-base files into practical category folders such as 法规规范, 合同协议, 诉讼仲裁, 案例判例, 调研报告, 模板范本, 音视频, 图片资料, 表格数据, and 其他资料. Use this after uploading mixed files or when the user asks to整理/分类 the knowledge base.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        paths: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional selected relative file/folder paths. Omit to classify all managed files.',
+        },
+        targetRoot: { type: 'string', description: 'Optional root folder under which category folders should be created.' },
+        dryRun: { type: 'boolean', description: 'Preview planned moves without changing files.' },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeClassify(args),
+  },
+  {
+    name: 'knowledge_delete',
+    description:
+      'Delete a file or folder from the managed knowledge base. Folder deletion is recursive. Use this to clean up outdated or incorrect documents. Cannot be undone.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Relative path of the file or folder' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeDelete(args),
+  },
+  {
+    name: 'knowledge_sync',
+    description:
+      'Trigger a full sync of the knowledge base. Scans source directories, ingests new/modified text files, chunks them, and rebuilds the search index. Use this after adding files externally (e.g. via the file system) to make them searchable.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxFiles: {
+          type: 'number',
+          minimum: 1,
+          maximum: KNOWLEDGE_SYNC_MAX_FILES,
+          description: `Max files to process (default ${DEFAULT_KNOWLEDGE_SYNC_MAX_FILES}, max ${KNOWLEDGE_SYNC_MAX_FILES}). This changes local indexing coverage, not model-visible result size.`,
+        },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeSync(args),
+  },
+  {
+    name: 'knowledge_diagnostics',
+    description:
+      'Get the current status and statistics of the knowledge base. Returns document count, chunk count, sync timestamp, enabled state, and source roots. Use this to check whether the knowledge base is ready before searching.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'auto',
+    run: () => knowledgeDiagnostics(),
+  },
+  {
+    name: 'knowledge_auto_retrieve',
+    description:
+      'One-step compact local knowledge retrieval for a user question or task. Returns one bounded context block plus lightweight source references; call knowledge_read_file only when an exact full passage is required. Choose this OR knowledge_search for the initial local retrieval instead of calling both with near-identical queries. Supports pyramid layer routing — optionally specify principle, architecture, standard, implementation, or experience.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The user question or task that needs knowledge context' },
+        excludeExpired: { type: 'boolean', description: 'Whether to filter out expired/deprecated content (default true)' },
+        layer: { type: 'string', enum: ['principle', 'architecture', 'standard', 'implementation', 'experience'], description: 'Optional: restrict search to a specific pyramid knowledge layer (L1-L5). Auto-detected from query when omitted.' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeAutoRetrieve(args),
+  },
+  {
+    name: 'knowledge_legal_external_sources',
+    description:
+      'Search authoritative legal external sources for current regulations, cases, and legal interpretations. For National Laws and Regulations Database citations, use the verified canonical records.path returned by this tool; never cite flk.npc.gov.cn/index?... as a statute detail page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'The legal topic to search for externally' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeLegalExternalSources(args),
+  },
+  {
+    name: 'knowledge_citation_verify',
+    description:
+      'Verify all citations in a completed paper draft against the knowledge base index. Extracts citation markers ([1], [2,3], [1-3]), cross-references each one against stored documents, and reports any unverifiable or misattributed citations. Use this AFTER drafting a paper or legal document and BEFORE delivering it. Only works on drafts that use [N] format citation markers.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        draft: { type: 'string', description: 'The complete paper or document draft text containing [N] format citation markers' },
+      },
+      required: ['draft'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => knowledgeCitationVerify(args),
+  },
+  {
+    name: 'knowledge_writing_style',
+    description:
+      'Get the team writing style guide including legal syllogism structure, argumentation rhythm, citation requirements, document type templates (complaint, defense, legal opinion, agency opinion), and risk warning templates. Use this when drafting any legal document to ensure consistent team style.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        documentType: { type: 'string', description: 'Optional document type: "complaint", "defense", "legalOpinion", "agencyOpinion"' },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: async (args) => knowledgeWritingStyle(args),
   },
 ];
 

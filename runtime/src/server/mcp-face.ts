@@ -31,6 +31,7 @@
  * advertised fall back to toolCount (the original's own default).
  */
 import { describeKernelTool, externalToolNames, type ToolPolicyFace } from './tool-allowlist.js';
+import { KNOWLEDGE_TOOL_NAMES } from './gui-tools.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 import type { McpProviderSnapshot } from '../mcp/provider.js';
 
@@ -66,7 +67,7 @@ export interface McpToolsDiagnostics {
   enumerated: boolean;
   mcp: McpCapabilityFace;
   servers: { id: string; configured: boolean; connected: boolean; toolCount: number }[];
-  allowList: { kind: 'named-exact'; legal: string[]; gui: string[]; proxy: string[]; external: string[] };
+  allowList: { kind: 'named-exact'; legal: string[]; gui: string[]; proxy: string[]; external: string[]; knowledge: string[] };
   tools: KernelToolDiagnostics[];
 }
 
@@ -211,6 +212,7 @@ export class McpFaceMonitor {
         gui: [...this.deps.guiToolNames],
         proxy: [...MCP_PROXY_TOOL_NAMES],
         external: externalToolNames(),
+        knowledge: [...KNOWLEDGE_TOOL_NAMES],
       },
       tools: ids.map((id) => describeKernelTool(id, this.deps.approvalPolicy)),
     };

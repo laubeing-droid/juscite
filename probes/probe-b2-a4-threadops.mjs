@@ -319,12 +319,16 @@ try {
       // 结构性受限资格 → 不广告），其广告面由 probe-b3-tools-doc C1 守卫。
       const B3_DOCS = ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template'];
       // B3-4 合规与上下文 trio 注册进同一 juscite-gui server（数据合规 /
-      // 事实核验终稿 / 上下文压缩），目录因此为 18。
+      // 事实核验终稿 / 上下文压缩）。C2 知识库 14 工具同 server 注册（ROADMAP
+      // B5, 2026-11-16；guarded by probes/probe-b5-c2-knowledge.mjs），目录
+      // 因此为 32。
       const B3_LEGAL = ['data_compliance', 'fact_verification_finalize', 'compress_context'];
-      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具 + B3-4 三工具在册',
+      const C2_KNOWLEDGE = ['knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_legal_external_sources', 'knowledge_citation_verify', 'knowledge_writing_style'];
+      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具 + B3-4 三工具 + C2 知识 14 在册',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
-          && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n)) && !names.includes('request_office_fallback')
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length,
+          && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
+          && C2_KNOWLEDGE.every((n) => names.includes(n)) && !names.includes('request_office_fallback')
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

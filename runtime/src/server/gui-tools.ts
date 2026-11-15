@@ -59,6 +59,28 @@ export type DocToolName = (typeof DOC_TOOL_NAMES)[number];
 export const LEGAL_CONTEXT_TOOL_NAMES = ['data_compliance', 'fact_verification_finalize', 'compress_context'] as const;
 export type LegalContextToolName = (typeof LEGAL_CONTEXT_TOOL_NAMES)[number];
 
+/** C2 知识库 14 工具 (ROADMAP B5; original adapters/tool/knowledge-tool-provider.js
+ * surface): every knowledge tool rides the approval gate with the owning turn
+ * (policy=auto like the original), so all 14 resolve thread context through the
+ * same exact-tool record ladder. */
+export const KNOWLEDGE_TOOL_NAMES = [
+  'knowledge_search',
+  'knowledge_list_tree',
+  'knowledge_read_file',
+  'knowledge_write_file',
+  'knowledge_create_folder',
+  'knowledge_move',
+  'knowledge_classify',
+  'knowledge_delete',
+  'knowledge_sync',
+  'knowledge_diagnostics',
+  'knowledge_auto_retrieve',
+  'knowledge_legal_external_sources',
+  'knowledge_citation_verify',
+  'knowledge_writing_style',
+] as const;
+export type KnowledgeToolName = (typeof KNOWLEDGE_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -66,13 +88,15 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
 
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
- * the B3-4 compliance/context trio + the B5 executing meta tool. */
+ * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
+ * knowledge 14 (they need the owning turn for the approval gate). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
   ...DOC_TOOL_NAMES,
   ...LEGAL_CONTEXT_TOOL_NAMES,
   ...MCP_PROXY_CONTEXT_TOOL_NAMES,
+  ...KNOWLEDGE_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 
