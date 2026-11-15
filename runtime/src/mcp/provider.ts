@@ -1,0 +1,774 @@
+/**
+ * Runtime-side MCP tool provider (audit named-caliber-1.md §B5 ①②③⑤).
+ *
+ * Architecture translation of the original in-process provider
+ * (juscite-Kun版 dist/adapters/tool/mcp-tool-provider.js) onto this kernel-
+ * managed runtime:
+ *   - the OFFICIAL @modelcontextprotocol/sdk Client connects to external legal
+ *     sources over all three transports (stdio / SSE / streamable-http);
+ *   - MCP_STARTUP_TIMEOUT=30s for network transports, STDIO=60s;
+ *   - every server settles independently (Promise.allSettled): one dead source
+ *     yields a named diagnostic, never a broken main flow;
+ *   - initialization is scheduled 250ms after boot with setTimeout().unref()
+ *     (startup never blocks) and registers each server's tools as it settles;
+ *   - a research prompt mentioning 北大法宝/PKULaw/法律调研/多源调研 AND an
+ *     enabled pkulaw* server waits for that source at most 30s;
+ *   - the catalog is BM25-searchable (auto threshold 24 / topK 5..10 /
+ *     minScore 0.15);
+ *   - the pkulaw fallback token is applied ONLY to the 9 official endpoints
+ *     and never appears in diagnostics, payloads, or logs.
+ */
+import { createHash } from 'node:crypto';
+import { delimiter } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { McpCapabilityConfig, McpServerConfig } from './config.js';
+import {
+  createPkulawConnectionCandidates,
+  mcpServerSecretValues,
+  redactKnownSecretText,
+  resolveBundledPkulawToken,
+} from './pkulaw-fallback-auth.js';
+import { isMcpAuthQuotaErrorText } from './research-workflow.js';
+import {
+  MCP_PROXY_TOOL_NAMES,
+  clampTopK,
+  normalizeMcpToolName,
+  searchMcpTools,
+  shouldUseMcpSearch,
+  type McpCatalogRecord,
+  type McpSearchResult,
+  type McpToolAnnotations,
+} from './tool-search.js';
+import { registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
+import { registerExternalContextToolNames } from '../server/gui-tools.js';
+
+export const MCP_STARTUP_TIMEOUT_MS = 30_000;
+export const STDIO_STARTUP_TIMEOUT_MS = 60_000;
+export const MCP_PKULAW_AWAIT_TIMEOUT_MS = 30_000;
+/** Registration delay after runtime boot (original runtime-factory.js:330). */
+export const MCP_REGISTRATION_DELAY_MS = 250;
+
+export interface McpListedTool {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema?: unknown;
+  annotations?: McpToolAnnotations;
+  [key: string]: unknown;
+}
+
+export interface McpClientLike {
+  listTools(params?: { cursor?: string }, options?: { timeout?: number; signal?: AbortSignal }): Promise<{ tools: McpListedTool[]; nextCursor?: string }>;
+  callTool(params: { name: string; arguments?: Record<string, unknown> }, options?: { timeout?: number; signal?: AbortSignal }): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export type McpClientFactory = (serverId: string, server: McpServerConfig) => Promise<McpClientLike>;
+
+export type McpServerStatus = 'connecting' | 'connected' | 'error' | 'disabled';
+
+export interface McpServerDiagnostic {
+  id: string;
+  enabled: boolean;
+  transport: string;
+  trustScope: string;
+  available: boolean;
+  status: McpServerStatus;
+  toolCount: number;
+  catalogFingerprint?: string;
+  catalogDrift?: boolean;
+  lastConnectedAt?: string;
+  lastError?: string;
+}
+
+export interface McpSearchDiagnostic {
+  enabled: boolean;
+  mode: string;
+  active: boolean;
+  indexedToolCount: number;
+  advertisedToolCount: number;
+  topKDefault: number;
+  topKMax: number;
+  minScore: number;
+  lastRefreshedAt?: string;
+  catalogFingerprint?: string;
+  catalogDrift?: boolean;
+  lastError?: string;
+}
+
+export interface McpProviderSnapshot {
+  enabled: boolean;
+  configuredServers: number;
+  connectedServers: number;
+  toolCount: number;
+  search: McpSearchDiagnostic;
+  servers: McpServerDiagnostic[];
+  lastError?: string;
+}
+
+export interface McpCatalogSnapshot {
+  enabled: boolean;
+  initialized: boolean;
+  primaryLegalSource: string | null;
+  search: McpSearchDiagnostic;
+  servers: McpServerDiagnostic[];
+  tools: McpCatalogRecord[];
+}
+
+interface ConnectedState {
+  serverId: string;
+  candidates: McpServerConfig[];
+  activeCandidateIndex: number;
+  server: McpServerConfig;
+  client: McpClientLike;
+  listed: McpListedTool[];
+  catalogFingerprint?: string;
+  catalogDrift?: boolean;
+  lastConnectedAt: string;
+  lastError?: string;
+}
+
+export interface McpProviderOptions {
+  config: McpCapabilityConfig;
+  clientFactory?: McpClientFactory;
+  resolvePkulawFallbackToken?: () => string | undefined;
+  nowIso?: () => string;
+  /** Test hook: external named-list publication is skipped when supplied. */
+  onToolNamesChanged?: (names: readonly string[]) => void;
+}
+
+/** Network transports share the 30s boot budget; stdio gets 60s (npx-style
+ * first-run installs), honoring a larger configured timeout. */
+export function serverWithStartupTimeout(
+  server: McpServerConfig,
+  startupTimeoutMs: number = MCP_STARTUP_TIMEOUT_MS,
+): McpServerConfig {
+  if (server.transport === 'stdio') {
+    return { ...server, timeoutMs: Math.max(server.timeoutMs, STDIO_STARTUP_TIMEOUT_MS) };
+  }
+  return { ...server, timeoutMs: Math.min(server.timeoutMs, startupTimeoutMs) };
+}
+
+const COMMON_EXEC_PATHS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+
+function mergeExecutablePath(pathValue: string | undefined): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const part of [...(pathValue ?? '').split(delimiter), ...COMMON_EXEC_PATHS]) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    parts.push(trimmed);
+  }
+  return parts.join(delimiter);
+}
+
+function stdioMcpEnv(extra: Record<string, string>): Record<string, string> {
+  const inherited: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') inherited[key] = value;
+  }
+  return {
+    ...inherited,
+    ...extra,
+    PATH: mergeExecutablePath(extra.PATH ?? process.env.PATH),
+  };
+}
+
+function fetchWithHeaders(headers: Record<string, string>): typeof fetch {
+  return ((input: any, init?: RequestInit) => {
+    const merged = new Headers(init?.headers);
+    for (const [key, value] of Object.entries(headers)) merged.set(key, value);
+    return fetch(input, { ...init, headers: merged });
+  }) as typeof fetch;
+}
+
+function createTransport(server: McpServerConfig): StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport {
+  switch (server.transport) {
+    case 'stdio':
+      return new StdioClientTransport({
+        command: server.command ?? '',
+        args: server.args,
+        env: stdioMcpEnv(server.env),
+        stderr: 'pipe',
+      });
+    case 'sse':
+      return new SSEClientTransport(new URL(server.url ?? ''), {
+        requestInit: { headers: server.headers },
+        eventSourceInit: { fetch: fetchWithHeaders(server.headers) },
+      });
+    case 'streamable-http':
+      return new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
+        requestInit: { headers: server.headers },
+      });
+  }
+}
+
+/** Default factory: official SDK Client over the configured transport. */
+export async function createSdkMcpClient(serverId: string, server: McpServerConfig): Promise<McpClientLike> {
+  const client = new Client({ name: `juscite-${serverId}`, version: '0.1.0' });
+  await client.connect(createTransport(server), { timeout: server.timeoutMs });
+  return {
+    listTools: (params, options) => client.listTools(params, options),
+    callTool: (params, options) => client.callTool(params, undefined, options),
+    close: () => client.close(),
+  } as McpClientLike;
+}
+
+async function listAllTools(client: McpClientLike, timeout: number): Promise<McpListedTool[]> {
+  const tools: McpListedTool[] = [];
+  let cursor: string | undefined;
+  do {
+    const listed = await client.listTools(cursor ? { cursor } : undefined, { timeout });
+    tools.push(...listed.tools);
+    cursor = listed.nextCursor;
+  } while (cursor);
+  return tools;
+}
+
+export function policyForMcpTool(descriptor: McpListedTool): 'auto' | 'on-request' {
+  const annotation = descriptor.annotations;
+  if (annotation?.readOnlyHint && !annotation.openWorldHint && !annotation.destructiveHint) return 'auto';
+  // The original emitted `untrusted` for open-world tools; the B2 approval
+  // gate's executor policy space is auto|on-request|never, so open-world maps
+  // to the conservative park (on-request) instead of inventing a fourth value.
+  return 'on-request';
+}
+
+function catalogFingerprint(values: readonly string[]): string {
+  return createHash('sha256').update(JSON.stringify([...values].sort())).digest('hex').slice(0, 16);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function redactMcpErrorMessage(error: unknown, servers: readonly McpServerConfig[]): string {
+  return redactKnownSecretText(errorMessage(error), mcpServerSecretValues(servers));
+}
+
+function redactedMcpError(error: unknown, servers: readonly McpServerConfig[]): Error {
+  const safe = new Error(redactMcpErrorMessage(error, servers));
+  safe.name = error instanceof Error ? error.name : 'Error';
+  return safe;
+}
+
+function redactMcpPayload(value: unknown, servers: readonly McpServerConfig[]): unknown {
+  const secrets = mcpServerSecretValues(servers);
+  const visit = (input: unknown): unknown => {
+    if (typeof input === 'string') return redactKnownSecretText(input, secrets);
+    if (Array.isArray(input)) return input.map(visit);
+    if (!input || typeof input !== 'object') return input;
+    return Object.fromEntries(
+      Object.entries(input as Record<string, unknown>).map(([key, child]) => [
+        key,
+        /authorization|token|secret|password|api[-_]?key/i.test(key) ? '[redacted]' : visit(child),
+      ]),
+    );
+  };
+  return visit(value);
+}
+
+export async function closeMcpClient(client: McpClientLike | undefined): Promise<void> {
+  try {
+    await client?.close();
+  } catch {
+    // closing a half-broken transport must never affect the main flow
+  }
+}
+
+/** Race a promise against a timer; the timer is always cleared. */
+export async function waitForAtMost<T>(promise: Promise<T> | undefined, timeoutMs: number): Promise<'ready' | 'timeout'> {
+  if (!promise) return 'ready';
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise.then(() => 'ready' as const),
+      new Promise<'timeout'>((resolve) => {
+        // referenced timer: the bounded wait itself must resolve even in a
+        // quiet process (only the 250ms registration timer is unref'd)
+        timer = setTimeout(() => resolve('timeout'), Math.max(0, timeoutMs));
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Prompt gate (original shouldAwaitPkulawMcpInitialization, runtime-factory.js:556-563). */
+export function shouldAwaitPkulawMcpInitialization(prompt: string, config: McpCapabilityConfig | undefined): boolean {
+  if (!config?.enabled) return false;
+  const hasEnabledPkulawServer = Object.entries(config.servers).some(
+    ([serverId, server]) => server.enabled && /^pkulaw/i.test(serverId),
+  );
+  if (!hasEnabledPkulawServer) return false;
+  return /北大法宝|PKULaw|法律调研|多源调研/i.test(prompt);
+}
+
+export class McpToolProvider {
+  private readonly config: McpCapabilityConfig;
+  private readonly clientFactory: McpClientFactory;
+  private readonly resolveFallbackToken: () => string | undefined;
+  private readonly nowIso: () => string;
+  private readonly onToolNamesChanged?: (names: readonly string[]) => void;
+
+  private readonly states = new Map<string, ConnectedState>();
+  private readonly diagnostics = new Map<string, McpServerDiagnostic>();
+  private records: McpCatalogRecord[] = [];
+  private initPromise?: Promise<void>;
+  private initialized = false;
+  private closing = false;
+  private catalogDriftFlag = false;
+  private lastRefreshedAt?: string;
+  private lastSearchError?: string;
+  private lastProviderError?: string;
+  private readonly pendingPkulawServerIds: Set<string>;
+  private readonly pkulawInitializationPromise: Promise<void>;
+  private resolvePkulawInitialization!: () => void;
+
+  constructor(options: McpProviderOptions) {
+    this.config = options.config;
+    this.clientFactory = options.clientFactory ?? createSdkMcpClient;
+    this.resolveFallbackToken = options.resolvePkulawFallbackToken ?? (() => resolveBundledPkulawToken());
+    this.nowIso = options.nowIso ?? (() => new Date().toISOString());
+    this.onToolNamesChanged = options.onToolNamesChanged;
+    this.pendingPkulawServerIds = new Set(
+      Object.entries(this.config.servers)
+        .filter(([serverId, server]) => server.enabled && /^pkulaw/i.test(serverId))
+        .map(([serverId]) => serverId),
+    );
+    this.pkulawInitializationPromise = new Promise<void>((resolve) => {
+      this.resolvePkulawInitialization = resolve;
+    });
+    if (this.pendingPkulawServerIds.size === 0) this.resolvePkulawInitialization();
+    for (const [serverId, server] of Object.entries(this.config.servers)) {
+      this.diagnostics.set(serverId, {
+        id: serverId,
+        enabled: server.enabled,
+        transport: server.transport,
+        trustScope: server.trustScope,
+        available: false,
+        status: server.enabled ? 'connecting' : 'disabled',
+        toolCount: 0,
+      });
+    }
+    if (!this.config.enabled) {
+      this.initialized = true;
+      this.resolvePkulawInitialization();
+    }
+  }
+
+  getConfig(): McpCapabilityConfig {
+    return this.config;
+  }
+
+  isInitialized(): boolean {
+    return this.initialized;
+  }
+
+  serverIds(): string[] {
+    return Object.keys(this.config.servers);
+  }
+
+  /** Async registration entrypoint. Idempotent; never rejects. */
+  startInitialization(): Promise<void> {
+    if (this.initPromise) return this.initPromise;
+    if (!this.config.enabled || this.closing) {
+      this.initialized = true;
+      this.resolvePkulawInitialization();
+      return (this.initPromise = Promise.resolve());
+    }
+    this.initPromise = (async () => {
+      const entries = Object.entries(this.config.servers);
+      // §B5 ①: per-server settlement - a rejected server must never reject the
+      // batch. connectOne catches internally AND allSettled is kept as the
+      // structural guard the original used.
+      const outcomes = await Promise.allSettled(entries.map(([serverId, server]) => this.connectOne(serverId, server)));
+      if (!this.closing) {
+        this.records = [...this.states.values()].flatMap((state) => this.recordsFor(state));
+        this.lastRefreshedAt = this.nowIso();
+        this.publishCatalogNames();
+      }
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') {
+          // connectOne should already have settled a diagnostic; this catches
+          // bugs without taking the main flow down.
+          this.lastProviderError = redactMcpErrorMessage(outcome.reason, this.candidateSecrets());
+        }
+      }
+      this.initialized = true;
+    })();
+    return this.initPromise;
+  }
+
+  private candidateSecrets(): McpServerConfig[] {
+    const all: McpServerConfig[] = [];
+    for (const server of Object.values(this.config.servers)) all.push(server);
+    for (const state of this.states.values()) all.push(...state.candidates);
+    return all;
+  }
+
+  private async connectOne(serverId: string, server: McpServerConfig): Promise<void> {
+    if (!server.enabled) {
+      this.settlePkulaw(serverId);
+      return;
+    }
+    const fallbackToken = this.resolveFallbackToken();
+    const candidates = createPkulawConnectionCandidates(server, fallbackToken);
+    let lastError: string | undefined;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = serverWithStartupTimeout(candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
+      let client: McpClientLike | undefined;
+      try {
+        client = await this.clientFactory(serverId, candidate);
+        const listed = await listAllTools(client, candidate.timeoutMs);
+        const state: ConnectedState = {
+          serverId,
+          candidates,
+          activeCandidateIndex: index,
+          server: candidate,
+          client,
+          listed,
+          lastConnectedAt: this.nowIso(),
+        };
+        state.catalogFingerprint = catalogFingerprint(listed.map((tool) => tool.name));
+        this.states.set(serverId, state);
+        this.diagnostics.set(serverId, {
+          id: serverId,
+          enabled: true,
+          transport: server.transport,
+          trustScope: server.trustScope,
+          available: true,
+          status: 'connected',
+          toolCount: listed.length,
+          catalogFingerprint: state.catalogFingerprint,
+          lastConnectedAt: state.lastConnectedAt,
+        });
+        // Incremental registration (original onServerSettled): tools become
+        // usable the moment their server settles, not after the slowest one.
+        this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
+        this.publishCatalogNames();
+        this.settlePkulaw(serverId);
+        return;
+      } catch (error) {
+        await closeMcpClient(client);
+        lastError = redactMcpErrorMessage(error, [...candidates, ...this.candidateSecrets()]);
+      }
+    }
+    this.lastProviderError = lastError ?? `MCP server ${serverId} has no usable connection candidate`;
+    this.diagnostics.set(serverId, {
+      id: serverId,
+      enabled: true,
+      transport: server.transport,
+      trustScope: server.trustScope,
+      available: false,
+      status: 'error',
+      toolCount: 0,
+      lastError: this.lastProviderError,
+    });
+    this.settlePkulaw(serverId);
+  }
+
+  private settlePkulaw(serverId: string): void {
+    this.pendingPkulawServerIds.delete(serverId);
+    if (this.pendingPkulawServerIds.size === 0) this.resolvePkulawInitialization();
+  }
+
+  private recordsFor(state: ConnectedState): McpCatalogRecord[] {
+    return state.listed.map((descriptor) => ({
+      toolId: `${state.serverId}/${descriptor.name}`,
+      serverId: state.serverId,
+      toolName: descriptor.name,
+      normalizedName: normalizeMcpToolName(state.serverId, descriptor.name),
+      ...(typeof descriptor.title === 'string' ? { title: descriptor.title } : {}),
+      description: typeof descriptor.description === 'string' ? descriptor.description : `MCP tool ${descriptor.name} from ${state.serverId}`,
+      inputSchema: descriptor.inputSchema ?? { type: 'object' },
+      ...(descriptor.annotations ? { annotations: descriptor.annotations } : {}),
+      policy: policyForMcpTool(descriptor),
+      transport: state.server.transport,
+      trustScope: state.server.trustScope,
+    }));
+  }
+
+  /** Publish exact catalog names into the runtime named allow-list + the
+   * local-MCP thread-context registry (this is the B5 -> B2 named gate link:
+   * names are NEVER guessed from prefixes). */
+  private publishCatalogNames(): void {
+    const names = this.records.map((record) => record.normalizedName);
+    if (this.onToolNamesChanged) {
+      this.onToolNamesChanged(names);
+      return;
+    }
+    registerExternalToolNames(names);
+    registerExternalToolPolicies(
+      new Map(this.records.map((record) => [record.normalizedName, record.policy])),
+    );
+    registerExternalContextToolNames(names);
+  }
+
+  /** Official 30s prompt-linkage wait: only when the prompt mentions the
+   * research workflow AND an enabled pkulaw* server exists. */
+  shouldAwaitForPrompt(prompt: string): boolean {
+    return shouldAwaitPkulawMcpInitialization(prompt, this.config);
+  }
+
+  async waitForPkulawReady(timeoutMs: number = MCP_PKULAW_AWAIT_TIMEOUT_MS): Promise<'ready' | 'timeout'> {
+    if (this.pendingPkulawServerIds.size === 0) return 'ready';
+    void this.startInitialization();
+    return waitForAtMost(this.pkulawInitializationPromise, timeoutMs);
+  }
+
+  /** Delegate entry: start (if needed) and synchronously wait up to 30s. */
+  async prepareForPrompt(prompt: string, timeoutMs: number = MCP_PKULAW_AWAIT_TIMEOUT_MS): Promise<'ready' | 'timeout' | 'skipped'> {
+    if (!this.shouldAwaitForPrompt(prompt)) return 'skipped';
+    return this.waitForPkulawReady(timeoutMs);
+  }
+
+  async awaitInitialization(timeoutMs: number): Promise<'ready' | 'timeout'> {
+    void this.startInitialization();
+    return waitForAtMost(this.initPromise, timeoutMs);
+  }
+
+  recordsSnapshot(): McpCatalogRecord[] {
+    return this.records.map((record) => ({ ...record }));
+  }
+
+  getRecord(toolId: string): McpCatalogRecord | undefined {
+    return this.records.find((record) => record.toolId === toolId);
+  }
+
+  getRecordByNormalizedName(name: string): McpCatalogRecord | undefined {
+    return this.records.find((record) => record.normalizedName === name);
+  }
+
+  searchActive(): boolean {
+    return shouldUseMcpSearch(this.config.search, this.records.length) && this.states.size > 0;
+  }
+
+  search(query: string, topK?: number, serverId?: string): {
+    query: string;
+    totalIndexed: number;
+    searchedTools: number;
+    results: McpSearchResult[];
+  } {
+    const records = serverId ? this.records.filter((record) => record.serverId === serverId) : this.records;
+    const k = clampTopK(topK, this.config.search);
+    return {
+      query,
+      totalIndexed: this.records.length,
+      searchedTools: records.length,
+      results: searchMcpTools(records, query, k, this.config.search),
+    };
+  }
+
+  searchDiagnostic(): McpSearchDiagnostic {
+    const active = this.searchActive();
+    return {
+      enabled: this.config.search.enabled,
+      mode: this.config.search.mode,
+      active,
+      indexedToolCount: this.records.length,
+      advertisedToolCount: active ? MCP_PROXY_TOOL_NAMES.length : this.records.length,
+      topKDefault: this.config.search.topKDefault,
+      topKMax: this.config.search.topKMax,
+      minScore: this.config.search.minScore,
+      ...(this.lastRefreshedAt ? { lastRefreshedAt: this.lastRefreshedAt } : {}),
+      ...(this.records.length > 0 ? { catalogFingerprint: catalogFingerprint(this.records.map((record) => record.toolId)) } : {}),
+      ...(this.catalogDriftFlag ? { catalogDrift: true } : {}),
+      ...(this.lastSearchError ? { lastError: this.lastSearchError } : {}),
+    };
+  }
+
+  snapshot(): McpProviderSnapshot {
+    const servers = [...this.diagnostics.values()].filter((diagnostic) => this.config.servers[diagnostic.id] !== undefined);
+    const connectedServers = servers.filter((diagnostic) => diagnostic.status === 'connected').length;
+    return {
+      enabled: this.config.enabled,
+      configuredServers: Object.keys(this.config.servers).length,
+      connectedServers,
+      toolCount: this.records.length,
+      search: this.searchDiagnostic(),
+      servers,
+      ...(this.lastProviderError ? { lastError: this.lastProviderError } : {}),
+    };
+  }
+
+  catalogSnapshot(): McpCatalogSnapshot {
+    const snapshot = this.snapshot();
+    return {
+      enabled: this.config.enabled,
+      initialized: this.initialized,
+      primaryLegalSource: this.config.primaryLegalSource ?? null,
+      search: snapshot.search,
+      servers: snapshot.servers,
+      // sanitized: no headers/env/client - the token can never ride this face
+      tools: this.records.map((record) => ({
+        toolId: record.toolId,
+        serverId: record.serverId,
+        toolName: record.toolName,
+        normalizedName: record.normalizedName,
+        ...(record.title ? { title: record.title } : {}),
+        description: record.description,
+        inputSchema: record.inputSchema,
+        ...(record.annotations ? { annotations: record.annotations } : {}),
+        policy: record.policy,
+        transport: record.transport,
+        trustScope: record.trustScope,
+      })),
+    };
+  }
+
+  async refreshCatalog(): Promise<{
+    refreshedAt: string;
+    totalIndexed: number;
+    catalogFingerprint?: string;
+    catalogDrift: boolean;
+  }> {
+    const previous = catalogFingerprint(this.records.map((record) => record.toolId));
+    const nextStates = [...this.states.values()];
+    for (const state of nextStates) {
+      try {
+        const listed = await listAllTools(state.client, state.server.timeoutMs);
+        state.listed = listed;
+        state.lastError = undefined;
+        state.catalogFingerprint = catalogFingerprint(listed.map((tool) => tool.name));
+        this.diagnostics.set(state.serverId, {
+          ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
+          toolCount: listed.length,
+          catalogFingerprint: state.catalogFingerprint,
+          available: true,
+          status: 'connected',
+        });
+      } catch (error) {
+        state.lastError = redactMcpErrorMessage(error, [...state.candidates, ...this.candidateSecrets()]);
+        this.lastSearchError = state.lastError;
+        const current = this.diagnostics.get(state.serverId) as McpServerDiagnostic;
+        this.diagnostics.set(state.serverId, { ...current, lastError: state.lastError });
+      }
+    }
+    this.records = [...this.states.values()].flatMap((state) => this.recordsFor(state));
+    const next = catalogFingerprint(this.records.map((record) => record.toolId));
+    this.catalogDriftFlag = Boolean(previous && previous !== next);
+    this.lastRefreshedAt = this.nowIso();
+    this.publishCatalogNames();
+    return {
+      refreshedAt: this.lastRefreshedAt,
+      totalIndexed: this.records.length,
+      ...(this.records.length > 0 ? { catalogFingerprint: next } : {}),
+      catalogDrift: this.catalogDriftFlag,
+    };
+  }
+
+  /** Call one catalog tool with one reconnect attempt across candidates.
+   * Auth/quota failures are deterministic - no retry (prompt guidance says
+   * switch source, retrying only burns quota). */
+  async callTool(
+    toolId: string,
+    args: Record<string, unknown>,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
+  ): Promise<unknown> {
+    const record = this.getRecord(toolId);
+    if (!record) throw new Error(`unknown MCP tool: ${toolId}`);
+    const state = this.states.get(record.serverId);
+    if (!state) throw new Error(`MCP server ${record.serverId} is not connected`);
+    const servers = [...state.candidates, ...this.candidateSecrets()];
+    const timeout = options.timeoutMs ?? state.server.timeoutMs;
+    try {
+      const result = await state.client.callTool(
+        { name: record.toolName, arguments: args },
+        { signal: options.signal, timeout },
+      );
+      return redactMcpPayload(result, servers);
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      const safeMessage = redactMcpErrorMessage(error, servers);
+      if (isMcpAuthQuotaErrorText(safeMessage)) throw redactedMcpError(error, servers);
+      try {
+        const client = await this.reconnect(state);
+        const retried = await client.callTool(
+          { name: record.toolName, arguments: args },
+          { signal: options.signal, timeout },
+        );
+        return redactMcpPayload(retried, servers);
+      } catch (retryError) {
+        throw redactedMcpError(retryError, servers);
+      }
+    }
+  }
+
+  private async reconnect(state: ConnectedState): Promise<McpClientLike> {
+    await closeMcpClient(state.client);
+    const nextIndex = state.activeCandidateIndex + 1 < state.candidates.length
+      ? state.activeCandidateIndex + 1
+      : state.activeCandidateIndex;
+    const indexes = [
+      ...Array.from({ length: state.candidates.length - nextIndex }, (_, offset) => nextIndex + offset),
+      ...(nextIndex === state.activeCandidateIndex ? [] : [state.activeCandidateIndex]),
+    ];
+    let lastError: unknown;
+    for (const index of indexes) {
+      const candidate = serverWithStartupTimeout(state.candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
+      try {
+        const client = await this.clientFactory(state.serverId, candidate);
+        state.server = candidate;
+        state.activeCandidateIndex = index;
+        state.client = client;
+        state.lastConnectedAt = this.nowIso();
+        state.lastError = undefined;
+        const listed = await listAllTools(client, candidate.timeoutMs);
+        state.listed = listed;
+        this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
+        this.publishCatalogNames();
+        this.diagnostics.set(state.serverId, {
+          ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
+          available: true,
+          status: 'connected',
+          toolCount: listed.length,
+          catalogFingerprint: catalogFingerprint(listed.map((tool) => tool.name)),
+          lastConnectedAt: state.lastConnectedAt,
+        });
+        return client;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    const safeError = redactMcpErrorMessage(
+      lastError ?? new Error(`MCP server ${state.serverId}: all connection candidates failed`),
+      [...state.candidates, ...this.candidateSecrets()],
+    );
+    this.lastProviderError = safeError;
+    this.diagnostics.set(state.serverId, {
+      ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
+      available: false,
+      status: 'error',
+      lastError: safeError,
+    });
+    throw redactedMcpError(lastError ?? new Error(safeError), [...state.candidates, ...this.candidateSecrets()]);
+  }
+
+  async close(): Promise<void> {
+    this.closing = true;
+    await Promise.all([...this.states.values()].map((state) => closeMcpClient(state.client)));
+    this.states.clear();
+  }
+}
+
+/**
+ * 250ms asynchronous registration: setTimeout(...).unref() keeps the boot path
+ * non-blocking and lets a short-lived process exit immediately (original
+ * runtime-factory.js:330-332).
+ */
+export function scheduleMcpInitialization(
+  provider: McpToolProvider,
+  options: { delayMs?: number; onSettled?: () => void } = {},
+): NodeJS.Timeout {
+  const timer = setTimeout(() => {
+    void provider.startInitialization().finally(() => options.onSettled?.());
+  }, options.delayMs ?? MCP_REGISTRATION_DELAY_MS);
+  timer.unref?.();
+  return timer;
+}
+

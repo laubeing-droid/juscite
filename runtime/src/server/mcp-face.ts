@@ -30,7 +30,9 @@
  * (mcp-tool-search), so search.enabled is honestly false and indexed/
  * advertised fall back to toolCount (the original's own default).
  */
-import { describeKernelTool, type ToolPolicyFace } from './tool-allowlist.js';
+import { describeKernelTool, externalToolNames, type ToolPolicyFace } from './tool-allowlist.js';
+import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
+import type { McpProviderSnapshot } from '../mcp/provider.js';
 
 export interface McpCapabilityFace {
   status: 'available' | 'unavailable' | 'disabled';
@@ -64,8 +66,14 @@ export interface McpToolsDiagnostics {
   enumerated: boolean;
   mcp: McpCapabilityFace;
   servers: { id: string; configured: boolean; connected: boolean; toolCount: number }[];
-  allowList: { kind: 'named-exact'; legal: string[]; gui: string[] };
+  allowList: { kind: 'named-exact'; legal: string[]; gui: string[]; proxy: string[]; external: string[] };
   tools: KernelToolDiagnostics[];
+}
+
+/** B5 external provider face (McpToolProvider implements this shape via
+ * snapshot()); typed structurally to keep mcp-face free of provider internals. */
+export interface ExternalMcpFaceSource {
+  snapshot(): McpProviderSnapshot;
 }
 
 /** The stub-delegate runtime has no kernel and no MCP section at all - the
@@ -96,6 +104,9 @@ export class McpFaceMonitor {
       approvalPolicy: string;
       legalToolNames: readonly string[];
       guiToolNames: readonly string[];
+      /** B5: runtime-side external MCP provider (pkulaw etc.) - merged into
+       * the face; absent/disabled leaves the pre-B5 kernel-only face. */
+      external?: ExternalMcpFaceSource;
     },
   ) {}
 
@@ -122,42 +133,85 @@ export class McpFaceMonitor {
 
   async capability(): Promise<McpCapabilityFace> {
     const { ids, error } = await this.enumerate();
+    const external = this.deps.external?.snapshot();
     const configured = this.deps.configuredServerIds;
     const connected = configured.filter((server) => ids.some((id) => id.startsWith(`${server}_`)));
-    const toolCount = ids.filter((id) => this.isMcpToolId(id)).length;
+    const kernelMcpCount = ids.filter((id) => this.isMcpToolId(id)).length;
+    // Proxied external tools show up as `juscite-gui_mcp_...` kernel ids; count
+    // each catalog tool once (kernel sighting wins, catalog fills cold/new ones).
+    const externalIsRegistered = new Set(externalToolNames());
+    const proxiedVisible = ids.filter((id) => externalIsRegistered.has(describeKernelTool(id, this.deps.approvalPolicy).name)).length;
+    const externalToolCount = external?.enabled ? external.toolCount : 0;
+    const toolCount = kernelMcpCount + Math.max(0, externalToolCount - proxiedVisible);
+    const externalConnected = external?.enabled ? external.connectedServers : 0;
+    const totalConnected = connected.length + externalConnected;
+    const extraConfigured = external?.enabled ? external.configuredServers : 0;
     // state derivation mirrors the original mcpCapabilityState (Kun
     // contracts/capabilities.js:349-361): connected => available; else
     // unavailable with the lastError reason (MCP is enabled - writeConfig
     // registers the juscite-gui server for every opencode-delegate runtime)
     const state =
-      connected.length > 0
+      totalConnected > 0
         ? { status: 'available' as const, enabled: true, available: true }
-        : { status: 'unavailable' as const, enabled: true, available: false, reason: error ?? 'no MCP servers connected' };
+        : {
+            status: 'unavailable' as const,
+            enabled: true,
+            available: false,
+            reason: error ?? external?.lastError ?? 'no MCP servers connected',
+          };
+    const search = external?.enabled
+      ? external.search
+      : { enabled: false, mode: 'auto', active: false, indexedToolCount: toolCount, advertisedToolCount: toolCount };
     return {
       ...state,
-      configuredServers: configured.length,
-      connectedServers: connected.length,
+      configuredServers: configured.length + extraConfigured,
+      connectedServers: totalConnected,
       toolCount,
-      ...(error ? { lastError: error } : {}),
-      search: { enabled: false, mode: 'auto', active: false, indexedToolCount: toolCount, advertisedToolCount: toolCount },
+      ...((error ?? external?.lastError) ? { lastError: error ?? external?.lastError } : {}),
+      search: {
+        enabled: search.enabled,
+        mode: search.mode,
+        active: search.active,
+        indexedToolCount: search.indexedToolCount,
+        advertisedToolCount: search.advertisedToolCount,
+      },
     };
   }
 
   /** GET /v1/runtime/tools body: registered tool names / source / policy. */
   async toolsDiagnostics(): Promise<McpToolsDiagnostics> {
     const { ids, error } = await this.enumerate(true);
+    const external = this.deps.external?.snapshot();
     const configured = this.deps.configuredServerIds;
-    const servers = configured.map((id) => {
+    const servers: McpToolsDiagnostics['servers'] = configured.map((id) => {
       const own = ids.filter((tool) => tool.startsWith(`${id}_`));
       return { id, configured: true, connected: own.length > 0, toolCount: own.length };
     });
+    if (external?.enabled) {
+      for (const server of external.servers) {
+        if (!servers.some((entry) => entry.id === server.id)) {
+          servers.push({
+            id: server.id,
+            configured: true,
+            connected: server.status === 'connected',
+            toolCount: server.toolCount,
+          });
+        }
+      }
+    }
     return {
       delegate: 'opencode',
       approvalPolicy: this.deps.approvalPolicy,
       enumerated: !error,
       mcp: await this.capability(),
       servers,
-      allowList: { kind: 'named-exact', legal: [...this.deps.legalToolNames], gui: [...this.deps.guiToolNames] },
+      allowList: {
+        kind: 'named-exact',
+        legal: [...this.deps.legalToolNames],
+        gui: [...this.deps.guiToolNames],
+        proxy: [...MCP_PROXY_TOOL_NAMES],
+        external: externalToolNames(),
+      },
       tools: ids.map((id) => describeKernelTool(id, this.deps.approvalPolicy)),
     };
   }

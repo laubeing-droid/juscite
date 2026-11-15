@@ -59,19 +59,50 @@ export type DocToolName = (typeof DOC_TOOL_NAMES)[number];
 export const LEGAL_CONTEXT_TOOL_NAMES = ['data_compliance', 'fact_verification_finalize', 'compress_context'] as const;
 export type LegalContextToolName = (typeof LEGAL_CONTEXT_TOOL_NAMES)[number];
 
+/** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
+ * turn attribution for the runtime approval gate; the read-only discovery
+ * trio does not. */
+export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
+
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
- * the B3-4 compliance/context trio. */
-export const MCP_CONTEXT_TOOL_NAMES = [...GUI_TOOL_NAMES, ...SKILL_TOOL_NAMES, ...DOC_TOOL_NAMES, ...LEGAL_CONTEXT_TOOL_NAMES] as const;
+ * the B3-4 compliance/context trio + the B5 executing meta tool. */
+export const MCP_CONTEXT_TOOL_NAMES = [
+  ...GUI_TOOL_NAMES,
+  ...SKILL_TOOL_NAMES,
+  ...DOC_TOOL_NAMES,
+  ...LEGAL_CONTEXT_TOOL_NAMES,
+  ...MCP_PROXY_CONTEXT_TOOL_NAMES,
+] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
+
+/**
+ * B5: external MCP tools proxied through the runtime's local server also need
+ * per-turn thread context (approval attribution + workspace). The provider
+ * registers the EXACT catalog names here as they settle - again, no prefix
+ * guessing. `mcp_search`/`mcp_describe`/`mcp_refresh_catalog` deliberately do
+ * NOT need a turn (read-only discovery), so they stay out of this registry.
+ */
+const EXTERNAL_CONTEXT_TOOL_NAMES = new Set<string>();
+
+export function registerExternalContextToolNames(names: readonly string[]): void {
+  for (const name of names) {
+    if (typeof name === 'string' && name) EXTERNAL_CONTEXT_TOOL_NAMES.add(name);
+  }
+}
+
+export function isExternalContextToolName(name: string): boolean {
+  return EXTERNAL_CONTEXT_TOOL_NAMES.has(name);
+}
 
 /** Strip the known own-server prefixes and match the context tool surface.
  * Exact-name matching only (no prefix guessing): a foreign id carrying a
  * listed name without our `juscite-gui_`/`juscite_gui_` prefix stays
- * unresolved. */
-export function mcpContextToolNameOf(kernelToolId: string): McpContextToolName | undefined {
+ * unresolved. External catalog names match only after registration. */
+export function mcpContextToolNameOf(kernelToolId: string): string | undefined {
   const bare = kernelToolId.replace(/^juscite[-_]gui_/, '');
-  return (MCP_CONTEXT_TOOL_NAMES as readonly string[]).includes(bare) ? (bare as McpContextToolName) : undefined;
+  if ((MCP_CONTEXT_TOOL_NAMES as readonly string[]).includes(bare)) return bare;
+  return EXTERNAL_CONTEXT_TOOL_NAMES.has(bare) ? bare : undefined;
 }
 
 /** GUI-only view of the same resolver (goal/todo/create_plan/user_input). */
@@ -91,7 +122,8 @@ interface GuiRecord {
    * eligibility key; optional for callers that predate B3-3). */
   turnId?: string;
   sessionId: string;
-  tool: McpContextToolName;
+  /** static context tool name or a registered external catalog name */
+  tool: string;
   at: number;
 }
 
@@ -102,7 +134,7 @@ export class GuiToolContext {
    * event). Despite the historical class name this registry covers the GUI
    * surface AND the B3 skill/document quartets - both resolve through the same
    * exact-tool record ladder. */
-  record(threadId: string, sessionId: string, tool: McpContextToolName, turnId?: string): void {
+  record(threadId: string, sessionId: string, tool: string, turnId?: string): void {
     this.records.push({ threadId, ...(turnId ? { turnId } : {}), sessionId, tool, at: Date.now() });
     if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
   }
@@ -118,7 +150,7 @@ export class GuiToolContext {
    * and the caller fails closed (mcp-server ToolError "no active thread
    * context") - a named refusal beats writing todos/goals to the wrong thread.
    */
-  resolve(tool: McpContextToolName, store: Store): { threadId: string; turnId?: string; workspace?: string; mode: string } | undefined {
+  resolve(tool: string, store: Store): { threadId: string; turnId?: string; workspace?: string; mode: string } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
     const hit = fresh.at(-1);
     const thread = hit ? store.getThread(hit.threadId) : undefined;

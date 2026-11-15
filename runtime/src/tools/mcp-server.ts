@@ -47,6 +47,19 @@ import { ToolError, ToolResultIsError } from './tool-result.js';
 import { dataComplianceTool } from './data-compliance-tool.js';
 import { factVerificationFinalize } from './fact-verification.js';
 import { compressContextTool } from './compress-context-tool.js';
+import { DEFAULT_MCP_SEARCH, type McpSearchConfig } from '../mcp/config.js';
+import {
+  MCP_CALL_TOOL_NAME,
+  MCP_DESCRIBE_TOOL_NAME,
+  MCP_REFRESH_CATALOG_TOOL_NAME,
+  MCP_SEARCH_TOOL_NAME,
+  clampTopK,
+  describeCatalogRecord,
+  searchMcpTools,
+  validateMcpArguments,
+  validateSearchArguments,
+  type McpCatalogRecord,
+} from '../mcp/tool-search.js';
 
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
 const GUI_PLAN_RELATIVE_DIR = '.juscitesdd/plan';
@@ -893,6 +906,229 @@ const TOOLS: ToolDef[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// B5 external MCP catalog (runtime holds the SDK clients; this process is a
+// thin protocol face). Direct mode below the auto threshold exposes every
+// catalog tool as `mcp_<server>_<tool>`; at/above 24 tools (or mode=search)
+// only the BM25 discovery quartet is advertised, exactly like the original.
+// ---------------------------------------------------------------------------
+
+interface McpCatalogSnapshot {
+  enabled: boolean;
+  initialized: boolean;
+  primaryLegalSource: string | null;
+  search: {
+    enabled: boolean;
+    mode: string;
+    active: boolean;
+    indexedToolCount: number;
+    advertisedToolCount: number;
+    topKDefault: number;
+    topKMax: number;
+    minScore: number;
+  };
+  servers: Array<Record<string, unknown>>;
+  tools: McpCatalogRecord[];
+}
+
+const EMPTY_CATALOG: McpCatalogSnapshot = {
+  enabled: false,
+  initialized: true,
+  primaryLegalSource: null,
+  search: {
+    enabled: false,
+    mode: 'auto',
+    active: false,
+    indexedToolCount: 0,
+    advertisedToolCount: 0,
+    topKDefault: DEFAULT_MCP_SEARCH.topKDefault,
+    topKMax: DEFAULT_MCP_SEARCH.topKMax,
+    minScore: DEFAULT_MCP_SEARCH.minScore,
+  },
+  servers: [],
+  tools: [],
+};
+
+let catalogCache: { at: number; value: McpCatalogSnapshot } | undefined;
+const CATALOG_TTL_MS = 1_500;
+
+/** Fetch the sanitized catalog from the runtime face. Failure is honest: an
+ * empty catalog (static tools keep working), never a fabricated entry. */
+async function fetchCatalog(force = false): Promise<McpCatalogSnapshot> {
+  if (!force && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) return catalogCache.value;
+  try {
+    const res = await runtimeFetch('/v1/runtime/mcp/catalog', { timeoutMs: 5_000 });
+    const value = res.status === 200 && res.body && typeof res.body === 'object'
+      ? (res.body as McpCatalogSnapshot)
+      : EMPTY_CATALOG;
+    catalogCache = { at: Date.now(), value };
+    return value;
+  } catch {
+    catalogCache = { at: Date.now(), value: EMPTY_CATALOG };
+    return EMPTY_CATALOG;
+  }
+}
+
+function searchConfigOf(catalog: McpCatalogSnapshot): McpSearchConfig {
+  return {
+    ...DEFAULT_MCP_SEARCH,
+    enabled: true,
+    mode: catalog.search.mode as McpSearchConfig['mode'],
+    autoThresholdToolCount: DEFAULT_MCP_SEARCH.autoThresholdToolCount,
+    topKDefault: catalog.search.topKDefault,
+    topKMax: catalog.search.topKMax,
+    minScore: catalog.search.minScore,
+  };
+}
+
+interface DynamicTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  policy: 'auto' | 'on-request' | 'never';
+  kind: 'search' | 'describe' | 'call' | 'refresh' | 'external';
+  toolId?: string;
+}
+
+function dynamicTools(catalog: McpCatalogSnapshot): DynamicTool[] {
+  if (!catalog.enabled || catalog.tools.length === 0) return [];
+  if (catalog.search.active) {
+    return [
+      {
+        name: MCP_SEARCH_TOOL_NAME,
+        description: 'Search connected MCP tools by natural-language intent, server, action, and parameter names.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'The user intent or task to find MCP tools for.' },
+            topK: { type: 'number', description: 'Maximum number of matching tools to return.' },
+            serverId: { type: 'string', description: 'Optional MCP server id to search within.' },
+          },
+          required: ['query'],
+        },
+        policy: 'auto',
+        kind: 'search',
+      },
+      {
+        name: MCP_DESCRIBE_TOOL_NAME,
+        description: 'Return the full schema and metadata for a connected MCP tool found by mcp_search.',
+        inputSchema: {
+          type: 'object',
+          properties: { toolId: { type: 'string', description: 'Canonical MCP tool id in the form serverId/toolName.' } },
+          required: ['toolId'],
+        },
+        policy: 'auto',
+        kind: 'describe',
+      },
+      {
+        name: MCP_CALL_TOOL_NAME,
+        description: 'Call a connected MCP tool by canonical tool id with JSON arguments.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            toolId: { type: 'string', description: 'Canonical MCP tool id in the form serverId/toolName.' },
+            arguments: { type: 'object', description: 'Arguments matching the MCP tool input schema.' },
+          },
+          required: ['toolId', 'arguments'],
+        },
+        policy: 'on-request',
+        kind: 'call',
+      },
+      {
+        name: MCP_REFRESH_CATALOG_TOOL_NAME,
+        description: 'Refresh the MCP tool catalog and rebuild the local search index.',
+        inputSchema: { type: 'object', properties: {} },
+        policy: 'auto',
+        kind: 'refresh',
+      },
+    ];
+  }
+  return catalog.tools.map((record) => ({
+    name: record.normalizedName,
+    description: record.description || `MCP tool ${record.toolName} from ${record.serverId}`,
+    inputSchema: (record.inputSchema as Record<string, unknown>) ?? { type: 'object' },
+    policy: record.policy,
+    kind: 'external' as const,
+    toolId: record.toolId,
+  }));
+}
+
+function hasHardArgumentIssues(issues: string[]): string[] {
+  return issues.filter((issue) => !issue.startsWith('[soft]'));
+}
+
+/** Proxy one external MCP call through the runtime (approval gate + SDK client
+ * live there; this process never holds a token). */
+async function proxyExternalCall(toolId: string, args: Record<string, unknown>, ctx: { threadId: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const res = await runtimeFetch('/v1/runtime/mcp/call', {
+    method: 'POST',
+    body: { toolId, arguments: args, threadId: ctx.threadId },
+    timeoutMs: 180_000,
+  });
+  if (res.status !== 200 || !res.body || typeof res.body !== 'object') {
+    throw new ToolError(`MCP tool ${toolId} failed (${res.status}: ${res.body?.message ?? 'no message'})`);
+  }
+  return res.body.isError === true ? new ToolResultIsError(res.body) : (res.body as Record<string, unknown>);
+}
+
+async function runDynamicTool(tool: DynamicTool, args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  const catalog = await fetchCatalog(tool.kind === 'refresh');
+  if (tool.kind === 'search') {
+    const query = typeof args.query === 'string' ? args.query.trim() : '';
+    if (!query) return new ToolResultIsError({ error: 'query is required' });
+    const serverId = typeof args.serverId === 'string' ? args.serverId.trim() : '';
+    const config = searchConfigOf(catalog);
+    const records = serverId ? catalog.tools.filter((record) => record.serverId === serverId) : catalog.tools;
+    const results = searchMcpTools(records, query, clampTopK(args.topK, config), config);
+    return {
+      query,
+      totalIndexed: catalog.tools.length,
+      searchedTools: records.length,
+      results,
+    };
+  }
+  if (tool.kind === 'describe') {
+    const toolId = typeof args.toolId === 'string' ? args.toolId.trim() : '';
+    const record = catalog.tools.find((entry) => entry.toolId === toolId);
+    if (!record) return new ToolResultIsError({ error: `unknown MCP tool: ${toolId || '(missing toolId)'}` });
+    return describeCatalogRecord(record);
+  }
+  if (tool.kind === 'refresh') {
+    const res = await runtimeFetch('/v1/runtime/mcp/refresh', { method: 'POST', body: {}, timeoutMs: 120_000 });
+    if (res.status !== 200 || !res.body) {
+      throw new ToolError(`MCP catalog refresh failed (${res.status}: ${res.body?.message ?? 'no message'})`);
+    }
+    return res.body as Record<string, unknown>;
+  }
+  // direct external tool or mcp_call: resolve the owning turn first (the
+  // runtime approval gate attributes the park to that thread), then proxy.
+  const ctx = await resolveThreadContext(tool.kind === 'call' ? MCP_CALL_TOOL_NAME : tool.name);
+  const toolId = tool.kind === 'call'
+    ? (typeof args.toolId === 'string' ? args.toolId.trim() : '')
+    : (tool.toolId ?? '');
+  const callArgs = tool.kind === 'call'
+    ? (args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments)
+        ? (args.arguments as Record<string, unknown>)
+        : {})
+    : args;
+  const record = catalog.tools.find((entry) => entry.toolId === toolId);
+  if (!record) return new ToolResultIsError({ error: `unknown MCP tool: ${toolId || '(missing toolId)'}` });
+  const issues = [
+    ...validateMcpArguments(callArgs, record.inputSchema),
+    ...validateSearchArguments(record.toolName, callArgs),
+  ];
+  const hardIssues = hasHardArgumentIssues(issues);
+  if (hardIssues.length > 0) {
+    return new ToolResultIsError({
+      error: `MCP arguments do not match the schema for ${toolId}`,
+      code: 'mcp_argument_validation_failed',
+      issues: hardIssues,
+      inputSchema: record.inputSchema ?? { type: 'object' },
+    });
+  }
+  return proxyExternalCall(toolId, callArgs, ctx);
+}
+
 const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
 
 async function handleRpc(msg: any): Promise<void> {
@@ -922,22 +1158,48 @@ async function handleRpc(msg: any): Promise<void> {
         // kernel that refreshes tools per turn sees the tool appear right after
         // the structural result; kernel cache cadence itself is kernel-side.
         const advertiseOfficeFallback = await officeFallbackEligible();
-        const visible = TOOLS.filter((tool) => tool.name !== 'request_office_fallback' || advertiseOfficeFallback);
+        const staticVisible = TOOLS.filter((tool) => tool.name !== 'request_office_fallback' || advertiseOfficeFallback);
+        const catalog = await fetchCatalog();
+        const dynamic = dynamicTools(catalog).filter(
+          (tool) => !staticVisible.some((staticTool) => staticTool.name === tool.name),
+        );
+        const visible = [
+          ...staticVisible.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+          ...dynamic.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        ];
         send({
           jsonrpc: '2.0',
           id: msg.id,
-          result: { tools: visible.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
+          result: { tools: visible },
         });
         return;
       }
       case 'tools/call': {
         const name = String(msg.params?.name ?? '');
+        const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
         const tool = TOOLS.find((t) => t.name === name);
         if (!tool) {
-          send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool: ${name}` } });
+          // B5: external catalog tools (direct mode) and the BM25 discovery
+          // quartet. The runtime endpoint owns the approval gate for calls.
+          const catalog = await fetchCatalog();
+          const dynamic = dynamicTools(catalog).find((entry) => entry.name === name);
+          if (!dynamic) {
+            send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool: ${name}` } });
+            return;
+          }
+          try {
+            const output = await runDynamicTool(dynamic, args);
+            if (output instanceof ToolResultIsError) {
+              send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText(output.output) }], isError: true } });
+            } else {
+              send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText(output) }] } });
+            }
+          } catch (err) {
+            const message = err instanceof ToolError ? err.message : String((err as Error)?.message ?? err);
+            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText({ error: message }) }], isError: true } });
+          }
           return;
         }
-        const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
         try {
           const ctx = await resolveThreadContext(tool.name);
           // A6: park the call for adjudication first - allow runs the tool,

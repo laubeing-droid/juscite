@@ -22,6 +22,9 @@ import { ApprovalGate } from '../server/approval-gate.js';
 import { UserInputGate } from '../server/user-input-gate.js';
 import { OfficeFallbackRegistry } from '../server/office-fallback.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
+import { loadMcpConfig } from '../mcp/config.js';
+import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
+import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -159,7 +162,26 @@ function main(): void {
   let delegate;
   let kernel: KernelSessionOps | undefined;
   let mcpFace: McpFaceMonitor | undefined;
+  let mcpProvider: McpToolProvider | undefined;
   if (delegateKind === 'opencode') {
+    // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
+    // diagnostics, never a boot failure; registration is scheduled 250ms out
+    // with an unref'd timer so startup never waits on an MCP handshake.
+    const mcpLoad = loadMcpConfig({ dataDir });
+    if (mcpLoad.error) process.stderr.write(`[juscite runtime] ${mcpLoad.error}\n`);
+    mcpProvider = new McpToolProvider({ config: mcpLoad.config });
+    scheduleMcpInitialization(mcpProvider);
+    if (mcpLoad.config.enabled) {
+      process.stderr.write(
+        `[juscite runtime] mcp: ${Object.keys(mcpLoad.config.servers).length} server(s) configured (async registration in 250ms)\n`,
+      );
+    }
+    const legalGuidance = [
+      LEGAL_RESEARCH_WORKFLOW_GUIDANCE,
+      ...(mcpLoad.config.primaryLegalSource
+        ? [primaryLegalSourceInstruction(mcpLoad.config.primaryLegalSource)]
+        : []),
+    ];
     const sidecar = new OpencodeSidecar({
       dataDir,
       binPath: OpencodeSidecar.resolveBin(process.env.JUSCITE_OPENCODE_BIN),
@@ -168,6 +190,7 @@ function main(): void {
       providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
       model: providerModel!,
       approvalPark: askingPolicy,
+      legalGuidance,
       guiMcp: {
         // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
         serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),
@@ -186,6 +209,7 @@ function main(): void {
       approvalPolicy: config.approvalPolicy ?? 'auto', // same default the approval ask route applies
       legalToolNames: LEGAL_TOOL_NAMES,
       guiToolNames: GUI_TOOL_NAMES,
+      external: mcpProvider,
     });
     delegate = new OpenCodeDelegate(
       sidecar,
@@ -195,6 +219,7 @@ function main(): void {
         provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
         approvalGate: gate,
         userInputGate,
+        mcp: mcpProvider,
       },
       store,
     );
@@ -218,7 +243,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, officeFallback: new OfficeFallbackRegistry() });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry() });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here

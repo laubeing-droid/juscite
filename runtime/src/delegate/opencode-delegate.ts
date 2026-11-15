@@ -14,6 +14,8 @@ import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
+import type { McpToolProvider } from '../mcp/provider.js';
+import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 
 interface LiveTurn {
   input: DelegateTurnInput;
@@ -90,7 +92,16 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   constructor(
     private sidecar: OpencodeSidecar,
     private client: OpencodeClient,
-    private opts: { agent?: string; guiTools?: GuiToolContext; provider?: { id: string; model: string }; approvalGate?: ApprovalGate; userInputGate?: UserInputGate } = {},
+    private opts: {
+      agent?: string;
+      guiTools?: GuiToolContext;
+      provider?: { id: string; model: string };
+      approvalGate?: ApprovalGate;
+      userInputGate?: UserInputGate;
+      /** B5: external MCP provider - the research-prompt pkulaw wait and the
+       * catalog's named tool registration live here (same process). */
+      mcp?: McpToolProvider;
+    } = {},
     private sessions?: ThreadSessions,
   ) {
     // event routing happens per-turn via the subscription taken in execute();
@@ -129,6 +140,18 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // heal / skill routing / compaction / prefix checks) have no delegate-side
     // counterpart, so their stage values are honestly absent here.
     input.emit('pipeline_stage', { stage: 'setup', label: PIPELINE_STAGE_LABELS['setup'] });
+    // B5 ③: research prompts that name 北大法宝/PKULaw/法律调研/多源调研 wait
+    // for an enabled pkulaw* MCP server to finish initializing, at most 30s
+    // (original runtime-factory.js listTools gate). A failed/slow source never
+    // breaks the turn - the wait is bounded and diagnostics stay named.
+    if (this.opts.mcp) {
+      try {
+        await this.opts.mcp.prepareForPrompt(input.prompt);
+      } catch {
+        // MCP initialization is fail-open for the main flow (§B5 ①)
+      }
+      if (aborted()) return;
+    }
     await this.sidecar.ensureReady();
     if (aborted()) return;
     await this.client.ensurePump();
@@ -226,8 +249,14 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // post_send fires only on actual acceptance (an aborted race must not
       // record a send that never happened; the TurnManager emit guard drops
       // late frames anyway once the signal is aborted)
+      // B5 ⑥: research-workflow prompts carry the legal-research advisory
+      // (plan guidance + required report sections) as a system-style block on
+      // the kernel prompt; the user-visible prompt item keeps the original.
+      const kernelPrompt = isLegalResearchWorkflowPrompt(input.prompt)
+        ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+        : input.prompt;
       const fired = this.client
-        .sessionPromptAsync(sessionId, input.prompt, live.restrictedTools)
+        .sessionPromptAsync(sessionId, kernelPrompt, live.restrictedTools)
         .then(() => this.stage(live, 'post_send'));
       await Promise.race([fired, abortSettle]);
       await Promise.race([settled, abortSettle]);

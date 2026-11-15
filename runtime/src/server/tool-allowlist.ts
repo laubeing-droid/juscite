@@ -30,6 +30,7 @@
  */
 import { GUI_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
+import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
 /** The 11 legal-domain tools (audit §B1: "18 工具名单"=7 通用+11 法律特有;
  * ROADMAP B3/B1. The skill quartet's executors live in tools/skill-catalog.ts +
@@ -52,8 +53,38 @@ export const LEGAL_TOOL_NAMES = [
 ] as const;
 export type LegalToolName = (typeof LEGAL_TOOL_NAMES)[number];
 
+/**
+ * B5: external MCP sources are exposed through the runtime's own local MCP
+ * server (tools/mcp-server.ts). Their tool names are added here as EXACT names
+ * at catalog-settlement time (`registerExternalToolNames`) - the named-list
+ * discipline stays: no prefix or shape guessing, only names the provider
+ * actually listed from a configured server. The BM25 meta tools are static
+ * exact names (they exist whenever the catalog face exists).
+ */
+const EXTERNAL_TOOL_NAMES = new Set<string>();
+/** policy carried by each catalog tool definition (auto|on-request|never). */
+const EXTERNAL_TOOL_POLICIES = new Map<string, 'auto' | 'on-request' | 'never'>();
+
+export function registerExternalToolNames(names: readonly string[]): void {
+  for (const name of names) {
+    if (typeof name === 'string' && name) EXTERNAL_TOOL_NAMES.add(name);
+  }
+}
+
+export function registerExternalToolPolicies(policies: ReadonlyMap<string, 'auto' | 'on-request' | 'never'>): void {
+  for (const [name, policy] of policies) EXTERNAL_TOOL_POLICIES.set(name, policy);
+}
+
+export function externalToolNames(): string[] {
+  return [...EXTERNAL_TOOL_NAMES];
+}
+
 /** The named allow-list - exact names, never prefix guessing. */
-export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([...LEGAL_TOOL_NAMES, ...GUI_TOOL_NAMES]);
+export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
+  ...LEGAL_TOOL_NAMES,
+  ...GUI_TOOL_NAMES,
+  ...MCP_PROXY_TOOL_NAMES,
+]);
 
 /**
  * OUR MCP server namespace: writeConfig names every server we register with a
@@ -73,9 +104,14 @@ export function bareToolName(kernelToolId: string): string {
   return kernelToolId.replace(JUSCITE_MCP_SERVER_PREFIX_RE, '');
 }
 
+/** Exact name after the own-server prefix strip (static or catalog names). */
+export function isAllowedBareName(name: string): boolean {
+  return ALLOWED_TOOL_NAMES.has(name) || EXTERNAL_TOOL_NAMES.has(name);
+}
+
 /** The per-request restrictedTools allow decision (SPEC §5). */
 export function isAllowedToolId(kernelToolId: string): boolean {
-  return ALLOWED_TOOL_NAMES.has(kernelToolId) || ALLOWED_TOOL_NAMES.has(bareToolName(kernelToolId));
+  return isAllowedBareName(kernelToolId) || isAllowedBareName(bareToolName(kernelToolId));
 }
 
 /** Per-tool policy face for the diagnostics endpoint:
@@ -107,15 +143,22 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'request_office_fallback',
   'fact_verification_finalize',
   'compress_context',
+  // B5 BM25 catalog meta tools: read-only discovery is auto; mcp_call stays
+  // on-request (it executes an external tool and rides the approval gate).
+  'mcp_search',
+  'mcp_describe',
+  'mcp_refresh_catalog',
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {
   if (!isAllowedToolId(kernelToolId)) return 'denied';
-  const bare = ALLOWED_TOOL_NAMES.has(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
+  const bare = isAllowedBareName(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
   if ((USER_INPUT_TOOL_NAMES as readonly string[]).includes(bare)) return 'gui-gate';
   if (!ASKING_APPROVAL_POLICIES.has(approvalPolicy)) return 'whitelist-fallback';
   // auto tools skip the park under on-request/suggest (untrusted still asks)
   if (AUTO_POLICY_TOOL_NAMES.has(bare) && approvalPolicy !== 'untrusted') return 'whitelist-fallback';
+  const externalPolicy = EXTERNAL_TOOL_POLICIES.get(bare);
+  if (externalPolicy === 'auto' && approvalPolicy !== 'untrusted') return 'whitelist-fallback';
   return 'approval-gate';
 }
 
@@ -150,7 +193,7 @@ export function describeKernelTool(kernelToolId: string, approvalPolicy: string)
   policy: ToolPolicyFace;
 } {
   const allowed = isAllowedToolId(kernelToolId);
-  const bare = ALLOWED_TOOL_NAMES.has(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
+  const bare = isAllowedBareName(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
   const serverMatch = /^(juscite-[a-z0-9-]+)_(.+)$/.exec(kernelToolId);
   const source = serverMatch
     ? `mcp:${serverMatch[1]}`
