@@ -24,7 +24,3 @@ probes/screenshots/
 .DS_Store
 Thumbs.db
 .tmp-bughunt/
-
-# 内部文档不入库（2026-11-15 推送事故后业主裁定）
-docs/
-README.md
