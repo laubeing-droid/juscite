@@ -74,6 +74,15 @@ function main(): void {
     startedAt: new Date(),
   };
 
+  // Single-writer assumption (FIX-04 / BH-04): the shell is expected to spawn
+  // exactly one runtime per dataDir, so openStore deliberately takes NO
+  // single-instance lock here. The abnormal dual-active topology (watchdog
+  // kill race / port fallback leaving the old runtime alive) is tolerated by
+  // EventBus's seq UNIQUE-conflict self-heal (server/events.ts persist) -
+  // the stale writer re-reads the watermark and recovers, instead of both
+  // processes fighting over who may boot. Do not add a boot-time lock without
+  // re-reading BH-04: refusing to start would break the fallback-port path
+  // the shell relies on.
   const store = openStore(dataDir);
   const bus = new EventBus(store);
 

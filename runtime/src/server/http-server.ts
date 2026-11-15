@@ -137,9 +137,13 @@ function handleSse(
   const raw = query.get('since_seq') ?? (typeof sinceHeader === 'string' ? sinceHeader : '0');
   const sinceSeq = Number(raw) || 0;
 
-  initSseResponse(res);
-  // replay persisted events first, then live events with seq > last replayed
+  // replay persisted events first, then live events with seq > last replayed.
+  // BH-10/FIX-10: map the whole replay batch BEFORE the SSE headers go out -
+  // if reading/parsing ever throws again, the request must die as a normal
+  // JSON error via the catch face, never a 200 that opens and closes with
+  // zero frames (which the shell proxy retries 60 times into a dead loop).
   const replayed = ctx.store.eventsSince(threadId, sinceSeq);
+  initSseResponse(res);
   for (const ev of replayed) writeSseEvent(res, ev);
   const liveFrom = replayed.at(-1)?.seq ?? sinceSeq;
   const unsubscribe = ctx.bus.subscribe(threadId, (ev) => {

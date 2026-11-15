@@ -31,7 +31,17 @@ function redact(s: string): string {
   return s
     .replace(/("(?:api_?key|apikey|key|token|password|secret)"\s*:\s*")[^"]+/gi, '$1[redacted]')
     .replace(/\b(?:sk|key|token)[_-][A-Za-z0-9._-]{12,}\b/gi, '[redacted]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer [redacted]');
+    .replace(/Bearer\s+[A-Za-z0-9._-]{12,}/gi, 'Bearer [redacted]')
+    // BH-13 (FIX-13): kv assignment form (env-dump `API_KEY=…`, header `key: …`).
+    // Bare `key` joins the keyword set - the prefix rule above already treats
+    // it as credential-shaped; over-masking benign stderr text is fail-closed.
+    .replace(/(?:api_?key|apikey|key|token|secret)[=:]\s*[^\s"',]{8,}/gi, '[redacted]')
+    // BH-13 (FIX-13): URL query pair (`?apikey=…&token=…`)
+    .replace(/(?:api_?key|apikey|token)=[^&\s"']{8,}/gi, '[redacted]')
+    // BH-13 (FIX-13): zhipu hex.secret form (`<hex>.<alnum>`; real keys carry
+    // a 32-hex head, synthetic markers 16-hex/14-alnum tails - {16,}/{12,}
+    // covers both)
+    .replace(/\b[0-9a-f]{16,}\.[A-Za-z0-9]{12,}\b/g, '[redacted]');
 }
 
 function freePort(): Promise<number> {
@@ -149,7 +159,10 @@ export class OpencodeSidecar {
     // buffer would stall the sidecar - drain and discard
     proc.stdout?.resume();
     proc.stderr?.on('data', (d) => {
-      this.lastError = redact(String(d)).slice(-4096);
+      // BH-13 (FIX-13): rolling append, not per-chunk overwrite - a crash dump
+      // split across chunks keeps its head instead of keeping only the last
+      // fragment; tail-truncate bounds the buffer.
+      this.lastError = (this.lastError + redact(String(d))).slice(-4096);
     });
     proc.on('exit', (code) => {
       if (gen === this.generation) {
