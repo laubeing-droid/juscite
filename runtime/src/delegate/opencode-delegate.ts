@@ -12,6 +12,7 @@ import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
+import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
 
 interface LiveTurn {
   input: DelegateTurnInput;
@@ -545,7 +546,10 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
               toolName,
               callId: partId,
               toolKind: 'tool_call',
-              output: isError ? String(state.error ?? 'tool error') : state.output ?? '',
+              // §11 工具输出截断（guardrail ①，delegate 落点）：tool_result 的
+              // 账本/SSE/UI 镜像必经收口（清单 >100KB 计数摘要、文本 >8000
+              // 头尾截断+省略标注——output-guard.ts）。小输出保形不改动。
+              output: isError ? truncateToolText(String(state.error ?? 'tool error')) : boundToolOutput(state.output ?? ''),
               isError,
             };
             input.createItem(resultItem);

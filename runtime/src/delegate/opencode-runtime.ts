@@ -142,6 +142,7 @@ export class OpencodeSidecar {
     const configPath = join(this.cfg.dataDir, 'opencode', 'opencode.json');
     mkdirSync(join(this.cfg.dataDir, 'opencode'), { recursive: true });
     this.writeConfig(configPath);
+    this.writeAgentRules(configDir);
 
     const port = this.cfg.preferredPort ?? (await freePort());
     this.password = randomBytes(16).toString('base64url');
@@ -293,6 +294,29 @@ export class OpencodeSidecar {
       },
     };
     writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+  }
+
+  /**
+   * SPEC §11 工具白名单硬失败——提示词层约束（guardrail ⑥ 的 prompt 件，
+   * B2 护栏盘点批次补齐）。白名单本体在 opencode config（writeConfig tools
+   * 静态 deny + delegate 每请求 deny-by-default 映射）；本文件补 SPEC 行内
+   * 点名的提示词约束：未配置外部来源（如法宝 MCP）→ 结果标注「不可核验」、
+   * 禁 raw-curl gov.cn 类绕行。AGENTS.md 是 opencode 的标准 project-rules
+   * 加载位（cwd 自动读取），sidecar cwd=configDir，故落此处。
+   */
+  private writeAgentRules(configDir: string): void {
+    writeFileSync(
+      join(configDir, 'AGENTS.md'),
+      [
+        '# juscite runtime agent rules（SPEC §11 工具白名单硬失败 · 提示词层约束）',
+        '',
+        '- 可用工具以运行时白名单为准（deny-by-default）。未配置/未放行的外部来源（如未接入的法宝 MCP）不存在可用通道：不得声称已查询；确需转述其内容时必须标注「不可核验」。',
+        '- 禁止以 bash/curl/wget/webfetch 等任何方式绕行抓取 gov.cn、flk.npc.gov.cn 等外部法源页面；法源检索只走白名单内的法律工具（pkulaw-/yuandian/qcc-legal- 前缀）。',
+        '- 引用法条/案例一律以工具返回的摘录与来源路径为据，不得凭记忆编造条文号、案号或内容。',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
   }
 
   private async waitReady(port: number, timeoutMs: number, gen: number): Promise<void> {
