@@ -267,3 +267,21 @@
 - 「复现探针→回归守卫」翻转必须与修复同一提交——这是"缺陷修不掉"与"回归防不住"互斥的唯一解；验收只认翻转后口径 exit 0，不认施工方口头"已修"。
 - 修复落在 gitignore 产物树（packaging/out）时 git diff 全盲——守卫必须直接盯文件本体（bh14 对 app-dir+baseline 双份断言即此），且台账要显式记"该修复不可见于 git"，防止后人按 diff 对账误判未修。
 - 收口记账轮不信任施工自述：按队列验收门槛全量重跑（tsc+回归+全部翻转探针+压测+点名既有探针），把"已修"从 commit message 升级为可复现事实；复核时间戳与实跑命令随账留档。
+
+---
+
+## 2026-11-15 [项目] 稳定性三件收口（L5 watchdog 打包态实测 / G1 流水线五步全链 / H3 workspace/status 真实现）——`5843c55`，记账轮三探针+TSC 复核全绿
+
+**施工（git show 5843c55 取证，9 文件 +992/−3）**：
+- **L5 内核自愈**：新增 `probes/probe-l5-watchdog.mjs`（453 行）——打包态直跑 App（壳 spawn runtime、runtime spawn 假内核，零配额）。代码考古定案自愈链分工：壳 watchdog（15s×3 失败）只【杀】不拉，复活由主进程 SSE 重连循环（recoverRuntime，750ms 起步）承担；探针经壳公开 preload 桥 `window.dsGui.startSse()`（渲染端同款调用）武装真实链路后做三档：W1 外部击杀 runtime → 自动复活、W2 NtSuspendProcess 冻结 → watchdog 具名击杀窗 [30,55]s → 复活、F 档 sidecar 崩溃 → runtime 存活+sidecar 重生+客户端跟随新端点（FIX-09 打包态联动复验）。配套 `packaging/scripts/repack-lite.mjs`（105 行）把当前 runtime/dist 轻量重打进 app-dir，探针自验 byte-equal（产物过期即红）。
+- **G1 流水线全链**：新增 `probes/probe-g1-pipeline.mjs`（211 行）——FIX-14 修后的两份资源树（app-dir + baseline-app-dir）node 驱动 python 跑 `ocr_agent.py pipeline` CLI 五步全链（合成买卖合同 txt 走 direct_read 路径，纯 stdlib），每树 4 checks：五步 banner 依序+「✅ 完成」、保存步四产物齐全且 JSON 字段对表、raw/working 与源文逐字节全等、CLI 终局干净。
+- **H3 workspace/status**：GET /v1/workspace/status 从 decision-#9 的 501 具名 stub 升级真实现——`runtime/src/server/workspace.ts`（59 行，移植原版 LocalWorkspaceInspector 只读 dig：rev-parse/porcelain，git 字段 best-effort null；**修正原版 runGit 丢 cwd 的缺陷**，报告按意图指向请求目录，头注在案）+ `contract/types.ts` WorkspaceStatus 八字段 + http-server 路由注册（stub 行删除，probe-deferred-stubs 同步摘单）。
+
+**记账轮复核（本日实跑，全绿）**：`node probes/probe-l5-watchdog.mjs` → **L5-PASS 20 checks**（W2 watchdog 具名击杀@48.1s 落 [30,55]s 窗、冻结→击杀→复活全程 51.2s pid 换新、F3/F4 sidecar 重生新 pid+新端口且客户端实打新端点）；`node probes/probe-g1-pipeline.mjs` → **REGRESS-GUARD PASS 8 checks**（双树五步含保存步全过、逐字节保真）；`node probes/probe-h3-status.mjs` → **ALL PASS 7 checks**（空 path/不存在/非 git 仓/脏仓/净仓/ISO 时间戳/无 token 401）；`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK。
+
+**如实注记（不闭合项）**：① L5 探针覆盖 watchdog 自愈链+FIX-09 联动，**不含**端口 fallback×50 与错误码族（runtime_offline/unhealthy/auth_required/config_mismatch）回归（grep 探针零命中）——feature-checklist L5 行维持 ◆ 注记口径；② G1 探针发现**新缺陷候选**：ocr_agent.py:308 终帧 print 对 IntakeDecision dataclass json.dumps → TypeError（五步全部完成之后的已知尾巴，壳实际走 `auto` 子命令不受累）——探针注明"另行上报"、未入 fix-queue，此处留档防丢；③ repack-lite 动过 app-dir 产物树，E-3 产物哈希基线重建仍随业主裁定联动（g1/bh14 探针均 NOTE 不校验哈希）。
+
+**工法卡（单位层）**：
+- 黑盒自愈链实测先沿"谁杀、谁拉、怎么武装真实链路"三问代码考古定案再动手——本例 watchdog 只杀不拉、复活在 SSE 重连循环；用壳公开 preload 桥（用户同款调用）武装被测链，不 mock 任何一环。
+- 移植上游实现要逐行对意图：原版 runGit 丢弃 cwd 属上游真缺陷（报告打错目录），照抄=复制缺陷——移植即修正并在头注留档差异。
+- 打包态探针的前置是"探针与产物同步"：轻量重打+探针自验 byte-equal、过期即红，防止拿旧壳测新代码得出假结论。
