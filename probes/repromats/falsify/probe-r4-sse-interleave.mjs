@@ -40,7 +40,7 @@ if (!ready) { console.error('FAIL: runtime 未就绪', stderr.slice(-500)); chil
 const results = [];
 const check = (id, desc, ok, detail) => { results.push({ id, ok }); console.log(`${ok ? 'PASS' : 'FAIL'} [${id}] ${desc}${detail ? ` :: ${detail}` : ''}`); };
 
-/** 订阅器：collect frames until predicate or timeout */
+/** 订阅器：专用 readLoop 收帧（绝不 race reader.read——那是 probe-health 注释里记载的丢帧坑），等待逻辑外置轮询 */
 async function subscribe(threadId, { sinceQuery, lastEventId } = {}, until, timeoutMs = 15_000) {
   const ctrl = new AbortController();
   const qs = sinceQuery !== undefined ? `?since_seq=${sinceQuery}` : '';
@@ -50,19 +50,14 @@ async function subscribe(threadId, { sinceQuery, lastEventId } = {}, until, time
   });
   const reader = res.body.getReader();
   const dec = new TextDecoder();
-  let buf = '';
   const frames = [];
-  const t0 = Date.now();
-  try {
-    for (;;) {
-      if (until(frames)) break;
-      if (Date.now() - t0 > timeoutMs) break;
-      const { done, value } = await Promise.race([
-        reader.read(),
-        new Promise((r) => setTimeout(r, 200)).then(() => ({ done: false, value: undefined, tick: true })),
-      ]);
-      if (done) break;
-      if (value) {
+  const state = { closed: false };
+  const readLoop = (async () => {
+    let buf = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) { state.closed = true; return; }
         buf += dec.decode(value, { stream: true });
         let idx;
         while ((idx = buf.indexOf('\n\n')) >= 0) {
@@ -70,10 +65,11 @@ async function subscribe(threadId, { sinceQuery, lastEventId } = {}, until, time
           const idm = /^id: (.+)$/m.exec(f); const km = /^event: (.+)$/m.exec(f); const dm = /^data: (.+)$/m.exec(f);
           if (idm && km && dm) frames.push({ id: Number(idm[1]), kind: km[1], data: JSON.parse(dm[1]) });
         }
-        if (until(frames)) break;
       }
-    }
-  } catch { /* aborted */ }
+    } catch { state.closed = true; }
+  })();
+  const t0 = Date.now();
+  while (!until(frames) && Date.now() - t0 < timeoutMs && !state.closed) await new Promise((r) => setTimeout(r, 150));
   ctrl.abort();
   return frames;
 }

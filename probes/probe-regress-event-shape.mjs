@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+/**
+ * probe-regress-event-shape - 事件/条目载荷形状契约（防复发回归，必须跑绿）。
+ *
+ * 修复档案（improvement-log 2026-11-15「本轮最大缺陷」）：
+ *   - 判别字段 kind、时间戳 ISO 字符串、字段 camelCase 平铺（无 data 包装）
+ *   - delta 携带完整累积 item（item 为完整合同对象：role/status/createdAt）
+ *   - 收尾文本必须以 delta 形式补发（渲染端只认 delta 画气泡）
+ *   - 心跳 = 完整事件帧（event: heartbeat + seq），非注释行
+ *   - events.created_at 库内整型毫秒（线材仍 ISO）
+ *   - 线程 REST 响应 camelCase（createdAt 非 created_at）
+ */
+import { join } from 'node:path';
+import { spawnRt, waitReady, req, cleanupRt, collectSse, Database, makeChecks } from './rig.mjs';
+
+const { check, finish } = makeChecks();
+const PORT = 18926;
+const rt = spawnRt({ port: PORT, model: 'probe-model' });
+try {
+  const ready = await waitReady(rt);
+  if (!ready) throw new Error('runtime not ready: ' + rt.stderr.slice(-300));
+
+  const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  const snakeAtTop = (obj) => Object.keys(obj).filter((k) => /^[a-z]+_[a-z]+$/.test(k));
+
+  // --- thread REST camelCase ---
+  const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'shape' } });
+  check('rest-1', 'POST /v1/threads 响应 camelCase + ISO 时间戳', ISO.test(th.json.createdAt ?? '') && th.json.id?.startsWith('thread_'), JSON.stringify(th.json).slice(0, 120));
+
+  // --- full stub turn over SSE ---
+  const turn = await req(rt, `/v1/threads/${th.json.id}/turns`, { method: 'POST', body: { prompt: 'hello-shape' } });
+  const frames = await collectSse(rt, th.json.id, { sinceSeq: 0 }, (fs) => fs.some((f) => f.kind === 'turn_completed'), 12000);
+  check('sse-1', 'SSE 帧可完整解析（id/event/data 三元组）', frames.length >= 6, `frames=${frames.length}`);
+
+  // every frame: kind + ISO timestamp + camelCase flat fields (no payload wrapper)
+  const shapeBad = frames.filter((f) => !f.data || typeof f.data.kind !== 'string' || !ISO.test(f.data.timestamp ?? '') || f.data.payload !== undefined || f.data.created_at !== undefined);
+  check('sse-2', '每帧：kind 判别字段 + ISO timestamp + 平铺 camelCase（无 payload 包装/无 snake_case）',
+    shapeBad.length === 0, shapeBad.length ? `bad=${JSON.stringify(shapeBad[0]).slice(0, 140)}` : `checked ${frames.length}`);
+
+  // snake_case scan across all frames (any depth, key level)
+  const snakes = [];
+  const walk = (v, path) => {
+    if (v && typeof v === 'object') {
+      for (const [k, val] of Object.entries(v)) {
+        if (/^[a-z]+_[a-z]+$/.test(k)) snakes.push(`${path}.${k}`);
+        walk(val, `${path}.${k}`);
+      }
+    }
+  };
+  for (const f of frames) walk(f.data, `seq${f.seq}`);
+  check('sse-3', '全帧深扫无 snake_case 键（camelCase 契约）', snakes.length === 0, snakes.slice(0, 5).join(','));
+
+  // delta carries the full accumulated item (complete contract object)
+  const deltas = frames.filter((f) => f.kind === 'assistant_text_delta');
+  check('delta-1', 'assistant_text_delta ≥2 条且携带完整 item 对象（id/kind/role/status/createdAt）',
+    deltas.length >= 2 && deltas.every((d) => d.data.item?.id && d.data.item?.kind === 'assistant_text' && d.data.item?.role === 'assistant' && typeof d.data.item?.status === 'string' && ISO.test(d.data.item?.createdAt ?? '')),
+    `deltas=${deltas.length}`);
+  const lens = deltas.map((d) => String(d.data.item?.text ?? '').length);
+  const monotone = lens.every((l, i) => i === 0 || l >= lens[i - 1]);
+  check('delta-2', 'delta.item.text 为累积全文（单调不减）', monotone, `lens=${JSON.stringify(lens)}`);
+
+  // final text delta: the closing delta re-emits the full accumulated text
+  const lastDelta = deltas.at(-1)?.data.item?.text ?? '';
+  const turnDetail = await req(rt, `/v1/threads/${th.json.id}/turns/${turn.json.turnId}`);
+  const storedText = String((turnDetail.json.items ?? []).find((i) => i.kind === 'assistant_text')?.text ?? '');
+  check('delta-3', '收尾 delta 补发完整文本（渲染端只认 delta 画气泡）',
+    lastDelta.length > 0 && lastDelta === storedText, `lastDelta=${lastDelta.length}ch stored=${storedText.length}ch`);
+
+  // event ordering: item_completed comes after the last delta of that item
+  const lastDeltaIdx = frames.map((f) => f.kind).lastIndexOf('assistant_text_delta');
+  const completedIdx = frames.findIndex((f) => f.kind === 'item_completed');
+  check('order-1', 'item_completed 在收尾 delta 之后', completedIdx > lastDeltaIdx && completedIdx > 0, `completedIdx=${completedIdx} lastDeltaIdx=${lastDeltaIdx}`);
+
+  // usage event present (P0 kind set complete on stub path)
+  check('usage-1', 'stub 路径 usage 事件必发', frames.some((f) => f.kind === 'usage'), `kinds=${[...new Set(frames.map((f) => f.kind))].join(',')}`);
+
+  // --- heartbeat = full event frame (not a comment) ---
+  const hbFrames = await collectSse(rt, th.json.id, { sinceSeq: 0 }, (fs) => fs.some((f) => f.kind === 'heartbeat'), 17000);
+  const hb = hbFrames.find((f) => f.kind === 'heartbeat');
+  check('hb-1', '心跳为完整事件帧（id/event:heartbeat/data JSON）',
+    Boolean(hb) && hb.data?.kind === 'heartbeat' && typeof hb.data?.seq === 'number' && hb.data?.threadId === th.json.id,
+    hb ? `seq=${hb.seq}` : `no heartbeat in ${hbFrames.length} frames`);
+
+  // --- events.created_at stored as INTEGER millis ---
+  const db = new Database(join(rt.dataDir, 'juscite.db'));
+  const rows = db.prepare('SELECT created_at FROM events LIMIT 50').all();
+  db.close();
+  check('db-1', 'events.created_at 库内整型毫秒（线材仍 ISO）',
+    rows.length > 0 && rows.every((r) => Number.isInteger(r.created_at) && r.created_at > 1_600_000_000_000), `sample=${rows[0]?.created_at}`);
+} catch (err) {
+  check('case', '探针执行完整', false, String(err).slice(0, 300));
+} finally {
+  cleanupRt(rt);
+}
+process.exit(finish('probe-regress-event-shape'));

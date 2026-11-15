@@ -83,6 +83,23 @@ const cleanup = (dir) => { try { rmSync(dir, { recursive: true, force: true }); 
   cleanup(dir);
 }
 
+// ---------- E: 双线程同时首写（cache-once 各自独立水位） ----------
+{
+  const dir = mkdtempSync(join(tmpdir(), 'juscite-falsify-r3e-'));
+  const store = openStore(dir);
+  const bus = new EventBus(store);
+  const seqA = [], seqB = [];
+  for (let i = 0; i < 5; i++) { // 交错首写：两线程都在 cache 未建立时交替
+    seqA.push(bus.emit('thA', 'error', { message: `a${i}` }).seq);
+    seqB.push(bus.emit('thB', 'error', { message: `b${i}` }).seq);
+  }
+  const denseA = seqA.every((s, i) => s === i + 1);
+  const denseB = seqB.every((s, i) => s === i + 1);
+  check('E1', '双线程交错首写：各自从 1 起稠密单调（按 threadId 隔离，无串号）',
+    denseA && denseB, `A=${JSON.stringify(seqA)} B=${JSON.stringify(seqB)}`);
+  cleanup(dir);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(failed.length === 0 ? '\nR3 ALL-AS-PREDICTED' : `\nR3 有 ${failed.length} 条与预期不符`);
 process.exit(failed.length === 0 ? 0 : 1);
