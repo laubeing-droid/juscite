@@ -24,6 +24,7 @@ import { OfficeFallbackRegistry } from '../server/office-fallback.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
+import { ToolCatalogMonitor } from '../server/tool-catalog.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
 import { resolveModelCatalog } from '../server/model-face.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
@@ -200,13 +201,26 @@ function main(): void {
   // TurnManager's watchdog exemption both need it, and it needs both of them.
   let delegation: DelegationRuntime | undefined;
   const delegationConfig = delegationConfigFromEnv();
+  // B7 工具目录变更 (ROADMAP B7): the toolCatalogFingerprint monitor - emits
+  // tool_catalog_changed at each trigger point (refresh_skills / install_skill
+  // / MCP server connection changes; see server/tool-catalog.ts). mcpProvider
+  // resolves lazily (the opencode branch constructs it just below); the boot
+  // baseline sync is fire-and-forget - the first measurement never emits.
+  const toolCatalog = new ToolCatalogMonitor({ bus, store, getProvider: () => mcpProvider });
+  void toolCatalog.sync('startup');
   if (delegateKind === 'opencode') {
     // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
     // diagnostics, never a boot failure; registration is scheduled 250ms out
     // with an unref'd timer so startup never waits on an MCP handshake.
     const mcpLoad = loadMcpConfig({ dataDir });
     if (mcpLoad.error) process.stderr.write(`[juscite runtime] ${mcpLoad.error}\n`);
-    mcpProvider = new McpToolProvider({ config: mcpLoad.config });
+    mcpProvider = new McpToolProvider({
+      config: mcpLoad.config,
+      // B7 工具目录变更: MCP server connection changes are catalog changes -
+      // per-server settlement / refresh drift / reconnect re-list each sync
+      // the monitor (unchanged re-lists never fire = 指纹不变→不发射)
+      onCatalogChanged: (info) => { void toolCatalog.sync('mcp_server', info); },
+    });
     scheduleMcpInitialization(mcpProvider);
     if (mcpLoad.config.enabled) {
       process.stderr.write(
@@ -400,6 +414,7 @@ function main(): void {
     learning,
     attachmentStore,
     delegation,
+    toolCatalog,
   });
 
   // release the sqlite handle (WAL checkpoint) on shutdown

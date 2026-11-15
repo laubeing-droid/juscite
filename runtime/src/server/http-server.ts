@@ -28,6 +28,8 @@ import { OfficeFallbackRegistry } from './office-fallback.js';
 import type { DelegationRuntime } from '../delegation/delegation-runtime.js';
 import { delegationCapabilityFace } from '../delegation/delegation-runtime.js';
 import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace, skillsToolDiagnosticsFace } from './skills.js';
+import { oneShotToolCatalogFace, TOOL_CATALOG_TRIGGERS, type ToolCatalogMonitor, type ToolCatalogTrigger } from './tool-catalog.js';
+import { sharedSkillCatalog, skillsDisabledByConfig } from '../tools/skill-catalog.js';
 import {
   agentKnowledgeSourcesFace,
   knowledgeAbsolutePathFace,
@@ -161,6 +163,12 @@ export interface RuntimeContext {
    * the capability face and both /v1/runtime/delegation/* routes answer the
    * named unavailable face, and capabilities.delegation reports it honestly. */
   delegation?: DelegationRuntime;
+  /** B7 工具目录变更 (ROADMAP B7): the toolCatalogFingerprint monitor -
+   * sync() emits tool_catalog_changed at each trigger point (refresh_skills /
+   * install_skill / MCP server connection changes). Optional so pre-B7
+   * in-process rigs keep their face (GET /v1/runtime/tool-catalog falls back
+   * to a one-shot computation; the changed-face answers 503 without one). */
+  toolCatalog?: ToolCatalogMonitor;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -953,8 +961,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // Registration order matters (first match wins): refresh/install BEFORE the
   // :id detail route (same discipline as BH-18/FIX-17 diagnostics).
   router.get('/v1/skills', async () => skillsListFace());
-  router.post('/v1/skills/refresh', async (_req, _m, _body, res) => skillsRefreshFace(res));
-  router.post('/v1/skills/install', async (_req, _m, body: unknown, res) => skillsInstallFace(body, res));
+  router.post('/v1/skills/refresh', async (_req, _m, _body, res) => skillsRefreshFace(res, ctx.toolCatalog));
+  router.post('/v1/skills/install', async (_req, _m, body: unknown, res) => skillsInstallFace(body, res, ctx.toolCatalog));
   router.get('/v1/skills/:id', async (_req, m) => skillDetailFace(m.params.id!));
   // ---- F2 学习迭代六命令 (ROADMAP B5; feature-checklist §F2): the six
   // commands the original exposed as shell IPC
@@ -1147,6 +1155,41 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
     }
     return ctx.mcpProvider.refreshCatalog();
+  });
+
+  // ---- B7 工具目录变更 (ROADMAP B7 "B4: tool_catalog_changed +
+  // toolCatalogFingerprint"; DoD ROADMAP.md:59; audit named-caliber-1.md §B1
+  // ②-6) ---- GET /v1/runtime/tool-catalog is the fingerprint diagnostics face
+  // (live union: static allow-list names + external MCP records + skills).
+  // POST /v1/runtime/tool-catalog/changed is the INTERNAL face the juscite-gui
+  // MCP executors (tools/mcp-server.ts, a separate process) call after their
+  // refresh_skills/install_skill run - the runtime rescans ITS shared catalog
+  // (cross-process same-source: the on-disk user root is the truth) then
+  // syncs, carrying the executor's thread/turn attribution on the event.
+  router.get('/v1/runtime/tool-catalog', async () => {
+    if (ctx.toolCatalog) return ctx.toolCatalog.face();
+    return oneShotToolCatalogFace(() => ctx.mcpProvider);
+  });
+  router.post('/v1/runtime/tool-catalog/changed', async (_req, _m, body: any) => {
+    const monitor = ctx.toolCatalog;
+    if (!monitor) throw new RuntimeApiError('capability_unavailable', 'tool catalog monitor not wired', 503);
+    const trigger = typeof body?.trigger === 'string' ? body.trigger.trim() : '';
+    if (!(TOOL_CATALOG_TRIGGERS as readonly string[]).includes(trigger)) {
+      throw new RuntimeApiError('validation_error', `changed requires trigger in ${TOOL_CATALOG_TRIGGERS.join('|')}`, 400);
+    }
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    const turnId = typeof body?.turnId === 'string' ? body.turnId.trim() : '';
+    if (threadId && !store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    if ((trigger === 'refresh_skills' || trigger === 'install_skill') && !skillsDisabledByConfig()) {
+      // cross-process same-source (D2 discipline): the MCP server mutated its
+      // own catalog instance / the user skill root on disk - rescan so the
+      // fingerprint reads the on-disk truth, not a stale process-local copy
+      await sharedSkillCatalog().refresh();
+    }
+    return monitor.sync(trigger as ToolCatalogTrigger, {
+      ...(threadId ? { threadId } : {}),
+      ...(turnId ? { turnId } : {}),
+    });
   });
 
   // ---- A8 子代理委派 (ROADMAP B7; internal, tools/mcp-server.ts calls these;

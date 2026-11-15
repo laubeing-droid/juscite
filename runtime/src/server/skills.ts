@@ -37,6 +37,7 @@ import { resolve } from 'node:path';
 import { RuntimeApiError } from '../contract/types.js';
 import { detailOf, sharedSkillCatalog, skillsDisabledByConfig, summaryOf, type SkillDiagnostics } from '../tools/skill-catalog.js';
 import { sharedSkillInjector, type SkillActivationRecord, type SkillInjectionSummary } from '../tools/skill-injection.js';
+import type { ToolCatalogMonitor } from './tool-catalog.js';
 
 function catalog(): SkillDiagnostics {
   return sharedSkillCatalog().diagnostics();
@@ -82,17 +83,20 @@ export async function skillDetailFace(id: string): Promise<unknown> {
   return detailOf(skill);
 }
 
-export async function skillsRefreshFace(res: ServerResponse): Promise<undefined> {
+export async function skillsRefreshFace(res: ServerResponse, toolCatalog?: ToolCatalogMonitor): Promise<undefined> {
   if (skillsDisabledByConfig()) {
     json(res, 503, { error: 'Skill refresh is not available' });
     return undefined;
   }
   await sharedSkillCatalog().refresh();
+  // B7 工具目录变更: the skill set just changed - sync the fingerprint monitor
+  // (unchanged trees stay silent inside sync; the event rides the monitor)
+  await toolCatalog?.sync('refresh_skills');
   json(res, 200, listBody(catalog()));
   return undefined;
 }
 
-export async function skillsInstallFace(body: unknown, res: ServerResponse): Promise<undefined> {
+export async function skillsInstallFace(body: unknown, res: ServerResponse, toolCatalog?: ToolCatalogMonitor): Promise<undefined> {
   if (skillsDisabledByConfig()) {
     json(res, 503, { error: 'Skill installation is not available' });
     return undefined;
@@ -117,6 +121,8 @@ export async function skillsInstallFace(body: unknown, res: ServerResponse): Pro
     json(res, 400, { error: String((err as Error)?.message ?? err) });
     return undefined;
   }
+  // B7 工具目录变更: an install grew the skill set - sync the monitor
+  await toolCatalog?.sync('install_skill');
   // installFromPath rescans; answer with the fresh list (original returns
   // listSkills(runtime) after the install)
   json(res, 200, listBody(catalog()));
