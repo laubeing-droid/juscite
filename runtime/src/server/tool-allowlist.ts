@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -68,6 +68,14 @@ export const KNOWLEDGE_FAMILY_TOOL_NAMES = KNOWLEDGE_TOOL_NAMES;
  * policy) - the split is encoded in AUTO_POLICY_TOOL_NAMES below. */
 export const MEMORY_FAMILY_TOOL_NAMES = MEMORY_TOOL_NAMES;
 
+/** F2 学习迭代六命令 (ROADMAP B5, 2026-11-16; feature-checklist §F2): the six
+ * commands the original exposed as shell IPC, now model-callable over the
+ * runtime /v1/learning-iteration/* HTTP face (executors in
+ * tools/mcp-server.ts). status/list/get are read-only (policy auto); queue/
+ * cancel/rollback mutate the shared pipeline (policy on-request) - the split
+ * is encoded in AUTO_POLICY_TOOL_NAMES below. */
+export const LEARNING_FAMILY_TOOL_NAMES = LEARNING_TOOL_NAMES;
+
 /**
  * B5: external MCP sources are exposed through the runtime's own local MCP
  * server (tools/mcp-server.ts). Their tool names are added here as EXACT names
@@ -101,6 +109,7 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...MCP_PROXY_TOOL_NAMES,
   ...KNOWLEDGE_TOOL_NAMES,
   ...MEMORY_TOOL_NAMES,
+  ...LEARNING_TOOL_NAMES,
 ]);
 
 /**
@@ -175,6 +184,12 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   // tables, audit named-caliber-1.md §C1 模型工具行).
   'memory_search',
   'memory_create',
+  // F2 learning-iteration six (ROADMAP B5): the READ trio is auto; queue/
+  // cancel/rollback mutate the shared pipeline (quota + published artifacts)
+  // and stay OUT of this set - they park under every asking policy.
+  'learning_iteration_status',
+  'learning_iteration_list',
+  'learning_iteration_get',
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {

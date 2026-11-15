@@ -89,6 +89,24 @@ export type KnowledgeToolName = (typeof KNOWLEDGE_TOOL_NAMES)[number];
 export const MEMORY_TOOL_NAMES = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'] as const;
 export type MemoryToolName = (typeof MEMORY_TOOL_NAMES)[number];
 
+/** F2 学习迭代六命令 (ROADMAP B5, feature-checklist §F2): the six commands the
+ * original exposed as shell IPC (learning-iteration:status/list/get/queue/
+ * cancel/rollback) surface here as model-callable management tools over the
+ * runtime /v1/learning-iteration/* HTTP face. There is no original provider
+ * table to mirror - the policy split (read trio auto, mutating trio
+ * on-request) follows the same original defineTool discipline as the memory
+ * quartet and lives in tool-allowlist.ts. All six resolve the owning turn
+ * through the same exact-tool record ladder (approval-gate attribution). */
+export const LEARNING_TOOL_NAMES = [
+  'learning_iteration_status',
+  'learning_iteration_list',
+  'learning_iteration_get',
+  'learning_iteration_queue',
+  'learning_iteration_cancel',
+  'learning_iteration_rollback',
+] as const;
+export type LearningToolName = (typeof LEARNING_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -97,8 +115,9 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
- * knowledge 14 + the C1 memory four (they need the owning turn for the
- * approval gate and the workspace scope context). */
+ * knowledge 14 + the C1 memory four + the F2 learning-iteration six (they
+ * need the owning turn for the approval gate and the workspace scope
+ * context). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
@@ -107,6 +126,7 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...MCP_PROXY_CONTEXT_TOOL_NAMES,
   ...KNOWLEDGE_TOOL_NAMES,
   ...MEMORY_TOOL_NAMES,
+  ...LEARNING_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 

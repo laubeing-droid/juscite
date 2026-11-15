@@ -29,6 +29,7 @@ import { sharedSkillInjector } from '../tools/skill-injection.js';
 import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
 import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
+import { LearningIterationRuntime, learningDisabledByConfig } from '../learning/learning-iteration.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -272,6 +273,28 @@ function main(): void {
       })
     : undefined;
 
+  // F2 学习迭代 (ROADMAP B5): the six commands live HERE (status/list/get/
+  // queue/cancel/rollback over the real C2 knowledge base + memory store +
+  // the TurnManager analysis turn). JUSCITE_LEARNING_ITERATION=off keeps the
+  // service unconstructed - the /v1/learning-iteration/* routes answer the
+  // IPC-shaped disabled face (never a stub).
+  const learning = learningDisabledByConfig()
+    ? undefined
+    : new LearningIterationRuntime({
+        store,
+        turns,
+        knowledgeStore,
+        memoryStore,
+        dataDir,
+        servedModel: providerModel!,
+        logError: (scope, message, details) => {
+          process.stderr.write(`[${scope}] ${message}${details ? ` ${JSON.stringify(details)}` : ''}\n`);
+        },
+      });
+  if (learning) {
+    process.stderr.write('[juscite runtime] learning-iteration ready (/v1/learning-iteration/*)\n');
+  }
+
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
   // forever (owner-visible: one dead turn locked the 你好 thread across
@@ -284,12 +307,17 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore, memoryStore });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore, memoryStore, learning });
 
   // release the sqlite handle (WAL checkpoint) on shutdown
   const closeKnowledge = () => {
     try {
       knowledgeStore?.close();
+    } catch {
+      // disposable
+    }
+    try {
+      learning?.stop();
     } catch {
       // disposable
     }
