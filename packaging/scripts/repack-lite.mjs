@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+/**
+ * repack-lite.mjs — asar 轻量重打（construction-playbook §4.3 收窄到换核面）。
+ *
+ * 作用：把 freshly compiled runtime/dist 同步进 packaging/out/asar-src，按基线
+ * 九项 unpack-dir glob 重打 app.asar，并原位刷新 packaging/out/app-dir
+ * （不做 NSIS/zip —— 那是批次级分发门禁，本脚本只服务"直跑 App"实测）。
+ *
+ * 用法（仓根 cwd）：node packaging/scripts/repack-lite.mjs
+ * 前置：runtime/dist 已 fresh（node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json）。
+ * 后验：①unpacked 文件数两侧对账；②app-dir 内 juscite/dist 与 runtime/dist 逐文件字节全等；
+ *       ③新 app.asar 体积与基线同量级（±15%）。
+ * 注意：产物哈希基线重建与 E-3 业主裁定联动（FIX-14 红线），本脚本不改任何哈希档案。
+ */
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = fileURLToPath(new URL('../..', import.meta.url)); // packaging/scripts -> repo root
+const p = (...seg) => join(REPO, ...seg);
+
+const DIST = p('runtime', 'dist');
+const ASAR_SRC = p('packaging', 'out', 'asar-src');
+const SRC_DIST = join(ASAR_SRC, 'juscite', 'dist');
+const OUT_ASAR = p('packaging', 'out', 'lite-app.asar');
+const OUT_UNPACKED = p('packaging', 'out', 'lite-app.asar.unpacked');
+const APP_ASAR = p('packaging', 'out', 'app-dir', 'resources', 'app.asar');
+const APP_UNPACKED = p('packaging', 'out', 'app-dir', 'resources', 'app.asar.unpacked');
+const ASAR_CLI = join(fileURLToPath(new URL('../../../.tools', import.meta.url)), 'node_modules', '@electron', 'asar', 'bin', 'asar.mjs');
+// 基线九项 unpack glob（construction-log §⑧：juscite/vendor/@napi-rs/@openai/
+// better-sqlite3/bindings/file-uri-to-path/jszip/pdf-parse 全外置）
+const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
+const BASELINE_ASAR_BYTES = 171_467_122; // docs/VERIFICATION.md r2 正本口径（同量级参照，非门禁）
+
+function sh(file, args) {
+  execFileSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+}
+
+/** robocopy 镜像同步（exit <8 视为成功，口径同 packaging/scripts/robocopy-step.ps1）。 */
+function mirror(src, dst) {
+  let code = 0;
+  try {
+    sh('robocopy.exe', [src, dst, '/MIR', '/COPY:DAT', '/DCOPY:DAT', '/R:2', '/W:2', '/NFL', '/NDL', '/NP']);
+  } catch (e) {
+    code = e.status ?? 99;
+  }
+  if (code >= 8) throw new Error(`robocopy /MIR ${src} -> ${dst} failed: exit ${code}`);
+}
+
+function listFiles(root) {
+  const out = [];
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) walk(full);
+      else out.push(full);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
+
+// 0. 前置：dist 在位、asar CLI 在位
+if (!existsSync(join(DIST, 'cli', 'serve-entry.js'))) throw new Error('runtime/dist missing - run tsc first');
+if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found at ${ASAR_CLI}`);
+
+// 1. runtime/dist -> asar-src/juscite/dist（镜像：删旧补新，防陈旧文件混入 asar）
+mirror(DIST, SRC_DIST);
+
+// 2. 重打 asar（独立 lite 暂存名：不动历史 new-app.asar——它可能被索引器锁住，
+//    且作为首轮重打产物有留档价值；清自身旧产物防 unpacked 残留混入）
+rmSync(OUT_ASAR, { force: true });
+rmSync(OUT_UNPACKED, { recursive: true, force: true });
+sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', UNPACK_GLOB]);
+
+// 3. app-dir 原位刷新（asar 单文件 copy + unpacked 镜像）
+copyFileSync(OUT_ASAR, APP_ASAR);
+mirror(OUT_UNPACKED, APP_UNPACKED);
+
+// 4. 后验对账
+const srcFiles = listFiles(OUT_UNPACKED);
+const appFiles = listFiles(APP_UNPACKED);
+if (srcFiles.length !== appFiles.length) {
+  throw new Error(`unpacked count mismatch: packed=${srcFiles.length} app-dir=${appFiles.length}`);
+}
+let checked = 0;
+for (const f of listFiles(DIST)) {
+  const rel = relative(DIST, f);
+  const counter = join(APP_UNPACKED, 'juscite', 'dist', rel);
+  if (!existsSync(counter) || sha(f) !== sha(counter)) {
+    throw new Error(`dist byte mismatch after sync: ${rel}`);
+  }
+  checked += 1;
+}
+const asarBytes = statSync(APP_ASAR).size;
+const drift = ((asarBytes - BASELINE_ASAR_BYTES) / BASELINE_ASAR_BYTES) * 100;
+if (Math.abs(drift) > 15) throw new Error(`asar size out of band: ${asarBytes} vs baseline ${BASELINE_ASAR_BYTES} (${drift.toFixed(2)}%)`);
+
+const h = createHash('sha256').update(readFileSync(APP_ASAR)).digest('hex');
+writeFileSync(p('packaging', 'out', 'repack-lite-last.json'), JSON.stringify({ asarBytes, sha256: h, unpackedFiles: srcFiles.length, distFilesChecked: checked, at: new Date().toISOString() }, null, 2));
+console.log(`REPACK-LITE-OK app.asar=${asarBytes}B (drift ${drift.toFixed(+2)}%) sha256=${h} unpacked=${srcFiles.length} dist-byte-equal=${checked}`);
