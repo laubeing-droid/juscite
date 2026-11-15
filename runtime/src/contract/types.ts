@@ -233,6 +233,22 @@ export const STATUS_OF_CODE: Record<ErrorCode, number> = {
   aborted: 499,
 };
 
+/**
+ * GET /v1/workspace/status response - mirrors the original WorkspaceStatusSchema
+ * (juscite-Kun版 dist/contracts/workspace.js). All git-related entries are
+ * best-effort: when the path is not inside a git repository they are null.
+ */
+export interface WorkspaceStatus {
+  path: string;
+  exists: boolean;
+  isGitRepository: boolean;
+  branch: string | null;
+  headSha: string | null;
+  isDirty: boolean | null;
+  fileChangeCount: number | null;
+  checkedAt: string;
+}
+
 export interface RuntimeInfoResponse {
   host: string;
   port: number;

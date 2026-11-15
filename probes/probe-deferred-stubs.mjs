@@ -100,7 +100,9 @@ const stubRoutes = [
   ['POST', '/v1/skills/install'],
   ['GET', '/v1/runtime/tools'],
   ['POST', '/v1/model/generate'],
-  ['GET', '/v1/workspace/status'],
+  // GET /v1/workspace/status graduated from stub to real implementation (H3,
+  // ROADMAP B1) - it must now answer 200 WorkspaceStatus, guarded by
+  // probes/probe-h3-status.mjs; removed from the 501 walk on the same change.
   ['GET', '/v1/threads/t1/review'],
   ['POST', '/v1/threads/t1/review'],
   ['GET', '/data-compliance/status'],

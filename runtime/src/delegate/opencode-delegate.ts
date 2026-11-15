@@ -236,7 +236,7 @@ export class OpenCodeDelegate implements TurnDelegate {
   /**
    * Per-request deny-by-default tool map (SPEC §5 restrictedTools; arch03 §1.5):
    * enumerate every kernel tool id, default all to false, then allow the
-   * legalwork whitelist prefixes (pkulaw-/yuandian/qcc- MCP tool names).
+   * legal-domain whitelist prefixes (pkulaw-/yuandian/qcc- MCP tool names).
    * Unknown self-connected MCP results never reach the model unvetted.
    */
   private restrictedToolsAllow = [/^(?:pkulaw-|yuandian(?:_|-))/, /^qcc-legal-/];

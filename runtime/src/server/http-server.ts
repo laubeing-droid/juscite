@@ -8,6 +8,7 @@ import { Router, readJsonBody, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
+import { workspaceStatus } from './workspace.js';
 import type { RuntimeApiError, RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 
@@ -349,6 +350,12 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     };
   });
 
+  // GET /v1/workspace/status - H3 (feature-checklist §H): real implementation
+  // replacing the decision-#9 stub. Shape/semantics ported from the original
+  // (dist/server/routes/workspace.js + LocalWorkspaceInspector): ?path= query
+  // (missing -> empty status), git fields best-effort null outside a repo.
+  router.get('/v1/workspace/status', (_req, m) => workspaceStatus(m.query.get('path')));
+
   // P1/P2 named stubs - decision #9 (NEXT-SESSION-PROMPT): P1 memory/knowledge/
   // attachments/skills are not in this build; every unimplemented route answers
   // 501 not_implemented so callers never see a bare 404 (spec §2 P2 纪律)
@@ -392,7 +399,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.post('/v1/skills/install', stub501('skills install'));
   router.get('/v1/runtime/tools', stub501('runtime tools diagnostics'));
   router.post('/v1/model/generate', stub501('model generate'));
-  router.get('/v1/workspace/status', stub501('workspace status'));
   router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.post('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.delete('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
