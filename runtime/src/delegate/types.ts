@@ -85,6 +85,22 @@ export class StubDelegate implements TurnDelegate {
     // the P0 kind set stays complete on the stub path too
     input.emit('usage', {
       model: 'stub',
+      // BH-11 (FIX-11): nested UsageSnapshot (renderer reads event.usage);
+      // the stub consumed nothing - honest zeros, cacheHitRate null (no cache
+      // traffic to report, not a guessed 0)
+      usage: {
+        promptTokens: 0,
+        completionTokens: 0,
+        reasoningTokens: 0,
+        totalTokens: 0,
+        cachedTokens: 0,
+        cacheHitTokens: 0,
+        cacheMissTokens: 0,
+        cacheHitRate: null,
+        turns: 1,
+        costUsd: 0,
+      },
+      // flat mirror kept for the /v1/usage aggregate + probe read points
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       cost: 0,
     });

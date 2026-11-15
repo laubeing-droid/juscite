@@ -416,15 +416,38 @@ export class OpenCodeDelegate implements TurnDelegate {
           if (info.finish && msgId && !live.usageEmitted.has(msgId)) {
             live.usageEmitted.add(msgId);
             const tokens = (info.tokens ?? {}) as Record<string, any>;
+            const inputTokens = Number(tokens.input ?? 0);
+            const outputTokens = Number(tokens.output ?? 0);
+            const cacheRead = Number(tokens.cache?.read ?? 0);
+            const cacheWrite = Number(tokens.cache?.write ?? 0);
+            const cacheTotal = cacheRead + cacheWrite;
             input.emit('usage', {
               model: `${String(info.providerID ?? '')}/${String(info.modelID ?? '')}`,
+              // BH-11 (FIX-11): the renderer reads event.usage
+              // (usageFromCore, AppShell) with the original UsageSnapshot
+              // field names - a flat {tokens,cost}-only payload left
+              // event.usage undefined and the usage UI silently empty.
+              // cacheHitRate: null (not a guessed 0) when no cache traffic.
+              usage: {
+                promptTokens: inputTokens,
+                completionTokens: outputTokens,
+                reasoningTokens: Number(tokens.reasoning ?? 0),
+                totalTokens: inputTokens + outputTokens,
+                cachedTokens: cacheRead,
+                cacheHitTokens: cacheRead,
+                cacheMissTokens: cacheWrite,
+                cacheHitRate: cacheTotal > 0 ? cacheRead / cacheTotal : null,
+                turns: 1,
+                costUsd: Number(info.cost ?? 0),
+              },
+              // flat mirror kept for the /v1/usage aggregate + probe read points
               tokens: {
-                input: Number(tokens.input ?? 0),
-                output: Number(tokens.output ?? 0),
+                input: inputTokens,
+                output: outputTokens,
                 reasoning: Number(tokens.reasoning ?? 0),
                 cache: {
-                  read: Number(tokens.cache?.read ?? 0),
-                  write: Number(tokens.cache?.write ?? 0),
+                  read: cacheRead,
+                  write: cacheWrite,
                 },
               },
               cost: Number(info.cost ?? 0),

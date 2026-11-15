@@ -73,8 +73,21 @@ try {
   const completedIdx = frames.findIndex((f) => f.kind === 'item_completed');
   check('order-1', 'item_completed 在收尾 delta 之后', completedIdx > lastDeltaIdx && completedIdx > 0, `completedIdx=${completedIdx} lastDeltaIdx=${lastDeltaIdx}`);
 
-  // usage event present (P0 kind set complete on stub path)
-  check('usage-1', 'stub 路径 usage 事件必发', frames.some((f) => f.kind === 'usage'), `kinds=${[...new Set(frames.map((f) => f.kind))].join(',')}`);
+  // usage event present (P0 kind set complete on stub path) + BH-11/FIX-11:
+  // payload must carry the nested UsageSnapshot (renderer usageFromCore reads
+  // event.usage; flat-only shape is silently dropped by the shell) with the
+  // flat tokens/cost mirror kept for the /v1/usage aggregate read point
+  const usageFrame = frames.find((f) => f.kind === 'usage');
+  const u = usageFrame?.data?.usage;
+  const uNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  check('usage-1', 'usage 事件必发且带嵌套 UsageSnapshot 字段名（promptTokens/completionTokens/totalTokens/turns/costUsd 数、cacheHitRate null 或 [0,1]、totalTokens=prompt+completion）',
+    Boolean(usageFrame) && u !== undefined && uNum(u.promptTokens) && uNum(u.completionTokens) && uNum(u.totalTokens) && uNum(u.turns) && uNum(u.costUsd)
+      && (u.cacheHitRate === null || (uNum(u.cacheHitRate) && u.cacheHitRate >= 0 && u.cacheHitRate <= 1))
+      && u.totalTokens === u.promptTokens + u.completionTokens,
+    usageFrame ? `usage=${JSON.stringify(u)}` : `kinds=${[...new Set(frames.map((f) => f.kind))].join(',')}`);
+  check('usage-2', 'usage 事件平铺 tokens/cost 镜像保留（/v1/usage 聚合读点不破）',
+    Boolean(usageFrame) && usageFrame.data.tokens !== undefined && usageFrame.data.cost !== undefined,
+    usageFrame ? `tokens=${JSON.stringify(usageFrame.data.tokens)}` : 'no usage frame');
 
   // --- heartbeat = full event frame (not a comment) ---
   const hbFrames = await collectSse(rt, th.json.id, { sinceSeq: 0 }, (fs) => fs.some((f) => f.kind === 'heartbeat'), 17000);

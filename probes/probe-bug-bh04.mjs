@@ -1,66 +1,88 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh04 — confirmed 未修缺陷复现（台账 BH-04，中，cross-confirmed）。
+ * probe-bug-bh04 — 回归守卫（原复现探针已翻转；台账 BH-04，中，cross-confirmed）。
  *
- * 缺陷：双进程/双 EventBus 共享 dataDir —— seqCache 每实例 cache-once 互不感知，
+ * 原缺陷：双进程/双 EventBus 共享 dataDir —— seqCache 每实例 cache-once 互不感知，
  * 交错写后旧进程缓存永久陈旧 → events PK(thread_id, seq) UNIQUE 冲突风暴，
  * 旧进程从此每个 turn 都 500（无自愈）。runtime/src/server/events.ts:59-74。
  * 可达路径：壳 watchdog 杀旧 runtime 竞态失败 / 端口 fallback 双活。
+ * 修复（FIX-04）：EventBus.persist 捕获 events PK UNIQUE 冲突 → 丢弃该线程
+ * seqCache → 从 maxSeqOf 重读水位 → 重试插入一次（单写者假设+自愈边界
+ * 注释见 events.ts；serve-entry.ts openStore 处注明不加单实例锁的理由）。
  *
- * 本探针：同 dataDir 双进程（18930/18931）交替发 turn，断言第三次（回旧进程）
- * 落 500 UNIQUE constraint。复现 → BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：appendEvent UNIQUE 冲突重读水位重试（或单实例探针）后不再 500。
+ * 本探针（回归守卫语义，全绿 = 缺陷不在）：同 dataDir 双进程（18930/18931）
+ * 交替发 turn，断言：
+ *   (a) 全部 turn 200 且收敛 completed——含原冲突点 turn3ViaA（B 已推进水位、
+ *       A 缓存陈旧，UNIQUE 冲突必须被自愈吸收而非 500）；
+ *   (b) aftermath：A 不再永久中毒（turn4ViaA 仍 200），B 亦正常，双 /health 200；
+ *   (c) 共享库内该线程 seq 稠密单调无重复（1..N 连续，无空洞无撞号）。
  */
-import { spawnRt, waitReady, req, sleep, cleanupRt } from './rig.mjs';
+import { join } from 'node:path';
+import { spawnRt, waitReady, req, sleep, cleanupRt, Database, makeChecks } from './rig.mjs';
 
-const out = [];
+const { check, finish } = makeChecks();
 let rtA, rtB;
 try {
-  const dataDir = undefined; // A creates it; B reuses rtA.dataDir
   rtA = spawnRt({ port: 18930 });
-  const readyA = await waitReady(rtA);
-  if (!readyA) throw new Error('A not ready');
-  rtB = spawnRt({ port: 18931, dataDir: rtA.dataDir });
-  const readyB = await waitReady(rtB);
-  if (!readyB) throw new Error('B not ready');
+  if (!(await waitReady(rtA))) throw new Error('A not ready');
+  rtB = spawnRt({ port: 18931, dataDir: rtA.dataDir }); // dual-active on one dataDir
+  if (!(await waitReady(rtB))) throw new Error('B not ready');
 
   const th = await req(rtA, '/v1/threads', { method: 'POST', body: { title: 'dual' } });
-  const t1 = await req(rtA, `/v1/threads/${th.json.id}/turns`, { method: 'POST', body: { prompt: 'via A' } });
-  await sleep(700);
-  out.push(`turn1ViaA=${t1.status}/${(await req(rtA, `/v1/threads/${th.json.id}/turns/${t1.json.turnId}`)).json.status}`);
+  const threadId = th.json.id;
+  const statuses = [];
 
-  const t2 = await req(rtB, `/v1/threads/${th.json.id}/turns`, { method: 'POST', body: { prompt: 'via B' } });
-  await sleep(700);
-  out.push(`turn2ViaB=${t2.status}/${(await req(rtB, `/v1/threads/${th.json.id}/turns/${t2.json.turnId}`)).json.status}`);
+  const turnVia = async (rt, label) => {
+    const t = await req(rt, `/v1/threads/${threadId}/turns`, { method: 'POST', body: { prompt: label } });
+    await sleep(700); // stub turn completes ~1s, poll below tightens
+    let row = null;
+    for (let i = 0; i < 10 && t.json?.turnId; i++) {
+      row = await req(rt, `/v1/threads/${threadId}/turns/${t.json.turnId}`).catch(() => null);
+      if (row?.json?.status && !['queued', 'running'].includes(row.json.status)) break;
+      await sleep(300);
+    }
+    statuses.push({ label, start: t.status, row: row?.json?.status ?? 'unavailable', msg: String(t.json?.message ?? row?.json?.error ?? '') });
+    return statuses.at(-1);
+  };
 
-  // A's in-memory seq cache is now stale -> PK collision expected here
-  const t3 = await req(rtA, `/v1/threads/${th.json.id}/turns`, { method: 'POST', body: { prompt: 'via A again' } });
-  await sleep(600);
-  const t3row = t3.json?.turnId ? await req(rtA, `/v1/threads/${th.json.id}/turns/${t3.json.turnId}`).catch(() => null) : null;
-  out.push(`turn3ViaA start=${t3.status} code=${t3.json?.code ?? ''} msg=${String(t3.json?.message ?? '').slice(0, 90)}`);
-  out.push(`turn3 row=${t3row?.json?.status ?? 'unavailable'} err=${String(t3row?.json?.error ?? '').slice(0, 70)}`);
+  const t1 = await turnVia(rtA, 'via A'); // A seeds its cache from the shared store
+  const t2 = await turnVia(rtB, 'via B'); // B advances the watermark; A's cache goes stale
+  const t3 = await turnVia(rtA, 'via A again'); // OLD collision point: UNIQUE must self-heal, not 500
+  const t4 = await turnVia(rtA, 'A again2'); // aftermath: A must not stay poisoned
+  const t5 = await turnVia(rtB, 'B again2'); // B still healthy too
 
-  // aftermath: A poisoned forever, B fine (both healthy)
-  const t4a = await req(rtA, `/v1/threads/${th.json.id}/turns`, { method: 'POST', body: { prompt: 'A again2' } }).catch((e) => ({ status: 0, json: { message: String(e) } }));
-  const t4b = await req(rtB, `/v1/threads/${th.json.id}/turns`, { method: 'POST', body: { prompt: 'B again2' } });
+  const all200 = statuses.every((s) => s.start === 200);
+  const anyUnique = statuses.some((s) => /UNIQUE constraint failed: events\.thread_id, events\.seq/i.test(s.msg));
+  check('bh04-all200', '双进程交替 5 个 turn 全 200（含原冲突点 turn3ViaA）且无 UNIQUE 报文',
+    all200 && !anyUnique,
+    statuses.map((s) => `${s.label}=${s.start}/${s.row}`).join(' '));
+
+  check('bh04-completed', '所有 turn 收敛 completed（冲突被自愈吸收，非 failed/500 残留）',
+    statuses.every((s) => s.row === 'completed'),
+    statuses.map((s) => `${s.label}:${s.row}`).join(' '));
+
   const ha = await req(rtA, '/health', { token: false });
   const hb = await req(rtB, '/health', { token: false });
-  out.push(`aftermath: aNext=${t4a.status} bNext=${t4b.status} healthA=${ha.status} healthB=${hb.status}`);
+  check('bh04-aftermath', 'aftermath：A 不再永久中毒、B 正常、双 /health 200',
+    t4.start === 200 && t5.start === 200 && ha.status === 200 && hb.status === 200,
+    `t4=${t4.start}/${t4.row} t5=${t5.start}/${t5.row} health=${ha.status}/${hb.status}`);
 
-  const collision = /UNIQUE constraint failed: events\.thread_id, events\.seq/i.test(String(t3.json?.message ?? t3row?.json?.error ?? ''));
-  const repro = t3.status === 500 && collision && t4b.status === 200 && ha.status === 200 && hb.status === 200;
-  console.log(out.join('\n'));
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-04]: 双进程共享 dataDir 交错写 → events PK UNIQUE 冲突（旧进程 turn 永久 500，无自愈）');
-  } else {
-    console.log('NOT-REPRODUCED [BH-04]: 交错写未触发 UNIQUE 冲突（可能已修复——请把断言翻转为回归守卫）');
-  }
-  process.exitCode = repro ? 0 : 2;
+  // seq 稠密单调：共享库双写者合流后无空洞、无撞号（自愈不得引入 seq gap）
+  const db = new Database(join(rtA.dataDir, 'juscite.db'));
+  const seqs = db.prepare('SELECT seq FROM events WHERE thread_id = ? ORDER BY seq').all(threadId).map((r) => r.seq);
+  db.close();
+  const dense = seqs.length > 0 && seqs.every((s, i) => s === i + 1);
+  check('bh04-seqs', `共享库 seq 稠密单调 1..${seqs.length}（无重复无空洞）`,
+    dense, dense ? '' : `seqs=${JSON.stringify(seqs).slice(0, 120)}`);
 } catch (err) {
   console.error('PROBE ERROR:', err);
-  process.exitCode = 1;
+  check('case', '探针执行完整', false, String(err).slice(0, 300));
 } finally {
   if (rtA) cleanupRt(rtA);
   if (rtB) cleanupRt(rtB);
 }
-process.exit(process.exitCode ?? 1);
+const code = finish('probe-bug-bh04');
+console.log(code === 0
+  ? 'REGRESSION-GUARD [BH-04]: UNIQUE 冲突自愈生效——双进程共享 dataDir 交替写全 200、seq 稠密单调，旧进程不再永久 500'
+  : 'REGRESS [BH-04]: seq 水位多写者冲突回退（缺陷复发：500/UNIQUE 或 seq 破损）');
+process.exit(code === 0 ? 0 : 1);

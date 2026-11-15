@@ -12,6 +12,15 @@ export interface EventSubscriber {
   (ev: RuntimeEvent): void;
 }
 
+/** events PK(thread_id, seq) UNIQUE failure from better-sqlite3 (code
+ * SQLITE_CONSTRAINT_PRIMARYKEY); matched by code first, message as fallback
+ * so the heal never fires on unrelated constraint errors. */
+function isEventsSeqUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null;
+  if (e?.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') return true;
+  return /UNIQUE constraint failed: events\.thread_id, events\.seq/i.test(String(e?.message ?? ''));
+}
+
 export class EventBus {
   private subscribers = new Map<string, Set<EventSubscriber>>();
 
@@ -24,8 +33,7 @@ export class EventBus {
     fields: Record<string, unknown> = {},
     opts: { turnId?: string; itemId?: string } = {},
   ): ContractEvent {
-    const seq = this.nextSeq(threadId);
-    const ev: ContractEvent = {
+    const ev = this.persist(threadId, (seq) => ({
       seq,
       timestamp: new Date().toISOString(),
       threadId,
@@ -33,8 +41,7 @@ export class EventBus {
       ...(opts.itemId ? { itemId: opts.itemId } : {}),
       kind,
       ...fields,
-    };
-    this.store.appendEvent(ev as unknown as RuntimeEvent);
+    }));
     const subs = this.subscribers.get(threadId);
     if (subs) for (const s of subs) s(ev as unknown as RuntimeEvent);
     return ev;
@@ -42,18 +49,45 @@ export class EventBus {
 
   /** Heartbeat frame (original contract: full event frame, kind=heartbeat). */
   heartbeatFrame(threadId: string): string {
-    const frame: ContractEvent = {
-      seq: this.nextSeq(threadId),
+    const frame = this.persist(threadId, (seq) => ({
+      seq,
       timestamp: new Date().toISOString(),
       threadId,
-      kind: 'heartbeat',
-    };
-    // persist the frame: heartbeat seqs must hold their place in the watermark,
-    // else a runtime restart restores the seq cache below an already-emitted
-    // heartbeat and the reused seq silently skips a real event for clients
-    // reconnecting with Last-Event-ID=<heartbeat seq> (review 2026-11-15)
-    this.store.appendEvent(frame as unknown as RuntimeEvent);
+      kind: 'heartbeat' as EventKind,
+      // heartbeat seqs must hold their place in the watermark, else a runtime
+      // restart restores the seq cache below an already-emitted heartbeat and
+      // the reused seq silently skips a real event for clients reconnecting
+      // with Last-Event-ID=<heartbeat seq> (review 2026-11-15)
+    }));
     return `id: ${frame.seq}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`;
+  }
+
+  // Single-writer assumption + self-heal boundary (FIX-04 / BH-04):
+  // the shell spawns exactly ONE runtime per dataDir and this cache-once
+  // watermark is only correct under that assumption. Abnormal topologies -
+  // watchdog kill race or port fallback leaving two runtimes alive on one
+  // dataDir, or two EventBus instances over one store - make the stale
+  // writer's cache permanently behind, and every later INSERT hits
+  // events PK(thread_id, seq); before FIX-04 that poisoned the process into a
+  // 500 on every turn (probe-bug-bh04). Self-heal: on exactly that UNIQUE
+  // conflict, drop the thread's cached watermark, re-read MAX(seq) from the
+  // shared store (via the nextSeq cache miss) and retry the insert ONCE. One
+  // retry suffices: the conflicting row was written by the other writer, so
+  // the re-read watermark is already past our attempted seq. Boundary: a
+  // second consecutive collision (sustained same-instant write racing) is
+  // outside the heal and still throws - fail loud, no silent seq gaps.
+  private persist(threadId: string, build: (seq: number) => ContractEvent): ContractEvent {
+    let frame = build(this.nextSeq(threadId));
+    try {
+      this.store.appendEvent(frame as unknown as RuntimeEvent);
+      return frame;
+    } catch (err) {
+      if (!isEventsSeqUniqueViolation(err)) throw err;
+      this.seqCache.delete(threadId);
+      frame = build(this.nextSeq(threadId));
+      this.store.appendEvent(frame as unknown as RuntimeEvent);
+      return frame;
+    }
   }
 
   private seqCache = new Map<string, number>();
@@ -62,7 +96,9 @@ export class EventBus {
     // runtime must not restart threads at seq 1 - events PK(thread_id, seq)
     // collision on any pre-existing thread (visual probe 2026-11-14).
     // MAX(seq) rides the PK index; the cache keeps the hot emit path free of
-    // per-event full-history scans (SPEC §11 cost guardrail).
+    // per-event full-history scans (SPEC §11 cost guardrail). The cache is
+    // dropped ONLY by the persist() UNIQUE-conflict self-heal above - that is
+    // the single sanctioned re-read path for a stale multi-writer watermark.
     let last = this.seqCache.get(threadId);
     if (last === undefined) {
       last = this.store.maxSeqOf(threadId);

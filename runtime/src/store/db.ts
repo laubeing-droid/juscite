@@ -143,6 +143,31 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 `;
 
+/**
+ * BH-10/FIX-10: event payloads may be corrupted by external writers or disk
+ * faults (appendEvent itself is a single atomic INSERT, so bad rows only ever
+ * come from outside this process). Skip bad rows with ONE named stderr warning
+ * per query instead of letting a single bad row kill the whole thread's SSE
+ * replay or the /v1/usage aggregation - good frames never share the fate.
+ */
+function parseEventRows(rows: { payload: string }[], what: string): RuntimeEvent[] {
+  const out: RuntimeEvent[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    try {
+      out.push(JSON.parse(r.payload) as RuntimeEvent);
+    } catch {
+      skipped += 1;
+    }
+  }
+  if (skipped > 0) {
+    process.stderr.write(
+      `[juscite] store: skipped ${skipped} unparseable event row(s) in ${what} (corrupt payload - manual cleanup advised)\n`,
+    );
+  }
+  return out;
+}
+
 export function openStore(dataDir: string): Store {
   mkdirSync(dataDir, { recursive: true });
   const db = new Database(join(dataDir, 'juscite.db'));
@@ -292,9 +317,10 @@ export function openStore(dataDir: string): Store {
       ).run(ev.threadId, ev.seq, ev.kind, JSON.stringify(ev), Number.isFinite(ts) ? ts : Date.now());
     },
     eventsSince(threadId, sinceSeq) {
-      return (
-        db.prepare('SELECT payload FROM events WHERE thread_id = ? AND seq > ? ORDER BY seq').all(threadId, sinceSeq) as any[]
-      ).map((r) => JSON.parse(r.payload) as RuntimeEvent);
+      return parseEventRows(
+        db.prepare('SELECT payload FROM events WHERE thread_id = ? AND seq > ? ORDER BY seq').all(threadId, sinceSeq) as any[],
+        `events since ${sinceSeq} of thread ${threadId}`,
+      );
     },
     maxSeqOf(threadId) {
       const r = db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE thread_id = ?').get(threadId) as any;
@@ -306,7 +332,7 @@ export function openStore(dataDir: string): Store {
           ? db.prepare(`SELECT payload FROM events WHERE kind = 'usage' AND thread_id = ? ORDER BY seq`).all(threadId)
           : db.prepare(`SELECT payload FROM events WHERE kind = 'usage' ORDER BY thread_id, seq`).all()
       ) as any[];
-      return rows.map((r) => JSON.parse(r.payload) as RuntimeEvent);
+      return parseEventRows(rows, threadId ? `usage events of thread ${threadId}` : 'usage events (all threads)');
     },
 
     getThreadSession(threadId) {
