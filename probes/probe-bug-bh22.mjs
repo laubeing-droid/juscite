@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh22 — confirmed 未修缺陷复现（台账 BH-22，低）。
+ * probe-bug-bh22 — 回归守卫（原 BH-22 复现探针，FIX-21 修复后翻转，2026-11-15）。
  *
- * 缺陷：steerBuffer 孤儿条目无清扫 —— 清理只在 execute() 的 finally；
- * turn 不在 live 时进 buffer 的 steer，若在 execute-finally→finishTurn 窗口外
- * 到达则永久滞留（每条一段文本的慢性泄漏）。
- * runtime/src/delegate/opencode-delegate.ts:143-150。
+ * 守卫对象：steerBuffer 孤儿条目必须被清扫 —— execute() 结束的 turn 记入
+ * closedTurns，steer 入口对非 running turn 的 steer 即弃 + 具名日志
+ * （`[juscite runtime] steer dropped: ...`），不再进 buffer 永久滞留。
+ * runtime/src/delegate/opencode-delegate.ts steer()/execute finally。
  *
  * 本探针：进程内 rig：turn 正常完成后直接 delegate.steer(turnRow)（等价
- * execute 已 finally、live 已删的窗口）→ 断言 500ms 后 steerBuffer 条目仍在。
- * 复现 → BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：finishTurn/steer 入口对非 running turn 的 buffer 条目清扫或报错。
+ * execute 已 finally、live 已删的窗口）→ 断言 500ms 后 steerBuffer 无该条目。
+ * 全部断言过 → ALL PASS + exit 0；孤儿滞留复发 → FAIL + exit 1。
  */
-import { makeRig, sleep } from './rig.mjs';
+import { makeRig, sleep, makeChecks } from './rig.mjs';
+
+const { check, finish } = makeChecks();
 
 const rig = await makeRig();
 try {
@@ -22,7 +23,8 @@ try {
   rig.pushEvent('session.idle', {});
   await sleep(250); // execute() finally has run; turn row converged
 
-  // steer arriving AFTER execute finally -> buffered, nothing will ever drain it
+  // steer arriving AFTER execute finally -> must be dropped with a named log,
+  // never stranded in steerBuffer
   const turnRow = { id: started.turnId, thread_id: rig.thread.id };
   await rig.delegate.steer(turnRow, { text: 'late steer' });
   await sleep(500);
@@ -30,19 +32,15 @@ try {
   const buffered = rig.delegate.steerBuffer.get(started.turnId) ?? [];
   const turnStatus = rig.store.getTurn(started.turnId).status;
   console.log(`turnStatus=${turnStatus}; steerBufferEntries=${rig.delegate.steerBuffer.size} bufferedTexts=${JSON.stringify(buffered)}`);
-  console.log(`(500ms 后仍在=${buffered.length > 0} —— 无清扫路径)`);
+  console.log(`(孤儿滞留=${buffered.includes('late steer')} —— 应为 false)`);
 
-  const repro = turnStatus === 'completed' && buffered.includes('late steer') && rig.delegate.steerBuffer.size === 1;
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-22]: steerBuffer 孤儿条目永久滞留（execute-finally 之后到达的 steer 无人清扫）');
-  } else {
-    console.log('NOT-REPRODUCED [BH-22]: buffer 已被清扫/报错（可能已修复——请把断言翻转为回归守卫）');
-  }
-  process.exitCode = repro ? 0 : 2;
+  check('bh22-1', 'turn 正常完成（前置场景成立）', turnStatus === 'completed', `status=${turnStatus}`);
+  check('bh22-2', '孤儿 steer 不进 steerBuffer（入口即弃）', !buffered.includes('late steer'), `buffered=${JSON.stringify(buffered)}`);
+  check('bh22-3', 'steerBuffer 归零（无任何滞留条目）', rig.delegate.steerBuffer.size === 0, `size=${rig.delegate.steerBuffer.size}`);
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
 } finally {
   rig.done();
 }
-process.exit(process.exitCode ?? 1);
+process.exit(process.exitCode ?? finish('probe-bug-bh22 (FIX-21 regression guard)'));

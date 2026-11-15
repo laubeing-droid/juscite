@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh06 — confirmed 未修缺陷复现（台账 BH-06，中）。
+ * probe-bug-bh06 — 回归守卫（原 BH-06 复现探针，FIX-06 修复后翻转，2026-11-15）。
  *
- * 缺陷：steer 补发交换不带 restrictedTools —— fireSteer 调 sessionPromptAsync
- * 只传两参，per-request 全关映射只在首发生效 → steer 交换期间内核工具面回到
- * config 默认（webfetch/websearch/task 等放行），白名单缺口。
- * runtime/src/delegate/opencode-delegate.ts:119-131（对照 :109 首发有 tools）。
+ * 守卫对象：steer 补发交换必须透传首发算好的 restrictedTools —— LiveTurn 缓存
+ * execute 的每请求工具映射，fireSteer 三参透传；steer 交换期间内核工具面保持
+ * deny-by-default + 法律白名单，不回到 config 默认。
+ * runtime/src/delegate/opencode-delegate.ts fireSteer/LiveTurn.restrictedTools。
  *
  * 本探针：进程内 rig，正常走 steer 队列补发，断言第二次 prompt_async（steer 交换）
- * 的 tools 实参为 undefined。复现 → BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：fireSteer 透传首发算好的 restrictedTools。
+ * 的 tools 实参与首发一致（同一缓存映射）。全部断言过 → ALL PASS + exit 0。
  */
-import { makeRig, sleep } from './rig.mjs';
+import { makeRig, sleep, makeChecks } from './rig.mjs';
+
+const { check, finish } = makeChecks();
 
 const rig = await makeRig();
 try {
@@ -28,20 +29,26 @@ try {
 
   const calls = rig.calls.promptAsync.map((c) => ({ text: c.text, hasTools: c.tools !== undefined }));
   console.log(`promptCalls=${JSON.stringify(calls)}`);
-  console.log(`final turn status=${rig.store.getTurn(started.turnId).status}`);
+  const finalStatus = rig.store.getTurn(started.turnId).status;
+  console.log(`final turn status=${finalStatus}`);
 
+  const first = rig.calls.promptAsync[0];
   const steerCall = rig.calls.promptAsync.find((c) => c.text === 'steer text');
-  const repro = Boolean(steerCall) && steerCall.tools === undefined && calls[0]?.hasTools === true;
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-06]: steer 补发交换不带 tools 映射 —— 白名单在 steer 交换期间失效（webfetch/task 等回到 config 默认）');
-  } else {
-    console.log('NOT-REPRODUCED [BH-06]: steer 交换已携带 restrictedTools（可能已修复——请把断言翻转为回归守卫）');
-  }
-  process.exitCode = repro ? 0 : 2;
+  check('bh06-1', '首发 prompt_async 携带 tools 映射', Boolean(first) && first.tools !== undefined, `hasTools=${calls[0]?.hasTools}`);
+  check('bh06-2', 'steer 补发交换透传 tools（不再 undefined）', Boolean(steerCall) && steerCall.tools !== undefined,
+    `steerCall.tools=${steerCall?.tools === undefined ? 'undefined' : 'object'}`);
+  check('bh06-3', 'steer 交换 tools 与首发同缓存映射（逐键全等）',
+    Boolean(steerCall) && JSON.stringify(steerCall.tools) === JSON.stringify(first?.tools),
+    `first=${JSON.stringify(first?.tools)} steer=${JSON.stringify(steerCall?.tools)}`);
+  const t = steerCall?.tools ?? {};
+  check('bh06-4', 'steer 交换期间危险/通用工具仍全关（deny-by-default 不回退）',
+    t.bash === false && t.webfetch === false && t.websearch === false && t.task === false, JSON.stringify(t));
+  check('bh06-5', 'steer 交换期间法律白名单仍放行', t['pkulaw-search'] === true && t['yuandian_search'] === true && t['qcc-legal-lookup'] === true, '');
+  check('bh06-6', 'steer 成功路径不受影响（turn completed）', finalStatus === 'completed', `status=${finalStatus}`);
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
 } finally {
   rig.done();
 }
-process.exit(process.exitCode ?? 1);
+process.exit(process.exitCode ?? finish('probe-bug-bh06 (FIX-06 regression guard)'));

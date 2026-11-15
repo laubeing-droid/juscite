@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh03 — confirmed 未修缺陷复现（台账 BH-03，中，cross-confirmed）。
+ * probe-bug-bh03 — 已修缺陷回归守卫（台账 BH-03，中，cross-confirmed；修复 FIX-03：
+ * runTurn emit 包装加 signal.aborted 拒发，runtime/src/delegate/turn-manager.ts）。
  *
- * 缺陷：interrupt(discard) 后迟到事件穿透 —— items 拒收守卫（turn-manager.ts:97）
- * 生效，但 emit 通道（:89-94）无 aborted 守卫：真内核 sessionAbort 后冲刷的
- * delta/item_completed/usage 照常写入事件表（live SSE 继续刷完 + 重放复活）。
+ * 原缺陷：interrupt(discard) 后迟到事件穿透 —— items 拒收守卫生效，但 emit 通道
+ * 无 aborted 守卫：真内核 sessionAbort 后冲刷的 delta/item_completed/usage 照常
+ * 写入事件表（live SSE 继续刷完 + 重放复活被丢弃内容）。
  *
- * 本探针：进程内真编译 TurnManager+OpenCodeDelegate + 假内核（复用 rep-discard-late-events 剧本）。
- * 复现 → BUG-CONFIRMED + exit 0。修复后本探针应翻绿：emit 守卫补上后迟到事件被吞。
+ * 回归守卫口径（修复后翻转）：进程内真编译 TurnManager+OpenCodeDelegate + 假内核，
+ * discard 后照常注入迟到内核冲刷（finish 帧/usage/idle），断言：迟到
+ * delta/item_completed/usage 零入账零推送（EventBus.emit 持久化+推送同一路径，
+ * 账本为空即双路径皆空）、items 仍仅剩 user_message、终态 aborted、无 unhandled。
+ * 全部成立 → 守卫绿 + exit 0；任何穿透 → 守卫红 + exit 1。
  */
 import { makeRig, sleep } from './rig.mjs';
 
@@ -17,11 +21,14 @@ process.on('unhandledRejection', (e) => unhandled.push(String(e)));
 
 try {
   const SECRET = 'DISCARDED-SECRET-ANSWER-9f3a';
+  const liveSeen = [];
+  rig.bus.subscribe(rig.thread.id, (ev) => liveSeen.push({ kind: ev.kind, at: Date.now() }));
   const started = rig.turns.startTurn(rig.thread.id, { prompt: '问一个问题' });
   await sleep(150);
   rig.pushEvent('message.part.updated', { part: { id: 'p1', type: 'text', text: 'DISCARDED-SECRET-ANS' } });
   await sleep(50);
 
+  const abortAt = Date.now();
   rig.turns.interruptTurn(rig.thread.id, started.turnId, true); // discard
 
   // late kernel flush (types a real kernel emits between abort and idle)
@@ -35,20 +42,25 @@ try {
   const lateDelta = evs.filter((e) => e.seq > abortedSeq && e.kind === 'assistant_text_delta' && String(e.itemText).includes(SECRET));
   const lateCompleted = evs.filter((e) => e.seq > abortedSeq && e.kind === 'item_completed');
   const lateUsage = evs.filter((e) => e.seq > abortedSeq && e.kind === 'usage');
+  // live SSE path asserted on its own: nothing for this turn after the abort
+  // except turn_aborted itself (terminal events must NOT be swallowed)
+  const lateLive = liveSeen.filter((e) => e.at > abortAt && e.kind !== 'turn_aborted');
   const items = rig.itemsOf(started.turnId);
   const row = rig.store.getTurn(started.turnId);
 
   console.log(`turn_aborted seq=${abortedSeq}; late delta(with secret)=${lateDelta.length} late item_completed=${lateCompleted.length} late usage=${lateUsage.length}`);
-  console.log(`items left=${JSON.stringify(items.map((i) => i.kind))} (items 守卫生效); final=${row.status}; unhandled=${unhandled.length}`);
+  console.log(`late live pushes=${JSON.stringify(lateLive.map((e) => e.kind))}; items left=${JSON.stringify(items.map((i) => i.kind))}; final=${row.status}; unhandled=${unhandled.length}`);
 
-  const repro = lateDelta.length > 0 && lateCompleted.length > 0 && lateUsage.length > 0 &&
+  const guardOk = lateDelta.length === 0 && lateCompleted.length === 0 && lateUsage.length === 0 &&
+    lateLive.length === 0 &&
     items.every((i) => i.kind === 'user_message') && row.status === 'aborted' && unhandled.length === 0;
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-03]: discard 后迟到 delta/item_completed/usage 穿透事件通道（被丢弃内容 live+重放双路径可见）');
+  if (guardOk) {
+    console.log('REGRESSION-GUARD [BH-03]: discard 后迟到 delta/item_completed/usage 被 emit 守卫全吞（账本零入账、live 零推送、终态事件照发）');
+    process.exitCode = 0;
   } else {
-    console.log('NOT-REPRODUCED [BH-03]: 迟到事件已被 emit 守卫拦截（可能已修复——请把断言翻转为回归守卫）');
+    console.log('GUARD-FAILED [BH-03]: 迟到事件穿透回归（账本或 live 推送出现被丢弃内容）—— emit aborted 拒发被移除？');
+    process.exitCode = 1;
   }
-  process.exitCode = repro ? 0 : 2;
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
