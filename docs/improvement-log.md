@@ -1,0 +1,252 @@
+# 改进日志（improvement-log）
+
+> 只追加，不删改历史记录。每条 = 一次真实失败/偏差 + 事实与处置。
+> 层级标注：[项目] = juscite 仓工程层；[工作区] = 跨仓工作区层。
+
+---
+
+## 2026-11-14 [项目] 组装门禁两轮未过：version=读不到（扫描/内核两项均过）
+
+**门禁结果（两轮相同）**：扫描 exit=0 ✅ ｜ **version=读不到 ❌** ｜ 内核在位 exit=0 ✅
+
+**产物侧事实（均已实测，非推断）**：
+- asar 内主 package.json：`@electron/asar extract-file app-dir/resources/app.asar package.json` → `"version": "0.2.0"`（第二轮修复前已正确）。
+- `Juscite.exe` 版本资源：第一轮门禁后从 0.1.0（基线 rcedit 所写）对齐为 0.2.0（`rcedit-x64 --set-file-version/--set-product-version 0.2.0`，退出码 0；`(Get-Item).VersionInfo` 复测 ProductVersion/FileVersion=0.2.0，品牌三字段原样，大小 190,531,584 B 不变，SHA-256 dd85e91e8d55c3e1f260cefd1b4d762980185cb172c0130cd94658b1f928f2ce）。
+- 第二轮门禁仍报"读不到"——门禁读取点在产物内两个 version 表达点均已 0.2.0 的情况下仍未取到值。
+
+**无法闭环的原因**：门禁脚本由父工作流持有，不在本工作区（全树 find `-name "*gate*" -o -name "*门禁*"` 与按内容 grep 均未找到门禁实现）；其 version 的具体读取方式（读哪个文件/字段/进程输出）未知，产物侧排查已穷尽（asar package.json、exe VS_VERSIONINFO、app-update.yml 与 error-report.config.json 均查过：后两者无 version 字段）。
+
+**待办（需门禁方输入）**：给出门禁脚本路径或 version 读取点定义（读 asar？exe 资源？某清单文件？），即可对症补齐。产物现状可随时复验：`node tools/brand-scan.mjs --dir packaging/out/app-dir`（exit 0）+ `asar extract-file … package.json`（0.2.0）+ `(Get-Item Juscite.exe).VersionInfo`（0.2.0）+ `resources/app/bin/opencode.exe`（SHA-256 = packaging/hashes/opencode.exe.sha256）。
+
+**关联留档**：`packaging/out/construction-log.md`（"版本对齐（门禁修复）"行）、`packaging/out/neutralize-log.txt`（清零 31 处逐条台账）。
+
+**工法卡（单位层，归档补记 2026-11-15）**：对接读取口径未知的黑盒验收门，交付前先索要其读取定义，或随产物交一份「self-describe」对账单（把所有 version 表达点——asar 内 package.json / exe VS_VERSIONINFO / 附属清单——连同取证命令一起给门禁方核对）；产物侧排查穷尽仍不过时，失败条目要写明「需要谁给什么输入」才能闭环，不能停在"我方全绿"。
+
+---
+
+## 2026-11-14 [项目] 0.2.0 分发版 KEY 通道 env 名双重失配（独立实测查出，两轮修复闭环）
+
+**症状**：分发产物里走任何文档化通道都拿不到真模型对话——仅注入 `JUSCITE_API_KEY` 壳仍报 missing_model_auth；闸门打开后 runtime 又恒 delegate=stub。
+
+**事实（取证于 app.asar 字节 + 安装版实测）**：①壳闸门 `hasConfiguredModelAuth` 的 env 通道只认 `DEEPSEEK_API_KEY`（旧产品遗留名）；②壳传子进程 `JUSCITE_API_KEY/JUSCITE_BASE_URL/JUSCITE_MODEL`，runtime 只读 `OPENCODE_PROVIDER_*`——三环名字全部对不上。开发态探针（OPENCODE_* 直读 .env）全绿掩盖了断链。
+
+**修复（业主两次批准口径）**：runtime `serve-entry.ts` pick() 统一解析：key = `JUSCITE_API_KEY` > `DEEPSEEK_API_KEY` > `OPENCODE_PROVIDER_API_KEY` > .env；baseURL/model 加智谱默认兜底。回炉：tsc → 双探针 → 组装树换 dist → asar 同 glob 重打 → 门禁 → NSIS+zip 重出 → 独立目录重装重测（双通道真回复 PASS）。
+
+**工法卡（单位层）**：分发链路的 env 契约必须端到端实测（从分发产物启动走用户通道），开发态通道绿 ≠ 分发态可用；壳/上游的闸门名、传递名、读取名三环要逐一取证。
+
+## 2026-11-14 [项目] 壳渲染端遗留默认值污染 provider 配置（回炉一重测查出）
+
+**症状**：KEY 通道修好后裸 env 真对话 401；sidecar 实收配置 baseURL=`https://api.deepseek.com`、model=`deepseek-flash`——智谱 KEY 被发往 DeepSeek 端点。
+
+**事实**：壳渲染端每次启动把内置遗留默认值经 `JUSCITE_BASE_URL/JUSCITE_MODEL` 传入（userData 无此串、非用户设置、非持久化）；同刻 probe（OPENCODE_* 通道，忽略 JUSCITE_*）真回复仍绿，对照锁定。修复=业主批准的哨兵方案：两个全等串（`https://api.deepseek.com`/`deepseek-flash`）视为未设置，不做模糊匹配。
+
+**工法卡（单位层）**：凡 env 直通链路要枚举上游遗留默认值做哨兵；配置类缺陷取证以**下游实收配置文件**为准（本次 sidecar opencode.json 一锤定音），不看上游显示。
+
+## 2026-11-14 [项目/工作区] 实测过程事故两则（数据隔离与工件管理）
+
+1. bash 内联 PowerShell 的 `$env:` 被 bash 展开为空 → 备份检查误判"无旧数据"，首启写入旧 userData 15 文件（已还原+逐文件披露）。教训：跨 bash/PS 变量一律落 `.ps1` 文件执行，不内联。
+2. 本机 ZCode/Codex artifact-tool 守护进程（`@oai/artifact-tool host-daemon`）会卷走工作区内新建的大 zip（500MB zip 两次创建后秒消失，exe/小文件不受影响）。处置：zip 仓外生成留正本、回填后立刻算哈希。工法卡：大文件交割哈希要在创建后立刻计算并保留仓外副本。
+
+---
+
+## 2026-11-15 [项目] runtime 重启后 seq 水位不复位 → events 主键冲突，同线程再发消息必炸（业主实测发现）
+
+**症状**：App 重启后在旧会话再发消息 → 500 `UNIQUE constraint failed: events.thread_id, events.seq`，界面报 "Juscite turn failed"。
+
+**事实**：nextSeq 只存内存缓存，runtime 进程重启后从 1 重数；同线程已有持久化事件 → INSERT 撞 PK(thread_id, seq)。实测 13/13 未拦截的原因：全用一次性临时数据目录，从未覆盖"重启后沿用持久库"的真实路径（业主一次真实使用即命中）。另发现开发修复初版在**每次 emit 都全量拉线程事件取 max**——O(N) JSON 解析/事件，长会话成本爆炸，违反 SPEC §11 成本护栏。
+
+**修复**：Store 增 `maxSeqOf`（`SELECT COALESCE(MAX(seq),0)`，走 PK 索引）+ EventBus 进程内 cache-once——每线程每进程仅恢复一次水位，热路径零扫描。
+
+**工法卡（单位层）**：①单调节点（seq/计数器/游标）跨进程生命周期必须从持久层恢复水位，内存态只是加速；②持久化修复要过性能眼——"能跑"与"每次全表扫"不是同一档交付。
+
+## 2026-11-15 [项目] 僵尸 running turn 永久锁死线程（A12 崩溃恢复缺失，业主实测锁死复现）
+
+**症状**：旧线程永远 `turn_in_progress`，任何新消息都被 409 拒绝。库内证据：turn 行 fc4db696 状态 running、created_at=昨晚 23:46:50——正是 seq bug 当晚炸掉的那次发送：createTurn 成功 → 事件落库抛 UNIQUE → startTurn 中途夭折 → turn 行永远 'running'，线程永久锁死。
+
+**修复**：①启动清扫（SPEC A12 / 原版 interrupted-turn-recovery 语义）：boot 时 `listRunningTurns()` 全部收敛 aborted + 发 turn_aborted 事件（stderr 打 recovered 条数）；②startTurn 包 try/catch：createTurn 之后任何抛出 → finishTurn(failed) 再抛，不再留僵尸行。
+
+**工法卡（单位层）**："先插行再发事件"的写路径必须带中途失败兜底；进程被杀/中途异常遗留的 running 行必须有启动收敛，否则一个死 turn = 一条死线程。
+
+## 2026-11-15 [项目] 界面模型显示不实（壳遗留预设 id 直写 thread.model）
+
+**症状**：composer 选 glm-4.5（壳硬编码预设 `DEFAULT_COMPOSER_MODEL_IDS`，壳不可改），消息标签显示 glm-4-air，业主质疑"真实测试没用 GLM 5.3 flash"。
+
+**事实**：内核从不转发模型名给 opencode——opencode.json 全局钉 `glm-coding-plan/glm-5.3-flash`，实际服务模型恒定；但 thread 建档时 `body.model`（壳预设 id）直写库，单查回显造成显示不实。另取证：config.model 实际是壳推的遗留值（deepseek-flash），是 config_mismatch 契约的镜像字段，不可改。
+
+**修复**：新增 `servedModel`（哨兵过滤后的真实服务模型）单独走线进 http-server；thread 创建/单查/turn 三处钳制到 servedModel；config.model 原样保留供壳契约。旧线程存量 model 值由单查覆盖，无需迁库。
+
+**工法卡（单位层）**：对外只暴露一个服务模型的运行时，"契约镜像字段"与"实际服务值"必须分离走线；显示链路正确性以服务端实收为准（本次 sidecar opencode.json 一锤定音）。
+
+## 2026-11-15 [项目] 附记：业主当晚 turn failed 的原始死因 = 智谱 429 余额不足
+
+事件流取证：昨晚 23:41 的 turn 295d547f 失败报文 = `APIError 余额不足或无可用资源包,请充值 (429)`——Coding Plan 配额窗口被当日密集实测耗干，次日窗口刷新后同 key 真回复正常（probe-turn-delegate 绿）。非产品缺陷；界面当时叠加了模型显示不实+seq 主键横幅，观感即"全坏"。如实记录，避免误判。
+
+**工法卡（单位层，归档补记 2026-11-15）**：同一 429 报文有两种成因世界（配额耗尽 vs 端点错配）——归因前先核对自己链路的实收端点与配额状态；归因修正要与原始失败条目并档（本条即次日"首配向导 GLM 预设"条的修正前置），错误归因不悄悄覆盖、以追加方式更正。
+
+---
+
+## 2026-11-15 [项目] 事件/条目载荷形状与渲染端契约不匹配——HTTP 探针全绿而界面零渲染（业主实测发现，本轮最大缺陷）
+
+**症状**：App 里发消息，turn 在 runtime 侧正常完成、回复文本落库完好，但界面**从不出现在何气泡**；仅壳自己的乐观回显和错误横幅可见。所有 HTTP 级探针（probe-health/turn-delegate）全绿。
+
+**取证（读渲染端 Workbench/AppShell bundle 反推真实契约）**：
+- 渲染端合并规则：`assistant_text/assistant_reasoning` 的 `item_created/item_completed` **直接忽略**（emitItem switch 直接 return），助手气泡**只**从 `assistant_text_delta/assistant_reasoning_delta` 渲染，取 `event.item.text` 整体替换——收尾文本必须以 delta 形式补发。
+- 事件载荷必须与原版 contracts/events.js 同构：判别字段 `kind`、时间戳 ISO 字符串、字段 camelCase 平铺（无 data 包装）、item 为完整合同对象（含 role/status/createdAt）。我方此前：snake_case + payload 子对象 + 数字时间戳 + 收尾发 item_completed——渲染端全部丢弃。
+- 心跳必须是完整事件帧（`event: heartbeat` + seq，原版 routes/events.js 用 allocateSeq），SSE 注释行（`: heartbeat`）在壳代理 parseSseData 解析为 null，永不标记连接健康。
+
+**修复**：runtime 事件层整体对齐原版契约——ContractEvent/TurnItem/ContractThread 三形状 + delta 携带完整累积 item + 心跳事件帧 + 线程 REST 响应 camelCase 化。
+
+**工法卡（单位层）**：换壳工程中"HTTP 探针绿"只是自说自话——**载荷形状的最终规格在消费端代码里**（本例：渲染端 bundle 的 dispatch/emitItem/emitDelta），契约对齐必须以消费端实现为基准逐字段核对；探针要断言消费端真正读取的字段，而不是自己定义的形状。
+
+## 2026-11-15 [项目] 内核 text part 回显用户原文（流式气泡先显示用户输入）
+
+**症状**：流式过程中助手气泡先显示用户刚输入的文本（"发什么自己回什么是吧"），完成后才被真回复覆盖。
+
+**事实**：opencode 内核在 assistant text part 创建时把用户 prompt 作为 part.text 种子下发（实测事件 317: text="ZAIMA"=用户输入 → 321: 清空 → 322: 真回复）。另发现用户消息回显也会产生独立 text part 事件，跨 part 串扰会互相覆盖。
+
+**修复**：①创建时 seed 与用户 prompt 全等则置空（精确匹配守卫）；②text/reasoning 条目按 partID 隔离（Map<partId, item>），回显 part 与助手 part 各自独立。
+
+**工法卡（单位层）**：上游流式事件的初始状态可能携带回显/种子文本——首帧内容要和已知输入做精确比对守卫；多 part 流必须按 partID 隔离状态，禁止单槽位变量。
+
+## 2026-11-15 [项目] NSIS 安装包静默丢文件：eb 26.15.3 默认 BCJ2 压缩 vs 安装期 nsis7z 解码能力不匹配（视觉自测发现）
+
+**症状**：同一 app-dir 重打的安装包装完仅 12,373 文件（基线 12,376），恰缺 4 个 ARM64 .exe（pip distlib t64-arm/w64-arm、setuptools cli-arm64/gui-arm64）；且 app-64.7z 体积比此前交付小 17.6MB。首次复装时安装目录随后整体消失，一度误判为并发卸载竞态。
+
+**事实**：payload `app-64.7z` 内部文件列表与基线完全一致（15,534 条目 0 diff）——丢文件发生在**安装期**：eb 26.15.3 用新版 7za 默认对可执行文件套 BCJ2 分支转换器，而 NSIS 安装期的 nsis7z 插件只解 LZMA2/Copy/单流 BCJ，BCJ2 流被静默跳过。eb 26.15.7 上游已修（`installTimeDecodable: true`，#9983），r2 交付正是 BCJ 滤波的产物。另：安装目录消失 = NSIS 卸载器 `/S` 返回后仍有 TEMP 副本延迟清扫 `$INSTDIR`，卸载与重装之间必须留足间隔（ ft-uninstall2 的 sleep 3 不够，实测分钟级仍危险）。
+
+**修复**：本机 eb 钉 26.15.3 的前提下，重打时注入 `ELECTRON_BUILDER_7Z_FILTER=BCJ`（archive.js 白名单滤波）→ 装后树与 app-dir 精确对账 12,376+1 全等。根治选项：升级 eb ≥26.15.7。
+
+**工法卡（单位层）**：换打包工具链要先对账**装出来的树**，不是打包源树——"pack 成功+7z 列表一致"不等于"装出来一致"；安装器里静默跳过的解码缺口只能靠装后对账暴露。卸载→重装之间留足延迟，防卸载器 TEMP 副本迟到的 `$INSTDIR` 清扫吞掉新装内容。
+
+## 2026-11-15 [项目] 首配向导 GLM 预设把 Coding Plan key 指到普通端点（paas/v4）→ 429 code 1113（视觉自测取证）
+
+**症状**：GUI 首配（GLM + 粘 Coding Plan key）后发消息必报 turn failed；sidecar 实收 `opencode.json` baseURL=`https://open.bigmodel.cn/api/paas/v4`、model=`glm-coding-plan/glm-4-air`——与 .env 的 coding 端点/glm-5.3-flash 通道相悖。
+
+**事实**：壳首配向导的 GLM 供应商预设目录把 `服务地址` 预填为普通端点 paas/v4（可编辑字段，用户没改就落进 `juscite-settings.json`），serve-entry 的 owner 裁定优先级（壳 env > .env）如实透传。Coding Plan key 的资源包只挂 coding 端点，打到 paas/v4 即 1113"余额不足或无可用资源包"——与配额无关（同 key 换 coding 端点立通）。当日 `附记` 的"配额耗干"归因对**本次失败路径**不成立：请求根本没到 coding 端点；配额仅是叠加风险。已在设置页把服务地址改为 coding 端点 + 默认模型 glm-5.3-flash 后全链路真回复（视觉证据 shot 21/23）。
+
+**未修（壳侧，需业主裁定）**：向导预设目录属壳 bundle（不可改）。选项：a) 壳目录把 GLM 预设换成 coding 端点；b) runtime pick() 增加智谱预设哨兵（需扩 owner 已批准的全等哨兵清单，且会误伤真实 paas/v4 用户——b 有产品语义风险）。当前口径：用户在设置页显式选 coding 端点（可编辑字段，一次点击），文档写清。
+
+**工法卡（单位层）**：供应商预设目录里"官方普通端点"与"订阅计划端点"是两个可用性世界——凭据类型与端点必须成对校验；转述他人归因（如"配额耗干"）前先核对自己链路的实收端点。
+
+## 2026-11-15 [项目] 全量评审 48 条 findings 处置（2b 优化工程师轮）：真修 31 项 / 假驳 5 项 / 具名后置 4 项
+
+**症状（评审面）**：对照 SPEC §1-§11 + feature-checklist + arch01/03/05，评审报 48 条（去重后 25 类），高severity 11 条集中在：§11 三护栏零落地、工具白名单未接线、interrupt(discard) 假成功、steer 假成功、多轮上下文丢失、usage/error/item_updated 零 emit、better-sqlite3 ABI 错位。
+
+**根因与处置（真修，全部过 tsc+探针双门）**：
+1. §11 护栏（turn-manager）：150s 静默看门狗 + 30min 硬上限（`JUSCITE_TURN_HARD_CAP_MS` 可调）+ 万条事件熔断；trip 走 Promise 竞态保证即时收敛，silence/storm→failed、hardcap→aborted，error 事件随发。实测：100ms 上限强制命中 → turn aborted + 具名消息（此前 60s floor 挡死小值测试，去掉）。150s 数值本身未实测（需 ≥150s 挂起 delegate），trip 机制经 hardcap 同路径验证。
+2. 工具白名单（SPEC §5/§6）：每请求 `tools` 全关映射（tool.ids() 枚举 14 工具实测）+ 法律白名单正则放行（pkulaw-/yuandian/qcc-legal-，arch03 §1.5 原产品事实）+ opencode.json 静态拒 bash/edit/write/apply_patch；A6 具名降级「映射降级：白名单模式」写入 feature-checklist（probe-approvals 守卫）。
+3. steer 假成功（SPEC §4）：三轮真内核实验定案——SDK 走 `/prompt_async`；busy 时内核 204 收下但**搁浅不执行**（内核 sqlite 取证：user 消息落库、无 assistant 回复）；最终机制=delegate 侧队列，session idle 时 runtime 主动补发（kernel 空闲态 prompt_async 实证执行）；sidecar 惰性启动窗口的 steer 进 warmup 缓冲。端到端实测：数数任务转向 → 回复含「转向成功」，usage=2、turn_completed 收敛。内核搁浅行为与升级相关，升级时须复测。
+4. interrupt(discard)：turn 先标 aborted + 发 turn_aborted（此后 finishTurn 幂等挡住 completed 翻转）→ discard 删非 user items（store.deleteTurnItemsExcept）→ abort delegate；runTurn 侧 createItem 对 aborted 信号拒收（迟到写入复活已删 items 的竞态，probe-threads 首跑抓到）。StubDelegate abort 后不再补落 item。
+5. 多轮上下文（A1）：thread→opencode session 复用（threads.opencode_session 列 + Store.get/setThreadSession；spec §7 schema 加列属具名扩展，ALTER 兼容旧库）。真内核实测：同线程第二轮答出第一轮暗号「石榴」。
+6. settle 竞态：resolvers 在 prompt_async 之前接线（终态事件先到也能 settle）。
+7. usage 必发（SPEC §11）：message.info tokens/cost 映射 usage 事件（按 message id 防重）；stub 发诚实零值；/v1/usage 从 501 stub 改为聚合查询（按线程+总计）。真内核流中 usage 事件实测出现。
+8. P0 kind 补发：error（失败/护栏路径）、item_updated（tool 部件状态迁移）。
+9. heartbeat 水位（SPEC §3）：心跳帧持久化入 events（消费 seq 的事实标准保留），否则重启后心跳 seq 被真实事件复用、Last-Event-ID 客户端静默丢事件。probe-sse 含「重启后按重启前水位重连必须收到新事件」回归样本，PASS。
+10. events.created_at 按 §7 存整型毫秒（线材仍 ISO——渲染端契约）。
+11. http/路由面：JUSCITE_HOST env 接入（实测 127.0.0.2 绑定）；capabilities 五键如实 unavailable（decision #9）；P1/P2 具名 501 stub 补齐（attachments/memory/knowledge/skills/runtime-tools/model-generate/workspace-status/review/data-compliance）；turn attachments 非空 501 拒绝不静默丢。
+12. stderr 脱敏 + stdout 排水（redact 三正则；管道 64KB 阻塞面消除）；apiKey 改 `{env:JUSCITE_PROVIDER_API_KEY}` 间接引用（arch03 §1.2 原产品写法；内核插值实测哨兵命中、无字面量残留）；generation 守卫修正（gen 参数化 + 失败路径 gen-aware，不再互相污染状态）；死代码清理（writeSseComment/startHeartbeat/allocateSeq/getLastError/partTypes/part.delta 死分支/`(this as any)`）。
+13. ABI（SPEC §10）：better-sqlite3 钉死 12.11.1（^12.4.1 漂移是 12.10/12.11 双版本根源）；新增 packaging/scripts/verify-native-abi.mjs（ELECTRON_RUN_AS_NODE 加载门禁，FAIL 时给 prebuild-install 修复命令）。
+14. 探针面（SPEC §9）：新增 probe-threads（CRUD/turns/steer/interrupt-discard/409/validation）、probe-sse（seq 单调/since_seq/Last-Event-ID/心跳持久化/重启水位）、probe-approvals（501 具名 stub + capabilities 如实 + A6 降级记录在档）；probe-health 弃用 race 读帧（在途 chunk 丢失，同 probe-turn-delegate 已踩坑）改专用 readLoop；probe-turn-delegate 诊断字段 i.type→i.kind；vision-retest 绝对路径锚定 import.meta.url；diag-opencode stderr 脱敏 + idle 未达 exit 1（原 exit 0 假绿）。
+15. 文档：spec §5 reasoning 行勘误补齐（与 text 行一致，owner 既有裁定）；feature-checklist A4/A6/A7/A10/B1/B5/C1-C4/D2 具名降级/后置记录（决策 #9）。
+
+**假驳（含反证）**：
+- heartbeat 消耗 seq 违约：owner 已裁定原版行为优先，SPEC §3:74 已勘误（escalation 裁决原文在案）；本轮只修其重启丢事件后果（见 9）。
+- info.model 回显致 config_mismatch 恒真：improvement-log 2026-11-15 业主裁定 config.model 是契约镜像字段不可改。
+- sessionID 过滤键类型失配：钉定内核 1.19.5 线材实测隔离成立（并发检查 PASS），SDK 类型是生成物；升级复测已在案。
+- check-import-boundary.mjs 缺失：文件在位（owner cf78999 已补），本轮实跑 PASS。
+- 十二项核对表条目：信息性汇总非缺陷。
+
+**具名后置（非本轮范围，记录在 feature-checklist）**：legalwork 18 工具 MCP server（B1/B5）、officecli 直连注入、probe-shell/im/package（打包期）、150s 静默数值实测。
+
+**验证（全部本轮实跑）**：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` 绿；probe-health/probe-threads/probe-sse/probe-approvals/check-import-boundary 全 PASS；probe-turn-delegate 真内核 PASS（usage 事件在流）；多轮上下文、steer 端到端、护栏命中、JUSCITE_HOST、{env:} 插值、tool.ids 枚举各自专项实测 PASS。真内核共耗 6 轮短对话（decision #10 授权口径内）。
+
+**工法卡（单位层）**：
+- 上游「忙时排队」类行为必须真内核实证（端点、时序、落库三查）：本轮 SDK 端点 ≠ 裸测端点、忙时收 204 但搁浅不执行——三层假设全被事实推翻，最终以「runtime 侧队列 + idle 补发」落地。凡是「应该会」的集成行为，先取证再接线。
+- 单调节点（seq/水位）的「占号不落库」帧=重启后丢事件源；心跳这类非业务帧也要么落库要么不占号，二选一必须显式。
+- 护栏默认值要留可测缝：floor/下限挡住小值验证时，护栏等于没测过。
+- 探针的 exit 0 必须与断言绑定：等不到关键标志却 exit 0 的诊断脚本比没有更糟（假绿）。
+- 凭据落盘一律 {env:VAR} 间接引用（内核支持插值就别写明文），spawn env 注入真值。
+- 交付树原生模块 ABI 用「目标运行时加载」门禁验证（ELECTRON_RUN_AS_NODE + require），robocopy 全量拷贝和 npm 重装都会无声带错 ABI。
+
+## 2026-11-15 [项目] 评审第 2 轮双门「exit 1」为门禁调用路径叠加，非代码回归（本轮复核全绿）
+
+**症状**：第 2 轮收到双门反馈 tsc/probe-health exit 1，报 `Cannot find module '...\juscite工作区\juscite\juscite\...'`——路径出现 `juscite\juscite` 双段叠加；且 findings 清单与第 1 轮逐字节相同（第 1 轮已全部处置）。
+
+**取证**：`ls 'D:/Codex/1.法律工作区/juscite工作区/juscite/juscite'` → No such file or directory（双段目录不存在）。两种锚定方式本轮实跑全绿：①仓库根 `D:\Codex\1.法律工作区\juscite工作区\juscite`：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK、`node probes/probe-health.mjs` → PASS；②工作区根 `D:\Codex\1.法律工作区\juscite工作区`：`node juscite/runtime/node_modules/typescript/bin/tsc -p juscite/runtime/tsconfig.json` → TSC_OK、`node juscite/probes/probe-health.mjs` → PASS。复核全探针：probe-threads/probe-sse/probe-approvals/check-import-boundary 全 PASS，probe-turn-delegate 真内核 PASS（本轮实跑，耗 1 轮额度）。修复标记在树核验：discard(4)/steerQueue+fireSteer(11)/JUSCITE_HOST(1)/restrictedTools+toolIds(7)/{env:} apiKey(2)/护栏三常量/四个新文件，`git diff --stat` 19 files +544/−127 与第 1 轮收口一致。
+
+**结论**：门禁失败是 harness 调用命令时 cwd 与 `juscite/` 前缀叠加所致（命令相对路径含 `juscite/` 而 cwd 已在仓内），代码无回归；处置清单与第 1 轮一致（真修 21 组/假驳 5/具名后置 4）。
+
+**工法卡（单位层）**：给门禁/harness 交命令时必须写明「在哪个目录执行」或干脆给绝对路径——双段路径报错（`a\a\b`）是 cwd 与相对前缀叠加的指纹，见到先查调用锚点再怀疑代码；复核轮先证明「失败可复现性」，路径无法复现即证明是调用面问题。
+
+## 2026-11-15 [项目] 双门连续两轮「exit 1」终判：harness 调用路径叠加（juscite\juscite 双段），代码门禁实际全绿——失败如实留档，待门禁方修调用锚点
+
+**门禁结果（连续两轮相同）**：tsc exit 1 ｜ probe-health exit 1，报错均为 `Cannot find module 'D:\Codex\1.法律工作区\juscite工作区\juscite\juscite\runtime\...'`（及 `...\juscite\juscite\probes\probe-health.mjs`）——路径含 `juscite\juscite` 双段叠加。
+
+**取证（截至收工时点实跑）**：
+- 报错路径目标不存在：`ls 'D:/Codex/1.法律工作区/juscite工作区/juscite/juscite'` → `No such file or directory`（仓内并无 juscite 子目录；harness 把 `juscite/` 前缀的相对命令叠加在了已位于仓根的 cwd 上）。
+- 仓库根锚定（SPEC 推荐形态）收工复跑：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → **TSC_OK**；`node probes/probe-health.mjs` → **PASS**（ready/health/401/list/info/turn-lifecycle/sse-replay）。
+- 工作区根锚定（上一轮已验）：`node juscite/runtime/node_modules/typescript/bin/tsc -p juscite/runtime/tsconfig.json` → TSC_OK、`node juscite/probes/probe-health.mjs` → PASS。
+- 第 2 轮复核面（probe-threads/probe-sse/probe-approvals/check-import-boundary/probe-turn-delegate 真内核）当时全部 PASS；`git diff --stat` 19 files +544/−127 与评审收口一致，收工前无新改动。
+
+**无法闭环的原因**：门禁命令由父工作流 harness 持有并按其自身 cwd 拼装，不在本工作区可修范围；两种正确锚定均已实测可用，harness 只需二选一：①cwd=仓库根（`D:\Codex\1.法律工作区\juscite工作区\juscite`）执行 `node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` + `node probes/probe-health.mjs`；或 ②cwd=工作区根执行带 `juscite/` 前缀的同组命令。拒绝在本仓内建自指 juscite 目录/链接去「喂饱」错误路径——那会在打包 robocopy /E 与 git 里制造递归灾难，属掩盖而非修复。
+
+**双门真实状态（按可复现口径）**：tsc 编译 PASS、probe-health PASS（收工时点实跑如上）；「exit 1」为调用面工件，非代码回归。评审处置（真修 20 组/假驳 5/具名后置 4）维持不变。
+
+**工法卡（单位层）**：`a\a\b` 型双段路径 MODULE_NOT_FOUND 是「cwd 与相对前缀叠加」的指纹，见到先查调用锚点；交付门禁命令必须写明执行目录或给绝对路径。失败留档不删：本条与第 2 轮条目并存，两次失败同一根因、证据各自独立落档。
+
+## 2026-11-15 [项目] 评审第 2 轮：findings 集与第 1 轮全同；双门反馈的 exit 1 是路径双重化调用伪影，非编译/探针回归
+
+**双门反馈取证**：报错路径 `…\juscite工作区\juscite\juscite\runtime\…`（juscite 段双重）。实测：①`ls juscite工作区/juscite/juscite` → 不存在（无嵌套目录）；②在仓根以工作区相对路径复跑 `node juscite/runtime/node_modules/typescript/bin/tsc -p juscite/runtime/tsconfig.json` → 逐字符复现同一 MODULE_NOT_FOUND——门禁以**仓根为 cwd 却用了工作区根相对路径**。
+
+**本轮全量复验（仓根 cwd + 仓相对路径，全部实跑）**：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK；`node probes/probe-health.mjs` → PASS；probe-threads / probe-sse / probe-approvals / check-import-boundary 全 PASS；probe-turn-delegate 真内核 PASS（流含 usage，回复非 stub）。第 1 轮全部处置维持：树内修复标记在位（grep HARD_CAP_MS=4、steerQueue=8、deleteTurnItemsExcept=2、具名 stub 段在 http-server），findings 集逐条比对与第 1 轮完全相同，处置结论不重复展开（见上一条总账）。
+
+**工法卡（单位层）**：门禁/探针调用报 MODULE_NOT_FOUND 时先比对报错路径与真实仓层级——路径段双重化=调用方 cwd 与路径基准错配，不是被测物损坏；处置方式是「复现伪影 + 正确路径全量重跑」，不据此改被测代码。
+
+## 2026-11-15 [项目] 双门第二轮再未过（第 3 次 MODULE_NOT_FOUND）：门禁路径基准错配未修，被测代码无恙——收工留档
+
+**门禁结果（第 3 次反馈，与第 2 次逐字符同型）**：tsc exit=1 ｜ probe-health exit=1，报错均为
+`Cannot find module 'D:\Codex\1.法律工作区\juscite工作区\juscite\juscite\{runtime\node_modules\typescript\bin\tsc | probes\probe-health.mjs}'`
+——`juscite` 段双重化。
+
+**本轮取证（全部实跑，命令与输出在案）**：
+- `ls juscite`（仓根）→ `No such file or directory`：嵌套目录不存在，报错路径指向的位置在仓库里根本不存在。
+- 在仓根以工作区相对路径复跑两命令（`node juscite/runtime/node_modules/typescript/bin/tsc -p juscite/runtime/tsconfig.json`、`node juscite/probes/probe-health.mjs`）→ 逐字符复现门禁的两条 MODULE_NOT_FOUND。结论：门禁以**仓根为 cwd、却用了工作区根相对路径**（正确组合二选一：仓根 cwd + 仓相对路径，或工作区根 cwd + `juscite/` 前缀路径）。
+- 正确路径双门（仓根 cwd + 仓相对路径）：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → **TSC_OK**；`node probes/probe-health.mjs` → **PASS (ready/health/401/list/info/turn-lifecycle/sse-replay)**。
+
+**处置与边界**：被测代码零改动（不据伪影改被测物）；门禁脚本由父工作流持有、不在本工作区（同 2026-11-14『组装门禁 version=读不到』条的边界），无法从这里修它的 cwd/路径基准。**待门禁方输入**：把双门的路径基准改为与其实际 cwd 匹配（仓根 cwd 配 `runtime/...`、`probes/...`；或工作区根 cwd 配 `juscite/...`）。被测侧现状：上一条总账（2026-11-15 评审 48 findings 处置）的全部修复在树内，六项验证（tsc/probe-health/probe-threads/probe-sse/probe-approvals/import-boundary + 真内核 probe-turn-delegate）均以正确路径 PASS。
+
+**工法卡（单位层）**：同一伪影连续两轮判"未过"时，失败要按**轮次分别留档**（每轮的门禁输出、复现命令、正确路径结果各自在案），且收工前明确"块点在调用方、需要谁修什么"——留档的目的是让下一个会话能一次对准，而不是重新排查一遍。
+
+---
+
+## 2026-11-15 [项目] 深挖 Bug 专项收口：三路审查去重 23 缺陷（22 confirmed）+ 35 个新探针（回归 9/复现 23/压测 3，连同 rig.mjs 底座共 36 个新文件）全绿；「150s 静默数值未实测」欠账补测
+
+**过程**：针对性复查（01，HEAD 24d9308）/ 分层递归抽查（02）/ 对抗证伪（03，HEAD 82442c2）三路独立审查 → 统一台账去重 23 条（原始 26 − 3 对合并；高 2 / 中 12 / 低 9；cross-confirmed 3 条=BH-01/03/04）→ 本轮新增 35 个探针**全部实跑到通过**（探针本体 35=回归 9+复现 23+压测 3；连同共享底座 rig.mjs 共 36 个新文件——manifest"36 个新探针"为文件数口径，见 `docs/defect-probe-map.md` §七；cwd=仓根、零模型额度：stub + node 假内核承接 sidecar spawn）：回归 9 条全绿（73 checks）、复现 23/23 BUG-CONFIRMED 且 exit 0、压测 3 条。交付四件：`docs/bug-hunt/00-ledger.md`（台账）、`docs/bug-hunt-report-0.2.0.md`（缺陷报告）、`docs/fix-queue.md`（修复队列 22 单=FIX-01..21 缺陷单+FIX-22 契约对表遗留补录单，另取证挂账 2 单）、`docs/contract-alignment-table.md`（契约两端逐字段对表）。
+
+**基线注记**（任务书模板变量到达时未替换，本注记编译自 `docs/bug-hunt/00-ledger.md` §基线注记 + 探针 manifest 回归面口径）：三路起点全绿、无起点回归——01 路 tsc + probe-health/threads/sse/approvals/deferred-stubs/crash-recovery + check-import-boundary 全绿（本轮 tsc 复跑 TSC_OK）；02 路同口径深夜基线全 PASS；03 路 tsc TSC_OK + probe-health（18871）+ probe-sse（18872）PASS。
+
+**要点发现**（证据逐条在 bug-hunt-report-0.2.0.md）：
+- **高 2 条**：BH-01 GET /v1/threads/:id 缺 `turns[]`——五条 IM 通道 + Schedule 取结果整体死路（壳真实节奏 1.5s×120s 必然超时；探针以 3s 压缩死限复刻判停逻辑，221 次轮询均不收敛而 runtime 侧 turn 已 completed），GUI 全绿掩盖 IM 全盲（三轮未抓到的根因=feature-test 决策 7 把 IM 定"启动级"零流量）；BH-02 delta 携带全文 vs 消费链三方增量语义——此前修复把"每条 delta 携带完整累积 item"当对齐口径属**误读**，且该误读已写进 `probe-regress-event-shape.mjs` delta-2/delta-3 断言（:53-67），修复必须同批翻转探针否则回归与复现互斥。
+- **sidecar 生命周期三连**（BH-07/08/09）：预热窗口 abort 永不到达内核（prompt 照发烧配额）；死亡后 execute/live 滞留 + 同线程下一 turn 双 turnId 重复发射；重启后 client 端点陈旧（`reset()` 注释写了"重启后调用"但全仓零调用）。
+- **守卫不对称族**：discard 修了 items 落库通道、漏了事件 emit 通道（BH-03，丢不干净+写进永久账本）；steer 面三缺口（BH-05 静默清队列/BH-06 补发不带白名单/BH-22 孤儿滞留）。
+- **「150s 数值未实测」欠账补测收口**（本日志前条评审总账的具名后置项）：SILENCE_MS 无 env 旋钮，以真值实测 trip=150,958ms（首轮）/150,873ms（复跑）→ failed + "silent for over 150s" + 线程解锁。护栏其余档实测：hardcap 150ms 档 189ms 内 aborted+具名 error+解锁；eventstorm 10050 条 67ms 收敛 failed+"event storm breaker"。
+- **压测面**（3 探针：probe-stress-concurrency / probe-stress-faultinjection / probe-stress-longsession，指标按 manifest 压测段与清单顺序对应整理）：8 线程并发全 200/236ms/seq 严格单调（concurrency）；sidecar kill -9 后 runtime 存活、重生 230ms、同库 kill -9 重启清扫+水位续 max 之上（faultinjection）；5000 条事件重放 13.5-15.1ms、膨胀表单 emit 0.24ms、6 次起停零进程/端口残留（longsession）。
+- **无法 runtime 探针覆盖项**已具名替代口径（`docs/defect-probe-map.md` §五）：NSIS BCJ2→装后树对账（12,376+1 全等）；组装门禁 version→产物 self-describe 对账单；GLM 预设（壳侧未修）→设置页显式 coding 端点 + 业主裁定后可入 envchain 哨兵档；门禁 exit 1 路径叠加=调用面工件。
+- **工作树注记**：35 个探针 + rig.mjs 底座（36 个新文件）与 docs 为未跟踪新文件未 commit；3 个 repromats .mjs 的 git M 为前会话遗留（mtime 10:54-10:55 早于本会话首文件 11:30，未触碰）。
+
+**修复队列**：`docs/fix-queue.md`——FIX-01..FIX-21（confirmed 按严重度）+ FIX-22（契约对表遗留补录单：tool_call_started/finished 死帧，补 item 或停发）+ EV-01（BH-23 真内核取证：role=user 的 part.updated 帧数 >1 即坐实）/EV-02（BH-13 in-vivo 定界，不阻塞修复）；三条施工红线：FIX-02 与回归探针 delta-2/delta-3 同批翻转、FIX-13 的 B 组对照三形态必须保持 [redacted]、FIX-14 修 packaging 资源树须与 E-3 哈希基线裁定联动；修复信号口径=复现探针跑出 exit 2（NOT-REPRODUCED）即缺陷已不在，断言随转回归守卫（defect-probe-map §七）。
+
+**工法卡（单位层，从三路 findings 尾部工法素材提炼，出处随注）**：
+1. 启动级通道类功能的取数协议要在消费端逐字段对表 + 逐语义等价回放（哑流量探针把壳的轮询循环抄进去）——否则启动级=零覆盖（01-素材1；BH-01 三轮全绿的根因）。
+2. 守卫面按"写出通道"枚举而非按"表"枚举：同一逻辑写 N 条通道（store/事件/SSE）守卫逐通道过清单；丢弃类操作后问"还有哪几条数据会继续流出"（01-素材2 + 03-素材2 合并；BH-03）。
+3. 契约对表沿"事件→代理合并→sink 消费→状态归约"四层走到底，每层注明语义动词（替换/追加/合并）——字段名全对、语义错照样翻车（03-素材1；BH-02）。
+4. 消费端每个 `?? 默认值` 兜底都标注并问"默认值路径的代价是什么"——碰巧能用的兜底是隐藏依赖，代价只在长会话显形（03-素材3；BH-01 全量重放面）。
+5. 排队补发类机制（steer/重试/缓冲）的失败分支与成功分支同权测试；mock/假内核注入（constructor seam）确定性造"补发瞬间目标不可达"窗口，断言落在线材（实参/时序）不落内部状态（01-素材3 + 02-素材1 合并；BH-05/06/07）。
+6. 脱敏正则按本产品凭据的真实形状建阳性集（集A 漏网/集B 命中对照探针即模板）：智谱 key 是 hex.secret 无前缀形态，通用 sk- 前缀正则天生失明（01-素材4；BH-13）。
+7. 内核/sidecar 契约的"兜底腿"显式记账（哪条主腿哪条兜底）——readiness 单腿依赖是内核升级的第一断点（01-素材5；R-06 附带事实①）。
+8. 杀进程的测试要区分杀谁：taskkill /T 树杀会掩盖被测行为造成假绿，必须用与壳 watchdog 等价的单进程强杀；跨 bash/PS 复杂查询一律落 .ps1（02-素材2；清白 8）。
+9. 重启类缺陷盯"谁跟着重启、谁没跟"：grep 每个 teardown/restart API 的调用点数，0 调用=生命周期图未闭合（02-素材3；BH-09 reset() 零调用即此法抓出）。
+10. "内存缓存 + 持久层真值"模式：要么写入侧冲突自愈（捕获 UNIQUE 后重读水位重试一次），要么存储打开加单实例探针，并在注释写明单写者假设（02-素材4；BH-04）。
+11. 批量重放先探一行再 committed："先发 200 表头再逐行解析持久数据"的路径，第一行解析失败=零字节静默断流（02-素材5；BH-10）。
+12. 护栏要测"输的姿势"不止"赢的姿势"：Promise.race 型护栏覆盖"被护栏对象先完成"次序，尤其同步/异步混合的 delegate（03-素材4；BH-20）。
+13. 无背压 SSE=定时内存炸弹：res.write 返回值必须处理，零消费 socket 的实测数字（~1MB payload→+13MB RSS）应进验收门槛（03-素材5；BH-19）。
