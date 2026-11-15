@@ -1,0 +1,112 @@
+# 缺陷 → 探针映射表（defect-probe-map）
+
+- 日期：2026-11-15 · 固化员：探针固化员（深挖专项）
+- 输入：`docs/improvement-log.md`（全部修复/事故条目）+ `docs/bug-hunt/00-ledger.md`（BH-01…BH-23）
+- 探针底座：`probes/rig.mjs`（spawn 姿势照抄 probe-health；进程内 rig 复刻 repromats/recheck/harness.mjs；假内核承接 sidecar spawn，零模型额度——JUSCITE_DELEGATE=stub 或 node 假内核）
+- 命名约定：`probe-regress-*`=已修缺陷防复发（跑绿）；`probe-bug-bhXX`=台账缺陷复现（跑红=BUG-CONFIRMED 标志 + exit 0，探针自身绿）；`probe-stress-*`=专项压测（跑绿+指标）
+- 端口段：18921-18968（避开既有探针 18899-18910）；探针断言全部绑 exit code
+
+## 一、台账缺陷（00-ledger BH-01…BH-23）→ 复现探针
+
+| 编号 | 缺陷（一句话） | 探针文件 | 复现口径（当前实跑状态） |
+|---|---|---|---|
+| BH-01（高·cross） | GET /v1/threads/:id 缺 turns[]/latestSeq：IM/Schedule 轮询死路+全量重放 | `probes/probe-bug-bh01.mjs` | ✅ BUG-CONFIRMED：detail.turns/latestSeq 均 undefined；壳等价轮询 229 次不收敛而 turn 实已 completed |
+| BH-02（高） | delta 携带全文 vs 消费端增量语义 → 文本重复膨胀 | `probes/probe-bug-bh02.mjs` | ✅ BUG-CONFIRMED：5 条 delta，渲染端语义重放 358ch/真 118ch=3.0x |
+| BH-03（中·cross） | interrupt(discard) 后迟到事件穿透事件通道 | `probes/probe-bug-bh03.mjs` | ✅ BUG-CONFIRMED：turn_aborted 后 delta/item_completed/usage 各 1 条入账；items 通道守卫生效（对照） |
+| BH-04（中·cross） | 双进程共享 dataDir → seq UNIQUE 冲突风暴 | `probes/probe-bug-bh04.mjs` | ✅ BUG-CONFIRMED：turn3ViaA 500 UNIQUE constraint；A 进程此后全 500、B 正常、双 /health 200 |
+| BH-05（中） | steer 补发失败静默清队列+turn 假 completed | `probes/probe-bug-bh05.mjs` | ✅ BUG-CONFIRMED：2 条 turn_steered 已广播、0 error、终态 completed、steer 内容从未达内核 |
+| BH-06（中） | steer 补发交换不带 restrictedTools（白名单缺口） | `probes/probe-bug-bh06.mjs` | ✅ BUG-CONFIRMED：promptCalls=[{hasTools:true},{hasTools:false}] |
+| BH-07（中） | 预热窗口 interrupt：prompt 照发+abort 不到达+幽灵事件 | `probes/probe-bug-bh07.mjs` | ✅ BUG-CONFIRMED：promptFiredAfterAbort=1、abortCalls=0、幽灵 [item_created,delta×2,item_completed,usage] |
+| BH-08（中） | sidecar 死后 live/handler 滞留+下一 turn 双 turnId 重复发射 | `probes/probe-bug-bh08.mjs` | ✅ BUG-CONFIRMED：hardcap 后 live=1/handlers=1；turn2 事件以 turn1 名义重复发射 |
+| BH-09（中） | sidecar 重启后 client 端点陈旧（reset() 零调用） | `probes/probe-bug-bh09.mjs` | ✅ BUG-CONFIRMED：内核#2 已重生（新端口）而 turn2 仍打#1 死端口 fetch failed；/health 恒 200 |
+| BH-10（中） | 一行坏 payload 毒死整线程 SSE+全局 usage 500 | `probes/probe-bug-bh10.mjs` | ✅ BUG-CONFIRMED：SSE 200/0 帧/0 字节即死；usage 500；thread detail 200（其余面完好） |
+| BH-11（中） | usage 事件形状失配（渲染端读 event.usage 子对象） | `probes/probe-bug-bh11.mjs` | ✅ BUG-CONFIRMED：载荷平铺 {model,tokens,cost}、无 usage 子对象 |
+| BH-12（中） | items 表永不收敛（item_updated 不回写、finishTurn 不收敛） | `probes/probe-bug-bh12.mjs` | ✅ BUG-CONFIRMED：成功+失败两路径事件流 completed 而库回显 tool_call=running |
+| BH-13（中） | stderr 脱敏三正则漏网三形态（kv/hex.secret/URL） | `probes/probe-bug-bh13.mjs` | ✅ BUG-CONFIRMED：A 组三形态 LEAKED、B 组三对照 redacted（现行正则未回归） |
+| BH-14（中） | packaging pipeline.py 缺 import json → Step 5 NameError | `probes/probe-bug-bh14.mjs` | ✅ BUG-CONFIRMED：静态对表——无 import json 且存在 json.* 调用位 |
+| BH-15（低） | servedModel 钳制漏列表面（两面不一致） | `probes/probe-bug-bh15.mjs` | ✅ BUG-CONFIRMED：列表 glm-4-air vs 单查 glm-5.3-flash |
+| BH-16（低） | 畸形/超限 body → 500 而非 validation_error | `probes/probe-bug-bh16.mjs` | ✅ BUG-CONFIRMED：两形态均 500 internal_error，服务不死 |
+| BH-17（低） | 坏百分号编码 → 500 URI malformed | `probes/probe-bug-bh17.mjs` | ✅ BUG-CONFIRMED：route+SSE 两入口 500；未知路由 404 对照正确 |
+| BH-18（低） | 三个 DELETE 动词落 400 而非具名 501；diagnostics 吞参错位 | `probes/probe-bug-bh18.mjs` | ✅ BUG-CONFIRMED：3×400 validation_error + diagnostics 501 但 message="attachment meta" |
+| BH-19（低） | SSE 慢消费者无背压（内存无界堆积） | `probes/probe-bug-bh19.mjs` | ✅ BUG-CONFIRMED：3000×~350B → +17MB RSS vs 无订阅对照 +2MB（--expose-gc） |
+| BH-20（低·机理） | 同步事件风暴绕过 eventstorm 熔断（trip 竞速落败） | `probes/probe-bug-bh20.mjs` | ✅ BUG-CONFIRMED(机理)：同步 10001 事件→completed、无 error、unhandled=0；现场可达性=现有 delegate 不可达（头部注明） |
+| BH-21（低） | POST turns 静默吞 attachmentIds | `probes/probe-bug-bh21.mjs` | ✅ BUG-CONFIRMED：200 照收、0 附件 item；attachments 字段对照 501 |
+| BH-22（低） | steerBuffer 孤儿条目无清扫 | `probes/probe-bug-bh22.mjs` | ✅ BUG-CONFIRMED：turn completed 后 500ms 条目仍在 |
+| BH-23（低·unconfirmed） | part 映射不区分 role：回显 part 后续帧污染 assistant | `probes/probe-bug-bh23.mjs` | ✅ BUG-CONFIRMED(机理，构造序列)：deltas ""→用户原文；现场可达性需真内核取证（头部注明验证口径） |
+
+## 二、improvement-log 修复条目 → 回归探针
+
+| 修复条目（improvement-log） | 回归探针 | 断言点（本轮实跑） |
+|---|---|---|
+| 2026-11-14 KEY 通道 env 名三环失配（JUSCITE_API_KEY>DEEPSEEK_API_KEY>OPENCODE_PROVIDER_*>.env） | `probes/probe-regress-envchain.mjs` | 23 checks 绿：三环各档/无 key 落 stub 不拉 sidecar/覆盖档 |
+| 2026-11-14 壳遗留默认值污染（两个全等哨兵） | 同上 sentinel 档 | deepseek 端点/模型全等串→coding 默认兜底 |
+| 2026-11-14 {env:} 插值无字面量残留 | 同上 noliteral 检查 | opencode.json apiKey={env:…}，解析 key 只经 spawn env |
+| 2026-11-15 seq 水位跨进程恢复 | `probes/probe-sse.mjs`（既有）+ `probes/probe-stress-faultinjection.mjs` C3 | 重启后 seq 续 max 之上（replayMax=7→liveMin=8） |
+| 2026-11-15 僵尸 running turn（boot 清扫+startTurn 兜底） | `probes/probe-crash-recovery.mjs`（既有）+ `probes/probe-regress-guardrails.mjs` z-1 + `probes/probe-stress-faultinjection.mjs` C2 | 中途抛错→failed 不留僵尸；kill -9 重启→recovered 收敛 aborted |
+| 2026-11-15 servedModel 钳制（建/单查/turn 三处） | `probes/probe-regress-servedmodel.mjs` | 6 checks 绿：建/单查/turn 管道/回退链（列表面缺口=BH-15，另有 bug 探针） |
+| 2026-11-15 事件/条目载荷形状（kind/camelCase/ISO/delta 完整 item/收尾 delta 补发/心跳完整帧/created_at 整型毫秒/REST camelCase） | `probes/probe-regress-event-shape.mjs` | 11 checks 绿（深扫无 snake_case；收尾 delta=落库文本 118ch 全等） |
+| 2026-11-15 内核 text part 回显守卫+partID 隔离 | `probes/probe-regress-part-echo.mjs` | 6 checks 绿（首帧守卫置空/两 partID 独立 item/事件通道隔离；后续帧缺口=BH-23） |
+| 2026-11-15 评审#1 §11 护栏三常量（hardcap/storm/silence） | `probes/probe-regress-guardrails.mjs`（hardcap+storm）+ `probes/probe-stress-longsession.mjs` B（silence 真值） | 见 §四护栏实测结论 |
+| 2026-11-15 评审#2 工具白名单（全关映射+法律前缀放行+枚举失败回退） | `probes/probe-regress-tools.mjs` | 5 checks 绿（11 工具枚举映射/白名单 true/静态回退全 false） |
+| 2026-11-15 评审#3 steer 队列+idle 补发+warmup 缓冲 | `probes/probe-regress-steer-queue.mjs` | 8 checks 绿（q-1..3/buf-1..4；失败窗口/无 tools/孤儿残留=BH-05/06/22） |
+| 2026-11-15 评审#4 interrupt(discard) items 守卫+终态幂等 | `probes/probe-threads.mjs`（既有）+ guardrails z-2/z-3 | 迟到 resolve 单终态 turn_aborted；线程解锁 |
+| 2026-11-15 评审#5 多轮上下文 session 复用 | `probes/probe-regress-session-reuse.mjs` | 5 checks 绿（3 轮 2 session、同线程同 id、落库） |
+| 2026-11-15 评审#6 settle 竞态（resolvers 先于 prompt_async 接线） | steer-queue race-1 | 终态事件先于 HTTP 返回到达→仍收敛 completed |
+| 2026-11-15 评审#7 usage 必发 | `probes/probe-deferred-stubs.mjs`（既有，聚合 turns≥1）+ event-shape usage-1 | stub 路径 usage 事件在流（形状缺口=BH-11） |
+| 2026-11-15 评审#8 error/item_updated 补发 | guardrails g-1/g-2（error 随护栏）；item_updated 发射面由 `probe-bug-bh12.mjs` 前置条件锁住（sawUpdated——发射回归则该探针翻红） | error 事件+具名文案在案 |
+| 2026-11-15 评审#9 心跳水位 | `probes/probe-sse.mjs`（既有，重启重连样本）+ event-shape hb-1 | 完整事件帧+持久化 |
+| 2026-11-15 评审#10 events.created_at 整型毫秒 | event-shape db-1 | INTEGER>1.6e12 全等 |
+| 2026-11-15 评审#11 http/路由面（JUSCITE_HOST/capabilities/501/attachments 拒收） | `probes/probe-approvals.mjs`+`probes/probe-deferred-stubs.mjs`（既有）+ `probes/probe-regress-http-face.mjs` | 127.0.0.3 绑定生效、其他 loopback 拒绝、401/health 契约不漂（DELETE 错档=BH-18） |
+| 2026-11-15 评审#12 stderr 脱敏三正则（命中面） | `probes/probe-bug-bh13.mjs` B 组对照 | 三对照形态 redacted（漏网面=BH-13 A 组） |
+| 2026-11-15 评审#13 ABI 钉死 better-sqlite3 12.11.1 | 隐式：全部探针加载 runtime/node_modules better-sqlite3（ABI 破损即全红）；专用门禁=packaging/scripts/verify-native-abi.mjs | 本轮全部探针实跑加载成功 |
+| 2026-11-15 评审#14 探针面修复（readLoop/绝对路径/exit 绑定） | 工法延续：rig.mjs 专用 readLoop 收帧、import.meta.url 锚定、断言绑 exit code | 本轮 36 个探针文件全部如此 |
+| 2026-11-15 评审#15 文档勘误（spec §5 reasoning 行） | 无探针对象（文档） | — |
+
+## 三、专项压测
+
+| 探针 | 覆盖 | 指标本轮实测 |
+|---|---|---|
+| `probes/probe-stress-concurrency.mjs` | 多线程并发 turn（8 线程+SSE 并发订阅+第二波）、同线程并发双 POST（200/409）、并发 steer+interrupt（双 200 单终态）、5 并发订阅者前缀一致 | 8×11 帧严格单调；第一波 236ms 内全部 200 |
+| `probes/probe-stress-faultinjection.mjs` | sidecar kill -9 中途（假内核）→runtime 存活+重生；SSE 5 订阅者 mid-replay 同时断+重连重放完整；runtime kill -9 mid-turn→同库重启清扫+水位 | kill→health 200（2.2s）；sidecar 重生 230ms；重放 21 帧含终态；replayMax 7→live 8 |
+| `probes/probe-stress-longsession.mjs` | 事件表膨胀重放趋势（100/500/1000/5000）；**150s 静默护栏真值实测**；6 次起停进程/端口残留计数 | 5000 条重放 15.1ms、膨胀表单 emit 0.235ms；silence trip=150,958ms；6/6 退出+端口释放 |
+
+## 四、护栏实测结论（150s 静默 / 万条熔断）
+
+| 护栏 | 实测口径 | 结果 |
+|---|---|---|
+| hardcap（JUSCITE_TURN_HARD_CAP_MS 可调） | 子进程注入 150ms，挂起 delegate | **真实触发**：189ms 内 turn aborted + error "turn exceeded its 150ms hard cap" + 线程解锁（probe-regress-guardrails g-2） |
+| eventstorm（EVENT_CAP=10000 固定） | 10050 条异步事件 | **真实触发**：turn failed + "event count exceeded 10000 - event storm breaker"，67ms 收敛（guardrails g-1）；同步段形态绕过=BH-20（bug 探针在案） |
+| silence（SILENCE_MS=150_000 代码常量，**无 env 旋钮**） | 不可调小→以真值等待（非 stub 代测） | **真值实测通过**：trip=150,958ms（150-165s 窗口，watchdog 5s 轮询粒度）；turn failed + "event stream silent for over 150s" + 线程解锁（probe-stress-longsession B1/B2）——补上 improvement-log 评审#1「150s 数值本身未实测」的欠账 |
+
+## 五、无 runtime 探针覆盖的条目（原因与替代口径）
+
+| 条目 | 原因 | 替代口径 |
+|---|---|---|
+| NSIS 安装包 BCJ2 静默丢文件（2026-11-15 修复，ELECTRON_BUILDER_7Z_FILTER=BCJ） | 打包/安装期行为，runtime 进程探针不可达 | **装后对账**：安装出的树 vs app-dir 精确对账（12,376+1 文件全等）；重打包时注入 BCJ 滤波后重跑对账（improvement-log 该条已载对账结果）；升级 eb ≥26.15.7 后复跑 |
+| 组装门禁 version=读不到（2026-11-14） | 门禁脚本由父工作流持有，不在本仓；version 读取点未知 | 产物侧 self-describe 对账单：asar 内 package.json(0.2.0) + `(Get-Item Juscite.exe).VersionInfo`(0.2.0) + `node tools/brand-scan.mjs --dir packaging/out/app-dir`（exit 0）；待门禁方给读取定义 |
+| 门禁 exit 1 路径叠加（juscite\juscite 双段，2026-11-15 三轮） | 调用面工件（harness cwd×前缀叠加），非被测物缺陷，无 runtime 行为可断言 | 正确锚定命令已留档 improvement-log（仓根 cwd+仓相对路径，或工作区根+前缀）；本表全部探针用 import.meta.url 锚定，对调用 cwd 免疫 |
+| 首配向导 GLM 预设指向 paas/v4（未修，壳侧） | 壳渲染 bundle 不可改；runtime 哨兵扩展需业主裁定（有误伤真实 paas/v4 用户的产品语义风险） | 设置页显式选 coding 端点（一次点击，视觉证据 shot 21/23 在档）；裁定落定后可在 probe-regress-envchain 增设预设哨兵档 |
+| 429 余额不足附记（非产品缺陷） | 事件流取证已定案（配额窗口耗尽，次日恢复） | 无缺陷面；归因修正记载在 improvement-log |
+| 实测过程事故两则（数据隔离/工件管理，2026-11-14） | 工程过程纪律，非产品代码 | 工法卡在档（.ps1 落盘执行/大文件哈希即时算） |
+| BH-23 现场可达性 | 需真内核取证（真 key 会话抓 /event 原始流，查 role=user 的 part.updated 帧数>1） | `probe-bug-bh23.mjs` 已锁机理（构造序列）；真内核轮跑通后在文件头补记 |
+| spec-erratum-candidate SE-01/02/03 | 勘误候选，待业主批量裁定，非代码缺陷 | SE-01 与 BH-02 修复联动（delta=增量勘误）；SE-02/SE-03 为清单口径修正，无代码面 |
+| SILENCE_MS env 旋钮 | 不存在（代码常量）——非缺陷，为护栏可测性注记 | 已以真值探针覆盖（§四）；若施工方未来加旋钮，guardrails 探针可平移补小值档 |
+
+## 六、cleared 面（反例扛住）的守卫归属
+
+| cleared 结论（00-ledger §三） | 守卫探针 |
+|---|---|
+| 单进程 seq 并发/顺序重启水位（R-08/清白5/C-07/C-08） | probe-sse + probe-stress-concurrency A3 + probe-stress-faultinjection C3 |
+| discard 的 items 通道守卫（R-02 对照/清白4/C-02） | probe-threads + probe-regress-guardrails z-2 + probe-bug-bh03（items 对照断言） |
+| 护栏异步三形态竞速（R-04/C-10/C-11） | probe-regress-guardrails（z-2/g-1/g-2）+ longsession B |
+| SSE 重放/实时交错、Last-Event-ID、心跳占号（C-03..C-06） | probe-sse（既有）+ probe-stress-concurrency C1 |
+| {env:} 缺失/空串内核行为（R-06） | probe-regress-envchain（nokey/noliteral） |
+| partID 跨 turn/跨会话隔离（清白10/C-13） | probe-regress-part-echo + probe-regress-session-reuse |
+| spawn 契约（绑定/端口冲突/SSE 401）（清白1） | probe-regress-http-face + probe-health（既有） |
+
+## 七、本轮新增探针清单（36 文件）
+
+- 回归（10）：rig.mjs（底座）+ probe-regress-{envchain,event-shape,servedmodel,part-echo,tools,steer-queue,session-reuse,guardrails,http-face}.mjs
+- 复现（23）：probe-bug-bh01…bh23.mjs（当前全部 BUG-CONFIRMED + exit 0；**修复落地后各自翻红（exit 2）即修复信号，届时把断言翻转为回归守卫**）
+- 压测（3）：probe-stress-{concurrency,faultinjection,longsession}.mjs
+- 复现材料原件保留于 probes/repromats/（三路取证在案，不改动）
