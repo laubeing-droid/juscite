@@ -44,8 +44,28 @@ export interface TurnRecord {
   thread_id: string;
   status: TurnStatus;
   error?: string;
+  /** A9 计划模式: the turn's effective mode ('agent' | 'plan') - the per-turn
+   * override when the shell sent one, otherwise the thread's mode. The
+   * gui-tool-context face serves it to the create_plan executor (mode gate). */
+  mode?: string;
+  /** A9: the renderer-advertised reserved plan context (GuiPlanContext JSON;
+   * null = free-form plan turn). Persisted so the MCP executor's parity
+   * resolution (original resolveReservedTarget) survives process restarts. */
+  gui_plan?: string | null;
   created_at: number;
   updated_at: number;
+}
+
+/** A9: the renderer-advertised reserved plan context on a turn
+ * (original GuiPlanContextSchema, contracts/turns.js:24-36; shape owner =
+ * runtime/src/shared/gui-plan.ts). */
+export interface GuiPlanTurnContext {
+  operation: 'draft' | 'refine';
+  workspaceRoot: string;
+  relativePath: string;
+  planId: string;
+  sourceRequest?: string;
+  title?: string;
 }
 
 export type ItemType =

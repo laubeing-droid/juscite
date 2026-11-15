@@ -576,6 +576,12 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
       model: turnModel,
       mode: typeof body?.mode === 'string' ? body.mode : undefined,
+      // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
+      // context on the turn body (AppShell startTurn body.guiPlan: operation/
+      // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at
+      // the TurnManager door (original GuiPlanContextSchema) - an invalid
+      // context is a named 400, never a silently ignored field.
+      ...(body?.guiPlan !== undefined && body?.guiPlan !== null ? { guiPlan: body.guiPlan } : {}),
       attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
     });
   });

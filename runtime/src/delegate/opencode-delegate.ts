@@ -106,6 +106,35 @@ function withSkillInjection(prompt: string, resolution: SkillResolution | null):
   return `${prompt}\n\n${resolution.injectionText}`;
 }
 
+/**
+ * A9 计划模式 (ROADMAP B7; original loop PLAN_MODE_INSTRUCTION,
+ * agent-loop.js:144-153): the plan-mode guidance rides the kernel-facing
+ * prompt as an advisory block - the architecture translation of the original
+ * second system message after the byte-stable prefix (modeInstruction
+ * channel). Active when the turn's effective mode is 'plan' OR a renderer
+ * guiPlan context is present (original isPlanToolContextActive,
+ * create-plan-tool.js:176-180). Read-only investigation discipline
+ * (read/grep/find/ls 优先) + the create_plan save contract, text verbatim
+ * from the original constant. Innermost wrap: skill/memory/attachment blocks
+ * still append after it; the seedPrompt echo guard compares the full
+ * kernel-facing text either way.
+ */
+export const PLAN_MODE_INSTRUCTION = [
+  '你现在处于计划模式。内部思考、分析过程和计划内容均默认使用简体中文。',
+  '先使用只读工具调查任务：优先使用 `read`、`grep`、`find` 和 `ls` 收集所需事实。',
+  '在此模式下不要修改项目文件、应用编辑、运行 shell 命令或执行其他会改变状态的命令。',
+  '充分理解任务后，调用 `create_plan` 工具，以 Markdown 保存完整的实施计划。',
+  '第一次制定计划时使用 `operation: "draft"`，完善现有计划时使用 `operation: "refine"`；计划演进过程中可以多次调用 `create_plan`。',
+  '写出具体、可执行的步骤（摘要、实施步骤、测试、风险），不要只写笼统意图。',
+  '保存后，用简体中文向用户简短说明计划概要和需要审阅的内容。',
+].join('\n');
+
+function withPlanModeInjection(prompt: string, input: DelegateTurnInput): string {
+  const planActive = input.mode === 'plan' || Boolean(input.guiPlan);
+  if (!planActive) return prompt;
+  return `${prompt}\n\n${PLAN_MODE_INSTRUCTION}`;
+}
+
 /** C1 注入通道 (ROADMAP B5, audit named-caliber-1.md §C1 ②-3): append the
  * resolved long-term-memory block to the kernel-facing prompt - the
  * architecture translation of the original model-request-layer memory
@@ -338,12 +367,17 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // C4 ⑤: the attachment blocks (textFallbacks + <attachment_context> +
     // vision note) append after memory - per-turn user content rides closest
     // to the message; the seed guard covers them the same way.
+    // A9 ⑥: the plan-mode instruction is the innermost wrap (plan-active
+    // turns only; agent-mode turns keep byte-identical prompts).
     const kernelPrompt = withAttachmentInjection(
       withMemoryInjection(
         withSkillInjection(
-          isLegalResearchWorkflowPrompt(input.prompt)
-            ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-            : input.prompt,
+          withPlanModeInjection(
+            isLegalResearchWorkflowPrompt(input.prompt)
+              ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+              : input.prompt,
+            input,
+          ),
           skillResolution,
         ),
         memoryResolution,
@@ -752,7 +786,15 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
           }
         } else if (type === 'tool') {
           const state = part.state ?? {};
-          const toolName = String(part.tool ?? state.title ?? 'tool');
+          // A9 guiPlan 渲染事件: items/events carry the BARE tool name - the
+          // kernel prefixes our own MCP server ids onto the wire
+          // (`juscite-gui_create_plan`), but the renderer contract only knows
+          // bare names (the original registered in-process tools unprefixed;
+          // AppShell isPlanItem matches `toolName === "create_plan"` exactly,
+          // and the PlanPanel never renders off a prefixed id). The strip is
+          // bounded to our own `juscite-*` server namespace (bareToolName);
+          // foreign kernel ids pass through unchanged.
+          const toolName = bareToolName(String(part.tool ?? state.title ?? 'tool'));
           let tracked = live.toolItems.get(partId);
           if (!tracked) {
             // A4/B3: a local MCP tool (GUI goal/todo/create_plan/user_input or

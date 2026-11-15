@@ -232,18 +232,46 @@ export class GuiToolContext {
    * EXACT-tool record within the TTL resolves; anything else returns undefined
    * and the caller fails closed (mcp-server ToolError "no active thread
    * context") - a named refusal beats writing todos/goals to the wrong thread.
+   *
+   * A9 计划模式: when the owning turn is resolvable, the context carries the
+   * TURN's effective mode (per-turn override, else thread mode - the original
+   * context.threadMode) and its persisted reserved plan context (gui_plan row;
+   * original context.guiPlan) so create_plan's reserved-path parity checks
+   * work exactly like the original per-turn injected context.
    */
-  resolve(tool: string, store: Store): { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string } | undefined {
+  resolve(tool: string, store: Store): {
+    threadId: string;
+    turnId?: string;
+    workspace?: string;
+    mode: string;
+    callId?: string;
+    /** A9: the turn's reserved plan context (GuiPlanContext; absent = free-form). */
+    guiPlan?: import('../shared/gui-plan.js').GuiPlanContext;
+  } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
     const hit = fresh.at(-1);
     const thread = hit ? store.getThread(hit.threadId) : undefined;
     if (!thread) return undefined;
+    const turn = hit?.turnId ? store.getTurn(hit.turnId) : undefined;
+    // effective mode: the turn row's persisted override, else the thread row
+    let mode = turn?.mode ?? thread.mode;
+    let guiPlan: import('../shared/gui-plan.js').GuiPlanContext | undefined;
+    if (turn?.gui_plan) {
+      try {
+        const parsed = JSON.parse(turn.gui_plan) as import('../shared/gui-plan.js').GuiPlanContext;
+        if (parsed && typeof parsed === 'object' && parsed.planId && parsed.relativePath) guiPlan = parsed;
+      } catch {
+        /* corrupt row - free-form face (never a fabricated context) */
+      }
+    }
+    if (!mode) mode = 'agent';
     return {
       threadId: thread.id,
       ...(hit?.turnId ? { turnId: hit.turnId } : {}),
       workspace: thread.workspace,
-      mode: thread.mode,
+      mode,
       ...(hit?.callId ? { callId: hit.callId } : {}),
+      ...(guiPlan ? { guiPlan } : {}),
     };
   }
 }
