@@ -174,6 +174,14 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
      * 'input_remembered' (memory details) and diagnostics.lastInjectedIds.
      * Absent = no injection. */
     memory?: MemoryTurnResolver;
+    /** A8 子代理委派 (ROADMAP B7): the delegation runtime's chip index - for a
+     * delegate_task kernel tool part, childOfCall(callId) yields the renderer
+     * child payload ({parentThreadId, parentTurnId, childId, childLabel?,
+     * childStatus, childSeq}, the exact AppShell normalizeChildMetadata read
+     * shape) once the child run exists. The delegate attaches it to the call's
+     * completion frames so the tool block keeps the child chip after the
+     * kernel canonical frames land. Absent (pre-A8 rigs) = frames unchanged. */
+    delegation?: { childOfCall(callId: string): object | undefined };
   } = {},
     private sessions?: ThreadSessions,
   ) {
@@ -812,12 +820,19 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
               output: isError ? truncateToolText(String(state.error ?? 'tool error')) : boundToolOutput(state.output ?? ''),
               isError,
             };
+            // A8 (ROADMAP B7): a delegate_task call whose child run exists by
+            // completion time carries the renderer child payload on BOTH
+            // completion frames (event-level `child`, the exact
+            // normalizeChildMetadata shape) - the kernel canonical frames are
+            // the LAST upserts for this callId's tool block, so without this
+            // the child chip the milestones raised would be erased on landing
+            const child = this.opts.delegation?.childOfCall(partId);
             input.createItem(resultItem);
-            input.emit('item_created', { item: resultItem }, resultItem.id);
+            input.emit('item_created', { item: resultItem, ...(child ? { child } : {}) }, resultItem.id);
             // FIX-22: carry the full item on finish too - the original reducer
             // upserts tool frames by event.item (runtime-event-reducer.js:46-49,
             // 'replace'); the result item is the final state (output/isError)
-            input.emit('tool_call_finished', { toolName, callId: partId, item: resultItem }, tracked.callItemId);
+            input.emit('tool_call_finished', { toolName, callId: partId, item: resultItem, ...(child ? { child } : {}) }, tracked.callItemId);
           }
         }
         break;

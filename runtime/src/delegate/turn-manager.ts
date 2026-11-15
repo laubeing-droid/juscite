@@ -57,6 +57,11 @@ export class TurnManager {
     /** C4 (ROADMAP B6): attachment turn resolver (FileAttachmentStore-backed).
      * Absent on probes/rigs that never reference attachments. */
     private attachments?: AttachmentTurnResolver,
+    /** A8 (ROADMAP B7): delegation runtime - a turn with an active child run
+     * is waiting on its own child agent (the kernel is parked in the MCP
+     * call), not silent. Same exemption shape as the A7 gate; the hard cap
+     * still bounds the wait. */
+    private delegation?: { pendingOfTurn(turnId: string): boolean },
   ) {}
 
   startTurn(threadId: string, params: StartTurnParams): StartTurnResponse {
@@ -179,6 +184,10 @@ export class TurnManager {
       // not kernel silence (original: the 150s covered model.stream() only;
       // awaitUserInput parked outside it). The hard cap still bounds the wait.
       if (this.userInputGate?.pendingOfTurn(turn.id)) return;
+      // A8: a turn whose child agent is still running is the same shape - the
+      // kernel sits parked in the delegate_task MCP call while the child turn
+      // works; killing the parent would orphan the child mid-flight.
+      if (this.delegation?.pendingOfTurn(turn.id)) return;
       if (Date.now() - lastActivity > SILENCE_MS) trip('silence');
     }, watchdogTickMs);
     const hardcap = setTimeout(() => trip('hardcap'), HARD_CAP_MS);

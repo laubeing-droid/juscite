@@ -25,6 +25,8 @@ import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
+import type { DelegationRuntime } from '../delegation/delegation-runtime.js';
+import { delegationCapabilityFace } from '../delegation/delegation-runtime.js';
 import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace, skillsToolDiagnosticsFace } from './skills.js';
 import {
   agentKnowledgeSourcesFace,
@@ -154,6 +156,11 @@ export interface RuntimeContext {
    * nothing (no model call, no quota); failure lands in the route's named
    * lastError, never a fake list. */
   kernelWarm?: () => Promise<void>;
+  /** A8 子代理委派 (ROADMAP B7): the delegation runtime (child runs + budgets
+   * + the renderer child payload). Absent on stub rigs that never wire it -
+   * the capability face and both /v1/runtime/delegation/* routes answer the
+   * named unavailable face, and capabilities.delegation reports it honestly. */
+  delegation?: DelegationRuntime;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -425,7 +432,14 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // 14 routes below; the decision-#9 unavailable stub is retired and
         // guarded by probes/probe-b5-c2-knowledge.mjs
         knowledge: await knowledgeCapabilityFace(ctx.knowledgeStore),
-        delegation: { status: 'unavailable', enabled: false },
+        // A8 (ROADMAP B7, 2026-11-16): delegation graduated to the REAL face -
+        // the runtime service (child runs + budgets + the renderer child
+        // payload) lives behind the /v1/runtime/delegation/* routes and the
+        // delegate_task MCP tool; guarded by probes/probe-b7-delegation.mjs.
+        // Shape = the original subagents capability state
+        // (RuntimeCapabilityState.extend({maxParallel, maxChildRuns}),
+        // contracts/capabilities.js:221-227).
+        delegation: delegationCapabilityFace(ctx.delegation),
         review: { status: 'unavailable', enabled: false },
       },
     };
@@ -1127,6 +1141,60 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
     }
     return ctx.mcpProvider.refreshCatalog();
+  });
+
+  // ---- A8 子代理委派 (ROADMAP B7; internal, tools/mcp-server.ts calls these;
+  // the renderer never does) ----
+  // child-run: the delegate_task executor hands the parent attribution over
+  // and WAITS for the child turn to converge. The runtime creates the child
+  // thread (id === childId, parent_thread_id set, thread_created on the child
+  // topic), starts the child turn through the SAME TurnManager (guardrails /
+  // approval policy / skill+memory injection ride along), emits the renderer
+  // child payload frames on the parent thread, and resolves with the final
+  // record {childId, status, summary?, error?, usage}. Budget gates answer
+  // the original named errors (403 policy_blocked disabled / 409 conflict
+  // parallel or per-thread child-run cap).
+  router.post('/v1/runtime/delegation/child-run', async (_req, _m, body: any) => {
+    const delegation = ctx.delegation;
+    if (!delegation) throw new RuntimeApiError('capability_unavailable', 'delegation runtime not wired', 503);
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+    if (!threadId || !prompt) {
+      throw new RuntimeApiError('validation_error', 'child-run requires threadId and prompt', 400);
+    }
+    if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    // attribution check (same discipline as approvals/ask): the run parks
+    // under a RUNNING parent turn; body.turnId must be that turn
+    const running = store.runningTurnOfThread(threadId);
+    const turnId = typeof body?.turnId === 'string' && body.turnId.trim() ? body.turnId.trim() : running?.id;
+    if (!turnId) {
+      throw new RuntimeApiError('turn_not_running', `no running turn on thread ${threadId} to run a child agent for`, 409);
+    }
+    if (!running || running.id !== turnId) {
+      throw new RuntimeApiError('turn_not_running', `turn ${turnId} is not the running turn of thread ${threadId}`, 409);
+    }
+    const record = await delegation.runChild({
+      parentThreadId: threadId,
+      parentTurnId: turnId,
+      ...(typeof body?.callId === 'string' && body.callId.trim() ? { callId: body.callId } : {}),
+      ...(typeof body?.label === 'string' && body.label.trim() ? { label: body.label } : {}),
+      prompt,
+      ...(typeof body?.workspace === 'string' && body.workspace.trim() ? { workspace: body.workspace } : {}),
+      ...(typeof body?.model === 'string' && body.model.trim() ? { model: body.model } : {}),
+    });
+    // the executor (and the original tool provider) reads childId - the
+    // record's own key is `id`; both faces carry it
+    return { ...record, childId: record.id };
+  });
+
+  // diagnostics: the original DelegationRuntime.diagnostics shape
+  // {enabled, active, childRuns, aggregates} (delegation-runtime.js:130-138);
+  // the executor reads childRuns.length for the spawn warning, probes assert
+  // the ledger.
+  router.get('/v1/runtime/delegation/diagnostics', async (_req, m) => {
+    if (!ctx.delegation) throw new RuntimeApiError('capability_unavailable', 'delegation runtime not wired', 503);
+    const threadId = m.query.get('threadId') ?? undefined;
+    return ctx.delegation.diagnostics(threadId && threadId.trim() ? threadId.trim() : undefined);
   });
 
   router.post('/v1/model/generate', stub501('model generate'));
