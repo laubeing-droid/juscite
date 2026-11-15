@@ -1,0 +1,264 @@
+/**
+ * rig.mjs - shared probe infrastructure (探针固化轮 2026-11-15).
+ * Two postures, both zero-quota:
+ *   A. makeRig()  - in-process: REAL compiled TurnManager/OpenCodeDelegate/EventBus/Store
+ *                   (runtime/dist) with a constructor-injected fake kernel client
+ *                   (adapted from probes/repromats/recheck/harness.mjs).
+ *   B. spawnRt()  - spawned runtime (posture copied from probes/probe-health.mjs):
+ *                   node + dist serve-entry, stub delegate via child env, temp dataDir,
+ *                   guaranteed cleanup.
+ * Every probe must bind its verdict to its own exit code (no false greens).
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+
+export const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url)); // probes/ -> repo root
+export const ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'cli', 'serve-entry.js');
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (!existsSync(ENTRY)) {
+  console.error(`FAIL: ${ENTRY} not found; build first (npm run build in runtime/)`);
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
+// A. in-process rig (fake kernel client, deterministic, zero quota)
+// ---------------------------------------------------------------------------
+export async function makeRig({ hardCapMs, sidecar: sidecarOverride, client: clientOverride } = {}) {
+  if (hardCapMs !== undefined) process.env.JUSCITE_TURN_HARD_CAP_MS = String(hardCapMs);
+  const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
+  const { openStore } = await imp('store/db.js');
+  const { EventBus } = await imp('server/events.js');
+  const { TurnManager } = await imp('delegate/turn-manager.js');
+  const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+
+  const dataDir = mkdtempSync(join(tmpdir(), 'juscite-probe-rig-'));
+  const store = openStore(dataDir);
+  const bus = new EventBus(store);
+
+  /** Fake kernel client: records prompt_async calls; lets the test push raw kernel events. */
+  const calls = { promptAsync: [], aborts: [], sessionCreates: 0 };
+  let handler = null;
+  let promptBehavior = null; // (n, sessionId, text) => Promise<void>
+  const fakeClient = {
+    ensurePump: async () => {},
+    onEvent: (h) => { handler = h; return () => { handler = null; }; },
+    sessionCreate: async () => { calls.sessionCreates += 1; return `ses_${calls.sessionCreates}`; },
+    sessionPromptAsync: async (sessionId, text, tools) => {
+      const rec = { sessionId, text, tools, ok: true, at: Date.now() };
+      calls.promptAsync.push(rec);
+      const n = calls.promptAsync.length;
+      try {
+        if (promptBehavior) await promptBehavior(n, sessionId, text);
+      } catch (e) {
+        rec.ok = false;
+        throw e;
+      }
+    },
+    sessionAbort: async (id) => { calls.aborts.push(id); },
+    toolIds: async () => ['bash', 'edit', 'write', 'read', 'grep', 'webfetch', 'websearch', 'task', 'pkulaw-search', 'yuandian_search', 'qcc-legal-lookup'],
+    health: async () => ({ healthy: true }),
+    providers: async () => ({}),
+  };
+  const sidecar = sidecarOverride ?? { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }) };
+  const client = clientOverride ?? fakeClient;
+
+  const delegate = new OpenCodeDelegate(sidecar, client, {}, store);
+  const turns = new TurnManager(store, bus, delegate);
+
+  const pushEvent = (type, properties) => handler?.({ type, properties });
+  const thread = store.createThread({ id: 'thread_rig', title: 'rig', status: 'idle', mode: 'agent' });
+  const events = (threadId = thread.id) => store.eventsSince(threadId, 0).map((e) => ({ seq: e.seq, kind: e.kind, turnId: e.turnId, itemId: e.itemId, ...(e.item ? { itemText: e.item.text } : {}), ...(e.message !== undefined ? { message: e.message } : {}) }));
+  const itemsOf = (turnId) => store.listItemsOfTurn(turnId).map((i) => ({ id: i.id, kind: i.kind, status: i.status, text: i.text ?? '' }));
+  const done = () => { try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle stays open for process life; temp dir is disposable */ } };
+  return { store, bus, turns, delegate, client, calls, pushEvent, thread, events, itemsOf, done, setPromptBehavior: (fn) => { promptBehavior = fn; } };
+}
+
+// ---------------------------------------------------------------------------
+// B. spawned runtime (stub delegate unless overridden)
+// ---------------------------------------------------------------------------
+export function spawnRt({ port, dataDir, token = 'probe-token-123', host = '127.0.0.1', extraEnv = {}, model } = {}) {
+  const dir = dataDir ?? mkdtempSync(join(tmpdir(), 'juscite-probe-rt-'));
+  const argv = [ENTRY, '--host', host, '--port', String(port), '--data-dir', dir];
+  if (model) argv.push('--model', model);
+  const child = spawn(process.execPath, argv, {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: token, JUSCITE_DELEGATE: 'stub', ...extraEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const rt = { child, dataDir: dir, base: `http://${host}:${port}`, token, stdout: '', stderr: '', readyLine: null, dead: false };
+  child.stdout.on('data', (d) => {
+    rt.stdout += String(d);
+    for (const line of String(d).split('\n')) {
+      if (line.startsWith('JUSCITE_READY ')) rt.readyLine = line.slice('JUSCITE_READY '.length).trim();
+    }
+  });
+  child.stderr.on('data', (d) => (rt.stderr += String(d)));
+  child.on('exit', () => (rt.dead = true));
+  return rt;
+}
+
+export async function waitReady(rt, ms = 12000) {
+  const t0 = Date.now();
+  while (!rt.readyLine && !rt.dead && Date.now() - t0 < ms) await sleep(150);
+  return rt.readyLine;
+}
+
+export async function req(rt, path, { method = 'GET', token = true, body, headers = {}, raw } = {}) {
+  const h = { ...headers };
+  if (token) h.authorization = `Bearer ${rt.token}`;
+  if (body !== undefined && !raw) {
+    h['content-type'] = h['content-type'] ?? 'application/json';
+    body = JSON.stringify(body);
+  }
+  const res = await fetch(rt.base + path, { method, headers: h, body, signal: AbortSignal.timeout(20000) });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* keep text */ }
+  return { status: res.status, text, json };
+}
+
+/** Dedicated-loop SSE collector (NEVER race reader.read against a timeout - that
+ *  loses in-flight chunks; probe-health documents the same lesson). */
+export async function openSse(rt, threadId, { sinceSeq = 0, lastEventId, hostBase } = {}) {
+  const ctrl = new AbortController();
+  const base = hostBase ?? rt.base;
+  const qs = sinceSeq !== undefined ? `?since_seq=${sinceSeq}` : '';
+  const res = await fetch(`${base}/v1/threads/${threadId}/events${qs}`, {
+    headers: { ...(rt.token ? { authorization: `Bearer ${rt.token}` } : {}), ...(lastEventId !== undefined ? { 'last-event-id': String(lastEventId) } : {}) },
+    signal: ctrl.signal,
+  });
+  const state = { status: res.status, text: '', closed: false, error: null, abort: () => ctrl.abort() };
+  if (res.status !== 200) {
+    state.closed = true;
+    ctrl.abort();
+    state.text = await res.text().catch(() => '');
+    return state;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) { state.closed = true; return; }
+        state.text += dec.decode(value, { stream: true });
+      }
+    } catch (err) {
+      if (!ctrl.signal.aborted) state.error = String(err);
+      state.closed = true;
+    }
+  })();
+  return state;
+}
+
+/** Parse complete SSE frames (id/event/data triplets) out of accumulated text. */
+export function parseFrames(state) {
+  const out = [];
+  for (const block of (state.text ?? '').split('\n\n')) {
+    const id = /^id: (.+)$/m.exec(block);
+    const ev = /^event: (.+)$/m.exec(block);
+    const dm = /^data: (.+)$/m.exec(block);
+    if (id && ev && dm) {
+      let data = null;
+      try { data = JSON.parse(dm[1]); } catch { /* keep null */ }
+      out.push({ seq: Number(id[1]), kind: ev[1], data });
+    }
+  }
+  return out;
+}
+
+/** Collect SSE frames until `until(frames)` or deadline; aborts the stream. */
+export async function collectSse(rt, threadId, { sinceSeq = 0, lastEventId } = {}, until, timeoutMs = 15000) {
+  const state = await openSse(rt, threadId, { sinceSeq, lastEventId });
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs && !state.closed && !until(parseFrames(state))) await sleep(120);
+  state.abort();
+  return parseFrames(state);
+}
+
+export function cleanupRt(rt) {
+  try { rt.child.kill('SIGKILL'); } catch { /* already gone */ }
+  try { if (rt.dataDir?.includes(tmpdir())) rmSync(rt.dataDir, { recursive: true, force: true }); } catch { /* wal lock; disposable */ }
+}
+
+// check/fail helpers: assertions MUST bind to exit code
+export function makeChecks() {
+  const results = [];
+  const check = (id, desc, ok, detail) => {
+    results.push({ id, ok });
+    console.log(`${ok ? 'PASS' : 'FAIL'} [${id}] ${desc}${detail !== undefined ? ` :: ${detail}` : ''}`);
+    return ok;
+  };
+  const finish = (label) => {
+    const failed = results.filter((r) => !r.ok);
+    console.log(failed.length === 0 ? `\n${label}: ALL PASS (${results.length} checks)` : `\n${label}: ${failed.length} FAILED of ${results.length}`);
+    return failed.length === 0 ? 0 : 1;
+  };
+  return { check, finish, results };
+}
+
+/**
+ * Fake opencode kernel for sidecar-level probes (zero quota): a node script
+ * copied to <dataDir>/opencode-runtime/config/serve so the sidecar's
+ * `node serve --port N` spawn (cwd=that dir) resolves it as the main module
+ * (proven by rep-redact-leak, bug-hunt 01 路). Behaviour (mode):
+ *   healthy  - /global/health -> {healthy:true}; POST* -> {data:{id:"ses_fake_N"}};
+ *              GET /event -> open SSE stream. Writes dump.json {pid,port,env}
+ *              (JUSCITE_PROVIDER_API_KEY etc) next to itself.
+ *   sick     - /global/health -> {healthy:false}; writes stderr markers once; stays up.
+ */
+export const FAKE_KERNEL_SRC = String.raw`
+const fs = require('node:fs');
+const path = require('node:path');
+const mode = process.env.JUSCITE_FAKE_KERNEL_MODE || 'healthy';
+const port = Number(process.argv[process.argv.indexOf('--port') + 1] ?? 0);
+const dir = process.cwd();
+try {
+  fs.writeFileSync(path.join(dir, 'dump.json'), JSON.stringify({
+    pid: process.pid, port, mode,
+    env: {
+      JUSCITE_PROVIDER_API_KEY: process.env.JUSCITE_PROVIDER_API_KEY,
+      OPENCODE_CONFIG: process.env.OPENCODE_CONFIG,
+    },
+  }));
+} catch {}
+if (mode === 'sick' || mode === 'stderr-once') {
+  process.stderr.write((process.env.JUSCITE_FAKE_KERNEL_MARKERS || '') + '\n');
+}
+if (port) {
+  require('node:http').createServer((req, res) => {
+    if (req.url === '/global/health') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(mode === 'sick' ? '{"healthy":false,"version":"fake"}' : '{"healthy":true,"version":"fake"}');
+      return;
+    }
+    if (req.method === 'POST') {
+      let body = ''; res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"data":{"id":"ses_fake_1"}}');
+      return;
+    }
+    if (req.url.includes('/event')) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(': keepalive\n\n');
+      return; // stream stays open
+    }
+    res.writeHead(404); res.end('{}');
+  }).listen(port, '127.0.0.1');
+}
+setInterval(() => {}, 30000); // stay alive until killed
+`;
+
+/** Pre-seed the fake kernel where the sidecar will spawn it. Returns dump path. */
+export function seedFakeKernel(dataDir) {
+  const cfgDir = join(dataDir, 'opencode-runtime', 'config');
+  mkdirSync(cfgDir, { recursive: true });
+  writeFileSync(join(cfgDir, 'serve'), FAKE_KERNEL_SRC, 'utf8');
+  return { cfgDir, dumpPath: join(cfgDir, 'dump.json') };
+}
+
+const requireRuntime = createRequire(join(REPO_ROOT, 'runtime', 'package.json'));
+export const Database = requireRuntime('better-sqlite3');
