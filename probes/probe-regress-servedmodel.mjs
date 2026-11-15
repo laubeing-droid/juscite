@@ -2,9 +2,9 @@
 /**
  * probe-regress-servedmodel - servedModel 钳制（建/单查/turn 三处；防复发回归，必须跑绿）。
  *
- * 修复档案（improvement-log 2026-11-15「界面模型显示不实」）：
- *   thread 创建/单查/turn 三处钳制到 servedModel；壳预设 id（glm-4.5/glm-4-air）
- *   不再直写库回显。列表面不钳制是已知未修缺陷 BH-15（probe-bug-bh15），不在本探针断言面。
+ * 修复档案（improvement-log 2026-11-15「界面模型显示不实」+ FIX-15）：
+ *   thread 创建/单查/turn/列表四处钳制到 servedModel；壳预设 id（glm-4.5/glm-4-air）
+ *   不再直写库回显。列表面钳制即 BH-15/FIX-15（守卫主探针 probe-bug-bh15）。
  */
 import { join } from 'node:path';
 import { spawnRt, waitReady, req, cleanupRt, Database, makeChecks } from './rig.mjs';
@@ -29,6 +29,11 @@ try {
   const detail = await req(rt, `/v1/threads/${created.json.id}`);
   check('sm-2', '单查：存量遗留 model 值被 servedModel 覆盖回显',
     detail.status === 200 && detail.json.model === 'glm-5.3-flash', `model=${detail.json.model}`);
+
+  const list = await req(rt, '/v1/threads?limit=10');
+  const listModel = (list.json.threads ?? []).find((t) => t.id === created.json.id)?.model;
+  check('sm-2b', '列表：存量遗留 model 值同被 servedModel 覆盖回显（BH-15/FIX-15，两面一致）',
+    list.status === 200 && listModel === 'glm-5.3-flash', `model=${listModel}`);
 
   const info = await req(rt, '/v1/runtime/info');
   check('sm-3', 'runtime info 的 config.model 镜像字段原样保留（钳制不动它）',

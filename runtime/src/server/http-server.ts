@@ -84,7 +84,16 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
       sendJson(res, 401, { code: 'unauthorized', message: 'bearer token required' });
       return;
     }
-    handleSse(ctx, req, res, decodeURIComponent(sseMatch[1]!), url.searchParams);
+    // BH-17/FIX-16: bad percent-encoding in the thread id is a caller error -
+    // answer 404 (no such thread), never a 500 "URI malformed"
+    let threadId: string;
+    try {
+      threadId = decodeURIComponent(sseMatch[1]!);
+    } catch {
+      sendJson(res, 404, { code: 'not_found', message: `thread ${sseMatch[1]} not found` });
+      return;
+    }
+    handleSse(ctx, req, res, threadId, url.searchParams);
     return;
   }
 
@@ -205,7 +214,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
 
   router.get('/v1/threads', (_req, m) => {
     const limit = Number(m.query.get('limit') ?? 100);
-    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100).map(toContractThread) };
+    // same clamp as the detail endpoint: legacy rows carry pre-pin preset ids,
+    // the list face must agree with GET /v1/threads/:id (BH-15/FIX-15)
+    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100).map((t) => ({ ...toContractThread(t), model: ctx.servedModel })) };
   });
 
   router.post('/v1/threads', (_req, _m, body: any) => {
@@ -268,8 +279,12 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
 
   router.post('/v1/threads/:id/turns', (_req, m, body: any) => {
     // attachments upload is a named stub (decision #9) - never silently drop
-    // submitted content: fail the request instead of losing it
-    if (Array.isArray(body?.attachments) && body.attachments.length > 0) {
+    // submitted content: fail the request instead of losing it. BH-21/FIX-20:
+    // intercept `attachmentIds` (the renderer's real field name, AppShell:4783)
+    // alongside the legacy `attachments` alias.
+    const attachmentIds = Array.isArray(body?.attachmentIds) ? body.attachmentIds : [];
+    const attachments = Array.isArray(body?.attachments) ? body.attachments : [];
+    if (attachmentIds.length > 0 || attachments.length > 0) {
       throw {
         code: 'not_implemented',
         message: 'turn attachments: the attachments endpoints are not in this build (named stub, spec §2/decision #9)',
@@ -346,6 +361,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.delete('/v1/threads/:id/goal', stub501('thread goal'));
   router.get('/v1/threads/:id/todos', stub501('thread todos'));
   router.post('/v1/threads/:id/todos', stub501('thread todos'));
+  router.delete('/v1/threads/:id/todos', stub501('thread todos'));
   router.post('/v1/threads/:id/compact', stub501('thread compact'));
   router.post('/v1/approvals/:id', stub501('approvals'));
   router.post('/v1/user-inputs/:id', stub501('user-inputs'));
@@ -354,6 +370,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/attachments', stub501('attachments list'));
   router.post('/v1/attachments', stub501('attachments upload'));
   router.post('/v1/attachments/from-file', stub501('attachments from-file'));
+  // BH-18/FIX-17: static diagnostics route must register BEFORE /v1/attachments/:id
+  // (first registered match wins) or the :id param swallows it with the wrong message
+  router.get('/v1/attachments/diagnostics', stub501('attachment diagnostics'));
   router.get('/v1/attachments/:id', stub501('attachment meta'));
   router.get('/v1/attachments/:id/content', stub501('attachment content'));
   router.get('/v1/attachments/:id/diagnostics', stub501('attachment diagnostics'));
@@ -364,8 +383,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.delete('/v1/memory/:id', stub501('memory delete'));
   router.get('/v1/knowledge/:action', stub501('knowledge'));
   router.post('/v1/knowledge/:action', stub501('knowledge'));
+  router.delete('/v1/knowledge/:action', stub501('knowledge'));
   router.get('/v1/knowledge/:action/:sub', stub501('knowledge'));
   router.post('/v1/knowledge/:action/:sub', stub501('knowledge'));
+  router.delete('/v1/knowledge/:action/:sub', stub501('knowledge'));
   router.get('/v1/skills', stub501('skills list'));
   router.post('/v1/skills/refresh', stub501('skills refresh'));
   router.post('/v1/skills/install', stub501('skills install'));
@@ -374,6 +395,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/workspace/status', stub501('workspace status'));
   router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.post('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
+  router.delete('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.get('/data-compliance/:action', stub501('data-compliance (spec §2 P2)'));
   router.post('/data-compliance/:action', stub501('data-compliance (spec §2 P2)'));
   router.get('/data-compliance/:action/:sub', stub501('data-compliance (spec §2 P2)'));

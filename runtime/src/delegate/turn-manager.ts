@@ -79,12 +79,16 @@ export class TurnManager {
     let eventCount = 0;
     let lastActivity = Date.now();
     let guard: 'silence' | 'hardcap' | 'eventstorm' | undefined;
+    let guardErr: (Error & { guardrail: NonNullable<typeof guard> }) | undefined;
     const trip = (reason: NonNullable<typeof guard>) => {
       if (guard) return;
       guard = reason;
+      // BH-20/FIX-19: record the failure synchronously in the emit-count path -
+      // see the race-site note below for why the queued rejection alone loses.
+      guardErr = Object.assign(new Error(`turn guardrail: ${reason}`), { guardrail: reason });
       ac.abort();
       void this.delegate.abort(turn);
-      tripGuard.rejectWith(reason);
+      tripGuard.rejectWith(guardErr);
     };
     const emit = (kind: any, fields: Record<string, unknown>, itemId?: string) => {
       // BH-03/FIX-03 + BH-07/FIX-07 shared exit: after an interrupt (or a
@@ -129,8 +133,8 @@ export class TurnManager {
         rejectGuard = reject;
       });
       guardFailure.catch(() => {}); // racing a losing rejection would surface as unhandled
-      const rejectWith = (reason: NonNullable<typeof guard>) => {
-        rejectGuard?.(Object.assign(new Error(`turn guardrail: ${reason}`), { guardrail: reason }));
+      const rejectWith = (err: Error) => {
+        rejectGuard?.(err);
       };
       return { guardFailure, rejectWith };
     })();
@@ -150,6 +154,13 @@ export class TurnManager {
       });
       run.catch(() => {}); // the race may already be lost to a guardrail - keep the loser handled
       await Promise.race([run, tripGuard.guardFailure]);
+      // BH-20/FIX-19: a delegate that emits past EVENT_CAP in its synchronous
+      // segment settles both race entries before Promise.race even attaches
+      // handlers - race() then settles with run (array slot 0) and drops the
+      // queued guardrail rejection, so the turn would land 'completed'. A
+      // guardrail that tripped must win regardless of microtask ordering:
+      // consult the synchronously-set flag, don't wait for the rejection.
+      if (guardErr) throw guardErr;
       this.finishTurn(turn.id, 'completed');
     } catch (err: any) {
       if (err?.guardrail) {

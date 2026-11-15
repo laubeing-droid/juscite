@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh16 — confirmed 未修缺陷复现（台账 BH-16，低）。
+ * probe-bug-bh16 — 回归守卫（台账 BH-16，低；FIX-16 已修，2026-11-15 翻转）。
  *
- * 缺陷：畸形 JSON / 超 64MB body → 500 internal_error（SPEC §2 错误纪律应为
+ * 原缺陷：畸形 JSON / 超 64MB body → 500 internal_error（SPEC §2 错误纪律应为
  * 400 validation_error）；500 污染"内部错误"信号并改变壳代理重试语义。
- * runtime/src/server/router.ts:55-65 + http-server.ts:111-122。
+ * runtime/src/server/router.ts（readJsonBody）+ http-server.ts（catch 面）。
  *
- * 本探针：spawn → POST 畸形 JSON 与超限 body → 断言两形态均落 500
- * internal_error（且服务不死）。复现 → BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：映射 400 validation_error。
+ * 修复：readJsonBody 的 SyntaxError 与 body-too-large 抛错带 code:
+ * 'validation_error' → catch 面映射 400。
+ *
+ * 本探针（回归守卫）：spawn → POST 畸形 JSON 与超限 body → 断言两形态均落
+ * 400 validation_error（非 500）且服务不死。任一回退 → FAIL + exit 1。
  */
 import { spawnRt, waitReady, req, cleanupRt } from './rig.mjs';
 
@@ -34,14 +36,14 @@ try {
   const alive = await req(rt, '/health', { token: false });
   console.log(`aliveAfterOversized: ${alive.status}`);
 
-  const repro = malformed.status === 500 && malformed.json?.code === 'internal_error' &&
-    oversized.status === 500 && oversized.json?.code === 'internal_error' && alive.status === 200;
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-16]: 畸形/超限请求体落 500 internal_error（应为 400 validation_error）');
+  const ok = malformed.status === 400 && malformed.json?.code === 'validation_error' &&
+    oversized.status === 400 && oversized.json?.code === 'validation_error' && alive.status === 200;
+  if (ok) {
+    console.log('PASS [BH-16 回归守卫]: 畸形/超限请求体 → 400 validation_error（非 500），服务存活');
   } else {
-    console.log('NOT-REPRODUCED [BH-16]: 已映射 400 validation_error（可能已修复——请把断言翻转为回归守卫）');
+    console.log('FAIL [BH-16 回归守卫]: 错误档位回退（应 400 validation_error + 服务存活）');
   }
-  process.exitCode = repro ? 0 : 2;
+  process.exitCode = ok ? 0 : 1;
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
