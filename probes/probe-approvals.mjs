@@ -8,7 +8,8 @@
  *  - user-inputs endpoints REAL too (B2/A7 landed 2026-11-15 - unknown id
  *    answers 404; the full questions chain lives in
  *    probes/probe-b2-a7-questions.mjs);
- *  - capabilities honesty (memory/knowledge/attachments/skills/mcp unavailable);
+ *  - capabilities honesty (memory/knowledge/attachments/mcp unavailable;
+ *    skills flipped to the REAL available face 2026-11-16, D2/ROADMAP B4);
  *  - the checklist A6 row still NAMES the whitelist mode (SPEC §6 口径: the
  *    whitelist stays as the "approval not configured" fallback).
  * The full allow/deny/timeout chain lives in probe-b2-a6-approval.mjs.
@@ -96,14 +97,23 @@ if (uiUnknown.status !== 404 || uiUnknown.body?.code !== 'not_found') {
   fail(`user-inputs endpoint should answer 404 not_found for unknown id: ${JSON.stringify(uiUnknown)}`);
 }
 
-// capabilities must not advertise the unimplemented features as available
+// capabilities must not advertise the unimplemented features as available.
+// D2 flip (ROADMAP B4, 2026-11-16): skills graduated to the REAL face - it now
+// reports the original skillsCapabilityState shape (available when the
+// resources/skills tree is discovered; guarded by probes/probe-b4-d2-skills.mjs)
+// and moved out of the unavailable loop below.
 const info = await jfetch('/v1/runtime/info');
 if (info.status !== 200) fail(`runtime info failed: ${JSON.stringify(info)}`);
-for (const key of ['memory', 'knowledge', 'attachments', 'skills', 'mcp']) {
+for (const key of ['memory', 'knowledge', 'attachments', 'mcp']) {
   const cap = info.body?.capabilities?.[key];
   if (!cap || cap.status !== 'unavailable' || cap.enabled !== false) {
     fail(`capabilities.${key} should honestly report {status:'unavailable',enabled:false}, got ${JSON.stringify(cap)}`);
   }
+}
+const skillsCap = info.body?.capabilities?.skills;
+if (!skillsCap || skillsCap.status !== 'available' || skillsCap.enabled !== true || skillsCap.available !== true
+  || !(skillsCap.configuredRoots >= 1) || !(skillsCap.discoveredSkills >= 91)) {
+  fail(`capabilities.skills should report the real D2 face {status:'available',configuredRoots,discoveredSkills>=91}, got ${JSON.stringify(skillsCap)}`);
 }
 if (info.body?.capabilities?.chat?.status !== 'available') fail('capabilities.chat should stay available');
 if (info.body?.approvalPolicy !== 'auto') {

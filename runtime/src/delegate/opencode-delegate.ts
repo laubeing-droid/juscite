@@ -59,6 +59,14 @@ interface LiveTurn {
    *  turn - a step>0 exchange re-uploads them to the kernel (original counts
    *  the turn's tool_result items, agent-loop.js:1835-1845) */
   toolResultsDone: Set<string>;
+  /** B3-5/B5⑥ (2026-11-16): the text the kernel actually received for the
+   * INITIAL exchange - input.prompt, or the research-advisory-augmented
+   * kernelPrompt. The echo seed guard must compare against THIS, not the raw
+   * input: the kernel seeds the assistant text part with the message text it
+   * received, so a guard against the unaugmented prompt fails on research
+   * turns and the whole advisory block ships as the assistant reply. Steer
+   * exchanges send their own text and stay outside this guard (unchanged). */
+  seedPrompt: string;
 }
 
 /** Original pipeline stage labels (agent-loop.js:126-140) - stable, shared
@@ -169,10 +177,19 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // computed before the live entry exists, so any fireSteer (late-duplicate
     // session.idle included) always finds a ready map on the LiveTurn
     const restrictedTools = await this.restrictedTools();
+    // B5 ⑥: research-workflow prompts carry the legal-research advisory
+    // (plan guidance + required report sections) as a system-style block on
+    // the kernel prompt; the user-visible prompt item keeps the original.
+    // Computed BEFORE the live entry: the echo seed guard compares against
+    // this kernel-facing text (see LiveTurn.seedPrompt).
+    const kernelPrompt = isLegalResearchWorkflowPrompt(input.prompt)
+      ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+      : input.prompt;
     const live: LiveTurn = {
       input,
       sessionId,
       restrictedTools,
+      seedPrompt: kernelPrompt,
       off: () => {},
       settle: () => {},
       resolve: () => {},
@@ -249,14 +266,8 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // post_send fires only on actual acceptance (an aborted race must not
       // record a send that never happened; the TurnManager emit guard drops
       // late frames anyway once the signal is aborted)
-      // B5 ⑥: research-workflow prompts carry the legal-research advisory
-      // (plan guidance + required report sections) as a system-style block on
-      // the kernel prompt; the user-visible prompt item keeps the original.
-      const kernelPrompt = isLegalResearchWorkflowPrompt(input.prompt)
-        ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-        : input.prompt;
       const fired = this.client
-        .sessionPromptAsync(sessionId, kernelPrompt, live.restrictedTools)
+        .sessionPromptAsync(sessionId, live.seedPrompt, live.restrictedTools)
         .then(() => this.stage(live, 'post_send'));
       await Promise.race([fired, abortSettle]);
       await Promise.race([settled, abortSettle]);
@@ -425,10 +436,13 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
           let item = live.textParts.get(partId);
           let created = false;
           if (item === undefined) {
-            // the kernel seeds the assistant text part with the user prompt on
-            // creation (observed live: echo shows the user their own text as
-            // the reply). Exact-match guard - no fuzzy matching (owner ruling
-            // style: fixed kernel constants only).
+            // the kernel seeds the assistant text part with the message text it
+            // RECEIVED on creation (observed live: echo shows the user their
+            // own text as the reply). Exact-match guard against live.seedPrompt
+            // - the kernel-facing initial prompt - so a research-advisory
+            // augmented send (B3-5/B5⑥) still guards (the seed is the augmented
+            // kernelPrompt, not the raw user prompt). No fuzzy matching (owner
+            // ruling style: fixed kernel constants only).
             const seed = String(part.text ?? '');
             item = {
               id: `item_${randomUUID()}`,
@@ -438,7 +452,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
               status: finished ? 'completed' : 'running',
               createdAt: nowIso(),
               kind: 'assistant_text',
-              text: seed === input.prompt ? '' : seed,
+              text: seed === live.seedPrompt ? '' : seed,
               ...(finished ? { finishedAt: nowIso() } : {}),
             };
             live.textParts.set(partId, item);

@@ -37,7 +37,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { boundToolPayloadText } from './output-guard.js';
 import { resolveUnderRoot } from '../server/path-guard.js';
-import { SkillCatalog } from './skill-catalog.js';
+import { sharedSkillCatalog } from './skill-catalog.js';
 import { RUNTIME_URL, runtimeFetch, runtimeUserInputAsk } from './runtime-face.js';
 import { documentSkillExecute } from './document-skill.js';
 import { requestDocumentPreferences } from './document-preferences.js';
@@ -360,7 +360,11 @@ async function createPlan(args: Record<string, unknown>, ctx: { threadId: string
 // Output shapes follow the audit §B1 per-tool table field by field.
 // ---------------------------------------------------------------------------
 
-const skillCatalog = new SkillCatalog();
+// D2 same-source contract (ROADMAP B4): the HTTP /v1/skills face and THIS
+// tool quartet go through ONE shared accessor - same roots resolution, same
+// discovery, same validation errors (server/skills.ts shares the instance in
+// the runtime process; across processes both sides resolve the same config).
+const skillCatalog = sharedSkillCatalog();
 
 /** search_skills: concise candidates only; the model reads one with load_skill. */
 async function searchSkills(args: Record<string, unknown>): Promise<Record<string, unknown>> {

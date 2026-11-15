@@ -7,6 +7,12 @@
  *   ② text/reasoning 条目按 partID 隔离（Map<partId, item>），回显 part 与助手 part 各自独立
  * 进程内：真编译 OpenCodeDelegate + 假内核客户端，推原始内核事件序列断言。
  * （关联未修缺陷 BH-23：后续帧不看 role——本探针只锁已修的首帧守卫与隔离面。）
+ *
+ * B3-5/B5⑥（2026-11-16，复核坐实新缺陷已修）：调研增广档——命中「多源调研」
+ * 模式的 prompt 被追加 <legal_research_advisory> 后发内核，内核按实测行为用
+ * 它收到的消息文本（=增广后 kernelPrompt）种子助手 text part；守卫若仍比对
+ * 原始 prompt 必失配，整段增广文本作为助手回复进 delta 并落库。守卫现比对
+ * LiveTurn.seedPrompt（内核实收文本）——本档锁该面。
  */
 import { makeRig, sleep, makeChecks } from './rig.mjs';
 
@@ -57,5 +63,48 @@ try {
   check('case', '探针执行完整', false, String(err).slice(0, 300));
 } finally {
   rig.done();
+}
+
+// ===========================================================================
+// 调研增广档（B3-5/B5⑥）：kernelPrompt = 原文 + advisory；内核用增广文本种子
+// 助手 part → 守卫必须比对内核实收文本（LiveTurn.seedPrompt）
+// ===========================================================================
+{
+  const rig2 = await makeRig();
+  try {
+    const PROMPT_R = '请对以下法律问题进行多源调研：民间借贷利率上限';
+    const started = rig2.turns.startTurn(rig2.thread.id, { prompt: PROMPT_R });
+    await sleep(150);
+
+    // kernel received the AUGMENTED prompt (user text + advisory block)
+    const sent = rig2.calls.promptAsync[0]?.text ?? '';
+    const augOk = sent.startsWith(PROMPT_R) && sent.includes('<legal_research_advisory>') && sent.length > PROMPT_R.length;
+    check('aug-1', '调研 prompt 增广在位：内核收到 原文+<legal_research_advisory>（B3-5 注入面不回退）',
+      augOk, `len=${sent.length} hasAdvisory=${sent.includes('<legal_research_advisory>')}`);
+
+    // kernel seeds the assistant text part with the AUGMENTED text (field behavior)
+    rig2.pushEvent('message.part.updated', { part: { id: 'pra', type: 'text', text: sent } });
+    await sleep(60);
+    const deltas = rig2.events().filter((e) => e.kind === 'assistant_text_delta');
+    check('aug-2', '增广 seed 守卫：创建帧比对内核实收文本 → delta 置空（不再整段进助手回复）',
+      deltas.length === 1 && deltas[0].itemText === '', `text=${JSON.stringify(deltas[0]?.itemText).slice(0, 120)}`);
+
+    // real reply streams on the same part; finish frame carries the reply text
+    rig2.pushEvent('message.part.updated', { part: { id: 'pra', type: 'text', text: '调研回复正文', time: { end: 1 } } });
+    rig2.pushEvent('message.updated', { info: { id: 'm1', role: 'assistant', finish: 'stop' } });
+    rig2.pushEvent('session.idle', {});
+    await sleep(250);
+
+    const items = rig2.itemsOf(started.turnId).filter((i) => i.kind === 'assistant_text');
+    check('aug-3', '增广 seed 不落库：assistant_text item 只含真回复，advisory 全文不在案',
+      items.length === 1 && items[0].text === '调研回复正文' && !JSON.stringify(items).includes('legal_research_advisory'),
+      JSON.stringify(items.map((i) => i.text)).slice(0, 160));
+    const row2 = rig2.store.getTurn(started.turnId);
+    check('aug-4', '增广轮 turn 正常收敛 completed', row2.status === 'completed', `status=${row2.status}`);
+  } catch (err) {
+    check('aug-case', '调研增广档执行完整', false, String(err).slice(0, 300));
+  } finally {
+    rig2.done();
+  }
 }
 process.exit(finish('probe-regress-part-echo'));
