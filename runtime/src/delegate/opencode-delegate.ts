@@ -377,7 +377,10 @@ export class OpenCodeDelegate implements TurnDelegate {
             live.toolItems.set(partId, tracked);
             input.createItem(callItem);
             input.emit('item_created', { item: callItem }, callItem.id);
-            input.emit('tool_call_started', { toolName, callId: partId }, callItem.id);
+            // FIX-22: carry the full item contract object (original ItemEvent,
+            // contracts/events.js:72-80, requires item: TurnItem; renderer
+            // drops the whole frame when event.item is absent - AppShell:4483)
+            input.emit('tool_call_started', { toolName, callId: partId, item: callItem }, callItem.id);
           } else if (String(state.status ?? '') !== tracked.lastStatus) {
             // tool_call item mutates in place (pending -> running -> ...) -
             // item_updated is the contract channel for that (P0 kind set)
@@ -402,7 +405,10 @@ export class OpenCodeDelegate implements TurnDelegate {
             };
             input.createItem(resultItem);
             input.emit('item_created', { item: resultItem }, resultItem.id);
-            input.emit('tool_call_finished', { toolName, callId: partId }, tracked.callItemId);
+            // FIX-22: carry the full item on finish too - the original reducer
+            // upserts tool frames by event.item (runtime-event-reducer.js:46-49,
+            // 'replace'); the result item is the final state (output/isError)
+            input.emit('tool_call_finished', { toolName, callId: partId, item: resultItem }, tracked.callItemId);
           }
         }
         break;

@@ -41,8 +41,16 @@ export class Router {
       for (let i = 0; i < r.segments.length; i++) {
         const seg = r.segments[i]!;
         const actual = parts[i]!;
-        if (seg.startsWith(':')) params[seg.slice(1)] = decodeURIComponent(actual);
-        else if (seg !== actual) { ok = false; break; }
+        if (seg.startsWith(':')) {
+          // BH-17/FIX-16: bad percent-encoding is a caller error - treat the
+          // route as unmatched (caller sees 404), never a 500 "URI malformed"
+          try {
+            params[seg.slice(1)] = decodeURIComponent(actual);
+          } catch {
+            ok = false;
+            break;
+          }
+        } else if (seg !== actual) { ok = false; break; }
       }
       if (!ok) continue;
       pathMatched = true;
@@ -57,9 +65,15 @@ export async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024 * 
   let size = 0;
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > maxBytes) throw new Error('body too large');
+    // BH-16/FIX-16: oversized/malformed bodies are caller errors - 400
+    // validation_error (SPEC §2), never 500 internal_error
+    if (size > maxBytes) throw Object.assign(new Error('body too large'), { code: 'validation_error' });
     chunks.push(c as Buffer);
   }
   if (chunks.length === 0) return undefined;
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch (err: any) {
+    throw Object.assign(err, { code: 'validation_error' });
+  }
 }

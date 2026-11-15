@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh21 — confirmed 未修缺陷复现（台账 BH-21，低）。
+ * probe-bug-bh21 — 回归守卫（原复现探针已翻转；台账 BH-21，低；FIX-20）。
  *
- * 缺陷：POST turns 静默吞 attachmentIds —— 只拦 `attachments` 非空 501，渲染端
+ * 原缺陷：POST turns 静默吞 attachmentIds —— 只拦 `attachments` 非空 501，渲染端
  * 实际字段名是 `attachmentIds`（AppShell:4783-4784）→ 附件 id 被静默忽略
  * （附件能力一旦补齐即静默丢内容的暗口）。
- * runtime/src/server/http-server.ts:255-272。
+ * runtime/src/server/http-server.ts POST /v1/threads/:id/turns。
+ * 修复（FIX-20）：拦 `attachmentIds` 非空同发 501 not_implemented（对齐渲染端
+ * 真实字段名，与 decision #9 具名降级边界一致），`attachments` 旧别名拦截保留。
  *
- * 本探针：spawn → POST turns 带 attachmentIds → 200 照收（未 501、未入 turn）
- * + 对照 attachments 非空 → 501。复现 → BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：拦 attachmentIds 同发 501。
+ * 本探针（回归守卫语义，全绿 = 缺陷不在）：
+ *   (a) POST turns 带 attachmentIds:['x'] → 501 + code=not_implemented（不再静默 200）；
+ *   (b) 对照：旧字段名 attachments:[…] → 仍 501 not_implemented；
+ *   (c) 无附件正常 POST turns → 200（拦截不误伤 happy path）。
  */
-import { spawnRt, waitReady, req, sleep, cleanupRt } from './rig.mjs';
+import { spawnRt, waitReady, req, cleanupRt } from './rig.mjs';
 
 const PORT = 18940;
 const rt = spawnRt({ port: PORT });
@@ -23,24 +26,26 @@ try {
   const withIds = await req(rt, `/v1/threads/${th.json.id}/turns`, {
     method: 'POST', body: { prompt: 'see attachment', attachmentIds: ['att_probe_1'] },
   });
-  await sleep(600);
-  const turnDetail = withIds.status === 200 ? await req(rt, `/v1/threads/${th.json.id}/turns/${withIds.json.turnId}`) : null;
-  const attachmentItems = (turnDetail?.json?.items ?? []).filter((i) => /attach/i.test(i.kind ?? ''));
-
   const withLegacy = await req(rt, `/v1/threads/${th.json.id}/turns`, {
     method: 'POST', body: { prompt: 'x', attachments: [{ id: 'a1' }] },
   });
+  const plain = await req(rt, `/v1/threads/${th.json.id}/turns`, {
+    method: 'POST', body: { prompt: 'no attachments here' },
+  });
 
-  console.log(`attachmentIds:['att_probe_1'] -> ${withIds.status} (turn ${withIds.json?.turnId ? 'accepted' : 'refused'}); attachment items persisted=${attachmentItems.length}`);
-  console.log(`attachments:[…] (对照, 现行拦截字段) -> ${withLegacy.status}/${withLegacy.json?.code}`);
+  console.log(`attachmentIds:['att_probe_1'] -> ${withIds.status}/${withIds.json?.code}`);
+  console.log(`attachments:[…] (对照, 旧字段名) -> ${withLegacy.status}/${withLegacy.json?.code}`);
+  console.log(`无附件正常发 turn -> ${plain.status} (turnId=${plain.json?.turnId ?? 'none'})`);
 
-  const repro = withIds.status === 200 && attachmentItems.length === 0 && withLegacy.status === 501;
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-21]: attachmentIds 被静默吞（200 照收、内容丢失无 501 拦截）——渲染端真实字段名不在拦截面');
+  const okIds = withIds.status === 501 && withIds.json?.code === 'not_implemented';
+  const okLegacy = withLegacy.status === 501 && withLegacy.json?.code === 'not_implemented';
+  const okPlain = plain.status === 200 && typeof plain.json?.turnId === 'string';
+  if (okIds && okLegacy && okPlain) {
+    console.log('PASS [BH-21 已修]：attachmentIds 非空同发 501 not_implemented；旧字段名拦截保留；无附件路径不受误伤');
   } else {
-    console.log('NOT-REPRODUCED [BH-21]: attachmentIds 已被 501 拦截（可能已修复——请把断言翻转为回归守卫）');
+    console.log('FAIL [BH-21 复发]：附件字段未被 501 拦截或 happy path 被误伤（见上行状态码）');
   }
-  process.exitCode = repro ? 0 : 2;
+  process.exitCode = okIds && okLegacy && okPlain ? 0 : 2;
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;

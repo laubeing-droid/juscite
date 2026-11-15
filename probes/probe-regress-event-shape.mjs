@@ -12,7 +12,7 @@
  *   - 线程 REST 响应 camelCase（createdAt 非 created_at）
  */
 import { join } from 'node:path';
-import { spawnRt, waitReady, req, cleanupRt, collectSse, Database, makeChecks } from './rig.mjs';
+import { spawnRt, waitReady, req, cleanupRt, collectSse, Database, makeChecks, makeRig, sleep } from './rig.mjs';
 
 const { check, finish } = makeChecks();
 const PORT = 18926;
@@ -102,6 +102,30 @@ try {
   db.close();
   check('db-1', 'events.created_at 库内整型毫秒（线材仍 ISO）',
     rows.length > 0 && rows.every((r) => Number.isInteger(r.created_at) && r.created_at > 1_600_000_000_000), `sample=${rows[0]?.created_at}`);
+
+  // --- tool_call_* frames carry the full item contract object (FIX-22) ---
+  // the spawned stub path never fires tools, so drive the REAL OpenCodeDelegate
+  // in-process (fake kernel) and push a tool part through message.part.updated
+  const rig = await makeRig();
+  try {
+    rig.turns.startTurn(rig.thread.id, { prompt: 'tool shape' });
+    await sleep(150);
+    rig.pushEvent('message.part.updated', { part: { id: 'tool1', type: 'tool', tool: 'pkulaw-search', state: { status: 'running', input: { q: 'x' } } } });
+    await sleep(60);
+    rig.pushEvent('message.part.updated', { part: { id: 'tool1', type: 'tool', tool: 'pkulaw-search', state: { status: 'completed', output: 'ok' } } });
+    rig.pushEvent('message.updated', { info: { id: 'm1', role: 'assistant', finish: 'stop' } });
+    rig.pushEvent('session.idle', {});
+    await sleep(250);
+    const full = rig.store.eventsSince(rig.thread.id, 0);
+    const tStart = full.find((e) => e.kind === 'tool_call_started');
+    const tFin = full.find((e) => e.kind === 'tool_call_finished');
+    check('tool-1', 'tool_call_started/finished 携带完整 item 合同对象（原版 ItemEvent 要求 item: TurnItem；无 item 渲染端整帧丢弃——FIX-22 死帧修复）',
+      Boolean(tStart?.item) && tStart.item.kind === 'tool_call' && tStart.item.callId === 'tool1' && tStart.item.toolName === 'pkulaw-search' && ISO.test(tStart.item.createdAt ?? '')
+        && Boolean(tFin?.item) && tFin.item.kind === 'tool_result' && tFin.item.callId === 'tool1' && tFin.item.output === 'ok' && tFin.item.isError === false,
+      `started.item=${tStart?.item ? 'ok(tool_call)' : 'MISSING'} finished.item=${tFin?.item ? 'ok(tool_result,output)' : 'MISSING'}`);
+  } finally {
+    rig.done();
+  }
 } catch (err) {
   check('case', '探针执行完整', false, String(err).slice(0, 300));
 } finally {
