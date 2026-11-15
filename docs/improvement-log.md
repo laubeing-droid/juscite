@@ -250,3 +250,20 @@
 11. 批量重放先探一行再 committed："先发 200 表头再逐行解析持久数据"的路径，第一行解析失败=零字节静默断流（02-素材5；BH-10）。
 12. 护栏要测"输的姿势"不止"赢的姿势"：Promise.race 型护栏覆盖"被护栏对象先完成"次序，尤其同步/异步混合的 delegate（03-素材4；BH-20）。
 13. 无背压 SSE=定时内存炸弹：res.write 返回值必须处理，零消费 socket 的实测数字（~1MB payload→+13MB RSS）应进验收门槛（03-素材5；BH-19）。
+
+---
+
+## 2026-11-15 [项目] 深挖修复批1-5 收口：FIX-01..FIX-22 全部已修（22 单/5 提交），复现探针同批翻转为回归守卫，记账轮独立复核全绿
+
+**施工（git log/diff 逐批取证）**：五提交覆盖 22 单——批1 `bbe3dc5`（FIX-01 IM 轮询契约 turns[]/latestSeq + FIX-12 items 收敛 + FIX-02 delta 增量语义）；批2 `f420d4b`（组A FIX-03/07 emit 守卫同出口 + 组B FIX-05/06/21 steer 面）；批3 `384437b`（组C FIX-08/09 sidecar 生命周期：护栏当刻收口 + client.reset() 接线）；批4 `47cd12f`（FIX-04 水位冲突自愈 / FIX-10 坏行容错 / FIX-11 usage 子对象 / FIX-13 脱敏增补 / FIX-14 pipeline.py import json）；批5 `9947d67`（FIX-15 列表面钳制 / FIX-16 畸形与编码 400 档 / FIX-17 三 DELETE 具名 501 / FIX-18 SSE 背压 / FIX-19 同步风暴熔断 / FIX-20 attachmentIds 501 / FIX-22 死帧补 item 选①携带方案）。
+
+**三条施工红线均守住**：①每个提交的 diff stat 同时含 runtime 修复与其 probe-bug-bhNN.mjs（git show --stat 五批逐批核验），bh01-22 文件头均已改注"回归守卫/已翻转"；FIX-02 红线的 probe-regress-event-shape delta 断言与修复同在批1 提交，part-echo 未动（预判"仍成立"实跑 6 checks 绿验证）。②FIX-13 复核输出"六形态全部 [redacted]"——B 组对照三形态保持，增补未回退既有覆盖。③FIX-14 的 pipeline.py 修复落在 gitignore 的 packaging/out 资源树（.gitignore:7，commit diff 不可见；文件实况 `import json` 在位 pipeline.py:16，bh14 探针对 app-dir+baseline 双份守卫），产物哈希基线重建留待 E-3 业主裁定（探针 NOTE 明示不校验哈希）。
+
+**记账轮独立复核（本日实跑，仓根 cwd，stub/假内核零额度，全绿）**：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK；回归 9 探针 ALL PASS 共 76 checks（event-shape 11→13 含 FIX-22 tool-1 新档、servedmodel 6→7 含 FIX-15 列表档）；翻转后 probe-bug-bh01..bh22 全部 exit 0（回归守卫口径）；压测 3 全绿（concurrency 7 / faultinjection 9 / longsession 6 checks，静默护栏真值 trip=150,919ms 复验在档）；FIX-10/FIX-18 验收点名的 probe-sse PASS + probe-leak-sse（L-04a）exit 0。
+
+**挂账（不闭合项，如实）**：① SE-01 spec 勘误（"线材 delta=增量"一句）未入 spec-shim-runtime.md（:97-99 仍为内核事件勘误口径，验收写明业主裁定前置）；② contract-alignment-table.md §2.3 两行（:145/:151）仍记"无 item/死帧"、:230 仍列 FIX-22 为开口单——代码已修（tool-1 断言绿）而**对表行未翻**，文档侧待补；③ EV-01（BH-23 真内核取证）/EV-02（BH-13 in-vivo 定界）维持挂账（probe-bug-bh23 未翻转，设计如此）。
+
+**工法卡（单位层）**：
+- 「复现探针→回归守卫」翻转必须与修复同一提交——这是"缺陷修不掉"与"回归防不住"互斥的唯一解；验收只认翻转后口径 exit 0，不认施工方口头"已修"。
+- 修复落在 gitignore 产物树（packaging/out）时 git diff 全盲——守卫必须直接盯文件本体（bh14 对 app-dir+baseline 双份断言即此），且台账要显式记"该修复不可见于 git"，防止后人按 diff 对账误判未修。
+- 收口记账轮不信任施工自述：按队列验收门槛全量重跑（tsc+回归+全部翻转探针+压测+点名既有探针），把"已修"从 commit message 升级为可复现事实；复核时间戳与实跑命令随账留档。
