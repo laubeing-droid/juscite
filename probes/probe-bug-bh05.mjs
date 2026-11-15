@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh05 — confirmed 未修缺陷复现（台账 BH-05，中）。
+ * probe-bug-bh05 — 回归守卫（原 BH-05 复现探针，FIX-05 修复后翻转，2026-11-15）。
  *
- * 缺陷：steer 补发一失败即静默清队列 + turn 假 completed —— fireSteer 的 catch
- * 直接 steerQueue=[]、settle()：已被 HTTP 层接受并广播 turn_steered 的内容蒸发，
- * 无 error 事件、无 turn_failed。runtime/src/delegate/opencode-delegate.ts:119-131。
+ * 守卫对象：steer 补发失败必须具名收敛 —— fireSteer 的 catch 以
+ * `steer re-send failed: ...` reject execute，TurnManager 发 error 事件 +
+ * turn 以 failed 收敛（不再静默清队列 + 假 completed）。
+ * runtime/src/delegate/opencode-delegate.ts fireSteer。
  *
  * 本探针：进程内 rig，假内核第二次 prompt_async（=补发窗口）抛错模拟 sidecar 崩溃。
- * 复现（steer 已接受 + 从未到达内核 + 零 error + completed）→ BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：补发失败发 error + turn failed（或带注记收敛）。
+ * 全部断言过 → ALL PASS + exit 0；任何一条回退（补发失败再次静默/假成功）→ FAIL + exit 1。
  */
-import { makeRig, sleep } from './rig.mjs';
+import { makeRig, sleep, makeChecks } from './rig.mjs';
+
+const { check, finish } = makeChecks();
 
 const rig = await makeRig();
 try {
@@ -31,25 +33,28 @@ try {
   const evs = rig.events();
   const row = rig.store.getTurn(started.turnId);
   const steered = evs.filter((e) => e.kind === 'turn_steered').length;
-  const errors = evs.filter((e) => e.kind === 'error' || e.kind === 'turn_failed').length;
+  const errorEvents = evs.filter((e) => e.kind === 'error');
+  const failedEvents = evs.filter((e) => e.kind === 'turn_failed');
   const steerAttempts = rig.calls.promptAsync.filter((c) => c.text.includes('7c2e'));
   const delivered = steerAttempts.filter((c) => c.ok);
 
   console.log(`turn_steered accepted=${steered}; steer prompt attempts=${steerAttempts.length} succeeded=${delivered.length}`);
-  console.log(`error/turn_failed events=${errors}; final status=${row.status} (error=${JSON.stringify(row.error)})`);
+  console.log(`error=${errorEvents.length} turn_failed=${failedEvents.length}; final status=${row.status} (error=${JSON.stringify(row.error)})`);
   console.log(`event tail: ${evs.slice(-6).map((e) => `${e.seq}:${e.kind}`).join(' ')}`);
 
-  const repro = steered === 2 && steerAttempts.length >= 1 && delivered.length === 0 && errors === 0 && row.status === 'completed';
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-05]: steer 已被接受并广播，补发失败时静默丢队列 + turn 假 completed（无 error/failed）');
-  } else {
-    console.log('NOT-REPRODUCED [BH-05]: 补发失败路径已发 error/failed（可能已修复——请把断言翻转为回归守卫）');
-  }
-  process.exitCode = repro ? 0 : 2;
+  check('bh05-1', '两条 steer 均已被接受并广播（turn_steered ×2）', steered === 2, `steered=${steered}`);
+  check('bh05-2', '补发已尝试且未送达内核（失败窗口坐实）', steerAttempts.length >= 1 && delivered.length === 0,
+    `attempts=${steerAttempts.length} delivered=${delivered.length}`);
+  check('bh05-3', '补发失败发具名 error 事件（不再静默）', errorEvents.length >= 1 && /steer re-send failed/.test(String(errorEvents[0]?.message ?? '')),
+    `errorEvents=${JSON.stringify(errorEvents.map((e) => e.message))}`);
+  check('bh05-4', 'turn 以 failed 收敛且 error 具名（steer re-send failed）',
+    row.status === 'failed' && /steer re-send failed/.test(String(row.error ?? '')),
+    `status=${row.status} error=${JSON.stringify(row.error)}`);
+  check('bh05-5', '终态事件为 turn_failed（非假 completed）', failedEvents.length === 1, `turn_failed=${failedEvents.length}`);
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
 } finally {
   rig.done();
 }
-process.exit(process.exitCode ?? 1);
+process.exit(process.exitCode ?? finish('probe-bug-bh05 (FIX-05 regression guard)'));

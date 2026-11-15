@@ -87,15 +87,24 @@ export class TurnManager {
       tripGuard.rejectWith(reason);
     };
     const emit = (kind: any, fields: Record<string, unknown>, itemId?: string) => {
+      // BH-03/FIX-03 + BH-07/FIX-07 shared exit: after an interrupt (or a
+      // guardrail abort) late delegate frames - finish flushes, completions,
+      // usage - must not reach the events ledger or live SSE; discarded
+      // content would otherwise keep streaming and replay after reconnect
+      // (EventBus.emit persists + fans out in one path, so one guard closes
+      // both). Turn terminal events never pass through this wrapper
+      // (finishTurn / interruptTurn / guardrail errors emit on the bus
+      // directly), so turn_aborted & co. always flow.
+      if (signal.aborted) return;
       eventCount += 1;
       lastActivity = Date.now();
       if (eventCount > EVENT_CAP) trip('eventstorm');
       // BH-12/FIX-12: item_updated is the contract channel for in-place item
       // mutations - mirror the carried item into the store so the events ledger
-      // and the items table stay one truth. Aborted turns skip the write-back
-      // (symmetric with the createItem guard): convergence already ran, a late
-      // frame must not resurrect pre-convergence state.
-      if (kind === 'item_updated' && !signal.aborted) {
+      // and the items table stay one truth. Aborted turns never reach here:
+      // the guard above already swallowed their late frames (convergence ran,
+      // a late frame must not resurrect pre-convergence state).
+      if (kind === 'item_updated') {
         const item = (fields as { item?: TurnItem }).item;
         if (item?.id) this.store.updateItem(item.id, item);
       }

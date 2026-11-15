@@ -27,6 +27,10 @@ interface LiveTurn {
   usageEmitted: Set<string>;
   /** steers waiting for the current exchange to end (runtime-side queue) */
   steerQueue: string[];
+  /** BH-06/FIX-06: per-request tool map computed once at first fire and
+   *  re-sent with every steer exchange - the kernel tool face must stay
+   *  deny-by-default + legal whitelist mid-turn, never config defaults */
+  restrictedTools: Record<string, boolean>;
   /** a kernel exchange is in flight (prompt fired, idle not yet seen) */
   runInFlight: boolean;
   finished: boolean;
@@ -37,6 +41,10 @@ export class OpenCodeDelegate implements TurnDelegate {
   private live = new Map<string, LiveTurn>(); // by runtime turn id
   /** steers that arrived before the turn's kernel session existed (sidecar warmup) */
   private steerBuffer = new Map<string, string[]>();
+  /** BH-22/FIX-21: turns whose execute() already returned - steer() drops their
+   *  steers with a named log instead of stranding them in steerBuffer forever
+   *  (turn ids are unique, nothing ever re-executes a closed id) */
+  private closedTurns = new Set<string>();
 
   constructor(
     private sidecar: OpencodeSidecar,
@@ -50,8 +58,34 @@ export class OpenCodeDelegate implements TurnDelegate {
   }
 
   async execute(input: DelegateTurnInput): Promise<void> {
+    // BH-07/FIX-07: the abort listener must exist from execute entry - one
+    // registered only after sessionCreate never fires for a signal aborted
+    // during sidecar warmup (a listener added to an already-aborted signal is
+    // a no-op, DOM semantics), so dispatch manually once in that case.
+    let kernelSession: string | undefined;
+    const onAbort = () => {
+      if (kernelSession !== undefined) void this.client.sessionAbort(kernelSession).catch(() => {});
+    };
+    if (input.signal.aborted) onAbort();
+    else input.signal.addEventListener('abort', onAbort);
+
+    // BH-07/FIX-07: an interrupt landing anywhere in the warmup chain below
+    // (ensureReady alone can span seconds when cold) must stop the turn
+    // BEFORE the prompt fires - bailing here sends nothing to the kernel (no
+    // quota burned, no ghost events under an already-aborted turn id). The
+    // buffer/closed cleanup mirrors the execute-finally contract: this turn
+    // id will never execute again, late steers must be dropped, not stranded.
+    const aborted = (): boolean => {
+      if (!input.signal.aborted) return false;
+      this.steerBuffer.delete(input.turnId);
+      this.closedTurns.add(input.turnId);
+      return true;
+    };
+    if (aborted()) return;
     await this.sidecar.ensureReady();
+    if (aborted()) return;
     await this.client.ensurePump();
+    if (aborted()) return;
 
     // one kernel session per runtime thread - the kernel keeps conversation
     // history in the session, so subsequent turns continue in context (A1
@@ -61,9 +95,14 @@ export class OpenCodeDelegate implements TurnDelegate {
       sessionId = await this.client.sessionCreate(`Juscite thread ${input.threadId}`);
       this.sessions?.setThreadSession(input.threadId, sessionId);
     }
+    kernelSession = sessionId; // the entry-registered abort listener can now reach the kernel
+    // computed before the live entry exists, so any fireSteer (late-duplicate
+    // session.idle included) always finds a ready map on the LiveTurn
+    const restrictedTools = await this.restrictedTools();
     const live: LiveTurn = {
       input,
       sessionId,
+      restrictedTools,
       off: () => {},
       settle: () => {},
       resolve: () => {},
@@ -100,10 +139,6 @@ export class OpenCodeDelegate implements TurnDelegate {
     });
     this.live.set(input.turnId, live);
 
-    input.signal.addEventListener('abort', () => {
-      void this.client.sessionAbort(sessionId).catch(() => {});
-    });
-
     try {
       // steers that arrived during sidecar warmup (before the session existed)
       // join the queue - they fire when the initial exchange goes idle
@@ -111,12 +146,17 @@ export class OpenCodeDelegate implements TurnDelegate {
       this.steerBuffer.delete(input.turnId);
       live.steerQueue.push(...buffered);
       live.runInFlight = true;
-      await this.client.sessionPromptAsync(sessionId, input.prompt, await this.restrictedTools());
+      // BH-07/FIX-07: last window before the kernel exchange fires - an abort
+      // that landed while the turn was wiring up still stops the prompt (the
+      // finally below unwires the just-registered live entry)
+      if (input.signal.aborted) return;
+      await this.client.sessionPromptAsync(sessionId, input.prompt, live.restrictedTools);
       await settled;
     } finally {
       live.off();
       this.live.delete(input.turnId);
       this.steerBuffer.delete(input.turnId); // turn over - late steers cannot reach it
+      this.closedTurns.add(input.turnId); // BH-22/FIX-21: steer() drops, never re-buffers
     }
   }
 
@@ -125,13 +165,16 @@ export class OpenCodeDelegate implements TurnDelegate {
     const text = live.steerQueue.shift()!;
     live.runInFlight = true;
     this.client
-      .sessionPromptAsync(live.sessionId, text)
-      .catch(() => {
-        // kernel refused the steer exchange - drop the remainder and converge
-        // rather than holding the turn for exchanges that will never run
-        live.steerQueue = [];
-        live.runInFlight = false;
-        live.settle();
+      .sessionPromptAsync(live.sessionId, text, live.restrictedTools)
+      .catch((err: unknown) => {
+        // BH-05 (FIX-05): these steers were already accepted and broadcast
+        // (turn_steered) - a kernel refusal here (sidecar crash/restart window)
+        // must not silently evaporate them behind a fake 'completed'. Converge
+        // with a NAMED failure: rejecting execute makes TurnManager emit the
+        // 'error' event and finish the turn 'failed'; the remaining queue dies
+        // with the turn (retrying a dead kernel would only re-fail).
+        const detail = err instanceof Error ? err.message : String(err);
+        live.settle(new Error(`steer re-send failed: ${detail}`));
       });
   }
 
@@ -146,6 +189,14 @@ export class OpenCodeDelegate implements TurnDelegate {
             : JSON.stringify(payload);
     const live = this.live.get(turn.id);
     if (!live) {
+      if (this.closedTurns.has(turn.id)) {
+        // BH-22 (FIX-21): this turn's execute() already returned (the
+        // execute-finally -> finishTurn window, or after) - no live entry will
+        // ever drain a buffer entry now. Drop with a named log instead of
+        // stranding the text in steerBuffer forever.
+        process.stderr.write(`[juscite runtime] steer dropped: turn ${turn.id} is no longer running\n`);
+        return;
+      }
       // the turn is executing but its kernel session does not exist yet
       // (sidecar warmup) - buffer it; execute() flushes into the queue
       const buf = this.steerBuffer.get(turn.id) ?? [];
