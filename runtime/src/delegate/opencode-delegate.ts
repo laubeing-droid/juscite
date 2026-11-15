@@ -721,7 +721,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
             // server's /gui-tool-context resolution hits THIS thread
             // (gui-tools.ts exact-tool record ladder)
             const contextTool = mcpContextToolNameOf(toolName);
-            if (contextTool && this.opts.guiTools) this.opts.guiTools.record(input.threadId, live.sessionId, contextTool, input.turnId);
+            if (contextTool && this.opts.guiTools) this.opts.guiTools.record(input.threadId, live.sessionId, contextTool, input.turnId, partId);
             const callItem: TurnItem = {
               id: `item_${randomUUID()}`,
               turnId: input.turnId,

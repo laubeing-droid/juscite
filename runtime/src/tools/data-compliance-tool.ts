@@ -13,6 +13,12 @@
  *     completed/failed (1s cadence, 45s cap - original MAX_POLL_MS);
  *   action=poll -> GET the same raw state once.
  *
+ * B6 工具结果流式: every intermediate poll state (pending/running) streams as
+ * an onUpdate snapshot ({...task view, task_id, partial: true} - the original
+ * live-output semantics: accumulated snapshot frames marked partial,
+ * builtin-bash-tool.js emitUpdate); the terminal state stays on the normal
+ * result path (final shape per the audit §B1 per-tool table, unchanged).
+ *
  * Output shape mirrors the original formatTaskResult field by field. Expected
  * refusals are structured isError outputs, never thrown protocol errors.
  */
@@ -26,6 +32,11 @@ export const DATA_COMPLIANCE_TOOL_NAME = 'data_compliance';
 const POLL_INTERVAL_MS = 1_000;
 const MAX_POLL_MS = 45_000;
 
+/** B6: executor-side streaming callback (original execute(args,ctx,onUpdate)
+ * third parameter). A snapshot update = {output, isError} like the original
+ * host wrapped it (local-tool-host.js:113-126). */
+export type ToolStreamUpdateFn = (update: { output: unknown; isError?: boolean }) => Promise<void>;
+
 function resolveToolPath(candidate: string, workspace: string | undefined): string {
   const trimmed = candidate.trim();
   if (isAbsolute(trimmed)) return trimmed;
@@ -38,12 +49,18 @@ async function readTaskState(taskId: string): Promise<DataComplianceTaskState | 
   return res.body.task as DataComplianceTaskState;
 }
 
-async function pollTaskUntilDone(taskId: string): Promise<DataComplianceTaskState | null> {
+async function pollTaskUntilDone(taskId: string, onProgress?: ToolStreamUpdateFn): Promise<DataComplianceTaskState | null> {
   const start = Date.now();
   for (;;) {
     const task = await readTaskState(taskId);
     if (!task) throw new ToolError('任务不存在');
     if (task.status === 'completed' || task.status === 'failed') return task;
+    // B6: stream the intermediate state before waiting (accumulated snapshot,
+    // partial marker inside the payload - the terminal state rides the final
+    // result path so the audit shape table stays exact)
+    if (onProgress) {
+      await onProgress({ output: { ...formatDataComplianceTask(task), task_id: taskId, partial: true }, isError: false });
+    }
     if (Date.now() - start > MAX_POLL_MS) return task;
     await new Promise((resolvePromise) => setTimeout(resolvePromise, POLL_INTERVAL_MS));
   }
@@ -57,6 +74,7 @@ export interface DataComplianceToolContext {
 export async function dataComplianceTool(
   args: Record<string, unknown>,
   ctx: DataComplianceToolContext,
+  onProgress?: ToolStreamUpdateFn,
 ): Promise<Record<string, unknown> | ToolResultIsError> {
   const action = typeof args.action === 'string' ? args.action : '';
   if (action === 'poll') {
@@ -128,6 +146,6 @@ export async function dataComplianceTool(
     return new ToolResultIsError({ error: `提交任务失败: ${message}` });
   }
   const taskId = String(created.body.task_id);
-  const task = await pollTaskUntilDone(taskId);
+  const task = await pollTaskUntilDone(taskId, onProgress);
   return { ...formatDataComplianceTask(task), task_id: taskId };
 }
