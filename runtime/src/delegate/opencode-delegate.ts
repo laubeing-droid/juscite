@@ -41,7 +41,39 @@ interface LiveTurn {
   /** a kernel exchange is in flight (prompt fired, idle not yet seen) */
   runInFlight: boolean;
   finished: boolean;
+  /** P1 pipeline stages: kernel exchange index within the turn (0 = initial,
+   *  +1 per steer exchange) - the original's stepIndex analog (agent-loop.js
+   *  :1822 records input_received {stepIndex} per model step) */
+  exchangeNo: number;
+  /** last assistant finish reason seen on message.updated (stopReason source
+   *  for the response_received stage details; original agent-loop.js:3264) */
+  lastFinish?: string;
+  /** exchangeNo whose response_received stage already emitted (once per
+   *  exchange - message.updated finish and session.idle both converge it) */
+  responseStageExchange: number;
+  /** P1 tool_result_upload_wait: partIds whose tool result completed in this
+   *  turn - a step>0 exchange re-uploads them to the kernel (original counts
+   *  the turn's tool_result items, agent-loop.js:1835-1845) */
+  toolResultsDone: Set<string>;
 }
+
+/** Original pipeline stage labels (agent-loop.js:126-140) - stable, shared
+ * with the renderer contract (PipelineStageEvent carries stage+label+details,
+ * original contracts/events.js:172-177). */
+const PIPELINE_STAGE_LABELS: Record<string, string> = {
+  setup: 'Setup',
+  pre_start: 'Pre-Start',
+  post_start: 'Post-Start',
+  input_received: 'Input Received',
+  input_cached: 'Input Cached',
+  input_routed: 'Input Routed',
+  input_compressed: 'Input Compressed',
+  input_remembered: 'Input Remembered',
+  pre_send: 'Pre-Send',
+  post_send: 'Post-Send',
+  prefix_stability_warning: 'Prefix Stability Warning',
+  response_received: 'Response Received',
+};
 
 export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   readonly name = 'opencode';
@@ -89,6 +121,12 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       return true;
     };
     if (aborted()) return;
+    // P1 pipeline_stage 'setup' - the turn pipeline begins (original records
+    // it first inside the turn try-block, agent-loop.js:1618). Warmup, session
+    // wiring and the exchange stages follow; kernel-internal steps (cache
+    // heal / skill routing / compaction / prefix checks) have no delegate-side
+    // counterpart, so their stage values are honestly absent here.
+    input.emit('pipeline_stage', { stage: 'setup', label: PIPELINE_STAGE_LABELS['setup'] });
     await this.sidecar.ensureReady();
     if (aborted()) return;
     await this.client.ensurePump();
@@ -124,6 +162,9 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       steerQueue: [],
       runInFlight: false,
       finished: false,
+      exchangeNo: 0,
+      responseStageExchange: -1,
+      toolResultsDone: new Set(),
     };
     // wire the real resolvers BEFORE prompt_async: a terminal event arriving
     // while the HTTP call is in flight must settle this promise, not a no-op
@@ -170,13 +211,23 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // that landed while the turn was wiring up still stops the prompt (the
       // finally below unwires the just-registered live entry)
       if (input.signal.aborted) return;
+      // P1 pipeline stages around the initial kernel exchange (original
+      // per-step order: input_received -> ... -> pre_send -> post_send ->
+      // response_received, agent-loop.js:1822/:3039/:3068/:3264). The initial
+      // exchange is step 0; a fresh turn carries no tool results yet, so
+      // tool_result_upload_wait (step>0-only) honestly never fires here.
+      this.stage(live, 'input_received', { stepIndex: live.exchangeNo });
+      this.stage(live, 'pre_send');
       // BH-08 (FIX-08): both waits race the abort - no await in here may
       // outlive the turn's termination (a hung prompt_async on a dead sidecar
       // must not strand the live entry any more than a missing terminal event)
-      await Promise.race([
-        this.client.sessionPromptAsync(sessionId, input.prompt, live.restrictedTools),
-        abortSettle,
-      ]);
+      // post_send fires only on actual acceptance (an aborted race must not
+      // record a send that never happened; the TurnManager emit guard drops
+      // late frames anyway once the signal is aborted)
+      const fired = this.client
+        .sessionPromptAsync(sessionId, input.prompt, live.restrictedTools)
+        .then(() => this.stage(live, 'post_send'));
+      await Promise.race([fired, abortSettle]);
       await Promise.race([settled, abortSettle]);
     } finally {
       live.off();
@@ -195,12 +246,49 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     }
   }
 
+  /** P1 pipeline_stage helper (original recordPipelineStage shape:
+   * {stage, label, details?} - agent-loop.js:4287-4295; details omitted when
+   * empty, exactly like the original spread). */
+  private stage(live: LiveTurn, stage: string, details?: Record<string, unknown>): void {
+    live.input.emit('pipeline_stage', {
+      stage,
+      label: PIPELINE_STAGE_LABELS[stage] ?? stage,
+      ...(details && Object.keys(details).length > 0 ? { details } : {}),
+    });
+  }
+
+  /** response_received for the CURRENT exchange, once per exchange (both the
+   * message.updated finish and the session.idle convergence route here; the
+   * original records it per model step end with {stopReason, toolCallCount},
+   * agent-loop.js:3262-3266). */
+  private responseReceived(live: LiveTurn): void {
+    if (live.responseStageExchange === live.exchangeNo) return;
+    live.responseStageExchange = live.exchangeNo;
+    this.stage(live, 'response_received', {
+      stopReason: live.lastFinish ?? 'idle',
+      toolCallCount: live.toolItems.size,
+    });
+  }
+
   /** Fire one queued steer exchange; kernel is idle here, so prompt_async runs. */
   private fireSteer(live: LiveTurn): void {
     const text = live.steerQueue.shift()!;
     live.runInFlight = true;
+    // a steer exchange is a step>0 model request within the SAME turn - the
+    // original pipeline stages apply, plus tool_result_upload_wait when this
+    // turn already completed tool results (they ride the next kernel request;
+    // original counts the turn's tool_result items, agent-loop.js:1835-1845,
+    // toolResultCount>0 guard included)
+    live.exchangeNo += 1;
+    this.stage(live, 'input_received', { stepIndex: live.exchangeNo });
+    const toolResultCount = live.toolResultsDone.size;
+    if (toolResultCount > 0) {
+      live.input.emit('tool_result_upload_wait', { status: 'waiting', toolResultCount });
+    }
+    this.stage(live, 'pre_send');
     this.client
       .sessionPromptAsync(live.sessionId, text, live.restrictedTools)
+      .then(() => this.stage(live, 'post_send'))
       .catch((err: unknown) => {
         // BH-05 (FIX-05): these steers were already accepted and broadcast
         // (turn_steered) - a kernel refusal here (sidecar crash/restart window)
@@ -426,6 +514,15 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
             // contracts/events.js:72-80, requires item: TurnItem; renderer
             // drops the whole frame when event.item is absent - AppShell:4483)
             input.emit('tool_call_started', { toolName, callId: partId, item: callItem }, callItem.id);
+            // P1 tool_call_ready: the kernel decided and surfaced the call -
+            // from the runtime vantage it is ready to run (original emits it
+            // right after the tool_call item exists and before dispatch,
+            // agent-loop.js:3213-3219; payload {toolName, callId, readyCount}
+            // per ToolCallReadyEvent, contracts/events.js:123-128 - renderer
+            // toolReadyFromEvent reads callId/toolName and DROPS the frame when
+            // either is empty). readyCount = calls readied in this turn so far
+            // (original chunk path reports its ready-count at that moment).
+            input.emit('tool_call_ready', { toolName, callId: partId, readyCount: live.toolItems.size }, callItem.id);
           } else if (String(state.status ?? '') !== tracked.lastStatus) {
             // tool_call item mutates in place (pending -> running -> ...) -
             // item_updated is the contract channel for that (P0 kind set)
@@ -433,6 +530,9 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
             input.emit('item_updated', { item: tracked.callItem }, tracked.callItemId);
           }
           if (state.status === 'completed' || state.status === 'error') {
+            // completed tool result of this turn - a later steer exchange
+            // re-uploads it to the kernel (tool_result_upload_wait counts it)
+            live.toolResultsDone.add(partId);
             const isError = state.status === 'error';
             const resultItem: TurnItem = {
               id: `item_${randomUUID()}`,
@@ -461,6 +561,12 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       case 'message.updated': {
         const info = p.info ?? {};
         if (info.role === 'assistant') {
+          // stopReason source for the response_received stage details (original
+          // records {stopReason, toolCallCount} per step end, agent-loop.js:3264)
+          if (info.finish) live.lastFinish = String(info.finish);
+          // the kernel finished the assistant message = the exchange response
+          // is fully received (fires once per exchange via responseReceived)
+          if (info.finish) this.responseReceived(live);
           // SPEC §11 usage 必发: token/cost observability per turn; guard by
           // message id - message.updated can fire repeatedly with finish set
           const msgId = String(info.id ?? '');
@@ -516,6 +622,10 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
         // authoritative end marker for prompt_async flows; a queued steer
         // exchange fires NOW (the kernel does not auto-run messages accepted
         // while busy - forensics 2026-11-15), and its idle settles the turn
+        // P1: idle also converges the exchange's response_received (kernels
+        // that skip a finish-bearing message.updated still get the stage; a
+        // stray idle with no exchange in flight records nothing)
+        if (live.runInFlight) this.responseReceived(live);
         live.runInFlight = false;
         if (live.steerQueue.length > 0) {
           this.fireSteer(live);
