@@ -3,8 +3,9 @@
  * Contract: docs/spec-shim-runtime.md §1-§3 (facts from docs/archaeology/01).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createReadStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { Router, readJsonBody, type RouteMatch } from './router.js';
+import { Router, readJsonBody, readRawBody, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
@@ -20,6 +21,12 @@ import { askToolApproval } from './approval-gate.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
+import {
+  DataComplianceTaskService,
+  complianceDownloadContentType,
+  parseCreateTaskRequest,
+} from './data-compliance.js';
+import { estimateInputTokenCost } from './model-pricing.js';
 
 export interface ServerConfig {
   host: string;
@@ -56,6 +63,10 @@ export interface RuntimeContext {
    * request_office_fallback turn-scoped grants. Optional so existing
    * in-process probes keep their face; createHttpServer supplies one. */
   officeFallback?: OfficeFallbackRegistry;
+  /** I1: /data-compliance/* task service (worker lifecycle, downloads,
+   * progress SSE). Optional for in-process callers; createHttpServer builds
+   * one from config.dataDir + the current resource tree. */
+  dataCompliance?: DataComplianceTaskService;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -82,7 +93,11 @@ const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 
 export function createHttpServer(ctx: RuntimeContext): Server {
   const router = new Router();
-  const effectiveCtx: RuntimeContext = ctx.officeFallback ? ctx : { ...ctx, officeFallback: new OfficeFallbackRegistry() };
+  const effectiveCtx: RuntimeContext = {
+    ...ctx,
+    officeFallback: ctx.officeFallback ?? new OfficeFallbackRegistry(),
+    dataCompliance: ctx.dataCompliance ?? new DataComplianceTaskService({ dataDir: ctx.config.dataDir }),
+  };
   registerRoutes(router, effectiveCtx);
 
   return createServer((req, res) => {
@@ -140,10 +155,32 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
       return;
     }
 
-    const body = req.method === 'GET' || req.method === 'DELETE' ? undefined : await readJsonBody(req);
-    const result = await resolved.handler(req, { params: resolved.params, query: url.searchParams }, body);
-    sendJson(res, 200, result ?? {});
+    // I1 task creation accepts the original JSON *and* multipart protocols;
+    // multipart needs the raw bytes (JSON routes keep the shared parser).
+    const contentType = String(req.headers['content-type'] ?? '');
+    let body: unknown;
+    try {
+      body =
+        req.method === 'GET' || req.method === 'DELETE'
+          ? undefined
+          : /^multipart\/form-data/i.test(contentType)
+            ? await readRawBody(req)
+            : await readJsonBody(req);
+    } catch (err) {
+      // original createDataComplianceTask answers 400 {error} for a bad body
+      if (url.pathname.startsWith('/data-compliance/')) {
+        sendJson(res, 400, { error: String((err as Error)?.message ?? err) });
+        return;
+      }
+      throw err;
+    }
+    const result = await resolved.handler(req, { params: resolved.params, query: url.searchParams }, body, res);
+    if (!res.headersSent) sendJson(res, 200, result ?? {});
   } catch (err: any) {
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
     if (err?.code && typeof err.code === 'string' && STATUS_OF_CODE[err.code as keyof typeof STATUS_OF_CODE]) {
       const code = err.code as keyof typeof STATUS_OF_CODE;
       sendJson(res, STATUS_OF_CODE[code], {
@@ -622,10 +659,171 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.post('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
   router.delete('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
-  router.get('/data-compliance/:action', stub501('data-compliance (spec §2 P2)'));
-  router.post('/data-compliance/:action', stub501('data-compliance (spec §2 P2)'));
-  router.get('/data-compliance/:action/:sub', stub501('data-compliance (spec §2 P2)'));
-  router.post('/data-compliance/:action/:sub', stub501('data-compliance (spec §2 P2)'));
+  // ---- I1 合规任务 (9-endpoint family, original routes/data-compliance.js) ----
+  // All REAL implementations - the old wildcard 501 stubs (which also left
+  // 4/5-segment paths as bare 404 and DELETE as 400) are gone. Task state and
+  // worker lifecycle live in server/data-compliance.ts; the route shapes are
+  // the original ones (201 create, snake_case list, SSE progress, streamed
+  // download/input, Chinese 404 bodies).
+  const compliance = () => ctx.dataCompliance!;
+
+  router.get('/data-compliance/environment', async (_req, _m, _body, res) => {
+    const check = await compliance().checkEnvironment();
+    if (check.ok) return { ok: true, python: check.python };
+    sendJson(res, 503, {
+      ok: false,
+      error: check.reason,
+      ...(check.fix ? { fix: check.fix } : {}),
+      installing: check.installing === true,
+    });
+    return undefined;
+  });
+
+  router.post('/data-compliance/tasks', async (req, _m, body, res) => {
+    try {
+      const input = await parseCreateTaskRequest(body, String(req.headers['content-type'] ?? ''));
+      const created = await compliance().createTask(input);
+      sendJson(res, 201, { task_id: created.taskId });
+    } catch (err) {
+      // original createDataComplianceTask: any refusal is 400 {error}
+      sendJson(res, 400, { error: String((err as Error)?.message ?? err) });
+    }
+    return undefined;
+  });
+
+  router.get('/data-compliance/tasks', async () => {
+    const tasks = await compliance().listTasks();
+    return {
+      items: tasks.map((task) => ({
+        id: task.id,
+        task_id: task.id,
+        document_name: task.document_name,
+        status: task.status,
+        product_type: task.product_type,
+        review_type: task.review_type,
+        created_at: task.created_at,
+        completed_at: task.completed_at,
+        message: task.progress?.message || '',
+      })),
+    };
+  });
+
+  router.get('/data-compliance/tasks/:id', async (_req, m, _body, res) => {
+    const task = await compliance().getTask(m.params.id!);
+    if (!task) {
+      sendJson(res, 404, { error: '任务不存在' });
+      return undefined;
+    }
+    return compliance().createResultResponse(task);
+  });
+
+  router.delete('/data-compliance/tasks/:id', async (_req, m, _body, res) => {
+    const ok = await compliance().deleteTask(m.params.id!);
+    if (!ok) {
+      sendJson(res, 404, { error: '任务不存在或无法删除' });
+      return undefined;
+    }
+    return { ok: true };
+  });
+
+  router.get('/data-compliance/tasks/:id/progress', (req, m, _body, res) => {
+    // SSE takeover: original streamProgress sends {status,progress} frames
+    // every 500ms and closes on completed/failed (missing task -> one error
+    // frame, then close - never a hanging connection).
+    initSseResponse(res);
+    const stream = compliance().streamProgress(m.params.id!);
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+    return undefined;
+  });
+
+  router.get('/data-compliance/tasks/:id/files/:fileKey', (_req, m, _body, res) => {
+    const mapping = compliance().resolveFilePath(m.params.id!, m.params.fileKey!);
+    if (!mapping) {
+      sendJson(res, 404, { error: '文件不存在' });
+      return undefined;
+    }
+    res.writeHead(200, {
+      'content-type': complianceDownloadContentType(mapping.path),
+      'content-disposition': `attachment; filename="${encodeURIComponent(mapping.filename)}"`,
+    });
+    createReadStream(mapping.path).on('error', () => res.destroy()).pipe(res);
+    return undefined;
+  });
+
+  router.get('/data-compliance/tasks/:id/input', (_req, m, _body, res) => {
+    const info = compliance().getInputFileReadStream(m.params.id!);
+    if (!info) {
+      sendJson(res, 404, { error: '文件不存在' });
+      return undefined;
+    }
+    res.writeHead(200, {
+      'content-type': info.contentType,
+      'content-disposition': `inline; filename="${encodeURIComponent(info.filename)}"`,
+    });
+    info.stream.on('error', () => res.destroy()).pipe(res);
+    return undefined;
+  });
+
+  // Internal raw task-state face for tools/data-compliance-tool.ts (the public
+  // GET above intentionally returns the original createResultResponse shape,
+  // which does not carry result file paths; the MCP executor needs them to
+  // report downloadable artifacts exactly like the original in-process tool).
+  router.get('/v1/runtime/data-compliance/tasks/:id', async (_req, m) => ({
+    task: await compliance().getTask(m.params.id!),
+  }));
+
+  // B3-4 compress_context (internal, called by tools/mcp-server.ts): the
+  // model-facing tool's carrier. Reuses the A4 compactThread chain (head/tail
+  // split + compaction item + started/completed events + kernel summarize)
+  // and reports the original snake_case savings payload. The renderer never
+  // calls this route.
+  router.post('/v1/runtime/compress-context', async (_req, _m, body: any) => {
+    const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
+    if (!threadId) throw new RuntimeApiError('validation_error', 'compress-context requires threadId', 400);
+    if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    const mode = body?.mode === 'aggressive' || body?.mode === 'force' || body?.mode === 'normal' ? body.mode : 'normal';
+    const rawKeepRecent = body?.keep_recent ?? body?.keepRecent;
+    let keepRecent: number;
+    if (rawKeepRecent !== undefined) {
+      if (typeof rawKeepRecent !== 'number' || !Number.isFinite(rawKeepRecent)) {
+        throw new RuntimeApiError('validation_error', 'keep_recent must be a number', 400);
+      }
+      keepRecent = Math.max(1, Math.min(20, Math.floor(rawKeepRecent)));
+    } else {
+      keepRecent = mode === 'aggressive' ? 2 : mode === 'force' ? 1 : 4;
+    }
+    const compacted = await compactThread(store, bus, ctx.kernel, threadId, {
+      reason: `compress_context tool invoked by agent (mode=${mode}, keepRecent=${keepRecent})`,
+      keepRecent,
+    });
+    const itemsCompacted = compacted.sourceItemIds?.length ?? 0;
+    const kernelFolded = compacted.kernelFolded === true;
+    if (compacted.replacedTokens <= 0) {
+      return {
+        replaced_tokens: 0,
+        estimated_cost_savings_usd: 0,
+        estimated_cost_savings_cny: 0,
+        mode_used: mode,
+        items_compacted: 0,
+        message: '上下文较短，无需压缩。',
+        kernel_folded: kernelFolded,
+      };
+    }
+    const cost = estimateInputTokenCost(ctx.servedModel, compacted.replacedTokens);
+    return {
+      replaced_tokens: compacted.replacedTokens,
+      estimated_cost_savings_usd: cost?.costUsd ?? 0,
+      estimated_cost_savings_cny: cost?.costCny ?? 0,
+      mode_used: mode,
+      items_compacted: itemsCompacted,
+      message:
+        `已完成压缩：${itemsCompacted} 条对话记录被替换为摘要，节省约 ${compacted.replacedTokens} 个输入 token，` +
+        `预估节省 $${(cost?.costUsd ?? 0).toFixed(6)} USD / ¥${(cost?.costCny ?? 0).toFixed(4)} CNY。` +
+        (cost ? '' : '（未配置该模型的价目表，成本节省按 0 计）'),
+      kernel_folded: kernelFolded,
+    };
+  });
 }
 
 /** One usage event = one finished assistant message (delegate emits under the

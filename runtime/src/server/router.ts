@@ -2,14 +2,22 @@
  * Minimal path router with `:param` segments; first registered match wins
  * (same semantics as the original runtime router, docs/archaeology/01 §2.1).
  */
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export interface RouteMatch {
   params: Record<string, string>;
   query: URLSearchParams;
 }
 
-export type Handler = (req: IncomingMessage, match: RouteMatch, body: unknown) => Promise<unknown> | unknown;
+/** The response object is passed through for the small set of routes that own
+ * their wire (SSE progress stream, 201/404 raw bodies, file downloads). Every
+ * ordinary handler returns a JSON value and the shared dispatcher sends it. */
+export type Handler = (
+  req: IncomingMessage,
+  match: RouteMatch,
+  body: unknown,
+  res: ServerResponse,
+) => Promise<unknown> | unknown;
 
 interface RouteDef {
   method: string;
@@ -76,4 +84,17 @@ export async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024 * 
   } catch (err: any) {
     throw Object.assign(err, { code: 'validation_error' });
   }
+}
+
+/** Raw request bytes for the multipart protocol (I1 task creation). The
+ * caller owns decoding; this only enforces the same body cap contract. */
+export async function readRawBody(req: IncomingMessage, maxBytes = 128 * 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > maxBytes) throw Object.assign(new Error('body too large'), { code: 'validation_error' });
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks);
 }

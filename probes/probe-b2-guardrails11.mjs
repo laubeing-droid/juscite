@@ -266,14 +266,18 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
         try { rmSync(wsDir, { recursive: true, force: true }); } catch { /* disposable */ }
       }
 
-      // ---- S7-3: C-class endpoints carry no path face -> 501 fail-closed ----
+      // ---- S7-3: path faces stay guarded ----
+      // knowledge/attachments are still named 501 stubs (no path face). The
+      // data-compliance family graduated to a REAL implementation (B3-4/I1,
+      // 2026-11-15): an unparsable path payload is a named 400 refusal before
+      // any file access - still no escape surface.
       {
         const k = await localReq('/v1/knowledge/file', { method: 'POST', body: { path: '../../escape.md', content: 'x' } });
-        const d = await localReq('/data-compliance/task', { method: 'POST', body: { path: '..\\..\\escape' } });
+        const d = await localReq('/data-compliance/tasks', { method: 'POST', body: { path: '..\\..\\escape' } });
         const a = await localReq('/v1/attachments', { method: 'POST', body: { path: '../../escape.pdf' } });
-        check('S7-3', '⑦ knowledge/data-compliance/attachments 路径载荷 → 501 not_implemented（fail-closed，无路径面可逃逸）',
-          k.status === 501 && k.json?.code === 'not_implemented' && d.status === 501 && a.status === 501,
-          `knowledge=${k.status}/${k.json?.code} compliance=${d.status} attachments=${a.status}`);
+        check('S7-3', '⑦ knowledge/attachments 路径载荷 → 501 fail-closed；data-compliance 真实现以 400 具名拒绝（无路径面可逃逸）',
+          k.status === 501 && k.json?.code === 'not_implemented' && d.status === 400 && typeof d.json?.error === 'string' && a.status === 501,
+          `knowledge=${k.status}/${k.json?.code} compliance=${d.status}/${String(d.json?.error).slice(0, 60)} attachments=${a.status}`);
       }
 
       mcp.kill();

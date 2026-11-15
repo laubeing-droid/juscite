@@ -19,6 +19,9 @@
  *                                          (B3 skill quartet; data source =
  *                                          read-only resources/skills tree +
  *                                          ~/.juscite/skills user root)
+ *   data_compliance / fact_verification_finalize / compress_context
+ *                                          (B3-4 合规与上下文 trio; see the
+ *                                          per-tool modules and audit §B1)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -40,6 +43,10 @@ import { documentSkillExecute } from './document-skill.js';
 import { requestDocumentPreferences } from './document-preferences.js';
 import { resolveLegalDocumentTemplateTool } from './legal-templates.js';
 import { officeFallbackEligible, requestOfficeFallback } from './office-fallback-client.js';
+import { ToolError, ToolResultIsError } from './tool-result.js';
+import { dataComplianceTool } from './data-compliance-tool.js';
+import { factVerificationFinalize } from './fact-verification.js';
+import { compressContextTool } from './compress-context-tool.js';
 
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
 const GUI_PLAN_RELATIVE_DIR = '.juscitesdd/plan';
@@ -66,16 +73,6 @@ async function resolveThreadContext(tool: string): Promise<{ threadId: string; t
     throw new ToolError(`no active thread context for ${tool} (start a turn first)`);
   }
   return r.body;
-}
-
-class ToolError extends Error {}
-
-/** A7: a tool result that must surface as MCP isError while still carrying a
- * structured output (cancelled user inputs keep their {status:'cancelled'}
- * resolution as the tool output the model reads - original local-tool-host
- * execute: isError = resolution.status === 'cancelled'). */
-class ToolResultIsError {
-  constructor(readonly output: unknown) {}
 }
 
 /** B3-3 document tools return {output,isError} (the original execute contract)
@@ -450,7 +447,7 @@ interface ToolDef {
   /** Original defineTool policy space. Drives the executor's approval ask
    * (approval-gate.ts askToolApproval); omitted = pre-B3 on-request face. */
   policy: 'auto' | 'on-request' | 'never';
-  run: (args: Record<string, unknown>, ctx: { threadId: string; workspace?: string; mode: string }) => Promise<Record<string, unknown> | ToolResultIsError>;
+  run: (args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string; mode: string }) => Promise<Record<string, unknown> | ToolResultIsError>;
 }
 
 const string = (description: string) => ({ type: 'string', description });
@@ -783,6 +780,116 @@ const TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
     policy: 'auto',
     run: async (_args, ctx) => outcome(await requestOfficeFallback(ctx)),
+  },
+  // ---- B3-4 合规与上下文三工具 (original builtin-data-compliance-tool.js /
+  // builtin-fact-verification-tool.js / builtin-compress-context-tool.js) ----
+  {
+    name: 'data_compliance',
+    description:
+      'Submit a data compliance review or desensitization task. ' +
+      'Use action="review" for compliance checks on documents or code. ' +
+      'Use action="desensitize" to remove personal/sensitive information. ' +
+      'Use action="poll" with task_id to check an existing task. ' +
+      'When the user mentions sensitive personal information or asks to desensitize, use action="desensitize". ' +
+      'When the user asks to review a contract, privacy policy, or code for compliance risks, use action="review".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['review', 'desensitize', 'poll'],
+          description: 'review=合规审查, desensitize=脱敏, poll=查询已有任务状态',
+        },
+        mode: { type: 'string', enum: ['text', 'file'], description: '输入方式：text 直接传文本，file 通过文件路径读取' },
+        text: { type: 'string', description: '待审查/脱敏的文本，mode=text 时必填' },
+        file_path: {
+          type: 'string',
+          description: '待审查/脱敏的文件路径，可使用绝对路径或当前案件工作区的相对路径，mode=file 时必填',
+        },
+        document_name: { type: 'string', description: '任务名称，可选' },
+        review_type: { type: 'string', enum: ['document', 'code'], description: '审查类型，仅 action=review 时有效，默认 document' },
+        output_dir: { type: 'string', description: '脱敏输出目录，仅 action=desensitize 且 mode=file 时可选' },
+        output_format: { type: 'string', enum: ['md', 'docx', 'txt'], description: '脱敏输出格式，仅 action=desensitize 且 mode=file 时可选' },
+        task_id: { type: 'string', description: '已有任务编号，仅 action=poll 时必填' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    policy: 'on-request',
+    run: (args, ctx) => dataComplianceTool(args, ctx),
+  },
+  {
+    name: 'fact_verification_finalize',
+    description:
+      'Finalize a fact-checking task as a structured claim-by-claim evidence ledger. Every non-unverified conclusion needs source titles and URLs actually returned by prior research tools.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        claims: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              statement: { type: 'string' },
+              verdict: { type: 'string', enum: ['verified', 'contradicted', 'mixed', 'unverified'] },
+              rationale: { type: 'string' },
+              evidence: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    url: { type: 'string' },
+                    support: { type: 'string' },
+                  },
+                  required: ['title', 'url'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ['statement', 'verdict', 'rationale', 'evidence'],
+            additionalProperties: false,
+          },
+        },
+        unresolved: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['claims'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: async (args) => factVerificationFinalize(args),
+  },
+  {
+    name: 'compress_context',
+    description: [
+      '当对话历史较长、token 消耗较大时，显式压缩上下文以降低后续请求的费用。',
+      '压缩后旧的对话记录会被替换为一段摘要，减少后续请求的输入 token 数量。',
+      '',
+      '建议在以下时机调用：',
+      '- 完成一个重要子任务后',
+      '- 开始新的工作阶段前',
+      '- 你觉得上下文已较为庞大时',
+      '',
+      '参数说明：',
+      '- `keep_recent`：保留最近多少条完整的对话记录，默认 4。',
+      '- `mode`：压缩模式，"normal"=普通（保留最近 4 条）、"aggressive"=激进（保留最近 2 条）、"force"=强制（只保留最近 1 条）。',
+      '',
+      '调用后会返回节省的 token 数量和预估费用。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        keep_recent: { type: 'number', description: '保留最近多少条完整的对话记录（默认 4）', default: 4 },
+        mode: {
+          type: 'string',
+          enum: ['normal', 'aggressive', 'force'],
+          description: '压缩模式：normal=普通(保留4条), aggressive=激进(保留2条), force=强制(保留1条)',
+        },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args, ctx) => compressContextTool(args, ctx),
   },
 ];
 

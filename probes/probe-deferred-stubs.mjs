@@ -109,8 +109,11 @@ const stubRoutes = [
   // probes/probe-h3-status.mjs; removed from the 501 walk on the same change.
   ['GET', '/v1/threads/t1/review'],
   ['POST', '/v1/threads/t1/review'],
-  ['GET', '/data-compliance/status'],
-  ['POST', '/data-compliance/request'],
+  // /data-compliance/* graduated from the decision-#9 wildcard 501 stubs to
+  // the REAL 9-endpoint family (B3-4/I1, 2026-11-15) - same removal pattern;
+  // guarded by probes/probe-b3-tools-compliance.mjs (environment/201/SSE/
+  // downloads/DELETE), which also asserts the old wildcard no longer answers
+  // 501. Removed from the 501 walk on the same change.
 ];
 const badStubs = [];
 for (const [method, path] of stubRoutes) {

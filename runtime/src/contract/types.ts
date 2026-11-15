@@ -264,6 +264,10 @@ export interface CompactResponse {
   sourceDigest?: string;
   digestMarker?: string;
   sourceItemIds?: string[];
+  /** B3-4: true when the kernel session's own context was really summarized
+   * (session.summarize best-effort). Absent/false means the API ledger
+   * compaction stands alone - never a fake success. */
+  kernelFolded?: boolean;
 }
 
 /** POST /v1/sessions/{id}/resume-thread response (original sessions.js - snake_case wire). */
