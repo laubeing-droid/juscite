@@ -19,6 +19,9 @@ interface LiveTurn {
   /** per-partID items - user-message echo parts must not bleed into the assistant's */
   textParts: Map<string, TurnItem>;
   reasoningParts: Map<string, TurnItem>;
+  /** per-partID emitted visible-char counts - wire deltas are increments (FIX-02/BH-02) */
+  textEmitted: Map<string, number>;
+  reasoningEmitted: Map<string, number>;
   toolItems: Map<string, { callItemId: string; callItem: TurnItem; lastStatus?: string }>;
   /** usage emitted once per assistant message id (message.updated can repeat) */
   usageEmitted: Set<string>;
@@ -67,6 +70,8 @@ export class OpenCodeDelegate implements TurnDelegate {
       reject: () => {},
       textParts: new Map(),
       reasoningParts: new Map(),
+      textEmitted: new Map(),
+      reasoningEmitted: new Map(),
       toolItems: new Map(),
       usageEmitted: new Set(),
       steerQueue: [],
@@ -192,6 +197,7 @@ export class OpenCodeDelegate implements TurnDelegate {
         if (type === 'text') {
           const finished = Boolean(part.time?.end);
           let item = live.textParts.get(partId);
+          let created = false;
           if (item === undefined) {
             // the kernel seeds the assistant text part with the user prompt on
             // creation (observed live: echo shows the user their own text as
@@ -210,6 +216,7 @@ export class OpenCodeDelegate implements TurnDelegate {
               ...(finished ? { finishedAt: nowIso() } : {}),
             };
             live.textParts.set(partId, item);
+            created = true;
             // the renderer instantiates bubbles from item_created - required
             // for assistant text/reasoning (owner-visible: reply never rendered)
             input.emit('item_created', { item }, item.id);
@@ -221,10 +228,21 @@ export class OpenCodeDelegate implements TurnDelegate {
             }
           }
           // the renderer renders assistant text ONLY from *_delta events
-          // (emitItem ignores assistant_text/item_completed) - the finishing
-          // delta carries the full accumulated text, then item_completed
-          // finalizes the contract record
-          input.emit('assistant_text_delta', { item }, item.id);
+          // (emitItem ignores assistant_text/item_completed). BH-02 (FIX-02):
+          // the wire delta text is an INCREMENT of the accumulated part text
+          // (emittedLength diff) - consumers (renderer onDeltas append, shell
+          // proxy concat, original runtime agent-loop slice) all treat delta
+          // text as append-only. The creation frame always emits (empty when
+          // the echo guard nulled the seed: carries the item, zero content);
+          // later frames emit only when new text arrived, so the finish frame
+          // re-sends only the remainder, never the full text again.
+          const full = item.text ?? '';
+          const emitted = live.textEmitted.get(partId) ?? 0;
+          const increment = full.slice(emitted);
+          if (created || increment.length > 0) {
+            live.textEmitted.set(partId, full.length);
+            input.emit('assistant_text_delta', { item: { ...item, text: increment } }, item.id);
+          }
           if (finished) {
             input.createItem(item);
             input.emit('item_completed', { item }, item.id);
@@ -232,6 +250,7 @@ export class OpenCodeDelegate implements TurnDelegate {
         } else if (type === 'reasoning') {
           const finished = Boolean(part.time?.end);
           let item = live.reasoningParts.get(partId);
+          let created = false;
           if (item === undefined) {
             item = {
               id: `item_${randomUUID()}`,
@@ -245,6 +264,7 @@ export class OpenCodeDelegate implements TurnDelegate {
               ...(finished ? { finishedAt: nowIso() } : {}),
             };
             live.reasoningParts.set(partId, item);
+            created = true;
             input.emit('item_created', { item }, item.id);
           } else {
             item.text = String(part.text ?? '');
@@ -253,7 +273,15 @@ export class OpenCodeDelegate implements TurnDelegate {
               item.finishedAt = nowIso();
             }
           }
-          input.emit('assistant_reasoning_delta', { item }, item.id);
+          // BH-02 (FIX-02): reasoning deltas are increments too - same
+          // emittedLength diff as the text branch above
+          const full = item.text ?? '';
+          const emitted = live.reasoningEmitted.get(partId) ?? 0;
+          const increment = full.slice(emitted);
+          if (created || increment.length > 0) {
+            live.reasoningEmitted.set(partId, full.length);
+            input.emit('assistant_reasoning_delta', { item: { ...item, text: increment } }, item.id);
+          }
           if (finished) {
             input.createItem(item);
             input.emit('item_completed', { item }, item.id);

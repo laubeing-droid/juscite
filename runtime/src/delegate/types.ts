@@ -64,7 +64,8 @@ export class StubDelegate implements TurnDelegate {
       text: '',
     };
     // stream the notice as deltas so shell streaming UI is exercised (contract
-    // shape: each delta carries the full accumulated item)
+    // shape: each delta's item.text is the INCREMENT - consumers append; the
+    // closing item_completed carries the full accumulated item) - BH-02/FIX-02
     for (const chunk of notice.match(/.{1,24}/g) ?? []) {
       if (ac.signal.aborted) {
         // interrupted mid-stream: converge without completing/persisting the
@@ -73,7 +74,7 @@ export class StubDelegate implements TurnDelegate {
         return;
       }
       item.text += chunk;
-      input.emit('assistant_text_delta', { item }, item.id);
+      input.emit('assistant_text_delta', { item: { ...item, text: chunk } }, item.id);
       await new Promise((r) => setTimeout(r, 20));
     }
     item.status = 'completed';

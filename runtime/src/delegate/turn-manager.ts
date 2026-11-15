@@ -90,6 +90,15 @@ export class TurnManager {
       eventCount += 1;
       lastActivity = Date.now();
       if (eventCount > EVENT_CAP) trip('eventstorm');
+      // BH-12/FIX-12: item_updated is the contract channel for in-place item
+      // mutations - mirror the carried item into the store so the events ledger
+      // and the items table stay one truth. Aborted turns skip the write-back
+      // (symmetric with the createItem guard): convergence already ran, a late
+      // frame must not resurrect pre-convergence state.
+      if (kind === 'item_updated' && !signal.aborted) {
+        const item = (fields as { item?: TurnItem }).item;
+        if (item?.id) this.store.updateItem(item.id, item);
+      }
       return this.bus.emit(turn.thread_id, kind, fields, { turnId: turn.id, itemId });
     };
     // arrivals after an interrupt/guardrail abort must not resurrect items the
@@ -178,10 +187,24 @@ export class TurnManager {
     if (!turn) return;
     if (turn.status !== 'running' && turn.status !== 'queued') return;
     this.store.updateTurn(turnId, { status, error });
+    this.convergeOpenItems(turnId, status);
     const kind = status === 'completed' ? 'turn_completed' : status === 'failed' ? 'turn_failed' : 'turn_aborted';
     this.bus.emit(turn.thread_id, kind, { status, text: status === 'completed' ? undefined : error, message: error }, {
       turnId,
     });
+  }
+
+  /**
+   * Converge items still pending/running when their turn ends (BH-12/FIX-12;
+   * original finalizeOpenItems semantics, turn-service: open items take the
+   * turn's terminal status + finishedAt). Store-only - the convergence is not
+   * an event, the terminal turn event already carries the outcome.
+   */
+  private convergeOpenItems(turnId: string, status: 'completed' | 'failed' | 'aborted'): void {
+    for (const item of this.store.listItemsOfTurn(turnId)) {
+      if (item.status !== 'pending' && item.status !== 'running') continue;
+      this.store.updateItem(item.id, { status, finishedAt: new Date().toISOString() });
+    }
   }
 
   /** SPEC §4: abort the kernel turn, emit turn_aborted, optional item discard. */
@@ -195,6 +218,10 @@ export class TurnManager {
     this.store.updateTurn(turnId, { status: 'aborted' });
     this.bus.emit(threadId, 'turn_aborted', { status: 'aborted' }, { turnId });
     if (discard) this.store.deleteTurnItemsExcept(turnId, `item_${turnId}_user`);
+    // converge open items here: the runTurn-side finishTurn no-ops on this path
+    // (turn row already terminal) - the original interruptTurn also finalizes
+    // open items with 'aborted' (turn-service finalizeOpenItems)
+    this.convergeOpenItems(turnId, 'aborted');
     this.aborts.get(turnId)?.abort();
     void this.delegate.abort(turn);
   }
