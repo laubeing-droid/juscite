@@ -1,0 +1,572 @@
+{
+ "ctrls": [
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-window-control-btn",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-window-control-btn",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-window-control-btn ds-window-control-btn--close",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "工作",
+   "disabled": false,
+   "cls": "astryx-segmented-button relative z-[1] apple-mode-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "脱敏",
+   "disabled": false,
+   "cls": "astryx-segmented-button relative z-[1] apple-mode-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "合规",
+   "disabled": false,
+   "cls": "astryx-segmented-button relative z-[1] apple-mode-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-titlebar-sidebar-toggle ds-no-drag ds-sidebar-t",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "新建会话",
+   "disabled": true,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "学习迭代",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "文书写作",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "法律调研",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "知识库",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "插件",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "定时任务",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "项目",
+   "disabled": false,
+   "cls": "flex min-w-0 items-center gap-1.5 rounded-md px-2 ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-no-drag inline-flex h-7 w-7 shrink-0 items-cent",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-no-drag inline-flex h-7 w-7 shrink-0 items-cent",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-no-drag inline-flex h-7 w-7 shrink-0 items-cent",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "不使用项目~",
+   "disabled": false,
+   "cls": "flex min-w-0 flex-1 text-left disabled:cursor-not-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-no-drag inline-flex h-7 w-7 shrink-0 items-cent",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "ds-no-drag inline-flex h-7 w-7 shrink-0 items-cent",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "新建会话",
+   "disabled": false,
+   "cls": "shrink-0 rounded-md px-2 py-1 text-[12px] font-med",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "连接手机",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "设置",
+   "disabled": false,
+   "cls": "flex min-h-[34px] w-full items-center gap-2.5 roun",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "inline-flex items-center gap-1 rounded-full border",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": true,
+   "cls": "relative rounded-full border px-2.5 py-1.5 shadow-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "relative rounded-full border px-2.5 py-1.5 shadow-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "relative rounded-full border px-2.5 py-1.5 shadow-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "relative rounded-full border px-2.5 py-1.5 shadow-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "relative rounded-full border px-2.5 py-1.5 shadow-",
+   "id": ""
+  },
+  {
+   "tag": "textarea",
+   "type": "",
+   "ph": "请先连接运行时（见顶部状态栏）。",
+   "value": "",
+   "disabled": true,
+   "cls": "ds-no-drag block min-w-0 resize-none break-words b",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": true,
+   "cls": "ds-no-drag flex h-9 w-9 shrink-0 items-center just",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "自动高",
+   "disabled": true,
+   "cls": "flex h-9 max-w-full items-center gap-1.5 rounded-f",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": true,
+   "cls": "ds-no-drag flex h-10 w-10 shrink-0 items-center ju",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "不使用项目",
+   "disabled": true,
+   "cls": "ds-no-drag flex h-8 max-w-[min(72vw,360px)] min-w-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "flex h-10 w-10 shrink-0 items-center justify-cente",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "跟随系统",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "浅色",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "深色",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "English",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "简体中文",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "API Key",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "ChatGPT 账号",
+   "disabled": false,
+   "cls": "flex min-h-10 min-w-0 items-center justify-center ",
+   "id": ""
+  },
+  {
+   "tag": "select",
+   "type": "",
+   "ph": "",
+   "value": "(withheld)",
+   "options": [
+    "DeepSeek",
+    "Kimi",
+    "Kimi Code",
+    "Qwen",
+    "GLM",
+    "MiniMax",
+    "Doubao",
+    "Xiaomi MiMo",
+    "LongCat",
+    "GPT / OpenAI",
+    "Claude"
+   ],
+   "disabled": false,
+   "cls": "w-full rounded-xl border border-slate-300/75 bg-wh",
+   "id": ""
+  },
+  {
+   "tag": "input",
+   "type": "text",
+   "ph": "sk-...",
+   "value": "",
+   "disabled": false,
+   "cls": "w-full rounded-xl border border-slate-300/75 bg-wh",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": false,
+   "cls": "absolute right-3 top-1/2 flex h-8 w-8 -translate-y",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "前往购买 API",
+   "disabled": false,
+   "cls": "inline-flex min-h-9 shrink-0 items-center justify-",
+   "id": ""
+  },
+  {
+   "tag": "input",
+   "type": "text",
+   "ph": "https://api.deepseek.com",
+   "value": "https://api.deepseek.com",
+   "disabled": false,
+   "cls": "w-full rounded-xl border border-slate-300/75 bg-wh",
+   "id": ""
+  },
+  {
+   "tag": "select",
+   "type": "",
+   "ph": "",
+   "value": "(withheld)",
+   "options": [
+    "OpenAI Chat Completions（默认）",
+    "OpenAI Responses",
+    "Anthropic Messages"
+   ],
+   "disabled": false,
+   "cls": "w-full rounded-xl border border-slate-300/75 bg-wh",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "已选 2 个模型 · 共 2 个可用",
+   "disabled": false,
+   "cls": "flex w-full items-center justify-between gap-2 rou",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "",
+   "disabled": true,
+   "cls": "shrink-0 rounded-xl border border-ds-border bg-ds-",
+   "id": ""
+  },
+  {
+   "tag": "select",
+   "type": "",
+   "ph": "",
+   "value": "(withheld)",
+   "options": [
+    "deepseek-flash",
+    "deepseek-v4-pro"
+   ],
+   "disabled": false,
+   "cls": "w-full rounded-xl border border-slate-300/75 bg-wh",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "关闭",
+   "disabled": false,
+   "cls": "min-h-11 rounded-xl border border-slate-300/80 bg-",
+   "id": ""
+  },
+  {
+   "tag": "button",
+   "type": "button",
+   "ph": "",
+   "value": "",
+   "text": "保存并继续",
+   "disabled": false,
+   "cls": "min-h-11 rounded-xl bg-[linear-gradient(180deg,#23",
+   "id": ""
+  }
+ ],
+ "labels": [
+  "主题",
+  "语言",
+  "模型认证方式",
+  "模型归属",
+  "模型服务 API Key",
+  "服务地址（可选）",
+  "接口协议",
+  "可选模型",
+  "默认模型"
+ ],
+ "title": "Juscite"
+}
