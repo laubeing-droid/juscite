@@ -98,11 +98,10 @@ const stubRoutes = [
   ['GET', '/v1/attachments/a1'],
   ['GET', '/v1/attachments/a1/content'],
   ['GET', '/v1/attachments/a1/diagnostics'],
-  ['GET', '/v1/memory'],
-  ['POST', '/v1/memory'],
-  ['GET', '/v1/memory/diagnostics'],
-  ['PATCH', '/v1/memory/m1'],
-  ['DELETE', '/v1/memory/m1'],
+  // C1 记忆五路由 graduated from the decision-#9 501 stubs to the REAL
+  // implementations (ROADMAP B5/C1, 2026-11-16) - same removal pattern as the
+  // knowledge family; guarded by probes/probe-b5-c1-memory.mjs, with the real
+  // graduation guard right after the walk below.
   // unknown knowledge actions keep the named 501 face (real routes live in
   // probe-b5-c2-knowledge.mjs); these two stay as the wildcard's walk
   ['GET', '/v1/knowledge/definitely-not-an-action'],
@@ -192,6 +191,26 @@ if (kInfo.body?.capabilities?.knowledge?.status !== 'available' || kInfo.body?.c
   await fail(`capabilities.knowledge must be available (C2): ${JSON.stringify(kInfo.body?.capabilities?.knowledge)}`);
 }
 console.log('knowledge graduation OK: diagnostics/tree 200 real face + capabilities.knowledge available');
+
+// C1 graduation guard: the memory family is REAL now - diagnostics answers
+// 200 {enabled,rootDir,activeCount,tombstoneCount,lastInjectedIds} (all-zero
+// counts on a fresh runtime) and capabilities.memory is available (a 501 here
+// means the memory face regressed back to a stub). Full CRUD/policy/recall
+// semantics live in probes/probe-b5-c1-memory.mjs.
+const mDiag = await jfetch('/v1/memory/diagnostics');
+if (mDiag.status !== 200 || mDiag.body?.enabled !== true || mDiag.body?.activeCount !== 0 || mDiag.body?.tombstoneCount !== 0
+  || !Array.isArray(mDiag.body?.lastInjectedIds)) {
+  await fail(`GET /v1/memory/diagnostics must answer the real face (C1): ${JSON.stringify(mDiag)?.slice(0, 200)}`);
+}
+const mList = await jfetch('/v1/memory');
+if (mList.status !== 200 || Array.isArray(mList.body?.memories) === false || mList.body?.total !== 0) {
+  await fail(`GET /v1/memory must answer the real list face (C1): ${JSON.stringify(mList)?.slice(0, 200)}`);
+}
+const mInfo = await jfetch('/v1/runtime/info');
+if (mInfo.body?.capabilities?.memory?.status !== 'available' || mInfo.body?.capabilities?.memory?.enabled !== true) {
+  await fail(`capabilities.memory must be available (C1): ${JSON.stringify(mInfo.body?.capabilities?.memory)}`);
+}
+console.log('memory graduation OK: diagnostics/list 200 real face + capabilities.memory available');
 
 // ---- 2. turn attachments refusal (never silently drop submitted content) ----
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });

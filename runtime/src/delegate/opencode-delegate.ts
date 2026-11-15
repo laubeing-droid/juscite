@@ -16,6 +16,7 @@ import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
 import type { SkillResolver, SkillResolution } from '../tools/skill-injection.js';
 import type { McpToolProvider } from '../mcp/provider.js';
+import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 
 interface LiveTurn {
@@ -96,6 +97,18 @@ function withSkillInjection(prompt: string, resolution: SkillResolution | null):
   return `${prompt}\n\n${resolution.injectionText}`;
 }
 
+/** C1 注入通道 (ROADMAP B5, audit named-caliber-1.md §C1 ②-3): append the
+ * resolved long-term-memory block to the kernel-facing prompt - the
+ * architecture translation of the original model-request-layer memory
+ * instructions (agent-loop.js memoryInstructions; format verbatim:
+ * "Relevant long-term memories for this turn:\n- [{id}] ({scope}) {content}").
+ * No-op without a resolution or an empty one - memory-less turns keep their
+ * exact prompt bytes. */
+function withMemoryInjection(prompt: string, resolution: MemoryTurnResolution | null): string {
+  if (!resolution?.injectionText) return prompt;
+  return `${prompt}\n\n${resolution.injectionText}`;
+}
+
 export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   readonly name = 'opencode';
   private live = new Map<string, LiveTurn>(); // by runtime turn id
@@ -126,6 +139,12 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
      * carrying the resolution (probe-assertable observability). Absent = no
      * injection (pre-B4 delegates/probes keep their exact behavior). */
     skills?: SkillResolver;
+    /** C1 记忆注入 (ROADMAP B5): per-turn memory retrieval + instruction
+     * block over the FileMemoryStore (createFileMemoryTurnResolver). Same
+     * injection channel as skills; observability rides pipeline_stage
+     * 'input_remembered' (memory details) and diagnostics.lastInjectedIds.
+     * Absent = no injection. */
+    memory?: MemoryTurnResolver;
   } = {},
     private sessions?: ThreadSessions,
   ) {
@@ -204,6 +223,39 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       }
       if (aborted()) return;
     }
+    // C1 记忆注入 (ROADMAP B5): retrieve once per turn and record the block on
+    // the turn pipeline (original recordPipelineStage 'input_remembered'
+    // covers memory + skill instructions, agent-loop.js:1938; retrieveMemories
+    // turn-cache semantics). Fail-open like the D3 skill resolution: a store
+    // problem never breaks the turn. No match -> zero events, zero prompt
+    // change; diagnostics.lastInjectedIds is updated inside the resolver.
+    let memoryResolution: MemoryTurnResolution | null = null;
+    if (this.opts.memory) {
+      try {
+        if (!aborted()) {
+          memoryResolution = await this.opts.memory.resolveTurn({
+            prompt: input.prompt,
+            threadId: input.threadId,
+            turnId: input.turnId,
+            workspace: input.workspace,
+          });
+          if (memoryResolution.instructions.length > 0) {
+            input.emit('pipeline_stage', {
+              stage: 'input_remembered',
+              label: PIPELINE_STAGE_LABELS['input_remembered'],
+              details: {
+                memoryIds: memoryResolution.memoryIds,
+                instructions: memoryResolution.instructions,
+              },
+            });
+          }
+        }
+      } catch (err) {
+        process.stderr.write(`[juscite runtime] memory injection skipped: ${err instanceof Error ? err.message : String(err)}\n`);
+        memoryResolution = null;
+      }
+      if (aborted()) return;
+    }
     // B5 ③: research prompts that name 北大法宝/PKULaw/法律调研/多源调研 wait
     // for an enabled pkulaw* MCP server to finish initializing, at most 30s
     // (original runtime-factory.js listTools gate). A failed/slow source never
@@ -244,11 +296,16 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // (appended last - each instruction is self-describing "Active Skill:"),
     // and seedPrompt below stays the FULL kernel-facing text so the echo
     // guard holds on injected turns too.
-    const kernelPrompt = withSkillInjection(
-      isLegalResearchWorkflowPrompt(input.prompt)
-        ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-        : input.prompt,
-      skillResolution,
+    // C1 ④: the memory instruction block appends after the skill block (the
+    // seed guard covers the whole kernel-facing text either way).
+    const kernelPrompt = withMemoryInjection(
+      withSkillInjection(
+        isLegalResearchWorkflowPrompt(input.prompt)
+          ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+          : input.prompt,
+        skillResolution,
+      ),
+      memoryResolution,
     );
     const live: LiveTurn = {
       input,

@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -59,6 +59,14 @@ export type LegalToolName = (typeof LEGAL_TOOL_NAMES)[number];
  * tool-output.ts; every definition carries policy:'auto' like the original,
  * so the whole family rides the approval gate per the auto semantics below. */
 export const KNOWLEDGE_FAMILY_TOOL_NAMES = KNOWLEDGE_TOOL_NAMES;
+
+/** C1 记忆四工具 (ROADMAP B5, 2026-11-16; audit named-caliber-1.md §C1 模型工具
+ * 行): the exact names the original memory-tool-provider.js registered.
+ * Executors live in tools/mcp-server.ts (HTTP-face backed over /v1/memory/*);
+ * search/create carry the original policy:'auto' (whitelist-fallback under
+ * asking policies), update/delete carry 'on-request' (park under every asking
+ * policy) - the split is encoded in AUTO_POLICY_TOOL_NAMES below. */
+export const MEMORY_FAMILY_TOOL_NAMES = MEMORY_TOOL_NAMES;
 
 /**
  * B5: external MCP sources are exposed through the runtime's own local MCP
@@ -92,6 +100,7 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...GUI_TOOL_NAMES,
   ...MCP_PROXY_TOOL_NAMES,
   ...KNOWLEDGE_TOOL_NAMES,
+  ...MEMORY_TOOL_NAMES,
 ]);
 
 /**
@@ -160,6 +169,12 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   // on ALL 14 definitions - the whole family is whitelist-fallback under
   // on-request/suggest and still parks under untrusted (same line as skills).
   ...KNOWLEDGE_TOOL_NAMES,
+  // C1 memory four (ROADMAP B5): ONLY search/create are auto in the original
+  // memory-tool-provider.js; update/delete are 'on-request' and stay OUT of
+  // this set - they park under every asking policy (original defineTool
+  // tables, audit named-caliber-1.md §C1 模型工具行).
+  'memory_search',
+  'memory_create',
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {

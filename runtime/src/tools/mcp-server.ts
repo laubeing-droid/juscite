@@ -30,6 +30,11 @@
  *          executors go through the runtime /v1/knowledge/* HTTP face -
  *          single store writer lives there; auto_retrieve rides the SPEC §11
  *          limitRetrievalInjection ≤2000-token hard bound)
+ *   memory_search / memory_create / memory_update / memory_delete
+ *                                          (C1 memory four; ROADMAP B5, audit
+ *          named-caliber-1.md §C1 模型工具行; executors go through the runtime
+ *          /v1/memory/* HTTP face; policies auto/auto/on-request/on-request
+ *          like the original memory-tool-provider.js defineTool tables)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -752,6 +757,130 @@ function knowledgeWritingStyle(args: Record<string, unknown>): Record<string, un
 }
 
 // ---------------------------------------------------------------------------
+// C1 memory four (ROADMAP B5; original adapters/tool/memory-tool-provider.js
+// executed in-process against the store - this process holds no store, so
+// every executor goes through the runtime /v1/memory/* HTTP face, the same
+// single-writer discipline as the knowledge tools). Schema keys keep the
+// original snake_case (recall_policy / capture_source / include_deleted);
+// policy auto (search/create) vs on-request (update/delete) per the original
+// defineTool tables - the split lives in tool-allowlist.ts AUTO_POLICY faces.
+// ---------------------------------------------------------------------------
+
+/** Memory face fetch with named-error mapping: 409 confirmation_required /
+ * 400 secret_rejected surface as isError tool outputs the model can act on
+ * (original execute() catch semantics), everything else throws ToolError. */
+async function memoryFace(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; body: any }> {
+  return runtimeFetch(path, { timeoutMs: 20_000, ...init });
+}
+
+function memoryStringArg(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function memoryStringArrayArg(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(memoryStringArg).filter(Boolean) : [];
+}
+
+async function memorySearch(args: Record<string, unknown>, ctx: { threadId: string; workspace?: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const query = memoryStringArg(args.query);
+  if (!query) return new ToolResultIsError({ error: 'query is required' });
+  const qs = new URLSearchParams({ query });
+  if (memoryStringArg(args.scope)) qs.set('scope', memoryStringArg(args.scope));
+  if (memoryStringArg(args.category)) qs.set('category', memoryStringArg(args.category));
+  if (args.include_deleted === true) qs.set('include_deleted', 'true');
+  if (ctx.workspace) qs.set('workspace', ctx.workspace);
+  const limit = typeof args.limit === 'number' && Number.isFinite(args.limit)
+    ? Math.min(50, Math.max(1, Math.floor(args.limit)))
+    : 10;
+  qs.set('limit', String(limit));
+  const result = await memoryFace(`/v1/memory?${qs.toString()}`);
+  if (result.status !== 200) throw new ToolError(`memory_search failed (${result.status}: ${result.body?.message ?? 'no message'})`);
+  return { total: Number(result.body?.total ?? 0), memories: result.body?.memories ?? [] };
+}
+
+async function memoryCreate(args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const content = memoryStringArg(args.content);
+  if (!content) return new ToolResultIsError({ error: 'content is required' });
+  const captureSource = ['automatic', 'explicit', 'confirmed', 'manual'].includes(memoryStringArg(args.capture_source))
+    ? memoryStringArg(args.capture_source)
+    : 'automatic';
+  const scope = ['user', 'workspace', 'project'].includes(memoryStringArg(args.scope)) ? memoryStringArg(args.scope) : 'workspace';
+  const body: Record<string, unknown> = {
+    content,
+    scope,
+    category: memoryStringArg(args.category) || 'other',
+    // model-facing schema keys stay snake_case (original); the REST body is
+    // the runtime's camelCase MemoryCreateRequest (original executor mapped
+    // args->store.create the same way)
+    recallPolicy: memoryStringArg(args.recall_policy) || 'relevant',
+    captureSource,
+    confidence:
+      typeof args.confidence === 'number' && Number.isFinite(args.confidence)
+        ? args.confidence
+        : captureSource === 'automatic'
+          ? 0.8
+          : 1,
+    workspace: memoryStringArg(args.workspace) || ctx.workspace || undefined,
+    project: scope === 'project' ? ctx.workspace || undefined : undefined,
+    sourceThreadId: ctx.threadId,
+    ...(ctx.turnId ? { sourceTurnId: ctx.turnId } : {}),
+    tags: memoryStringArrayArg(args.tags),
+  };
+  const result = await memoryFace('/v1/memory', { method: 'POST', body });
+  if (result.status === 201) return { memory: result.body?.memory };
+  // policy surface (original execute() catch): 409 = confirmation_required
+  // (the model may ask the user to confirm and retry with
+  // capture_source:'confirmed'); 400 + "Secrets such as" = secret_rejected.
+  const message = String(result.body?.message ?? 'no message');
+  if (result.status === 409) {
+    return new ToolResultIsError({ error: message, code: 'confirmation_required', confirmationRequired: true });
+  }
+  if (result.status === 400 && message.includes('Secrets such as')) {
+    return new ToolResultIsError({ error: message, code: 'secret_rejected', confirmationRequired: false });
+  }
+  throw new ToolError(`memory_create failed (${result.status}: ${message})`);
+}
+
+async function memoryUpdate(args: Record<string, unknown>, ctx: { threadId: string; workspace?: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const id = memoryStringArg(args.id);
+  if (!id) return new ToolResultIsError({ error: 'id is required' });
+  const scope = memoryStringArg(args.scope);
+  const body: Record<string, unknown> = {};
+  if (memoryStringArg(args.content)) body.content = memoryStringArg(args.content);
+  if (scope) body.scope = scope;
+  if (memoryStringArg(args.category)) body.category = memoryStringArg(args.category);
+  if (memoryStringArg(args.recall_policy)) body.recallPolicy = memoryStringArg(args.recall_policy);
+  if (Array.isArray(args.tags)) body.tags = memoryStringArrayArg(args.tags);
+  if (typeof args.confidence === 'number' && Number.isFinite(args.confidence)) body.confidence = args.confidence;
+  if (typeof args.disabled === 'boolean') body.disabled = args.disabled;
+  if (args.restore === true) body.restore = true;
+  // original update path re-scopes workspace context for non-user scopes
+  if (scope && scope !== 'user') {
+    body.workspace = ctx.workspace || undefined;
+    if (scope === 'project') body.project = ctx.workspace || undefined;
+  }
+  const result = await memoryFace(`/v1/memory/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+  if (result.status === 200) return { memory: result.body?.memory };
+  const message = String(result.body?.message ?? 'no message');
+  if (result.status === 409) {
+    return new ToolResultIsError({ error: message, code: 'confirmation_required', confirmationRequired: true });
+  }
+  if (result.status === 400 && message.includes('Secrets such as')) {
+    return new ToolResultIsError({ error: message, code: 'secret_rejected', confirmationRequired: false });
+  }
+  throw new ToolError(`memory_update failed (${result.status}: ${message})`);
+}
+
+async function memoryDelete(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  if (typeof args.id !== 'string' || !args.id.trim()) {
+    return new ToolResultIsError({ error: 'id is required' });
+  }
+  const result = await memoryFace(`/v1/memory/${encodeURIComponent(args.id.trim())}`, { method: 'DELETE' });
+  if (result.status === 200) return { memory: result.body?.memory };
+  throw new ToolError(`memory_delete failed (${result.status}: ${result.body?.message ?? 'no message'})`);
+}
+
+// ---------------------------------------------------------------------------
 // MCP stdio protocol (JSON-RPC 2.0, newline-delimited)
 // ---------------------------------------------------------------------------
 
@@ -1427,6 +1556,84 @@ const TOOLS: ToolDef[] = [
     },
     policy: 'auto',
     run: async (args) => knowledgeWritingStyle(args),
+  },
+  // ---- C1 memory four (ROADMAP B5; original memory-tool-provider.js,
+  // policies auto/auto/on-request/on-request like the original tables) ----
+  {
+    name: 'memory_search',
+    description: 'Search active long-term memories before creating, updating, or forgetting one.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        scope: { type: 'string', enum: ['user', 'workspace', 'project'] },
+        category: { type: 'string', enum: ['profile', 'preference', 'workflow', 'project', 'interest', 'matter', 'other'] },
+        include_deleted: { type: 'boolean' },
+        limit: { type: 'number', minimum: 1, maximum: 50 },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args, ctx) => memorySearch(args, ctx),
+  },
+  {
+    name: 'memory_create',
+    description: 'Create or deduplicate a long-term memory. Automatic captures are policy-checked and may require confirmation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        content: { type: 'string' },
+        scope: { type: 'string', enum: ['user', 'workspace', 'project'] },
+        category: { type: 'string', enum: ['profile', 'preference', 'workflow', 'project', 'interest', 'matter', 'other'] },
+        recall_policy: { type: 'string', enum: ['always', 'relevant'] },
+        capture_source: {
+          type: 'string',
+          enum: ['automatic', 'explicit', 'confirmed', 'manual'],
+        },
+        confidence: { type: 'number', minimum: 0, maximum: 1 },
+        workspace: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['content'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args, ctx) => memoryCreate(args, ctx),
+  },
+  {
+    name: 'memory_update',
+    description: 'Update or disable an existing long-term memory.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        content: { type: 'string' },
+        scope: { type: 'string', enum: ['user', 'workspace', 'project'] },
+        category: { type: 'string', enum: ['profile', 'preference', 'workflow', 'project', 'interest', 'matter', 'other'] },
+        recall_policy: { type: 'string', enum: ['always', 'relevant'] },
+        tags: { type: 'array', items: { type: 'string' } },
+        confidence: { type: 'number', minimum: 0, maximum: 1 },
+        disabled: { type: 'boolean' },
+        restore: { type: 'boolean' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    policy: 'on-request',
+    run: (args, ctx) => memoryUpdate(args, ctx),
+  },
+  {
+    name: 'memory_delete',
+    description: 'Delete a long-term memory by writing a tombstone.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    policy: 'on-request',
+    run: (args) => memoryDelete(args),
   },
 ];
 

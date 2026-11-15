@@ -425,26 +425,46 @@ const extractNpcArticleText = async (result: NpcCandidate, query: string): Promi
     if (!signedUrl) return { articleExtractError: 'download URL unavailable' };
     const buffer = await fetchArrayBuffer(signedUrl);
     const text = await extractDocxTextFromBuffer(buffer);
-    const articles = splitIntoArticles(text);
-    const numberedArticle = findArticleByNumber(articles, result.articleQuery);
-    if (numberedArticle) {
-      return {
-        articleText: numberedArticle.text.slice(0, MAX_ARTICLE_TEXT_CHARS),
-        articleTextSource: 'article-number',
-      };
-    }
-    const keywordArticles = findArticlesByKeywords(articles, query, result.title);
-    if (keywordArticles.length) {
-      return {
-        articleText: keywordArticles.map((article) => article.text).join('\n\n').slice(0, MAX_ARTICLE_TEXT_CHARS),
-        articleTextSource: 'keyword',
-      };
-    }
-    return { articleExtractError: 'no matching article found in DOCX' };
+    return extractRegulationArticleText(text, query, result.title, result.articleQuery);
   } catch (error) {
     return { articleExtractError: error instanceof Error ? error.message : String(error) };
   }
 };
+
+export interface RegulationArticleExtraction {
+  articleText?: string;
+  articleTextSource?: 'article-number' | 'keyword';
+  articleExtractError?: string;
+}
+
+/** Article-level extraction from a regulation's plain text (the deterministic
+ * core of the NPC docx path: 第X条 split -> by-number -> by-keyword). Exported
+ * for the C3 probe so the 条文级 excerpt acceptance assertion
+ * (audit named-caliber-2.md §2 ③-4) runs offline against synthetic regulation
+ * text - the network path itself stays behind extractNpcArticleText. */
+export function extractRegulationArticleText(
+  text: string,
+  query: string,
+  title: string,
+  articleQuery?: string,
+): RegulationArticleExtraction {
+  const articles = splitIntoArticles(text);
+  const numberedArticle = findArticleByNumber(articles, articleQuery);
+  if (numberedArticle) {
+    return {
+      articleText: numberedArticle.text.slice(0, MAX_ARTICLE_TEXT_CHARS),
+      articleTextSource: 'article-number',
+    };
+  }
+  const keywordArticles = findArticlesByKeywords(articles, query, title);
+  if (keywordArticles.length) {
+    return {
+      articleText: keywordArticles.map((article) => article.text).join('\n\n').slice(0, MAX_ARTICLE_TEXT_CHARS),
+      articleTextSource: 'keyword',
+    };
+  }
+  return { articleExtractError: 'no matching article found in DOCX' };
+}
 
 const collectOutline = (node: unknown, maxItems = 28): string[] => {
   const result: string[] = [];
