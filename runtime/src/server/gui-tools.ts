@@ -1,0 +1,68 @@
+/**
+ * A4/B3 GUI local tools (goal / todo / create_plan) - shared definitions and
+ * the live-turn context registry.
+ *
+ * Original architecture (juscite-Kun版): goal/todo/create_plan were in-process
+ * local tool providers registered straight into the runtime's tool registry
+ * (dist/server/runtime-factory.js:311-320 -> adapters/tool/goal-tools.js /
+ * todo-tools.js / create-plan-tool.js) with context.threadId injected per turn.
+ * This runtime's kernel is opencode: tools reach the model through a kernel-
+ * managed MCP local server (tools/mcp-server.ts, seeded by this work as the
+ * B3 foundation), so the per-turn context has to be reconstructed instead of
+ * injected:
+ *
+ *  1. The delegate sees the kernel's message.part.updated (tool part) for a
+ *     GUI tool BEFORE the kernel executes the MCP call, and knows both the
+ *     kernel session and the owning runtime thread -> record() here.
+ *  2. The MCP server asks GET /v1/runtime/gui-tool-context which resolves the
+ *     freshest record for that tool (fallbacks: any fresh GUI record, then the
+ *     most recently updated thread - deterministic for the stub delegate and
+ *     for quiet installs).
+ */
+import type { Store } from '../store/db.js';
+
+/** The six tool names (original surface: 3 goal + 2 todo + 1 plan). */
+export const GOAL_TOOL_NAMES = ['get_goal', 'create_goal', 'update_goal'] as const;
+export const TODO_TOOL_NAMES = ['todo_list', 'todo_write'] as const;
+export const PLAN_TOOL_NAMES = ['create_plan'] as const;
+export const GUI_TOOL_NAMES = [...GOAL_TOOL_NAMES, ...TODO_TOOL_NAMES, ...PLAN_TOOL_NAMES] as const;
+export type GuiToolName = (typeof GUI_TOOL_NAMES)[number];
+
+/** The kernel prefixes MCP tool ids with the server id (`<server>_<tool>`),
+ * e.g. `juscite-gui_create_goal`. Strip the known prefixes; exact-name match
+ * against the enumeration (audit B1 §③: 具名放行清单, not prefix guessing). */
+export function guiToolNameOf(kernelToolId: string): GuiToolName | undefined {
+  const bare = kernelToolId.replace(/^juscite[-_]gui_/, '');
+  return (GUI_TOOL_NAMES as readonly string[]).includes(bare) ? (bare as GuiToolName) : undefined;
+}
+
+/** Per-tool freshness window: a record older than this is stale (the kernel
+ * executes the MCP call right after the tool part appears; 120s is generous
+ * even for cold model turns, and bounds cross-thread bleed). */
+const RECORD_TTL_MS = 120_000;
+
+interface GuiRecord {
+  threadId: string;
+  sessionId: string;
+  tool: GuiToolName;
+  at: number;
+}
+
+export class GuiToolContext {
+  private records: GuiRecord[] = [];
+
+  /** Called by the delegate on every GUI tool part sighting (kernel event). */
+  record(threadId: string, sessionId: string, tool: GuiToolName): void {
+    this.records.push({ threadId, sessionId, tool, at: Date.now() });
+    if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
+  }
+
+  /** Resolve the thread a GUI tool call should operate on. */
+  resolve(tool: GuiToolName, store: Store): { threadId: string; workspace?: string; mode: string } | undefined {
+    const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS);
+    const hit = [...fresh].reverse().find((r) => r.tool === tool) ?? [...fresh].reverse().find((r) => GUI_TOOL_NAMES.includes(r.tool));
+    const thread = hit ? store.getThread(hit.threadId) : store.listThreads(1)[0];
+    if (!thread) return undefined;
+    return { threadId: thread.id, workspace: thread.workspace, mode: thread.mode };
+  }
+}

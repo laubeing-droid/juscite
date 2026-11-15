@@ -6,6 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
+import type { KernelSessionOps } from '../server/thread-ops.js';
+import { guiToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 
@@ -36,7 +38,7 @@ interface LiveTurn {
   finished: boolean;
 }
 
-export class OpenCodeDelegate implements TurnDelegate {
+export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   readonly name = 'opencode';
   private live = new Map<string, LiveTurn>(); // by runtime turn id
   /** steers that arrived before the turn's kernel session existed (sidecar warmup) */
@@ -49,7 +51,7 @@ export class OpenCodeDelegate implements TurnDelegate {
   constructor(
     private sidecar: OpencodeSidecar,
     private client: OpencodeClient,
-    private opts: { agent?: string } = {},
+    private opts: { agent?: string; guiTools?: GuiToolContext; provider?: { id: string; model: string } } = {},
     private sessions?: ThreadSessions,
   ) {
     // event routing happens per-turn via the subscription taken in execute();
@@ -236,7 +238,10 @@ export class OpenCodeDelegate implements TurnDelegate {
   /**
    * Per-request deny-by-default tool map (SPEC §5 restrictedTools; arch03 §1.5):
    * enumerate every kernel tool id, default all to false, then allow the
-   * legal-domain whitelist prefixes (pkulaw-/yuandian/qcc- MCP tool names).
+   * legal-domain whitelist prefixes (pkulaw-/yuandian/qcc- MCP tool names) and
+   * the A4 GUI tool enumeration (goal/todo/create_plan via the juscite-gui MCP
+   * server - exact 具名清单 after prefix strip, audit B1 §③; bare names kept
+   * for kernels that forward MCP ids unprefixed).
    * Unknown self-connected MCP results never reach the model unvetted.
    */
   private restrictedToolsAllow = [/^(?:pkulaw-|yuandian(?:_|-))/, /^qcc-legal-/];
@@ -250,7 +255,9 @@ export class OpenCodeDelegate implements TurnDelegate {
       return { bash: false, edit: false, write: false, apply_patch: false, task: false, webfetch: false, websearch: false };
     }
     const map: Record<string, boolean> = {};
-    for (const id of ids) map[id] = this.restrictedToolsAllow.some((re) => re.test(id));
+    for (const id of ids) {
+      map[id] = this.restrictedToolsAllow.some((re) => re.test(id)) || guiToolNameOf(id) !== undefined;
+    }
     return map;
   }
 
@@ -360,6 +367,12 @@ export class OpenCodeDelegate implements TurnDelegate {
           const toolName = String(part.tool ?? state.title ?? 'tool');
           let tracked = live.toolItems.get(partId);
           if (!tracked) {
+            // A4: a GUI tool (goal/todo/create_plan) part sighting happens right
+            // before the kernel executes the MCP call - record the owning thread
+            // so the MCP server's /gui-tool-context resolution hits THIS thread
+            // (gui-tools.ts resolution ladder step 1)
+            const guiTool = guiToolNameOf(toolName);
+            if (guiTool && this.opts.guiTools) this.opts.guiTools.record(input.threadId, live.sessionId, guiTool);
             const callItem: TurnItem = {
               id: `item_${randomUUID()}`,
               turnId: input.turnId,
@@ -492,6 +505,21 @@ export class OpenCodeDelegate implements TurnDelegate {
   async abort(turn: TurnRecord): Promise<void> {
     const live = this.live.get(turn.id);
     if (live) await this.client.sessionAbort(live.sessionId).catch(() => {});
+  }
+
+  /** A4 KernelSessionOps: fork the kernel session (thread fork/resume keeps
+   * the kernel-side conversation, not just the API history). */
+  async forkSession(sessionId: string): Promise<string | undefined> {
+    return this.client.sessionFork(sessionId);
+  }
+
+  /** A4 KernelSessionOps: kernel-side context summarization for compact. */
+  async summarizeSession(threadId: string): Promise<boolean | undefined> {
+    const sessionId = this.sessions?.getThreadSession(threadId);
+    if (!sessionId) return undefined;
+    const provider = this.opts.provider;
+    if (!provider) return undefined;
+    return this.client.sessionSummarize(sessionId, provider.id, provider.model);
   }
 
   /** Diagnostic passthrough for probes. */

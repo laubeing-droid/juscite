@@ -11,6 +11,8 @@ import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
+import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
+import { GuiToolContext, guiToolNameOf } from './gui-tools.js';
 
 export interface ServerConfig {
   host: string;
@@ -32,6 +34,10 @@ export interface RuntimeContext {
   store: Store;
   bus: EventBus;
   turns: import('../delegate/turn-manager.js').TurnManager;
+  /** A4: kernel-session continuation for fork/compact (OpenCodeDelegate; absent on the stub). */
+  kernel?: KernelSessionOps;
+  /** A4: GUI tool (goal/todo/create_plan) live-thread resolution (MCP server callback). */
+  guiTools?: GuiToolContext;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -381,18 +387,45 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   const stub501 = (what: string) => () => {
     throw { code: 'not_implemented', message: `${what}: implemented in a later build (named stub, spec §2/decision #9)` } as any;
   };
-  router.post('/v1/threads/:id/fork', stub501('thread fork'));
-  router.post('/v1/threads/:id/goal', stub501('thread goal'));
-  router.get('/v1/threads/:id/goal', stub501('thread goal'));
-  router.delete('/v1/threads/:id/goal', stub501('thread goal'));
-  router.get('/v1/threads/:id/todos', stub501('thread todos'));
-  router.post('/v1/threads/:id/todos', stub501('thread todos'));
-  router.delete('/v1/threads/:id/todos', stub501('thread todos'));
-  router.post('/v1/threads/:id/compact', stub501('thread compact'));
+
+  // ---- A4 会话管理 (B2, ROADMAP A4 DoD): fork / goal / todos / compact /
+  // resume-thread are REAL implementations. Semantics: server/thread-ops.ts
+  // (ported from the original routes/threads.js + turns.js compactTurn +
+  // sessions.js resumeSession). The renderer calls GET+POST+DELETE on
+  // goal/todos (AppShell get/set/clearThreadGoal/Todos) - POST is the original
+  // "PUT"-style mutator verb.
+  router.post('/v1/threads/:id/fork', async (_req, m, body: any) =>
+    forkThread(store, bus, ctx.kernel, m.params.id!, { relation: body?.relation, title: body?.title }, ctx.servedModel),
+  );
+  router.get('/v1/threads/:id/goal', (_req, m) => ({ goal: getGoal(store, m.params.id!) }));
+  router.post('/v1/threads/:id/goal', (_req, m, body: any) =>
+    ({ goal: setGoal(store, bus, m.params.id!, { objective: body?.objective, status: body?.status, tokenBudget: body?.tokenBudget }) }),
+  );
+  router.delete('/v1/threads/:id/goal', (_req, m) => ({ cleared: clearGoal(store, bus, m.params.id!) }));
+  router.get('/v1/threads/:id/todos', (_req, m) => ({ todos: getTodos(store, m.params.id!) }));
+  router.post('/v1/threads/:id/todos', (_req, m, body: any) => ({ todos: setTodos(store, bus, m.params.id!, { todos: body?.todos }) }));
+  router.delete('/v1/threads/:id/todos', (_req, m) => ({ cleared: clearTodos(store, bus, m.params.id!) }));
+  router.post('/v1/threads/:id/compact', async (_req, m, body: any) =>
+    compactThread(store, bus, ctx.kernel, m.params.id!, { reason: body?.reason, budgetTokens: body?.budgetTokens }),
+  );
+  router.post('/v1/sessions/:id/resume-thread', async (_req, m, body: any) =>
+    resumeThread(store, bus, ctx.kernel, m.params.id!, { workspace: body?.workspace, model: body?.model, mode: body?.mode }, ctx.servedModel),
+  );
+
+  // A4/B3: GUI tool (goal/todo/create_plan) context resolution - the MCP local
+  // server (tools/mcp-server.ts) asks here which thread a model tool call
+  // should operate on (the kernel gives MCP calls no session identity).
+  router.get('/v1/runtime/gui-tool-context', (_req, m) => {
+    const asked = m.query.get('tool') ?? '';
+    const tool = guiToolNameOf(asked);
+    const resolved = tool ? ctx.guiTools?.resolve(tool, store) : undefined;
+    if (!resolved) throw { code: 'conflict', message: `no thread context for gui tool ${asked}` } as any;
+    return resolved;
+  });
+
   router.post('/v1/approvals/:id', stub501('approvals'));
   router.post('/v1/user-inputs/:id', stub501('user-inputs'));
   router.post('/v1/user-input/:id', stub501('user-inputs (legacy spelling)'));
-  router.post('/v1/sessions/:id/resume-thread', stub501('session resume'));
   router.get('/v1/attachments', stub501('attachments list'));
   router.post('/v1/attachments', stub501('attachments upload'));
   router.post('/v1/attachments/from-file', stub501('attachments from-file'));

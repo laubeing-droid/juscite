@@ -25,6 +25,16 @@ export interface ThreadRecord {
   model?: string;
   /** opencode kernel session carrying this thread's conversation (A1). */
   opencode_session?: string | null;
+  /** A4 会话管理 columns (raw JSON for goal/todos; ISO string for forked_at). */
+  relation?: string | null;
+  parent_thread_id?: string | null;
+  forked_from_thread_id?: string | null;
+  forked_from_title?: string | null;
+  forked_at?: string | null;
+  forked_from_message_count?: number | null;
+  forked_from_turn_count?: number | null;
+  goal?: string | null;
+  todos?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -118,7 +128,9 @@ export interface RuntimeEvent extends EventEnvelope {
 // green (2026-11-15). ----
 
 export type TurnItemRole = 'user' | 'assistant' | 'system' | 'tool';
-export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted';
+/** 'expired' (approval) / 'cancelled' (user_input) are the original's
+ * clone-finalization terminal states (thread-service cloneItemForFork). */
+export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'expired' | 'cancelled';
 
 /** Discriminator is `kind`; fields are FLAT (no payload sub-object). */
 export interface TurnItem {
@@ -168,8 +180,87 @@ export interface ContractThread {
   mode: ThreadMode;
   workspace?: string;
   model?: string;
+  /** A4 会话管理: relation + fork lineage (original ThreadSchema, contracts/threads.js) */
+  relation?: ThreadRelation;
+  parentThreadId?: string;
+  forkedFromThreadId?: string;
+  forkedFromTitle?: string;
+  forkedAt?: string;
+  forkedFromMessageCount?: number;
+  forkedFromTurnCount?: number;
+  goal?: ThreadGoal;
+  todos?: ThreadTodoList;
   createdAt: string;
   updatedAt: string;
+}
+
+// ---- A4 wire shapes (mirror of the original contracts/threads.js; the shell
+// renderer reads these field names verbatim - AppShell threadFromCore/goalFromCore/
+// todosFromCore) ----
+
+export type ThreadRelation = 'primary' | 'fork' | 'side';
+
+export type ThreadGoalStatus =
+  | 'active'
+  | 'paused'
+  | 'blocked'
+  | 'usageLimited'
+  | 'budgetLimited'
+  | 'complete';
+
+export interface ThreadGoal {
+  threadId: string;
+  objective: string;
+  status: ThreadGoalStatus;
+  tokenBudget?: number | null;
+  tokensUsed: number;
+  timeUsedSeconds: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ThreadTodoStatus = 'pending' | 'in_progress' | 'completed';
+
+export interface ThreadTodoSource {
+  kind: 'plan';
+  planId: string;
+  relativePath: string;
+  ordinal: number;
+  contentHash: string;
+}
+
+export interface ThreadTodoItem {
+  id: string;
+  content: string;
+  status: ThreadTodoStatus;
+  source?: ThreadTodoSource;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ThreadTodoList {
+  threadId: string;
+  items: ThreadTodoItem[];
+  updatedAt: string;
+}
+
+/** POST /v1/threads/{id}/compact response (original CompactResponse, contracts/turns.js). */
+export interface CompactResponse {
+  threadId: string;
+  replacedTokens: number;
+  summary: string;
+  pinnedConstraints: string[];
+  sourceDigest?: string;
+  digestMarker?: string;
+  sourceItemIds?: string[];
+}
+
+/** POST /v1/sessions/{id}/resume-thread response (original sessions.js - snake_case wire). */
+export interface ResumeThreadResponse {
+  thread_id: string;
+  session_id: string;
+  message_count: number;
+  summary: string;
 }
 
 export interface StartTurnResponse {

@@ -124,6 +124,27 @@ export class OpencodeClient {
     if (err) throw new Error(`session abort failed: ${typeof err === 'string' ? err : JSON.stringify(err).slice(0, 300)}`);
   }
 
+  /** A4 fork/resume: kernel-side session fork - the new session carries the
+   * full conversation context (POST /session/{id}/fork -> Session). */
+  async sessionFork(sessionId: string): Promise<string> {
+    const res: any = await this.sdk().session.fork({ path: { id: sessionId } } as any);
+    const err = res?.error;
+    if (err) throw new Error(`session fork failed: ${typeof err === 'string' ? err : JSON.stringify(err).slice(0, 300)}`);
+    const id = res?.data?.id ?? res?.id;
+    if (!id) throw new Error(`session fork returned no id: ${JSON.stringify(res).slice(0, 300)}`);
+    return String(id);
+  }
+
+  /** A4 compact: kernel-side context summarization (POST /session/{id}/summarize
+   * -> boolean). providerID/modelID select the model that writes the summary. */
+  async sessionSummarize(sessionId: string, providerID: string, modelID: string): Promise<boolean> {
+    const res: any = await this.sdk().session.summarize({ path: { id: sessionId }, body: { providerID, modelID } } as any);
+    const err = res?.error;
+    if (err) throw new Error(`session summarize failed: ${typeof err === 'string' ? err : JSON.stringify(err).slice(0, 300)}`);
+    const ok = res?.data ?? res;
+    return ok === true || ok?.toString() === 'true';
+  }
+
   async health(): Promise<{ healthy: boolean; version?: string }> {
     const ep = this.sidecar.getEndpoint();
     if (!ep) throw new Error('sidecar not ready');
