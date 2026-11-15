@@ -74,7 +74,7 @@ not_implemented/aborted）。
 - heartbeat：每 15s 一帧（kind `heartbeat`；占一个 seq——原版 routes/events.js 即用 allocateSeq，勘误 2026-11-15，事实标准=原版实现）
 - 事件基座：`{seq, timestamp, threadId, turnId?, itemId?}`（child 字段暂不实现，具名记录）
 - kind 集合（P0 必须发出）：`turn_started / turn_completed / turn_failed / turn_aborted / turn_steered / item_created / item_updated / item_completed / assistant_text_delta / assistant_reasoning_delta / tool_call_started / tool_call_finished / approval_requested / approval_resolved / usage / error / heartbeat`
-- P1：`user_input_requested/resolved、tool_call_ready、compaction_*、goal_*/todos_*、thread_created/updated、tool_catalog_changed、tool_storm_suppressed、pipeline_stage`
+- P1：`user_input_requested/resolved、tool_call_ready、compaction_*、goal_*/todos_*、thread_created/updated、tool_catalog_changed、tool_storm_suppressed、pipeline_stage`（**2026-11-15 B2 注记：全族在位**——此前缺失四件 pipeline_stage/tool_call_ready/tool_result_upload_wait/tool_storm_suppressed 由 B2-4 `b99b4a1` 补齐，其余随 A4/A6/A7 同批施工；守卫=probe-b2-p1-events 17 checks 记账轮复核绿）
 - item 结构（10 种 discriminated union）：user_message / assistant_text / assistant_reasoning / tool_call{toolKind} / tool_result{output,isError} / approval / user_input / compaction / review / error
 
 ## 4. turn 状态机
@@ -175,6 +175,8 @@ search_skills 1.7MB 灌爆上下文）——新 runtime 必须内建以下护栏
 | usage 必发 | 每轮 usage 事件（token/成本）可观测——成本护栏的前提 | delegate 映射 |
 | 工具白名单硬失败 | 未配置的外部来源（如法宝 MCP）→ 结果标注"不可核验"，禁 raw-curl gov.cn 类绕行（提示词层约束，白名单在 opencode config） | delegate 配置 |
 | 危险路径防护 | 附件/知识库/合规任务的路径逃逸校验（原产品 v0.2.5 踩过） | store/与端点实现 |
+
+**2026-11-15 B2-5 盘点注记（记账轮）**：上表七项全实现且逐项**真触发实测**（probe-b2-guardrails11.mjs S1-S7，20 checks 复核绿）——①截断=output-guard.ts 双面收口；②限流=retrieval-limit.ts 模块就位（载体 C 类端点现 501，端点实装时强制接入）；③静默收尾加 env 旋钮 JUSCITE_TURN_SILENCE_MS（默认 150s 不变，400ms 档真触发+150s 真值 150,810ms 复验）；④硬上限/熔断既有+400ms 档复测；⑤usage 必发=FIX-11 口径复测；⑥结构层+提示词层 AGENTS.md 落盘（内核采信未 in-vivo 取证，与 EV-02 同类口径如实标注）；⑦=path-guard.ts 共享守卫+C 类端点 501 fail-closed。逐项证据明细见 improvement-log「B2 · SPEC §11 七项护栏逐项盘点与补齐」条。
 
 继承项（非护栏，属功能保留）：officecli MCP server 直连注入（opencode.json mcp 段挂
 vendor/officecli 二进制 `mcp` 子命令，arch01 §7——office 文档能力零改写接入 opencode）、

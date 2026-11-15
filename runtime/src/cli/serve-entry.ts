@@ -105,8 +105,9 @@ function main(): void {
   // end. Also wired into TurnManager: a parked turn is waiting for a human,
   // not silent (silence-guardrail skip).
   const userInputGate = new UserInputGate();
-  // asking policies arm the kernel interactive gate; auto/never (unconfigured)
-  // keep the SPEC §6 whitelist fallback face
+  // asking policies park MCP tool calls for human adjudication - the kernel-side
+  // MCP timeout must cover that park (approvalPark; B2-2/A6 note: this gates the
+  // park timeout ONLY, never any kernel tool switch)
   const askingPolicy = (['on-request', 'suggest', 'untrusted'] as const).includes(config.approvalPolicy as 'on-request');
 
   // delegate selection: opencode (default) | stub (explicit fallback).
@@ -162,7 +163,7 @@ function main(): void {
       providerApiKey: providerApiKey!,
       providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
       model: providerModel!,
-      permissionAsk: askingPolicy,
+      approvalPark: askingPolicy,
       guiMcp: {
         // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
         serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),

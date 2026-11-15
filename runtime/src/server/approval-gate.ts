@@ -168,12 +168,17 @@ export async function askToolApproval(
   policy: string,
   input: { threadId: string; tool: string; args?: Record<string, unknown> },
 ): Promise<{ required: false } | { required: true; approvalId: string; decision: ApprovalOutcome }> {
-  if (!ASKING_APPROVAL_POLICIES.has(policy)) return { required: false };
+  // B2-1/A4 (2026-11-15): the running-turn attribution check runs BEFORE the
+  // policy early-exit - under a non-asking policy (auto) a GUI tool call with
+  // no owning running turn used to slip straight through ({required:false} with
+  // zero thread-affinity validation) and todo_write/goal could land on an
+  // unrelated thread. Orphaned = refused for EVERY policy now.
   const turn = store.runningTurnOfThread(input.threadId);
   if (!turn) {
     // a tool call with no owning running turn is orphaned - fail closed
     throw new RuntimeApiError('turn_not_running', `no running turn on thread ${input.threadId} to approve ${input.tool}`, 409);
   }
+  if (!ASKING_APPROVAL_POLICIES.has(policy)) return { required: false };
   const args = input.args ?? {};
   const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})`;
   // unique per call: the model may retry or call the same tool twice in one
