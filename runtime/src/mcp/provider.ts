@@ -131,6 +131,15 @@ interface ConnectedState {
   lastError?: string;
 }
 
+/** B7 工具目录变更 hook payload: the connection-settlement point that just
+ * (re)shaped the catalog records. `connected` = one server settled with its
+ * listed tools; `refresh` = refreshCatalog re-list drifted; `reconnect` =
+ * callTool retry re-listed. Unchanged re-lists never fire (指纹不变→不发射). */
+export interface McpCatalogChangeInfo {
+  reason: 'connected' | 'refresh' | 'reconnect';
+  serverId?: string;
+}
+
 export interface McpProviderOptions {
   config: McpCapabilityConfig;
   clientFactory?: McpClientFactory;
@@ -138,6 +147,10 @@ export interface McpProviderOptions {
   nowIso?: () => string;
   /** Test hook: external named-list publication is skipped when supplied. */
   onToolNamesChanged?: (names: readonly string[]) => void;
+  /** B7 工具目录变更 (ROADMAP B7): fires at each catalog-shaping settlement
+   * point; the receiver (server/tool-catalog.ts ToolCatalogMonitor) recomputes
+   * the whole-catalog fingerprint and emits tool_catalog_changed. */
+  onCatalogChanged?: (info: McpCatalogChangeInfo) => void;
 }
 
 /** Network transports share the 30s boot budget; stdio gets 60s (npx-style
@@ -314,6 +327,7 @@ export class McpToolProvider {
   private readonly resolveFallbackToken: () => string | undefined;
   private readonly nowIso: () => string;
   private readonly onToolNamesChanged?: (names: readonly string[]) => void;
+  private readonly onCatalogChanged?: (info: McpCatalogChangeInfo) => void;
 
   private readonly states = new Map<string, ConnectedState>();
   private readonly diagnostics = new Map<string, McpServerDiagnostic>();
@@ -335,6 +349,7 @@ export class McpToolProvider {
     this.resolveFallbackToken = options.resolvePkulawFallbackToken ?? (() => resolveBundledPkulawToken());
     this.nowIso = options.nowIso ?? (() => new Date().toISOString());
     this.onToolNamesChanged = options.onToolNamesChanged;
+    this.onCatalogChanged = options.onCatalogChanged;
     this.pendingPkulawServerIds = new Set(
       Object.entries(this.config.servers)
         .filter(([serverId, server]) => server.enabled && /^pkulaw/i.test(serverId))
@@ -451,6 +466,8 @@ export class McpToolProvider {
         // usable the moment their server settles, not after the slowest one.
         this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
         this.publishCatalogNames();
+        // B7 工具目录变更: this server's tools just joined the catalog
+        this.onCatalogChanged?.({ reason: 'connected', serverId });
         this.settlePkulaw(serverId);
         return;
       } catch (error) {
@@ -654,6 +671,9 @@ export class McpToolProvider {
     this.catalogDriftFlag = Boolean(previous && previous !== next);
     this.lastRefreshedAt = this.nowIso();
     this.publishCatalogNames();
+    // B7 工具目录变更: a drifted re-list is a catalog change; an unchanged
+    // re-list stays silent (指纹不变→不发射)
+    if (previous !== next) this.onCatalogChanged?.({ reason: 'refresh' });
     return {
       refreshedAt: this.lastRefreshedAt,
       totalIndexed: this.records.length,
@@ -720,8 +740,14 @@ export class McpToolProvider {
         state.lastError = undefined;
         const listed = await listAllTools(client, candidate.timeoutMs);
         state.listed = listed;
+        const previousRecordFingerprint = catalogFingerprint(this.records.map((record) => record.toolId));
         this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
         this.publishCatalogNames();
+        // B7 工具目录变更: only a re-list that actually reshaped the records
+        // fires (unchanged re-lists stay silent - the monitor dedupes anyway)
+        if (previousRecordFingerprint !== catalogFingerprint(this.records.map((record) => record.toolId))) {
+          this.onCatalogChanged?.({ reason: 'reconnect', serverId: state.serverId });
+        }
         this.diagnostics.set(state.serverId, {
           ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
           available: true,

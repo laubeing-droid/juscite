@@ -592,6 +592,45 @@ async function createPlan(
 // the runtime process; across processes both sides resolve the same config).
 const skillCatalog = sharedSkillCatalog();
 
+/** Executor context (ToolDef.run's ctx); the B7 catalog notification only
+ * needs its optional thread/turn attribution. */
+interface ToolContext {
+  threadId?: string;
+  turnId?: string;
+  workspace?: string;
+  mode?: string;
+  callId?: string;
+  guiPlan?: GuiPlanContext;
+}
+
+/**
+ * B7 工具目录变更 (ROADMAP B7): after a skill refresh/install mutates THIS
+ * process's catalog instance, tell the runtime through its internal face -
+ * it rescans its own shared catalog (the on-disk user root is the shared
+ * truth) and emits tool_catalog_changed with the carried thread attribution.
+ * Fail-soft observability (the skill change is durable on disk either way;
+ * the tool's own result must not fail because the notification hiccups -
+ * same posture as the B6 stream channel): one named stderr line.
+ */
+async function notifyCatalogChanged(trigger: 'refresh_skills' | 'install_skill', ctx: ToolContext = {}): Promise<void> {
+  try {
+    const res = await runtimeFetch('/v1/runtime/tool-catalog/changed', {
+      method: 'POST',
+      body: {
+        trigger,
+        ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
+        ...(ctx.turnId ? { turnId: ctx.turnId } : {}),
+      },
+      timeoutMs: 10_000,
+    });
+    if (res.status !== 200) {
+      process.stderr.write(`[juscite-gui] tool-catalog changed notification refused for ${trigger} (${res.status}: ${(res.body as { message?: string } | null)?.message ?? 'no message'})\n`);
+    }
+  } catch (err) {
+    process.stderr.write(`[juscite-gui] tool-catalog changed notification skipped for ${trigger} (${err instanceof Error ? err.message : String(err)})\n`);
+  }
+}
+
 /** search_skills: concise candidates only; the model reads one with load_skill. */
 async function searchSkills(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   await skillCatalog.ensureLoaded();
@@ -645,8 +684,12 @@ async function loadSkill(args: Record<string, unknown>): Promise<Record<string, 
 }
 
 /** refresh_skills: rescan every configured root. */
-async function refreshSkills(): Promise<Record<string, unknown>> {
+async function refreshSkills(ctx: ToolContext = {}): Promise<Record<string, unknown>> {
   const diagnostics = await skillCatalog.refresh();
+  // B7 工具目录变更: report the change to the runtime (it rescans its own
+  // shared catalog - cross-process same-source - then emits
+  // tool_catalog_changed with THIS thread attribution)
+  await notifyCatalogChanged('refresh_skills', ctx);
   return {
     refreshed: true,
     enabled: diagnostics.enabled,
@@ -658,7 +701,7 @@ async function refreshSkills(): Promise<Record<string, unknown>> {
 }
 
 /** install_skill: copy a local skill package into ~/.juscite/skills. */
-async function installSkill(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function installSkill(args: Record<string, unknown>, ctx: ToolContext = {}): Promise<Record<string, unknown>> {
   const rawPath = typeof args.source_path === 'string' ? args.source_path.trim() : '';
   if (!rawPath) throw new ToolError('source_path is required');
   let installed;
@@ -668,6 +711,9 @@ async function installSkill(args: Record<string, unknown>): Promise<Record<strin
     throw new ToolError(String((err as Error)?.message ?? err));
   }
   const diagnostics = skillCatalog.diagnostics();
+  // B7 工具目录变更: the install just grew the skill set - same notification
+  // discipline as refresh_skills above
+  await notifyCatalogChanged('install_skill', ctx);
   return {
     installed: true,
     skillName: installed.skillName,
@@ -1534,7 +1580,7 @@ const TOOLS: ToolDef[] = [
     description: 'Rescan all configured skill roots and refresh the available skills list. Use after installing or modifying skills manually.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     policy: 'auto',
-    run: () => refreshSkills(),
+    run: (_args, ctx) => refreshSkills(ctx),
   },
   {
     name: 'install_skill',
@@ -1550,7 +1596,7 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     policy: 'on-request',
-    run: (args) => installSkill(args),
+    run: (args, ctx) => installSkill(args, ctx),
   },
   // ---- B3-3 文书四工具 (original builtin-document-*.js) ----
   {
