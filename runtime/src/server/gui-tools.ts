@@ -120,6 +120,15 @@ export type LearningToolName = (typeof LEARNING_TOOL_NAMES)[number];
 export const ATTACHMENT_TOOL_NAMES = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'] as const;
 export type AttachmentToolName = (typeof ATTACHMENT_TOOL_NAMES)[number];
 
+/** A8 子代理委派 (ROADMAP B7; original adapters/tool/delegation-tool-provider.js
+ * registered exactly one tool: delegate_task, policy auto). The executor needs
+ * the owning (threadId, turnId, callId) - the child run attributes its budget
+ * and its renderer chip payload to that exact call - so it rides the same
+ * exact-tool record ladder (NOT a GUI tool: the original registered it as its
+ * own 'delegation' provider, so it stays out of GUI_TOOL_NAMES). */
+export const DELEGATION_TOOL_NAMES = ['delegate_task'] as const;
+export type DelegationToolName = (typeof DELEGATION_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -129,8 +138,8 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
  * knowledge 14 + the C1 memory four + the F2 learning-iteration six + the C4
- * attachment trio (they need the owning turn for the approval gate and the
- * thread/workspace scope context). */
+ * attachment trio + the A8 delegation tool (they need the owning turn for the
+ * approval gate and the thread/workspace scope context). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
@@ -141,6 +150,7 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...MEMORY_TOOL_NAMES,
   ...LEARNING_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
+  ...DELEGATION_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 

@@ -33,6 +33,7 @@ import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { LearningIterationRuntime, learningDisabledByConfig } from '../learning/learning-iteration.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
+import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -194,6 +195,11 @@ function main(): void {
   // the stub delegate - no kernel to read)
   let client: OpencodeClient | undefined;
   let sidecarRef: OpencodeSidecar | undefined;
+  // A8 子代理委派 (ROADMAP B7): constructed below (after TurnManager) and
+  // resolved through these lazy refs - the delegate's chip index and the
+  // TurnManager's watchdog exemption both need it, and it needs both of them.
+  let delegation: DelegationRuntime | undefined;
+  const delegationConfig = delegationConfigFromEnv();
   if (delegateKind === 'opencode') {
     // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
     // diagnostics, never a boot failure; registration is scheduled 250ms out
@@ -268,6 +274,10 @@ function main(): void {
         // (server/memory.ts face stays the only writer; this resolver only
         // reads + setLastInjected)
         ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
+        // A8 子代理委派 (ROADMAP B7): the delegate attaches the renderer child
+        // payload to a delegate_task call's completion frames (lazy ref - the
+        // runtime is constructed after the TurnManager below)
+        delegation: { childOfCall: (callId: string) => delegation?.childOfCall(callId) },
       },
       store,
     );
@@ -296,7 +306,21 @@ function main(): void {
     config.approvalPolicy,
     userInputGate,
     attachmentStore ? createAttachmentTurnResolver(attachmentStore, providerModel) : undefined,
+    // A8: a parent turn parked on its child agent is not silent (lazy ref)
+    { pendingOfTurn: (turnId: string) => delegation?.pendingOfTurn(turnId) ?? false },
   );
+
+  // A8 子代理委派 (ROADMAP B7): the child-agent runtime - child runs are real
+  // threads + turns through the TurnManager above; budgets are env-tunable
+  // (JUSCITE_SUBAGENTS=off disables; MAX_PARALLEL/MAX_CHILD_RUNS override).
+  // Enabled by default (A8 全量口径). The /v1/runtime/delegation/* routes and
+  // the delegate_task MCP tool face live on this instance.
+  delegation = new DelegationRuntime({ store, bus, turns, config: delegationConfig, dataDir });
+  if (delegationConfig.enabled) {
+    process.stderr.write(`[juscite runtime] delegation ready (delegate_task; maxParallel=${delegationConfig.maxParallel}, maxChildRuns=${delegationConfig.maxChildRuns})\n`);
+  } else {
+    process.stderr.write('[juscite runtime] delegation disabled (JUSCITE_SUBAGENTS=off)\n');
+  }
 
   // C2 知识库 (ROADMAP B5): the knowledge store lives in this process (single
   // writer to index.json + the sqlite-fts5 mirror). JUSCITE_KNOWLEDGE=off
@@ -375,6 +399,7 @@ function main(): void {
     memoryStore,
     learning,
     attachmentStore,
+    delegation,
   });
 
   // release the sqlite handle (WAL checkpoint) on shutdown

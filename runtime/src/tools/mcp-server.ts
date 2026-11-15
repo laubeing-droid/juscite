@@ -46,6 +46,11 @@
  *          named-caliber-2.md §3; executors go through the runtime
  *          /v1/attachments/* HTTP face with the thread/workspace scope; all
  *          policy auto - read-only, uploads are user-side GUI actions)
+ *   delegate_task                         (A8 子代理委派; ROADMAP B7, original
+ *          delegation-tool-provider.js; the executor waits on the runtime
+ *          /v1/runtime/delegation/child-run face - the child thread + turn
+ *          run through the runtime's TurnManager, child events carry the
+ *          renderer chip payload; policy auto like the original)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -1140,6 +1145,71 @@ async function attachmentDiagnostics(): Promise<Record<string, unknown>> {
 }
 
 // ---------------------------------------------------------------------------
+// A8 子代理委派 (ROADMAP B7; original adapters/tool/delegation-tool-provider.js
+// - logic rewritten, not copied). Exactly one tool: delegate_task, policy
+// 'auto'. The original executed the child on an in-process AgentLoop; here the
+// runtime face (POST /v1/runtime/delegation/child-run) runs the child thread +
+// turn through the runtime's TurnManager and this call WAITS for the final
+// record - the kernel stays parked on the MCP call the whole time, exactly
+// like any tool execution. Output shape mirrors the original execute() result
+// field by field: {childId, status, summary?, error?, usage?, warning?} with
+// isError on failed|aborted (the childId IS the persisted child thread id,
+// so 子会话在 UI 可见 through the thread list + the parent tool-block chip).
+// ---------------------------------------------------------------------------
+
+/** The child turn inherits the TurnManager guardrails (hard cap converges
+ * it), so this wait bound = the turn hard cap + a client margin (the A7
+ * user-input park pattern). */
+const DELEGATION_RUN_TIMEOUT_MS = (Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000) + 60_000;
+
+async function delegateTask(args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string; callId?: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+  if (!prompt) return new ToolResultIsError({ error: 'prompt is required' });
+  // original spawn warning source: the thread's child-run count + 1
+  // (delegation-tool-provider.js:30 diagnostics probe); advisory only
+  let spawnIndex = 1;
+  try {
+    const diag = await runtimeFetch(`/v1/runtime/delegation/diagnostics?threadId=${encodeURIComponent(ctx.threadId)}`, { timeoutMs: 5_000 });
+    if (diag.status === 200 && Array.isArray(diag.body?.childRuns)) spawnIndex = diag.body.childRuns.length + 1;
+  } catch {
+    // diagnostics unavailable -> no warning, never a failure
+  }
+  const res = await runtimeFetch('/v1/runtime/delegation/child-run', {
+    method: 'POST',
+    body: {
+      threadId: ctx.threadId,
+      ...(ctx.turnId ? { turnId: ctx.turnId } : {}),
+      ...(ctx.callId ? { callId: ctx.callId } : {}),
+      ...(typeof args.label === 'string' && args.label.trim() ? { label: args.label } : {}),
+      prompt,
+      // workspace/model: explicit arg > the thread context (original
+      // executor semantics, delegation-tool-provider.js:36-37)
+      ...(typeof args.workspace === 'string' && args.workspace.trim() ? { workspace: args.workspace } : ctx.workspace ? { workspace: ctx.workspace } : {}),
+      ...(typeof args.model === 'string' && args.model.trim() ? { model: args.model } : {}),
+    },
+    timeoutMs: DELEGATION_RUN_TIMEOUT_MS,
+  });
+  const body = res.body as { childId?: string; status?: string; summary?: string; error?: string; usage?: Record<string, unknown>; message?: string } | null;
+  if (res.status !== 200 || !body?.childId) {
+    // budget gates / validation - named refusal (the original threw plain
+    // Errors into the tool isError channel with the same messages)
+    throw new ToolError(`delegate_task failed (${res.status}: ${body?.message ?? 'no message'})`);
+  }
+  const output: Record<string, unknown> = {
+    childId: body.childId,
+    status: body.status,
+    ...(body.summary ? { summary: body.summary } : {}),
+    ...(body.error ? { error: body.error } : {}),
+    ...(body.usage ? { usage: body.usage } : {}),
+    ...(spawnIndex > 1
+      ? { warning: `This is child agent spawn #${spawnIndex} for the thread. Spawn only when the extra prefix/cache cost is worth it.` }
+      : {}),
+  };
+  // original execute semantics: failed|aborted is an isError tool output
+  return body.status === 'failed' || body.status === 'aborted' ? new ToolResultIsError(output) : output;
+}
+
+// ---------------------------------------------------------------------------
 // MCP stdio protocol (JSON-RPC 2.0, newline-delimited)
 // ---------------------------------------------------------------------------
 
@@ -2006,6 +2076,26 @@ const TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     policy: 'auto',
     run: () => attachmentDiagnostics(),
+  },
+  // ---- A8 delegation (ROADMAP B7; original delegation-tool-provider.js
+  // inputSchema verbatim: {label?, prompt, workspace?, model?}, required
+  // [prompt], policy auto) ----
+  {
+    name: 'delegate_task',
+    description: 'Run a bounded child agent task and return its summary.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        label: string('Short label for the child run; it names the child session (renderer chip + thread title).'),
+        prompt: string('Required. The complete task for the child agent; it runs in its own session and returns a summary.'),
+        workspace: string('Optional workspace for the child turn; defaults to this thread\'s workspace.'),
+        model: string('Optional model for the child turn; defaults to this thread\'s model.'),
+      },
+      required: ['prompt'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args, ctx) => delegateTask(args, ctx),
   },
 ];
 

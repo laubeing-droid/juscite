@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { ATTACHMENT_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { ATTACHMENT_TOOL_NAMES, DELEGATION_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -84,6 +84,13 @@ export const LEARNING_FAMILY_TOOL_NAMES = LEARNING_TOOL_NAMES;
  * policies and parks under untrusted, like the knowledge family. */
 export const ATTACHMENT_FAMILY_TOOL_NAMES = ATTACHMENT_TOOL_NAMES;
 
+/** A8 子代理委派 (ROADMAP B7, 2026-11-16; original
+ * adapters/tool/delegation-tool-provider.js): exactly one tool - delegate_task,
+ * policy 'auto' (original defineTool table), executor through the runtime
+ * /v1/runtime/delegation/* HTTP face. Named in the allow-list FIRST (the B3
+ * lesson: registration and allow-list can never drift apart). */
+export const DELEGATION_FAMILY_TOOL_NAMES = DELEGATION_TOOL_NAMES;
+
 /**
  * B5: external MCP sources are exposed through the runtime's own local MCP
  * server (tools/mcp-server.ts). Their tool names are added here as EXACT names
@@ -119,6 +126,7 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...MEMORY_TOOL_NAMES,
   ...LEARNING_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
+  ...DELEGATION_TOOL_NAMES,
 ]);
 
 /**
@@ -202,6 +210,11 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   // C4 attachment trio (ROADMAP B6): all read-only -> auto (no mutating
   // attachment tool; uploads are user-side GUI actions).
   ...ATTACHMENT_TOOL_NAMES,
+  // A8 delegation tool (ROADMAP B7): policy 'auto' (original
+  // delegation-tool-provider.js defineTool table) - whitelist-fallback under
+  // on-request/suggest, parks under untrusted (the child run spends real
+  // quota, so the most conservative asking policy still asks).
+  ...DELEGATION_TOOL_NAMES,
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {
