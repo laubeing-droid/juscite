@@ -793,3 +793,68 @@ function skillSearchResult(skill: SkillEntry, score: number, reason: string): Sk
   };
 }
 
+// ---------------------------------------------------------------------------
+// shared instance + wire serializers (D2 技能管理, ROADMAP B4)
+// ---------------------------------------------------------------------------
+
+let sharedCatalog: SkillCatalog | undefined;
+
+/**
+ * D2 same-source contract: the runtime HTTP /v1/skills face and the juscite-gui
+ * MCP skill quartet serve ONE catalog per process (same roots resolution, same
+ * discovery, same validation errors). The runtime and the kernel-spawned MCP
+ * server are separate processes, so each gets this same accessor over
+ * defaultSkillConfig() - same resources/skills native root, same user root;
+ * cross-process visibility of an install is one refresh_skills away, exactly
+ * like the original single-process runtime + refresh discipline.
+ */
+export function sharedSkillCatalog(): SkillCatalog {
+  return (sharedCatalog ??= new SkillCatalog());
+}
+
+/** Original diagnostics() per-skill summary shape (juscite-Kun版
+ * dist/skills/skill-runtime.js diagnostics) + priority - the D2 work order
+ * names priority in the manifest metadata the list face must carry. */
+export interface SkillSummary {
+  id: string;
+  name: string;
+  description?: string;
+  version: string;
+  root: string;
+  legacy: boolean;
+  source: SkillSource;
+  triggers: SkillTriggers;
+  allowedTools: string[];
+  priority: number;
+}
+
+/** D2 详情面: summary + where the entry file lives + packaged asset paths
+ * (the shell reads skill files itself, so the content stays off the wire). */
+export interface SkillDetail extends SkillSummary {
+  entryPath: string;
+  assets: string[];
+}
+
+export function summaryOf(skill: SkillEntry): SkillSummary {
+  return {
+    id: skill.id,
+    name: skill.name,
+    ...(skill.description ? { description: skill.description } : {}),
+    version: skill.version,
+    root: skill.root,
+    legacy: skill.legacy,
+    source: skill.source,
+    triggers: {
+      commands: [...skill.triggers.commands],
+      promptPatterns: [...skill.triggers.promptPatterns],
+      fileTypes: [...skill.triggers.fileTypes],
+    },
+    allowedTools: [...skill.allowedTools],
+    priority: skill.priority,
+  };
+}
+
+export function detailOf(skill: SkillEntry): SkillDetail {
+  return { ...summaryOf(skill), entryPath: skill.entryPath, assets: [...skill.assets] };
+}
+

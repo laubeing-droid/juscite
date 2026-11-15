@@ -82,6 +82,10 @@ if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 // graduated from stub to REAL implementation (ROADMAP B2/A7, 2026-11-15) -
 // same removal pattern; guarded by probes/probe-b2-a7-questions.mjs, with the
 // real 404-not_found face asserted right after the walk below.
+// D2 技能管理 GET /v1/skills + POST /v1/skills/refresh + POST /v1/skills/install
+// graduated from stub to REAL implementation (ROADMAP B4/D2, 2026-11-16) -
+// same removal pattern; guarded by probes/probe-b4-d2-skills.mjs, with the
+// real list face asserted right after the walk below.
 const stubRoutes = [
   ['GET', '/v1/attachments'],
   ['POST', '/v1/attachments'],
@@ -97,9 +101,6 @@ const stubRoutes = [
   ['GET', '/v1/knowledge/tree'],
   ['POST', '/v1/knowledge/sync'],
   ['POST', '/v1/knowledge/search'],
-  ['GET', '/v1/skills'],
-  ['POST', '/v1/skills/refresh'],
-  ['POST', '/v1/skills/install'],
   // GET /v1/runtime/tools graduated from stub to REAL implementation (B3 MCP
   // 地基, 2026-11-15) - same removal pattern; guarded by
   // probes/probe-b3-mcp.mjs, with the real face asserted right after the walk.
@@ -156,6 +157,17 @@ if (rt.status !== 200 || Array.isArray(rt.body?.tools) === false || rt.body?.all
   await fail(`GET /v1/runtime/tools must answer the real diagnostics face (B3): ${JSON.stringify(rt)?.slice(0, 200)}`);
 }
 console.log('runtime-tools graduation OK: 200 real diagnostics face (named allow-list + honest stub mcp)');
+
+// D2 graduation guard: GET /v1/skills is a REAL list endpoint now - 200 with
+// the original envelope (a 501 here means the skills face regressed back to a
+// stub). The full list/detail/refresh/install semantics live in
+// probes/probe-b4-d2-skills.mjs.
+const skills = await jfetch('/v1/skills');
+if (skills.status !== 200 || skills.body?.enabled !== true || !Array.isArray(skills.body?.skills) || !Array.isArray(skills.body?.roots)
+  || !Array.isArray(skills.body?.validationErrors) || skills.body.skills.length < 91) {
+  await fail(`GET /v1/skills must answer the real list face (D2): ${JSON.stringify(skills)?.slice(0, 200)}`);
+}
+console.log(`skills graduation OK: 200 real list face (${skills.body.skills.length} skills, ${skills.body.roots.length} roots)`);
 
 // ---- 2. turn attachments refusal (never silently drop submitted content) ----
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });

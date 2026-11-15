@@ -23,6 +23,7 @@ import { askToolApproval } from './approval-gate.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
+import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace } from './skills.js';
 import {
   DataComplianceTaskService,
   complianceDownloadContentType,
@@ -173,9 +174,14 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
             ? await readRawBody(req)
             : await readJsonBody(req);
     } catch (err) {
-      // original createDataComplianceTask answers 400 {error} for a bad body
+      // original createDataComplianceTask answers 400 {error} for a bad body;
+      // the original skills install route answers 400 {error:'Invalid JSON body'}
       if (url.pathname.startsWith('/data-compliance/')) {
         sendJson(res, 400, { error: String((err as Error)?.message ?? err) });
+        return;
+      }
+      if (url.pathname === '/v1/skills/install') {
+        sendJson(res, 400, { error: 'Invalid JSON body' });
         return;
       }
       throw err;
@@ -274,7 +280,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         mcp: ctx.mcpFace ? await ctx.mcpFace.capability() : stubMcpFace(),
         // decision #9 (NEXT-SESSION-PROMPT): these endpoints are not in this
         // build - report honestly instead of advertising routes that 404
-        skills: { status: 'unavailable', enabled: false },
+        // D2: skills graduated to the REAL face (ROADMAP B4, 2026-11-16) -
+        // original contracts/capabilities.js skillsCapabilityState shape,
+        // driven by the live shared catalog (server/skills.ts); guarded by
+        // probes/probe-b4-d2-skills.mjs
+        skills: await skillsCapabilityFace(),
         attachments: { status: 'unavailable', enabled: false },
         memory: { status: 'unavailable', enabled: false },
         knowledge: { status: 'unavailable', enabled: false },
@@ -449,7 +459,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/workspace/status', (_req, m) => workspaceStatus(m.query.get('path')));
 
   // P1/P2 named stubs - decision #9 (NEXT-SESSION-PROMPT): P1 memory/knowledge/
-  // attachments/skills are not in this build; every unimplemented route answers
+  // attachments are not in this build (skills graduated to the REAL face, D2/
+  // ROADMAP B4, see the route family below); every unimplemented route answers
   // 501 not_implemented so callers never see a bare 404 (spec §2 P2 纪律)
   const stub501 = (what: string) => () => {
     throw { code: 'not_implemented', message: `${what}: implemented in a later build (named stub, spec §2/decision #9)` } as any;
@@ -640,9 +651,17 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/knowledge/:action/:sub', stub501('knowledge'));
   router.post('/v1/knowledge/:action/:sub', stub501('knowledge'));
   router.delete('/v1/knowledge/:action/:sub', stub501('knowledge'));
-  router.get('/v1/skills', stub501('skills list'));
-  router.post('/v1/skills/refresh', stub501('skills refresh'));
-  router.post('/v1/skills/install', stub501('skills install'));
+  // ---- D2 技能管理 (ROADMAP B4): REAL skill face over the SAME catalog the
+  // juscite-gui MCP skill quartet serves (server/skills.ts; original
+  // routes/skills.js wire shapes). The decision-#9 501 stubs are retired;
+  // probe-deferred-stubs dropped the three routes from its 501 walk on this
+  // change and probes/probe-b4-d2-skills.mjs guards the real face.
+  // Registration order matters (first match wins): refresh/install BEFORE the
+  // :id detail route (same discipline as BH-18/FIX-17 diagnostics).
+  router.get('/v1/skills', async () => skillsListFace());
+  router.post('/v1/skills/refresh', async (_req, _m, _body, res) => skillsRefreshFace(res));
+  router.post('/v1/skills/install', async (_req, _m, body: unknown, res) => skillsInstallFace(body, res));
+  router.get('/v1/skills/:id', async (_req, m) => skillDetailFace(m.params.id!));
   // B3: REAL tools diagnostics (was a decision-#9 501 stub). Lists the
   // kernel-registered tool ids with name/source/policy (named allow-list
   // decision), the configured MCP servers, and the live mcp capability face.

@@ -1112,6 +1112,40 @@ async function waitFor(fn, timeoutMs, label) {
       && catalog.tools.every((tool) => typeof tool.normalizedName === 'string' && typeof tool.policy === 'string')
       && catalog.tools.some((tool) => tool.annotations?.readOnlyHint === true),
       jsonOf(catalog?.search));
+
+    // ---- I3b (B3-5/B5⑥ 2026-11-16): the ECHO face end to end ----
+    // The kernel seeds the assistant text part with the message text it
+    // RECEIVED (= the augmented promptText). The seed guard must compare
+    // against that kernel-facing text (LiveTurn.seedPrompt) - a guard against
+    // the raw user prompt fails here and the whole advisory block ships as
+    // the assistant reply. Drive the real spawned delegate over the fake
+    // kernel's /admin/emit pump and assert the ledger face. Runs LAST in this
+    // section: the finish broadcast converges every live entry on this fake
+    // kernel session, so I9-I11 (which need a running turn) must precede it.
+    {
+      const emit = async (payload) => {
+        const r = await fetch(`${kernelBase}/admin/emit`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        return r.status;
+      };
+      await emit({ type: 'message.part.updated', properties: { part: { id: 'part_i3b_echo', type: 'text', text: promptText } } });
+      await sleep(200);
+      await emit({ type: 'message.part.updated', properties: { part: { id: 'part_i3b_reply', type: 'text', text: '调研回复正文（I3b）', time: { end: 1 } } } });
+      await emit({ type: 'message.updated', properties: { info: { role: 'assistant', id: 'msg_i3b', finish: 'stop' } } });
+      const detailI3b = await waitFor(async () => {
+        const r = await req(rt, `/v1/threads/${threadId}`);
+        const t = r.json?.turns?.[0];
+        return t?.status === 'completed' ? r.json : null;
+      }, 10_000, 'I3b turn convergence');
+      const textItems = (detailI3b?.turns?.[0]?.items ?? []).filter((i) => i.kind === 'assistant_text');
+      check('I3b', '回显面端到端：增广 seed（内核实收全文）被守卫置空，assistant_text 只含真回复、advisory 全文不落库',
+        Array.isArray(textItems) && textItems.length === 1 && textItems[0].text === '调研回复正文（I3b）'
+          && !JSON.stringify(textItems).includes('legal_research_advisory'),
+        JSON.stringify((textItems ?? []).map((i) => (i.text ?? '').slice(0, 80))));
+    }
   } finally {
     localMcp?.close();
     cleanupRt(rt);
