@@ -23,7 +23,7 @@ import { askToolApproval } from './approval-gate.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
-import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace } from './skills.js';
+import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace, skillsToolDiagnosticsFace } from './skills.js';
 import {
   DataComplianceTaskService,
   complianceDownloadContentType,
@@ -667,9 +667,15 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // decision), the configured MCP servers, and the live mcp capability face.
   // Under the stub delegate there is no kernel: an honest empty tool list +
   // the stub mcp face (never a fake enumeration).
-  router.get('/v1/runtime/tools', async () =>
-    ctx.mcpFace
-      ? await ctx.mcpFace.toolsDiagnostics()
+  router.get('/v1/runtime/tools', async () => {
+    // D3 技能注入 observability: the original toolDiagnostics() carries a
+    // `skills` block (runtime-factory.js `skills: skillRuntime.diagnostics()`)
+    // with lastActivations/lastInjection - the audit-named D3 face
+    // (.tmp-bughunt/audit/named-caliber-2.md §4 ③-7). The catalog is
+    // process-local and delegate-independent, so BOTH faces carry it.
+    const skills = await skillsToolDiagnosticsFace();
+    return ctx.mcpFace
+      ? { ...(await ctx.mcpFace.toolsDiagnostics()), skills }
       : {
           delegate: 'stub' as const,
           approvalPolicy: config.approvalPolicy,
@@ -684,8 +690,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             external: externalToolNames(),
           },
           tools: [],
-        },
-  );
+          skills,
+        };
+  });
   // ---- B5 external MCP face (internal; tools/mcp-server.ts calls these) ----
   // The SDK clients and their credentials live HERE, never in the kernel
   // config or the local-server environment. Catalog snapshots are sanitized

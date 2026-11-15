@@ -14,6 +14,7 @@ import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
+import type { SkillResolver, SkillResolution } from '../tools/skill-injection.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 
@@ -87,6 +88,14 @@ const PIPELINE_STAGE_LABELS: Record<string, string> = {
   response_received: 'Response Received',
 };
 
+/** D3 ③: append the resolved skill injection block to the kernel-facing
+ * prompt (no-op without a resolution or an empty one - pre-D3 turns keep
+ * their exact prompt bytes). */
+function withSkillInjection(prompt: string, resolution: SkillResolution | null): string {
+  if (!resolution?.injectionText) return prompt;
+  return `${prompt}\n\n${resolution.injectionText}`;
+}
+
 export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   readonly name = 'opencode';
   private live = new Map<string, LiveTurn>(); // by runtime turn id
@@ -100,16 +109,24 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   constructor(
     private sidecar: OpencodeSidecar,
     private client: OpencodeClient,
-    private opts: {
-      agent?: string;
-      guiTools?: GuiToolContext;
-      provider?: { id: string; model: string };
-      approvalGate?: ApprovalGate;
-      userInputGate?: UserInputGate;
-      /** B5: external MCP provider - the research-prompt pkulaw wait and the
-       * catalog's named tool registration live here (same process). */
-      mcp?: McpToolProvider;
-    } = {},
+  private opts: {
+    agent?: string;
+    guiTools?: GuiToolContext;
+    provider?: { id: string; model: string };
+    approvalGate?: ApprovalGate;
+    userInputGate?: UserInputGate;
+    /** B5: external MCP provider - the research-prompt pkulaw wait and the
+     * catalog's named tool registration live here (same process). */
+    mcp?: McpToolProvider;
+    /** D3 技能注入 (ROADMAP B4): per-turn skill resolution over the shared
+     * catalog. When wired (serve-entry), a matched turn gets the skill
+     * instruction block appended to the kernel prompt (the original
+     * contextInstructions channel translated to this architecture, B5⑥
+     * advisory precedent) plus a pipeline_stage 'input_remembered' event
+     * carrying the resolution (probe-assertable observability). Absent = no
+     * injection (pre-B4 delegates/probes keep their exact behavior). */
+    skills?: SkillResolver;
+  } = {},
     private sessions?: ThreadSessions,
   ) {
     // event routing happens per-turn via the subscription taken in execute();
@@ -148,6 +165,45 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // heal / skill routing / compaction / prefix checks) have no delegate-side
     // counterpart, so their stage values are honestly absent here.
     input.emit('pipeline_stage', { stage: 'setup', label: PIPELINE_STAGE_LABELS['setup'] });
+    // D3 技能注入 (ROADMAP B4): trigger-match the conversation content against
+    // the shared skill catalog (explicit/command/pattern/fileType classes,
+    // priority-sorted, active limit 3, 24KB budget with annotated truncation).
+    // Fail-open like the B5 MCP init: a catalog problem never breaks the turn
+    // (injection is an enhancement, not a gate). No match -> zero events, zero
+    // prompt change (the pre-D3 turn shape is byte-identical).
+    let skillResolution: SkillResolution | null = null;
+    if (this.opts.skills) {
+      try {
+        await this.opts.skills.ready();
+        if (!aborted()) {
+          skillResolution = this.opts.skills.resolveTurn({ prompt: input.prompt });
+          if (skillResolution.instructions.length > 0) {
+            // original recordPipelineStage 'input_remembered' role: memory +
+            // skill instructions recorded onto the turn pipeline (agent-loop
+            // resolves skills in the same input stage, agent-loop.js:1938);
+            // the payload carries the injected CONTENT so events/SSE/replay
+            // are the assertion surface (work order D3 ③).
+            input.emit('pipeline_stage', {
+              stage: 'input_remembered',
+              label: PIPELINE_STAGE_LABELS['input_remembered'],
+              details: {
+                activeSkillIds: skillResolution.activeSkillIds,
+                activations: skillResolution.activations,
+                injectedBytes: skillResolution.injectedBytes,
+                budgetBytes: skillResolution.budgetBytes,
+                skippedSkills: skillResolution.skipped,
+                blockedToolNames: skillResolution.blockedToolNames,
+                instructions: skillResolution.instructions,
+              },
+            });
+          }
+        }
+      } catch (err) {
+        process.stderr.write(`[juscite runtime] skill injection skipped: ${err instanceof Error ? err.message : String(err)}\n`);
+        skillResolution = null;
+      }
+      if (aborted()) return;
+    }
     // B5 ③: research prompts that name 北大法宝/PKULaw/法律调研/多源调研 wait
     // for an enabled pkulaw* MCP server to finish initializing, at most 30s
     // (original runtime-factory.js listTools gate). A failed/slow source never
@@ -182,9 +238,16 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // the kernel prompt; the user-visible prompt item keeps the original.
     // Computed BEFORE the live entry: the echo seed guard compares against
     // this kernel-facing text (see LiveTurn.seedPrompt).
-    const kernelPrompt = isLegalResearchWorkflowPrompt(input.prompt)
-      ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-      : input.prompt;
+    // D3 ③: the resolved skill instruction block rides the same channel
+    // (appended last - each instruction is self-describing "Active Skill:"),
+    // and seedPrompt below stays the FULL kernel-facing text so the echo
+    // guard holds on injected turns too.
+    const kernelPrompt = withSkillInjection(
+      isLegalResearchWorkflowPrompt(input.prompt)
+        ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+        : input.prompt,
+      skillResolution,
+    );
     const live: LiveTurn = {
       input,
       sessionId,
