@@ -361,6 +361,10 @@ export interface RuntimeInfoResponse {
   dataDir: string;
   configPath?: string;
   model?: string;
+  /** A3+K1 (ROADMAP B7): served-model catalog echo (primary = the resolved
+   * servedModel chain; pro/flash the /model mapping targets). Additive - the
+   * shell's runtimeModelMatches reads `model` only. */
+  models?: { primary: string; pro: string; flash: string; entries: string[] };
   approvalPolicy?: string;
   sandboxMode?: string;
   tokenEconomyMode?: boolean;

@@ -19,6 +19,7 @@ import type { McpToolProvider } from '../mcp/provider.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
 import { attachmentPromptBlocks, clampAttachmentContext } from '../attachments/attachment-turn.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
+import { routeAutoModel, resolveSelectionModel, type KernelModelRef, type ModelCatalog } from '../server/model-face.js';
 
 interface LiveTurn {
   input: DelegateTurnInput;
@@ -70,6 +71,13 @@ interface LiveTurn {
    * turns and the whole advisory block ships as the assistant reply. Steer
    * exchanges send their own text and stay outside this guard (unchanged). */
   seedPrompt: string;
+  /** A3+K1 (ROADMAP B7): the kernel model reference THIS turn runs on -
+   * resolved once per turn (selection token -> catalog entry, "auto" routed
+   * over the kernel-facing prompt) and re-sent with every steer exchange
+   * (same turn, same model - the restrictedTools caching precedent). Absent
+   * when no catalog/provider is wired (pre-B7 rigs) -> the kernel default
+   * model applies and the wire stays byte-identical. */
+  model?: KernelModelRef;
 }
 
 /** Original pipeline stage labels (agent-loop.js:126-140) - stable, shared
@@ -142,6 +150,11 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     agent?: string;
     guiTools?: GuiToolContext;
     provider?: { id: string; model: string };
+    /** A3+K1 (ROADMAP B7): the served-model catalog. Wired together with
+     * provider (provider.id names the opencode.json provider the catalog
+     * entries live under); absent = no per-turn model channel (pre-B7 rigs,
+     * kernel default model applies). */
+    modelCatalog?: ModelCatalog;
     approvalGate?: ApprovalGate;
     userInputGate?: UserInputGate;
     /** B5: external MCP provider - the research-prompt pkulaw wait and the
@@ -329,11 +342,28 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       ),
       input.attachments,
     );
+    // A3+K1 (ROADMAP B7): resolve THIS turn's kernel model reference once -
+    // selection token -> catalog entry; "auto" routes over the kernel-facing
+    // prompt (the original resolveTurnModel auto leg ran per turn inside the
+    // loop). Requires BOTH catalog and provider (provider.id = the
+    // opencode.json provider id); otherwise no model param rides and the
+    // kernel default (config.model) applies - pre-B7 wire, byte-identical.
+    const turnModel: KernelModelRef | undefined =
+      this.opts.modelCatalog && this.opts.provider
+        ? {
+            providerID: this.opts.provider.id,
+            modelID:
+              input.model?.trim().toLowerCase() === 'auto'
+                ? routeAutoModel(kernelPrompt, this.opts.modelCatalog)
+                : resolveSelectionModel(input.model, this.opts.modelCatalog),
+          }
+        : undefined;
     const live: LiveTurn = {
       input,
       sessionId,
       restrictedTools,
       seedPrompt: kernelPrompt,
+      model: turnModel,
       off: () => {},
       settle: () => {},
       resolve: () => {},
@@ -423,7 +453,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // record a send that never happened; the TurnManager emit guard drops
       // late frames anyway once the signal is aborted)
       const fired = this.client
-        .sessionPromptAsync(sessionId, live.seedPrompt, live.restrictedTools, imageFiles.length > 0 ? imageFiles : undefined)
+        .sessionPromptAsync(sessionId, live.seedPrompt, live.restrictedTools, imageFiles.length > 0 ? imageFiles : undefined, live.model)
         .then(() => this.stage(live, 'post_send'));
       await Promise.race([fired, abortSettle]);
       await Promise.race([settled, abortSettle]);
@@ -485,7 +515,9 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     }
     this.stage(live, 'pre_send');
     this.client
-      .sessionPromptAsync(live.sessionId, text, live.restrictedTools)
+      // A3+K1: a steer exchange is the SAME turn - it re-sends the turn's
+      // resolved model reference (live.model), never a fresh resolution
+      .sessionPromptAsync(live.sessionId, text, live.restrictedTools, undefined, live.model)
       .then(() => this.stage(live, 'post_send'))
       .catch((err: unknown) => {
         // BH-05 (FIX-05): these steers were already accepted and broadcast

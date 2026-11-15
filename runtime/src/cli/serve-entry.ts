@@ -25,6 +25,7 @@ import type { KernelSessionOps } from '../server/thread-ops.js';
 import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
+import { resolveModelCatalog } from '../server/model-face.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
 import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
@@ -162,6 +163,12 @@ function main(): void {
   );
   const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
   const delegateKind = process.env.JUSCITE_DELEGATE === 'stub' || !providerReady ? 'stub' : 'opencode';
+  // A3+K1 (ROADMAP B7): the served-model catalog - primary from the existing
+  // env chain, pro/flash targets overridable (JUSCITE_MODEL_PRO/FLASH,
+  // defaults grounded in the upstream coding-plan /models list, live-fetched
+  // 2026-11-16). writeConfig declares EVERY entry (opencode.json models
+  // 多条目) so the kernel can actually run each /model target.
+  const modelCatalog = resolveModelCatalog(providerModel!);
   // A4: GUI tool context registry - the delegate records goal/todo/create_plan
   // tool part sightings; the MCP server resolves the owning thread through
   // GET /v1/runtime/gui-tool-context (server/gui-tools.ts)
@@ -183,6 +190,10 @@ function main(): void {
   let kernel: KernelSessionOps | undefined;
   let mcpFace: McpFaceMonitor | undefined;
   let mcpProvider: McpToolProvider | undefined;
+  // A3+K1: kept for the /v1/runtime/models live provider face (undefined on
+  // the stub delegate - no kernel to read)
+  let client: OpencodeClient | undefined;
+  let sidecarRef: OpencodeSidecar | undefined;
   if (delegateKind === 'opencode') {
     // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
     // diagnostics, never a boot failure; registration is scheduled 250ms out
@@ -203,12 +214,16 @@ function main(): void {
         : []),
     ];
     const sidecar = new OpencodeSidecar({
+      // assigned to sidecarRef right below - the /v1/runtime/models kernelWarm
+      // hook needs it outside this branch
       dataDir,
       binPath: OpencodeSidecar.resolveBin(process.env.JUSCITE_OPENCODE_BIN),
       providerBaseUrl: providerBaseUrl!,
       providerApiKey: providerApiKey!,
       providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
       model: providerModel!,
+      // A3+K1: every served entry lands in opencode.json provider.models
+      models: modelCatalog.entries,
       approvalPark: askingPolicy,
       legalGuidance,
       guiMcp: {
@@ -219,10 +234,11 @@ function main(): void {
         approvalTimeoutMs: gateTimeoutMs,
       },
     });
+    sidecarRef = sidecar;
     // B3: one client instance shared by the delegate and the MCP face monitor
     // (capabilities.mcp + GET /v1/runtime/tools read the SAME kernel the
     // turns run on; writeConfig registers exactly this server id)
-    const client = new OpencodeClient(sidecar);
+    client = new OpencodeClient(sidecar);
     mcpFace = new McpFaceMonitor({
       client,
       configuredServerIds: ['juscite-gui'],
@@ -237,6 +253,10 @@ function main(): void {
       {
         guiTools,
         provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
+        // A3+K1: per-turn model channel - the delegate resolves selection
+        // tokens ("auto"/"pro"/"flash"/catalog ids) against this catalog and
+        // re-points each kernel exchange via prompt_async body.model
+        modelCatalog,
         approvalGate: gate,
         userInputGate,
         mcp: mcpProvider,
@@ -328,7 +348,34 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore, memoryStore, learning, attachmentStore });
+  const server = createHttpServer({
+    config,
+    store,
+    bus,
+    turns,
+    servedModel: providerModel!,
+    // A3+K1 (ROADMAP B7): catalog echo + /v1/runtime/models live provider list
+    modelCatalog,
+    ...(client
+      ? {
+          modelsProviders: () => client.providers(),
+          // the kernel boots lazily on first turn; the live provider read
+          // warms it (local boot only - zero model calls, zero quota)
+          kernelWarm: () => sidecarRef!.ensureReady(20_000).then(() => undefined),
+        }
+      : {}),
+    kernel,
+    guiTools,
+    gate,
+    userInputGate,
+    mcpFace,
+    mcpProvider,
+    officeFallback: new OfficeFallbackRegistry(),
+    knowledgeStore,
+    memoryStore,
+    learning,
+    attachmentStore,
+  });
 
   // release the sqlite handle (WAL checkpoint) on shutdown
   const closeKnowledge = () => {
