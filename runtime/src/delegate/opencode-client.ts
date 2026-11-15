@@ -1,7 +1,8 @@
 /**
  * opencode SDK client + global SSE event pump.
- * One persistent GET /event subscription, 1s reconnect, generation guard
- * against stale-password connections (docs/archaeology/03 §1.3-1.4).
+ * One persistent GET /event subscription, capped exponential reconnect
+ * (1s doubling to 30s), generation guard against stale-password connections
+ * (docs/archaeology/03 §1.3-1.4).
  */
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { OpencodeSidecar } from './opencode-runtime.js';
@@ -19,7 +20,16 @@ export class OpencodeClient {
   private generation = 0;
   private handlers = new Set<EventHandler>();
 
-  constructor(private sidecar: OpencodeSidecar) {}
+  constructor(private sidecar: OpencodeSidecar) {
+    // BH-09 (FIX-09): follow the sidecar lifecycle. A sidecar (re)spawn draws
+    // a fresh port+password; an SDK cached against the previous endpoint
+    // fails every later call on the dead port (fetch failed) until the whole
+    // runtime restarts. Register here so the process exit resets the cache
+    // (and the pump) at the moment of death - the next ensureReady/ensurePump
+    // rebuilds both against the new endpoint. Duck-typed fake sidecars from
+    // probe rigs may not expose the hook; skip registration then.
+    if (typeof this.sidecar.onExit === 'function') this.sidecar.onExit(() => this.reset());
+  }
 
   private sdk() {
     const ep = this.sidecar.getEndpoint();
@@ -35,7 +45,7 @@ export class OpencodeClient {
     return this.client;
   }
 
-  /** Drop cached SDK + stop pump (call after sidecar restart). */
+  /** Drop cached SDK + stop pump. Wired to the sidecar exit hook (BH-09/FIX-09). */
   reset(): void {
     this.generation++;
     this.pumpAbort?.abort();
@@ -58,11 +68,13 @@ export class OpencodeClient {
   }
 
   private async pump(gen: number, ac: AbortController): Promise<void> {
+    let backoffMs = 1000;
     while (gen === this.generation && !ac.signal.aborted) {
       try {
         // SDK 1.19.5: subscribe() resolves to {stream: AsyncGenerator<Event>};
         // iterating the result object itself throws "not async iterable"
         const sse: any = await this.sdk().event.subscribe({ signal: ac.signal });
+        backoffMs = 1000; // a connection that came up resets the backoff
         const events = sse?.stream ?? sse;
         for await (const ev of events as any) {
           if (gen !== this.generation || ac.signal.aborted) break;
@@ -74,8 +86,11 @@ export class OpencodeClient {
         }
       } catch (err: any) {
         if (gen !== this.generation || ac.signal.aborted) return;
-        // 1s reconnect, generation guard drops stale-password connections
-        await new Promise((r) => setTimeout(r, 1000));
+        // generation guard drops stale-password connections; reconnect with a
+        // capped exponential backoff (BH-09/FIX-09) - retrying a dead port
+        // every 1s forever has no recovery upside
+        await new Promise((r) => setTimeout(r, backoffMs));
+        backoffMs = Math.min(backoffMs * 2, 30_000);
       }
     }
   }

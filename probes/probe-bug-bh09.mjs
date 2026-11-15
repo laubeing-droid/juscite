@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 /**
- * probe-bug-bh09 — confirmed 未修缺陷复现（台账 BH-09，中）。
+ * probe-bug-bh09 — 回归守卫（原缺陷 BH-09 已修，FIX-09）。
  *
- * 缺陷：sidecar 重启后 OpencodeClient 端点陈旧 —— sdk() 只在 !this.client 时用
- * 当下 endpoint 建客户端，之后永远复用缓存；reset()（"call after sidecar
+ * 原缺陷：sidecar 重启后 OpencodeClient 端点陈旧 —— sdk() 只在 !this.client 时
+ * 用当下 endpoint 建客户端，之后永远复用缓存；reset()（"call after sidecar
  * restart"）全仓无人调用。sidecar 每次重生换端口+换密码 → 缓存客户端指向死端口
  * → 一次 sidecar crash 后该 runtime 进程所有后续 turn 失败直至壳重启。
- * runtime/src/delegate/opencode-client.ts:24-36（reset :38-44 零调用方）。
+ * runtime/src/delegate/opencode-client.ts + opencode-runtime.ts（exit 回调）。
  *
- * 本探针（零额度）：假内核（healthy node 脚本）承接 sidecar spawn——
- * turn1 拉起内核#1 → kill -9 内核#1 → sidecar exit → 新线程 turn2 触发
- * ensureReady 重生内核#2（新端口/新密码）→ 断言 turn2 因缓存的死端点而失败
- * （fetch failed / ECONNREFUSED）且 /health 一直 200（壳 watchdog 不介入）。
- * 复现 → BUG-CONFIRMED + exit 0。
- * 修复后本探针应翻绿：sidecar exit 注入 client.reset()（或 sdk() 端点比对重建）后 turn2 正常打到内核#2。
+ * 修复（FIX-09，按工单推荐接线）：OpencodeSidecar exit 回调 → OpencodeClient
+ * 构造时注册 onExit(() => reset())，进程死亡当刻丢弃缓存 SDK + 停 pump；下一次
+ * ensureReady/ensurePump 按新端点重建。顺手：pump 重连退避 1s 翻倍封顶 30s。
+ * 本探针（原复现拓扑原样保留）翻转为守卫：
+ *   G1 kernel#2 重生（新 pid/新端口）；
+ *   G2 turn2 不再死于内核#1 死端口（无 fetch failed/ECONNREFUSED/TypeError；
+ *      假内核下 turn2 要么挂起待护栏、要么失败于应用层——错误体里是内核#2
+ *      的应答载荷，同样证明打到了活内核）；
+ *   G3 /health 全程 200（runtime 存活，壳 watchdog 无需介入）。
+ * 全过 → GUARD-PASS + exit 0；任一失败 → exit 1。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -63,7 +67,7 @@ try {
   await sleep(1500);
   console.log(`kernel#1 killed; runtime /health=${(await req(rt, '/health', { token: false })).status}`);
 
-  // free turn1 (interrupt; the hung execute is bounded by hardcap=20s anyway)
+  // free turn1 (interrupt; with FIX-08 the hung execute settles at the abort)
   await req(rt, `/v1/threads/${th1.json.id}/turns/${t1.json.turnId}/interrupt`, { method: 'POST', body: {} });
 
   // new thread -> new turn -> ensureReady spawns kernel #2 (fresh port/password)
@@ -79,7 +83,10 @@ try {
   if (dump2?.pid) kernelPids.push(dump2.pid);
   console.log(`kernel#2: ${dump2?.pid && dump2.pid !== dump1.pid ? `pid=${dump2.pid} port=${dump2.port} (fresh port=${dump2.port !== dump1.port})` : 'NOT REVIVED'}`);
 
-  // turn2 must fail against the STALE cached endpoint (kernel#1's dead port)
+  // with the fix, turn2 must NOT die on kernel#1's dead port: the fake kernel
+  // never streams terminal events, so the turn hangs into the hardcap (running
+  // / aborted) or fails at the application layer carrying kernel#2's response
+  // payload - a dead-port fetch failure here is the regression signature.
   const tC = Date.now();
   let row2 = null;
   while (Date.now() - tC < 15000) {
@@ -90,15 +97,24 @@ try {
   console.log(`turn2 status=${row2.json.status} error=${String(row2.json.error ?? '').slice(0, 140)}`);
 
   const revived = Boolean(dump2?.pid && dump2.pid !== dump1.pid);
-  const staleFailure = /fetch failed|ECONNREFUSED|TypeError/i.test(String(row2.json?.error ?? ''));
+  const deadPortFailure = /fetch failed|ECONNREFUSED|TypeError/i.test(String(row2.json?.error ?? ''));
   const healthStill200 = (await req(rt, '/health', { token: false })).status === 200;
-  const repro = revived && staleFailure && row2.json.status === 'failed' && healthStill200;
-  if (repro) {
-    console.log('BUG-CONFIRMED [BH-09]: sidecar 重生后 OpencodeClient 仍打内核#1 死端口（reset() 零调用）——turn2 failed，/health 200 无自愈');
-  } else {
-    console.log('NOT-REPRODUCED [BH-09]: turn2 已打到重生内核（可能已修复——请把断言翻转为回归守卫）');
+  const checks = [
+    ['G1', 'sidecar 重生（新 pid/新端口）', revived],
+    ['G2', 'turn2 不死于内核#1 死端口（客户端已跟随重生端点）', !deadPortFailure],
+    ['G3', '/health 全程 200（runtime 存活，无需求壳重启）', healthStill200],
+  ];
+  let ok = true;
+  for (const [id, desc, pass] of checks) {
+    console.log(`${pass ? 'PASS' : 'FAIL'} [${id}] ${desc}`);
+    if (!pass) ok = false;
   }
-  process.exitCode = repro ? 0 : 2;
+  if (ok) {
+    console.log('GUARD-PASS [BH-09]: sidecar exit → client.reset() 接线生效，重生后请求打到新端点');
+  } else {
+    console.log('GUARD-FAIL [BH-09]: 端点陈旧回退——重生后仍打旧死端口（reset 接线断裂）');
+  }
+  process.exitCode = ok ? 0 : 1;
 } catch (err) {
   console.error('PROBE ERROR:', err);
   process.exitCode = 1;
