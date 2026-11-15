@@ -33,9 +33,10 @@ import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 
 /** The 11 legal-domain tools (audit §B1: "18 工具名单"=7 通用+11 法律特有;
  * ROADMAP B3/B1. The skill quartet's executors live in tools/skill-catalog.ts +
- * tools/mcp-server.ts (landed 2026-11-15); the other seven land with B3-4. The
- * names are pinned HERE first so registration and allow-list can never drift
- * apart). */
+ * tools/mcp-server.ts (B3-2), the document quartet in tools/document-*.ts
+ * (B3-3), and the compliance/context trio in tools/{data-compliance-tool,
+ * fact-verification,compress-context-tool}.ts (B3-4). The names are pinned
+ * HERE first so registration and allow-list can never drift apart). */
 export const LEGAL_TOOL_NAMES = [
   'data_compliance',
   'search_skills',
@@ -91,9 +92,11 @@ export function isAllowedToolId(kernelToolId: string): boolean {
 export type ToolPolicyFace = 'denied' | 'gui-gate' | 'approval-gate' | 'whitelist-fallback';
 
 /** Original defineTool policies for the B3 skill quartet + B3-3 document
- * quartet (builtin-skill-tools.js / builtin-document-*.js per-tool tables):
+ * quartet + B3-4 compliance/context trio (builtin-*.js per-tool tables):
  * search/load/refresh and all four document tools are auto, install is
- * on-request. */
+ * on-request; fact_verification_finalize and compress_context are auto;
+ * data_compliance is on-request (a task submission still parks under an
+ * asking policy - see toolPolicyFace). */
 const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'search_skills',
   'load_skill',
@@ -102,6 +105,8 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'request_document_preferences',
   'resolve_legal_document_template',
   'request_office_fallback',
+  'fact_verification_finalize',
+  'compress_context',
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {

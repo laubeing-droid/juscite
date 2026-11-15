@@ -23,7 +23,8 @@
  *   6. GUI 三工具经 MCP local server（tools/mcp-server.js）真实可调用且效果
  *      经端点可见（B2-1/A4 后为 in-process 真 delegate rig：工具 part 先行
  *      记录、exact-tool 归因）：initialize/tools/list A4 六工具在册（B3 技能/
- *      文书批次扩展目录，MCP-2 现断言 A4+A7+B3 技能四+B3-3 文书三）；无记录/跨工具
+ *      文书/合规批次扩展目录，MCP-2 现断言 A4+A7+B3 技能四+B3-3 文书三+
+ *      B3-4 三工具）；无记录/跨工具
  *      → 具名拒绝（ATTR-NO-REC/ATTR-CROSS）；B 线程更新更晚仍精确归因 A
  *      （ATTR-LATEST）；create_goal→GET goal 可见；重复 create_goal isError；
  *      todo_write 降级多余 in_progress→GET todos 可见；update_goal complete；
@@ -317,10 +318,13 @@ try {
       // B3-3 文书三工具常驻；request_office_fallback 按资格动态显隐（初始无
       // 结构性受限资格 → 不广告），其广告面由 probe-b3-tools-doc C1 守卫。
       const B3_DOCS = ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template'];
-      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具在册',
+      // B3-4 合规与上下文 trio 注册进同一 juscite-gui server（数据合规 /
+      // 事实核验终稿 / 上下文压缩），目录因此为 18。
+      const B3_LEGAL = ['data_compliance', 'fact_verification_finalize', 'compress_context'];
+      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具 + B3-4 三工具在册',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
-          && B3_DOCS.every((n) => names.includes(n)) && !names.includes('request_office_fallback')
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length,
+          && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n)) && !names.includes('request_office_fallback')
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

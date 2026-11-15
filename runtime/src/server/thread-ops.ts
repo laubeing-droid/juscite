@@ -447,7 +447,7 @@ export async function compactThread(
   bus: EventBus,
   kernel: KernelSessionOps | undefined,
   threadId: string,
-  request: { reason?: unknown; budgetTokens?: unknown },
+  request: { reason?: unknown; budgetTokens?: unknown; keepRecent?: unknown },
 ): Promise<CompactResponse> {
   const thread = store.getThread(threadId);
   if (!thread) throw notFound(`thread ${threadId}`);
@@ -463,12 +463,27 @@ export async function compactThread(
     }
     budgetTokens = request.budgetTokens;
   }
+  let explicitKeepRecent: number | undefined;
+  if (request.keepRecent !== undefined) {
+    if (typeof request.keepRecent !== 'number' || !Number.isInteger(request.keepRecent) || request.keepRecent < 1 || request.keepRecent > 20) {
+      throw bad('compact keepRecent must be an integer between 1 and 20');
+    }
+    explicitKeepRecent = request.keepRecent;
+  }
 
   const turns = store.listTurnsOfThread(threadId);
   const turnId = turns.at(-1)?.id ?? `turn_${randomUUID()}`;
   // original isSystemOnly: compaction/error items are not conversation content
   const history = store.listItemsOfThread(threadId).filter((item) => item.kind !== 'compaction' && item.kind !== 'error');
-  const keepRecent = history.length <= 1 ? history.length : Math.min(COMPACT_KEEP_RECENT, history.length - 1);
+  // B3-4: an explicit keep_recent keeps exactly that many recent items (a
+  // short history is a real no-op, never a forced fold). The A4 default keeps
+  // its historical cap-at-(length-1) behavior.
+  const keepRecent =
+    explicitKeepRecent !== undefined
+      ? Math.min(explicitKeepRecent, history.length)
+      : history.length <= 1
+        ? history.length
+        : Math.min(COMPACT_KEEP_RECENT, history.length - 1);
   bus.emit(threadId, 'compaction_started', {});
 
   // kernel-side: fold the kernel session's own context (session.summarize is a
@@ -490,6 +505,7 @@ export async function compactThread(
       replacedTokens: 0,
       summary: 'no compaction needed',
       pinnedConstraints: PINNED_CONSTRAINTS,
+      kernelFolded: kernelCompacted,
     };
     bus.emit(threadId, 'compaction_completed', { ...response });
     return response;
@@ -530,6 +546,7 @@ export async function compactThread(
     sourceDigest,
     digestMarker,
     sourceItemIds: item.sourceItemIds as string[],
+    kernelFolded: kernelCompacted,
   };
   if (kernelCompacted) process.stderr.write('[juscite] thread-ops: kernel session context summarized\n');
   bus.emit(threadId, 'compaction_completed', { ...response });

@@ -52,9 +52,17 @@ export const DOC_TOOL_NAMES = [
 ] as const;
 export type DocToolName = (typeof DOC_TOOL_NAMES)[number];
 
+/** B3-4 合规与上下文 trio: data_compliance needs the thread workspace for
+ * relative file paths / default desensitize output; fact_verification_finalize
+ * and compress_context need the owning thread for the approval gate and the
+ * internal compress chain. Same exact-tool record ladder. */
+export const LEGAL_CONTEXT_TOOL_NAMES = ['data_compliance', 'fact_verification_finalize', 'compress_context'] as const;
+export type LegalContextToolName = (typeof LEGAL_CONTEXT_TOOL_NAMES)[number];
+
 /** Every local MCP tool that resolves a thread through the exact-tool record
- * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet. */
-export const MCP_CONTEXT_TOOL_NAMES = [...GUI_TOOL_NAMES, ...SKILL_TOOL_NAMES, ...DOC_TOOL_NAMES] as const;
+ * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
+ * the B3-4 compliance/context trio. */
+export const MCP_CONTEXT_TOOL_NAMES = [...GUI_TOOL_NAMES, ...SKILL_TOOL_NAMES, ...DOC_TOOL_NAMES, ...LEGAL_CONTEXT_TOOL_NAMES] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 
 /** Strip the known own-server prefixes and match the context tool surface.
