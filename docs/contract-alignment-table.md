@@ -142,17 +142,17 @@ runtime 发端基座（`runtime/src/server/events.ts:28-36`）：`{seq:number, t
 |---|---|
 | item.text | ❌ 同病（同一路径，BH-02；渲染端按 kind=agent_reasoning 同样追加） |
 
-**tool_call_started**（发端 opencode-delegate.ts:283，`{toolName, callId}` **无 item**）
+**tool_call_started**（发端 opencode-delegate.ts——**已携完整 item 合同对象**，FIX-22 方案①落地批5 `9947d67`，业主位追认 2026-11-15）
 
 | 字段 | 渲染端读取 | 判定 |
 |---|---|---|
-| 整事件 | AppShell:4483-4487 `if (event.item) emitItem(...)`——**无 item 整事件丢弃** | ❌ 形状失配（死帧；原版 ItemEvent 携带 item。实际渲染由 item_created 承载，影响轻） |
+| 整事件 | AppShell:4483-4487 `if (event.item) emitItem(...)` | ✅ 已对齐（携带 item，regress-event-shape tool-1 断言守卫） |
 
-**tool_call_finished**（发端 opencode-delegate.ts:308，`{toolName, callId}` 无 item）
+**tool_call_finished**（同上，已携完整 item）
 
 | 字段 | 判定 |
 |---|---|
-| 整事件 | ❌ 同上（死帧） |
+| 整事件 | ✅ 已对齐（同 started，与 item_created 同构合同对象） |
 
 ### 2.4 其他
 
@@ -227,7 +227,7 @@ runtime 发端基座（`runtime/src/server/events.ts:28-36`）：`{seq:number, t
 | assistant_text_delta / assistant_reasoning_delta 的 item.text 语义（全文 vs 增量） | §2.3 | BH-02（高）／spec 勘误 SE-01 |
 | usage 无 event.usage 子对象 | §2.4 | BH-11（中） |
 | GET /v1/threads/{id} 缺 turns[]/latestSeq | §4.1 | BH-01（高，cross-confirmed） |
-| tool_call_started / tool_call_finished 无 item（死帧） | §2.3 | 跟踪单 **FIX-22**（fix-queue §三，契约对表遗留补录单：补 item 或停发，二选一，验收断言在单） |
+| tool_call_started / tool_call_finished 无 item（死帧） | §2.3 | **已闭合**：FIX-22 方案①补携 item（批5 `9947d67`，业主位追认 2026-11-15；§2.3 两行已翻 ✅） |
 | POST turns 静默吞 attachmentIds | §4.1/§4.2 | BH-21（低） |
 
 其余逐格汇总（口径：上表 ❌/➖ 之外的全部格子）：§2.1 turn_completed/turn_failed/turn_aborted ✅（turn_started/turn_steered ➖ 死重量，原版同构）；§2.2 item 类 7 形态全部 ✅（item_updated 附带 BH-12 库侧注记，非线材失配）；§2.4 error ✅、heartbeat ✅（onSeq 推水位）、thread_created/updated ➖（原版同）；§4.1 REST 共 **11 端点 = 8 ✅ + 2 ❌（上表 BH-01/BH-21）+ 1 ➖（GET /v1/usage 无消费者）**；线材基座（§1）✅；§3 缺失面 12 kind tolerate 降级 ✅。

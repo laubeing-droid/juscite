@@ -3,6 +3,7 @@
 - 日期：2026-11-15 · 编制：报告汇编员（缺陷详情与证据见 `docs/bug-hunt-report-0.2.0.md`）
 - 排序：confirmed 缺陷按严重度（高→中→低）；同档内按 BH 编号。**未入库施工单**：BH-23（unconfirmed）单独列 §四取证挂账。
 - **2026-11-15 记账回写（记账员）**：FIX-01..FIX-22 全部已修（批1-5 五提交：`bbe3dc5`/`f420d4b`/`384437b`/`47cd12f`/`9947d67`）+ 记账轮独立复核全绿（tsc TSC_OK；回归 9 探针 76 checks ALL PASS；翻转后 bh01-22 全部 exit 0；压测 3 全绿，silence 真值 trip=150,919ms；probe-sse/probe-leak-sse PASS）。探针翻转均与修复同提交完成（红线①②履行；FIX-14 哈希基线随 E-3 业主裁定未收官）。逐单状态见各节"状态"行。未闭合挂账：SE-01 spec 勘误（FIX-02 验收项4）、契约对表 §2.3 翻行（FIX-22 验收项3）、E-3 哈希基线（FIX-14）、EV-01/EV-02（§四）。
+- **2026-11-15 收口补记（总包代裁，业主位可翻案）**：SE-01 勘误入档（spec §5 delta 两行补"线材 delta=增量语义"）；FIX-22 业主位追认方案①+契约对表 §2.3 两行翻 ✅、开口表跟踪行闭合；EV-01 真内核取证已做（用户回显 part.updated=1 帧，未坐实，**关账不删档**，探针留树当看门狗；EV-02 无观测维持 UNKNOWN）。验收点①主裁=整改一项（FIX-11 用量显示最后一公里，整改施工进行中）。余 E-3 哈希基线待整改重打后重建。
 - 探针语义与修复信号（各 probe-bug-bhNN.mjs 文件头自述 + `docs/defect-probe-map.md` §七，汇编员实读 probe-bug-bh01.mjs:12-15/:52 核实）：复现探针断言的是**缺陷存在**，BUG-CONFIRMED + exit 0 = 缺陷在；**修复落地后的第一信号 = 按现行断言跑出 exit 2（NOT-REPRODUCED，缺陷已不在）**，随即将断言翻转为回归守卫语义（转 probe-regress 口径）并保持 exit 0 绿——翻转与修复同一提交内完成。本表各单"翻绿"均指完成该两步后的终态。
 - 验收总门槛（每单修完即跑，全批修完全量跑）：
   1. 本单 `node probes/probe-bug-bhNN.mjs` 先跑出 exit 2（NOT-REPRODUCED，修复信号），断言翻转后 exit 0 全绿；
@@ -294,6 +295,7 @@
 ### FIX-22（契约对表遗留 · 低）tool_call_started / tool_call_finished 死帧对齐
 
 > **状态（2026-11-15 记账）**：代码已修 ✅ 复核 PASS ✅（选方案①携带 item）—— 批5 `9947d67`；regress-event-shape 同批补 tool-1 断言（"tool_call_started/finished 携带完整 item 合同对象"）复跑 13 checks 绿；regress-tools 同轮绿。**未闭合**：验收项3 契约对表 §2.3 两行 ❌→✅ 未翻（contract-alignment-table.md:145/:151 仍记"无 item"、:230 仍列本单为开口跟踪单）——文档侧挂账待补。
+> **收口（2026-11-15）**：方案①业主位追认（总包代裁）；契约对表 §2.3 两行已翻 ✅、开口表跟踪行已闭合——**本单完结**。
 
 - **来源**：`docs/contract-alignment-table.md` §2.3/§5 两条 ❌——两事件发 `{toolName,callId}` **无 item**，渲染端 `if (event.item) emitItem(...)`（AppShell:4483-4487）将整事件丢弃（死帧；原版 ItemEvent 携带 item）。实际渲染由 item_created 承载，影响轻，故未进缺陷台账（非 BH 条目），本单为对表遗留的**补录跟踪单**，不再悬空。
 - **位置**：`runtime/src/delegate/opencode-delegate.ts:283`（tool_call_started）/ `:308`（tool_call_finished）
@@ -309,6 +311,7 @@
 ## 四、取证挂账单（非修复单；需真内核额度或业主输入）
 
 > **状态（2026-11-15 记账）**：EV-01/EV-02 均维持挂账未动——probe-bug-bh23 仍为机理复现口径（未翻转，设计如此），待真内核额度；EV-02 无新观测，维持 UNKNOWN。
+> **状态更新（2026-11-15 验收点①轮）**：EV-01 取证已执行（真模型短会话，用户回显 part.updated=1 帧）——**未坐实，关账不删档**；probe-bug-bh23 留树当看门狗（长会话压测含内存断言）。EV-02 维持 UNKNOWN。
 
 ### EV-01（BH-23 · unconfirmed）真内核取证：用户回显 part 是否发后续帧
 
