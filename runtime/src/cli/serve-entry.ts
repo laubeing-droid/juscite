@@ -27,6 +27,8 @@ import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
 import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
+import { FileMemoryStore } from '../memory/memory-store.js';
+import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -161,6 +163,19 @@ function main(): void {
   // tool part sightings; the MCP server resolves the owning thread through
   // GET /v1/runtime/gui-tool-context (server/gui-tools.ts)
   const guiTools = new GuiToolContext();
+
+  // C1 记忆 (ROADMAP B5): the FileMemoryStore lives in this process (one JSON
+  // file per record under <dataDir>/memory) and must exist BEFORE delegate
+  // construction - the injection resolver rides the delegate opts. Declared
+  // here (ahead of the delegate selection) for that wiring order.
+  const memoryEnabled = !['off', '0', 'false'].includes(String(process.env.JUSCITE_MEMORY ?? '').trim().toLowerCase());
+  const memoryStore = memoryEnabled
+    ? new FileMemoryStore({
+        rootDir: join(dataDir, 'memory'),
+        // original MemoryCapabilityConfig defaults (contracts/capabilities.js)
+        config: { enabled: true, maxInjectedRecords: 8 },
+      })
+    : undefined;
   let delegate;
   let kernel: KernelSessionOps | undefined;
   let mcpFace: McpFaceMonitor | undefined;
@@ -226,6 +241,10 @@ function main(): void {
         // the shared catalog (same discovery truth as /v1/skills and the
         // juscite-gui MCP quartet; JUSCITE_SKILLS=off keeps the face dormant).
         skills: sharedSkillInjector(),
+        // C1 记忆注入 (ROADMAP B5): the delegate-side kernel prompt channel
+        // (server/memory.ts face stays the only writer; this resolver only
+        // reads + setLastInjected)
+        ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
       },
       store,
     );
@@ -265,7 +284,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore, memoryStore });
 
   // release the sqlite handle (WAL checkpoint) on shutdown
   const closeKnowledge = () => {

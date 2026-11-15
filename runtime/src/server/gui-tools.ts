@@ -81,6 +81,14 @@ export const KNOWLEDGE_TOOL_NAMES = [
 ] as const;
 export type KnowledgeToolName = (typeof KNOWLEDGE_TOOL_NAMES)[number];
 
+/** C1 记忆四工具 (ROADMAP B5; original adapters/tool/memory-tool-provider.js
+ * surface): memory_search/_create ride policy 'auto', memory_update/_delete
+ * 'on-request' (original defineTool tables) - the allow-list policy split lives
+ * in tool-allowlist.ts. All four resolve the owning turn through the same
+ * exact-tool record ladder (workspace + approval-gate attribution). */
+export const MEMORY_TOOL_NAMES = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'] as const;
+export type MemoryToolName = (typeof MEMORY_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -89,7 +97,8 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
- * knowledge 14 (they need the owning turn for the approval gate). */
+ * knowledge 14 + the C1 memory four (they need the owning turn for the
+ * approval gate and the workspace scope context). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
@@ -97,6 +106,7 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...LEGAL_CONTEXT_TOOL_NAMES,
   ...MCP_PROXY_CONTEXT_TOOL_NAMES,
   ...KNOWLEDGE_TOOL_NAMES,
+  ...MEMORY_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 

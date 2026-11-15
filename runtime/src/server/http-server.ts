@@ -13,7 +13,7 @@ import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES } from './gui-tools.js';
+import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
@@ -49,6 +49,15 @@ import {
   parseCreateTaskRequest,
 } from './data-compliance.js';
 import { estimateInputTokenCost } from './model-pricing.js';
+import {
+  createMemoryFace,
+  deleteMemoryFace,
+  listMemoriesFace,
+  memoryCapabilityFace,
+  memoryDiagnosticsFace,
+  updateMemoryFace,
+  type FileMemoryStore,
+} from './memory.js';
 
 export interface ServerConfig {
   host: string;
@@ -98,6 +107,12 @@ export interface RuntimeContext {
    * tools reach it through these /v1/knowledge/* routes. Absent/disabled
    * (JUSCITE_KNOWLEDGE=off) -> every knowledge route answers 503. */
   knowledgeStore?: FileKnowledgeStore;
+  /** C1 (ROADMAP B5): the FileMemoryStore lives in THIS process (one JSON
+   * file per record under <dataDir>/memory); the juscite-gui MCP memory tools
+   * reach it through the /v1/memory/* routes. Absent/disabled
+   * (JUSCITE_MEMORY=off) -> the memory routes answer 503 (diagnostics keeps
+   * the original all-zero 200) and capabilities.memory reports disabled. */
+  memoryStore?: FileMemoryStore;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -310,7 +325,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // probes/probe-b4-d2-skills.mjs
         skills: await skillsCapabilityFace(),
         attachments: { status: 'unavailable', enabled: false },
-        memory: { status: 'unavailable', enabled: false },
+        // C1 (ROADMAP B5, 2026-11-16): memory graduated to the REAL face -
+        // five routes below; the decision-#9 unavailable stub is retired and
+        // guarded by probes/probe-b5-c1-memory.mjs
+        memory: await memoryCapabilityFace(ctx.memoryStore),
         // C2 (ROADMAP B5, 2026-11-16): knowledge graduated to the REAL face -
         // 14 routes below; the decision-#9 unavailable stub is retired and
         // guarded by probes/probe-b5-c2-knowledge.mjs
@@ -667,11 +685,34 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/attachments/:id', stub501('attachment meta'));
   router.get('/v1/attachments/:id/content', stub501('attachment content'));
   router.get('/v1/attachments/:id/diagnostics', stub501('attachment diagnostics'));
-  router.get('/v1/memory', stub501('memory list'));
-  router.post('/v1/memory', stub501('memory create'));
-  router.get('/v1/memory/diagnostics', stub501('memory diagnostics'));
-  router.patch('/v1/memory/:id', stub501('memory update'));
-  router.delete('/v1/memory/:id', stub501('memory delete'));
+  // ---- C1 记忆 (ROADMAP B5): the 5 REAL memory routes replace the
+  // decision-#9 501 stubs (original routes/memory.js semantics). Error
+  // mapping lives in server/memory.ts: no store -> 503
+  // capability_unavailable; secret content -> 400 validation_error;
+  // automatic policy + low confidence/sensitive identifier -> 409 conflict
+  // (confirmation_required); purge before soft delete -> 409; unknown id ->
+  // 404; POST answers 201 {memory} like the original jsonResponse(..., 201).
+  // GET /v1/memory/diagnostics registers before nothing that could shadow it
+  // (there is no GET /v1/memory/:id face), PATCH/DELETE own their verbs.
+  router.get('/v1/memory', async (_req, m) => listMemoriesFace(ctx.memoryStore, m.query));
+  router.post('/v1/memory', async (_req, _m, body: unknown, res) => {
+    const memory = await createMemoryFace(ctx.memoryStore, body);
+    sendJson(res, 201, { memory });
+    return undefined;
+  });
+  router.get('/v1/memory/diagnostics', async () => memoryDiagnosticsFace(ctx.memoryStore));
+  router.patch('/v1/memory/:id', async (_req, m, body: unknown) => ({
+    memory: await updateMemoryFace(ctx.memoryStore, m.params.id!, body),
+  }));
+  router.delete('/v1/memory/:id', async (_req, m) => {
+    // original wire shapes: soft delete -> {memory}; ?permanent=true purge
+    // -> {id, purged:true} (routes/memory.js:68-71)
+    const permanent = m.query.get('permanent') === 'true';
+    if (permanent) {
+      return await deleteMemoryFace(ctx.memoryStore, m.params.id!, true);
+    }
+    return { memory: await deleteMemoryFace(ctx.memoryStore, m.params.id!, false) };
+  });
   // ---- C2 知识库 (ROADMAP B5): the 14 REAL knowledge routes replace the
   // decision-#9 wildcard 501 stubs. Registration order matters (first match
   // wins): the 4-segment file/extract-text and file/absolute-path faces are
@@ -754,6 +795,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             proxy: [...MCP_PROXY_TOOL_NAMES],
             external: externalToolNames(),
             knowledge: [...KNOWLEDGE_TOOL_NAMES],
+            memory: [...MEMORY_TOOL_NAMES],
           },
           tools: [],
           skills,

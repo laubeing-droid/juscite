@@ -38,6 +38,7 @@ import {
   type KnowledgeDiagnostics,
   type KnowledgeLayer,
 } from '../knowledge/contracts.js';
+import { fieldsFromKnowledgeMeta, formatGbt7714 } from '../knowledge/citation-engine.js';
 import { KnowledgeRetrievalPipeline } from '../knowledge/knowledge-retrieval-pipeline.js';
 import { DEFAULT_KNOWLEDGE_SYNC_MAX_FILES, type FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 
@@ -126,7 +127,29 @@ export async function agentKnowledgeSourcesFace(store: FileKnowledgeStore | unde
     validationError('invalid knowledge source query', [{ path: ['top_k'], message: 'positive integer (max 6)' }]);
   }
   // include_content 恒 true (original agentKnowledgeSources)
-  const sources = await target.search({ query: q, limit: topK ?? 6, includeContent: true });
+  const hits = await target.search({ query: q, limit: topK ?? 6, includeContent: true });
+  // C3 引用规范 (ROADMAP B5, audit named-caliber-2.md §2 ③-2): the shell
+  // citation-list UI reads citation/gbt7714Citation/tags off every source -
+  // the raw search hits lack them, so the face enriches each hit through the
+  // same citation engine + sidecar meta the retrieve pipeline uses.
+  const pipeline = new KnowledgeRetrievalPipeline(target);
+  const sources = hits.map((hit) => {
+    const meta = pipeline.readMetadata(hit.path);
+    const citationFields = fieldsFromKnowledgeMeta(
+      hit.title,
+      hit.relativePath,
+      { source: meta.source, author: meta.author, category: meta.category, tags: meta.tags, confidence: meta.confidence },
+      hit.category,
+      hit.content,
+    );
+    const tags = [...(hit.tags ?? [])];
+    return {
+      ...hit,
+      tags,
+      citation: formatGbt7714(citationFields),
+      gbt7714Citation: formatGbt7714(citationFields),
+    };
+  });
   return { query: q, sources };
 }
 
