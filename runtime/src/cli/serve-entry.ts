@@ -30,6 +30,8 @@ import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/kn
 import { FileMemoryStore } from '../memory/memory-store.js';
 import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { LearningIterationRuntime, learningDisabledByConfig } from '../learning/learning-iteration.js';
+import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
+import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -255,7 +257,26 @@ function main(): void {
     process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub or provider config missing)\n');
     delegate = new StubDelegate();
   }
-  const turns = new TurnManager(store, bus, delegate, config.approvalPolicy, userInputGate);
+  // C4 附件 (ROADMAP B6, original runtime-factory.js:181-188): the
+  // FileAttachmentStore lives in this process (content-addressed files under
+  // <dataDir>/attachments). JUSCITE_ATTACHMENTS=off keeps the store
+  // uncreated - the /v1/attachments/* routes answer 503
+  // capability_unavailable, diagnostics keeps the all-zero 200 face, and
+  // capabilities.attachments reports the disabled shape (original
+  // store-undefined branch). The turn resolver rides the TurnManager (the
+  // scope-checked store reads happen where the thread items live).
+  const attachmentsEnabled = !['off', '0', 'false'].includes(String(process.env.JUSCITE_ATTACHMENTS ?? '').trim().toLowerCase());
+  const attachmentStore = attachmentsEnabled
+    ? new FileAttachmentStore({ rootDir: join(dataDir, 'attachments'), config: DEFAULT_ATTACHMENT_STORE_CONFIG })
+    : undefined;
+  const turns = new TurnManager(
+    store,
+    bus,
+    delegate,
+    config.approvalPolicy,
+    userInputGate,
+    attachmentStore ? createAttachmentTurnResolver(attachmentStore, providerModel) : undefined,
+  );
 
   // C2 知识库 (ROADMAP B5): the knowledge store lives in this process (single
   // writer to index.json + the sqlite-fts5 mirror). JUSCITE_KNOWLEDGE=off
@@ -307,7 +328,7 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore, memoryStore, learning });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore, memoryStore, learning, attachmentStore });
 
   // release the sqlite handle (WAL checkpoint) on shutdown
   const closeKnowledge = () => {

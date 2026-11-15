@@ -106,11 +106,25 @@ export class OpencodeClient {
     return String(id);
   }
 
-  async sessionPromptAsync(sessionId: string, text: string, tools?: Record<string, boolean>): Promise<void> {
+  /** C4 (ROADMAP B6): optional image attachment parts. `files` ride the same
+   * prompt_async parts array as FilePartInput {type:'file', mime, filename,
+   * url} - url carries the data: URL (base64 content-addressed by the
+   * attachment store). Only present when the resolved turn actually has
+   * image attachments on an image-input model. */
+  async sessionPromptAsync(
+    sessionId: string,
+    text: string,
+    tools?: Record<string, boolean>,
+    files?: Array<{ mime: string; filename: string; url: string }>,
+  ): Promise<void> {
     // SDK 1.19.5 shape: path params go under `path` (Options = ... & Omit<TData,'url'>)
+    const parts: Record<string, unknown>[] = [{ type: 'text', text }];
+    for (const file of files ?? []) {
+      parts.push({ type: 'file', mime: file.mime, filename: file.filename, url: file.url });
+    }
     const res: any = await this.sdk().session.promptAsync({
       path: { id: sessionId },
-      body: { parts: [{ type: 'text', text }], ...(tools ? { tools } : {}) },
+      body: { parts, ...(tools ? { tools } : {}) },
     } as any);
     // SDK default is ThrowOnError=false: HTTP failures come back as `.error`, not throw -
     // must surface them or the turn hangs forever with no terminal event

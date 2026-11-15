@@ -8,6 +8,7 @@ import type { Store } from '../store/db.js';
 import type { StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import type { TurnDelegate } from './types.js';
+import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface StartTurnParams {
   prompt: string;
@@ -17,6 +18,17 @@ export interface StartTurnParams {
   attachmentIds?: string[];
   attachments?: unknown[];
 }
+
+/** C4 (ROADMAP B6): per-turn attachment resolution (scope-checked store reads
+ * -> image parts / textFallbacks / documentMap+OCR). Serve-entry closes this
+ * over the FileAttachmentStore + the served model; absent (store disabled) =
+ * referenced ids fail the turn with the named store-unavailable error. */
+export type AttachmentTurnResolver = (input: {
+  attachmentIds: string[];
+  threadId: string;
+  workspace?: string;
+  model?: string;
+}) => Promise<TurnAttachmentsResolution>;
 
 /** SPEC §11 guardrail knobs. Defaults fixed (silence 150s / hard cap 30min /
  * event cap 10k); the two time knobs carry env overrides (probe seams, B2 §11
@@ -42,6 +54,9 @@ export class TurnManager {
      * model.stream() only, agent-loop.js:169-178; parked inputs sit outside
      * it). The hard cap below still bounds the turn. */
     private userInputGate?: { pendingOfTurn(turnId: string): boolean },
+    /** C4 (ROADMAP B6): attachment turn resolver (FileAttachmentStore-backed).
+     * Absent on probes/rigs that never reference attachments. */
+    private attachments?: AttachmentTurnResolver,
   ) {}
 
   startTurn(threadId: string, params: StartTurnParams): StartTurnResponse {
@@ -67,6 +82,10 @@ export class TurnManager {
         kind: 'user_message',
         text: params.prompt,
         displayText: params.displayText ?? params.prompt,
+        // C4 继承通道（原版 attachmentIdsForTurn 的 persisted 面）: the
+        // reference ids persist on the user_message item - later turns in
+        // this thread inherit them regardless of prompt wording.
+        ...(params.attachmentIds && params.attachmentIds.length > 0 ? { attachmentIds: params.attachmentIds } : {}),
       };
       this.store.createItem(userItem);
       this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
@@ -179,6 +198,23 @@ export class TurnManager {
     })();
 
     try {
+      // C4 附件解析 (ROADMAP B6, original agent-loop.js:1903-1914): effective
+      // ids = the thread's persisted user_message attachmentIds (inheritance)
+      // merged with this turn's reference channel, then scope-checked store
+      // reads. A resolution failure (unknown id / scope miss / store down)
+      // converges the turn with the named error below - content is never
+      // silently dropped (BH-21 red line).
+      let attachments: TurnAttachmentsResolution | undefined;
+      if (this.attachments) {
+        const thread = this.store.getThread(turn.thread_id);
+        attachments = await this.attachments({
+          attachmentIds: effectiveAttachmentIds(this.store.listItemsOfThread(turn.thread_id), params.attachmentIds),
+          threadId: turn.thread_id,
+          workspace: thread?.workspace,
+          model: params.model ?? thread?.model,
+        });
+        if (attachments.ids.length === 0) attachments = undefined;
+      }
       const run = this.delegate.execute({
         threadId: turn.thread_id,
         turnId: turn.id,
@@ -187,6 +223,7 @@ export class TurnManager {
         mode: params.mode,
         approvalPolicy: this.approvalPolicy,
         workspace: this.store.getThread(turn.thread_id)?.workspace,
+        ...(attachments ? { attachments } : {}),
         emit,
         createItem,
         signal,

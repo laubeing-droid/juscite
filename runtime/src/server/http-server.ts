@@ -13,7 +13,7 @@ import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
+import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, externalToolNames } from './tool-allowlist.js';
 import type { LearningIterationRuntime } from '../learning/learning-iteration.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
@@ -59,6 +59,16 @@ import {
   updateMemoryFace,
   type FileMemoryStore,
 } from './memory.js';
+import {
+  attachmentDiagnosticsFace,
+  attachmentsCapabilityFace,
+  getAttachmentContentFace,
+  getAttachmentMetaFace,
+  uploadAttachmentFace,
+  uploadAttachmentFromFileFace,
+  validateTurnAttachmentIds,
+  type FileAttachmentStore,
+} from './attachments.js';
 
 export interface ServerConfig {
   host: string;
@@ -121,6 +131,12 @@ export interface RuntimeContext {
    * (JUSCITE_LEARNING_ITERATION=off) -> the six routes answer the IPC-shaped
    * disabled face (status enabled:false / queue ok:false), never a stub. */
   learning?: LearningIterationRuntime;
+  /** C4 (ROADMAP B6): the FileAttachmentStore lives in THIS process
+   * (content-addressed files under <dataDir>/attachments). Absent/disabled
+   * (JUSCITE_ATTACHMENTS=off) -> the attachment routes answer 503
+   * capability_unavailable (diagnostics keeps the all-zero 200) and
+   * capabilities.attachments reports the disabled shape. */
+  attachmentStore?: FileAttachmentStore;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -365,7 +381,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // driven by the live shared catalog (server/skills.ts); guarded by
         // probes/probe-b4-d2-skills.mjs
         skills: await skillsCapabilityFace(),
-        attachments: { status: 'unavailable', enabled: false },
+        // C4 (ROADMAP B6, 2026-11-16): attachments graduated to the REAL face -
+        // five routes below; the decision-#9 unavailable stub is retired and
+        // guarded by probes/probe-b6-c4-attachments.mjs. Shape = the original
+        // RuntimeCapabilityState.attachments (contracts/capabilities.js:225-232).
+        attachments: await attachmentsCapabilityFace(ctx.attachmentStore),
         // C1 (ROADMAP B5, 2026-11-16): memory graduated to the REAL face -
         // five routes below; the decision-#9 unavailable stub is retired and
         // guarded by probes/probe-b5-c1-memory.mjs
@@ -447,26 +467,46 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     return { ok: true };
   });
 
-  router.post('/v1/threads/:id/turns', (_req, m, body: any) => {
-    // attachments upload is a named stub (decision #9) - never silently drop
-    // submitted content: fail the request instead of losing it. BH-21/FIX-20:
-    // intercept `attachmentIds` (the renderer's real field name, AppShell:4783)
-    // alongside the legacy `attachments` alias.
-    const attachmentIds = Array.isArray(body?.attachmentIds) ? body.attachmentIds : [];
-    const attachments = Array.isArray(body?.attachments) ? body.attachments : [];
-    if (attachmentIds.length > 0 || attachments.length > 0) {
-      throw {
-        code: 'not_implemented',
-        message: 'turn attachments: the attachments endpoints are not in this build (named stub, spec §2/decision #9)',
-      } as any;
+  router.post('/v1/threads/:id/turns', async (_req, m, body: any) => {
+    // C4 (ROADMAP B6, 2026-11-16): BOTH attachment channels are real now -
+    // `attachmentIds` (reference) and `attachments` (the original
+    // StartTurnRequest inline channel, contracts/turns.js:85-89: [{path,name}]).
+    // The BH-21/FIX-20 named 501 is retired WITH the work order that owns the
+    // attachment family (C4): content is no longer refused, it is carried.
+    //   inline channel: each {path,name} ingests into the attachment store
+    //   (from-file face, path-guarded) scoped to THIS thread; the produced
+    //   ids join the reference channel.
+    //   reference channel: every id must exist -> named 400
+    //   attachment_validation_failed (never a silent drop). Scope
+    //   authorization happens at turn execution (original loop semantics).
+    const thread = store.getThread(m.params.id!);
+    if (!thread) throw { code: 'not_found', message: `thread ${m.params.id} not found` } as any;
+    const inline = Array.isArray(body?.attachments) ? body.attachments : [];
+    const attachmentIds: string[] = Array.isArray(body?.attachmentIds)
+      ? body.attachmentIds.map((v: unknown) => String(v)).filter((v: string) => v.trim())
+      : [];
+    for (const entry of inline) {
+      if (entry === null || typeof entry !== 'object' || typeof (entry as any).path !== 'string' || !(entry as any).path.trim()) {
+        throw new RuntimeApiError('attachment_validation_failed', 'inline attachments entries must be {path,name}', 400);
+      }
+      const name = typeof (entry as any).name === 'string' && (entry as any).name.trim() ? (entry as any).name : (entry as any).path.split(/[\\/]/).at(-1) ?? 'attachment';
+      const uploaded = await uploadAttachmentFromFileFace(ctx.attachmentStore, store, {
+        name,
+        sourcePath: String((entry as any).path),
+        ...(typeof (entry as any).mimeType === 'string' ? { mimeType: (entry as any).mimeType } : {}),
+        threadId: m.params.id!,
+        ...(typeof body?.workspace === 'string' && body.workspace ? { workspace: body.workspace } : thread.workspace ? { workspace: thread.workspace } : {}),
+      });
+      attachmentIds.push(uploaded.id);
     }
+    await validateTurnAttachmentIds(ctx.attachmentStore, attachmentIds);
     return turns.startTurn(m.params.id!, {
       prompt: String(body?.prompt ?? ''),
       displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
       // pinned to the served model - the kernel never forwards shell preset ids
       model: ctx.servedModel,
       mode: typeof body?.mode === 'string' ? body.mode : undefined,
-      attachmentIds: Array.isArray(body?.attachmentIds) ? body.attachmentIds : undefined,
+      attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
     });
   });
 
@@ -717,15 +757,36 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       ...(body?.questions !== undefined ? { questions: body.questions } : {}),
     }),
   );
-  router.get('/v1/attachments', stub501('attachments list'));
-  router.post('/v1/attachments', stub501('attachments upload'));
-  router.post('/v1/attachments/from-file', stub501('attachments from-file'));
+  // ---- C4 附件 (ROADMAP B6, audit named-caliber-2.md §3): the five REAL
+  // attachment routes replace the decision-#9 501 stubs (original
+  // routes/attachments.js wire shapes). Registration order matters (first
+  // match wins): the COLLECTION-level diagnostics route registers BEFORE the
+  // :id param route or `id='diagnostics'` swallows it (BH-18/FIX-17
+  // discipline; the audit §3① misaligned `/v1/attachments/:id/diagnostics`
+  // stub shape is retired with the family). Error semantics: no store -> 503
+  // capability_unavailable; bad body / MIME mismatch / guard refusal -> 400
+  // attachment_validation_failed; unknown id -> 404; scope miss -> 403
+  // forbidden (/not authorized/). The original contract has NO GET list face
+  // (routes/index.js registers exactly the five below) - the pre-existing
+  // GET /v1/attachments stub keeps the named-501 discipline for that
+  // never-contracted route.
+  const attachments = () => ctx.attachmentStore;
+  router.get('/v1/attachments', stub501('attachments list (not in the original attachment contract - see /v1/attachments/diagnostics)'));
+  router.post('/v1/attachments', async (_req, _m, body: unknown, res) => {
+    const attachment = await uploadAttachmentFace(attachments(), body);
+    sendJson(res, 201, { attachment });
+    return undefined;
+  });
+  router.post('/v1/attachments/from-file', async (_req, _m, body: unknown, res) => {
+    const attachment = await uploadAttachmentFromFileFace(attachments(), store, body);
+    sendJson(res, 201, { attachment });
+    return undefined;
+  });
   // BH-18/FIX-17: static diagnostics route must register BEFORE /v1/attachments/:id
   // (first registered match wins) or the :id param swallows it with the wrong message
-  router.get('/v1/attachments/diagnostics', stub501('attachment diagnostics'));
-  router.get('/v1/attachments/:id', stub501('attachment meta'));
-  router.get('/v1/attachments/:id/content', stub501('attachment content'));
-  router.get('/v1/attachments/:id/diagnostics', stub501('attachment diagnostics'));
+  router.get('/v1/attachments/diagnostics', async () => attachmentDiagnosticsFace(attachments()));
+  router.get('/v1/attachments/:id', async (_req, m) => getAttachmentMetaFace(attachments(), m.params.id!));
+  router.get('/v1/attachments/:id/content', async (_req, m, _body, _res) => getAttachmentContentFace(attachments(), m.params.id!, m.query));
   // ---- C1 记忆 (ROADMAP B5): the 5 REAL memory routes replace the
   // decision-#9 501 stubs (original routes/memory.js semantics). Error
   // mapping lives in server/memory.ts: no store -> 503
@@ -874,6 +935,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             knowledge: [...KNOWLEDGE_TOOL_NAMES],
             memory: [...MEMORY_TOOL_NAMES],
             learning: [...LEARNING_TOOL_NAMES],
+            attachments: [...ATTACHMENT_TOOL_NAMES],
           },
           tools: [],
           skills,

@@ -6,6 +6,7 @@
  * notice so probes can detect it). The real OpenCodeDelegate lands next.
  */
 import type { TurnItem, TurnRecord } from '../contract/types.js';
+import type { TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface DelegateTurnInput {
   threadId: string;
@@ -15,6 +16,11 @@ export interface DelegateTurnInput {
   mode?: string;
   approvalPolicy: string;
   workspace?: string;
+  /** C4 (ROADMAP B6): resolved turn attachments (scope-checked content,
+   * image parts / textFallbacks / documentMap + OCR). Present only when the
+   * thread's effective attachment ids are non-empty; absent = zero prompt
+   * change for attachment-less turns. */
+  attachments?: TurnAttachmentsResolution;
   /** Emit runtime events for this turn (item/delta/approval/...). */
   emit: (kind: any, fields: Record<string, unknown>, itemId?: string) => void;
   /** Persist a contract item through the store-backed helper. */
@@ -71,10 +77,18 @@ export class StubDelegate implements TurnDelegate {
     // PIPELINE_STAGE_LABELS, agent-loop.js:126-140): setup -> input_received
     // -> pre_send -> post_send -> (deterministic stream) -> response_received.
     // The stub runs no tools, so tool_call_ready / tool_result_upload_wait /
-    // tool_storm_suppressed honestly never fire here.
+    // tool_storm_suppressed honestly never fire here. C4: turns carrying
+    // resolved attachments record the original attachmentRequestPipelineDetails
+    // on pre_send (agent-loop.js:3044-3054) - the probe-assertable surface
+    // that the resolution actually reached the delegate input.
     input.emit('pipeline_stage', { stage: 'setup', label: 'Setup' });
     input.emit('pipeline_stage', { stage: 'input_received', label: 'Input Received', details: { stepIndex: 0 } });
-    input.emit('pipeline_stage', { stage: 'pre_send', label: 'Pre-Send' });
+    const attachmentDetails = input.attachments?.pipelineDetails ?? {};
+    input.emit('pipeline_stage', {
+      stage: 'pre_send',
+      label: 'Pre-Send',
+      ...(Object.keys(attachmentDetails).length > 0 ? { details: attachmentDetails } : {}),
+    });
     input.emit('pipeline_stage', { stage: 'post_send', label: 'Post-Send' });
     const item: TurnItem = {
       id: `item_${input.turnId}_text`,

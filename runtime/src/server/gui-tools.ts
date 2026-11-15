@@ -107,6 +107,19 @@ export const LEARNING_TOOL_NAMES = [
 ] as const;
 export type LearningToolName = (typeof LEARNING_TOOL_NAMES)[number];
 
+/** C4 附件三工具 (ROADMAP B6, audit named-caliber-2.md §3 ② turn 集成 +
+ * 工单 B6-C4): the attachment read face the model needs once attachments are
+ * real - get (metadata), read_content (scope-checked content/text, the
+ * documentMap's per-segment reading tool), diagnostics. No original provider
+ * table existed (the original injected attachments at the model-request
+ * layer); the naming follows the knowledge-/memory- family convention and
+ * the policy discipline: all three are read-only -> policy auto (the
+ * split lives in tool-allowlist.ts). All three resolve the owning turn
+ * through the same exact-tool record ladder (thread scope for the content
+ * read + approval-gate attribution). */
+export const ATTACHMENT_TOOL_NAMES = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'] as const;
+export type AttachmentToolName = (typeof ATTACHMENT_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -115,9 +128,9 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
- * knowledge 14 + the C1 memory four + the F2 learning-iteration six (they
- * need the owning turn for the approval gate and the workspace scope
- * context). */
+ * knowledge 14 + the C1 memory four + the F2 learning-iteration six + the C4
+ * attachment trio (they need the owning turn for the approval gate and the
+ * thread/workspace scope context). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
@@ -127,6 +140,7 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...KNOWLEDGE_TOOL_NAMES,
   ...MEMORY_TOOL_NAMES,
   ...LEARNING_TOOL_NAMES,
+  ...ATTACHMENT_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 

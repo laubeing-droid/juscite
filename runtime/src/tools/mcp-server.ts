@@ -41,6 +41,11 @@
  *          shell IPC - executors go through the runtime
  *          /v1/learning-iteration/* HTTP face; read trio policy auto,
  *          mutating trio on-request)
+ *   attachment_get / attachment_read_content / attachment_diagnostics
+ *                                          (C4 附件三工具; ROADMAP B6, audit
+ *          named-caliber-2.md §3; executors go through the runtime
+ *          /v1/attachments/* HTTP face with the thread/workspace scope; all
+ *          policy auto - read-only, uploads are user-side GUI actions)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -912,6 +917,127 @@ function learningIdArg(args: Record<string, unknown>): string {
 }
 
 // ---------------------------------------------------------------------------
+// C4 attachment trio (ROADMAP B6; audit named-caliber-2.md §3). Executors go
+// through the runtime /v1/attachments/* HTTP face - the single store writer
+// lives there (same discipline as the knowledge/memory tools). All three are
+// read-only (policy auto); the scope check happens at the face (403 on a
+// thread/workspace miss). read_content is the per-segment reading tool the
+// <uploaded_document_map> instruction names: text mode honors line
+// offset/limit, grep mode returns matching line numbers + previews,
+// base64 mode returns the raw bytes bounded.
+// ---------------------------------------------------------------------------
+
+async function attachmentFace(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; body: any }> {
+  return runtimeFetch(path, { timeoutMs: 20_000, ...init });
+}
+
+const ATTACHMENT_TEXT_MIME_RE = /^text\//i;
+
+function attachmentMimeLooksTextual(mimeType: string): boolean {
+  return ATTACHMENT_TEXT_MIME_RE.test(mimeType) || /(?:json|xml|yaml|markdown|csv|javascript|html)/i.test(mimeType);
+}
+
+async function attachmentGet(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+  const id = typeof args.id === 'string' ? args.id.trim() : '';
+  if (!id) return new ToolResultIsError({ error: 'id is required' });
+  const res = await attachmentFace(`/v1/attachments/${encodeURIComponent(id)}`);
+  if (res.status === 200) return { attachment: res.body?.attachment };
+  if (res.status === 404) return new ToolResultIsError({ error: String(res.body?.message ?? `attachment not found: ${id}`) });
+  throw new ToolError(`attachment_get failed (${res.status}: ${res.body?.message ?? 'no message'})`);
+}
+
+async function attachmentReadContent(args: Record<string, unknown>, ctx: { threadId: string; workspace?: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+  const id = typeof args.id === 'string' ? args.id.trim() : '';
+  if (!id) return new ToolResultIsError({ error: 'id is required' });
+  const mode = ['text', 'grep', 'base64'].includes(String(args.mode)) ? String(args.mode) : 'text';
+  const qs = new URLSearchParams();
+  if (ctx.threadId) qs.set('thread_id', ctx.threadId);
+  if (ctx.workspace) qs.set('workspace', ctx.workspace);
+  const res = await attachmentFace(`/v1/attachments/${encodeURIComponent(id)}/content?${qs.toString()}`);
+  if (res.status === 403) {
+    // scope miss - the model can name it, but the bytes never leave the store
+    return new ToolResultIsError({ error: String(res.body?.message ?? 'attachment is not authorized for this turn'), code: 'not_authorized' });
+  }
+  if (res.status === 404) {
+    return new ToolResultIsError({ error: String(res.body?.message ?? `attachment not found: ${id}`) });
+  }
+  if (res.status !== 200) {
+    throw new ToolError(`attachment_read_content failed (${res.status}: ${res.body?.message ?? 'no message'})`);
+  }
+  const attachment = res.body?.attachment ?? {};
+  const dataBase64 = String(res.body?.dataBase64 ?? '');
+  const data = Buffer.from(dataBase64, 'base64');
+  if (mode === 'base64') {
+    const maxBase64 = 512 * 1024;
+    if (dataBase64.length > maxBase64) {
+      return new ToolResultIsError({
+        error: `attachment bytes exceed the base64 read budget (${data.byteLength} bytes > ${Math.floor(maxBase64 * 3 / 4)}); read the document map segments with mode="text" instead.`,
+        byteSize: data.byteLength,
+      });
+    }
+    return { attachment: { id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, byteSize: attachment.byteSize }, mode, dataBase64 };
+  }
+  const text = data.toString('utf8');
+  if (!attachmentMimeLooksTextual(String(attachment.mimeType ?? '')) && data.subarray(0, 4096).includes(0)) {
+    return new ToolResultIsError({
+      error: `attachment ${attachment.name} is binary (${attachment.mimeType}); use mode="base64" for the raw bytes (bounded) or the document map for extracted text.`,
+      mimeType: attachment.mimeType,
+      byteSize: attachment.byteSize,
+    });
+  }
+  if (mode === 'grep') {
+    const query = typeof args.query === 'string' ? args.query : '';
+    if (!query.trim()) return new ToolResultIsError({ error: 'query is required with mode="grep"' });
+    const allLines = text.split('\n');
+    const matches: { line: number; preview: string }[] = [];
+    for (let i = 0; i < allLines.length && matches.length < 50; i++) {
+      if (allLines[i]!.includes(query)) matches.push({ line: i + 1, preview: allLines[i]!.trim().slice(0, 240) });
+    }
+    return {
+      attachment: { id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, byteSize: attachment.byteSize },
+      mode,
+      query,
+      totalLines: allLines.length,
+      matches,
+      truncated: allLines.length > 0 && matches.length >= 50,
+    };
+  }
+  // text mode: 1-based line offset/limit (the <uploaded_document_map> rules)
+  const allLines = text.split('\n');
+  const offset = Math.max(1, Math.floor(Number(args.offset) || 1));
+  const limit = Math.max(1, Math.min(2000, Math.floor(Number(args.limit) || 200)));
+  if (offset > allLines.length) {
+    return new ToolResultIsError({
+      path: attachment.name,
+      error: `offset ${offset} is beyond the attachment's ${allLines.length} lines; use offset=${Math.max(1, allLines.length)} or lower.`,
+      total_lines: allLines.length,
+    });
+  }
+  const selected = allLines.slice(offset - 1, offset - 1 + limit);
+  const content = selected.join('\n');
+  const endLine = Math.min(allLines.length, offset - 1 + selected.length);
+  const truncated = endLine < allLines.length;
+  return {
+    attachment: { id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, byteSize: attachment.byteSize },
+    mode,
+    content,
+    start_line: offset,
+    end_line: endLine,
+    total_lines: allLines.length,
+    truncated,
+    ...(truncated ? { note: `[showing lines ${offset}-${endLine} of ${allLines.length}. Use offset=${endLine + 1} to continue reading.]` } : {}),
+  };
+}
+
+async function attachmentDiagnostics(): Promise<Record<string, unknown>> {
+  const res = await attachmentFace('/v1/attachments/diagnostics');
+  if (res.status !== 200) {
+    throw new ToolError(`attachment_diagnostics failed (${res.status}: ${res.body?.message ?? 'no message'})`);
+  }
+  return res.body ?? {};
+}
+
+// ---------------------------------------------------------------------------
 // MCP stdio protocol (JSON-RPC 2.0, newline-delimited)
 // ---------------------------------------------------------------------------
 
@@ -1727,6 +1853,50 @@ const TOOLS: ToolDef[] = [
     },
     policy: 'on-request',
     run: (args) => learningFace(`/v1/learning-iteration/${encodeURIComponent(learningIdArg(args))}/rollback`, { method: 'POST', body: {} }),
+  },
+  // ---- C4 attachment trio (ROADMAP B6; audit named-caliber-2.md §3): the
+  // read face for user-uploaded attachments. policy auto on all three
+  // (read-only; uploads are user-side GUI actions) - the attachment scope
+  // check lives at the runtime face (403 on a thread/workspace miss).
+  {
+    name: 'attachment_get',
+    description: 'Read an attachment metadata record by id (name, MIME type, byte size, sha256 hash, image dimensions when present, thread/workspace scope). Use attachment_read_content for the bytes or extracted text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Attachment id (att_…, from the user message context or attachment diagnostics).' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => attachmentGet(args),
+  },
+  {
+    name: 'attachment_read_content',
+    description:
+      'Read a user-uploaded attachment this thread is scoped for. mode="text" (default) reads UTF-8 text by 1-based line offset/limit; mode="grep" returns matching line numbers + previews for a query (use this first to locate a clause/案号 in a large document); mode="base64" returns the raw bytes bounded. This is the reading tool the <uploaded_document_map> block references.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Attachment id (att_…).' },
+        mode: { type: 'string', enum: ['text', 'grep', 'base64'], description: 'text (default): line window; grep: locate lines by query; base64: raw bytes.' },
+        query: { type: 'string', description: 'Required with mode="grep".' },
+        offset: { type: 'number', description: '1-based start line for mode="text". Default 1.' },
+        limit: { type: 'number', description: 'Max lines for mode="text". Default 200, max 2000.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args, ctx) => attachmentReadContent(args, ctx),
+  },
+  {
+    name: 'attachment_diagnostics',
+    description: 'Report the attachment store face: enabled, rootDir, count, totalBytes. Use this to check which attachments exist before referencing ids.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'auto',
+    run: () => attachmentDiagnostics(),
   },
 ];
 
