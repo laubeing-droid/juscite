@@ -27,11 +27,11 @@
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| B1 | 内置工具 18 个 | read/bash/edit/write/grep/find/ls/data_compliance/search_skills/load_skill/refresh_skills/install_skill/document_skill_execute/request_document_preferences/resolve_legal_document_template/request_office_fallback/fact_verification_finalize/compress_context。**具名后置（2026-11-15）：legalwork 18 工具的 MCP local server（tools/mcp-server.ts）不在本次评审修复范围，属下一施工步**；当前每请求白名单=tool.ids() 全关+法律前缀正则（无 MCP 工具时全关，fail-closed） | ◉ |
+| B1 | 内置工具 18 个 | 7 通用（read/bash/edit/write/grep/find/ls，内核自执行）+ **11 个法律特有（权威清单，审计 named-caliber-1.md §B1 口径，总包代裁 2026-11-15——『第12个』无档案可证，正本=`runtime/src/server/tool-allowlist.ts:41-53` LEGAL_TOOL_NAMES）**：data_compliance / search_skills / load_skill / refresh_skills / install_skill / document_skill_execute / request_document_preferences / resolve_legal_document_template / request_office_fallback / fact_verification_finalize / compress_context。**具名后置（2026-11-15）已解除——B3 批次施工完成（2026-11-16，`9354e0a`..`0db06dd`）**：11 工具 MCP local server 真实现+具名放行表（EXACT-NAME，前缀正则弃用——一个都没匹配上真实工具名的教训在 audit §B1）；记账轮 probe-b3-mcp/skills/doc/compliance 四探针（18/21/31/35 checks）全绿 | ✔ |
 | B2 | 工具审批门 | policy 门（auto/never/...）+ PreToolUse/PostToolUse hooks 语义保留 | ◉ |
 | B3 | GUI 本地工具 | goal/todo/create_plan 工具 | ◉ |
 | B4 | 工具目录变更 | tool_catalog_changed 事件、toolCatalogFingerprint | ◆ |
-| B5 | MCP 工具 | runtime 侧 MCP providers 注册（250ms 异步）；pkulaw 法律调研 prompt 联动（命中同步等待 30s）。**具名后置（2026-11-15）：与 B1 的 MCP server 同步施工**；opencode.json mcp 段现状为空 `{}`、officecli 直连注入（§11 继承项）同批后置 | ◉ |
+| B5 | MCP 工具 | runtime 侧 MCP providers 注册（250ms 异步）；pkulaw 法律调研 prompt 联动（命中同步等待 30s）。**具名后置（2026-11-15）已解除——B3-5 施工完成（2026-11-16，`0db06dd`）**：官方 @modelcontextprotocol/sdk 三 transport（stdio/sse/streamable-http）+ 250ms 异步注册（unref 不阻塞）+ pkulaw 兜底鉴权（9 endpoint 白名单，token 不进诊断/输出）+ BM25 检索（auto 阈值 24/topK 5-10/minScore 0.15）；外部源工具名 catalog 结算时具名注册（EXTERNAL_TOOL_NAMES，永不猜测）；probe-b3-pkulaw 44 checks 记账轮全绿。**仍后置**：officecli 直连注入（§11 继承项，B3 未动，grep 零引用如实） | ✔（officecli 子项仍 ◉） |
 | B6 | 工具结果流式 | onUpdate → tool_result 部分输出 | ◉ |
 
 ## C. 知识与记忆（[runtime]）

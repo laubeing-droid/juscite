@@ -322,3 +322,44 @@
 - 批次记账与施工方自记账分工：施工方记施工细节（§11 逐项表），记账轮记批次总账+独立复核+清单/规格行翻转——引用不重复，两账互指可审计。
 - "501 具名 stub"是活账：升级真实现时 stub 探针同批改版摘单（probe-approvals/deferred-stubs），capabilities 如实面同步；stub 面收敛本身要有探针守卫。
 - 探针 checks 数会随后续提交加档——复核记录写"本轮实跑 N checks"并注明与历史口径的差异来源，避免后人拿两个数字互斥打假。
+
+---
+
+## 2026-11-15 [项目] B3 方案先行：compress_context 在 opencode 内核自管上下文架构下的「压缩」语义翻译方案（钉死，B3-4 按此落地）
+
+**为什么方案先行（审计钉点）**：named-caliber-1.md §B1 ③ 依赖钉点明示「compress_context 在 opencode session 架构下的『压缩』语义需重定义（kernel 自管上下文）——翻译方案施工前钉死」。Kun 原版（builtin-compress-context-tool.js:30-110）的压缩 = `sessionStore.loadItems → ContextCompactor.compact(mode/keep_recent) → sessionStore.rewriteItems`（**真改写会话存储**）+ compaction_completed 事件 + token 节省记账；新架构里对话上下文的真身在 opencode kernel session（A1 事实），runtime 侧 store items 只是 API 账本镜像——runtime **无权也无法**手术式改写 kernel 会话历史，这条原版路径不可照抄。
+
+**翻译方案（B3-4 落地即按此七条，不再另议）**：
+
+1. **载体**：compress_context 注册为 juscite MCP local server 工具（名字已在具名放行清单 `runtime/src/server/tool-allowlist.ts` LEGAL_TOOL_NAMES，B3-4 实现执行器时不改名），MCP 执行器内走 runtime HTTP 面（同 approvals/ask、user-inputs/ask 模式）调 `POST /v1/runtime/compress-context`（内部路由，渲染端不调）。
+2. **入参语义保形**：`keep_recent`（默认 4，clamp 1..20）+ `mode`（normal/aggressive/force）照 Kun inputSchema；mode→keep_recent 映射 normal=4 / aggressive=2 / force=1（显式 keep_recent 优先）。
+3. **kernel 侧压缩**：唯一真折叠原语 = `session.summarize`（A4 compact 链已接线 `KernelSessionOps.summarizeSession`）——kernel 自管上下文下的「压缩」翻译为「请求 kernel 对 session 做摘要折叠」，best-effort（失败不阻塞账面压缩，输出标 `kernel_folded:false`）。
+4. **账本侧压缩**：复用 A4 `compactThread`（thread-ops.ts）现有链路：head/tail 切分 + compaction item 落库 + digest marker；B3-4 给 compactThread 加 `keepRecent` 显式参数（现常量 COMPACT_KEEP_RECENT），reason 固定 `compress_context tool invoked by agent (mode=…, keepRecent=…)`。
+5. **事件**：compaction_started / compaction_completed 由 compactThread 链路既有发射（SSE 重放可重建），不重复发明。
+6. **输出形状**：Kun snake_case 逐字段 `{replaced_tokens, estimated_cost_savings_usd, estimated_cost_savings_cny, mode_used, items_compacted, message}`；节省额 = 被折叠 head 的 estimateItems × 服务的模型输入单价（无价目表则诚实 0 + message 注明，不编造）。
+7. **审批面**：policy=auto（Kun 形状表同款），不豁免——asking 策略下与其它 juscite 工具一样过 MCP 执行器审批门。
+
+**不翻译项（显式弃置）**：Kun 的 `sessionStore.rewriteItems` 手术式改写不复活——runtime 改写账本而 kernel 上下文不动（或反之）都会两头失同步；A4 compact 链（kernel summarize + 账本 compaction item）就是本架构下的等价物，compress_context 只是它的模型可调入口。方案要点同步固化在 probes/probe-b3-mcp.mjs 文件头。
+
+---
+
+## 2026-11-16 [项目] B3 批次五件记账收口（MCP 地基/技能四工具/文书四工具/合规上下文三工具/pkulaw 联动，五提交）——法律工具权威清单钉死 11 名（『第12个』无档案可证，总包代裁）；记账轮 tsc+8 探针复核全绿
+
+**施工（git show 逐件取证，五提交+B2 回修一件）**：
+- **B3-1 MCP 地基**（`9354e0a`，14 文件 +668）：`tool-allowlist.ts`（具名放行表：前缀正则→EXACT-NAME 清单，白名单纪律换代）+ `mcp-face.ts`（GET /v1/runtime/tools 诊断面）+ capabilities.mcp + compress_context 语义方案钉死（上一条）。
+- **B3-2 技能四工具**（`1e3e11d`，9 文件 +1635）：search_skills/load_skill/refresh_skills/install_skill 真实现（`skill-catalog.ts` 795 行）。
+- **B3-3 文书四工具**（`2b9b2c2`，14 文件 +2648）：document_skill_execute/request_document_preferences/resolve_legal_document_template/request_office_fallback（document-skill/document-preferences/legal-templates/office-fallback 四模块）。
+- **B3-4 合规与上下文三工具**（`0ce3364`，17 文件 +2765）：data_compliance（data-compliance.ts 1028 行，I1 路由族 C 类端点转真）/fact_verification_finalize/compress_context（按方案先行条七条落地）。
+- **B3-5 pkulaw 联动**（`0db06dd`，16 文件 +4550）：mcp/provider.ts 774 行（三 transport+250ms 异步注册）+ prompt 命中 30s 同步 + 兜底鉴权 + BM25 检索（tool-search.ts）+ B5 外部源具名注册机制（registerExternalToolNames：catalog 结算时精确名入表，fail-closed 不猜测）。
+- 附带 `62874f7`（B2 复核回修）：A6 asking 策略下内置工具门控反转修复（bash/edit/webfetch 无门放行）+ policy 早退与孤儿拒绝 + 探针加档——非 B3 五件，随批入账。
+
+**权威清单钉死（总包代裁 2026-11-15）**：法律特有工具=**11 个**，正本=`runtime/src/server/tool-allowlist.ts:41-53` `LEGAL_TOOL_NAMES`（data_compliance / search_skills / load_skill / refresh_skills / install_skill / document_skill_execute / request_document_preferences / resolve_legal_document_template / request_office_fallback / fact_verification_finalize / compress_context），出处=审计 `.tmp-bughunt/audit/named-caliber-1.md` §B1（"18 工具名单"=7 通用+11 法律特有）；**『第12个』无档案可证**——ROADMAP B3 行与 B1/B5 验收行的『12 个』『等』字同步订正（该行列的正是这 11 个名字，12 与"等"是笔误层遗留，非存在第 12 个未施工工具）。B5 外部源（pkulaw 等）工具名走 EXTERNAL_TOOL_NAMES 动态注册，不混入 LEGAL_TOOL_NAMES 权威清单。
+
+**记账轮复核（2026-11-16 实跑，仓根 cwd，全绿）**：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK；五探针 probe-b3-mcp **18 checks** / probe-b3-tools-skills **21** / probe-b3-tools-doc **31** / probe-b3-tools-compliance **35** / probe-b3-pkulaw **44** 全部 ALL PASS exit 0；B3-1 动过的被动面 probe-regress-tools（5 checks）/ probe-deferred-stubs / probe-bug-bh06（6 checks）同轮 PASS。
+
+**清单/路线图行注记（本轮同步）**：feature-checklist B1 行——11 名单钉死入行（权威清单口径+总包代裁注记），"具名后置"注记解除（MCP server 已施工）；B5 行——后置解除（B3-5 施工：250ms 异步注册+pkulaw 联动+BM25）；ROADMAP B3 行『12 个』→『11 个』、删『等』，B1/B5 验收行同步。
+
+**工法卡（单位层）**：
+- 工具白名单的形态从"前缀正则猜测"换为"具名精确表"的教训在 audit §B1：pkulaw-/yuandian/qcc-legal- 前缀正则一个都没匹配上真实工具名（注册了但被拒=白干）——放行决策的键是**工具名本身**，前缀/形状猜测在具名系统里必然 miss；server id 前缀是传输细节（自己配的）可剥离，名字是决策键。
+- 外部源工具名动态注册也要守住具名纪律：只收 provider 实际列出的名字（catalog 结算时），永不猜测；权威清单（LEGAL）与动态清单（EXTERNAL）分表，防"第 12 个"式的口径漂移。
+- 权威清单钉在代码里（const 数组）而非文档里——注册与放行共用同一正本，永不漂移；文档引用代码行号作为出处。

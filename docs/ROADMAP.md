@@ -18,7 +18,7 @@
 | **B1** | 稳定性与速赢 | L5 内核自愈（watchdog 15s×3 复活实测；**与 FIX-09（sidecar 重启后客户端打死端口不自愈）同属自愈链，建议同批合修**——watchdog 复活 runtime 而客户端不重连=白复活）；G1 文档流水线（pipeline.py 补 import json + 五步全链实测；**≡ FIX-14 同项，勿双修**）；H3 /v1/workspace/status 实现 | 无 | S+M | 0.3.0-rc1 |
 | **B1.5** | 深挖修复施工 | **按 `docs/fix-queue.md` 22 单施工**（A-E 分组同面合修，严重度序：FIX-01 IM 轮询契约 / FIX-02 delta 增量语义两高单先打）；修复语义 = `probe-bug-*` 修后第一信号 exit 2 NOT-REPRODUCED → 同一提交翻转断言成回归守卫；FIX-02 须联动翻转 `probe-regress-event-shape.mjs` 旧"全文"断言 + 装机视觉复测；BH-23 不在队列（挂账待业主裁定，建议=判不成立、关账不删档） | B0 ✅ | L（22 单） | 0.3.0-rc2 |
 | **B2** | 会话与交互面 | A4 五端点真实实现（fork/goal/todos/compact/resume-thread，连带 B3 goal/todo/create_plan 三工具）；A6 审批交互完整版（delegate 层审批拦截→壳卡片→裁决→放行/拒绝）；A7 用户输入追问（questions[]→表单→裁决→继续）；**SPEC §3 P1 剩余事件族**：pipeline_stage、tool_call_ready、tool_result_upload_wait、tool_storm_suppressed；**SPEC §11 护栏盘点与补全**：七项护栏（工具输出截断/检索限流/静默 150s 收尾/单 turn 硬上限 30min/usage 必发/白名单硬失败/路径校验）逐项盘点实现面，缺的补齐 + 全部触发实测（150s 静默收尾数值已随 B0 压测补测；**usage 面 = FIX-11 事件形状失配**——渲染端读 `event.usage.{promptTokens…}` 子对象、我方发平铺，按工单修完 UI 用量才可见） | B1.5 | L+ | 0.3.0-rc3 |
-| **B3** | 法律工具主干 | B1 的 12 个法律特有工具 MCP local server（data_compliance/search_skills/load_skill/refresh_skills/install_skill/document_skill_execute/request_document_preferences/resolve_legal_document_template/request_office_fallback/fact_verification_finalize/compress_context 等）+ B5 MCP providers 注册（250ms 异步）+ pkulaw 调研 prompt 联动（同步等待 30s） | B2（审批门先在，工具执行受门控） | **XL** | 0.3.0-rc4 |
+| **B3** | 法律工具主干 | B1 的 11 个法律特有工具 MCP local server（data_compliance/search_skills/load_skill/refresh_skills/install_skill/document_skill_execute/request_document_preferences/resolve_legal_document_template/request_office_fallback/fact_verification_finalize/compress_context——**权威清单口径 2026-11-15/16 订正：原"12 个/等"系笔误层遗留，『第12个』无档案可证（总包代裁），正本=tool-allowlist.ts LEGAL_TOOL_NAMES，审计 named-caliber-1.md §B1）+ B5 MCP providers 注册（250ms 异步）+ pkulaw 调研 prompt 联动（同步等待 30s）——已施工 2026-11-16（`9354e0a`..`0db06dd` 五件），记账轮五探针全绿 | B2（审批门先在，工具执行受门控） | **XL** | 0.3.0-rc4 |
 | **B4** | 技能体系 | D2 技能管理（/v1/skills + refresh + install）+ D3 技能注入（SkillManifest triggers/allowedTools/priority、活动上限 3、注入预算 24KB、93 技能全链路）——D2/D3 依赖 B3 的 load_skill 等工具 | B3 | L | 0.3.0-rc5 |
 | **B5** | 知识库 | C2 知识库全量（sync/search/agent-sources/retrieve/diagnostics/tree、L1-L5 分层、folder/file 管理）+ C3 引用规范（GB/T 7714）+ C1 记忆（FileMemoryStore 照抄）+ F2 学习迭代六命令（用真 C2，替换最小端点） | 无硬依赖（可与 B3/B4 并行） | **XL** | 0.3.0-rc6 |
 | **B6** | 附件与流式 | C4 附件全量（上传/from-file/图片尺寸/textFallback/诊断/内容读取 + turn 带附件真实进内核；**含 FIX-20：attachmentIds 静默吞改具名拒绝**）+ B6 工具结果流式（onUpdate → tool_result 部分输出实时渲染） | B2（事件面） | M+M | 0.3.0-rc7 |
@@ -47,7 +47,7 @@
 - **A4**：fork 产出新线程（历史可读）/ goal+todos 状态机 / compact 真实压缩并出 compaction 事件 / resume-thread 重挂历史——各配探针
 - **A6**：真实工具调用触发审批卡片 → 裁决放行/拒绝两条路径实测；白名单模式保留为"未配置审批时"的兜底
 - **A7**：模型追问 → questions[] 壳表单 → 裁决回填 → 对话继续
-- **B1/B5**：12 个法律特有工具经 MCP 可被内核调用（逐工具最小用例）；pkulaw prompt 命中 → 30s 同步等待实测
+- **B1/B5**：11 个法律特有工具经 MCP 可被内核调用（逐工具最小用例；清单口径订正见 B3 行——权威正本 tool-allowlist.ts LEGAL_TOOL_NAMES）；pkulaw prompt 命中 → 30s 同步等待实测（B3 五件已施工，probe-b3-mcp/tools-skills/tools-doc/tools-compliance/pkulaw 五探针记账轮全绿 2026-11-16）
 - **D2/D3**：技能列表 API → 激活（≤3 个、≤24KB 预算）→ 注入对话生效（技能内容可观测）→ refresh/install 实测
 - **C2/C3**：建库 → sync → 检索（top-N+引用字段 GB/T 7714）→ retrieve 注入对话全链实测
 - **C4**：base64/from-file 上传 → 图片尺寸/textFallback → 诊断 → turn 携带附件内核真实读取
