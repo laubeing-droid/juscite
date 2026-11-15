@@ -32,7 +32,7 @@
 | B3 | GUI 本地工具 | goal/todo/create_plan 工具 | ◉ |
 | B4 | 工具目录变更 | tool_catalog_changed 事件、toolCatalogFingerprint | ◆ |
 | B5 | MCP 工具 | runtime 侧 MCP providers 注册（250ms 异步）；pkulaw 法律调研 prompt 联动（命中同步等待 30s）。**具名后置（2026-11-15）已解除——B3-5 施工完成（2026-11-16，`0db06dd`）**：官方 @modelcontextprotocol/sdk 三 transport（stdio/sse/streamable-http）+ 250ms 异步注册（unref 不阻塞）+ pkulaw 兜底鉴权（9 endpoint 白名单，token 不进诊断/输出）+ BM25 检索（auto 阈值 24/topK 5-10/minScore 0.15）；外部源工具名 catalog 结算时具名注册（EXTERNAL_TOOL_NAMES，永不猜测）；probe-b3-pkulaw 44 checks 记账轮全绿。**仍后置**：officecli 直连注入（§11 继承项，B3 未动，grep 零引用如实） | ✔（officecli 子项仍 ◉） |
-| B6 | 工具结果流式 | onUpdate → tool_result 部分输出 | ◉ |
+| B6 | 工具结果流式 | onUpdate → tool_result 部分输出。**B6-2 施工完成（2026-11-16，`564f0b2`）**：tool-stream.ts 累积快照+partial:true+工具侧 ≥100ms 节流（原版语义锚点只读取证），载体 data_compliance 终态形状不回归；probe-b6-stream 18 checks 记账轮复核绿 | ✔ |
 
 ## C. 知识与记忆（[runtime]）
 
@@ -41,7 +41,7 @@
 | C1 | 记忆 | /v1/memory CRUD + diagnostics；Scope/Category。**具名后置（决策 #9）已解除——B5-2 施工完成（2026-11-16，`95e15af`）**：FileMemoryStore（memory/ 模块族 store/policy/injector）+ server/memory.ts CRUD+diagnostics 真实现；probe-b5-c1-memory 29 checks 记账轮复核绿 | ✔ |
 | C2 | 知识库 | sync/search/agent-sources/retrieve/diagnostics/tree；folder/file 管理；L1-L5 分层。**具名后置（决策 #9）已解除——B5-1 施工完成（2026-11-16，`67c5090`）**：knowledge/ 模块族（store/sqlite-index/text-extractor/pyramid-router/query-planner 等 12 件）+ 14 端点转真 + 14 模型工具（形状对齐原版 knowledge-tool-provider）；§11 ②检索限流器同批真接线（retrieval-limit 预算 2000）；probe-b5-c2-knowledge 38 checks 记账轮复核绿 | ✔ |
 | C3 | 知识检索引用 | GB/T 7714 citation 字段、LegalSearchResult(sourceType/authority)。**具名后置已解除——随 B5-1/B5-2 施工完成（2026-11-16）**：citation-engine（211 行）+ citation-verifier（308 行）；probe-b5-c3-citation 15 checks 记账轮复核绿 | ✔ |
-| C4 | 附件 | base64 / from-file 上传、图片尺寸、textFallback、诊断、内容读取。**具名后置（决策 #9）：同 C1**；StartTurnRequest.attachments 非空时拒绝（501），不静默丢弃 | ◆ |
+| C4 | 附件 | base64 / from-file 上传、图片尺寸、textFallback、诊断、内容读取。**具名后置（决策 #9）已解除——B6-1 施工完成（2026-11-16，`79e416c`）**：attachments/ 模块族 5 件+端点族转真（幂等同 id+scope 合并、魔数解析图片尺寸、threadId scope 跨线程 403、MIME 与内容不符 400 attachment_validation_failed）+进内核链+MCP 工具面；决策 #9 的 501 具名降级退役（bh21 守卫第二轮翻转：真实 id 200+落账、bogus id/畸形 400 具名拒绝，**静默丢=永久红线**）；probe-b6-c4-attachments 33 checks 记账轮复核绿 | ✔ |
 
 ## D. 技能系统（[runtime]+[资源]）
 
