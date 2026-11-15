@@ -9,6 +9,9 @@
  *   - interrupt 后 delegate 迟到 resolve → finishTurn 幂等挡住 turn_completed（单终态）
  * silence 档（150s 固定值）不在此处：JUSCITE_TURN_SILENCE_MS 不可调，
  * 由 probe-stress-longsession 以真值实测（~150-156s 触发），见 defect-probe-map。
+ * [B2 §11 盘点批次更新] SILENCE_MS 自该批起带 env 旋钮（JUSCITE_TURN_SILENCE_MS，
+ * 默认 150s 不变）——缩短档触发实测在 probes/probe-b2-guardrails11.mjs S3；
+ * 真值档仍由 probe-stress-longsession 实测（B1 trip=150,810ms 复验在案）。
  */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

@@ -26,8 +26,10 @@
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { boundToolPayloadText } from './output-guard.js';
+import { resolveUnderRoot } from '../server/path-guard.js';
 
 const RUNTIME_URL = process.env.JUSCITE_RUNTIME_URL ?? '';
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
@@ -317,9 +319,12 @@ async function createPlan(args: Record<string, unknown>, ctx: { threadId: string
     }
     if (existing.has(relativePath)) relativePath = `${GUI_PLAN_RELATIVE_DIR}/${featureName}-${Date.now()}.md`;
   }
-  const absolutePath = normalize(isAbsolute(workspaceRoot) ? join(workspaceRoot, relativePath) : resolve(workspaceRoot, relativePath));
-  const rel = relative(resolve(workspaceRoot), absolutePath);
-  if (rel.startsWith('..') || isAbsolute(rel)) throw new ToolError('plan write escaped the configured workspace root');
+  // §11 危险路径防护（guardrail ⑦）：计划写入必须落在受管 workspace 根内
+  // ——共享守卫 resolveUnderRoot（词法规范化 + containment，win32 盘符切换/
+  // UNC/../ 链统一拒绝；mcp-server 侧此前是就地双行实现，本批并入共享模块）
+  const guarded = resolveUnderRoot(workspaceRoot, relativePath);
+  if (!guarded.ok) throw new ToolError(`plan write escaped the configured workspace root (${guarded.reason})`);
+  const absolutePath = guarded.abs;
   // atomic write: sibling temp file + rename (a mid-write crash keeps the
   // previous plan intact - original defaultWritePlan)
   await mkdir(dirname(absolutePath), { recursive: true });
@@ -590,17 +595,20 @@ async function handleRpc(msg: any): Promise<void> {
             throw new ToolError(`tool ${tool.name} not approved (${approval.decision}) - approval ${approval.approvalId}`);
           }
           const output = await tool.run(args, ctx);
+          // §11 工具输出截断（guardrail ①）：模型读到的线材文本必经收口
+          // ——清单 >100KB 先降级计数摘要，序列化 >8000 字符再截为
+          // 头 4000+尾 1000+省略标注（1.7MB 灌爆上下文的防线，output-guard.ts）
           if (output instanceof ToolResultIsError) {
             // tool-level failure with a structured payload (cancelled user
             // input): MCP convention = result.isError, output stays readable
-            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(output.output) }], isError: true } });
+            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText(output.output) }], isError: true } });
           } else {
-            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(output) }] } });
+            send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText(output) }] } });
           }
         } catch (err) {
           const message = err instanceof ToolError ? err.message : String((err as Error)?.message ?? err);
           // tool-level failure: MCP convention = result.isError, not a protocol error
-          send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify({ error: message }) }], isError: true } });
+          send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText({ error: message }) }], isError: true } });
         }
         return;
       }

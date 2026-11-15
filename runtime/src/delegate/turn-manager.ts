@@ -18,8 +18,10 @@ export interface StartTurnParams {
   attachments?: unknown[];
 }
 
-/** SPEC §11 guardrail knobs (hard cap env-tunable, silence/limits fixed). */
-const SILENCE_MS = 150_000;
+/** SPEC §11 guardrail knobs. Defaults fixed (silence 150s / hard cap 30min /
+ * event cap 10k); the two time knobs carry env overrides (probe seams, B2 §11
+ * 盘点批次起 silence 同样可调——生产不设 env 时行为与原实现逐位一致). */
+const SILENCE_MS = Number(process.env.JUSCITE_TURN_SILENCE_MS) || 150_000;
 const HARD_CAP_MS = Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000;
 const EVENT_CAP = 10_000;
 
@@ -149,14 +151,17 @@ export class TurnManager {
     const createItem = (item: TurnItem) => (signal.aborted ? item : this.store.createItem(item));
 
     // SPEC §11 guardrails: no turn may run forever - a hung kernel previously
-    // locked its thread behind 409 turn_in_progress with no self-heal (arch05 §3)
+    // locked its thread behind 409 turn_in_progress with no self-heal (arch05 §3).
+    // Watchdog tick: 5s at the 150s default; an env-override (probe) silence
+    // budget scales the tick down proportionally so short budgets actually trip.
+    const watchdogTickMs = Math.min(5_000, Math.max(50, Math.round(SILENCE_MS / 10)));
     const watchdog = setInterval(() => {
       // A7: a turn parked on a pending user input waits for a HUMAN - that is
       // not kernel silence (original: the 150s covered model.stream() only;
       // awaitUserInput parked outside it). The hard cap still bounds the wait.
       if (this.userInputGate?.pendingOfTurn(turn.id)) return;
       if (Date.now() - lastActivity > SILENCE_MS) trip('silence');
-    }, 5_000);
+    }, watchdogTickMs);
     const hardcap = setTimeout(() => trip('hardcap'), HARD_CAP_MS);
 
     // rejecting this promise wins the race when a guardrail trips, so the turn
