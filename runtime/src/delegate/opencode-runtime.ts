@@ -276,10 +276,17 @@ export class OpencodeSidecar {
                 // HUMAN adjudication - the kernel-side MCP timeout must cover
                 // the approval TTL (+ margin) or the kernel kills the call
                 // mid-park (live forensics 2026-11-15). Fallback mode keeps
-                // the plain 15s.
-                timeout: this.cfg.permissionAsk
-                  ? (this.cfg.guiMcp.approvalTimeoutMs ?? 120_000) + 30_000
-                  : 15_000,
+                // the plain 15s. A7: the user_input tools park even longer
+                // (turn hard cap bound, no idle TTL), so the timeout takes
+                // the max of both parks.
+                timeout: Math.max(
+                  this.cfg.permissionAsk
+                    ? (this.cfg.guiMcp.approvalTimeoutMs ?? 120_000) + 30_000
+                    : 15_000,
+                  // A7 user-input park bound: turn hard cap + margin (same
+                  // knob chain the MCP server client uses)
+                  (Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000) + 60_000,
+                ),
               },
             }
           : {}),

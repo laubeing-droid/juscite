@@ -9,6 +9,7 @@ import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 import { guiToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
+import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 
@@ -55,7 +56,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
   constructor(
     private sidecar: OpencodeSidecar,
     private client: OpencodeClient,
-    private opts: { agent?: string; guiTools?: GuiToolContext; provider?: { id: string; model: string }; approvalGate?: ApprovalGate } = {},
+    private opts: { agent?: string; guiTools?: GuiToolContext; provider?: { id: string; model: string }; approvalGate?: ApprovalGate; userInputGate?: UserInputGate } = {},
     private sessions?: ThreadSessions,
   ) {
     // event routing happens per-turn via the subscription taken in execute();
@@ -186,6 +187,11 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // (the parked kernel asks get their 'reject' answer, cards resolve
       // 'expired'). Runs on every exit path: idle, error, abort, guardrail.
       this.opts.approvalGate?.expireTurn(input.turnId);
+      // A7: no user input may outlive its turn either - converge still-pending
+      // inputs to cancelled (audit §A7 ②-4: turn 中断时 pending 输入必须收敛，
+      // 防僵尸挂起). The parked MCP ask returns {status:'cancelled'} so the
+      // kernel-side tool call settles instead of hanging the session.
+      this.opts.userInputGate?.cancelTurn(input.turnId);
     }
   }
 

@@ -131,8 +131,10 @@ export type TurnItemRole = 'user' | 'assistant' | 'system' | 'tool';
 /** 'expired' (approval) / 'cancelled' (user_input) are the original's
  * clone-finalization terminal states (thread-service cloneItemForFork);
  * 'allowed'/'denied' are the A6 approval-item terminal states (original
- * ApprovalTurnItem enum, contracts/items.js:70-76). */
-export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'expired' | 'cancelled' | 'allowed' | 'denied';
+ * ApprovalTurnItem enum, contracts/items.js:70-76); 'submitted' is the A7
+ * user_input terminal state (original UserInputTurnItem status enum,
+ * contracts/items.js:76-82 - the schema overrides the base enum). */
+export type TurnItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'expired' | 'cancelled' | 'allowed' | 'denied' | 'submitted';
 
 /** Discriminator is `kind`; fields are FLAT (no payload sub-object). */
 export interface TurnItem {
@@ -160,6 +162,11 @@ export interface TurnItem {
   isError?: boolean;
   // approval (A6 ApprovalTurnItem, original contracts/items.js:70-76)
   approvalId?: string;
+  // user_input (A7 UserInputTurnItem, original contracts/items.js:76-82; the
+  // renderer builds the follow-up form from these - userInputBlockFromItem)
+  inputId?: string;
+  prompt?: string;
+  questions?: { header: string; id: string; question: string; options: { label: string; description: string }[] }[];
   // error
   message?: string;
   code?: string;

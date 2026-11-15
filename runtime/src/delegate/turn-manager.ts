@@ -35,6 +35,11 @@ export class TurnManager {
      * delegate's permission interception; auto/never keep the SPEC §6
      * whitelist fallback face. */
     private approvalPolicy: string = 'auto',
+    /** A7: user-input gate - a turn parked on a pending user input is waiting
+     * for a human, not silent (the original's 150s silence applied to
+     * model.stream() only, agent-loop.js:169-178; parked inputs sit outside
+     * it). The hard cap below still bounds the turn. */
+    private userInputGate?: { pendingOfTurn(turnId: string): boolean },
   ) {}
 
   startTurn(threadId: string, params: StartTurnParams): StartTurnResponse {
@@ -126,6 +131,10 @@ export class TurnManager {
     // SPEC §11 guardrails: no turn may run forever - a hung kernel previously
     // locked its thread behind 409 turn_in_progress with no self-heal (arch05 §3)
     const watchdog = setInterval(() => {
+      // A7: a turn parked on a pending user input waits for a HUMAN - that is
+      // not kernel silence (original: the 150s covered model.stream() only;
+      // awaitUserInput parked outside it). The hard cap still bounds the wait.
+      if (this.userInputGate?.pendingOfTurn(turn.id)) return;
       if (Date.now() - lastActivity > SILENCE_MS) trip('silence');
     }, 5_000);
     const hardcap = setTimeout(() => trip('hardcap'), HARD_CAP_MS);

@@ -21,11 +21,18 @@
  */
 import type { Store } from '../store/db.js';
 
-/** The six tool names (original surface: 3 goal + 2 todo + 1 plan). */
+/** GUI tool names (original surface: 3 goal + 2 todo + 1 plan + the A7
+ * user-input pair). */
 export const GOAL_TOOL_NAMES = ['get_goal', 'create_goal', 'update_goal'] as const;
 export const TODO_TOOL_NAMES = ['todo_list', 'todo_write'] as const;
 export const PLAN_TOOL_NAMES = ['create_plan'] as const;
-export const GUI_TOOL_NAMES = [...GOAL_TOOL_NAMES, ...TODO_TOOL_NAMES, ...PLAN_TOOL_NAMES] as const;
+/** A7 user-input tool pair (same implementation, dual name - original
+ * local-tool-host.js:291-292 createUserInputTool('user_input') /
+ * ('request_user_input')). Interactive GUI gate tools: they SUSPEND the turn
+ * on purpose, so they ride the same context ladder and the kernel tool
+ * whitelist, and never enter the approval gate. */
+export const USER_INPUT_TOOL_NAMES = ['user_input', 'request_user_input'] as const;
+export const GUI_TOOL_NAMES = [...GOAL_TOOL_NAMES, ...TODO_TOOL_NAMES, ...PLAN_TOOL_NAMES, ...USER_INPUT_TOOL_NAMES] as const;
 export type GuiToolName = (typeof GUI_TOOL_NAMES)[number];
 
 /** The kernel prefixes MCP tool ids with the server id (`<server>_<tool>`),

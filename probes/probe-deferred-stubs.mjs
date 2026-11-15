@@ -78,9 +78,11 @@ if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 // implementation (ROADMAP B2/A6, 2026-11-15) - same removal pattern; guarded
 // by probes/probe-b2-a6-approval.mjs + probes/probe-approvals.mjs, with the
 // real 404-not_found face asserted right after the walk below.
+// A7 用户输入追问 POST /v1/user-inputs/{id} (+legacy /v1/user-input/{id})
+// graduated from stub to REAL implementation (ROADMAP B2/A7, 2026-11-15) -
+// same removal pattern; guarded by probes/probe-b2-a7-questions.mjs, with the
+// real 404-not_found face asserted right after the walk below.
 const stubRoutes = [
-  ['POST', '/v1/user-inputs/ui_x'],
-  ['POST', '/v1/user-input/ui_x'],
   ['GET', '/v1/attachments'],
   ['POST', '/v1/attachments'],
   ['POST', '/v1/attachments/from-file'],
@@ -126,6 +128,19 @@ if (appr.status !== 404 || appr.body?.code !== 'not_found') {
   await fail(`POST /v1/approvals/{unknown} must answer 404 not_found (A6 real face): ${JSON.stringify(appr)}`);
 }
 console.log('approvals graduation OK: unknown id answers 404 not_found');
+
+// A7 graduation guard: both spellings of the user-input adjudication endpoint
+// must answer the REAL face - 404 not_found for an unknown id (a 501 here
+// means the questions chain regressed back to a stub)
+const uiA = await jfetch('/v1/user-inputs/ui_x', { method: 'POST', body: JSON.stringify({ cancelled: true }) });
+if (uiA.status !== 404 || uiA.body?.code !== 'not_found') {
+  await fail(`POST /v1/user-inputs/{unknown} must answer 404 not_found (A7 real face): ${JSON.stringify(uiA)}`);
+}
+const uiB = await jfetch('/v1/user-input/ui_x', { method: 'POST', body: JSON.stringify({ cancelled: true }) });
+if (uiB.status !== 404 || uiB.body?.code !== 'not_found') {
+  await fail(`POST /v1/user-input/{unknown} (legacy spelling) must answer 404 not_found (A7 real face): ${JSON.stringify(uiB)}`);
+}
+console.log('user-inputs graduation OK: both spellings answer 404 not_found');
 
 // ---- 2. turn attachments refusal (never silently drop submitted content) ----
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });

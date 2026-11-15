@@ -15,6 +15,8 @@ import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, re
 import { GuiToolContext, guiToolNameOf } from './gui-tools.js';
 import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
+import type { UserInputGate } from './user-input-gate.js';
+import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 
 export interface ServerConfig {
   host: string;
@@ -42,6 +44,8 @@ export interface RuntimeContext {
   guiTools?: GuiToolContext;
   /** A6: approval gate - the POST /v1/approvals/{id} face parks/resolves here. */
   gate: ApprovalGate;
+  /** A7: user-input gate - the POST /v1/user-inputs/{id} face parks/resolves here. */
+  userInputGate: UserInputGate;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -468,8 +472,51 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     }
     return { approvalId, decision: body.decision, status: body.decision === 'allow' ? 'allowed' : 'denied' };
   });
-  router.post('/v1/user-inputs/:id', stub501('user-inputs'));
-  router.post('/v1/user-input/:id', stub501('user-inputs (legacy spelling)'));
+  // A7 用户输入追问 (ROADMAP B2/A7; semantics ported from the original
+  // server/routes/user-inputs.js + in-memory-user-input-gate.js):
+  //   body {answers?:[{id,label,value}], cancelled?:boolean} ->
+  //     200 {inputId, status:'submitted', answers} | {inputId, status:'cancelled'}
+  //   invalid body -> 400 validation_error; unknown id -> 404 not_found;
+  //   already resolved/cancelled -> 409 conflict.
+  // Resolving emits user_input_resolved on the owning thread (SSE replay
+  // reconstructs the form state) and releases the parked MCP tool call - the
+  // kernel conversation continues in the same turn with the answers as the
+  // tool output.
+  const resolveUserInputRoute = (_req: any, m: any, body: any) => {
+    const parsed = parseUserInputResolveBody(body);
+    if (!parsed.ok) {
+      throw new RuntimeApiError('validation_error', 'invalid user input body', 400, parsed.issues);
+    }
+    const inputId = m.params.id!;
+    const pending = ctx.userInputGate.get(inputId);
+    if (!pending) throw new RuntimeApiError('not_found', `user input not found: ${inputId}`, 404);
+    if (!ctx.userInputGate.resolve(inputId, parsed.resolution)) {
+      throw new RuntimeApiError('conflict', `user input already resolved: ${inputId}`, 409);
+    }
+    return {
+      inputId,
+      status: parsed.resolution.status,
+      ...(parsed.resolution.status === 'submitted' ? { answers: parsed.resolution.answers } : {}),
+    };
+  };
+  router.post('/v1/user-inputs/:id', resolveUserInputRoute);
+  // legacy spelling (original routes/index.js:334 registered both)
+  router.post('/v1/user-input/:id', resolveUserInputRoute);
+
+  // A7 (internal, called by tools/mcp-server.ts): the MCP executor's
+  // user_input / request_user_input ask. Parks a pending input on the
+  // running turn (event pair + kind:'user_input' item), long-polls until the
+  // shell adjudicates or the turn ends (→ cancelled). The shell renderer
+  // never calls this route.
+  router.post('/v1/runtime/user-inputs/ask', (_req, _m, body: any) =>
+    askUserInput(ctx.userInputGate, store, bus, {
+      threadId: String(body?.threadId ?? ''),
+      ...(body?.prompt !== undefined ? { prompt: body.prompt } : {}),
+      ...(body?.question !== undefined ? { question: body.question } : {}),
+      ...(body?.message !== undefined ? { message: body.message } : {}),
+      ...(body?.questions !== undefined ? { questions: body.questions } : {}),
+    }),
+  );
   router.get('/v1/attachments', stub501('attachments list'));
   router.post('/v1/attachments', stub501('attachments upload'));
   router.post('/v1/attachments/from-file', stub501('attachments from-file'));
