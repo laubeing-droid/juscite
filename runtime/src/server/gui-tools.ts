@@ -192,6 +192,10 @@ interface GuiRecord {
   sessionId: string;
   /** static context tool name or a registered external catalog name */
   tool: string;
+  /** B6 工具结果流式: the kernel tool part id (the tool_call item's callId).
+   * The MCP executor's streaming updates (POST /v1/runtime/tool-updates)
+   * correlate by THIS key - exact frame->call attribution, no name heuristics. */
+  callId?: string;
   at: number;
 }
 
@@ -201,9 +205,10 @@ export class GuiToolContext {
   /** Called by the delegate on every local MCP tool part sighting (kernel
    * event). Despite the historical class name this registry covers the GUI
    * surface AND the B3 skill/document quartets - both resolve through the same
-   * exact-tool record ladder. */
-  record(threadId: string, sessionId: string, tool: string, turnId?: string): void {
-    this.records.push({ threadId, ...(turnId ? { turnId } : {}), sessionId, tool, at: Date.now() });
+   * exact-tool record ladder. `callId` = the kernel part id (B6 streaming
+   * correlation; optional for callers that predate B6). */
+  record(threadId: string, sessionId: string, tool: string, turnId?: string, callId?: string): void {
+    this.records.push({ threadId, ...(turnId ? { turnId } : {}), sessionId, tool, ...(callId ? { callId } : {}), at: Date.now() });
     if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
   }
 
@@ -218,11 +223,17 @@ export class GuiToolContext {
    * and the caller fails closed (mcp-server ToolError "no active thread
    * context") - a named refusal beats writing todos/goals to the wrong thread.
    */
-  resolve(tool: string, store: Store): { threadId: string; turnId?: string; workspace?: string; mode: string } | undefined {
+  resolve(tool: string, store: Store): { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
     const hit = fresh.at(-1);
     const thread = hit ? store.getThread(hit.threadId) : undefined;
     if (!thread) return undefined;
-    return { threadId: thread.id, ...(hit?.turnId ? { turnId: hit.turnId } : {}), workspace: thread.workspace, mode: thread.mode };
+    return {
+      threadId: thread.id,
+      ...(hit?.turnId ? { turnId: hit.turnId } : {}),
+      workspace: thread.workspace,
+      mode: thread.mode,
+      ...(hit?.callId ? { callId: hit.callId } : {}),
+    };
   }
 }

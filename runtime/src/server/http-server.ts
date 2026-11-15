@@ -21,6 +21,7 @@ import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
+import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
@@ -682,6 +683,16 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       ...(typeof body?.policy === 'string' ? { toolPolicy: body.policy } : {}),
     }),
   );
+
+  // B6 工具结果流式 (ROADMAP B6; internal, called by tools/mcp-server.ts):
+  // the executor's onUpdate callback posts here - one frame per accumulated
+  // snapshot, the last one with phase:'final'. Each frame is correlated to the
+  // running tool_call item by the kernel part id (callId), bounded through the
+  // §11 output guard (final frame included), persisted as a streaming
+  // tool_result item, and emitted as `item_updated` on the owning thread
+  // (SSE live + replay; the renderer upserts tool blocks by callId). The
+  // shell renderer never calls this route.
+  router.post('/v1/runtime/tool-updates', (_req, _m, body: any) => toolUpdateFace(store, bus, body as ToolStreamUpdate));
 
   // A6 审批裁决 (ROADMAP B2/A6; semantics ported from the original
   // server/routes/approvals.js + contracts/approvals.js):

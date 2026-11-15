@@ -121,13 +121,115 @@ if (!RUNTIME_URL) {
 // runtime HTTP face
 // ---------------------------------------------------------------------------
 
-/** Resolve the thread this tool call operates on (see server/gui-tools.ts). */
-async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string }> {
+/** Resolve the thread this tool call operates on (see server/gui-tools.ts).
+ * `callId` = the kernel tool part id recorded at part sighting - the exact
+ * correlation key for the B6 streaming channel (tool-stream.ts). */
+async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string }> {
   const r = await runtimeFetch(`/v1/runtime/gui-tool-context?tool=${encodeURIComponent(tool)}`);
   if (r.status !== 200 || !r.body?.threadId) {
     throw new ToolError(`no active thread context for ${tool} (start a turn first)`);
   }
   return r.body;
+}
+
+// ---------------------------------------------------------------------------
+// B6 工具结果流式 (ROADMAP B6; feature-checklist §B6): the onUpdate channel.
+//
+// Original semantics (translated): the tool host handed every tool an onUpdate
+// callback; update payloads are ACCUMULATED SNAPSHOTS of the output so far
+// (original bash marked them `partial: true` and throttled to one frame per
+// 100ms, builtin-bash-tool.js:43-56,101-118), each persisted as a running
+// tool_result item (local-tool-host.js:113-126). Here the executor posts each
+// snapshot to the runtime face (/v1/runtime/tool-updates -> tool-stream.ts),
+// which correlates by the kernel callId, bounds the payload (§11 output
+// guard - the final frame included) and emits `item_updated` on the owning
+// thread so the shell's tool block grows in real time.
+// ---------------------------------------------------------------------------
+
+/** Executor-side streaming callback (original execute(args,ctx,onUpdate)
+ * third parameter shape: {output, isError}). */
+type ToolUpdateFn = (update: { output: unknown; isError?: boolean }) => Promise<void>;
+
+/** Original bash throttle: at most one partial frame per 100ms
+ * (builtin-bash-tool.js scheduleUpdate). */
+const STREAM_MIN_INTERVAL_MS = 100;
+const STREAM_POST_TIMEOUT_MS = 5_000;
+
+async function postToolUpdate(frame: Record<string, unknown>): Promise<void> {
+  const res = await fetch(`${RUNTIME_URL}/v1/runtime/tool-updates`, {
+    method: 'POST',
+    headers: {
+      ...(RUNTIME_TOKEN ? { authorization: `Bearer ${RUNTIME_TOKEN}` } : {}),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(frame),
+    signal: AbortSignal.timeout(STREAM_POST_TIMEOUT_MS),
+  });
+  if (res.status !== 200) {
+    const body = await res.json().catch(() => null) as { message?: string } | null;
+    throw new Error(`tool stream frame refused (${res.status}: ${body?.message ?? 'no message'})`);
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Build the onUpdate callback for one tool call. No turnId/callId in the
+ * context (a kernel without part sighting, or a pre-B6 runtime face) yields a
+ * no-op - tools never fail because streaming is unavailable. Failures are
+ * fail-soft observability: one named stderr line, then the channel is
+ * disabled for the rest of this call (the tool's own runtime faces stay the
+ * fail-hard paths; precedent: B5 MCP init / D3 skill injection fail-open).
+ */
+function createToolStream(tool: string, ctx: { threadId: string; turnId?: string; callId?: string }): ToolUpdateFn {
+  if (!ctx.turnId || !ctx.callId) return async () => {};
+  let disabled = false;
+  let lastAt = 0;
+  let chain: Promise<void> = Promise.resolve();
+  return (update) => {
+    if (disabled) return chain;
+    // ≥100ms between partial frames (original bash cadence); the payload is
+    // an accumulated snapshot, so a small delay never drops content
+    const wait = Math.max(0, STREAM_MIN_INTERVAL_MS - (Date.now() - lastAt));
+    lastAt = Date.now() + wait;
+    chain = chain.then(async () => {
+      if (wait > 0) await sleep(wait);
+      if (disabled) return;
+      try {
+        await postToolUpdate({
+          threadId: ctx.threadId,
+          turnId: ctx.turnId,
+          callId: ctx.callId,
+          tool,
+          output: update.output,
+          isError: update.isError === true,
+          phase: 'partial',
+        });
+      } catch (err) {
+        disabled = true;
+        process.stderr.write(`[juscite-gui] tool stream disabled for ${tool} (${err instanceof Error ? err.message : String(err)})\n`);
+      }
+    });
+    return chain;
+  };
+}
+
+/** Converge the stream with the executor's final output (phase 'final' - the
+ * runtime bounds it and completes the streaming item). Fail-soft like the
+ * partial channel. */
+function finalizeToolStream(tool: string, ctx: { threadId: string; turnId?: string; callId?: string }, output: unknown, isError: boolean): Promise<void> {
+  if (!ctx.turnId || !ctx.callId) return Promise.resolve();
+  return postToolUpdate({
+    threadId: ctx.threadId,
+    turnId: ctx.turnId,
+    callId: ctx.callId,
+    tool,
+    output,
+    isError,
+    phase: 'final',
+  }).catch((err: unknown) => {
+    process.stderr.write(`[juscite-gui] tool stream final frame skipped for ${tool} (${err instanceof Error ? err.message : String(err)})\n`);
+  });
 }
 
 /** B3-3 document tools return {output,isError} (the original execute contract)
@@ -1048,7 +1150,10 @@ interface ToolDef {
   /** Original defineTool policy space. Drives the executor's approval ask
    * (approval-gate.ts askToolApproval); omitted = pre-B3 on-request face. */
   policy: 'auto' | 'on-request' | 'never';
-  run: (args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string; mode: string }) => Promise<Record<string, unknown> | ToolResultIsError>;
+  /** B6: the third parameter is the original execute(args,ctx,onUpdate)
+   * streaming callback (built per call by createToolStream; no-op when the
+   * context carries no turnId/callId). */
+  run: (args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string }, onUpdate?: ToolUpdateFn) => Promise<Record<string, unknown> | ToolResultIsError>;
 }
 
 const string = (description: string) => ({ type: 'string', description });
@@ -1417,7 +1522,11 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     policy: 'on-request',
-    run: (args, ctx) => dataComplianceTool(args, ctx),
+    // B6: long-running compliance tasks stream their per-poll progress as
+    // accumulated snapshots (pollTaskUntilDone -> onUpdate) - the shell's
+    // tool block grows while the worker runs; the final shape stays exactly
+    // the audit §B1 per-tool table row.
+    run: (args, ctx, onUpdate) => dataComplianceTool(args, ctx, onUpdate),
   },
   {
     name: 'fact_verification_finalize',
@@ -2205,7 +2314,18 @@ async function handleRpc(msg: any): Promise<void> {
           if (approval !== null && approval.decision !== 'allow') {
             throw new ToolError(`tool ${tool.name} not approved (${approval.decision}) - approval ${approval.approvalId}`);
           }
-          const output = await tool.run(args, ctx);
+          // B6: per-call streaming callback - partial snapshots post to the
+          // runtime face (tool-stream.ts) while the tool runs; the final frame
+          // converges the stream BEFORE the kernel result returns, so the
+          // ledger order is partials -> final -> the kernel completion frame.
+          const onUpdate = createToolStream(tool.name, ctx);
+          const output = await tool.run(args, ctx, onUpdate);
+          await finalizeToolStream(
+            tool.name,
+            ctx,
+            output instanceof ToolResultIsError ? output.output : output,
+            output instanceof ToolResultIsError,
+          );
           // §11 工具输出截断（guardrail ①）：模型读到的线材文本必经收口
           // ——清单 >100KB 先降级计数摘要，序列化 >8000 字符再截为
           // 头 4000+尾 1000+省略标注（1.7MB 灌爆上下文的防线，output-guard.ts）
