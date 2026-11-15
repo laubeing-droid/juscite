@@ -67,6 +67,15 @@ export class StubDelegate implements TurnDelegate {
     this.controllers.set(input.turnId, ac);
     const notice =
       '[juscite runtime] delegate = stub; opencode v1.19.5 delegation lands in the next build (docs/spec-shim-runtime.md §5).';
+    // P1 pipeline_stage on the stub path too (labels = original
+    // PIPELINE_STAGE_LABELS, agent-loop.js:126-140): setup -> input_received
+    // -> pre_send -> post_send -> (deterministic stream) -> response_received.
+    // The stub runs no tools, so tool_call_ready / tool_result_upload_wait /
+    // tool_storm_suppressed honestly never fire here.
+    input.emit('pipeline_stage', { stage: 'setup', label: 'Setup' });
+    input.emit('pipeline_stage', { stage: 'input_received', label: 'Input Received', details: { stepIndex: 0 } });
+    input.emit('pipeline_stage', { stage: 'pre_send', label: 'Pre-Send' });
+    input.emit('pipeline_stage', { stage: 'post_send', label: 'Post-Send' });
     const item: TurnItem = {
       id: `item_${input.turnId}_text`,
       turnId: input.turnId,
@@ -93,6 +102,11 @@ export class StubDelegate implements TurnDelegate {
     }
     item.status = 'completed';
     item.finishedAt = new Date().toISOString();
+    input.emit('pipeline_stage', {
+      stage: 'response_received',
+      label: 'Response Received',
+      details: { stopReason: 'stop', toolCallCount: 0 },
+    });
     input.emit('item_completed', { item }, item.id);
     input.createItem(item);
     // SPEC §11 usage 必发: the stub consumes nothing - report honest zeros so

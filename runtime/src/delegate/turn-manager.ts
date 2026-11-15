@@ -88,6 +88,18 @@ export class TurnManager {
     const signal = ac.signal;
     let eventCount = 0;
     let lastActivity = Date.now();
+    // P1 tool_storm_suppressed: identity of the tool call the event stream was
+    // last carrying (item/tool frames carry toolName+callId, flat or on item).
+    // When the §11 event-storm breaker trips, the suppression event attributes
+    // the cut to that tool - the original emits it from its dispatch-level
+    // repeat-loop guard (persistSuppressedToolCall, agent-loop.js:3974-4004);
+    // this runtime owns no dispatch layer (the kernel runs tools itself), so
+    // the honest mapping is the storm breaker WE own (FIX-19/BH-20). A storm
+    // with no tool identity (pure text/delta flood) emits none - the contract
+    // requires non-empty toolName+callId (contracts/events.js:134-139) and the
+    // renderer drops callId/toolName-less frames anyway (AppShell runtimeStatus
+    // FromEvent), so a placeholder identity would be a dead, lying frame.
+    let lastToolCtx: { toolName: string; callId: string; itemId?: string } | undefined;
     let guard: 'silence' | 'hardcap' | 'eventstorm' | undefined;
     let guardErr: (Error & { guardrail: NonNullable<typeof guard> }) | undefined;
     const trip = (reason: NonNullable<typeof guard>) => {
@@ -112,6 +124,14 @@ export class TurnManager {
       if (signal.aborted) return;
       eventCount += 1;
       lastActivity = Date.now();
+      // remember the tool identity riding the stream (flat toolName/callId on
+      // tool_call_started/finished, or nested on tool item_created/updated)
+      const carried = fields as { toolName?: unknown; callId?: unknown; item?: { toolName?: unknown; callId?: unknown; id?: string } };
+      const tn = carried.toolName ?? carried.item?.toolName;
+      const ci = carried.callId ?? carried.item?.callId;
+      if (typeof tn === 'string' && tn && typeof ci === 'string' && ci) {
+        lastToolCtx = { toolName: tn, callId: ci, itemId: itemId ?? carried.item?.id };
+      }
       if (eventCount > EVENT_CAP) trip('eventstorm');
       // BH-12/FIX-12: item_updated is the contract channel for in-place item
       // mutations - mirror the carried item into the store so the events ledger
@@ -185,6 +205,25 @@ export class TurnManager {
             : err.guardrail === 'hardcap'
               ? `turn exceeded its ${capLabel} hard cap (JUSCITE_TURN_HARD_CAP_MS)`
               : `event count exceeded ${EVENT_CAP} - event storm breaker`;
+        // P1 tool_storm_suppressed (B2 事件族): the storm breaker used to only
+        // cut the flow - now the cut is also an event, attributed to the tool
+        // the stream died on (payload per ToolStormSuppressedEvent,
+        // contracts/events.js:134-139: toolName/callId/message; renderer shows
+        // the suppression card only when callId+toolName are non-empty).
+        // Emitted on the bus directly like the error below: the signal is
+        // already aborted, the delegate-frame guard must not swallow it.
+        if (err.guardrail === 'eventstorm' && lastToolCtx) {
+          this.bus.emit(
+            turn.thread_id,
+            'tool_storm_suppressed',
+            {
+              toolName: lastToolCtx.toolName,
+              callId: lastToolCtx.callId,
+              message: `event count exceeded ${EVENT_CAP} - tool storm suppressed while streaming ${lastToolCtx.toolName}`,
+            },
+            { turnId: turn.id, ...(lastToolCtx.itemId ? { itemId: lastToolCtx.itemId } : {}) },
+          );
+        }
         this.bus.emit(turn.thread_id, 'error', { message }, { turnId: turn.id });
         // silence/storm -> failed; hard cap -> aborted (externally terminated)
         this.finishTurn(turn.id, err.guardrail === 'hardcap' ? 'aborted' : 'failed', message);
