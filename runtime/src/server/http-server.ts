@@ -13,7 +13,7 @@ import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES } from './gui-tools.js';
+import { GuiToolContext, mcpContextToolNameOf, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
@@ -24,6 +24,25 @@ import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
 import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace, skillsToolDiagnosticsFace } from './skills.js';
+import {
+  agentKnowledgeSourcesFace,
+  knowledgeAbsolutePathFace,
+  knowledgeCapabilityFace,
+  knowledgeClassifyFace,
+  knowledgeCreateFolderFace,
+  knowledgeDeleteFace,
+  knowledgeDiagnosticsFace,
+  knowledgeExtractTextFace,
+  knowledgeMoveFace,
+  knowledgeReadFileFace,
+  retrieveKnowledgeFace,
+  knowledgeTreeFace,
+  knowledgeWriteFileFace,
+  runKnowledgeFace,
+  searchKnowledgeFace,
+  syncKnowledgeFace,
+  type FileKnowledgeStore,
+} from './knowledge.js';
 import {
   DataComplianceTaskService,
   complianceDownloadContentType,
@@ -74,6 +93,11 @@ export interface RuntimeContext {
    * progress SSE). Optional for in-process callers; createHttpServer builds
    * one from config.dataDir + the current resource tree. */
   dataCompliance?: DataComplianceTaskService;
+  /** C2 (ROADMAP B5): the FileKnowledgeStore lives in THIS process (single
+   * writer to index.json + the sqlite mirror); the juscite-gui MCP knowledge
+   * tools reach it through these /v1/knowledge/* routes. Absent/disabled
+   * (JUSCITE_KNOWLEDGE=off) -> every knowledge route answers 503. */
+  knowledgeStore?: FileKnowledgeStore;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -287,7 +311,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         skills: await skillsCapabilityFace(),
         attachments: { status: 'unavailable', enabled: false },
         memory: { status: 'unavailable', enabled: false },
-        knowledge: { status: 'unavailable', enabled: false },
+        // C2 (ROADMAP B5, 2026-11-16): knowledge graduated to the REAL face -
+        // 14 routes below; the decision-#9 unavailable stub is retired and
+        // guarded by probes/probe-b5-c2-knowledge.mjs
+        knowledge: await knowledgeCapabilityFace(ctx.knowledgeStore),
         delegation: { status: 'unavailable', enabled: false },
         review: { status: 'unavailable', enabled: false },
       },
@@ -645,6 +672,44 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/memory/diagnostics', stub501('memory diagnostics'));
   router.patch('/v1/memory/:id', stub501('memory update'));
   router.delete('/v1/memory/:id', stub501('memory delete'));
+  // ---- C2 知识库 (ROADMAP B5): the 14 REAL knowledge routes replace the
+  // decision-#9 wildcard 501 stubs. Registration order matters (first match
+  // wins): the 4-segment file/extract-text and file/absolute-path faces are
+  // declared BEFORE the leftover unknown-action wildcards so they can never be
+  // swallowed (same discipline as BH-18/FIX-17 diagnostics-before-:id).
+  // Error semantics are the original's: no/disabled store -> 503
+  // capability_unavailable; bad params -> 400 validation_error with issues;
+  // managed-root escape -> 400 (path guard, SPEC §11 guardrail ⑦).
+  const knowledge = () => ctx.knowledgeStore;
+  router.post('/v1/knowledge/sync', async (_req, _m, body: unknown) =>
+    runKnowledgeFace(() => syncKnowledgeFace(knowledge(), body)));
+  router.get('/v1/knowledge/search', async (_req, m) =>
+    runKnowledgeFace(() => searchKnowledgeFace(knowledge(), m.query)));
+  router.get('/v1/knowledge/agent-sources', async (_req, m) =>
+    runKnowledgeFace(() => agentKnowledgeSourcesFace(knowledge(), m.query)));
+  router.get('/v1/knowledge/retrieve', async (_req, m) =>
+    runKnowledgeFace(() => retrieveKnowledgeFace(knowledge(), m.query)));
+  router.get('/v1/knowledge/diagnostics', async () =>
+    runKnowledgeFace(() => knowledgeDiagnosticsFace(knowledge())));
+  router.get('/v1/knowledge/tree', async (_req, m) =>
+    runKnowledgeFace(() => knowledgeTreeFace(knowledge(), m.query)));
+  router.post('/v1/knowledge/folder', async (_req, _m, body: unknown) =>
+    runKnowledgeFace(() => knowledgeCreateFolderFace(knowledge(), body)));
+  router.get('/v1/knowledge/file/extract-text', async (_req, m) =>
+    runKnowledgeFace(() => knowledgeExtractTextFace(knowledge(), m.query)));
+  router.get('/v1/knowledge/file/absolute-path', async (_req, m) =>
+    runKnowledgeFace(() => knowledgeAbsolutePathFace(knowledge(), m.query)));
+  router.post('/v1/knowledge/file', async (_req, _m, body: unknown) =>
+    runKnowledgeFace(() => knowledgeWriteFileFace(knowledge(), body)));
+  router.get('/v1/knowledge/file', async (_req, m) =>
+    runKnowledgeFace(() => knowledgeReadFileFace(knowledge(), m.query)));
+  router.delete('/v1/knowledge/file', async (_req, m) =>
+    runKnowledgeFace(() => knowledgeDeleteFace(knowledge(), m.query)));
+  router.post('/v1/knowledge/move', async (_req, _m, body: unknown) =>
+    runKnowledgeFace(() => knowledgeMoveFace(knowledge(), body)));
+  router.post('/v1/knowledge/classify', async (_req, _m, body: unknown) =>
+    runKnowledgeFace(() => knowledgeClassifyFace(knowledge(), body)));
+  // unknown knowledge actions keep the named 501 discipline (never a bare 404)
   router.get('/v1/knowledge/:action', stub501('knowledge'));
   router.post('/v1/knowledge/:action', stub501('knowledge'));
   router.delete('/v1/knowledge/:action', stub501('knowledge'));
@@ -688,6 +753,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             gui: [...GUI_TOOL_NAMES],
             proxy: [...MCP_PROXY_TOOL_NAMES],
             external: externalToolNames(),
+            knowledge: [...KNOWLEDGE_TOOL_NAMES],
           },
           tools: [],
           skills,

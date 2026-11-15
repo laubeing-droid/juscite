@@ -8,7 +8,7 @@ import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { KernelSessionOps } from '../server/thread-ops.js';
 import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
-import { isAllowedToolId } from '../server/tool-allowlist.js';
+import { isAllowedToolId, bareToolName } from '../server/tool-allowlist.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
@@ -232,7 +232,9 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     kernelSession = sessionId; // the entry-registered abort listener can now reach the kernel
     // computed before the live entry exists, so any fireSteer (late-duplicate
     // session.idle included) always finds a ready map on the LiveTurn
-    const restrictedTools = await this.restrictedTools();
+    // B4-2/D3: active skills' allowedToolNames narrow the face for the whole
+    // turn (steer exchanges reuse live.restrictedTools - same turn, same face)
+    const restrictedTools = await this.restrictedTools(skillResolution?.allowedToolNames);
     // B5 ⑥: research-workflow prompts carry the legal-research advisory
     // (plan guidance + required report sections) as a system-style block on
     // the kernel prompt; the user-visible prompt item keeps the original.
@@ -467,9 +469,30 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
    * MCP-executor gate (approval-gate.ts askToolApproval), which only governs
    * juscite-gui MCP tools. Stray kernel permission asks are still handled
    * below (asking policy → card, otherwise fail-closed reject).
+   *
+   * B4-2/D3 白名单联动 (2026-11-16): a turn whose ACTIVE SKILLS declare a
+   * narrow allowedTools face (skill-injection SkillResolution.allowedToolNames)
+   * now INTERSECTS the tool face with it - the original semantics
+   * (agent-loop.js:1959 allowedToolNamesWithGuiStateTools -> toolContext ->
+   * capability-registry.js:105-107 `return !allowed || allowed.includes(toolName)`:
+   * a skill-declared narrow face hard-filters the model-visible catalog).
+   * Before this fix the declaration was diagnostics-only while skill-catalog's
+   * instruction text told the model "Allowed tools: ..." - a constraint that
+   * did not exist. Layering: the named static allow-list stays the SECURITY
+   * ceiling (a skill declaring bash still gets bash=false); the skill face is
+   * a CAPABILITY narrowing on top. Always-available rungs of the original
+   * merge (agent-loop.js:1380) carry over: todo_list/todo_write and
+   * resolve_legal_document_template are unconditional; the conditional rungs
+   * (activeGoal -> get_goal/update_goal, planTurnActive -> create_plan,
+   * prompt-dependent web_search/knowledge) stay OUT - this delegate side has
+   * no goal/plan activation signal to key them on and inventing one would be
+   * new semantics, not translation. Names may be bare (skill.json face) or
+   * kernel-prefixed; both match via the own-server prefix strip.
    */
   private static readonly ASKING_POLICIES = new Set(['on-request', 'suggest', 'untrusted']);
-  private async restrictedTools(): Promise<Record<string, boolean>> {
+  /** Original allowedToolNamesWithGuiStateTools unconditional rungs. */
+  private static readonly SKILL_NARROW_ALWAYS_AVAILABLE = new Set(['todo_list', 'todo_write', 'resolve_legal_document_template']);
+  private async restrictedTools(allowedToolNames?: string[]): Promise<Record<string, boolean>> {
     let ids: string[] = [];
     try {
       ids = await this.client.toolIds();
@@ -478,9 +501,16 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       // remain the only guard; request-level stays all-off for the known set
       return { bash: false, edit: false, write: false, apply_patch: false, task: false, webfetch: false, websearch: false };
     }
+    // skill-declared narrow face: undefined/empty = no narrowing (the catalog
+    // ships all-empty allowedTools - the pre-B4 face stays byte-identical)
+    const skillNarrow = allowedToolNames && allowedToolNames.length > 0
+      ? new Set([...allowedToolNames, ...OpenCodeDelegate.SKILL_NARROW_ALWAYS_AVAILABLE])
+      : undefined;
     const map: Record<string, boolean> = {};
     for (const id of ids) {
-      map[id] = isAllowedToolId(id);
+      // static named allow-list = security ceiling; skill face = capability
+      // narrowing (bare or kernel-prefixed names both hit the narrow set)
+      map[id] = isAllowedToolId(id) && (!skillNarrow || skillNarrow.has(id) || skillNarrow.has(bareToolName(id)));
     }
     return map;
   }

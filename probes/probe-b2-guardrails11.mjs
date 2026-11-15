@@ -153,6 +153,13 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
     const server = createHttpServer({
       config: { host: '127.0.0.1', port: PORT, dataDir, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
       store, bus, turns, servedModel: 'glm-5.3-flash', guiTools, gate,
+      // C2: the S7-3 escape check now exercises the REAL knowledge face - give
+      // the rig a store (empty sourceRoots keeps it hermetic; only the
+      // managed-root path guard matters here)
+      knowledgeStore: new (await imp('knowledge/knowledge-store.js')).FileKnowledgeStore({
+        rootDir: join(dataDir, 'knowledge'),
+        sourceRoots: [],
+      }),
     });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT, '127.0.0.1', resolve); });
     const localRt = { base: `http://127.0.0.1:${PORT}`, token: '' };
@@ -267,16 +274,21 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
       }
 
       // ---- S7-3: path faces stay guarded ----
-      // knowledge/attachments are still named 501 stubs (no path face). The
+      // attachments are still named 501 stubs (no path face). The
       // data-compliance family graduated to a REAL implementation (B3-4/I1,
       // 2026-11-15): an unparsable path payload is a named 400 refusal before
-      // any file access - still no escape surface.
+      // any file access. The knowledge family graduated to a REAL
+      // implementation too (C2, ROADMAP B5, 2026-11-16): the escape payload is
+      // now refused by the SPEC §11 containment guard inside the real face -
+      // 400 validation_error (named), still zero writes outside the managed
+      // root, never a 500 and never a silent success.
       {
         const k = await localReq('/v1/knowledge/file', { method: 'POST', body: { path: '../../escape.md', content: 'x' } });
         const d = await localReq('/data-compliance/tasks', { method: 'POST', body: { path: '..\\..\\escape' } });
         const a = await localReq('/v1/attachments', { method: 'POST', body: { path: '../../escape.pdf' } });
-        check('S7-3', '⑦ knowledge/attachments 路径载荷 → 501 fail-closed；data-compliance 真实现以 400 具名拒绝（无路径面可逃逸）',
-          k.status === 501 && k.json?.code === 'not_implemented' && d.status === 400 && typeof d.json?.error === 'string' && a.status === 501,
+        check('S7-3', '⑦ knowledge 真实现路径逃逸载荷 → 400 具名拒绝（受管根零落盘）；attachments 501 fail-closed；data-compliance 400 具名拒绝',
+          k.status === 400 && k.json?.code === 'validation_error' && /escapes|Invalid knowledge path/.test(String(k.json?.message))
+            && d.status === 400 && typeof d.json?.error === 'string' && a.status === 501,
           `knowledge=${k.status}/${k.json?.code} compliance=${d.status}/${String(d.json?.error).slice(0, 60)} attachments=${a.status}`);
       }
 

@@ -102,13 +102,21 @@ if (uiUnknown.status !== 404 || uiUnknown.body?.code !== 'not_found') {
 // reports the original skillsCapabilityState shape (available when the
 // resources/skills tree is discovered; guarded by probes/probe-b4-d2-skills.mjs)
 // and moved out of the unavailable loop below.
+// C2 flip (ROADMAP B5, 2026-11-16): knowledge graduated to the REAL face too -
+// available when the store is enabled (guarded by
+// probes/probe-b5-c2-knowledge.mjs); it moves out of the unavailable loop as
+// well, with its own graduation assertion right below.
 const info = await jfetch('/v1/runtime/info');
 if (info.status !== 200) fail(`runtime info failed: ${JSON.stringify(info)}`);
-for (const key of ['memory', 'knowledge', 'attachments', 'mcp']) {
+for (const key of ['memory', 'attachments', 'mcp']) {
   const cap = info.body?.capabilities?.[key];
   if (!cap || cap.status !== 'unavailable' || cap.enabled !== false) {
     fail(`capabilities.${key} should honestly report {status:'unavailable',enabled:false}, got ${JSON.stringify(cap)}`);
   }
+}
+const knowledgeCap = info.body?.capabilities?.knowledge;
+if (!knowledgeCap || knowledgeCap.status !== 'available' || knowledgeCap.enabled !== true || knowledgeCap.available !== true) {
+  fail(`capabilities.knowledge should report the real C2 face {status:'available',enabled:true,available:true}, got ${JSON.stringify(knowledgeCap)}`);
 }
 const skillsCap = info.body?.capabilities?.skills;
 if (!skillsCap || skillsCap.status !== 'available' || skillsCap.enabled !== true || skillsCap.available !== true

@@ -4,10 +4,12 @@
  * （spec-shim-runtime.md §11；原产品翻车点 = 173 线程 485 万 token 实证）。
  *
  * 落点口径：C 类端点（knowledge 检索/auto-retrieve）注入内核或模型的
- * 上下文面。本 build 的 C 类端点仍为具名 501 stub（decision #9；B3/C2
- * 后批实装）——端点实装时，一切进入内核上下文的检索结果必须经
- * limitRetrievalInjection() 收口（本模块即该护栏的强制实现，触发实测见
- * probes/probe-b2-guardrails11.mjs S2 档）。
+ * 上下文面。C2 实装后（ROADMAP B5, 2026-11-16），一切进入内核上下文的
+ * 检索结果必须经 limitRetrievalInjection() 收口——现行接线：
+ * tools/mcp-server.ts knowledge_auto_retrieve（模型可见的 contextText 由本
+ * 模块产出，_injection 元数据携带 tokenEstimate 供探针实测）；本模块即该
+ * 护栏的强制实现（单元触发实测见 probes/probe-b2-guardrails11.mjs S2 档，
+ * 端到端实测见 probes/probe-b5-c2-knowledge.mjs 注入档）。
  */
 export const RETRIEVAL_TOKEN_BUDGET = 2_000;
 export const RETRIEVAL_TOP_N = 8;

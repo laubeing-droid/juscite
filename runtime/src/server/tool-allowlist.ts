@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { GUI_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -52,6 +52,13 @@ export const LEGAL_TOOL_NAMES = [
   'compress_context',
 ] as const;
 export type LegalToolName = (typeof LEGAL_TOOL_NAMES)[number];
+
+/** C2 知识库 14 工具 (ROADMAP B5, 2026-11-16; audit named-caliber-2.md §1 模型
+ * 工具行): the exact names the original knowledge-tool-provider.js registered.
+ * Executors live in tools/mcp-server.ts (HTTP-face backed) + tools/knowledge-
+ * tool-output.ts; every definition carries policy:'auto' like the original,
+ * so the whole family rides the approval gate per the auto semantics below. */
+export const KNOWLEDGE_FAMILY_TOOL_NAMES = KNOWLEDGE_TOOL_NAMES;
 
 /**
  * B5: external MCP sources are exposed through the runtime's own local MCP
@@ -84,6 +91,7 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...LEGAL_TOOL_NAMES,
   ...GUI_TOOL_NAMES,
   ...MCP_PROXY_TOOL_NAMES,
+  ...KNOWLEDGE_TOOL_NAMES,
 ]);
 
 /**
@@ -148,6 +156,10 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'mcp_search',
   'mcp_describe',
   'mcp_refresh_catalog',
+  // C2 knowledge 14 (ROADMAP B5): the original provider carried policy:'auto'
+  // on ALL 14 definitions - the whole family is whitelist-fallback under
+  // on-request/suggest and still parks under untrusted (same line as skills).
+  ...KNOWLEDGE_TOOL_NAMES,
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {

@@ -86,6 +86,11 @@ if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 // graduated from stub to REAL implementation (ROADMAP B4/D2, 2026-11-16) -
 // same removal pattern; guarded by probes/probe-b4-d2-skills.mjs, with the
 // real list face asserted right after the walk below.
+// C2 知识库 14 routes (tree/sync/search/retrieve/agent-sources/diagnostics/
+// folder/file×5/move/classify) graduated from the decision-#9 wildcard 501
+// stubs to the REAL implementations (ROADMAP B5/C2, 2026-11-16) - same
+// removal pattern; guarded by probes/probe-b5-c2-knowledge.mjs, with the
+// real tree/diagnostics faces asserted right after the walk below.
 const stubRoutes = [
   ['GET', '/v1/attachments'],
   ['POST', '/v1/attachments'],
@@ -98,9 +103,10 @@ const stubRoutes = [
   ['GET', '/v1/memory/diagnostics'],
   ['PATCH', '/v1/memory/m1'],
   ['DELETE', '/v1/memory/m1'],
-  ['GET', '/v1/knowledge/tree'],
-  ['POST', '/v1/knowledge/sync'],
-  ['POST', '/v1/knowledge/search'],
+  // unknown knowledge actions keep the named 501 face (real routes live in
+  // probe-b5-c2-knowledge.mjs); these two stay as the wildcard's walk
+  ['GET', '/v1/knowledge/definitely-not-an-action'],
+  ['POST', '/v1/knowledge/definitely-not-an-action'],
   // GET /v1/runtime/tools graduated from stub to REAL implementation (B3 MCP
   // 地基, 2026-11-15) - same removal pattern; guarded by
   // probes/probe-b3-mcp.mjs, with the real face asserted right after the walk.
@@ -168,6 +174,24 @@ if (skills.status !== 200 || skills.body?.enabled !== true || !Array.isArray(ski
   await fail(`GET /v1/skills must answer the real list face (D2): ${JSON.stringify(skills)?.slice(0, 200)}`);
 }
 console.log(`skills graduation OK: 200 real list face (${skills.body.skills.length} skills, ${skills.body.roots.length} roots)`);
+
+// C2 graduation guard: the knowledge family is REAL now - diagnostics answers
+// 200 {knowledge:{...}} with documentCount=0 and the tree answers 200 {nodes:[]}
+// (a 501 here means the knowledge face regressed back to a stub). Full
+// sync/search/retrieve/file semantics live in probes/probe-b5-c2-knowledge.mjs.
+const kDiag = await jfetch('/v1/knowledge/diagnostics');
+const kTree = await jfetch('/v1/knowledge/tree');
+if (kDiag.status !== 200 || kDiag.body?.knowledge?.enabled !== true || kDiag.body?.knowledge?.documentCount !== 0) {
+  await fail(`GET /v1/knowledge/diagnostics must answer the real face (C2): ${JSON.stringify(kDiag)?.slice(0, 200)}`);
+}
+if (kTree.status !== 200 || !Array.isArray(kTree.body?.nodes)) {
+  await fail(`GET /v1/knowledge/tree must answer the real face (C2): ${JSON.stringify(kTree)?.slice(0, 200)}`);
+}
+const kInfo = await jfetch('/v1/runtime/info');
+if (kInfo.body?.capabilities?.knowledge?.status !== 'available' || kInfo.body?.capabilities?.knowledge?.enabled !== true) {
+  await fail(`capabilities.knowledge must be available (C2): ${JSON.stringify(kInfo.body?.capabilities?.knowledge)}`);
+}
+console.log('knowledge graduation OK: diagnostics/tree 200 real face + capabilities.knowledge available');
 
 // ---- 2. turn attachments refusal (never silently drop submitted content) ----
 const created = await jfetch('/v1/threads', { method: 'POST', body: JSON.stringify({ title: 'stub-probe' }) });

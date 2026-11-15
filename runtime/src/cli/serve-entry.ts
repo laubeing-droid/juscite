@@ -26,6 +26,7 @@ import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
+import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -236,6 +237,22 @@ function main(): void {
   }
   const turns = new TurnManager(store, bus, delegate, config.approvalPolicy, userInputGate);
 
+  // C2 知识库 (ROADMAP B5): the knowledge store lives in this process (single
+  // writer to index.json + the sqlite-fts5 mirror). JUSCITE_KNOWLEDGE=off
+  // keeps the store uncreated - the /v1/knowledge/* face answers 503 and
+  // capabilities.knowledge reports disabled (original store-undefined branch).
+  // The model-based classifier face of the original is not wired (kernel
+  // prompts would burn real quota); classification falls back to the original's
+  // deterministic rule classifier.
+  const knowledgeEnabled = !['off', '0', 'false'].includes(String(process.env.JUSCITE_KNOWLEDGE ?? '').trim().toLowerCase());
+  const knowledgeStore = knowledgeEnabled
+    ? new FileKnowledgeStore({
+        rootDir: join(dataDir, 'knowledge'),
+        sourceRoots: defaultKnowledgeSourceRoots(dataDir),
+        ...(process.env.JUSCITE_KNOWLEDGE_SQLITE === '1' ? { sqliteIndex: { enabled: true } } : {}),
+      })
+    : undefined;
+
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
   // forever (owner-visible: one dead turn locked the 你好 thread across
@@ -248,7 +265,23 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
-  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry() });
+  const server = createHttpServer({ config, store, bus, turns, servedModel: providerModel!, kernel, guiTools, gate, userInputGate, mcpFace, mcpProvider, officeFallback: new OfficeFallbackRegistry(), knowledgeStore });
+
+  // release the sqlite handle (WAL checkpoint) on shutdown
+  const closeKnowledge = () => {
+    try {
+      knowledgeStore?.close();
+    } catch {
+      // disposable
+    }
+  };
+  process.on('exit', closeKnowledge);
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+      closeKnowledge();
+      process.exit(0);
+    });
+  }
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     // shell owns port fallback; a busy port must fail loudly here

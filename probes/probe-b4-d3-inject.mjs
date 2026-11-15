@@ -345,11 +345,18 @@ try {
     `status=${store.getTurn(t1.turnId)?.status}`);
 
   const t2 = await runTurn('另一条普通消息没有任何触发词');
-  check('C4', '无命中轮 byte 级不变：kernelPrompt === 原始 prompt（无追加）、无 input_remembered 事件、内核工具面与注入轮完全一致（注入不动 restrictedTools）',
+  // FLIPPED 2026-11-16 (B4-2/D3 白名单联动): the injected turn's declared
+  // allowedTools now NARROW the kernel tool face (cmd-a declares read/write ->
+  // load_skill/compress_context fall off; the no-match turn keeps the static
+  // allow-list). The old assertion pinned the confirmed defect face
+  // ("injection never touches restrictedTools") that left the catalog's
+  // "Allowed tools:" text describing a constraint that did not exist.
+  check('C4', '无命中轮 byte 级不变：kernelPrompt === 原始 prompt（无追加）、无 input_remembered 事件、静态白名单原样；注入轮工具面按声明窄面收窄（cmd-a 声明 read/write → load_skill/compress_context 落出）',
     prompts[1]?.text === '另一条普通消息没有任何触发词'
       && stageEventsOf(t2.threadId).length === 0
-      && JSON.stringify(prompts[1]?.tools) === JSON.stringify(prompts[0]?.tools),
-    `same=${JSON.stringify(prompts[1]?.text) === JSON.stringify('另一条普通消息没有任何触发词')} toolsEqual=${JSON.stringify(prompts[1]?.tools) === JSON.stringify(prompts[0]?.tools)}`);
+      && prompts[1]?.tools?.load_skill === true && prompts[1]?.tools?.compress_context === true && prompts[1]?.tools?.bash === false
+      && prompts[0]?.tools?.load_skill === false && prompts[0]?.tools?.compress_context === false && prompts[0]?.tools?.bash === false,
+    `noMatch=${JSON.stringify(prompts[1]?.tools)} injected=${JSON.stringify(prompts[0]?.tools)}`);
 
   // echo guard on an injected turn: the kernel seeds the assistant text part
   // with the FULL injected prompt it received - the creation-frame guard must
