@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   ContractThread,
+  GuiPlanTurnContext,
   RuntimeEvent,
   ThreadGoal,
   ThreadRecord,
@@ -107,6 +108,18 @@ function parseJsonColumn<T>(raw: string | null | undefined, what: string): T | u
  * columns.
  */
 export function toContractTurn(t: TurnRecord, items: TurnItem[]) {
+  // A9: the persisted plan context parses back to the wire shape; a corrupt
+  // row degrades to "absent" (the field is optional on the original
+  // TurnSchema) rather than poisoning the whole thread face
+  let guiPlan: GuiPlanTurnContext | undefined;
+  if (t.gui_plan) {
+    try {
+      const parsed = JSON.parse(t.gui_plan) as GuiPlanTurnContext;
+      if (parsed && typeof parsed === 'object' && parsed.planId && parsed.relativePath) guiPlan = parsed;
+    } catch {
+      /* corrupt gui_plan JSON - echo nothing rather than fail the face */
+    }
+  }
   return {
     id: t.id,
     threadId: t.thread_id,
@@ -114,6 +127,10 @@ export function toContractTurn(t: TurnRecord, items: TurnItem[]) {
     error: t.error,
     prompt: items.find((i) => i.kind === 'user_message')?.text ?? '',
     steering: [],
+    // A9 计划模式: per-turn mode override + reserved plan context echo
+    // (original TurnSchema mode/guiPlan, contracts/turns.js:64,70)
+    ...(t.mode ? { mode: t.mode } : {}),
+    ...(guiPlan ? { guiPlan } : {}),
     // C4: the turn's attachment reference ids (original TurnSchema.attachmentIds,
     // contracts/turns.js:57) - mirrored from the user_message item where the
     // reference channel persists (thread-level inheritance reads the same).
@@ -152,6 +169,8 @@ CREATE TABLE IF NOT EXISTS turns (
   thread_id TEXT NOT NULL REFERENCES threads(id),
   status TEXT NOT NULL,
   error TEXT,
+  mode TEXT,
+  gui_plan TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -229,6 +248,9 @@ export function openStore(dataDir: string): Store {
   // A4 会话管理 columns (B2): goal/todos/fork lineage on threads created
   // before this build - same in-place pattern as opencode_session above
   for (const col of [
+    // A9 计划模式: per-turn effective mode + the reserved plan context
+    `ALTER TABLE turns ADD COLUMN mode TEXT`,
+    `ALTER TABLE turns ADD COLUMN gui_plan TEXT`,
     `ALTER TABLE threads ADD COLUMN relation TEXT`,
     `ALTER TABLE threads ADD COLUMN parent_thread_id TEXT`,
     `ALTER TABLE threads ADD COLUMN forked_from_thread_id TEXT`,
@@ -324,9 +346,9 @@ export function openStore(dataDir: string): Store {
     createTurn(t) {
       const ts = now();
       db.prepare(
-        `INSERT INTO turns (id, thread_id, status, error, created_at, updated_at)
-         VALUES (@id, @thread_id, @status, @error, @created_at, @updated_at)`,
-      ).run({ error: null, ...t, created_at: ts, updated_at: ts });
+        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, created_at, updated_at)
+         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @created_at, @updated_at)`,
+      ).run({ error: null, mode: null, gui_plan: null, ...t, created_at: ts, updated_at: ts });
       return store.getTurn(t.id)!;
     },
     getTurn(id) {

@@ -94,6 +94,17 @@ import { ToolError, ToolResultIsError } from './tool-result.js';
 import { dataComplianceTool } from './data-compliance-tool.js';
 import { factVerificationFinalize } from './fact-verification.js';
 import { compressContextTool } from './compress-context-tool.js';
+import {
+  GUI_PLAN_RELATIVE_DIR,
+  buildGuiPlanId,
+  guiPlanWorkspaceMatches,
+  isGuiPlanCurrentRelativePath,
+  isGuiPlanRelativePath,
+  nextAvailablePlanRelativePath,
+  toGuiPlanRelativePath,
+  type GuiPlanContext,
+  type GuiPlanOperation,
+} from '../shared/gui-plan.js';
 import { DEFAULT_MCP_SEARCH, type McpSearchConfig } from '../mcp/config.js';
 import {
   MCP_CALL_TOOL_NAME,
@@ -109,7 +120,9 @@ import {
 } from '../mcp/tool-search.js';
 
 const RUNTIME_TOKEN = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
-const GUI_PLAN_RELATIVE_DIR = '.juscitesdd/plan';
+// A9: the reserved plan dir comes from the shared contract (shared/gui-plan.ts
+// - the same value the renderer and the original runtime pin).
+
 /** A6: how long the approval long-poll may hang (mirrors the runtime gate's
  * TTL, JUSCITE_APPROVAL_TIMEOUT_MS / default 120s; +15s client margin). */
 const APPROVAL_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_APPROVAL_TIMEOUT_MS) || 120_000) + 15_000;
@@ -128,8 +141,10 @@ if (!RUNTIME_URL) {
 
 /** Resolve the thread this tool call operates on (see server/gui-tools.ts).
  * `callId` = the kernel tool part id recorded at part sighting - the exact
- * correlation key for the B6 streaming channel (tool-stream.ts). */
-async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string }> {
+ * correlation key for the B6 streaming channel (tool-stream.ts).
+ * A9: the resolved context also carries the turn's effective mode and its
+ * reserved plan context (gui_plan row) for create_plan. */
+async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; guiPlan?: GuiPlanContext }> {
   const r = await runtimeFetch(`/v1/runtime/gui-tool-context?tool=${encodeURIComponent(tool)}`);
   if (r.status !== 200 || !r.body?.threadId) {
     throw new ToolError(`no active thread context for ${tool} (start a turn first)`);
@@ -395,8 +410,18 @@ async function todoWrite(args: Record<string, unknown>, ctx: { threadId: string 
 }
 
 // ---------------------------------------------------------------------------
-// create_plan (original adapters/tool/create-plan-tool.js, reduced free-form
-// tier: no renderer-reserved guiPlan context exists in this architecture yet)
+// create_plan (A9 计划模式; original adapters/tool/create-plan-tool.js full
+// semantics). Two resolution tiers, exactly like the original:
+//   - Reserved (the turn carries a renderer-advertised guiPlan context,
+//     persisted on the turn row and served through the gui-tool-context
+//     face): write ONLY the reserved path, with parity checks on operation,
+//     workspace, id and explicit path overrides (original
+//     resolveReservedTarget; legacy .deepseekgui/plan paths refine-only).
+//   - Free-form (plan-mode turn without a reserved context): honor an explicit
+//     plan_relative_path, else allocate a fresh non-colliding
+//     .juscitesdd/plan/<feature>.md under the active workspace.
+// Mode gate (original isPlanToolContextActive): active plan context OR
+// effective plan mode, else the named refusal.
 // ---------------------------------------------------------------------------
 
 function deriveFeatureName(seed: string | undefined): string {
@@ -424,54 +449,106 @@ async function listExistingPlanRelativePaths(workspaceRoot: string): Promise<str
   }
 }
 
-function toRelativePath(raw: string): string {
-  return raw.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+/** Reserved-context resolution (original resolveReservedTarget). Returns the
+ * write target or the named error. */
+function resolveReservedTarget(
+  input: { operation: GuiPlanOperation; plan_id?: string; plan_relative_path?: string; source_request?: string; title?: string },
+  ctx: { threadId: string; workspace?: string },
+  contextPlan: GuiPlanContext,
+): { error: string } | { workspaceRoot: string; relativePath: string; planId: string; operation: GuiPlanOperation; sourceRequest?: string; title?: string } {
+  if (input.operation !== contextPlan.operation) {
+    return { error: 'operation does not match the active juscite plan operation' };
+  }
+  if (!guiPlanWorkspaceMatches(ctx.workspace, contextPlan.workspaceRoot)) {
+    return { error: 'tool workspace does not match the active juscite plan workspace' };
+  }
+  const relativePath = toGuiPlanRelativePath(contextPlan.relativePath);
+  if (!relativePath || !isGuiPlanRelativePath(relativePath)) {
+    return { error: 'plan_relative_path must be a direct Markdown file under .juscitesdd/plan' };
+  }
+  if (input.operation === 'draft' && !isGuiPlanCurrentRelativePath(relativePath)) {
+    return { error: 'legacy .deepseekgui/plan paths can only be refined' };
+  }
+  if (input.plan_relative_path && toGuiPlanRelativePath(input.plan_relative_path) !== contextPlan.relativePath) {
+    return { error: 'plan_relative_path does not match the reserved juscite plan path' };
+  }
+  if (input.plan_id && input.plan_id !== contextPlan.planId) {
+    return { error: 'plan_id does not match the reserved juscite plan id' };
+  }
+  const workspaceRoot = contextPlan.workspaceRoot || ctx.workspace || '';
+  if (!workspaceRoot) {
+    return { error: 'workspace root is required' };
+  }
+  return {
+    workspaceRoot,
+    relativePath,
+    planId: contextPlan.planId || input.plan_id || buildGuiPlanId(workspaceRoot, relativePath),
+    operation: input.operation,
+    ...(contextPlan.sourceRequest ? { sourceRequest: contextPlan.sourceRequest } : {}),
+    ...(contextPlan.title ? { title: contextPlan.title } : {}),
+  };
 }
 
-function isGuiPlanRelativePath(value: string): boolean {
-  const normalized = toRelativePath(value).toLowerCase();
-  if (!normalized.endsWith('.md')) return false;
-  if (!normalized.startsWith(`${GUI_PLAN_RELATIVE_DIR}/`)) return false;
-  const rest = normalized.slice(GUI_PLAN_RELATIVE_DIR.length + 1);
-  if (!rest || rest.includes('/')) return false;
-  return !rest.split('/').some((part) => part === '..');
+/** Free-form resolution (original resolveFreeFormTarget). */
+async function resolveFreeFormTarget(
+  input: { operation: GuiPlanOperation; plan_id?: string; plan_relative_path?: string; source_request?: string; title?: string },
+  workspace?: string,
+): Promise<{ error: string } | { workspaceRoot: string; relativePath: string; planId: string; operation: GuiPlanOperation; sourceRequest?: string; title?: string }> {
+  const workspaceRoot = workspace?.trim() || '';
+  if (!workspaceRoot) {
+    return { error: 'workspace root is required' };
+  }
+  let relativePath: string;
+  if (input.plan_relative_path) {
+    const candidate = toGuiPlanRelativePath(input.plan_relative_path);
+    if (!candidate || !isGuiPlanCurrentRelativePath(candidate)) {
+      return { error: 'plan_relative_path must be a direct Markdown file under .juscitesdd/plan' };
+    }
+    relativePath = candidate;
+  } else {
+    const featureName = deriveFeatureName(input.title ?? input.source_request);
+    const existing = new Set(await listExistingPlanRelativePaths(workspaceRoot));
+    relativePath = nextAvailablePlanRelativePath(featureName, existing);
+  }
+  return {
+    workspaceRoot,
+    relativePath,
+    planId: buildGuiPlanId(workspaceRoot, relativePath),
+    operation: input.operation,
+  };
 }
 
-function buildGuiPlanId(workspaceRoot: string, relativePath: string): string {
-  return `${workspaceRoot.replaceAll('\\', '/').replace(/\/+$/, '')}:${toRelativePath(relativePath).toLowerCase()}`;
-}
-
-async function createPlan(args: Record<string, unknown>, ctx: { threadId: string; workspace?: string; mode: string }): Promise<Record<string, unknown>> {
-  if (ctx.mode !== 'plan') {
+async function createPlan(
+  args: Record<string, unknown>,
+  ctx: { threadId: string; workspace?: string; mode: string; guiPlan?: GuiPlanContext },
+): Promise<Record<string, unknown>> {
+  // mode gate (original isPlanToolContextActive): a reserved context activates
+  // the tool even inside an agent-mode thread (renderer-advertised plan turn)
+  if (ctx.mode !== 'plan' && !ctx.guiPlan) {
     throw new ToolError('create_plan requires Plan mode or an active juscite plan context');
   }
   const operation = args.operation;
   if (operation !== 'draft' && operation !== 'refine') throw new ToolError('operation must be "draft" or "refine"');
   const markdown = typeof args.markdown === 'string' ? args.markdown : '';
   if (!markdown.trim()) throw new ToolError('markdown is required and must be non-empty');
-  const workspaceRoot = ctx.workspace?.trim();
-  if (!workspaceRoot) throw new ToolError('workspace root is required');
-  let relativePath: string;
-  if (typeof args.plan_relative_path === 'string' && args.plan_relative_path.trim()) {
-    const candidate = toRelativePath(args.plan_relative_path);
-    if (!isGuiPlanRelativePath(candidate)) {
-      throw new ToolError('plan_relative_path must be a direct Markdown file under .juscitesdd/plan');
-    }
-    relativePath = candidate;
-  } else {
-    const featureName = deriveFeatureName(
-      typeof args.title === 'string' && args.title.trim() ? args.title : typeof args.source_request === 'string' ? args.source_request : undefined,
-    );
-    const existing = new Set(await listExistingPlanRelativePaths(workspaceRoot));
-    // original nextAvailablePlanRelativePath: first collision takes suffix -2
-    let attempt = 1;
-    relativePath = `${GUI_PLAN_RELATIVE_DIR}/${featureName}.md`;
-    while (existing.has(relativePath) && attempt < 50) {
-      attempt += 1;
-      relativePath = `${GUI_PLAN_RELATIVE_DIR}/${featureName}-${attempt}.md`;
-    }
-    if (existing.has(relativePath)) relativePath = `${GUI_PLAN_RELATIVE_DIR}/${featureName}-${Date.now()}.md`;
-  }
+  const input: {
+    operation: GuiPlanOperation;
+    plan_id?: string;
+    plan_relative_path?: string;
+    source_request?: string;
+    title?: string;
+  } = {
+    operation,
+    ...(typeof args.plan_id === 'string' && args.plan_id ? { plan_id: args.plan_id } : {}),
+    ...(typeof args.plan_relative_path === 'string' && args.plan_relative_path.trim() ? { plan_relative_path: args.plan_relative_path } : {}),
+    ...(typeof args.source_request === 'string' ? { source_request: args.source_request } : {}),
+    ...(typeof args.title === 'string' ? { title: args.title } : {}),
+  };
+  const resolved = ctx.guiPlan
+    ? resolveReservedTarget(input, ctx, ctx.guiPlan)
+    : await resolveFreeFormTarget(input, ctx.workspace);
+  if ('error' in resolved) throw new ToolError(resolved.error);
+  const { workspaceRoot, relativePath, planId, operation: resolvedOperation } = resolved;
   // §11 危险路径防护（guardrail ⑦）：计划写入必须落在受管 workspace 根内
   // ——共享守卫 resolveUnderRoot（词法规范化 + containment，win32 盘符切换/
   // UNC/../ 链统一拒绝；mcp-server 侧此前是就地双行实现，本批并入共享模块）
@@ -486,14 +563,14 @@ async function createPlan(args: Record<string, unknown>, ctx: { threadId: string
   await rename(tempPath, absolutePath);
   const hash = createHash('sha256').update(markdown, 'utf8').digest('hex').slice(0, 16);
   return {
-    summary: `${operation === 'refine' ? 'Refined' : 'Created'} juscite plan at ${toRelativePath(relativePath)}.`,
-    plan_id: buildGuiPlanId(workspaceRoot, relativePath),
+    summary: `${resolvedOperation === 'refine' ? 'Refined' : 'Created'} juscite plan at ${toGuiPlanRelativePath(relativePath)}.`,
+    plan_id: planId,
     workspace_root: workspaceRoot,
-    relative_path: toRelativePath(relativePath),
+    relative_path: toGuiPlanRelativePath(relativePath),
     absolute_path: absolutePath,
-    source_request: typeof args.source_request === 'string' ? args.source_request : undefined,
-    title: typeof args.title === 'string' ? args.title : undefined,
-    operation,
+    source_request: input.source_request ?? resolved.sourceRequest,
+    title: input.title ?? resolved.title,
+    operation: resolvedOperation,
     saved_at: new Date().toISOString(),
     content_hash: hash,
     byte_size: Buffer.byteLength(markdown, 'utf8'),
@@ -1223,7 +1300,7 @@ interface ToolDef {
   /** B6: the third parameter is the original execute(args,ctx,onUpdate)
    * streaming callback (built per call by createToolStream; no-op when the
    * context carries no turnId/callId). */
-  run: (args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string }, onUpdate?: ToolUpdateFn) => Promise<Record<string, unknown> | ToolResultIsError>;
+  run: (args: Record<string, unknown>, ctx: { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; guiPlan?: GuiPlanContext }, onUpdate?: ToolUpdateFn) => Promise<Record<string, unknown> | ToolResultIsError>;
 }
 
 const string = (description: string) => ({ type: 'string', description });

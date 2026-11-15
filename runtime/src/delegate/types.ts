@@ -6,6 +6,7 @@
  * notice so probes can detect it). The real OpenCodeDelegate lands next.
  */
 import type { TurnItem, TurnRecord } from '../contract/types.js';
+import type { GuiPlanContext } from '../shared/gui-plan.js';
 import type { TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface DelegateTurnInput {
@@ -13,7 +14,12 @@ export interface DelegateTurnInput {
   turnId: string;
   prompt: string;
   model?: string;
+  /** A9 计划模式: the turn's effective mode ('agent' | 'plan'). */
   mode?: string;
+  /** A9: the renderer-advertised reserved plan context (turn gui_plan row) -
+   * with it, create_plan writes only the reserved path; its presence also
+   * activates the plan-mode instruction like the original guiPlan context. */
+  guiPlan?: GuiPlanContext;
   approvalPolicy: string;
   workspace?: string;
   /** C4 (ROADMAP B6): resolved turn attachments (scope-checked content,

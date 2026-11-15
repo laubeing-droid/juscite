@@ -5,16 +5,23 @@
 import { randomUUID } from 'node:crypto';
 import type { EventBus } from '../server/events.js';
 import type { Store } from '../store/db.js';
-import type { StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
+import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import type { TurnDelegate } from './types.js';
+import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.js';
 import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface StartTurnParams {
   prompt: string;
   displayText?: string;
   model?: string;
+  /** A9 计划模式: per-turn mode override ('agent' | 'plan') - overrides the
+   * thread mode for this turn (original StartTurnRequest.mode). */
   mode?: string;
+  /** A9: the renderer-advertised reserved plan context
+   * (original StartTurnRequest.guiPlan) - advertised with the turn so
+   * create_plan writes only the reserved path. Persisted on the turn row. */
+  guiPlan?: GuiPlanContext;
   attachmentIds?: string[];
   attachments?: unknown[];
 }
@@ -70,12 +77,33 @@ export class TurnManager {
     if (!params.prompt || typeof params.prompt !== 'string') {
       throw new RuntimeApiError('validation_error', 'prompt is required', 400);
     }
+    if (params.mode !== undefined && params.mode !== 'agent' && params.mode !== 'plan') {
+      throw new RuntimeApiError('validation_error', `unsupported turn mode: ${String(params.mode)}`, 400);
+    }
+    // A9: the reserved plan context validates at the door (original
+    // GuiPlanContextSchema on StartTurnRequest) - an invalid context is a 400,
+    // never a silently ignored field (the FIX-20 red line)
+    let guiPlan: GuiPlanTurnContext | undefined;
+    if (params.guiPlan !== undefined) {
+      const verdict = validateGuiPlanContext(params.guiPlan);
+      if (!verdict.ok) throw new RuntimeApiError('validation_error', `invalid guiPlan: ${verdict.issues.join('; ')}`, 400);
+      guiPlan = verdict.context;
+    }
     const running = this.store.runningTurnOfThread(threadId);
     if (running) {
       throw new RuntimeApiError('turn_in_progress', `thread ${threadId} already has a running turn`, 409);
     }
 
-    const turn = this.store.createTurn({ id: `turn_${randomUUID()}`, thread_id: threadId, status: 'running' });
+    const turn = this.store.createTurn({
+      id: `turn_${randomUUID()}`,
+      thread_id: threadId,
+      status: 'running',
+      // A9: the turn's effective mode persists (per-turn override, else the
+      // thread row's mode) so the create_plan executor's mode gate and the
+      // turn wire echo survive process restarts
+      mode: params.mode ?? thread.mode,
+      ...(guiPlan ? { gui_plan: JSON.stringify(guiPlan) } : {}),
+    });
     try {
       const userItem: TurnItem = {
         id: `item_${turn.id}_user`,
@@ -112,6 +140,9 @@ export class TurnManager {
 
   private async runTurn(turn: TurnRecord, params: StartTurnParams, ac: AbortController): Promise<void> {
     const signal = ac.signal;
+    // A9: the reserved plan context reads back from the persisted turn row
+    // (single truth - what startTurn validated and stored is what runs)
+    const turnGuiPlan = parseTurnGuiPlan(turn);
     let eventCount = 0;
     let lastActivity = Date.now();
     // P1 tool_storm_suppressed: identity of the tool call the event stream was
@@ -229,7 +260,11 @@ export class TurnManager {
         turnId: turn.id,
         prompt: params.prompt,
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
-        mode: params.mode,
+        // A9 计划模式: the effective mode (per-turn override, else thread) +
+        // the reserved plan context ride the delegate so the kernel prompt
+        // carries the plan-mode instruction (original modeInstruction channel)
+        mode: params.mode ?? this.store.getThread(turn.thread_id)?.mode,
+        ...(turnGuiPlan ? { guiPlan: turnGuiPlan } : {}),
         approvalPolicy: this.approvalPolicy,
         workspace: this.store.getThread(turn.thread_id)?.workspace,
         ...(attachments ? { attachments } : {}),
@@ -358,5 +393,17 @@ export class TurnManager {
     // queue + inject into the running turn (SPEC §4) - the opencode delegate
     // appends a session message the kernel queues for the busy turn
     void this.delegate.steer?.(turn, payload);
+  }
+}
+
+/** A9: parse the persisted plan context off a turn row (corrupt JSON degrades
+ * to absent - the field is optional on the original TurnSchema). */
+function parseTurnGuiPlan(turn: TurnRecord): GuiPlanTurnContext | undefined {
+  if (!turn.gui_plan) return undefined;
+  try {
+    const parsed = JSON.parse(turn.gui_plan) as GuiPlanTurnContext;
+    return parsed && typeof parsed === 'object' && parsed.planId && parsed.relativePath ? parsed : undefined;
+  } catch {
+    return undefined;
   }
 }

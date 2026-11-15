@@ -323,20 +323,24 @@ try {
       // B5, 2026-11-16；guarded by probes/probe-b5-c2-knowledge.mjs）；C1 记
       // 忆四工具（B5-2，probe-b5-c1-memory.mjs 守卫）与 F2 学习迭代六命令
       // （B5-3，probe-b5-f2-learn.mjs 守卫）随后同 server 入册；C4 附件三工具
-      // （B6/C4，2026-11-16，probe-b6-c4-attachments.mjs 守卫）再入册，目录
-      // 因此为 45。census 随批同步改版（同 fix-queue 探针翻转纪律）。
+      // （B6/C4，2026-11-16，probe-b6-c4-attachments.mjs 守卫）再入册；A8 子代
+      // 理委派 delegate_task（B7-2，cefb918，probe-b7-delegation.mjs 守卫）同
+      // server 入册，目录因此为 46。census 随批同步改版（同 fix-queue 探针翻
+      // 转纪律；2026-11-16 B7 门禁轮补 B7-2 漏更档）。
       const B3_LEGAL = ['data_compliance', 'fact_verification_finalize', 'compress_context'];
       const C2_KNOWLEDGE = ['knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_legal_external_sources', 'knowledge_citation_verify', 'knowledge_writing_style'];
       const C1_MEMORY = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'];
       const F2_LEARNING = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback'];
       const C4_ATTACHMENTS = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'];
-      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具 + B3-4 三工具 + C2 知识 14 + C1 记忆四 + F2 学习六 + C4 附件三在册',
+      const A8_DELEGATION = ['delegate_task'];
+      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具 + B3-4 三工具 + C2 知识 14 + C1 记忆四 + F2 学习六 + C4 附件三 + A8 委派一在册',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
           && F2_LEARNING.every((n) => names.includes(n)) && C4_ATTACHMENTS.every((n) => names.includes(n))
+          && A8_DELEGATION.every((n) => names.includes(n))
           && !names.includes('request_office_fallback')
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + F2_LEARNING.length + C4_ATTACHMENTS.length,
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + F2_LEARNING.length + C4_ATTACHMENTS.length + A8_DELEGATION.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan
