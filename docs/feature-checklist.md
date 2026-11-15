@@ -1,0 +1,141 @@
+# Juscite 功能清单（换核验收基线，v1）
+
+> 依据：考古报告 01（juscite-Kun版 IPC 全集 + 端点面 + IM 专题）。
+> 用法：换核完成后**逐项打勾**，任何一项行为异常 → 具名记录，不静默降级。
+> 实现层图例：[壳]=壳 bundle（换核零影响自动保留）；[runtime]=内层运行时（换核对象，新 runtime 必须实现）；[资源]=resources-extras 随包资产（零影响）；
+> 换核影响图例：✔自动保留 / ◆需新 runtime 实现 / ◉委托 opencode 后映射实现。
+> 注意：✗ = 不适用于本清单（opencode 系独有功能如许可验证/案件工作台不在 Kun版 功能面，不列入）。
+
+## A. AI 对话内核（换核主战场，[runtime]）
+
+| # | 功能项 | 子项/验收要点 | 影响 |
+|---|---|---|---|
+| A1 | 对话主链路 | 新建会话→发消息→流式回复→end_turn；多轮上下文连续 | ◉ |
+| A2 | 思考链 | assistant_reasoning_delta 流式展示 | ◉ |
+| A3 | 模型选择 | 设置页选模型；/model 命令切 [auto\|pro\|flash]；模型信息回显（/v1/runtime/info） | ◉ |
+| A4 | 会话管理 | 列表/改名/删除/分叉（fork）/goal/todos/compact 压缩/会话恢复 resume-thread | ✔（五端点 2026-11-15 B2-1 `0406e9c`：thread-ops.ts + goal/todo/create_plan 三工具入 MCP 面；probe-b2-a4-threadops 65 checks 记账轮复核绿） |
+| A5 | 中断/转向 | interrupt（含 discard）→turn_aborted；steer→turn_steered 下一循环生效 | ◉ |
+| A6 | 审批流 | approval_requested 事件→壳审批卡片→POST /v1/approvals/{id} 裁决→tool_result(approved)。**具名降级（2026-11-15）：映射降级：白名单模式**——1.19.5 无稳定交互式 permission（原产品 arch03 §1.5 同样不监听 permission 事件）；已施工：每请求 tool.ids() 枚举全关+法律白名单正则放行（pkulaw-/yuandian/qcc-legal-）+ opencode.json 静态拒 bash/edit/write/apply_patch。**2026-11-15 B2-2 `714b71f` 升级完整版**：approval-gate.ts delegate 层拦截→卡片→裁决→放行/拒绝续跑，/v1/approvals/{id} 501 stub 摘除（probe-approvals 改版真裁决面）；probe-b2-a6-approval 46 checks 记账轮复核绿 | ✔（白名单映射降级仍为底层防线，历史注记保留） |
+| A7 | 用户输入追问 | user_input_requested/questions[]→壳表单→POST /v1/user-inputs/{id}。**具名后置（决策 #9）：不进本次构建**，端点 501 具名 stub。**2026-11-15 B2-3 `544ebe4` 后置解除**：user-input-gate.ts questions[]→表单→回填→继续全链，501 stub 摘除（probe-approvals 增 user-inputs 真面）；probe-b2-a7-questions 40 checks 记账轮复核绿 | ✔（历史后置注记保留） |
+| A8 | 子代理委派 | delegation 工具→child 事件（childThread/childTurn）→子会话可见 | ◉ |
+| A9 | 计划模式 | plan mode、create_plan 工具、guiPlan、.juscitesdd/plan 持久化 | ◉ |
+| A10 | 用量统计 | usage 事件累计；/v1/usage 查询（token/成本/缓存命中）。**2026-11-15 已施工最小实现**：每轮 usage 事件（message.info tokens/cost 映射，SPEC §11）+ /v1/usage 聚合查询（按线程/总计） | ◆ |
+| A11 | 事件流重放 | 断线后 since_seq/Last-Event-ID 重放不丢事件；15s heartbeat；壳侧批量合并 delta 正常 | ◆ |
+| A12 | 崩溃恢复 | runtime 重启后遗留 running turn 收敛 aborted；会话历史完整可读 | ◆ |
+
+## B. 工具系统（[runtime]，工具执行走 opencode 生态）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| B1 | 内置工具 18 个 | read/bash/edit/write/grep/find/ls/data_compliance/search_skills/load_skill/refresh_skills/install_skill/document_skill_execute/request_document_preferences/resolve_legal_document_template/request_office_fallback/fact_verification_finalize/compress_context。**具名后置（2026-11-15）：legalwork 18 工具的 MCP local server（tools/mcp-server.ts）不在本次评审修复范围，属下一施工步**；当前每请求白名单=tool.ids() 全关+法律前缀正则（无 MCP 工具时全关，fail-closed） | ◉ |
+| B2 | 工具审批门 | policy 门（auto/never/...）+ PreToolUse/PostToolUse hooks 语义保留 | ◉ |
+| B3 | GUI 本地工具 | goal/todo/create_plan 工具 | ◉ |
+| B4 | 工具目录变更 | tool_catalog_changed 事件、toolCatalogFingerprint | ◆ |
+| B5 | MCP 工具 | runtime 侧 MCP providers 注册（250ms 异步）；pkulaw 法律调研 prompt 联动（命中同步等待 30s）。**具名后置（2026-11-15）：与 B1 的 MCP server 同步施工**；opencode.json mcp 段现状为空 `{}`、officecli 直连注入（§11 继承项）同批后置 | ◉ |
+| B6 | 工具结果流式 | onUpdate → tool_result 部分输出 | ◉ |
+
+## C. 知识与记忆（[runtime]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| C1 | 记忆 | /v1/memory CRUD + diagnostics；Scope/Category。**具名后置（决策 #9）：不进本次构建**，端点 501 具名 stub，capabilities 如实报 unavailable | ◆ |
+| C2 | 知识库 | sync/search/agent-sources/retrieve/diagnostics/tree；folder/file 管理；L1-L5 分层。**具名后置（决策 #9）：同 C1** | ◆ |
+| C3 | 知识检索引用 | GB/T 7714 citation 字段、LegalSearchResult(sourceType/authority)。**具名后置：随 C2** | ◆ |
+| C4 | 附件 | base64 / from-file 上传、图片尺寸、textFallback、诊断、内容读取。**具名后置（决策 #9）：同 C1**；StartTurnRequest.attachments 非空时拒绝（501），不静默丢弃 | ◆ |
+
+## D. 技能系统（[runtime]+[资源]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| D1 | 技能库 | 93 目录/91 SKILL.md 全量可用（类案检索/合同审查/证据链/法律解释 8 法/文书生成/合规/脱敏/商标/英美法 24 子库） | ◉ |
+| D2 | 技能管理 | /v1/skills 列表 + refresh/install；壳 skill:list/read-file/save-file/import/open-root、skillhub。**具名后置（决策 #9）：同 C1**，端点 501 具名 stub | ◆ |
+| D3 | 技能注入 | SkillManifest（triggers/allowedTools/priority）、活动技能上限 3、注入预算 24KB | ◉ |
+
+## E. IM 通道（[壳]，功能零削减承诺项）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| E1 | 钉钉机器人 | DWClient 回调、markdown 回复、/help /new /model 命令 | ✔（依赖 A1-A5 端点） |
+| E2 | 企微机器人 | WSClient、流式回复 replyStream | ✔ |
+| E3 | QQ 机器人 | markdown 模板→纯文本降级 | ✔ |
+| E4 | 飞书/Lark | fork 版 SDK websocket、文件回传 ≤50MB、失败降级 | ✔ |
+| E5 | 微信助手 | iLink bridge(18790)、QR 登录、long-poll 收信、文本/语音 | ✔ |
+| E6 | IM webhook | /claw/im POST + secret 双重头、多通道格式提取 | ✔ |
+| E7 | IM 联动 | 上一 turn 在跑→interrupt(discard) 换新线程；turn 404 自动重建；文本建 Schedule 任务 | ✔ |
+
+## F. 调度与自动化（[壳]+[runtime]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| F1 | Schedule 任务 | claw:task:run/task:create-from-text、schedule:status；Schedule MCP stdio server（claw-schedule-mcp-node-entry） | ◆ |
+| F2 | 学习迭代 | learning-iteration:status/list/get/queue/cancel/rollback | ◆ |
+
+## G. 文档/办公（[壳]+[资源]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| G1 | 文档解析流水线 | document/ intake→ocr→parser→semantic→ldir（Python） | ✔（五步全链运行时证据补齐 2026-11-15 `5843c55`：probe-g1-pipeline 双资源树 8 checks 复核绿，含保存步四产物+逐字节保真；尾帧 print 缺陷新候选另档——见 improvement-log 稳定性三件条） |
+| G2 | OCR | ocr_agent.py scan/batch/pipeline/auto 多引擎（壳 spawn `python ocr_agent.py auto`） | ✔ |
+| G3 | 办公运行时 | 内嵌 CPython 3.11.16（docx/openpyxl/pptx/lxml/PIL/reportlab）+ 启动自检 + pip 镜像修复 | ✔ |
+| G4 | 文书导出 | write:export、document:export-markdown/generate、legal-research:export-word、html-to-docx | ✔ |
+| G5 | 模板系统 | templates:list/save/save-source/delete/learn/generate | ✔ |
+| G6 | 写作辅助 | write:inline-completion、copy-rich-text、history | ✔ |
+| G7 | 字体 | office-fonts NotoSerifSC（OFL） | ✔ |
+
+## H. 文件工作区（[壳]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| H1 | 工作区管理 | pick/create/watch/unwatch + workspace-changed 推送 | ✔ |
+| H2 | 文件操作 | 读写/二进制/图片/剪贴板图像/重命名/删除/目录创建 | ✔ |
+| H3 | Git 集成 | branches/switch/create-and-switch、/v1/workspace/status | ✔（status 端点 501 stub → 真实现 2026-11-15 `5843c55`：runtime/src/server/workspace.ts 移植原版并修其 runGit 丢 cwd 缺陷；probe-h3-status 7 checks 复核绿） |
+| H4 | 文件系统 MCP | filesystem-mcp-node-entry.cjs（白名单目录） | ✔ |
+
+## I. 数据合规（[壳]+[runtime]+[资源]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| I1 | 合规任务 | data-compliance:status/install/request/submit/download-file + 进度推送；COMPLIANCEAI_PYTHON 流水线 | ◆ |
+| I2 | 合规 Web 界面 | vendor/data-compliance-review-codex/data-compliance-web（JUSCITE_COMPLIANCE_WEB_ROOT） | ✔ |
+
+## J. 知识源登录（[壳]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| J1 | ima | auth-status/login/relogin/logout/refresh、MCP config 注入 | ✔ |
+| J2 | pkulaw | open-console/claim-token/auto-claim | ✔ |
+| J3 | 其他源 | yuandian/wk/tyc/qcc:open-console | ✔ |
+
+## K. 模型与凭据（[壳]+[runtime]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| K1 | 上游模型列表 | upstream:models/for-endpoint、providers:live | ◉ |
+| K2 | 模型凭据 | JUSCITE_API_KEY、DEEPSEEK_API_KEY、KIMI_API_KEY、deepseek:config 读写 | ◆ |
+| K3 | Codex 账号模式 | codex:auth-login → auth_mode=chatgpt（[推断]新架构下是否保留待定：opencode 侧走自己的 provider 配置） | ◉ |
+
+## L. 运维（[壳]）
+
+| # | 功能项 | 子项 | 影响 |
+|---|---|---|---|
+| L1 | GUI 更新 | gui:update-state/check/download/install | ✔ |
+| L2 | 错误上报 | error-report（token 置空态，env 可注入） | ✔ |
+| L3 | 日志 | log:error/get-path/open-dir、juscite- 前缀 | ✔ |
+| L4 | 通知 | notification:turn-complete | ✔ |
+| L5 | runtime 生命周期 | 壳 watchdog（15s×3 失败重启）、runtime_offline/unhealthy/auth_required/config_mismatch 错误码、端口 fallback×50 | ◆（watchdog 自愈链已打包态实测 2026-11-15 `5843c55`：probe-l5-watchdog L5-PASS 20 checks——击杀@48s 落 [30,55]s 窗、复活 51s、FIX-09 sidecar 自愈联动实证；**错误码族+端口 fallback×50 回归仍未实测**，◆ 维持） |
+
+## M. 全局红线（每项验收都隐含）
+
+| # | 项 | 标准 |
+|---|---|---|
+| M1 | UI 不变 | 窗口/布局/交互与换核前一致（壳产物原样） |
+| M2 | 数据全新 | %APPDATA% 旧数据不迁移不读取；新存储全新 schema |
+| M3 | 零旧名 | 新代码/打包/品牌物料零出现原产品名 |
+| M4 | 内核真实 | 会话确实经 opencode（v1.19.5）而非直连模型 API |
+
+---
+
+## 统计
+
+- 合计功能项 **54**：✔自动保留 17（IM 全套/文档办公/工作区/运维）、◆需新 runtime 实现 14（会话管理/存储/记忆/知识/附件/技能管理/用量/合规任务/调度等）、◉委托 opencode 后映射实现 23（对话/工具/审批/技能注入/模型）——◉+◆ 共 37 项是新 runtime 的施工范围
+- 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与 12 项升级核对表）
