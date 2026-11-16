@@ -35,6 +35,7 @@ import { LearningIterationRuntime, learningDisabledByConfig } from '../learning/
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
+import { CodexAuthManager } from '../auth/codex-account.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -79,6 +80,14 @@ function main(): void {
   const dataDir = String(cli['data-dir'] ?? join(homedir(), '.juscite', 'juscite'));
   const token = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
   const insecure = cli.insecure === true || token === '';
+  // K3 Codex 账号模式 (ROADMAP B7): 'api_key' (default, provider key channel)
+  // | 'chatgpt' (codex app-server hosted ChatGPT login). Invalid values are a
+  // config bug - named boot failure, never a silent fallback.
+  const authMode = String(cli['auth-mode'] ?? 'api_key');
+  if (authMode !== 'api_key' && authMode !== 'chatgpt') {
+    process.stderr.write(`[juscite runtime] unknown --auth-mode: ${authMode} (expected api_key|chatgpt)\n`);
+    process.exit(1);
+  }
 
   mkdirSync(dataDir, { recursive: true });
 
@@ -86,6 +95,7 @@ function main(): void {
     host,
     port,
     dataDir,
+    authMode,
     model: cli.model ? String(cli.model) : undefined,
     approvalPolicy: String(cli['approval-policy']),
     sandboxMode: String(cli['sandbox-mode']),
@@ -374,6 +384,22 @@ function main(): void {
     process.stderr.write('[juscite runtime] learning-iteration ready (/v1/learning-iteration/*)\n');
   }
 
+  // K3 Codex 账号模式 (ROADMAP B7): the ChatGPT login flow lives behind
+  // /v1/runtime/auth/* (status/login/cancel/logout over the codex app-server
+  // RPC - runtime/src/auth/codex-account.ts). Wired only under
+  // --auth-mode chatgpt; other modes answer the honest not-wired face
+  // (auth-mode in /v1/runtime/info + capabilities.auth). Construction is lazy
+  // at the transport level - no codex process spawns until a face is read.
+  const codexAuth = authMode === 'chatgpt'
+    ? new CodexAuthManager({
+        dataDir,
+        ...(cli['codex-binary'] ? { binaryPath: String(cli['codex-binary']) } : {}),
+      })
+    : undefined;
+  if (codexAuth) {
+    process.stderr.write(`[juscite runtime] codex account auth ready (auth-mode=chatgpt, /v1/runtime/auth/*)\n`);
+  }
+
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
   // forever (owner-visible: one dead turn locked the 你好 thread across
@@ -415,6 +441,7 @@ function main(): void {
     attachmentStore,
     delegation,
     toolCatalog,
+    codexAuth,
   });
 
   // release the sqlite handle (WAL checkpoint) on shutdown
@@ -429,6 +456,8 @@ function main(): void {
     } catch {
       // disposable
     }
+    // K3: reap the codex app-server child (settles a pending login cancelled)
+    void codexAuth?.close().catch(() => undefined);
   };
   process.on('exit', closeKnowledge);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
