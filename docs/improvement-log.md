@@ -417,3 +417,23 @@
 - "具名 501"守卫的功能落地是翻转不是废弃：bh21 从"守 501"翻为"守 200+item 落账+具名 400"——原始缺陷语义（静默丢）降级为永久红线保留在断言里，功能翻新不洗白历史缺陷。
 - 附件类功能的四件套一次交付：存储（幂等+scope）+校验（魔数非扩展名）+进内核链+工具面——缺任何一件都是"能上传不能用"；scope 越权（跨线程 403）是附件系统第一安全面。
 - 流式节流参数要从原版取证（≥100ms+partial:true+累积快照）而非自定——节流太急=渲染端丢帧，太缓=UI 无增长感；原版数值是调过的。
+
+---
+
+## 2026-11-16 [项目] B7 批次记账收口（A3+K1 模型面 / A8 子代理委派 / A9 计划模式 / B4 工具目录变更 / K3 账号模式代码就绪，五提交）——记账轮 tsc+五探针复核全绿；K3 真账号实测标注待业主
+
+**施工（git show 逐件取证）**：
+- **B7-1 A3+K1**（`00ab71c`，9 文件 +723）：多 provider 配置+/model 命令 auto|pro|flash 映射+upstream:models/for-endpoint+providers:live+runtime/info 回显一致（含 FIX-15 两面一致既有守卫）；probe-b7-models 20 checks。
+- **B7-2 A8**（`cefb918`，9 文件 +1674）：delegation 工具+child 事件（childThread/childTurn）+子会话可见；probe-b7-delegation 27 checks（A/B/C/D/E 五档同型纪律）。
+- **B7-3 A9**（`a909943`，11 文件 +1263）：plan mode/create_plan/guiPlan/.juscitesdd 持久化；probe-b7-plan 33 checks。
+- **B7-4 B4**（`b068c42`，7 文件 +1048）：tool_catalog_changed 事件+toolCatalogFingerprint；probe-b7-catalog 18 checks。
+- **B7-5 K3**（`111aeca`，9 文件 +1929）：`auth/codex-account.ts`（504 行）+`auth/codex-rpc.ts`（283 行）——CodexAuthManager 原版语义锚点只读取证后改写（out/main/index.cjs:5529 起）：status（credential source local→juscite 两级尝试+配额窗）/login（chatgpt+hostedLoginSuccessPage，5 分钟窗，已登录短路，进行中具名拒绝）/logout（local 源拒绝原文照抄）；juscite 源 CODEX_HOME config.toml。**代码就绪、真账号实测待业主**（探针守代码面 33 checks，真实 chatgpt 登录不在此列）——bug-hunt-report §四 K3 缺口（serve-entry 收 --auth-mode 无登录流程）本单翻转。
+
+**记账轮复核（2026-11-16 实跑，仓根 cwd，串行）**：tsc → TSC_OK；probe-b7-models **ALL PASS 20 checks** / probe-b7-delegation **27** / probe-b7-plan **33** / probe-b7-catalog **18** / probe-b7-k3-auth **33**（代码面守卫）全部 exit 0。
+
+**清单行注记（本轮同步）**：feature-checklist 六行——A3 ◉→✔、K1 ◉→✔（模型面全链）、A8 ◉→✔（委派+child 事件+子会话可见）、A9 ◉→✔（plan mode 全件）、B4 ◆→✔（目录变更事件+指纹）、K3 ◉→**✔(代码就绪)**（原"[推断]新架构下是否保留待定"注记随施工翻转：已保留并全流程实现；**真账号实测待业主**，capabilities/DoD 口径同 ROADMAP B7 行）；defect-probe-map §七 增补 B7 五探针。
+
+**工法卡（单位层）**：
+- "代码就绪+真账号待业主"是合法交付态，但必须双面钉死：探针守代码面（登录流程/凭据源/窗超时/具名拒绝逐档断言），台账与清单标"实测待业主"——冒充实测与放弃实测都不可， THIRD 态如实记账。
+- 清单上的"[推断]待定"注记要随施工翻转：K3 行"[推断]新架构下是否保留待定"在 B7-5 落地后已无意义，注记翻转为"已保留并实现"——推断态的生命周期止于实证，过期不翻=清单自相矛盾。
+- 登录类流程的拒绝路径与成功路径同权：已登录短路、进行中具名拒绝、local 源 logout 拒绝原文照抄——原版拒绝文案也是契约的一部分。
