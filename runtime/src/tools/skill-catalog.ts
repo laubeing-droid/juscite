@@ -483,7 +483,7 @@ async function discoverSkills(config: ResolvedSkillConfig): Promise<{ skills: Sk
     // Same output set: the dedupe below is order-insensitive for the
     // native-vs-supplemental rule, and a same-source duplicate flags the
     // losing root regardless of which copy landed first.
-    const PARALLEL_LOADS = 16;
+    const PARALLEL_LOADS = 48;
     let cursor = 0;
     const loadWorker = async () => {
       for (;;) {

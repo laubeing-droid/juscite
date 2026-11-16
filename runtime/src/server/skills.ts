@@ -130,7 +130,13 @@ export async function skillsInstallFace(body: unknown, res: ServerResponse, tool
 }
 
 /** GET /v1/runtime/info capabilities.skills block (original
- * contracts/capabilities.js skillsCapabilityState + counters). */
+ * contracts/capabilities.js skillsCapabilityState + counters).
+ * Non-blocking by design (2026-11-17): the catalog load is kicked at module
+ * init below, and this face NEVER awaits it - the shell's runtime-ensure
+ * identity window on /v1/runtime/info is ~2s, and a cold first read that
+ * waits for the real-tree scan (~1.7s measured, more under a just-installed
+ * cold FS cache) made the watchdog kill freshly-started runtimes. Explicit
+ * surfaces (GET /v1/skills etc.) keep the awaited ensureLoaded. */
 export async function skillsCapabilityFace(): Promise<{
   status: 'available' | 'unavailable' | 'disabled';
   enabled: boolean;
@@ -142,7 +148,6 @@ export async function skillsCapabilityFace(): Promise<{
   if (skillsDisabledByConfig()) {
     return { status: 'disabled', enabled: false, available: false, reason: 'Skills are disabled by config', configuredRoots: 0, discoveredSkills: 0 };
   }
-  await sharedSkillCatalog().ensureLoaded();
   const diag = catalog();
   const configuredRoots = diag.roots.length;
   const discoveredSkills = diag.skills.length;
@@ -152,8 +157,14 @@ export async function skillsCapabilityFace(): Promise<{
   if (discoveredSkills > 0) {
     return { status: 'available', enabled: true, available: true, configuredRoots, discoveredSkills };
   }
-  return { status: 'unavailable', enabled: true, available: false, reason: 'no Skills discovered', configuredRoots, discoveredSkills };
+  return { status: 'unavailable', enabled: true, available: false, reason: 'skill catalog still loading', configuredRoots, discoveredSkills };
 }
+
+// Module-init prewarm (fire-and-forget): the capability face above reads the
+// shared catalog without awaiting, so the load must start as early as
+// possible - this module is imported by the HTTP server at construction,
+// before listen/ready, giving the scan a head start on the identity window.
+void sharedSkillCatalog().ensureLoaded().catch(() => {});
 
 /** D3 技能注入 diagnostics face for GET /v1/runtime/tools - the original
  * toolDiagnostics().skills block (runtime-factory.js: `skills:
