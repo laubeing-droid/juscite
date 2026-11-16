@@ -73,6 +73,11 @@ interface SearchSourceLike {
   rankReason?: string;
   snippet: string;
   content?: string;
+  /** C3 引用规范 (2026-11-17): the search face enriches hits with the
+   * quotable GB/T 7714 citation - the compacted tool output must carry it
+   * through, or the model has nothing to cite (V6 visual check). */
+  citation?: string;
+  gbt7714Citation?: string;
 }
 
 export function compactKnowledgeSearchToolOutput(input: {
@@ -94,6 +99,8 @@ export function compactKnowledgeSearchToolOutput(input: {
     ...(source.layer ? { layer: source.layer } : {}),
     ...(source.tags?.length ? { tags: compactStrings(source.tags, MAX_TAGS, TAG_CHARS) } : {}),
     ...(source.keywords?.length ? { keywords: compactStrings(source.keywords, MAX_TAGS, TAG_CHARS) } : {}),
+    ...(source.citation ? { citation: clip(source.citation, 240) } : {}),
+    ...(source.gbt7714Citation ? { gbt7714Citation: clip(source.gbt7714Citation, 240) } : {}),
     score: Number(source.score.toFixed(3)),
     ...(source.rankReason ? { rankReason: clip(source.rankReason, 220) } : {}),
     snippet: clip(source.snippet, KNOWLEDGE_SEARCH_SNIPPET_CHARS),

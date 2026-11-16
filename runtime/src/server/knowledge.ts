@@ -115,7 +115,28 @@ export async function searchKnowledgeFace(store: FileKnowledgeStore | undefined,
     includeContent: boolFromQuery(includeContentRaw, false),
     ...(layerRaw ? { layer: layerRaw as KnowledgeLayer } : {}),
   });
-  return { query: q, hits };
+  // C3 引用规范 (ROADMAP B5): search hits carry the same citation enrichment
+  // the agent-sources face applies - the in-conversation knowledge_search tool
+  // proxies this face, and its model-facing output must include the quotable
+  // GB/T 7714 citation (V6 2026-11-17: the tool returned raw sources without
+  // one, so the model had nothing to cite and the citation never rendered).
+  const pipeline = new KnowledgeRetrievalPipeline(target);
+  const sources = hits.map((hit) => {
+    const meta = pipeline.readMetadata(hit.path);
+    const citationFields = fieldsFromKnowledgeMeta(
+      hit.title,
+      hit.relativePath,
+      { source: meta.source, author: meta.author, category: meta.category, tags: meta.tags, confidence: meta.confidence },
+      hit.category,
+      hit.content,
+    );
+    return {
+      ...hit,
+      citation: formatGbt7714(citationFields),
+      gbt7714Citation: formatGbt7714(citationFields),
+    };
+  });
+  return { query: q, hits: sources };
 }
 
 export async function agentKnowledgeSourcesFace(store: FileKnowledgeStore | undefined, query: URLSearchParams): Promise<KnowledgeFaceResult> {
