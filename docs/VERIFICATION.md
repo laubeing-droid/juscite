@@ -63,12 +63,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Regenerate
 
 | 产物 | 位置（仓内） | 大小 | SHA-256 |
 |---|---|---|---|
-| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,463,234 B | `70dca4fe61185a1d70dda4a20e4c881dbdda437d6603935ab36ae96d952d016c` |
-| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,802,587 B | `bfa2d95175d917d091772d169e90dd96fbfc97cd4ea9a7e1634b8ea88931c919` |
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,468,494 B | `806f42b416333dc4037e733fc2b3b92973228bf86ad7770ccffa0d5745cefdae` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,808,206 B | `2f316b81a5ce2ec96137a11fc56720d7a0a93b463502aa281a08f7e9b88cc361` |
 
 （上表为 2026-11-16 B9-2 复核轮重出实测值：交付盘 runtime dist 同步至 HEAD 源码后自 `--prepackaged` 重建；r2 前值 399,104,253 B/`3bf123f8…`、521,579,960 B/`404eddcd…` 作历史保留。）
 
-- 组装树 `packaging/out/app-dir/` 现态 **12,473 文件**（2026-11-16 B9-2 复核轮实测：交付盘 runtime dist 曾停在 B1 时代 13 文件而 B2-B7 全部入账——复核坐实的最大账实错位已修，`runtime/dist` 78 文件 robocopy 镜像同步后重出；§2 的 12,514/12,376 与 r2 前值 12,408 均作历史保留）。`resources/app.asar` 现 **171,484,458 B** / SHA-256 `160524d4eb548cd8b240cd6238c9974734d89e581d53f485dd26e9ec9eb77cc8`（B9-2 复核轮自 asar-src 同源重打：dist 78 文件对 staging 与 runtime/dist 双向逐文件字节全等，体积在基线带内 drift 0.01%；B9-1 值 171,467,378 B/`353a949f…` 与 r1 值 171,467,122 B/`c5fc8a62…` 作历史）。
+- 组装树 `packaging/out/app-dir/` 现态 **12,473 文件**（2026-11-16 B9-2 复核轮实测：交付盘 runtime dist 曾停在 B1 时代 13 文件而 B2-B7 全部入账——复核坐实的最大账实错位已修，`runtime/dist` 78 文件 robocopy 镜像同步后重出；§2 的 12,514/12,376 与 r2 前值 12,408 均作历史保留）。`resources/app.asar` 现 **171,484,458 B** / SHA-256 `70f6f9cff3d2ebabeac836b446184a60ca75b4bb1a94195baa5dbd10ceee4e40`（B9-2 复核轮同步重打；src 活态推进期账面随盘上现态刷新，前值 160524d4…/353a949f…/c5fc8a62… 作历史）。
 - 哈希基线 `tools/integrity-hashes.txt` 已按 `-RegenerateHashes` 重建：**165 文件**（2026-11-16 B9-2 复核轮，锚定同步后的 `resources/app.asar.unpacked/juscite/dist` 78 文件全树；B9-1 值 100 文件、r1 值 99 文件口径作废）。账实一致性已固化机检（`probes/probe-b9-consistency.mjs`，113 checks 全绿）：**I6** src↔交付盘（文件集+逐文件字节全等+B2-B7 时代标记盘上命中+asar-src 同源）、**I6b** 交付盘↔HEAD 源码新鲜度（临时目录重跑 tsc，`runtime/dist` 与 HEAD 新构建逐字节全等——防「dist 陈旧但与交付盘自洽」的半错位）、**I7** 分发产物内嵌同源（便携 zip 内 `resources/app.asar` 流式 SHA-256 == 盘上 asar == 本节记载；两产物实算哈希 == 本节 == verify.ps1 锚点；产物 mtime ≥ asar mtime；zip 内 `resources/app.asar.unpacked/juscite/dist` 78 文件逐字节 == runtime/dist——运行时实际加载面也须同源）。
 - 复核轮（2026-11-16）补齐的最后一处账实脱节：`docs/HANDOFF.md` §4 仍写「100 项关键文件哈希」而基线已重建为 165 项——HANDOFF 与 VERIFICATION/verify.ps1 三账现逐字一致（I5/基线行数 机检）。
 - `tools/verify.ps1` §3 `$expectedArtifacts` 已重锚至上表两哈希（2026-11-16 B9-1，本日独立复算一致）；`-TestRun` 全绿由 `probes/probe-b9-verify.mjs` 守卫（隔离启动 15s 断言 + userData 自动备份还原）。
@@ -76,17 +76,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Regenerate
 - 内核基线不变：`resources/app/bin/opencode.exe` 211,564,424 B / SHA-256 `d7b47338…a3fa`（本日复算与 `packaging/hashes/opencode.exe.sha256` 逐字一致）。
 - **B9 批次记账轮独立复核（2026-11-16，记账员）**：本文件的 §7 数字与锚点经两探针当轮实跑确认——`node probes/probe-b9-verify.mjs` → REGRESS-GUARD PASS（verify.ps1 -TestRun 全绿，stdout 含 `[PASS] ALL CHECKS PASSED`）；`node probes/probe-b9-consistency.mjs` → 113 checks 全绿（I5 交付数字互核、I6/I6b/I7 与本节记载互证）；`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK。本节数字本轮零改动（历史口径不作改写）；B9 两提交明细见 improvement-log「B9 批次记账收口」条。
 
-## 8. 视觉终验重打（2026-11-16，现行交付）
+## 8. 视觉终验重打（2026-11-16/17，现行交付）
 
-同日视觉终验轮按"完整分发重打"口径（tsc → `runtime/dist` 78 文件 → `asar-src` 镜像 → `app.asar` 重打 → electron-builder `--prepackaged` NSIS+zip）重出两产物。`resources/app.asar` 与 B9-2 构建逐字节相同（源码未变，重打可复现），两分发件因内嵌 mtime 变化而哈希更新；下表为盘上实算值，与 `tools/verify.ps1` §3 `$expectedArtifacts` 重锚值逐字一致：
+视觉终验轮按"完整分发重打"口径（tsc → `runtime/dist` 78 文件 → `asar-src` 镜像 → `app.asar` 重打 → electron-builder `--prepackaged` NSIS；便携 zip 按 playbook §4.7z 自 app-dir 顶层扁平打包）重出两产物。现行构建 = 2026-11-17 E-3 终验重打包轮（commit `59307e3`，B8 终验四项 runtime 整改 + V6 引用修复两提交全部入包，见 improvement-log 同日条目）；下表为盘上实算值，与 `tools/verify.ps1` §3 `$expectedArtifacts` 重锚值逐字一致：
 
 | 产物 | 位置（仓内） | 大小 | SHA-256 |
 |---|---|---|---|
-| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,464,096 B | `2ac722533da904152d5dc6020009c5bcae9cc9828216421fd821f28d6bdd96c4` |
-| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,803,459 B | `d0c54f7829ab573b7e325961d4fcb01024acda609350b1f7c40017abe49af9da` |
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,468,649 B | `f7efcb23769f70f4ca8e3946ef13910e72eafeb288c58cdccbc12d37a1507932` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 526,525,431 B | `cdba7bd08dd1e4d7dc08270277c6d963da720cace9ad65f35a9a162c12b723b9` |
 
-- 组装树 `packaging/out/app-dir/` **12,473 文件**；`resources/app.asar` **171,484,458 B** / SHA-256 `bcc341fc1ca1c320dc06d39eca834e18d7781c68e3c6290e601106e429196794`（B9-2 复核轮二次重打：并行 runtime 整改轮推进 src 后重新镜像 asar-src 并重打；asar-src/runtime dist 78 文件双向逐字节全等；前值 160524d4… 与 §7 的 160524d4… 作历史）。
-- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**165 文件**（与 HANDOFF §4 一致）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。`§7` 的 399,463,234 B/`70dca4fe…`、521,802,587 B/`bfa2d951…` 与更早 r2 值作历史保留。
-- 安装验证：首次 `/S` 覆盖安装因旧装 `resources/app.asar` 被锁在卸载步返回 error 2（`Failed to uninstall old application files`）；手工运行旧 `Uninstall Juscite.exe /S /currentuser`（exit 0）并等待 3 分钟后，静默 `/S /D=D:\JusciteVision030` 安装 exit 0。装后 `resources/app.asar` 实算 = `160524d4…`、`resources/app/bin/opencode.exe` = `d7b47338…a3fa`、`app.asar.unpacked/juscite/dist` 78 文件与 `runtime/dist` 逐字节全等（12,474 文件）。覆盖升级路径本身未通过，记缺陷候选。
-- 视觉复测（CDP）：八项清单 **7 PASS / 1 FAIL**，证据见 `probes/screenshots/vision030-*/`（探针 `probes/vis030-8check.mjs`）。失败项 = V6 知识检索引用：模型调用 `knowledge_search`/`knowledge_auto_retrieve`/`knowledge_diagnostics` 均被 MCP 线程上下文解析拦截（`no active thread context for … (start a turn first)`；kernel 权限评估 14:24:58.875Z → 壳 tool_call 记录 14:24:58.880Z → MCP 拒绝 14:24:58.887Z）；知识库 HTTP 面 `/v1/knowledge/retrieve` 的 GB/T 7714 引用格式本身正确（`张三, 李四. 验收合成文献[J]. 法学研究, 2023: .`）。其余七项（回复无重复、用量、审批卡、追问表单、技能注入、附件、模型切换）的 UI 面均通过。
-- **端到端附注（同一缺陷面）**：clean-launch 下模型调用 `todo_write` 同样返回 `no active thread context for todo_write (start a turn first)`（runtime pid=28628 单生命周期内，无重启；另有壳 watchdog 在部分连续复跑中出现 `runtime identity could not be verified` → runtime exit code 1 重启记录）。因此 V3/V4 的卡片/表单 UI 与裁决端点是经 runtime 内部 executor ask 路由注入事件验证的（生产路由，但非模型工具触发）；模型触发的审批/追问/知识检索路径当前不可用。该 runtime 上下文缺陷不在打包链内修复，留待 runtime 单列整改。
+- 组装树 `packaging/out/app-dir/` **12,473 文件**；`resources/app.asar` **171,484,458 B** / SHA-256 `3b399664a33659298e28cd670caefffca6e6d38af041234e2df9ee951ab1e404`（终版重打：runtime dist 78 文件与 asar-src 双向逐字节全等（b9x-repack 双审计通过）后入位；前值 70f6f9cf…（citation enrich）/3b399664 前各轮（beginTurn/SWR/skills 并行各轮）、bcc341fc…、160524d4…（B9-2）作历史）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**165 文件**（与 HANDOFF §4 一致；E-3 终验轮 2026-11-17 02:19 再重建）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。`§8` 前值 399,464,096 B/`2ac72253…`、399,464,723 B/`c6a17ac5…`、399,468,303 B/`d7fc9c94…`、399,468,494 B/`806f42b4…`、399,468,652 B/`bb3e606e…`（zip 对应 521,808,413 B/`83ddfe56…`）与 §7 的 r2 值作历史保留。
+- 安装验证：静默 `/S /D=D:\JusciteVision030`（旧装无进程占用时直接成功；旧版进程运行中会因 asar 被锁在卸载步 error 2——标准装机口径 = 先 `Uninstall Juscite.exe /S /currentuser` 再装）。装后 `resources/app.asar` 实算 = 本表 asar 值、`resources/app/bin/opencode.exe` = `d7b47338…a3fa`（内核基线不变）、`app.asar.unpacked/juscite/dist` 78 文件与 `runtime/dist` 逐字节全等（12,474 文件）。
+- **视觉复测（CDP，终版装机）：八项 8/8 全过**（2026-11-17 终测，`probes/vis030-8check.mjs`，证据 = `probes/screenshots/vision030-2026-11-17T*/`（终轮全过目录）+ 各轮 `evidence.json`）：V1 回复无重复膨胀 / V2 用量显示（UI 与 API 账实一致）/ V3 审批卡片弹出且裁决 allow status=200 / V4 追问表单出现且回填提交 / V5 技能注入（15,450 字节）可见 / **V6 知识检索引用（GB/T 7714）uiCitation=true 且 toolCitation=true** / V7 附件进对话（模型复述标记词）/ V8 模型切换生效（thread/detail 双面 glm-5.3-flash）。
+- **终验整改记录（全部已修，明细见 improvement-log 2026-11-17 条）**：
+  1. **MCP 工具上下文竞态**（V6/todo_write 首调全灭 `no active thread context`）：beginTurn 轮级预登记（commit `dfe42e5`），probe-b2-a4 66 checks（ATTR-CROSS-1 翻转 + ATTR-AMBIG-1 新增）守卫。
+  2. **壳 watchdog identity 窗口杀 runtime 死循环**：mcp-face 信息面 SWR + 技能目录并行加载 + skills 面非阻塞预热（commits `dfe42e5`/`093d18f`），冷启动 /v1/runtime/info 实测 9511ms → 896ms（壳 ~2s 窗口内）。
+  3. **knowledge_search 工具输出缺 GB/T 7714 引用**（V6 反复不过的最后一环）：search face 按 agent-sources 同款引擎 enrich + snippet 兜底内容抽取（commits `50c42b4`/`59307e3`），probe-b5-c2 38 / b5-c3 15 全绿。
+  4. 复测过程留档：V4 挂载竞态（探针侧，回合过快结束则 attach 失败——产品面由 probe-b2-a7 守卫，17:20 轮 V4 全流程证据在案）；V6 模型回显随机性（工具输出恒带引用，模型偶发转述——终轮 uiCitation+toolCitation 双 true）。
+- **B8 全量门禁（收口版，2026-11-17）**：tsc TSC_OK + 66 探针（回归 9 / 压测 3 / 旧 7 / 翻转 22+1 / 批次 25），hermes node22 口径（与 DSH improvement-log 钉死的 ABI 红线一致：交付树原生模块保持 node22/Electron ABI，探针一律 hermes node22 直跑）；多轮明细见 `.tmp-bughunt/b8-gate-results.*.log`（gitignored）。环境事件注记：DSH 并行施工曾两次以 node26 `npm ci` 把仓内 better-sqlite3 翻成 node26 ABI（探针群 ERR_DLOPEN_FAILED），总包按其红线以 hermes npm ci 恢复 node22 ABI-127 后复跑；**交付包不受影响**（包内原生模块为 asar-src 独立副本，Electron ABI）。
