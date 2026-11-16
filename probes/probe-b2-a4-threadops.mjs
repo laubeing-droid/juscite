@@ -333,14 +333,18 @@ try {
       const F2_LEARNING = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback'];
       const C4_ATTACHMENTS = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'];
       const A8_DELEGATION = ['delegate_task'];
-      check('MCP-2', 'tools/list → A4 六工具 + A7 追问对 + B3 技能四工具 + B3-3 文书三工具 + B3-4 三工具 + C2 知识 14 + C1 记忆四 + F2 学习六 + C4 附件三 + A8 委派一在册',
+      // B7-5 K3 账号模式三命令（chatgpt 登录流程，111aeca；probe-b7-k3-auth.mjs
+      // 守卫）同 server 入册——B7-5 批漏更 census，2026-11-16 复核轮补账（同
+      // fix-queue 探针翻转纪律）。
+      const K3_CODEX_AUTH = ['codex_auth_login', 'codex_auth_logout', 'codex_auth_status'];
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识 14 + C1 记忆四 + F2 学习六 + C4 附件三 + A8 委派一 + K3 账号三在册',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
           && F2_LEARNING.every((n) => names.includes(n)) && C4_ATTACHMENTS.every((n) => names.includes(n))
-          && A8_DELEGATION.every((n) => names.includes(n))
+          && A8_DELEGATION.every((n) => names.includes(n)) && K3_CODEX_AUTH.every((n) => names.includes(n))
           && !names.includes('request_office_fallback')
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + F2_LEARNING.length + C4_ATTACHMENTS.length + A8_DELEGATION.length,
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + F2_LEARNING.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + K3_CODEX_AUTH.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

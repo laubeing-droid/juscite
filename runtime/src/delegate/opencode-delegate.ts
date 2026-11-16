@@ -385,18 +385,25 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       input.attachments,
     );
     // A3+K1 (ROADMAP B7): resolve THIS turn's kernel model reference once -
-    // selection token -> catalog entry; "auto" routes over the kernel-facing
-    // prompt (the original resolveTurnModel auto leg ran per turn inside the
-    // loop). Requires BOTH catalog and provider (provider.id = the
-    // opencode.json provider id); otherwise no model param rides and the
-    // kernel default (config.model) applies - pre-B7 wire, byte-identical.
+    // selection token -> catalog entry; "auto" routes over the USER's prompt.
+    // B7-1/A3+K1 (2026-11-16): the earlier revision routed over the augmented
+    // kernelPrompt - but the original baseline is the user text
+    // (agent-loop.js:1888-1893 latestRequest: turn?.prompt -> auto-model-router
+    // fallbackAutoRoute). Injection blocks (research advisory / skill
+    // instructions / memory / <attachment_context>) routinely push the length
+    // past the 800 threshold and carry strong keywords (implement/重构/
+    // 架构设计), so plain legal Q&A got lifted to pro (~3x cost) - exactly the
+    // over-routing autoModelHeuristic's comment guards against. Requires BOTH
+    // catalog and provider (provider.id = the opencode.json provider id);
+    // otherwise no model param rides and the kernel default (config.model)
+    // applies - pre-B7 wire, byte-identical.
     const turnModel: KernelModelRef | undefined =
       this.opts.modelCatalog && this.opts.provider
         ? {
             providerID: this.opts.provider.id,
             modelID:
               input.model?.trim().toLowerCase() === 'auto'
-                ? routeAutoModel(kernelPrompt, this.opts.modelCatalog)
+                ? routeAutoModel(input.prompt, this.opts.modelCatalog)
                 : resolveSelectionModel(input.model, this.opts.modelCatalog),
           }
         : undefined;

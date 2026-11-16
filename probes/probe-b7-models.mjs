@@ -301,6 +301,63 @@ try {
   check('B5', 'pre-B7 delegate（无目录/无 provider）→ prompt_async 不带 model 参数（线材逐字节等价，内核默认模型）',
     prompts[7]?.model === undefined, `model=${JSON.stringify(prompts[7]?.model)}`);
 
+  // B2b (B7-1/A3+K1 2026-11-16): the auto-route baseline is the USER's prompt,
+  // not the augmented kernelPrompt. A short plain legal Q&A whose kernel prompt
+  // gets inflated past 800 chars by an injection block carrying strong
+  // engineering keywords must STAY flash (original baseline: agent-loop.js
+  // :1888-1893 latestRequest = turn?.prompt; lifting it to pro is the exact
+  // over-routing autoModelHeuristic's comment guards against, ~3x cost).
+  {
+    const storeDir2 = mkd(join(tmpdir(), 'juscite-b7-b2b-'));
+    const store2 = openStore(storeDir2);
+    const bus2 = new EventBus(store2);
+    const prompts2 = [];
+    let handler2 = null;
+    const fakeClient2 = {
+      ensurePump: async () => {},
+      onEvent: (h) => { handler2 = h; return () => { handler2 = null; }; },
+      sessionCreate: async () => 'ses_b7b2b',
+      sessionPromptAsync: async (sessionId, text, tools, files, model) => { prompts2.push({ sessionId, text, tools, files, model }); },
+      sessionAbort: async () => {},
+      toolIds: async () => ['bash', 'edit'],
+      health: async () => ({ healthy: true }),
+      providers: async () => ({}),
+    };
+    const { EMPTY_RESOLUTION } = await imp('tools/skill-injection.js');
+    // injection block: >800 chars AND strong keywords (implement/重构/架构设计)
+    // - the exact shape the confirmed defect used to lift plain Q&A to pro
+    const heavy = `Active Skill: code-helper (code-helper)\nPlease implement the refactoring of the whole architecture design. ${'本轮指令附带长上下文说明，用于撑过长度阈值。'.repeat(40)}`;
+    const skills2 = {
+      ready: async () => {},
+      // trigger hit simulated on the plain prompt itself (real pattern face)
+      resolveTurn: ({ prompt }) => String(prompt).includes('劳务合同')
+        ? { ...EMPTY_RESOLUTION, activeSkillIds: ['code-helper'], instructions: [heavy], injectionText: heavy }
+        : { ...EMPTY_RESOLUTION },
+    };
+    const delegate2 = new OpenCodeDelegate(
+      sidecar,
+      fakeClient2,
+      { provider: { id: PROVIDER_ID, model: DEFAULT_FLASH }, modelCatalog: { primary: DEFAULT_FLASH, pro: DEFAULT_PRO, flash: DEFAULT_FLASH, entries: [DEFAULT_FLASH, DEFAULT_PRO] }, skills: skills2 },
+      store2,
+    );
+    const turns2 = new TurnManager(store2, bus2, delegate2);
+    const thB = store2.createThread({ id: 'th_b7_b2b', title: 't', status: 'idle', mode: 'agent' });
+    turns2.startTurn(thB.id, { prompt: '这份劳务合同有没有风险', model: 'auto' });
+    const t0b = Date.now();
+    while (prompts2.length < 1 && Date.now() - t0b < 4000) await sleep(20);
+    handler2?.({ type: 'message.updated', properties: { info: { role: 'assistant', id: 'm_b2b', finish: 'stop', providerID: PROVIDER_ID, modelID: 'kernel-echo' } } });
+    handler2?.({ type: 'session.idle', properties: { sessionID: 'ses_b7b2b' } });
+    await sleep(150);
+    const sent = prompts2[0]?.text ?? '';
+    check('B2b', 'auto 基准=用户原文（B7-1 修复）：短普通咨询的内核 prompt 被注入块抬到 >800 字且含强关键词，路由仍 flash（不抬 pro）',
+      prompts2[0]?.model?.modelID === DEFAULT_FLASH
+        && [...sent].length > 800
+        && sent.includes('implement') && sent.includes('Active Skill:')
+        && sent.startsWith('这份劳务合同有没有风险'),
+      `model=${JSON.stringify(prompts2[0]?.model)} sentLen=${[...sent].length} hasHeavy=${sent.includes('implement')}`);
+    try { rm(storeDir2, { recursive: true, force: true }); } catch { /* disposable */ }
+  }
+
   // 收敛断言：全部业务 turn 终态 completed（假内核事件链健康）
   const statuses = [
     ...['th_b7_pro', 'th_b7_auto', 'th_b7_row', 'th_b7_rowauto', 'th_b7_steer'].map((id) => store.listTurnsOfThread(id)),
