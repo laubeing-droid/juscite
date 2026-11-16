@@ -12,13 +12,13 @@
 |---|---|---|---|
 | A1 | 对话主链路 | 新建会话→发消息→流式回复→end_turn；多轮上下文连续 | ◉ |
 | A2 | 思考链 | assistant_reasoning_delta 流式展示 | ◉ |
-| A3 | 模型选择 | 设置页选模型；/model 命令切 [auto\|pro\|flash]；模型信息回显（/v1/runtime/info） | ◉ |
+| A3 | 模型选择 | 设置页选模型；/model 命令切 [auto\|pro\|flash]；模型信息回显（/v1/runtime/info）。**B7-1 施工完成（2026-11-16，`00ab71c`）**：多 provider 配置+/model 映射+回显一致（FIX-15 两面一致守卫延续）；probe-b7-models 20 checks 记账轮复核绿 | ✔ |
 | A4 | 会话管理 | 列表/改名/删除/分叉（fork）/goal/todos/compact 压缩/会话恢复 resume-thread | ✔（五端点 2026-11-15 B2-1 `0406e9c`：thread-ops.ts + goal/todo/create_plan 三工具入 MCP 面；probe-b2-a4-threadops 65 checks 记账轮复核绿） |
 | A5 | 中断/转向 | interrupt（含 discard）→turn_aborted；steer→turn_steered 下一循环生效 | ◉ |
 | A6 | 审批流 | approval_requested 事件→壳审批卡片→POST /v1/approvals/{id} 裁决→tool_result(approved)。**具名降级（2026-11-15）：映射降级：白名单模式**——1.19.5 无稳定交互式 permission（原产品 arch03 §1.5 同样不监听 permission 事件）；已施工：每请求 tool.ids() 枚举全关+法律白名单正则放行（pkulaw-/yuandian/qcc-legal-）+ opencode.json 静态拒 bash/edit/write/apply_patch。**2026-11-15 B2-2 `714b71f` 升级完整版**：approval-gate.ts delegate 层拦截→卡片→裁决→放行/拒绝续跑，/v1/approvals/{id} 501 stub 摘除（probe-approvals 改版真裁决面）；probe-b2-a6-approval 46 checks 记账轮复核绿 | ✔（白名单映射降级仍为底层防线，历史注记保留） |
 | A7 | 用户输入追问 | user_input_requested/questions[]→壳表单→POST /v1/user-inputs/{id}。**具名后置（决策 #9）：不进本次构建**，端点 501 具名 stub。**2026-11-15 B2-3 `544ebe4` 后置解除**：user-input-gate.ts questions[]→表单→回填→继续全链，501 stub 摘除（probe-approvals 增 user-inputs 真面）；probe-b2-a7-questions 40 checks 记账轮复核绿 | ✔（历史后置注记保留） |
-| A8 | 子代理委派 | delegation 工具→child 事件（childThread/childTurn）→子会话可见 | ◉ |
-| A9 | 计划模式 | plan mode、create_plan 工具、guiPlan、.juscitesdd/plan 持久化 | ◉ |
+| A8 | 子代理委派 | delegation 工具→child 事件（childThread/childTurn）→子会话可见。**B7-2 施工完成（2026-11-16，`cefb918`）**：probe-b7-delegation 27 checks（A/B/C/D/E 五档同型纪律）记账轮复核绿 | ✔ |
+| A9 | 计划模式 | plan mode、create_plan 工具、guiPlan、.juscitesdd/plan 持久化。**B7-3 施工完成（2026-11-16，`a909943`）**：probe-b7-plan 33 checks 记账轮复核绿 | ✔ |
 | A10 | 用量统计 | usage 事件累计；/v1/usage 查询（token/成本/缓存命中）。**2026-11-15 已施工最小实现**：每轮 usage 事件（message.info tokens/cost 映射，SPEC §11）+ /v1/usage 聚合查询（按线程/总计） | ◆ |
 | A11 | 事件流重放 | 断线后 since_seq/Last-Event-ID 重放不丢事件；15s heartbeat；壳侧批量合并 delta 正常 | ◆ |
 | A12 | 崩溃恢复 | runtime 重启后遗留 running turn 收敛 aborted；会话历史完整可读 | ◆ |
@@ -30,7 +30,7 @@
 | B1 | 内置工具 18 个 | 7 通用（read/bash/edit/write/grep/find/ls，内核自执行）+ **11 个法律特有（权威清单，审计 named-caliber-1.md §B1 口径，总包代裁 2026-11-15——『第12个』无档案可证，正本=`runtime/src/server/tool-allowlist.ts:41-53` LEGAL_TOOL_NAMES）**：data_compliance / search_skills / load_skill / refresh_skills / install_skill / document_skill_execute / request_document_preferences / resolve_legal_document_template / request_office_fallback / fact_verification_finalize / compress_context。**具名后置（2026-11-15）已解除——B3 批次施工完成（2026-11-16，`9354e0a`..`0db06dd`）**：11 工具 MCP local server 真实现+具名放行表（EXACT-NAME，前缀正则弃用——一个都没匹配上真实工具名的教训在 audit §B1）；记账轮 probe-b3-mcp/skills/doc/compliance 四探针（18/21/31/35 checks）全绿 | ✔ |
 | B2 | 工具审批门 | policy 门（auto/never/...）+ PreToolUse/PostToolUse hooks 语义保留 | ◉ |
 | B3 | GUI 本地工具 | goal/todo/create_plan 工具 | ◉ |
-| B4 | 工具目录变更 | tool_catalog_changed 事件、toolCatalogFingerprint | ◆ |
+| B4 | 工具目录变更 | tool_catalog_changed 事件、toolCatalogFingerprint。**B7-4 施工完成（2026-11-16，`b068c42`）**：probe-b7-catalog 18 checks 记账轮复核绿 | ✔ |
 | B5 | MCP 工具 | runtime 侧 MCP providers 注册（250ms 异步）；pkulaw 法律调研 prompt 联动（命中同步等待 30s）。**具名后置（2026-11-15）已解除——B3-5 施工完成（2026-11-16，`0db06dd`）**：官方 @modelcontextprotocol/sdk 三 transport（stdio/sse/streamable-http）+ 250ms 异步注册（unref 不阻塞）+ pkulaw 兜底鉴权（9 endpoint 白名单，token 不进诊断/输出）+ BM25 检索（auto 阈值 24/topK 5-10/minScore 0.15）；外部源工具名 catalog 结算时具名注册（EXTERNAL_TOOL_NAMES，永不猜测）；probe-b3-pkulaw 44 checks 记账轮全绿。**仍后置**：officecli 直连注入（§11 继承项，B3 未动，grep 零引用如实） | ✔（officecli 子项仍 ◉） |
 | B6 | 工具结果流式 | onUpdate → tool_result 部分输出。**B6-2 施工完成（2026-11-16，`564f0b2`）**：tool-stream.ts 累积快照+partial:true+工具侧 ≥100ms 节流（原版语义锚点只读取证），载体 data_compliance 终态形状不回归；probe-b6-stream 18 checks 记账轮复核绿 | ✔ |
 
@@ -110,9 +110,9 @@
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| K1 | 上游模型列表 | upstream:models/for-endpoint、providers:live | ◉ |
+| K1 | 上游模型列表 | upstream:models/for-endpoint、providers:live。**B7-1 施工完成（2026-11-16，`00ab71c`，与 A3 同批）**：probe-b7-models 20 checks 记账轮复核绿 | ✔ |
 | K2 | 模型凭据 | JUSCITE_API_KEY、DEEPSEEK_API_KEY、KIMI_API_KEY、deepseek:config 读写 | ◆ |
-| K3 | Codex 账号模式 | codex:auth-login → auth_mode=chatgpt（[推断]新架构下是否保留待定：opencode 侧走自己的 provider 配置） | ◉ |
+| K3 | Codex 账号模式 | codex:auth-login → auth_mode=chatgpt。**B7-5 施工完成（2026-11-16，`111aeca`）——代码就绪 ✔，真账号实测待业主**：原"[推断]新架构下是否保留待定"注记随施工翻转（已保留并全流程实现）；auth/codex-account.ts(504)+codex-rpc.ts(283)，CodexAuthManager 原版锚点改写（status 两级凭据源+配额窗/login chatgpt 5 分钟窗+已登录短路+进行中具名拒绝/logout local 源拒绝原文照抄）；bug-hunt-report §四 K3 缺口（--auth-mode 无登录流程）翻转；probe-b7-k3-auth 33 checks 记账轮复核绿（代码面守卫，真实 chatgpt 登录不在此列） | ✔（代码就绪；真账号实测待业主） |
 
 ## L. 运维（[壳]）
 
