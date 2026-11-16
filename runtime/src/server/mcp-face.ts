@@ -131,8 +131,10 @@ export class McpFaceMonitor {
    * 5-15s to accept the first tool.ids() probe; the face must never hold the
    * HTTP response that long (live evidence: the shell's runtime-ensure
    * identity window on /v1/runtime/info is ~2s - a cold enumeration past it
-   * made the watchdog kill every freshly-started runtime, 2026-11-16). */
-  private static readonly FACE_ENUMERATE_BUDGET_MS = 1_200;
+   * made the watchdog kill every freshly-started runtime, 2026-11-16).
+   * 800ms keeps the whole cold info response (parallelized skill face + this
+   * race + local faces) safely inside the window. */
+  private static readonly FACE_ENUMERATE_BUDGET_MS = 800;
 
   /**
    * Face source for /v1/runtime/info: fresh cache is served as-is; a stale or

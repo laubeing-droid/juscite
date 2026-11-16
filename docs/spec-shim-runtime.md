@@ -61,6 +61,8 @@
 
 /data-compliance/*（合规任务：映射 opencode 生态前的 stub）、/v1/threads/{id}/review。
 
+**2026-11-16 B9 勘误入档**：data-compliance 九端点族已随 B3-4 `0ce3364` 转真（I1 路由族，probe-b3-tools-compliance 35 checks 守卫），上行对 data-compliance 的 stub 口径作废。现行具名 501 stub 面 = probe-deferred-stubs 清单：`GET /v1/attachments`（列表面，原契约所无）、`/v1/knowledge/<未知action>`、`POST /v1/model/generate`、`GET|POST /v1/threads/{id}/review`。
+
 **错误体统一**：`{"code":"<稳定码>","message":"...","details"?}`；稳定码 17 个
 （validation_error/unauthorized/forbidden/not_found/conflict/rate_limited/turn_in_progress/
 turn_not_running/approval_not_pending/capability_unavailable/provider_unavailable/
@@ -72,7 +74,7 @@ not_implemented/aborted）。
 - 格式：`id: <seq>\nevent: <kind>\ndata: <JSON>\n\n`；**per-thread 单调 seq（从 1 起）**
 - 断线重放：`?since_seq=N` 优先，`Last-Event-ID` 头兜底——重放 store 中 seq>N 的事件后接 live 流
 - heartbeat：每 15s 一帧（kind `heartbeat`；占一个 seq——原版 routes/events.js 即用 allocateSeq，勘误 2026-11-15，事实标准=原版实现）
-- 事件基座：`{seq, timestamp, threadId, turnId?, itemId?}`（child 字段暂不实现，具名记录）
+- 事件基座：`{seq, timestamp, threadId, turnId?, itemId?}`（child 字段暂不实现，具名记录——**2026-11-16 B9 勘误入档：child 通道已随 B7-2 `cefb918` 实现**，delegation/delegation-runtime.ts childThreadId/childTurnId + 事件 meta.child，probe-b7-delegation 33 checks 守卫，"暂不实现"注记作废）
 - kind 集合（P0 必须发出）：`turn_started / turn_completed / turn_failed / turn_aborted / turn_steered / item_created / item_updated / item_completed / assistant_text_delta / assistant_reasoning_delta / tool_call_started / tool_call_finished / approval_requested / approval_resolved / usage / error / heartbeat`
 - P1：`user_input_requested/resolved、tool_call_ready、compaction_*、goal_*/todos_*、thread_created/updated、tool_catalog_changed、tool_storm_suppressed、pipeline_stage`（**2026-11-15 B2 注记：全族在位**——此前缺失四件 pipeline_stage/tool_call_ready/tool_result_upload_wait/tool_storm_suppressed 由 B2-4 `b99b4a1` 补齐，其余随 A4/A6/A7 同批施工；守卫=probe-b2-p1-events 17 checks 记账轮复核绿）
 - item 结构（10 种 discriminated union）：user_message / assistant_text / assistant_reasoning / tool_call{toolKind} / tool_result{output,isError} / approval / user_input / compaction / review / error
@@ -101,7 +103,7 @@ not_implemented/aborted）。
 | message.part.updated{type:tool,state:completed} | tool_result item + tool_call_finished |
 | message.part.updated{type:tool,StructuredOutput,completed} | （结构化输出，P2） |
 | permission 请求（若 1.19.5 交互式启用） | approval_requested → POST /v1/approvals/{id} → SDK permission 应答（默认路径：config 白名单免审批，见 §6） |
-| tool 白名单 | 每请求 restrictedTools：tool.ids() 枚举全关 + 放行 legalwork 白名单（经 MCP 暴露的工具名前缀） |
+| tool 白名单 | 每请求 restrictedTools：tool.ids() 枚举全关 + 放行 legalwork 白名单（经 MCP 暴露的工具名前缀——**2026-11-16 B9 勘误入档：B3-1 `9354e0a` 起 = 具名精确表 EXACT-NAME**（`runtime/src/server/tool-allowlist.ts` LEGAL_TOOL_NAMES 11 名），"工具名前缀"口径作废（前缀正则在具名系统必 miss，audit §B1）；外部源名走 EXTERNAL_TOOL_NAMES catalog 结算动态注册，永不猜测） |
 
 **sidecar 管理**：`opencode serve --hostname 127.0.0.1 --port <allocate>` + env `OPENCODE_SERVER_PASSWORD`(random 16B base64url) + XDG 四目录 → `<dataDir>/opencode-runtime/{config,data,cache,state}` + `OPENCODE_CONFIG=<dataDir>/opencode/opencode.json`；Basic 用户名固定 `opencode`；就绪探测 GET /global/health → 回退 /config/providers；exit → 置 unhealthy + 尾部日志脱敏；凭证轮换 lease 化重启。
 **provider 配置**：`@ai-sdk/openai-compatible` + `headerTimeout:false` + `chunkTimeout:false` + models.limit{context,output}（1.18.31 300s 定时器问题，1.19.5 待实测复核）。
@@ -110,6 +112,7 @@ not_implemented/aborted）。
 
 - opencode config `permission` 配置策略化：A6 验收要求"审批卡片出现→裁决→继续"→ **1.19.5 若支持交互 permission 则走 §5 映射；若不支持/不稳，则 config 侧 `tools` 白名单 + 无交互放行，并在 feature-checklist A6 记"映射降级：白名单模式"（具名，不静默）**
 - 危险工具（bash/edit/write）默认白名单外，触发 approval_requested 的路径必须在探针里验证
+- **2026-11-16 B9 注记（B2-2 `714b71f` 落位后补，audit §A6 架构钉点的施工答案）**：审批拦截落位 = runtime 侧 `approval-gate.ts`——in-memory gate 挂起（kernel permission 与 juscite MCP 工具执行器两入口），`POST /v1/approvals/{id}` 404/409/400 语义照原版；TTL（JUSCITE_APPROVAL_TIMEOUT_MS 默认 120s）与 turn 终态双路径过期 fail-closed；denied/expired 落 kind:'approval' item + approval_resolved 事件供 SSE 重放；白名单模式保留为"未配置审批时"兜底（feature-checklist A6 注记口径）；守卫=probe-b2-a6-approval
 
 ## 7. 存储设计（SQLite，全新 schema；%APPDATA% 旧数据不迁移不读取）
 
@@ -130,6 +133,7 @@ memories(id TEXT PK, scope TEXT, category TEXT, payload TEXT, created_at INTEGER
 
 - SSE 重放直接查 events；线程详情轮询字段从 turns/items 取
 - JSONL 兼容层不做（旧数据不迁移已拍板）；存储层接口化（store/），便于换实现
+- **具名扩展（评审#5 起，2026-11-16 B9 注记）**：threads 实表多一列 `opencode_session TEXT`（thread→opencode session 复用，A1 多轮上下文；store/db.ts 建表含列 + ALTER 兼容旧库）——上 SQL 为 v1 schema 原文，实表以 store/db.ts 为准
 
 ## 8. 工具 MCP 暴露（tools/ 模块）
 
@@ -139,6 +143,8 @@ memories(id TEXT PK, scope TEXT, category TEXT, payload TEXT, created_at INTEGER
 - skills：SKILL.md 目录（resources-extras/skills）→ 技能清单 API（/v1/skills）+ 注入 opencode（agent prompt 或 MCP 工具 load_skill，实现时具名选择）
 
 ## 9. 探针映射（probes/ ↔ feature-checklist.md）
+
+> **2026-11-16 B9 注记**：下表为 0.2.0 期首批探针口径；权威探针映射正本 = `docs/defect-probe-map.md`（深挖 36 探针 + B2..B9 批次探针族、翻转状态与覆盖关系）。probe-shell / probe-im / probe-package 三件仍属打包期后置（具名记录在 improvement-log）；B3 起的 MCP 工具面探针（probe-b3-*）承接 probe-tools-mcp 职能。
 
 | 探针 | 验收 |
 |---|---|
@@ -177,6 +183,8 @@ search_skills 1.7MB 灌爆上下文）——新 runtime 必须内建以下护栏
 | 危险路径防护 | 附件/知识库/合规任务的路径逃逸校验（原产品 v0.2.5 踩过） | store/与端点实现 |
 
 **2026-11-15 B2-5 盘点注记（记账轮）**：上表七项全实现且逐项**真触发实测**（probe-b2-guardrails11.mjs S1-S7，20 checks 复核绿）——①截断=output-guard.ts 双面收口；②限流=retrieval-limit.ts 模块就位（载体 C 类端点现 501，端点实装时强制接入）；③静默收尾加 env 旋钮 JUSCITE_TURN_SILENCE_MS（默认 150s 不变，400ms 档真触发+150s 真值 150,810ms 复验）；④硬上限/熔断既有+400ms 档复测；⑤usage 必发=FIX-11 口径复测；⑥结构层+提示词层 AGENTS.md 落盘（内核采信未 in-vivo 取证，与 EV-02 同类口径如实标注）；⑦=path-guard.ts 共享守卫+C 类端点 501 fail-closed。逐项证据明细见 improvement-log「B2 · SPEC §11 七项护栏逐项盘点与补齐」条。
+
+**2026-11-16 B9 注记**：②限流器已随 B5-1 `67c5090` 真接线（mcp-server 检索源经 limitRetrievalInjection 预算 2000，probe-b5-c2-knowledge 断言在位）——上注"载体 C 类端点现 501、待接入"口径作废；⑥内核采信 in-vivo 取证仍挂账（EV-02 口径不变）。
 
 继承项（非护栏，属功能保留）：officecli MCP server 直连注入（opencode.json mcp 段挂
 vendor/officecli 二进制 `mcp` 子命令，arch01 §7——office 文档能力零改写接入 opencode）、
