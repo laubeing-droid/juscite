@@ -1,0 +1,842 @@
+{
+ "name": "juscite-shipped-snapshot",
+ "version": "0.0.0-synthetic",
+ "lockfileVersion": 3,
+ "requires": true,
+ "packages": {
+  "": {
+   "name": "juscite-shipped-snapshot",
+   "version": "0.0.0-synthetic",
+   "dependencies": {
+    "@hono/node-server": "*",
+    "@jridgewell/sourcemap-codec": "*",
+    "@modelcontextprotocol/sdk": "*",
+    "@napi-rs/canvas": "*",
+    "@napi-rs/canvas-win32-x64-msvc": "*",
+    "@officecli/officecli": "*",
+    "@oozcitak/dom": "*",
+    "@oozcitak/infra": "*",
+    "@oozcitak/util": "*",
+    "@opencode-ai/sdk": "*",
+    "@oxc-project/types": "*",
+    "@standard-schema/spec": "*",
+    "@types/unist": "*",
+    "@xmldom/xmldom": "*",
+    "accepts": "*",
+    "adler-32": "*",
+    "ajv": "*",
+    "ajv-formats": "*",
+    "argparse": "*",
+    "assertion-error": "*",
+    "axios": "*",
+    "base64-js": "*",
+    "bindings": "*",
+    "bl": "*",
+    "bluebird": "*",
+    "body-parser": "*",
+    "buffer": "*",
+    "bytes": "*",
+    "call-bind-apply-helpers": "*",
+    "call-bound": "*",
+    "cfb": "*",
+    "chai": "*",
+    "chownr": "*",
+    "codepage": "*",
+    "commander": "*",
+    "content-disposition": "*",
+    "content-type": "*",
+    "convert-source-map": "*",
+    "cookie": "*",
+    "cookie-signature": "*",
+    "core-util-is": "*",
+    "cors": "*",
+    "cose-base": "*",
+    "crc-32": "*",
+    "cross-spawn": "*",
+    "d3-array": "*",
+    "d3-path": "*",
+    "d3-shape": "*",
+    "debug": "*",
+    "decompress-response": "*",
+    "deep-extend": "*",
+    "depd": "*",
+    "detect-libc": "*",
+    "diff": "*",
+    "dingbat-to-unicode": "*",
+    "domelementtype": "*",
+    "duck": "*",
+    "dunder-proto": "*",
+    "ee-first": "*",
+    "encodeurl": "*",
+    "end-of-stream": "*",
+    "entities": "*",
+    "es-define-property": "*",
+    "es-errors": "*",
+    "es-module-lexer": "*",
+    "es-object-atoms": "*",
+    "escape-html": "*",
+    "estree-walker": "*",
+    "etag": "*",
+    "eventsource": "*",
+    "eventsource-parser": "*",
+    "expand-template": "*",
+    "expect-type": "*",
+    "express": "*",
+    "express-rate-limit": "*",
+    "fast-deep-equal": "*",
+    "fast-uri": "*",
+    "fdir": "*",
+    "file-uri-to-path": "*",
+    "finalhandler": "*",
+    "forwarded": "*",
+    "frac": "*",
+    "fresh": "*",
+    "fs-constants": "*",
+    "fs-extra": "*",
+    "function-bind": "*",
+    "get-intrinsic": "*",
+    "get-proto": "*",
+    "github-from-package": "*",
+    "gopd": "*",
+    "has-symbols": "*",
+    "hasown": "*",
+    "hono": "*",
+    "http-errors": "*",
+    "iconv-lite": "*",
+    "ieee754": "*",
+    "immediate": "*",
+    "inherits": "*",
+    "ini": "*",
+    "internmap": "*",
+    "ip-address": "*",
+    "ipaddr.js": "*",
+    "is-promise": "*",
+    "isarray": "*",
+    "isexe": "*",
+    "jose": "*",
+    "json-schema-traverse": "*",
+    "json-schema-typed": "*",
+    "jsonfile": "*",
+    "jszip": "*",
+    "layout-base": "*",
+    "lie": "*",
+    "lop": "*",
+    "magic-string": "*",
+    "mammoth": "*",
+    "marked": "*",
+    "math-intrinsics": "*",
+    "media-typer": "*",
+    "merge-descriptors": "*",
+    "mime-db": "*",
+    "mime-types": "*",
+    "mimic-response": "*",
+    "minimist": "*",
+    "mkdirp-classic": "*",
+    "ms": "*",
+    "nanoid": "*",
+    "napi-build-utils": "*",
+    "negotiator": "*",
+    "node-abi": "*",
+    "object-assign": "*",
+    "object-inspect": "*",
+    "obug": "*",
+    "on-finished": "*",
+    "once": "*",
+    "option": "*",
+    "pako": "*",
+    "parseurl": "*",
+    "path-is-absolute": "*",
+    "path-key": "*",
+    "path-to-regexp": "*",
+    "pathe": "*",
+    "pdf-parse": "*",
+    "pdfjs-dist": "*",
+    "picocolors": "*",
+    "picomatch": "*",
+    "pkce-challenge": "*",
+    "postcss": "*",
+    "prebuild-install": "*",
+    "process-nextick-args": "*",
+    "proxy-addr": "*",
+    "proxy-from-env": "*",
+    "pump": "*",
+    "qs": "*",
+    "range-parser": "*",
+    "raw-body": "*",
+    "rc": "*",
+    "readable-stream": "*",
+    "require-from-string": "*",
+    "router": "*",
+    "safe-buffer": "*",
+    "safer-buffer": "*",
+    "semver": "*",
+    "send": "*",
+    "serve-static": "*",
+    "setimmediate": "*",
+    "setprototypeof": "*",
+    "shebang-command": "*",
+    "shebang-regex": "*",
+    "side-channel": "*",
+    "side-channel-list": "*",
+    "side-channel-map": "*",
+    "side-channel-weakmap": "*",
+    "siginfo": "*",
+    "simple-concat": "*",
+    "simple-get": "*",
+    "source-map-js": "*",
+    "sprintf-js": "*",
+    "ssf": "*",
+    "stackback": "*",
+    "statuses": "*",
+    "std-env": "*",
+    "string_decoder": "*",
+    "strip-json-comments": "*",
+    "tar-fs": "*",
+    "tar-stream": "*",
+    "tinybench": "*",
+    "tinyexec": "*",
+    "tinyglobby": "*",
+    "tinyrainbow": "*",
+    "toidentifier": "*",
+    "tunnel-agent": "*",
+    "type-is": "*",
+    "underscore": "*",
+    "undici-types": "*",
+    "universalify": "*",
+    "unpipe": "*",
+    "util-deprecate": "*",
+    "vary": "*",
+    "which": "*",
+    "why-is-node-running": "*",
+    "wmf": "*",
+    "word": "*",
+    "wrappy": "*",
+    "xlsx": "*",
+    "xmlbuilder": "*",
+    "zod": "*",
+    "zod-to-json-schema": "*"
+   }
+  },
+  "node_modules/@hono/node-server": {
+   "version": "1.19.14"
+  },
+  "node_modules/@jridgewell/sourcemap-codec": {
+   "version": "1.5.5"
+  },
+  "node_modules/@modelcontextprotocol/sdk": {
+   "version": "1.29.0"
+  },
+  "node_modules/@napi-rs/canvas": {
+   "version": "0.1.80"
+  },
+  "node_modules/@napi-rs/canvas-win32-x64-msvc": {
+   "version": "0.1.80"
+  },
+  "node_modules/@officecli/officecli": {
+   "version": "1.0.143"
+  },
+  "node_modules/@oozcitak/dom": {
+   "version": "1.15.5"
+  },
+  "node_modules/@oozcitak/infra": {
+   "version": "1.0.3"
+  },
+  "node_modules/@oozcitak/util": {
+   "version": "8.3.3"
+  },
+  "node_modules/@opencode-ai/sdk": {
+   "version": "1.19.5"
+  },
+  "node_modules/@oxc-project/types": {
+   "version": "0.133.0"
+  },
+  "node_modules/@standard-schema/spec": {
+   "version": "1.1.0"
+  },
+  "node_modules/@types/unist": {
+   "version": "2.0.11"
+  },
+  "node_modules/@xmldom/xmldom": {
+   "version": "0.8.13"
+  },
+  "node_modules/accepts": {
+   "version": "2.0.0"
+  },
+  "node_modules/adler-32": {
+   "version": "1.3.1"
+  },
+  "node_modules/ajv": {
+   "version": "8.20.0"
+  },
+  "node_modules/ajv-formats": {
+   "version": "3.0.1"
+  },
+  "node_modules/argparse": {
+   "version": "1.0.10"
+  },
+  "node_modules/assertion-error": {
+   "version": "2.0.1"
+  },
+  "node_modules/axios": {
+   "version": "1.16.1"
+  },
+  "node_modules/base64-js": {
+   "version": "1.5.1"
+  },
+  "node_modules/bindings": {
+   "version": "1.5.0"
+  },
+  "node_modules/bl": {
+   "version": "4.1.0"
+  },
+  "node_modules/bluebird": {
+   "version": "3.4.7"
+  },
+  "node_modules/body-parser": {
+   "version": "2.2.2"
+  },
+  "node_modules/buffer": {
+   "version": "5.7.1"
+  },
+  "node_modules/bytes": {
+   "version": "3.1.2"
+  },
+  "node_modules/call-bind-apply-helpers": {
+   "version": "1.0.2"
+  },
+  "node_modules/call-bound": {
+   "version": "1.0.4"
+  },
+  "node_modules/cfb": {
+   "version": "1.2.2"
+  },
+  "node_modules/chai": {
+   "version": "6.2.2"
+  },
+  "node_modules/chownr": {
+   "version": "1.1.4"
+  },
+  "node_modules/codepage": {
+   "version": "1.15.0"
+  },
+  "node_modules/commander": {
+   "version": "8.3.0"
+  },
+  "node_modules/content-disposition": {
+   "version": "1.1.0"
+  },
+  "node_modules/content-type": {
+   "version": "2.0.0"
+  },
+  "node_modules/convert-source-map": {
+   "version": "2.0.0"
+  },
+  "node_modules/cookie": {
+   "version": "0.7.2"
+  },
+  "node_modules/cookie-signature": {
+   "version": "1.2.2"
+  },
+  "node_modules/core-util-is": {
+   "version": "1.0.3"
+  },
+  "node_modules/cors": {
+   "version": "2.8.6"
+  },
+  "node_modules/cose-base": {
+   "version": "2.2.0"
+  },
+  "node_modules/crc-32": {
+   "version": "1.2.2"
+  },
+  "node_modules/cross-spawn": {
+   "version": "7.0.6"
+  },
+  "node_modules/d3-array": {
+   "version": "2.12.1"
+  },
+  "node_modules/d3-path": {
+   "version": "1.0.9"
+  },
+  "node_modules/d3-shape": {
+   "version": "3.2.0"
+  },
+  "node_modules/debug": {
+   "version": "4.4.3"
+  },
+  "node_modules/decompress-response": {
+   "version": "6.0.0"
+  },
+  "node_modules/deep-extend": {
+   "version": "0.6.0"
+  },
+  "node_modules/depd": {
+   "version": "2.0.0"
+  },
+  "node_modules/detect-libc": {
+   "version": "2.1.2"
+  },
+  "node_modules/diff": {
+   "version": "8.0.4"
+  },
+  "node_modules/dingbat-to-unicode": {
+   "version": "1.0.1"
+  },
+  "node_modules/domelementtype": {
+   "version": "2.3.0"
+  },
+  "node_modules/duck": {
+   "version": "0.1.12"
+  },
+  "node_modules/dunder-proto": {
+   "version": "1.0.1"
+  },
+  "node_modules/ee-first": {
+   "version": "1.1.1"
+  },
+  "node_modules/encodeurl": {
+   "version": "2.0.0"
+  },
+  "node_modules/end-of-stream": {
+   "version": "1.4.5"
+  },
+  "node_modules/entities": {
+   "version": "6.0.1"
+  },
+  "node_modules/es-define-property": {
+   "version": "1.0.1"
+  },
+  "node_modules/es-errors": {
+   "version": "1.3.0"
+  },
+  "node_modules/es-module-lexer": {
+   "version": "2.1.0"
+  },
+  "node_modules/es-object-atoms": {
+   "version": "1.1.2"
+  },
+  "node_modules/escape-html": {
+   "version": "1.0.3"
+  },
+  "node_modules/estree-walker": {
+   "version": "3.0.3"
+  },
+  "node_modules/etag": {
+   "version": "1.8.1"
+  },
+  "node_modules/eventsource": {
+   "version": "3.0.7"
+  },
+  "node_modules/eventsource-parser": {
+   "version": "3.1.0"
+  },
+  "node_modules/expand-template": {
+   "version": "2.0.3"
+  },
+  "node_modules/expect-type": {
+   "version": "1.3.0"
+  },
+  "node_modules/express": {
+   "version": "5.2.1"
+  },
+  "node_modules/express-rate-limit": {
+   "version": "8.5.2"
+  },
+  "node_modules/fast-deep-equal": {
+   "version": "3.1.3"
+  },
+  "node_modules/fast-uri": {
+   "version": "3.1.2"
+  },
+  "node_modules/fdir": {
+   "version": "6.5.0"
+  },
+  "node_modules/file-uri-to-path": {
+   "version": "1.0.0"
+  },
+  "node_modules/finalhandler": {
+   "version": "2.1.1"
+  },
+  "node_modules/forwarded": {
+   "version": "0.2.0"
+  },
+  "node_modules/frac": {
+   "version": "1.1.2"
+  },
+  "node_modules/fresh": {
+   "version": "2.0.0"
+  },
+  "node_modules/fs-constants": {
+   "version": "1.0.0"
+  },
+  "node_modules/fs-extra": {
+   "version": "8.1.0"
+  },
+  "node_modules/function-bind": {
+   "version": "1.1.2"
+  },
+  "node_modules/get-intrinsic": {
+   "version": "1.3.0"
+  },
+  "node_modules/get-proto": {
+   "version": "1.0.1"
+  },
+  "node_modules/github-from-package": {
+   "version": "0.0.0"
+  },
+  "node_modules/gopd": {
+   "version": "1.2.0"
+  },
+  "node_modules/has-symbols": {
+   "version": "1.1.0"
+  },
+  "node_modules/hasown": {
+   "version": "2.0.4"
+  },
+  "node_modules/hono": {
+   "version": "4.12.27"
+  },
+  "node_modules/http-errors": {
+   "version": "2.0.1"
+  },
+  "node_modules/iconv-lite": {
+   "version": "0.6.3"
+  },
+  "node_modules/ieee754": {
+   "version": "1.2.1"
+  },
+  "node_modules/immediate": {
+   "version": "3.0.6"
+  },
+  "node_modules/inherits": {
+   "version": "2.0.4"
+  },
+  "node_modules/ini": {
+   "version": "1.3.8"
+  },
+  "node_modules/internmap": {
+   "version": "2.0.3"
+  },
+  "node_modules/ip-address": {
+   "version": "10.2.0"
+  },
+  "node_modules/ipaddr.js": {
+   "version": "1.9.1"
+  },
+  "node_modules/is-promise": {
+   "version": "4.0.0"
+  },
+  "node_modules/isarray": {
+   "version": "1.0.0"
+  },
+  "node_modules/isexe": {
+   "version": "2.0.0"
+  },
+  "node_modules/jose": {
+   "version": "6.2.3"
+  },
+  "node_modules/json-schema-traverse": {
+   "version": "1.0.0"
+  },
+  "node_modules/json-schema-typed": {
+   "version": "8.0.2"
+  },
+  "node_modules/jsonfile": {
+   "version": "4.0.0"
+  },
+  "node_modules/jszip": {
+   "version": "3.10.1"
+  },
+  "node_modules/layout-base": {
+   "version": "2.0.1"
+  },
+  "node_modules/lie": {
+   "version": "3.3.0"
+  },
+  "node_modules/lop": {
+   "version": "0.4.2"
+  },
+  "node_modules/magic-string": {
+   "version": "0.30.21"
+  },
+  "node_modules/mammoth": {
+   "version": "1.12.0"
+  },
+  "node_modules/marked": {
+   "version": "17.0.6"
+  },
+  "node_modules/math-intrinsics": {
+   "version": "1.1.0"
+  },
+  "node_modules/media-typer": {
+   "version": "1.1.0"
+  },
+  "node_modules/merge-descriptors": {
+   "version": "2.0.0"
+  },
+  "node_modules/mime-db": {
+   "version": "1.54.0"
+  },
+  "node_modules/mime-types": {
+   "version": "2.1.35"
+  },
+  "node_modules/mimic-response": {
+   "version": "3.1.0"
+  },
+  "node_modules/minimist": {
+   "version": "1.2.8"
+  },
+  "node_modules/mkdirp-classic": {
+   "version": "0.5.3"
+  },
+  "node_modules/ms": {
+   "version": "2.1.3"
+  },
+  "node_modules/nanoid": {
+   "version": "3.3.12"
+  },
+  "node_modules/napi-build-utils": {
+   "version": "1.0.2"
+  },
+  "node_modules/negotiator": {
+   "version": "1.0.0"
+  },
+  "node_modules/node-abi": {
+   "version": "3.92.0"
+  },
+  "node_modules/object-assign": {
+   "version": "4.1.1"
+  },
+  "node_modules/object-inspect": {
+   "version": "1.13.4"
+  },
+  "node_modules/obug": {
+   "version": "2.1.1"
+  },
+  "node_modules/on-finished": {
+   "version": "2.4.1"
+  },
+  "node_modules/once": {
+   "version": "1.4.0"
+  },
+  "node_modules/option": {
+   "version": "0.2.4"
+  },
+  "node_modules/pako": {
+   "version": "1.0.11"
+  },
+  "node_modules/parseurl": {
+   "version": "1.3.3"
+  },
+  "node_modules/path-is-absolute": {
+   "version": "1.0.1"
+  },
+  "node_modules/path-key": {
+   "version": "3.1.1"
+  },
+  "node_modules/path-to-regexp": {
+   "version": "8.4.2"
+  },
+  "node_modules/pathe": {
+   "version": "2.0.3"
+  },
+  "node_modules/pdf-parse": {
+   "version": "2.4.5"
+  },
+  "node_modules/pdfjs-dist": {
+   "version": "5.4.296"
+  },
+  "node_modules/picocolors": {
+   "version": "1.1.1"
+  },
+  "node_modules/picomatch": {
+   "version": "4.0.4"
+  },
+  "node_modules/pkce-challenge": {
+   "version": "5.0.1"
+  },
+  "node_modules/postcss": {
+   "version": "8.5.15"
+  },
+  "node_modules/prebuild-install": {
+   "version": "7.1.2"
+  },
+  "node_modules/process-nextick-args": {
+   "version": "2.0.1"
+  },
+  "node_modules/proxy-addr": {
+   "version": "2.0.7"
+  },
+  "node_modules/proxy-from-env": {
+   "version": "2.1.0"
+  },
+  "node_modules/pump": {
+   "version": "3.0.4"
+  },
+  "node_modules/qs": {
+   "version": "6.15.2"
+  },
+  "node_modules/range-parser": {
+   "version": "1.2.1"
+  },
+  "node_modules/raw-body": {
+   "version": "3.0.2"
+  },
+  "node_modules/rc": {
+   "version": "1.2.8"
+  },
+  "node_modules/readable-stream": {
+   "version": "2.3.8"
+  },
+  "node_modules/require-from-string": {
+   "version": "2.0.2"
+  },
+  "node_modules/router": {
+   "version": "2.2.0"
+  },
+  "node_modules/safe-buffer": {
+   "version": "5.1.2"
+  },
+  "node_modules/safer-buffer": {
+   "version": "2.1.2"
+  },
+  "node_modules/semver": {
+   "version": "7.7.4"
+  },
+  "node_modules/send": {
+   "version": "1.2.1"
+  },
+  "node_modules/serve-static": {
+   "version": "2.2.1"
+  },
+  "node_modules/setimmediate": {
+   "version": "1.0.5"
+  },
+  "node_modules/setprototypeof": {
+   "version": "1.2.0"
+  },
+  "node_modules/shebang-command": {
+   "version": "2.0.0"
+  },
+  "node_modules/shebang-regex": {
+   "version": "3.0.0"
+  },
+  "node_modules/side-channel": {
+   "version": "1.1.0"
+  },
+  "node_modules/side-channel-list": {
+   "version": "1.0.1"
+  },
+  "node_modules/side-channel-map": {
+   "version": "1.0.1"
+  },
+  "node_modules/side-channel-weakmap": {
+   "version": "1.0.2"
+  },
+  "node_modules/siginfo": {
+   "version": "2.0.0"
+  },
+  "node_modules/simple-concat": {
+   "version": "1.0.1"
+  },
+  "node_modules/simple-get": {
+   "version": "4.0.1"
+  },
+  "node_modules/source-map-js": {
+   "version": "1.2.1"
+  },
+  "node_modules/sprintf-js": {
+   "version": "1.0.3"
+  },
+  "node_modules/ssf": {
+   "version": "0.11.2"
+  },
+  "node_modules/stackback": {
+   "version": "0.0.2"
+  },
+  "node_modules/statuses": {
+   "version": "2.0.2"
+  },
+  "node_modules/std-env": {
+   "version": "4.1.0"
+  },
+  "node_modules/string_decoder": {
+   "version": "1.1.1"
+  },
+  "node_modules/strip-json-comments": {
+   "version": "2.0.1"
+  },
+  "node_modules/tar-fs": {
+   "version": "2.1.4"
+  },
+  "node_modules/tar-stream": {
+   "version": "2.2.0"
+  },
+  "node_modules/tinybench": {
+   "version": "2.9.0"
+  },
+  "node_modules/tinyexec": {
+   "version": "1.2.4"
+  },
+  "node_modules/tinyglobby": {
+   "version": "0.2.17"
+  },
+  "node_modules/tinyrainbow": {
+   "version": "3.1.0"
+  },
+  "node_modules/toidentifier": {
+   "version": "1.0.1"
+  },
+  "node_modules/tunnel-agent": {
+   "version": "0.6.0"
+  },
+  "node_modules/type-is": {
+   "version": "2.1.0"
+  },
+  "node_modules/underscore": {
+   "version": "1.13.8"
+  },
+  "node_modules/undici-types": {
+   "version": "7.24.6"
+  },
+  "node_modules/universalify": {
+   "version": "0.1.2"
+  },
+  "node_modules/unpipe": {
+   "version": "1.0.0"
+  },
+  "node_modules/util-deprecate": {
+   "version": "1.0.2"
+  },
+  "node_modules/vary": {
+   "version": "1.1.2"
+  },
+  "node_modules/which": {
+   "version": "2.0.2"
+  },
+  "node_modules/why-is-node-running": {
+   "version": "2.3.0"
+  },
+  "node_modules/wmf": {
+   "version": "1.0.2"
+  },
+  "node_modules/word": {
+   "version": "0.3.0"
+  },
+  "node_modules/wrappy": {
+   "version": "1.0.2"
+  },
+  "node_modules/xlsx": {
+   "version": "0.18.5"
+  },
+  "node_modules/xmlbuilder": {
+   "version": "10.1.1"
+  },
+  "node_modules/zod": {
+   "version": "4.4.3"
+  },
+  "node_modules/zod-to-json-schema": {
+   "version": "3.25.2"
+  }
+ }
+}
