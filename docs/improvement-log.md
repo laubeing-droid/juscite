@@ -531,3 +531,28 @@
 **注记在位核验（只读，不改动）**：feature-checklist 统计节 B9 记账注记、VERIFICATION §7（r2 现态）+§8（视觉终验重打）、HANDOFF 一键校验行（165 项口径+口径史 99→100→165）——上一条声称的三处注记全部在位，本条零文档改动、动机检数字为零（I4/I5 不变量保持绿，见上述 consistency 113 checks 复现）。
 
 **工法卡（单位层）**：复核条目即使是总包代录，独立会话也要按其主张原样复跑一遍再确认——复现一致才算"确认"，复现不一致就是新缺陷；-TestRun 档与默认全量档是两条验收路径（前者含隔离启动、后者含全量哈希+产物锚），收口复核至少各跑一次。
+
+---
+
+## 2026-11-17 [项目] B10 批次记账收口（安全审计/依赖漏洞与许可证审计，两提交+B8 终验整改与 identity 收紧两件夹带）——B10 双探针复核全绿；**记账轮抓到新账实错位：VERIFICATION §7 未随 B10 重出同步（I5/I7 四档 FAIL 在案）**；环境 ABI 事件（node 22→26）如实留档
+
+**施工（git show 逐件取证，四提交）**：
+- **B10-1 安全审计**（`23247eb`，18 文件 +1697）：runtime 加固 10 文件（serve-entry/delegate/knowledge-store/data-compliance/gui-tools/http-server/mcp-face/path-guard/tool-allowlist/data-compliance-tool——攻击面收敛/路径穿越/提示注入面）+ `probes/probe-b10-security.mjs`（319 行，35 checks：鉴权 A/Host B/穿越 C/rebinding D 全档）+ probe-b9-consistency 扩容（+203 行）+ `probes/vis030-8check.mjs` 装机八项视觉验收探针入库（767 行）+ rig.mjs **ABI-aware node 解析**（runtimeNode/ensureAbiCompatibleNode：better-sqlite3 单 ABI，门禁 node 失配即全 store 面 ERR_DLOPEN_FAILED；hermes node 22 回退+JUSCITE_PROBE_NODE 显式覆盖）。
+- **B10-2 依赖漏洞与许可证审计**（`0f46177`，11 文件 +4824）：`tools/license-scan.mjs`（349 行）+ `probes/probe-b10-licenses.mjs`（312 行，23 checks）+ npm-audit 五份留档（tools/runtime/shell-manifest/shipped-snapshot/repack——CVE 面取证）+ license-inventory.json + integrity-hashes.txt 重锚（**行数不变仍 165**，+11/−9 为产物树哈希随 B10 重出更新——初稿误写"170 行"系从 diff stat 推断未实查，实查 wc -l=165 与 verify.ps1 实跑"165 files"一致，公开更正）+ verify.ps1 §3 产物锚点重锚至 B10 重出构建。
+- 夹带 **B8 终验三项整改**（`dfe42e5`，5 文件 +131）：①beginTurn 轮级上下文预登记（真内核 MCP 工具与 tool-part SSE 同毫秒竞态装机取证：kernel .875Z→tool_call .880Z→MCP 拒绝 .887Z，knowledge_search/todo_write 首调全灭→prompt_async 前 beginTurn+finally endTurn，resolveContext 兜底=唯一运行回合归因，双回合并存 fail-closed；probe-b2-a4 66 checks ATTR-CROSS-1 翻转+ATTR-AMBIG-1 新增）②mcp-face SWR（capabilities.mcp 即回+冷读 800ms 竞速+后台单飞，诊断端点保持实时——冷启动 sidecar 未就绪曾令 /v1/runtime/info 超壳 2s identity 窗→watchdog 杀循环）③技能目录并行加载（串行 ~9.5s→16 路有界并发 883ms）+ spec 注记 12 行。
+- 夹带 **identity 窗口最终收紧**（`093d18f`，3 文件 +19）：skillsCapabilityFace 非阻塞预热（未加载期诚实 face='skill catalog still loading'）+ discoverSkills 并发 16→48 + mcp 冷读 800→400ms——装机实测 info 冷启动 1727ms→**896ms**（壳 2s 窗内）。
+
+**记账轮复核（2026-11-17 实跑，仓根 cwd，串行）**：tsc → TSC_OK；probe-b10-security **ALL PASS 35 checks**（鉴权/Host/穿越/rebinding 全档）/ probe-b10-licenses **23/23 PASS** / probe-b2-guardrails11 20 checks PASS / verify.ps1 本体默认全量自检 **[PASS] ALL CHECKS PASSED exit 0**（165 files+新锚 NSIS `d7fc9c94…`、zip `56360b4e…`——verify.ps1 §3 已重锚 B10 构建）/ probe-b2-a4-threadops **66 checks ALL PASS（hermes node 22.23.5 直跑，见环境事件）**。
+
+**记账轮抓到新账实错位（如实留档，本员不修——VERIFICATION 不在记账白名单）**：probe-b9-consistency **exit 1，I5/I7 四档 FAIL**——盘上产物已是 B10 重出（exe `d7fc9c94…`/zip `56360b4e…`/asar `f4c6c584…`，mtime 2026-11-17 00:59/01:01），而 **docs/VERIFICATION.md §7 现行值仍载 B9 轮哈希**（`2ac72253…`/`d0c54f78…`/`160524d4…`）。产物链本身自洽（I6b 交付盘↔HEAD 78 文件逐字节全等+I7 zip 内嵌==盘上 asar+时序 PASS+verify.ps1 锚点已新），错位仅在 VERIFICATION §7 文字——**同型于 B9 修掉的"文档滞留旧态"**，机检探针如设计工作。待办：交付文档侧把 §7 现行三哈希/大小同步为 B10 重出实算值（consistency 复跑即翻绿）；在补更落地前，B10 交付口径以 verify.ps1 §3 锚点+本条实算为准。
+
+**环境 ABI 事件（如实留档，非代码回归）**：本机 node 2026-11-16/17 间 v22.23.5→**v26.13.1**，better-sqlite3 v12.11.1 prebuilt=NODE_MODULE_VERSION 127、node26 需 147 → 凡探针**进程内**直开 Database 的档位 ERR_DLOPEN_FAILED（probe-b2-a4 :227 openStore 崩，首跑无诊断尾帧）。B10-1 rig 已布 ABI-aware 机制但 b2-a4 未挂 re-exec——以 hermes node 22.23.5（`AppData/Local/hermes/node/node.exe`，rig 回退候选同源）直跑全绿。**红线提醒：不得对 runtime/node_modules 做 node-26 rebuild**——交付树 better_sqlite3.node 与 SPEC §10 ABI 门禁（ELECTRON_RUN_AS_NODE 加载）绑定，rebuild 即破坏交付口径+integrity 基线。存量含进程内 store 档的探针，在门禁机 node 未回 22 前一律以 hermes node 22 直跑（JUSCITE_PROBE_NODE 可显式钉）。
+
+**未跑项（如实）**：vis030-8check 装机八项视觉验收——真模型六轮对话（真配额）+装机态，超出记账轮零额度口径；施工方装机实测数字（identity 1727→896ms 等）已随 `dfe42e5`/`093d18f` 提交在案。
+
+**defect-probe-map**：B10 两探针+B8 夹带探针入谱（本轮同步）。
+
+**工法卡（单位层）**：
+- 机检探针的价值在"它敢红"：consistency 在 B9 全绿之后于 B10 抓到 VERIFICATION §7 滞留——机检不变量不是一次性验收，是常驻哨兵；每批施工后必跑，红了先查账实再查探针。
+- 产物重出的同步面有三处（verify.ps1 §3 锚/integrity-hashes 基线/VERIFICATION §7 文字）——B10 补齐前两处漏第三处：交付口径的"三账同步"要当 checklist 走，不是凭记忆。
+- 运行时升级（node 22→26）是探针基座级事件：原生 ABI 钉死的物料在门禁机上必须随附兼容 node（rig 的 hermes 回退即此），且**永不 rebuild 交付树原生模块**去迁就门禁机——门禁机迁就物料，不是物料迁就门禁机。
