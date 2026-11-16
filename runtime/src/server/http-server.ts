@@ -4,7 +4,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, readJsonBody, readRawBody, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
@@ -198,7 +198,58 @@ export function isAuthorized(ctx: RuntimeContext, headers: IncomingMessage['head
   if (ctx.config.insecure) return true;
   const expected = ctx.config.token;
   if (!expected) return true;
-  return bearerToken(headers) === expected;
+  // B10 安全审计: comparison is timing-safe (a token mismatch must not leak
+  // its prefix length byte-by-byte over the loopback). serve-entry now always
+  // configures a non-empty token unless --insecure is passed explicitly; an
+  // in-process rig that sets neither still keeps the honest allow (its threat
+  // model is the probe harness itself).
+  const provided = bearerToken(headers);
+  if (typeof provided !== 'string') return false;
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  return expectedBuf.length === providedBuf.length && timingSafeEqual(expectedBuf, providedBuf);
+}
+
+// ---------------------------------------------------------------------------
+// B10 安全审计 - DNS rebinding guard (Host header allow-list)
+// ---------------------------------------------------------------------------
+// A browser page can point a rebound DNS name (or any crafted fetch) at
+// 127.0.0.1:<port>; the browser then sends `Host: <attacker-name>:<port>`,
+// and SOP is bypassed because the page's origin IS that name. The server's
+// true names are the loopback set (+ config.host + an explicit escape-hatch
+// env), so an off-list Host is refused before auth routing happens - this
+// also covers /health and SSE. The shell, the MCP executor (juscite-gui) and
+// every probe address the runtime by 127.0.0.1 / localhost and stay allowed.
+
+const HOST_ALLOW_BASE = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', '0.0.0.0']);
+
+/** Hostname portion of a Host header value (port stripped, IPv6 brackets
+ * normalized, trailing FQDN dot ignored), or '' when the header is absent. */
+function hostHeaderName(host: string | undefined): string {
+  if (typeof host !== 'string' || !host.trim()) return '';
+  let value = host.trim().toLowerCase();
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return end > 0 ? value.slice(1, end) : value;
+  }
+  const colon = value.lastIndexOf(':');
+  if (colon > 0 && /^\d+$/.test(value.slice(colon + 1))) value = value.slice(0, colon);
+  return value.replace(/\.+$/, '');
+}
+
+/** True when the request's Host header names this runtime. DNS rebinding
+ * (attacker name -> 127.0.0.1) always presents an off-list Host -> refused.
+ * `JUSCITE_ALLOW_HOSTS` (comma-separated) adds explicit names for non-loopback
+ * deployments (LAN binds); everything else stays fail-closed. */
+export function isAllowedHost(ctx: RuntimeContext, headers: IncomingMessage['headers']): boolean {
+  const name = hostHeaderName(headers['host']);
+  if (!name) return false;
+  const allowed = new Set(HOST_ALLOW_BASE);
+  for (const extra of [ctx.config.host, ...String(process.env.JUSCITE_ALLOW_HOSTS ?? '').split(',')]) {
+    const normalized = hostHeaderName(extra.trim());
+    if (normalized) allowed.add(normalized);
+  }
+  return allowed.has(name);
 }
 
 const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
@@ -237,6 +288,14 @@ export function createHttpServer(ctx: RuntimeContext): Server {
 }
 
 async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // B10 安全审计 - DNS rebinding guard: off-list Host headers are refused
+  // before any routing (including /health and SSE). A missing Host (HTTP/1.0
+  // style) is equally off-list.
+  if (!isAllowedHost(ctx, req.headers)) {
+    sendJson(res, 403, { code: 'forbidden', message: 'host header not allowed (dns rebinding guard)' });
+    return;
+  }
+
   const url = new URL(req.url ?? '/', `http://${ctx.config.host}`);
 
   // /health is unauthenticated; body shape is asserted by the shell

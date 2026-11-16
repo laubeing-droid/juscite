@@ -20,13 +20,28 @@
  *      == 盘上实算（streaming SHA-256）；verify.ps1 $expectedArtifacts 两哈希 == VERIFICATION §7
  *      r2 节；HANDOFF「N 项关键文件哈希」== tools/integrity-hashes.txt 实行数；分发产物文件在位；
  *      SPEC §10 基线前缀（d7b47338）仍在档。
+ *   I6 src↔交付盘一致性（2026-11-16 B9-2 复核轮增补）：runtime/dist ↔ 交付盘
+ *      app.asar.unpacked/juscite/dist 文件集+逐文件字节全等；B2-B7 各批时代标记盘上
+ *      命中（旧树重锚即红）；asar-src/juscite/dist 同源。
+ *   I6b 交付盘 dist ↔ HEAD 源码新鲜度（同上增补）：临时目录重跑 tsc 构建，与
+ *      runtime/dist 逐字节全等——把「dist 停在旧批次而交付与旧 dist 自洽」这条
+ *      最深错位也钉死（B9-2 坐实缺陷的另一半：只对盘↔dist 不能发现 dist 本身陈旧）。
+ *   I7 分发产物内嵌同源（同上增补）：便携 zip 内 resources/app.asar 流式 SHA-256
+ *      == 盘上 app.asar == VERIFICATION §7 记载；两分发产物实算哈希 == VERIFICATION §7
+ *      == verify.ps1 锚点；产物 mtime ≥ app.asar mtime（先重打后出包，防「出包早于
+ *      换核」的陈旧内嵌面）。
  *
  * 口径：纯文档+文件面机检，零端口零网络零模型额度，与 cwd 无关（import.meta.url 锚定）。
+ *      I6b 需本机 runtime/node_modules/typescript（构建工具，非网络）；tsc 退出非 0 即
+ *      具名破线，绝不静默跳过。
  * 用法：node probes/probe-b9-consistency.mjs   （全绿 exit 0；破线 exit 1 逐条列明）
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, createReadStream } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, createReadStream, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -186,6 +201,190 @@ console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
   check('I5/VERIF-r2节', `VERIFICATION r2 现态节在位`, verif.includes('## 7. r2 现行交付态'));
 }
 
+// ---------------------------------------------------------------- I6 src↔交付盘一致性（B9-2 复核轮增补）
+console.log('I6) runtime/dist ↔ 交付盘 app-dir unpacked dist 一致性');
+// 本档因 B9-2 复核坐实的最大账实错位而设：交付盘 dist 停在 B1 时代（13 文件）
+// 而 B2-B7 全部入账、哈希基线被 -RegenerateHashes 重锚到旧树——绿检不再保护
+// src↔盘一致性。本档把该面固化成机检。
+/** 递归读树 → Map<relPath, Buffer>（I6/I7b 共用） */
+const listRel = (root) => {
+  const out = new Map(); // relPath -> Buffer
+  const walk = (dir, prefix) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      const rel = `${prefix}${ent.name}`;
+      if (ent.isDirectory()) walk(full, `${rel}/`);
+      else out.set(rel, readFileSync(full));
+    }
+  };
+  walk(root, '');
+  return out;
+};
+const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(ROOT, 'runtime', 'dist')) : new Map();
+{
+  if (srcDistGlobal.size === 0) {
+    // gitignored build output: absent dist is a NAMED failure, never a crash
+    check('I6/前置', 'runtime/dist 在位（gitignored 构建产物；先跑 tsc -p runtime/tsconfig.json）', false, join(ROOT, 'runtime/dist'));
+  }
+  const srcDist = srcDistGlobal;
+  const shipRoot = join(ROOT, 'packaging/out/app-dir/resources/app.asar.unpacked/juscite/dist');
+  if (!existsSync(shipRoot)) {
+    check('I6/前置', '交付盘 app-dir unpacked dist 在位（packaging/out 为 gitignored 交付暂存区）', false, shipRoot);
+  }
+  const shipDist = existsSync(shipRoot) ? listRel(shipRoot) : new Map();
+  const srcKeys = [...srcDist.keys()].sort();
+  const shipKeys = [...shipDist.keys()].sort();
+  check('I6/文件集', `盘上 dist 文件集 == runtime/dist（src=${srcKeys.length} ship=${shipKeys.length}）`,
+    JSON.stringify(srcKeys) === JSON.stringify(shipKeys),
+    srcKeys.length !== shipKeys.length
+      ? `仅src有=${srcKeys.filter((k) => !shipDist.has(k)).slice(0, 6)} 仅盘有=${shipKeys.filter((k) => !srcDist.has(k)).slice(0, 6)}`
+      : '');
+  if (JSON.stringify(srcKeys) === JSON.stringify(shipKeys)) {
+    const mismatch = srcKeys.filter((k) => Buffer.compare(srcDist.get(k), shipDist.get(k)) !== 0);
+    check('I6/字节全等', `盘上 dist 逐文件字节 == runtime/dist（${srcKeys.length} 文件）`, mismatch.length === 0, mismatch.slice(0, 6).join(', '));
+  }
+  // 时代标记：B2-B7 各批的现时代码符号必须能在盘上 dist 命中（旧树重锚即红）
+  const markers = [
+    ['B2-2', 'delegate/opencode-runtime.js', 'approvalPark'],
+    ['B2-4', 'delegate/opencode-delegate.js', 'toolResultsDone'],
+    ['B3-5', 'delegate/opencode-delegate.js', 'seedPrompt'],
+    ['B7', 'delegate/opencode-delegate.js', 'modelCatalog'],
+    ['B5', 'server/http-server.js', 'knowledge'],
+    ['B7-2', 'delegate/opencode-delegate.js', 'delegation'],
+  ];
+  for (const [era, file, marker] of markers) {
+    const body = shipDist.get(file)?.toString('utf8') ?? '';
+    check(`I6/标记-${era}`, `盘上 ${file} 含 ${era} 标记 ${marker}`, body.includes(marker));
+  }
+  // 重打源树同源（asar 内容来自 asar-src）
+  const reSrc = listRel(join(ROOT, 'packaging/out/asar-src/juscite/dist'));
+  const reKeys = [...reSrc.keys()].sort();
+  check('I6/asar-src同源', `asar-src/juscite/dist 文件集 == runtime/dist`, JSON.stringify(reKeys) === JSON.stringify(srcKeys),
+    `asar-src=${reKeys.length} src=${srcKeys.length}`);
+
+  // ---- I6b: delivered dist ↔ HEAD source freshness ----
+  // The B9-2 defect had two halves: delivery drifted from dist AND dist itself
+  // was the B1-era build (so a delivery↔dist self-consistent old pair would
+  // still look green). A temp tsc build from HEAD source must reproduce
+  // runtime/dist byte-for-byte.
+  const tscCli = join(ROOT, 'runtime/node_modules/typescript/bin/tsc');
+  if (!existsSync(tscCli)) {
+    check('I6b/tsc', 'runtime/node_modules/typescript 在位（构建期工具）', false, tscCli);
+  } else {
+    const out = mkdtempSync(join(tmpdir(), 'juscite-b9-i6b-'));
+    try {
+      const r = spawnSync(process.execPath, [tscCli, '-p', join(ROOT, 'runtime/tsconfig.json'), '--outDir', out], {
+        cwd: join(ROOT, 'runtime'),
+        encoding: 'utf8',
+        timeout: 300_000,
+      });
+      check('I6b/tsc', 'HEAD 源码 tsc 构建成功（exit 0）', r.status === 0,
+        `exit=${r.status} ${String(r.stderr ?? '').slice(0, 200)}`);
+      if (r.status === 0) {
+        const fresh = listRel(out);
+        const freshKeys = [...fresh.keys()].sort();
+        check('I6b/文件集', `HEAD 新构建文件集 == runtime/dist（fresh=${freshKeys.length} dist=${srcKeys.length}）`,
+          JSON.stringify(freshKeys) === JSON.stringify(srcKeys),
+          `仅fresh=${freshKeys.filter((k) => !srcDist.has(k)).slice(0, 6)} 仅dist=${srcKeys.filter((k) => !fresh.has(k)).slice(0, 6)}`);
+        if (JSON.stringify(freshKeys) === JSON.stringify(srcKeys)) {
+          const stale = srcKeys.filter((k) => Buffer.compare(fresh.get(k), srcDist.get(k)) !== 0);
+          check('I6b/字节全等', `runtime/dist 与 HEAD 源码新构建逐字节全等（${srcKeys.length} 文件）——dist 未陈旧`,
+            stale.length === 0, stale.slice(0, 6).join(', '));
+        }
+      }
+    } finally {
+      try { rmSync(out, { recursive: true, force: true }); } catch { /* disposable */ }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- I7 分发产物内嵌同源（B9-2 复核轮增补）
+console.log('I7) 分发产物（NSIS/zip）内嵌 app.asar 与盘上同源');
+{
+  const shaFile = (file) => {
+    const h = createHash('sha256');
+    return new Promise((resolve, reject) => {
+      const rs = createReadStream(file);
+      rs.on('data', (d) => h.update(d));
+      rs.on('end', () => resolve(h.digest('hex')));
+      rs.on('error', reject);
+    });
+  };
+  const asarPath = join(ROOT, 'packaging/out/app-dir/resources/app.asar');
+  const zipPath = join(ROOT, 'packaging/out/dist/Juscite-0.2.0-win-x64.zip');
+  const exePath = join(ROOT, 'packaging/out/dist/Juscite-Setup-0.2.0-x64.exe');
+  const verif = read('docs/VERIFICATION.md');
+  const asarSha = existsSync(asarPath) ? await shaFile(asarPath) : '';
+  const zipSha = existsSync(zipPath) ? await shaFile(zipPath) : '';
+  const exeSha = existsSync(exePath) ? await shaFile(exePath) : '';
+  check('I7/asar实算', `盘上 app.asar 实算 SHA-256 == VERIFICATION §7 记载`, /^[0-9a-f]{64}$/.test(asarSha) && verif.includes(asarSha),
+    `${asarSha.slice(0, 16)}…`);
+  check('I7/zip实算', `便携 zip 实算 SHA-256 == VERIFICATION §7 记载`, /^[0-9a-f]{64}$/.test(zipSha) && verif.includes(zipSha),
+    `${zipSha.slice(0, 16)}…`);
+  check('I7/exe实算', `NSIS 安装包实算 SHA-256 == VERIFICATION §7 记载`, /^[0-9a-f]{64}$/.test(exeSha) && verif.includes(exeSha),
+    `${exeSha.slice(0, 16)}…`);
+  // provenance ordering: repack the asar FIRST, then build artifacts
+  try {
+    const asarAt = statSync(asarPath).mtimeMs;
+    check('I7/时序', '两分发产物 mtime ≥ app.asar mtime（先重打后出包，防陈旧内嵌）',
+      statSync(zipPath).mtimeMs >= asarAt && statSync(exePath).mtimeMs >= asarAt,
+      `asar=${new Date(asarAt).toISOString()} zip=${new Date(statSync(zipPath).mtimeMs).toISOString()} exe=${new Date(statSync(exePath).mtimeMs).toISOString()}`);
+  } catch (err) {
+    check('I7/时序', '分发产物/app.asar 均在位可 stat', false, String(err).slice(0, 160));
+  }
+  // the portable zip embeds the exact same app.asar (streamed from the entry)
+  try {
+    const requireTools = createRequire(join(ROOT, '..', '.tools', 'package.json'));
+    const unzipper = requireTools('unzipper');
+    const dir = await unzipper.Open.file(zipPath);
+    const entry = dir.files.find((f) => /^resources\/app\.asar$/.test(f.path) || /(^|\/)app\.asar$/.test(f.path));
+    if (!entry) {
+      check('I7/zip内嵌', '便携 zip 内含 resources/app.asar', false, 'entry missing');
+    } else {
+      const h = createHash('sha256');
+      await new Promise((resolve, reject) => {
+        const s = entry.stream();
+        s.on('data', (c) => h.update(c));
+        s.on('end', resolve);
+        s.on('error', reject);
+      });
+      const embedded = h.digest('hex');
+      check('I7/zip内嵌', '便携 zip 内嵌 app.asar 流式 SHA-256 == 盘上 app.asar（分发包与重打态同源）',
+        embedded === asarSha, `${embedded.slice(0, 16)}… vs ${asarSha.slice(0, 16)}…`);
+      // I7b: the UNPACKED dist inside the zip is the tree that actually loads at
+      // runtime (juscite is an unpack-dir). Outer-hash agreement alone cannot
+      // prove it - compare the delivered file set and every byte.
+      const sdist = srcDistGlobal; // runtime/dist（I6 同源）
+      const zipDist = new Map();
+      for (const f of dir.files) {
+        if (f.type !== 'File') continue;
+        const m = /^resources\/app\.asar\.unpacked\/juscite\/dist\/(.+)$/.exec(f.path);
+        if (!m) continue;
+        const chunks = [];
+        await new Promise((resolve, reject) => {
+          const s = f.stream();
+          s.on('data', (c) => chunks.push(Buffer.from(c)));
+          s.on('end', resolve);
+          s.on('error', reject);
+        });
+        zipDist.set(m[1], Buffer.concat(chunks));
+      }
+      const zipKeys = [...zipDist.keys()].sort();
+      const srcKeys2 = [...sdist.keys()].sort();
+      check('I7b/zip解包面', `zip 内 app.asar.unpacked/juscite/dist 文件集 == runtime/dist（zip=${zipKeys.length} src=${srcKeys2.length}）`,
+        JSON.stringify(zipKeys) === JSON.stringify(srcKeys2),
+        `仅zip=${zipKeys.filter((k) => !sdist.has(k)).slice(0, 6)} 仅src=${srcKeys2.filter((k) => !zipDist.has(k)).slice(0, 6)}`);
+      if (JSON.stringify(zipKeys) === JSON.stringify(srcKeys2)) {
+        const diff2 = srcKeys2.filter((k) => Buffer.compare(zipDist.get(k), sdist.get(k)) !== 0);
+        check('I7b/zip字节', `zip 内解包 dist 逐文件字节 == runtime/dist（${srcKeys2.length} 文件，运行时实际加载面）`,
+          diff2.length === 0, diff2.slice(0, 6).join(', '));
+      }
+    }
+  } catch (err) {
+    check('I7/zip内嵌', '便携 zip 内嵌 asar 可读（unzipper @ 工作区 .tools）', false, String(err).slice(0, 200));
+  }
+}
+
 // ---------------------------------------------------------------- 汇总
 console.log('');
 if (failures.length > 0) {
@@ -193,5 +392,5 @@ if (failures.length > 0) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`REGRESS-GUARD PASS [B9-consistency]: 账实四方互查不变量全绿（${checks} checks：I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核）——账实同步在位`);
+console.log(`REGRESS-GUARD PASS [B9-consistency]: 账实四方互查不变量全绿（${checks} checks：I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核 / I6 src↔交付盘一致性 / I6b 交付盘↔HEAD 源码新鲜度 / I7 分发包内嵌同源+I7b zip 内解包 dist 逐字节）——账实同步在位`);
 process.exit(0);

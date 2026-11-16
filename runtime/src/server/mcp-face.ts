@@ -98,6 +98,7 @@ const SNAPSHOT_TTL_MS = 2_000;
 
 export class McpFaceMonitor {
   private cache?: { at: number; ids: string[]; error?: string };
+  private inflight?: Promise<void>;
   constructor(
     private deps: {
       client: { toolIds(): Promise<string[]> };
@@ -123,7 +124,42 @@ export class McpFaceMonitor {
       const error = String((err as Error)?.message ?? err);
       this.cache = { at: Date.now(), ids: [], error };
     }
-    return this.cache;
+    return this.cache!;
+  }
+
+  /** Cold-enumeration budget for the face path: a warming sidecar may take
+   * 5-15s to accept the first tool.ids() probe; the face must never hold the
+   * HTTP response that long (live evidence: the shell's runtime-ensure
+   * identity window on /v1/runtime/info is ~2s - a cold enumeration past it
+   * made the watchdog kill every freshly-started runtime, 2026-11-16). */
+  private static readonly FACE_ENUMERATE_BUDGET_MS = 1_200;
+
+  /**
+   * Face source for /v1/runtime/info: fresh cache is served as-is; a stale or
+   * cold read kicks a single-flight background refresh and returns known state
+   * at once. Only a truly cold read waits - and even then bounded, degrading
+   * to the honest "sidecar warming" face instead of hanging the response.
+   * Diagnostics (toolsDiagnostics) keeps the forced live enumeration.
+   */
+  private async enumerateForFace(): Promise<{ ids: string[]; error?: string }> {
+    if (this.cache && Date.now() - this.cache.at < SNAPSHOT_TTL_MS) return this.cache;
+    if (!this.inflight) {
+      this.inflight = this.deps.client.toolIds()
+        .then((ids) => { this.cache = { at: Date.now(), ids }; })
+        .catch((err) => {
+          const error = String((err as Error)?.message ?? err);
+          this.cache = { at: Date.now(), ids: [], error };
+        })
+        .finally(() => { this.inflight = undefined; });
+    }
+    if (this.cache) return this.cache; // stale-but-known beats waiting on a warming sidecar
+    const settled = await Promise.race([
+      this.inflight!.then(() => true as const),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), McpFaceMonitor.FACE_ENUMERATE_BUDGET_MS)),
+    ]);
+    return settled && this.cache
+      ? this.cache
+      : { ids: [], error: 'kernel tool enumeration in progress (opencode sidecar warming)' };
   }
 
   private isMcpToolId(id: string): boolean {
@@ -133,7 +169,7 @@ export class McpFaceMonitor {
   }
 
   async capability(): Promise<McpCapabilityFace> {
-    const { ids, error } = await this.enumerate();
+    const { ids, error } = await this.enumerateForFace();
     const external = this.deps.external?.snapshot();
     const configured = this.deps.configuredServerIds;
     const connected = configured.filter((server) => ids.some((id) => id.startsWith(`${server}_`)));

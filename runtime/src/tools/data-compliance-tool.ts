@@ -138,6 +138,10 @@ export async function dataComplianceTool(
       ...(explicitOutputDir ?? defaultOutputDir ? { outputDir: explicitOutputDir ?? defaultOutputDir } : {}),
       ...(outputFormat ? { outputFormat } : {}),
       redactionMode: 'standard',
+      // B10 安全审计: declare the thread workspace so the runtime path guard
+      // can scope file_path / output_dir to it (managed roots = workspace ∪
+      // dataDir; anything else is a named 400 - never an arbitrary copy-in)
+      ...(ctx.workspace?.trim() ? { workspace: ctx.workspace.trim() } : {}),
     },
     timeoutMs: 30_000,
   });
