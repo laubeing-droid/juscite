@@ -5,7 +5,7 @@
  *
  * B3 flip (2026-11-15): the allow decision is an EXACT-NAME list - the
  * pkulaw-/yuandian/qcc-legal- prefix regexes it replaces were allow-on-sight
- * guessing that matched NONE of the legalwork tool names (a registered tool
+ * guessing that matched NONE of the legal-domain tool names (a registered tool
  * stayed denied at the kernel = 注册了但被拒=白干). External legal-source
  * servers (B5) must ADD their exact tool names here when they land; until
  * then they stay fail-closed.

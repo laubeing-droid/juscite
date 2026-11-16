@@ -464,6 +464,14 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       this.onSessionEvent(live, ev);
     });
     this.live.set(input.turnId, live);
+    // V6 (2026-11-16): register the owning turn BEFORE the kernel prompt fires.
+    // Live forensics: the kernel can execute an MCP tool in the same
+    // millisecond it streams the tool-part SSE frame (part sighting
+    // 14:11:03.894 / tool failure 14:11:03.895), so part-sighting-only
+    // context recording loses that race and every first knowledge/skill tool
+    // call in a turn died with "no active thread context". The turn-level
+    // record cannot race: it exists before prompt_async is even sent.
+    this.opts.guiTools?.beginTurn(input.threadId, live.sessionId, input.turnId);
 
     try {
       // steers that arrived during sidecar warmup (before the session existed)
@@ -509,6 +517,10 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     } finally {
       live.off();
       this.live.delete(input.turnId);
+      // V6: the turn registration must not outlive the turn (a late MCP call
+      // after completion/interrupt stays an orphan: named refusal, no ghost
+      // attribution to a finished turn).
+      this.opts.guiTools?.endTurn(input.threadId, input.turnId);
       this.steerBuffer.delete(input.turnId); // turn over - late steers cannot reach it
       this.closedTurns.add(input.turnId); // BH-22/FIX-21: steer() drops, never re-buffers
       // A6: no approval may outlive its turn - expire the still-pending ones
@@ -625,7 +637,7 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
    * (exact-name match after ONE server-id prefix strip; bare names match for
    * kernels that forward MCP ids unprefixed; server/tool-allowlist.ts).
    * The old pkulaw-/yuandian/qcc-legal- prefix regexes matched none of the
-   * legalwork names (registered tools stayed denied) and allowed unseen
+   * legal-domain names (registered tools stayed denied) and allowed unseen
    * external tools on sight - both sides of that are gone; B5 servers add
    * their exact names to the list when they land.
    *

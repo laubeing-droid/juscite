@@ -26,6 +26,69 @@ if (!existsSync(ENTRY)) {
 }
 
 // ---------------------------------------------------------------------------
+// ABI-aware node resolution (2026-11-17, B10 门禁轮): the runtime's
+// better-sqlite3 v12 native addon is built for ONE node ABI; a gate node that
+// mismatches it (e.g. v26 vs MODULE_VERSION 127) makes every store touch die
+// with ERR_DLOPEN_FAILED. runtimeNode() resolves a verified-compatible node
+// binary (b8-gate-runner.mjs NODE22 口径 as the fallback);
+// ensureAbiCompatibleNode() lets IN-PROCESS probes re-exec themselves under it
+// before any store work. JUSCITE_PROBE_NODE overrides explicitly.
+// ---------------------------------------------------------------------------
+import { spawnSync } from 'node:child_process';
+
+function verifyNodeCanLoadAddon(nodeBin) {
+  const addon = JSON.stringify(join(REPO_ROOT, 'runtime', 'node_modules', 'better-sqlite3'));
+  const r = spawnSync(nodeBin, ['-e', `const D=require(${addon}); new D(':memory:').close();`], {
+    encoding: 'utf8',
+    timeout: 20_000,
+    windowsHide: true,
+  });
+  return r.status === 0;
+}
+
+let cachedRuntimeNode = null;
+
+export function runtimeNode() {
+  if (cachedRuntimeNode) return cachedRuntimeNode;
+  const fromEnv = process.env.JUSCITE_PROBE_NODE;
+  if (fromEnv && existsSync(fromEnv)) {
+    cachedRuntimeNode = fromEnv;
+    return cachedRuntimeNode;
+  }
+  if (verifyNodeCanLoadAddon(process.execPath)) {
+    cachedRuntimeNode = process.execPath;
+    return cachedRuntimeNode;
+  }
+  const candidates = [
+    join(process.env.USERPROFILE ?? '', 'AppData', 'Local', 'hermes', 'node', 'node.exe'),
+    'C:/Users/being/AppData/Local/hermes/node/node.exe',
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate) && verifyNodeCanLoadAddon(candidate)) {
+      cachedRuntimeNode = candidate;
+      return cachedRuntimeNode;
+    }
+  }
+  cachedRuntimeNode = process.execPath; // last resort - failures surface as the raw ABI error
+  return cachedRuntimeNode;
+}
+
+/** Re-exec the CALLING probe under an ABI-compatible node when needed. Must be
+ * called at the very top of in-process probes (before checks/state exist - the
+ * process is replaced, prior output would duplicate). */
+export function ensureAbiCompatibleNode() {
+  const node = runtimeNode();
+  if (node === process.execPath) return;
+  console.error(`[rig] node ${process.version} cannot load better-sqlite3 (ABI mismatch) - re-executing under ${node}`);
+  const r = spawnSync(node, process.argv.slice(1), {
+    stdio: 'inherit',
+    cwd: process.cwd(),
+    env: { ...process.env, JUSCITE_PROBE_NODE: node },
+  });
+  process.exit(r.status ?? 1);
+}
+
+// ---------------------------------------------------------------------------
 // A. in-process rig (fake kernel client, deterministic, zero quota)
 // ---------------------------------------------------------------------------
 export async function makeRig({ hardCapMs, sidecar: sidecarOverride, client: clientOverride } = {}) {
@@ -88,7 +151,7 @@ export function spawnRt({ port, dataDir, token = 'probe-token-123', host = '127.
   const dir = dataDir ?? mkdtempSync(join(tmpdir(), 'juscite-probe-rt-'));
   const argv = [ENTRY, '--host', host, '--port', String(port), '--data-dir', dir];
   if (model) argv.push('--model', model);
-  const child = spawn(process.execPath, argv, {
+  const child = spawn(runtimeNode(), argv, {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: token, JUSCITE_DELEGATE: 'stub', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

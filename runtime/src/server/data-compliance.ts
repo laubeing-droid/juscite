@@ -33,6 +33,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSyn
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { Readable as ReadableStream } from 'node:stream';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { resolveUnderAnyRoot, resolveUnderRoot } from './path-guard.js';
 
 const BUNDLE_RELATIVE = join('vendor', 'data-compliance-review-codex', 'data-compliance-web');
 const VENV_DIR_NAME = 'python-venv';
@@ -80,6 +81,11 @@ export interface DataComplianceTaskInput {
   redactionMode?: 'standard' | 'agent_enhanced';
   file?: DataComplianceUpload;
   files?: DataComplianceUpload[];
+  /** B10 安全审计: the caller's managed workspace (the model channel passes
+   * its thread workspace). file.filePath / outputDir must resolve under
+   * workspace ∪ dataDir (shared path guard) - absolute paths elsewhere are
+   * a named 400 refusal, never an arbitrary copy-in/write-out. */
+  workspace?: string;
 }
 
 export interface DataComplianceTaskState {
@@ -200,12 +206,11 @@ function uniqueSafeFilename(name: string, used: Set<string>): string {
   return candidate;
 }
 
+/** B10 安全审计: containment 判定统一走共享守卫 server/path-guard.ts（normalize
+ * + relative，win32 盘符切换/UNC/`..` 链/大小写不敏感同一口径），本文件不再
+ * 各写一份 startsWith 前缀判定。 */
 function isInsideDir(candidate: string, rootDir: string): boolean {
-  const resolvedCandidate = resolve(candidate);
-  const resolvedRoot = resolve(rootDir);
-  if (resolvedCandidate === resolvedRoot) return true;
-  const rel = relative(resolvedRoot, resolvedCandidate);
-  return !rel.startsWith('..') && !isAbsolute(rel);
+  return resolveUnderRoot(rootDir, candidate).ok;
 }
 
 function contentTypeOf(filePath: string): string {
@@ -506,6 +511,27 @@ export class DataComplianceTaskService {
   // -------------------------------------------------------------------------
 
   async createTask(input: DataComplianceTaskInput): Promise<{ taskId: string }> {
+    // B10 安全审计（SPEC §11 guardrail ⑦）：file.filePath / outputDir 是调用方
+    // （模型通道 / 本机 HTTP）提供的读写路径——必须落在受管根（工作区 ∪ 运行时
+    // 数据目录）内，经共享守卫 resolveUnderAnyRoot 收口；越界一律具名 400 拒绝
+    // （路由面把 createTask 的错误统一映射为 400 {error}），绝不静默放行成
+    // 任意文件拷入/写出原语。路径判定先于环境检查（fail-fast，与 Python 环境
+    // 无关的可复现拒绝）。
+    const workspace = input.workspace?.trim() || undefined;
+    const managedRoots = [this.dataDir, ...(workspace ? [workspace] : [])];
+    const guardInputPath = (kind: string, rawPath: string): string => {
+      const guarded = resolveUnderAnyRoot(managedRoots, rawPath);
+      if (!guarded.ok) {
+        throw new Error(`${kind}路径越界：仅允许工作区或运行时数据目录内的文件（${guarded.reason}）`);
+      }
+      return rawPath;
+    };
+    const payloads = [...(input.files ?? []), ...(input.file ? [input.file] : [])].filter((file) => Boolean(file.filePath || file.dataBase64));
+    for (const file of payloads) {
+      if (file.filePath) guardInputPath('输入文件', file.filePath);
+    }
+    const outputDir = input.outputDir?.trim() || undefined;
+    if (outputDir) guardInputPath('输出目录', outputDir);
     const env = await this.checkEnvironment();
     if (!env.ok) throw new Error(`${env.reason ?? '数据合规环境不可用'}${env.fix ? `（${env.fix}）` : ''}`);
     const taskId = shortId();
@@ -520,7 +546,6 @@ export class DataComplianceTaskService {
     let inputFiles: Array<Record<string, unknown>> | undefined;
     let originalFilename: string | undefined;
     let storedFilename: string | undefined;
-    const payloads = [...(input.files ?? []), ...(input.file ? [input.file] : [])].filter((file) => Boolean(file.filePath || file.dataBase64));
     if (payloads.length > 1) {
       const filesDir = join(taskDir, 'input_files');
       await mkdir(filesDir, { recursive: true });
@@ -567,7 +592,7 @@ export class DataComplianceTaskService {
       input_files: inputFiles,
       original_filename: originalFilename,
       stored_filename: storedFilename,
-      output_dir: input.outputDir?.trim() || undefined,
+      output_dir: outputDir,
       output_format: input.outputFormat,
       redaction_mode: input.redactionMode ?? 'standard',
       status: 'pending',
@@ -940,6 +965,9 @@ function normalizeJsonTaskInput(body: unknown): DataComplianceTaskInput {
     redactionMode: fields.redactionMode === 'agent_enhanced' || fields.redaction_mode === 'agent_enhanced' ? 'agent_enhanced' : 'standard',
     file: normalizeUpload(fields.file),
     files: rawFiles,
+    // B10: the model channel declares its thread workspace so the path guard
+    // can scope file.filePath / output_dir to it
+    workspace: stringField(fields, 'workspace'),
   };
 }
 
@@ -978,6 +1006,8 @@ async function readMultipartTaskInput(buffer: Buffer, contentType: string): Prom
     redactionMode: fields.redaction_mode === 'agent_enhanced' ? 'agent_enhanced' : 'standard',
     file: uploads[0],
     files: uploads.length > 1 ? uploads.slice(1) : undefined,
+    // B10: same managed-workspace scoping as the JSON protocol
+    workspace: stringField(fields, 'workspace'),
   };
 }
 

@@ -22,6 +22,7 @@ import { inferLayerFromMeta } from './pyramid-router.js';
 import { KnowledgeSqliteIndex } from './knowledge-sqlite-index.js';
 import { chunkKnowledgeDocument } from './knowledge-structured-chunker.js';
 import { buildEdgeIndex, type KnowledgeEdge } from './knowledge-graph.js';
+import { resolveUnderRoot } from '../server/path-guard.js';
 
 const TEXT_EXTENSIONS = new Set([
   '.md', '.markdown', '.txt', '.json', '.jsonl', '.csv', '.tsv', '.yaml', '.yml', '.html', '.xml',
@@ -142,18 +143,21 @@ export class FileKnowledgeStore {
   }
 
   /** Resolve a relative path inside managedRoot (containment guard + symlink
-   * rejection); throws on any escape. */
+   * rejection); throws on any escape. Containment is the shared SPEC §11
+   * guard's decision (server/path-guard.ts resolveUnderRoot: normalize +
+   * relative containment, win32 盘符切换/UNC/`..` 链统一拒绝，大小写不敏感) -
+   * B10 安全审计统一判定口径；the store keeps its own error texts (the HTTP
+   * face maps them to 400 by message) and its symlink check. */
   resolveManaged(relativePath: string): string {
     if (!relativePath || relativePath === '.' || relativePath === '..') {
       throw new Error(`Invalid knowledge path: "${relativePath}"`);
     }
-    const absolute = resolve(join(this.managedRoot, relativePath));
-    const managedRoot = resolve(this.managedRoot);
-    if (absolute !== managedRoot && !absolute.startsWith(`${managedRoot}${sep}`)) {
+    const guarded = resolveUnderRoot(this.managedRoot, relativePath);
+    if (!guarded.ok) {
       throw new Error(`Path "${relativePath}" escapes managed root`);
     }
-    this.assertNoManagedSymlink(absolute, relativePath);
-    return absolute;
+    this.assertNoManagedSymlink(guarded.abs, relativePath);
+    return guarded.abs;
   }
 
   /** Reject symlink traversal so a managed path cannot redirect reads/writes

@@ -34,7 +34,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { makeRig, spawnRt, waitReady, req, cleanupRt, makeChecks, sleep, REPO_ROOT, seedFakeKernel } from './rig.mjs';
+import { makeRig, spawnRt, waitReady, req, cleanupRt, makeChecks, sleep, REPO_ROOT, seedFakeKernel, ensureAbiCompatibleNode } from './rig.mjs';
+
+// must run before any check/state exists: this probe opens the store IN-PROCESS
+// (better-sqlite3 native ABI) - under a mismatched gate node the whole process
+// is re-executed on the ABI-compatible node (rig.mjs runtimeNode 口径)
+ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);

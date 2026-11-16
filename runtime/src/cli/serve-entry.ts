@@ -3,6 +3,7 @@
  * Contract: docs/spec-shim-runtime.md §1 (args/env/readiness/health).
  */
 import { parseArgs } from 'node:util';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -78,8 +79,19 @@ function main(): void {
   const port = Number(cli.port ?? DEFAULT_PORT);
   const host = String(cli.host ?? '127.0.0.1');
   const dataDir = String(cli['data-dir'] ?? join(homedir(), '.juscite', 'juscite'));
-  const token = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
-  const insecure = cli.insecure === true || token === '';
+  // B10 安全审计（Bearer 弱默认加固）：无鉴权不再由“token 为空”隐式触发——
+  // 只有显式 --insecure 才进入无鉴权模式（壳在未配置 token 时本就自己追加
+  // --insecure，行为不变）。token 缺省时生成一次性的进程内随机 token 并强制
+  // Bearer（token 不落日志/stdout；需要脚本固定 token 就设 JUSCITE_RUNTIME_TOKEN）。
+  // HOST 头白名单（DNS rebinding 防护）在 http-server.handle 顶落地。
+  const configuredToken = process.env.JUSCITE_RUNTIME_TOKEN ?? '';
+  const insecure = cli.insecure === true;
+  const token = insecure ? '' : (configuredToken || randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, ''));
+  if (!insecure && !configuredToken) {
+    process.stderr.write(
+      '[juscite runtime] JUSCITE_RUNTIME_TOKEN not set - an ephemeral per-boot Bearer token is enforced (pass --insecure explicitly to disable auth)\n',
+    );
+  }
   // K3 Codex 账号模式 (ROADMAP B7): 'api_key' (default, provider key channel)
   // | 'chatgpt' (codex app-server hosted ChatGPT login). Invalid values are a
   // config bug - named boot failure, never a silent fallback.

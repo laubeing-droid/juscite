@@ -377,11 +377,27 @@ try {
       const dup = await callTool('create_goal', { objective: '再来一个' });
       check('MCP-6', '重复 create_goal → isError（已存在目标）', dup.isError && /already has a goal/.test(String(dup.parsed?.error)), String(dup.parsed?.error).slice(0, 120));
 
-      // ---- ATTR-CROSS: create_goal recorded, todo_write NOT → refuse ----
-      // (old cross-tool fallback rung would have attributed to create_goal's thread)
-      const cross = await callTool('todo_write', { todos: [{ content: '不该写进来', status: 'pending' }] });
-      check('ATTR-CROSS-1', '跨工具不兜底：仅 create_goal 有记录时 todo_write → 具名拒绝',
-        cross.isError && /no active thread context/i.test(String(cross.parsed?.error ?? cross.raw)), String(cross.parsed?.error ?? cross.raw).slice(0, 120));
+      // ---- ATTR-CROSS (FLIPPED 2026-11-16 V6): with exactly ONE running turn,
+      // a tool with no own part record resolves to that TURN - the original
+      // per-turn context.threadId semantics, and the fix for the real-kernel
+      // race where the MCP call beats its own part SSE frame (V6: knowledge
+      // tools all died with "no active thread context" on the installed app).
+      // The earlier "cross-tool must refuse" expectation pinned the bug.
+      const cross = await callTool('todo_list', {});
+      check('ATTR-CROSS-1', 'V6 轮级归因：仅 create_goal 有记录时 todo_list 仍归因唯一在跑的 turn（tidA）并成功返回',
+        !cross.isError && cross.parsed !== null,
+        String(cross.parsed?.error ?? cross.raw).slice(0, 140));
+
+      // ---- ATTR-AMBIG (V6): two concurrent running turns + no own record →
+      // attribution is ambiguous → fail closed (never guess a thread) ----
+      const tB2 = turns.startTurn(tidB, { prompt: '并发 turn 归因歧义档' });
+      await sleep(150);
+      const ambig = await callTool('todo_list', {});
+      check('ATTR-AMBIG-1', '两个 run 中 turn 并存且无 exact 记录 → 归因歧义 fail-closed（具名拒绝，不猜线程）',
+        ambig.isError && /no active thread context/i.test(String(ambig.parsed?.error ?? ambig.raw)),
+        String(ambig.parsed?.error ?? ambig.raw).slice(0, 140));
+      turns.interruptTurn(tidB, tB2.turnId, false);
+      await sleep(150);
 
       // ---- ATTR-LATEST: B bumped to most-recent, todo_write record on A → A ----
       await localReq(`/v1/threads/${tidB}`, { method: 'PATCH', body: { title: 'MCP 干扰线程（最新）' } });

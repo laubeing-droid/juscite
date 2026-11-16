@@ -224,6 +224,30 @@ interface GuiRecord {
 export class GuiToolContext {
   private records: GuiRecord[] = [];
 
+  /**
+   * Active turns, registered by the delegate at turn start - BEFORE the kernel
+   * prompt fires (V6 2026-11-16). Why this exists: on a real kernel the MCP
+   * tool executor can issue its context request in the SAME millisecond the
+   * tool part is streamed (live evidence: part sighting 14:11:03.894, tool
+   * failure 14:11:03.895) - the part-sighting record loses that race, so every
+   * first call of a knowledge/skill tool in a turn failed with "no active
+   * thread context" while API-direct检索 worked. The turn record is known
+   * before prompt_async returns, so it cannot race.
+   */
+  private activeTurns: { threadId: string; sessionId: string; turnId: string; at: number }[] = [];
+
+  /** Register the owning turn (delegate, before the kernel prompt fires). */
+  beginTurn(threadId: string, sessionId: string, turnId: string): void {
+    this.activeTurns = this.activeTurns.filter((t) => t.turnId !== turnId);
+    this.activeTurns.push({ threadId, sessionId, turnId, at: Date.now() });
+    if (this.activeTurns.length > 64) this.activeTurns.splice(0, this.activeTurns.length - 64);
+  }
+
+  /** Drop the turn registration (delegate finally - completion/abort/guardrail). */
+  endTurn(_threadId: string, turnId: string): void {
+    this.activeTurns = this.activeTurns.filter((t) => t.turnId !== turnId);
+  }
+
   /** Called by the delegate on every local MCP tool part sighting (kernel
    * event). Despite the historical class name this registry covers the GUI
    * surface AND the B3 skill/document quartets - both resolve through the same
@@ -240,10 +264,16 @@ export class GuiToolContext {
    * B2-1/A4 线程亲和性修复 (2026-11-15): the earlier fallback ladder (any
    * fresh GUI record → most-recently-updated thread) could attribute a tool
    * call to a thread that has nothing to do with the running turn - the
-   * original injects context.threadId per turn, exactly. Now ONLY the freshest
-   * EXACT-tool record within the TTL resolves; anything else returns undefined
-   * and the caller fails closed (mcp-server ToolError "no active thread
-   * context") - a named refusal beats writing todos/goals to the wrong thread.
+   * original injects context.threadId per turn, exactly. Exact-tool records
+   * remain the primary source.
+   *
+   * V6 (2026-11-16): exact-tool records alone lost the real-kernel race (the
+   * executor asks before the part SSE frame lands), so a turn registered by
+   * `beginTurn` resolves when it is the ONLY turn still running. Two or more
+   * concurrent running turns stay ambiguous -> undefined (fail closed): a
+   * named refusal beats writing to the wrong thread. No "latest thread"
+   * guessing is reintroduced - a running turn is the turn whose prompt called
+   * the tool.
    *
    * A9 计划模式: when the owning turn is resolvable, the context carries the
    * TURN's effective mode (per-turn override, else thread mode - the original
@@ -261,7 +291,13 @@ export class GuiToolContext {
     guiPlan?: import('../shared/gui-plan.js').GuiPlanContext;
   } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
-    const hit = fresh.at(-1);
+    const hit: Pick<GuiRecord, 'threadId' | 'turnId' | 'callId'> | undefined =
+      fresh.at(-1) ??
+      (() => {
+        const running = this.activeTurns.filter((t) => store.getTurn(t.turnId)?.status === 'running');
+        const only = running.length === 1 ? running[0] : undefined;
+        return only ? { threadId: only.threadId, turnId: only.turnId } : undefined;
+      })();
     const thread = hit ? store.getThread(hit.threadId) : undefined;
     if (!thread) return undefined;
     const turn = hit?.turnId ? store.getTurn(hit.turnId) : undefined;
