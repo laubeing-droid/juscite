@@ -128,7 +128,9 @@ export async function searchKnowledgeFace(store: FileKnowledgeStore | undefined,
       hit.relativePath,
       { source: meta.source, author: meta.author, category: meta.category, tags: meta.tags, confidence: meta.confidence },
       hit.category,
-      hit.content,
+      // include_content=false 的命中没有全文可抽 - 用 snippet 顶上（作者/期刊/年份
+      // 行通常就在命中片段里；V6 2026-11-17：空 content 让引用退化成"题名[J]. , : ."）。
+      hit.content ?? hit.snippet,
     );
     return {
       ...hit,
