@@ -475,15 +475,31 @@ async function discoverSkills(config: ResolvedSkillConfig): Promise<{ skills: Sk
       validationErrors.push({ root, message: errorMessage(error) });
       return [] as string[];
     });
-    for (const candidate of candidates) {
-      const loaded = await loadSkillPackage(candidate, config.legacySkillMd, sourceForSkillRoot(candidate, config.nativeRoots)).catch(
-        (error: unknown) => {
-          validationErrors.push({ root: candidate, message: errorMessage(error) });
-          return null;
-        },
-      );
-      if (loaded) skills.push(loaded);
-    }
+    // Bounded-parallel skill package loads (2026-11-17): the sequential loop
+    // paid ~9.5s over the ~1.2k-package real tree, and the FIRST
+    // /v1/runtime/info read pays it inside skillsCapabilityFace - past the
+    // shell's ~2s runtime-ensure identity window, whose watchdog then kills
+    // every freshly-started runtime (the 2026-11-16/17 kill-restart loop).
+    // Same output set: the dedupe below is order-insensitive for the
+    // native-vs-supplemental rule, and a same-source duplicate flags the
+    // losing root regardless of which copy landed first.
+    const PARALLEL_LOADS = 16;
+    let cursor = 0;
+    const loadWorker = async () => {
+      for (;;) {
+        const candidate = candidates[cursor];
+        cursor += 1;
+        if (candidate === undefined) return;
+        const loaded = await loadSkillPackage(candidate, config.legacySkillMd, sourceForSkillRoot(candidate, config.nativeRoots)).catch(
+          (error: unknown) => {
+            validationErrors.push({ root: candidate, message: errorMessage(error) });
+            return null;
+          },
+        );
+        if (loaded) skills.push(loaded);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL_LOADS, candidates.length) }, loadWorker));
   }
   // duplicate ids: native wins over supplemental; same-source duplicates are a
   // validation error (original discoverSkills dedupe contract)
