@@ -556,3 +556,25 @@
 - 机检探针的价值在"它敢红"：consistency 在 B9 全绿之后于 B10 抓到 VERIFICATION §7 滞留——机检不变量不是一次性验收，是常驻哨兵；每批施工后必跑，红了先查账实再查探针。
 - 产物重出的同步面有三处（verify.ps1 §3 锚/integrity-hashes 基线/VERIFICATION §7 文字）——B10 补齐前两处漏第三处：交付口径的"三账同步"要当 checklist 走，不是凭记忆。
 - 运行时升级（node 22→26）是探针基座级事件：原生 ABI 钉死的物料在门禁机上必须随附兼容 node（rig 的 hermes 回退即此），且**永不 rebuild 交付树原生模块**去迁就门禁机——门禁机迁就物料，不是物料迁就门禁机。
+
+---
+
+## 2026-11-17 [项目] B8 终验收口：装机复测挖出「壳 identity 窗口杀 runtime」缺陷族（三修因+一缺口，四笔修复）+ 八项视觉终测 8/8 + 多轮重打收口
+
+**缺陷链（装机复测逐轮坐实，全部已修）**：
+1. **MCP 工具上下文竞态**：真内核下回合内首次 MCP 工具调用与 tool-part SSE 帧同毫秒竞态（装机取证：kernel 权限评估 14:24:58.875Z → 壳 tool_call .880Z → MCP 拒绝 .887Z），part-sighting-only 登记必输——knowledge_search/todo_write 首调全灭 `no active thread context (start a turn first)`，八项复测 V6 恒挂。**修复（`dfe42e5`）**：委托层 prompt_async 前 `guiTools.beginTurn(threadId,sessionId,turnId)` 预登记 + finally endTurn（登记不活过回合）；resolveContext 兜底 = 唯一运行回合归因（对齐原版 per-turn context 注入语义），两回合并存 fail-closed 具名拒绝。probe-b2-a4 66 checks（ATTR-CROSS-1 翻转 + ATTR-AMBIG-1 歧义档新增）。
+2. **壳 watchdog identity 窗口杀 runtime 死循环**：壳 runtime-ensure 对 /v1/runtime/info 的 identity 校验窗口 ~2s（`JUSCITE_STARTUP_TIMEOUT_MS=12e3` 另限启动），冷启动下两个慢源轮流把 info 拖过线 → 壳判 `runtime identity could not be verified` 杀 runtime（exit 1）无限重启，装机复测三轮全灭：
+   a. **capabilities.mcp 同步等内核 tool.ids()**：sidecar 未就绪时挂 5-15s。**修复（`dfe42e5`）**：信息面 stale-while-revalidate（新缓存即回 + 冷读限时竞速 + 后台单飞刷新，诚实 unavailable face 不变），诊断端点保持强制实时；预算终值 400ms（`093d18f`）。
+   b. **技能目录串行扫描 9.5s**（~1.2k 包逐个 await loadSkillPackage，skillsCapabilityFace 首调在 info 内支付）。**修复（`dfe42e5` 16 路 → `093d18f` 48 路并行 + 面改非阻塞 + 模块初始化预热）**：info 冷启动实测 **9511ms → 896ms**（装机口径、真实数据目录）。
+3. **knowledge_search 工具输出缺 GB/T 7714 引用**（V6 最后一环）：工具面只回原始 sources（HTTP retrieve 面有 bibliography/citations，工具面漏配），模型无引用可引，UI 引用恒不渲染。**修复（`50c42b4` search face 按 agent-sources 同款引擎 enrich + 压缩器放行两字段；`59307e3` include_content=false 时以 snippet 兜底内容抽取——首版 enrich 空 content 抽不到作者/期刊，引用退化「题名[J]. , : .」，模型原样回显了退化串）**。终测 uiCitation+toolCitation 双 true。
+
+**验证闭环**：终版装机（asar `3b399664…`，产物 exe `bb3e606e…` / zip `83ddfe56…`，verify.ps1 全节 ALL CHECKS PASSED）八项视觉终测 **8/8 全过**（V1 回复无重复 / V2 用量账实一致 / V3 审批卡 allow status=200 / V4 追问表单回填提交 / V5 技能注入 15,450 字节 / V6 引用 uiCitation+toolCitation 双 true / V7 附件复述标记词 / V8 模型切换双面一致）；probe-b2-a4 66 / b4-d2 18 / b3-mcp 18 / b5-c2 38 / b5-c3 15 / health 全绿；B8 全量门禁 66 探针复跑（hermes node22 口径）。
+
+**过程留档（RSI）**：复测共 6 轮（5 次全灭→修复→7/8→7/8→6/8→8/8）；V4 的挂载竞态（探针想 attach 时回合已结束）与 V6 的模型回显随机性（工具输出恒带引用、模型偶发转述）如实留档——产品面分别由 probe-b2-a7 与本轮 V6 双 true 收口。产物重出 6 轮（每轮 verify.ps1 重锚+基线重建全绿，轮次哈希留档 VERIFICATION §8）。
+
+**环境事件（如实留档）**：DSH 并行施工本仓（B10-1/B10-2 已提交 + B10 记账），其间两次以 node26 `npm ci` 把仓内 better-sqlite3 翻成 node26 ABI（node22 探针群 ERR_DLOPEN_FAILED）；总包按 DSH 自己钉死的红线（见上条 B10 记账）以 hermes npm ci 恢复 node22 ABI-127。**交付包全程不受影响**（包内原生模块为 asar-src 独立副本）。总包一次 taskkill //IM node.exe 误伤了 DSH 进程（17172）——教训：多智能体同机作业期，杀进程必须按命令行匹配（serve-entry）而非映像名。
+
+**工法卡（单位层）**：
+- 「探针绿 ≠ 装机绿」的第三种形态：除载荷形状（0.2.0 教训）、时序竞态（本轮 1）之外，**壳进程的存在本身**就是测试面——壳的 identity 窗口/启动看门狗只在你真的被壳拉起时才构成对手，stub/伪内核探针永远测不到。终验的装机复测不可替代。
+- 慢源要按「谁在 identity 窗口内等待」来排优先级：info 的任何 await 都在跟壳的 ~2s 计时器赛跑，面级修法（SWR/非阻塞/预热）比全局调参可预期；修完用装机口径实测延迟（9511→896ms）闭环，不信本地空目录测量。
+- 多智能体同仓作业：**以已提交的记账为准绳**（DSH 的 ABI 红线写在 improvement-log 就要遵守）；杀进程按命令行匹配；交付树（asar-src/app-dir/包）与施工树（runtime/node_modules）隔离，是并行作业不互相污染的结界。

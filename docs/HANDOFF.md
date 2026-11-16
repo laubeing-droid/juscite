@@ -1,0 +1,43 @@
+# HANDOFF — Juscite 0.2.0 交付说明
+
+日期：2026-11-14 · 产物：NSIS 安装包 + 便携 zip（详见 `docs/VERIFICATION.md`）
+
+## 1. 产物与形态
+
+| 形态 | 文件 | 说明 |
+|---|---|---|
+| 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | NSIS、per-user（无 UAC）、非 oneClick、可改安装目录；静默安装 `/S`（经 `Start-Process -ArgumentList '/S' -Wait` 调用） |
+| 便携版 | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 扁平布局，解压即用，与安装版目录结构 1:1 |
+
+组装源树 `packaging/out/app-dir/`（gitignored 暂存，两产物由此重打包生成，可随时重建分发件）。
+
+## 2. 运行形态要点
+
+- 内核挂载：`resources/app/bin/opencode.exe`（211,564,424 B，SHA-256 `d7b473388cb62555970e400ce54cdfb6d6573608beea6f8fdf382cd1a698a3fa`，与 `packaging/hashes/opencode.exe.sha256` 基线一致）。运行时按可执行文件所在目录解析该路径，亦可用环境变量覆盖。
+- 运行时数据根：`~/.juscite/`（默认会话与索引数据）；内核全部状态被收进应用私有目录，不写用户 HOME 散落文件。
+- 用户设置目录：`%APPDATA%\Juscite`。**与同品牌其他客户端共用该目录**，多客户端并存时注意数据子目录隔离。
+- 首次启动即初始化 `logs/`、`device-id.json` 等；本版本不做旧数据迁移（全新起点）。
+- **模型 KEY 配置（0.2.0 实测口径，双通道均已实测可用）**：
+  1. 设置页：`%APPDATA%\Juscite\juscite-settings.json` 的 `agents.juscite.apiKey`（GUI 设置项的落点）；
+  2. 裸 env：启动前设用户级 `DEEPSEEK_API_KEY`（壳闸门唯一认可的 env 名，历史遗留）。
+  runtime 侧解析优先级：key = `JUSCITE_API_KEY` > `DEEPSEEK_API_KEY` > `OPENCODE_PROVIDER_API_KEY`（诊断用）> `runtime/.env`（仅开发态）；未配 KEY 时壳报 `missing_model_auth` 拦截，不拉起 runtime。
+- **真实 DeepSeek 用户注意**：壳设置页的 baseURL 默认串 `https://api.deepseek.com` 与模型名 `deepseek-flash` 会被 runtime 视为"未配置"（遗留默认值哨兵，实测口径），需显式填非默认串（如 `https://api.deepseek.com/v1`）才会生效。
+
+## 3. 配置占位（上线前需处理）
+
+- `resources/app-update.yml`：更新源为占位域名，启用自动更新前须替换为真实更新服务地址。
+- `resources/error-report.config.json`：错误上报 repo/token 为空（上报禁用）。如需启用，经环境变量注入，不要将凭据写入随包文件。
+
+## 4. 校验与回归
+
+- 一键校验：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1`（标识扫描 + 165 项关键文件哈希 + 分发产物哈希三节；基线 2026-11-16 B9-2 复核轮按 `-RegenerateHashes` 重建为 165 项——交付盘 runtime dist 已同步 HEAD 源码 78 文件，src↔交付盘一致性由 probe-b9-consistency I6 固化守卫；B9-1 值 100 项、2026-11-14 首发口径 99 项作历史）。
+- 隔离试运行：`tools\verify.ps1 -TestRun`（自动备份并还原 `%APPDATA%\Juscite`，解压便携 zip 启动 15 秒断言进程/窗口/数据目录）。
+- 视觉终验重打与收口（2026-11-17）：B8 终验四项 runtime 整改（beginTurn 轮级上下文 / mcp-face SWR / 技能目录并行加载 / knowledge_search 引用 enrich+snippet 兜底，commits dfe42e5/093d18f/50c42b4/59307e3）后重出双产物；`-RegenerateHashes` 复算 **165 项**、`verify.ps1` 全节 `ALL CHECKS PASSED`；现行产物哈希见 `docs/VERIFICATION.md` §8（NSIS `f7efcb23…` / 便携 zip `cdba7bd0…` / asar `3b399664…`），与 `verify.ps1` §3 锚点逐字一致。装机视觉八项 **8/8 全过**（V6 引用 uiCitation+toolCitation 双 true；V4 挂载竞态由产品探针 probe-b2-a7 守卫+17:20 轮全流程证据在案），证据 `probes/screenshots/vision030-*/` 与 improvement-log 2026-11-17 条。
+- **B9 批次记账注记（2026-11-16，记账员）**：上一行 `-TestRun` 由打包态守卫 `probes/probe-b9-verify.mjs` 守护，记账轮当轮独立复跑 → `[PASS] ALL CHECKS PASSED`（exit 0）；账实四方一致性由 `probes/probe-b9-consistency.mjs` 机检（113 checks 全绿，含 HANDOFF 数字与基线/VERIFICATION 互核）。上文各数字本轮零改动，明细见 improvement-log「B9 批次记账收口」条。
+- 哈希基线：`tools/integrity-hashes.txt`（UTF-8 BOM）。**技能树（`resources/skills/`）或任何关键业务文件改动后必须 `-RegenerateHashes` 重建基线**，否则校验节将按设计失败。
+- 归零扫描可单独复跑：`node tools/brand-scan.mjs --dir packaging/out/app-dir`（干净 exit 0；口径与豁免清单见 `docs/VERIFICATION.md` §3-§4）。
+
+## 5. 权利与许可
+
+- 应用本体与运行时为其各自上游许可覆盖；第三方组件（含微信通道组件，Tencent，MIT）保留原许可声明，未做改名或声明改动。
+- 商标资产使用前完成权利确认（负责人线）。

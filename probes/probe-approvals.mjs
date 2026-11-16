@@ -59,7 +59,9 @@ const jfetch = async (path, opts = {}) => {
 const fail = (msg) => {
   console.error('FAIL:', msg);
   child.kill('SIGKILL');
-  rmSync(dataDir, { recursive: true, force: true });
+  // best-effort: sqlite handle release can lag the kill on Windows (EPERM) -
+  // the temp dir is disposable and the exit code must stay the FAIL signal
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* disposable */ }
   process.exit(1);
 };
 
@@ -115,6 +117,24 @@ if (uiUnknown.status !== 404 || uiUnknown.body?.code !== 'not_found') {
 // with its own graduation assertion below.
 const info = await jfetch('/v1/runtime/info');
 if (info.status !== 200) fail(`runtime info failed: ${JSON.stringify(info)}`);
+// D2 catalog deep-scan (91+ skills) is async on the runtime side: under a cold
+// start the first /v1/runtime/info can read "still loading". Poll briefly for
+// the real face before asserting (B8 gate node-v26 observation, 2026-11-17)
+// - the assertion itself stays exact, only the readiness window is bounded.
+const skillsReady = async (ms = 30_000) => {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const r = await jfetch('/v1/runtime/info');
+    const cap = r.body?.capabilities?.skills;
+    if (cap?.status === 'available' && cap.available === true && (cap.discoveredSkills ?? 0) >= 91) return r;
+    if (Date.now() > deadline) return r;
+    await new Promise((res) => setTimeout(res, 500));
+  }
+};
+if (info.body?.capabilities?.skills?.status !== 'available') {
+  const r2 = await skillsReady();
+  if (r2.status === 200) { info.body = r2.body; }
+}
 for (const key of ['mcp']) {
   const cap = info.body?.capabilities?.[key];
   if (!cap || cap.status !== 'unavailable' || cap.enabled !== false) {
