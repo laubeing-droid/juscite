@@ -517,3 +517,17 @@
 - 记账轮给"已有机检不变量"的文档加注记，等同于在受检对象上动刀：先读探针的解析规则（I4 只认表格行、I5 取 HANDOFF 首个「N 项」匹配），再决定注记写成 bullet 还是行内句——加完**必须重跑机检探针**证明不变量仍绿，不能只靠"看起来没改数字"。
 - checks 数口径变更要显式对账：94→113 不是探针"变强了"的随口解释，而是新增 I6/I6b/I7/I7b 三组断言的实数；台账写清"两数并存、以新数为准"，防后人拿旧数互斥打假。
 - 交付自检类探针（verify）的复跑证据要引用关键输出行（`[PASS] ALL CHECKS PASSED`+exit 0），只写"跑过了"不构成验收。
+
+---
+
+## 2026-11-16 [项目] B9 记账轮确认（独立会话实跑）——上一条 B9 收口条目的复核主张全部复现，增补 verify.ps1 默认全量档本体证据
+
+**确认范围**：上一条「B9 批次记账收口」条目的复核段系总包代录；本条为记账员独立会话的实跑确认（同日稍后，仓根 cwd，全部串行）：
+1. `node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → **TSC_OK**；
+2. `node probes/probe-b9-consistency.mjs` → **REGRESS-GUARD PASS，113 checks**（I1 ✔行证据链/I2 映射覆盖 B2-B9/I3 SPEC 勘误在案/I4 统计算术/I5 交付数字互核/I6 src↔交付盘/I6b 交付盘↔HEAD/I7+I7b 分发包内嵌同源——与上一条所录逐组一致）；
+3. `node probes/probe-b9-verify.mjs` → **REGRESS-GUARD PASS [B9]**（verify.ps1 -TestRun 全绿：哈希基线核验+分发产物锚点相符+隔离启动收敛+userData 标记在位）；
+4. **增量证据（上一条未覆盖档位）**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1`（默认全量自检，非 -TestRun）→ **[PASS] ALL CHECKS PASSED，exit 0**——identity scan clean（scanned 2,655+asar；doc-content 4 处=法律语料 justice 既有口径）/integrity hashes verified: **165 files**/双产物锚点相符（NSIS `2ac72253…`、zip `d0c54f78…`，与 VERIFICATION §8 现行交付态逐字一致）。
+
+**注记在位核验（只读，不改动）**：feature-checklist 统计节 B9 记账注记、VERIFICATION §7（r2 现态）+§8（视觉终验重打）、HANDOFF 一键校验行（165 项口径+口径史 99→100→165）——上一条声称的三处注记全部在位，本条零文档改动、动机检数字为零（I4/I5 不变量保持绿，见上述 consistency 113 checks 复现）。
+
+**工法卡（单位层）**：复核条目即使是总包代录，独立会话也要按其主张原样复跑一遍再确认——复现一致才算"确认"，复现不一致就是新缺陷；-TestRun 档与默认全量档是两条验收路径（前者含隔离启动、后者含全量哈希+产物锚），收口复核至少各跑一次。

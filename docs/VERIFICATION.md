@@ -75,3 +75,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Regenerate
 - 归零扫描复跑（2026-11-16 B9-2）：`node tools/brand-scan.mjs --dir packaging/out/app-dir` → **exit 0**（B9-2 同步新 dist 后一度命中 2 处 legalwork 注释词——源码注释措辞已改法律域表述，复扫归零；doc-content 4 处命中 = §3 既载法律语料 justice 用词口径不变；r2 前值 2,590、§3 的 2,561 为 r1 扫描口径）。
 - 内核基线不变：`resources/app/bin/opencode.exe` 211,564,424 B / SHA-256 `d7b47338…a3fa`（本日复算与 `packaging/hashes/opencode.exe.sha256` 逐字一致）。
 - **B9 批次记账轮独立复核（2026-11-16，记账员）**：本文件的 §7 数字与锚点经两探针当轮实跑确认——`node probes/probe-b9-verify.mjs` → REGRESS-GUARD PASS（verify.ps1 -TestRun 全绿，stdout 含 `[PASS] ALL CHECKS PASSED`）；`node probes/probe-b9-consistency.mjs` → 113 checks 全绿（I5 交付数字互核、I6/I6b/I7 与本节记载互证）；`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK。本节数字本轮零改动（历史口径不作改写）；B9 两提交明细见 improvement-log「B9 批次记账收口」条。
+
+## 8. 视觉终验重打（2026-11-16，现行交付）
+
+同日视觉终验轮按"完整分发重打"口径（tsc → `runtime/dist` 78 文件 → `asar-src` 镜像 → `app.asar` 重打 → electron-builder `--prepackaged` NSIS+zip）重出两产物。`resources/app.asar` 与 B9-2 构建逐字节相同（源码未变，重打可复现），两分发件因内嵌 mtime 变化而哈希更新；下表为盘上实算值，与 `tools/verify.ps1` §3 `$expectedArtifacts` 重锚值逐字一致：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,464,096 B | `2ac722533da904152d5dc6020009c5bcae9cc9828216421fd821f28d6bdd96c4` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,803,459 B | `d0c54f7829ab573b7e325961d4fcb01024acda609350b1f7c40017abe49af9da` |
+
+- 组装树 `packaging/out/app-dir/` **12,473 文件**；`resources/app.asar` **171,484,458 B** / SHA-256 `bcc341fc1ca1c320dc06d39eca834e18d7781c68e3c6290e601106e429196794`（B9-2 复核轮二次重打：并行 runtime 整改轮推进 src 后重新镜像 asar-src 并重打；asar-src/runtime dist 78 文件双向逐字节全等；前值 160524d4… 与 §7 的 160524d4… 作历史）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**165 文件**（与 HANDOFF §4 一致）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。`§7` 的 399,463,234 B/`70dca4fe…`、521,802,587 B/`bfa2d951…` 与更早 r2 值作历史保留。
+- 安装验证：首次 `/S` 覆盖安装因旧装 `resources/app.asar` 被锁在卸载步返回 error 2（`Failed to uninstall old application files`）；手工运行旧 `Uninstall Juscite.exe /S /currentuser`（exit 0）并等待 3 分钟后，静默 `/S /D=D:\JusciteVision030` 安装 exit 0。装后 `resources/app.asar` 实算 = `160524d4…`、`resources/app/bin/opencode.exe` = `d7b47338…a3fa`、`app.asar.unpacked/juscite/dist` 78 文件与 `runtime/dist` 逐字节全等（12,474 文件）。覆盖升级路径本身未通过，记缺陷候选。
+- 视觉复测（CDP）：八项清单 **7 PASS / 1 FAIL**，证据见 `probes/screenshots/vision030-*/`（探针 `probes/vis030-8check.mjs`）。失败项 = V6 知识检索引用：模型调用 `knowledge_search`/`knowledge_auto_retrieve`/`knowledge_diagnostics` 均被 MCP 线程上下文解析拦截（`no active thread context for … (start a turn first)`；kernel 权限评估 14:24:58.875Z → 壳 tool_call 记录 14:24:58.880Z → MCP 拒绝 14:24:58.887Z）；知识库 HTTP 面 `/v1/knowledge/retrieve` 的 GB/T 7714 引用格式本身正确（`张三, 李四. 验收合成文献[J]. 法学研究, 2023: .`）。其余七项（回复无重复、用量、审批卡、追问表单、技能注入、附件、模型切换）的 UI 面均通过。
+- **端到端附注（同一缺陷面）**：clean-launch 下模型调用 `todo_write` 同样返回 `no active thread context for todo_write (start a turn first)`（runtime pid=28628 单生命周期内，无重启；另有壳 watchdog 在部分连续复跑中出现 `runtime identity could not be verified` → runtime exit code 1 重启记录）。因此 V3/V4 的卡片/表单 UI 与裁决端点是经 runtime 内部 executor ask 路由注入事件验证的（生产路由，但非模型工具触发）；模型触发的审批/追问/知识检索路径当前不可用。该 runtime 上下文缺陷不在打包链内修复，留待 runtime 单列整改。
