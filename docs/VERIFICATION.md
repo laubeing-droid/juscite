@@ -1,0 +1,77 @@
+# VERIFICATION — Juscite 0.2.0 组装与分发验证记录
+
+日期：2026-11-14 · 验证对象：本仓 `packaging/out/` 组装树与分发产物 · 全部结果由 `tools/verify.ps1` 及本次记录的命令实际执行得出。
+**2026-11-14 回炉更新**：独立实测（docs/field-test-0.2.0.md）查出 KEY 通道 env 失配两缺陷，经批准修复 runtime `serve-entry.js` 后重打两产物；下列哈希为回炉后最终版，首版产物留档 `packaging/out/dist/pre-rework-20261114/`。
+**2026-11-16 B9 r2 更新**：2026-11-15 16:11/16:15 重打包产物为现行交付态（§1 的 r1 首发哈希随之作历史，正文保留不改）；现行对账以 §7 为准，打包态守卫 = `probes/probe-b9-verify.mjs`。
+
+## 1. 交付产物
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 398,959,057 B | `a9544e433570b6bc5a5e5473a6ff9b01c779003c56b4257947189587b6eb9a5e` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 525,974,231 B | `c7f95e0e43290ed5750700beb84b04b3a010d0648c237a91766302425e15f8b6` |
+
+组装树 `packaging/out/app-dir/`（12,376 文件）为两产物共同来源；`resources/app.asar`（171,467,122 B，回炉后 SHA-256 `c5fc8a6217f8a7879ff77bd1bed174595be0d69c2ac15ac725b88554bf73a9fc`——变化仅来自 unpacked 条目 `juscite/dist/cli/serve-entry.js` 尺寸元数据，壳内字节不变）。
+便携 zip 另有仓外正本副本 `D:\juscite-ft\Juscite-0.2.0-win-x64-r2.zip`（同哈希；工作区内新建 zip 会被本机工件管理守护进程卷走，见 field-test §6 事故 3）。
+
+> 上表与组装树数字均为 r1（2026-11-14 回炉版）首发口径；**现行交付态见 §7（2026-11-16 r2）**。
+
+## 2. 组装对账（换核基线 diff）
+
+- 结构对账：相对基线 app-dir（12,514 文件），消失 226 个文件全部位于旧运行时目录 `app.asar.unpacked/juscite/dist/`；新增 88 个 = 新运行时 8 + 新内核 SDK 依赖 79 + `resources/app/bin/opencode.exe` 1。零结构漂移。
+- 明文变更文件恰为 7 个（壳主进程 1、渲染端 4、热更入口 1、应用清单 1），全部属于既定清零与版本号变更集合；逐处台账见 `packaging/out/neutralize-log.txt`。
+- asar 重打三验：①体积 171,467,122 vs 基线 171,503,766（-0.02%，±15% 内）；②unpacked 文件数 4,127 = 4,266 − 226 + 87 逐项对账闭合；③关键原生模块抽验（better_sqlite3.node、skia.node ×2、codex.exe）SHA-256 与基线一致。
+- 语法验证：业务区 566 个 JS/CJS/MJS 全部通过 `node --check`。
+- 运行时契约冒烟（stub 模式）：`/health` → `{"status":"ok","service":"juscite","mode":"serve"}`；stdout 就绪行 `JUSCITE_READY {json}`；`GET /v1/threads?limit=1` → 200。
+
+## 3. 归零扫描
+
+`node tools/brand-scan.mjs --dir packaging/out/app-dir` → **exit 0**（2,561 个文件 + asar 字节级）。
+
+- 九词黑名单：业务位置 0 命中
+- 品牌拼写围栏：代码/配置位置 0 命中；文档内容 4 处 `justice` 均为法律语料正常用词（实体正义/环境正义语境），已逐处人工复核
+- 作者白名单（author/CompanyName/LegalCopyright）：仅 laubeing-droid / Juscite Contributors，0 异常
+- 扫描器自证：阳性对照树五类违规全检出（exit 1）；换核前基线同口径扫描 exit 1 且命中位置与本次清零集合一致（同工具同豁免、基线脏成品净）
+
+## 4. 豁免清单（§6.1 口径，随交付列明）
+
+1. `node_modules/`（全部层级，含 asar 归档内部条目）
+2. `office-runtime/`（内嵌 CPython 发行版）、`office-fonts/`（字体）
+3. vendored 合规引擎树 `vendor/data-compliance-review-codex/`
+4. 第三方技能作者文档 `resources/skills/web-content-fetcher/README.md`（上游生态安装说明，属 vendored 内容，未做改动）
+5. 微信通道第三方 npm 组件（Tencent，MIT）按上游原包名引用共 3 处（壳内运行时解析 2 处 + 应用清单依赖声明 1 处）；改名会破坏运行时文件解析，故保留并在扫描器中以包名上下文豁免
+6. 上述豁免之外，交付物内不再有黑名单词与品牌拼写围栏命中
+
+## 5. 已知事项
+
+- `Juscite.exe` 版本资源保持基线值（0.1.0）：按既定约束 exe 不在本次变更范围；应用逻辑版本以 `resources/app.asar` 内应用清单（0.2.0）为准。如需对齐需另行做 exe 版本资源更新。
+- NSIS 安装器使用 electron-builder 默认图标（应用本体 exe 图标为品牌图标，不受影响）。
+- 更新配置 `app-update.yml` 为占位域；错误上报 token 置空（上报禁用，可经环境变量注入启用）。
+- 用户数据不迁移（既定决策）：全新数据目录初始化。
+
+## 6. 复跑
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1                # 扫描+哈希+产物
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -TestRun       # 隔离启动检查（自动备份/还原用户数据）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -RegenerateHashes  # 技能/资源树变更后重建哈希基线
+```
+
+## 7. r2 现行交付态（2026-11-16 B9 账实互查重建对账）
+
+2026-11-15 16:11/16:15 重打包（装机实测真相口径，bug-hunt E-3：盘上产物=实测基线、漂移已停止）后的现行交付数字如下——本日独立复算，与 `tools/verify.ps1` §3 `$expectedArtifacts` 重锚值逐字一致：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,463,234 B | `70dca4fe61185a1d70dda4a20e4c881dbdda437d6603935ab36ae96d952d016c` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,802,587 B | `bfa2d95175d917d091772d169e90dd96fbfc97cd4ea9a7e1634b8ea88931c919` |
+
+（上表为 2026-11-16 B9-2 复核轮重出实测值：交付盘 runtime dist 同步至 HEAD 源码后自 `--prepackaged` 重建；r2 前值 399,104,253 B/`3bf123f8…`、521,579,960 B/`404eddcd…` 作历史保留。）
+
+- 组装树 `packaging/out/app-dir/` 现态 **12,473 文件**（2026-11-16 B9-2 复核轮实测：交付盘 runtime dist 曾停在 B1 时代 13 文件而 B2-B7 全部入账——复核坐实的最大账实错位已修，`runtime/dist` 78 文件 robocopy 镜像同步后重出；§2 的 12,514/12,376 与 r2 前值 12,408 均作历史保留）。`resources/app.asar` 现 **171,484,458 B** / SHA-256 `160524d4eb548cd8b240cd6238c9974734d89e581d53f485dd26e9ec9eb77cc8`（B9-2 复核轮自 asar-src 同源重打：dist 78 文件对 staging 与 runtime/dist 双向逐文件字节全等，体积在基线带内 drift 0.01%；B9-1 值 171,467,378 B/`353a949f…` 与 r1 值 171,467,122 B/`c5fc8a62…` 作历史）。
+- 哈希基线 `tools/integrity-hashes.txt` 已按 `-RegenerateHashes` 重建：**165 文件**（2026-11-16 B9-2 复核轮，锚定同步后的 `resources/app.asar.unpacked/juscite/dist` 78 文件全树；B9-1 值 100 文件、r1 值 99 文件口径作废）。账实一致性已固化机检（`probes/probe-b9-consistency.mjs`，113 checks 全绿）：**I6** src↔交付盘（文件集+逐文件字节全等+B2-B7 时代标记盘上命中+asar-src 同源）、**I6b** 交付盘↔HEAD 源码新鲜度（临时目录重跑 tsc，`runtime/dist` 与 HEAD 新构建逐字节全等——防「dist 陈旧但与交付盘自洽」的半错位）、**I7** 分发产物内嵌同源（便携 zip 内 `resources/app.asar` 流式 SHA-256 == 盘上 asar == 本节记载；两产物实算哈希 == 本节 == verify.ps1 锚点；产物 mtime ≥ asar mtime；zip 内 `resources/app.asar.unpacked/juscite/dist` 78 文件逐字节 == runtime/dist——运行时实际加载面也须同源）。
+- 复核轮（2026-11-16）补齐的最后一处账实脱节：`docs/HANDOFF.md` §4 仍写「100 项关键文件哈希」而基线已重建为 165 项——HANDOFF 与 VERIFICATION/verify.ps1 三账现逐字一致（I5/基线行数 机检）。
+- `tools/verify.ps1` §3 `$expectedArtifacts` 已重锚至上表两哈希（2026-11-16 B9-1，本日独立复算一致）；`-TestRun` 全绿由 `probes/probe-b9-verify.mjs` 守卫（隔离启动 15s 断言 + userData 自动备份还原）。
+- 归零扫描复跑（2026-11-16 B9-2）：`node tools/brand-scan.mjs --dir packaging/out/app-dir` → **exit 0**（B9-2 同步新 dist 后一度命中 2 处 legalwork 注释词——源码注释措辞已改法律域表述，复扫归零；doc-content 4 处命中 = §3 既载法律语料 justice 用词口径不变；r2 前值 2,590、§3 的 2,561 为 r1 扫描口径）。
+- 内核基线不变：`resources/app/bin/opencode.exe` 211,564,424 B / SHA-256 `d7b47338…a3fa`（本日复算与 `packaging/hashes/opencode.exe.sha256` 逐字一致）。
+- **B9 批次记账轮独立复核（2026-11-16，记账员）**：本文件的 §7 数字与锚点经两探针当轮实跑确认——`node probes/probe-b9-verify.mjs` → REGRESS-GUARD PASS（verify.ps1 -TestRun 全绿，stdout 含 `[PASS] ALL CHECKS PASSED`）；`node probes/probe-b9-consistency.mjs` → 113 checks 全绿（I5 交付数字互核、I6/I6b/I7 与本节记载互证）；`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK。本节数字本轮零改动（历史口径不作改写）；B9 两提交明细见 improvement-log「B9 批次记账收口」条。

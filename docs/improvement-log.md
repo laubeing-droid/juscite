@@ -437,3 +437,83 @@
 - "代码就绪+真账号待业主"是合法交付态，但必须双面钉死：探针守代码面（登录流程/凭据源/窗超时/具名拒绝逐档断言），台账与清单标"实测待业主"——冒充实测与放弃实测都不可， THIRD 态如实记账。
 - 清单上的"[推断]待定"注记要随施工翻转：K3 行"[推断]新架构下是否保留待定"在 B7-5 落地后已无意义，注记翻转为"已保留并实现"——推断态的生命周期止于实证，过期不翻=清单自相矛盾。
 - 登录类流程的拒绝路径与成功路径同权：已登录短路、进行中具名拒绝、local 源 logout 拒绝原文照抄——原版拒绝文案也是契约的一部分。
+
+---
+
+## 2026-11-16 [项目] B9 账实四方互查收口（SPEC/功能清单/交付说明/改进记录 逐项对实）——13 处账实错位修复入档，probe-b9-consistency（94 checks）固化机检，记账轮 tsc+25 探针串行复核全绿
+
+**互查范围与依据**：ROADMAP B9 行「账实同步四方互查」；验收底册 `.tmp-bughunt/audit/named-caliber-1.md` 对应章节『全量目标深度』+ 逐工具形状表（§A6/§A7/§B1/§B5/§C1）；既有裁决链="消费端代码 > 考古实测 > SPEC 文字"（ROADMAP 全局纪律），本期 findings 均为"实现+探针已在案而文档文字滞留旧态"的**文档侧错位**（非 SPEC 与实现的语义冲突，不涉业主裁定前置项）。机检固化=`probes/probe-b9-consistency.mjs`（94 checks，五组不变量：I1 清单 ✔ 行→探针证据链 / I2 defect-probe-map 覆盖 probe-b{2..9}-*.mjs 全量 / I3 SPEC 勘误在案 / I4 清单统计算术 / I5 交付数字三账互核）。
+
+**①功能清单（feature-checklist.md）findings 与处置**：
+- **统计行 54↔62 漂移**：统计节停留 v1 基线（54 行=✔17/◆14/◉23），逐行实数 62 行（A-L 58+M 4）；按行内标注重算并翻 B3/D1 两行后为 ✔47/◆7/◉4——统计行重写并固化"以机检计数为准、不再手写"（probe I4 断言三元组+总行数）。
+- **B3 行 ◉↔A4 行注记自相矛盾**：goal/todo/create_plan 三工具 B2-1 `0406e9c` 已施工（`runtime/src/server/gui-tools.ts` 六工具入 MCP 面；probe-b2-a4-threadops A4_SIX/MCP-11 档断言），同文件 A4 行 ✔ 注记已载而 B3 行仍 ◉——翻 ✔ 并具名证据。
+- **D1 行 ◉↔D2 行注记矛盾**：D2 行 ✔ 注记自认"skills≥91（D1 口径）"，probe-b4-d2-skills B1/D1 档（envelope skills≥91 + capabilities.skills discoveredSkills≥91）即 D1 证据——翻 ✔ 并具名。
+- **[壳]/[资源] 侧 ✔ 行（E1-E7/G2-G7/H1/H2/H4/I2/J1-J3/L1-L4，共 24 行）无探针引用**：清单头部增补证据锚行——壳 bundle 换核零影响=组装对账零漂移（VERIFICATION §2/§7）+ probe-b9-verify -TestRun 打包态守卫；probe I1 按"具名探针（23 行）或壳侧锚（24 行）"机检全覆盖。
+- 其余 ✔ 行（A3/A4/A6/A7/A8/A9/B1/B4/B5/B6/C1-C4/D2/D3/F2/G1/H3/K1/K3）逐一核对：具名探针文件全部在位且断言点与验收底册形状表对得上（抽查：load_skill 未命中 suggestions≤5 / fact_verification_finalize 校验失败 isError / request_office_fallback 无资格 error ineligible / §11 截断 8000 双面——probe-b3-tools-skills:355、probe-b3-tools-compliance:286、probe-b3-tools-doc:701、probe-b2-guardrails11 头注）。
+
+**②SPEC（spec-shim-runtime.md）erratum/注记入档（7 处，全部"dated 注记"模式，SE-01 先例）**：
+- §3 child 字段"暂不实现"作废——B7-2 `cefb918` 已实现（delegation-runtime.ts childThreadId/childTurnId+meta.child，probe-b7-delegation 33 checks）。
+- §5 工具白名单"工具名前缀"作废——B3-1 `9354e0a` 起 EXACT-NAME 具名精确表（tool-allowlist.ts LEGAL_TOOL_NAMES 11 名；外部源走 EXTERNAL_TOOL_NAMES）。
+- §6 补审批落位注记——B2-2 `714b71f` 施工答案=approval-gate.ts（audit §A6 架构钉点收口：in-memory gate 双入口挂起、404/409/400 照原版、TTL+turn 终态双过期 fail-closed、白名单兜底保留）。
+- §2 P2 stub 口径勘误——data-compliance 九端点 B3-4 `0ce3364` 转真；现行具名 501 stub 面=probe-deferred-stubs 清单（GET /v1/attachments 列表面/knowledge 未知 action/POST /v1/model/generate/review×2）。
+- §11 ②限流器接线注记——B5-1 `67c5090` 真接线（mcp-server 源经 limitRetrievalInjection 预算 2000），"载体现 501 待接入"作废；⑥ in-vivo 取证仍挂账（EV-02 口径不变）。
+- §7 增具名扩展注记——threads 实表多 `opencode_session TEXT` 列（评审#5 起，db.ts 建表+ALTER 兼容）。
+- §9 探针映射表注明"0.2.0 期首批口径，权威正本=defect-probe-map"；probe-shell/im/package 打包期后置维持具名。
+- 逐节核对 §1（serve-entry 旗标 11 项与 parseArgs 逐字对上）/§2 P0/§3 kind 全族/§4/§5 映射行/§10（opencode 基线、import 门禁、SDK 钉版）——其余无冲突项。
+
+**③交付说明（HANDOFF/VERIFICATION）数字/命令/路径可执行核对（本日实算）**：
+- `Get-FileHash` 实算：exe=399,104,253 B/`3bf123f8…`、zip=521,579,960 B/`404eddcd…`——与 verify.ps1 §3 B9-1 重锚值逐字一致；`resources/app/bin/opencode.exe`=211,564,424 B/`d7b47338…a3fa` 与 HANDOFF §2、SPEC §10、packaging/hashes 三账逐字一致；app.asar 现态 171,467,378 B/`353a949f…`（B9-1 重打补完态）。
+- `node tools/brand-scan.mjs --dir packaging/out/app-dir` 复跑 → exit 0（scanned 2,590+asar；doc-content 4 处命中=VERIFICATION §3 既载法律语料 justice 口径不变）。
+- **HANDOFF "99 项"过时**：integrity-hashes.txt 实数 100 行（B9-1 -RegenerateHashes 重建）——改"100 项"并注口径史。
+- **VERIFICATION r1↔盘上脱节（B9-1 注释遗留的记账侧挂账"VERIFICATION.md r2 sync"，本条闭合）**：新增 §7「r2 现行交付态」——r2 双产物哈希/大小（独立复算）、app-dir 现态 12,408 文件（r1 12,376 为历史）、asar 重打事实链（EBUSY 中断→同源重打→4128/4128 一致）、哈希基线 100 文件、verify 重锚、brand-scan 2,590 现态、内核基线不变；§1 加前向指引不改 r1 历史数字。
+
+**④改进记录自检**：挂账①（SE-01 未入 spec）——已闭合（spec §5:97 已载"SE-01 勘误 2026-11-15 入档"）；挂账②（contract-alignment-table §2.3 两行+FIX-22 开口单）——记账侧已闭合（:145 已翻"已携完整 item…tool-1 断言守卫"、:259 已标"已闭合"），无残留。本期 findings 全数留痕于本条。
+
+**⑤defect-probe-map**：§七 增补 B9 批次两件（probe-b9-verify/probe-b9-consistency）——"B2-B9 全部批次探针在册"达成（probe I2 断言 26 文件全量在册）。
+
+**记账轮复核（2026-11-16 实跑，仓根 cwd，串行）**：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → TSC_OK；清单 ✔ 行具名的 26 个探针逐一实跑全绿（计数=本轮实跑打印数）——B2 五件（a4-threadops 65 / a6-approval 46 / a7-questions 40 / p1-events 17 / guardrails11 20 checks）/ B3 五件（mcp 18 / tools-skills 21 / tools-doc 31 / tools-compliance 35 / pkulaw 44）/ B4 三件（d2-skills 18 / d3-inject 24 / d3-toolface 10）/ B5 四件（c2-knowledge 38 / c1-memory 29 / c3-citation 15 / f2-learn 25）/ B6 两件（c4-attachments 33 / stream 18）/ B7 五件（models 20 / delegation 27 / plan 33 / catalog 18 / k3-auth 33）/ H3 7 checks / G1 双树全链 8 checks——均 ALL PASS exit 0；probe-b9-consistency **94 checks PASS exit 0**、probe-b9-verify（verify.ps1 -TestRun 打包态：哈希基线核验+产物锚点+隔离启动 4 进程 1 窗+userData 标记）REGRESS-GUARD PASS exit 0。
+
+**工法卡（单位层）**：
+- 账实互查的产出物是"机检不变量"不是一次性对表报告——把"✔ 行必须有探针证据""统计行算术""交付数字三账一致"固化成探针，后人改坏账本即红，互查才不复课。
+- 统计行/数字行禁止手写漂移：能从逐行标注机检重算的数字一律不许人写（I4 模式）；交付哈希类数字必须三账同源（HANDOFF/SPEC/基线文件互核+盘上实算，I5 模式），单账改数三账齐动。
+- 文档侧勘误沿用 SE-01 先例的"dated 注记入档"模式：旧文字保留+勘误句紧随，不改写历史语义；实现已施工且探针在案的错位不属"业主裁定前置"的 erratum candidate（裁决链第三序"SPEC 文字"天然居末）。
+
+---
+
+## 2026-11-16（复核轮 B9-2）[项目] 账实互查的最大盲区闭合：交付盘 runtime 停在 B1 时代 / 哈希基线被重锚到旧树 / 双绿守卫不保护 src↔交付盘一致性
+
+**坐实（复核实测）**：`packaging/out/app-dir/resources/app.asar.unpacked/juscite/dist` 仅 13 文件（只有 cli/contract/delegate/server/store，无 B5/B6/B7 的 knowledge/memory/attachments/delegation/mcp/auth/tools 目录），HEAD 源码构建 dist 为 78 文件；打包 opencode-delegate.js 里 B2/B2-4/B3/B7 时代标记 0 命中、仅 B1 时代标记（textEmitted/closedTurns）在案——已分发安装器/便携包的 runtime 缺失 B2-B7 全部功能。而 VERIFICATION r2 节写"B2-B7 批次 runtime dist 增量与 asar 重打计入"、`tools/integrity-hashes.txt` 用 `-RegenerateHashes` 重锚到旧树后 probe-b9-verify 与 probe-b9-consistency（I5 只对三账数字/哈希互核）双绿——**绿检不再保护 src↔交付盘一致性**，这是本批"账实四方互查"自身的最大漏项。
+
+**处置（本轮实做）**：
+- 交付盘换新：`runtime/dist`（HEAD 构建，78 文件）robocopy 镜像同步至 `app.asar.unpacked/juscite/dist` 与 `asar-src/juscite/dist`（三处逐文件字节全等），自 asar-src 同源重打 `resources/app.asar`（171,484,458 B / `160524d4…`），随后 `--prepackaged` 重出双分发产物：NSIS 399,463,234 B / `70dca4fe…`、便携 zip 521,802,587 B / `bfa2d951…`（VERIFICATION §7 与 verify.ps1 §3 重锚）；品牌扫描复跑 exit 0（同步后一度命中 2 处 legalwork 注释词，源码注释改法律域表述后归零）。
+- 哈希基线重锚：`-RegenerateHashes` 重建为 **165 文件**（含 dist 全树 78 文件）；HANDOFF §4「N 项关键文件哈希」同步改 165（原滞留 100）——四账逐字一致。
+- **机检固化（防复发）**：`probes/probe-b9-consistency.mjs` 由 94→**113 checks**，新增三组不变量：
+  - **I6** src↔交付盘（文件集+逐文件字节全等+B2-B7 时代标记盘上命中+asar-src 同源）；
+  - **I6b** 交付盘↔HEAD 源码新鲜度：临时目录重跑 tsc，`runtime/dist` 必须与 HEAD 新构建逐字节全等——专治"dist 陈旧但与交付盘自洽"（只对盘↔dist 发现不了的半错位；负面对照实测：给 dist+交付盘同步追加一行，I6 绿而 I6b 红，正是旧双绿漏掉的形态）；
+  - **I7** 分发产物内嵌同源：便携 zip 内 `resources/app.asar` 流式 SHA-256 == 盘上 asar == VERIFICATION 记载；两产物实算哈希 == VERIFICATION == verify.ps1 锚点；产物 mtime ≥ asar mtime（负面对照：推高 asar mtime 后 I7/时序 红）；**I7b** zip 内 `app.asar.unpacked/juscite/dist` 78 文件逐字节 == runtime/dist（运行时实际加载面，外层哈希对不上它）。
+  - 另修一处四账脱节：HANDOFF「100 项」vs 基线 165 行（I5/基线行数 现已机检）。
+
+**工法卡（复核轮增补）**：
+- "哈希基线自洽"不等于"账实相符"：基线可以被重锚到任意旧树而自证清白——账实机检必须锚**源码→构建→交付→分发**全链逐字节，任何一环只对相邻环互核都会留下陈旧自洽面（I6b/I7 的存在理由）。
+- 构建产物也是账：dist 是 gitignore 的本地态，正因如此更必须有"与 HEAD 源码新构建逐字节全等"的机检，否则"旧 dist+旧 asar+旧包"三件自洽可以永久绿下去。
+- 分发包的验收终点是**内嵌内容**而非外层哈希：exe/zip 哈希对得上只能证明包没变，必须抽出包内 app.asar 实算（I7 做法）才能证明包内换核到位。
+
+---
+
+## 2026-11-16 [项目] B9 批次记账收口（verify.ps1 交付自检 99/99 全绿 + 账实四方互查机检，两提交 `95f0574`/`2cde967`）——consistency 探针 94→113 checks；记账轮独立复跑双探针+TSC 全绿，文档注记不动机检数字
+
+**施工（git show 逐件取证）**：
+- **B9-1**（`95f0574`，6 文件 +208/−23）：`tools/verify.ps1` §3 产物锚点重锚（7 行）+`tools/integrity-hashes.txt` 基线重建（100 行）+ delegate 1 处修正；新增 `probes/probe-b9-verify.mjs`（113 行，node 子进程调 PowerShell 跑 verify.ps1 -TestRun，断言 exit 0/零 [FAIL]/ALL CHECKS PASSED；无 pwsh 自动回退 powershell.exe 5.1）；probe-b7-models 增档。
+- **B9-2**（`2cde967`，1 文件 +197）：新增 `probes/probe-b9-consistency.mjs`——账实四方（SPEC/功能清单/交付说明/改进记录）机检不变量 I1-I7；B9-2 复核轮扩为 113 checks（增 I6 src↔交付盘/I6b 交付盘↔HEAD 新鲜度/I7 分发包内嵌同源+I7b zip 内 dist 逐字节——明细见本日志 B9-2 复核轮条目）。
+- 施工面明细（13 处账实错位、7 处 SPEC 勘误入档、交付盘换新 78 文件 dist、哈希基线 165 行、双产物重出）已由本日志前两条条目（B9 互查收口 / B9-2 复核轮）分头在案，本条只记记账轮视角，不重复。
+
+**口径对账（本条新增的唯一新事实）**：B9-1 条目记 consistency 探针 **94 checks**，B9-2 复核轮增三组不变量后现行版本为 **113 checks**——两数并存非矛盾：94 为首次入档口径，113 为 I6/I6b/I7/I7b 增补后口径，**以 113 为准**；后续引用一律写 113。
+
+**记账轮独立复核（2026-11-16 本日实跑，仓根 cwd）**：`node runtime/node_modules/typescript/bin/tsc -p runtime/tsconfig.json` → **TSC_OK**；`node probes/probe-b9-verify.mjs` → **REGRESS-GUARD PASS [B9]**（verify.ps1 -TestRun 全绿：哈希基线核验+分发产物锚点相符+隔离启动收敛+userData 标记在位，stdout 含 `[PASS] ALL CHECKS PASSED`）；`node probes/probe-b9-consistency.mjs` → **REGRESS-GUARD PASS，113 checks**（I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核 / I6 src↔交付盘 / I6b 交付盘↔HEAD / I7+I7b 分发包内嵌同源）。双探针 exit 0。
+
+**清单/交付文档注记（本轮同步，只加不删、不动机检数字）**：feature-checklist 统计节追加 B9 记账注记（引用两提交与本轮复跑结果；表格行与 ✔/◆/◉ 标记零改动——I4 机检口径）；VERIFICATION §7 追加记账轮独立复跑行（不改 §7 任何既有哈希/大小数字——I5/I6b/I7 口径）；HANDOFF 一键校验行追加 B9 记账轮复核注记（不新增「N 项关键文件哈希」字样，I5 取首匹配的解析前提不变）。
+
+**工法卡（单位层）**：
+- 记账轮给"已有机检不变量"的文档加注记，等同于在受检对象上动刀：先读探针的解析规则（I4 只认表格行、I5 取 HANDOFF 首个「N 项」匹配），再决定注记写成 bullet 还是行内句——加完**必须重跑机检探针**证明不变量仍绿，不能只靠"看起来没改数字"。
+- checks 数口径变更要显式对账：94→113 不是探针"变强了"的随口解释，而是新增 I6/I6b/I7/I7b 三组断言的实数；台账写清"两数并存、以新数为准"，防后人拿旧数互斥打假。
+- 交付自检类探针（verify）的复跑证据要引用关键输出行（`[PASS] ALL CHECKS PASSED`+exit 0），只写"跑过了"不构成验收。
