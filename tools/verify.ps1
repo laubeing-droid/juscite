@@ -22,9 +22,12 @@ $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
 $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 
 # Expected distribution artifacts (real SHA-256, computed from the actual files).
+# 2026-11-16 (B9): re-anchored to the 2026-11-15 16:11/16:15 repack - the state the
+# install retest actually ran (bug-hunt E-3: disk artifacts = feature-test truth,
+# drift stopped; VERIFICATION.md r2 sync is the bookkeeper's ledger item).
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '8c38305d1a6b1fc22614c68ccbc13856e77445c0f56e80e1ac0e4ef539f017ec' },
-  @{ Path = 'Juscite-0.2.0-win-x64.zip';    Sha256 = '67c77aa8ab54f68fc89d4ec25b47fa580aa66af8e847cad5b55fee3d3ed25ac8' }
+  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '3bf123f8c2effeeb9f86b6efd36956e7ffaacd6f85b037a32701ef6b14b64f28' },
+  @{ Path = 'Juscite-0.2.0-win-x64.zip';    Sha256 = '404eddcd26b6e31aa24bfbf35bac1e75e571603b522c2ad84eb6150b30ad1946' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
