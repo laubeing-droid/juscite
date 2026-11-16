@@ -5,6 +5,7 @@
 > 实现层图例：[壳]=壳 bundle（换核零影响自动保留）；[runtime]=内层运行时（换核对象，新 runtime 必须实现）；[资源]=resources-extras 随包资产（零影响）；
 > 换核影响图例：✔自动保留 / ◆需新 runtime 实现 / ◉委托 opencode 后映射实现。
 > 注意：✗ = 不适用于本清单（opencode 系独有功能如许可验证/案件工作台不在 Kun版 功能面，不列入）。
+> **[壳]/[资源] 行 ✔ 的证据锚（2026-11-16 B9 账实互查增补）**：壳 bundle 换核零影响 = 组装对账零漂移（`docs/VERIFICATION.md` §2 + §7 r2 现态）+ 打包态隔离启动守卫 `probes/probe-b9-verify.mjs`（tools/verify.ps1 -TestRun 全绿）。[runtime] 行 ✔ 必须具名探针（机检不变量见 `probes/probe-b9-consistency.mjs`）。
 
 ## A. AI 对话内核（换核主战场，[runtime]）
 
@@ -29,7 +30,7 @@
 |---|---|---|---|
 | B1 | 内置工具 18 个 | 7 通用（read/bash/edit/write/grep/find/ls，内核自执行）+ **11 个法律特有（权威清单，审计 named-caliber-1.md §B1 口径，总包代裁 2026-11-15——『第12个』无档案可证，正本=`runtime/src/server/tool-allowlist.ts:41-53` LEGAL_TOOL_NAMES）**：data_compliance / search_skills / load_skill / refresh_skills / install_skill / document_skill_execute / request_document_preferences / resolve_legal_document_template / request_office_fallback / fact_verification_finalize / compress_context。**具名后置（2026-11-15）已解除——B3 批次施工完成（2026-11-16，`9354e0a`..`0db06dd`）**：11 工具 MCP local server 真实现+具名放行表（EXACT-NAME，前缀正则弃用——一个都没匹配上真实工具名的教训在 audit §B1）；记账轮 probe-b3-mcp/skills/doc/compliance 四探针（18/21/31/35 checks）全绿 | ✔ |
 | B2 | 工具审批门 | policy 门（auto/never/...）+ PreToolUse/PostToolUse hooks 语义保留 | ◉ |
-| B3 | GUI 本地工具 | goal/todo/create_plan 工具 | ◉ |
+| B3 | GUI 本地工具 | goal/todo/create_plan 工具 | ✔（B2-1 施工在位：`runtime/src/server/gui-tools.ts` 六工具（get/create/update_goal + todo_list/todo_write + create_plan）入 MCP 面；probe-b2-a4-threadops A4_SIX/MCP 档断言，记账轮复核绿——2026-11-16 B9 账实互查与 A4 行注记对齐翻转） |
 | B4 | 工具目录变更 | tool_catalog_changed 事件、toolCatalogFingerprint。**B7-4 施工完成（2026-11-16，`b068c42`）**：probe-b7-catalog 18 checks 记账轮复核绿 | ✔ |
 | B5 | MCP 工具 | runtime 侧 MCP providers 注册（250ms 异步）；pkulaw 法律调研 prompt 联动（命中同步等待 30s）。**具名后置（2026-11-15）已解除——B3-5 施工完成（2026-11-16，`0db06dd`）**：官方 @modelcontextprotocol/sdk 三 transport（stdio/sse/streamable-http）+ 250ms 异步注册（unref 不阻塞）+ pkulaw 兜底鉴权（9 endpoint 白名单，token 不进诊断/输出）+ BM25 检索（auto 阈值 24/topK 5-10/minScore 0.15）；外部源工具名 catalog 结算时具名注册（EXTERNAL_TOOL_NAMES，永不猜测）；probe-b3-pkulaw 44 checks 记账轮全绿。**仍后置**：officecli 直连注入（§11 继承项，B3 未动，grep 零引用如实） | ✔（officecli 子项仍 ◉） |
 | B6 | 工具结果流式 | onUpdate → tool_result 部分输出。**B6-2 施工完成（2026-11-16，`564f0b2`）**：tool-stream.ts 累积快照+partial:true+工具侧 ≥100ms 节流（原版语义锚点只读取证），载体 data_compliance 终态形状不回归；probe-b6-stream 18 checks 记账轮复核绿 | ✔ |
@@ -47,7 +48,7 @@
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| D1 | 技能库 | 93 目录/91 SKILL.md 全量可用（类案检索/合同审查/证据链/法律解释 8 法/文书生成/合规/脱敏/商标/英美法 24 子库） | ◉ |
+| D1 | 技能库 | 93 目录/91 SKILL.md 全量可用（类案检索/合同审查/证据链/法律解释 8 法/文书生成/合规/脱敏/商标/英美法 24 子库） | ✔（真实树 envelope skills≥91 + capabilities.skills discoveredSkills≥91 断言在 probe-b4-d2-skills B1/D1 档（D2 同源探针），记账轮复核绿——2026-11-16 B9 账实互查翻转） |
 | D2 | 技能管理 | /v1/skills 列表 + refresh/install；壳 skill:list/read-file/save-file/import/open-root、skillhub。**具名后置（决策 #9）已解除——B4-1 施工完成（2026-11-16，`2e2655f`）**：runtime/src/server/skills.ts 列表（envelope 逐字段+skills≥91）/详情/refresh/install 真实现，501 stub 摘除；与 juscite-gui MCP 技能四工具**同源**（同一 sharedSkillCatalog）；probe-b4-d2-skills 18 checks 记账轮复核绿 | ✔（壳侧 IPC 面原样） |
 | D3 | 技能注入 | SkillManifest（triggers/allowedTools/priority）、活动技能上限 3、注入预算 24KB。**B4-2 施工完成（2026-11-16，`e04eb56`）**：skill-injection.ts 触发匹配四档（explicit>command>pattern>fileType，priority 计分）+ 上限 3 + 预算 24KB（超限按优先级截断、标注块随注入文本走：点名被截技能+load_skill 找回指引）+ diagnostics.lastInjection 全链可观测；supplemental 只认显式点名/legacy 零自动激活（原版默认闭位照抄）；probe-b4-d3-inject 24 checks 记账轮复核绿 | ✔ |
 
@@ -137,5 +138,7 @@
 
 ## 统计
 
-- 合计功能项 **54**：✔自动保留 17（IM 全套/文档办公/工作区/运维）、◆需新 runtime 实现 14（会话管理/存储/记忆/知识/附件/技能管理/用量/合规任务/调度等）、◉委托 opencode 后映射实现 23（对话/工具/审批/技能注入/模型）——◉+◆ 共 37 项是新 runtime 的施工范围
-- 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与 12 项升级核对表）
+- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 47 / ◆ 7 / ◉ 4**——2026-11-16 B9 账实互查按逐行标注重算，probe-b9-consistency 机检计数（◆=A10/A11/A12/F1/I1/K2/L5，◉=A1/A2/A5/B2）
+- 口径史：v1 基线（换核前）为 54 行 = ✔17/◆14/◉23；各行翻转以行内注记 + improvement-log 批次条目为凭，统计行以机检计数为准、不再手写
+- 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与升级核对表）；探针映射权威正本 = docs/defect-probe-map.md
+- **B9 批次记账（2026-11-16，记账员）**：两提交 `95f0574`（verify.ps1 交付自检 99/99 全绿修复：哈希基线重建+产物锚点重锚）与 `2cde967`（账实四方互查机检探针，94→113 checks）已入 improvement-log 批次条目。记账轮独立复跑：`probes/probe-b9-verify.mjs` → [PASS] ALL CHECKS PASSED（verify.ps1 -TestRun 全绿）、`probes/probe-b9-consistency.mjs` → 113 checks 全绿、tsc TSC_OK。本行不改动上方统计三元组与任何表格行（I4 机检口径保持）。交付口径现行正本 = VERIFICATION §7（r2 现态）
