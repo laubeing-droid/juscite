@@ -129,6 +129,16 @@ export type AttachmentToolName = (typeof ATTACHMENT_TOOL_NAMES)[number];
 export const DELEGATION_TOOL_NAMES = ['delegate_task'] as const;
 export type DelegationToolName = (typeof DELEGATION_TOOL_NAMES)[number];
 
+/** K3 Codex 账号模式 (ROADMAP B7, 2026-11-16): the model-callable face of the
+ * codex account login flow (executors go through the runtime
+ * /v1/runtime/auth/* HTTP face - the CodexAuthManager and the codex app-server
+ * RPC live in the runtime process). status is read-only; login/logout mutate
+ * the shared account state (policy split lives in tool-allowlist.ts). The
+ * original exposed this family as shell IPC only (codex:auth-*); it rides the
+ * same exact-tool record ladder for approval-gate attribution. */
+export const CODEX_AUTH_TOOL_NAMES = ['codex_auth_status', 'codex_auth_login', 'codex_auth_logout'] as const;
+export type CodexAuthToolName = (typeof CODEX_AUTH_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -138,8 +148,9 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
  * knowledge 14 + the C1 memory four + the F2 learning-iteration six + the C4
- * attachment trio + the A8 delegation tool (they need the owning turn for the
- * approval gate and the thread/workspace scope context). */
+ * attachment trio + the A8 delegation tool + the K3 codex-auth trio (they
+ * need the owning turn for the approval gate and the thread/workspace scope
+ * context). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
@@ -151,6 +162,7 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...LEARNING_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
+  ...CODEX_AUTH_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 

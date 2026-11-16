@@ -51,6 +51,9 @@
  *          /v1/runtime/delegation/child-run face - the child thread + turn
  *          run through the runtime's TurnManager, child events carry the
  *          renderer chip payload; policy auto like the original)
+ *   codex_auth_status / _login / _logout  (K3 Codex 账号模式; ROADMAP B7, the
+ *          original shell IPC codex:auth-* trio over the runtime
+ *          /v1/runtime/auth/* face; status auto, login/logout on-request)
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -1333,6 +1336,69 @@ async function delegateTask(args: Record<string, unknown>, ctx: { threadId: stri
 }
 
 // ---------------------------------------------------------------------------
+// K3 Codex 账号模式 (ROADMAP B7; original CodexAuthManager face, exposed as
+// shell IPC codex:auth-* in the Kun shell). The manager and the codex
+// app-server RPC live in the runtime process - executors go through the
+// runtime /v1/runtime/auth/* HTTP face (same single-writer discipline as the
+// knowledge/memory/attachment families). codex_auth_status is read-only
+// (policy auto); login/logout mutate the shared account state (policy
+// on-request - they park under every asking policy, tool-allowlist.ts).
+// ---------------------------------------------------------------------------
+
+async function codexAuthStatus(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const refresh = args.refresh === true || args.refresh_token === true;
+  const res = await runtimeFetch(`/v1/runtime/auth/status${refresh ? '?refresh=true' : ''}`, { timeoutMs: 30_000 });
+  if (res.status !== 200) {
+    throw new ToolError(`codex_auth_status failed (${res.status}: ${(res.body as { message?: string } | null)?.message ?? 'no message'})`);
+  }
+  return res.body as Record<string, unknown>;
+}
+
+async function codexAuthLogin(): Promise<Record<string, unknown> | ToolResultIsError> {
+  // wait:false - return the hosted authUrl for the user to open in a browser;
+  // completion lands via the codex notification and shows up on
+  // codex_auth_status (a 5-minute hold inside a tool call would just park the
+  // conversation on a page the model cannot open itself).
+  const res = await runtimeFetch('/v1/runtime/auth/login', { method: 'POST', body: { wait: false }, timeoutMs: 60_000 });
+  const body = res.body as { ok?: boolean; message?: string; loginId?: string; authUrl?: string; pending?: boolean; status?: Record<string, unknown> } | null;
+  if (res.status === 503) {
+    return new ToolResultIsError({ error: String(body?.message ?? 'codex account auth is not enabled (auth-mode=api_key)'), code: 'capability_unavailable' });
+  }
+  if (res.status !== 200) {
+    throw new ToolError(`codex_auth_login failed (${res.status}: ${body?.message ?? 'no message'})`);
+  }
+  if (body?.ok !== true) {
+    return new ToolResultIsError({ error: String(body?.message ?? 'ChatGPT login failed.') });
+  }
+  if (body.pending && body.authUrl) {
+    return {
+      status: 'pending',
+      loginId: body.loginId,
+      authUrl: body.authUrl,
+      message: '已发起 ChatGPT 账号登录。请让用户在浏览器中打开 authUrl 完成登录；登录完成后 codex_auth_status 会显示已登录状态。',
+    };
+  }
+  return { status: 'logged_in', ...(body.status ?? {}) };
+}
+
+async function codexAuthLogout(): Promise<Record<string, unknown> | ToolResultIsError> {
+  const res = await runtimeFetch('/v1/runtime/auth/logout', { method: 'POST', body: {}, timeoutMs: 60_000 });
+  const body = res.body as { ok?: boolean; message?: string; status?: Record<string, unknown> } | null;
+  if (res.status === 503) {
+    return new ToolResultIsError({ error: String(body?.message ?? 'codex account auth is not enabled (auth-mode=api_key)'), code: 'capability_unavailable' });
+  }
+  if (res.status !== 200) {
+    throw new ToolError(`codex_auth_logout failed (${res.status}: ${body?.message ?? 'no message'})`);
+  }
+  if (body?.ok !== true) {
+    // named refusal (e.g. the login is shared from the local Codex app) -
+    // honest isError output, the model can explain it instead of retrying
+    return new ToolResultIsError({ error: String(body?.message ?? 'ChatGPT logout failed.') });
+  }
+  return { ok: true, ...(body.status ? { status: body.status } : {}) };
+}
+
+// ---------------------------------------------------------------------------
 // MCP stdio protocol (JSON-RPC 2.0, newline-delimited)
 // ---------------------------------------------------------------------------
 
@@ -2219,6 +2285,37 @@ const TOOLS: ToolDef[] = [
     },
     policy: 'auto',
     run: (args, ctx) => delegateTask(args, ctx),
+  },
+  // ---- K3 Codex 账号模式 (ROADMAP B7; runtime /v1/runtime/auth/* face) ----
+  {
+    name: 'codex_auth_status',
+    description:
+      'Check the ChatGPT (Codex) account login state: loggedIn, email, planType, credentialSource ("local" = the user\'s own Codex app login, "juscite" = signed in inside Juscite), available models and quota windows. Use this before Codex-account work or to verify whether a login completed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        refresh: { type: 'boolean', description: 'Force a token refresh check on the codex side. Default false (cached read).' },
+      },
+      additionalProperties: false,
+    },
+    policy: 'auto',
+    run: (args) => codexAuthStatus(args),
+  },
+  {
+    name: 'codex_auth_login',
+    description:
+      'Start the hosted ChatGPT account login. Returns authUrl for the USER to open in a browser; the flow completes in the background and codex_auth_status then reports loggedIn. Only when the user explicitly asks to connect their ChatGPT account.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'on-request',
+    run: () => codexAuthLogin(),
+  },
+  {
+    name: 'codex_auth_logout',
+    description:
+      'Sign out of the ChatGPT account that was connected inside Juscite. Refuses (isError) when the login is shared from the user\'s own local Codex/ChatGPT app - it must be signed out there. Only when the user explicitly asks to disconnect.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    policy: 'on-request',
+    run: () => codexAuthLogout(),
   },
 ];
 
