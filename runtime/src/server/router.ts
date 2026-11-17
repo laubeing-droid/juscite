@@ -21,16 +21,45 @@ export type Handler = (
 
 interface RouteDef {
   method: string;
+  /** The registered pattern (kept verbatim for snapshot(); segments drive resolve). */
+  path: string;
   segments: string[];
   handler: Handler;
+  handle: RouteHandle;
+}
+
+/** C1 ModuleHost (docs/module-contract-20261117.md §5.1): identity returned by
+ * `add`, consumed by `remove`. Existing callers that ignore it are unaffected. */
+export interface RouteHandle {
+  readonly id: number;
 }
 
 export class Router {
   private routes: RouteDef[] = [];
+  private nextHandleId = 0;
 
-  add(method: string, path: string, handler: Handler): void {
+  /** Returns a handle for remove(). Registration is always APPEND-ONLY
+   * (invariant I-1: first-match-wins order is never reordered). */
+  add(method: string, path: string, handler: Handler): RouteHandle {
     const segments = path.split('/').filter((s) => s.length > 0);
-    this.routes.push({ method: method.toUpperCase(), segments, handler });
+    const handle: RouteHandle = { id: ++this.nextHandleId };
+    this.routes.push({ method: method.toUpperCase(), path, segments, handler, handle });
+    return handle;
+  }
+
+  /** C1 ModuleHost: removes exactly this registration (module uninstall =
+   * remove own routes only); never reorders or touches any other entry. */
+  remove(handle: RouteHandle): boolean {
+    const i = this.routes.findIndex((r) => r.handle === handle);
+    if (i < 0) return false;
+    this.routes.splice(i, 1);
+    return true;
+  }
+
+  /** C1 route-snapshot gate (port-plan §5.1.4): ordered [{method, path}] of
+   * every registration, path = the REGISTERED pattern (`:param` kept). */
+  snapshot(): { method: string; path: string }[] {
+    return this.routes.map((r) => ({ method: r.method, path: r.path }));
   }
 
   get(path: string, h: Handler) { this.add('GET', path, h); }
