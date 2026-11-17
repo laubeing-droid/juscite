@@ -2,7 +2,7 @@
  * data_compliance - model-facing executor (B3 legal tool).
  *
  * Original juscite-Kun版 adapter: dist/adapters/tool/builtin-data-compliance-tool.js
- * (read 2026-11-15 for .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool
+ * (read 2026-11-15 for docs/audit/named-caliber-1.md §B1 per-tool
  * table). The original executed an in-process task service directly; this
  * runtime exposes the same service through the /data-compliance/* HTTP face,
  * so the executor talks to the runtime exactly like approvals/ask and

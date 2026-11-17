@@ -6,7 +6,7 @@
  * root, ~/.juscite/skills as the install target).
  *
  * Wire shapes are the original ones (juscite-Kun版 dist/server/routes/skills.js,
- * read 2026-11-16 for .tmp-bughunt/audit/named-caliber-2.md §4 D2):
+ * read 2026-11-16 for docs/audit/named-caliber-2.md §4 D2):
  *   GET  /v1/skills          -> {enabled, roots, skills[], validationErrors[]}
  *                               (face disabled -> the original degraded empty
  *                               shape incl. lastActivations: [])

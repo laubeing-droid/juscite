@@ -4,7 +4,7 @@
  *
  * Logic and template catalogue ported from the original juscite-Kun版
  * dist/templates/embedded-legal-document-templates.js (read 2026-11-15 for
- * .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool table). The module is an
+ * docs/audit/named-caliber-1.md §B1 per-tool table). The module is an
  * independent implementation: matching is alias-length scoring over a
  * whitespace-stripped query, and the document body is rebuilt from the
  * per-cause request/fact item lists in their original order.

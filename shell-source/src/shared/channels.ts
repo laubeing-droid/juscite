@@ -1,0 +1,164 @@
+/**
+ * The shell's single source of truth for its IPC surface.
+ *
+ * Reversed from `packaging/out/asar-src/out/preload/index.cjs` (186 lines) at
+ * B0-R. Counts are pinned by tests and by the reverse log:
+ *   - 112 unique invoke channels
+ *   - 7 event (main -> renderer) channels
+ *
+ * Adding, renaming, or removing a channel is a contract change: it must appear
+ * in docs/shell-reverse-log-20261117.md and in the preload allow-list below.
+ */
+
+/** All invoke channels the renderer may call, in the original preload order. */
+export const INVOKE_CHANNELS = [
+  'settings:get',
+  'settings:set',
+  'runtime:request',
+  'runtime:reconnect',
+  'codex:auth-status',
+  'codex:auth-login',
+  'codex:auth-logout',
+  'data-compliance:status',
+  'data-compliance:install',
+  'data-compliance:request',
+  'data-compliance:submit',
+  'data-compliance:download-file',
+  'upstream:models',
+  'upstream:models-for-endpoint',
+  'claw:status',
+  'claw:task:run',
+  'schedule:status',
+  'schedule:task:run',
+  'learning-iteration:status',
+  'learning-iteration:list',
+  'learning-iteration:get',
+  'learning-iteration:queue',
+  'learning-iteration:cancel',
+  'learning-iteration:rollback',
+  'claw:im-install:qrcode',
+  'claw:im-install:poll',
+  'workspace:pick-directory',
+  'skill:list',
+  'skill:read-file',
+  'skill:save-file',
+  'skill:import',
+  'skillhub:list',
+  'skillhub:install',
+  'skill:open-root',
+  'deepseek:config:read',
+  'deepseek:config:write',
+  'mcp:install-optional-package',
+  'deepseek:config:open-dir',
+  'git:branches',
+  'git:switch-branch',
+  'git:create-and-switch-branch',
+  'editor:list',
+  'editor:open-path',
+  'file:list-workspace-directory',
+  'file:resolve-workspace',
+  'file:read-workspace',
+  'file:read-workspace-binary',
+  'file:read-workspace-image',
+  'file:write-workspace',
+  'file:create-workspace',
+  'file:create-workspace-directory',
+  'file:save-workspace-clipboard-image',
+  'clipboard:read-image',
+  'file:rename-workspace-entry',
+  'file:delete-workspace-entry',
+  'file:watch-workspace',
+  'file:unwatch-workspace',
+  'write:export',
+  'write:copy-rich-text',
+  'legal-research:export-word',
+  'document:export-markdown',
+  'write:inline-completion',
+  'document:generate',
+  'templates:list',
+  'templates:save',
+  'templates:save-source',
+  'templates:delete',
+  'templates:learn',
+  'templates:generate',
+  'document:material:extract',
+  'history:list',
+  'history:get',
+  'history:save',
+  'history:delete',
+  'history:clear',
+  'write:inline-completion-debug:list',
+  'write:inline-completion-debug:clear',
+  'runtime:sse:start',
+  'runtime:sse:stop',
+  'claw:channel:mirror',
+  'claw:channel:mirror-to-feishu',
+  'claw:task:create-from-text',
+  'schedule:task:create-from-text',
+  'desktop:command',
+  'shell:open-external',
+  'shell:open-path',
+  'knowledge:open-file',
+  'knowledge:upload-file',
+  'notification:turn-complete',
+  'app:version',
+  'gui:update-state',
+  'gui:update-check',
+  'gui:update-download',
+  'gui:update-install',
+  'log:error',
+  'log:get-path',
+  'log:open-dir',
+  'ima:auth-status',
+  'ima:auth-login',
+  'ima:auth-relogin',
+  'ima:auth-logout',
+  'ima:get-config',
+  'ima:get-mcp-config',
+  'ima:auth-refresh',
+  'pkulaw:open-console',
+  'pkulaw:claim-token',
+  'pkulaw:auto-claim-state',
+  'pkulaw:auto-claim-set',
+  'yuandian:open-console',
+  'wk:open-console',
+  'tyc:open-console',
+  'qcc:open-console'
+] as const;
+
+export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
+
+/** Channels the main process pushes to the renderer. */
+export const EVENT_CHANNELS = [
+  'runtime:sse-event',
+  'runtime:sse-end',
+  'runtime:sse-error',
+  'file:workspace-changed',
+  'claw:channel-activity',
+  'data-compliance:install-progress',
+  'gui:update-state'
+] as const;
+
+export type EventChannel = (typeof EVENT_CHANNELS)[number];
+
+const invokeSet: ReadonlySet<string> = new Set(INVOKE_CHANNELS);
+const eventSet: ReadonlySet<string> = new Set(EVENT_CHANNELS);
+
+/**
+ * Preload-side gate. The original preload rejected unknown channels with
+ * `channel not allowed: <name>`; the message is kept verbatim because probes
+ * assert on it.
+ */
+export function isInvokeChannel(channel: string): channel is InvokeChannel {
+  return invokeSet.has(channel);
+}
+
+export function isEventChannel(channel: string): channel is EventChannel {
+  return eventSet.has(channel);
+}
+
+/** Stable, documented counts (reverse log cross-checks these). */
+export const CHANNEL_COUNTS = {
+  invoke: INVOKE_CHANNELS.length,
+  event: EVENT_CHANNELS.length
+} as const;

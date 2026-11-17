@@ -28,7 +28,7 @@
  *    of truth);
  *  - diagnostics: lastActivations + lastInjection
  *    {activeSkillIds, injectedBytes, budgetBytes, blockedToolNames} - the
- *    observability face the audit pins (.tmp-bughunt/audit/named-caliber-2.md
+ *    observability face the audit pins (docs/audit/named-caliber-2.md
  *    §4 D2 ③-7: diagnostics.lastInjection 回显).
  *
  * Channel (kernel architecture translation): the original put

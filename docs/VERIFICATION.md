@@ -68,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Regenerate
 
 （上表为 2026-11-16 B9-2 复核轮重出实测值：交付盘 runtime dist 同步至 HEAD 源码后自 `--prepackaged` 重建；r2 前值 399,104,253 B/`3bf123f8…`、521,579,960 B/`404eddcd…` 作历史保留。）
 
-- 组装树 `packaging/out/app-dir/` 现态 **12,473 文件**（2026-11-16 B9-2 复核轮实测：交付盘 runtime dist 曾停在 B1 时代 13 文件而 B2-B7 全部入账——复核坐实的最大账实错位已修，`runtime/dist` 78 文件 robocopy 镜像同步后重出；§2 的 12,514/12,376 与 r2 前值 12,408 均作历史保留）。`resources/app.asar` 现 **171,484,458 B** / SHA-256 `70f6f9cff3d2ebabeac836b446184a60ca75b4bb1a94195baa5dbd10ceee4e40`（B9-2 复核轮同步重打；src 活态推进期账面随盘上现态刷新，前值 160524d4…/353a949f…/c5fc8a62… 作历史）。
+- 组装树 `packaging/out/app-dir/` 现态 **12,473 文件**（2026-11-16 B9-2 复核轮实测：交付盘 runtime dist 曾停在 B1 时代 13 文件而 B2-B7 全部入账——复核坐实的最大账实错位已修，`runtime/dist` 78 文件 robocopy 镜像同步后重出；§2 的 12,514/12,376 与 r2 前值 12,408 均作历史保留）。`resources/app.asar` 现 **171,484,458 B** / SHA-256 `328dc36d266c89f92f5bc05ad9457feead613b4a5e07c6c0854179b0b442d1ba`（2026-11-18 D1 轮现行；前值 441550b5…（A1）/3b399664…/70f6f9cf…/160524d4…/353a949f…/c5fc8a62… 作历史）。
 - 哈希基线 `tools/integrity-hashes.txt` 已按 `-RegenerateHashes` 重建：**165 文件**（2026-11-16 B9-2 复核轮，锚定同步后的 `resources/app.asar.unpacked/juscite/dist` 78 文件全树；B9-1 值 100 文件、r1 值 99 文件口径作废）。账实一致性已固化机检（`probes/probe-b9-consistency.mjs`，113 checks 全绿）：**I6** src↔交付盘（文件集+逐文件字节全等+B2-B7 时代标记盘上命中+asar-src 同源）、**I6b** 交付盘↔HEAD 源码新鲜度（临时目录重跑 tsc，`runtime/dist` 与 HEAD 新构建逐字节全等——防「dist 陈旧但与交付盘自洽」的半错位）、**I7** 分发产物内嵌同源（便携 zip 内 `resources/app.asar` 流式 SHA-256 == 盘上 asar == 本节记载；两产物实算哈希 == 本节 == verify.ps1 锚点；产物 mtime ≥ asar mtime；zip 内 `resources/app.asar.unpacked/juscite/dist` 78 文件逐字节 == runtime/dist——运行时实际加载面也须同源）。
 - 复核轮（2026-11-16）补齐的最后一处账实脱节：`docs/HANDOFF.md` §4 仍写「100 项关键文件哈希」而基线已重建为 165 项——HANDOFF 与 VERIFICATION/verify.ps1 三账现逐字一致（I5/基线行数 机检）。
 - `tools/verify.ps1` §3 `$expectedArtifacts` 已重锚至上表两哈希（2026-11-16 B9-1，本日独立复算一致）；`-TestRun` 全绿由 `probes/probe-b9-verify.mjs` 守卫（隔离启动 15s 断言 + userData 自动备份还原）。
@@ -82,8 +82,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Regenerate
 
 | 产物 | 位置（仓内） | 大小 | SHA-256 |
 |---|---|---|---|
-| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,469,693 B | `00e800e83423450f4eb6bc0ddf958a231a3c80f7dce41cf1a3a7fe62d4807f23` |
-| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,809,518 B | `a7dc72fdb900688a9723b854ff234886648c121dae5b767bf54e430ec382468a` |
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,469,725 B | `0ab6b62785bac149e6244b03682fee9706b09355a4e0b54dc688a27bd3fd1d35` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,809,436 B | `1ba68da1a2eaac392f01dca81870e42989cc5457b0a58fb7b902b82037a8b766` |
 
 - 组装树 `packaging/out/app-dir/` **12,473 文件**；`resources/app.asar` **171,484,458 B** / SHA-256 `441550b517fe97b92fba81e25820f86e3da287f0dcb7ff5c07252122f7fe687a`（A1 修复轮重打 2026-11-17：供应商身份钳制+chatgpt 诚实面，probe-a1-model-face 15 checks；前值 3b399664…（E-3 终版）/70f6f9cf…/3b399664 前各轮、bcc341fc…、160524d4…（B9-2）作历史：runtime dist 78 文件与 asar-src 双向逐字节全等（b9x-repack 双审计通过）后入位；前值 70f6f9cf…（citation enrich）/3b399664 前各轮（beginTurn/SWR/skills 并行各轮）、bcc341fc…、160524d4…（B9-2）作历史）。
 - 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**165 文件**（与 HANDOFF §4 一致；E-3 终验轮 2026-11-17 02:19 再重建）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。`§8` 前值 399,464,096 B/`2ac72253…`、399,464,723 B/`c6a17ac5…`、399,468,303 B/`d7fc9c94…`、399,468,494 B/`806f42b4…`、399,468,652 B/`bb3e606e…`（zip 对应 521,808,413 B/`83ddfe56…`）与 §7 的 r2 值作历史保留。
