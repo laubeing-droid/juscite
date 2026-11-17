@@ -24,7 +24,7 @@
 - **业主要求**：换成我方黑白图标。
 - **影响**：品牌/标识错误。
 - **待确认（业主）**：①截图出现在哪（Windows 任务栏？应用内某处？）；②出现时机（打开什么功能时出现——ChatGPT 账号登录？还是装完就有？）；③我方黑白图标素材在哪（有无指定文件）。
-- **状态**：转线 B0-R2（壳源重建期统一换装）；台账保持开放
+- **状态**：✅ 素材已到位（2026-11-17 业主指认）：`../juscite-trademark-2026-11-06-wordmark-oneline/`（CNIPA 注册商标包「律引/Juscite」锁定构图；黑白主标 = `00-masters-svg/01-mark-graphic-bw.svg`，另有 navy-gold/字标/组合变体与 PNG 对照）；转线 B0-R2 施工（SVG→ICO/PNG + electron-builder 图标配置随壳源重建落地）；台账保持开放
 
 ## ISSUES-03 「juscite」小写 → 统一「Juscite」
 
