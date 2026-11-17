@@ -32,8 +32,10 @@ const WORKSPACE = join(REPO, '..');
 const require = createRequire(join(WORKSPACE, '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
 
-const APP_EXE = 'D:/JusciteVision030/Juscite.exe';
-const APP_CWD = 'D:/JusciteVision030';
+// A5/R1a①: env-overridable target - the packaged install (default) or a
+// shell-source dev app (VIS_APP_EXE=electron.exe, VIS_APP_CWD=shell-source).
+const APP_EXE = process.env.VIS_APP_EXE ?? 'D:/JusciteVision030/Juscite.exe';
+const APP_CWD = process.env.VIS_APP_CWD ?? 'D:/JusciteVision030';
 const CDP_PORT = 9333;
 const STAMP = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const SHOT_DIR = join(HERE, 'screenshots', `vision030-${STAMP}`);
@@ -83,7 +85,9 @@ function killStrays() {
 }
 const STRIP_ENV = ['JUSCITE_API_KEY', 'JUSCITE_BASE_URL', 'JUSCITE_MODEL', 'DEEPSEEK_API_KEY', 'KIMI_API_KEY',
   'OPENCODE_PROVIDER_API_KEY', 'OPENCODE_PROVIDER_BASE_URL', 'OPENCODE_MODEL', 'JUSCITE_DELEGATE',
-  'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'];
+  'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy',
+  // dev-electron (R1a①): 继承此值会让 electron 退化成纯 Node（DSH 前车之鉴）
+  'ELECTRON_RUN_AS_NODE'];
 
 let child;
 let appLog = [];
@@ -93,7 +97,11 @@ async function launch() {
   writeSettings();
   const env = { ...process.env };
   for (const k of STRIP_ENV) delete env[k];
-  child = spawn(APP_EXE, [`--remote-debugging-port=${CDP_PORT}`], {
+  // dev electron（R1a①）: DSH 实测可用形态 = app 路径在前、port 开关在后
+  const argv = process.env.VIS_APP_CWD
+    ? [`.`, `--remote-debugging-port=${CDP_PORT}`]
+    : [`--remote-debugging-port=${CDP_PORT}`];
+  child = spawn(APP_EXE, argv, {
     cwd: APP_CWD, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   const chunks = [];
