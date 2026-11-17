@@ -68,7 +68,18 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   };
 
   // ---- settings ----------------------------------------------------------
-  put('settings:get', () => ctx.settings.get());
+  put('settings:get', () => {
+    const value = ctx.settings.get();
+    const hasAgents = Boolean(value && typeof value === 'object' && (value as { agents?: unknown }).agents);
+    const runtimeRow = hasAgents ? (value as unknown as { agents: { juscite?: Record<string, unknown> } }).agents.juscite : undefined;
+    ctx.logs.append({
+      category: 'settings',
+      message:
+        `get -> hasAgents=${hasAgents} hasRuntimeRow=${Boolean(runtimeRow)} ` +
+        `port=${String(runtimeRow?.['port'])} dataDir=${String(runtimeRow?.['dataDir']).slice(0, 40)} insecure=${String(runtimeRow?.['insecure'])}`
+    });
+    return value;
+  });
   put('settings:set', (payload) => ctx.settings.patch((payload ?? {}) as Record<string, unknown>));
 
   // ---- runtime plumbing --------------------------------------------------
@@ -79,7 +90,21 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     }
     const method = typeof p.method === 'string' && p.method ? p.method.toUpperCase() : 'GET';
     const body = typeof p.body === 'string' ? p.body : undefined;
-    return ctx.runtime.request(p.path, method, body);
+    const startedAt = Date.now();
+    try {
+      const result = await ctx.runtime.request(p.path, method, body);
+      ctx.logs.append({
+        category: 'req',
+        message: `${method} ${p.path} -> ${result.status} ok=${result.ok} ${Date.now() - startedAt}ms len=${result.body.length}`
+      });
+      return result;
+    } catch (error) {
+      ctx.logs.append({
+        category: 'req',
+        message: `${method} ${p.path} -> THREW after ${Date.now() - startedAt}ms: ${error instanceof Error ? error.message : String(error)}`
+      });
+      throw error;
+    }
   });
   put('runtime:reconnect', () => ctx.runtime.reconnect());
   put('runtime:sse:start', async (payload) => {
@@ -310,8 +335,30 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('codex:auth-login', proxy('POST', '/v1/runtime/auth/login'));
   put('codex:auth-logout', proxy('POST', '/v1/runtime/auth/logout'));
 
-  // K1 upstream model catalog -> /v1/runtime/models (http-server.ts:1147)
-  put('upstream:models', proxy('GET', '/v1/runtime/models'));
+  // K1 upstream model catalog. The runtime returns its own envelope; the
+  // renderer's composer expects `{ ok, modelIds, modelGroups }`
+  // (AppShell `loadComposerModels`). Proxying the raw envelope leaves the pick
+  // list empty and the composer disabled - that was defect CD-5.
+  put('upstream:models', async () => {
+    const res = await ctx.runtime.request('/v1/runtime/models', 'GET');
+    if (!res.ok) {
+      ctx.logs.append({ category: 'models', message: `runtime models -> HTTP ${res.status}` });
+      return { ok: false, modelIds: [], modelGroups: [] };
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(res.body);
+    } catch {
+      ctx.logs.append({ category: 'models', message: 'runtime models -> unparsable body' });
+      return { ok: false, modelIds: [], modelGroups: [] };
+    }
+    const shaped = shapeModelCatalog(raw);
+    ctx.logs.append({
+      category: 'models',
+      message: `runtime models -> ok=${shaped.ok} ids=${shaped.modelIds.length} groups=${shaped.modelGroups.length} rawKeys=${Object.keys(raw as object).join(',')}`
+    });
+    return shaped;
+  });
 
   // F2 learning iteration, six commands -> /v1/learning-iteration/* (http-server.ts:1079-1102)
   put('learning-iteration:status', proxy('GET', '/v1/learning-iteration/status'));
@@ -461,6 +508,70 @@ function requireRecord(value: unknown): Record<string, unknown> {
     throw new Error('expected a plain object payload');
   }
   return value as Record<string, unknown>;
+}
+
+interface ModelGroup {
+  providerId: string;
+  label: string;
+  modelIds: string[];
+}
+
+/**
+ * Project the runtime's model catalog into the composer's expected shape.
+ * Tolerant on purpose: the runtime envelope carries several candidate fields
+ * (`models`, `entries`, `providers`), and an empty pick list disables the
+ * composer, so we accept any of them rather than guessing one.
+ */
+export function shapeModelCatalog(raw: unknown): { ok: boolean; modelIds: string[]; modelGroups: ModelGroup[] } {
+  const ids = new Set<string>();
+  const groups: ModelGroup[] = [];
+  const body = (raw ?? {}) as Record<string, unknown>;
+
+  const pushIds = (value: unknown): string[] => {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (const item of value) {
+      if (typeof item === 'string' && item.trim()) out.push(item.trim());
+      else if (item && typeof item === 'object') {
+        const rec = item as Record<string, unknown>;
+        const id = rec['id'] ?? rec['model'] ?? rec['name'];
+        if (typeof id === 'string' && id.trim()) out.push(id.trim());
+      }
+    }
+    return out;
+  };
+
+  const fromEntries = pushIds(body['entries'] ?? body['modelIds'] ?? body['models']);
+  for (const id of fromEntries) ids.add(id);
+
+  const providers = Array.isArray(body['providers']) ? body['providers'] : [];
+  for (const provider of providers) {
+    if (!provider || typeof provider !== 'object') continue;
+    const rec = provider as Record<string, unknown>;
+    const providerId = typeof rec['id'] === 'string' ? rec['id'] : typeof rec['providerId'] === 'string' ? rec['providerId'] : '';
+    const modelIds = pushIds(rec['models'] ?? rec['modelIds']);
+    if (modelIds.length === 0) continue;
+    for (const id of modelIds) ids.add(id);
+    groups.push({
+      providerId,
+      label: typeof rec['name'] === 'string' ? rec['name'] : providerId || 'models',
+      modelIds
+    });
+  }
+
+  // A single curated catalog (info.models) is the last resort.
+  const models = body['models'];
+  if (typeof models === 'object' && models !== null && !Array.isArray(models)) {
+    const info = models as Record<string, unknown>;
+    const curated = pushIds(info['entries'] ?? [info['primary'], info['pro'], info['flash']]);
+    for (const id of curated) ids.add(id);
+    if (groups.length === 0 && curated.length > 0) {
+      groups.push({ providerId: '', label: 'models', modelIds: curated });
+    }
+  }
+
+  const modelIds = [...ids];
+  return { ok: modelIds.length > 0, modelIds, modelGroups: groups };
 }
 
 function showTurnComplete(payload: unknown): boolean {

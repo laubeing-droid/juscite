@@ -1,13 +1,16 @@
 /**
  * Shell settings: one JSON document in userData.
  *
- * Reversed behavior: the 0.2.0 artifact keeps settings in
- * `<userData>/juscite-settings.json` and reads a legacy
- * `deepseek-gui-settings.json` for migration. Data-dir handling mirrors the
- * artifact: the runtime's default data dir is `~/.juscite/juscite`, and the
- * retired `~/.deepseekgui/coreagent` value is upgraded rather than honored.
+ * SHAPE IS A CONTRACT WITH THE RENDERER (defect CD-4/CD-5). The vendored
+ * renderer reads `settings.agents.juscite.{port,autoStart,dataDir,runtimeToken,
+ * insecure,...}` to decide whether the runtime is reachable; a flat settings
+ * object leaves `agents.juscite` undefined and the composer latches to
+ * "请先连接运行时" forever. Every default below is reversed from the artifact's
+ * `defaultJusciteRuntimeSettings` and its sub-defaults.
  *
- * NOTE: this module never stores credentials. Secrets live in secure-store.ts.
+ * NOTE: this module never stores credentials in plaintext. `apiKey` and
+ * `runtimeToken` are part of the renderer-facing shape but are kept EMPTY here;
+ * real secrets live in secure-store.ts (safeStorage).
  */
 import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -17,26 +20,247 @@ import { dirname, join } from 'node:path';
 export const SETTINGS_FILE_NAME = 'juscite-settings.json';
 export const LEGACY_SETTINGS_FILE_NAME = 'deepseek-gui-settings.json';
 
-/** Runtime data-dir default, verified from the artifact's constant. */
 export const DEFAULT_RUNTIME_DATA_DIR = '~/.juscite/juscite';
-/** Retired default; upgraded, never used to read old data (M2). */
 const LEGACY_COREAGENT_DATA_DIR = '~/.deepseekgui/coreagent';
-/** Runtime HTTP port default, verified from the artifact (DEFAULT_JUSCITE_PORT). */
 export const DEFAULT_RUNTIME_PORT = 8899;
-/** Retired port; upgraded to DEFAULT_RUNTIME_PORT. */
 const LEGACY_LOCAL_HTTP_DEFAULT_PORT = 7878;
 const DEFAULT_MODEL = 'deepseek-flash';
+const DEFAULT_APPROVAL_POLICY = 'auto';
+const DEFAULT_SANDBOX_MODE = 'danger-full-access';
+
+/** Reversed field-for-field from the artifact. */
+export interface JusciteRuntimeSettings {
+  binaryPath: string;
+  port: number;
+  autoStart: boolean;
+  authMode: string;
+  codexBinaryPath: string;
+  apiKey: string;
+  baseUrl: string;
+  providerId: string;
+  runtimeToken: string;
+  dataDir: string;
+  model: string;
+  approvalPolicy: string;
+  sandboxMode: string;
+  restrictFileAccessToWorkspace: boolean;
+  tokenEconomyMode: boolean;
+  tokenEconomy: {
+    enabled: boolean;
+    compressToolDescriptions: boolean;
+    compressToolResults: boolean;
+    conciseResponses: boolean;
+    historyHygiene: {
+      maxToolResultLines: number;
+      maxToolResultBytes: number;
+      maxToolResultTokens: number;
+      maxToolArgumentStringBytes: number;
+      maxArrayItems: number;
+    };
+  };
+  insecure: boolean;
+  endpointFormat: string;
+  mcpSearch: {
+    enabled: boolean;
+    mode: string;
+    autoThresholdToolCount: number;
+    topKDefault: number;
+    topKMax: number;
+    minScore: number;
+  };
+  storage: { backend: string; sqlitePath: string };
+  contextCompaction: {
+    defaultSoftThreshold: number;
+    defaultHardThreshold: number;
+    summaryMode: string;
+    summaryTimeoutMs: number;
+    summaryMaxTokens: number;
+    summaryInputMaxBytes: number;
+  };
+  runtimeTuning: {
+    toolStorm: { enabled: boolean; windowSize: number; threshold: number };
+    toolArgumentRepair: { maxStringBytes: number };
+  };
+}
 
 export interface ShellSettings {
-  dataDir: string;
-  port: number;
-  model: string;
+  version: number;
+  locale: string;
+  theme: string;
+  uiFontScale: string;
+  provider: Record<string, unknown>;
+  agents: { juscite: JusciteRuntimeSettings };
   workspaceRoot: string;
-  /** Update feed base URL (self-hosted JSON manifest, not electron-updater). */
+  log: { enabled: boolean; retentionDays: number };
+  notifications: { turnComplete: boolean };
+  appBehavior: { openAtLogin: boolean; startMinimized: boolean; closeToTray: boolean };
+  keyboardShortcuts: { bindings: Record<string, unknown> };
+  guiUpdate: { channel: string };
+  write: Record<string, unknown>;
+  claw: Record<string, unknown>;
+  schedule: Record<string, unknown>;
+  learningIteration: Record<string, unknown>;
   updateBaseUrl: string;
   runInBackground: boolean;
-  autoStartRuntime: boolean;
   [key: string]: unknown;
+}
+
+export const DEFAULT_WRITE_WORKSPACE_ROOT = '~/.juscite/write_workspace';
+const DEFAULT_SCHEDULE_INTERNAL_PORT = 8788;
+const DEFAULT_WEIXIN_BRIDGE_RPC_URL = 'http://127.0.0.1:18790/api/v1/admin/rpc';
+const DEFAULT_GUI_UPDATE_CHANNEL = 'stable';
+const DEFAULT_UI_FONT_SCALE = 'medium';
+
+/**
+ * Reversed from the artifact's `defaultClawSettings`. `channels` MUST be an
+ * array: the renderer dereferences `settings.claw.channels` WITHOUT a guard in
+ * the connect path, and its absence aborted the whole connection with
+ * "Cannot read properties of undefined (reading 'channels')" (defect CD-5).
+ */
+function defaultClawSettings(): Record<string, unknown> {
+  return {
+    enabled: false,
+    skills: { defaultNames: [], extraDirs: [], promptPrefix: '' },
+    im: {
+      enabled: false,
+      provider: 'feishu',
+      port: 8787,
+      path: '/claw/im',
+      secret: '',
+      weixinBridgeUrl: DEFAULT_WEIXIN_BRIDGE_RPC_URL,
+      workspaceRoot: '',
+      model: DEFAULT_MODEL,
+      mode: 'agent',
+      responseTimeoutMs: 120_000
+    },
+    channels: [],
+    tasks: []
+  };
+}
+
+function defaultScheduleSettings(): Record<string, unknown> {
+  return {
+    enabled: false,
+    defaultWorkspaceRoot: '',
+    model: DEFAULT_MODEL,
+    mode: 'agent',
+    promptPrefix: '',
+    skills: { defaultNames: [], extraDirs: [] },
+    keepAwake: false,
+    internal: { port: DEFAULT_SCHEDULE_INTERNAL_PORT, secret: '' },
+    tasks: []
+  };
+}
+
+function defaultLearningIterationSettings(): Record<string, unknown> {
+  return {
+    enabled: true,
+    cadence: 'daily',
+    idleMinutes: 15,
+    keepRunningInTray: true,
+    initialBackfill: 'full',
+    applyPolicy: 'auto-with-rollback'
+  };
+}
+
+function defaultWriteSettings(): Record<string, unknown> {
+  return {
+    defaultWorkspaceRoot: DEFAULT_WRITE_WORKSPACE_ROOT,
+    activeWorkspaceRoot: DEFAULT_WRITE_WORKSPACE_ROOT,
+    workspaces: [DEFAULT_WRITE_WORKSPACE_ROOT],
+    inlineCompletion: {
+      enabled: true,
+      retrievalEnabled: true,
+      longCompletionEnabled: true,
+      apiKey: '',
+      baseUrl: '',
+      inheritModel: true,
+      model: DEFAULT_MODEL,
+      debounceMs: 650,
+      longDebounceMs: 1_200
+    }
+  };
+}
+
+export function defaultJusciteRuntimeSettings(): JusciteRuntimeSettings {
+  return {
+    binaryPath: '',
+    port: DEFAULT_RUNTIME_PORT,
+    autoStart: true,
+    authMode: 'api_key',
+    codexBinaryPath: '',
+    apiKey: '',
+    baseUrl: '',
+    providerId: '',
+    runtimeToken: '',
+    dataDir: DEFAULT_RUNTIME_DATA_DIR,
+    model: DEFAULT_MODEL,
+    approvalPolicy: DEFAULT_APPROVAL_POLICY,
+    sandboxMode: DEFAULT_SANDBOX_MODE,
+    restrictFileAccessToWorkspace: false,
+    tokenEconomyMode: false,
+    tokenEconomy: {
+      enabled: false,
+      compressToolDescriptions: true,
+      compressToolResults: true,
+      conciseResponses: true,
+      historyHygiene: {
+        maxToolResultLines: 320,
+        maxToolResultBytes: 32 * 1024,
+        maxToolResultTokens: 8_000,
+        maxToolArgumentStringBytes: 32 * 1024,
+        maxArrayItems: 80
+      }
+    },
+    // Dev/source builds run the runtime with --insecure (parity with the
+    // packaged 0.2.0 shell). The renderer must see this or it waits for a token.
+    insecure: true,
+    endpointFormat: '',
+    mcpSearch: {
+      enabled: true,
+      mode: 'auto',
+      autoThresholdToolCount: 24,
+      topKDefault: 5,
+      topKMax: 10,
+      minScore: 0.15
+    },
+    storage: { backend: 'hybrid', sqlitePath: '' },
+    contextCompaction: {
+      defaultSoftThreshold: 16_000,
+      defaultHardThreshold: 24_000,
+      summaryMode: 'heuristic',
+      summaryTimeoutMs: 15_000,
+      summaryMaxTokens: 8_000,
+      summaryInputMaxBytes: 512 * 1024
+    },
+    runtimeTuning: {
+      toolStorm: { enabled: true, windowSize: 8, threshold: 3 },
+      toolArgumentRepair: { maxStringBytes: 512 * 1024 }
+    }
+  };
+}
+
+export function defaultSettings(): ShellSettings {
+  return {
+    version: 1,
+    locale: 'zh',
+    theme: 'system',
+    uiFontScale: DEFAULT_UI_FONT_SCALE,
+    provider: {},
+    agents: { juscite: defaultJusciteRuntimeSettings() },
+    workspaceRoot: join(homedir(), 'Desktop'),
+    log: { enabled: true, retentionDays: 2 },
+    notifications: { turnComplete: true },
+    appBehavior: { openAtLogin: false, startMinimized: false, closeToTray: false },
+    keyboardShortcuts: { bindings: {} },
+    guiUpdate: { channel: DEFAULT_GUI_UPDATE_CHANNEL },
+    write: defaultWriteSettings(),
+    claw: defaultClawSettings(),
+    schedule: defaultScheduleSettings(),
+    learningIteration: defaultLearningIterationSettings(),
+    updateBaseUrl: '',
+    runInBackground: true
+  };
 }
 
 function expandHome(p: string): string {
@@ -65,18 +289,6 @@ export function upgradeLegacyPort(value: unknown): number {
   return n;
 }
 
-export function defaultSettings(): ShellSettings {
-  return {
-    dataDir: DEFAULT_RUNTIME_DATA_DIR,
-    port: DEFAULT_RUNTIME_PORT,
-    model: DEFAULT_MODEL,
-    workspaceRoot: '',
-    updateBaseUrl: '',
-    runInBackground: true,
-    autoStartRuntime: true
-  };
-}
-
 export class SettingsStore {
   readonly path: string;
   private value: ShellSettings;
@@ -93,39 +305,79 @@ export class SettingsStore {
       if (!existsSync(candidate)) continue;
       try {
         const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as Record<string, unknown>;
+        const runtimeRaw = ((parsed['agents'] as Record<string, unknown> | undefined)?.['juscite'] ?? {}) as Partial<JusciteRuntimeSettings>;
+        const claw = { ...defaultClawSettings(), ...((parsed['claw'] as Record<string, unknown> | undefined) ?? {}) };
+        if (!Array.isArray(claw['channels'])) claw['channels'] = [];
+        if (!Array.isArray(claw['tasks'])) claw['tasks'] = [];
         return {
           ...defaults,
           ...parsed,
-          dataDir: upgradeLegacyDataDir(parsed['dataDir']),
-          port: upgradeLegacyPort(parsed['port']),
-          model: typeof parsed['model'] === 'string' && parsed['model'].trim() ? parsed['model'] : defaults.model
-        };
+          provider: (parsed['provider'] as Record<string, unknown> | undefined) ?? {},
+          log: { ...defaults.log, ...((parsed['log'] as object | undefined) ?? {}) },
+          notifications: { ...defaults.notifications, ...((parsed['notifications'] as object | undefined) ?? {}) },
+          guiUpdate: { ...defaults.guiUpdate, ...((parsed['guiUpdate'] as object | undefined) ?? {}) },
+          claw,
+          schedule: { ...defaultScheduleSettings(), ...((parsed['schedule'] as Record<string, unknown> | undefined) ?? {}) },
+          learningIteration: {
+            ...defaultLearningIterationSettings(),
+            ...((parsed['learningIteration'] as Record<string, unknown> | undefined) ?? {})
+          },
+          write: { ...defaultWriteSettings(), ...((parsed['write'] as Record<string, unknown> | undefined) ?? {}) },
+          agents: {
+            juscite: {
+              ...defaults.agents.juscite,
+              ...runtimeRaw,
+              port: upgradeLegacyPort(runtimeRaw.port),
+              dataDir: upgradeLegacyDataDir(runtimeRaw.dataDir)
+            }
+          }
+        } as ShellSettings;
       } catch {
-        // A malformed settings file must not brick the shell: fall through to
-        // defaults and let the next save rewrite it.
+        // A malformed settings file must not brick the shell.
         continue;
       }
     }
     return defaults;
   }
 
+  /** Full settings document, exactly as the renderer expects it. */
   get(): Readonly<ShellSettings> {
     return this.value;
   }
 
-  /** Shallow merge; unknown keys are preserved (the artifact did the same). */
+  /** The runtime row (`settings.agents.juscite`). */
+  runtime(): Readonly<JusciteRuntimeSettings> {
+    return this.value.agents.juscite;
+  }
+
+  /**
+   * Shallow top-level merge plus a deep merge into `agents.juscite` when the
+   * caller passes that key.
+   */
   patch(partial: Record<string, unknown>): ShellSettings {
-    const next: ShellSettings = { ...this.value, ...partial };
-    next.dataDir = upgradeLegacyDataDir(next.dataDir);
-    next.port = upgradeLegacyPort(next.port);
+    const next: ShellSettings = { ...this.value };
+    for (const [key, value] of Object.entries(partial)) {
+      if (key === 'agents' && value && typeof value === 'object') {
+        const incoming = (value as { juscite?: Partial<JusciteRuntimeSettings> }).juscite ?? {};
+        next.agents = { juscite: { ...next.agents.juscite, ...incoming } };
+      } else {
+        (next as Record<string, unknown>)[key] = value;
+      }
+    }
+    next.agents.juscite.dataDir = upgradeLegacyDataDir(next.agents.juscite.dataDir);
+    next.agents.juscite.port = upgradeLegacyPort(next.agents.juscite.port);
     this.value = next;
     this.persist();
     return this.value;
   }
 
-  /** Resolved absolute runtime data dir. */
+  /** Patch only the runtime row. */
+  patchRuntime(partial: Partial<JusciteRuntimeSettings>): ShellSettings {
+    return this.patch({ agents: { juscite: partial } });
+  }
+
   resolvedDataDir(): string {
-    return expandHome(this.value.dataDir);
+    return expandHome(this.value.agents.juscite.dataDir);
   }
 
   private persist(): void {

@@ -43,7 +43,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spawnRt, waitReady, req, collectSse, cleanupRt, makeChecks, sleep, REPO_ROOT } from './rig.mjs';
+import { spawnRt, waitReady, req, collectSse, cleanupRt, makeChecks, sleep, REPO_ROOT, ensureAbiCompatibleNode } from './rig.mjs';
+
+// Phase 2 是进程内真实 store/delegate rig（rig.mjs:76-89 口径，probe-b2-guardrails11
+// 同款）：ABI 不兼容的 gate node 上先重 exec 再跑，否则 openStore 即 ERR_DLOPEN_FAILED。
+// 必须先于任何 checks/state。
+ensureAbiCompatibleNode();
 
 const PORT = 18948;
 const MCP_ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'tools', 'mcp-server.js');

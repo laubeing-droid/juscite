@@ -1,0 +1,179 @@
+﻿# gate.ps1 - D1-3 packaging-chain gate (one command, steps selectable)
+#
+# Canonical chain (writing scope = packaging/out + verify.ps1 SS3 anchors only;
+# assembly-tree/reference-tree zero-write outside that):
+#   mirror   robocopy /MIR runtime\dist -> packaging\out\asar-src\juscite\dist
+#   repack   node packaging\scripts\b9x-repack.mjs (asar pack + byte-audit + app-dir refresh)
+#   eb       electron-builder --prepackaged ..\out\app-dir  (cwd packaging\repack;
+#            PROXY ENV VARS ARE REMOVED FIRST - with a dead local proxy set eb hangs forever)
+#   zip      7z flat-pack app-dir -> dist\Juscite-0.2.0-win-x64.zip (playbook SS4.4)
+#   sha      SHA-256 of both distribution artifacts (fresh readings)
+#   reanchor re-set tools\verify.ps1 SS3 $expectedArtifacts to those fresh readings,
+#            then print the -RegenerateHashes / three-accounts checklist
+#   manifest node probes\gen-probe-manifest.mjs -> probes\manifest.json (five categories)
+#   contract node probes\probe-d1-contract-table.mjs (doc SS4.1 endpoints == runtime routes)
+#
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1                      # full chain
+#   powershell ... -File tools\gate.ps1 -Steps manifest,contract                            # light steps only
+#   powershell ... -File tools\gate.ps1 -Steps mirror,repack,eb,zip,sha,reanchor            # rebuild chain only
+#   powershell ... -File tools\gate.ps1 -ListSteps
+# NOTE: this file MUST stay UTF-8 with BOM (PS 5.1), same rule as tools\verify.ps1.
+
+param(
+  [string]$Steps = 'all',
+  [switch]$ListSteps
+)
+# CLI-style "--Steps <value>" tolerance: if PowerShell did not bind it, pick it up from $args
+if ($args.Count -ge 2 -and ($args[0] -eq '--Steps')) { $Steps = [string]$args[1] }
+elseif ($args.Count -ge 1 -and ($args[0] -like '--Steps=*')) { $Steps = [string]($args[0] -replace '^--Steps=', '') }
+
+$ErrorActionPreference = 'Stop'
+
+$toolRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = Split-Path -Parent $toolRoot
+$wsRoot   = Split-Path -Parent $repoRoot
+$distDir     = Join-Path $repoRoot 'packaging\out\dist'
+$appDir      = Join-Path $repoRoot 'packaging\out\app-dir'
+$asarSrcDist = Join-Path $repoRoot 'packaging\out\asar-src\juscite\dist'
+$repackDir   = Join-Path $repoRoot 'packaging\repack'
+$ebCli       = Join-Path $wsRoot '.tools\node_modules\electron-builder\cli.js'
+$sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
+$verifyPs1   = Join-Path $toolRoot 'verify.ps1'
+$artifacts   = @('Juscite-Setup-0.2.0-x64.exe', 'Juscite-0.2.0-win-x64.zip')
+
+$order  = @('mirror', 'repack', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
+$script:FreshSha = $null
+
+function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
+function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
+
+if ($ListSteps) {
+  Write-Output ("steps: " + ($order -join ', ') + " | 'all' = full chain")
+  Write-Output "default chain: mirror -> repack -> eb -> zip -> sha -> reanchor -> manifest -> contract"
+  exit 0
+}
+
+# parse -Steps (canonical order enforced regardless of how the caller listed them)
+$sel = @($Steps.ToLower() -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($sel.Count -eq 0) { Write-Fail "empty -Steps; valid: $($order -join ',') | all" }
+if ($sel -contains 'all') { $selected = $order }
+else {
+  $unknown = @($sel | Where-Object { $order -notcontains $_ })
+  if ($unknown.Count -gt 0) { Write-Fail "unknown step(s): $($unknown -join ', '); valid: $($order -join ',') | all" }
+  $selected = @($order | Where-Object { $sel -contains $_ })
+}
+Write-Output ("[gate] steps: " + ($selected -join ' -> '))
+
+function Step-Mirror {
+  Write-Output '=== [mirror] robocopy /MIR runtime\dist -> asar-src\juscite\dist ==='
+  $src = Join-Path $repoRoot 'runtime\dist'
+  if (-not (Test-Path -LiteralPath $src)) { Write-Fail 'runtime\dist missing - build first: tsc -p runtime/tsconfig.json' }
+  & robocopy.exe $src $asarSrcDist /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
+  $rc = $LASTEXITCODE
+  if ($rc -ge 8) { Write-Fail "robocopy /MIR failed: exit $rc (0-7 = ok)" }
+  Write-Pass "mirror ok (robocopy exit $rc)"
+}
+
+function Step-Repack {
+  Write-Output '=== [repack] node packaging\scripts\b9x-repack.mjs ==='
+  & node (Join-Path $repoRoot 'packaging\scripts\b9x-repack.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "b9x-repack failed: exit $LASTEXITCODE" }
+  Write-Pass 'repack ok (asar pack + dist byte-audit + app-dir resources refresh)'
+}
+
+function Step-Eb {
+  Write-Output '=== [eb] electron-builder --prepackaged ..\out\app-dir (proxy env stripped) ==='
+  if (-not (Test-Path -LiteralPath $appDir)) { Write-Fail "app-dir missing: $appDir" }
+  if (-not (Test-Path -LiteralPath $ebCli)) { Write-Fail "electron-builder cli not found: $ebCli" }
+  # eb does update/toolchain network checks through got() - with a proxy env pointing at a
+  # dead local proxy it blocks forever. Strip before spawn; never print the values.
+  foreach ($name in @('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','FTP_PROXY','http_proxy','https_proxy','all_proxy','ftp_proxy')) {
+    Remove-Item -LiteralPath ("Env:" + $name) -ErrorAction SilentlyContinue
+  }
+  $log = Join-Path $repackDir ("gate-eb-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+  Push-Location $repackDir
+  try {
+    & node $ebCli --prepackaged $appDir 2>&1 | Tee-Object -FilePath $log
+  } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0) { Write-Fail "electron-builder failed: exit $LASTEXITCODE (log: $log)" }
+  Write-Pass "eb ok (NSIS rebuilt from app-dir; log: $log)"
+}
+
+function Step-Zip {
+  Write-Output '=== [zip] 7z flat-pack app-dir -> dist\Juscite-0.2.0-win-x64.zip ==='
+  if (-not (Test-Path -LiteralPath $sevenZip)) { Write-Fail "7z not found: $sevenZip" }
+  $zipPath = Join-Path $distDir $artifacts[1]
+  Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+  Push-Location $appDir
+  try { & $sevenZip a -tzip -mx=9 $zipPath '*' | Out-Null } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0) { Write-Fail "7z pack failed: exit $LASTEXITCODE" }
+  Write-Pass ("zip ok: " + (Get-Item -LiteralPath $zipPath).Length + " B (flat layout, Juscite.exe at root)")
+}
+
+function Step-Sha {
+  Write-Output '=== [sha] SHA-256 of both distribution artifacts ==='
+  $script:FreshSha = @{}
+  foreach ($name in $artifacts) {
+    $p = Join-Path $distDir $name
+    if (-not (Test-Path -LiteralPath $p)) { Write-Fail "artifact missing: $p" }
+    $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+    $script:FreshSha[$name] = $h
+    Write-Pass ($name + " sha256 " + $h + " (" + (Get-Item -LiteralPath $p).Length + " B)")
+  }
+}
+
+function Step-Reanchor {
+  Write-Output '=== [reanchor] re-set tools\verify.ps1 SS3 $expectedArtifacts to fresh readings ==='
+  if (-not $script:FreshSha) { Write-Fail 'reanchor needs same-run fresh readings - include step: sha' }
+  $text = [System.IO.File]::ReadAllText($verifyPs1)
+  $changed = $false
+  foreach ($name in $artifacts) {
+    $h = $script:FreshSha[$name]
+    $pattern = "Path\s*=\s*'" + [regex]::Escape($name) + "'\s*;\s*Sha256\s*=\s*'[0-9a-fA-F]{64}'"
+    $rx = New-Object System.Text.RegularExpressions.Regex($pattern)
+    $m = $rx.Match($text)
+    if (-not $m.Success) { Write-Fail "verify.ps1 SS3 anchor line not found for: $name" }
+    if ($m.Value -like "*'$($h.ToLower())'*") { Write-Pass "$name anchor already current" ; continue }
+    $text = $rx.Replace($text, ("Path = '" + $name + "'; Sha256 = '" + $h.ToLower() + "'"), 1)
+    $changed = $true
+    Write-Pass "$name anchor -> $($h.ToLower())"
+  }
+  if ($changed) {
+    [System.IO.File]::WriteAllText($verifyPs1, $text, (New-Object System.Text.UTF8Encoding $true))
+    Write-Pass 'verify.ps1 written (UTF-8 BOM preserved)'
+  }
+  Write-Output '[NEXT] three-accounts checklist (manual, by design):'
+  Write-Output '  1) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -RegenerateHashes   # rebuild integrity baseline'
+  Write-Output '  2) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1                      # full re-run -> ALL CHECKS PASSED'
+  Write-Output '  3) sync docs/VERIFICATION.md (current-delivery table) + docs/HANDOFF.md artifact hashes (three accounts: verify.ps1 SS3 / VERIFICATION / HANDOFF)'
+}
+
+function Step-Manifest {
+  Write-Output '=== [manifest] probe manifest (five categories) ==='
+  & node (Join-Path $repoRoot 'probes\gen-probe-manifest.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "gen-probe-manifest failed: exit $LASTEXITCODE" }
+  Write-Pass 'manifest ok (probes/manifest.json)'
+}
+
+function Step-Contract {
+  Write-Output '=== [contract] doc SS4.1 endpoints == runtime route registration surface ==='
+  & node (Join-Path $repoRoot 'probes\probe-d1-contract-table.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "probe-d1-contract-table failed: exit $LASTEXITCODE" }
+  Write-Pass 'contract ok (named diff report: zero diff)'
+}
+
+foreach ($step in $selected) {
+  switch ($step) {
+    'mirror'   { Step-Mirror }
+    'repack'   { Step-Repack }
+    'eb'       { Step-Eb }
+    'zip'      { Step-Zip }
+    'sha'      { Step-Sha }
+    'reanchor' { Step-Reanchor }
+    'manifest' { Step-Manifest }
+    'contract' { Step-Contract }
+  }
+}
+Write-Pass 'GATE DONE (selected steps all green)'
+exit 0

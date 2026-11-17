@@ -486,6 +486,35 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 
 ---
 
+## 4.6 dev 形态连接态缺陷链（CD-2…CD-6，2026-11-17 夜）
+
+总包实测：dev 壳界面全渲染，但 `window.dsGui` 缺失 → composer 禁用。逐层定位出**六个**独立根因，每个都单独可致 composer 死锁；全部修完，状态从「请先连接运行时（硬失败）」推进到「首次配置引导」。
+
+| ID | 根因 | 证据 | 修法 |
+|---|---|---|---|
+| **CD-1** | sandboxed preload 不能相对 `require`：preload 内 `require("../shared/channels.js")` 抛错 → 桥根本没注入 | `out/preload/index.js:17` 的 require；Electron≥20 默认 sandbox | 构建期内联通道表（`scripts/build-preload.mjs`），`sandbox: true` 保留；产物断言 `remaining requires: [electron]` |
+| **CD-2** | `runtime:request` 返回形状错：原壳是 `{ok, status, body:<原始字符串>}`，调用方自己 `JSON.parse`；我返回了已解析对象 | 原壳 `runtimeRequestViaHost`：`return { ok: res.ok, status: res.status, body: text }` | 改为原样返回字符串 + `ok`；超时 POST 60s / 其余 15s；GET 失败重试一次 |
+| **CD-3** | 鉴权漂移：dev 我给 runtime 注了 token，打包形态是 `--insecure` 无鉴权 | 探针直连 `/v1/runtime/info` 401 | spawn 追加 `--insecure`、不再注入 token；直连 `/v1/runtime/info` 实测 **200** |
+| **CD-4** | 同步日志 + 无人读的 stderr 把主线程写死 | 日志停在 `awaiting health` 后**心跳一次不响**；最小 Electron 实验证明 spawn/http 均正常 | `LogSink` 改异步队列批量刷盘；仅 TTY 才写 stderr |
+| **CD-5** | settings 形状不是渲染层的契约：渲染层读 `settings.agents.juscite.*`、`settings.claw.channels`、`settings.schedule.*` 等 | 渲染层报 `Cannot read properties of undefined (reading 'channels')`；原壳 `defaultSettings()` 有 14 个顶层段 | `settings.ts` 按原壳 `defaultSettings()`/`defaultClawSettings()`/`defaultScheduleSettings()`… 全量重建，旧文件按段归并 |
+| **CD-6** | `upstream:models` 形状错：渲染层要 `{ok, modelIds, modelGroups}`，我透传了运行时信封 | `AppShell.loadComposerModels`：`const res = await dsGui.fetchUpstreamModels(); res.modelIds`；原壳 `runtime:request` 同款投影 | 新增 `shapeModelCatalog()` 宽容投影（`entries`/`models`/`providers` 三种可能） |
+
+另加：**启动顺序**改为「先起 runtime → 再建窗口」（渲染层只在挂载时探一次并锁死状态，不自行重试）；`verifyBridge` 改为轮询至 composer 真正可输入。
+
+### 4.6.1 修后实测（dev 复现环境）
+
+| 项 | 结果 |
+|---|---|
+| 桥注入 | `dsGui present (keys=122)` |
+| 数据面 | `/v1/runtime/info -> ok=true status=200 bodyLen=1716` |
+| runtime | `JUSCITE_READY {...port:8899}`，由 main 拉起 |
+| 渲染层报错 | `settings.claw.channels` 崩溃已消失（日志断言 `channels 错误: False`） |
+| composer | 状态从「请先连接运行时」推进到 **「首次配置：开始对话前，先完成这几项基础配置…先选择 ChatGPT 账号或 API Key」** |
+
+> **口径**：CD-1…CD-6 属**实现缺陷**，已修并留证。composer 尚未可输入的原因是**产品自身的首配门槛**——需先配置模型 API Key（属业主凭据，不得由我代填或从 `.env` 读取）。这一步需业主提供凭据或授权路径后，才可完成「真回合」验收。
+
+---
+
 ## 5. 允许改进清单（入账评审，**不混等价面**）
 
 > 纪律（裁定 C-1「不许静默改」）：以下每条都是**有意偏离原壳**，与 §4 的等价结论分开记账。未获评审通过前，不得作为「等价」的一部分交付。

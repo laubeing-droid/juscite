@@ -8,7 +8,7 @@
  * runtime's diagnostics surface.
  */
 import { app, shell } from 'electron';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFile, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const LOG_FILE_NAME = 'shell.log';
@@ -21,11 +21,19 @@ export interface LogEntry {
 
 export class LogSink {
   readonly path: string;
+  private queue: string[] = [];
+  private flushing = false;
 
   constructor(userDataPath: string = app.getPath('userData')) {
     this.path = join(userDataPath, LOG_FILE_NAME);
   }
 
+  /**
+   * Queue a line. NEVER does synchronous file IO: this sink is called from the
+   * runtime child's stdout/stderr `data` handlers, and a blocking append there
+   * stalled the Electron main event loop (defect CD-3: the very first child
+   * output froze boot at "awaiting health", no heartbeat, no window events).
+   */
   append(entry: LogEntry): void {
     const line = JSON.stringify({
       ts: new Date().toISOString(),
@@ -33,14 +41,52 @@ export class LogSink {
       message: entry.message,
       ...(entry.detail === undefined ? {} : { detail: entry.detail })
     });
+    this.queue.push(`${line}\n`);
+    this.scheduleFlush();
+    // NEVER write to stderr unconditionally (defect CD-3): this app is usually
+    // launched detached, so no process drains its stderr pipe. A chatty child
+    // (the runtime logs every boot line) then fills the pipe and the NEXT
+    // synchronous write blocks the Electron main thread forever - the window
+    // freezes mid-boot and no file log is ever flushed. Mirror to the console
+    // only when a terminal is actually attached.
+    if (process.stderr.isTTY) {
+      try {
+        process.stderr.write(`[juscite ${entry.category}] ${entry.message}\n`);
+      } catch {
+        /* a closed console must never take the app down */
+      }
+    }
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushing) return;
+    this.flushing = true;
+    setImmediate(() => this.flush());
+  }
+
+  private flush(): void {
+    const batch = this.queue.join('');
+    this.queue.length = 0;
+    if (!batch) {
+      this.flushing = false;
+      return;
+    }
     try {
       mkdirSync(dirname(this.path), { recursive: true });
-      appendFileSync(this.path, `${line}\n`, 'utf8');
     } catch {
-      // Logging must never take the app down.
+      /* ignore */
     }
-    // Mirror to stderr so an attached console sees it too.
-    process.stderr.write(`[juscite ${entry.category}] ${entry.message}\n`);
+    appendFile(this.path, batch, 'utf8', (error) => {
+      if (error) {
+        // Logging must never take the app down.
+        process.stderr.write(`[juscite log] write failed: ${error.message}\n`);
+      }
+      if (this.queue.length > 0) {
+        setImmediate(() => this.flush());
+      } else {
+        this.flushing = false;
+      }
+    });
   }
 
   getPath(): string {

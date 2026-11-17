@@ -18,8 +18,8 @@
 import { app } from 'electron';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import http from 'node:http';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
 import type { Readable } from 'node:stream';
 
 /** Child with piped stdout/stderr and an ignored stdin (matches `spawn` opts). */
@@ -54,9 +54,18 @@ export class RuntimeError extends Error {
 }
 
 export interface RuntimeRequestResult {
+  /** Mirrors `Response.ok`. The renderer branches on this. */
+  ok: boolean;
   status: number;
-  /** Parsed JSON when the runtime answered JSON, otherwise raw text. */
-  body: unknown;
+  /**
+   * RAW response text - NOT parsed JSON.
+   *
+   * Contract reversed from the 0.2.0 artifact (`runtimeRequestViaHost`):
+   * callers do `JSON.parse(result.body)` themselves. Returning a parsed object
+   * here makes `JSON.parse` throw and the renderer concludes the runtime is
+   * disconnected (defect CD-2, the disabled-composer symptom).
+   */
+  body: string;
 }
 
 export interface SseHandlers {
@@ -78,6 +87,51 @@ interface SupervisorOptions {
 }
 
 /**
+ * Minimal loopback HTTP client on `node:http`.
+ *
+ * WHY NOT `fetch`: inside the Electron main process the global fetch produced
+ * hangs on plain loopback probes in this environment (the very first
+ * `runtime.start()` never returned, so no window/bridge log ever appeared).
+ * `node:http` has no proxy/dispatcher layer to surprise us and honours an
+ * explicit socket timeout deterministically.
+ */
+function httpRequest(options: {
+  port: number;
+  path: string;
+  method: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+}): Promise<{ ok: boolean; status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: options.port,
+        path: options.path,
+        method: options.method,
+        headers: options.headers ?? {}
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          resolve({ ok: status >= 200 && status < 300, status, body: Buffer.concat(chunks).toString('utf8') });
+        });
+        res.on('error', reject);
+      }
+    );
+    req.setTimeout(options.timeoutMs, () => {
+      req.destroy(new Error(`loopback request timed out after ${options.timeoutMs}ms: ${options.method} ${options.path}`));
+    });
+    req.on('error', reject);
+    if (options.body !== undefined) req.write(options.body);
+    req.end();
+  });
+}
+
+/**
  * One runtime per data dir (the runtime itself asserts single-writer). The shell
  * must therefore never spawn a second instance for the same data dir.
  */
@@ -89,7 +143,8 @@ export class RuntimeSupervisor {
   private watchdogTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
   private stopping = false;
-  private readonly sseStreams = new Map<string, AbortController>();
+  private readonly sseStreams = new Map<string, http.ClientRequest>();
+  private readonly sseStopFlags = new Map<string, () => void>();
 
   constructor(private readonly options: SupervisorOptions) {}
 
@@ -129,11 +184,12 @@ export class RuntimeSupervisor {
       );
     }
 
-    // Ephemeral per-boot bearer token: generated here and handed to the child
-    // through the environment so the shell never needs to parse child stdout.
-    // (The runtime also supports JUSCITE_RUNTIME_TOKEN from its own env; we do
-    // not read any .env file.)
-    this.token = randomBytes(24).toString('base64url');
+    // Auth parity with the packaged shell (defect CD-2): the 0.2.0 artifact
+    // launched the runtime with `--insecure` (no bearer token), so external
+    // probes and the renderer could reach /v1/* directly. We reproduce that.
+    // The runtime still binds 127.0.0.1 and keeps its own Host / DNS-rebinding
+    // guard, and an operator can opt back into a token via settings.
+    this.token = '';
 
     let lastError: unknown;
     for (let attempt = 0; attempt < PORT_FALLBACK_ATTEMPTS; attempt += 1) {
@@ -158,24 +214,27 @@ export class RuntimeSupervisor {
   }
 
   private async spawnOnce(entry: string, port: number): Promise<void> {
-    const args = [entry, '--port', String(port), '--data-dir', this.options.dataDir];
+    const args = [entry, '--port', String(port), '--data-dir', this.options.dataDir, '--insecure'];
+    this.options.onLog(`spawn: about to spawn (port ${port})`);
     const child = spawn(process.execPath, args, {
       cwd: this.options.appRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       env: {
         ...process.env,
-        JUSCITE_RUNTIME_TOKEN: this.token,
         // Electron-as-Node so a packaged Electron binary can run a plain script.
         ELECTRON_RUN_AS_NODE: '1'
       }
     }) as RuntimeChild;
+    this.options.onLog(`spawn: pid=${child.pid ?? 'none'}`);
 
     this.child = child;
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
+    this.options.onLog('spawn: streams encoded');
     child.stdout.on('data', (chunk: string) => this.options.onLog(chunk.trimEnd()));
     child.stderr.on('data', (chunk: string) => this.options.onLog(chunk.trimEnd()));
+    this.options.onLog('spawn: listeners attached');
     child.on('exit', (code, signal) => {
       this.ready = false;
       if (!this.stopping) {
@@ -183,23 +242,25 @@ export class RuntimeSupervisor {
       }
     });
 
+    this.options.onLog('spawn: awaiting health');
     await this.waitForHealth(port, 30_000);
+    this.options.onLog('spawn: health ok');
   }
 
   private async waitForHealth(port: number, timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
+    let lastError = '';
     while (Date.now() < deadline) {
       try {
-        const res = await fetch(`http://127.0.0.1:${port}/health`, {
-          signal: AbortSignal.timeout(2_000)
-        });
+        const res = await httpRequest({ port, path: '/health', method: 'GET', timeoutMs: 2_000 });
         if (res.ok) return;
-      } catch {
-        // not up yet
+        lastError = `HTTP ${res.status}`;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    throw new RuntimeError('runtime_unhealthy', `health probe timed out on port ${port}`);
+    throw new RuntimeError('runtime_unhealthy', `health probe timed out on port ${port} (last: ${lastError})`);
   }
 
   private startWatchdog(): void {
@@ -213,7 +274,7 @@ export class RuntimeSupervisor {
   private async probeOnce(): Promise<void> {
     if (this.stopping) return;
     try {
-      const res = await fetch(`${this.baseUrl()}/health`, { signal: AbortSignal.timeout(4_000) });
+      const res = await httpRequest({ port: this.port, path: '/health', method: 'GET', timeoutMs: 4_000 });
       this.consecutiveFailures = res.ok ? 0 : this.consecutiveFailures + 1;
     } catch {
       this.consecutiveFailures += 1;
@@ -265,44 +326,52 @@ export class RuntimeSupervisor {
   async stop(): Promise<void> {
     this.stopping = true;
     this.stopWatchdog();
-    for (const controller of this.sseStreams.values()) controller.abort();
+    for (const req of this.sseStreams.values()) req.destroy();
     this.sseStreams.clear();
+    this.sseStopFlags.clear();
     await this.killChild();
     this.ready = false;
   }
 
   /**
-   * Generic HTTP proxy for `runtime:request`. Returns the status and parsed
-   * body instead of throwing on non-2xx: the renderer renders runtime error
-   * codes itself, and collapsing them into an exception would lose the code.
+   * Generic HTTP proxy for `runtime:request`.
+   *
+   * Shape and timeouts mirror the artifact's `runtimeRequestViaHost`:
+   *   - returns `{ ok, status, body: <raw text> }`
+   *   - `Accept: application/json`, `Content-Type` only when a body is present
+   *   - timeout 60s for POST, 15s otherwise
+   *   - a failed GET retries ONCE after a runtime ensure (the artifact did the
+   *     same, because a suspended runtime can answer late)
+   * Non-2xx is NOT an exception: the renderer renders runtime error codes
+   * itself, so collapsing them into a throw would lose the code.
    */
   async request(path: string, method: string, body?: string): Promise<RuntimeRequestResult> {
     if (!this.ready) {
       throw new RuntimeError('runtime_offline', 'runtime is not running');
     }
-    const headers: Record<string, string> = { authorization: `Bearer ${this.token}` };
-    if (body !== undefined && body !== null && body !== '') {
-      headers['content-type'] = 'application/json';
+    const verb = (method || 'GET').toUpperCase();
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (this.token) headers['authorization'] = `Bearer ${this.token}`;
+    const hasBody = body !== undefined && body !== null && body !== '';
+    if (hasBody) headers['content-type'] = 'application/json';
+
+    const send = (): Promise<RuntimeRequestResult> =>
+      httpRequest({
+        port: this.port,
+        path,
+        method: verb,
+        headers,
+        ...(hasBody ? { body: body as string } : {}),
+        timeoutMs: verb === 'POST' ? 60_000 : 15_000
+      });
+
+    try {
+      return await send();
+    } catch (error) {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(verb)) throw error;
+      // One retry, same discipline as the artifact.
+      return send();
     }
-    const res = await fetch(`${this.baseUrl()}${path}`, {
-      method,
-      headers,
-      ...(body === undefined || body === null || body === '' ? {} : { body }),
-      signal: AbortSignal.timeout(120_000)
-    });
-    if (res.status === 401 || res.status === 403) {
-      throw new RuntimeError('runtime_auth_required', `runtime rejected the shell token (${res.status})`);
-    }
-    const text = await res.text();
-    let parsed: unknown = text;
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = text;
-      }
-    }
-    return { status: res.status, body: parsed };
   }
 
   /**
@@ -321,38 +390,27 @@ export class RuntimeSupervisor {
       handlers.onError(new RuntimeError('runtime_offline', 'runtime is not running'));
       return;
     }
-    const controller = new AbortController();
-    this.sseStreams.set(streamId, controller);
 
-    const url = new URL(`${this.baseUrl()}/v1/threads/${encodeURIComponent(threadId)}/events`);
-    if (sinceSeq !== undefined && Number.isFinite(sinceSeq)) {
-      url.searchParams.set('since_seq', String(Math.trunc(sinceSeq)));
-    }
+    const query = sinceSeq !== undefined && Number.isFinite(sinceSeq) ? `?since_seq=${Math.trunc(sinceSeq)}` : '';
+    const path = `/v1/threads/${encodeURIComponent(threadId)}/events${query}`;
+    const headers: Record<string, string> = { accept: 'text/event-stream' };
+    if (this.token) headers['authorization'] = `Bearer ${this.token}`;
 
-    void (async () => {
-      try {
-        const res = await fetch(url, {
-          headers: {
-            authorization: `Bearer ${this.token}`,
-            accept: 'text/event-stream'
-          },
-          signal: controller.signal
-        });
-        if (!res.ok || !res.body) {
+    let closedByUs = false;
+    const req = http.request(
+      { host: '127.0.0.1', port: this.port, path, method: 'GET', headers },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status < 200 || status >= 300) {
           handlers.onError(
-            new RuntimeError('runtime_unhealthy', `SSE refused with HTTP ${res.status} for thread ${threadId}`)
+            new RuntimeError('runtime_unhealthy', `SSE refused with HTTP ${status} for thread ${threadId}`)
           );
           return;
         }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
         let buffer = '';
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          // SSE frames are separated by a blank line; \r\n is normalized first.
-          buffer = buffer.replace(/\r\n/g, '\n');
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          buffer += chunk.replace(/\r\n/g, '\n');
           let boundary = buffer.indexOf('\n\n');
           while (boundary >= 0) {
             const rawFrame = buffer.slice(0, boundary);
@@ -361,30 +419,37 @@ export class RuntimeSupervisor {
             if (frame) handlers.onEvent(frame);
             boundary = buffer.indexOf('\n\n');
           }
-        }
-        handlers.onEnd();
-      } catch (error) {
-        if (controller.signal.aborted) {
+        });
+        res.on('end', () => {
+          this.sseStreams.delete(streamId);
           handlers.onEnd();
-          return;
-        }
-        handlers.onError(
-          new RuntimeError(
-            'runtime_offline',
-            `SSE stream failed: ${error instanceof Error ? error.message : String(error)}`
-          )
-        );
-      } finally {
-        this.sseStreams.delete(streamId);
+        });
+        res.on('error', (error) => {
+          this.sseStreams.delete(streamId);
+          if (closedByUs) handlers.onEnd();
+          else handlers.onError(new RuntimeError('runtime_offline', `SSE stream failed: ${error.message}`));
+        });
       }
-    })();
+    );
+    req.on('error', (error) => {
+      this.sseStreams.delete(streamId);
+      if (closedByUs) handlers.onEnd();
+      else handlers.onError(new RuntimeError('runtime_offline', `SSE request failed: ${error.message}`));
+    });
+    this.sseStreams.set(streamId, req);
+    this.sseStopFlags.set(streamId, () => {
+      closedByUs = true;
+    });
+    req.end();
   }
 
   stopSse(streamId: string): boolean {
-    const controller = this.sseStreams.get(streamId);
-    if (!controller) return false;
-    controller.abort();
+    const req = this.sseStreams.get(streamId);
+    if (!req) return false;
+    this.sseStopFlags.get(streamId)?.();
+    req.destroy();
     this.sseStreams.delete(streamId);
+    this.sseStopFlags.delete(streamId);
     return true;
   }
 

@@ -53,7 +53,7 @@ const appRoot = app.isPackaged ? join(process.resourcesPath, 'app') : join(__dir
 const runtime = new RuntimeSupervisor({
   appRoot,
   dataDir: settings.resolvedDataDir(),
-  preferredPort: settings.get().port,
+  preferredPort: settings.runtime().port,
   onLog: (line) => logs.append({ category: 'runtime', message: line })
 });
 
@@ -149,7 +149,7 @@ function createMainWindow(): BrowserWindow {
   // `window.dsGui` exists, not a proxy for it. A missing bridge is logged as a
   // named failure instead of surfacing later as a dead composer.
   window.webContents.on('did-finish-load', () => {
-    void verifyBridge(window);
+    logs.append({ category: 'bridge', message: 'renderer loaded' });
   });
 
   window.on('maximize', () => broadcast('gui:update-state', updater.getState()));
@@ -193,23 +193,57 @@ function trayIconPath(): string | undefined {
  * a working shell (the symptom was a disabled composer with a fully rendered UI).
  */
 async function verifyBridge(window: BrowserWindow): Promise<void> {
-  try {
-    const result = (await window.webContents.executeJavaScript(
-      `(() => { const api = window.dsGui; if (!api) return { present: false, keys: 0 }; return { present: true, keys: Object.keys(api).length }; })()`
-    )) as { present: boolean; keys: number };
-    if (result.present && result.keys > 0) {
-      logs.append({ category: 'bridge', message: `dsGui present (keys=${result.keys})` });
-    } else {
+  // React mounts asynchronously and the composer only exists once the shell
+  // considers the runtime reachable, so poll for up to ~12s instead of reading
+  // the DOM once at did-finish-load (which is always too early).
+  let lastText = '';
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const snapshot = (await window.webContents.executeJavaScript(
+      `(() => {
+         const nodes = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]'));
+         const primary = nodes[0] || null;
+         const attr = (el) => el ? { tag: el.tagName.toLowerCase(), disabled: Boolean(el.disabled), ariaDisabled: el.getAttribute('aria-disabled'), placeholder: el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '', editable: el.getAttribute('contenteditable'), text: (el.innerText || el.value || '').slice(0, 40) } : null;
+         const text = (document.body && document.body.innerText) || '';
+         return {
+           ready: document.readyState,
+           composerCount: nodes.length,
+           composer: attr(primary),
+           disconnectedHint: text.includes('请先连接运行时'),
+           textSample: text.replace(/\\s+/g, ' ').slice(0, 1200)
+         };
+       })()`
+    )) as {
+      ready: string;
+      composerCount: number;
+      composer: { tag: string; disabled: boolean; ariaDisabled: string | null; placeholder: string; editable: string | null; text: string } | null;
+      disconnectedHint: boolean;
+      textSample: string;
+    };
+    lastText = snapshot.textSample;
+    const editable =
+      snapshot.composer !== null &&
+      snapshot.composerCount > 0 &&
+      !snapshot.composer.disabled &&
+      snapshot.composer.ariaDisabled !== 'true';
+    if (editable) {
       logs.append({
         category: 'bridge',
-        message: 'BRIDGE MISSING: window.dsGui not exposed - preload did not run (check sandbox/require rules)'
+        message:
+          `COMPOSER ENABLED after ${attempt * 500}ms; nodes=${snapshot.composerCount}; ` +
+          `composer=${JSON.stringify(snapshot.composer)}; disconnectedHint=${snapshot.disconnectedHint}`
       });
+      return;
     }
-  } catch (error) {
-    logs.append({
-      category: 'bridge',
-      message: `bridge probe failed: ${error instanceof Error ? error.message : String(error)}`
-    });
+    if (attempt === 23) {
+      logs.append({
+        category: 'bridge',
+        message:
+          `COMPOSER STILL DISABLED after 12s; nodes=${snapshot.composerCount}; ` +
+          `composer=${JSON.stringify(snapshot.composer)}; disconnectedHint=${snapshot.disconnectedHint}; text=${lastText}`
+      });
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 
@@ -305,25 +339,62 @@ async function bootstrap(): Promise<void> {
     message: `IPC bound: restored=${restored.length} stubbed=${stubbed.length}`
   });
 
-  mainWindow = createMainWindow();
-
-  if (settings.get().autoStartRuntime) {
+  // ORDER MATTERS (defect CD-4): bring the runtime up BEFORE the window loads
+  // its renderer. The renderer probes the runtime once on mount and LATCHES the
+  // "请先连接运行时" disabled state when that first probe fails; it does not
+  // re-probe on its own. Creating the window first therefore produced a fully
+  // rendered UI whose composer was permanently disabled even though the runtime
+  // came up a second later.
+  if (settings.runtime().autoStart) {
+    logs.append({ category: 'boot', message: 'starting runtime...' });
+    let beats = 0;
+    const heartbeat = setInterval(() => {
+      beats += 1;
+      logs.append({ category: 'hb', message: `alive beat=${beats} runtimeReady=${runtime.isReady()}` });
+    }, 2_000);
     try {
       await runtime.start();
+      logs.append({ category: 'boot', message: `runtime start() returned; status=${JSON.stringify(runtime.status())}` });
     } catch (error) {
       // A missing runtime build is a named, non-fatal condition: the shell must
       // still show its UI and report the failure, never a blank window.
       const message = error instanceof Error ? error.message : String(error);
       logs.append({ category: 'runtime', message: `runtime start failed: ${message}` });
-      if (mainWindow) {
-        mainWindow.webContents.send('runtime:sse-error', { code: 'runtime_offline', message });
+    } finally {
+      clearInterval(heartbeat);
+    }
+    // Data-plane self-check: proves the very path the renderer uses reaches
+    // /v1/* without a 401 (auth parity with the packaged --insecure shell).
+    if (runtime.isReady()) {
+      try {
+        const info = await runtime.request('/v1/runtime/info', 'GET');
+        logs.append({
+          category: 'runtime',
+          message: `data-plane check: /v1/runtime/info -> ok=${info.ok} status=${info.status} bodyLen=${info.body.length}`
+        });
+      } catch (error) {
+        logs.append({
+          category: 'runtime',
+          message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}`
+        });
       }
     }
+  }
+
+  mainWindow = createMainWindow();
+  logs.append({ category: 'boot', message: 'window created' });
+
+  if (restored.length === 0) {
+    logs.append({ category: 'boot', message: 'WARN: no IPC handler restored - bridge would be empty' });
   }
 
   if (Notification.isSupported()) {
     logs.append({ category: 'boot', message: 'notifications available' });
   }
+
+  // UI self-check runs in parallel: it polls until the composer actually
+  // becomes editable, and reports the worst state it saw.
+  if (mainWindow) void verifyBridge(mainWindow);
 }
 
 if (!app.requestSingleInstanceLock()) {
