@@ -170,14 +170,26 @@ async function waitThreadForPrompt(prompt, timeout = 60000) {
   return null;
 }
 async function waitRunningTurn(tid, timeout = 60000) {
+  // A2 (CD-2): 200ms poll + no early-exit - a turn that completes FAST used to
+  // return null here (the 8s early-exit fired on a completed last turn), which
+  // starved V3/V4 of their attach window. Now: poll the full window; only a
+  // STABLE completed turn (same terminal id across 3 consecutive polls) gives
+  // up this attempt, so the caller retries with a fresh send.
   const deadline = Date.now() + timeout;
+  let stableDone = null, stableCount = 0;
   while (Date.now() < deadline) {
     const turns = await turnsOf(tid);
     const running = turns.find((t) => t.status === 'running');
     if (running) return running;
     const last = turns.at(-1);
-    if (last && last.status !== 'running' && Date.now() > deadline - timeout + 8000) return null;
-    await sleep(800);
+    if (last && last.status !== 'running') {
+      const key = last.id ?? '';
+      if (key && key === stableDone) { stableCount += 1; } else { stableDone = key; stableCount = 1; }
+      if (stableCount >= 3) return null;
+    } else {
+      stableDone = null; stableCount = 0;
+    }
+    await sleep(200);
   }
   return null;
 }
@@ -412,7 +424,7 @@ async function checkReplyAndUsage() {
 
 async function checkApproval() {
   const prompt = '请系统论述《民法典》合同编中缔约过失责任的构成要件、类型与赔偿范围，不少于八百字。';
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     await newConversation();
     await waitComposer();
     await sendPrompt(prompt);
@@ -463,7 +475,7 @@ async function checkApproval() {
 
 async function checkQuestions() {
   const prompt = '请详细说明《民法典》物权编中善意取得制度的适用条件与法律效果，不少于八百字。';
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     await newConversation();
     await waitComposer();
     await sendPrompt(prompt);
