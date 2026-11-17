@@ -385,6 +385,11 @@ export interface RuntimeInfoResponse {
    * servedModel chain; pro/flash the /model mapping targets). Additive - the
    * shell's runtimeModelMatches reads `model` only. */
   models?: { primary: string; pro: string; flash: string; entries: string[] };
+  /** A1 (2026-11-17, ISSUES-05 named face): present only in chatgpt auth
+   * mode - a Codex login does not route turns in this build (kernel
+   * opencode 1.19.5 has no ChatGPT-backend provider). Turns keep the
+   * configured provider channel; the state is never silent. */
+  chatgptRouting?: { available: false; reason: string };
   approvalPolicy?: string;
   sandboxMode?: string;
   tokenEconomyMode?: boolean;

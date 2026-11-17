@@ -40,14 +40,17 @@ try {
     info.status === 200 && (info.json.model === undefined || info.json.model === null || typeof info.json.model === 'string'),
     JSON.stringify(info.json.model));
 
-  // explicit served model via JUSCITE_MODEL env (servedModel comes from the env chain)
-  const rt2 = spawnRt({ port: PORT + 1, extraEnv: { JUSCITE_MODEL: 'explicit-model-y', JUSCITE_API_KEY: '', DEEPSEEK_API_KEY: '', OPENCODE_PROVIDER_API_KEY: '', OPENCODE_MODEL: '' } });
+  // explicit served model via JUSCITE_MODEL env (servedModel comes from the env chain).
+  // A1 (2026-11-17): the explicit value must be a CURRENT provider member to be
+  // honored - residue ids clamp (probe-a1-model-face owns that face). glm-5.3
+  // keeps testing the "explicit env model is authoritative" path.
+  const rt2 = spawnRt({ port: PORT + 1, extraEnv: { JUSCITE_MODEL: 'glm-5.3', JUSCITE_API_KEY: '', DEEPSEEK_API_KEY: '', OPENCODE_PROVIDER_API_KEY: '', OPENCODE_MODEL: '' } });
   const ready2 = await waitReady(rt2);
   if (ready2) {
     const c2 = await req(rt2, '/v1/threads', { method: 'POST', body: { title: 'x', model: 'glm-4.5' } });
     const d2 = await req(rt2, `/v1/threads/${c2.json.id}`);
-    check('sm-4', 'JUSCITE_MODEL 通道：建/单查均钳制到显式 servedModel',
-      c2.json.model === 'explicit-model-y' && d2.json.model === 'explicit-model-y', `create=${c2.json.model} detail=${d2.json.model}`);
+    check('sm-4', 'JUSCITE_MODEL 通道：建/单查均钳制到显式 servedModel（A1：显式值=现行成员时采信）',
+      c2.json.model === 'glm-5.3' && d2.json.model === 'glm-5.3', `create=${c2.json.model} detail=${d2.json.model}`);
   } else {
     check('sm-4', '--model 通道 runtime 就绪', false, rt2.stderr.slice(-200));
   }

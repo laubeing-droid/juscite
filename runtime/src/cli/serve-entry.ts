@@ -27,7 +27,7 @@ import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { ToolCatalogMonitor } from '../server/tool-catalog.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
-import { resolveModelCatalog } from '../server/model-face.js';
+import { clampProviderModel, providerIdentityForBaseUrl, resolveModelCatalog } from '../server/model-face.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
 import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
@@ -180,11 +180,25 @@ function main(): void {
     process.env.OPENCODE_PROVIDER_BASE_URL,
     'https://open.bigmodel.cn/api/coding/paas/v4',
   );
-  const providerModel = pick(
+  const providerModelRaw = pick(
     isLegacyShellDefault(process.env.JUSCITE_MODEL) ? undefined : process.env.JUSCITE_MODEL,
     process.env.OPENCODE_MODEL,
     'glm-5.3-flash',
   );
+  // A1 (2026-11-17, ISSUES-04/05/06 root): the shell forwards its settings
+  // 默认模型 slot verbatim, and residue values ("gpt-5-6-sol") reached the
+  // kernel config as the default model - every default-model turn died on
+  // zhipu 400 1211 模型不存在. The provider identity is decided by the base
+  // URL actually being called: a known provider clamps a non-current model
+  // to its verified default (named note, never silent). Unknown providers
+  // keep today's trust behavior.
+  const providerIdentity = providerIdentityForBaseUrl(providerBaseUrl!);
+  const { model: providerModel, clamped: providerModelClamped } = clampProviderModel(providerModelRaw!, providerIdentity);
+  if (providerModelClamped) {
+    process.stderr.write(
+      `[juscite runtime] JUSCITE_MODEL '${providerModelRaw}' is not in ${providerIdentity?.name ?? 'the provider'}'s current model set - clamped to '${providerModel}' (settings residue guard, A1)\n`,
+    );
+  }
   const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
   const delegateKind = process.env.JUSCITE_DELEGATE === 'stub' || !providerReady ? 'stub' : 'opencode';
   // A3+K1 (ROADMAP B7): the served-model catalog - primary from the existing
