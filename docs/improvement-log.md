@@ -578,3 +578,26 @@
 - 「探针绿 ≠ 装机绿」的第三种形态：除载荷形状（0.2.0 教训）、时序竞态（本轮 1）之外，**壳进程的存在本身**就是测试面——壳的 identity 窗口/启动看门狗只在你真的被壳拉起时才构成对手，stub/伪内核探针永远测不到。终验的装机复测不可替代。
 - 慢源要按「谁在 identity 窗口内等待」来排优先级：info 的任何 await 都在跟壳的 ~2s 计时器赛跑，面级修法（SWR/非阻塞/预热）比全局调参可预期；修完用装机口径实测延迟（9511→896ms）闭环，不信本地空目录测量。
 - 多智能体同仓作业：**以已提交的记账为准绳**（DSH 的 ABI 红线写在 improvement-log 就要遵守）；杀进程按命令行匹配；交付树（asar-src/app-dir/包）与施工树（runtime/node_modules）隔离，是并行作业不互相污染的结界。
+
+---
+
+## 2026-11-17 [项目] A1 模型目录族第一修（ISSUES-04/05/06 根因：壳残留模型直通内核配置）——供应商身份钳制 + chatgpt 路由诚实面 + probe-a1-model-face 固化
+
+**根因（勘察实锤，业主验收实测 ISSUES-04/05/06 同根）**：壳把设置页「默认模型」槽位的值经 `JUSCITE_MODEL` **原样**传入 runtime（该槽残留 "gpt-5-6-sol"）→ serve-entry `providerModel` 只滤了 deepseek 旧值（`isLegacyShellDefault`），其它残留直通 → `resolveModelCatalog('gpt-5-6-sol')` 把它立为 primary 并写进内核 config（`model: providerModel!` 直通）→ 每个缺省模型回合都以无效模型打智谱 = 400 1211「模型不存在」。三处回合级钳制（FIX-15/BH-15）只守"回合显式选择"，不守"内核缺省模型"——钳制网有个没盖住的口。
+
+**修复**：
+1. **供应商身份钳制**（`model-face.ts` 新增 `ProviderIdentity`/`providerIdentityForBaseUrl`/`clampProviderModel` + serve-entry 接线）：供应商身份由 **baseURL 实际调用的 host** 决定（open.bigmodel.cn → zhipu-coding-plan，现行集 = glm-5.3-flash/glm-5.3，live-fetched 2026-11-16），配置值不在现行集内 → 钳到已验证缺省 + **具名 stderr 注记**（绝不静默）；未知供应商（自建网关）保持今天信任行为不变；`JUSCITE_MODEL_PRO/FLASH` 显式覆盖路径不受影响。
+2. **chatgpt 路由诚实面**（ISSUES-05）：内核 opencode 1.19.5 **无 ChatGPT 后端 provider**（chatgpt.com/backend-api 于二进制零命中——二进制级取证），Codex 订阅路由在本构建不可达；`/v1/runtime/info` 在 chatgpt 模式下新增根级 `chatgptRouting: {available:false, reason}` 具名面（契约 additive 字段）——**登录态绝不再静默伪装成可用路由**。真订阅路由待 shell-source 期业主裁定（内核升级 or M4 红线变更走第二执行器）。
+3. **探针固化**：新增 `probes/probe-a1-model-face.mjs` 15 checks（残留钳/现行透传/未知供应商不钳/显式覆盖回访/目录干净面/stderr 注记/单元面 8 项）；`probe-regress-servedmodel` sm-4 更新到 A1 语义（显式值=现行成员时采信，残留值钳制归 probe-a1 管）。
+
+**勘察结论（如实入账，防重复排查）**：
+- 设置页/composer 的「14 个可用模型」列表 = **壳直连供应商 /models 的实时响应**（壳 asar 零含 glm-4.6/4.7/5.1/5.2/flashx 字样；runtime `/v1/runtime/models` 壳零消费）——**runtime 侧不可过滤**，业主看到的"上古模型"是智谱 /models 的真实返回；runtime 回合已钳制（选中 glm-4.5 实际跑 glm-5.3-flash）。
+- ISSUES-05 的 400 气泡 = 壳直连调用（标题/摘要类）用设置槽残留模型所致，非 runtime 回合路径；runtime 回合钳制完好。
+- 本机 Codex 登录态在位（~/.codex/auth.json tokens+account_id，2026-11-12）——chatgptRouting 诚实面已就位，等业主裁定订阅路由的架构路径。
+
+**门禁**：tsc TSC_OK；probe-a1-model-face 15/15；probe-regress-servedmodel 7/7（sm-4 更新后）；probe-b7-models 20/20；probe-b7-k3-auth 33/33；probe-bug-bh15 绿；probe-regress-http-face 4/4；probe-health 绿。重打 asar `441550b5…`（dist 78 文件双向逐字节全等）。
+
+**工法卡（单位层）**：
+- 「钳制网」要按**数据流全链**盘点缺口：回合级钳住了，"内核缺省模型"这级漏了——残留值走的就是没闸的那一级。修法 = 在**入口**（serve-entry 装配处）按供应商身份钳，而非在每条出路上补。
+- 供应商身份认 baseURL（实际调用的），不认设置页归属标签（用户可填错槽）——身份判定永远锚"事实发生的地方"。
+- 「诚实面」三件套：不可用就 named face + 原因 + 出路（内核升级/M4 裁定），绝不静默假装可用。

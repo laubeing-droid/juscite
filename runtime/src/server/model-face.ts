@@ -54,6 +54,68 @@ export function resolveModelCatalog(primary: string, env: Record<string, string 
   return { primary, pro, flash, entries: [...new Set([primary, pro, flash])] };
 }
 
+/**
+ * A1 (2026-11-17, ISSUES-04/05/06 root): the shell passes its settings-page
+ * 默认模型 residue straight through JUSCITE_MODEL (live evidence: the slot
+ * held "gpt-5-6-sol" — an id no provider serves — and every default-model
+ * turn died on zhipu 400 1211 模型不存在). The provider identity is decided
+ * by the BASE URL the runtime actually calls, not by the settings-page
+ * attribution label, so the clamp keys off the same host table:
+ *   - a known provider (host match): JUSCITE_MODEL must be in that
+ *     provider's CURRENT served set, else it is a residue value → clamped to
+ *     the provider's verified default, with a named stderr note upstream
+ *     (serve-entry). JUSCITE_MODEL_PRO/FLASH stay the explicit override path.
+ *   - an unknown provider (self-hosted/one-api gateways): today's trust
+ *     behavior unchanged — we cannot know their served set.
+ * Current sets are grounded in the upstream coding-plan /models list
+ * (live-fetched 2026-11-16: glm-5.3 + glm-5.3-flash served) and may be
+ * extended as the plan ships new tiers.
+ */
+export interface ProviderIdentity {
+  /** baseURL host this identity keys on ("open.bigmodel.cn"). */
+  host: string;
+  /** Human-facing provider name (logs / info face). */
+  name: string;
+  /** The provider's CURRENT served model ids (exact-match, lowercase set). */
+  currentModels: string[];
+  /** Clamp target when the configured model is not in currentModels. */
+  defaultModel: string;
+}
+
+const PROVIDER_IDENTITIES: ProviderIdentity[] = [
+  {
+    host: 'open.bigmodel.cn',
+    name: 'zhipu-coding-plan',
+    currentModels: ['glm-5.3-flash', 'glm-5.3'],
+    defaultModel: 'glm-5.3-flash',
+  },
+];
+
+/** Resolve the provider identity from the base URL host (undefined = unknown
+ * provider - no clamp table applies). */
+export function providerIdentityForBaseUrl(baseUrl: string): ProviderIdentity | undefined {
+  let host = '';
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  return PROVIDER_IDENTITIES.find((p) => p.host === host);
+}
+
+/**
+ * Clamp the shell-provided model against the provider's current served set.
+ * Returns the model to actually serve plus whether a clamp happened (the
+ * caller emits the named stderr note - this function stays pure). Unknown
+ * provider or a current member passes through untouched.
+ */
+export function clampProviderModel(model: string, identity: ProviderIdentity | undefined): { model: string; clamped: boolean } {
+  const value = model.trim();
+  if (!identity) return { model: value, clamped: false };
+  if (identity.currentModels.includes(value.toLowerCase())) return { model: value, clamped: false };
+  return { model: identity.defaultModel, clamped: true };
+}
+
 /** Kernel-facing model reference (session.prompt_async body.model shape,
  * SDK 1.19.5 SessionPromptAsyncData). providerID = the opencode.json provider
  * id (we own it - writeConfig providerName); modelID = a catalog entry. */

@@ -535,6 +535,21 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         auth: authCapability,
         review: { status: 'unavailable', enabled: false },
       },
+      // A1 (2026-11-17, ISSUES-05 named face, root level - the capabilities
+      // record's value shapes are the original contract): a Codex login does
+      // NOT route turns in this build - the kernel (opencode 1.19.5) has no
+      // ChatGPT-backend provider (chatgpt.com/backend-api absent from the
+      // binary), so subscription routing would need a kernel upgrade or a
+      // second executor (M4 红线变更 = 业主裁定项). Turns keep the configured
+      // provider channel; this face exists so the state is never silent.
+      ...(config.authMode === 'chatgpt'
+        ? {
+            chatgptRouting: {
+              available: false as const,
+              reason: 'kernel opencode 1.19.5 has no ChatGPT-backend provider; turns route via the configured provider channel (A1 named face)',
+            },
+          }
+        : {}),
     };
     // shell compares `model` against its expectation -> mismatch means runtime_config_mismatch
     return info;
