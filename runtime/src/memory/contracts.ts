@@ -1,7 +1,7 @@
 /**
  * C1 记忆 contracts (ROADMAP B5; port of the original
  * juscite-Kun版 dist/contracts/memory.js field by field - audit
- * .tmp-bughunt/audit/named-caliber-1.md §C1 记录形状行).
+ * docs/audit/named-caliber-1.md §C1 记录形状行).
  * This runtime has no zod dependency of its own, so validation is explicit
  * with the same strict semantics: unknown keys rejected, declared defaults
  * applied on parse (original zod .default()).

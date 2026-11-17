@@ -1,7 +1,7 @@
 /**
  * C2 知识库 HTTP face (ROADMAP B5; original routes/knowledge.js wire shapes,
  * field-by-field against the audit acceptance base
- * .tmp-bughunt/audit/named-caliber-2.md §1):
+ * docs/audit/named-caliber-2.md §1):
  *   POST /v1/knowledge/sync           KnowledgeSyncRequest  -> KnowledgeSyncResult
  *   GET  /v1/knowledge/search         q/top_k/include_content -> {query, hits[]}
  *   GET  /v1/knowledge/agent-sources  q/top_k (content always on) -> {query, sources[]}

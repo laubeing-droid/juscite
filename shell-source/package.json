@@ -1,0 +1,28 @@
+{
+  "name": "juscite-shell",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Juscite Electron shell - reversed from the 0.2.0 artifact (B0-R). Business logic lives in the runtime; this project is UI + desktop primitives only.",
+  "author": "laubeing-droid",
+  "license": "MIT",
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.node.json && node scripts/build-preload.mjs",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit",
+    "dev": "npm run build && electron .",
+    "start": "electron .",
+    "vendor:renderer": "node scripts/vendor-renderer.mjs",
+    "ledger": "node scripts/channel-ledger.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "@types/node": "^22.10.0"
+  },
+  "dependencies": {
+    "electron": "^33.0.0"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "_comment": "D1-1 版本唯一真源（2026-11-17 线D）。升级只改这里；probe-d1-stack-lock 机检各处一致。",
+  "opencode": {
+    "version": "1.19.5",
+    "sha256": "d7b473388cb62555970e400ce54cdfb6d6573608beea6f8fdf382cd1a698a3fa",
+    "bin": "resources/app/bin/opencode.exe"
+  },
+  "sdk": {
+    "@opencode-ai/sdk": "1.19.5"
+  },
+  "electron": {
+    "packagedVersion": "34.5.1",
+    "builder": "electron-builder --prepackaged",
+    "devRun": {
+      "dist": ".electron-dist/electron.exe (shell-source)",
+      "nodeAbi": 132,
+      "note": "dev Node=v20——原生件须用打包树 Electron-ABI 拷贝（A1 期实测）"
+    }
+  },
+  "betterSqlite3": {
+    "repoToolchain": {
+      "node": "22.23.5",
+      "abi": 127,
+      "note": "仓库/探针工具链口径（hermes node22）；勿 rebuild 迁就门禁机"
+    },
+    "delivered": {
+      "abi": "electron",
+      "sha256": "1ce6c47c1026652edf127c6cb9d587f170616bbd6ae44fe789025c6e6c22eab2",
+      "path": "app.asar.unpacked/node_modules/better-sqlite3"
+    }
+  },
+  "product": {
+    "deliveredPackage": "0.2.0",
+    "milestone": "0.3.0",
+    "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准"
+  },
+  "runtimePackage": "0.1.0",
+  "generated": "2026-11-17",
+  "generator": "线D D1-1（总包）"
+}

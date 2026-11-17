@@ -1109,7 +1109,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // D3 技能注入 observability: the original toolDiagnostics() carries a
     // `skills` block (runtime-factory.js `skills: skillRuntime.diagnostics()`)
     // with lastActivations/lastInjection - the audit-named D3 face
-    // (.tmp-bughunt/audit/named-caliber-2.md §4 ③-7). The catalog is
+    // (docs/audit/named-caliber-2.md §4 ③-7). The catalog is
     // process-local and delegate-independent, so BOTH faces carry it.
     const skills = await skillsToolDiagnosticsFace();
     return ctx.mcpFace

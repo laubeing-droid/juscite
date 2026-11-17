@@ -3,7 +3,7 @@
  *
  * Semantics ported from the original juscite-Kun版
  * dist/adapters/tool/builtin-document-preference-tools.js (read 2026-11-15 for
- * .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool table):
+ * docs/audit/named-caliber-1.md §B1 per-tool table):
  *  - documentType normalization accepts the canonical English ids plus the
  *    Chinese labels (起诉/仲裁申请, 答辩/反诉, 代理词/辩护词, 意见书/备忘录,
  *    律师函/催告, 合同/协议, 判决/裁定), unknown falls back to 'unknown';

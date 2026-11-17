@@ -1,6 +1,6 @@
 /**
  * B3 MCP foundation: the NAMED tool allow-list (audit
- * .tmp-bughunt/audit/named-caliber-1.md §B1 ②-3/③) + kernel tool
+ * docs/audit/named-caliber-1.md §B1 ②-3/③) + kernel tool
  * classification for the diagnostics face (GET /v1/runtime/tools).
  *
  * B3 flip (2026-11-15): the allow decision is an EXACT-NAME list - the

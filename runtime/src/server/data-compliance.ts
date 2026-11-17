@@ -7,7 +7,7 @@
  *   services/data-compliance-task-service.js (task state, worker lifecycle,
  *                                             result/download mapping)
  *   adapters/tool/builtin-data-compliance-tool.js (input/output shape)
- * Audit: .tmp-bughunt/audit/named-caliber-2.md §5-I1 (9-endpoint evidence,
+ * Audit: docs/audit/named-caliber-2.md §5-I1 (9-endpoint evidence,
  * accepted target depth).
  *
  * Architecture translation ("service 依赖接现状资源树"):

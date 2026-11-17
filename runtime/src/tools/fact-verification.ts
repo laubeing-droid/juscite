@@ -4,7 +4,7 @@
  * Semantics ported from the original juscite-Kun版
  * dist/adapters/tool/builtin-fact-verification-tool.js +
  * dist/loop/fact-verification.js validateFactVerificationLedger (read
- * 2026-11-15 for .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool table):
+ * 2026-11-15 for docs/audit/named-caliber-1.md §B1 per-tool table):
  *
  *   input  {claims:[{statement, verdict:verified|contradicted|mixed|unverified,
  *                    rationale, evidence:[{title,url,support?}]}],

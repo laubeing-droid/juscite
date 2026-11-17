@@ -614,3 +614,16 @@
 **环境事实（探针方法论）**：回环零读压测触发不了 FIX-18（内核吸收），2KB 收缓冲也被无视；节流读（300ms/口）= 真实慢消费者形态仍不触发（读速>产速余量）。FIX-18 掐线路径仅在**真实网络层背压**（跨机小窗口）下可达——回环环境测不出属正常，探针如实标注。
 
 **结论**：BH-23 归档（证据级升级：NOT-REPRODUCED @ 9000 事件量级）；探针转**回归守卫**（守「不卡死+RSS 有界+重放无损」不变量，probe-stress-slowconsumer 10 checks 全绿入库）。
+---
+
+## 2026-11-18 [项目] 线D D1-1/D1-2 完成——stack-lock.json 版本唯一真源 + 审计底册迁 docs/audit/（16 处引用改链）
+
+**D1-1 stack-lock（版本唯一真源）**：`tools/stack-lock.json` 收编 opencode 1.19.5+sha256（d7b47338…）、@opencode-ai/sdk 1.19.5、Electron 34.5.1 打包形态、better-sqlite3 双口径（仓库工具链 node22/ABI127+勿 rebuild 红线 / 交付树 Electron-ABI+实算 sha）、交付包 0.2.0 与 runtime 包 0.1.0 并存事实（DSH 勘误 E-2）。机检 `probes/probe-d1-stack-lock.mjs` 5 checks（SL-1 opencode 三方互证 / SL-2 SDK / SL-3 交付版本 / SL-4 sqlite 实算 / SL-5 红线注记防改写）全绿。**生成时即抓一个坑**：hashes 文件首行注释再次吃掉 sha 解析（与 A1 同款坑第二次出现）——生成器改用 64-hex 正则提取。
+
+**D1-2 审计底册迁移**：`.tmp-bughunt/audit/named-caliber-{1,2}.md` → `docs/audit/`（入库）；runtime/src 16 个文件的注释引用全部改链（`.tmp-bughunt/audit/` → `docs/audit/`）。消除「谁清理 .tmp 谁就断掉 16 处验收依据」的悬空面。
+
+**连锁（纪律无例外）**：注释迁移进了编译产物头部块 → dist 字节变 → 完整重打包周期照走（asar 328dc36d…/exe 0ab6b627…/zip 1ba68da1…）+ 三账同步（verify 重锚+基线 165+consistency 113 checks 全绿）+ 装机刷新。
+
+**工法卡（单位层）**：
+- 底册类文件永不住 .tmp-*——「临时」目录里的东西被正名引用的那一刻它就是正式资产，迁移要趁早。
+- 「纯注释/纯文档」改动也会进编译产物（头部块注释被 tsc 保留）→ 重打包周期的触发条件是**产物字节**，不是「改动重要性」。

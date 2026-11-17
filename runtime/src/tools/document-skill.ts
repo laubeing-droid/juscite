@@ -4,7 +4,7 @@
  *
  * Semantics ported from the original juscite-Kun版
  * dist/adapters/tool/builtin-document-skill-tool.js (read 2026-11-15 for
- * .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool table):
+ * docs/audit/named-caliber-1.md §B1 per-tool table):
  *
  *   kind×operation matrix (invalid pairs are named errors):
  *     docx      inspect | normalize | page | replace | from-markdown | template-fill

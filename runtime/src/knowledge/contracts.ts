@@ -1,7 +1,7 @@
 /**
  * C2 knowledge contracts (types + hand validation; shapes mirror the original
  * juscite-Kun版 dist/contracts/knowledge.js + contracts/knowledge-retrieval.js
- * field by field - audit .tmp-bughunt/audit/named-caliber-2.md §1 验收底册).
+ * field by field - audit docs/audit/named-caliber-2.md §1 验收底册).
  * This runtime has no zod dependency of its own, so validation is explicit.
  */
 

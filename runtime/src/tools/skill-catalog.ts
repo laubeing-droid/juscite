@@ -6,7 +6,7 @@
  * Semantics ported (logic rewritten; no reference file copied) from the
  * original runtime: juscite-Kun版 dist/skills/skill-runtime.js and
  * dist/adapters/tool/builtin-skill-tools.js (read 2026-11-15 for
- * .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool shape table):
+ * docs/audit/named-caliber-1.md §B1 per-tool shape table):
  *  - roots: the packaged `resources/skills` tree (the "原版 93 技能" tree; its
  *    nested case libraries are discovered at depth 5 exactly like the
  *    original) is a READ-ONLY native root; `~/.juscite/skills` is the

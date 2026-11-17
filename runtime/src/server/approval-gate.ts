@@ -13,7 +13,7 @@
  *    produces the item on decision≠allow; allow lets the tool execute).
  *
  * Expiry paths (original had the domain function but no proven runtime
- * trigger - arch note in .tmp-bughunt/audit/named-caliber-1.md §A6):
+ * trigger - arch note in docs/audit/named-caliber-1.md §A6):
  *  - TTL: each pending approval carries a timer (JUSCITE_APPROVAL_TIMEOUT_MS,
  *    default 120s) - expiry answers the kernel 'reject' (fail-closed) so the
  *    turn converges instead of hanging until the 150s silence guardrail;

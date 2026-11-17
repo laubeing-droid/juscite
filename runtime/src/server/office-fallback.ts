@@ -3,7 +3,7 @@
  *
  * Semantics ported from the original juscite-Kun版
  * dist/adapters/tool/office-fallback-policy.js (read 2026-11-15 for
- * .tmp-bughunt/audit/named-caliber-1.md §B1 per-tool table):
+ * docs/audit/named-caliber-1.md §B1 per-tool table):
  *  - only document_skill_execute may MARK a turn eligible, and only after the
  *    worker returned the trusted structural-limitation marker
  *    (JUSCITE_DOCUMENT_UNSUPPORTED) with real structural evidence
