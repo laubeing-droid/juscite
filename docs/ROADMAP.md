@@ -88,7 +88,7 @@
 | 交付物 | **第三期收口+壳源入包轮（现行，VERIFICATION §15）**：exe `7ae753a0…`(524,540,269 B) / zip `f0998f73…`(645,915,281 B) / asar `8ca4634f…`(170,815,789 B)，基线 189 项/92 文件，装机 D:\JusciteVision030 已刷（12,593 文件，**R3 Key 密文迁移+C5 v0.3 数据根实战生效**）；§9-§14 各轮作历史 |
 | 门禁 | 全绿：双 tsc（发射编译守卫 §12 首战生效一次到位）+ probe-host-route-table 28（127 条=99 core+C2 2+C3 26）+ probe-c2 26 + probe-c3 八探针 179 + probe-b2-a4 66 + probe-a1 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify + 对表 4 |
 | 装机视觉 | 各收口轮全绿在档（A2 四连绿/换装/C2 两轮/C3 首批一轮 8/8/续批当日轮见 §13） |
-| 远端 | GitHub origin/master = 327c9d0；**本地 HEAD = `771276e` 领先远端**（A1/A2/C1/D1/账本对账等多笔未推送，push 纪律照旧） |
+| 远端 | GitHub origin/master = **65ab4a7**（2026-11-19 业主批准 push：二十三笔落远端；**本地 HEAD = `b5b21b5` 领先 1 笔**——六件批复落账补全，push 纪律照旧） |
 | 0.3.0 状态 | 🔒 **业主裁定免终裁（2026-11-17），验收点②关闭，直接平推**；验收问题台账（ISSUES-01~08）转线 A/B 修复，不再设正式终裁闸 |
 | 挂起的裁决 | ~~BH-23~~ ✅ 回炉收口（证伪归档：回环内核缓冲吸收 MB 级流量、真实网络层背压才触发 FIX-18；probe-stress-slowconsumer 10 checks 转守卫）；B11 等业主三资源（继续挂起 🔒） |
 | 并行体 | **DSH 线已收口（2026-11-18 业主令：全部施工收回总包）**——交付全入库（壳修复批次 `e5b789f`/module-contract/port-plan v2），收口知会已送达并注入其上下文，无待办；后续施工一律总包子代理 |
@@ -149,8 +149,8 @@
 | 仓 | 圈定建议 | 接触层 | 依据 |
 |---|---|---|---|
 | legal-cn-core-codices（lccc 镜像） | **已圈（只读数据）** | 只读 CSV/校验和 | M08 法规库数据源，业主钦定唯一镜像入口 |
-| legal-cn-anonymizer | **建议圈定：只读 + 运行公开 CLI** | `py -3 -m legal_anonymizer scrub/rehydrate` | M06/M07 脱敏与还原的引擎面（核心已搬，圈定后彻底启用）；原件与映射不出 anonymizer 侧红线不变 |
-| juris-calculus | **建议圈定：只读 + 运行 MCP stdio 公开面** | `mcp_server.py`（JSON-RPC） | M14 JC 计算的公开面（核心已搬）；jc 半成品标注——接口变动期锚 manifest sha256，稳定后解除标注 |
+| legal-cn-anonymizer | **具备接入能力，待技术论证后启用**（2026-11-19 业主判断：脱敏器还需技术论证） | 已适配：`py -3 -m legal_anonymizer scrub/rehydrate`（模块+探针在档，断开态） | M06/M07 核心已搬；**启用动作=设 JUSCITE_ANONYMIZER_ROOT 半小时**；待论证点：格式覆盖面/稳定性/性能边界（论证清单可另开） |
+| juris-calculus | **具备接入能力，待 jc 定型后启用**（2026-11-19 业主判断：jc 以后可能大改） | 已适配：MCP stdio 公开面（模块+探针在档，断开态）；接口变动期锚 manifest sha256 fail-closed 具名拒绝 | M14 核心已搬；**启用动作=设 JUSCITE_JC_ROOT 半小时**；jc 大改定型后启用，期间零维护成本（断开态不追踪其变更） |
 | legal-harness | 不圈（已完成） | 已「借口径零 import」完工（tasks.board） | 无运行接触需求 |
 | legal-cn-cases | 不圈（已完成） | M09 判定读过两个源文件后已新写，无后续需求 | — |
 | legal-cn-manuals / persona / patrol | **永不圈** | 三级私域分发红线（安装包不带其内容） | 工作区章程 |
@@ -173,7 +173,7 @@
 #### 线 B 增补批次（2026-11-19 业主批复）
 | 批 | 内容 | 状态 |
 |---|---|---|
-| **B0-R7 前端源码接管（业主裁定入库：破 I-6 批准 vendor 改造）** | legalwork-0.3.34 源码（核验报告 `.tmp-bughunt/legalwork-verify/`，同源性铁证 516 文件对账）归一化并入 shell-source 为可读前端源码树；三项源码级改造：①「打开方式」菜单本体消除（WorkbenchTopBar.tsx:277-324）②首配向导判定加固（isJusciteModelAuthConfigured 防密文形态）③vendor 芯片竞态根治（FloatingComposer/runtimeConnection 链）；重建渲染层替换 vendored 产物 | 派工施工中 |
+| **B0-R7 前端源码接管（业主裁定入库：破 I-6 批准 vendor 改造）** | legalwork-0.3.34 源码（核验报告 `.tmp-bughunt/legalwork-verify/`，同源性铁证 516 文件对账）归一化并入 shell-source 为可读前端源码树；三项源码级改造：①「打开方式」菜单本体消除（WorkbenchTopBar.tsx:277-324）②首配向导判定加固（isJusciteModelAuthConfigured 防密文形态）③vendor 芯片竞态根治（FloatingComposer/runtimeConnection 链）；重建渲染层替换 vendored 产物 | **⏸ 停在起步（业主令开新会话，零残留）**——核验报告与映射表全档在，随时原样重派 |
 
 | 批 | 内容 | DoD |
 |---|---|---|
