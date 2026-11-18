@@ -131,6 +131,16 @@ const runtime = new RuntimeSupervisor({
   dataDir: resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir),
   preferredPort: settings.runtime().port,
   approvalPolicy: settings.runtime().approvalPolicy,
+  // 0.2.0 parity (2026-11-19): decrypted provider credentials feed the runtime
+  // child via its env contract (see runtime-client providerEnv). Values are
+  // decrypted in-memory by settings.prepareSecrets and only ever travel in the
+  // child environment - never logged.
+  provider: () => ({
+    apiKey: settings.get().agents.juscite.apiKey ?? '',
+    baseUrl: settings.get().agents.juscite.baseUrl ?? '',
+    model: settings.get().agents.juscite.model ?? '',
+    endpointFormat: settings.get().agents.juscite.endpointFormat ?? ''
+  }),
   onLog: (line) => logs.append({ category: 'runtime', message: line })
 });
 
@@ -162,6 +172,16 @@ const debugTraces = new JsonCollection(join(userData, 'inline-completion-debug.j
  * off the latched "请先连接运行时" state (defect CD-4 discipline kept: the
  * window is still created only after the runtime is healthy).
  */
+// 0.2.0 parity + provider fix (2026-11-19): decrypt secrets BEFORE the runtime
+// child spawns - the lazy provider callback reads settings at spawn time, and
+// runtime.start() here runs BEFORE app.whenReady()/bootstrap's own
+// prepareSecrets call. Without this, the runtime child receives the `enc:`
+// ciphertext as its API key and every provider call fails with 401
+// "令牌已过期或验证不正确". Idempotent (second call is a no-op). On Windows the
+// keychain (DPAPI) is usable before app ready; if not, prepareSecrets keeps its
+// named plaintext-fallback branch (never a crash).
+settings.prepareSecrets();
+
 const runtimeBoot: Promise<void> = settings.runtime().autoStart
   ? runtime.start().catch((error) => {
       // A missing runtime build is a named, non-fatal condition: the shell must

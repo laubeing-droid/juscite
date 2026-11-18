@@ -369,7 +369,11 @@ export class SettingsStore {
    * line; an `enc:` field that cannot be decrypted decrypts to '' (named, the
    * shell keeps booting - fail-closed, never a crash, never a silent `enc:` leak).
    */
+  private secretsPrepared = false;
+
   prepareSecrets(): void {
+    if (this.secretsPrepared) return; // idempotent: early boot (before runtime spawn) + bootstrap both call this
+    this.secretsPrepared = true;
     const usable = isKeychainUsable();
     if (!usable) {
       this.logNamed(

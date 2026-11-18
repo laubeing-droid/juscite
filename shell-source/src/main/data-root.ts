@@ -69,6 +69,13 @@ export const SHELL_STATE_FILES = [
   'inline-completion-debug.json'
 ] as const;
 
+/**
+ * 渲染层状态目录（Chromium leveldb 等）——2026-11-19 首启实战补项：vendor
+ * 前端把「首配完成」等 UI 状态记在 Local Storage，数据根切换后不随迁会让
+ * 渲染层把老用户误判为全新安装、重弹首配向导。目录整体随迁（recursive）。
+ */
+export const SHELL_STATE_DIRS = ['Local Storage', 'Session Storage', 'IndexedDB'] as const;
+
 /** 旧数据闸的探测名单（§5.4.1 存储路径事实，逐条具名）。 */
 export type LegacyKind = '0.1.0-app-db' | '0.1.0-legal-db' | '0.2.0-shell-settings' | '0.2.0-runtime-store';
 
@@ -281,17 +288,32 @@ export function migrateLegacyShellState(opts: MigrateOpts): MigrationOutcome {
       cpSync(from, to, { force: false });
       opts.log(`migration_state_moved: ${name}`);
     }
+    for (const dir of SHELL_STATE_DIRS) {
+      const from = join(opts.legacyUserDataDir, dir);
+      if (!existsSync(from)) continue;
+      const to = join(opts.shellDir, dir);
+      cpSync(from, to, { recursive: true, force: false });
+      opts.log(`migration_state_dir_moved: ${dir}`);
+    }
     opts.log(`migration_done: legacy=${opts.legacyUserDataDir} newRoot=${opts.root} backup=${opts.backupDir}`);
     return { migrated: true, reason: 'done', backupDir: opts.backupDir };
   } catch (error) {
     // 4) 失败自动回滚：只清迁移自己写的具名产物（绝不 rm 整个 shellDir——
     //    里面若有第三方内容不得误伤）；旧根从未被写。
     opts.log(`migration_failed: ${error instanceof Error ? error.message : String(error)}`);
-    // 逐项独立清理（force 单删文件，不带 recursive——目录态的第三方内容不得误伤）。
+    // 逐项独立清理（force 单删文件；目录态为本迁移写入的渲染层存储，recursive 删）。
     for (const name of [SETTINGS_FILE, ...SHELL_STATE_FILES]) {
       try {
         const p = join(opts.shellDir, name);
         if (existsSync(p) && statSync(p).isFile()) rmSync(p, { force: true });
+      } catch {
+        /* 单项清理失败不阻断其余 */
+      }
+    }
+    for (const dir of SHELL_STATE_DIRS) {
+      try {
+        const p = join(opts.shellDir, dir);
+        if (existsSync(p) && statSync(p).isDirectory()) rmSync(p, { recursive: true, force: true });
       } catch {
         /* 单项清理失败不阻断其余 */
       }

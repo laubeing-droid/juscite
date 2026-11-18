@@ -815,3 +815,23 @@
 **残余一个具名断点（明日修，影响 V5/V6 两项）**：壳源接管版装机视觉 6/8——V1-V4/V7/V8 全过（壳全链+审批追问+附件+模型切换+真回合），**V5 技能注入/V6 知识检索挂，根因=runtime `delegate=stub`（V1 note 铁证）**：重建 main 的 spawn env 只传 ELECTRON_RUN_AS_NODE，**不传 provider 三件套**（JUSCITE_BASE_URL/MODEL/API_KEY——runtime serve-entry.ts:63-65 env 契约在位）——vendored main 时代传了所以 V5/V6 过。修复=spawnOnce env 补 provider 传递（读 settings 解密后的 apiKey/baseUrl/model；KEY 不打印），需与原版 main 行为精确对照（Kun 版树可考古）。修复前装机版 V5/V6 为已知断点（相比 vendored main 时代净退步两点，如实告知业主）。
 
 **过程工法卡**：①gate.ps1 新步骤两个作用域变量（$asarSrc/$shellRoot）写漏定义=链假绿（bash 管道吃退出码掩盖失败）——gate 链必须显式捕获退出码；②「打包链绿」≠「最新源码在包里」的最终判据=asar 字节级关键符号计数；③壳源接管装机版的每一轮实战都会暴露 dev 形态永不暴露的打包路径 bug——这正是壳逆向验收的价值。
+
+---
+
+## 2026-11-19 [项目] 壳源接管装机版四连修收口——provider 惰性传递+解密前置+Local Storage 迁移+appRoot 修正，装机视觉 8/8 终过
+
+**第三期工作流收口员字节级取证抓出「壳源重建产物从未入包」（asar 内 safeStorage/enc:/data_owner_mismatch 全 0；§14 两条记录勘误）→ 当日四连修闭环**：
+1. **gate.ps1 新增 shellbuild/shellmain 两步**（壳源发射编译+build-preload 内联+asar-src/out/main、out/preload 替换+package.json main→重建入口、移除 type:module）——首轮替换后视觉首测即崩（`discoverRuntime` 180s 超时）=壳进程模块加载即崩：**out/shared 漏镜像**（重建 main require 链缺 channels.js）——补。
+2. **appRoot 打包态错位**：`resourcesPath/app` 应为 `resourcesPath/app.asar.unpacked`（runtime dist 实体在 unpacked；dev 形态永不暴露、vendored main 时代也不暴露，壳源接管首测才现形）——修。
+3. **provider 传递链断点**（V5/V6 挂，`delegate=stub` 铁证）：重建 main spawn env 只传 ELECTRON_RUN_AS_NODE——补 `JUSCITE_API_KEY/BASE_URL/MODEL/ENDPOINT_FORMAT` 传递；首测再暴露 401「令牌已过期」=**构造时快照取到密文**——改**惰性回调**（spawn 时取）；再暴露 401 依旧=**spawn 仍先于 prepareSecrets 解密**（runtime.start 在 whenReady 外早启）——**prepareSecrets 前置到 runtime spawn 之前并幂等化**（:437 原调用保留）。
+4. **Local Storage 迁移补项**（渲染层「首配完成」标记存 localStorage，数据根切换未随迁→重弹首配向导，视觉 fatal 截图实锤）——C5 迁移清单补 `SHELL_STATE_DIRS`（Local Storage/Session Storage/IndexedDB），v0.3 重置后完整重跑迁移实证（历史 .ldb 迁入+首配向导不弹）。
+
+**终态铁证**：asar 内 safeStorage=17/enc:=6/data_owner_mismatch=3/isInvokeChannel=5；三产物 exe `7ae753a0…`(524,540,269 B)/zip `f0998f73…`(645,915,281 B)/asar `8ca4634f…`(170,815,789 B)（§15 哈希对齐）；基线 189 项；b9c 113 全绿；verify 全节 PASS；装机 12,593 文件；**装机视觉第三轮 8/8 全过**（V5/V6 转绿）。**R3 实战：业主 Key 明文→密文迁移完成（新根明文 sk- 计数 0）；C5 实战：v0.3 三层根+owner.json 落定、Local Storage 历史数据迁入。**
+
+**过程代价（如实）**：三轮重打（shared 缺失→appRoot 错位→provider 时序），每轮都被下一层实战抓出——「重建 main 首次入包」的每一步都在为 vendored main 时代被掩盖的打包路径债还账。ez 中间 7z 曾因 TaskStop 半截损坏一次（删中间件重跑恢复）。KEY 全程零打印零出档。
+
+**工法卡（单位层）**：
+- 壳源工程的产物入包必须是打包链正式步骤（shellbuild/shellmain 已入 gate.ps1）。
+- 「打包链绿」≠「最新源码在包里」——asar 字节级关键符号计数是载荷验收最低判据。
+- 涉密字段的进程传递必须惰性化（spawn 时取）+解密前置+幂等——构造时快照在任何「先启动后解密」的架构里必然传密文。
+- 渲染层状态（localStorage/IndexedDB）是「数据」不是「缓存」——数据根迁移清单必须含它，否则老用户被误判新装。
