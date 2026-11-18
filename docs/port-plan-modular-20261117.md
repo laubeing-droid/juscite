@@ -860,7 +860,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | runtime 注册模块 `cases`（`runtime/src/modules/cases/`） |
+| 目标落点 | runtime 注册模块 `cases`（`runtime/src/modules/cases/`）——【已搬入 2026-11-18】模块 id=juscite.cases.registry，探针=probes/probe-c3-cases.mjs（39 checks 全绿；M01 核心 CRUD/detail 聚合/set 三域落位，内核与目录导入八通道具名顺延 B4 后续） |
 | 自有仓适配 | ⚠ **无整仓适配**：`legal-cn-cases` 是**案例检索仓**、不是律所案件管理（假适配反例见 §5.7 尾）。可借：`lcr/fees.py`、`lcr/money.py` 的费用/金额计算口径；判例线索**经 M04 的类案检索**取得，不侵入案件主档 |
 | 注册方式 | `routes`: `/v1/cases`(GET/POST)、`/v1/cases/:id`(GET/PATCH/DELETE)、`/v1/cases/:id/detail`、`/v1/cases/search`、`/v1/cases/:id/summary|strategies|risk`、`/v1/cases/import/{scan,analyze,create}`、`/v1/cases/:id/autofill`、`/v1/cases/recognize-contract`；`tools`: `cases_search`/`cases_get`/`cases_create`/`cases_update`（policy auto/auto/on-request/on-request）；`capability`: `capabilities.modules.cases` |
 | 复用主仓 | `Router`+`Handler`（`router.ts:15-34`）；错误封装 `RuntimeApiError`/`ERROR_CODES`（`types.ts:308-340`）；审批门 `approval-gate.ts`（`on-request` 工具自动入闸）；`path-guard.ts:2323` 的路径守卫；`tool-catalog.ts` 指纹（新增 `module_register` 触发点）；事件用**既有** `item_created`/`thread_updated`（不新增 kind） |
@@ -873,7 +873,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `cases` 的子资源路由（**不单开模块**，避免跨模块事务） |
+| 目标落点 | `cases` 的子资源路由（**不单开模块**，避免跨模块事务）——【已搬入 2026-11-18】随 juscite.cases.registry 一并搬入（parties/stages/notes/conflicts 子资源路由，20 条中占 10 条），探针=probes/probe-c3-cases.mjs |
 | 自有仓适配 | 法院/程序节点分类借 `legal-cn-cases/lcr/courts.py`；法规类别借 lccc 的 18 类分类口径（`legal-cn-core-codices/README.md` 的 GB/T 47229.2 数据元）。当事人/阶段实体关系**不重造** |
 | 注册方式 | `routes`: `/v1/cases/:id/parties`(GET/POST)、`/v1/cases/:id/parties/:partyId`(DELETE)、`/v1/cases/:id/stages`(POST)、`/v1/cases/:id/stages/:stageId/{complete,date}`、`/v1/cases/:id/notes`(POST)、`/v1/conflicts`(GET/POST resolve)；`tools`: `party_conflict_check`（policy auto，对齐 opencode 版 `check_party_conflict`） |
 | 复用主仓 | 同上；冲突检查复用 C2 知识库检索面做名称归一（`knowledge/` 模块族） |
@@ -886,7 +886,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `clients` 模块 |
+| 目标落点 | `clients` 模块——【已搬入 2026-11-18】模块 id=juscite.clients.book，探针=probes/probe-c3-clients.mjs（23 checks 全绿；删客户软引用保护 409 不级联） |
 | 自有仓适配 | ➖ **无适配**：五个自有仓均无「客户」概念（律所私域数据）。按 R5 属「1、2 都不行 → 新写」，理由写明 |
 | 注册方式 | `/v1/clients`(GET/POST)、`/v1/clients/:id`(PATCH/DELETE)、`/v1/clients/:id/cases`；`tools`: `client_list`（auto） |
 | 复用主仓 | `Router`/`RuntimeApiError`/审计接口（M19） |
@@ -899,7 +899,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `documents` 模块 + 复用既有导出能力 |
+| 目标落点 | `documents` 模块 + 复用既有导出能力——【已搬入 2026-11-18】模块 id=juscite.documents.shelf，探针=probes/probe-c3-documents.mjs（44 checks 全绿；20 路由=CRUD/search/trash 三态/版本三通道/AI 轮次四通道/证据目录三通道；docs:export 与 evidenceCatalog:export 两通道**具名不落 runtime**——port-plan 四态即 ✅ 壳侧已等价存在，runtime 重复建设即导出双写违反 R3；正文镜像 .md=DB 唯一真源的消费侧落盘；lccc 编码口径已借、**类案检索适配 legal-cn-cases 具名未接**（外部自有仓默认不碰红线，探针零外部仓依赖）） |
 | 自有仓适配 | 正文载体与数据元借 **lccc**（Markdown 正文 + GB/T 47229.2—2026 / GB/T 47277—2026 编码口径）；法规引用关系借 `legal_relations.csv`/`legal_sources.csv`；**类案检索适配 `legal-cn-cases` `CasePublicService.search/read`**（`public_facade.py:162/315`），不重写检索 |
 | 注册方式 | `/v1/documents`(GET/POST)、`/v1/documents/:id`(GET/PATCH/DELETE)、`/v1/documents/search`、`/v1/documents/:id/versions`(GET/POST)、`/v1/documents/:id/versions/:v/rollback`、`/v1/documents/:id/ai-turns`(GET/POST/PATCH/DELETE)、`/v1/documents/trash`(GET)、`/v1/documents/:id/{restore,purge,export}`、`/v1/evidence-catalogs`(GET/POST)、`/v1/evidence-catalogs/:id/export`；`tools`: `document_list`/`document_get`/`document_search`/`evidence_catalog_get` |
 | 复用主仓 | **G4 文书导出链**（`write:export`/`document:export-markdown`/`legal-research:export-word`）保留在壳，走 `host.file-dialog` + 既有 `runtimeRequest`；`resolve_legal_document_template`/`document_skill_execute`（`tools/document-skill.ts` 21KB、`tools/legal-templates.ts` 27KB）作为生成后端复用；`sanitizeHtml` 净化从壳迁入 runtime（`ipc.js` 侧现为壳内调用） |
@@ -912,7 +912,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `evidence` 模块（数据面）+ 复用主仓 H 组文件工作区能力 |
+| 目标落点 | `evidence` 模块（数据面）+ 复用主仓 H 组文件工作区能力——【已搬入 2026-11-18】模块 id=juscite.evidence.board，探针=probes/probe-c3-evidence.mjs（26 checks 全绿；from-path 上传语义（dialog 文件框原语具名不实现）、副本工作区 root 内 + 全文检索=确定性 LIKE（FTS5 unicode61 不切 CJK 词，中文两字词 MATCH 恒空，具名弃 FTS 表）+ extract 非 .txt/.md 具名 501（G1–G3 Python 链保留不重写，裁定 C-4）） |
 | 自有仓适配 | 文档解析与 span 结构化借 `legal-cn-anonymizer` 的 `formats.py`/`spans.py`；**向量化索引不适用**——`legal-cn-cases` 的 lance 索引是**案例库**索引（`indexers_lance.py`/`lance_backend.py`），不是本案卷宗 |
 | 注册方式 | `/v1/evidence`(GET/POST)、`/v1/evidence/:id`(DELETE)、`/v1/evidence/:id/{text,extract,tag}`、`/v1/evidence/search`、`/v1/evidence/:id/image-data`；`tools`: `evidence_list`/`evidence_read`（auto）/`evidence_search` |
 | 复用主仓 | **主仓 H1–H4 已 ✔ 且落点合规-需迁移**：`file:read-workspace`/`file:write-workspace`/`file:watch-workspace`（`preload/index.cjs:49-62`）+ `filesystem-mcp-node-entry.cjs`（16,790 B）作为**工作区文件原语**迁入 runtime 后由 M05 调用；**不要重写文件 IO** |
@@ -990,7 +990,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | **不新建模块**——映射到主仓既有 `threads` 面 + 一个薄适配 |
+| 目标落点 | **不新建模块**——映射到主仓既有 `threads` 面 + 一个薄适配——【已搬入 2026-11-18】七通道落位：6 条=core threads 面既有路由直接映射（零新面）；`chats:setCase`=core PATCH /v1/threads/:id 新增可选字段 `caseId`（threads.case_id 列幂等迁移 + ContractThread.caseId 有值才投影，旧字段行为零变化由 probe-b2-a4 66 checks 兜底）；`chats:append`=**具名拒绝面**模块 id=juscite.chats.bridge（POST /v1/juscite.chats.bridge/append → 409 conflict 逐字含内核正道，M4 红线），探针=probes/probe-c3-chats.mjs（18 checks 全绿；含「无 chat_session/chat_message 新表」+「模块零自有 DB」机检） |
 | 自有仓适配 | ➖ 无（会话即主仓 `threads`，自有仓无对话域） |
 | 注册方式 | `chats:sessions`→`GET /v1/threads`；`chats:new`→`POST /v1/threads`；`chats:messages`→`GET /v1/threads/:id/turns`（items 展开）；`chats:rename`→`PATCH /v1/threads/:id`；`chats:delete`→`DELETE /v1/threads/:id`；`chats:setCase`→`PATCH /v1/threads/:id`（新增可选字段 `caseId`）；`chats:append`→**无等价**（原版直接往 `chat_message` 插一行，绕过内核；按 M4 红线「会话确实经内核」应**拒绝**此通道或改为「注入用户消息」语义） |
 | 复用主仓 | A1/A4 全套（`thread-ops.ts` 29,749 B、`/v1/threads/*` 20+ 路由、seq 重放、fork/goal/todos） |
@@ -1016,7 +1016,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | **已等价存在**：`server/skills.ts`（9,219 B）+ `tools/skill-catalog.ts`（35,158 B）+ `tools/skill-injection.ts`（13,376 B），D1–D3 全 ✔ |
+| 目标落点 | **已等价存在**：`server/skills.ts`（9,219 B）+ `tools/skill-catalog.ts`（35,158 B）+ `tools/skill-injection.ts`（13,376 B），D1–D3 全 ✔——【已搬入 2026-11-18】差异点模块 id=juscite.skills.custombin，探针=probes/probe-c3-skills-custombin.mjs（26 checks 全绿；saveCustom/回收站/恢复落位，importCustom 文件框原语具名不实现） |
 | 自有仓适配 | 技能包结构可参考 `legal-harness` 的 `skills/`+`agents/`+`commands/` 目录约定；**不引入 harness 运行时**（主仓 `skill-catalog` 已实现同一职责） |
 | 注册方式 | 不新增。差异：opencode 版 `skills:saveCustom`/`importCustom`/`deleteCustom`/`restoreCustom`（自定义技能 + 回收站）主仓**无对应**（主仓只有 `/v1/skills` 列表/refresh/install + 壳侧 `skill:save-file`/`skill:import`）→ 补 4 条 `/v1/skills/custom*` 路由 |
 | 复用主仓 | 同上；`sharedSkillCatalog` 同源（D2 注记「与 juscite-gui MCP 技能四工具同源」） |
@@ -1042,7 +1042,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `weixin` 模块（**长轮询必须搬进 runtime**，不能留在壳） |
+| 目标落点 | `weixin` 模块（**长轮询必须搬进 runtime**，不能留在壳）——【已搬入 2026-11-18】模块 id=juscite.weixin.link，探针=probes/probe-c3-weixin.mjs（33 checks 全绿；状态机 disconnected→pending_qr→online 落 DB、长轮询游标持久化、退避 1.5s→30s 曲线、errcode -14 重置具名、1800 字切分、入站去重集合持久化（原版内存 Set 重启丢失缺陷具名修正）；**iLink transport 缺省未注入 = login 面具名 503 fail-closed**（外部协议默认不碰红线，真连经宿主装配注入，与 jc/anonymizer 同型）） |
 | 自有仓适配 | ➖ 无（五个自有仓均无 IM 通道） |
 | 注册方式 | `/v1/weixin/{status,login,verify,disconnect}`；事件用既有 kind（见 §5.5 映射）；`capability`: `capabilities.modules.weixin` |
 | 复用主仓 | 主仓 E5 已 ✔（iLink bridge 18790、QR 登录、long-poll）但**落点违规**（壳内）；迁移时复用 opencode 版协议常量（`weixin.js:6221-6227`、iLink bot 接口 `/ilink/bot/*`）为主仓实现的对照源 |
@@ -1055,7 +1055,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `settings` 模块 + `host.keychain`（密文真源） |
+| 目标落点 | `settings` 模块 + `host.keychain`（密文真源）——【已搬入 2026-11-18】模块 id=juscite.settings.book，探针=probes/probe-c3-settings.mjs（34 checks 全绿；providers added/custom 元数据 CRUD + primary 锁定 + 远端模型探测经 M21 离线闸过闸；**secrets 在 keychain 不可达时 set/get 具名 503 fail-closed**、list 具名空表、请求携带明文密钥字段具名 503 拒绝 + 模块 DB 字节级零明文残留（发现 2 还债负向断言）；opencode.json 单写迁移=delegate 配置生成面 B6 收口，本批不碰 delegate 具名） |
 | 自有仓适配 | ➖ 无（密钥/提供方为本地私域）；但 `host.keychain` 还债后可**承载自有仓的调用凭证**（如 jc MCP 若需鉴权，见 U-15） |
 | 注册方式 | `/v1/settings/secrets`(GET/POST)、`/v1/settings/providers`(GET/PATCH)、`/v1/settings/providers/added`(GET/POST/DELETE)、`/v1/settings/providers/custom`(GET/POST/PATCH/DELETE)、`/v1/settings/providers/custom/models`(GET 探测远端)；`tools`: `codex_auth_status/login/logout` **主仓已有**（K3） |
 | 复用主仓 | K1（`/v1/runtime/models`、`model-face.ts`、`model-pricing.ts`）、K2（凭据 env `JUSCITE_API_KEY`/`DEEPSEEK_API_KEY`/`KIMI_API_KEY`）、K3（`auth/codex-account.ts`+`codex-rpc.ts`） |
@@ -1081,7 +1081,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `support` 模块（诊断在本进程生成，上传统一走可配置出口） |
+| 目标落点 | `support` 模块（诊断在本进程生成，上传统一走可配置出口）——【已搬入 2026-11-18】模块 id=juscite.support.diagnostics，探针=probes/probe-c3-support.mjs（20 checks 全绿；案名金丝雀负向断言 + 离线闸联动具名拒绝） |
 | 自有仓适配 | `legal-harness/verify.ps1` 的校验纪律与 `verify.ps1` 结构可参考；**无代码适配** |
 | 注册方式 | `/v1/support/diagnostics`(GET/POST)、`/v1/support/tickets`(GET/POST)；诊断内容**显式声明不含案件内容**（保持 `support.js:137` 的声明语义并机检） |
 | 复用主仓 | L2 `error-report`（token 置空态）+ L3 日志（`log:error`/`log:get-path`）；表计数改读模块库 |
@@ -1120,7 +1120,7 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 
 | 字段 | 内容 |
 |---|---|
-| 目标落点 | `airplane` 能力（**runtime 侧网关**，不是数据模块） |
+| 目标落点 | `airplane` 能力（**runtime 侧网关**，不是数据模块）——【已搬入 2026-11-18】模块 id=juscite.airplane.gate，探针=probes/probe-c3-airplane.mjs（23 checks 全绿；出站点全量过闸接线具名落 B7 收口） |
 | 自有仓适配 | ➖ 无；但离线闸必须覆盖**自有仓出站**（jc MCP 调用、lccc 更新拉取、`legal-cn-cases` 检索服务），否则穿透 |
 | 注册方式 | `/v1/runtime/airplane`(GET/POST)；状态变更用既有 kind 投影（见 §5.5） |
 | 复用主仓 | runtime 的所有出站调用点（`mcp/provider.ts` 出站、`model-face.ts` 模型面、`knowledge` 同步）统一过闸函数 `isOfflineMode()` |
@@ -1385,3 +1385,89 @@ runtime 侧：POST /v1/host/capabilities（壳启动时一次性声明）→ 校
 ---
 
 *报告完。全文证据行号可复现：`ipc.js`/`main.js`/`preload.js`/`mcp/*.js` 相对 `juscite-opencode-组员跑路前作品\source\dist-electron\`；`http-server.ts`/`types.ts`/`tool-allowlist.ts`/`router.ts`/`events.ts`/`tool-stream.ts`/`tool-catalog.ts`/`serve-entry.ts`/`tool-search.ts` 相对 `juscite\runtime\src\`；壳产物相对 `juscite\packaging\out\asar-src\`。*
+
+---
+
+## 9. 搬入现态总表（2026-11-18 C4 对账）
+
+> **性质与口径**：本节是 C4 对账回写（ROADMAP 线C C4「249 项台账四态只余 ✅/➖」），**只读对账 + 本节追加，§3 设计正本（249 项清单/四态基线）一字未动**（沿用 v2 反向纪律，§0）。现态三值：**✅** = 已搬模块/主仓既有面承载（指针 = 模块 id + 探针）；**➖** = 明确不落 runtime（具名理由，多为壳原语/R3 不双写）；**未搬** = 具名批次或跳过原因（见 §9.3）。
+> **对账手段**（本节全部依据，未重跑大套件）：①模块清单与路由实录 = `runtime/src/modules/` 19 文件逐个头注 + `path:` 注册段 grep（110 条模块路由逐条核对）；②机检锚 = `probes/probe-host-route-table.mjs` 头注 2026-11-18 实录（路由表 **209 条** = core 99 + C2 六能力 2 + C3 首批 11 + 续批 15 + 甲批 36 + 乙批 46；前 99 sha 基线不变）；③探针结论引用 = manifest（106 探针）+ 各 probe-c3-\* 头注 + ROADMAP §12/§13 门禁记录；④壳侧现态 = ROADMAP 线B（B0-R1a/R1b/R2/R3/R4/R6 ✅）+ `probe-r1b-contract-full` 65 checks（契约对表 262 行全覆盖机检）。
+
+### 9.1 计数总览
+
+| 现态 | 业务域 183 | 桌面能力 27 | 工具 39 | 合计 249 |
+|---|---|---|---|---|
+| ✅ 已搬/既有面承载 | **113** | **18** | **18** | **149** |
+| ➖ 明确不落 runtime | **9** | **9** | 0 | **18** |
+| 未搬（具名批次） | **61** | 0 | **21** | **82** |
+| 合计 | 183 ✓ | 27 ✓ | 39 ✓ | **249 ✓** |
+
+> ROADMAP C4 DoD「台账四态只余 ✅/➖」**未全达**：余 82 项未搬，全部具名批次（§9.3），其中 26 项（B4 后续 7 + B5 的 M06/M07 26 项中的页面/规则族）在设计文档内本就排在 B4/B5 批次——C3 只搬了各模块的适配核心面，非全量通道。
+
+### 9.2 模块行（19 模块文件 = C2 1 + C3 首批 4 + 续批 4 + 甲批 5 + 乙批 5）
+
+| 模块域 | 批次 | 模块 id | 模块路由 | 覆盖项（§3 编号）→ 现态 | 探针指针 |
+|---|---|---|---|---|---|
+| M01 案件主档 | 甲批 | `juscite.cases.registry` | 10 | #1-10 → ✅10（detail 聚合 5 域本库 + tasks/schedule 注入 + evidence/aiArtifacts/redaction 三域 pendingModules 具名不冒充）；#11/12/13/14/15/16/17 → 未搬 7（B4 后续，头注具名顺延） | probe-c3-cases 39 checks |
+| M02 当事人/阶段/笔记/冲突 | 甲批（随 cases） | 同上（子资源前缀） | 10 | #18-26 → ✅9 全量（parties 3 路由 + stages 3 + notes 1 + conflicts GET/POST/resolve 3） | probe-c3-cases 39 checks |
+| M03 客户档案 | 甲批 | `juscite.clients.book` | 5 | #27-31 → ✅5 全量（删客户软引用保护 409 不级联） | probe-c3-clients 23 checks |
+| M04 文书与证据目录 | 乙批 | `juscite.documents.shelf` | 20 | #32-33/35-51/50 → ✅19（CRUD/search/trash 三态/版本三通道/AI 轮次四通道/证据目录三通道）；#34/#52 → ➖2（**具名不落 runtime**：导出=壳原语 host.file-dialog，runtime 重复建设即导出双写违反 R3） | probe-c3-documents 44 checks |
+| M05 证据与文件工作区 | 乙批 | `juscite.evidence.board` | 7 | #53/54/56/58/59/60/61 → ✅7（from-path 上传、确定性 LIKE 全文检索、extract 非 .txt/.md 具名 501=G1–G3 保留）；#55/#57 → ➖2（壳原语 shell.openPath / nativeImage）；+#54 dialog 部分 → host.file-dialog | probe-c3-evidence 26 checks |
+| M06 脱敏 | 续批 | `juscite.redaction.anonymizer` | 3 | #64/65 → ✅2（引擎适配核心：anonymizer scrub CLI + 任务台账；原文零落仓/映射不出仓字节级断言）；#77 → ➖1（壳原语 openPath）；#62/63/66-76/78 → 未搬 14（**B5 重资产批**：页面复核/缩略图/派生导出/redaction-ocr.exe 进程治理，模块头注范围注记具名） | probe-c3-redaction（续批四探针合计 99 checks） |
+| M07 隐私规则与实体映射 | 续批 | `juscite.privacy.vault` | 4 | #85 → ✅（rehydrate CLI）/ #86 → ✅（GET /maps 句柄元数据，context 语义的句柄制适配）+ GET /profiles 引用面；#79-84/87-92 → 未搬 12（**B5**：规则 CRUD/导出加密包/pending 密文投递，头注范围注记具名） | probe-c3-privacy（同上） |
+| M08 法规库 | 首批 | `juscite.law.library` | 3 | #93 → ✅（GET /mirror 镜像锚点快照 = status 语义，强适配 lccc 唯一镜像）/ #96 → ✅（GET /documents/:id 按 WJBS 定位；沿革/条文目录细粒度未接线，行内注记）；#99 → ➖（壳原语 openExternal）/ #100 → ➖（已停用通道，原四态即 ➖）；#94/#95/#97/#98 → 未搬 4（**M08 残余**：facets/FTS 检索/update check+install；实现为 500MB 级 CSV 限量流式 + 锚点快照，检索/更新链未建，无具名顺延批次 → 建议 B7 收口或 M08 补批） | probe-c3-law-library（首批四探针合计 80 checks） |
+| M09 日程 | 续批 | `juscite.schedule.board` | 6 | #101-105 → ✅5 全量（events GET/POST/PATCH/DELETE + remind；提醒去重账落库=原版内存 Set 缺陷具名修正；GET deadline 日历算术 basis 具名不冒充法律结论） | probe-c3-schedule（同上） |
+| M10 待办 | 首批 | `juscite.tasks.board` | 3 | #106/107/109 → ✅3（list/add/complete；complete=queued→done 单向不可逆，借 harness 编排口径）；#108/110/111/112 → 未搬 4（**M10 残余**：caseList（模块无 caseId 维度，cases detail 聚合面 pending 标注）/update/setDue/remove；模块头注未具名此顺延 → 见 §9.4 ER-C4-b，建议 B7 收口） | probe-c3-tasks（同上） |
+| M11 业务会话 | 乙批 | `juscite.chats.bridge` | 1 | #113-119 → ✅7 全量（6 条 = core threads 面直接映射零新表，setCase = PATCH threads 新增 caseId 可选字段；append = **具名拒绝面** 409 conflict 逐字含内核正道，M4 红线可机检落点） | probe-c3-chats 18 checks + probe-b2-a4 66 checks |
+| M12 内核对话桥 | —（已等价存在） | 主仓 `delegate/` 全家 | — | #120-124 → ✅5 全量（原四态即 ✅；`ai-continuations` 磁盘续跑增强项仍未补，grep 零命中，具名：评估未决无批次） | probe-b7-models / probe-b7-k3-auth 等既有系列 |
+| M13 技能 | 甲批（差异点） | `juscite.skills.custombin` | 4 | #125-133 → ✅9 全量（主面 9 通道原四态即 ✅ = 主仓 server/skills.ts + skill-catalog；差异点 saveCustom/回收站/restore 由本模块落位）；#131 importCustom = ✅ 壳侧已等价存在（runtime 侧具名不实现——zip+文件框原语 executor:'host'，不冒充，R3 不双写） | probe-c3-skills-custombin 26 checks + probe-b4-d2-skills |
+| M14 MCP 中心 | 续批 | `juscite.mcp.jc` | 2 | #147 → ✅（GET /registry + POST /tools/:name/invoke = jc 一方登记，**强适配** JC MCP stdio，U-15 实测消解：stdio/无鉴权/RUNTIME_NOT_CONFIGURED fail-closed 透传）；#134-146 → 未搬 13（**B6**：三方插件/自定义服务器/legacy 导入/keychain 凭据，头注范围注记具名；#147 的三方槽位清单部分随 B6） | probe-c3-jc（同上） |
+| M15 微信助手 | 乙批 | `juscite.weixin.link` | 5 | #148-151 → ✅4 全量（状态机/游标/退避/去重落 runtime DB；**iLink transport 缺省未注入 = login 具名 503 fail-closed**，外部协议真连经宿主装配注入）；+POST /link/poll 长轮询面 | probe-c3-weixin 33 checks |
+| M16 设置/凭据/提供方 | 乙批 | `juscite.settings.book` | 13 | #152-164 → ✅13 全量（secrets 密文经 host.keychain，不可达时 set/get 具名 503 fail-closed、模块 DB 字节级零明文=发现 2 还债负向断言；opencode.json 单写迁移 = B6 delegate 配置生成面，本批不碰 delegate 具名） | probe-c3-settings 34 checks |
+| M17 账号与社区 | —（暂缓 S） | — | — | #165-171 → 未搬 7（**暂缓**：业主裁定不进 0.3.0，本表 §5.3 M17 维持）；#172 → ➖1（远端社区拉取，原四态即 ➖） | —（验收探针暂不设计，同 §5.3 M17） |
+| M18 支持与诊断 | 甲批 | `juscite.support.diagnostics` | 4 | #173-176 → ✅4 全量（诊断包构造白名单负向断言=案名金丝雀；tickets/upload 走 Config.outboundUrl 可配置出口，未配置/离线具名拒绝=OPS_BASE 悬空 U-08 的诚实形态） | probe-c3-support 20 checks |
+| M19 审计链 | 首批 | `juscite.audit.ledger` | 3 | #177/178 → ✅2 全量（append/list + verify 全链重算篡改具名到行；HMAC 密钥经 host.keychain 待接线，当前 sha256 链形态） | probe-c3-audit（首批四探针合计 80 checks） |
+| M20 引导 | 首批 | `juscite.onboarding.checklist` | 2 | #179-181 → ✅3 全量（get/guideStatus → GET state 投影；complete → POST steps/:stepId/complete 幂等；Config.steps 行为变体） | probe-c3-onboarding（同上） |
+| M21 离线闸 | 甲批 | `juscite.airplane.gate` | 3 | #182/183 → ✅2 全量（state GET/POST + assertOutboundAllowed 过闸原语 + 审计联动）；出站点全量过闸接线 = **具名落 B7 收口**（穷举放行门） | probe-c3-airplane 23 checks |
+| 六能力（§5.2） | C2 | `juscite.host.capabilities` | 2 | 六能力登记 + 声明面/裁决面 2 条新路由（parking 范式第三实例，TTL 120s fail-closed，零新增 SSE kind） | probe-c2-capabilities 26 checks |
+
+**桌面能力 27 项归属**：#190 dialog:pickFolder → ✅ host.file-dialog；#191-195 update 5 → ✅ host.updater（壳侧自研 HTTP 更新形态保留，B0-R1b 行为等价兜底）；#198-202 credentialAccess 5 → ✅ host.keychain 子操作（§5.2.2 尾注归并成立；壳侧 safeStorage 还债 = B0-R3 ✅，probe-b0r3-keychain 16 checks）；#203-208 无通道六能力 → ✅6（C2 登记）；#210 全局断网闸 → ✅（runtime 侧 = `juscite.airplane.gate` 状态面+过闸原语；壳侧 session.webRequest 层壳自持；出站逐点接线 = B7）；#184-189 window 6 / #196-197 app:preferences 2 / #209 外部打开 1 → ➖9（**壳原语壳自持**，Kun 壳源重建（B0-R1 ✅）行为等价兜底；host.window/host.shell 在六能力中无登记 → §9.4 ER-C4-c）。
+
+**工具 39 项归属**：24 个一方 MCP 工具中 **17 项执行面已承载**（search_laws→❌见下；list_cases/get_case→cases 面；list_case_files/search_workspace/read_case_material→evidence 面；list_skill_resources/read_skill_resource/search_skill_resources→主仓 D2 skills 面承载（粒度差异行内具名）；list_documents/get_document/search_documents→documents 面；read_document_attachment→主仓 attachments 既有面；list_schedule→schedule 面；list_tasks→tasks 面；check_party_conflict→cases conflicts 面）——但 **EXACT-NAME 模型工具名注册面整体未落**（runtime/src/modules 零 ToolDecl；grep 24 个工具名零命中；mcp-jc 头注具名：走 mcp/provider.ts 机制 = **B6 接线**），已承载项不计未搬、行内注记。未搬 21 项 = 法规/研究域 8 工具名（search_laws/search_laws_batch/get_law_article/get_law_articles_batch/get_law_history/refine_research_candidates/read_research_record/update_research_record：检索/沿革/研究记录执行面无落点 + 工具名注册随 B6）+ yuandian/qcc 插件注册凭据面 2（源指引面在 `mcp/research-workflow.ts:87` PRIMARY_LABELS，注册/凭据面随 B6）+ opencode agent 定义 10（**设计缺口**：本文件 §5 无落点节，仓内零 `.opencode`/零 `juscite*.md` agent 定义，内核提示词域随内核配置面批次，建议业主圈定）+ redaction-ocr.exe 1（**B5**，裁定 C-4 页面域，M06 范围注记具名不接）。opencode.exe → ✅（主仓内核 delegate spawn 面，M4 红线既有）；pkulaw → ✅（主仓 B5 `mcp/pkulaw-fallback-auth.ts` + probe-b3-pkulaw 绿）。
+
+### 9.3 未搬项清单（82 项，具名批次）
+
+| 批次/去向 | 项数 | 明细（§3 编号） | 具名原因 |
+|---|---|---|---|
+| **B4 后续**（cases 内核+目录导入） | 7 | #11 importFromFolder、#12 autoFill、#13 defaultFolder、#14 scanImportFolder、#15 analyzeImportFolder、#16 createFromFolder、#17 recognizeContract | cases-registry 头注具名顺延：内核 3 通道需 M12 桥接评估；目录导入 4 通道待 H 组文件工作区迁移施工 |
+| **B5 重资产**（M06 页面/OCR 域） | 14 | #62、#63、#66、#67、#68、#69、#70、#71、#72、#73、#74、#75、#76、#78 | redaction-anonymizer 头注范围注记：页面复核/缩略图/派生导出/redaction-ocr.exe 进程治理属 B5；本批只落引擎适配核心（裁定 C-4 边界） |
+| **B5**（M07 规则/密文投递） | 12 | #79-84（preflight/pending 6）、#87-92（rule CRUD/导出导入 6） | privacy-vault 头注范围注记：规则 CRUD/导出加密包/pending 密文投递（涉 host.keychain）属 B5 |
+| **M08 残余**（建议 B7 收口） | 4 | #94 facets、#95 search（FTS5）、#97 update:check、#98 update:install | 实现=lccc 镜像锚点快照 + 500MB 级 CSV 限量流式，检索/facets/远端更新链未建；模块头注未具名顺延，C4 对账补记 |
+| **M10 残余**（建议 B7 收口） | 4 | #108 caseList、#110 update、#111 setDue、#112 remove | tasks-board 实现仅 list/add/complete 三面；caseId 维度未落（cases detail 聚合面 pending 标注）；头注未具名顺延，C4 对账补记（§9.4 ER-C4-b） |
+| **B6**（M14 三方插件族） | 13 | #134-146（custom 5/center 3/plugins 5） | mcp-jc 头注范围注记：三方插件/自定义服务器/legacy 导入/keychain 凭据属 B6；本批只落 jc 内置一方登记 |
+| **M17 暂缓** | 7 | #165-171（account 7） | 业主裁定暂缓 S（本文件 §5.3 M17 维持：云依赖与离线工作台定位冲突） |
+| **B6**（工具域） | 10 | 法规/研究域 8 工具名 + yuandian/qcc 插件面 2 | 执行面（检索/沿革/研究记录）无落点 + EXACT-NAME 注册随 B6 mcp/provider.ts 接线 |
+| **设计缺口**（agent 定义） | 10 | 10 个 opencode agent 定义（juscite.md 主代理 + 9 子代理） | 本文件 §5 无落点设计（§3.4.3 仅考古记录）；仓内零 `.opencode` 树；属 opencode 内核配置域，批次未定，**建议业主圈定** |
+| **B5**（随包二进制） | 1 | redaction-ocr.exe | M06 范围注记具名不接（页面/OCR 域，裁定 C-4）；anonymizer CLI 已承载检测/替换引擎 |
+| **合计** | **82** | | 业务 61 + 工具 21（桌面 0） |
+
+### 9.4 erratum / 分歧清单（C4 对账具名，**不修设计正本**；沿用「消费端代码 > 考古实测 > SPEC 文字」口径）
+
+| # | 分歧 | 正本记载 | 实测现态 | 处置 |
+|---|---|---|---|---|
+| ER-C4-a | M01 顺延通道数 | 本文件 §5.3 M01 落点行【已搬入】标注称「内核与目录导入**八**通道具名顺延」 | cases-registry.ts 头注具名 = 内核 3（autoFill/analyzeImportFolder/recognizeContract）+ 目录导入 4（importFromFolder/createFromFolder/scanImportFolder/defaultFolder）= **7**（17 = 落位 10 + 顺延 7） | 按消费端代码口径记 7；标注行文字待下轮文档轮次修正 |
+| ER-C4-b | M10 通道/路由覆盖 | §5.3 M10 注册方式行设计 7 通道 5 路由（/v1/tasks GET/POST、/:id PATCH/DELETE、/:id/toggle） | tasks-board 实现 3 路由 3 通道（list/add/complete 单向），update/setDue/remove/caseList 未落且模块头注**未具名此顺延** | C4 对账补记（§9.3 M10 残余行）；实现补齐或头注具名顺延，随 B7 |
+| ER-C4-c | host.window / host.shell 归并缺位 | §5.2.2 尾注「window:\* 6 通道、app:preferences 2 通道作为 **host.window** 子操作归并」；§5.3 M05 数据边界行「files:imageData → **host.shell**」 | C2 六能力登记（host-capabilities.ts:51-56）= tray/notification/print-pdf/keychain/updater/file-dialog，**无 host.window、无 host.shell**；两族通道（window 6 + app 2 + 外部打开 1 + files:imageData）壳侧自持，B0-R1b 行为等价兜底 | 消费端代码优先；capability 归并缺口具名，待业主裁定补登记或维持壳自持 |
+| ER-C4-d | M08 检索面收窄 | §5.3 M08 数据边界行设计四表 legal_meta/legal_document/legal_article/FTS5 + 9 个 EXACT 工具名 | 实现=锚点快照 DB + 500MB 级 CSV 限量流式（?limit≤100）+ 按 WJBS 单文档定位；FTS/facets/条文沿革细粒度未建（强适配 lccc 唯一镜像口径下的诚实收窄形态） | 记分歧不修正本；检索面补齐随 B7/M08 补批 |
+| ER-C4-e | capabilities 键数 | §2.1 口径 A 与 §5.1.4 #6 称「12 个既有 capability 键」 | probe-host-route-table #5 实测 **11 键**（skills 形状机器相关深比对适配；契约 §8.2 所记 12 与实测 11 分歧）——探针头注已具名 | 已入档（探针头注）；引用不重计 |
+| ER-C4-f | C2 路由字面前缀 | §5.2.3 表记 `POST /v1/host/capabilities`、`POST /v1/host/calls/:callId` | 实际 `/v1/juscite.host.capabilities/capabilities`、`/v1/juscite.host.capabilities/calls/:callId`（C1 已入库前缀校验要求 /v1/\<moduleId\>/ 三段命名）——host-capabilities.ts 头注具名 erratum candidate | 已入档；语义（声明面+裁决面/parking/TTL）与设计一致 |
+| ER-C4-g | scope 复合值 | §5.2.2 六能力 scope 含 'turn + ui' 复合值 | C1 CapabilityDecl 单值形状；host-capabilities.ts 头注具名：ui 侧经声明面登记 | 已入档（erratum candidate） |
+| ER-C4-h | schedule 提醒缺省 | 契约 §1.3 示例 Config.reminder.mode default 'interval' | schedule-board.ts 头注具名：缺省 **'off'**（无投递通道时不默认开定时器，fail-closed 取向） | 已入档（erratum candidate） |
+| ER-C4-i | 路由表总数落后态 | ROADMAP §13/线C 行记「probe-host-route-table 28（**127 条** = 99 core + C2 2 + C3 26）」 | 现探针基线 = **209 条**（甲批 36 + 乙批 46 追加后，probe-host-route-table.mjs 头注 2026-11-18 实录；前 99 sha 基线不变） | 文档落后态非缺陷；ROADMAP 下轮文档轮次刷新 |
+| ER-C4-j | redaction_source stale 联动 | §5.3 M04 风险行「docs:updateContent 写 redaction_source 为 stale，M04↔M06 必须先定失效通知跨模块接口」 | 实现具名不落：M06 引擎适配 anonymizer **句柄制无源台账表**（documents-shelf/evidence-board 头注同款具名「stale 联动不适用；跨模块失效通知属 B7 收口面」） | 设计前提（31 表 schema 整体移植）已随强适配消解；消费端代码优先 |
+| ER-C4-k | mcp:list 语义收窄 | §3.2 #147 原语义 = 列 FIRST_PARTY_MCPS + REMOTE_SLOT_MAP 全量清单 | 实现 GET /registry 仅 jc 一方登记；三方槽位清单未搬（随 B6） | C4 对账补记（§9.2 M14 行内注记） |
+| ER-C4-l | 契约对表 9 窟（引用） | contract-alignment-table.md 262 行中 9 簇记载与现实现分歧（ER-BH01/BH02/BH11/BH21/S3/SUM 等，全部「doc 记缺陷在档、现实现已修」的文档落后态） | probe-r1b-contract-full 65 checks 全覆盖机检绿；报告落 `.tmp-bughunt/r1b-coverage.md` | 已入档（B0-R1b ✅）；C4 对账引用不重复展开 |
+
+> **文档回写缺口（非 erratum，对账说明）**：port-plan §5.3 的【已搬入 2026-11-18】标注只覆盖 11 个 M 域（M01/M02/M03/M04/M05/M11/M13/M15/M16/M18/M21）；C3 首批+续批搬入的 8 域（M06/M07/M08/M09/M10/M14/M19/M20）当时未回写标注——本节 §9.2 模块行已统一补记，正本逐行不涂改。
+
+*C4 对账完（2026-11-18）。对账依据全部来自本仓文件实读（runtime/src/modules 19 文件、probes/manifest.json 106 探针、probe-c3-\*/probe-host-route-table/probe-r1b 头注、ROADMAP/README）与既探针结论引用；未重跑大套件、未跑构建、KEY 未读、未 commit、未 push。*

@@ -326,7 +326,9 @@ function expandHome(p: string): string {
   return t;
 }
 
-/** Upgrade the retired data-dir default instead of reading it (M2 red line). */
+/** Upgrade the retired data-dir default instead of reading it (M2 red line).
+ *  C5：这里只负责把更早的退役默认升到 ~/.juscite/juscite；该值是否再落到
+ *  0.3.0 唯一根的 runtime\ 由 data-root.resolveRuntimeDataDir 在启动装配时决定。 */
 export function upgradeLegacyDataDir(value: unknown): string {
   if (typeof value !== 'string') return DEFAULT_RUNTIME_DATA_DIR;
   const trimmed = value.trim();

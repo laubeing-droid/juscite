@@ -150,7 +150,8 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // ---- workspace + files -------------------------------------------------
   put('workspace:pick-directory', async (payload) => {
     const win = ctx.getMainWindow();
-    const result = await dialog.showOpenDialog(win, {
+    // renderer 只能从存活窗口发 IPC，getMainWindow 的 null 分支在此不可达（基线类型收窄）。
+    const result = await dialog.showOpenDialog(win!, {
       title: '选择工作区目录',
       ...(typeof payload === 'string' && payload ? { defaultPath: payload } : {}),
       properties: ['openDirectory', 'createDirectory']

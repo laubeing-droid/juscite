@@ -16,8 +16,9 @@
  *     capability registry calls back into these)
  */
 import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage } from 'electron';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { homedir } from 'node:os';
 import type { EventChannel } from '../shared/channels.js';
 import { LogSink } from './logs.js';
 import { SecretStore } from './secure-store.js';
@@ -27,6 +28,13 @@ import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { registerIpc, registerShellLog } from './ipc.js';
+import {
+  resolveDataRoot,
+  resolveRuntimeDataDir,
+  resolveBackupDir,
+  prepareDataRoot,
+  type DataRoot
+} from './data-root.js';
 
 /** Verified from the artifact: APP_PRODUCT_NAME / APP_USER_MODEL_ID. */
 const APP_PRODUCT_NAME = 'juscite';
@@ -45,9 +53,66 @@ let isQuitting = false;
 // so keychain-migration probes run against a temp dir and NEVER touch the real
 // `%APPDATA%` profile. Production is unaffected (variable unset).
 const userDataOverride = process.env['JUSCITE_USER_DATA_DIR']?.trim();
+
+// C5 数据隔离第一层（port-plan §5.4.2）：0.3.0 唯一根 <appData>\<壳名>\v0.3\，
+// userData 落 root\shell、runtime 落 root\runtime。旧缝 JUSCITE_USER_DATA_DIR
+// 语义不变（只钉 userData，根治理整体跳过，B0-R3 类探针零回归）。
+const defaultUserData = app.getPath('userData'); // must read BEFORE any setPath
+const dataRoot: DataRoot = resolveDataRoot({
+  appDataPath: app.getPath('appData'),
+  userDataBaseName: basename(defaultUserData),
+  homePath: homedir(),
+  env: process.env
+});
 if (userDataOverride) app.setPath('userData', userDataOverride);
+else app.setPath('userData', dataRoot.shellDir);
 
 const logs = new LogSink();
+
+// C5 第二层：owner.json 属主标记 + 旧数据闸（existsSync 只探测绝不打开）+
+// 业主旧根兼容迁移（备份→搬迁→失败自动回滚，语义见 data-root.ts 文件头）。
+// mismatch / 根治理不可恢复失败 = 具名拒绝启动（绝不静默覆盖、绝不开旧库）。
+if (!dataRoot.legacySeamOnly) {
+  try {
+    const rootBoot = prepareDataRoot({
+      dataRoot,
+      backupDir: resolveBackupDir(process.env),
+      env: process.env,
+      log: (message) => logs.append({ category: 'data-root', message })
+    });
+    logs.append({
+      category: 'data-root',
+      message: `owner ${rootBoot.owner}; root=${dataRoot.root}; migration=${rootBoot.migration ? rootBoot.migration.reason : 'not-applicable'}`
+    });
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? String((error as { code: unknown }).code) : 'data_root_boot_failed';
+    const message = error instanceof Error ? error.message : String(error);
+    // 拒绝路径一次性同步写日志（LogSink 是异步的，app.exit 前必须落盘）——
+    // 单行 appendFileSync 不在 CD-3 禁令之列（该禁令针对高频 data handler）。
+    // 落 root（owner.json 旁）：root 必然存在（owner.json 是从它读出来的），
+    // 而 root\shell 可能尚未创建。
+    try {
+      appendFileSync(join(dataRoot.root, 'owner-rejection.log'), `${JSON.stringify({ ts: new Date().toISOString(), code, message })}\n`, 'utf8');
+    } catch {
+      /* 日志失败不能压过拒绝本身 */
+    }
+    process.stderr.write(`[juscite data-root] ${code}: ${message}\n`);
+    try {
+      dialog.showErrorBox(
+        'Juscite 数据目录校验失败',
+        `数据根属主校验未通过（${code}）。\n\n${message}\n\n` +
+          '0.3.0 绝不覆盖其他版本的数据目录。请确认上面的路径后手工处理，\n' +
+          '或使用 JUSCITE_DATA_ROOT 指定其他数据根再启动。'
+      );
+    } catch {
+      /* 对话框不可用时仅凭日志拒绝 */
+    }
+    app.exit(1);
+    // app.exit 不中断 JS 求值：必须终止模块顶层，否则下面的 SettingsStore 等
+    // 仍会构造并在被拒根里 persist（拒绝路径绝不写新根）。
+    throw new Error(`data-root rejection: boot halted (${code})`);
+  }
+}
 const settings = new SettingsStore(app.getPath('userData'), (message) => logs.append({ category: 'keychain', message }));
 const secrets = new SecretStore();
 const files = new WorkspaceFiles(
@@ -58,7 +123,9 @@ const files = new WorkspaceFiles(
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app') : join(__dirname, '..', '..');
 const runtime = new RuntimeSupervisor({
   appRoot,
-  dataDir: settings.resolvedDataDir(),
+  // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
+  // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
+  dataDir: resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir),
   preferredPort: settings.runtime().port,
   approvalPolicy: settings.runtime().approvalPolicy,
   onLog: (line) => logs.append({ category: 'runtime', message: line })

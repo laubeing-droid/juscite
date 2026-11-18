@@ -19,7 +19,7 @@ export interface Store {
   createThread(t: Omit<ThreadRecord, 'created_at' | 'updated_at'>): ThreadRecord;
   getThread(id: string): ThreadRecord | undefined;
   listThreads(limit?: number): ThreadRecord[];
-  updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model'>>): ThreadRecord | undefined;
+  updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model' | 'case_id'>>): ThreadRecord | undefined;
   deleteThread(id: string): void;
   /** A4 goal/todos columns (raw JSON strings; null clears). Touches updated_at. */
   updateThreadGoal(id: string, goalJson: string | null): void;
@@ -85,6 +85,7 @@ export function toContractThread(t: ThreadRecord): ContractThread {
     ...(typeof t.forked_from_turn_count === 'number' ? { forkedFromTurnCount: t.forked_from_turn_count } : {}),
     ...(goal ? { goal } : {}),
     ...(todos ? { todos } : {}),
+    ...(t.case_id ? { caseId: t.case_id } : {}),
     createdAt: new Date(t.created_at).toISOString(),
     updatedAt: new Date(t.updated_at).toISOString(),
   };
@@ -161,6 +162,7 @@ CREATE TABLE IF NOT EXISTS threads (
   forked_from_turn_count INTEGER,
   goal TEXT,
   todos TEXT,
+  case_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -260,6 +262,9 @@ export function openStore(dataDir: string): Store {
     `ALTER TABLE threads ADD COLUMN forked_from_turn_count INTEGER`,
     `ALTER TABLE threads ADD COLUMN goal TEXT`,
     `ALTER TABLE threads ADD COLUMN todos TEXT`,
+    // C3 剩余·乙批 M11 chats:setCase（port-plan §5.3 M11「PATCH /v1/threads/:id
+    // 新增可选字段 caseId」）：会话↔案件关联列，同幂等 ALTER 模式
+    `ALTER TABLE threads ADD COLUMN case_id TEXT`,
   ]) {
     try {
       db.exec(col);
@@ -315,7 +320,7 @@ export function openStore(dataDir: string): Store {
       if (!cur) return undefined;
       const next = { ...cur, ...patch, updated_at: now() };
       db.prepare(
-        `UPDATE threads SET title=@title, status=@status, mode=@mode, workspace=@workspace, model=@model, updated_at=@updated_at WHERE id=@id`,
+        `UPDATE threads SET title=@title, status=@status, mode=@mode, workspace=@workspace, model=@model, case_id=@case_id, updated_at=@updated_at WHERE id=@id`,
       ).run(next);
       return store.getThread(id);
     },

@@ -19,10 +19,10 @@
     "ledger": "node scripts/channel-ledger.mjs"
   },
   "devDependencies": {
-    "typescript": "^5.6.3",
-    "@types/node": "^22.10.0"
+    "@types/node": "22.10.0",
+    "typescript": "5.6.3"
   },
   "dependencies": {
-    "electron": "^33.0.0"
+    "electron": "33.0.0"
   }
 }
