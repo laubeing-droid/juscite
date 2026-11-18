@@ -156,3 +156,17 @@ C3 首批四模块（`juscite.audit.ledger`/`juscite.law.library`/`juscite.tasks
 - C3 门禁面：probe-host-route-table **28 checks**（112 条=core 99+C2 2+C3 11，前 99 sha 逐位不变、追加段逐位断言）+ C3 四探针 **80 checks**（audit 18 含哈希链篡改检测/law-library 19 含真镜像调用与 503 fail-closed/tasks 22/onboarding 21）+ probe-c2-capabilities 26 + probe-b2-a4 66 零回归。lccc 强适配红线核验：镜像根走 Config/env、缺省 503、只落锚点快照不复制数据面。
 - **流程守卫新条（2026-11-18）**：凡新增 dist 文件的批次，打包链前必须跑**发射编译**（`tsc -p runtime/tsconfig.json` 不带 --noEmit）——`--noEmit` 门禁只证类型不产载荷；gate.ps1 mirror 步忠实复制现存 dist，陈旧 dist 产出「全绿但载荷陈旧」的链跑。判定标志=链后 `app.asar.unpacked/juscite/dist` 文件数 == `runtime/dist` 文件数（b9c I6 全量核对此面）。
 - 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,483 文件、asar 实算==本表现值）：**一轮 8/8 全过**（V3 审批卡/V4 追问表单/V8 模型切换全绿，证据 `probes/screenshots/vision030-2026-11-18T07-04-08/evidence.json`）。
+
+## 13. C3 续批收口批重打（2026-11-18，现行交付）
+
+C3 续批四模块（`juscite.schedule.board`/`juscite.redaction.anonymizer`/`juscite.privacy.vault`/`juscite.mcp.jc` + 共享原语 `server/python-subprocess.ts`，dist 87→**92 文件**，模块路由 15 条追加、路由表总长 **127**）经 `tools/gate.ps1` 完整链一次重打到位（§12 流程守卫生效：发射编译先行，基线/载荷一次正确）。下表为盘上实算值，与 `tools/verify.ps1` §3 重锚值逐字一致；§9-§12 作历史保留：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,489,893 B | `441aee9f0087f7b91313a321a9c641cfd43dfbf07252cf675de1b8de9fa6aea7` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 520,185,377 B | `010cd6fa46010dfd868e5ae6cdade79aa491261f831535b4479ba91f4a4c70d0` |
+
+- 组装树 `packaging/out/app-dir/` 现态；`resources/app.asar` **171,460,196 B** / SHA-256 `992e994e1a499faae0630377521c51c7fc1475d0ce2f69569b64e8997e7b4ceb`（2026-11-18 C3 续批现行；前值 `30850dcf…`（C3 首批）/`7e8dede1…`（C2）等作历史）。runtime dist 92 文件与 asar-src 双向逐字节全等（b9x-repack 双审计）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**179 文件**（净增 5 = C3 续批 `modules/{schedule-board,redaction-anonymizer,privacy-vault,mcp-jc}.js` + `server/python-subprocess.js`）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。
+- C3 续批门禁面：probe-host-route-table **28 checks**（127 条=core 99+C2 2+C3 首批 11+续批 15，追加段 [112..126] 逐位钉住）+ 续批四探针 **99 checks**（schedule 34 含提醒去重/redaction 23 含原文零落仓字节级扫描/privacy 23 含跨模块 HTTP 回环/jc 19 含 EXACT-NAME 守卫与 RUNTIME_NOT_CONFIGURED 透传）+ 首批四探针 80 + probe-c2 26 + probe-b2-a4 66 全部零回归。**脱敏红线核验**：原文只走内存→stdin 零落仓（DB 字节级扫描断言）；身份映射/报告由 anonymizer 进程直写 vault 目录（anonymizer 侧存储），本仓只存句柄；JC 经 MCP stdio 公开面每调用一进程（无状态只算照抄）。
+- 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,488 文件、asar 实算==本表现值——三轮对账）：第1轮 7/8（V8 composer 芯片缺席单挂）→ 第2轮 6/8（V8 同签名 + V6 模型偶发未调 knowledge_search 单挂族）→ 第3轮（含 60s 芯片轮询诊断副本）**8/8 全过、芯片 t=0 即在位**。定性=§10 既载 vendor 芯片渲染竞态族（三轮「缺席/缺席/在场」非确定、切换功能面三轮全对——detailModel/threadRow/label 恒正确），**非构建回归**；探针单次采样为放大器，已随本批把 V8 芯片采样改 60s 轮询（同 V3 waitThreadForPrompt 先例，evidence.chipRaceProbe 落档）。证据 `probes/screenshots/vision030-2026-11-18T08-10-30/`、`08-16-42/` 与诊断轮 `.tmp-bughunt/screenshots/vision030-2026-11-18T08-24-38/`（chipTimeline 在 evidence.modelSwitch 内，t=0 在位）。

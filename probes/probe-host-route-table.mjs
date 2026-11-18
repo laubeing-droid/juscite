@@ -6,9 +6,9 @@
  * 断言（对照 v2 §5.1.4 七条，本批为 B1 迁核前的适配态）：
  *   1. build     HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD，不是陈旧 dist；
  *                构建目录在 runtime/ 内以解析 node_modules，跑完即删）；
- *   2. count     路由表总长 == 112 = core 99 + C2 六能力模块 2 条 + C3 首批
- *                业务模块 11 条追加（createHttpServer 装配实录；模块路由经
- *                ModuleHost startSync 挂载，I-1 追加在 core 之后）；
+ *   2. count     路由表总长 == 127 = core 99 + C2 六能力模块 2 条 + C3 首批
+ *                业务模块 11 条 + C3 续批 15 条追加（createHttpServer 装配实录；
+ *                模块路由经 ModuleHost startSync 挂载，I-1 追加在 core 之后）；
  *   3. sha       前 99 条 `METHOD path` 有序行 sha256 == 基线常量
  *                BASELINE_SHA256（导出前快照，2026-11-18 实算自 HEAD ef8325a）；
  *   4. list      前 99 条与基线 BASELINE_LINES 逐条一致（漂移时报出第一条分歧）；
@@ -16,7 +16,9 @@
  *                /v1/juscite.host.capabilities/capabilities、第 101 位 = POST
  *                裁决面 /v1/juscite.host.capabilities/calls/:callId（C2 批次）；
  *                第 102-112 位 = C3 首批 11 条（audit 3 → law-library 3 →
- *                tasks 3 → onboarding 2，2026-11-18 实录自 HEAD）。
+ *                tasks 3 → onboarding 2，2026-11-18 实录自 HEAD）；
+ *                第 113-127 位 = C3 续批 15 条（schedule 6 → redaction 3 →
+ *                privacy 4 → mcp.jc 2，2026-11-18 实录自 HEAD 92a2ac0 后）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
@@ -242,7 +244,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 112（core 99 + C2 追加 2 + C3 首批追加 11，实录 ${recorded.length}）`, recorded.length === 112);
+check('core/count', `路由表总长 == 127（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15，实录 ${recorded.length}）`, recorded.length === 127);
 const coreLines = lines.slice(0, 99);
 check('core/sha', `前 99 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -267,12 +269,30 @@ const C3_APPEND_TAIL = [
   'GET /v1/juscite.onboarding.checklist/state',
   'POST /v1/juscite.onboarding.checklist/steps/:stepId/complete',
 ];
+const C3B_APPEND_TAIL = [
+  'POST /v1/juscite.schedule.board/events',
+  'GET /v1/juscite.schedule.board/events',
+  'PATCH /v1/juscite.schedule.board/events/:id',
+  'DELETE /v1/juscite.schedule.board/events/:id',
+  'POST /v1/juscite.schedule.board/events/:id/remind',
+  'GET /v1/juscite.schedule.board/deadline',
+  'POST /v1/juscite.redaction.anonymizer/jobs',
+  'GET /v1/juscite.redaction.anonymizer/jobs',
+  'GET /v1/juscite.redaction.anonymizer/jobs/:id',
+  'POST /v1/juscite.privacy.vault/restore-text',
+  'GET /v1/juscite.privacy.vault/maps',
+  'GET /v1/juscite.privacy.vault/maps/:id',
+  'GET /v1/juscite.privacy.vault/profiles',
+  'GET /v1/juscite.mcp.jc/registry',
+  'POST /v1/juscite.mcp.jc/tools/:name/invoke',
+];
 check('core/append-tail',
-  '追加段逐位在表尾：[99]=C2 声明面、[100]=C2 裁决面、[101..111]=C3 首批 11 条（audit3→law3→tasks3→onboarding2）',
+  '追加段逐位在表尾：[99]=C2 声明面、[100]=C2 裁决面、[101..111]=C3 首批 11 条（audit3→law3→tasks3→onboarding2）、[112..126]=C3 续批 15 条（schedule6→redaction3→privacy4→jc2）',
   lines[99] === 'POST /v1/juscite.host.capabilities/capabilities'
     && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId'
-    && C3_APPEND_TAIL.every((want, i) => lines[101 + i] === want),
-  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} c3Tail=${JSON.stringify(lines.slice(101, 112))}`);
+    && C3_APPEND_TAIL.every((want, i) => lines[101 + i] === want)
+    && C3B_APPEND_TAIL.every((want, i) => lines[112 + i] === want),
+  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} c3Tail=${JSON.stringify(lines.slice(101, 112))} c3bTail=${JSON.stringify(lines.slice(112, 127))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）
