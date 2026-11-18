@@ -54,6 +54,7 @@ const runtime = new RuntimeSupervisor({
   appRoot,
   dataDir: settings.resolvedDataDir(),
   preferredPort: settings.runtime().port,
+  approvalPolicy: settings.runtime().approvalPolicy,
   onLog: (line) => logs.append({ category: 'runtime', message: line })
 });
 
