@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 93,
+  "total": 97,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 71,
+    "守卫": 75,
     "一次性": 8,
     "视觉": 2
   },
@@ -640,6 +640,50 @@
       "file": "probe-c2-capabilities.mjs",
       "name": "probe-c2-capabilities.mjs",
       "title": "C2 六能力 capability 注册落地门（ROADMAP 线C C2 行；",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-audit.mjs",
+      "name": "probe-c3-audit.mjs",
+      "title": "C3 首批 M19 审计链（juscite.audit.ledger）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-law-library.mjs",
+      "name": "probe-c3-law-library.mjs",
+      "title": "C3 首批 M08 法规库（juscite.law.library）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-onboarding.mjs",
+      "name": "probe-c3-onboarding.mjs",
+      "title": "C3 首批 M20 引导（juscite.onboarding.checklist）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-tasks.mjs",
+      "name": "probe-c3-tasks.mjs",
+      "title": "C3 首批 M10 待办（juscite.tasks.board）落地门。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

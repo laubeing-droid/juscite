@@ -1,0 +1,262 @@
+/**
+ * C3 首批 · M19 审计链（ROADMAP 线C 第三批；port-plan-modular-20261117.md
+ * §6 B3「M19 审计链（必须最先）」+ §5.7 自有仓适配总表：M19 = 无自有仓覆盖，
+ * 新写（横切，必须先于一切写数据的模块）。
+ *
+ * 数据面（§5.4.2 第三层）：模块自有 DB <dataDir>/modules/juscite.audit.ledger.db，
+ * 禁写核心库（store.db）——本模块不 import store，只 own 自己的表。
+ *
+ * 哈希链（B3 放行门「审计链篡改检测」的最小机检形态）：
+ *   hash_n = sha256(prev_hash | kind | subject | created_at | payload_json)
+ * 首条 prev_hash = '0'.repeat(64)；GET verify 全链重算，任一环断裂 →
+ * {ok:false, brokenAt:<id>} 具名到行。外边界（HTTP 路由）具名 400/404，
+ * 内部互信契约（Fail-Fast）。
+ *
+ * 契约四件套（docs/module-contract-20261117.md §1）：name / Config / inject /
+ * apply。无行为变体 → 无 Config（§1.3 缺省 = 无配置）。模块路由 I-1 前缀
+ * /v1/juscite.audit.ledger/，追加在 core（99）+ C2（2）之后。
+ */
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import Database from 'better-sqlite3';
+import { RuntimeApiError } from '../contract/types.js';
+import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
+import type { Router } from '../server/router.js';
+import type { ModuleContext, RuntimeModule } from '../host/module.js';
+
+export const AUDIT_MODULE_NAME = 'juscite.audit.ledger';
+
+const GENESIS = '0'.repeat(64);
+
+export interface AuditAppendResult {
+  id: number;
+  kind: string;
+  subject: string | null;
+  threadId: string | null;
+  hash: string;
+  prevHash: string;
+  createdAt: number;
+}
+
+export interface AuditEntryRow extends AuditAppendResult {
+  payload: unknown;
+}
+
+interface AuditDbRow {
+  id: number;
+  thread_id: string | null;
+  kind: string;
+  subject: string | null;
+  payload: string;
+  prev_hash: string;
+  hash: string;
+  created_at: number;
+}
+
+/** 审计链账本（模块自有 DB 的唯一写者；I-3/I-4 不涉——本模块无审批、无壳能力）。 */
+export class AuditLedgerStore {
+  private readonly db: Database.Database;
+
+  constructor(dbPath: string) {
+    mkdirSync(dirname(dbPath), { recursive: true });
+    this.db = new Database(dbPath);
+    this.db.pragma('journal_mode = WAL');
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id INTEGER PRIMARY KEY,
+        thread_id TEXT,
+        kind TEXT NOT NULL,
+        subject TEXT,
+        payload TEXT NOT NULL DEFAULT '{}',
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `);
+  }
+
+  /** 追加一条审计事件并落在链上（单事务：取尾哈希 + INSERT）。 */
+  append(input: { threadId?: string; kind: string; subject?: string; payload?: unknown }): AuditAppendResult {
+    const kind = input.kind;
+    const subject = input.subject ?? null;
+    const threadId = input.threadId ?? null;
+    const payloadJson = JSON.stringify(input.payload ?? {});
+    const createdAt = Date.now();
+    const tail = this.db.prepare('SELECT hash FROM audit_events ORDER BY id DESC LIMIT 1').get() as
+      | { hash: string }
+      | undefined;
+    const prevHash = tail?.hash ?? GENESIS;
+    const hash = chainHash(prevHash, kind, subject, createdAt, payloadJson);
+    const info = this.db
+      .prepare(
+        `INSERT INTO audit_events (thread_id, kind, subject, payload, prev_hash, hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(threadId, kind, subject, payloadJson, prevHash, hash, createdAt);
+    return {
+      id: Number(info.lastInsertRowid),
+      kind,
+      subject,
+      threadId,
+      hash,
+      prevHash,
+      createdAt,
+    };
+  }
+
+  list(opts: { threadId?: string; limit?: number } = {}): AuditEntryRow[] {
+    const limit = clampLimit(opts.limit);
+    const rows = (
+      opts.threadId
+        ? this.db
+            .prepare('SELECT * FROM audit_events WHERE thread_id = ? ORDER BY id DESC LIMIT ?')
+            .all(opts.threadId, limit)
+        : this.db.prepare('SELECT * FROM audit_events ORDER BY id DESC LIMIT ?').all(limit)
+    ) as AuditDbRow[];
+    return rows.map(rowToEntry);
+  }
+
+  /** 全链重算（B3 放行门：审计链篡改检测）。链完好 → {ok:true,count}；
+   * 第 n 条 hash 或 prev_hash 断裂 → {ok:false,count,brokenAt:n}（具名到行）。 */
+  verify(): { ok: boolean; count: number; brokenAt?: number } {
+    const rows = this.db.prepare('SELECT * FROM audit_events ORDER BY id').all() as AuditDbRow[];
+    let prev = GENESIS;
+    for (const r of rows) {
+      const expect = chainHash(prev, r.kind, r.subject, r.created_at, r.payload);
+      if (r.prev_hash !== prev || r.hash !== expect) {
+        return { ok: false, count: rows.length, brokenAt: r.id };
+      }
+      prev = r.hash;
+    }
+    return { ok: true, count: rows.length };
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+function chainHash(prevHash: string, kind: string, subject: string | null, createdAt: number, payloadJson: string): string {
+  return createHash('sha256').update(`${prevHash}|${kind}|${subject ?? ''}|${createdAt}|${payloadJson}`, 'utf8').digest('hex');
+}
+
+function clampLimit(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 50;
+  return Math.min(Math.floor(n), 500);
+}
+
+function rowToEntry(r: AuditDbRow): AuditEntryRow {
+  let payload: unknown = {};
+  try {
+    payload = JSON.parse(r.payload);
+  } catch {
+    payload = { _unparseable: r.payload };
+  }
+  return {
+    id: r.id,
+    kind: r.kind,
+    subject: r.subject,
+    threadId: r.thread_id,
+    payload,
+    prevHash: r.prev_hash,
+    hash: r.hash,
+    createdAt: r.created_at,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 模块四件套（Cordis 形状：name / Config / inject / apply）
+// ---------------------------------------------------------------------------
+
+export interface AuditLedgerModuleHandle {
+  module: RuntimeModule;
+  store: AuditLedgerStore;
+}
+
+/** 工厂：宿主装配路径（dataDir 属宿主知识，§5.4.2——模块代码不出现 dataDir
+ * 以外的路径常量）。每次装配新建 store（createHttpServer 每实例独立）。 */
+export function createAuditLedgerModule(deps: { dbPath: string }): AuditLedgerModuleHandle {
+  const store = new AuditLedgerStore(deps.dbPath);
+
+  const module: RuntimeModule = {
+    name: AUDIT_MODULE_NAME,
+    inject: [],
+    apply(ctx: ModuleContext): void {
+      ctx.capabilities.register({
+        id: 'juscite.audit.ledger.chain',
+        title: 'Audit chain (hash-linked ledger)',
+        executor: 'runtime',
+        scope: 'ui',
+        policy: 'auto',
+        state: { status: 'available', enabled: true },
+      });
+      // POST /entries —— 追加审计事件（外边界防御：kind 必填非空 string）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.audit.ledger/entries',
+        handler: (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          if (!b || typeof b !== 'object' || typeof b.kind !== 'string' || !b.kind.trim()) {
+            throw new RuntimeApiError('validation_error', 'audit entry needs a non-empty string kind', 400);
+          }
+          if (b.threadId !== undefined && typeof b.threadId !== 'string') {
+            throw new RuntimeApiError('validation_error', 'audit entry threadId must be a string', 400);
+          }
+          if (b.subject !== undefined && b.subject !== null && typeof b.subject !== 'string') {
+            throw new RuntimeApiError('validation_error', 'audit entry subject must be a string', 400);
+          }
+          return store.append({
+            kind: b.kind,
+            ...(typeof b.threadId === 'string' ? { threadId: b.threadId } : {}),
+            ...(typeof b.subject === 'string' ? { subject: b.subject } : {}),
+            ...(b.payload !== undefined ? { payload: b.payload } : {}),
+          });
+        },
+      });
+      // GET /entries?threadId=&limit= —— 倒序查询（最新在前）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.audit.ledger/entries',
+        handler: (_req, match) => {
+          const threadId = match.query.get('threadId') ?? undefined;
+          const entries = store.list({
+            ...(threadId ? { threadId } : {}),
+            ...(match.query.get('limit') !== null ? { limit: Number(match.query.get('limit')) } : {}),
+          });
+          return { entries, count: entries.length };
+        },
+      });
+      // GET /verify —— 哈希链全量核验（篡改 → {ok:false, brokenAt}）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.audit.ledger/verify',
+        handler: () => store.verify(),
+      });
+    },
+  };
+
+  return { module, store };
+}
+
+// ---------------------------------------------------------------------------
+// 装配 helper（http-server / 探针共用）：provide（无 inject）→ register → startSync
+// ---------------------------------------------------------------------------
+
+/** 宿主装配：core + C2 路由已挂之后调用（I-1 追加）。startSync 失败即抛
+ * ModuleHostError——启动失败语义（§2.2 fail loud）。 */
+export function mountAuditLedgerModule(
+  router: Router,
+  deps: { dbPath: string },
+): { host: ModuleHost; store: AuditLedgerStore } {
+  const services = new ServiceRegistry();
+  const handle = createAuditLedgerModule(deps);
+  const host = new ModuleHost({ services, router });
+  host.register(handle.module);
+  const report = host.startSync({});
+  if (report.failed.length > 0) {
+    throw new ModuleHostError('module_bad_decl', `audit ledger module failed to start: ${report.failed.map((f) => f.error).join('; ')}`);
+  }
+  return { host, store: handle.store };
+}
