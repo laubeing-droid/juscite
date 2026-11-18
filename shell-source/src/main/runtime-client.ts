@@ -89,6 +89,15 @@ interface SupervisorOptions {
    * construction, same lifecycle as `preferredPort`/`dataDir`.
    */
   approvalPolicy: string;
+  /**
+   * Provider pass-through for the runtime child (0.2.0 parity: the vendored
+   * main fed the decrypted settings credentials to the runtime through its
+   * serve-entry env contract). LAZY: invoked at spawn time, AFTER
+   * settings.prepareSecrets() has decrypted at-rest values (a construction-time
+   * snapshot would capture ciphertext and fail the provider with 401).
+   * Values travel ONLY in the child process environment - never logged.
+   */
+  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string };
   /** Child process stderr sink; never receives the bearer token. */
   onLog(line: string): void;
 }
@@ -233,6 +242,15 @@ export class RuntimeSupervisor {
       '--insecure'
     ];
     this.options.onLog(`spawn: about to spawn (port ${port})`);
+    // Provider credentials reach the runtime through its serve-entry env
+    // contract. Empty values are omitted (the runtime then keeps its own
+    // defaults / reports delegate=stub honestly). NEVER logged.
+    const providerEnv: Record<string, string> = {};
+    const prov = this.options.provider();
+    if (prov.apiKey) providerEnv.JUSCITE_API_KEY = prov.apiKey;
+    if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;
+    if (prov.model) providerEnv.JUSCITE_MODEL = prov.model;
+    if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
     const child = spawn(process.execPath, args, {
       cwd: this.options.appRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -240,7 +258,8 @@ export class RuntimeSupervisor {
       env: {
         ...process.env,
         // Electron-as-Node so a packaged Electron binary can run a plain script.
-        ELECTRON_RUN_AS_NODE: '1'
+        ELECTRON_RUN_AS_NODE: '1',
+        ...providerEnv
       }
     }) as RuntimeChild;
     this.options.onLog(`spawn: pid=${child.pid ?? 'none'}`);
