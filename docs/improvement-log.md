@@ -627,3 +627,25 @@
 **工法卡（单位层）**：
 - 底册类文件永不住 .tmp-*——「临时」目录里的东西被正名引用的那一刻它就是正式资产，迁移要趁早。
 - 「纯注释/纯文档」改动也会进编译产物（头部块注释被 tsc 保留）→ 重打包周期的触发条件是**产物字节**，不是「改动重要性」。
+
+---
+
+## 2026-11-18 [项目] V3 审批卡 2/2 连挂诊断收官 + 第二期施工批（V3 四连绿=A2 DoD 达成；DSH turn13/14 回执入账；R1a① 差 dev-V8 一件；b9c 六处账本脱同步对账归零）+ 探针 userData 撞车事故披露
+
+**症状**：装机形态八项视觉 V3 审批卡连续 2/2 挂（`approval card did not render within 30s`，ask 200 但 evidence.approval 未记）；同日收尾门禁 probe-b9-consistency 六处 FAIL（I5/基线行数、I5/VERIF 两档、I7 三产物实算）。
+
+**V3 根因（四步实证链闭环，断点二分）**：①直接根因 = 上游 vendor 渲染层（shell-source/renderer-vendored/assets/Workbench-*.js + AppShell-*.js，I-6 vendor 只读）在「多会话高频切换」状态下丢弃 pending 审批卡——approval_requested 帧以多副本到达渲染层（frameObs 插桩 4 轮挂现场均 3 副本）→ dispatch 到达审批分支 → sink.onApproval 的 isCurrentStream 门通过 → set updater 手工重放正常产出 pending blocks（replay=ok）——但 DOM 无卡：故障点在渲染层消费侧分组链，vendor 产物不可重建。②放大器（已修）= 探针 `waitThreadForPrompt` 15s fallback 信任 updatedAt 首行+12 字前缀匹配，V3 prompt 跨 attempt 重复时必误命中上一轮残留 thread，探针被迫高频新建会话——恰是 vendor 竞态的触发形态（探针 4/5 挂 vs 干净复刻 6/7 绿）；strict 模式消歧义后即稳。③runtime 侧三轮实证无缺陷（SSE 直连实证 approval_requested/resolved 帧正常广播、ask 200+required:true+interrupt 后 expired 收敛、probe-host-route-table 27 checks 两度全绿），I-1~I-4 零触碰。**修复后验证轮：8/8、8/8、7/8（V3/V4 过，V6 模型偶发未调工具单挂不属 DoD）、8/8 收官——V3 四连绿，A2 DoD 达成（V3/V4 三轮全过）。**
+
+**DSH 回执（turn 13/14 审计，三条件核验）**：②探针零回归复验 exit 0（27+66 checks）；③S≤23 原文逐字命中（L1911「S≤23：达成（R70/S23/D19）」）；①dev 壳八项 7/8——composer 凭据预填已由 prefill-dev-settings.mjs 解锁（V1 真回合走智谱 7.1s/10s 过），V3 在 dev 壳经 `JUSCITE_APPROVAL_POLICY=on-request` 注入即 PASS（**顺带发现 dev 壳 settings.approvalPolicy 无消费点**：runtime-client.ts:217 spawn 面只带 --port/--data-dir/--insecure，待补 --approval-policy 透传），唯 V8 dev 形态 picker 内 DeepSeek provider 行点击不中（API 级 detailModel=glm-5.3=expected 证明切换实际生效；装机形态 V8 过）——**R1a① 裁定 not-closed，差 dev-V8 一件**（解除条件：修 dev picker provider 行交互，或业主裁定接受「装机 V8 全绿+dev API 级生效」等价口径）。
+
+**b9c 六处脱同步（对账归零）**：A2 修复轮重打后 tools/verify.ps1+integrity-hashes.txt 已重锚，但 docs/VERIFICATION.md/HANDOFF.md 未随轮同步（上轮只更了 D1 轮 asar 一处）——补 VERIFICATION §9（NSIS 098e3acc…/zip b9ba103b…/asar 973a82fc…，81 文件含 C1 host/，基线 168 项）+ HANDOFF §4 对应行；113 checks 复跑全绿。教训即「门禁/验收数字多轮合成必须显式对账」纪律的自家案例：重打轮的账本同步必须一次做完三账，不能只更 tools/ 两件。
+
+**事故披露（探针 userData 撞车）**：`vis030-8check.mjs` 启动段直接重写 `%APPDATA%/Juscite/juscite-settings.json` 注入合成 settings，把 DSH turn14 中途按业主授权读取的该文件撞没（DSH 如实上报阻塞后改道）；业主手填个性化字段被探针版覆盖（KEY 同源无损、装机功能正常）。已补「写前备份到 .tmp-bughunt/settings-backup-<stamp>.json」防护；纪律：跑视觉轮前确认独占（DSH 空闲判定=turn/end 数==turn/start 数）。
+
+**关联留档**：`probes/screenshots/vision030-2026-11-18T*/evidence.json`（V3 挂现场+修复后四轮）、`.tmp-bughunt/diag-approval-sse.mjs`/`diag-approval-timeline.mjs`/`diag-breakpoint2.mjs`（断点二分三件）、`.tmp-bughunt/dsh-receipt-extract.md`（DSH 回执摘录）、commit `2dc103a`（第二期施工批）+ 本条 commit（账本对账）、R1a① 批次报告（工作流 artifact r1a-report）。
+
+**工法卡（单位层）**：
+- 审批卡类 UI 断言挂了先分「帧到没到/分支进没进/门过没过/set 改没改/DOM 有没有」五段二分——每段一个可插桩断点，别整链瞎猜。
+- 探针的「找我的 thread」逻辑用弱匹配（前缀+排序首行）时，跨 attempt 的残留数据就是假目标；凡跨轮复用的断言一律 strict 消歧义。
+- vendor 只读层出 bug：修不了就修触发器（探针），并在台账写明触发形态与用户是否会踩到（本例：仅高频切换竞态，正常使用不复现）。
+- 重打包轮的收尾清单固定为「四件套」：verify.ps1 重锚 + 基线重建 + VERIFICATION/HANDOFF 对账行 + b9c 复跑——少一件就是下轮门禁的六处红。

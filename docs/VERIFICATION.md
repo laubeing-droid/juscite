@@ -95,3 +95,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Regenerate
   3. **knowledge_search 工具输出缺 GB/T 7714 引用**（V6 反复不过的最后一环）：search face 按 agent-sources 同款引擎 enrich + snippet 兜底内容抽取（commits `50c42b4`/`59307e3`），probe-b5-c2 38 / b5-c3 15 全绿。
   4. 复测过程留档：V4 挂载竞态（探针侧，回合过快结束则 attach 失败——产品面由 probe-b2-a7 守卫，17:20 轮 V4 全流程证据在案）；V6 模型回显随机性（工具输出恒带引用，模型偶发转述——终轮 uiCitation+toolCitation 双 true）。
 - **B8 全量门禁（收口版，2026-11-17）**：tsc TSC_OK + 66 探针（回归 9 / 压测 3 / 旧 7 / 翻转 22+1 / 批次 25），hermes node22 口径（与 DSH improvement-log 钉死的 ABI 红线一致：交付树原生模块保持 node22/Electron ABI，探针一律 hermes node22 直跑）；多轮明细见 `.tmp-bughunt/b8-gate-results.*.log`（gitignored）。环境事件注记：DSH 并行施工曾两次以 node26 `npm ci` 把仓内 better-sqlite3 翻成 node26 ABI（探针群 ERR_DLOPEN_FAILED），总包按其红线以 hermes npm ci 恢复 node22 ABI-127 后复跑；**交付包不受影响**（包内原生模块为 asar-src 独立副本，Electron ABI）。
+
+## 9. A2 修复轮重打（2026-11-18，现行交付）
+
+A2 修复轮（`config.model` 镜像恒真值回填，serve-entry.ts——壳设置无「默认模型」槽位时 warmup 不再报 `config_mismatch: did not report a model id`）随 HEAD `e5b789f`（含 C1 ModuleHost 地基）按完整分发重打口径重出三产物（tsc → `runtime/dist` 81 文件含 `host/` → `asar-src` 镜像 → `app.asar` 重打 → electron-builder `--prepackaged` NSIS；便携 zip 自 app-dir 顶层扁平打包）。下表为盘上实算值，与 `tools/verify.ps1` §3 `$expectedArtifacts` 重锚值逐字一致；§7/§8 两节数字作历史保留：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,477,348 B | `098e3acc7237d137af45440e1d26c6e537bc0d2f862f7c335ffab86770a551eb` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 521,817,236 B | `b9ba103b72ca6fbc377d5ed25532b80f911fb44345896cf4a3ec743a7397edea` |
+
+- 组装树 `packaging/out/app-dir/` 现态；`resources/app.asar` **171,485,254 B** / SHA-256 `973a82fc2196f27434dec354df57bdb170c9245d0357da84de174c1709ad40f9`（2026-11-18 A2 修复轮现行；前值 `328dc36d…`（D1 轮）/`441550b5…`（A1）/`3b399664…`（E-3 终版）等作历史）。runtime dist 81 文件与 asar-src 双向逐字节全等（b9x-repack 双审计）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**168 文件**（净增 3 = C1 地基 `dist/host/config-validate.js`/`dist/host/module.js`/`dist/host/registry.js`；`serve-entry.js`/`server/router.js`/`app.asar` 随 A2 回填与 C1 builder 改造重算）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。§9 前值（§7 的 r2 节与 §8 视觉终验节）作历史保留。
+- 本轮装机形态八项视觉收官（2026-11-18，本表现行产物 D:\JusciteVision030）：V3 审批卡四连绿（第1轮 8/8、第2轮 8/8、第3轮 7/8——V3/V4 过、V6 因 glm-5.3-flash 偶发未调 knowledge_search 单挂不属 DoD、第4轮 8/8 收官）——**A2 DoD 达成（V3/V4 三轮全过）**；探针侧放大器（waitThreadForPrompt 15s fallback 误命中残留 thread）已修并加 ask 响应补记与 settings 写前备份防护，证据 `probes/screenshots/vision030-2026-11-18T*/` 各轮 `evidence.json`。产品侧 V3 根因定性：上游 vendor 渲染层在「多会话高频切换」下的丢卡竞态（仅探针高频切换形态可触发，正常单会话使用不复现），runtime 事件/受理面三轮实证健康，I-1~I-4 零触碰——明细见 improvement-log 2026-11-18 条。
+- 本节对账机检：`probe-b9-consistency.mjs` 113 checks（I5 三账互核 + I7 分发产物实算==本节==verify.ps1 锚点）；`probe-b9-verify.mjs` -TestRun 打包态守卫。
