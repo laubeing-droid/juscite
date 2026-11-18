@@ -38,7 +38,7 @@ export interface DsGuiApi {
   setSettings(partial: unknown): Promise<unknown>;
 
   // ---- runtime plumbing ---------------------------------------------------
-  getLocalFilePath(file: unknown): string;
+  getLocalFilePath(file: File): string;
   runtimeRequest(path: string, method: string, body?: string): Promise<unknown>;
   reconnectRuntime(): Promise<unknown>;
 
@@ -155,8 +155,8 @@ export interface DsGuiApi {
   openExternal(url: string): Promise<unknown>;
   openLocalPath(path: string): Promise<unknown>;
   openKnowledgeFile(path: string): Promise<unknown>;
-  uploadKnowledgeFile(file: unknown, targetPath: string): Promise<unknown>;
-  uploadAttachmentFile(file: unknown, payload: Record<string, unknown>): Promise<unknown>;
+  uploadKnowledgeFile(file: File, targetPath: string): Promise<unknown>;
+  uploadAttachmentFile(file: File, payload: Record<string, unknown>): Promise<unknown>;
   showTurnCompleteNotification(payload: unknown): Promise<unknown>;
 
   // ---- app / update / logs ------------------------------------------------

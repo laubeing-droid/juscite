@@ -784,3 +784,20 @@
 **收口**：gate.ps1 完整链+新 `wheels` 步骤（R6 离线 wheel 组 50 件/121MB 组装进产品 `out/renderer/pip-wheels/`，此后每轮重打自动 /MIR 在位）重出三产物（exe `9db046a7…`/zip `b47e54dc…`/asar `5d57f6bb…`，§14 重锚；基线 179 项不变——wheels 不入哈希基线，守卫=wheels 步骤+probe-b0r6 断网收敛实测，不为加守卫改守卫枚举）。b9c 113 全绿；装机刷新（12,583 文件）+装机视觉两轮对账第 2 轮 **8/8**（第 1 轮 V8 `wait.fail`=提示词跑题膨胀模型偶发族，复测即过）。**装机首启即触发 R3 存量迁移：业主 profile 明文 Key 自动转加密态（产品正常行为，KEY 不丢、UI 无感）——已如实披露。** R5 销账：静默装机累计多轮成功（本轮再+1），双机项随 B11。
 
 **线 B 全清**：R1a①（行为等价三条件）✅ / R1b（对表 262 全覆盖）✅ / R2 换装 ✅ / R3 ✅ / R4 ✅ / R5 销账 ✅ / R6 ✅。vendor-blocked 两小项（选择器菜单本体消除、等待文案本身）如实挂账，需 vendor 改造另行裁定，均已有主进程侧替代缓解。
+
+---
+
+## 2026-11-18 [项目] 第三期收口批：C3 剩余甲乙批+C5 隔离地基随包（dist 102/路由 209）+ §14 壳面入包勘误入账——b9c 113 全绿、装机两轮 8/8、R5 再+1
+
+**收口**：调度方先行链跑遇「绿链+陈旧载荷」§12 流程守卫同款第二现（发射编译晚于链跑，runtime/dist 停 92 文件，b9c 3 红=I6/文件集、I6/asar-src同源、I7b/zip解包面）；收口批实跑 b9c 确认 **I6b 全绿**（HEAD 源码临时 tsc 重建 102 文件与 runtime/dist 逐字节全等=发射编译已在、dist 未陈旧）后重跑 `tools/gate.ps1` 全链（mirror→repack→wheels→eb→zip→sha→reanchor→manifest→contract）**exit 0 全绿**。三产物（VERIFICATION §15 重锚，verify.ps1 §3 逐字一致）：NSIS **524,638,379 B / `e1aa476b…`**、便携 zip **646,056,278 B / `d6ae557e…`**、asar **171,462,768 B / `507aa75a…`**（distFiles=102 双审计，drift -0.00%）。基线 179→**189 项**（净增 10=十模块 dist；wheels 不入基线口径不变）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`（identity scan exit 0：2,729 文件+1 asar，doc-content 4 处=既载法律语料口径）；b9c 复跑 **113 checks 全绿**；gate contract 步 probe-d1-contract-table 4 checks（209 注册面=超额面非失配）。
+
+**装机**：旧装 `Uninstall Juscite.exe /S /currentuser` exit 0（**卸载器自清残留目录**，§8 前值口径的「残留空目录致 /S exit 1」本轮未复现、无需手动删）→ 静默 `/S /D=D:\JusciteVision030` exit 0（20 顶层项/12,593 文件；装后 asar 实算==`507aa75a…`、unpacked dist 102 文件、内核 `d7b47338…a3fa`==基线）。装机视觉两轮对账：第1轮 7/8（V8 chatChip 单挂——§10/§13 既载 vendor 芯片渲染竞态族：picker 双行点击+label「glm-5.3 高」全对，仅回合芯片 aboveComposer 判定缺席）→ 第2轮 **8/8 全过**（V3 allow 200/V4 submitted/V5 15,450 字节/V6 引用双 true/V7 标记词/V8 chip 在位）。证据 `probes/screenshots/vision030-2026-11-18T15-19-43/`、`T15-24-46/` 各轮 evidence.json；探针写 settings 前备份两份落 `.tmp-bughunt/`，KEY 未打印未出档。**R5 销账：静默装机累计多轮成功（本轮再+1），双机项随 B11。**
+
+**§14 壳面入包勘误（如实具名，跨批对账抓出）**：字节级取证坐实 **壳源重建产物从未随包**——本批交付 asar 与 §14 安装包 asar 同查 `safeStorage`=0、`enc:`=0、`resolveDataRoot`=0、`owner.json`=0；业主 profile `juscite-settings.json` 现态 version:1、apiKey 字段明文（结构化读取，值未打印）；`%APPDATA%\Juscite` 下无 `v0.3` 根/`owner.json`——§14 所记「壳主进程 settings/ipc/index cjs 变更入 asar」「装机首启即触发 R3 存量迁移」两条与盘上证据矛盾，应读作勘误（§14 已补勘误注记行，历史正文不改写，现行口径=VERIFICATION §15）。架构事实：打包壳=asar 内 vendor `out/main/index.cjs`（`dev-hot-entry.cjs` 加载链），gate.ps1 mirror 只镜像 runtime/dist——**壳源（shell-source）产物没有任何入包步骤**，R3/R4/C5 壳侧功能现仅存 dev 壳形态（probe-b0r3 16/probe-b0r4 11/probe-c5-isolation 37 checks 均为 dev 形态证据）；壳入包机制（vendor 补丁式注入或整体换壳）缺位，**待业主裁定另行批次**。runtime 侧不受影响：本批十模块+C5 契约/存储列已全量随包（I6 全量机检）。装机首启迁移如实记录：**无迁移发生**（打包壳无 C5/R3 代码，首启零存量改写——产品 0.2.0 形态既有行为+探针写前备份除外）。
+
+**关联留档**：`.tmp-bughunt/closure-gate-20261118-phase3.log`（gate 全链 exit 0）、VERIFICATION §15、HANDOFF §4（189 项行+现行交付行）、commit 本条。
+
+**工法卡（单位层）**：
+- 重打链的载荷断言只保 runtime/dist 一条腿；「链绿」≠「全部施工面随包」——每轮收口必须以 asar 字节级标记词扫描收尾（本批 `safeStorage`/`resolveDataRoot` 双零命中即铁证），新增施工面=新增标记词。
+- 台账断言（「X 已入 asar」「首启已触发 Y」）落账前必须做一次字节级/行为级自证；未自证的断言就是待爆勘误（§14 两条跨批才被抓出）。
+- 「绿链+陈旧载荷」守卫判定靠 I6b（HEAD 新鲜度）而非肉眼看链色：链绿+b9c 红→先看红点名，I6b 绿=载荷新、链旧，重跑链即归零；I6b 红=真漏编译，补 tsc 再链。

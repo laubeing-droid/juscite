@@ -6,9 +6,10 @@
  * 断言（对照 v2 §5.1.4 七条，本批为 B1 迁核前的适配态）：
  *   1. build     HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD，不是陈旧 dist；
  *                构建目录在 runtime/ 内以解析 node_modules，跑完即删）；
- *   2. count     路由表总长 == 127 = core 99 + C2 六能力模块 2 条 + C3 首批
- *                业务模块 11 条 + C3 续批 15 条追加（createHttpServer 装配实录；
- *                模块路由经 ModuleHost startSync 挂载，I-1 追加在 core 之后）；
+ *   2. count     路由表总长 == 209 = core 99 + C2 六能力模块 2 条 + C3 首批
+ *                业务模块 11 条 + C3 续批 15 条 + C3 剩余·甲批 36 条 + C3
+ *                剩余·乙批 46 条追加（createHttpServer 装配实录；模块路由经
+ *                ModuleHost startSync 挂载，I-1 追加在 core 之后）；
  *   3. sha       前 99 条 `METHOD path` 有序行 sha256 == 基线常量
  *                BASELINE_SHA256（导出前快照，2026-11-18 实算自 HEAD ef8325a）；
  *   4. list      前 99 条与基线 BASELINE_LINES 逐条一致（漂移时报出第一条分歧）；
@@ -18,7 +19,11 @@
  *                第 102-112 位 = C3 首批 11 条（audit 3 → law-library 3 →
  *                tasks 3 → onboarding 2，2026-11-18 实录自 HEAD）；
  *                第 113-127 位 = C3 续批 15 条（schedule 6 → redaction 3 →
- *                privacy 4 → mcp.jc 2，2026-11-18 实录自 HEAD 92a2ac0 后）。
+ *                privacy 4 → mcp.jc 2，2026-11-18 实录自 HEAD 92a2ac0 后）；
+ *                第 128-163 位 = C3 剩余·甲批 36 条（airplane 3 → clients 5 →
+ *                cases 20 → support 4 → skills.custombin 4，2026-11-18 实录）；
+ *                第 164-209 位 = C3 剩余·乙批 46 条（evidence 7 → documents 20 →
+ *                chats 1 → weixin 5 → settings 13，2026-11-18 实录）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
@@ -244,7 +249,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 127（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15，实录 ${recorded.length}）`, recorded.length === 127);
+check('core/count', `路由表总长 == 209（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + C3 剩余·甲批追加 36 + C3 剩余·乙批追加 46，实录 ${recorded.length}）`, recorded.length === 209);
 const coreLines = lines.slice(0, 99);
 check('core/sha', `前 99 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -286,13 +291,112 @@ const C3B_APPEND_TAIL = [
   'GET /v1/juscite.mcp.jc/registry',
   'POST /v1/juscite.mcp.jc/tools/:name/invoke',
 ];
+const C3C_APPEND_TAIL = [
+  // airplane 3（M21 离线闸）
+  'GET /v1/juscite.airplane.gate/state',
+  'POST /v1/juscite.airplane.gate/state',
+  'POST /v1/juscite.airplane.gate/outbound-check',
+  // clients 5（M03 客户档案）
+  'POST /v1/juscite.clients.book/clients',
+  'GET /v1/juscite.clients.book/clients',
+  'PATCH /v1/juscite.clients.book/clients/:id',
+  'DELETE /v1/juscite.clients.book/clients/:id',
+  'GET /v1/juscite.clients.book/clients/:id/cases',
+  // cases 20（M01 案件主档 + M02 子资源；search 字面量在 :id 之前）
+  'POST /v1/juscite.cases.registry/cases',
+  'GET /v1/juscite.cases.registry/cases',
+  'GET /v1/juscite.cases.registry/cases/search',
+  'GET /v1/juscite.cases.registry/cases/:id',
+  'PATCH /v1/juscite.cases.registry/cases/:id',
+  'DELETE /v1/juscite.cases.registry/cases/:id',
+  'GET /v1/juscite.cases.registry/cases/:id/detail',
+  'PATCH /v1/juscite.cases.registry/cases/:id/summary',
+  'PATCH /v1/juscite.cases.registry/cases/:id/strategies',
+  'PATCH /v1/juscite.cases.registry/cases/:id/risk',
+  'POST /v1/juscite.cases.registry/cases/:id/parties',
+  'GET /v1/juscite.cases.registry/cases/:id/parties',
+  'DELETE /v1/juscite.cases.registry/cases/:id/parties/:partyId',
+  'POST /v1/juscite.cases.registry/cases/:id/stages',
+  'POST /v1/juscite.cases.registry/cases/:id/stages/:stageId/complete',
+  'PATCH /v1/juscite.cases.registry/cases/:id/stages/:stageId/date',
+  'POST /v1/juscite.cases.registry/cases/:id/notes',
+  'POST /v1/juscite.cases.registry/conflicts',
+  'GET /v1/juscite.cases.registry/conflicts',
+  'POST /v1/juscite.cases.registry/conflicts/:id/resolve',
+  // support 4（M18 支持与诊断）
+  'GET /v1/juscite.support.diagnostics/diagnostics',
+  'POST /v1/juscite.support.diagnostics/diagnostics/upload',
+  'POST /v1/juscite.support.diagnostics/tickets',
+  'GET /v1/juscite.support.diagnostics/tickets',
+  // skills.custombin 4（M13 差异点：自定义技能 + 回收站）
+  'POST /v1/juscite.skills.custombin/skills',
+  'GET /v1/juscite.skills.custombin/skills',
+  'DELETE /v1/juscite.skills.custombin/skills/:id',
+  'POST /v1/juscite.skills.custombin/skills/:id/restore',
+];
+const C3D_APPEND_TAIL = [
+  // evidence 7（M05 证据与文件工作区；search 字面量在 :id/tag 之前不适用——
+  // 本段字面量 search 落在 :id/text 与 :id/tag 之间，装配序实录）
+  'POST /v1/juscite.evidence.board/evidence',
+  'GET /v1/juscite.evidence.board/evidence',
+  'POST /v1/juscite.evidence.board/evidence/:id/text',
+  'POST /v1/juscite.evidence.board/evidence/:id/extract',
+  'GET /v1/juscite.evidence.board/evidence/search',
+  'POST /v1/juscite.evidence.board/evidence/:id/tag',
+  'DELETE /v1/juscite.evidence.board/evidence/:id',
+  // documents 20（M04 文书与证据目录；search/trash 字面量在 :id 之前）
+  'POST /v1/juscite.documents.shelf/documents',
+  'GET /v1/juscite.documents.shelf/documents',
+  'GET /v1/juscite.documents.shelf/documents/search',
+  'GET /v1/juscite.documents.shelf/documents/trash',
+  'GET /v1/juscite.documents.shelf/documents/:id',
+  'PATCH /v1/juscite.documents.shelf/documents/:id',
+  'POST /v1/juscite.documents.shelf/documents/:id/content',
+  'DELETE /v1/juscite.documents.shelf/documents/:id',
+  'POST /v1/juscite.documents.shelf/documents/:id/restore',
+  'POST /v1/juscite.documents.shelf/documents/:id/purge',
+  'GET /v1/juscite.documents.shelf/documents/:id/versions',
+  'POST /v1/juscite.documents.shelf/documents/:id/versions',
+  'POST /v1/juscite.documents.shelf/documents/:id/versions/:versionId/rollback',
+  'GET /v1/juscite.documents.shelf/documents/:id/ai-turns',
+  'POST /v1/juscite.documents.shelf/documents/:id/ai-turns',
+  'POST /v1/juscite.documents.shelf/documents/:id/ai-turns/:turnId/apply',
+  'DELETE /v1/juscite.documents.shelf/documents/:id/ai-turns/:turnId',
+  'POST /v1/juscite.documents.shelf/evidence-catalogs',
+  'GET /v1/juscite.documents.shelf/evidence-catalogs',
+  'GET /v1/juscite.documents.shelf/evidence-catalogs/:id',
+  // chats 1（M11 append 具名拒绝面，M4 红线；setCase = core PATCH threads 薄适配）
+  'POST /v1/juscite.chats.bridge/append',
+  // weixin 5（M15 状态机；iLink transport 缺省 fail-closed）
+  'GET /v1/juscite.weixin.link/link/status',
+  'POST /v1/juscite.weixin.link/link/login/start',
+  'POST /v1/juscite.weixin.link/link/login/verify',
+  'POST /v1/juscite.weixin.link/link/disconnect',
+  'POST /v1/juscite.weixin.link/link/poll',
+  // settings 13（M16 providers 元数据 + secrets keychain fail-closed）
+  'POST /v1/juscite.settings.book/secrets/:name',
+  'GET /v1/juscite.settings.book/secrets/:name',
+  'GET /v1/juscite.settings.book/secrets',
+  'GET /v1/juscite.settings.book/provider',
+  'POST /v1/juscite.settings.book/provider',
+  'GET /v1/juscite.settings.book/providers/added',
+  'POST /v1/juscite.settings.book/providers/added',
+  'DELETE /v1/juscite.settings.book/providers/added/:id',
+  'GET /v1/juscite.settings.book/providers/custom',
+  'POST /v1/juscite.settings.book/providers/custom',
+  'PATCH /v1/juscite.settings.book/providers/custom/:id',
+  'DELETE /v1/juscite.settings.book/providers/custom/:id',
+  'GET /v1/juscite.settings.book/providers/custom/:id/models',
+];
 check('core/append-tail',
-  '追加段逐位在表尾：[99]=C2 声明面、[100]=C2 裁决面、[101..111]=C3 首批 11 条（audit3→law3→tasks3→onboarding2）、[112..126]=C3 续批 15 条（schedule6→redaction3→privacy4→jc2）',
+  '追加段逐位在表尾：[99]=C2 声明面、[100]=C2 裁决面、[101..111]=C3 首批 11 条（audit3→law3→tasks3→onboarding2）、[112..126]=C3 续批 15 条（schedule6→redaction3→privacy4→jc2）、[127..162]=C3 剩余·甲批 36 条（airplane3→clients5→cases20→support4→skills.custombin4）、[163..208]=C3 剩余·乙批 46 条（evidence7→documents20→chats1→weixin5→settings13）',
   lines[99] === 'POST /v1/juscite.host.capabilities/capabilities'
     && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId'
     && C3_APPEND_TAIL.every((want, i) => lines[101 + i] === want)
-    && C3B_APPEND_TAIL.every((want, i) => lines[112 + i] === want),
-  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} c3Tail=${JSON.stringify(lines.slice(101, 112))} c3bTail=${JSON.stringify(lines.slice(112, 127))}`);
+    && C3B_APPEND_TAIL.every((want, i) => lines[112 + i] === want)
+    && C3C_APPEND_TAIL.every((want, i) => lines[127 + i] === want)
+    && C3D_APPEND_TAIL.every((want, i) => lines[163 + i] === want),
+  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} c3Tail=${JSON.stringify(lines.slice(101, 112))} c3bTail=${JSON.stringify(lines.slice(112, 127))} c3cTail=${JSON.stringify(lines.slice(127, 163))} c3dTail=${JSON.stringify(lines.slice(163, 209))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）

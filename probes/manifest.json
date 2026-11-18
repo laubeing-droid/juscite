@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 105,
+  "total": 116,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 83,
+    "守卫": 94,
     "一次性": 8,
     "视觉": 2
   },
@@ -681,9 +681,75 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-c3-airplane.mjs",
+      "name": "probe-c3-airplane.mjs",
+      "title": "C3 剩余·甲批 M21 离线闸（juscite.airplane.gate）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-c3-audit.mjs",
       "name": "probe-c3-audit.mjs",
       "title": "C3 首批 M19 审计链（juscite.audit.ledger）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-cases.mjs",
+      "name": "probe-c3-cases.mjs",
+      "title": "C3 剩余·甲批 M01 案件主档 + M02 子资源（juscite.cases.registry）",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-chats.mjs",
+      "name": "probe-c3-chats.mjs",
+      "title": "C3 剩余·乙批 M11 业务会话桥（juscite.chats.bridge）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-clients.mjs",
+      "name": "probe-c3-clients.mjs",
+      "title": "C3 剩余·甲批 M03 客户档案（juscite.clients.book）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-documents.mjs",
+      "name": "probe-c3-documents.mjs",
+      "title": "C3 剩余·乙批 M04 文书与证据目录（juscite.documents.shelf）",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-evidence.mjs",
+      "name": "probe-c3-evidence.mjs",
+      "title": "C3 剩余·乙批 M05 证据与文件工作区（juscite.evidence.board）",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -758,6 +824,39 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-c3-settings.mjs",
+      "name": "probe-c3-settings.mjs",
+      "title": "C3 剩余·乙批 M16 设置/凭据/提供方（juscite.settings.book）",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-skills-custombin.mjs",
+      "name": "probe-c3-skills-custombin.mjs",
+      "title": "C3 剩余·甲批 M13 差异点：自定义技能 + 回收站",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-support.mjs",
+      "name": "probe-c3-support.mjs",
+      "title": "C3 剩余·甲批 M18 支持与诊断（juscite.support.diagnostics）",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-c3-tasks.mjs",
       "name": "probe-c3-tasks.mjs",
       "title": "C3 首批 M10 待办（juscite.tasks.board）落地门。",
@@ -767,6 +866,28 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c3-weixin.mjs",
+      "name": "probe-c3-weixin.mjs",
+      "title": "C3 剩余·乙批 M15 微信助手（juscite.weixin.link）落地门。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-c5-isolation.mjs",
+      "name": "probe-c5-isolation.mjs",
+      "title": "C5 数据隔离探针（port-plan §5.4 M2 三层 + M2-1~5 红线机检）。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
     },
     {
       "file": "probe-crash-recovery.mjs",

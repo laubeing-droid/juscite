@@ -32,6 +32,16 @@ import { SCHEDULE_MODULE_NAME, mountScheduleBoardModule } from '../modules/sched
 import { REDACTION_MODULE_NAME, mountRedactionAnonymizerModule } from '../modules/redaction-anonymizer.js';
 import { PRIVACY_MODULE_NAME, mountPrivacyVaultModule } from '../modules/privacy-vault.js';
 import { JC_MODULE_NAME, mountMcpJcModule } from '../modules/mcp-jc.js';
+import { AIRPLANE_MODULE_NAME, mountAirplaneGateModule } from '../modules/airplane-gate.js';
+import { CLIENTS_MODULE_NAME, mountClientsBookModule } from '../modules/clients-book.js';
+import { CASES_MODULE_NAME, mountCasesRegistryModule } from '../modules/cases-registry.js';
+import { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } from '../modules/support-diagnostics.js';
+import { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } from '../modules/skills-custombin.js';
+import { EVIDENCE_MODULE_NAME, mountEvidenceBoardModule } from '../modules/evidence-board.js';
+import { DOCUMENTS_MODULE_NAME, mountDocumentsShelfModule } from '../modules/documents-shelf.js';
+import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
+import { WEIXIN_MODULE_NAME, mountWeixinLinkModule } from '../modules/weixin-link.js';
+import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
 import { defaultPythonLauncher } from './python-subprocess.js';
 import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
@@ -321,9 +331,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 模块自有 DB 落 <dataDir>/modules/<moduleId>.db（§5.4.2 第三层；WAL 模式，
   // 进程退出由 SQLite 崩溃安全语义兜底，与 store.db 同底座）。
   const c3ModuleDb = (id: string): string => join(effectiveCtx.config.dataDir, 'modules', `${id}.db`);
-  mountAuditLedgerModule(router, { dbPath: c3ModuleDb(AUDIT_MODULE_NAME) });
+  const auditMounted = mountAuditLedgerModule(router, { dbPath: c3ModuleDb(AUDIT_MODULE_NAME) });
   mountLawLibraryModule(router, { dbPath: c3ModuleDb(LAW_MODULE_NAME), mirrorRoot: effectiveCtx.config.lawMirrorRoot });
-  mountTasksBoardModule(router, { dbPath: c3ModuleDb(TASKS_MODULE_NAME) });
+  const tasksMounted = mountTasksBoardModule(router, { dbPath: c3ModuleDb(TASKS_MODULE_NAME) });
   mountOnboardingChecklistModule(router, { dbPath: c3ModuleDb(ONBOARDING_MODULE_NAME) });
 
   // C3 续批（第二批 4 模块，2026-11-18）：15 条模块路由按装配序追加在首批
@@ -350,6 +360,83 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     pythonLauncher,
   });
   mountMcpJcModule(router, { repoRoot: effectiveCtx.config.jcRoot, pythonLauncher });
+
+  // C3 剩余·甲批（第三批 5 模块，2026-11-18）：36 条模块路由按装配序追加在
+  // 续批 15 条之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
+  //   airplane 3（state GET/POST + outbound-check POST，M21 顺延落地）→
+  //   clients 5（clients POST/GET + :id PATCH/DELETE + :id/cases，M03 新写）
+  //   → cases 20（M01 核心 CRUD/detail 聚合/setSummary 等三域 + M02 子资源
+  //   parties/stages/notes/conflicts——port-plan §5.3 M02「不单开模块」）→
+  //   support 4（diagnostics GET + upload POST + tickets POST/GET，M18）→
+  //   skills.custombin 4（skills POST/GET + :id DELETE + :id/restore，M13
+  //   差异点）。软引用两段式接线：clients 先 mount，cases 后 mount 注入
+  //   clientNames 回调，随后 setCaseRefsLookup 回接删除保护（§5.3 M03）；
+  //   审计联动：airplane 状态变更经 auditMounted.store.append 落 M19 哈希链；
+  //   support 表计数/离线态经宿主装配回调（模块不 import 模块，§5.4.2）。
+  // 装配失败即启动失败（§2.2 fail loud）。
+  const airplaneMounted = mountAirplaneGateModule(router, {
+    dbPath: c3ModuleDb(AIRPLANE_MODULE_NAME),
+    auditAppend: (input) => auditMounted.store.append(input),
+  });
+  const clientsMounted = mountClientsBookModule(router, { dbPath: c3ModuleDb(CLIENTS_MODULE_NAME) });
+  const casesMounted = mountCasesRegistryModule(router, {
+    dbPath: c3ModuleDb(CASES_MODULE_NAME),
+    caseRoot: join(effectiveCtx.config.dataDir, 'modules', CASES_MODULE_NAME, 'cases'),
+    hooks: {
+      clientNames: () => clientsMounted.store.list({ limit: 500 }).map((c) => c.name),
+      clientOfCase: (caseId) => {
+        const name = casesMounted.store.get(caseId)?.party ?? null;
+        if (!name) return null;
+        return clientsMounted.store.list({ limit: 500 }).find((cl) => cl.name === name) ?? null;
+      },
+    },
+  });
+  clientsMounted.setCaseRefsLookup((clientName) => casesMounted.store.caseRefsByClientName(clientName));
+  mountSupportDiagnosticsModule(router, {
+    tableCounts: () => ({
+      audit: auditMounted.store.verify().count,
+      tasks: tasksMounted.store.count(),
+      clients: clientsMounted.store.count(),
+      cases: casesMounted.store.count(),
+    }),
+    isOffline: () => airplaneMounted.store.isOffline(),
+  });
+  mountSkillsCustomBinModule(router, {
+    customRoot: join(effectiveCtx.config.dataDir, 'skills', 'custom'),
+    trashRoot: join(effectiveCtx.config.dataDir, 'skills', '.trash'),
+  });
+
+  // C3 剩余·乙批（第四批 5 模块，2026-11-18）：46 条模块路由按装配序追加在
+  // 甲批 36 条之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
+  //   evidence 7（M05：登记/列表/全文/提取/FTS 检索/标记/删除；上传的文件框
+  //   原语具名不实现，from-path 语义；open/imageData ➖ 桌面原语）→
+  //   documents 20（M04：CRUD/search/trash 三态/版本三通道/AI 轮次四通道/
+  //   证据目录三通道；export 两通道具名不落——壳侧 ✅ 不双写 R3）→
+  //   chats 1（M11：append 具名拒绝面，M4 红线；setCase = core PATCH threads
+  //   可选字段 caseId 薄适配，threads.case_id 列幂等迁移）→
+  //   weixin 5（M15：状态机/游标/退避/-14 重置搬进 runtime；iLink transport
+  //   缺省未注入 = login 面 503 fail-closed，外部协议默认不碰）→
+  //   settings 13（M16：providers 元数据 CRUD + primary + 远端模型探测；
+  //   secrets 经 host.keychain 缺省 503 fail-closed，明文密钥字段具名拒绝落库）。
+  // 跨模块接线（模块不 import 模块，§5.4.2）：审计统一经
+  // auditMounted.store.append；settings 的出站探测过 airplaneMounted 离线闸。
+  // 装配失败即启动失败（§2.2 fail loud）。
+  const evidenceMounted = mountEvidenceBoardModule(router, {
+    dbPath: c3ModuleDb(EVIDENCE_MODULE_NAME),
+    caseRoot: join(effectiveCtx.config.dataDir, 'modules', EVIDENCE_MODULE_NAME),
+  });
+  evidenceMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  const documentsMounted = mountDocumentsShelfModule(router, {
+    dbPath: c3ModuleDb(DOCUMENTS_MODULE_NAME),
+    mirrorRoot: join(effectiveCtx.config.dataDir, 'modules', DOCUMENTS_MODULE_NAME, 'documents'),
+  });
+  documentsMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  mountChatsBridgeModule(router);
+  const weixinMounted = mountWeixinLinkModule(router, { dbPath: c3ModuleDb(WEIXIN_MODULE_NAME) });
+  weixinMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME) });
+  settingsMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  settingsMounted.setIsOffline(() => airplaneMounted.store.isOffline());
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {
@@ -692,6 +779,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       ...(typeof body?.title === 'string' ? { title: body.title } : {}),
       ...(body?.status === 'idle' || body?.status === 'archived' ? { status: body.status } : {}),
       ...(body?.mode === 'agent' || body?.mode === 'plan' ? { mode: body.mode } : {}),
+      // C3 剩余·乙批 M11 chats:setCase（port-plan §5.3 M11）：可选字段 caseId，
+      // string 关联 / null 清除；旧字段语义零变化（probe-b2-a4 66 checks 兜底）
+      ...(body?.caseId === null || typeof body?.caseId === 'string' ? { case_id: body.caseId === null ? null : body.caseId.trim() || null } : {}),
     });
     if (!updated) throw { code: 'not_found', message: 'thread not found' } as any;
     bus.emit(updated.id, 'thread_updated', { title: updated.title, status: updated.status });

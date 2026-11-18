@@ -35,6 +35,9 @@ export interface ThreadRecord {
   forked_from_turn_count?: number | null;
   goal?: string | null;
   todos?: string | null;
+  /** C3 剩余·乙批 M11 chats:setCase：会话↔案件关联（port-plan §5.3 M11，
+   * PATCH /v1/threads/:id 可选字段 caseId 的存储列）。 */
+  case_id?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -221,6 +224,8 @@ export interface ContractThread {
   forkedFromTurnCount?: number;
   goal?: ThreadGoal;
   todos?: ThreadTodoList;
+  /** C3 剩余·乙批 M11 chats:setCase 投影（有值才出现，既有响应形状零变化）。 */
+  caseId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -323,6 +328,9 @@ export const ERROR_CODES = [
   'internal_error',
   'not_implemented',
   'aborted',
+  // C5 数据隔离（port-plan §5.4.2 第二层）：数据根 owner.json 属主校验失败的
+  // 具名错误码；守门在壳（唯一能拒绝启动的层），此处入契约面供报告/诊断引用。
+  'data_owner_mismatch',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -357,6 +365,8 @@ export const STATUS_OF_CODE: Record<ErrorCode, number> = {
   internal_error: 500,
   not_implemented: 501,
   aborted: 499,
+  // C5：数据根属主冲突 = conflict 族（owner.json schemaOwner 不符，拒绝初始化）。
+  data_owner_mismatch: 409,
 };
 
 /**
