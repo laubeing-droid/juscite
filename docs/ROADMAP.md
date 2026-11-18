@@ -114,7 +114,7 @@
 | ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | ✅ B0-R2 已修（2026-11-18：logo 资产替换+exe/NSIS 图标；**待业主装机复验**）|
 | ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | ✅ B0-R2 已修（61 处统一；**待业主装机复验**）|
 | ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | ✅ 线 A1 已修（`0c45926`：供应商身份钳制+现行集目录+缺省回填）；可见列表=壳直连上游 /models，runtime 不可过滤→B0-R（壳侧）收尾 |
-| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ 线 A1 诚实面已交（chatgptRouting 不静默）；真路由=内核能力缺失→**业主裁定项**（内核升级 or M4 变更） |
+| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | 🔄 **2026-11-19 业主批复「先调研，没有砍了算求」→调研结论：不砍**——opencode 上游官方 providers 文档明载 ChatGPT/Codex 账号认证为原生能力（opencode.ai/docs/providers），主仓内核 1.19.5 的 codex 登录代码在位（probe-b7-k3-auth）；缺口=auth-mode='chatgpt' 的路由接线。修复=接线+实测 **1~2 天**，排 B7 邻近批次 |
 | ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | ✅ 线 A1 同根已修（钳制现行集）；composer 可见列表同 ISSUES-04 尾巴→B0-R |
 | ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | ✅ B0-R4 已修（2026-11-18：runtime 提前到 module-init 拉起 + 窗框先出渲染后挂——vendor 等待态在启动链路结构性不可渲染且 CD-4 闩死不可能触发；dev 壳实测窗框 325ms/composer 1922ms；probe-b0r4 11 checks 绿；**待重打装机复验**）|
 | ISSUES-08 | 打开文件弹「打开文件使用」选择器（Antigravity 默认），要求系统默认直开 | 体验 | ✅ B0-R4 已修（2026-11-18：定性=vendor 自绘编辑器菜单（本体 I-6 只读）；主进程侧 editor:list 按 vendor 契约重写 + defaultEditorId 钉死 system（第三方 IDE 永不默认）+ 双开缺陷修复；probe-b0r4 11 checks 绿；**待重打装机复验**；菜单本体消除需 vendor 改造另行裁定）|
@@ -144,6 +144,19 @@
 | 62 行功能账 | ✔47 / ◆7 / ◉4（◉4=A1/A2/A5/B2 业主待圈）；27 行建在"壳内业务"旧地基上——线 C 重锚时按新总纲复核 |
 | push 纪律 | 无业主明示+圈定+审计不 push（"真全量"为一次性知情拍板） |
 
+## 外部自有仓接触圈定（2026-11-19 业主令「你分析下，以后肯定是要引入的」·总包分析稿）
+
+| 仓 | 圈定建议 | 接触层 | 依据 |
+|---|---|---|---|
+| legal-cn-core-codices（lccc 镜像） | **已圈（只读数据）** | 只读 CSV/校验和 | M08 法规库数据源，业主钦定唯一镜像入口 |
+| legal-cn-anonymizer | **建议圈定：只读 + 运行公开 CLI** | `py -3 -m legal_anonymizer scrub/rehydrate` | M06/M07 脱敏与还原的引擎面（核心已搬，圈定后彻底启用）；原件与映射不出 anonymizer 侧红线不变 |
+| juris-calculus | **建议圈定：只读 + 运行 MCP stdio 公开面** | `mcp_server.py`（JSON-RPC） | M14 JC 计算的公开面（核心已搬）；jc 半成品标注——接口变动期锚 manifest sha256，稳定后解除标注 |
+| legal-harness | 不圈（已完成） | 已「借口径零 import」完工（tasks.board） | 无运行接触需求 |
+| legal-cn-cases | 不圈（已完成） | M09 判定读过两个源文件后已新写，无后续需求 | — |
+| legal-cn-manuals / persona / patrol | **永不圈** | 三级私域分发红线（安装包不带其内容） | 工作区章程 |
+
+> 圈定语义 = 允许「只读 + 运行其公开入口」，仍禁 import 内部实现、禁写入、禁复制数据面（既有红线不变）。圈定后 redaction.anonymizer / privacy.vault / mcp.jc 三模块的探针 env 开关转为默认启用。
+
 ## 二期四条线
 
 ### 线 A —— 0.3.0 验收修复批｜验收点②已免，立即开工
@@ -156,6 +169,11 @@
 | A4 | 0.3.0 收官注记：问题台账转二期批次跟踪（免终裁已裁，本批=记账收尾） | 台账每条挂上修线，无无主项（✅ 台账已入库 `8bf294d`，随批复持续更新） |
 
 ### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜✅ **全清（2026-11-19）**：R1a①+R1b+R2+R3+R4+R5 销账+R6 全部完成；壳源重建 main 已正式接管装机版（四连修后八项视觉 8/8 终过）
+
+#### 线 B 增补批次（2026-11-19 业主批复）
+| 批 | 内容 | 状态 |
+|---|---|---|
+| **B0-R7 前端源码接管（业主裁定入库：破 I-6 批准 vendor 改造）** | legalwork-0.3.34 源码（核验报告 `.tmp-bughunt/legalwork-verify/`，同源性铁证 516 文件对账）归一化并入 shell-source 为可读前端源码树；三项源码级改造：①「打开方式」菜单本体消除（WorkbenchTopBar.tsx:277-324）②首配向导判定加固（isJusciteModelAuthConfigured 防密文形态）③vendor 芯片竞态根治（FloatingComposer/runtimeConnection 链）；重建渲染层替换 vendored 产物 | 派工施工中 |
 
 | 批 | 内容 | DoD |
 |---|---|---|
