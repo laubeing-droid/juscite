@@ -199,6 +199,12 @@ function main(): void {
       `[juscite runtime] JUSCITE_MODEL '${providerModelRaw}' is not in ${providerIdentity?.name ?? 'the provider'}'s current model set - clamped to '${providerModel}' (settings residue guard, A1)\n`,
     );
   }
+  // A2 (2026-11-18): the mirror must always carry a TRUTHY model id - the
+  // shell's runtime-ensure warmup throws config_mismatch 'did not report a
+  // model id' when it is empty (settings without a 默认模型 slot). The
+  // clamped truth (providerModel) is the same value the delegate/kernel config
+  // uses, so mirror and wire can never disagree.
+  config.model = cli.model ? String(cli.model) : providerModel;
   const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
   const delegateKind = process.env.JUSCITE_DELEGATE === 'stub' || !providerReady ? 'stub' : 'opencode';
   // A3+K1 (ROADMAP B7): the served-model catalog - primary from the existing
