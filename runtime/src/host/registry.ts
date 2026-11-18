@@ -167,14 +167,7 @@ export class ModuleHost {
    * apply 抛错 → 该模块 failed 并回滚自己的 disposer，其它模块继续（§2.2）。
    */
   async start(configs?: Readonly<Record<string, unknown>>): Promise<ModuleStartReport> {
-    // 预检：声明键可用性（在一切 apply 之前，避免部分启动后的回滚链）
-    for (const [id, mod] of this.modules) {
-      for (const key of mod.inject ?? []) {
-        if (!this.opts.services.available(key)) {
-          throw new ModuleHostError('capability_unavailable', `module ${id} declares service ${key} but the host has no implementation wired for it (§2.2 capability_unavailable)`);
-        }
-      }
-    }
+    this.preflight();
     const report: ModuleStartReport = { started: [], failed: [] };
     for (const [id, mod] of this.modules) {
       if (this.statuses.get(id)?.status !== 'registered') continue; // 已 started/failed/disposed 不重入
@@ -200,6 +193,55 @@ export class ModuleHost {
     }
     this.startedAll = true;
     return report;
+  }
+
+  /**
+   * 同步启动（C2 增量，语义与 start 逐行同构）：createHttpServer 是同步函数，
+   * 全同步 apply 的模块（如 juscite.host.capabilities）经此在 listen 前完成
+   * 装配。任一模块 apply 返回 Promise 即该模块 failed（异步模块请走 start）。
+   * 预检 / Config 校验 / 失败回滚语义与 start 完全一致。
+   */
+  startSync(configs?: Readonly<Record<string, unknown>>): ModuleStartReport {
+    this.preflight();
+    const report: ModuleStartReport = { started: [], failed: [] };
+    for (const [id, mod] of this.modules) {
+      if (this.statuses.get(id)?.status !== 'registered') continue; // 已 started/failed/disposed 不重入
+      const st = this.statuses.get(id)!;
+      const ctx = this.buildContext(id);
+      try {
+        const { ok, value, issues } = validateModuleConfig(mod.Config, configs?.[id]);
+        if (!ok) {
+          throw new ModuleHostError('module_config_invalid', `config invalid for ${id}: ${formatIssues(issues)}`);
+        }
+        const applied = mod.apply(ctx, value as Record<string, unknown>);
+        if (applied instanceof Promise) {
+          throw new ModuleHostError('module_bad_decl', `module ${id} returned a promise from apply - startSync only supports synchronous modules (use start)`);
+        }
+        st.status = 'started';
+        report.started.push(id);
+        this.opts.logger?.info(`[module-host] ${id} started (${this.disposers.get(id)!.length} registrations)`);
+      } catch (err) {
+        // §2.2：该模块标记 failed，其 disposer 全部回滚（逆序），其它模块继续
+        this.rollbackModule(id);
+        st.status = 'failed';
+        st.error = String((err as Error)?.message ?? err);
+        report.failed.push({ id, error: st.error });
+        this.opts.logger?.error(`[module-host] ${id} failed during apply: ${st.error}`, err);
+      }
+    }
+    this.startedAll = true;
+    return report;
+  }
+
+  /** 预检：声明键可用性（在一切 apply 之前，避免部分启动后的回滚链）。 */
+  private preflight(): void {
+    for (const [id, mod] of this.modules) {
+      for (const key of mod.inject ?? []) {
+        if (!this.opts.services.available(key)) {
+          throw new ModuleHostError('capability_unavailable', `module ${id} declares service ${key} but the host has no implementation wired for it (§2.2 capability_unavailable)`);
+        }
+      }
+    }
   }
 
   // ---- 退役阶段（§2.2「卸载」行 / §5.1.3：dispose 逆序） ----
