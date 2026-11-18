@@ -141,3 +141,18 @@ C2 六能力批次（`runtime/src/modules/host-capabilities.ts` + `runtime/src/s
 - 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**170 文件**（净增 2 = C2 `dist/modules/host-capabilities.js`、`dist/server/host-call-gate.js`）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。
 - C2 门禁面：probe-host-route-table **28 checks**（101 条=core 99+C2 追加 2，前 99 sha 逐位不变+append-tail 实证）+ probe-c2-capabilities **26 checks**（六能力触发/放行/拒绝各 6/6+TTL fail-closed 收敛 expired+HTTP 面 declare-200/adjudicate-404/declare-bad-400）+ probe-b2-a4 66 零回归 + probe-approvals 绿（I-3 parking 范式未受装配追加影响）。
 - 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,479 文件、asar 实算==本表现值——后实跑两轮对账）：第1轮 7/8（V4 追问表单挂载竞态单挂，§8/§9/§10 既载同族）→ **第2轮 8/8 全过**（V3 审批卡两轮全过、V8 label「glm-5.3 高」+detailModel=glm-5.3）。证据 `probes/screenshots/vision030-2026-11-18T05-52-09/` 与 `vision030-2026-11-18T05-56-44/` 各轮 `evidence.json`。
+
+## 12. C3 首批收口批重打（2026-11-18，现行交付）
+
+C3 首批四模块（`juscite.audit.ledger`/`juscite.law.library`/`juscite.tasks.board`/`juscite.onboarding.checklist`，dist 83→**87 文件**，模块路由 11 条追加、路由表总长 112）经 `tools/gate.ps1` 完整链重出三产物。**本节前身的第一次链跑是「绿链+陈旧载荷」**：C3 施工用了 `--noEmit` 编译门，runtime/dist 停在 83 文件，gate 镜像步忠实复制旧 dist——产品面未损（首轮产物未装机未交付即作废），第二次链跑（发射编译后）方为现值。下表为盘上实算值，与 `tools/verify.ps1` §3 重锚值逐字一致；§9/§10/§11 作历史保留：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,467,197 B | `40550aab03b529d9cdf4a7659f15ce4b869092840beeca415cb07bd1085d5146` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 520,162,003 B | `5466a46bfc4ad4ae57bd1e59249980bcd2810c6a48fa671c17af39b73bb10f7d` |
+
+- 组装树 `packaging/out/app-dir/` 现态；`resources/app.asar` **171,458,904 B** / SHA-256 `30850dcfd8ef79a470bd8d3cb9787a4a07b81af83f2d1a63369377aee12d78ea`（2026-11-18 C3 首批现行；前值 `7e8dede1…`（C2）/`8ff4ecef…`（B0-R2）/`973a82fc…`（A2）等作历史）。runtime dist 87 文件与 asar-src 双向逐字节全等（b9x-repack 双审计）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**174 文件**（净增 4 = C3 `dist/modules/audit-ledger.js`/`law-library.js`/`tasks-board.js`/`onboarding-checklist.js`）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。
+- C3 门禁面：probe-host-route-table **28 checks**（112 条=core 99+C2 2+C3 11，前 99 sha 逐位不变、追加段逐位断言）+ C3 四探针 **80 checks**（audit 18 含哈希链篡改检测/law-library 19 含真镜像调用与 503 fail-closed/tasks 22/onboarding 21）+ probe-c2-capabilities 26 + probe-b2-a4 66 零回归。lccc 强适配红线核验：镜像根走 Config/env、缺省 503、只落锚点快照不复制数据面。
+- **流程守卫新条（2026-11-18）**：凡新增 dist 文件的批次，打包链前必须跑**发射编译**（`tsc -p runtime/tsconfig.json` 不带 --noEmit）——`--noEmit` 门禁只证类型不产载荷；gate.ps1 mirror 步忠实复制现存 dist，陈旧 dist 产出「全绿但载荷陈旧」的链跑。判定标志=链后 `app.asar.unpacked/juscite/dist` 文件数 == `runtime/dist` 文件数（b9c I6 全量核对此面）。
+- 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,483 文件、asar 实算==本表现值）：**一轮 8/8 全过**（V3 审批卡/V4 追问表单/V8 模型切换全绿，证据 `probes/screenshots/vision030-2026-11-18T07-04-08/evidence.json`）。

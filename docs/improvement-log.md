@@ -694,3 +694,15 @@
 **工法卡（单位层）**：
 - 新增 runtime dist 文件的批次，打包账 3 红是「结构必现」不是缺陷——判定标志=三条红全部绑定「仅 src 有=<新文件清单>」；此时应当场走重打链归零，不留红过夜。
 - 契约文档与已入库地基的字面冲突（路由前缀/单值约束）按「以已入库代码为准+erratum 候选入档」处理，语义对齐优先于字面对齐。
+
+---
+
+## 2026-11-18 [项目] C3 首批收口（线C 第三批第一 tranche）——四模块注册 80 checks 绿 + 11 条模块路由追加 + 「绿链+陈旧载荷」流程缺陷当场抓获归零
+
+**交付（B3 顺位 4 模块，§5.7 适配口径）**：`juscite.audit.ledger`（sha256 哈希链账本，新写横切最先）/ `juscite.law.library`（**强适配 lccc 唯一镜像**：锚点快照流式读 40,872 条 SHA256SUMS 实测、500MB 级 CSV 跨物理行状态机、不复制数据面、缺省 503 fail-closed）/ `juscite.tasks.board`（借 legal-harness service.py 编排口径——只借口径零 import，数据对象身份比对未误配）/ `juscite.onboarding.checklist`（新写，Config.steps 行为变体）。11 条模块路由 I-1 追加（表长 112），四探针 **80 checks 全绿**（含哈希链绕面直改篡改检测 brokenAt 具名）。
+
+**流程缺陷（当场抓获，未出厂）**：C3 施工用 `--noEmit` 编译门 → runtime/dist 停在 83 文件 → 我首跑 gate.ps1「全绿」但 mirror 复制的是陈旧 dist（交付盘 modules/ 只有 C2 文件）——asar 哈希不变+基线不涨两个异常信号定位，b9c I6 全量核对坐实。补发射编译后重跑链归零（§12 重锚 174 项/87 文件）。**工法卡：`--noEmit` 门禁只证类型不产载荷；凡新增 dist 文件的批次打包链前必须发射编译；异常信号=「链绿但 asar 哈希/基线行数不动」。gate.ps1 加载荷断言（asar-src 文件数==发射编译产物数）入 D1 账。**
+
+**装机**：静默 /S exit 0（12,483 文件、asar==现值）；装机视觉**一轮 8/8**（vision030-2026-11-18T07-04-08）。
+
+**关联留档**：VERIFICATION §12、HANDOFF §4 174 项行、probes/probe-c3-*.mjs 四件、gate.ps1 双跑输出、commit 本条。

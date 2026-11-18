@@ -117,6 +117,13 @@ function main(): void {
     startedAt: new Date(),
   };
 
+  // C3 (ROADMAP 线C): M08 法规库的 lccc 镜像根——契约 §1.3「env 只在
+  // serve-entry 聚合为 config 初值」的落地：JUSCITE_LAW_MIRROR_ROOT →
+  // config.lawMirrorRoot → 模块 Config 初值。缺省 = 面 unavailable（fail-closed，
+  // 模块照常启动）。
+  const lawMirrorRoot = process.env.JUSCITE_LAW_MIRROR_ROOT;
+  if (lawMirrorRoot && lawMirrorRoot.trim()) config.lawMirrorRoot = lawMirrorRoot.trim();
+
   // Single-writer assumption (FIX-04 / BH-04): the shell is expected to spawn
   // exactly one runtime per dataDir, so openStore deliberately takes NO
   // single-instance lock here. The abnormal dual-active topology (watchdog

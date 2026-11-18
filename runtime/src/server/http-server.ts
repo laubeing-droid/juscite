@@ -4,6 +4,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
+import { join } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, readJsonBody, readRawBody, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
@@ -23,6 +24,10 @@ import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
 import type { HostCallGate } from './host-call-gate.js';
 import { mountHostCapabilitiesModule } from '../modules/host-capabilities.js';
+import { AUDIT_MODULE_NAME, mountAuditLedgerModule } from '../modules/audit-ledger.js';
+import { LAW_MODULE_NAME, mountLawLibraryModule } from '../modules/law-library.js';
+import { TASKS_MODULE_NAME, mountTasksBoardModule } from '../modules/tasks-board.js';
+import { ONBOARDING_MODULE_NAME, mountOnboardingChecklistModule } from '../modules/onboarding-checklist.js';
 import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
@@ -86,6 +91,9 @@ export interface ServerConfig {
   /** K3 (ROADMAP B7): 'api_key' (provider-key channel) | 'chatgpt' (codex
    * account mode). Absent on pre-K3 in-process rigs = 'api_key'. */
   authMode?: string;
+  /** C3 (ROADMAP 线C): lccc 镜像根（M08 法规库唯一镜像入口；serve-entry 从
+   * JUSCITE_LAW_MIRROR_ROOT 聚合）。缺省 = 模块起但面 fail-closed unavailable。 */
+  lawMirrorRoot?: string;
   model?: string;
   approvalPolicy?: string;
   sandboxMode?: string;
@@ -291,6 +299,20 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 追加段钉住）；装配失败即启动失败（§2.2 fail loud）。装配在 registerRoutes
   // 之后 = 宿主装配「先 core 后模块」顺序（契约 §5.1.3）。
   effectiveCtx.hostCallGate = mountHostCapabilitiesModule(router, effectiveCtx).gate;
+
+  // C3 (ROADMAP 线C 第三批): 首批 4 业务模块（B3 顺位 M19→M08→M10→M20，
+  // port-plan §6 B3「M19 审计链必须最先」）。11 条模块路由按装配序追加在
+  // core 99 + C2 2 之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
+  //   audit 3（entries POST/GET + verify）→ law-library 3（mirror/documents/
+  //   documents/:id）→ tasks 3（tasks POST/GET + complete）→ onboarding 2
+  //   （state + steps/:id/complete）。装配失败即启动失败（§2.2 fail loud）。
+  // 模块自有 DB 落 <dataDir>/modules/<moduleId>.db（§5.4.2 第三层；WAL 模式，
+  // 进程退出由 SQLite 崩溃安全语义兜底，与 store.db 同底座）。
+  const c3ModuleDb = (id: string): string => join(effectiveCtx.config.dataDir, 'modules', `${id}.db`);
+  mountAuditLedgerModule(router, { dbPath: c3ModuleDb(AUDIT_MODULE_NAME) });
+  mountLawLibraryModule(router, { dbPath: c3ModuleDb(LAW_MODULE_NAME), mirrorRoot: effectiveCtx.config.lawMirrorRoot });
+  mountTasksBoardModule(router, { dbPath: c3ModuleDb(TASKS_MODULE_NAME) });
+  mountOnboardingChecklistModule(router, { dbPath: c3ModuleDb(ONBOARDING_MODULE_NAME) });
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {
