@@ -81,17 +81,17 @@
 > **2026-11-17 业主裁定**：0.3.0 免终裁验收，直接平推（验收点②关闭）；第二期路线图（原 ROADMAP-NEXT-20261117.md，已并入本节并删除原文件）。
 > 原则：一条线一个责任人一个完成态；每线带 DoD；业主裁定已标 🔒（不许翻案除非业主开口）。
 
-## 二期现态快照（2026-11-17 晚更新）
+## 二期现态快照（2026-11-18 更新）
 
 | 项 | 现态 |
 |---|---|
-| 交付物 | **A1 修复轮（现行）**：exe `00e800e8…` / zip `a7dc72fd…` / asar `441550b5…`，装机 D:\JusciteVision030（zip 解压口径）；0.3.0 终版（exe `f7efcb23…`/zip `cdba7bd0…`/asar `3b399664…`）作历史 |
-| 门禁 | 66/66（b9 双件为锚点重锚后复跑绿；三轮明细 `.tmp-bughunt/b8-gate-results.*.log`）+ **probe-a1-model-face 15 checks**（A1 新增）；账实四方 113 checks 绿；verify.ps1 全节绿（A1 轮重锚） |
-| 装机视觉 | 八项 8/8（18:19 轮）+ 终版确认轮 7/8（V3 竞态，有守卫与前轮证据） |
-| 远端 | GitHub origin/master = **327c9d0**（业主拍板"真全量"含 31 份文档，KEY 扫描干净）；**本地 HEAD = `0c45926` 领先远端**（A1+路线图+台账三笔未推送，push 纪律照旧） |
+| 交付物 | **A2 修复轮（现行，VERIFICATION §9）**：exe `098e3acc…` / zip `b9ba103b…` / asar `973a82fc…`（168 项/81 文件含 C1 host/），装机 D:\JusciteVision030 已刷；A1 轮（`00e800e8…`族）作历史 |
+| 门禁 | 七件全绿：tsc + probe-host-route-table 27 + probe-b2-a4 66 + probe-a1-model-face 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify（2026-11-18 账本对账后 `771276e`） |
+| 装机视觉 | **A2 DoD 达成**：V3 审批卡四连绿（8/8、8/8、7/8-V6 单挂、8/8）——V3/V4 三轮全过；V3 根因定案=vendor 渲染层多会话高频切换丢卡竞态（正常使用不复现）+ 探针放大器已修（`2dc103a`） |
+| 远端 | GitHub origin/master = 327c9d0；**本地 HEAD = `771276e` 领先远端**（A1/A2/C1/D1/账本对账等多笔未推送，push 纪律照旧） |
 | 0.3.0 状态 | 🔒 **业主裁定免终裁（2026-11-17），验收点②关闭，直接平推**；验收问题台账（ISSUES-01~08）转线 A/B 修复，不再设正式终裁闸 |
-| 挂起的裁决 | ~~BH-23~~ 🔒 已裁定回炉（挂线 A3）；B11 等业主三资源（继续挂起 🔒） |
-| 并行体 | DSH 两线：①B0-R 壳逆向**施工中**（R1a-2 批：R 70/112 通道，shell-source/ 工程已落地 14 TS 文件）②module-contract（C1 插件契约）**已交付**（599 行）；B10 三提交已入库 |
+| 挂起的裁决 | ~~BH-23~~ ✅ 回炉收口（证伪归档：回环内核缓冲吸收 MB 级流量、真实网络层背压才触发 FIX-18；probe-stress-slowconsumer 10 checks 转守卫）；B11 等业主三资源（继续挂起 🔒） |
+| 并行体 | DSH turn 14 完成后空闲：壳侧连接态/preload/GET-body 修复已入 `e5b789f`，dev 壳真回合 E2E 通（glm-4.6 14s）；**C1 ModuleHost 地基已入库**（总包施工）；下一批督工令待 R1a① 残件收口后发 |
 
 ## 二期输入台账（02:51 以来全部线索）
 
@@ -100,7 +100,7 @@
 | # | 缺陷 | 现状 | 去向 |
 |---|---|---|---|
 | CD-1 | **终版 NSIS 安装包静默装机两次静默失败**（exit 无产出、目录空）；兜底口径 = 便携 zip 解压 | 已入账 VERIFICATION §8 | → 线 B0-R5：壳逆向完成后重打包复验（疑与 eb/NSIS 配置或环境相关，逆向期一并查根因） |
-| CD-2 | **V3/V4 复测挂载竞态**（探针 attach 时回合已结束） | 产品面 probe-b2-a6/a7 探针守卫 + 17:20 轮全流程证据在案 | → 线 A2：复测探针改"等待回合运行中再 attach"（探针侧小修） |
+| CD-2 | **V3/V4 复测挂载竞态**（探针 attach 时回合已结束） | ✅ 线 A2 收口（2026-11-18）：探针轮询化+strict 消歧义；深挖另定案 vendor 高频切换丢卡竞态（产品正常使用不复现，探针侧已修） | 已销账 |
 
 ### Kun 两目录去留（1.6G + 5.3G）
 
@@ -111,12 +111,12 @@
 | # | 问题 | 分组 | 修在哪 |
 |---|---|---|---|
 | ISSUES-01 | 材料脱敏 Python 依赖装不上（壳内 pip 链，tuna/aliyun 镜像全败；壳读 JUSCITE_PIP_INDEX_URL） | 功能 | 线 B0-R6（壳侧 pip 链诊断+镜像策略+离线兜底）|
-| ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | 线 B0-R2（逆向后正式设图标+素材确认）|
-| ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | 线 B0-R2（壳源重建时一并改）|
-| ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | 线 A1（runtime 模型目录面）|
-| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | 线 A1（K3 路由接管）|
-| ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | 线 A1（与 04 同根：/v1/models 目录面）|
-| ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | 线 A1+B0-R4（runtime 常驻/乐观渲染候选，壳逆向后空间更大）|
+| ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | 🔄 线 B0-R2（施工中 2026-11-18：换装点位清单+完整重打链）|
+| ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | 🔄 线 B0-R2（施工中，随换装批）|
+| ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | ✅ 线 A1 已修（`0c45926`：供应商身份钳制+现行集目录+缺省回填）；可见列表=壳直连上游 /models，runtime 不可过滤→B0-R（壳侧）收尾 |
+| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ 线 A1 诚实面已交（chatgptRouting 不静默）；真路由=内核能力缺失→**业主裁定项**（内核升级 or M4 变更） |
+| ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | ✅ 线 A1 同根已修（钳制现行集）；composer 可见列表同 ISSUES-04 尾巴→B0-R |
+| ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | 部分：A1 回填消除了设置残缺导致的 warmup 报错、DSH 冷启动 9511ms→896ms；壳侧乐观渲染待 B0-R4 |
 | ISSUES-08 | 打开文件弹「打开文件使用」选择器（Antigravity 默认），要求系统默认直开 | 体验 | 线 B0-R4（壳源重建时改 shell.openPath）|
 
 ### DSH 并行施工线（2026-11-17 全天）
@@ -138,7 +138,7 @@
 
 | 项 | 状态 |
 |---|---|
-| BH-23（SSE 慢消费者内存增长，NOT-REPRODUCED） | 挂账待业主裁定归档或回炉 |
+| ~~BH-23~~（SSE 慢消费者内存增长） | ✅ 回炉收口归档（2026-11-18，🔒 业主裁定回炉后深压测证伪：回环内核缓冲吸收 MB 级流量，真实网络层背压才触发 FIX-18；probe-stress-slowconsumer 10 checks 转守卫） |
 | B11 多机环境实测 | 流外，等业主三资源（非开发 Windows 机 / OCR 引擎二进制 / 五大机器人+北大法宝真凭据） |
 | DSH 技术债三笔 | stack-lock.json 版本表（半天）/ 审计底册迁出 .tmp-bughunt（16 处代码注释引用 490 文件，半天）/ gate.ps1（打包链+探针索引+接口对表，2-3 天） |
 | 62 行功能账 | ✔47 / ◆7 / ◉4（◉4=A1/A2/A5/B2 业主待圈）；27 行建在"壳内业务"旧地基上——线 C 重锚时按新总纲复核 |
@@ -151,26 +151,26 @@
 | 批 | 内容 | DoD |
 |---|---|---|
 | **A1 ✅** | 模型目录族三修（ISSUES-04/05/06 同根）：**已完成（2026-11-17，`0c45926`）**——供应商身份钳制（baseURL→现行集，残留缺省模型钳 glm-5.3-flash+具名注记）+ chatgptRouting 诚实面（内核无 ChatGPT 后端 provider，二进制取证）+ probe-a1-model-face 15 checks；产物重出三账同步。**勘误入档**：设置页/composer 可见列表=壳直连上游 /models（runtime 不可过滤→B0-R）；ChatGPT 订阅真路由=内核能力缺失→业主裁定项（内核升级 or M4 变更） | ~~原 DoD~~ 实际 DoD：缺省模型永不残留值（钳制）+ 残留 id 选择钳 primary（BH-15 口径）+ chatgpt 状态不静默 + 机检探针固化 ✓；可见列表过滤转 B0-R |
-| A2 | CD-2 探针竞态小修 + 视觉复测探针轮询化 | V3/V4 连续三轮全过 |
-| A3 | B10 收尾确认（DSH 已做的两审计+记账核账）+ **BH-23 回炉**（🔒 业主裁定 2026-11-17：复现策略=零窗口客户端+长生产者量上界，上界正常转回归守卫归档） | verify.ps1/b10 探针绿；BH-23 复现转 FIX 或守卫归档 |
+| **A2 ✅** | CD-2 探针竞态小修 + 视觉复测探针轮询化 + A2 回填（config.model 恒真值，壳残缺设置不再 warmup 报错）——**已完成（2026-11-18，`2dc103a`）**：V3 四连绿收官（8/8/7/8-V6 单挂/8/8），探针补记 ask 响应+settings 备份防护；V3 根因=vendor 渲染层高频切换丢卡（正常使用不复现），探针放大器（waitThreadForPrompt 弱匹配误接残留 thread）已修 | V3/V4 连续三轮全过 ✓（实际四连绿） |
+| **A3 ✅** | B10 收尾确认 + **BH-23 回炉**（🔒 业主裁定 2026-11-17）——**已完成（2026-11-18，`bd4bfd5`）**：回炉结论=证伪归档（回环零读被内核缓冲吸收，真实网络层背压才触发 FIX-18 掐线；三层防线定性），probe-stress-slowconsumer 10 checks 转回归守卫 | verify.ps1/b10 探针绿 ✓；BH-23 复现转 FIX 或守卫归档 ✓（守卫归档） |
 | A4 | 0.3.0 收官注记：问题台账转二期批次跟踪（免终裁已裁，本批=记账收尾） | 台账每条挂上修线，无无主项（✅ 台账已入库 `8bf294d`，随批复持续更新） |
 
-### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜🔄 施工中（DSH 主刀，B0-R1a 进行中：R 70/112 通道，S 42）
+### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜🔄 施工中（B0-R1a 三条件②③达成，①差 dev-V8 一件；B0-R2 换装施工中）
 
 | 批 | 内容 | DoD |
 |---|---|---|
-| **B0-R1 🔄** | 壳成品全量逆向：main(872KB)+preload(186 行)+renderer 全树 → `shell-source/` 可编译工程。**进行中**：工程骨架+通道表唯一真源已落地（14 TS 文件）；R 40→70（62.5%），R1a-2 批含 R-proxy 15 条业务族=忠实转发 runtime（总纲 1）；renderer 先 vendor 保画面一致（R1b 逐页面族） | 工程能 build；产物与现成品行为等价=契约对表 262 行逐条对上 + 八项视觉全过 + 既有探针绿 |
-| B0-R2 | 品牌面一次性换装：我方黑白图标（✅ 素材已到位：`../juscite-trademark-2026-11-06-wordmark-oneline/` CNIPA 注册商标包，黑白主标 `01-mark-graphic-bw.svg`）、Juscite 大小写统一（ISSUES-03）、更新通道文案 | 装机后任务栏/标题/设置页全部我方标识；brand-scan 扩展口径绿 |
+| **B0-R1 🔄** | 壳成品全量逆向：main(872KB)+preload(186 行)+renderer 全树 → `shell-source/` 可编译工程。**现态（2026-11-18）**：工程骨架+通道表真源+CD-1..CD-6 修复批已入库（`e5b789f`，preload 沙箱内联 dsGui keys=122 / GET-body 改 node:http / bootstrap 顺序 / 连接态修复）；**dev 壳真回合 E2E 已通**（runtime→智谱 glm 真回合 14s）；R1a① 三条件：②探针零回归 ✓（27+66 checks）③S≤23 ✓（原文在案）**①八项视觉 dev 形态 7/8 差 V8 一件**（picker 内 DeepSeek provider 行点击不中，API 级 detailModel=glm-5.3 证明切换实际生效；+顺带发现 dev 壳 settings.approvalPolicy 无消费点）——残件施工中（后台批：V8 picker 修复 + --approval-policy 透传），收口后 R1a① closed | 工程能 build；产物与现成品行为等价=契约对表 262 行逐条对上 + 八项视觉全过 + 既有探针绿 |
+| **B0-R2 🔄** | 品牌面一次性换装（**施工中 2026-11-18 后台批**）：我方黑白图标（素材：`../juscite-trademark-2026-11-06-wordmark-oneline/` CNIPA 注册商标包，黑白主标 `01-mark-graphic-bw.svg`，只换装不改构图）、Juscite 大小写统一（ISSUES-03）、更新通道文案；随重打走完整链+账本四件套+brand-scan 归零 | 装机后任务栏/标题/设置页全部我方标识；brand-scan 扩展口径绿 |
 | B0-R3 | 钥匙串还债：safeStorage 链正常实现（0.2.0 明文存 Key 的倒债） | Key 加密落盘，探针断言非明文 |
 | B0-R4 | 体验两修：打开文件系统默认直开（ISSUES-08）+ 启动等待态消解（ISSUES-07，与 A 线联合：常驻内核或乐观渲染） | 打开文件无选择器直开；启动无可感知等待（业主 0.1s 口径） |
 | B0-R5 | NSIS 静默装机根因（CD-1）：逆向后重打包复验，修复后「/S /D=」双样本过 | 双机/双轮静默装机成功，§8 候选缺陷销账 |
 | B0-R6 | 脱敏依赖链（ISSUES-01）：壳内 pip 链诊断 + JUSCITE_PIP_INDEX_URL 策略 + 离线兜底（预置 wheel） | 脱敏页环境安装成功且断网可用 |
 
-### 线 C —— 移植线（0.4.x → 0.5.0）｜前置：B0-R1 完成（壳有源）；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + **C1 契约设计已交付**（`module-contract-20261117.md` 599 行，总包已审通过）
+### 线 C —— 移植线（0.4.x → 0.5.0）｜前置：B0-R1 完成（壳有源）；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
 
 | 批 | 内容 | DoD |
 |---|---|---|
-| C1 | ModuleHost 地基：RuntimeModule 契约（**Cordis 对齐四件套 name/Config/inject/apply**，设计见 `module-contract-20261117.md` §1-§2：18 窄 ServiceKey+声明→注入→逆序 dispose；**乙案=形状模仿**，切甲案触发条件已写死）+拓扑注册+路由快照门（99 条相对顺序逐位不变，sha256 放行） | 快照门机检固化；空载模块注册示范过门禁 |
+| **C1 ✅** | ModuleHost 地基：RuntimeModule 契约（**Cordis 对齐四件套 name/Config/inject/apply**，设计见 `module-contract-20261117.md` §1-§2：18 窄 ServiceKey+声明→注入→逆序 dispose；**乙案=形状模仿**，切甲案触发条件已写死）+拓扑注册+路由快照门——**已完成（2026-11-18，`e5b789f`）**：runtime/src/host/{module,registry,config-validate}.ts + probe-host-route-table 27 checks（快照 sha256+空载模块示范+negative 两例+dispose 五档），四条零破坏不变量内建 | 快照门机检固化 ✓；空载模块注册示范过门禁 ✓ |
 | C2 | 六能力 capability 注册落地（executor:'host' 走 shell-source 正常实现；2 条新路由；审批门 parking 范式；零新增 SSE kind） | 六能力逐个可触发+可裁决+探针绿 |
 | C3 | 业务模块分批移植（21 模块按 DSH v2 批次），逐模块「自有仓适配」列已设计（§5.7 强 4/借 6/无 10；**假适配反例已钉**：legal-cn-cases≠律所案件主档，判定规则=比对数据对象身份） | 每模块：注册进框架 + 适配公开面 + 数据进 runtime 数据层 + 探针绿 |
 | C4 | 工具 39 项与桌面 27 项按四态清单收尾（❌91 项随 C3 消化） | 249 项台账四态只余 ✅/➖ |
@@ -180,7 +180,7 @@
 
 | 项 | 内容 | DoD |
 |---|---|---|
-| D1 | DSH 技术债三笔：stack-lock.json（版本唯一真源）→ 审计底册迁 docs/audit/（16 处引用改链）→ gate.ps1（打包链一条命令+探针 manifest+接口自动对表） | 三笔各自机检绿；「三账同步」成 checklist |
+| **D1 ✅** | DSH 技术债三笔——**全部完成（2026-11-18）**：stack-lock.json（`ef8325a`，probe-d1-stack-lock 5 checks）→ 审计底册迁 docs/audit/（16 处引用改链，`ef8325a`）→ gate.ps1+探针 manifest+接口自动对表（`e5b789f`；完整打包链验证随 B0-R2 重打轮落实） | 三笔各自机检绿 ✓；「三账同步」成 checklist ✓（本轮 b9c 对账即按 checklist 收敛） |
 | D2 | 台账纪律：acceptance-issues 随验收持续记；improvement-log 双记账不断 | 无无主缺陷 |
 | D3 | B11 环境实测：等业主三资源到位即开（非开发机/OCR 引擎/真凭据） | 资源到位后排期 |
 | D4 | push 纪律：逐次明示+圈定+审计 | 违例零 |
