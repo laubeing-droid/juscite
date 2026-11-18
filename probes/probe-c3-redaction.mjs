@@ -34,7 +34,9 @@ ensureAbiCompatibleNode();
 const { check, finish } = makeChecks();
 
 // 本机公开面锚（2026-11-18 实测）：anonymizer 仓根 + Python 启动器
-const ANONYMIZER_ROOT = 'D:/Codex/1.法律工作区/legal-cn-anonymizer工作区/legal-cn-anonymizer';
+const ANONYMIZER_ROOT = process.env.JUSCITE_PROBE_ANONYMIZER_ROOT ?? ''; // 业主裁定 2026-11-18：外部仓实测默认关闭（显式设 JUSCITE_PROBE_ANONYMIZER_ROOT 才碰仓）
+const EXTERNAL_LIVE = ANONYMIZER_ROOT.length > 0;
+if (!EXTERNAL_LIVE) console.log('[skip] 外部仓实测段（4-5/7）关闭：不设 JUSCITE_PROBE_ANONYMIZER_ROOT 就不碰业主仓');
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
 
 const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
@@ -156,6 +158,7 @@ const mounted = mountRedactionAnonymizerModule(router, {
 // ---------------------------------------------------------------------------
 // 4) scrub：合成材料全链（仅结构化 PII——regex 离线层口径）
 // ---------------------------------------------------------------------------
+if (EXTERNAL_LIVE) {
 console.log('== 4) scrub via public CLI ==');
 const SECRET_EMAIL = 'bingqi-claimer@example.invalid';
 let jobA = null;
@@ -201,6 +204,7 @@ console.log('== 5) ledger ==');
 // ---------------------------------------------------------------------------
 // 6) dispose
 // ---------------------------------------------------------------------------
+}
 console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(REDACTION_MODULE_NAME);
@@ -214,6 +218,7 @@ console.log('== 6) dispose ==');
 // ---------------------------------------------------------------------------
 // 7) spawn：stub runtime HTTP 全链
 // ---------------------------------------------------------------------------
+if (EXTERNAL_LIVE) {
 console.log('== 7) spawn: HTTP full chain (HEAD build serve-entry) ==');
 const spawnHeadRt = ({ port, extraEnv = {} }) => {
   const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-red-'));
@@ -261,4 +266,5 @@ const spawnHeadRt = ({ port, extraEnv = {} }) => {
 
 try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
 try { rmSync(BUILD, { recursive: true, force: true }); } catch {}
+}
 process.exit(finish('probe-c3-redaction'));

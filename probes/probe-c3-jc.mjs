@@ -40,7 +40,9 @@ ensureAbiCompatibleNode();
 const { check, finish } = makeChecks();
 
 // 本机公开面锚（2026-11-18 实测）：juris-calculus 仓根
-const JC_ROOT = 'D:/Codex/1.法律工作区/juris-calculus工作区/juris-calculus';
+const JC_ROOT = process.env.JUSCITE_PROBE_JC_ROOT ?? ''; // 业主裁定 2026-11-18：外部仓实测默认关闭（显式设 JUSCITE_PROBE_JC_ROOT 才碰仓）
+const EXTERNAL_LIVE = JC_ROOT.length > 0;
+if (!EXTERNAL_LIVE) console.log('[skip] 外部仓实测段（4-5/7）关闭：不设 JUSCITE_PROBE_JC_ROOT 就不碰业主仓');
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
 const JC_TOOL_NAMES = ['jc_capabilities', 'jc_evaluate', 'jc_verify_run', 'jc_read_artifact'];
 
@@ -158,6 +160,7 @@ const mounted = mountMcpJcModule(router, { repoRoot: JC_ROOT, pythonLauncher: PY
 // ---------------------------------------------------------------------------
 // 4) registry：活 tools/list（零重造声明）+ manifest 锚
 // ---------------------------------------------------------------------------
+if (EXTERNAL_LIVE) {
 console.log('== 4) registry via live stdio ==');
 {
   const reg = await call('GET', '/v1/juscite.mcp.jc/registry', undefined);
@@ -193,6 +196,7 @@ console.log('== 5) invoke via live stdio ==');
 // ---------------------------------------------------------------------------
 // 6) dispose
 // ---------------------------------------------------------------------------
+}
 console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(JC_MODULE_NAME);
@@ -206,6 +210,7 @@ console.log('== 6) dispose ==');
 // ---------------------------------------------------------------------------
 // 7) spawn：stub runtime HTTP 全链
 // ---------------------------------------------------------------------------
+if (EXTERNAL_LIVE) {
 console.log('== 7) spawn: HTTP full chain (HEAD build serve-entry) ==');
 const spawnHeadRt = ({ port, extraEnv = {} }) => {
   const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-jc-'));
@@ -248,4 +253,5 @@ const spawnHeadRt = ({ port, extraEnv = {} }) => {
 
 try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
 try { rmSync(BUILD, { recursive: true, force: true }); } catch {}
+}
 process.exit(finish('probe-c3-jc'));
