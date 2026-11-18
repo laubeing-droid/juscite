@@ -22,13 +22,13 @@ $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
 $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 
 # Expected distribution artifacts (real SHA-256, computed from the actual files).
-# 2026-11-18 A2 修复轮 rebuild（config.model 镜像恒真值回填，commit 见 git log 顶部）：tsc -> runtime/dist (81 files incl. host/) -> asar-src mirror -> app.asar repack -> electron-builder --prepackaged NSIS + zip。Fresh readings。
-# runtime/dist (78 files) -> asar-src mirror -> app.asar repack (441550b5...) ->
-# electron-builder --prepackaged NSIS + zip. Fresh readings of this build,
-# cross-checked against the -RegenerateHashes baseline run.
+# 2026-11-18 B0-R2 图标换装轮 rebuild（ISSUES-02/03：黑白主标 PNG/ICO + exe rcedit 图标 +
+# 安装器 icon.ico + 显示文案 Juscite 统一）：tsc -> runtime/dist (81 files incl. host/)
+# -> asar-src mirror -> app.asar repack -> exe rcedit icon -> electron-builder
+# --prepackaged NSIS + zip(7z app-dir 顶层扁平)。Fresh readings。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '098e3acc7237d137af45440e1d26c6e537bc0d2f862f7c335ffab86770a551eb' },
-  @{ Path = 'Juscite-0.2.0-win-x64.zip';    Sha256 = 'b9ba103b72ca6fbc377d5ed25532b80f911fb44345896cf4a3ec743a7397edea' }
+  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '079aeac87afb482a8a68326e0053c1f53d6f5db6de2d3b6c1960eac2dbf7f69c' },
+  @{ Path = 'Juscite-0.2.0-win-x64.zip';    Sha256 = 'cfd9ee2c81e0d8d6f0214c79e27c7caabab8d380db37ef57f93648c8655d85cc' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }

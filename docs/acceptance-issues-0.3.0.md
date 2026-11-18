@@ -24,7 +24,7 @@
 - **业主要求**：换成我方黑白图标。
 - **影响**：品牌/标识错误。
 - **待确认（业主）**：①截图出现在哪（Windows 任务栏？应用内某处？）；②出现时机（打开什么功能时出现——ChatGPT 账号登录？还是装完就有？）；③我方黑白图标素材在哪（有无指定文件）。
-- **状态**：✅ 素材已到位（2026-11-17 业主指认）：`../juscite-trademark-2026-11-06-wordmark-oneline/`（CNIPA 注册商标包「律引/Juscite」锁定构图；黑白主标 = `00-masters-svg/01-mark-graphic-bw.svg`，另有 navy-gold/字标/组合变体与 PNG 对照）；转线 B0-R2 施工（SVG→ICO/PNG + electron-builder 图标配置随壳源重建落地）；台账保持开放
+- **状态**：✅ 已修（2026-11-18 B0-R2 重打，装机 D:\JusciteVision030 待业主复验）：①窗口/托盘/通知/应用内 logo 资产 = OpenAI 六结花样式图（`juscite-GmuWCdKI.png`）实锤为报障图标位，已原文件名换装 CNIPA 锁定构图黑白主标（`00-masters-svg/01-mark-graphic-bw.svg`→1024px PNG，JS 引用零改动）；②主程序 exe 原为默认 Electron 图标（electron-builder 日志实证），已 rcedit 写入多尺寸 icon.ico（256/128/64/48/32/16），Login ChatGPT/IMA/MCP 控制台子窗口随 exe 继承同步换装；③NSIS 安装/卸载器图标经 buildResources `icon.ico` 换装。像素验证：rcedit 后 ExtractAssociatedIcon 抽取=黑白笔尖标。明细见 `docs/VERIFICATION.md` §10；台账保持开放（待业主复验后关账）
 
 ## ISSUES-03 「juscite」小写 → 统一「Juscite」
 
@@ -32,7 +32,7 @@
 - **现象**：设置窗口标题栏左上「juscite」（齿轮图标旁）；侧栏底部「juscite / 偏好设置保存在本地。」；侧栏菜单「juscite 更新」。均为小写 juscite，业主要求统一 **Juscite**。
 - **定位线索**：设置窗为壳侧 UI（更新项=壳 updater）；字符串疑在壳 asar 的窗口标题/设置页文案；组装树曾在零旧名管线做壳内字符串中性化（neutralize-legacy-names.mjs），本修复同属组装树字符串处理（壳源 bundle 不动）。
 - **影响**：品牌拼写错误。
-- **状态**：转线 B0-R2；台账保持开放
+- **状态**：✅ 已修（2026-11-18 B0-R2，装机待业主复验）：组装树字符串处理（`packaging/scripts/b0r2-neutralize-display-copy.mjs`，neutralize 同款字面匹配+计数手法）——用户可见品牌文案统一「Juscite」：侧栏品牌名（`appName` zh+en）、设置页头部、侧栏「Juscite 更新」（ISSUES-03 截图三点位）、关于菜单/弹窗、通知标题、离线页、手机连接文案等共 61 处命中；托盘 tooltip/通知默认标题（主进程 `APP_PRODUCT_NAME`）与 IM/钉钉卡片标题、docx creator 元数据同步统一。内部标识符零触碰（`agents.juscite`/`~/.juscite`/`x-juscite-secret`/`[juscite]` 日志前缀/`juscite serve` 命令引用/LLM 提示词），改动文件 `node --check` 全过；台账保持开放（待业主复验后关账）
 
 ## ISSUES-04 模型配置页：归属显示 DeepSeek 与智谱地址不符 + 上古模型仍在可选列表
 

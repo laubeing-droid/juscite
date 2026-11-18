@@ -82,6 +82,13 @@ interface SupervisorOptions {
   appRoot: string;
   dataDir: string;
   preferredPort: number;
+  /**
+   * A6 approval policy passthrough (`settings.agents.juscite.approvalPolicy`,
+   * default 'auto' — same value the runtime serve-entry defaults to when the
+   * flag is absent, so existing installs keep their behavior). Snapshot at
+   * construction, same lifecycle as `preferredPort`/`dataDir`.
+   */
+  approvalPolicy: string;
   /** Child process stderr sink; never receives the bearer token. */
   onLog(line: string): void;
 }
@@ -214,7 +221,17 @@ export class RuntimeSupervisor {
   }
 
   private async spawnOnce(entry: string, port: number): Promise<void> {
-    const args = [entry, '--port', String(port), '--data-dir', this.options.dataDir, '--insecure'];
+    const args = [
+      entry,
+      '--port',
+      String(port),
+      '--data-dir',
+      this.options.dataDir,
+      // A6: the runtime's own default ('auto') applies when the flag is absent;
+      // pass the settings value through so the asking-policy gate honors it.
+      ...(this.options.approvalPolicy ? ['--approval-policy', this.options.approvalPolicy] : []),
+      '--insecure'
+    ];
     this.options.onLog(`spawn: about to spawn (port ${port})`);
     const child = spawn(process.execPath, args, {
       cwd: this.options.appRoot,

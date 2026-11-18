@@ -335,11 +335,29 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('codex:auth-login', proxy('POST', '/v1/runtime/auth/login'));
   put('codex:auth-logout', proxy('POST', '/v1/runtime/auth/logout'));
 
-  // K1 upstream model catalog. The runtime returns its own envelope; the
-  // renderer's composer expects `{ ok, modelIds, modelGroups }`
-  // (AppShell `loadComposerModels`). Proxying the raw envelope leaves the pick
-  // list empty and the composer disabled - that was defect CD-5.
+  // K1 upstream model catalog. The renderer's composer expects
+  // `{ ok, modelIds, modelGroups }` (AppShell `loadComposerModels`).
+  //
+  // R1a① V8 parity fix (2026-11-18): the packaged main builds the groups from
+  // the SETTINGS provider directory (builtin preset slots + user slots that
+  // carry both apiKey and baseUrl, legacy deepseek slot inheriting
+  // provider.apiKey/baseUrl), live-querying each slot's upstream /v1/models.
+  // The previous dev rebuild proxied the runtime's `/v1/runtime/models` kernel
+  // face instead - its provider registry (MiniMax presets, glm-coding-plan)
+  // is NOT the user's provider directory, so the picker showed kernel rows and
+  // never a DeepSeek row (V8 providerClicked=false). Settings directory first;
+  // the runtime face stays as the fallback so an unconfigured profile still
+  // gets a pick list (defect CD-5 discipline: an empty list disables the
+  // composer).
   put('upstream:models', async () => {
+    const fromSettings = await fetchUpstreamModelIds(ctx.settings.get() as Record<string, unknown>);
+    if (fromSettings.ok) {
+      ctx.logs.append({
+        category: 'models',
+        message: `settings model directory -> ok=true ids=${fromSettings.modelIds.length} groups=${fromSettings.modelGroups.length}`
+      });
+      return fromSettings;
+    }
     const res = await ctx.runtime.request('/v1/runtime/models', 'GET');
     if (!res.ok) {
       ctx.logs.append({ category: 'models', message: `runtime models -> HTTP ${res.status}` });
@@ -514,6 +532,267 @@ interface ModelGroup {
   providerId: string;
   label: string;
   modelIds: string[];
+}
+
+// ===========================================================================
+// R1a① V8: settings-side provider directory (packaged-main parity).
+// The packaged 0.2.0 main derives composer model groups from the user's
+// provider slots in settings (`provider.providers` over the builtin preset
+// table, legacy deepseek slot inheriting `provider.apiKey`/`provider.baseUrl`)
+// and live-queries each slot's upstream `/v1/models`. Restored here so the dev
+// shell renders the same picker data as the packaged artifact. Vendor renderer
+// untouched - this is shell-main (rebuildable) logic only.
+// ===========================================================================
+
+const DEFAULT_MODEL_PROVIDER_ID = 'deepseek';
+const DEFAULT_MODEL_PROVIDER_NAME = 'DeepSeek';
+const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+const UPSTREAM_MODELS_TIMEOUT_MS = 8_000;
+
+/** Builtin preset table (vendor main `BUILTIN_MODEL_PROVIDER_PRESETS`). */
+const BUILTIN_MODEL_PROVIDER_PRESETS: Array<{
+  id: string;
+  name: string;
+  baseUrl: string;
+  models: string[];
+  endpointFormat: string;
+}> = [
+  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', models: ['deepseek-v4-pro', 'deepseek-flash'], endpointFormat: 'chat_completions' },
+  { id: 'kimi', name: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', models: ['kimi-k2.7-code', 'kimi-k2.6', 'kimi-k2.5', 'kimi-k2', 'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k'], endpointFormat: 'chat_completions' },
+  { id: 'kimi-code', name: 'Kimi Code', baseUrl: 'https://api.kimi.com/coding/v1', models: ['kimi-for-coding'], endpointFormat: 'messages' },
+  { id: 'qwen', name: 'Qwen', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-turbo', 'qwen-max', 'qwen-long'], endpointFormat: 'chat_completions' },
+  { id: 'glm', name: 'GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-4.5', 'glm-4-plus', 'glm-4-air'], endpointFormat: 'chat_completions' },
+  { id: 'minimax', name: 'MiniMax', baseUrl: 'https://api.minimax.chat/v1', models: ['MiniMax-Text-01', 'abab6.5s-chat', 'abab6.5g-chat'], endpointFormat: 'chat_completions' },
+  { id: 'doubao', name: 'Doubao', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-1-6', 'doubao-1-5-pro-32k', 'doubao-1-5-lite-32k'], endpointFormat: 'chat_completions' },
+  { id: 'mimo', name: 'Xiaomi MiMo', baseUrl: 'https://api.xiaomimimo.com/v1', models: ['mimo-v2.5-pro', 'mimo-v2.5'], endpointFormat: 'chat_completions' },
+  { id: 'longcat', name: 'LongCat', baseUrl: 'https://api.longcat.chat/openai/v1', models: ['LongCat-2.0'], endpointFormat: 'chat_completions' },
+  { id: 'openai', name: 'GPT / OpenAI', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4.1', 'gpt-4o', 'gpt-4o-mini', 'o3-mini'], endpointFormat: 'responses' },
+  { id: 'claude', name: 'Claude', baseUrl: 'https://api.anthropic.com/v1', models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022'], endpointFormat: 'messages' }
+];
+
+function normalizeModelProviderId(value: unknown): string {
+  return typeof value === 'string'
+    ? value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
+    : '';
+}
+
+function normalizeDeepseekBaseUrl(baseUrl: unknown): string {
+  const trimmed = typeof baseUrl === 'string' ? baseUrl.trim() : '';
+  return trimmed || DEFAULT_DEEPSEEK_BASE_URL;
+}
+
+function getBuiltinModelProviderPreset(id: string) {
+  return BUILTIN_MODEL_PROVIDER_PRESETS.find((preset) => preset.id === id) ?? null;
+}
+
+function normalizeProviderModels(models: unknown, fallback: string[] = [], providerId = ''): string[] {
+  if (!Array.isArray(models)) return [...fallback];
+  const ids = new Set<string>();
+  for (const model of models) {
+    if (typeof model !== 'string') continue;
+    let trimmed = model.trim();
+    if (providerId === 'deepseek') {
+      const normalized = trimmed.toLowerCase();
+      if (normalized === 'deepseek-v4-flash' || normalized === 'deepseek-chat' || normalized === 'deepseek-reasoner') {
+        trimmed = 'deepseek-flash';
+      }
+    }
+    if (trimmed) ids.add(trimmed);
+  }
+  return [...ids].sort((a, b) => a.localeCompare(b));
+}
+
+function shouldUseOpenAiResponses(id: string, baseUrl: string, endpointFormat: string): boolean {
+  if (id !== 'openai' || endpointFormat !== 'chat_completions') return false;
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.openai.com';
+  } catch {
+    return false;
+  }
+}
+
+interface ProviderProfile {
+  id: string;
+  name: string;
+  apiKey: string;
+  baseUrl: string;
+  endpointFormat: string;
+  models: string[];
+}
+
+function defaultModelProviderProfile(
+  apiKey: string,
+  baseUrl: unknown,
+  id = DEFAULT_MODEL_PROVIDER_ID,
+  name = getBuiltinModelProviderPreset(DEFAULT_MODEL_PROVIDER_ID)?.name ?? DEFAULT_MODEL_PROVIDER_NAME,
+  models = getBuiltinModelProviderPreset(DEFAULT_MODEL_PROVIDER_ID)?.models ?? [],
+  endpointFormat = getBuiltinModelProviderPreset(id)?.endpointFormat ?? 'chat_completions'
+): ProviderProfile {
+  return {
+    id,
+    name,
+    apiKey: apiKey.trim(),
+    baseUrl: normalizeDeepseekBaseUrl(baseUrl),
+    endpointFormat,
+    models: [...models]
+  };
+}
+
+function normalizeModelProviderProfile(input: unknown): ProviderProfile | null {
+  const rec = (input ?? {}) as Record<string, unknown>;
+  const id = normalizeModelProviderId(rec['id']);
+  if (!id) return null;
+  const preset = getBuiltinModelProviderPreset(id);
+  const name = typeof rec['name'] === 'string' && rec['name'].trim() ? rec['name'].trim() : preset?.name ?? id;
+  const baseUrl = typeof rec['baseUrl'] === 'string' && rec['baseUrl'].trim()
+    ? normalizeDeepseekBaseUrl(rec['baseUrl'])
+    : preset?.baseUrl ?? DEFAULT_DEEPSEEK_BASE_URL;
+  const models = normalizeProviderModels(rec['models'], preset?.models, id);
+  const configured = typeof rec['endpointFormat'] === 'string' && rec['endpointFormat'].trim()
+    ? rec['endpointFormat'].trim()
+    : preset?.endpointFormat ?? 'chat_completions';
+  const endpointFormat = shouldUseOpenAiResponses(id, baseUrl, configured) ? 'responses' : configured;
+  return {
+    id,
+    name,
+    apiKey: typeof rec['apiKey'] === 'string' ? rec['apiKey'].trim() : '',
+    baseUrl,
+    endpointFormat,
+    models
+  };
+}
+
+/** Packaged-main `normalizeModelProviderSettings` (directory assembly only). */
+function getModelProviderSettings(settings: Record<string, unknown>): { apiKey: string; baseUrl: string; providers: ProviderProfile[] } {
+  const input = (settings['provider'] ?? {}) as Record<string, unknown>;
+  const apiKey = typeof input['apiKey'] === 'string' ? input['apiKey'].trim() : '';
+  const baseUrl = typeof input['baseUrl'] === 'string' && input['baseUrl'].trim()
+    ? normalizeDeepseekBaseUrl(input['baseUrl'])
+    : DEFAULT_DEEPSEEK_BASE_URL;
+  const rawProviders = Array.isArray(input['providers']) ? input['providers'] : [];
+  const providersById = new Map<string, ProviderProfile>();
+  const defaultProvider = defaultModelProviderProfile(apiKey, baseUrl);
+  for (const preset of BUILTIN_MODEL_PROVIDER_PRESETS) {
+    providersById.set(
+      preset.id,
+      preset.id === DEFAULT_MODEL_PROVIDER_ID
+        ? defaultProvider
+        : defaultModelProviderProfile('', preset.baseUrl, preset.id, preset.name, preset.models, preset.endpointFormat)
+    );
+  }
+  for (const rawProvider of rawProviders) {
+    const provider = normalizeModelProviderProfile(rawProvider);
+    if (!provider) continue;
+    providersById.set(
+      provider.id,
+      provider.id === DEFAULT_MODEL_PROVIDER_ID ? { ...defaultProvider, ...provider, apiKey, baseUrl } : provider
+    );
+  }
+  return { apiKey, baseUrl, providers: [...providersById.values()] };
+}
+
+function isVersionSegment(segment: string): boolean {
+  const s = segment.toLowerCase();
+  if (s === 'beta') return true;
+  return /^v\d+$/i.test(segment);
+}
+
+function unversionedBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, '');
+  const slash = trimmed.lastIndexOf('/');
+  if (slash < 0) return trimmed;
+  const seg = trimmed.slice(slash + 1);
+  if (isVersionSegment(seg)) return trimmed.slice(0, slash);
+  return trimmed;
+}
+
+function upstreamOpenAiModelsUrl(baseUrl: string): string {
+  let versioned = baseUrl.trim().replace(/\/+$/, '');
+  const seg = versioned.split('/').pop() ?? '';
+  if (!isVersionSegment(seg)) versioned = `${versioned}/v1`;
+  if (versioned.toLowerCase().endsWith('/beta')) {
+    versioned = `${unversionedBaseUrl(baseUrl.trim())}/v1`;
+  }
+  return `${versioned.replace(/\/+$/, '')}/models`;
+}
+
+function isSelectableConversationModel(modelId: string): boolean {
+  const id = modelId.trim().toLowerCase();
+  if (!id) return false;
+  return !/(^|[-_/.])(embedding|rerank|moderation|whisper|tts|speech|transcrib|realtime|audio|image|dall-e|sora|video|ocr)([-_/.]|$)/.test(id)
+    && !/^(babbage|davinci)-/.test(id)
+    && !id.includes('computer-use');
+}
+
+async function fetchModelsForEndpoint(
+  baseUrl: string,
+  apiKey: string,
+  options: { providerId?: string; endpointFormat?: string }
+): Promise<{ ok: boolean; modelIds?: string[]; message?: string }> {
+  const key = apiKey.trim();
+  if (!key) return { ok: false, message: 'Missing API key; cannot query upstream /v1/models.' };
+  const base = baseUrl.trim();
+  if (!base) return { ok: false, message: 'Missing base URL; cannot query upstream /v1/models.' };
+  const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${key}` };
+  if (options.endpointFormat?.trim() === 'messages' || options.providerId?.trim() === 'claude') {
+    headers['x-api-key'] = key;
+    headers['anthropic-version'] = '2023-06-01';
+  }
+  try {
+    const res = await fetch(upstreamOpenAiModelsUrl(base), { method: 'GET', headers, signal: AbortSignal.timeout(UPSTREAM_MODELS_TIMEOUT_MS) });
+    const text = await res.text();
+    if (!res.ok) return { ok: false, message: `Models request failed (${res.status}): ${text.slice(0, 400)}` };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return { ok: false, message: 'Upstream /v1/models returned non-JSON body.' };
+    }
+    const data = (parsed as Record<string, unknown>)['data'];
+    if (!Array.isArray(data)) return { ok: false, message: 'Upstream /v1/models JSON missing data[] array.' };
+    const ids = new Set<string>();
+    for (const row of data) {
+      if (row && typeof row === 'object' && typeof (row as Record<string, unknown>)['id'] === 'string') {
+        const id = ((row as Record<string, unknown>)['id'] as string).trim();
+        if (id) ids.add(id);
+      }
+    }
+    const sorted = [...ids].filter((id) => isSelectableConversationModel(id)).sort((a, b) => a.localeCompare(b));
+    if (sorted.length === 0) return { ok: false, message: 'Upstream returned an empty model list.' };
+    return { ok: true, modelIds: sorted };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Packaged-main `fetchUpstreamModelIds` (settings slots -> live groups). */
+async function fetchUpstreamModelIds(
+  settings: Record<string, unknown>
+): Promise<{ ok: boolean; modelIds: string[]; modelGroups: ModelGroup[] }> {
+  const configured = getModelProviderSettings(settings).providers.filter(
+    (provider) => provider.apiKey.trim() && provider.baseUrl.trim()
+  );
+  if (configured.length === 0) return { ok: false, modelIds: [], modelGroups: [] };
+  const results = await Promise.all(
+    configured.map(async (provider) => ({
+      provider,
+      result: await fetchModelsForEndpoint(provider.baseUrl, provider.apiKey, {
+        providerId: provider.id,
+        endpointFormat: provider.endpointFormat
+      })
+    }))
+  );
+  const modelGroups: ModelGroup[] = [];
+  for (const { provider, result } of results) {
+    if (result.ok && result.modelIds?.length) {
+      modelGroups.push({ providerId: provider.id, label: provider.name, modelIds: result.modelIds });
+    }
+  }
+  if (modelGroups.length === 0) return { ok: false, modelIds: [], modelGroups: [] };
+  const ordered = new Set<string>(['auto']);
+  for (const group of modelGroups) for (const id of group.modelIds) ordered.add(id);
+  const tail = [...ordered].filter((id) => id !== 'auto').sort((a, b) => a.localeCompare(b));
+  return { ok: true, modelIds: ['auto', ...tail], modelGroups };
 }
 
 /**

@@ -649,3 +649,28 @@
 - 探针的「找我的 thread」逻辑用弱匹配（前缀+排序首行）时，跨 attempt 的残留数据就是假目标；凡跨轮复用的断言一律 strict 消歧义。
 - vendor 只读层出 bug：修不了就修触发器（探针），并在台账写明触发形态与用户是否会踩到（本例：仅高频切换竞态，正常使用不复现）。
 - 重打包轮的收尾清单固定为「四件套」：verify.ps1 重锚 + 基线重建 + VERIFICATION/HANDOFF 对账行 + b9c 复跑——少一件就是下轮门禁的六处红。
+
+---
+
+## 2026-11-18 [项目] B0-R2 图标换装重打（ISSUES-02/03 关账）+ R1a① 两件收口（dev 壳审批透传 + V8 picker provider 目录面）——装机三轮 8/8 收官、dev 第2/3轮连续 8/8；账本四件套+113 checks 全绿
+
+**ISSUES-02 根因与换装**：业主报障的「OpenAI 六结花标志（白底圆角块）」实锤三个点位：①窗口/托盘/通知/应用内 logo 资产 `out/main/chunks/juscite-GmuWCdKI.png`（+渲染端同名副本，两文件同哈希 ef8b9f19…）就是该图（壳主进程 `jusciteLogoPng="/chunks/juscite-GmuWCdKI.png"` 加载链）；②主程序 exe 无图标资源（electron-builder 日志 "default Electron icon is used" 实证，Login ChatGPT/IMA/MCP 控制台子窗口全继承默认）；③NSIS 安装器默认图标。处置（只换装不改构图）：`packaging/scripts/b0r2-make-icons.mjs`（asar-src 内置 @napi-rs/canvas SVG→PNG + PNG-in-ICO 多尺寸 256/128/64/48/32/16）从 `00-masters-svg/01-mark-graphic-bw.svg` 产 1024px PNG（`4b31eccc…`）原文件名替换两资产位（JS 引用零改动）+ `icon.ico`（`a2c456e4…`）rcedit 写入 `Juscite.exe`（`dd85e91e…`→`f17a5328…`，版本资源 0.2.0 原样）+ 入 `packaging/repack/`（buildResources）随 eb 采纳安装器图标（重打日志「default icon」警告消失，ExtractAssociatedIcon 抽验=黑白笔尖标）。
+
+**ISSUES-03 处置**：`packaging/scripts/b0r2-neutralize-display-copy.mjs`（neutralize-legacy-names 同款：字面匹配+逐条计数+幂等）改 61 处用户可见品牌文案（`index-BefzolHz.js` 57 处 zh+en、`Workbench` 1 处、`index.cjs` 主进程 13 处规则命中——APP_PRODUCT_NAME 显示名/IM 钉钉卡片/微信文案/docx creator 元数据）；**内部标识符零触碰**（`agents.juscite`、`~/.juscite`、`x-juscite-secret`、`[juscite]` 日志前缀、`` `juscite serve` `` 命令引用、LLM 提示词、channel id——改则破坏运行时语义）；改动三文件 `node --check` 全过。
+
+**R1a① 之一（审批策略透传）**：dev 壳 `runtime-client.ts` spawn 面补 `--approval-policy`（读 `settings.agents.juscite.approvalPolicy`；空值不传=runtime 默认 auto，现网行为不回退；`index.ts` 构造点补一行）。dev 实测 `/v1/runtime/info` `approvalPolicy:"on-request"`——上轮靠 `JUSCITE_APPROVAL_POLICY` env 注入的临时通道转为结构性透传。
+
+**R1a① 之二（V8 picker，根因在数据面不在 vendor JS）**：CDP 活体取证（`.tmp-bughunt/diag-v8-picker.mjs`）→ dev picker provider 行 = MiniMax×4/OpenCode/glm-coding-plan，无 DeepSeek 行。静态溯源：渲染层 `composerModelGroups` ← `dsGui.fetchUpstreamModels`；**打包版 main 实现 = settings provider 目录**（`normalizeModelProviderSettings`：builtin preset 目录 11 槽 + `provider.providers` 用户槽覆盖 + legacy deepseek 槽继承 `provider.apiKey/baseUrl`，逐槽活查上游 /v1/models → modelGroups）；**dev 重建壳（B0-R1a）误接 runtime `/v1/runtime/models` 内核面**——内核 provider 注册表（models.dev 预设）不是用户目录，DeepSeek 行不存在 → `clickModelRow('DeepSeek')` 恒 false。修复（vendor 渲染层零改动，I-6 合规）：`ipc.ts` `upstream:models` 补 settings 目录面（打包版同款逻辑，目录 URL/β 版规范化/可对话模型过滤/排序全对齐），runtime 内核面降级为兜底（CD-5 空列表禁 composer 纪律保留）；channel-ledger 112 invoke/7 event 不变。dev 实测 picker：DeepSeek 行在位、glm-5.3 子菜单可选、label `glm-4.5高`→`glm-5.3高`。
+
+**重打与账本**：tsc（runtime 81 文件）→ asar-src 镜像 → b9x-repack（双审计 drift -0.01%）→ rcedit → `--prepackaged` NSIS（399,445,740 B/`079aeac8…`）+ zip 7z 顶层扁平（520,138,424 B/`cfd9ee2c…`）；asar `8ff4ecef…`（171,457,324 B）。四件套：verify §3 重锚 + `-RegenerateHashes` 168 项 + VERIFICATION §10 + HANDOFF §4 行；b9-consistency 113 checks 全绿；brand-scan exit 0（doc-review 4 处=既载法律语料口径）。
+
+**验证（装机 D:\JusciteVision030 重装：卸旧→删残留→`/S /D=` exit 0，装后 exe/asar 哈希与产物逐字一致、12,477 文件）**：
+- 装机八项三轮对账：7/8（V4 挂载竞态单挂）→ 7/8（V8 回合芯片竞态单挂）→ **8/8 收官**；V3 三轮全过（回归守卫）。
+- dev 壳八项三轮：7/8（V6 模型偶发未调 knowledge_search 单挂，§9 既载同族非 DoD）→ **8/8** → **8/8**；V3/V4/V8 三轮全过——**R1a① 收口条件达成（V3/V4 两轮全过）**。
+
+**环境披露（如实留档）**：本轮全程 DSH 并行运行「Juscite 模块化移植设计分析」（CPU 持续 6-7s/5s 墙钟，轮询 8×3min 未空闲）。按独占纪律等-3-分钟-再查多轮后判定：DSH 为仓内分析任务、探针为 CDP 窗口级驱动、9333/8899 空闲、无 electron/Juscite 残留，判定可并行，两族探针均正常收敛（竞态单挂轮均复测即过，未见 DSH 干涉特征）。杀进程全程按命令行匹配（serve-entry/shell-source），未动映像名。
+
+**工法卡（单位层）**：
+- 「dev 形态特有的 UI 缺陷」先查数据源而不是渲染层：同一渲染 bundle 在两种壳下表现不同，差异必在壳主进程的喂数通道（本例 fetchUpstreamModels 两代实现不同源）。
+- 重建壳的通道实现要与打包版**逐函数对齐**，不是「能出数据就行」——数据语义不同（内核注册表 vs 用户目录）直接改变 UI 行为。
+- 图标换装三件套（资产原名替换/exe rcedit/安装器 buildResources）完成后各抽一次关联图标位图，别只信日志。

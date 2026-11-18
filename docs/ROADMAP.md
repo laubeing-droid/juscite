@@ -85,9 +85,9 @@
 
 | 项 | 现态 |
 |---|---|
-| 交付物 | **A2 修复轮（现行，VERIFICATION §9）**：exe `098e3acc…` / zip `b9ba103b…` / asar `973a82fc…`（168 项/81 文件含 C1 host/），装机 D:\JusciteVision030 已刷；A1 轮（`00e800e8…`族）作历史 |
-| 门禁 | 七件全绿：tsc + probe-host-route-table 27 + probe-b2-a4 66 + probe-a1-model-face 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify（2026-11-18 账本对账后 `771276e`） |
-| 装机视觉 | **A2 DoD 达成**：V3 审批卡四连绿（8/8、8/8、7/8-V6 单挂、8/8）——V3/V4 三轮全过；V3 根因定案=vendor 渲染层多会话高频切换丢卡竞态（正常使用不复现）+ 探针放大器已修（`2dc103a`） |
+| 交付物 | **B0-R2 换装轮（现行，VERIFICATION §10）**：exe `079aeac8…` / zip `cfd9ee2c…` / asar `8ff4ecef…`（168 项），装机 D:\JusciteVision030 已刷（静默 /S exit 0）；A2 轮（§9 `098e3acc…`族）作历史 |
+| 门禁 | 七件全绿：tsc 双门（runtime+shell-source）+ probe-host-route-table 27 + probe-b2-a4 66 + probe-a1-model-face 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify（换装轮调度独立复跑 2026-11-18） |
+| 装机视觉 | **A2 DoD 达成**（V3 四连绿）+ 换装后装机三轮对账第 3 轮 8/8 + **dev 壳八项 8/8×2**（V3/V4/V8 三轮全过）；三处单挂竞态（V4 挂载/V8 芯片/V6 工具偶发）均 §8/§9 既载同族、复测即过 |
 | 远端 | GitHub origin/master = 327c9d0；**本地 HEAD = `771276e` 领先远端**（A1/A2/C1/D1/账本对账等多笔未推送，push 纪律照旧） |
 | 0.3.0 状态 | 🔒 **业主裁定免终裁（2026-11-17），验收点②关闭，直接平推**；验收问题台账（ISSUES-01~08）转线 A/B 修复，不再设正式终裁闸 |
 | 挂起的裁决 | ~~BH-23~~ ✅ 回炉收口（证伪归档：回环内核缓冲吸收 MB 级流量、真实网络层背压才触发 FIX-18；probe-stress-slowconsumer 10 checks 转守卫）；B11 等业主三资源（继续挂起 🔒） |
@@ -111,8 +111,8 @@
 | # | 问题 | 分组 | 修在哪 |
 |---|---|---|---|
 | ISSUES-01 | 材料脱敏 Python 依赖装不上（壳内 pip 链，tuna/aliyun 镜像全败；壳读 JUSCITE_PIP_INDEX_URL） | 功能 | 线 B0-R6（壳侧 pip 链诊断+镜像策略+离线兜底）|
-| ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | 🔄 线 B0-R2（施工中 2026-11-18：换装点位清单+完整重打链）|
-| ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | 🔄 线 B0-R2（施工中，随换装批）|
+| ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | ✅ B0-R2 已修（2026-11-18：logo 资产替换+exe/NSIS 图标；**待业主装机复验**）|
+| ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | ✅ B0-R2 已修（61 处统一；**待业主装机复验**）|
 | ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | ✅ 线 A1 已修（`0c45926`：供应商身份钳制+现行集目录+缺省回填）；可见列表=壳直连上游 /models，runtime 不可过滤→B0-R（壳侧）收尾 |
 | ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ 线 A1 诚实面已交（chatgptRouting 不静默）；真路由=内核能力缺失→**业主裁定项**（内核升级 or M4 变更） |
 | ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | ✅ 线 A1 同根已修（钳制现行集）；composer 可见列表同 ISSUES-04 尾巴→B0-R |
@@ -155,18 +155,19 @@
 | **A3 ✅** | B10 收尾确认 + **BH-23 回炉**（🔒 业主裁定 2026-11-17）——**已完成（2026-11-18，`bd4bfd5`）**：回炉结论=证伪归档（回环零读被内核缓冲吸收，真实网络层背压才触发 FIX-18 掐线；三层防线定性），probe-stress-slowconsumer 10 checks 转回归守卫 | verify.ps1/b10 探针绿 ✓；BH-23 复现转 FIX 或守卫归档 ✓（守卫归档） |
 | A4 | 0.3.0 收官注记：问题台账转二期批次跟踪（免终裁已裁，本批=记账收尾） | 台账每条挂上修线，无无主项（✅ 台账已入库 `8bf294d`，随批复持续更新） |
 
-### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜🔄 施工中（B0-R1a 三条件②③达成，①差 dev-V8 一件；B0-R2 换装施工中）
+### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜🔄 R1a① ✅ 收口 + B0-R2 ✅；剩 R1b 对表全覆盖 + R3~R6
 
 | 批 | 内容 | DoD |
 |---|---|---|
-| **B0-R1 🔄** | 壳成品全量逆向：main(872KB)+preload(186 行)+renderer 全树 → `shell-source/` 可编译工程。**现态（2026-11-18）**：工程骨架+通道表真源+CD-1..CD-6 修复批已入库（`e5b789f`，preload 沙箱内联 dsGui keys=122 / GET-body 改 node:http / bootstrap 顺序 / 连接态修复）；**dev 壳真回合 E2E 已通**（runtime→智谱 glm 真回合 14s）；R1a① 三条件：②探针零回归 ✓（27+66 checks）③S≤23 ✓（原文在案）**①八项视觉 dev 形态 7/8 差 V8 一件**（picker 内 DeepSeek provider 行点击不中，API 级 detailModel=glm-5.3 证明切换实际生效；+顺带发现 dev 壳 settings.approvalPolicy 无消费点）——残件施工中（后台批：V8 picker 修复 + --approval-policy 透传），收口后 R1a① closed | 工程能 build；产物与现成品行为等价=契约对表 262 行逐条对上 + 八项视觉全过 + 既有探针绿 |
-| **B0-R2 🔄** | 品牌面一次性换装（**施工中 2026-11-18 后台批**）：我方黑白图标（素材：`../juscite-trademark-2026-11-06-wordmark-oneline/` CNIPA 注册商标包，黑白主标 `01-mark-graphic-bw.svg`，只换装不改构图）、Juscite 大小写统一（ISSUES-03）、更新通道文案；随重打走完整链+账本四件套+brand-scan 归零 | 装机后任务栏/标题/设置页全部我方标识；brand-scan 扩展口径绿 |
+| **B0-R1a ✅**（B0-R1 第一件收口） | 壳逆向第一收口件三条件全达成（2026-11-18）：②探针零回归 ✓ ③S≤23 ✓ ①八项视觉 ✓（装机 8/8 + dev 壳 8/8×2，V3/V4/V8 三轮全过）。**两件残件收口**：审批策略透传（runtime-client.ts spawn 面 `--approval-policy`，默认 auto 行为不变）+ V8 picker 根因=dev 壳误接内核 /v1/runtime/models（用户目录≠内核注册表）——补 settings provider 目录面（ipc.ts upstream:models，与打包版逐函数对齐，**vendor 零改动 I-6 合规**） | 契约对表 262 行逐条对上 + 八项视觉全过 + 既有探针绿（R1a① 三件已达成；整体 DoD 待 R1b） |
+| **B0-R1b 🔄** | 壳逆向整体收尾：renderer 逐页面族 + 契约对表 262 行全覆盖（DSH 主刀，等它当前「模块化移植设计分析」回合交付后发下一批督工令） | 对表全覆盖机检绿 + 行为等价终验 |
+| **B0-R2 ✅** | 品牌面一次性换装——**已完成（2026-11-18）**：①logo 资产原文件名替换（OpenAI 式六结花→黑白主标 1024px PNG，JS 引用零改动）②exe rcedit 多尺寸 icon.ico（256..16，原默认 Electron 图标）③NSIS 安装/卸载器图标；**ISSUES-03：61 处用户可见文案统一「Juscite」**（内部标识符零触碰）；新三产物 §10（`079aeac8…`/`cfd9ee2c…`/`8ff4ecef…`）；brand-scan exit 0；账本四件套+静默装机 exit 0+装机三轮视觉对账 | 装机后任务栏/标题/设置页全部我方标识 ✓；brand-scan 绿 ✓ |
 | B0-R3 | 钥匙串还债：safeStorage 链正常实现（0.2.0 明文存 Key 的倒债） | Key 加密落盘，探针断言非明文 |
 | B0-R4 | 体验两修：打开文件系统默认直开（ISSUES-08）+ 启动等待态消解（ISSUES-07，与 A 线联合：常驻内核或乐观渲染） | 打开文件无选择器直开；启动无可感知等待（业主 0.1s 口径） |
 | B0-R5 | NSIS 静默装机根因（CD-1）：逆向后重打包复验，修复后「/S /D=」双样本过 | 双机/双轮静默装机成功，§8 候选缺陷销账 |
 | B0-R6 | 脱敏依赖链（ISSUES-01）：壳内 pip 链诊断 + JUSCITE_PIP_INDEX_URL 策略 + 离线兜底（预置 wheel） | 脱敏页环境安装成功且断网可用 |
 
-### 线 C —— 移植线（0.4.x → 0.5.0）｜前置：B0-R1 完成（壳有源）；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
+### 线 C —— 移植线（0.4.x → 0.5.0）｜前置已满足（R1a① 收口=壳有源且行为等价首件过）——**C2 开工（2026-11-18）**；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
 
 | 批 | 内容 | DoD |
 |---|---|---|
