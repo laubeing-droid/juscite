@@ -170,3 +170,17 @@ C3 续批四模块（`juscite.schedule.board`/`juscite.redaction.anonymizer`/`ju
 - 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**179 文件**（净增 5 = C3 续批 `modules/{schedule-board,redaction-anonymizer,privacy-vault,mcp-jc}.js` + `server/python-subprocess.js`）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。
 - C3 续批门禁面：probe-host-route-table **28 checks**（127 条=core 99+C2 2+C3 首批 11+续批 15，追加段 [112..126] 逐位钉住）+ 续批四探针 **99 checks**（schedule 34 含提醒去重/redaction 23 含原文零落仓字节级扫描/privacy 23 含跨模块 HTTP 回环/jc 19 含 EXACT-NAME 守卫与 RUNTIME_NOT_CONFIGURED 透传）+ 首批四探针 80 + probe-c2 26 + probe-b2-a4 66 全部零回归。**脱敏红线核验**：原文只走内存→stdin 零落仓（DB 字节级扫描断言）；身份映射/报告由 anonymizer 进程直写 vault 目录（anonymizer 侧存储），本仓只存句柄；JC 经 MCP stdio 公开面每调用一进程（无状态只算照抄）。
 - 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,488 文件、asar 实算==本表现值——三轮对账）：第1轮 7/8（V8 composer 芯片缺席单挂）→ 第2轮 6/8（V8 同签名 + V6 模型偶发未调 knowledge_search 单挂族）→ 第3轮（含 60s 芯片轮询诊断副本）**8/8 全过、芯片 t=0 即在位**。定性=§10 既载 vendor 芯片渲染竞态族（三轮「缺席/缺席/在场」非确定、切换功能面三轮全对——detailModel/threadRow/label 恒正确），**非构建回归**；探针单次采样为放大器，已随本批把 V8 芯片采样改 60s 轮询（同 V3 waitThreadForPrompt 先例，evidence.chipRaceProbe 落档）。证据 `probes/screenshots/vision030-2026-11-18T08-10-30/`、`08-16-42/` 与诊断轮 `.tmp-bughunt/screenshots/vision030-2026-11-18T08-24-38/`（chipTimeline 在 evidence.modelSwitch 内，t=0 在位）。
+
+## 14. B0-R 收尾批重打（2026-11-18，现行交付）
+
+线 B 收尾批三件（R3 钥匙串 safeStorage 加密 / R4 体验两修 / R6 脱敏依赖链）随 gate.ps1 完整链 + **新增 wheels 步骤**（robocopy /MIR `packaging/pip-wheels`（50 件/121MB）→ app-dir `out/renderer/pip-wheels/`，R6 离线兜底随产品分发）重出三产物。下表为盘上实算值，与 `tools/verify.ps1` §3 重锚值逐字一致；§9-§13 作历史保留：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 524,588,835 B | `9db046a731c921381395ac6371374520c6a787e6d52e1d236260c40c3874a5e2` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 646,007,069 B | `b47e54dc581828bb375e190d56041d3548b7b9c137c047fb0377ce90d153e6ad` |
+
+- 组装树 `packaging/out/app-dir/` 现态；`resources/app.asar` **171,460,196 B** / SHA-256 `5d57f6bb709cc3fd6d3ac232a1a718a35ae5a71997a9757b7c9392681711e62a`（2026-11-18 B0-R 收尾批现行；壳主进程 settings/ipc/index cjs 变更入 asar；前值 `992e994e…`（C3 续批）/`30850dcf…`（C3 首批）等作历史。wheels 不进 asar，经 wheels 步骤入 app-dir）。runtime dist 92 文件与 asar-src 双向逐字节全等（b9x-repack 双审计）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**179 文件不变**——**wheels 不入哈希基线**（守卫口径 = gate.ps1 `wheels` 步骤每次重打 /MIR 保证在位 + probe-b0r6 断网离线收敛实测；不为此改 verify.ps1 基线枚举逻辑）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。
+- 三件摘要：**R3** safeStorage 加密落盘（`enc:` 前缀，四字段覆盖，存量明文一次性自动迁移，不可用回退+解密失败 fail-closed 具名；probe-b0r3 **16 checks**，dev profile 明文 `sk-` 字节级零残留实证）；**R4** 打开文件默认=系统直开（`defaultEditorId='system'` 钉死+双开缺陷修复+vendor 菜单数据源重写）+ 启动等待态结构性无渲染时机（窗框 325ms/composer 1922ms 实测；probe-b0r4 **11 checks**）；**R6** pip 链 core/heavy 拆分（paddle 700MB 转 best-effort 二阶段）+ 离线 49 wheel 兜底（断网实测 18.9s 全量收敛）+ 镜像先探测再尝试（probe-b0r6 **18 checks**）。vendor-blocked 两小项（选择器菜单本体/等待文案）如实单列见 improvement-log。
+- 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,583 文件、asar 实算==本表现值；**装机首启即触发 R3 存量迁移：装机 profile 明文 Key 自动转加密态，产品正常行为，KEY 不丢**——两轮对账）：第1轮 7/8（V8 `wait.fail`——提示词「只回复两个字」模型回 90 字跑题膨胀，切换功能面全对=模型偶发族）→ **第2轮 8/8 全过**（V8 label「glm-5.3 高」+芯片双在位+detailModel 一致）。证据 `probes/screenshots/vision030-2026-11-18T12-23-25/`、`12-28-34/` 各轮 `evidence.json`。

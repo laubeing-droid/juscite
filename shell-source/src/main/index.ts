@@ -26,7 +26,7 @@ import { RuntimeSupervisor } from './runtime-client.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
-import { registerIpc } from './ipc.js';
+import { registerIpc, registerShellLog } from './ipc.js';
 
 /** Verified from the artifact: APP_PRODUCT_NAME / APP_USER_MODEL_ID. */
 const APP_PRODUCT_NAME = 'juscite';
@@ -41,8 +41,14 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 
+// B0-R3 probe seam: a named env override pins userData to a synthetic profile
+// so keychain-migration probes run against a temp dir and NEVER touch the real
+// `%APPDATA%` profile. Production is unaffected (variable unset).
+const userDataOverride = process.env['JUSCITE_USER_DATA_DIR']?.trim();
+if (userDataOverride) app.setPath('userData', userDataOverride);
+
 const logs = new LogSink();
-const settings = new SettingsStore();
+const settings = new SettingsStore(app.getPath('userData'), (message) => logs.append({ category: 'keychain', message }));
 const secrets = new SecretStore();
 const files = new WorkspaceFiles(
   () => settings.get().workspaceRoot,
@@ -76,6 +82,27 @@ const templateSources = new JsonCollection(join(userData, 'template-sources.json
 const history = new JsonCollection(join(userData, 'document-history.json'));
 const debugTraces = new JsonCollection(join(userData, 'inline-completion-debug.json'));
 
+/**
+ * B0-R4 (ISSUES-07): kick the runtime boot at module-init instead of waiting
+ * for `app.whenReady()`. The runtime child is Electron-as-Node and needs no
+ * Electron app APIs, so spawning it here overlaps kernel cold-start (node
+ * process + SQLite open + route mount, seconds) with Electron's own ready
+ * sequence — the window then loads a renderer whose FIRST runtime probe
+ * already succeeds, which is the only thing that keeps the vendored composer
+ * off the latched "请先连接运行时" state (defect CD-4 discipline kept: the
+ * window is still created only after the runtime is healthy).
+ */
+const runtimeBoot: Promise<void> = settings.runtime().autoStart
+  ? runtime.start().catch((error) => {
+      // A missing runtime build is a named, non-fatal condition: the shell must
+      // still show its UI and report the failure, never a blank window.
+      logs.append({
+        category: 'runtime',
+        message: `runtime start failed: ${error instanceof Error ? error.message : String(error)}`
+      });
+    })
+  : Promise.resolve();
+
 /** Push an event to every live renderer. */
 function broadcast(channel: EventChannel, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -103,7 +130,7 @@ function resolveRendererIndex(): string {
   return candidates[1]!;
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow {
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
     width: Math.min(WINDOW_WIDTH, workArea.width),
@@ -143,6 +170,14 @@ function createMainWindow(): BrowserWindow {
     logs.append({ category: 'window', message: 'renderer failed to load', detail: args });
   });
 
+  // B0-R4 (ISSUES-07): the window FRAME shows immediately (backgroundColor),
+  // but the vendored renderer mounts only after the runtime is healthy — its
+  // composer probes the runtime once on mount and latches the disabled state
+  // on failure (defect CD-4), so loading before the runtime is up would both
+  // latch the composer and paint the "正在启动智能体" wait state. Deferring the
+  // load keeps the wait state UNRENDERABLE (0.1s rule by construction) while
+  // the user already sees the app shell.
+  if (options.deferLoad) return window;
   void window.loadFile(resolveRendererIndex());
 
   // Bridge self-check (defect CD-1 guard). Runs in the page's main world - the
@@ -318,6 +353,10 @@ async function bootstrap(): Promise<void> {
   app.setName(APP_PRODUCT_NAME);
   if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
+  // B0-R3: decrypt/migrate credential fields BEFORE any renderer IPC exists.
+  settings.prepareSecrets();
+  registerShellLog((message) => logs.append({ category: 'editor', message }));
+
   // Network hardening: no permission prompts this shell never needs.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 
@@ -340,50 +379,57 @@ async function bootstrap(): Promise<void> {
     message: `IPC bound: restored=${restored.length} stubbed=${stubbed.length}`
   });
 
+  // B0-R4 (ISSUES-07): the window frame appears NOW (deferred renderer load) —
+  // the user sees the app instantly; the renderer mounts below once the
+  // runtime is healthy, so the vendor wait state is never painted.
+  mainWindow = createMainWindow({ deferLoad: true });
+  logs.append({ category: 'boot', message: 'window created (renderer load deferred)' });
+
   // ORDER MATTERS (defect CD-4): bring the runtime up BEFORE the window loads
   // its renderer. The renderer probes the runtime once on mount and LATCHES the
   // "请先连接运行时" disabled state when that first probe fails; it does not
-  // re-probe on its own. Creating the window first therefore produced a fully
-  // rendered UI whose composer was permanently disabled even though the runtime
-  // came up a second later.
+  // re-probe on its own. B0-R4 (ISSUES-07): the boot itself already started at
+  // module-init (see runtimeBoot), so this await only joins it.
   if (settings.runtime().autoStart) {
-    logs.append({ category: 'boot', message: 'starting runtime...' });
+    logs.append({ category: 'boot', message: 'joining runtime boot (started pre-ready)...' });
     let beats = 0;
     const heartbeat = setInterval(() => {
       beats += 1;
       logs.append({ category: 'hb', message: `alive beat=${beats} runtimeReady=${runtime.isReady()}` });
     }, 2_000);
     try {
-      await runtime.start();
-      logs.append({ category: 'boot', message: `runtime start() returned; status=${JSON.stringify(runtime.status())}` });
-    } catch (error) {
-      // A missing runtime build is a named, non-fatal condition: the shell must
-      // still show its UI and report the failure, never a blank window.
-      const message = error instanceof Error ? error.message : String(error);
-      logs.append({ category: 'runtime', message: `runtime start failed: ${message}` });
+      await runtimeBoot;
+      logs.append({ category: 'boot', message: `runtime boot joined; status=${JSON.stringify(runtime.status())}` });
     } finally {
       clearInterval(heartbeat);
     }
     // Data-plane self-check: proves the very path the renderer uses reaches
     // /v1/* without a 401 (auth parity with the packaged --insecure shell).
+    // B0-R4 (ISSUES-07): fire-and-forget — the renderer must not wait on it.
     if (runtime.isReady()) {
-      try {
-        const info = await runtime.request('/v1/runtime/info', 'GET');
-        logs.append({
-          category: 'runtime',
-          message: `data-plane check: /v1/runtime/info -> ok=${info.ok} status=${info.status} bodyLen=${info.body.length}`
+      void runtime
+        .request('/v1/runtime/info', 'GET')
+        .then((info) => {
+          logs.append({
+            category: 'runtime',
+            message: `data-plane check: /v1/runtime/info -> ok=${info.ok} status=${info.status} bodyLen=${info.body.length}`
+          });
+        })
+        .catch((error) => {
+          logs.append({
+            category: 'runtime',
+            message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}`
+          });
         });
-      } catch (error) {
-        logs.append({
-          category: 'runtime',
-          message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}`
-        });
-      }
     }
   }
 
-  mainWindow = createMainWindow();
-  logs.append({ category: 'boot', message: 'window created' });
+  // Renderer mounts now — runtime healthy (or autostart off), CD-4 latch safe.
+  const win = mainWindow;
+  if (win && !win.isDestroyed()) {
+    void win.loadFile(resolveRendererIndex());
+    logs.append({ category: 'boot', message: 'renderer load started (runtime ready)' });
+  }
 
   if (restored.length === 0) {
     logs.append({ category: 'boot', message: 'WARN: no IPC handler restored - bridge would be empty' });

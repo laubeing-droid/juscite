@@ -42,7 +42,7 @@ $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.2.0-x64.exe', 'Juscite-0.2.0-win-x64.zip')
 
-$order  = @('mirror', 'repack', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
+$order  = @('mirror', 'repack', 'wheels', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
 $script:FreshSha = $null
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -80,6 +80,17 @@ function Step-Repack {
   & node (Join-Path $repoRoot 'packaging\scripts\b9x-repack.mjs')
   if ($LASTEXITCODE -ne 0) { Write-Fail "b9x-repack failed: exit $LASTEXITCODE" }
   Write-Pass 'repack ok (asar pack + dist byte-audit + app-dir resources refresh)'
+}
+
+function Step-Wheels {
+  Write-Output '=== [wheels] robocopy /MIR packaging\pip-wheels -> app-dir\out\renderer\pip-wheels (R6 offline fallback, ISSUES-01) ==='
+  $src = Join-Path $repoRoot 'packaging\pip-wheels'
+  if (-not (Test-Path -LiteralPath $src)) { Write-Fail 'packaging\pip-wheels missing (R6 offline wheel set)' }
+  $dst = Join-Path $appDir 'out\renderer\pip-wheels'
+  & robocopy.exe $src $dst /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
+  $rc = $LASTEXITCODE
+  if ($rc -ge 8) { Write-Fail "wheels robocopy failed: exit $rc (0-7 = ok)" }
+  Write-Pass "wheels ok (robocopy exit $rc, dst: $dst)"
 }
 
 function Step-Eb {
@@ -167,6 +178,7 @@ foreach ($step in $selected) {
   switch ($step) {
     'mirror'   { Step-Mirror }
     'repack'   { Step-Repack }
+    'wheels'   { Step-Wheels }
     'eb'       { Step-Eb }
     'zip'      { Step-Zip }
     'sha'      { Step-Sha }

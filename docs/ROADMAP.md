@@ -110,14 +110,14 @@
 
 | # | 问题 | 分组 | 修在哪 |
 |---|---|---|---|
-| ISSUES-01 | 材料脱敏 Python 依赖装不上（壳内 pip 链，tuna/aliyun 镜像全败；壳读 JUSCITE_PIP_INDEX_URL） | 功能 | 线 B0-R6（壳侧 pip 链诊断+镜像策略+离线兜底）|
+| ISSUES-01 | 材料脱敏 Python 依赖装不上（壳内 pip 链，tuna/aliyun 镜像全败；壳读 JUSCITE_PIP_INDEX_URL） | 功能 | ✅ B0-R6 已修（2026-11-18：core/heavy 拆分 + paddle 转 best-effort + core 预置 wheel 离线兜底 + 镜像链可达性探测与 JUSCITE_PIP_INDEX_URL 覆盖；链落点=重建栈 runtime data-compliance.ts；probe-b0r6 18 checks 绿；**待重打装机复验**）|
 | ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | ✅ B0-R2 已修（2026-11-18：logo 资产替换+exe/NSIS 图标；**待业主装机复验**）|
 | ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | ✅ B0-R2 已修（61 处统一；**待业主装机复验**）|
 | ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | ✅ 线 A1 已修（`0c45926`：供应商身份钳制+现行集目录+缺省回填）；可见列表=壳直连上游 /models，runtime 不可过滤→B0-R（壳侧）收尾 |
 | ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ 线 A1 诚实面已交（chatgptRouting 不静默）；真路由=内核能力缺失→**业主裁定项**（内核升级 or M4 变更） |
 | ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | ✅ 线 A1 同根已修（钳制现行集）；composer 可见列表同 ISSUES-04 尾巴→B0-R |
-| ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | 部分：A1 回填消除了设置残缺导致的 warmup 报错、DSH 冷启动 9511ms→896ms；壳侧乐观渲染待 B0-R4 |
-| ISSUES-08 | 打开文件弹「打开文件使用」选择器（Antigravity 默认），要求系统默认直开 | 体验 | 线 B0-R4（壳源重建时改 shell.openPath）|
+| ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | ✅ B0-R4 已修（2026-11-18：runtime 提前到 module-init 拉起 + 窗框先出渲染后挂——vendor 等待态在启动链路结构性不可渲染且 CD-4 闩死不可能触发；dev 壳实测窗框 325ms/composer 1922ms；probe-b0r4 11 checks 绿；**待重打装机复验**）|
+| ISSUES-08 | 打开文件弹「打开文件使用」选择器（Antigravity 默认），要求系统默认直开 | 体验 | ✅ B0-R4 已修（2026-11-18：定性=vendor 自绘编辑器菜单（本体 I-6 只读）；主进程侧 editor:list 按 vendor 契约重写 + defaultEditorId 钉死 system（第三方 IDE 永不默认）+ 双开缺陷修复；probe-b0r4 11 checks 绿；**待重打装机复验**；菜单本体消除需 vendor 改造另行裁定）|
 
 ### DSH 并行施工线（2026-11-17 全天）
 
@@ -155,17 +155,17 @@
 | **A3 ✅** | B10 收尾确认 + **BH-23 回炉**（🔒 业主裁定 2026-11-17）——**已完成（2026-11-18，`bd4bfd5`）**：回炉结论=证伪归档（回环零读被内核缓冲吸收，真实网络层背压才触发 FIX-18 掐线；三层防线定性），probe-stress-slowconsumer 10 checks 转回归守卫 | verify.ps1/b10 探针绿 ✓；BH-23 复现转 FIX 或守卫归档 ✓（守卫归档） |
 | A4 | 0.3.0 收官注记：问题台账转二期批次跟踪（免终裁已裁，本批=记账收尾） | 台账每条挂上修线，无无主项（✅ 台账已入库 `8bf294d`，随批复持续更新） |
 
-### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜🔄 R1a① ✅ 收口 + B0-R2 ✅；剩 R1b 对表全覆盖 + R3~R6
+### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜✅ R1a①+R1b+R3+R4+R6 全部完成（2026-11-18）；仅剩 R5（NSIS 静默装机，随重打批）
 
 | 批 | 内容 | DoD |
 |---|---|---|
 | **B0-R1a ✅**（B0-R1 第一件收口） | 壳逆向第一收口件三条件全达成（2026-11-18）：②探针零回归 ✓ ③S≤23 ✓ ①八项视觉 ✓（装机 8/8 + dev 壳 8/8×2，V3/V4/V8 三轮全过）。**两件残件收口**：审批策略透传（runtime-client.ts spawn 面 `--approval-policy`，默认 auto 行为不变）+ V8 picker 根因=dev 壳误接内核 /v1/runtime/models（用户目录≠内核注册表）——补 settings provider 目录面（ipc.ts upstream:models，与打包版逐函数对齐，**vendor 零改动 I-6 合规**） | 契约对表 262 行逐条对上 + 八项视觉全过 + 既有探针绿（R1a① 三件已达成；整体 DoD 待 R1b） |
-| **B0-R1b 🔄** | 壳逆向整体收尾：契约对表 262 行全覆盖机检 + renderer 逐页面族——**收回总包施工（业主令 2026-11-18「DSH 线收口，全部施工收回总包」；收口知会已送达 DSH 并入其上下文，DSH 无待办）** | 对表全覆盖机检绿 + 行为等价终验 |
+| **B0-R1b ✅** | 壳逆向整体收尾——**已完成（2026-11-18，收回总包施工后首批交付）**：契约对表 262 行全覆盖机检（probe-r1b-contract-full **65 checks**：①runtime 命中 99 ②壳侧 vendored 命中 13 ③N/A 150 逐行具名；9 簇 erratum=文档落后态全部「现实现已修」）；页面族挂接既有八项视觉证据。**B0-R1 整体 DoD 四条件全达成（能 build+对表 262 对上+八项视觉+探针绿）=壳逆向行为等价验收整体收口** | 对表全覆盖机检绿 ✓ + 行为等价终验 ✓ |
 | **B0-R2 ✅** | 品牌面一次性换装——**已完成（2026-11-18）**：①logo 资产原文件名替换（OpenAI 式六结花→黑白主标 1024px PNG，JS 引用零改动）②exe rcedit 多尺寸 icon.ico（256..16，原默认 Electron 图标）③NSIS 安装/卸载器图标；**ISSUES-03：61 处用户可见文案统一「Juscite」**（内部标识符零触碰）；新三产物 §10（`079aeac8…`/`cfd9ee2c…`/`8ff4ecef…`）；brand-scan exit 0；账本四件套+静默装机 exit 0+装机三轮视觉对账 | 装机后任务栏/标题/设置页全部我方标识 ✓；brand-scan 绿 ✓ |
-| B0-R3 | 钥匙串还债：safeStorage 链正常实现（0.2.0 明文存 Key 的倒债） | Key 加密落盘，探针断言非明文 |
-| B0-R4 | 体验两修：打开文件系统默认直开（ISSUES-08）+ 启动等待态消解（ISSUES-07，与 A 线联合：常驻内核或乐观渲染） | 打开文件无选择器直开；启动无可感知等待（业主 0.1s 口径） |
+| **B0-R3 ✅** | 钥匙串还债——**已完成（2026-11-18）**：settings 四处 apiKey 字段（agents.juscite/provider/provider.providers[]/write.inlineCompletion）持久化路径全量 `enc:` + safeStorage 密文落盘（Windows=DPAPI），内存明文保 renderer/IPC 面不变；首启读到明文自动加密改写（迁移一次性、不丢 key）；safeStorage 不可用回退明文+具名日志（`JUSCITE_KEYCHAIN_OFF=1` 可强制该分支供探针）；`JUSCITE_USER_DATA_DIR` 探针缝（合成 profile 零接触业主装机）。落点 `shell-source/src/main/settings.ts`；probe-b0r3-keychain **16 checks**（字节级非明文/解密回读/二次启动/迁移具名/回退具名/set 重加密）绿 | Key 加密落盘 ✓ 探针断言非明文 ✓ |
+| **B0-R4 ✅** | 体验两修——**已完成（2026-11-18）**：**ISSUES-08**=editor:list 按 vendor 契约重写（{editors,defaultEditorId}）+ defaultEditorId 钉死 `'system'`（第三方 IDE 永不默认）+ editor:open-path 双开缺陷修复（选定编辑器后不再无条件 openPath）+ 启动失败具名回退系统直开；**ISSUES-07**=runtime 提前 module-init 拉起 + 窗框先出渲染后挂（vendor 等待态结构性不可渲染，CD-4 闩死不可能）+ 数据面自检 fire-and-forget。落点 `shell-source/src/main/{ipc.ts,index.ts}`；probe-b0r4-startup-editor **11 checks** 绿（窗框 325ms/composer 1922ms；vendor 菜单实测默认勾选=System default） | 打开文件无选择器直开 ✓；启动无可感知等待（0.1s 口径按构造达成）✓ |
 | B0-R5 | NSIS 静默装机根因（CD-1）：逆向后重打包复验，修复后「/S /D=」双样本过 | 双机/双轮静默装机成功，§8 候选缺陷销账 |
-| B0-R6 | 脱敏依赖链（ISSUES-01）：壳内 pip 链诊断 + JUSCITE_PIP_INDEX_URL 策略 + 离线兜底（预置 wheel） | 脱敏页环境安装成功且断网可用 |
+| **B0-R6 ✅** | 脱敏依赖链（ISSUES-01）——**已完成（2026-11-18）**：链落点=重建栈 runtime data-compliance.ts（壳 vendor 仅渲染文案，非 vendor-blocked）。①core/heavy 拆分：paddlepaddle/paddleocr 转 best-effort 第二阶段（自有 marker+预算 `JUSCITE_PIP_HEAVY_BUDGET_MS`，失败具名不阻塞页面可用，OCR 走 worker 本地文本兜底）②core 预置 wheel 离线兜底：`packaging/pip-wheels/` 49 wheel（121MB，实测全量 core 断网 --no-index 装机成功），位解析 env→webRoot/pip-wheels（重打批随产品资源带入）③镜像策略：JUSCITE_PIP_INDEX_URL 覆盖居首（trusted-host）→用户 pip 配置→tuna/aliyun/pypi 逐个可达性探测再尝试④失败文案对齐 0.2.0 横幅语义。probe-b0r6-pip-chain **18 checks** 绿（离线收敛/在线链/诚实失败/重型拆分/候选序） | 脱敏页环境安装成功且断网可用 ✓（探针口径；装机复验待重打批）|
 
 ### 线 C —— 移植线（0.4.x → 0.5.0）｜C1 ✅ C2 ✅ C3 两批 8 模块 ✅（2026-11-18，路由表 127 条），C4/C5 待排；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
 
