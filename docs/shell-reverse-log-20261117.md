@@ -510,8 +510,20 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | runtime | `JUSCITE_READY {...port:8899}`，由 main 拉起 |
 | 渲染层报错 | `settings.claw.channels` 崩溃已消失（日志断言 `channels 错误: False`） |
 | composer | 状态从「请先连接运行时」推进到 **「首次配置：开始对话前，先完成这几项基础配置…先选择 ChatGPT 账号或 API Key」** |
+| **真回合（模型端到端）** | **`POST /v1/threads` → `POST /v1/threads/{id}/turns` 后 14s 收敛 `status=completed`，`error=` 空**（model=`glm-4.6`）——证明 runtime→内核→模型→事件链在 dev 形态下真实可用 |
 
-> **口径**：CD-1…CD-6 属**实现缺陷**，已修并留证。composer 尚未可输入的原因是**产品自身的首配门槛**——需先配置模型 API Key（属业主凭据，不得由我代填或从 `.env` 读取）。这一步需业主提供凭据或授权路径后，才可完成「真回合」验收。
+> **口径**：CD-1…CD-6 属**实现缺陷**，已修并留证。composer 尚未可输入的原因是**产品自身的首配门槛**——需 `agents.juscite.apiKey`。真回合已在 **runtime/模型层**验证通过（见上表末行），但**未经过 composer**，因为该门槛未过。
+
+### 4.6.2 凭据源被并发运行销毁（事故记录）
+
+| 时间 | 事实 |
+|---|---|
+| 04:32 | 按裁定读取 `%APPDATA%\Juscite\juscite-settings.json` **成功**；字段指纹：`apiKey` len=49、`providerId` len=8、`baseUrl` len=43、`model` len=7、`endpointMode` len=7、`endpointFormat` len=16、`insecure=false` |
+| 04:34 | 同一路径**已不存在**；`%APPDATA%\Juscite` 整个目录消失 |
+| 04:34–04:46 | 轮询 150s 未恢复；临时目录内 `juscite-settings.json` 备份仅 222/223 B（无密钥，2026-11-15 空壳） |
+| 归因 | 同机**总包八项视觉验收正在运行**（`%TEMP%\juscite-probe-rt-*` 于 04:32:37–04:32:41 密集创建），其 userData 备份/还原流程移除了该目录 |
+
+→ 授权复用的凭据**在动工前被并发测试移除**，本批**无法**完成 composer 首配预置；已交付一键收尾脚本 `shell-source/scripts/prefill-dev-settings.mjs`（只读写 settings、不打印不外传、缺字段即报错退出，绝不伪造）。
 
 ---
 

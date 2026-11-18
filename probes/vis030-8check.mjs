@@ -20,7 +20,7 @@
  * Screenshots + evidence: probes/screenshots/vision030-<stamp>/
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -67,6 +67,15 @@ const PROVIDER_BASE = dotenv.OPENCODE_PROVIDER_BASE_URL || '';
 function writeSettings() {
   const ud = join(process.env.APPDATA ?? '', 'Juscite');
   mkdirSync(ud, { recursive: true });
+  const settingsPath = join(ud, 'juscite-settings.json');
+  // bug-hunt round: back up the pre-existing settings file before overwriting
+  // (content never printed / never copied into evidence)
+  if (existsSync(settingsPath)) {
+    const bdir = join(REPO, '.tmp-bughunt');
+    mkdirSync(bdir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    copyFileSync(settingsPath, join(bdir, `settings-backup-${stamp}.json`));
+  }
   // provider block lets the composer model picker load the upstream model ids
   // (same upstream + key the runtime already uses); key never leaves this file.
   const settings = {
@@ -74,7 +83,7 @@ function writeSettings() {
     ...(PROVIDER_BASE ? { provider: { apiKey: KEY, baseUrl: PROVIDER_BASE } } : {}),
     agents: { juscite: { apiKey: KEY, approvalPolicy: 'on-request' } },
   };
-  writeFileSync(join(ud, 'juscite-settings.json'), JSON.stringify(settings, null, 2));
+  writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 }
 
 // ---------------------------------------------------------------- launch
@@ -162,17 +171,26 @@ const turnsOf = async (tid) => {
   return Array.isArray(r.json?.turns) ? r.json.turns : [];
 };
 
-async function waitThreadForPrompt(prompt, timeout = 60000) {
+async function waitThreadForPrompt(prompt, timeout = 60000, opts = {}) {
   const needle = prompt.slice(0, 12);
+  // strict mode (bug-hunt): when createdAfter is given, ONLY a thread created
+  // after that instant may match. The V3 prompt repeats across attempts, so
+  // the old 15s-fallback (trust arr[0]) kept matching the PREVIOUS round's
+  // thread whose title was already generated - the just-created thread (title
+  // still pending) was skipped, and the stale thread's dead turn starved the
+  // attach window (snapshot-proofed across 4 rounds).
+  const strict = Boolean(opts.createdAfter);
+  const sinceIso = opts.createdAfter ? new Date(opts.createdAfter).toISOString() : '';
   const deadline = Date.now() + timeout;
   let fallbackAt = Date.now() + 15000;
   while (Date.now() < deadline) {
     const arr = await threadList();
-    const hit = arr.find((t) => String(t.title ?? '').includes(needle));
+    const hit = arr.find((t) => String(t.title ?? '').includes(needle)
+      && (!strict || String(t.createdAt ?? '') >= sinceIso));
     if (hit) return hit;
-    // title derivation may strip command prefixes / punctuation; after 15s
-    // trust the newest row (lists are updatedAt-desc) as the just-made thread
-    if (arr.length > 0 && Date.now() > fallbackAt) return arr[0];
+    // non-strict callers keep the legacy fallback (title derivation may strip
+    // command prefixes / punctuation; after 15s trust the newest row)
+    if (!strict && arr.length > 0 && Date.now() > fallbackAt) return arr[0];
     await sleep(1000);
   }
   return null;
@@ -215,7 +233,28 @@ async function attach() {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
       const pages = browser.contexts()[0].pages();
       page = pages.find((p) => /index\.html|workbench/i.test(p.url())) ?? pages[0];
-      if (page) { await page.bringToFront(); return; }
+      if (page) {
+        await page.bringToFront();
+        // bug-hunt: side-register a frame recorder inside the renderer (the
+        // main process broadcasts {streamId, data: frame|frame[]} in batches;
+        // extra ipcRenderer.on listeners are multi-handler safe). Zero-distortion
+        // observation of approval_requested arrival at the renderer layer.
+        await page.evaluate(() => {
+          if (typeof window.dsGui === 'undefined') return 'no-dsGui';
+          window.__probeFrames = [];
+          window.dsGui.onSseEvent((p) => {
+            const arr = Array.isArray(p?.data) ? p.data : (p?.data != null ? [p.data] : []);
+            for (const d of arr) {
+              window.__probeFrames.push({
+                t: Date.now(), sid: p?.streamId ?? null,
+                kind: d?.kind ?? null, approvalId: d?.approvalId ?? null,
+              });
+            }
+          });
+          return 'registered';
+        }).catch(() => 'register-failed');
+        return;
+      }
     } catch { /* retry */ }
     await sleep(1000);
   }
@@ -436,10 +475,24 @@ async function checkApproval() {
     await newConversation();
     await waitComposer();
     await sendPrompt(prompt);
-    const thread = await waitThreadForPrompt(prompt, 60000);
+    // strict thread matching (bug-hunt): only a thread created around THIS
+    // send may attach - the repeated prompt previously matched the previous
+    // attempt's already-renamed thread and starved the attach window
+    const thread = await waitThreadForPrompt(prompt, 60000, { createdAfter: Date.now() - 3000 });
     if (!thread) continue;
     const turn = await waitRunningTurn(thread.id, 60000);
-    if (!turn) { console.log('[approval] no running turn to attach to'); continue; }
+    if (!turn) {
+      // bug-hunt: record the thread/turn state at the failed attach so the
+      // timing question (C) is answerable from evidence alone
+      const snap = {
+        at: new Date().toISOString(), attempt, threadId: thread.id,
+        turns: (await turnsOf(thread.id)).map((t) => ({ id: t.id, status: t.status })),
+        threadsTop5: (await threadList()).slice(0, 5).map((t) => ({ id: t.id, title: t.title, status: t.status, updatedAt: t.updatedAt })),
+      };
+      (evidence.approvalAttachFailures ??= []).push(snap);
+      console.log('[approval] no running turn to attach to', JSON.stringify(snap.turns));
+      continue;
+    }
 
     const askP = fetch(`${base}/v1/runtime/approvals/ask`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -453,10 +506,93 @@ async function checkApproval() {
       await sleep(1000);
     }
     if (!appeared) {
-      const askEarly = await Promise.race([askP, sleep(1000).then(() => null)]);
-      await settleTurn(thread.id, turn.id);
+      // bug-hunt: settle first (interrupt releases the server-side ask hold),
+      // then wait the ask out to 40s so status+body distinguish A (4xx/5xx
+      // rejected) from B (200 accepted but card never rendered)
+      const frameObs = await page.evaluate(() => {
+        const fr = window.__probeFrames ?? [];
+        const approval = fr.filter((f) => f.kind === 'approval_requested');
+        const delta = fr.filter((f) => f.kind === 'assistant_text_delta' || f.kind === 'assistant_reasoning_delta');
+        // grab the chat store straight from the React fiber tree: does the
+        // store actually hold the approval block at this moment?
+        let store = null;
+        try {
+          const root = document.getElementById('root') ?? document.body;
+          const fiberKey = Object.keys(root).find((k) => k.startsWith('__reactContainer') || k.startsWith('__reactFiber'));
+          if (fiberKey) {
+            const seen = new Set();
+            const queue = [root[fiberKey]];
+            let visited = 0;
+            outer: while (queue.length > 0 && visited < 40000) {
+              const f = queue.shift();
+              if (!f || seen.has(f)) continue;
+              seen.add(f);
+              visited += 1;
+              let hook = f.memoizedState;
+              let hops = 0;
+              while (hook && hops < 60) {
+                const cand = hook.memoizedState;
+                // selector-projection shape: useChatStore((s) => ({blocks, ...}))
+                // memoizes the projected OBJECT in the hooks chain
+                if (cand && typeof cand === 'object' && !Array.isArray(cand) && Array.isArray(cand.blocks)) {
+                  store = {
+                    via: 'projection',
+                    blocksLen: cand.blocks.length,
+                    kinds: cand.blocks.reduce((acc, b) => { const k = b.kind ?? '?'; acc[k] = (acc[k] ?? 0) + 1; return acc; }, {}),
+                    approvalBlocks: cand.blocks.filter((b) => b.kind === 'approval').map((b) => ({ id: b.id, status: b.status, approvalId: b.approvalId })),
+                    last4: cand.blocks.slice(-4).map((b) => ({ kind: b.kind, id: String(b.id ?? '').slice(0, 30), status: b.status })),
+                  };
+                  break outer;
+                }
+                if (cand && typeof cand === 'function' && typeof cand.getState === 'function') {
+                  try {
+                    const st = cand.getState();
+                    if (st && Array.isArray(st.blocks)) {
+                      store = {
+                        activeThreadId: st.activeThreadId ?? null,
+                        busy: st.busy ?? null,
+                        blocksLen: st.blocks.length,
+                        kinds: st.blocks.reduce((acc, b) => { const k = b.kind ?? '?'; acc[k] = (acc[k] ?? 0) + 1; return acc; }, {}),
+                        approvalBlocks: st.blocks.filter((b) => b.kind === 'approval').map((b) => ({ id: b.id, status: b.status, approvalId: b.approvalId })),
+                        last4: st.blocks.slice(-4).map((b) => ({ kind: b.kind, id: String(b.id ?? '').slice(0, 30), status: b.status })),
+                        error: st.error ? String(st.error).slice(0, 120) : null,
+                      };
+                      break outer;
+                    }
+                  } catch { /* keep walking */ }
+                }
+                hook = hook.next;
+                hops += 1;
+              }
+              if (f.child) queue.push(f.child);
+              if (f.sibling) queue.push(f.sibling);
+              if (f.return) queue.push(f.return);
+            }
+          } else store = { error: 'no-fiber-key' };
+        } catch (e) { store = { error: String(e).slice(0, 120) }; }
+        return {
+          totalFrames: fr.length,
+          approvalRequestedInRenderer: approval.map((f) => ({ sid: f.sid, approvalId: f.approvalId, t: f.t })),
+          deltaSids: [...new Set(delta.map((f) => f.sid))],
+          store,
+          last10: fr.slice(-10).map((f) => ({ kind: f.kind, sid: (f.sid ?? '').slice(0, 8) })),
+        };
+      }).catch(() => ({ error: 'evaluate-failed' }));
+      evidence.approvalFrameObs = frameObs;
+      console.log('[approval] frameObs', JSON.stringify(frameObs));
+      const settled = await settleTurn(thread.id, turn.id);
+      const askEarly = await Promise.race([askP, sleep(40000).then(() => ({ status: 0, json: null, timeout: true }))])
+        .catch((e) => ({ status: -1, json: null, fetchError: String(e) }));
+      const askBodyExcerpt = JSON.stringify(askEarly?.json ?? null)?.slice(0, 300) ?? 'null';
+      (evidence.approvalAskFailures ??= []).push({
+        at: new Date().toISOString(), attempt, threadId: thread.id, turnId: turn.id,
+        status: askEarly?.status ?? null, bodyExcerpt: askBodyExcerpt, settled,
+      });
       if (askEarly && askEarly.status !== 200) continue;
-      push('V3-approval-card', false, 'approval card did not render within 30s', [await shot('03-approval-missing.png')]);
+      evidence.approval = { threadId: thread.id, turnId: turn.id, cardAppeared: false, ask: askEarly, settled };
+      push('V3-approval-card', false,
+        `approval card did not render within 30s; askStatus=${askEarly?.status} askBody=${askBodyExcerpt} settled=${settled}`,
+        [await shot('03-approval-missing.png')]);
       return;
     }
     const cardShot = await shot('03-approval-card.png');
