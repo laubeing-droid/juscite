@@ -29,7 +29,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { Readable as ReadableStream } from 'node:stream';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -38,11 +38,163 @@ import { resolveUnderAnyRoot, resolveUnderRoot } from './path-guard.js';
 const BUNDLE_RELATIVE = join('vendor', 'data-compliance-review-codex', 'data-compliance-web');
 const VENV_DIR_NAME = 'python-venv';
 const CORE_DEPENDENCY_MARKER = '.juscite-core-deps-installed';
+const HEAVY_DEPENDENCY_MARKER = '.juscite-heavy-deps-installed';
+/** Heavy OCR deps are installed BEST-EFFORT after the core marker exists (B0-R6). */
+const HEAVY_PIP_PACKAGES = ['paddlepaddle', 'paddleocr'] as const;
+const HEAVY_INSTALL_BUDGET_MS_DEFAULT = 45 * 60_000;
 const MIN_PYTHON = { major: 3, minor: 11 } as const;
 const MAX_PYTHON = { major: 3, minor: 12 } as const;
 const PYTHON_COMMANDS = process.platform === 'win32' ? ['python', 'python3', 'py'] : ['python3', 'python'];
 const POLL_INTERVAL_MS = 1_000;
 const MAX_POLL_MINUTES = 30;
+
+// ---------------------------------------------------------------------------
+// B0-R6 (ISSUES-01) pip index strategy: the 0.2.0 shell chain hard-coded two
+// mirrors in ONE all-or-nothing install of the FULL requirements (incl.
+// ~700MB paddlepaddle), so any single slow/broken mirror made the whole
+// redaction page unusable. Strategy here, in order:
+//   1. OFFLINE FIRST — a staged wheel dir (`pip download` prebundle shipped as
+//      a product resource, `JUSCITE_PIP_WHEEL_DIR` overridable) installs the
+//      core set with --no-index; a fully offline machine converges;
+//   2. mirror chain — JUSCITE_PIP_INDEX_URL override first (trusted-host),
+//      then the user's own pip configuration, then known CN mirrors +
+//      upstream pypi, each PROBED for reachability before it is tried;
+//   3. every failure is named (labels actually attempted + the override hint).
+// ---------------------------------------------------------------------------
+const PIP_INDEX_MIRRORS = [
+  'https://pypi.tuna.tsinghua.edu.cn/simple',
+  'https://mirrors.aliyun.com/pypi/simple',
+  'https://pypi.org/simple',
+];
+const PIP_DEFAULT_CONFIG_LABEL = 'pip 自身配置';
+const PIP_INDEX_PROBE_TIMEOUT_MS = 5_000;
+
+export interface PipIndexCandidate {
+  indexUrl: string | null;
+  label: string;
+  trustedHost: boolean;
+}
+
+function hasUserPipConfiguration(env: NodeJS.ProcessEnv): boolean {
+  return Boolean((env.PIP_INDEX_URL ?? '').trim() || (env.PIP_EXTRA_INDEX_URL ?? '').trim() || (env.PIP_CONFIG_FILE ?? '').trim());
+}
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+export function resolvePipIndexCandidates(env: NodeJS.ProcessEnv = process.env): PipIndexCandidate[] {
+  const override = (env.JUSCITE_PIP_INDEX_URL ?? '').trim();
+  const candidates: PipIndexCandidate[] = [];
+  const seen = new Set<string>();
+  const pushUrl = (url: string, trustedHost: boolean): void => {
+    const hostname = hostnameOf(url);
+    if (!hostname) return;
+    const key = url.replace(/\/+$/, '');
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ indexUrl: url, label: hostname, trustedHost });
+  };
+  if (override) pushUrl(override, true);
+  const pipConfigCandidate: PipIndexCandidate = { indexUrl: null, label: PIP_DEFAULT_CONFIG_LABEL, trustedHost: false };
+  const userConfig = hasUserPipConfiguration(env);
+  if (userConfig) candidates.push(pipConfigCandidate);
+  for (const mirror of PIP_INDEX_MIRRORS) pushUrl(mirror, false);
+  if (!userConfig) candidates.push(pipConfigCandidate);
+  return candidates;
+}
+
+export function pipIndexArgs(candidate: PipIndexCandidate): string[] {
+  if (!candidate.indexUrl) return [];
+  const args = ['-i', candidate.indexUrl];
+  if (candidate.trustedHost) {
+    const hostname = hostnameOf(candidate.indexUrl);
+    if (hostname) args.push('--trusted-host', hostname);
+  }
+  return args;
+}
+
+async function probePipIndex(indexUrl: string, timeoutMs = PIP_INDEX_PROBE_TIMEOUT_MS): Promise<boolean> {
+  const doFetch = globalThis.fetch;
+  if (!doFetch) return true;
+  const probeUrl = `${indexUrl.replace(/\/+$/, '')}/pip/`;
+  try {
+    const response = await doFetch(probeUrl, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+    try {
+      await response.body?.cancel();
+    } catch {
+      /* body drain is best effort */
+    }
+    return response.ok || response.status === 403;
+  } catch {
+    return false;
+  }
+}
+
+/** Probe candidates in parallel; when NOTHING is reachable keep them all so the
+ * attempts still run and name their failure (parity with the shell chain). */
+async function selectReachablePipIndexes(candidates: PipIndexCandidate[]): Promise<PipIndexCandidate[]> {
+  const reachability = await Promise.all(
+    candidates.map(async (candidate) => (candidate.indexUrl ? probePipIndex(candidate.indexUrl) : true))
+  );
+  const reachable = candidates.filter((_, index) => reachability[index]);
+  if (reachable.some((candidate) => candidate.indexUrl)) return reachable;
+  return [
+    ...candidates.filter((candidate) => !candidate.indexUrl),
+    ...candidates.filter((candidate) => candidate.indexUrl),
+  ];
+}
+
+function describePipIndexes(candidates: PipIndexCandidate[]): string {
+  return candidates.map((candidate) => candidate.label).join('、');
+}
+
+/** Split requirements.txt into core (page-usable) and heavy (best-effort OCR)
+ * halves. Comment/blank lines are preserved out; heavy lines are matched by
+ * normalized top-level package name. Exported for the B0-R6 probe. */
+export function splitRequirements(requirementsPath: string, outDir: string): { corePath: string; heavyPath: string; heavyCount: number } {
+  const lines = readFileSync(requirementsPath, 'utf8').split(/\r?\n/);
+  const isHeavy = (line: string): boolean => {
+    const name = line.trim().toLowerCase().split(/[\s>=<;!#\[]/, 1)[0]?.trim() ?? '';
+    return (HEAVY_PIP_PACKAGES as readonly string[]).includes(name);
+  };
+  const core: string[] = [];
+  const heavy: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    (isHeavy(trimmed) ? heavy : core).push(trimmed);
+  }
+  mkdirSync(outDir, { recursive: true });
+  const corePath = join(outDir, 'requirements-core.txt');
+  const heavyPath = join(outDir, 'requirements-heavy.txt');
+  writeFileSync(corePath, `${core.join('\n')}\n`, 'utf8');
+  writeFileSync(heavyPath, `${heavy.join('\n')}\n`, 'utf8');
+  return { corePath, heavyPath, heavyCount: heavy.length };
+}
+
+/** Staged offline wheel dir: env override, then `pip-wheels` next to the
+ * requirements tree (the packaged product resource location). */
+export function resolvePipWheelDir(webRoot: string | undefined): string | undefined {
+  const env = process.env.JUSCITE_PIP_WHEEL_DIR?.trim();
+  const candidates = [env, webRoot ? join(webRoot, 'pip-wheels') : undefined];
+  for (const candidate of candidates) {
+    if (candidate && readdirSyncSafe(candidate).length > 0) return candidate;
+  }
+  return undefined;
+}
+
+function readdirSyncSafe(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((name) => name.endsWith('.whl'));
+  } catch {
+    return [];
+  }
+}
 const REVIEW_FILE_KEYS = ['report', 'report_md', 'remediation', 'evidence', 'sdk_pack', 'cross_border_pack', 'privacy_pack', 'code_suggestions'] as const;
 const DESENSITIZE_FILE_KEYS = ['desensitized_output', 'desensitization_report', 'desensitization_report_md', 'retention_note', 'subject_mapping_md', 'subject_mapping_json'] as const;
 const REVIEW_DOWNLOAD_EXT: Record<string, string> = {
@@ -392,16 +544,109 @@ export class DataComplianceTaskService {
     this.pythonBin = venvPython;
     if (!requirementsPath || !existsSync(requirementsPath)) return;
     if (existsSync(this.dependencyMarkerPath())) return;
-    const installed = await this.runCommand(venvPython, ['-m', 'pip', 'install', '--disable-pip-version-check', '-r', requirementsPath], 15 * 60_000);
-    if (installed.exitCode !== 0) {
-      throw new Error(`安装依赖失败: ${installed.stderr || installed.stdout || `exit ${installed.exitCode}`}`);
+    const split = splitRequirements(requirementsPath, this.venvDir);
+    const wheelDir = resolvePipWheelDir(this.webRoot);
+    const candidates = await selectReachablePipIndexes(resolvePipIndexCandidates());
+    const installed = await this.runPipInstallWithFallback(venvPython, split.corePath, { wheelDir, candidates });
+    if (!installed.ok) {
+      throw new Error(
+        `安装 Python 依赖失败：已依次尝试 ${describePipIndexes(installed.attempted)} 均未成功。` +
+        `请检查网络后重试，或设置 JUSCITE_PIP_INDEX_URL 指定可用的镜像源。` +
+        ` ${(installed.last?.stderr || installed.last?.stdout || '').trim().slice(0, 400)}`
+      );
     }
+    this.envLog(`core dependencies installed via ${installed.successWith}; heavy(best-effort) lines=${split.heavyCount}`);
     mkdirSync(this.venvDir, { recursive: true });
     writeFileSync(
       this.dependencyMarkerPath(),
-      JSON.stringify({ checked_at: nowIso(), requirements: requirementsPath }),
+      JSON.stringify({ checked_at: nowIso(), requirements: requirementsPath, strategy: 'b0r6-core-first' }),
       'utf8',
     );
+    // Heavy OCR deps (paddle) are best-effort AFTER the core marker exists:
+    // a slow/broken paddle download must never keep the redaction page down.
+    if (split.heavyCount > 0 && !existsSync(join(this.venvDir, HEAVY_DEPENDENCY_MARKER))) {
+      void this.installHeavyDependencies(venvPython, split.heavyPath, { wheelDir, candidates }).catch(() => undefined);
+    }
+  }
+
+  /** Offline-first, then the probed mirror chain. Every attempt is named. */
+  private async runPipInstallWithFallback(
+    venvPython: string,
+    requirementsPath: string,
+    options: { wheelDir?: string; candidates: PipIndexCandidate[] }
+  ): Promise<{ ok: boolean; successWith: string | null; attempted: PipIndexCandidate[]; last?: { exitCode: number; stdout: string; stderr: string } }> {
+    const attempts: Array<{ candidate: PipIndexCandidate; args: string[] }> = [];
+    if (options.wheelDir) {
+      attempts.push({
+        candidate: { indexUrl: null, label: '离线 wheel 包', trustedHost: false },
+        args: ['--no-index', '--find-links', options.wheelDir],
+      });
+    }
+    for (const candidate of options.candidates) {
+      attempts.push({ candidate, args: pipIndexArgs(candidate) });
+    }
+    const attempted: PipIndexCandidate[] = [];
+    let last: { exitCode: number; stdout: string; stderr: string } | undefined;
+    for (const attempt of attempts) {
+      attempted.push(attempt.candidate);
+      this.envLog(`pip attempt: ${attempt.candidate.label} -> ${requirementsPath}`);
+      const result = await this.runCommand(
+        venvPython,
+        ['-m', 'pip', 'install', '--disable-pip-version-check', ...attempt.args, '-r', requirementsPath],
+        15 * 60_000,
+      );
+      last = result;
+      if (result.exitCode === 0) {
+        return { ok: true, successWith: attempt.candidate.label, attempted, last };
+      }
+      this.envLog(`pip attempt failed via ${attempt.candidate.label}: ${(result.stderr || result.stdout).trim().slice(0, 300)}`);
+    }
+    return { ok: false, successWith: null, attempted, last };
+  }
+
+  /** Best-effort heavy install: own marker, own budget, NEVER fatal. */
+  private async installHeavyDependencies(
+    venvPython: string,
+    heavyRequirementsPath: string,
+    options: { wheelDir?: string; candidates: PipIndexCandidate[] }
+  ): Promise<void> {
+    const budgetMs = Number(process.env.JUSCITE_PIP_HEAVY_BUDGET_MS) > 0
+      ? Number(process.env.JUSCITE_PIP_HEAVY_BUDGET_MS)
+      : HEAVY_INSTALL_BUDGET_MS_DEFAULT;
+    const attempts: string[][] = [];
+    if (options.wheelDir) attempts.push(['--no-index', '--find-links', options.wheelDir]);
+    for (const candidate of options.candidates) attempts.push(pipIndexArgs(candidate));
+    this.envLog(`heavy(best-effort) install starting; budgetMs=${budgetMs}`);
+    for (const args of attempts) {
+      const result = await this.runCommand(
+        venvPython,
+        ['-m', 'pip', 'install', '--disable-pip-version-check', ...args, '-r', heavyRequirementsPath],
+        budgetMs,
+      );
+      if (result.exitCode === 0) {
+        writeFileSync(
+          join(this.venvDir, HEAVY_DEPENDENCY_MARKER),
+          JSON.stringify({ checked_at: nowIso() }),
+          'utf8',
+        );
+        this.envLog('heavy(best-effort) install ok');
+        return;
+      }
+      this.envLog(`heavy(best-effort) attempt failed: ${(result.stderr || result.stdout).trim().slice(0, 300)}`);
+    }
+    // NAMED degradation: the page stays usable (core marker is what counts);
+    // OCR-heavy paths degrade to the worker's local-text fallback at runtime.
+    this.envLog('heavy(best-effort) install FAILED; core features remain available (OCR fallback active)');
+  }
+
+  /** Append-only install log next to the service logs (diagnosis surface). */
+  private envLog(message: string): void {
+    try {
+      mkdirSync(this.logDir, { recursive: true });
+      appendFileSync(join(this.logDir, 'data-compliance-env.log'), `${new Date().toISOString()} ${message}\n`, 'utf8');
+    } catch {
+      /* logging must never break the install chain */
+    }
   }
 
   private runCommand(command: string, args: string[], timeoutMs: number): Promise<{ exitCode: number; stdout: string; stderr: string }> {

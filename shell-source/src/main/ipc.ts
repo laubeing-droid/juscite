@@ -14,8 +14,9 @@
  * names the channel and the batch.
  */
 import { app, clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 import type { SettingsStore } from './settings.js';
 import type { SecretStore } from './secure-store.js';
@@ -234,15 +235,17 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const p = (payload ?? {}) as { workspaceRoot?: unknown; branch?: unknown };
     return createAndSwitchBranch(requireString(p.workspaceRoot, 'workspaceRoot'), requireString(p.branch, 'branch'));
   });
-  put('editor:list', () => candidateEditorPaths().filter((editor) => existsSync(editor.path)));
+  put('editor:list', () => listEditorsResult());
   put('editor:open-path', async (payload) => {
-    const p = (payload ?? {}) as { path?: unknown; editorId?: unknown };
+    const p = (payload ?? {}) as { path?: unknown; line?: unknown; column?: unknown; workspaceRoot?: unknown; editorId?: unknown };
     const target = requireString(p.path, 'path');
-    const editors = candidateEditorPaths().filter((editor) => existsSync(editor.path));
-    const chosen =
-      typeof p.editorId === 'string' ? editors.find((editor) => editor.id === p.editorId) : editors[0];
-    if (!chosen) return { opened: false, reason: 'no supported editor is installed', fallback: await shell.openPath(target) };
-    return { opened: true, editor: chosen.id, fallback: await shell.openPath(target) };
+    return openEditorInApp({
+      target,
+      line: typeof p.line === 'number' ? p.line : undefined,
+      column: typeof p.column === 'number' ? p.column : undefined,
+      workspaceRoot: typeof p.workspaceRoot === 'string' && p.workspaceRoot ? p.workspaceRoot : undefined,
+      editorId: typeof p.editorId === 'string' ? p.editorId : undefined
+    });
   });
 
   // ---- desktop primitives ------------------------------------------------
@@ -526,6 +529,131 @@ function requireRecord(value: unknown): Record<string, unknown> {
     throw new Error('expected a plain object payload');
   }
   return value as Record<string, unknown>;
+}
+
+// ===========================================================================
+// B0-R4 ISSUES-08: editors + file-open chain.
+//
+// Owner ruling: opening a file goes through the SYSTEM default, and a third
+// party IDE must never be the DEFAULT opener. The picker MENU itself is vendored
+// renderer UI (I-6, read-only), but its data comes from this main process:
+//   - `editor:list` returns `{ editors: [...rows, systemRow], defaultEditorId }`
+//     (vendor reads `result.editors[].available` + `result.defaultEditorId`);
+//   - `defaultEditorId` is pinned to 'system' — the vendor persists that as the
+//     preferred opener, so file opens resolve to `shell.openPath` (system
+//     default) unless the user explicitly picks an IDE;
+//   - `editor:open-path` opens EXACTLY ONE handler (the rebuilt version used to
+//     launch the editor AND always run `shell.openPath` too — every open fired
+//     twice). On an editor-launch failure it falls back to the system default
+//     (owner intent: the file opens, via the system, not a chooser).
+// ===========================================================================
+
+interface EditorRow {
+  id: string;
+  label: string;
+  kind: 'editor' | 'viewer';
+  supportsLine: boolean;
+  available: boolean;
+}
+
+const SYSTEM_EDITOR_ROW: EditorRow = {
+  id: 'system',
+  label: 'System default',
+  kind: 'viewer',
+  supportsLine: false,
+  available: true
+};
+
+/** Vendor-facing editor directory; 'system' is always last and always default. */
+function listEditorsResult(): { editors: EditorRow[]; defaultEditorId: string } {
+  const editors = candidateEditorPaths().map((editor) => ({
+    id: editor.id,
+    label: editor.label,
+    kind: 'editor' as const,
+    supportsLine: true,
+    available: existsSync(editor.path)
+  }));
+  return { editors: [...editors, SYSTEM_EDITOR_ROW], defaultEditorId: SYSTEM_EDITOR_ROW.id };
+}
+
+function editorLineArgs(editorId: string, target: string, line?: number, column?: number): string[] {
+  const safeLine = typeof line === 'number' && Number.isFinite(line) && line > 0 ? Math.floor(line) : undefined;
+  const safeColumn = typeof column === 'number' && Number.isFinite(column) && column > 0 ? Math.floor(column) : undefined;
+  if (!safeLine) return [target];
+  const locator = `${target}:${safeLine}${safeColumn ? `:${safeColumn}` : ''}`;
+  if (editorId === 'notepadpp') return ['-n', String(safeLine), target];
+  // vscode/cursor: -g file:line:column
+  return ['-g', locator];
+}
+
+function execFileOnce(command: string, args: string[], timeoutMs = 10_000): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    execFile(command, args, { timeout: timeoutMs, windowsHide: true }, (error) => {
+      if (error) reject(error);
+      else resolvePromise();
+    });
+  });
+}
+
+async function openEditorInApp(payload: {
+  target: string;
+  line?: number;
+  column?: number;
+  workspaceRoot?: string;
+  editorId?: string;
+}): Promise<{ ok: boolean; path?: string; editorId?: string; message?: string }> {
+  const candidates = candidateEditorPaths();
+  const requested = payload.editorId?.trim();
+  // Workspace-relative chat references resolve against the caller's workspace
+  // root; absolute paths pass through (same semantics as the artifact).
+  const target =
+    payload.workspaceRoot && !isAbsolute(payload.target)
+      ? resolve(payload.workspaceRoot, payload.target)
+      : payload.target;
+  const chosen = requested && requested !== SYSTEM_EDITOR_ROW.id
+    ? candidates.find((editor) => editor.id === requested)
+    : undefined;
+  if (!chosen) {
+    // 'system' (the default), an unknown id, or an explicitly absent IDE:
+    // straight to the system default opener.
+    const failure = await shell.openPath(target);
+    if (failure) return { ok: false, message: failure };
+    return { ok: true, path: target, editorId: SYSTEM_EDITOR_ROW.id };
+  }
+  if (!existsSync(chosen.path)) {
+    ctxLog(`editor:open-path: requested editor ${chosen.id} is not installed; falling back to system default`);
+    const failure = await shell.openPath(target);
+    if (failure) return { ok: false, message: failure };
+    return { ok: true, path: target, editorId: SYSTEM_EDITOR_ROW.id };
+  }
+  try {
+    await execFileOnce(chosen.path, editorLineArgs(chosen.id, target, payload.line, payload.column));
+    return { ok: true, path: target, editorId: chosen.id };
+  } catch (error) {
+    ctxLog(
+      `editor:open-path: launching ${chosen.id} failed ` +
+      `(${error instanceof Error ? error.message : String(error)}); falling back to system default`
+    );
+    const failure = await shell.openPath(target);
+    if (failure) return { ok: false, message: failure };
+    return { ok: true, path: target, editorId: SYSTEM_EDITOR_ROW.id };
+  }
+}
+
+/** Module-level log sink injected from index.ts via registerShellLog(). */
+let shellLog: ((message: string) => void) | null = null;
+
+/** Wire the main log sink so editor fallbacks are named, not silent. */
+export function registerShellLog(log: (message: string) => void): void {
+  shellLog = log;
+}
+
+function ctxLog(message: string): void {
+  try {
+    shellLog?.(message);
+  } catch {
+    /* logging must never break an open */
+  }
 }
 
 interface ModelGroup {

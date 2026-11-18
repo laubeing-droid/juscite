@@ -8,17 +8,73 @@
  * "请先连接运行时" forever. Every default below is reversed from the artifact's
  * `defaultJusciteRuntimeSettings` and its sub-defaults.
  *
- * NOTE: this module never stores credentials in plaintext. `apiKey` and
- * `runtimeToken` are part of the renderer-facing shape but are kept EMPTY here;
- * real secrets live in secure-store.ts (safeStorage).
+ * B0-R3 KEYCHAIN DEBT REPAID (ISSUES 0.2.0 plaintext key at rest): `apiKey`
+ * fields ARE part of the renderer-facing shape and are decrypted into memory on
+ * boot (`prepareSecrets()`), but `persist()` writes them as
+ * `enc:<base64(safeStorage.encryptString(...))>` — the FILE never carries a
+ * plaintext key. A first boot over a legacy plaintext file migrates it once,
+ * in place, without asking the user to re-enter the key. When `safeStorage`
+ * is unavailable the module falls back to plaintext AT REST with a NAMED log
+ * line (never a silent break), and `JUSCITE_KEYCHAIN_OFF=1` forces that branch
+ * so probes can exercise it.
  */
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 export const SETTINGS_FILE_NAME = 'juscite-settings.json';
 export const LEGACY_SETTINGS_FILE_NAME = 'deepseek-gui-settings.json';
+
+/** At-rest format for credential fields: `enc:` + base64(safeStorage blob). */
+export const ENC_PREFIX = 'enc:';
+/** Probe seam: force the plaintext-at-rest fallback branch (named, never silent). */
+export const KEYCHAIN_OFF_ENV = 'JUSCITE_KEYCHAIN_OFF';
+
+/** One credential field, addressed in place on a settings document. */
+export interface SecretFieldRef {
+  /** Dotted path, for named logs only (never the value). */
+  readonly name: string;
+  read(): string;
+  write(value: string): void;
+}
+
+/** Every `apiKey` field the shell persists, on the given document. */
+export function secretFieldsOf(doc: ShellSettings): SecretFieldRef[] {
+  const fields: SecretFieldRef[] = [];
+  const at = (obj: unknown, key: string): { get(): unknown; set(v: unknown): void } | null => {
+    if (!obj || typeof obj !== 'object') return null;
+    const rec = obj as Record<string, unknown>;
+    return { get: () => rec[key], set: (v: unknown) => { rec[key] = v; } };
+  };
+  const push = (name: string, obj: unknown, key: string): void => {
+    const slot = at(obj, key);
+    if (!slot) return;
+    fields.push({
+      name,
+      read: () => (typeof slot.get() === 'string' ? (slot.get() as string) : ''),
+      write: (v: string) => slot.set(v)
+    });
+  };
+  push('agents.juscite.apiKey', doc.agents?.juscite, 'apiKey');
+  push('provider.apiKey', doc.provider, 'apiKey');
+  const providers = (doc.provider as { providers?: unknown } | undefined)?.providers;
+  if (Array.isArray(providers)) {
+    providers.forEach((row, index) => push(`provider.providers[${index}].apiKey`, row, 'apiKey'));
+  }
+  const inline = (doc.write as { inlineCompletion?: unknown } | undefined)?.inlineCompletion;
+  push('write.inlineCompletion.apiKey', inline, 'apiKey');
+  return fields;
+}
+
+function isKeychainUsable(): boolean {
+  if (process.env[KEYCHAIN_OFF_ENV] === '1') return false;
+  try {
+    return safeStorage.isEncryptionAvailable();
+  } catch {
+    return false;
+  }
+}
 
 export const DEFAULT_RUNTIME_DATA_DIR = '~/.juscite/juscite';
 const LEGACY_COREAGENT_DATA_DIR = '~/.deepseekgui/coreagent';
@@ -292,10 +348,74 @@ export function upgradeLegacyPort(value: unknown): number {
 export class SettingsStore {
   readonly path: string;
   private value: ShellSettings;
+  private readonly onLog: (message: string) => void;
+  private fallbackLogged = false;
 
-  constructor(userDataPath: string = app.getPath('userData')) {
+  constructor(userDataPath: string = app.getPath('userData'), onLog: (message: string) => void = () => {}) {
     this.path = join(userDataPath, SETTINGS_FILE_NAME);
+    this.onLog = onLog;
     this.value = this.load();
+  }
+
+  /**
+   * B0-R3 boot step (called once from bootstrap BEFORE any IPC is bound):
+   *  - decrypt every `enc:` field into memory (renderer face unchanged), and
+   *  - when the file still holds a legacy plaintext key AND the OS keyring is
+   *    usable, rewrite the file encrypted in place (migration, one pass, no
+   *    user interaction).
+   * Keyring unavailable => plaintext stays plaintext at rest, with a named log
+   * line; an `enc:` field that cannot be decrypted decrypts to '' (named, the
+   * shell keeps booting - fail-closed, never a crash, never a silent `enc:` leak).
+   */
+  prepareSecrets(): void {
+    const usable = isKeychainUsable();
+    if (!usable) {
+      this.logNamed(
+        `keychain: safeStorage unavailable${process.env[KEYCHAIN_OFF_ENV] === '1' ? ` (${KEYCHAIN_OFF_ENV}=1)` : ''}; ` +
+        'apiKey falls back to PLAINTEXT at rest (named fallback, not silent)'
+      );
+    }
+    let migrated = 0;
+    let decrypted = 0;
+    for (const field of secretFieldsOf(this.value)) {
+      const value = field.read();
+      if (!value) continue;
+      if (value.startsWith(ENC_PREFIX)) {
+        if (!usable) {
+          field.write('');
+          this.logNamed(`keychain: ${field.name} is encrypted but the OS keyring is unavailable; field cleared (fail-closed)`);
+          continue;
+        }
+        try {
+          field.write(safeStorage.decryptString(Buffer.from(value.slice(ENC_PREFIX.length), 'base64')));
+          decrypted += 1;
+        } catch (error) {
+          field.write('');
+          this.logNamed(
+            `keychain: decrypt FAILED for ${field.name}; field cleared ` +
+            `(${error instanceof Error ? error.message : String(error)})`
+          );
+        }
+      } else if (usable) {
+        migrated += 1;
+      } else {
+        this.logNamed(`keychain: ${field.name} stays plaintext at rest (fallback active)`);
+      }
+    }
+    if (migrated > 0) {
+      this.persist();
+      this.logNamed(`keychain: migrated ${migrated} plaintext apiKey field(s) to safeStorage at rest (${SETTINGS_FILE_NAME})`);
+    }
+    if (decrypted > 0) {
+      this.logNamed(`keychain: decrypted ${decrypted} apiKey field(s) into memory for the renderer face`);
+    }
+  }
+
+  private logNamed(message: string): void {
+    this.onLog(message);
+    if (!this.fallbackLogged) {
+      this.fallbackLogged = true;
+    }
   }
 
   private load(): ShellSettings {
@@ -382,8 +502,22 @@ export class SettingsStore {
 
   private persist(): void {
     mkdirSync(dirname(this.path), { recursive: true });
+    // B0-R3: serialize a CLONE with credential fields encrypted; `this.value`
+    // keeps plaintext so the renderer/IPC face is byte-for-byte unchanged.
+    const doc = JSON.parse(JSON.stringify(this.value)) as ShellSettings;
+    const usable = isKeychainUsable();
+    for (const field of secretFieldsOf(doc)) {
+      const value = field.read();
+      if (!value || value.startsWith(ENC_PREFIX)) continue;
+      if (usable) {
+        field.write(ENC_PREFIX + safeStorage.encryptString(value).toString('base64'));
+      } else if (!this.fallbackLogged) {
+        this.fallbackLogged = true;
+        this.onLog(`keychain: wrote ${field.name} as plaintext (safeStorage unavailable; named fallback)`);
+      }
+    }
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.value, null, 2), 'utf8');
+    writeFileSync(tmp, JSON.stringify(doc, null, 2), 'utf8');
     renameSync(tmp, this.path);
   }
 }

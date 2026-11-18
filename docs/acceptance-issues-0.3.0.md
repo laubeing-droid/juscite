@@ -15,7 +15,7 @@
 - **环境**：0.3.0 终版装机（D:\JusciteVision030，zip 解压口径）
 - **现象**：材料脱敏页顶部红色横幅「环境安装失败：安装 Python 依赖失败：已依次尝试 pypi.tuna.tsinghua.edu.cn、mirrors.aliyun.com 均未成功。请检查网络后重试，或设置 JUSCITE_PIP_INDEX_URL 指定可用的镜像源。」+ 重试按钮；脱敏功能不可用。
 - **影响**：材料脱敏（标准/Agent 增强）整页不可用。
-- **状态**：根因定位完成（2026-11-17）：pip 链在壳 asar（读 JUSCITE_PIP_INDEX_URL），runtime 不可达 → 线 B0-R6 修复（壳逆向期）；台账保持开放
+- **状态**：✅ 已修（2026-11-18 B0-R6，重建栈待重打后业主复验）：根因=0.2.0 壳 asar 的 pip 链对**全量 requirements（含 ~700MB paddlepaddle）一次 all-or-nothing 安装**+镜像硬编码两源——任一镜像慢/断则整页死。重建栈中该链在 runtime（壳 vendor 仅渲染 runtime 返回的 reason/fix 文案，非 vendor-blocked）。修复四层：①**core/heavy 拆分**——paddlepaddle/paddleocr 拆为 best-effort 第二阶段（自有 marker `requirements-heavy`，失败具名落日志、不阻塞页面可用，OCR 走 worker 本地文本兜底）；②**离线兜底**——core 集预置 wheel（`packaging/pip-wheels/` 49 个 wheel 已入库待重打进产品资源 `pip-wheels/`，实测全量 core 离线 --no-index 装机成功），wheel 位解析 `JUSCITE_PIP_WHEEL_DIR`→webRoot/pip-wheels；③**镜像策略**——`JUSCITE_PIP_INDEX_URL` 覆盖居首（trusted-host）→用户自有 pip 配置→tuna/aliyun/pypi 逐个**先探测可达性再尝试**；④**诚实失败**——失败文案对齐 0.2.0 横幅语义（已依次尝试 X 均未成功+JUSCITE_PIP_INDEX_URL 提示）。落点 `runtime/src/server/data-compliance.ts`；探针 probe-b0r6-pip-chain **18 checks**（离线收敛/在线链/诚实失败/重型拆分/候选序单元）全绿。台账保持开放（待重打装机复验后关账）
 
 ## ISSUES-02 图标不是我方的（OpenAI/ChatGPT 标志），要求换我方黑白图标
 
@@ -67,7 +67,7 @@
 - **现象**：每次启动 App 都出现「等待…智能体连接」「等待智能体反应」等待态（壳 runtime-ensure 拉内核 5-7s 期间 UI 停在连接态）。**业主要求**：真实客户场景这样非常影响体验——要么优化启动速度，要么想办法在 **0.1 秒之内**解决（让用户感知不到等待）。
 - **定位线索**：启动链 = 壳 spawn 内核进程（node 起进程 + SQLite 开库 + 路由挂载 ≈ 5-7s，日志"ensure was slow 5867-7538ms"）；identity 窗口修复只压了首请求延迟，进程冷启动时长未动。候选方向：常驻内核进程（启动即附着）/ 壳 UI 乐观渲染（先出界面后补数据）/ 内核预启动。**壳侧 UI 行为不可改红线，方案落点需盘点。**
 - **影响**：首印象/体验（业主点名的客户体验项）。
-- **状态**：✅ 回合面已修（A1）；启动等待态=runtime+壳两侧联合优化转线 B0-R4；台账保持开放
+- **状态**：✅ 已修（2026-11-18 B0-R4，重建栈待重打后业主复验）：等待文案（「正在启动智能体」「连接中」族）在壳 vendor 渲染层（I-6 只读），主进程侧做到**结构性不可渲染**——①runtime 启动提前到 module-init（早于 whenReady，spawn 与 Electron ready 序列重叠）；②**窗口框先出、渲染后挂**：窗口以背景色立即出现（实测 spawn→窗框 ~325ms），vendored renderer 推迟到 runtime healthy 后才 loadFile——vendor 的连接等待态在启动链路上**再无渲染时机**（0.1s 口径按构造达成），且 CD-4 闩死态（首探失败即永久禁用 composer）保持不可能触发；③数据面自检改为 fire-and-forget 不阻塞窗口。量化（probe-b0r4-startup-editor，dev 壳真壳 spawn）：窗框 325ms / composer 可编辑 1922ms（runtime 冷启动 881-3773ms 区间，模块初始化提前拉起节省 ~100ms）。落点 `shell-source/src/main/index.ts`；探针 **11 checks** 全绿。台账保持开放（待重打装机复验后关账）
 
 ## ISSUES-08 打开文件弹出「打开文件使用」选择器（Antigravity/System default），应直接走系统默认
 
@@ -75,4 +75,4 @@
 - **现象**：会话里打开文件时弹出「打开文件使用」应用选择器：**Antigravity**（标「行号」+勾选默认）与 **System default** 两项——Antigravity 是业主机器上装的第三方 IDE 被枚举成了默认打开方式。**业主要求**：打开文件直接用资源管理器/系统默认（或命令行），不要这个选择器、更不要默认给到第三方 IDE。
 - **定位线索**：疑壳/内核的文件打开链路用了枚举候选应用的实现（npm open 类或自实现 chooser），默认项落在了注册的 IDE 上；应改为 shell.openPath/系统默认直开。
 - **影响**：打开文件行为不可预期（业主点名）。
-- **状态**：新报（诊断暂停，等业主批量报完统一处置）
+- **状态**：✅ 已修（2026-11-18 B0-R4，重建栈待重打后业主复验）：取证定性——该「选择器」= **vendor 渲染层自绘的编辑器选择菜单**（`editorPickerMenuTitle="打开文件使用"`，「行号」=editorLineBadge，非 Windows 系统对话框）；菜单本体是 vendor UI（I-6 只读，不完全消除=具名非阻塞），但其**数据源与默认归属在壳主进程**，已改：①`editor:list` 按 vendor 消费契约重写为 `{editors[{id,label,kind,supportsLine,available}], defaultEditorId}`（重建版此前返回裸数组→vendor 解析失败静默为空）；②**`defaultEditorId` 钉死 `'system'`**——vendor 会把 defaultEditorId 持久化为默认打开方式，故打开文件默认走 `shell.openPath` 系统默认直开，第三方 IDE 永不默认（用户主动选才用）；③**双开缺陷修复**——重建版 `editor:open-path` 选定编辑器后仍无条件再跑一次 `shell.openPath`（每次打开开两遍），已改为单一执行器：system→openPath、编辑器→execFile（vscode/cursor 带 `-g file:line:col`、notepad++ 带 `-n`）、编辑器启动失败→具名回退系统直开。落点 `shell-source/src/main/ipc.ts`；探针 probe-b0r4-startup-editor **11 checks**（契约/system 默认/回退/vendor 菜单实测勾选行=System default）全绿。台账保持开放（待重打装机复验后关账；菜单本体消除需 vendor 改造，另行裁定）

@@ -757,3 +757,30 @@
 **里程碑**：**B0-R1 壳逆向行为等价验收整体 DoD 达成**——①工程能 build（dev 壳真回合 E2E 通）②契约对表 262 行逐条对上（本批）③八项视觉全过（装机+dev 双形态在档）④既有探针绿（28+66+全套）。线 B 剩余 R3/R4/R6 均为改进项非等价验收项；R5 按双轮口径销账标注随下批。
 
 **关联留档**：.tmp-bughunt/r1b-coverage.md（262 行逐行表）、commit 本条、ROADMAP 线 B 注记。
+
+---
+
+## 2026-11-18 [项目] B0-R3 钥匙串还债 + B0-R4 体验两修 + B0-R6 脱敏依赖链——线 B 改进项三件全清（仅剩 R5 随重打批）
+
+**范围**：线 B 收尾批三件（R3 安全倒债 / R4 ISSUES-07+08 / R6 ISSUES-01）；打包账（壳源重建产物重打）留调度收口批统一执行，本批只判定形态。vendor 零改动（I-6 合规）；业主仓零接触（探针合成材料 + temp profile）。
+
+**R3 钥匙串**（`shell-source/src/main/settings.ts`）：0.2.0 明文存 Key 倒债还清——四处 apiKey 字段（`agents.juscite` / `provider` / `provider.providers[]` / `write.inlineCompletion`）持久化路径全量 `enc:` + safeStorage 密文（Windows=DPAPI），`persist()` 写加密克隆、内存保明文 → renderer/IPC 面逐字节不变；`prepareSecrets()` 在 bootstrap（IPC 绑定前）解密回内存 + 存量明文一次性迁移改写（不丢 key 不重填）；safeStorage 不可用→明文回退+具名日志（`JUSCITE_KEYCHAIN_OFF=1` 强制该分支供机检）；`JUSCITE_USER_DATA_DIR` 探针缝（合成 profile 零接触业主装机 profile）。**语义注记（实测取证）**：Electron safeStorage（Chromium os_crypt）AES 密钥落 `userData/Local State`（DPAPI 包裹、惰性刷盘 ~10s）——密文落盘后数秒内进程被强杀的极端场景密钥随进程丢失→下次启动具名解密失败→字段清空（fail-closed，用户重填），不静默坏。probe-b0r3-keychain **16 checks**（真壳 spawn×3：字节级非明文/enc 计数/解密回读/set 重加密/二次启动 round-trip/迁移与回退具名日志/os_crypt 密钥载体在位）全绿。
+
+**R4 体验两修**（`shell-source/src/main/{ipc.ts,index.ts}`）：
+- **ISSUES-08**：取证定性=「打开文件使用」选择器是 **vendor 自绘编辑器菜单**（`editorPickerMenuTitle`，「行号」=editorLineBadge，非系统对话框；菜单本体消除需 vendor 改造，具名非阻塞）。主进程侧：①`editor:list` 按 vendor 消费契约重写（重建版返回裸数组→vendor `result.editors.filter` 抛错静默为空）②**`defaultEditorId` 钉死 `'system'`**——vendor 把 defaultEditorId 持久化为默认打开方式→打开文件默认 `shell.openPath` 系统直开，第三方 IDE 永不默认 ③**双开缺陷修复**（选定编辑器后仍无条件 openPath=每次开两遍）→单一执行器（vscode/cursor `-g file:line:col`、notepad++ `-n`、启动失败具名回退系统直开）。
+- **ISSUES-07**：vendor 等待文案族（「正在启动智能体」「连接中」）在渲染层（I-6 只读）→主进程侧做到**结构性不可渲染**：runtime 启动提前到 module-init（早于 whenReady）+ **窗框先出渲染后挂**（窗口立即以背景色出现，vendored renderer 推迟到 runtime healthy 后 loadFile——等待态在启动链路无渲染时机，CD-4 首探闩死保持不可能触发）+ 数据面自检 fire-and-forget。量化（dev 壳真壳）：窗框 **325ms**、composer 可编辑 **1922ms**（runtime 冷启动 881–3773ms 波动；module-init 提前拉起节省 ~100ms）。
+- probe-b0r4-startup-editor **11 checks** 全绿（含 vendor 菜单实测：展开后默认勾选行=System default）。
+
+**R6 脱敏依赖链**（`runtime/src/server/data-compliance.ts` + `packaging/pip-wheels/` 预置）：链落点勘误=重建栈 runtime `/data-compliance/*` 后端（壳 vendor 仅渲染 runtime 返回的 reason/fix 文案，**非 vendor-blocked**）。根因=0.2.0 壳 asar 对全量 requirements（含 ~700MB paddlepaddle）单次 all-or-nothing 安装+镜像硬编码。修复：①**core/heavy 拆分**——paddlepaddle/paddleocr 第二阶段 best-effort（自有 marker + `JUSCITE_PIP_HEAVY_BUDGET_MS` 预算，失败具名落 `data-compliance-env.log` 不阻塞页面可用，OCR 走 worker 本地文本兜底）②**离线兜底**——core 集 49 wheel / 121MB 预置 `packaging/pip-wheels/`（实测全量 core 断网 `--no-index --find-links` 装机成功：Flask/python-docx/legacy-doc/pypdf/Werkzeug/openai/pandas/openpyxl/xlrd/odfpy/python-pptx/PyMuPDF/Pillow/pytesseract/gunicorn 及依赖树），wheel 位解析 `JUSCITE_PIP_WHEEL_DIR`→webRoot/pip-wheels（重打批随产品资源带入 app.asar.unpacked 同位）③**镜像策略**——`JUSCITE_PIP_INDEX_URL` 覆盖居首（trusted-host）→用户自有 pip 配置（PIP_INDEX_URL/PIP_CONFIG_FILE 检测）→tuna/aliyun/pypi 逐个**可达性探测后再尝试**④失败文案对齐 0.2.0 横幅语义（已依次尝试/均未成功/JUSCITE_PIP_INDEX_URL）。红线遵守：只装产品自需依赖，业主 anonymizer 仓零接触。probe-b0r6-pip-chain **18 checks** 绿。
+
+**门禁**：双 tsc（runtime 发射编译 + shell-source `--noEmit`，均 exit 0）+ 新增三探针 45 checks 全绿 + 回归零回归（probe-r1b-contract-full **65** / probe-d1-contract-table **4** / probe-host-route-table **28** / probe-b2-a4-threadops **66**，exit 全 0）+ dev 壳八项 VIS（`VIS_APP_EXE/.electron-dist VIS_APP_CWD=shell-source`，prefill 先行）。runtime dist 同步进 `shell-source/juscite/dist`（dev 栈一致性）。**打包账**：壳源重建产物（out/main 变更）需重打 asar——留调度收口批；R6 wheel 预置随重打进产品资源。
+
+**台账**：acceptance-issues ISSUES-01/07/08 三条转「✅ 已修（待重打装机复验）」；ROADMAP 线 B 改 R3/R4/R6 ✅（仅剩 R5 随重打批）。探针 manifest/defect-probe-map 归 gate 链重生成，本批不手改。
+
+---
+
+## 2026-11-18 [项目] B0-R 收尾批收口——线 B 全清（R3 钥匙串/R4 体验两修/R6 脱敏链）+ R5 销账 + gate.ps1 wheels 步骤
+
+**收口**：gate.ps1 完整链+新 `wheels` 步骤（R6 离线 wheel 组 50 件/121MB 组装进产品 `out/renderer/pip-wheels/`，此后每轮重打自动 /MIR 在位）重出三产物（exe `9db046a7…`/zip `b47e54dc…`/asar `5d57f6bb…`，§14 重锚；基线 179 项不变——wheels 不入哈希基线，守卫=wheels 步骤+probe-b0r6 断网收敛实测，不为加守卫改守卫枚举）。b9c 113 全绿；装机刷新（12,583 文件）+装机视觉两轮对账第 2 轮 **8/8**（第 1 轮 V8 `wait.fail`=提示词跑题膨胀模型偶发族，复测即过）。**装机首启即触发 R3 存量迁移：业主 profile 明文 Key 自动转加密态（产品正常行为，KEY 不丢、UI 无感）——已如实披露。** R5 销账：静默装机累计多轮成功（本轮再+1），双机项随 B11。
+
+**线 B 全清**：R1a①（行为等价三条件）✅ / R1b（对表 262 全覆盖）✅ / R2 换装 ✅ / R3 ✅ / R4 ✅ / R5 销账 ✅ / R6 ✅。vendor-blocked 两小项（选择器菜单本体消除、等待文案本身）如实挂账，需 vendor 改造另行裁定，均已有主进程侧替代缓解。
