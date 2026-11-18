@@ -835,3 +835,11 @@
 - 「打包链绿」≠「最新源码在包里」——asar 字节级关键符号计数是载荷验收最低判据。
 - 涉密字段的进程传递必须惰性化（spawn 时取）+解密前置+幂等——构造时快照在任何「先启动后解密」的架构里必然传密文。
 - 渲染层状态（localStorage/IndexedDB）是「数据」不是「缓存」——数据根迁移清单必须含它，否则老用户被误判新装。
+
+---
+
+## 2026-11-19 [项目] 业主六件批复落账 + B0-R7 前端源码接管派工 + push 恢复（二十三笔落远端）
+
+**业主批复（六件全裁）**：①vendor 改造两小项+竞态+首配判定加固=**裁定入库**（破 I-6 批准，随 legalwork 源码并入做源码级改造）②ISSUES-05=先调研，没有砍了算求 → **调研结论：不砍**（opencode 上游官方 providers 文档明载 ChatGPT/Codex 账号认证为原生能力；主仓内核 codex 登录代码在位；缺口=auth-mode='chatgpt' 路由接线，修复 1~2 天排 B7 邻近）③外部仓圈定=总包分析稿已出（建议圈 anonymizer 公开 CLI+jc MCP stdio；lccc 已圈；cases/harness 不圈；manuals/persona/patrol 永不圈——ROADMAP 圈定表）④B11 继续挂⑤push=**批准，已推**（327c9d0→65ab4a7 二十三笔；出域审计 sk-/密钥样式 0 命中+legalwork-verify gitignored 确认；GitHub 对 60MB pymupdf wheel 超推荐值警告=仅警告，LFS 优化挂 D 横切备选）⑥版本号升 **0.4.0**（并入 B0-R7 收口批落地）。
+
+**B0-R7 前端源码接管（派工）**：legalwork-0.3.34 源码（同源性核验报告 `.tmp-bughunt/legalwork-verify/source-verification-report.md`：516 文件全对账 412 逐字节同+零功能漂移；改名映射表 §3）归一化并入 shell-source 可读前端源码树 + electron-vite 构建链接管 + 三项源码级改造（菜单本体消除/首配判定加固/芯片竞态根治）+ 版本号 0.4.0。完成后 vendor-blocked 全清零、「前端源码自有」达成。
