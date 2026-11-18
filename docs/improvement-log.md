@@ -801,3 +801,17 @@
 - 重打链的载荷断言只保 runtime/dist 一条腿；「链绿」≠「全部施工面随包」——每轮收口必须以 asar 字节级标记词扫描收尾（本批 `safeStorage`/`resolveDataRoot` 双零命中即铁证），新增施工面=新增标记词。
 - 台账断言（「X 已入 asar」「首启已触发 Y」）落账前必须做一次字节级/行为级自证；未自证的断言就是待爆勘误（§14 两条跨批才被抓出）。
 - 「绿链+陈旧载荷」守卫判定靠 I6b（HEAD 新鲜度）而非肉眼看链色：链绿+b9c 红→先看红点名，I6b 绿=载荷新、链旧，重跑链即归零；I6b 红=真漏编译，补 tsc 再链。
+
+---
+
+## 2026-11-19 [项目] 壳源入包机制落地三连修（收口员字节级取证抓出的重大缺口）+ 残余一个具名断点（provider 传递链，明日修）
+
+**缺口发现**：第三期收口员字节级取证发现——R3 钥匙串/C5 数据根的壳源重建产物**从未进入安装包**（asar 内 `safeStorage`/`enc:`/`data_owner_mismatch` 全 0；§14 所记「壳 cjs 入 asar」「装机首启即迁移」两条勘误）。根因=gate.ps1 缺壳源入包机制（mirror 只镜像 runtime/dist；asar-src 的 out/main 一直是 vendored 原版）。
+
+**修复（gate.ps1 三步演进）**：①新增 `shellbuild`（shell-source 发射编译+build-preload 内联）与 `shellmain`（asar-src/out/main+preload 替换为重建产物；package.json main→./out/main/index.js、移除 type:module）两步；②首测抓获 `out/shared` 漏镜像（重建 main require 链缺 channels.js=壳进程加载即崩、v0.3 根不建、runtime 不起）——补 shared 进镜像清单；③视觉首测再抓获 **appRoot 打包态错位**（`resourcesPath/app` 应为 `resourcesPath/app.asar.unpacked`——runtime dist 实体在 unpacked；dev 形态永不暴露、vendored main 时代也不暴露，壳源接管首测才现形）——已修。
+
+**修复后铁证**：asar 内 `safeStorage`=17/`enc:`=6/`data_owner_mismatch`=3/`defaultEditorId`=2/`isInvokeChannel`=5；三产物 exe `6a659102…`/zip `d45c4a31…`/asar `e55ab080…`（§15 哈希对齐）；b9c 113 全绿；装机刷新（12,593 文件）。**R3/C5 实战全生效**：装机首启 v0.3 三层根建成（owner.json 内容实证）、业主 Key **明文→加密迁移完成**（新根 settings 明文 sk- 计数 0/enc: 计数 2/version:3；旧根明文 0）。
+
+**残余一个具名断点（明日修，影响 V5/V6 两项）**：壳源接管版装机视觉 6/8——V1-V4/V7/V8 全过（壳全链+审批追问+附件+模型切换+真回合），**V5 技能注入/V6 知识检索挂，根因=runtime `delegate=stub`（V1 note 铁证）**：重建 main 的 spawn env 只传 ELECTRON_RUN_AS_NODE，**不传 provider 三件套**（JUSCITE_BASE_URL/MODEL/API_KEY——runtime serve-entry.ts:63-65 env 契约在位）——vendored main 时代传了所以 V5/V6 过。修复=spawnOnce env 补 provider 传递（读 settings 解密后的 apiKey/baseUrl/model；KEY 不打印），需与原版 main 行为精确对照（Kun 版树可考古）。修复前装机版 V5/V6 为已知断点（相比 vendored main 时代净退步两点，如实告知业主）。
+
+**过程工法卡**：①gate.ps1 新步骤两个作用域变量（$asarSrc/$shellRoot）写漏定义=链假绿（bash 管道吃退出码掩盖失败）——gate 链必须显式捕获退出码；②「打包链绿」≠「最新源码在包里」的最终判据=asar 字节级关键符号计数；③壳源接管装机版的每一轮实战都会暴露 dev 形态永不暴露的打包路径 bug——这正是壳逆向验收的价值。

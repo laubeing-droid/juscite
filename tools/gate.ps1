@@ -36,13 +36,14 @@ $wsRoot   = Split-Path -Parent $repoRoot
 $distDir     = Join-Path $repoRoot 'packaging\out\dist'
 $appDir      = Join-Path $repoRoot 'packaging\out\app-dir'
 $asarSrcDist = Join-Path $repoRoot 'packaging\out\asar-src\juscite\dist'
+$asarSrc     = Join-Path $repoRoot 'packaging\out\asar-src'
 $repackDir   = Join-Path $repoRoot 'packaging\repack'
 $ebCli       = Join-Path $wsRoot '.tools\node_modules\electron-builder\cli.js'
 $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.2.0-x64.exe', 'Juscite-0.2.0-win-x64.zip')
 
-$order  = @('mirror', 'repack', 'wheels', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
+$order  = @('mirror', 'shellbuild', 'shellmain', 'repack', 'wheels', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
 $script:FreshSha = $null
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -91,6 +92,51 @@ function Step-Wheels {
   $rc = $LASTEXITCODE
   if ($rc -ge 8) { Write-Fail "wheels robocopy failed: exit $rc (0-7 = ok)" }
   Write-Pass "wheels ok (robocopy exit $rc, dst: $dst)"
+}
+
+function Step-ShellBuild {
+  Write-Output '=== [shellbuild] shell-source build: emitting tsc + build-preload inline (R3/C5/B0-R shell main) ==='
+  $shellRoot = Join-Path $repoRoot 'shell-source'
+  if (-not (Test-Path -LiteralPath (Join-Path $shellRoot 'package.json'))) { Write-Fail "shell-source missing: $shellRoot" }
+  Push-Location $shellRoot
+  try {
+    & node (Join-Path $shellRoot 'node_modules\typescript\bin\tsc') -p tsconfig.node.json
+    if ($LASTEXITCODE -ne 0) { Write-Fail "shell tsc failed: exit $LASTEXITCODE" }
+    & node (Join-Path $shellRoot 'scripts\build-preload.mjs')
+    if ($LASTEXITCODE -ne 0) { Write-Fail "build-preload failed: exit $LASTEXITCODE" }
+  } finally { Pop-Location }
+  Write-Pass 'shellbuild ok (out/main/*.js CJS + out/preload inlined 112+7 channels)'
+}
+
+function Step-ShellMain {
+  Write-Output '=== [shellmain] replace asar-src shell main with rebuilt sources (B0-R shell-source join-in) ==='
+  $shellRoot = Join-Path $repoRoot 'shell-source'
+  # 1) asar-src package.json: main -> rebuilt entry; drop "type":"module" (rebuilt main is CJS .js;
+  #    vendored node-side artifacts are already .cjs; renderer chunks load via Chromium, type-agnostic).
+  $pkgPath = Join-Path $asarSrc 'package.json'
+  if (-not (Test-Path -LiteralPath $pkgPath)) { Write-Fail "asar-src package.json missing: $pkgPath" }
+  $pkg = [System.IO.File]::ReadAllText($pkgPath)
+  if ($pkg -match '"main"\s*:\s*"\./out/main/index\.js"') {
+    Write-Pass 'asar-src package.json already current (main -> rebuilt entry; idempotent)'
+  } else {
+    $pkg2 = $pkg -replace '"main"\s*:\s*"[^"]*"', '"main": "./out/main/index.js"'
+    if ($pkg2 -eq $pkg) { Write-Fail 'package.json main anchor not found' }
+    $pkg3 = $pkg2 -replace '"type"\s*:\s*"module"\s*,\s*\r?\n', ''
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($pkgPath, $pkg3, $utf8)
+    Write-Pass 'asar-src package.json: main -> ./out/main/index.js; "type":"module" removed'
+  }
+  # 2) rebuilt main + preload + shared replace vendored ones in asar-src (mirror = exact copy)
+  #    shared/channels.js is required by BOTH main and preload compile output - missing it kills the shell at module load.
+  foreach ($pair in @(@('out\main', 'main'), @('out\preload', 'preload'), @('out\shared', 'shared'))) {
+    $src = Join-Path $shellRoot $pair[0]
+    $dst = Join-Path $asarSrc ("out\" + $pair[1])
+    if (-not (Test-Path -LiteralPath $src)) { Write-Fail "shell build output missing: $src" }
+    & robocopy.exe $src $dst /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
+    $rc = $LASTEXITCODE
+    if ($rc -ge 8) { Write-Fail ("shellmain robocopy failed for " + $pair[0] + ": exit $rc") }
+  }
+  Write-Pass 'shellmain ok (asar-src out/main + out/preload = rebuilt sources; dev-hot-entry.cjs unreferenced)'
 }
 
 function Step-Eb {
@@ -176,8 +222,10 @@ function Step-Contract {
 
 foreach ($step in $selected) {
   switch ($step) {
-    'mirror'   { Step-Mirror }
-    'repack'   { Step-Repack }
+    'mirror'      { Step-Mirror }
+    'shellbuild'  { Step-ShellBuild }
+    'shellmain'   { Step-ShellMain }
+    'repack'      { Step-Repack }
     'wheels'   { Step-Wheels }
     'eb'       { Step-Eb }
     'zip'      { Step-Zip }

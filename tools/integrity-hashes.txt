@@ -69,7 +69,6 @@
 4e73fad50ec7cea030097d7b7d4fa4b57f39d29abb7b922aed301a4228f77dc5  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/error-interceptor.js
 4eac1b4f4442e78533cfc1fa9d3a2cf080c50711da45461f7b93df9ac9a58de5  resources/app.asar.unpacked/juscite/dist/tools/knowledge-tool-output.js
 4f5e9d9f8e31e5e6003a6443e32a0a6ec6ab1ce5ece4d65e3909417e4e952da6  resources/app.asar.unpacked/juscite/dist/tools/mcp-server.js
-507aa75a27357636e2c0a19b9bccdca01317c8ecbab665038012e73dc268050c  resources/app.asar
 529280ea6176d59411c52a0270c524d735b147f9124c6752d2e0035486af6bba  resources/app.asar.unpacked/juscite/dist/delegation/delegation-runtime.js
 53430dccc8b74e8d7741ad7c746f0aa3e0971d437ebaee4c0a267c07d887a95a  resources/app.asar.unpacked/juscite/dist/server/host-call-gate.js
 53be801bc15e23f6ebb90c6675ad1803a6488f19b0b36c11f309e9899e74e75f  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/client/utils.gen.d.ts
@@ -176,6 +175,7 @@ da374e2c3c13054ea57cf2d7a7324507253727fa1f6ca9a90456e5e04758aac4  resources/app.
 dc9f52cef55f86026697704c8fcaa99aa45edebead06990967b5d35ff9f293f2  resources/app.asar.unpacked/juscite/dist/attachments/attachment-ocr.js
 ddd7f210d744d311ce9c3eb18b959dc35f03306e4cb579ac296e6d0273dc4cd7  resources/app.asar.unpacked/juscite/dist/mcp/pkulaw-fallback-auth.js
 e314b65cca6694b0a7817fe4b29c13ff9a055545dc9d3faaaf9fbbf2c6470bbe  resources/app.asar.unpacked/juscite/dist/knowledge/pyramid-router.js
+e55ab0804652c68962b6276210e8d47397c38163faf0fa160e4fe2299b9f834f  resources/app.asar
 e6472daf9077817e86079cecaeaf5abd44a3a0e9d4d9ccabba9e2712b0686807  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/client.js
 ebd33101d4ff340964e16c128d5fc8efe3d82d90c91dde959bb1e9f8a93bdd5d  resources/app.asar.unpacked/juscite/dist/server/skills.js
 ebecace662aaffcd20a58288732234a4de54cbafc59bb53314045413198ae467  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/client.d.ts
