@@ -27,8 +27,8 @@ $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 # -> asar-src mirror -> app.asar repack -> exe rcedit icon -> electron-builder
 # --prepackaged NSIS + zip(7z app-dir 顶层扁平)。Fresh readings。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = 'e1aa476bddf3adabdb6fa39bfba7140a3b3ae1b94cd599cc7f5fb0583f70fa83' },
-  @{ Path = 'Juscite-0.2.0-win-x64.zip'; Sha256 = 'd6ae557e01278fe734679b53671d87d0042c0a69650bcffc9773fa3090501477' }
+  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '6a659102029c22f3f9f703bfecfb792e29f120d6f368da1f3b1acdfdb1fd2d9f' },
+  @{ Path = 'Juscite-0.2.0-win-x64.zip'; Sha256 = 'd45c4a3106542fee6b765462cfdf2dca19a927c7c108e8bcae7433319386849a' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }

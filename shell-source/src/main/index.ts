@@ -120,7 +120,10 @@ const files = new WorkspaceFiles(
   (payload) => broadcast('file:workspace-changed', payload)
 );
 
-const appRoot = app.isPackaged ? join(process.resourcesPath, 'app') : join(__dirname, '..', '..');
+// B0-R3+ (2026-11-19): packaged runtime dist lives in app.asar.unpacked (native-adjacent),
+// NOT inside the asar - the 0.2.0 vendored main resolved this correctly; the rewritten
+// main must too (first packaged-boot exposure of this path).
+const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
 const runtime = new RuntimeSupervisor({
   appRoot,
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
