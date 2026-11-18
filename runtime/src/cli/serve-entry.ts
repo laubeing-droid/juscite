@@ -124,6 +124,16 @@ function main(): void {
   const lawMirrorRoot = process.env.JUSCITE_LAW_MIRROR_ROOT;
   if (lawMirrorRoot && lawMirrorRoot.trim()) config.lawMirrorRoot = lawMirrorRoot.trim();
 
+  // C3 续批：M06/M07 anonymizer 仓根 + M14 juris-calculus 仓根 + Python 启动器
+  // ——同款「env 只在 serve-entry 聚合为 config 初值」。缺省 = 面不可用
+  // （fail-closed，模块照常启动）。
+  const anonymizerRoot = process.env.JUSCITE_ANONYMIZER_ROOT;
+  if (anonymizerRoot && anonymizerRoot.trim()) config.anonymizerRoot = anonymizerRoot.trim();
+  const jcRoot = process.env.JUSCITE_JC_ROOT;
+  if (jcRoot && jcRoot.trim()) config.jcRoot = jcRoot.trim();
+  const pythonLauncher = process.env.JUSCITE_PYTHON_LAUNCHER;
+  if (pythonLauncher && pythonLauncher.trim()) config.pythonLauncher = pythonLauncher.trim();
+
   // Single-writer assumption (FIX-04 / BH-04): the shell is expected to spawn
   // exactly one runtime per dataDir, so openStore deliberately takes NO
   // single-instance lock here. The abnormal dual-active topology (watchdog

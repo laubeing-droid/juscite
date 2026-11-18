@@ -28,6 +28,11 @@ import { AUDIT_MODULE_NAME, mountAuditLedgerModule } from '../modules/audit-ledg
 import { LAW_MODULE_NAME, mountLawLibraryModule } from '../modules/law-library.js';
 import { TASKS_MODULE_NAME, mountTasksBoardModule } from '../modules/tasks-board.js';
 import { ONBOARDING_MODULE_NAME, mountOnboardingChecklistModule } from '../modules/onboarding-checklist.js';
+import { SCHEDULE_MODULE_NAME, mountScheduleBoardModule } from '../modules/schedule-board.js';
+import { REDACTION_MODULE_NAME, mountRedactionAnonymizerModule } from '../modules/redaction-anonymizer.js';
+import { PRIVACY_MODULE_NAME, mountPrivacyVaultModule } from '../modules/privacy-vault.js';
+import { JC_MODULE_NAME, mountMcpJcModule } from '../modules/mcp-jc.js';
+import { defaultPythonLauncher } from './python-subprocess.js';
 import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
@@ -94,6 +99,13 @@ export interface ServerConfig {
   /** C3 (ROADMAP 线C): lccc 镜像根（M08 法规库唯一镜像入口；serve-entry 从
    * JUSCITE_LAW_MIRROR_ROOT 聚合）。缺省 = 模块起但面 fail-closed unavailable。 */
   lawMirrorRoot?: string;
+  /** C3 续批：自有仓公开面根（M06/M07 anonymizer 仓根、M14 juris-calculus
+   * 仓根；serve-entry 分别从 JUSCITE_ANONYMIZER_ROOT / JUSCITE_JC_ROOT 聚合）。
+   * 缺省 = 模块起但面 fail-closed unavailable。 */
+  anonymizerRoot?: string;
+  jcRoot?: string;
+  /** C3 续批：Python 启动器命令行（如 "py -3"；缺省按平台取默认）。 */
+  pythonLauncher?: string;
   model?: string;
   approvalPolicy?: string;
   sandboxMode?: string;
@@ -313,6 +325,31 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   mountLawLibraryModule(router, { dbPath: c3ModuleDb(LAW_MODULE_NAME), mirrorRoot: effectiveCtx.config.lawMirrorRoot });
   mountTasksBoardModule(router, { dbPath: c3ModuleDb(TASKS_MODULE_NAME) });
   mountOnboardingChecklistModule(router, { dbPath: c3ModuleDb(ONBOARDING_MODULE_NAME) });
+
+  // C3 续批（第二批 4 模块，2026-11-18）：15 条模块路由按装配序追加在首批
+  // 11 条之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
+  //   schedule 6（events POST/GET + events/:id PATCH/DELETE + remind + deadline）
+  //   → redaction 3（jobs POST/GET + jobs/:id）→ privacy 4（restore-text POST +
+  //   maps GET + maps/:id + profiles）→ mcp.jc 2（registry GET +
+  //   tools/:name/invoke POST）。自有仓公开面：anonymizer（M06/M07 强适配）
+  //   与 juris-calculus（M14 强适配）经 server/python-subprocess 公开 CLI/stdio
+  //   通道调用，原件与身份映射不出 anonymizer 侧。缺仓根 = 面不可用（模块照
+  // 常启动，fail-closed）；装配失败即启动失败（§2.2 fail loud）。
+  const pythonLauncher = effectiveCtx.config.pythonLauncher ?? defaultPythonLauncher();
+  const vaultDir = join(effectiveCtx.config.dataDir, 'modules', 'juscite.vault');
+  mountScheduleBoardModule(router, { dbPath: c3ModuleDb(SCHEDULE_MODULE_NAME) });
+  mountRedactionAnonymizerModule(router, {
+    dbPath: c3ModuleDb(REDACTION_MODULE_NAME),
+    vaultDir,
+    packageRoot: effectiveCtx.config.anonymizerRoot,
+    pythonLauncher,
+  });
+  mountPrivacyVaultModule(router, {
+    vaultDir,
+    packageRoot: effectiveCtx.config.anonymizerRoot,
+    pythonLauncher,
+  });
+  mountMcpJcModule(router, { repoRoot: effectiveCtx.config.jcRoot, pythonLauncher });
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {

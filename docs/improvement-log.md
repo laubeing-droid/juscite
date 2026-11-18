@@ -706,3 +706,23 @@
 **装机**：静默 /S exit 0（12,483 文件、asar==现值）；装机视觉**一轮 8/8**（vision030-2026-11-18T07-04-08）。
 
 **关联留档**：VERIFICATION §12、HANDOFF §4 174 项行、probes/probe-c3-*.mjs 四件、gate.ps1 双跑输出、commit 本条。
+
+---
+
+## 2026-11-18 [项目] C3 续批收口（线C 第三批第二 tranche）——脱敏器/隐私 vault/JC 三强适配 + §12 流程守卫首战生效（一次到位）
+
+**交付（B3 顺位 4 模块）**：`juscite.schedule.board`（U-16 落地：实读 legal-cn-cases fees.py/money.py 判定无期间计算面→**新写**纯日历算术、`legalApplicabilityVerified:false` 不冒充法律结论、仅借半开段口径）/ `juscite.redaction.anonymizer`（**强适配 anonymizer 公开 CLI** `py -3 -m legal_anonymizer scrub`：原文只走 stdin/内存零落仓——DB 字节级扫描断言；映射/报告由 anonymizer 进程直写 vault 目录，本仓零读取零出口）/ `juscite.privacy.vault`（公开 CLI rehydrate --map 回填不落仓；句柄白名单拒穿越）/ `juscite.mcp.jc`（**强适配 juris-calculus MCP stdio 公开面**：每调用一进程零会话=JC 无状态只算照抄；EXACT 名守卫 404；RUNTIME_NOT_CONFIGURED 具名透传不吞不改）+ 共享原语 `server/python-subprocess.ts`。15 条模块路由 I-1 追加（表长 127），续批四探针 **99 checks 全绿**。
+
+**流程守卫首战生效**：§12 流程守卫（新增 dist 文件的批次打包链前必须发射编译）由施工方先行执行——本次 gate 链**一次到位**（基线 174→**179 项**/92 文件首跑即正确，上批「绿链+陈旧载荷」返工未复现）。
+
+**门禁**：双 tsc（发射+--noEmit）+ route-table 28（127 条逐位）+ 续批 99 + 首批 80 + c2 26 + b2a4 66 + 对表 4 全绿；b9c 收口批 113 全绿（§13 重锚 `441aee9f…`/`010cd6fa…`/`992e994e…`）。
+
+**装机**：静默 /S exit 0（12,488 文件、asar==现值）；装机视觉见 VERIFICATION §13 当日轮。
+
+**U-15/U-16 落账**：jc stdio 形态实测消解（serverInfo=juris-calculus 5.0.2）；M09 借/新写判定有据。
+
+**关联留档**：VERIFICATION §13、HANDOFF §4 179 项行、probes/probe-c3-{schedule,redaction,privacy,jc}.mjs、commit 本条。
+
+**工法卡（单位层）**：
+- 强适配三步铁三角实测有效：①公开入口调用（零 import）②数据对象身份比对（防假适配）③红线断言进探针（原文零落仓=字节级扫描，不靠自觉）。
+- 「外部仓缺失/入口不明就跳过并具名」与「读了再定借/新写」让 U 型未决项（U-15/U-16）自然消解——未决项的归宿是证据，不是拍脑袋。

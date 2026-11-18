@@ -862,14 +862,26 @@ async function checkModelSwitch() {
   const info = await api('/v1/runtime/info');
   const models = info.json?.models ?? {};
   const expected = 'glm-5.3';
-  const chips = await page.evaluate(() => {
+  // 芯片轮询（2026-11-18）：vendor 芯片渲染竞态族（§10/§13 既载）下单次采样会把
+  // 「当轮缺席」误判为回归——改 60s 轮询，缺席到底才判 FAIL（同 V3 waitThreadForPrompt 先例）。
+  const sampleChips = () => page.evaluate(() => {
     const btnEl = document.querySelector('button[aria-label="模型与推理设置"]');
     const composerY = btnEl ? btnEl.getBoundingClientRect().y : window.innerHeight;
     return [...document.querySelectorAll('body *')]
       .filter((e) => e.children.length === 0 && /^glm-5\.3$/i.test((e.textContent || '').trim()))
       .map((e) => ({ text: (e.textContent || '').trim(), x: Math.round(e.getBoundingClientRect().x), y: Math.round(e.getBoundingClientRect().y), aboveComposer: e.getBoundingClientRect().y < composerY - 40 }));
   });
-  const chatChip = chips.some((c) => c.aboveComposer && c.x > 300);
+  const chipTimeline = [];
+  let chips = await sampleChips();
+  let chatChip = chips.some((c) => c.aboveComposer && c.x > 300);
+  chipTimeline.push({ t: 0, chatChip, n: chips.length });
+  for (let i = 1; i <= 30 && !chatChip; i++) {
+    await sleep(2000);
+    chips = await sampleChips();
+    chatChip = chips.some((c) => c.aboveComposer && c.x > 300);
+    chipTimeline.push({ t: i * 2, chatChip, n: chips.length });
+  }
+  evidence.chipRaceProbe = chipTimeline;
   const labelLower = label.toLowerCase();
   const pass = providerClicked && rowClicked && labelLower.includes('glm-5.3') && !labelLower.includes('flash')
     && chatChip && wait.reply.length > 0 && !wait.fail;
