@@ -674,3 +674,23 @@
 - 「dev 形态特有的 UI 缺陷」先查数据源而不是渲染层：同一渲染 bundle 在两种壳下表现不同，差异必在壳主进程的喂数通道（本例 fetchUpstreamModels 两代实现不同源）。
 - 重建壳的通道实现要与打包版**逐函数对齐**，不是「能出数据就行」——数据语义不同（内核注册表 vs 用户目录）直接改变 UI 行为。
 - 图标换装三件套（资产原名替换/exe rcedit/安装器 buildResources）完成后各抽一次关联图标位图，别只信日志。
+
+---
+
+## 2026-11-18 [项目] C2 六能力注册收口（线C 第二批）——宿主调用门第三实例 + 2 条追加路由 + gate.ps1 完整链首跑（D1-3 同步收口）+ 打包账随轮归零
+
+**交付**：六能力（tray/notification/print-pdf/keychain/updater/file-dialog）注册于模块 `juscite.host.capabilities`（CapabilityDecl 全员 executor:'host'，同一 `ctx.capabilities.register` 注册面=I-4）；触发/裁决走 `host-call-gate.ts`（审批门 parking 范式第三实例=I-3：park+TTL 120s fail-closed expired+404/409 face+resolved 保留 FIFO 256）；2 条新路由 I-1 追加式挂表尾（声明面/裁决面，零新增 SSE kind，下行复用 tool_call_ready）。
+
+**门禁**：双 tsc 绿；probe-host-route-table 27→**28 checks**（101 条=core 99+追加 2，前 99 sha 逐位不变+append-tail 实证）；新 probe-c2-capabilities **26 checks**（触发/放行/拒绝各 6/6+TTL 202ms 收敛+HTTP 200/404/400）；probe-b2-a4 66 零回归；probe-approvals 绿。
+
+**打包账（预期内 3 红→随轮归零）**：C2 两新文件未入包时 b9c 3 红（I6/文件集+asar-src 同源+I7b zip 解包面，src=83 ship=81）——本次不等下一批，**当场跑 `tools/gate.ps1` 完整链首跑**（D1-3「完整打包链验证」待办同步收口：mirror→repack→eb→zip→sha→reanchor→manifest→contract 全步绿；对表 CT-1..4=doc 壳消费面 11 端点逐条恰一命中）。新三产物 `44f46f3c…`/`5281225a…`/`7e8dede1…`（§11 重锚，reanchor 步自动写 verify.ps1 §3）；基线 168→**170 项**（+2 C2 dist 文件）；b9c 复跑 113 全绿。**工法确认：重打收尾四件套里 gate.ps1 一条命令替代了此前手动六步，账本脱同步的并发窗口大幅收窄。**
+
+**装机**：卸旧→清残留目录→静默 /S exit 0（12,479 文件、asar 实算==现值）；装机视觉两轮对账第 2 轮 **8/8**（第 1 轮 V4 挂载竞态单挂=§8/§9/§10 既载同族，复测即过）。
+
+**spec erratum candidates（4 条，以已入库代码为准）**：①契约 §5.2.3 路由字面 `/v1/host/*` → 实际落地带全名前缀 `/v1/juscite.host.capabilities/*`（C1 前缀校验+三段命名空间强制，语义一致）；②scope 登记表「turn+ui」复合 → CapabilityDecl 单值取 turn；③契约「严格最小 3 项」未列宿主 ask HTTP 面 → 本批触发入口=进程内 `askHostCapability`，进程间通道归 B1 工具接线批；④info capabilities 实测 11 键（契约 §8.2 记 12，沿既有勘误）。
+
+**关联留档**：`probes/screenshots/vision030-2026-11-18T05-5*/evidence.json`、gate.ps1 完整链输出（exec 日志）、VERIFICATION §11、HANDOFF §4 170 项行、commit 本条。
+
+**工法卡（单位层）**：
+- 新增 runtime dist 文件的批次，打包账 3 红是「结构必现」不是缺陷——判定标志=三条红全部绑定「仅 src 有=<新文件清单>」；此时应当场走重打链归零，不留红过夜。
+- 契约文档与已入库地基的字面冲突（路由前缀/单值约束）按「以已入库代码为准+erratum 候选入档」处理，语义对齐优先于字面对齐。

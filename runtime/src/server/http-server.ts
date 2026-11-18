@@ -21,6 +21,8 @@ import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { ApprovalGate } from './approval-gate.js';
 import { askToolApproval } from './approval-gate.js';
+import type { HostCallGate } from './host-call-gate.js';
+import { mountHostCapabilitiesModule } from '../modules/host-capabilities.js';
 import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
 import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
@@ -106,6 +108,10 @@ export interface RuntimeContext {
   guiTools?: GuiToolContext;
   /** A6: approval gate - the POST /v1/approvals/{id} face parks/resolves here. */
   gate: ApprovalGate;
+  /** C2 (ROADMAP 线C): 宿主调用门——六能力 executor:'host' 的触发/裁决 parking
+   * 实例（审批门 A6 / 追问门 A7 范式的第三实例）。createHttpServer 装配产物
+   * 引用；B1 executor:'host' 工具接线以 askHostCapability(gate, ...) 触发。 */
+  hostCallGate?: HostCallGate;
   /** A7: user-input gate - the POST /v1/user-inputs/{id} face parks/resolves here. */
   userInputGate: UserInputGate;
   /** B3: kernel MCP face monitor (capabilities.mcp + /v1/runtime/tools).
@@ -278,6 +284,13 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     };
   }
   registerRoutes(router, effectiveCtx);
+
+  // C2 (ROADMAP 线C C2): 六能力 capability 注册落地（juscite.host.capabilities
+  // 模块，executor:'host'）。2 条新路由（声明面 /capabilities + 裁决面
+  // /calls/:callId）按 I-1 追加在 core 99 条之后（probe-host-route-table 表尾
+  // 追加段钉住）；装配失败即启动失败（§2.2 fail loud）。装配在 registerRoutes
+  // 之后 = 宿主装配「先 core 后模块」顺序（契约 §5.1.3）。
+  effectiveCtx.hostCallGate = mountHostCapabilitiesModule(router, effectiveCtx).gate;
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {

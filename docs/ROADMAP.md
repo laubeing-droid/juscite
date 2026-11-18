@@ -85,9 +85,9 @@
 
 | 项 | 现态 |
 |---|---|
-| 交付物 | **B0-R2 换装轮（现行，VERIFICATION §10）**：exe `079aeac8…` / zip `cfd9ee2c…` / asar `8ff4ecef…`（168 项），装机 D:\JusciteVision030 已刷（静默 /S exit 0）；A2 轮（§9 `098e3acc…`族）作历史 |
-| 门禁 | 七件全绿：tsc 双门（runtime+shell-source）+ probe-host-route-table 27 + probe-b2-a4 66 + probe-a1-model-face 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify（换装轮调度独立复跑 2026-11-18） |
-| 装机视觉 | **A2 DoD 达成**（V3 四连绿）+ 换装后装机三轮对账第 3 轮 8/8 + **dev 壳八项 8/8×2**（V3/V4/V8 三轮全过）；三处单挂竞态（V4 挂载/V8 芯片/V6 工具偶发）均 §8/§9 既载同族、复测即过 |
+| 交付物 | **C2 收口轮（现行，VERIFICATION §11）**：exe `44f46f3c…` / zip `5281225a…` / asar `7e8dede1…`（170 项/83 文件含 C2 两件），装机 D:\JusciteVision030 已刷（静默 /S exit 0，12,479 文件）；B0-R2 轮（§10 `079aeac8…`族）作历史 |
+| 门禁 | 全绿：双 tsc + probe-host-route-table **28**（101 条=99 core+C2 追加 2）+ probe-c2-capabilities **26**（新）+ probe-b2-a4 66 + probe-a1-model-face 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify；**gate.ps1 完整链首跑全绿**（D1-3 完整链验证同步收口，对表 CT-1..4） |
+| 装机视觉 | C2 收口轮两轮对账：第 1 轮 7/8（V4 挂载竞态单挂=既载同族）→ **第 2 轮 8/8 全过**；此前 A2 四连绿/换装三轮/dev 壳 8/8×2 均在档 |
 | 远端 | GitHub origin/master = 327c9d0；**本地 HEAD = `771276e` 领先远端**（A1/A2/C1/D1/账本对账等多笔未推送，push 纪律照旧） |
 | 0.3.0 状态 | 🔒 **业主裁定免终裁（2026-11-17），验收点②关闭，直接平推**；验收问题台账（ISSUES-01~08）转线 A/B 修复，不再设正式终裁闸 |
 | 挂起的裁决 | ~~BH-23~~ ✅ 回炉收口（证伪归档：回环内核缓冲吸收 MB 级流量、真实网络层背压才触发 FIX-18；probe-stress-slowconsumer 10 checks 转守卫）；B11 等业主三资源（继续挂起 🔒） |
@@ -167,12 +167,12 @@
 | B0-R5 | NSIS 静默装机根因（CD-1）：逆向后重打包复验，修复后「/S /D=」双样本过 | 双机/双轮静默装机成功，§8 候选缺陷销账 |
 | B0-R6 | 脱敏依赖链（ISSUES-01）：壳内 pip 链诊断 + JUSCITE_PIP_INDEX_URL 策略 + 离线兜底（预置 wheel） | 脱敏页环境安装成功且断网可用 |
 
-### 线 C —— 移植线（0.4.x → 0.5.0）｜前置已满足（R1a① 收口=壳有源且行为等价首件过）——**C2 开工（2026-11-18）**；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
+### 线 C —— 移植线（0.4.x → 0.5.0）｜C1 ✅ C2 ✅（2026-11-18），下一批 C3 业务模块分批移植；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
 
 | 批 | 内容 | DoD |
 |---|---|---|
 | **C1 ✅** | ModuleHost 地基：RuntimeModule 契约（**Cordis 对齐四件套 name/Config/inject/apply**，设计见 `module-contract-20261117.md` §1-§2：18 窄 ServiceKey+声明→注入→逆序 dispose；**乙案=形状模仿**，切甲案触发条件已写死）+拓扑注册+路由快照门——**已完成（2026-11-18，`e5b789f`）**：runtime/src/host/{module,registry,config-validate}.ts + probe-host-route-table 27 checks（快照 sha256+空载模块示范+negative 两例+dispose 五档），四条零破坏不变量内建 | 快照门机检固化 ✓；空载模块注册示范过门禁 ✓ |
-| C2 | 六能力 capability 注册落地（executor:'host' 走 shell-source 正常实现；2 条新路由；审批门 parking 范式；零新增 SSE kind） | 六能力逐个可触发+可裁决+探针绿 |
+| **C2 ✅** | 六能力 capability 注册落地——**已完成（2026-11-18）**：模块 `juscite.host.capabilities`（CapabilityDecl 全员 executor:'host'，I-4 同一注册面）+ `host-call-gate.ts` 宿主调用门（审批门 parking 范式第三实例=I-3，TTL 120s fail-closed）+ 2 条新路由 I-1 追加式挂表尾（声明面/裁决面，零新增 SSE kind）+ probe-c2-capabilities 26 checks（六能力触发/放行/拒绝各 6/6）；打包账随 gate.ps1 完整链首跑归零（§11 重锚 170 项/83 文件，D1-3 完整链验证同步收口）；4 条 spec erratum candidates 入档（路由前缀随 C1 形状适配等） | 六能力逐个可触发+可裁决+探针绿 ✓ |
 | C3 | 业务模块分批移植（21 模块按 DSH v2 批次），逐模块「自有仓适配」列已设计（§5.7 强 4/借 6/无 10；**假适配反例已钉**：legal-cn-cases≠律所案件主档，判定规则=比对数据对象身份） | 每模块：注册进框架 + 适配公开面 + 数据进 runtime 数据层 + 探针绿 |
 | C4 | 工具 39 项与桌面 27 项按四态清单收尾（❌91 项随 C3 消化） | 249 项台账四态只余 ✅/➖ |
 | C5 | M2 数据隔离三层落地（v0.3 根+owner.json+旧数据只探测）+ 5 条机检断言 | 0.1.0 旧数据零继承，机检绿 |

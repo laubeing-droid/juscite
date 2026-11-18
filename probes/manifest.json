@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-17",
+  "generated": "2026-11-18",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 92,
+  "total": 93,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 70,
+    "守卫": 71,
     "一次性": 8,
     "视觉": 2
   },
@@ -635,6 +635,17 @@
       "runSemantics": "跑红=BUG-CONFIRMED 取证（探针自身 exit 0）",
       "usage": null,
       "basis": "R5 复现：bh23 维持机理复现口径（头部「机理复现」）"
+    },
+    {
+      "file": "probe-c2-capabilities.mjs",
+      "name": "probe-c2-capabilities.mjs",
+      "title": "C2 六能力 capability 注册落地门（ROADMAP 线C C2 行；",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
       "file": "probe-crash-recovery.mjs",

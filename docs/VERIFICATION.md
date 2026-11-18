@@ -127,3 +127,17 @@ B0-R2（业主报障 ISSUES-02/03 关账）：应用图标全面换装为 CNIPA 
 - 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030 后实跑 `probes/vis030-8check.mjs`，三轮对账）：第1轮 7/8（V4 追问表单挂载竞态单挂——§8/§9 既载同族竞态）→ 第2轮 7/8（V4 过；V8 回合芯片渲染竞态单挂）→ **第3轮 8/8 全过**；V3 审批卡三轮全过（B0-R2 回归守卫达成），V8 第1/3 轮过（label「glm-5.3 高」+ detailModel=glm-5.3）。证据 `probes/screenshots/vision030-2026-11-18T04-*/` 各轮 `evidence.json`。
 - 同轮 dev 壳（shell-source，R1a①）八项收官：**第2、3 轮连续 8/8**（第1轮 7/8——V6 因模型偶发未调 knowledge_search 单挂，§9 既载同族非 DoD 竞态；V3/V4/V8 三轮全过）。**R1a① 两件收口**：①审批策略透传 = `shell-source/src/main/runtime-client.ts` spawn 面补 `--approval-policy`（读 `settings.agents.juscite.approvalPolicy`，缺省空值不传=runtime 默认 auto 现网行为不变；dev 实测 runtime-info `approvalPolicy:"on-request"` 生效）；②V8 picker = `shell-source/src/main/ipc.ts` `upstream:models` 补 settings 侧 provider 目录面（打包版同款：builtin preset 目录 + 用户 slots（apiKey+baseUrl 双全者）逐一活查上游 /v1/models，legacy deepseek 槽继承 `provider.apiKey/baseUrl`；runtime 内核面降级为兜底）——根因 = dev 重建壳误用内核 provider 注册表（MiniMax 预设/glm-coding-plan）当 picker 目录，DeepSeek 行不存在；vendor 渲染层零改动（I-6），修复全在可重建壳主进程。证据 `probes/screenshots/vision030-2026-11-18T05-*/` 各轮 `evidence.json`。
 - 内核基线不变：`resources/app/bin/opencode.exe` 211,564,424 B / SHA-256 `d7b47338…a3fa`。
+
+## 11. C2 收口批重打（2026-11-18，现行交付）
+
+C2 六能力批次（`runtime/src/modules/host-capabilities.ts` + `runtime/src/server/host-call-gate.ts`，dist 81→**83 文件**）经 **`tools/gate.ps1` 完整链首跑**（D1-3 收口验证同步达成：mirror→repack→eb→zip→sha→reanchor→manifest→contract 全绿；对表 CT-1..CT-4 共 4 checks——doc §4.1 壳消费面 11 端点逐条恰一命中，注册面 101 条=超额面非失配；manifest 五类再生成）重出三产物。下表为盘上实算值，与 `tools/verify.ps1` §3 重锚值（reanchor 步自动重锚）逐字一致；§9/§10 作历史保留：
+
+| 产物 | 位置（仓内） | 大小 | SHA-256 |
+|---|---|---|---|
+| NSIS 安装包 | `packaging/out/dist/Juscite-Setup-0.2.0-x64.exe` | 399,451,506 B | `44f46f3c08077999a919c057bf75b5b489655749915c68a4efc11795d4b95396` |
+| 便携 zip | `packaging/out/dist/Juscite-0.2.0-win-x64.zip` | 520,145,356 B | `5281225a8d9b92fa7d2eb06dbfd1c963dcafea1588bd6b4ddbacb184cd13f9ee` |
+
+- 组装树 `packaging/out/app-dir/` 现态；`resources/app.asar` **171,457,880 B** / SHA-256 `7e8dede14456f3a9c8d745f8d9ec29f35eb1d2137296f45678d7d78c9d23836f`（2026-11-18 C2 收口批现行；前值 `8ff4ecef…`（B0-R2 换装）/`973a82fc…`（A2）/`328dc36d…`（D1）等作历史）。runtime dist 83 文件与 asar-src 双向逐字节全等（b9x-repack 双审计）。
+- 哈希基线 `tools/integrity-hashes.txt` 按 `-RegenerateHashes` 重算入档：**170 文件**（净增 2 = C2 `dist/modules/host-capabilities.js`、`dist/server/host-call-gate.js`）；`verify.ps1` 全节复跑 `[PASS] ALL CHECKS PASSED`。
+- C2 门禁面：probe-host-route-table **28 checks**（101 条=core 99+C2 追加 2，前 99 sha 逐位不变+append-tail 实证）+ probe-c2-capabilities **26 checks**（六能力触发/放行/拒绝各 6/6+TTL fail-closed 收敛 expired+HTTP 面 declare-200/adjudicate-404/declare-bad-400）+ probe-b2-a4 66 零回归 + probe-approvals 绿（I-3 parking 范式未受装配追加影响）。
+- 本轮装机形态八项视觉回归（2026-11-18，本表现行产物重装 D:\JusciteVision030——静默 /S exit 0、装后 12,479 文件、asar 实算==本表现值——后实跑两轮对账）：第1轮 7/8（V4 追问表单挂载竞态单挂，§8/§9/§10 既载同族）→ **第2轮 8/8 全过**（V3 审批卡两轮全过、V8 label「glm-5.3 高」+detailModel=glm-5.3）。证据 `probes/screenshots/vision030-2026-11-18T05-52-09/` 与 `vision030-2026-11-18T05-56-44/` 各轮 `evidence.json`。
