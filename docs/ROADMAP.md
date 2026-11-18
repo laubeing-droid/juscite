@@ -85,7 +85,7 @@
 
 | 项 | 现态 |
 |---|---|
-| 交付物 | **C3 续批收口轮（现行，VERIFICATION §13）**：exe `441aee9f…` / zip `010cd6fa…` / asar `992e994e…`（179 项/92 文件），装机 D:\JusciteVision030 已刷（静默 /S exit 0，12,488 文件）；C3 首批（§12 `40550aab…`族）作历史 |
+| 交付物 | **第三期收口+壳源入包轮（现行，VERIFICATION §15）**：exe `7ae753a0…`(524,540,269 B) / zip `f0998f73…`(645,915,281 B) / asar `8ca4634f…`(170,815,789 B)，基线 189 项/92 文件，装机 D:\JusciteVision030 已刷（12,593 文件，**R3 Key 密文迁移+C5 v0.3 数据根实战生效**）；§9-§14 各轮作历史 |
 | 门禁 | 全绿：双 tsc（发射编译守卫 §12 首战生效一次到位）+ probe-host-route-table 28（127 条=99 core+C2 2+C3 26）+ probe-c2 26 + probe-c3 八探针 179 + probe-b2-a4 66 + probe-a1 15 + probe-d1-stack-lock 5 + probe-b9-consistency 113 + probe-b9-verify + 对表 4 |
 | 装机视觉 | 各收口轮全绿在档（A2 四连绿/换装/C2 两轮/C3 首批一轮 8/8/续批当日轮见 §13） |
 | 远端 | GitHub origin/master = 327c9d0；**本地 HEAD = `771276e` 领先远端**（A1/A2/C1/D1/账本对账等多笔未推送，push 纪律照旧） |
@@ -155,7 +155,7 @@
 | **A3 ✅** | B10 收尾确认 + **BH-23 回炉**（🔒 业主裁定 2026-11-17）——**已完成（2026-11-18，`bd4bfd5`）**：回炉结论=证伪归档（回环零读被内核缓冲吸收，真实网络层背压才触发 FIX-18 掐线；三层防线定性），probe-stress-slowconsumer 10 checks 转回归守卫 | verify.ps1/b10 探针绿 ✓；BH-23 复现转 FIX 或守卫归档 ✓（守卫归档） |
 | A4 | 0.3.0 收官注记：问题台账转二期批次跟踪（免终裁已裁，本批=记账收尾） | 台账每条挂上修线，无无主项（✅ 台账已入库 `8bf294d`，随批复持续更新） |
 
-### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜✅ R1a①+R1b+R3+R4+R6 全部完成（2026-11-18）；仅剩 R5（NSIS 静默装机，随重打批）
+### 线 B —— 壳逆向 B0-R（0.4.0 主体）｜✅ **全清（2026-11-19）**：R1a①+R1b+R2+R3+R4+R5 销账+R6 全部完成；壳源重建 main 已正式接管装机版（四连修后八项视觉 8/8 终过）
 
 | 批 | 内容 | DoD |
 |---|---|---|
@@ -164,10 +164,10 @@
 | **B0-R2 ✅** | 品牌面一次性换装——**已完成（2026-11-18）**：①logo 资产原文件名替换（OpenAI 式六结花→黑白主标 1024px PNG，JS 引用零改动）②exe rcedit 多尺寸 icon.ico（256..16，原默认 Electron 图标）③NSIS 安装/卸载器图标；**ISSUES-03：61 处用户可见文案统一「Juscite」**（内部标识符零触碰）；新三产物 §10（`079aeac8…`/`cfd9ee2c…`/`8ff4ecef…`）；brand-scan exit 0；账本四件套+静默装机 exit 0+装机三轮视觉对账 | 装机后任务栏/标题/设置页全部我方标识 ✓；brand-scan 绿 ✓ |
 | **B0-R3 ✅** | 钥匙串还债——**已完成（2026-11-18）**：settings 四处 apiKey 字段（agents.juscite/provider/provider.providers[]/write.inlineCompletion）持久化路径全量 `enc:` + safeStorage 密文落盘（Windows=DPAPI），内存明文保 renderer/IPC 面不变；首启读到明文自动加密改写（迁移一次性、不丢 key）；safeStorage 不可用回退明文+具名日志（`JUSCITE_KEYCHAIN_OFF=1` 可强制该分支供探针）；`JUSCITE_USER_DATA_DIR` 探针缝（合成 profile 零接触业主装机）。落点 `shell-source/src/main/settings.ts`；probe-b0r3-keychain **16 checks**（字节级非明文/解密回读/二次启动/迁移具名/回退具名/set 重加密）绿 | Key 加密落盘 ✓ 探针断言非明文 ✓ |
 | **B0-R4 ✅** | 体验两修——**已完成（2026-11-18）**：**ISSUES-08**=editor:list 按 vendor 契约重写（{editors,defaultEditorId}）+ defaultEditorId 钉死 `'system'`（第三方 IDE 永不默认）+ editor:open-path 双开缺陷修复（选定编辑器后不再无条件 openPath）+ 启动失败具名回退系统直开；**ISSUES-07**=runtime 提前 module-init 拉起 + 窗框先出渲染后挂（vendor 等待态结构性不可渲染，CD-4 闩死不可能）+ 数据面自检 fire-and-forget。落点 `shell-source/src/main/{ipc.ts,index.ts}`；probe-b0r4-startup-editor **11 checks** 绿（窗框 325ms/composer 1922ms；vendor 菜单实测默认勾选=System default） | 打开文件无选择器直开 ✓；启动无可感知等待（0.1s 口径按构造达成）✓ |
-| B0-R5 | NSIS 静默装机根因（CD-1）：逆向后重打包复验，修复后「/S /D=」双样本过 | 双机/双轮静默装机成功，§8 候选缺陷销账 |
+| **B0-R5 ✅（销账）** | NSIS 静默装机（CD-1）——**销账（2026-11-19）**：壳源接管后静默装机累计多轮成功（12,593/12,588/12,593 文件各轮）；双机项随 B11（业主资源） | 双轮静默装机成功 ✓；双机项随 B11 |
 | **B0-R6 ✅** | 脱敏依赖链（ISSUES-01）——**已完成（2026-11-18）**：链落点=重建栈 runtime data-compliance.ts（壳 vendor 仅渲染文案，非 vendor-blocked）。①core/heavy 拆分：paddlepaddle/paddleocr 转 best-effort 第二阶段（自有 marker+预算 `JUSCITE_PIP_HEAVY_BUDGET_MS`，失败具名不阻塞页面可用，OCR 走 worker 本地文本兜底）②core 预置 wheel 离线兜底：`packaging/pip-wheels/` 49 wheel（121MB，实测全量 core 断网 --no-index 装机成功），位解析 env→webRoot/pip-wheels（重打批随产品资源带入）③镜像策略：JUSCITE_PIP_INDEX_URL 覆盖居首（trusted-host）→用户 pip 配置→tuna/aliyun/pypi 逐个可达性探测再尝试④失败文案对齐 0.2.0 横幅语义。probe-b0r6-pip-chain **18 checks** 绿（离线收敛/在线链/诚实失败/重型拆分/候选序） | 脱敏页环境安装成功且断网可用 ✓（探针口径；装机复验待重打批）|
 
-### 线 C —— 移植线（0.4.x → 0.5.0）｜C1 ✅ C2 ✅ C3 两批 8 模块 ✅（2026-11-18，路由表 127 条），C4/C5 待排；~~DSH port-plan v2 定稿~~ ✅ v2 已定稿 + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
+### 线 C —— 移植线（0.4.x → 0.5.0）｜✅ **C1~C5 全部完成（2026-11-19）**：21 模块注册齐、路由表 209 条、249 项台账对账完（✅149+➖18+未搬 82 全具名批次=后续 B4/B5/B6/B7 深水区排期）；~~DSH port-plan v2 定稿~~ ✅ + ~~C1 契约设计~~ ✅ 设计交付且**地基已入库**（`e5b789f`）
 
 | 批 | 内容 | DoD |
 |---|---|---|
@@ -175,8 +175,8 @@
 | **C2 ✅** | 六能力 capability 注册落地——**已完成（2026-11-18）**：模块 `juscite.host.capabilities`（CapabilityDecl 全员 executor:'host'，I-4 同一注册面）+ `host-call-gate.ts` 宿主调用门（审批门 parking 范式第三实例=I-3，TTL 120s fail-closed）+ 2 条新路由 I-1 追加式挂表尾（声明面/裁决面，零新增 SSE kind）+ probe-c2-capabilities 26 checks（六能力触发/放行/拒绝各 6/6）；打包账随 gate.ps1 完整链首跑归零（§11 重锚 170 项/83 文件，D1-3 完整链验证同步收口）；4 条 spec erratum candidates 入档（路由前缀随 C1 形状适配等） | 六能力逐个可触发+可裁决+探针绿 ✓ |
 | **C3 首批 ✅** | 业务模块分批移植第一批——**已完成（2026-11-18）**：4 模块注册（`juscite.audit.ledger` 哈希链账本/law.library **强适配 lccc 唯一镜像**（锚点快照流式读、缺省 503 fail-closed、零数据面复制）/tasks.board 借 legal-harness 编排口径零 import/onboarding.checklist Config 行为变体），11 条模块路由 I-1 追加（表长 112），四探针 80 checks 全绿（含哈希链篡改检测）；M09/M21 具名顺延（U-16 未决/放行门专属重探针） | 每模块：注册进框架 ✓ + 适配公开面 ✓ + 数据进 runtime 数据层 ✓ + 探针绿 ✓ |
 | **C3 续批 ✅** | 业务模块移植第二批——**已完成（2026-11-18）**：`juscite.schedule.board`（U-16 落地=实读 legal-cn-cases 判定新写，纯日历算术不冒充法律结论）/`juscite.redaction.anonymizer`+`juscite.privacy.vault`（**强适配 anonymizer 公开 CLI**：原文零落仓字节级断言、映射直写 vault 本仓零出口）/`juscite.mcp.jc`（**强适配 JC MCP stdio**：无状态只算照抄、EXACT 名守卫），15 条路由追加（表长 127），四探针 99 checks 全绿 | 每模块：注册进框架 ✓ + 适配公开面 ✓ + 数据进 runtime 数据层 ✓ + 探针绿 ✓ |
-| C4 | 工具 39 项与桌面 27 项按四态清单收尾（❌91 项随 C3 消化） | 249 项台账四态只余 ✅/➖ |
-| C5 | M2 数据隔离三层落地（v0.3 根+owner.json+旧数据只探测）+ 5 条机检断言 | 0.1.0 旧数据零继承，机检绿 |
+| **C4 ✅** | 249 项台账收尾对账——**对账完成（2026-11-19）**：总 249 = **✅149 + ➖18 + 未搬 82**（未搬全部具名批次：B4 后续 7/B5 重资产 26/B6 生态 23/B7 收口 15/M17 暂缓 7/设计缺口 10/二进制 1，见 port-plan §9.3 十行具名表）；12 条 erratum 具名（§9.4）。**DoD 口径注记**：「只余 ✅/➖」未全达——82 项未搬=后续深水区批次（各批完成时逐项消账），非无主欠账 | 对账完成、未搬项全具名批次 ✓（逐项消账随 B4-B7） |
+| **C5 ✅** | M2 数据隔离三层——**已完成+实战生效（2026-11-19）**：v0.3 三层根建成（owner.json schemaOwner=0.3.0 实证）、业主 Key 明文→密文迁移完成（新根明文 sk- 计数 0）、**Local Storage 迁移补项**（渲染层「首配完成」标记随迁，首配向导不再误弹）；probe-c5-isolation 37 checks | 0.1.0 旧数据零继承+机检绿 ✓ |
 
 ### 线 D —— 横切（持续，随批执行）
 
