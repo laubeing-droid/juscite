@@ -114,7 +114,7 @@
 | ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | ✅ B0-R2 已修（2026-11-18：logo 资产替换+exe/NSIS 图标；**待业主装机复验**）|
 | ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | ✅ B0-R2 已修（61 处统一；**待业主装机复验**）|
 | ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | ✅ 线 A1 已修（`0c45926`：供应商身份钳制+现行集目录+缺省回填）；可见列表=壳直连上游 /models，runtime 不可过滤→B0-R（壳侧）收尾 |
-| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | 🔄 **2026-11-19 业主批复「先调研，没有砍了算求」→调研结论：不砍**——opencode 上游官方 providers 文档明载 ChatGPT/Codex 账号认证为原生能力（opencode.ai/docs/providers），主仓内核 1.19.5 的 codex 登录代码在位（probe-b7-k3-auth）；缺口=auth-mode='chatgpt' 的路由接线。修复=接线+实测 **1~2 天**，排 B7 邻近批次 |
+| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ 线 A1 诚实面已交（chatgptRouting 不静默）；**2026-11-19 业主令「要做」→ 施工方案已入库（见下方详方案小节），新会话开工；工时 1~2 天** |
 | ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | ✅ 线 A1 同根已修（钳制现行集）；composer 可见列表同 ISSUES-04 尾巴→B0-R |
 | ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | ✅ B0-R4 已修（2026-11-18：runtime 提前到 module-init 拉起 + 窗框先出渲染后挂——vendor 等待态在启动链路结构性不可渲染且 CD-4 闩死不可能触发；dev 壳实测窗框 325ms/composer 1922ms；probe-b0r4 11 checks 绿；**待重打装机复验**）|
 | ISSUES-08 | 打开文件弹「打开文件使用」选择器（Antigravity 默认），要求系统默认直开 | 体验 | ✅ B0-R4 已修（2026-11-18：定性=vendor 自绘编辑器菜单（本体 I-6 只读）；主进程侧 editor:list 按 vendor 契约重写 + defaultEditorId 钉死 system（第三方 IDE 永不默认）+ 双开缺陷修复；probe-b0r4 11 checks 绿；**待重打装机复验**；菜单本体消除需 vendor 改造另行裁定）|
@@ -143,6 +143,30 @@
 | DSH 技术债三笔 | stack-lock.json 版本表（半天）/ 审计底册迁出 .tmp-bughunt（16 处代码注释引用 490 文件，半天）/ gate.ps1（打包链+探针索引+接口对表，2-3 天） |
 | 62 行功能账 | ✔47 / ◆7 / ◉4（◉4=A1/A2/A5/B2 业主待圈）；27 行建在"壳内业务"旧地基上——线 C 重锚时按新总纲复核 |
 | push 纪律 | 无业主明示+圈定+审计不 push（"真全量"为一次性知情拍板） |
+
+### ISSUES-05 接线批施工方案（2026-11-19 业主令「要做」·新会话开工，工时 1~2 天）
+
+**缺口**：ChatGPT 账号登录成功（K3 登录态 `~/.codex/auth.json` 在位，probe-b7-k3-auth 实测通过）但对话路由仍走智谱 provider，报「模型不存在」（400 1211）。
+
+**修复方向**：`auth-mode='chatgpt'`（codex 账号模式）时，回合路由接管到内核 codex 执行器，不走智谱 provider。
+
+**已知事实（调研+考古已实证）**：
+- 主仓内核 opencode 1.19.5 自带 codex 登录与执行代码（probe-b7-k3-auth 系列在案；K3 登录实测成功）
+- opencode 上游官方 providers 文档明载 ChatGPT/Codex 账号认证为**原生能力**（opencode.ai/docs/providers）
+- A1 已交 chatgptRouting 诚实面（runtime 侧具名不静默，grep chatgptRouting 定位）
+- 壳设置 `authMode` 字段与 `--auth-mode` CLI 参数在位（serve-entry.ts:66）
+
+**施工步骤**：
+1. **内核取证**：1.19.5 内核的 codex/ChatGPT 路由机制——auth.json 消费点、chatgpt 模式下的模型目录来源、provider 路由判定（grep 内核 dist 与 opencode 上游文档）
+2. **接线**：`auth-mode='chatgpt'` 时 provider/delegate 配置切到 codex 通道（serve-entry 装配段/delegate 层最小接线；不动 I-1~I-4；A1 钳制口径对 chatgpt 模式的适配）
+3. **模型目录**：chatgpt 模式的可见模型集（codex 后端模型名）——与 A1 现行集口径并存（auth-mode 分支）
+4. **探针**：扩展 probe-b7-k3-auth 或新增 probe-iss05-route.mjs——chatgpt 模式回合路由断言（走 codex 后端、不走智谱、真回合一次）
+
+**验收**：真账号回合实测一次（业主 ChatGPT 账号登录态在位；少量订阅额度属正常；token 失效则具名阻塞待业主重登）+ 八项视觉不回归 + 全套门禁。
+
+**红线**：同常规（KEY 纪律 / I-1~I-4 / 不 commit / hermes node22 / 外部仓默认不碰）。
+
+**工时**：1~2 天（内核取证半天+接线半天+探针与实测半天+机动）。
 
 ## 外部自有仓接触圈定（2026-11-19 业主令「你分析下，以后肯定是要引入的」·总包分析稿）
 
