@@ -70,13 +70,13 @@ class MinerUAdapter:
         """
         解析 PDF 文件。
 
-        v0.1 简化实现：如果 MinerU 不可用，用 PyMuPDF 兜底生成基础结构。
+        v0.1 简化实现：如果 MinerU 不可用，用 pypdfium2 兜底生成基础结构。
         """
         if self.is_available():
             return self._parse_with_mineru(pdf_path, output_dir)
         else:
-            print(f"[Parser] MinerU 未安装，使用 PyMuPDF 兜底解析")
-            return self._parse_with_pymupdf_fallback(pdf_path)
+            print(f"[Parser] MinerU 未安装，使用 pypdfium2 兜底解析")
+            return self._parse_with_pdfium_fallback(pdf_path)
 
     def _parse_with_mineru(self, pdf_path: str, output_dir: Optional[str] = None) -> MinerUOutput:
         """使用 MinerU 解析"""
@@ -86,8 +86,8 @@ class MinerUAdapter:
             # 这里提供框架结构
             print(f"[Parser] MinerU 解析: {pdf_path}")
 
-            # 简化版：先尝试用 PyMuPDF 提取文本和结构
-            return self._parse_with_pymupdf_fallback(pdf_path)
+            # 简化版：先尝试用 pypdfium2 提取文本和结构
+            return self._parse_with_pdfium_fallback(pdf_path)
 
         except Exception as e:
             return MinerUOutput(
@@ -95,38 +95,59 @@ class MinerUAdapter:
                 error=f"MinerU 解析失败: {e}",
             )
 
-    def _parse_with_pymupdf_fallback(self, pdf_path: str) -> MinerUOutput:
+    def _parse_with_pdfium_fallback(self, pdf_path: str) -> MinerUOutput:
         """
-        PyMuPDF 兜底解析。
-        当 MinerU 不可用时，提供基础解析能力。
+        pypdfium2 兜底解析。
+        当 MinerU 不可用时，提供基础解析能力（按字符坐标聚类出文本行）。
         """
         try:
-            import fitz
-            doc = fitz.open(pdf_path)
+            import pypdfium2 as pdfium
+            from pypdfium2.version import PYPDFIUM_INFO
+            doc = pdfium.PdfDocument(pdf_path)
             pages = []
             all_texts = []
             tables = []
 
             for page_num in range(len(doc)):
-                page = doc.load_page(page_num)
-                text = page.get_text()
-                blocks = page.get_text("blocks")
+                page = doc[page_num]
+                textpage = page.get_textpage()
+                text = textpage.get_text_range()
+                page_width, page_height = page.get_size()
+
+                # 按字符坐标聚类出文本行，近似原 blocks 粒度
+                rows = []
+                for char_index in range(textpage.count_chars()):
+                    l, b, r, t = textpage.get_charbox(char_index)
+                    if r <= l or t <= b:
+                        continue
+                    yc = (b + t) / 2
+                    h = t - b
+                    if rows and abs(yc - rows[-1]["yc"]) <= max(h, rows[-1]["h"]) / 2:
+                        row = rows[-1]
+                        row["l"] = min(row["l"], l)
+                        row["b"] = min(row["b"], b)
+                        row["r"] = max(row["r"], r)
+                        row["t"] = max(row["t"], t)
+                        row["h"] = max(row["h"], h)
+                    else:
+                        rows.append({"l": l, "b": b, "r": r, "t": t, "h": h, "yc": yc})
+                rows.sort(key=lambda row: -row["yc"])
 
                 page_info = {
                     "page_number": page_num + 1,
-                    "width": page.rect.width,
-                    "height": page.rect.height,
+                    "width": page_width,
+                    "height": page_height,
                     "blocks": [],
                     "text": text,
                 }
 
-                for block in blocks:
-                    x0, y0, x1, y1, block_text, block_no, block_type = block
+                for block_no, row in enumerate(rows):
+                    block_text = textpage.get_text_bounded(row["l"], row["b"], row["r"], row["t"])
                     block_info = {
                         "block_id": f"p{page_num + 1}_b{block_no:03d}",
-                        "type": "paragraph" if block_type == 0 else "image",
+                        "type": "paragraph",
                         "text": block_text.strip(),
-                        "bbox": [round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)],
+                        "bbox": [round(row["l"], 1), round(row["b"], 1), round(row["r"], 1), round(row["t"], 1)],
                     }
                     if block_text.strip():
                         page_info["blocks"].append(block_info)
@@ -142,8 +163,8 @@ class MinerUAdapter:
             structured = {
                 "doc_id": Path(pdf_path).stem,
                 "parser": {
-                    "engine": "pymupdf_fallback",
-                    "version": fitz.version,
+                    "engine": "pypdfium2_fallback",
+                    "version": str(PYPDFIUM_INFO),
                 },
                 "page_count": len(pages),
                 "pages": pages,
@@ -159,7 +180,7 @@ class MinerUAdapter:
         except ImportError:
             return MinerUOutput(
                 success=False,
-                error="PyMuPDF 未安装，无法解析 PDF",
+                error="pypdfium2 未安装，无法解析 PDF",
             )
         except Exception as e:
             return MinerUOutput(
@@ -172,6 +193,12 @@ class MinerUAdapter:
         results = []
         for img_path in image_paths:
             # 图片不走 MinerU，直接返回占位结构
+            results.append(MinerUOutput(
+                markdown=f"![image]({img_path})",
+                success=True,
+            ))
+        return results
+��不走 MinerU，直接返回占位结构
             results.append(MinerUOutput(
                 markdown=f"![image]({img_path})",
                 success=True,

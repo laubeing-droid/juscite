@@ -918,38 +918,72 @@ def _pdf_section_phrases(snippet: str) -> list[str]:
     return list(dict.fromkeys(phrases))
 
 
+def _pdfium_search_rects(page, phrase: str, clip=None):
+    """短语 → [(l, b, r, t)]（PDFium bottom-left 坐标；clip=(l, b, r, t) 可选）。"""
+    textpage = page.get_textpage()
+    searcher = textpage.search(phrase, match_case=False)
+    rects = []
+    while True:
+        hit = searcher.get_next()
+        if hit is None:
+            break
+        index, count = hit
+        for i in range(textpage.count_rects(index, count)):
+            l, b, r, t = textpage.get_rect(i)
+            if clip is not None and (r <= clip[0] or l >= clip[2] or t <= clip[1] or b >= clip[3]):
+                continue
+            rects.append((l, b, r, t))
+    return rects
+
+
 def _find_pdf_section_anchor(doc, snippet: str):
     for phrase in _pdf_anchor_phrases(snippet):
-        for page_index in range(doc.page_count):
-            page = doc.load_page(page_index)
-            rects = page.search_for(phrase)
+        for page_index in range(len(doc)):
+            rects = _pdfium_search_rects(doc[page_index], phrase)
             if rects:
                 return page_index + 1, rects
     return None, []
 
 
 def _pdf_section_line_rects(page, anchor_rects, snippet: str):
-    import fitz
-
     if not anchor_rects:
         return []
     compact_len = len(_compact_pdf_text(snippet))
     line_count = max(1, min(10, (compact_len + 34) // 35))
-    anchor_top = min(float(rect.y0) for rect in anchor_rects)
-    clip_bottom = min(float(page.rect.height), max(float(rect.y1) for rect in anchor_rects) + 280)
-    clip = fitz.Rect(0, max(0, anchor_top - 6), float(page.rect.width), clip_bottom)
-    words = page.get_text('words', clip=clip)
-    lines: dict[tuple[int, int], list[tuple]] = {}
-    for word in words:
-        key = (int(word[5]), int(word[6]))
-        lines.setdefault(key, []).append(word)
+    page_width, page_height = page.get_size()
+    # anchor_rects 为 PDFium bottom-left 坐标 (l, b, r, t)；换算成与旧实现一致的
+    # top-down 语义（y0=上边缘、y1=下边缘）便于照搬原行选取逻辑。
+    anchor_top = min(float(page_height - rect[3]) for rect in anchor_rects)
+    clip_bottom = min(float(page_height), max(float(page_height - rect[1]) for rect in anchor_rects) + 280)
+    clip_top = max(0.0, anchor_top - 6)
+    # clip 在 PDFium 坐标下为 (l, b, r, t)
+    clip = (0.0, float(page_height) - clip_bottom, float(page_width), float(page_height) - clip_top)
+    textpage = page.get_textpage()
+    rows = []
+    for char_index in range(textpage.count_chars()):
+        l, b, r, t = textpage.get_charbox(char_index)
+        if r <= l or t <= b:
+            continue
+        if r <= clip[0] or l >= clip[2] or t <= clip[1] or b >= clip[3]:
+            continue
+        y0 = float(page_height) - t  # 上边缘（top-down）
+        y1 = float(page_height) - b  # 下边缘（top-down）
+        yc = (y0 + y1) / 2
+        h = y1 - y0
+        if rows and abs(yc - rows[-1]['yc']) <= max(h, rows[-1]['h']) / 2:
+            row = rows[-1]
+            row['x0'] = min(row['x0'], float(l))
+            row['y0'] = min(row['y0'], y0)
+            row['x1'] = max(row['x1'], float(r))
+            row['y1'] = max(row['y1'], y1)
+            row['h'] = max(row['h'], h)
+        else:
+            rows.append({'x0': float(l), 'y0': y0, 'x1': float(r), 'y1': y1, 'h': h, 'yc': yc})
     rects = []
-    for line_words in lines.values():
-        x0 = min(float(word[0]) for word in line_words)
-        y0 = min(float(word[1]) for word in line_words)
-        x1 = max(float(word[2]) for word in line_words)
-        y1 = max(float(word[3]) for word in line_words)
-        rects.append(fitz.Rect(x0, y0, x1, y1))
+    for row in rows:
+        rects.append(type('Rect', (), {
+            'x0': row['x0'], 'y0': row['y0'], 'x1': row['x1'], 'y1': row['y1'],
+        })())
     rects.sort(key=lambda rect: (float(rect.y0), float(rect.x0)))
     start_idx = 0
     for idx, rect in enumerate(rects):
@@ -960,9 +994,9 @@ def _pdf_section_line_rects(page, anchor_rects, snippet: str):
 
 
 def _pdf_risk_highlights(pdf_path: Path, risks: list[dict]) -> tuple[list[dict], int]:
-    import fitz
+    import pypdfium2 as pdfium
 
-    doc = fitz.open(str(pdf_path))
+    doc = pdfium.PdfDocument(str(pdf_path))
     enriched: list[dict] = []
     for risk in risks:
         found_page = None
@@ -975,21 +1009,23 @@ def _pdf_risk_highlights(pdf_path: Path, risks: list[dict]) -> tuple[list[dict],
             if not anchor_page or not anchor_rects:
                 continue
             found_page = found_page or anchor_page
-            page = doc.load_page(anchor_page - 1)
+            page = doc[anchor_page - 1]
+            page_width, page_height = page.get_size()
             rects = _pdf_section_line_rects(page, anchor_rects, snippet)
             if not rects:
-                min_y = max(0, min(float(rect.y0) for rect in anchor_rects) - 6)
-                max_y = min(float(page.rect.height), max(float(rect.y1) for rect in anchor_rects) + 260)
-                clip = fitz.Rect(0, min_y, float(page.rect.width), max_y)
+                # anchor_rects: PDFium (l, b, r, t) → top-down 语义
+                min_y = max(0, min(float(page_height - rect[3]) for rect in anchor_rects) - 6)
+                max_y = min(float(page_height), max(float(page_height - rect[1]) for rect in anchor_rects) + 260)
+                clip = (0.0, float(page_height) - max_y, float(page_width), float(page_height) - min_y)
                 for phrase in _pdf_section_phrases(snippet):
-                    rects.extend(page.search_for(phrase, clip=clip))
+                    rects.extend(_pdfium_search_rects(page, phrase, clip=clip))
             for rect in rects:
                 key = (
                     anchor_page,
-                    round(float(rect.x0) * 10),
-                    round(float(rect.y0) * 10),
-                    round(float(rect.x1) * 10),
-                    round(float(rect.y1) * 10),
+                    round(float(rect[0]) * 10),
+                    round(float(rect[1]) * 10),
+                    round(float(rect[2]) * 10),
+                    round(float(rect[3]) * 10),
                 )
                 if key in seen_rects:
                     continue
@@ -1006,9 +1042,8 @@ def _pdf_risk_highlights(pdf_path: Path, risks: list[dict]) -> tuple[list[dict],
                     break
                 if len(phrase) > 50:
                     continue
-                for page_index in range(doc.page_count):
-                    page = doc.load_page(page_index)
-                    rects = page.search_for(phrase)
+                for page_index in range(len(doc)):
+                    rects = _pdfium_search_rects(doc[page_index], phrase)
                     if rects:
                         found_page = page_index + 1
                         found_rects.extend((page_index + 1, rect) for rect in rects[:24])
@@ -1018,18 +1053,18 @@ def _pdf_risk_highlights(pdf_path: Path, risks: list[dict]) -> tuple[list[dict],
         item['page'] = found_page or risk.get('page') or 1
         item['highlights'] = []
         for page_number, rect in found_rects[:160]:
-            page = doc.load_page(page_number - 1)
-            width = float(page.rect.width)
-            height = float(page.rect.height)
+            page = doc[page_number - 1]
+            width, height = page.get_size()
+            l, b, r, t = float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])
             item['highlights'].append({
                 'page': page_number,
-                'x': float(rect.x0) / width * 100,
-                'y': float(rect.y0) / height * 100,
-                'w': float(rect.width) / width * 100,
-                'h': float(rect.height) / height * 100,
+                'x': l / width * 100,
+                'y': (height - t) / height * 100,
+                'w': (r - l) / width * 100,
+                'h': (t - b) / height * 100,
             })
         enriched.append(item)
-    page_count = doc.page_count
+    page_count = len(doc)
     doc.close()
     return enriched, page_count
 
@@ -1142,19 +1177,22 @@ def preview_document(task_id):
     filename = task.get('original_filename') or task.get('document_name') or file_path.name
 
     if ext == '.pdf':
-        import fitz
+        import pypdfium2 as pdfium
 
-        doc = fitz.open(str(file_path))
+        doc = pdfium.PdfDocument(str(file_path))
         pages = []
-        for page_index in range(doc.page_count):
-            page = doc.load_page(page_index)
-            pages.append({
-                'page': page_index + 1,
-                'width': float(page.rect.width),
-                'height': float(page.rect.height),
-                'image_url': f'/api/task/{task_id}/preview-page/{page_index + 1}',
-            })
-        doc.close()
+        try:
+            for page_index in range(len(doc)):
+                page = doc[page_index]
+                width, height = page.get_size()
+                pages.append({
+                    'page': page_index + 1,
+                    'width': float(width),
+                    'height': float(height),
+                    'image_url': f'/api/task/{task_id}/preview-page/{page_index + 1}',
+                })
+        finally:
+            doc.close()
         risks, page_count = _pdf_risk_highlights(file_path, risks)
         return jsonify({
             'mode': 'pdf',
@@ -1195,10 +1233,10 @@ def preview_pdf_page(task_id, page_number):
     if not file_path or not file_path.exists() or file_path.suffix.lower() != '.pdf':
         return jsonify({'error': 'PDF 文件不存在'}), 404
 
-    import fitz
+    import pypdfium2 as pdfium
 
-    doc = fitz.open(str(file_path))
-    if page_number < 1 or page_number > doc.page_count:
+    doc = pdfium.PdfDocument(str(file_path))
+    if page_number < 1 or page_number > len(doc):
         doc.close()
         return jsonify({'error': '页码超出范围'}), 404
 
@@ -1206,9 +1244,8 @@ def preview_pdf_page(task_id, page_number):
     cache_dir.mkdir(parents=True, exist_ok=True)
     image_path = cache_dir / f'page-{page_number:04d}.png'
     if not image_path.exists():
-        page = doc.load_page(page_number - 1)
-        pix = page.get_pixmap(matrix=fitz.Matrix(1.8, 1.8), alpha=False)
-        pix.save(str(image_path))
+        page = doc[page_number - 1]
+        page.render(scale=1.8).to_pil().save(str(image_path))
     doc.close()
     return send_file(image_path, mimetype='image/png')
 

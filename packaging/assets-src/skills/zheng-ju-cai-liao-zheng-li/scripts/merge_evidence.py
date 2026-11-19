@@ -7,7 +7,7 @@
     python merge_evidence.py "D:\\输出\\证据材料合集.pdf" '["D:/证据/收条1.jpg","D:/证据/判决书.pdf"]'
 
 依赖:
-    pip install PyMuPDF reportlab Pillow
+    pip install pypdfium2 reportlab Pillow
 """
 import sys, json, os, io
 from reportlab.lib.pagesizes import A4
@@ -17,10 +17,10 @@ from reportlab.lib.utils import ImageReader
 from PIL import Image
 
 try:
-    import fitz  # PyMuPDF
-    HAS_FITZ = True
+    import pypdfium2 as pdfium
+    HAS_PDFIUM = True
 except ImportError:
-    HAS_FITZ = False
+    HAS_PDFIUM = False
 
 PAGE_W, PAGE_H = A4  # 595.27 x 841.89 pts
 MARGIN = 5 * mm  # 5mm narrow border
@@ -62,22 +62,19 @@ def jpg_to_pdf_a4_pages(jpg_path, rotation=0):
     return pages
 
 def pdf_pages_to_a4_scaled(pdf_path, page_indices=None):
-    """Render PDF pages as A4 images (fitz required). Returns list of page dicts."""
-    if not HAS_FITZ:
-        raise RuntimeError('PyMuPDF (fitz) not installed. Run: pip install PyMuPDF')
-    doc = fitz.open(pdf_path)
+    """Render PDF pages as A4 images (pypdfium2 required). Returns list of page dicts."""
+    if not HAS_PDFIUM:
+        raise RuntimeError('pypdfium2 not installed. Run: pip install pypdfium2')
+    doc = pdfium.PdfDocument(pdf_path)
     total = len(doc)
     indices = page_indices if page_indices else range(total)
     pages = []
     for pi in indices:
         page = doc[pi]
         # Detect rotation
-        rot = page.rotation
+        rot = page.get_rotation()
         # Render at high DPI for quality
-        mat = fitz.Matrix(2.0, 2.0)
-        pix = page.get_pixmap(matrix=mat)
-        img_data = pix.tobytes('png')
-        pil_img = Image.open(io.BytesIO(img_data))
+        pil_img = page.render(scale=2.0).to_pil()
         # Auto-rotate landscape pages
         w0, h0 = pil_img.size
         if rot == 90:

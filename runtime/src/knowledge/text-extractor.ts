@@ -395,18 +395,20 @@ def ocr_image(image):
 try:
     suffix = os.path.splitext(path)[1].lower()
     if suffix == ".pdf":
-        import fitz
-        doc = fitz.open(path)
-        for page in doc:
-            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
-            try:
-                from PIL import Image
-                image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                text = ocr_image(image)
-            finally:
-                pix = None
-            if text.strip():
-                texts.append(text)
+        import pypdfium2 as pdfium
+        doc = pdfium.PdfDocument(path)
+        try:
+            for page in doc:
+                try:
+                    from PIL import Image
+                    image = page.render(scale=2).to_pil()
+                    text = ocr_image(image)
+                finally:
+                    image = None
+                if text.strip():
+                    texts.append(text)
+        finally:
+            doc.close()
     else:
         from PIL import Image
         with Image.open(path) as image:

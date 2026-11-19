@@ -200,18 +200,21 @@ def auto_ocr(file_path: str) -> dict:
         except Exception:
             pass
 
-        # 兜底：PyMuPDF
+        # 兜底：pypdfium2
         try:
-            import fitz
-            doc = fitz.open(str(path))
-            pages = [p.get_text("text") for p in doc]
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(str(path))
+            try:
+                pages = [p.get_textpage().get_text_range() for p in doc]
+            finally:
+                doc.close()
             text = "\n\n".join(pages)
             if text.strip():
                 return {
                     "success": True,
                     "text": text,
                     "file_path": file_path,
-                    "engine": "pymupdf",
+                    "engine": "pypdfium2",
                     "confidence": 0.9,
                     "ocr_performed": False,
                 }

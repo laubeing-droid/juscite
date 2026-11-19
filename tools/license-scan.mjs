@@ -30,7 +30,7 @@ const ALLOWED = new Set([
   'Artistic-2.0', 'PostgreSQL', 'NCSA', 'PSF-2.0', 'PSF-1.0', 'NBPL-1.0',
 ]);
 
-// tokenize: 括号 / OR / AND / token
+// tokenize: 括号 / OR / AND / 逗号(=OR，pip License 字段列举惯例) / token
 function tokenize(expr) {
   const toks = [];
   let i = 0;
@@ -39,8 +39,9 @@ function tokenize(expr) {
     if (/\s/.test(c)) { i++; continue; }
     if (c === '(') { toks.push({ t: 'lp' }); i++; continue; }
     if (c === ')') { toks.push({ t: 'rp' }); i++; continue; }
+    if (c === ',') { toks.push({ t: 'or' }); i++; continue; }
     let j = i;
-    while (j < expr.length && !/[\s()]/.test(expr[j])) j++;
+    while (j < expr.length && !/[\s(),]/.test(expr[j])) j++;
     const word = expr.slice(i, j);
     const up = word.toUpperCase();
     if (up === 'OR') toks.push({ t: 'or' });

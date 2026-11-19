@@ -24,7 +24,7 @@ description: 证据材料整理：接收案件相关文件（起诉状、证据�
 | 文件类型 | 用途 | 读取方式 |
 |---------|------|---------|
 | **起诉状/案情材料**（.docx） | 了解案件背景、证据关系、当事人信息 | `python-docx` 读取文字 |
-| **证据材料**（PDF/JPG） | 提取关键内容，确定证据名称、页数 | `pdfplumber` / `fitz` 提取文字 |
+| **证据材料**（PDF/JPG） | 提取关键内容，确定证据名称、页数 | `pdfplumber` / `pypdfium2` 提取文字 |
 | **收条照片**（JPG） | 照片转 PDF 加入合集 | PIL 读取原文件，不做 OCR |
 
 **注意：**
@@ -176,4 +176,4 @@ description: 证据材料整理：接收案件相关文件（起诉状、证据�
 | `scripts/gen_evidence_list.py` | 生成证据清单 Word 文档 |
 | `scripts/merge_evidence.py` | 合并证据材料为 PDF 合集 |
 
-依赖：`pip install python-docx pypdf reportlab Pillow PyMuPDF pdfplumber`
+依赖：`pip install python-docx pypdf reportlab Pillow pypdfium2 pdfplumber`
