@@ -6,24 +6,55 @@
  * 断言（对照 v2 §5.1.4 七条，本批为 B1 迁核前的适配态）：
  *   1. build     HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD，不是陈旧 dist；
  *                构建目录在 runtime/ 内以解析 node_modules，跑完即删）；
- *   2. count     路由表总长 == 209 = core 99 + C2 六能力模块 2 条 + C3 首批
- *                业务模块 11 条 + C3 续批 15 条 + C3 剩余·甲批 36 条 + C3
- *                剩余·乙批 46 条追加（createHttpServer 装配实录；模块路由经
- *                ModuleHost startSync 挂载，I-1 追加在 core 之后）；
+ *   2. count     路由表总长 == 264 = core 99 + C2 六能力模块 2 条 + C3 首批
+ *                业务模块 11 条 + C3 续批 15 条 + B5 批4 M06 14 条（追加在
+ *                redaction 模块段尾，2026-11-19）+ B5 批4b M07 12 条（追加在
+ *                privacy 模块段尾，2026-11-19）+ C3 剩余·甲批 44 条（含 B4
+ *                后续 cases +8，2026-11-19）+ C3 剩余·乙批 46 条追加 +
+ *                B5 批5 M14 13 条（追加在 mcp.center 模块段尾，2026-11-19）+
+ *                批6 M08 残余 5 条（追加在 law-library 模块段尾，2026-11-19）+
+ *                批6 M10 残余 3 条（追加在 tasks-board 模块段尾，2026-11-19）
+ *                （createHttpServer 装配实录；模块路由经 ModuleHost startSync
+ *                挂载，I-1 追加在 core 之后）；
  *   3. sha       前 99 条 `METHOD path` 有序行 sha256 == 基线常量
  *                BASELINE_SHA256（导出前快照，2026-11-18 实算自 HEAD ef8325a）；
  *   4. list      前 99 条与基线 BASELINE_LINES 逐条一致（漂移时报出第一条分歧）；
  *   4b. append   追加段逐位在表尾：第 100 位 = POST 声明面
  *                /v1/juscite.host.capabilities/capabilities、第 101 位 = POST
  *                裁决面 /v1/juscite.host.capabilities/calls/:callId（C2 批次）；
- *                第 102-112 位 = C3 首批 11 条（audit 3 → law-library 3 →
- *                tasks 3 → onboarding 2，2026-11-18 实录自 HEAD）；
- *                第 113-127 位 = C3 续批 15 条（schedule 6 → redaction 3 →
- *                privacy 4 → mcp.jc 2，2026-11-18 实录自 HEAD 92a2ac0 后）；
- *                第 128-163 位 = C3 剩余·甲批 36 条（airplane 3 → clients 5 →
- *                cases 20 → support 4 → skills.custombin 4，2026-11-18 实录）；
- *                第 164-209 位 = C3 剩余·乙批 46 条（evidence 7 → documents 20 →
- *                chats 1 → weixin 5 → settings 13，2026-11-18 实录）。
+ *                第 102-104 位 = C3 首批 audit 3；
+ *                第 105-107 位 = C3 首批 law-library 3（2026-11-18 实录自 HEAD）；
+ *                第 108-112 位 = 批6 M08 残余 5 条（追加在 law-library 模块段尾：
+ *                facets GET、search GET、update GET、update/check POST、
+ *                update/install POST——2026-11-19）；
+ *                第 113-115 位 = C3 首批 tasks 3（2026-11-18 实录自 HEAD）；
+ *                第 116-118 位 = 批6 M10 残余 3 条（追加在 tasks-board 模块段尾：
+ *                :id PATCH、:id/due POST、:id DELETE；#108 caseList 走既有
+ *                GET tasks?caseId= 零新行——2026-11-19）；
+ *                第 119-120 位 = C3 首批 onboarding 2；
+ *                第 121-129 位 = C3 续批前段 9 条（schedule 6 → redaction 3，
+ *                2026-11-18 实录自 HEAD 92a2ac0 后）；
+ *                第 130-143 位 = B5 批4 M06 14 条（追加在 redaction 模块段尾：
+ *                sources pick/list、startSource、document:start、cancel、
+ *                finalize、confirm、return-to-review、review get/page/
+ *                thumbnail/save/decision、derivatives export——2026-11-19）；
+ *                第 144-147 位 = C3 续批后段·privacy 4 条；
+ *                第 148-159 位 = B5 批4b M07 12 条（追加在 privacy 模块段尾：
+ *                preflight、preflight/unlock、pending POST/GET、pending resume/
+ *                discard、rules GET/POST/toggle/DELETE、rules export/import
+ *                ——2026-11-19）；
+ *                第 160-161 位 = mcp.jc 2 条；
+ *                第 162-205 位 = C3 剩余·甲批 44 条（airplane 3 → clients 5 →
+ *                cases 28（M01/M02 20 + B4 后续 8：import/scan、import/
+ *                default-folder、import、import/create、cases/:id/autofill、
+ *                import/analyze、recognize-contract、ai-requests——2026-11-19
+ *                I-1 追加在 cases 模块段尾）→ support 4 → skills.custombin 4）；
+ *                第 206-251 位 = C3 剩余·乙批 46 条（evidence 7 → documents 20 →
+ *                chats 1 → weixin 5 → settings 13，2026-11-18 实录）；
+ *                第 252-264 位 = B5 批5 M14 13 条（追加在 mcp.center 模块段尾：
+ *                center GET/health/readiness、plugins install/import-legacy/
+ *                uninstall/configure/toggle、custom list/add/update/remove/
+ *                toggle——2026-11-19）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
@@ -249,7 +280,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 209（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + C3 剩余·甲批追加 36 + C3 剩余·乙批追加 46，实录 ${recorded.length}）`, recorded.length === 209);
+check('core/count', `路由表总长 == 264（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 46 + B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19），实录 ${recorded.length}）`, recorded.length === 264);
 const coreLines = lines.slice(0, 99);
 check('core/sha', `前 99 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -265,12 +296,34 @@ const C3_APPEND_TAIL = [
   'POST /v1/juscite.audit.ledger/entries',
   'GET /v1/juscite.audit.ledger/entries',
   'GET /v1/juscite.audit.ledger/verify',
+];
+const C3_LAW_APPEND_TAIL = [
   'GET /v1/juscite.law.library/mirror',
   'GET /v1/juscite.law.library/documents',
   'GET /v1/juscite.law.library/documents/:id',
+];
+// 批6（2026-11-19）：M08 残余 5 条（#94 facets/#95 search/#97-98 update 三面）
+// I-1 追加在 law-library 模块段尾。
+const B6_LAW_APPEND_TAIL = [
+  'GET /v1/juscite.law.library/facets',
+  'GET /v1/juscite.law.library/search',
+  'GET /v1/juscite.law.library/update',
+  'POST /v1/juscite.law.library/update/check',
+  'POST /v1/juscite.law.library/update/install',
+];
+const C3_TASKS_APPEND_TAIL = [
   'POST /v1/juscite.tasks.board/tasks',
   'GET /v1/juscite.tasks.board/tasks',
   'POST /v1/juscite.tasks.board/tasks/:id/complete',
+];
+// 批6（2026-11-19）：M10 残余 3 条（#110 update/#111 setDue/#112 remove）
+// I-1 追加在 tasks-board 模块段尾（#108 caseList 走既有 GET tasks?caseId=，零新行）。
+const B6_TASKS_APPEND_TAIL = [
+  'PATCH /v1/juscite.tasks.board/tasks/:id',
+  'POST /v1/juscite.tasks.board/tasks/:id/due',
+  'DELETE /v1/juscite.tasks.board/tasks/:id',
+];
+const C3_ONBOARDING_APPEND_TAIL = [
   'GET /v1/juscite.onboarding.checklist/state',
   'POST /v1/juscite.onboarding.checklist/steps/:stepId/complete',
 ];
@@ -284,10 +337,49 @@ const C3B_APPEND_TAIL = [
   'POST /v1/juscite.redaction.anonymizer/jobs',
   'GET /v1/juscite.redaction.anonymizer/jobs',
   'GET /v1/juscite.redaction.anonymizer/jobs/:id',
+];
+const B5_M06_APPEND_TAIL = [
+  // B5 批4 M06 14 条（追加在 redaction 模块段尾，2026-11-19；#62/#63/#66/#67/
+  // #68/#69/#70/#76/#71/#72/#73/#74/#75/#78 依链序）
+  'POST /v1/juscite.redaction.anonymizer/sources',
+  'GET /v1/juscite.redaction.anonymizer/sources',
+  'POST /v1/juscite.redaction.anonymizer/sources/:id/jobs',
+  'POST /v1/juscite.redaction.anonymizer/documents/:id/jobs',
+  'POST /v1/juscite.redaction.anonymizer/jobs/:id/cancel',
+  'POST /v1/juscite.redaction.anonymizer/jobs/:id/finalize',
+  'POST /v1/juscite.redaction.anonymizer/jobs/:id/confirm',
+  'POST /v1/juscite.redaction.anonymizer/jobs/:id/return-to-review',
+  'GET /v1/juscite.redaction.anonymizer/jobs/:id/review',
+  'GET /v1/juscite.redaction.anonymizer/jobs/:id/review/page',
+  'GET /v1/juscite.redaction.anonymizer/jobs/:id/review/thumbnail',
+  'POST /v1/juscite.redaction.anonymizer/jobs/:id/review/save',
+  'POST /v1/juscite.redaction.anonymizer/jobs/:id/review/decision',
+  'POST /v1/juscite.redaction.anonymizer/derivatives/:id/export',
+];
+const C3B2_APPEND_TAIL = [
+  // C3 续批后段·privacy 4 条（位次不变；表位 [135..138]）
   'POST /v1/juscite.privacy.vault/restore-text',
   'GET /v1/juscite.privacy.vault/maps',
   'GET /v1/juscite.privacy.vault/maps/:id',
   'GET /v1/juscite.privacy.vault/profiles',
+];
+const B5_B4B_APPEND_TAIL = [
+  // B5 批4b M07 12 条（追加在 privacy 模块段尾，2026-11-19；#79/#80/#81/#82/
+  // #83/#84/#87/#88/#89/#90/#91/#92 依链序）
+  'POST /v1/juscite.privacy.vault/preflight',
+  'POST /v1/juscite.privacy.vault/preflight/unlock',
+  'POST /v1/juscite.privacy.vault/pending',
+  'GET /v1/juscite.privacy.vault/pending',
+  'POST /v1/juscite.privacy.vault/pending/:id/resume',
+  'DELETE /v1/juscite.privacy.vault/pending/:id',
+  'GET /v1/juscite.privacy.vault/rules',
+  'POST /v1/juscite.privacy.vault/rules',
+  'POST /v1/juscite.privacy.vault/rules/:id/toggle',
+  'DELETE /v1/juscite.privacy.vault/rules/:id',
+  'POST /v1/juscite.privacy.vault/rules/export',
+  'POST /v1/juscite.privacy.vault/rules/import',
+];
+const JC_APPEND_TAIL = [
   'GET /v1/juscite.mcp.jc/registry',
   'POST /v1/juscite.mcp.jc/tools/:name/invoke',
 ];
@@ -323,6 +415,16 @@ const C3C_APPEND_TAIL = [
   'POST /v1/juscite.cases.registry/conflicts',
   'GET /v1/juscite.cases.registry/conflicts',
   'POST /v1/juscite.cases.registry/conflicts/:id/resolve',
+  // cases B4 后续 8（2026-11-19 I-1 追加在模块段尾；#11/#13/#14/#16 目录导入
+  // + #12/#15/#17 内核数据面壳（执行面具名 501）+ ai-requests 台账）
+  'POST /v1/juscite.cases.registry/import/scan',
+  'GET /v1/juscite.cases.registry/import/default-folder',
+  'POST /v1/juscite.cases.registry/import',
+  'POST /v1/juscite.cases.registry/import/create',
+  'POST /v1/juscite.cases.registry/cases/:id/autofill',
+  'POST /v1/juscite.cases.registry/import/analyze',
+  'POST /v1/juscite.cases.registry/recognize-contract',
+  'GET /v1/juscite.cases.registry/ai-requests',
   // support 4（M18 支持与诊断）
   'GET /v1/juscite.support.diagnostics/diagnostics',
   'POST /v1/juscite.support.diagnostics/diagnostics/upload',
@@ -388,15 +490,43 @@ const C3D_APPEND_TAIL = [
   'DELETE /v1/juscite.settings.book/providers/custom/:id',
   'GET /v1/juscite.settings.book/providers/custom/:id/models',
 ];
+// B5 批5 M14 13（2026-11-19 I-1 追加在 mcp.center 模块段尾；#139+#147 center
+// 全量清单 + #140 health + #141 readiness + #142-146 plugins 五通道 +
+// #134-138 custom 五通道；import-legacy 字面量段先于 :id 注册，遮蔽守卫）
+const B5_M14_APPEND_TAIL = [
+  'GET /v1/juscite.mcp.center/center',
+  'GET /v1/juscite.mcp.center/health',
+  'GET /v1/juscite.mcp.center/readiness',
+  'POST /v1/juscite.mcp.center/plugins',
+  'POST /v1/juscite.mcp.center/plugins/import-legacy',
+  'POST /v1/juscite.mcp.center/plugins/:id/uninstall',
+  'POST /v1/juscite.mcp.center/plugins/:id/configure',
+  'POST /v1/juscite.mcp.center/plugins/:id/toggle',
+  'GET /v1/juscite.mcp.center/custom',
+  'POST /v1/juscite.mcp.center/custom',
+  'PATCH /v1/juscite.mcp.center/custom/:id',
+  'DELETE /v1/juscite.mcp.center/custom/:id',
+  'POST /v1/juscite.mcp.center/custom/:id/toggle',
+];
 check('core/append-tail',
-  '追加段逐位在表尾：[99]=C2 声明面、[100]=C2 裁决面、[101..111]=C3 首批 11 条（audit3→law3→tasks3→onboarding2）、[112..126]=C3 续批 15 条（schedule6→redaction3→privacy4→jc2）、[127..162]=C3 剩余·甲批 36 条（airplane3→clients5→cases20→support4→skills.custombin4）、[163..208]=C3 剩余·乙批 46 条（evidence7→documents20→chats1→weixin5→settings13）',
+  '追加段逐位在表尾：[99]=C2 声明面、[100]=C2 裁决面、[101..103]=C3 首批 audit 3、[104..106]=law 3、[107..111]=批6 M08 残余 5（law 模块段尾）、[112..114]=tasks 3、[115..117]=批6 M10 残余 3（tasks 模块段尾）、[118..119]=onboarding 2、[120..128]=C3 续批前段 9 条（schedule6→redaction3）、[129..142]=B5 批4 M06 14 条（redaction 模块段尾）、[143..146]=C3 续批后段 privacy 4 条、[147..158]=B5 批4b M07 12 条（privacy 模块段尾）、[159..160]=mcp.jc 2 条、[161..204]=C3 剩余·甲批 44 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】→support4→skills.custombin4）、[205..250]=C3 剩余·乙批 46 条（evidence7→documents20→chats1→weixin5→settings13）、[251..263]=B5 批5 M14 13 条（mcp.center 模块段尾）',
   lines[99] === 'POST /v1/juscite.host.capabilities/capabilities'
     && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId'
     && C3_APPEND_TAIL.every((want, i) => lines[101 + i] === want)
-    && C3B_APPEND_TAIL.every((want, i) => lines[112 + i] === want)
-    && C3C_APPEND_TAIL.every((want, i) => lines[127 + i] === want)
-    && C3D_APPEND_TAIL.every((want, i) => lines[163 + i] === want),
-  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} c3Tail=${JSON.stringify(lines.slice(101, 112))} c3bTail=${JSON.stringify(lines.slice(112, 127))} c3cTail=${JSON.stringify(lines.slice(127, 163))} c3dTail=${JSON.stringify(lines.slice(163, 209))}`);
+    && C3_LAW_APPEND_TAIL.every((want, i) => lines[104 + i] === want)
+    && B6_LAW_APPEND_TAIL.every((want, i) => lines[107 + i] === want)
+    && C3_TASKS_APPEND_TAIL.every((want, i) => lines[112 + i] === want)
+    && B6_TASKS_APPEND_TAIL.every((want, i) => lines[115 + i] === want)
+    && C3_ONBOARDING_APPEND_TAIL.every((want, i) => lines[118 + i] === want)
+    && C3B_APPEND_TAIL.every((want, i) => lines[120 + i] === want)
+    && B5_M06_APPEND_TAIL.every((want, i) => lines[129 + i] === want)
+    && C3B2_APPEND_TAIL.every((want, i) => lines[143 + i] === want)
+    && B5_B4B_APPEND_TAIL.every((want, i) => lines[147 + i] === want)
+    && JC_APPEND_TAIL.every((want, i) => lines[159 + i] === want)
+    && C3C_APPEND_TAIL.every((want, i) => lines[161 + i] === want)
+    && C3D_APPEND_TAIL.every((want, i) => lines[205 + i] === want)
+    && B5_M14_APPEND_TAIL.every((want, i) => lines[251 + i] === want),
+  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} lawTail=${JSON.stringify(lines.slice(104, 107))} b6lawTail=${JSON.stringify(lines.slice(107, 112))} tasksTail=${JSON.stringify(lines.slice(112, 115))} b6tasksTail=${JSON.stringify(lines.slice(115, 118))} onboardTail=${JSON.stringify(lines.slice(118, 120))} c3bTail=${JSON.stringify(lines.slice(120, 129))} b5m06Tail=${JSON.stringify(lines.slice(129, 143))} c3b2Tail=${JSON.stringify(lines.slice(143, 147))} b5b4bTail=${JSON.stringify(lines.slice(147, 159))} jcTail=${JSON.stringify(lines.slice(159, 161))} c3cTail=${JSON.stringify(lines.slice(161, 205))} c3dTail=${JSON.stringify(lines.slice(205, 251))} b5m14Tail=${JSON.stringify(lines.slice(251, 264))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）
