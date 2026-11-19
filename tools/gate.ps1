@@ -6,7 +6,7 @@
 #   repack   node packaging\scripts\b9x-repack.mjs (asar pack + byte-audit + app-dir refresh)
 #   eb       electron-builder --prepackaged ..\out\app-dir  (cwd packaging\repack;
 #            PROXY ENV VARS ARE REMOVED FIRST - with a dead local proxy set eb hangs forever)
-#   zip      7z flat-pack app-dir -> dist\Juscite-0.2.0-win-x64.zip (playbook SS4.4)
+#   zip      7z flat-pack app-dir -> dist\Juscite-0.4.0-win-x64.zip (playbook SS4.4)
 #   sha      SHA-256 of both distribution artifacts (fresh readings)
 #   reanchor re-set tools\verify.ps1 SS3 $expectedArtifacts to those fresh readings,
 #            then print the -RegenerateHashes / three-accounts checklist
@@ -41,7 +41,7 @@ $repackDir   = Join-Path $repoRoot 'packaging\repack'
 $ebCli       = Join-Path $wsRoot '.tools\node_modules\electron-builder\cli.js'
 $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
-$artifacts   = @('Juscite-Setup-0.2.0-x64.exe', 'Juscite-0.2.0-win-x64.zip')
+$artifacts   = @('Juscite-Setup-0.4.0-x64.exe', 'Juscite-0.4.0-win-x64.zip')
 
 $order  = @('mirror', 'shellbuild', 'shellmain', 'repack', 'wheels', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
 $script:FreshSha = $null
@@ -158,7 +158,7 @@ function Step-Eb {
 }
 
 function Step-Zip {
-  Write-Output '=== [zip] 7z flat-pack app-dir -> dist\Juscite-0.2.0-win-x64.zip ==='
+  Write-Output '=== [zip] 7z flat-pack app-dir -> dist\Juscite-0.4.0-win-x64.zip ==='
   if (-not (Test-Path -LiteralPath $sevenZip)) { Write-Fail "7z not found: $sevenZip" }
   $zipPath = Join-Path $distDir $artifacts[1]
   Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue

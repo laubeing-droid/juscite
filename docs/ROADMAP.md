@@ -114,7 +114,7 @@
 | ISSUES-02 | 图标是 OpenAI 标（exe 未设图标 + K3 登录窗 favicon），要换我方黑白 | 品牌 | ✅ B0-R2 已修（2026-11-18：logo 资产替换+exe/NSIS 图标；**待业主装机复验**）|
 | ISSUES-03 | 「juscite」小写（设置窗标题/侧栏底部/更新菜单）→ 统一 Juscite | 品牌 | ✅ B0-R2 已修（61 处统一；**待业主装机复验**）|
 | ISSUES-04 | 模型归属显示 DeepSeek ≠ 智谱地址；上古模型列表（glm-4.5/4.6/4.7/5/5.1…）；默认模型 gpt-5-6-sol 残留。**业主反复说过多次，高优先** | 模型目录族 | ✅ 线 A1 已修（`0c45926`：供应商身份钳制+现行集目录+缺省回填）；可见列表=壳直连上游 /models，runtime 不可过滤→B0-R（壳侧）收尾 |
-| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ 线 A1 诚实面已交（chatgptRouting 不静默）；**2026-11-19 业主令「要做」→ 施工方案已入库（见下方详方案小节），新会话开工；工时 1~2 天** |
+| ISSUES-05 | ChatGPT 账号登录成功但对话仍走智谱端点报「模型不存在」（登录↔路由断链，K3 首次实测） | 模型目录族 | ✅ **已修（2026-11-19 深水区轨道A批1）**：auth-mode=chatgpt 回合路由接管 codex app-server 执行器（delegate=codex 新执行面，智谱 slug 永不上车；内核取证=oauth 路由在 npm 外挂插件不可离线用，通道定案按原版 createModelClient 同构）；壳侧 authMode/codexBinaryPath 传递打通生产可达；chatgptRouting 面翻转 available:true；probe-iss05-route 19 checks ALL PASS（含真账号回合实测 completed 零 1211 标记，业主 prolite 登录态）；五门禁全绿（tsc×2 / b7-k3-auth 33 / route-table 28 / b2-a4 66）；**待重打装机复验** |
 | ISSUES-06 | composer 模型选择器塞满过期/臆造型号（glm-5.3-flashx/flashx-legal），选中 glm-4.5 | 模型目录族 | ✅ 线 A1 同根已修（钳制现行集）；composer 可见列表同 ISSUES-04 尾巴→B0-R |
 | ISSUES-07 | 每次启动「等待智能体连接/反应」等待态；业主要求提速或 0.1s 消解 | 体验 | ✅ B0-R4 已修（2026-11-18：runtime 提前到 module-init 拉起 + 窗框先出渲染后挂——vendor 等待态在启动链路结构性不可渲染且 CD-4 闩死不可能触发；dev 壳实测窗框 325ms/composer 1922ms；probe-b0r4 11 checks 绿；**待重打装机复验**）|
 | ISSUES-08 | 打开文件弹「打开文件使用」选择器（Antigravity 默认），要求系统默认直开 | 体验 | ✅ B0-R4 已修（2026-11-18：定性=vendor 自绘编辑器菜单（本体 I-6 只读）；主进程侧 editor:list 按 vendor 契约重写 + defaultEditorId 钉死 system（第三方 IDE 永不默认）+ 双开缺陷修复；probe-b0r4 11 checks 绿；**待重打装机复验**；菜单本体消除需 vendor 改造另行裁定）|

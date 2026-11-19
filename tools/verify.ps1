@@ -1,4 +1,4 @@
-﻿# verify.ps1 - Juscite 0.2.0 delivery verification (playbook 4.6)
+﻿# verify.ps1 - Juscite 0.4.0 delivery verification (playbook 4.6)
 # Sections: 1) identity scan (brand-scan.mjs)  2) integrity hashes
 #           3) distribution artifacts         4) -TestRun (data-isolated launch)
 # Usage:
@@ -22,13 +22,14 @@ $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
 $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 
 # Expected distribution artifacts (real SHA-256, computed from the actual files).
-# 2026-11-18 B0-R2 图标换装轮 rebuild（ISSUES-02/03：黑白主标 PNG/ICO + exe rcedit 图标 +
-# 安装器 icon.ico + 显示文案 Juscite 统一）：tsc -> runtime/dist (81 files incl. host/)
-# -> asar-src mirror -> app.asar repack -> exe rcedit icon -> electron-builder
-# --prepackaged NSIS + zip(7z app-dir 顶层扁平)。Fresh readings。
+# 2026-11-19 统一收口轮 0.4.0 口径 rebuild（三轨汇合：批1 ISSUES-05 接线 / 批3 前端接管
+# 0.4.0 / 批7 wheel 许可核对）：tsc 发射编译 -> runtime/dist -> asar-src mirror ->
+# shellbuild+shellmain（壳源入包）-> app.asar repack -> electron-builder --prepackaged
+# NSIS + zip(7z app-dir 顶层扁平)。哈希由 gate.ps1 reanchor 步以 fresh readings 重锚
+#（下方占位零值在链跑后被覆盖；链跑前按设计 fail-closed）。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.2.0-x64.exe'; Sha256 = '7ae753a0a490b6ff86adb433d258c8467c176f81082016e4ba0e684df5143353' },
-  @{ Path = 'Juscite-0.2.0-win-x64.zip'; Sha256 = 'f0998f73e23463a36587489fe684f6f203f6bee128edeae4358cd8671996e6df' }
+  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '57d3681525d6037879f3b091c88570c69e1a52dfd640653d677729e29f710eba' },
+  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = 'ca22f0c2def4e2f8739acb211724f925b805d33c16ed5f211a6ed5f0065de38d' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -129,7 +130,7 @@ if (-not $TestRun) {
 # ---------------------------------------------------------------------------
 if ($TestRun) {
   Write-Output '=== [-TestRun] isolated launch check ==='
-  $zip = Join-Path $distDir 'Juscite-0.2.0-win-x64.zip'
+  $zip = Join-Path $distDir 'Juscite-0.4.0-win-x64.zip'
   if (-not (Test-Path -LiteralPath $zip)) { Write-Fail 'portable zip not found' }
   $userData = Join-Path $env:APPDATA 'Juscite'
   $backup = $null

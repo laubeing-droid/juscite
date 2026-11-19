@@ -160,7 +160,7 @@ let recount = null;
 console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
 {
   // 分发产物在位
-  for (const f of ['packaging/out/dist/Juscite-Setup-0.2.0-x64.exe', 'packaging/out/dist/Juscite-0.2.0-win-x64.zip']) {
+  for (const f of ['packaging/out/dist/Juscite-Setup-0.4.0-x64.exe', 'packaging/out/dist/Juscite-0.4.0-win-x64.zip']) {
     check(`I5/dist`, `${f} 在位`, existsSync(join(ROOT, f)));
   }
   // 哈希基线行数 == HANDOFF 记载
@@ -311,8 +311,8 @@ console.log('I7) 分发产物（NSIS/zip）内嵌 app.asar 与盘上同源');
     });
   };
   const asarPath = join(ROOT, 'packaging/out/app-dir/resources/app.asar');
-  const zipPath = join(ROOT, 'packaging/out/dist/Juscite-0.2.0-win-x64.zip');
-  const exePath = join(ROOT, 'packaging/out/dist/Juscite-Setup-0.2.0-x64.exe');
+  const zipPath = join(ROOT, 'packaging/out/dist/Juscite-0.4.0-win-x64.zip');
+  const exePath = join(ROOT, 'packaging/out/dist/Juscite-Setup-0.4.0-x64.exe');
   const verif = read('docs/VERIFICATION.md');
   const asarSha = existsSync(asarPath) ? await shaFile(asarPath) : '';
   const zipSha = existsSync(zipPath) ? await shaFile(zipPath) : '';
