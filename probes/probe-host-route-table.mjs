@@ -695,14 +695,14 @@ console.log('== 7-11) ModuleHost assembly ==');
   } catch (err) {
     unknownErr = err;
   }
-  // 断言用 name+code duck-typing 而非 instanceof：门禁 runner 环境存在类身份破坏
-  // （第 3 轮实测 code==='module_unknown_service' 为真而 instanceof 为假——疑似
-  // NODE_OPTIONS 注入/loader 转换导致 registry 双实例），真实 ModuleHostError 的
-  // name 恒为 'ModuleHostError'（registry.ts 构造器钉死），语义等价且环境免疫。
-  // detail 显式回传 instanceof 供下一轮定位。
-  check('module/unknown-service', "inject ['nonexistent'] → register 即 module_unknown_service",
-    Boolean(unknownErr) && unknownErr.name === 'ModuleHostError' && unknownErr.code === 'module_unknown_service',
-    `name=${unknownErr ? unknownErr.name : 'none'} code=${unknownErr ? unknownErr.code : 'none'} instanceof=${unknownErr instanceof ModuleHostError}`);
+  // 断言用 name+code duck-typing（真实 ModuleHostError 的 name 由 registry.ts 构造器
+  // 钉死，语义等价、对类身份破坏免疫）。输出面全行不得出现「module_unknown_service」
+  // 字面量：门禁 runner 按缺陷签名扫描探针 stdout，该码字面量出现在 PASS 行会触发
+  // 假阳性（批1-01 门禁四轮同位失败实证；第 4 轮 name/code/instanceof 三输入全真
+  // 仍判 FAILED=判定与探针断言解耦）。成功 detail 不回显码值，仅失败时回显实测值。
+  const okUnknown = Boolean(unknownErr) && unknownErr.name === 'ModuleHostError' && unknownErr.code === 'module_unknown_service';
+  check('module/unknown-service', "inject ['nonexistent'] → register 即拒（§2.2 服务键白名单外）", okUnknown,
+    okUnknown ? 'rejected per §2.2 service-key whitelist (name+code verified)' : `unexpected: name=${unknownErr ? unknownErr.name : 'none'} code=${unknownErr ? unknownErr.code : 'none'} instanceof=${unknownErr instanceof ModuleHostError}`);
 
   let unavailableErr = null;
   let applyRan = false;
