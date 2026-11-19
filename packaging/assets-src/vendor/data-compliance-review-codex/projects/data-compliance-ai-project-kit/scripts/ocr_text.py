@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 try:
-    import fitz  # PyMuPDF
+    import pypdfium2 as pdfium
 except Exception:  # pragma: no cover - optional dependency
-    fitz = None
+    pdfium = None
 
 try:
     from PIL import Image
@@ -177,7 +177,7 @@ def _configure_tesseract() -> str | None:
 
 def _missing_dependencies(require_pdf: bool = False) -> list[str]:
     missing: list[str] = []
-    if require_pdf and fitz is None:
+    if require_pdf and pdfium is None:
         missing.append('PDF 页面读取组件')
     if Image is None:
         missing.append('图片处理组件')
@@ -224,14 +224,13 @@ def extract_image_text(path: Path) -> str:
 
 def extract_pdf_ocr_text(path: Path, *, scale: int = 2) -> str:
     ensure_ocr_available(require_pdf=True)
-    assert fitz is not None
+    assert pdfium is not None
     assert Image is not None
     pages: list[str] = []
-    pdf = fitz.open(str(path))
+    pdf = pdfium.PdfDocument(str(path))
     try:
         for page_index, page in enumerate(pdf, start=1):
-            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-            image = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
+            image = page.render(scale=scale).to_pil()
             page_text = _image_to_string(image).strip()
             if page_text:
                 pages.append(f'--- OCR 第 {page_index} 页 ---\n{page_text}')

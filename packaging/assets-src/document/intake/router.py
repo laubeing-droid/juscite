@@ -187,22 +187,24 @@ class DocumentIntakeRouter:
     def _check_pdf_text_layer(self, path: Path) -> bool:
         """
         检查 PDF 是否有文本层。
-        v0.1 简化实现：尝试用 PyMuPDF 读取前3页文本。
+        v0.1 简化实现：尝试用 pypdfium2 读取前3页文本。
         """
         try:
-            import fitz  # PyMuPDF
-            doc = fitz.open(str(path))
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(str(path))
             text_found = False
-            for page_num in range(min(3, len(doc))):
-                page = doc.load_page(page_num)
-                text = page.get_text().strip()
-                if text and len(text) > 20:  # 有有意义文本
-                    text_found = True
-                    break
-            doc.close()
+            try:
+                for page_num in range(min(3, len(doc))):
+                    page = doc[page_num]
+                    text = page.get_textpage().get_text_range().strip()
+                    if text and len(text) > 20:  # 有有意义文本
+                        text_found = True
+                        break
+            finally:
+                doc.close()
             return text_found
         except ImportError:
-            # PyMuPDF 未安装，保守判断为扫描件
+            # pypdfium2 未安装，保守判断为扫描件
             return False
         except Exception:
             return False

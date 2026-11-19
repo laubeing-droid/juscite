@@ -432,12 +432,12 @@ class PaddleOCRAdapter(BaseOCRAdapter):
             return OCROutput(text="", engine=self.name, confidence=0.0)
 
         try:
-            import fitz  # PyMuPDF
+            import pypdfium2 as pdfium
         except ImportError:
             return OCROutput(text="", engine=self.name, confidence=0.0)
 
         try:
-            doc = fitz.open(pdf_path)
+            doc = pdfium.PdfDocument(pdf_path)
         except Exception as e:
             return OCROutput(text="", engine=self.name, confidence=0.0)
 
@@ -448,15 +448,15 @@ class PaddleOCRAdapter(BaseOCRAdapter):
 
         try:
             for page_num in range(len(doc)):
-                page = doc.load_page(page_num)
-                # 将页面转为图片
-                pix = page.get_pixmap(dpi=200)
+                page = doc[page_num]
+                # 将页面转为图片（dpi=200 → scale=200/72）
+                image = page.render(scale=200 / 72).to_pil()
                 # 使用临时文件
                 img_path = os.path.join(
                     tempfile.gettempdir(),
                     f"legalclaw_ocr_page_{page_num}.png"
                 )
-                pix.save(img_path)
+                image.save(img_path)
 
                 # OCR
                 output = self.recognize(img_path, lang=lang)
@@ -467,8 +467,8 @@ class PaddleOCRAdapter(BaseOCRAdapter):
 
                 pages.append({
                     "page_number": page_num + 1,
-                    "width": pix.width,
-                    "height": pix.height,
+                    "width": image.width,
+                    "height": image.height,
                     "blocks": output.blocks,
                     "confidence": output.confidence,
                 })
@@ -627,12 +627,12 @@ class TesseractAdapter(BaseOCRAdapter):
             return OCROutput(text="", engine=self.name, confidence=0.0)
 
         try:
-            import fitz  # PyMuPDF
+            import pypdfium2 as pdfium
         except ImportError:
             return OCROutput(text="", engine=self.name, confidence=0.0)
 
         try:
-            doc = fitz.open(pdf_path)
+            doc = pdfium.PdfDocument(pdf_path)
         except Exception as e:
             return OCROutput(text="", engine=self.name, confidence=0.0)
 
@@ -643,13 +643,13 @@ class TesseractAdapter(BaseOCRAdapter):
 
         try:
             for page_num in range(len(doc)):
-                page = doc.load_page(page_num)
-                pix = page.get_pixmap(dpi=200)
+                page = doc[page_num]
+                image = page.render(scale=200 / 72).to_pil()
                 img_path = os.path.join(
                     tempfile.gettempdir(),
                     f"legalclaw_tess_page_{page_num}.png"
                 )
-                pix.save(img_path)
+                image.save(img_path)
 
                 output = self.recognize(img_path, lang=lang)
                 if output.text:
@@ -659,8 +659,8 @@ class TesseractAdapter(BaseOCRAdapter):
 
                 pages.append({
                     "page_number": page_num + 1,
-                    "width": pix.width,
-                    "height": pix.height,
+                    "width": image.width,
+                    "height": image.height,
                     "blocks": output.blocks,
                     "confidence": output.confidence,
                 })

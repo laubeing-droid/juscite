@@ -28,18 +28,18 @@ version: 0.1.0
 3. **没有 `ocr_agent.py` 时的兜底**：使用 `bash` 内联 Python 脚本：
    ```bash
    python3 << 'PYEOF'
-   import fitz, pytesseract, io
+   import pypdfium2 as pdfium, pytesseract, io
    from PIL import Image
    path = "<file_path>"
-   doc = fitz.open(path)
+   doc = pdfium.PdfDocument(path)
    texts = []
    for page in doc:
-       pix = page.get_pixmap(dpi=300)
-       img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+       img = page.render(scale=300/72).to_pil()
        text = pytesseract.image_to_string(img, lang="chi_sim+eng")
        if text.strip():
            texts.append(text)
    print("\n---PAGE_BREAK---\n".join(texts))
+   doc.close()
    PYEOF
    ```
 4. **验证结果**：如果 OCR 结果为空或明显残缺，尝试：
@@ -56,5 +56,5 @@ version: 0.1.0
 ## 注意事项
 
 - **不要在没有尝试 OCR 的情况下告诉用户“这是扫描件，无法处理”**。
-- 如果 OCR 依赖的 Python 包未安装，先尝试 `pip install pymupdf pytesseract pillow`。
+- 如果 OCR 依赖的 Python 包未安装，先尝试 `pip install pypdfium2 pytesseract pillow`。
 - 如果系统中没有 Tesseract，使用 `brew install tesseract tesseract-lang`（macOS）或 `apt install tesseract-ocr tesseract-ocr-chi-sim`（Linux）。

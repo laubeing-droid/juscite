@@ -55,9 +55,16 @@ except Exception:  # pragma: no cover - optional dependency
     Presentation = None
 
 try:
-    import fitz  # PyMuPDF
+    import pypdfium2 as pdfium
 except Exception:  # pragma: no cover - optional dependency
-    fitz = None
+    pdfium = None
+
+try:
+    from reportlab.pdfbase import pdfmetrics as rl_pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfgen import canvas as rl_canvas
+except Exception:  # pragma: no cover - optional dependency
+    rl_canvas = None
 
 try:
     import pandas as pd
@@ -1498,10 +1505,13 @@ def _extract_source_text(input_path: Path, *, is_text: bool) -> tuple[str, bool]
     used_ocr = input_path.suffix.lower() in IMAGE_EXTENSIONS
     if input_path.suffix.lower() == '.pdf':
         native_text = ''
-        if fitz is not None:
+        if pdfium is not None:
             try:
-                with fitz.open(str(input_path)) as document:
-                    native_text = '\n'.join(page.get_text('text') or '' for page in document)
+                document = pdfium.PdfDocument(str(input_path))
+                try:
+                    native_text = '\n'.join(page.get_textpage().get_text_range() or '' for page in document)
+                finally:
+                    document.close()
             except Exception:
                 native_text = ''
         used_ocr = not has_meaningful_text(native_text)
@@ -1802,32 +1812,53 @@ def _find_soffice() -> str | None:
     return next((str(candidate) for candidate in candidates if candidate and Path(candidate).exists()), None)
 
 
+def _bundled_cjk_font_path() -> str:
+    """定位内置中文衬线字体（office-fonts/NotoSerifSC-Regular.ttf）。
+
+    查找顺序：环境变量 JUSCITE_BUNDLED_CJK_FONT → 脚本各级祖先目录下的
+    office-fonts（打包布局 resources/office-fonts 与源码树同构）。
+    不使用系统字体，保证中文写回字形可复现。
+    """
+    explicit = (os.environ.get('JUSCITE_BUNDLED_CJK_FONT') or '').strip()
+    if explicit and Path(explicit).is_file():
+        return explicit
+    script = Path(__file__).resolve()
+    for parent in script.parents:
+        candidate = parent / 'office-fonts' / 'NotoSerifSC-Regular.ttf'
+        if candidate.is_file():
+            return str(candidate)
+    raise RuntimeError('未找到内置中文字体 office-fonts/NotoSerifSC-Regular.ttf，无法生成 PDF。')
+
+
 def _write_pdf_fallback(markdown: str, output_path: Path) -> None:
-    if fitz is None:
-        raise RuntimeError('生成 PDF 需要 LibreOffice 或 PyMuPDF。')
-    document = fitz.open()
-    page = document.new_page(width=595, height=842)
-    y = 72.0
+    if rl_canvas is None:
+        raise RuntimeError('生成 PDF 需要 LibreOffice 或 reportlab。')
+    rl_pdfmetrics.registerFont(TTFont('JusciteCJK', _bundled_cjk_font_path()))
+    document = rl_canvas.Canvas(str(output_path), pagesize=(595, 842))
+    document.setFont('JusciteCJK', 12)
+    # 旧引擎（top-left 原点，y 向下增）→ reportlab（bottom-left 原点，y 向上增）：
+    # 顶边距 72 / 底线 770 映射为 y 起点 842-72=770、换页阈值 842-770=72。
+    y = 842.0 - 72.0
     left = 90.0
-    page_bottom = 770.0
+    page_bottom = 842.0 - 770.0
     for raw_line in _markdown_to_plain_text(markdown).splitlines():
         text = raw_line.strip()
         if not text:
-            y += 10
+            y -= 10
             continue
         font_size = 12
         line_height = font_size * 1.8
         estimated_chars = 32
         chunks = [text[i:i + estimated_chars] for i in range(0, len(text), estimated_chars)] or ['']
         for chunk in chunks:
-            if y + line_height > page_bottom:
-                page = document.new_page(width=595, height=842)
-                y = 72.0
-            page.insert_text((left, y), chunk, fontname='china-s', fontsize=font_size, color=(0, 0, 0))
-            y += line_height
-        y += 3
-    document.save(str(output_path))
-    document.close()
+            if y - line_height < page_bottom:
+                document.showPage()
+                document.setFont('JusciteCJK', 12)
+                y = 842.0 - 72.0
+            document.drawString(left, y, chunk)
+            y -= line_height
+        y -= 3
+    document.save()
 
 
 def _write_legal_pdf(markdown: str, output_path: Path) -> None:
@@ -2742,18 +2773,20 @@ def process_pdf(
     text_parts: list[str] = []
     used_ocr = False
 
-    if fitz is not None:
-        pdf = fitz.open(str(input_path))
-        for page_index, page in enumerate(pdf, start=1):
-            page_text = page.get_text('text') or ''
-            if page_text.strip():
-                text_parts.append(f'--- 第 {page_index} 页 ---\n{page_text.strip()}')
-        pdf.close()
+    if pdfium is not None:
+        pdf = pdfium.PdfDocument(str(input_path))
+        try:
+            for page_index, page in enumerate(pdf, start=1):
+                page_text = page.get_textpage().get_text_range() or ''
+                if page_text.strip():
+                    text_parts.append(f'--- 第 {page_index} 页 ---\n{page_text.strip()}')
+        finally:
+            pdf.close()
 
     if not text_parts:
         warnings.append('PDF 未提取到可复制文本，使用 OCR 提取后脱敏。')
-        if fitz is None:
-            raise RuntimeError('OCR 需要 PyMuPDF 才能渲染页面。')
+        if pdfium is None:
+            raise RuntimeError('OCR 需要 pypdfium2 才能渲染页面。')
         try:
             ensure_ocr_available(require_pdf=True)
         except OcrUnavailable as exc:

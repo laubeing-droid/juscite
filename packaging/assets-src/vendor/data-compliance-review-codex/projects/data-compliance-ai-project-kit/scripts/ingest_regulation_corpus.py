@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-import fitz
+import pypdfium2 as pdfium
 from pypdf import PdfReader
 
 SKIP_FILENAMES = {".DS_Store"}
@@ -275,29 +275,29 @@ def extract_with_pypdf(path: Path) -> ExtractResult:
         return ExtractResult(text="", method="pypdf", page_count=0, error=str(exc))
 
 
-def extract_with_fitz(path: Path) -> ExtractResult:
+def extract_with_pdfium(path: Path) -> ExtractResult:
     try:
-        document = fitz.open(path)
-        parts = [page.get_text("text") for page in document]
+        document = pdfium.PdfDocument(str(path))
+        parts = [page.get_textpage().get_text_range() for page in document]
         text = normalize_text("\n\n".join(parts))
-        page_count = document.page_count
+        page_count = len(document)
         document.close()
         if text:
-            return ExtractResult(text=text, method="fitz", page_count=page_count)
+            return ExtractResult(text=text, method="pdfium", page_count=page_count)
         return ExtractResult(
             text="",
-            method="fitz",
+            method="pdfium",
             page_count=page_count,
-            error="fitz returned empty text",
+            error="pdfium returned empty text",
         )
     except Exception as exc:
-        return ExtractResult(text="", method="fitz", page_count=0, error=str(exc))
+        return ExtractResult(text="", method="pdfium", page_count=0, error=str(exc))
 
 
 def extract_pdf_text(path: Path) -> ExtractResult:
     primary = extract_with_pdftotext(path)
     fallback = extract_with_pypdf(path)
-    third = extract_with_fitz(path)
+    third = extract_with_pdfium(path)
 
     candidates = [primary, fallback, third]
     success = [result for result in candidates if result.text]

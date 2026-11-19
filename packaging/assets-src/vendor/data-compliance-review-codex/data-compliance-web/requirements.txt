@@ -17,7 +17,9 @@ openpyxl>=3.1.2
 xlrd>=2.0.1
 odfpy>=1.4.1
 python-pptx>=0.6.23
-PyMuPDF>=1.24.0
+# PyMuPDF（AGPL）已撤（票#2）：读=pdfium，写回兜底=reportlab（见 desensitize_engine._write_pdf_fallback）
+pypdfium2>=4.30
+reportlab>=4.0,<6
 Pillow>=10.0.0
 # 配套的 Paddle 3.x 大版本：锁定 <4 防止 pip 解析出 2.x/3.x 混装
 # （混装会报 cannot import name 'capture_backward_subgraph_guard' from paddle.utils.bwd_graph_utils）
