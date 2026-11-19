@@ -1,0 +1,1123 @@
+.ds-markdown {
+  color: var(--ds-text);
+  font-family: var(
+    --font-apple-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Segoe UI',
+    'Helvetica Neue',
+    Arial,
+    sans-serif
+  );
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.ds-chat-answer {
+  font-size: var(--type-chat-body, 15px);
+  line-height: var(--leading-chat-body, 1.62);
+}
+
+.ds-chat-answer :where(p, ul, ol, blockquote, table, span, div) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.ds-markdown .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.45rem;
+}
+
+.ds-markdown > :first-child {
+  margin-top: 0;
+}
+
+.ds-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.ds-markdown p,
+.ds-markdown ul,
+.ds-markdown ol,
+.ds-markdown blockquote,
+.ds-markdown pre,
+.ds-markdown table {
+  margin: 0 0 0.42rem;
+}
+
+.ds-markdown h1,
+.ds-markdown h2,
+.ds-markdown h3 {
+  margin: 0 0 0.42rem;
+  font-family: var(
+    --font-apple-display,
+    'SF Pro Display',
+    -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Segoe UI',
+    'Helvetica Neue',
+    Arial,
+    sans-serif
+  );
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+.ds-markdown h1 {
+  font-size: 1.24rem;
+}
+
+.ds-markdown h2 {
+  font-size: 1.08rem;
+}
+
+.ds-markdown h3 {
+  font-size: 0.98rem;
+}
+
+.ds-markdown ul,
+.ds-markdown ol {
+  padding-left: 1.1rem;
+}
+
+.ds-markdown ul {
+  list-style: disc;
+}
+
+.ds-markdown ol {
+  list-style: decimal;
+}
+
+.ds-markdown ul ul {
+  list-style: circle;
+}
+
+.ds-markdown ul ul ul {
+  list-style: square;
+}
+
+.ds-markdown ol ol {
+  list-style: lower-alpha;
+}
+
+.ds-markdown ol ol ol {
+  list-style: lower-roman;
+}
+
+.ds-markdown li + li {
+  margin-top: 0.06rem;
+}
+
+.ds-markdown li > p {
+  margin: 0;
+}
+
+.ds-markdown li > p + p {
+  margin-top: 0.2rem;
+}
+
+.ds-markdown li > ul,
+.ds-markdown li > ol {
+  margin-top: 0.18rem;
+  margin-bottom: 0;
+}
+
+.ds-markdown a {
+  border-radius: 4px;
+  color: var(--ds-accent);
+  cursor: pointer;
+  font-weight: 500;
+  text-decoration: none;
+  text-underline-offset: 3px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ds-markdown a:hover {
+  background: var(--ds-accent-soft);
+  text-decoration: underline;
+}
+
+.ds-markdown a:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+.ds-markdown a:active {
+  background: color-mix(in srgb, var(--ds-accent) 20%, transparent);
+}
+
+.ds-markdown .ds-file-reference-link {
+  border-radius: 6px;
+  color: var(--ds-accent);
+  font-weight: 500;
+  text-decoration: none;
+  text-underline-offset: 3px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ds-markdown .ds-file-reference-link:hover {
+  background: var(--ds-accent-soft);
+  text-decoration: underline;
+}
+
+.ds-markdown .ds-knowledge-source-link {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--ds-accent) 18%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ds-accent) 8%, transparent);
+  padding: 0.02em 0.32em;
+  font-size: 0.9em;
+  font-weight: 600;
+  line-height: 1.35;
+  vertical-align: 0.04em;
+}
+
+.ds-markdown .ds-knowledge-source-link:hover {
+  background: var(--ds-accent-soft);
+  text-decoration: none;
+}
+
+.ds-markdown blockquote {
+  border-left: 2px solid color-mix(in srgb, var(--ds-accent) 36%, transparent);
+  padding-left: 0.85rem;
+  color: var(--ds-text-muted);
+}
+
+.ds-markdown code {
+  border: 0;
+  border-radius: 4px;
+  background: var(--ds-inline-code-bg);
+  padding: 0.05em 0.28em;
+  font-family: var(--font-apple-mono, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', monospace);
+  font-size: 0.82em;
+  line-height: 1.22;
+  vertical-align: baseline;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.ds-markdown pre {
+  overflow-x: auto;
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ds-border);
+  border-radius: 14px;
+  background: var(--ds-pre-bg);
+  padding: 0.6rem 0.72rem;
+  box-sizing: border-box;
+}
+
+.ds-markdown pre code {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+/* Long inline code / paths in prose — avoid horizontal overflow past the column. */
+.ds-markdown p code,
+.ds-markdown li code,
+.ds-markdown td code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ds-code-inline {
+  border: 0;
+  border-radius: 4px;
+  background: var(--ds-inline-code-bg);
+  padding: 0.05em 0.28em;
+  font-family: var(--font-apple-mono, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', monospace);
+  font-size: 0.82em;
+  line-height: 1.22;
+  vertical-align: baseline;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.ds-file-reference-code {
+  appearance: none;
+  margin: 0;
+  cursor: pointer;
+  color: var(--ds-accent);
+  text-align: left;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ds-file-reference-code:hover {
+  background: var(--ds-inline-code-hover-bg);
+}
+
+.ds-process-file-reference {
+  appearance: none;
+  display: inline;
+  margin: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  padding: 0 0.12rem;
+  color: var(--ds-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ds-process-file-reference:hover {
+  background: var(--ds-accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ds-markdown .ds-code-block {
+  margin: 0 0 0.48rem;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ds-border);
+  border-radius: 14px;
+  background: var(--ds-pre-bg);
+  box-sizing: border-box;
+}
+
+.ds-markdown .ds-mermaid-block {
+  margin: 0.55rem 0 0.72rem;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ds-border);
+  border-radius: 16px;
+  background: var(--ds-card-strong);
+  box-shadow: var(--ds-shadow-card-soft);
+}
+
+.ds-markdown .ds-mermaid-header,
+.ds-mermaid-fullscreen-header {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--ds-border-muted);
+  background: color-mix(in srgb, var(--ds-card-muted) 92%, transparent);
+  padding: 0.36rem 0.48rem 0.36rem 0.72rem;
+}
+
+.ds-markdown .ds-mermaid-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ds-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.ds-markdown .ds-mermaid-title-mark {
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--ds-accent);
+}
+
+.ds-markdown .ds-mermaid-format {
+  color: var(--ds-text-faint);
+  font-family: var(--font-apple-mono, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', monospace);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.ds-markdown .ds-mermaid-actions,
+.ds-mermaid-fullscreen-header > div,
+.ds-mermaid-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.18rem;
+}
+
+.ds-mermaid-action {
+  display: inline-flex;
+  width: 1.65rem;
+  height: 1.65rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 90ms ease;
+}
+
+.ds-mermaid-action:hover {
+  background: var(--ds-surface-hover);
+  color: var(--ds-text);
+}
+
+.ds-mermaid-action:active {
+  transform: scale(0.95);
+}
+
+.ds-mermaid-action:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+
+.ds-mermaid-action:disabled {
+  cursor: default;
+  opacity: 0.35;
+  transform: none;
+}
+
+.ds-markdown .ds-mermaid-status {
+  display: flex;
+  min-height: 12rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--ds-text-muted);
+  font-size: 12px;
+}
+
+.ds-markdown .ds-mermaid-spinner {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--ds-text-muted) 24%, transparent);
+  border-top-color: var(--ds-accent);
+  border-radius: 50%;
+  animation: ds-mermaid-spin 760ms linear infinite;
+}
+
+@keyframes ds-mermaid-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ds-mermaid-viewport {
+  position: relative;
+  min-height: 14rem;
+  overflow: hidden;
+  background:
+    linear-gradient(var(--ds-border-muted) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ds-border-muted) 1px, transparent 1px),
+    var(--ds-bg-canvas);
+  background-size: 24px 24px;
+}
+
+.ds-mermaid-scroll {
+  width: 100%;
+  min-height: 14rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2.9rem 1.25rem 1.35rem;
+  box-sizing: border-box;
+}
+
+.ds-mermaid-canvas {
+  min-height: 9rem;
+  margin: 0 auto;
+  transition: width 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ds-mermaid-canvas svg {
+  display: block;
+  width: 100% !important;
+  max-width: none !important;
+  height: auto !important;
+  margin: 0 auto;
+  /* Mermaid measures CJK labels in a detached document and can come out a few
+     pixels wider than the layout assumed; never clip those stray glyphs. */
+  overflow: visible;
+}
+
+/* Mermaid measures labels in a temporary document before the SVG enters the
+   chat typography context. CJK fallback fonts can be a few fractional pixels
+   wider than that measurement, so keep the label viewport from clipping the
+   final glyph and isolate it from prose spacing rules. */
+.ds-mermaid-canvas foreignObject {
+  overflow: visible;
+}
+
+.ds-mermaid-canvas foreignObject > div,
+.ds-mermaid-canvas .nodeLabel,
+.ds-mermaid-canvas .edgeLabel {
+  overflow: visible !important;
+  font-family: var(--font-apple-ui) !important;
+  letter-spacing: 0 !important;
+}
+
+.ds-markdown .ds-mermaid-canvas .nodeLabel p,
+.ds-markdown .ds-mermaid-canvas .edgeLabel p {
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: inherit;
+  line-height: 1.5 !important;
+}
+
+.ds-mermaid-zoom-controls {
+  position: absolute;
+  top: 0.58rem;
+  left: 0.58rem;
+  z-index: 2;
+  min-height: 1.9rem;
+  border: 1px solid var(--ds-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ds-card-strong) 88%, transparent);
+  padding: 0.12rem;
+  box-shadow: var(--ds-shadow-chip);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+.ds-mermaid-zoom-controls .ds-mermaid-action {
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 7px;
+}
+
+.ds-mermaid-zoom-value {
+  min-width: 2.8rem;
+  color: var(--ds-text-faint);
+  font-family: var(--font-apple-mono, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', monospace);
+  font-size: 9px;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-markdown .ds-mermaid-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.55rem 0.75rem;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--ds-danger-soft) 50%, var(--ds-bg-canvas));
+  color: var(--ds-text);
+  font-size: 12px;
+}
+
+.ds-markdown .ds-mermaid-error strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ds-markdown .ds-mermaid-error p {
+  margin: 0.2rem 0 0;
+  color: var(--ds-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.ds-markdown .ds-mermaid-error > button {
+  align-self: start;
+  border: 1px solid var(--ds-border);
+  border-radius: 8px;
+  background: var(--ds-card-strong);
+  padding: 0.28rem 0.62rem;
+  color: var(--ds-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ds-markdown .ds-mermaid-error details {
+  grid-column: 1 / -1;
+  color: var(--ds-text-muted);
+}
+
+.ds-markdown .ds-mermaid-error summary {
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.ds-markdown .ds-mermaid-error pre {
+  margin: 0.5rem 0 0;
+  border-radius: 10px;
+  font-size: 11px;
+}
+
+.ds-mermaid-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--ds-bg-canvas);
+  color: var(--ds-text);
+}
+
+.ds-mermaid-fullscreen-header {
+  flex: 0 0 auto;
+  min-height: 3rem;
+  padding-inline: 1rem 0.75rem;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ds-mermaid-viewport.is-fullscreen {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.ds-mermaid-viewport.is-fullscreen .ds-mermaid-scroll {
+  height: 100%;
+  padding: 4.5rem 2.5rem 2.5rem;
+}
+
+.ds-mermaid-viewport.is-fullscreen .ds-mermaid-zoom-controls {
+  top: 1rem;
+  left: 1rem;
+}
+
+@media (max-width: 640px) {
+  .ds-mermaid-scroll {
+    padding-inline: 0.75rem;
+  }
+
+  .ds-markdown .ds-mermaid-format {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-mermaid-canvas,
+  .ds-mermaid-action {
+    transition: none;
+  }
+
+  .ds-markdown .ds-mermaid-spinner {
+    animation-duration: 1.6s;
+  }
+}
+
+.ds-markdown .ds-plain-text-block {
+  margin: 0.12rem 0 0.48rem;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font: inherit;
+}
+
+.ds-markdown .ds-code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--ds-border-muted);
+  background: color-mix(in srgb, var(--ds-code-bg) 88%, var(--ds-card-muted));
+  padding: 0.42rem 0.6rem;
+}
+
+.ds-markdown .ds-code-block-language {
+  min-width: 0;
+  font-family: var(--font-apple-mono, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', monospace);
+  font-size: 10px;
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+  color: var(--ds-text-muted);
+}
+
+.ds-markdown .ds-code-block-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.18rem;
+}
+
+.ds-markdown .ds-code-block-action {
+  display: inline-flex;
+  height: 1.35rem;
+  width: 1.35rem;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  opacity: 0.88;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.ds-markdown .ds-code-block-action:hover {
+  background: var(--ds-surface-hover);
+  color: var(--ds-text);
+  opacity: 1;
+}
+
+.ds-markdown .ds-code-block-action:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.ds-markdown .ds-code-block-body {
+  position: relative;
+  background: var(--ds-pre-bg);
+}
+
+.ds-markdown .ds-code-block-body.is-collapsed {
+  max-height: 200px;
+  overflow: hidden;
+}
+
+.ds-markdown .ds-code-block-html {
+  min-width: 0;
+}
+
+.ds-markdown .ds-code-block-html > pre {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  padding: 0.52rem 0.66rem;
+  font-size: 12px;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+
+.ds-markdown .ds-code-block-html > pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+  white-space: normal;
+}
+
+.ds-markdown .ds-code-block-html .line {
+  display: block;
+  min-height: 1.25em;
+  white-space: pre;
+}
+
+html[data-theme='dark'] .ds-markdown .ds-code-block-html > pre {
+  background-color: transparent !important;
+  color: var(--shiki-dark) !important;
+}
+
+html[data-theme='dark'] .ds-markdown .ds-code-block-html > pre span {
+  color: var(--shiki-dark) !important;
+  font-style: var(--shiki-dark-font-style, inherit) !important;
+  font-weight: var(--shiki-dark-font-weight, inherit) !important;
+  text-decoration: var(--shiki-dark-text-decoration, inherit) !important;
+}
+
+.ds-code-sidebar {
+  --ds-code-sidebar-editor-bg: #fbfcff;
+  --ds-code-sidebar-gutter-bg: #f3f6fb;
+  --ds-code-sidebar-active-line-bg: rgba(0, 136, 255, 0.13);
+  background: var(--ds-bg-canvas);
+}
+
+html[data-theme='dark'] .ds-code-sidebar {
+  --ds-code-sidebar-editor-bg: #181818;
+  --ds-code-sidebar-gutter-bg: #202020;
+  --ds-code-sidebar-active-line-bg: rgba(51, 156, 255, 0.18);
+}
+
+.ds-code-sidebar-topbar {
+  display: flex;
+  min-height: 46px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--ds-border-muted);
+  background: color-mix(in srgb, var(--ds-bg-canvas) 92%, var(--ds-surface-subtle));
+  padding: 0 0.75rem;
+}
+
+.ds-code-sidebar-tab {
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(280px, 62%);
+  height: 30px;
+  align-items: center;
+  gap: 0.55rem;
+  border: 1px solid var(--ds-border-muted);
+  border-radius: 8px;
+  background: var(--ds-card-muted);
+  padding: 0 0.75rem 0 0.45rem;
+  color: var(--ds-text);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--ds-shadow-chip);
+}
+
+.ds-code-sidebar-tab:disabled {
+  cursor: default;
+  opacity: 0.68;
+}
+
+.ds-code-sidebar-file-badge {
+  display: inline-flex;
+  height: 20px;
+  min-width: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: #202020;
+  padding: 0 0.3rem;
+  color: #ffffff;
+  font-family: var(--font-apple-mono, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.ds-code-sidebar-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.ds-code-sidebar-icon-button {
+  display: inline-flex;
+  height: 28px;
+  width: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ds-text-faint);
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.ds-code-sidebar-icon-button:hover {
+  background: var(--ds-surface-hover);
+  color: var(--ds-text);
+}
+
+.ds-code-sidebar-icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.ds-code-sidebar-breadcrumbs {
+  display: flex;
+  min-height: 34px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.85rem;
+  border-bottom: 1px solid var(--ds-border-muted);
+  background: var(--ds-bg-canvas);
+  padding: 0 0.75rem;
+  font-size: 12px;
+}
+
+.ds-file-preview-scroll {
+  --ds-file-preview-row-height: 22px;
+  background: var(--ds-code-sidebar-editor-bg);
+}
+
+.ds-file-preview-code-surface {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+  background: var(--ds-code-sidebar-editor-bg);
+}
+
+.ds-file-preview-active-line {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 0;
+  height: var(--ds-file-preview-row-height);
+  transform: translateY(
+    calc(var(--ds-file-preview-active-line) * var(--ds-file-preview-row-height))
+  );
+  background: var(--ds-code-sidebar-active-line-bg);
+  pointer-events: none;
+}
+
+.ds-file-preview-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  border-right: 1px solid var(--ds-border-muted);
+  background: var(--ds-code-sidebar-gutter-bg);
+}
+
+.ds-file-preview-line-number {
+  position: relative;
+  display: flex;
+  height: var(--ds-file-preview-row-height);
+  min-width: 3.25rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  border: 0;
+  background: transparent;
+  padding: 0 0.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-faint);
+  user-select: none;
+}
+
+.ds-file-preview-line-number.is-active {
+  color: var(--ds-accent);
+  background: color-mix(in srgb, var(--ds-accent-soft) 62%, transparent);
+}
+
+.ds-file-preview-code-html {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+
+.ds-file-preview-code-html > pre {
+  margin: 0;
+  width: max-content;
+  min-width: 100%;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  box-sizing: border-box;
+}
+
+.ds-file-preview-code-html > pre code {
+  display: block;
+  min-width: max-content;
+  border: 0;
+  background: transparent;
+  padding: 0 1.5rem 0 0.75rem;
+  font: inherit;
+  white-space: normal;
+}
+
+.ds-file-preview-code-html .line {
+  display: block;
+  min-height: var(--ds-file-preview-row-height);
+  white-space: pre;
+}
+
+html[data-theme='dark'] .ds-file-preview-code-html > pre {
+  background-color: transparent !important;
+  color: var(--shiki-dark) !important;
+}
+
+html[data-theme='dark'] .ds-file-preview-code-html > pre span {
+  color: var(--shiki-dark) !important;
+  font-style: var(--shiki-dark-font-style, inherit) !important;
+  font-weight: var(--shiki-dark-font-weight, inherit) !important;
+  text-decoration: var(--shiki-dark-text-decoration, inherit) !important;
+}
+
+.ds-markdown .ds-code-block-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.6rem;
+  border: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--ds-pre-bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--ds-pre-bg) 84%, transparent) 68%,
+    var(--ds-pre-bg) 100%
+  );
+}
+
+.ds-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--ds-border);
+}
+
+.ds-markdown [data-streamdown='table-wrapper'] {
+  margin: 0.55rem 0 0.7rem;
+  gap: 0.3rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.ds-markdown [data-streamdown='table-wrapper'] > div:first-child:not(:last-child) {
+  min-height: 1.35rem;
+}
+
+.ds-markdown [data-streamdown='table-wrapper'] > div:last-child {
+  border-color: var(--ds-border);
+  border-radius: 8px;
+  background: transparent;
+}
+
+.ds-markdown [data-streamdown='table-wrapper'] [data-streamdown='table'] {
+  background: var(--ds-bg-canvas);
+}
+
+.ds-markdown th,
+.ds-markdown td {
+  border-bottom: 1px solid var(--ds-border-muted);
+  padding: 0.7rem 0.8rem;
+  text-align: left;
+}
+
+.ds-markdown th {
+  background: var(--ds-table-head-bg);
+  color: var(--ds-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Streamdown controls are rendered from node_modules and fullscreen tables are
+   portaled to document.body, so keep a CSS fallback independent of Tailwind. */
+[data-streamdown='table-fullscreen'] {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(18px, 4vw, 56px);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.08), transparent 34%),
+    color-mix(in srgb, #000 64%, transparent);
+  color: var(--ds-text);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+
+[data-streamdown='table-fullscreen'] > div {
+  display: flex;
+  min-height: 0;
+  width: min(1120px, 100%);
+  max-width: 100%;
+  height: min(760px, 86vh);
+  max-height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 22px;
+  background: var(--ds-card-strong);
+  box-shadow:
+    0 34px 90px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+[data-streamdown='table-fullscreen'] > div > div:first-child {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--ds-border-muted);
+  background: var(--ds-topbar-bg);
+  padding: 0.65rem 0.75rem;
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+}
+
+[data-streamdown='table-fullscreen'] > div > div:nth-child(2) {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 0.85rem;
+  background: var(--ds-card-muted);
+}
+
+[data-streamdown='table-fullscreen'] [data-streamdown='table'] {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--ds-border);
+  border-radius: 14px;
+  background: var(--ds-bg-canvas);
+}
+
+[data-streamdown='table-fullscreen'] [data-streamdown='table-header'] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ds-table-head-bg);
+}
+
+[data-streamdown='table-fullscreen'] [data-streamdown='table-row'],
+[data-streamdown='table-fullscreen'] [data-streamdown='table-header'] {
+  border-bottom: 1px solid var(--ds-border-muted);
+}
+
+[data-streamdown='table-fullscreen'] [data-streamdown='table-header-cell'],
+[data-streamdown='table-fullscreen'] [data-streamdown='table-cell'] {
+  padding: 0.7rem 0.8rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+[data-streamdown='table-fullscreen'] button {
+  -webkit-app-region: no-drag;
+}
+
+/* ── Word document (docx) preview ── */
+.docx-layout-preview {
+  min-width: 100%;
+  background: color-mix(in srgb, var(--ds-subtle) 72%, var(--ds-main));
+}
+
+.docx-layout-preview .juscite-docx-wrapper {
+  min-width: max-content;
+  min-height: 100%;
+  padding: 24px !important;
+  padding-bottom: 0 !important;
+  background: color-mix(in srgb, var(--ds-subtle) 82%, var(--ds-main)) !important;
+}
+
+.docx-layout-preview .juscite-docx-wrapper > section.juscite-docx {
+  margin-bottom: 24px !important;
+  background: #ffffff !important;
+  color: #1d1d1f !important;
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 12px 32px rgba(15, 23, 42, 0.12) !important;
+}
+
+.docx-preview h1 { font-size: 1.5rem; font-weight: 700; margin: 1rem 0 0.5rem; }
+.docx-preview h2 { font-size: 1.25rem; font-weight: 600; margin: 0.85rem 0 0.4rem; }
+.docx-preview h3 { font-size: 1.1rem; font-weight: 600; margin: 0.7rem 0 0.3rem; }
+.docx-preview h4 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0.25rem; }
+.docx-preview p { margin: 0.4rem 0; line-height: 1.7; }
+.docx-preview strong { font-weight: 600; }
+.docx-preview em { font-style: italic; }
+.docx-preview ul, .docx-preview ol { margin: 0.3rem 0; padding-left: 1.5rem; }
+.docx-preview li { margin: 0.15rem 0; line-height: 1.6; }
+.docx-preview table { border-collapse: collapse; margin: 0.5rem 0; width: 100%; }
+.docx-preview th, .docx-preview td { border: 1px solid var(--ds-border); padding: 0.3rem 0.5rem; text-align: left; }
+.docx-preview th { font-weight: 600; background: var(--ds-subtle); }

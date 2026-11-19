@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Keep long-running task feedback on its own compositor layer. Full-screen
+   backdrop filters compete with OCR/document work and make SVG rotation jank. */
+@keyframes ds-progress-spinner-rotate {
+  from {
+    transform: translateZ(0) rotate(0deg);
+  }
+  to {
+    transform: translateZ(0) rotate(360deg);
+  }
+}
+
+.ds-progress-spinner {
+  animation: ds-progress-spinner-rotate 720ms linear infinite;
+  backface-visibility: hidden;
+  contain: layout paint style;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+/* Live answer fragments stay cheap plain text while streaming, but each new
+   fragment crosses several compositor frames instead of popping in on one
+   paint. Only the short tail is segmented; older text is folded into a single
+   stable text node by AssistantMarkdown. */
+@keyframes ds-streaming-reveal {
+  0% {
+    filter: blur(0.6px);
+    opacity: 0.08;
+  }
+  52% {
+    filter: blur(0.12px);
+    opacity: 0.76;
+  }
+  100% {
+    filter: blur(0);
+    opacity: 1;
+  }
+}
+
+.ds-streaming-reveal-segment {
+  animation: ds-streaming-reveal 140ms cubic-bezier(0.16, 0.72, 0.24, 1) both;
+  will-change: filter, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-progress-spinner {
+    animation-duration: 1.8s;
+  }
+
+  .ds-streaming-reveal-segment {
+    animation: none;
+  }
+}
+
+/* Design tokens: light keeps the existing OpenBridge feel; dark follows the Codex-style theme-v1 palette. */

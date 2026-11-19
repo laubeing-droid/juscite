@@ -1,0 +1,467 @@
+import type { WorkspaceBinaryReadResult, WorkspaceFileReadResult, WorkspaceFileTarget } from '@shared/workspace-file'
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  FileCode2,
+  Loader2,
+  PanelRightClose
+} from 'lucide-react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement
+} from 'react'
+import { useTranslation } from 'react-i18next'
+import { formatFilePathForDisplay } from '../lib/diff-stats'
+import { openWorkspacePathInEditor } from '../lib/open-workspace-path'
+import {
+  highlightCodeHtml,
+  languageFromFilePath,
+  renderFallbackCodeHtml
+} from '../lib/code-highlighting'
+import { FileTypeIcon } from '../lib/file-type-icon'
+import { DocxPreview } from './knowledge-base/DocxPreview'
+import { PdfJsPreview } from './knowledge-base/PdfJsPreview'
+
+type Props = {
+  target: WorkspaceFileTarget | null
+  workspaceRoot: string
+  className?: string
+  onClose: () => void
+  onBack?: () => void
+}
+
+const COPY_RESET_MS = 1400
+const RICH_PREVIEW_EXTENSION = /\.(?:docx?|pdf|xlsx?|pptx?|png|jpe?g|gif|webp|bmp|avif|ico|mp3|wav|m4a|mp4)$/i
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function fileNameFromPath(path: string): string {
+  return path.split(/[/\\]/).filter(Boolean).pop() ?? path
+}
+
+function splitPath(path: string): string[] {
+  return path.split(/[/\\]/).filter(Boolean)
+}
+
+function relativePathSegments(path: string, workspaceRoot: string): string[] {
+  const normalizedPath = path.replaceAll('\\', '/')
+  const normalizedRoot = workspaceRoot.replaceAll('\\', '/').replace(/\/+$/, '')
+  if (normalizedRoot && normalizedPath.startsWith(`${normalizedRoot}/`)) {
+    return splitPath(normalizedPath.slice(normalizedRoot.length + 1))
+  }
+  return splitPath(path)
+}
+
+function extensionBadge(path: string, language: string): string {
+  const fileName = fileNameFromPath(path)
+  const ext = fileName.includes('.') ? fileName.split('.').pop() ?? '' : ''
+  const value = ext || language || 'txt'
+  return value.slice(0, 3).toUpperCase()
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  ico: 'image/x-icon',
+  svg: 'image/svg+xml',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  txt: 'text/plain',
+  md: 'text/markdown'
+}
+
+function mimeTypeFromName(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase() ?? ''
+  return MIME_BY_EXT[ext] ?? 'application/octet-stream'
+}
+
+export function WorkspaceFilePreviewPanel({
+  target,
+  workspaceRoot,
+  className,
+  onClose,
+  onBack
+}: Props): ReactElement {
+  const { t } = useTranslation('common')
+  const [result, setResult] = useState<WorkspaceFileReadResult | null>(null)
+  const [binaryResult, setBinaryResult] = useState<WorkspaceBinaryReadResult | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [highlightHtml, setHighlightHtml] = useState(() => renderFallbackCodeHtml(''))
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const copyResetRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!target) {
+      setResult(null)
+      setBinaryResult(null)
+      setLoading(false)
+      return
+    }
+
+    let cancelled = false
+    setLoading(true)
+    setResult(null)
+    setBinaryResult(null)
+
+    const request = {
+      ...target,
+      workspaceRoot: target.workspaceRoot ?? workspaceRoot
+    }
+    const richPreview = RICH_PREVIEW_EXTENSION.test(target.path)
+    const applyError = (message: string): void => {
+      const failed = { ok: false, message } as const
+      if (richPreview) setBinaryResult(failed)
+      else setResult(failed)
+    }
+
+    const fallbackToKnowledge = async (): Promise<boolean> => {
+      if (typeof window.dsGui?.runtimeRequest !== 'function') return false
+      try {
+        const response = await window.dsGui.runtimeRequest(
+          `/v1/knowledge/file?path=${encodeURIComponent(target.path)}&encoding=base64`,
+          'GET'
+        )
+        if (!response.ok) return false
+        const data = JSON.parse(response.body) as { path: string; content: string; encoding?: string }
+        if (typeof data.content !== 'string' || !data.content) return false
+        const mimeType = mimeTypeFromName(target.path)
+        if (!cancelled) {
+          setBinaryResult({
+            ok: true,
+            path: data.path,
+            dataBase64: data.content,
+            mimeType,
+            size: Math.floor((data.content.length * 3) / 4)
+          })
+        }
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    const readTask = (richPreview
+      ? window.dsGui.readWorkspaceBinary(request)
+      : window.dsGui.readWorkspaceFile(request)
+    ).then(async (next) => {
+      if (cancelled) return
+      if (next.ok) {
+        if (richPreview && 'dataBase64' in next) setBinaryResult(next)
+        else if (!richPreview && 'content' in next) setResult(next)
+        return
+      }
+      // A knowledge-base file referenced in conversation lives outside the
+      // workspace; when workspace resolution fails with File not found,
+      // fall back to the runtime knowledge API so it can still be previewed.
+      if (/File not found/i.test(next.message)) {
+        const handled = await fallbackToKnowledge()
+        if (!handled && !cancelled) applyError(next.message)
+        return
+      }
+      applyError(next.message)
+    })
+
+    void readTask
+      .catch((error) => {
+        if (!cancelled) applyError(error instanceof Error ? error.message : String(error))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [target, workspaceRoot])
+
+  useEffect(() => {
+    if (!result?.ok || !result.line) return
+    const id = window.requestAnimationFrame(() => {
+      const row = scrollRef.current?.querySelector(`[data-line="${result.line}"]`)
+      row?.scrollIntoView({ block: 'center' })
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [result])
+
+  useEffect(
+    () => () => {
+      if (copyResetRef.current !== null) window.clearTimeout(copyResetRef.current)
+    },
+    []
+  )
+
+  const displayPath = useMemo(() => {
+    if (result?.ok) return formatFilePathForDisplay(result.path, workspaceRoot) ?? result.path
+    if (binaryResult?.ok) return formatFilePathForDisplay(binaryResult.path, workspaceRoot) ?? binaryResult.path
+    return target?.path ?? ''
+  }, [binaryResult, result, target, workspaceRoot])
+  const language = useMemo(() => {
+    if (result?.ok) return languageFromFilePath(result.path)
+    return target?.path ? languageFromFilePath(target.path) : ''
+  }, [result, target])
+  const lines = useMemo(() => (result?.ok ? result.content.split('\n') : []), [result])
+  const breadcrumbSegments = useMemo(() => {
+    const path = result?.ok ? result.path : binaryResult?.ok ? binaryResult.path : target?.path ?? ''
+    if (!path) return []
+    const projectName = workspaceRoot ? fileNameFromPath(workspaceRoot) : 'Project'
+    return ['Project', projectName, ...relativePathSegments(path, workspaceRoot)]
+  }, [binaryResult, result, target, workspaceRoot])
+  const currentFileName = displayPath ? fileNameFromPath(displayPath) : t('filePreviewTitle')
+  const badge = extensionBadge(result?.ok ? result.path : binaryResult?.ok ? binaryResult.path : target?.path ?? '', language)
+  const activeLine = result?.ok && result.line && result.line >= 1 && result.line <= lines.length
+    ? result.line
+    : null
+  const codeSurfaceStyle = activeLine
+    ? ({
+        '--ds-file-preview-active-line': activeLine - 1
+      } as CSSProperties)
+    : undefined
+
+  useEffect(() => {
+    if (!result?.ok) {
+      setHighlightHtml(renderFallbackCodeHtml(''))
+      return
+    }
+
+    let cancelled = false
+    const fallback = renderFallbackCodeHtml(result.content)
+    setHighlightHtml(fallback)
+
+    void highlightCodeHtml(result.content, language).then((html) => {
+      if (!cancelled) setHighlightHtml(html)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [result, language])
+
+  const openInEditor = (): void => {
+    const path = result?.ok ? result.path : binaryResult?.ok ? binaryResult.path : target?.path
+    if (!path) return
+    if (binaryResult?.ok && typeof window.dsGui?.openLocalPath === 'function') {
+      void window.dsGui.openLocalPath(path)
+      return
+    }
+    void openWorkspacePathInEditor(
+      {
+        path,
+        line: result?.ok ? result.line : target?.line,
+        column: result?.ok ? result.column : target?.column
+      },
+      target?.workspaceRoot ?? workspaceRoot
+    ).then((next) => {
+      if (!next.ok) {
+        void window.dsGui?.logError?.('editor-open', 'Failed to open previewed file', {
+          message: next.message,
+          target
+        })?.catch(() => undefined)
+      }
+    })
+  }
+
+  const copyPath = async (): Promise<void> => {
+    const path = result?.ok ? result.path : binaryResult?.ok ? binaryResult.path : target?.path
+    if (!path || !navigator?.clipboard?.writeText) return
+    try {
+      await navigator.clipboard.writeText(path)
+      setCopied(true)
+      if (copyResetRef.current !== null) window.clearTimeout(copyResetRef.current)
+      copyResetRef.current = window.setTimeout(() => setCopied(false), COPY_RESET_MS)
+    } catch {
+      setCopied(false)
+    }
+  }
+
+  return (
+    <aside
+      className={`ds-no-drag ds-code-sidebar flex min-h-0 flex-col border-l border-ds-border-muted ${className ?? ''}`}
+    >
+      <div className="ds-code-sidebar-topbar">
+        {onBack ? (
+          <button type="button" onClick={onBack} className="ds-code-sidebar-icon-button ml-1" title="返回文件列表" aria-label="返回文件列表">
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
+          </button>
+        ) : null}
+        <button type="button" onDoubleClick={openInEditor} className="ds-code-sidebar-tab" title={displayPath} disabled={!target}>
+          {currentFileName ? <FileTypeIcon name={currentFileName} className="h-[18px] w-[18px] shrink-0" /> : <span className="ds-code-sidebar-file-badge">{badge}</span>}
+          <span className="truncate">{currentFileName}</span>
+        </button>
+
+        <div className="ds-code-sidebar-actions">
+          <button
+            type="button"
+            onClick={openInEditor}
+            disabled={!target}
+            className="ds-code-sidebar-icon-button"
+            title={t('filePreviewOpenEditor')}
+            aria-label={t('filePreviewOpenEditor')}
+          >
+            <ExternalLink className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void copyPath()}
+            disabled={!target}
+            className="ds-code-sidebar-icon-button"
+            title={copied ? t('copySuccess') : t('filePreviewCopyPath')}
+            aria-label={copied ? t('copySuccess') : t('filePreviewCopyPath')}
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-emerald-600" strokeWidth={2} />
+            ) : (
+              <Copy className="h-4 w-4" strokeWidth={1.75} />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ds-code-sidebar-icon-button"
+            title={t('rightPanelCollapse')}
+            aria-label={t('rightPanelCollapse')}
+          >
+            <PanelRightClose className="h-4 w-4" strokeWidth={1.85} />
+          </button>
+        </div>
+      </div>
+
+      <div className="ds-code-sidebar-breadcrumbs">
+        <div className="min-w-0 flex flex-1 items-center gap-1 overflow-hidden">
+          {breadcrumbSegments.length ? breadcrumbSegments.map((segment, index) => (
+            <span key={`${segment}-${index}`} className="contents">
+              {index > 0 ? (
+                <ChevronRight className="h-3 w-3 shrink-0 text-ds-faint/70" strokeWidth={1.8} />
+              ) : null}
+              <span
+                className={[
+                  'truncate',
+                  index === breadcrumbSegments.length - 1 ? 'text-ds-ink' : 'text-ds-muted'
+                ].join(' ')}
+                title={segment}
+              >
+                {segment}
+              </span>
+            </span>
+          )) : (
+            <span className="truncate text-ds-muted">{t('filePreviewEmpty')}</span>
+          )}
+        </div>
+        {result?.ok || binaryResult?.ok ? (
+          <span className="shrink-0 font-mono text-[10px] text-ds-faint">
+            {formatBytes(result?.ok ? result.size : binaryResult?.ok ? binaryResult.size : 0)}
+            {result?.ok && language ? ` · ${language}` : ''}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col">
+        {!target ? (
+          <div className="flex flex-1 items-center justify-center px-6 text-center text-[12px] leading-6 text-ds-muted">
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-ds-border-muted text-ds-faint">
+                <FileCode2 className="h-5 w-5" strokeWidth={1.7} />
+              </div>
+              {t('filePreviewEmpty')}
+            </div>
+          </div>
+        ) : loading ? (
+          <div className="flex flex-1 items-center justify-center gap-2 text-[12px] text-ds-muted">
+            <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />
+            {t('filePreviewLoading')}
+          </div>
+        ) : binaryResult?.ok ? (
+          <div className="min-h-0 flex-1 overflow-auto">
+            {binaryResult.mimeType.includes('wordprocessingml') || binaryResult.path.toLowerCase().endsWith('.docx') ? (
+              <DocxPreview base64Content={binaryResult.dataBase64} fileName={currentFileName} fallbackText="" />
+            ) : binaryResult.mimeType === 'application/pdf' ? (
+              <PdfJsPreview base64Content={binaryResult.dataBase64} fileName={currentFileName} />
+            ) : binaryResult.mimeType.startsWith('image/') ? (
+              <div className="flex min-h-full items-center justify-center bg-ds-subtle/70 p-5">
+                <img src={`data:${binaryResult.mimeType};base64,${binaryResult.dataBase64}`} alt={currentFileName} className="max-h-full max-w-full rounded-lg object-contain shadow-sm" />
+              </div>
+            ) : binaryResult.mimeType.startsWith('audio/') ? (
+              <div className="flex min-h-full items-center justify-center p-6"><audio src={`data:${binaryResult.mimeType};base64,${binaryResult.dataBase64}`} controls className="w-full" /></div>
+            ) : binaryResult.mimeType.startsWith('video/') ? (
+              <div className="flex min-h-full items-center justify-center bg-black p-3"><video src={`data:${binaryResult.mimeType};base64,${binaryResult.dataBase64}`} controls className="max-h-full max-w-full" /></div>
+            ) : (
+              <div className="flex min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+                <FileTypeIcon name={currentFileName} className="h-12 w-12" />
+                <div className="font-medium text-ds-ink">暂不支持此格式的内嵌预览</div>
+                <button type="button" onClick={openInEditor} className="mt-1 rounded-lg border border-ds-border bg-ds-card px-3 py-2 text-[12px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink">使用本机应用打开</button>
+              </div>
+            )}
+          </div>
+        ) : result?.ok ? (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {result.truncated ? (
+              <div className="shrink-0 border-b border-ds-border-muted/70 px-4 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                {t('filePreviewTruncated')}
+              </div>
+            ) : null}
+            <div
+              ref={scrollRef}
+              className="ds-file-preview-scroll min-h-0 flex-1 overflow-auto font-mono text-[12px] leading-[22px] text-ds-ink"
+            >
+              <div
+                className="ds-file-preview-code-surface"
+                style={codeSurfaceStyle}
+              >
+                {activeLine ? (
+                  <div className="ds-file-preview-active-line" aria-hidden="true" />
+                ) : null}
+                <div className="ds-file-preview-gutter">
+                  {lines.map((_, index) => {
+                    const lineNo = index + 1
+                    return (
+                      <div
+                        key={lineNo}
+                        data-line={lineNo}
+                        className={`ds-file-preview-line-number ${activeLine === lineNo ? 'is-active' : ''}`}
+                      >
+                        {lineNo}
+                      </div>
+                    )
+                  })}
+                </div>
+                <div
+                  className="ds-file-preview-code-html"
+                  dangerouslySetInnerHTML={{ __html: highlightHtml }}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center px-6 text-center text-[12px] leading-6 text-red-700 dark:text-red-300">
+            {result?.message ?? binaryResult?.message ?? t('filePreviewFailed')}
+          </div>
+        )}
+      </div>
+    </aside>
+  )
+}

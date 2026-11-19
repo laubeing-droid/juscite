@@ -1,0 +1,407 @@
+import type { CoreAttachmentTextFallbackJson } from '../agent/juscite-contract'
+
+export const DEFAULT_ATTACHMENT_TEXT_FALLBACK_MAX_BASE64_BYTES = 512 * 1024
+export const DEFAULT_ATTACHMENT_TEXT_FALLBACK_MAX_IMAGE_DIMENSION = 1280
+export const DEFAULT_ATTACHMENT_TEXT_FALLBACK_PREFERRED_MIME_TYPE = 'image/webp'
+const MIME_TYPE_BY_EXTENSION = new Map<string, string>([
+  ['.pdf', 'application/pdf'],
+  ['.txt', 'text/plain'],
+  ['.md', 'text/markdown'],
+  ['.markdown', 'text/markdown'],
+  ['.csv', 'text/csv'],
+  ['.json', 'application/json'],
+  ['.doc', 'application/msword'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['.xls', 'application/vnd.ms-excel'],
+  ['.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ['.ppt', 'application/vnd.ms-powerpoint'],
+  ['.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ['.zip', 'application/zip']
+])
+
+export type ImageAttachmentUploadCapabilities = {
+  maxImageBytes: number
+  maxImageDimension: number
+  allowedMimeTypes?: string[]
+  textFallbackMaxBase64Bytes?: number
+  textFallbackMaxImageDimension?: number
+  textFallbackPreferredMimeType?: string
+}
+
+export type EncodedAttachmentImage = {
+  dataBase64: string
+  mimeType: string
+  byteSize: number
+  width: number
+  height: number
+  wasCompressed: boolean
+}
+
+export type ImageAttachmentEncoderOptions = {
+  maxDecodedBytes?: number
+  maxBase64Bytes?: number
+  maxDimension: number
+  preferredMimeType: string
+  allowedMimeTypes?: string[]
+}
+
+export type ImageAttachmentEncoder = (
+  file: File,
+  options: ImageAttachmentEncoderOptions
+) => Promise<EncodedAttachmentImage | null>
+
+export type PreparedImageAttachmentUpload = {
+  dataBase64: string
+  mimeType: string
+  textFallback: CoreAttachmentTextFallbackJson
+  previewUrl?: string
+}
+
+export type PreparedAttachmentUpload = {
+  dataBase64: string
+  mimeType: string
+  textFallback?: CoreAttachmentTextFallbackJson
+  previewUrl?: string
+}
+
+export type AttachmentUploadInput = {
+  name: string
+  mimeType?: string
+  threadId?: string
+  workspace?: string
+}
+
+export type AttachmentUploader<T> = {
+  uploadAttachmentFile?: (file: File, input: AttachmentUploadInput) => Promise<T>
+  uploadAttachment?: (input: AttachmentUploadInput & {
+    dataBase64: string
+    textFallback?: CoreAttachmentTextFallbackJson
+  }) => Promise<T>
+}
+
+export async function uploadAttachmentWithMemoryFallback<T>(
+  file: File,
+  capabilities: ImageAttachmentUploadCapabilities,
+  uploader: AttachmentUploader<T>,
+  input: AttachmentUploadInput
+): Promise<{ attachment: T; prepared: PreparedAttachmentUpload | null }> {
+  if (uploader.uploadAttachmentFile) {
+    try {
+      return {
+        attachment: await uploader.uploadAttachmentFile(file, input),
+        prepared: null
+      }
+    } catch (error) {
+      if (!uploader.uploadAttachment || !isMissingAttachmentFilePathError(error)) throw error
+    }
+  }
+  if (!uploader.uploadAttachment) {
+    throw new Error('Attachment upload is unavailable.')
+  }
+  const prepared = await prepareAttachmentUpload(file, capabilities)
+  return {
+    attachment: await uploader.uploadAttachment({
+      ...input,
+      mimeType: prepared.mimeType,
+      dataBase64: prepared.dataBase64,
+      textFallback: prepared.textFallback
+    }),
+    prepared
+  }
+}
+
+export async function prepareAttachmentUpload(
+  file: File,
+  capabilities: ImageAttachmentUploadCapabilities,
+  encoder: ImageAttachmentEncoder = encodeImageWithCanvas
+): Promise<PreparedAttachmentUpload> {
+  if (isImageFile(file)) {
+    return prepareImageAttachmentUpload(file, capabilities, encoder)
+  }
+  const mimeType = resolveAttachmentMimeType(file)
+  if (capabilities.allowedMimeTypes?.length && !mimeTypeAllowed(mimeType, capabilities.allowedMimeTypes)) {
+    throw new Error(`Attachment type is not allowed: ${mimeType}`)
+  }
+  const dataBase64 = arrayBufferToBase64(await file.arrayBuffer())
+  return {
+    dataBase64,
+    mimeType,
+    textFallback: base64ByteLength(dataBase64) <= (
+      capabilities.textFallbackMaxBase64Bytes ?? DEFAULT_ATTACHMENT_TEXT_FALLBACK_MAX_BASE64_BYTES
+    )
+      ? {
+          dataBase64,
+          mimeType,
+          byteSize: file.size,
+          wasCompressed: false
+        }
+      : undefined
+  }
+}
+
+export async function prepareImageAttachmentUpload(
+  file: File,
+  capabilities: ImageAttachmentUploadCapabilities,
+  encoder: ImageAttachmentEncoder = encodeImageWithCanvas
+): Promise<PreparedImageAttachmentUpload> {
+  const preferredMimeType = resolvePreferredMimeType(capabilities)
+  const uploadOptions: ImageAttachmentEncoderOptions = {
+    maxDecodedBytes: capabilities.maxImageBytes,
+    maxDimension: capabilities.maxImageDimension,
+    preferredMimeType,
+    allowedMimeTypes: capabilities.allowedMimeTypes
+  }
+  const textFallbackOptions: ImageAttachmentEncoderOptions = {
+    maxBase64Bytes:
+      capabilities.textFallbackMaxBase64Bytes ?? DEFAULT_ATTACHMENT_TEXT_FALLBACK_MAX_BASE64_BYTES,
+    maxDimension:
+      capabilities.textFallbackMaxImageDimension ?? DEFAULT_ATTACHMENT_TEXT_FALLBACK_MAX_IMAGE_DIMENSION,
+    preferredMimeType,
+    allowedMimeTypes: capabilities.allowedMimeTypes
+  }
+  const [uploadImage, textFallback] =
+    encoder === encodeImageWithCanvas
+      ? await encodeImageVariantsWithCanvas(file, [uploadOptions, textFallbackOptions])
+      : [
+          await encoder(file, uploadOptions),
+          await encoder(file, textFallbackOptions)
+        ]
+  if (!uploadImage) {
+    throw new Error('Image could not be prepared for model input.')
+  }
+  if (!textFallback) {
+    throw new Error('Image could not be prepared for text-only model fallback.')
+  }
+
+  return {
+    dataBase64: uploadImage.dataBase64,
+    mimeType: uploadImage.mimeType,
+    previewUrl: `data:${uploadImage.mimeType};base64,${uploadImage.dataBase64}`,
+    textFallback: {
+      dataBase64: textFallback.dataBase64,
+      mimeType: textFallback.mimeType,
+      byteSize: textFallback.byteSize,
+      width: textFallback.width,
+      height: textFallback.height,
+      wasCompressed: textFallback.wasCompressed
+    }
+  }
+}
+
+export function isImageFile(file: File): boolean {
+  return resolveAttachmentMimeType(file).toLowerCase().startsWith('image/')
+}
+
+export function isMissingAttachmentFilePathError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return (
+    message.includes('无法读取所选文件路径') ||
+    message.toLowerCase().includes('selected file path')
+  )
+}
+
+export async function encodeImageWithCanvas(
+  file: File,
+  options: ImageAttachmentEncoderOptions
+): Promise<EncodedAttachmentImage | null> {
+  const [encoded] = await encodeImageVariantsWithCanvas(file, [options])
+  return encoded ?? null
+}
+
+export async function encodeImageVariantsWithCanvas(
+  file: File,
+  variants: readonly ImageAttachmentEncoderOptions[]
+): Promise<Array<EncodedAttachmentImage | null>> {
+  if (variants.length === 0) return []
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    return variants.map(() => null)
+  }
+  const bitmap = await createImageBitmap(file)
+  try {
+    const originalBuffer = await file.arrayBuffer()
+    const originalBase64 = arrayBufferToBase64(originalBuffer)
+    const cache = new Map<string, EncodedAttachmentImage | null>()
+    const out: Array<EncodedAttachmentImage | null> = []
+    for (const options of variants) {
+      const key = encoderOptionsKey(options)
+      if (!cache.has(key)) {
+        cache.set(key, await encodeImageWithBitmap(file, bitmap, originalBase64, options))
+      }
+      out.push(cache.get(key) ?? null)
+    }
+    return out
+  } finally {
+    bitmap.close()
+  }
+}
+
+export function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer)
+  const chunks: string[] = []
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)))
+  }
+  return btoa(chunks.join(''))
+}
+
+async function encodeImageWithBitmap(
+  file: File,
+  bitmap: ImageBitmap,
+  originalBase64: string,
+  options: ImageAttachmentEncoderOptions
+): Promise<EncodedAttachmentImage | null> {
+  const sourceMimeType = resolveAttachmentMimeType(file) || options.preferredMimeType
+    if (imageFitsLimits({
+      base64: originalBase64,
+      byteSize: file.size,
+      mimeType: sourceMimeType,
+      width: bitmap.width,
+      height: bitmap.height,
+      options
+  })) {
+    return {
+      dataBase64: originalBase64,
+      mimeType: sourceMimeType,
+      byteSize: file.size,
+      width: bitmap.width,
+      height: bitmap.height,
+      wasCompressed: false
+    }
+  }
+
+  const largest = Math.max(bitmap.width, bitmap.height)
+  let currentMax = Math.max(1, Math.min(options.maxDimension, largest))
+  while (currentMax >= 1) {
+    const scale = Math.min(1, currentMax / largest)
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    context.drawImage(bitmap, 0, 0, width, height)
+
+    for (const quality of [0.86, 0.72, 0.58, 0.44, 0.32]) {
+      const blob = await canvasToBlob(canvas, options.preferredMimeType, quality)
+      if (!blob) continue
+      const dataBase64 = arrayBufferToBase64(await blob.arrayBuffer())
+        if (imageFitsLimits({
+          base64: dataBase64,
+          byteSize: blob.size,
+          mimeType: blob.type || options.preferredMimeType,
+          width,
+          height,
+          options
+      })) {
+        return {
+          dataBase64,
+          mimeType: blob.type || options.preferredMimeType,
+          byteSize: blob.size,
+          width,
+          height,
+          wasCompressed: true
+        }
+      }
+    }
+
+    const nextMax = Math.floor(currentMax * 0.75)
+    currentMax = nextMax < currentMax ? nextMax : currentMax - 1
+  }
+  return null
+}
+
+function encoderOptionsKey(options: ImageAttachmentEncoderOptions): string {
+  return JSON.stringify({
+    maxDecodedBytes: options.maxDecodedBytes,
+    maxBase64Bytes: options.maxBase64Bytes,
+    maxDimension: options.maxDimension,
+    preferredMimeType: options.preferredMimeType,
+    allowedMimeTypes: options.allowedMimeTypes
+  })
+}
+
+function resolvePreferredMimeType(capabilities: ImageAttachmentUploadCapabilities): string {
+  const preferred =
+    capabilities.textFallbackPreferredMimeType || DEFAULT_ATTACHMENT_TEXT_FALLBACK_PREFERRED_MIME_TYPE
+  if (!capabilities.allowedMimeTypes?.length) return preferred
+  if (capabilities.allowedMimeTypes.some((mimeType) => mimeType === '*/*' || mimeType.endsWith('/*'))) {
+    return preferred
+  }
+  return capabilities.allowedMimeTypes.includes(preferred)
+    ? preferred
+    : capabilities.allowedMimeTypes[0]!
+}
+
+export function resolveAttachmentMimeType(file: File): string {
+  const declared = file.type.trim()
+  if (declared) return declared
+  const lowerName = file.name.toLowerCase()
+  for (const [extension, mimeType] of MIME_TYPE_BY_EXTENSION) {
+    if (lowerName.endsWith(extension)) return mimeType
+  }
+  return 'application/octet-stream'
+}
+
+export function resolveAttachmentUploadName(file: File): string {
+  const name = file.name.trim()
+  if (name) return name
+  const extensionByMimeType: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/bmp': 'bmp',
+    'image/tiff': 'tiff',
+    'image/avif': 'avif',
+    'image/heic': 'heic',
+    'image/heif': 'heif'
+  }
+  const extension = extensionByMimeType[resolveAttachmentMimeType(file).toLowerCase()]
+  return extension ? `pasted-image.${extension}` : 'attachment'
+}
+
+function imageFitsLimits(input: {
+  base64: string
+  byteSize: number
+  mimeType: string
+  width: number
+  height: number
+  options: ImageAttachmentEncoderOptions
+}): boolean {
+  if (input.options.allowedMimeTypes?.length && !mimeTypeAllowed(input.mimeType, input.options.allowedMimeTypes)) return false
+  if (Math.max(input.width, input.height) > input.options.maxDimension) return false
+  if (input.options.maxDecodedBytes !== undefined && input.byteSize > input.options.maxDecodedBytes) return false
+  if (
+    input.options.maxBase64Bytes !== undefined &&
+    base64ByteLength(input.base64) > input.options.maxBase64Bytes
+  ) return false
+  return true
+}
+
+function base64ByteLength(value: string): number {
+  return new TextEncoder().encode(value).byteLength
+}
+
+function mimeTypeAllowed(mimeType: string, allowedMimeTypes: readonly string[]): boolean {
+  return allowedMimeTypes.some((allowed) =>
+    allowed === '*/*' ||
+    allowed === mimeType ||
+    (allowed.endsWith('/*') && mimeType.startsWith(allowed.slice(0, -1)))
+  )
+}
+
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mimeType, quality)
+    } catch {
+      resolve(null)
+    }
+  })
+}
