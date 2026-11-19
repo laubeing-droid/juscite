@@ -1021,3 +1021,7 @@
 - 前置动作已查明：packaging/out 不被 git 跟踪（产物树），vendor .py 源头在构建链上游资产，施工第一步先定位源头、禁止直改产物树。
 - 零引用 wheel（pymupdf4llm/pymupdf_layout）直接移除；requirements.txt PyMuPDF 行同步删。
 - 工程五件+验收口径+工时 2~3 天（中文写回字形一致性=最大回归点）全部落 issue：laubeing-droid/juscite#2。
+
+## 2026-11-19 [项目] 具名顺延清欠分析完成——issue #3 开立（业主令：先分析再开 issue）
+- 九项分组决策级分析：第一档①EXACT-NAME 工具名注册面（1~2 天，17 项执行面已承载仅缺注册——杠杆最大，落点 mcp/provider.ts）②keychain 生产装配注入（1~2 天，解锁 M16/M07/M14 三模块密文域；前置=壳↔runtime 密文桥设计，env 传主密钥违反 KEY 纪律）；第二档③规则作用域回接+OCR 词表映射合批（1.5~2.5 天，脱敏规则复用闭环）④法规/研究域 8 项执行面（2~4 天，search_laws 族可接批6a 刚补的 law-library 检索面）；第三档⑤E4 断言改写+editorPicker i18n 清理（半天）；第四档⑥内核 3 通道执行面继续暂缓（真前置=脱敏会话回接+密文桥+执行器设计）⑦node22 退出怪癖接受现状留档。
+- 可排面合计 6.5~11.5 天，建议时序 1→2→3→4→5；全部落 issue laubeing-droid/juscite#3，范围待业主圈定。
