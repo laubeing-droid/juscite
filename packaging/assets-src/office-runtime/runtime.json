@@ -1,0 +1,18 @@
+{
+  "target": "win-x64",
+  "pythonLine": "3.11",
+  "requirementsSha256": "c386833ac2ba34de01659e5d797f537dc2eed2a8cc0f6fd5be7b3a1eca567f3e",
+  "dataComplianceReady": false,
+  "sourceRepository": "astral-sh/python-build-standalone",
+  "sourceRelease": "20260901",
+  "sourceAsset": "cpython-3.11.16+20260901-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "preparedAt": "2026-09-15T15:39:54.472Z",
+  "imports": [
+    "docx",
+    "openpyxl",
+    "pptx",
+    "lxml",
+    "PIL",
+    "reportlab"
+  ]
+}

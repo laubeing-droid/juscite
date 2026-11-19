@@ -34,6 +34,11 @@
  * 口径：纯文档+文件面机检，零端口零网络零模型额度，与 cwd 无关（import.meta.url 锚定）。
  *      I6b 需本机 runtime/node_modules/typescript（构建工具，非网络）；tsc 退出非 0 即
  *      具名破线，绝不静默跳过。
+ * 交付面跳过（2026-11-20 R2 混合门禁，业主批）：平推批内（不打包、交付暂存区冻结）
+ *      设 `JUSCITE_B9_DELIVERY=skip` 显式跳过交付面档——I6 交付盘两面（文件集/字节全等）、
+ *      I6b（HEAD 新鲜度 tsc 重构建）、I7 全家（分发产物实算/时序/zip 内嵌/I7b）——
+ *      输出具名 SKIP 标注，不留暗门；阶段末「产物同步+b9 全绿」时 unset 该 env 全量复核。
+ *      staging 侧纪律（I6/asar-src 同源、I6/时代标记）不受 env 影响，照跑。
  * 用法：node probes/probe-b9-consistency.mjs   （全绿 exit 0；破线 exit 1 逐条列明）
  */
 import { createHash } from 'node:crypto';
@@ -49,10 +54,16 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 
 const failures = [];
 let checks = 0;
+let skips = 0;
+const B9_DELIVERY_SKIP = process.env.JUSCITE_B9_DELIVERY === 'skip';
 function check(id, desc, ok, detail = '') {
   checks++;
   if (!ok) failures.push(`[${id}] ${desc}${detail ? ` — ${detail}` : ''}`);
   console.log(`  ${ok ? 'PASS' : 'FAIL'} ${id}: ${desc}${detail && !ok ? ` | ${detail}` : ''}`);
+}
+function skip(id, desc) {
+  skips++;
+  console.log(`  SKIP ${id}: ${desc}（JUSCITE_B9_DELIVERY=skip——平推批内交付面冻结，阶段末产物同步后 unset 全绿复核）`);
 }
 
 // ---------------------------------------------------------------- I1 清单 ✔ 行证据链
@@ -234,14 +245,19 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
   const shipDist = existsSync(shipRoot) ? listRel(shipRoot) : new Map();
   const srcKeys = [...srcDist.keys()].sort();
   const shipKeys = [...shipDist.keys()].sort();
-  check('I6/文件集', `盘上 dist 文件集 == runtime/dist（src=${srcKeys.length} ship=${shipKeys.length}）`,
-    JSON.stringify(srcKeys) === JSON.stringify(shipKeys),
-    srcKeys.length !== shipKeys.length
-      ? `仅src有=${srcKeys.filter((k) => !shipDist.has(k)).slice(0, 6)} 仅盘有=${shipKeys.filter((k) => !srcDist.has(k)).slice(0, 6)}`
-      : '');
-  if (JSON.stringify(srcKeys) === JSON.stringify(shipKeys)) {
-    const mismatch = srcKeys.filter((k) => Buffer.compare(srcDist.get(k), shipDist.get(k)) !== 0);
-    check('I6/字节全等', `盘上 dist 逐文件字节 == runtime/dist（${srcKeys.length} 文件）`, mismatch.length === 0, mismatch.slice(0, 6).join(', '));
+  if (B9_DELIVERY_SKIP) {
+    skip('I6/文件集', `盘上 dist 文件集 == runtime/dist（src=${srcKeys.length} ship=${shipKeys.length}）——交付盘面`);
+    skip('I6/字节全等', `盘上 dist 逐文件字节 == runtime/dist（${srcKeys.length} 文件）——交付盘面`);
+  } else {
+    check('I6/文件集', `盘上 dist 文件集 == runtime/dist（src=${srcKeys.length} ship=${shipKeys.length}）`,
+      JSON.stringify(srcKeys) === JSON.stringify(shipKeys),
+      srcKeys.length !== shipKeys.length
+        ? `仅src有=${srcKeys.filter((k) => !shipDist.has(k)).slice(0, 6)} 仅盘有=${shipKeys.filter((k) => !srcDist.has(k)).slice(0, 6)}`
+        : '');
+    if (JSON.stringify(srcKeys) === JSON.stringify(shipKeys)) {
+      const mismatch = srcKeys.filter((k) => Buffer.compare(srcDist.get(k), shipDist.get(k)) !== 0);
+      check('I6/字节全等', `盘上 dist 逐文件字节 == runtime/dist（${srcKeys.length} 文件）`, mismatch.length === 0, mismatch.slice(0, 6).join(', '));
+    }
   }
   // 时代标记：B2-B7 各批的现时代码符号必须能在盘上 dist 命中（旧树重锚即红）
   const markers = [
@@ -267,6 +283,9 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
   // was the B1-era build (so a delivery↔dist self-consistent old pair would
   // still look green). A temp tsc build from HEAD source must reproduce
   // runtime/dist byte-for-byte.
+  if (B9_DELIVERY_SKIP) {
+    skip('I6b', '交付盘 dist ↔ HEAD 源码新鲜度（tsc 重构建逐字节对账）——交付面');
+  } else {
   const tscCli = join(ROOT, 'runtime/node_modules/typescript/bin/tsc');
   if (!existsSync(tscCli)) {
     check('I6b/tsc', 'runtime/node_modules/typescript 在位（构建期工具）', false, tscCli);
@@ -296,11 +315,14 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
       try { rmSync(out, { recursive: true, force: true }); } catch { /* disposable */ }
     }
   }
+  }
 }
 
 // ---------------------------------------------------------------- I7 分发产物内嵌同源（B9-2 复核轮增补）
 console.log('I7) 分发产物（NSIS/zip）内嵌 app.asar 与盘上同源');
-{
+if (B9_DELIVERY_SKIP) {
+  skip('I7', '分发产物全家：asar/zip/exe 实算==VERIFICATION §7 + mtime 时序 + zip 内嵌 app.asar 流式同源 + I7b zip 内解包 dist 逐字节——交付面');
+} else {
   const shaFile = (file) => {
     const h = createHash('sha256');
     return new Promise((resolve, reject) => {
@@ -392,5 +414,6 @@ if (failures.length > 0) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`REGRESS-GUARD PASS [B9-consistency]: 账实四方互查不变量全绿（${checks} checks：I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核 / I6 src↔交付盘一致性 / I6b 交付盘↔HEAD 源码新鲜度 / I7 分发包内嵌同源+I7b zip 内解包 dist 逐字节）——账实同步在位`);
+const skipNote = skips > 0 ? `；skip=${skips} 档（JUSCITE_B9_DELIVERY=skip，交付面批内显式跳过）` : '';
+console.log(`REGRESS-GUARD PASS [B9-consistency]: 账实四方互查不变量全绿（${checks} checks${skipNote}：I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核 / I6 src↔交付盘一致性 / I6b 交付盘↔HEAD 源码新鲜度 / I7 分发包内嵌同源+I7b zip 内解包 dist 逐字节）——账实同步在位`);
 process.exit(0);
