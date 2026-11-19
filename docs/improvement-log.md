@@ -1014,3 +1014,10 @@
 - 对象：deepseek-ai/deepseek-harness 0.2.2-rc.5（284k★，"Everything is a Plugin"，MIT；官方论文=BibTeX 指仓；第三方安全评估 arXiv:2608.16393）。
 - 交付：`.tmp-dsh-study/notes-plugin-spec.md`（506 行：术语辨析/manifest schema/patch 方言/生命周期/注入面/16 类扩展点/审批沙盒/分发/版本化/Cordis 关系）+ `notes-plugin-ui.md`（483 行：六 UI 形态/slots 体系/通信协议/安全边界/交付物面/三个生态插件解剖）。克隆于 .tmp-dsh-study/dsh（只读）。
 - 核心结论：DSH=vendored Cordis（@deepseek-ai/cordis）+profile/bundle 组合层+plugin-manager 市场；Juscite ModuleHost 四件套本就 Cordis 形状（原版考古参照 dsh-askuser-index.js 即 DSH 形状体系）——同宗，兼容=顺流。差距三级：L1 host shim（服务键映射+manifest+patch 翻译，3~5 天）/L2 壳 UI slots 体系（5~10 天，业主坑的正解）/L3 市场+HMR+动态包 vm（后置）。DSH 桌面端=Electron 壳加载同一 Web 应用，与 Juscite 壳架构同构。
+
+## 2026-11-19 [项目] 业主裁定 pymupdf 走方案①（宽松许可库替换）——调用面摸底完成，issue #2 开立
+- 业主裁定：①换 pypdfium2（弃 Artifex 商业授权与维持现状）。
+- 调用面摸底（先行完成）：读/渲染三处（runtime text-extractor.ts:398-401 嵌套脚本 / ocr_agent.py:203-214 / vendor app.py 四处 Rect 裁剪）+ **写回两处（desensitize_engine.py:1826 insert_text 中文 china-s 字体、:2803 doc.save）**——写能力真实存在，pypdfium2 只有读/渲染，替换=组合方案：pypdfium2（Apache-2.0，读）+ reportlab（BSD，写 overlay）+ pypdf（BSD 已在 requirements，合并写盘）。
+- 前置动作已查明：packaging/out 不被 git 跟踪（产物树），vendor .py 源头在构建链上游资产，施工第一步先定位源头、禁止直改产物树。
+- 零引用 wheel（pymupdf4llm/pymupdf_layout）直接移除；requirements.txt PyMuPDF 行同步删。
+- 工程五件+验收口径+工时 2~3 天（中文写回字形一致性=最大回归点）全部落 issue：laubeing-droid/juscite#2。
