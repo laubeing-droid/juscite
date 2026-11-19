@@ -198,9 +198,3 @@ class MinerUAdapter:
                 success=True,
             ))
         return results
-��不走 MinerU，直接返回占位结构
-            results.append(MinerUOutput(
-                markdown=f"![image]({img_path})",
-                success=True,
-            ))
-        return results

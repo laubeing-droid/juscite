@@ -81,6 +81,9 @@ const STEP_BANNERS = [
 ];
 const DONE_BANNER = '[Pipeline] ✅ 完成';
 const KNOWN_TAIL_ERROR = 'IntakeDecision is not JSON serializable';
+// 已知尾巴锚定 = ocr_agent.py 文件名 + 序列化错误文本（行号无关：票 #2 替换 fitz 段后
+// 终帧 print 由 308 行漂移至 311 行；缺陷本体=该文件终帧 json.dumps 序列化崩，票 #5 A5 在案）。
+const KNOWN_TAIL_FILE = 'ocr_agent.py';
 
 // --- python 解析（python → py 兜底；均不可用 = 取证不可行，exit 1） ---
 function resolvePython() {
@@ -189,7 +192,7 @@ for (const tree of TREES) {
 
     // 4) CLI 终局分类：干净退出，或仅"五步已完成后"的已知终帧序列化尾巴
     const knownTail = r.code !== 0 && stepsDone && r.stderr.includes(KNOWN_TAIL_ERROR)
-      && r.stderr.includes('line 308');
+      && r.stderr.includes(KNOWN_TAIL_FILE);
     check(`g1-${tree.tag}-cli`, 'CLI 终局干净；非 0 退出时仅限五步完成后的已知终帧尾巴（ocr_agent.py:308 IntakeDecision 序列化）',
       r.code === 0 || knownTail,
       r.code === 0 ? 'exit 0' : (knownTail
