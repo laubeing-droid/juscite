@@ -1,6 +1,6 @@
 {
   "name": "juscite-shell",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Juscite Electron shell - reversed from the 0.2.0 artifact (B0-R). Business logic lives in the runtime; this project is UI + desktop primitives only.",
   "author": "laubeing-droid",
@@ -12,7 +12,8 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc -p tsconfig.node.json && node scripts/build-preload.mjs",
-    "typecheck": "tsc -p tsconfig.node.json --noEmit",
+    "build:renderer": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "dev": "npm run build && electron .",
     "start": "electron .",
     "vendor:renderer": "node scripts/vendor-renderer.mjs",
@@ -20,9 +21,41 @@
   },
   "devDependencies": {
     "@types/node": "22.10.0",
-    "typescript": "5.6.3"
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.21",
+    "electron-vite": "^3.1.0",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^4.1.7"
   },
   "dependencies": {
-    "electron": "33.0.0"
+    "@codemirror/commands": "^6.10.3",
+    "@codemirror/lang-markdown": "^6.5.0",
+    "@codemirror/language": "^6.12.3",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/state": "^6.6.0",
+    "@codemirror/view": "^6.43.0",
+    "@streamdown/mermaid": "1.0.2",
+    "docx-preview": "^0.4.0",
+    "electron": "33.0.0",
+    "i18next": "^25.4.2",
+    "lucide-react": "^0.544.0",
+    "pdfjs-dist": "^5.4.296",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-i18next": "^15.7.4",
+    "react-markdown": "^10.1.0",
+    "rehype-harden": "^1.1.8",
+    "remark-gfm": "^4.0.1",
+    "shiki": "^3.23.0",
+    "streamdown": "^2.5.0",
+    "thinking-orbs": "^0.1.1",
+    "zod": "^4.4.3",
+    "zustand": "^5.0.3"
   }
 }
