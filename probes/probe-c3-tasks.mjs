@@ -7,14 +7,14 @@
  *
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
- *   2. mount        core 99 + C2 2 + tasks 3 = 104；tasks 3 条逐位追加（I-1）；
+ *   2. mount        core 99 + C2 2 + tasks 6 = 107（批6 +3 I-1 模块段尾）；
  *                   前 99 sha == 基线；
  *   3. create+list  POST tasks（title 必填）→ {id:task_*, status:queued}；GET
  *                   tasks / ?status=queued 命中；缺 title → validation_error；
  *   4. complete     POST tasks/:id/complete → done（借 harness 编排：单向推进）；
  *                   已完成再裁决 → conflict(409)；unknown id → not_found(404)；
  *   5. landing      数据落模块自有 DB（store.count>=1 + modules/*.db 存在）；
- *   6. dispose      disposeModule 后路由表还原 101；
+ *   6. dispose      disposeModule 后路由表还原 101（本探针单模块装配：core99+C2）；
  *   7. spawn        stub runtime HTTP 全链（HEAD 构建直跑 serve-entry——C3 的
  *                   dist 尚未入包）：POST→GET→complete→409。
  *
@@ -123,11 +123,11 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 104（core 99 + C2 2 + tasks 3）', lines.length === 104, `len=${lines.length}`);
+  check('mount/count', '路由表 == 107（core 99 + C2 2 + tasks 6；批6 +3 I-1 模块段尾）', lines.length === 107, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'tasks 3 条逐位追加在 C2 之后：[101]=POST tasks、[102]=GET tasks、[103]=POST tasks/:id/complete',
+  check('mount/tail-pos', 'tasks 3 条逐位追加在 C2 之后：[101]=POST tasks、[102]=GET tasks、[103]=POST tasks/:id/complete（批6 新增 [104..107] 在 tasks 段尾）',
     lines[101] === 'POST /v1/juscite.tasks.board/tasks' && lines[102] === 'GET /v1/juscite.tasks.board/tasks' && lines[103] === 'POST /v1/juscite.tasks.board/tasks/:id/complete',
-    JSON.stringify(lines.slice(101, 104)));
+    JSON.stringify(lines.slice(101, 108)));
 }
 
 // ---------------------------------------------------------------------------
