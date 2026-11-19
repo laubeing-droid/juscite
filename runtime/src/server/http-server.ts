@@ -42,6 +42,7 @@ import { DOCUMENTS_MODULE_NAME, mountDocumentsShelfModule } from '../modules/doc
 import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
 import { WEIXIN_MODULE_NAME, mountWeixinLinkModule } from '../modules/weixin-link.js';
 import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
+import { MCP_CENTER_MODULE_NAME, mountMcpCenterModule } from '../modules/mcp-center.js';
 import { defaultPythonLauncher } from './python-subprocess.js';
 import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
@@ -109,6 +110,9 @@ export interface ServerConfig {
   /** C3 (ROADMAP 线C): lccc 镜像根（M08 法规库唯一镜像入口；serve-entry 从
    * JUSCITE_LAW_MIRROR_ROOT 聚合）。缺省 = 模块起但面 fail-closed unavailable。 */
   lawMirrorRoot?: string;
+  /** 批6：远端法规更新链出口（M08 #97/#98；serve-entry 从 JUSCITE_LAW_OPS_BASE
+   * 聚合）。缺省 = update 三面 503 fail-closed（lccc 唯一镜像不依赖远端链）。 */
+  lawOpsBase?: string;
   /** C3 续批：自有仓公开面根（M06/M07 anonymizer 仓根、M14 juris-calculus
    * 仓根；serve-entry 分别从 JUSCITE_ANONYMIZER_ROOT / JUSCITE_JC_ROOT 聚合）。
    * 缺省 = 模块起但面 fail-closed unavailable。 */
@@ -198,6 +202,15 @@ export interface RuntimeContext {
    * nothing (no model call, no quota); failure lands in the route's named
    * lastError, never a fake list. */
   kernelWarm?: () => Promise<void>;
+  /** ISSUES-05 接线批 (2026-11-19): the codex delegate's live model/list
+   * catalog (chatgpt turn-routing mode). Wired by serve-entry from the SAME
+   * CodexDelegate the turns run on; absent elsewhere. Reading it may spawn
+   * the codex binary (same lifecycle class as kernelWarm). */
+  codexModels?: () => Promise<unknown>;
+  /** ISSUES-05: true when the turn executor IS the codex app-server delegate
+   * (auth-mode chatgpt) - flips /v1/runtime/info chatgptRouting to the wired
+   * face. Absent/false = the A1 not-routed face stays (provider channel). */
+  codexTurnRouting?: boolean;
   /** A8 子代理委派 (ROADMAP B7): the delegation runtime (child runs + budgets
    * + the renderer child payload). Absent on stub rigs that never wire it -
    * the capability face and both /v1/runtime/delegation/* routes answer the
@@ -332,8 +345,15 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 进程退出由 SQLite 崩溃安全语义兜底，与 store.db 同底座）。
   const c3ModuleDb = (id: string): string => join(effectiveCtx.config.dataDir, 'modules', `${id}.db`);
   const auditMounted = mountAuditLedgerModule(router, { dbPath: c3ModuleDb(AUDIT_MODULE_NAME) });
-  mountLawLibraryModule(router, { dbPath: c3ModuleDb(LAW_MODULE_NAME), mirrorRoot: effectiveCtx.config.lawMirrorRoot });
-  const tasksMounted = mountTasksBoardModule(router, { dbPath: c3ModuleDb(TASKS_MODULE_NAME) });
+  const lawMounted = mountLawLibraryModule(router, {
+    dbPath: c3ModuleDb(LAW_MODULE_NAME),
+    mirrorRoot: effectiveCtx.config.lawMirrorRoot,
+    opsBase: effectiveCtx.config.lawOpsBase,
+  });
+  const tasksMounted = mountTasksBoardModule(router, {
+    dbPath: c3ModuleDb(TASKS_MODULE_NAME),
+    auditAppend: (input) => auditMounted.store.append(input),
+  });
   mountOnboardingChecklistModule(router, { dbPath: c3ModuleDb(ONBOARDING_MODULE_NAME) });
 
   // C3 续批（第二批 4 模块，2026-11-18）：15 条模块路由按装配序追加在首批
@@ -348,36 +368,98 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   const pythonLauncher = effectiveCtx.config.pythonLauncher ?? defaultPythonLauncher();
   const vaultDir = join(effectiveCtx.config.dataDir, 'modules', 'juscite.vault');
   mountScheduleBoardModule(router, { dbPath: c3ModuleDb(SCHEDULE_MODULE_NAME) });
-  mountRedactionAnonymizerModule(router, {
+  // B5 批4（2026-11-19）：M06 重资产 14 通道落在 redaction 模块段尾（I-1 追加；
+  // probe-host-route-table [121..134] 逐位钉住）。进程治理面：引擎入口预检 +
+  // 来源快照 sha256 逐任务复核 + AbortSignal 取消（kill 子进程）+ 超时注入 +
+  // 临时件清理；审计经 auditMounted.store.append 落 M19 哈希链；pipeline_stage
+  // 进度经 emitPipelineStage → 真实 bus（threadId 由调用方随任务传入）；
+  // documents 内容钩子两段式回接（documents 后挂，clients.setCaseRefsLookup 同款）。
+  const redactionMounted = mountRedactionAnonymizerModule(router, {
     dbPath: c3ModuleDb(REDACTION_MODULE_NAME),
     vaultDir,
     packageRoot: effectiveCtx.config.anonymizerRoot,
     pythonLauncher,
+    controlledRoot: join(effectiveCtx.config.dataDir, 'modules', REDACTION_MODULE_NAME),
+    auditAppend: (input) => auditMounted.store.append(input),
+    emitPipelineStage: (input) => {
+      if (!input.threadId) return;
+      effectiveCtx.bus.emit(input.threadId, 'pipeline_stage', {
+        stage: input.stage,
+        label: `redaction:${input.stage}`,
+        details: {
+          jobId: input.jobId,
+          status: input.status,
+          current: input.current,
+          total: input.total,
+          message: input.message,
+        },
+      });
+    },
   });
-  mountPrivacyVaultModule(router, {
+  // B5 批4b（2026-11-19）：M07 规则/密文投递 12 通道落在 privacy 模块段尾
+  // （I-1 追加；probe-host-route-table [139..150] 逐位钉住）。密文域：数据密钥
+  // 经 host.keychain 既有 capability 注册面（六能力之 keychain），宿主装配
+  // setKeychain 两段式注入（settings-book 同款）；缺省不可达 = 密文写面 503
+  // fail-closed 不留明文退路（「读 DB 无明文」由 probe-b4b-privacy-vault
+  // 字节级负向断言钉住）。审计经 auditMounted.store.append 落 M19 哈希链；
+  // redaction 先挂 → setRedactionLookup 回接 preflight/pending 的源状态与
+  // 派生完整性只读投影（模块不 import 模块，§5.4.2）。
+  const privacyMounted = mountPrivacyVaultModule(router, {
     vaultDir,
+    dbPath: c3ModuleDb(PRIVACY_MODULE_NAME),
     packageRoot: effectiveCtx.config.anonymizerRoot,
     pythonLauncher,
+    auditAppend: (input) => auditMounted.store.append(input),
+  });
+  privacyMounted.setRedactionLookup((sourceId) => {
+    const src = redactionMounted.store.getSource(sourceId);
+    if (!src) return null;
+    const derivative = src.latestDerivativeId ? redactionMounted.store.getDerivative(src.latestDerivativeId) : undefined;
+    return {
+      id: src.id,
+      displayName: src.displayName,
+      status: src.status,
+      caseId: src.caseId,
+      documentId: src.documentId,
+      sourceSha256: src.sha256,
+      latestDerivativeId: src.latestDerivativeId,
+      derivative: derivative
+        ? { status: derivative.status, sourceSha256: derivative.sourceSha256, sha256: derivative.sha256, path: derivative.path }
+        : null,
+    };
   });
   mountMcpJcModule(router, { repoRoot: effectiveCtx.config.jcRoot, pythonLauncher });
 
-  // C3 剩余·甲批（第三批 5 模块，2026-11-18）：36 条模块路由按装配序追加在
-  // 续批 15 条之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
+  // C3 剩余·甲批（第三批 5 模块，2026-11-18；B4 后续 2026-11-19 cases +8）：
+  // 44 条模块路由按装配序追加在续批 15 条之后（I-1；probe-host-route-table
+  // 表尾追加段逐位钉住）：
   //   airplane 3（state GET/POST + outbound-check POST，M21 顺延落地）→
   //   clients 5（clients POST/GET + :id PATCH/DELETE + :id/cases，M03 新写）
-  //   → cases 20（M01 核心 CRUD/detail 聚合/setSummary 等三域 + M02 子资源
-  //   parties/stages/notes/conflicts——port-plan §5.3 M02「不单开模块」）→
+  //   → cases 28（M01 核心 CRUD/detail 聚合/setSummary 等三域 + M02 子资源
+  //   parties/stages/notes/conflicts——port-plan §5.3 M02「不单开模块」；
+  //   B4 后续 8 条 = 目录导入四通道 #11/#13/#14/#16（import 家族 + default-
+  //   folder）+ 内核三通道数据面 #12/#15/#17（autofill/analyze/recognize-
+  //   contract，执行面具名 501 随 B5 M07 + 批6a M12）+ ai-requests 台账）→
   //   support 4（diagnostics GET + upload POST + tickets POST/GET，M18）→
   //   skills.custombin 4（skills POST/GET + :id DELETE + :id/restore，M13
   //   差异点）。软引用两段式接线：clients 先 mount，cases 后 mount 注入
   //   clientNames 回调，随后 setCaseRefsLookup 回接删除保护（§5.3 M03）；
-  //   审计联动：airplane 状态变更经 auditMounted.store.append 落 M19 哈希链；
-  //   support 表计数/离线态经宿主装配回调（模块不 import 模块，§5.4.2）。
+  //   审计联动：airplane 状态变更与 cases 目录导入两通道（case.importFolder/
+  //   case.create）经 auditMounted.store.append 落 M19 哈希链；support 表
+  //   计数/离线态经宿主装配回调（模块不 import 模块，§5.4.2）。
   // 装配失败即启动失败（§2.2 fail loud）。
   const airplaneMounted = mountAirplaneGateModule(router, {
     dbPath: c3ModuleDb(AIRPLANE_MODULE_NAME),
     auditAppend: (input) => auditMounted.store.append(input),
   });
+  // 批6 M21 出站穷举 O4：mcp/provider 远程连接原语统一过闸（两段式回接；
+  // 断言闭链抛 policy_blocked）。批5 mcp-center 三方插件远程槽位（登记/启停
+  // 面，零 fetch 零 spawn）go-live 唯一连接点 = 本原语——槽位侧无独立出站
+  // 点需接线。stub 装配态（进程内探针）provider 缺席时零影响（optional-call）。
+  effectiveCtx.mcpProvider?.setAssertOutbound?.((domain) => airplaneMounted.store.assertOutboundAllowed(domain));
+  // 批6 M08：law-library 远端更新链出站的离线闸回接（law 先挂于 airplane，
+  // settings-book setIsOffline 同款两段式）
+  lawMounted.handle.setIsOffline(() => airplaneMounted.store.isOffline());
   const clientsMounted = mountClientsBookModule(router, { dbPath: c3ModuleDb(CLIENTS_MODULE_NAME) });
   const casesMounted = mountCasesRegistryModule(router, {
     dbPath: c3ModuleDb(CASES_MODULE_NAME),
@@ -389,9 +471,21 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         if (!name) return null;
         return clientsMounted.store.list({ limit: 500 }).find((cl) => cl.name === name) ?? null;
       },
+      // 批6 M10 #108：cases detail tasks 域注入（tasks-board caseId 维度落地；
+      // schedule 域仍无 caseId 维度，pending 标注维持）
+      tasksByCase: (caseId) => tasksMounted.store.listByCase(caseId),
+      auditAppend: (input) => auditMounted.store.append(input),
     },
   });
   clientsMounted.setCaseRefsLookup((clientName) => casesMounted.store.caseRefsByClientName(clientName));
+  // 批6 M10 两段式回接：tasks 的关联案件校验 + AGENTS.md 同步回调（cases 后挂；
+  // 案件文件区 = cases 模块 <caseRoot>/<caseId>，tasks 只写自己的「## 待办」节）
+  tasksMounted.handle.setCaseExists((caseId) => casesMounted.store.get(caseId) !== undefined);
+  tasksMounted.handle.setCaseWorkspace((caseId) => {
+    const c = casesMounted.store.get(caseId);
+    if (!c) return null;
+    return { dir: join(effectiveCtx.config.dataDir, 'modules', CASES_MODULE_NAME, 'cases', caseId), title: c.title };
+  });
   mountSupportDiagnosticsModule(router, {
     tableCounts: () => ({
       audit: auditMounted.store.verify().count,
@@ -431,12 +525,43 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     mirrorRoot: join(effectiveCtx.config.dataDir, 'modules', DOCUMENTS_MODULE_NAME, 'documents'),
   });
   documentsMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  // B5 批4 两段式回接：redaction #67 document:start 的文书内容读取钩子
+  // （documents 后挂于 redaction；回收站文书 get() 已按 deletedAt 拒返）
+  redactionMounted.setDocumentContent((documentId) => {
+    const doc = documentsMounted.store.get(documentId);
+    return doc ? { title: doc.title, content: doc.content, caseId: doc.caseId } : null;
+  });
   mountChatsBridgeModule(router);
   const weixinMounted = mountWeixinLinkModule(router, { dbPath: c3ModuleDb(WEIXIN_MODULE_NAME) });
   weixinMounted.setAuditAppend((input) => auditMounted.store.append(input));
   const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME) });
   settingsMounted.setAuditAppend((input) => auditMounted.store.append(input));
   settingsMounted.setIsOffline(() => airplaneMounted.store.isOffline());
+
+  // B5 批5（2026-11-19）：M14 三方插件族 13 通道落在 mcp.center 模块段尾
+  // （I-1 追加；probe-host-route-table [243..255] 逐位钉住）。红线：远程插件
+  // 槽位只做登记/配置/启停面（零外部连通，探针断网可测）；凭据域 = host.keychain
+  // 既有 capability 注册面（settings/privacy 同款 setKeychain 两段式注入，
+  // get/set/delete 三操作最小面），缺省不可达 = 凭据写面 503 fail-closed 不留
+  // 明文退路；legacy 导入 = keychain 内键复制（pkulaw.token EXACT，原值不删）。
+  // #147 全量清单语义（FIRST_PARTY_MCPS + REMOTE_SLOT_MAP + 三方 + 自定义）
+  // 落 GET /center（ER-C4-k 消解）。健康面只读投影 ctx.mcpProvider 快照
+  // （缺省 provider 不在 = {ready:false} 具名空表）；审计经
+  // auditMounted.store.append 落 M19 哈希链。内核侧工具名 EXACT 接线与
+  // opencode.json 生成属 delegate/工具域，本批不接（业主未圈，头注具名）。
+  const mcpCenterMounted = mountMcpCenterModule(router, { dbPath: c3ModuleDb(MCP_CENTER_MODULE_NAME) });
+  mcpCenterMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  mcpCenterMounted.setHealth(async () => {
+    const provider = effectiveCtx.mcpProvider;
+    if (!provider) return null;
+    const snapshot = provider.snapshot();
+    return Object.fromEntries(
+      snapshot.servers.map((s) => [
+        s.id,
+        { status: s.status === 'connected' ? 'connected' : s.status === 'error' ? 'failed' : s.status, ...(s.lastError ? { error: s.lastError } : {}) },
+      ]),
+    );
+  });
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {
@@ -694,19 +819,25 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         auth: authCapability,
         review: { status: 'unavailable', enabled: false },
       },
-      // A1 (2026-11-17, ISSUES-05 named face, root level - the capabilities
-      // record's value shapes are the original contract): a Codex login does
-      // NOT route turns in this build - the kernel (opencode 1.19.5) has no
-      // ChatGPT-backend provider (chatgpt.com/backend-api absent from the
-      // binary), so subscription routing would need a kernel upgrade or a
-      // second executor (M4 红线变更 = 业主裁定项). Turns keep the configured
-      // provider channel; this face exists so the state is never silent.
+      // A1 (2026-11-17, ISSUES-05 named face, root level) — FLIPPED by the
+      // ISSUES-05 接线批 (2026-11-19, 业主令「要做」): auth-mode 'chatgpt'
+      // now routes turns over the codex app-server executor (the second
+      // executor the A1 note reserved; no kernel upgrade was possible — the
+      // kernel's oauth routing lives in an npm plugin). codexTurnRouting is
+      // true when serve-entry assembled delegate=codex; the not-wired face
+      // stays for chatgpt rigs that force JUSCITE_DELEGATE=stub.
       ...(config.authMode === 'chatgpt'
         ? {
-            chatgptRouting: {
-              available: false as const,
-              reason: 'kernel opencode 1.19.5 has no ChatGPT-backend provider; turns route via the configured provider channel (A1 named face)',
-            },
+            chatgptRouting: ctx.codexTurnRouting
+              ? {
+                  available: true as const,
+                  executor: 'codex-app-server' as const,
+                  reason: 'turns route via the codex app-server executor (ISSUES-05 wiring, delegate=codex)',
+                }
+              : {
+                  available: false as const,
+                  reason: 'kernel opencode 1.19.5 has no ChatGPT-backend provider; turns route via the configured provider channel (A1 named face; codex executor not assembled - JUSCITE_DELEGATE=stub or pre-ISSUES-05 build)',
+                },
           }
         : {}),
     };
@@ -1313,6 +1444,35 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       catalog: { primary: catalog.primary, pro: catalog.pro, flash: catalog.flash, entries: catalog.entries },
       selection: { auto: 'per-turn route', pro: catalog.pro, flash: catalog.flash },
     };
+    if (ctx.codexModels) {
+      // ISSUES-05: the codex turn-routing mode - the live face is the
+      // account's model/list catalog (spawns the codex binary on read, the
+      // same lifecycle class as kernelWarm). Shapes as one provider entry so
+      // the shell's providers[] consumers keep working.
+      try {
+        const models = (await ctx.codexModels()) as Array<Record<string, unknown>>;
+        return {
+          ...base,
+          delegate: 'codex' as const,
+          source: 'codex-model-list' as const,
+          providers: [
+            {
+              id: 'codex-chatgpt',
+              name: 'Codex (ChatGPT account)',
+              models: models.map((m) => String(m?.model ?? m?.id ?? '')),
+            },
+          ],
+        };
+      } catch (err: any) {
+        return {
+          ...base,
+          delegate: 'codex' as const,
+          source: 'unavailable' as const,
+          providers: [],
+          lastError: String(err?.message ?? err).slice(0, 300),
+        };
+      }
+    }
     if (!ctx.modelsProviders) {
       return { ...base, delegate: 'stub' as const, source: 'unavailable' as const, providers: [] };
     }
