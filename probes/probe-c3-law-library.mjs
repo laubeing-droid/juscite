@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-law-library — C3 首批 M08 法规库（juscite.law.library）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M08 + §5.7 强适配 lccc
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M08 + §5.7 强适配 lccc
  * （唯一镜像入口：4 组 CSV + SHA256SUMS + Markdown 正文；不自建抽取器、
  * 不导 opencode 版 legal.db、不复制数据面）。
  *

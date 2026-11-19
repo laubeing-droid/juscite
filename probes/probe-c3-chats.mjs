@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-chats — C3 剩余·乙批 M11 业务会话桥（juscite.chats.bridge）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M11：「不新建模块——映射到
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M11：「不新建模块——映射到
  * 主仓既有 threads 面 + 一个薄适配；核心 store.db 是唯一正解，不另建
  * chat_session/chat_message 表（否则 R3 双写）」。
  *

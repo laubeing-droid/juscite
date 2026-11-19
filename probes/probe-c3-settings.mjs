@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-settings — C3 剩余·乙批 M16 设置/凭据/提供方（juscite.settings.book）
- * 落地门。设计依据 = docs/port-plan-modular-20261117.md §5.3 M16（「settings 模块
+ * 落地门。设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M16（「settings 模块
  * + host.keychain（密文真源）」；发现 2 明文凭据是安全债，本模块绝不提供明文
  * 落库的退路）。
  *

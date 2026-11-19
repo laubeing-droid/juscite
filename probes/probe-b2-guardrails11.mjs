@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-b2-guardrails11 — SPEC §11 七项护栏逐项触发实测（B2 施工固化探针，
- * 每项一档触发断言；盘点结论逐项记账见 docs/improvement-log.md B2 §11 条）。
+ * 每项一档触发断言；盘点结论逐项记账见 docs/internal/improvement-log.md B2 §11 条）。
  *
  *   ① 工具输出截断   S1：MCP 线材文本（真 mcp-server.js 子进程 × 真 HTTP face，
  *                      todo_write 大载荷）>8000 → 头4000+尾1000+省略标注；

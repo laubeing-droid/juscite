@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-audit — C3 首批 M19 审计链（juscite.audit.ledger）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §6 B3「M19 审计链（必须最先）」
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §6 B3「M19 审计链（必须最先）」
  * + §5.7（无自有仓覆盖，新写）+ §5.4.2 第三层（模块自有 DB）。
  *
  * 断言：

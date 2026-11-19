@@ -3,7 +3,7 @@
  * probe-b9-consistency — B9 账实四方互查机检守卫（ROADMAP B9 行「账实同步四方互查」）。
  *
  * 四本账：SPEC(docs/spec-shim-runtime.md) / 功能清单(docs/feature-checklist.md) /
- *   交付说明(docs/HANDOFF.md + docs/VERIFICATION.md) / 改进记录(docs/improvement-log.md)。
+ *   交付说明(docs/internal/HANDOFF.md + docs/internal/VERIFICATION.md) / 改进记录(docs/internal/improvement-log.md)。
  * 本探针把互查的关键不变量固化成机检（全绿 = 账实同步仍在，文档改坏即红）：
  *
  *   I1 清单 ✔ 行证据链：feature-checklist.md 每个 ✔ 行必须能指向探针证据——
@@ -64,7 +64,7 @@ console.log('I1) feature-checklist ✔ 行 → 探针证据');
     text.includes('[壳]/[资源] 行 ✔ 的证据锚') &&
     text.includes('probe-b9-verify') &&
     existsSync(join(ROOT, 'probes', 'probe-b9-verify.mjs')) &&
-    existsSync(join(ROOT, 'docs', 'VERIFICATION.md'));
+    existsSync(join(ROOT, 'docs', 'internal', 'VERIFICATION.md'));
   const ANCHOR_ELIGIBLE = new Set(['E', 'G', 'H', 'I', 'J', 'L']); // [壳]/[资源] 侧章节
   let sec = null;
   let viaProbe = 0;
@@ -165,7 +165,7 @@ console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
   }
   // 哈希基线行数 == HANDOFF 记载
   const hashLines = read('tools/integrity-hashes.txt').split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const handoff = read('docs/HANDOFF.md');
+  const handoff = read('docs/internal/HANDOFF.md');
   const statedN = Number((handoff.match(/(\d+)\s*项关键文件哈希/) ?? [])[1] ?? NaN);
   check('I5/基线行数', `HANDOFF「${statedN} 项关键文件哈希」== integrity-hashes.txt ${hashLines.length} 行`, statedN === hashLines.length);
   // opencode.exe 基线：packaging/hashes == HANDOFF == 盘上实算
@@ -194,7 +194,7 @@ console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
   const verifyPs1 = read('tools/verify.ps1');
   const expected = [...verifyPs1.matchAll(/Sha256 = '([0-9a-f]{64})'/g)].map((m) => m[1]);
   check('I5/verify锚点数', `verify.ps1 $expectedArtifacts 含 2 条哈希`, expected.length === 2, String(expected.length));
-  const verif = read('docs/VERIFICATION.md');
+  const verif = read('docs/internal/VERIFICATION.md');
   for (const hpx of expected) {
     check(`I5/VERIF-${hpx.slice(0, 8)}`, `VERIFICATION §7 载同一重锚哈希 ${hpx.slice(0, 12)}…`, verif.includes(hpx));
   }
@@ -313,7 +313,7 @@ console.log('I7) 分发产物（NSIS/zip）内嵌 app.asar 与盘上同源');
   const asarPath = join(ROOT, 'packaging/out/app-dir/resources/app.asar');
   const zipPath = join(ROOT, 'packaging/out/dist/Juscite-0.4.0-win-x64.zip');
   const exePath = join(ROOT, 'packaging/out/dist/Juscite-Setup-0.4.0-x64.exe');
-  const verif = read('docs/VERIFICATION.md');
+  const verif = read('docs/internal/VERIFICATION.md');
   const asarSha = existsSync(asarPath) ? await shaFile(asarPath) : '';
   const zipSha = existsSync(zipPath) ? await shaFile(zipPath) : '';
   const exeSha = existsSync(exePath) ? await shaFile(exePath) : '';

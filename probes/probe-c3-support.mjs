@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-support — C3 剩余·甲批 M18 支持与诊断（juscite.support.diagnostics）
- * 落地门。设计依据 = docs/port-plan-modular-20261117.md §5.3 M18 + §5.7
+ * 落地门。设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M18 + §5.7
  * （借 legal-harness verify.ps1 校验纪律——只借纪律，无代码适配，零 import）。
  *
  * 断言：

@@ -2,7 +2,7 @@
 /**
  * probe-c3-mcp-center — B5 批5 · B6 三方生态 · M14 MCP 中心 13 项落地门
  * （juscite.mcp.center：#134-138 custom 5 + #139-141 center 3 + #142-146
- * plugins 5；设计依据 = docs/port-plan-modular-20261117.md §5.3 M14 + §9.3 B6
+ * plugins 5；设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M14 + §9.3 B6
  * 行 + §9.4 ER-C4-k + mcp-center.ts 头注）。
  *
  * 断言：

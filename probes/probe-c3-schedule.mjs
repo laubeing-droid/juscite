@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-schedule — C3 续批 M09 日程（juscite.schedule.board）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M09 + §5.7「借」档 +
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M09 + §5.7「借」档 +
  * U-16 判定：legal-cn-cases lcr/fees.py（费用分位）/lcr/money.py（金额算术）
  * 无期间计算面 → 新写 + 借 money.py 半开段口径（返回值 basis 具名）。
  *

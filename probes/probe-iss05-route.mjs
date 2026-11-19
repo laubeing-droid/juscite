@@ -2,7 +2,7 @@
 /**
  * probe-iss05-route - ISSUES-05 接线批固化守卫（2026-11-19）。
  *
- * 依据：docs/ROADMAP.md「ISSUES-05 接线批施工方案」（2026-11-19 业主令
+ * 依据：docs/internal/ROADMAP.md「ISSUES-05 接线批施工方案」（2026-11-19 业主令
  * 「要做」）：ChatGPT 账号登录成功（K3 登录态在位）但对话路由走智谱
  * provider 报「模型不存在」（400 1211）——auth-mode='chatgpt' 时回合路由
  * 接管到 codex app-server 执行器，不走智谱 provider。

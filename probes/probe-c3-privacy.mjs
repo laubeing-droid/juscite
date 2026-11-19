@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-privacy — C3 续批 M07 隐私（juscite.privacy.vault）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M07 + §5.7 **强适配**
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M07 + §5.7 **强适配**
  * legal-cn-anonymizer 公开入口（rehydrate=CLI；Vault 可逆映射不重造）。
  *
  * 断言：

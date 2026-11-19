@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-redaction — C3 续批 M06 脱敏（juscite.redaction.anonymizer）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M06 + §5.7 **强适配**
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M06 + §5.7 **强适配**
  * legal-cn-anonymizer 公开入口（deidentify=CLI scrub；检测/替换引擎不重写）。
  *
  * 断言：

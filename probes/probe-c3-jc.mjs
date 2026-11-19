@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-jc — C3 续批 M14 MCP 中心（juscite.mcp.jc，juris-calculus 公开面）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M14 + §5.7 **强适配**
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M14 + §5.7 **强适配**
  * jc/5.0 公开面 + U-15 落地（本机实测消解）：
  *   - 传输形态 = MCP stdio（newline-delimited JSON-RPC，mcp.py run_stdio）；
  *   - 每调用一进程、零会话保持（JC 无状态只算口径照抄）；

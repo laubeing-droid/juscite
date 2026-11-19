@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-evidence — C3 剩余·乙批 M05 证据与文件工作区（juscite.evidence.board）
- * 落地门。设计依据 = docs/port-plan-modular-20261117.md §5.3 M05 + §5.7（借
+ * 落地门。设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M05 + §5.7（借
  * anonymizer formats/spans 口径、不接代码；解析引擎属 G1–G3 保留不重写）。
  *
  * 断言：

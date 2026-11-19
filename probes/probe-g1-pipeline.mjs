@@ -2,7 +2,7 @@
 /**
  * probe-g1-pipeline — G1 文档流水线五步全链回归守卫（ROADMAP 条目级 DoD）。
  *
- * DoD（docs/ROADMAP.md G1 行）：`ocr_agent.py pipeline` 五步全通过（含保存步）。
+ * DoD（docs/internal/ROADMAP.md G1 行）：`ocr_agent.py pipeline` 五步全通过（含保存步）。
  * 源缺陷（BH-14 / FIX-14）：resources/document/pipeline.py 缺 `import json` →
  * Step 5/5 保存步 `json.dumps`（pipeline.py:152/:188 两处）NameError 硬断。
  * 静态守卫另见 probes/probe-bug-bh14.mjs（app-dir + baseline 双份对表）；

@@ -2,7 +2,7 @@
 /**
  * probe-c3-skills-custombin — C3 剩余·甲批 M13 差异点：自定义技能 + 回收站
  * （juscite.skills.custombin）落地门。设计依据 =
- * docs/port-plan-modular-20261117.md §5.3 M13 + §5.7（借 legal-harness 目录
+ * docs/internal/port-plan-modular-20261117.md §5.3 M13 + §5.7（借 legal-harness 目录
  * 约定，不引入 harness 运行时；零 import 业主仓）。M13 主面 9 通道已等价
  * 存在（D1–D3 ✔），本模块只搬磁盘自持差异点：saveCustom/list/deleteCustom
  * （回收站）/restoreCustom；importCustom（zip+文件框原语）具名不实现。
