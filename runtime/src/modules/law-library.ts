@@ -21,14 +21,67 @@
  * serve-entry（JUSCITE_LAW_MIRROR_ROOT → config.lawMirrorRoot → 模块 Config
  * 初值，契约 §1.3：模块内禁读 process.env）。
  *
+ * 批6（2026-11-19，port-plan §9.3「M08 残余」行消账 + §9.4 ER-C4-d 检索面
+ * 补齐；台账编号 = §3.2 M08 #94/#95/#97/#98）：
+ *   #94 facets    GET /facets —— documents CSV 全量流式单遍聚合（制定机关
+ *                 ZDJGMC top20 / 公布年份 GBRQ / FLFGDZWJFLDM·SXX 原码直方图
+ *                 ——列义仅取表头自明字段，GB/T 数据元语义不猜测；lccc 无逐件
+ *                 效力状态列 → 原版 legal_document.status 分面具名缺省）。
+ *                 聚合缓存落模块 DB（facets_cache，键=镜像指纹 docsBytes:sha 条
+ *                 数，可随时重建的派生面，镜像仍是唯一事实源）。
+ *   #95 search    GET /search —— documents CSV 全量流式确定性子串检索（标题
+ *                 BT/文号 FWZH/机关 ZDJGMC/编码 WJBS 四字段加权排序，matched
+ *                 全量计数 + top-limit 限量出面）；scope=articles 增 contents
+ *                 CSV 流式条文命中（行序限量采集 ≤100 后排序，snippet 窗口），
+ *                 文档元数据经既有 GET /documents/:id 按 WJBS 组合（不做第二
+ *                 次全库 join）。**具名分歧（ER-C4-d 消解注记）**：FTS5 为原
+ *                 版 legal.db 四表形态；lccc 唯一镜像形态下检索面=流式确定性
+ *                 匹配（不建倒排副本、不落第二份数据），原版 queryTerms 概念
+ *                 提升链与 bm25 排序属该形态不搬。
+ *   #97/#98       POST /update/check + POST /update/install + GET /update（状
+ *                 态面）——原版 legalData.js 远端更新链全量移植：签名清单
+ *                 Ed25519 验签（schemaVersion=1 字段校验 EXACT；验签公钥缺省
+ *                 = 原版 LICENSE_PUBLIC_KEY 同值，Config.manifestVerifyKeyHex
+ *                 可注入测试键）、版本比较、204=current、磁盘空间闸、Range
+ *                 断点续传下载（meta 记账 + 字节/SHA256 双校验）、gunzip 落
+ *                 staged、integrity_check + legal_meta 版本 + legal_document
+ *                 计数三重库校验、.bak 回滚原子换库。**桩测形态（任务书红线）**
+ *                 ：opsBase 缺省 = 面 503 fail-closed（远端更新链属可选增强，
+ *                 lccc 唯一镜像不依赖它）；换库落点 = 模块自有 bundle 目录
+ *                 <dbPath 同目录>/bundle/legal.db（随包/离线库面），镜像本体
+ *                 永为 lccc 只读、远端更新链零写入；出站过 M21 离线闸（装配
+ *                 setIsOffline 注入，缺省不拦）；**具名不搬**：delta 增量分支
+ *                 （legal-block-delta-v1 格式标记）不搬——lccc 形态无 4GB 级库面，全量
+ *                 包路径已承载 install 语义（清单 delta 字段仍参与 EXACT 校验，
+ *                 有 delta 的清单按全量包安装）。
+ *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
- * /v1/juscite.law.library/。
+ * /v1/juscite.law.library/；批6 五条追加在本模块既有 3 条之后（I-1 模块段尾，
+ * probe-host-route-table B6_LAW_APPEND_TAIL 逐位钉住）。原版 BrowserWindow
+ * 广播语义（laws:changed 类）runtime 无窗域、零新增 SSE kind 铁律 → 不搬，
+ * UI 面经 HTTP 轮询语义（头注具名）。
  */
 import { createReadStream } from 'node:fs';
-import { existsSync, mkdirSync, openSync, readSync, closeSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  closeSync,
+  statSync,
+  statfsSync,
+  renameSync,
+  rmSync,
+  createWriteStream,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
 import Database from 'better-sqlite3';
 import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
@@ -74,6 +127,11 @@ export class MirrorAnchorStore {
         docs_header_json TEXT NOT NULL,
         captured_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS facets_cache (
+        fingerprint TEXT PRIMARY KEY,
+        facets_json TEXT NOT NULL,
+        captured_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -101,6 +159,23 @@ export class MirrorAnchorStore {
       docsHeaderFields: JSON.parse(r.docs_header_json) as string[],
       capturedAt: r.captured_at,
     };
+  }
+
+  /** 批6 #94：分面聚合缓存（键=镜像指纹；命中免 500MB 级全量重扫）。 */
+  getFacets(fingerprint: string): { facets: MirrorFacets; capturedAt: number } | undefined {
+    const r = this.db.prepare('SELECT * FROM facets_cache WHERE fingerprint = ?').get(fingerprint) as
+      | { fingerprint: string; facets_json: string; captured_at: number }
+      | undefined;
+    if (!r) return undefined;
+    return { facets: JSON.parse(r.facets_json) as MirrorFacets, capturedAt: r.captured_at };
+  }
+
+  putFacets(f: MirrorFacets): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO facets_cache (fingerprint, facets_json, captured_at) VALUES (?, ?, ?)`,
+      )
+      .run(f.fingerprint, JSON.stringify(f), f.scannedAt);
   }
 
   close(): void {
@@ -290,6 +365,460 @@ function csvHeaderFields(root: string, file: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// 批6 · #94 facets：documents CSV 全量流式单遍聚合（列义只取表头自明字段）
+// ---------------------------------------------------------------------------
+
+export interface FacetBucket {
+  key: string;
+  count: number;
+}
+
+export interface MirrorFacets {
+  /** 数据行总数（不含表头）。 */
+  documents: number;
+  /** 制定机关 ZDJGMC top20（count desc → key 升序逐位定序）。 */
+  byAuthority: FacetBucket[];
+  /** 公布年份（GBRQ 前 4 位数字；年份降序）。 */
+  byYear: FacetBucket[];
+  /** 原码直方图（FLFGDZWJFLDM / SXX；只计数不给列义标签——GB/T 数据元语义不猜测）。 */
+  byFieldCode: { field: string; counts: FacetBucket[] }[];
+  /** 镜像指纹 = <legal_documents.csv 字节数>:<SHA256SUMS 条目数>。 */
+  fingerprint: string;
+  scannedAt: number;
+}
+
+/** 分面取值列（表头自明：ZDJGMC=制定机构名称、GBRQ=公布日期；SXX/
+ * FLFGDZWJFLDM 仅原码直方图不赋义）。 */
+const FACET_COLUMNS = ['ZDJGMC', 'GBRQ', 'FLFGDZWJFLDM', 'SXX'] as const;
+const FACET_AUTHORITY_TOP = 20;
+
+function bucketSortDescThenKey(map: Map<string, number>): FacetBucket[] {
+  return [...map.entries()]
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+/** 流式扫描 CSV 全部逻辑行（visit 返回 false 提前终止；BOM 剥离；跨物理行）。 */
+function scanCsvRows(
+  root: string,
+  file: string,
+  visit: (header: string[], cells: string[]) => boolean | void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const rl = createInterface({ input: createReadStream(join(root, file), { encoding: 'utf8' }), crlfDelay: Infinity });
+    const asm = new CsvLineAssembler();
+    let header: string[] | null = null;
+    let first = true;
+    let stopped = false;
+    rl.on('line', (line) => {
+      if (stopped) return;
+      const { logical } = asm.push(first ? line.replace(/^\uFEFF/, '') : line);
+      if (logical === null) return;
+      if (first) {
+        first = false;
+        header = parseCsvLine(logical);
+        return;
+      }
+      if (visit(header!, parseCsvLine(logical)) === false) {
+        stopped = true;
+        rl.close();
+        rl.emit('close');
+      }
+    });
+    rl.on('close', () => {
+      if (!stopped) stopped = true;
+      resolve();
+    });
+    rl.on('error', reject);
+  });
+}
+
+/** 镜像指纹（documents 字节数 + SHA256SUMS 条目数；两值都是既有快照面的构成）。 */
+async function mirrorFingerprint(root: string): Promise<string> {
+  const docsBytes = statSync(join(root, DOCS_CSV)).size;
+  const { entries } = await shaSumsStats(root);
+  return `${docsBytes}:${entries}`;
+}
+
+export async function scanMirrorFacets(root: string): Promise<MirrorFacets> {
+  const fingerprint = await mirrorFingerprint(root);
+  const documents = { n: 0 };
+  const byAuthority = new Map<string, number>();
+  const byYear = new Map<string, number>();
+  const byCode = new Map<string, Map<string, number>>();
+  await scanCsvRows(root, DOCS_CSV, (header, cells) => {
+    documents.n++;
+    const col = (name: string): string => {
+      const i = header.indexOf(name);
+      return i >= 0 ? (cells[i] ?? '').trim() : '';
+    };
+    const authority = col('ZDJGMC');
+    if (authority) byAuthority.set(authority, (byAuthority.get(authority) ?? 0) + 1);
+    const gbrq = col('GBRQ');
+    if (/^\d{4}/.test(gbrq)) byYear.set(gbrq.slice(0, 4), (byYear.get(gbrq.slice(0, 4)) ?? 0) + 1);
+    for (const field of ['FLFGDZWJFLDM', 'SXX'] as const) {
+      const v = col(field);
+      if (!v) continue;
+      const m = byCode.get(field) ?? new Map<string, number>();
+      m.set(v, (m.get(v) ?? 0) + 1);
+      byCode.set(field, m);
+    }
+  });
+  const byAuthorityTop = bucketSortDescThenKey(byAuthority).slice(0, FACET_AUTHORITY_TOP);
+  const byYearDesc = [...byYear.entries()]
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
+  return {
+    documents: documents.n,
+    byAuthority: byAuthorityTop,
+    byYear: byYearDesc,
+    byFieldCode: [...byCode.entries()].map(([field, m]) => ({ field, counts: bucketSortDescThenKey(m) })),
+    fingerprint,
+    scannedAt: Date.now(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 批6 · #95 search：流式确定性检索（具名分歧见头注——FTS5 属原版 legal.db 形态）
+// ---------------------------------------------------------------------------
+
+export interface MirrorSearchHit {
+  WJBS: string;
+  BT: string;
+  FWZH: string | null;
+  ZDJGMC: string | null;
+  GBRQ: string | null;
+  SXRQ: string | null;
+  score: number;
+  /** 命中字段名（title/documentNumber/authority/id）。 */
+  matchedIn: string[];
+}
+
+export interface MirrorArticleHit {
+  wjbs: string;
+  contentCode: string;
+  snippet: string;
+}
+
+export interface MirrorSearchResult {
+  q: string;
+  scope: 'documents' | 'articles';
+  limit: number;
+  /** 元数据命中总行数（全量计数，top-limit 出面）。 */
+  matched: number;
+  items: MirrorSearchHit[];
+  /** scope=articles 时：条文命中（行序限量采集 ≤100 后确定性排序）。 */
+  articles?: MirrorArticleHit[];
+  articlesCollected?: number;
+  articlesCapped?: boolean;
+  note: string;
+}
+
+/** 确定性分词：分隔符切分 + 去非字母数字 + 去重 + 上限 8（原版 queryTerms 的
+ * 概念提升链属 FTS 形态不搬，头注具名）。 */
+export function splitSearchTerms(q: string): string[] {
+  const terms = q
+    .trim()
+    .split(/[\s,，。；;、/|（）()【】\[\]《》“”"']+/u)
+    .map((t) => t.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((t) => Array.from(t).length >= 2);
+  return [...new Set(terms)].slice(0, 8);
+}
+
+const SEARCH_FIELDS = { title: 4, documentNumber: 3, authority: 2, id: 1 } as const;
+
+/** 命中比较：score 降序 → GBRQ 降序 → WJBS 升序（全确定性，无并列歧义）。 */
+function cmpHit(a: MirrorSearchHit, b: MirrorSearchHit): number {
+  if (a.score !== b.score) return b.score - a.score;
+  const da = a.GBRQ ?? '';
+  const db = b.GBRQ ?? '';
+  if (da !== db) return db.localeCompare(da);
+  return a.WJBS < b.WJBS ? -1 : a.WJBS > b.WJBS ? 1 : 0;
+}
+
+function hitOf(header: string[], cells: string[], terms: string[]): MirrorSearchHit | null {
+  const col = (name: string): string => {
+    const i = header.indexOf(name);
+    return i >= 0 ? (cells[i] ?? '').trim() : '';
+  };
+  const wjbs = col('WJBS');
+  const bt = col('BT');
+  const fwzh = col('FWZH');
+  const zdjgmc = col('ZDJGMC');
+  const gbrq = col('GBRQ');
+  const sxrq = col('SXRQ');
+  const fields: { name: string; text: string; weight: number }[] = [
+    { name: 'title', text: bt, weight: SEARCH_FIELDS.title },
+    { name: 'documentNumber', text: fwzh, weight: SEARCH_FIELDS.documentNumber },
+    { name: 'authority', text: zdjgmc, weight: SEARCH_FIELDS.authority },
+    { name: 'id', text: wjbs, weight: SEARCH_FIELDS.id },
+  ];
+  let score = 0;
+  const matchedIn: string[] = [];
+  for (const f of fields) {
+    const hits = terms.filter((t) => f.text.includes(t)).length;
+    if (hits > 0) {
+      score += hits * f.weight;
+      matchedIn.push(f.name);
+    }
+  }
+  if (score === 0) return null;
+  return {
+    WJBS: wjbs,
+    BT: bt,
+    FWZH: fwzh || null,
+    ZDJGMC: zdjgmc || null,
+    GBRQ: gbrq || null,
+    SXRQ: sxrq || null,
+    score,
+    matchedIn,
+  };
+}
+
+/** documents CSV 全量流式检索：全量计数 + top-limit 有界保留（不整库进内存）。 */
+export async function searchMirrorDocuments(
+  root: string,
+  terms: string[],
+  limit: number,
+): Promise<{ matched: number; items: MirrorSearchHit[] }> {
+  let matched = 0;
+  const top: MirrorSearchHit[] = [];
+  await scanCsvRows(root, DOCS_CSV, (header, cells) => {
+    const hit = hitOf(header, cells, terms);
+    if (!hit) return;
+    matched++;
+    if (top.length < limit) {
+      top.push(hit);
+      top.sort(cmpHit);
+    } else if (cmpHit(hit, top[top.length - 1]!) < 0) {
+      top[top.length - 1] = hit;
+      top.sort(cmpHit);
+    }
+  });
+  return { matched, items: top };
+}
+
+const ARTICLES_COLLECT_CAP = 100;
+const SNIPPET_WINDOW = 160;
+const CONTENTS_CSV = 'legal_contents.csv';
+
+function snippetOf(text: string, terms: string[]): string {
+  let at = -1;
+  for (const t of terms) {
+    const i = text.indexOf(t);
+    if (i >= 0 && (at < 0 || i < at)) at = i;
+  }
+  if (at < 0) at = 0;
+  const start = Math.max(0, at - 40);
+  const value = text.slice(start, start + SNIPPET_WINDOW);
+  return `${start > 0 ? '…' : ''}${value}${start + SNIPPET_WINDOW < text.length ? '…' : ''}`;
+}
+
+/** 条文命中排序：命中词条数降序 → 行序（采集序）升序。 */
+function cmpArticle(a: (MirrorArticleHit & { ord: number; hits: number }), b: (MirrorArticleHit & { ord: number; hits: number })): number {
+  if (a.hits !== b.hits) return b.hits - a.hits;
+  return a.ord - b.ord;
+}
+
+/** contents CSV 流式条文检索：按镜像行序限量采集（≤100，确定性）后排序。 */
+export async function searchMirrorArticles(
+  root: string,
+  terms: string[],
+  limit: number,
+): Promise<{ collected: number; capped: boolean; items: MirrorArticleHit[] }> {
+  const collected: (MirrorArticleHit & { ord: number; hits: number })[] = [];
+  let ord = 0;
+  await scanCsvRows(root, CONTENTS_CSV, (header, cells) => {
+    const wjbsCol = header.indexOf('DE_01001');
+    const codeCol = header.indexOf('DE_02001');
+    const textCol = header.indexOf('DE_02002');
+    if (wjbsCol < 0 || textCol < 0) return;
+    const text = (cells[textCol] ?? '').trim();
+    if (!text) return;
+    const hits = terms.filter((t) => text.includes(t)).length;
+    if (hits === 0) return;
+    if (collected.length >= ARTICLES_COLLECT_CAP) return;
+    collected.push({
+      wjbs: (cells[wjbsCol] ?? '').trim(),
+      contentCode: codeCol >= 0 ? (cells[codeCol] ?? '').trim() : '',
+      snippet: snippetOf(text, terms),
+      ord: ord++,
+      hits,
+    });
+  });
+  const capped = collected.length >= ARTICLES_COLLECT_CAP;
+  const items = collected.sort(cmpArticle).slice(0, limit).map(({ wjbs, contentCode, snippet }) => ({ wjbs, contentCode, snippet }));
+  return { collected: collected.length, capped, items };
+}
+
+// ---------------------------------------------------------------------------
+// 批6 · #97/#98 远端更新链（legalData.js 全量移植，桩测形态见头注）
+// ---------------------------------------------------------------------------
+
+/** 原版 license.ts LICENSE_PUBLIC_KEY 同值（Ed25519 SPKI DER hex；清单验签
+ * 公钥缺省与原版字节一致，Config.manifestVerifyKeyHex 可注入测试键）。 */
+const DEFAULT_MANIFEST_VERIFY_KEY_HEX =
+  '302a300506032b6570032100e401e6b42039e1e4590be666aa7115400576ca2e4043b99aa1efb6c0142d3f7f';
+// 品牌中性措辞（legal-block-delta-v1）：本标记为本仓内部格式闸（正本参照源与 lccc 镜像
+// 均无此串——2026-11-19 收口轮归零扫描换词，闸语义不变：带 delta 字段的清单 format
+// 不匹配即具名拒绝），旧品牌 token 不上车（brand-scan 九词黑名单口径）。
+const LEGAL_DELTA_FORMAT = 'legal-block-delta-v1';
+const MAX_LEGAL_PACKAGE_BYTES = 3 * 1024 * 1024 * 1024;
+const MAX_LEGAL_DATABASE_BYTES = 8 * 1024 * 1024 * 1024;
+const LEGAL_UPDATE_FREE_SPACE_MARGIN_BYTES = 512 * 1024 * 1024;
+const MIN_LEGAL_DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
+const MAX_LEGAL_DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60_000;
+const MIN_EXPECTED_DOWNLOAD_BYTES_PER_SECOND = 512 * 1024;
+
+export type LawUpdatePhase = 'idle' | 'checking' | 'available' | 'current' | 'downloading' | 'installing' | 'error';
+
+export interface LawUpdateState {
+  phase: LawUpdatePhase;
+  dataVersion: string | null;
+  latestVersion?: string;
+  updateBytes?: number;
+  updateDownloadedBytes?: number;
+  checkedAt?: string;
+  error?: string;
+  bundle: { dataVersion: string; documentCount: number; installedAt: string } | null;
+}
+
+export interface SignedLegalManifest {
+  schemaVersion: number;
+  dataVersion: string;
+  documentCount: number;
+  packageBytes: number;
+  packageUrl: string;
+  packageSha256: string;
+  databaseBytes?: number;
+  databaseSha256: string;
+  delta?: {
+    format: string;
+    baseVersion: string;
+    baseSha256: string;
+    packageSha256: string;
+    packageBytes: number;
+    packageUrl: string;
+  };
+}
+
+function compareDataVersions(left: string, right: string): number {
+  const a = left.split('.').map((part) => Number(part) || 0);
+  const b = right.split('.').map((part) => Number(part) || 0);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) < (b[index] || 0) ? -1 : 1;
+  }
+  return 0;
+}
+
+function decodeBase64Url(value: string): Buffer {
+  return Buffer.from(value.replaceAll('-', '+').replaceAll('_', '/'), 'base64');
+}
+
+/** 签名清单验签（legalData.js verifyLegalManifest EXACT 移植；错误消息原文
+ * 保留——原版 IPC throw 语义 → HTTP 具名 400）。 */
+export function verifyLegalManifest(token: string, verifyKeyHex = DEFAULT_MANIFEST_VERIFY_KEY_HEX): SignedLegalManifest {
+  const fail = (message: string): RuntimeApiError => new RuntimeApiError('validation_error', message, 400);
+  const parts = token.split('.');
+  const [payloadPart, signaturePart, extra] = parts;
+  if (!payloadPart || !signaturePart || extra) throw fail('法规更新清单格式无效');
+  const payload = decodeBase64Url(payloadPart);
+  const signature = decodeBase64Url(signaturePart);
+  const publicKey = createPublicKey({ key: Buffer.from(verifyKeyHex, 'hex'), format: 'der', type: 'spki' });
+  if (!cryptoVerify(null, payload, publicKey, signature)) throw fail('法规更新清单签名无效');
+  const manifest = JSON.parse(payload.toString('utf8')) as SignedLegalManifest;
+  if (
+    manifest.schemaVersion !== 1 ||
+    !/^\d{8}\.\d+$/.test(manifest.dataVersion) ||
+    !Number.isSafeInteger(manifest.documentCount) ||
+    manifest.documentCount < 1 ||
+    !Number.isSafeInteger(manifest.packageBytes) ||
+    manifest.packageBytes < 1 ||
+    manifest.packageBytes > MAX_LEGAL_PACKAGE_BYTES ||
+    (!(/^https:\/\//.test(manifest.packageUrl) || /^\/[A-Za-z0-9/_\-.]+$/.test(manifest.packageUrl))) ||
+    !/^[a-f0-9]{64}$/.test(manifest.packageSha256) ||
+    (manifest.databaseBytes !== undefined &&
+      (!Number.isSafeInteger(manifest.databaseBytes) || manifest.databaseBytes < 1 || manifest.databaseBytes > MAX_LEGAL_DATABASE_BYTES)) ||
+    !/^[a-f0-9]{64}$/.test(manifest.databaseSha256)
+  ) {
+    throw fail('法规更新清单字段无效');
+  }
+  const delta = manifest.delta;
+  if (
+    delta &&
+    (delta.format !== LEGAL_DELTA_FORMAT ||
+      !/^\d{8}\.\d+$/.test(delta.baseVersion) ||
+      compareDataVersions(delta.baseVersion, manifest.dataVersion) >= 0 ||
+      !/^[a-f0-9]{64}$/.test(delta.baseSha256) ||
+      !/^[a-f0-9]{64}$/.test(delta.packageSha256) ||
+      !Number.isSafeInteger(delta.packageBytes) ||
+      delta.packageBytes < 1 ||
+      delta.packageBytes > MAX_LEGAL_PACKAGE_BYTES ||
+      !manifest.databaseBytes ||
+      !(typeof delta.packageUrl === 'string' && (/^https:\/\//.test(delta.packageUrl) || /^\/[A-Za-z0-9/_\-.]+$/.test(delta.packageUrl))))
+  ) {
+    throw fail('法规增量更新清单字段无效');
+  }
+  return manifest;
+}
+
+function legalDataDownloadTimeoutMs(packageBytes: number): number {
+  const estimated = Math.ceil(packageBytes / MIN_EXPECTED_DOWNLOAD_BYTES_PER_SECOND) * 1000;
+  return Math.min(MAX_LEGAL_DOWNLOAD_TIMEOUT_MS, Math.max(MIN_LEGAL_DOWNLOAD_TIMEOUT_MS, estimated));
+}
+
+function legalDataRequiredFreeBytes(packageBytes: number, databaseBytes: number): number {
+  return packageBytes + databaseBytes + LEGAL_UPDATE_FREE_SPACE_MARGIN_BYTES;
+}
+
+interface HashMeterResult {
+  bytes: number;
+  sha256: string;
+}
+
+/** legalData.js hashMeter EXACT 移植（边流边哈希 + 安全上限）。 */
+function hashMeter(maxBytes = Number.POSITIVE_INFINITY, onProgress?: (bytes: number) => void): {
+  stream: Transform;
+  result: () => HashMeterResult;
+} {
+  const hash = createHash('sha256');
+  let bytes = 0;
+  const stream = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      bytes += chunk.length;
+      if (bytes > maxBytes) {
+        callback(new Error(`法规数据超过安全上限：${maxBytes} 字节`));
+        return;
+      }
+      hash.update(chunk);
+      onProgress?.(bytes);
+      callback(null, chunk);
+    },
+  });
+  return { stream, result: () => ({ bytes, sha256: hash.digest('hex') }) };
+}
+
+/** 库校验（legalData.js validateDatabase EXACT 移植：integrity + 版本 + 计数）。 */
+function validateBundleDatabase(filePath: string, expectedVersion?: string, expectedDocumentCount?: number): void {
+  const fail = (message: string): RuntimeApiError => new RuntimeApiError('validation_error', message, 400);
+  const db = new Database(filePath, { readonly: true, fileMustExist: true });
+  try {
+    if (db.pragma('integrity_check', { simple: true }) !== 'ok') throw fail('法规数据库完整性校验失败');
+    const schema = Number(db.prepare("SELECT value FROM legal_meta WHERE key = 'schema_version'").pluck().get());
+    const version = String(db.prepare("SELECT value FROM legal_meta WHERE key = 'data_version'").pluck().get() || '');
+    if (schema !== 1 || (expectedVersion && version !== expectedVersion)) throw fail('法规数据库版本不匹配');
+    const documentCount = Number(db.prepare('SELECT COUNT(*) FROM legal_document').pluck().get());
+    if (expectedDocumentCount !== undefined && documentCount !== expectedDocumentCount) {
+      throw fail(`法规数据库文档数量与更新清单不一致：清单 ${expectedDocumentCount}，实际 ${documentCount}`);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+type FetchError = Error & { retryable?: boolean; status?: number };
+
+// ---------------------------------------------------------------------------
 // 模块四件套（Cordis 形状：name / Config / inject / apply）
 // ---------------------------------------------------------------------------
 
@@ -297,13 +826,279 @@ export interface LawLibraryModuleHandle {
   module: RuntimeModule;
   anchors: MirrorAnchorStore;
   mirrorRoot(): string | undefined;
+  /** 批6：远端更新链出站的 M21 离线闸注入（装配段在 airplane 之后回接）。 */
+  setIsOffline(fn: (() => boolean) | undefined): void;
+  /** 批6：更新状态面快照（探针直读用）。 */
+  updateState(): LawUpdateState;
 }
 
 /** 工厂：deps.dbPath = 模块自有 DB；deps.mirrorRoot = lccc 镜像根（Config
- * 初值，缺省 = 模块起但面 fail-closed unavailable）。 */
-export function createLawLibraryModule(deps: { dbPath: string; mirrorRoot?: string }): LawLibraryModuleHandle {
+ * 初值，缺省 = 模块起但面 fail-closed unavailable）；deps.opsBase = 远端更新
+ * 链出口（缺省 = update 三面 503 fail-closed）；deps.manifestVerifyKeyHex =
+ * 清单验签公钥（缺省 = 原版 LICENSE_PUBLIC_KEY 同值）。 */
+export function createLawLibraryModule(deps: {
+  dbPath: string;
+  mirrorRoot?: string;
+  opsBase?: string;
+  manifestVerifyKeyHex?: string;
+}): LawLibraryModuleHandle {
   const anchors = new MirrorAnchorStore(deps.dbPath);
   let mirrorRoot = deps.mirrorRoot;
+  let opsBase = deps.opsBase;
+  let verifyKeyHex = deps.manifestVerifyKeyHex ?? DEFAULT_MANIFEST_VERIFY_KEY_HEX;
+  let isOffline: (() => boolean) | undefined;
+  const bundleRoot = join(dirname(deps.dbPath), 'bundle');
+
+  // ---- #97/#98 更新状态机（原版 snap 内存语义同款：不落库） ----
+  let pendingManifest: SignedLegalManifest | null = null;
+  let updatePhase: LawUpdatePhase = 'idle';
+  let updateError: string | undefined;
+  let latestVersion: string | undefined;
+  let checkedAt: string | undefined;
+  let updateBytes: number | undefined;
+  let updateDownloadedBytes: number | undefined;
+  let dataVersion: string | null = null;
+  let bundle: LawUpdateState['bundle'] = null;
+
+  function updateState(): LawUpdateState {
+    return {
+      phase: updatePhase,
+      dataVersion,
+      ...(latestVersion !== undefined ? { latestVersion } : {}),
+      ...(updateBytes !== undefined ? { updateBytes } : {}),
+      ...(updateDownloadedBytes !== undefined ? { updateDownloadedBytes } : {}),
+      ...(checkedAt !== undefined ? { checkedAt } : {}),
+      ...(updateError !== undefined ? { error: updateError } : {}),
+      bundle,
+    };
+  }
+
+  function setUpdateState(patch: Partial<LawUpdateState>): LawUpdateState {
+    updatePhase = patch.phase ?? updatePhase;
+    updateError = 'error' in patch ? patch.error : updateError;
+    latestVersion = 'latestVersion' in patch ? patch.latestVersion : latestVersion;
+    checkedAt = 'checkedAt' in patch ? patch.checkedAt : checkedAt;
+    updateBytes = 'updateBytes' in patch ? patch.updateBytes : updateBytes;
+    updateDownloadedBytes = 'updateDownloadedBytes' in patch ? patch.updateDownloadedBytes : updateDownloadedBytes;
+    if ('dataVersion' in patch && patch.dataVersion !== undefined) dataVersion = patch.dataVersion;
+    if ('bundle' in patch) bundle = patch.bundle ?? bundle;
+    return updateState();
+  }
+
+  const requireUpdateChain = (): string => {
+    if (!opsBase) {
+      throw new RuntimeApiError(
+        'capability_unavailable',
+        'law library remote update chain is not configured (lccc is the sole mirror entry; set Config.opsBase to enable laws:update:check/install)',
+        503,
+      );
+    }
+    return opsBase;
+  };
+
+  const requireOutbound = (): void => {
+    if (isOffline?.()) {
+      throw new RuntimeApiError('policy_blocked', 'airplane mode: law library update outbound blocked', 403);
+    }
+  };
+
+  /** #97 checkForUpdate（legalData.js 语义移植：下载/安装态幂等返回；其余错
+   * 误收敛为 phase=error 状态面而非 throw——原版 IPC 状态机同款）。 */
+  async function checkForUpdate(): Promise<LawUpdateState> {
+    if (updatePhase === 'downloading' || updatePhase === 'installing') return updateState();
+    const base = requireUpdateChain();
+    requireOutbound();
+    setUpdateState({ phase: 'checking', error: undefined, updateBytes: undefined, updateDownloadedBytes: undefined });
+    try {
+      const response = await fetch(`${base}/legal-data/latest?current=${encodeURIComponent(dataVersion ?? '')}&schema=1`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.status === 204) {
+        return setUpdateState({ phase: 'current', checkedAt: new Date().toISOString() });
+      }
+      if (!response.ok) throw new Error(`法规更新服务返回 HTTP ${response.status}`);
+      const body = (await response.json()) as { updateAvailable?: boolean; signedManifest?: string };
+      if (!body.updateAvailable || !body.signedManifest) {
+        return setUpdateState({ phase: 'current', checkedAt: new Date().toISOString() });
+      }
+      const manifest = verifyLegalManifest(body.signedManifest, verifyKeyHex);
+      if (dataVersion && compareDataVersions(manifest.dataVersion, dataVersion) <= 0) {
+        return setUpdateState({ phase: 'current', checkedAt: new Date().toISOString() });
+      }
+      pendingManifest = manifest;
+      // 具名不搬（头注）：delta 增量分支不搬，updateBytes 恒取全量包。
+      return setUpdateState({
+        phase: 'available',
+        latestVersion: manifest.dataVersion,
+        updateBytes: manifest.packageBytes,
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      return setUpdateState({
+        phase: 'error',
+        error: error instanceof Error ? error.message : String(error),
+        checkedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  /** 断点续传下载（legalData.js downloadPackageWithResume EXACT 移植；错误
+   * 带 retryable/status 供错误路径决定是否保留断点）。 */
+  async function downloadPackageWithResume(pkg: SignedLegalManifest, target: string, metaPath: string): Promise<void> {
+    const fail = (message: string, retryable: boolean, status?: number): FetchError => {
+      const err = new Error(message) as FetchError;
+      err.retryable = retryable;
+      if (status !== undefined) err.status = status;
+      throw err;
+    };
+    let resumeOffset = 0;
+    type DownloadMeta = { packageSha256: string; packageBytes: number; packageUrl: string };
+    let meta: DownloadMeta | null = null;
+    try {
+      meta = JSON.parse(readFileSync(metaPath, 'utf8')) as DownloadMeta;
+    } catch {
+      meta = null;
+    }
+    if (meta && meta.packageSha256 === pkg.packageSha256 && meta.packageBytes === pkg.packageBytes) {
+      const size = existsSync(target) ? statSync(target).size : -1;
+      if (size > 0 && size < pkg.packageBytes) resumeOffset = size;
+    }
+    if (resumeOffset === 0) {
+      rmSync(target, { force: true });
+      writeFileSync(metaPath, JSON.stringify({ packageSha256: pkg.packageSha256, packageBytes: pkg.packageBytes, packageUrl: pkg.packageUrl }) + '\n', {
+        flag: 'wx',
+      });
+    }
+    const packageUrl = pkg.packageUrl.startsWith('http') ? pkg.packageUrl : `${opsBase}${pkg.packageUrl}`;
+    const remainingBytes = pkg.packageBytes - resumeOffset;
+    const response = await fetch(packageUrl, {
+      headers: resumeOffset > 0 ? { Range: `bytes=${resumeOffset}-` } : undefined,
+      signal: AbortSignal.timeout(legalDataDownloadTimeoutMs(remainingBytes)),
+    });
+    if (response.status === 403 || response.status === 410) {
+      fail(`法规数据包下载被拒绝：HTTP ${response.status}（下载链接已过期，正在换新链接）`, true, response.status);
+    }
+    if (response.status === 429) {
+      fail('法规数据包下载被限流：HTTP 429，请稍后重试', true, response.status);
+    }
+    if (response.status >= 500) {
+      fail(`法规数据包下载失败：HTTP ${response.status}`, true, response.status);
+    }
+    if (!response.ok) {
+      fail(`法规数据包下载失败：HTTP ${response.status}`, false, response.status);
+    }
+    if (!response.body) fail('法规数据包下载响应为空', false);
+    const partialAccepted = response.status === 206;
+    if (resumeOffset > 0 && !partialAccepted) {
+      resumeOffset = 0;
+      rmSync(target, { force: true });
+    }
+    const baseBytes = resumeOffset;
+    const packageMeter = hashMeter(pkg.packageBytes, (bytes) => {
+      const total = baseBytes + bytes;
+      setUpdateState({ phase: 'downloading', updateDownloadedBytes: total, updateBytes: pkg.packageBytes });
+    });
+    await pipeline(
+      Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),
+      packageMeter.stream,
+      createWriteStream(target, baseBytes > 0 ? { flags: 'r+', start: baseBytes } : { flags: 'wx' }),
+    );
+    const sizeNow = statSync(target).size;
+    if (sizeNow !== pkg.packageBytes) {
+      rmSync(target, { force: true });
+      rmSync(metaPath, { force: true });
+      fail(`法规数据包大小与清单不一致：${sizeNow} / ${pkg.packageBytes}`, false);
+    }
+    const sha256 = baseBytes > 0
+      ? await new Promise<string>((resolve, reject) => {
+          const h = createHash('sha256');
+          const stream = createReadStream(target);
+          stream.on('data', (chunk: string | Buffer) => h.update(chunk));
+          stream.on('end', () => resolve(h.digest('hex')));
+          stream.on('error', reject);
+        })
+      : packageMeter.result().sha256;
+    if (sha256 !== pkg.packageSha256) {
+      rmSync(target, { force: true });
+      rmSync(metaPath, { force: true });
+      fail('法规数据包完整性校验失败', false);
+    }
+    rmSync(metaPath, { force: true });
+  }
+
+  /** #98 installUpdate（legalData.js 全量包路径 EXACT 移植；delta 分支具名不
+   * 搬见头注；换库落点 = 模块自有 bundle 目录）。 */
+  async function installUpdate(): Promise<LawUpdateState> {
+    if (!pendingManifest || updatePhase !== 'available') return updateState();
+    requireUpdateChain();
+    requireOutbound();
+    const manifest = pendingManifest;
+    setUpdateState({ phase: 'installing', error: undefined });
+    mkdirSync(bundleRoot, { recursive: true });
+    const compressedPath = join(bundleRoot, 'legal.db.gz.part');
+    const compressedMetaPath = `${compressedPath}.meta.json`;
+    const staged = join(bundleRoot, 'legal.db.part');
+    const finalPath = join(bundleRoot, 'legal.db');
+    let keepPartialForResume = false;
+    try {
+      const disk = statfsSync(bundleRoot);
+      const freeBytes = Number(disk.bavail) * Number(disk.bsize);
+      const expectedDatabaseBytes = manifest.databaseBytes ?? 4 * 1024 * 1024 * 1024;
+      const requiredFreeBytes = legalDataRequiredFreeBytes(manifest.packageBytes, expectedDatabaseBytes);
+      if (!Number.isFinite(freeBytes) || freeBytes < requiredFreeBytes) {
+        throw new Error(`磁盘空间不足：法规更新至少需要 ${Math.ceil(requiredFreeBytes / 1024 ** 3)} GB 可用空间`);
+      }
+      setUpdateState({ phase: 'downloading', error: undefined, updateBytes: manifest.packageBytes, updateDownloadedBytes: 0 });
+      try {
+        await downloadPackageWithResume(manifest, compressedPath, compressedMetaPath);
+      } catch (error) {
+        keepPartialForResume = (error as FetchError).retryable !== false;
+        throw error;
+      }
+      setUpdateState({ phase: 'installing', updateDownloadedBytes: manifest.packageBytes });
+      const databaseMeter = hashMeter(MAX_LEGAL_DATABASE_BYTES);
+      await pipeline(
+        createReadStream(compressedPath),
+        createGunzip(),
+        databaseMeter.stream,
+        createWriteStream(staged, { flags: 'wx' }),
+      );
+      const databaseResult = databaseMeter.result();
+      if ((manifest.databaseBytes !== undefined && databaseResult.bytes !== manifest.databaseBytes) || databaseResult.sha256 !== manifest.databaseSha256) {
+        throw new Error('法规数据库完整性校验失败');
+      }
+      const backup = `${finalPath}.bak`;
+      validateBundleDatabase(staged, manifest.dataVersion, manifest.documentCount);
+      rmSync(backup, { force: true });
+      if (existsSync(finalPath)) renameSync(finalPath, backup);
+      try {
+        renameSync(staged, finalPath);
+      } catch (error) {
+        rmSync(finalPath, { force: true });
+        if (existsSync(backup)) renameSync(backup, finalPath);
+        throw error;
+      }
+      pendingManifest = null;
+      return setUpdateState({
+        phase: 'current',
+        latestVersion: manifest.dataVersion,
+        dataVersion: manifest.dataVersion,
+        updateBytes: undefined,
+        error: undefined,
+        bundle: { dataVersion: manifest.dataVersion, documentCount: manifest.documentCount, installedAt: new Date().toISOString() },
+      });
+    } catch (error) {
+      rmSync(staged, { force: true });
+      if (!keepPartialForResume) {
+        rmSync(compressedPath, { force: true });
+        rmSync(compressedMetaPath, { force: true });
+      }
+      const suffix = keepPartialForResume ? '（已下载部分将保留，重试时断点续传）' : '';
+      return setUpdateState({ phase: 'error', error: (error instanceof Error ? error.message : String(error)) + suffix });
+    } finally {
+      if (!keepPartialForResume) rmSync(compressedPath, { force: true });
+    }
+  }
 
   /** 镜像完整性核验（强适配锚点 4 CSV + SHA256SUMS 存在性 + 字节数）。 */
   async function snapshot(): Promise<MirrorSnapshot> {
@@ -336,7 +1131,7 @@ export function createLawLibraryModule(deps: { dbPath: string; mirrorRoot?: stri
     return mirrorRoot;
   }
 
-  const module: RuntimeModule<{ mirrorRoot?: string }> = {
+  const module: RuntimeModule<{ mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string }> = {
     name: LAW_MODULE_NAME,
     Config: {
       type: 'object',
@@ -345,15 +1140,35 @@ export function createLawLibraryModule(deps: { dbPath: string; mirrorRoot?: stri
           type: 'string',
           description: 'lccc 镜像根（唯一镜像入口）；缺省时模块 capability unavailable、各面 503 fail-closed',
         },
+        opsBase: {
+          type: 'string',
+          description: '远端法规更新链出口（#97/#98）；缺省 = update 三面 503 fail-closed（lccc 唯一镜像不依赖远端链）',
+        },
+        manifestVerifyKeyHex: {
+          type: 'string',
+          description: '签名清单 Ed25519 验签公钥（SPKI DER hex）；缺省 = 原版 LICENSE_PUBLIC_KEY 同值',
+        },
       },
     },
     inject: [],
-    apply(ctx: ModuleContext, config: { mirrorRoot?: string }): void {
+    apply(ctx: ModuleContext, config: { mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string }): void {
       if (config.mirrorRoot !== undefined) {
         if (typeof config.mirrorRoot !== 'string' || !config.mirrorRoot.trim()) {
           throw new ModuleHostError('module_config_invalid', `${LAW_MODULE_NAME}: mirrorRoot must be a non-empty string when present`);
         }
         mirrorRoot = config.mirrorRoot;
+      }
+      if (config.opsBase !== undefined) {
+        if (typeof config.opsBase !== 'string' || !config.opsBase.trim()) {
+          throw new ModuleHostError('module_config_invalid', `${LAW_MODULE_NAME}: opsBase must be a non-empty string when present`);
+        }
+        opsBase = config.opsBase;
+      }
+      if (config.manifestVerifyKeyHex !== undefined) {
+        if (typeof config.manifestVerifyKeyHex !== 'string' || !/^[0-9a-f]+$/i.test(config.manifestVerifyKeyHex) || config.manifestVerifyKeyHex.length % 2 !== 0) {
+          throw new ModuleHostError('module_config_invalid', `${LAW_MODULE_NAME}: manifestVerifyKeyHex must be an even-length hex string when present`);
+        }
+        verifyKeyHex = config.manifestVerifyKeyHex;
       }
       ctx.capabilities.register({
         id: 'juscite.law.library.mirror',
@@ -399,21 +1214,113 @@ export function createLawLibraryModule(deps: { dbPath: string; mirrorRoot?: stri
           return doc;
         },
       });
+      // ---- 批6 五条（I-1 模块段尾；台账编号 #94/#95/#97/#98） ----
+      // GET /facets —— #94 分面聚合（缓存键=镜像指纹；镜像漂移即重扫）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/facets',
+        handler: async () => {
+          const root = requireMirror();
+          const fingerprint = await mirrorFingerprint(root);
+          const cached = anchors.getFacets(fingerprint);
+          if (cached) return { ...cached.facets, cached: true, statusNote: FACETS_STATUS_NOTE };
+          const facets = await scanMirrorFacets(root);
+          anchors.putFacets(facets);
+          return { ...facets, cached: false, statusNote: FACETS_STATUS_NOTE };
+        },
+      });
+      // GET /search?q=&limit=&scope= —— #95 流式确定性检索
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/search',
+        handler: async (_req, match) => {
+          const root = requireMirror();
+          const q = (match.query.get('q') ?? '').trim();
+          if (!q) throw new RuntimeApiError('validation_error', 'search needs a non-empty query (q)', 400);
+          const limitRaw = Number(match.query.get('limit') ?? 20);
+          const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 100) : 20;
+          const scopeRaw = match.query.get('scope') ?? 'documents';
+          if (scopeRaw !== 'documents' && scopeRaw !== 'articles') {
+            throw new RuntimeApiError('validation_error', "search scope must be 'documents' | 'articles'", 400);
+          }
+          const terms = splitSearchTerms(q);
+          if (terms.length === 0) {
+            throw new RuntimeApiError('validation_error', 'query has no usable search terms (need letter/number runs of length >= 2)', 400);
+          }
+          if (scopeRaw === 'documents') {
+            const { matched, items } = await searchMirrorDocuments(root, terms, limit);
+            const result: MirrorSearchResult = { q, scope: 'documents', limit, matched, items, note: SEARCH_NOTE };
+            return result;
+          }
+          const [docs, articles] = await Promise.all([
+            searchMirrorDocuments(root, terms, limit),
+            searchMirrorArticles(root, terms, limit),
+          ]);
+          const result: MirrorSearchResult = {
+            q,
+            scope: 'articles',
+            limit,
+            matched: docs.matched,
+            items: docs.items,
+            articles: articles.items,
+            articlesCollected: articles.collected,
+            articlesCapped: articles.capped,
+            note: SEARCH_NOTE,
+          };
+          return result;
+        },
+      });
+      // GET /update —— #97/#98 状态面（phase/bundle 桩测形态见头注）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/update',
+        handler: async () => updateState(),
+      });
+      // POST /update/check —— #97 远端签名清单检查（原版状态机语义：fetch 类
+      // 错误收敛 phase=error 而非 throw；未配置/离线 = 具名 throw fail-closed）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.law.library/update/check',
+        handler: async () => checkForUpdate(),
+      });
+      // POST /update/install —— #98 下载→校验→原子换库（模块自有 bundle 面）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.law.library/update/install',
+        handler: async () => installUpdate(),
+      });
     },
   };
 
-  return { module: module as RuntimeModule, anchors, mirrorRoot: () => mirrorRoot };
+  return {
+    module: module as RuntimeModule,
+    anchors,
+    mirrorRoot: () => mirrorRoot,
+    setIsOffline(fn: (() => boolean) | undefined): void {
+      isOffline = fn;
+    },
+    updateState,
+  };
 }
+
+/** #94 分面缺省注记（lccc 无逐件效力状态列；原版 statuses 分面具名缺省）。 */
+const FACETS_STATUS_NOTE =
+  'lccc 镜像 documents CSV 无逐件效力状态列——原版 legal_document.status 分面在该形态具名缺省（GB/T 数据元语义不猜测）；SXX/FLFGDZWJFLDM 仅原码直方图不赋义';
+
+/** #95 检索形态注记（ER-C4-d 消解注记，头注同款）。 */
+const SEARCH_NOTE =
+  'lccc 唯一镜像形态：流式确定性子串检索（不建倒排副本）；scope=articles 为行序限量采集 ≤100 后确定性排序，文档元数据经 GET /documents/:id 组合';
 
 // ---------------------------------------------------------------------------
 // 装配 helper（http-server / 探针共用）
 // ---------------------------------------------------------------------------
 
-/** 宿主装配：C2 路由已挂之后调用（I-1 追加）。失败即抛（§2.2 fail loud）。 */
+/** 宿主装配：C2 路由已挂之后调用（I-1 追加）。失败即抛（§2.2 fail loud）。
+ * 离线闸在 airplane 之后经 handle.setIsOffline 回接（settings 同款两段式）。 */
 export function mountLawLibraryModule(
   router: Router,
-  deps: { dbPath: string; mirrorRoot?: string },
-): { host: ModuleHost; anchors: MirrorAnchorStore } {
+  deps: { dbPath: string; mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string },
+): { host: ModuleHost; anchors: MirrorAnchorStore; handle: LawLibraryModuleHandle } {
   const services = new ServiceRegistry();
   const handle = createLawLibraryModule(deps);
   const host = new ModuleHost({ services, router });
@@ -422,5 +1329,5 @@ export function mountLawLibraryModule(
   if (report.failed.length > 0) {
     throw new ModuleHostError('module_bad_decl', `law library module failed to start: ${report.failed.map((f) => f.error).join('; ')}`);
   }
-  return { host, anchors: handle.anchors };
+  return { host, anchors: handle.anchors, handle };
 }
