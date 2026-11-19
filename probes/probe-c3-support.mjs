@@ -144,11 +144,11 @@ const EXPECTED_TAIL = [
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 125（core 99 + C2 2 + cases 20 + support 4；cases 为负向断言宿主段）', lines.length === 125, `len=${lines.length}`);
+  check('mount/count', '路由表 == 133（core 99 + C2 2 + cases 28 + support 4；cases 为负向断言宿主段；B4 后续 +8）', lines.length === 133, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'support 4 条逐位追加在 [121..124]（cases 20 条在 [101..120]）', EXPECTED_TAIL.every((want, i) => lines[121 + i] === want), JSON.stringify(lines.slice(121, 125)));
+  check('mount/tail-pos', 'support 4 条逐位追加在 [129..132]（cases 28 条在 [101..128]）', EXPECTED_TAIL.every((want, i) => lines[129 + i] === want), JSON.stringify(lines.slice(129, 133)));
   check('mount/prefix', 'support 路由均带 /v1/juscite.support.diagnostics/ 前缀（module_route_prefix 校验面）',
-    lines.slice(121, 125).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(121, 125)));
+    lines.slice(129, 133).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(129, 133)));
   check('mount/capability', 'capability 簿记 1 条（juscite.support.diagnostics.pkg，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.support.diagnostics.pkg', title: 'Support diagnostics (in-process, no case content)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)));
@@ -215,8 +215,8 @@ console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(SUPPORT_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(support) 后路由表还原 121（cases 段保留，只移除自己不重排）',
-    lines.length === 121 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+  check('dispose/restore', 'disposeModule(support) 后路由表还原 129（cases 段保留，只移除自己不重排）',
+    lines.length === 129 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length} at99=${lines[99]} at100=${lines[100]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === SUPPORT_MODULE_NAME)?.status === 'disposed');
 }

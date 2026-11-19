@@ -6,8 +6,10 @@
  *
  * 断言：
  *   1. build        HEAD 源码临时 tsc 构建成功；
- *   2. mount        core 99 + C2 2 + cases 20 = 121；20 条逐位追加（I-1，
- *                   GET /cases/search 注册在 /cases/:id 之前——遮蔽纪律）；
+ *   2. mount        core 99 + C2 2 + cases 28 = 129；28 条逐位追加（I-1，
+ *                   GET /cases/search 注册在 /cases/:id 之前——遮蔽纪律；
+ *                   M01/M02 20 条 + B4 后续 8 条（import 家族/default-folder/
+ *                   autofill/analyze/recognize-contract/ai-requests））；
  *                   前 99 sha == 基线；capability 簿记 1 条；
  *   3. crud         POST cases → 回执；GET /:id 命中；GET /cases/search?q=
  *                   命中 title（字面量路由不被 :id 吞——first-match 实证）；
@@ -158,15 +160,24 @@ const EXPECTED_TAIL = [
   'POST /v1/juscite.cases.registry/conflicts',
   'GET /v1/juscite.cases.registry/conflicts',
   'POST /v1/juscite.cases.registry/conflicts/:id/resolve',
+  // B4 后续 8 条（2026-11-19，I-1 追加；7 通道逐通道断言在 probe-b4-cases-deep）
+  'POST /v1/juscite.cases.registry/import/scan',
+  'GET /v1/juscite.cases.registry/import/default-folder',
+  'POST /v1/juscite.cases.registry/import',
+  'POST /v1/juscite.cases.registry/import/create',
+  'POST /v1/juscite.cases.registry/cases/:id/autofill',
+  'POST /v1/juscite.cases.registry/import/analyze',
+  'POST /v1/juscite.cases.registry/recognize-contract',
+  'GET /v1/juscite.cases.registry/ai-requests',
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 121（core 99 + C2 2 + cases 20）', lines.length === 121, `len=${lines.length}`);
+  check('mount/count', '路由表 == 129（core 99 + C2 2 + cases 28）', lines.length === 129, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'cases 20 条逐位追加在 [101..120]（search 字面量在 :id 之前）', EXPECTED_TAIL.every((want, i) => lines[101 + i] === want),
-    `at101=${lines[101]} at103=${lines[103]} tail=${JSON.stringify(lines.slice(101, 121))}`);
+  check('mount/tail-pos', 'cases 28 条逐位追加在 [101..128]（search 字面量在 :id 之前；B4 后续 8 条追加在模块段尾）', EXPECTED_TAIL.every((want, i) => lines[101 + i] === want),
+    `at101=${lines[101]} at103=${lines[103]} tail=${JSON.stringify(lines.slice(101, 129))}`);
   check('mount/prefix', 'cases 路由均带 /v1/juscite.cases.registry/ 前缀（module_route_prefix 校验面）',
-    lines.slice(101, 121).every((l) => l.includes('/v1/juscite.cases.registry/')), JSON.stringify(lines.slice(101, 121)));
+    lines.slice(101, 129).every((l) => l.includes('/v1/juscite.cases.registry/')), JSON.stringify(lines.slice(101, 129)));
   check('mount/capability', 'capability 簿记 1 条（juscite.cases.registry.main，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(CASES_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.cases.registry.main', title: 'Case registry (law-firm case files)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(CASES_MODULE_NAME)));
