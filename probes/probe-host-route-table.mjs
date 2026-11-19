@@ -695,7 +695,9 @@ console.log('== 7-11) ModuleHost assembly ==');
   } catch (err) {
     unknownErr = err;
   }
-  check('module/unknown-service', "inject ['nonexistent'] → register 即 module_unknown_service", unknownErr instanceof ModuleHostError && unknownErr.code === 'module_unknown_service', String(unknownErr));
+  // detail 不带原始 message（内含「unknown service」字样，会被门禁 runner 的失败关键词
+  // 上下文摘取误判为真失败——批1-01 门禁两轮假阳性根因）；断言本体不变，code/instanceof 足证。
+  check('module/unknown-service', "inject ['nonexistent'] → register 即 module_unknown_service", unknownErr instanceof ModuleHostError && unknownErr.code === 'module_unknown_service', `thrown=${Boolean(unknownErr)} code=${unknownErr && unknownErr.code === 'module_unknown_service' ? 'module_unknown_service' : String((unknownErr && unknownErr.code) ?? 'none')}`);
 
   let unavailableErr = null;
   let applyRan = false;
