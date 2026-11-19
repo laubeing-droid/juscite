@@ -1008,3 +1008,9 @@
 - **上游许可查证（业主令）**：pymupdf=AGPL-3.0/Artifex 商业双许可坐实（Artifex 有执法史）；odfpy 上游 eea/odfpy 实为 Apache-2.0 OR GPL-2.0+（PyPI LGPL 系 1.4 前遗留标签）→ 归可随包；pymupdf4llm/pymupdf_layout 自 1.28.2 全 AGPL 且**仓内代码零引用、requirements 无声明**（wheel 闭包误带）→ 移除候选。替代调研：pypdfium2（Apache-2.0）能力面最接近；pypdf（BSD）已在 requirements。**pymupdf 三选一待业主裁定**（换 pypdfium2/买 Artifex/维持现状）。
 - **架构评估（业主问）**：插件化程度=注册制模块化单体完成度第一梯队（Cordis 对齐契约+18 ServiceKey 白名单+I-1 快照门），站在四级标尺 1.5 级；升级建议=仅 manifest 声明式装配（半天级）值得做，动态加载/三方分发等生态需求出现再开。
 - 本条 commit+push 随本笔落远端。
+
+## 2026-11-19 [项目] DSH（DeepSeek Harness）插件生态对标研究——两份规格笔记落 .tmp-dsh-study/（研究稿，issue 待业主阅后跟踪）
+- 业主令：链接 DSH 仓库与论文全面对标，目标=插件规格兼容（他的插件能直接用），UI 容纳为业主预想之坑，研究后在仓开 issue。
+- 对象：deepseek-ai/deepseek-harness 0.2.2-rc.5（284k★，"Everything is a Plugin"，MIT；官方论文=BibTeX 指仓；第三方安全评估 arXiv:2608.16393）。
+- 交付：`.tmp-dsh-study/notes-plugin-spec.md`（506 行：术语辨析/manifest schema/patch 方言/生命周期/注入面/16 类扩展点/审批沙盒/分发/版本化/Cordis 关系）+ `notes-plugin-ui.md`（483 行：六 UI 形态/slots 体系/通信协议/安全边界/交付物面/三个生态插件解剖）。克隆于 .tmp-dsh-study/dsh（只读）。
+- 核心结论：DSH=vendored Cordis（@deepseek-ai/cordis）+profile/bundle 组合层+plugin-manager 市场；Juscite ModuleHost 四件套本就 Cordis 形状（原版考古参照 dsh-askuser-index.js 即 DSH 形状体系）——同宗，兼容=顺流。差距三级：L1 host shim（服务键映射+manifest+patch 翻译，3~5 天）/L2 壳 UI slots 体系（5~10 天，业主坑的正解）/L3 市场+HMR+动态包 vm（后置）。DSH 桌面端=Electron 壳加载同一 Web 应用，与 Juscite 壳架构同构。
