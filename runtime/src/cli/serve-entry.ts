@@ -27,7 +27,7 @@ import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { ToolCatalogMonitor } from '../server/tool-catalog.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
-import { clampProviderModel, providerIdentityForBaseUrl, resolveModelCatalog } from '../server/model-face.js';
+import { clampProviderModel, providerIdentityForBaseUrl, resolveModelCatalog, type ModelCatalog } from '../server/model-face.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
 import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
@@ -37,6 +37,7 @@ import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachm
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { CodexAuthManager } from '../auth/codex-account.js';
+import { CodexDelegate } from '../delegate/codex-delegate.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -123,6 +124,10 @@ function main(): void {
   // 模块照常启动）。
   const lawMirrorRoot = process.env.JUSCITE_LAW_MIRROR_ROOT;
   if (lawMirrorRoot && lawMirrorRoot.trim()) config.lawMirrorRoot = lawMirrorRoot.trim();
+  // 批6：M08 远端法规更新链出口（#97/#98）——同款聚合；缺省 = update 三面
+  // 503 fail-closed（lccc 唯一镜像不依赖远端链，任务书桩测形态）。
+  const lawOpsBase = process.env.JUSCITE_LAW_OPS_BASE;
+  if (lawOpsBase && lawOpsBase.trim()) config.lawOpsBase = lawOpsBase.trim();
 
   // C3 续批：M06/M07 anonymizer 仓根 + M14 juris-calculus 仓根 + Python 启动器
   // ——同款「env 只在 serve-entry 聚合为 config 初值」。缺省 = 面不可用
@@ -209,7 +214,14 @@ function main(): void {
   // URL actually being called: a known provider clamps a non-current model
   // to its verified default (named note, never silent). Unknown providers
   // keep today's trust behavior.
-  const providerIdentity = providerIdentityForBaseUrl(providerBaseUrl!);
+  // ISSUES-05 接线批 (2026-11-19): the clamp is a PROVIDER-channel guard -
+  // auth-mode 'chatgpt' routes turns over the codex app-server executor
+  // (no zhipu call happens), so the zhipu identity table must not fire and
+  // the A1 note would be misleading there. providerModel stays the mirror
+  // truth (the A2 warmup requires a truthy served model id); the codex
+  // channel resolves its own model per turn (selectCodexModel, gold
+  // standard: a stale provider slug rides omission, never the wire).
+  const providerIdentity = authMode === 'chatgpt' ? undefined : providerIdentityForBaseUrl(providerBaseUrl!);
   const { model: providerModel, clamped: providerModelClamped } = clampProviderModel(providerModelRaw!, providerIdentity);
   if (providerModelClamped) {
     process.stderr.write(
@@ -223,13 +235,31 @@ function main(): void {
   // uses, so mirror and wire can never disagree.
   config.model = cli.model ? String(cli.model) : providerModel;
   const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
-  const delegateKind = process.env.JUSCITE_DELEGATE === 'stub' || !providerReady ? 'stub' : 'opencode';
+  // ISSUES-05 接线批 (2026-11-19): auth-mode 'chatgpt' selects the codex
+  // app-server executor for turns (the original createModelClient dispatch,
+  // runtime-factory.js:605-612 parity) - provider credentials are NOT
+  // required there (the whole point is the ChatGPT subscription channel).
+  // JUSCITE_DELEGATE=stub keeps its explicit-fallback meaning in every mode.
+  const delegateKind =
+    process.env.JUSCITE_DELEGATE === 'stub'
+      ? 'stub'
+      : authMode === 'chatgpt'
+        ? 'codex'
+        : !providerReady
+          ? 'stub'
+          : 'opencode';
   // A3+K1 (ROADMAP B7): the served-model catalog - primary from the existing
   // env chain, pro/flash targets overridable (JUSCITE_MODEL_PRO/FLASH,
   // defaults grounded in the upstream coding-plan /models list, live-fetched
   // 2026-11-16). writeConfig declares EVERY entry (opencode.json models
   // 多条目) so the kernel can actually run each /model target.
   const modelCatalog = resolveModelCatalog(providerModel!);
+  // ISSUES-05: the chatgpt thread-row/selection face - codex resolves the
+  // actual model per turn (account default unless an exact codex slug was
+  // selected; selectCodexModel in codex-delegate), so the row face honestly
+  // reads "auto" (account-default routing) instead of borrowing zhipu
+  // catalog ids the codex channel would never run.
+  const chatgptModelCatalog: ModelCatalog = { primary: 'auto', pro: 'auto', flash: 'auto', entries: ['auto'] };
   // A4: GUI tool context registry - the delegate records goal/todo/create_plan
   // tool part sightings; the MCP server resolves the owning thread through
   // GET /v1/runtime/gui-tool-context (server/gui-tools.ts)
@@ -248,6 +278,8 @@ function main(): void {
       })
     : undefined;
   let delegate;
+  // ISSUES-05: the codex delegate's live model face (undefined elsewhere)
+  let codexDelegate: CodexDelegate | undefined;
   let kernel: KernelSessionOps | undefined;
   let mcpFace: McpFaceMonitor | undefined;
   let mcpProvider: McpToolProvider | undefined;
@@ -267,7 +299,31 @@ function main(): void {
   // baseline sync is fire-and-forget - the first measurement never emits.
   const toolCatalog = new ToolCatalogMonitor({ bus, store, getProvider: () => mcpProvider });
   void toolCatalog.sync('startup');
-  if (delegateKind === 'opencode') {
+  if (delegateKind === 'codex') {
+    // ISSUES-05 接线批 (2026-11-19): turns route via the codex app-server
+    // executor (ChatGPT subscription channel; no zhipu call, no kernel).
+    // Dynamic tools ride the SAME juscite-gui MCP executor the kernel would
+    // spawn (approval/user-input parking + external MCP proxies unchanged);
+    // the codex thread per runtime thread carries conversation continuity.
+    codexDelegate = new CodexDelegate({
+      dataDir,
+      ...(cli['codex-binary'] ? { binaryPath: String(cli['codex-binary']) } : {}),
+      guiMcp: {
+        // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
+        serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),
+        runtimeUrl: `http://${host}:${port}`,
+        runtimeToken: insecure ? '' : token,
+        approvalTimeoutMs: gateTimeoutMs,
+      },
+      guiTools,
+      skills: sharedSkillInjector(),
+      ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
+    });
+    delegate = codexDelegate;
+    process.stderr.write(
+      '[juscite runtime] delegate=codex (auth-mode=chatgpt; turns route via the codex app-server executor, ISSUES-05)\n',
+    );
+  } else if (delegateKind === 'opencode') {
     // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
     // diagnostics, never a boot failure; registration is scheduled 250ms out
     // with an unref'd timer so startup never waits on an MCP handshake.
@@ -468,7 +524,9 @@ function main(): void {
     turns,
     servedModel: providerModel!,
     // A3+K1 (ROADMAP B7): catalog echo + /v1/runtime/models live provider list
-    modelCatalog,
+    // ISSUES-05: chatgpt mode serves the account-default row face ("auto") -
+    // the codex channel resolves the actual model per turn (codex-delegate)
+    ...(authMode === 'chatgpt' ? { modelCatalog: chatgptModelCatalog } : { modelCatalog }),
     ...(client
       ? {
           modelsProviders: () => client.providers(),
@@ -477,6 +535,11 @@ function main(): void {
           kernelWarm: () => sidecarRef!.ensureReady(20_000).then(() => undefined),
         }
       : {}),
+    // ISSUES-05: the codex delegate's live model/list catalog face (chatgpt
+    // mode; spawns the codex binary on read like kernelWarm does the kernel)
+    ...(codexDelegate ? { codexModels: () => codexDelegate!.models() } : {}),
+    // ISSUES-05: the info-face flip - turns DO route over codex here
+    ...(codexDelegate ? { codexTurnRouting: true } : {}),
     kernel,
     guiTools,
     gate,
@@ -507,6 +570,8 @@ function main(): void {
     }
     // K3: reap the codex app-server child (settles a pending login cancelled)
     void codexAuth?.close().catch(() => undefined);
+    // ISSUES-05: reap the codex turn executor + its MCP executor child
+    void codexDelegate?.close().catch(() => undefined);
   };
   process.on('exit', closeKnowledge);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -131,6 +131,12 @@ const runtime = new RuntimeSupervisor({
   dataDir: resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir),
   preferredPort: settings.runtime().port,
   approvalPolicy: settings.runtime().approvalPolicy,
+  // ISSUES-05 接线批 (2026-11-19): codex account-mode passthrough - the
+  // settings toggle (设置 > 智能体 > 账号模式) reaches the runtime spawn so
+  // chatgpt mode is production-reachable, not probe-only. Same snapshot
+  // lifecycle as approvalPolicy (restart applies a change).
+  authMode: settings.runtime().authMode,
+  codexBinaryPath: settings.runtime().codexBinaryPath,
   // 0.2.0 parity (2026-11-19): decrypted provider credentials feed the runtime
   // child via its env contract (see runtime-client providerEnv). Values are
   // decrypted in-memory by settings.prepareSecrets and only ever travel in the

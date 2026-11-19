@@ -100,8 +100,9 @@ const PIPELINE_STAGE_LABELS: Record<string, string> = {
 
 /** D3 ③: append the resolved skill injection block to the kernel-facing
  * prompt (no-op without a resolution or an empty one - pre-D3 turns keep
- * their exact prompt bytes). */
-function withSkillInjection(prompt: string, resolution: SkillResolution | null): string {
+ * their exact prompt bytes). Exported for the codex delegate (ISSUES-05):
+ * same injection channel, one implementation. */
+export function withSkillInjection(prompt: string, resolution: SkillResolution | null): string {
   if (!resolution?.injectionText) return prompt;
   return `${prompt}\n\n${resolution.injectionText}`;
 }
@@ -129,7 +130,8 @@ export const PLAN_MODE_INSTRUCTION = [
   '保存后，用简体中文向用户简短说明计划概要和需要审阅的内容。',
 ].join('\n');
 
-function withPlanModeInjection(prompt: string, input: DelegateTurnInput): string {
+/** Exported for the codex delegate (ISSUES-05): same injection channel. */
+export function withPlanModeInjection(prompt: string, input: DelegateTurnInput): string {
   const planActive = input.mode === 'plan' || Boolean(input.guiPlan);
   if (!planActive) return prompt;
   return `${prompt}\n\n${PLAN_MODE_INSTRUCTION}`;
@@ -142,7 +144,8 @@ function withPlanModeInjection(prompt: string, input: DelegateTurnInput): string
  * "Relevant long-term memories for this turn:\n- [{id}] ({scope}) {content}").
  * No-op without a resolution or an empty one - memory-less turns keep their
  * exact prompt bytes. */
-function withMemoryInjection(prompt: string, resolution: MemoryTurnResolution | null): string {
+/** Exported for the codex delegate (ISSUES-05): same injection channel. */
+export function withMemoryInjection(prompt: string, resolution: MemoryTurnResolution | null): string {
   if (!resolution?.injectionText) return prompt;
   return `${prompt}\n\n${resolution.injectionText}`;
 }
@@ -155,7 +158,8 @@ function withMemoryInjection(prompt: string, resolution: MemoryTurnResolution | 
  * Message. Appended LAST (after skill/memory): attachment content is
  * per-turn user content, closest to the message it rides. No-op without a
  * resolution - attachment-less turns keep their exact prompt bytes. */
-function withAttachmentInjection(prompt: string, attachments: import('../attachments/attachment-turn.js').TurnAttachmentsResolution | undefined): string {
+/** Exported for the codex delegate (ISSUES-05): same injection channel. */
+export function withAttachmentInjection(prompt: string, attachments: import('../attachments/attachment-turn.js').TurnAttachmentsResolution | undefined): string {
   if (!attachments) return prompt;
   const blocks = attachmentPromptBlocks(attachments);
   if (!blocks) return prompt;

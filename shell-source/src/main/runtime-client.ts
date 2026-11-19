@@ -90,6 +90,22 @@ interface SupervisorOptions {
    */
   approvalPolicy: string;
   /**
+   * ISSUES-05 接线批 (2026-11-19): codex account-mode passthrough
+   * (`settings.agents.juscite.authMode`, default 'api_key' — the runtime
+   * serve-entry default applies when the flag is absent, so existing installs
+   * keep byte-identical spawns). Snapshot at construction, same lifecycle as
+   * `approvalPolicy`. 'chatgpt' forwards `--auth-mode chatgpt` so turns
+   * route over the codex app-server executor (the runtime owns that channel;
+   * this file only moves the bytes).
+   */
+  authMode: string;
+  /**
+   * ISSUES-05: the configured codex binary path (`settings.agents.juscite
+   * .codexBinaryPath`, may be empty — the runtime falls back to bare
+   * `codex` on PATH). Forwarded as `--codex-binary` only when non-empty.
+   */
+  codexBinaryPath: string;
+  /**
    * Provider pass-through for the runtime child (0.2.0 parity: the vendored
    * main fed the decrypted settings credentials to the runtime through its
    * serve-entry env contract). LAZY: invoked at spawn time, AFTER
@@ -239,6 +255,12 @@ export class RuntimeSupervisor {
       // A6: the runtime's own default ('auto') applies when the flag is absent;
       // pass the settings value through so the asking-policy gate honors it.
       ...(this.options.approvalPolicy ? ['--approval-policy', this.options.approvalPolicy] : []),
+      // ISSUES-05: codex account-mode passthrough ('api_key' stays implicit —
+      // the runtime default — so non-chatgpt spawns keep their exact argv).
+      ...(this.options.authMode && this.options.authMode !== 'api_key'
+        ? ['--auth-mode', this.options.authMode]
+        : []),
+      ...(this.options.codexBinaryPath ? ['--codex-binary', this.options.codexBinaryPath] : []),
       '--insecure'
     ];
     this.options.onLog(`spawn: about to spawn (port ${port})`);
