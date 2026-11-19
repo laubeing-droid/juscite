@@ -1002,3 +1002,9 @@
 **消账**：ROADMAP ISSUES-05 行唯一余项「待重打装机复验」随本批重打+装机视觉两轮 8/8 消账（装机视觉回合为 api_key 模式真回合；chatgpt 账号模式回合级实证=批1 R 组真回合在案）。**具名顺延（非阻塞）**：①redaction review:decision 规则作用域跨模块回接（501 维持）；②keychain 生产装配注入（M16 同形态）；③工具域 10 项内核 EXACT 工具名接线与 opencode.json delegate 配置生成面；④ai-continuations 不桥接（批6a 评估已决）；⑤批7 四 wheel 需业主裁定（pymupdf=AGPL-3.0/Artifex 双许可头号风险、odfpy 三挂 classifier 无许可文本、pymupdf4llm/pymupdf_layout 零声明空壳随 pymupdf 联动；46 可随包/0 需替换，报告 `.tmp-bughunt/wheel-licenses.md`）。
 
 **工法卡**：①「绿链」≠「可交付」——identity scan 在链后的 `-RegenerateHashes` 处才跑，本批 BLACKLIST 恰在链间源码变更引入；收口批重打后必须让 verify.ps1（含扫描）走完才算门禁闭合；②内部格式标记起名也要过九词黑名单——「反正不是契约」的常量会在 dist 头注+常量双处进扫描射程，起名先查正本与黑名单；③探针写 settings 的目标路径是产品数据治理面的函数（C5 数据根切换后旧根=死信箱），跨数据根版本复用探针先核「壳读哪份文件」；④provider 凭据四元组（key/baseUrl/model/endpointFormat）必须同源同写——shell 的 provider() 只读 agents.juscite 面，混源四元组在 UI 面（provider block 驱动 picker）全绿、在上游 401 才现形。
+
+## 2026-11-19 [项目] 深水区八批收口 push 完成——14 笔落远端（65ab4a7→e6ad440），任务全闭环
+- **push**：v2rayN 业主手动重启后 TLS 恢复（此前 22 分钟断网+代理 schannel/openssl 双后端握手失败 12 次尝试未通）；`HTTPS_PROXY=http://127.0.0.1:10808 git push origin master` 一笔全上：远端 HEAD `e6ad440`。内容=深水区八批 10 笔（批1 ISSUES-05 `162bcf7`/批2 `5d4aeb8`/批4a `30c5e3e`/批4b `7b195a6`/批5 `7d04b22`/批6a `e5f942e`/批6b `b28953e`/装配枢纽 `e58ab9e`/批3 前端接管 `dd7f85d`/批8 收口+批7 `e6ad440`）+ 既有 4 笔 docs。
+- **上游许可查证（业主令）**：pymupdf=AGPL-3.0/Artifex 商业双许可坐实（Artifex 有执法史）；odfpy 上游 eea/odfpy 实为 Apache-2.0 OR GPL-2.0+（PyPI LGPL 系 1.4 前遗留标签）→ 归可随包；pymupdf4llm/pymupdf_layout 自 1.28.2 全 AGPL 且**仓内代码零引用、requirements 无声明**（wheel 闭包误带）→ 移除候选。替代调研：pypdfium2（Apache-2.0）能力面最接近；pypdf（BSD）已在 requirements。**pymupdf 三选一待业主裁定**（换 pypdfium2/买 Artifex/维持现状）。
+- **架构评估（业主问）**：插件化程度=注册制模块化单体完成度第一梯队（Cordis 对齐契约+18 ServiceKey 白名单+I-1 快照门），站在四级标尺 1.5 级；升级建议=仅 manifest 声明式装配（半天级）值得做，动态加载/三方分发等生态需求出现再开。
+- 本条 commit+push 随本笔落远端。
