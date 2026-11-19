@@ -926,9 +926,36 @@ async function knowledgeAutoRetrieve(args: Record<string, unknown>): Promise<Rec
   };
 }
 
+/**
+ * M21 离线闸出站过闸（批6 出站穷举 O5）：本工具是 juscite-gui 执行器进程内
+ * 唯一的真出网点（flk.npc.gov.cn，legal-external-search.ts fetchJson/
+ * fetchArrayBuffer）。闸真源 = runtime 侧 juscite.airplane.gate（经既有
+ * RUNTIME_URL loopback 读状态面）。enabled=true → ToolResultIsError 具名
+ * policy_blocked 拒绝（绝不静默降级为缓存假成功）；状态面不可达（RUNTIME_URL
+ * 未设 / runtime 未起）→ 维持既有 fail-soft 语义放行——闸真源不可达时离线态
+ * 本身不可设立（开关就在 runtime 里，runtime 消亡即会话消亡），具名不冒充
+ * fail-closed。在线 → 放行（放行记录 = 工具真跑的 records/summary 回执）。
+ */
+async function airplaneOutboundBlocked(): Promise<boolean> {
+  if (!RUNTIME_URL) return false;
+  try {
+    const { status, body } = await runtimeFetch('/v1/juscite.airplane.gate/state', { timeoutMs: 5000 });
+    return status === 200 && body?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 async function knowledgeLegalExternalSources(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
   if (!query) return { error: 'query is required' } as Record<string, unknown>;
+  // M21 O5：出站前过闸（离线 → 具名拒绝，fetch 不发生）
+  if (await airplaneOutboundBlocked()) {
+    return new ToolResultIsError({
+      error: 'airplane mode: outbound blocked (flk.npc.gov.cn) - offline gate is on; knowledge_legal_external_sources is unavailable',
+      code: 'policy_blocked',
+    }) as unknown as Record<string, unknown>;
+  }
   // Network happens in THIS process (same as the original in-process tool);
   // failures are honest fail-soft records=[] + guidance summary.
   const result = await legalExternalSearch(query);

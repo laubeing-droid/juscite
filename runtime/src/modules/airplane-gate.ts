@@ -8,14 +8,49 @@
  * 单表单行开关（离线状态是配置，不是业务数据——port-plan §5.3 M21 数据边界）。
  * 原版（opencode 0.1.0）落 JSON `airplane.json`，迁移后收敛进模块库，零双写（R3）。
  *
- * 出站过闸（本批形态边界，具名）：
+ * 出站过闸（批6 出站穷举收口——原「具名落 B7 收口」顺延已消账）：
  *   - store.assertOutboundAllowed(domain) 是全 runtime 出站调用点的唯一过闸
  *     原语：离线时抛 policy_blocked（既有错误码，零契约变更），不静默降级、
  *     不假成功（port-plan §5.3 M21 探针草案「不得静默降级为缓存假成功」）。
- *   - 既有出站点（mcp/provider 出站、model-face 模型面、knowledge 同步、
- *     law-library 远端更新）的逐点接线与穷举验收落 B7 收口批次——port-plan
- *     §5.3 M21 风险行「穷举出站调用点，漏一处即穿透」属全量放行门，本批
- *     交付 = 状态面 + 过闸原语 + 审计联动，供 B7 逐点接入。
+ *     闸关=全出站具名拒绝，闸开=逐点放行记录；穷举探针=probes/
+ *     probe-m21-outbound-gate.mjs。
+ *
+ * 出站点全量清单（2026-11-19 代码实测穷举；编号跨模块引用，逐点接线态）：
+ *   O1 law-library 远端更新链（modules/law-library.ts 清单 fetch + 包下载
+ *      fetch，原版 legalData.js 移植）→ ✅ 批6 M08 残余批接线（setIsOffline
+ *      两段式 → policy_blocked 403；probe-m08-search-facets 离线 403 在案）。
+ *   O2 settings-book 远端模型探测（modules/settings-book.ts provider models
+ *      probe fetch）→ ✅ C3 乙批接线（setIsOffline 两段式；probe-c3-settings）。
+ *   O3 support-diagnostics 工单/上传出口（modules/support-diagnostics.ts
+ *      diagnostics/tickets 三 fetch，Config.outboundUrl 统一出口）→ ✅ C3
+ *      甲批接线（assertOutboundReady：isOffline → policy_blocked + 未配置
+ *      具名拒绝；probe-c3-support）。
+ *   O4 mcp/provider 远程连接原语（mcp/provider.ts：sse/streamable-http 网络
+ *      transport + stdio spawn；connectOne/reconnect 建连候选、refreshCatalog
+ *      重列、callTool 远程调用四触点）→ ✅ 本批接线（http-server 装配段
+ *      setAssertOutbound 两段式回接；批5 mcp-center 三方插件远程槽位——
+ *      qcc/pkulaw/yuandian urlTemplate + custom remote，登记/启停面零 fetch
+ *      零 spawn（红线）——go-live 唯一连接点 = 本原语，槽位侧无独立出站点）。
+ *   O5 knowledge 外部法源检索（knowledge/legal-external-search.ts
+ *      flk.npc.gov.cn fetchJson/fetchArrayBuffer；唯一调用面 = juscite-gui
+ *      MCP 执行器 knowledge_legal_external_sources 工具，tools/mcp-server.ts，
+ *      独立 stdio 进程）→ ✅ 本批接线（进程内读 runtime 闸状态面 loopback，
+ *      enabled=true → ToolResultIsError 具名 policy_blocked；闸真源不可达
+ *      = 维持既有 fail-soft——离线态不可设立，具名不冒充 fail-closed）。
+ *   O6 应用级更新检查 → 壳侧 host.updater 壳自持（#191-195 B0-R1b 行为等价
+ *      兜底；session.webRequest 层壳自持 #210）——非 runtime 面，具名归类。
+ *   O7 遥测/analytics → 代码实测零出站点（runtime/src grep fetch/telemetry/
+ *      analytics 全量核对，2026-11-19）——无此出站面，具名「不存在」。
+ *   O8 weixin iLink 外部协议 → transport 缺省未注入 = login 面具名 503
+ *      fail-closed（modules/weixin-link.ts；真连经宿主装配注入 transport，
+ *      注入形态的闸联动属注入方责任，头注具名）。
+ *   非出站归类（loopback 127.0.0.1 本机自进程，不出网，不过闸）：delegate/
+ *   opencode-runtime.ts + opencode-client.ts（本机 sidecar 健康/providers 读）、
+ *   tools/mcp-server.ts + tools/runtime-face.ts → RUNTIME_URL（本机 runtime
+ *   HTTP 面，O5 的闸状态读取同走此 loopback）、python 子进程 spawn（mcp-jc/
+ *   redaction/privacy，本机进程零网络）。内核 provider 出站（opencode/codex
+ *   二进制对 LLM provider 的自有 HTTP）非 runtime 代码调用面——runtime 仅
+ *   下发配置（M4 红线会话经内核），无逐点拦截点，具名边界不冒充。
  *
  * 审计联动（原版 airplane:set 写 audit_log 的迁移语义）：状态变更经宿主装配
  * 注入 auditAppend 回调落 M19 哈希链（跨模块审计只走 host 装配注入，模块不

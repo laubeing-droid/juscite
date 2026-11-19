@@ -16,7 +16,18 @@
  *   - the catalog is BM25-searchable (auto threshold 24 / topK 5..10 /
  *     minScore 0.15);
  *   - the pkulaw fallback token is applied ONLY to the 9 official endpoints
- *     and never appears in diagnostics, payloads, or logs.
+ *     and never appears in diagnostics, payloads, or logs;
+ *   - M21 离线闸（批6 出站穷举 O4）：本 provider 是全 runtime 的 MCP 远程
+ *     连接原语（sse/streamable-http 网络 transport + stdio spawn；批5
+ *     mcp-center 三方插件远程槽位的 go-live 唯一连接点也在此）。四个出站
+ *     触点全部过闸：connectOne/reconnect 建连候选、refreshCatalog 已连
+ *     重列、callTool 远程调用——出站前经宿主装配注入的 assertOutbound
+ *     闭链（http-server 装配段绑定 airplane store）。离线 → 闭链抛
+ *     policy_blocked 具名拒绝，经既有 named-error 通道收敛（connectOne →
+ *     diagnostics.lastError、callTool → provider_unavailable 503、
+ *     refreshCatalog → lastError），绝不静默降级；未接线（undefined，进程
+ *     内探针既有形态）→ 放行。闸开 = 逐点放行记录（建连结算 lastConnectedAt
+ *     /调用回执），闸关 = 逐点具名拒绝（domain 具名到 serverId+transport）。
  */
 import { createHash } from 'node:crypto';
 import { delimiter } from 'node:path';
@@ -140,11 +151,22 @@ export interface McpCatalogChangeInfo {
   serverId?: string;
 }
 
+/** M21 离线闸出站过闸闭链形状（宿主装配注入；抛 policy_blocked = 离线拒绝）。 */
+export type McpOutboundGate = (domain: string) => void;
+
+/** 过闸 domain 具名：serverId + transport（同一 server 的每个连接点可归因）。 */
+export function mcpOutboundDomain(serverId: string, transport: string): string {
+  return `mcp:${serverId}:${transport}`;
+}
+
 export interface McpProviderOptions {
   config: McpCapabilityConfig;
   clientFactory?: McpClientFactory;
   resolvePkulawFallbackToken?: () => string | undefined;
   nowIso?: () => string;
+  /** M21 离线闸出站过闸（批6 出站穷举 O4）；缺省 undefined = 未接线放行
+   * （进程内探针既有形态），生产装配经 setAssertOutbound 两段式回接。 */
+  assertOutbound?: McpOutboundGate;
   /** Test hook: external named-list publication is skipped when supplied. */
   onToolNamesChanged?: (names: readonly string[]) => void;
   /** B7 工具目录变更 (ROADMAP B7): fires at each catalog-shaping settlement
@@ -328,6 +350,8 @@ export class McpToolProvider {
   private readonly nowIso: () => string;
   private readonly onToolNamesChanged?: (names: readonly string[]) => void;
   private readonly onCatalogChanged?: (info: McpCatalogChangeInfo) => void;
+  /** M21 离线闸出站过闸闭链（两段式回接；undefined = 未接线放行）。 */
+  private assertOutbound?: McpOutboundGate;
 
   private readonly states = new Map<string, ConnectedState>();
   private readonly diagnostics = new Map<string, McpServerDiagnostic>();
@@ -350,6 +374,7 @@ export class McpToolProvider {
     this.nowIso = options.nowIso ?? (() => new Date().toISOString());
     this.onToolNamesChanged = options.onToolNamesChanged;
     this.onCatalogChanged = options.onCatalogChanged;
+    this.assertOutbound = options.assertOutbound;
     this.pendingPkulawServerIds = new Set(
       Object.entries(this.config.servers)
         .filter(([serverId, server]) => server.enabled && /^pkulaw/i.test(serverId))
@@ -378,6 +403,17 @@ export class McpToolProvider {
 
   getConfig(): McpCapabilityConfig {
     return this.config;
+  }
+
+  /** M21 离线闸两段式回接（law-library setIsOffline 同款：装配段在 airplane
+   * 之后调用；传 undefined 恢复未接线放行——进程内探针形态）。 */
+  setAssertOutbound(fn: McpOutboundGate | undefined): void {
+    this.assertOutbound = fn;
+  }
+
+  /** 出站过闸（O4 唯一入口）：闭链抛 policy_blocked = 离线具名拒绝。 */
+  private gateOutbound(serverId: string, transport: string): void {
+    this.assertOutbound?.(mcpOutboundDomain(serverId, transport));
   }
 
   isInitialized(): boolean {
@@ -438,6 +474,8 @@ export class McpToolProvider {
       const candidate = serverWithStartupTimeout(candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
       let client: McpClientLike | undefined;
       try {
+        // M21 O4：建连出站过闸（离线 → 闭链 policy_blocked → 诊断具名收敛）
+        this.gateOutbound(serverId, candidate.transport);
         client = await this.clientFactory(serverId, candidate);
         const listed = await listAllTools(client, candidate.timeoutMs);
         const state: ConnectedState = {
@@ -648,6 +686,8 @@ export class McpToolProvider {
     const nextStates = [...this.states.values()];
     for (const state of nextStates) {
       try {
+        // M21 O4：已连 server 的重列仍是出站请求（离线具名拒绝，不静默用旧目录）
+        this.gateOutbound(state.serverId, state.server.transport);
         const listed = await listAllTools(state.client, state.server.timeoutMs);
         state.listed = listed;
         state.lastError = undefined;
@@ -697,6 +737,8 @@ export class McpToolProvider {
     const servers = [...state.candidates, ...this.candidateSecrets()];
     const timeout = options.timeoutMs ?? state.server.timeoutMs;
     try {
+      // M21 O4：已连 transport 上的工具调用仍是出站请求（离线具名拒绝）
+      this.gateOutbound(record.serverId, state.server.transport);
       const result = await state.client.callTool(
         { name: record.toolName, arguments: args },
         { signal: options.signal, timeout },
@@ -732,6 +774,8 @@ export class McpToolProvider {
     for (const index of indexes) {
       const candidate = serverWithStartupTimeout(state.candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
       try {
+        // M21 O4：重连建连出站过闸（离线 → 全候选具名拒绝，零重连放行）
+        this.gateOutbound(state.serverId, candidate.transport);
         const client = await this.clientFactory(state.serverId, candidate);
         state.server = candidate;
         state.activeCandidateIndex = index;
