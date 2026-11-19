@@ -1,0 +1,10 @@
+{
+  "preparationVersion": 2,
+  "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
+  "sourceSha256": "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9",
+  "fontToolsVersion": "4.63.0",
+  "fonts": {
+    "NotoSerifSC-Regular.ttf": "e7a24cbd0a2a7779c5b364939c822fea39b12df9e8c839d8f3817d6e12d3daf9",
+    "NotoSerifSC-Bold.ttf": "f2bc9caef40a4a48ae6a8186c641f9bef4dde02d383fbf33ae88b29e43397814"
+  }
+}

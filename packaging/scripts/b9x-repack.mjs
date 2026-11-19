@@ -21,7 +21,21 @@ const OUT_UNPACKED = p('packaging', 'out', 'b9x-app.asar.unpacked');
 const ASAR_CLI = 'D:/Codex/1.法律工作区/juscite工作区/.tools/node_modules/@electron/asar/bin/asar.mjs';
 // repack-lite 基线九项 unpack glob（construction-log §⑧）
 const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
-const BASELINE_ASAR_BYTES = 171_467_378; // VERIFICATION §7 现行口径（同量级参照）
+const BASELINE_ASAR_BYTES = 171_467_378; // 缺省=VERIFICATION §7 现行口径（同量级参照）
+// baseline override（issue #6 批1-01）：批1收尾首包因 CVE 裁树大幅缩容，±15% drift guard
+// 必须能对准新基线——优先读 packaging/out/repack-baseline.json 的 baselineAsarBytes，
+// 缺省回落现常数。基线文件由打包轮在换基线时显式落盘（packaging/out 已 gitignore）。
+const BASELINE_EFFECTIVE = (() => {
+  const f = p('packaging', 'out', 'repack-baseline.json');
+  if (existsSync(f)) {
+    const j = JSON.parse(readFileSync(f, 'utf8'));
+    if (typeof j.baselineAsarBytes === 'number' && Number.isFinite(j.baselineAsarBytes) && j.baselineAsarBytes > 0) {
+      return { bytes: j.baselineAsarBytes, source: '（override: repack-baseline.json）' };
+    }
+    console.warn(`[b9x-repack] repack-baseline.json 存在但 baselineAsarBytes 非正数——用缺省常数 ${BASELINE_ASAR_BYTES}`);
+  }
+  return { bytes: BASELINE_ASAR_BYTES, source: '' };
+})();
 
 const sh = (file, args) => execFileSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] });
 const listFiles = (root, prefix = '') => {
@@ -63,8 +77,8 @@ for (const rel of repoDist) {
   }
 }
 const asarBytes = statSync(OUT_ASAR).size;
-const drift = ((asarBytes - BASELINE_ASAR_BYTES) / BASELINE_ASAR_BYTES) * 100;
-if (Math.abs(drift) > 15) throw new Error(`asar size out of band: ${asarBytes} (${drift.toFixed(2)}%)`);
+const drift = ((asarBytes - BASELINE_EFFECTIVE.bytes) / BASELINE_EFFECTIVE.bytes) * 100;
+if (Math.abs(drift) > 15) throw new Error(`asar size out of band: ${asarBytes} (${drift.toFixed(2)}% vs baseline ${BASELINE_EFFECTIVE.bytes}${BASELINE_EFFECTIVE.source})`);
 
 copyFileSync(OUT_ASAR, join(APP_RES, 'app.asar'));
 try {

@@ -22,6 +22,7 @@
 
 param(
   [string]$Steps = 'all',
+  [string]$AssetsMode = 'verify',
   [switch]$ListSteps
 )
 # CLI-style "--Steps <value>" tolerance: if PowerShell did not bind it, pick it up from $args
@@ -43,7 +44,7 @@ $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.4.0-x64.exe', 'Juscite-0.4.0-win-x64.zip')
 
-$order  = @('mirror', 'shellbuild', 'shellmain', 'repack', 'wheels', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
+$order  = @('mirror', 'shellbuild', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
 $script:FreshSha = $null
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -139,6 +140,20 @@ function Step-ShellMain {
   Write-Pass 'shellmain ok (asar-src out/main + out/preload = rebuilt sources; dev-hot-entry.cjs unreferenced)'
 }
 
+function Step-Assets {
+  # issue #6 assets normalization gate: verify (default) = assets-src baseline hashes vs
+  # app-dir mapped faces full compare (__pycache__/.pyc extras = informational count, not
+  # failure); -AssetsMode repair = backfill missing/mismatched from assets-src canonical
+  # tree. Writing scope (repair) = packaging\out\app-dir only.
+  Write-Output ("=== [assets] gen-assets-manifest.mjs " + $AssetsMode + " (assets-src canonical vs app-dir) ===")
+  if (@('verify','repair') -notcontains $AssetsMode.ToLower()) { Write-Fail "unknown -AssetsMode: $AssetsMode (verify|repair)" }
+  $nodeExe = 'C:\Users\being\AppData\Local\hermes\node\node.exe'
+  if (-not (Test-Path -LiteralPath $nodeExe)) { $nodeExe = 'node' }
+  & $nodeExe (Join-Path $repoRoot 'packaging\scripts\gen-assets-manifest.mjs') $AssetsMode.ToLower()
+  if ($LASTEXITCODE -ne 0) { Write-Fail "assets $AssetsMode failed: exit $LASTEXITCODE" }
+  Write-Pass "assets ok ($AssetsMode; canonical tree vs app-dir full compare)"
+}
+
 function Step-Eb {
   Write-Output '=== [eb] electron-builder --prepackaged ..\out\app-dir (proxy env stripped) ==='
   if (-not (Test-Path -LiteralPath $appDir)) { Write-Fail "app-dir missing: $appDir" }
@@ -227,6 +242,7 @@ foreach ($step in $selected) {
     'shellmain'   { Step-ShellMain }
     'repack'      { Step-Repack }
     'wheels'   { Step-Wheels }
+    'assets'   { Step-Assets }
     'eb'       { Step-Eb }
     'zip'      { Step-Zip }
     'sha'      { Step-Sha }

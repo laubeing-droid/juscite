@@ -1,0 +1,5 @@
+# #6 批1-01 资产正本化：哈希基线跨 clone 字节稳定——以下三面禁 EOL 归一化
+# （blob 以 LF 入库、checkout 原样写出；packaging/hashes/assets.sha256 以盘上字节为验值）
+packaging/assets-src/** -text
+packaging/vendor-licenses/** -text
+packaging/hashes/*.sha256 -text
