@@ -395,11 +395,14 @@ export interface RuntimeInfoResponse {
    * servedModel chain; pro/flash the /model mapping targets). Additive - the
    * shell's runtimeModelMatches reads `model` only. */
   models?: { primary: string; pro: string; flash: string; entries: string[] };
-  /** A1 (2026-11-17, ISSUES-05 named face): present only in chatgpt auth
-   * mode - a Codex login does not route turns in this build (kernel
-   * opencode 1.19.5 has no ChatGPT-backend provider). Turns keep the
-   * configured provider channel; the state is never silent. */
-  chatgptRouting?: { available: false; reason: string };
+  /** A1 (2026-11-17, ISSUES-05 named face) - FLIPPED by the ISSUES-05 接线批
+   * (2026-11-19, 业主令「要做」): present only in chatgpt auth mode.
+   * available:false = the A1 not-routed face (codex executor not assembled -
+   * JUSCITE_DELEGATE=stub or pre-ISSUES-05 build). available:true = turns
+   * route over the codex app-server executor (delegate=codex). */
+  chatgptRouting?:
+    | { available: false; reason: string }
+    | { available: true; executor: 'codex-app-server'; reason: string };
   approvalPolicy?: string;
   sandboxMode?: string;
   tokenEconomyMode?: boolean;
