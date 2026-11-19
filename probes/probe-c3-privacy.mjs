@@ -6,24 +6,25 @@
  *
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
- *   2. mount        core 99 + C2 2 + privacy 4 = 103；4 条逐位追加（I-1）；
- *                   前 99 sha == 基线；
+ *   2. mount        core 99 + C2 2 + privacy 16（C3 4 + B5 批4b 12，2026-11-19）
+ *                   + redaction 17 = 122；逐位追加（I-1）；前 99 sha == 基线；
  *   3. failclosed   无 packageRoot → capability unavailable + 面 503；
  *   4. roundtrip    经 M06 redaction 面 scrub 出 map 句柄（跨模块只走 HTTP 面）
  *                   → POST restore-text：EMAIL_N → 原值回填（restored）；
  *                   未知假名 → partial + unmatchedAliases（exit 6 具名）；
  *   5. boundary     mapHandle 路径穿越（../ 与绝对路径）→ validation_error；
- *                   unknown 句柄 → not_found；回填产物不落仓（模块无 DB 文件）；
+ *                   unknown 句柄 → not_found；回填产物不落仓（DB 字节级不含
+ *                   回填文本——DB 属 B5 批4b 规则/投递面）；
  *   6. maps/profiles GET maps 元数据清单（无内容）；GET maps/:id；GET profiles
  *                   列 anonymizer profiles/ 引用；unknown → 404；
- *   7. dispose      disposeModule 后路由表还原 101；
+ *   7. dispose      disposeModule 后路由表还原 118（privacy 16 条整段移除）；
  *   8. spawn        stub runtime HTTP 全链：scrub → restore 往返（经 env 聚合）。
  *
  * 用法：node probes/probe-c3-privacy.mjs   （全绿 exit 0；破线 exit 1）
  */
 import { spawnSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -150,11 +151,12 @@ const redaction = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 108（core 99 + C2 2 + privacy 4 + redaction 3）', lines.length === 108, `len=${lines.length}`);
+  check('mount/count', '路由表 == 134（core 99 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17）', lines.length === 134, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'privacy 4 条逐位在 [101..104]（redaction 3 条在 [105..107]）',
-    PRIVACY_ROUTES.every((want, i) => lines[101 + i] === want) && lines[105] === 'POST /v1/juscite.redaction.anonymizer/jobs',
-    JSON.stringify(lines.slice(101, 108)));
+  check('mount/tail-pos', 'privacy C3 4 条逐位在 [101..104]、B5 批4b 12 条在 [105..116]（redaction 17 条在 [117..133]）',
+    PRIVACY_ROUTES.every((want, i) => lines[101 + i] === want) && lines[105] === 'POST /v1/juscite.privacy.vault/preflight'
+    && lines[117] === 'POST /v1/juscite.redaction.anonymizer/jobs',
+    JSON.stringify(lines.slice(101, 118)));
 }
 
 // ---------------------------------------------------------------------------
@@ -192,8 +194,12 @@ console.log('== 5) boundary ==');
     trav?.code === 'validation_error' && travAbs?.code === 'validation_error', JSON.stringify({ trav: trav?.code, travAbs: travAbs?.code }));
   const unknown = await call('POST', '/v1/juscite.privacy.vault/restore-text', { text: 'x', mapHandle: 'nope.map.json' });
   check('boundary/unknown-map', 'unknown 句柄 → not_found(404)', unknown?.code === 'not_found' && unknown?.status === 404, JSON.stringify({ code: unknown?.code }));
-  const noDb = join(dataDir, 'modules', `${PRIVACY_MODULE_NAME}.db`);
-  check('boundary/no-db', '回填产物零落仓：模块无自有 DB（产物只在响应内存）', !existsSync(noDb), noDb);
+  const dbPath = join(dataDir, 'modules', `${PRIVACY_MODULE_NAME}.db`);
+  // B5 批4b 后模块自有 DB 存在（规则/投递面）；回填产物零落仓 = 字节级不含回填文本
+  const dbFiles = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`].filter((f) => existsSync(f));
+  const dbBytes = Buffer.concat(dbFiles.map((f) => readFileSync(f)));
+  check('boundary/no-db', '回填产物零落仓：模块 DB 字节级不含回填文本（产物只在响应内存；DB 属规则/投递面）',
+    dbFiles.length >= 1 && !dbBytes.includes(SECRET_EMAIL), `files=${dbFiles.length} bytes=${dbBytes.length}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -223,8 +229,8 @@ console.log('== 7) dispose ==');
 {
   privacy.host.disposeModule(PRIVACY_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(privacy) 后路由表 104（redaction 段保留上移，只移除自己）',
-    lines.length === 104 && lines[101] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
+  check('dispose/restore', 'disposeModule(privacy) 后路由表 118（privacy 16 条整段移除，redaction 段保留上移，只移除自己）',
+    lines.length === 118 && lines[101] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
   check('dispose/status', '模块状态 = disposed', privacy.host.statusesList().find((s) => s.id === PRIVACY_MODULE_NAME)?.status === 'disposed');
 }
 
