@@ -1025,3 +1025,9 @@
 ## 2026-11-19 [项目] 具名顺延清欠分析完成——issue #3 开立（业主令：先分析再开 issue）
 - 九项分组决策级分析：第一档①EXACT-NAME 工具名注册面（1~2 天，17 项执行面已承载仅缺注册——杠杆最大，落点 mcp/provider.ts）②keychain 生产装配注入（1~2 天，解锁 M16/M07/M14 三模块密文域；前置=壳↔runtime 密文桥设计，env 传主密钥违反 KEY 纪律）；第二档③规则作用域回接+OCR 词表映射合批（1.5~2.5 天，脱敏规则复用闭环）④法规/研究域 8 项执行面（2~4 天，search_laws 族可接批6a 刚补的 law-library 检索面）；第三档⑤E4 断言改写+editorPicker i18n 清理（半天）；第四档⑥内核 3 通道执行面继续暂缓（真前置=脱敏会话回接+密文桥+执行器设计）⑦node22 退出怪癖接受现状留档。
 - 可排面合计 6.5~11.5 天，建议时序 1→2→3→4→5；全部落 issue laubeing-droid/juscite#3，范围待业主圈定。
+
+## 2026-11-19 [项目] UI 设计体系落稿 docs/design.md（stitch 格式 DESIGN.md）+ issue #4 开立——业主要求落成 design.md 格式
+- 技能盘点：stitch::extract-design-md（主，已完成提取）/frontend-design（视觉方向方法论）/web-design-guidelines（实现后合规审查）/vercel-react-best-practices（实现期）/Stitch MCP（后置可选）。
+- docs/design.md 526 行落盘：YAML frontmatter（name: Juscite + colors 62 键描述性命名深浅成对 + typography 12 层级含法律公文字阶）+ 九节（氛围/色彩四组/排版/组件/布局实测尺寸/Stitch 提示词/**§7 Plugin Slot Architecture=DSH 兼容五族 slot 大概 UI**：会话头动作/工具卡/侧栏页/composer 活动区/审批详情，ASCII 布局图+slot 清单表+ds-* 令牌策略+与 DSH slots 十行映射）。YAML 闭合终审过。
+- 提取挖出 6 处设计体系不一致（字号地板令牌失效/双 body/强调色双正本/功能色三族绿/审批卡裸值蓝/圆角无硬阶梯）——已补进 issue #4 评论作 L2 前置收敛项（约半天，收敛后 design.md 刷 v2）。
+- issue laubeing-droid/juscite#4：design.md 交付+技能流水线+排期建议（=issue #1 L2 的设计前置件，时序 ②keychain 桥→L2 slots→L1 shim 可并行）。
