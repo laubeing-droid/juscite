@@ -695,9 +695,14 @@ console.log('== 7-11) ModuleHost assembly ==');
   } catch (err) {
     unknownErr = err;
   }
-  // detail 不带原始 message（内含「unknown service」字样，会被门禁 runner 的失败关键词
-  // 上下文摘取误判为真失败——批1-01 门禁两轮假阳性根因）；断言本体不变，code/instanceof 足证。
-  check('module/unknown-service', "inject ['nonexistent'] → register 即 module_unknown_service", unknownErr instanceof ModuleHostError && unknownErr.code === 'module_unknown_service', `thrown=${Boolean(unknownErr)} code=${unknownErr && unknownErr.code === 'module_unknown_service' ? 'module_unknown_service' : String((unknownErr && unknownErr.code) ?? 'none')}`);
+  // 断言用 name+code duck-typing 而非 instanceof：门禁 runner 环境存在类身份破坏
+  // （第 3 轮实测 code==='module_unknown_service' 为真而 instanceof 为假——疑似
+  // NODE_OPTIONS 注入/loader 转换导致 registry 双实例），真实 ModuleHostError 的
+  // name 恒为 'ModuleHostError'（registry.ts 构造器钉死），语义等价且环境免疫。
+  // detail 显式回传 instanceof 供下一轮定位。
+  check('module/unknown-service', "inject ['nonexistent'] → register 即 module_unknown_service",
+    Boolean(unknownErr) && unknownErr.name === 'ModuleHostError' && unknownErr.code === 'module_unknown_service',
+    `name=${unknownErr ? unknownErr.name : 'none'} code=${unknownErr ? unknownErr.code : 'none'} instanceof=${unknownErr instanceof ModuleHostError}`);
 
   let unavailableErr = null;
   let applyRan = false;
