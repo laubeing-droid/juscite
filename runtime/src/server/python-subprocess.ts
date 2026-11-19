@@ -16,6 +16,9 @@ export interface PythonCliResult {
   /** stderr 末段（诊断用；调用方决定是否落账——注意 stderr 不含原文/映射）。 */
   stderrTail: string;
   timedOut: boolean;
+  /** 调用方 AbortSignal 触发的取消终止（B5 批4 M06 进程治理面）；未传 signal
+   * 时恒为 false（既有调用零行为变化）。 */
+  aborted: boolean;
 }
 
 /** 平台缺省启动器：win 用 py 启动器选 3.x，POSIX 用 python3。 */
@@ -33,10 +36,13 @@ export function runPythonCli(opts: {
   cwd?: string;
   stdin?: string;
   timeoutMs: number;
+  /** 取消通道（B5 批4 M06）：abort → kill 子进程 → aborted=true 收敛返回。
+   * 未传 = 既有语义（仅超时 kill）。 */
+  signal?: AbortSignal;
 }): Promise<PythonCliResult> {
   const [cmd, ...prefix] = opts.launcher.trim().split(/\s+/).filter((s) => s.length > 0);
   if (!cmd) {
-    return Promise.resolve({ code: -1, stdout: '', stderrTail: 'python launcher is empty', timedOut: false });
+    return Promise.resolve({ code: -1, stdout: '', stderrTail: 'python launcher is empty', timedOut: false, aborted: false });
   }
   return new Promise((resolve) => {
     const child = spawn(cmd, [...prefix, ...opts.args], {
@@ -47,19 +53,31 @@ export function runPythonCli(opts: {
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    let aborted = false;
+    let settled = false;
+    const settle = (code: number, stderrTail: string): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(t);
+      opts.signal?.removeEventListener('abort', onAbort);
+      resolve({ code, stdout, stderrTail, timedOut, aborted });
+    };
     const t = setTimeout(() => {
       timedOut = true;
       try { child.kill(); } catch {}
     }, opts.timeoutMs);
+    const onAbort = (): void => {
+      aborted = true;
+      try { child.kill(); } catch {}
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', (d) => { stdout += String(d); });
     child.stderr.on('data', (d) => { stderr += String(d); });
     child.on('error', (err) => {
-      clearTimeout(t);
-      resolve({ code: -1, stdout, stderrTail: `${stderr}\n${String(err)}`.slice(-2000).trim(), timedOut });
+      settle(-1, `${stderr}\n${String(err)}`.slice(-2000).trim());
     });
     child.on('close', (code) => {
-      clearTimeout(t);
-      resolve({ code: code ?? -1, stdout, stderrTail: stderr.slice(-2000).trim(), timedOut });
+      settle(code ?? -1, stderr.slice(-2000).trim());
     });
     if (opts.stdin !== undefined) {
       child.stdin.on('error', () => {}); // EPIPE（子进程早退）由 close 收敛，不放大

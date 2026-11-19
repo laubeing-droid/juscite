@@ -6,7 +6,8 @@
  *
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
- *   2. mount        core 99 + C2 2 + redaction 3 = 104；3 条逐位追加（I-1）；
+ *   2. mount        core 99 + C2 2 + redaction 17（C3 3 + B5 批4 14，2026-11-19）
+ *                   = 118；17 条逐位追加（I-1，本探针只钉前 3 条位次）；
  *                   前 99 sha == 基线；
  *   3. failclosed   无 packageRoot 装配 → capability unavailable + 面 503
  *                   （模块照常启动，fail-closed）；
@@ -149,7 +150,7 @@ const mounted = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 104（core 99 + C2 2 + redaction 3）', lines.length === 104, `len=${lines.length}`);
+  check('mount/count', '路由表 == 118（core 99 + C2 2 + redaction 17：C3 3 + B5 批4 14）', lines.length === 118, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
   check('mount/tail-pos', 'redaction 3 条逐位追加在 C2 之后：[101..103]', REDACTION_ROUTES.every((want, i) => lines[101 + i] === want),
     JSON.stringify(lines.slice(101, 104)));
