@@ -1038,3 +1038,11 @@
 - **业主三预防结论**：破坏性更新=SOP 定稿（钉 tag+压缩单补丁+40 探针，实测追新冲突面仅 3 文件）；TUI 化=机制可行（半天试验）但不建议产品级投入（FREEZE 教训反向成立）；神似化坑=unpdf 许可登记 5 分钟+26 段全链重放只验过 16 段。
 - **双向兼容 v2**：正向=词典已在（P1-*-API.md，L1 天级 demo）；反向=**既成事实**（cases 包四件套样板 2~3 天/模块）。
 - issue：#5 总账登记册/#6 CVE 清账/#7 落点违规/#8 战略 v2（含 8 条建议动作待业主圈定）+#1 阵地评论。深挖报告三份落 .tmp-dsh-study/。
+
+## 2026-11-19 [项目] 系统集成阶段启动：三自有仓吸收形态裁定+五路研究收口——issue #9/#10/#11 开立
+- **业主裁定**：legal-harness=吸收进主仓；anonymizer+lccc=DSH 插件化（bundle 形态，与 #8 反向兼容同构）；总方针=自有仓能吸收的都吸收（差异化+最大复用）；主仓彻底干净源码与历史参照目录脱钩。
+- **harness 吸收**（absorb-harness.md）：7 件清单=纪律补强 3 件 2.5~3 天（审计同事务/CAS 内容寻址 86 行→TS 重写/幂等重放）+能力候选 4 件 8~11 天（缺陷四态账本/案件准入 manifest/起算事件字段化[期限归 JC 不搬]/文书交付深检）；台账修正项=port-plan「harness 无审计链」与事实不符；远端 master 停 9-23，E05-E08 只在本地分支领先 6 commits。issue #9。
+- **anonymizer DSH 插件化**（absorb-anonymizer.md）：ROADMAP 三项待论证全达标（格式 5/6 全过/324 测试全绿/p95≤2s）；许可=PUBLIC Apache-2.0；前置=rehydrate 一行缺陷修+远端 25 提交 push 授权+SBOM 重建；NER 2.7GB 权重不随包（姓名覆盖 OPEN）。issue #10 Part A。
+- **lccc DSH 插件化**（absorb-lccc.md）：30,385 法规/2,075,433 条文/10,369 案例；核心立法子集 zip 仅 20MB 级（525→545MB +4% 随包开箱离线）+全量走公库更新链（复用 #97/#98 骨架）；前置=公库 CI 11-14 起红修绿+本地/公库 3MB 分叉裁决（基线取公库 Release）；落点=engine laws 包（P1c 已有）。issue #10 Part B。
+- **源码脱钩**（absorb-kun-line.md+absorb-opencode-line.md）：**主仓对五目录运行时依赖=零**（Kun 16 处字样全在注释，ROADMAP「8 探针硬引用」已过时；opencode 系 docs 15 行纯叙述）；400M 之谜=组员源码树 457MB（目录实 6.2GB 全是产线现场）；唯一硬前置=**交付资产树无 git 正本**（assets-src 入 git 1.5~2 天）；唯一真残留=10 个 opencode agent 提示词（#5 C5 正本）复制留档；权利=组员授权 UNKNOWN fail-closed（LawX 证据链外移归档不销毁）；脱钩执行序 2.5~3 天，删除需业主拍板建议归档。issue #11。
+- issue：#9 harness 吸收/#10 DSH 插件化两仓/#11 五目录脱钩。报告五份落 .tmp-dsh-study/absorb-*.md。
