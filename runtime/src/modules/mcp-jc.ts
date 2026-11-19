@@ -20,10 +20,12 @@
  * （公开面 fail-closed 语义，本模块原样透传不吞不改）；配置后同路径直接
  * 转绿，零代码变化。
  *
- * 【范围注记】v2 §5.3 M14 的 14 通道全量（三方插件/自定义服务器/legacy 导入/
- * keychain 凭据）属 B6；本批 = jc 内置一方登记 + registry/invoke 两面。
- * 4 个 jc 工具的 runtime 工具面（registerExternalToolNames）仍走既有
- * mcp/provider.ts 机制（B6 接线），本模块不做半接线注册。
+ * 【范围注记·已消账 2026-11-19】v2 §5.3 M14 的三方插件/自定义服务器/legacy
+ * 导入/keychain 凭据 13 通道（#134-146）已随 B5 批5 落 mcp-center 模块
+ * （runtime/src/modules/mcp-center.ts，juscite.mcp.center；#147 全量清单语义
+ * 落其 GET /center，ER-C4-k 消解）；本模块保持 jc 内置一方登记 + registry/
+ * invoke 两面不变。4 个 jc 工具的内核侧 EXACT 工具名接线与 opencode.json
+ * 配置生成属 delegate/工具域（业主未圈，不随本批，终验报告具名）。
  *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.mcp.jc/。
