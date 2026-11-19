@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-18",
+  "generated": "2026-11-19",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 116,
+  "total": 125,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 94,
+    "守卫": 103,
     "一次性": 8,
     "视觉": 2
   },
@@ -101,6 +101,17 @@
       "file": "probe-b0r6-pip-chain.mjs",
       "name": "probe-b0r6-pip-chain.mjs",
       "title": "B0-R6 脱敏依赖链探针（ISSUES-01 闭环机检，零接触业主仓）。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-b0r7-smoke.mjs",
+      "name": "probe-b0r7-smoke.mjs",
+      "title": "B0-R7 批3b 门禁4：dev 壳冒烟（窗框出 + composer 出，不起真回合）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -241,6 +252,17 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-b4-cases-deep.mjs",
+      "name": "probe-b4-cases-deep.mjs",
+      "title": "B4 后续 M01 案件主档 7 通道落地门（juscite.cases.registry",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-b4-d2-skills.mjs",
       "name": "probe-b4-d2-skills.mjs",
       "title": "D2 技能管理固化守卫（2026-11-16，ROADMAP B4）。",
@@ -266,6 +288,17 @@
       "file": "probe-b4-d3-toolface.mjs",
       "name": "probe-b4-d3-toolface.mjs",
       "title": "B4-2/D3 白名单联动（复核坐实缺陷已修，回归守卫）。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-b4b-privacy-vault.mjs",
+      "name": "probe-b4b-privacy-vault.mjs",
+      "title": "B5 批4b M07 规则/密文投递 12 通道落地门",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -780,6 +813,17 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-c3-mcp-center.mjs",
+      "name": "probe-c3-mcp-center.mjs",
+      "title": "B5 批5 · B6 三方生态 · M14 MCP 中心 13 项落地门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-c3-onboarding.mjs",
       "name": "probe-c3-onboarding.mjs",
       "title": "C3 首批 M20 引导（juscite.onboarding.checklist）落地门。",
@@ -978,9 +1022,64 @@
       "basis": "R4 门禁：交付/账实/审计/快照/对表机检（GATES 表具名）"
     },
     {
+      "file": "probe-iss05-route.mjs",
+      "name": "probe-iss05-route.mjs",
+      "title": "ISSUES-05 接线批固化守卫（2026-11-19）。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": "node probes/probe-iss05-route.mjs",
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-l5-watchdog.mjs",
       "name": "probe-l5-watchdog.mjs",
       "title": "L5 内核自愈实测（ROADMAP B1 条目级 DoD，打包态直跑 App）。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-m06-redaction.mjs",
+      "name": "probe-m06-redaction.mjs",
+      "title": "B5 批4 M06 脱敏重资产 14 通道落地门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-m08-search-facets.mjs",
+      "name": "probe-m08-search-facets.mjs",
+      "title": "批6 M08 残余 4 通道落地门（juscite.law.library",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-m10-tasks-residual.mjs",
+      "name": "probe-m10-tasks-residual.mjs",
+      "title": "批6 M10 残余 4 通道落地门（juscite.tasks.board",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-m21-outbound-gate.mjs",
+      "name": "probe-m21-outbound-gate.mjs",
+      "title": "M21 离线闸出站穷举放行门（深水区轨道A批6·末站；",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

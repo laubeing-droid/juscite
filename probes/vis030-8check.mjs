@@ -13,8 +13,10 @@
  * real adjudication POST (no stubbed UI path).
  *
  * KEY discipline: the provider key is read from runtime/.env in-process and
- * written only into %APPDATA%\Juscite\juscite-settings.json; it is never
- * printed, never logged, never written into evidence.
+ * written only into the shell's live settings file (%APPDATA%\Juscite\v0.3\
+ * shell\juscite-settings.json once the C5 data root is live, else the legacy
+ * %APPDATA%\Juscite\juscite-settings.json); it is never printed, never logged,
+ * never written into evidence.
  *
  * Run: node probes/vis030-8check.mjs
  * Screenshots + evidence: probes/screenshots/vision030-<stamp>/
@@ -63,11 +65,21 @@ const dotenv = parseDotEnv();
 const KEY = dotenv.OPENCODE_PROVIDER_API_KEY;
 if (!KEY || KEY.length < 8) throw new Error('OPENCODE_PROVIDER_API_KEY missing in runtime/.env (not printed)');
 const PROVIDER_BASE = dotenv.OPENCODE_PROVIDER_BASE_URL || '';
+const PROVIDER_MODEL = dotenv.OPENCODE_MODEL || '';
+const PROVIDER_ENDPOINT_FORMAT = dotenv.OPENCODE_ENDPOINT_FORMAT || 'chat_completions';
 
 function writeSettings() {
   const ud = join(process.env.APPDATA ?? '', 'Juscite');
   mkdirSync(ud, { recursive: true });
-  const settingsPath = join(ud, 'juscite-settings.json');
+  // C5 data-root (0.3.0 shell): once owner.json exists the one-time legacy
+  // migration is consumed and the shell reads <ud>\v0.3\shell\juscite-settings.json
+  // only - writing the legacy root is then a no-op for the app (2026-11-19
+  // closure round: first-setup wizard resurfaced exactly because the KEY landed
+  // in a file the shell no longer reads). Merge-write the live file; the legacy
+  // root stays as fallback for a not-yet-migrated profile.
+  const v03Path = join(ud, 'v0.3', 'shell', 'juscite-settings.json');
+  const legacyPath = join(ud, 'juscite-settings.json');
+  const settingsPath = existsSync(v03Path) ? v03Path : legacyPath;
   // bug-hunt round: back up the pre-existing settings file before overwriting
   // (content never printed / never copied into evidence)
   if (existsSync(settingsPath)) {
@@ -78,11 +90,32 @@ function writeSettings() {
   }
   // provider block lets the composer model picker load the upstream model ids
   // (same upstream + key the runtime already uses); key never leaves this file.
-  const settings = {
-    version: 1,
-    ...(PROVIDER_BASE ? { provider: { apiKey: KEY, baseUrl: PROVIDER_BASE } } : {}),
-    agents: { juscite: { apiKey: KEY, approvalPolicy: 'on-request' } },
+  let existing = {};
+  try { existing = JSON.parse(readFileSync(settingsPath, 'utf8')); } catch { /* fresh doc */ }
+  // Coherent provider quad for the runtime spawn face: the shell passes
+  // agents.juscite.{apiKey,baseUrl,model,endpointFormat} to the runtime as
+  // JUSCITE_API_KEY/BASE_URL/MODEL/ENDPOINT_FORMAT (runtime-client.ts provider()
+  // reads agents.juscite ONLY - the provider block drives the composer picker,
+  // not the runtime). Mixed quadruple (key of provider A + baseUrl of provider
+  // B) = guaranteed upstream "API Key invalid" - 2026-11-19 round-1实证.
+  const quad = {
+    apiKey: KEY,
+    ...(PROVIDER_BASE ? { baseUrl: PROVIDER_BASE } : {}),
+    ...(PROVIDER_MODEL ? { model: PROVIDER_MODEL } : {}),
+    endpointFormat: PROVIDER_ENDPOINT_FORMAT,
   };
+  const settings = existsSync(settingsPath)
+    ? {
+        ...existing,
+        version: existing.version ?? 1,
+        provider: { ...(existing.provider ?? {}), apiKey: KEY, ...(PROVIDER_BASE ? { baseUrl: PROVIDER_BASE } : {}) },
+        agents: { ...(existing.agents ?? {}), juscite: { ...(existing.agents?.juscite ?? {}), ...quad, approvalPolicy: 'on-request' } },
+      }
+    : {
+        version: 1,
+        ...(PROVIDER_BASE ? { provider: { apiKey: KEY, baseUrl: PROVIDER_BASE } } : {}),
+        agents: { juscite: { ...quad, approvalPolicy: 'on-request' } },
+      };
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 }
 

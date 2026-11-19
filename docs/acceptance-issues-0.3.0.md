@@ -51,7 +51,7 @@
 - **语义**：ChatGPT 账号模式（K3）登录态没有接管实际对话路由——turn 仍按设置页归属槽位（DeepSeek 槽+智谱地址+失效默认模型 gpt-5-6-sol）发请求；预期 ChatGPT 模式下对话应走 ChatGPT/Codex 订阅后端。
 - **定位线索**：B7-5 K3 代码就绪时明确「实测待业主」——本轮首次实测暴露登录↔路由断链；与 ISSUES-04 的归属/默认模型错位互相放大。
 - **影响**：ChatGPT 账号模式实际不可用（高优先级）。
-- **状态**：新报（诊断暂停，等业主批量报完统一处置）
+- **状态**：✅ 已修（2026-11-19 深水区轨道A批1，重建栈待重打后业主复验）：auth-mode=chatgpt 回合路由接管 codex app-server 执行器（delegate=codex 新执行面；内核取证=opencode 1.19.5 oauth 回合路由在外挂 npm 插件 `opencode-openai-codex-auth` 离线不可用，通道按原版 createModelClient 同构走 codex 执行器）；智谱 slug 永不上车（selectCodexModel 钳制，模型=账号 model/list 真值）；壳侧 settings.authMode/codexBinaryPath → spawn 传递打通生产可达；chatgptRouting 诚实面翻转 available:true；**真账号回合实测通过**（probe-iss05-route 19 checks ALL PASS 含 R4：登录态 local/prolite、活体目录 gpt-6.2 族 10 型、真回合 completed 零智谱 400 1211 标记）；五门禁全绿。台账保持开放（待重打装机复验后关账）
 
 ## ISSUES-06 对话框模型选择器：塞满过期/臆造型号，当前选中仍 glm-4.5
 

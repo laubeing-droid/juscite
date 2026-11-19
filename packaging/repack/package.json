@@ -1,6 +1,6 @@
 {
   "name": "juscite-repack",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "author": "laubeing-droid",
   "description": "electron-builder repack workspace - NSIS packaging only (playbook 4.4)"
