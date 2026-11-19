@@ -1031,3 +1031,10 @@
 - docs/design.md 526 行落盘：YAML frontmatter（name: Juscite + colors 62 键描述性命名深浅成对 + typography 12 层级含法律公文字阶）+ 九节（氛围/色彩四组/排版/组件/布局实测尺寸/Stitch 提示词/**§7 Plugin Slot Architecture=DSH 兼容五族 slot 大概 UI**：会话头动作/工具卡/侧栏页/composer 活动区/审批详情，ASCII 布局图+slot 清单表+ds-* 令牌策略+与 DSH slots 十行映射）。YAML 闭合终审过。
 - 提取挖出 6 处设计体系不一致（字号地板令牌失效/双 body/强调色双正本/功能色三族绿/审批卡裸值蓝/圆角无硬阶梯）——已补进 issue #4 评论作 L2 前置收敛项（约半天，收敛后 design.md 刷 v2）。
 - issue laubeing-droid/juscite#4：design.md 交付+技能流水线+排期建议（=issue #1 L2 的设计前置件，时序 ②keychain 桥→L2 slots→L1 shim 可并行）。
+
+## 2026-11-19 [项目] 三路深挖收口：主仓文档穷举 45 项 + 生态三仓复用判定——issue #5/#6/#7/#8 开立
+- **主仓文档深挖**（triage-main-docs.md）：45 项候选四档（A 可立项 12/B 并入 9/C 待业主 13/D 留档 11），覆盖 docs/ 27 份+audit/bug-hunt/archaeology+README+.tmp-bughunt 报告，对照 #1~#4 去重。转正：#6（CVE 15 条 1 critical+随包声明合批）、#7（27 行落点违规=总纲 1 系统性欠账，线 C 249 项账不覆盖此面）。#5=登记册（A 档 12 项业主点名转正/C 档 13 项逐项表态/D 档 11 留档）。
+- **生态三仓**（triage-dsh-engine.md+triage-zcode.md）：①juscite-engine=DSH fcc0ad46 纯叠加 fork（主干零改动，packages/juscite 15 包 +19054 行，冲突面仅 3 文件，26 段补丁链事实源在 juscite-dsh/docs/patches/）；②juscite-dsh=冻结实验仓（根因「DSH 运行时拥有产品」架构错配，P1-*-API.md 契约词典+40 探针完好）；③juscite-zcode=冻结资产库三件硬货（期限计算引擎 497 行补 M09 具名缺口/费用利息 617 行 BigInt+481 号令/法条效力 371 行补 M08）。
+- **业主三预防结论**：破坏性更新=SOP 定稿（钉 tag+压缩单补丁+40 探针，实测追新冲突面仅 3 文件）；TUI 化=机制可行（半天试验）但不建议产品级投入（FREEZE 教训反向成立）；神似化坑=unpdf 许可登记 5 分钟+26 段全链重放只验过 16 段。
+- **双向兼容 v2**：正向=词典已在（P1-*-API.md，L1 天级 demo）；反向=**既成事实**（cases 包四件套样板 2~3 天/模块）。
+- issue：#5 总账登记册/#6 CVE 清账/#7 落点违规/#8 战略 v2（含 8 条建议动作待业主圈定）+#1 阵地评论。深挖报告三份落 .tmp-dsh-study/。
