@@ -21,24 +21,87 @@
  * conflict_checks。删除保护反向回接见 clients-book.ts 头注。
  *
  * 聚合域（detail，port-plan M01 验收草案「11 域聚合」）：本库 5 域具名返回；
- * tasks/schedule 域经宿主装配注入回调（tasks-board/schedule-board 现无
- * caseId 维度，未注入 = 空 + pending 标注）；evidence/aiArtifacts/redaction
+ * tasks 域经宿主装配 tasksByCase 回调注入（批6 M10 caseId 维度落地后接线，
+ * juscite.tasks.board store.listByCase）；schedule 域仍无 caseId 维度（未注
+ * 入 = 空 + pending 标注）；evidence/aiArtifacts/redaction
  * 三域属未搬模块（M04/M05/M06 的案例域），固定 [] 并在响应 pendingModules
  * 具名——不冒充已聚合（诚实形态）。
  *
- * 本批不做（具名顺延）：内核依赖通道 cases:autoFill/analyzeImportFolder/
- * recognizeContract（需 M12 桥接评估）与目录导入四通道 importFromFolder/
- * createFromFolder/scanImportFolder/defaultFolder（H 组文件工作区迁移未施工）
- * ——落 B4 后续批次。
+ * B4 后续（2026-11-19 本批落位 7 通道，port-plan §9.3 B4 后续行消账；
+ * 台账编号 = port-plan §3.2 M01 #11-#17）：
+ *
+ * 目录导入 4 通道（local，原版 electron/docparse/importCase.ts 语义对齐）：
+ *   #13 defaultFolder   GET  /import/default-folder —— 原版返回
+ *       <documents>/Juscite案件（app.getPath 壳原语，➖ 不属 runtime），
+ *       runtime 语义 = 模块案件文件区根 caseRoot（§5.1.3）。
+ *   #14 scanImportFolder POST /import/scan —— 只读扫描：PARSEABLE_EXTS 六类
+ *       （pdf/doc/docx/xls/xlsx/txt）、20MB/文件、100 文件上限、深度 2、
+ *       点文件跳过、重名 _N 展开、不可读目录具名 warning——原版同款口径。
+ *   #11 importFromFolder POST /import —— 目录→新案（title=目录名、
+ *       stage='导入'）+ 材料复制进案件文件区 evidence/（原版 move=false 同款
+ *       复制语义）；空目录 → validation_error(400)（原版 importCaseFromFolder
+ *       同款抛错）。
+ *   #16 createFromFolder POST /import/create —— 目录→新案（title=目录名、
+ *       owner 可选）+ 扫描 skipDirs=四子目录（重进工作区目录不回吞脚手架）+
+ *       空目录 → import:null 不抛（原版 importFolderMaterials 空返 void 0 同款
+ *       ——与 #11 的空目录行为差异系原版两通道既有差异，照搬不抹平）；落盘
+ *       目录固定为模块文件区（原版 resolveNewCaseDir 的 picked 自定义目录属壳
+ *       工作区面，随 H 组）。两通道材料导入 = 复制进文件区 + 台账返回，解析
+ *       执行面（pdf/docx/xls 抽文）属 M05/M04 文档解析域，import.files
+ *       parseStatus 一律 'deferred' 具名不冒充；M05 evidence 表登记不越界
+ *       （§5.4.2 模块不 import 模块，登记接线随 M05 装配回调，行内 pending）。
+ *   路径闸：resolveImportSource（trim/绝对路径/非盘符根/存在且目录）+
+ *   assertSafeCaseId 照旧。
+ *
+ * 内核 3 通道（kernel，本批 = 数据面 + 路由壳；执行面具名 501 fail-closed
+ * not_implemented，不冒充已接桥）：
+ *   #12 autoFill            POST /cases/:id/autofill
+ *   #15 analyzeImportFolder POST /import/analyze
+ *   #17 recognizeContract   POST /recognize-contract（文件框 dialog 属壳侧
+ *       host.file-dialog，runtime 走 from-path 语义）
+ *   数据面：case_ai_requests 请求台账表（kind/case_id/target_path）+
+ *   状态机 pending → bridge_missing（well-formed 请求先持久化再具名失败，
+ *   GET /ai-requests 通道可列出 + 台账可查）。执行面具名顺延：原版执行链 =
+ *   createCaseRedactionSession 脱敏会话 + extractCaseInfo 内核抽取 + M19/隐私
+ *   双审计——脱敏会话属 B5 M07（未脱敏材料不进任何出域通道是工作区安全边界，
+ *   非「仅桥未定」），离线闸校验属执行面首步。
+ *
+ *   **批6 M12 桥接评估（2026-11-19，评估已决：不桥接，具名顺延）**——评估
+ *   对象 = 原版内核 `ai-continuations` 面（AiContinuationStore，pristine
+ *   main.js:158xxx/ipc.js:162540 附近的磁盘快照库 <userData>/ai-continuations）
+ *   与本模块内核 3 通道的桥接。结论与依据：
+ *   ① 原版 3 通道执行链（ipc.js cases:autoFill/analyzeImportFolder/
+ *      recognizeContract → extractCaseInfo）= 一次性内核抽取
+ *      `client.chat(null, …)`，全程不经过 AiContinuationStore——原版本就无
+ *      此桥；ai-continuations 只服务 agent:chat/agent:chat:recover 的**会话
+ *      形**AI 轮次恢复（chat_message/doc_ai_turn 镜像 + resume 快照）。
+ *      「桥接」不是移植而是新架构，无正本可对账。
+ *   ② 本仓 M4/M11 已裁定：会话语义唯一落点 = 内核 threads/turns/items
+ *      （chats.bridge 拒绝面 + 零 chat_message 新表机检）；runtime 侧再落
+ *      ai-continuations 磁盘库 = 会话态第二事实源，R3 双写红线，具名拒绝。
+ *   ③ 3 通道执行面真前置 = 脱敏会话回接（M06 句柄制形态 ↔ createCaseRedactionSession
+ *      跨模块回接未排批）+ 内核一次性抽取面（OpencodeClient 面向 turn 管线，
+ *      sessionless 一次性 chat 属内核接线域 B6）+ 离线闸 + M19/隐私双审计 +
+ *      applyCaseAutoFill 回写——五项跨模块链，非低风险，不在残余批半径内。
+ *   → 处置：执行面维持 501 not_implemented fail-closed（不半截冒充）；
+ *   'running'/'done'/'error' 状态机延伸与 result 列保持已落位未启用；批次
+ *   未排，随业主圈定（工具域 B6 / 内核配置域同圈）。
+ *
+ * 审计联动（原版 case.create/case.importFolder 审计迁移语义）：目录导入两通道
+ * 经宿主装配注入 auditAppend 回调落 M19 哈希链（同 airplane-gate 形态；注入
+ * 缺省 = 不落链，装配段保证注入）。
  *
  * 契约四件套：name / Config / inject / apply。无行为变体 → 无 Config。
  * 路由 I-1 前缀 /v1/juscite.cases.registry/；GET /cases/search 注册在
  * GET /cases/:id 之前（first-match-wins 字面量优先，probe-host-route-table
- * 遮蔽对扫描同款纪律）。
+ * 遮蔽对扫描同款纪律）；B4 后续 8 条追加在本模块既有 20 条之后（I-1 追加，
+ * 路由形状 import/*、recognize-contract、ai-requests 与 /cases/:id 单参段
+ * 字面量不同位，无遮蔽对）。
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, mkdirSync, readdirSync, rmSync, existsSync, statSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
+import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
@@ -48,6 +111,18 @@ import type { Router } from '../server/router.js';
 export const CASES_MODULE_NAME = 'juscite.cases.registry';
 
 const CASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+// ---- B4 后续：目录导入 4 通道常量（原版 docparse/importCase.ts 口径） ----
+
+/** 案件文件区四子目录（ensureCaseDir 与 createFromFolder 扫描 skipDirs 共用）。 */
+const CASE_DIR_SUBDIRS = ['documents', 'evidence', 'notes', 'outputs'] as const;
+
+/** 原版 PARSEABLE_EXTS：可解析文档扩展名白名单。 */
+const PARSEABLE_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'] as const;
+
+/** 原版 MAX_FILES / MAX_FILE_BYTES：扫描上限（超出具名 warning 不抛）。 */
+const IMPORT_MAX_FILES = 100;
+const IMPORT_MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export interface CaseRow {
   id: string;
@@ -98,6 +173,32 @@ export interface ConflictCheckRow {
   status: 'open' | 'resolved';
   createdAt: number;
   resolvedAt: number | null;
+}
+
+/** 目录导入单文件回执：parseStatus 恒 'deferred'（解析执行面属 M05/M04 文档
+ * 解析域，本模块具名不冒充——见头注）。 */
+export interface ImportedFileRow {
+  name: string;
+  kind: string;
+  bytes: number;
+  parseStatus: 'deferred';
+}
+
+/** 内核 3 通道请求台账行（数据面）：执行面接线前 status 只会出现
+ * 'pending' → 'bridge_missing'；'running'/'done'/'error' 三态与 result 列为
+ * 批6a M12 接桥后的状态机延伸（列与转移已落位，执行面未接 = 永不出现）。 */
+export type AiRequestKind = 'autoFill' | 'analyzeImportFolder' | 'recognizeContract';
+
+export interface AiRequestRow {
+  id: string;
+  kind: AiRequestKind;
+  caseId: string | null;
+  targetPath: string | null;
+  status: 'pending' | 'bridge_missing' | 'running' | 'done' | 'error';
+  errorCode: string | null;
+  result: unknown;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface CaseDetail {
@@ -193,6 +294,17 @@ export class CasesRegistryStore {
         status TEXT NOT NULL DEFAULT 'open',
         created_at INTEGER NOT NULL,
         resolved_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS case_ai_requests (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        case_id TEXT,
+        target_path TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        error_code TEXT,
+        result TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
       );
     `);
     this.caseRoot = caseRoot ?? null;
@@ -426,6 +538,117 @@ export class CasesRegistryStore {
     return rows.map(rowToConflict);
   }
 
+  // ---- B4 后续·目录导入 4 通道（#11/#13/#14/#16；原版 importCase.ts 语义） ----
+
+  /** #14 scanImportFolder：只读扫描，不落库不动源目录。 */
+  scanFolder(folderPath: unknown): { ok: true; folderPath: string; count: number; names: string[]; warnings: string[] } {
+    const sourceDir = resolveImportSource(folderPath);
+    const warnings: string[] = [];
+    const files = scanImportFolder(sourceDir, warnings);
+    return { ok: true, folderPath: sourceDir, count: files.length, names: files.map((f) => f.name), warnings };
+  }
+
+  /** #11 importFromFolder（原版 importCaseFromFolder）：目录→新案（stage
+   * '导入'）+ 材料复制进案件文件区 evidence/；空目录 → 400（原版同款抛错）。 */
+  importFromFolder(folderPath: unknown, auditAppend?: CasesAuditAppend): { caseId: string; case: CaseRow; files: ImportedFileRow[]; warnings: string[] } {
+    const sourceDir = resolveImportSource(folderPath);
+    const warnings: string[] = [];
+    const scanned = scanImportFolder(sourceDir, warnings);
+    if (scanned.length === 0) {
+      throw new RuntimeApiError('validation_error', '文件夹中未找到可解析的文档（支持 pdf/doc/docx/xls/xlsx/txt）', 400);
+    }
+    const title = basename(sourceDir) || '导入案件';
+    const created = this.create({ title, stage: '导入' });
+    const imported = this.importMaterials(created.id, scanned, warnings);
+    auditAppend?.({ kind: 'case.importFolder', subject: created.id, payload: { title, sourceDir, files: imported.files.length } });
+    return { caseId: created.id, case: created, files: imported.files, warnings: imported.warnings };
+  }
+
+  /** #16 createFromFolder（原版同名通道）：title=目录名、owner 可选；扫描
+   * skipDirs=四子目录（重进工作区目录不回吞脚手架）；空目录 → import:null
+   * 不抛（原版 importFolderMaterials 空返 void 0 同款，与 #11 的差异照搬）。 */
+  createFromFolder(folderPath: unknown, opts: { owner?: string } = {}, auditAppend?: CasesAuditAppend): { ok: true; case: CaseRow; import: { files: ImportedFileRow[]; warnings: string[] } | null } {
+    const sourceDir = resolveImportSource(folderPath);
+    const warnings: string[] = [];
+    const scanned = scanImportFolder(sourceDir, warnings, { skipDirs: CASE_DIR_SUBDIRS });
+    const title = basename(sourceDir) || '导入案件';
+    const created = this.create({
+      title,
+      ...(typeof opts.owner === 'string' && opts.owner.trim() ? { owner: opts.owner.trim() } : {}),
+    });
+    const imported = scanned.length > 0 ? this.importMaterials(created.id, scanned, warnings) : null;
+    auditAppend?.({
+      kind: 'case.create',
+      subject: created.id,
+      payload: { title, sourceDir, files: imported?.files.length ?? 0, via: 'createFromFolder' },
+    });
+    return { ok: true, case: created, import: imported };
+  }
+
+  /** 材料落位：复制（原版 move=false 同款）进案件文件区 evidence/，重名对
+   * 既有目录条目 _N 展开；parseStatus 恒 'deferred'（解析执行面属 M05/M04，
+   * 头注具名）。 */
+  private importMaterials(caseId: string, scanned: ScannedFile[], warnings: string[]): { files: ImportedFileRow[]; warnings: string[] } {
+    const caseDir = this.caseDir(caseId);
+    if (!caseDir) throw new RuntimeApiError('internal_error', '案件文件区未配置（caseRoot 缺省）', 500);
+    const destDir = join(caseDir, 'evidence');
+    mkdirSync(destDir, { recursive: true });
+    const used = new Set<string>(existsSync(destDir) ? readdirSync(destDir) : []);
+    const files: ImportedFileRow[] = [];
+    for (const f of scanned) {
+      let name = f.name;
+      for (let n = 2; used.has(name); n++) name = f.name.replace(/(\.[^.]+)?$/, `_${n}$1`);
+      used.add(name);
+      const dest = join(destDir, name);
+      copyFileSync(f.src, dest);
+      files.push({ name, kind: importKindFor(name), bytes: statSync(dest).size, parseStatus: 'deferred' });
+    }
+    return { files, warnings };
+  }
+
+  // ---- B4 后续·内核 3 通道数据面（#12/#15/#17；执行面具名 501，见头注） ----
+
+  /** 请求持久化：well-formed 请求先落 case_ai_requests（status='pending'）。 */
+  createAiRequest(kind: AiRequestKind, input: { caseId?: string; targetPath?: string } = {}): AiRequestRow {
+    const now = Date.now();
+    const id = `aireq_${randomUUID()}`;
+    this.db
+      .prepare('INSERT INTO case_ai_requests (id, kind, case_id, target_path, status, error_code, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)')
+      .run(id, kind, input.caseId ?? null, input.targetPath ?? null, 'pending', now, now);
+    return this.getAiRequest(id)!;
+  }
+
+  /** 状态机：pending → bridge_missing（执行面未接线的具名终态；error_code
+   * 机器可读）。批6a M12 接桥后延伸 running → done|error 并写 result 列。 */
+  markAiRequestBridgeMissing(id: string): AiRequestRow {
+    this.db
+      .prepare("UPDATE case_ai_requests SET status = 'bridge_missing', error_code = 'ai_bridge_not_wired', updated_at = ? WHERE id = ?")
+      .run(Date.now(), id);
+    return this.getAiRequest(id)!;
+  }
+
+  getAiRequest(id: string): AiRequestRow | undefined {
+    const r = this.db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(id) as AiRequestDbRow | undefined;
+    return r ? rowToAiRequest(r) : undefined;
+  }
+
+  listAiRequests(opts: { kind?: string; caseId?: string; limit?: number } = {}): AiRequestRow[] {
+    const limit = clampLimit(opts.limit, 200);
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (opts.kind) {
+      where.push('kind = ?');
+      params.push(opts.kind);
+    }
+    if (opts.caseId) {
+      where.push('case_id = ?');
+      params.push(opts.caseId);
+    }
+    const sql = `SELECT * FROM case_ai_requests ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id LIMIT ?`;
+    const rows = this.db.prepare(sql).all(...params, limit) as AiRequestDbRow[];
+    return rows.map(rowToAiRequest);
+  }
+
   // ---- detail 聚合（M01 cases:detail） ----
 
   detail(id: string, hooks: { clientNames?: () => string[]; clientOfCase?: (caseId: string) => unknown; tasksByCase?: (caseId: string) => unknown[]; scheduleByCase?: (caseId: string) => unknown[] }): CaseDetail {
@@ -443,7 +666,7 @@ export class CasesRegistryStore {
       evidence: [],
       aiArtifacts: [],
       redactionSources: [],
-      pendingModules: ['juscite.documents(M04)', 'juscite.evidence(M05)', 'tasks/schedule caseId 维度', 'ai_artifacts', 'redaction_source'],
+      pendingModules: ['juscite.documents(M04)', 'juscite.evidence(M05)', 'schedule caseId 维度', 'ai_artifacts', 'redaction_source'],
     };
   }
 
@@ -457,7 +680,7 @@ export class CasesRegistryStore {
   private ensureCaseDir(id: string): void {
     const dir = this.caseDir(id);
     if (!dir) return;
-    for (const sub of ['documents', 'evidence', 'notes', 'outputs']) {
+    for (const sub of CASE_DIR_SUBDIRS) {
       mkdirSync(join(dir, sub), { recursive: true });
     }
   }
@@ -499,6 +722,142 @@ interface ConflictDbRow {
   status: string;
   created_at: number;
   resolved_at: number | null;
+}
+
+interface AiRequestDbRow {
+  id: string;
+  kind: string;
+  case_id: string | null;
+  target_path: string | null;
+  status: string;
+  error_code: string | null;
+  result: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/** 目录扫描单条：src = 源绝对路径，name = 去重后的导入名（原版同款结构）。 */
+interface ScannedFile {
+  src: string;
+  name: string;
+}
+
+function rowToAiRequest(r: AiRequestDbRow): AiRequestRow {
+  return {
+    id: r.id,
+    kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || r.kind === 'recognizeContract' ? r.kind : 'autoFill') as AiRequestKind,
+    caseId: r.case_id,
+    targetPath: r.target_path,
+    status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || r.status === 'error' ? r.status : 'pending',
+    errorCode: r.error_code,
+    result: r.result ? JSON.parse(r.result) : null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+/** 原版 importKindFor：扩展名 → 证据 kind。 */
+function importKindFor(name: string): string {
+  const ext = (name.split('.').pop() ?? '').toLowerCase();
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'doc' || ext === 'docx') return 'doc';
+  if (ext === 'xls' || ext === 'xlsx') return 'xls';
+  return 'plain';
+}
+
+/** 原版 resolveImportSource 语义对齐：trim → 必须绝对路径 → 非盘符根 →
+ * 存在且为目录；违者 validation_error(400)。 */
+function resolveImportSource(raw: unknown): string {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) throw new RuntimeApiError('validation_error', '缺少文件夹路径（folderPath 必填）', 400);
+  if (!isAbsolute(value)) throw new RuntimeApiError('validation_error', '材料来源必须是绝对路径', 400);
+  const resolved = resolve(value);
+  if (resolved === parsePath(resolved).root) throw new RuntimeApiError('validation_error', '材料来源不能选择盘符根目录', 400);
+  let isDir = false;
+  try {
+    isDir = statSync(resolved).isDirectory();
+  } catch {
+    isDir = false;
+  }
+  if (!isDir) throw new RuntimeApiError('validation_error', `材料来源文件夹不存在: ${resolved}`, 400);
+  return resolved;
+}
+
+/** 原版 resolveContractSource 语义对齐（#17 from-path 闸）：绝对路径、存在
+ * 且为文件、扩展名白名单、≤20MB。 */
+function resolveContractSource(raw: unknown): string {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) throw new RuntimeApiError('validation_error', '未选择委托合同（filePath 必填；文件框原语属壳侧 host.file-dialog）', 400);
+  if (!isAbsolute(value)) throw new RuntimeApiError('validation_error', '委托合同路径必须是绝对路径', 400);
+  const resolved = resolve(value);
+  let size = -1;
+  let isFile = false;
+  try {
+    const st = statSync(resolved);
+    isFile = st.isFile();
+    size = st.size;
+  } catch {
+    isFile = false;
+  }
+  if (!isFile) throw new RuntimeApiError('validation_error', '委托合同文件不存在', 400);
+  const ext = (resolved.split('.').pop() ?? '').toLowerCase();
+  if (!(PARSEABLE_EXTS as readonly string[]).includes(ext)) {
+    throw new RuntimeApiError('validation_error', '暂不支持该合同格式，请选择 PDF、Word、Excel 或 TXT 文件', 400);
+  }
+  if (size > IMPORT_MAX_FILE_BYTES) throw new RuntimeApiError('validation_error', '委托合同不能超过 20MB', 400);
+  return resolved;
+}
+
+/** 原版 scanImportFolder 字节级同款：深度 2（根 + 一层子目录）、点文件跳过、
+ * skipDirs 按名跳目录、扩展名白名单、20MB 上限（具名 warning）、100 文件上限
+ * （截断具名 warning）、重名 _N 展开。 */
+function scanImportFolder(root: string, warnings: string[], opts: { skipDirs?: readonly string[] } = {}): ScannedFile[] {
+  const skip = new Set(opts.skipDirs ?? []);
+  const used = new Set<string>();
+  let truncated = false;
+  const walk = (dir: string, depth: number): ScannedFile[] => {
+    const out: ScannedFile[] = [];
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      warnings.push(`目录无法读取，已跳过: ${basename(dir)}`);
+      return out;
+    }
+    for (const ent of entries) {
+      if (used.size >= IMPORT_MAX_FILES) {
+        truncated = true;
+        break;
+      }
+      if (ent.name.startsWith('.')) continue;
+      if (ent.isDirectory() && skip.has(ent.name)) continue;
+      const fp = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (depth < 2) out.push(...walk(fp, depth + 1));
+        continue;
+      }
+      const ext = (ent.name.split('.').pop() ?? '').toLowerCase();
+      if (!(PARSEABLE_EXTS as readonly string[]).includes(ext)) continue;
+      let size = 0;
+      try {
+        size = statSync(fp).size;
+      } catch {
+        continue;
+      }
+      if (size > IMPORT_MAX_FILE_BYTES) {
+        warnings.push(`「${ent.name}」超过 20MB，已跳过`);
+        continue;
+      }
+      let name = ent.name;
+      for (let n = 2; used.has(name); n++) name = ent.name.replace(/(\.[^.]+)?$/, `_${n}$1`);
+      used.add(name);
+      out.push({ src: fp, name });
+    }
+    return out;
+  };
+  const all = walk(root, 1);
+  if (truncated) warnings.push(`文件数超过 ${IMPORT_MAX_FILES} 个，仅导入前 ${IMPORT_MAX_FILES} 个`);
+  return all;
 }
 
 function clampLimit(raw: unknown, dflt: number): number {
@@ -556,6 +915,9 @@ function rowToConflict(r: ConflictDbRow): ConflictCheckRow {
 // 模块四件套（Cordis 形状：name / Config / inject / apply）
 // ---------------------------------------------------------------------------
 
+/** 审计链注入回调形状（同 airplane-gate；落 M19 juscite.audit.ledger）。 */
+export type CasesAuditAppend = (input: { kind: string; subject?: string; payload?: unknown }) => unknown;
+
 /** 宿主装配注入的跨模块软引用回调（全部可选；缺省 = 该域 fail-closed 空）。 */
 export interface CasesHooks {
   /** 客户名册源（juscite.clients.book store.list）——conflict check 用。 */
@@ -566,6 +928,9 @@ export interface CasesHooks {
   tasksByCase?: (caseId: string) => unknown[];
   /** 案件关联日程（cases:detail schedule 域）。 */
   scheduleByCase?: (caseId: string) => unknown[];
+  /** 审计链（M19；B4 后续目录导入两通道 case.importFolder/case.create 用；
+   * 缺省 = 不落链，装配段保证注入）。 */
+  auditAppend?: CasesAuditAppend;
 }
 
 export interface CasesRegistryModuleHandle {
@@ -902,6 +1267,122 @@ export function createCasesRegistryModule(deps: { dbPath: string; caseRoot?: str
           const row = store.resolveConflict(String(match.params.id), typeof b.outcome === 'string' ? (b.outcome as 'dismissed' | 'confirmed') : 'confirmed');
           if (!row) throw new RuntimeApiError('not_found', `conflict check not found: ${match.params.id}`, 404);
           return row;
+        },
+      });
+
+      // ---- B4 后续 8 条（I-1 追加；台账编号 = port-plan §3.2 M01 #11-#17） ----
+
+      // POST /import/scan —— #14 cases:scanImportFolder（只读扫描，零落库）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/import/scan',
+        handler: (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          return store.scanFolder(b?.folderPath);
+        },
+      });
+      // GET /import/default-folder —— #13 cases:defaultFolder（runtime 语义 =
+      // 模块案件文件区根；壳侧 app.getPath 原语不属 runtime，见头注）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.cases.registry/import/default-folder',
+        handler: () => ({ base: store.caseRoot }),
+      });
+      // POST /import —— #11 cases:importFromFolder（目录→新案 + 材料复制）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/import',
+        handler: (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          return store.importFromFolder(b?.folderPath, hooks.auditAppend);
+        },
+      });
+      // POST /import/create —— #16 cases:createFromFolder（目录→新案，owner
+      // 可选，skipDirs=四子目录，空目录 import:null）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/import/create',
+        handler: (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          return store.createFromFolder(b?.folderPath, { owner: typeof b?.owner === 'string' ? b.owner : undefined }, hooks.auditAppend);
+        },
+      });
+      // POST /cases/:id/autofill —— #12 cases:autoFill。数据面：case 校验 →
+      // 请求落 case_ai_requests → 状态机 pending→bridge_missing → 具名 501
+      // not_implemented（执行面 = B5 M07 脱敏会话 + 批6a M12 内核抽取桥，
+      // 见头注；不冒充已接桥）。
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/cases/:id/autofill',
+        handler: (_req, match) => {
+          const caseId = assertSafeCaseId(match.params.id);
+          if (!store.get(caseId)) throw new RuntimeApiError('not_found', `case not found: ${caseId}`, 404);
+          const request = store.markAiRequestBridgeMissing(store.createAiRequest('autoFill', { caseId }).id);
+          throw new RuntimeApiError(
+            'not_implemented',
+            `autoFill 执行面未接线（请求已落台账 ${request.id}，status=${request.status}）：批6 M12 评估已决不桥接 ai-continuations（见本文件头注），执行面待业主圈定批次`,
+            501,
+            { requestId: request.id, status: request.status, errorCode: request.errorCode },
+          );
+        },
+      });
+      // POST /import/analyze —— #15 cases:analyzeImportFolder（同上数据面形态）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/import/analyze',
+        handler: (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          const sourceDir = resolveImportSource(b?.folderPath);
+          const request = store.markAiRequestBridgeMissing(store.createAiRequest('analyzeImportFolder', { targetPath: sourceDir }).id);
+          throw new RuntimeApiError(
+            'not_implemented',
+            `analyzeImportFolder 执行面未接线（请求已落台账 ${request.id}，status=${request.status}）：批6 M12 评估已决不桥接 ai-continuations（见本文件头注），执行面待业主圈定批次`,
+            501,
+            { requestId: request.id, status: request.status, errorCode: request.errorCode },
+          );
+        },
+      });
+      // POST /recognize-contract —— #17 cases:recognizeContract（from-path 语义；
+      // 文件框 dialog 属壳侧 host.file-dialog，见头注）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/recognize-contract',
+        handler: (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          const filePath = resolveContractSource(b?.filePath);
+          const request = store.markAiRequestBridgeMissing(store.createAiRequest('recognizeContract', { targetPath: filePath }).id);
+          throw new RuntimeApiError(
+            'not_implemented',
+            `recognizeContract 执行面未接线（请求已落台账 ${request.id}，status=${request.status}）：批6 M12 评估已决不桥接 ai-continuations（见本文件头注），执行面待业主圈定批次`,
+            501,
+            { requestId: request.id, status: request.status, errorCode: request.errorCode },
+          );
+        },
+      });
+      // GET /ai-requests —— 内核通道数据面台账（kind 过滤可选）+ 通道可列出
+      // （kinds 元数据：通道 → 路由 → 桥接态）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.cases.registry/ai-requests',
+        handler: (_req, match) => {
+          const kind = match.query.get('kind') ?? undefined;
+          if (kind && !['autoFill', 'analyzeImportFolder', 'recognizeContract'].includes(kind)) {
+            throw new RuntimeApiError('validation_error', "ai-requests kind filter must be 'autoFill' | 'analyzeImportFolder' | 'recognizeContract'", 400);
+          }
+          const requests = store.listAiRequests({
+            ...(kind ? { kind } : {}),
+            ...(match.query.get('limit') !== null ? { limit: Number(match.query.get('limit')) } : {}),
+          });
+          return {
+            kinds: [
+              { kind: 'autoFill', channel: '#12 cases:autoFill', route: 'POST /cases/:id/autofill', bridgeWired: false },
+              { kind: 'analyzeImportFolder', channel: '#15 cases:analyzeImportFolder', route: 'POST /import/analyze', bridgeWired: false },
+              { kind: 'recognizeContract', channel: '#17 cases:recognizeContract', route: 'POST /recognize-contract', bridgeWired: false },
+            ],
+            bridgePending: '执行面 = B5 M07 脱敏会话 + 批6 M12 评估已决不桥接 ai-continuations（头注），待业主圈定批次',
+            requests,
+            count: requests.length,
+          };
         },
       });
     },
