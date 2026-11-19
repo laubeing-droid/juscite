@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-documents — C3 剩余·乙批 M04 文书与证据目录（juscite.documents.shelf）
- * 落地门。设计依据 = docs/port-plan-modular-20261117.md §5.3 M04 + §5.7（lccc 借
+ * 落地门。设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M04 + §5.7（lccc 借
  * 口径不复制数据面；docs:export / evidenceCatalog:export 具名不落——壳侧 ✅ 不双写 R3）。
  *
  * 断言：

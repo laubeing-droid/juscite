@@ -603,7 +603,7 @@ const pageFamily = {
   243: '页面族：作曲区用量条（懒 chunk）+SettingsView totals——视觉 V2（装机 CDP 实测 69 tokens·cache 100%）',
   220: '页面族：审批卡（V3）/追问表单（V4）/技能注入（V5）消费面',
 };
-const visualPtr = 'docs/VERIFICATION.md §8-§13（装机八项 8/8 + dev 壳 R1a① 两件收口，多轮对账）+ probes/vis030-8check.mjs + probes/screenshots/vision030-2026-11-17T*/ 与 vision030-2026-11-18T*/ 各轮 evidence.json';
+const visualPtr = 'docs/internal/VERIFICATION.md §8-§13（装机八项 8/8 + dev 壳 R1a① 两件收口，多轮对账）+ probes/vis030-8check.mjs + probes/screenshots/vision030-2026-11-17T*/ 与 vision030-2026-11-18T*/ 各轮 evidence.json';
 
 const rep = [];
 rep.push('# R1b · 契约对表 262 行全覆盖机检报告');

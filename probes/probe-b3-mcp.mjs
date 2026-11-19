@@ -17,12 +17,12 @@
  *      available / configuredServers=1 / connectedServers=1 / toolCount 按
  *      mcp 形 id 计数 / lastError；逐工具 name/source/policy；warm-up 前
  *      诚实 unavailable（懒启动不烧内核）。
- *   E. ④ compress_context 翻译方案钉档守卫：docs/improvement-log.md 载有
+ *   E. ④ compress_context 翻译方案钉档守卫：docs/internal/improvement-log.md 载有
  *      「B3 方案先行」条目（kernel 自管上下文下 压缩=session.summarize+
  *      compactThread 账本链，输出 snake_case 保形；rewriteItems 显式弃置）。
  *
  * ④ compress_context 语义翻译方案（要点随探针固化；全量七条见
- * docs/improvement-log.md「B3 方案先行」条，B3-4 按此落地）：
+ * docs/internal/improvement-log.md「B3 方案先行」条，B3-4 按此落地）：
  *   1) 载体=juscite MCP local server 工具（名已入具名放行清单），执行器走
  *      runtime HTTP 面调内部压缩链；
  *   2) keep_recent(默认4,clamp1..20)+mode(normal/aggressive/force) 保形，
@@ -247,7 +247,7 @@ setInterval(() => {}, 30000);
 // E. ④ compress_context translation plan pinned in the ledger
 // ===========================================================================
 {
-  const log = readFileSync(join(REPO_ROOT, 'docs', 'improvement-log.md'), 'utf8');
+  const log = readFileSync(join(REPO_ROOT, 'docs', 'internal', 'improvement-log.md'), 'utf8');
   check('E1', 'improvement-log 载有 B3 方案先行条目（session.summarize 主折叠 + compactThread 账本链 + rewriteItems 显式弃置）',
     log.includes('B3 方案先行') && log.includes('compress_context') && log.includes('session.summarize')
     && log.includes('compactThread') && log.includes('rewriteItems') && log.includes('mode_used'),

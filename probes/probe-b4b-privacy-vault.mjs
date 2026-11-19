@@ -2,7 +2,7 @@
 /**
  * probe-b4b-privacy-vault — B5 批4b M07 规则/密文投递 12 通道落地门
  * （juscite.privacy.vault 第二段：#79-84 preflight/pending + #87-92 rule CRUD/导出导入）。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M07 + §9.3 B5 行 +
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M07 + §9.3 B5 行 +
  * privacy-vault 头注（密文域红线：host.keychain 既有 capability 注册面，不新开协议）。
  *
  * 断言：

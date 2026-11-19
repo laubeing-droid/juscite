@@ -203,7 +203,7 @@ function Step-Reanchor {
   Write-Output '[NEXT] three-accounts checklist (manual, by design):'
   Write-Output '  1) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -RegenerateHashes   # rebuild integrity baseline'
   Write-Output '  2) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1                      # full re-run -> ALL CHECKS PASSED'
-  Write-Output '  3) sync docs/VERIFICATION.md (current-delivery table) + docs/HANDOFF.md artifact hashes (three accounts: verify.ps1 SS3 / VERIFICATION / HANDOFF)'
+  Write-Output '  3) sync docs/internal/VERIFICATION.md (current-delivery table) + docs/internal/HANDOFF.md artifact hashes (three accounts: verify.ps1 SS3 / VERIFICATION / HANDOFF)'
 }
 
 function Step-Manifest {

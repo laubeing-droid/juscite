@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-b4-cases-deep — B4 后续 M01 案件主档 7 通道落地门（juscite.cases.registry
- * 深水区第二站）。设计依据 = docs/port-plan-modular-20261117.md §3.2 M01 #11-#17
+ * 深水区第二站）。设计依据 = docs/internal/port-plan-modular-20261117.md §3.2 M01 #11-#17
  * + §5.3 M01 注册方式行 + §9.3 B4 后续行（台账编号引用正本）。
  *
  * 通道 → 断言（逐通道）：

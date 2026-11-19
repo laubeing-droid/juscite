@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-onboarding — C3 首批 M20 引导（juscite.onboarding.checklist）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M20 + §5.7（无自有仓覆盖，
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M20 + §5.7（无自有仓覆盖，
  * 新写）+ 契约 §1.3（清单属行为变体 → Config.steps 表达，不写死分支）。
  *
  * 断言：

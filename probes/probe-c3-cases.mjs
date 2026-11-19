@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-cases — C3 剩余·甲批 M01 案件主档 + M02 子资源（juscite.cases.registry）
- * 落地门。设计依据 = docs/port-plan-modular-20261117.md §5.3 M01/M02 + §5.7
+ * 落地门。设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M01/M02 + §5.7
  * （⚠ 无整仓适配：legal-cn-cases 是案例检索仓、非律所案件管理——假适配反例）。
  *
  * 断言：

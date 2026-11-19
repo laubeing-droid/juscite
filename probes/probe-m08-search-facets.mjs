@@ -2,7 +2,7 @@
 /**
  * probe-m08-search-facets — 批6 M08 残余 4 通道落地门（juscite.law.library
  * #94 facets / #95 search / #97 update:check / #98 update:install）。
- * 设计依据 = docs/port-plan-modular-20261117.md §9.3「M08 残余」行 + §9.4
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §9.3「M08 残余」行 + §9.4
  * ER-C4-d（批6 消解：检索/facets 面在锚点快照+限量流式既有形态上补齐；
  * update:check/install 远端更新链 = 实现面 + 探针桩测，不真实连网）。
  *

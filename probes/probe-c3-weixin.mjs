@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-weixin — C3 剩余·乙批 M15 微信助手（juscite.weixin.link）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M15（「长轮询必须搬进
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M15（「长轮询必须搬进
  * runtime」；iLink transport 缺省未注入 = login 面 503 fail-closed，外部协议
  * 默认不碰——与 jc/anonymizer 同型红线）。
  *

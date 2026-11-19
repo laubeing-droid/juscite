@@ -5,7 +5,7 @@
  * 依据：.tmp-bughunt/audit/named-caliber-1.md §B1 逐工具形状表
  *       data_compliance / fact_verification_finalize / compress_context 三行 +
  *       §B1③ 全量目标深度；.tmp-bughunt/audit/named-caliber-2.md §5-I1
- *       9 端点验收底册；docs/improvement-log.md「B3 方案先行」七条翻译方案。
+ *       9 端点验收底册；docs/internal/improvement-log.md「B3 方案先行」七条翻译方案。
  *
  * 守卫面：
  *   A. /data-compliance/* 9 端点全真实现（不变量：无 501/stub）：

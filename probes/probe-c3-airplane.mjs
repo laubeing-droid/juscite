@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-airplane — C3 剩余·甲批 M21 离线闸（juscite.airplane.gate）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M21 + §5.7（无自有仓覆盖，
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M21 + §5.7（无自有仓覆盖，
  * 新写）+ C3 首批注记「M21 具名顺延（放行门专属重探针）」的本批落地。
  *
  * 断言：

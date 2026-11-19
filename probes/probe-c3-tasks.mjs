@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-tasks — C3 首批 M10 待办（juscite.tasks.board）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M10 + §5.7（借
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M10 + §5.7（借
  * legal-harness ApplicationService run 编排模型口径——只借口径不接代码不接
  * 数据，数据对象身份=律所待办主档，非 harness run 记录）。
  *

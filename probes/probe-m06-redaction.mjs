@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-m06-redaction — B5 批4 M06 脱敏重资产 14 通道落地门
- * （docs/port-plan-modular-20261117.md §5.3 M06 验收探针行口径 +
+ * （docs/internal/port-plan-modular-20261117.md §5.3 M06 验收探针行口径 +
  * §9.3 B5 行；模块 = runtime/src/modules/redaction-anonymizer.ts）。
  *
  * 断言（验收探针行逐条对齐）：

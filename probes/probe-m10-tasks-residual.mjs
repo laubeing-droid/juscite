@@ -3,7 +3,7 @@
  * probe-m10-tasks-residual — 批6 M10 残余 4 通道落地门（juscite.tasks.board
  * #108 caseList / #110 update / #111 setDue / #112 remove）+ cases detail
  * 聚合面联动 + AGENTS.md 同步 + task.* 审计。
- * 设计依据 = docs/port-plan-modular-20261117.md §9.3「M10 残余」行 + §9.4
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §9.3「M10 残余」行 + §9.4
  * ER-C4-b（批6 消解：实现补齐）；原版 ipc.js tasks:* 语义逐条对账。
  *
  * 断言（材料 = 合成案件 + 合成待办；cases 模块真装配）：

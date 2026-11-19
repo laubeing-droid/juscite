@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-c3-clients — C3 剩余·甲批 M03 客户档案（juscite.clients.book）落地门。
- * 设计依据 = docs/port-plan-modular-20261117.md §5.3 M03 + §5.7（➖ 无适配：
+ * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M03 + §5.7（➖ 无适配：
  * 五个自有仓均无「客户」概念，R5 属「1、2 都不行 → 新写」）。
  *
  * 断言：

@@ -32,7 +32,7 @@ const ASAR_CLI = join(fileURLToPath(new URL('../../../.tools', import.meta.url))
 // 基线九项 unpack glob（construction-log §⑧：juscite/vendor/@napi-rs/@openai/
 // better-sqlite3/bindings/file-uri-to-path/jszip/pdf-parse 全外置）
 const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
-const BASELINE_ASAR_BYTES = 171_467_122; // docs/VERIFICATION.md r2 正本口径（同量级参照，非门禁）
+const BASELINE_ASAR_BYTES = 171_467_122; // docs/internal/VERIFICATION.md r2 正本口径（同量级参照，非门禁）
 
 function sh(file, args) {
   execFileSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] });
