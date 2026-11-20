@@ -66,7 +66,9 @@ export const BUILTIN_MODEL_PROVIDER_PRESETS: BuiltinModelProviderPreset[] = [
     id: 'glm',
     name: 'GLM',
     region: 'cn',
-    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    // 批4-01（issue #4 项 2）：GLM 预设端点对齐 coding 端点（runtime 侧
+    // serve-entry 同款默认；通用 paas/v4 面向对话型 API，本壳走 coding 面配置）。
+    baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
     models: ['glm-4.5', 'glm-4-plus', 'glm-4-air'],
     apiKeyPlaceholder: '...',
     endpointFormat: 'chat_completions'

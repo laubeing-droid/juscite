@@ -20,10 +20,11 @@ module.exports = {
         mono: 'var(--font-apple-mono)'
       },
       fontSize: {
-        caption: ['12px', { lineHeight: '1.35' }],
-        label: ['13px', { lineHeight: '1.4' }],
+        // 批4-01 令牌收敛（issue #4 第 0 步）：caption/label 死档退役（全库零
+        // 消费 + 14px 地板）；body 双定义收敛为 apple-typography.css 变量单正本
+        // （原 Tailwind 16px vs --type-body 17px 同名两值）。
         secondary: ['14px', { lineHeight: '1.5' }],
-        body: ['16px', { lineHeight: '1.72' }],
+        body: ['var(--type-body)', { lineHeight: 'var(--leading-body)' }],
         'title-3': ['18px', { lineHeight: '1.3' }],
         'title-2': ['22px', { lineHeight: '1.22' }],
         'title-1': ['28px', { lineHeight: '1.16' }]

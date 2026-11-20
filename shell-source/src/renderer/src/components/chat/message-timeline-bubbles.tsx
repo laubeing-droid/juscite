@@ -10,6 +10,7 @@ import { FileTypeIcon, fileTypeLabel } from '../../lib/file-type-icon'
 import { useChatStore } from '../../store/chat-store'
 import { getProvider } from '../../agent/registry'
 import { parseClawUserPromptForDisplay, type ClawUserPromptDisplay } from '@shared/app-settings'
+import { SlotOutlet } from '../../slots/SlotOutlet'
 import { stripModelProtocolContent } from '../../lib/model-protocol-content'
 import { DiffView } from '../DiffView'
 import { AssistantMarkdown } from './AssistantMarkdown'
@@ -696,8 +697,8 @@ function UserInputBubble({
       aria-live={pending ? 'assertive' : 'polite'}
       className={`scroll-mt-4 rounded-[22px] border px-4 py-4 leading-6 shadow-[0_12px_30px_rgba(86,103,136,0.04)] ${
         block.status === 'error'
-          ? 'border-red-300/80 bg-red-500/10 dark:border-red-800/60 dark:bg-red-950/35'
-          : 'border-accent/35 bg-[linear-gradient(180deg,rgba(79,124,255,0.07),rgba(79,124,255,0.11))] text-ds-ink'
+          ? 'border-[color-mix(in_srgb,var(--ds-danger)_50%,transparent)] bg-[var(--ds-danger-soft)]'
+          : 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[linear-gradient(180deg,var(--ds-approval-wash-from),var(--ds-approval-wash-to))] text-ds-ink'
       }`}
     >
       <div className="font-semibold text-accent">{t('userInputTitle')}</div>
@@ -902,8 +903,8 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
       <div
         className={`rounded-[22px] border px-4 py-4 leading-6 shadow-[0_12px_30px_rgba(86,103,136,0.04)] ${
           block.status === 'error'
-            ? 'border-red-300/80 bg-red-500/10 dark:border-red-800/60 dark:bg-red-950/35'
-            : 'border-accent/35 bg-[linear-gradient(180deg,rgba(79,124,255,0.08),rgba(79,124,255,0.12))] text-ds-ink'
+            ? 'border-[color-mix(in_srgb,var(--ds-danger)_50%,transparent)] bg-[var(--ds-danger-soft)]'
+            : 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[linear-gradient(180deg,var(--ds-approval-wash-from),var(--ds-approval-wash-to))] text-ds-ink'
         }`}
       >
         <div className="font-semibold text-accent">{t('approvalTitle')}</div>
@@ -914,13 +915,26 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
         ) : null}
         <MarkdownBlock text={block.summary} className="mt-2 text-[14px] text-ds-ink" />
         {block.errorMessage ? (
-          <MarkdownBlock text={block.errorMessage} className="mt-2 text-[12px] text-red-700 dark:text-red-300" />
+          <MarkdownBlock text={block.errorMessage} className="mt-2 text-[12px] text-ds-danger" />
         ) : null}
         {!done ? (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <>
+            {/* 批4-01（issue #4 项 1）SLOT-5 审批详情：pending 态展开区（只读
+                详情组件；审批/拒绝按钮与状态机永归宿主，插件不可代办——§7.2）。 */}
+            <SlotOutlet
+              slot="approval.detail"
+              ownerProps={{
+                approvalId: block.id,
+                toolName: block.toolName ?? null,
+                summary: block.summary
+              }}
+            />
+            <div className="mt-3 flex flex-wrap gap-2">
+            {/* 批4-01 令牌收敛：允许钮第三族绿（emerald-600）退役，归一 ds-success 正本
+                ——审批卡是时间线里唯一实心彩按钮，色相随双主题语义令牌换血。 */}
             <button
               type="button"
-              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-emerald-700"
+              className="rounded-lg bg-ds-success px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[color-mix(in_srgb,var(--ds-success)_85%,black)]"
               onClick={() => void resolveApproval(block.id, 'allow')}
             >
               {t('approvalAllow')}
@@ -932,7 +946,8 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
             >
               {t('approvalDeny')}
             </button>
-          </div>
+            </div>
+          </>
         ) : (
           <p className="mt-2 text-[12px] font-medium text-ds-muted">{statusLabel}</p>
         )}
@@ -1092,6 +1107,22 @@ function ToolEntry({ block, nested = false }: { block: ToolBlock; nested?: boole
           )}
         </div>
       ) : null}
+      {/* 批4-01（issue #4 项 1）SLOT-2 工具卡视图：按 wire 工具名 keyed 的业务
+          内容区（design.md §7.2 tool.call.toolview；卡壳/展开逻辑/图标语义仍
+          归宿主，未注册工具名回退宿主通用卡 = outlet 空渲染）。wire 工具名由
+          mapper 落在 meta.toolName（juscite-mapper toolBlockFromItem）。 */}
+      <SlotOutlet
+        slot="tool.call.toolview"
+        keyedValue={metaString(block.meta, 'toolName') || undefined}
+        ownerProps={{
+          toolName: metaString(block.meta, 'toolName') || null,
+          status: block.status,
+          toolKind: block.toolKind ?? null,
+          summary: block.summary,
+          filePath: block.filePath ?? null,
+          meta: block.meta ?? null
+        }}
+      />
     </div>
   )
 }

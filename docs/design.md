@@ -1,10 +1,11 @@
 ---
 name: Juscite
+version: v2（批4-01 令牌收敛后正本，2026-11-21，issue #4）
 colors:
   # ===== 基底画布（浅色主题为正本；存在深色主题，键名加 -dark 后缀）=====
   canvas-milk-white: '#f8f9fa'            # 应用主底色（bg-app / ds-bg-main）
   canvas-milk-white-dark: '#101010'
-  sidebar-mist-grey: '#f6f7f9'            # 左侧栏实体底（液态玻璃层定值；基础层为 #f7f8fa）
+  sidebar-mist-grey: '#f6f7f9'            # 左侧栏实体底（液态玻璃层同值；v2 起 accent 类令牌单正本，见 accent 注记）
   sidebar-mist-grey-dark: '#17181c'
   stage-vapor-white: '#fcfcfd'            # 对话舞台画布（bg-canvas）
   stage-vapor-white-dark: '#181818'
@@ -21,8 +22,8 @@ colors:
   surface-hover-veil-dark: 'rgba(255,255,255,0.10)'
   solid-white: '#ffffff'                         # 纯白实体（三级表面 / 控件高光）
   # ===== 强调与交互 =====
-  accent-apple-blue: '#007aff'            # 主强调色（液态玻璃层覆盖后的最终值；基础层为 #0088ff）
-  accent-apple-blue-dark: '#0a84ff'       # 深色主题强调（基础层为 #339cff）
+  accent-apple-blue: '#007aff'            # 主强调色（v2 单一正本 = base-shell --ds-accent；液态玻璃层第二份蓝值已退役）
+  accent-apple-blue-dark: '#0a84ff'       # 深色主题强调（同一正本令牌的深色值）
   accent-soft-wash: 'rgba(0,122,255,0.13)'       # 强调色柔和水洗底（选中/信息底）
   accent-soft-wash-dark: 'rgba(10,132,255,0.18)'
   accent-button-tint: 'rgba(0,122,255,0.12)'     # 主按钮水染底（非实心蓝）
@@ -31,7 +32,7 @@ colors:
   accent-button-ink: '#0068d8'            # 主按钮文字蓝
   accent-button-ink-dark: '#8bc7ff'
   focus-ring-blue: 'rgba(0,122,255,0.72)'        # 键盘焦点环
-  selection-wash: 'rgba(0,136,255,0.18)'         # 文本选区
+  selection-wash: 'rgba(0,122,255,0.18)'         # 文本选区（v2：0,136,255 旧族归一到 accent 正本族）
   # ===== 文字层级 =====
   ink-graphite: '#222222'                 # 正文主墨色
   ink-graphite-dark: '#ffffff'
@@ -53,37 +54,29 @@ colors:
   sidebar-row-active-wash: 'rgba(224,235,250,0.78)'  # 侧栏活跃行水蓝底
   sidebar-row-active-wash-dark: 'rgba(255,255,255,0.115)'
   # ===== 功能状态 =====
-  success-legal-green: '#128a4a'          # 成功 / diff 新增
+  success-legal-green: '#128a4a'          # 成功 / diff 新增 / 审批"允许"实心底（v2 三族绿归一正本）
   success-legal-green-dark: '#40c977'
-  success-soft-wash: 'rgba(17,185,129,0.14)'     # 注意：与 success 主色不同族（emerald 系）——见设计备注
-  danger-crimson: '#c92a2a'               # 危险 / diff 删除
+  success-soft-wash: 'rgba(18,138,74,0.14)'      # v2：旧 emerald rgba 退役，success 主色同族
+  danger-crimson: '#c92a2a'               # 危险 / diff 删除 / 审批出错（v2 三族红归一正本）
   danger-crimson-dark: '#fa423e'
-  danger-soft-wash: 'rgba(239,68,68,0.12)'       # 注意：与 danger 主色不同族——见设计备注
+  danger-soft-wash: 'rgba(201,42,42,0.12)'       # v2：旧 red-500 rgba 退役，danger 主色同族
   warning-amber-soft: 'rgba(245,158,11,0.14)'    # 运行中工具 / 更新提醒（琥珀水洗）
-  approval-blue-gradient-from: 'rgba(79,124,255,0.08)'  # 审批卡专属蓝渐变（独立于 accent）
-  approval-blue-gradient-to: 'rgba(79,124,255,0.12)'
+  approval-wash-from: 'accent 派生 color-mix 8%'   # 审批/追问卡专属渐变起点（v2：由 --ds-accent 派生，独立裸值族 rgba(79,124,255,…) 退役）
+  approval-wash-to: 'accent 派生 color-mix 12%'    # 审批/追问卡专属渐变终点（随双主题自动换血）
   skill-violet: '#7c3aed'                 # 技能标识紫
   skill-violet-dark: '#ad7bf9'
   skill-violet-soft: 'rgba(124,58,237,0.12)'
   user-bubble-charcoal-wash: 'rgba(0,0,0,0.06)'  # 用户气泡底（浅色）
   user-bubble-charcoal-wash-dark: 'rgba(255,255,255,0.08)'
-  ai-markdown-gradient-blue: '#3699ff'    # AI 图标 / 进度条渐变起点
+  ai-markdown-gradient-blue: '#3699ff'    # AI 图标 / 进度条渐变起点（具名例外：AI 盾徽自有渐变族）
   ai-gradient-indigo-end: '#5966e9'       # AI 图标渐变终点
+  document-cta-blue: '#1b8dff'            # 文书页主按钮渐变起点（具名例外：文书 CTA 自有渐变族，终点 = accent 正本）
 typography:
-  caption:
-    fontFamily: SF Pro Text / PingFang SC（Win：Segoe UI Variable Text / Microsoft YaHei UI）
-    fontSize: 12px
-    fontWeight: '400'
-    lineHeight: 1.35
-    letterSpacing: '-0.006em'
-  label:
-    fontFamily: SF Pro Text / PingFang SC
-    fontSize: 13px
-    fontWeight: '500'
-    lineHeight: 1.4
-    letterSpacing: '-0.006em'
+  # v2 字阶：caption 12px / label 13px 两档死令牌退役（全库零消费 + 14px 地板
+  # 抬升永不生效）——有效字阶自 secondary 14px 起步；≤13.5px 的任意值由
+  # readable-font-size.css 统一抬到 14px（地板=正本，源码声明值≠渲染值由地板规则背书）。
   secondary:
-    fontFamily: SF Pro Text / PingFang SC
+    fontFamily: SF Pro Text / PingFang SC（Win：Segoe UI Variable Text / Microsoft YaHei UI）
     fontSize: 14px
     fontWeight: '400'
     lineHeight: 1.5
@@ -142,13 +135,25 @@ typography:
     fontWeight: '700'
     lineHeight: 1.4
     letterSpacing: '0'
+radius-ladder:
+  # v2 成文硬阶梯（issue #4 第 0 步·第 6 点；对标 DSH ui-radius R4-R28 六档的
+  # Juscite 实测等价物——组件任意值 12/14/18/20/22/24 全在档，26px 面板已归 24）
+  widget-nested: 4 / 6 / 8 / 10 px    # 微件与密集嵌套（徽章、嵌套明细）
+  control: 12 px                      # 标准控件 / --lg-radius-control
+  card: 14 / 18 / 22 px               # 卡三档（= Tailwind xl/2xl/3xl 覆写值）
+  mid-panel: 16 / 20 px               # 分段控制容器 / 推理卡
+  large-container: 24 px              # composer 壳 / 会话头 / 大面板（+ 菜单面板已归档）
+  cap: 28 px                          # 上限：顶栏玻璃岛 / 英雄卡
+  exempt: '>28px 仅限插图与设备框（连接手机手机壳 40/48px 等演示插画，非阶梯管辖）'
 ---
 
 # Design System: Juscite
 
-> 提取自壳源码（只读）：`shell-source/tailwind.config.cjs` + `src/renderer/src/styles/*`（9 个 CSS）
-> + 布局骨架 `Workbench.tsx` / `AppShell.tsx` / `workbench-layout.ts` + 组件抽查
-> （FloatingComposer / WorkbenchTopBar / Sidebar / message-timeline-bubbles 等）。
+> **v2（批4-01，issue #4）**：本版为令牌收敛后的正本。v1 为壳源码提取稿
+> （`shell-source/tailwind.config.cjs` + `src/renderer/src/styles/*` + 布局骨架
+> `Workbench.tsx` / `AppShell.tsx` / `workbench-layout.ts` + 组件抽查）；
+> v2 完成六处不一致收敛（双蓝/三族绿/审批裸值蓝/字号死令牌/双 body/圆角阶梯成文）
+> 并把 §7 slots 体系从「大概 UI」落成已施工面。变更明细见各节注记与 §8。
 > Tailwind 3.4.17 + React 19 + Electron 33；设计令牌经 `--ds-*` CSS 变量承载，浅/深双主题
 > （`[data-theme='dark']` 切换）+ macOS/Windows 双平台字形自适应 + `.apple-liquid-app` 液态玻璃增强层。
 
@@ -173,9 +178,11 @@ typography:
 
 ## 2. Color Palette & Roles
 
-> 深浅双主题并存：浅色为正本，深色以 `-dark` 后缀键列于 YAML。近似色已合并
-> （如 #0088ff 与 #007aff 并为 accent-apple-blue，以液态玻璃层最终生效值命名；
-> rgba 白玻璃系按不透明度归并为 card-glass / elevated / solid-white 三档）。
+> 深浅双主题并存：浅色为正本，深色以 `-dark` 后缀键列于 YAML。v2 起强调色
+> 单一正本 = base-shell `--ds-accent`（浅 `#007aff` / 深 `#0a84ff`）；v1 的
+> 基础层 #0088ff/#339cff 与液态玻璃层第二份蓝值已退役归一（旧族 rgba 字面
+> 同步归入正本族）。rgba 白玻璃系按不透明度归并为 card-glass / elevated /
+> solid-white 三档。
 
 ### Primary Foundation（基底与表面）
 
@@ -200,13 +207,13 @@ radial 光晕——冷夜里的唯一温度。
 
 | 名称 | 值 | 角色 |
 |---|---|---|
-| Accent Apple Blue | `#007aff` | 唯一强调色：选中态、活跃指示、焦点、链接、光标（深色 `#0a84ff`） |
+| Accent Apple Blue | `#007aff` | 唯一强调色：选中态、活跃指示、焦点、链接、光标（深色 `#0a84ff`；v2 单一正本） |
 | Accent Soft Wash | `rgba(0,122,255,0.13)` | 选中行/信息胶囊的蓝水洗底 |
 | Accent Button Tint | `rgba(0,122,255,0.12)` | 主按钮水染底（hover 升至 0.17） |
 | Accent Button Ink | `#0068d8` | 主按钮文字（深色转浅蓝 `#8bc7ff`） |
 | Focus Ring Blue | `rgba(0,122,255,0.72)` | 2px 键盘焦点环 |
-| Selection Wash | `rgba(0,136,255,0.18)` | 文本选区高亮 |
-| Approval Gradient Blue | `rgba(79,124,255,0.08→0.12)` | 审批卡专属纵向蓝渐变（独立于 accent 的数值族） |
+| Selection Wash | `rgba(0,122,255,0.18)` | 文本选区高亮（v2 归一 accent 族） |
+| Approval Wash | accent 派生 `color-mix 8%→12%` | 审批/追问卡专属纵向蓝渐变（v2：`--ds-approval-wash-from/to`，随双主题自动换血；独立裸值族退役） |
 | Skill Violet | `#7c3aed` | 技能（skill）标识紫，柔底 12%（深色 `#ad7bf9`） |
 
 ### Typography & Text Hierarchy（文字层级）
@@ -225,12 +232,11 @@ radial 光晕——冷夜里的唯一温度。
 
 | 名称 | 值 | 角色 |
 |---|---|---|
-| Success Legal Green | `#128a4a` | 成功态、diff 新增文字（深色 `#40c977`） |
-| Danger Crimson | `#c92a2a` | 危险态、diff 删除、审批出错（深色 `#fa423e`） |
+| Success Legal Green | `#128a4a` | 成功态、diff 新增文字、**审批"允许"实心底**（v2 三族绿归一；深色 `#40c977`） |
+| Danger Crimson | `#c92a2a` | 危险态、diff 删除、审批出错与出错卡边底（v2 三族红归一；深色 `#fa423e`） |
 | Warning Amber Wash | `rgba(245,158,11,0.14)` | 工具运行中、更新提醒琥珀水洗（常配 Tailwind amber-50/300/950 实体族） |
-| Approval Allow Green | `bg-emerald-600`（Tailwind） | 审批"允许"按钮实心底（hover emerald-700） |
 | User Bubble Charcoal Wash | `rgba(0,0,0,0.06)` | 用户气泡碳洗底（深色反转 `rgba(255,255,255,0.08)`） |
-| AI Gradient Blue→Indigo | `#3699ff→#5966e9` | AI 图标渐变盾牌与进度条填充 |
+| AI Gradient Blue→Indigo | `#3699ff→#5966e9` | AI 图标渐变盾牌与进度条填充（具名例外族） |
 
 ## 3. Typography Rules
 
@@ -242,8 +248,11 @@ radial 光晕——冷夜里的唯一温度。
   收字距 -0.018em，标题有一种"印刷品级别"的紧密精密感；等宽层 SF Mono / Cascadia Mono
   只服务代码与参数。**平台自适应是硬规则**：Windows 上取消负字距并关闭抗锯齿淡化
   （`-webkit-font-smoothing: auto`），因为 Segoe 本身光学偏紧。
-- **完整字阶**（见 YAML）：caption 12 → label 13 → secondary 14 → chat-body 15 →
-  body 17 → title-3 18 → title-2 22 → title-1 28 → display-hero 30（文档预览）。
+- **完整字阶**（v2，见 YAML）：secondary 14 → chat-body 15 → body 17 →
+  title-3 18 → title-2 22 → title-1 28 → display-hero 30（文档预览）。
+  v1 的 caption 12 / label 13 两档为死令牌（全库零消费），已退役；Tailwind
+  fontSize 表 body 档已指向 `var(--type-body)`（双 body 定义收敛为
+  apple-typography.css 单正本）。
   行高哲学：正文宽舒（1.72），会话 1.62，标题紧凑（1.16~1.3）。
 - **权重的法律级克制**：全库只有 400/500/600/700 四档。反常规的一点：**会话回答正文
   以 600 半粗为基准**（普通 UI 是 400）——长篇法律阅读被刻意加重，显式强调才升 700。
@@ -257,8 +266,9 @@ radial 光晕——冷夜里的唯一温度。
 - 正文块间距统一 1.05em（markdown 段落后距）；时间线块间距 1.25rem（20px，矮窗降
   0.875rem）；卡片内文 13.5~14px 配 leading-6。
 - 字号下限守卫：`readable-font-size.css` 把全库 ≤13.5px 的 Tailwind 任意值统一抬升
-  到 **14px 地板**（!important）——徽章、状态胶囊、时间戳在真实渲染中一律 ≥14px，
-  这是给"功能页可读性"上的保险丝（也造成了与 YAML 小字阶的表观不一致，见第 8 节备注）。
+  到 **14px 地板**（!important）——徽章、状态胶囊、时间戳在真实渲染中一律 ≥14px。
+  这是给"功能页可读性"上的保险丝；**v2 起地板即正本**（小字阶 YAML 已与地板收敛，
+  表观不一致随 caption/label 死令牌退役而消除）。
 - 标题字距 -0.018em 只在 Apple 系字族上生效；Windows 全局归零。代码 0.9em 相对缩小，
   代码块 14px/1.65。
 
@@ -268,8 +278,9 @@ radial 光晕——冷夜里的唯一温度。
 
 - **主按钮（水染蓝）**：全壳性规则——凡 `bg-accent/bg-primary` 的按钮被液态玻璃层重写为
   12% 蓝水染底 + 1px 22% 蓝边（含 inset 双描边）+ `#0068d8` 深蓝字。**不做实心蓝锚点**
-  ——这是"工具冷静、内容为王"的表达。例外：审批"允许"（emerald-600 实心）、文书页主按钮
-  （`#1b8dff→#007aff` 纵向渐变 + 蓝色 20% 投影 + 顶部高光内线）。
+  ——这是"工具冷静、内容为王"的表达。例外：审批"允许"（v2 归一为 `bg-ds-success`
+  实心——三族绿归一后仍是全壳唯一实心彩按钮）、文书页主按钮
+  （`#1b8dff→#007aff` 纵向渐变 + 蓝色 20% 投影 + 顶部高光内线，具名例外族）。
 - **次级/幽灵按钮**：卡玻璃底（`bg-ds-card`）+ 发丝边 + 主墨字，hover 换悬停薄纱。
 - **形状**：标准控制统一 **12px 圆角**（`--lg-radius-control`），胶囊类（顶栏工具、状态徽章）
   `rounded-full`；分段控制容器 16px、其滑块 12px。
@@ -288,9 +299,10 @@ radial 光晕——冷夜里的唯一温度。
   微光和 88% 浓度的发丝边——"轻轻立起来的纸"。
 - **阴影双档**：soft = `0 1px 2px + 0 8px 26px`（蓝灰黑 4-5.5%），strong =
   `0 2px 7px + 0 16px 42px`（5.5-9%）；深色下全部加深加长（最长 0 22px 54px 黑 30%）。
-- **圆角阶梯**：卡片 18-22px（rounded-2xl/3xl + 审批卡 22px + 推理卡 20px），工具过程
-  嵌套明细 12px，代码块 14px，弹出菜单 8px（Windows 标题栏菜单）/ 16-26px（composer
-  面板族）。Tailwind 的 xl/2xl/3xl 被覆写为 14/18/22px。
+- **圆角阶梯**（v2 成文硬阶梯，见 YAML `radius-ladder`）：卡片 18-22px
+  （rounded-2xl/3xl + 审批卡 22px + 推理卡 20px），工具过程嵌套明细 12px，代码块 14px，
+  弹出菜单 8px（Windows 标题栏菜单）/ 16-24px（composer 面板族；+ 菜单面板 26px 已归
+  24px 与 composer 壳同档）。Tailwind 的 xl/2xl/3xl 被覆写为 14/18/22px。
 - **交互卡**：hover 上浮 translateY(-1px) + 边缘透出蓝味；内嵌交互面板
   （`ds-card-interactive`）200-320ms 双曲线过渡。
 
@@ -306,7 +318,7 @@ radial 光晕——冷夜里的唯一温度。
 - **顶部工具岛**（`data-liquid-surface="toolbar"`）：22px 圆角玻璃胶囊，含 135° 斜切
   描边 + 顶部 76% 白内高光 + 底部深色内阴影；内部按钮全部胶囊形，活跃态
   `bg-white/70 + border-strong`，静默态 `bg-white/38 + faint 字`；角标是 16px 蓝胶囊
-  白字（会话数/文件数），运行中另挂 8px emerald 呼吸点。
+  白字（会话数/文件数），运行中另挂 8px 绿呼吸点（emerald 实体族，非令牌面）。
 - **会话头**：46px 高、24px 圆角的顶栏容器（渐变白玻璃 0.82→0.3 自上而下淡出），
   左侧会话元信息 + 右侧工具岛，容器查询 640px 以下折为单列。
 
@@ -328,12 +340,15 @@ radial 光晕——冷夜里的唯一温度。
 ### Domain-Specific（领域组件）
 
 - **审批卡（approval card）**：22px 圆角，专属蓝渐变底
-  （`rgba(79,124,255,0.08)→0.12` 纵向）+ 35% accent 边 + 极轻蓝灰投影
+  （v2：`--ds-approval-wash-from/to` = accent 派生 color-mix 8%→12% 纵向）+
+  35% accent 边（color-mix 表达）+ 极轻蓝灰投影
   （`0 12px 30px rgba(86,103,136,0.04)`）；标题"需要审批"accent 半粗，工具名 12px 次灰，
-  摘要 14px 主墨 markdown；动作对：**允许 = emerald-600 实心白字**、
+  摘要 14px 主墨 markdown；摘要下可挂插件只读详情组件（§7.2 `approval.detail` slot，
+  pending 态）；动作对：**允许 = `bg-ds-success` 实心白字（hover color-mix 加深）**、
   **拒绝 = 卡玻璃+发丝边主墨字**，均 8px 圆角 px-3 py-1.5；已决状态显示 12px 半粗状态语
-  （allowed/denied/failed）；出错变体换红系（border-red-300/80 + red-500/10 底 + 红字
-  错误段）。审批卡是时间线里唯一允许实心彩按钮的位置——法律动作的"一次决断"必须显眼。
+  （allowed/denied/failed）；出错变体换 danger 令牌族（color-mix 50% 边 + `--ds-danger-soft` 底
+  + `text-ds-danger` 错误段）。审批卡是时间线里唯一允许实心彩按钮的位置——法律动作的
+  "一次决断"必须显眼。追问卡（user_input）同构收敛到同一对渐变令牌与 danger 族。
 - **会话气泡族**：**用户消息**是唯一真气泡——20px 圆角、6% 碳洗底、最大 72%/640px、
   0.72/1.05rem 内距、15px/1.58 中字重、`0 8px 22px` 软投影；引用变体加 35% accent 边
   + 15% accent 内环。**助手回答不裹气泡**：600 字重 15px/1.62 直接铺在玻璃上（阅读
@@ -426,7 +441,8 @@ radial 光晕——冷夜里的唯一温度。
    the attachment menu grows out of its trigger button with a springy overshoot."
 2. **审批卡**："A 22px-rounded approval card with a subtle vertical blue gradient wash
    (8% to 12% opacity blue), a translucent accent hairline border, an accent-colored
-   semibold title, a solid emerald-green Allow button next to a neutral glass Deny
+   semibold title, a solid green Allow button (single source of truth: ds-success
+   legal green) next to a neutral glass Deny
    button with 8px rounded corners — the only place solid color buttons appear."
 3. **左侧栏**："A solid mist-grey sidebar slab with an iOS-style segmented control
    (inset grey glass track, white spring-loaded indicator), command rows with 12px
@@ -442,12 +458,17 @@ radial 光晕——冷夜里的唯一温度。
 （"accent 水染"、"活跃行水蓝"），不直接对 hex。深色主题不是反色——它是同一套布局换
 深井材质（更深的阴影、更长的投影、右上角一枚蓝雾），生成时单独走一轮。
 
-## 7. Plugin Slot Architecture (DSH 兼容大概 UI)
+## 7. Plugin Slot Architecture (DSH 兼容 slots 体系)
 
 > 对标 DSH（DeepSeek Harness）slots 体系（宿主声明类型化挂载点，插件注册 React 组件，
 > 挂载点/props/主题/生命周期全由宿主受控）。Juscite 壳的容纳原则：**插件永不自绘窗口、
 > 永不碰裸色值**——只能在宿主预留的 slot 位内挂组件，只准消费 `ds-*` 语义令牌。
-> 本节是「大概 UI」：只到布局级，不定 API。
+> **v2 已施工（批4-01，issue #4 项 1）**：五族 slot 注册表 + SlotOutlet 挂载组件 +
+> DSH client 插件通道（`window.__ModuleLoader__` 懒 CJS 表，wire 格式=dsh-context
+> 真包解剖实录）+ runtime 出线面 `GET /v1/dsh/client-bundles`；验收探针
+> probe-b4-ui-slots（18 checks，dev 壳真 DOM 五族冒烟+错误围栏）。API 形状见
+> `shell-source/src/renderer/src/slots/`（slot-registry / SlotOutlet /
+> dsh-module-loader / plugin-client-boot）。
 
 ### 7.1 现态三栏 ASCII 布局（标注 5 族 slot 位）
 
@@ -524,3 +545,42 @@ radial 光晕——冷夜里的唯一温度。
 | `ui-theme` 独占令牌、插件只准语义别名、R4-R28 圆角档 | 7.3 节 ds-* 令牌策略 + 圆角五档 | 同构；Juscite 档位取自己实测值（12-24px） |
 | 桌面 = Electron 壳加载同一 Web 应用，插件零改动复用 | Juscite 本身就是 Electron + React renderer | 前提天然成立 |
 | 自由 webview/iframe 插件面（DSH 也不存在） | 不提供；桌面 `<webview>` 仅宿主内置浏览器面板 | 一致，双宿主同守此界 |
+
+### 7.5 v2 施工残项（具名，批4-01）
+
+- **生态真包挂载**：真实生态 UI 插件（dsh-context@0.86.0 解剖实证）注册的 slot 键
+  属 DSH 拥有者组件域（`conversation.view` / `conversation.chat.assistant-actions` /
+  `conversation.input.overlay` / `plugins.bundle.config` / 侧栏合成），不落本宿主五族
+  声明面；真包域挂载需增声明 DSH 会话域键 + shim 其 `@deepseek-ai/dsh-client-ui-primitives`
+  组件库外键（表外键现具名 `bridge_unsupported_module` 拒）。验收载荷 = 真实 wire 形态
+  合成插件（probes/fixtures/dsh-ui-five-slots，PROVENANCE.md 具名解剖证据）。
+- **会话域重登记**：thread 切换清空全部会话域登记（卸载半成立）；插件在新会话面的
+  re-register 需 DSH session-ctx 事件面（未施工）。
+- **marketplace/HMR/插件安装面**：照票后置（批2-01 残项口径不变）。
+
+## 8. v2 令牌收敛施工备注（issue #4 第 0 步）
+
+1. **双蓝归一**：accent 单一正本 = base-shell `--ds-accent`（浅 `#007aff`/深
+   `#0a84ff`）；`--lg-accent` 与液态玻璃层 `--ds-accent` 覆盖线退役（运行时渲染值
+   不变）。旧族字面（rgba(0,136,255,…)/rgba(51,156,255,…)/#0088ff）全壳归一到正本族；
+   CodeMirror 编辑器主题（lib/code-highlighting.ts 的 #339cff 家族）为编辑器主题面，
+   不属 UI 令牌层，未动。
+2. **三族绿归一**：`--ds-success-soft`/`--ds-danger-soft` 旧 emerald/red-500 rgba
+   → 主色同族；审批"允许"钮 `bg-emerald-600` → `bg-ds-success`；审批/追问出错卡
+   red 字面 → danger 令牌族。功能徽章散点的 Tailwind emerald/red 实体族（非 token
+   面）未动。
+3. **审批裸值蓝**：`--ds-approval-wash-from/to` = accent 派生 color-mix（8%/12%），
+   追问卡/侧栏点环同族收敛。
+4. **字号死令牌**：caption 12/label 13（含 `.ds-caption/.ds-label` 类与 Tailwind
+   档）全库零消费实证退役；双 body 归一（Tailwind body 档 → `var(--type-body)`）。
+5. **圆角阶梯成文**：见 YAML `radius-ladder`（composer 菜单面板 26px→24px 为唯一
+   归档改动；32px 英雄卡与设备框按豁免规则成文）。
+6. **具名发现（v2 新账，待业主裁决）**：Tailwind 3.4 对 `var()` 色不生成 `/NN`
+   透明度修饰类（v4 才有 color-mix 路径）——全库 **448 处** `border-accent/NN`、
+   `ring-accent/NN`、`bg-ds-*/NN` 等类**静默未生成**（构建产物逐一样本核验，
+   border/bg/ring 实际回退 currentColor/无底）；本批只修复票面具名卡面（审批卡/
+   追问卡/时间线信息条），全库 448 处改写（color-mix 任意值形态）会引发全应用
+   视觉轮，按 DoD「装机视觉轮留打包轮」留账，不在本票擅动。
+7. **editorPicker 残件**（批4-01 项 3）：菜单本体已于 B0-R7 移除、i18n 三死键已于
+   批3-01 清理；本轮全库复扫零残件（仅存历史注记注释与 `defaultEditorId='system'`
+   系统直开语义面），兜底施工无必要。

@@ -1,0 +1,278 @@
+/**
+ * DSH 插件 client 半端 boot（批4-01 issue #4 项 1）。
+ *
+ * 链路：GET /v1/dsh/client-bundles（壳 IPC 代理 → runtime 读插件
+ * exports["./client"] 文件）→ blob script 物化（bundle 自注册
+ * window.__ModuleLoader__.load）→ materialize → 组装 client ctx
+ * {slots, locale, effect, inject, get} → apply。单插件失败具名入
+ * window.__JUSCITE_SLOTS_DEBUG__，不拦其余（§2.2 同构）。
+ *
+ * ctx.slots 两段式与生态形状逐位一致（dsh-context@0.86.0 实录）：
+ *   ctx.slots.inject(key, () => ctx.slots.register({name, id, order, ...}, factory))
+ * 组件工厂收宿主 owner props；组件拿不到 ctx（§7.2）。
+ *
+ * 信任模型与 DSH 同构（notes-plugin-ui.md §6）：client bundle 与宿主同页
+ * 同权，边界在安装审批——清单（<dataDir>/dsh-plugins/plugins.json）由业主
+ * 侧受控；CSP script-src 因此放行 blob:（index.html，具名变更）。
+ * inject 白名单：仅 'slots'/'locale' 有真身；其余服务键 = 空脸（生态插件
+ * 惯例自守卫，dsh-context 对 configForms/sessions 的 undefined 分支实证）。
+ */
+import * as React from 'react'
+import * as ReactDOM from 'react-dom'
+import { createRoot, type Root } from 'react-dom/client'
+import * as ReactJsx from 'react/jsx-runtime'
+import { rendererRuntimeClient } from '../agent/runtime-client'
+import { SlotOutlet } from './SlotOutlet'
+import {
+  SLOT_KEYS,
+  clearSessionScope,
+  registerSlot,
+  slotsSnapshot,
+  type DshSlotDeclaration,
+  type SlotComponentFactory,
+  type SlotKey
+} from './slot-registry'
+import { installModuleLoader, materializeModule, type DshClientModule } from './dsh-module-loader'
+
+export interface ClientBundleRow {
+  plugin: string
+  platform: string | null
+  code: string | null
+  error: string | null
+}
+
+export interface SlotsBootDebug {
+  status: 'idle' | 'running' | 'done'
+  bundles: number
+  applied: string[]
+  failed: Array<{ plugin: string; error: string }>
+  snapshot: Record<SlotKey, number>
+}
+
+const injectedPlugins = new Set<string>()
+
+function debugState(partial: Partial<SlotsBootDebug>): SlotsBootDebug {
+  const w = window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }
+  const prev = w.__JUSCITE_SLOTS_DEBUG__
+  const next: SlotsBootDebug = {
+    status: 'idle',
+    bundles: 0,
+    applied: [],
+    failed: [],
+    snapshot: slotsSnapshot(),
+    ...prev,
+    ...partial
+  }
+  w.__JUSCITE_SLOTS_DEBUG__ = next
+  return next
+}
+
+/** locale 最小面：register(id, dict) + bind(id) → t（{x} 插值）。 */
+function buildLocaleFace(): {
+  register: (id: string, dict: Record<string, string>) => void
+  bind: (id: string) => (key: string, params?: Record<string, unknown>) => string
+} {
+  const dicts = new Map<string, Record<string, string>>()
+  return {
+    register: (id, dict) => {
+      dicts.set(id, dict)
+    },
+    bind: (id) => (key, params) => {
+      const raw = dicts.get(id)?.[key] ?? key
+      if (!params) return raw
+      return raw.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
+    }
+  }
+}
+
+interface Registration {
+  name: string
+  key?: string
+  id?: string
+  order?: number
+  locale?: string
+  label?: string | (() => string)
+}
+
+/** 组装 client ctx（inject 白名单外 = 空脸；get = undefined，生态插件自守卫）。 */
+function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<string, unknown> {
+  const locale = buildLocaleFace()
+  return {
+    slots: {
+      register: (decl: Registration, component: SlotComponentFactory) => {
+        if (!decl || typeof decl.name !== 'string') {
+          throw new Error('bridge_bad_slot_registration: register requires a declaration with name')
+        }
+        if (!(SLOT_KEYS as readonly string[]).includes(decl.name)) {
+          throw new Error(`slot_key_undeclared: '${decl.name}' is not host-declared (declared: ${SLOT_KEYS.join(', ')})`)
+        }
+        if (typeof component !== 'function') {
+          throw new Error('bridge_bad_slot_registration: register requires a component factory (props => element)')
+        }
+        const normalized: DshSlotDeclaration = {
+          name: decl.name,
+          id: typeof decl.id === 'string' && decl.id ? decl.id : pluginId,
+          ...(decl.key !== undefined ? { key: decl.key } : {}),
+          ...(decl.order !== undefined ? { order: decl.order } : {}),
+          ...(decl.locale !== undefined ? { locale: decl.locale } : {}),
+          ...(decl.label !== undefined ? { label: decl.label } : {})
+        }
+        return registerSlot(decl.name as SlotKey, pluginId, normalized, component)
+      },
+      inject: (_slotName: string, registrar: () => unknown) => registrar()
+    },
+    locale,
+    effect: (fn: () => (() => void) | void, _name?: string) => {
+      const disposer = fn()
+      if (typeof disposer === 'function') disposers.push(disposer)
+    },
+    inject: (_names: string[], cb: (face: Record<string, unknown>) => void) => {
+      cb({})
+    },
+    get: (_key: string) => undefined,
+    /** 会话域卸载柄（thread 切换由壳调用；插件一般不直接触）。 */
+    slotsSessionReset: clearSessionScope
+  }
+}
+
+function loaderRegisteredIds(): string[] {
+  const w = window as unknown as { __ModuleLoader__?: { registered: () => string[] } }
+  return w.__ModuleLoader__?.registered() ?? []
+}
+
+async function injectBundleScript(plugin: string, code: string): Promise<void> {
+  if (injectedPlugins.has(plugin)) return
+  const blob = new Blob([code], { type: 'text/javascript' })
+  const url = URL.createObjectURL(blob)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const script = document.createElement('script')
+      script.src = url
+      script.dataset.dshPlugin = plugin
+      script.onload = () => resolve()
+      script.onerror = () => reject(new Error(`blob script load failed for '${plugin}'`))
+      document.head.appendChild(script)
+    })
+    injectedPlugins.add(plugin)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** boot 入口（AppShell mount 一次性调用；重复调用幂等）。 */
+export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
+  debugState({ status: 'running' })
+  let rows: ClientBundleRow[] = []
+  // runtime 冷启动竞争：壳渲染端先于 runtime 监听就绪是常态（spawn+装配秒级），
+  // 有界重试（12×1.5s）等面就绪；超窗 = 具名失败不拦壳（§2.2 同构）。
+  let lastError: string | null = null
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1500))
+    try {
+      const result = await rendererRuntimeClient.runtimeRequest('/v1/dsh/client-bundles')
+      if (result.ok) {
+        const parsed: unknown = JSON.parse(result.body)
+        rows = Array.isArray((parsed as { bundles?: ClientBundleRow[] })?.bundles)
+          ? (parsed as { bundles: ClientBundleRow[] }).bundles
+          : []
+        lastError = null
+        break
+      }
+      lastError = `face answered ${result.status}`
+    } catch (err) {
+      lastError = String((err as Error)?.message ?? err)
+    }
+  }
+  if (lastError !== null) {
+    debugState({
+      status: 'done',
+      failed: [{ plugin: '<boot>', error: `client-bundles face unreachable: ${lastError}` }]
+    })
+    return debugState({})
+  }
+
+  const applied: string[] = []
+  const failed: Array<{ plugin: string; error: string }> = []
+  const disposers: Array<() => void> = []
+
+  const withCode = rows.filter((r) => typeof r.code === 'string' && r.code)
+  if (withCode.length > 0) {
+    installModuleLoader({
+      react: React,
+      'react/jsx-runtime': ReactJsx,
+      'react-dom': ReactDOM
+    })
+  }
+
+  for (const row of rows) {
+    if (row.error) {
+      failed.push({ plugin: row.plugin, error: row.error })
+      continue
+    }
+    if (typeof row.code !== 'string' || !row.code) continue
+    try {
+      const before = loaderRegisteredIds()
+      await injectBundleScript(row.plugin, row.code)
+      const after = loaderRegisteredIds()
+      const moduleId = after.find((id) => !before.includes(id)) ?? row.plugin
+      const mod: DshClientModule = materializeModule(moduleId)
+      if (typeof mod.apply !== 'function') {
+        throw new Error(`bridge_plugin_failed: module '${moduleId}' exports no apply`)
+      }
+      const pluginId = typeof mod.name === 'string' && mod.name ? mod.name : moduleId
+      mod.apply(buildClientCtx(pluginId, disposers))
+      applied.push(moduleId)
+    } catch (err) {
+      failed.push({ plugin: row.plugin, error: String((err as Error)?.message ?? err) })
+    }
+  }
+
+  debugState({ status: 'done', bundles: rows.length, applied, failed, snapshot: slotsSnapshot() })
+  installRenderProbe()
+  return debugState({})
+}
+
+/**
+ * 逐族渲染探针柄（批4-01 探针专用诊断面，非产品功能）：把真实 SlotOutlet
+ * 挂进临时容器，供 probe-b4-ui-slots 对「需要会话内事件才有宿主载体」的族
+ * （tool.call.toolview / approval.detail）做真实 DOM 断言；不碰任何线程状态。
+ */
+function installRenderProbe(): void {
+  const w = window as unknown as {
+    __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug & {
+      renderProbe?: (slot: string, keyedValue?: string, ownerProps?: Record<string, unknown>) => void
+      unmountProbe?: () => void
+    }
+  }
+  const debug = w.__JUSCITE_SLOTS_DEBUG__
+  if (!debug) return
+  let root: Root | null = null
+  let container: HTMLElement | null = null
+  debug.renderProbe = (slot, keyedValue, ownerProps) => {
+    unmountProbeFn()
+    if (!(SLOT_KEYS as readonly string[]).includes(slot)) return
+    container = document.createElement('div')
+    container.id = 'slot-probe-container'
+    container.setAttribute('data-slot-probe-container', '')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    root.render(
+      React.createElement(SlotOutlet, {
+        slot: slot as SlotKey,
+        keyedValue,
+        ownerProps: ownerProps ?? {}
+      })
+    )
+  }
+  const unmountProbeFn = (): void => {
+    try {
+      root?.unmount()
+    } catch {
+      // 探针容器清理幂等
+    }
+    container?.remove()
+    root = null
+    container = null
+  }
+  debug.unmountProbe = unmountProbeFn
+}

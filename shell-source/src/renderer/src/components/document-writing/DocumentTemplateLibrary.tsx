@@ -160,7 +160,7 @@ export function DocumentTemplateLibrary({
                     title={tmpl.name}
                     className={`ds-no-drag flex min-h-[84px] w-full flex-col items-start justify-between rounded-[14px] px-3 py-3 text-left transition duration-150 ${
                       activeTemplateId === tmpl.id
-                        ? 'bg-[var(--ds-sidebar-field-focus)] shadow-[0_8px_22px_rgba(65,83,112,0.08),inset_0_0_0_1px_color-mix(in_srgb,var(--ds-accent)_24%,var(--ds-sidebar-row-ring)),inset_0_1px_0_rgba(255,255,255,0.82)] dark:bg-white/[0.09] dark:shadow-[0_10px_24px_rgba(0,0,0,0.16),inset_0_0_0_1px_rgba(51,156,255,0.22)]'
+                        ? 'bg-[var(--ds-sidebar-field-focus)] shadow-[0_8px_22px_rgba(65,83,112,0.08),inset_0_0_0_1px_color-mix(in_srgb,var(--ds-accent)_24%,var(--ds-sidebar-row-ring)),inset_0_1px_0_rgba(255,255,255,0.82)] dark:bg-white/[0.09] dark:shadow-[0_10px_24px_rgba(0,0,0,0.16),inset_0_0_0_1px_rgba(10,132,255,0.22)]'
                         : 'bg-[color-mix(in_srgb,var(--ds-sidebar-field-bg)_60%,transparent)] shadow-[inset_0_0_0_1px_var(--ds-sidebar-row-ring)] hover:-translate-y-0.5 hover:bg-[var(--ds-sidebar-field-focus)] hover:shadow-[0_8px_20px_rgba(65,83,112,0.07),inset_0_0_0_1px_var(--ds-sidebar-row-ring)] dark:hover:bg-white/[0.07]'
                     }`}
                   >

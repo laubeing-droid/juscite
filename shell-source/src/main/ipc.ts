@@ -690,7 +690,7 @@ const BUILTIN_MODEL_PROVIDER_PRESETS: Array<{
   { id: 'kimi', name: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', models: ['kimi-k2.7-code', 'kimi-k2.6', 'kimi-k2.5', 'kimi-k2', 'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k'], endpointFormat: 'chat_completions' },
   { id: 'kimi-code', name: 'Kimi Code', baseUrl: 'https://api.kimi.com/coding/v1', models: ['kimi-for-coding'], endpointFormat: 'messages' },
   { id: 'qwen', name: 'Qwen', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-turbo', 'qwen-max', 'qwen-long'], endpointFormat: 'chat_completions' },
-  { id: 'glm', name: 'GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: ['glm-4.5', 'glm-4-plus', 'glm-4-air'], endpointFormat: 'chat_completions' },
+  { id: 'glm', name: 'GLM', baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4', models: ['glm-4.5', 'glm-4-plus', 'glm-4-air'], endpointFormat: 'chat_completions' },
   { id: 'minimax', name: 'MiniMax', baseUrl: 'https://api.minimax.chat/v1', models: ['MiniMax-Text-01', 'abab6.5s-chat', 'abab6.5g-chat'], endpointFormat: 'chat_completions' },
   { id: 'doubao', name: 'Doubao', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-1-6', 'doubao-1-5-pro-32k', 'doubao-1-5-lite-32k'], endpointFormat: 'chat_completions' },
   { id: 'mimo', name: 'Xiaomi MiMo', baseUrl: 'https://api.xiaomimimo.com/v1', models: ['mimo-v2.5-pro', 'mimo-v2.5'], endpointFormat: 'chat_completions' },

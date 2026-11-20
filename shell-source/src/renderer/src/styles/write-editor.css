@@ -134,7 +134,7 @@ summary,
 }
 
 [data-theme='dark'] .write-codemirror-host > .cm-editor {
-  --write-selection-bg: rgba(51, 156, 255, 0.58);
+  --write-selection-bg: rgba(10, 132, 255, 0.58);
   --write-selection-text: #f8fbff;
 }
 

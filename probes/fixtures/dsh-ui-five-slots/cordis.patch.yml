@@ -1,0 +1,6 @@
+# 探针侧合成包装（形状按 P1-HOST-API.md §1.3 官方 bundle 语法，与
+# probes/fixtures/dsh-ask-user/cordis.patch.yml 同构）：bundle 层 = 只 insert
+# 自己这一行。Node 半端为零工具占位模块（UI 插件的 Node 侧最小形态）。
+- insert:
+    - id: juscite-ui-five-slots
+      name: 'dsh-ui-five-slots'

@@ -32,6 +32,7 @@ import {
   X
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { SlotOutlet } from '../../slots/SlotOutlet'
 import type { ModelProviderModelGroup } from '@shared/ds-gui-api'
 import type { WorkspaceEntry } from '@shared/workspace-file'
 import type { AttachmentReference, ReviewTarget } from '../../agent/types'
@@ -1712,7 +1713,7 @@ export function FloatingComposer({
         {goalPanelOpen && slashQuery == null ? (
           <div
             ref={goalPanelRef}
-            className="absolute inset-x-2 bottom-full z-30 mb-3 overflow-hidden rounded-[26px] border border-ds-border bg-ds-card/95 p-3 shadow-[0_18px_52px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:bg-ds-card/90"
+            className="absolute inset-x-2 bottom-full z-30 mb-3 overflow-hidden rounded-[24px] border border-ds-border bg-ds-card/95 p-3 shadow-[0_18px_52px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:bg-ds-card/90"
           >
             <div className="flex items-start gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ds-border-muted text-ds-muted">
@@ -1994,6 +1995,11 @@ export function FloatingComposer({
                     ) : null}
                   </>
                 ) : null}
+                {/* 批4-01（issue #4 项 1）SLOT-4 composer 活动区：插件胶囊芯片
+                    并挂工具栏左区（design.md §7.2 conversation.input.activity；
+                    12px 圆角水洗底芯片形态，弹出面板类活动经 + 菜单的宿主代管
+                    面后续轮次扩展）。 */}
+                <SlotOutlet slot="conversation.input.activity" ownerProps={{ mode }} />
               </div>
             ) : null}
             <div

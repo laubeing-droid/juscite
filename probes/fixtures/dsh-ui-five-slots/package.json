@@ -1,0 +1,22 @@
+{
+  "name": "dsh-ui-five-slots",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "批4-01 验收载荷（合成包装，DSH client 插件真形态）：五族 slot 注册的带 UI DSH 形插件。wire 格式（window.__ModuleLoader__.load + {name, inject:['slots'], apply}）按生态真包 dsh-context@0.86.0 lib/client.js 解剖实录（见 PROVENANCE.md）。",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

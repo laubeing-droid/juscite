@@ -527,6 +527,32 @@ function main(): void {
     process.stderr.write('[juscite runtime] host.keychain bridge wired (shell ipc channel; secrets -> shell safeStorage)\n');
   }
 
+  // 批2-01 架-4（DSH 神似化·manifest 声明式装配）：插件装配清单——缺省
+  // <dataDir>/dsh-plugins/plugins.json，JUSCITE_PLUGINS_MANIFEST 覆盖路径。
+  // 清单缺失 = 面休眠不挂任何插件（与 MCP config 同姿态）；坏清单/单插件失败
+  // = 具名 stderr，进程与其余插件继续（module-contract §2.2 同构）。挂载出的
+  // 插件工具经 registerExternalToolNames/Policies 出线到动态工具名侧（模型
+  // 嘴面激活在批3-01 EXACT-NAME 注册面）；审批/追问全走既有 I-3/A7 门。
+  // 批4-01：宿主构造上移到 createHttpServer 之前——client 半端出线面
+  // （dshClientBundles，GET /v1/dsh/client-bundles 读）要求在 ctx 装配时在场；
+  // mountFromManifest 保持原位（服务端监听后异步装配，时序语义不变）。
+  const pluginsManifestPath = process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || defaultPluginsManifestPath(dataDir);
+  const dshHost = new DshPluginHost({
+    dataDir,
+    store,
+    bus,
+    gate,
+    userInputGate,
+    approvalPolicy: config.approvalPolicy ?? 'auto',
+    registerToolNames: registerExternalToolNames,
+    registerToolPolicies: registerExternalToolPolicies,
+    logger: {
+      info: (msg) => process.stderr.write(`[juscite runtime] ${msg}\n`),
+      warn: (msg) => process.stderr.write(`[juscite runtime] WARN ${msg}\n`),
+      error: (msg) => process.stderr.write(`[juscite runtime] ERROR ${msg}\n`),
+    },
+  });
+
   const server = createHttpServer({
     config,
     store,
@@ -566,30 +592,10 @@ function main(): void {
     codexAuth,
     // 批2-03：密文桥 face（null 时省略字段 = 缺省不注入，语义同 undefined）
     ...(hostKeychain ? { hostKeychain } : {}),
+    // 批4-01：DSH 插件 client 半端出线面（GET /v1/dsh/client-bundles 读）
+    dshClientBundles: () => dshHost.clientBundles(),
   });
 
-  // 批2-01 架-4（DSH 神似化·manifest 声明式装配）：插件装配清单——缺省
-  // <dataDir>/dsh-plugins/plugins.json，JUSCITE_PLUGINS_MANIFEST 覆盖路径。
-  // 清单缺失 = 面休眠不挂任何插件（与 MCP config 同姿态）；坏清单/单插件失败
-  // = 具名 stderr，进程与其余插件继续（module-contract §2.2 同构）。挂载出的
-  // 插件工具经 registerExternalToolNames/Policies 出线到动态工具名侧（模型
-  // 嘴面激活在批3-01 EXACT-NAME 注册面）；审批/追问全走既有 I-3/A7 门。
-  const pluginsManifestPath = process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || defaultPluginsManifestPath(dataDir);
-  const dshHost = new DshPluginHost({
-    dataDir,
-    store,
-    bus,
-    gate,
-    userInputGate,
-    approvalPolicy: config.approvalPolicy ?? 'auto',
-    registerToolNames: registerExternalToolNames,
-    registerToolPolicies: registerExternalToolPolicies,
-    logger: {
-      info: (msg) => process.stderr.write(`[juscite runtime] ${msg}\n`),
-      warn: (msg) => process.stderr.write(`[juscite runtime] WARN ${msg}\n`),
-      error: (msg) => process.stderr.write(`[juscite runtime] ERROR ${msg}\n`),
-    },
-  });
   void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {
     if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
       process.stderr.write(
