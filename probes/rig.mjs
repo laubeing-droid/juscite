@@ -46,12 +46,28 @@ function verifyNodeCanLoadAddon(nodeBin) {
   return r.status === 0;
 }
 
+/** Windows path-form-insensitive equality: process.execPath is always
+ * backslash-form on win32 while env/candidate strings may be forward-slash;
+ * a plain === between the two forms never matches, which used to make
+ * ensureAbiCompatibleNode re-exec itself forever (2026-11-20 gate round:
+ * JUSCITE_PROBE_NODE set to a forward-slash path -> unbounded re-exec chain,
+ * observed exit 3 after 200+ recursions). */
+function sameNodeBin(a, b) {
+  if (a === b) return true;
+  if (process.platform !== 'win32') return false;
+  return a.replace(/\//g, '\\').toLowerCase() === b.replace(/\//g, '\\').toLowerCase();
+}
+
 let cachedRuntimeNode = null;
 
 export function runtimeNode() {
   if (cachedRuntimeNode) return cachedRuntimeNode;
   const fromEnv = process.env.JUSCITE_PROBE_NODE;
-  if (fromEnv && existsSync(fromEnv)) {
+  // Explicit override is honoured only if the binary can actually load the
+  // addon; a mismatching override (e.g. system node26 vs ABI-127 addon) falls
+  // through to auto-resolution instead of producing a spawn that dies at the
+  // first store touch (2026-11-20 gate round).
+  if (fromEnv && existsSync(fromEnv) && verifyNodeCanLoadAddon(fromEnv)) {
     cachedRuntimeNode = fromEnv;
     return cachedRuntimeNode;
   }
@@ -78,7 +94,7 @@ export function runtimeNode() {
  * process is replaced, prior output would duplicate). */
 export function ensureAbiCompatibleNode() {
   const node = runtimeNode();
-  if (node === process.execPath) return;
+  if (sameNodeBin(node, process.execPath)) return;
   console.error(`[rig] node ${process.version} cannot load better-sqlite3 (ABI mismatch) - re-executing under ${node}`);
   const r = spawnSync(node, process.argv.slice(1), {
     stdio: 'inherit',
