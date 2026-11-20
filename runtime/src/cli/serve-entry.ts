@@ -16,6 +16,7 @@ import { OpenCodeDelegate } from '../delegate/opencode-delegate.js';
 import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
 import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
+import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
 import { GuiToolContext, GUI_TOOL_NAMES } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
 import { LEGAL_TOOL_NAMES, registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
@@ -518,6 +519,14 @@ function main(): void {
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);
 
+  // 批2-03（issue #14）壳↔runtime 密文桥：父子 ipc 通道在位（壳 spawn 带
+  // 'ipc' stdio）时构建 host.keychain face 并注入三模块密文域；standalone 直跑
+  // （探针 rig、无壳）返回 null = 三模块密文写面维持具名 503 fail-closed。
+  const hostKeychain = createProcessKeychainBridge();
+  if (hostKeychain) {
+    process.stderr.write('[juscite runtime] host.keychain bridge wired (shell ipc channel; secrets -> shell safeStorage)\n');
+  }
+
   const server = createHttpServer({
     config,
     store,
@@ -555,6 +564,8 @@ function main(): void {
     delegation,
     toolCatalog,
     codexAuth,
+    // 批2-03：密文桥 face（null 时省略字段 = 缺省不注入，语义同 undefined）
+    ...(hostKeychain ? { hostKeychain } : {}),
   });
 
   // 批2-01 架-4（DSH 神似化·manifest 声明式装配）：插件装配清单——缺省

@@ -24,6 +24,10 @@
  *   keychain:'unavailable'} 具名空表（has/status 不解密语义的关闭态投影）。
  *   请求携带 apiKey 字段的 provider 行同样具名拒绝落库（密钥面只属于
  *   host.keychain / K2 env，DB 无明文是探针字节级负向断言）。
+ *   批2-03（issue #14）：宿主装配经 setKeychain 注入壳↔runtime 密文桥 face
+ *   （stdio IPC RPC → 壳 safeStorage SecretStore，server/keychain-bridge.ts）
+ *   后，secrets set = keychain.set 真存、secrets get = keychain.get 存在性
+ *   投影（值永不出本面）；缺省（无壳 standalone）仍 503 fail-closed。
  *
  * 出站过闸（§5.3 M16 复用行 + M21 回写「出站点全量过闸」）：custom:models
  * 的远端探测（GET <baseUrl>/models）经宿主装配 isOffline 回调——离线具名
@@ -246,9 +250,19 @@ export interface SettingsModuleHandle {
   setAuditAppend(fn: SettingsAuditAppend): void;
   setIsOffline(fn: SettingsIsOffline): void;
   setFetcher(fn: SettingsFetcher): void;
-  /** keychain 达席（B0-R3 壳链可达时由宿主装配注入；缺省 null = 关闭态）。 */
-  setKeychain(fn: ((name: string) => Promise<string | null>) | null): void;
+  /** keychain 达席（B0-R3 壳链可达时由宿主装配注入；缺省 null = 关闭态）。
+   * 批2-03：缝升级为真存取两操作（原 `(name)=>string|null` 只能探在、
+   * POST secrets 存值会被丢弃——positive 化必须真写壳侧 safeStorage）。 */
+  setKeychain(fn: SettingsKeychain | null): void;
 }
+
+/** host.keychain 达席形状（宿主装配注入；生产实现 = 密文桥 face
+ * server/keychain-bridge.ts 的结构化子集）。get/set = secrets 面的最小存取
+ * 语义（值只在壳侧 safeStorage 密文落盘，本面只回存在性投影）。 */
+export type SettingsKeychain = {
+  get(name: string): Promise<string | null>;
+  set(name: string, value: string): Promise<void>;
+};
 
 export function createSettingsBookModule(deps: { dbPath: string }): SettingsModuleHandle {
   const store = new SettingsStore(deps.dbPath);
@@ -258,7 +272,7 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
     const res = await fetch(url, { signal: AbortSignal.timeout(init?.timeoutMs ?? SETTINGS_MODELS_PROBE_TIMEOUT_MS) });
     return { status: res.status, bodyText: await res.text() };
   };
-  let keychain: ((name: string) => Promise<string | null>) | null = null;
+  let keychain: SettingsKeychain | null = null;
 
   const module: RuntimeModule = {
     name: SETTINGS_MODULE_NAME,
@@ -283,7 +297,8 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
         }
       };
 
-      // ---- secrets（keychain 不可达 = 具名 503；list = 具名空表） ----
+      // ---- secrets（keychain 不可达 = 具名 503；list = 具名空表；
+      // 批2-03 注入后 set = keychain.set 真存壳侧 safeStorage） ----
       ctx.routes.register({
         method: 'POST',
         path: '/v1/juscite.settings.book/secrets/:name',
@@ -293,7 +308,7 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
           if (!b || typeof b.value !== 'string' || !b.value) {
             throw new RuntimeApiError('validation_error', 'secret needs a non-empty string value', 400);
           }
-          await keychain!(`${match.params.name}:${b.value.length}`);
+          await keychain!.set(match.params.name ?? '', b.value);
           return { name: match.params.name, stored: true, keychain: 'available' };
         },
       });
@@ -302,7 +317,7 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
         path: '/v1/juscite.settings.book/secrets/:name',
         handler: async (_req, match) => {
           requireKeychain();
-          const v = await keychain!(match.params.name ?? '');
+          const v = await keychain!.get(match.params.name ?? '');
           return { name: match.params.name, present: v !== null, keychain: 'available' };
         },
       });
@@ -461,7 +476,7 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
     setFetcher(fn: SettingsFetcher): void {
       fetcher = fn;
     },
-    setKeychain(fn: ((name: string) => Promise<string | null>) | null): void {
+    setKeychain(fn: SettingsKeychain | null): void {
       keychain = fn;
     },
   };
@@ -481,7 +496,7 @@ export function mountSettingsBookModule(
   setAuditAppend(fn: SettingsAuditAppend): void;
   setIsOffline(fn: SettingsIsOffline): void;
   setFetcher(fn: SettingsFetcher): void;
-  setKeychain(fn: ((name: string) => Promise<string | null>) | null): void;
+  setKeychain(fn: SettingsKeychain | null): void;
 } {
   const services = new ServiceRegistry();
   const handle = createSettingsBookModule(deps);

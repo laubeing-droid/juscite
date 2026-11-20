@@ -228,6 +228,12 @@ export interface RuntimeContext {
    * not-wired face (login/logout 503, status 200 available:false), never a
    * stub or a fabricated login state. */
   codexAuth?: CodexAuthManager;
+  /** 批2-03（issue #14）：壳↔runtime 密文桥 face（stdio IPC RPC，见
+   * server/keychain-bridge.ts）。在位时宿主装配注入 settings(M16)/
+   * privacy(M07)/mcp(M14) 三模块密文域（503 → positive）；缺省（standalone
+   * 直跑 serve-entry、无壳父子通道）= 不注入，三模块密文写面维持具名 503
+   * fail-closed 不留明文退路（既有负向断言不动）。 */
+  hostKeychain?: import('./keychain-bridge.js').HostKeychainFace;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -566,6 +572,17 @@ export function createHttpServer(ctx: RuntimeContext): Server {
       ]),
     );
   });
+
+  // 批2-03（issue #14）keychain 密文桥：三模块密文域宿主装配注入（seam 缺省
+  // null = 503 fail-closed 不变）。face 在位（壳 spawn 的父子 ipc 通道）时，
+  // 密钥经桥落壳侧 safeStorage（SecretStore/secrets.json）；缺省（探针 rig
+  // standalone 直跑）不注入，写面维持具名 503。三个缝同用一个 face（结构化
+  // 兼容：M16 get/set、M07 get/set、M14 get/set/delete）。
+  if (effectiveCtx.hostKeychain) {
+    settingsMounted.setKeychain(effectiveCtx.hostKeychain);
+    privacyMounted.setKeychain(effectiveCtx.hostKeychain);
+    mcpCenterMounted.setKeychain(effectiveCtx.hostKeychain);
+  }
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {
