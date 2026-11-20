@@ -1,0 +1,49 @@
+{
+  "generator": "tools/laws-subset-export.mjs (juscite issue #10 Part B)",
+  "source_release": {
+    "tag": "dataset-latest",
+    "commit_sha": "12c0ef55cc2a8dad8b6c53497f61e42c640c23c4",
+    "run_id": "42930576140.1",
+    "tree_sha256": "f1bf825a4fa9a31f9fceb8dfba9801515fb03baa713d814bebc6143eb9ff2f39",
+    "source_sha256sums_sha256": "144add55bfeb5c9f8a72bca481411ca271e2116e3f16b51fc7aa7bf201a030ac",
+    "schema_version": "2.3.0"
+  },
+  "filter": {
+    "FLFGDZWJFLDM": [
+      "0000",
+      "0100",
+      "0200",
+      "0300",
+      "0400",
+      "0600",
+      "1100"
+    ],
+    "basis": "lccc 私库 tools/delivery_paths.mjs legalDirectory 权威映射（01宪法+02法律+03行政法规+04监察法规+07司法解释）"
+  },
+  "files": {
+    "legal_documents.csv": {
+      "sha256": "8e53681058635f565b42f107fa8628fbc51f4b458737cce683743bf4f4c1a4cb",
+      "bytes": 36670225
+    },
+    "legal_contents.csv": {
+      "sha256": "b8410b8355c27df62a0b877566db8e79a5c210a788af55e6d7edf81c8e66d194",
+      "bytes": 42492213
+    },
+    "legal_relations.csv": {
+      "sha256": "4e8f18a8e8a7090eb4a0ebcd58a5b9d666e1338d280fa478af4aaea9d94042bc",
+      "bytes": 40
+    },
+    "legal_sources.csv": {
+      "sha256": "ebb0fa202dcf47e6c4135b27a70e784e7212fc388543453cc50bcc471a06f31e",
+      "bytes": 40
+    }
+  },
+  "rows": {
+    "legal_documents": 2360,
+    "legal_contents": 184646
+  },
+  "subset_zip": {
+    "sha256": "8392a49f751bab0af544d2f7e551eda900a6f0e32110cd78a2253f24aa93374d",
+    "bytes": 16820321
+  }
+}

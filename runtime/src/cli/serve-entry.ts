@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
@@ -126,10 +126,34 @@ function main(): void {
   // 模块照常启动）。
   const lawMirrorRoot = process.env.JUSCITE_LAW_MIRROR_ROOT;
   if (lawMirrorRoot && lawMirrorRoot.trim()) config.lawMirrorRoot = lawMirrorRoot.trim();
+  // 批5-03（issue #10 Part B）：随包核心立法子集缺省位——env 覆盖权保留（上方
+  // JUSCITE_LAW_MIRROR_ROOT 在场即不探测）。锚定 SHA256SUMS 存在性即可指向
+  // （完整性核验=law-library 既有 snapshot() 锚点语义，装配层不重复核对）；
+  // 随包基线=lccc 公库 dataset-latest（11-11 资产，业主钦定唯一可复现发布件）。
+  // 平推口径不 repack：dev 形态=packaging/laws-subset/law-data-subset；
+  // 打包轮 repack 挂 extraResources 时落 resources/law-data-subset（同锚探测）。
+  if (!config.lawMirrorRoot) {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      join(here, '..', '..', '..', 'packaging', 'laws-subset', 'law-data-subset'),
+      join(here, '..', '..', 'law-data-subset'),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(join(candidate, 'SHA256SUMS'))) {
+        config.lawMirrorRoot = candidate;
+        break;
+      }
+    }
+  }
   // 批6：M08 远端法规更新链出口（#97/#98）——同款聚合；缺省 = update 三面
   // 503 fail-closed（lccc 唯一镜像不依赖远端链，任务书桩测形态）。
   const lawOpsBase = process.env.JUSCITE_LAW_OPS_BASE;
   if (lawOpsBase && lawOpsBase.trim()) config.lawOpsBase = lawOpsBase.trim();
+  // 批5-03（issue #10 Part B）：lccc 公库 dataset-latest Release 基址——
+  // update/check+install 走公库发布件路径（四层哈希链核对）；与 opsBase
+  // （原版 legal-data 服务形态）互不影响。
+  const lawLcccReleaseBase = process.env.JUSCITE_LCCC_RELEASE_BASE;
+  if (lawLcccReleaseBase && lawLcccReleaseBase.trim()) config.lawLcccReleaseBase = lawLcccReleaseBase.trim();
 
   // C3 续批：M06/M07 anonymizer 仓根 + M14 juris-calculus 仓根 + Python 启动器
   // ——同款「env 只在 serve-entry 聚合为 config 初值」。缺省 = 面不可用
