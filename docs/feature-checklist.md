@@ -56,19 +56,19 @@
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| E1 | 钉钉机器人 | DWClient 回调、markdown 回复、/help /new /model 命令 | ✔（依赖 A1-A5 端点） |
-| E2 | 企微机器人 | WSClient、流式回复 replyStream | ✔ |
-| E3 | QQ 机器人 | markdown 模板→纯文本降级 | ✔ |
-| E4 | 飞书/Lark | fork 版 SDK websocket、文件回传 ≤50MB、失败降级 | ✔ |
-| E5 | 微信助手 | iLink bridge(18790)、QR 登录、long-poll 收信、文本/语音 | ✔ |
-| E6 | IM webhook | /claw/im POST + secret 双重头、多通道格式提取 | ✔ |
-| E7 | IM 联动 | 上一 turn 在跑→interrupt(discard) 换新线程；turn 404 自动重建；文本建 Schedule 任务 | ✔ |
+| E1 | 钉钉机器人 | DWClient 回调、markdown 回复、/help /new /model 命令 | 🗑 退役（批6-04 #18，2026-11-21，业主圈定 #7 评论 7046232837）：壳内 S 桩不接管（ipc 零 handler 实证），vendored DWClient 不接管；场景需要装生态插件（钉钉双向桥 ≥10） |
+| E2 | 企微机器人 | WSClient、流式回复 replyStream | 🗑 退役（批6-04 #18，业主圈定）：壳内 S 桩不接管（ipc 零 handler 实证）；场景需要装生态插件（dsh-message-gateway 等） |
+| E3 | QQ 机器人 | markdown 模板→纯文本降级 | 🗑 退役（批6-04 #18，业主圈定）：壳内 S 桩不接管（ipc 零 handler 实证）；场景需要装生态插件（市场 ≥10） |
+| E4 | 飞书/Lark | fork 版 SDK websocket、文件回传 ≤50MB、失败降级 | 🗑 退役（批6-04 #18，业主圈定）：壳内 S 桩不接管（ipc 零 handler 实证）；场景需要装生态插件（市场 ≥8） |
+| E5 | 微信助手 | iLink bridge(18790)、QR 登录、long-poll 收信、文本/语音 | 🗑 退役（批6-04 #18，业主二次改判 #7 评论 7046307247「M15 直接砍」）：runtime M15 juscite.weixin.link 模块+5 路由+probe-c3-weixin 33 checks 已删，vendored iLink bridge 不接管；复建保障=git 历史+跑路版三处在档；微信场景第一步仍试装生态 iLink 插件（≥4 同协议） |
+| E6 | IM webhook | /claw/im POST + secret 双重头、多通道格式提取 | 🗑 退役（批6-04 #18，业主圈定）：vendored /claw/im 不接管（壳内零实现实证）；市场有 27 平台统一网关 |
+| E7 | IM 联动 | 上一 turn 在跑→interrupt(discard) 换新线程；turn 404 自动重建；文本建 Schedule 任务 | 🗑 退役（批6-04 #18，业主圈定）：vendored 联动逻辑不接管（壳内零实现实证）；市场覆盖大半，interrupt 换线程语义若高频需要随自写插件补 |
 
 ## F. 调度与自动化（[壳]+[runtime]）
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| F1 | Schedule 任务 | claw:task:run/task:create-from-text、schedule:status；Schedule MCP stdio server（claw-schedule-mcp-node-entry） | ◆ |
+| F1 | Schedule 任务 | claw:task:run/task:create-from-text、schedule:status；Schedule MCP stdio server（claw-schedule-mcp-node-entry） | 🗑 退役（批6-04 #18，业主标「8。」按总包建议记账，可推翻重圈）：claw:task:*/schedule:* 全 S 桩（ipc 零 handler 实证），vendored claw-schedule-mcp 不接管；走生态 cron 插件或 DSH 本体 jobs。M09 日程模块不受影响（留） |
 | F2 | 学习迭代 | learning-iteration:status/list/get/queue/cancel/rollback。**B5-3 施工完成（2026-11-16，`e5e1b61`）**：learning-iteration.ts（2322 行，原版壳 LearningIterationRuntime 只读取证后改写为 runtime 进程内服务）六命令全通、走真 C2 通道（MemoryRecord origin='learning-iteration'+sourceIterationId）；probe-b5-f2-learn 25 checks 记账轮复核绿（无启动 ERROR） | ✔ |
 
 ## G. 文档/办公（[壳]+[资源]）
@@ -78,7 +78,7 @@
 | G1 | 文档解析流水线 | document/ intake→ocr→parser→semantic→ldir（Python） | ✔（五步全链运行时证据补齐 2026-11-15 `5843c55`：probe-g1-pipeline 双资源树 8 checks 复核绿，含保存步四产物+逐字节保真；尾帧 print 缺陷新候选另档——见 improvement-log 稳定性三件条） |
 | G2 | OCR | ocr_agent.py scan/batch/pipeline/auto 多引擎（壳 spawn `python ocr_agent.py auto`） | ✔ |
 | G3 | 办公运行时 | 内嵌 CPython 3.11.16（docx/openpyxl/pptx/lxml/PIL/reportlab）+ 启动自检 + pip 镜像修复 | ✔ |
-| G4 | 文书导出 | write:export、document:export-markdown/generate、legal-research:export-word、html-to-docx | ✔ |
+| G4 | 文书导出 | write:export、document:export-markdown/generate、legal-research:export-word、html-to-docx | 🗑 死桩不复活（批6-04 #18，业主圈定）：壳侧导出通道 D 桩维持不接管；生成=officecli（#3 已接模型嘴）+壳「另存为」原语另账；市场 Office 插件不装（与 officecli 重叠） |
 | G5 | 模板系统 | templates:list/save/save-source/delete/learn/generate | ✔ |
 | G6 | 写作辅助 | write:inline-completion、copy-rich-text、history | ✔ |
 | G7 | 字体 | office-fonts NotoSerifSC（OFL） | ✔ |
@@ -89,7 +89,7 @@
 |---|---|---|---|
 | H1 | 工作区管理 | pick/create/watch/unwatch + workspace-changed 推送 | ✔ |
 | H2 | 文件操作 | 读写/二进制/图片/剪贴板图像/重命名/删除/目录创建 | ✔ |
-| H3 | Git 集成 | branches/switch/create-and-switch、/v1/workspace/status | ✔（status 端点 501 stub → 真实现 2026-11-15 `5843c55`：runtime/src/server/workspace.ts 移植原版并修其 runGit 丢 cwd 缺陷；probe-h3-status 7 checks 复核绿） |
+| H3 | Git 集成 | branches/switch/create-and-switch、/v1/workspace/status | 🗑 退役（批6-04 #18，业主新裁 #7 评论 7046232837，2026-11-21）：壳 git:* 3 通道（git.ts 78 行+ipc/preload/白名单+GitBranchPicker 死组件+dev-mock）与 runtime /v1/workspace/status git 服务（workspace.ts 59 行+probe-h3-status 137 行）整体退役，route-table core 99→98；改稿留痕需求走文档历史形态（G6 族），不走 git |
 | H4 | 文件系统 MCP | filesystem-mcp-node-entry.cjs（白名单目录） | ✔ |
 
 ## I. 数据合规（[壳]+[runtime]+[资源]）
@@ -103,9 +103,9 @@
 
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
-| J1 | ima | auth-status/login/relogin/logout/refresh、MCP config 注入 | ✔ |
+| J1 | ima | auth-status/login/relogin/logout/refresh、MCP config 注入 | 🗑 退役（批6-04 #18，业主圈定）：壳内 7 通道 S 桩不接管记账（ipc 零 handler 实证，本批零删）；需要时试装 cc1104666/dsh-ima（扫码登录+relay） |
 | J2 | pkulaw | open-console/claim-token/auto-claim | ✔ |
-| J3 | 其他源 | yuandian/wk/tyc/qcc:open-console | ✔ |
+| J3 | 其他源 | yuandian/wk/tyc/qcc:open-console | 🗑 壳侧死桩退役（批6-04 #18，业主圈定，2026-11-21）：四 open-console 死桩通道（无 handler 实证）+preload 方法+白名单行+市场视图四按钮已删；能力走官方 MCP（mcp-center 已预置 qcc/pkulaw/yuandian，tyc 由 #17 补录，wk 业主不要）。pkulaw 4 通道属 J2 另账 |
 
 ## K. 模型与凭据（[壳]+[runtime]）
 
@@ -138,7 +138,7 @@
 
 ## 统计
 
-- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 48 / ◆ 6 / ◉ 4**——2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3），probe-b9-consistency 机检计数（◆=A10/A11/A12/F1/I1/K2，◉=A1/A2/A5/B2）
+- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 37 / ◆ 5 / ◉ 4 / 🗑 12**——2026-11-21 批6-04（#18）砍池 12 行圈注退役（E1-E7/F1/G4/H3/J1/J3，业主圈定正本=#7 评论 7046232837+7046307247；本表范围节未列的 H4/J2 两砍池行不在批6-04，留待后续票），probe-b9-consistency 机检计数（◆=A10/A11/A12/I1/K2，◉=A1/A2/A5/B2；F1 转 🗑）；前值 ✔48/◆6/◉4=2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3）
 - 口径史：v1 基线（换核前）为 54 行 = ✔17/◆14/◉23；各行翻转以行内注记 + improvement-log 批次条目为凭，统计行以机检计数为准、不再手写
 - 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与升级核对表）；探针映射权威正本 = docs/defect-probe-map.md
 - **B9 批次记账（2026-11-16，记账员）**：两提交 `95f0574`（verify.ps1 交付自检 99/99 全绿修复：哈希基线重建+产物锚点重锚）与 `2cde967`（账实四方互查机检探针，94→113 checks）已入 improvement-log 批次条目。记账轮独立复跑：`probes/probe-b9-verify.mjs` → [PASS] ALL CHECKS PASSED（verify.ps1 -TestRun 全绿）、`probes/probe-b9-consistency.mjs` → 113 checks 全绿、tsc TSC_OK。本行不改动上方统计三元组与任何表格行（I4 机检口径保持）。交付口径现行正本 = VERIFICATION §7（r2 现态）

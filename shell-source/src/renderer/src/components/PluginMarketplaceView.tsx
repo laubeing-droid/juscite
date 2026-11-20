@@ -3723,13 +3723,9 @@ function YuandianConfigPanel({
           <p className="mt-2 text-[12px] leading-5 text-ds-faint">
             {t('pluginMcpYuandianKeyHint')}
           </p>
-          <button
-            type="button"
-            onClick={() => void window.dsGui?.openYuandianConsole?.().catch(() => undefined)}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-ds-border bg-ds-card px-2.5 py-1 text-[12px] font-medium text-ds-ink transition hover:bg-ds-hover"
-          >
-            打开元典控制台（内置窗口）
-          </button>
+          {/* 批6-04（issue #18）J3 退役：「打开元典控制台」按钮原在此
+              （openYuandianConsole 死桩通道，无 handler）；已撤，元典数据走
+              官方 MCP（2026-11-21，issue #7 评论 7046232837）。 */}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {YUANDIAN_MCP_ENDPOINTS.map((endpoint) => (
               <span
@@ -3827,13 +3823,9 @@ function WkConfigPanel({
           <p className="mt-2 text-[12px] leading-5 text-ds-faint">
             {t('pluginMcpWkKeyHint')}
           </p>
-          <button
-            type="button"
-            onClick={() => void window.dsGui?.openWkConsole?.().catch(() => undefined)}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-ds-border bg-ds-card px-2.5 py-1 text-[12px] font-medium text-ds-ink transition hover:bg-ds-hover"
-          >
-            打开威科先行控制台（内置窗口）
-          </button>
+          {/* 批6-04（issue #18）J3 退役：「打开威科先行控制台」按钮原在此
+              （openWkConsole 死桩通道，无 handler）；已撤，wk 业主明确不要
+              （2026-11-21，issue #7 评论 7046232837）。 */}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {WK_MCP_ENDPOINTS.map((endpoint) => (
               <span
@@ -3927,13 +3919,9 @@ function QccConfigPanel({
           <p className="mt-2 text-[12px] leading-5 text-ds-faint">
             {t('pluginMcpQccKeyHint')}
           </p>
-          <button
-            type="button"
-            onClick={() => void window.dsGui?.openQccConsole?.().catch(() => undefined)}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-ds-border bg-ds-card px-2.5 py-1 text-[12px] font-medium text-ds-ink transition hover:bg-ds-hover"
-          >
-            打开企查查控制台（内置窗口）
-          </button>
+          {/* 批6-04（issue #18）J3 退役：「打开企查查控制台」按钮原在此
+              （openQccConsole 死桩通道，无 handler）；已撤，企查查数据走官方
+              MCP（2026-11-21，issue #7 评论 7046232837）。 */}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {QCC_MCP_ENDPOINTS.map((endpoint) => (
               <span
@@ -4012,13 +4000,9 @@ function TycConfigPanel({
           <p className="mt-2 text-[12px] leading-5 text-ds-faint">
             {t('pluginMcpTycKeyHint')}
           </p>
-          <button
-            type="button"
-            onClick={() => void window.dsGui?.openTycConsole?.().catch(() => undefined)}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-ds-border bg-ds-card px-2.5 py-1 text-[12px] font-medium text-ds-ink transition hover:bg-ds-hover"
-          >
-            打开天眼查控制台（登录 / OAuth，内置窗口）
-          </button>
+          {/* 批6-04（issue #18）J3 退役：「打开天眼查控制台」按钮原在此
+              （openTycConsole 死桩通道，无 handler）；已撤，天眼查走官方 MCP
+              目录（#17 补录，2026-11-21，issue #7 评论 7046232837）。 */}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {TYC_MCP_ENDPOINTS.map((endpoint) => (
               <span

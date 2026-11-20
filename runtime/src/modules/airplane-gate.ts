@@ -41,9 +41,10 @@
  *      兜底；session.webRequest 层壳自持 #210）——非 runtime 面，具名归类。
  *   O7 遥测/analytics → 代码实测零出站点（runtime/src grep fetch/telemetry/
  *      analytics 全量核对，2026-11-19）——无此出站面，具名「不存在」。
- *   O8 weixin iLink 外部协议 → transport 缺省未注入 = login 面具名 503
- *      fail-closed（modules/weixin-link.ts；真连经宿主装配注入 transport，
- *      注入形态的闸联动属注入方责任，头注具名）。
+ *   O8 weixin iLink → 【批6-04（issue #18）退役注记：原 M15 juscite.weixin.link
+ *      （transport 缺省未注入 = login 面具名 503 fail-closed）随 E5 圈定砍
+ *      （issue #7 评论 7046307247），模块已退役；微信场景走生态 iLink 插件
+ *      承接，插件侧出站闸联动属插件宿主装配责任。】
  *   非出站归类（loopback 127.0.0.1 本机自进程，不出网，不过闸）：delegate/
  *   opencode-runtime.ts + opencode-client.ts（本机 sidecar 健康/providers 读）、
  *   tools/mcp-server.ts + tools/runtime-face.ts → RUNTIME_URL（本机 runtime

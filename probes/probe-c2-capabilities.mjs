@@ -8,7 +8,7 @@
  *   1. build        HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD；构建目录
  *                   在 runtime/ 内以解析 node_modules，跑完即删）；
  *   2. mount        juscite.host.capabilities 模块经 ModuleHost 装配：start 无
- *                   失败；2 条新路由追加在 core 99 条之后（I-1），前 99 sha
+ *                   失败；2 条新路由追加在 core 99 条之后（I-1），前 98 sha
  *                   == 基线；路由 path 以 /v1/juscite.host.capabilities/ 前缀
  *                   （宿主校验面）；
  *   3. decl         六能力 CapabilityDecl 簿记可见（== 6 条），逐条形状校验
@@ -67,7 +67,7 @@ const REGISTRY_TABLE = [
 ];
 
 // 与 probe-host-route-table 同一基线常量（前 99 core 的 sha；漂移时两门同红）
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info',
   'GET /v1/threads',
@@ -80,7 +80,6 @@ const BASELINE_LINES = [
   'POST /v1/threads/:id/turns/:turnId/interrupt',
   'POST /v1/threads/:id/turns/:turnId/steer',
   'GET /v1/usage',
-  'GET /v1/workspace/status',
   'POST /v1/threads/:id/fork',
   'GET /v1/threads/:id/goal',
   'POST /v1/threads/:id/goal',
@@ -265,14 +264,14 @@ const { router, emitted, mounted } = await assembleHost();
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   const mountFailed = mounted.report?.failed?.length ?? 0; // 手动装配分支才有 report；helper 分支失败即抛
-  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 101', mountFailed === 0 && lines.length === 101, `len=${lines.length} failed=${mountFailed}`);
+  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 100', mountFailed === 0 && lines.length === 100, `len=${lines.length} failed=${mountFailed}`);
   check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[99]=声明面、[100]=裁决面',
-    lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])}`);
-  check('mount/first99-sha', '追加后前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+    lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `at98=${JSON.stringify(lines[98])} at99=${JSON.stringify(lines[99])}`);
+  check('mount/first99-sha', '追加后前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   check('mount/prefix', '两条路由 path 均带 /v1/juscite.host.capabilities/ 命名空间前缀（宿主 module_route_prefix 校验面）',
-    lines[99].startsWith('POST /v1/juscite.host.capabilities/') && lines[100].startsWith('POST /v1/juscite.host.capabilities/'),
-    `at99=${lines[99]} at100=${lines[100]}`);
+    lines[98].startsWith('POST /v1/juscite.host.capabilities/') && lines[99].startsWith('POST /v1/juscite.host.capabilities/'),
+    `at98=${lines[98]} at99=${lines[99]}`);
 }
 
 // ---------------------------------------------------------------------------

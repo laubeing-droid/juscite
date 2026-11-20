@@ -7,7 +7,7 @@
  * 断言：
  *   1. build        HEAD 源码临时 tsc 构建成功；
  *   2. mount        core 99 + C2 2 + support 4 = 105；4 条逐位追加（I-1）；
- *                   前 99 sha == 基线；capability 簿记 1 条；
+ *                   前 98 sha == 基线；capability 簿记 1 条；
  *   3. package      GET diagnostics → 六字段白名单包（app_version/platform/
  *                   arch/generated_at/license_state/table_counts）+ content
  *                   声明 no-case-content；tableCounts 命中宿主注入值；
@@ -37,12 +37,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -70,7 +70,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -133,7 +133,7 @@ const call = async (method, path, body) => {
 };
 
 // ---------------------------------------------------------------------------
-// 2) mount：105 条 + 追加位 + 前 99 sha + capability 簿记
+// 2) mount：105 条 + 追加位 + 前 98 sha + capability 簿记
 // ---------------------------------------------------------------------------
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 const EXPECTED_TAIL = [
@@ -144,11 +144,13 @@ const EXPECTED_TAIL = [
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 133（core 99 + C2 2 + cases 28 + support 4；cases 为负向断言宿主段；B4 后续 +8）', lines.length === 133, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'support 4 条逐位追加在 [129..132]（cases 28 条在 [101..128]）', EXPECTED_TAIL.every((want, i) => lines[129 + i] === want), JSON.stringify(lines.slice(129, 133)));
+  // 批6-04（issue #18）：core 99→98 重锚；132→134 修正=批5-02 cases manifest 2 条
+  // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
+  check('mount/count', '路由表 == 134（core 98 + C2 2 + cases 30【28 + 批5-02 manifest 2】+ support 4；cases 为负向断言宿主段；B4 后续 +8）', lines.length === 134, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  check('mount/tail-pos', 'support 4 条逐位追加在 [130..133]（cases 30 条在 [100..129]）', EXPECTED_TAIL.every((want, i) => lines[130 + i] === want), JSON.stringify(lines.slice(130, 134)));
   check('mount/prefix', 'support 路由均带 /v1/juscite.support.diagnostics/ 前缀（module_route_prefix 校验面）',
-    lines.slice(129, 133).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(129, 133)));
+    lines.slice(130, 134).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(130, 134)));
   check('mount/capability', 'capability 簿记 1 条（juscite.support.diagnostics.pkg，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.support.diagnostics.pkg', title: 'Support diagnostics (in-process, no case content)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)));
@@ -215,9 +217,9 @@ console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(SUPPORT_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(support) 后路由表还原 129（cases 段保留，只移除自己不重排）',
-    lines.length === 129 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at99=${lines[99]} at100=${lines[100]}`);
+  check('dispose/restore', 'disposeModule(support) 后路由表还原 130（cases 30 段保留，只移除自己不重排）',
+    lines.length === 130 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} at98=${lines[98]} at99=${lines[99]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === SUPPORT_MODULE_NAME)?.status === 'disposed');
 }
 

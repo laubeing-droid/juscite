@@ -15,7 +15,10 @@
  *   O5 knowledge 外部法源检索（juscite-gui 执行器 stdio 进程）✅ 本批（D 组）
  *   O6 应用级更新 = 壳侧 host.updater（壳自持，非 runtime 面）
  *   O7 遥测 = 代码实测零出站点（airplane-gate.ts 头注 grep 实证）
- *   O8 weixin iLink = transport 缺省未注入 503 fail-closed（probe-c3-weixin）
+ *   O8 weixin iLink = 【批6-04（issue #18）退役注记：原 M15 juscite.weixin.link
+ *      （transport 缺省未注入 503 fail-closed，probe-c3-weixin）随 E5 圈定砍
+ *      退役（issue #7 评论 7046307247），该出站面不复存在；微信场景走生态
+ *      iLink 插件承接，出站闸联动属插件宿主装配责任。】
  *
  * 断言：
  *   A. 过闸原语：离线 assertOutboundAllowed → policy_blocked 具名（message

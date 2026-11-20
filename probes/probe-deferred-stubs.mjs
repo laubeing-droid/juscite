@@ -113,8 +113,10 @@ const stubRoutes = [
   // probes/probe-b3-mcp.mjs, with the real face asserted right after the walk.
   ['POST', '/v1/model/generate'],
   // GET /v1/workspace/status graduated from stub to real implementation (H3,
-  // ROADMAP B1) - it must now answer 200 WorkspaceStatus, guarded by
-  // probes/probe-h3-status.mjs; removed from the 501 walk on the same change.
+  // ROADMAP B1) - retired in batch 6-04 (issue #18): the route itself was
+  // removed with the H3 git service (owner ruling, issue #7 comment
+  // 7046232837); probe-h3-status.mjs was withdrawn in the same batch. Still
+  // absent from the 501 walk (route no longer exists at all).
   ['GET', '/v1/threads/t1/review'],
   ['POST', '/v1/threads/t1/review'],
   // /data-compliance/* graduated from the decision-#9 wildcard 501 stubs to

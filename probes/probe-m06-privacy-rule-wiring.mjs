@@ -42,12 +42,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -75,7 +75,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -182,7 +182,7 @@ const waitFor = async (fn, timeoutMs, intervalMs = 120) => {
 };
 
 // ---------------------------------------------------------------------------
-// R) mount：137 表形 + 前 99 sha（I-1；表形逐位归 probe-b4b 权威）
+// R) mount：137 表形 + 前 98 sha（I-1；表形逐位归 probe-b4b 权威）
 // ---------------------------------------------------------------------------
 console.log('== R) mount + wiring (two-way injection, http-server 同款) ==');
 const redactionMounted = mountRedactionAnonymizerModule(router, {
@@ -216,8 +216,10 @@ priv.setRedactionLookup((sourceId) => {
 redactionMounted.setReviewRuleSink((input) => priv.appendReviewRule(input));
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 137（core 99 + C2 2 + audit 3 + redaction 17 + privacy 16；零新增路由）', lines.length === 137, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  // 批6-04（issue #18）：core 99→98 重锚；136→137 修正=批5-02 audit export 1 条
+  // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
+  check('mount/count', '路由表 == 137（core 98 + C2 2 + audit 4【含批5-02 export】+ redaction 17 + privacy 16；零新增路由）', lines.length === 137, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
 }
 
 // ---------------------------------------------------------------------------

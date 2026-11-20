@@ -134,9 +134,8 @@
     setDeepseekConfigFile: () => Promise.resolve({ ok: true }),
     openDeepseekConfigDir: () => Promise.resolve(),
 
-    getGitBranches: () => Promise.resolve({ ok: true, current: '', branches: [] }),
-    switchGitBranch: () => Promise.resolve({ ok: true, current: '' }),
-    createAndSwitchGitBranch: () => Promise.resolve({ ok: true, current: '' }),
+    // 批6-04（issue #18）H3 退役：getGitBranches/switchGitBranch/
+    // createAndSwitchGitBranch mock 已撤（业主圈定砍，2026-11-21）。
 
     listEditors: () => Promise.resolve({ ok: true, editors: [] }),
     openEditorPath: () => Promise.resolve({ ok: true }),

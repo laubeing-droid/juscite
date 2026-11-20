@@ -6,7 +6,7 @@
  *
  * 断言（验收探针行逐条对齐）：
  *   R. mount        core 99 + C2 2 + audit 3 + redaction 17（C3 3 + B5 批4 14）
- *                   = 121；17 条逐位追加（I-1），前 99 sha == 基线；
+ *                   = 121；17 条逐位追加（I-1），前 98 sha == 基线；
  *   1. 全链         源台账（#62 pick 登记/白名单外具名 unsupported/同哈希幂等）
  *                   → 任务（#66 startSource，treatment=blockmask）→ 页面产物
  *                   （#71 review + #72 page 40 行分页介质 + #73 缩略）
@@ -51,12 +51,12 @@ const { check, finish } = makeChecks();
 const ANONYMIZER_ROOT = process.env.JUSCITE_PROBE_ANONYMIZER_ROOT ?? '';
 if (!ANONYMIZER_ROOT) console.log('[skip] 外部仓实测段未开启：不设 JUSCITE_PROBE_ANONYMIZER_ROOT 就不碰业主仓（断开态全链走引擎桩）');
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -84,7 +84,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 const sha256File = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
@@ -211,7 +211,7 @@ const waitFor = async (fn, timeoutMs, intervalMs = 120) => {
 };
 
 // ---------------------------------------------------------------------------
-// R) mount：121 表形 + 17 条逐位 + 前 99 sha（I-1）
+// R) mount：121 表形 + 17 条逐位 + 前 98 sha（I-1）
 // ---------------------------------------------------------------------------
 console.log('== R) mount: append-only + I-1 snapshot ==');
 const stageEvents = [];
@@ -226,9 +226,9 @@ const mounted = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 122（core 99 + C2 2 + audit 4【批5-02 export】+ redaction 17）', lines.length === 122, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  const ok = REDACTION_ROUTES_17.every((want, i) => lines[105 + i] === want);
+  check('mount/count', '路由表 == 121（core 98 + C2 2 + audit 4【批5-02 export】+ redaction 17）', lines.length === 121, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  const ok = REDACTION_ROUTES_17.every((want, i) => lines[104 + i] === want);
   check('mount/tail-pos', 'redaction 17 条逐位追加在 audit 段之后：[105..121]（批5-02 audit export 段内追加 +1 后移）', ok,
     JSON.stringify(lines.slice(105, 122)));
 }
@@ -477,7 +477,7 @@ console.log('== 8) dispose ==');
   mounted.host.disposeModule(REDACTION_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule 后还原（audit 4 保留 + documents 21 = 126，均含批5-02 各 +1）',
-    lines.length === 126 && lines[101] === 'POST /v1/juscite.audit.ledger/entries', `len=${lines.length}`);
+    lines.length === 125 && lines[100] === 'POST /v1/juscite.audit.ledger/entries', `len=${lines.length}`);
 }
 
 // ---------------------------------------------------------------------------

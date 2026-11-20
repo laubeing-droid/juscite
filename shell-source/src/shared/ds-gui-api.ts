@@ -9,7 +9,9 @@ import type {
   ScheduleTaskFromTextResult
 } from './app-settings'
 import type { EditorListResult, EditorOpenResult, OpenEditorPathOptions } from './editor'
-import type { GitBranchesResult } from './git-branches'
+// 【批6-04（issue #18）H3 退役注记：GitBranchesResult 类型（./git-branches）
+// 与 getGitBranches / switchGitBranch / createAndSwitchGitBranch 三方法随业主
+// 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役。】
 import type {
   GuiUpdateChannel,
   GuiUpdateDownloadResult,
@@ -480,9 +482,6 @@ export type DsGuiApi = {
   setDeepseekConfigFile: (content: string) => Promise<JusciteConfigSaveResult>
   installOptionalMcpPackage: (packageId: 'flint-chart') => Promise<OptionalMcpInstallResult>
   openDeepseekConfigDir: () => Promise<PathOpenResult>
-  getGitBranches: (workspaceRoot: string) => Promise<GitBranchesResult>
-  switchGitBranch: (workspaceRoot: string, branch: string) => Promise<GitBranchesResult>
-  createAndSwitchGitBranch: (workspaceRoot: string, branch: string) => Promise<GitBranchesResult>
   listEditors: () => Promise<EditorListResult>
   openEditorPath: (options: OpenEditorPathOptions) => Promise<EditorOpenResult>
   listWorkspaceDirectory: (options: WorkspaceDirectoryTarget) => Promise<WorkspaceDirectoryListResult>
@@ -610,10 +609,8 @@ export type DsGuiApi = {
   claimPkulawToken: () => Promise<{ ok: boolean; message?: string; alreadyClaimed?: boolean; needLogin?: boolean; pointsBefore?: string; pointsAfter?: string }>
   getPkulawAutoClaim: () => Promise<{ enabled: boolean; lastClaimDate: string | null }>
   setPkulawAutoClaim: (enabled: boolean) => Promise<{ enabled: boolean; lastClaimDate: string | null }>
-  openYuandianConsole: () => Promise<{ ok: boolean; message?: string }>
-  openWkConsole: () => Promise<{ ok: boolean; message?: string }>
-  openTycConsole: () => Promise<{ ok: boolean; message?: string }>
-  openQccConsole: () => Promise<{ ok: boolean; message?: string }>
+  // 批6-04（issue #18）J3 退役：openYuandianConsole/openWkConsole/
+  // openTycConsole/openQccConsole 类型已撤（死桩无 handler；2026-11-21）。
   imaLogout: () => Promise<void>
   imaGetConfig: () => Promise<{
     cookie: boolean

@@ -14,8 +14,9 @@
  *      docs/defect-probe-map.md 出现（B2-B9 批次探针族全量在册）。
  *   I3 SPEC 勘误在案：spec-shim-runtime.md 必须保留 dated 勘误台账——≥3 处「勘误」、
  *      SE-01（delta=增量，FIX-02 依据）在档、B9 账实互查注记在档。
- *   I4 清单统计算术：统计行 ✔/◆/◉ 三元组与总行数 == 按逐行标注机检重算
- *      （统计行不再允许手写漂移——2026-11-16 互查发现 54/17/14/23 v1 口径与实况脱节后固化）。
+ *   I4 清单统计算术：统计行 ✔/◆/◉（批6-04 #18 起 + 🗑 退役行）与总行数 ==
+ *      按逐行标注机检重算（统计行不再允许手写漂移——2026-11-16 互查发现
+ *      54/17/14/23 v1 口径与实况脱节后固化；2026-11-21 批6-04 增补 🗑 第四元）。
  *   I5 交付数字三账互核：HANDOFF §2 opencode.exe 哈希 == packaging/hashes/opencode.exe.sha256
  *      == 盘上实算（streaming SHA-256）；verify.ps1 $expectedArtifacts 两哈希 == VERIFICATION §7
  *      r2 节；HANDOFF「N 项关键文件哈希」== tools/integrity-hashes.txt 实行数；分发产物文件在位；
@@ -136,7 +137,7 @@ let recount = null;
   const text = read('docs/feature-checklist.md');
   const lines = text.split(/\r?\n/);
   let sec = null;
-  const cnt = { '✔': 0, '◆': 0, '◉': 0, rows: 0, mRows: 0 };
+  const cnt = { '✔': 0, '◆': 0, '◉': 0, '🗑': 0, rows: 0, mRows: 0 };
   let inM = false;
   for (const line of lines) {
     const h = line.match(/^## ([A-Z])\./);
@@ -152,18 +153,20 @@ let recount = null;
     const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((s) => s.trim());
     if (cells.length !== 4) continue;
     const mark = cells[3];
-    const m = mark.includes('✔') ? '✔' : mark.includes('◆') ? '◆' : mark.includes('◉') ? '◉' : null;
+    // 批6-04（#18）：🗑 = 退役行（圈定砍，行内注记退役批次与承接），计入总行数
+    const m = mark.includes('✔') ? '✔' : mark.includes('◆') ? '◆' : mark.includes('◉') ? '◉' : mark.includes('🗑') ? '🗑' : null;
     if (m) { cnt[m]++; cnt.rows++; }
   }
   recount = cnt;
   const statsLine = lines.find((l) => /合计\s*\*\*\d+\s*行\*\*/.test(l));
   check('I4/统计行在位', `统计行存在且含三元组`, !!statsLine && /✔\s*\d+\s*\/\s*◆\s*\d+\s*\/\s*◉\s*\d+/.test(statsLine ?? ''), statsLine ?? 'missing');
-  const m = (statsLine ?? '').match(/✔\s*(\d+)\s*\/\s*◆\s*(\d+)\s*\/\s*◉\s*(\d+)/) ?? [];
-  const stated = { '✔': Number(m[1] ?? NaN), '◆': Number(m[2] ?? NaN), '◉': Number(m[3] ?? NaN) };
+  const m = (statsLine ?? '').match(/✔\s*(\d+)\s*\/\s*◆\s*(\d+)\s*\/\s*◉\s*(\d+)(?:\s*\/\s*🗑\s*(\d+))?/) ?? [];
+  const stated = { '✔': Number(m[1] ?? NaN), '◆': Number(m[2] ?? NaN), '◉': Number(m[3] ?? NaN), '🗑': Number(m[4] ?? 0) };
   const statedTotal = Number(((statsLine ?? '').match(/合计\s*\*\*(\d+)\s*行\*\*/) ?? [])[1] ?? NaN);
   check('I4/✔', `统计 ✔=${stated['✔']} == 重算 ${cnt['✔']}`, stated['✔'] === cnt['✔']);
   check('I4/◆', `统计 ◆=${stated['◆']} == 重算 ${cnt['◆']}`, stated['◆'] === cnt['◆']);
   check('I4/◉', `统计 ◉=${stated['◉']} == 重算 ${cnt['◉']}`, stated['◉'] === cnt['◉']);
+  check('I4/🗑', `统计 🗑=${stated['🗑']} == 重算 ${cnt['🗑']}（批6-04 退役行计数）`, stated['🗑'] === cnt['🗑']);
   check('I4/总行', `统计总行 ${statedTotal} == 重算 ${cnt.rows + cnt.mRows}（A-L ${cnt.rows} + M ${cnt.mRows}）`, statedTotal === cnt.rows + cnt.mRows);
 }
 

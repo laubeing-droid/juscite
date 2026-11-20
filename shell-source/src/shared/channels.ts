@@ -50,9 +50,9 @@ export const INVOKE_CHANNELS = [
   'deepseek:config:write',
   'mcp:install-optional-package',
   'deepseek:config:open-dir',
-  'git:branches',
-  'git:switch-branch',
-  'git:create-and-switch-branch',
+  // 【批6-04（issue #18）H3 退役注记：git:branches / git:switch-branch /
+  // git:create-and-switch-branch 三通道已移除（业主圈定砍，issue #7 评论
+  // 7046232837，2026-11-21）。】
   'editor:list',
   'editor:open-path',
   'file:list-workspace-directory',
@@ -120,10 +120,11 @@ export const INVOKE_CHANNELS = [
   'pkulaw:claim-token',
   'pkulaw:auto-claim-state',
   'pkulaw:auto-claim-set',
-  'yuandian:open-console',
-  'wk:open-console',
-  'tyc:open-console',
-  'qcc:open-console'
+  // 【批6-04（issue #18）J3 退役注记：yuandian/wk/tyc/qcc :open-console 四
+  // 通道死桩（无 handler 的 D 桩）已移除（业主圈定砍，issue #7 评论
+  // 7046232837，2026-11-21）；数据源能力走官方 MCP（mcp-center 目录已预置
+  // qcc/pkulaw/yuandian，tyc 由 #17 补录，wk 业主不要）。pkulaw 4 通道属
+  // J2 行另账。ima 7 通道属 J1 记账行，原样保留。】
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
