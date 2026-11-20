@@ -1,7 +1,7 @@
 /**
  * DSH 插件运行时上下文（cordis 形状子集；批2-01 架-1/3）。
  *
- * DSH 持久插件拿到的 ctx 是全量进程内 Cordis Context（notes-plugin-spec §5.1：
+ * DSH 持久插件拿到的 ctx 是全量进程内 Cordis Context（DSH 参照笔记 §5.1，2026-11-19：
  * 服务键开放 + ctx.on/effect/inject 等框架继承面）。本仓**只收子集**（形状
  * 对齐、语义收紧是 module-contract §7.1 乙案的既定取向）：
  *   - 服务键四键先行（本票范围句）：tools / approval / commands / events；
@@ -42,7 +42,7 @@ export type DshServiceKeyName = keyof typeof DSH_SERVICE_KEY_MAP;
 /** inject 白名单 = 映射表的键集合。 */
 export const DSH_INJECTABLE_KEYS: ReadonlySet<string> = new Set(Object.keys(DSH_SERVICE_KEY_MAP));
 
-/** DSH approval 闭集（notes-plugin-spec §7.2 / approval.md：fail-closed）。 */
+/** DSH approval 闭集（DSH 官方 approval 子系统文档口径：fail-closed）。 */
 export type DshApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
 
 /** 工具前置 waterfall 决策（P1-HOST-API §2.5：tools/pre-execute 返回空间）。 */

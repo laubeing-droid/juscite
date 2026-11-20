@@ -1,8 +1,7 @@
 /**
  * 架-2 事件面目录治理（批2-01；不变量 I-2 收紧不放宽）。
  *
- * DSH 侧对照（docs/internal/research/2026-11-19-DSH-compat-and-absorb/
- * notes-plugin-spec.md §6）：DSH 用 gen-cordis-catalog 生成事件目录，事件声明
+ * DSH 侧对照（DSH 官方仓事件目录机制，批2-01 参照笔记 2026-11-19）：DSH 用 gen-cordis-catalog 生成事件目录，事件声明
  * 带 `@mode` 标签，派发五模式（emit/waterfall/parallel/serial/bail）是事件公共
  * 合同，目录对声明与派发点做机检。Juscite 的对应物：32 个既有 kind（contract/
  * types.ts EventKind 联合，类型层白名单不变）升级为**目录式登记**——每个 kind
