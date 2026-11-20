@@ -4,7 +4,7 @@
  * §H "Git 集成"；ROADMAP B1 稳定性速赢项）。该端点此前是 decision-#9 的 501
  * 具名 stub（feature-test-report-0.2.0 autoRun#7），本单升级为真实现。
  *
- * 形状考古（juscite-Kun版/juscite/dist 只读）：
+ * 形状考古（原版 dist 只读；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）：
  *  - 路由：GET /v1/workspace/status?path=<ws>（dist/server/routes/index.js:199-205，
  *    鉴权同其他 v1 面）；
  *  - 无 path → 空状态（dist/server/routes/workspace.js buildWorkspaceStatusResponse）：

@@ -4,7 +4,7 @@
  *
  * 验收底册：.tmp-bughunt/audit/named-caliber-2.md §1（第 43-87 行）
  * 『全量目标深度』14 端点形状 + 行为断言 7 条 + 模型工具 14 个（形状对齐
- * 原版 juscite-Kun版 adapters/tool/knowledge-tool-provider.js）。
+ * 原版 adapters/tool/knowledge-tool-provider.js；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）。
  *
  * 守卫面：
  *   A. 静态语义：14 工具名具名放行（裸名 + juscite-gui 前缀名）+ policy 面

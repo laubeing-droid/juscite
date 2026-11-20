@@ -10,7 +10,8 @@
  * 修复（FIX-14）：文件头 stdlib 导入块补 `import json`。修两处——
  * 组装源头快照 packaging/out/baseline-app-dir（robocopy-step 基线）与
  * 成品树 packaging/out/app-dir（electron-builder 直接打包源）；
- * 外部基底 ../juscite-kun-组员跑路前作品/build/app-dir 属四参照目录只读，
+ * 外部基底参照目录（原 ../juscite-kun-组员跑路前作品/build/app-dir，已归档
+ * _archive-legacy/；实读=主仓 packaging/out 两份自副本）只读，
  * 未改动（见 FIX-14 交付 blocked 注记）。
  * 产物哈希基线重建随 E-3 业主裁定联动，不在本单收官。
  *

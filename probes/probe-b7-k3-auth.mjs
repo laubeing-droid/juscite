@@ -9,7 +9,7 @@
  *       逐工具形状表口径 = B7 批内同型纪律（probe-b7-delegation A/B/C/D/E）。
  *
  * 原版语义锚点（只读取证，逻辑改写非复制）：
- *   - juscite-Kun版 out/main/index.cjs CodexAuthManager（:5529 起）：
+ *   - 原版壳 out/main/index.cjs CodexAuthManager（:5529 起；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）：
  *     status（credential source local→juscite 两级尝试；account/read chatgpt
  *     账号 + model/list 摘要 + account/rateLimits/read 配额窗；binary 解析
  *     resolveCodexBinaryPath）/ login（account/login/start

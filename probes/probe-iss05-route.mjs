@@ -11,7 +11,7 @@
  *   - 内核 opencode 1.19.5 本体无 ChatGPT 后端路由（oauth 需 npm 外挂插件
  *     opencode-openai-codex-auth）→ 通道 = codex app-server 执行器（原版
  *     runtime-factory createModelClient 同构）；
- *   - 金标准 = juscite-kun-组员跑路前作品 dist/adapters/model/
+ *   - 金标准 = 原版 dist/adapters/model/（参照目录 juscite-kun-组员跑路前作品已归档 _archive-legacy/，考古 docs/archaeology/02-kun-packaging-line.md）
  *     codex-account-model-client.js（selectCodexModel 陈旧 slug 不上车 /
  *     looksLikeCodexModel / named failure codes）。
  *

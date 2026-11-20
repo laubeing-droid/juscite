@@ -32,3 +32,4 @@
 
 - 新文档引用 internal 面（四本账等）一律写 `docs/internal/<file>`；历史注释里的旧路径 `docs/improvement-log.md` 等已批量改链（2026-11-20，35 文件）
 - **将来转 public 前置**：git 历史清洗（filter-repo 清 internal 面历史）——主仓现 PRIVATE 无泄漏，此条挂账防忘
+- **转 public 清洗清单（批1-03 挂账 2026-11-20）**：`docs/archaeology/attachments/opencode-agents/` 10 件 agent 提示词为 LawX 衍生物、权利 UNKNOWN——对外分发前须随 LawX 授权一并评估（研究底稿 `docs/internal/research/2026-11-19-DSH-compat-and-absorb/absorb-opencode-line.md` §5）

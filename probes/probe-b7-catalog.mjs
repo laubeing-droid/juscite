@@ -7,7 +7,7 @@
  *       审计底册 .tmp-bughunt/audit/named-caliber-1.md §B1『全量目标深度』②-6
  *       「B4（tool_catalog_changed+指纹）随动」+ 逐工具形状表（目录面 = 注册进
  *       juscite-gui MCP server 的具名放行表 + 外部 MCP catalog 记录 + 技能目录）；
- *       原版只读取证：juscite-Kun版 dist/contracts/events.js:138-145
+ *       原版只读取证：dist/contracts/events.js:138-145（考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）
  *       ToolCatalogEvent（fingerprint/toolCount/changeKind: additive|breaking/
  *       toolNames≤50/message）+ dist/cache/tool-catalog-fingerprint.js（canonical
  *       JSON 键序 + 按名排序 + sha256 前 16 hex）+ dist/loop/agent-loop.js

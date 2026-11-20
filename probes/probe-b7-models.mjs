@@ -11,7 +11,7 @@
  *       A6/A7/B1/B5/C1 + C2/C3/C4/D2/I1），本探针全量深度锚点 = ROADMAP B7
  *       行 + 清单 A3/K1 行 + 壳消费端逐行取证（打包壳 out/main/index.cjs
  *       parseClawCommand :7410-7433、runPrompt turnBody.model :9941-9960、
- *       AppShell sendUserMessage body.model :4762；runtime 只读侧 Kun 版
+ *       AppShell sendUserMessage body.model :4762；runtime 只读侧原版（Kun 线，参照目录已归档 _archive-legacy/，考古 docs/archaeology/01-kun-shell-runtime.md）
  *       loop/agent-loop.js resolveTurnModel :4473-4506 + auto-model-router.js
  *       autoModelHeuristic :60-84）。
  *

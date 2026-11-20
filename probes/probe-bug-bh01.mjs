@@ -6,7 +6,7 @@
  * （waitForAssistantResult 读 detail.turns）死路、渲染端历史块恒空并触发
  * since_seq=0 全量重放。runtime/src/server/http-server.ts GET /v1/threads/:id。
  * 修复（FIX-01）：返回体补 turns[]（对齐原版 TurnSchema + hydrate 语义，
- * 参照 juscite-Kun版/juscite/dist/server/routes/threads.js 只读）与
+ * 参照原版 dist/server/routes/threads.js 只读——考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）与
  * latestSeq（取 store.maxSeqOf）。
  *
  * 本探针（回归守卫语义，全绿 = 缺陷不在）：

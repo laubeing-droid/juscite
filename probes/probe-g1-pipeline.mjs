@@ -11,7 +11,7 @@
  * 驱动对象（FIX-14 修的两处资源树，运行时双份核验）：
  *   - packaging/out/app-dir/resources         组装成品树（electron-builder 打包源）
  *   - packaging/out/baseline-app-dir/resources 组装源头快照（robocopy-step 基线）
- * 外部基底 ../juscite-kun-组员跑路前作品/build/app-dir 属四参照目录只读，不驱动。
+ * 外部基底参照目录（原 ../juscite-kun-组员跑路前作品/build/app-dir，已归档 _archive-legacy/）只读，不驱动；实读=主仓 packaging/out 自副本。
  *
  * 合成材料：虚构买卖合同 txt（direct_read 路径：intake 判 txt → 直读 →
  * LDIR → 语义 → 保存），纯 stdlib 可跑，不依赖 OCR 引擎二进制。
