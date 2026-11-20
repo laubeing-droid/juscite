@@ -96,7 +96,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -721,6 +721,46 @@ export interface SignedLegalManifest {
   };
 }
 
+// ---------------------------------------------------------------------------
+// 批5-03（issue #10 Part B）：lccc 公库 dataset-latest Release 更新链
+// （opsBase=原版 legal-data 服务形态之外的第二个远端形态；四层哈希链核对——
+// 公库无签名服务，验签语义具名降级，模块头注消解注记）
+// ---------------------------------------------------------------------------
+
+/** lccc dataset-manifest.json 的消费字段面（发布器 schema 子集；禁猜其余语义）。 */
+interface LcccDatasetManifest {
+  dataset?: { tree_sha256?: string; source_sha256sums_sha256?: string; schema_version?: string };
+  release?: { commit_sha?: string; tag?: string; run_id?: string };
+  files?: {
+    asset_name: string;
+    asset_sha256: string;
+    asset_size: number;
+    raw_sha256?: string;
+    raw_size?: number;
+    row_count?: number;
+    compression?: string;
+    source_name?: string;
+  }[];
+}
+
+/** check 阶段锚定的安装计划（install 消费；url 相对 base 拼）。 */
+interface LcccPlan {
+  base: string;
+  treeSha256: string;
+  commitSha: string;
+  /** dataset-manifest.dataset.source_sha256sums_sha256（第二层锚；install 落地深核）。 */
+  sourceSumsSha256: string;
+  /** 待落盘资产（下载→哈希核对→解包/落位）。 */
+  assets: { url: string; sha256: string; bytes: number; name: string }[];
+  /** 解包核对面（zip 成员 raw_sha256 来自 dataset-manifest 第四层）。 */
+  unzip: { zipName: string; rawSha256: string; rawBytes: number | undefined; outName: string }[];
+  documentCount: number;
+  totalBytes: number;
+}
+
+const LCCC_ASSET_NAMES = ['legal_documents.csv.zip', 'legal_contents.csv.zip', 'legal_relations.csv', 'legal_sources.csv', 'SHA256SUMS'] as const;
+const LCCC_MARKER = '.lccc-install.json';
+
 function compareDataVersions(left: string, right: string): number {
   const a = left.split('.').map((part) => Number(part) || 0);
   const b = right.split('.').map((part) => Number(part) || 0);
@@ -854,7 +894,11 @@ export interface LawArticleRow {
 }
 
 /** documents CSV :id 解析：WJBS（首列主键）与标题 BT 精确等值双匹配（一次流式
- * 扫描内同时比较，先 WJBS 命中先停；两值都未命中 = undefined，不猜）。 */
+ * 扫描内同时比较，先 WJBS 命中先停；两值都未命中 = undefined，不猜）。
+ * WJBS 双形匹配（issue #10 同款）：调用方给前缀形或裸 31 位码都能命中——
+ * 真镜像 documents.WJBS=「1.2.156.3005.6-<31位>」前缀形、contents.DE_01001/
+ * search articles 命中面=裸码形，跨面组合（articles 命中 → :id 回查元数据）
+ * 需要双形互认；全部是确定性字节比对，零语义赋值。 */
 export function findDocumentByKey(root: string, key: string): Promise<Record<string, string> | undefined> {
   return new Promise((resolve, reject) => {
     const rl = createInterface({ input: createReadStream(join(root, DOCS_CSV), { encoding: 'utf8' }), crlfDelay: Infinity });
@@ -863,6 +907,8 @@ export function findDocumentByKey(root: string, key: string): Promise<Record<str
     let first = true;
     let done = false;
     let found: Record<string, string> | undefined;
+    const keyBody = key.startsWith(WJBS_PREFIX) ? key.slice(WJBS_PREFIX.length) : key;
+    const keyPrefixed = key.startsWith(WJBS_PREFIX) ? key : WJBS_PREFIX + key;
     rl.on('line', (line) => {
       if (done) return;
       const { logical } = asm.push(first ? line.replace(/^\uFEFF/, '') : line);
@@ -872,12 +918,12 @@ export function findDocumentByKey(root: string, key: string): Promise<Record<str
         header = parseCsvLine(logical);
         return;
       }
-      if (!logical.includes(key)) return; // 粗筛：子串都不含必不精确等值
+      if (!logical.includes(key) && !logical.includes(keyBody)) return; // 粗筛：子串都不含必不精确等值
       const cells = parseCsvLine(logical);
       const wjbs = (cells[0] ?? '').trim();
       const btCol = header!.indexOf('BT');
       const bt = btCol >= 0 ? (cells[btCol] ?? '').trim() : '';
-      if (wjbs === key || (bt !== '' && bt === key)) {
+      if (wjbs === key || wjbs === keyBody || wjbs === keyPrefixed || (bt !== '' && bt === key)) {
         const row: Record<string, string> = {};
         for (let i = 0; i < header!.length; i++) row[header![i]!] = cells[i] ?? '';
         found = row;
@@ -896,7 +942,10 @@ export function findDocumentByKey(root: string, key: string): Promise<Record<str
 
 /** 条文全文读取：contents CSV 流式按 WJBS 过滤（可选条号集合二次过滤）。
  * codes 在场时单遍全扫以给出 missing（找不到即缺，如实报告不编造——engine
- * laws 包 corpus_articles 同款纪律）；缺省时按行序限量出面。 */
+ * laws 包 corpus_articles 同款纪律）；缺省时按行序限量出面。
+ * WJBS 双形匹配（issue #10：真实镜像 contents.DE_01001=裸 31 位码，而 documents
+ * .WJBS=「1.2.156.3005.6-<31位>」前缀形——单形比对在真镜像上恒不命中，probe-c3-
+ * law-library 随包子集段实证后修复；合成夹具自洽前缀形仍兼容）。 */
 export function readMirrorArticles(
   root: string,
   wjbs: string,
@@ -905,6 +954,7 @@ export function readMirrorArticles(
   const codes = (options.codes ?? []).filter((c) => c.trim());
   const codeSet = new Set(codes);
   const limit = Math.min(Math.max(Math.floor(options.limit ?? 10), 1), 50);
+  const wjbsBody = wjbs.startsWith(WJBS_PREFIX) ? wjbs.slice(WJBS_PREFIX.length) : '';
   return new Promise((resolve, reject) => {
     const rows: LawArticleRow[] = [];
     const found = new Set<string>();
@@ -914,7 +964,8 @@ export function readMirrorArticles(
       const codeCol = header.indexOf('DE_02001');
       const textCol = header.indexOf('DE_02002');
       if (wjbsCol < 0 || textCol < 0) return false; // 表头无主键列 = 镜像形态缺失，空面
-      if ((cells[wjbsCol] ?? '').trim() !== wjbs) return;
+      const cell = (cells[wjbsCol] ?? '').trim();
+      if (cell !== wjbs && cell !== wjbsBody) return;
       const contentCode = codeCol >= 0 ? (cells[codeCol] ?? '').trim() : '';
       const text = (cells[textCol] ?? '').trim();
       if (!text) return;
@@ -939,12 +990,14 @@ export function readMirrorArticles(
 
 /** relations CSV 沿革读取：lccc legal_relations.csv 现形态=表头 DE_03001..DE_03004
  * 零数据行（2026-11-20 本机实测）；GB/T 数据元语义不猜测（facets 同款纪律），
- * 匹配口径=行内任意单元格含 WJBS 子串（确定性、零语义赋值），≤50 行限量。 */
+ * 匹配口径=行内任意单元格含 WJBS 子串（前缀/裸码双形，issue #10 同款；
+ * 确定性、零语义赋值），≤50 行限量。 */
 export function readMirrorRelations(
   root: string,
   wjbs: string,
 ): Promise<{ header: string[]; relations: Record<string, string>[]; capped: boolean }> {
   const RELATIONS_CAP = 50;
+  const wjbsBody = wjbs.startsWith(WJBS_PREFIX) ? wjbs.slice(WJBS_PREFIX.length) : '';
   return new Promise((resolve, reject) => {
     const rows: Record<string, string>[] = [];
     let header: string[] = [];
@@ -952,7 +1005,7 @@ export function readMirrorRelations(
     scanCsvRows(root, 'legal_relations.csv', (h, cells) => {
       header = h;
       if (capped) return;
-      if (!cells.some((c) => c.includes(wjbs))) return;
+      if (!cells.some((c) => c.includes(wjbs) || (wjbsBody !== '' && c.includes(wjbsBody)))) return;
       if (rows.length >= RELATIONS_CAP) {
         capped = true;
         return;
@@ -1409,16 +1462,26 @@ export function createLawLibraryModule(deps: {
   mirrorRoot?: string;
   opsBase?: string;
   manifestVerifyKeyHex?: string;
+  /** 批5-03（issue #10 Part B）：lccc 公库 dataset-latest Release 基址（env
+   * 聚合于 serve-entry；设置后 update 面 check/install 走公库发布件路径）。 */
+  lcccReleaseBase?: string;
 }): LawLibraryModuleHandle {
   const anchors = new MirrorAnchorStore(deps.dbPath);
   let mirrorRoot = deps.mirrorRoot;
   let opsBase = deps.opsBase;
+  let lcccReleaseBase: string | undefined = deps.lcccReleaseBase?.trim().replace(/\/+$/, '') || undefined;
   let verifyKeyHex = deps.manifestVerifyKeyHex ?? DEFAULT_MANIFEST_VERIFY_KEY_HEX;
   let isOffline: (() => boolean) | undefined;
   const bundleRoot = join(dirname(deps.dbPath), 'bundle');
+  /** lccc 全量更新链落点（issue #10 Part B：镜像布局=4 CSV+SHA256SUMS+清单，
+   * 落 <dataDir>/modules/law-mirror/——lccc 唯一镜像仍为事实源，本目录只是
+   * 镜像的「本机承载位」；install 语义=原子换目录（.bak 回滚）。 */
+  const lcccMirrorDir = join(dirname(deps.dbPath), 'law-mirror');
 
   // ---- #97/#98 更新状态机（原版 snap 内存语义同款：不落库） ----
   let pendingManifest: SignedLegalManifest | null = null;
+  /** lccc 发布件计划（issue #10：check 阶段锚定，install 阶段消费；形状见 LcccPlan）。 */
+  let pendingLcccPlan: LcccPlan | null = null;
   let updatePhase: LawUpdatePhase = 'idle';
   let updateError: string | undefined;
   let latestVersion: string | undefined;
@@ -1471,9 +1534,14 @@ export function createLawLibraryModule(deps: {
   };
 
   /** #97 checkForUpdate（legalData.js 语义移植：下载/安装态幂等返回；其余错
-   * 误收敛为 phase=error 状态面而非 throw——原版 IPC 状态机同款）。 */
+   * 误收敛为 phase=error 状态面而非 throw——原版 IPC 状态机同款）。
+   * lccc 分支（issue #10 Part B）：lcccReleaseBase 在场时走公库 dataset-latest
+   * Release——release-SHA256SUMS → dataset-manifest.json 第一/二层核对；
+   * SHA256SUMS→文件 两层在 install 阶段逐条核对。版本语义=tree_sha256
+   * （内容派生；与原版 semver 比较不同形，同值=current）。 */
   async function checkForUpdate(): Promise<LawUpdateState> {
     if (updatePhase === 'downloading' || updatePhase === 'installing') return updateState();
+    if (lcccReleaseBase) return checkForUpdateLccc();
     const base = requireUpdateChain();
     requireOutbound();
     setUpdateState({ phase: 'checking', error: undefined, updateBytes: undefined, updateDownloadedBytes: undefined });
@@ -1508,6 +1576,212 @@ export function createLawLibraryModule(deps: {
         checkedAt: new Date().toISOString(),
       });
     }
+  }
+
+  /** 已安装 lccc 树标记（本机承载位 .lccc-install.json；缺文件 = 未装）。 */
+  function readLcccMarker(): { tree_sha256: string; commit_sha: string; installed_at: string } | null {
+    try {
+      return JSON.parse(readFileSync(join(lcccMirrorDir, LCCC_MARKER), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  /** lccc check 分支：四层链前两层核对 + 计划锚定（状态机语义与原版一致）。
+   * 具名降级注记：公库无 Ed25519 签名服务，本路径完整性=哈希链核对（防损坏
+   * 不防伪造上游），不冒充原版签名安全级。 */
+  async function checkForUpdateLccc(): Promise<LawUpdateState> {
+    const base = lcccReleaseBase!;
+    requireOutbound();
+    setUpdateState({ phase: 'checking', error: undefined, updateBytes: undefined, updateDownloadedBytes: undefined });
+    try {
+      const releaseSumsRes = await fetch(`${base}/release-SHA256SUMS`, { signal: AbortSignal.timeout(30_000) });
+      if (!releaseSumsRes.ok) throw new Error(`lccc release-SHA256SUMS 拉取失败：HTTP ${releaseSumsRes.status}`);
+      const releaseSums = await releaseSumsRes.text();
+      const releaseEntries = new Map<string, string>();
+      for (const line of releaseSums.split(/\r?\n/)) {
+        const m = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(line.trim());
+        if (m) releaseEntries.set(m[2]!.replace(/^\.\//, ''), m[1]!);
+      }
+      const manifestRes = await fetch(`${base}/dataset-manifest.json`, { signal: AbortSignal.timeout(30_000) });
+      if (!manifestRes.ok) throw new Error(`lccc dataset-manifest.json 拉取失败：HTTP ${manifestRes.status}`);
+      const manifestText = await manifestRes.text();
+      const manifestHash = createHash('sha256').update(manifestText, 'utf8').digest('hex');
+      // 第一层：manifest 字节 ↔ release-SHA256SUMS 条目
+      if (releaseEntries.get('dataset-manifest.json') !== manifestHash) {
+        throw new Error('lccc 清单核对失败：dataset-manifest.json 与 release-SHA256SUMS 不一致（哈希链第一层）');
+      }
+      const manifest = JSON.parse(manifestText) as LcccDatasetManifest;
+      // 第二层：manifest.source_sha256sums_sha256 ↔ release-SHA256SUMS 的 SHA256SUMS 条目
+      if (manifest.dataset?.source_sha256sums_sha256 !== releaseEntries.get('SHA256SUMS')) {
+        throw new Error('lccc 清单核对失败：source_sha256sums_sha256 与 release-SHA256SUMS 不一致（哈希链第二层）');
+      }
+      const treeSha256 = manifest.dataset?.tree_sha256 ?? '';
+      if (!/^[0-9a-f]{64}$/.test(manifest.dataset?.source_sha256sums_sha256 ?? '')) throw new Error('lccc 清单缺 source_sha256sums_sha256（fail-closed 不装）');
+      const commitSha = manifest.release?.commit_sha ?? '';
+      if (!/^[0-9a-f]{64}$/.test(treeSha256)) throw new Error('lccc 清单缺 tree_sha256（fail-closed 不装）');
+      const byName = new Map((manifest.files ?? []).map((f) => [f.asset_name, f]));
+      const assets: LcccPlan['assets'] = [];
+      const unzip: LcccPlan['unzip'] = [];
+      let totalBytes = 0;
+      let documentCount = 0;
+      for (const name of LCCC_ASSET_NAMES) {
+        const f = byName.get(name);
+        if (!f) throw new Error(`lccc 清单缺资产条目：${name}（fail-closed 不装）`);
+        assets.push({ name, url: `${base}/${name}`, sha256: f.asset_sha256, bytes: f.asset_size });
+        totalBytes += f.asset_size;
+        if (name === 'legal_documents.csv.zip') {
+          documentCount = f.row_count ?? 0;
+          unzip.push({ zipName: name, rawSha256: f.raw_sha256 ?? '', rawBytes: f.raw_size, outName: 'legal_documents.csv' });
+        }
+        if (name === 'legal_contents.csv.zip') {
+          unzip.push({ zipName: name, rawSha256: f.raw_sha256 ?? '', rawBytes: f.raw_size, outName: 'legal_contents.csv' });
+        }
+      }
+      // SHA256SUMS=平文件（非 zip 成员）：install 落地时按 source_sha256sums_sha256
+      // 逐字节核对（第二层深核），条目核对属第三层（installUpdateLccc）。
+      const marker = readLcccMarker();
+      if (marker && marker.tree_sha256 === treeSha256) {
+        pendingLcccPlan = null;
+        return setUpdateState({ phase: 'current', dataVersion: treeSha256, checkedAt: new Date().toISOString() });
+      }
+      pendingLcccPlan = { base, treeSha256, commitSha, sourceSumsSha256: manifest.dataset?.source_sha256sums_sha256 ?? '', assets, unzip, documentCount, totalBytes };
+      return setUpdateState({
+        phase: 'available',
+        latestVersion: `${treeSha256.slice(0, 12)}@${commitSha.slice(0, 12) || 'unknown'}`,
+        updateBytes: totalBytes,
+        checkedAt: new Date().toISOString(),
+        ...(dataVersion ? {} : { dataVersion: treeSha256 }),
+      });
+    } catch (error) {
+      return setUpdateState({
+        phase: 'error',
+        error: error instanceof Error ? error.message : String(error),
+        checkedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  /** lccc install 分支：逐资产断点续传下载（复用既有骨架）→ 第三/四层哈希
+   * 核对（SHA256SUMS 逐条 + zip 成员 raw_sha256）→ staged 全量核对后原子换
+   * 目录（.bak 回滚）。落盘布局 = lccc 镜像布局（4 CSV+SHA256SUMS+清单+标记）。 */
+  async function installUpdateLccc(plan: LcccPlan): Promise<LawUpdateState> {
+    requireOutbound();
+    setUpdateState({ phase: 'installing', error: undefined });
+    mkdirSync(lcccMirrorDir, { recursive: true });
+    const staged = `${lcccMirrorDir}.staged-${process.pid}`;
+    const backup = `${lcccMirrorDir}.bak`;
+    try {
+      const disk = statfsSync(lcccMirrorDir);
+      const freeBytes = Number(disk.bavail) * Number(disk.bsize);
+      // 下载面 + 解压面（两份 CSV 约 1.0GB）+ 512MB 既有余量口径
+      const required = plan.totalBytes + 2 * 1024 ** 3 + LEGAL_UPDATE_FREE_SPACE_MARGIN_BYTES;
+      if (!Number.isFinite(freeBytes) || freeBytes < required) {
+        throw new Error(`磁盘空间不足：lccc 全量更新至少需要 ${Math.ceil(required / 1024 ** 3)} GB 可用空间`);
+      }
+      let downloaded = 0;
+      for (const asset of plan.assets) {
+        setUpdateState({ phase: 'downloading', updateBytes: plan.totalBytes, updateDownloadedBytes: downloaded });
+        const target = join(staged, asset.name);
+        mkdirSync(dirname(target), { recursive: true });
+        // 复用既有断点续传骨架（Range+hashMeter+字节/SHA256 双校验；结构子集注入）
+        await downloadPackageWithResume({
+          schemaVersion: 1,
+          dataVersion: plan.treeSha256,
+          documentCount: plan.documentCount,
+          packageBytes: asset.bytes,
+          packageUrl: asset.url,
+          packageSha256: asset.sha256,
+          databaseBytes: 0,
+          databaseSha256: asset.sha256,
+        } as SignedLegalManifest, target, `${target}.meta.json`);
+        downloaded += asset.bytes;
+      }
+      setUpdateState({ phase: 'installing', updateBytes: plan.totalBytes, updateDownloadedBytes: plan.totalBytes });
+      // 第二层深核：下载落地的 SHA256SUMS 字节 ↔ check 锚定的 source_sha256sums_sha256
+      const sumsActual = createHash('sha256').update(readFileSync(join(staged, 'SHA256SUMS'))).digest('hex');
+      if (sumsActual !== plan.sourceSumsSha256) {
+        throw new Error('lccc SHA256SUMS 字节核对失败（哈希链第二层深核）');
+      }
+      // 第四层：zip 成员解压 + raw_sha256 核对（zlib inflateRaw=RFC1951）
+      for (const entry of plan.unzip) {
+        if (!entry.rawSha256) throw new Error(`lccc 清单缺 raw_sha256：${entry.zipName}（fail-closed 不装）`);
+        const raw = await inflateZipMember(join(staged, entry.zipName));
+        const actual = createHash('sha256').update(raw).digest('hex');
+        if (actual !== entry.rawSha256) throw new Error(`lccc 解压面核对失败：${entry.zipName} raw_sha256 不一致（哈希链第四层）`);
+        writeFileSync(join(staged, entry.outName), raw);
+        rmSync(join(staged, entry.zipName), { force: true });
+      }
+      // 第三层：SHA256SUMS 对落盘面逐条核对（镜像布局只含 4 CSV+SHA256SUMS；
+      // 全量 SHA256SUMS 的 md 树条目不在本布局内，不核对——具名边界）
+      const sumsText = readFileSync(join(staged, 'SHA256SUMS'), 'utf8');
+      const wanted = new Set(['legal_documents.csv', 'legal_contents.csv', 'legal_relations.csv', 'legal_sources.csv']);
+      let checked = 0;
+      for (const line of sumsText.split(/\r?\n/)) {
+        const m = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(line.trim());
+        if (!m) continue;
+        const name = m[2]!;
+        if (!wanted.has(name)) continue;
+        const actual = createHash('sha256').update(readFileSync(join(staged, name))).digest('hex');
+        if (actual !== m[1]) throw new Error(`lccc SHA256SUMS 核对失败：${name}（哈希链第三层）`);
+        checked += 1;
+      }
+      if (checked !== wanted.size) throw new Error(`lccc SHA256SUMS 核对不全：${checked}/${wanted.size}（fail-closed 不装）`);
+      writeFileSync(join(staged, 'dataset-manifest.json'), JSON.stringify({ tree_sha256: plan.treeSha256, commit_sha: plan.commitSha, installed_layout: 'law-mirror (4 CSV + SHA256SUMS)' }, null, 2) + '\n');
+      // 原子换目录（.bak 回滚复用既有语义）
+      rmSync(backup, { force: true, recursive: true });
+      if (existsSync(lcccMirrorDir)) renameSync(lcccMirrorDir, backup);
+      try {
+        renameSync(staged, lcccMirrorDir);
+      } catch (error) {
+        rmSync(lcccMirrorDir, { force: true, recursive: true });
+        if (existsSync(backup)) renameSync(backup, lcccMirrorDir);
+        throw error;
+      }
+      rmSync(backup, { force: true, recursive: true });
+      writeFileSync(join(lcccMirrorDir, LCCC_MARKER), JSON.stringify({
+        tree_sha256: plan.treeSha256,
+        commit_sha: plan.commitSha,
+        installed_at: new Date().toISOString(),
+      }) + '\n');
+      pendingLcccPlan = null;
+      return setUpdateState({
+        phase: 'current',
+        latestVersion: `${plan.treeSha256.slice(0, 12)}@${plan.commitSha.slice(0, 12) || 'unknown'}`,
+        dataVersion: plan.treeSha256,
+        updateBytes: undefined,
+        updateDownloadedBytes: undefined,
+        error: undefined,
+        bundle: { dataVersion: plan.treeSha256, documentCount: plan.documentCount, installedAt: new Date().toISOString() },
+      });
+    } catch (error) {
+      rmSync(staged, { force: true, recursive: true });
+      return setUpdateState({ phase: 'error', error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** zip 首成员 raw 解压（lccc 发布件=单成员 zip；store/deflate 两法）。
+   * 极简 local-header 读取——只信自家发布件形态，非通用 unzip。 */
+  async function inflateZipMember(path: string): Promise<Buffer> {
+    const buf = readFileSync(path);
+    if (buf.readUInt32LE(0) !== 0x04034b50) throw new Error(`zip 本地头签名不符：${basename(path)}`);
+    const method = buf.readUInt16LE(8);
+    const compressedSize = buf.readUInt32LE(18);
+    const nameLen = buf.readUInt16LE(26);
+    const extraLen = buf.readUInt16LE(28);
+    const start = 30 + nameLen + extraLen;
+    const slice = buf.subarray(start, start + compressedSize);
+    if (method === 0) return Buffer.from(slice);
+    const { createInflateRaw } = await import('node:zlib');
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const inf = createInflateRaw();
+      inf.on('data', (d: Buffer) => chunks.push(d));
+      inf.on('error', reject);
+      inf.on('end', () => resolve());
+      inf.end(slice);
+    });
+    return Buffer.concat(chunks);
   }
 
   /** 断点续传下载（legalData.js downloadPackageWithResume EXACT 移植；错误
@@ -1595,8 +1869,13 @@ export function createLawLibraryModule(deps: {
   }
 
   /** #98 installUpdate（legalData.js 全量包路径 EXACT 移植；delta 分支具名不
-   * 搬见头注；换库落点 = 模块自有 bundle 目录）。 */
+   * 搬见头注；换库落点 = 模块自有 bundle 目录）。lccc 分支（issue #10）：
+   * pendingLcccPlan 在场走公库发布件路径（落 law-mirror 原子换目录）。 */
   async function installUpdate(): Promise<LawUpdateState> {
+    if (pendingLcccPlan) {
+      if (updatePhase !== 'available') return updateState();
+      return installUpdateLccc(pendingLcccPlan);
+    }
     if (!pendingManifest || updatePhase !== 'available') return updateState();
     requireUpdateChain();
     requireOutbound();
@@ -1716,10 +1995,14 @@ export function createLawLibraryModule(deps: {
           type: 'string',
           description: '签名清单 Ed25519 验签公钥（SPKI DER hex）；缺省 = 原版 LICENSE_PUBLIC_KEY 同值',
         },
+        lcccReleaseBase: {
+          type: 'string',
+          description: 'lccc 公库 dataset-latest Release 基址（issue #10 Part B：全量更新链；release-SHA256SUMS→dataset-manifest.json→SHA256SUMS→文件 四层哈希链核对——公库无签名服务，验签语义=哈希链核对具名降级，不冒充签名安全级）；设置后 update/check+install 走 lccc 发布件路径（opsBase 原版 legal-data 服务形态不受影响）',
+        },
       },
     },
     inject: [],
-    apply(ctx: ModuleContext, config: { mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string }): void {
+    apply(ctx: ModuleContext, config: { mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string; lcccReleaseBase?: string }): void {
       if (config.mirrorRoot !== undefined) {
         if (typeof config.mirrorRoot !== 'string' || !config.mirrorRoot.trim()) {
           throw new ModuleHostError('module_config_invalid', `${LAW_MODULE_NAME}: mirrorRoot must be a non-empty string when present`);
@@ -1737,6 +2020,12 @@ export function createLawLibraryModule(deps: {
           throw new ModuleHostError('module_config_invalid', `${LAW_MODULE_NAME}: manifestVerifyKeyHex must be an even-length hex string when present`);
         }
         verifyKeyHex = config.manifestVerifyKeyHex;
+      }
+      if (config.lcccReleaseBase !== undefined) {
+        if (typeof config.lcccReleaseBase !== 'string' || !config.lcccReleaseBase.trim()) {
+          throw new ModuleHostError('module_config_invalid', `${LAW_MODULE_NAME}: lcccReleaseBase must be a non-empty string when present`);
+        }
+        lcccReleaseBase = config.lcccReleaseBase.trim().replace(/\/+$/, '');
       }
       // 批3-01：研究记录存储（模块自有数据目录 <modules>/juscite.law.library/
       // research-records/；不依赖镜像——研究记录是工作流载体，镜像检索面独立）
@@ -2091,7 +2380,7 @@ const SEARCH_NOTE =
  * 离线闸在 airplane 之后经 handle.setIsOffline 回接（settings 同款两段式）。 */
 export function mountLawLibraryModule(
   router: Router,
-  deps: { dbPath: string; mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string },
+  deps: { dbPath: string; mirrorRoot?: string; opsBase?: string; manifestVerifyKeyHex?: string; lcccReleaseBase?: string },
 ): { host: ModuleHost; anchors: MirrorAnchorStore; handle: LawLibraryModuleHandle } {
   const services = new ServiceRegistry();
   const handle = createLawLibraryModule(deps);

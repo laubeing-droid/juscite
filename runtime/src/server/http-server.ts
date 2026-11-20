@@ -116,6 +116,10 @@ export interface ServerConfig {
   /** 批6：远端法规更新链出口（M08 #97/#98；serve-entry 从 JUSCITE_LAW_OPS_BASE
    * 聚合）。缺省 = update 三面 503 fail-closed（lccc 唯一镜像不依赖远端链）。 */
   lawOpsBase?: string;
+  /** 批5-03（issue #10 Part B）：lccc 公库 dataset-latest Release 基址（serve-entry
+   * 从 JUSCITE_LCCC_RELEASE_BASE 聚合）——update/check+install 走公库发布件
+   * 路径（四层哈希链核对，具名降级注记见 law-library 模块）。 */
+  lawLcccReleaseBase?: string;
   /** C3 续批：自有仓公开面根（M06/M07 anonymizer 仓根、M14 juris-calculus
    * 仓根；serve-entry 分别从 JUSCITE_ANONYMIZER_ROOT / JUSCITE_JC_ROOT 聚合）。
    * 缺省 = 模块起但面 fail-closed unavailable。 */
@@ -371,6 +375,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     dbPath: c3ModuleDb(LAW_MODULE_NAME),
     mirrorRoot: effectiveCtx.config.lawMirrorRoot,
     opsBase: effectiveCtx.config.lawOpsBase,
+    lcccReleaseBase: effectiveCtx.config.lawLcccReleaseBase,
   });
   const tasksMounted = mountTasksBoardModule(router, {
     dbPath: c3ModuleDb(TASKS_MODULE_NAME),

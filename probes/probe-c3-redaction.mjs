@@ -39,6 +39,9 @@ const ANONYMIZER_ROOT = process.env.JUSCITE_PROBE_ANONYMIZER_ROOT ?? ''; // 业�
 const EXTERNAL_LIVE = ANONYMIZER_ROOT.length > 0;
 if (!EXTERNAL_LIVE) console.log('[skip] 外部仓实测段（4-5/7）关闭：不设 JUSCITE_PROBE_ANONYMIZER_ROOT 就不碰业主仓');
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
+// 合成材料探针邮箱（issue #10 修正：原声明在第 4 段 if 块内，第 7 段第二 if 块
+// 引用即 ReferenceError——真仓段 7 自诞生即不可达；提升到模块顶层）
+const SECRET_EMAIL = 'bingqi-claimer@example.invalid';
 
 const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
 const BASELINE_LINES = [
@@ -161,7 +164,6 @@ const mounted = mountRedactionAnonymizerModule(router, {
 // ---------------------------------------------------------------------------
 if (EXTERNAL_LIVE) {
 console.log('== 4) scrub via public CLI ==');
-const SECRET_EMAIL = 'bingqi-claimer@example.invalid';
 let jobA = null;
 {
   const text = `委托代理合同归档：联系人邮箱 ${SECRET_EMAIL}，请按卷宗编号存放。`;
