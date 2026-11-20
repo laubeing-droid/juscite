@@ -597,3 +597,38 @@ export { name, Config, inject, apply }
 ---
 
 *报告完。全部证据行号可复现：Cordis/DSH 侧取自 `D:\Codex\1.法律工作区\juscite工作区\dsh-askuser-index.js`、`dsh-askuser-readme.md` 与 DSH 安装目录 `...\skills\dsh-doc\references\host-plugin.md`；Juscite 侧取自 `runtime/src/{tools/mcp-server.ts, server/tool-allowlist.ts, mcp/tool-search.ts, server/router.ts, server/events.ts, server/http-server.ts, contract/types.ts}`。*
+
+---
+
+## 9. CommandKey 幂等重放口径（批5-02 增补，2026-11-21）
+
+> 增补性质：本文件 §1-§8 为 C1 工单原稿（只读分析）；本节为批5-02（issue #9）
+> 纪律补强随批增补的**模块写面契约口径**，自本批起新模块写面采纳，存量模块
+> 不回改（absorb-harness.md §四 W3 行同款）。
+
+### 9.1 口径来源
+
+legal-harness `src/legal_harness/state/command_tx.py`（A4 原子命令提交）：
+每个业务命令把「revision 检查 + 新版本 + 依赖更新 + **CommandKey 幂等回执**
++ change_seq + 审计条目」装进**同一个数据库事务**；`authorize()` 在幂等重放
+返回**之前**运行。只抄口径零 import。
+
+### 9.2 三条纪律（新模块写面契约）
+
+1. **重放返回同响应**：同一 CommandKey（调用方域 + scope + request id）重复
+   提交同一命令 → 返回首次执行的缓存结果，不重复执行业务写；同键不同命令体
+   → 具名拒（`idempotency_conflict`），绝不静默覆盖。
+2. **authorize 先于重放**：鉴权/资格校验必须发生在幂等回执查表**之前**——
+   被撤权主体不得借旧 request id 读缓存结果（harness execute_command :49 同款
+   顺序）。
+3. **回执与业务写同事务**：幂等回执与业务行同库事务落盘（回执缺失 = 命令未
+   发生；业务回滚 = 回执一并回滚）。跨库形态（如审计链独立 DB）按
+   audit-ledger.ts 批5-02 头注的 fail-fast + 对账边界如实声明，不冒充原子。
+
+### 9.3 采纳面
+
+- **本批落地件**：cases-registry manifest 写面（UNIQUE(case_id) 原子替换 =
+  幂等重建语义）、documents-shelf delivery-check（同名 target 冲突 409、
+  CAS 同址 put 幂等验哈返回）。
+- **存量模块**：不回改（M01-M21 既有写面语义各自成立）。
+- **后续新模块**：写面设计评审按本节三条对照。

@@ -37,17 +37,31 @@
  * 审计：create/updateContent/delete/restore/purge/rollback/ai apply 经宿主装配
  * auditAppend 回调落 M19 哈希链（模块不 import 模块，§5.4.2）。
  *
+ * 批5-02（issue #9，2026-11-21）W7 文书交付深检：POST /delivery-check（模块
+ * 段尾追加 1 条）——docx 交付前对实际文件七项真检（正文/表格/页眉脚/文本框
+ * 逐 part 扫描、批注/修订/隐藏残留/占位符/禁值），经 server/python-subprocess
+ * 通道跑本仓自持 CLI runtime/scripts/docx_deep_check.py（口径移植自 legal-
+ * harness word_template.py final_document_check，只抄口径零 import）；改名前
+ * 后各检一次（staging 检 → rename → delivered 再检，两检 sha256 比对，harness
+ * commit_formal 同款——检查 A 交付 B 在此链上不可能）；交付字节落 CAS 存证
+ * （批5-02 W2 runtime/store/cas.ts 首个消费方）。检查对象限受管交付根
+ * （resolveUnderRoot containment，harness _safe_source 同款；越界 400）。
+ *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.documents.shelf/。
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
 import type { Router } from '../server/router.js';
+import { defaultPythonLauncher, runPythonCli } from '../server/python-subprocess.js';
+import { resolveUnderRoot } from '../server/path-guard.js';
+import { CasStore } from '../store/cas.js';
 
 export const DOCUMENTS_MODULE_NAME = 'juscite.documents.shelf';
 
@@ -474,9 +488,31 @@ export interface DocumentsModuleHandle {
   setAuditAppend(fn: DocumentsAuditAppend): void;
 }
 
-export function createDocumentsShelfModule(deps: { dbPath: string; mirrorRoot: string }): DocumentsModuleHandle {
+export interface DocumentsShelfDeps {
+  dbPath: string;
+  mirrorRoot: string;
+  /** 批5-02 W7：docx 深检通道（缺省 = 平台缺省启动器，装配层可覆盖）。 */
+  pythonLauncher?: string;
+  /** 深检 CLI 路径（缺省 = 本模块编译产物相对 runtime/scripts/ 推导——
+   * dist/modules/documents-shelf.js → ../../scripts/docx_deep_check.py；
+   * 探针临时构建树同构推导亦落真源）。 */
+  deepCheckScript?: string;
+  /** CAS 存证根（缺省 = <mirrorRoot>/../cas）。 */
+  casRoot?: string;
+  /** 受管交付根（深检对象 containment 根；缺省 = <mirrorRoot>/../deliveries）。 */
+  deliveryRoot?: string;
+}
+
+export function createDocumentsShelfModule(deps: DocumentsShelfDeps): DocumentsModuleHandle {
   const store = new DocumentsStore(deps.dbPath, deps.mirrorRoot);
   let auditAppend: DocumentsAuditAppend | null = null;
+
+  // 批5-02 W7 深检装配（缺省推导：脚本随模块源树；交付根/CAS 根挂模块域内）。
+  const pythonLauncher = deps.pythonLauncher ?? defaultPythonLauncher();
+  const deepCheckScript =
+    deps.deepCheckScript ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'docx_deep_check.py');
+  const deliveryRoot = deps.deliveryRoot ?? join(deps.mirrorRoot, '..', 'deliveries');
+  const casStore = new CasStore(deps.casRoot ?? join(deps.mirrorRoot, '..', 'cas'));
 
   const module: RuntimeModule = {
     name: DOCUMENTS_MODULE_NAME,
@@ -761,6 +797,148 @@ export function createDocumentsShelfModule(deps: { dbPath: string; mirrorRoot: s
           return row;
         },
       });
+
+      // ---- 批5-02（issue #9）W7 文书交付深检（模块段尾追加 1 条） ----
+
+      // POST /delivery-check —— docx 交付七项真检（正文/表格/页眉脚/文本框
+      // 全 part 扫描 + 批注/修订/隐藏残留/占位符/禁值），改名前后各检一次，
+      // 交付字节落 CAS 存证。见本文件头注「批5-02 W7」节。
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.documents.shelf/delivery-check',
+        handler: async (_req, _match, body) => {
+          const b = body as Record<string, unknown> | undefined;
+          if (!b || typeof b !== 'object' || Array.isArray(b)) {
+            throw new RuntimeApiError('validation_error', 'delivery-check needs a JSON object body', 400);
+          }
+          const ALLOWED = ['allowComments', 'allowRevisions', 'forbiddenValues', 'path', 'targetName'];
+          for (const key of Object.keys(b).sort()) {
+            if (!ALLOWED.includes(key)) {
+              throw new RuntimeApiError('validation_error', `delivery-check fields not closed (unexpected key: ${key})`, 400);
+            }
+          }
+          if (typeof b.path !== 'string' || !b.path.trim()) {
+            throw new RuntimeApiError('validation_error', 'delivery-check needs a non-empty string path (relative to the managed delivery root)', 400);
+          }
+          if (b.targetName !== undefined && (typeof b.targetName !== 'string' || !b.targetName.trim())) {
+            throw new RuntimeApiError('validation_error', 'delivery-check targetName must be a non-empty string', 400);
+          }
+          if (b.forbiddenValues !== undefined && (!Array.isArray(b.forbiddenValues) || b.forbiddenValues.some((v) => typeof v !== 'string' || !v.trim()))) {
+            throw new RuntimeApiError('validation_error', 'delivery-check forbiddenValues must be an array of non-empty strings', 400);
+          }
+          if (b.allowComments !== undefined && typeof b.allowComments !== 'boolean') {
+            throw new RuntimeApiError('validation_error', 'delivery-check allowComments must be a boolean', 400);
+          }
+          if (b.allowRevisions !== undefined && typeof b.allowRevisions !== 'boolean') {
+            throw new RuntimeApiError('validation_error', 'delivery-check allowRevisions must be a boolean', 400);
+          }
+          // 受管根 containment（harness _safe_source 口径）：源与交付目标都锁
+          // 在 deliveryRoot 内，词法规范化 + relative 判逃逸，越界具名 400。
+          const srcGuard = resolveUnderRoot(deliveryRoot, b.path);
+          if (!srcGuard.ok) {
+            throw new RuntimeApiError('validation_error', `delivery-check path rejected: ${srcGuard.reason}`, 400);
+          }
+          const srcPath = srcGuard.abs;
+          if (!/\.docx$/i.test(srcPath)) {
+            throw new RuntimeApiError('validation_error', 'delivery-check deep scan supports .docx only (txt/pdf faces are named not-built)', 400);
+          }
+          try {
+            if (!statSync(srcPath).isFile()) throw new Error('not a regular file');
+          } catch {
+            throw new RuntimeApiError('not_found', `delivery-check source not found: ${b.path}`, 404);
+          }
+          const targetName = typeof b.targetName === 'string' ? b.targetName.trim() : null;
+          if (targetName !== null && (/[\\/]/.test(targetName) || targetName === '..' || targetName.startsWith('.') || targetName.includes('\0'))) {
+            throw new RuntimeApiError('validation_error', 'delivery-check targetName must be a bare file name (no separators/dotfiles)', 400);
+          }
+
+          // 深检一跳：python-subprocess 通道跑自持 CLI（stdin JSON 进/stdout
+          // JSON 出）；非 PASS → 422 具名 findings，引擎坏 → 502 具名。
+          const runDeepCheck = async (checkPath: string): Promise<Record<string, unknown>> => {
+            const result = await runPythonCli({
+              launcher: pythonLauncher,
+              args: [deepCheckScript],
+              stdin: JSON.stringify({
+                path: checkPath,
+                forbidden_values: Array.isArray(b.forbiddenValues) ? b.forbiddenValues : [],
+                allow_comments: b.allowComments === true,
+                allow_revisions: b.allowRevisions === true,
+              }),
+              timeoutMs: 60_000,
+            });
+            if (result.timedOut || result.aborted) {
+              throw new RuntimeApiError('provider_unavailable', 'delivery_check/engine_error: docx deep check timed out or aborted', 503);
+            }
+            let parsed: Record<string, unknown>;
+            try {
+              parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+            } catch {
+              throw new RuntimeApiError('provider_unavailable', `delivery_check/engine_error: deep check CLI returned non-JSON (exit ${result.code}; stderr: ${result.stderrTail.slice(0, 200)})`, 503);
+            }
+            if (parsed.status !== 'PASS') {
+              // 深检失败 = 交付内容不合规（占位符/禁值/批注/修订/隐藏残留等
+              // 具名 findings 进 details；错误闭集纪律：validation_error 族）。
+              throw new RuntimeApiError('validation_error', `delivery_check/failed: ${String(parsed.error ?? 'unknown deep check failure')}`, 400, { findings: parsed.findings ?? [] });
+            }
+            return parsed;
+          };
+
+          // 交付链（harness commit_formal 映射）：copy → staging → 深检#1 →
+          // rename → 深检#2 → 双检 sha256 与 CAS 地址一致才发回执——改名前后
+          // 各检一次，检查的就是各自当下那份实际文件。
+          const stagingPath = targetName ? join(deliveryRoot, `.${targetName}.${process.pid}.${Date.now()}.staging`) : null;
+          try {
+            mkdirSync(deliveryRoot, { recursive: true });
+            if (stagingPath) copyFileSync(srcPath, stagingPath);
+            const firstCheck = await runDeepCheck(stagingPath ?? srcPath);
+            if (!stagingPath) {
+              // 单检模式：不交付，只对源文件深检一次（CAS 存证照落）。
+              const put = casStore.putBytes(readFileSync(srcPath));
+              return { status: 'PASS', mode: 'check-only', casRef: put.ref, outputSha256: put.sha256, check: firstCheck };
+            }
+            const targetPath = join(deliveryRoot, targetName!);
+            try {
+              statSync(targetPath);
+              throw new RuntimeApiError('conflict', `delivery target already exists: ${targetName}`, 409);
+            } catch (err) {
+              if (err instanceof RuntimeApiError) throw err;
+            }
+            renameSync(stagingPath, targetPath);
+            const deliveredCheck = await runDeepCheck(targetPath);
+            const sha1 = String(firstCheck.output_sha256);
+            const sha2 = String(deliveredCheck.output_sha256);
+            if (sha1 !== sha2) {
+              // 保留现场不清理：已交付文件就是事实，具名暴露由调用方处置
+              // （harness final_output_hash_changed 同款口径）。
+              throw new RuntimeApiError('internal_error', `delivery_check/final_output_hash_changed: staging sha ${sha1} != delivered sha ${sha2} — file mutated mid-delivery`, 500);
+            }
+            // 交付字节（改名后的 delivered 文件本体）入 CAS 存证。
+            const put = casStore.putBytes(readFileSync(targetPath));
+            auditAppend?.({
+              kind: 'document_delivery_checked',
+              subject: targetName!,
+              payload: { casRef: put.ref, outputSha256: put.sha256, scannedParts: deliveredCheck.scanned_parts },
+            });
+            return {
+              status: 'PASS',
+              mode: 'deliver',
+              casRef: put.ref,
+              outputSha256: put.sha256,
+              firstCheck,
+              deliveredCheck,
+              deliveredPath: targetPath,
+            };
+          } finally {
+            if (stagingPath) {
+              try {
+                unlinkSync(stagingPath);
+              } catch {
+                // staging 已 rename 走 = 正常
+              }
+            }
+          }
+        },
+      });
     },
   };
 
@@ -780,7 +958,7 @@ export function createDocumentsShelfModule(deps: { dbPath: string; mirrorRoot: s
 /** 宿主装配：追加序由 http-server 装配段决定（I-1 追加）。失败即抛。 */
 export function mountDocumentsShelfModule(
   router: Router,
-  deps: { dbPath: string; mirrorRoot: string },
+  deps: DocumentsShelfDeps,
 ): { host: ModuleHost; store: DocumentsStore; setAuditAppend(fn: DocumentsAuditAppend): void } {
   const services = new ServiceRegistry();
   const handle = createDocumentsShelfModule(deps);

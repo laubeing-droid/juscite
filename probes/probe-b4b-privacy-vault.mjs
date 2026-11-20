@@ -242,12 +242,12 @@ priv.setRedactionLookup((sourceId) => {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 137（core 99 + C2 2 + audit 3 + redaction 17 + privacy 16）', lines.length === 137, `len=${lines.length}`);
+  check('mount/count', '路由表 == 138（core 99 + C2 2 + audit 4【批5-02 export】+ redaction 17 + privacy 16）', lines.length === 138, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/c3-pos', 'privacy C3 4 条逐位在 [121..124]（redaction 段之后）',
-    PRIVACY_C3_ROUTES.every((want, i) => lines[121 + i] === want), JSON.stringify(lines.slice(121, 125)));
-  check('mount/b4b-pos', 'B5 批4b 12 条逐位追加在 privacy 模块段尾 [125..136]（I-1）',
-    PRIVACY_B4B_ROUTES.every((want, i) => lines[125 + i] === want), JSON.stringify(lines.slice(125, 137)));
+  check('mount/c3-pos', 'privacy C3 4 条逐位在 [122..125]（redaction 段之后；批5-02 audit export +1 后移）',
+    PRIVACY_C3_ROUTES.every((want, i) => lines[122 + i] === want), JSON.stringify(lines.slice(122, 126)));
+  check('mount/b4b-pos', 'B5 批4b 12 条逐位追加在 privacy 模块段尾 [126..137]（I-1；批5-02 audit export +1 后移）',
+    PRIVACY_B4B_ROUTES.every((want, i) => lines[126 + i] === want), JSON.stringify(lines.slice(126, 138)));
   const caps = priv.host.capabilitiesOf?.(PRIVACY_MODULE_NAME) ?? [];
   check('caps/registered', '模块能力簿记 = 3（restore/rules/delivery，host.keychain 依赖具名在 title）',
     caps.length === 3 && caps.some((c) => /host\.keychain/.test(String(c.title))), JSON.stringify(caps).slice(0, 260));

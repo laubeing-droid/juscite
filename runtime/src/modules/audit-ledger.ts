@@ -12,6 +12,24 @@
  * {ok:false, brokenAt:<id>} 具名到行。外边界（HTTP 路由）具名 400/404，
  * 内部互信契约（Fail-Fast）。
  *
+ * 批5-02（issue #9）纪律补强（W1，吸收 legal-harness state/audit_chain.py
+ * W25 同事务纪律——只抄口径不搬文件、零 import）：
+ *   ①append 取尾+INSERT 包进 better-sqlite3 显式事务（同事务形态成文——
+ *     harness `conn.in_transaction` 否则 raise `audit_requires_business_
+ *     transaction` 的主仓映射：审计写入必须原子，绝不半条）；
+ *   ②消费方 fail-fast：tasks-board 装配注入 auditAppend，落链失败即上抛
+ *     （该写请求 500 具名 audit_record_failed，绝不静默吞——跨库诚实边界：
+ *     audit db 与业务 db 分库，SQLite 无跨连接事务，无法与 harness 字面同库
+ *     同事务；fail-fast 保证审计失败必报，业务侧审计缺失面经 GET /verify +
+ *     GET /export 全链对账暴露，不冒充原子）；
+ *   ③GET /export：verify 全链重算通过后导出 markdown 可验证镜像（逐环
+ *     id/prevHash/hash/payload），响应带 head 供外部锚定；断裂 → 503 具名
+ *     拒导出（fail-closed，harness export_mirror verify_rows raise 同款）。
+ *   边界声明（harness W25 头注同款如实写明）：哈希链检测「留档头部之后」
+ *   的篡改；不抗拥有本机全量写权限、整链重写+全部锚点同换的攻击者。
+ *   篡改发现时保留现场具名到行（verify brokenAt / export 拒导出），绝不
+ *   静默覆盖成「已修复」。
+ *
  * 契约四件套（docs/module-contract-20261117.md §1）：name / Config / inject /
  * apply。无行为变体 → 无 Config（§1.3 缺省 = 无配置）。模块路由 I-1 前缀
  * /v1/juscite.audit.ledger/，追加在 core（99）+ C2（2）之后。
@@ -28,6 +46,18 @@ import type { ModuleContext, RuntimeModule } from '../host/module.js';
 export const AUDIT_MODULE_NAME = 'juscite.audit.ledger';
 
 const GENESIS = '0'.repeat(64);
+
+/** 链断裂（export 前置 verify 命中）：具名到行，路由层 503 fail-closed。 */
+export class AuditChainBrokenError extends Error {
+  readonly brokenAt: number;
+  readonly count: number;
+  constructor(brokenAt: number, count: number) {
+    super(`audit_chain_broken at id ${brokenAt} of ${count}`);
+    this.name = 'AuditChainBrokenError';
+    this.brokenAt = brokenAt;
+    this.count = count;
+  }
+}
 
 export interface AuditAppendResult {
   id: number;
@@ -76,33 +106,37 @@ export class AuditLedgerStore {
     `);
   }
 
-  /** 追加一条审计事件并落在链上（单事务：取尾哈希 + INSERT）。 */
+  /** 追加一条审计事件并落在链上（显式单事务：取尾哈希 + INSERT——批5-02 W1
+   * 同事务纪律成文；better-sqlite3 transaction 同步执行，绝不半条落链）。 */
   append(input: { threadId?: string; kind: string; subject?: string; payload?: unknown }): AuditAppendResult {
     const kind = input.kind;
     const subject = input.subject ?? null;
     const threadId = input.threadId ?? null;
     const payloadJson = JSON.stringify(input.payload ?? {});
     const createdAt = Date.now();
-    const tail = this.db.prepare('SELECT hash FROM audit_events ORDER BY id DESC LIMIT 1').get() as
-      | { hash: string }
-      | undefined;
-    const prevHash = tail?.hash ?? GENESIS;
-    const hash = chainHash(prevHash, kind, subject, createdAt, payloadJson);
-    const info = this.db
-      .prepare(
-        `INSERT INTO audit_events (thread_id, kind, subject, payload, prev_hash, hash, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(threadId, kind, subject, payloadJson, prevHash, hash, createdAt);
-    return {
-      id: Number(info.lastInsertRowid),
-      kind,
-      subject,
-      threadId,
-      hash,
-      prevHash,
-      createdAt,
-    };
+    const tx = this.db.transaction((): AuditAppendResult => {
+      const tail = this.db.prepare('SELECT hash FROM audit_events ORDER BY id DESC LIMIT 1').get() as
+        | { hash: string }
+        | undefined;
+      const prevHash = tail?.hash ?? GENESIS;
+      const hash = chainHash(prevHash, kind, subject, createdAt, payloadJson);
+      const info = this.db
+        .prepare(
+          `INSERT INTO audit_events (thread_id, kind, subject, payload, prev_hash, hash, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(threadId, kind, subject, payloadJson, prevHash, hash, createdAt);
+      return {
+        id: Number(info.lastInsertRowid),
+        kind,
+        subject,
+        threadId,
+        hash,
+        prevHash,
+        createdAt,
+      };
+    });
+    return tx();
   }
 
   list(opts: { threadId?: string; limit?: number } = {}): AuditEntryRow[] {
@@ -130,6 +164,33 @@ export class AuditLedgerStore {
       prev = r.hash;
     }
     return { ok: true, count: rows.length };
+  }
+
+  /** 批5-02 W1：markdown 可验证镜像导出（harness export_mirror/verify_rows
+   * 口径映射）。verify 先行，断裂 → 抛 AuditChainBrokenError（路由层 503
+   * fail-closed 拒导出）；完好 → 逐环渲染 hash 全部输入成分（id/kind/subject/
+   * createdAt/payload/prevHash/hash——镜像必须可独立复算链），返回
+   * {count, head, markdown}——head 即末环 hash，供调用方外部锚定。镜像只是
+   * 可验证副本，永不成为第二真源（harness W25 头注同款）。 */
+  exportMirror(): { count: number; head: string; markdown: string } {
+    const rows = this.db.prepare('SELECT * FROM audit_events ORDER BY id').all() as AuditDbRow[];
+    let prev = GENESIS;
+    const lines: string[] = ['# Juscite 审计镜像\n'];
+    for (const r of rows) {
+      const expect = chainHash(prev, r.kind, r.subject, r.created_at, r.payload);
+      if (r.prev_hash !== prev || r.hash !== expect) {
+        throw new AuditChainBrokenError(r.id, rows.length);
+      }
+      prev = r.hash;
+      lines.push(
+        `\n## ${r.id}\n`,
+        `\nkind: \`${r.kind}\` · subject: \`${r.subject ?? ''}\` · createdAt: \`${r.created_at}\`\n`,
+        `\nprevious: \`${r.prev_hash}\`\n`,
+        `\nsha256: \`${r.hash}\`\n`,
+        `\n\`\`\`json\n${r.payload}\n\`\`\`\n`,
+      );
+    }
+    return { count: rows.length, head: prev, markdown: lines.join('') };
   }
 
   close(): void {
@@ -233,6 +294,23 @@ export function createAuditLedgerModule(deps: { dbPath: string }): AuditLedgerMo
         method: 'GET',
         path: '/v1/juscite.audit.ledger/verify',
         handler: () => store.verify(),
+      });
+      // GET /export —— markdown 可验证镜像 + head 外部锚定（批5-02 W1；
+      // verify 断裂 → 503 具名拒导出，篡改保留现场不静默）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.audit.ledger/export',
+        handler: () => {
+          try {
+            const mirror = store.exportMirror();
+            return { ok: true, count: mirror.count, head: mirror.head, markdown: mirror.markdown };
+          } catch (err) {
+            if (err instanceof AuditChainBrokenError) {
+              throw new RuntimeApiError('internal_error', `audit_chain_broken at id ${err.brokenAt} of ${err.count} — export refused (preserve the scene, never silently overwrite)`, 503);
+            }
+            throw err;
+          }
+        },
       });
     },
   };

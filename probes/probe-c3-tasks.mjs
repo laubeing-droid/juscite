@@ -105,7 +105,8 @@ mountHostCapabilitiesModule(router, {
   store: { getThread: () => undefined, getTurn: () => undefined, listItemsOfTurn: () => [] },
   bus: { emit: () => ({ seq: 0 }) },
 });
-const mounted = mountTasksBoardModule(router, { dbPath: tasksDb });
+// 批5-02 fail-fast 收敛：auditAppend 缺位 = 503 具名拒写——探针装配注入 stub（审计断言面在本探针只关注业务行为）。
+const mounted = mountTasksBoardModule(router, { dbPath: tasksDb, auditAppend: (input) => ({ recorded: true, kind: input.kind }) });
 
 const call = async (method, path, body) => {
   const resolved = router.resolve(method, path.split('?')[0]);

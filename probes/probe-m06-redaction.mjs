@@ -226,11 +226,11 @@ const mounted = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 121（core 99 + C2 2 + audit 3 + redaction 17）', lines.length === 121, `len=${lines.length}`);
+  check('mount/count', '路由表 == 122（core 99 + C2 2 + audit 4【批5-02 export】+ redaction 17）', lines.length === 122, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  const ok = REDACTION_ROUTES_17.every((want, i) => lines[104 + i] === want);
-  check('mount/tail-pos', 'redaction 17 条逐位追加在 audit 段之后：[104..120]', ok,
-    JSON.stringify(lines.slice(104, 121)));
+  const ok = REDACTION_ROUTES_17.every((want, i) => lines[105 + i] === want);
+  check('mount/tail-pos', 'redaction 17 条逐位追加在 audit 段之后：[105..121]（批5-02 audit export 段内追加 +1 后移）', ok,
+    JSON.stringify(lines.slice(105, 122)));
 }
 
 // ---------------------------------------------------------------------------
@@ -476,8 +476,8 @@ console.log('== 8) dispose ==');
 {
   mounted.host.disposeModule(REDACTION_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule 后还原（audit 3 保留 + documents 20 = 124）',
-    lines.length === 124 && lines[101] === 'POST /v1/juscite.audit.ledger/entries', `len=${lines.length}`);
+  check('dispose/restore', 'disposeModule 后还原（audit 4 保留 + documents 21 = 126，均含批5-02 各 +1）',
+    lines.length === 126 && lines[101] === 'POST /v1/juscite.audit.ledger/entries', `len=${lines.length}`);
 }
 
 // ---------------------------------------------------------------------------

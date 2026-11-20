@@ -172,7 +172,7 @@ const EXPECTED_TAIL = [
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 129（core 99 + C2 2 + cases 28）', lines.length === 129, `len=${lines.length}`);
+  check('mount/count', '路由表 == 131（core 99 + C2 2 + cases 28 + 批5-02 manifest 2）', lines.length === 131, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
   check('mount/tail-pos', 'cases 28 条逐位追加在 [101..128]（search 字面量在 :id 之前；B4 后续 8 条追加在模块段尾）', EXPECTED_TAIL.every((want, i) => lines[101 + i] === want),
     `at101=${lines[101]} at103=${lines[103]} tail=${JSON.stringify(lines.slice(101, 129))}`);

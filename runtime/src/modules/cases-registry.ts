@@ -30,6 +30,20 @@
  * B4 后续（2026-11-19 本批落位 7 通道，port-plan §9.3 B4 后续行消账；
  * 台账编号 = port-plan §3.2 M01 #11-#17）：
  *
+ * 批5-02（issue #9，2026-11-21）W5 案件准入 manifest：cases 子资源两条
+ *   POST/GET /cases/:id/manifest（模块段尾追加）+ 阶段完成准入门——
+ *   complete 请求体可选 materialsManifestRef，声明引用才校验（缺省放行，
+ *   harness matter_store.py verify_material_manifest_ref 同款口径；在案+
+ *   绑定本案+hash 自密封三态，fail-closed 400 具名）。manifest 逐份申报
+ *   {name, sha256, pages, mediaType}，manifest_hash 对 canonical 形态自密封
+ *   （事后手改行内 JSON 在读回重算时具名败露）；页记录解析面属 M05 域，
+ *   本表只登记申报值不冒充已解析（coverage_complete 判定不做）。口径移植
+ *   自 legal-harness providers.py MaterialManifestBuilder.build +
+ *   matter_store.py verify_material_manifest_ref（只抄口径零 import）。
+ *   对照结论（铁律 5）：主仓既有 import 通道有文件台账但无「准入后绑定」
+ *   形态（absorb-harness.md §四 W5 行），DSH 生态/MCP 无现成 manifest 准入
+ *   件 → 净新子资源，落 cases-registry 既有模块域（不新立模块）。
+ *
  * 目录导入 4 通道（local，原版 electron/docparse/importCase.ts 语义对齐）：
  *   #13 defaultFolder   GET  /import/default-folder —— 原版返回
  *       <documents>/Juscite案件（app.getPath 壳原语，➖ 不属 runtime），
@@ -98,7 +112,7 @@
  * 路由形状 import/*、recognize-contract、ai-requests 与 /cases/:id 单参段
  * 字面量不同位，无遮蔽对）。
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, readdirSync, rmSync, existsSync, statSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path';
@@ -182,6 +196,74 @@ export interface ImportedFileRow {
   kind: string;
   bytes: number;
   parseStatus: 'deferred';
+}
+
+/** 批5-02 W5：准入 manifest 单份材料申报行（闭集四键）。 */
+export interface MaterialManifestSource {
+  /** 材料名（原文件名；非路径——落盘位置由案件文件区决定）。 */
+  name: string;
+  /** 材料内容 sha256（64 位小写 hex；内容寻址对账与 CAS 面共用同一形态）。 */
+  sha256: string;
+  /** 申报页数（正整数；解析面属 M05 域，本表不冒充已解析）。 */
+  pages: number;
+  /** 媒体类型（如 application/pdf；非空 string）。 */
+  mediaType: string;
+}
+
+/** 在案 manifest 行（manifest_hash 自密封）。 */
+export interface CaseMaterialManifest {
+  manifestId: string;
+  caseId: string;
+  schemaVersion: string;
+  sources: MaterialManifestSource[];
+  manifestHash: string;
+  createdAt: number;
+}
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** manifest sources 闭字段校验（harness material_input_fields_not_closed /
+ * material_source_fields_not_closed 口径映射）：恰四键、逐键类型守卫，越界
+ * 400 具名。返回深拷贝（防调用方后续原地改对象污染已入账行）。 */
+function validateManifestSources(sources: unknown): MaterialManifestSource[] {
+  if (!Array.isArray(sources) || sources.length === 0) {
+    throw new RuntimeApiError('validation_error', 'manifest needs a non-empty sources array', 400);
+  }
+  const out: MaterialManifestSource[] = [];
+  for (const raw of sources) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new RuntimeApiError('validation_error', 'manifest source must be an object', 400);
+    }
+    const keys = Object.keys(raw as Record<string, unknown>).sort();
+    if (keys.join(',') !== 'mediaType,name,pages,sha256') {
+      throw new RuntimeApiError('validation_error', `manifest source fields not closed (need exactly {name, sha256, pages, mediaType}; got ${keys.join(', ')})`, 400);
+    }
+    const s = raw as Record<string, unknown>;
+    if (typeof s.name !== 'string' || !s.name.trim()) {
+      throw new RuntimeApiError('validation_error', 'manifest source name must be a non-empty string', 400);
+    }
+    if (typeof s.sha256 !== 'string' || !SHA256_RE.test(s.sha256)) {
+      throw new RuntimeApiError('validation_error', 'manifest source sha256 must be 64 lowercase hex chars', 400);
+    }
+    if (typeof s.pages !== 'number' || !Number.isInteger(s.pages) || s.pages <= 0) {
+      throw new RuntimeApiError('validation_error', 'manifest source pages must be a positive integer', 400);
+    }
+    if (typeof s.mediaType !== 'string' || !s.mediaType.trim()) {
+      throw new RuntimeApiError('validation_error', 'manifest source mediaType must be a non-empty string', 400);
+    }
+    out.push({ name: s.name, sha256: s.sha256, pages: s.pages, mediaType: s.mediaType });
+  }
+  return out;
+}
+
+/** canonical JSON（harness command_tx.canonical 口径：键排序、无空白——
+ * manifest_hash 自密封的可重算序列化形态）。 */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
 }
 
 /** 内核 3 通道请求台账行（数据面）：执行面接线前 status 只会出现
@@ -306,6 +388,13 @@ export class CasesRegistryStore {
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS case_material_manifests (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL UNIQUE,
+        manifest_json TEXT NOT NULL,
+        manifest_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
     `);
     this.caseRoot = caseRoot ?? null;
   }
@@ -377,6 +466,7 @@ export class CasesRegistryStore {
       this.db.prepare('DELETE FROM case_stage_events WHERE case_id = ?').run(id);
       this.db.prepare('DELETE FROM case_notes WHERE case_id = ?').run(id);
       this.db.prepare('DELETE FROM conflict_checks WHERE hit_case_id = ?').run(id);
+      this.db.prepare('DELETE FROM case_material_manifests WHERE case_id = ?').run(id);
     });
     tx();
     this.removeCaseDir(id);
@@ -468,6 +558,99 @@ export class CasesRegistryStore {
     if (!cur) return undefined;
     this.db.prepare('UPDATE case_stage_events SET due_date = ? WHERE id = ?').run(dueDate, id);
     return this.getStage(id);
+  }
+
+  // ---- 批5-02（issue #9）W5 案件准入 manifest（materials manifest 子资源） ----
+  //
+  // 口径移植自 legal-harness providers.py MaterialManifestBuilder.build（闭字
+  // 段校验+manifest_id = 'materials-'+hash 前缀+manifest_hash 自密封）与
+  // matter_store.py verify_material_manifest_ref（引用校验四态具名拒）。只抄
+  // 口径零 import。页记录（页码/文本/提取方式/置信度）属 M05 解析域——本表
+  // 只登记申报值（pages = 调用方申报页数），解析面缺省 = coverage_complete
+  // 判定不做、具名不冒充（absorb-harness W5 落点行同款诚实边界）。
+
+  /** 建立在案 manifest（同案重建 = 原子替换，UNIQUE(case_id) 幂等覆盖）。
+   * sources 闭字段校验：{name, sha256, pages, mediaType} 恰四键；sha256 必须
+   * 64 位小写 hex；pages 正整数；name/mediaType 非空。manifest_hash 对
+   * canonical(manifest 无 hash 形态) 自密封——任何事后手改行内 JSON 都会在
+   * getManifest/verifyManifestRef 重算比对时具名败露。 */
+  setManifest(caseId: string, sources: MaterialManifestSource[]): CaseMaterialManifest {
+    const validated = validateManifestSources(sources);
+    const seed = {
+      schemaVersion: '1.0' as const,
+      caseId,
+      sources: [...validated].sort(
+        (a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : a.name < b.name ? -1 : 1),
+      ),
+    };
+    const manifestId = `materials-${createHash('sha256').update(canonicalJson(seed), 'utf8').digest('hex').slice(0, 24)}`;
+    const withoutHash = { manifestId, ...seed };
+    const manifestHash = createHash('sha256').update(canonicalJson(withoutHash), 'utf8').digest('hex');
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO case_material_manifests (id, case_id, manifest_json, manifest_hash, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(case_id) DO UPDATE SET
+           id = excluded.id, manifest_json = excluded.manifest_json,
+           manifest_hash = excluded.manifest_hash, created_at = excluded.created_at`,
+      )
+      .run(manifestId, caseId, canonicalJson(withoutHash), manifestHash, now);
+    return { ...withoutHash, sources: seed.sources, manifestHash, createdAt: now };
+  }
+
+  /** 取当前在案 manifest（hash 自密封重算校验；不符 = 500 具名——库行被手
+   * 改即拒，fail-closed 保留现场）。无在案 → undefined（路由层 404）。 */
+  getManifest(caseId: string): CaseMaterialManifest {
+    const row = this.db
+      .prepare('SELECT * FROM case_material_manifests WHERE case_id = ?')
+      .get(caseId) as { id: string; case_id: string; manifest_json: string; manifest_hash: string; created_at: number } | undefined;
+    if (!row) {
+      throw new RuntimeApiError('not_found', `material manifest not on file for case: ${caseId}`, 404);
+    }
+    const parsed = JSON.parse(row.manifest_json) as { manifestId: string; schemaVersion: string; caseId: string; sources: MaterialManifestSource[] };
+    const recomputed = createHash('sha256')
+      .update(canonicalJson({
+        manifestId: parsed.manifestId,
+        schemaVersion: parsed.schemaVersion,
+        caseId: parsed.caseId,
+        sources: [...parsed.sources].sort(
+          (a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : a.name < b.name ? -1 : 1),
+        ),
+      }), 'utf8')
+      .digest('hex');
+    if (recomputed !== row.manifest_hash || parsed.manifestId !== row.id) {
+      throw new RuntimeApiError('internal_error', `delivery_check/manifest_hash_mismatch: material manifest self-seal broken for case ${caseId} (row tampered?)`, 500);
+    }
+    return {
+      manifestId: parsed.manifestId,
+      caseId: parsed.caseId,
+      schemaVersion: parsed.schemaVersion,
+      sources: parsed.sources,
+      manifestHash: row.manifest_hash,
+      createdAt: row.created_at,
+    };
+  }
+
+  /** 准入门引用校验（harness verify_material_manifest_ref 口径映射）。ref
+   * 缺省（undefined/null）→ 放行——「请求声明引用才校验」，不是「没 manifest
+   * 就拒推进」（harness matter_store.py:2968 同款；存量调用零破坏）。带 ref →
+   * 在案+绑定本案+hash 自密封三态全过才放行，任一失守 400 具名拒。 */
+  verifyManifestRef(caseId: string, ref: unknown): void {
+    if (ref === undefined || ref === null) return;
+    if (typeof ref !== 'string' || !ref.trim()) {
+      throw new RuntimeApiError('validation_error', 'materialsManifestRef must be a non-empty string (manifest id)', 400);
+    }
+    const row = this.db
+      .prepare('SELECT * FROM case_material_manifests WHERE id = ?')
+      .get(ref) as { case_id: string } | undefined;
+    if (!row) {
+      throw new RuntimeApiError('validation_error', `materialsManifestRef not on file: ${ref}`, 400);
+    }
+    if (row.case_id !== caseId) {
+      throw new RuntimeApiError('validation_error', `materialsManifestRef ${ref} belongs to case ${row.case_id}, not ${caseId}`, 400);
+    }
+    this.getManifest(caseId); // hash 自密封重算（失守 → 500 manifest_hash_mismatch）
   }
 
   // ---- M02 笔记（notes:add） ----
@@ -1183,11 +1366,22 @@ export function createCasesRegistryModule(deps: { dbPath: string; caseRoot?: str
           return { stage };
         },
       });
-      // POST /cases/:id/stages/:stageId/complete —— 阶段完成（单向推进）
+      // POST /cases/:id/stages/:stageId/complete —— 阶段完成（单向推进）。
+      // 批5-02 W5 准入门：请求体可选 materialsManifestRef（harness
+      // verify_material_manifest_ref 口径——缺省放行，声明引用才校验：在案+
+      // 绑定本案+hash 自密封，任一失守 400 具名拒；存量调用零破坏）。
+      // 其余语义照原版（stageId 查找/404/409 不动，不顺手收紧）。
       ctx.routes.register({
         method: 'POST',
         path: '/v1/juscite.cases.registry/cases/:id/stages/:stageId/complete',
-        handler: (_req, match) => {
+        handler: (_req, match, body) => {
+          const caseId = assertSafeCaseId(match.params.id);
+          if (!store.get(caseId)) throw new RuntimeApiError('not_found', `case not found: ${caseId}`, 404);
+          if (body !== undefined && body !== null && (typeof body !== 'object' || Array.isArray(body))) {
+            throw new RuntimeApiError('validation_error', 'complete body must be a JSON object', 400);
+          }
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (b.materialsManifestRef !== undefined) store.verifyManifestRef(caseId, b.materialsManifestRef);
           const res = store.completeStage(String(match.params.stageId));
           if ('notFound' in res) throw new RuntimeApiError('not_found', `stage not found: ${match.params.stageId}`, 404);
           if ('conflict' in res) throw new RuntimeApiError('conflict', `stage already done: ${match.params.stageId}`, 409);
@@ -1383,6 +1577,41 @@ export function createCasesRegistryModule(deps: { dbPath: string; caseRoot?: str
             requests,
             count: requests.length,
           };
+        },
+      });
+
+      // ---- 批5-02（issue #9）W5 案件准入 manifest 子资源（模块段尾追加） ----
+
+      // POST /cases/:id/manifest —— 建立在案 manifest（闭字段校验 + manifest_
+      // hash 自密封；同案重建 = 原子替换）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.cases.registry/cases/:id/manifest',
+        handler: (_req, match, body) => {
+          const caseId = assertSafeCaseId(match.params.id);
+          if (!store.get(caseId)) throw new RuntimeApiError('not_found', `case not found: ${caseId}`, 404);
+          const b = body as Record<string, unknown> | undefined;
+          if (!b || typeof b !== 'object' || Array.isArray(b)) {
+            throw new RuntimeApiError('validation_error', 'manifest needs a JSON object body', 400);
+          }
+          const keys = Object.keys(b).sort();
+          if (keys.join(',') !== 'sources') {
+            throw new RuntimeApiError('validation_error', `manifest body fields not closed (need exactly {sources}; got ${keys.join(', ')})`, 400);
+          }
+          const manifest = store.setManifest(caseId, b.sources as MaterialManifestSource[]);
+          hooks.auditAppend?.({ kind: 'case.manifest.set', subject: caseId, payload: { manifestId: manifest.manifestId, sources: manifest.sources.length } });
+          return { manifest };
+        },
+      });
+      // GET /cases/:id/manifest —— 取在案 manifest（hash 自密封重算校验；
+      // 无在案 404 manifest not on file）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.cases.registry/cases/:id/manifest',
+        handler: (_req, match) => {
+          const caseId = assertSafeCaseId(match.params.id);
+          if (!store.get(caseId)) throw new RuntimeApiError('not_found', `case not found: ${caseId}`, 404);
+          return { manifest: store.getManifest(caseId) };
         },
       });
     },
