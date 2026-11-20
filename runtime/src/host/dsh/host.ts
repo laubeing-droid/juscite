@@ -39,7 +39,7 @@ import { ModuleHost, ServiceRegistry } from '../registry.js';
 import type { ModuleContext, RuntimeModule, ServiceKey } from '../module.js';
 import { DshBridgeError, bridgeCodeOf } from './errors.js';
 import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshPreExecuteDecision, type DshQuestionsAnswer, type WaterfallEntry } from './context.js';
-import { patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite, type PatchRow } from './manifest.js';
+import { clientEntryOf, patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite, type PatchRow } from './manifest.js';
 import { buildExec, translateDefineTool, type DshToolDefinition } from './translate.js';
 
 // ---------------------------------------------------------------------------
@@ -71,6 +71,14 @@ export interface DshMountReport {
   started: DshPluginReport[];
   failed: DshPluginReport[];
   skipped: DshPluginReport[];
+}
+
+/** 批4-01（issue #4 项 1，L2 壳 slots）：client 半端清单项（与
+ * http-server DshClientBundleEntry 同形；宿主侧定义避免 server↔host 互相 import）。 */
+export interface DshClientBundleEntry {
+  plugin: string;
+  file: string;
+  platform?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +176,10 @@ export class DshPluginHost {
   private readonly activeCtx = new Map<string, { module: ModuleContext; dsh: DshPluginContext }>();
   private stagedDirs: string[] = [];
   private stageCounter = 0;
+  /** 批4-01（issue #4 项 1，L2 壳 slots）：client 半端清单——挂载时从各 bundle
+   * manifest 的 `exports["./client"]` 收集（同插件名重复挂载以最新一次为准；
+   * disposeAll 清空）。GET /v1/dsh/client-bundles 经 serve-entry 注入的 face 读它。 */
+  private clientBundlesList: DshClientBundleEntry[] = [];
 
   constructor(opts: DshPluginHostOptions) {
     this.opts = opts;
@@ -206,6 +218,11 @@ export class DshPluginHost {
     return [...this.commands.values()];
   }
 
+  /** 批4-01：client 半端清单（只读快照）。 */
+  clientBundles(): DshClientBundleEntry[] {
+    return [...this.clientBundlesList];
+  }
+
   waterfallEntries(event?: string): WaterfallEntry[] {
     return event ? this.waterfall.filter((e) => e.event === event) : [...this.waterfall];
   }
@@ -219,6 +236,20 @@ export class DshPluginHost {
     const { manifest, pkgDir } = readBundleManifest(pkgSourceDir);
     if (!platformSupported(manifest, this.opts.platform ?? process.platform)) {
       return [this.recordReport({ module: moduleNameFor(manifest.name, undefined), plugin: manifest.name, sourceDir: pkgDir, status: 'skipped', reason: `platform ${this.opts.platform ?? process.platform} not in dsh.bundle.platforms`, tools: [], commands: [], notes: [] })];
+    }
+    // 批4-01（L2 壳 slots）：client 半端登记——bundle manifest 声明
+    // `exports["./client"]` 即收录（文件存在性在读面 GET /v1/dsh/client-bundles
+    // 时具名上报，登记面不 read，挂载链零新增失败点）。
+    const clientEntryRel = clientEntryOf(manifest);
+    if (clientEntryRel) {
+      const entry: DshClientBundleEntry = {
+        plugin: manifest.name,
+        file: join(pkgDir, clientEntryRel),
+        ...(manifest.dsh?.client?.platform ? { platform: manifest.dsh.client.platform } : {}),
+      };
+      const existing = this.clientBundlesList.findIndex((b) => b.plugin === entry.plugin);
+      if (existing >= 0) this.clientBundlesList.splice(existing, 1);
+      this.clientBundlesList.push(entry);
     }
     const out: DshPluginReport[] = [];
     for (const patchPath of patchPathsOf(manifest)) {
@@ -276,6 +307,7 @@ export class DshPluginHost {
     this.waterfall.length = 0;
     this.commands.clear();
     this.activeCtx.clear();
+    this.clientBundlesList = [];
     for (const dir of this.stagedDirs) {
       try {
         rmSync(dir, { recursive: true, force: true });

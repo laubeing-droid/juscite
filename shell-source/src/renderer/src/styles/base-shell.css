@@ -32,8 +32,8 @@
   --ds-text-faint: var(--text-tertiary);
   --ds-bubble-user: rgba(0, 0, 0, 0.06);
   --ds-bubble-user-fg: #222222;
-  --ds-accent: #0088ff;
-  --ds-accent-soft: rgba(0, 136, 255, 0.14);
+  --ds-accent: #007aff;
+  --ds-accent-soft: rgba(0, 122, 255, 0.13);
   --ds-success: #128a4a;
   --ds-danger: #c92a2a;
   --ds-diff-added: #128a4a;
@@ -42,9 +42,13 @@
   --ds-diff-removed-soft: rgba(201, 42, 42, 0.1);
   --ds-skill: #7c3aed;
   --ds-skill-soft: rgba(124, 58, 237, 0.12);
-  --ds-success-soft: rgba(17, 185, 129, 0.14);
+  --ds-success-soft: rgba(18, 138, 74, 0.14);
   --ds-warning-soft: rgba(245, 158, 11, 0.14);
-  --ds-danger-soft: rgba(239, 68, 68, 0.12);
+  --ds-danger-soft: rgba(201, 42, 42, 0.12);
+  /* 批4-01 令牌收敛（issue #4 第 0 步）：审批/追问卡专属蓝渐变不再用无令牌裸值
+     rgba(79,124,255,…)，统一由 accent 正本派生（双主题随 --ds-accent 自动换血）。 */
+  --ds-approval-wash-from: color-mix(in srgb, var(--ds-accent) 8%, transparent);
+  --ds-approval-wash-to: color-mix(in srgb, var(--ds-accent) 12%, transparent);
   --ds-shadow-shell: 0 12px 30px rgba(15, 23, 42, 0.08);
   --ds-shadow-panel: 0 16px 44px rgba(15, 23, 42, 0.06);
   --ds-shadow-composer: 0 18px 46px rgba(15, 23, 42, 0.1),
@@ -86,7 +90,7 @@
   --ds-table-head-bg: rgba(244, 247, 252, 0.96);
   --ds-scrollbar-thumb: rgba(95, 104, 120, 0.22);
   --ds-scrollbar-thumb-hover: rgba(95, 104, 120, 0.32);
-  --ds-selection: rgba(0, 136, 255, 0.18);
+  --ds-selection: rgba(0, 122, 255, 0.18);
   --ds-shadow-card-soft: 0 10px 28px rgba(15, 23, 42, 0.06);
   --ds-shadow-card-strong: 0 14px 36px rgba(15, 23, 42, 0.09);
   --ds-shadow-chip: inset 0 1px 0 rgba(255, 255, 255, 0.78);
@@ -139,8 +143,8 @@
   --ds-text-faint: var(--text-tertiary);
   --ds-bubble-user: rgba(255, 255, 255, 0.08);
   --ds-bubble-user-fg: #ffffff;
-  --ds-accent: #339cff;
-  --ds-accent-soft: rgba(51, 156, 255, 0.18);
+  --ds-accent: #0a84ff;
+  --ds-accent-soft: rgba(10, 132, 255, 0.18);
   --ds-success: #40c977;
   --ds-danger: #fa423e;
   --ds-diff-added: #40c977;
@@ -166,7 +170,7 @@
   --ds-sidebar-gradient:
     linear-gradient(180deg, rgba(28, 28, 28, 0.96) 0%, rgba(22, 22, 22, 0.94) 48%, rgba(16, 16, 16, 0.96) 100%);
   --ds-sidebar-haze:
-    radial-gradient(circle at 58% -12%, rgba(51, 156, 255, 0.12), transparent 36%),
+    radial-gradient(circle at 58% -12%, rgba(10, 132, 255, 0.12), transparent 36%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 28%);
   --ds-sidebar-border: rgba(255, 255, 255, 0.1);
   --ds-sidebar-shadow:
@@ -191,16 +195,16 @@
   --ds-chip-hover: rgba(42, 42, 42, 0.98);
   --ds-chip-border: rgba(255, 255, 255, 0.1);
   --ds-chip-active:
-    linear-gradient(180deg, rgba(51, 156, 255, 0.18), rgba(51, 156, 255, 0.1));
+    linear-gradient(180deg, rgba(10, 132, 255, 0.18), rgba(10, 132, 255, 0.1));
   --ds-kbd-bg: rgba(32, 32, 32, 0.94);
   --ds-code-bg: #202020;
   --ds-inline-code-bg: rgba(255, 255, 255, 0.075);
-  --ds-inline-code-hover-bg: rgba(51, 156, 255, 0.18);
+  --ds-inline-code-hover-bg: rgba(10, 132, 255, 0.18);
   --ds-pre-bg: #181818;
   --ds-table-head-bg: rgba(32, 32, 32, 0.94);
   --ds-scrollbar-thumb: rgba(170, 170, 170, 0.28);
   --ds-scrollbar-thumb-hover: rgba(200, 200, 200, 0.38);
-  --ds-selection: rgba(51, 156, 255, 0.24);
+  --ds-selection: rgba(10, 132, 255, 0.24);
   --ds-shadow-card-soft: 0 16px 42px rgba(0, 0, 0, 0.22);
   --ds-shadow-card-strong: 0 22px 56px rgba(0, 0, 0, 0.3);
   --ds-shadow-chip: inset 0 1px 0 rgba(255, 255, 255, 0.045);
@@ -458,8 +462,8 @@ html {
   --ds-text-faint: var(--text-tertiary);
   --ds-bubble-user: rgba(255, 255, 255, 0.08);
   --ds-bubble-user-fg: #ffffff;
-  --ds-accent-soft: rgba(51, 156, 255, 0.16);
-  --ds-selection: rgba(51, 156, 255, 0.22);
+  --ds-accent-soft: rgba(10, 132, 255, 0.16);
+  --ds-selection: rgba(10, 132, 255, 0.22);
   --ds-shadow-shell: 0 38px 96px rgba(0, 0, 0, 0.52);
   --ds-shadow-panel: 0 22px 58px rgba(0, 0, 0, 0.3);
   --ds-shadow-composer: 0 28px 78px rgba(0, 0, 0, 0.4),
@@ -473,7 +477,7 @@ html {
   --ds-sidebar-gradient:
     linear-gradient(180deg, rgba(28, 28, 28, 0.96) 0%, rgba(22, 22, 22, 0.94) 48%, rgba(16, 16, 16, 0.96) 100%);
   --ds-sidebar-haze:
-    radial-gradient(circle at 58% -12%, rgba(51, 156, 255, 0.12), transparent 36%),
+    radial-gradient(circle at 58% -12%, rgba(10, 132, 255, 0.12), transparent 36%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 28%);
   --ds-sidebar-border: rgba(255, 255, 255, 0.1);
   --ds-sidebar-shadow:
@@ -493,11 +497,11 @@ html {
   --ds-chip-muted-bg: #202020;
   --ds-chip-hover: rgba(42, 42, 42, 0.98);
   --ds-chip-border: rgba(255, 255, 255, 0.1);
-  --ds-chip-active: linear-gradient(180deg, rgba(51, 156, 255, 0.16), rgba(51, 156, 255, 0.08));
+  --ds-chip-active: linear-gradient(180deg, rgba(10, 132, 255, 0.16), rgba(10, 132, 255, 0.08));
   --ds-kbd-bg: rgba(32, 32, 32, 0.94);
   --ds-code-bg: #202020;
   --ds-inline-code-bg: rgba(255, 255, 255, 0.075);
-  --ds-inline-code-hover-bg: rgba(51, 156, 255, 0.18);
+  --ds-inline-code-hover-bg: rgba(10, 132, 255, 0.18);
   --ds-pre-bg: #181818;
   --ds-table-head-bg: rgba(32, 32, 32, 0.94);
   --ds-scrollbar-thumb: rgba(170, 170, 170, 0.26);
@@ -610,8 +614,8 @@ pre {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at top left, rgba(0, 136, 255, 0.07), transparent 28%),
-    radial-gradient(circle at right 14% bottom 18%, rgba(0, 136, 255, 0.04), transparent 24%),
+    radial-gradient(circle at top left, rgba(0, 122, 255, 0.07), transparent 28%),
+    radial-gradient(circle at right 14% bottom 18%, rgba(0, 122, 255, 0.04), transparent 24%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 28%);
   pointer-events: none;
 }
@@ -2542,7 +2546,7 @@ img.ds-model-brand-dot {
 }
 
 .ds-runtime-wake-stage {
-  --runtime-brand-a: rgba(0, 136, 255, 0.16);
+  --runtime-brand-a: rgba(0, 122, 255, 0.16);
   --runtime-brand-b: rgba(18, 138, 74, 0.14);
   display: grid;
   height: 236px;
@@ -2626,7 +2630,7 @@ img.ds-model-brand-dot {
 
 .ds-runtime-wake-shell::after {
   background-image:
-    linear-gradient(rgba(0, 136, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(rgba(0, 122, 255, 0.08) 1px, transparent 1px),
     linear-gradient(90deg, rgba(18, 138, 74, 0.08) 1px, transparent 1px);
   background-size: 34px 34px;
   content: '';
@@ -2744,7 +2748,7 @@ img.ds-model-brand-dot {
 }
 
 .ds-runtime-wake-flow {
-  background: linear-gradient(90deg, transparent, rgba(0, 136, 255, 0.24), transparent);
+  background: linear-gradient(90deg, transparent, rgba(0, 122, 255, 0.24), transparent);
   height: 1px;
   left: 134px;
   overflow: hidden;
@@ -2756,7 +2760,7 @@ img.ds-model-brand-dot {
 
 .ds-runtime-wake-flow::after {
   animation: ds-runtime-wake-flow 1.9s ease-in-out infinite;
-  background: linear-gradient(90deg, transparent, #0088ff, #128a4a, transparent);
+  background: linear-gradient(90deg, transparent, #007aff, #128a4a, transparent);
   content: '';
   inset: 0;
   position: absolute;
@@ -2805,11 +2809,11 @@ img.ds-model-brand-dot {
   animation: ds-runtime-wake-core 3s ease-in-out infinite;
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--ds-bg-canvas) 98%, transparent), color-mix(in srgb, var(--ds-bg-canvas) 84%, var(--ds-accent))),
-    linear-gradient(135deg, rgba(0, 136, 255, 0.18), rgba(18, 138, 74, 0.16));
+    linear-gradient(135deg, rgba(0, 122, 255, 0.18), rgba(18, 138, 74, 0.16));
   border: 1px solid color-mix(in srgb, var(--ds-accent) 28%, var(--ds-border));
   border-radius: 24px;
   box-shadow:
-    0 18px 46px rgba(0, 136, 255, 0.14),
+    0 18px 46px rgba(0, 122, 255, 0.14),
     0 8px 22px rgba(18, 138, 74, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.78);
   color: var(--ds-accent);
@@ -2845,7 +2849,7 @@ img.ds-model-brand-dot {
   background: conic-gradient(
     from 0deg,
     transparent 0 25%,
-    rgba(0, 136, 255, 0.58) 36%,
+    rgba(0, 122, 255, 0.58) 36%,
     rgba(18, 138, 74, 0.55) 52%,
     transparent 68% 100%
   );
@@ -2912,7 +2916,7 @@ img.ds-model-brand-dot {
 
 [data-theme='dark'] .ds-runtime-wake-core {
   box-shadow:
-    0 20px 54px rgba(51, 156, 255, 0.18),
+    0 20px 54px rgba(10, 132, 255, 0.18),
     0 8px 24px rgba(64, 201, 119, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }

@@ -41,7 +41,7 @@ export function DevPreviewLaunchCard({
         <button
           type="button"
           onClick={onOpen}
-          className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-accent px-4 text-[13px] font-semibold text-white shadow-[0_10px_24px_rgba(0,136,255,0.22)] transition hover:brightness-110"
+          className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-accent px-4 text-[13px] font-semibold text-white shadow-[0_10px_24px_rgba(0,122,255,0.22)] transition hover:brightness-110"
           title={t('devPreviewCardOpen')}
         >
           {t('devPreviewCardOpen')}

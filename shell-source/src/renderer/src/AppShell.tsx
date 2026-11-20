@@ -7,6 +7,8 @@ import {
 } from 'react'
 import { useChatStore } from './store/chat-store'
 import { supportsDesktopTitleBar, WindowsTitleBar } from './components/WindowsTitleBar'
+import { bootPluginClientBundles } from './slots/plugin-client-boot'
+import { clearSessionScope } from './slots/slot-registry'
 
 const Workbench = lazy(() =>
   import('./components/Workbench').then((module) => ({ default: module.Workbench }))
@@ -58,6 +60,21 @@ export default function AppShell(): React.ReactElement {
       if (frame) window.cancelAnimationFrame(frame)
     }
   }, [boot])
+
+  // 批4-01（issue #4 项 1）L2 壳 slots：DSH 插件 client 半端 boot（幂等）。
+  // 失败具名进 __JUSCITE_SLOTS_DEBUG__，不拦壳启动。会话级卸载：thread 切换
+  // 清空全部会话域登记（§7.2 scope；re-register 依赖 DSH session-ctx 事件面，
+  // 具名残项见 design.md v2）。
+  const slotsBootRef = useRef(false)
+  useEffect(() => {
+    if (slotsBootRef.current) return
+    slotsBootRef.current = true
+    void bootPluginClientBundles()
+    const unsubThread = useChatStore.subscribe((state, prev) => {
+      if (state.activeThreadId !== prev.activeThreadId) clearSessionScope()
+    })
+    return unsubThread
+  }, [])
 
   useEffect(() => {
     const finePointer = window.matchMedia('(pointer: fine)')

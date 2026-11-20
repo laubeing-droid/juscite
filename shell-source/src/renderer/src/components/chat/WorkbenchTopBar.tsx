@@ -15,6 +15,7 @@ import {
   RefreshCw
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { SlotOutlet } from '../../slots/SlotOutlet'
 
 export type RightPanelMode = 'files' | 'todo' | 'changes' | 'browser' | 'file' | 'plan' | null
 
@@ -256,6 +257,10 @@ export function WorkbenchTopBar({
           </button>
         )
       })}
+      {/* 批4-01（issue #4 项 1）SLOT-1 会话头动作：插件胶囊动作钮并挂在工具岛
+          行尾（design.md §7.2 conversation.session.header.actions；22px 岛内
+          12px 圆角行，点开弹层归宿主代管——本族先挂单钮形态）。 */}
+      <SlotOutlet slot="conversation.session.header.actions" ownerProps={{}} />
     </div>
   )
 }

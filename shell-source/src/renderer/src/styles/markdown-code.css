@@ -733,14 +733,14 @@ html[data-theme='dark'] .ds-markdown .ds-code-block-html > pre span {
 .ds-code-sidebar {
   --ds-code-sidebar-editor-bg: #fbfcff;
   --ds-code-sidebar-gutter-bg: #f3f6fb;
-  --ds-code-sidebar-active-line-bg: rgba(0, 136, 255, 0.13);
+  --ds-code-sidebar-active-line-bg: rgba(0, 122, 255, 0.13);
   background: var(--ds-bg-canvas);
 }
 
 html[data-theme='dark'] .ds-code-sidebar {
   --ds-code-sidebar-editor-bg: #181818;
   --ds-code-sidebar-gutter-bg: #202020;
-  --ds-code-sidebar-active-line-bg: rgba(51, 156, 255, 0.18);
+  --ds-code-sidebar-active-line-bg: rgba(10, 132, 255, 0.18);
 }
 
 .ds-code-sidebar-topbar {

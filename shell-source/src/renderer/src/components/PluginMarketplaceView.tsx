@@ -3215,7 +3215,7 @@ function PluginSection({
                               ? 'border border-ds-border bg-ds-card text-ds-ink shadow-sm hover:bg-ds-hover'
                               : installed
                                 ? 'cursor-default bg-ds-success-soft text-ds-success'
-                                : 'bg-accent text-white shadow-[0_7px_16px_rgba(0,136,255,0.2)] hover:brightness-105 disabled:opacity-60'
+                                : 'bg-accent text-white shadow-[0_7px_16px_rgba(0,122,255,0.2)] hover:brightness-105 disabled:opacity-60'
                           }`}
                         >
                           {busy ? (

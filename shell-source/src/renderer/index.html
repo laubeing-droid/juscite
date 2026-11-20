@@ -4,8 +4,12 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: blob:; font-src 'self' data:;"
+      content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: blob:; font-src 'self' data:;"
     />
+    <!-- 批4-01（issue #4 项 1）：script-src 放行 blob: —— DSH 插件 client 半端
+         bundle（安装审批=业主侧 plugins.json 清单受控）以 blob script 物化进
+         同页（DSH 信任模型：装下的插件代码与宿主同页同权，notes-plugin-ui §6）；
+         img-src 的 blob: 为既有面。 -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Juscite</title>
   </head>

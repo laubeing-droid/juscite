@@ -4,6 +4,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, readJsonBody, readRawBody, type RouteMatch } from './router.js';
@@ -234,6 +235,19 @@ export interface RuntimeContext {
    * 直跑 serve-entry、无壳父子通道）= 不注入，三模块密文写面维持具名 503
    * fail-closed 不留明文退路（既有负向断言不动）。 */
   hostKeychain?: import('./keychain-bridge.js').HostKeychainFace;
+  /** 批4-01（issue #4 项 1，L2 壳 slots）：DSH 插件 client 半端出线面——
+   * DshPluginHost 挂载时从各 bundle manifest 的 `exports["./client"]` 收集的
+   * client 入口文件。GET /v1/dsh/client-bundles 经它把 client bundle 源码
+   * （window.__ModuleLoader__.load 形态，见 notes-plugin-ui.md §3 形态 A）
+   * 交给壳渲染端；缺省（未接 face/清单缺失）= 空表，面休眠。 */
+  dshClientBundles?: () => DshClientBundleEntry[];
+}
+
+/** 批4-01：DSH 插件 client 半端清单项（源包目录内的 client 入口文件）。 */
+export interface DshClientBundleEntry {
+  plugin: string;
+  file: string;
+  platform?: string;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -583,6 +597,33 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     privacyMounted.setKeychain(effectiveCtx.hostKeychain);
     mcpCenterMounted.setKeychain(effectiveCtx.hostKeychain);
   }
+
+  // 批4-01（issue #4 项 1，L2 壳 slots）：DSH 插件 client 半端出线——GET
+  // /v1/dsh/client-bundles（I-1 追加在真表尾：core 99 + 模块装配段全部之后；
+  // probe-host-route-table B4_CLIENT_BUNDLES_APPEND_TAIL 逐位钉住第 272 位，
+  // 总长 271→272）。face 缺省（standalone rig 未接 face）= 空表面休眠（清单
+  // 缺失同姿态）；在位时逐 bundle 读 `exports["./client"]` 文件，读取失败 =
+  // 该条具名 error 不拦其余（§2.2 同构）。渲染端经壳 IPC 代理取源码后以
+  // blob script 物化（window.__ModuleLoader__ 懒 CJS 表，DSH 同构）。
+  router.get('/v1/dsh/client-bundles', async () => {
+    const entries = effectiveCtx.dshClientBundles?.() ?? [];
+    const bundles = await Promise.all(
+      entries.map(async (entry) => {
+        try {
+          const code = await readFile(entry.file, 'utf8');
+          return { plugin: entry.plugin, platform: entry.platform ?? null, code, error: null as string | null };
+        } catch (err) {
+          return {
+            plugin: entry.plugin,
+            platform: entry.platform ?? null,
+            code: null as string | null,
+            error: `cannot read client entry ${entry.file}: ${String((err as Error)?.message ?? err)}`,
+          };
+        }
+      }),
+    );
+    return { bundles };
+  });
 
   return createServer((req, res) => {
     void handle(effectiveCtx, router, req, res).catch((err) => {

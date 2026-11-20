@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
@@ -10,10 +10,12 @@ import {
   LayoutGrid,
   LoaderCircle,
   Plus,
+  Puzzle,
   Scale,
   Settings,
   Smartphone
 } from 'lucide-react'
+import { SlotOutlet, useSlotEntries } from '../../slots/SlotOutlet'
 import { GuiUpdateBadge } from '../sidebar/GuiUpdateBadge'
 import type { NormalizedThread, RuntimeConnectionStatus } from '../../agent/types'
 import { useChatStore, type SettingsRouteSection } from '../../store/chat-store'
@@ -160,6 +162,16 @@ export function Sidebar({
   const resetClawChannelSession = useChatStore((s) => s.resetClawChannelSession)
 
   const [imDialogMode, setImDialogMode] = useState<ClawImDialogMode | null>(null)
+  // 批4-01（issue #4 项 1）SLOT-3 侧栏页：插件一级页行 + 整页内容换装
+  // （design.md §7.2 sidebar.pages）。激活态 Sidebar 本地受管：点插件页行
+  // → 覆盖内容区；点任一内置行 → activeView 变化 → effect 复位（宿主管
+  // 选中态/滑行高亮，§7.2）。
+  const [pluginPageId, setPluginPageId] = useState<string | null>(null)
+  const pluginPages = useSlotEntries('sidebar.pages')
+  useEffect(() => {
+    setPluginPageId(null)
+  }, [activeView])
+  const showPluginPage = pluginPageId != null && pluginPages.some((e) => e.decl.key === pluginPageId)
   const showAgentStartingHint = !runtimeReady && (runtimeConnection === 'idle' || runtimeConnection === 'checking')
   const showAgentRetryingHint = !runtimeReady && runtimeConnection === 'offline'
 
@@ -260,13 +272,32 @@ export function Sidebar({
               onClick={onScheduleOpen}
               active={activeView === 'schedule'}
             />
+            {/* 批4-01（issue #4 项 1）SLOT-3：插件一级侧栏页行（§7.2——一行
+                命令行 + 整页内容组件；宿主管选中态，页体经 keyed outlet 换装） */}
+            {pluginPages.map((entry) => {
+              const label = typeof entry.decl.label === 'function' ? entry.decl.label() : (entry.decl.label ?? entry.decl.id)
+              return (
+                <SidebarCommandRow
+                  key={entry.entryId}
+                  icon={<Puzzle className="h-4 w-4" strokeWidth={1.75} />}
+                  label={label}
+                  onClick={() => setPluginPageId(entry.decl.key ?? entry.decl.id)}
+                  active={pluginPageId === (entry.decl.key ?? entry.decl.id)}
+                />
+              )
+            })}
           </>
         ) : null}
       </div>
 
       <div className={`ds-no-drag mx-1 ${activeView === 'documentWriting' ? 'my-1' : 'my-3'}`} />
 
-      {connectPhoneSidebarOpen ? (
+      {showPluginPage ? (
+        /* 批4-01 SLOT-3 页体：插件整页内容组件（keyed by decl.key） */
+        <div data-slot-page="" className="ds-no-drag flex min-h-0 flex-1 flex-col px-2 pt-1">
+          <SlotOutlet slot="sidebar.pages" keyedValue={pluginPageId ?? undefined} ownerProps={{ activeThreadId }} />
+        </div>
+      ) : connectPhoneSidebarOpen ? (
         <ConnectPhoneSidebarPanel
           channels={clawChannels}
           onAddProvider={async (provider, agentProfile, platformCredential, options) => {

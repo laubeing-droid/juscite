@@ -30,7 +30,9 @@
   --lg-canvas-raised: #ffffff;
   --lg-ink: #1d1d1f;
   --lg-ink-muted: rgba(29, 29, 31, 0.62);
-  --lg-accent: #007aff;
+  /* 批4-01 令牌收敛（issue #4 第 0 步）：--lg-accent 双正本退役——accent 单一
+     正本 = base-shell `--ds-accent`（浅 #007aff / 深 #0a84ff），液态玻璃层不再
+     持有第二份蓝值（此前 .apple-liquid-app 经 var(--lg-accent) 覆盖 --ds-accent）。 */
   --lg-focus: rgba(0, 122, 255, 0.72);
   --lg-blur: 16px;
   --lg-saturation: 140%;
@@ -60,7 +62,6 @@ html[data-platform='win32'] {
   --lg-canvas-raised: #17181c;
   --lg-ink: #f5f5f7;
   --lg-ink-muted: rgba(245, 245, 247, 0.64);
-  --lg-accent: #0a84ff;
   --lg-focus: rgba(10, 132, 255, 0.82);
   --lg-edge-light: rgba(255, 255, 255, 0.26);
   --lg-edge-dark: rgba(0, 0, 0, 0.44);
@@ -82,7 +83,6 @@ html[data-platform='win32'] {
   --text-secondary: rgba(29, 29, 31, 0.66);
   --text-tertiary: rgba(60, 60, 67, 0.48);
   --text-placeholder: rgba(60, 60, 67, 0.42);
-  --ds-accent: var(--lg-accent);
   --ds-accent-soft: rgba(0, 122, 255, 0.13);
   --ds-accent-button-bg: rgba(0, 122, 255, 0.12);
   --ds-accent-button-bg-hover: rgba(0, 122, 255, 0.17);
@@ -133,7 +133,6 @@ html[data-platform='win32'] {
   --text-secondary: rgba(245, 245, 247, 0.67);
   --text-tertiary: rgba(235, 235, 245, 0.42);
   --text-placeholder: rgba(235, 235, 245, 0.36);
-  --ds-accent: var(--lg-accent);
   --ds-accent-soft: rgba(10, 132, 255, 0.18);
   --ds-accent-button-bg: rgba(10, 132, 255, 0.18);
   --ds-accent-button-bg-hover: rgba(10, 132, 255, 0.24);

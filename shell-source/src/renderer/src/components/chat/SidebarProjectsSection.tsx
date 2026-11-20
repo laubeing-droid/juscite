@@ -878,7 +878,7 @@ function ThreadActivityDot({
   if (unread) {
     return (
       <span
-        className="block h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_0_1px_rgba(79,124,255,0.2)]"
+        className="block h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_0_1px_color-mix(in_srgb,var(--ds-accent)_20%,transparent)]"
         title={unreadLabel}
       />
     )

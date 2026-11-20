@@ -32,11 +32,18 @@ export interface DshBundleManifest {
   patch: string | string[];
 }
 
+/** `dsh.client` 浏览器半端声明（notes-plugin-ui.md §4；本宿主只收 platform，
+ * inject 模块图不构建——client bundle 按包 exports 原样出线，物化在壳渲染端）。 */
+export interface DshClientManifest {
+  platform?: string;
+}
+
 export interface DshPackageManifestLite {
   name: string;
   version?: string;
   main?: string;
-  dsh?: { bundle?: DshBundleManifest };
+  exports?: Record<string, unknown>;
+  dsh?: { bundle?: DshBundleManifest; client?: DshClientManifest };
 }
 
 /** 读包 manifest 并校验 bundle 声明（not-bundle 语义照 DSH plugin-manager）。 */
@@ -71,6 +78,27 @@ export function platformSupported(manifest: DshPackageManifestLite, platform: st
   const declared = manifest.dsh?.bundle?.platforms;
   if (!Array.isArray(declared) || declared.length === 0) return true;
   return declared.includes(platform) || declared.includes('wsl');
+}
+
+/**
+ * 批4-01（issue #4 项 1，L2 壳 slots）：client 半端入口解析（批4-01 生态解剖
+ * 口径：dsh-context@0.86.0 与 DSH-better-sidebar@0.32.1 两真实包均以
+ * `exports["./client"]` 指向打包产物 lib/client.js——打包形态为
+ * `window.__ModuleLoader__.load({id, factory})` 懒 CJS 注册）。字符串或
+ * `{ default }` 形态均可；无声明 = 无 client 半端（返回 null，纯 Node 插件）。
+ */
+export function clientEntryOf(manifest: DshPackageManifestLite): string | null {
+  const raw = manifest.exports?.['./client'];
+  let rel: unknown;
+  if (typeof raw === 'string') {
+    rel = raw;
+  } else if (raw && typeof raw === 'object' && typeof (raw as { default?: unknown }).default === 'string') {
+    rel = (raw as { default: string }).default;
+  } else {
+    return null;
+  }
+  const cleaned = String(rel).replace(/^\.\//, '').trim();
+  return cleaned || null;
 }
 
 /** patch 相对路径列表（有序；相对包根）。 */
