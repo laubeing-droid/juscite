@@ -1,0 +1,734 @@
+/**
+ * DSH 插件宿主侧（批2-01 架-1 + 架-3 审批兼容面 + 架-4 manifest 声明式装配）。
+ *
+ * 职责链（issue #1 范围句逐件对应）：
+ *   1. cordis 运行时（本目录 context.ts）+ DSH 服务键 shim 子集
+ *      （tools/approval/commands/events 四键先行 + contract §3.2 直映键）；
+ *   2. `dsh` manifest 读取 + patch 行翻译为 ModuleHost 注册（manifest.ts；
+ *      每个 patch 行 → 一个 juscite.bridge.<名> RuntimeModule 四件套）；
+ *   3. defineTool → ToolDecl 翻译（translate.ts）+ 执行管线：tools/pre-execute
+ *      waterfall → I-3 审批门（askToolApproval，同一 parking/TTL，fail-closed）
+ *      → execute（架-3；DSH approval 闭集 allowed-once|rejected|cancelled|
+ *      unavailable 映射，只 allowed-once 放行）；
+ *   4. 声明式装配清单（plugins.json；架-4，原 #23 并入）+ serve-entry 接线。
+ *
+ * 装配语义（DSH profile 层对照，notes-plugin-spec §3）：
+ *   - 清单缺失 = 不挂任何插件（面休眠，与 MCP config 同姿态）；清单坏 = 具名
+ *     失败；单插件失败 = 具名报告该插件 failed，其余继续（module-contract §2.2
+ *     同构）；
+ *   - 插件 staging：拷贝包目录 + junction 进驻 vendor-name shim 包
+ *     （@deepseek-ai/dsh-tools / schemastery / dsh-user-questions）→ 裸名 import
+ *     可解析（宿主不携带 DeepSeek 私有包；P1-HOST-API §5.4 路线 A「复制」同构）；
+ *   - 行 config 校验：插件自带 schemastery Config（本仓 shim 构建图）→
+ *     Config.parse；无 Config → 原样传递。ModuleHost 的 JSON Schema Config 面
+ *     不承载 DSH config（载体差异，module-contract §1.7；adapted module 声明
+ *     无 Config、行 config 走闭包——不是静默绕过，是显式分层）。
+ */
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { EventBus } from '../../server/events.js';
+import type { Store } from '../../store/db.js';
+import { RuntimeApiError } from '../../contract/types.js';
+import type { ApprovalGate } from '../../server/approval-gate.js';
+import { askToolApproval } from '../../server/approval-gate.js';
+import type { UserInputGate } from '../../server/user-input-gate.js';
+import { askUserInput } from '../../server/user-input-gate.js';
+import { Router } from '../../server/router.js';
+import { ModuleHost, ServiceRegistry } from '../registry.js';
+import type { ModuleContext, RuntimeModule, ServiceKey } from '../module.js';
+import { DshBridgeError, bridgeCodeOf } from './errors.js';
+import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshPreExecuteDecision, type DshQuestionsAnswer, type WaterfallEntry } from './context.js';
+import { patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite, type PatchRow } from './manifest.js';
+import { buildExec, translateDefineTool, type DshToolDefinition } from './translate.js';
+
+// ---------------------------------------------------------------------------
+// 类型（挂载报告面）
+// ---------------------------------------------------------------------------
+
+export interface DshToolReport {
+  name: string;
+  module: string;
+  notes: string[];
+}
+
+export interface DshPluginReport {
+  /** `juscite.bridge.<名>`（§1.4 第三方命名空间；ModuleHost 内的稳定 id）。 */
+  module: string;
+  /** 插件自报名（如 tool-ask-user）与来源行。 */
+  plugin: string;
+  rowId?: string;
+  sourceDir: string;
+  status: 'started' | 'failed' | 'skipped';
+  reason?: string;
+  tools: DshToolReport[];
+  commands: DshCommandRecord[];
+  /** shim 级注记（有损项/残项；具名不静默）。 */
+  notes: string[];
+}
+
+export interface DshMountReport {
+  started: DshPluginReport[];
+  failed: DshPluginReport[];
+  skipped: DshPluginReport[];
+}
+
+// ---------------------------------------------------------------------------
+// 装配清单（架-4；原 #23 并入本票）
+// ---------------------------------------------------------------------------
+
+export interface DshPluginManifestEntry {
+  /** 插件包目录（绝对路径，或相对清单文件所在目录）。 */
+  source: string;
+  /** 行 config 的清单层覆盖（DSH 同 id 整行替换语义：给即整行替换）。 */
+  config?: Record<string, unknown>;
+  disabled?: boolean;
+}
+
+export interface DshPluginsManifest {
+  version: 1;
+  plugins: DshPluginManifestEntry[];
+}
+
+/** 缺省清单路径：<dataDir>/dsh-plugins/plugins.json。 */
+export function defaultPluginsManifestPath(dataDir: string): string {
+  return join(dataDir, 'dsh-plugins', 'plugins.json');
+}
+
+/**
+ * 读装配清单（架-4）。缺失 = 空清单（面休眠；与 MCP config 同姿态）；
+ * 坏 = 具名失败（fail closed，不静默跳过）。
+ */
+export function loadPluginsManifest(manifestPath: string): DshPluginsManifest {
+  if (!existsSync(manifestPath)) {
+    return { version: 1, plugins: [] };
+  }
+  let raw: string;
+  try {
+    raw = readFileSync(manifestPath, 'utf8');
+  } catch (err) {
+    throw new DshBridgeError('bridge_bad_manifest', `cannot read plugins manifest ${manifestPath}: ${String((err as Error)?.message ?? err)}`);
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch (err) {
+    throw new DshBridgeError('bridge_bad_manifest', `plugins manifest ${manifestPath} is not valid JSON: ${String((err as Error)?.message ?? err)}`);
+  }
+  const m = json as DshPluginsManifest;
+  if (m?.version !== 1 || !Array.isArray(m?.plugins)) {
+    throw new DshBridgeError('bridge_bad_manifest', `plugins manifest ${manifestPath} must be {version:1, plugins:[...]}`);
+  }
+  for (const entry of m.plugins) {
+    if (typeof entry?.source !== 'string' || !entry.source.trim()) {
+      throw new DshBridgeError('bridge_bad_manifest', `plugins manifest ${manifestPath}: every entry needs a source`);
+    }
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// DshPluginHost
+// ---------------------------------------------------------------------------
+
+export interface DshPluginHostOptions {
+  dataDir: string;
+  store: Store;
+  bus: EventBus;
+  gate: ApprovalGate;
+  userInputGate: UserInputGate;
+  /** 运行时审批策略（A6 口径：auto/on-request/suggest/untrusted）。 */
+  approvalPolicy: string;
+  /** 平台判定（缺省按 process.platform）。 */
+  platform?: string;
+  /** 工具名/策略出线（serve-entry 传 registerExternalToolNames 系；探针可传 spy）。 */
+  registerToolNames?: (names: readonly string[]) => void;
+  registerToolPolicies?: (policies: ReadonlyMap<string, 'auto' | 'on-request' | 'never'>) => void;
+  logger?: { info(msg: string): void; warn(msg: string): void; error(msg: string, err?: unknown): void };
+}
+
+/** timed 询问的超时回帧文案（ask-user pendingNotice 的 Juscite 适配版：语义
+ * 保持「pending 不是跳过」，迟到答复通道改具名为 A7 正常裁决面——本仓无
+ * answer_to_pending_question 通道，残项具名）。 */
+const TIMED_PENDING_NOTICE =
+  'No answer batch arrived before the timeout. This is pending, not a skipped answer. Continue useful independent work. The user can still answer; their reply will arrive as a normal user-input resolution on this thread (Juscite A7 face, no answer_to_pending_question channel). Do not treat this as permission.';
+
+export class DshPluginHost {
+  private readonly opts: DshPluginHostOptions;
+  private readonly services: ServiceRegistry;
+  private readonly host: ModuleHost;
+  /** 每模块的 shim 级 disposer（bus 旁听 tap 等；ModuleHost 不知的资源面）。 */
+  private readonly shimDisposers = new Map<string, Array<() => void>>();
+  /** tools/pre-execute waterfall 登记表（架-3；跨插件、按登记序）。 */
+  private readonly waterfall: WaterfallEntry[] = [];
+  /** 命令登记表（四键先行；调用面=具名残项）。 */
+  private readonly commands = new Map<string, DshCommandRecord>();
+  private readonly reports: DshPluginReport[] = [];
+  /** 已启动模块的运行时柄（toolsRegister/管线闭包经它找回 ModuleContext）。 */
+  private readonly activeCtx = new Map<string, { module: ModuleContext; dsh: DshPluginContext }>();
+  private stagedDirs: string[] = [];
+  private stageCounter = 0;
+
+  constructor(opts: DshPluginHostOptions) {
+    this.opts = opts;
+    this.services = new ServiceRegistry();
+    // ModuleHost 预检要求 inject 键有供给：映射后的 ServiceKey 窄实现由宿主
+    // 装配（与 http-server RuntimeContext 同源形状；I-3 同一审批门）。
+    this.services.provide('approvalGate', {
+      askToolApproval: async (input: { threadId: string; tool: string; args?: Record<string, unknown>; toolPolicy?: 'auto' | 'on-request' | 'never' }) =>
+        askToolApproval(opts.gate, opts.store, opts.bus, opts.approvalPolicy, input),
+    });
+    this.services.provide('userInputGate', {
+      ask: (input: { threadId: string; questions?: unknown; prompt?: unknown }) =>
+        askUserInput(opts.userInputGate, opts.store, opts.bus, input),
+    });
+    this.services.provide('events', {
+      emit: (threadId: string, kind: Parameters<EventBus['emit']>[1], fields?: Record<string, unknown>, o?: { turnId?: string; itemId?: string }) => opts.bus.emit(threadId, kind, fields, o),
+    });
+    this.services.provide('attachments', { put: async () => { throw new RuntimeApiError('capability_unavailable', 'attachments narrow service not wired for DSH plugins in this batch', 501); } });
+    this.services.provide('store', {});
+    this.services.provide('kernel', {});
+    // DSH 插件专用 ModuleHost：自带独立 Router（DSH 插件无路由面——webServer
+    // 表外具名拒；Router 仅满足 ModuleHost 构造契约，绝不接入真实 HTTP 面）。
+    this.host = new ModuleHost({ services: this.services, router: new Router(), logger: opts.logger });
+  }
+
+  /** 报告面（探针/观测用）。 */
+  reportsList(): DshPluginReport[] {
+    return [...this.reports];
+  }
+
+  moduleHost(): ModuleHost {
+    return this.host;
+  }
+
+  commandsList(): DshCommandRecord[] {
+    return [...this.commands.values()];
+  }
+
+  waterfallEntries(event?: string): WaterfallEntry[] {
+    return event ? this.waterfall.filter((e) => e.event === event) : [...this.waterfall];
+  }
+
+  /**
+   * 挂载一个 DSH bundle 包（架-1 主入口）：manifest → patch 行 → 逐行
+   * staging+import+adapt → ModuleHost 注册。行 disabled 或平台不符 = skipped。
+   * 单行失败 = 具名 failed，其余行继续。
+   */
+  async mountPackage(pkgSourceDir: string, opts?: { config?: Record<string, unknown> }): Promise<DshPluginReport[]> {
+    const { manifest, pkgDir } = readBundleManifest(pkgSourceDir);
+    if (!platformSupported(manifest, this.opts.platform ?? process.platform)) {
+      return [this.recordReport({ module: moduleNameFor(manifest.name, undefined), plugin: manifest.name, sourceDir: pkgDir, status: 'skipped', reason: `platform ${this.opts.platform ?? process.platform} not in dsh.bundle.platforms`, tools: [], commands: [], notes: [] })];
+    }
+    const out: DshPluginReport[] = [];
+    for (const patchPath of patchPathsOf(manifest)) {
+      const rows = readPatchRows(pkgDir, patchPath);
+      for (const row of rows) {
+        if (row.disabled === true) {
+          out.push(this.recordReport({ module: moduleNameFor(manifest.name, row.id), plugin: manifest.name, rowId: row.id, sourceDir: pkgDir, status: 'skipped', reason: 'patch row disabled:true', tools: [], commands: [], notes: [] }));
+          continue;
+        }
+        try {
+          out.push(await this.mountRow(pkgDir, manifest, row, opts?.config));
+        } catch (err) {
+          out.push(this.recordReport({ module: moduleNameFor(manifest.name, row.id), plugin: manifest.name, rowId: row.id, sourceDir: pkgDir, status: 'failed', reason: `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${String((err as Error)?.message ?? err)}`, tools: [], commands: [], notes: [] }));
+          this.opts.logger?.error?.(`[dsh-host] row ${row.id ?? manifest.name} failed: ${String((err as Error)?.message ?? err)}`, err);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** 清单装配入口（架-4）：清单 → 逐插件 mountPackage。单插件失败不拦其余。 */
+  async mountFromManifest(manifestPath: string): Promise<DshMountReport> {
+    const manifest = loadPluginsManifest(manifestPath);
+    const report: DshMountReport = { started: [], failed: [], skipped: [] };
+    for (const entry of manifest.plugins) {
+      if (entry.disabled === true) {
+        report.skipped.push({ module: '', plugin: entry.source, sourceDir: entry.source, status: 'skipped', reason: 'manifest entry disabled:true', tools: [], commands: [], notes: [] });
+        continue;
+      }
+      const sourceDir = resolve(dirname(manifestPath), entry.source);
+      try {
+        const rows = await this.mountPackage(sourceDir, entry.config ? { config: entry.config } : undefined);
+        for (const r of rows) (r.status === 'failed' ? report.failed : r.status === 'skipped' ? report.skipped : report.started).push(r);
+      } catch (err) {
+        report.failed.push({ module: '', plugin: entry.source, sourceDir, status: 'failed', reason: `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${String((err as Error)?.message ?? err)}`, tools: [], commands: [], notes: [] });
+        this.opts.logger?.error?.(`[dsh-host] plugin ${entry.source} failed: ${String((err as Error)?.message ?? err)}`, err);
+      }
+    }
+    return report;
+  }
+
+  /** 退役：ModuleHost 逆序 dispose + shim 级 disposer + staging 清理。 */
+  disposeAll(): string[] {
+    const order = this.host.disposeAll();
+    for (const [id, list] of this.shimDisposers) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        try {
+          list[i]!();
+        } catch (err) {
+          this.opts.logger?.warn?.(`[dsh-host] shim disposer of ${id} threw: ${String((err as Error)?.message ?? err)}`);
+        }
+      }
+    }
+    this.shimDisposers.clear();
+    this.waterfall.length = 0;
+    this.commands.clear();
+    this.activeCtx.clear();
+    for (const dir of this.stagedDirs) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch (err) {
+        this.opts.logger?.warn?.(`[dsh-host] cannot remove staging ${dir}: ${String((err as Error)?.message ?? err)}`);
+      }
+    }
+    this.stagedDirs = [];
+    return order;
+  }
+
+  // ---- 行挂载（staging → import → adapt → ModuleHost） ----
+
+  private async mountRow(pkgDir: string, manifest: DshPackageManifestLite, row: PatchRow, manifestConfig?: Record<string, unknown>): Promise<DshPluginReport> {
+    const notes: string[] = [];
+    // 1) staging（拷贝 + junction shim）
+    const stageDir = this.stage(pkgDir, manifest.name);
+    // 2) 入口解析（main/exports['.']；index.js 兜底）
+    const entryRel = entryOf(manifest, stageDir);
+    const entryAbs = join(stageDir, entryRel);
+    // 3) 动态 import
+    let mod: Record<string, unknown>;
+    try {
+      mod = (await import(pathToFileURL(entryAbs).href)) as Record<string, unknown>;
+    } catch (err) {
+      throw new DshBridgeError('bridge_plugin_failed', `import of ${manifest.name} (entry ${entryRel}) failed: ${String((err as Error)?.message ?? err)}`);
+    }
+    // 4) 形状判定（函数四件套 / 对象插件 / 默认导出 service class）
+    const shape = detectShape(mod);
+    if (!shape) {
+      throw new DshBridgeError('bridge_plugin_failed', `${manifest.name} exports neither {name, apply} nor a default service - not a mountable DSH plugin shape`);
+    }
+    const dshName = shape.name ?? row.id ?? manifest.name;
+    const pluginId = `juscite.bridge.${sanitizeSegment(dshName)}`;
+    const inject = shape.inject ?? [];
+    // 5) inject 白名单（挂载期一次性；§3.2 表外 = bridge_unsupported_service）
+    const dshCtx = new DshPluginContext({
+      pluginId,
+      inject,
+      bus: this.opts.bus,
+      services: this.buildServices(notes),
+      collectDisposer: (fn) => this.collectShimDisposer(pluginId, fn),
+      registerWaterfall: (entry) => {
+        this.waterfall.push(entry);
+        return () => {
+          const i = this.waterfall.indexOf(entry);
+          if (i >= 0) this.waterfall.splice(i, 1);
+        };
+      },
+      registerCommand: (record) => {
+        this.commands.set(`${pluginId}:${record.name}`, record);
+        return () => {
+          this.commands.delete(`${pluginId}:${record.name}`);
+        };
+      },
+    });
+    for (const key of inject) dshCtx.requireServiceKey(key, 'inject');
+    // 6) 行 config：清单层覆盖（DSH 同 id 整行替换）→ 插件 Config.parse（有则）
+    const rowConfig = manifestConfig ?? row.config ?? {};
+    const config = this.validatePluginConfig(shape, rowConfig, notes);
+    // 7) adapt 为 RuntimeModule 四件套（映射后的 ServiceKey 注入面）
+    const runtimeModule: RuntimeModule = {
+      name: pluginId,
+      inject: this.mappedServiceKeys(inject),
+      apply: (ctxModule) => {
+        // DSH config 不走 ModuleHost 的 JSON Schema Config 面（载体差异，
+        // module-contract §1.7；ModuleHost start 传 {} 即可——行 config 走闭包）
+        // 先登记再 apply：插件 apply 内 ctx.tools.register 需要找回 ModuleContext
+        this.activeCtx.set(pluginId, { module: ctxModule, dsh: dshCtx });
+        const r = shape.apply(ctxModule, config, dshCtx.face);
+        return r as void;
+      },
+    };
+    this.host.register(runtimeModule);
+    const report: DshPluginReport = { module: pluginId, plugin: dshName, rowId: row.id, sourceDir: pkgDir, status: 'failed', tools: [], commands: [], notes };
+    try {
+      const started = this.host.startSync({});
+      const fail = started.failed.find((f) => f.id === pluginId);
+      if (fail) {
+        throw new DshBridgeError('bridge_plugin_failed', fail.error);
+      }
+      if (!started.started.includes(pluginId)) {
+        throw new DshBridgeError('bridge_plugin_failed', `module ${pluginId} did not start`);
+      }
+      report.status = 'started';
+      // 8) 工具/命令出线登记（动态工具名侧 + 策略面；A6 同语义）
+      const toolDecls = this.host.toolsOf(pluginId);
+      report.tools = toolDecls.map((t) => ({ name: t.name, module: pluginId, notes: [] }));
+      report.commands = [...this.commands.entries()].filter(([key]) => key.startsWith(`${pluginId}:`)).map(([, v]) => v);
+      if (toolDecls.length > 0) {
+        this.opts.registerToolNames?.(toolDecls.map((t) => t.name));
+        this.opts.registerToolPolicies?.(new Map(toolDecls.map((t) => [t.name, t.policy] as const)));
+      }
+      this.opts.logger?.info?.(`[dsh-host] ${pluginId} mounted (${toolDecls.length} tool(s), inject: ${inject.join('+') || 'none'})`);
+    } catch (err) {
+      // 失败回滚：ModuleHost 已回滚自己的簿记；shim 级资源（bus tap 等）补刀
+      this.host.disposeModule(pluginId);
+      this.runShimDisposers(pluginId);
+      this.activeCtx.delete(pluginId);
+      report.reason = `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${String((err as Error)?.message ?? err)}`;
+      this.opts.logger?.error?.(`[dsh-host] ${pluginId} failed: ${report.reason}`, err);
+    }
+    return this.recordReport(report);
+  }
+
+  // ---- 架-3：执行管线（waterfall → I-3 审批 → execute） ----
+
+  private buildServices(notes: string[]): DshContextServices {
+    const host = this;
+    return {
+      toolsRegister: (definition: unknown) => {
+        const current = host.currentActiveCtx();
+        if (!current) {
+          throw new DshBridgeError('bridge_plugin_failed', `ctx.tools.register outside module apply - registrations must happen inside apply (host-plugin.md:65)`);
+        }
+        const { decl, notes: toolNotes } = translateDefineTool(current.dsh.pluginId, definition as DshToolDefinition, (d, args, jctx) => host.shimExecPipeline(d, args, jctx));
+        for (const n of toolNotes) notes.push(`tool ${n.tool}: ${n.note}`);
+        // 注册进 ModuleHost 四面簿记（disposer 由宿主统一回收；I-3 同一面）
+        return current.module.tools.register(decl);
+      },
+      approvalRequest: async (req) => {
+        if (!req?.threadId) {
+          throw new DshBridgeError('bridge_bad_decl', `approval.request needs threadId (or run inside a tool-call scope)`);
+        }
+        const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
+          threadId: req.threadId,
+          tool: req.tool ?? 'plugin-approval',
+          args: req.args,
+          toolPolicy: 'on-request',
+        });
+        return mapApprovalOutcome(r);
+      },
+      questionsAsk: (input) => askUserInput(this.opts.userInputGate, this.opts.store, this.opts.bus, input).then(mapUserInputResolution),
+      questionsAskTimed: (input, callId, timeoutMs) => {
+        // DSH askTimed 语义子集：超时返 {pending, callId, message}；迟到答复
+        // 走 A7 正常裁决面（无 answer_to_pending_question 通道，残项具名）
+        return new Promise<Record<string, unknown>>((resolvePromise, reject) => {
+          const timer = setTimeout(() => resolvePromise({ pending: true, callId: callId ?? null, message: TIMED_PENDING_NOTICE }), Math.max(1, timeoutMs));
+          timer.unref?.();
+          askUserInput(this.opts.userInputGate, this.opts.store, this.opts.bus, input).then(
+            (resolution) => {
+              clearTimeout(timer);
+              resolvePromise(mapUserInputResolution(resolution) as Record<string, unknown>);
+            },
+            (err) => {
+              clearTimeout(timer);
+              reject(err);
+            },
+          );
+        });
+      },
+      attachmentsPut: undefined,
+      attachmentsGetMeta: undefined,
+      attachmentsReadContent: undefined,
+    };
+  }
+
+  private async shimExecPipeline(
+    definition: DshToolDefinition,
+    args: Record<string, unknown>,
+    jctx: { threadId: string; turnId?: string; mode: string; callId?: string },
+  ): Promise<Record<string, unknown>> {
+    const dshCtx = this.currentActiveCtx()?.dsh;
+    // 架-3 ①: tools/pre-execute waterfall（DSH 串行语义：首个不调 next 的
+    // 监听器定夺；next() 放行到下一监听器；无监听器 = allow）
+    let decision: DshPreExecuteDecision = { kind: 'allow' };
+    for (const entry of this.waterfallEntries('tools/pre-execute')) {
+      let advanced = false;
+      const exec = buildExec(definition.name, args, jctx);
+      const result = await entry.handler(exec, async () => {
+        advanced = true;
+        return 'next' as const;
+      });
+      if (!advanced) {
+        decision = normalizeDecision(result, entry.pluginId);
+        break;
+      }
+    }
+    if (decision.kind === 'deny' || decision.kind === 'cancel') {
+      throw new RuntimeApiError('forbidden', `tool ${definition.name} refused by tools/pre-execute (${decision.kind}${decision.reason ? `: ${decision.reason}` : ''})`, 403);
+    }
+    dshCtx?.enterCallScope({ threadId: jctx.threadId });
+    try {
+      // 架-3 ②: waterfall 'ask' → I-3 parking（同一 gate、同一 TTL fail-closed；
+      // 闭集映射：allow→allowed-once（放行）/deny→rejected/expired→unavailable）
+      let parked = false;
+      if (decision.kind === 'ask') {
+        const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
+          threadId: jctx.threadId,
+          tool: definition.name,
+          args,
+          toolPolicy: 'on-request',
+        });
+        if (r.required && r.decision !== 'allow') {
+          throw new RuntimeApiError('forbidden', `tool ${definition.name} not approved (decision=${r.decision}; DSH closed-set: rejected/cancelled/unavailable all refuse)`, 403);
+        }
+        parked = r.required;
+      }
+      // 架-3 ③: 部署策略兜底 park（A6 一致：on-request 缺省 + asking 策略才问；
+      // auto 策略 = {required:false} 直行，与既有 MCP 执行器门同语义）
+      if (!parked) {
+        const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
+          threadId: jctx.threadId,
+          tool: definition.name,
+          args,
+          toolPolicy: 'on-request',
+        });
+        if (r.required && r.decision !== 'allow') {
+          throw new RuntimeApiError('forbidden', `tool ${definition.name} not approved (decision=${r.decision})`, 403);
+        }
+      }
+      // execute（exec 形状映射见 translate.buildExec；execute 必有已由
+      // translateDefineTool 在注册期校验，此处双查为 TS 收窄）
+      if (typeof definition.execute !== 'function') {
+        throw new DshBridgeError('bridge_bad_decl', `tool ${definition.name}: execute(args, exec) is required`);
+      }
+      const exec = buildExec(definition.name, args, jctx);
+      const result = await definition.execute(args, exec);
+      if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+        throw new DshBridgeError('bridge_bad_decl', `tool ${definition.name}: execute must return a canonical JSON object (DSH ToolDefinition contract)`);
+      }
+      return result as Record<string, unknown>;
+    } finally {
+      dshCtx?.exitCallScope();
+    }
+  }
+
+  // ---- 杂项 ----
+
+  private currentActiveCtx(): { module: ModuleContext; dsh: DshPluginContext } | undefined {
+    for (const entry of this.activeCtx.values()) return entry;
+    return undefined;
+  }
+
+  private stage(pkgDir: string, pkgName: string): string {
+    const stageDir = join(this.opts.dataDir, 'dsh-plugins', 'staged', `${sanitizeSegment(pkgName)}-${process.pid}-${++this.stageCounter}`);
+    mkdirSync(stageDir, { recursive: true });
+    copyDirRecursive(pkgDir, stageDir);
+    const scopedDir = join(stageDir, 'node_modules', '@deepseek-ai');
+    mkdirSync(scopedDir, { recursive: true });
+    for (const shim of ['dsh-tools', 'schemastery', 'dsh-user-questions']) {
+      symlinkSync(join(dshShimsRoot(), '@deepseek-ai', shim), join(scopedDir, shim), 'junction');
+    }
+    this.stagedDirs.push(stageDir);
+    return stageDir;
+  }
+
+  private mappedServiceKeys(inject: readonly string[]): ServiceKey[] {
+    const out: ServiceKey[] = [];
+    for (const key of inject) {
+      const mapped = MAPPING[key];
+      if (mapped === undefined || mapped === null) continue; // commands：shim 自持面
+      out.push(mapped);
+    }
+    return out;
+  }
+
+  private validatePluginConfig(shape: DetectedShape, rowConfig: Record<string, unknown>, notes: string[]): Record<string, unknown> {
+    const configSchema = shape.config;
+    if (configSchema && typeof (configSchema as { parse?: unknown }).parse === 'function') {
+      // 插件自带 schemastery Config（本仓 shim 构建图）→ 真校验 + default 回填
+      try {
+        return (configSchema as { parse: (data: unknown) => Record<string, unknown> }).parse(rowConfig) ?? {};
+      } catch (err) {
+        throw new DshBridgeError('bridge_unsupported_config', `plugin config rejected by its own Config schema: ${String((err as Error)?.message ?? err)}`);
+      }
+    }
+    if (configSchema) {
+      // Config 形状不可识别（非 shim 构建图）→ 不做静默近似校验，具名注记放行
+      notes.push('Config export is not a recognizable schemastery-shim graph - config passed through unvalidated (named residual)');
+    }
+    return rowConfig;
+  }
+
+  private collectShimDisposer(pluginId: string, fn: () => void): void {
+    const list = this.shimDisposers.get(pluginId) ?? [];
+    list.push(fn);
+    this.shimDisposers.set(pluginId, list);
+  }
+
+  private runShimDisposers(pluginId: string): void {
+    const list = this.shimDisposers.get(pluginId);
+    if (!list) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      try {
+        list[i]!();
+      } catch (err) {
+        this.opts.logger?.warn?.(`[dsh-host] shim disposer of ${pluginId} threw: ${String((err as Error)?.message ?? err)}`);
+      }
+    }
+    this.shimDisposers.delete(pluginId);
+  }
+
+  private recordReport(report: DshPluginReport): DshPluginReport {
+    this.reports.push(report);
+    return report;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 形状判定与辅助
+// ---------------------------------------------------------------------------
+
+interface DetectedShape {
+  name?: string;
+  inject?: string[];
+  config?: unknown;
+  apply: (ctxModule: unknown, config: Record<string, unknown>, dshFace: unknown) => unknown;
+}
+
+function detectShape(mod: Record<string, unknown>): DetectedShape | undefined {
+  // ① 函数四件套：named exports {name, Config?, inject?, apply}
+  if (typeof mod.apply === 'function') {
+    return {
+      name: typeof mod.name === 'string' ? mod.name : undefined,
+      inject: Array.isArray(mod.inject) ? (mod.inject as string[]) : [],
+      config: mod.Config,
+      apply: (ctxModule, config, dshFace) => (mod.apply as (ctx: unknown, config: unknown) => unknown)(dshFace, config),
+    };
+  }
+  // ② 对象插件：default {name, apply}
+  const dflt = mod.default as Record<string, unknown> | undefined;
+  if (dflt && typeof dflt === 'object' && typeof dflt.apply === 'function') {
+    return {
+      name: typeof dflt.name === 'string' ? dflt.name : undefined,
+      inject: Array.isArray(dflt.inject) ? (dflt.inject as string[]) : [],
+      config: dflt.Config,
+      apply: (ctxModule, config, dshFace) => (dflt.apply as (ctx: unknown, config: unknown) => unknown)(dshFace, config),
+    };
+  }
+  // ③ service class / 工厂函数默认导出（module-contract §3.5 限制形态：构造期
+  // 只可用 shim 子集面；深入 Context 内部 = Proxy 具名失败）
+  if (typeof mod.default === 'function') {
+    return {
+      name: undefined,
+      inject: [],
+      apply: (ctxModule, config, dshFace) => {
+        void ctxModule;
+        const fn = mod.default as abstract new (...args: unknown[]) => unknown;
+        const isClass = /^class\s/.test(Function.prototype.toString.call(mod.default as () => unknown));
+        let instance: unknown;
+        if (isClass) {
+          instance = new (fn as new (...args: unknown[]) => unknown)(dshFace, config);
+        } else {
+          instance = (mod.default as (...args: unknown[]) => unknown)(dshFace, config);
+        }
+        // dispose/stop 方法 = 退役 disposer（§3.5；实例的登记资源随其自持）
+        const candidate = instance as { dispose?: unknown; stop?: unknown; __jusciteDispose?: () => void } | undefined;
+        if (candidate && typeof candidate.dispose === 'function') {
+          candidate.__jusciteDispose = (candidate.dispose as () => void).bind(instance);
+        } else if (candidate && typeof candidate.stop === 'function') {
+          candidate.__jusciteDispose = (candidate.stop as () => void).bind(instance);
+        }
+        return instance;
+      },
+    };
+  }
+  return undefined;
+}
+
+/** DSH approval 闭集映射（notes §7.2：只 allowed-once 放行；fail-closed）。 */
+function mapApprovalOutcome(r: { required: false } | { required: true; decision: 'allow' | 'deny' | 'expired' }): DshApprovalOutcome {
+  if (!r.required) return 'allowed-once'; // 非询问策略直行（policy master）
+  return r.decision === 'allow' ? 'allowed-once' : r.decision === 'deny' ? 'rejected' : 'unavailable';
+}
+
+/** A7 resolution → DSH ask 返回形状（有损映射，具名残项）：
+ * {status:'submitted', answers:[{id,label,value}]} → {answers:[{id, selected:[value],
+ * custom?:label}]}；cancelled → {answers:[]}（全跳过语义——DSH「空 selected 无
+ * custom = 跳过」）。单选 value→selected[] 的形状差是 A7 面既定约束（无多选
+ * 表单），残项在挂载注记与报告层具名。 */
+function mapUserInputResolution(resolution: { status: string; answers?: { id: string; label: string; value: string }[] }): { answers: DshQuestionsAnswer[] } {
+  if (resolution.status !== 'submitted' || !Array.isArray(resolution.answers)) {
+    return { answers: [] };
+  }
+  return {
+    answers: resolution.answers.map((a) => ({
+      id: a.id,
+      selected: [a.value],
+      ...(a.label && a.label !== a.value ? { custom: a.label } : {}),
+    })),
+  };
+}
+
+function normalizeDecision(result: unknown, pluginId: string): DshPreExecuteDecision {
+  if (typeof result === 'object' && result !== null && typeof (result as DshPreExecuteDecision).kind === 'string') {
+    const kind = (result as DshPreExecuteDecision).kind;
+    if (kind === 'allow' || kind === 'deny' || kind === 'cancel' || kind === 'ask') return result as DshPreExecuteDecision;
+  }
+  throw new DshBridgeError('bridge_bad_decl', `${pluginId}: a tools/pre-execute listener must call next() or return {kind: allow|deny|cancel|ask} - got ${JSON.stringify(result)}`);
+}
+
+/** `juscite.bridge.<名>`（§1.4 第三方命名空间；名 = 插件自报名优先，行 id 兜底）。 */
+function moduleNameFor(pkgName: string, rowId: string | undefined): string {
+  return `juscite.bridge.${sanitizeSegment(rowId ?? pkgName)}`;
+}
+
+function sanitizeSegment(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'plugin';
+}
+
+/** 递归拷贝（readFile/writeFile 手搓，不用 fs.cpSync）：hermes node22 实测
+ * cpSync 遇中文路径**原生崩溃**（exit 127 无异常输出；2026-11-20 dbg5 复现，
+ * 本仓工作区路径含中文为常态）——statSync/readdir/readFile/writeFile/
+ * symlink(junction)/rmSync 同路径族全部正常，故逐文件手搓。 */
+function copyDirRecursive(src: string, dest: string): void {
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const s = join(src, entry.name);
+    const d = join(dest, entry.name);
+    if (entry.isDirectory()) {
+      mkdirSync(d, { recursive: true });
+      copyDirRecursive(s, d);
+    } else if (entry.isFile()) {
+      writeFileSync(d, readFileSync(s));
+    }
+    // 符号链接等特殊项不跟随（插件包内软链不属于装载语义；遇即具名跳过）
+  }
+}
+
+/** 包入口（main / exports['.'] / index.js 兜底；相对 staged 包根）。 */
+function entryOf(manifest: DshPackageManifestLite, stageDir: string): string {
+  const candidates: string[] = [];
+  if (typeof manifest.main === 'string' && manifest.main.trim()) candidates.push(manifest.main);
+  const exportsField = (manifest as { exports?: Record<string, unknown> }).exports;
+  if (exportsField && typeof exportsField === 'object') {
+    const dot = exportsField['.'];
+    if (typeof dot === 'string') candidates.push(dot);
+    else if (dot && typeof dot === 'object' && typeof (dot as { default?: unknown }).default === 'string') candidates.push((dot as { default: string }).default);
+  }
+  candidates.push('index.js');
+  for (const candidate of candidates) {
+    if (existsSync(join(stageDir, candidate))) return candidate;
+  }
+  throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name}: no resolvable entry (main/exports['.']/index.js) in staged ${stageDir}`);
+}
+
+/** vendor shim 包根（runtime/dsh-shims）。编译态 dist/host/dsh → 上四级 =
+ * runtime/；源码态 src/host/dsh → 上三级。两级探测，取含 dsh-shims 的那级。 */
+export function dshShimsRoot(): string {
+  const here = fileURLToPath(import.meta.url);
+  for (const up of [4, 3]) {
+    const root = resolve(here, ...Array.from({ length: up }, () => '..'), 'dsh-shims');
+    if (existsSync(root)) return root;
+  }
+  throw new DshBridgeError('bridge_bad_manifest', `cannot locate runtime/dsh-shims from ${here} (expected vendor shim packages for DSH plugin mounting)`);
+}
+
+/** DSH 服务键 → ServiceKey 直映表（context.ts DSH_SERVICE_KEY_MAP 的宿主侧视图）。 */
+const MAPPING: Record<string, ServiceKey | null> = {
+  tools: 'tools',
+  approval: 'approvalGate',
+  userQuestions: 'userInputGate',
+  attachments: 'attachments',
+  events: 'events',
+  commands: null,
+};

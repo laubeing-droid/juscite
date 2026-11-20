@@ -1,0 +1,8 @@
+{
+  "name": "@deepseek-ai/schemastery",
+  "version": "0.0.0-juscite-shim",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Juscite DSH-compat shim (批2-01 架-1): the bare-name '@deepseek-ai/schemastery' real ecosystem plugins import to BUILD their Config schema at module load. Staged into a mounted plugin's node_modules as a junction; NOT the upstream package. Implements the builder subset the mounted plugins actually use (object/union/string/number/boolean/array + default/min/max/step/required/optional chainables) plus a best-effort parse; constructs outside the subset throw a named error instead of approximating (module-contract §3.4: 有损投影必须报错而不是近似)."
+}
