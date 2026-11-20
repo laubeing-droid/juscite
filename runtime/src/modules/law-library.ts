@@ -55,6 +55,24 @@
  *                 包路径已承载 install 语义（清单 delta 字段仍参与 EXACT 校验，
  *                 有 delta 的清单按全量包安装）。
  *
+ * 批5-01（2026-11-21，issue #8）：效力判定 face 2 条（I-1 追加在本模块段尾；
+ * absorb-lccc.md §五第三期 7 行钦定路径 + triage-zcode.md A3「架构-7 合并于此」
+ * D4 去重）——GET /effectivity + GET /citation-gate，补本模块头注「M08 #94 具名
+ * 缺省」的逐件效力状态缺口为 as_of 推导语义。吸收来源（照抄逻辑不搬文件）：
+ *   - statute_validity.py（juscite-zcode@f532448，371 行）F69 引证闸决策树；
+ *   - lccc_consumer.py 冻结面（codices-repo .local/worktrees/w2a-u12-e22）
+ *     resolve_effectivity 判定骨架 + EFFECT_CODES 标签映射常量照抄
+ *     （不引 Python 入仓；数据面=本模块既有 lccc 镜像流式读）。
+ * 语义（fail-closed 全套照抄）：SXX/DE_01018 为 5 值闭集 01-05（01=有效/02=
+ * 尚未施行/03=已修改/04=已废止/05=已失效）；状态标签仅 SXX==DE_01018 一致时
+ * 采信；施行窗口 SXRQ<=as_of<SHXRQ（施行日当天生效、失效日当天已失效）；
+ * 缺日期/缺编码/SXX 冲突→unknown 不签现行；引证闸 decision∈{ALLOWED,BLOCKED,
+ * UNKNOWN}，被废止/修改/失效检索到也恒不许引，缺 as_of→UNKNOWN；
+ * replacement 恒 unknown（legal_relations 空表，不编造替代链）。
+ * **具名不搬**：F64 付费/web 降级链（codices_import_path/付费 token 面）不搬
+ * ——主仓形态=lccc 唯一镜像本地段，无付费/web 段；text_permission 渠道分类
+ * 面（依赖 markdown verification_status 索引）不搬，具名缺省 unknown。
+ *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.law.library/；批6 五条追加在本模块既有 3 条之后（I-1 模块段尾，
  * probe-host-route-table B6_LAW_APPEND_TAIL 逐位钉住）。原版 BrowserWindow
@@ -948,6 +966,229 @@ export function readMirrorRelations(
   });
 }
 
+// ---------------------------------------------------------------------------
+// 批5-01 · 效力判定核心（statute_validity.py + lccc_consumer 冻结面逻辑转写；
+// 数据源=documents CSV 行投影，纯函数导出供探针直测）
+// ---------------------------------------------------------------------------
+
+/** SXX/DE_01018 效力状态码闭集（lccc_consumer.py:47-53 冻结面 EFFECT_CODES
+ * 常量照抄：5 值 01-05；GB/T 数据元语义以冻结面为准，不自行赋义）。 */
+export const EFFECT_CODES: Record<string, string> = {
+  '01': '有效',
+  '02': '尚未施行',
+  '03': '已修改',
+  '04': '已废止',
+  '05': '已失效',
+};
+/** 已被替代/不再现行的状态码（lccc_consumer.py:55 冻结面照抄：时点窗口无
+ * SHXRQ 时不可定窗口）。 */
+const SUPERSEDED_CODES = new Set(['03', '04', '05']);
+/** 替代链具名缺省（legal_relations 现为空表；E22 冻结面 v1.0 原样）。 */
+export const REPLACEMENT_UNKNOWN_REASON =
+  'legal_relations 空表（lccc 唯一镜像现形态：替代链数据缺，恒 unknown 不编造）';
+
+const WJBS_PREFIX = '1.2.156.3005.6-';
+const WJBS_BODY_RE = /^\d{31}$/;
+const DATE8_RE = /^\d{8}$/;
+
+export interface EffectivityCheck { name: string; result: 'pass' | 'fail'; detail: string }
+
+export interface EffectivityResult {
+  identifier: string;
+  found: boolean;
+  title: string | null;
+  status_code: string | null;
+  status_label: string;
+  in_force_window: 'yes' | 'no' | 'unknown';
+  signs_current: boolean;
+  replacement: 'unknown';
+  replacement_reason: string;
+  text_permission: 'unknown';
+  checks: EffectivityCheck[];
+  reasons: string[];
+  timepoint_positioned: boolean;
+  /** 具名不搬注记：F64 付费/web 降级链与 text_permission 渠道分类不在主仓形态。 */
+  note: string;
+}
+
+/** documents 行 → 效力核对（lccc_consumer.resolve_effectivity :260-391 判定
+ * 骨架逐条转写；as_of=null 时窗口恒 unknown，SXX=01 仅基线状态不签任意时点现行）。 */
+export function resolveEffectivityFromRow(doc: Record<string, string>, asOf: string | null): EffectivityResult {
+  const wjbs = (doc.WJBS ?? '').trim();
+  const result: EffectivityResult = {
+    identifier: wjbs,
+    found: true, // 调用方已经 findDocumentByKey 命中本行才进入本函数
+    title: doc.BT ?? null,
+    status_code: null,
+    status_label: 'unknown',
+    in_force_window: 'unknown',
+    signs_current: false,
+    replacement: 'unknown',
+    replacement_reason: REPLACEMENT_UNKNOWN_REASON,
+    text_permission: 'unknown',
+    checks: [],
+    reasons: [],
+    timepoint_positioned: asOf !== null,
+    note: '主仓形态=lccc 唯一镜像本地段：F64 付费/web 降级链与 text_permission 渠道分类具名不搬；效力判定骨架=lccc_consumer 冻结面 resolve_effectivity 转写',
+  };
+  const checks = result.checks;
+  const reasons = result.reasons;
+  const check = (name: string, ok: boolean, detail = ''): boolean => {
+    checks.push({ name, result: ok ? 'pass' : 'fail', detail });
+    return ok;
+  };
+
+  const body = wjbs.startsWith(WJBS_PREFIX) ? wjbs.slice(WJBS_PREFIX.length) : '';
+  if (!check('identifier_format', WJBS_BODY_RE.test(body), wjbs)) {
+    reasons.push('INVALID_WJBS_FORMAT');
+    return result;
+  }
+  const gbrq = (doc.GBRQ ?? '').trim();
+  const sxx = (doc.SXX ?? '').trim();
+  const de01018 = (doc.DE_01018 ?? '').trim();
+  const sxrq = (doc.SXRQ ?? '').trim();
+  const shxrq = (doc.SHXRQ ?? '').trim();
+
+  const hasCode = !!body;
+  check('has_gb_file_code', hasCode, hasCode ? body : 'DE_01001 empty');
+  const codeOk = hasCode && body === (doc.DE_01001 ?? '').trim();
+  if (hasCode) check('wjbs_body_matches_de01001', codeOk);
+  if (hasCode && codeOk) check('code_promulgation_date_matches_gbrq', body.slice(14, 22) === gbrq, `${body.slice(14, 22)} vs ${gbrq}`);
+  const statusAgree = sxx === de01018 && sxx in EFFECT_CODES;
+  check('sxx_matches_de01018', sxx === de01018, `${sxx} vs ${de01018}`);
+  check('sxx_in_effect_codes', sxx in EFFECT_CODES, sxx);
+  const datesOk = [gbrq, sxrq, shxrq].every((v) => !v || DATE8_RE.test(v));
+  check('date_fields_wellformed', datesOk, `GBRQ=${gbrq} SXRQ=${sxrq} SHXRQ=${shxrq}`);
+
+  const structural = hasCode && codeOk && body.slice(14, 22) === gbrq && statusAgree && datesOk;
+  // 状态标签仅在 SXX/DE_01018 一致时采信；冲突时标签也不可信
+  if (statusAgree) {
+    result.status_code = sxx;
+    result.status_label = EFFECT_CODES[sxx]!;
+  }
+
+  if (!structural) {
+    if (!hasCode) reasons.push('NO_GB_FILE_CODE_SCOPE_GAP');
+    else if (!codeOk) reasons.push('WJBS_BODY_MISMATCH');
+    else if (body.slice(14, 22) !== gbrq) reasons.push('CODE_DATE_VS_GBRQ_CONFLICT');
+    else if (!statusAgree) reasons.push('SXX_VS_DE01018_CONFLICT');
+    else reasons.push('DATE_FIELD_MALFORMED');
+    return result; // status_label 仍返回，但窗口/现行一律 unknown
+  }
+
+  if (asOf !== null) {
+    if (!DATE8_RE.test(asOf)) {
+      reasons.push('AS_OF_MALFORMED');
+      return result;
+    }
+    if (!sxrq) {
+      reasons.push('NO_EFFECTIVE_DATE_WINDOW_UNKNOWN');
+      return result;
+    }
+    let window: 'yes' | 'no' = sxrq <= asOf ? 'yes' : 'no';
+    if (window === 'yes') {
+      if (shxrq && asOf >= shxrq) {
+        window = 'no';
+      } else if (sxx === '02') {
+        // 尚未施行但按自身日期已到施行日：数据滞后冲突→unknown
+        reasons.push('STATUS_WINDOW_CONFLICT_NOT_YET_IN_FORCE');
+        result.in_force_window = 'unknown';
+        return result;
+      } else if (SUPERSEDED_CODES.has(sxx) && !shxrq) {
+        // 已修改/废止/失效但行内无失效日期：被替代时点不可定
+        reasons.push('SUPERSEDED_WITHOUT_EXPIRY_DATE_WINDOW_UNKNOWN');
+        result.in_force_window = 'unknown';
+        return result;
+      }
+    }
+    result.in_force_window = window;
+    result.signs_current = sxx === '01' && window === 'yes';
+    if (sxx === '01' && window === 'no') reasons.push('BEFORE_EFFECTIVE_DATE_AT_AS_OF');
+  } else {
+    // 未问时点：SXX=01 只说明基线状态，不单独签「现行于任意时点」
+    result.signs_current = sxx === '01';
+  }
+  return result;
+}
+
+export type CitationDecision = 'ALLOWED' | 'BLOCKED' | 'UNKNOWN';
+
+export interface CitationGateResult {
+  identifier: string;
+  decision: CitationDecision;
+  code: string;
+  status_label: string | null;
+  in_force_window: 'yes' | 'no' | 'unknown' | null;
+  signs_current: boolean;
+  replacement: 'unknown';
+  replacement_reason: string;
+  reasons: string[];
+}
+
+/** F69 引证闸（statute_validity.py citation_gate :198-278 决策树逐条转写）：
+ * ALLOWED 仅当定位成功+结构核对全过+状态=有效+as_of 窗口内；BLOCKED 已废止/
+ * 已修改/已失效（恒不许引）或窗口明确未到；UNKNOWN 缺 as_of/缺编码/冲突/
+ * 窗口不可定——fail-closed 不签现行。 */
+export function citationGateFromRow(doc: Record<string, string>, asOf: string | null): CitationGateResult {
+  const gate = (basis: EffectivityResult, decision: CitationDecision, code: string, reasons: string[]): CitationGateResult => ({
+    identifier: basis.identifier,
+    decision,
+    code,
+    status_label: basis.status_label,
+    in_force_window: basis.in_force_window,
+    signs_current: basis.signs_current === true && decision === 'ALLOWED',
+    replacement: basis.replacement,
+    replacement_reason: basis.replacement_reason,
+    reasons,
+  });
+  if (asOf === null) {
+    // 缺适用时点：不签现行（fail-closed）。仍回读基线定位供上下文。
+    const basis = resolveEffectivityFromRow(doc, null);
+    return gate(basis, 'UNKNOWN', 'AS_OF_REQUIRED_FAIL_CLOSED', ['缺适用时点（as_of）：时点定位不可做，不签现行']);
+  }
+  const basis = resolveEffectivityFromRow(doc, asOf);
+  const reasons = [...basis.reasons];
+  const status = basis.status_label;
+  const window = basis.in_force_window;
+  const structuralOk = basis.checks.every((c) => c.result === 'pass');
+
+  if (!basis.found) {
+    return gate(basis, 'UNKNOWN', `NOT_FOUND_UNKNOWN:${reasons[0] ?? 'LOCAL_FACE_NOT_FOUND'}`, reasons);
+  }
+  if (!structuralOk) {
+    // 缺编码/码体冲突/日期字段畸形等结构缺口 → unknown 不签现行
+    return gate(basis, 'UNKNOWN', `FACE_STRUCTURAL_GAP_FAIL_CLOSED:${reasons[0] ?? 'STRUCTURAL'}`, reasons);
+  }
+  if (reasons.includes('AS_OF_MALFORMED')) {
+    return gate(basis, 'UNKNOWN', 'AS_OF_MALFORMED_FAIL_CLOSED', reasons);
+  }
+  if (status === '已废止') {
+    return gate(basis, 'BLOCKED', 'ABOLISHED_NOT_CITABLE', [...reasons, '被废除检索到也不许引（F69 引证闸原样）']);
+  }
+  if (status === '已修改' || status === '已失效') {
+    return gate(basis, 'BLOCKED', 'SUPERSEDED_NOT_CITABLE', [...reasons, '已被替代版本提示=unknown；被替代检索到也不许引']);
+  }
+  if (status === 'unknown') {
+    return gate(basis, 'UNKNOWN', 'STATUS_UNKNOWN_FAIL_CLOSED', reasons);
+  }
+  if (status === '尚未施行') {
+    if (window === 'unknown') {
+      return gate(basis, 'UNKNOWN', 'STATUS_WINDOW_CONFLICT_FAIL_CLOSED', reasons);
+    }
+    return gate(basis, 'BLOCKED', 'NOT_YET_IN_FORCE_AT_AS_OF', reasons);
+  }
+  // status == '有效'（SXX=01 且 SXX==DE_01018 一致）
+  if (window === 'unknown') {
+    return gate(basis, 'UNKNOWN', 'WINDOW_UNKNOWN_FAIL_CLOSED', reasons);
+  }
+  if (window === 'no') {
+    const extra = reasons.includes('BEFORE_EFFECTIVE_DATE_AT_AS_OF') ? [] : ['BEFORE_EFFECTIVE_DATE_AT_AS_OF'];
+    return gate(basis, 'BLOCKED', 'NOT_YET_IN_FORCE_AT_AS_OF', [...reasons, ...extra]);
+  }
+  // window == yes 且状态有效 → 时点现行可引
+  return gate(basis, 'ALLOWED', 'CURRENT_IN_FORCE_CITABLE', reasons);
+}
+
 // ---- 研究记录存储（文件式 JSON，<dataDir>/modules/juscite.law.library/research-records/）----
 
 /** 研究记录（juscite-statute-research 工作流载体：事实/争点/计划/发现/候选池/
@@ -1759,6 +2000,65 @@ export function createLawLibraryModule(deps: {
           if (queries.length === 0) throw new RuntimeApiError('validation_error', 'refine needs a non-empty queries array', 400);
           const topK = typeof b.topK === 'number' && Number.isFinite(b.topK) ? b.topK : 10;
           return researchRecords.refine(match.params.id ?? '', queries, topK);
+        },
+      });
+
+      // ---- 批5-01 · 效力判定 face 2 条（I-1 追加在本模块段尾；M08 #94 具名
+      //      缺省补位。判定语义见头注批5-01 段与 resolveEffectivityFromRow/
+      //      citationGateFromRow；探针 probe-b5a-legal-integration C 段钉住） ----
+      const requireAsOf = (raw: string | null): string | null => {
+        if (raw === null || !raw.trim()) return null;
+        const v = raw.trim();
+        if (!/^\d{8}$/.test(v)) {
+          throw new RuntimeApiError('validation_error', `as_of must be YYYYMMDD (got: ${v.slice(0, 16)})`, 400);
+        }
+        return v;
+      };
+      // GET /effectivity?wjbs=&as_of= —— 时点效力核对（resolve_effectivity 转写；
+      // as_of 缺省=基线定位，窗口/现行恒 unknown 不签任意时点现行）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/effectivity',
+        handler: async (_req, match) => {
+          const root = requireMirror();
+          const wjbs = (match.query.get('wjbs') ?? '').trim();
+          if (!wjbs) throw new RuntimeApiError('validation_error', 'effectivity needs wjbs (GB 编码)', 400);
+          const asOf = requireAsOf(match.query.get('as_of'));
+          const doc = await findDocumentById(root, DOCS_CSV, wjbs);
+          if (!doc) {
+            return {
+              identifier: wjbs, found: false, title: null, status_code: null, status_label: 'unknown',
+              in_force_window: 'unknown', signs_current: false, replacement: 'unknown',
+              replacement_reason: REPLACEMENT_UNKNOWN_REASON, text_permission: 'unknown',
+              checks: [], reasons: ['NOT_FOUND_IN_LEGAL_DOCUMENTS'],
+              timepoint_positioned: asOf !== null, note: 'lccc 镜像未命中=具名缺口不编造',
+            };
+          }
+          return resolveEffectivityFromRow(doc, asOf);
+        },
+      });
+      // GET /citation-gate?wjbs=&as_of= —— F69 引证闸（decision∈ALLOWED/BLOCKED/
+      // UNKNOWN；被废止/修改/失效检索到也恒不许引；缺 as_of→UNKNOWN fail-closed）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/citation-gate',
+        handler: async (_req, match) => {
+          const root = requireMirror();
+          const wjbs = (match.query.get('wjbs') ?? '').trim();
+          if (!wjbs) throw new RuntimeApiError('validation_error', 'citation-gate needs wjbs (GB 编码)', 400);
+          const asOfRaw = match.query.get('as_of');
+          const asOf = asOfRaw !== null && asOfRaw.trim() ? requireAsOf(asOfRaw) : null;
+          const doc = await findDocumentById(root, DOCS_CSV, wjbs);
+          if (!doc) {
+            return {
+              identifier: wjbs, decision: 'UNKNOWN' as const,
+              code: `NOT_FOUND_UNKNOWN:LOCAL_FACE_NOT_FOUND`,
+              status_label: null, in_force_window: 'unknown', signs_current: false,
+              replacement: 'unknown' as const, replacement_reason: REPLACEMENT_UNKNOWN_REASON,
+              reasons: ['NOT_FOUND_IN_LEGAL_DOCUMENTS'],
+            };
+          }
+          return citationGateFromRow(doc, asOf);
         },
       });
     },

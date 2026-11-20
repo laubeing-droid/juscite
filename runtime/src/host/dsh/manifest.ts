@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DshBridgeError } from './errors.js';
+import { DSH_RUNTIME_PIN, evaluatePluginDshCompatibility } from './compat.js';
 
 // ---------------------------------------------------------------------------
 // manifest（package.json 的 dsh 字段，notes §2.1 schema 子集）
@@ -46,8 +47,12 @@ export interface DshPackageManifestLite {
   dsh?: { bundle?: DshBundleManifest; client?: DshClientManifest };
 }
 
-/** 读包 manifest 并校验 bundle 声明（not-bundle 语义照 DSH plugin-manager）。 */
-export function readBundleManifest(pkgDir: string): { manifest: DshPackageManifestLite; pkgDir: string } {
+/** 读包 manifest 并校验 bundle 声明（not-bundle 语义照 DSH plugin-manager）。
+ * 批5-01 起含 engines.dsh/peer 兼容校验（钉定运行时 DSH_RUNTIME_PIN，判定
+ * 骨架=生态 plugin-compatibility 件转写，见 dsh/compat.ts；unmet=bridge_bad_
+ * manifest 具名拒，豁免面具名不搬——主仓宿主无 profile 体系）。opts.runtime
+ * Version 供探针注入测试钉定值。 */
+export function readBundleManifest(pkgDir: string, opts?: { runtimeVersion?: string }): { manifest: DshPackageManifestLite; pkgDir: string } {
   const manifestPath = join(pkgDir, 'package.json');
   let raw: string;
   try {
@@ -63,12 +68,17 @@ export function readBundleManifest(pkgDir: string): { manifest: DshPackageManife
   }
   const manifest = json as DshPackageManifestLite;
   if (typeof manifest?.name !== 'string' || !manifest.name.trim()) {
-    throw new DshBridgeError('bridge_bad_manifest', `package.json at ${pkgDir} has no name`);
+    throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name} has no name`);
   }
   const patch = manifest.dsh?.bundle?.patch;
   if (typeof patch !== 'string' && !Array.isArray(patch)) {
     // DSH 口径：declaring no bundle → fails with `not-bundle`
     throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name} declares no dsh.bundle.patch - not-bundle (a package declaring no bundle is not a bundle)`);
+  }
+  // 批5-01：engines.dsh/peer 兼容校验（A-12 消账；清单格式错误同归 bridge_bad_manifest）
+  const compat = evaluatePluginDshCompatibility(manifest as unknown as Record<string, unknown>, opts?.runtimeVersion ?? DSH_RUNTIME_PIN);
+  if (compat) {
+    throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name} is incompatible with pinned dsh runtime ${compat.runtimeVersion}: requirements ${JSON.stringify(compat.requirements)} (engines.dsh/peer 校验=批5-01 接入；豁免面未搬，unmet 恒拒 fail-closed)`);
   }
   return { manifest, pkgDir: resolve(pkgDir) };
 }

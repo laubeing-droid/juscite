@@ -6,7 +6,7 @@
  * 断言（对照 v2 §5.1.4 七条，本批为 B1 迁核前的适配态）：
  *   1. build     HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD，不是陈旧 dist；
  *                构建目录在 runtime/ 内以解析 node_modules，跑完即删）；
- *   2. count     路由表总长 == 272 = core 99 + C2 六能力模块 2 条 + C3 首批
+ *   2. count     路由表总长 == 280 = core 99 + C2 六能力模块 2 条 + C3 首批
  *                业务模块 11 条 + C3 续批 15 条 + B5 批4 M06 14 条（追加在
  *                redaction 模块段尾，2026-11-19）+ B5 批4b M07 12 条（追加在
  *                privacy 模块段尾，2026-11-19）+ C3 剩余·甲批 44 条（含 B4
@@ -17,8 +17,12 @@
  *                批3-01 #3④ law 执行面 6 条（追加在 law-library 模块段尾，
  *                2026-11-20：articles/history/research-records 四通道）+
  *                批3-01 evidence 全文读面 1 条（追加在 evidence 模块段尾，
- *                2026-11-20：evidence/:id/text GET）+ 批4-01 DSH client 半端
- *                出线 1 条（追加在真表尾，2026-11-21：/v1/dsh/client-bundles GET）
+ *                2026-11-20：evidence/:id/text GET）+ 批5-01 M08 效力判定 2 条
+ *                （追加在 law-library 模块段尾，2026-11-21：effectivity/
+ *                citation-gate GET）+ 批5-01 期限/费用两新模块段 6 条（追加在
+ *                mcp.center 模块段尾之后，2026-11-21：deadline.law 4+
+ *                legal.calc 2）+ 批4-01 DSH client 半端出线 1 条（追加在真表尾，
+ *                2026-11-21：/v1/dsh/client-bundles GET）
  *                （createHttpServer 装配实录；模块路由经 ModuleHost startSync
  *                挂载，I-1 追加在 core 之后）；
  *   3. sha       前 99 条 `METHOD path` 有序行 sha256 == 基线常量
@@ -67,6 +71,13 @@
  *                （追加在 evidence 模块段尾：evidence/:id/text GET——2026-11-20）；
  *                第 272 位 = 批4-01 DSH client 半端出线 1 条（追加在真表尾：
  *                /v1/dsh/client-bundles GET——2026-11-21）。
+ *                批5-01 追加后全表位次 +2/+6 重排（2026-11-21 实录，位次=0 起
+ *                数组下标，与断言代码一致）：批5-01 M08 效力判定 2 条=[118..119]
+ *                （law-library 模块段尾：effectivity/citation-gate GET），批5-01
+ *                期限/费用两新模块段 6 条=[273..278]（deadline.law presets/
+ *                calendar/evaluate/period + legal.calc registry/rpc），DSH
+ *                client 半端=[279]（仍真表尾，总长 280）。上文历史段落所记
+ *                位次为各批当时的编号制，不再回改。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
@@ -292,7 +303,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 272（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 46 + B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19）+ 批3-01 #3④ law 执行面追加 6（law-library 模块段尾，2026-11-20）+ 批3-01 evidence 全文读面追加 1（evidence 模块段尾，2026-11-20）+ 批4-01 DSH client 半端出线追加 1（真表尾，2026-11-21），实录 ${recorded.length}）`, recorded.length === 272);
+check('core/count', `路由表总长 == 280（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 46 + B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19）+ 批3-01 #3④ law 执行面追加 6（law-library 模块段尾，2026-11-20）+ 批3-01 evidence 全文读面追加 1（evidence 模块段尾，2026-11-20）+ 批5-01 M08 效力判定追加 2（law-library 模块段尾，2026-11-21）+ 批5-01 期限/费用两新模块段追加 6（mcp.center 段尾后，2026-11-21）+ 批4-01 DSH client 半端出线追加 1（真表尾，2026-11-21），实录 ${recorded.length}）`, recorded.length === 280);
 const coreLines = lines.slice(0, 99);
 check('core/sha', `前 99 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -492,11 +503,31 @@ const B3_LAW_TOOLS_APPEND_TAIL = [
   'PATCH /v1/juscite.law.library/research-records/:id',
   'POST /v1/juscite.law.library/research-records/:id/refine',
 ];
+// 批5-01（2026-11-21）issue #8：M08 效力判定 face 2 条（I-1 追加在 law-library
+// 模块段尾——时点效力核对 effectivity + F69 引证闸 citation-gate；M08 #94 具名
+// 缺省补位；triage-zcode.md A3 / absorb-lccc.md §五第三期 7 钦定路径）。
+const B5A_LAW_EFFECTIVITY_APPEND_TAIL = [
+  'GET /v1/juscite.law.library/effectivity',
+  'GET /v1/juscite.law.library/citation-gate',
+];
 // 批4-01（2026-11-21）issue #4 项 1：L2 壳 slots 的 DSH 插件 client 半端出线 1 条
 // （I-1 追加在真表尾：core 99 + 全部模块装配段之后——createHttpServer
 // return createServer 之前注册，不插任何既有段）。
 const B4_CLIENT_BUNDLES_APPEND_TAIL = [
   'GET /v1/dsh/client-bundles',
+];
+// 批5-01（2026-11-21）issue #8：zcode 三件吸收两个新模块段 6 条（I-1 新模块段，
+// 追加在 mcp.center 模块段尾之后、真表尾 client-bundles 之前——http-server
+// mountDeadlineLawModule → mountLegalCalcModule 装配序实录）。期限规则引擎
+// （M09 具名缺口补位：14 JC 槽位+S 前缀补位，冻结态具名拒算；起算事件字段化
+// schema=第二层引擎输入）+ 费用利息计算器族（主仓零等价物，BigInt 整数分）。
+const B5A_APPEND_TAIL = [
+  'GET /v1/juscite.deadline.law/presets',
+  'GET /v1/juscite.deadline.law/calendar',
+  'POST /v1/juscite.deadline.law/evaluate',
+  'POST /v1/juscite.deadline.law/period',
+  'GET /v1/juscite.legal.calc/registry',
+  'POST /v1/juscite.legal.calc/rpc',
 ];
 // 批3-01（2026-11-20）read_case_material 工具执行面补件 1 条（I-1 追加在
 // evidence-board 模块段内 evidence 子块尾，DELETE :id 之后）：原 face 只有
@@ -561,27 +592,29 @@ const B3_C3D_REST = [
   'GET /v1/juscite.settings.book/providers/custom/:id/models',
 ];
 check('core/append-tail',
-  '追加段逐位在表位：[99]=C2 声明面、[100]=C2 裁决面、[101..103]=C3 首批 audit 3、[104..106]=law 3、[107..111]=批6 M08 残余 5（law 模块段尾）、[112..117]=批3-01 #3④ law 执行面 6 条（law 模块段内追加，2026-11-20）、[118..120]=tasks 3、[121..123]=批6 M10 残余 3（tasks 模块段尾）、[124..125]=onboarding 2、[126..134]=C3 续批前段 9 条（schedule6→redaction3）、[135..148]=B5 批4 M06 14 条（redaction 模块段尾）、[149..152]=C3 续批后段 privacy 4 条、[153..164]=B5 批4b M07 12 条（privacy 模块段尾）、[165..166]=mcp.jc 2 条、[167..210]=C3 剩余·甲批 44 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】→support4→skills.custombin4）、[211..257]=C3 剩余·乙批 47 条（evidence8【含批3-01 全文读面 GET :id/text】→documents20→chats1→weixin5→settings13）、[258..270]=B5 批5 M14 13 条（mcp.center 模块段尾）、[271]=批4-01 DSH client 半端出线 1 条（真表尾，2026-11-21）',
+  '追加段逐位在表位：[99]=C2 声明面、[100]=C2 裁决面、[101..103]=C3 首批 audit 3、[104..106]=law 3、[107..111]=批6 M08 残余 5（law 模块段尾）、[112..117]=批3-01 #3④ law 执行面 6 条（law 模块段内追加，2026-11-20）、[118..119]=批5-01 M08 效力判定 2 条（law 模块段尾，2026-11-21）、[120..122]=tasks 3、[123..125]=批6 M10 残余 3（tasks 模块段尾）、[126..127]=onboarding 2、[128..136]=C3 续批前段 9 条（schedule6→redaction3）、[137..150]=B5 批4 M06 14 条（redaction 模块段尾）、[151..154]=C3 续批后段 privacy 4 条、[155..166]=B5 批4b M07 12 条（privacy 模块段尾）、[167..168]=mcp.jc 2 条、[169..212]=C3 剩余·甲批 44 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】→support4→skills.custombin4）、[213..259]=C3 剩余·乙批 47 条（evidence8【含批3-01 全文读面 GET :id/text】→documents20→chats1→weixin5→settings13）、[260..272]=B5 批5 M14 13 条（mcp.center 模块段尾）、[273..278]=批5-01 期限/费用两新模块段 6 条（mcp.center 段尾后追加，2026-11-21）、[279]=批4-01 DSH client 半端出线 1 条（真表尾，2026-11-21）',
   lines[99] === 'POST /v1/juscite.host.capabilities/capabilities'
     && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId'
     && C3_APPEND_TAIL.every((want, i) => lines[101 + i] === want)
     && C3_LAW_APPEND_TAIL.every((want, i) => lines[104 + i] === want)
     && B6_LAW_APPEND_TAIL.every((want, i) => lines[107 + i] === want)
     && B3_LAW_TOOLS_APPEND_TAIL.every((want, i) => lines[112 + i] === want)
-    && C3_TASKS_APPEND_TAIL.every((want, i) => lines[118 + i] === want)
-    && B6_TASKS_APPEND_TAIL.every((want, i) => lines[121 + i] === want)
-    && C3_ONBOARDING_APPEND_TAIL.every((want, i) => lines[124 + i] === want)
-    && C3B_APPEND_TAIL.every((want, i) => lines[126 + i] === want)
-    && B5_M06_APPEND_TAIL.every((want, i) => lines[135 + i] === want)
-    && C3B2_APPEND_TAIL.every((want, i) => lines[149 + i] === want)
-    && B5_B4B_APPEND_TAIL.every((want, i) => lines[153 + i] === want)
-    && JC_APPEND_TAIL.every((want, i) => lines[165 + i] === want)
-    && C3C_APPEND_TAIL.every((want, i) => lines[167 + i] === want)
-    && B3_C3D_EVIDENCE8.every((want, i) => lines[211 + i] === want)
-    && B3_C3D_REST.every((want, i) => lines[219 + i] === want)
-    && B5_M14_APPEND_TAIL.every((want, i) => lines[258 + i] === want)
-    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[271 + i] === want),
-  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} lawTail=${JSON.stringify(lines.slice(104, 107))} b6lawTail=${JSON.stringify(lines.slice(107, 112))} b3lawTail=${JSON.stringify(lines.slice(112, 118))} tasksTail=${JSON.stringify(lines.slice(118, 121))} b6tasksTail=${JSON.stringify(lines.slice(121, 124))} onboardTail=${JSON.stringify(lines.slice(124, 126))} c3bTail=${JSON.stringify(lines.slice(126, 135))} b5m06Tail=${JSON.stringify(lines.slice(135, 149))} c3b2Tail=${JSON.stringify(lines.slice(149, 153))} b5b4bTail=${JSON.stringify(lines.slice(153, 165))} jcTail=${JSON.stringify(lines.slice(165, 167))} c3cTail=${JSON.stringify(lines.slice(167, 211))} c3dEvidenceTail=${JSON.stringify(lines.slice(211, 219))} c3dRestHead=${JSON.stringify(lines.slice(219, 221))} b5m14Tail=${JSON.stringify(lines.slice(258, 271))} b4Tail=${JSON.stringify(lines.slice(271, 272))}`);
+    && B5A_LAW_EFFECTIVITY_APPEND_TAIL.every((want, i) => lines[118 + i] === want)
+    && C3_TASKS_APPEND_TAIL.every((want, i) => lines[120 + i] === want)
+    && B6_TASKS_APPEND_TAIL.every((want, i) => lines[123 + i] === want)
+    && C3_ONBOARDING_APPEND_TAIL.every((want, i) => lines[126 + i] === want)
+    && C3B_APPEND_TAIL.every((want, i) => lines[128 + i] === want)
+    && B5_M06_APPEND_TAIL.every((want, i) => lines[137 + i] === want)
+    && C3B2_APPEND_TAIL.every((want, i) => lines[151 + i] === want)
+    && B5_B4B_APPEND_TAIL.every((want, i) => lines[155 + i] === want)
+    && JC_APPEND_TAIL.every((want, i) => lines[167 + i] === want)
+    && C3C_APPEND_TAIL.every((want, i) => lines[169 + i] === want)
+    && B3_C3D_EVIDENCE8.every((want, i) => lines[213 + i] === want)
+    && B3_C3D_REST.every((want, i) => lines[221 + i] === want)
+    && B5_M14_APPEND_TAIL.every((want, i) => lines[260 + i] === want)
+    && B5A_APPEND_TAIL.every((want, i) => lines[273 + i] === want)
+    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[279 + i] === want),
+  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} lawTail=${JSON.stringify(lines.slice(104, 107))} b6lawTail=${JSON.stringify(lines.slice(107, 112))} b3lawTail=${JSON.stringify(lines.slice(112, 118))} b5aLawTail=${JSON.stringify(lines.slice(118, 120))} tasksTail=${JSON.stringify(lines.slice(120, 123))} b6tasksTail=${JSON.stringify(lines.slice(123, 126))} onboardTail=${JSON.stringify(lines.slice(126, 128))} c3bTail=${JSON.stringify(lines.slice(128, 137))} b5m06Tail=${JSON.stringify(lines.slice(137, 151))} c3b2Tail=${JSON.stringify(lines.slice(151, 155))} b5b4bTail=${JSON.stringify(lines.slice(155, 167))} jcTail=${JSON.stringify(lines.slice(167, 169))} c3cTail=${JSON.stringify(lines.slice(169, 213))} c3dEvidenceTail=${JSON.stringify(lines.slice(213, 221))} c3dRestHead=${JSON.stringify(lines.slice(221, 223))} b5m14Tail=${JSON.stringify(lines.slice(260, 273))} b5aTail=${JSON.stringify(lines.slice(273, 279))} b4Tail=${JSON.stringify(lines.slice(279, 280))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）
