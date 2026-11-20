@@ -427,6 +427,23 @@ export function createEvidenceBoardModule(deps: { dbPath: string; caseRoot: stri
           return { deleted: true, id: cur.id };
         },
       });
+
+      // GET /evidence/:id/text —— 全文读取（批3-01 #3① read_case_material 工具
+      // 的执行面补件：原 face 只有全文写面（POST /text），读面缺口 = 工具激活
+      // 的最后一块；store.getText 既有真源直出，未登记全文 = 具名 404）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.evidence.board/evidence/:id/text',
+        handler: (_req, match) => {
+          const cur = store.get(match.params.id ?? '');
+          if (!cur) throw new RuntimeApiError('not_found', `evidence not found: ${match.params.id}`, 404);
+          const text = store.getText(cur.id);
+          if (text === undefined) {
+            throw new RuntimeApiError('not_found', `evidence has no registered fulltext (POST /text or /extract first): ${cur.id}`, 404);
+          }
+          return { evidenceId: cur.id, name: cur.name, text };
+        },
+      });
     },
   };
 

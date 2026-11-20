@@ -14,8 +14,8 @@ import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
-import { LEGAL_TOOL_NAMES, externalToolNames } from './tool-allowlist.js';
+import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
+import { LEGAL_TOOL_NAMES, OFFICECLI_TOOL_IDS, externalToolNames } from './tool-allowlist.js';
 import type { LearningIterationRuntime } from '../learning/learning-iteration.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
@@ -1445,6 +1445,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             learning: [...LEARNING_TOOL_NAMES],
             attachments: [...ATTACHMENT_TOOL_NAMES],
             codexAuth: [...CODEX_AUTH_TOOL_NAMES],
+            firstParty: [...FIRST_PARTY_TOOL_NAMES],
+            officecli: [...OFFICECLI_TOOL_IDS],
           },
           tools: [],
           skills,

@@ -6,6 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 
 export interface SidecarConfig {
@@ -48,6 +49,69 @@ export interface SidecarEndpoint {
   baseUrl: string;
   password: string;
   port: number;
+}
+
+/** 批3-01 (#3③): officecli 直连注入的落点解析（原版 resolveOfficeCliBinaryPath
+ * 的架构翻译，asar-pristine main index.cjs:6423 同链路）：
+ *   1. env JUSCITE_OFFICECLI_ROOT = @officecli/officecli 包根（探针/开发显式
+ *      指定；JUSCITE_LAW_MIRROR_ROOT 同款 env→运行时聚合口径）；
+ *   2. 自动解析 = 本运行时根下 node_modules/@officecli/officecli（dev =
+ *      runtime/node_modules/...；打包 = <app.asar.unpacked>/juscite/
+ *      node_modules/...，与原版 resolveOfficeCliRoot 同一落点）。
+ * 二进制在场（win32 vendor/officecli.exe，其余 vendor/officecli）→
+ * command=[二进制, 'mcp']；仅 shim（officecli.js）在场 → command=[execPath,
+ * shim, 'mcp']（ELECTRON_RUN_AS_NODE 同 juscite-gui 口径）；两者都缺 =
+ * undefined → writeConfig 的 mcp 段不出现 officecli 条目（诚实缺席，绝不
+ * 注一个起不来的死 server）。 */
+export function officecliMcpEntry(): { officecli: {
+  type: 'local';
+  command: string[];
+  environment: Record<string, string>;
+  enabled: true;
+  timeout: number;
+} } | Record<string, never> {
+  const roots: string[] = [];
+  const envRoot = process.env.JUSCITE_OFFICECLI_ROOT;
+  if (envRoot && envRoot.trim()) roots.push(envRoot.trim());
+  // dist/delegate/opencode-runtime.js -> 运行时根（dev=runtime/，打包=<unpacked>/juscite/）
+  roots.push(join(fileURLToPath(dirname(import.meta.url)), '..', '..', 'node_modules', '@officecli', 'officecli'));
+  for (const root of roots) {
+    const binary = join(root, 'vendor', process.platform === 'win32' ? 'officecli.exe' : 'officecli');
+    if (existsSync(binary)) {
+      return {
+        officecli: {
+          type: 'local' as const,
+          command: [binary, 'mcp'],
+          environment: officecliEnv(false),
+          enabled: true,
+          timeout: 30_000,
+        },
+      };
+    }
+    const shim = join(root, 'officecli.js');
+    if (existsSync(shim)) {
+      return {
+        officecli: {
+          type: 'local' as const,
+          command: [process.execPath, shim, 'mcp'],
+          environment: officecliEnv(true),
+          enabled: true,
+          timeout: 30_000,
+        },
+      };
+    }
+  }
+  return {};
+}
+
+/** officecli 子进程 env（原版 buildOfficeCliJusciteMcpServer 注记同款：SKIP_UPDATE
+ * 消后台自更新弹窗源；NO_AUTO_RESIDENT 兜底文件操作不拉常驻服务进程）。 */
+function officecliEnv(runAsNode: boolean): Record<string, string> {
+  return {
+    OFFICECLI_SKIP_UPDATE: '1',
+    OFFICECLI_NO_AUTO_RESIDENT: '1',
+    ...(runAsNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+  };
 }
 
 /** Mask credential-shaped material before it enters lastError (SPEC §5 尾部脱敏). */
@@ -266,7 +330,10 @@ export class OpencodeSidecar {
       // A4/B3: juscite-gui local MCP server - the model's door to the
       // goal/todo/create_plan GUI tools (kernel spawns it from this entry;
       // effects land back on the runtime HTTP face, tools/mcp-server.ts).
-      // The legal-tool servers (B1/B3 main body) keep the mcp section
+      // 批3-01 (#3③): officecli 直连注入 presence-gated join below - the
+      // original buildOfficeCliJusciteMcpServer wire shape (asar-pristine
+      // main index.cjs:6472: stdio, `mcp` 子命令, OFFICECLI_SKIP_UPDATE/
+      // NO_AUTO_RESIDENT=1, 30s). The legal-tool servers keep the mcp section
       // otherwise empty - deny-by-default stays authoritative.
       mcp: {
         ...(this.cfg.guiMcp
@@ -304,6 +371,7 @@ export class OpencodeSidecar {
               },
             }
           : {}),
+        ...officecliMcpEntry(),
       },
     };
     writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');

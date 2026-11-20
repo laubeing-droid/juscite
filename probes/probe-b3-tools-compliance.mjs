@@ -348,6 +348,16 @@ const rt = await spawnWithRetry({
     COMPLIANCEAI_PYTHON: python,
     JUSCITE_MODEL: 'deepseek-v4-flash',
     OPENCODE_MODEL: 'deepseek-v4-flash',
+    // 2026-11-20 根修（批3-01 复验轮）：A1 供应商标定钳（2026-11-17）落位后，
+    // 缺省 baseURL=open.bigmodel.cn → zhipu 身份把 deepseek-v4-flash 钳回
+    // glm-5.3-flash → compress_context 节省额按「无价目表」诚实 0 → D1 断言
+    // （savings>0 前提=有价目表的模型）过期红。经 OPENCODE_PROVIDER_BASE_URL
+    // 通道补 DeepSeek baseURL（JUSCITE_BASE_URL 的 legacy-drop 守卫会吃掉
+    // 精确旧壳默认值 'https://api.deepseek.com'，此通道不过该守卫）→ 身份=
+    // unknown（无钳表）→ servedModel 保持 deepseek-v4-flash（价目 flash 档），
+    // 探针自身前提恢复；产品侧零改动（model-pricing 只编 DeepSeek 列价是
+    // B3-1 钉定的翻译方案，非缺陷）。
+    OPENCODE_PROVIDER_BASE_URL: 'https://api.deepseek.com',
   },
 });
 const rt503 = await spawnWithRetry({

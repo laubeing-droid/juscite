@@ -143,14 +143,16 @@ const EXPECTED_TAIL = [
   'GET /v1/juscite.evidence.board/evidence/search',
   'POST /v1/juscite.evidence.board/evidence/:id/tag',
   'DELETE /v1/juscite.evidence.board/evidence/:id',
+  // 批3-01（2026-11-20）read_case_material 工具执行面补件：全文读面（I-1 段尾追加）
+  'GET /v1/juscite.evidence.board/evidence/:id/text',
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 108（core 99 + C2 2 + evidence 7）', lines.length === 108, `len=${lines.length}`);
+  check('mount/count', '路由表 == 109（core 99 + C2 2 + evidence 8；批3-01 增全文读面）', lines.length === 109, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'evidence 7 条逐位追加在 [101..107]', EXPECTED_TAIL.every((want, i) => lines[101 + i] === want), JSON.stringify(lines.slice(101, 108)));
+  check('mount/tail-pos', 'evidence 8 条逐位追加在 [101..108]（批3-01 GET :id/text 段尾追加）', EXPECTED_TAIL.every((want, i) => lines[101 + i] === want), JSON.stringify(lines.slice(101, 109)));
   check('mount/prefix', 'evidence 路由均带 /v1/juscite.evidence.board/ 前缀（module_route_prefix 校验面）',
-    lines.slice(101, 108).every((l) => l.includes('/v1/juscite.evidence.board/')), '');
+    lines.slice(101, 109).every((l) => l.includes('/v1/juscite.evidence.board/')), '');
   check('mount/capability', 'capability 簿记 1 条（juscite.evidence.board.workspace，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(EVIDENCE_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.evidence.board.workspace', title: 'Evidence workspace (per-case original copies + fulltext)', executor: 'runtime', scope: 'turn', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(EVIDENCE_MODULE_NAME)));
@@ -200,6 +202,13 @@ console.log('== 4) fulltext register + FTS search ==');
     hit?.count === 1 && hit?.hits?.[0]?.evidence?.id === evTxtId && String(hit?.hits?.[0]?.snippet || '').includes('货款'), JSON.stringify(hit).slice(0, 220));
   const miss = await call('GET', '/v1/juscite.evidence.board/evidence/search?q=不存在的词', undefined);
   check('fts/search-miss', '未命中词 → count=0（FTS 空结果不抛）', miss?.count === 0, JSON.stringify(miss).slice(0, 120));
+  // 批3-01（issue #3① read_case_material 执行面补件）：全文读面正/负两态
+  const readBack = await call('GET', `/v1/juscite.evidence.board/evidence/${evTxtId}/text`, undefined);
+  check('fts/text-read', 'GET :id/text → 已登记全文逐字（批3-01 读面补件）',
+    readBack?.evidenceId === evTxtId && String(readBack?.text || '').includes('逾期按日计息'), JSON.stringify(readBack).slice(0, 160));
+  const readBare = await call('GET', `/v1/juscite.evidence.board/evidence/${evId}/text`, undefined);
+  check('fts/text-read-404', 'GET :id/text → 未登记全文具名 404（不空跑）',
+    readBare?.status === 404 && /no registered fulltext/.test(String(readBare?.message || '')), JSON.stringify({ status: readBare?.status, message: String(readBare?.message || '').slice(0, 100) }));
 }
 
 // ---------------------------------------------------------------------------

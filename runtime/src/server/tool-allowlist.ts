@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, DELEGATION_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, DELEGATION_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -101,6 +101,26 @@ export const DELEGATION_FAMILY_TOOL_NAMES = DELEGATION_TOOL_NAMES;
  * allow-list can never drift apart). */
 export const CODEX_AUTH_FAMILY_TOOL_NAMES = CODEX_AUTH_TOOL_NAMES;
 
+/** 批3-01 一方 24 工具 (issue #3① EXACT-NAME 注册面): the original
+ * firstPartyServer.js 六 server / 24 工具的 EXACT 名（清单与执行面归属见
+ * gui-tools.ts FIRST_PARTY_TOOL_NAMES 注）。executors = tools/
+ * firstparty-tools.ts（juscite-gui 同一 stdio server），全部经既有链注册：
+ * 本表具名放行 + AUTO_POLICY_TOOL_NAMES 劈分 + approval-gate policy 面。
+ * policy 劈分：23 个只读面 auto（清单/读取/检索/分页/池内重排）；
+ * update_research_record 持久化研究记录 = on-request（记忆 update/delete、
+ * F2 变更三元同款——park under every asking policy）。 */
+export const FIRST_PARTY_FAMILY_TOOL_NAMES = FIRST_PARTY_TOOL_NAMES;
+
+/** 批3-01 officecli 直连注入 (issue #3③; opencode.json mcp 段
+ * `officecli` 条目, 原版 buildOfficeCliJusciteMcpServer 同款二进制 `mcp`
+ * 子命令): the binary's model-facing tool id as the kernel prefixes it
+ * (`<server>_<tool>` = `officecli_officecli`; SKILL.md 证据链 mcp_officecli_
+ * officecli 同名) plus the bare unprefixed form (kernels that forward MCP
+ * ids unprefixed - header 口径). Named HERE first (B3 lesson: registration
+ * and allow-list can never drift apart). NOT in AUTO_POLICY_TOOL_NAMES:
+ * officecli 写 Office 文档（开世界操作），asking policies 下永远过审批门。 */
+export const OFFICECLI_TOOL_IDS = ['officecli_officecli', 'officecli'] as const;
+
 /**
  * B5: external MCP sources are exposed through the runtime's own local MCP
  * server (tools/mcp-server.ts). Their tool names are added here as EXACT names
@@ -138,6 +158,8 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
   ...CODEX_AUTH_TOOL_NAMES,
+  ...FIRST_PARTY_TOOL_NAMES,
+  ...OFFICECLI_TOOL_IDS,
 ]);
 
 /**
@@ -230,6 +252,11 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   // account face). login/logout mutate the shared account state and stay OUT
   // of this set - they park under every asking policy.
   'codex_auth_status',
+  // 批3-01 一方 24 工具: 23 个只读面 auto（清单/读取/检索/分页/池内重排——
+  // refine_research_candidates 只在已存结果池内重排，不回写记录）；
+  // update_research_record 持久化研究记录，stay OUT（on-request，记忆
+  // update/delete 同款）。officecli 双 id 也不在此集合（写 Office 文档）。
+  ...(FIRST_PARTY_TOOL_NAMES.filter((name) => name !== 'update_research_record')),
 ]);
 
 export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): ToolPolicyFace {
