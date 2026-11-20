@@ -11,7 +11,8 @@
  *                   → 任务（#66 startSource，treatment=blockmask）→ 页面产物
  *                   （#71 review + #72 page 40 行分页介质 + #73 缩略）
  *                   → 人工复核动作（#74 save 启停+替换标签 / #75 decision
- *                   occurrence 全功能、规则作用域具名 501 随批4b M07）
+ *                   occurrence 全功能、规则作用域 sink 未接线具名 503——
+ *                   三作用域回接全链见 probe-m06-privacy-rule-wiring）
  *                   → 派生导出（#69 finalize 装配 + #70 confirm + #78 export
  *                   逐字节 sha256 复核 + 导出件篡改具名拒绝）；
  *   2. 取消         中途任务（慢引擎桩）POST cancel → AbortSignal kill 子进程
@@ -329,8 +330,8 @@ let DER = null;
     candidateId: 'EMAIL_1', action: 'delete_false_positive', reason: 'duplicate', ruleScope: 'global',
   });
   check('review/decision-bad-reason', '非法 reason → validation_error', decisionBad?.code === 'validation_error', JSON.stringify(decisionBad));
-  check('review/decision-rule-scope-501', '规则作用域（global）写 privacy_rule 属 M07 域 → 具名 501 not_implemented（随批4b 接线，不冒充）',
-    decisionGlobal?.code === 'not_implemented' && decisionGlobal?.status === 501 && /M07/.test(String(decisionGlobal?.message)), JSON.stringify(decisionGlobal));
+  check('review/decision-rule-scope-unwired-503', '规则作用域（global）sink 未接线（本探针 redaction 单挂不接 privacy）→ 具名 503 capability_unavailable（宿主装配缺失 fail-closed；三作用域回接全链见 probe-m06-privacy-rule-wiring）',
+    decisionGlobal?.code === 'capability_unavailable' && decisionGlobal?.status === 503 && /sink not wired/.test(String(decisionGlobal?.message)), JSON.stringify(decisionGlobal));
 
   const finalized = await call('POST', `${P}/jobs/${JOB}/finalize`, {});
   check('finalize/final-preview', '#69 finalize：最终预览生成（phase final_preview + 派生 sha256 在案）',
