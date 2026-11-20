@@ -28,8 +28,8 @@ $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 # NSIS + zip(7z app-dir 顶层扁平)。哈希由 gate.ps1 reanchor 步以 fresh readings 重锚
 #（下方占位零值在链跑后被覆盖；链跑前按设计 fail-closed）。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '57d3681525d6037879f3b091c88570c69e1a52dfd640653d677729e29f710eba' },
-  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = 'ca22f0c2def4e2f8739acb211724f925b805d33c16ed5f211a6ed5f0065de38d' }
+  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '567499f3f18a0829065817b53c75521410a9e6583aa073c8d7f1add4f93da170' },
+  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = '8058f292dbee9cd35c8adc8cf38d553fc7623b26b4bd26a1c3f0a3f466531ed4' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -45,7 +45,8 @@ $fixedManifest = @(
   'resources\error-report.config.json',
   'resources\app\bin\opencode.exe',
   'resources\app.asar.unpacked\node_modules\better-sqlite3\build\Release\better_sqlite3.node',
-  'resources\app.asar.unpacked\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe',
+  # 2026-11-20 批1 清旧账：@openai/codex-win32-x64 随 CVE 裁树出包（根树死重；codex 二进制
+  # 解析链=设置 codexBinaryPath/env/PATH，从不在 node_modules——codex-account.ts resolveCodexBinaryPath）
   'resources\app.asar.unpacked\juscite\node_modules\@napi-rs\canvas-win32-x64-msvc\skia.win32-x64-msvc.node'
 )
 function Get-Manifest {
