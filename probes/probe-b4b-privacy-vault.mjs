@@ -9,7 +9,7 @@
  *   1. build        HEAD 临时 tsc 构建；
  *   2. mount        core 99 + C2 2 + audit 3 + redaction 17 + privacy 16 = 137；
  *                   privacy C3 4 条 [121..124] + B5 批4b 12 条 [125..136]
- *                   逐位追加（I-1）；前 99 sha == 基线；模块能力 = 3；
+ *                   逐位追加（I-1）；前 98 sha == 基线；模块能力 = 3；
  *   3. failclosed   keychain 缺省不可达：rule create / export / pending create
  *                   → 503 具名 capability_unavailable（不留明文退路）；
  *                   pending list → keychain:'unavailable' 具名；store 零行；
@@ -49,12 +49,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -82,7 +82,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -210,7 +210,7 @@ const waitFor = async (fn, timeoutMs, intervalMs = 120) => {
 };
 
 // ---------------------------------------------------------------------------
-// R) mount：137 表形 + privacy 16 条逐位 + 前 99 sha + 模块能力 3（I-1）
+// R) mount：137 表形 + privacy 16 条逐位 + 前 98 sha + 模块能力 3（I-1）
 // ---------------------------------------------------------------------------
 console.log('== R) mount: append-only + I-1 snapshot ==');
 const redactionMounted = mountRedactionAnonymizerModule(router, {
@@ -242,12 +242,12 @@ priv.setRedactionLookup((sourceId) => {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 138（core 99 + C2 2 + audit 4【批5-02 export】+ redaction 17 + privacy 16）', lines.length === 138, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  check('mount/count', '路由表 == 137（core 98 + C2 2 + audit 4【批5-02 export】+ redaction 17 + privacy 16）', lines.length === 137, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   check('mount/c3-pos', 'privacy C3 4 条逐位在 [122..125]（redaction 段之后；批5-02 audit export +1 后移）',
-    PRIVACY_C3_ROUTES.every((want, i) => lines[122 + i] === want), JSON.stringify(lines.slice(122, 126)));
+    PRIVACY_C3_ROUTES.every((want, i) => lines[121 + i] === want), JSON.stringify(lines.slice(122, 126)));
   check('mount/b4b-pos', 'B5 批4b 12 条逐位追加在 privacy 模块段尾 [126..137]（I-1；批5-02 audit export +1 后移）',
-    PRIVACY_B4B_ROUTES.every((want, i) => lines[126 + i] === want), JSON.stringify(lines.slice(126, 138)));
+    PRIVACY_B4B_ROUTES.every((want, i) => lines[125 + i] === want), JSON.stringify(lines.slice(126, 138)));
   const caps = priv.host.capabilitiesOf?.(PRIVACY_MODULE_NAME) ?? [];
   check('caps/registered', '模块能力簿记 = 3（restore/rules/delivery，host.keychain 依赖具名在 title）',
     caps.length === 3 && caps.some((c) => /host\.keychain/.test(String(c.title))), JSON.stringify(caps).slice(0, 260));

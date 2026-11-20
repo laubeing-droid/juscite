@@ -7,7 +7,7 @@
  * 断言：
  *   1. build        HEAD 源码临时 tsc 构建成功；
  *   2. mount        core 99 + C2 2 + documents 20 = 121；20 条逐位追加（I-1）；
- *                   前 99 sha == 基线；capability 簿记 1 条；
+ *                   前 98 sha == 基线；capability 簿记 1 条；
  *   3. crud         POST documents → 镜像 .md 落盘；GET 列表不出正文（只回
  *                   contentChars）；GET :id 含正文；PATCH rename；
  *   4. content      POST :id/content → 正文更新 + 镜像同步；search 标题+正文
@@ -35,12 +35,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -68,7 +68,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -125,7 +125,7 @@ const call = async (method, path, body) => {
 const P = '/v1/juscite.documents.shelf';
 
 // ---------------------------------------------------------------------------
-// 2) mount：121 条 + 追加位 + 前 99 sha + capability 簿记
+// 2) mount：121 条 + 追加位 + 前 98 sha + capability 簿记
 // ---------------------------------------------------------------------------
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 const EXPECTED_TAIL = [
@@ -138,8 +138,8 @@ const EXPECTED_TAIL = [
 ].map((s) => `${s.startsWith('GET') || s.startsWith('POST') || s.startsWith('PATCH') || s.startsWith('DELETE') ? '' : ''}${s}`);
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 122（core 99 + C2 2 + documents 20 + 批5-02 delivery-check 1）', lines.length === 122, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  check('mount/count', '路由表 == 121（core 98 + C2 2 + documents 20 + 批5-02 delivery-check 1）', lines.length === 121, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   const expectedFull = [
     `POST ${P}/documents`, `GET ${P}/documents`, `GET ${P}/documents/search`, `GET ${P}/documents/trash`, `GET ${P}/documents/:id`,
     `PATCH ${P}/documents/:id`, `POST ${P}/documents/:id/content`, `DELETE ${P}/documents/:id`, `POST ${P}/documents/:id/restore`,
@@ -148,7 +148,7 @@ const EXPECTED_TAIL = [
     `POST ${P}/documents/:id/ai-turns/:turnId/apply`, `DELETE ${P}/documents/:id/ai-turns/:turnId`,
     `POST ${P}/evidence-catalogs`, `GET ${P}/evidence-catalogs`, `GET ${P}/evidence-catalogs/:id`,
   ];
-  check('mount/tail-pos', 'documents 20 条逐位追加在 [101..120]', expectedFull.every((want, i) => lines[101 + i] === want), JSON.stringify(lines.slice(101, 121)));
+  check('mount/tail-pos', 'documents 20 条逐位追加在 [101..120]', expectedFull.every((want, i) => lines[100 + i] === want), JSON.stringify(lines.slice(101, 121)));
   check('mount/prefix', 'documents 路由均带 /v1/juscite.documents.shelf/ 前缀（module_route_prefix 校验面）',
     lines.slice(101, 121).every((l) => l.includes(P)), '');
   check('mount/capability', 'capability 簿记 1 条（juscite.documents.shelf.library，executor=runtime）',
@@ -308,7 +308,7 @@ console.log('== 9) dispose ==');
   mounted.host.disposeModule(DOCUMENTS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(documents) 后路由表还原 101（只移除自己不重排）',
-    lines.length === 101 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length}`);
 }
 

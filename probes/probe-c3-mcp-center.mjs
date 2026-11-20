@@ -8,7 +8,7 @@
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
  *   2. mount        core 99 + C2 2 + audit 3 + mcp.center 13 = 117；13 条逐位
- *                   追加在 [104..116]（I-1）；前 99 sha == 基线；模块能力簿记
+ *                   追加在 [104..116]（I-1）；前 98 sha == 基线；模块能力簿记
  *                   = 1（host.keychain 依赖具名在 title）；
  *   3. catalog      GET /center 全量清单语义（ER-C4-k 消解）：firstParty 6 +
  *                   remoteSlots 4 + plugins 3（qcc 10 / pkulaw 9 / yuandian 1
@@ -62,12 +62,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -95,7 +95,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -193,14 +193,16 @@ const call = async (method, path, body) => {
 };
 
 // ---------------------------------------------------------------------------
-// 2) mount：117 表形 + 13 条逐位 + 前 99 sha + 能力簿记（I-1）
+// 2) mount：117 表形 + 13 条逐位 + 前 98 sha + 能力簿记（I-1）
 // ---------------------------------------------------------------------------
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 117（core 99 + C2 2 + audit 3 + mcp.center 13）', lines.length === 117, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/audit-pos', 'audit 3 条逐位在 [101..103]', lines[101] === 'POST /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/entries' && lines[103] === 'GET /v1/juscite.audit.ledger/verify', JSON.stringify(lines.slice(101, 104)));
+  check('mount/count', '路由表 == 117（core 98 + C2 2 + audit 4【含批5-02 export】+ mcp.center 13）', lines.length === 117, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  // 批6-04（issue #18）：core 99→98 重锚；116→117 修正=批5-02 audit export 1 条
+  // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
+  check('mount/audit-pos', 'audit 4 条逐位在 [100..103]（含批5-02 export）', lines[100] === 'POST /v1/juscite.audit.ledger/entries' && lines[101] === 'GET /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/verify' && lines[103] === 'GET /v1/juscite.audit.ledger/export', JSON.stringify(lines.slice(101, 104)));
   check('mount/center-pos', 'M14 13 条逐位追加在 mcp.center 模块段尾 [104..116]（I-1；import-legacy 字面量先于 :id）',
     MCP_CENTER_ROUTES.every((want, i) => lines[104 + i] === want), JSON.stringify(lines.slice(104, 117)));
   const caps = mcpCenter.host.capabilitiesOf?.(MCP_CENTER_MODULE_NAME) ?? [];

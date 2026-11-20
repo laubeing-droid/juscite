@@ -9,7 +9,7 @@
  * 断言（材料 = 合成案件 + 合成待办；cases 模块真装配）：
  *   1. build        HEAD 临时 tsc 构建；
  *   2. mount        core 99 + C2 2 + cases 28 + tasks 6 = 135；tasks 段位
- *                   [104..109]（3 既有 + 3 新增 I-1 模块段尾）；前 99 sha 基线；
+ *                   [104..109]（3 既有 + 3 新增 I-1 模块段尾）；前 98 sha 基线；
  *   3. caseList     POST tasks 带 caseId：缺案 400「关联案件不存在」原文；建案
  *                   后落账；GET tasks?caseId= 排序照原版（queued 先 → due 空
  *                   值殿后 → due ASC → 插入序）；
@@ -68,12 +68,12 @@ const { AUDIT_MODULE_NAME, mountAuditLedgerModule } = await imp('modules/audit-l
 const { TASKS_MODULE_NAME, mountTasksBoardModule } = await imp('modules/tasks-board.js');
 const { CASES_MODULE_NAME, mountCasesRegistryModule } = await imp('modules/cases-registry.js');
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -101,7 +101,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 
 const dataDir = mkdtempSync(join(tmpdir(), 'juscite-m10-'));
 const c3ModuleDb = (id) => join(dataDir, 'modules', `${id}.db`);
@@ -148,21 +148,21 @@ const TP = '/v1/juscite.tasks.board';
 const CP = '/v1/juscite.cases.registry';
 
 // ---------------------------------------------------------------------------
-// 2) mount 形状（I-1 模块段尾逐位 + 前 99 sha；本探针装配序 audit→cases→tasks）
+// 2) mount 形状（I-1 模块段尾逐位 + 前 98 sha；本探针装配序 audit→cases→tasks）
 // ---------------------------------------------------------------------------
 console.log('== 2) mount shape ==');
 const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
-check('mount/count', '路由表 == 141（core 99 + C2 2 + audit 4【含批5-02 export】+ cases 30【含批5-02 manifest 2】+ tasks 6）', lines.length === 141, `len=${lines.length}`);
-check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99)).slice(0, 12)}…`);
+check('mount/count', '路由表 == 140（core 98 + C2 2 + audit 4【含批5-02 export】+ cases 30【含批5-02 manifest 2】+ tasks 6）', lines.length === 140, `len=${lines.length}`);
+check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98)).slice(0, 12)}…`);
 check('mount/tasks-tail', 'tasks 段位 [135..140]：audit+1（批5-02 export）、cases+2（批5-02 manifest）后移；3 既有 + 3 新增 I-1 模块段尾（PATCH :id、POST :id/due、DELETE :id）',
-  lines[105] === 'POST /v1/juscite.cases.registry/cases'
-    && lines[135] === 'POST /v1/juscite.tasks.board/tasks'
-    && lines[136] === 'GET /v1/juscite.tasks.board/tasks'
-    && lines[137] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
-    && lines[138] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
-    && lines[139] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
-    && lines[140] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
+  lines[104] === 'POST /v1/juscite.cases.registry/cases'
+    && lines[134] === 'POST /v1/juscite.tasks.board/tasks'
+    && lines[135] === 'GET /v1/juscite.tasks.board/tasks'
+    && lines[136] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
+    && lines[137] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
+    && lines[138] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
+    && lines[139] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
   JSON.stringify(lines.slice(135, 141)));
 
 // ---------------------------------------------------------------------------

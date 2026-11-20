@@ -7,7 +7,7 @@
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
  *   2. mount        core 99 + C2 2 + privacy 16（C3 4 + B5 批4b 12，2026-11-19）
- *                   + redaction 17 = 122；逐位追加（I-1）；前 99 sha == 基线；
+ *                   + redaction 17 = 122；逐位追加（I-1）；前 98 sha == 基线；
  *   3. failclosed   无 packageRoot → capability unavailable + 面 503；
  *   4. roundtrip    经 M06 redaction 面 scrub 出 map 句柄（跨模块只走 HTTP 面）
  *                   → POST restore-text：EMAIL_N → 原值回填（restored）；
@@ -37,12 +37,12 @@ const { check, finish } = makeChecks();
 const ANONYMIZER_ROOT = 'D:/Codex/1.法律工作区/legal-cn-anonymizer工作区/legal-cn-anonymizer';
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -70,7 +70,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -151,11 +151,11 @@ const redaction = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 134（core 99 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17）', lines.length === 134, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  check('mount/count', '路由表 == 133（core 98 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17）', lines.length === 133, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   check('mount/tail-pos', 'privacy C3 4 条逐位在 [101..104]、B5 批4b 12 条在 [105..116]（redaction 17 条在 [117..133]）',
-    PRIVACY_ROUTES.every((want, i) => lines[101 + i] === want) && lines[105] === 'POST /v1/juscite.privacy.vault/preflight'
-    && lines[117] === 'POST /v1/juscite.redaction.anonymizer/jobs',
+    PRIVACY_ROUTES.every((want, i) => lines[100 + i] === want) && lines[104] === 'POST /v1/juscite.privacy.vault/preflight'
+    && lines[116] === 'POST /v1/juscite.redaction.anonymizer/jobs',
     JSON.stringify(lines.slice(101, 118)));
 }
 
@@ -230,7 +230,7 @@ console.log('== 7) dispose ==');
   privacy.host.disposeModule(PRIVACY_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(privacy) 后路由表 118（privacy 16 条整段移除，redaction 段保留上移，只移除自己）',
-    lines.length === 118 && lines[101] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
+    lines.length === 117 && lines[100] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
   check('dispose/status', '模块状态 = disposed', privacy.host.statusesList().find((s) => s.id === PRIVACY_MODULE_NAME)?.status === 'disposed');
 }
 

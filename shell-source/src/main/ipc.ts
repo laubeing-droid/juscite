@@ -23,7 +23,9 @@ import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
 import { assertSafeSegment, candidateEditorPaths, resolveInside, type WorkspaceFiles } from './files.js';
-import { createAndSwitchBranch, listBranches, switchBranch } from './git.js';
+// 【批6-04（issue #18）H3 退役注记：git:* 3 通道（原经 ./git.js 承接）随业主
+// 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役；改稿留痕需求走文档
+// 历史形态（G6 族），不走 git。】
 import type { JsonCollection } from './local-store.js';
 import type { Updater } from './updater.js';
 
@@ -226,16 +228,11 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     stopped: typeof payload === 'string' ? ctx.files.unwatch(payload) : false
   }));
 
-  // ---- git + editors -----------------------------------------------------
-  put('git:branches', (payload) => listBranches(requireString(payload, 'workspaceRoot')));
-  put('git:switch-branch', (payload) => {
-    const p = (payload ?? {}) as { workspaceRoot?: unknown; branch?: unknown };
-    return switchBranch(requireString(p.workspaceRoot, 'workspaceRoot'), requireString(p.branch, 'branch'));
-  });
-  put('git:create-and-switch-branch', (payload) => {
-    const p = (payload ?? {}) as { workspaceRoot?: unknown; branch?: unknown };
-    return createAndSwitchBranch(requireString(p.workspaceRoot, 'workspaceRoot'), requireString(p.branch, 'branch'));
-  });
+  // ---- editors ------------------------------------------------------------
+  // 【批6-04（issue #18）H3 退役：git:branches / git:switch-branch /
+  // git:create-and-switch-branch 三通道已撤（通道白名单同步减行，invoke 抛
+  // NotImplementedError 之外的未知通道拒绝态）——业主圈定砍，见 issue #7
+  // 评论 7046232837。】
   put('editor:list', () => listEditorsResult());
   put('editor:open-path', async (payload) => {
     const p = (payload ?? {}) as { path?: unknown; line?: unknown; column?: unknown; workspaceRoot?: unknown; editorId?: unknown };

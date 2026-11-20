@@ -369,21 +369,9 @@ export const STATUS_OF_CODE: Record<ErrorCode, number> = {
   data_owner_mismatch: 409,
 };
 
-/**
- * GET /v1/workspace/status response - mirrors the original WorkspaceStatusSchema
- * (juscite-Kun版 dist/contracts/workspace.js). All git-related entries are
- * best-effort: when the path is not inside a git repository they are null.
- */
-export interface WorkspaceStatus {
-  path: string;
-  exists: boolean;
-  isGitRepository: boolean;
-  branch: string | null;
-  headSha: string | null;
-  isDirty: boolean | null;
-  fileChangeCount: number | null;
-  checkedAt: string;
-}
+// 【批6-04（issue #18）H3 退役注记：WorkspaceStatus 接口（GET /v1/workspace/
+// status 响应形状，Kun 版 WorkspaceStatusSchema 镜像）随 H3 Git 集成退役
+// （业主新裁，issue #7 评论 7046232837）。】
 
 export interface RuntimeInfoResponse {
   host: string;

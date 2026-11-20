@@ -12,7 +12,7 @@
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
  *   2. mount        core 99 + C2 2 + jc 2 = 101；2 条逐位追加（I-1）；
- *                   前 99 sha == 基线；
+ *                   前 98 sha == 基线；
  *   3. failclosed   无 repoRoot → 面 503 capability_unavailable；
  *   4. registry     GET registry（活 initialize+tools/list）→ serverInfo.name
  *                   = juris-calculus；4 工具 EXACT 名与 manifest 一致；
@@ -46,12 +46,12 @@ if (!EXTERNAL_LIVE) console.log('[skip] 外部仓实测段（4-5/7）关闭：�
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
 const JC_TOOL_NAMES = ['jc_capabilities', 'jc_evaluate', 'jc_verify_run', 'jc_read_artifact'];
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -79,7 +79,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -151,9 +151,9 @@ const JC_ROUTES = [
 const mounted = mountMcpJcModule(router, { repoRoot: JC_ROOT, pythonLauncher: PY_LAUNCHER });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 103（core 99 + C2 2 + jc 2）', lines.length === 103, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'jc 2 条逐位追加在 C2 之后：[101..102]', JC_ROUTES.every((want, i) => lines[101 + i] === want),
+  check('mount/count', '路由表 == 102（core 98 + C2 2 + jc 2）', lines.length === 102, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  check('mount/tail-pos', 'jc 2 条逐位追加在 C2 之后：[100..101]', JC_ROUTES.every((want, i) => lines[100 + i] === want),
     JSON.stringify(lines.slice(101, 103)));
 }
 
@@ -202,7 +202,7 @@ console.log('== 6) dispose ==');
   mounted.host.disposeModule(JC_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule 后路由表还原 101（C2 保留，只移除自己）',
-    lines.length === 101 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length}`);
   check('dispose/status', '模块状态 = disposed', mounted.host.statusesList().find((s) => s.id === JC_MODULE_NAME)?.status === 'disposed');
 }

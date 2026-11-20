@@ -11,7 +11,6 @@ import { Router, readJsonBody, readRawBody, type RouteMatch } from './router.js'
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
-import { workspaceStatus } from './workspace.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
@@ -41,7 +40,6 @@ import { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } from '../mod
 import { EVIDENCE_MODULE_NAME, mountEvidenceBoardModule } from '../modules/evidence-board.js';
 import { DOCUMENTS_MODULE_NAME, mountDocumentsShelfModule } from '../modules/documents-shelf.js';
 import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
-import { WEIXIN_MODULE_NAME, mountWeixinLinkModule } from '../modules/weixin-link.js';
 import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
 import { MCP_CENTER_MODULE_NAME, mountMcpCenterModule } from '../modules/mcp-center.js';
 import { mountDeadlineLawModule } from '../modules/deadline-law.js';
@@ -539,8 +537,10 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   //   证据目录三通道；export 两通道具名不落——壳侧 ✅ 不双写 R3）→
   //   chats 1（M11：append 具名拒绝面，M4 红线；setCase = core PATCH threads
   //   可选字段 caseId 薄适配，threads.case_id 列幂等迁移）→
-  //   weixin 5（M15：状态机/游标/退避/-14 重置搬进 runtime；iLink transport
-  //   缺省未注入 = login 面 503 fail-closed，外部协议默认不碰）→
+  //   【批6-04（issue #18）退役注记：weixin 5（M15 juscite.weixin.link）原在本
+  //   位（chats 与 settings 之间），业主圈定砍（issue #7 评论 7046307247 二次
+  //   改判），模块与 5 条路由已退役，复建保障=git 历史+跑路版三处在档；微信
+  //   场景走生态 iLink 插件承接】→
   //   settings 13（M16：providers 元数据 CRUD + primary + 远端模型探测；
   //   secrets 经 host.keychain 缺省 503 fail-closed，明文密钥字段具名拒绝落库）。
   // 跨模块接线（模块不 import 模块，§5.4.2）：审计统一经
@@ -566,8 +566,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     return doc ? { title: doc.title, content: doc.content, caseId: doc.caseId } : null;
   });
   mountChatsBridgeModule(router);
-  const weixinMounted = mountWeixinLinkModule(router, { dbPath: c3ModuleDb(WEIXIN_MODULE_NAME) });
-  weixinMounted.setAuditAppend((input) => auditMounted.store.append(input));
+  // 【批6-04（issue #18）E5 退役：mountWeixinLinkModule（M15 juscite.weixin.link，
+  // 原挂本位 chats 与 settings 之间）已撤——业主圈定砍（issue #7 评论
+  // 7046307247），复建保障=git 历史+跑路版三处在档；生态 iLink 插件承接。】
   const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME) });
   settingsMounted.setAuditAppend((input) => auditMounted.store.append(input));
   settingsMounted.setIsOffline(() => airplaneMounted.store.isOffline());
@@ -1139,11 +1140,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     };
   });
 
-  // GET /v1/workspace/status - H3 (feature-checklist §H): real implementation
-  // replacing the decision-#9 stub. Shape/semantics ported from the original
-  // (dist/server/routes/workspace.js + LocalWorkspaceInspector): ?path= query
-  // (missing -> empty status), git fields best-effort null outside a repo.
-  router.get('/v1/workspace/status', (_req, m) => workspaceStatus(m.query.get('path')));
+  // 【批6-04（issue #18）H3 退役注记：GET /v1/workspace/status 原在本位
+  // （H3 Git 集成，feature-checklist §H），业主新裁砍（issue #7 评论
+  // 7046232837）——runtime 侧 git 服务（server/workspace.ts LocalWorkspace-
+  // Inspector 移植）连同本路由一并退役；改稿留痕需求走文档历史形态（G6 族），
+  // 不走 git。】
 
   // P1/P2 named stubs - decision #9 (NEXT-SESSION-PROMPT): P1 memory/knowledge/
   // attachments are not in this build (skills graduated to the REAL face, D2/

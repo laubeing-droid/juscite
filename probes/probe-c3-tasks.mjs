@@ -8,7 +8,7 @@
  * 断言：
  *   1. build        HEAD 临时 tsc 构建；
  *   2. mount        core 99 + C2 2 + tasks 6 = 107（批6 +3 I-1 模块段尾）；
- *                   前 99 sha == 基线；
+ *                   前 98 sha == 基线；
  *   3. create+list  POST tasks（title 必填）→ {id:task_*, status:queued}；GET
  *                   tasks / ?status=queued 命中；缺 title → validation_error；
  *   4. complete     POST tasks/:id/complete → done（借 harness 编排：单向推进）；
@@ -33,12 +33,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -66,7 +66,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -124,10 +124,10 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 107（core 99 + C2 2 + tasks 6；批6 +3 I-1 模块段尾）', lines.length === 107, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  check('mount/count', '路由表 == 106（core 98 + C2 2 + tasks 6；批6 +3 I-1 模块段尾）', lines.length === 106, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   check('mount/tail-pos', 'tasks 3 条逐位追加在 C2 之后：[101]=POST tasks、[102]=GET tasks、[103]=POST tasks/:id/complete（批6 新增 [104..107] 在 tasks 段尾）',
-    lines[101] === 'POST /v1/juscite.tasks.board/tasks' && lines[102] === 'GET /v1/juscite.tasks.board/tasks' && lines[103] === 'POST /v1/juscite.tasks.board/tasks/:id/complete',
+    lines[100] === 'POST /v1/juscite.tasks.board/tasks' && lines[101] === 'GET /v1/juscite.tasks.board/tasks' && lines[102] === 'POST /v1/juscite.tasks.board/tasks/:id/complete',
     JSON.stringify(lines.slice(101, 108)));
 }
 
@@ -175,7 +175,7 @@ console.log('== 6) dispose ==');
   mounted.host.disposeModule(TASKS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(tasks) 后路由表还原 101（C2 保留，只移除自己）',
-    lines.length === 101 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length}`);
   check('dispose/status', '模块状态 = disposed', mounted.host.statusesList().find((s) => s.id === TASKS_MODULE_NAME)?.status === 'disposed');
 }

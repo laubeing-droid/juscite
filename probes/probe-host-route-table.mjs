@@ -6,7 +6,11 @@
  * 断言（对照 v2 §5.1.4 七条，本批为 B1 迁核前的适配态）：
  *   1. build     HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD，不是陈旧 dist；
  *                构建目录在 runtime/ 内以解析 node_modules，跑完即删）；
- *   2. count     路由表总长 == 284（批5-02 三模块段内追加 4 条后，2026-11-21） = core 99 + C2 六能力模块 2 条 + C3 首批
+ *   2. count     路由表总长 == 278（批6-04 #18 退役减行 6 条后，2026-11-21：
+ *                H3 workspace/status 1 条 core 行移除 + E5 weixin 5 条模块段行
+ *                移除——退役=表行移除需台账注记（I-1 纪律，issue #7 评论
+ *                7046232837/7046307247 业主圈定），历史位次注记为各批当时编号
+ *                制不回改）= core 98 + C2 六能力模块 2 条 + C3 首批
  *                业务模块 11 条 + C3 续批 15 条 + B5 批4 M06 14 条（追加在
  *                redaction 模块段尾，2026-11-19）+ B5 批4b M07 12 条（追加在
  *                privacy 模块段尾，2026-11-19）+ C3 剩余·甲批 44 条（含 B4
@@ -25,9 +29,10 @@
  *                2026-11-21：/v1/dsh/client-bundles GET）
  *                （createHttpServer 装配实录；模块路由经 ModuleHost startSync
  *                挂载，I-1 追加在 core 之后）；
- *   3. sha       前 99 条 `METHOD path` 有序行 sha256 == 基线常量
- *                BASELINE_SHA256（导出前快照，2026-11-18 实算自 HEAD ef8325a）；
- *   4. list      前 99 条与基线 BASELINE_LINES 逐条一致（漂移时报出第一条分歧）；
+ *   3. sha       前 98 条 `METHOD path` 有序行 sha256 == 基线常量
+ *                BASELINE_SHA256（批6-04 退役减行后重锚，2026-11-21 实算自
+ *                HEAD 构建实录；原 99 条基线见 git 历史）；
+ *   4. list      前 98 条与基线 BASELINE_LINES 逐条一致（漂移时报出第一条分歧）；
  *   4b. append   追加段逐位在表尾：第 100 位 = POST 声明面
  *                /v1/juscite.host.capabilities/capabilities、第 101 位 = POST
  *                裁决面 /v1/juscite.host.capabilities/calls/:callId（C2 批次）；
@@ -78,6 +83,13 @@
  *                calendar/evaluate/period + legal.calc registry/rpc），DSH
  *                client 半端=[283]（仍真表尾，总长 284）。上文历史段落所记
  *                位次为各批当时的编号制，不再回改。
+ *                批6-04 退役后全表位次 -1/-6 重排（2026-11-21 实录自 HEAD
+ *                构建，位次=0 起数组下标）：H3 GET /v1/workspace/status 原
+ *                core 第 12 条（=[11]）移除 → core 98，core 之后各段整体前移
+ *                1；E5 weixin 5 条（原 [246..250]，chats 与 settings 之间）
+ *                移除 → 其后各段整体前移 5。现位次：chats 1=[244]、settings
+ *                13=[245..257]、M14 13=[258..270]、期限/费用 6=[271..276]、
+ *                DSH client 半端=[277]（仍真表尾，总长 278）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
@@ -85,17 +97,17 @@
  *                实测键数为 11 非契约 §8.2 所记 12）；
  *   6. shadow    同 method 同段数的遮蔽对扫描 == 0（重复模式 / 前置 :param 吞并
  *                后置字面量，first-match-wins 不可达），v2 §5.1.4 #5；
- *   7. module    空载模块（零注册）注册+start 过门禁：快照前 99 sha 不变、总长仍 99；
+ *   7. module    空载模块（零注册）注册+start 过门禁：快照前 98 sha 不变、总长仍 98；
  *   8. module    追加示范模块（1 路由 + 1 工具 + 1 能力 + 1 事件声明 + inject store +
- *                Config default 回填）：路由落在第 100 位（core 之后追加，I-1），
- *                前 99 sha 不变，resolve 命中新路由，四面簿记可见；
+ *                Config default 回填）：路由落在第 99 位（core 之后追加，I-1），
+ *                前 98 sha 不变，resolve 命中新路由，四面簿记可见；
  *   9. negative  前缀规则：无 /v1/<moduleId>/ 前缀的路由 → module_route_prefix，
- *                模块 failed 回滚、路由表还原 99；Config 缺 required → module_config_invalid；
+ *                模块 failed 回滚、路由表还原 98；Config 缺 required → module_config_invalid；
  *   10. negative 声明未知服务键 → register 即 module_unknown_service；
  *               声明未接线服务（knowledge 无供给）→ start 前置预检 capability_unavailable
  *               （在任何 apply 之前整体启动失败，§2.2）；
  *   11. dispose  disposeAll 逆序退役（返回退役序 == 注册逆序），路由移除后快照
- *               仍为基线 99 条（只移除自己、不重排，I-1），四面簿记清空。
+ *               仍为基线 98 条（只移除自己、不重排，I-1），四面簿记清空。
  *
  * 口径：纯进程内 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs makeChecks）。
  * 用法：node probes/probe-host-route-table.mjs   （全绿 exit 0；破线 exit 1）
@@ -115,9 +127,10 @@ ensureAbiCompatibleNode();
 const { check, finish } = makeChecks();
 
 // ---------------------------------------------------------------------------
-// 基线常量（导出前快照；实算命令与口径见文件头 #3/#4）
+// 基线常量（批6-04 退役减行后重锚，2026-11-21 实算自 HEAD 构建实录；实算命令
+// 与口径见文件头 #3/#4。原 99 条基线 e02f1384… 见 git 历史）
 // ---------------------------------------------------------------------------
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info',
   'GET /v1/threads',
@@ -130,7 +143,8 @@ const BASELINE_LINES = [
   'POST /v1/threads/:id/turns/:turnId/interrupt',
   'POST /v1/threads/:id/turns/:turnId/steer',
   'GET /v1/usage',
-  'GET /v1/workspace/status',
+  // 【批6-04（issue #18）退役注记：GET /v1/workspace/status 原在第 12 位，随
+  // H3 Git 集成砍（issue #7 评论 7046232837）于 2026-11-21 移除，core 99→98。】
   'POST /v1/threads/:id/fork',
   'GET /v1/threads/:id/goal',
   'POST /v1/threads/:id/goal',
@@ -219,8 +233,8 @@ const BASELINE_LINES = [
   'GET /v1/runtime/data-compliance/tasks/:id',
   'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) {
-  console.error(`FATAL: BASELINE_LINES must hold 99 routes, got ${BASELINE_LINES.length}`);
+if (BASELINE_LINES.length !== 98) {
+  console.error(`FATAL: BASELINE_LINES must hold 98 routes, got ${BASELINE_LINES.length}`);
   process.exit(1);
 }
 const shaOf = (lines) => createHash('sha256').update(lines.join('\n'), 'utf8').digest('hex');
@@ -303,15 +317,15 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 284（core 99 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 46 + B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19）+ 批3-01 #3④ law 执行面追加 6（law-library 模块段尾，2026-11-20）+ 批3-01 evidence 全文读面追加 1（evidence 模块段尾，2026-11-20）+ 批5-01 M08 效力判定追加 2（law-library 模块段尾，2026-11-21）+ 批5-01 期限/费用两新模块段追加 6（mcp.center 段尾后，2026-11-21）+ 批4-01 DSH client 半端出线追加 1（真表尾，2026-11-21），实录 ${recorded.length}）`, recorded.length === 284);
-const coreLines = lines.slice(0, 99);
-check('core/sha', `前 99 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
+check('core/count', `路由表总长 == 278（批6-04 #18 退役减行 6 条后：H3 workspace/status core 1 条 + E5 weixin 模块段 5 条，2026-11-21） = core 98 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 45（E5 weixin 5 条退役后）+ B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19）+ 批3-01 #3④ law 执行面追加 6（law-library 模块段尾，2026-11-20）+ 批3-01 evidence 全文读面追加 1（evidence 模块段尾，2026-11-20）+ 批5-01 M08 效力判定追加 2（law-library 模块段尾，2026-11-21）+ 批5-01 期限/费用两新模块段追加 6（mcp.center 段尾后，2026-11-21）+ 批4-01 DSH client 半端出线追加 1（真表尾，2026-11-21），实录 ${recorded.length}）`, recorded.length === 278);
+const coreLines = lines.slice(0, 98);
+check('core/sha', `前 98 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（批6-04 退役减行后重锚）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
   let firstDiff = -1;
   for (let i = 0; i < Math.max(coreLines.length, BASELINE_LINES.length); i++) {
     if (coreLines[i] !== BASELINE_LINES[i]) { firstDiff = i; break; }
   }
-  check('core/list', '前 99 条与基线逐条一致（I-1 逐位不变）', firstDiff === -1 && coreLines.length === BASELINE_LINES.length,
+  check('core/list', '前 98 条与基线逐条一致（I-1 逐位不变；workspace/status 退役行已注记移除）', firstDiff === -1 && coreLines.length === BASELINE_LINES.length,
     firstDiff >= 0 ? `第 ${firstDiff + 1} 条分歧: got=${JSON.stringify(coreLines[firstDiff])} want=${JSON.stringify(BASELINE_LINES[firstDiff])}` : '');
 }
 // C2 + C3 追加段（新路由只能追加在 core 之后，I-1）：逐位钉在表尾
@@ -590,12 +604,10 @@ const B502_DOCUMENTS_DELIVERY_APPEND_TAIL = [
 const B3_C3D_REST2 = [
   // chats 1（M11 append 具名拒绝面，M4 红线；setCase = core PATCH threads 薄适配）
   'POST /v1/juscite.chats.bridge/append',
-  // weixin 5（M15 状态机；iLink transport 缺省 fail-closed）
-  'GET /v1/juscite.weixin.link/link/status',
-  'POST /v1/juscite.weixin.link/link/login/start',
-  'POST /v1/juscite.weixin.link/link/login/verify',
-  'POST /v1/juscite.weixin.link/link/disconnect',
-  'POST /v1/juscite.weixin.link/link/poll',
+  // 【批6-04（issue #18）退役注记：weixin 5（M15 juscite.weixin.link 状态机，
+  // 原在 chats 与 settings 之间 [246..250]）随 E5 圈定砍（issue #7 评论
+  // 7046307247，2026-11-21）移除，其段位由 settings 段接替；复建保障=git
+  // 历史+跑路版三处在档，微信场景走生态 iLink 插件承接。】
   // settings 13（M16 providers 元数据 + secrets keychain fail-closed）
   'POST /v1/juscite.settings.book/secrets/:name',
   'GET /v1/juscite.settings.book/secrets/:name',
@@ -612,34 +624,34 @@ const B3_C3D_REST2 = [
   'GET /v1/juscite.settings.book/providers/custom/:id/models',
 ];
 check('core/append-tail',
-  '追加段逐位在表位：[99]=C2 声明面、[100]=C2 裁决面、[101..103]=C3 首批 audit 3、[104]=批5-02 audit export 1（audit 模块段尾，2026-11-21）、[105..107]=law 3、[108..112]=批6 M08 残余 5（law 模块段尾）、[113..118]=批3-01 #3④ law 执行面 6 条（law 模块段内追加，2026-11-20）、[119..120]=批5-01 M08 效力判定 2 条（law 模块段尾，2026-11-21）、[121..123]=tasks 3、[124..126]=批6 M10 残余 3（tasks 模块段尾）、[127..128]=onboarding 2、[129..137]=C3 续批前段 9 条（schedule6→redaction3）、[138..151]=B5 批4 M06 14 条（redaction 模块段尾）、[152..155]=C3 续批后段 privacy 4 条、[156..167]=B5 批4b M07 12 条（privacy 模块段尾）、[168..169]=mcp.jc 2 条、[170..205]=C3 剩余·甲批前段 36 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】）、[206..207]=批5-02 cases manifest 2（cases 模块段尾，2026-11-21）、[208..215]=C3 甲批尾段 8 条（support4→skills.custombin4）、[216..223]=C3 剩余·乙批 evidence 8 条（含批3-01 全文读面 GET :id/text）、[224..243]=documents 20、[244]=批5-02 documents delivery-check 1（documents 模块段尾，2026-11-21）、[245..263]=chats1→weixin5→settings13、[264..276]=B5 批5 M14 13 条（mcp.center 模块段尾）、[277..282]=批5-01 期限/费用两新模块段 6 条（mcp.center 段尾后追加，2026-11-21）、[283]=批4-01 DSH client 半端出线 1 条（真表尾，2026-11-21）',
-  lines[99] === 'POST /v1/juscite.host.capabilities/capabilities'
-    && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId'
-    && C3_APPEND_TAIL.every((want, i) => lines[101 + i] === want)
-    && B502_AUDIT_EXPORT_APPEND_TAIL.every((want, i) => lines[104 + i] === want)
-    && C3_LAW_APPEND_TAIL.every((want, i) => lines[105 + i] === want)
-    && B6_LAW_APPEND_TAIL.every((want, i) => lines[108 + i] === want)
-    && B3_LAW_TOOLS_APPEND_TAIL.every((want, i) => lines[113 + i] === want)
-    && B5A_LAW_EFFECTIVITY_APPEND_TAIL.every((want, i) => lines[119 + i] === want)
-    && C3_TASKS_APPEND_TAIL.every((want, i) => lines[121 + i] === want)
-    && B6_TASKS_APPEND_TAIL.every((want, i) => lines[124 + i] === want)
-    && C3_ONBOARDING_APPEND_TAIL.every((want, i) => lines[127 + i] === want)
-    && C3B_APPEND_TAIL.every((want, i) => lines[129 + i] === want)
-    && B5_M06_APPEND_TAIL.every((want, i) => lines[138 + i] === want)
-    && C3B2_APPEND_TAIL.every((want, i) => lines[152 + i] === want)
-    && B5_B4B_APPEND_TAIL.every((want, i) => lines[156 + i] === want)
-    && JC_APPEND_TAIL.every((want, i) => lines[168 + i] === want)
-    && C3C_APPEND_TAIL.every((want, i) => lines[170 + i] === want)
-    && B502_CASES_MANIFEST_APPEND_TAIL.every((want, i) => lines[206 + i] === want)
-    && C3C_REST_TAIL.every((want, i) => lines[208 + i] === want)
-    && B3_C3D_EVIDENCE8.every((want, i) => lines[216 + i] === want)
-    && B3_C3D_REST.every((want, i) => lines[224 + i] === want)
-    && B502_DOCUMENTS_DELIVERY_APPEND_TAIL.every((want, i) => lines[244 + i] === want)
-    && B3_C3D_REST2.every((want, i) => lines[245 + i] === want)
-    && B5_M14_APPEND_TAIL.every((want, i) => lines[264 + i] === want)
-    && B5A_APPEND_TAIL.every((want, i) => lines[277 + i] === want)
-    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[283 + i] === want),
-  `at99=${JSON.stringify(lines[99])} at100=${JSON.stringify(lines[100])} auditExport=${JSON.stringify(lines.slice(104, 105))} lawTail=${JSON.stringify(lines.slice(105, 108))} b6lawTail=${JSON.stringify(lines.slice(108, 113))} b3lawTail=${JSON.stringify(lines.slice(113, 119))} b5aLawTail=${JSON.stringify(lines.slice(119, 121))} tasksTail=${JSON.stringify(lines.slice(121, 124))} b6tasksTail=${JSON.stringify(lines.slice(124, 127))} onboardTail=${JSON.stringify(lines.slice(127, 129))} c3bTail=${JSON.stringify(lines.slice(129, 138))} b5m06Tail=${JSON.stringify(lines.slice(138, 152))} c3b2Tail=${JSON.stringify(lines.slice(152, 156))} b5b4bTail=${JSON.stringify(lines.slice(156, 168))} jcTail=${JSON.stringify(lines.slice(168, 170))} c3cTail=${JSON.stringify(lines.slice(170, 206))} b502Manifest=${JSON.stringify(lines.slice(206, 208))} c3cRestTail=${JSON.stringify(lines.slice(208, 216))} c3dEvidenceTail=${JSON.stringify(lines.slice(216, 224))} c3dRestHead=${JSON.stringify(lines.slice(224, 226))} b502Delivery=${JSON.stringify(lines.slice(244, 245))} c3dRest2Head=${JSON.stringify(lines.slice(245, 247))} b5m14Tail=${JSON.stringify(lines.slice(264, 277))} b5aTail=${JSON.stringify(lines.slice(277, 283))} b4Tail=${JSON.stringify(lines.slice(283, 284))}`);
+  '追加段逐位在表位（批6-04 退役减行后，core 98 起各段整体前移）：[98]=C2 声明面、[99]=C2 裁决面、[100..102]=C3 首批 audit 3、[103]=批5-02 audit export 1（audit 模块段尾，2026-11-21）、[104..106]=law 3、[107..111]=批6 M08 残余 5（law 模块段尾）、[112..117]=批3-01 #3④ law 执行面 6 条（law 模块段内追加，2026-11-20）、[118..119]=批5-01 M08 效力判定 2 条（law 模块段尾，2026-11-21）、[120..122]=tasks 3、[123..125]=批6 M10 残余 3（tasks 模块段尾）、[126..127]=onboarding 2、[128..136]=C3 续批前段 9 条（schedule6→redaction3）、[137..150]=B5 批4 M06 14 条（redaction 模块段尾）、[151..154]=C3 续批后段 privacy 4 条、[155..166]=B5 批4b M07 12 条（privacy 模块段尾）、[167..168]=mcp.jc 2 条、[169..204]=C3 剩余·甲批前段 36 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】）、[205..206]=批5-02 cases manifest 2（cases 模块段尾，2026-11-21）、[207..214]=C3 甲批尾段 8 条（support4→skills.custombin4）、[215..222]=C3 剩余·乙批 evidence 8 条（含批3-01 全文读面 GET :id/text）、[223..242]=documents 20、[243]=批5-02 documents delivery-check 1（documents 模块段尾，2026-11-21）、[244]=chats1（E5 weixin5 已退役）→[245..257]=settings13、[258..270]=B5 批5 M14 13 条（mcp.center 模块段尾）、[271..276]=批5-01 期限/费用两新模块段 6 条（mcp.center 段尾后追加，2026-11-21）、[277]=批4-01 DSH client 半端出线 1 条（真表尾，2026-11-21）',
+  lines[98] === 'POST /v1/juscite.host.capabilities/capabilities'
+    && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId'
+    && C3_APPEND_TAIL.every((want, i) => lines[100 + i] === want)
+    && B502_AUDIT_EXPORT_APPEND_TAIL.every((want, i) => lines[103 + i] === want)
+    && C3_LAW_APPEND_TAIL.every((want, i) => lines[104 + i] === want)
+    && B6_LAW_APPEND_TAIL.every((want, i) => lines[107 + i] === want)
+    && B3_LAW_TOOLS_APPEND_TAIL.every((want, i) => lines[112 + i] === want)
+    && B5A_LAW_EFFECTIVITY_APPEND_TAIL.every((want, i) => lines[118 + i] === want)
+    && C3_TASKS_APPEND_TAIL.every((want, i) => lines[120 + i] === want)
+    && B6_TASKS_APPEND_TAIL.every((want, i) => lines[123 + i] === want)
+    && C3_ONBOARDING_APPEND_TAIL.every((want, i) => lines[126 + i] === want)
+    && C3B_APPEND_TAIL.every((want, i) => lines[128 + i] === want)
+    && B5_M06_APPEND_TAIL.every((want, i) => lines[137 + i] === want)
+    && C3B2_APPEND_TAIL.every((want, i) => lines[151 + i] === want)
+    && B5_B4B_APPEND_TAIL.every((want, i) => lines[155 + i] === want)
+    && JC_APPEND_TAIL.every((want, i) => lines[167 + i] === want)
+    && C3C_APPEND_TAIL.every((want, i) => lines[169 + i] === want)
+    && B502_CASES_MANIFEST_APPEND_TAIL.every((want, i) => lines[205 + i] === want)
+    && C3C_REST_TAIL.every((want, i) => lines[207 + i] === want)
+    && B3_C3D_EVIDENCE8.every((want, i) => lines[215 + i] === want)
+    && B3_C3D_REST.every((want, i) => lines[223 + i] === want)
+    && B502_DOCUMENTS_DELIVERY_APPEND_TAIL.every((want, i) => lines[243 + i] === want)
+    && B3_C3D_REST2.every((want, i) => lines[244 + i] === want)
+    && B5_M14_APPEND_TAIL.every((want, i) => lines[258 + i] === want)
+    && B5A_APPEND_TAIL.every((want, i) => lines[271 + i] === want)
+    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[277 + i] === want),
+  `at98=${JSON.stringify(lines[98])} at99=${JSON.stringify(lines[99])} auditExport=${JSON.stringify(lines.slice(103, 104))} lawTail=${JSON.stringify(lines.slice(104, 107))} b6lawTail=${JSON.stringify(lines.slice(107, 112))} b3lawTail=${JSON.stringify(lines.slice(112, 118))} b5aLawTail=${JSON.stringify(lines.slice(118, 120))} tasksTail=${JSON.stringify(lines.slice(120, 123))} b6tasksTail=${JSON.stringify(lines.slice(123, 126))} onboardTail=${JSON.stringify(lines.slice(126, 128))} c3bTail=${JSON.stringify(lines.slice(128, 137))} b5m06Tail=${JSON.stringify(lines.slice(137, 151))} c3b2Tail=${JSON.stringify(lines.slice(151, 155))} b5b4bTail=${JSON.stringify(lines.slice(155, 167))} jcTail=${JSON.stringify(lines.slice(167, 169))} c3cTail=${JSON.stringify(lines.slice(169, 205))} b502Manifest=${JSON.stringify(lines.slice(205, 207))} c3cRestTail=${JSON.stringify(lines.slice(207, 215))} c3dEvidenceTail=${JSON.stringify(lines.slice(215, 223))} c3dRestHead=${JSON.stringify(lines.slice(223, 225))} b502Delivery=${JSON.stringify(lines.slice(243, 244))} c3dRest2Head=${JSON.stringify(lines.slice(244, 246))} b5m14Tail=${JSON.stringify(lines.slice(258, 271))} b5aTail=${JSON.stringify(lines.slice(271, 277))} b4Tail=${JSON.stringify(lines.slice(277, 278))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）
@@ -718,7 +730,7 @@ function shadowPairs(table) {
   return out;
 }
 const pairs = shadowPairs(recorded);
-check('shadow/none', '全表（core 99 + C2 追加段）遮蔽对 == 0（重复模式 / 前置 param 吞并后置字面量）', pairs.length === 0, JSON.stringify(pairs).slice(0, 300));
+check('shadow/none', '全表（core 98 + C2 追加段）遮蔽对 == 0（重复模式 / 前置 param 吞并后置字面量）', pairs.length === 0, JSON.stringify(pairs).slice(0, 300));
 
 // ---------------------------------------------------------------------------
 // 7-11) ModuleHost 装配示范：空载过门 + 追加 + 负向 + 逆序 dispose
@@ -729,7 +741,7 @@ console.log('== 7-11) ModuleHost assembly ==');
   const { ServiceRegistry, ModuleHost, ModuleHostError } = await imp('host/registry.js');
 
   const router = new Router();
-  // core 99 条按基线序重放（装配宿主的真实动作 = 先 core 后模块）
+  // core 98 条按基线序重放（装配宿主的真实动作 = 先 core 后模块）
   for (const line of BASELINE_LINES) {
     const sp = line.indexOf(' ');
     router.add(line.slice(0, sp), line.slice(sp + 1), () => ({}));
@@ -776,9 +788,9 @@ console.log('== 7-11) ModuleHost assembly ==');
   const snapAfterStart = router.snapshot();
   const linesAfterStart = snapAfterStart.map((e) => `${e.method} ${e.path}`);
   check('module/empty+append-start', '空载 + 示范模块 start 无失败', report.failed.length === 0 && report.started.length === 2, JSON.stringify(report));
-  check('module/append-position', '模块路由追加在第 100 位（core 之后，I-1）',
-    linesAfterStart.length === 100 && linesAfterStart[99] === 'GET /v1/juscite.support.probe/ping', `len=${linesAfterStart.length} at100=${linesAfterStart[99]}`);
-  check('module/first99-sha', '追加后前 99 条 sha 仍 == 基线（I-1 逐位不变）', shaOf(linesAfterStart.slice(0, 99)) === BASELINE_SHA256);
+  check('module/append-position', '模块路由追加在第 99 位（core 之后，I-1）',
+    linesAfterStart.length === 99 && linesAfterStart[98] === 'GET /v1/juscite.support.probe/ping', `len=${linesAfterStart.length} at99=${linesAfterStart[98]}`);
+  check('module/first99-sha', '追加后前 98 条 sha 仍 == 基线（I-1 逐位不变）', shaOf(linesAfterStart.slice(0, 98)) === BASELINE_SHA256);
   check('module/config-default', 'Config default 回填进 apply 第二参（校验器真实运行）', captured.config?.greeting === 'hello', JSON.stringify(captured.config));
   check('module/inject-store', 'inject 声明的 store 注入 = 宿主供给实现', captured.storeSeen === fakeStore);
   const resolved = router.resolve('GET', '/v1/juscite.support.probe/ping');
@@ -788,7 +800,7 @@ console.log('== 7-11) ModuleHost assembly ==');
     host.toolsOf('juscite.support.probe').length === 1
     && host.capabilitiesOf('juscite.support.probe').length === 1
     && host.eventsOf('juscite.support.probe').length === 1
-    && snapAfterStart.length === 100);
+    && snapAfterStart.length === 99);
 
   // 9) 负向：前缀规则（I-1）+ Config 缺 required
   const host2 = new ModuleHost({ services, router });
@@ -802,9 +814,9 @@ console.log('== 7-11) ModuleHost assembly ==');
   const snapAfterBad = router.snapshot();
   // 此时示范模块的 ping 路由（第 100 位）仍在位——坏前缀模块不得增删任何条目
   check('module/prefix-negative', '越前缀路由 → module_route_prefix，模块 failed 回滚、路由表长度不变（无新增）',
-    report2.failed.length === 1 && report2.failed[0].error.includes('module_route_prefix') && snapAfterBad.length === 100,
+    report2.failed.length === 1 && report2.failed[0].error.includes('module_route_prefix') && snapAfterBad.length === 99,
     JSON.stringify(report2.failed));
-  check('module/prefix-first99-sha', '负向模块回滚后前 99 sha 仍 == 基线（回滚不重排）', shaOf(snapAfterBad.slice(0, 99).map((e) => `${e.method} ${e.path}`)) === BASELINE_SHA256);
+  check('module/prefix-first99-sha', '负向模块回滚后前 98 sha 仍 == 基线（回滚不重排）', shaOf(snapAfterBad.slice(0, 98).map((e) => `${e.method} ${e.path}`)) === BASELINE_SHA256);
 
   const host3 = new ModuleHost({ services, router });
   host3.register({
@@ -849,8 +861,8 @@ console.log('== 7-11) ModuleHost assembly ==');
   const snapAfterDispose = router.snapshot();
   const linesAfterDispose = snapAfterDispose.map((e) => `${e.method} ${e.path}`);
   check('module/dispose-order', 'disposeAll 退役序 == 注册逆序 [probe, selftest]', JSON.stringify(disposeOrder) === JSON.stringify(['juscite.support.probe', 'juscite.support.selftest']));
-  check('module/dispose-removes', 'dispose 后路由表还原为基线 99 条（只移除自己）', linesAfterDispose.length === 99 && linesAfterDispose[99] === undefined);
-  check('module/dispose-first99-sha', 'dispose 后前 99 sha 仍 == 基线（不重排，I-1）', shaOf(linesAfterDispose.slice(0, 99)) === BASELINE_SHA256);
+  check('module/dispose-removes', 'dispose 后路由表还原为基线 98 条（只移除自己）', linesAfterDispose.length === 98 && linesAfterDispose[98] === undefined);
+  check('module/dispose-first99-sha', 'dispose 后前 98 sha 仍 == 基线（不重排，I-1）', shaOf(linesAfterDispose.slice(0, 98)) === BASELINE_SHA256);
   check('module/dispose-bookkeeping', 'dispose 后四面簿记清空', host.toolsOf('juscite.support.probe').length === 0 && host.capabilitiesOf('juscite.support.probe').length === 0 && host.eventsOf('juscite.support.probe').length === 0);
   const statusesById = Object.fromEntries(host.statusesList().map((s) => [s.id, s.status]));
   check('module/statuses', '退役后状态 = disposed×2（started 全链可观测）', statusesById['juscite.support.probe'] === 'disposed' && statusesById['juscite.support.selftest'] === 'disposed', JSON.stringify(statusesById));

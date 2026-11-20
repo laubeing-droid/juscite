@@ -112,10 +112,10 @@ export interface DsGuiApi {
   openDeepseekConfigDir(): Promise<unknown>;
   installOptionalMcpPackage(packageId: string): Promise<unknown>;
 
-  // ---- git + editors ------------------------------------------------------
-  getGitBranches(workspaceRoot: string): Promise<unknown>;
-  switchGitBranch(workspaceRoot: string, branch: string): Promise<unknown>;
-  createAndSwitchGitBranch(workspaceRoot: string, branch: string): Promise<unknown>;
+  // ---- editors ------------------------------------------------------------
+  // 【批6-04（issue #18）H3 退役：getGitBranches / switchGitBranch /
+  // createAndSwitchGitBranch 三方法已撤（业主圈定砍，issue #7 评论
+  // 7046232837，2026-11-21）。】
   listEditors(): Promise<unknown>;
   openEditorPath(options: unknown): Promise<unknown>;
 
@@ -171,7 +171,8 @@ export interface DsGuiApi {
   getLogPath(): Promise<unknown>;
   openLogDir(): Promise<unknown>;
 
-  // ---- knowledge sources (ima / pkulaw / yuandian / wk / tyc / qcc) ------
+  // ---- knowledge sources (ima / pkulaw；批6-04 J3 退役：yuandian/wk/tyc/qcc 四
+  // open-console 方法已撤——死桩无 handler，业主圈定砍，数据源走官方 MCP) ------
   imaAuthStatus(): Promise<unknown>;
   imaLogin(): Promise<unknown>;
   imaRelogin(): Promise<unknown>;
@@ -183,10 +184,6 @@ export interface DsGuiApi {
   claimPkulawToken(): Promise<unknown>;
   getPkulawAutoClaim(): Promise<unknown>;
   setPkulawAutoClaim(enabled: boolean): Promise<unknown>;
-  openYuandianConsole(): Promise<unknown>;
-  openWkConsole(): Promise<unknown>;
-  openTycConsole(): Promise<unknown>;
-  openQccConsole(): Promise<unknown>;
 }
 
 const api: DsGuiApi = {
@@ -269,10 +266,8 @@ const api: DsGuiApi = {
   openDeepseekConfigDir: () => invoke('deepseek:config:open-dir'),
   installOptionalMcpPackage: (packageId) => invoke('mcp:install-optional-package', packageId),
 
-  getGitBranches: (workspaceRoot) => invoke('git:branches', workspaceRoot),
-  switchGitBranch: (workspaceRoot, branch) => invoke('git:switch-branch', { workspaceRoot, branch }),
-  createAndSwitchGitBranch: (workspaceRoot, branch) =>
-    invoke('git:create-and-switch-branch', { workspaceRoot, branch }),
+  // 批6-04（issue #18）H3 退役：getGitBranches/switchGitBranch/
+  // createAndSwitchGitBranch 三实现已撤（业主圈定砍，2026-11-21）。
   listEditors: () => invoke('editor:list'),
   openEditorPath: (options) => invoke('editor:open-path', options),
 
@@ -351,11 +346,15 @@ const api: DsGuiApi = {
   claimPkulawToken: () => invoke('pkulaw:claim-token'),
   getPkulawAutoClaim: () => invoke('pkulaw:auto-claim-state'),
   setPkulawAutoClaim: (enabled) => invoke('pkulaw:auto-claim-set', enabled),
-  openYuandianConsole: () => invoke('yuandian:open-console'),
-  openWkConsole: () => invoke('wk:open-console'),
-  openTycConsole: () => invoke('tyc:open-console'),
-  openQccConsole: () => invoke('qcc:open-console')
+  // 【批6-04（issue #18）J3 退役：openYuandianConsole / openWkConsole /
+  // openTycConsole / openQccConsole 四方法已撤（死桩无 handler；业主圈定砍，
+  // issue #7 评论 7046232837，2026-11-21）；数据源走官方 MCP。pkulaw 4 方法
+  // 属 J2 行另账，ima 7 方法属 J1 记账行，均保留。】
 };
+
+// 【批6-04（issue #18）H3 退役：getGitBranches / switchGitBranch /
+// createAndSwitchGitBranch 实现已撤（业主圈定砍，issue #7 评论 7046232837，
+// 2026-11-21）。】
 
 // Fail fast at load time if the API object and the channel table disagree.
 // This is the reverse batch's cheap standing guard against drift.

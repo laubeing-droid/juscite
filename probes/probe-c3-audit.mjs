@@ -7,7 +7,7 @@
  * 断言：
  *   1. build        HEAD 源码临时 tsc 构建成功（量测对象永远是 HEAD）；
  *   2. mount        core 99 + C2 2 + audit 3 = 104；audit 3 条逐位追加在
- *                   C2 之后（I-1）；前 99 sha == 基线；capability 簿记 1 条；
+ *                   C2 之后（I-1）；前 98 sha == 基线；capability 簿记 1 条；
  *   3. write+read   POST entries（kind 必填）→ 回执 {id,hash:64hex}；GET
  *                   entries 命中同条；缺 kind → validation_error；
  *   4. chain        GET verify → {ok:true,count}（链完好）；
@@ -36,12 +36,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -69,7 +69,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -125,15 +125,15 @@ const call = async (method, path, body) => {
 };
 
 // ---------------------------------------------------------------------------
-// 2) mount：104 条 + 追加位 + 前 99 sha + capability 簿记
+// 2) mount：104 条 + 追加位 + 前 98 sha + capability 簿记
 // ---------------------------------------------------------------------------
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 105（core 99 + C2 2 + audit 3 + 批5-02 export 1）', lines.length === 105, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  check('mount/count', '路由表 == 104（core 98 + C2 2 + audit 3 + 批5-02 export 1）', lines.length === 104, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   check('mount/tail-pos', 'audit 4 条逐位追加在 C2 之后：[101]=POST entries、[102]=GET entries、[103]=GET verify、[104]=批5-02 GET export',
-    lines[101] === 'POST /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/entries' && lines[103] === 'GET /v1/juscite.audit.ledger/verify' && lines[104] === 'GET /v1/juscite.audit.ledger/export',
+    lines[100] === 'POST /v1/juscite.audit.ledger/entries' && lines[101] === 'GET /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/verify' && lines[103] === 'GET /v1/juscite.audit.ledger/export',
     JSON.stringify(lines.slice(101, 105)));
   check('mount/prefix', 'audit 路由均带 /v1/juscite.audit.ledger/ 前缀（宿主 module_route_prefix 校验面）',
     lines.slice(101, 105).every((l) => l.includes('/v1/juscite.audit.ledger/')), JSON.stringify(lines.slice(101, 105)));
@@ -195,8 +195,8 @@ console.log('== 6) dispose ==');
   mounted.host.disposeModule(AUDIT_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(audit) 后路由表还原 101（C2 2 条保留，只移除自己不重排）',
-    lines.length === 101 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at99=${lines[99]} at100=${lines[100]}`);
+    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} at98=${lines[98]} at99=${lines[99]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === AUDIT_MODULE_NAME)?.status === 'disposed');
 }
 

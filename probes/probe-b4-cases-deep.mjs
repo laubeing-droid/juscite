@@ -37,7 +37,7 @@
  *                           逐行可查 + kind 过滤 + 非法 kind → 400。
  *
  * 另断言：mount（core 99 + C2 2 + cases 28 = 129，新 8 条逐位追加在 [121..128]，
- * I-1；前 99 sha == 基线）；dispose 还原 101；stub runtime HTTP 全链（真实装配
+ * I-1；前 98 sha == 基线）；dispose 还原 101；stub runtime HTTP 全链（真实装配
  * 态：default-folder/import/autofill/ai-requests 四面 200/501 实测 + 模块 DB 落
  * <dataDir>/modules/）。
  *
@@ -56,12 +56,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'e02f1384323ab1a82d041a69c257f6044afa364aaa2fbc246e52314897c4788a';
+const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
   'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'GET /v1/workspace/status', 'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
+  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
   'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
   'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
   'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
@@ -89,7 +89,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 99) { console.error('FATAL: baseline must be 99'); process.exit(1); }
+if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -152,7 +152,7 @@ const call = async (method, path, body) => {
 };
 
 // ---------------------------------------------------------------------------
-// 2) mount：129 条 + 新 8 条逐位追加 [121..128] + 前 99 sha
+// 2) mount：129 条 + 新 8 条逐位追加 [121..128] + 前 98 sha
 // ---------------------------------------------------------------------------
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 const B4_TAIL = [
@@ -167,10 +167,12 @@ const B4_TAIL = [
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 129（core 99 + C2 2 + cases 28）', lines.length === 129, `len=${lines.length}`);
-  check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
+  // 批6-04（issue #18）：core 99→98 退役减行重锚；129→130 修正=批5-02 cases
+  // manifest 2 条模块段内追加（本探针批2 后未随批5-02 同步的存量漂移，同批对齐）
+  check('mount/count', '路由表 == 130（core 98 + C2 2 + cases 30【28 + 批5-02 manifest 2】）', lines.length === 130, `len=${lines.length}`);
+  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
   check('mount/b4-tail-pos', 'B4 后续 8 条逐位追加在 [121..128]（模块段尾 I-1；import 家族/recognize-contract/ai-requests 与 /cases/:id 单参段字面量不同位，无遮蔽对）',
-    B4_TAIL.every((want, i) => lines[121 + i] === want), JSON.stringify(lines.slice(121, 129)));
+    B4_TAIL.every((want, i) => lines[120 + i] === want), JSON.stringify(lines.slice(121, 129)));
 }
 
 // ---------------------------------------------------------------------------
@@ -422,8 +424,8 @@ console.log('== 11) dispose ==');
   mounted.host.disposeModule(CASES_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(cases) 后路由表还原 101（28 条全退，只移除自己不重排）',
-    lines.length === 101 && lines[99] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[100] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at99=${lines[99]} at100=${lines[100]}`);
+    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} at98=${lines[98]} at99=${lines[99]}`);
 }
 
 // ---------------------------------------------------------------------------

@@ -79,7 +79,7 @@ shell-source/                         # 新建，未另开仓
 
 <!-- LEDGER:START -->
 
-总计 **112** 个 invoke 通道：**R 70** / **S 23** / **D 19**；事件通道 **7** 个。
+总计 **105** 个 invoke 通道：**R 67** / **S 23** / **D 15**；事件通道 **7** 个。
 
 R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧禁直连，总纲 1 无例外）；D = 响亮桩，按 2026-11-17 裁定顺延到指定批次（不计入 R1a 收口）。
 
@@ -191,14 +191,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | 通道 | 态 | 落点 |
 |---|---|---|
 | `mcp:install-optional-package` | D | 顺延：B0-R5 安装器 |
-
-#### 族 git（3/3 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `git:branches` | R | main/ipc.ts |
-| `git:switch-branch` | R | main/ipc.ts |
-| `git:create-and-switch-branch` | R | main/ipc.ts |
 
 #### 族 editor（2/2 已恢复）
 
@@ -345,30 +337,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `pkulaw:claim-token` | S | 等 C3 建 runtime 路由 |
 | `pkulaw:auto-claim-state` | S | 等 C3 建 runtime 路由 |
 | `pkulaw:auto-claim-set` | S | 等 C3 建 runtime 路由 |
-
-#### 族 yuandian（0/1 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `yuandian:open-console` | D | 顺延：B5 外部源 |
-
-#### 族 wk（0/1 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `wk:open-console` | D | 顺延：B5 外部源 |
-
-#### 族 tyc（0/1 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `tyc:open-console` | D | 顺延：B5 外部源 |
-
-#### 族 qcc（0/1 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `qcc:open-console` | D | 顺延：B5 外部源 |
 
 #### 事件通道（7，全部在 B0-R1a 恢复）
 
