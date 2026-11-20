@@ -79,12 +79,11 @@ const MAP_HANDLE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\.map\.json$/;
 // B5 批4b 常量（原版 electron/redaction 域口径逐项对账）
 // ---------------------------------------------------------------------------
 
-/** 规则 entity_type 白名单（原版 DEFAULT_REDACTION_STRATEGY.enabledTypes 15 类）。 */
-export const PRIVACY_RULE_TYPES = [
-  'person_name', 'organization', 'case_number', 'id_card', 'mobile', 'landline',
-  'bank_card', 'email', 'address', 'passport', 'credit_code', 'vehicle_plate',
-  'secret', 'face', 'seal',
-] as const;
+/** 规则 entity_type 白名单（原版 DEFAULT_REDACTION_STRATEGY.enabledTypes 15 类）。
+ * 单一定义源在 contract/redaction-vocabulary.ts（批1-04 #12 词表双向映射；
+ * 此处 re-export 保持既有公开面不变）。 */
+export { PRIVACY_RULE_TYPES } from '../contract/redaction-vocabulary.js';
+import { PRIVACY_RULE_TYPES } from '../contract/redaction-vocabulary.js';
 
 /** 高风险七类禁入白名单（原版 highRiskWhitelist 同口径）。 */
 export const PRIVACY_HIGH_RISK_TYPES = ['id_card', 'bank_card', 'passport', 'credit_code', 'face', 'seal', 'secret'] as const;
@@ -142,6 +141,23 @@ export interface RedactionSourceView {
 }
 
 export type RedactionLookup = (sourceId: string) => RedactionSourceView | null;
+
+/** M06 review:decision 规则沉淀回接入参（批1-04 #12；宿主装配把本面注入
+ * redaction 的 setReviewRuleSink——跨模块只走 host 装配注入，模块互不 import）。
+ * value = 候选假名 token 字面（脱敏产物可出域物；原值不出 anonymizer 侧红线，
+ * redaction-anonymizer 头注同口径）。 */
+export interface ReviewRuleSinkInput {
+  scope: 'source' | 'context' | 'global';
+  sourceId: string | null;
+  entityType: string;
+  value: string;
+  note: string;
+}
+
+export interface ReviewRuleSinkResult {
+  id: string;
+  deduped: boolean;
+}
 
 /** 审计联动形状（http-server 绑 M19 auditMounted.store.append；探针传记录器）。 */
 export type PrivacyAuditAppend = (input: { kind: string; subject?: string; payload?: unknown }) => unknown;
@@ -425,6 +441,29 @@ export class PrivacyVaultStore {
     return Number(info.changes);
   }
 
+  /** M06 review:decision 回接专用插（批1-04 #12；幂等 OR IGNORE + source_id
+   * 落列——scope='source' 行走 privacy_rule.source_id，既有 create/import 面
+   * 不涉及该列，单开方法不触两套既有 SQL）。返回 changes（0 = 幂等命中）+
+   * 实际行 id（幂等命中 = 回查既有行 id，调用方不拿幻影 uuid）。 */
+  insertReviewRule(row: RuleInsert & { sourceId: string | null }): { changes: number; id: string } {
+    const now = Date.now();
+    const info = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO privacy_rule (id, context_id, source_id, scope, kind, entity_type, value_hash, value_cipher, note, treatment, enabled, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(row.id, row.contextId, row.sourceId, row.scope, row.kind, row.entityType, row.valueHash, row.valueCipher, row.note, row.treatment, row.enabled, now, now);
+    const changes = Number(info.changes);
+    if (changes > 0) return { changes, id: row.id };
+    const existing = this.db
+      .prepare(
+        `SELECT id FROM privacy_rule
+         WHERE context_id IS ? AND source_id IS ? AND scope = ? AND kind = ? AND entity_type = ? AND value_hash = ?`,
+      )
+      .get(row.contextId, row.sourceId, row.scope, row.kind, row.entityType, row.valueHash) as { id: string } | undefined;
+    return { changes, id: existing?.id ?? row.id };
+  }
+
   getRule(id: string): PrivacyRuleRow | undefined {
     const r = this.db.prepare('SELECT * FROM privacy_rule WHERE id = ?').get(id) as RuleDbRow | undefined;
     return r ? ruleToRow(r) : undefined;
@@ -676,6 +715,9 @@ export interface PrivacyModuleHandle {
   setKeychain(fn: PrivacyKeychain | null): void;
   /** M06 台账只读投影回接（redaction 后挂时由宿主装配回接；探针同型注入）。 */
   setRedactionLookup(fn: RedactionLookup | null): void;
+  /** M06 review:decision 规则沉淀回接（批1-04 #12；误报→kind=whitelist 幂等
+   * 落 privacy_rule，source/context/global 三作用域）。 */
+  appendReviewRule(input: ReviewRuleSinkInput): Promise<ReviewRuleSinkResult>;
 }
 
 /** 工厂：deps.vaultDir = 与 M06 共享的 anonymizer 侧 vault 目录（宿主装配层
@@ -1373,6 +1415,63 @@ export function createPrivacyVaultModule(deps: {
     setRedactionLookup(fn: RedactionLookup | null): void {
       redactionLookup = fn;
     },
+    async appendReviewRule(input: ReviewRuleSinkInput): Promise<ReviewRuleSinkResult> {
+      const scope = input?.scope;
+      if (scope !== 'source' && scope !== 'context' && scope !== 'global') {
+        throw new RuntimeApiError('validation_error', `回接作用域无效（需 source|context|global，得 ${String(scope)}）`, 400);
+      }
+      const entityType = String(input?.entityType ?? '');
+      if (!(PRIVACY_RULE_TYPES as readonly string[]).includes(entityType)) {
+        throw new RuntimeApiError('validation_error', '敏感类型无效', 400);
+      }
+      const value = typeof input?.value === 'string' ? input.value.trim() : '';
+      if (value.length < 2 || value.length > 200) {
+        throw new RuntimeApiError('validation_error', '规则值长度需为 2—200 个字符', 400);
+      }
+      // 误报沉淀 = 白名单豁免（kind 固定 whitelist）；高风险七类禁入白名单与
+      // #88 create / #92 import 同口径（fail-closed：该类候选请用 occurrence）
+      if ((PRIVACY_HIGH_RISK_TYPES as readonly string[]).includes(entityType)) {
+        throw new RuntimeApiError('validation_error', '该高风险类型不能加入白名单（该候选请用 occurrence 作用域）', 400);
+      }
+      let contextId: string | null = null;
+      let sourceId: string | null = null;
+      if (scope !== 'global') {
+        if (!input.sourceId) {
+          throw new RuntimeApiError('validation_error', 'source/context 作用域回接需任务来源（job 无源，不可定位作用域）', 400);
+        }
+        const view = requireRedactionLookup()(input.sourceId);
+        if (!view) {
+          throw new RuntimeApiError('validation_error', `脱敏来源不存在，无法定位回接作用域：${input.sourceId}`, 400);
+        }
+        if (scope === 'source') {
+          sourceId = view.id;
+        } else {
+          const ctxRef = contextIdFor(view);
+          contextId = ctxRef.id;
+          store.ensureContext({ id: ctxRef.id, kind: ctxRef.kind, caseId: view.caseId, name: ctxRef.name });
+        }
+      }
+      const id = randomUUID();
+      const valueHash = await cipher.digest(value, `privacy-rule:${scope}:${contextId ?? 'global'}:${entityType}`);
+      const valueCipher = (await cipher.encrypt(Buffer.from(value, 'utf8'), `privacy-rule:${id}`)).toString('base64');
+      const { changes, id: rowId } = store.insertReviewRule({
+        id,
+        contextId,
+        sourceId,
+        scope,
+        kind: 'whitelist',
+        entityType,
+        valueHash,
+        valueCipher,
+        note: (typeof input?.note === 'string' ? input.note : '').trim().slice(0, 200),
+        treatment: 'pseudonym',
+        enabled: 1,
+      });
+      const deduped = changes === 0;
+      if (!deduped) store.bumpRuleVersion(contextId);
+      audit('privacy.rule.review_sink', rowId, { scope, sourceId, entityType, valueHash, deduped });
+      return { id: rowId, deduped };
+    },
   };
 }
 
@@ -1384,7 +1483,7 @@ export function createPrivacyVaultModule(deps: {
 export function mountPrivacyVaultModule(
   router: Router,
   deps: { vaultDir: string; dbPath?: string; packageRoot?: string; pythonLauncher?: string; auditAppend?: PrivacyAuditAppend },
-): { host: ModuleHost; store: PrivacyVaultStore; setKeychain(fn: PrivacyKeychain | null): void; setRedactionLookup(fn: RedactionLookup | null): void } {
+): { host: ModuleHost; store: PrivacyVaultStore; setKeychain(fn: PrivacyKeychain | null): void; setRedactionLookup(fn: RedactionLookup | null): void; appendReviewRule(input: ReviewRuleSinkInput): Promise<ReviewRuleSinkResult> } {
   const services = new ServiceRegistry();
   const handle = createPrivacyVaultModule(deps);
   const host = new ModuleHost({ services, router });
@@ -1398,5 +1497,6 @@ export function mountPrivacyVaultModule(
     store: handle.store,
     setKeychain: handle.setKeychain,
     setRedactionLookup: handle.setRedactionLookup,
+    appendReviewRule: (input) => handle.appendReviewRule(input),
   };
 }

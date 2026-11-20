@@ -428,6 +428,10 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         : null,
     };
   });
+  // 批1-04（#12）：M06 review:decision 规则沉淀回接（scope=source|context|global
+  // → privacy_rule；setRedactionLookup 反向同款两段式注入，模块不 import 模块
+  // §5.4.2；词表换算经 contract/redaction-vocabulary，零新增路由）。
+  redactionMounted.setReviewRuleSink((input) => privacyMounted.appendReviewRule(input));
   mountMcpJcModule(router, { repoRoot: effectiveCtx.config.jcRoot, pythonLauncher });
 
   // C3 剩余·甲批（第三批 5 模块，2026-11-18；B4 后续 2026-11-19 cases +8）：

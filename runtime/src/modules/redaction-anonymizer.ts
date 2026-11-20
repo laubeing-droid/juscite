@@ -43,11 +43,14 @@
  *     像素烧录属页面域，随二进制本体批；
  *   - review:thumbnail 在 runtime 无 nativeImage 原语 → 文本评审介质缩略
  *     （首 160 字符 + 总字符数），具名非视觉缩略；
- *   - review:decision 的 ruleScope=source|context|global 需写 privacy_rule
- *     （M07 privacy_rule 域，双写红线）→ 具名 501 not_implemented；privacy_rule
- *     CRUD 面已随 B5 批4b（2026-11-19）在 privacy-vault 落位，redaction 决定面
- *     的跨模块回接未排批（模块不 import 模块 §5.4.2，具名不冒充）；
- *     ruleScope=occurrence（本任务排除）全功能；
+ *   - review:decision 的 ruleScope=source|context|global 经 setReviewRuleSink
+ *     两段式注入面回接 privacy_rule（M07 privacy_rule 域，双写红线；批1-04
+ *     #12 收口——宿主装配注入 juscite.privacy.vault appendReviewRule，模块不
+ *     import 模块 §5.4.2；sink 未接线 = 具名 503 fail-closed）。词表换算经
+ *     contract/redaction-vocabulary 双向映射（15 类 ↔ token 前缀；无对应 =
+ *     具名 400 不硬凑）；value = 候选假名 token 字面（原值不出 anonymizer 侧
+ *     红线不变）；误报沉淀 = kind=whitelist，高风险七类沿用 #88 同款禁入校验。
+ *     ruleScope=occurrence（不落 privacy_rule）全功能；
  *   - 密文域（value_cipher / prompt_cipher 的 host.keychain 数据密钥）已随
  *     B5 批4b 落位（privacy-vault：两段式 setKeychain 注入，缺省 fail-closed）。
  *
@@ -75,6 +78,7 @@ import {
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { RuntimeApiError } from '../contract/types.js';
+import { TOKEN_PREFIX_TO_RULE_TYPE } from '../contract/redaction-vocabulary.js';
 import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
 import type { Router } from '../server/router.js';
@@ -669,8 +673,7 @@ function splitPages(text: string): string[] {
 }
 
 function tokenType(token: string): string {
-  const prefix = token.startsWith('P-n') ? 'P' : (token.match(/^[A-Z]+/)?.[0] ?? 'X');
-  return TOKEN_PREFIX_TYPE[prefix] ?? 'other';
+  return TOKEN_PREFIX_TYPE[tokenPrefix(token)] ?? 'other';
 }
 
 /** 复核候选提取：脱敏产物中 distinct token 出现面（公开词表口径）。 */
@@ -793,6 +796,26 @@ export interface RedactionModuleHandle {
   /** 两段式软引用（clients.setCaseRefsLookup 同款）：documents-shelf 后挂时回接
    * 文书内容读取钩子（模块不 import 模块，§5.4.2）。 */
   setDocumentContent(fn: (documentId: string) => { title: string; content: string; caseId: string | null } | null): void;
+  /** M06 review:decision 规则沉淀回接（批1-04 #12）：privacy-vault 后挂时由
+   * 宿主装配注入写入器（结构化 typing 对齐 juscite.privacy.vault
+   * appendReviewRule；模块互不 import，§5.4.2）。缺省 null = decision 面
+   * scope≠occurrence 具名 503 fail-closed。 */
+  setReviewRuleSink(fn: ReviewRuleSink | null): void;
+}
+
+/** 规则沉淀写入器形状（宿主装配闭包对齐 privacy-vault appendReviewRule；
+ * value = 候选假名 token 字面——原值不出 anonymizer 侧红线不变）。 */
+export type ReviewRuleSink = (input: {
+  scope: 'source' | 'context' | 'global';
+  sourceId: string | null;
+  entityType: string;
+  value: string;
+  note: string;
+}) => Promise<{ id: string; deduped: boolean }>;
+
+/** token → 词表前缀（tokenType 同口径提取：P-n 归 P，其余取连续大写段）。 */
+function tokenPrefix(token: string): string {
+  return token.startsWith('P-n') ? 'P' : (token.match(/^[A-Z]+/)?.[0] ?? 'X');
 }
 
 /** 进程治理事件面（http-server 绑真实 bus；探针传记录器）。 */
@@ -830,6 +853,7 @@ export function createRedactionAnonymizerModule(deps: {
   for (const dir of [sourcesRoot, jobsRoot, derivativesRoot]) mkdirSync(dir, { recursive: true });
 
   let documentContent: ((documentId: string) => { title: string; content: string; caseId: string | null } | null) | null = null;
+  let reviewRuleSink: ReviewRuleSink | null = null;
   let engine = new AnonymizerEngine({
     packageRoot: deps.packageRoot,
     pythonLauncher: deps.pythonLauncher ?? 'py -3',
@@ -1716,11 +1740,12 @@ export function createRedactionAnonymizerModule(deps: {
         },
       });
       // #75 POST /jobs/:id/review/decision —— 误报决定（occurrence 全功能；
-      // 规则作用域写 privacy_rule 属 M07 域 → 具名 501，随批4b 接线）
+      // scope=source|context|global 经 reviewRuleSink 回接 privacy_rule，
+      // 批1-04 #12 收口：sink 未接线 = 具名 503，词表无对应 = 具名 400）
       ctx.routes.register({
         method: 'POST',
         path: '/v1/juscite.redaction.anonymizer/jobs/:id/review/decision',
-        handler: (_req, match, body) => {
+        handler: async (_req, match, body) => {
           const job = requireReviewable(match.params.id ?? '');
           if (job.phase === 'final_preview') {
             throw new RuntimeApiError('conflict', '任务当前不可编辑（处于最终预览阶段；先 return-to-review）', 409);
@@ -1745,12 +1770,33 @@ export function createRedactionAnonymizerModule(deps: {
           if (b.entityType !== undefined && b.entityType !== candidate.type) {
             throw new RuntimeApiError('validation_error', `复核类型无效（候选类型为 ${candidate.type}）`, 400);
           }
+          // 规则沉淀回接（批1-04 #12）：scope≠occurrence → privacy_rule。
+          // 词表换算取 candidate token 前缀（比粗类型更细：EMAIL/PHONE/ID 可分）；
+          // 值 = 假名 token 字面（可出域物；原值不出 anonymizer 侧红线不变）。
+          let sunk: { id: string; deduped: boolean } | null = null;
           if (ruleScope !== 'occurrence') {
-            throw new RuntimeApiError(
-              'not_implemented',
-              `privacy_rule 写入面（scope=${ruleScope}）属 M07 privacy_rule 域（双写红线）；规则面已随批4b 落位（juscite.privacy.vault rules），redaction 决定面跨模块回接未排批（具名不冒充）；当前仅支持 ruleScope=occurrence`,
-              501,
-            );
+            if (!reviewRuleSink) {
+              throw new RuntimeApiError(
+                'capability_unavailable',
+                'privacy rule sink not wired (host assembly missing); scope=source|context|global 的规则沉淀回接需宿主装配注入 juscite.privacy.vault appendReviewRule（fail-closed，不静默丢弃）',
+                503,
+              );
+            }
+            const entityType = TOKEN_PREFIX_TO_RULE_TYPE[tokenPrefix(candidate.id) as keyof typeof TOKEN_PREFIX_TO_RULE_TYPE] ?? null;
+            if (!entityType) {
+              throw new RuntimeApiError(
+                'validation_error',
+                `候选词表（${tokenPrefix(candidate.id)}）在 M07 privacy_rule 15 类无对应（具名不硬凑，contract/redaction-vocabulary）；该候选仅可用 ruleScope=occurrence`,
+                400,
+              );
+            }
+            sunk = await reviewRuleSink({
+              scope: ruleScope as 'source' | 'context' | 'global',
+              sourceId: job.sourceId,
+              entityType,
+              value: candidate.id,
+              note: `M06 review:decision 沉淀（批1-04；job=${job.id} candidate=${candidate.id} reason=${b.reason}；值=假名 token，原值不出 anonymizer 侧）`,
+            });
           }
           const page = Math.floor(candidate.firstLine / REDACTION_PAGE_LINES) + 1;
           store.addReviewAction({
@@ -1759,12 +1805,13 @@ export function createRedactionAnonymizerModule(deps: {
             action: 'delete_false_positive',
             entityType: candidate.type,
             reasonCode: typeof b.reason === 'string' ? b.reason : null,
-            payload: { candidateId: candidate.id, ruleScope },
+            payload: { candidateId: candidate.id, ruleScope, ...(sunk ? { privacyRuleId: sunk.id, deduped: sunk.deduped } : {}) },
           });
           audit('redaction.review.false_positive', job.sourceId ?? undefined, {
             jobId: job.id, candidateId: candidate.id, page, entityType: candidate.type, reason: b.reason, ruleScope,
+            ...(sunk ? { privacyRuleId: sunk.id, deduped: sunk.deduped } : {}),
           }, job.threadId ?? undefined);
-          return { ok: true };
+          return sunk ? { ok: true, privacyRuleId: sunk.id, deduped: sunk.deduped } : { ok: true };
         },
       });
       // #78 POST /derivatives/:id/export —— 派生导出（显式绝对路径 + 逐字节
@@ -1812,6 +1859,9 @@ export function createRedactionAnonymizerModule(deps: {
     setDocumentContent(fn) {
       documentContent = fn;
     },
+    setReviewRuleSink(fn) {
+      reviewRuleSink = fn;
+    },
   };
 }
 
@@ -1832,7 +1882,7 @@ export function mountRedactionAnonymizerModule(
     auditAppend?: RedactionAuditAppend;
     emitPipelineStage?: RedactionStageEmitter;
   },
-): { host: ModuleHost; store: RedactionJobStore; setDocumentContent: RedactionModuleHandle['setDocumentContent'] } {
+): { host: ModuleHost; store: RedactionJobStore; setDocumentContent: RedactionModuleHandle['setDocumentContent']; setReviewRuleSink: RedactionModuleHandle['setReviewRuleSink'] } {
   const services = new ServiceRegistry();
   const handle = createRedactionAnonymizerModule(deps);
   const host = new ModuleHost({ services, router });
@@ -1841,5 +1891,5 @@ export function mountRedactionAnonymizerModule(
   if (report.failed.length > 0) {
     throw new ModuleHostError('module_bad_decl', `redaction anonymizer module failed to start: ${report.failed.map((f) => f.error).join('; ')}`);
   }
-  return { host, store: handle.store, setDocumentContent: handle.setDocumentContent };
+  return { host, store: handle.store, setDocumentContent: handle.setDocumentContent, setReviewRuleSink: handle.setReviewRuleSink };
 }
