@@ -533,10 +533,24 @@ check('core/append-tail',
 // ---------------------------------------------------------------------------
 console.log('== 5) capabilities baseline (stub spawn) ==');
 {
-  const rt = spawnRt({ port: 18996 });
+  // 2026-11-20 编排层门禁第 1 轮 caps/ready 失败归因（25 checks = 28-3，caps/ready
+  // 失败即跳过 caps/keys+deep+skills-shape 三查——全探针唯一条件块 :539）：固定
+  // 端口 18996 与 probe-b5-c2-knowledge 的 c2-face（:477 listenWithRetry 18996）
+  // 并发/僵尸态碰撞 → serve-entry EADDRINUSE 硬退（serve-entry.ts :636 口径
+  // 「busy port must fail loudly」）→ stub 瞬时死。根治 = --port 0（OS 临时
+  // 端口，EADDRINUSE 物理不可能），readyLine 回带实际绑定端口（serve-entry
+  // address().port），rt.base 就绪后重指；就绪窗口 15s→30s（门禁五件套并发
+  // 跑时冷启动负载余量）。
+  const rt = spawnRt({ port: 0 });
   try {
-    const ready = await waitReady(rt, 15000);
-    if (check('caps/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
+    const ready = await waitReady(rt, 30000);
+    if (ready) {
+      try {
+        const bound = JSON.parse(ready);
+        if (Number.isFinite(bound?.port) && bound.port > 0) rt.base = `http://127.0.0.1:${bound.port}`;
+      } catch { /* readyLine 非 JSON 时保持请求端口 base（caps/ready 仍按就绪行判定） */ }
+    }
+    if (check('caps/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), ready ? rt.base : `dead=${rt.dead} stderr=${rt.stderr.slice(-200)}`)) {
       const info = await req(rt, '/v1/runtime/info');
       const caps = info.json?.capabilities ?? {};
       const keys = Object.keys(caps).sort();
