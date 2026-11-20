@@ -130,13 +130,13 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 104（core 99 + C2 2 + audit 3）', lines.length === 104, `len=${lines.length}`);
+  check('mount/count', '路由表 == 105（core 99 + C2 2 + audit 3 + 批5-02 export 1）', lines.length === 105, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
-  check('mount/tail-pos', 'audit 3 条逐位追加在 C2 之后：[101]=POST entries、[102]=GET entries、[103]=GET verify',
-    lines[101] === 'POST /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/entries' && lines[103] === 'GET /v1/juscite.audit.ledger/verify',
-    JSON.stringify(lines.slice(101, 104)));
+  check('mount/tail-pos', 'audit 4 条逐位追加在 C2 之后：[101]=POST entries、[102]=GET entries、[103]=GET verify、[104]=批5-02 GET export',
+    lines[101] === 'POST /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/entries' && lines[103] === 'GET /v1/juscite.audit.ledger/verify' && lines[104] === 'GET /v1/juscite.audit.ledger/export',
+    JSON.stringify(lines.slice(101, 105)));
   check('mount/prefix', 'audit 路由均带 /v1/juscite.audit.ledger/ 前缀（宿主 module_route_prefix 校验面）',
-    lines.slice(101, 104).every((l) => l.includes('/v1/juscite.audit.ledger/')), JSON.stringify(lines.slice(101, 104)));
+    lines.slice(101, 105).every((l) => l.includes('/v1/juscite.audit.ledger/')), JSON.stringify(lines.slice(101, 105)));
   check('mount/capability', 'capability 簿记 1 条（juscite.audit.ledger.chain，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(AUDIT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.audit.ledger.chain', title: 'Audit chain (hash-linked ledger)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(AUDIT_MODULE_NAME)));

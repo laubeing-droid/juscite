@@ -40,7 +40,11 @@
  *   只写自己的「## 待办」节，不越界写其他节）。回调缺位 = 不同步（fail-
  *   silent 照原版 console.warn 收敛——同步是附属面，不阻断主操作）。
  *   审计：task.add/update/due/remove/toggle 五类 kind 照原版 action 名，经
- *   宿主装配注入 auditAppend 落 M19 哈希链（缺省 = 不落链，装配段保证注入）。
+ *   宿主装配注入 auditAppend 落 M19 哈希链。批5-02（issue #9）W1 fail-fast
+ *   收敛：原「缺省 = 不落链，装配段保证注入」的缺位静默废止——auditAppend
+ *   未注入 = 503 capability_unavailable 具名拒写；落链异常原样上抛 = 该写请
+ *   求 500 具名失败（audit-ledger.ts 头注跨库诚实边界：缺失面经 /verify+
+ *   /export 对账，不冒充同库原子）。
  *   **具名不搬**：publishTasksChanged 的 BrowserWindow 广播——runtime 无窗
  *   域、零新增 SSE kind 铁律、todos_* kind 属 thread 域不冒充 → 不搬，UI 面
  *   经 HTTP 轮询语义。
@@ -311,11 +315,16 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
   };
 
   const audit = (kind: string, subject: string, payload?: unknown): void => {
-    try {
-      deps.auditAppend?.({ kind, subject, payload });
-    } catch {
-      // 审计缺位不阻断主操作（cases 模块同款收敛）
+    // 批5-02（issue #9）W1 fail-fast 收敛：审计落链失败绝不静默吞（原「审计
+    // 缺位不阻断主操作」收敛差异废止——harness audit_requires_business_
+    // transaction 同事务纪律映射；缺位注入 = 503 具名拒写，落链异常原样上抛
+    // = 该写请求 500）。跨库诚实边界见 audit-ledger.ts 头注：audit db 与本模
+    // 块 db 分库无跨连接事务，业务写已提交后审计失败会以具名错误暴露，缺失面
+    // 经 audit /verify + /export 全链对账，不冒充原子。
+    if (!deps.auditAppend) {
+      throw new RuntimeApiError('capability_unavailable', 'audit append is not wired (assembly must inject auditAppend)', 503);
     }
+    deps.auditAppend({ kind, subject, payload });
   };
 
   const module: RuntimeModule = {

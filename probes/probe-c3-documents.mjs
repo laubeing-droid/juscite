@@ -138,7 +138,7 @@ const EXPECTED_TAIL = [
 ].map((s) => `${s.startsWith('GET') || s.startsWith('POST') || s.startsWith('PATCH') || s.startsWith('DELETE') ? '' : ''}${s}`);
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 121（core 99 + C2 2 + documents 20）', lines.length === 121, `len=${lines.length}`);
+  check('mount/count', '路由表 == 122（core 99 + C2 2 + documents 20 + 批5-02 delivery-check 1）', lines.length === 122, `len=${lines.length}`);
   check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99))}`);
   const expectedFull = [
     `POST ${P}/documents`, `GET ${P}/documents`, `GET ${P}/documents/search`, `GET ${P}/documents/trash`, `GET ${P}/documents/:id`,

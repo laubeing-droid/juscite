@@ -153,17 +153,17 @@ const CP = '/v1/juscite.cases.registry';
 console.log('== 2) mount shape ==');
 const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
-check('mount/count', '路由表 == 138（core 99 + C2 2 + audit 3 + cases 28 + tasks 6）', lines.length === 138, `len=${lines.length}`);
+check('mount/count', '路由表 == 141（core 99 + C2 2 + audit 4【含批5-02 export】+ cases 30【含批5-02 manifest 2】+ tasks 6）', lines.length === 141, `len=${lines.length}`);
 check('mount/first99-sha', '前 99 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 99)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 99)).slice(0, 12)}…`);
-check('mount/tasks-tail', 'tasks 段位 [132..137]：3 既有 + 3 新增 I-1 模块段尾（PATCH :id、POST :id/due、DELETE :id）',
-  lines[104] === 'POST /v1/juscite.cases.registry/cases'
-    && lines[132] === 'POST /v1/juscite.tasks.board/tasks'
-    && lines[133] === 'GET /v1/juscite.tasks.board/tasks'
-    && lines[134] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
-    && lines[135] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
-    && lines[136] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
-    && lines[137] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
-  JSON.stringify(lines.slice(132, 138)));
+check('mount/tasks-tail', 'tasks 段位 [135..140]：audit+1（批5-02 export）、cases+2（批5-02 manifest）后移；3 既有 + 3 新增 I-1 模块段尾（PATCH :id、POST :id/due、DELETE :id）',
+  lines[105] === 'POST /v1/juscite.cases.registry/cases'
+    && lines[135] === 'POST /v1/juscite.tasks.board/tasks'
+    && lines[136] === 'GET /v1/juscite.tasks.board/tasks'
+    && lines[137] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
+    && lines[138] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
+    && lines[139] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
+    && lines[140] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
+  JSON.stringify(lines.slice(135, 141)));
 
 // ---------------------------------------------------------------------------
 // 3) caseList：缺案 400 + 建案 + 排序

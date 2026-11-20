@@ -549,6 +549,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   const documentsMounted = mountDocumentsShelfModule(router, {
     dbPath: c3ModuleDb(DOCUMENTS_MODULE_NAME),
     mirrorRoot: join(effectiveCtx.config.dataDir, 'modules', DOCUMENTS_MODULE_NAME, 'documents'),
+    // 批5-02（issue #9）W7：docx 深检通道（python-subprocess 通道；launcher
+    // 同 M06/M07/M14 装配源）。深检脚本/CAS 根/交付根由模块缺省推导（模块域内）。
+    pythonLauncher,
   });
   documentsMounted.setAuditAppend((input) => auditMounted.store.append(input));
   // B5 批4 两段式回接：redaction #67 document:start 的文书内容读取钩子
