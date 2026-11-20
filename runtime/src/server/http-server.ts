@@ -44,6 +44,8 @@ import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
 import { WEIXIN_MODULE_NAME, mountWeixinLinkModule } from '../modules/weixin-link.js';
 import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
 import { MCP_CENTER_MODULE_NAME, mountMcpCenterModule } from '../modules/mcp-center.js';
+import { mountDeadlineLawModule } from '../modules/deadline-law.js';
+import { mountLegalCalcModule } from '../modules/legal-calc.js';
 import { defaultPythonLauncher } from './python-subprocess.js';
 import { toolUpdateFace, type ToolStreamUpdate } from './tool-stream.js';
 import type { UserInputGate } from './user-input-gate.js';
@@ -597,6 +599,18 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     privacyMounted.setKeychain(effectiveCtx.hostKeychain);
     mcpCenterMounted.setKeychain(effectiveCtx.hostKeychain);
   }
+
+  // 批5-01（issue #8，2026-11-21）：zcode 三件吸收的两个新模块——期限规则引擎
+  // （M09 具名缺口补位：14 JC 槽位+S 前缀补位预设，RULE_MAPPED 才算、冻结态具名
+  // 拒算；起算事件字段化 schema=第二层引擎输入，枚举以 zcode 槽位体系为准）与
+  // 费用利息计算器族（主仓零等价物：BigInt 整数分+481 号令族规则源具名）。6 条
+  // 模块路由追加在 mcp.center 模块段尾之后（I-1 新模块段；probe-host-route-table
+  // B5A_APPEND_TAIL 逐位钉住）。三层过渡架构：M09 日历（schedule.board generic
+  // 面原样）→ 本批 zcode 规则引擎 → JC 未来切换（回执 jc-deadline-preset-binding/1
+  // 同形即插拔位，换后端不换数据）。法条效力判定不在此（law-library 模块段尾
+  // 效力 face 2 条，批5-01 注记见 law-library.ts 头注）。
+  mountDeadlineLawModule(router);
+  mountLegalCalcModule(router);
 
   // 批4-01（issue #4 项 1，L2 壳 slots）：DSH 插件 client 半端出线——GET
   // /v1/dsh/client-bundles（I-1 追加在真表尾：core 99 + 模块装配段全部之后；
