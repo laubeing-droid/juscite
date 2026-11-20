@@ -54,6 +54,11 @@
  *   codex_auth_status / _login / _logout  (K3 Codex 账号模式; ROADMAP B7, the
  *          original shell IPC codex:auth-* trio over the runtime
  *          /v1/runtime/auth/* face; status auto, login/logout on-request)
+ *   first-party 24 (批3-01; issue #3①/#3④): the original firstPartyServer.js
+ *          六 server 24 工具的 EXACT 名（search_laws 族/list_cases 族/…）——
+ *          定义与执行器在 tools/firstparty-tools.ts，执行面 = runtime 各模块
+ *          HTTP face；具名放行与 policy 劈分在 server/tool-allowlist.ts
+ *          FIRST_PARTY_FAMILY_TOOL_NAMES + AUTO_POLICY_TOOL_NAMES。
  *
  * Effects are all visible through the A4 endpoints: goal/todo calls hit
  * GET/POST/DELETE /v1/threads/{id}/goal|todos (events goal_updated /
@@ -93,6 +98,7 @@ import { documentSkillExecute } from './document-skill.js';
 import { requestDocumentPreferences } from './document-preferences.js';
 import { resolveLegalDocumentTemplateTool } from './legal-templates.js';
 import { officeFallbackEligible, requestOfficeFallback } from './office-fallback-client.js';
+import { FIRST_PARTY_TOOL_DEFS } from './firstparty-tools.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';
 import { dataComplianceTool } from './data-compliance-tool.js';
 import { factVerificationFinalize } from './fact-verification.js';
@@ -1429,7 +1435,7 @@ async function codexAuthLogout(): Promise<Record<string, unknown> | ToolResultIs
 // MCP stdio protocol (JSON-RPC 2.0, newline-delimited)
 // ---------------------------------------------------------------------------
 
-interface ToolDef {
+export interface ToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -1444,6 +1450,11 @@ interface ToolDef {
 
 const string = (description: string) => ({ type: 'string', description });
 const TOOLS: ToolDef[] = [
+  // 批3-01 一方 24 工具（issue #3① EXACT-NAME 注册面 + #3④ 法规/研究域 8 项
+  // 执行面；原版 firstPartyServer.js 六 server 24 工具的架构翻译——执行器经
+  // runtime HTTP 面调各模块，定义与政策面见 tools/firstparty-tools.ts 头注 +
+  // server/tool-allowlist.ts FIRST_PARTY 家族劈分）。
+  ...FIRST_PARTY_TOOL_DEFS,
   {
     name: 'get_goal',
     description: 'Get the current goal for this thread, including status, budgets, usage, and remaining token budget.',

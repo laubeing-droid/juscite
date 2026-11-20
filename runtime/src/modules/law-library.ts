@@ -61,6 +61,7 @@
  * 广播语义（laws:changed 类）runtime 无窗域、零新增 SSE kind 铁律 → 不搬，
  * UI 面经 HTTP 轮询语义（头注具名）。
  */
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   existsSync,
@@ -819,6 +820,332 @@ function validateBundleDatabase(filePath: string, expectedVersion?: string, expe
 type FetchError = Error & { retryable?: boolean; status?: number };
 
 // ---------------------------------------------------------------------------
+// 批3-01 · #3④ 法规/研究域 8 工具执行面（EXACT-NAME 工具族的 runtime 侧载体）
+// search_laws 族接既有镜像检索面（#95）；条文全文/沿革/研究记录三面为本批
+// 新建（I-1 模块段尾追加）。工具执行器在 tools/firstparty-tools.ts（juscite-gui
+// MCP server 进程），经本模块 HTTP 面调用——检索真源仍是 lccc 镜像，零第二份
+// 数据。
+// ---------------------------------------------------------------------------
+
+/** contents CSV 单行投影（DE_01001=WJBS / DE_02001=条号 / DE_02002=正文，
+ * 列义与 searchMirrorArticles 同源）。 */
+export interface LawArticleRow {
+  wjbs: string;
+  contentCode: string;
+  text: string;
+}
+
+/** documents CSV :id 解析：WJBS（首列主键）与标题 BT 精确等值双匹配（一次流式
+ * 扫描内同时比较，先 WJBS 命中先停；两值都未命中 = undefined，不猜）。 */
+export function findDocumentByKey(root: string, key: string): Promise<Record<string, string> | undefined> {
+  return new Promise((resolve, reject) => {
+    const rl = createInterface({ input: createReadStream(join(root, DOCS_CSV), { encoding: 'utf8' }), crlfDelay: Infinity });
+    const asm = new CsvLineAssembler();
+    let header: string[] | null = null;
+    let first = true;
+    let done = false;
+    let found: Record<string, string> | undefined;
+    rl.on('line', (line) => {
+      if (done) return;
+      const { logical } = asm.push(first ? line.replace(/^\uFEFF/, '') : line);
+      if (logical === null) return;
+      if (first) {
+        first = false;
+        header = parseCsvLine(logical);
+        return;
+      }
+      if (!logical.includes(key)) return; // 粗筛：子串都不含必不精确等值
+      const cells = parseCsvLine(logical);
+      const wjbs = (cells[0] ?? '').trim();
+      const btCol = header!.indexOf('BT');
+      const bt = btCol >= 0 ? (cells[btCol] ?? '').trim() : '';
+      if (wjbs === key || (bt !== '' && bt === key)) {
+        const row: Record<string, string> = {};
+        for (let i = 0; i < header!.length; i++) row[header![i]!] = cells[i] ?? '';
+        found = row;
+        done = true;
+        rl.close();
+        rl.emit('close');
+      }
+    });
+    rl.on('close', () => {
+      if (!done) done = true;
+      resolve(found);
+    });
+    rl.on('error', reject);
+  });
+}
+
+/** 条文全文读取：contents CSV 流式按 WJBS 过滤（可选条号集合二次过滤）。
+ * codes 在场时单遍全扫以给出 missing（找不到即缺，如实报告不编造——engine
+ * laws 包 corpus_articles 同款纪律）；缺省时按行序限量出面。 */
+export function readMirrorArticles(
+  root: string,
+  wjbs: string,
+  options: { codes?: readonly string[]; limit?: number } = {},
+): Promise<{ articles: LawArticleRow[]; missing: string[]; total: number; capped: boolean }> {
+  const codes = (options.codes ?? []).filter((c) => c.trim());
+  const codeSet = new Set(codes);
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? 10), 1), 50);
+  return new Promise((resolve, reject) => {
+    const rows: LawArticleRow[] = [];
+    const found = new Set<string>();
+    let total = 0;
+    scanCsvRows(root, CONTENTS_CSV, (header, cells) => {
+      const wjbsCol = header.indexOf('DE_01001');
+      const codeCol = header.indexOf('DE_02001');
+      const textCol = header.indexOf('DE_02002');
+      if (wjbsCol < 0 || textCol < 0) return false; // 表头无主键列 = 镜像形态缺失，空面
+      if ((cells[wjbsCol] ?? '').trim() !== wjbs) return;
+      const contentCode = codeCol >= 0 ? (cells[codeCol] ?? '').trim() : '';
+      const text = (cells[textCol] ?? '').trim();
+      if (!text) return;
+      if (codeSet.size > 0 && !codeSet.has(contentCode)) return;
+      total += 1;
+      found.add(contentCode);
+      if (rows.length < limit) rows.push({ wjbs, contentCode, text });
+      // 继续扫描（visit 返回 false 才停）：total/missing 必须全量口径，批量
+      // 条号要逐行对齐 codeSet——提前停会漏报 found/total（首跑实证）。
+    })
+      .then(() => {
+        resolve({
+          articles: rows,
+          missing: codes.filter((c) => !found.has(c)),
+          total,
+          capped: total > rows.length,
+        });
+      })
+      .catch(reject);
+  });
+}
+
+/** relations CSV 沿革读取：lccc legal_relations.csv 现形态=表头 DE_03001..DE_03004
+ * 零数据行（2026-11-20 本机实测）；GB/T 数据元语义不猜测（facets 同款纪律），
+ * 匹配口径=行内任意单元格含 WJBS 子串（确定性、零语义赋值），≤50 行限量。 */
+export function readMirrorRelations(
+  root: string,
+  wjbs: string,
+): Promise<{ header: string[]; relations: Record<string, string>[]; capped: boolean }> {
+  const RELATIONS_CAP = 50;
+  return new Promise((resolve, reject) => {
+    const rows: Record<string, string>[] = [];
+    let header: string[] = [];
+    let capped = false;
+    scanCsvRows(root, 'legal_relations.csv', (h, cells) => {
+      header = h;
+      if (capped) return;
+      if (!cells.some((c) => c.includes(wjbs))) return;
+      if (rows.length >= RELATIONS_CAP) {
+        capped = true;
+        return;
+      }
+      const row: Record<string, string> = {};
+      for (let i = 0; i < h.length; i++) row[h[i]!] = cells[i] ?? '';
+      rows.push(row);
+    })
+      .then(() => resolve({ header, relations: rows, capped }))
+      .catch(reject);
+  });
+}
+
+// ---- 研究记录存储（文件式 JSON，<dataDir>/modules/juscite.law.library/research-records/）----
+
+/** 研究记录（juscite-statute-research 工作流载体：事实/争点/计划/发现/候选池/
+ * 已存正文/待核问题/下一步；原始问题 question 建后不可改写）。 */
+export interface ResearchRecord {
+  id: string;
+  title: string | null;
+  question: string | null;
+  createdAt: string;
+  updatedAt: string;
+  facts: { known: string[]; unknown: string[] };
+  issues: string[];
+  plan: string[];
+  notes: { at: string; text: string }[];
+  candidates: { lawId: string; title?: string; articleNo?: string; query?: string; status: 'unread' | 'read' | 'inapplicable'; savedAt: string }[];
+  passages: Record<string, { title?: string; articles: { code: string; text: string }[]; savedAt: string }>;
+  questions: string[];
+  nextSteps: string[];
+}
+
+const RECORD_ID_RE = /^rr_[A-Za-z0-9-]{6,64}$/;
+
+/** 研究记录读写存储（每记录一个 JSON 文件；写 = 原子 tmp+rename）。 */
+export class ResearchRecordStore {
+  private readonly dir: string;
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  private pathOf(id: string): string {
+    if (!RECORD_ID_RE.test(id)) throw new RuntimeApiError('validation_error', `research record id must match ${RECORD_ID_RE.source}`, 400);
+    return join(this.dir, `${id}.json`);
+  }
+
+  create(input: { title?: unknown; question?: unknown } = {}): ResearchRecord {
+    const now = new Date().toISOString();
+    const record: ResearchRecord = {
+      id: `rr_${randomUUID()}`,
+      title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : null,
+      question: typeof input.question === 'string' && input.question.trim() ? input.question.trim() : null,
+      createdAt: now,
+      updatedAt: now,
+      facts: { known: [], unknown: [] },
+      issues: [],
+      plan: [],
+      notes: [],
+      candidates: [],
+      passages: {},
+      questions: [],
+      nextSteps: [],
+    };
+    this.write(record);
+    return record;
+  }
+
+  get(id: string): ResearchRecord {
+    const raw = readFileSync(this.pathOf(id), 'utf8');
+    try {
+      return JSON.parse(raw) as ResearchRecord;
+    } catch {
+      throw new RuntimeApiError('internal_error', `research record file is not valid JSON: ${id}`, 500);
+    }
+  }
+
+  patch(id: string, patch: Record<string, unknown>): ResearchRecord {
+    const record = this.get(id);
+    if (patch.question !== undefined && patch.question !== record.question) {
+      throw new RuntimeApiError('validation_error', 'research record question is immutable (原始问题不可改写)', 400);
+    }
+    if (patch.id !== undefined && patch.id !== id) {
+      throw new RuntimeApiError('validation_error', 'research record id is immutable', 400);
+    }
+    const next: ResearchRecord = { ...record };
+    const writable = next as unknown as Record<string, unknown>;
+    for (const key of ['title', 'facts', 'issues', 'plan', 'notes', 'candidates', 'passages', 'questions', 'nextSteps'] as const) {
+      if (patch[key] !== undefined) writable[key] = patch[key];
+    }
+    next.updatedAt = new Date().toISOString();
+    this.write(next);
+    return next;
+  }
+
+  /** 已存正文分页读（juscite-statute-research 口径：law_ids 过滤 + max_chars
+   * 预算 + offset 续页；nextOffset 非空 = 非全文）。 */
+  readArticles(id: string, options: { lawIds?: readonly string[]; maxChars?: number; offset?: number } = {}): {
+    lawIds: string[];
+    content: string;
+    nextOffset: number | null;
+    totalChars: number;
+  } {
+    const record = this.get(id);
+    const wanted = (options.lawIds ?? []).filter((s) => s.trim());
+    const keys = Object.keys(record.passages).filter((k) => wanted.length === 0 || wanted.includes(k));
+    const maxChars = Math.min(Math.max(Math.floor(options.maxChars ?? 40_000), 200), 200_000);
+    const offset = Math.max(Math.floor(options.offset ?? 0), 0);
+    const chunks: string[] = [];
+    for (const key of keys) {
+      const passage = record.passages[key]!;
+      chunks.push(`《${passage.title ?? key}》[${key}]`);
+      for (const article of passage.articles) chunks.push(`${article.code || '（无条号）'}\n${article.text}`);
+    }
+    const full = chunks.join('\n\n');
+    const content = full.slice(offset, offset + maxChars);
+    const nextOffset = offset + maxChars < full.length ? offset + maxChars : null;
+    return { lawIds: keys, content, nextOffset, totalChars: full.length };
+  }
+
+  /** 结果池内二次检索重排（juscite-statute-research 红线：只在已保存的结果池
+   * 内，不回全库）。确定性评分 = 查询词在标题(×2)/已存正文(×1)/候选 query
+   * (×1) 的命中计数，稳定同分保持池序。 */
+  refine(id: string, queries: readonly string[], topK = 10): {
+    queries: string[];
+    poolSize: number;
+    ranked: { lawId: string; title?: string; score: number; hits: string[]; status: string }[];
+  } {
+    const record = this.get(id);
+    const terms: string[] = [];
+    for (const query of queries.slice(0, 5)) {
+      for (const term of splitSearchTerms(String(query))) {
+        if (!terms.includes(term)) terms.push(term);
+      }
+    }
+    if (terms.length === 0) {
+      throw new RuntimeApiError('validation_error', 'refine needs at least one usable query term', 400);
+    }
+    const pool = new Map<string, { title?: string; query?: string; status: string }>();
+    for (const c of record.candidates) {
+      pool.set(c.lawId, { title: c.title, query: c.query, status: c.status });
+    }
+    for (const [lawId, passage] of Object.entries(record.passages)) {
+      if (!pool.has(lawId)) pool.set(lawId, { title: passage.title, status: 'read' });
+    }
+    const lowerText = (lawId: string): string => {
+      const p = record.passages[lawId];
+      return p ? p.articles.map((a) => a.text).join('\n').toLowerCase() : '';
+    };
+    const ranked = [...pool.entries()].map(([lawId, entry], ord) => {
+      const hits: string[] = [];
+      let score = 0;
+      const title = entry.title ?? '';
+      const text = lowerText(lawId);
+      const query = entry.query ?? '';
+      for (const term of terms) {
+        const lt = term.toLowerCase();
+        if (title.toLowerCase().includes(lt)) {
+          score += 2;
+          if (!hits.includes(term)) hits.push(term);
+        }
+        if (text.includes(lt)) {
+          score += 1;
+          if (!hits.includes(term)) hits.push(term);
+        }
+        if (query.toLowerCase().includes(lt)) {
+          score += 1;
+          if (!hits.includes(term)) hits.push(term);
+        }
+      }
+      return { lawId, title, score, hits, status: entry.status, ord };
+    });
+    const k = Math.min(Math.max(Math.floor(topK), 1), 20);
+    return {
+      queries: terms,
+      poolSize: pool.size,
+      ranked: ranked
+        .sort((a, b) => b.score - a.score || a.ord - b.ord)
+        .slice(0, k)
+        .map(({ lawId, title, score, hits, status }) => ({ lawId, title, score, hits, status })),
+    };
+  }
+
+  /** 把条文原文存进记录（工具原文由程序自动保存的落点；get_law_article(s)
+   * 带 recordId 调用时由执行器回写）。 */
+  savePassages(id: string, lawId: string, title: string | undefined, articles: readonly { contentCode: string; text: string }[]): void {
+    const record = this.get(id);
+    record.passages = {
+      ...record.passages,
+      [lawId]: {
+        ...(title ? { title } : {}),
+        articles: articles.map((a) => ({ code: a.contentCode, text: a.text })),
+        savedAt: new Date().toISOString(),
+      },
+    };
+    const autoNote = { at: new Date().toISOString(), text: `saved ${articles.length} article(s) of 《${title ?? lawId}》[${lawId}]` };
+    record.notes = [...record.notes, autoNote];
+    record.updatedAt = autoNote.at;
+    this.write(record);
+  }
+
+  private write(record: ResearchRecord): void {
+    mkdirSync(this.dir, { recursive: true });
+    const tmp = join(this.dir, `.${record.id}.${process.pid}.tmp`);
+    writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8');
+    renameSync(tmp, this.pathOf(record.id));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 模块四件套（Cordis 形状：name / Config / inject / apply）
 // ---------------------------------------------------------------------------
 
@@ -1170,6 +1497,9 @@ export function createLawLibraryModule(deps: {
         }
         verifyKeyHex = config.manifestVerifyKeyHex;
       }
+      // 批3-01：研究记录存储（模块自有数据目录 <modules>/juscite.law.library/
+      // research-records/；不依赖镜像——研究记录是工作流载体，镜像检索面独立）
+      const researchRecords = new ResearchRecordStore(join(dirname(deps.dbPath), LAW_MODULE_NAME, 'research-records'));
       ctx.capabilities.register({
         id: 'juscite.law.library.mirror',
         title: 'Law library (lccc mirror)',
@@ -1201,7 +1531,9 @@ export function createLawLibraryModule(deps: {
           return { header, documents: rows, count: rows.length };
         },
       });
-      // GET /documents/:id —— 按 WJBS（GB/T 编码主键）流式定位单行
+      // GET /documents/:id —— 按 WJBS（GB/T 编码主键）流式定位单行；批3-01
+      // 起接受法规全名精确等值（get_law 工具面的标题定位口径；findDocumentByKey
+      // 单次扫描内 WJBS 首列与 BT 双匹配，WJBS 命中优先即停，原 WJBS 行为零变化）
       ctx.routes.register({
         method: 'GET',
         path: '/v1/juscite.law.library/documents/:id',
@@ -1209,7 +1541,7 @@ export function createLawLibraryModule(deps: {
           const root = requireMirror();
           const id = match.params.id ?? '';
           if (!id.trim()) throw new RuntimeApiError('validation_error', 'document id must be non-empty', 400);
-          const doc = await findDocumentById(root, DOCS_CSV, id);
+          const doc = await findDocumentByKey(root, id);
           if (!doc) throw new RuntimeApiError('not_found', `document not found in lccc mirror: ${id}`, 404);
           return doc;
         },
@@ -1288,6 +1620,146 @@ export function createLawLibraryModule(deps: {
         method: 'POST',
         path: '/v1/juscite.law.library/update/install',
         handler: async () => installUpdate(),
+      });
+
+      // ---- 批3-01 · #3④ 法规/研究域执行面 6 条（I-1 追加在本模块段尾；
+      //      probe-host-route-table B3_LAW_TOOLS_APPEND_TAIL 逐位钉住） ----
+      // GET /documents/:id/articles —— 条文全文（:id = WJBS 或标题精确等值，
+      // findDocumentByKey 一次扫描双匹配；codes 逗号分隔 ≤50；limit 1..50 缺省 10）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/documents/:id/articles',
+        handler: async (_req, match) => {
+          const root = requireMirror();
+          const key = decodeURIComponent(match.params.id ?? '');
+          if (!key.trim()) throw new RuntimeApiError('validation_error', 'document key must be non-empty', 400);
+          const doc = await findDocumentByKey(root, key);
+          if (!doc) throw new RuntimeApiError('not_found', `law not found in lccc mirror (WJBS/title exact match): ${key.slice(-60)}`, 404);
+          const wjbs = (doc.WJBS ?? '').trim();
+          const codesRaw = match.query.get('codes') ?? '';
+          const codes = codesRaw.split(/[,，、]/).map((c) => c.trim()).filter(Boolean);
+          if (codes.length > 50) throw new RuntimeApiError('validation_error', 'at most 50 article codes per call', 400);
+          const limitRaw = Number(match.query.get('limit') ?? 10);
+          const result = await readMirrorArticles(root, wjbs, {
+            ...(codes.length > 0 ? { codes } : {}),
+            ...(Number.isFinite(limitRaw) ? { limit: limitRaw } : {}),
+          });
+          if (codes.length === 0 && result.articles.length === 0) {
+            throw new RuntimeApiError('not_found', `no contents rows for law: ${wjbs}`, 404);
+          }
+          return {
+            WJBS: wjbs,
+            BT: doc.BT ?? null,
+            articles: result.articles,
+            ...(codes.length > 0 ? { missing: result.missing } : {}),
+            total: result.total,
+            capped: result.capped,
+          };
+        },
+      });
+      // GET /documents/:id/history —— 沿革（relations CSV 行内任意单元格含
+      // WJBS 子串即命中；GB/T 数据元语义不猜测，note 具名；当前镜像零数据行
+      // = 具名空面，lccc 灌数后同链路直接出正数据）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/documents/:id/history',
+        handler: async (_req, match) => {
+          const root = requireMirror();
+          const key = decodeURIComponent(match.params.id ?? '');
+          if (!key.trim()) throw new RuntimeApiError('validation_error', 'document key must be non-empty', 400);
+          const doc = await findDocumentByKey(root, key);
+          if (!doc) throw new RuntimeApiError('not_found', `law not found in lccc mirror (WJBS/title exact match): ${key.slice(-60)}`, 404);
+          const wjbs = (doc.WJBS ?? '').trim();
+          const relations = await readMirrorRelations(root, wjbs);
+          return {
+            WJBS: wjbs,
+            BT: doc.BT ?? null,
+            header: relations.header,
+            relations: relations.relations,
+            count: relations.relations.length,
+            capped: relations.capped,
+            note: 'legal_relations.csv 现形态零数据行或未命中；GB/T 数据元语义不猜测（facets 同款纪律），匹配口径=行内任意单元格含 WJBS 子串',
+          };
+        },
+      });
+      // POST /research-records —— 建研究记录（question 原始问题建后不可改写）
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.law.library/research-records',
+        handler: (_req, _match, body) => {
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (b.question !== undefined && (typeof b.question !== 'string' || !b.question.trim())) {
+            throw new RuntimeApiError('validation_error', 'research record question must be a non-empty string when present', 400);
+          }
+          return researchRecords.create(b);
+        },
+      });
+      // GET /research-records/:id —— 记录读（passages 不出面，走 law_ids/
+      // max_chars/offset 分页 content；nextOffset 非空 = 非全文）
+      ctx.routes.register({
+        method: 'GET',
+        path: '/v1/juscite.law.library/research-records/:id',
+        handler: (_req, match) => {
+          const id = match.params.id ?? '';
+          const record = researchRecords.get(id);
+          const lawIdsRaw = match.query.get('law_ids') ?? match.query.get('lawIds') ?? '';
+          const lawIds = lawIdsRaw.split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
+          const maxCharsRaw = Number(match.query.get('max_chars') ?? 40000);
+          const offsetRaw = Number(match.query.get('offset') ?? 0);
+          const page = researchRecords.readArticles(id, {
+            ...(lawIds.length > 0 ? { lawIds } : {}),
+            ...(Number.isFinite(maxCharsRaw) ? { maxChars: maxCharsRaw } : {}),
+            ...(Number.isFinite(offsetRaw) ? { offset: offsetRaw } : {}),
+          });
+          const { passages: _passages, ...summary } = record;
+          return { record: summary, ...page };
+        },
+      });
+      // PATCH /research-records/:id —— 记录更新（question/id 不可改写具名拒绝；
+      // passagesPatch = get_law_article(s) 带 recordId 时的程序自动保存通道，
+      // 直译 savePassages，绝不静默丢弃）
+      ctx.routes.register({
+        method: 'PATCH',
+        path: '/v1/juscite.law.library/research-records/:id',
+        handler: (_req, match, body) => {
+          if (!body || typeof body !== 'object') throw new RuntimeApiError('validation_error', 'body must be an object', 400);
+          const patch = body as Record<string, unknown>;
+          const passagePatch = patch.passagesPatch as { lawId?: unknown; title?: unknown; articles?: unknown } | undefined;
+          if (passagePatch !== undefined) {
+            if (
+              !passagePatch || typeof passagePatch.lawId !== 'string' || !passagePatch.lawId.trim()
+              || !Array.isArray(passagePatch.articles)
+            ) {
+              throw new RuntimeApiError('validation_error', 'passagesPatch must be {lawId: string, articles: [{contentCode,text}]}', 400);
+            }
+            researchRecords.savePassages(
+              match.params.id ?? '',
+              passagePatch.lawId,
+              typeof passagePatch.title === 'string' ? passagePatch.title : undefined,
+              (passagePatch.articles as { contentCode: unknown; text: unknown }[]).map((a) => ({
+                contentCode: typeof a?.contentCode === 'string' ? a.contentCode : '',
+                text: typeof a?.text === 'string' ? a.text : '',
+              })),
+            );
+            const rest = { ...patch };
+            delete rest.passagesPatch;
+            if (Object.keys(rest).length === 0) return researchRecords.get(match.params.id ?? '');
+            return researchRecords.patch(match.params.id ?? '', rest);
+          }
+          return researchRecords.patch(match.params.id ?? '', patch);
+        },
+      });
+      // POST /research-records/:id/refine —— 已存结果池内二次检索重排
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.law.library/research-records/:id/refine',
+        handler: (_req, match, body) => {
+          const b = (body ?? {}) as Record<string, unknown>;
+          const queries = Array.isArray(b.queries) ? b.queries.map(String) : [];
+          if (queries.length === 0) throw new RuntimeApiError('validation_error', 'refine needs a non-empty queries array', 400);
+          const topK = typeof b.topK === 'number' && Number.isFinite(b.topK) ? b.topK : 10;
+          return researchRecords.refine(match.params.id ?? '', queries, topK);
+        },
       });
     },
   };

@@ -342,25 +342,30 @@ try {
     return catalogEventsOf();
   };
 
-  // C1: 逐 server settle → reason=connected → 事件含外部工具名
+  // C1: 逐 server settle → reason=connected → additive 事件。2026-11-20 批3-01
+  // 注记：一方 24 静态名入放行表后全目录名 >50，事件载荷 toolNames（原版 ≤50
+  // 上限的排序样本）不再触及外部名——外部名成员资格改经 provider 目录记录
+  // 断言（同一真值：fingerprint 即由这些记录算出），载荷断言改钉 ≤50 上限与
+  // additive/trigger 机械面。
   await provider.startInitialization();
   const evC1 = await waitEventCount(1);
   const e1 = evC1.at(-1);
-  check('C1', 'MCP server 连接 settle → onCatalogChanged(reason=connected) → 事件发射：toolNames 含 mcp_lawsrc_alpha_search、changeKind=additive、trigger=mcp_server',
+  check('C1', 'MCP server 连接 settle → onCatalogChanged(reason=connected) → additive 事件（toolNames ≤50 载荷上限；外部名成员资格经 provider 记录）+ trigger=mcp_server',
     evC1.length === 1 && hookCalls[0]?.reason === 'connected' && hookCalls[0]?.serverId === 'lawsrc'
-      && Array.isArray(e1?.toolNames) && e1.toolNames.includes('mcp_lawsrc_alpha_search')
+      && Array.isArray(e1?.toolNames) && e1.toolNames.length <= 50
+      && provider.recordsSnapshot().some((r) => r.normalizedName === 'mcp_lawsrc_alpha_search')
       && e1?.changeKind === 'additive' && e1?.trigger === 'mcp_server' && e1?.threadId === 'thread_c',
-    `hooks=${JSON.stringify(hookCalls)} n=${evC1.length} names=${JSON.stringify(e1?.toolNames ?? [])}`);
+    `hooks=${JSON.stringify(hookCalls)} n=${evC1.length} namesN=${(e1?.toolNames ?? []).length} alphaInRecords=${provider.recordsSnapshot().some((r) => r.normalizedName === 'mcp_lawsrc_alpha_search')}`);
 
   // C2: refreshCatalog 漂移 → reason=refresh → additive
   gen1List = [ALPHA, BETA];
   const refreshed = await provider.refreshCatalog();
   const evC2 = await waitEventCount(2);
   const e2 = evC2.at(-1);
-  check('C2', 'refreshCatalog 重列漂移 → onCatalogChanged(reason=refresh) → additive 事件含 beta_tool；refresh 返回体 catalogDrift=true',
+  check('C2', 'refreshCatalog 重列漂移 → onCatalogChanged(reason=refresh) → additive 事件（beta_tool 经 provider 记录断言）；refresh 返回体 catalogDrift=true',
     evC2.length === 2 && hookCalls[1]?.reason === 'refresh' && refreshed?.catalogDrift === true
-      && e2?.changeKind === 'additive' && Array.isArray(e2?.toolNames) && e2.toolNames.includes('mcp_lawsrc_beta_tool'),
-    `drift=${refreshed?.catalogDrift} hooks=${hookCalls.map((h) => h.reason).join(',')} kind=${e2?.changeKind}`);
+      && e2?.changeKind === 'additive' && provider.recordsSnapshot().some((r) => r.normalizedName === 'mcp_lawsrc_beta_tool'),
+    `drift=${refreshed?.catalogDrift} hooks=${hookCalls.map((h) => h.reason).join(',')} kind=${e2?.changeKind} betaInRecords=${provider.recordsSnapshot().some((r) => r.normalizedName === 'mcp_lawsrc_beta_tool')}`);
 
   // C3: 未漂移重列 → 不钩不发（指纹不变→不发射）
   const hookCount3 = hookCalls.length;

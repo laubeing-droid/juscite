@@ -139,6 +139,53 @@ export type DelegationToolName = (typeof DELEGATION_TOOL_NAMES)[number];
 export const CODEX_AUTH_TOOL_NAMES = ['codex_auth_status', 'codex_auth_login', 'codex_auth_logout'] as const;
 export type CodexAuthToolName = (typeof CODEX_AUTH_TOOL_NAMES)[number];
 
+/** 批3-01 一方 24 工具 (issue #3① EXACT-NAME 注册面; 原版
+ * dist-electron/mcp/firstPartyServer.js 六 server 24 工具的 EXACT 名清点,
+ * docs/internal/research/2026-11-19-DSH-compat-and-absorb/absorb-opencode-line.md:76
+ * + docs/internal/port-plan-modular-20261117.md:520 双源一致):
+ *   mcp-legal-data(9) mcp-case(2) mcp-workspace(6) mcp-doc(4)
+ *   mcp-schedule(2) mcp-compliance(1)。
+ * 执行面归属（port-plan:1436 行内具名）: cases/evidence/skills/documents/
+ * attachments/schedule/tasks 七面已承载（17 项已承载功能的"嘴"）+ law-library
+ * 检索面（search_laws/get_law）+ 批3-01 新建条文全文/沿革/研究记录三面
+ * （runtime/src/modules/law-library.ts 模块段尾 6 条路由）。
+ * 全部 24 个都走 exact-tool record ladder（审批归属 + B6 流式 callId）。
+ * officecli 是内核直连注入的二进制 MCP server（不经过本 MCP server 进程），
+ * 不在本清单、不走本 ladder。 */
+export const FIRST_PARTY_TOOL_NAMES = [
+  // mcp-legal-data(9) —— 法规/研究域
+  'search_laws',
+  'search_laws_batch',
+  'get_law_articles_batch',
+  'get_law',
+  'get_law_article',
+  'get_law_history',
+  'refine_research_candidates',
+  'read_research_record',
+  'update_research_record',
+  // mcp-case(2)
+  'list_cases',
+  'get_case',
+  // mcp-workspace(6)
+  'list_case_files',
+  'search_workspace',
+  'read_case_material',
+  'list_skill_resources',
+  'read_skill_resource',
+  'search_skill_resources',
+  // mcp-doc(4)
+  'list_documents',
+  'get_document',
+  'search_documents',
+  'read_document_attachment',
+  // mcp-schedule(2)
+  'list_schedule',
+  'list_tasks',
+  // mcp-compliance(1)
+  'check_party_conflict',
+] as const;
+export type FirstPartyToolName = (typeof FIRST_PARTY_TOOL_NAMES)[number];
+
 /** B5: the BM25 meta tool that EXECUTES an external tool (`mcp_call`) needs
  * turn attribution for the runtime approval gate; the read-only discovery
  * trio does not. */
@@ -148,9 +195,9 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
  * knowledge 14 + the C1 memory four + the F2 learning-iteration six + the C4
- * attachment trio + the A8 delegation tool + the K3 codex-auth trio (they
- * need the owning turn for the approval gate and the thread/workspace scope
- * context). */
+ * attachment trio + the A8 delegation tool + the K3 codex-auth trio + the
+ * 批3-01 first-party 24 (they need the owning turn for the approval gate and
+ * the thread/workspace scope context). */
 export const MCP_CONTEXT_TOOL_NAMES = [
   ...GUI_TOOL_NAMES,
   ...SKILL_TOOL_NAMES,
@@ -163,6 +210,7 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
   ...CODEX_AUTH_TOOL_NAMES,
+  ...FIRST_PARTY_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];
 
