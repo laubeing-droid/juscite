@@ -123,7 +123,7 @@
 | L2 | 错误上报 | error-report（token 置空态，env 可注入） | ✔ |
 | L3 | 日志 | log:error/get-path/open-dir、juscite- 前缀 | ✔ |
 | L4 | 通知 | notification:turn-complete | ✔ |
-| L5 | runtime 生命周期 | 壳 watchdog（15s×3 失败重启）、runtime_offline/unhealthy/auth_required/config_mismatch 错误码、端口 fallback×50 | ◆（watchdog 自愈链已打包态实测 2026-11-15 `5843c55`：probe-l5-watchdog L5-PASS 20 checks——击杀@48s 落 [30,55]s 窗、复活 51s、FIX-09 sidecar 自愈联动实证；**错误码族+端口 fallback×50 回归仍未实测**，◆ 维持） |
+| L5 | runtime 生命周期 | 壳 watchdog（15s×3 失败重启）、runtime_offline/unhealthy/auth_required/config_mismatch 错误码、端口 fallback×50 | ✔（两件补位全绿：①自愈链打包态实测 2026-11-15 `5843c55` probe-l5-watchdog 20 checks——击杀@48s 落 [30,55]s 窗、复活 51s、FIX-09 sidecar 自愈联动；②错误码族+端口 fallback×50 回归实测 2026-11-20 `批1-05 票#13 件3` probe-l5-errorcodes 12 checks——真类 start() 循环 50 次尝试上界实证、runtime_offline/unhealthy 行为级触发、watchdog 3 连败阈值、auth_required 共享解析器双形状保留；config_mismatch 现态=重建壳 main 无发射点（vendored 壳时代行为，探针 C2 如实注记），按需拉起口径见 SE-03 勘误） |
 
 ## M. 全局红线（每项验收都隐含）
 
@@ -138,7 +138,7 @@
 
 ## 统计
 
-- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 47 / ◆ 7 / ◉ 4**——2026-11-16 B9 账实互查按逐行标注重算，probe-b9-consistency 机检计数（◆=A10/A11/A12/F1/I1/K2/L5，◉=A1/A2/A5/B2）
+- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 48 / ◆ 6 / ◉ 4**——2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3），probe-b9-consistency 机检计数（◆=A10/A11/A12/F1/I1/K2，◉=A1/A2/A5/B2）
 - 口径史：v1 基线（换核前）为 54 行 = ✔17/◆14/◉23；各行翻转以行内注记 + improvement-log 批次条目为凭，统计行以机检计数为准、不再手写
 - 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与升级核对表）；探针映射权威正本 = docs/defect-probe-map.md
 - **B9 批次记账（2026-11-16，记账员）**：两提交 `95f0574`（verify.ps1 交付自检 99/99 全绿修复：哈希基线重建+产物锚点重锚）与 `2cde967`（账实四方互查机检探针，94→113 checks）已入 improvement-log 批次条目。记账轮独立复跑：`probes/probe-b9-verify.mjs` → [PASS] ALL CHECKS PASSED（verify.ps1 -TestRun 全绿）、`probes/probe-b9-consistency.mjs` → 113 checks 全绿、tsc TSC_OK。本行不改动上方统计三元组与任何表格行（I4 机检口径保持）。交付口径现行正本 = VERIFICATION §7（r2 现态）

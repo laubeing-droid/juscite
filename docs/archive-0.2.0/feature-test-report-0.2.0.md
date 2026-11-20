@@ -159,7 +159,7 @@
 
 | # | 项 | 判定 | 证据与备注 |
 |---|---|---|---|
-| K1 | 上游模型列表 | ❌ | 壳 IPC 标记 upstream:models×4 在位；runtime 侧**未暴露上游模型列表端点**（路由面无此路由，SPEC 亦未列），端到端不通且无具名记录 |
+| K1 | 上游模型列表 | ❌ | 壳 IPC 标记 upstream:models×4 在位；runtime 侧**未暴露上游模型列表端点**（路由面无此路由，SPEC 亦未列），端到端不通且无具名记录。**〔勘误 SE-02，2026-11-20，业主「同意1-15」批1-05 落地〕**：「端到端不通」表述与消费端事实不符——模型列表是壳→上游直连（fetchModelsForEndpoint→upstreamOpenAiModelsUrl 直连外部 /v1/models），runtime 从不在链路上；改记为「runtime 面无此能力（设计如此）」，不构成端到端阻断（勘误台账=docs/bug-hunt/00-ledger.md §四） |
 | K2 | 模型凭据 | ✅实测 | 打包态实测：env 闸门放行→runtime 拉起→delegate=opencode（autoRun#11）；解析优先级代码在案（serve-entry.ts:93-118：JUSCITE_API_KEY > DEEPSEEK_API_KEY > OPENCODE_PROVIDER_API_KEY > .env + 全等哨兵）；双通道（env/设置页）真对话由 field-test §2⑤ 实测在案；probe-turn-delegate 走 .env 通道本轮 PASS |
 | K3 | 账号模式 | ❌人工项 | `--auth-mode` 参数接受（serve-entry.ts:38）但无 chatgpt 登录流程；需真实 ChatGPT 账号验证；清单自带"[推断]是否保留待定"标记，**待业主裁定后定测试范围** |
 
@@ -171,7 +171,7 @@
 | L2 | 错误上报 | ✅实测 | `error-report.config.json` 实测：token 空串（上报禁用），env 注入口径见 HANDOFF |
 | L3 | 日志 | ✅实测 | 打包态实测日志 `logs/juscite-2026-11-15.log`，[INFO]/[LIFECYCLE]/[STDOUT]/[STDERR]/[WARN]/[ERROR] 结构化行在案 |
 | L4 | 通知 | ✅抽查 | notification:turn-complete 标记×3；系统通知弹窗未实测 |
-| L5 | runtime 生命周期 | ❌部分 | 端口 fallback ✅实测（8899 被 dummy 占住→壳 fallback→runtime 上 8900→health 200）；401→auth_required 语义 ✅（probe-health）；**watchdog 复活 ❌**：杀 runtime 子进程后 153s 零重启尝试、零 watchdog 日志、/health 不恢复（壳存活，日志仅 `exited with code 1`）——与清单"15s×3 失败重启"预期不符，具名（§1-1） |
+| L5 | runtime 生命周期 | ❌部分 | 端口 fallback ✅实测（8899 被 dummy 占住→壳 fallback→runtime 上 8900→health 200）；401→auth_required 语义 ✅（probe-health）；**watchdog 复活 ❌**：杀 runtime 子进程后 153s 零重启尝试、零 watchdog 日志、/health 不恢复（壳存活，日志仅 `exited with code 1`）——与清单"15s×3 失败重启"预期不符，具名（§1-1）。**〔勘误 SE-03，2026-11-20，业主「同意1-15」批1-05 落地〕**：0.2.0 壳 watchdog 只杀不拉（重启由 ensureRuntime 惰性触发）=按需拉起设计，清单「15s×3 失败重启」预期过强；0.4.0 重建栈复活链由主进程 SSE 重连循环承担并打包态实测（probe-l5-watchdog 20 checks，2026-11-15 `5843c55`）+错误码族/端口 fallback×50 回归探针补位（probe-l5-errorcodes 12 checks，2026-11-20 票#13 件3），E-1 业主裁定项身份维持（勘误台账=docs/bug-hunt/00-ledger.md §四） |
 
 ### M. 全局红线
 

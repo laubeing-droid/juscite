@@ -1,6 +1,6 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
-# 6900 files, 155397846 bytes
+# 6900 files, 155397886 bytes
 bdd261fbce97bf74e25a9f5a73d8851be3d9e6ff8ee23c38916138cac6b27da9  packaging/assets-src/app-update.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/__init__.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/intake/__init__.py
@@ -12,7 +12,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/asse
 e11c0631b49ad5f46a05dd553d907d07b41c54f47db709a70b75f2983fc0638e  packaging/assets-src/document/ocr/router.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/parser/__init__.py
 a8a202d0a418f3d3ea66f3b3e9f4642e66eb6d47b64a0aafe54af6abeb808111  packaging/assets-src/document/parser/mineru_adapter.py
-61435e0b6d1bac56a0284f230a913690aeb13d671efc0f4fb1f4c18ce0a54336  packaging/assets-src/document/pipeline.py
+8b84b9505c7e3b1e94b1fac8bccc03968e4293a7e2d01b1ab0fd9e691c98207d  packaging/assets-src/document/pipeline.py
 50b618fe08827c6e78bfb7816844f8a1b6868ca50ae4c63f8be29469cdf1566e  packaging/assets-src/document/semantic/__init__.py
 6340e02966ccf0e19a03fcec4de2820cb2a8586971af0407cd2b8dcb54bebaca  packaging/assets-src/document/semantic/chunker.py
 c21ce185082ca7e2858e3ac0a748e8740cbb571fac72299326cbfc8a50952580  packaging/assets-src/document/semantic/clause_parser.py

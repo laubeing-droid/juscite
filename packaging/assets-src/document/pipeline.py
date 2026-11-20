@@ -15,6 +15,7 @@ Document Pipeline - 文档处理流水线
 
 import json
 import shutil
+from dataclasses import asdict
 from pathlib import Path
 from typing import Dict, Any, Optional
 from datetime import datetime
@@ -202,7 +203,7 @@ class DocumentPipeline:
                 "semantic": str(semantic_path),
                 "ocr_report": str(report_path),
             },
-            "intake_decision": decision,
+            "intake_decision": asdict(decision),
             "ldir_doc_id": doc_id,
             "semantic": enhanced.to_dict(),
         }

@@ -13,8 +13,9 @@
  *       （默认 = System default，绝不默认第三方 IDE）；
  *   E2  editor:open-path 无 editorId → system 默认直开 {ok:true, editorId:'system'}；
  *   E3  editor:open-path 指定未安装编辑器 → 具名回退 system 直开；
- *   E4  vendor 编辑器选择菜单（aria-label=选择默认编辑器）展开后默认勾选行 = System
- *       default（菜单是 vendor UI 只读；默认归属在主进程侧改）。
+ *   E4  B0-R7 改造①（业主批 2026-11-19）：「打开方式」菜单本体消除——触发按钮与
+ *       「打开文件使用」面板均不在 DOM（直开走 E2/E3 openEditorPath；2026-11-20
+ *       票 #13 件4 复验轮由旧「菜单默认勾选=System default」断言联动改写）。
  *
  * 运行：node probes/probe-b0r4-startup-editor.mjs
  * 杀进程纪律：按命令行匹配（唯一 CDP 端口）。
@@ -176,31 +177,19 @@ try {
   check('E3-open-unknown-fallback', 'openEditorPath 指定未知/未装编辑器 → 具名回退 system 直开',
     open2?.ok === true && open2?.editorId === 'system', `result=${JSON.stringify(open2).slice(0, 160)}`);
 
-  // E4: vendor picker menu — open it and read the ACTIVE row (default marker)
-  const menuOpened = await page.evaluate(() => {
+  // E4: B0-R7 业主批 2026-11-19 改造①「打开方式」菜单本体移除（WorkbenchTopBar
+  // 触发按钮 +「打开文件使用」面板已不存在，见该文件 :194-197 注记）——ISSUES-08
+  // 的原始病灶=vendor 选择器默认落第三方 IDE，菜单消除后直开链走 E2/E3 的
+  // openEditorPath（system 默认/具名回退）。本断言钉住「菜单不再出现」，防 vendor
+  // 面回流复活第三方默认选择器（旧断言「菜单默认勾选 System default」随菜单本体
+  // 一并失效，2026-11-20 票 #13 件4 复验轮联动改写）。
+  const menuGone = await page.evaluate(() => {
     const btn = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? '') === '选择默认编辑器');
-    if (!btn) return false;
-    btn.scrollIntoView({ block: 'center' });
-    btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-    return true;
+    const bodyText = document.body?.innerText ?? '';
+    return !btn && !bodyText.includes('打开文件使用');
   }).catch(() => false);
-  await sleep(800);
-  let menuState = { activeRow: null, rows: [], menuTitleSeen: false };
-  if (menuOpened) {
-    menuState = await page.evaluate(() => {
-      // 菜单容器：ds-card-strong 浮层且含标题「打开文件使用」（vendor 类名，只读定位）
-      const menus = [...document.querySelectorAll('div')]
-        .filter((d) => (d.offsetWidth || d.offsetHeight) && String(d.className ?? '').includes('ds-card-strong') && (d.textContent ?? '').includes('打开文件使用'));
-      const menu = menus[menus.length - 1];
-      const text = (document.body?.innerText ?? '');
-      const active = menu ? [...menu.querySelectorAll('button')].find((b) => String(b.className ?? '').includes('bg-ds-hover'))?.textContent?.trim() : null;
-      const rowTexts = menu ? [...menu.querySelectorAll('button')].map((b) => b.textContent?.trim()) : [];
-      return { activeRow: active, rows: rowTexts, menuTitleSeen: text.includes('打开文件使用') };
-    }).catch(() => ({ activeRow: null, rows: [], menuTitleSeen: false }));
-  }
-  check('E4-picker-default-system', 'vendor 选择器菜单默认勾选行 = System default（菜单本体 vendor 只读）',
-    menuState.activeRow === 'System default',
-    `menuOpened=${menuOpened} activeRow=${JSON.stringify(menuState.activeRow)} rows=${JSON.stringify(menuState.rows)}`);
+  check('E4-picker-eliminated', 'B0-R7 改造①：「打开方式」菜单本体已消除（触发按钮与「打开文件使用」面板均不在 DOM；直开走 E2/E3 openEditorPath）',
+    menuGone === true, `menuGone=${menuGone}`);
 } catch (err) {
   console.error('[fatal]', err?.stack ?? String(err));
   check('fatal', 'probe crashed', false, String(err?.message ?? err));

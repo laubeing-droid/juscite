@@ -450,8 +450,8 @@
 | 编号 | 来源 | 位置 | 内容 | 建议 |
 |---|---|---|---|---|
 | SE-01 | 03·F-10 | docs/spec-shim-runtime.md:97-99 | SPEC §5 映射表未规定 delta 线材语义（只写"part 全文, delta?"）；消费端代码（AppShell:7672 追加 / main:19807 拼接）与原版实现（agent-loop.js:3091 增量）三方一致要求**增量**，施工据"内核携带全文"直发全文（BH-02 根因之一） | 勘误 §5：明确"线材 delta=增量（对 part 全文做 emittedLength 差分）" |
-| SE-02 | 01·§2 K1 行 | feature-test 报告 §4-E-7 K1 口径 | "runtime 未暴露模型列表端点→端到端不通"的表述与消费端事实不符：模型列表是壳→上游直连（bundle fetchModelsForEndpoint→upstreamOpenAiModelsUrl 直连外部 /v1/models），runtime 从不在链路上 | 勘误清单口径：K1 不构成端到端阻断，改记为"runtime 面无此能力（设计如此）" |
-| SE-03 | 01·§2 L5 行 | feature-test 报告 §4-E-7 L5 口径 | 壳 watchdog（15s×3 失败）只**杀**挂死子进程，重启由 ensureRuntime 惰性触发——"子进程被外部杀死应复活"不在 watchdog 处置分支内，与 153s 零复活实测互洽；倾向"壳为按需拉起设计、清单预期过强"的勘误方向（同时维持 E-1 业主裁定项身份） | 勘误清单预期或确认按需拉起口径；裁定权在业主 |
+| SE-02 | 01·§2 K1 行 | feature-test 报告 §4-E-7 K1 口径 | "runtime 未暴露模型列表端点→端到端不通"的表述与消费端事实不符：模型列表是壳→上游直连（bundle fetchModelsForEndpoint→upstreamOpenAiModelsUrl 直连外部 /v1/models），runtime 从不在链路上 | **✅ 已裁定并落地（2026-11-20，业主「同意1-15」，批1-05 票#13 件2）**：按批准方向勘误——K1 不构成端到端阻断，改记"runtime 面无此能力（设计如此）"；注记已落 feature-test 报告 §4-E-7 K1 行 |
+| SE-03 | 01·§2 L5 行 | feature-test 报告 §4-E-7 L5 口径 | 壳 watchdog（15s×3 失败）只**杀**挂死子进程，重启由 ensureRuntime 惰性触发——"子进程被外部杀死应复活"不在 watchdog 处置分支内，与 153s 零复活实测互洽；倾向"壳为按需拉起设计、清单预期过强"的勘误方向（同时维持 E-1 业主裁定项身份） | **✅ 已裁定并落地（2026-11-20，业主「同意1-15」，批1-05 票#13 件2）**：按批准方向勘误——壳为按需拉起设计、清单预期过强（E-1 裁定项身份维持）；0.4.0 复活链由主进程 SSE 重连循环承担并打包态实测（probe-l5-watchdog 20 checks）+错误码族/fallback×50 补位探针（probe-l5-errorcodes 12 checks，票#13 件3）；注记已落 feature-test 报告 §4-E-7 L5 行 |
 
 **相邻业主裁定挂账（非勘误，随台账附呈）**：
 - **E-3 产物哈希链漂移**（01 路 §3 复验）：packaging/out/dist 两产物 SHA-256 ≠ docs/VERIFICATION.md（r2 正本）、= feature-test 上轮实测（自 2026-11-15 02:19 重打包后未再变动，本轮证明漂移停止）；opencode.exe 哈希与基线一致。维持业主裁定项。
