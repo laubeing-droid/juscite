@@ -480,6 +480,102 @@ try {
     check('D9/坏清单', '坏清单 → 具名失败 bridge_bad_manifest（fail-closed，不静默当空单）',
       badThrow !== null && badThrow.includes('bridge_bad_manifest'), badThrow ?? '未抛错');
   }
+  // =========================================================================
+  // D10 评审 F1/F2 回归：多插件归属精确性 + service class 退役 disposer 接线
+  // =========================================================================
+  {
+    const alphaCode = [
+      "import { defineTool } from '@deepseek-ai/dsh-tools';",
+      "export const name = 'plugin-alpha';",
+      "export const inject = ['tools'];",
+      'export function apply(ctx) {',
+      '  ctx.tools.register(defineTool({',
+      "    name: 'alpha_run',",
+      "    description: 'alpha tool (synthetic fixture, F1 ownership regression)',",
+      '    parameters: {},',
+      '    async execute() { return { who: "alpha" }; },',
+      '  }));',
+      '}',
+      '',
+    ].join('\n');
+    const betaCode = [
+      "import { defineTool } from '@deepseek-ai/dsh-tools';",
+      "export const name = 'plugin-beta';",
+      "export const inject = ['tools', 'userQuestions'];",
+      'export function apply(ctx) {',
+      '  ctx.tools.register(defineTool({',
+      "    name: 'beta_ask',",
+      "    description: 'beta ask tool (synthetic fixture, F1 ownership regression)',",
+      '    parameters: { question: { type: "string", required: true } },',
+      '    async execute(args) {',
+      '      const r = await ctx.userQuestions.ask({ questions: [{ id: "b1", question: args.question }] });',
+      '      return { answered: r.answers };',
+      '    },',
+      '  }));',
+      '}',
+      '',
+    ].join('\n');
+    const serviceCode = [
+      "export default class PluginService {",
+      '  constructor(ctx) { this.ctx = ctx; }',
+      '  dispose() { globalThis.__dshProbeServiceDisposed = true; }',
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const dirA = mkPluginDir(root, '@juscite/plugin-alpha', alphaCode, 'plugin-alpha');
+    const dirB = mkPluginDir(root, '@juscite/plugin-beta', betaCode, 'plugin-beta');
+    const dirC = mkPluginDir(root, '@juscite/plugin-service', serviceCode, 'plugin-service');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    // 架-4 清单数组语义：三插件一次挂载（「单插件失败不拦其余」预设多插件）
+    const manifestPath = join(rig.dataDir, 'dsh-plugins', 'plugins.json');
+    mkdirSync(join(rig.dataDir, 'dsh-plugins'), { recursive: true });
+    writeFileSync(manifestPath, JSON.stringify({ version: 1, plugins: [{ source: dirA }, { source: dirB }, { source: dirC }] }, null, 2));
+    const report = await rig.host.mountFromManifest(manifestPath);
+    check('D10/三插件挂载', '清单数组三插件（两函数四件套+一 service class）全部 started',
+      report.started.length === 3 && report.failed.length === 0
+        && report.started.every((r) => r.status === 'started'),
+      JSON.stringify({ started: report.started.map((s) => s.module), failed: report.failed.map((f) => f.reason?.slice(0, 120)) }));
+    const toolsA = rig.host.moduleHost().toolsOf('juscite.bridge.plugin-alpha');
+    const toolsB = rig.host.moduleHost().toolsOf('juscite.bridge.plugin-beta');
+    check('D10/归属精确', '多插件归属逐位精确（评审 F1 回归）：A 名下恰 alpha_run、B 名下恰 beta_ask，零串挂',
+      toolsA.length === 1 && toolsA[0].name === 'alpha_run'
+        && toolsB.length === 1 && toolsB[0].name === 'beta_ask',
+      `toolsOf(A)=${JSON.stringify(toolsA.map((t) => t.name))} toolsOf(B)=${JSON.stringify(toolsB.map((t) => t.name))}`);
+    // B 的执行腿：userQuestions ask 走 B 自己的 ctx（F1 旧实现此处必炸 outside a tool-call scope）
+    mkThreadWithRunningTurn(rig.store, 'thread_beta');
+    const betaEvents = [];
+    const offB = rig.bus.subscribe('thread_beta', (ev) => betaEvents.push(ev));
+    const runB = toolsB[0].run({ question: 'B 的问题' }, { threadId: 'thread_beta', turnId: 'turn_thread_beta', mode: 'agent', callId: 'cb1' });
+    let bReq = null;
+    for (let i = 0; i < 100 && !bReq; i++) {
+      bReq = betaEvents.find((e) => e.kind === 'user_input_requested');
+      if (!bReq) await sleep(30);
+    }
+    check('D10/B执行腿', '插件 B 工具执行 → A7 挂起走 B 自己的 callScope（旧实现此处 outside a tool-call scope 必炸）',
+      bReq !== null, bReq ? `inputId=${bReq.inputId}` : '未见 user_input_requested');
+    if (bReq) rig.userInputGate.resolve(bReq.inputId, { status: 'submitted', answers: [{ id: 'b1', label: '', value: '好' }] });
+    let bResult = null;
+    let bError = null;
+    try {
+      bResult = await runB;
+    } catch (err) {
+      bError = String(err?.message ?? err);
+    }
+    check('D10/B追问回填', 'B 的 ask 回填 {answered:[{id,selected}]}（F1 全链修复自证）',
+      bError === null && bResult?.answered?.length === 1 && bResult.answered[0].id === 'b1' && bResult.answered[0].selected[0] === '好',
+      JSON.stringify({ result: bResult, error: bError }));
+    offB();
+    // F2：service class 退役 disposer 真被调用
+    globalThis.__dshProbeServiceDisposed = false;
+    rig.host.disposeAll();
+    check('D10/serviceClass退役', 'service class dispose() 在 disposeAll 时真正调用（评审 F2：声明接线非挂空）',
+      globalThis.__dshProbeServiceDisposed === true,
+      `disposed=${globalThis.__dshProbeServiceDisposed}`);
+    globalThis.__dshProbeServiceDisposed = undefined;
+  }
 } finally {
   for (const fn of cleanups) {
     try {

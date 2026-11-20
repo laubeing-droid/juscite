@@ -2,10 +2,10 @@
  * DSH bundle manifest 读取 + Loader patch 方言解析（批2-01 架-1）。
  *
  * 对照词典（只读参照）：
- *   - notes-plugin-spec.md §2.1：`package.json` 的 `dsh.bundle.patch` 是 bundle
+ *   - DSH 参照笔记（2026-11-19）§2.1：`package.json` 的 `dsh.bundle.patch` 是 bundle
  *     识别的必要条件（无 bundle 声明 → `not-bundle`）；patch 可为单文件或有序
  *     数组（相对包根）；`dsh.bundle.platforms` 缺省=全平台。
- *   - notes-plugin-spec.md §2.3：组合行有 id/name（包说明符）/config，可选
+ *   - DSH 参照笔记 §2.3：组合行有 id/name（包说明符）/config，可选
  *     disabled/inject/intercept/isolate；`insert: [rows]` 追加行；带 id 无
  *     insert 的 patch 替换目标行（config 整体替换不深合并）；`!!js` 表达式在
  *     挂载决策时对 Loader 上下文求值。

@@ -105,7 +105,9 @@ function translateValueSchema(toolName: string, path: string, raw: unknown): unk
     if (out.description === undefined) out.description = `must be ${JSON.stringify(node.const)}`;
   }
   if (Array.isArray(node.oneOf)) {
-    out.anyOf = (node.oneOf as unknown[]).map((branch, i) => translateValueSchema(toolName, `${path}.oneOf[${i}]`, branch));
+    // 评审 F4：oneOf（恰好一个匹配）原样保留为 oneOf——改译 anyOf 会放宽约束
+    //（fail-open 侧）；JSON Schema draft-07 原生支持 oneOf，语义零漂移
+    out.oneOf = (node.oneOf as unknown[]).map((branch, i) => translateValueSchema(toolName, `${path}.oneOf[${i}]`, branch));
   }
   const type = node.type;
   switch (type) {

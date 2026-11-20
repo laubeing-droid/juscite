@@ -12,7 +12,7 @@
  *      unavailable 映射，只 allowed-once 放行）；
  *   4. 声明式装配清单（plugins.json；架-4，原 #23 并入）+ serve-entry 接线。
  *
- * 装配语义（DSH profile 层对照，notes-plugin-spec §3）：
+ * 装配语义（DSH profile/bundle 层对照，官方 architecture/boot 文档口径）：
  *   - 清单缺失 = 不挂任何插件（面休眠，与 MCP config 同姿态）；清单坏 = 具名
  *     失败；单插件失败 = 具名报告该插件 failed，其余继续（module-contract §2.2
  *     同构）；
@@ -311,12 +311,16 @@ export class DshPluginHost {
     const dshName = shape.name ?? row.id ?? manifest.name;
     const pluginId = `juscite.bridge.${sanitizeSegment(dshName)}`;
     const inject = shape.inject ?? [];
+    // 本行运行时柄（toolsRegister/执行管线的**精确归属**——评审 F1：多插件
+    // 挂载不得共享「取 Map 第一个条目」的软归属；toolsRegister 闭包捕获本行
+    // rowState.module，执行管线按 pluginId 查 activeCtx）
+    const rowState: { module?: ModuleContext } = {};
     // 5) inject 白名单（挂载期一次性；§3.2 表外 = bridge_unsupported_service）
     const dshCtx = new DshPluginContext({
       pluginId,
       inject,
       bus: this.opts.bus,
-      services: this.buildServices(notes),
+      services: this.buildServices(pluginId, notes, rowState),
       collectDisposer: (fn) => this.collectShimDisposer(pluginId, fn),
       registerWaterfall: (entry) => {
         this.waterfall.push(entry);
@@ -344,7 +348,10 @@ export class DshPluginHost {
         // DSH config 不走 ModuleHost 的 JSON Schema Config 面（载体差异，
         // module-contract §1.7；ModuleHost start 传 {} 即可——行 config 走闭包）
         // 先登记再 apply：插件 apply 内 ctx.tools.register 需要找回 ModuleContext
+        // （activeCtx=执行期按 pluginId 查询的常驻柄；rowState.module=挂载期
+        // toolsRegister 的精确归属——本行 apply 内设置，绝不串行到其它插件）
         this.activeCtx.set(pluginId, { module: ctxModule, dsh: dshCtx });
+        rowState.module = ctxModule;
         const r = shape.apply(ctxModule, config, dshCtx.face);
         return r as void;
       },
@@ -361,6 +368,9 @@ export class DshPluginHost {
         throw new DshBridgeError('bridge_plugin_failed', `module ${pluginId} did not start`);
       }
       report.status = 'started';
+      // service class 形态（detectShape ③）的退役 disposer 挂进 shim 级回收
+      // （评审 F2：dispose/stop 绑定必须被消费——disposeAll/失败回滚都会走）
+      if (shape.disposer) this.collectShimDisposer(pluginId, shape.disposer);
       // 8) 工具/命令出线登记（动态工具名侧 + 策略面；A6 同语义）
       const toolDecls = this.host.toolsOf(pluginId);
       report.tools = toolDecls.map((t) => ({ name: t.name, module: pluginId, notes: [] }));
@@ -383,18 +393,20 @@ export class DshPluginHost {
 
   // ---- 架-3：执行管线（waterfall → I-3 审批 → execute） ----
 
-  private buildServices(notes: string[]): DshContextServices {
+  private buildServices(pluginId: string, notes: string[], rowState: { module?: ModuleContext }): DshContextServices {
     const host = this;
     return {
       toolsRegister: (definition: unknown) => {
-        const current = host.currentActiveCtx();
-        if (!current) {
+        // 精确归属（评审 F1）：rowState.module 只在本行 apply 内赋值——插件 B
+        // 的工具绝不登记到插件 A 的 ModuleContext 名下
+        const module = rowState.module;
+        if (!module) {
           throw new DshBridgeError('bridge_plugin_failed', `ctx.tools.register outside module apply - registrations must happen inside apply (host-plugin.md:65)`);
         }
-        const { decl, notes: toolNotes } = translateDefineTool(current.dsh.pluginId, definition as DshToolDefinition, (d, args, jctx) => host.shimExecPipeline(d, args, jctx));
+        const { decl, notes: toolNotes } = translateDefineTool(pluginId, definition as DshToolDefinition, (d, args, jctx) => host.shimExecPipeline(pluginId, d, args, jctx));
         for (const n of toolNotes) notes.push(`tool ${n.tool}: ${n.note}`);
         // 注册进 ModuleHost 四面簿记（disposer 由宿主统一回收；I-3 同一面）
-        return current.module.tools.register(decl);
+        return module.tools.register(decl);
       },
       approvalRequest: async (req) => {
         if (!req?.threadId) {
@@ -434,11 +446,13 @@ export class DshPluginHost {
   }
 
   private async shimExecPipeline(
+    pluginId: string,
     definition: DshToolDefinition,
     args: Record<string, unknown>,
     jctx: { threadId: string; turnId?: string; mode: string; callId?: string },
   ): Promise<Record<string, unknown>> {
-    const dshCtx = this.currentActiveCtx()?.dsh;
+    // 精确归属（评审 F1）：按工具所属插件查柄——多插件挂载互不串行
+    const dshCtx = this.activeCtx.get(pluginId)?.dsh;
     // 架-3 ①: tools/pre-execute waterfall（DSH 串行语义：首个不调 next 的
     // 监听器定夺；next() 放行到下一监听器；无监听器 = allow）
     let decision: DshPreExecuteDecision = { kind: 'allow' };
@@ -504,11 +518,6 @@ export class DshPluginHost {
   }
 
   // ---- 杂项 ----
-
-  private currentActiveCtx(): { module: ModuleContext; dsh: DshPluginContext } | undefined {
-    for (const entry of this.activeCtx.values()) return entry;
-    return undefined;
-  }
 
   private stage(pkgDir: string, pkgName: string): string {
     const stageDir = join(this.opts.dataDir, 'dsh-plugins', 'staged', `${sanitizeSegment(pkgName)}-${process.pid}-${++this.stageCounter}`);
@@ -584,6 +593,9 @@ interface DetectedShape {
   inject?: string[];
   config?: unknown;
   apply: (ctxModule: unknown, config: Record<string, unknown>, dshFace: unknown) => unknown;
+  /** shape ③ service class 构造出的退役 disposer（apply 执行后填充；挂载成功
+   * 即收集进 shimDisposers——评审 F2：声明必须接线，退役真正被调用）。 */
+  disposer?: () => void;
 }
 
 function detectShape(mod: Record<string, unknown>): DetectedShape | undefined {
@@ -609,7 +621,7 @@ function detectShape(mod: Record<string, unknown>): DetectedShape | undefined {
   // ③ service class / 工厂函数默认导出（module-contract §3.5 限制形态：构造期
   // 只可用 shim 子集面；深入 Context 内部 = Proxy 具名失败）
   if (typeof mod.default === 'function') {
-    return {
+    const shape3: DetectedShape = {
       name: undefined,
       inject: [],
       apply: (ctxModule, config, dshFace) => {
@@ -622,16 +634,19 @@ function detectShape(mod: Record<string, unknown>): DetectedShape | undefined {
         } else {
           instance = (mod.default as (...args: unknown[]) => unknown)(dshFace, config);
         }
-        // dispose/stop 方法 = 退役 disposer（§3.5；实例的登记资源随其自持）
-        const candidate = instance as { dispose?: unknown; stop?: unknown; __jusciteDispose?: () => void } | undefined;
+        // dispose/stop 方法 = 退役 disposer（§3.5；实例的登记资源随其自持）——
+        // 评审 F2：写入 shape.disposer，由 mountRow 在挂载成功后收集进
+        // shimDisposers（disposeAll/失败回滚真正调用，不再挂空）
+        const candidate = instance as { dispose?: unknown; stop?: unknown } | undefined;
         if (candidate && typeof candidate.dispose === 'function') {
-          candidate.__jusciteDispose = (candidate.dispose as () => void).bind(instance);
+          shape3.disposer = (candidate.dispose as () => void).bind(instance);
         } else if (candidate && typeof candidate.stop === 'function') {
-          candidate.__jusciteDispose = (candidate.stop as () => void).bind(instance);
+          shape3.disposer = (candidate.stop as () => void).bind(instance);
         }
         return instance;
       },
     };
+    return shape3;
   }
   return undefined;
 }
@@ -680,7 +695,9 @@ function sanitizeSegment(raw: string): string {
 /** 递归拷贝（readFile/writeFile 手搓，不用 fs.cpSync）：hermes node22 实测
  * cpSync 遇中文路径**原生崩溃**（exit 127 无异常输出；2026-11-20 dbg5 复现，
  * 本仓工作区路径含中文为常态）——statSync/readdir/readFile/writeFile/
- * symlink(junction)/rmSync 同路径族全部正常，故逐文件手搓。 */
+ * symlink(junction)/rmSync 同路径族全部正常，故逐文件手搓。
+ * 符号链接/特殊项 = 具名拒绝（评审 F3：不做静默跳过——插件包内软链会让
+ * staging 静默缺文件，比挂载失败更危险）。 */
 function copyDirRecursive(src: string, dest: string): void {
   for (const entry of readdirSync(src, { withFileTypes: true })) {
     const s = join(src, entry.name);
@@ -690,8 +707,9 @@ function copyDirRecursive(src: string, dest: string): void {
       copyDirRecursive(s, d);
     } else if (entry.isFile()) {
       writeFileSync(d, readFileSync(s));
+    } else {
+      throw new DshBridgeError('bridge_bad_manifest', `package entry ${JSON.stringify(entry.name)} under ${src} is a ${entry.isSymbolicLink() ? 'symlink' : 'special file'} - staging copies regular files only (named refusal, not silent absence)`);
     }
-    // 符号链接等特殊项不跟随（插件包内软链不属于装载语义；遇即具名跳过）
   }
 }
 
