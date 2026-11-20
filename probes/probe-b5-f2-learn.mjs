@@ -6,8 +6,8 @@
  * origin:'learning-iteration' + sourceIterationId 记录形状行）+ §B1 逐工具形状
  * 表的 policy 纪律（defineTool policy → 审批门 policy 面）+ ROADMAP.md:55 F2
  * DoD「六命令全通（status/list/get/queue/cancel/rollback），无启动 ERROR」。
- * 实现正本 = 原版壳 LearningIterationRuntime（juscite-Kun版 out/main/index.cjs
- * :10542 起，只读取证），本仓改写为 runtime 进程内服务
+ * 实现正本 = 原版壳 LearningIterationRuntime（out/main/index.cjs
+ * :10542 起，只读取证；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/），本仓改写为 runtime 进程内服务
  *（runtime/src/learning/learning-iteration.ts）。
  *
  * 守卫面：

@@ -8,7 +8,7 @@
  * 对齐原版 contracts/events.js 与渲染端实读点、触发点在真实业务路径上。任一回退
  * （kind 缺席/载荷字段失配/触发点悬空/风暴只断流不出事件）→ FAIL + exit 1。
  *
- * 载荷契约（原版 juscite-Kun版/juscite/dist/contracts/events.js 只读取证）：
+ * 载荷契约（原版 dist/contracts/events.js 只读取证；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）：
  *   - tool_call_ready        {toolName(min1), callId(min1), readyCount(int>0)}
  *     （:123-128；渲染端 toolReadyFromEvent 读 callId/toolName，缺一整帧丢弃）
  *   - tool_result_upload_wait {status:'waiting', toolResultCount(int>=0)}

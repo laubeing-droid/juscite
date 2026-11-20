@@ -9,7 +9,7 @@
  *
  * 原版语义锚点（只读取证，逻辑改写非复制）：
  *   - onUpdate 载荷=累积快照、标 partial:true、工具侧 ≥100ms 节流
- *     （juscite-Kun版 adapters/tool/builtin-bash-tool.js:43-56,101-118）；
+ *     （adapters/tool/builtin-bash-tool.js:43-56,101-118；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）；
  *   - host 把 onUpdate 包装为 status:'running' 的 tool_result item 持久化
  *     （local-tool-host.js:113-126；agent-loop.js:3843-3850 逐帧落账）；
  *   - 渲染端实读：item 帧按 event.item 进入、tool 块按 tool_${item.callId}

@@ -2,11 +2,11 @@
 /**
  * R-01 repro: IM/Schedule 轮询契约打穿 — GET /v1/threads/:id 缺 `turns[]`。
  *
- * 壳侧事实（../juscite-Kun版/out/main/index.cjs，只读取证）：
+ * 壳侧事实（原版壳 out/main/index.cjs，只读取证；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）：
  *   waitForAssistantResult(): 轮询 GET /v1/threads/:id，`detail.turns.find(t=>t.id===turnId)`
  *   → 找不到 targetTurn 就 continue，直到 deadline 抛 "Timed out waiting for agent response"。
  *   resolveReusableThread(): `detail.turns.filter(isRunning)` → 恒空 → 永不 interrupt 旧 turn。
- * 原版 runtime 事实（../juscite-Kun版/juscite/dist/server/routes/threads.js getThread）：
+ * 原版 runtime 事实（dist/server/routes/threads.js getThread；参照目录已归档 _archive-legacy/juscite-Kun版/）：
  *   返回 ThreadSchema.parse(hydratedThread) —— ThreadSchema 含 `turns: z.array(TurnSchema).default([])`，
  *   且 hydrate 把 session items 灌进 turn.items。
  *

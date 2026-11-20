@@ -32,10 +32,10 @@
  *   4) 账本侧复用 A4 compactThread（head/tail 切分+compaction item+
  *      digest marker），B3-4 给 compactThread 加显式 keepRecent 参数；
  *   5) 事件对 compaction_started/completed 由 compact 链既有发射；
- *   6) 输出逐字段保 Kun snake_case 形状；节省额=head tokens×模型输入单价，
+ *   6) 输出逐字段保原版 snake_case 形状（Kun 线参照目录已归档 _archive-legacy/）；节省额=head tokens×模型输入单价，
  *      无价目表诚实 0；
  *   7) policy=auto，不豁免审批门（asking 策略同其它 juscite 工具过门）。
- *   显式弃置：Kun 的 sessionStore.rewriteItems 手术式改写不复活（kernel
+ *   显式弃置：原版（Kun 线）sessionStore.rewriteItems 手术式改写不复活（kernel
  *   自管上下文，两头改写必失同步）。
  *
  * Usage: node probes/probe-b3-mcp.mjs

@@ -8,7 +8,7 @@
 |---|---|
 | 逆向对象 | `packaging/out/app-dir/resources/app.asar` 内 `out/{main,preload,renderer}` |
 | 解包对照 | `packaging/out/asar-src/out/`（同目录产物，只读） |
-| 行为金标准 | `juscite-Kun版` / `juscite-kun-组员跑路前作品`（只读） |
+| 行为金标准 | `juscite-Kun版` / `juscite-kun-组员跑路前作品`——**已于 2026-11-20 归档至工作区 `_archive-legacy/`（issue #11），出处记载见 docs/archaeology/01·02** |
 | 契约面 | **112 invoke + 7 event** 通道（见 `src/shared/channels.ts`） |
 | 恢复台账 | [`../docs/shell-reverse-log-20261117.md`](../docs/shell-reverse-log-20261117.md) |
 

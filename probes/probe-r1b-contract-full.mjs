@@ -160,7 +160,7 @@ const SHELL_ONLY = new Set([
   'onApproval', 'onThreadUsage',
 ]);
 // 原版考古锚（业主仓 artifacts 行号/文件）——红线不外读，只作 ③ 具名注记
-const ARCH_RE = /(agent-loop|contracts\/|local-tool-host|thread-service|turn-service|routes\/threads|juscite-Kun|dist\/services|kun版)/i;
+const ARCH_RE = /(agent-loop|contracts\/|local-tool-host|thread-service|turn-service|routes\/threads|dist\/services)/i;
 // 通用噪声词（两仓无处不在，作证据无区分度）
 const NOISE = new Set([
   'runtime', 'renderer', 'shell', 'thread', 'threads', 'prompt', 'title', 'status', 'model',
