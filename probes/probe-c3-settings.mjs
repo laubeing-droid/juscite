@@ -165,12 +165,13 @@ console.log('== 3) secrets via host.keychain (fail-closed default) ==');
   check('sec/list-named-empty', 'secrets list 不抛 → {items:[], keychain:unavailable} 具名空表（has/status 语义的关闭态）',
     Array.isArray(listOff?.items) && listOff.items.length === 0 && listOff?.keychain === 'unavailable', JSON.stringify(listOff));
 
-  // 注入 keychain（B0-R3 壳链可达时由宿主装配注入；探针以内存 stub 同型）
+  // 注入 keychain（批2-03 起缝升级为 {get,set} 真存取两操作 face——原
+  // `(name)=>string` 形状 POST 存值会被丢弃；探针以内存 stub 同型，生产实现
+  // = 密文桥 face server/keychain-bridge.ts）
   const mem = new Map();
-  mounted.setKeychain(async (key) => {
-    const [name, len] = key.split(':');
-    if (!mem.has(name)) return null;
-    return `enc:${name}:${len}`;
+  mounted.setKeychain({
+    get: async (name) => (mem.has(name) ? mem.get(name) : null),
+    set: async (name, value) => { mem.set(name, value); },
   });
   const listOn = await call('GET', `${P}/secrets`, undefined);
   check('sec/list-on', '注入 keychain 后 list → keychain:available', listOn?.keychain === 'available', JSON.stringify(listOn));

@@ -21,6 +21,7 @@ import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { EventChannel } from '../shared/channels.js';
 import { LogSink } from './logs.js';
+import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keychain-bridge.js';
 import { SecretStore } from './secure-store.js';
 import { SettingsStore } from './settings.js';
 import { RuntimeSupervisor } from './runtime-client.js';
@@ -147,6 +148,14 @@ const runtime = new RuntimeSupervisor({
     model: settings.get().agents.juscite.model ?? '',
     endpointFormat: settings.get().agents.juscite.endpointFormat ?? ''
   }),
+  // 批2-03 (issue #14): ciphertext bridge - runtime keychain requests arrive on
+  // the child IPC channel and execute against the safeStorage SecretStore.
+  // Non-bridge messages return null (ignored); secrets never leave this process
+  // except as safeStorage ciphertext inside <userData>/secrets.json.
+  onChildMessage: (msg) =>
+    isRuntimeKeychainRequest(msg)
+      ? handleRuntimeKeychainRequest(msg, secrets)
+      : Promise.resolve(null),
   onLog: (line) => logs.append({ category: 'runtime', message: line })
 });
 
@@ -179,25 +188,31 @@ const debugTraces = new JsonCollection(join(userData, 'inline-completion-debug.j
  * window is still created only after the runtime is healthy).
  */
 // 0.2.0 parity + provider fix (2026-11-19): decrypt secrets BEFORE the runtime
-// child spawns - the lazy provider callback reads settings at spawn time, and
-// runtime.start() here runs BEFORE app.whenReady()/bootstrap's own
-// prepareSecrets call. Without this, the runtime child receives the `enc:`
-// ciphertext as its API key and every provider call fails with 401
-// "令牌已过期或验证不正确". Idempotent (second call is a no-op). On Windows the
-// keychain (DPAPI) is usable before app ready; if not, prepareSecrets keeps its
-// named plaintext-fallback branch (never a crash).
-settings.prepareSecrets();
-
-const runtimeBoot: Promise<void> = settings.runtime().autoStart
-  ? runtime.start().catch((error) => {
-      // A missing runtime build is a named, non-fatal condition: the shell must
-      // still show its UI and report the failure, never a blank window.
-      logs.append({
-        category: 'runtime',
-        message: `runtime start failed: ${error instanceof Error ? error.message : String(error)}`
-      });
-    })
-  : Promise.resolve();
+// child spawns - the lazy provider callback reads settings at spawn time.
+// 批2-03 (2026-11-20) root-cause correction: Electron 33 on Windows reports
+// safeStorage.isEncryptionAvailable() = FALSE before app ready (os_crypt keyset
+// not loaded yet - diagnosed with a minimal electron script: pre-ready false,
+// post-ready true). The old module-init prepareSecrets() therefore latched
+// usable=false (first-call-wins) and silently skipped plaintext migration AND
+// cleared `enc:` fields on the next boot - probe-b0r3 C1a/C1b/C1c/C2d/C2f red
+// at HEAD before this ticket's own changes (latent since the 2026-11-19 batch;
+// its "DPAPI is usable before app ready" comment was wrong for Electron 33).
+// Decrypt-before-spawn ORDER is preserved by starting the runtime after the
+// post-ready prepareSecrets resolves; the module-init overlap only ever bought
+// the Electron-ready milliseconds, and the CD-4 latch discipline (renderer
+// loads only after runtime health) is untouched.
+const runtimeBoot: Promise<void> = app.whenReady().then(() => {
+  settings.prepareSecrets();
+  if (!settings.runtime().autoStart) return undefined;
+  return runtime.start();
+}).catch((error) => {
+  // A missing runtime build is a named, non-fatal condition: the shell must
+  // still show its UI and report the failure, never a blank window.
+  logs.append({
+    category: 'runtime',
+    message: `runtime start failed: ${error instanceof Error ? error.message : String(error)}`
+  });
+});
 
 /** Push an event to every live renderer. */
 function broadcast(channel: EventChannel, payload: unknown): void {

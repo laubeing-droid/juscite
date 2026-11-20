@@ -114,6 +114,13 @@ interface SupervisorOptions {
    * Values travel ONLY in the child process environment - never logged.
    */
   provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string };
+  /**
+   * 批2-03（issue #14）壳↔runtime 密文桥：父子 IPC 消息 handler。在位时子进程
+   * 以第 4 stdio 通道 'ipc' spawn（缺省保持原三通道，spawn 形态不变），本类只
+   * 转发字节（红线不动：不解释消息语义，domain 原语由 handler 执行）；handler
+   * 永不 throw（错误回包由桥 handler 自负），自身抛错按具名日志收敛。
+   */
+  onChildMessage?: (msg: unknown) => Promise<unknown>;
   /** Child process stderr sink; never receives the bearer token. */
   onLog(line: string): void;
 }
@@ -275,7 +282,10 @@ export class RuntimeSupervisor {
     if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
     const child = spawn(process.execPath, args, {
       cwd: this.options.appRoot,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      // 批2-03: the 4th 'ipc' channel exists only when a bridge handler is
+      // wired - standalone/dev spawns without one keep the exact 3-channel
+      // stdio shape (bytes-only discipline: this class never reads messages).
+      stdio: this.options.onChildMessage ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       env: {
         ...process.env,
@@ -293,6 +303,20 @@ export class RuntimeSupervisor {
     child.stdout.on('data', (chunk: string) => this.options.onLog(chunk.trimEnd()));
     child.stderr.on('data', (chunk: string) => this.options.onLog(chunk.trimEnd()));
     this.options.onLog('spawn: listeners attached');
+    if (this.options.onChildMessage) {
+      child.on('message', (msg: unknown) => {
+        void Promise.resolve()
+          .then(() => this.options.onChildMessage!(msg))
+          .then((reply) => {
+            if (reply !== null && reply !== undefined && child.connected) child.send(reply);
+          })
+          .catch((error) => {
+            // A handler crash must never take the main process down; the
+            // runtime side holds the TTL, so a dropped reply converges there.
+            this.options.onLog(`runtime ipc handler failed: ${error instanceof Error ? error.message : String(error)}`);
+          });
+      });
+    }
     child.on('exit', (code, signal) => {
       this.ready = false;
       if (!this.stopping) {
