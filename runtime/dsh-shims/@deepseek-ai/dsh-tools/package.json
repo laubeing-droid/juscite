@@ -1,0 +1,8 @@
+{
+  "name": "@deepseek-ai/dsh-tools",
+  "version": "0.0.0-juscite-shim",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Juscite DSH-compat shim (批2-01 架-1): the bare-name '@deepseek-ai/dsh-tools' that real ecosystem plugins import for defineTool. Staged into a mounted plugin's node_modules as a junction; NOT the upstream package. defineTool keeps the author-DSL shape verbatim (name/description/parameters/output/execute) so runtime/src/host/dsh translate.ts reads it; upstream validation (TypeError on missing output) is intentionally NOT replicated - the Juscite ToolDef face has no output field (module-contract §6.1), the translator drops it with a named mount note."
+}

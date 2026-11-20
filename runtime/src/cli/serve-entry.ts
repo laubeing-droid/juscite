@@ -18,7 +18,7 @@ import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
 import { GuiToolContext, GUI_TOOL_NAMES } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
-import { LEGAL_TOOL_NAMES } from '../server/tool-allowlist.js';
+import { LEGAL_TOOL_NAMES, registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
 import { ApprovalGate } from '../server/approval-gate.js';
 import { UserInputGate } from '../server/user-input-gate.js';
 import { OfficeFallbackRegistry } from '../server/office-fallback.js';
@@ -38,6 +38,7 @@ import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js'
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { CodexAuthManager } from '../auth/codex-account.js';
 import { CodexDelegate } from '../delegate/codex-delegate.js';
+import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -556,6 +557,38 @@ function main(): void {
     codexAuth,
   });
 
+  // 批2-01 架-4（DSH 神似化·manifest 声明式装配）：插件装配清单——缺省
+  // <dataDir>/dsh-plugins/plugins.json，JUSCITE_PLUGINS_MANIFEST 覆盖路径。
+  // 清单缺失 = 面休眠不挂任何插件（与 MCP config 同姿态）；坏清单/单插件失败
+  // = 具名 stderr，进程与其余插件继续（module-contract §2.2 同构）。挂载出的
+  // 插件工具经 registerExternalToolNames/Policies 出线到动态工具名侧（模型
+  // 嘴面激活在批3-01 EXACT-NAME 注册面）；审批/追问全走既有 I-3/A7 门。
+  const pluginsManifestPath = process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || defaultPluginsManifestPath(dataDir);
+  const dshHost = new DshPluginHost({
+    dataDir,
+    store,
+    bus,
+    gate,
+    userInputGate,
+    approvalPolicy: config.approvalPolicy ?? 'auto',
+    registerToolNames: registerExternalToolNames,
+    registerToolPolicies: registerExternalToolPolicies,
+    logger: {
+      info: (msg) => process.stderr.write(`[juscite runtime] ${msg}\n`),
+      warn: (msg) => process.stderr.write(`[juscite runtime] WARN ${msg}\n`),
+      error: (msg) => process.stderr.write(`[juscite runtime] ERROR ${msg}\n`),
+    },
+  });
+  void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {
+    if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
+      process.stderr.write(
+        `[juscite runtime] dsh plugins: ${report.started.length} started, ${report.failed.length} failed, ${report.skipped.length} skipped (manifest: ${pluginsManifestPath})\n`,
+      );
+    }
+  }).catch((err) => {
+    process.stderr.write(`[juscite runtime] ERROR dsh plugins manifest assembly failed: ${String((err as Error)?.message ?? err)}\n`);
+  });
+
   // release the sqlite handle (WAL checkpoint) on shutdown
   const closeKnowledge = () => {
     try {
@@ -565,6 +598,12 @@ function main(): void {
     }
     try {
       learning?.stop();
+    } catch {
+      // disposable
+    }
+    // 批2-01 架-4：DSH 插件退役（逆序 disposer + staging 清理）
+    try {
+      dshHost.disposeAll();
     } catch {
       // disposable
     }

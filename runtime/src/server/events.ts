@@ -12,6 +12,11 @@ export interface EventSubscriber {
   (ev: RuntimeEvent): void;
 }
 
+/** 进程级旁听（不绑线程；批2-01 架-2 DSH shim 订阅面）。 */
+export interface GlobalEventSubscriber {
+  (threadId: string, ev: RuntimeEvent): void;
+}
+
 /** events PK(thread_id, seq) UNIQUE failure from better-sqlite3 (code
  * SQLITE_CONSTRAINT_PRIMARYKEY); matched by code first, message as fallback
  * so the heal never fires on unrelated constraint errors. */
@@ -23,6 +28,9 @@ function isEventsSeqUniqueViolation(err: unknown): boolean {
 
 export class EventBus {
   private subscribers = new Map<string, Set<EventSubscriber>>();
+  /** 进程级旁听者（批2-01 架-2：DSH shim ctx.on 的实接线；只读面——
+   * 只在 emit 扇出处追加通知，不改 emit/persist 语义）。 */
+  private globalSubscribers = new Set<GlobalEventSubscriber>();
 
   constructor(private store: Store) {}
 
@@ -44,6 +52,7 @@ export class EventBus {
     }));
     const subs = this.subscribers.get(threadId);
     if (subs) for (const s of subs) s(ev as unknown as RuntimeEvent);
+    for (const g of this.globalSubscribers) g(threadId, ev as unknown as RuntimeEvent);
     return ev;
   }
 
@@ -119,6 +128,16 @@ export class EventBus {
     return () => {
       set!.delete(sub);
       if (set!.size === 0) this.subscribers.delete(threadId);
+    };
+  }
+
+  /** 进程级旁听订阅（追加式增量，批2-01 架-2）：每个 emit 扇出到旁听者。
+   * 只订阅既有 kind 的机检在调用方（host/event-directory），本方法不做 kind
+   * 判断（bus 面语义不变）。返回 disposer。 */
+  subscribeAll(sub: GlobalEventSubscriber): () => void {
+    this.globalSubscribers.add(sub);
+    return () => {
+      this.globalSubscribers.delete(sub);
     };
   }
 }

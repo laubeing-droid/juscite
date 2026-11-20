@@ -1,0 +1,8 @@
+{
+  "name": "@deepseek-ai/dsh-user-questions",
+  "version": "0.0.0-juscite-shim",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Juscite DSH-compat shim (批2-01 架-1): the bare-name '@deepseek-ai/dsh-user-questions' real ecosystem plugins import for question-form constants. Staged into a mounted plugin's node_modules as a junction; NOT the upstream package. TIMED_WAIT_PARAMETER is pinned to the upstream value 'timeout' (official dsh repo packages/interaction/user-questions/src/projection.ts:37) so the timed ask_user_question tool's parameter key matches the ecosystem wire shape."
+}

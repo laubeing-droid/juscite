@@ -1,0 +1,6 @@
+# 探针侧合成包装（形状按 P1-HOST-API.md §1.3 官方 bundle 语法；本体 index.js
+# 为官方真插件原样拷贝——见 PROVENANCE.md）。bundle 层 = 只 insert 自己这一行，
+# 与 dsh-cost-meter / dsh-vibe-math 的真实 bundle patch 同构。
+- insert:
+    - id: juscite-tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
