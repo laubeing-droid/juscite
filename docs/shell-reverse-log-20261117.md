@@ -646,3 +646,39 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 素材已核实到位（只读检查）：
 `../juscite-trademark-2026-11-06-wordmark-oneline/00-masters-svg/` 下 **12 个 SVG** 齐备，含指定主标 `01-mark-graphic-bw.svg`（738 B）。
 R2 开工前**不改构图**（CNIPA 注册商标锁定构图）。但 R2 按裁定「R1a 收口后接」，故 R1a 未收口期间 **R2 不启动**。
+
+---
+
+## 10. U-10 白名单外 11 通道建账（2026-11-20，批1-05 票#13 件6）
+
+> 出处：`port-plan-modular-20261117.md` §7 U-10（:1329）——0.3.0 vendored 壳时代发现
+> 「preload `ALLOWED` 白名单外确有注册的 11 个通道」，建议「以『未暴露面』独立建账，
+> 不并入 202」。本节=该独立账，按业主「同意1-15」（53 项表 #11/#14 去重口径）落账。
+> **不并入**本文件 §1.2 的 112 通道台账单位（两套口径不相干）。
+
+### 10.1 原发现（0.3.0 vendored 壳，port-plan U-10 原文口径）
+
+| 通道族 | 数量 | 通道 |
+|---|---|---|
+| `license:*` | 6 | vendored `license.js` 许可体系（与 U-11 同族：`assertAiAllowed` 空实现、纯本地验签+硬件绑定） |
+| `account:plans` / `account:subscribe` / `account:checkout:refresh` | 3 | 付费/账号商业面 |
+| `redaction:source:drop` | 1 | 脱敏页面域通道（脱敏域现行走 runtime `/v1` 面，M06/M07） |
+| `app:version` | 1 | 版本号读取 |
+
+### 10.2 现态核查（2026-11-20，重建壳源树=现役交付面；gate shellmain 步以重建产物 /MIR 替换 asar-src）
+
+| 通道 | 重建壳现态 | 证据 | 处置 |
+|---|---|---|---|
+| `app:version` | **已收编进白名单** | `shell-source/src/shared/channels.ts:104`（ALLOWED 集内）+ `preload/index.ts:332`（getAppVersion）+ `main/ipc.ts` 处理器在位 | ✅ 消账 |
+| `license:*` ×6 | **未随重建存活**（全树零命中） | `shell-source/src` grep `license:` = 0（channels.ts / preload / ipc.ts 三面） | 挂 U-11 业主裁定（原设计未纳入、列暂缓） |
+| `account:*` ×3 | **未随重建存活**（全树零命中） | 同上 grep `account:` = 0 | 付费/账号商业面，业主裁定是否纳入 |
+| `redaction:source:drop` ×1 | **未随重建存活**（全树零命中） | 同上 grep = 0；脱敏域通道现行走 runtime HTTP 面 | 无消费方，无需补建 |
+
+### 10.3 白名单完整性普查（2026-11-20 实测）
+
+- `shell-source/src/shared/channels.ts` `ALLOWED` 集合计 **118** 条字面量；
+- `shell-source/src/preload/index.ts` `invoke()` 通道面去重后 **112** 条，**全部 ∈ ALLOWED**（白名单外 0 条）；
+- 结论：**现役重建壳=preload 白名单外注册通道 0 个**——U-10「总数口径 ±11」的 UNKNOWN 关闭
+  （vendored 壳不再交付；其 11 通道中 1 个已收编、10 个未随源码接管存活，无隐性功能面随包）。
+- 后续若启用 license/account 族：按 B2 六能力 capability 化路径重建 + 通道入 `ALLOWED`
+  白名单，不走白名单外注册（本账关闭前为新通道的准入基线）。

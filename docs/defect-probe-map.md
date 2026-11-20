@@ -92,7 +92,7 @@
 | 429 余额不足附记（非产品缺陷） | 事件流取证已定案（配额窗口耗尽，次日恢复） | 无缺陷面；归因修正记载在 improvement-log |
 | 实测过程事故两则（数据隔离/工件管理，2026-11-14） | 工程过程纪律，非产品代码 | 工法卡在档（.ps1 落盘执行/大文件哈希即时算） |
 | BH-23 现场可达性 | 需真内核取证（真 key 会话抓 /event 原始流，查 role=user 的 part.updated 帧数>1） | `probe-bug-bh23.mjs` 已锁机理（构造序列）；真内核轮跑通后在文件头补记 |
-| spec-erratum-candidate SE-01/02/03 | 勘误候选，待业主批量裁定，非代码缺陷 | SE-01 与 BH-02 修复联动（delta=增量勘误）；SE-02/SE-03 为清单口径修正，无代码面 |
+| spec-erratum-candidate SE-01/02/03 | ~~勘误候选，待业主批量裁定~~ **2026-11-20 已批落地（业主「同意1-15」，批1-05 票#13 件2）** | SE-01 与 BH-02 修复联动（delta=增量勘误，在档）；SE-02=K1 清单口径勘误（runtime 面无此能力=设计如此，模型列表壳→上游直连）；SE-03=L5 按需拉起口径勘误（0.4.0 复活链由主进程 SSE 重连承担，probe-l5-watchdog 打包态实测）——两处已注记 `docs/bug-hunt/00-ledger.md` §四 + `docs/archive-0.2.0/feature-test-report-0.2.0.md` §4-E-7 对应行 |
 | SILENCE_MS env 旋钮 | ~~不存在（代码常量）~~ **2026-11-15 B2-5 更新：旋钮已存在**——JUSCITE_TURN_SILENCE_MS（turn-manager.ts:24，默认 150s 不变） | 小值档已实测：probe-b2-guardrails11 S3 以 400ms 档真触发（failed+"silent"+解锁）；150s 真值档仍由 probe-stress-longsession 覆盖（150,810ms 复验） |
 
 ## 六、cleared 面（反例扛住）的守卫归属
@@ -113,6 +113,7 @@
 - 复现（23）：probe-bug-bh01…bh23.mjs —— **2026-11-15 修复批1-5 后**：bh01..bh22 已全部完成两步翻绿（断言翻转为回归守卫 + 同提交落地修复），记账轮复核实跑全部 exit 0；bh23 维持 BUG-CONFIRMED(机理) + exit 0 口径（EV-01 真内核取证挂账，未翻转）
 - 压测（3）：probe-stress-{concurrency,faultinjection,longsession}.mjs
 - 稳定性三件（2026-11-15 增补，提交 `5843c55`，非深挖轮口径）：probe-l5-watchdog.mjs（打包态自愈链 L5-PASS 20 checks，含 FIX-09 联动）/ probe-g1-pipeline.mjs（G1 流水线五步全链，app-dir+baseline 双树 8 checks）/ probe-h3-status.mjs（H3 workspace/status 真实现 7 checks）——记账轮 2026-11-15 复核实跑三探针全绿；probe-deferred-stubs 同步摘除 workspace/status 501 stub 档
+- L5 补位件（2026-11-20，批1-05 票#13 件3）：probe-l5-errorcodes.mjs（错误码族+端口 fallback×50，12 checks——真类 start() 循环 50 次尝试上界/runtime_offline·unhealthy 行为级/watchdog 3 连败阈值/auth_required 共享解析器双形状/真实 spawn 单跳集成）——补 improvement-log 2026-11-15 注记①的「grep 探针零命中」缺口；记账轮实跑 12/12 全绿
 - B2 批次五件（2026-11-15 增补，提交 `0406e9c`/`714b71f`/`544ebe4`/`b99b4a1`/`c3aba70`）：probe-b2-a4-threadops（65 checks）/ probe-b2-a6-approval（46）/ probe-b2-a7-questions（40）/ probe-b2-p1-events（17）/ probe-b2-guardrails11（20）——记账轮同日复核实跑全绿；probe-approvals/probe-deferred-stubs 随 501 stub 摘除同批改版。注：runtime/dist 更新后 packaging 产物树过期，probe-l5-watchdog byte-equal 自验按设计会红（repack-lite+E-3 联动，非回归）
 - B3 批次五件（2026-11-16 增补，提交 `9354e0a`/`1e3e11d`/`2b9b2c2`/`0ce3364`/`0db06dd`）：probe-b3-mcp（18 checks，MCP 地基/具名放行表/runtime-tools 诊断/compress_context 语义）/ probe-b3-tools-skills（21，技能四工具）/ probe-b3-tools-doc（31，文书四工具）/ probe-b3-tools-compliance（35，合规三工具+I1 路由）/ probe-b3-pkulaw（44，三 transport/异步注册/兜底鉴权/BM25）——记账轮 2026-11-16 复核实跑五探针全绿（tsc TSC_OK；被动面 regress-tools/deferred-stubs/bh06 同轮 PASS）；probe-regress-tools 随具名放行表同批改版（前缀正则→EXACT-NAME）
 - B4 批次两件（2026-11-16 增补，提交 `2e2655f`/`e04eb56`）：probe-b4-d2-skills（18 checks，D2 列表/详情/refresh/install+与 MCP 工具面同源）/ probe-b4-d3-inject（24 checks，D3 匹配四档/上限 3/预算 24KB/截断标注/lastInjection）——记账轮复核实跑双绿；probe-regress-part-echo 增 aug-1..4 档（B3-5 增广守卫回归）、probe-deferred-stubs 随 501 stub 摘除同批改版；part-echo 复核首跑 exit=1 无诊断输出（并行跑疑端口冲突）复跑两轮全绿，瞬时假红留档

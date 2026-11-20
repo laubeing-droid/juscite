@@ -17,7 +17,9 @@
  *      instructions、install_skill 原版语义（复制到用户根、重复拒装、
  *      overwrite 覆盖、非法源 isError）与 §11 >8000 截断。
  *   D. policy 字段接 B2 审批门（真实 mcp-server + on-request 运行时）：
- *      auto 工具不挂起；install_skill 挂起→allow 执行 / deny 拒执行。
+ *      auto 工具不挂起；install_skill 挂起→allow 执行 / deny 拒执行；
+ *      S4/A12 注入链缓解：审批卡 summary 携 SKILL.md instructions 摘要
+ *      （D4 正常预览 / D5 缺失 fail-soft 具名降级；issue #13 件5）。
  *
  * 运行：node probes/probe-b3-tools-skills.mjs（端口冲突等 3 秒重试一次）
  */
@@ -559,6 +561,25 @@ try {
     Boolean(asked2) && denied.status === 200
       && denyResult.isError === true && String(denyResult.parsed?.error).includes('not approved'),
     JSON.stringify({ asked: asked2 ?? null, denied: denied.status, result: denyResult.parsed }));
+
+  // S4/A12（issue #13 件5）：install_skill 审批卡携 SKILL.md instructions 摘要——
+  // 注入链人工闸信息面从「只显路径」升级为「路径+有界正文预览」。
+  check('D4', 'S4 注入链缓解：install_skill 审批卡 summary 携 [instructions 摘要]（SKILL.md 正文有界预览，不只路径）',
+    Boolean(asked) && String(asked?.summary).includes('[instructions 摘要]')
+      && String(asked?.summary).includes('安装后立即可加载'),
+    String(asked?.summary).slice(0, 200));
+
+  const noMdSource = join(TMP, 'no-skill-md-dir');
+  mkdirSync(noMdSource, { recursive: true });
+  faceAsk.pushToolPart('install_skill');
+  const mdPending = mcpAsk.callTool('install_skill', { source_path: noMdSource });
+  const asked3 = await waitApproval(faceAsk, threadId, asked2?.approvalId);
+  const denied3 = asked3 ? await decide(faceAsk, asked3.approvalId, 'deny') : { status: 0 };
+  const mdResult = await mdPending;
+  check('D5', 'S4 fail-soft：SKILL.md 缺失 → 摘要降级具名不可读注记（ask 不崩，deny 照常拒执行）',
+    Boolean(asked3) && String(asked3?.summary).includes('[instructions 摘要不可读')
+      && denied3.status === 200 && mdResult.isError === true,
+    String(asked3?.summary).slice(0, 200));
 } finally {
   mcpAsk.child.kill('SIGKILL');
 }

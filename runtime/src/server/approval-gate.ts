@@ -20,6 +20,8 @@
  *  - turn end: the delegate expires all still-pending approvals of its turn
  *    (interrupt / guardrail trip / completion) via expireTurn().
  */
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import type { EventBus } from './events.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem } from '../contract/types.js';
@@ -154,6 +156,31 @@ export type McpToolPolicy = 'auto' | 'on-request' | 'never';
 let askToolApprovalSeq = 0;
 
 /**
+ * S4/A12 (issue #13 件5, 2026-11-20): install_skill asks carry a bounded
+ * SKILL.md instructions excerpt so the human gate sees WHAT the skill
+ * instructs, not just the source path (prompt-injection → malicious-skill
+ * chain mitigation, ROUTE-AND-RISKS-20261120 S4). Fail-soft by contract: an
+ * unreadable source degrades to a named note and the ask itself never
+ * crashes; the preview is read-only and size-capped before parsing.
+ */
+const INSTALL_PREVIEW_CHARS = 400;
+const INSTALL_PREVIEW_READ_CAP = 65_536;
+export function installSkillInstructionsPreview(args: Record<string, unknown>): string {
+  const sourcePath = typeof args.source_path === 'string' ? args.source_path.trim() : '';
+  if (!sourcePath) return '';
+  let body = '';
+  try {
+    const raw = readFileSync(join(resolve(sourcePath), 'SKILL.md'), 'utf8');
+    body = raw.length > INSTALL_PREVIEW_READ_CAP ? raw.slice(0, INSTALL_PREVIEW_READ_CAP) : raw;
+  } catch (error) {
+    return `\n[instructions 摘要不可读：${String((error as Error)?.message ?? error).slice(0, 120)}]`;
+  }
+  const stripped = body.replace(/^---\r?\n[\s\S]*?\r?\n---\s*/, '').trim();
+  const preview = stripped.replace(/\s+/g, ' ').slice(0, INSTALL_PREVIEW_CHARS);
+  return `\n[instructions 摘要] ${preview}${stripped.length > INSTALL_PREVIEW_CHARS ? '…' : ''}`;
+}
+
+/**
  * A6 MCP-executor interception: the juscite-gui local MCP server asks here
  * BEFORE executing a tool call (the kernel gives MCP calls no permission
  * gate, and the 1.19.5 serve binary fires no permission.asked for its own
@@ -200,7 +227,9 @@ export async function askToolApproval(
   // semantics); untrusted keeps asking them (no session allow-list here)
   if (toolPolicy === 'auto' && policy !== 'untrusted') return { required: false };
   const args = input.args ?? {};
-  const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})`;
+  const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})${
+    input.tool === 'install_skill' ? installSkillInstructionsPreview(args) : ''
+  }`;
   // unique per call: the model may retry or call the same tool twice in one
   // turn (live forensics 2026-11-15: kernel-side MCP timeout + retry made the
   // (turn,tool) key collide) - a fresh seq keeps every ask its own approval
