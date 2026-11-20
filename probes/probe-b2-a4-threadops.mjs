@@ -342,14 +342,28 @@ try {
       // 守卫）同 server 入册——B7-5 批漏更 census，2026-11-16 复核轮补账（同
       // fix-queue 探针翻转纪律）。
       const K3_CODEX_AUTH = ['codex_auth_login', 'codex_auth_logout', 'codex_auth_status'];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识 14 + C1 记忆四 + F2 学习六 + C4 附件三 + A8 委派一 + K3 账号三在册',
+      // 批3-01（issue #3①，2026-11-20）：一方 24 工具（原版 firstPartyServer.js
+      // 六 server/24 工具 EXACT 名，定义 tools/firstparty-tools.ts，守卫
+      // probe-b3-tools-firstparty.mjs）同 server 入册——census 49→73（同
+      // fix-queue 探针翻转纪律；request_office_fallback 资格显隐口径不变）。
+      const B3_FIRST_PARTY = [
+        'search_laws', 'search_laws_batch', 'get_law_articles_batch', 'get_law', 'get_law_article', 'get_law_history',
+        'refine_research_candidates', 'read_research_record', 'update_research_record',
+        'list_cases', 'get_case',
+        'list_case_files', 'search_workspace', 'read_case_material',
+        'list_skill_resources', 'read_skill_resource', 'search_skill_resources',
+        'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
+        'list_schedule', 'list_tasks', 'check_party_conflict',
+      ];
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识 14 + C1 记忆四 + F2 学习六 + C4 附件三 + A8 委派一 + K3 账号三 + 批3-01 一方 24 在册',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
           && F2_LEARNING.every((n) => names.includes(n)) && C4_ATTACHMENTS.every((n) => names.includes(n))
           && A8_DELEGATION.every((n) => names.includes(n)) && K3_CODEX_AUTH.every((n) => names.includes(n))
+          && B3_FIRST_PARTY.every((n) => names.includes(n))
           && !names.includes('request_office_fallback')
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + F2_LEARNING.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + K3_CODEX_AUTH.length,
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + F2_LEARNING.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + K3_CODEX_AUTH.length + B3_FIRST_PARTY.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan
