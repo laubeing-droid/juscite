@@ -684,7 +684,7 @@ export const FIRST_PARTY_TOOL_DEFS: ToolDef[] = [
   },
   {
     name: 'check_party_conflict',
-    description: '利益冲突核查：按当事方名称在客户档案与冲突台账内核查并落一条核查记录（mutating，asking 策略下过审批门）。',
+    description: '利益冲突核查：按当事方名称对案件当事人与客户名册做归一化四级匹配（全半角/括号/组织后缀归一、互含），命中带严重度与理由；核查与否都落一条台账记录（mutating，asking 策略下过审批门）。',
     inputSchema: {
       type: 'object',
       properties: { partyName: string('当事方名称。') },

@@ -121,6 +121,16 @@ import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
 import type { Router } from '../server/router.js';
+import {
+  type ConflictSeverity,
+  type NameMatchLevel,
+  type PartyRole,
+  ROLES,
+  SEVERITY_RANK,
+  nameMatchLevel,
+  reasonOfHit,
+  severityOfNameHit,
+} from './cases-conflict-model.js';
 
 export const CASES_MODULE_NAME = 'juscite.cases.registry';
 
@@ -178,6 +188,27 @@ export interface CaseNoteRow {
   createdAt: number;
 }
 
+/** 批7-06 判定核升级：单条命中明细（判定核产出，落 hit_detail JSON）。
+ * 旧简版行（hit_detail NULL）如实带 hitDetail:null——不伪造判定明细。 */
+export interface ConflictHitDetail {
+  /** 命中腿：本库案件当事人 / 宿主注入客户名册（zcode HIT_TYPES 双腿的主仓形态，见该文件头注）。 */
+  source: 'case_party' | 'client_roster';
+  /** case_party 腿的案件 id；名册腿恒 null（名册行无案件绑定）。 */
+  caseId: string | null;
+  /** 存档侧命中名。 */
+  name: string;
+  matchLevel: NameMatchLevel;
+  matchedRatio: number;
+  severity: ConflictSeverity;
+  reason: string;
+  /** 存档登记身份：名册恒 CLIENT（客户名册=委托方）；case_party 行 role 落七值闭集内用原值，越域兜底 OTHER。 */
+  storedRole: PartyRole;
+  /** role 越出闭集时的原文（审计用；闭集内= null）。 */
+  roleRaw: string | null;
+  /** case_party 行 client_name 快照（如有）。 */
+  clientName: string | null;
+}
+
 export interface ConflictCheckRow {
   id: string;
   queryName: string;
@@ -187,6 +218,8 @@ export interface ConflictCheckRow {
   status: 'open' | 'resolved';
   createdAt: number;
   resolvedAt: number | null;
+  /** 批7-06 判定核升级：检索角色 + 命中明细列表（按严重度降序，同分保持插入序）；旧简版行 = null。 */
+  hitDetail: { queryRole: PartyRole; hits: ConflictHitDetail[] } | null;
 }
 
 /** 目录导入单文件回执：parseStatus 恒 'deferred'（解析执行面属 M05/M04 文档
@@ -375,7 +408,8 @@ export class CasesRegistryStore {
         hit_source TEXT,
         status TEXT NOT NULL DEFAULT 'open',
         created_at INTEGER NOT NULL,
-        resolved_at INTEGER
+        resolved_at INTEGER,
+        hit_detail TEXT
       );
       CREATE TABLE IF NOT EXISTS case_ai_requests (
         id TEXT PRIMARY KEY,
@@ -396,6 +430,14 @@ export class CasesRegistryStore {
         created_at INTEGER NOT NULL
       );
     `);
+    // 批7-06 判定核升级：存量库补 hit_detail 列（tasks-board.ts ALTER 守卫先例）；
+    // 升级前落账的旧简版行 hit_detail 保持 NULL（读侧如实 hitDetail:null）。
+    {
+      const cols = this.db.prepare('PRAGMA table_info(conflict_checks)').all() as { name: string }[];
+      if (!cols.some((c) => c.name === 'hit_detail')) {
+        this.db.exec('ALTER TABLE conflict_checks ADD COLUMN hit_detail TEXT');
+      }
+    }
     this.caseRoot = caseRoot ?? null;
   }
 
@@ -668,26 +710,94 @@ export class CasesRegistryStore {
   }
 
   // ---- M02 冲突（conflict:check/resolve；名册源经宿主注入 clientNames） ----
+  //
+  // 批7-06 判定核升级（issue #24；zcode conflictModel 语义移植，判定核 =
+  // cases-conflict-model.ts 单源，旧「SQL name=? 精确 + 名册 ===」简版退役）：
+  //   - 查询角色 = OPPOSING_PARTY 缺省（zcode 预检 B3 同款；本面入参只有名称）；
+  //   - 两腿候选（本库 case_party 全行 + 宿主注入名册）逐行过判定核四级双向
+  //     匹配（EXACT＞NORMALIZED_EQUAL＞CONTAINS＞NORMALIZED_CONTAINS）；
+  //   - 严重度按矩阵（EXACT）/归一降 1（NORMALIZED_EQUAL）/互含恒 LOW，reason
+  //     句式走判定核 reasonOfHit 单源；
+  //   - 兼容面：hit_party/hit_case_id/hit_source 沿旧语义（case_party 腿优先，
+  //     精确命中值与旧简版逐位同——probe-c3-cases 冲突断言零改动过验）；
+  //     判定明细（含命中列表/严重度/reason）落 hit_detail JSON 新列。
+  // 主仓形态裁剪：case_parties/client 表无证件列、role 为自由串（闭集外兜底
+  // OTHER 兜 MEDIUM + roleRaw 留审计原文）、无收案实体（详见判定核头注）。
 
-  /** 名称比对：本库 case_party + 宿主注入名册（clientNames）。命中写 conflict_checks。 */
+  /** 检索角色缺省：zcode 预检 B3「缺省=对方」。 */
+  static readonly CONFLICT_QUERY_ROLE: PartyRole = 'OPPOSING_PARTY';
+
+  /** 存档 role → 判定核七值闭集：闭集内原值；越域兜底 OTHER（矩阵落 MEDIUM 兜底格）并留原文。 */
+  private static toStoredPartyRole(role: string): { storedRole: PartyRole; roleRaw: string | null } {
+    return (ROLES as readonly string[]).includes(role)
+      ? { storedRole: role as PartyRole, roleRaw: null }
+      : { storedRole: 'OTHER', roleRaw: role };
+  }
+
+  /** 名称比对（判定核四级匹配）：本库 case_party + 宿主注入名册（clientNames）。命中与否都写 conflict_checks。 */
   checkConflict(queryName: string, rosterNames: readonly string[]): ConflictCheckRow {
-    const hitParty = this.db
-      .prepare('SELECT name, case_id FROM case_parties WHERE name = ? ORDER BY created_at ASC LIMIT 1')
-      .get(queryName) as { name: string; case_id: string } | undefined;
-    const rosterHit = rosterNames.find((n) => n === queryName) ?? null;
+    const queryRole = CasesRegistryStore.CONFLICT_QUERY_ROLE;
+    const hits: ConflictHitDetail[] = [];
+    // 腿①：本库 case_party 全行（旧简版只取精确命中首行；升级=全行过判定核）
+    const partyRows = this.db
+      .prepare('SELECT name, case_id, role, client_name FROM case_parties ORDER BY created_at ASC, id')
+      .all() as { name: string; case_id: string; role: string; client_name: string | null }[];
+    for (const row of partyRows) {
+      const m = nameMatchLevel(queryName, row.name);
+      if (!m) continue;
+      const { storedRole, roleRaw } = CasesRegistryStore.toStoredPartyRole(row.role);
+      hits.push({
+        source: 'case_party',
+        caseId: row.case_id,
+        name: row.name,
+        matchLevel: m.level,
+        matchedRatio: m.ratio,
+        severity: severityOfNameHit(m.level, queryRole, storedRole),
+        reason: reasonOfHit({ matchedField: 'name', matchLevel: m.level, matchedRatio: m.ratio, storedRole }),
+        storedRole,
+        roleRaw,
+        clientName: row.client_name,
+      });
+    }
+    // 腿②：客户名册（存档身份恒 CLIENT——对手×委托客户 = 矩阵 BLOCKING 格，D2 同款）
+    for (const raw of rosterNames) {
+      const name = String(raw ?? '').trim();
+      if (!name) continue;
+      const m = nameMatchLevel(queryName, name);
+      if (!m) continue;
+      hits.push({
+        source: 'client_roster',
+        caseId: null,
+        name,
+        matchLevel: m.level,
+        matchedRatio: m.ratio,
+        severity: severityOfNameHit(m.level, queryRole, 'CLIENT'),
+        reason: reasonOfHit({ matchedField: 'name', matchLevel: m.level, matchedRatio: m.ratio, storedRole: 'CLIENT' }),
+        storedRole: 'CLIENT',
+        roleRaw: null,
+        clientName: null,
+      });
+    }
+    // 同源同名去重留最高严重度（键 = source+caseId+name），按严重度降序（稳定，同分保持插入序）
+    const byKey = new Map<string, ConflictHitDetail>();
+    for (const h of hits) {
+      const key = `${h.source}\u0000${h.caseId ?? ''}\u0000${h.name}`;
+      const prev = byKey.get(key);
+      if (!prev || SEVERITY_RANK[h.severity] > SEVERITY_RANK[prev.severity]) byKey.set(key, h);
+    }
+    const ranked = [...byKey.values()].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+    // 兼容列沿旧语义：case_party 腿优先（精确命中时取值与旧简版逐位同；名册腿不写 hit_party）
+    const partyHits = ranked.filter((h) => h.source === 'case_party');
+    const rosterHits = ranked.filter((h) => h.source === 'client_roster');
+    const hitParty = partyHits[0]?.name ?? null;
+    const hitCaseId = partyHits[0]?.caseId ?? null;
+    const hitSource = partyHits.length ? 'case_party' : rosterHits.length ? 'client_roster' : null;
+    const hitDetailJson = JSON.stringify({ queryRole, hits: ranked });
     const id = `conflict_${randomUUID()}`;
     const now = Date.now();
     this.db
-      .prepare('INSERT INTO conflict_checks (id, query_name, hit_party, hit_case_id, hit_source, status, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)')
-      .run(
-        id,
-        queryName,
-        hitParty?.name ?? null,
-        hitParty?.case_id ?? null,
-        hitParty ? 'case_party' : rosterHit ? 'client_roster' : null,
-        'open',
-        now,
-      );
+      .prepare('INSERT INTO conflict_checks (id, query_name, hit_party, hit_case_id, hit_source, status, created_at, resolved_at, hit_detail) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)')
+      .run(id, queryName, hitParty, hitCaseId, hitSource, 'open', now, hitDetailJson);
     return this.getConflict(id)!;
   }
 
@@ -905,6 +1015,7 @@ interface ConflictDbRow {
   status: string;
   created_at: number;
   resolved_at: number | null;
+  hit_detail: string | null;
 }
 
 interface AiRequestDbRow {
@@ -1082,6 +1193,10 @@ function rowToStage(r: StageDbRow): CaseStageRow {
 }
 
 function rowToConflict(r: ConflictDbRow): ConflictCheckRow {
+  // hit_detail 由本模块 checkConflict 写入（合法 JSON）；空值=旧简版行（升级前落账）。
+  const hitDetail = r.hit_detail
+    ? (JSON.parse(r.hit_detail) as ConflictCheckRow['hitDetail'])
+    : null;
   return {
     id: r.id,
     queryName: r.query_name,
@@ -1091,6 +1206,7 @@ function rowToConflict(r: ConflictDbRow): ConflictCheckRow {
     status: r.status === 'resolved' ? 'resolved' : 'open',
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
+    hitDetail,
   };
 }
 
