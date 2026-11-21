@@ -34,6 +34,10 @@
  *   ER-SUM    §5/尾汇总「8✅+2❌」与「usage 无消费者」——❌ 两项已修、usage
  *             消费点已勘误（doc §4.1 行 243 自载），汇总格落后
  *
+ * 语料重基准（批8-04 #43，2026-11-21）：壳侧 4 件 renderer chunk 锚从 Kun 时代哈希
+ *   重锚批3a 接管后 HEAD vendored 实况（对照表见 SHELL_FILES 段注）——8/65 存量红
+ *   逐条复核全为锚过期，零真契约破坏。
+ *
  * 断言组：
  *   R1/  262 行全覆盖（行数钉死、逐行有判定、①②证据在位、③具名原因）
  *   RT/  kind 全集（src types union）↔ doc 引用；emit 位点（dist）；11 端点恰一命中
@@ -95,10 +99,15 @@ check('RT/corpus', `runtime src/dist 证据语料 12+12 文件全部可读（dis
 
 // 1b) 壳侧 vendored 产物（I-6 只读）+ 打包 app-dir pristine main 代理
 const SHELL_FILES = [
-  { name: 'renderer-vendored/AppShell-CPumORKe.js', path: P('shell-source', 'renderer-vendored', 'assets', 'AppShell-CPumORKe.js') },
-  { name: 'renderer-vendored/Workbench-D3nPo2ps.js', path: P('shell-source', 'renderer-vendored', 'assets', 'Workbench-D3nPo2ps.js') },
-  { name: 'renderer-vendored/use-thread-usage-s-7Tv2Z3.js', path: P('shell-source', 'renderer-vendored', 'assets', 'use-thread-usage-s-7Tv2Z3.js') },
-  { name: 'renderer-vendored/SettingsView-DnppAe1o.js', path: P('shell-source', 'renderer-vendored', 'assets', 'SettingsView-DnppAe1o.js') },
+  // 批8-04 #43 重基准（2026-11-21）：批3a 自有壳接管后 renderer chunk 哈希换新，
+  // 4 件语料锚从 Kun 时代哈希重锚 HEAD vendored 实况（AppShell-CPumORKe→CxaCXu_t、
+  // Workbench-D3nPo2ps→AXKmYMT1、use-thread-usage-s-7Tv2Z3→Clt9AQO5、
+  // SettingsView-DnppAe1o→BthWE-GR）；8/65 存量红逐条复核全为锚过期（25 kind/22 符号/
+  // onDeltas/loadThreadUsage+thread_id/token_economy_savings 新 chunk 全在位），零真契约破坏。
+  { name: 'renderer-vendored/AppShell-CxaCXu_t.js', path: P('shell-source', 'renderer-vendored', 'assets', 'AppShell-CxaCXu_t.js') },
+  { name: 'renderer-vendored/Workbench-AXKmYMT1.js', path: P('shell-source', 'renderer-vendored', 'assets', 'Workbench-AXKmYMT1.js') },
+  { name: 'renderer-vendored/use-thread-usage-Clt9AQO5.js', path: P('shell-source', 'renderer-vendored', 'assets', 'use-thread-usage-Clt9AQO5.js') },
+  { name: 'renderer-vendored/SettingsView-BthWE-GR.js', path: P('shell-source', 'renderer-vendored', 'assets', 'SettingsView-BthWE-GR.js') },
   { name: 'app-dir-pristine/main-index.cjs', path: P('packaging', 'out', 'asar-pristine', 'out', 'main', 'index.cjs') },
   { name: 'shell-source/src/main/runtime-client.ts', path: P('shell-source', 'src', 'main', 'runtime-client.ts') },
   { name: 'shell-source/src/main/ipc.ts', path: P('shell-source', 'src', 'main', 'ipc.ts') },
@@ -255,7 +264,7 @@ const ERRATA_CLUSTERS = [
   { id: 'ER-BH15', lines: [233], doc: 'GET /v1/threads 列表面记「model 未钳制=两面不一致 BH-15」', now: '现实现列表/详情同 threadModelFace（FIX-15/A3+K1）——两面一致（W/ 线材复核）', evidence: 'runtime/dist/server/http-server.js 列表行 threadModelFace 同款', guard: 'probe-b7-models.mjs' },
   { id: 'ER-BH12', lines: [236], doc: 'GET turns/{tid} 记「items[] 快照永不收敛（BH-12 库内僵尸 running）」', now: '现实现 convergeOpenItems 终态收敛（FIX-12）：open items 随 turn 终态落库', evidence: 'runtime/dist/delegate/turn-manager.js convergeOpenItems', guard: 'probe-b2-a4-threadops.mjs' },
   { id: 'ER-S3', lines: [218, 220, 222, 262], doc: '§3 记「approval_*/user_input_*/compaction_*/goal_*/todos_*/tool_catalog_changed runtime 从不发出、全部走 501 降级」', now: '现实现全部具名发射：approval_requested（delegate ask 路）/-resolved（approval-gate）、user_input_requested/-resolved（user-input-gate）、compaction_started/-completed（thread-ops compact）、goal_updated/-cleared、todos_updated/-cleared（thread-ops）、tool_catalog_changed（tool-catalog）', evidence: 'runtime/dist 各 emit 位点（RT/emit-sites 断言）', guard: 'probe-b2-a6-approval.mjs / probe-b2-a7-questions.mjs / probe-b2-a4-threadops.mjs / probe-b7-catalog.mjs' },
-  { id: 'ER-SUM', lines: [262], doc: '尾汇总记「§4.1 共 11 端点 = 8✅+2❌+1➖（GET /v1/usage 无消费者）」', now: '❌ 两项（BH-01/BH-21）已修、usage 消费点 doc §4.1 行 243 已自载勘误（懒 chunk loadThreadUsage + SettingsView totals）——汇总格落后于逐格', evidence: 'ER-BH01/ER-BH21 簇 + renderer-vendored/use-thread-usage-s-7Tv2Z3.js loadThreadUsage', guard: 'probe-bug-bh01.mjs / probe-bug-bh21.mjs' },
+  { id: 'ER-SUM', lines: [262], doc: '尾汇总记「§4.1 共 11 端点 = 8✅+2❌+1➖（GET /v1/usage 无消费者）」', now: '❌ 两项（BH-01/BH-21）已修、usage 消费点 doc §4.1 行 243 已自载勘误（懒 chunk loadThreadUsage + SettingsView totals）——汇总格落后于逐格', evidence: 'ER-BH01/ER-BH21 簇 + renderer-vendored/use-thread-usage-Clt9AQO5.js loadThreadUsage', guard: 'probe-bug-bh01.mjs / probe-bug-bh21.mjs' },
 ];
 const LINE_ERRATA = {};
 for (const c of ERRATA_CLUSTERS) for (const ln of c.lines) (LINE_ERRATA[ln] ??= []).push(c.id);
