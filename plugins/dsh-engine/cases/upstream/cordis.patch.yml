@@ -1,0 +1,11 @@
+# Juscite cases bundle layer.
+#
+# The Host half of the case plugin: it owns the durable case store
+# (cases / clients / case_session_links), registers the model-facing
+# case_list / case_get / case_create / case_update / case_delete /
+# case_bind / client_list / client_create / client_update / client_delete
+# tools, and serves the same-origin HTTP API that the Client panel and
+# composer chip call.
+- insert:
+    - id: juscite-cases
+      name: '@juscite/dsh-cases'

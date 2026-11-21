@@ -100,6 +100,17 @@
  *                connection.fetch.register，全池 44=9+8+18+0+0+9），非本表
  *                （I-1 模块表）行——模块表零变化（总长仍 278），零新模块段；
  *                真实 HTTP 服务接线=#21 具名残项（serve-entry 另账）。
+ *                批7-09 台账注记（2026-11-21，issue #27「路由表段尾追加台账
+ *                注记」DoD；只追加不改行）：cases 包经 DSH 宿主插件池挂载
+ *                承接（plugins/dsh-engine/cases=@juscite/dsh-cases 作用域
+ *                挂载面：upstream/ 整包逐字节驻留+宿主半新写，业主器官移植
+ *                禁令插件化口径），其 1 条 HTTP 面
+ *                （/api/juscite-cases/cases/risk，caseRisk 风险体检同源读面；
+ *                上游 27 条路由面其余 26 条=主仓 M01/M02/M03/M05/M10 等价物
+ *                冗余面不挂载）落 **G2 柜台路由表**（#21 批7-03
+ *                connection.fetch.register，全池 45=9+8+18+0+0+9+1），非本表
+ *                （I-1 模块表）行——模块表零变化（总长仍 278），零新模块段；
+ *                真实 HTTP 服务接线=#21 具名残项（serve-entry 另账）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录

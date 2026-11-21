@@ -7,7 +7,7 @@
  * 同款）：能力经 DSH 宿主挂载承接——schedule-links 包 @juscite/dsh-schedule-links
  * 驻留 plugins/dsh-engine/schedule-links/（engine fork juscite/rc5 @ 2eeefb3c50
  * 四件整包驻留；index.js 一行具名偏差：inject 摘除 'schedule' 键，PROVENANCE.md
- * 具名记账），经 DSH 宿主按 plugins.json 装配（6 插件池：workspace+skills+docs
+ * 具名记账），经 DSH 宿主按 plugins.json 装配（7 插件池：workspace+skills+docs
  * +flow+legal+schedule-links，runtime/src 零改动）。票面 DoD=投递账新探针
  * （本件，无既有可微改）+ 路由表段尾追加台账注记（probe-host-route-table.mjs
  * 头注台账段尾，只追加断言零改动）。
@@ -26,8 +26,9 @@
  * 零真实案件数据）：
  *   M 挂载段：真宿主 mountFromManifest 全链——started=6 / failed=0 / skipped=0；
  *      schedule-links 模块 juscite.bridge.juscite-schedule-links 6 工具落
- *      ToolDecl + EXACT-NAME 出线（全池 40=9+7+15+2+1+6）+ 策略面；G2 柜台
- *      44 条 fetch 路由（9+8+18+0+0+9，schedule-links 9 条 exact）+ 柜台审计
+ *      ToolDecl + EXACT-NAME 出线（全池 41=9+7+15+2+1+6+1【批7-09 #27 联动
+ *      池增 cases 包=case_risk 1】）+ 策略面；G2 柜台
+ *      45 条 fetch 路由（9+8+18+0+0+9+1，schedule-links 9 条 exact）+ 柜台审计
  *      tools 40 / connection 44 笔。
  *   L 关联段（挂载工具面 toolRun 驱动，宿主降级形态）：case_schedule_list
  *      降级返回 tasks:[] + 中文 task_error；schedule_link 手工关联必带 title
@@ -199,14 +200,14 @@ const routeFetch = async (pathWithQuery, init) => {
 };
 
 // =========================================================================
-// M 挂载段：真宿主 mountFromManifest 全链（6 插件池）
+// M 挂载段：真宿主 mountFromManifest 全链（7 插件池）
 // =========================================================================
 
 console.log('[b7-08] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=6 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links 挂载；失败具名不静默）',
-    report.started.length === 6 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → started=7 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links+cases 挂载[cases=批7-09 #27 联动]；失败具名不静默）',
+    report.started.length === 7 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/模块名', 'schedule-links 模块 = juscite.bridge.juscite-schedule-links 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === SL_MODULE),
@@ -216,23 +217,23 @@ console.log('[b7-08] M 挂载段');
   check('M3/六工具', 'schedule-links 6 工具落 ToolDecl（case_schedule_list/schedule_link/schedule_unlink/reminder_create/reminder_list/reminder_done，恰六件）',
     slTools.length === 6 && SL_TOOLS.every((n) => slTools.includes(n)), slTools.sort().join(','));
 
-  check('M4/出线面', '全池 40 工具名（9+7+15+2+1+6，schedule-links 6=批7-08 联动）经 registerToolNames EXACT-NAME 出线；六工具在列',
-    externalNames.length === 40 && SL_TOOLS.every((n) => externalNames.includes(n)),
+  check('M4/出线面', '全池 41 工具名（9+7+15+2+1+6+1，schedule-links 6=批7-08、case_risk 1=批7-09 联动）经 registerToolNames EXACT-NAME 出线；六工具在列',
+    externalNames.length === 41 && SL_TOOLS.every((n) => externalNames.includes(n)),
     externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 40）',
-    externalPolicies.length === 40 && SL_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
+  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 41）',
+    externalPolicies.length === 41 && SL_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const slRoutes = routes.filter((r) => r.pluginId === SL_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'G2 柜台 44 条 fetch 路由（9+8+18+0+0+9）；schedule-links 9 条 exact 路由逐一在册（/api/juscite-schedule-links/*）',
-    routes.length === 44 && SL_ROUTES.every((p) => slRoutes.includes(p)) && slRoutes.length === 9,
+  check('M6/G2柜台路由', 'G2 柜台 45 条 fetch 路由（9+8+18+0+0+9+1，cases 1=批7-09 联动）；schedule-links 9 条 exact 路由逐一在册（/api/juscite-schedule-links/*）',
+    routes.length === 45 && SL_ROUTES.every((p) => slRoutes.includes(p)) && slRoutes.length === 9,
     `sl=${slRoutes.length} total=${routes.length} missing=${SL_ROUTES.filter((p) => !slRoutes.includes(p)).join(',')}`);
 
   const audit = host.auditLogList();
-  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 40 笔 + connection.fetch.register 44 笔，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 40
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 44
+  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 41 笔 + connection.fetch.register 45 笔[批7-09 #27 联动 40→41、44→45]，四元组形态）',
+    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 41
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 45
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
 }
@@ -590,8 +591,9 @@ console.log('[b7-08] H HTTP 段（柜台路由直驱）');
 console.log('[b7-08] D 退役段');
 {
   const order = host.disposeAll();
-  check('D1/退役', 'disposeAll → 六模块逆序退役（schedule-links 在册；G2 柜台路由表清空）',
+  check('D1/退役', 'disposeAll → 七模块逆序退役（schedule-links/cases 在册；G2 柜台路由表清空）',
     order.includes(SL_MODULE) && order.includes(LEGAL_MODULE) && order.includes(FLOW_MODULE) && order.includes(DOCS_MODULE) && order.includes(WS_MODULE) && order.includes(SK_MODULE)
+    && order.includes('juscite.bridge.juscite-cases')
     && host.connectionFetchRoutesList().length === 0,
     JSON.stringify(order));
   check('D2/工具摘除', '退役后 ToolDecl 摘除（schedule-links toolsOf 空）',

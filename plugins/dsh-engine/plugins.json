@@ -6,6 +6,7 @@
     { "source": "docs" },
     { "source": "flow" },
     { "source": "legal" },
-    { "source": "schedule-links" }
+    { "source": "schedule-links" },
+    { "source": "cases" }
   ]
 }

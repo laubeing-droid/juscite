@@ -1,0 +1,9 @@
+# Juscite cases bundle layer (批7-09, 主仓 issue #27; scoped risk face).
+#
+# 本清单为本仓新写（宿主半作用域入口的装配行）；上游原样清单在
+# upstream/cordis.patch.yml（逐字节驻留，宿主不读它）。挂载面 =
+# case_risk 工具 + GET /api/juscite-cases/cases/risk（插件化口径：
+# 冗余面不挂载即治理——上游其余 20 工具/26 路由不在本入口注册）。
+- insert:
+    - id: juscite-cases
+      name: '@juscite/dsh-cases'
