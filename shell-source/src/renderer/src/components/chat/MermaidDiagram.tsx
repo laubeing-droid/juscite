@@ -318,7 +318,7 @@ function downloadSvg(svg: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'juscite-flowchart.svg'
+  link.download = 'Juscite-flowchart.svg'
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
