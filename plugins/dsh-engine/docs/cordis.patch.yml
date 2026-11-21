@@ -1,0 +1,10 @@
+# Juscite docs bundle layer.
+#
+# The Host half of the document plugin: it owns the template store, the
+# {{placeholder}} renderer with missing-variable tracking, safe Markdown export
+# under `$DSH_HOME/data/juscite-docs/exports/`, registers the model-facing
+# template_list / template_render / doc_export tools, and serves the same-origin
+# HTTP API read by the Client docs panel.
+- insert:
+    - id: juscite-docs
+      name: '@juscite/dsh-docs'

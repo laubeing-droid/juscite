@@ -79,7 +79,7 @@
 | G2 | OCR | ocr_agent.py scan/batch/pipeline/auto 多引擎（壳 spawn `python ocr_agent.py auto`） | ✔ |
 | G3 | 办公运行时 | 内嵌 CPython 3.11.16（docx/openpyxl/pptx/lxml/PIL/reportlab）+ 启动自检 + pip 镜像修复 | ✔ |
 | G4 | 文书导出 | write:export、document:export-markdown/generate、legal-research:export-word、html-to-docx | 🗑 死桩不复活（批6-04 #18，业主圈定）：壳侧导出通道 D 桩维持不接管；生成=officecli（#3 已接模型嘴）+壳「另存为」原语另账；市场 Office 插件不装（与 officecli 重叠） |
-| G5 | 模板系统 | templates:list/save/save-source/delete/learn/generate | ✔ |
+| G5 | 模板系统 | templates:list/save/save-source/delete/learn/generate | ✔（模板渲染/文书生成管线复活为交付件 批7-02 #20，插件化口径=业主 2026-11-21 器官移植禁令更正：engine docs 包（@juscite/dsh-docs，1739 行域）整包驻留 plugins/dsh-engine/docs 经 DSH 宿主挂载承接（PROVENANCE.md 具名 origin/main @ eae34cfb+池内 14 文件 SHA-256 对表等值实证），模板 CRUD+{{var}} 单遍渲染+missing 缺失变量跟踪+文书库（版本链/回收站）+buildDocx 手写 ZIP/OOXML 三部件 .docx 导出；probe-b7-02-docs-mount 39 checks 含真宿主 mountFromManifest 全链+Word/WPS COM 真开+缺字段如实报不静默；挂载经 JUSCITE_PLUGINS_MANIFEST env 缝，缺省清单缺失=面休眠产品默认面零变化；壳侧 templates:learn/generate 死面仍不接（27 行圈定候选池待令），与 #15 富文本复制互补（搬一段 vs 整篇 .docx）；HTTP 服务接线= #21 具名残项） |
 | G6 | 写作辅助 | write:inline-completion、copy-rich-text、history | ✔（copy-rich-text 复活为交付件 批6-01 #15：主进程 clipboard 原语接通（ipc put write:copy-rich-text，text/html+text/plain 双写）+文书写作文书预览卡「复制为富文本」按钮（renderer renderWriteRichText 语义 HTML 零内联字体，服从目标 Word 模板）+probe-b6-g6-rich-copy 24 checks 含 WPS/Word COM 真粘贴双过（标题 1 样式映射+表格+粗体）；真文书+律所模板试贴=业主实测项；write:inline-completion 仍 D 桩） |
 | G7 | 字体 | office-fonts NotoSerifSC（OFL） | ✔ |
 
