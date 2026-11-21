@@ -1,11 +1,14 @@
 # plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
-> **零拆解移植**：包以整包形态驻留，runtime `src/` 零改动；唯一整合通道 =
-> DSH 宿主（`runtime/src/host/dsh/`，#21/#33 前序成果）按 `plugins.json` 装配。
-> 批7-04 #22 flow 包为例外来源（zcode 冻结仓，见「flow 包（批7-04）」节）——
-> engine fork 实证无对应包，仍守同一整合通道（既有 plugins.json 机制+defineTool
-> 形态，零新造注册面/装载器/审批路径/插件格式）。
+> **零拆解移植**——「整包形态驻留」限 engine 三包（workspace/skills/docs）；
+> flow 包（批7-04，例外来源=zcode 冻结仓，见「flow 包（批7-04）」节）**非整包**：
+> 上游 packages/juscite-flow/src 共 10 件只进 1 件（quote-back.mjs 逐字节拷贝）
+> +宿主半 index.js/package.json/cordis.patch.yml/README 本仓新写（见该节拷贝口径）。
+> runtime `src/` 零改动；唯一整合通道 =
+> DSH 宿主（`runtime/src/host/dsh/`，#21/#33 前序成果）按 `plugins.json` 装配
+> （四包同一通道：既有 plugins.json 机制+defineTool 形态，零新造注册面/装载器/
+> 审批路径/插件格式）。
 
 ## 来源与等值
 
@@ -43,7 +46,7 @@
   （2026-11-11 freeze Juscite archive and DSH handoff，冻结归档谱系）
 - 拷贝口径：能力核心 `flow/quote-back.mjs` **逐字节拷贝**（SHA-256 见下表，
   与 zcode 源件逐位全同 2026-11-21 实测）；文件头自带机制出处声明=
-  claude-for-legar tabular-review 机制吸收（Apache-2.0，仓锚 4a6c651889c9），
+  claude-for-legal tabular-review 机制吸收（Apache-2.0，仓锚 4a6c651889c9），
   **表达隔离**——三规则转写与全部文案自写，零逐字化用官方句段 → 无 Apache
   代码复制，无第三方披露面新增（THIRD-PARTY-NOTICES 零改动）；宿主半
   index.js/package.json/cordis.patch.yml/README 为本仓新写（@juscite/dsh-flow）。

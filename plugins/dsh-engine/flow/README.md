@@ -24,7 +24,7 @@ Juscite × DSH 插件池第 4 包：逐字引文回验（tabular-review 三规�
   `packages/juscite-flow/src/quote-back.mjs` **逐字节拷贝**
   （main @ `f532448ca6ea241093094673fee4aeb503b86332`，
   SHA-256 `d14918080c089d4c9fb20e61b58cad9ec842b84cbccfd5b20a513cdd78305088`）。
-  文件头自带机制出处声明：claude-for-legar tabular-review 机制吸收
+  文件头自带机制出处声明：claude-for-legal tabular-review 机制吸收
   （Apache-2.0），表达隔离——三规则转写与全部文案自写，零逐字化用官方句段。
 - 宿主半 `index.js` / 装配件（package.json / cordis.patch.yml / README）：
   本仓新写（Juscite Host half，形态样板 = 池内既有三包 workspace/skills/docs）。

@@ -322,11 +322,15 @@ console.log('[b7-04] A 锚定段（F50/F51）');
   const [pyCmd, ...pyPrefix] = PY.trim().split(/\s+/);
   const DRIVER = join(ROOT, 'b704-anchor-driver.py');
   // 驱动器（探针自写非不可信来源；argv 只携锚定模块目录，材料走 stdin JSON）
+  // stdout 编码钉 UTF-8（评审 F1：GBK 控制台缺省下 ensure_ascii=False 的中文
+  // 会被本机代码页编码、node 侧按 utf8 解码即假红——runtime/scripts/
+  // docx_deep_check.py:59 同款先例，钉在脚本自身=不依赖 shell profile）
   writeFileSync(DRIVER, [
     'import json, sys',
     'from pathlib import Path',
     'sys.path.insert(0, sys.argv[1])',
     'import document_anchor as da',
+    'sys.stdout.reconfigure(encoding="utf-8")',
     '',
     'def main():',
     '    spec = json.loads(sys.stdin.buffer.read().decode("utf-8"))',
@@ -342,10 +346,14 @@ console.log('[b7-04] A 锚定段（F50/F51）');
 
   const STATE = join(ROOT, 'anchor-state');
   const anchorCall = (method, args, opts = {}) => {
-    const r = spawnSync(pyCmd, [...pyPrefix, DRIVER, join(REPO, 'runtime', 'scripts')], {
+    // -B + PYTHONDONTWRITEBYTECODE（评审 F2：不落 runtime/scripts/__pycache__/
+    // 未跟踪 .pyc）；PYTHONUTF8/PYTHONIOENCODING 双钉（评审 F1 第二道：env 级
+    // 兜底，probe-g1-pipeline.mjs:102 同款——钉死=不依赖 shell profile）
+    const r = spawnSync(pyCmd, [...pyPrefix, '-B', DRIVER, join(REPO, 'runtime', 'scripts')], {
       input: JSON.stringify({ method, args, state_root: join(STATE, opts.state ?? 'main'), no_state_root: opts.noStateRoot === true }),
       encoding: 'utf8',
       timeout: 60_000,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
     });
     if (r.status !== 0) return { ok: false, code: `driver_exit_${r.status}: ${(r.stderr ?? '').slice(-160)}` };
     try { return JSON.parse(r.stdout); } catch { return { ok: false, code: `driver_stdout_unparseable: ${(r.stdout ?? '').slice(-120)}` }; }

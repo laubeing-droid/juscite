@@ -4,7 +4,7 @@
  * 逐字引文回验（tabular-review 三规则 T40-T42）的模型工具面。能力核心 =
  * `quote-back.mjs`：zcode 冻结仓 `packages/juscite-flow/src/quote-back.mjs`
  * 逐字节拷贝（SHA-256 见 PROVENANCE.md；文件头自带机制出处声明 =
- * claude-for-legar tabular-review 机制吸收，Apache-2.0，表达隔离——三规则
+ * claude-for-legal tabular-review 机制吸收，Apache-2.0，表达隔离——三规则
  * 转写与全部文案自写，零逐字化用官方句段）。
  *
  * 三规则：
