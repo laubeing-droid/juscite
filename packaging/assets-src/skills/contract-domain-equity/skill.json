@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-equity",
+  "name": "股权投资审阅",
+  "description": "Juscite 预装技能：股权转让与投资合同域专项——标的股权、估值对价、陈述保证与交割条件的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewequity"],
+    "promptPatterns": ["股权转让|股权投资|增资|对赌|业绩承诺|交割"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

@@ -1,0 +1,50 @@
+{
+  "schema": "juscite-community-listing/1",
+  "batch": "batch7-12-20261121",
+  "channel": "public",
+  "position": "community-payload-bundled",
+  "listing_date": "2026-11-21",
+  "note": "批7-12（issue #30）期间管家 4 技能 community 形态：listing 登记 + payload 原样随包 + LICENSE/NOTICE 随行（2026-10-31 裁决「改名上架」分发副本同款，血脉第二次同一决策）。本清单是登记视图不是安装源：payload 已在原生技能树内（community/payload/），经 M13 catalog 既有面（discover/search/load 九通道）直接可载；install_skill 侧渠道声明契约见 runtime/src/tools/skill-catalog.ts assertInstallChannelDeclaration（无 catalog.json 渠道声明=拒装 fail-closed，同构跑路版 F94）。",
+  "redlines": [
+    "payload 原样随包：本批六件与 zcode 冻结检出分发副本逐字节一致（cmp 全同实测），不改一字",
+    "期限数值=第三方口径只登记条名不裁真伪，不进 JC；期间计算消费端对口 legal-calc 九族十件过渡档（JC 完整档=修订中挂起）",
+    "零新架构：无市场 UI/无服务器/无第二注册面——listing 只走文件登记，安装走 install_skill 审批既有面"
+  ],
+  "entries": [
+    {
+      "id": "legal-period-manager-skills",
+      "group_label": "期限·期间管家",
+      "source": {
+        "repo_url": "https://github.com/SimbaCD/legal-period-manager-skills",
+        "commit": "aed17eaff2ca81c9512a1ce2fcf145cfd44abc03",
+        "commit_date": "2026-05-08",
+        "provenance": "分发副本=juscite-zcode 冻结检出 implementation/skill-community/payload/legal-period-manager-skills/（2026-10-31 用户裁决「改名上架」产物）；本批从该副本原样拷贝，逐字节 cmp 全同六件实测"
+      },
+      "license": {
+        "state": "MIT（LICENSE 实读：Copyright (c) 2026 Simin；随行未改）",
+        "netroom": "MIT 可随包分发；保留版权与许可声明、附 NOTICE 改动声明即可"
+      },
+      "items": {
+        "skills": 4,
+        "layout": "payload/legal-period-manager-skills/skills/{诉讼管家,劳动仲裁管家,执行管家,待办管家}/各一 SKILL.md（分发副本：skill.md→SKILL.md 改名+frontmatter 增补，正文与上游字节一致）"
+      },
+      "payload_files_sha256": {
+        "LICENSE": "99ccc39f32c00206c6f60a5c38fd4b16f4cdf7084b30daf7a1cee86a932345e1",
+        "NOTICE.md": "b4de429614f661d9a730420f6c4271206f6aabe99a0b21dadf299228bd5b4777",
+        "skills/劳动仲裁管家/SKILL.md": "a19a0e423f3ebabc5e6898239060fe9c04516fe36e45c17b8fc8505002f379c5",
+        "skills/待办管家/SKILL.md": "e92d191eaad5f4d77224995cd4e79669229e02324eeab337a1e563f59e2dc558",
+        "skills/执行管家/SKILL.md": "c74625c070d3d43351ea7c4b98d22c2849042df0ee020dddfaec717e29cde204",
+        "skills/诉讼管家/SKILL.md": "1a592e11f54088103c00dc961ead98bf6bd93054b0e420b62e817cd2531c0754"
+      },
+      "mit_contagion_review": {
+        "checked_date": "2026-11-21",
+        "conclusion": "MIT 传染面核对通过：①LICENSE 文件随包逐字保留（SHA-256 对表，未改）——MIT 唯一硬义务=「The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software」，随包分发保留 LICENSE 即满足；②NOTICE.md 随行，声明上游 pin/许可/两项改动（文件名 skill.md→SKILL.md、增补 frontmatter）与衍生件逐版同步义务；③四件 SKILL.md 正文与上游字节一致（无新增改动面）；④四管家 SKILL.md 各自带「Juscite 分发副本改动声明」注释行（NOTICE 同款口径）；⑤本 listing 文件为我方新增登记物，非上游内容，不涉 MIT 义务。无 AGPL/GPL 传染件随包。"
+      },
+      "annotations": [
+        "期间数值=第三方口径：只登记不裁真伪；期间计算的对拍与执行对口主仓 legal-calc 九族十件过渡档（interest.segmented 等，runtime/src/modules/legal-calc.ts），JC 完整档=修订中挂起（2026-10-29 决策台账口径维持）",
+        "四件为 legacy 形态（SKILL.md+frontmatter，无 skill.json）：经 skill-catalog legacy 读取面加载，id=slug(目录名)，source=native",
+        "待办管家产出 tasks.json 供全局待办面消费：主仓 tasks-board（M10）为既有承接面，本批零接线（登记备查）"
+      ]
+    }
+  ]
+}

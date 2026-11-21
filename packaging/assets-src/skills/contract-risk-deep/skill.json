@@ -1,0 +1,34 @@
+{
+  "id": "contract-risk-deep",
+  "name": "履约违约与履行深评",
+  "description": "Juscite 预装技能：合同履约/违约/履行障碍/违约争议的深度评估——三层风险结构、条款层扫描卡、3×3 风险矩阵与置信度标注",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": [
+      "/riskdeep"
+    ],
+    "promptPatterns": [
+      "履约风险|违约风险|履行障碍|违约争议|风险深评|风险矩阵"
+    ],
+    "fileTypes": [
+      ".docx",
+      ".pdf",
+      ".md"
+    ]
+  },
+  "allowedTools": [
+    "read",
+    "write",
+    "edit",
+    "bash",
+    "knowledge_auto_retrieve",
+    "knowledge_search",
+    "knowledge_read_file",
+    "mcp_search",
+    "mcp_call",
+    "document_skill_execute"
+  ],
+  "assets": [],
+  "priority": 0
+}

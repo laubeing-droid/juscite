@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-labor",
+  "name": "劳动用工审阅",
+  "description": "Juscite 预装技能：劳动合同域专项——合同期限、岗位报酬、社保与离职竞业的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewlabor"],
+    "promptPatterns": ["劳动合同|试用期|竞业限制|劳动报酬|社保|劳务派遣"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

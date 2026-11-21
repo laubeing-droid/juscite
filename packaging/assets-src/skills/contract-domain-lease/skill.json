@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-lease",
+  "name": "租赁专项审阅",
+  "description": "Juscite 预装技能：租赁合同域专项——租赁物交付、租金押金、维修责任与提前解约的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewlease"],
+    "promptPatterns": ["租赁|租金|押金|转租|腾退"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

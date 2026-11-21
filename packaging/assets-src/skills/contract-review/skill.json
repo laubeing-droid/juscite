@@ -1,0 +1,34 @@
+{
+  "id": "contract-review",
+  "name": "合同审查助手",
+  "description": "Juscite 预装技能：合同逐条审查场景的十列审查模板、四级风险分级与执行合同结构",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": [
+      "/contractreview"
+    ],
+    "promptPatterns": [
+      "逐条审查|十列审查|审查意见书|合同审查模板|条款切分"
+    ],
+    "fileTypes": [
+      ".docx",
+      ".pdf",
+      ".md"
+    ]
+  },
+  "allowedTools": [
+    "read",
+    "write",
+    "edit",
+    "bash",
+    "knowledge_auto_retrieve",
+    "knowledge_search",
+    "knowledge_read_file",
+    "mcp_search",
+    "mcp_call",
+    "document_skill_execute"
+  ],
+  "assets": [],
+  "priority": 0
+}

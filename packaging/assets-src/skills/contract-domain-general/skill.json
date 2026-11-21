@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-general",
+  "name": "通用交易审阅",
+  "description": "Juscite 预装技能：合同类型不明或跨域交易时的通用审阅入口——类型判定、核心条款清单、通用法源锚与域风险骨架",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewgeneral"],
+    "promptPatterns": ["通用交易|跨域交易|合同类型判定|混合协议|框架协议"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

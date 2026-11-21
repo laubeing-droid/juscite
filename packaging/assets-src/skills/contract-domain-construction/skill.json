@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-construction",
+  "name": "建设工程审阅",
+  "description": "Juscite 预装技能：建设工程合同域专项——工期、质量、结算调价、签证变更与保修的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewconstr"],
+    "promptPatterns": ["建设工程|施工合同|工期|签证变更|工程结算|保修"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-tech-dev",
+  "name": "技术开发审阅",
+  "description": "Juscite 预装技能：技术开发合同域专项——开发节点、成果知识产权、验收交付与保密的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewtechdev"],
+    "promptPatterns": ["技术开发|委托开发|合作开发|软件开发|成果归属|技术指标"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}
