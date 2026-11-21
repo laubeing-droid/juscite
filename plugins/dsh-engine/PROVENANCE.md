@@ -1,4 +1,4 @@
-# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包）
+# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包；批7-09 #27 增 cases 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
 > **零拆解移植**——「整包形态驻留」限 engine 四包（workspace/skills/docs；schedule-links
@@ -167,6 +167,49 @@
   （案件详情「日程」子 tab 消费方）**不进池**=不挂载即治理（client-* 六包
   治理口径同前）。
 
+## cases 包（批7-09，主仓 issue #27；来源=engine fork，整包逐字节驻留+作用域挂载面）
+
+- 来源提交：juscite-engine `juscite/rc5` @ `2eeefb3c50cf8ba26a2b66034449b455ba987498`
+  （= #33 换基 rc.5 谱系，与池内 workspace/skills/docs/schedule-links 同源；
+  源件=`packages/juscite/cases/` 三件 [index.js 2489 行+package.json+cordis.patch.yml]，
+  票面圈定出处=salvage-engine.md §1.1/逐行表 S6/补丁链 #24 [engine-juscite-case-risk.patch]，
+  业主 2026-11-21 圈定；执行口径=业主同日器官移植禁令更正评论**插件化整合**，
+  票面平推/移植口径作废——经宿主挂载承接，runtime/src 零改动）
+- 拷贝口径：**upstream/ 三件整包逐字节驻留**（index.js/package.json/cordis.patch.yml，
+  SHA-256 见下表，源件 vs 池内逐位全同 2026-11-21 diff -q 实测；包内 `upstream/`
+  目录宿主不读=单一事实源在档，整包挂载可随时由 upstream 原样 apply 承接）；
+  **宿主半 `index.js` 本仓新写=作用域挂载入口**（形态样板=legal 包批7-05），
+  经 upstream 模块面 `openCaseDatabase`+`createCaseService` 调用能力（零复制
+  零转写）；宿主半内重述件（具名，上游未导出）：CASE_RISK_SCHEMA（上游
+  index.js:270 原样）、resolveDataDir（上游 index.js:451 原样六行）、str/json
+  助手与 case_risk 工具定义/路由 handler 文本（上游 apply 内对应段原样）。
+- 挂载面（本票能力，仅两件）：①`case_risk` 工具（9 类可解释规则→0–100 分+
+  low/medium/high 等级+findings[code/label/weight/detail]+suggestions，纯规则
+  零模型）；②`GET /api/juscite-cases/cases/risk` 同源读面（缺 id 400/未知案
+  404）。inject=['tools','connection']。
+- 同包冗余面不挂载即治理（票 #27 口径评注+salvage §1.1「宿主包主体不捞」
+  同判，PROVENANCE 具名）：上游 apply 另注册的 **20 工具**（case_list/get/
+  create/bind/update/delete、client_* 四件、case_detail、party/stage/note/
+  task_add、conflict_check、case_evidence_* 四件）与 **26 条路由**（state/
+  health/session、cases/clients CRUD、detail、parties/stages/notes/tasks/
+  conflicts/bind 写面、evidence 面）= 主仓 M01/M02 cases-registry、M03
+  clients-book、M05 evidence-board、M10 tasks-board 等价物 → 宿主半不注册
+  （probe-b7-09 M3 负向断言直证 20 冗余工具零在册）；case_detail.risk 聚合与
+  client-cases 面板风险区块消费接线=后续票；主仓案件数据进 engine 库的
+  接线=后续票/业主拍板（残项具名）。
+- 票面对照列更正记账：票文「主仓 risk 全域 grep 零命中」经复测**不成立**——
+  runtime/src 内 `risk` 子串多文件命中（cases-registry.ts:160/343/376/519
+  risk 自由文本列+PATCH /cases/:id/risk:1393、mcp-center.ts:215 qcc-risk 外部
+  风控键、privacy-vault.ts:89 高风险白名单等）；但**净新结论成立**：无一处为
+  规则化风险评分引擎（caseRisk 9 类规则→分数/等级/建议无对应物），等价物
+  判定=无（与 salvage 旧研究 grep 时点后主仓演进有关，如实记账）。
+- 工具面（1，带 execute 过挂载期硬校验）+HTTP 面（G2 柜台登记 1 条 exact
+  路由 /api/juscite-cases/cases/risk）；真实 HTTP 服务接线=#21 具名残项
+  （serve-entry 另账），探针经柜台 fetch 闭包直驱。无 client 半端、无 vendor。
+  数据面=node:sqlite（Node 22+ 内建，workspace 包 DatabaseSync 同款先证）；
+  库文件定位=上游 resolveDataDir 同款（config.dataDir > JUSCITE_CASES_DIR >
+  $DSH_HOME/data/juscite-cases）。
+
 ## skills 包 compat 补丁（挂载必需，具名存证）
 
 - 现象：上游 DSH 对无 `execute` 的 defineTool **惰性校验**（skills 七工具在
@@ -185,7 +228,7 @@
   其余 13 文件仍与 fork 逐字节等值。上游基线升级（#33 跟踪制度触发 delta 票）时
   本补丁随链重放。
 
-## 池内六包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账）
+## 池内七包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账 + issue #27 案件风险体检）
 
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
@@ -195,6 +238,7 @@
 | `flow/`（@juscite/dsh-flow，批7-04 #22） | 逐字引文回验三规则 T40-T42（归一空白子串匹配+全半角标点互认；无引文=fabricated 旗标零静默；severityRank 全序） | quote_back_verify / quote_back_severity_rank（2） |
 | `legal/`（@juscite/dsh-legal，批7-05 #23） | CSV 导出公式注入守卫（任一行首=+-@\t\r 闭集[全角折半角/零宽剥离]前置 `'` 转义；纯数字金额豁免；除前置 `'` 外零改写） | csv_export_guard（1） |
 | `schedule-links/`（@juscite/dsh-schedule-links，批7-08 #26） | 案件↔原生自动化任务关联账（UNIQUE(case_id,schedule_id) 幂等+任务在册快照/缺席手工关联）+案件侧提醒登记表（登记/列表/完成/ upcoming 窗口） | case_schedule_list / schedule_link / schedule_unlink / reminder_create / reminder_list / reminder_done（6） |
+| `cases/`（@juscite/dsh-cases 作用域挂载面，批7-09 #27） | 案件风险体检 caseRisk（9 类可解释规则→0–100 分+low/medium/high+findings+suggestions，纯规则零模型；能力单一事实源=upstream/ 整包逐字节驻留） | case_risk（1）[冗余面不挂载：上游另 20 工具+26 路由=主仓 M01/M02/M03/M05/M10 等价物，具名不挂载] |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面
@@ -203,9 +247,9 @@ docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-tem
 （legal-templates 相邻段位），零 runtime 改动。
 
 包内冗余面治理：client-* 渲染包（client-cases/client-docs/client-skills 等）**不进池**
-= 不挂载即治理；四包自身的 `connection.fetch` HTTP 面（/api/juscite-workspace/* 9、
-/api/juscite-skills/* 8、/api/juscite-docs/* 18、/api/juscite-schedule-links/* 9，
-合计 44 条[批7-08 #26 增 9]）在 Juscite 宿主落 G2 柜台登记
+= 不挂载即治理；各包自身的 `connection.fetch` HTTP 面（/api/juscite-workspace/* 9、
+/api/juscite-skills/* 8、/api/juscite-docs/* 18、/api/juscite-schedule-links/* 9、
+/api/juscite-cases/cases/risk 1，合计 45 条[批7-08 #26 增 9、批7-09 #27 增 1]）在 Juscite 宿主落 G2 柜台登记
 （#21），HTTP 服务接线属 #21 具名残项（serve-entry 接线时并入同源栅栏），本票不接线。
 
 ## SHA-256（池内文件，2026-11-21 实测）
@@ -238,6 +282,9 @@ ee0b2b009419fe29529d7bec21956eb1df89e4bdedd165e8449607493ddd48a2  schedule-links
 f950b6c33c7be441ffbbbfbb718382aca8b0799e2961b6edd6c95e4291b16248  schedule-links/package.json  ← 批7-08（源件逐字节）
 d938be22ddbe53e28acf77df7fb1711d16d8bf2ef1222860aeacc247419289ca  schedule-links/cordis.patch.yml  ← 批7-08（源件逐字节）
 dafdec07066d5e4e2977b186cba57db292e7c7b359d135fd1f6ced1f1dda7ae3  schedule-links/README.md  ← 批7-08（源件逐字节）
+5f40aa59c9ba8355c5048112039ca45cbaa1e9207afe07f6599a1244543b75bc  cases/upstream/index.js  ← 批7-09 对表锚（engine rc5 @ 2eeefb3c50 原样逐字节，2489 行）
+b9014b2c640bdc619255464b6eae724c43fd9ddfd8a3d7fd50d9b2d2a7b24151  cases/upstream/package.json  ← 批7-09（源件逐字节）
+0d7f05f026fa0dbad2e68c7eb9cb48a5833511a2b631a9c4b21147200cd1ea51  cases/upstream/cordis.patch.yml  ← 批7-09（源件逐字节）
 ```
 
 注：flow 宿主半四件（index.js/package.json/cordis.patch.yml/README.md）与
@@ -259,7 +306,8 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - 验收探针：`probes/probe-b7-01-engine-mount.mjs`（批7-01 四能力；M 段池态断言
   批7-02 联动重定目标 2→3 包/16→31 工具/17→35 路由，批7-04 联动 3→4 包/
   31→33 工具/审计 31→33，批7-05 联动 4→5 包/33→34 工具/审计 33→34，路由 35
-  不变=flow/legal 均零 HTTP 面）+
+  不变=flow/legal 均零 HTTP 面，批7-08 联动 5→6 包/34→40 工具/审计 34→40、
+  35→44 路由，批7-09 联动 6→7 包/40→41 工具/审计 40→41、44→45 路由）+
   `probes/probe-b7-02-docs-mount.mjs`（批7-02 docs 包逐能力验收：模板渲染→
   buildDocx 真 docx（结构三部件+Word/WPS COM 真开）+missing 缺字段如实报+
   文书库版本链/回收站+模板 CRUD；真宿主 `mountFromManifest` 全链，hermes
@@ -279,6 +327,15 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   upcoming 窗口/删除）+ S 快照段（模块面合成 schedule service：快照三字段
   映射/显式 title 覆盖/任务缺席手工关联/读取失败降级中文 error）+ HTTP 段
   （9 条柜台路由 fetch 闭包直驱+错误状态映射+降级 /tasks 中文 error）+
-  D 退役段六模块）。
+  D 退役段六模块）+
+  `probes/probe-b7-09-case-risk.mjs`（批7-09 cases 包逐能力验收：M 挂载段
+  7 包/恰 case_risk 1 工具[20 冗余工具零在册=治理直证]/41 EXACT-NAME/
+  柜台 45 路由[cases 恰 1 条 exact]/审计 41+45 + R 风险段（健全案 0 分 low/
+  空档七基础规则逐位 55 high/workspace_missing 20 medium 边界/overdue 15/
+  unresolved_conflicts 25 中等带 40/全触发最大合成 Σ=100 恰等钳位上限/
+  stale 31 天+suggestions 句式逐位；合成数据经 staged upstream 模块面第二
+  句柄跨句柄入账）+ H HTTP 段（1 条柜台路由 200/400/404 直驱）+ S 模块段
+  （caseDetail 聚合 risk 同值+overdue 今天/昨天与 done 边界+stale 29/31 天
+  边界）+ D 退役段七模块；25 checks）。
 - node 版本口径：hermes node22 = v22.23.5（`node:sqlite` ≥22.5 在位，workspace
   包 DatabaseSync 可载）；DSH/engine 侧独立执行动作按纪律走系统 node26。

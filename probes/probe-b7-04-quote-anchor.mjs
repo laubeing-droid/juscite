@@ -52,7 +52,12 @@
  *      断言 5→6 包 / 34→40 工具 / 审计 34→40、35→44 路由（schedule-links 9 条
  *      HTTP 面=G2 柜台）；Q/A 两段能力断言零改动；schedule-links 逐能力验收=
  *      probe-b7-08-schedule-links.mjs（批7-08 新增）。
- *      D1 退役断言五模块在册；legal 包逐能力验收=probe-b7-05-export-guard.mjs
+ *      【批7-09 #27 联动重定目标 2026-11-21】池 manifest 增 cases 包
+ *      （@juscite/dsh-cases 作用域挂载面，issue #27 案件风险体检插件化整合）→
+ *      M 段池态断言 6→7 包 / 40→41 工具 / 审计 40→41、44→45 路由（cases 1 条
+ *      HTTP 面=G2 柜台）；Q/A 两段能力断言零改动；cases 逐能力验收=
+ *      probe-b7-09-case-risk.mjs（批7-09 新增）。
+ *      D1 退役断言七模块在册；legal 包逐能力验收=probe-b7-05-export-guard.mjs
  *      （批7-05 新增）。
  *
  * M08 效力闸联动零回归 = probe-b5a-legal-integration.mjs 复跑（本票不内嵌
@@ -215,8 +220,8 @@ const toolErr = async (module, name, args) => {
 console.log('[b7-04] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=6 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links 整包挂载[legal=批7-05 #23、schedule-links=批7-08 #26 联动]；失败具名不静默）',
-    report.started.length === 6 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → started=7 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links+cases 整包挂载[legal=批7-05 #23、schedule-links=批7-08 #26、cases=批7-09 #27 联动]；失败具名不静默）',
+    report.started.length === 7 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/flow模块名', 'flow 模块 = juscite.bridge.juscite-flow 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === FLOW_MODULE),
@@ -226,24 +231,24 @@ console.log('[b7-04] M 挂载段');
   check('M3/flow两工具', 'flow 2 工具落 ToolDecl（quote_back_verify / quote_back_severity_rank，恰两件）',
     flowTools.length === 2 && FLOW_TOOLS.every((n) => flowTools.includes(n)), flowTools.sort().join(','));
 
-  check('M4/出线面', '全池 40 工具名（9+7+15+2+1+6，legal 1=批7-05、schedule-links 6=批7-08 联动）经 registerToolNames EXACT-NAME 出线；flow 2 在列',
-    externalNames.length === 40 && FLOW_TOOLS.every((n) => externalNames.includes(n)),
+  check('M4/出线面', '全池 41 工具名（9+7+15+2+1+6+1，legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动）经 registerToolNames EXACT-NAME 出线；flow 2 在列',
+    externalNames.length === 41 && FLOW_TOOLS.every((n) => externalNames.includes(n)),
     externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 40[批7-05 联动 33→34、批7-08 联动 34→40]）',
-    externalPolicies.length === 40 && FLOW_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
+  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 41[批7-05 联动 33→34、批7-08 联动 34→40、批7-09 联动 40→41]）',
+    externalPolicies.length === 41 && FLOW_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const flowRoutes = routes.filter((r) => r.pluginId === FLOW_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'flow 零 HTTP 面（inject 仅 tools），无 /api/juscite-flow/* 路由 → 全池 44 条路由（9+8+18+0+0+9；schedule-links 9=批7-08 联动）',
-    routes.length === 44 && flowRoutes.length === 0
+  check('M6/G2柜台路由', 'flow 零 HTTP 面（inject 仅 tools），无 /api/juscite-flow/* 路由 → 全池 45 条路由（9+8+18+0+0+9+1；schedule-links 9=批7-08 联动、cases 1=批7-09 联动）',
+    routes.length === 45 && flowRoutes.length === 0
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/')),
     `flow=${flowRoutes.length} total=${routes.length}`);
 
   const audit = host.auditLogList();
-  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 40 笔[批7-05 联动 33→34、批7-08 联动 34→40] + connection.fetch.register 44 笔[批7-08 联动 35→44]，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 40
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 44
+  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 41 笔[批7-05 联动 33→34、批7-08 联动 34→40、批7-09 联动 40→41] + connection.fetch.register 45 笔[批7-08 联动 35→44、批7-09 联动 44→45]，四元组形态）',
+    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 41
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 45
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
 }
@@ -510,9 +515,10 @@ console.log('[b7-04] A 锚定段（F50/F51）');
 console.log('[b7-04] D 退役段');
 {
   const order = host.disposeAll();
-  check('D1/退役', 'disposeAll → 五模块逆序退役（flow 在册[legal=批7-05 联动]；G2 柜台路由表清空）',
+  check('D1/退役', 'disposeAll → 七模块逆序退役（flow 在册[legal=批7-05、schedule-links=批7-08、cases=批7-09 联动]；G2 柜台路由表清空）',
     order.includes(FLOW_MODULE) && order.includes(DOCS_MODULE) && order.includes(WS_MODULE) && order.includes(SK_MODULE)
-    && order.includes('juscite.bridge.juscite-legal')
+    && order.includes('juscite.bridge.juscite-legal') && order.includes('juscite.bridge.juscite-schedule-links')
+    && order.includes('juscite.bridge.juscite-cases')
     && host.connectionFetchRoutesList().length === 0,
     JSON.stringify(order));
   check('D2/工具摘除', '退役后 ToolDecl 摘除（flow toolsOf 空）',

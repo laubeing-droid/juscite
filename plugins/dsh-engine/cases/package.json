@@ -1,0 +1,25 @@
+{
+  "name": "@juscite/dsh-cases",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite cases Host half (scoped risk face, 批7-09 issue #27): the caseRisk rule engine (0-100 score + level + findings + suggestions) via the case_risk tool and the same-origin GET /api/juscite-cases/cases/risk read route. Capability single source = upstream/ byte-identical @juscite/dsh-cases from the engine fork; the other 20 tools and 26 routes of the upstream package are deliberately NOT mounted (redundant vs the host's own M01/M02/M03/M05/M10 faces).",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "upstream/"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
