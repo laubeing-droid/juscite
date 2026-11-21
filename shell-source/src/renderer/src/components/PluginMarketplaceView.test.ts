@@ -544,7 +544,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     ])
   })
 
-  it('shows lenient servers (context7/playwright) as connected even when the runtime reports errors', () => {
+  it('context7/playwright 网络类失败显示「Network required」而非伪装已连接（批7-10 诚实标注）', () => {
     const items = mcpMarketplaceItemsFromConfigAndDiagnostics(
       JSON.stringify({
         servers: {
@@ -564,14 +564,14 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     expect(items).toEqual([
       expect.objectContaining({
         id: 'context7',
-        sourceLabel: 'Connected',
-        statusTone: 'success',
+        sourceLabel: 'Network required',
+        statusTone: 'warning',
         description: expect.not.stringContaining('timed out')
       }),
       expect.objectContaining({
         id: 'playwright',
-        sourceLabel: 'Connected',
-        statusTone: 'success',
+        sourceLabel: 'Network required',
+        statusTone: 'warning',
         description: expect.not.stringContaining('timed out')
       })
     ])

@@ -36,6 +36,11 @@ export interface McpServerConfig {
   trustScope: McpTrustScope;
   trustedWorkspaceRoots: string[];
   timeoutMs: number;
+  /** 批7-10 P4 首字延迟处置（issue #28）：预热白名单成员开关。
+   * absent/true = 冷启动即连接（既有行为，默认）；false = 懒连接——
+   * 启动不建连（诊断 deferred），连接时机延后到首次调用
+   * （mcp_call 按具名 toolId / mcp_refresh 显式重列 / pkulaw 研究提示等待）。 */
+  prewarm?: boolean;
 }
 
 export interface McpSearchConfig {
@@ -142,6 +147,8 @@ export function normalizeMcpServer(serverId: string, raw: unknown): McpServerCon
       ? raw.trustedWorkspaceRoots.filter((v): v is string => typeof v === 'string')
       : [],
     timeoutMs: positiveInt(raw.timeoutMs, DEFAULT_MCP_SERVER_TIMEOUT_MS),
+    // 只有显式 false 才入懒连接；缺省/其他值一律沿既有预热行为（fail toward current）
+    ...(raw.prewarm === false ? { prewarm: false } : {}),
   };
 }
 

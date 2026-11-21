@@ -185,7 +185,7 @@ describe('buildMcpMarketplaceOverlay denoising', () => {
     }
   })
 
-  it('shows lenient servers (context7/playwright) as connected and excludes their errors', () => {
+  it('context7/playwright 网络类失败不再伪装已连接（批7-10 诚实标注）：错误不顶栏、不计 errorCount，但也不计入 connectedServers', () => {
     const overlay = buildMcpMarketplaceOverlay({
       runtimeInfo: { capabilities: capabilityWithConnected(1) } as never,
       toolDiagnostics: {
@@ -200,7 +200,7 @@ describe('buildMcpMarketplaceOverlay denoising', () => {
     expect(overlay).toMatchObject({
       status: 'connected',
       configuredServers: 4,
-      connectedServers: 3,
+      connectedServers: 1,
       errorCount: 0,
       serverIds: ['filesystem', 'context7', 'playwright']
     })
@@ -243,7 +243,7 @@ describe('buildMcpMarketplaceOverlay denoising', () => {
     })
   })
 
-  it('falls back to the normalized list when capability counts are absent', () => {
+  it('falls back to the normalized list when capability counts are absent（playwright 失败不再伪装已连接=批7-10 诚实标注）', () => {
     const overlay = buildMcpMarketplaceOverlay({
       toolDiagnostics: {
         mcpServers: [
@@ -256,7 +256,7 @@ describe('buildMcpMarketplaceOverlay denoising', () => {
     expect(overlay).toMatchObject({
       status: 'connected',
       configuredServers: 2,
-      connectedServers: 2,
+      connectedServers: 1,
       errorCount: 0
     })
   })

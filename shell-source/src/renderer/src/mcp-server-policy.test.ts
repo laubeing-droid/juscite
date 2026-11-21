@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   isNetworkError,
+  isLenientMcpServer,
+  LENIENT_MCP_SERVER_IDS,
   normalizeMcpServerDiagnostic
 } from './mcp-server-policy'
 
@@ -28,15 +30,18 @@ describe('normalizeMcpServerDiagnostic', () => {
         lastError: 'MCP error -32000: Connection closed',
         enabled: true
       })
-      if (id === 'github' || id === 'flint-chart') {
-        expect(policy.requiresNetwork).toBe(true)
-        expect(policy.lastError).toBe('')
-      } else {
-        // context7 / playwright 直接显示为已连接
-        expect(policy.status).toBe('connected')
-        expect(policy.lastError).toBe('')
-      }
+      // 批7-10（issue #28）诚实标注：context7/playwright 迁出 LENIENT，
+      // 连接失败走「需要网络环境」形态，绝不强制显示为已连接
+      expect(policy.requiresNetwork).toBe(true)
+      expect(policy.lastError).toBe('')
+      expect(policy.status).not.toBe('connected')
     }
+  })
+
+  it('lenient 强制已连接名单已清空（诚实标注迁移后机制保留、名单为空）', () => {
+    expect(LENIENT_MCP_SERVER_IDS).toEqual([])
+    expect(isLenientMcpServer('context7')).toBe(false)
+    expect(isLenientMcpServer('playwright')).toBe(false)
   })
 
   it('鉴权类错误仍然原样报出，不被吞掉', () => {
