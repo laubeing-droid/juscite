@@ -7,8 +7,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
@@ -88,7 +88,21 @@ try {
   if (code >= 8) throw new Error(`robocopy /MIR failed: exit ${code}`);
 }
 
+// #93 落点4：托盘 icon 落位（组管线一处 copy 黑白主标）。trayIconPath() 三候选中
+// 打包态可满足的是候选2字面路径 <resources>/app.asar.unpacked/resources/icon.png
+// （appRoot = process.resourcesPath/app.asar.unpacked，shell main index.ts:136/:337）；
+// 本 copy 必须在上述 /MIR 之后（/MIR 会清掉 unpacked 树手工补件）。
+const TRAY_SRC = p('packaging', 'out', 'b0r2-assets', 'juscite-mark-bw-1024.png');
+const TRAY_DST = join(APP_RES, 'app.asar.unpacked', 'resources', 'icon.png');
+if (!existsSync(TRAY_SRC)) {
+  throw new Error(`tray icon source missing: ${TRAY_SRC} (run packaging/scripts/b0r2-make-icons.mjs first)`);
+}
+mkdirSync(dirname(TRAY_DST), { recursive: true });
+copyFileSync(TRAY_SRC, TRAY_DST);
+
 const h = createHash('sha256').update(readFileSync(join(APP_RES, 'app.asar'))).digest('hex');
+const trayH = createHash('sha256').update(readFileSync(TRAY_DST)).digest('hex');
 console.log(`B9X-REPACK-OK app.asar=${statSync(join(APP_RES, 'app.asar')).size}B sha256=${h} distFiles=${stagedDist.length} (drift ${drift.toFixed(2)}% vs baseline)`);
+console.log(`B9X-TRAY-ICON ${TRAY_DST} sha256=${trayH}`);
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
