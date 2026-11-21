@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { DOCUMENT_SUBJECT_FIELD_ID } from '../../../../shared/user-templates'
 import { ThinkingOrbStatus } from '../chat/ThinkingOrbStatus'
-import { renderWriteRichText } from '../../write/rich-text'
+import { extractSelectedMarkdownFragment, renderWriteRichText } from '../../write/rich-text'
 import type { LegalTemplate, LegalTemplateField } from './legal-templates'
 import { DocumentWritingEditorDialog } from './DocumentWritingEditorDialog'
 import '../../styles/document-writing.css'
@@ -158,6 +158,17 @@ export function getDocumentWordExportSuccessMessage(result: {
     : 'Word 文档已导出。'
 }
 
+/** 批9-01（issue #91）：与文书预览顶层元素相交的选区元素序号；无有效选区返回空。 */
+function collectSelectedPreviewIndexes(preview: HTMLDivElement, selection: Selection): number[] {
+  if (selection.rangeCount === 0 || selection.isCollapsed) return []
+  const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i))
+  return Array.from(preview.children)
+    .map((element, index) =>
+      ranges.some((range) => range.intersectsNode(element)) ? index : -1
+    )
+    .filter((index) => index >= 0)
+}
+
 export function DocumentWritingEditor({
   template,
   fieldValues,
@@ -176,6 +187,7 @@ export function DocumentWritingEditor({
 }: Props): ReactElement {
   const { t } = useTranslation('common')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
   const [showAllFields, setShowAllFields] = useState(false)
   const [exportingFormat, setExportingFormat] = useState<'word' | 'markdown' | null>(null)
   const [exportFeedback, setExportFeedback] = useState<{
@@ -185,18 +197,22 @@ export function DocumentWritingEditor({
   const [editorOpen, setEditorOpen] = useState(false)
   const [richCopying, setRichCopying] = useState(false)
   const [richCopyNotice, setRichCopyNotice] = useState<{
-    tone: 'success' | 'error'
+    tone: 'success' | 'error' | 'info'
     message: string
   } | null>(null)
   const richCopyResetRef = useRef<number | null>(null)
 
-  const showRichCopyNotice = useCallback((notice: { tone: 'success' | 'error'; message: string }): void => {
+  const showRichCopyNotice = useCallback((notice: {
+    tone: 'success' | 'error' | 'info'
+    message: string
+  }): void => {
     if (richCopyResetRef.current !== null) window.clearTimeout(richCopyResetRef.current)
     setRichCopyNotice(notice)
+    const noticeDuration = notice.tone === 'error' ? 6000 : notice.tone === 'info' ? 5000 : 2000
     richCopyResetRef.current = window.setTimeout(() => {
       richCopyResetRef.current = null
       setRichCopyNotice(null)
-    }, notice.tone === 'error' ? 6000 : 2000)
+    }, noticeDuration)
   }, [])
 
   useEffect(() => () => {
@@ -209,9 +225,35 @@ export function DocumentWritingEditor({
       showRichCopyNotice({ tone: 'error', message: t('writeCopyRichTextUnavailable') })
       return
     }
+    // 批9-01（issue #91）选区感知：无选区提示先选中，不默认复制整篇；
+    // 有选区只复制选区覆盖的 markdown 块（块粒度保结构），整篇全选仍复制整篇。
+    const preview = previewRef.current
+    if (!preview) return
+    const selection = window.getSelection()
+    if (!selection) return
+    const selectedIndexes = collectSelectedPreviewIndexes(preview, selection)
+    if (selectedIndexes.length === 0) {
+      showRichCopyNotice({ tone: 'info', message: t('writeCopyRichTextSelectFirst') })
+      return
+    }
+    const extracted = extractSelectedMarkdownFragment({
+      markdown: generatedContent,
+      renderedTexts: Array.from(preview.children).map((element) => element.textContent ?? ''),
+      selectedRenderedIndexes: selectedIndexes
+    })
+    if (!extracted.ok) {
+      showRichCopyNotice({
+        tone: 'error',
+        message:
+          extracted.reason === 'align-failed'
+            ? t('writeCopyRichTextSelectionMismatch')
+            : t('writeCopyRichTextSelectFirst')
+      })
+      return
+    }
     setRichCopying(true)
     try {
-      const { html, text } = renderWriteRichText(generatedContent)
+      const { html, text } = renderWriteRichText(extracted.fragment)
       const result = await window.dsGui.copyWriteDocumentAsRichText({ html, text })
       if (!result.ok) throw new Error(result.message)
       showRichCopyNotice({ tone: 'success', message: t('writeCopyRichTextSuccess') })
@@ -372,6 +414,9 @@ export function DocumentWritingEditor({
                   type="button"
                   data-g6-rich-copy="true"
                   disabled={richCopying}
+                  // 批9-01：mousedown preventDefault 保住预览文字选区（Chromium 默认
+                  // 在 mousedown 清掉 selection，onClick 将读不到选区）
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => void handleCopyRichText()}
                   title={t('writeCopyRichText')}
                   aria-label={t('writeCopyRichText')}
@@ -392,13 +437,18 @@ export function DocumentWritingEditor({
                   className={`mb-4 rounded-[10px] px-3 py-2 text-[11px] leading-[1.5] ${
                     richCopyNotice.tone === 'error'
                       ? 'bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400'
-                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'
+                      : richCopyNotice.tone === 'info'
+                        ? 'bg-sky-50 text-sky-700 dark:bg-sky-900/20 dark:text-sky-300'
+                        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'
                   }`}
                 >
                   {richCopyNotice.message}
                 </div>
               )}
-              <div className="legal-document-preview ds-markdown ds-chat-answer max-w-none text-[13px] text-[var(--ds-ink)]">
+              <div
+                ref={previewRef}
+                className="legal-document-preview ds-markdown ds-chat-answer max-w-none text-[13px] text-[var(--ds-ink)]"
+              >
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{generatedContent}</ReactMarkdown>
               </div>
               <div className="mt-6 flex items-start gap-2 rounded-[12px] bg-[var(--ds-sidebar-field-bg)] px-4 py-3 text-[12px] leading-5 text-[var(--ds-faint)]">

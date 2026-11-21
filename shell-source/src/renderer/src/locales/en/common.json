@@ -1421,6 +1421,8 @@
   "writeCopyRichTextSuccess": "Copied as rich text. Paste into Word or WPS — the target document template styles apply.",
   "writeCopyRichTextFailed": "Could not copy rich text: {{message}}",
   "writeCopyRichTextUnavailable": "Rich text copy is not available in this build.",
+  "writeCopyRichTextSelectFirst": "Select the content to copy in the document preview first, then click Copy as rich text.",
+  "writeCopyRichTextSelectionMismatch": "Could not map the selection to document content. Adjust the selection and retry.",
   "writeExportHtml": "Export HTML",
   "writeExportPdf": "Export PDF",
   "writeExportDoc": "Export DOC",
