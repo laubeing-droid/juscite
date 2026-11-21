@@ -430,7 +430,7 @@
     {
       "file": "probe-b6-02-diagnostics.mjs",
       "name": "probe-b6-02-diagnostics.mjs",
-      "title": "批6-02（issue #16）L2 白名单诊断包导出交付探针。",
+      "title": "批6-02（issue #16）+ 批9-02（issue #92）L2 白名单",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

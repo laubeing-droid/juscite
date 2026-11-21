@@ -17,7 +17,8 @@ export interface DiagnosticErrorEntry {
   step: string
   /** 错误码。 */
   code: string
-  /** 经清理的错误摘要（案号/密钥/路径等样式一律替换，超长截断）。 */
+  /** 批9-02（issue #92）固定错误说明模板：`<功能名> 在 <失败步骤> 失败（<错误码>）`
+   *  ——由已清理的 feature/step/code 派生，不携带任何原始报错文本。 */
   summary: string
 }
 
@@ -30,7 +31,8 @@ export interface DiagnosticSummary {
 }
 
 export type DiagnosticExportResult =
-  | { ok: true; path: string }
+  | { ok: true; path: string; /** 批9-02（issue #92）预览=保存同源：与 ZIP 内 diagnostic-summary.json 同一次 collect 的同一对象。 */
+      summary: DiagnosticSummary }
   | { ok: false; canceled: true }
   | { ok: false; message: string }
 
