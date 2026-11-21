@@ -1,0 +1,24 @@
+{
+  "name": "@juscite/dsh-schedule-links",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite schedule-links Host half: case ↔ native automation-task link store (idempotent), the native ctx.schedule task list mapping, the case_schedule_list / schedule_link / schedule_unlink model tools, and the same-origin HTTP API used by the Client case schedule tab.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

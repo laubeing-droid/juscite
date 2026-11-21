@@ -1,0 +1,10 @@
+# Juscite schedule-links bundle layer.
+#
+# The Host half of the schedule-link plugin: it maps cases to native DSH
+# automation tasks (the `schedule` service, not calendar events), registers the
+# model-facing case_schedule_list / schedule_link / schedule_unlink tools, and
+# serves the same-origin HTTP API read by the Client case-schedule tab. The
+# native schedule pages themselves are untouched.
+- insert:
+    - id: juscite-schedule-links
+      name: '@juscite/dsh-schedule-links'

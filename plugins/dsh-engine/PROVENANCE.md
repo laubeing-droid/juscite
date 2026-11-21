@@ -1,16 +1,16 @@
-# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包）
+# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
-> **零拆解移植**——「整包形态驻留」限 engine 三包（workspace/skills/docs）；
-> flow 包（批7-04，例外来源=zcode 冻结仓，见「flow 包（批7-04）」节）与
-> legal 包（批7-05，同 zcode 来源，见「legal 包（批7-05）」节）**非整包**：
-> flow 上游 packages/juscite-flow/src 共 10 件只进 1 件（quote-back.mjs 逐字节拷贝），
+> **零拆解移植**——「整包形态驻留」限 engine 四包（workspace/skills/docs；schedule-links
+> 批7-08 增，index.js 一行具名偏差见该节）；flow 包（批7-04，例外来源=zcode 冻结仓，
+> 见「flow 包（批7-04）」节）与 legal 包（批7-05，同 zcode 来源，见「legal 包（批7-05）」节）
+> **非整包**：flow 上游 packages/juscite-flow/src 共 10 件只进 1 件（quote-back.mjs 逐字节拷贝），
 > legal 上游 packages/juscite-legal 只进 1 件（tabularExportGuard.ts **TS→ESM 转写**，
 > 源件为 .ts 宿主 node22 不能 import——非逐字节情形，转写口径见该节）
 > +宿主半 index.js/package.json/cordis.patch.yml/README 两包均本仓新写。
 > runtime `src/` 零改动；唯一整合通道 =
 > DSH 宿主（`runtime/src/host/dsh/`，#21/#33 前序成果）按 `plugins.json` 装配
-> （五包同一通道：既有 plugins.json 机制+defineTool 形态，零新造注册面/装载器/
+> （六包同一通道：既有 plugins.json 机制+defineTool 形态，零新造注册面/装载器/
 > 审批路径/插件格式）。
 
 ## 来源与等值
@@ -125,6 +125,48 @@
   合同测试（test/tabularExportGuard.test.ts）20 负例 payload 对表，合计
   36 注入/豁免场景零穿透（数字随探针回报具名，不以票面旧数为口径）。
 
+## schedule-links 包（批7-08，主仓 issue #26；来源=engine fork，整包驻留）
+
+- 来源提交：juscite-engine `juscite/rc5` @ `2eeefb3c50cf8ba26a2b66034449b455ba987498`
+  （= #33 批7-15 换基 rc.5 谱系，与池内 workspace/skills 同源；源件=
+  `packages/juscite/schedule-links/` 四件，本票票面圈定出处=salvage-engine.md
+  §1.9 逐行表 #9，业主 2026-11-21 圈定；票面口径=业主同日更正评论**插件化
+  整合**，移植口径作废——经宿主挂载承接，M09 日程模块零触碰）
+- 拷贝口径：**整包四件驻留，index.js 一行具名偏差，其余三件逐字节拷贝**
+  （SHA-256 见下表，源件 vs 池内逐位全同 2026-11-21 实测）。唯一偏差=
+  `inject = ['tools','connection','schedule']` → `['tools','connection']`
+  （index.js:48-61 池内行，偏差注记就地）：上游第三键 `'schedule'`（DSH
+  原生自动化任务服务）不在本仓宿主词典 `DSH_SERVICE_KEY_MAP` 十键闭集内
+  （runtime/src/host/dsh/context.ts:42-53——#21 批7-03 收口的 G 族八差口
+  不含 schedule；salvage-engine.md §1.9/§218「直接加载不可行（宿主 shim 无
+  schedule 键）」判断在 #21 后仅剩此一键），挂载期 inject 白名单校验具名拒
+  bridge_unsupported_service（wire/ctx-factory.ts:27）→ 原样挂载必败。
+  **不做宿主词典扩键**（业主前提取证=「#21 宿主词典 8 差口已收口」未含
+  schedule 新键令；词典悬空键=假承诺，具名拒=诚实 fail-closed）。
+- 降级语义（包内自带设计，非本票新增）：`resolveSchedule()`（index.js
+  apply 内）防御式解析 `ctx.get('schedule')`/`ctx.schedule`，两路 try/catch
+  吃掉 face 具名抛错 → null → ①`listScheduleTasks` 返回 `tasks:[]`+中文
+  error 不抛不崩；②`link` 找不到任务→手工关联必带 `title` 否则 400，
+  手工行 `status='manual'`。快照语义（任务在册→快照 title/summary/status）
+  经模块面 `createScheduleLinksService(db, resolveSchedule)` 第二参注入合成
+  schedule service 全覆盖验收（probe-b7-08 S 段）；挂载面按宿主真实形态
+  （降级面）验收。
+- 工具面（6，全带 execute 过挂载期硬校验）：`case_schedule_list` /
+  `schedule_link` / `schedule_unlink` / `reminder_create` / `reminder_list` /
+  `reminder_done`。HTTP 面（G2 柜台登记 9 条 exact 路由，
+  `/api/juscite-schedule-links/*`：state/tasks/link/unlink/reminders/
+  reminders/upcoming/reminders/create/reminders/done/reminders/delete）；
+  真实 HTTP 服务接线=#21 具名残项（serve-entry 接线另账），探针经柜台
+  fetch 闭包直驱。无 client 半端、无 vendor。
+- 与主仓对照（票面对照列）：M09=juscite.schedule.board 日历 CRUD+
+  reminder_dispatch 投递去重账（投递账=主仓侧）；本包=案件↔自动化任务
+  **关联账**（case_schedule_links UNIQUE(case_id,schedule_id)）+案件侧提醒
+  登记表（case_reminders）——另账不重叠，主仓无对应，净新成立；零主仓
+  模块/路由改动（I-1 模块表零变化，模块路由仍 278）。
+- 同包冗余面治理：本包即全包 4 文件无冗余件；engine `client-cases` 渲染面
+  （案件详情「日程」子 tab 消费方）**不进池**=不挂载即治理（client-* 六包
+  治理口径同前）。
+
 ## skills 包 compat 补丁（挂载必需，具名存证）
 
 - 现象：上游 DSH 对无 `execute` 的 defineTool **惰性校验**（skills 七工具在
@@ -143,7 +185,7 @@
   其余 13 文件仍与 fork 逐字节等值。上游基线升级（#33 跟踪制度触发 delta 票）时
   本补丁随链重放。
 
-## 池内五包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫）
+## 池内六包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账）
 
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
@@ -152,6 +194,7 @@
 | `docs/`（@juscite/dsh-docs，批7-02 #20） | 模板 CRUD + `{{var}}` 单遍渲染+missing 缺失变量跟踪 + 文书库（版本链/回收站）+ buildDocx 手写 ZIP/OOXML 三部件导出（Word/WPS 可开） | template_list / template_render / doc_export / document_list / document_get / document_create / document_update / document_delete / document_save_render / document_attachment / document_versions / document_restore_version / document_trash_list / document_restore_trash / document_purge（15） |
 | `flow/`（@juscite/dsh-flow，批7-04 #22） | 逐字引文回验三规则 T40-T42（归一空白子串匹配+全半角标点互认；无引文=fabricated 旗标零静默；severityRank 全序） | quote_back_verify / quote_back_severity_rank（2） |
 | `legal/`（@juscite/dsh-legal，批7-05 #23） | CSV 导出公式注入守卫（任一行首=+-@\t\r 闭集[全角折半角/零宽剥离]前置 `'` 转义；纯数字金额豁免；除前置 `'` 外零改写） | csv_export_guard（1） |
+| `schedule-links/`（@juscite/dsh-schedule-links，批7-08 #26） | 案件↔原生自动化任务关联账（UNIQUE(case_id,schedule_id) 幂等+任务在册快照/缺席手工关联）+案件侧提醒登记表（登记/列表/完成/ upcoming 窗口） | case_schedule_list / schedule_link / schedule_unlink / reminder_create / reminder_list / reminder_done（6） |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面
@@ -160,8 +203,9 @@ docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-tem
 （legal-templates 相邻段位），零 runtime 改动。
 
 包内冗余面治理：client-* 渲染包（client-cases/client-docs/client-skills 等）**不进池**
-= 不挂载即治理；三包自身的 `connection.fetch` HTTP 面（/api/juscite-workspace/*、
-/api/juscite-skills/*、/api/juscite-docs/* 17 条）在 Juscite 宿主落 G2 柜台登记
+= 不挂载即治理；四包自身的 `connection.fetch` HTTP 面（/api/juscite-workspace/* 9、
+/api/juscite-skills/* 8、/api/juscite-docs/* 18、/api/juscite-schedule-links/* 9，
+合计 44 条[批7-08 #26 增 9]）在 Juscite 宿主落 G2 柜台登记
 （#21），HTTP 服务接线属 #21 具名残项（serve-entry 接线时并入同源栅栏），本票不接线。
 
 ## SHA-256（池内文件，2026-11-21 实测）
@@ -189,6 +233,11 @@ d14918080c089d4c9fb20e61b58cad9ec842b84cbccfd5b20a513cdd78305088  flow/quote-bac
 3306ed561802c87037ebbd81b6601a3e04c1f3653f2c7e8e0ff67a2654849652  runtime/scripts/document_anchor.py  ← 批7-04（zcode f532448 原样逐字节，池外资产）
 ed04b7ac207124d02766250c3eecbabeb6764494c0718e79e2c3a8e8b17e8128  zcode 源件 packages/juscite-legal/src/kernel/tabularExportGuard.ts  ← 批7-05 对表锚（CRLF 原样字节，TS 原件不进池；转写件见下行）
 a86aa278e13e66564b17779e96cee8ad7130d94f0629aed3b283dc7250fb0c63  legal/tabular-export-guard.mjs  ← 批7-05（上源件 TS→ESM 转写，行为等值 42 案例对表实证，见 legal 包节）
+f97fd905504d6e75513070ed201c8d45a10ca661bfb9e167ae0d1a94868c70d1  schedule-links 源件 index.js  ← 批7-08 对表锚（engine rc5 @ 2eeefb3c50 原样）
+ee0b2b009419fe29529d7bec21956eb1df89e4bdedd165e8449607493ddd48a2  schedule-links/index.js  ← 批7-08（上源件唯一偏差 inject 摘除 'schedule' 键，见 schedule-links 包节）
+f950b6c33c7be441ffbbbfbb718382aca8b0799e2961b6edd6c95e4291b16248  schedule-links/package.json  ← 批7-08（源件逐字节）
+d938be22ddbe53e28acf77df7fb1711d16d8bf2ef1222860aeacc247419289ca  schedule-links/cordis.patch.yml  ← 批7-08（源件逐字节）
+dafdec07066d5e4e2977b186cba57db292e7c7b359d135fd1f6ced1f1dda7ae3  schedule-links/README.md  ← 批7-08（源件逐字节）
 ```
 
 注：flow 宿主半四件（index.js/package.json/cordis.patch.yml/README.md）与
@@ -223,6 +272,13 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   5 包/34 工具 EXACT-NAME/柜台 35 路由不变/审计 34+35 + G 守卫段对抗 s01
   全 16 场景对表（MUST_BLOCK 10 零穿透+MUST_KEEP 6 零改写）+源仓 vitest
   20 负例全拦+金额豁免 lead 语义+形状负向+模块面 staged 转写件三导出直测 +
-  D 退役段五模块；17 checks）。
+  D 退役段五模块；17 checks）+
+  `probes/probe-b7-08-schedule-links.mjs`（批7-08 schedule-links 包逐能力
+  验收：M 挂载段 6 包/40 工具 EXACT-NAME/柜台 44 路由/审计 40+44 + 关联段
+  （手工关联/幂等/具名 400/404/解除）+ 提醒段（登记/截断/列表排序/完成幂等/
+  upcoming 窗口/删除）+ S 快照段（模块面合成 schedule service：快照三字段
+  映射/显式 title 覆盖/任务缺席手工关联/读取失败降级中文 error）+ HTTP 段
+  （9 条柜台路由 fetch 闭包直驱+错误状态映射+降级 /tasks 中文 error）+
+  D 退役段六模块）。
 - node 版本口径：hermes node22 = v22.23.5（`node:sqlite` ≥22.5 在位，workspace
   包 DatabaseSync 可载）；DSH/engine 侧独立执行动作按纪律走系统 node26。

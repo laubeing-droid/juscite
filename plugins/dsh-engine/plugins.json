@@ -5,6 +5,7 @@
     { "source": "skills" },
     { "source": "docs" },
     { "source": "flow" },
-    { "source": "legal" }
+    { "source": "legal" },
+    { "source": "schedule-links" }
   ]
 }
