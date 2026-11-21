@@ -1,17 +1,19 @@
 /**
  * MCP 服务器降噪策略（UI 层共享）。
  *
- * - LENIENT：不常用且依赖海外网络的服务（context7 云 API、playwright CDN），
- *   连接失败也一律显示为"已连接"，不报错、不计错误。
- * - NETWORK_DEPENDENT：打海外 API 的服务（github），网络类失败只在对应项显示
+ * - LENIENT：强制"已连接"降噪名单。批7-10（issue #28，业主 2026-11-21 拍板
+ *   「改成诚实标注」）将 context7/playwright 迁出本名单——状态显示不为体验
+ *   牺牲真实性，连接失败不再伪装成功。机制保留、名单清空（最小改动半径）。
+ * - NETWORK_DEPENDENT：打海外网络的服务，网络类失败只在对应项显示
  *   "需要网络环境"，不整体报错、不顶栏报错；鉴权类错误仍正常报错。
  */
 
-export const LENIENT_MCP_SERVER_IDS = ['context7', 'playwright']
+export const LENIENT_MCP_SERVER_IDS: string[] = []
 
 // 需要外网才能起来的服务。绝大多数用户用不到它们，连不上时只在该项显示
-// "需要网络环境"，绝不标红、不计入错误数。
-export const NETWORK_DEPENDENT_MCP_SERVER_IDS = ['github', 'flint-chart']
+// "需要网络环境"，绝不标红、不计入错误数。context7/playwright 同属海外
+// 网络依赖（批7-10 诚实标注迁移：连接失败显示「需要网络环境」而非「已连接」）。
+export const NETWORK_DEPENDENT_MCP_SERVER_IDS = ['github', 'flint-chart', 'context7', 'playwright']
 
 export function isLenientMcpServer(id: string): boolean {
   return LENIENT_MCP_SERVER_IDS.includes(id)

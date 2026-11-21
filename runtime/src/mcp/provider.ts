@@ -11,6 +11,13 @@
  *     yields a named diagnostic, never a broken main flow;
  *   - initialization is scheduled 250ms after boot with setTimeout().unref()
  *     (startup never blocks) and registers each server's tools as it settles;
+ *   - 批7-10 P4 首字延迟处置（issue #28）：server 可配置 prewarm:false 退出
+ *     预热白名单（懒连接）——启动不建连（诊断诚实标 deferred），连接时机
+ *     延后到首次调用：callTool 按具名 toolId（serverId/toolName）解析到
+ *     懒 server 时建连后复解析、refreshCatalog 显式重列时补建连、pkulaw
+ *     研究提示等待时按需建连。注册链形状不变（connectOne → records →
+ *     publishCatalogNames → 目录事件，逐点原样）；缺省（prewarm 非 false）
+ *     沿既有冷启动全预热行为；
  *   - a research prompt mentioning 北大法宝/PKULaw/法律调研/多源调研 AND an
  *     enabled pkulaw* server waits for that source at most 30s;
  *   - the catalog is BM25-searchable (auto threshold 24 / topK 5..10 /
@@ -79,7 +86,7 @@ export interface McpClientLike {
 
 export type McpClientFactory = (serverId: string, server: McpServerConfig) => Promise<McpClientLike>;
 
-export type McpServerStatus = 'connecting' | 'connected' | 'error' | 'disabled';
+export type McpServerStatus = 'connecting' | 'connected' | 'error' | 'disabled' | 'deferred';
 
 export interface McpServerDiagnostic {
   id: string;
@@ -366,6 +373,8 @@ export class McpToolProvider {
   private readonly pendingPkulawServerIds: Set<string>;
   private readonly pkulawInitializationPromise: Promise<void>;
   private resolvePkulawInitialization!: () => void;
+  /** 批7-10 懒连接：按 serverId 去重的在建连接（并发首调用共享同一建连）。 */
+  private readonly lazyConnects = new Map<string, Promise<void>>();
 
   constructor(options: McpProviderOptions) {
     this.config = options.config;
@@ -391,7 +400,9 @@ export class McpToolProvider {
         transport: server.transport,
         trustScope: server.trustScope,
         available: false,
-        status: server.enabled ? 'connecting' : 'disabled',
+        // 批7-10 懒连接：prewarm:false 的启用 server 启动不建连，诚实标
+        // deferred（非 connecting——没有在建连接，也非 disabled——配置是启用的）
+        status: !server.enabled ? 'disabled' : this.isLazyServer(serverId) ? 'deferred' : 'connecting',
         toolCount: 0,
       });
     }
@@ -433,7 +444,12 @@ export class McpToolProvider {
       return (this.initPromise = Promise.resolve());
     }
     this.initPromise = (async () => {
-      const entries = Object.entries(this.config.servers);
+      // 批7-10 懒连接：prewarm:false 的启用 server 退出冷启动建连批（诊断已
+      // 诚实标 deferred），连接时机延后到首次调用（ensureToolRecord /
+      // refreshCatalog / waitForPkulawReady）；其余 server 沿既有预热行为。
+      const entries = Object.entries(this.config.servers).filter(
+        ([serverId, server]) => server.enabled ? !this.isLazyServer(serverId) : true,
+      );
       // §B5 ①: per-server settlement - a rejected server must never reject the
       // batch. connectOne catches internally AND allSettled is kept as the
       // structural guard the original used.
@@ -460,6 +476,42 @@ export class McpToolProvider {
     for (const server of Object.values(this.config.servers)) all.push(server);
     for (const state of this.states.values()) all.push(...state.candidates);
     return all;
+  }
+
+  /** 批7-10 懒连接：该 server 是否退出预热白名单（显式 prewarm:false）。 */
+  private isLazyServer(serverId: string): boolean {
+    return this.config.servers[serverId]?.prewarm === false;
+  }
+
+  /** 批7-10 懒连接建连点：首次调用（callTool 具名解析 / refreshCatalog 重列 /
+   * pkulaw 研究等待）触发的按需 connectOne。并发调用共享同一在建 Promise；
+   * 已连 = 立即返回。connectOne 自结算（诊断具名收敛）从不 reject。出站
+   * 过闸在 connectOne 逐候选原样执行（M21 O4 语义不变）。 */
+  private ensureServerConnected(serverId: string): Promise<void> {
+    const server = this.config.servers[serverId];
+    if (!server || !server.enabled) return Promise.resolve();
+    if (this.states.has(serverId)) return Promise.resolve();
+    const inFlight = this.lazyConnects.get(serverId);
+    if (inFlight) return inFlight;
+    const connect = this.connectOne(serverId, server).finally(() => {
+      this.lazyConnects.delete(serverId);
+    });
+    this.lazyConnects.set(serverId, connect);
+    return connect;
+  }
+
+  /** 批7-10 懒连接解析点：目录记录缺席时，若 toolId 前缀（serverId 段）恰为
+   * 配置中的懒 server，则按需建连后复解析（具名 toolId，零前缀猜测）。复解
+   * 析仍缺席（toolName 不存在）→ 返回 undefined，调用方沿既有具名错误。 */
+  async ensureToolRecord(toolId: string): Promise<McpCatalogRecord | undefined> {
+    const known = this.getRecord(toolId);
+    if (known) return known;
+    const slash = toolId.indexOf('/');
+    if (slash <= 0) return undefined;
+    const serverId = toolId.slice(0, slash);
+    if (!this.isLazyServer(serverId)) return undefined;
+    await this.ensureServerConnected(serverId);
+    return this.getRecord(toolId);
   }
 
   private async connectOne(serverId: string, server: McpServerConfig): Promise<void> {
@@ -573,6 +625,11 @@ export class McpToolProvider {
   async waitForPkulawReady(timeoutMs: number = MCP_PKULAW_AWAIT_TIMEOUT_MS): Promise<'ready' | 'timeout'> {
     if (this.pendingPkulawServerIds.size === 0) return 'ready';
     void this.startInitialization();
+    // 批7-10 懒连接：pending 里的懒 pkulaw server 冷启动不建连，研究提示等待
+    // 即首次调用——按需触发建连后照旧等结算（settlePkulaw 在 connectOne 结算）。
+    for (const serverId of this.pendingPkulawServerIds) {
+      if (this.isLazyServer(serverId) && !this.states.has(serverId)) void this.ensureServerConnected(serverId);
+    }
     return waitForAtMost(this.pkulawInitializationPromise, timeoutMs);
   }
 
@@ -683,6 +740,14 @@ export class McpToolProvider {
     catalogDrift: boolean;
   }> {
     const previous = catalogFingerprint(this.records.map((record) => record.toolId));
+    // 批7-10 懒连接：显式重列是首次调用形态之一——目录缺席的懒 server 在此
+    // 补建连（走 connectOne：出站过闸/目录事件/具名失败收敛逐点原样），建连
+    // 失败不阻断其余 server 的重列（与逐 server 独立结算同构）。
+    await Promise.allSettled(
+      Object.entries(this.config.servers)
+        .filter(([serverId, server]) => server.enabled && this.isLazyServer(serverId) && !this.states.has(serverId))
+        .map(([serverId]) => this.ensureServerConnected(serverId)),
+    );
     const nextStates = [...this.states.values()];
     for (const state of nextStates) {
       try {
@@ -730,7 +795,9 @@ export class McpToolProvider {
     args: Record<string, unknown>,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<unknown> {
-    const record = this.getRecord(toolId);
+    // 批7-10 懒连接：记录缺席且 toolId 前缀恰为懒 server 时按需建连后复解析
+    // （具名 toolId，零猜测）；非懒 server 的未知记录沿既有具名错误原样。
+    const record = await this.ensureToolRecord(toolId);
     if (!record) throw new Error(`unknown MCP tool: ${toolId}`);
     const state = this.states.get(record.serverId);
     if (!state) throw new Error(`MCP server ${record.serverId} is not connected`);

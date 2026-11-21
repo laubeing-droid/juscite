@@ -364,8 +364,12 @@ function main(): void {
     });
     scheduleMcpInitialization(mcpProvider);
     if (mcpLoad.config.enabled) {
+      const serverEntries = Object.values(mcpLoad.config.servers);
+      const lazyCount = serverEntries.filter((server) => server.enabled && server.prewarm === false).length;
       process.stderr.write(
-        `[juscite runtime] mcp: ${Object.keys(mcpLoad.config.servers).length} server(s) configured (async registration in 250ms)\n`,
+        `[juscite runtime] mcp: ${serverEntries.length} server(s) configured` +
+        (lazyCount > 0 ? ` (${lazyCount} lazy - first use connects)` : '') +
+        ' (async registration in 250ms)\n',
       );
     }
     const legalGuidance = [

@@ -1627,7 +1627,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       : {};
     if (!toolId) throw new RuntimeApiError('validation_error', 'mcp/call requires toolId', 400);
     if (!threadId) throw new RuntimeApiError('validation_error', 'mcp/call requires threadId', 400);
-    const record = provider.getRecord(toolId);
+    // 批7-10 懒连接：记录缺席且 toolId 前缀恰为懒 server → 按需建连后复解析
+    // （审批/调用沿同一 record，形状不变）；其余未知记录仍具名 404。
+    const record = await provider.ensureToolRecord(toolId);
     if (!record) throw new RuntimeApiError('not_found', `unknown MCP tool: ${toolId}`, 404);
     if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
     const approval = await askToolApproval(ctx.gate, store, bus, config.approvalPolicy ?? 'auto', {
