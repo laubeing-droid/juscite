@@ -1,5 +1,7 @@
 /**
- * DSH defineTool 作者 DSL → Juscite ToolDecl 翻译器（批2-01 架-1）。
+ * DSH defineTool 作者 DSL → Juscite ToolDecl 翻译器（wire 边界具名件之四，
+ * 批7-03/issue #21 业主令：协议升级只改 wire/ 一处）。自 dsh/translate.ts
+ * 迁入；G7（P1-HOST-API §2.4 exec.parent/rootCallId）随迁补齐。
  *
  * 对照词典：P1-HOST-API.md §2.2/§2.3（DefineToolOptions/参数作者 DSL）与
  * docs/module-contract-20261117.md §6.1（工具层同构表）。
@@ -12,6 +14,10 @@
  *   - execute(args, exec) → run(args, jctx)：exec 映射 {agent: undefined,
  *     signal: 每调用 AbortSignal, callId, name, arguments}；deferContext/
  *     concludeTurn 无 Juscite 等价 → 具名抛错（不静默）；
+ *   - G7（批7-03 补齐）：exec.parent 恒 undefined + exec.rootCallId=本调用
+ *     callId——主仓无 PTC 嵌套/传输子派发面（上游非空 parent=PTC 嵌套子调用），
+ *     平铺执行模型下每次调用即根调用，rootCallId=callId 语义精确非近似；
+ *     嵌套派发若立项为具名残项（对账表 G7 注记）；
  *   - output.schema/render 丢弃（Juscite ToolDef 无 output 面，§6.1 ❌）——
  *     工具返回 canonical JSON 值语义无损；展示卡片回退宿主通用卡
  *     （design.md §7.4「未注册工具名回退宿主通用卡」）；挂载报告具名注记；
@@ -22,8 +28,8 @@
  * presentationMeta/projectContent/finalizeContent 在 ToolDecl 无字段，丢弃并
  * 记入 notes（不静默）。
  */
-import type { ToolDecl } from '../module.js';
-import { DshBridgeError } from './errors.js';
+import type { ToolDecl } from '../../module.js';
+import { DshBridgeError } from '../errors.js';
 
 /** DSH defineTool 产物（本仓 shim 原样保留作者形状，见 dsh-shims/@deepseek-ai/dsh-tools）。 */
 export interface DshToolDefinition {
@@ -36,13 +42,18 @@ export interface DshToolDefinition {
   [key: string]: unknown;
 }
 
-/** DSH ToolRunContext 的 shim 形状（P1-HOST-API §2.4 子集）。 */
+/** DSH ToolRunContext 的 shim 形状（P1-HOST-API §2.4 子集；G7=批7-03 补齐）。 */
 export interface DshToolExec {
   /** 本宿主无 Agent 对象 → undefined（上游非 Agent 调用同形；P1 §2.4）。 */
   agent: undefined;
   /** 每次工具调用的 AbortSignal（进程内无人中止；上游取消面收敛具名残项）。 */
   signal: AbortSignal;
   callId?: string;
+  /** G7（批7-03）：PTC 嵌套溯源——非空=嵌套子调用/传输子派发。主仓无 PTC
+   * 面 → 恒 undefined（非嵌套同形；P1 §2.4 `exec.parent` 根调用语义）。 */
+  parent: undefined;
+  /** G7（批7-03）：根调用 id——平铺执行模型下=本调用 callId（无嵌套可回溯）。 */
+  rootCallId?: string;
   name: string;
   arguments: Record<string, unknown>;
   deferContext: (...args: unknown[]) => never;
@@ -169,7 +180,8 @@ function translateValueSchema(toolName: string, path: string, raw: unknown): unk
 
 const DROPPED_DEFINITION_KEYS = ['timeoutMs', 'isConcurrencySafe', 'presentCall', 'presentResult', 'presentationMeta', 'projectContent', 'finalizeContent'] as const;
 
-/** 宿主提供的执行管线（waterfall → I-3 审批 → execute；host.ts shimExecPipeline）。 */
+/** 宿主提供的执行管线（waterfall → I-3 审批 → guard → execute；host.ts
+ * shimExecPipeline）。 */
 export type RunPipeline = (
   definition: DshToolDefinition,
   args: Record<string, unknown>,
@@ -210,12 +222,14 @@ export function translateDefineTool(toolName: string, definition: DshToolDefinit
   return { decl, notes };
 }
 
-/** DSH exec shim（P1 §2.4 子集；缺面即具名抛错）。 */
+/** DSH exec shim（P1 §2.4 子集；缺面即具名抛错；G7 parent/rootCallId=批7-03）。 */
 export function buildExec(toolName: string, args: Record<string, unknown>, jctx: { callId?: string }): DshToolExec {
   return {
     agent: undefined,
     signal: new AbortController().signal,
     callId: jctx.callId,
+    parent: undefined,
+    rootCallId: jctx.callId,
     name: toolName,
     arguments: args,
     deferContext: () => {

@@ -1,13 +1,21 @@
 /**
- * DSH 插件运行时上下文（cordis 形状子集；批2-01 架-1/3）。
+ * DSH 插件运行时上下文（cordis 形状子集；批2-01 架-1/3；批7-03「hub 柜台全开」）。
  *
  * DSH 持久插件拿到的 ctx 是全量进程内 Cordis Context（DSH 参照笔记 §5.1，2026-11-19：
  * 服务键开放 + ctx.on/effect/inject 等框架继承面）。本仓**只收子集**（形状
  * 对齐、语义收紧是 module-contract §7.1 乙案的既定取向）：
- *   - 服务键四键先行（本票范围句）：tools / approval / commands / events；
+ *   - 服务键四键先行（批2-01 范围句）：tools / approval / commands / events；
  *     另带 contract §3.2 映射表的两条「✅ 强」直映：userQuestions→userInputGate、
- *     attachments→attachments（验收载荷 @deepseek-ai/dsh-tool-ask-user 需要
- *     userQuestions；映射表是封闭、可枚举、逐条带质量标注的唯一扩展入口）；
+ *     attachments→attachments（映射表是封闭、可枚举、逐条带质量标注的唯一扩展入口）；
+ *   - 批7-03（issue #21 业主令「hub 柜台全开」）：G 族差口全以 ctx 键形态补齐——
+ *     webServer（G1 路由表）/ connection（G2 fetch 路由+栅栏）/ storageDomain
+ *     （G5 域存储）/ workingDirectory（G8 每线程 cwd）为柜台自持键
+ *     （serviceKey=null，背书面=dsh/counter.ts）；tools 键增 guard 面（G6 单调
+ *     拒绝终审）；exec 增 parent/rootCallId（G7，wire/translate.ts）。插件面
+ *     唯一入口=ctx（铁律 3⑤）：柜台背书不经 ctx 一概不可达；
+ *   - **每键带审计日志点**（业主令②）：柜台每次服务调用经 audit 点留痕
+ *     （谁/哪个键/何时/结果；存储簿=dsh/counter.ts DshAuditLog；与 I-2 事件
+ *     目录、I-3 审批门同一治理级别）；
  *   - 表外键访问 = Proxy 具名抛错 bridge_unsupported_service（不静默 undefined，
  *     §3.2：静默缺失比加载失败危险）；
  *   - ctx.on：目录内 kind → EventBus 进程级旁听（架-2：插件可订阅不可私造）；
@@ -23,18 +31,25 @@
 import type { EventBus } from '../../server/events.js';
 import { assertDirectoryKind } from '../event-directory.js';
 import { DshBridgeError } from './errors.js';
-import type { DshToolExec } from './translate.js';
+import type { DshDomainHandle } from './counter.js';
+import type { DshToolExec } from './wire/translate.js';
 
 /** DSH 侧服务键 → Juscite ServiceKey 映射（封闭、可枚举、逐条带质量标注；
  * module-contract §3.2 表的 shim 实装）。serviceKey=null = shim 自持面（不经
- * ServiceKey 注入）。 */
+ * ServiceKey 注入）。批7-03 增 G 族四键（G1/G2/G5/G8，柜台自持=counter.ts
+ * 背书；G6=tools 键 guard 面；G3=挂载期 compat 预检非 ctx 键；G7=exec 字段；
+ * G4=Client 半整面 FREEZE 不搬）。runtime 侧直映单一真源（host.ts 不再抄第二份）。 */
 export const DSH_SERVICE_KEY_MAP = {
-  tools: { serviceKey: 'tools', quality: 'direct（注册面本身）' },
+  tools: { serviceKey: 'tools', quality: 'direct（注册面本身；批7-03 增 guard 单调拒绝终审=G6）' },
   approval: { serviceKey: 'approvalGate', quality: 'strong（同为 parking + 裁决；本票架-3）' },
   userQuestions: { serviceKey: 'userInputGate', quality: 'strong（§3.3）' },
   attachments: { serviceKey: 'attachments', quality: 'strong' },
   events: { serviceKey: 'events', quality: 'direct（32 kind 目录订阅面，架-2）' },
   commands: { serviceKey: null, quality: 'shim-local registry（调用面=具名残项）' },
+  webServer: { serviceKey: null, quality: '柜台自持（G1 路由表 exact/prefix/最长前缀/405；counter.ts；真实 HTTP 接线=挂载票残项）' },
+  connection: { serviceKey: null, quality: '柜台自持（G2 fetch.register exact 路由 + requestRejection Host 栅栏；counter.ts；认证面=serve-entry 接线残项）' },
+  storageDomain: { serviceKey: null, quality: '柜台自持（G5 域存储 KvTable/写链/原子落盘/changed 回调；counter.ts）' },
+  workingDirectory: { serviceKey: null, quality: '柜台自持（G8 每线程 cwd get/ensure/set；counter.ts；原始项目目录字段=具名残项）' },
 } as const;
 
 export type DshServiceKeyName = keyof typeof DSH_SERVICE_KEY_MAP;
@@ -65,6 +80,14 @@ export interface WaterfallEntry {
   handler: (exec: Partial<DshToolExec>, next: () => Promise<'next'>) => Promise<unknown> | unknown;
 }
 
+/** G6 tools.guard（上游 ToolGuard 同形：contracts.ts:391）——单调拒绝终审：
+ * 返回拒绝理由字符串=拒（后续监听器/审批无法翻案），undefined=放行。宿主管线
+ * 在 pre-execute waterfall 与审批解决之后、execute 之前逐个求值（首个理由即拒）。 */
+export type DshToolGuard = (exec: Readonly<DshToolExec>) => string | undefined;
+
+/** 审计点（柜台每键每次服务调用回调一次；存储簿=DshAuditLog）。 */
+export type DshCounterAudit = (key: string, op: string, outcome: 'ok' | 'error', detail?: string) => void;
+
 export interface DshQuestionsAnswer {
   id: string;
   selected: string[];
@@ -74,6 +97,8 @@ export interface DshQuestionsAnswer {
 /** 宿主装配的服务实现闭包（threadId 由 ctx.callScope 绑定后随调用传入）。 */
 export interface DshContextServices {
   toolsRegister: (definition: unknown) => () => void;
+  /** G6（批7-03）：单调拒绝终审登记（宿主管线审批后 execute 前求值）。 */
+  guardRegister: (guard: DshToolGuard) => () => void;
   approvalRequest: (req: { threadId: string; tool?: string; args?: Record<string, unknown> }) => Promise<DshApprovalOutcome>;
   /** userQuestions.ask（A7 gate 真流：item + 事件对 + parking）。 */
   questionsAsk: (input: { threadId: string; questions?: unknown; prompt?: unknown }) => Promise<{ answers: DshQuestionsAnswer[] }>;
@@ -82,6 +107,17 @@ export interface DshContextServices {
   attachmentsPut: ((input: unknown) => Promise<unknown>) | undefined;
   attachmentsGetMeta: ((id: string) => Promise<unknown>) | undefined;
   attachmentsReadContent: ((id: string) => Promise<unknown>) | undefined;
+  /** G1（批7-03）：webServer 柜台路由表（counter.ts DshWebServerTable）。 */
+  webServerRegister: (route: unknown) => () => void;
+  /** G2（批7-03）：connection 柜台（fetch exact 路由 + Host 栅栏）。 */
+  connectionFetchRegister: (route: unknown) => () => void;
+  connectionRequestRejection: (headers: unknown) => 403 | 401 | undefined;
+  /** G5（批7-03）：storageDomain 柜台（域存储单例注册表）。 */
+  storageDomainOpen: (def: unknown) => Promise<DshDomainHandle>;
+  /** G8（批7-03）：workingDirectory 柜台（threadId 由 hub callScope 解析后传入）。 */
+  workingDirectoryGet: (threadId: string) => string;
+  workingDirectoryEnsure: (threadId: string) => Promise<string>;
+  workingDirectorySet: (threadId: string, path: string) => Promise<string>;
 }
 
 export interface DshPluginContextOptions {
@@ -95,6 +131,8 @@ export interface DshPluginContextOptions {
   registerWaterfall: (entry: WaterfallEntry) => () => void;
   /** 命令登记处（DshPluginHost 持有全局表）。 */
   registerCommand: (record: DshCommandRecord) => () => void;
+  /** 每键审计日志点（批7-03 业主令②；宿主供 DshAuditLog 落簿闭包）。 */
+  audit: DshCounterAudit;
 }
 
 /** 一次工具调用期的服务绑定（宿主管线构造；ctx.services 闭包读它）。 */
@@ -119,12 +157,42 @@ export class DshPluginContext {
     this.commands = {
       register: (cmd: DshCommandRecord) => {
         if (typeof cmd?.name !== 'string' || !cmd.name.trim()) {
-          throw new DshBridgeError('bridge_bad_decl', `${opts.pluginId}: ctx.commands.register needs a command name`);
+          return this.auditSync('commands', 'register', () => {
+            throw new DshBridgeError('bridge_bad_decl', `${opts.pluginId}: ctx.commands.register needs a command name`);
+          });
         }
-        return opts.registerCommand({ ...cmd });
+        return this.auditSync('commands', 'register', () => opts.registerCommand({ ...cmd }), () => cmd.name);
       },
     };
     this.face = this.buildFace();
+  }
+
+  // ---- 每键审计日志点（批7-03 业主令②：谁/哪个键/何时/结果） ----
+
+  /** 同步服务调用包裹：结果（含错误）落审计簿后原样透传/重抛。 */
+  private auditSync<T>(key: string, op: string, fn: () => T, okDetail?: (r: T) => string | undefined): T {
+    try {
+      const r = fn();
+      this.opts.audit(key, op, 'ok', okDetail?.(r));
+      return r;
+    } catch (err) {
+      this.opts.audit(key, op, 'error', String((err as Error)?.message ?? err));
+      throw err;
+    }
+  }
+
+  /** 异步服务调用包裹（拒绝也落审计簿）。 */
+  private auditAsync<T>(key: string, op: string, fn: () => Promise<T>, okDetail?: (r: T) => string | undefined): Promise<T> {
+    return fn().then(
+      (r) => {
+        this.opts.audit(key, op, 'ok', okDetail?.(r));
+        return r;
+      },
+      (err) => {
+        this.opts.audit(key, op, 'error', String((err as Error)?.message ?? err));
+        throw err;
+      },
+    );
   }
 
   /** 宿主管线在每次工具调用进入/离开时绑定线程归属。 */
@@ -161,18 +229,21 @@ export class DshPluginContext {
       throw new DshBridgeError('bridge_bad_decl', `${this.opts.pluginId}: ctx.on(event, handler) needs both arguments`);
     }
     if (event === 'tools/pre-execute') {
-      return this.opts.registerWaterfall({
-        pluginId: this.pluginId,
-        event,
-        handler: handler as WaterfallEntry['handler'],
-      });
+      return this.auditSync('events', 'on', () =>
+        this.opts.registerWaterfall({
+          pluginId: this.pluginId,
+          event,
+          handler: handler as WaterfallEntry['handler'],
+        }), () => event);
     }
     assertDirectoryKind(event, 'subscribe');
-    const dispose = this.opts.bus.subscribeAll((threadId, ev) => {
-      handler(ev, threadId);
-    });
-    this.opts.collectDisposer(dispose);
-    return dispose;
+    return this.auditSync('events', 'on', () => {
+      const dispose = this.opts.bus.subscribeAll((threadId, ev) => {
+        handler(ev, threadId);
+      });
+      this.opts.collectDisposer(dispose);
+      return dispose;
+    }, () => event);
   }
 
   /** Cordis effect 子集：setup 返回函数即 disposer（host-plugin.md:65 口径）。 */
@@ -213,37 +284,85 @@ export class DshPluginContext {
     const injected = new Set(o.inject);
     if (injected.has('tools')) {
       holder.tools = {
-        register: (definition: unknown) => o.services.toolsRegister(definition),
+        register: (definition: unknown) =>
+          this.auditSync('tools', 'register', () => o.services.toolsRegister(definition), () => typeof (definition as { name?: unknown })?.name === 'string' ? (definition as { name: string }).name : undefined),
+        // G6（批7-03）：单调拒绝终审登记（上游 ctx.tools.guard 同面）
+        guard: (guard: unknown) => {
+          if (typeof guard !== 'function') {
+            return this.auditSync('tools', 'guard', () => {
+              throw new DshBridgeError('bridge_bad_decl', `${o.pluginId}: ctx.tools.guard(fn) needs a guard function (execution) => string|undefined`);
+            });
+          }
+          return this.auditSync('tools', 'guard', () => o.services.guardRegister(guard as DshToolGuard));
+        },
       };
     }
     if (injected.has('approval')) {
       holder.approval = {
         request: (req?: { threadId?: string; tool?: string; args?: Record<string, unknown> }) =>
-          o.services.approvalRequest({ threadId: req?.threadId ?? this.callScope?.threadId ?? '', tool: req?.tool, args: req?.args }),
+          this.auditAsync('approval', 'request', () =>
+            o.services.approvalRequest({ threadId: req?.threadId ?? this.callScope?.threadId ?? '', tool: req?.tool, args: req?.args }),
+          (r) => r),
       };
     }
     if (injected.has('userQuestions')) {
       holder.userQuestions = {
         ask: (request?: { questions?: unknown; prompt?: unknown } & Record<string, unknown>) => {
           const threadId = this.requireCallScope('userQuestions.ask');
-          return o.services.questionsAsk({ threadId, questions: request?.questions, prompt: request?.prompt });
+          return this.auditAsync('userQuestions', 'ask', () => o.services.questionsAsk({ threadId, questions: request?.questions, prompt: request?.prompt }), (r) => `answers=${r.answers.length}`);
         },
         askTimed: (request: Record<string, unknown> = {}, callId?: unknown, timeoutMs: number = 120_000) => {
           const threadId = this.requireCallScope('userQuestions.askTimed');
-          return o.services.questionsAskTimed({ threadId, questions: request.questions, prompt: request.prompt }, callId, timeoutMs);
+          return this.auditAsync('userQuestions', 'askTimed', () => o.services.questionsAskTimed({ threadId, questions: request.questions, prompt: request.prompt }, callId, timeoutMs));
         },
       };
     }
     if (injected.has('attachments')) {
       holder.attachments = {
-        put: o.services.attachmentsPut,
-        getMeta: o.services.attachmentsGetMeta,
-        readContent: o.services.attachmentsReadContent,
+        put: o.services.attachmentsPut && ((input: unknown) => this.auditAsync('attachments', 'put', () => o.services.attachmentsPut!(input))),
+        getMeta: o.services.attachmentsGetMeta && ((id: string) => this.auditAsync('attachments', 'getMeta', () => o.services.attachmentsGetMeta!(id), () => id)),
+        readContent: o.services.attachmentsReadContent && ((id: string) => this.auditAsync('attachments', 'readContent', () => o.services.attachmentsReadContent!(id), () => id)),
       };
     }
     if (injected.has('events')) {
       holder.events = {
         on: (event: string, handler: (arg0: unknown, arg1?: unknown) => unknown) => this.on(event, handler),
+      };
+    }
+    // ---- 批7-03 G 族柜台键（hub 柜台全开；背书面=counter.ts） ----
+    if (injected.has('webServer')) {
+      holder.webServer = {
+        register: (route: unknown) =>
+          this.auditSync('webServer', 'register', () => o.services.webServerRegister(route), () => typeof (route as { path?: unknown })?.path === 'string' ? (route as { path: string }).path : undefined),
+      };
+    }
+    if (injected.has('connection')) {
+      holder.connection = {
+        fetch: {
+          register: (route: unknown) =>
+            this.auditSync('connection', 'fetch.register', () => o.services.connectionFetchRegister(route), () => typeof (route as { path?: unknown })?.path === 'string' ? (route as { path: string }).path : undefined),
+        },
+        requestRejection: (headers: unknown) =>
+          this.auditSync('connection', 'requestRejection', () => o.services.connectionRequestRejection(headers), (r) => String(r ?? 'admitted')),
+      };
+    }
+    if (injected.has('storageDomain')) {
+      holder.storageDomain = {
+        open: (def: unknown) =>
+          this.auditAsync('storageDomain', 'open', () => o.services.storageDomainOpen(def), (d) => d.name),
+      };
+    }
+    if (injected.has('workingDirectory')) {
+      holder.workingDirectory = {
+        get: () => this.auditSync('workingDirectory', 'get', () => o.services.workingDirectoryGet(this.requireCallScope('workingDirectory.get')), (r) => r),
+        ensure: () => this.auditAsync('workingDirectory', 'ensure', () => o.services.workingDirectoryEnsure(this.requireCallScope('workingDirectory.ensure')), (r) => r),
+        set: (path: unknown) =>
+          this.auditAsync('workingDirectory', 'set', () => {
+            if (typeof path !== 'string') {
+              throw new DshBridgeError('bridge_bad_decl', `${o.pluginId}: workingDirectory.set(path) needs a path string`);
+            }
+            return o.services.workingDirectorySet(this.requireCallScope('workingDirectory.set'), path);
+          }, (r) => r),
       };
     }
     return holder;
@@ -258,7 +377,11 @@ export class DshPluginContext {
 }
 
 interface DshServiceHolder {
-  tools?: { register: (definition: unknown) => () => void };
+  tools?: {
+    register: (definition: unknown) => () => void;
+    /** G6（批7-03）：单调拒绝终审（上游 ctx.tools.guard 同面）。 */
+    guard: (guard: unknown) => () => void;
+  };
   approval?: { request: (req?: { threadId?: string; tool?: string; args?: Record<string, unknown> }) => Promise<DshApprovalOutcome> };
   userQuestions?: {
     ask: (request?: Record<string, unknown>) => Promise<{ answers: DshQuestionsAnswer[] }>;
@@ -267,6 +390,23 @@ interface DshServiceHolder {
   attachments?: { put?: (input: unknown) => Promise<unknown>; getMeta?: (id: string) => Promise<unknown>; readContent?: (id: string) => Promise<unknown> };
   /** events 键面 = ctx.on 同一订阅机检（目录内 kind / tools/pre-execute）。 */
   events?: { on: (event: string, handler: (arg0: unknown, arg1?: unknown) => unknown) => () => void };
+  /** G1（批7-03）：webServer 柜台（register 返回调用方持有的 disposer；上游
+   * 惯例 ctx.effect(() => ctx.webServer.register(...)) 自带退役）。 */
+  webServer?: { register: (route: unknown) => () => void };
+  /** G2（批7-03）：connection 柜台（fetch.register exact 路由 + requestRejection
+   * 栅栏；上游 open-in-app 官方范式=webServer 路由开头先 requestRejection）。 */
+  connection?: {
+    fetch: { register: (route: unknown) => () => void };
+    requestRejection: (headers: unknown) => 403 | 401 | undefined;
+  };
+  /** G5（批7-03）：storageDomain 柜台（open 异步；domain 句柄调用方持有，须 close）。 */
+  storageDomain?: { open: (def: unknown) => Promise<DshDomainHandle> };
+  /** G8（批7-03）：workingDirectory 柜台（线程归属=callScope，同 userQuestions）。 */
+  workingDirectory?: {
+    get: () => string;
+    ensure: () => Promise<string>;
+    set: (path: string) => Promise<string>;
+  };
   [key: string]: unknown;
 }
 
