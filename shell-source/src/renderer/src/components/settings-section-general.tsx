@@ -132,6 +132,9 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
       const result = await window.dsGui.exportDiagnostics()
       if (result.ok) {
         setDiagSavedPath(result.path)
+        // 批9-02（issue #92）预览=保存同源：保存成功后用导出那次 collect 的同一份
+        // summary 刷新清单页——屏幕上每条固定说明 == ZIP 内 diagnostic-summary.json。
+        setDiagSummary(result.summary)
       } else if (!('canceled' in result && result.canceled)) {
         setDiagError(('message' in result ? result.message : null) ?? 'Unknown error')
       }
@@ -467,6 +470,27 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                           </li>
                         ))}
                       </ul>
+                      {/* 批9-02（issue #92）：渲染包内实际条目（每条固定说明全文），与
+                          ZIP 内 diagnostic-summary.json 同一数据源——所见即所得。 */}
+                      <p className="mt-3 text-[12.5px] font-medium text-ds-ink">
+                        {t('diagEntriesTitle', { total: diagSummary.errors.length })}
+                      </p>
+                      {diagSummary.errors.length === 0 ? (
+                        <p className="mt-1.5 text-[12.5px] text-ds-muted">{t('diagEntriesEmpty')}</p>
+                      ) : (
+                        <ul className="mt-1.5 flex flex-col gap-1.5">
+                          {diagSummary.errors.map((entry) => (
+                            <li
+                              key={entry.ts}
+                              data-diag-entry
+                              className="rounded-lg bg-[color-mix(in_srgb,var(--ds-bg-main)_70%,transparent)] px-2.5 py-1.5 text-[12px] text-ds-muted"
+                            >
+                              <span className="font-mono">{entry.ts}</span>
+                              <span className="ml-1.5">{entry.summary}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       <p className="mt-3 text-[12.5px] font-medium text-ds-ink">{t('diagExcludedTitle')}</p>
                       <ul className="mt-1.5 flex flex-col gap-1">
                         {[t('diagExcludedCases'), t('diagExcludedLogs'), t('diagExcludedSecrets')].map((item) => (

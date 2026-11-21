@@ -28,7 +28,7 @@ import { assertSafeSegment, candidateEditorPaths, resolveInside, type WorkspaceF
 // 历史形态（G6 族），不走 git。】
 import type { JsonCollection } from './local-store.js';
 import type { Updater } from './updater.js';
-import { bundleFileName, bundleFiles, buildStoreZip, type DiagnosticsHub } from './diagnostics.js';
+import { buildDiagnosticExport, type DiagnosticsHub } from './diagnostics.js';
 
 export const NOT_IMPLEMENTED_CODE = 'not_implemented';
 
@@ -110,8 +110,9 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
         category: 'req',
         message: `${method} ${p.path} -> THREW after ${Date.now() - startedAt}ms: ${reason}`
       });
-      // 批6-02（issue #16）：主进程侧故障进诊断 ring（经清理，白名单字段）。
-      ctx.diagnostics.record({ feature: 'runtime', step: `${method} ${p.path}`, code: 'runtime_request_failed', summary: reason });
+      // 批6-02（issue #16）：主进程侧故障进诊断 ring（白名单字段；批9-02
+      // issue #92 起 record 不收原始报错文本——summary 由固定模板生成）。
+      ctx.diagnostics.record({ feature: 'runtime', step: `${method} ${p.path}`, code: 'runtime_request_failed' });
       throw error;
     }
   });
@@ -149,9 +150,9 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       message,
       detail: p.detail
     });
-    // 批6-02（issue #16）：renderer 报错进诊断 ring（summary 经清理，detail
-    // 永不进包——白名单闭集，见 diagnostics.ts）。
-    ctx.diagnostics.record({ feature: category, step: 'renderer-error', code: 'unknown', summary: message });
+    // 批6-02（issue #16）：renderer 报错进诊断 ring（detail 永不进包——白名单
+    // 闭集；批9-02 issue #92 起 message 不入 ring，summary 由固定模板生成）。
+    ctx.diagnostics.record({ feature: category, step: 'renderer-error', code: 'unknown' });
     return { ok: true };
   });
   put('log:get-path', () => ctx.logs.getPath());
@@ -505,12 +506,13 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   });
 
   // ---- diagnostics（批6-02 issue #16 白名单诊断包）------------------------
-  // 清单页预览：白名单闭集文档（应用版本/系统类型/错误 ring 摘要），零案件内容。
+  // 清单页预览：白名单闭集文档（应用版本/系统类型/错误 ring 固定说明），零案件内容。
   put('diagnostics:collect', () => ctx.diagnostics.collect());
   // 断网可导出：主进程现场采集→STORE ZIP 写用户所选位置，无任何外部上报。
+  // 批9-02（issue #92）预览=保存同源：buildDiagnosticExport 一次 collect 同时
+  // 喂 ZIP 与返回值，保存成功后清单页渲染的就是 ZIP 内那份 summary。
   put('diagnostics:export', async () => {
-    const zip = buildStoreZip(bundleFiles(ctx.diagnostics.collect()));
-    const fileName = bundleFileName(new Date());
+    const { zip, summary, fileName } = buildDiagnosticExport(ctx.diagnostics);
     const probeDir = process.env.JUSCITE_DIAGNOSTICS_EXPORT_DIR;
     let targetPath: string;
     if (typeof probeDir === 'string' && probeDir.trim()) {
@@ -530,7 +532,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     mkdirSync(join(targetPath, '..'), { recursive: true });
     writeFileSync(targetPath, zip, { mode: 0o600 });
     ctx.logs.append({ category: 'diagnostics', message: `bundle exported: ${fileName} (${zip.length}B)` });
-    return { ok: true, path: targetPath };
+    return { ok: true, path: targetPath, summary };
   });
 
   return handlers;

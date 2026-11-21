@@ -1,29 +1,45 @@
 #!/usr/bin/env node
 /**
- * probe-b6-02-diagnostics — 批6-02（issue #16）L2 白名单诊断包导出交付探针。
+ * probe-b6-02-diagnostics — 批6-02（issue #16）+ 批9-02（issue #92）L2 白名单
+ * 诊断包导出交付探针。
  *
- * 票面 DoD：①断网可导出；ZIP 可打开且能定位故障；②负向安全验收：构造一条
- * 故意夹带案号与密钥样式的错误记录，确认其不出现在包内任何文件；③白名单外
- * 字段零进入（探针断言）；④旧 error-report.config.json 移除后相关扫描零回归。
+ * 票面 DoD（#16 基线）：①断网可导出；ZIP 可打开且能定位故障；②负向安全验收：
+ * 构造一条故意夹带案号与密钥样式的错误记录，确认其不出现在包内任何文件；③白
+ * 名单外字段零进入（探针断言）；④旧 error-report.config.json 移除后相关扫描零回归。
+ * 票面 DoD（#92 升级）：⑤摘要固定化——ring 内 summary=固定模板
+ *   「<功能名> 在 <失败步骤> 失败（<错误码>）」，原始报错文本零进入；
+ *   负向矩阵升级姓名/文书片段档（夹带案号/客户姓名/文书片段/密钥逐项零入包）；
+ * ⑥预览=保存同源——清单页渲染包内实际条目，ZIP 内 diagnostic-summary.json 与
+ *   预览出自同一次 collect（buildDiagnosticExport 同源断言+真壳 DOM↔ZIP 逐条比对）；
+ * ⑦旧 ring 原始文本条目迁移清除口径具名（ring 纯内存态，不跨进程存活，新版本
+ *   只产固定模板条目，天然清除零迁移面）。
  *
  * 方法：
  *   W  静态接线（源码+构建产物双读：channels 白名单/preload invoke/main handler/
- *      sink 清理钩/对话框分支+具名探针缝/旧配置四处移除/renderer 三步触面+i18n）
+ *      sink 清理钩/对话框分支+具名探针缝/旧配置四处移除/renderer 三步触面+i18n/
+ *      W8 #92 固定模板+同源+清除口径静态钉）
  *   P  纯段（hermes node22 直跑编译产物 out/main/diagnostics.js）：
  *      P1 白名单闭集键（对表 shared/diagnostics-contract 常量）
- *      P2 负向验收纯段：夹带案号+密钥样式的错误记录 → collect 文档与 ZIP 字节
- *         双面零泄漏（22 个具名 marker）
+ *      P2 负向验收纯段：夹带案号+密钥+客户姓名+文书片段的错误记录（旧调用方
+ *         形状仍带 summary 形参，新 record 有意忽略）→ collect 文档与 ZIP 字节
+ *         双面零泄漏（14 个具名 marker）
+ *      P2b 固定模板断言：summary==模板全文+feature/step/code 原值在位（定位不回退）
  *      P3 ring 上限 30 + 摘要截断 240
  *      P4 ZIP 结构（PK 头/EOCD/成员 2 件）
+ *      P5 预览=保存同源（纯段）：buildDiagnosticExport 一次 collect，ZIP 字节内
+ *         diagnostic-summary.json 与返回 summary 逐字节同源
+ *      P6 旧 ring 条目迁移清除：空 ring 起步+任意输入形态产出的 summary 全为固
+ *         定模板+结构化字段夹带案号样式经 sanitize 后模板成立且原始案号零泄漏
  *   S1 真壳启动（合成 settings，b0r7/b6-g6 同款纪律：唯一 CDP 端口 9393+唯一
  *      temp 标签+killByCmdline）+ 具名探针缝 JUSCITE_DIAGNOSTICS_EXPORT_DIR
  *      （导出跳过原生对话框直写缝目录，字节同款；对话框分支由 W5 静态钉住）
  *   S2 Ctrl+, 打开设置→general 段，「导出诊断包」按钮在 DOM（data-b6-02-diag-export）
- *   S3 经真 log:error 通道注入夹带案号+密钥样式的错误记录（真 sink 路径）
+ *   S3 经真 log:error 通道注入夹带案号+密钥+姓名+文书片段的错误记录（真 sink 路径）
  *   S4 点按钮→清单页（会包含/不会包含清单在 DOM）；CDP 直调 collectDiagnostics
- *      断言闭集键+零泄漏+清理标记在位（诊断价值保留：有 <case-number>/<path> 标记）
+ *      断言闭集键+零泄漏+固定模板在位；包内实际条目逐条渲染在 DOM（data-diag-entry）
  *   S5 点保存→真 diagnostics:export 通道出 ZIP→Expand-Archive（Windows 原生解压，
- *      =DoD「ZIP 可打开」）→逐文件字节扫描零泄漏+闭集键复核
+ *      =DoD「ZIP 可打开」）→逐文件字节扫描零泄漏+闭集键复核+保存后 DOM 条目
+ *      ↔ZIP diagnostic-summary.json 同源逐条比对
  *   S6 清理 killByCmdline
  *
  * 断网口径：导出链路代码构造=collect(纯内存)+buildStoreZip(纯字节)+writeFileSync
@@ -53,13 +69,15 @@ const check = (id, desc, ok, detail) => {
   return ok;
 };
 
-// ---- 负向验收毒料（票面口径：案号 + 密钥样式 + 路径/文书线索）----
+// ---- 负向验收毒料（票面口径 #16+#92：案号/密钥/客户姓名/文书片段逐项夹带）----
 const POISON_MARKERS = [
   '京01民终1234号', '民终1234',            // 案号（含正则首跑遗留面）
   'ghp_abcdefgh', 'AKIAIOSFODNN7',          // labeled token / API key
   '9f86d081884c7d65',                        // 裸 64-hex 密钥样式
   'sk-proj-ABCDEF',                          // Bearer 样式
-  '张三诉李四', '起诉状',                    // 路径内案件线索
+  '张三诉李四', '王小红',                    // 客户姓名（路径内 + 纯文本档 #92）
+  '起诉状',                                  // 文书线索（路径内）
+  '本院经审理查明', '借条载明',              // 文书片段纯文本档（#92）
   'Users',                                    // Windows 路径
   '证据目录', '合同.txt'                      // unix 路径内文书线索
 ];
@@ -70,7 +88,8 @@ const POISON = [
   '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   'Authorization: Bearer sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456',
   '文件 C:\\Users\\being\\my docs\\张三诉李四案\\起诉状.docx',
-  '日志 /home/user/legal/证据目录/合同.txt'
+  '日志 /home/user/legal/证据目录/合同.txt',
+  '当事人王小红 借条载明还款期限。本院经审理查明：原告与被告签订合同'
 ].join(' ');
 
 const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
@@ -127,6 +146,23 @@ function staticWiring() {
     sectionSrc.includes('diagModalOpen') &&
     zhLoc.includes('diagExportTitle') && enLoc.includes('diagExportTitle') &&
     zhLoc.includes('diagExcludedCases') && enLoc.includes('diagExcludedCases'));
+
+  // #92 静态钉：固定模板+同源导出+迁移清除口径+README 固定说明+清单页条目渲染
+  const outDiag = read(join(SHELL_DIR, 'out', 'main', 'diagnostics.js'));
+  const templateInSrc = srcDiag.includes('在 ${step} 失败（${code}）');
+  const noRawSummaryParam = !/record\(entry:\s*\{[^}]*summary/.test(srcDiag);
+  const sameSourceSrc = srcDiag.includes('buildDiagnosticExport') && outDiag.includes('buildDiagnosticExport');
+  const sameSourceIpc = srcIpc.includes('buildDiagnosticExport(ctx.diagnostics)') &&
+    outIpc.includes('buildDiagnosticExport') &&
+    srcIpc.includes('return { ok: true, path: targetPath, summary }');
+  const upgradeNote = srcDiag.includes('BATCH 9-02 UPGRADE PATH') && srcDiag.includes('in-memory only');
+  const readmeFixed = srcDiag.includes('固定格式错误说明') && srcDiag.includes('不携带任何原始报错文本');
+  const entriesRendered = sectionSrc.includes('data-diag-entry') && sectionSrc.includes('setDiagSummary(result.summary)');
+  const i92Loc = zhLoc.includes('diagEntriesTitle') && enLoc.includes('diagEntriesTitle') &&
+    zhLoc.includes('不携带原始报错文本') && enLoc.includes('never carry raw error text');
+  check('W8-i92-template-samesource-static', '#92 静态钉：record 固定模板（summary 无原始文本形参）+buildDiagnosticExport 同源（源+产物+handler 返回 summary）+升级清除口径头注+README 固定说明+清单页条目渲染（data-diag-entry+保存后同源刷新）+i18n 新键',
+    templateInSrc && noRawSummaryParam && sameSourceSrc && sameSourceIpc && upgradeNote && readmeFixed && entriesRendered && i92Loc,
+    `template=${templateInSrc} noRawParam=${noRawSummaryParam} sameSrc=${sameSourceSrc && sameSourceIpc} note=${upgradeNote} readme=${readmeFixed} dom=${entriesRendered} loc=${i92Loc}`);
 }
 
 // ---- P 纯段 ----
@@ -137,7 +173,7 @@ function pureSegment() {
 
   // P1 白名单闭集键
   const hub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite', locale: () => 'zh-CN' });
-  hub.record({ feature: 'f', step: 's', code: 'c', summary: 'ok' });
+  hub.record({ feature: 'f', step: 's', code: 'c' });
   const doc = hub.collect();
   const topKeys = Object.keys(doc).sort().join(',');
   const wantTop = [...contract.DIAGNOSTIC_SUMMARY_KEYS].sort().join(',');
@@ -149,7 +185,9 @@ function pureSegment() {
     Object.keys(doc.system).sort().join(',') === [...contract.DIAGNOSTIC_SYSTEM_KEYS].sort().join(','),
     `top=${topKeys} err=${errKeys}`);
 
-  // P2 负向验收纯段：毒料记录 → 文档与 ZIP 双面零泄漏 + 清理标记在位（诊断价值保留）
+  // P2 负向验收纯段（#92 升级：案号/密钥/客户姓名/文书片段逐项夹带；旧调用方
+  // 形状仍带 summary 形参——新 record 有意忽略，原始报错文本零进入）：
+  // 毒料记录 → 文档与 ZIP 双面零泄漏
   const poisonHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite', locale: () => 'zh-CN' });
   poisonHub.record({ feature: 'probe-poison', step: 'inject', code: 'probe_poison', summary: POISON });
   poisonHub.record({ feature: 'normal', step: 'boot', code: 'runtime_offline', summary: 'runtime not reachable (offline)' });
@@ -158,26 +196,28 @@ function pureSegment() {
   const docLeaks = leaksIn(docJson, POISON_MARKERS);
   const zipBuf = d.buildStoreZip(d.bundleFiles(poisonedDoc));
   const zipLeaks = leaksIn(zipBuf.toString('latin1'), POISON_MARKERS);
-  check('P2-negative-acceptance-pure', '负向验收（纯段）：夹带案号+密钥样式错误记录不出现在文档与 ZIP 任何字节（22 marker 双面）',
+  check('P2-negative-acceptance-pure', '负向验收（纯段，#92 矩阵）：夹带案号/密钥/客户姓名/文书片段的错误记录不出现在文档与 ZIP 任何字节（14 marker 双面；旧调用方 summary 形参被有意忽略）',
     docLeaks.length === 0 && zipLeaks.length === 0,
     `docLeaks=${JSON.stringify(docLeaks)} zipLeaks=${JSON.stringify(zipLeaks)}`);
   const sanitizedSummary = poisonedDoc.errors[0]?.summary ?? '';
-  check('P2b-sanitized-markers-kept', '清理标记在位=定位故障价值保留（<case-number>/<redacted>/<path>）',
-    sanitizedSummary.includes('<case-number>') && sanitizedSummary.includes('<redacted') && sanitizedSummary.includes('<path>') &&
-    (poisonedDoc.errors[1]?.summary ?? '').includes('runtime not reachable'),
+  check('P2b-i92-fixed-template', '#92 固定模板断言：summary==「feature 在 step 失败（code）」全文+feature/step/code 原值在位（定位能力不回退）+原始报错文本零携带',
+    sanitizedSummary === 'probe-poison 在 inject 失败（probe_poison）' &&
+    poisonedDoc.errors[0]?.feature === 'probe-poison' && poisonedDoc.errors[0]?.step === 'inject' && poisonedDoc.errors[0]?.code === 'probe_poison' &&
+    poisonedDoc.errors[1]?.summary === 'normal 在 boot 失败（runtime_offline）' &&
+    !sanitizedSummary.includes('购销合同'),
     sanitizedSummary.slice(0, 120));
 
-  // P3 ring 上限与截断
+  // P3 ring 上限与字段截断（#92 后 summary=模板不再单独截断，上限经 feature/step/code 钉住）
   const capHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite' });
-  for (let i = 0; i < 40; i++) capHub.record({ feature: `f${i}`, step: 's', code: 'c', summary: `e${i}` });
+  for (let i = 0; i < 40; i++) capHub.record({ feature: `f${i}`, step: 's', code: 'c' });
   const capped = capHub.collect();
   const longHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite' });
-  longHub.record({ feature: 'f', step: 's', code: 'c', summary: 'x'.repeat(1000) });
-  const longSummary = longHub.collect().errors[0].summary.length;
-  check('P3-ring-cap-and-truncation', 'ring 有界（40 条记录只留最近 30）+摘要截断（1000 字→≤241）',
+  longHub.record({ feature: 'x'.repeat(1000), step: 's', code: 'c' });
+  const longFeature = longHub.collect().errors[0].feature.length;
+  check('P3-ring-cap-and-field-cap', 'ring 有界（40 条记录只留最近 30）+结构化字段截断（1000 字 feature→≤240）',
     capped.errors.length === d.DIAGNOSTIC_RING_CAPACITY && capped.errors[29].feature === 'f39' &&
-    longSummary <= d.DIAGNOSTIC_FIELD_CAP + 1,
-    `ring=${capped.errors.length} tail=${capped.errors[29].feature} len=${longSummary} cap=${d.DIAGNOSTIC_FIELD_CAP}`);
+    longFeature <= d.DIAGNOSTIC_FIELD_CAP,
+    `ring=${capped.errors.length} tail=${capped.errors[29].feature} featureLen=${longFeature} cap=${d.DIAGNOSTIC_FIELD_CAP}`);
 
   // P4 ZIP 结构
   const sigOk = zipBuf.slice(0, 4).toString('latin1') === 'PK\u0003\u0004';
@@ -185,6 +225,32 @@ function pureSegment() {
   const entryCount = zipBuf.readUInt16LE(zipBuf.length - 22 + 10);
   check('P4-zip-structure', 'ZIP 结构合法（PK 本地头+EOCD+成员 2 件=summary+README）',
     sigOk && eocdOk && entryCount === 2, `entries=${entryCount}`);
+
+  // P5 预览=保存同源（#92 纯段）：buildDiagnosticExport 一次 collect，ZIP 内
+  // diagnostic-summary.json 与返回 summary 逐字节同源。
+  const exported = d.buildDiagnosticExport(poisonHub);
+  const summaryBytesInZip = Buffer.from(JSON.stringify(exported.summary, null, 2), 'utf8');
+  const zipHasSummary = exported.zip.includes(summaryBytesInZip);
+  const fileNameShape = /^juscite-diagnostics-\d{8}-\d{6}\.zip$/.test(exported.fileName);
+  check('P5-preview-same-source-pure', '#92 预览=保存同源（纯段）：buildDiagnosticExport 返回的 summary 与 ZIP 内 diagnostic-summary.json 字节级同一份（一次 collect）+文件名形状',
+    zipHasSummary && fileNameShape && exported.summary.errors.length === 2,
+    `zipHasSummary=${zipHasSummary} fileName=${exported.fileName}`);
+
+  // P6 旧 ring 原始文本条目迁移清除（#92）：空 ring 起步；任意输入形态产出的
+  // summary 全为固定模板；结构化字段夹带案号样式经 sanitize 后模板成立且原始
+  // 案号零泄漏（升级口径具名=ring 纯内存态不跨进程，新版本只产模板条目）。
+  const freshHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite' });
+  const freshEmpty = freshHub.collect().errors.length === 0;
+  freshHub.record({ feature: 'runtime', step: 'POST （2024）京01民终1234号/api', code: '（2025）最高法民申12号' });
+  freshHub.record({ feature: '', step: '', code: '' });
+  const cleared = freshHub.collect();
+  const allTemplate = cleared.errors.every((e) => e.summary.includes(' 在 ') && e.summary.includes(' 失败（') && e.summary.endsWith('）'));
+  const clearedDocJson = JSON.stringify(cleared);
+  const clearedLeaks = leaksIn(clearedDocJson, ['京01民终1234号', '最高法民申12号']);
+  const fallbackOk = cleared.errors.some((e) => e.feature === 'unknown' && e.summary === 'unknown 在 unknown 失败（unknown）');
+  check('P6-legacy-ring-cleared', '#92 旧 ring 原始文本条目迁移清除：空 ring 起步+全条目固定模板+结构化字段夹带案号经 sanitize（原始案号零泄漏）+空字段 fallback',
+    freshEmpty && allTemplate && clearedLeaks.length === 0 && fallbackOk,
+    `freshEmpty=${freshEmpty} allTemplate=${allTemplate} leaks=${JSON.stringify(clearedLeaks)} fallback=${fallbackOk}`);
 }
 
 // ---- 进程纪律：按命令行匹配（唯一 CDP 端口 + 唯一 temp 标签）----
@@ -306,10 +372,32 @@ try {
     return { json: JSON.stringify(doc), errors: doc.errors.length, version: doc.app.version };
   });
   const liveLeaks = leaksIn(collected.json, POISON_MARKERS);
-  const sanitizedInLive = collected.json.includes('<case-number>') && collected.json.includes('<redacted');
-  check('S4-collect-whitelist-live', 'collect 真通道：毒料零泄漏+清理标记在位+记录数≥2',
-    liveLeaks.length === 0 && sanitizedInLive && collected.errors >= 2,
-    `errors=${collected.errors} leaks=${JSON.stringify(liveLeaks)} version=${collected.version}`);
+  const templateInLive = collected.json.includes(' 在 ') && collected.json.includes(' 失败（') && collected.json.includes('probe-poison 在 renderer-error 失败（unknown）');
+  check('S4-collect-whitelist-live', 'collect 真通道：毒料零泄漏+固定模板在位（真 sink 形状 probe-poison 在 renderer-error 失败（unknown））+记录数≥2',
+    liveLeaks.length === 0 && templateInLive && collected.errors >= 2,
+    `errors=${collected.errors} leaks=${JSON.stringify(liveLeaks)} template=${templateInLive} version=${collected.version}`);
+
+  // #92：清单页渲染包内实际条目（data-diag-entry）且与 collect 数据一致
+  let domEntries = null;
+  {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      domEntries = await page.evaluate(() => {
+        const items = [...document.querySelectorAll('[data-diag-entry')];
+        return items.map((li) => (li.textContent ?? '').trim());
+      }).catch(() => null);
+      if (Array.isArray(domEntries) && domEntries.length >= 2) break;
+      await sleep(300);
+    }
+  }
+  const docForDom = await page.evaluate(async () => await window.dsGui.collectDiagnostics());
+  const expectedEntries = docForDom.errors.map((e) => `${e.ts}${e.summary}`);
+  const domMatchesCollect = Array.isArray(domEntries) &&
+    domEntries.length === expectedEntries.length &&
+    expectedEntries.every((want, i) => (domEntries[i] ?? '').includes(want));
+  check('S4b-checklist-entries-rendered', '#92 清单页渲染包内实际条目（data-diag-entry 全文=ts+固定说明）且与 collect 逐条一致',
+    domMatchesCollect,
+    `dom=${domEntries ? domEntries.length : 'null'} collect=${expectedEntries.length} match=${domMatchesCollect}`);
 
   // S5 点保存 → 真导出通道出 ZIP（探针缝目录）→ Expand-Archive → 逐文件扫描
   const beforeExport = readdirSync(exportDir);
@@ -351,6 +439,21 @@ try {
       `files=${extracted.join(',')} keysOk=${keysOk}`);
     const savedShown = await page.evaluate(() => (document.body.textContent ?? '').includes('已保存')).catch(() => false);
     check('S5-ui-saved-feedback', '三步第三步完成：清单页显示已保存反馈', savedShown);
+
+    // #92 预览=保存同源（真通道）：保存成功后清单页由导出返回的同一份 summary
+    // 刷新——DOM 条目与解压出的 diagnostic-summary.json 逐条一致（所见即所得）。
+    const savedDoc = JSON.parse(summaryBytes);
+    await sleep(600);
+    const savedDomEntries = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-diag-entry')].map((li) => (li.textContent ?? '').trim())
+    ).catch(() => null);
+    const savedExpected = savedDoc.errors.map((e) => `${e.ts}${e.summary}`);
+    const sameSourceOk = Array.isArray(savedDomEntries) &&
+      savedDomEntries.length === savedExpected.length &&
+      savedExpected.every((want, i) => (savedDomEntries[i] ?? '').includes(want));
+    check('S5-preview-same-source', '#92 预览=保存同源（真通道）：保存后 DOM 条目 == ZIP diagnostic-summary.json 逐条（ts+固定说明全文）',
+      sameSourceOk,
+      `dom=${Array.isArray(savedDomEntries) ? savedDomEntries.length : 'null'} zip=${savedExpected.length} match=${sameSourceOk}`);
   }
 
   // S6 清理

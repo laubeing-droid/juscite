@@ -1,13 +1,25 @@
 /**
  * Diagnostics hub: the whitelist-only diagnostic bundle for issue #16 (批6-02).
  *
- * SCOPE IS A HARD WHITELIST (ticket #16): the exported ZIP contains exactly
- *   - app version, system type, and the last few SANITIZED error summaries
- *     (feature / failed step / error code / summary),
- * nothing else. Case content, full logs, file paths, prompts, document
- * fragments and secrets must never enter the bundle: every free-text field
- * passes `sanitizeErrorSummary` before it lands in the ring buffer, and the
- * bundle document has a closed field set (asserted by probe-b6-02-diagnostics).
+ * SCOPE IS A HARD WHITELIST (ticket #16, tightened by 批9-02 issue #92): the
+ * exported ZIP contains exactly
+ *   - app version, system type, and the last few error entries whose summary
+ *     is a FIXED template (`<功能名> 在 <失败步骤> 失败（<错误码>）`) derived from
+ *     the sanitized feature/step/code — the raw error text channel is GONE,
+ * nothing else. Case content, client names, document fragments, full logs,
+ * file paths, prompts and secrets must never enter the bundle: feature/step/
+ * code pass `sanitizeErrorSummary` at the sink, and the bundle document has a
+ * closed field set (asserted by probe-b6-02-diagnostics).
+ *
+ * BATCH 9-02 UPGRADE PATH (issue #92), named: legacy raw-text ring entries
+ * (pre-#92 shape) need NO migration — the ring is in-memory only (never
+ * persisted anywhere), so old-format entries die with the old process; a new
+ * build starts with an empty ring and can only ever produce template entries.
+ *
+ * PREVIEW == SAVED (issue #92): `buildDiagnosticExport` performs ONE
+ * `collect()` and feeds the same summary object into the ZIP and the IPC
+ * result, so the checklist page renders exactly what diagnostic-summary.json
+ * carries.
  *
  * NO NETWORK: export writes a local ZIP the user picked in a save dialog.
  * Sending it anywhere is an owner decision outside this shell.
@@ -81,18 +93,23 @@ export class DiagnosticsHub {
   }
 
   /**
-   * Record one error into the ring. Every free-text field is sanitized HERE,
-   * at the sink: a poisoned record can enter (that is exactly what the
-   * negative acceptance does) but never in sanitized form.
+   * Record one error into the ring. feature/step/code are sanitized HERE, at
+   * the sink. 批9-02（issue #92）: summary is a FIXED template derived from
+   * those sanitized fields — the record input deliberately carries no raw
+   * error text, so poisoned payloads cannot leak via the summary channel
+   * (that is exactly what the upgraded negative acceptance asserts).
    */
-  record(entry: { feature?: unknown; step?: unknown; code?: unknown; summary?: unknown }): void {
+  record(entry: { feature?: unknown; step?: unknown; code?: unknown }): void {
     const cap = (value: unknown): string => sanitizeErrorSummary(typeof value === 'string' ? value : '').slice(0, DIAGNOSTIC_FIELD_CAP);
+    const feature = cap(entry.feature) || 'unknown';
+    const step = cap(entry.step) || 'unknown';
+    const code = cap(entry.code) || 'unknown';
     const item: DiagnosticErrorEntry = {
       ts: this.now().toISOString(),
-      feature: cap(entry.feature) || 'unknown',
-      step: cap(entry.step) || 'unknown',
-      code: cap(entry.code) || 'unknown',
-      summary: cap(entry.summary) || '(no message)'
+      feature,
+      step,
+      code,
+      summary: `${feature} 在 ${step} 失败（${code}）`
     };
     this.ring.push(item);
     if (this.ring.length > DIAGNOSTIC_RING_CAPACITY) this.ring.shift();
@@ -212,10 +229,11 @@ export function buildStoreZip(entries: ZipEntry[], when: Date = new Date()): Buf
 /** The exact file set a diagnostic ZIP carries (closed, whitelist-scoped). */
 export function bundleFiles(summary: DiagnosticSummary): ZipEntry[] {
   const readme = [
-    'Juscite 诊断包（白名单口径，issue #16）',
+    'Juscite 诊断包（白名单口径，issue #16/#92）',
     '',
-    '本包只包含：应用版本、系统类型、功能名、失败步骤、错误码、最近几条经清理的错误摘要。',
-    '本包不包含：案件内容、客户信息、完整日志、文件路径、提示词、文书片段、密钥。',
+    '本包只包含：应用版本、系统类型、最近几条固定格式错误说明（功能名 在 失败步骤 失败（错误码））。',
+    '错误说明为固定模板，不携带任何原始报错文本。',
+    '本包不包含：案件内容、客户姓名、文书片段、完整日志、文件路径、提示词、密钥。',
     '是否发送、发送给谁由用户自行决定；本应用不会自动上传任何内容。',
     '',
     `生成时间：${summary.generatedAt}`
@@ -233,4 +251,22 @@ export function bundleFileName(at: Date): string {
     `juscite-diagnostics-${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}` +
     `-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}.zip`
   );
+}
+
+/** Result of one export build: the ZIP bytes, the exact summary inside it, and the file name. */
+export interface DiagnosticExportBundle {
+  zip: Buffer;
+  summary: DiagnosticSummary;
+  fileName: string;
+}
+
+/**
+ * 批9-02（issue #92）预览=保存同源：ONE collect() feeds both the ZIP and the
+ * returned summary, so the checklist page (which renders the returned object
+ * after a save) shows exactly what diagnostic-summary.json carries — same
+ * source, same snapshot. No second collection can slip in between.
+ */
+export function buildDiagnosticExport(hub: DiagnosticsHub, at: Date = new Date()): DiagnosticExportBundle {
+  const summary = hub.collect();
+  return { zip: buildStoreZip(bundleFiles(summary)), summary, fileName: bundleFileName(at) };
 }
