@@ -90,6 +90,16 @@
  *                移除 → 其后各段整体前移 5。现位次：chats 1=[244]、settings
  *                13=[245..257]、M14 13=[258..270]、期限/费用 6=[271..276]、
  *                DSH client 半端=[277]（仍真表尾，总长 278）。
+ *                批7-08 台账注记（2026-11-21，issue #26「路由表段尾追加台账
+ *                注记」DoD；只追加不改行）：schedule-links 包经 DSH 宿主插件
+ *                池挂载承接（plugins/dsh-engine/schedule-links，业主器官移植
+ *                禁令插件化口径），其 9 条 HTTP 面
+ *                （/api/juscite-schedule-links/*：state/tasks/link/unlink/
+ *                reminders/reminders/upcoming/reminders/create/reminders/
+ *                done/reminders/delete）落 **G2 柜台路由表**（#21 批7-03
+ *                connection.fetch.register，全池 44=9+8+18+0+0+9），非本表
+ *                （I-1 模块表）行——模块表零变化（总长仍 278），零新模块段；
+ *                真实 HTTP 服务接线=#21 具名残项（serve-entry 另账）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 11 基线键，
  *                10 个确定性键 deep-equal 基线（knowledge.rootDir 归一后）；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
