@@ -1,0 +1,11 @@
+# Juscite legal bundle layer.
+#
+# Host half of the CSV export guard plugin (批7-05, issue #23): the
+# tabularExportGuard CSV formula-injection sanitizer as the csv_export_guard
+# model tool. Pure functions — zero IO, zero model, no HTTP face, no client
+# half. The rest of the zcode juscite-legal package (kernel/ 18 sibling models,
+# src/panels rendering surfaces, test/) is deliberately NOT mounted —
+# 冗余面不挂载即治理 (PROVENANCE.md 具名清单).
+- insert:
+    - id: juscite-legal
+      name: '@juscite/dsh-legal'

@@ -4,6 +4,7 @@
     { "source": "workspace" },
     { "source": "skills" },
     { "source": "docs" },
-    { "source": "flow" }
+    { "source": "flow" },
+    { "source": "legal" }
   ]
 }
