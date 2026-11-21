@@ -27,8 +27,10 @@
  *                   无效」+ bundle 不动；
  *   10. size-bad    packageBytes 与实发不符 → install phase=error「大小与清
  *                   单不一致」（具名 fail）；
- *   11. spawn       HEAD serve-entry（无 env）→ facets/update-check 503 over
- *                   wire（env 聚合通路 + 真实装配态）。
+ *   11. spawn       HEAD serve-entry → facets/update-check 503 over wire
+ *                   （env 聚合通路 + 真实装配态 fail-closed；批8-02 对齐批5-03
+ *                   随包缺省子集新现实：无镜像场景改走 JUSCITE_LAW_MIRROR_ROOT
+ *                   env 覆盖构造——指向空目录）。
  *
  * 用法：node probes/probe-m08-search-facets.mjs   （全绿 exit 0；破线 exit 1）
  */
@@ -371,13 +373,19 @@ const mkManifestToken = (over = {}) => {
 }
 
 // ---------------------------------------------------------------------------
-// 11) spawn：HEAD serve-entry 无 env → facets/update-check 503 over wire
+// 11) spawn：HEAD serve-entry → facets/update-check 503 over wire。
+// 批8-02（issue #41）：批5-03 serve-entry 随包缺省子集（packaging/laws-subset
+// 缺省探测，业主钦定「断网可查」设计意图）使「无 env = 无镜像」前提消失；
+// 无镜像场景按票面①改走 env 覆盖构造——JUSCITE_LAW_MIRROR_ROOT 指向空目录
+// （serve-entry env 优先、缺省探测被跳过；模块 requireMirror 因
+// legal_documents.csv 缺失仍 503 fail-closed，语义不变）。
 // ---------------------------------------------------------------------------
 console.log('== 11) spawn HTTP fail-closed (HEAD build serve-entry) ==');
 {
   const dir = mkdtempSync(join(tmpdir(), 'juscite-m08-head-rt-'));
+  const noMirrorDir = mkdtempSync(join(tmpdir(), 'juscite-m08-nomirror-'));
   const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18997', '--data-dir', dir], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub' },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub', JUSCITE_LAW_MIRROR_ROOT: noMirrorDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const rt = { child, dataDir: dir, base: 'http://127.0.0.1:18997', token: 'probe-token-123', stdout: '', stderr: '', readyLine: null, dead: false };
@@ -394,12 +402,13 @@ console.log('== 11) spawn HTTP fail-closed (HEAD build serve-entry) ==');
     if (check('spawn/ready', 'stub runtime 起服就绪', Boolean(ready), rt.stderr.slice(-200))) {
       const facets = await req(rt, `${LP}/facets`);
       const chk = await req(rt, `${LP}/update/check`, { method: 'POST' });
-      check('spawn/fail-closed', '无 mirror/opsBase env → facets 503 + update/check 503（真实装配态 fail-closed over wire）',
+      check('spawn/fail-closed', 'mirror env=空目录（env 覆盖构造无镜像；批8-02 对齐批5-03 缺省子集新现实）→ facets 503 + update/check 503（真实装配态 fail-closed over wire）',
         facets.status === 503 && facets.json?.code === 'capability_unavailable' && chk.status === 503 && chk.json?.code === 'capability_unavailable',
         `facets=${facets.status}/${facets.json?.code} check=${chk.status}/${chk.json?.code}`);
     }
   } finally {
     cleanupRt(rt);
+    try { rmSync(noMirrorDir, { recursive: true, force: true }); } catch {}
   }
 }
 
