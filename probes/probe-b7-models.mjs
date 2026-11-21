@@ -28,7 +28,9 @@
  *      A5 未知预设 id（glm-4.5）→ 钳 primary + DB 遗留行（glm-4-air）两读面
  *         钳 primary（BH-15/FIX-15 口径内嵌）；
  *      A6 runtime/info models 块回显（primary/pro/flash/entries）+ config.model
- *         镜像不动；
+ *         镜像 truthy=primary（A2 2026-11-18 mirror-wire 一致面，2dc103a；
+ *         批8-03 对齐——原「镜像不动=undefined」判据固化于 A2 之前的直通形状，
+ *         已过期）；
  *      A7 fork pro 线程 → 响应 model=glm-5.3（threadDetail 目录面）；
  *      A8 JUSCITE_MODEL_PRO 覆写 → pro 目标随 env 变（目录可配置）。
  *   B. delegate 通道（in-process 真装配 + 假内核 client，零配额）：
@@ -140,11 +142,16 @@ try {
 
   const info = await req(rt, '/v1/runtime/info');
   const models = info.json.models ?? {};
-  check('A6', 'runtime/info models 块回显目录（primary/pro/flash/entries 全条目）+ config.model 镜像不动',
+  // 批8-03（2026-11-21）：config.model 判据对齐 A2（serve-entry，2dc103a
+  // 2026-11-18）——mirror 必须永远 truthy（shell runtime-ensure warmup 对空
+  // mirror 抛 config_mismatch 'did not report a model id'），未设 JUSCITE_MODEL
+  // 时回落 providerModel=目录 primary。原「镜像不动（undefined）」判据固化于
+  // A2 之前的 env 直通形状，探针过期改写；守卫语义升级为 mirror-wire 一致面。
+  check('A6', 'runtime/info models 块回显目录（primary/pro/flash/entries 全条目）+ config.model 镜像 truthy=primary（A2 mirror-wire 一致面，批8-03 对齐）',
     models.primary === DEFAULT_FLASH && models.pro === DEFAULT_PRO && models.flash === DEFAULT_FLASH &&
     Array.isArray(models.entries) && models.entries.length === 2 &&
     models.entries.includes(DEFAULT_FLASH) && models.entries.includes(DEFAULT_PRO) &&
-    (info.json.model === undefined || info.json.model === null),
+    info.json.model === models.primary,
     `models=${JSON.stringify(models)} configModel=${JSON.stringify(info.json.model)}`);
 
   const forked = await req(rt, `/v1/threads/${proTh.id}/fork`, { method: 'POST', body: {} });
