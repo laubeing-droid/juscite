@@ -1,5 +1,5 @@
 import type { ChangeEvent, ReactElement } from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   CircleCheck,
+  Copy,
   FileDown,
   FilePenLine,
   FileText,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react'
 import { DOCUMENT_SUBJECT_FIELD_ID } from '../../../../shared/user-templates'
 import { ThinkingOrbStatus } from '../chat/ThinkingOrbStatus'
+import { renderWriteRichText } from '../../write/rich-text'
 import type { LegalTemplate, LegalTemplateField } from './legal-templates'
 import { DocumentWritingEditorDialog } from './DocumentWritingEditorDialog'
 import '../../styles/document-writing.css'
@@ -181,6 +183,49 @@ export function DocumentWritingEditor({
     message: string
   } | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
+  const [richCopying, setRichCopying] = useState(false)
+  const [richCopyNotice, setRichCopyNotice] = useState<{
+    tone: 'success' | 'error'
+    message: string
+  } | null>(null)
+  const richCopyResetRef = useRef<number | null>(null)
+
+  const showRichCopyNotice = useCallback((notice: { tone: 'success' | 'error'; message: string }): void => {
+    if (richCopyResetRef.current !== null) window.clearTimeout(richCopyResetRef.current)
+    setRichCopyNotice(notice)
+    richCopyResetRef.current = window.setTimeout(() => {
+      richCopyResetRef.current = null
+      setRichCopyNotice(null)
+    }, notice.tone === 'error' ? 6000 : 2000)
+  }, [])
+
+  useEffect(() => () => {
+    if (richCopyResetRef.current !== null) window.clearTimeout(richCopyResetRef.current)
+  }, [])
+
+  const handleCopyRichText = useCallback(async (): Promise<void> => {
+    if (!generatedContent || richCopying) return
+    if (typeof window.dsGui?.copyWriteDocumentAsRichText !== 'function') {
+      showRichCopyNotice({ tone: 'error', message: t('writeCopyRichTextUnavailable') })
+      return
+    }
+    setRichCopying(true)
+    try {
+      const { html, text } = renderWriteRichText(generatedContent)
+      const result = await window.dsGui.copyWriteDocumentAsRichText({ html, text })
+      if (!result.ok) throw new Error(result.message)
+      showRichCopyNotice({ tone: 'success', message: t('writeCopyRichTextSuccess') })
+    } catch (error) {
+      showRichCopyNotice({
+        tone: 'error',
+        message: t('writeCopyRichTextFailed', {
+          message: error instanceof Error ? error.message : String(error)
+        })
+      })
+    } finally {
+      setRichCopying(false)
+    }
+  }, [generatedContent, richCopying, showRichCopyNotice, t])
 
   const handleExportWord = useCallback(async (): Promise<void> => {
     if (!generatedContent || !template || typeof window.dsGui?.exportLegalResearchToWord !== 'function') return
@@ -320,10 +365,39 @@ export function DocumentWritingEditor({
         {generatedContent ? (
           <div className="mx-auto grid w-full max-w-[1280px] grid-cols-[minmax(0,1fr)_280px] gap-5 p-6 max-[980px]:grid-cols-1">
             <section className="document-writing-card min-w-0 px-7 py-6">
-              <div className="mb-5 flex items-center gap-2">
+              <div className="mb-3 flex items-center gap-2">
                 <CircleCheck className="h-[18px] w-[18px] text-[var(--ds-success)]" strokeWidth={1.9} />
                 <h3 className="text-[14px] font-semibold text-[var(--ds-ink)]">文书预览</h3>
+                <button
+                  type="button"
+                  data-g6-rich-copy="true"
+                  disabled={richCopying}
+                  onClick={() => void handleCopyRichText()}
+                  title={t('writeCopyRichText')}
+                  aria-label={t('writeCopyRichText')}
+                  className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border border-[var(--ds-border)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--ds-faint)] transition hover:bg-[var(--ds-sidebar-field-bg)] hover:text-[var(--ds-ink)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {richCopying ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.9} />
+                  ) : richCopyNotice?.tone === 'success' ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--ds-success)]" strokeWidth={2} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  )}
+                  <span>{t('writeCopyRichText')}</span>
+                </button>
               </div>
+              {richCopyNotice && (
+                <div
+                  className={`mb-4 rounded-[10px] px-3 py-2 text-[11px] leading-[1.5] ${
+                    richCopyNotice.tone === 'error'
+                      ? 'bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400'
+                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'
+                  }`}
+                >
+                  {richCopyNotice.message}
+                </div>
+              )}
               <div className="legal-document-preview ds-markdown ds-chat-answer max-w-none text-[13px] text-[var(--ds-ink)]">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{generatedContent}</ReactMarkdown>
               </div>

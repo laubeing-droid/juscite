@@ -459,6 +459,17 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('write:inline-completion-debug:list', () => ctx.debugTraces.list());
   put('write:inline-completion-debug:clear', () => ({ removed: ctx.debugTraces.clear() }));
 
+  // G6 rich-text clipboard primitive: the renderer renders the document to semantic
+  // HTML (headings/paragraphs/lists/bold/tables, no inline fonts so the target Word
+  // template styles apply); this side only writes the system clipboard.
+  put('write:copy-rich-text', (payload) => {
+    const p = (payload ?? {}) as { html?: unknown; text?: unknown };
+    if (typeof p.html !== 'string' || !p.html.trim()) throw new Error('write:copy-rich-text requires html');
+    if (typeof p.text !== 'string') throw new Error('write:copy-rich-text requires text');
+    clipboard.write({ html: p.html, text: p.text });
+    return { ok: true, copiedAt: new Date().toISOString() };
+  });
+
   // K1 endpoint model probe: a direct HTTP call to a user-supplied base URL.
   // The API key never leaves this call and is never logged.
   put('upstream:models-for-endpoint', async (payload) => {
