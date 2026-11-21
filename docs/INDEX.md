@@ -26,6 +26,7 @@
 - `bug-hunt/`——B0 深挖专项档案（00-ledger + 勘误/清白节）
 - `archaeology/`——考古档案
 - `archive-0.2.0/`——0.2.0 时代完结文档（bug-hunt 报告/fix-queue/验收三件/NEXT-SESSION×2/port-analysis）
+- `ui-assets-dsh/`——juscite-dsh 冻结仓 UI 资产包入册档案（批7-11 issue #29：DESIGN.md+UI-STANDARD+机检器 check-ui-standard+6 视觉稿；**DSH 兼容参照非设计权威**，主仓令牌正本仍是 `design.md`）
 - `internal/`——**本地面，gitignored，禁推远端**：ROADMAP/VERIFICATION/HANDOFF/improvement-log/acceptance-issues/delivery-ledger/port-plan/ISSUES-LEDGER-20261119.md（11 票总账快照）
 
 ## 引用约定

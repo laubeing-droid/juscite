@@ -1,0 +1,39 @@
+/* UI 改版视觉稿共用 token（取自 DSH design-platform.css 的 light 层）
+ * 仅用于 docs/ui-mock/*.html 静态稿，不进入插件代码。
+ */
+:root {
+  --paper: rgb(255, 255, 255);
+  --canvas: rgb(249, 250, 251);
+  --layer: rgb(245, 246, 247);
+  --layer-2: rgb(241, 243, 245);
+  --line: rgba(0, 0, 0, 0.10);
+  --line-soft: rgba(0, 0, 0, 0.04);
+  --ink: rgb(15, 17, 21);
+  --ink-2: rgb(97, 102, 107);
+  --ink-3: rgb(129, 133, 140);
+  --ink-4: rgb(173, 178, 184);
+  --accent: rgb(65, 118, 230);
+  --warn: var(--ink-2);
+  --danger: rgb(186, 39, 35);
+  --success: rgb(1, 162, 65);
+  --radius-card: 14px;
+  --radius-ctl: 9px;
+  --radius-pill: 999px;
+  --elevation-panel: 0 0 0 0.5px var(--line), 0 3px 8px 0 rgba(0, 0, 0, 0.03), 0 0 16px 0 rgba(0, 0, 0, 0.02);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", Consolas, "Microsoft YaHei", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+.caption { color: var(--ink-3); font-size: 12px; }
+.secondary { color: var(--ink-2); }

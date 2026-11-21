@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>UI 改版视觉稿 · 案件面板</title>
+<link rel="stylesheet" href="./tokens.css">
+<style>
+  .shell { display: flex; height: 100vh; }
+  /* ── 左侧 DSH 原生外壳（示意） ─────────────────────────── */
+  .rail { width: 240px; flex: 0 0 240px; background: var(--canvas); border-right: 0.5px solid var(--line-soft); padding: 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; font-weight: 600; font-size: 13px; }
+  .brand-mark { width: 18px; height: 18px; border-radius: 6px; background: var(--ink); }
+  .newchat { height: 34px; border: 0; border-radius: var(--radius-ctl); background: var(--layer); color: var(--ink); display: flex; align-items: center; gap: 8px; padding: 0 10px; cursor: pointer; }
+  .newchat:hover { background: var(--layer-2); }
+  .nav { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+  .nav-row { height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-ctl); color: var(--ink-2); cursor: pointer; }
+  .nav-row svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.5; fill: none; flex: 0 0 16px; }
+  .nav-row:hover { background: var(--layer); }
+  .nav-row.active { background: var(--layer-2); color: var(--ink); }
+  .rail-section { margin-top: 14px; padding: 0 10px; color: var(--ink-3); font-size: 11.5px; }
+  .rail-item { height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: 8px; color: var(--ink-2); }
+  .rail-item:hover { background: var(--layer); }
+  .rail-foot { margin-top: auto; padding: 8px 10px; color: var(--ink-3); font-size: 11.5px; display: flex; align-items: center; gap: 8px; }
+
+  /* ── 案件面板 ─────────────────────────────────────────── */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--paper); }
+  .panel-head { padding: 14px 20px 0; display: flex; flex-direction: column; gap: 12px; }
+  .head-row { display: flex; align-items: center; gap: 12px; }
+  .head-title { font-size: 15px; font-weight: 600; }
+  .head-meta { color: var(--ink-3); font-size: 12px; }
+  .grow { flex: 1; }
+  .btn { height: 30px; padding: 0 12px; border-radius: var(--radius-ctl); border: 0.5px solid var(--line); background: var(--paper); color: var(--ink); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .btn:hover { background: var(--layer); }
+  .btn-primary { background: var(--ink); color: #fff; border-color: transparent; }
+  .btn-primary:hover { background: rgb(53, 54, 56); }
+  .filter-row { display: flex; gap: 8px; align-items: center; }
+  .search { flex: 0 1 300px; height: 30px; border: 0.5px solid var(--line); border-radius: var(--radius-ctl); background: var(--paper); color: var(--ink); padding: 0 10px; font-size: 12.5px; outline: none; }
+  .search::placeholder { color: var(--ink-4); }
+  .search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(65, 118, 230, 0.12); }
+  .select { height: 30px; border: 0.5px solid var(--line); border-radius: var(--radius-ctl); background: var(--paper); color: var(--ink-2); font-size: 12px; padding: 0 8px; }
+
+  .body { flex: 1; min-height: 0; display: flex; padding: 14px 20px 20px; gap: 18px; }
+  .list { width: 340px; flex: 0 0 340px; display: flex; flex-direction: column; gap: 2px; overflow: auto; padding-right: 4px; }
+  .list-group { padding: 8px 10px 6px; color: var(--ink-3); font-size: 11.5px; }
+  .case-row { width: 100%; text-align: left; border: 0; background: transparent; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+  .case-row:hover { background: var(--layer); }
+  .case-row.active { background: var(--layer-2); }
+  .case-row-title { font-weight: 500; font-size: 13px; color: var(--ink); }
+  .case-row-meta { color: var(--ink-3); font-size: 11.5px; display: flex; gap: 6px; align-items: baseline; }
+  .case-row-meta .no { font-variant-numeric: tabular-nums; }
+  .status { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-size: 11.5px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); }
+  .dot.open { background: var(--accent); }
+
+  /* ── 详情 ─────────────────────────────────────────────── */
+  .detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; overflow: auto; padding-left: 4px; }
+  .detail-head { display: flex; align-items: flex-start; gap: 12px; }
+  .detail-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .detail-sub { margin-top: 2px; color: var(--ink-3); font-size: 12px; display: flex; gap: 8px; align-items: baseline; }
+  .detail-sub .no { font-variant-numeric: tabular-nums; }
+  .detail-actions { display: flex; gap: 6px; }
+  .tabs { display: flex; gap: 18px; border-bottom: 0.5px solid var(--line-soft); }
+  .tab { border: 0; background: transparent; padding: 6px 0 8px; color: var(--ink-2); font-size: 12.5px; cursor: pointer; position: relative; }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--ink); font-weight: 500; }
+  .tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -0.5px; height: 2px; background: var(--ink); border-radius: 1px; }
+  .section { display: flex; flex-direction: column; gap: 8px; }
+  .section-title { color: var(--ink-3); font-size: 11.5px; }
+  .defs { display: grid; grid-template-columns: 92px minmax(0, 1fr) 92px minmax(0, 1fr); gap: 8px 16px; padding: 14px 16px; border-radius: var(--radius-card); background: var(--canvas); border: 0.5px solid var(--line-soft); }
+  .def-label { color: var(--ink-3); font-size: 12px; }
+  .def-value { color: var(--ink); font-size: 13px; }
+  .def-value.num { font-variant-numeric: tabular-nums; }
+  .summary { padding: 14px 16px; border-radius: var(--radius-card); border: 0.5px solid var(--line-soft); background: var(--paper); color: var(--ink-2); line-height: 1.65; }
+  .chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: var(--radius-pill); background: var(--layer); color: var(--ink-2); font-size: 11.5px; }
+  .chip .num { color: var(--ink); }
+  .hint { color: var(--ink-3); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><span class="brand-mark"></span><span>DSH 本地构建</span></div>
+    <button class="newchat">＋　新会话</button>
+    <nav class="nav">
+      <div class="nav-row"><svg viewBox="0 0 24 24"><path d="M4 7h16v12H4zM9 7V5h6v2"/></svg>插件</div>
+      <div class="nav-row active"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 3v4M16 3v4M8 11h8M8 15h5"/></svg>案件</div>
+      <div class="nav-row"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z"/></svg>脱敏</div>
+      <div class="nav-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>文书</div>
+      <div class="nav-row"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>自动化任务</div>
+    </nav>
+    <div class="rail-section">工作区</div>
+    <div class="rail-item">juscite-dsh</div>
+    <div class="rail-item">legal-cn-cases</div>
+    <div class="rail-foot">已登录 DeepSeek</div>
+  </aside>
+
+  <main class="main">
+    <div class="panel-head">
+      <div class="head-row">
+        <span class="head-title">案件</span>
+        <span class="head-meta num">14 件进行中 · 共 14 件</span>
+        <span class="grow"></span>
+        <button class="btn btn-primary">＋ 新建案件</button>
+      </div>
+      <div class="filter-row">
+        <input class="search" placeholder="搜索案件名称 / 案号 / 客户">
+        <select class="select"><option>全部状态</option></select>
+        <select class="select"><option>全部类型</option></select>
+        <span class="grow"></span>
+        <span class="hint">最近更新</span>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="list">
+        <div class="list-group">本周</div>
+        <button class="case-row active">
+          <span class="case-row-title">RE走查·劳动争议案</span>
+          <span class="case-row-meta"><span class="no">(2026)京01民初9999号</span><span>·</span><span>委托人 张某</span></span>
+          <span class="status"><span class="dot open"></span>立案中</span>
+        </button>
+        <button class="case-row">
+          <span class="case-row-title">界面验收案件 · 买卖合同纠纷</span>
+          <span class="case-row-meta"><span class="no">(2026)界面字1号</span><span>·</span><span>界面验收客户</span></span>
+          <span class="status"><span class="dot"></span>进行中</span>
+        </button>
+        <button class="case-row">
+          <span class="case-row-title">RE走查·民间借贷案</span>
+          <span class="case-row-meta"><span class="no">(2026)京01民初8888号</span><span>·</span><span>委托人 李某</span></span>
+          <span class="status"><span class="dot open"></span>立案中</span>
+        </button>
+        <div class="list-group">更早</div>
+        <button class="case-row">
+          <span class="case-row-title">探头案件 · 合同纠纷</span>
+          <span class="case-row-meta"><span class="no">(2026)测字第1507号</span><span>·</span><span>探头客户</span></span>
+          <span class="status"><span class="dot"></span>进行中</span>
+        </button>
+        <button class="case-row">
+          <span class="case-row-title">界面验收案件 · 租赁合同纠纷</span>
+          <span class="case-row-meta"><span class="no">(2026)界面字2号</span><span>·</span><span>界面验收客户</span></span>
+          <span class="status"><span class="dot"></span>已结案</span>
+        </button>
+      </div>
+
+      <div class="detail">
+        <div class="detail-head">
+          <div>
+            <div class="detail-title">RE走查·劳动争议案</div>
+            <div class="detail-sub"><span class="no">(2026)京01民初9999号</span><span>·</span><span>委托人 张某</span><span>·</span><span>更新于 2026-10-26</span></div>
+          </div>
+          <span class="grow"></span>
+          <div class="detail-actions">
+            <button class="btn">编辑</button>
+            <button class="btn">删除</button>
+          </div>
+        </div>
+
+        <div class="tabs">
+          <button class="tab active">概览</button>
+          <button class="tab">当事人</button>
+          <button class="tab">阶段</button>
+          <button class="tab">笔记</button>
+          <button class="tab">任务</button>
+          <button class="tab">日程</button>
+          <button class="tab">冲突</button>
+        </div>
+
+        <div class="section">
+          <div class="section-title">基本信息</div>
+          <div class="defs">
+            <span class="def-label">案件类型</span><span class="def-value">劳动争议</span>
+            <span class="def-label">标的额</span><span class="def-value num">128,000 元</span>
+            <span class="def-label">负责人</span><span class="def-value">王律师</span>
+            <span class="def-label">当前阶段</span><span class="def-value">一审</span>
+            <span class="def-label">案卷目录</span><span class="def-value num" style="font-size:12.5px;color:var(--ink-2)">C:\案件\RE走查\劳动争议</span>
+            <span class="def-label">下一节点</span><span class="def-value num">2026-11-05 开庭审理</span>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">办案状态</div>
+          <div class="chip-row">
+            <span class="chip"><span class="dot"></span>立案中</span>
+            <span class="chip">当事人 <span class="num">2</span></span>
+            <span class="chip">阶段 <span class="num">2</span></span>
+            <span class="chip">任务 <span class="num">2</span> · 逾期 <span class="num">0</span></span>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">摘要</div>
+          <div class="summary">
+            劳动者主张违法解除劳动合同赔偿金。已取得解除通知、工资流水与考勤记录；对方主张严重违纪，需补强规章制度公示与告知证据。下一次开庭 11 月 5 日，庭前完成质证意见与证据目录。
+          </div>
+          <div class="hint">建议下一步：补齐规章制度公示证据，更新证据目录后导出质证意见。</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
