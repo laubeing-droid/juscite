@@ -38,9 +38,10 @@
  *      闸关 → knowledge_legal_external_sources isError 具名 policy_blocked
  *      （flk.npc.gov.cn，零 NPC 出网）；闸开 → 放行（records[]+summary 指导语，
  *      既有 fail-soft 语义）。
- *   E. 批5 mcp-center 三方插件远程槽位覆盖面：REMOTE_SLOT_MAP 4 键 + 3 插件
- *      urlTemplate 全部 http(s) 远程 → go-live 连接点 = B/C 组已过闸的
- *      sse/streamable-http 原语（登记面本体零出站，probe-c3-mcp-center 78
+ *   E. 批5 mcp-center 三方插件远程槽位覆盖面：REMOTE_SLOT_MAP 4 键 + 4 插件
+ *      urlTemplate 全部 http(s) 远程（qcc/pkulaw/yuandian/tyc，批6-03 补录）→
+ *      go-live 连接点 = B/C 组已过闸的
+ *      sse/streamable-http 原语（登记面本体零出站，probe-c3-mcp-center 82
  *      checks 在案）。
  *
  * 口径：零模型额度、零真实外网依赖（假 MCP server 全本地；O5 闸开态的 NPC
@@ -565,8 +566,8 @@ console.log('== 7) mcp-center remote slots coverage ==');
   const plugins = center.MCP_PLUGINS ?? [];
   const templates = plugins.map((p) => p.urlTemplate);
   const allRemoteHttp = templates.every((t) => /^https?:\/\//i.test(t));
-  check('o6/slots-remote-family', '批5 三方插件远程槽位：remoteSlots 4 键 + 3 插件 urlTemplate 全 http(s)（远程族 = sse/streamable-http transport 族）',
-    slots.length === 4 && plugins.length === 3 && allRemoteHttp,
+  check('o6/slots-remote-family', '批5 三方插件远程槽位：remoteSlots 4 键 + 4 插件 urlTemplate 全 http(s)（qcc/pkulaw/yuandian/tyc；远程族 = sse/streamable-http transport 族）',
+    slots.length === 4 && plugins.length === 4 && allRemoteHttp,
     jsonOf({ slots, templates }));
   const { mcpOutboundDomain } = await imp('mcp/provider.js');
   check('o6/domain-named', '过闸 domain 具名函数：serverId+transport 可归因（槽位 go-live 逐点拒绝可追）',

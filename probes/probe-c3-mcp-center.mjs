@@ -11,8 +11,8 @@
  *                   追加在 [104..116]（I-1）；前 98 sha == 基线；模块能力簿记
  *                   = 1（host.keychain 依赖具名在 title）；
  *   3. catalog      GET /center 全量清单语义（ER-C4-k 消解）：firstParty 6 +
- *                   remoteSlots 4 + plugins 3（qcc 10 / pkulaw 9 / yuandian 1
- *                   server 矩阵 EXACT）+ customs；插件视图零 urlTemplate/零
+ *                   remoteSlots 4 + plugins 4（qcc 10 / pkulaw 9 / yuandian 1 /
+ *                   tyc 1 server 矩阵 EXACT）+ customs；插件视图零 urlTemplate/零
  *                   Bearer/零凭据材料出面；
  *   4. failclosed   keychain 缺省不可达：plugin install / custom add /
  *                   import-legacy → 503 具名 capability_unavailable 且 store
@@ -148,6 +148,7 @@ process.on('exit', () => { try { rmSync(dataDir, { recursive: true, force: true 
 // 合成凭据（探针专用假值；零真实材料）
 const QCC_KEY = 'PROBE-QCC-KEY-7f3k9z synthetic';
 const YD_KEY = 'PROBE-YUANDIAN-KEY-synthetic-0001';
+const TYC_KEY = 'PROBE-TYC-KEY-synthetic-0003';
 const PK_TOKEN = 'PROBE-PKULAW-TOKEN-synthetic-0002';
 const LEGACY_TOKEN = 'PROBE-LEGACY-PKULAW-TOKEN-old';
 const CUSTOM_SECRET = 'PROBE-HEADER-SECRET-synthetic-42';
@@ -223,17 +224,17 @@ console.log('== 3) catalog: full-list semantics (ER-C4-k) ==');
   check('catalog/remoteslots', 'remoteSlots 4 键 EXACT（legal.statute.search/case.search/citation.verify/doc.annotate）',
     r.remoteSlots && JSON.stringify(Object.keys(r.remoteSlots).sort()) === JSON.stringify(['legal.case.search', 'legal.citation.verify', 'legal.doc.annotate', 'legal.statute.search']),
     JSON.stringify(Object.keys(r.remoteSlots ?? {})));
-  check('catalog/plugins-matrix', 'plugins 3 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 9 / yuandian 1）',
-    Array.isArray(r.plugins) && r.plugins.length === 3
-      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 9, 1])
-      && r.plugins.map((p) => p.id).join(',') === 'qcc,pkulaw,yuandian',
+  check('catalog/plugins-matrix', 'plugins 4 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 9 / yuandian 1 / tyc 1）',
+    Array.isArray(r.plugins) && r.plugins.length === 4
+      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 9, 1, 1])
+      && r.plugins.map((p) => p.id).join(',') === 'qcc,pkulaw,yuandian,tyc',
     JSON.stringify(r.plugins?.map((p) => [p.id, p.servers.length])));
   check('catalog/qcc-regnames', 'qcc regName EXACT 前段（qcc-company/qcc-risk/qcc-legal-regulation/qcc-legal-case）',
     r.plugins[0]?.servers?.[0]?.regName === 'qcc-company' && r.plugins[0]?.servers?.[1]?.regName === 'qcc-risk'
       && r.plugins[0]?.servers?.[6]?.regName === 'qcc-legal-regulation' && r.plugins[0]?.servers?.[7]?.regName === 'qcc-legal-case',
     JSON.stringify(r.plugins[0]?.servers?.map((s) => s.regName)));
-  check('catalog/defaulton', 'defaultOn 矩阵 EXACT（qcc 2 / pkulaw 4 / yuandian 1）',
-    JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 4, 1]),
+  check('catalog/defaulton', 'defaultOn 矩阵 EXACT（qcc 2 / pkulaw 4 / yuandian 1 / tyc 1）',
+    JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 4, 1, 1]),
     JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).map((s) => s.key))));
   const raw = JSON.stringify(r);
   check('catalog/no-urltemplate', '插件视图零 urlTemplate、零凭据值出面（registry-only 红线；fields.help 的 Bearer/Authorization 字样属原版目录 UI 文本，非凭据材料）',
@@ -318,6 +319,21 @@ console.log('== 5) plugins: install/configure/toggle/uninstall ==');
     un.ok === true && mcpCenter.store.get('plugin:qcc', 'plugin') === undefined && (await keychain.get('mcp.plugin.qcc.apiKey')) === null
       && auditLog.some((a) => a.kind === 'mcp.plugin.uninstall'),
     `qccRow=${Boolean(mcpCenter.store.get('plugin:qcc', 'plugin'))}`);
+
+  // 批6-03（issue #17）：tyc 目录条目装卸链（官方端点 EXACT 落行 + keychain 槽）
+  const instTyc = await call('POST', `${CP}/plugins`, { pluginId: 'tyc', fields: { apiKey: TYC_KEY } });
+  check('plugins/tyc-install', '#142 install tyc → ok + 官方端点 EXACT 落行（endpoint=mcp.tianyancha.com/v1）+ keychain 槽 mcp.plugin.tyc.apiKey',
+    instTyc.ok === true && mcpCenter.store.get('plugin:tyc', 'plugin')?.endpoint === 'https://mcp.tianyancha.com/v1'
+      && (await keychain.get('mcp.plugin.tyc.apiKey')) === TYC_KEY, JSON.stringify(instTyc));
+  const tycView = (await call('GET', `${CP}/center`)).plugins.find((p) => p.id === 'tyc');
+  check('plugins/tyc-view', 'tyc 目录视图：name=天眼查 + homepage=open.tianyancha.com + 单 server 缺省全选 + secrets.apiKey configured/masked 值零出面',
+    tycView.name === '天眼查' && tycView.homepage === 'https://open.tianyancha.com' && tycView.installed === true
+      && JSON.stringify(tycView.selected) === JSON.stringify(['all']) && tycView.secrets.apiKey.configured === true && tycView.secrets.apiKey.masked === '••••••'
+      && !JSON.stringify(tycView.secrets).includes('PROBE-TYC'),
+    JSON.stringify({ homepage: tycView.homepage, selected: tycView.selected, secrets: tycView.secrets }));
+  const unTyc = await call('POST', `${CP}/plugins/tyc/uninstall`, {});
+  check('plugins/tyc-uninstall', '#143 tyc uninstall → 行删 + keychain 凭据清除',
+    unTyc.ok === true && mcpCenter.store.get('plugin:tyc', 'plugin') === undefined && (await keychain.get('mcp.plugin.tyc.apiKey')) === null, JSON.stringify(unTyc));
 }
 
 // ---------------------------------------------------------------------------
@@ -449,6 +465,11 @@ console.log('== 8) readiness: state machine ==');
   const s1 = await call('GET', `${CP}/readiness`);
   check('readiness/qcc-ignored', '安装 qcc（非案例插件）→ 仍 not_installed（CASE_SEARCH_SERVER_KEYS EXACT）', s1.issue === 'not_installed', s1.issue);
 
+  await call('POST', `${CP}/plugins`, { pluginId: 'tyc', fields: { apiKey: TYC_KEY } });
+  const s1b = await call('GET', `${CP}/readiness`);
+  check('readiness/tyc-ignored', '安装 tyc（非案例插件，批6-03）→ 仍 not_installed（CASE_SEARCH_SERVER_KEYS 不含 tyc）', s1b.issue === 'not_installed', s1b.issue);
+  await call('POST', `${CP}/plugins/tyc/uninstall`, {});
+
   await call('POST', `${CP}/plugins`, { pluginId: 'yuandian', fields: { apiKey: YD_KEY } });
   await call('POST', `${CP}/plugins/yuandian/toggle`, { enabled: false });
   const s2 = await call('GET', `${CP}/readiness`);
@@ -512,8 +533,8 @@ console.log('== 9) db-scan: byte-level no-plaintext ==');
   const dbPath = join(dataDir, 'modules', `${MCP_CENTER_MODULE_NAME}.db`);
   const blob = ['', '-wal', '-shm'].map((sfx) => { try { return readFileSync(dbPath + sfx); } catch { return Buffer.alloc(0); } });
   const all = Buffer.concat(blob).toString('latin1');
-  check('db-scan/no-plaintext', 'DB（db/-wal/-shm 拼接）字节级扫描：合成密钥值零残留（含 qcc/yuandian/pkulaw/legacy/custom 五值）',
-    blob[0].length > 0 && ![QCC_KEY, YD_KEY, PK_TOKEN, LEGACY_TOKEN, CUSTOM_SECRET].some((v) => all.includes(v)),
+  check('db-scan/no-plaintext', 'DB（db/-wal/-shm 拼接）字节级扫描：合成密钥值零残留（含 qcc/yuandian/tyc/pkulaw/legacy/custom 六值）',
+    blob[0].length > 0 && ![QCC_KEY, YD_KEY, TYC_KEY, PK_TOKEN, LEGACY_TOKEN, CUSTOM_SECRET].some((v) => all.includes(v)),
     `bytes=${all.length}`);
   check('db-scan/keychain-positive', 'keychain stub 正控在位（证明凭据确实走密钥链而非落库）',
     (await keychain.get('pkulaw.token')) === null && [...keychain.map.values()].includes(CUSTOM_SECRET) === true && [...keychain.map.values()].includes(YD_KEY) === false,
@@ -563,9 +584,9 @@ console.log('== 11) spawn: HTTP full chain (HEAD build serve-entry) ==');
     const ready = await waitReady(rt, 15000);
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
       const center = await req(rt, `${CP}/center`);
-      check('spawn/center-200', 'HTTP GET center → 200 全量清单（firstParty 6 + remoteSlots 4 + plugins 3 + customs [] + keychain unavailable）',
+      check('spawn/center-200', 'HTTP GET center → 200 全量清单（firstParty 6 + remoteSlots 4 + plugins 4 + customs [] + keychain unavailable）',
         center.status === 200 && center.json?.firstParty?.length === 6 && Object.keys(center.json?.remoteSlots ?? {}).length === 4
-          && center.json?.plugins?.length === 3 && Array.isArray(center.json?.customs) && center.json?.keychain === 'unavailable',
+          && center.json?.plugins?.length === 4 && Array.isArray(center.json?.customs) && center.json?.keychain === 'unavailable',
         `${center.status} ${JSON.stringify(center.json).slice(0, 160)}`);
       const readiness = await req(rt, `${CP}/readiness`);
       check('spawn/readiness-named', 'HTTP readiness → 200 issue=keychain_unavailable（fail-closed 具名 over wire）',

@@ -28,7 +28,7 @@
  *
  * 红线注记（业主开工令红线逐条落地）：
  *   ① 远程插件槽位只做登记/配置/启停面——本模块零外部连通（qcc/pkulaw/
- *      yuandian 的 url 只随视图原样展示；buildServers 只做 {server} 槽位展开
+ *      yuandian/tyc 的 url 只随视图原样展示；buildServers 只做 {server} 槽位展开
  *      与 {env:...} 占位符投影，不 fetch、不 spawn、不注册内核工具名；健康态
  *      只读投影宿主注入的 MCP provider 快照，缺省 = {ready:false} 具名空表），
  *      探针断网可测；内核侧 EXACT 工具名接线（mcp/provider.ts registerExternal-
@@ -191,7 +191,7 @@ function makeRemotePlugin(base: Omit<McpRemotePluginDef, 'staticHeaders' | 'buil
   };
 }
 
-/** 三方插件目录（qcc 10 / pkulaw 9 / yuandian 1；中文标签与 defaultOn 矩阵 EXACT）。 */
+/** 三方插件目录（qcc 10 / pkulaw 9 / yuandian 1 / tyc 1；中文标签与 defaultOn 矩阵 EXACT）。 */
 export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
   makeRemotePlugin({
     id: 'qcc',
@@ -271,6 +271,33 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
     ],
     servers: [
       { key: 'all', regName: 'yuandian', label: '法律、案例、企业与证券合规（统一服务）', defaultOn: true },
+    ],
+  }, { Accept: 'application/json, text/event-stream' }),
+  // 批6-03（issue #17）：tyc 官方 MCP 目录条目补录（对齐 qcc/yuandian 条目形状，
+  // 铁律 3「既有链」零新机制）。官方端点 mcp.tianyancha.com/v1（Streamable
+  // HTTP），鉴权 = Authorization Bearer <API Key>（open.tianyancha.com 签发）；
+  // 单端点全工具形态与 yuandian 同构（urlTemplate 无 {server} 槽位 + SSE Accept
+  // 静态头）；凭据槽走 keychain（同 qcc/yuandian 形态）；登记/配置/启停面零
+  // 外部连通，红线①不变。
+  makeRemotePlugin({
+    id: 'tyc',
+    name: '天眼查',
+    tagline: '企业工商、司法风险、知识产权等企业大数据检索',
+    homepage: 'https://open.tianyancha.com',
+    urlTemplate: 'https://mcp.tianyancha.com/v1',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API Key',
+        placeholder: '粘贴在天眼查开放平台获取的 API Key',
+        required: true,
+        secret: true,
+        help: '登录天眼查开放平台获取 API Key；Juscite 将通过官方 MCP 入口连接，并以 Bearer 方式随 Authorization 头发送',
+        applyUrl: 'https://open.tianyancha.com',
+      },
+    ],
+    servers: [
+      { key: 'all', regName: 'tyc', label: '企业大数据（工商/司法风险/知产等，官方统一服务）', defaultOn: true },
     ],
   }, { Accept: 'application/json, text/event-stream' }),
 ];
