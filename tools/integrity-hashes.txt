@@ -49,6 +49,7 @@
 2c40e32e5a6c06a4a0c02a78c010906ea2f9fefbea104abadf29e4dccc05d51f  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/sdk.gen.js
 2d3cc83d4b835c215dcf1c407d5fdd359a764d7338c15a6a0162963ea93e7430  resources/app.asar.unpacked/juscite/dist/server/keychain-bridge.js
 2ee89560358d7f983cd2fd36b6b565f46af1b98443eeb8d75cc5729d38032ad2  resources/app.asar.unpacked/juscite/dist/auth/codex-rpc.js
+2f9440c694cf4e07d308728db2a3e9ec63bfe1b9ffaad58c38cf6aded9ede6f8  resources/app.asar
 30243dd321042c89cab45896e85d4d7c0fd8e0ba184e9b2163201945eaed71be  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client.gen.d.ts
 30646342fc284109aa9542155287d37147c97132d5168cf621f851a9c69e0c99  resources/app.asar.unpacked/juscite/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node
 358599da1d31542e1d3ebf35a4a98665395ea8eaf0063826b8838974f7e826e5  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/client.gen.d.ts
@@ -87,7 +88,6 @@
 60d1baa9e7b198ea9221564bc5000c97fd9fb9a9d74974cb08f0176192612b2b  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/core/queryKeySerializer.gen.d.ts
 60d1baa9e7b198ea9221564bc5000c97fd9fb9a9d74974cb08f0176192612b2b  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/core/queryKeySerializer.gen.d.ts
 6176cffd7187e9192957bb3f5df926d84f3b952079b2c33ce00f2ee37d7b401e  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/core/params.gen.js
-64eb00e13e69644f9936ad05075c5878f82766ed4cfab45f51013321dec3c073  resources/app.asar
 65330bce83991bcb543f972e3d973cd5051bd119d5b6f3352922569a1cd4d43a  resources/app.asar.unpacked/juscite/dist/memory/memory-store.js
 65358909ee2400467f35bc8209af73347aa4df9329544ceb8e27d0dad958f946  resources/app.asar.unpacked/juscite/dist/memory/contracts.js
 6590c0a67475c9b276a231bf72171f60eae1f6a5522721abba26e4eba2ff08b8  resources/app.asar.unpacked/juscite/dist/mcp/provider.js
