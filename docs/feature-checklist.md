@@ -80,7 +80,7 @@
 | G3 | 办公运行时 | 内嵌 CPython 3.11.16（docx/openpyxl/pptx/lxml/PIL/reportlab）+ 启动自检 + pip 镜像修复 | ✔ |
 | G4 | 文书导出 | write:export、document:export-markdown/generate、legal-research:export-word、html-to-docx | 🗑 死桩不复活（批6-04 #18，业主圈定）：壳侧导出通道 D 桩维持不接管；生成=officecli（#3 已接模型嘴）+壳「另存为」原语另账；市场 Office 插件不装（与 officecli 重叠） |
 | G5 | 模板系统 | templates:list/save/save-source/delete/learn/generate | ✔ |
-| G6 | 写作辅助 | write:inline-completion、copy-rich-text、history | ✔ |
+| G6 | 写作辅助 | write:inline-completion、copy-rich-text、history | ✔（copy-rich-text 复活为交付件 批6-01 #15：主进程 clipboard 原语接通（ipc put write:copy-rich-text，text/html+text/plain 双写）+文书写作文书预览卡「复制为富文本」按钮（renderer renderWriteRichText 语义 HTML 零内联字体，服从目标 Word 模板）+probe-b6-g6-rich-copy 24 checks 含 WPS/Word COM 真粘贴双过（标题 1 样式映射+表格+粗体）；真文书+律所模板试贴=业主实测项；write:inline-completion 仍 D 桩） |
 | G7 | 字体 | office-fonts NotoSerifSC（OFL） | ✔ |
 
 ## H. 文件工作区（[壳]）

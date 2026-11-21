@@ -223,12 +223,12 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 |---|---|---|
 | `clipboard:read-image` | R | main/ipc.ts |
 
-#### 族 write（2/5 已恢复）
+#### 族 write（3/5 已恢复）
 
 | 通道 | 态 | 落点 |
 |---|---|---|
 | `write:export` | D | 顺延：C3 文档族 |
-| `write:copy-rich-text` | D | 顺延：C3 文档族 |
+| `write:copy-rich-text` | R | main/ipc.ts（批6-01 #15 复活：clipboard.write text/html+text/plain 双写；renderer renderWriteRichText 语义 HTML，粘贴服从目标 Word 模板） |
 | `write:inline-completion` | D | 顺延：C3 文档族 |
 | `write:inline-completion-debug:list` | R | main/ipc.ts |
 | `write:inline-completion-debug:clear` | R | main/ipc.ts |

@@ -23,6 +23,7 @@ import {
   buildWriteInlineEditDraft
 } from '../../write/inline-edit'
 import { createWriteRecentEdit } from '../../write/recent-edits'
+import { renderWriteRichText } from '../../write/rich-text'
 import { startWriteWorkspaceFileWatch } from '../../write/write-file-watch'
 import { useWriteSplitScrollSync } from './use-write-split-scroll-sync'
 import { WriteWorkspaceEmptyState } from './WriteWorkspaceEmptyState'
@@ -336,10 +337,12 @@ export function WriteWorkspaceView({
     setExportMenuOpen(false)
     setExportingFormat(WRITE_RICH_CLIPBOARD_ACTION)
     try {
+      const { html, text } = renderWriteRichText(fileContent)
       const result = await window.dsGui.copyWriteDocumentAsRichText({
         path: activeFilePath,
         workspaceRoot,
-        content: fileContent
+        html,
+        text
       })
       if (!result.ok) {
         showExportNotice({

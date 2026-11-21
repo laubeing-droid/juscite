@@ -10,9 +10,13 @@ export type WriteExportPayload = {
 }
 
 export type WriteRichClipboardPayload = {
-  path: string
+  /** Backing file label, when the caller has one (clipboard flow itself is path-free) */
+  path?: string
   workspaceRoot?: string
-  content: string
+  /** Semantic HTML rendered from the document (headings/paragraphs/lists/bold/tables; no inline fonts) */
+  html: string
+  /** Plain-text fallback written alongside text/html */
+  text: string
 }
 
 export type WriteExportResult =
