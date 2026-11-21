@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * probe-b6-g6-rich-copy — 批6-01（issue #15）G6「复制为富文本」交付探针。
+ * probe-b6-g6-rich-copy — 批6-01（issue #15）G6「复制为富文本」交付探针；批9-01（issue #91）质检返工扩断言：选区感知复制。
+ *
+ * 批9-01 改动口径：复制改选区感知（有选区只复制选区对应内容，无选区提示先选中、
+ * 不默认复制整篇），原整篇断言语义保留（整篇=全选预览）。
  *
  * 票面 DoD：①按钮在位；②普通复制行为零变化（不劫持 Ctrl+C）；③三段带标题/
  * 编号/证据表的合成样张复制为 HTML 富文本（clipboard text/html + text/plain 兜底），
@@ -13,11 +16,18 @@
  *   S2 侧栏「文书写作」→ documentWriting 视图
  *   S3 dsGui.saveDocumentHistoryRecord 注入合成样张（内建模板 民事起诉状/litigation）
  *      → 侧栏「文书记录」tab → 点击样张行恢复 → 文书预览出
- *   S4 点击 [data-g6-rich-copy] → PowerShell 读系统剪贴板 CF_HTML：
- *      断言 <h1>/<h2>/<ol>/<strong>/<table> 结构+具名内容+零 style=/font-family/
- *      font-size/class=（无内联字体）+ text/plain 兜底在位
+ *   S4-N 批9-01 无选区：点击 [data-g6-rich-copy] → 提示「先选中要复制的内容」
+ *      且系统剪贴板不变（plain 仍=哨兵、零 CF_HTML 写入）
+ *   S4-P 批9-01 部分选区（三段选中一段：诉讼请求节 h2+ol）→ 剪贴板只含该段结构
+ *      （<h2>+<ol>+该段具名内容；无 <h1>/<table>/其余段内容）+ 片段零内联样式
+ *   S4-W 整篇回归（全选预览 → 点击）：原 S4 断言语义保留——<h1>/<h2>/<ol>/
+ *      <strong>/<table> 结构+具名内容+零 style=/font-family/font-size/class=+
+ *      text/plain 兜底在位
  *   S5 回归：预览文本 Range 选中 → Ctrl+C → 系统剪贴板 plain == 选中原文
  *      （原生复制路径未被劫持、零变化）
+ *   S7 WPS/Word COM 真粘贴预验（全选复制后 COM 粘贴结构保真）
+ *   S7p 批9-01 选段真粘贴预验（诉讼请求节复制后 COM 粘贴只含该段：零表格/
+ *      含诉讼请求/125,000/不含整篇案名与购销合同）
  *   S6 清理：killByCmdline（唯一 CDP 端口+唯一 temp 标签）+ 剪贴板覆盖还原
  *
  * 剪贴板读写经临时文件 UTF8 中转，避开 PowerShell 管道代码页乱码。
@@ -172,6 +182,46 @@ function Check-App($name, $progid) {
       }
     }
     $r.titleStyle = $titleStyle
+    $find = $doc.Content
+    $found = $find.Find.Execute('125,000')
+    if ($found) { $r.bold = $find.Font.Bold } else { $r.bold = 'text-not-found' }
+  } catch {
+    $r.error = $_.Exception.Message
+  } finally {
+    try { if ($doc) { $doc.Close(0) } } catch {}
+    try { if ($app) { $app.Quit() } } catch {}
+  }
+  return $r
+}
+$out.wps  = Check-App 'wps'  'KWPS.Application'
+$out.word = Check-App 'word' 'Word.Application'
+$json = ConvertTo-Json $out -Depth 4
+[IO.File]::WriteAllText($resultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+`;
+}
+
+// S7p 选段 COM 粘贴检查（批9-01 DoD「真 WPS/Word 选段预验」）：粘贴后断言只含
+// 诉讼请求段（tables==0、含诉讼请求/125,000、不含整篇案名与购销合同）。
+function buildPartialPasteCheckPs(resultPath) {
+  return `\uFEFF# probe-b6-g6-rich-copy S7p: WPS/Word COM partial-section paste check
+$resultPath = '${resultPath.replace(/\\/g, '/')}'
+$out = [ordered]@{}
+function Check-App($name, $progid) {
+  $r = [ordered]@{ app = $name }
+  $app = $null; $doc = $null
+  try {
+    $app = New-Object -ComObject $progid
+    $app.Visible = $false
+    $doc = $app.Documents.Add()
+    $sel = $app.Selection
+    $sel.Paste()
+    $r.tables = $doc.Tables.Count
+    $text = $doc.Content.Text
+    $r.hasClaim = $text.Contains('诉讼请求')
+    $r.hasAmount = $text.Contains('125,000')
+    $r.noTitle = -not $text.Contains('民事起诉状')
+    $r.noContract = -not $text.Contains('购销合同')
+    $r.textOk = ($r.hasClaim -and $r.hasAmount -and $r.noTitle -and $r.noContract -and $doc.Tables.Count -eq 0)
     $find = $doc.Content
     $found = $find.Find.Execute('125,000')
     if ($found) { $r.bold = $find.Font.Bold } else { $r.bold = 'text-not-found' }
@@ -354,8 +404,58 @@ try {
   check('S3-restore-preview', '样张恢复 → 文书预览出（含 诉讼请求 + 复制按钮在位）', previewUp,
     `rowClicked=${restored}`);
 
-  // S4 点击「复制为富文本」→ 成功提示条（紧跟点击，2s 自动消隐前取证）→ 系统剪贴板断言
+  // S4-N 批9-01 无选区：点击 → 提示「先选中要复制的内容」且剪贴板不变（不默认复制整篇）
   writeClipboardText('b6-richcopy-presence');
+  await page.evaluate(() => {
+    const btn = document.querySelector('[data-g6-rich-copy]');
+    if (!btn) throw new Error('[data-g6-rich-copy] 按钮未找到');
+    btn.click();
+  });
+
+  let selectFirstSeen = false;
+  {
+    const deadline = Date.now() + 6_000;
+    while (Date.now() < deadline && !selectFirstSeen) {
+      selectFirstSeen = await page.evaluate(() => {
+        const btn = document.querySelector('[data-g6-rich-copy]');
+        const section = btn?.closest('section');
+        return Boolean(section && section.textContent.includes('先选中要复制的内容'));
+      }).catch(() => false);
+      await sleep(300);
+    }
+  }
+  check('NS-notice', '无选区点击 → 提示「先选中要复制的内容」（不默认复制整篇）', selectFirstSeen);
+
+  await sleep(1500);
+  const nsHtml = readClipboardAsHtml(tmpRoot);
+  check('NS-clipboard-nohtml', '无选区不写 CF_HTML（系统剪贴板 text/html 零变化）',
+    !(nsHtml.ok && nsHtml.text.includes('StartFragment')),
+    `htmlPresent=${nsHtml.ok && nsHtml.text.includes('StartFragment')}`);
+  const nsPlain = readClipboardAsPlain(tmpRoot);
+  check('NS-clipboard-plain-unchanged', '无选区剪贴板 plain 不变（仍=哨兵）',
+    nsPlain.ok && nsPlain.text.trim() === 'b6-richcopy-presence',
+    nsPlain.ok ? `got=${nsPlain.text.trim().slice(0, 30)}` : nsPlain.error);
+
+  // S4-P 批9-01 部分选区（三段选中一段：诉讼请求节 = h2+ol）→ 剪贴板只含该段结构
+  const partialSelected = await page.evaluate(() => {
+    const preview = document.querySelector('.legal-document-preview');
+    if (!preview) return false;
+    const kids = [...preview.children];
+    const h2 = kids.find((el) => el.tagName === 'H2' && (el.textContent ?? '').includes('诉讼请求'));
+    if (!h2) return false;
+    const ol = kids[kids.indexOf(h2) + 1];
+    if (!ol || ol.tagName !== 'OL') return false;
+    const range = document.createRange();
+    range.setStartBefore(h2);
+    range.setEndAfter(ol);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return true;
+  });
+  check('S4p-selection-set', '部分选区设置成功（诉讼请求节 h2+ol）', partialSelected);
+
+  writeClipboardText('b6-richcopy-partial');
   await page.evaluate(() => {
     const btn = document.querySelector('[data-g6-rich-copy]');
     if (!btn) throw new Error('[data-g6-rich-copy] 按钮未找到');
@@ -375,6 +475,70 @@ try {
     }
   }
   check('S5b-success-notice', '按钮成功反馈出（已复制为富文本提示条）', noticeSeen);
+
+  let cfhtmlPartial = '';
+  {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      await sleep(500);
+      const clip = readClipboardAsHtml(tmpRoot);
+      if (clip.ok && clip.text && clip.text.includes('StartFragment')) { cfhtmlPartial = clip.text; break; }
+    }
+  }
+  const fragmentPartial = cfhtmlPartial.slice(cfhtmlPartial.indexOf('<html'));
+  check('S4p-structure', '部分选区：该段结构保真（<h2>+<ol>）',
+    fragmentPartial.includes('<h2') && fragmentPartial.includes('<ol'),
+    `h2=${fragmentPartial.includes('<h2')} ol=${fragmentPartial.includes('<ol')} len=${cfhtmlPartial.length}`);
+  const pExclusion = {
+    noH1: !fragmentPartial.includes('<h1'),
+    noTable: !fragmentPartial.includes('<table'),
+    noTitle: !fragmentPartial.includes('民事起诉状'),
+    noFacts: !fragmentPartial.includes('被告于 2025 年 3 月'),
+    noContract: !fragmentPartial.includes('购销合同')
+  };
+  check('S4p-exclusion', '部分选区：剪贴板只含该段（无 <h1>/<table>/其余段具名内容）',
+    pExclusion.noH1 && pExclusion.noTable && pExclusion.noTitle && pExclusion.noFacts && pExclusion.noContract,
+    JSON.stringify(pExclusion));
+  check('S4p-content', '部分选区：该段具名内容在位（诉讼请求/125,000）',
+    fragmentPartial.includes('诉讼请求') && fragmentPartial.includes('125,000'),
+    `claim=${fragmentPartial.includes('诉讼请求')} amount=${fragmentPartial.includes('125,000')}`);
+  const pNoInline = {
+    style: !fragmentPartial.includes('style='),
+    fontFamily: !fragmentPartial.toLowerCase().includes('font-family'),
+    fontSize: !fragmentPartial.toLowerCase().includes('font-size'),
+    class: !fragmentPartial.includes('class=')
+  };
+  check('S4p-no-inline-styles', '部分选区：片段零内联样式/字体/class',
+    pNoInline.style && pNoInline.fontFamily && pNoInline.fontSize && pNoInline.class,
+    JSON.stringify(pNoInline));
+  let pPlainOk = false;
+  let pPlainDetail = '';
+  {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && !pPlainOk) {
+      await sleep(400);
+      const clip = readClipboardAsPlain(tmpRoot);
+      pPlainOk = clip.ok && clip.text.includes('诉讼请求') && !clip.text.includes('民事起诉状');
+      pPlainDetail = clip.ok ? `len=${clip.text.length}` : clip.error;
+    }
+  }
+  check('S4p-plain', '部分选区：text/plain 兜底只含该段（含诉讼请求，不含整篇案名）', pPlainOk, pPlainDetail);
+
+  // S4-W 整篇回归（批9-01 后整篇=全选预览）：原 S4 断言语义保留
+  writeClipboardText('b6-richcopy-whole');
+  const wholeSelected = await page.evaluate(() => {
+    const preview = document.querySelector('.legal-document-preview');
+    const btn = document.querySelector('[data-g6-rich-copy]');
+    if (!preview || !btn) return false;
+    const range = document.createRange();
+    range.selectNodeContents(preview);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    btn.click();
+    return true;
+  });
+  check('S4w-selection-set', '整篇选区设置+点击成功（全选预览）', wholeSelected);
 
   let cfhtml = '';
   {
@@ -481,10 +645,17 @@ try {
     `via=${ctrlCVia} selected=${Boolean(selectedText)} got=${ctrlCPlain.slice(0, 40)}…`);
 
   // S7 WPS/Word 真粘贴预验（票面 DoD：合成样张贴 WPS/Word 结构保真；
-  // 真 Word+律所模板试贴仍留业主实测）。重新触发复制，随后 COM 粘贴检查。
+  // 真 Word+律所模板试贴仍留业主实测）。重新全选预览+触发复制（批9-01 选区感知后
+  // 无选区点击不再复制整篇），随后 COM 粘贴检查。
   const richCopyAgain = await page.evaluate(() => {
+    const preview = document.querySelector('.legal-document-preview');
     const btn = document.querySelector('[data-g6-rich-copy]');
-    if (!btn) return false;
+    if (!preview || !btn) return false;
+    const range = document.createRange();
+    range.selectNodeContents(preview);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
     btn.click();
     return true;
   }).catch(() => false);
@@ -531,6 +702,60 @@ try {
       wpsOk === true, JSON.stringify(parsed?.wps ?? { error: parsed?.wpsError || q.stderr?.slice(0, 120) || 'no result' }));
     check('S7-word-paste', 'Word(COM) 真粘贴结构保真（表格/标题1样式/粗体/具名文本）',
       wordOk === true, JSON.stringify(parsed?.word ?? { error: parsed?.wordError || 'no result' }));
+
+    // S7p 选段真粘贴（批9-01 DoD）：重新设置诉讼请求节选区 → 复制 → COM 粘贴
+    // 断言只含该段（tables==0、含诉讼请求/125,000、不含整篇案名与购销合同）。
+    const partialAgain = await page.evaluate(() => {
+      const preview = document.querySelector('.legal-document-preview');
+      const btn = document.querySelector('[data-g6-rich-copy]');
+      if (!preview || !btn) return false;
+      const kids = [...preview.children];
+      const h2 = kids.find((el) => el.tagName === 'H2' && (el.textContent ?? '').includes('诉讼请求'));
+      if (!h2) return false;
+      const ol = kids[kids.indexOf(h2) + 1];
+      if (!ol || ol.tagName !== 'OL') return false;
+      const range = document.createRange();
+      range.setStartBefore(h2);
+      range.setEndAfter(ol);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      btn.click();
+      return true;
+    }).catch(() => false);
+    let cfhtmlPartial2 = '';
+    {
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        await sleep(500);
+        const clip = readClipboardAsHtml(tmpRoot);
+        if (clip.ok && clip.text && clip.text.includes('StartFragment')) { cfhtmlPartial2 = clip.text; break; }
+      }
+    }
+    if (!partialAgain || !cfhtmlPartial2.includes('StartFragment')) {
+      check('S7p-wps-paste', 'WPS(COM) 选段真粘贴只含该段', false, 'rich clipboard not ready');
+      check('S7p-word-paste', 'Word(COM) 选段真粘贴只含该段', false, 'rich clipboard not ready');
+    } else {
+      const psScriptP = join(tmpRoot, 'wps-partial-paste-check.ps1');
+      const psResultP = join(tmpRoot, 'wps-partial-paste-result.json');
+      writeFileSync(psScriptP, buildPartialPasteCheckPs(psResultP), 'utf8');
+      const beforeP = snapPids();
+      const qP = spawnSync('powershell', ['-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', psScriptP], { encoding: 'utf8', timeout: 180_000 });
+      const afterP = snapPids();
+      for (const pid of afterP) if (!beforeP.has(pid)) {
+        spawnSync('powershell', ['-NoProfile', '-Command', `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`],
+          { stdio: 'ignore', timeout: 30_000 });
+      }
+      let parsedP = null;
+      try { parsedP = JSON.parse(readFileSync(psResultP, 'utf8').replace(/^\uFEFF/, '')); } catch { /* timeout/crash */ }
+      const wpsOkP = parsedP?.wps && parsedP.wps.textOk === true && parsedP.wps.bold !== 0;
+      const wordOkP = parsedP?.word && parsedP.word.textOk === true && parsedP.word.bold !== 0;
+      check('S7p-wps-paste', 'WPS(COM) 选段真粘贴只含该段（零表格/含诉讼请求/125,000/不含整篇）',
+        wpsOkP === true, JSON.stringify(parsedP?.wps ?? { error: qP.stderr?.slice(0, 120) || 'no result' }));
+      check('S7p-word-paste', 'Word(COM) 选段真粘贴只含该段（零表格/含诉讼请求/125,000/不含整篇）',
+        wordOkP === true, JSON.stringify(parsedP?.word ?? { error: 'no result' }));
+    }
   }
 } catch (error) {
   check('B6-EXCEPTION', '探针异常', false, error instanceof Error ? error.message : String(error));

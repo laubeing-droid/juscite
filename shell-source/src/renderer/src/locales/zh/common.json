@@ -1421,6 +1421,8 @@
   "writeCopyRichTextSuccess": "已复制为富文本，粘贴到 Word/WPS 后自动套用目标文档模板样式。",
   "writeCopyRichTextFailed": "复制富文本失败：{{message}}",
   "writeCopyRichTextUnavailable": "当前环境暂时无法复制富文本。",
+  "writeCopyRichTextSelectFirst": "请先选中要复制的内容（在文书预览中划选），再点击「复制为富文本」。",
+  "writeCopyRichTextSelectionMismatch": "选区内容转换失败，请调整选区后重试。",
   "writeExportHtml": "导出 HTML",
   "writeExportPdf": "导出 PDF",
   "writeExportDoc": "导出 DOC",

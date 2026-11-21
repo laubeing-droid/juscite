@@ -452,7 +452,7 @@
     {
       "file": "probe-b6-g6-rich-copy.mjs",
       "name": "probe-b6-g6-rich-copy.mjs",
-      "title": "批6-01（issue #15）G6「复制为富文本」交付探针。",
+      "title": "批6-01（issue #15）G6「复制为富文本」交付探针；批9-01（issue #91）质检返工扩断言：选区感知复制。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
