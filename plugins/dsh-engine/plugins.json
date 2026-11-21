@@ -3,6 +3,7 @@
   "plugins": [
     { "source": "workspace" },
     { "source": "skills" },
-    { "source": "docs" }
+    { "source": "docs" },
+    { "source": "flow" }
   ]
 }
