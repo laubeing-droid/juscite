@@ -1,8 +1,11 @@
-# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包）
+# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
-> **零拆解移植**：三包以整包形态驻留，runtime `src/` 零改动；唯一整合通道 =
+> **零拆解移植**：包以整包形态驻留，runtime `src/` 零改动；唯一整合通道 =
 > DSH 宿主（`runtime/src/host/dsh/`，#21/#33 前序成果）按 `plugins.json` 装配。
+> 批7-04 #22 flow 包为例外来源（zcode 冻结仓，见「flow 包（批7-04）」节）——
+> engine fork 实证无对应包，仍守同一整合通道（既有 plugins.json 机制+defineTool
+> 形态，零新造注册面/装载器/审批路径/插件格式）。
 
 ## 来源与等值
 
@@ -26,6 +29,44 @@
   `packaging/THIRD-PARTY-NOTICES.md` 手工披露节；docs 包无 vendor 依赖
   （仅 node: 内建 + 宿主提供的 @deepseek-ai/dsh-tools），无新增披露面
 
+## flow 包（批7-04，主仓 issue #22；来源=zcode 冻结仓非 engine fork）
+
+- **来源更正记账**：票文/派单称「engine juscite-flow 包」——engine fork
+  `rc5`/`origin/main` 两分支 `git grep -i "severityRank|T40|quote-back|quote_back"`
+  实证零命中（唯一命中=ui-conversation HeroShell.module.css 大小写误报），
+  juscite-flow 包实在 **zcode 冻结仓** `packages/juscite-flow/`
+  （salvage-zcode.md 漏项 #7/#28 同证，业主圈定出处即该文档）。
+  zcode 冻结资产 = 工作区 AGENTS.md DSH 铁律 2 明列「**非插件形态资产**」→
+  走移植路线装进本池；quote-back.mjs 非插件形态（纯 validator 零 defineTool），
+  宿主半 `flow/index.js` 为本仓新写（形态样板=池内既有三包）。
+- 来源提交：juscite-zcode `main` @ `f532448ca6ea241093094673fee4aeb503b86332`
+  （2026-11-11 freeze Juscite archive and DSH handoff，冻结归档谱系）
+- 拷贝口径：能力核心 `flow/quote-back.mjs` **逐字节拷贝**（SHA-256 见下表，
+  与 zcode 源件逐位全同 2026-11-21 实测）；文件头自带机制出处声明=
+  claude-for-legar tabular-review 机制吸收（Apache-2.0，仓锚 4a6c651889c9），
+  **表达隔离**——三规则转写与全部文案自写，零逐字化用官方句段 → 无 Apache
+  代码复制，无第三方披露面新增（THIRD-PARTY-NOTICES 零改动）；宿主半
+  index.js/package.json/cordis.patch.yml/README 为本仓新写（@juscite/dsh-flow）。
+- 工具面（2，全部带 execute 过挂载期硬校验）：`quote_back_verify`（批量逐字
+  回验，s04 对抗七场景全过）/ `quote_back_severity_rank`（T42 全序档位查询，
+  未知档具名拒）。无 HTTP 面（inject 仅 tools）、无 client 半端、无 vendor。
+- 同包冗余面不挂载即治理：cross-verification / fact-verification / dry-run /
+  dsl / engine / line-manifest / capabilities / agent-runtime / index
+  **不进池**（fact-verification 主仓已有等价语义=salvage #9 对照不捞；
+  cross-verification=salvage #8 部分捞待立项）。
+- 同票第二件：`runtime/scripts/document_anchor.py`（366 行，salvage-zcode.md
+  漏项 #28）= zcode `implementation/python/document_anchor.py` **逐字节拷贝**
+  （SHA-256 同下表）——python 件非 DSH 形态，按更正评论维持**工具/资产形态
+  移植**，落点=runtime/scripts（docx_deep_check.py 批5-02 同款先例）；
+  F50 引用原文重锚定+F51 引用前逐字核验（零/多命中不强改、NOT_FOUND 落
+  人工入口 append-only）；stdlib-only 零模型零网络；**不在插件池、不经宿主
+  挂载**——消费接线（law-library 研究记录/文书链路 anchor.* 调用位）属后续票。
+- 落点列（票面）：#10 Part B 效力闸（M08）+研究记录链路——锚定在前（
+  document_anchor F50/F51）、回验在后（quote-back T40-T42），同链路两件；
+  M08 效力闸本体=runtime/src/modules/law-library.ts 批5-01 效力 face（不动），
+  本票联动零回归=probe-b5a-legal-integration.mjs 复跑全绿。
+
+
 ## skills 包 compat 补丁（挂载必需，具名存证）
 
 - 现象：上游 DSH 对无 `execute` 的 defineTool **惰性校验**（skills 七工具在
@@ -44,13 +85,14 @@
   其余 13 文件仍与 fork 逐字节等值。上游基线升级（#33 跟踪制度触发 delta 票）时
   本补丁随链重放。
 
-## 池内三包与能力对应（issue #19 四件 + issue #20 文书生成管线）
+## 池内四包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验）
 
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
 | `workspace/`（@juscite/dsh-workspace） | extract.mjs+vendor/unpdf（解析）、docx-redact.mjs（结构脱敏）、case_autofill（回填） | case_files_list / case_file_read / case_file_extract / workspace_search / case_research_get / case_research_save / case_workspace_init / case_file_redact / case_autofill（9） |
 | `skills/`（@juscite/dsh-skills） | zip.mjs 零依赖 ZIP 读取器+导入门禁 | skill_catalog / skill_get / skill_install / skill_uninstall / skill_restore / skill_import_zip / skill_save_custom（7） |
 | `docs/`（@juscite/dsh-docs，批7-02 #20） | 模板 CRUD + `{{var}}` 单遍渲染+missing 缺失变量跟踪 + 文书库（版本链/回收站）+ buildDocx 手写 ZIP/OOXML 三部件导出（Word/WPS 可开） | template_list / template_render / doc_export / document_list / document_get / document_create / document_update / document_delete / document_save_render / document_attachment / document_versions / document_restore_version / document_trash_list / document_restore_trash / document_purge（15） |
+| `flow/`（@juscite/dsh-flow，批7-04 #22） | 逐字引文回验三规则 T40-T42（归一空白子串匹配+全半角标点互认；无引文=fabricated 旗标零静默；severityRank 全序） | quote_back_verify / quote_back_severity_rank（2） |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面
@@ -84,7 +126,16 @@ aa71a623e1e96fbc49c714d0f26c10a358f3c4c59063a34d202b2c91e03c74cb  workspace/READ
 c125f71f15c41446a40ef267be839ea903a764777cb6f3d34c86504b56a104ff  docs/package.json
 d96dafbf6b9aeb5a4202fa86cf87bf5d24d636b1d2352205c2bc34a7e9ec39d9  docs/cordis.patch.yml
 15bc05ae793918c6fc6be54f10ccb8748cc6184013b236c45117191500c95f19  docs/README.md
+d14918080c089d4c9fb20e61b58cad9ec842b84cbccfd5b20a513cdd78305088  flow/quote-back.mjs  ← 批7-04（zcode f532448 原样逐字节，见 flow 包节）
+3306ed561802c87037ebbd81b6601a3e04c1f3653f2c7e8e0ff67a2654849652  runtime/scripts/document_anchor.py  ← 批7-04（zcode f532448 原样逐字节，池外资产）
 ```
+
+注：flow 宿主半四件（index.js/package.json/cordis.patch.yml/README.md）为本仓
+新写，不属「来源等值对表」面，SHA 随 git 提交自证；上表新增两行为 zcode 原样
+件的对表锚。行尾口径：zcode 两源件为 CRLF（99/366 行对），上表 SHA=源件字节
+（CRLF）实测值；本仓 core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
+（blob=2e20ed12…/8e0eda84…，恰为源件去 CRLF 后哈希 2026-11-21 实证，内容零
+差异），checkout 回 CRLF 工作树时与源件逐字节同；与池内既有各件同一处理。
 
 ## 挂载方式（既有机制，零新机制）
 
@@ -93,10 +144,13 @@ d96dafbf6b9aeb5a4202fa86cf87bf5d24d636b1d2352205c2bc34a7e9ec39d9  docs/cordis.pa
   `<dataDir>/dsh-plugins/plugins.json`；清单缺失 = 面休眠（缺省不挂，产品默认
   面不变）。产品默认装配（打包轮随包 manifests / boot 缺省指向）= 打包轮另账。
 - 验收探针：`probes/probe-b7-01-engine-mount.mjs`（批7-01 四能力；M 段池态断言
-  批7-02 联动重定目标 2→3 包/16→24 工具/17→34 路由）+
+  批7-02 联动重定目标 2→3 包/16→31 工具/17→35 路由，批7-04 联动 3→4 包/
+  31→33 工具/审计 31→33，路由 35 不变=flow 零 HTTP 面）+
   `probes/probe-b7-02-docs-mount.mjs`（批7-02 docs 包逐能力验收：模板渲染→
   buildDocx 真 docx（结构三部件+Word/WPS COM 真开）+missing 缺字段如实报+
   文书库版本链/回收站+模板 CRUD；真宿主 `mountFromManifest` 全链，hermes
-  node22 进程内零端口）。
+  node22 进程内零端口；M 段池态断言批7-04 联动 3→4 包/31→33 工具/审计 31→33）+
+  `probes/probe-b7-04-quote-anchor.mjs`（批7-04 flow 包逐能力验收 + s04 对抗
+  七场景 + document_anchor.py F50/F51 十七场景 + 4 模块退役；39 checks）。
 - node 版本口径：hermes node22 = v22.23.5（`node:sqlite` ≥22.5 在位，workspace
   包 DatabaseSync 可载）；DSH/engine 侧独立执行动作按纪律走系统 node26。

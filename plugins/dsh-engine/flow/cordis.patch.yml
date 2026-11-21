@@ -1,0 +1,12 @@
+# Juscite flow bundle layer.
+#
+# Host half of the quote-back plugin (批7-04, issue #22): verbatim quote-back
+# verification (tabular-review rules T40-T42) as the quote_back_verify /
+# quote_back_severity_rank model tools. Pure functions — zero IO, zero model,
+# no HTTP face, no client half. The rest of the zcode juscite-flow package
+# (cross-verification / fact-verification / dry-run / dsl / engine /
+# line-manifest / capabilities / agent-runtime / index) is deliberately NOT
+# mounted — 冗余面不挂载即治理 (PROVENANCE.md 具名清单).
+- insert:
+    - id: juscite-flow
+      name: '@juscite/dsh-flow'
