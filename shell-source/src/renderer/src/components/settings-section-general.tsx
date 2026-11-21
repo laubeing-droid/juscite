@@ -223,7 +223,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                     <div className="w-full min-w-[200px] md:max-w-xl">
                       <div className="flex items-center gap-2">
                         <input
-                          className="w-full rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                          className="w-full rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           value={form.workspaceRoot}
                           onChange={(e) => update({ workspaceRoot: e.target.value })}
                           placeholder={t('workspaceRootPlaceholder')}
@@ -385,7 +385,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                   control={
                     <div className="flex w-full min-w-0 flex-col items-start gap-2">
                       {logPath ? (
-                        <code className="block w-full max-w-full break-all rounded-xl bg-ds-main/70 px-3 py-2 font-mono text-[12px] text-ds-muted shadow-sm">
+                        <code className="block w-full max-w-full break-all rounded-xl bg-[color-mix(in_srgb,var(--ds-bg-main)_70%,transparent)] px-3 py-2 font-mono text-[12px] text-ds-muted shadow-sm">
                           {logPath}
                         </code>
                       ) : (

@@ -643,7 +643,7 @@ function ThreadRow({
     >
       {forked ? (
         <GitFork
-          className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent' : 'text-ds-faint/90'}`}
+          className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent' : 'text-[color-mix(in_srgb,var(--ds-text-faint)_90%,transparent)]'}`}
           strokeWidth={1.8}
         />
       ) : null}
@@ -656,7 +656,7 @@ function ThreadRow({
           {thread.title}
         </span>
         {forked ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/15 bg-accent/8 px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-accent">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_8%,transparent)] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-accent">
             <GitFork className="h-2.5 w-2.5" strokeWidth={1.8} />
             {t('sidebarThreadForkBadge')}
           </span>
@@ -735,7 +735,7 @@ export function ThreadRenameDialog({
           value={state.value}
           onChange={(event) => onValueChange(event.target.value)}
           onFocus={(event) => event.currentTarget.select()}
-          className="mt-4 w-full rounded-xl border border-ds-border bg-ds-main/65 px-3 py-2 text-[14px] text-ds-ink outline-none transition focus:border-accent/40 focus:ring-1 focus:ring-accent/25 disabled:cursor-wait disabled:opacity-70"
+          className="mt-4 w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_65%,transparent)] px-3 py-2 text-[14px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)] disabled:cursor-wait disabled:opacity-70"
         />
         <div className="mt-5 flex justify-end gap-2">
           <button
@@ -788,7 +788,7 @@ function ThreadContextMenu({
     <div
       role="menu"
       aria-label={state.thread.title}
-      className="ds-thread-context-menu ds-no-drag fixed z-50 min-w-[168px] rounded-lg border border-ds-border bg-ds-card/98 p-1 text-[13px] text-ds-ink shadow-[0_16px_42px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:bg-ds-card"
+      className="ds-thread-context-menu ds-no-drag fixed z-50 min-w-[168px] rounded-lg border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_98%,transparent)] p-1 text-[13px] text-ds-ink shadow-[0_16px_42px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:bg-ds-card"
       style={{ left: state.x, top: state.y }}
       onPointerDown={(event) => event.stopPropagation()}
     >

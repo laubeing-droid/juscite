@@ -107,7 +107,7 @@ export function WriteSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                     <div className="w-full min-w-[200px] md:max-w-xl">
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                         <input
-                          className="w-full rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                          className="w-full rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           value={form.write.defaultWorkspaceRoot}
                           onChange={(e) =>
                             update({
@@ -197,7 +197,7 @@ export function WriteSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                   control={
                     <div className="w-full min-w-0 md:max-w-md">
                       <input
-                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                         value={form.write.inlineCompletion.baseUrl}
                         placeholder={DEFAULT_WRITE_INLINE_COMPLETION_BASE_URL}
                         onChange={(e) => update({ write: { inlineCompletion: { baseUrl: e.target.value } } })}
@@ -217,7 +217,7 @@ export function WriteSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                     <div className="w-full min-w-0 md:max-w-md">
                       <input
                         list="write-inline-completion-model-options"
-                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                         value={writeInlineModelInherited ? '' : form.write.inlineCompletion.model}
                         placeholder={t('writeInlineCompletionModelPlaceholder')}
                         onChange={(e) => {
@@ -298,7 +298,7 @@ export function WriteSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                       min={16}
                       max={512}
                       step={8}
-                      className="w-32 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                      className="w-32 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                       value={form.write.inlineCompletion.maxTokens}
                       placeholder={String(DEFAULT_WRITE_INLINE_COMPLETION_MAX_TOKENS)}
                       onChange={(e) => update({
@@ -328,7 +328,7 @@ export function WriteSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                       min={64}
                       max={1024}
                       step={16}
-                      className="w-32 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                      className="w-32 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                       value={form.write.inlineCompletion.longMaxTokens}
                       placeholder={String(DEFAULT_WRITE_INLINE_LONG_COMPLETION_MAX_TOKENS)}
                       onChange={(e) => update({

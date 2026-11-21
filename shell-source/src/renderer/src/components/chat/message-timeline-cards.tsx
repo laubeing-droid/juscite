@@ -35,7 +35,7 @@ export function ReviewPlanCard({
       title={relativePath}
       className="flex min-h-[64px] w-full items-center gap-3 rounded-[18px] border border-ds-border-muted bg-white/[0.78] px-4 py-3 shadow-[0_12px_34px_rgba(15,23,42,0.07)] backdrop-blur-xl dark:border-white/[0.09] dark:bg-white/[0.045]"
     >
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-accent/20 bg-accent/10 text-accent">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--ds-accent)_20%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent">
         <ListTodo className="h-5 w-5" strokeWidth={1.9} />
       </div>
       <div className="min-w-0 flex-1">
@@ -90,18 +90,18 @@ export function ReviewSummaryCard({ review }: { review: ReviewBlock }): ReactEle
         : t('reviewCardFindings', { count: findings.length })
 
   return (
-    <section className="overflow-hidden rounded-[20px] border border-ds-border bg-ds-card/80 shadow-[0_16px_40px_rgba(86,103,136,0.08)] backdrop-blur-xl">
+    <section className="overflow-hidden rounded-[20px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_80%,transparent)] shadow-[0_16px_40px_rgba(86,103,136,0.08)] backdrop-blur-xl">
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-3 px-5 py-4 text-left transition hover:bg-ds-hover/40"
+        className="flex w-full items-center gap-3 px-5 py-4 text-left transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_40%,transparent)]"
       >
         <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] ${
           failed || incorrect
             ? 'bg-red-500/10 text-red-600 dark:text-red-300'
             : running
-              ? 'bg-accent/10 text-accent'
+              ? 'bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent'
               : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
         }`}>
           {icon}
@@ -122,7 +122,7 @@ export function ReviewSummaryCard({ review }: { review: ReviewBlock }): ReactEle
       </button>
 
       {expanded ? (
-        <div className="border-t border-ds-border-muted/70 px-5 py-4">
+        <div className="border-t border-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)] px-5 py-4">
           {review.output?.overallExplanation?.trim() ? (
             <p className="whitespace-pre-wrap text-[14px] leading-6 text-ds-muted">
               {review.output.overallExplanation}
@@ -214,7 +214,7 @@ export function TurnChangeSummary({
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-ds-hover/40"
+        className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_40%,transparent)]"
       >
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] bg-ds-card-muted text-ds-muted">
           <FileEdit className="h-5 w-5" strokeWidth={1.85} />
@@ -241,7 +241,7 @@ export function TurnChangeSummary({
       {expanded ? (
         <div
           ref={deferredBodyRef}
-          className="border-t border-ds-border-muted/70"
+          className="border-t border-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)]"
           style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 280px' }}
         >
           {shouldRenderBody
@@ -251,13 +251,13 @@ export function TurnChangeSummary({
             const primary = change.filePath ?? t('toolActionFile')
 
             return (
-              <div key={change.id} className="border-b border-ds-border-muted/60 last:border-b-0">
+              <div key={change.id} className="border-b border-[color-mix(in_srgb,var(--ds-border-muted)_60%,transparent)] last:border-b-0">
                 <button
                   type="button"
                   onClick={() => setActiveId(open ? null : change.id)}
                   aria-expanded={open}
                   className={`flex w-full items-start gap-3 px-5 py-3 text-left transition ${
-                    open ? 'bg-ds-hover/45' : 'hover:bg-ds-hover/35'
+                    open ? 'bg-[color-mix(in_srgb,var(--ds-surface-hover)_45%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_35%,transparent)]'
                   }`}
                 >
                   <span className="min-w-0 flex-1">
@@ -284,7 +284,7 @@ export function TurnChangeSummary({
                       patch={change.detail}
                       filePath={change.filePath}
                       maxHeight={440}
-                      className="border border-ds-border-muted/70"
+                      className="border border-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)]"
                     />
                   </div>
                 ) : null}
@@ -379,7 +379,7 @@ export function ModelMetaTag({
       title={t('turnModelBadgeTitle', { model: label })}
     >
       <ModelBrandIcon brand={brand} className={`ds-model-brand-dot ds-model-brand-${brand}`} />
-      <span className="truncate font-mono text-[12px] tracking-tight text-ds-faint/85">
+      <span className="truncate font-mono text-[12px] tracking-tight text-[color-mix(in_srgb,var(--ds-text-faint)_85%,transparent)]">
         {label}
       </span>
     </div>
@@ -467,7 +467,7 @@ function WritePromptQuoteCard({ quote }: { quote: WritePromptDisplayQuote }): Re
       : null
 
   return (
-    <figure className="rounded-xl border border-accent/15 bg-accent/[0.055] px-3 py-2.5 text-left shadow-sm">
+    <figure className="rounded-xl border border-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] bg-accent/[0.055] px-3 py-2.5 text-left shadow-sm">
       <figcaption className="flex min-w-0 items-center gap-2 text-[12px] leading-5">
         <MessageSquareQuote className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={1.9} />
         <span className="min-w-0 flex-1 truncate font-medium text-ds-ink">
@@ -479,7 +479,7 @@ function WritePromptQuoteCard({ quote }: { quote: WritePromptDisplayQuote }): Re
           </span>
         ) : null}
       </figcaption>
-      <blockquote className="mt-2 max-h-36 overflow-auto border-l-2 border-accent/35 pl-3 text-[12.5px] font-normal leading-6 text-ds-muted">
+      <blockquote className="mt-2 max-h-36 overflow-auto border-l-2 border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] pl-3 text-[12.5px] font-normal leading-6 text-ds-muted">
         <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
           {quote.text}
         </div>

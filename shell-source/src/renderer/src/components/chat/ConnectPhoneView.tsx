@@ -227,7 +227,7 @@ function RegionalProviderSetup({
       <button
         type="button"
         onClick={() => void window.dsGui?.openExternal?.(setup.url)}
-        className="mt-3 inline-flex min-h-[32px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-ds-border bg-ds-main/55 px-3 text-[12px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
+        className="mt-3 inline-flex min-h-[32px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] px-3 text-[12px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
       >
         <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.8} />
         {t('connectPhoneOpenPlatform')}
@@ -1131,7 +1131,7 @@ export function ConnectPhoneSidebarPanel({
           ariaLabel={t('connectPhoneTitle')}
           className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-ds-border bg-ds-card p-1"
           buttonClassName="inline-flex min-h-[28px] items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-semibold"
-          indicatorClassName="rounded-lg bg-accent/12"
+          indicatorClassName="rounded-lg bg-[color-mix(in_srgb,var(--ds-accent)_12%,transparent)]"
           activeClassName="text-accent"
           inactiveClassName="text-ds-faint hover:text-ds-ink"
         />
@@ -1158,7 +1158,7 @@ export function ConnectPhoneSidebarPanel({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="inline-flex min-h-[30px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-ds-border bg-ds-main/55 px-2.5 py-1.5 text-[12.5px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
+              className="inline-flex min-h-[30px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] px-2.5 py-1.5 text-[12.5px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
             >
               <Settings className="h-3.5 w-3.5" strokeWidth={1.8} />
               {t('clawSettings')}

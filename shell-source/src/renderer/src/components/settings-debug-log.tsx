@@ -19,7 +19,7 @@ function WriteInlineEditDebugText({
       <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ds-faint">
         {label}
       </div>
-      <pre className="max-h-72 min-h-[88px] overflow-auto whitespace-pre-wrap rounded-xl border border-ds-border-muted bg-ds-main/72 p-3 font-mono text-[11.5px] leading-5 text-ds-ink">
+      <pre className="max-h-72 min-h-[88px] overflow-auto whitespace-pre-wrap rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_72%,transparent)] p-3 font-mono text-[11.5px] leading-5 text-ds-ink">
         {value || '—'}
       </pre>
     </div>
@@ -130,7 +130,7 @@ function WriteDebugLogListButton({
     <button
       type="button"
       onClick={onClick}
-      className={`block w-full px-3 py-2.5 text-left transition ${active ? 'bg-ds-hover text-ds-ink' : 'hover:bg-ds-hover/70'}`}
+      className={`block w-full px-3 py-2.5 text-left transition ${active ? 'bg-ds-hover text-ds-ink' : 'hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)]'}`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${ok ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/12 text-red-700 dark:text-red-300'}`}>
@@ -186,15 +186,15 @@ function WriteDebugMeta({
 }): ReactElement {
   return (
     <div className="grid gap-2 text-[11.5px] text-ds-muted sm:grid-cols-2">
-      <div className="rounded-xl border border-ds-border-muted bg-ds-main/45 px-3 py-2">
+      <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2">
         <span className="font-semibold text-ds-ink">{t('writeInlineEditDebugModel')}</span>
         <span className="ml-2 font-mono">{model}</span>
       </div>
-      <div className="rounded-xl border border-ds-border-muted bg-ds-main/45 px-3 py-2">
+      <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2">
         <span className="font-semibold text-ds-ink">{t('writeInlineEditDebugContext')}</span>
         <span className="ml-2">{context}</span>
       </div>
-      <div className="rounded-xl border border-ds-border-muted bg-ds-main/45 px-3 py-2 sm:col-span-2">
+      <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 sm:col-span-2">
         <span className="font-semibold text-ds-ink">{t('writeInlineEditDebugFile')}</span>
         <span className="ml-2 break-all font-mono">{filePath || '—'}</span>
       </div>

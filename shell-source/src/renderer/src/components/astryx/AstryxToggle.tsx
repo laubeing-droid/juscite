@@ -33,7 +33,7 @@ export function AstryxToggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/35 focus-visible:ring-offset-2 focus-visible:ring-offset-ds-main',
+          'relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] focus-visible:ring-offset-2 focus-visible:ring-offset-ds-main',
           checked
             ? 'border-accent bg-accent shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]'
             : 'border-ds-border-strong bg-ds-subtle',

@@ -24,7 +24,7 @@ export function AstryxTextarea({
       ) : null}
       <textarea
         className={cn(
-          'min-h-[108px] w-full resize-y rounded-xl border bg-ds-main/55 px-3 py-2.5 text-[14px] leading-6 text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-accent/45 focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60',
+          'min-h-[108px] w-full resize-y rounded-xl border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] px-3 py-2.5 text-[14px] leading-6 text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-[color-mix(in_srgb,var(--ds-accent)_45%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] disabled:cursor-not-allowed disabled:opacity-60',
           error ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-200' : 'border-ds-border'
         )}
         {...props}

@@ -85,7 +85,7 @@ function AttachmentPreview({ content }: { content: CoreAttachmentContentResponse
   }
   if (kind === 'image') {
     return (
-      <div className="flex min-h-full items-center justify-center bg-ds-subtle/70 p-5">
+      <div className="flex min-h-full items-center justify-center bg-[color-mix(in_srgb,var(--ds-surface-subtle)_70%,transparent)] p-5">
         <img src={dataUrl} alt={attachment.name} className="max-h-full max-w-full rounded-lg object-contain shadow-sm" />
       </div>
     )
@@ -103,7 +103,7 @@ function AttachmentPreview({ content }: { content: CoreAttachmentContentResponse
     const language = languageFromFilePath(attachment.name)
     return (
       <div className="flex min-h-full flex-col">
-        <div className="flex items-center justify-between gap-3 border-b border-ds-border-muted bg-ds-card/60 px-4 py-2">
+        <div className="flex items-center justify-between gap-3 border-b border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_60%,transparent)] px-4 py-2">
           <span className="truncate font-mono text-[11px] text-ds-faint">{attachment.name}</span>
           <span className="shrink-0 rounded bg-ds-subtle px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-ds-muted">
             {language || 'text'}
@@ -191,7 +191,7 @@ export function ConversationFilesFloating({
   }
 
   return (
-    <div className="ds-no-drag fixed right-4 top-16 z-50 flex max-h-[min(72vh,680px)] w-[min(360px,calc(100vw-32px))] flex-col overflow-hidden rounded-[16px] border border-ds-border-muted bg-ds-card/98 text-ds-ink shadow-[0_22px_64px_rgba(15,23,42,0.22)] backdrop-blur-xl dark:bg-ds-card/98 dark:shadow-[0_24px_72px_rgba(0,0,0,0.46)]">
+    <div className="ds-no-drag fixed right-4 top-16 z-50 flex max-h-[min(72vh,680px)] w-[min(360px,calc(100vw-32px))] flex-col overflow-hidden rounded-[16px] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_98%,transparent)] text-ds-ink shadow-[0_22px_64px_rgba(15,23,42,0.22)] backdrop-blur-xl dark:bg-[color-mix(in_srgb,var(--ds-surface-card)_98%,transparent)] dark:shadow-[0_24px_72px_rgba(0,0,0,0.46)]">
       <div className="flex h-[48px] shrink-0 items-center gap-2 border-b border-ds-border-muted px-4">
         <Files className="h-[18px] w-[18px] text-ds-muted" strokeWidth={1.75} />
         <div className="min-w-0 flex-1 text-[14px] font-semibold text-ds-ink">对话文件</div>

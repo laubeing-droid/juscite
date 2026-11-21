@@ -34,7 +34,7 @@ export function AstryxSelect({
       <div className="relative">
         <select
           className={cn(
-            'h-10 w-full appearance-none rounded-xl border bg-ds-main/55 px-3 pr-9 text-[14px] text-ds-ink outline-none transition focus:border-accent/45 focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60',
+            'h-10 w-full appearance-none rounded-xl border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] px-3 pr-9 text-[14px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_45%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] disabled:cursor-not-allowed disabled:opacity-60',
             error ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-200' : 'border-ds-border'
           )}
           {...props}

@@ -44,7 +44,7 @@ export function LearningIterationSidebar(): ReactElement {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t('learningIterationSearch')}
-          className="h-8 w-full rounded-[8px] border border-ds-border bg-ds-card pl-8 pr-2 text-[12px] text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-accent/50"
+          className="h-8 w-full rounded-[8px] border border-ds-border bg-ds-card pl-8 pr-2 text-[12px] text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-[color-mix(in_srgb,var(--ds-accent)_50%,transparent)]"
         />
       </div>
 

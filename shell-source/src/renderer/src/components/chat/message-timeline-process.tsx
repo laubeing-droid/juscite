@@ -229,7 +229,7 @@ export function ProcessSectionRow({
       {expanded ? (
         <div
           ref={deferredDetailRef}
-          className="mt-1 border-l-2 border-ds-border-muted/35 pl-3"
+          className="mt-1 border-l-2 border-[color-mix(in_srgb,var(--ds-border-muted)_35%,transparent)] pl-3"
           style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 220px' }}
         >
           {shouldRenderDetail ? (
@@ -364,7 +364,7 @@ function ProcessStackRows({
                 isError
                   ? 'text-red-600 dark:text-red-300'
                   : 'text-ds-faint hover:text-ds-muted'
-              } ${canToggle ? 'cursor-pointer hover:bg-ds-hover/45' : 'cursor-default'}`}
+              } ${canToggle ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_45%,transparent)]' : 'cursor-default'}`}
             >
               <ProcessBlockIcon block={block} active={rowActive} error={isError} />
               <span className={`min-w-0 flex-1 truncate ${rowActive && !isError ? 'ds-shiny-text' : ''}`}>
@@ -451,7 +451,7 @@ function ProcessEntryRow({
             : 'text-ds-faint hover:text-ds-ink'
         } ${
           canToggle
-            ? 'cursor-pointer hover:bg-ds-hover/70'
+            ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)]'
             : 'cursor-default'
         }`}
       >
@@ -786,7 +786,7 @@ function RuntimeMetaBadges({
   ) {
     return null
   }
-  const chipClass = 'inline-flex max-w-full items-center gap-1 rounded-md border border-ds-border-muted bg-ds-card/75 px-1.5 py-0.5 text-[11px] font-medium text-ds-faint'
+  const chipClass = 'inline-flex max-w-full items-center gap-1 rounded-md border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_75%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-ds-faint'
   return (
     <div className="ml-7 mt-1 flex min-w-0 flex-wrap gap-1.5">
       {childLabel ? (

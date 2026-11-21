@@ -173,7 +173,7 @@ export function WriteFileTree({
             ) : imageEntry ? (
               <Image className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-accent' : 'text-emerald-600/75 dark:text-emerald-300/80'}`} strokeWidth={1.8} />
             ) : (
-              <FileText className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-accent' : 'text-ds-faint/90'}`} strokeWidth={1.8} />
+              <FileText className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-accent' : 'text-[color-mix(in_srgb,var(--ds-text-faint)_90%,transparent)]'}`} strokeWidth={1.8} />
             )}
             <span className="min-w-0 flex-1 truncate">{entry.name}</span>
             {loading ? (
@@ -236,13 +236,13 @@ export function WriteFileTree({
             {[0, 1, 2, 3, 4].map((item) => (
               <div
                 key={item}
-                className="h-8 animate-pulse rounded-lg bg-ds-hover/70"
+                className="h-8 animate-pulse rounded-lg bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)]"
                 style={{ width: `${92 - item * 8}%` }}
               />
             ))}
           </div>
         ) : rootEntries.length === 0 ? (
-          <div className="mx-2 mt-2 rounded-2xl border border-dashed border-ds-border-muted bg-ds-main/35 px-3 py-4">
+          <div className="mx-2 mt-2 rounded-2xl border border-dashed border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] px-3 py-4">
             <p className="text-[14px] font-medium text-ds-muted">
               {t('writeWorkspaceEmpty')}
             </p>

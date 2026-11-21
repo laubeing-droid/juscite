@@ -156,9 +156,9 @@ function LearningOutcomeReport({ detail }: { detail: LearningIterationRecordDeta
 
   return (
     <div className="space-y-4">
-      <section className="overflow-hidden rounded-[18px] border border-accent/15 bg-ds-card shadow-sm">
+      <section className="overflow-hidden rounded-[18px] border border-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] bg-ds-card shadow-sm">
         <div className="relative bg-accent/[0.055] px-6 py-6">
-          <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-accent/10 blur-3xl" />
+          <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] blur-3xl" />
           <div className="relative flex items-start justify-between gap-5">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-[11.5px] font-semibold text-accent">
@@ -172,7 +172,7 @@ function LearningOutcomeReport({ detail }: { detail: LearningIterationRecordDeta
                 {detail.userReport.overview}
               </p>
             </div>
-            <div className="hidden h-[82px] w-[82px] shrink-0 flex-col items-center justify-center rounded-full border-[7px] border-accent/15 bg-ds-card sm:flex">
+            <div className="hidden h-[82px] w-[82px] shrink-0 flex-col items-center justify-center rounded-full border-[7px] border-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] bg-ds-card sm:flex">
               <span className="text-[23px] font-semibold tracking-tight text-ds-ink">{acceptedCount}</span>
               <span className="text-[10px] text-ds-faint">{t('learningReportGains')}</span>
             </div>
@@ -262,7 +262,7 @@ function LearningOutcomeReport({ detail }: { detail: LearningIterationRecordDeta
           <div className="mt-4 space-y-2.5">
             {detail.userReport.improvements.length > 0 ? detail.userReport.improvements.map((item, index) => (
               <div key={`${item.title}-${index}`} className="flex gap-3 rounded-[11px] bg-ds-subtle px-3.5 py-3">
-                <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/10 text-accent">
+                <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent">
                   <ArrowRight className="h-3 w-3" />
                 </div>
                 <div>
@@ -347,7 +347,7 @@ export function LearningIterationView({
             className="mr-3"
           />
         ) : null}
-        <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-accent/10 text-accent">
+        <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent">
           <BrainCircuit className="h-5 w-5" strokeWidth={1.7} />
         </div>
         <div className="ml-3 min-w-0">

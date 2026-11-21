@@ -22,7 +22,7 @@ export function AstryxBadge({
         variant === 'success' && 'bg-ds-success-soft text-ds-success',
         variant === 'error' && 'bg-ds-danger-soft text-ds-danger',
         variant === 'warning' && 'bg-ds-warning-soft text-amber-800 dark:text-amber-100',
-        variant === 'info' && 'bg-accent/10 text-ds-ink',
+        variant === 'info' && 'bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-ds-ink',
         variant === 'skill' && 'bg-ds-skill-soft text-ds-skill',
         className
       )}

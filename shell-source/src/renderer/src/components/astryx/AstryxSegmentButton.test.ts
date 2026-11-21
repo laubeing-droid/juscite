@@ -28,6 +28,6 @@ describe('AstryxSegmentButton', () => {
 
     expect(html).toContain('aria-pressed="false"')
     expect(html).toContain('data-state="unselected"')
-    expect(html).toContain('border-ds-border bg-ds-main/55 text-ds-muted')
+    expect(html).toContain('border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] text-ds-muted')
   })
 })

@@ -22,7 +22,7 @@ export function AstryxButton({
     <button
       type={type}
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded-xl font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-45',
+        'inline-flex items-center justify-center gap-1.5 rounded-xl font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] disabled:cursor-not-allowed disabled:opacity-45',
         // variants
         variant === 'default' &&
           'bg-accent text-white shadow-sm hover:opacity-95 active:opacity-90',

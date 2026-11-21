@@ -71,7 +71,7 @@ export function ClawSidebarContent({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-1">
         {channels.length === 0 ? (
-          <div className="mx-2 mt-2 rounded-2xl border border-dashed border-ds-border-muted bg-ds-main/35 px-3 py-4">
+          <div className="mx-2 mt-2 rounded-2xl border border-dashed border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] px-3 py-4">
             <p className="text-[14px] font-medium text-ds-muted">{t('clawNoImTitle')}</p>
             <p className="mt-1 text-[13px] leading-5 text-ds-faint">
               {t('clawNoImSub')}
@@ -257,7 +257,7 @@ export function ClawProviderPill({
     <span
       className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] text-[11px] font-semibold ${
         active
-          ? 'bg-accent/15 text-accent'
+          ? 'bg-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] text-accent'
           : 'bg-ds-subtle text-ds-muted'
       }`}
     >

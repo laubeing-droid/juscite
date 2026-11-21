@@ -149,10 +149,10 @@ export function WriteImagePreview({
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-ds-border-muted bg-white/44 px-4 py-2 text-[11.5px] text-ds-faint dark:bg-white/[0.035] sm:px-5">
-        <span className="rounded-lg bg-ds-hover/70 px-2 py-1 font-mono">{mimeType}</span>
-        <span className="rounded-lg bg-ds-hover/70 px-2 py-1 font-mono">{formatBytes(size)}</span>
+        <span className="rounded-lg bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)] px-2 py-1 font-mono">{mimeType}</span>
+        <span className="rounded-lg bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)] px-2 py-1 font-mono">{formatBytes(size)}</span>
         {dimensions ? (
-          <span className="rounded-lg bg-ds-hover/70 px-2 py-1 font-mono">
+          <span className="rounded-lg bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)] px-2 py-1 font-mono">
             {dimensions.width} x {dimensions.height}
           </span>
         ) : null}

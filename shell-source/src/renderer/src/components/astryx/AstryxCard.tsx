@@ -10,7 +10,7 @@ export function AstryxCard({ children, className }: AstryxCardProps): ReactEleme
   return (
     <div
       className={cn(
-        'rounded-2xl border border-ds-border bg-ds-card/95 shadow-sm shadow-black/5 dark:shadow-black/25',
+        'rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] shadow-sm shadow-black/5 dark:shadow-black/25',
         className
       )}
     >

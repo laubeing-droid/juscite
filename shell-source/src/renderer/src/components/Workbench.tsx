@@ -1627,7 +1627,7 @@ export function Workbench(): ReactElement {
                     <span
                       className={`inline-flex shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${
                         waitingForUserInput
-                          ? 'bg-accent/12 text-accent'
+                          ? 'bg-[color-mix(in_srgb,var(--ds-accent)_12%,transparent)] text-accent'
                           : 'bg-amber-500/16 text-amber-950 dark:text-amber-100'
                       }`}
                     >

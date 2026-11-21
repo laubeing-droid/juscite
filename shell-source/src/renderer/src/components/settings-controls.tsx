@@ -86,7 +86,7 @@ export function InlineNoticeView({
       ? 'border-red-300/80 bg-red-50 text-red-800 dark:border-red-800/70 dark:bg-red-950/25 dark:text-red-200'
       : notice.tone === 'success'
         ? 'border-emerald-300/80 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/25 dark:text-emerald-200'
-        : 'border-ds-border bg-ds-main/50 text-ds-muted'
+        : 'border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_50%,transparent)] text-ds-muted'
 
   return (
     <div className={`rounded-xl border px-3 py-2 text-[12.5px] leading-5 ${className}`}>
@@ -107,7 +107,7 @@ export function SettingsCard({
   return (
     <section
       data-control-hover-root
-      className={`min-w-0 max-w-full rounded-2xl border border-ds-border bg-ds-card/95 shadow-sm shadow-black/5 dark:shadow-black/25 ${className}`}
+      className={`min-w-0 max-w-full rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] shadow-sm shadow-black/5 dark:shadow-black/25 ${className}`}
     >
       <div className="border-b border-ds-border-muted px-5 py-3">
         <h2 className="text-[16px] font-semibold text-ds-ink">{title}</h2>

@@ -236,7 +236,7 @@ export function NewConversationProjectPicker({
         type="button"
         disabled={!runtimeReady}
         onClick={toggleOpen}
-        className="ds-no-drag flex h-8 max-w-[min(72vw,360px)] min-w-0 items-center gap-2 rounded-[12px] px-2 text-[14px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink focus-visible:ring-2 focus-visible:ring-accent/25 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="ds-no-drag flex h-8 max-w-[min(72vw,360px)] min-w-0 items-center gap-2 rounded-[12px] px-2 text-[14px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         aria-haspopup="menu"
         aria-expanded={open}
         title={runtimeReady ? t('newConversationProjectPickerTitle') : t('runtimeActionNeedsConnection')}

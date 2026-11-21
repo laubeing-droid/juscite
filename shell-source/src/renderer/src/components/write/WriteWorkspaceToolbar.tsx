@@ -89,7 +89,7 @@ export function WriteWorkspaceToolbar({
                 ariaLabel={t('sidebarExpand')}
               />
             ) : null}
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent">
               <FilePenLine className="h-4 w-4" strokeWidth={1.9} />
             </span>
             <div className="min-w-0 flex-1 leading-none">
@@ -149,7 +149,7 @@ export function WriteWorkspaceToolbar({
                     }}
                     className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13px] transition ${
                       item.active
-                        ? 'bg-accent/12 text-accent'
+                        ? 'bg-[color-mix(in_srgb,var(--ds-accent)_12%,transparent)] text-accent'
                         : 'text-ds-ink hover:bg-slate-100'
                     } ${!activeFileIsText ? 'cursor-not-allowed opacity-40' : ''}`}
                   >
@@ -208,13 +208,13 @@ export function WriteWorkspaceToolbar({
               {exportMenuOpen ? (
                 <div
                   role="menu"
-                  className="absolute right-0 top-full z-30 mt-2 w-52 overflow-hidden rounded-2xl border border-ds-border bg-ds-card/95 p-1.5 shadow-[0_22px_48px_rgba(15,23,42,0.16)] backdrop-blur-xl"
+                  className="absolute right-0 top-full z-30 mt-2 w-52 overflow-hidden rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-1.5 shadow-[0_22px_48px_rgba(15,23,42,0.16)] backdrop-blur-xl"
                 >
                   <button
                     type="button"
                     role="menuitem"
                     onClick={onCopyRichText}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] text-ds-ink transition hover:bg-ds-hover/80"
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] text-ds-ink transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_80%,transparent)]"
                   >
                     <span>{t('writeCopyRichText')}</span>
                     <Copy className="h-3.5 w-3.5 text-ds-faint" strokeWidth={1.9} />
@@ -226,7 +226,7 @@ export function WriteWorkspaceToolbar({
                       type="button"
                       role="menuitem"
                       onClick={() => onExportFile(format)}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] text-ds-ink transition hover:bg-ds-hover/80"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] text-ds-ink transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_80%,transparent)]"
                     >
                       <span>{exportFormatLabel(format, t)}</span>
                       <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ds-faint">

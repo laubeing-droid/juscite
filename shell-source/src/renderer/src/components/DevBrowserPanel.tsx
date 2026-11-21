@@ -398,7 +398,7 @@ export function DevBrowserPanel({
       className={`ds-no-drag flex min-h-0 flex-col border-l border-ds-border-muted bg-white backdrop-blur-xl dark:bg-ds-canvas ${className ?? ''}`}
     >
       <div className="shrink-0 border-b border-ds-border-muted bg-white/92 dark:bg-ds-card">
-        <div className="flex h-10 min-w-0 items-center gap-2 border-b border-ds-border-muted/70 bg-ds-surface-subtle/55 px-3 dark:bg-white/[0.035]">
+        <div className="flex h-10 min-w-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)] bg-ds-surface-subtle/55 px-3 dark:bg-white/[0.035]">
           <div className="flex h-8 min-w-0 max-w-[15rem] items-center gap-2 rounded-[8px] bg-white px-2.5 pl-3 text-[12px] font-semibold text-ds-ink shadow-[0_1px_0_rgba(15,23,42,0.04)] dark:bg-white/[0.09]">
             <Globe2 className="h-3.5 w-3.5 shrink-0 text-ds-muted" strokeWidth={1.75} />
             <span className="min-w-0 flex-1 truncate">{tabLabel}</span>

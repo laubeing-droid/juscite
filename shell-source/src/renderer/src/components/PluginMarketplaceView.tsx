@@ -2615,7 +2615,7 @@ export function PluginMarketplaceView({
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-10 w-full rounded-[9px] border border-transparent bg-transparent pl-11 pr-4 text-[14px] text-ds-ink outline-none transition hover:bg-ds-hover/60 focus:border-ds-border focus:bg-[var(--ds-card-soft)] focus:ring-0"
+              className="h-10 w-full rounded-[9px] border border-transparent bg-transparent pl-11 pr-4 text-[14px] text-ds-ink outline-none transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_60%,transparent)] focus:border-ds-border focus:bg-[var(--ds-card-soft)] focus:ring-0"
               placeholder={activeKind === 'mcp' ? t('pluginSearchMcp') : t('pluginSearchSkill')}
             />
           </label>
@@ -2623,7 +2623,7 @@ export function PluginMarketplaceView({
             <select
               value={filter}
               onChange={(event) => setFilter(event.target.value as PluginFilter)}
-              className="h-10 w-full appearance-none rounded-[9px] border border-transparent bg-transparent px-4 pr-9 text-[14px] font-medium text-ds-ink outline-none transition hover:bg-ds-hover/60 focus:border-ds-border focus:bg-[var(--ds-card-soft)] focus:ring-0"
+              className="h-10 w-full appearance-none rounded-[9px] border border-transparent bg-transparent px-4 pr-9 text-[14px] font-medium text-ds-ink outline-none transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_60%,transparent)] focus:border-ds-border focus:bg-[var(--ds-card-soft)] focus:ring-0"
             >
               <option value="all">{t('pluginFilterAll')}</option>
               <option value="recommended">{t('pluginFilterRecommended')}</option>
@@ -2638,7 +2638,7 @@ export function PluginMarketplaceView({
             <select
               value={selectedSkillRoot?.id ?? ''}
               onChange={(event) => setSkillRootId(event.target.value as SkillRootId)}
-              className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             >
               {skillRootOptions.map((option) => (
                 <option key={option.id} value={option.id} disabled={!option.available}>
@@ -2945,7 +2945,7 @@ function McpRuntimeOverlayPanel({
                 {displayServerIds.map((id) => (
                   <span
                     key={id}
-                    className="rounded-full border border-ds-border-muted bg-ds-subtle/80 px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.006em] text-ds-muted"
+                    className="rounded-full border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-subtle)_80%,transparent)] px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.006em] text-ds-muted"
                   >
                     {id}
                   </span>
@@ -3172,7 +3172,7 @@ function PluginSection({
                           onPreview(item)
                         }
                       } : undefined}
-                      className={`group flex min-h-[126px] flex-col rounded-[var(--lg-radius-selection)] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-card-soft)_82%,transparent)] p-4 outline-none transition duration-150 hover:border-ds-border hover:bg-[var(--ds-card-soft)] hover:shadow-sm ${previewable ? 'cursor-pointer focus-visible:ring-2 focus-visible:ring-accent/30' : ''} ${configuring ? 'md:col-span-2' : ''}`}
+                      className={`group flex min-h-[126px] flex-col rounded-[var(--lg-radius-selection)] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-card-soft)_82%,transparent)] p-4 outline-none transition duration-150 hover:border-ds-border hover:bg-[var(--ds-card-soft)] hover:shadow-sm ${previewable ? 'cursor-pointer focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]' : ''} ${configuring ? 'md:col-span-2' : ''}`}
                     >
                       <div className="flex min-w-0 items-start gap-3">
                         <div className="min-w-0 flex-1">
@@ -3355,7 +3355,7 @@ function SkillPreviewDialog({
           </div>
         </div>
 
-        <div className="mx-6 mt-6 min-h-0 flex-1 overflow-y-auto rounded-2xl border border-ds-border bg-ds-main/40 px-5 py-4">
+        <div className="mx-6 mt-6 min-h-0 flex-1 overflow-y-auto rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-5 py-4">
           {loading ? (
             <div className="flex items-center gap-2 py-8 text-[13px] text-ds-muted">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -3454,18 +3454,18 @@ function CustomPluginPanel({
 }): ReactElement {
   const { t } = useTranslation('common')
   return (
-    <section className="mt-6 rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <section className="mt-6 rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="grid gap-3 md:grid-cols-2">
         <input
           value={customName}
           onChange={(event) => onNameChange(event.target.value)}
-          className="h-10 rounded-xl border border-ds-border bg-ds-main/45 px-3 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+          className="h-10 rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
           placeholder={t('pluginCustomName')}
         />
         <input
           value={customDescription}
           onChange={(event) => onDescriptionChange(event.target.value)}
-          className="h-10 rounded-xl border border-ds-border bg-ds-main/45 px-3 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+          className="h-10 rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
           placeholder={t('pluginCustomDescription')}
         />
       </div>
@@ -3475,13 +3475,13 @@ function CustomPluginPanel({
             <input
               value={customCommand}
               onChange={(event) => onCommandChange(event.target.value)}
-              className="h-10 rounded-xl border border-ds-border bg-ds-main/45 px-3 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="h-10 rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
               placeholder={t('pluginCustomCommand')}
             />
             <textarea
               value={customArgs}
               onChange={(event) => onArgsChange(event.target.value)}
-              className="min-h-[80px] rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 font-mono text-[13px] leading-5 text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="min-h-[80px] rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 font-mono text-[13px] leading-5 text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
               placeholder={t('pluginCustomArgs')}
               spellCheck={false}
             />
@@ -3489,7 +3489,7 @@ function CustomPluginPanel({
           <textarea
             value={customConfig}
             onChange={(event) => onConfigChange(event.target.value)}
-            className="min-h-[120px] rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 font-mono text-[13px] leading-5 text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+            className="min-h-[120px] rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 font-mono text-[13px] leading-5 text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             placeholder={t('pluginCustomMcpConfig')}
             spellCheck={false}
           />
@@ -3498,7 +3498,7 @@ function CustomPluginPanel({
         <textarea
           value={customSkillBody}
           onChange={(event) => onSkillBodyChange(event.target.value)}
-          className="mt-3 min-h-[140px] w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 font-mono text-[13px] leading-5 text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+          className="mt-3 min-h-[140px] w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 font-mono text-[13px] leading-5 text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
           placeholder={t('pluginCustomSkillBody')}
           spellCheck={false}
         />
@@ -3573,7 +3573,7 @@ function PkulawConfigPanel({
       .finally(() => setClaiming(false))
   }
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <label className="block text-[12px] font-semibold text-ds-muted">
@@ -3586,7 +3586,7 @@ function PkulawConfigPanel({
               onChange={(event) => onTokenChange(event.target.value)}
               placeholder={t('pluginMcpPkulawTokenPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             />
             <button
               type="button"
@@ -3610,7 +3610,7 @@ function PkulawConfigPanel({
             type="button"
             onClick={handleClaimToken}
             disabled={claiming}
-            className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-[12px] font-semibold text-accent transition hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-55"
+            className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-accent transition hover:bg-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {claiming ? '领取中…' : '每日领取 Token'}
           </button>
@@ -3637,7 +3637,7 @@ function PkulawConfigPanel({
             每日自动领取（打开软件并连接成功后自动领取，每天一次）
           </label>
           {isPrimary ? (
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-ds-userbubble/10 px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--ds-bubble-user)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
               <Check className="h-3.5 w-3.5" strokeWidth={2} />
               {t('pluginMcpPrimaryCurrent', { source: t('pluginMcpSourcePkulaw') })}
             </div>
@@ -3697,7 +3697,7 @@ function YuandianConfigPanel({
 }): ReactElement {
   const [showKey, setShowKey] = useState(false)
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <label className="block text-[12px] font-semibold text-ds-muted">
@@ -3710,7 +3710,7 @@ function YuandianConfigPanel({
               onChange={(event) => onApiKeyChange(event.target.value)}
               placeholder={t('pluginMcpYuandianKeyPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             />
             <button
               type="button"
@@ -3737,7 +3737,7 @@ function YuandianConfigPanel({
             ))}
           </div>
           {isPrimary ? (
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-ds-userbubble/10 px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--ds-bubble-user)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
               <Check className="h-3.5 w-3.5" strokeWidth={2} />
               {t('pluginMcpPrimaryCurrent', { source: t('pluginMcpSourceYuandian') })}
             </div>
@@ -3797,7 +3797,7 @@ function WkConfigPanel({
 }): ReactElement {
   const [showKey, setShowKey] = useState(false)
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <label className="block text-[12px] font-semibold text-ds-muted">
@@ -3810,7 +3810,7 @@ function WkConfigPanel({
               onChange={(event) => onApiKeyChange(event.target.value)}
               placeholder={t('pluginMcpWkKeyPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             />
             <button
               type="button"
@@ -3837,7 +3837,7 @@ function WkConfigPanel({
             ))}
           </div>
           {isPrimary ? (
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-ds-userbubble/10 px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--ds-bubble-user)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
               <Check className="h-3.5 w-3.5" strokeWidth={2} />
               {t('pluginMcpPrimaryCurrent', { source: t('pluginMcpSourceWk') })}
             </div>
@@ -3893,7 +3893,7 @@ function QccConfigPanel({
 }): ReactElement {
   const [showKey, setShowKey] = useState(false)
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <label className="block text-[12px] font-semibold text-ds-muted">
@@ -3906,7 +3906,7 @@ function QccConfigPanel({
               onChange={(event) => onApiKeyChange(event.target.value)}
               placeholder={t('pluginMcpQccKeyPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             />
             <button
               type="button"
@@ -3974,7 +3974,7 @@ function TycConfigPanel({
 }): ReactElement {
   const [showKey, setShowKey] = useState(false)
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <label className="block text-[12px] font-semibold text-ds-muted">
@@ -3987,7 +3987,7 @@ function TycConfigPanel({
               onChange={(event) => onApiKeyChange(event.target.value)}
               placeholder={t('pluginMcpTycKeyPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             />
             <button
               type="button"
@@ -4055,7 +4055,7 @@ function AnysearchConfigPanel({
 }): ReactElement {
   const [showKey, setShowKey] = useState(false)
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <label className="block text-[12px] font-semibold text-ds-muted">
@@ -4068,7 +4068,7 @@ function AnysearchConfigPanel({
               onChange={(event) => onApiKeyChange(event.target.value)}
               placeholder={t('pluginMcpAnysearchKeyPlaceholder')}
               autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-ds-main/45 px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
             />
             <button
               type="button"
@@ -4143,7 +4143,7 @@ export function ImaConfigPanel({
   t: (key: string, values?: Record<string, unknown>) => string
 }): ReactElement {
   return (
-    <div className="rounded-2xl border border-ds-border bg-ds-card/95 p-4 shadow-sm">
+    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between">

@@ -356,7 +356,7 @@ export function WorkspaceFilePreviewPanel({
           {breadcrumbSegments.length ? breadcrumbSegments.map((segment, index) => (
             <span key={`${segment}-${index}`} className="contents">
               {index > 0 ? (
-                <ChevronRight className="h-3 w-3 shrink-0 text-ds-faint/70" strokeWidth={1.8} />
+                <ChevronRight className="h-3 w-3 shrink-0 text-[color-mix(in_srgb,var(--ds-text-faint)_70%,transparent)]" strokeWidth={1.8} />
               ) : null}
               <span
                 className={[
@@ -402,7 +402,7 @@ export function WorkspaceFilePreviewPanel({
             ) : binaryResult.mimeType === 'application/pdf' ? (
               <PdfJsPreview base64Content={binaryResult.dataBase64} fileName={currentFileName} />
             ) : binaryResult.mimeType.startsWith('image/') ? (
-              <div className="flex min-h-full items-center justify-center bg-ds-subtle/70 p-5">
+              <div className="flex min-h-full items-center justify-center bg-[color-mix(in_srgb,var(--ds-surface-subtle)_70%,transparent)] p-5">
                 <img src={`data:${binaryResult.mimeType};base64,${binaryResult.dataBase64}`} alt={currentFileName} className="max-h-full max-w-full rounded-lg object-contain shadow-sm" />
               </div>
             ) : binaryResult.mimeType.startsWith('audio/') ? (
@@ -420,7 +420,7 @@ export function WorkspaceFilePreviewPanel({
         ) : result?.ok ? (
           <div className="relative flex min-h-0 flex-1 flex-col">
             {result.truncated ? (
-              <div className="shrink-0 border-b border-ds-border-muted/70 px-4 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+              <div className="shrink-0 border-b border-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)] px-4 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
                 {t('filePreviewTruncated')}
               </div>
             ) : null}

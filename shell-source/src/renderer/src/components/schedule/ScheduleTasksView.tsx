@@ -548,7 +548,7 @@ export function ScheduleTasksView({
                       </div>
                     </div>
                     {task.lastMessage ? (
-                      <div className="mt-3 rounded-lg border border-ds-border-muted bg-ds-main/45 px-3 py-2.5">
+                      <div className="mt-3 rounded-lg border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2.5">
                         <div className="mb-1.5 flex min-w-0 items-center justify-between gap-2">
                           <span className="min-w-0 truncate text-[12px] font-semibold text-ds-faint">
                             {task.lastStatus === 'error'
@@ -847,7 +847,7 @@ function ScheduleTaskDialog({
                         updateDraft({ enabled: !draft.enabled })
                       }
                     }}
-                    className="flex h-10 cursor-pointer items-center justify-between gap-3 rounded-xl border border-ds-border bg-ds-main/55 px-3 text-[13px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
+                    className="flex h-10 cursor-pointer items-center justify-between gap-3 rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] px-3 text-[13px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
                   >
                     <span className="inline-flex min-w-0 items-center gap-2">
                       <Power className="h-4 w-4 shrink-0" strokeWidth={1.8} />

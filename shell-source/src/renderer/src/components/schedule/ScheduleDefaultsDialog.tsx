@@ -93,7 +93,7 @@ export function ScheduleDefaultsDialog({
             <select
               value={draft.model}
               onChange={(event) => update({ model: event.target.value })}
-              className="w-full rounded-xl border border-ds-border bg-ds-main/60 px-3 py-2 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/25"
+              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-3 py-2 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]"
             >
               {SCHEDULE_MODEL_IDS.map((model) => (
                 <option key={model} value={model}>{model}</option>
@@ -108,7 +108,7 @@ export function ScheduleDefaultsDialog({
             value={draft.defaultWorkspaceRoot}
             onChange={(event) => update({ defaultWorkspaceRoot: event.target.value })}
             placeholder={t('scheduleWorkspacePlaceholder')}
-            className="w-full rounded-xl border border-ds-border bg-ds-main/60 px-3 py-2 text-[14px] text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/25"
+            className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-3 py-2 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]"
           />
         </label>
 
@@ -118,7 +118,7 @@ export function ScheduleDefaultsDialog({
             value={draft.promptPrefix}
             onChange={(event) => update({ promptPrefix: event.target.value })}
             placeholder={t('schedulePromptPrefixPlaceholder')}
-            className="min-h-[110px] w-full resize-y rounded-xl border border-ds-border bg-ds-main/60 px-3 py-3 text-[14px] leading-6 text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/25"
+            className="min-h-[110px] w-full resize-y rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-3 py-3 text-[14px] leading-6 text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]"
           />
         </label>
 
@@ -129,7 +129,7 @@ export function ScheduleDefaultsDialog({
               value={draft.defaultNames}
               onChange={(event) => update({ defaultNames: event.target.value })}
               placeholder={t('scheduleDefaultSkillsPlaceholder')}
-              className="min-h-[92px] w-full resize-y rounded-xl border border-ds-border bg-ds-main/60 px-3 py-3 text-[14px] leading-6 text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/25"
+              className="min-h-[92px] w-full resize-y rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-3 py-3 text-[14px] leading-6 text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]"
             />
           </label>
           <label className="flex flex-col gap-2 text-[13px] font-medium text-ds-ink">
@@ -138,7 +138,7 @@ export function ScheduleDefaultsDialog({
               value={draft.extraDirs}
               onChange={(event) => update({ extraDirs: event.target.value })}
               placeholder={t('scheduleExtraSkillDirsPlaceholder')}
-              className="min-h-[92px] w-full resize-y rounded-xl border border-ds-border bg-ds-main/60 px-3 py-3 text-[14px] leading-6 text-ds-ink outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/25"
+              className="min-h-[92px] w-full resize-y rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-3 py-3 text-[14px] leading-6 text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]"
             />
           </label>
         </div>

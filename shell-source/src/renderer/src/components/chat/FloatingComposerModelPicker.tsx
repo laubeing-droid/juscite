@@ -412,7 +412,7 @@ export function FloatingComposerModelPicker({
           aria-label={t('composerModelControls')}
           className={`flex h-9 min-w-0 flex-1 items-center gap-1 rounded-full py-2 pl-3 pr-1 text-[13px] font-medium outline-none transition ${
             canChangeModel
-              ? 'text-current focus-visible:ring-2 focus-visible:ring-accent/25'
+              ? 'text-current focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]'
               : 'cursor-not-allowed text-ds-faint'
           }`}
         >

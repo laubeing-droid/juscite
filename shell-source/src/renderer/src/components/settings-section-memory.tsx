@@ -186,10 +186,10 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
               key={state}
               type="button"
               onClick={() => setTab(state)}
-              className={`min-h-20 rounded-xl border px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
+              className={`min-h-20 rounded-xl border px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] ${
                 tab === state
-                  ? 'border-accent/35 bg-accent/10'
-                  : 'border-ds-border-muted bg-ds-main/40 hover:bg-ds-hover'
+                  ? 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)]'
+                  : 'border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] hover:bg-ds-hover'
               }`}
             >
               <div className="text-[12px] font-medium text-ds-muted">{t(`memoryState_${state}`)}</div>
@@ -270,7 +270,7 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
           ) : visibleRecords.map((record) => (
             <article
               key={record.id}
-              className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-4 py-3"
+              className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-4 py-3"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
@@ -528,7 +528,7 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
           </>
         }
       >
-        <p className="whitespace-pre-wrap break-words rounded-xl border border-ds-border-muted bg-ds-main/50 px-3 py-2 text-[13px] leading-5 text-ds-ink">
+        <p className="whitespace-pre-wrap break-words rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_50%,transparent)] px-3 py-2 text-[13px] leading-5 text-ds-ink">
           {purgeTarget?.content}
         </p>
       </AstryxDialog>
