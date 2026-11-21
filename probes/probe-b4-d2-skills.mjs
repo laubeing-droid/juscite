@@ -106,6 +106,9 @@ const installSource = join(TMP, 'delta_skill');
 const deltaDir = writeSkill(TMP, 'delta_skill', { name: 'delta-skill', description: '安装用例技能', entry: 'SKILL.md', allowedTools: ['read'], assets: [], priority: 1 }, '# Delta\n\nHTTP install 后立即可加载。\n');
 mkdirSync(join(deltaDir, '.git'), { recursive: true });
 writeFileSync(join(deltaDir, '.git', 'junk.txt'), 'must not be copied', 'utf8');
+// 批7-12 #30 渠道声明契约：install 源必须自带 catalog.json 渠道声明（public|controlled，
+// 无声明拒装 fail-closed；同构跑路版 F94 CATALOG_MARKER）。负向断言在 probe-b3-tools-skills C6b。
+writeFileSync(join(deltaDir, 'catalog.json'), JSON.stringify({ catalog_id: 'probe-d2-delta', channel: 'public' }, null, 2), 'utf8');
 
 const isTriple = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 

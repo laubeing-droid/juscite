@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-ip-license",
+  "name": "知产许可审阅",
+  "description": "Juscite 预装技能：知识产权许可合同域专项——许可范围、许可费、改进成果与分许可的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewip"],
+    "promptPatterns": ["知识产权许可|专利许可|商标许可|著作权许可|软件授权|分许可"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

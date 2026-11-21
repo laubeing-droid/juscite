@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-security",
+  "name": "担保审阅",
+  "description": "Juscite 预装技能：担保合同域专项——担保范围、登记公示、担保实现与保证期间的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewsecurity"],
+    "promptPatterns": ["担保|抵押|质押|保证期间|担保物权|增信"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

@@ -1,0 +1,15 @@
+{
+  "id": "calc-execution-contract",
+  "name": "计算执行合同",
+  "description": "Juscite 预装技能：计算步骤声明经既有确定性计算面真实计算与执行合同结构（legal-calc 九族十件 + juris-calculus 公开面）",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/calccontract"],
+    "promptPatterns": ["计算步骤|利息计算执行|诉讼费计算执行|计算复核|执行合同计算"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

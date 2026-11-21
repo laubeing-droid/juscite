@@ -21,7 +21,10 @@
  *    instructions;
  *  - refresh rescans every root and reports validation errors;
  *  - install copies a skill directory into the user root (recursive, same
- *    skip list as the original) and rescans so the skill is live immediately.
+ *    skip list as the original) and rescans so the skill is live immediately;
+ *    the source must carry a catalog.json channel declaration (public |
+ *    controlled) - undeclared sources are refused fail-closed (批7-12 #30,
+ *    same-structure F94 CATALOG_MARKER).
  */
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, stat } from 'node:fs/promises';
@@ -674,6 +677,33 @@ function compareSkillSearchResults(a: SkillSearchHit, b: SkillSearchHit): number
 }
 
 // ---------------------------------------------------------------------------
+// install channel declaration (批7-12 #30，同构跑路版 F94 CATALOG_MARKER)
+// ---------------------------------------------------------------------------
+
+/** 渠道声明契约（一句话制度）：安装只认自带 catalog.json 渠道声明的技能源；
+ * 无声明 = 拒装 fail-closed。同构跑路版 F94 的 git_local 源仓根 CATALOG_MARKER
+ * （catalog.json，channel 闭集 public/controlled；zcode implementation/python/
+ * skill_catalog.py:63 缺声明 = f94_source_channel_undeclared typed 拒）。 */
+async function assertInstallChannelDeclaration(sourceDir: string): Promise<void> {
+  let raw: string;
+  try {
+    raw = await readFile(join(sourceDir, 'catalog.json'), 'utf8');
+  } catch {
+    throw new Error(`skill install refused (fail-closed): source has no catalog.json channel declaration: ${sourceDir}`);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error('skill install refused (fail-closed): catalog.json channel declaration is not valid JSON');
+  }
+  const channel = isPlainObject(value) ? value.channel : undefined;
+  if (channel !== 'public' && channel !== 'controlled') {
+    throw new Error('skill install refused (fail-closed): catalog.json channel declaration must carry channel "public" or "controlled"');
+  }
+}
+
+// ---------------------------------------------------------------------------
 // catalog
 // ---------------------------------------------------------------------------
 
@@ -775,11 +805,15 @@ export class SkillCatalog {
       .join('\n\n');
   }
 
+  /** installFromPath 前置的渠道声明守卫：install 只收「自带 catalog.json 渠道
+   * 声明」的技能源（{channel: "public" | "controlled"}）；无声明/坏声明 = 具名
+   * 拒装（fail-closed），绝不装出半个目录。 */
   async installFromPath(sourcePath: string, overwrite = false): Promise<SkillInstallResult> {
     const resolvedSource = resolve(sourcePath);
     if (!(await isSkillDirectory(resolvedSource))) {
       throw new Error(`Source path is not a valid skill directory: ${resolvedSource}`);
     }
+    await assertInstallChannelDeclaration(resolvedSource);
     const skillName = basename(resolvedSource);
     const userSkillRoot = resolve(this.config.userSkillRoot);
     const targetPath = join(userSkillRoot, skillName);

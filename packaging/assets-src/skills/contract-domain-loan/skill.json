@@ -1,0 +1,15 @@
+{
+  "id": "contract-domain-loan",
+  "name": "借贷审阅",
+  "description": "Juscite 预装技能：借款合同域专项——本金利率、利息计算、担保安排与逾期处置的逐条审阅",
+  "version": "0.1.0",
+  "entry": "SKILL.md",
+  "triggers": {
+    "commands": ["/reviewloan"],
+    "promptPatterns": ["借贷|借款|民间借贷|借据|砍头息|逾期利息"],
+    "fileTypes": [".docx", ".pdf", ".md"]
+  },
+  "allowedTools": ["read", "write", "edit", "bash", "knowledge_auto_retrieve", "knowledge_search", "knowledge_read_file", "mcp_search", "mcp_call", "document_skill_execute"],
+  "assets": [],
+  "priority": 0
+}

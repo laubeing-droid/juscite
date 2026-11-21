@@ -15,7 +15,9 @@
  *      下限 1 的精确断言、refresh_skills 全字段（roots/discoveredSkills/
  *      skillNames/validationErrors）、load_skill 命中 allowedTools+
  *      instructions、install_skill 原版语义（复制到用户根、重复拒装、
- *      overwrite 覆盖、非法源 isError）与 §11 >8000 截断。
+ *      overwrite 覆盖、非法源 isError）与 §11 >8000 截断；批7-12 #30 起源须
+ *      自带 catalog.json 渠道声明（public|controlled，无声明拒装 fail-closed，
+ *      C6b 负向断言；同构跑路版 F94 CATALOG_MARKER）。
  *   D. policy 字段接 B2 审批门（真实 mcp-server + on-request 运行时）：
  *      auto 工具不挂起；install_skill 挂起→allow 执行 / deny 拒执行；
  *      S4/A12 注入链缓解：审批卡 summary 携 SKILL.md instructions 摘要
@@ -419,6 +421,11 @@ writeFileSync(join(FIXTURE_ROOT, 'broken_skill', 'skill.json'), '{ this is not j
 
 const installSource = join(TMP, 'delta_skill');
 writeSkill(TMP, 'delta_skill', { name: 'delta-skill', description: '安装用例技能', entry: 'SKILL.md', allowedTools: ['read'], assets: [], priority: 1 }, '# Delta\n\n安装后立即可加载。\n');
+// 批7-12 #30 渠道声明契约：install 源必须自带 catalog.json 渠道声明（public|controlled），
+// 无声明 = 拒装 fail-closed（同构跑路版 F94 CATALOG_MARKER）
+writeFileSync(join(installSource, 'catalog.json'), JSON.stringify({ catalog_id: 'probe-delta', channel: 'public' }, null, 2), 'utf8');
+const undeclaredSource = join(TMP, 'undeclared_skill');
+writeSkill(TMP, 'undeclared_skill', { name: 'undeclared-skill', description: '无渠道声明用例', entry: 'SKILL.md', allowedTools: [], assets: [], priority: 1 }, '# Undeclared\n\n无 catalog.json 渠道声明。\n');
 
 const fixtureEnv = {
   JUSCITE_SKILL_ROOTS: FIXTURE_ROOT,
@@ -500,6 +507,14 @@ try {
       && !overwritten.isError && overwritten.parsed?.installed === true
       && invalidSource.isError === true && String(invalidSource.parsed?.error).includes('not a valid skill directory'),
     JSON.stringify({ dup: duplicate.parsed, invalid: invalidSource.parsed }));
+
+  // 批7-12 #30 渠道声明契约（同构跑路版 F94）：无 catalog.json 渠道声明 = 拒装 fail-closed
+  faceAuto.pushToolPart('install_skill');
+  const undeclared = await mcpFixture.callTool('install_skill', { source_path: undeclaredSource });
+  check('C6b', 'install_skill 渠道声明契约：无 catalog.json 声明的源具名拒装（fail-closed），不落用户根',
+    undeclared.isError === true && String(undeclared.parsed?.error).includes('channel declaration')
+      && !existsSync(join(USER_ROOT, 'undeclared_skill')),
+    JSON.stringify(undeclared.parsed));
 
   // §11 guardrail: a 20KB instruction must be truncated with the named marker
   writeSkill(FIXTURE_ROOT, 'huge_skill', { name: 'huge-skill', entry: 'SKILL.md' }, `# huge\n\n${'X'.repeat(20_000)}\n`);
