@@ -247,14 +247,14 @@ export function PlanPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden bg-ds-main/45 dark:bg-transparent">
+      <div className="min-h-0 flex-1 overflow-hidden bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] dark:bg-transparent">
         {!normalizeWorkspaceRoot(workspaceRoot) ? (
           <div className="flex h-full items-center justify-center px-5 text-center text-[13.5px] leading-6 text-ds-muted">
             {t('planNoWorkspace')}
           </div>
         ) : !hasPlan ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent">
               <ClipboardList className="h-5 w-5" strokeWidth={1.9} />
             </div>
             <div className="mt-4 text-[16px] font-semibold text-ds-ink">{t('planEmptyTitle')}</div>

@@ -145,7 +145,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
           wideControl
           control={
             <div className="grid w-full gap-3">
-              <div className="inline-flex w-fit rounded-2xl border border-ds-border bg-ds-main/60 p-1">
+              <div className="inline-flex w-fit rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] p-1">
                 <button
                   type="button"
                   onClick={() => updateJuscite({ authMode: 'api_key' })}
@@ -170,7 +170,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                 </button>
               </div>
               {juscite.authMode === 'chatgpt' ? (
-                <div className="rounded-xl border border-ds-border-muted bg-ds-main/35 p-4">
+                <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-[13px] font-semibold text-ds-ink">
@@ -220,7 +220,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                           type="button"
                           disabled={codexAuthBusy || codexAuthStatus?.available === false}
                           onClick={() => void loginCodex()}
-                          className="inline-flex h-9 items-center gap-2 rounded-full border border-accent/20 bg-accent-soft px-4 text-[12.5px] font-semibold text-accent shadow-sm transition hover:bg-accent/20 disabled:opacity-50"
+                          className="inline-flex h-9 items-center gap-2 rounded-full border border-[color-mix(in_srgb,var(--ds-accent)_20%,transparent)] bg-accent-soft px-4 text-[12.5px] font-semibold text-accent shadow-sm transition hover:bg-[color-mix(in_srgb,var(--ds-accent)_20%,transparent)] disabled:opacity-50"
                         >
                           {codexAuthBusy
                             ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -239,7 +239,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                       {codexAuthStatus.quota.buckets.map((bucket) => (
                         <div key={bucket.limitId} className="text-[12px] leading-5 text-ds-muted">
                           {bucket.limitName ? (
-                            <span className="mr-2 text-ds-ink/80">{bucket.limitName}</span>
+                            <span className="mr-2 text-[color-mix(in_srgb,var(--ds-text)_80%,transparent)]">{bucket.limitName}</span>
                           ) : null}
                           {bucket.primary ? (
                             <span>
@@ -303,7 +303,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
                       onClick={() => selectModelProvider(preset.id)}
                       className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
                         activeProvider.id === preset.id
-                          ? 'border-accent/35 bg-accent/10 text-accent'
+                          ? 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent'
                           : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
                       }`}
                     >
@@ -341,7 +341,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
               description={t('baseUrlSharedDesc')}
               control={
                 <input
-                  className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30 md:max-w-md"
+                  className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
                   placeholder={t('baseUrlPlaceholder')}
                   value={activeProvider.baseUrl}
                   onChange={(e) => {
@@ -409,7 +409,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
               </select>
             ) : (
               <input
-                className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30 md:max-w-md"
+                className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
                 value={juscite.model}
                 onChange={(e) => updateJuscite({ model: e.target.value })}
               />

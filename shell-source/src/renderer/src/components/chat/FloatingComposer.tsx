@@ -1442,7 +1442,7 @@ export function FloatingComposer({
       <div className="relative">
         {!compact && activeThreadGoal && slashQuery == null && !goalPanelOpen && !composerMenuOpen ? (
           <div className="pointer-events-none absolute inset-x-3 bottom-full z-20 mb-2 flex justify-center">
-            <div className="pointer-events-auto flex min-h-11 w-full max-w-[46rem] items-center gap-2 rounded-full border border-ds-border bg-ds-card/95 px-3 py-1.5 text-ds-muted shadow-[0_12px_34px_rgba(15,23,42,0.10)] backdrop-blur-xl dark:bg-ds-card/90">
+            <div className="pointer-events-auto flex min-h-11 w-full max-w-[46rem] items-center gap-2 rounded-full border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] px-3 py-1.5 text-ds-muted shadow-[0_12px_34px_rgba(15,23,42,0.10)] backdrop-blur-xl dark:bg-[color-mix(in_srgb,var(--ds-surface-card)_90%,transparent)]">
               <Target className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.9} />
               <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-5">
                 <span className="shrink-0 font-semibold text-ds-ink">
@@ -1520,7 +1520,7 @@ export function FloatingComposer({
                   )}
                   <span className="min-w-0 flex-1 truncate">{t('composerUploadFile')}</span>
                 </button>
-                <div className="my-1 h-px bg-ds-border-muted/70" />
+                <div className="my-1 h-px bg-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)]" />
               </>
             ) : null}
             <button
@@ -1536,7 +1536,7 @@ export function FloatingComposer({
                 aria-checked={mode === 'plan'}
                 className={`relative h-5 w-9 shrink-0 rounded-full ring-1 transition ${
                   mode === 'plan'
-                    ? 'bg-accent ring-accent/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
+                    ? 'bg-accent ring-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
                     : 'bg-ds-border-muted ring-ds-border-muted'
                 }`}
               >
@@ -1560,7 +1560,7 @@ export function FloatingComposer({
                 aria-checked={goalMenuChecked}
                 className={`relative h-5 w-9 shrink-0 rounded-full ring-1 transition ${
                   goalMenuChecked
-                    ? 'bg-accent ring-accent/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
+                    ? 'bg-accent ring-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
                     : 'bg-ds-border-muted ring-ds-border-muted'
                 }`}
               >
@@ -1713,7 +1713,7 @@ export function FloatingComposer({
         {goalPanelOpen && slashQuery == null ? (
           <div
             ref={goalPanelRef}
-            className="absolute inset-x-2 bottom-full z-30 mb-3 overflow-hidden rounded-[24px] border border-ds-border bg-ds-card/95 p-3 shadow-[0_18px_52px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:bg-ds-card/90"
+            className="absolute inset-x-2 bottom-full z-30 mb-3 overflow-hidden rounded-[24px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-3 shadow-[0_18px_52px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:bg-[color-mix(in_srgb,var(--ds-surface-card)_90%,transparent)]"
           >
             <div className="flex items-start gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ds-border-muted text-ds-muted">
@@ -1864,7 +1864,7 @@ export function FloatingComposer({
               {fileReferences.map((reference) => (
                 <span
                   key={reference.relativePath}
-                  className="ds-no-drag inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-ds-border-muted bg-ds-card/80 px-2 text-[12px] font-medium text-ds-muted"
+                  className="ds-no-drag inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_80%,transparent)] px-2 text-[12px] font-medium text-ds-muted"
                   title={reference.relativePath}
                 >
                   <FileText className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.8} />
@@ -1914,7 +1914,7 @@ export function FloatingComposer({
                 ) : (
                   <span
                     key={attachment.id}
-                    className="ds-no-drag inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-ds-border-muted bg-ds-card/80 px-2 text-[12px] font-medium text-ds-muted"
+                    className="ds-no-drag inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_80%,transparent)] px-2 text-[12px] font-medium text-ds-muted"
                     title={attachment.name || attachment.id}
                   >
                     <FileTypeIcon name={attachment.name || attachment.id} className="h-4 w-4 shrink-0" />
@@ -2092,7 +2092,7 @@ export function FloatingComposer({
             ) : null}
             {showThreadUsageFooter ? (
               <div
-                className="ds-composer-usage ds-no-drag inline-flex min-h-7 max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 overflow-visible rounded-lg border border-ds-border-muted bg-ds-card/72 px-2.5 py-0.5 text-[12.5px] font-medium leading-5 text-ds-muted shadow-sm"
+                className="ds-composer-usage ds-no-drag inline-flex min-h-7 max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 overflow-visible rounded-lg border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_72%,transparent)] px-2.5 py-0.5 text-[12.5px] font-medium leading-5 text-ds-muted shadow-sm"
                 title={
                   threadUsage
                     ? t('sessionUsageDetailsTitle', {

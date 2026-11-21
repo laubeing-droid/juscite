@@ -2238,7 +2238,7 @@ export function DataCompliancePanel({
             value={documentName}
             onChange={(event) => setDocumentName(event.target.value)}
             placeholder={namePlaceholder}
-            className="mt-1.5 w-full rounded-[12px] border border-ds-border bg-ds-card px-3 py-2 text-[13.5px] text-ds-ink outline-none transition focus:border-accent/40 focus:ring-2 focus:ring-accent/15"
+            className="mt-1.5 w-full rounded-[12px] border border-ds-border bg-ds-card px-3 py-2 text-[13.5px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)]"
           />
         </label>
         <div className="block">
@@ -2357,7 +2357,7 @@ export function DataCompliancePanel({
             onChange={(event) => setInputText(event.target.value)}
             rows={9}
             placeholder={textPlaceholder}
-            className="mt-1.5 w-full resize-none rounded-[14px] border border-ds-border bg-ds-card px-3 py-2 text-[13.5px] leading-6 text-ds-ink outline-none transition focus:border-accent/40 focus:ring-2 focus:ring-accent/15"
+            className="mt-1.5 w-full resize-none rounded-[14px] border border-ds-border bg-ds-card px-3 py-2 text-[13.5px] leading-6 text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)]"
           />
         </label>
         {mode === 'desensitize' && effectiveDesensitizeKind === 'material' ? (
@@ -2368,7 +2368,7 @@ export function DataCompliancePanel({
                 value={outputFormat}
                 onChange={(event) => setOutputFormat(event.target.value as 'md' | 'docx' | 'pdf' | 'txt')}
                 disabled={busy || statusBusy || installProgress.kind === 'installing'}
-                className="mt-1.5 w-full rounded-[12px] border border-ds-border bg-ds-card px-3 py-2 text-[13.5px] text-ds-ink outline-none transition focus:border-accent/40 focus:ring-2 focus:ring-accent/15 disabled:opacity-55"
+                className="mt-1.5 w-full rounded-[12px] border border-ds-border bg-ds-card px-3 py-2 text-[13.5px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] disabled:opacity-55"
               >
                 {outputFormatOptions.map((fmt) => (
                   <option key={fmt.value} value={fmt.value}>{fmt.label}</option>
@@ -2435,7 +2435,7 @@ export function DataCompliancePanel({
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col bg-ds-main">
-      <div className="border-b border-ds-border-muted bg-ds-main/85 px-8 py-5 backdrop-blur">
+      <div className="border-b border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_85%,transparent)] px-8 py-5 backdrop-blur">
         <div className="flex w-full items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-[24px] font-semibold text-ds-ink">{meta.title}</h1>
@@ -2524,7 +2524,7 @@ export function DataCompliancePanel({
                     value={taskId}
                     onChange={(event) => setTaskId(event.target.value)}
                     placeholder="任务编号"
-                    className="min-w-0 flex-1 rounded-full border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink outline-none focus:border-accent/40 focus:ring-2 focus:ring-accent/15"
+                    className="min-w-0 flex-1 rounded-full border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)]"
                   />
                   <button
                     type="button"

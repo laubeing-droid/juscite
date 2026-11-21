@@ -15,7 +15,7 @@ export function AstryxIconButton({
     <button
       type="button"
       className={cn(
-        'inline-flex h-8 w-8 items-center justify-center rounded-lg text-ds-muted transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-45 hover:bg-ds-hover hover:text-ds-ink',
+        'inline-flex h-8 w-8 items-center justify-center rounded-lg text-ds-muted transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] disabled:cursor-not-allowed disabled:opacity-45 hover:bg-ds-hover hover:text-ds-ink',
         className
       )}
       {...props}

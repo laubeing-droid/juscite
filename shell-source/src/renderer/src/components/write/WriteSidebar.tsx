@@ -500,7 +500,7 @@ function WriteEntryDialog({
             autoFocus
             value={dialog.value}
             onChange={(event) => onValueChange(event.target.value)}
-            className="mt-4 w-full rounded-xl border border-ds-border bg-ds-main/65 px-3 py-2 text-[14px] text-ds-ink outline-none transition focus:border-accent/40 focus:ring-1 focus:ring-accent/25"
+            className="mt-4 w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_65%,transparent)] px-3 py-2 text-[14px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)]"
           />
         ) : null}
         <div className="mt-5 flex justify-end gap-2">

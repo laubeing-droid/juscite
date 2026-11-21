@@ -98,7 +98,7 @@ function UserMessageBubble({
     return (
       <div className="ds-user-message">
         <UserAttachmentPreviews meta={block.meta} />
-        <div className="ds-user-message-bubble min-w-0 border border-accent/35 ring-1 ring-accent/15">
+        <div className="ds-user-message-bubble min-w-0 border border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)]">
           <textarea
             ref={textareaRef}
             value={draft}
@@ -514,7 +514,7 @@ function RuntimeMetaChips({
   ) {
     return null
   }
-  const chipClass = 'inline-flex max-w-full items-center gap-1 rounded-md border border-ds-border-muted bg-ds-card/75 px-1.5 py-0.5 text-[11px] font-medium text-ds-faint'
+  const chipClass = 'inline-flex max-w-full items-center gap-1 rounded-md border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_75%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-ds-faint'
   return (
     <div className={`mt-2 flex min-w-0 flex-wrap gap-1.5 ${align === 'right' ? 'justify-end' : ''}`}>
       {!hideAttachments && attachmentIds.length > 0 ? (
@@ -709,7 +709,7 @@ function UserInputBubble({
           const answer = answers[question.id]
           const otherSelected = answer?.label === USER_INPUT_OTHER_LABEL
           return (
-            <div key={question.id} className="rounded-xl border border-ds-border bg-ds-card/60 p-3">
+            <div key={question.id} className="rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_60%,transparent)] p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-ds-muted">
                   {question.header}
@@ -736,7 +736,7 @@ function UserInputBubble({
                       onClick={() => chooseOption(question, option.label)}
                       className={`rounded-lg border px-3 py-2 text-left transition disabled:cursor-default ${
                         selected
-                          ? 'border-accent/60 bg-accent/10 text-ds-ink'
+                          ? 'border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-ds-ink'
                           : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
                       }`}
                     >
@@ -759,7 +759,7 @@ function UserInputBubble({
                   }
                   className={`rounded-lg border px-3 py-2 text-left transition disabled:cursor-default ${
                     otherSelected
-                      ? 'border-accent/60 bg-accent/10 text-ds-ink'
+                      ? 'border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-ds-ink'
                       : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
                   }`}
                 >
@@ -777,7 +777,7 @@ function UserInputBubble({
                       chooseOption(question, USER_INPUT_OTHER_LABEL, e.target.value)
                     }
                     placeholder={t('userInputCustomPlaceholder')}
-                    className="min-h-20 resize-y rounded-lg border border-ds-border bg-ds-card px-3 py-2 text-[13px] leading-5 text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-accent/60 disabled:cursor-default disabled:opacity-80"
+                    className="min-h-20 resize-y rounded-lg border border-ds-border bg-ds-card px-3 py-2 text-[13px] leading-5 text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] disabled:cursor-default disabled:opacity-80"
                   />
                 ) : null}
               </div>
@@ -1097,7 +1097,7 @@ function ToolEntry({ block, nested = false }: { block: ToolBlock; nested?: boole
         ) : null}
       </button>
       {effectiveOpen && hasDetail ? (
-        <div className="ds-panel-strip min-w-0 border-t border-ds-border-muted/60 px-4 py-3">
+        <div className="ds-panel-strip min-w-0 border-t border-[color-mix(in_srgb,var(--ds-border-muted)_60%,transparent)] px-4 py-3">
           {patchText !== undefined ? (
             <DiffView patch={patchText} filePath={block.filePath} />
           ) : (

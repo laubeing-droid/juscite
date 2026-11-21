@@ -39,7 +39,7 @@ export function AstryxInput({
       ) : null}
       <div
         className={cn(
-          'flex items-stretch overflow-hidden rounded-xl border bg-ds-main/55 shadow-sm transition focus-within:border-accent/45 focus-within:ring-2 focus-within:ring-accent/15',
+          'flex items-stretch overflow-hidden rounded-xl border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] shadow-sm transition focus-within:border-[color-mix(in_srgb,var(--ds-accent)_45%,transparent)] focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)]',
           hasError
             ? 'border-amber-300 focus-within:border-amber-400 focus-within:ring-amber-200'
             : 'border-ds-border',

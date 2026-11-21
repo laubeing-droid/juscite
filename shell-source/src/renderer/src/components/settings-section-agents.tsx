@@ -294,8 +294,8 @@ function AdvancedSettingsDisclosure({
   children: ReactNode
 }): ReactElement {
   return (
-    <details className="group overflow-hidden rounded-xl border border-ds-border-muted bg-ds-main/35">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-ds-hover/70 [&::-webkit-details-marker]:hidden">
+    <details className="group overflow-hidden rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)]">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[color-mix(in_srgb,var(--ds-surface-hover)_70%,transparent)] [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
           <span className="block text-[13px] font-semibold text-ds-ink">{title}</span>
           {description ? (
@@ -304,7 +304,7 @@ function AdvancedSettingsDisclosure({
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-ds-faint transition group-open:rotate-180" strokeWidth={1.9} />
       </summary>
-      <div className="border-t border-ds-border-muted bg-ds-card/45">{children}</div>
+      <div className="border-t border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_45%,transparent)]">{children}</div>
     </details>
   )
 }
@@ -829,12 +829,12 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           </button>
                         </div>
                         {activeProvider ? (
-                          <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-ds-main/35 p-3">
+                          <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
                             <div className="grid gap-3 md:grid-cols-2">
                               <label className="grid gap-1.5 text-[12px] font-semibold text-ds-muted">
                                 {t('modelProviderName')}
                                 <input
-                                  className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] font-normal text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                                  className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] font-normal text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                                   value={activeProvider.name}
                                   onChange={(e) => updateModelProvider(activeProvider.id, { name: e.target.value })}
                                 />
@@ -864,7 +864,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             <label className="grid gap-1.5 text-[12px] font-semibold text-ds-muted">
                               {t('modelProviderBaseUrl')}
                               <input
-                                className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] font-normal text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                                className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] font-normal text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                                 value={activeProvider.baseUrl}
                                 placeholder={t('baseUrlPlaceholder')}
                                 onChange={(e) => {
@@ -894,7 +894,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             <label className="grid gap-1.5 text-[12px] font-semibold text-ds-muted">
                               {t('modelProviderModels')}
                               <textarea
-                                className="min-h-24 w-full min-w-0 resize-y rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12.5px] font-normal text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                                className="min-h-24 w-full min-w-0 resize-y rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12.5px] font-normal text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                                 value={activeProvider.models.join('\n')}
                                 placeholder="deepseek-v4-pro&#10;deepseek-flash"
                                 onChange={(e) => updateModelProvider(activeProvider.id, {
@@ -960,7 +960,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     control={
                       <div className="w-full min-w-0 md:max-w-md">
                         <input
-                          className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                          className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           value={juscite.baseUrl}
                           placeholder={t('jusciteBaseUrlPlaceholder')}
                           onChange={(e) => updateJuscite({ baseUrl: e.target.value })}
@@ -986,7 +986,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           className={`w-28 rounded-xl border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:outline-none focus:ring-1 ${
                             portError
                               ? 'border-red-400 focus:ring-red-300'
-                              : 'border-ds-border focus:border-accent/40 focus:ring-accent/30'
+                              : 'border-ds-border focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]'
                           }`}
                           value={juscite.port}
                           onChange={(e) => updateJuscite({ port: Number(e.target.value) })}
@@ -1002,7 +1002,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('jusciteBinaryDesc')}
                     control={
                       <input
-                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30 md:max-w-md"
+                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
                         placeholder={t('jusciteBinaryPlaceholder')}
                         value={juscite.binaryPath}
                         onChange={(e) => updateJuscite({ binaryPath: e.target.value })}
@@ -1014,7 +1014,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('jusciteDataDirDesc')}
                     control={
                       <input
-                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30 md:max-w-md"
+                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
                         placeholder={DEFAULT_JUSCITE_DATA_DIR}
                         value={juscite.dataDir}
                         onChange={(e) => updateJuscite({ dataDir: e.target.value })}
@@ -1110,7 +1110,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             type="number"
                             min={1}
                             max={100000}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={tokenEconomy.historyHygiene.maxToolResultLines}
                             onChange={(e) => updateHistoryHygiene({ maxToolResultLines: Number(e.target.value) })}
                           />
@@ -1122,7 +1122,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={512}
                             max={8388608}
                             step={1024}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={tokenEconomy.historyHygiene.maxToolResultBytes}
                             onChange={(e) => updateHistoryHygiene({ maxToolResultBytes: Number(e.target.value) })}
                           />
@@ -1134,7 +1134,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={128}
                             max={256000}
                             step={128}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={tokenEconomy.historyHygiene.maxToolResultTokens}
                             onChange={(e) => updateHistoryHygiene({ maxToolResultTokens: Number(e.target.value) })}
                           />
@@ -1146,7 +1146,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={512}
                             max={8388608}
                             step={1024}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={tokenEconomy.historyHygiene.maxToolArgumentStringBytes}
                             onChange={(e) =>
                               updateHistoryHygiene({ maxToolArgumentStringBytes: Number(e.target.value) })}
@@ -1159,7 +1159,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={128}
                             max={64000}
                             step={128}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={tokenEconomy.historyHygiene.maxToolArgumentStringTokens}
                             onChange={(e) =>
                               updateHistoryHygiene({ maxToolArgumentStringTokens: Number(e.target.value) })}
@@ -1171,7 +1171,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             type="number"
                             min={1}
                             max={10000}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={tokenEconomy.historyHygiene.maxArrayItems}
                             onChange={(e) => updateHistoryHygiene({ maxArrayItems: Number(e.target.value) })}
                           />
@@ -1286,7 +1286,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('jusciteStorageSqlitePathDesc')}
                     control={
                       <input
-                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30 md:max-w-md"
+                        className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
                         value={storage.sqlitePath}
                         disabled={storage.backend !== 'hybrid'}
                         placeholder={t('jusciteStorageSqlitePathPlaceholder')}
@@ -1306,7 +1306,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             type="number"
                             min={1024}
                             step={1024}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={contextCompaction.defaultSoftThreshold}
                             onChange={(e) => updateContextCompaction({ defaultSoftThreshold: Number(e.target.value) })}
                           />
@@ -1317,7 +1317,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             type="number"
                             min={1024}
                             step={1024}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={contextCompaction.defaultHardThreshold}
                             onChange={(e) => updateContextCompaction({ defaultHardThreshold: Number(e.target.value) })}
                           />
@@ -1349,7 +1349,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={1000}
                             max={120000}
                             step={1000}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={contextCompaction.summaryTimeoutMs}
                             onChange={(e) => updateContextCompaction({ summaryTimeoutMs: Number(e.target.value) })}
                           />
@@ -1361,7 +1361,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={64}
                             max={16000}
                             step={64}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={contextCompaction.summaryMaxTokens}
                             onChange={(e) => updateContextCompaction({ summaryMaxTokens: Number(e.target.value) })}
                           />
@@ -1373,7 +1373,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={1024}
                             max={8388608}
                             step={1024}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={contextCompaction.summaryInputMaxBytes}
                             onChange={(e) => updateContextCompaction({ summaryInputMaxBytes: Number(e.target.value) })}
                           />
@@ -1403,7 +1403,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             type="number"
                             min={1}
                             max={128}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={runtimeTuning.toolStorm.windowSize}
                             disabled={!runtimeTuning.toolStorm.enabled}
                             onChange={(e) => updateToolStorm({ windowSize: Number(e.target.value) })}
@@ -1415,7 +1415,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             type="number"
                             min={2}
                             max={128}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={runtimeTuning.toolStorm.threshold}
                             disabled={!runtimeTuning.toolStorm.enabled}
                             onChange={(e) => updateToolStorm({ threshold: Number(e.target.value) })}
@@ -1433,7 +1433,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                         min={1024}
                         max={16777216}
                         step={1024}
-                        className="w-40 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                        className="w-40 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                         value={runtimeTuning.toolArgumentRepair.maxStringBytes}
                         onChange={(e) => updateToolArgumentRepair({ maxStringBytes: Number(e.target.value) })}
                       />
@@ -1478,16 +1478,16 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           ))}
                         </div>
                         <div className="grid gap-2 text-[12.5px] text-ds-muted sm:grid-cols-2">
-                          <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                          <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                             {t('jusciteRuntimeModel')}: <span className="font-mono text-ds-ink">{runtimeInfo?.capabilities?.model?.id ?? 'unknown'}</span>
                           </div>
-                          <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                          <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                             {t('jusciteRuntimePid')}: <span className="font-mono text-ds-ink">{runtimeInfo?.pid ?? 'unknown'}</span>
                           </div>
-                          <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                          <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                             MCP: <span className="font-mono text-ds-ink">{runtimeInfo?.capabilities?.mcp?.connectedServers ?? 0}/{runtimeInfo?.capabilities?.mcp?.configuredServers ?? 0}</span>
                           </div>
-                          <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                          <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                             Web: <span className="font-mono text-ds-ink">{runtimeInfo?.capabilities?.web?.provider ?? 'none'}</span>
                           </div>
                         </div>
@@ -1512,16 +1512,16 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     wideControl
                     control={
                       <div className="grid gap-2 text-[12.5px] text-ds-muted sm:grid-cols-2">
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('jusciteDiagnosticsProviders')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.providers?.length ?? 0}</span>
                         </div>
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('jusciteDiagnosticsMcpServers')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.mcpServers?.length ?? 0}</span>
                         </div>
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('jusciteDiagnosticsSkills')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.skills?.skills?.length ?? 0}</span>
                         </div>
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('jusciteDiagnosticsAttachments')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.attachments?.count ?? 0}</span>
                         </div>
                       </div>
@@ -1532,7 +1532,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('jusciteMemoryRecordsDesc')}
                     wideControl
                     control={
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-3">
                         <div>
                           <div className="text-[14px] font-semibold text-ds-ink">
                             {t('jusciteMemoryActiveCount', {
@@ -1548,7 +1548,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                         <button
                           type="button"
                           onClick={openMemorySettings}
-                          className="inline-flex min-h-8 items-center rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                          className="inline-flex min-h-8 items-center rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                         >
                           {t('jusciteMemoryManage')}
                         </button>
@@ -1585,7 +1585,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('skillsPathDesc')}
                     control={
                       <div className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-muted shadow-sm">
-                        <code className="block break-all rounded-lg bg-ds-main/70 px-2 py-1 font-mono text-[12px] text-ds-ink">
+                        <code className="block break-all rounded-lg bg-[color-mix(in_srgb,var(--ds-bg-main)_70%,transparent)] px-2 py-1 font-mono text-[12px] text-ds-ink">
                           {selectedSkillRoot?.path || t('skillsRootUnavailable')}
                         </code>
                       </div>
@@ -1609,7 +1609,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                         }
                         spellCheck={false}
                         placeholder={selectedSkillRoot?.path || '~/.agents/skills'}
-                        className="min-h-24 w-full rounded-2xl border border-ds-border bg-ds-card px-4 py-3 font-mono text-[13px] leading-6 text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                        className="min-h-24 w-full rounded-2xl border border-ds-border bg-ds-card px-4 py-3 font-mono text-[13px] leading-6 text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                       />
                     }
                   />
@@ -1669,12 +1669,12 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                         ) : null}
                         <div className="grid min-w-0 gap-2">
                           {mcpSummary.servers.length === 0 ? (
-                            <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-3 text-[13px] text-ds-faint">
+                            <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-3 text-[13px] text-ds-faint">
                               {t('mcpServersEmpty')}
                             </div>
                           ) : (
                             mcpSummary.servers.map((server: McpServerSummary) => (
-                              <div key={server.id} className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                              <div key={server.id} className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                                   <div className="min-w-0 flex-1">
                                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1751,7 +1751,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('mcpYuandianDesc')}
                     wideControl
                     control={
-                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-ds-main/35 p-3">
+                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
                         <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
                           <input
                             type="password"
@@ -1759,7 +1759,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             onChange={(event) => setMcpYuandianApiKey(event.target.value)}
                             placeholder={t('mcpYuandianKeyPlaceholder')}
                             autoComplete="off"
-                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <button
                             type="button"
@@ -1785,7 +1785,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('mcpWkDesc')}
                     wideControl
                     control={
-                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-ds-main/35 p-3">
+                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
                         <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
                           <input
                             type="password"
@@ -1793,7 +1793,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             onChange={(event) => setMcpWkApiKey(event.target.value)}
                             placeholder={t('mcpWkKeyPlaceholder')}
                             autoComplete="off"
-                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <button
                             type="button"
@@ -1819,7 +1819,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('mcpQccDesc')}
                     wideControl
                     control={
-                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-ds-main/35 p-3">
+                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
                         <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
                           <input
                             type="password"
@@ -1827,7 +1827,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             onChange={(event) => setMcpQccApiKey(event.target.value)}
                             placeholder={t('mcpQccKeyPlaceholder')}
                             autoComplete="off"
-                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <button
                             type="button"
@@ -1853,7 +1853,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('mcpTycDesc')}
                     wideControl
                     control={
-                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-ds-main/35 p-3">
+                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
                         <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
                           <input
                             type="password"
@@ -1861,7 +1861,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             onChange={(event) => setMcpTycApiKey(event.target.value)}
                             placeholder={t('mcpTycKeyPlaceholder')}
                             autoComplete="off"
-                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <button
                             type="button"
@@ -1887,13 +1887,13 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('mcpCustomAddDesc')}
                     wideControl
                     control={
-                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-ds-main/35 p-3">
+                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
                         <div className="grid gap-3 md:grid-cols-3">
                           <input
                             value={mcpNewId}
                             onChange={(event) => setMcpNewId(event.target.value)}
                             placeholder={t('mcpCustomId')}
-                            className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <select
                             value={mcpNewTransport}
@@ -1909,14 +1909,14 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                               value={mcpNewCommand}
                               onChange={(event) => setMcpNewCommand(event.target.value)}
                               placeholder={t('mcpCustomCommand')}
-                              className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                              className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             />
                           ) : (
                             <input
                               value={mcpNewUrl}
                               onChange={(event) => setMcpNewUrl(event.target.value)}
                               placeholder={t('mcpCustomUrl')}
-                              className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                              className="h-10 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             />
                           )}
                         </div>
@@ -1926,21 +1926,21 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             onChange={(event) => setMcpNewArgs(event.target.value)}
                             placeholder={t('mcpCustomArgs')}
                             spellCheck={false}
-                            className="min-h-20 rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12px] leading-5 text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="min-h-20 rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12px] leading-5 text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <textarea
                             value={mcpNewHeaders}
                             onChange={(event) => setMcpNewHeaders(event.target.value)}
                             placeholder={t('mcpCustomHeaders')}
                             spellCheck={false}
-                            className="min-h-20 rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12px] leading-5 text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="min-h-20 rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12px] leading-5 text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                           <textarea
                             value={mcpNewEnv}
                             onChange={(event) => setMcpNewEnv(event.target.value)}
                             placeholder={t('mcpCustomEnv')}
                             spellCheck={false}
-                            className="min-h-20 rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12px] leading-5 text-ds-ink shadow-sm outline-none focus:border-accent/40 focus:ring-1 focus:ring-accent/30"
+                            className="min-h-20 rounded-xl border border-ds-border bg-ds-card px-3 py-2 font-mono text-[12px] leading-5 text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                           />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1992,7 +1992,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           <input
                             type="number"
                             min={1}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={mcpSearch.autoThresholdToolCount}
                             disabled={!mcpSearch.enabled}
                             onChange={(e) => updateMcpSearch({ autoThresholdToolCount: Number(e.target.value) })}
@@ -2003,7 +2003,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           <input
                             type="number"
                             min={1}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={mcpSearch.topKDefault}
                             disabled={!mcpSearch.enabled}
                             onChange={(e) => updateMcpSearch({ topKDefault: Number(e.target.value) })}
@@ -2014,7 +2014,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           <input
                             type="number"
                             min={1}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={mcpSearch.topKMax}
                             disabled={!mcpSearch.enabled}
                             onChange={(e) => updateMcpSearch({ topKMax: Number(e.target.value) })}
@@ -2027,7 +2027,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                             min={0}
                             max={1}
                             step={0.01}
-                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                             value={mcpSearch.minScore}
                             disabled={!mcpSearch.enabled}
                             onChange={(e) => updateMcpSearch({ minScore: Number(e.target.value) })}
@@ -2042,13 +2042,13 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     wideControl
                     control={
                       <div className="grid gap-2 text-[12.5px] text-ds-muted sm:grid-cols-3">
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('mcpSearchStatus')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.mcpSearch?.active ? t('mcpSearchActive') : t('mcpSearchInactive')}</span>
                         </div>
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('mcpSearchIndexed')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.mcpSearch?.indexedToolCount ?? runtimeInfo?.capabilities?.mcp?.search?.indexedToolCount ?? 0}</span>
                         </div>
-                        <div className="rounded-xl border border-ds-border-muted bg-ds-main/40 px-3 py-2">
+                        <div className="rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_40%,transparent)] px-3 py-2">
                           {t('mcpSearchAdvertised')}: <span className="font-mono text-ds-ink">{toolDiagnostics?.mcpSearch?.advertisedToolCount ?? runtimeInfo?.capabilities?.mcp?.search?.advertisedToolCount ?? 0}</span>
                         </div>
                       </div>
@@ -2059,7 +2059,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     description={t('mcpPathDesc')}
                     control={
                       <div className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-muted shadow-sm">
-                        <code className="block break-all rounded-lg bg-ds-main/70 px-2 py-1 font-mono text-[12px] text-ds-ink">
+                        <code className="block break-all rounded-lg bg-[color-mix(in_srgb,var(--ds-bg-main)_70%,transparent)] px-2 py-1 font-mono text-[12px] text-ds-ink">
                           {mcpConfigPath}
                         </code>
                       </div>
@@ -2071,7 +2071,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                     wideControl
                     control={
                       <div className="flex w-full flex-col gap-3">
-                        <div className="rounded-xl border border-ds-border bg-ds-main/50 px-3 py-2 text-[12px] leading-5 text-ds-muted">
+                        <div className="rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_50%,transparent)] px-3 py-2 text-[12px] leading-5 text-ds-muted">
                           {mcpConfigExists ? t('mcpFileStatusReady') : t('mcpFileStatusMissing')}
                         </div>
                         <textarea
@@ -2079,7 +2079,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           onChange={(e) => setMcpConfigText(e.target.value)}
                           spellCheck={false}
                           placeholder={mcpLoading ? t('loading') : ''}
-                          className="min-h-[320px] w-full rounded-2xl border border-ds-border bg-ds-card px-4 py-3 font-mono text-[13px] leading-6 text-ds-ink shadow-sm focus:border-accent/40 focus:outline-none focus:ring-1 focus:ring-accent/30"
+                          className="min-h-[320px] w-full rounded-2xl border border-ds-border bg-ds-card px-4 py-3 font-mono text-[13px] leading-6 text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
                         />
                       </div>
                     }

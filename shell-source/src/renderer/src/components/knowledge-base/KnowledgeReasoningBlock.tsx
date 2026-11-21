@@ -33,7 +33,7 @@ export function KnowledgeAssistantContent({
   return (
     <div className="min-w-0">
       {legacyParts.reasoning ? (
-        <details className="group/reasoning mb-3 rounded-[8px] border border-ds-border bg-ds-card/55">
+        <details className="group/reasoning mb-3 rounded-[8px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_55%,transparent)]">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-[11.5px] font-medium text-[var(--ds-muted)] outline-none transition hover:text-[var(--ds-ink)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ds-accent)]">
             <ChevronRight
               className="h-3.5 w-3.5 shrink-0 transition-transform group-open/reasoning:rotate-90"

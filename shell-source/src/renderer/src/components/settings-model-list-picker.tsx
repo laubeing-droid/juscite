@@ -275,7 +275,7 @@ export function ModelListPicker({
           <div className="border-b border-ds-border p-2">
             <input
               autoFocus
-              className="w-full rounded-[12px] border border-ds-border bg-ds-main/60 px-2.5 py-1.5 text-[13px] text-ds-ink focus:border-accent/40 focus:outline-none"
+              className="w-full rounded-[12px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-2.5 py-1.5 text-[13px] text-ds-ink focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none"
               placeholder={t('modelListFilterPlaceholder')}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
@@ -314,7 +314,7 @@ export function ModelListPicker({
           </div>
           <div className="flex items-center gap-2 border-t border-ds-border p-2">
             <input
-              className="w-full rounded-[12px] border border-ds-border bg-ds-main/60 px-2.5 py-1.5 font-mono text-[12.5px] text-ds-ink focus:border-accent/40 focus:outline-none"
+              className="w-full rounded-[12px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_60%,transparent)] px-2.5 py-1.5 font-mono text-[12.5px] text-ds-ink focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none"
               placeholder={t('modelListAddPlaceholder')}
               value={customId}
               onChange={(e) => setCustomId(e.target.value)}

@@ -205,7 +205,7 @@ export function InitialSetupDialog(): ReactElement {
   if (!form) {
     return (
       <div className="ds-no-drag fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4 backdrop-blur-md dark:bg-black/70">
-        <div className="rounded-xl border border-ds-border bg-ds-card/95 px-5 py-4 text-sm text-ds-muted shadow-panel backdrop-blur-xl">
+        <div className="rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] px-5 py-4 text-sm text-ds-muted shadow-panel backdrop-blur-xl">
           {t('loading')}
         </div>
       </div>

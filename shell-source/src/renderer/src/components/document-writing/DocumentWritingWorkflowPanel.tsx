@@ -48,7 +48,7 @@ function GuidanceComposer(): ReactElement {
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder="补充信息或引导方向，发送给 Agent…"
-        className="min-w-0 flex-1 rounded-[9px] border border-ds-border bg-ds-subtle px-2.5 py-1.5 text-[12px] text-ds-ink outline-none placeholder:text-ds-faint focus:border-accent/50"
+        className="min-w-0 flex-1 rounded-[9px] border border-ds-border bg-ds-subtle px-2.5 py-1.5 text-[12px] text-ds-ink outline-none placeholder:text-ds-faint focus:border-[color-mix(in_srgb,var(--ds-accent)_50%,transparent)]"
       />
       <button
         type="submit"
@@ -71,7 +71,7 @@ export function DocumentWritingWorkflowPanel(): ReactElement | null {
       <button
         type="button"
         onClick={() => setWorkflowVisibility('expanded')}
-        className="ds-no-drag fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-ds-border bg-ds-card/95 px-3 py-2 text-[12px] font-semibold text-ds-ink shadow-[0_14px_34px_rgba(15,23,42,0.16)] backdrop-blur-xl"
+        className="ds-no-drag fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] px-3 py-2 text-[12px] font-semibold text-ds-ink shadow-[0_14px_34px_rgba(15,23,42,0.16)] backdrop-blur-xl"
         title="展开文书工作流"
       >
         {workflow.status === 'running' ? <ThinkingOrbStatus state={runningWorkflowOrbState(workflow.reasoning, workflow.lastTool)} size={20} /> : workflow.status === 'partial' ? <CircleAlert className="h-3.5 w-3.5 text-amber-500" /> : <SearchCheck className="h-3.5 w-3.5 text-emerald-500" />}
@@ -83,9 +83,9 @@ export function DocumentWritingWorkflowPanel(): ReactElement | null {
 
   const activeStage = workflow.stages.find((stage) => stage.status === 'running')
   return (
-    <aside className="ds-no-drag fixed bottom-5 right-5 z-40 w-[min(360px,calc(100vw-2.5rem))] overflow-hidden rounded-[18px] border border-ds-border bg-ds-card/95 shadow-[0_22px_58px_rgba(15,23,42,0.2)] backdrop-blur-xl dark:shadow-[0_28px_72px_rgba(0,0,0,0.42)]">
+    <aside className="ds-no-drag fixed bottom-5 right-5 z-40 w-[min(360px,calc(100vw-2.5rem))] overflow-hidden rounded-[18px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] shadow-[0_22px_58px_rgba(15,23,42,0.2)] backdrop-blur-xl dark:shadow-[0_28px_72px_rgba(0,0,0,0.42)]">
       <div className="flex items-start gap-3 border-b border-ds-border-muted px-4 py-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-accent/12 text-accent">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--ds-accent)_12%,transparent)] text-accent">
           {workflow.status === 'running' ? <ThinkingOrbStatus state={runningWorkflowOrbState(workflow.reasoning, workflow.lastTool)} size={20} /> : <SearchCheck className="h-4 w-4" strokeWidth={2} />}
         </span>
         <div className="min-w-0 flex-1">
