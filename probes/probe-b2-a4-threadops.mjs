@@ -43,6 +43,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createServer as netCreateServer } from 'node:net';
 import { spawnRt, waitReady, req, collectSse, cleanupRt, makeChecks, sleep, REPO_ROOT, ensureAbiCompatibleNode } from './rig.mjs';
 
 // Phase 2 是进程内真实 store/delegate rig（rig.mjs:76-89 口径，probe-b2-guardrails11
@@ -50,7 +51,25 @@ import { spawnRt, waitReady, req, collectSse, cleanupRt, makeChecks, sleep, REPO
 // 必须先于任何 checks/state。
 ensureAbiCompatibleNode();
 
-const PORT = 18948;
+// 门禁修复轮（2026-11-21，批7-15 #33 标准门禁第 1/5 轮 b2-a4 红）：固定端口被占
+// （残留监听/TIME_WAIT）或机器负载致 runtime 12s 内未就绪时，waitReady 返回 null
+// 后首个 req() 以未捕获 TypeError 裸崩，A4-BOOT 的 rt.stderr 诊断被吞、finish 不达。
+// 根修三件（零断言变更）：①端口首选 18948、被占顺延取空闲口（含 MCP 段 PORT+2 偏移不变）；
+// ②就绪预算 12s→30s（就绪等待非断言，真死仍红）；③boot 未就绪→具名 FAIL 携
+// rt.stderr 走 finish+cleanupRt 干净退出，不再裸崩。
+async function pickPort(preferred) {
+  for (let p = preferred; p < preferred + 50; p++) {
+    const free = await new Promise((resolve) => {
+      const s = netCreateServer();
+      s.once('error', () => resolve(false));
+      s.listen(p, '127.0.0.1', () => s.close(() => resolve(true)));
+    });
+    if (free) return p;
+  }
+  return preferred; // 区段全被占则维持旧行为：spawn 绑定失败走下方 boot 守卫干净红
+}
+
+const PORT = await pickPort(18948);
 const MCP_ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'tools', 'mcp-server.js');
 const { check, finish } = makeChecks();
 
@@ -65,8 +84,16 @@ if (!existsSync(MCP_ENTRY)) {
 // ===========================================================================
 const rt = spawnRt({ port: PORT });
 try {
-  const ready = await waitReady(rt);
+  const ready = await waitReady(rt, 30000);
   check('A4-BOOT', 'runtime ready', Boolean(ready), rt.stderr.slice(-200));
+  if (!ready) {
+    // 门禁修复轮：boot 未就绪时保留 A4-BOOT 的 FAIL 记录与 rt.stderr 诊断，
+    // 走 finish 干净退出（exit 1），不得以未捕获异常裸崩吞诊断。
+    console.error(`FAIL: runtime not ready on port ${PORT} within 30s; stderr tail:\n${rt.stderr.slice(-600) || '(empty)'}`);
+    const code = finish('probe-b2-a4-threadops');
+    cleanupRt(rt);
+    process.exit(code || 1);
+  }
 
   const waitTurnDone = async (tid, turnId, ms = 8000) => {
     const t0 = Date.now();
