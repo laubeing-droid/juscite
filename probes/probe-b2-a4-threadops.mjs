@@ -57,6 +57,12 @@ ensureAbiCompatibleNode();
 // 根修三件（零断言变更）：①端口首选 18948、被占顺延取空闲口（含 MCP 段 PORT+2 偏移不变）；
 // ②就绪预算 12s→30s（就绪等待非断言，真死仍红）；③boot 未就绪→具名 FAIL 携
 // rt.stderr 走 finish+cleanupRt 干净退出，不再裸崩。
+// 门禁修复轮 2（2026-11-21，批7-02 后标准门禁第 1/5 轮再红一次）：编排层 30s 内未就绪、
+// stderr 空、进程未死——健康 boot 在 JUSCITE_READY 前本就 stderr 静音（token 已设/无
+// keychain 行/插件清单缺省缺失三路都无输出），旧诊断无法区分「慢」与「卡」。根修两件
+// （零断言变更）：④就绪预算 30s→90s（门禁套件连跑时机器负载尖峰下 boot 仍有余量；
+// rt.dead 仍短路=真死不多等）；⑤A4-BOOT 诊断携 dead/exitCode/stdout 尾（READY 行在
+// stdout，stderr 空时 stdout 尾是判形状唯一证据），下次红可自名形状。
 async function pickPort(preferred) {
   for (let p = preferred; p < preferred + 50; p++) {
     const free = await new Promise((resolve) => {
@@ -84,12 +90,15 @@ if (!existsSync(MCP_ENTRY)) {
 // ===========================================================================
 const rt = spawnRt({ port: PORT });
 try {
-  const ready = await waitReady(rt, 30000);
-  check('A4-BOOT', 'runtime ready', Boolean(ready), rt.stderr.slice(-200));
+  // 门禁修复轮 2：预算 30s→90s（就绪等待非断言，rt.dead 短路=真死不多等）
+  const ready = await waitReady(rt, 90000);
+  check('A4-BOOT', 'runtime ready', Boolean(ready),
+    `dead=${rt.dead} exitCode=${rt.child.exitCode} stderr=${rt.stderr.slice(-160) || '(empty)'} stdout=${rt.stdout.slice(-160) || '(empty)'}`);
   if (!ready) {
-    // 门禁修复轮：boot 未就绪时保留 A4-BOOT 的 FAIL 记录与 rt.stderr 诊断，
-    // 走 finish 干净退出（exit 1），不得以未捕获异常裸崩吞诊断。
-    console.error(`FAIL: runtime not ready on port ${PORT} within 30s; stderr tail:\n${rt.stderr.slice(-600) || '(empty)'}`);
+    // 门禁修复轮：boot 未就绪时保留 A4-BOOT 的 FAIL 记录与诊断，走 finish 干净
+    // 退出（exit 1），不得以未捕获异常裸崩吞诊断。修复轮 2：诊断增 stdout 尾
+    // （READY 行在 stdout，健康 boot READY 前 stderr 静音——stdout 尾是判形状唯一证据）。
+    console.error(`FAIL: runtime not ready on port ${PORT} within 90s; dead=${rt.dead} exitCode=${rt.child.exitCode}\nstderr tail:\n${rt.stderr.slice(-600) || '(empty)'}\nstdout tail:\n${rt.stdout.slice(-600) || '(empty)'}`);
     const code = finish('probe-b2-a4-threadops');
     cleanupRt(rt);
     process.exit(code || 1);
