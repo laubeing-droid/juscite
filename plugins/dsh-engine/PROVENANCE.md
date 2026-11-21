@@ -1,13 +1,16 @@
-# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包）
+# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
 > **零拆解移植**——「整包形态驻留」限 engine 三包（workspace/skills/docs）；
-> flow 包（批7-04，例外来源=zcode 冻结仓，见「flow 包（批7-04）」节）**非整包**：
-> 上游 packages/juscite-flow/src 共 10 件只进 1 件（quote-back.mjs 逐字节拷贝）
-> +宿主半 index.js/package.json/cordis.patch.yml/README 本仓新写（见该节拷贝口径）。
+> flow 包（批7-04，例外来源=zcode 冻结仓，见「flow 包（批7-04）」节）与
+> legal 包（批7-05，同 zcode 来源，见「legal 包（批7-05）」节）**非整包**：
+> flow 上游 packages/juscite-flow/src 共 10 件只进 1 件（quote-back.mjs 逐字节拷贝），
+> legal 上游 packages/juscite-legal 只进 1 件（tabularExportGuard.ts **TS→ESM 转写**，
+> 源件为 .ts 宿主 node22 不能 import——非逐字节情形，转写口径见该节）
+> +宿主半 index.js/package.json/cordis.patch.yml/README 两包均本仓新写。
 > runtime `src/` 零改动；唯一整合通道 =
 > DSH 宿主（`runtime/src/host/dsh/`，#21/#33 前序成果）按 `plugins.json` 装配
-> （四包同一通道：既有 plugins.json 机制+defineTool 形态，零新造注册面/装载器/
+> （五包同一通道：既有 plugins.json 机制+defineTool 形态，零新造注册面/装载器/
 > 审批路径/插件格式）。
 
 ## 来源与等值
@@ -70,6 +73,58 @@
   本票联动零回归=probe-b5a-legal-integration.mjs 复跑全绿。
 
 
+## legal 包（批7-05，主仓 issue #23；来源=zcode 冻结仓非 engine fork）
+
+- **来源更正记账**：票文/派单称「engine juscite-legal 包」——engine fork
+  检出（`.tmp-dsh-study/juscite-engine`）`packages/` 实证无 juscite-legal 包
+  （目录清单零命中），juscite-legal 实在 **zcode 冻结仓**
+  `packages/juscite-legal/`（salvage-zcode.md 漏项 #14 同证，业主圈定出处即
+  该文档）。zcode 冻结资产 = 工作区 AGENTS.md DSH 铁律 2 明列「**非插件形态
+  资产**」→ 走移植路线装进本池（#22 flow 包先例同款）；源件非插件形态
+  （纯函数 kernel 件零 defineTool），宿主半 `legal/index.js` 为本仓新写
+  （形态样板=池内既有四包）。
+- 来源提交：juscite-zcode `main` @ `f532448ca6ea241093094673fee4aeb503b86332`
+  （2026-11-11 freeze Juscite archive and DSH handoff，冻结归档谱系）
+- 拷贝口径：能力核心 `legal/tabular-export-guard.mjs` =
+  zcode `packages/juscite-legal/src/kernel/tabularExportGuard.ts`（51 行）
+  **TS→ESM 转写**——仅剥离 TS 类型标注（`ReadonlySet<string>` /
+  `Readonly<Record<…>>` / 参数与返回值注记），逻辑语句与全部头注/行注
+  **逐行同源零语义改动**。**非逐字节拷贝情形，如实记账**：源件为
+  TypeScript，Juscite 宿主进程（hermes node22，无 type-stripping）不能
+  import .ts，池内既有各包均为 ESM .mjs——与 #22 quote-back.mjs（源件
+  本为 .mjs，逐字节）情形不同。源件 SHA-256（CRLF 原样字节）=
+  `ed04b7ac207124d02766250c3eecbabeb6764494c0718e79e2c3a8e8b17e8128`；
+  行为等值性实证 2026-11-21：系统 node26（默认 strip types）直接 import
+  源件 .ts 与转写件 .mjs 同输入对表——42 案例（源仓 vitest 20 负例 payload
+  + s01 全 16 场景 + 豁免/边界/非字符串/空值/BOM 前导）isCsvFormulaLead 与
+  csvFormulaGuard 结果逐位全同 + CSV_FORMULA_LEAD_CHARS 闭集逐位同
+  （施工期自验脚本留档 .tmp-cli-20261120/b705-equiv-check.mjs，不进仓）。
+  机制出处：源件头注自带声明——竞品情报《2026-11-01 官方开源与兄弟逆向波》
+  A 报告 §④ 条 6/7 机制学习（零文本搬运，文案自写）；OWASP CSV Injection
+  口径收口。零第三方代码复制，无新增披露面（THIRD-PARTY-NOTICES 零改动）。
+- 工具面（1，带 execute 过挂载期硬校验）：`csv_export_guard`（批量守卫
+  entries=[{value, ref?}] → 逐条 {lead, action, guarded}，与输入一一对应
+  零丢弃；命中前置 `'` 转义/其余原样放行；自产纯数字金额豁免；ref 可选
+  随行）。无 HTTP 面（inject 仅 tools）、无 client 半端、无 vendor。
+- 同包冗余面不挂载即治理：`src/kernel/` 其余 18 件（bridgeHttpBase /
+  caseGraphModel / caseTimelineModel / configWriteModel / conflictModel /
+  deliveryChainModel / diligenceBoardModel / diligenceChronicleModel /
+  diligenceLedgerModel / diligenceListModel / diligenceSchemaModel /
+  ediscUiModel / flowStudioModel / layeredMemoryModel / learningModel /
+  researchModel / skillActivationModel / subscriptionUiModel）+
+  `src/panels/` 全部渲染面（client 半）+ `test/` **不进池**。
+- 落点列（票面）：#15 导出面（富文本/表格导出）内嵌守卫件——插件化口径下
+  本票交付 = 守卫能力经宿主挂载落位 + 逐能力验收（对抗 s01 全场景对表）+
+  #15 交付探针联动零回归（probe-b6-g6-rich-copy.mjs 复跑）；导出面消费接线
+  （renderer 经工具通道调用守卫）属后续票（#22 document_anchor 消费接线
+  先例同款）。
+- 票面对照数字更正记账：票文/对照列称对抗测试 s01「48 断言」——zcode 冻结
+  s01（tests/adversarial/s01-csv-formula-injection.mjs，SHA-256
+  `a72cc8bc2b1d2a3d88455bca89a33ddca8870a7d07b6f562c99a8196055e99cc`）实测
+  **16 check**（MUST_BLOCK 10 + MUST_KEEP 6）；本票验收另加源仓 vitest
+  合同测试（test/tabularExportGuard.test.ts）20 负例 payload 对表，合计
+  36 注入/豁免场景零穿透（数字随探针回报具名，不以票面旧数为口径）。
+
 ## skills 包 compat 补丁（挂载必需，具名存证）
 
 - 现象：上游 DSH 对无 `execute` 的 defineTool **惰性校验**（skills 七工具在
@@ -88,7 +143,7 @@
   其余 13 文件仍与 fork 逐字节等值。上游基线升级（#33 跟踪制度触发 delta 票）时
   本补丁随链重放。
 
-## 池内四包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验）
+## 池内五包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫）
 
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
@@ -96,6 +151,7 @@
 | `skills/`（@juscite/dsh-skills） | zip.mjs 零依赖 ZIP 读取器+导入门禁 | skill_catalog / skill_get / skill_install / skill_uninstall / skill_restore / skill_import_zip / skill_save_custom（7） |
 | `docs/`（@juscite/dsh-docs，批7-02 #20） | 模板 CRUD + `{{var}}` 单遍渲染+missing 缺失变量跟踪 + 文书库（版本链/回收站）+ buildDocx 手写 ZIP/OOXML 三部件导出（Word/WPS 可开） | template_list / template_render / doc_export / document_list / document_get / document_create / document_update / document_delete / document_save_render / document_attachment / document_versions / document_restore_version / document_trash_list / document_restore_trash / document_purge（15） |
 | `flow/`（@juscite/dsh-flow，批7-04 #22） | 逐字引文回验三规则 T40-T42（归一空白子串匹配+全半角标点互认；无引文=fabricated 旗标零静默；severityRank 全序） | quote_back_verify / quote_back_severity_rank（2） |
+| `legal/`（@juscite/dsh-legal，批7-05 #23） | CSV 导出公式注入守卫（任一行首=+-@\t\r 闭集[全角折半角/零宽剥离]前置 `'` 转义；纯数字金额豁免；除前置 `'` 外零改写） | csv_export_guard（1） |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面
@@ -131,12 +187,17 @@ d96dafbf6b9aeb5a4202fa86cf87bf5d24d636b1d2352205c2bc34a7e9ec39d9  docs/cordis.pa
 15bc05ae793918c6fc6be54f10ccb8748cc6184013b236c45117191500c95f19  docs/README.md
 d14918080c089d4c9fb20e61b58cad9ec842b84cbccfd5b20a513cdd78305088  flow/quote-back.mjs  ← 批7-04（zcode f532448 原样逐字节，见 flow 包节）
 3306ed561802c87037ebbd81b6601a3e04c1f3653f2c7e8e0ff67a2654849652  runtime/scripts/document_anchor.py  ← 批7-04（zcode f532448 原样逐字节，池外资产）
+ed04b7ac207124d02766250c3eecbabeb6764494c0718e79e2c3a8e8b17e8128  zcode 源件 packages/juscite-legal/src/kernel/tabularExportGuard.ts  ← 批7-05 对表锚（CRLF 原样字节，TS 原件不进池；转写件见下行）
+a86aa278e13e66564b17779e96cee8ad7130d94f0629aed3b283dc7250fb0c63  legal/tabular-export-guard.mjs  ← 批7-05（上源件 TS→ESM 转写，行为等值 42 案例对表实证，见 legal 包节）
 ```
 
-注：flow 宿主半四件（index.js/package.json/cordis.patch.yml/README.md）为本仓
-新写，不属「来源等值对表」面，SHA 随 git 提交自证；上表新增两行为 zcode 原样
-件的对表锚。行尾口径：zcode 两源件为 CRLF（99/366 行对），上表 SHA=源件字节
-（CRLF）实测值；本仓 core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
+注：flow 宿主半四件（index.js/package.json/cordis.patch.yml/README.md）与
+legal 包五件（index.js[宿主半]/tabular-export-guard.mjs[转写件，行为等值
+实证代字节等值]/package.json/cordis.patch.yml/README.md）为本仓新写，不属
+「来源等值对表」面，SHA 随 git 提交自证；上表新增行为 zcode 原样件/源件的
+对表锚。行尾口径：zcode 两源件为 CRLF（99/366 行对；批7-05 源件
+tabularExportGuard.ts 同为 CRLF），上表 SHA=源件字节（CRLF）实测值；本仓
+core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 （blob=2e20ed12…/8e0eda84…，恰为源件去 CRLF 后哈希 2026-11-21 实证，内容零
 差异），checkout 回 CRLF 工作树时与源件逐字节同；与池内既有各件同一处理。
 
@@ -148,12 +209,20 @@ d14918080c089d4c9fb20e61b58cad9ec842b84cbccfd5b20a513cdd78305088  flow/quote-bac
   面不变）。产品默认装配（打包轮随包 manifests / boot 缺省指向）= 打包轮另账。
 - 验收探针：`probes/probe-b7-01-engine-mount.mjs`（批7-01 四能力；M 段池态断言
   批7-02 联动重定目标 2→3 包/16→31 工具/17→35 路由，批7-04 联动 3→4 包/
-  31→33 工具/审计 31→33，路由 35 不变=flow 零 HTTP 面）+
+  31→33 工具/审计 31→33，批7-05 联动 4→5 包/33→34 工具/审计 33→34，路由 35
+  不变=flow/legal 均零 HTTP 面）+
   `probes/probe-b7-02-docs-mount.mjs`（批7-02 docs 包逐能力验收：模板渲染→
   buildDocx 真 docx（结构三部件+Word/WPS COM 真开）+missing 缺字段如实报+
   文书库版本链/回收站+模板 CRUD；真宿主 `mountFromManifest` 全链，hermes
-  node22 进程内零端口；M 段池态断言批7-04 联动 3→4 包/31→33 工具/审计 31→33）+
+  node22 进程内零端口；M 段池态断言批7-04 联动 3→4 包/31→33 工具/审计 31→33，
+  批7-05 联动 4→5 包/33→34 工具/审计 33→34）+
   `probes/probe-b7-04-quote-anchor.mjs`（批7-04 flow 包逐能力验收 + s04 对抗
-  七场景 + document_anchor.py F50/F51 十七场景 + 4 模块退役；39 checks）。
+  七场景 + document_anchor.py F50/F51 十七场景 + 退役；39 checks；M 段池态
+  断言批7-05 联动 4→5 包/33→34 工具/审计 33→34）+
+  `probes/probe-b7-05-export-guard.mjs`（批7-05 legal 包逐能力验收：M 挂载段
+  5 包/34 工具 EXACT-NAME/柜台 35 路由不变/审计 34+35 + G 守卫段对抗 s01
+  全 16 场景对表（MUST_BLOCK 10 零穿透+MUST_KEEP 6 零改写）+源仓 vitest
+  20 负例全拦+金额豁免 lead 语义+形状负向+模块面 staged 转写件三导出直测 +
+  D 退役段五模块；17 checks）。
 - node 版本口径：hermes node22 = v22.23.5（`node:sqlite` ≥22.5 在位，workspace
   包 DatabaseSync 可载）；DSH/engine 侧独立执行动作按纪律走系统 node26。
