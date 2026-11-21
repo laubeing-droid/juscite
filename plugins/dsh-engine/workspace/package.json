@@ -1,0 +1,26 @@
+{
+  "name": "@juscite/dsh-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite workspace Host half: bounded case-workspace file listing / text reading / content search plus per-case research records, as model tools and same-origin HTTP routes.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "extract.mjs",
+    "vendor",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

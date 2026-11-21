@@ -1,0 +1,905 @@
+/**
+ * Juscite workspace — Host half (LEGACY-PARITY §3-⑥, A11/A21/A16 的"材料"一面).
+ *
+ * Two capabilities the old product exposed through `mcp-workspace`:
+ *
+ *   1. **案卷目录**：读案件里的 `workspace_path`（`@juscite/dsh-cases` 拥有的
+ *      `cases.db`，这里只读打开），列出文件、读文本、按内容检索。所有路径都被
+ *      约束在该目录内（拒绝 `..` 与绝对路径越界），读取与检索都有字节/条数上限。
+ *   2. **研究记录**：每个案件一份 JSON（`$DSH_HOME/data/juscite-research/<case>.json`），
+ *      保存主题、要点与候选法源/判例，供后续检索复用。
+ *
+ * 旧产品的 3 个技能资源工具（`list/read/search_skill_resources`）**不在此实现**：
+ * DSH 原生 Skills 已覆盖同一职责（见 LEGACY-PARITY A28/A11）。
+ *
+ * 存储：cases.db 只读；研究记录是 JSON 文件。路径可用 `JUSCITE_CASES_DB` /
+ * `JUSCITE_RESEARCH_DIR` 覆盖。
+ *
+ * HTTP API (same-origin, mounted on the DSH web server):
+ *
+ *   GET  /api/juscite-workspace/files?caseId=&subpath=&limit=
+ *   GET  /api/juscite-workspace/file?caseId=&path=&maxBytes=
+ *   GET  /api/juscite-workspace/search?caseId=&q=&limit=
+ *   GET  /api/juscite-workspace/research?caseId=
+ *   POST /api/juscite-workspace/research/save   { caseId, topic?, notes?, candidates? }
+ *
+ * @module @juscite/dsh-workspace
+ */
+
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { extractFile } from './extract.mjs'
+import { redactDocx } from './docx-redact.mjs'
+
+/** Stable Cordis plugin name; matches the profile patch row id. */
+export const name = 'juscite-workspace'
+
+/** The tool registry and the authenticated API channel are the two services this row needs. */
+export const inject = ['tools', 'connection']
+
+/** Directory entries skipped by both listing and search. */
+const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea', '.vscode'])
+
+/** 案卷目录的四件套（旧产品 `CASE_WORKSPACE_SUBDIRS`）。 */
+export const WORKSPACE_SUBDIRS = ['documents', 'evidence', 'notes', 'outputs']
+
+/** Create the four case subdirectories; returns the ones that were missing. */
+async function ensureWorkspaceDirs(root) {
+  const created = []
+  for (const name of WORKSPACE_SUBDIRS) {
+    const target = join(root, name)
+    if (existsSync(target)) continue
+    await mkdir(target, { recursive: true })
+    created.push(name)
+  }
+  return created
+}
+
+/**
+ * Open the cases database read-write (only 自动回填 会写，见 {@link caseAutofill}).
+ * @returns {DatabaseSync}
+ */
+function openCasesDbReadWrite() {
+  const dbPath = resolveCasesDbPath()
+  const db = new DatabaseSync(dbPath)
+  db.exec('PRAGMA busy_timeout = 4000')
+  return db
+}
+
+/** Heuristic field extraction from a legal document's plain text. */
+export function extractCaseFields(text) {
+  const source = String(text ?? '')
+  const fields = {}
+  const caseNo = /([（(]\d{4}[)）][^\s，。；;、]{1,24}号)/.exec(source)
+  if (caseNo !== null) fields.case_no = caseNo[1]
+  const court = /([\u4e00-\u9fa5]{2,20}人民法院)/.exec(source)
+  if (court !== null) fields.subtitle = court[1]
+  const party = /(?:原告|申请人)[：:]\s*([^\n，。；;]{1,30})/.exec(source)
+  if (party !== null) fields.party = `原告：${party[1].trim()}`
+  const amount = /(?:标的额|诉讼标的|金额|价款|欠款)[：:]?\s*(?:人民币)?\s*([0-9][0-9,，]*(?:\.[0-9]+)?)\s*(万元|元)?/.exec(source)
+  if (amount !== null) fields.amount = `${amount[1].replace(/[,，]/g, '')}${amount[2] ?? ''}`
+  const cause = /案由[：:]\s*([^\n，。；;]{2,20})/.exec(source)
+  if (cause !== null) fields.case_type = cause[1].trim()
+  return fields
+}
+
+/**
+ * 从一份案卷材料抽字段并回填案件（默认只填空字段）。
+ * @param {{ root: string }} found - readWorkspacePath 结果.
+ * @param {string} inputPath - 相对案卷路径.
+ * @param {{ overwrite?: boolean }} [options]
+ */
+async function caseAutofill(found, inputPath, options = {}) {
+  const target = resolveInside(found.root, inputPath)
+  if (!existsSync(target)) throw workspaceError(`文件不存在: ${inputPath}`, 404)
+  const extracted = await extractFile(await readFile(target), target)
+  if (extracted.text.trim() === '') throw workspaceError('材料没有可提取的文本（扫描件需 OCR）', 400)
+  const fields = extractCaseFields(extracted.text)
+  const names = Object.keys(fields)
+  if (names.length === 0) {
+    return { caseId: found.caseId, extracted: {}, updated: [], skipped: [] }
+  }
+  const db = openCasesDbReadWrite()
+  try {
+    const row = db.prepare('SELECT case_no, subtitle, party, amount, case_type FROM cases WHERE id = ?').get(found.caseId)
+    if (row === undefined) throw workspaceError(`案件不存在: ${found.caseId}`, 404)
+    const updated = []
+    const skipped = []
+    for (const name of names) {
+      const current = String(row[name] ?? '').trim()
+      if (current !== '' && options.overwrite !== true) {
+        skipped.push(name)
+        continue
+      }
+      db.prepare(`UPDATE cases SET ${name} = ?, updated_at = ? WHERE id = ?`)
+        .run(String(fields[name]), new Date().toISOString(), found.caseId)
+      updated.push(name)
+    }
+    return { caseId: found.caseId, extracted: fields, updated, skipped }
+  } finally {
+    db.close()
+  }
+}
+/**
+ * 归一化 + 脱敏一份 docx：读 → redactDocx → 写 `outputs/`。
+ * @param {{ root: string }} found - readWorkspacePath 的结果.
+ * @param {string} inputPath - 相对案卷路径.
+ * @param {string} [outputName] - 输出文件名（相对 outputs/）.
+ */
+async function redactCaseDocx(found, inputPath, outputName = '') {
+  const target = resolveInside(found.root, inputPath)
+  if (!existsSync(target)) throw workspaceError(`文件不存在: ${inputPath}`, 404)
+  if (!target.toLowerCase().endsWith('.docx')) {
+    throw workspaceError('目前只支持 .docx（老 .doc 请先另存为 docx）', 400)
+  }
+  const buffer = await readFile(target)
+  let result
+  try {
+    result = redactDocx(buffer)
+  } catch (error) {
+    throw workspaceError(error instanceof Error ? error.message : String(error), 400)
+  }
+  const requested = str(outputName)
+  const base = requested === ''
+    ? `${target.slice(target.lastIndexOf(sep) + 1).replace(/\.docx$/i, '')}.redacted.docx`
+    : requested.replace(/[\\/:*?"<>|]/g, '_')
+  const outputsDir = join(found.root, 'outputs')
+  await mkdir(outputsDir, { recursive: true })
+  const outputPath = join(outputsDir, base.toLowerCase().endsWith('.docx') ? base : `${base}.docx`)
+  await writeFile(outputPath, result.buffer)
+  return {
+    source: relative(found.root, target).split(sep).join('/'),
+    output: relative(found.root, outputPath).split(sep).join('/'),
+    bytes: result.buffer.length,
+    paragraphs: result.paragraphs,
+    changed: result.changed,
+    hits: result.hits,
+  }
+}
+
+/** Hard caps that keep a runaway workspace from eating the session budget. */
+const LIMITS = {
+  files: 500,
+  depth: 5,
+  readBytes: 262144,
+  searchFiles: 400,
+  searchFileBytes: 262144,
+  searchMatches: 50,
+}
+
+function str(value, fallback = '') {
+  return typeof value === 'string' ? value.trim() : fallback
+}
+
+/** Build an Error carrying the HTTP status the route wrapper should answer with. */
+function workspaceError(message, status = 400) {
+  const error = new Error(message)
+  error.workspaceStatus = status
+  return error
+}
+
+/** Resolve the cases database path (env > DSH home). */
+function resolveCasesDbPath() {
+  if (typeof process.env.JUSCITE_CASES_DB === 'string' && process.env.JUSCITE_CASES_DB !== '') {
+    return process.env.JUSCITE_CASES_DB
+  }
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  return join(home, 'data', 'juscite-cases', 'cases.db')
+}
+
+/** Resolve the research-record directory (env > DSH home). */
+function resolveResearchDir() {
+  if (typeof process.env.JUSCITE_RESEARCH_DIR === 'string' && process.env.JUSCITE_RESEARCH_DIR !== '') {
+    return process.env.JUSCITE_RESEARCH_DIR
+  }
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  return join(home, 'data', 'juscite-research')
+}
+
+/** True when `target` is the root or inside it. */
+function isInside(root, target) {
+  const path = resolve(target)
+  const base = resolve(root)
+  return path === base || path.startsWith(`${base}${sep}`)
+}
+
+/**
+ * Resolve a caller-supplied relative path inside one workspace root.
+ * Absolute paths and `..` escapes are rejected with a 400.
+ * @param {string} root - absolute workspace root.
+ * @param {string} [input] - relative path ('' / '.' = root).
+ */
+function resolveInside(root, input = '') {
+  const raw = str(input)
+  if (raw === '' || raw === '.') return resolve(root)
+  if (raw.includes('\u0000')) throw workspaceError('路径包含非法字符', 400)
+  const target = resolve(root, raw)
+  if (!isInside(root, target)) throw workspaceError('路径越界：只能访问案卷目录内的文件', 400)
+  return target
+}
+
+/** Look up one case's workspace_path through the read-only cases database. */
+function readWorkspacePath(caseId) {
+  const key = str(caseId)
+  if (key === '') throw workspaceError('缺少案件 id', 400)
+  const dbPath = resolveCasesDbPath()
+  if (!existsSync(dbPath)) throw workspaceError(`案件库不存在: ${dbPath}`, 404)
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    const row = db.prepare('SELECT id, title, workspace_path FROM cases WHERE id = ?').get(key)
+    if (row === undefined) throw workspaceError(`案件不存在: ${key}`, 404)
+    const root = str(row.workspace_path)
+    if (root === '') {
+      throw workspaceError(`案件「${row.title}」没有案卷目录（workspace_path 为空）`, 400)
+    }
+    if (!existsSync(root)) throw workspaceError(`案卷目录不存在: ${root}`, 404)
+    return { caseId: key, title: row.title, root: resolve(root) }
+  } finally {
+    db.close()
+  }
+}
+
+/** One directory entry, relative to the workspace root. */
+async function describeEntry(root, fullPath) {
+  const info = await stat(fullPath)
+  return {
+    name: fullPath.slice(fullPath.lastIndexOf(sep) + 1) || fullPath,
+    path: relative(root, fullPath).split(sep).join('/'),
+    is_dir: info.isDirectory(),
+    size: info.size,
+    modified_at: info.mtime.toISOString(),
+  }
+}
+
+/** Depth-bounded, count-bounded directory walk. */
+async function walk(root, start, options) {
+  const entries = []
+  const queue = [{ dir: start, depth: 0 }]
+  while (queue.length > 0 && entries.length < options.limit) {
+    const { dir, depth } = queue.shift()
+    let children
+    try {
+      children = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const child of children) {
+      if (entries.length >= options.limit) break
+      if (child.isDirectory() && SKIP_DIRS.has(child.name)) continue
+      const full = join(dir, child.name)
+      entries.push(await describeEntry(root, full).catch(() => null))
+      if (child.isDirectory() && depth + 1 < options.depth) queue.push({ dir: full, depth: depth + 1 })
+    }
+  }
+  return entries.filter((entry) => entry !== null)
+}
+
+/** Detect binary content by looking for NUL bytes in the first 1 KB. */
+function looksBinary(buffer) {
+  const end = Math.min(buffer.length, 1024)
+  for (let index = 0; index < end; index += 1) if (buffer[index] === 0) return true
+  return false
+}
+
+/** Read a bounded UTF-8 preview of one text file inside the workspace. */
+async function readTextFile(root, fullPath, maxBytes) {
+  const info = await stat(fullPath)
+  if (info.isDirectory()) throw workspaceError('目标是目录，不是文件', 400)
+  const limit = Math.min(Math.max(Number(maxBytes) || LIMITS.readBytes, 1024), 1048576)
+  const buffer = await readFile(fullPath)
+  if (looksBinary(buffer)) throw workspaceError('目标是二进制文件，无法作为文本读取', 400)
+  const slice = buffer.subarray(0, limit)
+  return {
+    path: relative(root, fullPath).split(sep).join('/'),
+    bytes: info.size,
+    preview_bytes: slice.length,
+    truncated: buffer.length > slice.length,
+    text: slice.toString('utf8'),
+  }
+}
+
+/** Search file names and text contents under one workspace root. */
+async function searchWorkspace(root, query, limit) {
+  const needle = str(query)
+  if (needle === '') throw workspaceError('检索关键词不能为空', 400)
+  const maxMatches = Math.min(Math.max(Number(limit) || 20, 1), LIMITS.searchMatches)
+  const matches = []
+  const queue = [{ dir: root, depth: 0 }]
+  let scanned = 0
+  while (queue.length > 0 && matches.length < maxMatches && scanned < LIMITS.searchFiles) {
+    const { dir, depth } = queue.shift()
+    let children
+    try {
+      children = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const child of children) {
+      if (matches.length >= maxMatches || scanned >= LIMITS.searchFiles) break
+      if (child.isDirectory() && SKIP_DIRS.has(child.name)) continue
+      const full = join(dir, child.name)
+      if (child.isDirectory()) {
+        if (depth + 1 < LIMITS.depth) queue.push({ dir: full, depth: depth + 1 })
+        continue
+      }
+      scanned += 1
+      const relPath = relative(root, full).split(sep).join('/')
+      if (child.name.toLowerCase().includes(needle.toLowerCase())) {
+        matches.push({ path: relPath, where: 'name', line: 0, preview: child.name })
+        if (matches.length >= maxMatches) break
+      }
+      const info = await stat(full).catch(() => null)
+      if (info === null || info.size > LIMITS.searchFileBytes) continue
+      const buffer = await readFile(full).catch(() => null)
+      if (buffer === null || looksBinary(buffer)) continue
+      const lines = buffer.toString('utf8').split('\n')
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index]
+        if (!line.toLowerCase().includes(needle.toLowerCase())) continue
+        matches.push({
+          path: relPath,
+          where: 'content',
+          line: index + 1,
+          preview: line.trim().slice(0, 160),
+        })
+        if (matches.length >= maxMatches) break
+      }
+    }
+  }
+  return { query: needle, scanned, matches }
+}
+
+/** Read/merge one case's research record. */
+function researchPath(caseId) {
+  const key = str(caseId)
+  if (key === '') throw workspaceError('缺少案件 id', 400)
+  const safe = key.replace(/[^A-Za-z0-9._-]/g, '_')
+  return join(resolveResearchDir(), `${safe}.json`)
+}
+
+async function readResearch(caseId) {
+  const path = researchPath(caseId)
+  try {
+    const text = await readFile(path, 'utf8')
+    const parsed = JSON.parse(text)
+    return { ...parsed, path }
+  } catch {
+    return { case_id: str(caseId), topic: '', notes: '', candidates: [], updated_at: '', path }
+  }
+}
+
+async function saveResearch(caseId, input = {}) {
+  const path = researchPath(caseId)
+  const current = await readResearch(caseId)
+  const candidates = Array.isArray(input.candidates)
+    ? input.candidates.map((entry) => str(entry)).filter((entry) => entry !== '')
+    : current.candidates
+  const record = {
+    case_id: str(caseId),
+    topic: input.topic === undefined ? current.topic : str(input.topic),
+    notes: input.notes === undefined ? current.notes : String(input.notes ?? ''),
+    candidates,
+    updated_at: new Date().toISOString(),
+  }
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
+  return { ...record, path }
+}
+
+/** Presentation schemas shared by the tools. */
+const FILE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    name: { type: 'string', required: true, description: '文件名.' },
+    path: { type: 'string', required: true, description: '相对案卷目录的路径（/ 分隔）.' },
+    is_dir: { type: 'boolean', required: true, description: '是否目录.' },
+    size: { type: 'integer', required: true, description: '字节数.' },
+    modified_at: { type: 'string', required: true, description: 'ISO 修改时间.' },
+  },
+}
+
+const MATCH_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    path: { type: 'string', required: true, description: '相对路径.' },
+    where: { type: 'string', required: true, description: 'name（文件名命中）/ content（正文命中）.' },
+    line: { type: 'integer', required: true, description: '行号; 文件名命中为 0.' },
+    preview: { type: 'string', required: true, description: '命中摘要.' },
+  },
+}
+
+const RESEARCH_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    case_id: { type: 'string', required: true },
+    topic: { type: 'string', required: true, description: '检索/研究主题.' },
+    notes: { type: 'string', required: true, description: '研究要点（Markdown 文本）.' },
+    candidates: { type: 'array', required: true, items: { type: 'string' }, description: '候选法源/判例/材料条目.' },
+    updated_at: { type: 'string', required: true, description: 'ISO 时间戳; 空表示还没保存过.' },
+    path: { type: 'string', required: true, description: '记录文件路径.' },
+  },
+}
+
+/**
+ * Register the workspace plugin: the tools and the HTTP API.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ */
+export function apply(ctx) {
+  ctx.tools.register(defineTool({
+    name: 'case_files_list',
+    description:
+      '列出某个案件案卷目录里的文件（支持子目录，最多 500 条，跳过 node_modules/.git）。'
+      + '用户问「这个案子有哪些材料」「案卷目录里有什么」时使用；拿到 path 再用 case_file_read 读正文。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      subpath: { type: 'string', description: '只看某个子目录（相对案卷目录）.' },
+      limit: { type: 'integer', description: '条数上限，默认 200，最大 500.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          root: { type: 'string', required: true, description: '案卷目录绝对路径.' },
+          count: { type: 'integer', required: true },
+          entries: { type: 'array', required: true, items: FILE_SCHEMA },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.count === 0
+          ? `案卷目录是空的：${value.root}`
+          : `案卷目录 ${value.root} 下 ${value.count} 项：\n`
+            + value.entries.map((entry) => `- ${entry.is_dir ? '[目录] ' : ''}${entry.path}`
+              + `${entry.is_dir ? '' : `（${entry.size} B）`}`).join('\n'),
+      }],
+    },
+    async execute(args) {
+      const caseId = str(args?.case_id)
+      const found = readWorkspacePath(caseId)
+      const start = resolveInside(found.root, args?.subpath)
+      if (!existsSync(start)) throw workspaceError(`子目录不存在: ${args?.subpath}`, 404)
+      const entries = await walk(found.root, start, {
+        limit: Math.min(Math.max(Number(args?.limit) || 200, 1), LIMITS.files),
+        depth: LIMITS.depth,
+      })
+      return { root: found.root, count: entries.length, entries }
+    },
+    presentCall: () => ({ card: 'generic', title: '案卷文件', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_file_read',
+    description:
+      '读取案卷目录里一个文本文件的正文（默认 256 KB 上限，二进制会拒绝）。文件 path 来自 case_files_list；'
+      + '只能读该案卷目录内的文件。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      path: { type: 'string', required: true, description: '相对案卷目录的文件路径.' },
+      max_bytes: { type: 'integer', description: '读取字节上限，默认 262144，最大 1048576.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          path: { type: 'string', required: true },
+          bytes: { type: 'integer', required: true },
+          preview_bytes: { type: 'integer', required: true },
+          truncated: { type: 'boolean', required: true },
+          text: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `# ${value.path}（${value.bytes} 字节${value.truncated ? '，已截断' : ''}）\n\n${value.text}`,
+      }],
+    },
+    async execute(args) {
+      const caseId = str(args?.case_id)
+      const found = readWorkspacePath(caseId)
+      const target = resolveInside(found.root, args?.path)
+      if (!existsSync(target)) throw workspaceError(`文件不存在: ${args?.path}`, 404)
+      return readTextFile(found.root, target, args?.max_bytes)
+    },
+    presentCall: () => ({ card: 'generic', title: '读取材料', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'workspace_search',
+    description:
+      '在案卷目录里按关键词检索（文件名 + 文本内容，最多 50 条命中 / 400 个文件）。'
+      + '用户问「材料里哪里提到过……」「找一下合同里的违约金」时使用；返回相对路径、行号与摘要。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      query: { type: 'string', required: true, description: '关键词（大小写不敏感）.' },
+      limit: { type: 'integer', description: '命中上限，默认 20，最大 50.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          query: { type: 'string', required: true },
+          scanned: { type: 'integer', required: true, description: '扫描的文件数.' },
+          matches: { type: 'array', required: true, items: MATCH_SCHEMA },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.matches.length === 0
+          ? `案卷目录里没有命中「${value.query}」（扫描 ${value.scanned} 个文件）。`
+          : `命中 ${value.matches.length} 处（扫描 ${value.scanned} 个文件）：\n`
+            + value.matches.map((match) => `- ${match.path}${match.line === 0 ? '' : `:${match.line}`}`
+              + `：${match.preview}`).join('\n'),
+      }],
+    },
+    async execute(args) {
+      const caseId = str(args?.case_id)
+      const found = readWorkspacePath(caseId)
+      return searchWorkspace(found.root, args?.query, args?.limit)
+    },
+    presentCall: () => ({ card: 'generic', title: '材料检索', kind: 'search' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_research_get',
+    description:
+      '读取某个案件的研究记录（主题、研究要点、候选法源/判例列表）。用户说「之前关于这个案子的检索笔记」时使用。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { record: RESEARCH_SCHEMA },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.record.updated_at === ''
+          ? '还没有研究记录。'
+          : `# ${value.record.topic || '（未命名主题）'}\n\n${value.record.notes}`
+            + (value.record.candidates.length === 0 ? '' : `\n\n候选：\n${value.record.candidates.map((entry) => `- ${entry}`).join('\n')}`),
+      }],
+    },
+    async execute(args) {
+      return { record: await readResearch(args?.case_id) }
+    },
+    presentCall: () => ({ card: 'generic', title: '研究记录', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_research_save',
+    description:
+      '保存/更新某个案件的研究记录（只传要改的字段：topic / notes / candidates 数组）。'
+      + '用户说「把这段检索结论记到这个案子上」「记下候选法条」时使用；candidates 传空数组表示清空。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      topic: { type: 'string', description: '研究主题.' },
+      notes: { type: 'string', description: '研究要点（Markdown）.' },
+      candidates: { type: 'array', description: '候选项列表（整体替换）.', items: { type: 'string' } },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { record: RESEARCH_SCHEMA },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已保存研究记录：${value.record.topic || '（未命名）'} · 候选 ${value.record.candidates.length} 条`,
+      }],
+    },
+    async execute(args) {
+      if (str(args?.case_id) === '') throw workspaceError('缺少案件 id', 400)
+      return { record: await saveResearch(args.case_id, args ?? {}) }
+    },
+    presentCall: () => ({ card: 'generic', title: '保存研究记录', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_file_extract',
+    description:
+      '把案卷目录里的一份材料抽成纯文本：支持 PDF / DOCX / XLSX / TXT / MD / CSV 等，自动识别 UTF-8 与 GBK。'
+      + '用户说「读一下这份起诉状 PDF」「看看这份合同写了什么」时使用；扫描件 PDF 没有文本层会返回 needs_ocr=true，'
+      + '此时应告诉用户需要 OCR 或手工录入，**不要编造内容**。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      path: { type: 'string', required: true, description: '相对案卷目录的文件路径（来自 case_files_list）.' },
+      max_chars: { type: 'integer', description: '返回正文的字符上限，默认 120000，最大 400000.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          path: { type: 'string', required: true, description: '相对路径.' },
+          kind: { type: 'string', required: true, description: 'pdf / docx / xlsx / text.' },
+          bytes: { type: 'integer', required: true },
+          chars: { type: 'integer', required: true, description: '抽取正文的字符数（截断前）.' },
+          pages: { type: 'integer', required: true, description: 'PDF 页数；非 PDF 为 0.' },
+          encoding: { type: 'string', required: true, description: '文本文件的编码（utf-8 / gb18030）；非文本为空.' },
+          needs_ocr: { type: 'boolean', required: true, description: '扫描件/无文本层为 true.' },
+          truncated: { type: 'boolean', required: true, description: '是否因 max_chars 被截断.' },
+          text: { type: 'string', required: true, description: '抽取到的纯文本.' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.needs_ocr
+          ? `${value.path}（${value.pages} 页）没有可提取的文本层，属于扫描件；请提示用户需要 OCR 或手工录入，不要编造内容。`
+          : `# ${value.path}（${value.kind}${value.pages > 0 ? ` · ${value.pages} 页` : ''}`
+            + ` · ${value.chars} 字${value.encoding === '' ? '' : ` · ${value.encoding}`}`
+            + `${value.truncated ? ' · 已截断' : ''}）\n\n${value.text}`,
+      }],
+    },
+    async execute(args) {
+      const caseId = str(args?.case_id)
+      const found = readWorkspacePath(caseId)
+      const target = resolveInside(found.root, args?.path)
+      if (!existsSync(target)) throw workspaceError(`文件不存在: ${args?.path}`, 404)
+      const info = await stat(target)
+      if (info.isDirectory()) throw workspaceError('目标是目录，不是文件', 400)
+      const buffer = await readFile(target)
+      let extracted
+      try {
+        extracted = await extractFile(buffer, target)
+      } catch (error) {
+        throw workspaceError(error instanceof Error ? error.message : String(error), 400)
+      }
+      const limit = Math.min(Math.max(Number(args?.max_chars) || 120000, 1000), 400000)
+      const truncated = extracted.text.length > limit
+      const text = truncated ? extracted.text.slice(0, limit) : extracted.text
+      return {
+        path: relative(found.root, target).split(sep).join('/'),
+        kind: extracted.kind,
+        bytes: extracted.bytes,
+        chars: extracted.text.length,
+        pages: extracted.pages ?? 0,
+        encoding: extracted.encoding ?? '',
+        needs_ocr: extracted.needs_ocr === true,
+        truncated,
+        text,
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: '解析材料', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_workspace_init',
+    description:
+      '初始化案件的案卷目录结构：在案件的 workspace_path 下建 documents / evidence / notes / outputs 四个子目录'
+      + '（已存在则跳过，可重复调用）。用户说「给这个案子建案卷目录」「整理材料目录」时使用；'
+      + '案件没有 workspace_path 时会返回错误，需先用 case_update 设置。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          root: { type: 'string', required: true, description: '案卷目录绝对路径.' },
+          created: { type: 'array', required: true, items: { type: 'string' }, description: '本次新建的子目录.' },
+          existing: { type: 'array', required: true, items: { type: 'string' }, description: '原本已存在的子目录.' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `案卷目录：${value.root}\n`
+          + `- 已存在：${value.existing.length === 0 ? '（无）' : value.existing.join('、')}\n`
+          + `- 本次新建：${value.created.length === 0 ? '（无）' : value.created.join('、')}`,
+      }],
+    },
+    async execute(args) {
+      const found = readWorkspacePath(args?.case_id)
+      const created = await ensureWorkspaceDirs(found.root)
+      const existing = WORKSPACE_SUBDIRS.filter((name) => !created.includes(name))
+      return { root: found.root, created, existing }
+    },
+    presentCall: () => ({ card: 'generic', title: '初始化案卷目录', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_file_redact',
+    description:
+      '对案卷里的一份 docx 做「归一化 + 脱敏」：把每个段落里的跨 run 文本拼起来，用脱敏库里启用的规则替换，'
+      + '结果写到案卷 outputs/ 下的新文件（原文件不动）。用户说「把这份合同脱敏一份」「给起诉状去个人信息」时使用；'
+      + '命中规则与条数会一并返回，便于核对。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      path: { type: 'string', required: true, description: '相对案卷目录的 .docx 路径.' },
+      output: { type: 'string', description: '输出文件名（相对 outputs/，默认 <原名>.redacted.docx）.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          source: { type: 'string', required: true, description: '输入相对路径.' },
+          output: { type: 'string', required: true, description: '输出相对路径（outputs/…）.' },
+          bytes: { type: 'integer', required: true, description: '输出字节数.' },
+          paragraphs: { type: 'integer', required: true, description: '正文段落数.' },
+          changed: { type: 'integer', required: true, description: '被改写的段落数.' },
+          hits: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                rule: { type: 'string', required: true, description: '规则名.' },
+                count: { type: 'integer', required: true, description: '命中次数.' },
+              },
+            },
+          },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已脱敏：${value.source} → ${value.output}`
+          + `（${value.paragraphs} 段、改写 ${value.changed} 段、命中 `
+          + `${value.hits.reduce((sum, hit) => sum + hit.count, 0)} 处`
+          + `${value.hits.length === 0 ? '' : `：${value.hits.map((hit) => `${hit.rule}×${hit.count}`).join('、')}`}）`,
+      }],
+    },
+    async execute(args) {
+      const found = readWorkspacePath(args?.case_id)
+      return redactCaseDocx(found, args?.path, args?.output)
+    },
+    presentCall: () => ({ card: 'generic', title: 'docx 脱敏', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'case_autofill',
+    description:
+      '从案卷材料里自动抽取案件字段并回填案件：案号、法院（写入 subtitle）、原告/申请人（party）、'
+      + '标的额/价款（amount）、案由（case_type）。默认**只填空字段**，不覆盖已有值；overwrite=true 才覆盖。'
+      + '用户说「按这份起诉状把案件信息补全」时使用；抽取是规则启发式，回填后应让用户核对。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+      path: { type: 'string', required: true, description: '相对案卷目录的材料路径（pdf/docx/txt 均可）.' },
+      overwrite: { type: 'boolean', description: 'true = 覆盖已有字段（默认只填空）. ' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          case_id: { type: 'string', required: true },
+          extracted: { type: 'object', additionalProperties: true, required: true, description: '抽到的字段.' },
+          updated: { type: 'array', required: true, items: { type: 'string' }, description: '实际回填的字段.' },
+          skipped: { type: 'array', required: true, items: { type: 'string' }, description: '因已有值跳过的字段.' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `抽取字段：${Object.entries(value.extracted).map(([key, entry]) => `${key}=${entry}`).join('；') || '（无）'}\n`
+          + `回填 ${value.updated.length} 项${value.updated.length === 0 ? '' : `：${value.updated.join('、')}`}`
+          + `；跳过 ${value.skipped.length} 项${value.skipped.length === 0 ? '' : `：${value.skipped.join('、')}`}`,
+      }],
+    },
+    async execute(args) {
+      const found = readWorkspacePath(args?.case_id)
+      const result = await caseAutofill(found, args?.path, { overwrite: args?.overwrite === true })
+      return {
+        case_id: result.caseId,
+        extracted: result.extracted,
+        updated: result.updated,
+        skipped: result.skipped,
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: '自动回填', kind: 'other' }),
+  }))
+
+  /* ------------------------------------------------------------------ HTTP ---- */
+
+  const json = (body, status = 200) => new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  })
+
+  const apiRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-workspace${path}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        return await handler(request)
+      } catch (error) {
+        const status = Number(error?.workspaceStatus) || 400
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+      }
+    },
+  }), `juscite-workspace: /api/juscite-workspace${path}`)
+
+  apiRoute('/files', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
+    const start = resolveInside(found.root, url.searchParams.get('subpath') ?? '')
+    if (!existsSync(start)) throw workspaceError(`子目录不存在: ${url.searchParams.get('subpath')}`, 404)
+    const entries = await walk(found.root, start, {
+      limit: Math.min(Math.max(Number(url.searchParams.get('limit')) || 200, 1), LIMITS.files),
+      depth: LIMITS.depth,
+    })
+    return json({ ok: true, root: found.root, count: entries.length, entries })
+  })
+  apiRoute('/file', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
+    const target = resolveInside(found.root, url.searchParams.get('path') ?? '')
+    if (!existsSync(target)) throw workspaceError(`文件不存在: ${url.searchParams.get('path')}`, 404)
+    return json({ ok: true, ...await readTextFile(found.root, target, url.searchParams.get('maxBytes')) })
+  })
+  apiRoute('/search', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
+    return json({ ok: true, ...await searchWorkspace(found.root, url.searchParams.get('q') ?? '', url.searchParams.get('limit')) })
+  })
+  apiRoute('/extract', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
+    const target = resolveInside(found.root, url.searchParams.get('path') ?? '')
+    if (!existsSync(target)) throw workspaceError(`文件不存在: ${url.searchParams.get('path')}`, 404)
+    const info = await stat(target)
+    if (info.isDirectory()) throw workspaceError('目标是目录，不是文件', 400)
+    const buffer = await readFile(target)
+    let extracted
+    try {
+      extracted = await extractFile(buffer, target)
+    } catch (error) {
+      throw workspaceError(error instanceof Error ? error.message : String(error), 400)
+    }
+    const limit = Math.min(Math.max(Number(url.searchParams.get('maxChars')) || 120000, 1000), 400000)
+    const truncated = extracted.text.length > limit
+    return json({
+      ok: true,
+      path: relative(found.root, target).split(sep).join('/'),
+      kind: extracted.kind,
+      bytes: extracted.bytes,
+      chars: extracted.text.length,
+      pages: extracted.pages ?? 0,
+      encoding: extracted.encoding ?? '',
+      needs_ocr: extracted.needs_ocr === true,
+      truncated,
+      text: truncated ? extracted.text.slice(0, limit) : extracted.text,
+    })
+  })
+  apiRoute('/workspace/init', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const found = readWorkspacePath(body.caseId ?? body.case_id)
+    const created = await ensureWorkspaceDirs(found.root)
+    const existing = WORKSPACE_SUBDIRS.filter((name) => !created.includes(name))
+    return json({ ok: true, root: found.root, created, existing })
+  })
+  apiRoute('/redact-docx', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const found = readWorkspacePath(body.caseId ?? body.case_id)
+    const result = await redactCaseDocx(found, body.path, body.output)
+    return json({ ok: true, ...result })
+  })
+  apiRoute('/autofill', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const found = readWorkspacePath(body.caseId ?? body.case_id)
+    const result = await caseAutofill(found, body.path, { overwrite: body.overwrite === true })
+    return json({ ok: true, ...result })
+  })
+  apiRoute('/research', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    return json({ ok: true, record: await readResearch(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '') })
+  })
+  apiRoute('/research/save', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const caseId = body.caseId ?? body.case_id ?? ''
+    if (str(caseId) === '') throw workspaceError('缺少案件 id', 400)
+    return json({ ok: true, record: await saveResearch(caseId, body) })
+  })
+}
