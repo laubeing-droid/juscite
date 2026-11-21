@@ -120,7 +120,7 @@
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
 | L1 | GUI 更新 | gui:update-state/check/download/install | ✔ |
-| L2 | 错误上报 | error-report（token 置空态，env 可注入） | ✔ |
+| L2 | 错误上报→白名单诊断包 | **批6-02（2026-11-21，issue #16）改造替代**：旧 error-report（opencode 时代 GitHub 自动上报，githubRepo=juscite-reports/token 空）作废移除（assets-src 正本+gen-assets-manifest 盘点根+assets.sha256 基线+分发面残件，不救不配 token）；新面=「导出诊断包」三步交互（设置→general：点导出→清单页看包含什么→选位置存 ZIP），只收白名单（应用版本/系统类型/功能名/失败步骤/错误码/最近 30 条经清理错误摘要），sink 收口即清理（案号/密钥/路径样式替换，复用 secret-redaction），diagnostics:collect/export 两通道（R），断网可用零外部上报；probe-b6-02-diagnostics 21 checks 全绿（负向验收=夹带案号+密钥样式错误记录 22 marker 双面零泄漏入包+ZIP Windows 原生 Expand-Archive 可开+闭集键对表 diagnostics-contract） | ✔ |
 | L3 | 日志 | log:error/get-path/open-dir、juscite- 前缀 | ✔ |
 | L4 | 通知 | notification:turn-complete | ✔ |
 | L5 | runtime 生命周期 | 壳 watchdog（15s×3 失败重启）、runtime_offline/unhealthy/auth_required/config_mismatch 错误码、端口 fallback×50 | ✔（两件补位全绿：①自愈链打包态实测 2026-11-15 `5843c55` probe-l5-watchdog 20 checks——击杀@48s 落 [30,55]s 窗、复活 51s、FIX-09 sidecar 自愈联动；②错误码族+端口 fallback×50 回归实测 2026-11-20 `批1-05 票#13 件3` probe-l5-errorcodes 12 checks——真类 start() 循环 50 次尝试上界实证、runtime_offline/unhealthy 行为级触发、watchdog 3 连败阈值、auth_required 共享解析器双形状保留；config_mismatch 现态=重建壳 main 无发射点（vendored 壳时代行为，探针 C2 如实注记），按需拉起口径见 SE-03 勘误） |

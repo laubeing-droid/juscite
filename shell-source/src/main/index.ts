@@ -28,6 +28,7 @@ import { RuntimeSupervisor } from './runtime-client.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
+import { DiagnosticsHub } from './diagnostics.js';
 import { registerIpc, registerShellLog } from './ipc.js';
 import {
   resolveDataRoot,
@@ -69,6 +70,14 @@ if (userDataOverride) app.setPath('userData', userDataOverride);
 else app.setPath('userData', dataRoot.shellDir);
 
 const logs = new LogSink();
+
+// 批6-02（issue #16）：白名单诊断包采集器（ring 闭集 + 清理器；ZIP 导出经
+// diagnostics:export 通道，断网可用，零外部上报——替代 opencode 时代
+// error-report.config.json GitHub 自动上报，本票已作废移除该配置）。
+const diagnostics = new DiagnosticsHub({
+  getAppVersion: () => app.getVersion(),
+  productName: APP_PRODUCT_NAME
+});
 
 // C5 第二层：owner.json 属主标记 + 旧数据闸（existsSync 只探测绝不打开）+
 // 业主旧根兼容迁移（备份→搬迁→失败自动回滚，语义见 data-root.ts 文件头）。
@@ -482,6 +491,7 @@ async function bootstrap(): Promise<void> {
     templateSources,
     history,
     debugTraces,
+    diagnostics,
     getMainWindow: () => mainWindow,
     broadcast
   });

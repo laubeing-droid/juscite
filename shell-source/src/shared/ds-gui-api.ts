@@ -9,6 +9,8 @@ import type {
   ScheduleTaskFromTextResult
 } from './app-settings'
 import type { EditorListResult, EditorOpenResult, OpenEditorPathOptions } from './editor'
+// 批6-02（issue #16）白名单诊断包：闭集契约（共享，renderer 清单页同用）。
+import type { DiagnosticExportResult, DiagnosticSummary } from './diagnostics-contract'
 // 【批6-04（issue #18）H3 退役注记：GitBranchesResult 类型（./git-branches）
 // 与 getGitBranches / switchGitBranch / createAndSwitchGitBranch 三方法随业主
 // 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役。】
@@ -600,6 +602,9 @@ export type DsGuiApi = {
   logError: (category: string, message: string, detail?: unknown) => Promise<void>
   getLogPath: () => Promise<string>
   openLogDir: () => Promise<{ ok: boolean; message?: string }>
+  // 批6-02（issue #16）白名单诊断包：闭集文档（应用版本/系统类型/经清理错误摘要）。
+  collectDiagnostics: () => Promise<DiagnosticSummary>
+  exportDiagnostics: () => Promise<DiagnosticExportResult>
 
   // IMA 知识库认证
   imaAuthStatus: () => Promise<{ kind: string; auth?: { clientId?: string; apiKey?: string } }>

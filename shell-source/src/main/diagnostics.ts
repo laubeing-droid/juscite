@@ -1,0 +1,236 @@
+/**
+ * Diagnostics hub: the whitelist-only diagnostic bundle for issue #16 (批6-02).
+ *
+ * SCOPE IS A HARD WHITELIST (ticket #16): the exported ZIP contains exactly
+ *   - app version, system type, and the last few SANITIZED error summaries
+ *     (feature / failed step / error code / summary),
+ * nothing else. Case content, full logs, file paths, prompts, document
+ * fragments and secrets must never enter the bundle: every free-text field
+ * passes `sanitizeErrorSummary` before it lands in the ring buffer, and the
+ * bundle document has a closed field set (asserted by probe-b6-02-diagnostics).
+ *
+ * NO NETWORK: export writes a local ZIP the user picked in a save dialog.
+ * Sending it anywhere is an owner decision outside this shell.
+ *
+ * LEGACY `error-report.config.json` (opencode-era GitHub auto-report, empty
+ * token) was removed with this ticket; there is deliberately no replacement
+ * upload path.
+ *
+ * PROBE SEAM (same discipline as settings KEYCHAIN_OFF_ENV):
+ * `JUSCITE_DIAGNOSTICS_EXPORT_DIR` - when set, the `diagnostics:export`
+ * handler skips the save dialog and writes the ZIP into this directory.
+ * Content is identical either way; the dialog branch stays the default.
+ *
+ * This module imports NO electron: version/time are injected so probes can
+ * exercise the sanitizer, the hub and the ZIP writer in plain node.
+ */
+import { release as osRelease } from 'node:os';
+import { redactSecretText } from '../shared/secret-redaction.js';
+import type { DiagnosticErrorEntry, DiagnosticSummary } from '../shared/diagnostics-contract.js';
+
+export type { DiagnosticErrorEntry, DiagnosticSummary } from '../shared/diagnostics-contract.js';
+
+/** Ring capacity: "最近几条" - bounded by design, never the whole log. */
+export const DIAGNOSTIC_RING_CAPACITY = 30;
+/** Hard cap for any sanitized free-text field. */
+export const DIAGNOSTIC_FIELD_CAP = 240;
+
+/** Chinese court-style case numbers: （2024）京01民终1234号 / (2025)最高法民申12号 */
+const CASE_NUMBER_PATTERN = /[（(]\s*\d{2,4}\s*[）)][\u4e00-\u9fa50-9]{1,20}号?/g;
+/** Windows drive / UNC paths and common unix absolute paths (spaced dirs included). */
+const PATH_PATTERN = /(?:[A-Za-z]:[\\/](?:[^"'，。；;：]*[\\/])*[^\s"'，。；;：]*|\\\\(?:[^"'，。；;：]*[\\/])*[^\s"'，。；;：]*|\/(?:usr|home|Users|tmp|var|etc|opt|root|mnt|data)\/[^\s"'，。；;：]+)/g;
+/** Bare key-shaped tokens: hex/base64-ish runs long enough to be secrets. */
+const BARE_TOKEN_PATTERN = /[A-Za-z0-9_+/=-]{28,}/g;
+
+/**
+ * Sanitize one free-text field for the bundle. Over-redaction is fine
+ * (fail-closed): a lost fragment never harms anyone, a leaked case number
+ * or key does. Labeled secrets (`token=…`, `Bearer …`) go through the
+ * shared redactor first; then case numbers, paths and bare long tokens.
+ */
+export function sanitizeErrorSummary(text: string): string {
+  let out = String(text ?? '');
+  out = redactSecretText(out);
+  out = out.replace(CASE_NUMBER_PATTERN, '<case-number>');
+  out = out.replace(PATH_PATTERN, '<path>');
+  out = out.replace(BARE_TOKEN_PATTERN, '<redacted-token>');
+  out = out.replace(/\s+/g, ' ').trim();
+  if (out.length > DIAGNOSTIC_FIELD_CAP) out = `${out.slice(0, DIAGNOSTIC_FIELD_CAP)}…`;
+  return out;
+}
+
+export interface DiagnosticsHubOptions {
+  getAppVersion: () => string;
+  productName: string;
+  locale?: () => string;
+  now?: () => Date;
+}
+
+export class DiagnosticsHub {
+  private readonly ring: DiagnosticErrorEntry[] = [];
+  private readonly getAppVersion: () => string;
+  private readonly productName: string;
+  private readonly locale: () => string;
+  private readonly now: () => Date;
+
+  constructor(options: DiagnosticsHubOptions) {
+    this.getAppVersion = options.getAppVersion;
+    this.productName = options.productName;
+    this.locale = options.locale ?? (() => process.env.LANG || process.env.LC_ALL || '');
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /**
+   * Record one error into the ring. Every free-text field is sanitized HERE,
+   * at the sink: a poisoned record can enter (that is exactly what the
+   * negative acceptance does) but never in sanitized form.
+   */
+  record(entry: { feature?: unknown; step?: unknown; code?: unknown; summary?: unknown }): void {
+    const cap = (value: unknown): string => sanitizeErrorSummary(typeof value === 'string' ? value : '').slice(0, DIAGNOSTIC_FIELD_CAP);
+    const item: DiagnosticErrorEntry = {
+      ts: this.now().toISOString(),
+      feature: cap(entry.feature) || 'unknown',
+      step: cap(entry.step) || 'unknown',
+      code: cap(entry.code) || 'unknown',
+      summary: cap(entry.summary) || '(no message)'
+    };
+    this.ring.push(item);
+    if (this.ring.length > DIAGNOSTIC_RING_CAPACITY) this.ring.shift();
+  }
+
+  /** Immutable whitelist snapshot for the checklist page and the ZIP. */
+  collect(): DiagnosticSummary {
+    return {
+      generatedAt: this.now().toISOString(),
+      app: { version: this.getAppVersion(), productName: this.productName },
+      system: {
+        platform: process.platform,
+        release: osRelease(),
+        arch: process.arch,
+        locale: this.locale()
+      },
+      errors: this.ring.map((e) => ({ ...e }))
+    };
+  }
+}
+
+// ---- minimal STORE-only ZIP writer (no npm dependency, deterministic) ----
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = ((CRC32_TABLE[(c ^ (buf[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8)) >>> 0;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function dosDateTime(date: Date): { time: number; date: number } {
+  return {
+    time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
+    date: ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()
+  };
+}
+
+export interface ZipEntry {
+  name: string;
+  data: Buffer;
+}
+
+/**
+ * Build a ZIP archive (method 0 = STORE, entries appear verbatim so a raw
+ * byte scan equals a per-file scan). Enough for Explorer/Expand-Archive to
+ * open; compression is irrelevant for a few KB of text.
+ */
+export function buildStoreZip(entries: ZipEntry[], when: Date = new Date()): Buffer {
+  const { time, date } = dosDateTime(when);
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, 'utf8');
+    const crc = crc32(entry.data);
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // UTF-8 name flag
+    local.writeUInt16LE(0, 8); // STORE
+    local.writeUInt16LE(time, 10);
+    local.writeUInt16LE(date, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(entry.data.length, 18);
+    local.writeUInt32LE(entry.data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    name.copy(local, 30);
+    locals.push(local, entry.data);
+
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(time, 12);
+    central.writeUInt16LE(date, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(entry.data.length, 20);
+    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    name.copy(central, 46);
+    centrals.push(central);
+    offset += local.length + entry.data.length;
+  }
+  const centralBuf = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...locals, centralBuf, eocd]);
+}
+
+/** The exact file set a diagnostic ZIP carries (closed, whitelist-scoped). */
+export function bundleFiles(summary: DiagnosticSummary): ZipEntry[] {
+  const readme = [
+    'Juscite 诊断包（白名单口径，issue #16）',
+    '',
+    '本包只包含：应用版本、系统类型、功能名、失败步骤、错误码、最近几条经清理的错误摘要。',
+    '本包不包含：案件内容、客户信息、完整日志、文件路径、提示词、文书片段、密钥。',
+    '是否发送、发送给谁由用户自行决定；本应用不会自动上传任何内容。',
+    '',
+    `生成时间：${summary.generatedAt}`
+  ].join('\r\n');
+  return [
+    { name: 'diagnostic-summary.json', data: Buffer.from(JSON.stringify(summary, null, 2), 'utf8') },
+    { name: 'README.txt', data: Buffer.from(readme, 'utf8') }
+  ];
+}
+
+/** ZIP file name for an export moment: juscite-diagnostics-20261121-153000.zip */
+export function bundleFileName(at: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return (
+    `juscite-diagnostics-${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}` +
+    `-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}.zip`
+  );
+}

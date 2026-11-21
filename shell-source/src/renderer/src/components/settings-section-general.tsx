@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ApprovalPolicy, AppSettingsV1, SandboxMode } from '@shared/app-settings'
+import type { DiagnosticSummary } from '@shared/diagnostics-contract'
 import {
   BUILTIN_MODEL_PROVIDER_PRESETS,
   DEFAULT_WRITE_INLINE_COMPLETION_BASE_URL,
@@ -15,7 +17,7 @@ import {
   jusciteSettingsPatch
 } from '@shared/app-settings'
 import type { SkillRootId } from '../lib/skill-root-preference'
-import { FolderOpen, Loader2, PencilLine, RefreshCw, Settings } from 'lucide-react'
+import { Check, FolderOpen, Loader2, PencilLine, RefreshCw, Settings, ShieldCheck, X } from 'lucide-react'
 import {
   InlineNoticeView,
   SecretInput,
@@ -103,6 +105,42 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
   const openAtLoginSupported = platform === 'win32' || platform === 'darwin'
   const startMinimizedSupported = platform === 'win32'
   const desktopBehavior = form.appBehavior
+
+  // 批6-02（issue #16）白名单诊断包三步交互：点导出 → 看清单 → 选位置存 ZIP。
+  const [diagModalOpen, setDiagModalOpen] = useState(false)
+  const [diagSummary, setDiagSummary] = useState<DiagnosticSummary | null>(null)
+  const [diagBusy, setDiagBusy] = useState(false)
+  const [diagError, setDiagError] = useState<string | null>(null)
+  const [diagSavedPath, setDiagSavedPath] = useState<string | null>(null)
+
+  const openDiagModal = async (): Promise<void> => {
+    setDiagError(null)
+    setDiagSavedPath(null)
+    try {
+      const summary = await window.dsGui.collectDiagnostics()
+      setDiagSummary(summary)
+      setDiagModalOpen(true)
+    } catch (e) {
+      setDiagError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const exportDiagBundle = async (): Promise<void> => {
+    setDiagError(null)
+    setDiagBusy(true)
+    try {
+      const result = await window.dsGui.exportDiagnostics()
+      if (result.ok) {
+        setDiagSavedPath(result.path)
+      } else if (!('canceled' in result && result.canceled)) {
+        setDiagError(('message' in result ? result.message : null) ?? 'Unknown error')
+      }
+    } catch (e) {
+      setDiagError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDiagBusy(false)
+    }
+  }
 
   return (
             <>
@@ -379,7 +417,103 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                     </div>
                   }
                 />
+                <SettingRow
+                  title={t('diagExportTitle')}
+                  description={t('diagExportDesc')}
+                  wideControl
+                  control={
+                    <div className="flex w-full min-w-0 flex-col items-start gap-2">
+                      <button
+                        type="button"
+                        data-b6-02-diag-export
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-ds-border bg-ds-card px-3 py-1.5 text-[13px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover disabled:opacity-50"
+                        disabled={typeof window.dsGui?.collectDiagnostics !== 'function'}
+                        onClick={() => void openDiagModal()}
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        {t('diagExportAction')}
+                      </button>
+                      {diagError ? (
+                        <p className="text-[12px] text-red-700 dark:text-red-300">
+                          {diagError}
+                        </p>
+                      ) : null}
+                    </div>
+                  }
+                />
               </SettingsCard>
+              {diagModalOpen && diagSummary ? (
+                <div className="ds-no-drag fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm">
+                  <div className="flex w-[min(560px,94vw)] flex-col overflow-hidden rounded-2xl border border-ds-border bg-ds-card shadow-[0_26px_80px_rgba(15,23,42,0.28)]">
+                    <div className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-b border-ds-border-muted px-4 py-3">
+                      <div className="min-w-0">
+                        <h2 className="text-[15px] font-semibold text-ds-ink">{t('diagModalTitle')}</h2>
+                        <p className="mt-1 text-[12px] text-ds-muted">
+                          {t('diagModalMeta', {
+                            version: diagSummary.app.version,
+                            platform: diagSummary.system.platform,
+                            count: diagSummary.errors.length
+                          })}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="min-h-0 overflow-auto px-4 py-3">
+                      <p className="text-[12.5px] font-medium text-ds-ink">{t('diagIncludedTitle')}</p>
+                      <ul className="mt-1.5 flex flex-col gap-1">
+                        {[t('diagItemVersion'), t('diagItemSystem'), t('diagItemErrors'), t('diagItemSanitized')].map((item) => (
+                          <li key={item} className="flex items-start gap-1.5 text-[12.5px] text-ds-muted">
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" strokeWidth={2} />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-3 text-[12.5px] font-medium text-ds-ink">{t('diagExcludedTitle')}</p>
+                      <ul className="mt-1.5 flex flex-col gap-1">
+                        {[t('diagExcludedCases'), t('diagExcludedLogs'), t('diagExcludedSecrets')].map((item) => (
+                          <li key={item} className="flex items-start gap-1.5 text-[12.5px] text-ds-muted">
+                            <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" strokeWidth={2} />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-3 text-[12px] text-ds-muted">{t('diagModalNote')}</p>
+                    </div>
+                    <div className="flex shrink-0 flex-col gap-2 border-t border-ds-border-muted px-4 py-3">
+                      {diagSavedPath ? (
+                        <p className="break-all text-[12px] text-emerald-700 dark:text-emerald-300">
+                          {t('diagSavedOk')}
+                          <code className="ml-1 font-mono">{diagSavedPath}</code>
+                        </p>
+                      ) : null}
+                      {diagError ? (
+                        <p className="text-[12px] text-red-700 dark:text-red-300">{diagError}</p>
+                      ) : null}
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          className="rounded-xl border border-ds-border bg-ds-card px-3 py-1.5 text-[12.5px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover"
+                          onClick={() => setDiagModalOpen(false)}
+                        >
+                          {t('diagClose')}
+                        </button>
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-[12.5px] font-medium text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                          disabled={diagBusy || typeof window.dsGui?.exportDiagnostics !== 'function'}
+                          onClick={() => void exportDiagBundle()}
+                        >
+                          {diagBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+                          ) : (
+                            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={2} />
+                          )}
+                          {diagBusy ? t('diagSaving') : t('diagSaveAction')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </>
   )
 }
