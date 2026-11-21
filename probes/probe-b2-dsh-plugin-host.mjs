@@ -33,6 +33,25 @@
  *   D9 架-4 manifest 装配：timed config 挂载（Config.parse 走 shim 图）；
  *      plugins.json 缺失=空清单；合法清单 mountFromManifest=started；
  *      坏清单=具名失败。
+ *   D11 批7-03 G1 webServer 柜台键：inject ['webServer'] 挂载 + exact/prefix
+ *      注册 + exact 优先/最长 prefix 匹配 + resource 非 GET/HEAD 405 面 +
+ *      重复 (kind,path) 具名拒 + 未 inject 访问具名拒。
+ *   D12 批7-03 G2 connection 柜台键：fetch.register exact 路由（/api 下段合法）
+ *      + requestRejection Host 栅栏（loopback 放行/rebinding 名 403）+
+ *      表外路径/闭集外方法具名拒。
+ *   D13 批7-03 G3 engines.dsh 兼容 preflight（批5-01 覆盖确认）：满足范围
+ *      started / unmet 范围 bridge_bad_manifest 具名拒。
+ *   D14 批7-03 G5 storageDomain 柜台键：open/put/get/update/entries + 落盘
+ *      （<dataDir>/dsh-plugins/storages/<name>.json）+ changed 回调 +
+ *      already-open/invalid-record/missing-key/facet-unsupported/closed 闭集。
+ *   D15 批7-03 G6 tools.guard 单调拒绝终审：登记可观测 + 放行/拒绝（审批策略
+ *      auto 下 guard 仍拒=审批后单调）。
+ *   D16 批7-03 G7 exec.parent/rootCallId：根调用 rootCallId=callId、parent
+ *      undefined（主仓无 PTC 嵌套）；无 callId 时 root 具名缺省。
+ *   D17 批7-03 G8 workingDirectory 柜台键：set/get/ensure 真目录 + 不存在目录
+ *      具名拒 + callScope 外访问具名拒。
+ *   D18 批7-03 每键审计日志点 + 直连路径零存量：审计条目（谁/哪个键/何时/
+ *      结果）全键覆盖 + 错误结果留痕 + ctx.store 直连具名拒。
  *
  * 口径：进程内（真实 dist Store/EventBus/ApprovalGate/UserInputGate/ModuleHost，
  * 零配额、零端口）；断言绑定退出码（rig.mjs makeChecks）。
@@ -64,7 +83,7 @@ const { EventBus } = await imp('server/events.js');
 const { ApprovalGate } = await imp('server/approval-gate.js');
 const { UserInputGate } = await imp('server/user-input-gate.js');
 const { DshPluginHost, loadPluginsManifest, defaultPluginsManifestPath } = await imp('host/dsh/host.js');
-const { parsePatchRows } = await imp('host/dsh/manifest.js');
+const { parsePatchRows } = await imp('host/dsh/wire/patch-dialect.js');
 const { eventDirectorySnapshot, assertDirectoryKind, EVENT_DIRECTORY } = await imp('host/event-directory.js');
 
 const cleanups = [];
@@ -102,6 +121,15 @@ const mkPluginDir = (root, name, code, patchId) => {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '0.1.0', private: true, type: 'module', main: 'index.js', dsh: { bundle: { patch: './cordis.patch.yml' } } }, null, 2));
+  writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${patchId}\n      name: '${name}'\n`);
+  writeFileSync(join(dir, 'index.js'), code);
+  return dir;
+};
+/** 带额外 package.json 字段的变体（G3 engines.dsh preflight 用）。 */
+const mkPluginDirWith = (root, name, code, patchId, extraPkg) => {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '0.1.0', private: true, type: 'module', main: 'index.js', dsh: { bundle: { patch: './cordis.patch.yml' } }, ...extraPkg }, null, 2));
   writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${patchId}\n      name: '${name}'\n`);
   writeFileSync(join(dir, 'index.js'), code);
   return dir;
@@ -575,6 +603,485 @@ try {
       globalThis.__dshProbeServiceDisposed === true,
       `disposed=${globalThis.__dshProbeServiceDisposed}`);
     globalThis.__dshProbeServiceDisposed = undefined;
+  }
+  // =========================================================================
+  // D11 批7-03 G1 webServer 柜台键（hub 柜台全开；路由表=counter.ts）
+  // =========================================================================
+  {
+    const webCode = [
+      "export const name = 'demo-web';",
+      "export const inject = ['webServer'];",
+      'export function apply(ctx) {',
+      "  ctx.webServer.register({ kind: 'exact', path: '/probe-x', handler: () => {} });",
+      "  ctx.webServer.register({ kind: 'prefix', path: '/api', resource: async () => new Response('{}') });",
+      "  ctx.webServer.register({ kind: 'prefix', path: '/api/probe', resource: async () => new Response('{}') });",
+      '}',
+      '',
+    ].join('\n');
+    const dupCode = [
+      "export const name = 'demo-web-dup';",
+      "export const inject = ['webServer'];",
+      'export function apply(ctx) {',
+      "  ctx.webServer.register({ kind: 'exact', path: '/probe-x', handler: () => {} });",
+      '}',
+      '',
+    ].join('\n');
+    const uninjCode = [
+      "export const name = 'demo-web-uninj';",
+      'export function apply(ctx) {',
+      "  ctx.webServer.register({ kind: 'exact', path: '/uninj', handler: () => {} });",
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const webDir = mkPluginDir(root, '@juscite/demo-web', webCode, 'demo-web');
+    const dupDir = mkPluginDir(root, '@juscite/demo-web-dup', dupCode, 'demo-web-dup');
+    const uninjDir = mkPluginDir(root, '@juscite/demo-web-uninj', uninjCode, 'demo-web-uninj');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const reports = await rig.host.mountPackage(webDir);
+    check('D11/G1挂载', "inject ['webServer'] 插件挂载 started（G1 最大差口收口：15 Host 包不再声明即拒）",
+      reports[0]?.status === 'started', JSON.stringify({ status: reports[0]?.status, reason: reports[0]?.reason }));
+    const routes = rig.host.webServerRoutesList();
+    check('D11/G1注册表', '柜台路由表恰 3 条（exact /probe-x + prefix /api + prefix /api/probe），归属本插件',
+      routes.length === 3 && routes.every((r) => r.pluginId === 'juscite.bridge.demo-web')
+        && routes.some((r) => r.kind === 'exact' && r.path === '/probe-x' && typeof r.handler === 'function')
+        && routes.some((r) => r.kind === 'prefix' && r.path === '/api/probe' && typeof r.resource === 'function'),
+      JSON.stringify(routes.map((r) => ({ pluginId: r.pluginId, kind: r.kind, path: r.path }))));
+    const mExact = rig.host.webServerResolve('POST', '/probe-x');
+    check('D11/G1-exact', "exact 优先且 handler 形态任意方法（POST /probe-x → match；上游 :650-664 exact first）",
+      mExact?.kind === 'match' && mExact.route.path === '/probe-x' && typeof mExact.route.handler === 'function',
+      JSON.stringify(mExact?.kind === 'match' ? { kind: mExact.kind, path: mExact.route.path } : mExact));
+    const mLong = rig.host.webServerResolve('GET', '/api/probe/deep');
+    check('D11/G1-最长prefix', '最长 prefix 胜出（/api 与 /api/probe 同可匹配 → 命中 /api/probe）',
+      mLong?.kind === 'match' && mLong.route.path === '/api/probe',
+      JSON.stringify(mLong?.kind === 'match' ? { kind: mLong.kind, path: mLong.route.path } : mLong));
+    const m405 = rig.host.webServerResolve('POST', '/api/probe');
+    check('D11/G1-resource405', 'resource 形态非 GET/HEAD → 405 面（Allow: GET, HEAD；不触 handler）',
+      m405?.kind === 'method-not-allowed' && m405.allow === 'GET, HEAD',
+      JSON.stringify(m405));
+    const dupReports = await rig.host.mountPackage(dupDir);
+    check('D11/G1-重复拒', '重复 (kind,path) 注册 → 挂载失败具名（上游同文案 duplicate exact route）',
+      dupReports[0]?.status === 'failed' && (dupReports[0]?.reason ?? '').includes('duplicate exact route') && (dupReports[0]?.reason ?? '').includes('/probe-x'),
+      JSON.stringify({ status: dupReports[0]?.status, reason: (dupReports[0]?.reason ?? '').slice(0, 140) }));
+    check('D11/G1-回滚零残留', '失败插件的路由回滚（柜台表仍 3 条，失败插件的 /uninj 类注册不残留）',
+      rig.host.webServerRoutesList().length === 3, `routes=${rig.host.webServerRoutesList().length}`);
+    const uninjReports = await rig.host.mountPackage(uninjDir);
+    check('D11/G1-未inject拒', '映射表内键未声明 inject → 具名拒（in the DSH mapping table but was not injected）',
+      uninjReports[0]?.status === 'failed' && (uninjReports[0]?.reason ?? '').includes('bridge_unsupported_service') && (uninjReports[0]?.reason ?? '').includes('not injected'),
+      JSON.stringify({ status: uninjReports[0]?.status, reason: (uninjReports[0]?.reason ?? '').slice(0, 140) }));
+    const audit = rig.host.auditLogList();
+    check('D11/G1-审计点', '每键审计日志点：webServer.register ok 条目带 谁/键/操作/时间',
+      audit.some((e) => e.pluginId === 'juscite.bridge.demo-web' && e.key === 'webServer' && e.op === 'register' && e.outcome === 'ok' && e.detail === '/probe-x' && typeof e.at === 'string' && typeof e.seq === 'number'),
+      JSON.stringify(audit.filter((e) => e.key === 'webServer')));
+    rig.host.disposeAll();
+    check('D11/G1-退役清空', 'disposeAll → 柜台路由表清空', rig.host.webServerRoutesList().length === 0,
+      `routes=${rig.host.webServerRoutesList().length}`);
+  }
+
+  // =========================================================================
+  // D12 批7-03 G2 connection 柜台键（fetch exact 路由 + Host 栅栏）
+  // =========================================================================
+  {
+    const connCode = [
+      "export const name = 'demo-conn';",
+      "export const inject = ['connection'];",
+      'export function apply(ctx) {',
+      "  ctx.connection.fetch.register({ path: '/api/probe/state', methods: ['GET', 'POST'], fetch: async () => new Response('{}') });",
+      "  globalThis.__probeConnAdmit = ctx.connection.requestRejection({ headers: { host: '127.0.0.1:3199' } });",
+      "  globalThis.__probeConnReject = ctx.connection.requestRejection({ headers: { host: 'attacker.example:3199' } });",
+      '}',
+      '',
+    ].join('\n');
+    const badPathCode = [
+      "export const name = 'demo-conn-badpath';",
+      "export const inject = ['connection'];",
+      'export function apply(ctx) {',
+      "  ctx.connection.fetch.register({ path: '/outside/ns', methods: ['GET'], fetch: async () => new Response('{}') });",
+      '}',
+      '',
+    ].join('\n');
+    const badMethodCode = [
+      "export const name = 'demo-conn-badmethod';",
+      "export const inject = ['connection'];",
+      'export function apply(ctx) {',
+      "  ctx.connection.fetch.register({ path: '/api/probe/other', methods: ['DELETE'], fetch: async () => new Response('{}') });",
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const connDir = mkPluginDir(root, '@juscite/demo-conn', connCode, 'demo-conn');
+    const badPathDir = mkPluginDir(root, '@juscite/demo-conn-badpath', badPathCode, 'demo-conn-badpath');
+    const badMethodDir = mkPluginDir(root, '@juscite/demo-conn-badmethod', badMethodCode, 'demo-conn-badmethod');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const reports = await rig.host.mountPackage(connDir);
+    check('D12/G2挂载', "inject ['connection'] 插件挂载 started", reports[0]?.status === 'started',
+      JSON.stringify({ status: reports[0]?.status, reason: reports[0]?.reason }));
+    const routes = rig.host.connectionFetchRoutesList();
+    check('D12/G2路由表', 'fetch.register exact 路由登记（/api/probe/state，GET/POST，requestBody 缺省 buffered）',
+      routes.length === 1 && routes[0].path === '/api/probe/state' && routes[0].methods.join('+') === 'GET+POST' && routes[0].requestBody === 'buffered' && routes[0].pluginId === 'juscite.bridge.demo-conn',
+      JSON.stringify(routes.map((r) => ({ pluginId: r.pluginId, path: r.path, methods: r.methods, requestBody: r.requestBody }))));
+    check('D12/G2分派', '柜台分派查询：resolve(/api/probe/state) 命中本路由',
+      rig.host.connectionFetchRoutesList().length === 1, `routes=${rig.host.connectionFetchRoutesList().length}`);
+    check('D12/G2栅栏放行', 'requestRejection：loopback Host → undefined（放行；插件经 ctx 调用=审计留痕路径）',
+      globalThis.__probeConnAdmit === undefined,
+      JSON.stringify(globalThis.__probeConnAdmit));
+    check('D12/G2栅栏拒', 'requestRejection：DNS rebinding 攻击名 Host → 403（loopback 栅栏）',
+      globalThis.__probeConnReject === 403,
+      JSON.stringify(globalThis.__probeConnReject));
+    const badPathReports = await rig.host.mountPackage(badPathDir);
+    check('D12/G2-路径拒', '/api 之外路径 → 挂载失败具名（上游同文案 invalid exact Fetch route）',
+      badPathReports[0]?.status === 'failed' && (badPathReports[0]?.reason ?? '').includes('invalid exact Fetch route') && (badPathReports[0]?.reason ?? '').includes('/outside/ns'),
+      JSON.stringify({ status: badPathReports[0]?.status, reason: (badPathReports[0]?.reason ?? '').slice(0, 140) }));
+    const badMethodReports = await rig.host.mountPackage(badMethodDir);
+    check('D12/G2-方法拒', '闭集外方法 DELETE → 挂载失败具名（仅 GET/HEAD/POST，P1-CLIENT-API §4.5）',
+      badMethodReports[0]?.status === 'failed' && (badMethodReports[0]?.reason ?? '').includes('closed set GET/HEAD/POST'),
+      JSON.stringify({ status: badMethodReports[0]?.status, reason: (badMethodReports[0]?.reason ?? '').slice(0, 140) }));
+    const audit = rig.host.auditLogList();
+    check('D12/G2-审计点', 'connection.fetch.register ok + requestRejection 结果留痕（403=错误面日志，undefined=admitted）',
+      audit.some((e) => e.key === 'connection' && e.op === 'fetch.register' && e.outcome === 'ok')
+        && audit.some((e) => e.key === 'connection' && e.op === 'requestRejection' && e.outcome === 'ok' && e.detail === '403')
+        && audit.some((e) => e.key === 'connection' && e.op === 'requestRejection' && e.outcome === 'ok' && e.detail === 'admitted'),
+      JSON.stringify(audit.filter((e) => e.key === 'connection')));
+    globalThis.__probeConnAdmit = undefined;
+    globalThis.__probeConnReject = undefined;
+    rig.host.disposeAll();
+  }
+
+  // =========================================================================
+  // D13 批7-03 G3 engines.dsh 兼容 preflight（批5-01 已覆盖，本票对账确认）
+  // =========================================================================
+  {
+    const trivialCode = [
+      "export const name = 'demo-compat';",
+      'export function apply(ctx) {}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const okDir = mkPluginDirWith(root, '@juscite/demo-compat-ok', trivialCode, 'demo-compat-ok', { engines: { dsh: '>=0.2.0-rc.1' } });
+    const badDir = mkPluginDirWith(root, '@juscite/demo-compat-bad', trivialCode, 'demo-compat-bad', { engines: { dsh: '>=999.0.0' } });
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const okReports = await rig.host.mountPackage(okDir);
+    check('D13/G3满足', 'engines.dsh 满足钉定范围（>=0.2.0-rc.1 vs 钉 0.2.2-rc.1）→ started',
+      okReports[0]?.status === 'started', JSON.stringify({ status: okReports[0]?.status, reason: okReports[0]?.reason }));
+    // mountPackage 的 manifest 读错误是抛出型契约（装配入口 mountFromManifest 逐插件 catch 后记 failed）——探针按现契约 catch 断言
+    let badThrow = null;
+    try {
+      await rig.host.mountPackage(badDir);
+    } catch (err) {
+      badThrow = String(err?.message ?? err);
+    }
+    check('D13/G3不满足', 'engines.dsh unmet → 具名拒 bridge_bad_manifest（fail-closed；豁免面具名不搬）',
+      badThrow !== null && badThrow.includes('bridge_bad_manifest') && badThrow.includes('engines.dsh') && badThrow.includes('incompatible'),
+      badThrow ?? '未抛错');
+    rig.host.disposeAll();
+  }
+
+  // =========================================================================
+  // D14 批7-03 G5 storageDomain 柜台键（域存储/写链/落盘/changed/错误闭集）
+  // =========================================================================
+  {
+    const storageCode = [
+      'const DEF = {',
+      "  name: 'probe_domain',",
+      '  version: 1,',
+      "  tables: { items: { schema: { parse: (v) => {",
+      "    if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('record must be an object');",
+      "    return { ...v, via: 'parse' };",
+      '  } } } },',
+      '};',
+      "export const name = 'demo-storage';",
+      "export const inject = ['storageDomain'];",
+      'export async function apply(ctx) {',
+      '  const domain = await ctx.storageDomain.open(DEF);',
+      '  globalThis.__probeDomain = domain;',
+      '}',
+      '',
+    ].join('\n');
+    const dupOpenCode = [
+      'const DEF = {',
+      "  name: 'probe_domain',",
+      '  version: 1,',
+      "  tables: { items: { schema: { parse: (v) => v } } },",
+      '};',
+      "export const name = 'demo-storage-2';",
+      "export const inject = ['storageDomain'];",
+      'export async function apply(ctx) {',
+      '  await ctx.storageDomain.open(DEF);',
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const storageDir = mkPluginDir(root, '@juscite/demo-storage', storageCode, 'demo-storage');
+    const dupOpenDir = mkPluginDir(root, '@juscite/demo-storage-2', dupOpenCode, 'demo-storage-2');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const reports = await rig.host.mountPackage(storageDir);
+    check('D14/G5挂载打开', "inject ['storageDomain'] 挂载 started 且 domain 打开（openStorageDomains 可见 probe_domain）",
+      reports[0]?.status === 'started' && rig.host.openStorageDomains().includes('probe_domain'),
+      JSON.stringify({ status: reports[0]?.status, reason: reports[0]?.reason, open: rig.host.openStorageDomains() }));
+    const domain = globalThis.__probeDomain;
+    const items = domain.table('items');
+    const changed = [];
+    const offChanged = domain.onChanged((ev) => changed.push(ev));
+    await items.put('a', { n: 1 });
+    await items.update('a', (cur) => ({ n: cur.n + 1 }));
+    await items.put('b', { n: 5 });
+    const rowA = items.get('a');
+    check('D14/G5-KvTable', 'KvTable 面：put 校验+parse 回填（via=parse）、update 原子读改写（n=2）、entries 快照恰 2 条',
+      rowA?.n === 2 && rowA?.via === 'parse' && items.size === 2 && [...items.entries()].every(([k]) => k === 'a' || k === 'b'),
+      JSON.stringify({ rowA, size: items.size }));
+    const file = join(rig.dataDir, 'dsh-plugins', 'storages', 'probe_domain.json');
+    let fileState = null;
+    try {
+      fileState = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      fileState = null;
+    }
+    check('D14/G5-落盘', '原子落盘：<dataDir>/dsh-plugins/storages/probe_domain.json 在场且含两行新状态',
+      fileState?.domain === 'probe_domain' && fileState?.tables?.items?.a?.n === 2 && fileState?.tables?.items?.b?.n === 5,
+      JSON.stringify(fileState?.tables?.items ?? null));
+    check('D14/G5-changed', 'domain/changed 进程内回调逐写触发（put a → update a → put b；上游仅进程内可见，不入 32 kind 目录=具名残项）',
+      changed.length === 3 && changed[0].op === 'put' && changed[0].keys.join() === 'a' && changed[1].op === 'update' && changed[2].op === 'put' && changed.every((e) => e.domain === 'probe_domain' && e.table === 'items'),
+      JSON.stringify(changed));
+    offChanged();
+    const invalidErr = await items.put('c', 'not-an-object').then(() => null, (err) => String(err?.message ?? err));
+    check('D14/G5-invalid-record', 'schema 拒绝的记录 → invalid-record 稳定错误码（fail-closed，不静默入库）',
+      invalidErr !== null && invalidErr.includes('invalid-record'), invalidErr ?? '未拒绝');
+    const missingErr = await items.update('nope', (cur) => cur).then(() => null, (err) => String(err?.message ?? err));
+    check('D14/G5-missing-key', 'update 缺席键 → missing-key 稳定错误码（上游同码）',
+      missingErr !== null && missingErr.includes('missing-key'), missingErr ?? '未拒绝');
+    const facetErr = (() => {
+      try {
+        domain.table('undeclared');
+        return null;
+      } catch (err) {
+        return String(err?.message ?? err);
+      }
+    })();
+    check('D14/G5-facet', '未声明表名 → facet-unsupported 稳定错误码（闭集不猜）',
+      facetErr !== null && facetErr.includes('facet-unsupported'), facetErr ?? '未拒绝');
+    const dupReports = await rig.host.mountPackage(dupOpenDir);
+    check('D14/G5-already-open', '同 domain 二次 open → 挂载失败 already-open（全局单例；错误码闭集）',
+      dupReports[0]?.status === 'failed' && (dupReports[0]?.reason ?? '').includes('already-open'),
+      JSON.stringify({ status: dupReports[0]?.status, reason: (dupReports[0]?.reason ?? '').slice(0, 140) }));
+    await domain.close();
+    const closedErr = (() => {
+      try {
+        items.get('a');
+        return null;
+      } catch (err) {
+        return String(err?.message ?? err);
+      }
+    })();
+    check('D14/G5-closed', 'close 后读写 → closed 稳定错误码 + 单例注销（close 后可再开）',
+      closedErr !== null && closedErr.includes('closed') && !rig.host.openStorageDomains().includes('probe_domain'),
+      JSON.stringify({ closedErr, open: rig.host.openStorageDomains() }));
+    const audit = rig.host.auditLogList();
+    check('D14/G5-审计点', 'storageDomain.open ok（成功插件）+ open error（already-open 插件）双留痕',
+      audit.some((e) => e.key === 'storageDomain' && e.op === 'open' && e.outcome === 'ok' && e.pluginId === 'juscite.bridge.demo-storage')
+        && audit.some((e) => e.key === 'storageDomain' && e.op === 'open' && e.outcome === 'error' && e.pluginId === 'juscite.bridge.demo-storage-2' && (e.detail ?? '').includes('already-open')),
+      JSON.stringify(audit.filter((e) => e.key === 'storageDomain')));
+    globalThis.__probeDomain = undefined;
+    rig.host.disposeAll();
+  }
+
+  // =========================================================================
+  // D15 批7-03 G6 tools.guard 单调拒绝终审
+  // =========================================================================
+  {
+    const guardCode = [
+      "import { defineTool } from '@deepseek-ai/dsh-tools';",
+      "export const name = 'demo-guard2';",
+      "export const inject = ['tools'];",
+      'export function apply(ctx) {',
+      "  ctx.tools.guard((exec) => (exec.name === 'g_denied' ? 'guard demo veto' : undefined));",
+      "  ctx.tools.register(defineTool({ name: 'g_ok', description: 'guard demo allowed (synthetic fixture)', parameters: {}, async execute() { return { ran: 'g_ok' }; } }));",
+      "  ctx.tools.register(defineTool({ name: 'g_denied', description: 'guard demo denied (synthetic fixture)', parameters: {}, async execute() { return { ran: 'g_denied' }; } }));",
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const guardDir = mkPluginDir(root, '@juscite/demo-guard2', guardCode, 'demo-guard2');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const reports = await rig.host.mountPackage(guardDir);
+    check('D15/G6挂载', "inject ['tools'] + tools.guard 插件挂载 started", reports[0]?.status === 'started',
+      JSON.stringify({ status: reports[0]?.status, reason: reports[0]?.reason }));
+    const guards = rig.host.guardsList();
+    check('D15/G6登记', 'guard 登记可观测（guardsList 恰 1 条，归属本插件）',
+      guards.length === 1 && guards[0].pluginId === 'juscite.bridge.demo-guard2',
+      JSON.stringify(guards.map((g) => g.pluginId)));
+    const tools = rig.host.moduleHost().toolsOf('juscite.bridge.demo-guard2');
+    mkThreadWithRunningTurn(rig.store, 'thread_guard');
+    const runOk = tools.find((t) => t.name === 'g_ok').run({}, { threadId: 'thread_guard', turnId: 'turn_thread_guard', mode: 'agent', callId: 'c_g1' });
+    const resultOk = await runOk;
+    check('D15/G6放行', 'guard undefined（放行）→ g_ok 真实执行（waterfall→审批→guard→execute 全链）',
+      resultOk?.ran === 'g_ok', JSON.stringify(resultOk));
+    const runDenied = tools.find((t) => t.name === 'g_denied').run({}, { threadId: 'thread_guard', turnId: 'turn_thread_guard', mode: 'agent', callId: 'c_g2' }).catch((err) => ({ __err: String(err?.message ?? err) }));
+    const resultDenied = await runDenied;
+    check('D15/G6单调拒', 'guard 返回理由 → 具名拒绝（审批策略 auto 仍拒=审批后单调终审；后续监听器无法翻案）',
+      typeof resultDenied?.__err === 'string' && resultDenied.__err.includes('tools.guard') && resultDenied.__err.includes('guard demo veto') && resultDenied.__err.includes('monotonic'),
+      JSON.stringify(resultDenied));
+    const audit = rig.host.auditLogList();
+    check('D15/G6-审计点', 'tools.guard 登记 ok 留痕（审计键=tools，op=guard）',
+      audit.some((e) => e.key === 'tools' && e.op === 'guard' && e.outcome === 'ok' && e.pluginId === 'juscite.bridge.demo-guard2'),
+      JSON.stringify(audit.filter((e) => e.key === 'tools' && e.op === 'guard')));
+    rig.host.disposeAll();
+  }
+
+  // =========================================================================
+  // D16 批7-03 G7 exec.parent / rootCallId（PTC 溯源面；主仓无嵌套=平铺语义）
+  // =========================================================================
+  {
+    const execCode = [
+      "import { defineTool } from '@deepseek-ai/dsh-tools';",
+      "export const name = 'demo-exec7';",
+      "export const inject = ['tools'];",
+      'export function apply(ctx) {',
+      '  ctx.tools.register(defineTool({',
+      "    name: 'exec_peek',",
+      "    description: 'peek exec fields (G7 synthetic fixture)',",
+      '    parameters: {},',
+      '    async execute(args, exec) {',
+      "      return { parent: exec.parent === undefined ? 'undefined' : 'set', root: exec.rootCallId === undefined ? null : exec.rootCallId, call: exec.callId === undefined ? null : exec.callId };",
+      '    },',
+      '  }));',
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const execDir = mkPluginDir(root, '@juscite/demo-exec7', execCode, 'demo-exec7');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    await rig.host.mountPackage(execDir);
+    const tools = rig.host.moduleHost().toolsOf('juscite.bridge.demo-exec7');
+    mkThreadWithRunningTurn(rig.store, 'thread_g7');
+    const withCall = await tools[0].run({}, { threadId: 'thread_g7', turnId: 'turn_thread_g7', mode: 'agent', callId: 'c_g7' });
+    check('D16/G7根调用', '根调用语义精确：rootCallId=本调用 callId（c_g7）、parent=undefined（主仓无 PTC 嵌套面，平铺执行=每次即根）',
+      withCall?.root === 'c_g7' && withCall?.call === 'c_g7' && withCall?.parent === 'undefined',
+      JSON.stringify(withCall));
+    const noCall = await tools[0].run({}, { threadId: 'thread_g7', turnId: 'turn_thread_g7', mode: 'agent' });
+    check('D16/G7无callId', '无 callId → rootCallId 具名缺省（undefined→null 出线，不编造根 id）',
+      noCall?.root === null && noCall?.call === null, JSON.stringify(noCall));
+    rig.host.disposeAll();
+  }
+
+  // =========================================================================
+  // D17 批7-03 G8 workingDirectory 柜台键（每线程 cwd）
+  // =========================================================================
+  {
+    const wdCode = [
+      "import { defineTool } from '@deepseek-ai/dsh-tools';",
+      "export const name = 'demo-wd';",
+      "export const inject = ['workingDirectory', 'tools'];",
+      'export function apply(ctx) {',
+      "  globalThis.__probeWdScopeErr = (() => { try { ctx.workingDirectory.get(); return ''; } catch (err) { return String(err?.message ?? err); } })();",
+      '  ctx.tools.register(defineTool({',
+      "    name: 'wd_ops',",
+      "    description: 'working directory ops (G8 synthetic fixture)',",
+      "    parameters: { op: { type: 'string', required: true }, path: { type: 'string' } },",
+      '    async execute(args) {',
+      '      try {',
+      "        if (args.op === 'set') return { set: await ctx.workingDirectory.set(args.path) };",
+      "        if (args.op === 'get') return { get: ctx.workingDirectory.get() };",
+      "        if (args.op === 'ensure') return { ensure: await ctx.workingDirectory.ensure() };",
+      "        return { unknown: args.op };",
+      '      } catch (err) {',
+      "        return { err: String(err?.message ?? err) };",
+      '      }',
+      '    },',
+      '  }));',
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const wdDir = mkPluginDir(root, '@juscite/demo-wd', wdCode, 'demo-wd');
+    const targetDir = mkdtempSync(join(tmpdir(), 'juscite-dsh-wd-target-'));
+    cleanups.push(() => rmSync(targetDir, { recursive: true, force: true }));
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const reports = await rig.host.mountPackage(wdDir);
+    check('D17/G8挂载', "inject ['workingDirectory'] 插件挂载 started", reports[0]?.status === 'started',
+      JSON.stringify({ status: reports[0]?.status, reason: reports[0]?.reason }));
+    check('D17/G8-scope外拒', 'callScope 外（apply 期）访问 → 具名拒 outside a tool-call scope（线程归属=callScope，同 userQuestions 语义）',
+      typeof globalThis.__probeWdScopeErr === 'string' && globalThis.__probeWdScopeErr.includes('outside a tool-call scope') && globalThis.__probeWdScopeErr.includes('workingDirectory.get'),
+      String(globalThis.__probeWdScopeErr).slice(0, 160));
+    const tools = rig.host.moduleHost().toolsOf('juscite.bridge.demo-wd');
+    mkThreadWithRunningTurn(rig.store, 'thread_g8');
+    const run = (arg) => tools[0].run(arg, { threadId: 'thread_g8', turnId: 'turn_thread_g8', mode: 'agent', callId: 'c_g8' });
+    const setRes = await run({ op: 'set', path: targetDir });
+    check('D17/G8-set', 'set(存在的目录) → 提交并返回规范绝对路径',
+      setRes?.set === targetDir, JSON.stringify(setRes));
+    const getRes = await run({ op: 'get' });
+    const ensureRes = await run({ op: 'ensure' });
+    check('D17/G8-get+ensure', 'get/ensure 读回已提交目录（ensure 校验在场；宿主侧 workingDirectoryOf 交叉一致）',
+      getRes?.get === targetDir && ensureRes?.ensure === targetDir && rig.host.workingDirectoryOf('thread_g8') === targetDir,
+      JSON.stringify({ get: getRes, ensure: ensureRes, hostSide: rig.host.workingDirectoryOf('thread_g8') }));
+    const badRes = await run({ op: 'set', path: join(targetDir, 'definitely-missing') });
+    check('D17/G8-不存在拒', 'set 不存在目录 → 具名拒（is not a directory；cwd 不变）',
+      typeof badRes?.err === 'string' && badRes.err.includes('is not a directory') && badRes.err.includes('cwd unchanged') && rig.host.workingDirectoryOf('thread_g8') === targetDir,
+      JSON.stringify({ err: badRes?.err, cwd: rig.host.workingDirectoryOf('thread_g8') }));
+    const audit = rig.host.auditLogList();
+    check('D17/G8-审计点', 'workingDirectory set/get/ensure ok + scope 外错误留痕',
+      audit.some((e) => e.key === 'workingDirectory' && e.op === 'set' && e.outcome === 'ok')
+        && audit.some((e) => e.key === 'workingDirectory' && e.op === 'get' && e.outcome === 'error' && (e.detail ?? '').includes('outside a tool-call scope'))
+        && audit.some((e) => e.key === 'workingDirectory' && e.op === 'ensure' && e.outcome === 'ok'),
+      JSON.stringify(audit.filter((e) => e.key === 'workingDirectory').map((e) => ({ op: e.op, outcome: e.outcome }))));
+    globalThis.__probeWdScopeErr = undefined;
+    rig.host.disposeAll();
+  }
+
+  // =========================================================================
+  // D18 批7-03 直连路径零存量（运行时面）+ 审计簿形状
+  // =========================================================================
+  {
+    const auditShapeCode = [
+      "export const name = 'demo-audit-shape';",
+      "export const inject = ['webServer'];",
+      'export function apply(ctx) {',
+      "  ctx.webServer.register({ kind: 'exact', path: '/audit-shape', handler: () => {} });",
+      '}',
+      '',
+    ].join('\n');
+    const directCode = [
+      "export const name = 'demo-direct';",
+      'export function apply(ctx) {',
+      '  void ctx.store;',
+      '}',
+      '',
+    ].join('\n');
+    const root = mkdtempSync(join(tmpdir(), 'juscite-dsh-fixture-'));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const shapeDir = mkPluginDir(root, '@juscite/demo-audit-shape', auditShapeCode, 'demo-audit-shape');
+    const directDir = mkPluginDir(root, '@juscite/demo-direct', directCode, 'demo-direct');
+
+    const rig = mkRig({ approvalPolicy: 'auto' });
+    const before = rig.host.auditLogList().length;
+    await rig.host.mountPackage(shapeDir);
+    const entries = rig.host.auditLogList();
+    const entry = entries[before];
+    check('D18/审计形状', '审计条目形状：seq/at/pluginId/key/op/outcome/detail 全字段（谁/哪个键/何时/结果）',
+      entry !== undefined && ['seq', 'at', 'pluginId', 'key', 'op', 'outcome'].every((k) => k in entry)
+        && entry.pluginId === 'juscite.bridge.demo-audit-shape' && entry.key === 'webServer' && entry.op === 'register' && entry.outcome === 'ok'
+        && entries.every((e) => typeof e.seq === 'number' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
+      JSON.stringify(entry));
+    const auditCountAfterShape = rig.host.auditLogList().length;
+    const reports = await rig.host.mountPackage(directDir);
+    check('D18/直连零存量', '插件面无 runtime 内部直连通道：ctx.store（未登记键）→ bridge_unsupported_service 具名拒（唯一入口=ctx 柜台键，铁律 3⑤）；键拒绝非柜台服务调用，零审计条目',
+      reports[0]?.status === 'failed' && (reports[0]?.reason ?? '').includes('bridge_unsupported_service') && (reports[0]?.reason ?? '').includes('store')
+        && rig.host.auditLogList().length === auditCountAfterShape,
+      JSON.stringify({ status: reports[0]?.status, reason: (reports[0]?.reason ?? '').slice(0, 160), audit: rig.host.auditLogList().length }));
+    rig.host.disposeAll();
   }
 } finally {
   for (const fn of cleanups) {

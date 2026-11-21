@@ -1,16 +1,22 @@
 /**
- * DSH 插件宿主侧（批2-01 架-1 + 架-3 审批兼容面 + 架-4 manifest 声明式装配）。
+ * DSH 插件宿主侧（批2-01 架-1 + 架-3 审批兼容面 + 架-4 manifest 声明式装配；
+ * 批7-03 hub 柜台全开 + wire 边界具名化）。
  *
- * 职责链（issue #1 范围句逐件对应）：
- *   1. cordis 运行时（本目录 context.ts）+ DSH 服务键 shim 子集
- *      （tools/approval/commands/events 四键先行 + contract §3.2 直映键）；
- *   2. `dsh` manifest 读取 + patch 行翻译为 ModuleHost 注册（manifest.ts；
- *      每个 patch 行 → 一个 juscite.bridge.<名> RuntimeModule 四件套）；
- *   3. defineTool → ToolDecl 翻译（translate.ts）+ 执行管线：tools/pre-execute
+ * 职责链（issue #1 范围句逐件对应 + issue #21 业主令）：
+ *   1. cordis 运行时（本目录 context.ts hub）+ DSH 服务键 shim 子集
+ *      （tools/approval/commands/events 四键 + contract §3.2 直映键 + 批7-03
+ *      G 族柜台键 webServer/connection/storageDomain/workingDirectory——插件面
+ *      唯一入口=ctx，铁律 3⑤）；
+ *   2. `dsh` manifest 读取 + patch 行翻译为 ModuleHost 注册（wire/manifest.ts +
+ *      wire/patch-dialect.ts；每个 patch 行 → 一个 juscite.bridge.<名>
+ *      RuntimeModule 四件套）——wire 边界具名化：协议升级只改 wire/ 一处；
+ *   3. defineTool → ToolDecl 翻译（wire/translate.ts）+ 执行管线：tools/pre-execute
  *      waterfall → I-3 审批门（askToolApproval，同一 parking/TTL，fail-closed）
- *      → execute（架-3；DSH approval 闭集 allowed-once|rejected|cancelled|
- *      unavailable 映射，只 allowed-once 放行）；
- *   4. 声明式装配清单（plugins.json；架-4，原 #23 并入）+ serve-entry 接线。
+ *      → tools.guard 单调拒绝终审（G6，批7-03）→ execute（架-3；DSH approval
+ *      闭集 allowed-once|rejected|cancelled|unavailable 映射，只 allowed-once 放行）；
+ *   4. 声明式装配清单（plugins.json；架-4，原 #23 并入）+ serve-entry 接线；
+ *   5. 批7-03：柜台背书面（counter.ts：路由表/连接表/域存储/工作目录/审计簿）
+ *      + 每键审计日志点（audit 闭包注入 hub）。
  *
  * 装配语义（DSH profile/bundle 层对照，官方 architecture/boot 文档口径）：
  *   - 清单缺失 = 不挂任何插件（面休眠，与 MCP config 同姿态）；清单坏 = 具名
@@ -38,9 +44,12 @@ import { Router } from '../../server/router.js';
 import { ModuleHost, ServiceRegistry } from '../registry.js';
 import type { ModuleContext, RuntimeModule, ServiceKey } from '../module.js';
 import { DshBridgeError, bridgeCodeOf } from './errors.js';
-import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshPreExecuteDecision, type DshQuestionsAnswer, type WaterfallEntry } from './context.js';
-import { clientEntryOf, patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite, type PatchRow } from './manifest.js';
-import { buildExec, translateDefineTool, type DshToolDefinition } from './translate.js';
+import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshPreExecuteDecision, type DshQuestionsAnswer, type DshToolGuard, type WaterfallEntry } from './context.js';
+import { clientEntryOf, patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite } from './wire/manifest.js';
+import type { PatchRow } from './wire/patch-dialect.js';
+import { buildExec, translateDefineTool, type DshToolDefinition } from './wire/translate.js';
+import { createDshPluginContext, mappedServiceKeys } from './wire/ctx-factory.js';
+import { DshAuditLog, DshConnectionFetchTable, DshStorageDomains, DshWebServerTable, DshWorkingDirectoryStore, type DshConnectionFetchRouteRecord, type DshWebRouteRecord } from './counter.js';
 
 // ---------------------------------------------------------------------------
 // 类型（挂载报告面）
@@ -149,6 +158,8 @@ export interface DshPluginHostOptions {
   approvalPolicy: string;
   /** 平台判定（缺省按 process.platform）。 */
   platform?: string;
+  /** G8 缺省工作目录（缺省 process.cwd()；上游 Config.defaultDirectory 同款）。 */
+  defaultWorkingDirectory?: string;
   /** 工具名/策略出线（serve-entry 传 registerExternalToolNames 系；探针可传 spy）。 */
   registerToolNames?: (names: readonly string[]) => void;
   registerToolPolicies?: (policies: ReadonlyMap<string, 'auto' | 'on-request' | 'never'>) => void;
@@ -180,10 +191,20 @@ export class DshPluginHost {
    * manifest 的 `exports["./client"]` 收集（同插件名重复挂载以最新一次为准；
    * disposeAll 清空）。GET /v1/dsh/client-bundles 经 serve-entry 注入的 face 读它。 */
   private clientBundlesList: DshClientBundleEntry[] = [];
+  /** 批7-03 柜台背书面（hub 柜台全开；插件面唯一入口=ctx，此处仅宿主侧持有）。 */
+  private readonly counterAudit = new DshAuditLog();
+  private readonly webServerTable = new DshWebServerTable();
+  private readonly connectionFetchTable = new DshConnectionFetchTable();
+  private readonly storageDomains: DshStorageDomains;
+  private readonly workingDirs: DshWorkingDirectoryStore;
+  /** G6 单调拒绝终审表（ctx.tools.guard 登记；跨插件、按登记序，首个理由即拒）。 */
+  private readonly guards: Array<{ pluginId: string; guard: DshToolGuard }> = [];
 
   constructor(opts: DshPluginHostOptions) {
     this.opts = opts;
     this.services = new ServiceRegistry();
+    this.storageDomains = new DshStorageDomains(opts.dataDir);
+    this.workingDirs = new DshWorkingDirectoryStore(opts.dataDir, opts.defaultWorkingDirectory);
     // ModuleHost 预检要求 inject 键有供给：映射后的 ServiceKey 窄实现由宿主
     // 装配（与 http-server RuntimeContext 同源形状；I-3 同一审批门）。
     this.services.provide('approvalGate', {
@@ -225,6 +246,48 @@ export class DshPluginHost {
 
   waterfallEntries(event?: string): WaterfallEntry[] {
     return event ? this.waterfall.filter((e) => e.event === event) : [...this.waterfall];
+  }
+
+  // ---- 批7-03 柜台观测面（探针/观测用；插件侧仍只经 ctx） ----
+
+  /** 每键审计日志簿快照（业主令②治理面）。 */
+  auditLogList(): ReturnType<DshAuditLog['list']> {
+    return this.counterAudit.list();
+  }
+
+  /** G1 webServer 柜台路由表快照。 */
+  webServerRoutesList(): DshWebRouteRecord[] {
+    return this.webServerTable.list();
+  }
+
+  /** G1 柜台路由匹配（serve-entry 接线前的进程内分派面）。 */
+  webServerResolve(method: string, pathname: string): ReturnType<DshWebServerTable['resolve']> {
+    return this.webServerTable.resolve(method, pathname);
+  }
+
+  /** G2 connection 柜台 exact Fetch 路由表快照。 */
+  connectionFetchRoutesList(): DshConnectionFetchRouteRecord[] {
+    return this.connectionFetchTable.list();
+  }
+
+  /** G2 requestRejection 栅栏（进程内 Host 栅栏面）。 */
+  connectionRequestRejection(headers: unknown): 403 | 401 | undefined {
+    return this.connectionFetchTable.requestRejection(headers);
+  }
+
+  /** G5 已打开 domain 名清单。 */
+  openStorageDomains(): string[] {
+    return this.storageDomains.openNames();
+  }
+
+  /** G6 已登记 guard 清单（按登记序）。 */
+  guardsList(): Array<{ pluginId: string; guard: DshToolGuard }> {
+    return [...this.guards];
+  }
+
+  /** G8 某线程当前生效目录（观测面）。 */
+  workingDirectoryOf(threadId: string): string {
+    return this.workingDirs.get(threadId);
   }
 
   /**
@@ -291,7 +354,7 @@ export class DshPluginHost {
     return report;
   }
 
-  /** 退役：ModuleHost 逆序 dispose + shim 级 disposer + staging 清理。 */
+  /** 退役：ModuleHost 逆序 dispose + shim 级 disposer + staging 清理 + 柜台表清空。 */
   disposeAll(): string[] {
     const order = this.host.disposeAll();
     for (const [id, list] of this.shimDisposers) {
@@ -308,6 +371,13 @@ export class DshPluginHost {
     this.commands.clear();
     this.activeCtx.clear();
     this.clientBundlesList = [];
+    // 批7-03 柜台退役（路由/连接/guards 清空；domain 即时闭面、已排队写自行
+    // 完成；working directory 落盘保留、内存簿清空）
+    this.webServerTable.clear();
+    this.connectionFetchTable.clear();
+    this.storageDomains.closeAll();
+    this.guards.length = 0;
+    this.workingDirs.clear();
     for (const dir of this.stagedDirs) {
       try {
         rmSync(dir, { recursive: true, force: true });
@@ -347,8 +417,10 @@ export class DshPluginHost {
     // 挂载不得共享「取 Map 第一个条目」的软归属；toolsRegister 闭包捕获本行
     // rowState.module，执行管线按 pluginId 查 activeCtx）
     const rowState: { module?: ModuleContext } = {};
-    // 5) inject 白名单（挂载期一次性；§3.2 表外 = bridge_unsupported_service）
-    const dshCtx = new DshPluginContext({
+    // 5) inject 白名单（挂载期一次性；§3.2 表外 = bridge_unsupported_service）。
+    // 批7-03：ctx 构造收口 wire/ctx-factory.ts（wire 边界具名化），每键审计点
+    // 随构造注入（业主令②：谁/哪个键/何时/结果）。
+    const { ctx: dshCtx, face } = createDshPluginContext({
       pluginId,
       inject,
       bus: this.opts.bus,
@@ -367,12 +439,19 @@ export class DshPluginHost {
           this.commands.delete(`${pluginId}:${record.name}`);
         };
       },
+      audit: (key, op, outcome, detail) => {
+        const entry = this.counterAudit.push({ pluginId, key, op, outcome, detail });
+        this.opts.logger?.info?.(`[dsh-counter] ${pluginId} ${key}.${op} -> ${outcome}${detail ? ` :: ${detail}` : ''} (seq=${entry.seq})`);
+      },
     });
-    for (const key of inject) dshCtx.requireServiceKey(key, 'inject');
     // 6) 行 config：清单层覆盖（DSH 同 id 整行替换）→ 插件 Config.parse（有则）
     const rowConfig = manifestConfig ?? row.config ?? {};
     const config = this.validatePluginConfig(shape, rowConfig, notes);
     // 7) adapt 为 RuntimeModule 四件套（映射后的 ServiceKey 注入面）
+    // 批7-03：async apply 的 promise 在 startSync 后补 await（上游同语义——
+    // apply 可以是 async 且挂载期被 await，P1 §4.2 引擎内先例；拒绝=挂载失败
+    // 具名回滚，不产生 unhandled rejection，也不得虚报 started）
+    let applyPromise: unknown;
     const runtimeModule: RuntimeModule = {
       name: pluginId,
       inject: this.mappedServiceKeys(inject),
@@ -384,8 +463,7 @@ export class DshPluginHost {
         // toolsRegister 的精确归属——本行 apply 内设置，绝不串行到其它插件）
         this.activeCtx.set(pluginId, { module: ctxModule, dsh: dshCtx });
         rowState.module = ctxModule;
-        const r = shape.apply(ctxModule, config, dshCtx.face);
-        return r as void;
+        applyPromise = shape.apply(ctxModule, config, face);
       },
     };
     this.host.register(runtimeModule);
@@ -398,6 +476,9 @@ export class DshPluginHost {
       }
       if (!started.started.includes(pluginId)) {
         throw new DshBridgeError('bridge_plugin_failed', `module ${pluginId} did not start`);
+      }
+      if (applyPromise && typeof (applyPromise as Promise<void>)?.then === 'function') {
+        await (applyPromise as Promise<void>);
       }
       report.status = 'started';
       // service class 形态（detectShape ③）的退役 disposer 挂进 shim 级回收
@@ -413,14 +494,26 @@ export class DshPluginHost {
       }
       this.opts.logger?.info?.(`[dsh-host] ${pluginId} mounted (${toolDecls.length} tool(s), inject: ${inject.join('+') || 'none'})`);
     } catch (err) {
-      // 失败回滚：ModuleHost 已回滚自己的簿记；shim 级资源（bus tap 等）补刀
+      // 失败回滚：ModuleHost 已回滚自己的簿记；shim 级资源（bus tap 等）补刀；
+      // 批7-03 柜台面（路由/连接/guards/domain）按插件回收
       this.host.disposeModule(pluginId);
       this.runShimDisposers(pluginId);
       this.activeCtx.delete(pluginId);
+      this.releasePluginCounters(pluginId);
       report.reason = `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${String((err as Error)?.message ?? err)}`;
       this.opts.logger?.error?.(`[dsh-host] ${pluginId} failed: ${report.reason}`, err);
     }
     return this.recordReport(report);
+  }
+
+  /** 批7-03：单插件的柜台面回收（挂载失败回滚用；disposeAll 走清空路径）。 */
+  private releasePluginCounters(pluginId: string): void {
+    this.webServerTable.removePlugin(pluginId);
+    this.connectionFetchTable.removePlugin(pluginId);
+    this.storageDomains.closePlugin(pluginId);
+    for (let i = this.guards.length - 1; i >= 0; i--) {
+      if (this.guards[i]!.pluginId === pluginId) this.guards.splice(i, 1);
+    }
   }
 
   // ---- 架-3：执行管线（waterfall → I-3 审批 → execute） ----
@@ -474,6 +567,26 @@ export class DshPluginHost {
       attachmentsPut: undefined,
       attachmentsGetMeta: undefined,
       attachmentsReadContent: undefined,
+      // ---- 批7-03 G 族柜台背书面（插件只经 ctx 到这里；直连无路径） ----
+      // G1：webServer 柜台路由表（真实 HTTP 分派=serve-entry 接线残项）
+      webServerRegister: (route) => this.webServerTable.register(pluginId, route),
+      // G2：connection exact Fetch 路由 + Host 栅栏（认证面=serve-entry 接线残项）
+      connectionFetchRegister: (route) => this.connectionFetchTable.register(pluginId, route),
+      connectionRequestRejection: (headers) => this.connectionFetchTable.requestRejection(headers),
+      // G5：storageDomain 域存储（单例注册表；落盘 <dataDir>/dsh-plugins/storages/）
+      storageDomainOpen: (def) => this.storageDomains.open(pluginId, def),
+      // G8：workingDirectory（threadId 由 hub callScope 解析后传入）
+      workingDirectoryGet: (threadId) => this.workingDirs.get(threadId),
+      workingDirectoryEnsure: (threadId) => Promise.resolve(this.workingDirs.ensure(threadId)),
+      workingDirectorySet: (threadId, path) => Promise.resolve(this.workingDirs.set(threadId, path)),
+      // G6：tools.guard 单调拒绝终审登记表
+      guardRegister: (guard) => {
+        this.guards.push({ pluginId, guard });
+        return () => {
+          const i = this.guards.findIndex((g) => g.pluginId === pluginId && g.guard === guard);
+          if (i >= 0) this.guards.splice(i, 1);
+        };
+      },
     };
   }
 
@@ -539,6 +652,15 @@ export class DshPluginHost {
         throw new DshBridgeError('bridge_bad_decl', `tool ${definition.name}: execute(args, exec) is required`);
       }
       const exec = buildExec(definition.name, args, jctx);
+      // 架-3 ④: tools.guard 单调拒绝终审（G6，批7-03；上游同序：guard 在
+      // pre-execute policy 与审批解决之后、dispatch 之前求值，首个理由即拒，
+      // 后续监听器/审批无法翻案——单调）
+      for (const g of this.guards) {
+        const reason = g.guard(exec);
+        if (reason !== undefined) {
+          throw new RuntimeApiError('forbidden', `tool ${definition.name} denied by tools.guard (monotonic; registered by ${g.pluginId}): ${reason}`, 403);
+        }
+      }
       const result = await definition.execute(args, exec);
       if (typeof result !== 'object' || result === null || Array.isArray(result)) {
         throw new DshBridgeError('bridge_bad_decl', `tool ${definition.name}: execute must return a canonical JSON object (DSH ToolDefinition contract)`);
@@ -565,13 +687,9 @@ export class DshPluginHost {
   }
 
   private mappedServiceKeys(inject: readonly string[]): ServiceKey[] {
-    const out: ServiceKey[] = [];
-    for (const key of inject) {
-      const mapped = MAPPING[key];
-      if (mapped === undefined || mapped === null) continue; // commands：shim 自持面
-      out.push(mapped);
-    }
-    return out;
+    // 批7-03：映射单一真源=context.ts DSH_SERVICE_KEY_MAP（wire/ctx-factory
+    // 派生）——协议升级不再需要改宿主侧第二份映射表
+    return mappedServiceKeys(inject);
   }
 
   private validatePluginConfig(shape: DetectedShape, rowConfig: Record<string, unknown>, notes: string[]): Record<string, unknown> {
@@ -772,13 +890,3 @@ export function dshShimsRoot(): string {
   }
   throw new DshBridgeError('bridge_bad_manifest', `cannot locate runtime/dsh-shims from ${here} (expected vendor shim packages for DSH plugin mounting)`);
 }
-
-/** DSH 服务键 → ServiceKey 直映表（context.ts DSH_SERVICE_KEY_MAP 的宿主侧视图）。 */
-const MAPPING: Record<string, ServiceKey | null> = {
-  tools: 'tools',
-  approval: 'approvalGate',
-  userQuestions: 'userInputGate',
-  attachments: 'attachments',
-  events: 'events',
-  commands: null,
-};
