@@ -6,6 +6,7 @@
 03ec83a377c09f01c85cb673a78515c0aa41b4735e60205dd1abc5cd96390b9d  resources/app.asar.unpacked/juscite/dist/mcp/config.js
 06240cf9eca32a7ea5436ee67c8420bc1ddacfaf0d28cd17d09dd56a65c8fb9a  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/index.d.ts
 09ac9a560aed5d72985235439d3d1bfc80b7f0028e408e521535728d64a42252  resources/app.asar.unpacked/juscite/dist/modules/documents-shelf.js
+0d0f8116ca7f652685edfce861b86b7d6ccf96e3d87ec10a682a8cb549f97cab  resources/app.asar.unpacked/juscite/dist/modules/mcp-center.js
 0e779494ead370be454c79fe11bfcb6a9406f6d99f4a135081355559df9b71b9  resources/app.asar.unpacked/juscite/dist/attachments/attachment-turn.js
 0e78a591d414e49cc29e4af40931a7cdaf4f30a88719882d31377a6a626bc9a1  resources/app.asar.unpacked/juscite/dist/delegate/opencode-client.js
 0f92b8b27454ea0aa7edbe400a0525a9c05bd070d1fe60bf8051bbe6d5b6cdee  resources/app.asar.unpacked/juscite/dist/delegate/types.js
@@ -28,10 +29,8 @@
 17ebe2baaa8d2f0c94afaaaae74a46e43e2b163a0f4ffd69adb39ad57c318e78  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/types.gen.js
 190026b1b139eaf999907d9be7af64a4485dcf07e15f392fbb46c391f625aa58  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/index.js
 195f3b24f9e7125de4e53a487e5e8608ae791ef6f6465800592d124769d707c4  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/client/types.gen.d.ts
-19d63c76cff94dd44edde87bf8cd04050083791451245dc476628fa37d038455  resources/error-report.config.json
 1a75e7fdab2642c0d8b2f5b79c112ef6b6be5e070c636539e7c6d80f787b206e  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/index.d.ts
 1ce6c47c1026652edf127c6cb9d587f170616bbd6ae44fe789025c6e6c22eab2  resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node
-1d745a557e1e0f24ff82cbb2d3ce3ddb1af2a21eb11e90758a6e55b4d374fb88  resources/app.asar.unpacked/juscite/dist/modules/airplane-gate.js
 1f81757e4921b44e73aad441c2d2bf75e7e96e4c00f6a7624e5a7d59e48caaba  resources/app.asar.unpacked/juscite/dist/server/approval-gate.js
 1fb6782addc2d553b047666107cda63c9871750a4283056f61a4dae966d591ee  resources/app.asar.unpacked/juscite/dist/knowledge/citation-verifier.js
 1fdbed5b58ed5882b411cc9b1b03fdfe2fb131b0be39a0fd2622d12ab6f50f0f  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/types.gen.d.ts
@@ -54,9 +53,11 @@
 30646342fc284109aa9542155287d37147c97132d5168cf621f851a9c69e0c99  resources/app.asar.unpacked/juscite/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node
 358599da1d31542e1d3ebf35a4a98665395ea8eaf0063826b8838974f7e826e5  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/client.gen.d.ts
 358599da1d31542e1d3ebf35a4a98665395ea8eaf0063826b8838974f7e826e5  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/client/client.gen.d.ts
+3892a51e7dbc760b6a62abd8b7979c280fbc60aac7986a07cef39b4a9f824efb  resources/app.asar.unpacked/juscite/dist/server/http-server.js
 3af4e3fbb0eb2797c40f176c80d375f1ba3250cbc922ad016432e5d7b7d7848f  resources/app.asar.unpacked/juscite/dist/attachments/attachment-store.js
 3b749ce4a75db5e0d11e879d1fcfaa32fca58b863b7626f86072b3d98b57805f  resources/app.asar.unpacked/juscite/dist/knowledge/text-extractor.js
 3c925431d0c43f19c717c9328638f961eedb4ca040e78fb14abb7e84e43a3979  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/core/serverSentEvents.gen.js
+3e9bba1c54131207cfdcae8fcacb08712abd6f5067421480e87a2e62ba29a6ce  resources/app.asar.unpacked/juscite/dist/modules/airplane-gate.js
 3eafdf35b67e1ac2ca950b716c89fbdcb7de4e1e22648113155a8b4b6eccb862  resources/app.asar.unpacked/juscite/dist/server/tool-allowlist.js
 4044de930cac3ae0f48ceb4118fcd16632fca19a728f3fbde531b9050160b822  resources/app.asar.unpacked/juscite/dist/modules/deadline-law.js
 407bbe685e3fccc62a0ba3a9d68a038c50473d47d4aaf7ad99b160ab80517e6f  resources/app.asar.unpacked/juscite/dist/tools/document-preferences.js
@@ -86,10 +87,10 @@
 60d1baa9e7b198ea9221564bc5000c97fd9fb9a9d74974cb08f0176192612b2b  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/core/queryKeySerializer.gen.d.ts
 60d1baa9e7b198ea9221564bc5000c97fd9fb9a9d74974cb08f0176192612b2b  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/core/queryKeySerializer.gen.d.ts
 6176cffd7187e9192957bb3f5df926d84f3b952079b2c33ce00f2ee37d7b401e  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/core/params.gen.js
+64eb00e13e69644f9936ad05075c5878f82766ed4cfab45f51013321dec3c073  resources/app.asar
 65330bce83991bcb543f972e3d973cd5051bd119d5b6f3352922569a1cd4d43a  resources/app.asar.unpacked/juscite/dist/memory/memory-store.js
 65358909ee2400467f35bc8209af73347aa4df9329544ceb8e27d0dad958f946  resources/app.asar.unpacked/juscite/dist/memory/contracts.js
 6590c0a67475c9b276a231bf72171f60eae1f6a5522721abba26e4eba2ff08b8  resources/app.asar.unpacked/juscite/dist/mcp/provider.js
-675fdd575d80a9809e8aaadae6a4bd14a0742f5e6c98f0bff07a37cba46ed573  resources/app.asar.unpacked/juscite/dist/server/http-server.js
 68077fe5603e72cea4bd7814371e6c0f72460c976fda129626f48d468192b4bb  resources/app.asar.unpacked/juscite/dist/modules/tasks-board.js
 68cd8fe1b97514638abe02d5acb75e0013b922b11dc3e2c6ba88a598cec92e59  resources/app.asar.unpacked/juscite/dist/tools/skill-injection.js
 6a8c4bfffd3b235369fbf4dfe79388b80059e9fcbe5e2836f0f553fd5f41e9a1  resources/app.asar.unpacked/juscite/dist/mcp/tool-search.js
@@ -98,7 +99,6 @@
 708ccb98618f27a37842b58fb69021e23e72cbdd19ce8efa3931db729ad4b155  resources/app.asar.unpacked/juscite/dist/server/path-guard.js
 723a458bd538ada79b036e49a2c28d29e674647b51e28b61ba3fd8074ae41d84  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/utils.gen.js
 7422a5a129276b0c25f06c88b56c3e4da76ed9d0be38884f405421784df18764  resources/app.asar.unpacked/juscite/dist/modules/schedule-board.js
-74f708ad93ca9fdea4bdc689e22ac2980b1b82de68df29e8435c648d4452e6b2  resources/app.asar
 75e208171f7a63db123d18bd478ee686dd27053668df66000a51c0dba2a7b8db  resources/app.asar.unpacked/juscite/dist/modules/skills-custombin.js
 76be16afab9afc28e747c5abcf726a0cd348ee42c1a7131ed70fe1040aa0ce23  resources/app.asar.unpacked/juscite/dist/delegate/turn-manager.js
 77fed0312d2ec2b08afb890b7760b5f2328f6e09065ea05b5fc35d5294fbb434  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/utils.gen.d.ts
@@ -132,9 +132,7 @@
 9deca2e091752d83b469eb6c112c4b47321706541f1da904d89ec8a5380186a4  resources/app.asar.unpacked/juscite/dist/host/event-directory.js
 9e0e9e863946b65cff0ec7507e3badf4c5eea0e3f6029381f2e4fac5bfff9877  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/data.js
 9eb2964481d93953671687cef5a3babcfb35230164bac78881bb81a519b4d6a6  resources/app.asar.unpacked/juscite/dist/knowledge/contracts.js
-9eb6c8c2b0a1f0cbf11e5f7b494bd3558ef07a3a6b0a657d3a832abbdc1c50af  resources/app.asar.unpacked/juscite/dist/server/workspace.js
 a05b2a3b58c5d1e584ebfbb61d33fe340ef107ab21db7b19b9aff17f6656d281  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/client.js
-a21d0d8fff531f9774a45e942fdcecdb8ae7e94e298538bd76152fbc1b9fb307  resources/app.asar.unpacked/juscite/dist/modules/mcp-center.js
 a4303bf5538ac7652dd7ab06f709024356a674318e452f71bf391ffe6b30a727  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/gen/client/client.gen.js
 a503d0d1b4347638759d27aba6a55777d5dab025000cbfb248d2598961771a2d  resources/app.asar.unpacked/juscite/dist/host/dsh/translate.js
 a5f22d5f97899072c3a6afe04312f0b4838a811458427627f60473c63c0ead5d  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/client.gen.js
@@ -148,7 +146,6 @@ aba08480d2ca9591f619b13fd0cb2bee3a4a9648004141229b7a2f67391bcde1  resources/app.
 abd2566737519805f745a72393ebc5d9005100a43fed609ee2f0e7db46caa886  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/process.js
 acc4c44bd620d063c5b9b86ab0bb4d616c2a280e001ffd6d102b5ece0a43f62f  resources/app.asar.unpacked/juscite/dist/server/data-compliance.js
 ad83095df54befefad6117cc1e593f0c9b88b1008aab426e929805950325d525  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/sdk.gen.js
-ae94fb1a3dad135ec22dec228a5b7afc1ec879da9f1a6236faae775d77f93306  resources/app.asar.unpacked/juscite/dist/modules/weixin-link.js
 b3c95661ddaec7c7e54fb17bca6a51961ea5b383daa218fe6c862f05fcf594d2  resources/app.asar.unpacked/juscite/node_modules/@opencode-ai/sdk/dist/v2/gen/core/params.gen.js
 b5ad19c58a182f134898f42af2aa7a2abb5869479aaf4daf730038fbb3a94573  resources/app.asar.unpacked/juscite/dist/tools/mcp-server.js
 b81d5bd90666ed2f116e25fc405a9c2fa07bc97826bc3a85202d114fa9aad957  resources/app.asar.unpacked/juscite/dist/server/office-fallback.js

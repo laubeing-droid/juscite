@@ -28,8 +28,8 @@ $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 # NSIS + zip(7z app-dir 顶层扁平)。哈希由 gate.ps1 reanchor 步以 fresh readings 重锚
 #（下方占位零值在链跑后被覆盖；链跑前按设计 fail-closed）。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = 'dd1e84519adc5a5d46255dcc9f2537c5905c154bd6b101dd2e5ba9ff3a15fbe0' },
-  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = '7855518fb0d17adffdde769f0d41af2d860f1257dd90f417820633f1c72f2d4c' }
+  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '729cf2e87efc746ba58268702bea249d634096b3a6d86db036cce8e876218ff7' },
+  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = '18d38e8cd95f994b695b9677eb676ef8ca9e511489809558f286cdd74f01c323' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -42,7 +42,8 @@ $fixedManifest = @(
   'Juscite.exe',
   'resources\app.asar',
   'resources\app-update.yml',
-  'resources\error-report.config.json',
+  # 2026-11-21 批6-02：旧 error-report.config.json 作废移除（#16 白名单诊断包替代 GitHub 自动上报，
+  # assets-src 正本与分发面残件已删——本清单行随之退役，基线 204→201 项=6 fixed+116 dist+79 sdk）
   'resources\app\bin\opencode.exe',
   'resources\app.asar.unpacked\node_modules\better-sqlite3\build\Release\better_sqlite3.node',
   # 2026-11-20 批1 清旧账：@openai/codex-win32-x64 随 CVE 裁树出包（根树死重；codex 二进制
