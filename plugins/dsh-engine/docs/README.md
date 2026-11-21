@@ -1,0 +1,96 @@
+# Juscite docs（阶段 E1 + G①③ Host）
+
+Juscite × DSH 的文书插件，两件事：
+
+1. **模板域**：模板 CRUD（`{{占位符}}` 自动提取）、单遍渲染 + 缺失变量跟踪、渲染结果持久化；
+2. **文书库**：把渲染结果或手写正文归档成"文书"，可检索（标题/正文）、看正文、读附件预览；
+3. **导出**：Markdown 或**最小 OOXML 的 `.docx`**（手写 ZIP，无第三方依赖，Word/WPS 可直接打开）。
+
+向模型提供 `template_*` / `doc_export` / `document_*` 工具，并向 Client 文书面板提供同源 HTTP。
+文书预览仍用 DSH 原生 documentpreview。
+
+## 数据
+
+- 存储：`node:sqlite`（Node 内置，无原生模块），WAL，可写单文件
+  `$DSH_HOME/data/juscite-docs/docs.db`（profile config `dbPath` 或
+  `JUSCITE_DOCS_DB` 覆盖）；导出目录为同目录下 `exports/`。
+- 四张表：
+  - `doc_templates(id, name, kind, body, placeholders TEXT(JSON), created_at, updated_at)`
+  - `doc_renders(id, template_id, case_id, title, content, created_at)`
+  - `documents(id, title, kind, case_id, content, source, render_id, attachment_path, revision, deleted_at, created_at, updated_at)`
+    —— `source` 取 `manual` / `render`；`deleted_at` 非空即在回收站；`revision` 每次改标题/正文/类别 +1。
+  - `doc_versions(id, document_id, revision, title, kind, content, note, created_at)` —— 被替换前的快照。
+  - 索引：`doc_templates(kind)`、`doc_renders(template_id / case_id / created_at)`、
+    `documents(case_id / created_at)`、`doc_versions(document_id, revision)`。
+- 首次打开且模板表为空时幂等写入 2 个示例模板：民事起诉状、律师函；`placeholders` 一律落库
+  JSON、接口返回数组，顺序按正文首次出现。表被清空后重启会重新播种。
+
+## 服务层（`createDocsService(db, dbPath)`）
+
+- 模板：`listTemplates` / `getTemplate` / `createTemplate` / `updateTemplate` / `deleteTemplate`。
+- 渲染：`renderTemplate(id, vars, { caseId? })`——单遍 `{{key}}` 替换；缺变量保留原文并记录
+  `missing`；写 `doc_renders`，返回 `{ render, content, missing }`。
+- 导出：`exportRender(renderId, filename?, format = 'md' | 'docx')` → 写
+  `<db 目录>/exports/<safe>.<md|docx>`。文件名只允许 basename（含 `/`、`\`、`..` 直接 400），
+  清洗 Windows 保留字符/保留名、长度上限 120，并校验最终路径仍在导出目录内。
+  `docx` 分支用 `buildDocx()` 生成三部件 OOXML（`[Content_Types].xml`、`_rels/.rels`、
+  `word/document.xml`），ATX 标题渲染成加粗段落。
+- 文书库：`listDocuments({ query?, caseId?, limit?, trashed? })`（关键词匹配标题或正文）/
+  `getDocument` / `createDocument` / `updateDocument`（改标题/正文/类别时先把旧状态存入
+  `doc_versions` 并 `revision + 1`）/ `deleteDocument`（移入回收站，软删除）/
+  `restoreDocument` / `purgeDocument`（连版本一起彻底删）/ `listVersions` /
+  `restoreVersion`（恢复前也会快照，可再撤）/ `documentFromRender` /
+  `documentAttachment`（附件预览 256 KB 上限，最大 1 MB）。
+- 其它：`listRenders` / `getRender` / `stats()`（templates / renders / documents /
+  documents_trash / versions）/ `exportRoot()`。
+
+## 模型工具（`defineTool`，`inject = ['tools', 'connection']`）
+
+| 工具 | 作用 |
+|---|---|
+| `template_list` | 列模板（名称/类别/占位符/id） |
+| `template_render(template_id, vars, case_id?)` | 渲染正文 + `missing` |
+| `doc_export(render_id, filename?, format?)` | 导出 `md`（默认）或 `docx` |
+| `document_list(query?, case_id?, limit?)` | 文书库列表/检索 |
+| `document_get(id)` | 读一份文书全文 |
+| `document_create(title, content?, kind?, case_id?, attachment_path?)` | 入库（手写/登记附件） |
+| `document_update(id, …)` | 局部更新 |
+| `document_delete(id)` | 移入回收站（软删除） |
+| `document_versions(id, limit?)` | 版本历史（倒序） |
+| `document_restore_version(id, version_id)` | 恢复某版（恢复前再快照，可撤） |
+| `document_trash_list(query?, limit?)` | 回收站列表 |
+| `document_restore_trash(id)` | 从回收站恢复 |
+| `document_purge(id)` | 彻底删除（连版本，须先进回收站） |
+| `document_save_render(render_id, title?)` | 渲染结果入库，保留 `render_id` |
+| `document_attachment(id, max_bytes?)` | 附件文本预览 |
+
+## HTTP API（`ctx.connection.fetch.register`，Connection 统一鉴权）
+
+```
+GET  /api/juscite-docs/state                     → { ok, templates, renders(20), documents(20), stats, exportDir }
+POST /api/juscite-docs/templates/create|update|delete
+POST /api/juscite-docs/render                    { templateId, vars, caseId? }
+GET  /api/juscite-docs/export?id=&filename=&format=md|docx   → attachment（id 为 render id）
+GET  /api/juscite-docs/documents?query=&caseId=&limit=
+GET  /api/juscite-docs/documents/get?id=
+POST /api/juscite-docs/documents/create|update|delete
+POST /api/juscite-docs/documents/from-render     { render_id, title? }
+GET  /api/juscite-docs/documents/attachment?id=&maxBytes=
+GET  /api/juscite-docs/documents/versions?id=&limit=
+POST /api/juscite-docs/documents/restore-version    { id, version_id }
+GET  /api/juscite-docs/documents/trash?query=&limit=
+POST /api/juscite-docs/documents/restore            { id }
+POST /api/juscite-docs/documents/purge              { id }
+```
+
+错误统一 `{ ok:false, error:'中文' }`：参数/路径穿越/正文非法 400，模板、渲染记录、文书或附件
+不存在 404。
+
+## 验收
+
+- `node tools\probe-docs.mjs` —— 模板/渲染/Markdown 导出 + 模型调用；
+- `node tools\probe-docx.mjs` —— docx 包结构、占位符替换、加粗标题、文件名清洗、模型导出；
+- `node tools\probe-documents.mjs` —— 文书库 CRUD/检索/附件/渲染入库 + 模型 `document_list`；
+- `node tools\probe-docarchive.mjs` —— 版本链、恢复、回收站、彻底删除 + 模型 `document_versions`；
+- `node tools\probe-docs-ui.mjs` —— 面板：模板渲染 + 文书库 tab/详情/搜索；
+- `node tools\probe-docs-archive-ui.mjs` —— 文书库 v2 UI：编辑保存、版本恢复、回收站往返。

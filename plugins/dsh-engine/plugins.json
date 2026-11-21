@@ -2,6 +2,7 @@
   "version": 1,
   "plugins": [
     { "source": "workspace" },
-    { "source": "skills" }
+    { "source": "skills" },
+    { "source": "docs" }
   ]
 }
