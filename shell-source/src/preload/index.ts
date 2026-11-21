@@ -170,6 +170,9 @@ export interface DsGuiApi {
   logError(category: string, message: string, detail?: unknown): Promise<unknown>;
   getLogPath(): Promise<unknown>;
   openLogDir(): Promise<unknown>;
+  // 批6-02（issue #16）白名单诊断包：collect=清单页预览；export=选位置存 ZIP。
+  collectDiagnostics(): Promise<unknown>;
+  exportDiagnostics(): Promise<unknown>;
 
   // ---- knowledge sources (ima / pkulaw；批6-04 J3 退役：yuandian/wk/tyc/qcc 四
   // open-console 方法已撤——死桩无 handler，业主圈定砍，数据源走官方 MCP) ------
@@ -334,6 +337,8 @@ const api: DsGuiApi = {
   logError: (category, message, detail) => invoke('log:error', { category, message, detail }),
   getLogPath: () => invoke('log:get-path'),
   openLogDir: () => invoke('log:open-dir'),
+  collectDiagnostics: () => invoke('diagnostics:collect'),
+  exportDiagnostics: () => invoke('diagnostics:export'),
 
   imaAuthStatus: () => invoke('ima:auth-status'),
   imaLogin: () => invoke('ima:auth-login'),

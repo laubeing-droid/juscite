@@ -1,0 +1,41 @@
+/**
+ * Diagnostics bundle contract (批6-02, issue #16) — shared shape between the
+ * main-process hub (main/diagnostics.ts), the preload bridge and the renderer
+ * checklist page.
+ *
+ * The field sets below are a CLOSED WHITELIST: the exported ZIP carries
+ * exactly these keys and nothing else (probe-b6-02-diagnostics asserts the
+ * key sets against the real document). No case content, no full logs, no
+ * paths, no secrets: free-text fields are sanitized at the collection sink.
+ */
+
+export interface DiagnosticErrorEntry {
+  ts: string
+  /** 功能名（哪个功能报错）。 */
+  feature: string
+  /** 失败步骤。 */
+  step: string
+  /** 错误码。 */
+  code: string
+  /** 经清理的错误摘要（案号/密钥/路径等样式一律替换，超长截断）。 */
+  summary: string
+}
+
+export interface DiagnosticSummary {
+  generatedAt: string
+  app: { version: string; productName: string }
+  system: { platform: string; release: string; arch: string; locale: string }
+  /** 最近几条（有界 ring，非整份日志）。 */
+  errors: DiagnosticErrorEntry[]
+}
+
+export type DiagnosticExportResult =
+  | { ok: true; path: string }
+  | { ok: false; canceled: true }
+  | { ok: false; message: string }
+
+/** 顶层文档闭集键（探针逐键断言，白名单外字段零进入）。 */
+export const DIAGNOSTIC_SUMMARY_KEYS = ['generatedAt', 'app', 'system', 'errors'] as const
+export const DIAGNOSTIC_APP_KEYS = ['version', 'productName'] as const
+export const DIAGNOSTIC_SYSTEM_KEYS = ['platform', 'release', 'arch', 'locale'] as const
+export const DIAGNOSTIC_ERROR_KEYS = ['ts', 'feature', 'step', 'code', 'summary'] as const

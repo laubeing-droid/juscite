@@ -1,6 +1,6 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
-# 6900 files, 155397886 bytes
+# 6899 files, 155397770 bytes
 bdd261fbce97bf74e25a9f5a73d8851be3d9e6ff8ee23c38916138cac6b27da9  packaging/assets-src/app-update.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/__init__.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/intake/__init__.py
@@ -18,7 +18,6 @@ a8a202d0a418f3d3ea66f3b3e9f4642e66eb6d47b64a0aafe54af6abeb808111  packaging/asse
 c21ce185082ca7e2858e3ac0a748e8740cbb571fac72299326cbfc8a50952580  packaging/assets-src/document/semantic/clause_parser.py
 dffa500895337b006e1e4e16a2b9593689fd994a1d6cac650e2adbc592a06141  packaging/assets-src/document/semantic/entity_extractor.py
 87c6b958dcddb6e668b8df5866b4db8059654887d78ced5695f6b173e0af3792  packaging/assets-src/document/semantic/semantic_layer.py
-19d63c76cff94dd44edde87bf8cd04050083791451245dc476628fa37d038455  packaging/assets-src/error-report.config.json
 1d405850274f7e908a54c03e69dd77186761c352af00e033828888e01bcdc00c  packaging/assets-src/ocr_agent.py
 f2bc9caef40a4a48ae6a8186c641f9bef4dde02d383fbf33ae88b29e43397814  packaging/assets-src/office-fonts/NotoSerifSC-Bold.ttf
 e7a24cbd0a2a7779c5b364939c822fea39b12df9e8c839d8f3817d6e12d3daf9  packaging/assets-src/office-fonts/NotoSerifSC-Regular.ttf

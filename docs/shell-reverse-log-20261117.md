@@ -79,7 +79,7 @@ shell-source/                         # 新建，未另开仓
 
 <!-- LEDGER:START -->
 
-总计 **105** 个 invoke 通道：**R 67** / **S 23** / **D 15**；事件通道 **7** 个。
+总计 **107** 个 invoke 通道：**R 70** / **S 23** / **D 14**；事件通道 **7** 个。
 
 R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧禁直连，总纲 1 无例外）；D = 响亮桩，按 2026-11-17 裁定顺延到指定批次（不计入 R1a 收口）。
 
@@ -337,6 +337,13 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `pkulaw:claim-token` | S | 等 C3 建 runtime 路由 |
 | `pkulaw:auto-claim-state` | S | 等 C3 建 runtime 路由 |
 | `pkulaw:auto-claim-set` | S | 等 C3 建 runtime 路由 |
+
+#### 族 diagnostics（2/2 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `diagnostics:collect` | R | main/ipc.ts（批6-02 #16 新增：白名单闭集文档=应用版本/系统类型/最近经清理错误摘要，清单页预览） |
+| `diagnostics:export` | R | main/ipc.ts（批6-02 #16 新增：主进程现场采集→STORE ZIP 写用户所选位置，断网可用零上报；替代 opencode 时代 error-report.config.json GitHub 自动上报（同票作废移除）；具名探针缝 JUSCITE_DIAGNOSTICS_EXPORT_DIR 跳对话框，字节同款） |
 
 #### 事件通道（7，全部在 B0-R1a 恢复）
 

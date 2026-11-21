@@ -70,7 +70,9 @@ function appDirFaceOf(assetsRepoRel) {
   return join(APP_RES, rel);
 }
 
-// 映射面多余件盘点根（app-dir 侧）：正本 9 项在分发面的落位
+// 映射面多余件盘点根（app-dir 侧）：正本在分发面的落位
+// 【批6-02（issue #16）：error-report.config.json 正本已作废移除（opencode 时代
+// GitHub 自动上报残留，token 空不救不配），盘点根与分发面残件同批撤。】
 const EXTRA_WALK_ROOTS = [
   join(APP_RES, 'skills'),
   join(APP_RES, 'document'),
@@ -79,7 +81,6 @@ const EXTRA_WALK_ROOTS = [
   join(APP_RES, 'scripts'),
   join(APP_RES, 'ocr_agent.py'),
   join(APP_RES, 'app-update.yml'),
-  join(APP_RES, 'error-report.config.json'),
   join(APP_RES, 'app.asar.unpacked', 'vendor', 'data-compliance-review-codex'),
 ].filter((x) => existsSync(x));
 

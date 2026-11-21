@@ -28,6 +28,7 @@ import { assertSafeSegment, candidateEditorPaths, resolveInside, type WorkspaceF
 // 历史形态（G6 族），不走 git。】
 import type { JsonCollection } from './local-store.js';
 import type { Updater } from './updater.js';
+import { bundleFileName, bundleFiles, buildStoreZip, type DiagnosticsHub } from './diagnostics.js';
 
 export const NOT_IMPLEMENTED_CODE = 'not_implemented';
 
@@ -51,6 +52,8 @@ export interface ShellContext {
   templateSources: JsonCollection;
   history: JsonCollection;
   debugTraces: JsonCollection;
+  /** 批6-02（issue #16）：白名单诊断包采集器（ring 闭集，见 diagnostics.ts）。 */
+  diagnostics: DiagnosticsHub;
   getMainWindow(): BrowserWindow | null;
   broadcast(channel: EventChannel, payload: unknown): void;
 }
@@ -102,10 +105,13 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       });
       return result;
     } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
       ctx.logs.append({
         category: 'req',
-        message: `${method} ${p.path} -> THREW after ${Date.now() - startedAt}ms: ${error instanceof Error ? error.message : String(error)}`
+        message: `${method} ${p.path} -> THREW after ${Date.now() - startedAt}ms: ${reason}`
       });
+      // 批6-02（issue #16）：主进程侧故障进诊断 ring（经清理，白名单字段）。
+      ctx.diagnostics.record({ feature: 'runtime', step: `${method} ${p.path}`, code: 'runtime_request_failed', summary: reason });
       throw error;
     }
   });
@@ -136,11 +142,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('app:version', () => app.getVersion());
   put('log:error', (payload) => {
     const p = (payload ?? {}) as { category?: unknown; message?: unknown; detail?: unknown };
+    const category = typeof p.category === 'string' ? p.category : 'renderer';
+    const message = typeof p.message === 'string' ? p.message : '(no message)';
     ctx.logs.append({
-      category: typeof p.category === 'string' ? p.category : 'renderer',
-      message: typeof p.message === 'string' ? p.message : '(no message)',
+      category,
+      message,
       detail: p.detail
     });
+    // 批6-02（issue #16）：renderer 报错进诊断 ring（summary 经清理，detail
+    // 永不进包——白名单闭集，见 diagnostics.ts）。
+    ctx.diagnostics.record({ feature: category, step: 'renderer-error', code: 'unknown', summary: message });
     return { ok: true };
   });
   put('log:get-path', () => ctx.logs.getPath());
@@ -491,6 +502,35 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       parsed = text;
     }
     return { status: res.status, body: parsed };
+  });
+
+  // ---- diagnostics（批6-02 issue #16 白名单诊断包）------------------------
+  // 清单页预览：白名单闭集文档（应用版本/系统类型/错误 ring 摘要），零案件内容。
+  put('diagnostics:collect', () => ctx.diagnostics.collect());
+  // 断网可导出：主进程现场采集→STORE ZIP 写用户所选位置，无任何外部上报。
+  put('diagnostics:export', async () => {
+    const zip = buildStoreZip(bundleFiles(ctx.diagnostics.collect()));
+    const fileName = bundleFileName(new Date());
+    const probeDir = process.env.JUSCITE_DIAGNOSTICS_EXPORT_DIR;
+    let targetPath: string;
+    if (typeof probeDir === 'string' && probeDir.trim()) {
+      // 具名探针缝（见 diagnostics.ts 头注）：跳过对话框直写该目录，字节同款。
+      targetPath = join(probeDir, fileName);
+    } else {
+      const win = ctx.getMainWindow();
+      // renderer 只能从存活窗口发 IPC，getMainWindow 的 null 分支在此不可达（基线类型收窄）。
+      const result = await dialog.showSaveDialog(win!, {
+        title: '保存诊断包',
+        defaultPath: fileName,
+        filters: [{ name: 'ZIP 诊断包', extensions: ['zip'] }]
+      });
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+      targetPath = result.filePath;
+    }
+    mkdirSync(join(targetPath, '..'), { recursive: true });
+    writeFileSync(targetPath, zip, { mode: 0o600 });
+    ctx.logs.append({ category: 'diagnostics', message: `bundle exported: ${fileName} (${zip.length}B)` });
+    return { ok: true, path: targetPath };
   });
 
   return handlers;

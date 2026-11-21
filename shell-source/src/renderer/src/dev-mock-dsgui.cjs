@@ -248,7 +248,17 @@
 
     logError: () => Promise.resolve(),
     getLogPath: () => Promise.resolve(''),
-    openLogDir: () => Promise.resolve()
+    openLogDir: () => Promise.resolve(),
+
+    // 批6-02（issue #16）白名单诊断包 dev mock（形状对齐 diagnostics-contract）
+    collectDiagnostics: () =>
+      Promise.resolve({
+        generatedAt: new Date().toISOString(),
+        app: { version: '0.0.0-dev', productName: 'juscite' },
+        system: { platform: 'mock', release: '', arch: process.arch, locale: 'zh' },
+        errors: []
+      }),
+    exportDiagnostics: () => Promise.resolve({ ok: false, message: 'dev mock' })
   }
 
   console.log('[dsGui:mock] Dev mock injected. window.dsGui ready.')

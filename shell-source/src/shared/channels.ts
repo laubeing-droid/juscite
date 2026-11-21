@@ -125,6 +125,11 @@ export const INVOKE_CHANNELS = [
   // 7046232837，2026-11-21）；数据源能力走官方 MCP（mcp-center 目录已预置
   // qcc/pkulaw/yuandian，tyc 由 #17 补录，wk 业主不要）。pkulaw 4 通道属
   // J2 行另账。ima 7 通道属 J1 记账行，原样保留。】
+  // 【批6-02（issue #16）白名单诊断包：collect=清单页预览（白名单闭集文档），
+  // export=选位置存 ZIP（断网可用，零外部上报）；替代 opencode 时代
+  // error-report.config.json GitHub 自动上报（本票作废移除，不救不配 token）。】
+  'diagnostics:collect',
+  'diagnostics:export'
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
