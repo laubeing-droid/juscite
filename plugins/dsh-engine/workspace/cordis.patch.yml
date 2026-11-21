@@ -1,0 +1,9 @@
+# Juscite workspace bundle layer.
+#
+# Host half of the workspace plugin: reads the case's 案卷目录 (the `workspace_path`
+# column owned by @juscite/dsh-cases, opened read-only) to list files, read text
+# files, and search their content — all path-constrained to that directory — and
+# stores per-case research records as JSON under $DSH_HOME/data/juscite-research/.
+- insert:
+    - id: juscite-workspace
+      name: '@juscite/dsh-workspace'

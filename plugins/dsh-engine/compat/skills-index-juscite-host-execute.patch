@@ -1,0 +1,78 @@
+--- D:/Codex/1.法律工作区/juscite工作区/.tmp-dsh-study/juscite-engine/packages/juscite/skills/index.js	2026-11-21 14:21:46.564798200 +0800
++++ plugins/dsh-engine/skills/index.js	2026-11-21 15:56:44.859925600 +0800
+@@ -535,12 +535,19 @@
+ /* ------------------------------------------------------------------ tools -- */
+ 
+ export function apply(ctx) {
++  // Juscite 宿主 compat 补丁（批7-01，主仓 issue #19；上游基线 2eeefb3c50 原样无此段）：
++  // 上游 DSH 对无 execute 的 defineTool 惰性校验（skills 七工具在 engine 内只走
++  // /api/juscite-skills HTTP 面），Juscite 宿主翻译面挂载期硬校验 execute 必有
++  // （runtime/src/host/dsh/wire/translate.ts）。以下 execute 逐字镜像各自 HTTP
++  // 路由 handler 的内部函数调用（catalog/skillDetail/installInput/uninstall/
++  // restore/installFromZip/saveCustom），能力语义零新增。
+   ctx.tools.register(defineTool({
+     name: 'skill_catalog',
+     description:
+       '列出本机可安装/已安装的法律技能包（$DSH_HOME/skill-market 与 $DSH_HOME/skills）。'
+       + '用户问「有哪些技能」「装了什么」「能不能更新」时使用；安装/卸载用 skill_install / skill_uninstall。',
+     parameters: {},
++    execute: async () => ({ ok: true, ...catalog() }),
+     output: {
+       schema: {
+         type: 'object',
+@@ -577,6 +584,10 @@
+     parameters: {
+       name: { type: 'string', required: true, description: '技能名（lowercase-hyphen）.' },
+     },
++    execute: async (args) => {
++      const detail = skillDetail(str(args?.name))
++      return { ok: true, skill: { ...detail, content: undefined }, content: detail.content }
++    },
+     output: {
+       schema: {
+         type: 'object',
+@@ -605,6 +616,7 @@
+       path: { type: 'string', description: '本地技能包目录的绝对路径（与 name 二选一）.' },
+       overwrite: { type: 'boolean', description: '已安装时覆盖（原包进回收站，可恢复）.' },
+     },
++    execute: async (args) => ({ ok: true, skill: installInput(args ?? {}) }),
+     output: {
+       schema: {
+         type: 'object',
+@@ -621,6 +633,7 @@
+     parameters: {
+       name: { type: 'string', required: true, description: '技能名.' },
+     },
++    execute: async (args) => ({ ...uninstall(str(args?.name)) }),
+     output: {
+       schema: {
+         type: 'object',
+@@ -640,6 +653,7 @@
+     parameters: {
+       token: { type: 'string', required: true, description: 'skill_uninstall 返回的恢复凭据.' },
+     },
++    execute: async (args) => ({ ok: true, skill: restore(str(args?.token)) }),
+     output: {
+       schema: {
+         type: 'object',
+@@ -657,6 +671,12 @@
+       path: { type: 'string', required: true, description: 'zip 文件绝对路径.' },
+       overwrite: { type: 'boolean', description: '已安装时覆盖.' },
+     },
++    execute: async (args) => {
++      const file = resolve(str(args?.path))
++      if (!existsSync(file)) throw new Error(`技能包不存在：${file}`)
++      if (!file.toLowerCase().endsWith('.zip')) throw new Error('请选择 .zip 技能包')
++      return { ok: true, skill: installFromZip(readFileSync(file), { overwrite: args?.overwrite === true }) }
++    },
+     output: {
+       schema: {
+         type: 'object',
+@@ -678,6 +698,7 @@
+       description: { type: 'string', description: '没有 frontmatter 时用的描述.' },
+       category: { type: 'string', description: '分类，默认「我的技能」.' },
+     },
++    execute: async (args) => ({ ok: true, skill: saveCustom(args ?? {}) }),
+     output: {
+       schema: {
+         type: 'object',

@@ -1,0 +1,9 @@
+# Juscite skills bundle layer.
+#
+# 本地技能包管理（不联网）：安装落点 $DSH_HOME/skills，DSH 原生 skill 工具直接可加载。
+# 工具：skill_catalog / skill_get / skill_install / skill_uninstall / skill_restore /
+#       skill_import_zip / skill_save_custom
+# HTTP：/api/juscite-skills/{state,skill,install,uninstall,restore,save-custom,import,trash}
+- insert:
+    - id: juscite-skills
+      name: '@juscite/dsh-skills'

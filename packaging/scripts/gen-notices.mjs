@@ -175,6 +175,13 @@ md.push('- 上游仓库：https://github.com/iOfficeAI/OfficeCLI（package.json 
 md.push('');
 md.push('Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apache.org/licenses/LICENSE-2.0）。');
 md.push('');
+md.push('## 4. vendored unpdf（批7-01，主仓 issue #19；plugins/dsh-engine/workspace/vendor/unpdf/）');
+md.push('');
+md.push('- 许可：**MIT**（LICENSE 原件随 vendored 副本保留：`plugins/dsh-engine/workspace/vendor/unpdf/LICENSE`，Copyright (c) 2023-PRESENT Johann Schopplich）');
+md.push('- 上游仓库：https://github.com/unjs/unpdf');
+md.push('- 版本：**UNKNOWN 具名**（vendored 副本无 manifest/版本标记、与任何已发布 npm dist 非逐字节等值，不猜版本——juscite-engine fork THIRD_PARTY_NOTICES 同款事实与口径，#44 披露先例）');
+md.push('- 分发面：plugins/dsh-engine 插件池 @juscite/dsh-workspace 包内 vendored 件（DSH 宿主挂载面，批7-01 引入；serverless 版 pdfjs 随包 pdfjs.mjs）；打包轮随包分发时本节随生成器重出');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 
 console.log(`[gen-notices] wheel ${rows.length} 个（UNKNOWN ${unknown.length}）→ THIRD-PARTY-NOTICES.md`);
