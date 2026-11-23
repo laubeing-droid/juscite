@@ -10,7 +10,6 @@ describe('sidebar navigation model', () => {
     'chat',
     'documentWriting',
     'legalResearch',
-    'knowledgeBase',
     'schedule'
   ])('keeps the Agent main navigation visible for %s', (view) => {
     expect(isAgentWorkspaceView(view)).toBe(true)

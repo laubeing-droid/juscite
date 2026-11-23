@@ -270,21 +270,6 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const failure = await shell.openPath(target);
     return failure ? { ok: false, message: failure } : { ok: true };
   });
-  put('knowledge:open-file', async (payload) => {
-    const p = (payload ?? {}) as { path?: unknown };
-    const failure = await shell.openPath(requireString(p.path, 'path'));
-    return failure ? { ok: false, message: failure } : { ok: true };
-  });
-  put('knowledge:upload-file', (payload) => {
-    const p = (payload ?? {}) as { sourcePath?: unknown; targetPath?: unknown };
-    const source = requireString(p.sourcePath, 'sourcePath');
-    const root = ctx.settings.get().workspaceRoot;
-    if (!root) throw new Error('no workspace root is configured');
-    const target = resolveInside(root, requireString(p.targetPath, 'targetPath'));
-    mkdirSync(join(target, '..'), { recursive: true });
-    copyFileSync(source, target);
-    return { ok: true, path: target, name: basename(target) };
-  });
   put('notification:turn-complete', (payload) => ({ shown: showTurnComplete(payload) }));
   put('desktop:command', (payload) => {
     const command = requireString(payload, 'command');

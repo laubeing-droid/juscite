@@ -70,36 +70,6 @@ function extensionBadge(path: string, language: string): string {
   return value.slice(0, 3).toUpperCase()
 }
 
-const MIME_BY_EXT: Record<string, string> = {
-  pdf: 'application/pdf',
-  doc: 'application/msword',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xls: 'application/vnd.ms-excel',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  ppt: 'application/vnd.ms-powerpoint',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  bmp: 'image/bmp',
-  avif: 'image/avif',
-  ico: 'image/x-icon',
-  svg: 'image/svg+xml',
-  mp3: 'audio/mpeg',
-  wav: 'audio/wav',
-  m4a: 'audio/mp4',
-  mp4: 'video/mp4',
-  txt: 'text/plain',
-  md: 'text/markdown'
-}
-
-function mimeTypeFromName(path: string): string {
-  const ext = path.split('.').pop()?.toLowerCase() ?? ''
-  return MIME_BY_EXT[ext] ?? 'application/octet-stream'
-}
-
 export function WorkspaceFilePreviewPanel({
   target,
   workspaceRoot,
@@ -140,32 +110,6 @@ export function WorkspaceFilePreviewPanel({
       else setResult(failed)
     }
 
-    const fallbackToKnowledge = async (): Promise<boolean> => {
-      if (typeof window.dsGui?.runtimeRequest !== 'function') return false
-      try {
-        const response = await window.dsGui.runtimeRequest(
-          `/v1/knowledge/file?path=${encodeURIComponent(target.path)}&encoding=base64`,
-          'GET'
-        )
-        if (!response.ok) return false
-        const data = JSON.parse(response.body) as { path: string; content: string; encoding?: string }
-        if (typeof data.content !== 'string' || !data.content) return false
-        const mimeType = mimeTypeFromName(target.path)
-        if (!cancelled) {
-          setBinaryResult({
-            ok: true,
-            path: data.path,
-            dataBase64: data.content,
-            mimeType,
-            size: Math.floor((data.content.length * 3) / 4)
-          })
-        }
-        return true
-      } catch {
-        return false
-      }
-    }
-
     const readTask = (richPreview
       ? window.dsGui.readWorkspaceBinary(request)
       : window.dsGui.readWorkspaceFile(request)
@@ -174,14 +118,6 @@ export function WorkspaceFilePreviewPanel({
       if (next.ok) {
         if (richPreview && 'dataBase64' in next) setBinaryResult(next)
         else if (!richPreview && 'content' in next) setResult(next)
-        return
-      }
-      // A knowledge-base file referenced in conversation lives outside the
-      // workspace; when workspace resolution fails with File not found,
-      // fall back to the runtime knowledge API so it can still be previewed.
-      if (/File not found/i.test(next.message)) {
-        const handled = await fallbackToKnowledge()
-        if (!handled && !cancelled) applyError(next.message)
         return
       }
       applyError(next.message)

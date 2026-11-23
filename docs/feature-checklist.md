@@ -40,8 +40,8 @@
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
 | C1 | 记忆 | /v1/memory CRUD + diagnostics；Scope/Category。**具名后置（决策 #9）已解除——B5-2 施工完成（2026-11-16，`95e15af`）**：FileMemoryStore（memory/ 模块族 store/policy/injector）+ server/memory.ts CRUD+diagnostics 真实现；probe-b5-c1-memory 29 checks 记账轮复核绿 | ✔ |
-| C2 | 知识库 | sync/search/agent-sources/retrieve/diagnostics/tree；folder/file 管理；L1-L5 分层。**具名后置（决策 #9）已解除——B5-1 施工完成（2026-11-16，`67c5090`）**：knowledge/ 模块族（store/sqlite-index/text-extractor/pyramid-router/query-planner 等 12 件）+ 14 端点转真 + 14 模型工具（形状对齐原版 knowledge-tool-provider）；§11 ②检索限流器同批真接线（retrieval-limit 预算 2000）；probe-b5-c2-knowledge 38 checks 记账轮复核绿 | ✔ |
-| C3 | 知识检索引用 | GB/T 7714 citation 字段、LegalSearchResult(sourceType/authority)。**具名后置已解除——随 B5-1/B5-2 施工完成（2026-11-16）**：citation-engine（211 行）+ citation-verifier（308 行）；probe-b5-c3-citation 15 checks 记账轮复核绿 | ✔ |
+| C2 | 知识库 | sync/search/agent-sources/retrieve/diagnostics/tree；folder/file 管理；L1-L5 分层。**B5-1 施工完成（2026-11-16，`67c5090`）**后于 2026-11-24 整体清退 | 🗑 退役（知识库清退，2026-11-24，业主「knowledge 也要砍」，#120）：FileKnowledgeStore＋server/knowledge.ts＋14 条 /v1/knowledge/* 实路由＋6 条 501 桩＋capabilities.knowledge 键＋12 个存库模型工具＋citation_verify 工具（核验对象=库索引）＋retrieval-limit/knowledge-tool-output＋壳知识库页/文书知识面板/来源对话链/两条 IPC 通道整体移除；承接=记忆仓（业主 2026-11-24 钉：知识库以后与记忆仓 TencentDB-Agent-Memory 整合回归，不等于手册仓 legal-cn-manuals-repo）；留存=text-extractor（附件链 A15 在用）、legal-external-search/writing-style（工具面幸存 2 件）、citation-engine/citation-verifier（F70/C3 资产，探针保活，#106 引文核验底料）；probe-b5-c2-knowledge 随退役删除 |
+| C3 | 知识检索引用 | GB/T 7714 citation 字段、LegalSearchResult(sourceType/authority)。**具名后置已解除——随 B5-1/B5-2 施工完成（2026-11-16）**：citation-engine（211 行）+ citation-verifier（308 行）；probe-b5-c3-citation 2026-11-24 随知识库清退裁为幸存面 7 checks（引擎/核验器/权威面/工具面幸存者/条文抽取）复核绿；检索侧 citation 字段随 C2 清退 | ◆ |
 | C4 | 附件 | base64 / from-file 上传、图片尺寸、textFallback、诊断、内容读取。**具名后置（决策 #9）已解除——B6-1 施工完成（2026-11-16，`79e416c`）**：attachments/ 模块族 5 件+端点族转真（幂等同 id+scope 合并、魔数解析图片尺寸、threadId scope 跨线程 403、MIME 与内容不符 400 attachment_validation_failed）+进内核链+MCP 工具面；决策 #9 的 501 具名降级退役（bh21 守卫第二轮翻转：真实 id 200+落账、bogus id/畸形 400 具名拒绝，**静默丢=永久红线**）；probe-b6-c4-attachments 33 checks 记账轮复核绿 | ✔ |
 
 ## D. 技能系统（[runtime]+[资源]）
@@ -138,7 +138,7 @@
 
 ## 统计
 
-- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 36 / ◆ 5 / ◉ 4 / 🗑 13**——2026-11-24 学习迭代清退（业主「直接砍了」）F2 转 🗑（前值 ✔37/◆5/◉4/🗑12）；2026-11-21 批6-04（#18）砍池 12 行圈注退役（E1-E7/F1/G4/H3/J1/J3，业主圈定正本=#7 评论 7046232837+7046307247；本表范围节未列的 H4/J2 两砍池行不在批6-04，留待后续票），probe-b9-consistency 机检计数（◆=A10/A11/A12/I1/K2，◉=A1/A2/A5/B2；F1 转 🗑）；前值 ✔48/◆6/◉4=2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3）
+- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 34 / ◆ 6 / ◉ 4 / 🗑 14**——2026-11-24 知识库清退（业主「knowledge 也要砍」，#120）C2 转 🗑、C3 转 ◆（前值 ✔36/◆5/◉4/🗑13）；同日学习迭代清退（业主「直接砍了」）F2 转 🗑（前值 ✔37/◆5/◉4/🗑12）；2026-11-21 批6-04（#18）砍池 12 行圈注退役（E1-E7/F1/G4/H3/J1/J3，业主圈定正本=#7 评论 7046232837+7046307247；本表范围节未列的 H4/J2 两砍池行不在批6-04，留待后续票），probe-b9-consistency 机检计数（◆=A10/A11/A12/I1/K2，◉=A1/A2/A5/B2；F1 转 🗑）；前值 ✔48/◆6/◉4=2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3）
 - 口径史：v1 基线（换核前）为 54 行 = ✔17/◆14/◉23；各行翻转以行内注记 + improvement-log 批次条目为凭，统计行以机检计数为准、不再手写
 - 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与升级核对表）；探针映射权威正本 = docs/defect-probe-map.md
 - **B9 批次记账（2026-11-16，记账员）**：两提交 `95f0574`（verify.ps1 交付自检 99/99 全绿修复：哈希基线重建+产物锚点重锚）与 `2cde967`（账实四方互查机检探针，94→113 checks）已入 improvement-log 批次条目。记账轮独立复跑：`probes/probe-b9-verify.mjs` → [PASS] ALL CHECKS PASSED（verify.ps1 -TestRun 全绿）、`probes/probe-b9-consistency.mjs` → 113 checks 全绿、tsc TSC_OK。本行不改动上方统计三元组与任何表格行（I4 机检口径保持）。交付口径现行正本 = VERIFICATION §7（r2 现态）

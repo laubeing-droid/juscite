@@ -268,7 +268,7 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
     ['B2-4', 'delegate/opencode-delegate.js', 'toolResultsDone'],
     ['B3-5', 'delegate/opencode-delegate.js', 'seedPrompt'],
     ['B7', 'delegate/opencode-delegate.js', 'modelCatalog'],
-    ['B5', 'server/http-server.js', 'knowledge'],
+    ['B5', 'server/http-server.js', 'memoryStore'], // B5 时代标记原为 'knowledge'，2026-11-24 #120 知识库清退后随库退役，改用同批 C1 memoryStore
     ['B7-2', 'delegate/opencode-delegate.js', 'delegation'],
   ];
   for (const [era, file, marker] of markers) {

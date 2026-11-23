@@ -360,20 +360,23 @@ try {
       // 结构性受限资格 → 不广告），其广告面由 probe-b3-tools-doc C1 守卫。
       const B3_DOCS = ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template'];
       // B3-4 合规与上下文 trio 注册进同一 juscite-gui server（数据合规 /
-      // 事实核验终稿 / 上下文压缩）。C2 知识库 14 工具同 server 注册（ROADMAP
-      // B5, 2026-11-16；guarded by probes/probe-b5-c2-knowledge.mjs）；C1 记
+      // 事实核验终稿 / 上下文压缩）。C2 知识库工具同 server 注册（ROADMAP
+      // B5, 2026-11-16；原 14 工具，2026-11-24 #120 知识库清退后仅存 2 个不
+      // 读库的幸存者，外部法源检索 + 写作风格；citation_verify 随库退役）；
+      // C1 记
       // 忆四工具（B5-2，probe-b5-c1-memory.mjs 守卫）随后同 server 入册；F2 学习
       // 迭代六命令（B5-3）已于 2026-11-24 整体清退出册（探针退役）；C4 附件三工具
       // （B6/C4，2026-11-16，probe-b6-c4-attachments.mjs 守卫）再入册；A8 子代
       // 理委派 delegate_task（B7-2，cefb918，probe-b7-delegation.mjs 守卫）同
-      // server 入册，目录因此为 46。census 随批同步改版（同 fix-queue 探针翻
+      // server 入册。census 随批同步改版（同 fix-queue 探针翻
       // 转纪律；2026-11-16 B7 门禁轮补 B7-2 漏更档）。
       const B3_LEGAL = ['data_compliance', 'fact_verification_finalize', 'compress_context'];
-      const C2_KNOWLEDGE = ['knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_legal_external_sources', 'knowledge_citation_verify', 'knowledge_writing_style'];
+      const C2_KNOWLEDGE = ['knowledge_legal_external_sources', 'knowledge_writing_style'];
       const C1_MEMORY = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'];
       // F2 学习迭代六工具 2026-11-24 随学习迭代整体清退出册（业主「直接砍了」）；
-      // 负向断言：六个旧名不得再出现在 tools/list（零残留）。
-      const F2_RETIRED = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback'];
+      // C2 存库 12 工具 + citation_verify 同日随知识库清退出册（#120）；
+      // 负向断言：旧名不得再出现在 tools/list（零残留）。
+      const F2_RETIRED = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback', 'knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_citation_verify'];
       const C4_ATTACHMENTS = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'];
       const A8_DELEGATION = ['delegate_task'];
       // B7-5 K3 账号模式三命令（chatgpt 登录流程，111aeca；probe-b7-k3-auth.mjs
@@ -393,7 +396,7 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识 14 + C1 记忆四 + C4 附件三 + A8 委派一 + K3 账号三 + 批3-01 一方 24 在册（F2 学习六 2026-11-24 清退出册）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + K3 账号三 + 批3-01 一方 24 在册（F2 学习六与 C2 存库 12+1 2026-11-24 清退出册）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))

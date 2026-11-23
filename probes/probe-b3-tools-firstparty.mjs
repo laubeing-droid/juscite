@@ -132,8 +132,8 @@ if (!(await waitReady(rt, 15000))) {
   check('A2', 'allowList.officecli = officecli 双 id（二进制 server 内核直连的 EXACT id，批3-01）',
     Array.isArray(al?.officecli) && al.officecli.length === 2 && al.officecli.includes('officecli_officecli') && al.officecli.includes('officecli'),
     JSON.stringify(al?.officecli));
-  check('A3', '既有家族键零回归（legal=11 / gui=8 / knowledge=14 / named-exact kind 不变）',
-    al?.kind === 'named-exact' && al.legal?.length === 11 && al.gui?.length === 8 && al.knowledge?.length === 14,
+  check('A3', '既有家族键零回归（legal=11 / gui=8 / knowledge=2 幸存者（原 14，#120 知识库清退后仅存外部法源+写作风格）/ named-exact kind 不变）',
+    al?.kind === 'named-exact' && al.legal?.length === 11 && al.gui?.length === 8 && al.knowledge?.length === 2,
     `kind=${al?.kind} legal=${al?.legal?.length} gui=${al?.gui?.length} knowledge=${al?.knowledge?.length}`);
 }
 

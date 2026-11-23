@@ -33,7 +33,6 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
   | 'openSchedule'
   | 'openDocumentWriting'
   | 'openLegalResearch'
-  | 'openKnowledgeBase'
   | 'openInitialSetup'
   | 'closeInitialSetup'
   | 'selectInspectorItem'
@@ -203,10 +202,6 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
 
     openLegalResearch: () => {
       set({ route: 'legalResearch' })
-    },
-
-    openKnowledgeBase: () => {
-      set({ route: 'knowledgeBase' })
     },
 
     openInitialSetup: (mode: InitialSetupMode = 'required') =>

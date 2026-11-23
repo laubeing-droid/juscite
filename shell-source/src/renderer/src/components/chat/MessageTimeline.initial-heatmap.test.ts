@@ -41,7 +41,7 @@ describe('MessageTimeline empty hero routing', () => {
 
   it('keeps offline, missing-workspace, and Claw empty states intact', () => {
     const offlineHtml = renderHero({ ready: false, showRuntimeWake: true })
-    expect(offlineHtml).toContain('juscite is waking the local agent')
+    expect(offlineHtml).toContain('Juscite is waking the local agent')
     expect(renderHero({ hasWorkspace: false })).toContain('Choose working directory')
     const clawHtml = renderHero({ route: 'claw' })
     expect(clawHtml).toContain('Start a conversation with this assistant')
@@ -63,6 +63,6 @@ describe('MessageTimeline empty hero routing', () => {
   it('does not show the runtime wake hero during quiet background startup', () => {
     const html = renderHero({ ready: false, showRuntimeWake: false })
 
-    expect(html).not.toContain('juscite is waking the local agent')
+    expect(html).not.toContain('Juscite is waking the local agent')
   })
 })

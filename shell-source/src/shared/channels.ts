@@ -92,8 +92,6 @@ export const INVOKE_CHANNELS = [
   'desktop:command',
   'shell:open-external',
   'shell:open-path',
-  'knowledge:open-file',
-  'knowledge:upload-file',
   'notification:turn-complete',
   'app:version',
   'gui:update-state',

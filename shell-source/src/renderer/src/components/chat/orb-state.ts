@@ -3,7 +3,7 @@
  *
  * Six states ship with the `thinking-orbs` package:
  *   working   — particles on tilted orbits (default / busy)
- *   searching — a scan meridian sweeps a dotted globe (web/knowledge search)
+ *   searching — a scan meridian sweeps a dotted globe (web search)
  *   solving   — bands scramble, then click back (reasoning)
  *   listening — a waveform rolls through rings (waiting for user input)
  *   composing — an undulating sash (drafting / writing documents)
@@ -23,8 +23,6 @@ export type OrbState = 'working' | 'searching' | 'solving' | 'listening' | 'comp
 const SEARCH_NAMES = new Set([
   'web_search',
   'web_fetch',
-  'knowledge_search',
-  'knowledge_read_file',
   'search',
   'search_files',
   'grep',

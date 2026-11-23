@@ -2,6 +2,13 @@
  * Citation Verifier - 论文引文核验器 (port of the original citation-verifier.js).
  * Cross-references every [N] citation marker in a draft against KB documents to
  * detect fabricated or misattributed citations. Pure and stateless.
+ *
+ * Parked asset (2026-11-24 #120 knowledge-base retirement): the
+ * knowledge_citation_verify MCP tool retired with the knowledge base (it
+ * gathered its corpus from /v1/knowledge/*); this engine has zero runtime
+ * imports and is kept compile-clean + regression-gated by
+ * probes/probe-b7-07-citation-f70.mjs (批7-07 F70 salvage). Rebuild home for
+ * citation verification = #106 引文核验 against 法源.
  */
 
 const CITATION_RE = /\[(\d+(?:\s*[-,]\s*\d+)*)\]/g;

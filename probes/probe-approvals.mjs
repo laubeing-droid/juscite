@@ -8,8 +8,9 @@
  *  - user-inputs endpoints REAL too (B2/A7 landed 2026-11-15 - unknown id
  *    answers 404; the full questions chain lives in
  *    probes/probe-b2-a7-questions.mjs);
- *  - capabilities honesty (memory/knowledge/attachments/mcp unavailable;
- *    skills flipped to the REAL available face 2026-11-16, D2/ROADMAP B4);
+ *  - capabilities honesty (memory/attachments/mcp unavailable;
+ *    skills flipped to the REAL available face 2026-11-16, D2/ROADMAP B4;
+ *    knowledge retired with the knowledge base 2026-11-24, #120);
  *  - the checklist A6 row still NAMES the whitelist mode (SPEC §6 口径: the
  *    whitelist stays as the "approval not configured" fallback).
  * The full allow/deny/timeout chain lives in probe-b2-a6-approval.mjs.
@@ -104,10 +105,9 @@ if (uiUnknown.status !== 404 || uiUnknown.body?.code !== 'not_found') {
 // reports the original skillsCapabilityState shape (available when the
 // resources/skills tree is discovered; guarded by probes/probe-b4-d2-skills.mjs)
 // and moved out of the unavailable loop below.
-// C2 flip (ROADMAP B5, 2026-11-16): knowledge graduated to the REAL face too -
-// available when the store is enabled (guarded by
-// probes/probe-b5-c2-knowledge.mjs); it moves out of the unavailable loop as
-// well, with its own graduation assertion right below.
+// C2 retirement (2026-11-24, #120): the knowledge capability key left with the
+// knowledge base (probe-b5-c2-knowledge.mjs retired with it) - nothing to
+// assert here anymore.
 // C1 flip (ROADMAP B5, 2026-11-16): memory graduated to the REAL face as well
 // (five /v1/memory/* routes; guarded by probes/probe-b5-c1-memory.mjs) - it
 // leaves the unavailable loop too, with its own graduation assertion below.
@@ -140,10 +140,6 @@ for (const key of ['mcp']) {
   if (!cap || cap.status !== 'unavailable' || cap.enabled !== false) {
     fail(`capabilities.${key} should honestly report {status:'unavailable',enabled:false}, got ${JSON.stringify(cap)}`);
   }
-}
-const knowledgeCap = info.body?.capabilities?.knowledge;
-if (!knowledgeCap || knowledgeCap.status !== 'available' || knowledgeCap.enabled !== true || knowledgeCap.available !== true) {
-  fail(`capabilities.knowledge should report the real C2 face {status:'available',enabled:true,available:true}, got ${JSON.stringify(knowledgeCap)}`);
 }
 const memoryCap = info.body?.capabilities?.memory;
 if (!memoryCap || memoryCap.status !== 'available' || memoryCap.enabled !== true || memoryCap.available !== true

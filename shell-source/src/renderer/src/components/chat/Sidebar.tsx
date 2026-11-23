@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
   Clock3,
-  Database,
   FileText,
   LayoutGrid,
   LoaderCircle,
@@ -41,7 +40,6 @@ import {
 } from '../data-compliance/DataCompliancePanel'
 import { LegalResearchSidebar } from '../legal-research/LegalResearchSidebar'
 import type { ResearchRecord } from '../legal-research/useLegalResearch'
-import { KnowledgeBaseChatSidebar } from '../knowledge-base/KnowledgeBaseChatSidebar'
 import { DocumentWritingSidebarContent } from '../document-writing/DocumentWritingSidebarContent'
 import {
   getWorkspaceModeView,
@@ -57,15 +55,12 @@ type Props = {
   desensitizeSection: DesensitizeSection
   connectPhoneSidebarOpen: boolean
   pluginsActive: boolean
-  knowledgePanelOpen: boolean
   runtimeConnection: RuntimeConnectionStatus
   runtimeReady: boolean
   threadSearch: string
   showArchivedThreads: boolean
   legalResearchRecords: ResearchRecord[]
   activeLegalResearchRecordId: string | null
-  knowledgeChatThreads: NormalizedThread[]
-  activeKnowledgeChatThreadId: string | null
   onThreadSearchChange: (query: string) => void
   onShowArchivedThreadsChange: (show: boolean) => void
   onSelectThread: (id: string) => void
@@ -86,13 +81,10 @@ type Props = {
   onScheduleOpen: () => void
   onDocumentWritingOpen: () => void
   onLegalResearchOpen: () => void
-  onKnowledgeOpen: () => void
   onSelectLegalResearchRecord: (id: string) => void
   onDeleteLegalResearchRecord: (id: string) => void
   onClearLegalResearchHistory: () => void
   onStopLegalResearch: () => void
-  onSelectKnowledgeChatThread: (id: string) => void
-  onDeleteKnowledgeChatThread: (id: string) => void
   onToggleSidebar: () => void
 }
 
@@ -104,15 +96,12 @@ export function Sidebar({
   desensitizeSection,
   connectPhoneSidebarOpen,
   pluginsActive,
-  knowledgePanelOpen,
   runtimeConnection,
   runtimeReady,
   threadSearch,
   showArchivedThreads,
   legalResearchRecords,
   activeLegalResearchRecordId,
-  knowledgeChatThreads,
-  activeKnowledgeChatThreadId,
   onThreadSearchChange,
   onShowArchivedThreadsChange,
   onSelectThread,
@@ -133,13 +122,10 @@ export function Sidebar({
   onScheduleOpen,
   onDocumentWritingOpen,
   onLegalResearchOpen,
-  onKnowledgeOpen,
   onSelectLegalResearchRecord,
   onDeleteLegalResearchRecord,
   onClearLegalResearchHistory,
   onStopLegalResearch,
-  onSelectKnowledgeChatThread,
-  onDeleteKnowledgeChatThread,
   onToggleSidebar
 }: Props): ReactElement {
   const { t, i18n } = useTranslation('common')
@@ -244,12 +230,6 @@ export function Sidebar({
               active={activeView === 'legalResearch'}
             />
             <SidebarCommandRow
-              icon={<Database className="h-4 w-4" strokeWidth={1.75} />}
-              label={t('knowledgeBase')}
-              onClick={onKnowledgeOpen}
-              active={activeView === 'knowledgeBase' || knowledgePanelOpen}
-            />
-            <SidebarCommandRow
               icon={<LayoutGrid className="h-4 w-4" strokeWidth={1.75} />}
               label={t('plugins')}
               onClick={onOpenPlugins}
@@ -325,13 +305,6 @@ export function Sidebar({
             {t('schedule')}
           </div>
         </div>
-      ) : activeView === 'knowledgeBase' ? (
-        <KnowledgeBaseChatSidebar
-          threads={knowledgeChatThreads}
-          activeThreadId={activeKnowledgeChatThreadId}
-          onSelectThread={onSelectKnowledgeChatThread}
-          onDeleteThread={onDeleteKnowledgeChatThread}
-        />
       ) : activeView === 'desensitize' ? (
         <DesensitizeSidebarNav
           activeSection={desensitizeSection}

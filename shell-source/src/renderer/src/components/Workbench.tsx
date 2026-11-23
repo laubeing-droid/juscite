@@ -17,7 +17,7 @@ import type { CoreRuntimeInfoJson, CoreRuntimeSkillJson } from '../agent/juscite
 import { getProvider } from '../agent/registry'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { useChatStore } from '../store/chat-store'
-import { isClawThread, isKnowledgeThread, isLegalResearchThread } from '../store/chat-store-helpers'
+import { isClawThread, isLegalResearchThread } from '../store/chat-store-helpers'
 import { hasPendingRuntimeWork } from '../store/chat-store-runtime-helpers'
 import {
   extractLatestTurnAutoOpenDevPreviewUrls,
@@ -113,9 +113,6 @@ const DocumentWritingView = lazy(() =>
 )
 const LegalResearchPanel = lazy(() =>
   import('./legal-research/LegalResearchPanel').then((module) => ({ default: module.LegalResearchPanel }))
-)
-const KnowledgeBaseView = lazy(() =>
-  import('./knowledge-base/KnowledgeBaseView').then((module) => ({ default: module.KnowledgeBaseView }))
 )
 
 const COMPOSER_FILE_CONTEXT_MAX_CHARS_PER_FILE = 60_000
@@ -226,7 +223,6 @@ export function Workbench(): ReactElement {
     openSchedule,
     openDocumentWriting,
     openLegalResearch,
-    openKnowledgeBase,
     chooseWorkspace,
     setWorkspaceRoot,
     clearWorkspace,
@@ -287,7 +283,6 @@ export function Workbench(): ReactElement {
       openSchedule: s.openSchedule,
       openDocumentWriting: s.openDocumentWriting,
       openLegalResearch: s.openLegalResearch,
-      openKnowledgeBase: s.openKnowledgeBase,
       chooseWorkspace: s.chooseWorkspace,
       setWorkspaceRoot: s.setWorkspaceRoot,
       clearWorkspace: s.clearWorkspace,
@@ -348,8 +343,6 @@ export function Workbench(): ReactElement {
     }
   }, [])
   const legalResearch = useLegalResearch()
-  const [selectedKnowledgeChatThreadId, setSelectedKnowledgeChatThreadId] = useState<string | null>(null)
-  const [knowledgeChatThreads, setKnowledgeChatThreads] = useState<NormalizedThread[]>([])
   const [composerFileReferences, setComposerFileReferences] = useState<ComposerFileReference[]>([])
   const [attachmentUploadBusy, setAttachmentUploadBusy] = useState(false)
   const [attachmentUploadError, setAttachmentUploadError] = useState<string | null>(null)
@@ -371,27 +364,6 @@ export function Workbench(): ReactElement {
     () => resolveKeyboardShortcutBindings(keyboardShortcuts),
     [keyboardShortcuts]
   )
-
-  const refreshKnowledgeChatThreads = useCallback(async (): Promise<void> => {
-    try {
-      const response = await rendererRuntimeClient.runtimeRequest(
-        '/v1/threads?include=side&include_archived=true',
-        'GET'
-      )
-      if (!response.ok) return
-      const payload = JSON.parse(response.body) as { threads: NormalizedThread[] }
-      const threads = Array.isArray(payload.threads) ? payload.threads : []
-      setKnowledgeChatThreads(threads.filter((thread) => isKnowledgeThread(thread)))
-    } catch {
-      // Ignore fetch errors; the list stays empty until the next refresh.
-    }
-  }, [])
-
-  useEffect(() => {
-    if (route === 'knowledgeBase') {
-      void refreshKnowledgeChatThreads()
-    }
-  }, [route, refreshKnowledgeChatThreads])
 
   const draftByThread = useRef<Record<string, string>>({})
   const prevThreadId = useRef<string | null>(null)
@@ -1223,18 +1195,12 @@ export function Workbench(): ReactElement {
     openLegalResearch()
   }
 
-  const openKnowledgeBaseView = (): void => {
-    setConnectPhoneSidebarOpen(false)
-    if (rightPanelMode !== null) setRightPanelMode(null)
-    openKnowledgeBase()
-  }
-
   const toggleConnectPhone = (): void => {
     openIm()
     setConnectPhoneSidebarOpen((open) => !open)
   }
 
-  const sidebarView: 'chat' | 'dataCompliance' | 'desensitize' | 'claw' | 'schedule' | 'documentWriting' | 'legalResearch' | 'knowledgeBase' =
+  const sidebarView: 'chat' | 'dataCompliance' | 'desensitize' | 'claw' | 'schedule' | 'documentWriting' | 'legalResearch' =
     route === 'claw' || (route === 'plugins' && pluginHostRoute === 'claw')
       ? 'claw'
       : route === 'schedule'
@@ -1243,19 +1209,16 @@ export function Workbench(): ReactElement {
           ? 'documentWriting'
           : route === 'legalResearch'
             ? 'legalResearch'
-            : route === 'knowledgeBase'
-              ? 'knowledgeBase'
-              : route === 'dataCompliance'
-                ? 'dataCompliance'
-                : route === 'desensitize'
-                  ? 'desensitize'
-                  : 'chat'
+            : route === 'dataCompliance'
+              ? 'dataCompliance'
+              : route === 'desensitize'
+                ? 'desensitize'
+                : 'chat'
   const usesSubfeatureControlRadius =
     route === 'plugins' ||
     route === 'schedule' ||
     route === 'documentWriting' ||
     route === 'legalResearch' ||
-    route === 'knowledgeBase' ||
     route === 'dataCompliance' ||
     route === 'desensitize'
 
@@ -1396,15 +1359,12 @@ export function Workbench(): ReactElement {
               desensitizeSection={desensitizeSection}
               connectPhoneSidebarOpen={connectPhoneSidebarOpen}
               pluginsActive={route === 'plugins'}
-              knowledgePanelOpen={route === 'knowledgeBase'}
               runtimeConnection={runtimeConnection}
               runtimeReady={runtimeConnection === 'ready'}
               threadSearch={threadSearch}
               showArchivedThreads={showArchivedThreads}
               legalResearchRecords={legalResearch.records}
               activeLegalResearchRecordId={legalResearch.activeRecordId}
-              knowledgeChatThreads={knowledgeChatThreads}
-              activeKnowledgeChatThreadId={selectedKnowledgeChatThreadId}
               onThreadSearchChange={setThreadSearch}
               onShowArchivedThreadsChange={setShowArchivedThreads}
               onSelectThread={openThread}
@@ -1425,23 +1385,10 @@ export function Workbench(): ReactElement {
               onScheduleOpen={openScheduleView}
               onDocumentWritingOpen={openDocumentWritingView}
               onLegalResearchOpen={openLegalResearchView}
-              onKnowledgeOpen={openKnowledgeBaseView}
               onSelectLegalResearchRecord={legalResearch.setActiveRecordId}
               onDeleteLegalResearchRecord={legalResearch.deleteRecord}
               onClearLegalResearchHistory={legalResearch.clearHistory}
               onStopLegalResearch={legalResearch.stopResearch}
-              onSelectKnowledgeChatThread={setSelectedKnowledgeChatThreadId}
-              onDeleteKnowledgeChatThread={async (id) => {
-                try {
-                  await rendererRuntimeClient.runtimeRequest(`/v1/threads/${id}`, 'DELETE')
-                } catch {
-                  // Ignore errors; the list refresh will show the current state.
-                }
-                if (selectedKnowledgeChatThreadId === id) {
-                  setSelectedKnowledgeChatThreadId(null)
-                }
-                await refreshKnowledgeChatThreads()
-              }}
               onToggleSidebar={toggleLeftSidebar}
             />
           </div>
@@ -1511,27 +1458,6 @@ export function Workbench(): ReactElement {
             <div className="ds-no-drag flex min-h-0 flex-1 overflow-hidden">
               <Suspense fallback={<div className="h-full flex-1 bg-ds-main" />}>
                 <LegalResearchPanel legalResearch={legalResearch} />
-              </Suspense>
-            </div>
-          </>
-        ) : route === 'knowledgeBase' ? (
-          <>
-            <div className="ds-no-drag shrink-0 px-4 pt-4">
-              {leftSidebarCollapsed ? (
-                <SidebarTitlebarToggleButton
-                  onClick={toggleLeftSidebar}
-                  title={t('sidebarExpand')}
-                  ariaLabel={t('sidebarExpand')}
-                />
-              ) : null}
-            </div>
-            <div className="ds-no-drag flex min-h-0 flex-1 overflow-hidden">
-              <Suspense fallback={<div className="h-full flex-1 bg-ds-main" />}>
-                <KnowledgeBaseView
-                  selectedThreadId={selectedKnowledgeChatThreadId}
-                  onSelectThread={setSelectedKnowledgeChatThreadId}
-                  onChatThreadsChange={refreshKnowledgeChatThreads}
-                />
               </Suspense>
             </div>
           </>

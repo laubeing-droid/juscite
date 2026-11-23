@@ -30,7 +30,6 @@ import { ToolCatalogMonitor } from '../server/tool-catalog.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
 import { clampProviderModel, providerIdentityForBaseUrl, resolveModelCatalog, type ModelCatalog } from '../server/model-face.js';
 import { sharedSkillInjector } from '../tools/skill-injection.js';
-import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
 import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
@@ -480,21 +479,9 @@ function main(): void {
     process.stderr.write('[juscite runtime] delegation disabled (JUSCITE_SUBAGENTS=off)\n');
   }
 
-  // C2 知识库 (ROADMAP B5): the knowledge store lives in this process (single
-  // writer to index.json + the sqlite-fts5 mirror). JUSCITE_KNOWLEDGE=off
-  // keeps the store uncreated - the /v1/knowledge/* face answers 503 and
-  // capabilities.knowledge reports disabled (original store-undefined branch).
-  // The model-based classifier face of the original is not wired (kernel
-  // prompts would burn real quota); classification falls back to the original's
-  // deterministic rule classifier.
-  const knowledgeEnabled = !['off', '0', 'false'].includes(String(process.env.JUSCITE_KNOWLEDGE ?? '').trim().toLowerCase());
-  const knowledgeStore = knowledgeEnabled
-    ? new FileKnowledgeStore({
-        rootDir: join(dataDir, 'knowledge'),
-        sourceRoots: defaultKnowledgeSourceRoots(dataDir),
-        ...(process.env.JUSCITE_KNOWLEDGE_SQLITE === '1' ? { sqliteIndex: { enabled: true } } : {}),
-      })
-    : undefined;
+  // C2 知识库: retired 2026-11-24 (#120, 业主「knowledge 也要砍」) — the
+  // FileKnowledgeStore, its /v1/knowledge/* face and capabilities.knowledge
+  // left with the knowledge base; JUSCITE_KNOWLEDGE env vars are no-ops now.
 
   // K3 Codex 账号模式 (ROADMAP B7): the ChatGPT login flow lives behind
   // /v1/runtime/auth/* (status/login/cancel/logout over the codex app-server
@@ -588,7 +575,6 @@ function main(): void {
     mcpFace,
     mcpProvider,
     officeFallback: new OfficeFallbackRegistry(),
-    knowledgeStore,
     memoryStore,
     attachmentStore,
     delegation,
@@ -610,13 +596,8 @@ function main(): void {
     process.stderr.write(`[juscite runtime] ERROR dsh plugins manifest assembly failed: ${String((err as Error)?.message ?? err)}\n`);
   });
 
-  // release the sqlite handle (WAL checkpoint) on shutdown
-  const closeKnowledge = () => {
-    try {
-      knowledgeStore?.close();
-    } catch {
-      // disposable
-    }
+  // release plugin/kernel-adjacent handles on shutdown
+  const closeRuntimeHandles = () => {
     // 批2-01 架-4：DSH 插件退役（逆序 disposer + staging 清理）
     try {
       dshHost.disposeAll();
@@ -628,10 +609,10 @@ function main(): void {
     // ISSUES-05: reap the codex turn executor + its MCP executor child
     void codexDelegate?.close().catch(() => undefined);
   };
-  process.on('exit', closeKnowledge);
+  process.on('exit', closeRuntimeHandles);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
-      closeKnowledge();
+      closeRuntimeHandles();
       process.exit(0);
     });
   }
