@@ -155,7 +155,6 @@ export interface ShellSettings {
   write: Record<string, unknown>;
   claw: Record<string, unknown>;
   schedule: Record<string, unknown>;
-  learningIteration: Record<string, unknown>;
   updateBaseUrl: string;
   runInBackground: boolean;
   [key: string]: unknown;
@@ -205,17 +204,6 @@ function defaultScheduleSettings(): Record<string, unknown> {
     keepAwake: false,
     internal: { port: DEFAULT_SCHEDULE_INTERNAL_PORT, secret: '' },
     tasks: []
-  };
-}
-
-function defaultLearningIterationSettings(): Record<string, unknown> {
-  return {
-    enabled: true,
-    cadence: 'daily',
-    idleMinutes: 15,
-    keepRunningInTray: true,
-    initialBackfill: 'full',
-    applyPolicy: 'auto-with-rollback'
   };
 }
 
@@ -313,7 +301,6 @@ export function defaultSettings(): ShellSettings {
     write: defaultWriteSettings(),
     claw: defaultClawSettings(),
     schedule: defaultScheduleSettings(),
-    learningIteration: defaultLearningIterationSettings(),
     updateBaseUrl: '',
     runInBackground: true
   };
@@ -431,23 +418,21 @@ export class SettingsStore {
       if (!existsSync(candidate)) continue;
       try {
         const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as Record<string, unknown>;
+        // 学习迭代已砍（2026-11-24）：旧设置文件里残留的 learningIteration 键读入即丢弃，不再回写
+        const { learningIteration: _droppedLearningIteration, ...parsedRest } = parsed;
         const runtimeRaw = ((parsed['agents'] as Record<string, unknown> | undefined)?.['juscite'] ?? {}) as Partial<JusciteRuntimeSettings>;
         const claw = { ...defaultClawSettings(), ...((parsed['claw'] as Record<string, unknown> | undefined) ?? {}) };
         if (!Array.isArray(claw['channels'])) claw['channels'] = [];
         if (!Array.isArray(claw['tasks'])) claw['tasks'] = [];
         return {
           ...defaults,
-          ...parsed,
+          ...parsedRest,
           provider: (parsed['provider'] as Record<string, unknown> | undefined) ?? {},
           log: { ...defaults.log, ...((parsed['log'] as object | undefined) ?? {}) },
           notifications: { ...defaults.notifications, ...((parsed['notifications'] as object | undefined) ?? {}) },
           guiUpdate: { ...defaults.guiUpdate, ...((parsed['guiUpdate'] as object | undefined) ?? {}) },
           claw,
           schedule: { ...defaultScheduleSettings(), ...((parsed['schedule'] as Record<string, unknown> | undefined) ?? {}) },
-          learningIteration: {
-            ...defaultLearningIterationSettings(),
-            ...((parsed['learningIteration'] as Record<string, unknown> | undefined) ?? {})
-          },
           write: { ...defaultWriteSettings(), ...((parsed['write'] as Record<string, unknown> | undefined) ?? {}) },
           agents: {
             juscite: {

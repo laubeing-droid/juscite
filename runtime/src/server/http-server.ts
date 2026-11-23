@@ -14,9 +14,8 @@ import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
+import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, OFFICECLI_TOOL_IDS, externalToolNames } from './tool-allowlist.js';
-import type { LearningIterationRuntime } from '../learning/learning-iteration.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 import type { McpToolProvider } from '../mcp/provider.js';
@@ -179,13 +178,6 @@ export interface RuntimeContext {
    * (JUSCITE_MEMORY=off) -> the memory routes answer 503 (diagnostics keeps
    * the original all-zero 200) and capabilities.memory reports disabled. */
   memoryStore?: FileMemoryStore;
-  /** F2 (ROADMAP B5): the LearningIterationRuntime lives in THIS process - the
-   * six commands (status/list/get/queue/cancel/rollback) the original exposed
-   * as shell IPC. Its run pipeline drives the real C2 knowledge store, the
-   * memory store, and the TurnManager analysis turn. Absent/disabled
-   * (JUSCITE_LEARNING_ITERATION=off) -> the six routes answer the IPC-shaped
-   * disabled face (status enabled:false / queue ok:false), never a stub. */
-  learning?: LearningIterationRuntime;
   /** C4 (ROADMAP B6): the FileAttachmentStore lives in THIS process
    * (content-addressed files under <dataDir>/attachments). Absent/disabled
    * (JUSCITE_ATTACHMENTS=off) -> the attachment routes answer 503
@@ -337,19 +329,6 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     // default it from the served model so the routes never see undefined
     modelCatalog: ctx.modelCatalog ?? resolveModelCatalog(ctx.servedModel),
   };
-  // F2: the learning-iteration busy gate reads the REAL compliance task rows
-  // (original isBusy checked GET /data-compliance/tasks; here both live in
-  // this process - the provider is wired, never a stubbed idle signal)
-  if (effectiveCtx.learning && !effectiveCtx.learning.complianceTasks) {
-    const compliance = effectiveCtx.dataCompliance!;
-    effectiveCtx.learning.complianceTasks = async () => {
-      try {
-        return await compliance.listTasks(200);
-      } catch {
-        return [];
-      }
-    };
-  }
   registerRoutes(router, effectiveCtx);
 
   // C2 (ROADMAP 线C C2): 六能力 capability 注册落地（juscite.host.capabilities
@@ -796,26 +775,6 @@ function handleSse(
     unsubscribe();
     clearInterval(heartbeat);
   });
-}
-
-/** F2 disabled face (no service wired): the exact status object the original
- * shell IPC returned for a disabled learning-iteration runtime - callers
- * never meet a bare 404 or a stub on this family. */
-function learningDisabledStatus(): Record<string, unknown> {
-  return {
-    status: 'disabled',
-    enabled: false,
-    eligibleToday: false,
-    queued: false,
-    running: false,
-    message: '学习迭代已关闭',
-    lastSuccessfulAt: '',
-    lastCheckedAt: '',
-    nextEligibleAt: '',
-    baselineComplete: false,
-    baselineProgress: 0,
-    pendingSourceCount: 0,
-  };
 }
 
 function registerRoutes(router: Router, ctx: RuntimeContext): void {
@@ -1442,42 +1401,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.post('/v1/skills/refresh', async (_req, _m, _body, res) => skillsRefreshFace(res, ctx.toolCatalog));
   router.post('/v1/skills/install', async (_req, _m, body: unknown, res) => skillsInstallFace(body, res, ctx.toolCatalog));
   router.get('/v1/skills/:id', async (_req, m) => skillDetailFace(m.params.id!));
-  // ---- F2 学习迭代六命令 (ROADMAP B5; feature-checklist §F2): the six
-  // commands the original exposed as shell IPC
-  // (learning-iteration:status/list/get/queue/cancel/rollback), hosted by the
-  // in-process LearningIterationRuntime (server-side port of the original
-  // shell class). Command bodies keep the IPC envelopes ({ok, message} /
-  // {ok, records} / {ok, detail}); transport-level errors are named status
-  // codes: invalid run id -> 400 validation_error, unknown run -> 404
-  // not_found, rollback while running -> 409 conflict. The disabled face
-  // (JUSCITE_LEARNING_ITERATION=off) answers the IPC-shaped disabled state
-  // (status enabled:false / queue ok:false), never a stub. Registration order
-  // matters (first match wins): the static verbs status/list BEFORE the :id
-  // detail route (same discipline as BH-18/FIX-17 diagnostics).
-  router.get('/v1/learning-iteration/status', async () => {
-    if (!ctx.learning) return learningDisabledStatus();
-    return ctx.learning.status();
-  });
-  router.get('/v1/learning-iteration/list', async () => {
-    if (!ctx.learning) return { ok: false, records: [], message: '学习迭代已关闭' };
-    return ctx.learning.list();
-  });
-  router.post('/v1/learning-iteration/queue', async () => {
-    if (!ctx.learning) return { ok: false, message: '请先在设置中开启学习迭代。' };
-    return ctx.learning.queue();
-  });
-  router.post('/v1/learning-iteration/cancel', async () => {
-    if (!ctx.learning) return { ok: true, message: '当前没有等待或运行中的学习迭代。' };
-    return ctx.learning.cancel();
-  });
-  router.get('/v1/learning-iteration/:id', async (_req, m) => {
-    if (!ctx.learning) throw new RuntimeApiError('not_found', `learning iteration run not found: ${m.params.id}`, 404);
-    return ctx.learning.get(m.params.id!);
-  });
-  router.post('/v1/learning-iteration/:id/rollback', async (_req, m) => {
-    if (!ctx.learning) throw new RuntimeApiError('conflict', '学习迭代已关闭，无法回滚。', 409);
-    return ctx.learning.rollback(m.params.id!);
-  });
   // B3: REAL tools diagnostics (was a decision-#9 501 stub). Lists the
   // kernel-registered tool ids with name/source/policy (named allow-list
   // decision), the configured MCP servers, and the live mcp capability face.
@@ -1506,7 +1429,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             external: externalToolNames(),
             knowledge: [...KNOWLEDGE_TOOL_NAMES],
             memory: [...MEMORY_TOOL_NAMES],
-            learning: [...LEARNING_TOOL_NAMES],
             attachments: [...ATTACHMENT_TOOL_NAMES],
             codexAuth: [...CODEX_AUTH_TOOL_NAMES],
             firstParty: [...FIRST_PARTY_TOOL_NAMES],

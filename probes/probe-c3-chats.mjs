@@ -34,7 +34,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
+const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -55,8 +55,6 @@ const BASELINE_LINES = [
   'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
   'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/learning-iteration/status', 'GET /v1/learning-iteration/list', 'POST /v1/learning-iteration/queue',
-  'POST /v1/learning-iteration/cancel', 'GET /v1/learning-iteration/:id', 'POST /v1/learning-iteration/:id/rollback',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
   'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'GET /v1/runtime/auth/status',
@@ -67,7 +65,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
+if (BASELINE_LINES.length !== 92) { console.error('FATAL: baseline must be 92'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -127,9 +125,9 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 101（core 98 + C2 2 + chats 1）', lines.length === 101, `len=${lines.length}`);
-  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
-  check('mount/tail-pos', 'chats 拒绝面逐位追加在 [100]', lines[100] === 'POST /v1/juscite.chats.bridge/append', `at100=${lines[100]}`);
+  check('mount/count', '路由表 == 95（core 92 + C2 2 + chats 1）', lines.length === 95, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
+  check('mount/tail-pos', 'chats 拒绝面逐位追加在 [100]', lines[94] === 'POST /v1/juscite.chats.bridge/append', `at94=${lines[94]}`);
   check('mount/capability', 'capability 簿记 1 条（juscite.chats.bridge.kernel-only）',
     JSON.stringify(mounted.host.capabilitiesOf(CHATS_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.chats.bridge.kernel-only', title: 'Business chats ride the kernel threads face (append is refused, M4)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(CHATS_MODULE_NAME)));
@@ -157,7 +155,7 @@ console.log('== 4) dispose ==');
   mounted.host.disposeModule(CHATS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(chats) 后路由表还原 101（只移除自己不重排）',
-    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    lines.length === 94 && lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length}`);
 }
 

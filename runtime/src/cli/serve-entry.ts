@@ -33,7 +33,6 @@ import { sharedSkillInjector } from '../tools/skill-injection.js';
 import { defaultKnowledgeSourceRoots, FileKnowledgeStore } from '../knowledge/knowledge-store.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
 import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
-import { LearningIterationRuntime, learningDisabledByConfig } from '../learning/learning-iteration.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
@@ -497,28 +496,6 @@ function main(): void {
       })
     : undefined;
 
-  // F2 学习迭代 (ROADMAP B5): the six commands live HERE (status/list/get/
-  // queue/cancel/rollback over the real C2 knowledge base + memory store +
-  // the TurnManager analysis turn). JUSCITE_LEARNING_ITERATION=off keeps the
-  // service unconstructed - the /v1/learning-iteration/* routes answer the
-  // IPC-shaped disabled face (never a stub).
-  const learning = learningDisabledByConfig()
-    ? undefined
-    : new LearningIterationRuntime({
-        store,
-        turns,
-        knowledgeStore,
-        memoryStore,
-        dataDir,
-        servedModel: providerModel!,
-        logError: (scope, message, details) => {
-          process.stderr.write(`[${scope}] ${message}${details ? ` ${JSON.stringify(details)}` : ''}\n`);
-        },
-      });
-  if (learning) {
-    process.stderr.write('[juscite runtime] learning-iteration ready (/v1/learning-iteration/*)\n');
-  }
-
   // K3 Codex 账号模式 (ROADMAP B7): the ChatGPT login flow lives behind
   // /v1/runtime/auth/* (status/login/cancel/logout over the codex app-server
   // RPC - runtime/src/auth/codex-account.ts). Wired only under
@@ -613,7 +590,6 @@ function main(): void {
     officeFallback: new OfficeFallbackRegistry(),
     knowledgeStore,
     memoryStore,
-    learning,
     attachmentStore,
     delegation,
     toolCatalog,
@@ -638,11 +614,6 @@ function main(): void {
   const closeKnowledge = () => {
     try {
       knowledgeStore?.close();
-    } catch {
-      // disposable
-    }
-    try {
-      learning?.stop();
     } catch {
       // disposable
     }

@@ -71,14 +71,6 @@ export interface DsGuiApi {
   createScheduleTaskFromText(text: string, options?: unknown): Promise<unknown>;
   onClawChannelActivity(handler: (payload: unknown) => void): () => void;
 
-  // ---- learning iteration -------------------------------------------------
-  getLearningIterationStatus(): Promise<unknown>;
-  listLearningIterations(): Promise<unknown>;
-  getLearningIteration(id: string): Promise<unknown>;
-  queueLearningIteration(): Promise<unknown>;
-  cancelLearningIteration(): Promise<unknown>;
-  rollbackLearningIteration(id: string): Promise<unknown>;
-
   // ---- workspace + files --------------------------------------------------
   pickWorkspaceDirectory(defaultPath?: string): Promise<unknown>;
   listWorkspaceDirectory(options: unknown): Promise<unknown>;
@@ -231,13 +223,6 @@ const api: DsGuiApi = {
       ...(options as Record<string, unknown> | undefined)
     }),
   onClawChannelActivity: (handler) => subscribe('claw:channel-activity', handler),
-
-  getLearningIterationStatus: () => invoke('learning-iteration:status'),
-  listLearningIterations: () => invoke('learning-iteration:list'),
-  getLearningIteration: (id) => invoke('learning-iteration:get', id),
-  queueLearningIteration: () => invoke('learning-iteration:queue'),
-  cancelLearningIteration: () => invoke('learning-iteration:cancel'),
-  rollbackLearningIteration: (id) => invoke('learning-iteration:rollback', id),
 
   pickWorkspaceDirectory: (defaultPath) => invoke('workspace:pick-directory', defaultPath),
   listWorkspaceDirectory: (options) => invoke('file:list-workspace-directory', options),

@@ -43,7 +43,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
+const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -64,8 +64,6 @@ const BASELINE_LINES = [
   'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
   'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/learning-iteration/status', 'GET /v1/learning-iteration/list', 'POST /v1/learning-iteration/queue',
-  'POST /v1/learning-iteration/cancel', 'GET /v1/learning-iteration/:id', 'POST /v1/learning-iteration/:id/rollback',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
   'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'GET /v1/runtime/auth/status',
@@ -76,7 +74,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
+if (BASELINE_LINES.length !== 92) { console.error('FATAL: baseline must be 92'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -172,12 +170,12 @@ const EXPECTED_TAIL = [
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 130（core 98 + C2 2 + cases 28 + 批5-02 manifest 2）', lines.length === 130, `len=${lines.length}`);
-  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
-  check('mount/tail-pos', 'cases 28 条逐位追加在 [100..127]（search 字面量在 :id 之前；B4 后续 8 条追加在模块段尾）', EXPECTED_TAIL.every((want, i) => lines[100 + i] === want),
-    `at100=${lines[100]} at102=${lines[102]} tail=${JSON.stringify(lines.slice(101, 129))}`);
+  check('mount/count', '路由表 == 124（core 92 + C2 2 + cases 28 + 批5-02 manifest 2）', lines.length === 124, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
+  check('mount/tail-pos', 'cases 28 条逐位追加在 [94..121]（search 字面量在 :id 之前；B4 后续 8 条追加在模块段尾）', EXPECTED_TAIL.every((want, i) => lines[94 + i] === want),
+    `at94=${lines[94]} at96=${lines[96]} tail=${JSON.stringify(lines.slice(95, 123))}`);
   check('mount/prefix', 'cases 路由均带 /v1/juscite.cases.registry/ 前缀（module_route_prefix 校验面）',
-    lines.slice(101, 129).every((l) => l.includes('/v1/juscite.cases.registry/')), JSON.stringify(lines.slice(101, 129)));
+    lines.slice(95, 123).every((l) => l.includes('/v1/juscite.cases.registry/')), JSON.stringify(lines.slice(95, 123)));
   check('mount/capability', 'capability 簿记 1 条（juscite.cases.registry.main，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(CASES_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.cases.registry.main', title: 'Case registry (law-firm case files)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(CASES_MODULE_NAME)));
@@ -311,8 +309,8 @@ console.log('== 7) dispose ==');
   mounted.host.disposeModule(CASES_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(cases) 后路由表还原 101（只移除自己不重排）',
-    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at98=${lines[98]} at99=${lines[99]}`);
+    lines.length === 94 && lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} at92=${lines[92]} at93=${lines[93]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === CASES_MODULE_NAME)?.status === 'disposed');
 }
 

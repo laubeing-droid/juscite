@@ -511,10 +511,6 @@ export function SettingsView(): ReactElement {
         setRoute('plugins')
         return
       }
-      if (settingsReturnRoute === 'learningIteration') {
-        setRoute('learningIteration')
-        return
-      }
       await openCode()
     })()
   }

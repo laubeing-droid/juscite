@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, DELEGATION_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, DELEGATION_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -67,14 +67,6 @@ export const KNOWLEDGE_FAMILY_TOOL_NAMES = KNOWLEDGE_TOOL_NAMES;
  * asking policies), update/delete carry 'on-request' (park under every asking
  * policy) - the split is encoded in AUTO_POLICY_TOOL_NAMES below. */
 export const MEMORY_FAMILY_TOOL_NAMES = MEMORY_TOOL_NAMES;
-
-/** F2 学习迭代六命令 (ROADMAP B5, 2026-11-16; feature-checklist §F2): the six
- * commands the original exposed as shell IPC, now model-callable over the
- * runtime /v1/learning-iteration/* HTTP face (executors in
- * tools/mcp-server.ts). status/list/get are read-only (policy auto); queue/
- * cancel/rollback mutate the shared pipeline (policy on-request) - the split
- * is encoded in AUTO_POLICY_TOOL_NAMES below. */
-export const LEARNING_FAMILY_TOOL_NAMES = LEARNING_TOOL_NAMES;
 
 /** C4 附件三工具 (ROADMAP B6, 2026-11-16; audit named-caliber-2.md §3): the
  * attachment read face (get / read_content / diagnostics) - executors go
@@ -154,7 +146,6 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...MCP_PROXY_TOOL_NAMES,
   ...KNOWLEDGE_TOOL_NAMES,
   ...MEMORY_TOOL_NAMES,
-  ...LEARNING_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
   ...CODEX_AUTH_TOOL_NAMES,
@@ -234,12 +225,6 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   // tables, audit named-caliber-1.md §C1 模型工具行).
   'memory_search',
   'memory_create',
-  // F2 learning-iteration six (ROADMAP B5): the READ trio is auto; queue/
-  // cancel/rollback mutate the shared pipeline (quota + published artifacts)
-  // and stay OUT of this set - they park under every asking policy.
-  'learning_iteration_status',
-  'learning_iteration_list',
-  'learning_iteration_get',
   // C4 attachment trio (ROADMAP B6): all read-only -> auto (no mutating
   // attachment tool; uploads are user-side GUI actions).
   ...ATTACHMENT_TOOL_NAMES,

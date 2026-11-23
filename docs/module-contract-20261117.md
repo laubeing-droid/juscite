@@ -192,7 +192,7 @@ export interface RuntimeModule<P = Record<string, unknown>> {
 | `userInputGate` | `ask({questions, threadId, turnId, timeoutMs?})` | `server/user-input-gate.ts` | A7 追问面，**正向 shim 的 `userQuestions` 映射目标**（§3.3） |
 | `knowledge` | `search/retrieve/tree` | `knowledge/` | C2 面 |
 | `memory` | `list/create/update/delete` | `memory/` | C1 面 |
-| `learning` | `status/list/queue/cancel/rollback` | `learning/` | F2 面 |
+| ~~`learning`~~ | ~~status/list/queue/cancel/rollback~~ | ~~`learning/`~~ | ~~F2 面~~（2026-11-24 学习迭代清退，整体移除；承接面=记忆库） |
 | `delegation` | `childRun/diagnostics` | `delegation/` | A8 面 |
 | `dataCompliance` | `createTask/listTasks/download` | `server/data-compliance.ts` | I1 面 |
 | `toolCatalog` | `sync(trigger)` / `fingerprint()` | `server/tool-catalog.ts` | 工具集变更须重算指纹 |
@@ -495,7 +495,7 @@ export { name, Config, inject, apply }
 | `juscite.agent.verify` | fact_verification_finalize, compress_context | 2 |
 | `juscite.knowledge` | knowledge_*（14 条：search/list_tree/read_file/write_file/create_folder/move/classify/delete/sync/diagnostics/auto_retrieve/legal_external_sources/citation_verify/writing_style） | 14 |
 | `juscite.memory` | memory_search, memory_create, memory_update, memory_delete | 4 |
-| `juscite.learning` | learning_iteration_*（6 条） | 6 |
+| ~~`juscite.learning`~~ | ~~learning_iteration_*（6 条）~~ | 6→0（2026-11-24 学习迭代清退；本表为 2026-11-17 快照，合计列不回改） |
 | `juscite.evidence` | attachment_get, attachment_read_content, attachment_diagnostics | 3 |
 | `juscite.delegation` | delegate_task | 1 |
 | `juscite.settings.auth` | codex_auth_status, codex_auth_login, codex_auth_logout | 3 |

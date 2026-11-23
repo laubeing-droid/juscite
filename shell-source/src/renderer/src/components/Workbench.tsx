@@ -117,11 +117,6 @@ const LegalResearchPanel = lazy(() =>
 const KnowledgeBaseView = lazy(() =>
   import('./knowledge-base/KnowledgeBaseView').then((module) => ({ default: module.KnowledgeBaseView }))
 )
-const LearningIterationView = lazy(() =>
-  import('./learning-iteration/LearningIterationView').then((module) => ({
-    default: module.LearningIterationView
-  }))
-)
 
 const COMPOSER_FILE_CONTEXT_MAX_CHARS_PER_FILE = 60_000
 const COMPOSER_FILE_CONTEXT_MAX_TOTAL_CHARS = 180_000
@@ -232,7 +227,6 @@ export function Workbench(): ReactElement {
     openDocumentWriting,
     openLegalResearch,
     openKnowledgeBase,
-    openLearningIteration,
     chooseWorkspace,
     setWorkspaceRoot,
     clearWorkspace,
@@ -294,7 +288,6 @@ export function Workbench(): ReactElement {
       openDocumentWriting: s.openDocumentWriting,
       openLegalResearch: s.openLegalResearch,
       openKnowledgeBase: s.openKnowledgeBase,
-      openLearningIteration: s.openLearningIteration,
       chooseWorkspace: s.chooseWorkspace,
       setWorkspaceRoot: s.setWorkspaceRoot,
       clearWorkspace: s.clearWorkspace,
@@ -1236,18 +1229,12 @@ export function Workbench(): ReactElement {
     openKnowledgeBase()
   }
 
-  const openLearningIterationView = (): void => {
-    setConnectPhoneSidebarOpen(false)
-    if (rightPanelMode !== null) setRightPanelMode(null)
-    openLearningIteration()
-  }
-
   const toggleConnectPhone = (): void => {
     openIm()
     setConnectPhoneSidebarOpen((open) => !open)
   }
 
-  const sidebarView: 'chat' | 'dataCompliance' | 'desensitize' | 'claw' | 'schedule' | 'documentWriting' | 'legalResearch' | 'knowledgeBase' | 'learningIteration' =
+  const sidebarView: 'chat' | 'dataCompliance' | 'desensitize' | 'claw' | 'schedule' | 'documentWriting' | 'legalResearch' | 'knowledgeBase' =
     route === 'claw' || (route === 'plugins' && pluginHostRoute === 'claw')
       ? 'claw'
       : route === 'schedule'
@@ -1258,8 +1245,6 @@ export function Workbench(): ReactElement {
             ? 'legalResearch'
             : route === 'knowledgeBase'
               ? 'knowledgeBase'
-              : route === 'learningIteration'
-                ? 'learningIteration'
               : route === 'dataCompliance'
                 ? 'dataCompliance'
                 : route === 'desensitize'
@@ -1267,7 +1252,6 @@ export function Workbench(): ReactElement {
                   : 'chat'
   const usesSubfeatureControlRadius =
     route === 'plugins' ||
-    route === 'learningIteration' ||
     route === 'schedule' ||
     route === 'documentWriting' ||
     route === 'legalResearch' ||
@@ -1430,7 +1414,6 @@ export function Workbench(): ReactElement {
               onRestoreThread={(id) => archiveThread(id, false)}
               onNewChat={startNewChat}
               onNewChatInWorkspace={startNewChatInWorkspace}
-              onLearningIterationOpen={openLearningIterationView}
               onOpenSettings={(section) => openSettings(section)}
               onOpenPlugins={openPluginsView}
               onToggleConnectPhone={toggleConnectPhone}
@@ -1489,13 +1472,6 @@ export function Workbench(): ReactElement {
               <PluginMarketplaceView onTrySkill={trySkillInNewConversation} />
             </Suspense>
           </>
-        ) : route === 'learningIteration' ? (
-          <Suspense fallback={<div className="h-full bg-ds-main" />}>
-            <LearningIterationView
-              leftSidebarCollapsed={leftSidebarCollapsed}
-              onToggleLeftSidebar={toggleLeftSidebar}
-            />
-          </Suspense>
         ) : route === 'schedule' ? (
           <Suspense fallback={<div className="h-full bg-ds-main" />}>
             <ScheduleTasksView

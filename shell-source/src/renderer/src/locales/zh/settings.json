@@ -668,12 +668,5 @@
   "diagClose": "关闭",
   "loading": "加载中…",
   "loadFailed": "无法加载设置：{{message}}",
-  "preloadBridgeError": "应用桥接不可用。请重启应用或检查预加载脚本路径。",
-  "learningIterationSettingsTitle": "学习迭代",
-  "learningIterationEnabled": "自动学习迭代",
-  "learningIterationEnabledDesc": "软件运行且所有任务结束、系统空闲后，每个自然日最多学习一次；没有新增数据时不会生成空报告。",
-  "learningIterationIdleWindow": "空闲等待时间",
-  "learningIterationIdleWindowDesc": "只有连续达到该空闲时长后才会开始后台学习。",
-  "learningIterationTray": "学习时保持托盘运行",
-  "learningIterationTrayDesc": "开启后关闭窗口仍保留后台进程；不会自动设置登录自启。"
+  "preloadBridgeError": "应用桥接不可用。请重启应用或检查预加载脚本路径。"
 }
