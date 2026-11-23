@@ -68,7 +68,7 @@ const REGISTRY_TABLE = [
 
 // 与 probe-host-route-table 同一基线常量（前 92 core 的 sha；漂移时两门同红。
 // 2026-11-24 学习迭代清退 6 条 core 行后重锚，原 98 条基线 72c5aea0… 见 git 历史）
-const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
+const BASELINE_SHA256 = '23dd882f3ba4529b438e4f5c32036fa30d9873ca64ad56f522b895c4b7b627d5'; // 知识库清退重锚（core 92→72），2026-11-24
 const BASELINE_LINES = [
   'GET /v1/runtime/info',
   'GET /v1/threads',
@@ -111,26 +111,6 @@ const BASELINE_LINES = [
   'GET /v1/memory/diagnostics',
   'PATCH /v1/memory/:id',
   'DELETE /v1/memory/:id',
-  'POST /v1/knowledge/sync',
-  'GET /v1/knowledge/search',
-  'GET /v1/knowledge/agent-sources',
-  'GET /v1/knowledge/retrieve',
-  'GET /v1/knowledge/diagnostics',
-  'GET /v1/knowledge/tree',
-  'POST /v1/knowledge/folder',
-  'GET /v1/knowledge/file/extract-text',
-  'GET /v1/knowledge/file/absolute-path',
-  'POST /v1/knowledge/file',
-  'GET /v1/knowledge/file',
-  'DELETE /v1/knowledge/file',
-  'POST /v1/knowledge/move',
-  'POST /v1/knowledge/classify',
-  'GET /v1/knowledge/:action',
-  'POST /v1/knowledge/:action',
-  'DELETE /v1/knowledge/:action',
-  'GET /v1/knowledge/:action/:sub',
-  'POST /v1/knowledge/:action/:sub',
-  'DELETE /v1/knowledge/:action/:sub',
   'GET /v1/skills',
   'POST /v1/skills/refresh',
   'POST /v1/skills/install',
@@ -259,14 +239,14 @@ const { router, emitted, mounted } = await assembleHost();
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   const mountFailed = mounted.report?.failed?.length ?? 0; // 手动装配分支才有 report；helper 分支失败即抛
-  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 94（core 92 + C2 2；学习迭代清退后，2026-11-24）', mountFailed === 0 && lines.length === 94, `len=${lines.length} failed=${mountFailed}`);
+  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 74（core 72 + C2 2；知识库清退 20 条 core 行后，2026-11-24）', mountFailed === 0 && lines.length === 74, `len=${lines.length} failed=${mountFailed}`);
   check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[93]=声明面、[94]=裁决面',
-    lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `at93=${JSON.stringify(lines[92])} at94=${JSON.stringify(lines[93])}`);
-  check('mount/first99-sha', '追加后前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
+    lines[72] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[73] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `at73=${JSON.stringify(lines[72])} at74=${JSON.stringify(lines[73])}`);
+  check('mount/first99-sha', '追加后前 72 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 72)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 72))}`);
   check('mount/prefix', '两条路由 path 均带 /v1/juscite.host.capabilities/ 命名空间前缀（宿主 module_route_prefix 校验面）',
-    lines[92].startsWith('POST /v1/juscite.host.capabilities/') && lines[93].startsWith('POST /v1/juscite.host.capabilities/'),
-    `at93=${lines[92]} at94=${lines[93]}`);
+    lines[72].startsWith('POST /v1/juscite.host.capabilities/') && lines[73].startsWith('POST /v1/juscite.host.capabilities/'),
+    `at73=${lines[72]} at74=${lines[73]}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +454,7 @@ console.log('== 10) stub spawn: HTTP full chain ==');
       const info = await req(rt, '/v1/runtime/info');
       const capKeys = Object.keys(info.json?.capabilities ?? {});
       const gotSorted = JSON.stringify([...capKeys].sort());
-      const wantSorted = JSON.stringify(['web', 'chat', 'tools', 'mcp', 'skills', 'attachments', 'memory', 'knowledge', 'delegation', 'auth', 'review'].sort());
+      const wantSorted = JSON.stringify(['web', 'chat', 'tools', 'mcp', 'skills', 'attachments', 'memory', 'delegation', 'auth', 'review'].sort());
       check('spawn/info-untouched', '既有 capabilities 11 键面不被 C2 触碰（键只增不改的演进规则留给 B1/B2 接线）',
         gotSorted === wantSorted, `got=${gotSorted} want=${wantSorted}`);
     }

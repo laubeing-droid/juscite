@@ -53,11 +53,11 @@ export const LEGAL_TOOL_NAMES = [
 ] as const;
 export type LegalToolName = (typeof LEGAL_TOOL_NAMES)[number];
 
-/** C2 知识库 14 工具 (ROADMAP B5, 2026-11-16; audit named-caliber-2.md §1 模型
- * 工具行): the exact names the original knowledge-tool-provider.js registered.
- * Executors live in tools/mcp-server.ts (HTTP-face backed) + tools/knowledge-
- * tool-output.ts; every definition carries policy:'auto' like the original,
- * so the whole family rides the approval gate per the auto semantics below. */
+/** C2 knowledge survivor pair (after the 2026-11-24 #120 knowledge-base
+ * retirement; the original 14-tool knowledge-tool-provider family shrank to
+ * the two store-free tools): executors live in tools/mcp-server.ts; every
+ * definition carries policy:'auto' like the original, so the whole family
+ * rides the approval gate per the auto semantics below. */
 export const KNOWLEDGE_FAMILY_TOOL_NAMES = KNOWLEDGE_TOOL_NAMES;
 
 /** C1 记忆四工具 (ROADMAP B5, 2026-11-16; audit named-caliber-1.md §C1 模型工具
@@ -215,8 +215,8 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'mcp_search',
   'mcp_describe',
   'mcp_refresh_catalog',
-  // C2 knowledge 14 (ROADMAP B5): the original provider carried policy:'auto'
-  // on ALL 14 definitions - the whole family is whitelist-fallback under
+  // C2 knowledge survivors (#120 retirement): the original provider carried
+  // policy:'auto' - the surviving pair is whitelist-fallback under
   // on-request/suggest and still parks under untrusted (same line as skills).
   ...KNOWLEDGE_TOOL_NAMES,
   // C1 memory four (ROADMAP B5): ONLY search/create are auto in the original

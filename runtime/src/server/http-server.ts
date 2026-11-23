@@ -55,25 +55,6 @@ import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFac
 import { oneShotToolCatalogFace, TOOL_CATALOG_TRIGGERS, type ToolCatalogMonitor, type ToolCatalogTrigger } from './tool-catalog.js';
 import { sharedSkillCatalog, skillsDisabledByConfig } from '../tools/skill-catalog.js';
 import {
-  agentKnowledgeSourcesFace,
-  knowledgeAbsolutePathFace,
-  knowledgeCapabilityFace,
-  knowledgeClassifyFace,
-  knowledgeCreateFolderFace,
-  knowledgeDeleteFace,
-  knowledgeDiagnosticsFace,
-  knowledgeExtractTextFace,
-  knowledgeMoveFace,
-  knowledgeReadFileFace,
-  retrieveKnowledgeFace,
-  knowledgeTreeFace,
-  knowledgeWriteFileFace,
-  runKnowledgeFace,
-  searchKnowledgeFace,
-  syncKnowledgeFace,
-  type FileKnowledgeStore,
-} from './knowledge.js';
-import {
   DataComplianceTaskService,
   complianceDownloadContentType,
   parseCreateTaskRequest,
@@ -167,11 +148,6 @@ export interface RuntimeContext {
    * progress SSE). Optional for in-process callers; createHttpServer builds
    * one from config.dataDir + the current resource tree. */
   dataCompliance?: DataComplianceTaskService;
-  /** C2 (ROADMAP B5): the FileKnowledgeStore lives in THIS process (single
-   * writer to index.json + the sqlite mirror); the juscite-gui MCP knowledge
-   * tools reach it through these /v1/knowledge/* routes. Absent/disabled
-   * (JUSCITE_KNOWLEDGE=off) -> every knowledge route answers 503. */
-  knowledgeStore?: FileKnowledgeStore;
   /** C1 (ROADMAP B5): the FileMemoryStore lives in THIS process (one JSON
    * file per record under <dataDir>/memory); the juscite-gui MCP memory tools
    * reach it through the /v1/memory/* routes. Absent/disabled
@@ -842,10 +818,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // five routes below; the decision-#9 unavailable stub is retired and
         // guarded by probes/probe-b5-c1-memory.mjs
         memory: await memoryCapabilityFace(ctx.memoryStore),
-        // C2 (ROADMAP B5, 2026-11-16): knowledge graduated to the REAL face -
-        // 14 routes below; the decision-#9 unavailable stub is retired and
-        // guarded by probes/probe-b5-c2-knowledge.mjs
-        knowledge: await knowledgeCapabilityFace(ctx.knowledgeStore),
         // A8 (ROADMAP B7, 2026-11-16): delegation graduated to the REAL face -
         // the runtime service (child runs + budgets + the renderer child
         // payload) lives behind the /v1/runtime/delegation/* routes and the
@@ -1105,7 +1077,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // Inspector 移植）连同本路由一并退役；改稿留痕需求走文档历史形态（G6 族），
   // 不走 git。】
 
-  // P1/P2 named stubs - decision #9 (NEXT-SESSION-PROMPT): P1 memory/knowledge/
+  // P1/P2 named stubs - decision #9 (NEXT-SESSION-PROMPT): P1 memory/
   // attachments are not in this build (skills graduated to the REAL face, D2/
   // ROADMAP B4, see the route family below); every unimplemented route answers
   // 501 not_implemented so callers never see a bare 404 (spec §2 P2 纪律)
@@ -1346,50 +1318,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     }
     return { memory: await deleteMemoryFace(ctx.memoryStore, m.params.id!, false) };
   });
-  // ---- C2 知识库 (ROADMAP B5): the 14 REAL knowledge routes replace the
-  // decision-#9 wildcard 501 stubs. Registration order matters (first match
-  // wins): the 4-segment file/extract-text and file/absolute-path faces are
-  // declared BEFORE the leftover unknown-action wildcards so they can never be
-  // swallowed (same discipline as BH-18/FIX-17 diagnostics-before-:id).
-  // Error semantics are the original's: no/disabled store -> 503
-  // capability_unavailable; bad params -> 400 validation_error with issues;
-  // managed-root escape -> 400 (path guard, SPEC §11 guardrail ⑦).
-  const knowledge = () => ctx.knowledgeStore;
-  router.post('/v1/knowledge/sync', async (_req, _m, body: unknown) =>
-    runKnowledgeFace(() => syncKnowledgeFace(knowledge(), body)));
-  router.get('/v1/knowledge/search', async (_req, m) =>
-    runKnowledgeFace(() => searchKnowledgeFace(knowledge(), m.query)));
-  router.get('/v1/knowledge/agent-sources', async (_req, m) =>
-    runKnowledgeFace(() => agentKnowledgeSourcesFace(knowledge(), m.query)));
-  router.get('/v1/knowledge/retrieve', async (_req, m) =>
-    runKnowledgeFace(() => retrieveKnowledgeFace(knowledge(), m.query)));
-  router.get('/v1/knowledge/diagnostics', async () =>
-    runKnowledgeFace(() => knowledgeDiagnosticsFace(knowledge())));
-  router.get('/v1/knowledge/tree', async (_req, m) =>
-    runKnowledgeFace(() => knowledgeTreeFace(knowledge(), m.query)));
-  router.post('/v1/knowledge/folder', async (_req, _m, body: unknown) =>
-    runKnowledgeFace(() => knowledgeCreateFolderFace(knowledge(), body)));
-  router.get('/v1/knowledge/file/extract-text', async (_req, m) =>
-    runKnowledgeFace(() => knowledgeExtractTextFace(knowledge(), m.query)));
-  router.get('/v1/knowledge/file/absolute-path', async (_req, m) =>
-    runKnowledgeFace(() => knowledgeAbsolutePathFace(knowledge(), m.query)));
-  router.post('/v1/knowledge/file', async (_req, _m, body: unknown) =>
-    runKnowledgeFace(() => knowledgeWriteFileFace(knowledge(), body)));
-  router.get('/v1/knowledge/file', async (_req, m) =>
-    runKnowledgeFace(() => knowledgeReadFileFace(knowledge(), m.query)));
-  router.delete('/v1/knowledge/file', async (_req, m) =>
-    runKnowledgeFace(() => knowledgeDeleteFace(knowledge(), m.query)));
-  router.post('/v1/knowledge/move', async (_req, _m, body: unknown) =>
-    runKnowledgeFace(() => knowledgeMoveFace(knowledge(), body)));
-  router.post('/v1/knowledge/classify', async (_req, _m, body: unknown) =>
-    runKnowledgeFace(() => knowledgeClassifyFace(knowledge(), body)));
-  // unknown knowledge actions keep the named 501 discipline (never a bare 404)
-  router.get('/v1/knowledge/:action', stub501('knowledge'));
-  router.post('/v1/knowledge/:action', stub501('knowledge'));
-  router.delete('/v1/knowledge/:action', stub501('knowledge'));
-  router.get('/v1/knowledge/:action/:sub', stub501('knowledge'));
-  router.post('/v1/knowledge/:action/:sub', stub501('knowledge'));
-  router.delete('/v1/knowledge/:action/:sub', stub501('knowledge'));
+  // ---- C2 知识库: retired 2026-11-24 (#120, 业主「knowledge 也要砍」) — the 14
+  // REAL knowledge routes + the 6 unknown-action 501 stubs left with the
+  // knowledge base (probes/probe-b5-c2-knowledge.mjs retired with them).
   // ---- D2 技能管理 (ROADMAP B4): REAL skill face over the SAME catalog the
   // juscite-gui MCP skill quartet serves (server/skills.ts; original
   // routes/skills.js wire shapes). The decision-#9 501 stubs are retired;

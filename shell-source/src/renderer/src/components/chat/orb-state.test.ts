@@ -18,7 +18,6 @@ const reasoningBlock: ChatBlock = { kind: 'reasoning', id: 'r1', text: 'thinking
 describe('orbStateForToolName', () => {
   it('maps search tools to searching', () => {
     expect(orbStateForToolName('web_search')).toBe('searching')
-    expect(orbStateForToolName('knowledge_search')).toBe('searching')
     expect(orbStateForToolName('grep')).toBe('searching')
   })
 
@@ -88,7 +87,7 @@ describe('resolveOrbState', () => {
 
   it('prefers a specific active tool over reasoning', () => {
     expect(
-      resolveOrbState({ ...base, liveReasoning: 'thinking', activeToolName: 'knowledge_search' })
+      resolveOrbState({ ...base, liveReasoning: 'thinking', activeToolName: 'web_search' })
     ).toBe('searching')
   })
 

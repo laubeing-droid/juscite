@@ -4,7 +4,7 @@
  * Reversed from the 186-line 0.2.0 artifact. Behavioral contract preserved:
  *   - one global, exposed as `window.dsGui`
  *   - every method funnels into a whitelisted invoke channel
- *   - `getLocalFilePath` / `uploadKnowledgeFile` / `uploadAttachmentFile` use
+ *   - `getLocalFilePath` / `uploadAttachmentFile` use
  *     `webUtils.getPathForFile` because a File object cannot cross the bridge
  *   - event subscriptions return an unsubscribe function (renderer relies on it)
  *
@@ -146,8 +146,6 @@ export interface DsGuiApi {
   runDesktopCommand(command: unknown): Promise<unknown>;
   openExternal(url: string): Promise<unknown>;
   openLocalPath(path: string): Promise<unknown>;
-  openKnowledgeFile(path: string): Promise<unknown>;
-  uploadKnowledgeFile(file: File, targetPath: string): Promise<unknown>;
   uploadAttachmentFile(file: File, payload: Record<string, unknown>): Promise<unknown>;
   showTurnCompleteNotification(payload: unknown): Promise<unknown>;
 
@@ -291,14 +289,6 @@ const api: DsGuiApi = {
   runDesktopCommand: (command) => invoke('desktop:command', command),
   openExternal: (url) => invoke('shell:open-external', url),
   openLocalPath: (path) => invoke('shell:open-path', path),
-  openKnowledgeFile: (path) => invoke('knowledge:open-file', { path }),
-  uploadKnowledgeFile: (file, targetPath) => {
-    const sourcePath = webUtils.getPathForFile(file);
-    if (!sourcePath) {
-      return Promise.resolve({ ok: false, message: '无法读取所选文件路径' });
-    }
-    return invoke('knowledge:upload-file', { sourcePath, targetPath });
-  },
   uploadAttachmentFile: (file, payload) => {
     const sourcePath = webUtils.getPathForFile(file);
     if (!sourcePath) {

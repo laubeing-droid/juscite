@@ -89,10 +89,6 @@ type DocumentWritingContextValue = {
   workflowVisibility: DocumentWritingWorkflowVisibility
   setWorkflowVisibility: (visibility: DocumentWritingWorkflowVisibility) => void
   handleSendGuidance: (text: string) => Promise<void>
-  knowledgePanelOpen: boolean
-  setKnowledgePanelOpen: (open: boolean) => void
-  knowledgePanelWidth: number
-  setKnowledgePanelWidth: (width: number) => void
   showUserTemplates: boolean
   allTemplates: LegalTemplate[]
   activeTemplate: LegalTemplate | null
@@ -108,7 +104,6 @@ type DocumentWritingContextValue = {
   handleAddMaterial: (file: File) => Promise<void>
   handleRemoveMaterial: (index: number) => void
   handleCategoryChange: (category: TemplateCategory | 'all') => void
-  handleKnowledgeToggle: () => void
 }
 
 const DocumentWritingContext = createContext<DocumentWritingContextValue | null>(null)
@@ -221,8 +216,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
   const [instruction, setInstruction] = useState('')
   const [workflow, setWorkflow] = useState<DocumentWritingWorkflow>(idleWorkflow)
   const [workflowVisibility, setWorkflowVisibility] = useState<DocumentWritingWorkflowVisibility>('hidden')
-  const [knowledgePanelOpen, setKnowledgePanelOpen] = useState(false)
-  const [knowledgePanelWidth, setKnowledgePanelWidth] = useState(460)
   const workflowAbortRef = useRef<AbortController | null>(null)
   const workflowRunRef = useRef(0)
   // 当前运行中的文书生成线程/turn，供用户中途发文字引导（steer）。
@@ -743,10 +736,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
     [resetEditor]
   )
 
-  const handleKnowledgeToggle = useCallback(() => {
-    setKnowledgePanelOpen((open) => !open)
-  }, [])
-
   const handleSendGuidance = useCallback(async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -790,10 +779,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       workflowVisibility,
       setWorkflowVisibility,
       handleSendGuidance,
-      knowledgePanelOpen,
-      setKnowledgePanelOpen,
-      knowledgePanelWidth,
-      setKnowledgePanelWidth,
       showUserTemplates,
       allTemplates,
       activeTemplate,
@@ -808,8 +793,7 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       handleRetryTemplateLearning,
       handleAddMaterial,
       handleRemoveMaterial,
-      handleCategoryChange,
-      handleKnowledgeToggle
+      handleCategoryChange
     }),
     [
       activeCategory,
@@ -828,7 +812,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       handleFieldChange,
       handleGeneratedContentChange,
       handleGenerate,
-      handleKnowledgeToggle,
       handleSendGuidance,
       handleNewDocument,
       handleRemoveMaterial,
@@ -837,8 +820,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       handleUpload,
       historyRefreshSignal,
       instruction,
-      knowledgePanelOpen,
-      knowledgePanelWidth,
       leftTab,
       loadingTemplates,
       searchQuery,

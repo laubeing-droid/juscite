@@ -55,7 +55,7 @@ describe('ConnectPhoneView', () => {
       })
     )
 
-    expect(html).toContain('Use your phone to connect juscite')
+    expect(html).toContain('Use your phone to connect Juscite')
     expect(html).toContain('Generate authorization QR')
     expect(html).toContain('QQ')
     expect(html).toContain('DingTalk')

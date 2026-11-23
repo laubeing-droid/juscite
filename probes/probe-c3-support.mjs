@@ -37,7 +37,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
+const BASELINE_SHA256 = '23dd882f3ba4529b438e4f5c32036fa30d9873ca64ad56f522b895c4b7b627d5' // 知识库清退重锚（core 72→72），2026-11-24;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -50,13 +50,13 @@ const BASELINE_LINES = [
   'POST /v1/approvals/:id', 'POST /v1/user-inputs/:id', 'POST /v1/user-input/:id', 'POST /v1/runtime/user-inputs/ask',
   'GET /v1/attachments', 'POST /v1/attachments', 'POST /v1/attachments/from-file', 'GET /v1/attachments/diagnostics',
   'GET /v1/attachments/:id', 'GET /v1/attachments/:id/content', 'GET /v1/memory', 'POST /v1/memory',
-  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 'POST /v1/knowledge/sync',
-  'GET /v1/knowledge/search', 'GET /v1/knowledge/agent-sources', 'GET /v1/knowledge/retrieve',
-  'GET /v1/knowledge/diagnostics', 'GET /v1/knowledge/tree', 'POST /v1/knowledge/folder',
-  'GET /v1/knowledge/file/extract-text', 'GET /v1/knowledge/file/absolute-path', 'POST /v1/knowledge/file',
-  'GET /v1/knowledge/file', 'DELETE /v1/knowledge/file', 'POST /v1/knowledge/move', 'POST /v1/knowledge/classify',
-  'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
-  'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
+  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 
+  
+  
+  
+  
+  
+  
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
@@ -144,11 +144,11 @@ const EXPECTED_TAIL = [
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   // 批6-04（issue #18）：core 99→98 重锚；132→134 修正=批5-02 cases manifest 2 条
   // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
-  check('mount/count', '路由表 == 128（core 92 + C2 2 + cases 30【28 + 批5-02 manifest 2】+ support 4；cases 为负向断言宿主段；B4 后续 +8）', lines.length === 128, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
-  check('mount/tail-pos', 'support 4 条逐位追加在 [124..127]（cases 30 条在 [94..123]）', EXPECTED_TAIL.every((want, i) => lines[124 + i] === want), JSON.stringify(lines.slice(124, 128)));
+  check('mount/count', '路由表 == 108（core 72 + C2 2 + cases 30【28 + 批5-02 manifest 2】+ support 4；cases 为负向断言宿主段；B4 后续 +8）', lines.length === 108, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 72)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 72))}`);
+  check('mount/tail-pos', 'support 4 条逐位追加在 [124..127]（cases 30 条在 [94..123]）', EXPECTED_TAIL.every((want, i) => lines[104 + i] === want), JSON.stringify(lines.slice(104, 108)));
   check('mount/prefix', 'support 路由均带 /v1/juscite.support.diagnostics/ 前缀（module_route_prefix 校验面）',
-    lines.slice(124, 128).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(124, 128)));
+    lines.slice(104, 108).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(104, 108)));
   check('mount/capability', 'capability 簿记 1 条（juscite.support.diagnostics.pkg，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.support.diagnostics.pkg', title: 'Support diagnostics (in-process, no case content)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)));
@@ -215,9 +215,9 @@ console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(SUPPORT_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(support) 后路由表还原 130（cases 30 段保留，只移除自己不重排）',
-    lines.length === 124 && lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at92=${lines[92]} at93=${lines[93]}`);
+  check('dispose/restore', 'disposeModule(support) 后路由表还原 110（cases 30 段保留，只移除自己不重排）',
+    lines.length === 84 && lines[72] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[73] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} atNaN=${lines[72]} atNaN=${lines[73]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === SUPPORT_MODULE_NAME)?.status === 'disposed');
 }
 

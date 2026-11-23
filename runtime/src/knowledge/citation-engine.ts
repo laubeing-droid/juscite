@@ -2,6 +2,13 @@
  * Citation Engine - GB/T 7714-2015 信息与文献参考文献著录规则 (port of the
  * original citation-engine.js). Citation formatting, source type detection,
  * bibliography generation. Pure and stateless.
+ *
+ * Parked asset (2026-11-24 #120 knowledge-base retirement): the KB-coupled
+ * consumers (retrieval pipeline bibliography, knowledge face GB/T fields,
+ * knowledge_citation_verify tool) retired with the knowledge base; this
+ * engine has zero runtime imports and is kept compile-clean +
+ * regression-gated by probes/probe-b5-c3-citation.mjs (C3 GB/T 7714 守卫).
+ * Rebuild home = #106 引文核验 against 法源.
  */
 
 export type CitationSourceType =

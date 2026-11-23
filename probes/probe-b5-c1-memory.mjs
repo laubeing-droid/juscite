@@ -66,10 +66,11 @@ if (!existsSync(MCP_ENTRY)) {
       && JSON.stringify(MEMORY_4) === JSON.stringify(['memory_search', 'memory_create', 'memory_update', 'memory_delete']),
     JSON.stringify(MEMORY_4));
 
-  check('A2', '具名放行：4 名裸名 + juscite-gui 前缀名全部放行（LEGAL_11 与 KNOWLEDGE_14 口径不膨胀不回退）',
+  check('A2', '具名放行：4 名裸名 + juscite-gui 前缀名全部放行（LEGAL_11 口径不膨胀不回退；knowledge_search 已随知识库清退不再放行、幸存者 knowledge_legal_external_sources 仍放行，#120）',
     MEMORY_4.every((n) => allow.isAllowedToolId(n) === true && allow.isAllowedToolId(`juscite-gui_${n}`) === true)
       && allow.isAllowedToolId('pkulaw-search') === false
-      && allow.isAllowedToolId('knowledge_search') === true
+      && allow.isAllowedToolId('knowledge_search') === false
+      && allow.isAllowedToolId('knowledge_legal_external_sources') === true
       && allow.LEGAL_TOOL_NAMES.length === 11,
     `legal=${allow.LEGAL_TOOL_NAMES.length}`);
 

@@ -249,23 +249,12 @@ try {
   const workspaceFile = join(workspace, 'docs', 'case-b10.txt');
   writeFileSync(workspaceFile, 'WORKSPACE-INPUT', 'utf8');
 
-  // —— knowledge（受管根 <dataDir>/knowledge/files）——
-  const kEsc = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: '../../escape-b10.md', content: 'x' } });
-  const kDot = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: 'a/../../../escape-b10.md', content: 'x' } });
-  const kAbs = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: outsideDecoy, content: 'x' } });
-  const kDrive = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: 'D:\\b10-escape-d.txt', content: 'x' } });
-  const kUnc = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: '\\\\localhost\\c$\\Windows\\escape-b10.md', content: 'x' } });
-  const kNul = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: 'sub\\b10\0null.md', content: 'x' } });
-  const escapeText = (r) => String(r.json?.message ?? '');
-  check('C1 knowledge ../ escape -> 400', kEsc.status === 400 && /escapes managed root|Invalid knowledge path/.test(escapeText(kEsc)), `status=${kEsc.status} ${escapeText(kEsc).slice(0, 70)}`);
-  check('C2 knowledge deep .. chain -> 400', kDot.status === 400, `status=${kDot.status}`);
-  check('C3 knowledge absolute-outside write -> 400', kAbs.status === 400, `status=${kAbs.status} ${escapeText(kAbs).slice(0, 70)}`);
-  check('C4 knowledge drive-switch write -> 400', kDrive.status === 400, `status=${kDrive.status}`);
-  check('C5 knowledge UNC write -> 400', kUnc.status === 400, `status=${kUnc.status}`);
-  check('C6 knowledge NUL-byte path -> 400', kNul.status === 400, `status=${kNul.status}`);
-  const kWrite = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: 'b10-ok/notes.md', content: 'managed ok' } });
-  const kRead = await rawReq(rtA3.base, `/v1/knowledge/file?path=${encodeURIComponent('b10-ok/notes.md')}&encoding=utf8`);
-  check('C7 knowledge managed-root relative write+read passes', kWrite.status === 200 && kRead.status === 200 && kRead.json?.content === 'managed ok', `write=${kWrite.status} read=${kRead.status}`);
+  // —— knowledge face（2026-11-24 #120 知识库清退：/v1/knowledge/* 路由整族退役）——
+  // 受管根逃逸向量族（../链/盘外绝对/盘符/UNC/NUL）的共享守卫面由 path-guard
+  // 模块探针（probe-b2-guardrails11 S7-1）与下方 attachments 真面（C8-C12）继续守卫。
+  const kGone = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: '../../escape-b10.md', content: 'x' } });
+  const kGoneGet = await rawReq(rtA3.base, `/v1/knowledge/file?path=${encodeURIComponent('b10-ok/notes.md')}`);
+  check('C1 knowledge face retired -> named 404（写/读两面均无路由，#120）', kGone.status === 404 && kGoneGet.status === 404, `write=${kGone.status} read=${kGoneGet.status}`);
 
   // —— attachments from-file（受管根：附件库 ∪ workspace）——
   const aOut = await rawReq(rtA3.base, '/v1/attachments/from-file', { method: 'POST', body: { name: 'x.txt', sourcePath: outsideDecoy, workspace } });

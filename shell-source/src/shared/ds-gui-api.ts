@@ -173,9 +173,6 @@ export type DataComplianceDownloadResult =
   | { ok: false; message: string }
 export type WorkspacePickResult = { canceled: boolean; path: string | null }
 export type PathOpenResult = { ok: boolean; message?: string }
-export type KnowledgeUploadFileResult =
-  | { ok: true; path: string; sizeBytes: number }
-  | { ok: false; message: string }
 export type AttachmentFileUploadPayload = {
   name: string
   mimeType?: string
@@ -495,8 +492,6 @@ export type DsGuiApi = {
   runDesktopCommand: (command: DesktopCommand) => Promise<void>
   openExternal: (url: string) => Promise<void>
   openLocalPath: (path: string) => Promise<PathOpenResult>
-  openKnowledgeFile: (path: string) => Promise<PathOpenResult>
-  uploadKnowledgeFile: (file: File, targetPath: string) => Promise<KnowledgeUploadFileResult>
   uploadAttachmentFile: (file: File, payload: AttachmentFileUploadPayload) => Promise<RuntimeRequestResult>
   showTurnCompleteNotification: (
     payload: TurnCompleteNotificationPayload

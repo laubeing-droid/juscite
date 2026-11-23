@@ -33,7 +33,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
+const BASELINE_SHA256 = '23dd882f3ba4529b438e4f5c32036fa30d9873ca64ad56f522b895c4b7b627d5' // 知识库清退重锚（core 72→72），2026-11-24;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -46,13 +46,13 @@ const BASELINE_LINES = [
   'POST /v1/approvals/:id', 'POST /v1/user-inputs/:id', 'POST /v1/user-input/:id', 'POST /v1/runtime/user-inputs/ask',
   'GET /v1/attachments', 'POST /v1/attachments', 'POST /v1/attachments/from-file', 'GET /v1/attachments/diagnostics',
   'GET /v1/attachments/:id', 'GET /v1/attachments/:id/content', 'GET /v1/memory', 'POST /v1/memory',
-  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 'POST /v1/knowledge/sync',
-  'GET /v1/knowledge/search', 'GET /v1/knowledge/agent-sources', 'GET /v1/knowledge/retrieve',
-  'GET /v1/knowledge/diagnostics', 'GET /v1/knowledge/tree', 'POST /v1/knowledge/folder',
-  'GET /v1/knowledge/file/extract-text', 'GET /v1/knowledge/file/absolute-path', 'POST /v1/knowledge/file',
-  'GET /v1/knowledge/file', 'DELETE /v1/knowledge/file', 'POST /v1/knowledge/move', 'POST /v1/knowledge/classify',
-  'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
-  'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
+  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 
+  
+  
+  
+  
+  
+  
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
@@ -121,11 +121,11 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 96（core 92 + C2 2 + onboarding 2）', lines.length === 96, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
+  check('mount/count', '路由表 == 76（core 72 + C2 2 + onboarding 2）', lines.length === 76, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 72)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 72))}`);
   check('mount/tail-pos', 'onboarding 2 条逐位追加在 C2 之后：[101]=GET state、[102]=POST steps/:stepId/complete',
-    lines[94] === 'GET /v1/juscite.onboarding.checklist/state' && lines[95] === 'POST /v1/juscite.onboarding.checklist/steps/:stepId/complete',
-    JSON.stringify(lines.slice(95, 97)));
+    lines[74] === 'GET /v1/juscite.onboarding.checklist/state' && lines[75] === 'POST /v1/juscite.onboarding.checklist/steps/:stepId/complete',
+    JSON.stringify(lines.slice(75, 77)));
   check('mount/capability', 'capability 簿记 1 条（juscite.onboarding.checklist.state）',
     mounted.host.capabilitiesOf(ONBOARDING_MODULE_NAME)[0]?.id === 'juscite.onboarding.checklist.state',
     JSON.stringify(mounted.host.capabilitiesOf(ONBOARDING_MODULE_NAME)));
@@ -196,8 +196,8 @@ console.log('== 7) landing + dispose ==');
   check('landing/rows', 'store.state() 3 行且 3 步 done（行真实落库）', rows.length === 3 && rows.every((s) => s.done), JSON.stringify(rows));
   mounted.host.disposeModule(ONBOARDING_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule 后路由表还原 101（C2 保留，只移除自己）',
-    lines.length === 94 && lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId', `len=${lines.length}`);
+  check('dispose/restore', 'disposeModule 后路由表还原 81（C2 保留，只移除自己）',
+    lines.length === 74 && lines[72] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[73] === 'POST /v1/juscite.host.capabilities/calls/:callId', `len=${lines.length}`);
 }
 
 // ---------------------------------------------------------------------------

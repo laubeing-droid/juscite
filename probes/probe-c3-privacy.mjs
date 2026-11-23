@@ -17,7 +17,7 @@
  *                   回填文本——DB 属 B5 批4b 规则/投递面）；
  *   6. maps/profiles GET maps 元数据清单（无内容）；GET maps/:id；GET profiles
  *                   列 anonymizer profiles/ 引用；unknown → 404；
- *   7. dispose      disposeModule 后路由表还原 118（privacy 16 条整段移除）；
+ *   7. dispose      disposeModule 后路由表还原 98（privacy 16 条整段移除）；
  *   8. spawn        stub runtime HTTP 全链：scrub → restore 往返（经 env 聚合）。
  *
  * 用法：node probes/probe-c3-privacy.mjs   （全绿 exit 0；破线 exit 1）
@@ -37,7 +37,7 @@ const { check, finish } = makeChecks();
 const ANONYMIZER_ROOT = 'D:/Codex/1.法律工作区/legal-cn-anonymizer工作区/legal-cn-anonymizer';
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
 
-const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
+const BASELINE_SHA256 = '23dd882f3ba4529b438e4f5c32036fa30d9873ca64ad56f522b895c4b7b627d5' // 知识库清退重锚（core 72→72），2026-11-24;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -50,13 +50,13 @@ const BASELINE_LINES = [
   'POST /v1/approvals/:id', 'POST /v1/user-inputs/:id', 'POST /v1/user-input/:id', 'POST /v1/runtime/user-inputs/ask',
   'GET /v1/attachments', 'POST /v1/attachments', 'POST /v1/attachments/from-file', 'GET /v1/attachments/diagnostics',
   'GET /v1/attachments/:id', 'GET /v1/attachments/:id/content', 'GET /v1/memory', 'POST /v1/memory',
-  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 'POST /v1/knowledge/sync',
-  'GET /v1/knowledge/search', 'GET /v1/knowledge/agent-sources', 'GET /v1/knowledge/retrieve',
-  'GET /v1/knowledge/diagnostics', 'GET /v1/knowledge/tree', 'POST /v1/knowledge/folder',
-  'GET /v1/knowledge/file/extract-text', 'GET /v1/knowledge/file/absolute-path', 'POST /v1/knowledge/file',
-  'GET /v1/knowledge/file', 'DELETE /v1/knowledge/file', 'POST /v1/knowledge/move', 'POST /v1/knowledge/classify',
-  'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
-  'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
+  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 
+  
+  
+  
+  
+  
+  
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
@@ -149,12 +149,12 @@ const redaction = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 127（core 92 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17）', lines.length === 127, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
+  check('mount/count', '路由表 == 107（core 72 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17）', lines.length === 107, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 72)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 72))}`);
   check('mount/tail-pos', 'privacy C3 4 条逐位在 [101..104]、B5 批4b 12 条在 [105..116]（redaction 17 条在 [117..133]）',
-    PRIVACY_ROUTES.every((want, i) => lines[94 + i] === want) && lines[98] === 'POST /v1/juscite.privacy.vault/preflight'
-    && lines[110] === 'POST /v1/juscite.redaction.anonymizer/jobs',
-    JSON.stringify(lines.slice(95, 112)));
+    PRIVACY_ROUTES.every((want, i) => lines[74 + i] === want) && lines[78] === 'POST /v1/juscite.privacy.vault/preflight'
+    && lines[90] === 'POST /v1/juscite.redaction.anonymizer/jobs',
+    JSON.stringify(lines.slice(75, 92)));
 }
 
 // ---------------------------------------------------------------------------
@@ -228,7 +228,7 @@ console.log('== 7) dispose ==');
   privacy.host.disposeModule(PRIVACY_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(privacy) 后路由表 118（privacy 16 条整段移除，redaction 段保留上移，只移除自己）',
-    lines.length === 111 && lines[94] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
+    lines.length === 91 && lines[74] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
   check('dispose/status', '模块状态 = disposed', privacy.host.statusesList().find((s) => s.id === PRIVACY_MODULE_NAME)?.status === 'disposed');
 }
 

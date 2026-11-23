@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { BookOpen, Clock, Database } from 'lucide-react'
+import { BookOpen, Clock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AstryxSegmentedControl } from '../astryx/AstryxSegmentedControl'
 import { DocumentHistorySidebar } from './DocumentHistorySidebar'
@@ -36,19 +36,6 @@ export function DocumentWritingSidebarContent(): ReactElement {
           activeClassName="text-[var(--ds-ink)]"
           inactiveClassName="text-[var(--ds-muted)] hover:text-[var(--ds-ink)]"
         />
-        <button
-          type="button"
-          onClick={documentWriting.handleKnowledgeToggle}
-          title={t('knowledgeBase')}
-          aria-pressed={documentWriting.knowledgePanelOpen}
-          className={`astryx-button flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[var(--ds-sidebar-row-ring)] text-[12px] font-medium transition ${
-            documentWriting.knowledgePanelOpen
-              ? 'bg-ds-card text-[var(--ds-ink)] shadow-sm'
-              : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-          }`}
-        >
-          <Database className="h-3.5 w-3.5" strokeWidth={1.75} />
-        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">

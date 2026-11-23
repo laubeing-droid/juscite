@@ -190,7 +190,7 @@ export interface RuntimeModule<P = Record<string, unknown>> {
 | `attachments` | `put/getMeta/readContent` | `attachments/` | 内容寻址，不暴露物理路径 |
 | `approvalGate` | `askToolApproval(tool, payload)` | `server/approval-gate.ts` | 复用 parking 范式，模块不自己造审批 |
 | `userInputGate` | `ask({questions, threadId, turnId, timeoutMs?})` | `server/user-input-gate.ts` | A7 追问面，**正向 shim 的 `userQuestions` 映射目标**（§3.3） |
-| `knowledge` | `search/retrieve/tree` | `knowledge/` | C2 面 |
+| ~~`knowledge`~~ | ~~search/retrieve/tree~~ | ~~`knowledge/`~~ | ~~C2 面~~（2026-11-24 知识库清退 #120：store/face/管线整体移除；幸存=citation-engine/verifier、legal-external-search、writing-style、text-extractor[附件链]、chunker.parseHeadingMarker[附件链]） |
 | `memory` | `list/create/update/delete` | `memory/` | C1 面 |
 | ~~`learning`~~ | ~~status/list/queue/cancel/rollback~~ | ~~`learning/`~~ | ~~F2 面~~（2026-11-24 学习迭代清退，整体移除；承接面=记忆库） |
 | `delegation` | `childRun/diagnostics` | `delegation/` | A8 面 |
@@ -493,7 +493,7 @@ export { name, Config, inject, apply }
 | `juscite.docs.skill` | document_skill_execute, request_document_preferences, resolve_legal_document_template, request_office_fallback | 4 |
 | `juscite.compliance` | data_compliance | 1 |
 | `juscite.agent.verify` | fact_verification_finalize, compress_context | 2 |
-| `juscite.knowledge` | knowledge_*（14 条：search/list_tree/read_file/write_file/create_folder/move/classify/delete/sync/diagnostics/auto_retrieve/legal_external_sources/citation_verify/writing_style） | 14 |
+| `juscite.knowledge` | knowledge_legal_external_sources, knowledge_writing_style | 2（2026-11-24 #120 知识库清退后幸存者；原 14 条中 12 存库工具＋citation_verify 随库退役；本表为 2026-11-17 快照，合计列不回改） |
 | `juscite.memory` | memory_search, memory_create, memory_update, memory_delete | 4 |
 | ~~`juscite.learning`~~ | ~~learning_iteration_*（6 条）~~ | 6→0（2026-11-24 学习迭代清退；本表为 2026-11-17 快照，合计列不回改） |
 | `juscite.evidence` | attachment_get, attachment_read_content, attachment_diagnostics | 3 |

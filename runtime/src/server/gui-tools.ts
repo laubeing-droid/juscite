@@ -59,24 +59,18 @@ export type DocToolName = (typeof DOC_TOOL_NAMES)[number];
 export const LEGAL_CONTEXT_TOOL_NAMES = ['data_compliance', 'fact_verification_finalize', 'compress_context'] as const;
 export type LegalContextToolName = (typeof LEGAL_CONTEXT_TOOL_NAMES)[number];
 
-/** C2 知识库 14 工具 (ROADMAP B5; original adapters/tool/knowledge-tool-provider.js
- * surface): every knowledge tool rides the approval gate with the owning turn
- * (policy=auto like the original), so all 14 resolve thread context through the
- * same exact-tool record ladder. */
+/** C2 knowledge survivor pair (after the 2026-11-24 #120 knowledge-base
+ * retirement): the two tools that do NOT read the local knowledge store -
+ * external legal source search (flk.npc.gov.cn behind the airplane gate) and
+ * the writing-style instruction builder. The 12 store-backed tools
+ * (search/tree/read/write/create_folder/move/classify/delete/sync/diagnostics/
+ * auto_retrieve) plus knowledge_citation_verify (verifies against the store
+ * index; rebuild home = #106 引文核验) retired with the knowledge base. Both
+ * survivors ride the approval gate with the owning turn (policy=auto like the
+ * original), so they resolve thread context through the same exact-tool
+ * record ladder. */
 export const KNOWLEDGE_TOOL_NAMES = [
-  'knowledge_search',
-  'knowledge_list_tree',
-  'knowledge_read_file',
-  'knowledge_write_file',
-  'knowledge_create_folder',
-  'knowledge_move',
-  'knowledge_classify',
-  'knowledge_delete',
-  'knowledge_sync',
-  'knowledge_diagnostics',
-  'knowledge_auto_retrieve',
   'knowledge_legal_external_sources',
-  'knowledge_citation_verify',
   'knowledge_writing_style',
 ] as const;
 export type KnowledgeToolName = (typeof KNOWLEDGE_TOOL_NAMES)[number];
@@ -176,7 +170,7 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
- * knowledge 14 + the C1 memory four + the C4
+ * knowledge survivor pair + the C1 memory four + the C4
  * attachment trio + the A8 delegation tool + the K3 codex-auth trio + the
  * 批3-01 first-party 24 (they need the owning turn for the approval gate and
  * the thread/workspace scope context). */

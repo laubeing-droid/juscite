@@ -83,7 +83,6 @@ export type AppRoute =
   | 'schedule'
   | 'documentWriting'
   | 'legalResearch'
-  | 'knowledgeBase'
 export type PluginHostRoute = 'chat' | 'claw'
 
 /**
@@ -186,7 +185,6 @@ export type ChatState = {
   openSchedule: () => void
   openDocumentWriting: () => void
   openLegalResearch: () => void
-  openKnowledgeBase: () => void
   refreshClawChannels: () => Promise<void>
   addClawChannel: (
     provider: ClawImProvider,

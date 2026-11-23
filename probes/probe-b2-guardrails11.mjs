@@ -64,32 +64,10 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
 }
 
 // ===========================================================================
-// S2 (②) + S7-module (⑦) — pure-module trigger legs (real compiled modules)
+// S7-module (⑦) — pure-module trigger legs (real compiled modules)
+// [S2 (②) 检索限流腿 2026-11-24 随知识库清退退役（server/retrieval-limit.ts 与
+// knowledge_auto_retrieve 一同移除，#120）；路径守卫共享面由 S7-1 继续守卫。]
 // ===========================================================================
-{
-  const { limitRetrievalInjection, estimateTokens, RETRIEVAL_TOKEN_BUDGET } = await imp('server/retrieval-limit.js');
-  // 30 sources × ~1500 CJK chars each ≈ 45k chars ≈ 45k tokens (worst case) —
-  // far over the 2000-token budget: top-N + per-source trim + tail-drop must fire
-  const sources = Array.from({ length: 30 }, (_, i) => ({
-    path: `knowledge/L${(i % 5) + 1}/doc-${i}.md`,
-    title: `源 ${i}`,
-    excerpt: `第${i}号法源摘录。`.repeat(220),
-  }));
-  const limited = limitRetrievalInjection(sources);
-  const quoted = limited.text.split('\n').filter((l) => l.startsWith('> '));
-  check('S2-1', '② 检索限流真实触发：估算 ≤2000 token（30 源×长摘录压入预算）',
-    limited.tokenEstimate <= RETRIEVAL_TOKEN_BUDGET && estimateTokens(limited.text) === limited.tokenEstimate,
-    `estimate=${limited.tokenEstimate} budget=${RETRIEVAL_TOKEN_BUDGET}`);
-  check('S2-2', '② top-N 精要：最多 8 源收录（included ≤ 8，超源丢弃 truncated=true）',
-    limited.includedCount <= 8 && limited.includedCount >= 1 && limited.truncated === true && limited.totalSources === 30,
-    `included=${limited.includedCount}/30 truncated=${limited.truncated}`);
-  check('S2-3', '② 原文引用化：摘录以 > 引用块呈现且带来源行',
-    quoted.length > 0 && /【来源 1\/30】/.test(limited.text), `quotedLines=${quoted.length} head=${limited.text.split('\n')[0]}`);
-  // benign case: 2 small sources pass through untrimmed
-  const small = limitRetrievalInjection([{ path: 'a.md', excerpt: '短摘录一' }, { path: 'b.md', excerpt: '短摘录二' }]);
-  check('S2-4', '② 小检索不误伤：2 短源全收录、无截断标注',
-    small.includedCount === 2 && small.truncated === false && !small.text.includes('已裁'), JSON.stringify(small).slice(0, 120));
-}
 
 {
   const { resolveUnderRoot } = await imp('server/path-guard.js');
@@ -158,13 +136,6 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
     const server = createHttpServer({
       config: { host: '127.0.0.1', port: PORT, dataDir, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
       store, bus, turns, servedModel: 'glm-5.3-flash', guiTools, gate,
-      // C2: the S7-3 escape check now exercises the REAL knowledge face - give
-      // the rig a store (empty sourceRoots keeps it hermetic; only the
-      // managed-root path guard matters here)
-      knowledgeStore: new (await imp('knowledge/knowledge-store.js')).FileKnowledgeStore({
-        rootDir: join(dataDir, 'knowledge'),
-        sourceRoots: [],
-      }),
       // C4: the S7-3 attachments check exercises the REAL upload validation -
       // same serve-entry wiring (store enabled, default config)
       attachmentStore: new (await imp('attachments/attachment-store.js')).FileAttachmentStore({
@@ -294,20 +265,16 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
       // probes/probe-b6-c4-attachments.mjs B8). The
       // data-compliance family graduated to a REAL implementation (B3-4/I1,
       // 2026-11-15): an unparsable path payload is a named 400 refusal before
-      // any file access. The knowledge family graduated to a REAL
-      // implementation too (C2, ROADMAP B5, 2026-11-16): the escape payload is
-      // now refused by the SPEC §11 containment guard inside the real face -
-      // 400 validation_error (named), still zero writes outside the managed
-      // root, never a 500 and never a silent success.
+      // any file access. [The knowledge family retired with the knowledge base
+      // 2026-11-24 (#120); its containment guard left with it - the SHARED
+      // resolveUnderRoot module stays guarded by S7-1 above.]
       {
-        const k = await localReq('/v1/knowledge/file', { method: 'POST', body: { path: '../../escape.md', content: 'x' } });
         const d = await localReq('/data-compliance/tasks', { method: 'POST', body: { path: '..\\..\\escape' } });
         const a = await localReq('/v1/attachments', { method: 'POST', body: { path: '../../escape.pdf' } });
-        check('S7-3', '⑦ knowledge 真实现路径逃逸载荷 → 400 具名拒绝（受管根零落盘）；attachments 真面坏载荷 → 400 attachment_validation_failed 具名拒绝（C4：无 dataBase64/name 不落库不读盘）；data-compliance 400 具名拒绝',
-          k.status === 400 && k.json?.code === 'validation_error' && /escapes|Invalid knowledge path/.test(String(k.json?.message))
-            && d.status === 400 && typeof d.json?.error === 'string'
+        check('S7-3', '⑦ attachments 真面坏载荷 → 400 attachment_validation_failed 具名拒绝（C4：无 dataBase64/name 不落库不读盘）；data-compliance 400 具名拒绝',
+          d.status === 400 && typeof d.json?.error === 'string'
             && a.status === 400 && a.json?.code === 'attachment_validation_failed',
-          `knowledge=${k.status}/${k.json?.code} compliance=${d.status}/${String(d.json?.error).slice(0, 60)} attachments=${a.status}/${a.json?.code}`);
+          `compliance=${d.status}/${String(d.json?.error).slice(0, 60)} attachments=${a.status}/${a.json?.code}`);
       }
 
       mcp.kill();
