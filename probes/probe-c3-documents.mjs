@@ -35,7 +35,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
+const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -56,8 +56,6 @@ const BASELINE_LINES = [
   'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
   'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/learning-iteration/status', 'GET /v1/learning-iteration/list', 'POST /v1/learning-iteration/queue',
-  'POST /v1/learning-iteration/cancel', 'GET /v1/learning-iteration/:id', 'POST /v1/learning-iteration/:id/rollback',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
   'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'GET /v1/runtime/auth/status',
@@ -68,7 +66,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
+if (BASELINE_LINES.length !== 92) { console.error('FATAL: baseline must be 92'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -138,8 +136,8 @@ const EXPECTED_TAIL = [
 ].map((s) => `${s.startsWith('GET') || s.startsWith('POST') || s.startsWith('PATCH') || s.startsWith('DELETE') ? '' : ''}${s}`);
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 121（core 98 + C2 2 + documents 20 + 批5-02 delivery-check 1）', lines.length === 121, `len=${lines.length}`);
-  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  check('mount/count', '路由表 == 115（core 92 + C2 2 + documents 20 + 批5-02 delivery-check 1）', lines.length === 115, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
   const expectedFull = [
     `POST ${P}/documents`, `GET ${P}/documents`, `GET ${P}/documents/search`, `GET ${P}/documents/trash`, `GET ${P}/documents/:id`,
     `PATCH ${P}/documents/:id`, `POST ${P}/documents/:id/content`, `DELETE ${P}/documents/:id`, `POST ${P}/documents/:id/restore`,
@@ -148,9 +146,9 @@ const EXPECTED_TAIL = [
     `POST ${P}/documents/:id/ai-turns/:turnId/apply`, `DELETE ${P}/documents/:id/ai-turns/:turnId`,
     `POST ${P}/evidence-catalogs`, `GET ${P}/evidence-catalogs`, `GET ${P}/evidence-catalogs/:id`,
   ];
-  check('mount/tail-pos', 'documents 20 条逐位追加在 [101..120]', expectedFull.every((want, i) => lines[100 + i] === want), JSON.stringify(lines.slice(101, 121)));
+  check('mount/tail-pos', 'documents 20 条逐位追加在 [95..114]', expectedFull.every((want, i) => lines[94 + i] === want), JSON.stringify(lines.slice(95, 115)));
   check('mount/prefix', 'documents 路由均带 /v1/juscite.documents.shelf/ 前缀（module_route_prefix 校验面）',
-    lines.slice(101, 121).every((l) => l.includes(P)), '');
+    lines.slice(95, 115).every((l) => l.includes(P)), '');
   check('mount/capability', 'capability 簿记 1 条（juscite.documents.shelf.library，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(DOCUMENTS_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.documents.shelf.library', title: 'Document library (documents, versions, ai-turns, evidence catalogs)', executor: 'runtime', scope: 'turn', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(DOCUMENTS_MODULE_NAME)));
@@ -308,7 +306,7 @@ console.log('== 9) dispose ==');
   mounted.host.disposeModule(DOCUMENTS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(documents) 后路由表还原 101（只移除自己不重排）',
-    lines.length === 100 && lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    lines.length === 94 && lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length}`);
 }
 

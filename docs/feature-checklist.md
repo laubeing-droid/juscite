@@ -69,7 +69,7 @@
 | # | 功能项 | 子项 | 影响 |
 |---|---|---|---|
 | F1 | Schedule 任务 | claw:task:run/task:create-from-text、schedule:status；Schedule MCP stdio server（claw-schedule-mcp-node-entry） | 🗑 退役（批6-04 #18，业主标「8。」按总包建议记账，可推翻重圈）：claw:task:*/schedule:* 全 S 桩（ipc 零 handler 实证），vendored claw-schedule-mcp 不接管；走生态 cron 插件或 DSH 本体 jobs。M09 日程模块不受影响（留） |
-| F2 | 学习迭代 | learning-iteration:status/list/get/queue/cancel/rollback。**B5-3 施工完成（2026-11-16，`e5e1b61`）**：learning-iteration.ts（2322 行，原版壳 LearningIterationRuntime 只读取证后改写为 runtime 进程内服务）六命令全通、走真 C2 通道（MemoryRecord origin='learning-iteration'+sourceIterationId）；probe-b5-f2-learn 25 checks 记账轮复核绿（无启动 ERROR） | ✔ |
+| F2 | 学习迭代 | learning-iteration:status/list/get/queue/cancel/rollback。**B5-3 施工完成（2026-11-16，`e5e1b61`）**：learning-iteration.ts（2322 行，原版壳 LearningIterationRuntime 只读取证后改写为 runtime 进程内服务）六命令全通、走真 C2 通道（MemoryRecord origin='learning-iteration'+sourceIterationId）；probe-b5-f2-learn 25 checks 记账轮复核绿（无启动错误；该探针已随 2026-11-24 退役删除） | 🗑 退役（学习迭代清退，2026-11-24，业主「直接砍了」）：runtime LearningIterationRuntime（learning-iteration.ts）＋六条 /v1/learning-iteration/* 路由＋六个 learning_iteration_* 工具＋壳页面/侧栏入口/设置卡片/六条 IPC 通道/设置项整体移除；承接面=记忆库（TencentDB-Agent-Memory）；memory/contracts.ts 来源标签 'learning-iteration' 保留（存量记忆记录兼容） |
 
 ## G. 文档/办公（[壳]+[资源]）
 
@@ -138,7 +138,7 @@
 
 ## 统计
 
-- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 37 / ◆ 5 / ◉ 4 / 🗑 12**——2026-11-21 批6-04（#18）砍池 12 行圈注退役（E1-E7/F1/G4/H3/J1/J3，业主圈定正本=#7 评论 7046232837+7046307247；本表范围节未列的 H4/J2 两砍池行不在批6-04，留待后续票），probe-b9-consistency 机检计数（◆=A10/A11/A12/I1/K2，◉=A1/A2/A5/B2；F1 转 🗑）；前值 ✔48/◆6/◉4=2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3）
+- 合计 **62 行**（A-L 功能 58 行 + M 全局红线 4 行）：现行 **✔ 36 / ◆ 5 / ◉ 4 / 🗑 13**——2026-11-24 学习迭代清退（业主「直接砍了」）F2 转 🗑（前值 ✔37/◆5/◉4/🗑12）；2026-11-21 批6-04（#18）砍池 12 行圈注退役（E1-E7/F1/G4/H3/J1/J3，业主圈定正本=#7 评论 7046232837+7046307247；本表范围节未列的 H4/J2 两砍池行不在批6-04，留待后续票），probe-b9-consistency 机检计数（◆=A10/A11/A12/I1/K2，◉=A1/A2/A5/B2；F1 转 🗑）；前值 ✔48/◆6/◉4=2026-11-20 批1-05 重算（L5 补位探针落位翻 ✔，票#13 件3）
 - 口径史：v1 基线（换核前）为 54 行 = ✔17/◆14/◉23；各行翻转以行内注记 + improvement-log 批次条目为凭，统计行以机检计数为准、不再手写
 - 报告支撑：docs/archaeology/01（IPC 与端点全表）、03（opencode 对接与升级核对表）；探针映射权威正本 = docs/defect-probe-map.md
 - **B9 批次记账（2026-11-16，记账员）**：两提交 `95f0574`（verify.ps1 交付自检 99/99 全绿修复：哈希基线重建+产物锚点重锚）与 `2cde967`（账实四方互查机检探针，94→113 checks）已入 improvement-log 批次条目。记账轮独立复跑：`probes/probe-b9-verify.mjs` → [PASS] ALL CHECKS PASSED（verify.ps1 -TestRun 全绿）、`probes/probe-b9-consistency.mjs` → 113 checks 全绿、tsc TSC_OK。本行不改动上方统计三元组与任何表格行（I4 机检口径保持）。交付口径现行正本 = VERIFICATION §7（r2 现态）

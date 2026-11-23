@@ -35,12 +35,6 @@
  *          named-caliber-1.md §C1 模型工具行; executors go through the runtime
  *          /v1/memory/* HTTP face; policies auto/auto/on-request/on-request
  *          like the original memory-tool-provider.js defineTool tables)
- *   learning_iteration_status / _list / _get / _queue / _cancel / _rollback
- *                                          (F2 学习迭代六命令; ROADMAP B5,
- *          feature-checklist §F2; the six commands the original exposed as
- *          shell IPC - executors go through the runtime
- *          /v1/learning-iteration/* HTTP face; read trio policy auto,
- *          mutating trio on-request)
  *   attachment_get / attachment_read_content / attachment_diagnostics
  *                                          (C4 附件三工具; ROADMAP B6, audit
  *          named-caliber-2.md §3; executors go through the runtime
@@ -1158,31 +1152,6 @@ async function memoryDelete(args: Record<string, unknown>): Promise<Record<strin
 }
 
 // ---------------------------------------------------------------------------
-// F2 learning-iteration six (ROADMAP B5; feature-checklist §F2). Executors go
-// through the runtime /v1/learning-iteration/* HTTP face - the single writer
-// (server-side LearningIterationRuntime service) lives there. These are
-// runtime-global management commands: no workspace scoping, no thread
-// context beyond the approval-gate attribution the executor gate already did.
-// ---------------------------------------------------------------------------
-
-/** Command face fetch: {ok:false,message} envelopes stay 200 (the shell IPC
- * contract the six commands answer with); transport failures throw ToolError
- * with the named status. */
-async function learningFace(path: string, init: { method?: string; body?: unknown } = {}): Promise<Record<string, unknown>> {
-  const res = await runtimeFetch(path, { timeoutMs: 20_000, ...init });
-  if (res.status === 200) {
-    return (res.body ?? {}) as Record<string, unknown>;
-  }
-  throw new ToolError(`learning iteration command failed (${res.status}: ${(res.body as { message?: string } | null)?.message ?? 'no message'})`);
-}
-
-function learningIdArg(args: Record<string, unknown>): string {
-  const id = typeof args.id === 'string' ? args.id.trim() : '';
-  if (!id) throw new ToolError('id is required');
-  return id;
-}
-
-// ---------------------------------------------------------------------------
 // C4 attachment trio (ROADMAP B6; audit named-caliber-2.md §3). Executors go
 // through the runtime /v1/attachments/* HTTP face - the single store writer
 // lives there (same discipline as the knowledge/memory tools). All three are
@@ -2197,68 +2166,6 @@ const TOOLS: ToolDef[] = [
     },
     policy: 'on-request',
     run: (args) => memoryDelete(args),
-  },
-  // ---------------------------------------------------------------------------
-  // F2 学习迭代六命令 (ROADMAP B5; feature-checklist §F2). The original exposed
-  // these as shell IPC only (learning-iteration:status/list/get/queue/cancel/
-  // rollback) - the runtime hosts the same commands now (server/learning
-  // iteration service over the real C2 knowledge base + memory store), and
-  // this tool face proxies them through the /v1/learning-iteration/* HTTP
-  // routes (same single-writer discipline as the knowledge/memory tools).
-  // Read trio (status/list/get) is policy auto; the mutating trio (queue/
-  // cancel/rollback) is on-request and parks under every asking policy.
-  // ---------------------------------------------------------------------------
-  {
-    name: 'learning_iteration_status',
-    description: 'Report the learning-iteration pipeline state: idle/running/waiting/disabled, last run summary, eligibility, and pending source count.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    policy: 'auto',
-    run: () => learningFace('/v1/learning-iteration/status'),
-  },
-  {
-    name: 'learning_iteration_list',
-    description: 'List learning-iteration run records (most recent first): id, title, status, counts, canRollback.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    policy: 'auto',
-    run: () => learningFace('/v1/learning-iteration/list'),
-  },
-  {
-    name: 'learning_iteration_get',
-    description: 'Read one learning-iteration run record: summary counts, full REPORT.md, and the user-facing report.',
-    inputSchema: {
-      type: 'object',
-      properties: { id: string('Required. The run record id (learning_iteration_list returns them).') },
-      required: ['id'],
-      additionalProperties: false,
-    },
-    policy: 'auto',
-    run: (args) => learningFace(`/v1/learning-iteration/${encodeURIComponent(learningIdArg(args))}`),
-  },
-  {
-    name: 'learning_iteration_queue',
-    description: 'Queue a learning iteration run for the next idle slot (or start it immediately when idle). It analyzes recent interactions and publishes validated memories, skills, and knowledge notes with rollback protection.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    policy: 'on-request',
-    run: () => learningFace('/v1/learning-iteration/queue', { method: 'POST', body: {} }),
-  },
-  {
-    name: 'learning_iteration_cancel',
-    description: 'Cancel a waiting or running learning iteration. The current stage finishes; nothing publishes afterwards.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    policy: 'on-request',
-    run: () => learningFace('/v1/learning-iteration/cancel', { method: 'POST', body: {} }),
-  },
-  {
-    name: 'learning_iteration_rollback',
-    description: 'Roll back one completed learning iteration: removes memories it created, restores knowledge notes and skills it changed, and marks the record rolled_back. Refuses when anything changed since the run.',
-    inputSchema: {
-      type: 'object',
-      properties: { id: string('Required. The run record id to roll back.') },
-      required: ['id'],
-      additionalProperties: false,
-    },
-    policy: 'on-request',
-    run: (args) => learningFace(`/v1/learning-iteration/${encodeURIComponent(learningIdArg(args))}/rollback`, { method: 'POST', body: {} }),
   },
   // ---- C4 attachment trio (ROADMAP B6; audit named-caliber-2.md §3): the
   // read face for user-uploaded attachments. policy auto on all three

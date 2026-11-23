@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
-  BrainCircuit,
   Clock3,
   Database,
   FileText,
@@ -44,7 +43,6 @@ import { LegalResearchSidebar } from '../legal-research/LegalResearchSidebar'
 import type { ResearchRecord } from '../legal-research/useLegalResearch'
 import { KnowledgeBaseChatSidebar } from '../knowledge-base/KnowledgeBaseChatSidebar'
 import { DocumentWritingSidebarContent } from '../document-writing/DocumentWritingSidebarContent'
-import { LearningIterationSidebar } from '../learning-iteration/LearningIterationSidebar'
 import {
   getWorkspaceModeView,
   isAgentWorkspaceView,
@@ -77,7 +75,6 @@ type Props = {
   onRestoreThread: (id: string) => Promise<void>
   onNewChat: () => void
   onNewChatInWorkspace: (workspaceRoot: string) => void
-  onLearningIterationOpen: () => void
   onOpenSettings: (section?: SettingsRouteSection) => void
   onOpenPlugins: () => void
   onToggleConnectPhone: () => void
@@ -125,7 +122,6 @@ export function Sidebar({
   onRestoreThread,
   onNewChat,
   onNewChatInWorkspace,
-  onLearningIterationOpen,
   onOpenSettings,
   onOpenPlugins,
   onToggleConnectPhone,
@@ -223,13 +219,6 @@ export function Sidebar({
               disabledHint={t('runtimeActionNeedsConnection')}
               variant="accent"
             />
-            <SidebarCommandRow
-              icon={<BrainCircuit className="h-4 w-4" strokeWidth={1.8} />}
-              label={t('learningIteration')}
-              onClick={onLearningIterationOpen}
-              active={activeView === 'learningIteration'}
-              variant="accent"
-            />
             {showAgentStartingHint ? (
               <div className="mx-2 mb-1 mt-1 flex items-start gap-2 rounded-[8px] border border-ds-border-muted bg-ds-subtle px-2.5 py-2 text-[12px] leading-5 text-ds-muted">
                 <LoaderCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-accent" strokeWidth={2} />
@@ -307,8 +296,6 @@ export function Sidebar({
           onDisconnect={(channelId) => deleteClawChannel(channelId)}
           onOpenSettings={() => onOpenSettings('claw')}
         />
-      ) : activeView === 'learningIteration' ? (
-        <LearningIterationSidebar />
       ) : activeView === 'claw' ? (
         <ClawSidebarContent
           channels={clawChannels}

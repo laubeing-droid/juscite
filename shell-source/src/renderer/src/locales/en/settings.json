@@ -668,12 +668,5 @@
   "diagClose": "Close",
   "loading": "Loading…",
   "loadFailed": "Could not load settings: {{message}}",
-  "preloadBridgeError": "The app bridge is not available. Restart the application or check the preload path.",
-  "learningIterationSettingsTitle": "Learning iteration",
-  "learningIterationEnabled": "Automatic learning iteration",
-  "learningIterationEnabledDesc": "When the app is running and idle, learn at most once per local day. No report is created when nothing changed.",
-  "learningIterationIdleWindow": "Idle waiting period",
-  "learningIterationIdleWindowDesc": "Background learning starts only after this continuous idle period.",
-  "learningIterationTray": "Keep learning in the tray",
-  "learningIterationTrayDesc": "Closing the window keeps the process available for learning. Login startup is never enabled automatically."
+  "preloadBridgeError": "The app bridge is not available. Restart the application or check the preload path."
 }

@@ -3,7 +3,6 @@ import {
   BUILTIN_MODEL_PROVIDER_PRESETS,
   computeJusciteRuntimeCredentialPatch,
   defaultClawSettings,
-  defaultLearningIterationSettings,
   defaultJusciteRuntimeSettings,
   defaultModelProviderSettings,
   defaultScheduleSettings,
@@ -48,7 +47,6 @@ function settings(): AppSettingsV1 {
     write: defaultWriteSettings(),
     claw: defaultClawSettings(),
     schedule: defaultScheduleSettings(),
-    learningIteration: defaultLearningIterationSettings(),
     guiUpdate: { channel: 'stable' }
   }
 }

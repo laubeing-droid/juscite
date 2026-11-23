@@ -4,7 +4,6 @@ import {
   DEFAULT_MODEL_PROVIDER_ID,
   defaultClawSettings,
   defaultKeyboardShortcuts,
-  defaultLearningIterationSettings,
   defaultJusciteRuntimeSettings,
   defaultModelProviderSettings,
   defaultScheduleSettings,
@@ -43,7 +42,6 @@ function settings(providerId: string, model: string): AppSettingsV1 {
     write: defaultWriteSettings(),
     claw: defaultClawSettings(),
     schedule: defaultScheduleSettings(),
-    learningIteration: defaultLearningIterationSettings(),
     guiUpdate: { channel: 'stable' }
   }
 }

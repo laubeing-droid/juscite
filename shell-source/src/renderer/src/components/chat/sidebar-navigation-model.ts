@@ -7,13 +7,11 @@ export type SidebarView =
   | 'documentWriting'
   | 'legalResearch'
   | 'knowledgeBase'
-  | 'learningIteration'
 
 export type WorkspaceModeView = 'chat' | 'dataCompliance' | 'desensitize' | 'claw'
 
 const AGENT_WORKSPACE_VIEWS = new Set<SidebarView>([
   'chat',
-  'learningIteration',
   'documentWriting',
   'legalResearch',
   'knowledgeBase',

@@ -66,8 +66,9 @@ const REGISTRY_TABLE = [
   { id: 'host.file-dialog', primitive: 'dialog.showOpenDialog/showSaveDialog', scope: 'ui', policy: 'auto' },
 ];
 
-// 与 probe-host-route-table 同一基线常量（前 99 core 的 sha；漂移时两门同红）
-const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
+// 与 probe-host-route-table 同一基线常量（前 92 core 的 sha；漂移时两门同红。
+// 2026-11-24 学习迭代清退 6 条 core 行后重锚，原 98 条基线 72c5aea0… 见 git 历史）
+const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
 const BASELINE_LINES = [
   'GET /v1/runtime/info',
   'GET /v1/threads',
@@ -134,12 +135,6 @@ const BASELINE_LINES = [
   'POST /v1/skills/refresh',
   'POST /v1/skills/install',
   'GET /v1/skills/:id',
-  'GET /v1/learning-iteration/status',
-  'GET /v1/learning-iteration/list',
-  'POST /v1/learning-iteration/queue',
-  'POST /v1/learning-iteration/cancel',
-  'GET /v1/learning-iteration/:id',
-  'POST /v1/learning-iteration/:id/rollback',
   'GET /v1/runtime/tools',
   'GET /v1/runtime/models',
   'GET /v1/runtime/mcp/catalog',
@@ -212,7 +207,7 @@ const { askHostCapability, HostCallGate } = await imp('server/host-call-gate.js'
 const THREAD_ID = 'thr_c2probe';
 const fakeThread = { id: THREAD_ID, title: 'c2 probe thread' };
 
-/** 装配一台「core 99 + C2 模块」的宿主；返回 {router, gate, emitted, mounted}。 */
+/** 装配一台「core 92 + C2 模块」的宿主；返回 {router, gate, emitted, mounted}。 */
 async function assembleHost({ moduleConfigs } = {}) {
   const router = new Router();
   for (const line of BASELINE_LINES) {
@@ -264,14 +259,14 @@ const { router, emitted, mounted } = await assembleHost();
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   const mountFailed = mounted.report?.failed?.length ?? 0; // 手动装配分支才有 report；helper 分支失败即抛
-  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 100', mountFailed === 0 && lines.length === 100, `len=${lines.length} failed=${mountFailed}`);
-  check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[99]=声明面、[100]=裁决面',
-    lines[98] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[99] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `at98=${JSON.stringify(lines[98])} at99=${JSON.stringify(lines[99])}`);
-  check('mount/first99-sha', '追加后前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 94（core 92 + C2 2；学习迭代清退后，2026-11-24）', mountFailed === 0 && lines.length === 94, `len=${lines.length} failed=${mountFailed}`);
+  check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[93]=声明面、[94]=裁决面',
+    lines[92] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[93] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `at93=${JSON.stringify(lines[92])} at94=${JSON.stringify(lines[93])}`);
+  check('mount/first99-sha', '追加后前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
   check('mount/prefix', '两条路由 path 均带 /v1/juscite.host.capabilities/ 命名空间前缀（宿主 module_route_prefix 校验面）',
-    lines[98].startsWith('POST /v1/juscite.host.capabilities/') && lines[99].startsWith('POST /v1/juscite.host.capabilities/'),
-    `at98=${lines[98]} at99=${lines[99]}`);
+    lines[92].startsWith('POST /v1/juscite.host.capabilities/') && lines[93].startsWith('POST /v1/juscite.host.capabilities/'),
+    `at93=${lines[92]} at94=${lines[93]}`);
 }
 
 // ---------------------------------------------------------------------------

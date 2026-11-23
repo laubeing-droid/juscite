@@ -89,24 +89,6 @@ export type KnowledgeToolName = (typeof KNOWLEDGE_TOOL_NAMES)[number];
 export const MEMORY_TOOL_NAMES = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'] as const;
 export type MemoryToolName = (typeof MEMORY_TOOL_NAMES)[number];
 
-/** F2 学习迭代六命令 (ROADMAP B5, feature-checklist §F2): the six commands the
- * original exposed as shell IPC (learning-iteration:status/list/get/queue/
- * cancel/rollback) surface here as model-callable management tools over the
- * runtime /v1/learning-iteration/* HTTP face. There is no original provider
- * table to mirror - the policy split (read trio auto, mutating trio
- * on-request) follows the same original defineTool discipline as the memory
- * quartet and lives in tool-allowlist.ts. All six resolve the owning turn
- * through the same exact-tool record ladder (approval-gate attribution). */
-export const LEARNING_TOOL_NAMES = [
-  'learning_iteration_status',
-  'learning_iteration_list',
-  'learning_iteration_get',
-  'learning_iteration_queue',
-  'learning_iteration_cancel',
-  'learning_iteration_rollback',
-] as const;
-export type LearningToolName = (typeof LEARNING_TOOL_NAMES)[number];
-
 /** C4 附件三工具 (ROADMAP B6, audit named-caliber-2.md §3 ② turn 集成 +
  * 工单 B6-C4): the attachment read face the model needs once attachments are
  * real - get (metadata), read_content (scope-checked content/text, the
@@ -194,7 +176,7 @@ export const MCP_PROXY_CONTEXT_TOOL_NAMES = ['mcp_call'] as const;
 /** Every local MCP tool that resolves a thread through the exact-tool record
  * ladder: GUI surface + the B3 skill quartet + the B3-3 document quartet +
  * the B3-4 compliance/context trio + the B5 executing meta tool + the C2
- * knowledge 14 + the C1 memory four + the F2 learning-iteration six + the C4
+ * knowledge 14 + the C1 memory four + the C4
  * attachment trio + the A8 delegation tool + the K3 codex-auth trio + the
  * 批3-01 first-party 24 (they need the owning turn for the approval gate and
  * the thread/workspace scope context). */
@@ -206,7 +188,6 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...MCP_PROXY_CONTEXT_TOOL_NAMES,
   ...KNOWLEDGE_TOOL_NAMES,
   ...MEMORY_TOOL_NAMES,
-  ...LEARNING_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
   ...CODEX_AUTH_TOOL_NAMES,

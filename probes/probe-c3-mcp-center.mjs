@@ -62,7 +62,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '72c5aea035661b0c51c9b0c90c73197318747851025f52aa360222be282f4182';
+const BASELINE_SHA256 = 'd7e9149febec4ca1a45e8ac612efb9d3ebbf532aa93f4277c9337abef141652a';
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -83,8 +83,6 @@ const BASELINE_LINES = [
   'GET /v1/knowledge/:action', 'POST /v1/knowledge/:action', 'DELETE /v1/knowledge/:action',
   'GET /v1/knowledge/:action/:sub', 'POST /v1/knowledge/:action/:sub', 'DELETE /v1/knowledge/:action/:sub',
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/learning-iteration/status', 'GET /v1/learning-iteration/list', 'POST /v1/learning-iteration/queue',
-  'POST /v1/learning-iteration/cancel', 'GET /v1/learning-iteration/:id', 'POST /v1/learning-iteration/:id/rollback',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
   'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'GET /v1/runtime/auth/status',
@@ -95,7 +93,7 @@ const BASELINE_LINES = [
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 98) { console.error('FATAL: baseline must be 98'); process.exit(1); }
+if (BASELINE_LINES.length !== 92) { console.error('FATAL: baseline must be 92'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -199,13 +197,13 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 117（core 98 + C2 2 + audit 4【含批5-02 export】+ mcp.center 13）', lines.length === 117, `len=${lines.length}`);
-  check('mount/first99-sha', '前 98 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 98)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 98))}`);
+  check('mount/count', '路由表 == 111（core 92 + C2 2 + audit 4【含批5-02 export】+ mcp.center 13）', lines.length === 111, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 92)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 92))}`);
   // 批6-04（issue #18）：core 99→98 重锚；116→117 修正=批5-02 audit export 1 条
   // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
-  check('mount/audit-pos', 'audit 4 条逐位在 [100..103]（含批5-02 export）', lines[100] === 'POST /v1/juscite.audit.ledger/entries' && lines[101] === 'GET /v1/juscite.audit.ledger/entries' && lines[102] === 'GET /v1/juscite.audit.ledger/verify' && lines[103] === 'GET /v1/juscite.audit.ledger/export', JSON.stringify(lines.slice(101, 104)));
+  check('mount/audit-pos', 'audit 4 条逐位在 [94..97]（含批5-02 export）', lines[94] === 'POST /v1/juscite.audit.ledger/entries' && lines[95] === 'GET /v1/juscite.audit.ledger/entries' && lines[96] === 'GET /v1/juscite.audit.ledger/verify' && lines[97] === 'GET /v1/juscite.audit.ledger/export', JSON.stringify(lines.slice(95, 98)));
   check('mount/center-pos', 'M14 13 条逐位追加在 mcp.center 模块段尾 [104..116]（I-1；import-legacy 字面量先于 :id）',
-    MCP_CENTER_ROUTES.every((want, i) => lines[104 + i] === want), JSON.stringify(lines.slice(104, 117)));
+    MCP_CENTER_ROUTES.every((want, i) => lines[98 + i] === want), JSON.stringify(lines.slice(98, 111)));
   const caps = mcpCenter.host.capabilitiesOf?.(MCP_CENTER_MODULE_NAME) ?? [];
   check('caps/registered', '模块能力簿记 = 1（host.keychain 依赖具名在 title）',
     caps.length === 1 && /host\.keychain/.test(String(caps[0]?.title)) && /registry-only/.test(String(caps[0]?.title)), JSON.stringify(caps).slice(0, 260));

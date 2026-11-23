@@ -265,91 +265,6 @@ export type JusciteConfigSaveResult = { ok: true; path: string }
 export type OptionalMcpInstallResult =
   | { ok: true; packageId: 'flint-chart'; version: string }
   | { ok: false; message: string }
-export type LearningIterationStatus =
-  | 'disabled'
-  | 'idle'
-  | 'waiting'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'rolled_back'
-
-export type LearningIterationCounts = {
-  sources: number
-  threads: number
-  knowledgeFiles: number
-  uploadedFiles: number
-  generatedFiles: number
-  memoriesCreated: number
-  memoriesUpdated: number
-  memoriesDisabled: number
-  skillsCreated: number
-  skillsUpdated: number
-  knowledgeNotesCreated: number
-  knowledgeNotesUpdated: number
-  rejected: number
-}
-
-export type LearningIterationRecordSummary = {
-  id: string
-  title: string
-  displayName: string
-  status: LearningIterationStatus
-  startedAt: string
-  finishedAt: string
-  reportPath: string
-  canRollback: boolean
-  rolledBackAt?: string
-  error?: string
-  counts: LearningIterationCounts
-}
-
-export type LearningIterationReportItem = {
-  title: string
-  detail: string
-}
-
-export type LearningIterationUserReport = {
-  overview: string
-  learned: LearningIterationReportItem[]
-  improvements: LearningIterationReportItem[]
-  nextTime: string[]
-}
-
-export type LearningIterationRecordDetail = {
-  summary: LearningIterationRecordSummary
-  reportMarkdown: string
-  userReport: LearningIterationUserReport
-}
-
-export type LearningIterationRuntimeStatus = {
-  status: LearningIterationStatus
-  enabled: boolean
-  eligibleToday: boolean
-  queued: boolean
-  running: boolean
-  message: string
-  lastSuccessfulAt: string
-  lastCheckedAt: string
-  nextEligibleAt: string
-  baselineComplete: boolean
-  baselineProgress: number
-  pendingSourceCount: number
-  activeRunId?: string
-  latest?: LearningIterationRecordSummary
-}
-
-export type LearningIterationActionResult =
-  | { ok: true; message: string; record?: LearningIterationRecordSummary }
-  | { ok: false; message: string }
-
-export type LearningIterationListResult =
-  | { ok: true; records: LearningIterationRecordSummary[] }
-  | { ok: false; message: string }
-
-export type LearningIterationDetailResult =
-  | { ok: true; detail: LearningIterationRecordDetail }
-  | { ok: false; message: string }
 export type TurnCompleteNotificationPayload = {
   threadId?: string
   title: string
@@ -458,12 +373,6 @@ export type DsGuiApi = {
   runClawTask: (taskId: string) => Promise<ClawRunResult>
   getScheduleStatus: () => Promise<ScheduleRuntimeStatus>
   runScheduleTask: (taskId: string) => Promise<ScheduleRunResult>
-  getLearningIterationStatus: () => Promise<LearningIterationRuntimeStatus>
-  listLearningIterations: () => Promise<LearningIterationListResult>
-  getLearningIteration: (id: string) => Promise<LearningIterationDetailResult>
-  queueLearningIteration: () => Promise<LearningIterationActionResult>
-  cancelLearningIteration: () => Promise<LearningIterationActionResult>
-  rollbackLearningIteration: (id: string) => Promise<LearningIterationActionResult>
   startClawImInstallQr: (
     provider: 'feishu' | 'weixin',
     options?: { isLark?: boolean }

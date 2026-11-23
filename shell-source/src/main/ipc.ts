@@ -391,14 +391,6 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return shaped;
   });
 
-  // F2 learning iteration, six commands -> /v1/learning-iteration/* (http-server.ts:1079-1102)
-  put('learning-iteration:status', proxy('GET', '/v1/learning-iteration/status'));
-  put('learning-iteration:list', proxy('GET', '/v1/learning-iteration/list'));
-  put('learning-iteration:get', proxy('GET', (p) => `/v1/learning-iteration/${encodeURIComponent(requireString(p, 'id'))}`));
-  put('learning-iteration:queue', proxy('POST', '/v1/learning-iteration/queue'));
-  put('learning-iteration:cancel', proxy('POST', '/v1/learning-iteration/cancel'));
-  put('learning-iteration:rollback', proxy('POST', (p) => `/v1/learning-iteration/${encodeURIComponent(requireString(p, 'id'))}/rollback`));
-
   // I1 data compliance -> /data-compliance/* (http-server.ts:1415-1499)
   put('data-compliance:status', proxy('GET', '/data-compliance/environment'));
   put('data-compliance:request', async (payload) => {

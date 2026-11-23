@@ -8,7 +8,6 @@ import {
 describe('sidebar navigation model', () => {
   it.each<SidebarView>([
     'chat',
-    'learningIteration',
     'documentWriting',
     'legalResearch',
     'knowledgeBase',

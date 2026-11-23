@@ -31,7 +31,7 @@
  * advertised fall back to toolCount (the original's own default).
  */
 import { describeKernelTool, externalToolNames, OFFICECLI_TOOL_IDS, type ToolPolicyFace } from './tool-allowlist.js';
-import { CODEX_AUTH_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, LEARNING_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
+import { CODEX_AUTH_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 import type { McpProviderSnapshot } from '../mcp/provider.js';
 
@@ -67,7 +67,7 @@ export interface McpToolsDiagnostics {
   enumerated: boolean;
   mcp: McpCapabilityFace;
   servers: { id: string; configured: boolean; connected: boolean; toolCount: number }[];
-  allowList: { kind: 'named-exact'; legal: string[]; gui: string[]; proxy: string[]; external: string[]; knowledge: string[]; memory: string[]; learning: string[]; codexAuth?: string[]; firstParty?: string[]; officecli?: string[] };
+  allowList: { kind: 'named-exact'; legal: string[]; gui: string[]; proxy: string[]; external: string[]; knowledge: string[]; memory: string[]; codexAuth?: string[]; firstParty?: string[]; officecli?: string[] };
   tools: KernelToolDiagnostics[];
 }
 
@@ -253,7 +253,6 @@ export class McpFaceMonitor {
         external: externalToolNames(),
         knowledge: [...KNOWLEDGE_TOOL_NAMES],
         memory: [...MEMORY_TOOL_NAMES],
-        learning: [...LEARNING_TOOL_NAMES],
         codexAuth: [...CODEX_AUTH_TOOL_NAMES],
         firstParty: [...FIRST_PARTY_TOOL_NAMES],
         officecli: [...OFFICECLI_TOOL_IDS],
