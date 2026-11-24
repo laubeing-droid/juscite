@@ -156,7 +156,7 @@ function assertRealCalendarDate(y: number, m: number, d: number, what: string): 
   }
 }
 
-function serviceHalfMonths(hire: unknown, end: unknown): { full: number; rem: number; desc: string } {
+function serviceHalfMonths(hire: unknown, end: unknown): { full: number; rem: number; extraDays: number; desc: string } {
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/;
   const hm = dm.exec(String(hire ?? ''));
   const em = dm.exec(String(end ?? ''));
@@ -173,11 +173,19 @@ function serviceHalfMonths(hire: unknown, end: unknown): { full: number; rem: nu
   months = Math.max(months, 0);
   const full = Math.floor(months / 12);
   const rem = months % 12;
+  // #65：整月数不带余下天数，满整年后剩的 1 天会被误当「年整」吃掉——把整月
+  // 锚点（入职日+整月数，锚日对不上月末则夹取）到解除日之间的余下天数算出来；
+  // 余段 >0 天属「不满六个月」段，计半个月份额（47 条「不满六个月的……支付半个月」）。
+  const lastDayOfAnchorMonth = new Date(Date.UTC(e.y, e.m - 1, 0)).getUTCDate(); // 解除前一月的天数
+  const extraDays = e.d >= h.d
+    ? e.d - h.d // 锚点=解除当月的入职对应日（e.d≥h.d 时该日必存在）
+    : lastDayOfAnchorMonth - Math.min(h.d, lastDayOfAnchorMonth) + e.d; // 锚点=前一月夹取日→解除日
   let desc: string;
-  if (rem === 0) desc = `${full} 年整`;
+  if (rem === 0 && extraDays === 0) desc = `${full} 年整`;
+  else if (rem === 0) desc = `${full} 年整余 ${extraDays} 天，余段不满六个月加计半个月（47 条）`;
   else if (rem >= 6) desc = `${full} 年 ${rem} 个月，满六个月按一年计（47 条）`;
   else desc = `${full} 年 ${rem} 个月，不满六个月加计半个月（47 条）`;
-  return { full, rem, desc };
+  return { full, rem, extraDays, desc };
 }
 
 // ════════════ ⑧ 金额大写（F108 机制等量自写）════════════
@@ -333,7 +341,7 @@ const CALCS: Record<string, (p: Record<string, unknown>) => CalcResult> = {
 
   'labor.severance'(p) {
     const wage = checkAmountRange(requireNonNegCents(p.monthly_wage_yuan, '月工资'));
-    const { full, rem, desc } = serviceHalfMonths(p.hire_date, p.end_date);
+    const { full, rem, extraDays, desc } = serviceHalfMonths(p.hire_date, p.end_date);
     let base = wage;
     const notes: string[] = [`工作年限折算：${desc}`];
     let capped = false;
@@ -349,8 +357,9 @@ const CALCS: Record<string, (p: Record<string, unknown>) => CalcResult> = {
       notes.push('未提供社平月工资（avg_wage_yuan）：未做三倍封顶判断，月工资较高时结果可能偏高');
     }
     // N = 每满一年 1 个月 × full 年 +（满六个月不满一年 → +1 个月；不满六个月 → +半个月）（47 条）
+    // #65：整年/整月余下的天数段=「不满六个月」段，计半个月份额（不再当整段吃掉）
     let yearsCount = full + (rem >= 6 ? 1 : 0);
-    let extraHalf = rem >= 6 || rem === 0 ? 0 : (rem > 0 ? 1 : 0); // 半个月份额（0/1）
+    let extraHalf = (rem >= 1 && rem < 6) || (rem === 0 && extraDays > 0) ? 1 : 0; // 半个月份额（0/1）
     if (capped && yearsCount > 12) {
       yearsCount = 12;
       extraHalf = 0;
