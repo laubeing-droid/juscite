@@ -212,10 +212,13 @@ export class DshPluginContext {
     return threadId;
   }
 
-  /** Cordis inject 语义子集：服务已就绪（静态装配）→ 立即回调（P1 §3.2 同款）。 */
-  inject(keys: readonly string[], cb: (ctx: DshPluginContext) => void): void {
+  /** Cordis inject 语义子集：服务已就绪（静态装配）→ 立即回调（P1 §3.2 同款）。
+   * PIT #78（RV-31）：回调收到与 apply 同一插件 face（受 inject 白名单约束的
+   * 服务键全在 face holder 上）——传内部实例 this 的话 services 键（tools 等）
+   * 全 undefined，嵌套 inject 写法在回调里 TypeError。 */
+  inject(keys: readonly string[], cb: (ctx: DshServiceAccess) => void): void {
     for (const key of keys) this.requireServiceKey(key, 'ctx.inject');
-    cb(this);
+    cb(this.face);
   }
 
   /**
@@ -267,7 +270,7 @@ export class DshPluginContext {
     holder.name = this.pluginId;
     holder.on = (event: string, handler: (arg0: unknown, arg1?: unknown) => unknown) => this.on(event, handler);
     holder.effect = (setup: () => unknown) => this.effect(setup);
-    holder.inject = (keys: readonly string[], cb: (ctx: unknown) => void) => this.inject(keys, cb as (ctx: DshPluginContext) => void);
+    holder.inject = (keys: readonly string[], cb: (ctx: unknown) => void) => this.inject(keys, cb as (ctx: DshServiceAccess) => void);
     holder.commands = this.commands;
     const known = new Set<string>(DSH_INJECTABLE_KEYS);
     return new Proxy(holder, {
