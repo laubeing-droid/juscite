@@ -604,6 +604,18 @@ function main(): void {
     ...(hostKeychain ? { hostKeychain } : {}),
     // 批4-01：DSH 插件 client 半端出线面（GET /v1/dsh/client-bundles 读）
     dshClientBundles: () => dshHost.clientBundles(),
+    // #122 步3/步4（验收②/③，2026-11-24）：DSH 插件宿主分派面——真实 HTTP
+    // 分派（/v1/dsh/plugin-api/* 表尾分派行：G2 connection exact 表→G1
+    // webServer 表，requestRejection 栅栏照表执行）+ 模型工具出口（catalog
+    // 并段记录 + mcp/call juscite-dsh 分支→toolsOf(...).run 生产消费，U-02
+    // 收口证据）。全为 DshPluginHost 窄投影（柜台/工具面既有，零新机制）。
+    dshPluginApi: {
+      connectionResolve: (pathname) => dshHost.connectionFetchResolve(pathname),
+      requestRejection: (headers) => dshHost.connectionRequestRejection(headers),
+      webServerResolve: (method, pathname) => dshHost.webServerResolve(method, pathname),
+      toolCatalogRecords: () => dshHost.dshToolCatalogRecords(),
+      runTool: (toolName, args, jctx) => dshHost.runPluginTool(toolName, args, jctx),
+    },
   });
 
   void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {

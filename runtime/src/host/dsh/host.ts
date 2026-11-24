@@ -61,6 +61,19 @@ export interface DshToolReport {
   notes: string[];
 }
 
+/** #122 步4（验收③=U-02 收口）：模型目录面的插件工具记录（dshToolCatalogRecords
+ * 投影；http-server /v1/runtime/mcp/catalog 并段时补 serverId/toolId/
+ * normalizedName 三个目录面字段——工具名即 EXACT-NAME 已登记名）。 */
+export interface DshCatalogToolRecord {
+  /** 归属模块 id（`juscite.bridge.<行id>`）。 */
+  module: string;
+  /** 工具名（EXACT-NAME，与 registerExternalToolNames 登记名精确一致）。 */
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  policy: 'auto' | 'on-request' | 'never';
+}
+
 export interface DshPluginReport {
   /** `juscite.bridge.<名>`（§1.4 第三方命名空间；ModuleHost 内的稳定 id）。 */
   module: string;
@@ -273,6 +286,52 @@ export class DshPluginHost {
   /** G2 requestRejection 栅栏（进程内 Host 栅栏面）。 */
   connectionRequestRejection(headers: unknown): 403 | 401 | undefined {
     return this.connectionFetchTable.requestRejection(headers);
+  }
+
+  /** #122 步3（验收②）：G2 connection 柜台 exact 分派查询——真实 HTTP 分派
+   * （/v1/dsh/plugin-api/* 分派行）的 resolve 面（挂载报告/柜台观测面之外的
+   * 第一个生产端消费者；serve-entry 经 dshPluginApi 注入 http-server）。 */
+  connectionFetchResolve(pathname: string): DshConnectionFetchRouteRecord | undefined {
+    return this.connectionFetchTable.resolve(pathname);
+  }
+
+  /** #122 步4（验收③=U-02 收口）：插件工具目录记录——activeCtx 在册模块的
+   * ToolDecl 投影（serverId='juscite-dsh'，toolId=`juscite-dsh/<工具名>`，
+   * normalizedName=工具名=EXACT-NAME 已登记名精确一致）。GET
+   * /v1/runtime/mcp/catalog 并段消费（http-server）。 */
+  dshToolCatalogRecords(): DshCatalogToolRecord[] {
+    const out: DshCatalogToolRecord[] = [];
+    for (const [pluginId] of this.activeCtx) {
+      for (const decl of this.host.toolsOf(pluginId)) {
+        out.push({
+          module: pluginId,
+          name: decl.name,
+          description: decl.description,
+          inputSchema: decl.inputSchema,
+          policy: decl.policy,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** #122 步4（验收③=U-02 收口）：模型工具调用出口的生产端消费——
+   * `moduleHost().toolsOf(...).find(name).run(args, jctx)`。ToolDecl.run =
+   * shimExecPipeline 全管线（waterfall → I-3 审批 park → guard → execute，
+   * host.ts shimExecPipeline），审批参数取 ToolDecl.policy；路由级不再前置
+   * 审批（防双停）。POST /v1/runtime/mcp/call juscite-dsh 分支消费。 */
+  async runPluginTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string }): Promise<{ module: string; result: Record<string, unknown> }> {
+    for (const [pluginId] of this.activeCtx) {
+      const decl = this.host.toolsOf(pluginId).find((t) => t.name === toolName);
+      if (decl) {
+        const result = await decl.run(args, jctx);
+        if (typeof result !== 'object' || result === null) {
+          throw new DshBridgeError('bridge_plugin_failed', `tool ${toolName} (${pluginId}) returned a non-object result`);
+        }
+        return { module: pluginId, result: result as Record<string, unknown> };
+      }
+    }
+    throw new RuntimeApiError('not_found', `unknown DSH plugin tool: ${toolName}`, 404);
   }
 
   /** G5 已打开 domain 名清单。 */
