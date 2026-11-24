@@ -618,6 +618,18 @@ function main(): void {
     },
   });
 
+  // #122 步6（验收⑤，2026-11-24）：DSH 插件回环读面通道——提供方插件（data-provider）
+  // 经标准 /v1 读路由回环取数（127.0.0.1 自进程=非出站，airplane-gate.ts 既有 loopback
+  // 归类；不新增任何 runtime 路由，不开数据后门=#94 裁定语义）。两键名与
+  // tools/runtime-face.ts（stdio MCP 执行臂）同名同义=同一环境契约的第二消费者。
+  // TOKEN：仅临时 token 态注入（spawn env 已带 JUSCITE_RUNTIME_TOKEN 时同值幂等；
+  // --insecure 态 token='' 不注入=插件免凭据回环，与 isAuthorized 语义一致）。
+  // URL：listen 回调内用**实际绑定端口**注入（--port 0/探测态 port 变量不可用）；
+  // 插件面读取为请求期惰性解析（挂载先于 listen 完成是既有装配序）。
+  if (token && !process.env.JUSCITE_RUNTIME_TOKEN) {
+    process.env.JUSCITE_RUNTIME_TOKEN = token;
+  }
+
   void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {
     if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
       process.stderr.write(
@@ -656,6 +668,9 @@ function main(): void {
   });
 
   server.listen(port, host, () => {
+    // #122 步6：插件回环读面 URL——实际绑定端口（--port 0 探测态 port 变量不可用）；
+    // 提供方插件请求期惰性读取（挂载先于 listen 完成是既有装配序）。
+    process.env.JUSCITE_RUNTIME_URL = `http://127.0.0.1:${(server.address() as any)?.port ?? port}`;
     // readiness line parsed by the shell: `JUSCITE_READY ` prefix + single-line JSON
     process.stdout.write(
       `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port })}\n`,

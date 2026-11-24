@@ -256,9 +256,14 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
   }, [])
 
   const allTemplates = useMemo(() => {
-    if (activeCategory === 'custom') return userTemplates
-    if (activeCategory === 'all') return [...normalizedBuiltInTemplates, ...userTemplates]
-    return normalizedBuiltInTemplates.filter((template) => template.category === activeCategory)
+    // #122 步7（验收⑥）模板库归一：templates:list 改道 docs 插件库后，返回记录
+    // 含 litigation/non-litigation 行（docs 全库）——此时 docs 即唯一模板源（内置
+    // 40 件已一次性导入 docs，渲染端常量仅作 docs 不可达时的降级回退面）。判定
+    // 依据=返回记录存在非 custom 分类（壳本地库记录恒为 custom）。
+    const docsBacked = userTemplates.some((template) => template.category !== 'custom')
+    if (activeCategory === 'custom') return userTemplates.filter((template) => template.category === 'custom')
+    if (activeCategory === 'all') return docsBacked ? userTemplates : [...normalizedBuiltInTemplates, ...userTemplates]
+    return (docsBacked ? userTemplates : normalizedBuiltInTemplates).filter((template) => template.category === activeCategory)
   }, [activeCategory, normalizedBuiltInTemplates, userTemplates])
 
   const activeTemplate = useMemo(
@@ -645,11 +650,14 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
         '保存模板超时，请重试。'
       )
       if (!saveResult.ok) throw new Error(saveResult.message)
+      // #122 步7：docs 库派发正本 id（create 时不收外部 id）——后续更新/删除以
+      // 保存返回的正本记录为准（本地草稿 id 只用于本次去重过滤）。
+      const savedRecord = saveResult as unknown as UserTemplate
       setUserTemplates((current) => [
         ...current.filter((template) => template.id !== templateId),
-        userTemplateToLegalTemplate(newTemplate)
+        userTemplateToLegalTemplate(savedRecord)
       ])
-      void runTemplateLearning(newTemplate)
+      void runTemplateLearning(savedRecord)
     },
     [runTemplateLearning]
   )
