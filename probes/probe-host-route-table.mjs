@@ -164,6 +164,16 @@
  *                [248]（仍真表尾，总长 249）。capabilities auth 键同撤
  *                （键集 10→9）。壳侧三通道（codex:auth-* IPC/登录 UI/
  *                codex_auth_* 工具三件）同日退役。
+ *                知识库插件回归零漂移台账注记（2026-11-24，#121 批7 收口；断言=
+ *                零漂移：插件不进路由表）：知识库以 P:dsh-knowledge 插件形态
+ *                回归（#120 清退的承接面），对本表零新增行——模型工具面走
+ *                ctx.tools.register→EXACT-NAME 既有链（非本表）；壳 client 半
+ *                经既有表尾行 /v1/dsh/client-bundles=[247]（2026-11-21 已在表）
+ *                装载；client 后端通道走既有 #122 步3 分派行 /v1/dsh/plugin-api/*
+ *                =[248]（已在表）；KS 管理面=插件自托管子进程回环端口（不经
+ *                runtime 路由）。#2 count==249 与 #3/#4 core sha/逐位基线即
+ *                零漂移机检兜底——插件面任何路由表回归（旧 14 条 /v1/knowledge/*
+ *                不复活）都会在此破线。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 9 基线键
  *                （knowledge/auth 键分别随知识库清退与 A04 登录面砍除移除），
  *                8 个确定性键 deep-equal 基线；
@@ -256,7 +266,10 @@ const BASELINE_LINES = [
   // core 行（/v1/knowledge/* 14 实路由 + 6 条未知 action 501 桩）随
   // FileKnowledgeStore 整体退役移除，core 92→72；承接=记忆仓（业主 2026-11-24
   // 钉：知识库以后与记忆仓 TencentDB-Agent-Memory 整合回归，不等于手册仓）。
-  // 引证核验引擎 citation-verifier（批7-07 F70）留存作 #106 底料。】
+  // 引证核验引擎 citation-verifier（批7-07 F70）留存作 #106 底料。
+  // 承接已落地=#121 P:dsh-knowledge 插件（回归施工中）——插件零路由表回归：
+  // 工具/client-bundles/plugin-api 三条既有链出线，旧 /v1/knowledge/* 不复活
+  // （注记见文件头；#2/#3/#4 断言=零漂移机检兜底，批7 收口 2026-11-24）。】
   'GET /v1/skills',
   'POST /v1/skills/refresh',
   'POST /v1/skills/install',
