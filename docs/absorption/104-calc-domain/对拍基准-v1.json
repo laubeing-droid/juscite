@@ -1,0 +1,346 @@
+{
+  "meta": {
+    "ticket": "#104 竞品计算域吸收（DoD2 对拍基准底稿）",
+    "version": "v1",
+    "count": 23,
+    "coverage": [
+      "labor.severance_n（补偿 6）",
+      "interest.simple（利息 6）",
+      "labor.overtime_tier（加班 4）",
+      "period.add_days（期限-日 3）",
+      "period.add_months（期限-月 7）"
+    ],
+    "derivation": "期望值全部由本构建器以 Decimal/整型分独立推导（round-half-up 单次舍入到分；365 日年化；21.75 月计薪天数），与法律口径手算同式；期望值侧不读取 Q03/calc runner 任何输出。（对拍复验 2026-11-25：bc-104-17 首轮分歧——起算日约定误读为「已调整首日」，据 runner basis+probe-113 prd-001 同型口径改回「start=送达日原文」后全绿 23/23）",
+    "boundary": "labor.severance_n 用例避开「整年整月余天数>0」Q03 细化场景（47 条余段加计半个月=Q03 本体细化，runner 核为简化月口径）与三倍社平封顶场景（封顶判断=法律判断，本体面）；interest 一律要求 rate_source 具名（fail-closed）。",
+    "targets_closed_set": [
+      "interest.simple",
+      "labor.severance_n",
+      "labor.overtime_tier",
+      "period.add_days",
+      "period.add_months"
+    ]
+  },
+  "cases": [
+    {
+      "id": "bc-104-01",
+      "target": "labor.severance_n",
+      "input": {
+        "monthly_wage_yuan": "8000.00",
+        "hire_date": "2019-04-10",
+        "end_date": "2024-04-10"
+      },
+      "expected": {
+        "n_yuan": "40000.00"
+      },
+      "_law": "劳动合同法第47条",
+      "_note": "恰好 5 年整（rem=0，无余天）：5×8000=40000；「自用工之日起计算」整年边界"
+    },
+    {
+      "id": "bc-104-02",
+      "target": "labor.severance_n",
+      "input": {
+        "monthly_wage_yuan": "6000.00",
+        "hire_date": "2021-08-20",
+        "end_date": "2024-02-19"
+      },
+      "expected": {
+        "n_yuan": "15000.00"
+      },
+      "_law": "劳动合同法第47条",
+      "_note": "2 年 5 个月（rem=5<6）：2×6000+半个月 3000=15000（不满六个月按半个月工资）"
+    },
+    {
+      "id": "bc-104-03",
+      "target": "labor.severance_n",
+      "input": {
+        "monthly_wage_yuan": "6000.00",
+        "hire_date": "2021-08-20",
+        "end_date": "2024-02-20"
+      },
+      "expected": {
+        "n_yuan": "18000.00"
+      },
+      "_law": "劳动合同法第47条",
+      "_note": "与 bc-104-02 恰差一日=满六个月：2 年 6 个月→按 3 年计=18000（「六个月以上不满一年的，按一年计算」边界翻转）"
+    },
+    {
+      "id": "bc-104-04",
+      "target": "labor.severance_n",
+      "input": {
+        "monthly_wage_yuan": "12345.67",
+        "hire_date": "2022-01-31",
+        "end_date": "2022-08-31"
+      },
+      "expected": {
+        "n_yuan": "12345.67"
+      },
+      "_law": "劳动合同法第47条",
+      "_note": "7 个月（rem=7≥6→按 1 年）：非整金额单次四舍五入到分=12345.67"
+    },
+    {
+      "id": "bc-104-05",
+      "target": "labor.severance_n",
+      "input": {
+        "monthly_wage_yuan": "4520.50",
+        "hire_date": "2016-05-06",
+        "end_date": "2017-06-06"
+      },
+      "expected": {
+        "n_yuan": "6780.75"
+      },
+      "_law": "劳动合同法第47条",
+      "_note": "1 年 1 个月：1×4520.50+半月 2260.25=6780.75（半月恰可精确，无舍入）"
+    },
+    {
+      "id": "bc-104-06",
+      "target": "labor.severance_n",
+      "input": {
+        "monthly_wage_yuan": "9876.54",
+        "hire_date": "2010-03-15",
+        "end_date": "2023-03-15"
+      },
+      "expected": {
+        "n_yuan": "128395.02"
+      },
+      "_law": "劳动合同法第47条",
+      "_note": "恰 13 年整：13×9876.54=128395.02；年限>12 但不涉及三倍社平封顶场景（47 条 2 款封顶判断=本体面，runner 核不代判——基准不设封顶用例）"
+    },
+    {
+      "id": "bc-104-07",
+      "target": "interest.simple",
+      "input": {
+        "principal_yuan": "100000.00",
+        "annual_rate_percent": "3.85",
+        "days": 365,
+        "rate_source": "LPR 1Y 2020-04-20 3.85%（全国银行间同业拆借中心公布；对照利率参照表 bc-lpr-2020-04-20）"
+      },
+      "expected": {
+        "interest_yuan": "3850.00"
+      },
+      "_law": "法释〔2014〕8号口径沿承+民法典 680（利率内容由调用方具名）",
+      "_note": "整年 365 日：10 万×3.85%=3850.00（整除无舍入；与利率参照表 2020-04-20 行 1Y 列同值）"
+    },
+    {
+      "id": "bc-104-08",
+      "target": "interest.simple",
+      "input": {
+        "principal_yuan": "12345.67",
+        "annual_rate_percent": "4.35",
+        "days": 90,
+        "rate_source": "央行贷款基准利率 1Y 2015-10-24 4.35%（对照利率参照表 bc-bench-2015-10-24）"
+      },
+      "expected": {
+        "interest_yuan": "132.42"
+      },
+      "_law": "365 日年化单利（数学仓附录 J J.6.5 政策具名）",
+      "_note": "非整本金+90 日：12345.67×4.35%×90/365=132.42（精确分数 107407329×90/730000 单次半进舍入到分）"
+    },
+    {
+      "id": "bc-104-09",
+      "target": "interest.simple",
+      "input": {
+        "principal_yuan": "500000.00",
+        "annual_rate_percent": "1.75",
+        "days": 100,
+        "rate_source": "日万分之一点七五=年化 1.75%/365 折算口径对照（法释〔2014〕8 号迟延履行加倍部分利息定值；本例仅作年化算术对拍，非加倍利息主张）"
+      },
+      "expected": {
+        "interest_yuan": "2397.26"
+      },
+      "_law": "法释〔2014〕8 号（年化折算对照口径）",
+      "_note": "50 万×1.75%×100/365=2397.26（迟延履行定值 1.75 的年化算术通道；倍加/一般利息并列关系属法律判断不进基准）"
+    },
+    {
+      "id": "bc-104-10",
+      "target": "interest.simple",
+      "input": {
+        "principal_yuan": "80000.00",
+        "annual_rate_percent": "4.90",
+        "days": 1460,
+        "rate_source": "央行贷款基准利率 5Y+ 2015-10-24 4.90%（对照利率参照表）"
+      },
+      "expected": {
+        "interest_yuan": "15680.00"
+      },
+      "_law": "365 日年化单利",
+      "_note": "4 年=1460 日：80000×4.90%×1460/365=15680.00（×4 恰整除；1460=365×4 闰年 02-29 未落入起算窗口）"
+    },
+    {
+      "id": "bc-104-11",
+      "target": "interest.simple",
+      "input": {
+        "principal_yuan": "1.00",
+        "annual_rate_percent": "3.00",
+        "days": 1,
+        "rate_source": "LPR 1Y 2025-05-20 3.00%（对照利率参照表）"
+      },
+      "expected": {
+        "interest_yuan": "0.00"
+      },
+      "_law": "365 日年化单利",
+      "_note": "1 元×1 日=0.00（舍入到分后为零——最小计息单位边界，票面明确以元两位小数输出）"
+    },
+    {
+      "id": "bc-104-12",
+      "target": "interest.simple",
+      "input": {
+        "principal_yuan": "999999.99",
+        "annual_rate_percent": "3.10",
+        "days": 200,
+        "rate_source": "LPR 1Y 2024-10-21 3.10%（对照利率参照表）"
+      },
+      "expected": {
+        "interest_yuan": "16986.30"
+      },
+      "_law": "365 日年化单利",
+      "_note": "大额+两位小数本金：999999.99×3.10%×200/365=16986.30（半进舍入路径，中间零二次舍入）"
+    },
+    {
+      "id": "bc-104-13",
+      "target": "labor.overtime_tier",
+      "input": {
+        "monthly_wage_yuan": "6525.00",
+        "tier": "weekday",
+        "hours": 2
+      },
+      "expected": {
+        "overtime_yuan": "112.50"
+      },
+      "_law": "劳动法第44条第(一)项",
+      "_note": "小时工资 6525÷21.75÷8=37.50；延时 2h×150%=112.50（整除）"
+    },
+    {
+      "id": "bc-104-14",
+      "target": "labor.overtime_tier",
+      "input": {
+        "monthly_wage_yuan": "8700.00",
+        "tier": "rest",
+        "hours": 3
+      },
+      "expected": {
+        "overtime_yuan": "300.00"
+      },
+      "_law": "劳动法第44条第(二)项",
+      "_note": "休息日不能补休 200%（补休替代选择=人工判断不进基准）：8700÷21.75÷8=50×2×3=300.00"
+    },
+    {
+      "id": "bc-104-15",
+      "target": "labor.overtime_tier",
+      "input": {
+        "monthly_wage_yuan": "8700.00",
+        "tier": "holiday",
+        "hours": 10
+      },
+      "expected": {
+        "overtime_yuan": "1500.00"
+      },
+      "_law": "劳动法第44条第(三)项",
+      "_note": "法定节假日 300%：50×3×10=1500.00"
+    },
+    {
+      "id": "bc-104-16",
+      "target": "labor.overtime_tier",
+      "input": {
+        "monthly_wage_yuan": "10000.00",
+        "tier": "weekday",
+        "hours": 1
+      },
+      "expected": {
+        "overtime_yuan": "86.21"
+      },
+      "_law": "劳动法第44条第(一)项",
+      "_note": "10000÷21.75÷8=57.471264…：1h×150%=86.21（循环小数单次四舍五入到分路径）"
+    },
+    {
+      "id": "bc-104-17",
+      "target": "period.add_days",
+      "input": {
+        "start_date": "2026-01-05",
+        "days": 15
+      },
+      "expected": {
+        "due_date": "2026-01-20"
+      },
+      "_law": "民事诉讼法第171条+民法典第201条",
+      "_note": "判决上诉期：input start_date=送达日 2026-01-05（民法典 201 当日不计入——runner 口径=start 即起算触发日/送达日，届满=start+days 恰实现「送达日不计入、自次日始算 15 日」→第 15 日=01-20；与 probe-113 prd-001 同型同式"
+    },
+    {
+      "id": "bc-104-18",
+      "target": "period.add_days",
+      "input": {
+        "start_date": "2024-02-27",
+        "days": 3
+      },
+      "expected": {
+        "due_date": "2024-03-01"
+      },
+      "_law": "民法典第201条",
+      "_note": "跨闰年二月：02-27+3 日=03-01（2024-02-29 存在性+月界翻转）"
+    },
+    {
+      "id": "bc-104-19",
+      "target": "period.add_days",
+      "input": {
+        "start_date": "2025-12-25",
+        "days": 10
+      },
+      "expected": {
+        "due_date": "2026-01-04"
+      },
+      "_law": "民法典第201条",
+      "_note": "跨年：2025-12-25+10 日=2026-01-04（年界翻转）"
+    },
+    {
+      "id": "bc-104-20",
+      "target": "period.add_months",
+      "input": {
+        "start_date": "2022-06-15",
+        "months": 36
+      },
+      "expected": {
+        "due_date": "2025-06-15"
+      },
+      "_law": "民法典第188条（三年诉讼时效）",
+      "_note": "普通诉讼时效 3 年=36 个月：2022-06-15→2025-06-15（对应日存在=原日）"
+    },
+    {
+      "id": "bc-104-21",
+      "target": "period.add_months",
+      "input": {
+        "start_date": "2025-08-31",
+        "months": 1
+      },
+      "expected": {
+        "due_date": "2025-09-30"
+      },
+      "_law": "民法典第202条",
+      "_note": "到期月无对应日（8 月 31→9 月无 31 日）=月末日 09-30（clamped=true）"
+    },
+    {
+      "id": "bc-104-22",
+      "target": "period.add_months",
+      "input": {
+        "start_date": "2024-02-29",
+        "months": 12
+      },
+      "expected": {
+        "due_date": "2025-02-28"
+      },
+      "_law": "民法典第202条",
+      "_note": "闰日起算加 12 个月：2025 无 02-29→月末日 02-28（clamped=true）"
+    },
+    {
+      "id": "bc-104-23",
+      "target": "period.add_months",
+      "input": {
+        "start_date": "2026-01-06",
+        "months": 6
+      },
+      "expected": {
+        "due_date": "2026-07-06"
+      },
+      "_law": "劳动争议调解仲裁法第27条（一年仲裁时效半年段）",
+      "_note": "对应日存在：01-06+6 个月=07-06（clamped=false）"
+    }
+  ]
+}
