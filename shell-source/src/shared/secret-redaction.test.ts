@@ -19,4 +19,13 @@ describe('secret redaction', () => {
       'Authorization=<redacted> token=<redacted>'
     )
   })
+
+  it('redacts JSON-quoted credentials even when short (PIT #57)', () => {
+    const out = redactSecretText('{"password":"p1","keep":"visible","token":"abcdefgh"}')
+    expect(out).not.toContain('p1')
+    expect(out).not.toContain('abcdefgh')
+    expect(out).toContain('password=<redacted>')
+    expect(out).toContain('token=<redacted>')
+    expect(out).toContain('visible')
+  })
 })
