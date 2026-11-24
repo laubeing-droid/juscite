@@ -363,7 +363,8 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | data-compliance | `data-compliance:submit` | `POST /data-compliance/tasks` | :1427 | R-proxy |
 | data-compliance | `data-compliance:download-file` | `GET /data-compliance/tasks/:id/files/:fileKey` | :1485 | R-proxy |
 | data-compliance | `data-compliance:request` | 同子树透传（**限制在 `/data-compliance/` 内**） | :359 前缀分流 | R-proxy（受限） |
-| skills | `skill:list` | `GET /v1/skills` | :1063 | R-proxy |
+
+> 【#48 改道注记（2026-11-24 PIT 修复，RV-01）】上行「skills · `skill:list` · `GET /v1/skills` · R-proxy」随 #48 退役：该 proxy 回传裸 RuntimeRequestResult `{ok,status,body}`，与 renderer 消费的 shared `SkillListResult`（`{ok,skills,validationErrors}`）形状不合（列表失败+`validationErrors.length` throw 实锤）。现 `skill:list` = 壳本地扫描（四 root 与 renderer skillRootOptions 同面、`~` 展开、scope project/global+userInstalled、entryPath 相对 root），落 `main/ipc.ts`，归类改 R-local；runtime `/v1/skills` 目录面仍由 composer picker 经 provider.listSkills 直读，两 face 边界具名在 `main/ipc.ts` #48 注记。`skill:read-file/save-file` 同批补 ok-envelope（shared SkillRead/SkillSaveResult）。
 
 ### 3.2 R-local（原壳内实现、本批无依赖复原）
 
