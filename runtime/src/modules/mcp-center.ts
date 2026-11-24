@@ -812,6 +812,32 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         return row;
       };
 
+      // PIT #51（RV-04）安全迁移「先安全迁移现行行」：既有 custom 行的 values
+      // 可能滞留早已失活 spec id 的旧明文（plain→secret/删除/改名遗留）——启动
+      // 即按最终非密 spec 集重建一次（幂等：无失活 id 的行零改写）。只摘 values
+      // 里失活的键，headers/env specs 与其余字段字节面不动；失败即上抛（fail
+      // loud，绝不半迁移后谎报干净）。
+      for (const r of store.listCustom()) {
+        let raw: Record<string, unknown>;
+        try {
+          const parsed: unknown = JSON.parse(r.configJson ?? '{}');
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+          raw = parsed as Record<string, unknown>;
+        } catch {
+          continue; // 非 JSON 行不在本迁移语义内（原样保留，读取面自有解析错误路径）
+        }
+        const cfg = parseCustomConfig(r.configJson);
+        const liveIds = new Set([...cfg.headers, ...cfg.env].filter((s) => !s.secret).map((s) => s.id));
+        const stale = Object.keys(raw.values ?? {}).filter((fid) => typeof fid === 'string' && !liveIds.has(fid));
+        if (stale.length === 0) continue;
+        const values: Record<string, string> = {};
+        for (const [fid, v] of Object.entries(cfg.values)) {
+          if (liveIds.has(fid)) values[fid] = v;
+        }
+        raw.values = values;
+        store.update(r.id, { configJson: JSON.stringify(raw) });
+      }
+
       /** 插件视图（#139）；secret 面只投影 configured/masked（has 语义），值零出面。 */
       const pluginView = async (def: McpRemotePluginDef, row: McpRegistryRow | undefined): Promise<Record<string, unknown>> => {
         const cfg = parsePluginConfig(row?.configJson);
@@ -1085,7 +1111,15 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           const nextEnv = b.env !== undefined ? normalizeKv(b.env, '环境变量', cur.env) : undefined;
           const headers = nextHeaders ? nextHeaders.specs : cur.headers;
           const env = nextEnv ? nextEnv.specs : cur.env;
-          const values = { ...cur.values };
+          // PIT #51（RV-04）：values 按最终非密 spec 集重建，不再无限继承旧 Map——
+          // plain→secret（新 secret spec 换新 id）、删除、改名（换 id）产生的失活
+          // spec id 的旧明文一律清理，绝不滞留当前 config_json（keychain 清理链
+          // 原样；历史备份/WAL 取证残留另账，票面同限）。
+          const livePlainIds = new Set([...headers, ...env].filter((s) => !s.secret).map((s) => s.id));
+          const values: Record<string, string> = {};
+          for (const [fid, v] of Object.entries(cur.values)) {
+            if (livePlainIds.has(fid)) values[fid] = v;
+          }
           if (nextHeaders) Object.assign(values, nextHeaders.plainValues);
           if (nextEnv) Object.assign(values, nextEnv.plainValues);
           const keepIds = new Set([...headers, ...env].filter((s) => s.secret).map((s) => s.id));
