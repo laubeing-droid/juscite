@@ -1,0 +1,26 @@
+{
+  "name": "@juscite/dsh-knowledge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite knowledge Host half: hosts the vendored TencentDB-Agent-Memory MemoryKnowledge (KS) sidecar as a self-owned child process; model tools land in #121 batch 3. Batch 2 = mountable skeleton + vendored KS build artifacts.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "ks",
+    "LICENSE",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
