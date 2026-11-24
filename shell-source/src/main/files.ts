@@ -11,7 +11,7 @@
  * vs `file:read-workspace`), so the renderer can cap large reads itself.
  */
 import { app } from 'electron';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export class PathGuardError extends Error {
@@ -70,13 +70,57 @@ export function assertSafeSegment(segment: string): string {
   return segment;
 }
 
-/** Resolve `target` inside `root`; throws when the result escapes. */
+/** Full `..` segments or an absolute relative result escape; a name that
+ * merely starts with dots (`..keep`) is legal. win32 `relative()` returns an
+ * ABSOLUTE path across volumes — that must reject (PIT #56: `C:\ws` vs
+ * `D:\x` passed the old `startsWith('..')` check). */
+function escapesBoundary(from: string, to: string): boolean {
+  const rel = relative(from, to);
+  return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`);
+}
+
+/** Canonical location of `path`: realpath when it exists, otherwise the
+ * realpath of its nearest existing ancestor plus the lexical remainder (the
+ * nonexistent remainder cannot carry links by definition). Walks up, so a
+ * not-yet-created workspace root on first run canonicalizes against the
+ * nearest existing ancestor too. */
+function realLocation(path: string): string {
+  let probe = path;
+  for (;;) {
+    if (existsSync(probe)) {
+      const real = realpathSync(probe);
+      const rest = relative(probe, path);
+      return rest ? join(real, rest) : real;
+    }
+    const parent = dirname(probe);
+    if (parent === probe) return probe;
+    probe = parent;
+  }
+}
+
+/** Resolve `target` inside `root`; throws when the result escapes.
+ *
+ * PIT #56 (RV-09): the old guard was lexical-only — win32 `relative()`
+ * returns an ABSOLUTE path across volumes (`C:\workspace` vs `D:\external`
+ * passed the `startsWith('..')` check), and fs read/write FOLLOW symlinks
+ * and junctions, so a root-internal link could read/write outside the
+ * workspace. Now two faces:
+ *  - lexical: reject absolute relative results (cross-volume) and full `..`
+ *    segments only (`..keep` is a legal name; the old check over-rejected);
+ *  - realpath: the canonical location of the target must stay inside the
+ *    canonical location of the root — a link that leaves the workspace is
+ *    refused fail-closed, never silently followed.
+ * Named boundary: node's sync fs has no openat/O_NOFOLLOW equivalent, so a
+ * swap between this check and the actual read/write remains a theoretical
+ * TOCTOU window; the guard runs immediately before each use. */
 export function resolveInside(root: string, target: string): string {
   const absoluteRoot = resolve(root);
   const absoluteTarget = isAbsolute(target) ? resolve(target) : resolve(absoluteRoot, target);
-  const rel = relative(absoluteRoot, absoluteTarget);
-  if (rel.startsWith('..') || (rel !== '' && rel.split(sep)[0] === '..')) {
+  if (escapesBoundary(absoluteRoot, absoluteTarget)) {
     throw new PathGuardError(`path escapes the workspace root: ${target}`);
+  }
+  if (escapesBoundary(realLocation(absoluteRoot), realLocation(absoluteTarget))) {
+    throw new PathGuardError(`path escapes the workspace root (real location): ${target}`);
   }
   return absoluteTarget;
 }
