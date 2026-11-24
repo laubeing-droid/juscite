@@ -20,14 +20,16 @@
  *    plugin-qualified `server:skill` id) and returns allowedTools +
  *    instructions;
  *  - refresh rescans every root and reports validation errors;
- *  - install copies a skill directory into the user root (recursive, same
- *    skip list as the original) and rescans so the skill is live immediately;
+ *  - install stages a skill directory, verifies it, and swaps it into the
+ *    user root whole (recursive, same skip list as the original; overwrite
+ *    replaces the entire directory - never a merge of two versions) and
+ *    rescans so the skill is live immediately;
  *    the source must carry a catalog.json channel declaration (public |
  *    controlled) - undeclared sources are refused fail-closed (批7-12 #30,
  *    same-structure F94 CATALOG_MARKER).
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -907,16 +909,79 @@ export class SkillCatalog {
       throw new Error(`Skill '${skillName}' is already installed. Use overwrite: true to replace it.`);
     }
     await mkdir(userSkillRoot, { recursive: true });
-    await cp(resolvedSource, targetPath, {
-      recursive: true,
-      force: true,
-      filter: (src) => {
-        const rel = src.slice(resolvedSource.length + 1);
-        if (!rel) return true;
-        const top = rel.split(/[/\\]/)[0];
-        return !['.git', '.venv', '__pycache__', 'node_modules', '.DS_Store'].includes(top ?? '');
-      },
-    });
+    // PIT #70 (RV-23): install by stage-verify-replace, never by merging into
+    // the existing target. The previous cp(recursive+force) only overwrote
+    // matching files, so files the new version no longer ships survived the
+    // upgrade - a stale skill.json + old entry kept controlling loading after
+    // a successful overwrite (ticket repro: V1 skill.json->old.md survives a
+    // V2 that only has SKILL.md). Now the package is staged into an isolated
+    // dot-directory (discovery skips it), verified there, and swapped in by
+    // whole-directory rename (backup + replace + rollback), so the target ends
+    // up EXACTLY the new package - never a per-file mix of two versions.
+    const stagingBase = await mkdtemp(join(userSkillRoot, '.install-staging-'));
+    const stagedPath = join(stagingBase, skillName);
+    try {
+      await cp(resolvedSource, stagedPath, {
+        recursive: true,
+        force: true,
+        filter: (src) => {
+          const rel = src.slice(resolvedSource.length + 1);
+          if (!rel) return true;
+          const top = rel.split(/[/\\]/)[0];
+          return !['.git', '.venv', '__pycache__', 'node_modules', '.DS_Store'].includes(top ?? '');
+        },
+      });
+      // verify the STAGED package (the bytes that will actually replace the
+      // target) with the same manifest+containment contract as the source
+      // check above; a failed verification keeps the old package untouched
+      // (fail-closed - nothing has been renamed yet)
+      const stagedManifest = readSkillManifest(stagedPath);
+      if (stagedManifest) {
+        assertInsideSkillRoot(stagedPath, stagedManifest.entry, 'entry');
+        for (const asset of stagedManifest.assets) assertInsideSkillRoot(stagedPath, asset, 'asset');
+      }
+    } catch (error) {
+      // pre-swap failure (stage copy or staged verification): staging holds
+      // nothing precious - clean it up without masking the named error
+      // (maxRetries: freshly copied files are transiently locked by the
+      // Windows indexer/AV - measured on this machine, one EBUSY must not
+      // fail the cleanup)
+      await rm(stagingBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch((cleanupError) => {
+        throw new Error(`${errorMessage(error)} (staging cleanup also failed: ${errorMessage(cleanupError)})`);
+      });
+      throw error;
+    }
+    // swap phase: whole-directory renames (same volume - staging lives inside
+    // the user root). A rename-away failure leaves the old package untouched
+    // and staging holds only the staged copy - clean it (no backup inside,
+    // nothing precious). A replace failure AFTER the backup was created
+    // deliberately leaves the staging directory in place: after a failed
+    // rollback it holds the only surviving copy of the old package
+    // (dot-directories are never scanned).
+    if (existsSync(targetPath)) {
+      const backupPath = join(stagingBase, `${skillName}.previous`);
+      try {
+        await rename(targetPath, backupPath);
+      } catch (error) {
+        await rm(stagingBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch((cleanupError) => {
+          throw new Error(`${errorMessage(error)} (staging cleanup also failed: ${errorMessage(cleanupError)})`);
+        });
+        throw error;
+      }
+      let replaced = false;
+      try {
+        await rename(stagedPath, targetPath);
+        replaced = true;
+      } finally {
+        // 回滚恢复旧目录: a failed replace never leaves the skill missing
+        if (!replaced) await rename(backupPath, targetPath);
+      }
+    } else {
+      await rename(stagedPath, targetPath);
+    }
+    // success: staging (still holding the backup copy) is garbage now - drop it
+    // (same transient-lock retry discipline as the failure path)
+    await rm(stagingBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     if (!this.config.roots.includes(userSkillRoot)) this.config.roots.push(userSkillRoot);
     await this.refresh();
     return { skillName, sourcePath: resolvedSource, targetPath, userSkillRoot };
