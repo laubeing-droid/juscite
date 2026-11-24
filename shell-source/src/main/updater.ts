@@ -14,107 +14,169 @@
  *   GET  <updateBaseUrl>/latest.json
  *   -> { version: string, url: string, sha512?: string, notes?: string, force?: boolean }
  *
- * State machine: idle -> checking -> available -> downloading -> downloaded
- *                -> installing -> idle (or failed)
+ * PIT #81 (RV-34): this module now speaks the ONE public contract of
+ * `shared/gui-update.ts` (GuiUpdateState / GuiUpdateInfo / GuiUpdateDownload-
+ * Result / GuiUpdateInstallResult) - the same types the renderer consumes via
+ * `window.dsGui`. Before, the module kept a second, private `phase` contract
+ * (UpdateState) that the IPC layer passed through raw; the renderer only
+ * recognizes status/ok/hasUpdate, so the update page could never see or
+ * download an available version (synthetic feed: updater says available,
+ * renderer canDownload=false). There is no adapter layer: the four IPC
+ * handlers (`gui:update-state/check/download/install`) and the
+ * `gui:update-state` broadcast now carry shared-contract payloads directly.
  */
 import { app, net, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { createWriteStream, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
 import { join } from 'node:path';
+import type {
+  GuiUpdateChannel,
+  GuiUpdateDownloadResult,
+  GuiUpdateFailureCode,
+  GuiUpdateInfo,
+  GuiUpdateInstallResult,
+  GuiUpdateProgress,
+  GuiUpdateState
+} from '../shared/gui-update.js';
 
-export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'failed';
-
-export interface UpdateManifest {
+/** Feed manifest schema (see EQUIVALENCE STATUS above). */
+export type UpdateManifest = {
   version: string;
   url: string;
   sha512?: string;
   notes?: string;
   force?: boolean;
-}
+};
 
-export interface UpdateState {
-  phase: UpdatePhase;
-  currentVersion: string;
-  availableVersion?: string;
-  progress?: { receivedBytes: number; totalBytes: number | null };
-  error?: string;
-  checkedAt?: string;
+interface NameFailure {
+  message: string;
+  code: GuiUpdateFailureCode;
 }
 
 export class Updater {
-  private state: UpdateState;
+  private state: GuiUpdateState;
   private downloadController: AbortController | null = null;
+  /** Progress rate sample for GuiUpdateProgress.delta / bytesPerSecond. */
+  private lastSample: { transferred: number; at: number } | null = null;
 
   constructor(
     private readonly options: {
       baseUrl(): string;
       /** Directory for downloaded installers. */
       stagingDir: string;
-      broadcast(state: UpdateState): void;
+      /** Release channel reported in GuiUpdateInfo (the feed itself is single). */
+      channel(): GuiUpdateChannel;
+      broadcast(state: GuiUpdateState): void;
       log(message: string): void;
     }
   ) {
-    this.state = { phase: 'idle', currentVersion: app.getVersion() };
+    this.state = { status: 'idle' };
   }
 
-  getState(): UpdateState {
+  getState(): GuiUpdateState {
     return this.state;
   }
 
-  private setState(patch: Partial<UpdateState>): UpdateState {
-    this.state = { ...this.state, ...patch };
-    this.options.broadcast(this.state);
-    return this.state;
+  private setState(state: GuiUpdateState): GuiUpdateState {
+    this.state = state;
+    this.options.broadcast(state);
+    return state;
   }
 
-  async check(): Promise<UpdateState> {
+  private errorState(failure: NameFailure): GuiUpdateState {
+    return { status: 'error', message: failure.message, code: failure.code };
+  }
+
+  private okInfo(hasUpdate: boolean, manifest: UpdateManifest, downloaded = false): Extract<GuiUpdateInfo, { ok: true }> {
+    return {
+      ok: true,
+      currentVersion: app.getVersion(),
+      latestVersion: manifest.version,
+      hasUpdate,
+      releaseUrl: manifest.url,
+      channel: this.options.channel(),
+      ...(downloaded ? { downloaded: true } : {})
+    };
+  }
+
+  private failureInfo(message: string, code: GuiUpdateFailureCode): GuiUpdateInfo {
+    return { ok: false, currentVersion: app.getVersion(), message, code };
+  }
+
+  private failedResult(failure: NameFailure): GuiUpdateDownloadResult {
+    return { ok: false, currentVersion: app.getVersion(), message: failure.message, code: failure.code };
+  }
+
+  async check(): Promise<GuiUpdateInfo> {
     const base = this.options.baseUrl().trim();
     if (!base) {
-      return this.setState({ phase: 'failed', error: 'update feed is not configured' });
+      const failure = { message: 'update feed is not configured', code: 'not_configured' as const };
+      this.setState(this.errorState(failure));
+      return this.failureInfo(failure.message, failure.code);
     }
-    this.setState({ phase: 'checking', error: undefined, checkedAt: new Date().toISOString() });
+    this.setState({ status: 'checking' });
     try {
       const res = await net.fetch(`${base.replace(/\/+$/, '')}/latest.json`, { method: 'GET' });
       if (!res.ok) {
-        return this.setState({ phase: 'failed', error: `feed answered HTTP ${res.status}` });
+        const failure = { message: `feed answered HTTP ${res.status}`, code: 'unknown' as const };
+        this.setState(this.errorState(failure));
+        return this.failureInfo(failure.message, failure.code);
       }
       const manifest = (await res.json()) as UpdateManifest;
       if (!manifest?.version || !manifest?.url) {
-        return this.setState({ phase: 'failed', error: 'feed manifest is missing version or url' });
+        const failure = { message: 'feed manifest is missing version or url', code: 'unknown' as const };
+        this.setState(this.errorState(failure));
+        return this.failureInfo(failure.message, failure.code);
       }
-      const current = app.getVersion();
-      const newer = compareVersions(manifest.version, current) > 0;
-      return this.setState(
-        newer
-          ? { phase: 'available', availableVersion: manifest.version }
-          : { phase: 'idle', availableVersion: manifest.version }
-      );
+      const newer = compareVersions(manifest.version, app.getVersion()) > 0;
+      if (newer) {
+        const info = this.okInfo(true, manifest);
+        this.setState({ status: 'available', info });
+        return info;
+      }
+      const info = this.okInfo(false, manifest);
+      this.setState({ status: 'not_available', info });
+      return info;
     } catch (error) {
-      return this.setState({
-        phase: 'failed',
-        error: `update check failed: ${error instanceof Error ? error.message : String(error)}`
-      });
+      const failure = {
+        message: `update check failed: ${error instanceof Error ? error.message : String(error)}`,
+        code: 'unknown' as const
+      };
+      this.setState(this.errorState(failure));
+      return this.failureInfo(failure.message, failure.code);
     }
   }
 
-  async download(): Promise<UpdateState> {
+  async download(): Promise<GuiUpdateDownloadResult> {
     const base = this.options.baseUrl().trim();
-    if (!base) return this.setState({ phase: 'failed', error: 'update feed is not configured' });
-    const manifest = await this.fetchManifest(base);
-    if (!manifest) return this.state;
+    if (!base) {
+      const failure = { message: 'update feed is not configured', code: 'not_configured' as const };
+      this.setState(this.errorState(failure));
+      return this.failedResult(failure);
+    }
+    const fetched = await this.fetchManifest(base);
+    if (!fetched.manifest) return this.failedResult(fetched.failure);
+    const manifest = fetched.manifest;
 
     mkdirSync(this.options.stagingDir, { recursive: true });
     const target = join(this.options.stagingDir, `Juscite-${manifest.version}-setup.exe`);
     this.downloadController = new AbortController();
-    this.setState({ phase: 'downloading', progress: { receivedBytes: 0, totalBytes: null } });
+    this.lastSample = null;
+    this.setState({
+      status: 'downloading',
+      progress: { total: 0, delta: 0, transferred: 0, percent: 0, bytesPerSecond: 0 }
+    });
 
     let stream: WriteStream | null = null;
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
       const res = await net.fetch(manifest.url, { method: 'GET', signal: this.downloadController.signal });
       if (!res.ok || !res.body) {
-        return this.setState({ phase: 'failed', error: `download answered HTTP ${res.status}` });
+        return this.failedResult(this.setFailure({
+          message: `download answered HTTP ${res.status}`,
+          code: 'download_failed'
+        }));
       }
       const total = Number(res.headers.get('content-length') ?? '') || null;
       stream = createWriteStream(target);
@@ -164,7 +226,21 @@ export class Updater {
             ]);
           }
           received += value.byteLength;
-          this.setState({ progress: { receivedBytes: received, totalBytes: total } });
+          const now = Date.now();
+          const dt = this.lastSample ? Math.max(now - this.lastSample.at, 1) / 1000 : 0.001;
+          const delta = received - (this.lastSample?.transferred ?? 0);
+          this.setState({
+            status: 'downloading',
+            info: this.okInfo(true, manifest),
+            progress: {
+              total: total ?? 0,
+              delta,
+              transferred: received,
+              percent: total ? Math.min(100, (received / total) * 100) : 0,
+              bytesPerSecond: Math.max(delta / dt, 0)
+            }
+          });
+          this.lastSample = { transferred: received, at: now };
         }
       })();
       await Promise.race([
@@ -184,7 +260,8 @@ export class Updater {
         JSON.stringify({ ...manifest, downloadedAt: new Date().toISOString() }, null, 2),
         'utf8'
       );
-      return this.setState({ phase: 'downloaded', availableVersion: manifest.version });
+      this.setState({ status: 'downloaded', info: this.okInfo(true, manifest, true) });
+      return { ok: true, paths: [target] };
     } catch (error) {
       // PIT #58 (RV-11) teardown: cancel the reader (frees a pump parked on a
       // stalled body), destroy the stream (releases the fd) and remove the
@@ -200,12 +277,14 @@ export class Updater {
         this.options.log(`download: partial installer cleanup skipped: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
       }
       if (this.downloadController?.signal.aborted) {
-        return this.setState({ phase: 'available' });
+        // cancel: back to available with the same release info (pre-#81 semantic)
+        this.setState({ status: 'available', info: this.okInfo(true, manifest) });
+        return { ok: false, currentVersion: app.getVersion(), message: 'download canceled', code: 'download_failed' };
       }
-      return this.setState({
-        phase: 'failed',
-        error: `download failed: ${error instanceof Error ? error.message : String(error)}`
-      });
+      return this.failedResult(this.setFailure({
+        message: `download failed: ${error instanceof Error ? error.message : String(error)}`,
+        code: 'download_failed'
+      }));
     } finally {
       this.downloadController = null;
     }
@@ -215,37 +294,56 @@ export class Updater {
    * Install: hand the staged installer to the OS and quit. We do not run the
    * installer ourselves (an installer that needs elevation must own its prompt).
    */
-  async install(): Promise<UpdateState> {
+  async install(): Promise<GuiUpdateInstallResult> {
     const manifest = this.readStagedManifest();
-    if (!manifest) return this.setState({ phase: 'failed', error: 'no downloaded installer is staged' });
+    if (!manifest) {
+      return this.installResult(this.setFailure({ message: 'no downloaded installer is staged', code: 'install_failed' }));
+    }
+    this.setState({ status: 'installing', info: this.okInfo(true, manifest, true) });
     const target = join(this.options.stagingDir, `Juscite-${manifest.version}-setup.exe`);
-    this.setState({ phase: 'installing' });
     const failure = await shell.openPath(target);
     if (failure) {
-      return this.setState({ phase: 'failed', error: `could not launch the installer: ${failure}` });
+      return this.installResult(this.setFailure({
+        message: `could not launch the installer: ${failure}`,
+        code: 'install_failed'
+      }));
     }
     setTimeout(() => app.quit(), 750);
-    return this.state;
+    return { ok: true };
   }
 
   cancel(): void {
     this.downloadController?.abort();
   }
 
-  private async fetchManifest(base: string): Promise<UpdateManifest | null> {
+  private setFailure(failure: NameFailure): NameFailure {
+    this.setState(this.errorState(failure));
+    return failure;
+  }
+
+  private installResult(failure: NameFailure): GuiUpdateInstallResult {
+    return { ok: false, currentVersion: app.getVersion(), message: failure.message, code: failure.code };
+  }
+
+  private async fetchManifest(base: string): Promise<{ manifest: UpdateManifest; failure: null } | { manifest: null; failure: NameFailure }> {
     try {
       const res = await net.fetch(`${base.replace(/\/+$/, '')}/latest.json`, { method: 'GET' });
       if (!res.ok) {
-        this.setState({ phase: 'failed', error: `feed answered HTTP ${res.status}` });
-        return null;
+        return { manifest: null, failure: this.setFailure({ message: `feed answered HTTP ${res.status}`, code: 'download_failed' }) };
       }
-      return (await res.json()) as UpdateManifest;
+      const manifest = (await res.json()) as UpdateManifest;
+      if (!manifest?.version || !manifest?.url) {
+        return { manifest: null, failure: this.setFailure({ message: 'feed manifest is missing version or url', code: 'download_failed' }) };
+      }
+      return { manifest, failure: null };
     } catch (error) {
-      this.setState({
-        phase: 'failed',
-        error: `update feed unreachable: ${error instanceof Error ? error.message : String(error)}`
-      });
-      return null;
+      return {
+        manifest: null,
+        failure: this.setFailure({
+          message: `update feed unreachable: ${error instanceof Error ? error.message : String(error)}`,
+          code: 'download_failed'
+        })
+      };
     }
   }
 

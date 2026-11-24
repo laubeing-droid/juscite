@@ -18,7 +18,9 @@
  * streamFailure=#58 已装的 stream 'error' reject（错误打破 drain 停泊）。
  *
  * 被测面：HEAD 源码临时 tsc 构建 → 真编译产物 out/main/updater.js；
- * electron 合成 stub 同 probe-58 姿态；createWriteStream 经 node:fs 模块对象
+ * electron 合成 stub 同 probe-58 姿态；契约注记（PIT #81 后）：download() 返回
+ * GuiUpdateDownloadResult、状态广播为 shared GuiUpdateState——本探针验收面已随
+ * #81 改挂新契约（具名主仓施工，非漂移）；createWriteStream 经 node:fs 模块对象
  * 运行时注桩（真编译 CJS 每次调用都查 node_fs_1.createWriteStream 属性）——
  * 注桩 sink 是真 Writable（hwm=64KiB）：_write 把字节 writeSync 进真实文件
  * （保住 updater 的 readFileSync sha512 链）后延迟 15ms 才 cb（慢盘仿真），
@@ -208,6 +210,7 @@ function newUpdater(stagingDir) {
   const updater = new Updater({
     baseUrl: () => 'http://synthetic.feed.local',
     stagingDir,
+    channel: () => 'stable', // PIT #81 契约位：GuiUpdateInfo.channel
     broadcast: (state) => broadcasts.push(state),
     log: () => {}
   });
@@ -228,8 +231,10 @@ console.log('== T1: slow sink, bounded pending-write queue ==');
     if (String(url).endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg', sha512: sha });
     return { ok: true, status: 200, headers: { get: () => String(N * CHUNK.length) }, body: synthBody(chunkArr(N), { burst: 8 }) };
   };
-  const state = await updater.download();
-  check('T1a-completes', '慢盘（15ms/块）下载完成 phase=downloaded（背压等待不丢完成性）', state.phase === 'downloaded', `phase=${state.phase}`);
+  const result = await updater.download();
+  check('T1a-completes', '慢盘（15ms/块）下载完成 result.ok=true（背压等待不丢完成性；#81 契约）', result.ok === true, `ok=${result.ok}`);
+  check('T1a2-state-downloaded', '状态广播收敛 status=downloaded（renderer downloaded 位）',
+    broadcasts[broadcasts.length - 1].status === 'downloaded', broadcasts.map((b) => b.status).join(','));
   const exe = join(staging, 'Juscite-2.0.0-setup.exe');
   let bytesOk = false;
   try { bytesOk = createHash('sha512').update(readFileSync(exe)).digest('hex') === sha; } catch { bytesOk = false; }
@@ -237,9 +242,9 @@ console.log('== T1: slow sink, bounded pending-write queue ==');
   const LIMIT = HWM + 2 * CHUNK.length; // 96KiB 有界判别线
   check('T1c-peak-bounded', `峰值 writableLength 有界（<${LIMIT / 1024}KiB；原缺陷行为≈全载荷 ${N * CHUNK.length / 1024}KiB=票面 256× 锚机理）`,
     SINK.peak > 0 && SINK.peak <= LIMIT, `peak=${SINK.peak}B payload=${N * CHUNK.length}B`);
-  check('T1d-progress-kept', '进度统计保留：末次进度 receivedBytes=全载荷',
-    broadcasts.filter((b) => b.phase === 'downloading' && b.progress).at(-1)?.progress.receivedBytes === N * CHUNK.length,
-    JSON.stringify(broadcasts.filter((b) => b.phase === 'downloading').at(-1)?.progress));
+  check('T1d-progress-kept', '进度统计保留：末次进度 transferred=全载荷（shared GuiUpdateProgress）',
+    broadcasts.filter((b) => b.status === 'downloading' && b.progress).at(-1)?.progress.transferred === N * CHUNK.length,
+    JSON.stringify(broadcasts.filter((b) => b.status === 'downloading').at(-1)?.progress));
   check('T1e-no-write-false-ignored', '背压信号真实发生且被等待（队列触顶 hwm=write() 返回 false 的必要证据；忽略背压的原行为峰值会一路涨到全载荷）',
     SINK.peak >= HWM, `peak=${SINK.peak} hwm=${HWM}`);
 }
@@ -250,7 +255,7 @@ console.log('== T1: slow sink, bounded pending-write queue ==');
 console.log('== T2: cancel breaks a parked drain wait ==');
 {
   const staging = mkdtempSync(join(tmpdir(), 'probe85-t2-'));
-  const { updater } = newUpdater(staging);
+  const { updater, broadcasts } = newUpdater(staging);
   SINK.peak = 0; SINK.delayMs = 30; SINK.failAt = 0;
   STAGE.fetchImpl = async (url, init) => {
     if (String(url).endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' });
@@ -261,10 +266,11 @@ console.log('== T2: cancel breaks a parked drain wait ==');
   const t0 = Date.now();
   updater.cancel();
   let hangGuard = false;
-  const state = await Promise.race([pending, sleep(5000).then(() => { hangGuard = true; })]);
+  const result = await Promise.race([pending, sleep(5000).then(() => { hangGuard = true; })]);
   const settled = Date.now() - t0;
-  check('T2a-cancel-breaks-drain', '取消即时打破 drain 停泊收敛 phase=available（不永挂；5s 守卫未触发）',
-    !hangGuard && state?.phase === 'available' && settled < 4500, `phase=${state?.phase} settled=${settled}ms hangGuard=${hangGuard}`);
+  check('T2a-cancel-breaks-drain', '取消即时打破 drain 停泊收敛 result.ok=false+status=available（不永挂；5s 守卫未触发）',
+    !hangGuard && result?.ok === false && broadcasts[broadcasts.length - 1].status === 'available' && settled < 4500,
+    `ok=${result?.ok} status=${broadcasts[broadcasts.length - 1]?.status} settled=${settled}ms hangGuard=${hangGuard}`);
   check('T2b-partial-cleaned', '取消后半成品清理（#58 拆链在背压路径上仍生效）',
     !existsSync(join(staging, 'Juscite-2.0.0-setup.exe')));
 }
@@ -275,17 +281,18 @@ console.log('== T2: cancel breaks a parked drain wait ==');
 console.log('== T3: stream error breaks a parked drain wait ==');
 {
   const staging = mkdtempSync(join(tmpdir(), 'probe85-t3-'));
-  const { updater } = newUpdater(staging);
+  const { updater, broadcasts } = newUpdater(staging);
   SINK.peak = 0; SINK.delayMs = 30; SINK.failAt = 3; // 第 3 块磁盘故障（drain 永不来）
   STAGE.fetchImpl = async (url) => {
     if (String(url).endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' });
     return { ok: true, status: 200, headers: { get: () => null }, body: synthBody(chunkArr(64)) };
   };
   let hangGuard = false;
-  const state = await Promise.race([updater.download(), sleep(5000).then(() => { hangGuard = true; })]);
-  check('T3a-error-breaks-drain', 'sink 故障打破 drain 停泊收敛 phase=failed 且消息具名（不永挂；5s 守卫未触发）',
-    !hangGuard && state?.phase === 'failed' && /EIO|synthetic disk failure/i.test(state?.error ?? ''), `phase=${state?.phase} err=${state?.error} hangGuard=${hangGuard}`);
-  check('T3b-failed-classified', '内部故障不误分类为取消（phase=failed 非 available）', state?.phase === 'failed');
+  const result = await Promise.race([updater.download(), sleep(5000).then(() => { hangGuard = true; })]);
+  check('T3a-error-breaks-drain', 'sink 故障打破 drain 停泊收敛 result.ok=false 消息具名（不永挂；5s 守卫未触发）',
+    !hangGuard && result?.ok === false && /EIO|synthetic disk failure/i.test(result?.message ?? ''), `ok=${result?.ok} err=${result?.message} hangGuard=${hangGuard}`);
+  check('T3b-failed-classified', '内部故障不误分类为取消（status=error 非 available）',
+    broadcasts[broadcasts.length - 1].status === 'error', `status=${broadcasts[broadcasts.length - 1]?.status}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,8 +307,8 @@ console.log('== W: source pins ==');
     'race(drain, streamFailure, abortFailure)');
   check('W3-abort-listener', '源码钉：downloadController.signal abort 监听（abortFailure 源）',
     src.includes("addEventListener('abort'"), "signal.addEventListener('abort')");
-  check('W4-progress-kept', '源码钉：进度统计位保留（receivedBytes/totalBytes 每 chunk 上报）',
-    src.includes('this.setState({ progress: { receivedBytes: received, totalBytes: total } })'), 'progress setState kept');
+  check('W4-progress-kept', '源码钉：进度统计位保留（shared GuiUpdateProgress transferred 每 chunk 上报）',
+    src.includes('transferred: received,'), 'progress setState kept');
 }
 
 console.log(`\n[traps] uncaughtException=${uncaughtCount} unhandledRejection=${unhandledRejectionCount}`);

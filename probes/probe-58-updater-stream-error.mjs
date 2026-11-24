@@ -26,6 +26,10 @@
  * 与审计 probe-updater-error.mjs 同姿态（真实 Updater.download + Electron net
  * 仅回合成字节 + 真实 node:fs createWriteStream）。进程级 uncaughtException/
  * unhandledRejection 陷阱全程计数。合成材料，零凭据零额度，零外部网络。
+ * 契约注记（PIT #81 后）：download() 返回 GuiUpdateDownloadResult、状态广播为
+ * shared GuiUpdateState（status/'error'+code）——本探针验收面已随 #81 改挂
+ * 新契约（#81 具名主仓施工，非漂移），#58 钉的收敛链（failed→error/取消→
+ * available/成功→downloaded）逐位对齐。
  *
  * Windows 真盘故障（磁盘满/权限/共享锁）具名边界：未在本机复现（票面同限，
  * EISDIR 足以钉死同一控制流）；负向 open 阶段=真实 fs EISDIR，write/end 阶段
@@ -171,6 +175,7 @@ function makeUpdater(stagingDir) {
   const updater = new Updater({
     baseUrl: () => 'http://synthetic.feed.local',
     stagingDir,
+    channel: () => 'stable', // PIT #81 契约位：GuiUpdateInfo.channel
     broadcast: (state) => broadcasts.push(state),
     log: (m) => logs.push(m)
   });
@@ -196,20 +201,23 @@ console.log('== T1: success path (positive control) ==');
     return synthResponse({ chunks, totalBytes: 4 * CHUNK.length });
   };
   const t0 = Date.now();
-  const state = await updater.download();
-  check('T1a-downloaded', '正常下载收敛 phase=downloaded（availableVersion 记入）',
-    state.phase === 'downloaded' && state.availableVersion === '2.0.0', `phase=${state.phase} in ${Date.now() - t0}ms`);
+  const result = await updater.download(); // PIT #81 起返回 GuiUpdateDownloadResult
+  check('T1a-downloaded', '正常下载收敛 result.ok=true（paths 指向 staging 安装包）',
+    result.ok === true && Array.isArray(result.paths) && result.paths.length === 1, `ok=${result.ok} in ${Date.now() - t0}ms`);
+  check('T1a2-state-downloaded', '状态广播收敛 status=downloaded（info.downloaded=true，renderer downloaded 位）',
+    broadcasts[broadcasts.length - 1].status === 'downloaded' && broadcasts[broadcasts.length - 1].info?.downloaded === true,
+    JSON.stringify(broadcasts[broadcasts.length - 1]));
   const exe = join(staging, 'Juscite-2.0.0-setup.exe');
   let bytesMatch = false;
   try { bytesMatch = createHash('sha512').update(readFileSync(exe)).digest('hex') === sha; } catch { bytesMatch = false; }
   check('T1b-bytes-on-disk', '落盘字节 sha512 与 manifest 一致（真实 fs 全链）', bytesMatch);
   check('T1c-manifest-staged', 'last-manifest.json 落盘（install 链依赖位）', read(join(staging, 'last-manifest.json')).includes('"version": "2.0.0"'));
   check('T1d-broadcast-chain', '广播链 downloading→downloaded（进度位在途）',
-    broadcasts.some((b) => b.phase === 'downloading') && broadcasts[broadcasts.length - 1].phase === 'downloaded',
-    broadcasts.map((b) => b.phase).join(','));
-  check('T1e-progress-flow', '下载中进度事件携带 receivedBytes 递增',
-    broadcasts.filter((b) => b.phase === 'downloading' && b.progress).at(-1)?.progress.receivedBytes === 4 * CHUNK.length,
-    JSON.stringify(broadcasts.filter((b) => b.phase === 'downloading').at(-1)?.progress));
+    broadcasts.some((b) => b.status === 'downloading') && broadcasts[broadcasts.length - 1].status === 'downloaded',
+    broadcasts.map((b) => b.status).join(','));
+  check('T1e-progress-flow', '下载中进度事件携带 transferred 递增至全量（shared GuiUpdateProgress.transferred）',
+    broadcasts.filter((b) => b.status === 'downloading' && b.progress).at(-1)?.progress.transferred === 4 * CHUNK.length,
+    JSON.stringify(broadcasts.filter((b) => b.status === 'downloading').at(-1)?.progress));
 }
 
 // ---------------------------------------------------------------------------
@@ -227,16 +235,17 @@ console.log('== T2: open-phase EISDIR (the ticket anchor) ==');
     }
     return synthResponse({ chunks: chunkArr(2) });
   };
-  const state = await updater.download();
-  check('T2a-caught-by-download', 'EISDIR 落入 download 失败收敛 phase=failed（原缺陷：phase 仍 downloading+未捕获逸出）',
-    state.phase === 'failed', `phase=${state.phase}`);
+  const result = await updater.download();
+  check('T2a-caught-by-download', 'EISDIR 落入 download 失败收敛 result.ok=false（原缺陷：phase 卡 downloading+未捕获逸出）',
+    result.ok === false, `ok=${result.ok} message=${result.message}`);
   check('T2b-message-named', '失败消息具名底层错误（EISDIR 可辨识）',
-    /failed/i.test(state.error ?? '') && /EPERM|EISDIR|directory|permission/i.test(state.error ?? ''), state.error);
+    /failed/i.test(result.message ?? '') && /EPERM|EISDIR|directory|permission/i.test(result.message ?? ''), result.message);
+  check('T2b2-state-error', '状态广播收敛 status=error code=download_failed（renderer error 面）',
+    broadcasts[broadcasts.length - 1].status === 'error' && broadcasts[broadcasts.length - 1].code === 'download_failed',
+    JSON.stringify(broadcasts[broadcasts.length - 1]));
   check('T2c-no-uncaught', '进程级 uncaughtException 陷阱零命中（原缺陷=逸出）', uncaughtCount === 0, `uncaught=${uncaughtCount}`);
   check('T2d-user-dir-survives', '目标位上的用户目录幸存（清理只 unlink 文件，不 rm 目录）',
     statSync(target).isDirectory(), statSync(target).isDirectory() ? 'dir intact' : 'GONE');
-  check('T2e-broadcast-failed', '广播链含 downloading→failed（renderer 可见）',
-    broadcasts[broadcasts.length - 1].phase === 'failed', broadcasts.map((b) => b.phase).join(','));
   check('T2f-no-partial', 'staging 无普通文件半成品残留（残留的同名条目=用户目录本体，T2d 已断其幸存）',
     readdirSync(staging).every((f) => statSync(join(staging, f)).isDirectory()), readdirSync(staging).join(','));
 }
@@ -260,8 +269,10 @@ console.log('== T3: cancel mid-download ==');
   await sleep(150); // 让前两块落盘（半成品在案）
   const partialBefore = existsSync(join(staging, 'Juscite-2.0.0-setup.exe'));
   updater.cancel();
-  const state = await pending;
-  check('T3a-available-on-cancel', '取消收敛 phase=available（原语义原样，不误报 failed）', state.phase === 'available', `phase=${state.phase}`);
+  const result = await pending;
+  check('T3a-available-on-cancel', '取消收敛 status=available（原语义原样，不误报 error）',
+    result.ok === false && broadcasts[broadcasts.length - 1].status === 'available',
+    `ok=${result.ok} status=${broadcasts[broadcasts.length - 1].status}`);
   check('T3b-partial-cleaned', '取消后半成品被清理（失败清理半成品覆盖取消路径）',
     partialBefore && !existsSync(join(staging, 'Juscite-2.0.0-setup.exe')), `partialBefore=${partialBefore}`);
   check('T3c-no-uncaught', '取消链零未捕获异常', uncaughtCount === 0, `uncaught=${uncaughtCount}`);
@@ -273,7 +284,7 @@ console.log('== T3: cancel mid-download ==');
 console.log('== T4: sha512 mismatch ==');
 {
   const staging = mkdtempSync(join(tmpdir(), 'probe58-t4-'));
-  const { updater } = makeUpdater(staging);
+  const { updater, broadcasts } = makeUpdater(staging);
   const goodSha = createHash('sha512').update(Buffer.alloc(8)).digest('hex'); // 故意错
   STAGE.fetchImpl = async (url) => {
     if (String(url).endsWith('/latest.json')) {
@@ -281,8 +292,11 @@ console.log('== T4: sha512 mismatch ==');
     }
     return synthResponse({ chunks: chunkArr(2) });
   };
-  const state = await updater.download();
-  check('T4a-failed-named', 'sha512 不匹配收敛 failed 且消息具名', state.phase === 'failed' && /sha512/i.test(state.error ?? ''), state.error);
+  const result = await updater.download();
+  check('T4a-failed-named', 'sha512 不匹配收敛 ok=false 且消息具名', result.ok === false && /sha512/i.test(result.message ?? ''), result.message);
+  check('T4a2-state-error', '状态广播 status=error（code=download_failed）',
+    broadcasts[broadcasts.length - 1].status === 'error' && broadcasts[broadcasts.length - 1].code === 'download_failed',
+    JSON.stringify(broadcasts[broadcasts.length - 1]));
   check('T4b-corrupt-not-staged', '损坏载荷已被清理（不再滞留 staging；原缺陷=留在盘上）',
     !existsSync(join(staging, 'Juscite-2.0.0-setup.exe')),
     `exists=${existsSync(join(staging, 'Juscite-2.0.0-setup.exe'))} listing=[${readdirSync(staging).join(',')}]`);
@@ -302,8 +316,8 @@ console.log('== T5: HTTP failure control ==');
     }
     return { ok: false, status: 403, headers: { get: () => null }, body: null };
   };
-  const state = await updater.download();
-  check('T5a-http-failed', 'HTTP 403 收敛 failed（原语义原样）', state.phase === 'failed' && /403/.test(state.error ?? ''), state.error);
+  const result = await updater.download();
+  check('T5a-http-failed', 'HTTP 403 收敛 ok=false 消息具名（原语义原样）', result.ok === false && /403/.test(result.message ?? ''), result.message);
 }
 
 // ---------------------------------------------------------------------------

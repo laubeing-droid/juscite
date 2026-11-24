@@ -20,6 +20,7 @@ import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'no
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { EventChannel } from '../shared/channels.js';
+import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
 import { LogSink } from './logs.js';
 import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keychain-bridge.js';
 import { SecretStore } from './secure-store.js';
@@ -186,6 +187,9 @@ try {
 const updater = new Updater({
   baseUrl: () => settings.get().updateBaseUrl,
   stagingDir: join(app.getPath('userData'), 'updates'),
+  // PIT #81: release channel reported in GuiUpdateInfo (settings radio value;
+  // the feed itself stays single, so the check/download calls ignore it as before).
+  channel: () => normalizeGuiUpdateChannel(settings.get().guiUpdate?.channel),
   broadcast: (state) => broadcast('gui:update-state', state),
   log: (message) => logs.append({ category: 'updater', message })
 });
