@@ -416,7 +416,12 @@ export class DshPluginHost {
   /** 退役：ModuleHost 逆序 dispose + shim 级 disposer + staging 清理 + 柜台表清空。 */
   disposeAll(): string[] {
     const order = this.host.disposeAll();
-    for (const [id, list] of this.shimDisposers) {
+    // PIT #90（RV-43）：shim 级 disposer 跨插件按挂载逆序退役（与 ModuleHost
+    // 逆序同构，module-contract §2「一次性启动 → 逆序 dispose」契约）——原实现
+    // Map 按首次插入序迭代，列表内倒序只覆盖插件内部，跨插件仍 A→B 正序。
+    const shimIds = [...this.shimDisposers.keys()].reverse();
+    for (const id of shimIds) {
+      const list = this.shimDisposers.get(id)!;
       for (let i = list.length - 1; i >= 0; i--) {
         try {
           list[i]!();
