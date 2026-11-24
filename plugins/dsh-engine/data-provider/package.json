@@ -1,0 +1,24 @@
+{
+  "name": "@juscite/dsh-data-provider",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite data-provider Host half (#122 step 6): read-only aggregation of the runtime's existing case/schedule read routes, served as the provider plugin's standard same-origin HTTP face. Data is loopback-read from the runtime (/v1/juscite.cases.registry/*, /v1/juscite.schedule.board/*) over the standard authenticated HTTP face - no dedicated runtime data backdoor.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

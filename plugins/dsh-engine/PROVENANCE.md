@@ -210,6 +210,24 @@
   库文件定位=上游 resolveDataDir 同款（config.dataDir > JUSCITE_CASES_DIR >
   $DSH_HOME/data/juscite-cases）。
 
+## data-provider 包（#122 步6，验收⑤；来源=本仓新写，非上游拷贝）
+
+- 来源：**本仓新写**（2026-11-24，#122 插件通道步6；不属 engine fork/上游对表面，
+  与 flow/legal 宿主半同一「本仓新写，SHA 随 git 提交自证」口径）。四件套：
+  `data-provider/index.js` + package.json + cordis.patch.yml + README.md。
+- 能力：案件/日程读面**提供方插件**——读面数据=回环读 runtime 既有读路由
+  （`/v1/juscite.cases.registry/cases[|/search|/:id]`、`/v1/juscite.schedule.board/events`，
+  标准 Bearer 鉴权 HTTP；127.0.0.1 自进程=airplane-gate.ts 既有 loopback 非出站归类；
+  runtime-face.ts RUNTIME_URL 同款先例）。回环地址/凭据经 serve-entry 挂载前注入的
+  `JUSCITE_RUNTIME_URL`/`JUSCITE_RUNTIME_TOKEN`（键名与 runtime-face.ts 同名同义）。
+  消费方经 `/v1/dsh/plugin-api/api/juscite-data-provider/*` 标准分派行调用（步3 接线）；
+  **runtime 侧零新增数据路由**（I-1 保持 253 行，不开数据后门=#94 裁定原文语义）。
+- 挂载面：G2 柜台登记 3 条只读 exact 路由（state/cases/schedule）；**零模型工具**
+  （catalog 保持步4 基线 41 条；读面面向插件/壳消费方）。inject=['connection']。
+- 诚实边界（README 同文）：日程无 caseId 维度（cases-registry 模块头注具名）；
+  零存储零写面；上游不可达=具名状态码透传不冒充空数据。
+- 池内 G2 路由合计随之 45→48（本包 +3）；工具合计 41 不变。
+
 ## skills 包 compat 补丁（挂载必需，具名存证）
 
 - 现象：上游 DSH 对无 `execute` 的 defineTool **惰性校验**（skills 七工具在
@@ -228,7 +246,7 @@
   其余 13 文件仍与 fork 逐字节等值。上游基线升级（#33 跟踪制度触发 delta 票）时
   本补丁随链重放。
 
-## 池内七包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账 + issue #27 案件风险体检）
+## 池内八包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账 + issue #27 案件风险体检 + #122 步6 数据提供方面）
 
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
@@ -239,6 +257,7 @@
 | `legal/`（@juscite/dsh-legal，批7-05 #23） | CSV 导出公式注入守卫（任一行首=+-@\t\r 闭集[全角折半角/零宽剥离]前置 `'` 转义；纯数字金额豁免；除前置 `'` 外零改写） | csv_export_guard（1） |
 | `schedule-links/`（@juscite/dsh-schedule-links，批7-08 #26） | 案件↔原生自动化任务关联账（UNIQUE(case_id,schedule_id) 幂等+任务在册快照/缺席手工关联）+案件侧提醒登记表（登记/列表/完成/ upcoming 窗口） | case_schedule_list / schedule_link / schedule_unlink / reminder_create / reminder_list / reminder_done（6） |
 | `cases/`（@juscite/dsh-cases 作用域挂载面，批7-09 #27） | 案件风险体检 caseRisk（9 类可解释规则→0–100 分+low/medium/high+findings+suggestions，纯规则零模型；能力单一事实源=upstream/ 整包逐字节驻留） | case_risk（1）[冗余面不挂载：上游另 20 工具+26 路由=主仓 M01/M02/M03/M05/M10 等价物，具名不挂载] |
+| `data-provider/`（@juscite/dsh-data-provider，#122 步6） | 案件/日程读面提供方（回环读 runtime 既有读路由，标准 Bearer 面；零存储零写面零模型工具） | （0；G2 只读 3 路由 /api/juscite-data-provider/*，消费方经 /v1/dsh/plugin-api/ 分派行） |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面
@@ -249,8 +268,8 @@ docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-tem
 包内冗余面治理：client-* 渲染包（client-cases/client-docs/client-skills 等）**不进池**
 = 不挂载即治理；各包自身的 `connection.fetch` HTTP 面（/api/juscite-workspace/* 9、
 /api/juscite-skills/* 8、/api/juscite-docs/* 18、/api/juscite-schedule-links/* 9、
-/api/juscite-cases/cases/risk 1，合计 45 条[批7-08 #26 增 9、批7-09 #27 增 1]）在 Juscite 宿主落 G2 柜台登记
-（#21），HTTP 服务接线属 #21 具名残项（serve-entry 接线时并入同源栅栏），本票不接线。
+/api/juscite-cases/cases/risk 1、/api/juscite-data-provider/* 3，合计 48 条[批7-08 #26 增 9、批7-09 #27 增 1、#122 步6 增 3]）在 Juscite 宿主落 G2 柜台登记
+（#21），HTTP 服务接线已由 #122 步3 `/v1/dsh/plugin-api/*` 分派行接通（G2 requestRejection 栅栏同面照表执行）。
 
 ## SHA-256（池内文件，2026-11-21 实测）
 

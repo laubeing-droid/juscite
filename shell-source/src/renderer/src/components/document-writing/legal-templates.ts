@@ -142,8 +142,11 @@ function labelFromPlaceholder(id: string): string {
 
 export function withInferredTemplateFields(template: LegalTemplate): LegalTemplate {
   const knownIds = new Set(template.fields.map((field) => field.id))
+  // `?? ''` is type-level only (main tsconfig compiles this data module under
+  // noUncheckedIndexedAccess; #122 步7 template-library imports it) — the regex
+  // group always matches, so match[1] is a string at runtime.
   const placeholders = [...template.content.matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g)]
-    .map((match) => match[1])
+    .map((match) => match[1] ?? '')
     .filter((id, index, all) => all.indexOf(id) === index && !knownIds.has(id))
 
   if (placeholders.length === 0) return template

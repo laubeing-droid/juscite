@@ -1,0 +1,11 @@
+# Juscite data-provider bundle layer.
+#
+# Host half of the data-provider plugin (#122 step 6 / 验收⑤): serves the
+# case/schedule read faces as a provider plugin. Its own data source is a
+# loopback HTTP read of the runtime's EXISTING read routes (standard face,
+# bearer-authenticated; 127.0.0.1 self-process = non-outbound per
+# runtime/src/modules/airplane-gate.ts loopback classification). No dedicated
+# runtime data route is opened - the I-1 route table gains nothing here.
+- insert:
+    - id: juscite-data-provider
+      name: '@juscite/dsh-data-provider'

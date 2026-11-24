@@ -1,0 +1,205 @@
+/**
+ * Juscite data provider — Host half (#122 步6，验收⑤).
+ *
+ * 案件/日程读面的**提供方插件**：把 runtime 既有读路由聚合为标准同源 HTTP 读面，
+ * 消费方经标准接口调用（/v1/dsh/plugin-api/api/juscite-data-provider/* 分派行，
+ * 步3 已接线；任何带凭据的 HTTP 客户端同一面）。
+ *
+ * 数据源 = **回环读 runtime 既有读路由**（不开 runtime 数据后门的正面实现）：
+ *
+ *   GET /v1/juscite.cases.registry/cases            案件列表 {cases, count}
+ *   GET /v1/juscite.cases.registry/cases/search?q=  案件搜索 {cases, count, q}
+ *   GET /v1/juscite.cases.registry/cases/:id        单案
+ *   GET /v1/juscite.schedule.board/events?limit=    日程事件 {events, count}
+ *
+ * 回环 = 本进程 127.0.0.1 HTTP（airplane-gate.ts「loopback 127.0.0.1 本机自进程，
+ * 不出网，不过闸」既有归类；tools/runtime-face.ts 的 RUNTIME_URL 同款先例）。
+ * 地址/凭据经 serve-entry 注入的进程环境取（#122 步6 具名接线）：
+ *
+ *   JUSCITE_RUNTIME_URL    http://127.0.0.1:<port>（serve-entry 挂载前注入）
+ *   JUSCITE_RUNTIME_TOKEN  Bearer 凭据（spawn 环境在场即用；--insecure 态不设不需）
+ *
+ * 两者皆缺 = 具名 503（不冒充空数据）。鉴权语义与 runtime /v1 面一致：
+ * insecure 态免凭据，token 态 Bearer（http-server.ts isAuthorized）。
+ *
+ * 提供方 HTTP API（G2 connection exact 表，只读 GET/HEAD）：
+ *
+ *   GET /api/juscite-data-provider/state     → { ok, runtime, providers }
+ *   GET /api/juscite-data-provider/cases     → { ok, source, cases, count }
+ *       ?limit=N 列表 / ?q=搜索 / ?id=单案（三者互斥，id 优先）
+ *   GET /api/juscite-data-provider/schedule  → { ok, source, events, count }
+ *       ?limit=N 列表 / ?date=YYYY-MM-DD 按 start 日期过滤（本地过滤）
+ *
+ * 维度注记（诚实形态）：runtime 日程事件无案件关联字段（cases-registry 模块
+ * 头注「schedule 域仍无 caseId 维度」），本读面不冒充 caseId 过滤——案件↔日程
+ * 的关联域 = @juscite/dsh-schedule-links（links/reminders 自有库），聚合不在
+ * 本件范围。
+ *
+ * 只读纪律：本包零存储、零写路由；上游读路由的写面（POST/PATCH/DELETE）不桥接。
+ *
+ * @module @juscite/dsh-data-provider
+ */
+
+/** Stable Cordis plugin name; matches the profile patch row id. */
+export const name = 'juscite-data-provider'
+
+/** The authenticated API channel (G2). No model tools: the catalog stays at the
+ * 步4 baseline (41 juscite-dsh records) - the read face is for plugin/IPC
+ * consumers, not the model. */
+export const inject = ['connection']
+
+const CASES_SOURCE = '/v1/juscite.cases.registry'
+const SCHEDULE_SOURCE = '/v1/juscite.schedule.board'
+
+/** Build an Error carrying the HTTP status the route wrapper should answer with. */
+function providerError(message, status = 400) {
+  const error = new Error(message)
+  error.dataProviderStatus = status
+  return error
+}
+
+function str(value, fallback = '') {
+  return typeof value === 'string' ? value.trim() : fallback
+}
+
+/** Resolve the runtime loopback base URL (config > env); '' when unconfigured.
+ * Resolved per request: serve-entry injects JUSCITE_RUNTIME_URL in the listen
+ * callback (actual bound port), which completes AFTER plugin mount — the
+ * existing assembly order — so apply-time caching would latch ''. */
+function resolveRuntimeBase(config) {
+  if (typeof config?.baseUrl === 'string' && config.baseUrl.trim() !== '') {
+    return config.baseUrl.trim().replace(/\/+$/, '')
+  }
+  const fromEnv = str(process.env.JUSCITE_RUNTIME_URL)
+  return fromEnv === '' ? '' : fromEnv.replace(/\/+$/, '')
+}
+
+/**
+ * One loopback read of a runtime /v1 route. Throws a named providerError with
+ * the upstream status on non-2xx; returns the parsed JSON body.
+ * @param {string} base - runtime base URL ('' = unconfigured → 503).
+ * @param {string} path - route path with query string.
+ * @returns {Promise<unknown>}
+ */
+async function loopbackRead(base, path) {
+  if (base === '') {
+    throw providerError('runtime 回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）', 503)
+  }
+  const token = str(process.env.JUSCITE_RUNTIME_TOKEN)
+  let res
+  try {
+    res = await fetch(`${base}${path}`, {
+      headers: {
+        accept: 'application/json',
+        ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
+      },
+      signal: AbortSignal.timeout(20_000),
+    })
+  } catch (error) {
+    throw providerError(`runtime 回环读失败 ${path}: ${error instanceof Error ? error.message : String(error)}`, 502)
+  }
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    const message = body && typeof body === 'object' && typeof body.message === 'string'
+      ? body.message
+      : ''
+    throw providerError(`runtime 读路由 ${path} -> HTTP ${res.status}${message === '' ? '' : `: ${message}`}`, res.status)
+  }
+  return body
+}
+
+/** GET/HEAD-only JSON responder. */
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+})
+
+/** Positive bounded integer from a query value; undefined when absent. */
+function limitParam(url) {
+  const raw = url.searchParams.get('limit')
+  if (raw === null || raw.trim() === '') return undefined
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 1) throw providerError('limit 必须是正整数', 400)
+  return Math.min(Math.floor(n), 1000)
+}
+
+/** Events whose start falls on `date` (YYYY-MM-DD, local prefix match on ISO). */
+function filterEventsByDate(events, date) {
+  return events.filter((event) => str(event?.start).slice(0, 10) === date)
+}
+
+/**
+ * Register the data-provider plugin: the read-only provider HTTP API.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ * @param {{ baseUrl?: string }} [config] - optional runtime base URL override.
+ */
+export function apply(ctx, config) {
+  /** Base is resolved lazily per request (see resolveRuntimeBase comment). */
+  const base = () => resolveRuntimeBase(config)
+
+  /**
+   * Register one read-only JSON route on the shared API channel. The G2
+   * dispatch path (步3 http-server 分派行) already applies the connection
+   * requestRejection Host barrier before resolving this table - same posture
+   * as the other pool packages.
+   * @param {string} path - suffix below `/api/juscite-data-provider`.
+   * @param {(request: Request) => Promise<Response>} handler - route body.
+   */
+  const apiRoute = (path, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-data-provider${path}`,
+    methods: ['GET', 'HEAD'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        return await handler(request)
+      } catch (error) {
+        const status = Number(error?.dataProviderStatus) || 400
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+      }
+    },
+  }), `juscite-data-provider: /api/juscite-data-provider${path}`)
+
+  apiRoute('/state', async () => {
+    const runtimeBase = base()
+    return json({
+      ok: true,
+      runtime: runtimeBase === '' ? 'missing' : 'configured',
+      providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE },
+    })
+  })
+
+  apiRoute('/cases', async (request) => {
+    const url = new URL(request.url)
+    const id = str(url.searchParams.get('id'))
+    const q = str(url.searchParams.get('q'))
+    const limit = limitParam(url)
+    if (id !== '') {
+      const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/${encodeURIComponent(id)}`)
+      return json({ ok: true, source: `${CASES_SOURCE}/cases/:id`, case: single })
+    }
+    if (q !== '') {
+      const search = await loopbackRead(base(), `${CASES_SOURCE}/cases/search?q=${encodeURIComponent(q)}`)
+      return json({ ok: true, source: `${CASES_SOURCE}/cases/search`, ...search })
+    }
+    const query = limit === undefined ? '' : `?limit=${limit}`
+    const list = await loopbackRead(base(), `${CASES_SOURCE}/cases${query}`)
+    return json({ ok: true, source: `${CASES_SOURCE}/cases`, ...list })
+  })
+
+  apiRoute('/schedule', async (request) => {
+    const url = new URL(request.url)
+    const limit = limitParam(url)
+    const date = str(url.searchParams.get('date'))
+    const query = limit === undefined ? '' : `?limit=${limit}`
+    const list = await loopbackRead(base(), `${SCHEDULE_SOURCE}/events${query}`)
+    const events = Array.isArray(list?.events) ? list.events : []
+    const filtered = date === '' ? events : filterEventsByDate(events, date)
+    return json({
+      ok: true,
+      source: `${SCHEDULE_SOURCE}/events`,
+      events: filtered,
+      count: filtered.length,
+      ...(date === '' ? {} : { date }),
+    })
+  })
+}

@@ -16,7 +16,7 @@
  *     capability registry calls back into these)
  */
 import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage } from 'electron';
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { EventChannel } from '../shared/channels.js';
@@ -30,6 +30,7 @@ import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
 import { registerIpc, registerShellLog } from './ipc.js';
+import { importTemplatesOnce } from './template-library.js';
 import {
   resolveDataRoot,
   resolveRuntimeDataDir,
@@ -542,6 +543,38 @@ async function bootstrap(): Promise<void> {
             message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}`
           });
         });
+      // #122 步7（验收⑥）模板归一：既有模板一次性导入 docs 库。一次性语义=
+      // 完成标记文件（template-import-122.json）；标记缺失时执行（含一次 4s
+      // 宽限重试——docs 插件挂载与 runtime ready 存在装配竞态）；算法按名对账
+      // 幂等（中断后重跑不产生重复）。导入完成前渲染端读面=docs 现有内容
+      // （部分导入可见，下次启动补齐）——诚实形态，不冒充完整。
+      const importMarker = join(userData, 'template-import-122.json');
+      const runImport = (attempt: number): void => {
+        void importTemplatesOnce(runtime, templates, (message) => {
+          logs.append({ category: 'templates', message });
+        }).then((report) => {
+          if (!report.ran) {
+            if (attempt === 0) setTimeout(() => runImport(1), 4_000);
+            else logs.append({ category: 'templates', message: '模板导入未执行（docs 库不可达；下次启动重试）' });
+            return;
+          }
+          if (!existsSync(importMarker)) {
+            writeFileSync(
+              importMarker,
+              JSON.stringify({
+                done: true,
+                at: new Date().toISOString(),
+                created: report.created.length,
+                skipped: report.skipped.length,
+                failed: report.failed.length
+              }, null, 2),
+              { encoding: 'utf8', mode: 0o600 }
+            );
+            logs.append({ category: 'templates', message: '模板一次性导入完成（标记落盘 template-import-122.json）' });
+          }
+        });
+      };
+      if (!existsSync(importMarker)) runImport(0);
     }
   }
 
