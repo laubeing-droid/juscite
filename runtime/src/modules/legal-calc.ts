@@ -113,12 +113,20 @@ const COURT_FEE_TIERS = [
 
 type TierRow = Record<string, string | number>;
 
-function tieredFee(amountCents: bigint, tiers: typeof COURT_FEE_TIERS): { rows: TierRow[]; total: bigint } {
+/** 分段累进费（#68：zeroFlat=零金额/不涉财产的「每件」定额档，在首档提前
+ * 退出之前判——保全费 0 元仍落 30 元最低档，不静默回 0；诉讼费面不传=原样）。 */
+function tieredFee(amountCents: bigint, tiers: typeof COURT_FEE_TIERS, zeroFlat?: { flat_cents: bigint; label: string }): { rows: TierRow[]; total: bigint } {
   const rows: TierRow[] = [];
   let lower = 0n;
   let total = 0n;
   for (const t of tiers) {
-    if (amountCents <= lower) break;
+    if (amountCents <= lower) {
+      if (rows.length === 0 && zeroFlat) {
+        rows.push({ 区间: zeroFlat.label, 费用元: centsToYuanString(zeroFlat.flat_cents) });
+        total += zeroFlat.flat_cents;
+      }
+      break;
+    }
     const part = (t.upper == null || amountCents < t.upper) ? amountCents - lower : t.upper - lower;
     let fee: bigint;
     if (t.kind === 'flat') {
@@ -305,7 +313,10 @@ const CALCS: Record<string, (p: Record<string, unknown>) => CalcResult> = {
 
   'court_fee.preservation'(p) {
     const amount = checkAmountRange(requireNonNegCents(p.amount_yuan, '保全财产数额'));
-    const { rows, total } = tieredFee(amount, PRESERVE_TIERS);
+    // #68：零金额=不涉财产情形，首档「每件 30 元」定额照落（档位标签同源不双写；
+    // 首档=flat 形由 PRESERVE_TIERS 字面量序保证，非空断言收窄联合类型）
+    const zeroFlat = { flat_cents: PRESERVE_TIERS[0]!.flat_cents!, label: PRESERVE_TIERS[0]!.label };
+    const { rows, total } = tieredFee(amount, PRESERVE_TIERS, zeroFlat);
     let finalTotal = total;
     if (finalTotal > PRESERVE_CAP_CENTS) {
       rows.push({ 说明: `累计 ${centsToYuanString(finalTotal)} 元超上限，按 5000 元计（14 条(二)但书）` });
