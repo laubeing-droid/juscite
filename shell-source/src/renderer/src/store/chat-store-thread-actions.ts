@@ -1,4 +1,4 @@
-import type { AgentProvider, NormalizedThread, ReviewTarget, ThreadEventSink } from '../agent/types'
+import type { AgentProvider, NormalizedThread, ThreadEventSink } from '../agent/types'
 import { getProvider } from '../agent/registry'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import i18n from '../i18n'
@@ -123,7 +123,7 @@ function scheduleThreadStreamRecovery(get: ChatStoreGet, threadId: string): void
 
 export function createThreadActions(
   { set, get, sseAbortRef }: StoreActionContext
-): Pick<ChatState, 'createThread' | 'recoverActiveTurn' | 'selectThread' | 'drainQueuedMessages' | 'removeQueuedMessage' | 'sendMessage' | 'reviewActiveThread'> {
+): Pick<ChatState, 'createThread' | 'recoverActiveTurn' | 'selectThread' | 'drainQueuedMessages' | 'removeQueuedMessage' | 'sendMessage'> {
   let activeTurnRecovery: { threadId: string; promise: Promise<boolean> } | null = null
   return {
   createThread: async (options = {}) => {
@@ -765,102 +765,7 @@ export function createThreadActions(
     }
   },
 
-  reviewActiveThread: async (target: ReviewTarget) => {
-    if (!(await ensureRuntimeReadyForAction(set, get))) {
-      return false
-    }
-    const p = getProvider()
-    if (typeof p.reviewThread !== 'function') {
-      set({ error: i18n.t('common:reviewUnavailable') })
-      return false
-    }
-    if (get().busy || get().blocks.some(hasPendingRuntimeWork)) {
-      set({ error: i18n.t('common:composerQueuePlaceholder') })
-      return false
-    }
-    let activeThreadId = get().activeThreadId
-    try {
-      if (!activeThreadId) {
-        const settings = await rendererRuntimeClient.getSettings()
-        const workspaceRoot = normalizeWorkspaceRoot(settings.workspaceRoot)
-        if (!workspaceRoot) {
-          set({ error: i18n.t('common:workspaceRequiredToCreateThread') })
-          return false
-        }
-        const codeWorkspaceRoots = rememberCodeWorkspaceRoots(get().codeWorkspaceRoots, [workspaceRoot])
-        set({ codeWorkspaceRoots })
-        const reusableThreadId = await findReusableEmptyThreadId(
-          get(),
-          p,
-          workspaceRoot,
-          (thread) => isCodeThread(thread, get().clawChannels)
-        )
-        const createdThread =
-          reusableThreadId == null
-            ? await p.createThread({
-                workspace: workspaceRoot,
-                title: i18n.t('common:slashCommandReviewTitle'),
-                mode: 'agent'
-              })
-            : null
-        activeThreadId = reusableThreadId ?? createdThread?.id ?? null
-        if (!activeThreadId) throw new Error('Failed to resolve target thread id.')
-        set((s) => ({
-          activeThreadId,
-          codeWorkspaceRoots: rememberCodeWorkspaceRoots(s.codeWorkspaceRoots, [workspaceRoot, createdThread?.workspace]),
-          lastSeq: 0,
-          inspectorSelectedId: null,
-          threads:
-            createdThread && !s.threads.some((thread) => thread.id === createdThread.id)
-              ? [createdThread, ...s.threads]
-              : s.threads
-        }))
-      }
-      const threadSnap = get().threads.find((thread) => thread.id === activeThreadId)
-      const composerModel = get().composerModel.trim()
-      const userModelChip = optimisticUserModelLabel(composerModel, threadSnap?.model)
-      const seqAtSend = get().lastSeq
-      resetBusyRecoveryAttempts()
-      sseAbortRef.current?.abort()
-      sseAbortRef.current = null
-      clearBusyWatchdog()
-      set({
-        busy: true,
-        liveReasoning: '',
-        liveAssistant: '',
-        error: null,
-        runtimeErrorDetail: null,
-        currentTurnId: null,
-        currentTurnUserId: null
-      })
-      const { turnId, userMessageItemId } = await p.reviewThread(activeThreadId, target, {
-        ...(composerModel ? { model: composerModel } : {})
-      })
-      if (userMessageItemId && userModelChip) {
-        rememberTurnModel(activeThreadId, userMessageItemId, userModelChip)
-      }
-      set({ currentTurnId: turnId })
-      const ac = new AbortController()
-      sseAbortRef.current = ac
-      const sink = buildThreadEventSink(set, get, { threadId: activeThreadId, signal: ac.signal })
-      subscribeThreadEventsWithRecovery(p, activeThreadId, seqAtSend, sink, ac.signal, get)
-      armBusyWatchdog(set, get)
-      await get().refreshThreads()
-      return true
-    } catch (e) {
-      clearBusyWatchdog()
-      set({
-        error: formatRuntimeError(e),
-        busy: false,
-        currentTurnId: null,
-        currentTurnUserId: null,
-        ...(shouldOpenSettingsForError(e)
-          ? { route: 'settings' as const, settingsSection: 'agents' as const }
-          : {})
-      })
-      await get().refreshThreads()
-      return false
-    }
-  },
+  // T08 模型直调 review 退役注记（2026-11-24，#103）：reviewActiveThread 动作随 runtime
+  // /v1/threads/:id/review 三桩路由（501 调试桩）整体退役移除；承接=独立评审代理。
   }
 }

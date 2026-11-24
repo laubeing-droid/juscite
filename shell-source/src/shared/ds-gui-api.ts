@@ -264,29 +264,6 @@ export type SseEventPayload = { streamId: string; data: unknown }
 export type SseEndPayload = { streamId: string }
 export type SseErrorPayload = { streamId: string; status?: number; message?: string }
 
-export type LegalResearchExportResult =
-  | { ok: true; path: string; formatPreserved?: boolean; warning?: string }
-  | { ok: false; canceled: true; message?: string }
-  | { ok: false; canceled: false; message: string }
-
-export type LegalResearchExportPayload = {
-  html?: string
-  markdown?: string
-  templateId?: string
-  templateName?: string
-  defaultName: string
-}
-
-export type MarkdownDocumentExportPayload = {
-  markdown: string
-  defaultName: string
-}
-
-export type MarkdownDocumentExportResult =
-  | { ok: true; path: string }
-  | { ok: false; canceled: true; message?: string }
-  | { ok: false; canceled: false; message: string }
-
 export type DocumentMaterialExtractionPayload = {
   fileName: string
   mimeType?: string
@@ -413,12 +390,8 @@ export type DsGuiApi = {
   copyWriteDocumentAsRichText: (
     payload: WriteRichClipboardPayload
   ) => Promise<WriteRichClipboardResult>
-  exportLegalResearchToWord: (
-    payload: LegalResearchExportPayload
-  ) => Promise<LegalResearchExportResult>
-  exportMarkdownDocument: (
-    payload: MarkdownDocumentExportPayload
-  ) => Promise<MarkdownDocumentExportResult>
+  // #103 D04 旧导出按钮清退（2026-11-24）：exportLegalResearchToWord /
+  // exportMarkdownDocument 方法类型随两死通道退役移除（main 从无 handler）。
   startSse: (threadId: string, sinceSeq: number, streamId?: string) => Promise<{ streamId: string }>
   stopSse: (streamId: string) => Promise<boolean>
   onSseEvent: (handler: (payload: SseEventPayload) => void) => () => void

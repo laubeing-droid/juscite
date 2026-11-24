@@ -18,6 +18,13 @@
  * 既有路由 /v1/juscite.airplane.gate/state（GET/READ + POST/WRITE，零新路由，
  * I-1 不动）；白名单实数 96→98（112=0.2.0 原件史额，历次退役后现行 96，
  * #100 注记沿用票面史口径），LEDGER 随票重出。
+ *
+ * 退役注记（2026-11-24 #103，业主终裁 D04 旧导出按钮砍除）：legal-research:export-word /
+ * document:export-markdown 两通道退役——壳 main 从无 handler（B0-R1a 响亮
+ * not_implemented 桩），按钮=四 UI 入口（文书 Word/MD + 研究 Word/MD）随批
+ * 清零；新导出承接=buildDocx（#20 docs 管线）+富文本复制（#91），两通道原样
+ * 不动。白名单 95→93（95=#116 D08 三通道退役后实数；#97 注记所记 98 为其时
+ * 史额，#116 未随批改注）。
  */
 
 /** All invoke channels the renderer may call, in the original preload order. */
@@ -76,8 +83,6 @@ export const INVOKE_CHANNELS = [
   'file:unwatch-workspace',
   'write:export',
   'write:copy-rich-text',
-  'legal-research:export-word',
-  'document:export-markdown',
   'write:inline-completion',
   // #116 D08 死按钮清退（2026-11-24）：document:generate / templates:learn /
   // templates:generate 三通道退役——壳 main 从无 handler（B0-R1a 响亮 not_implemented

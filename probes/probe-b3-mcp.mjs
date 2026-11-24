@@ -186,7 +186,8 @@ setInterval(() => {}, 30000);
     },
   });
   try {
-    if (!(await waitReady(rt, 15000))) throw new Error(`opencode runtime not ready: ${rt.stderr.slice(-300)}`);
+    if (!(await waitReady(rt, 90000))) throw new Error(`opencode runtime not ready: ${rt.stderr.slice(-300)}`);
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     // D1: pre-warm honest face - the sidecar is lazy (first turn boots it), a
     // diagnostics read must never burn a kernel boot nor fake a connected state
     const cold = await req(rt, '/v1/runtime/tools');

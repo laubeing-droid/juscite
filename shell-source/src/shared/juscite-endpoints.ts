@@ -73,10 +73,9 @@ export function jusciteThreadCompactPath(threadId: string): string {
   return `${jusciteThreadPath(threadId)}/compact`
 }
 
-export const JUSCITE_THREAD_REVIEW_TEMPLATE = '/v1/threads/{id}/review'
-export function jusciteThreadReviewPath(threadId: string): string {
-  return `${jusciteThreadPath(threadId)}/review`
-}
+// T08 模型直调 review 退役注记（2026-11-24，#103）：JUSCITE_THREAD_REVIEW_TEMPLATE
+// 与 jusciteThreadReviewPath 随 runtime /v1/threads/:id/review 三桩路由（501 调试
+// 桩）整体退役移除；review 职能由独立评审代理承担。
 
 export const JUSCITE_THREAD_TURNS_TEMPLATE = '/v1/threads/{id}/turns'
 export function jusciteThreadTurnsPath(threadId: string): string {

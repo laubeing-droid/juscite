@@ -4,7 +4,6 @@ import type {
   NormalizedThread,
   QuotedRef,
   RuntimeConnectionStatus,
-  ReviewTarget,
   ThreadGoal,
   ThreadGoalStatus,
   ThreadTodoList,
@@ -245,7 +244,6 @@ export type ChatState = {
   selectThread: (id: string) => Promise<void>
   recoverActiveTurn: () => Promise<boolean>
   sendMessage: (text: string, mode?: string, overrides?: SendMessageOverrides) => Promise<boolean>
-  reviewActiveThread: (target: ReviewTarget) => Promise<boolean>
   drainQueuedMessages: () => Promise<void>
   removeQueuedMessage: (id: string) => void
   rewindAndResend: (userBlockId: string, newText: string) => Promise<void>

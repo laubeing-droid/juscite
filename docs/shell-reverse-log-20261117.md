@@ -81,6 +81,9 @@ shell-source/                         # 新建，未另开仓
 
 > 增补重出（2026-11-24，#97 全局离线开关）：airplane:get/set 两通道新增（跑路版 A26 交互正本同名校，经壳 main 薄代理接 runtime M21 出站闸既有 state 路由 /v1/juscite.airplane.gate/state——零新路由，I-1 不动；持久真源=模块库，壳零第二份持久化）。本次 LEDGER 重出后总计 98=R 61/S 23/D 14，较上一快照 96 的 +2 全为 R（族 airplane 新立 2/2）。
 
+> 退役补记（2026-11-24，#116 D08 死按钮清退 + #103 D04 旧导出按钮砍除）：#116 退役 document:generate / templates:learn / templates:generate 三通道（当时未随批重出 LEDGER）；#103 本票退役 legal-research:export-word / document:export-markdown 两通道——五通道壳 main 从无 handler（B0-R1a 响亮 not_implemented 桩），能力承接=docs 插件工具面（learn_template/模板库）与 buildDocx（#20）+富文本复制（#91）。本次 LEDGER 重出后总计 93=R 61/S 23/D 9——较上一快照 98 的 −5 全为 D（批7-08/09 先例：无 handler 死通道计 D 族）。§3.1 历史映射表 legal-research:export-word 行注记退役（行保留作史）。
+
+
 <!-- LEDGER:START -->
 
 总计 **98** 个 invoke 通道：**R 61** / **S 23** / **D 14**；事件通道 **7** 个。
@@ -229,7 +232,7 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 
 | 通道 | 态 | 落点 |
 |---|---|---|
-| `legal-research:export-word` | D | 顺延：C3 文档族 |
+| `legal-research:export-word` | D | 顺延：C3 文档族【退役 2026-11-24 #103：通道随四 UI 入口整体清退（main 从无 handler），本行保留作史】 |
 
 #### 族 document（0/3 已恢复）
 

@@ -9,7 +9,6 @@ import {
   ChevronDown,
   CircleCheck,
   Copy,
-  FileDown,
   FilePenLine,
   FileText,
   FileUp,
@@ -149,15 +148,6 @@ export function canGenerateDocument(options: {
   return options.hasMaterial || options.hasPastedText || options.hasAnyFieldFilled
 }
 
-export function getDocumentWordExportSuccessMessage(result: {
-  formatPreserved?: boolean
-  warning?: string
-}): string {
-  return result.formatPreserved
-    ? '已基于原 DOCX 原位写入，保留原模板版式。'
-    : 'Word 文档已导出。'
-}
-
 /** 批9-01（issue #91）：与文书预览顶层元素相交的选区元素序号；无有效选区返回空。 */
 function collectSelectedPreviewIndexes(preview: HTMLDivElement, selection: Selection): number[] {
   if (selection.rangeCount === 0 || selection.isCollapsed) return []
@@ -189,11 +179,6 @@ export function DocumentWritingEditor({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const [showAllFields, setShowAllFields] = useState(false)
-  const [exportingFormat, setExportingFormat] = useState<'word' | 'markdown' | null>(null)
-  const [exportFeedback, setExportFeedback] = useState<{
-    tone: 'success' | 'error'
-    message: string
-  } | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
   const [richCopying, setRichCopying] = useState(false)
   const [richCopyNotice, setRichCopyNotice] = useState<{
@@ -268,57 +253,6 @@ export function DocumentWritingEditor({
       setRichCopying(false)
     }
   }, [generatedContent, richCopying, showRichCopyNotice, t])
-
-  const handleExportWord = useCallback(async (): Promise<void> => {
-    if (!generatedContent || !template || typeof window.dsGui?.exportLegalResearchToWord !== 'function') return
-    if (exportingFormat) return
-    setExportFeedback(null)
-    setExportingFormat('word')
-    try {
-      const defaultName = template.name.replace(/[<>:"/\\|?*]/g, '_')
-      const result = await window.dsGui.exportLegalResearchToWord({
-        markdown: generatedContent,
-        templateId: template.id,
-        templateName: template.name,
-        defaultName
-      })
-      if (result.ok) {
-        setExportFeedback({
-          tone: 'success',
-          message: getDocumentWordExportSuccessMessage(result)
-        })
-      } else if (!result.canceled) {
-        setExportFeedback({ tone: 'error', message: result.message })
-      }
-    } catch (error) {
-      setExportFeedback({
-        tone: 'error',
-        message: error instanceof Error ? error.message : 'Word 导出失败，请重试。'
-      })
-    } finally {
-      setExportingFormat(null)
-    }
-  }, [exportingFormat, generatedContent, template])
-
-  const handleExportMarkdown = useCallback(async (): Promise<void> => {
-    if (!generatedContent || !template || typeof window.dsGui?.exportMarkdownDocument !== 'function') return
-    if (exportingFormat) return
-    setExportingFormat('markdown')
-    try {
-      const defaultName = template.name.replace(/[<>:"/\\|?*]/g, '_')
-      const result = await window.dsGui.exportMarkdownDocument({
-        markdown: generatedContent,
-        defaultName
-      })
-      if (!result.ok && !result.canceled) {
-        console.error('[document-writing] Markdown export failed:', result.message)
-      }
-    } catch (error) {
-      console.error('[document-writing] Markdown export error:', error)
-    } finally {
-      setExportingFormat(null)
-    }
-  }, [exportingFormat, generatedContent, template])
 
   const loadedMaterialCount = useMemo(
     () => uploadedMaterials.filter((material) => material.loaded && material.content.trim()).length,
@@ -468,62 +402,6 @@ export function DocumentWritingEditor({
                     <p className="mt-0.5 text-[11.5px] text-[var(--ds-faint)]">已完成本次生成</p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={exportingFormat !== null}
-                  onClick={() => void handleExportWord()}
-                  className="document-writing-primary-button mb-2 w-full"
-                >
-                  {exportingFormat === 'word' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                  ) : (
-                    <FileDown className="h-4 w-4" strokeWidth={1.9} />
-                  )}
-                  <span>
-                    {exportingFormat === 'word'
-                      ? t('documentWritingExportingWord')
-                      : t('documentWritingExportWord')}
-                  </span>
-                </button>
-                <div className="mb-3 flex items-start gap-2 rounded-[10px] bg-[var(--ds-sidebar-field-bg)] px-3 py-2 text-[10.5px] leading-[1.5] text-[var(--ds-faint)]">
-                  {template.hasSourceDocument ? (
-                    <>
-                      <CircleCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-success)]" strokeWidth={1.9} />
-                      <span>已保留原始 DOCX；Word 导出会沿用原文件的页面、样式、表格及页眉页脚。</span>
-                    </>
-                  ) : (
-                    <>
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
-                      <span>当前模板没有原始 DOCX，Word 将使用标准法律文书格式。</span>
-                    </>
-                  )}
-                </div>
-                {exportFeedback && (
-                  <div className={`mb-3 rounded-[10px] px-3 py-2 text-[10.5px] leading-[1.5] ${
-                    exportFeedback.tone === 'error'
-                      ? 'bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-400'
-                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'
-                  }`}>
-                    {exportFeedback.message}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  disabled={exportingFormat !== null}
-                  onClick={() => void handleExportMarkdown()}
-                  className="document-writing-secondary-button mb-2 w-full justify-center"
-                >
-                  {exportingFormat === 'markdown' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                  ) : (
-                    <FileText className="h-4 w-4" strokeWidth={1.9} />
-                  )}
-                  <span>
-                    {exportingFormat === 'markdown'
-                      ? t('documentWritingExportingMarkdown')
-                      : t('documentWritingExportMarkdown')}
-                  </span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setEditorOpen(true)}

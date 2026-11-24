@@ -416,13 +416,14 @@ const D_RT_ENV = {
 };
 let rt = spawnRt({ port: 18994, dataDir: rtDataDir, extraEnv: D_RT_ENV });
 try {
-  let ready = await waitReady(rt, 15000);
+  let ready = await waitReady(rt, 90000);
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
   if (!ready) {
     cleanupRt(rt);
     process.stderr.write('[probe-b4-d3-inject] runtime not ready on 18994, retry in 3s\n');
     await sleep(3000);
     rt = spawnRt({ port: 18994, dataDir: rtDataDir, extraEnv: D_RT_ENV });
-    ready = await waitReady(rt, 15000);
+    ready = await waitReady(rt, 90000);
   }
   if (!ready) throw new Error(`runtime never became ready: ${rt.stderr.slice(-300)}`);
 

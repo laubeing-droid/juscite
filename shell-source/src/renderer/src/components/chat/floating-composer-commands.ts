@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react'
-import type { ReviewTarget } from '../../agent/types'
 
-export type BuiltinSlashCommandId = 'plan' | 'goal' | 'review' | 'compact' | 'fork' | 'archive' | 'restore' | 'btw' | 'skill-menu'
+// T08 模型直调 review 退役注记（2026-11-24，#103）：'review' 命令随 runtime
+// /v1/threads/:id/review 三桩路由退役移除（REVIEW_COMMAND_ALIASES/parseReviewCommand 同批清退）。
+export type BuiltinSlashCommandId = 'plan' | 'goal' | 'compact' | 'fork' | 'archive' | 'restore' | 'btw' | 'skill-menu'
 export type SkillSlashCommandId = `skill:${string}`
 export type SlashCommandId = BuiltinSlashCommandId | SkillSlashCommandId
 
@@ -38,13 +39,6 @@ export const COMPACT_COMMAND_ALIASES = [
   '总结'
 ]
 
-export const REVIEW_COMMAND_ALIASES = [
-  'review',
-  'code-review',
-  'codereview',
-  '审查',
-  '代码审查'
-]
 
 export function getSlashQuery(input: string): string | null {
   const trimmed = input.trimStart()
@@ -85,39 +79,6 @@ export function parseGoalCommand(input: string): GoalCommand | false {
   if (lowered === 'resume') return { action: 'resume' }
   if (lowered === 'clear') return { action: 'clear' }
   return { action: 'set', objective: body }
-}
-
-export function parseReviewCommand(input: string): ReviewTarget | false {
-  const trimmed = input.trim()
-  if (!trimmed.startsWith('/')) return false
-  const body = trimmed.slice(1).trimStart()
-  const lowerBody = body.toLowerCase()
-  let rest: string | null = null
-  for (const alias of REVIEW_COMMAND_ALIASES) {
-    const lowerAlias = alias.toLowerCase()
-    if (lowerBody === lowerAlias) {
-      rest = ''
-      break
-    }
-    if (isSlashAliasMatch(lowerBody, lowerAlias)) {
-      rest = body.slice(alias.length).trim()
-      break
-    }
-  }
-  if (rest == null) return false
-  if (!rest) return { kind: 'uncommittedChanges' }
-  const [verb = '', ...parts] = rest.split(/\s+/)
-  const value = parts.join(' ').trim()
-  switch (verb.toLowerCase()) {
-    case 'base':
-    case 'branch':
-    case 'against':
-      return value ? { kind: 'baseBranch', branch: value } : { kind: 'custom', instructions: rest }
-    case 'commit':
-      return value ? { kind: 'commit', sha: value } : { kind: 'custom', instructions: rest }
-    default:
-      return { kind: 'custom', instructions: rest }
-  }
 }
 
 function isSlashAliasMatch(body: string, alias: string): boolean {

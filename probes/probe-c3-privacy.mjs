@@ -37,7 +37,7 @@ const { check, finish } = makeChecks();
 const ANONYMIZER_ROOT = 'D:/Codex/1.法律工作区/legal-cn-anonymizer工作区/legal-cn-anonymizer';
 const PY_LAUNCHER = process.platform === 'win32' ? 'py -3' : 'python3';
 
-const BASELINE_SHA256 = '17eb1c9fbd36586dce6c7d59342f70f94954c1beead73a44544cc44f3a6c7e6a' // A04 登录面砍除重锚（core 72→68，2026-11-24 #100）;
+const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -60,13 +60,12 @@ const BASELINE_LINES = [
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /v1/threads/:id/review', 'POST /v1/threads/:id/review',
-  'DELETE /v1/threads/:id/review', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
+  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
   'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 68) { console.error('FATAL: baseline must be 68'); process.exit(1); }
+if (BASELINE_LINES.length !== 65) { console.error('FATAL: baseline must be 65'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -147,11 +146,11 @@ const redaction = mountRedactionAnonymizerModule(router, {
 });
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 107（core 72 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17）', lines.length === 103, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 68)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 68))}`);
+  check('mount/count', '路由表 == 100（core 65 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17；T08 退役 −3，#103）', lines.length === 100, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
   check('mount/tail-pos', 'privacy C3 4 条逐位在 [101..104]、B5 批4b 12 条在 [105..116]（redaction 17 条在 [117..133]）',
-    PRIVACY_ROUTES.every((want, i) => lines[70 + i] === want) && lines[74] === 'POST /v1/juscite.privacy.vault/preflight'
-    && lines[86] === 'POST /v1/juscite.redaction.anonymizer/jobs',
+    PRIVACY_ROUTES.every((want, i) => lines[67 + i] === want) && lines[71] === 'POST /v1/juscite.privacy.vault/preflight'
+    && lines[83] === 'POST /v1/juscite.redaction.anonymizer/jobs',
     JSON.stringify(lines.slice(75, 92)));
 }
 
@@ -225,8 +224,8 @@ console.log('== 7) dispose ==');
 {
   privacy.host.disposeModule(PRIVACY_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(privacy) 后路由表 118（privacy 16 条整段移除，redaction 段保留上移，只移除自己）',
-    lines.length === 87 && lines[70] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
+  check('dispose/restore', 'disposeModule(privacy) 后路由表 84（privacy 16 条整段移除，redaction 段保留上移，只移除自己）',
+    lines.length === 84 && lines[67] === 'POST /v1/juscite.redaction.anonymizer/jobs', `len=${lines.length}`);
   check('dispose/status', '模块状态 = disposed', privacy.host.statusesList().find((s) => s.id === PRIVACY_MODULE_NAME)?.status === 'disposed');
 }
 
@@ -257,7 +256,8 @@ const spawnHeadRt = ({ port, extraEnv = {} }) => {
 {
   const rt = spawnHeadRt({ port: 18993 });
   try {
-    const ready = await waitReady(rt, 15000);
+    const ready = await waitReady(rt, 90000);
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
       const scrub = await req(rt, '/v1/juscite.redaction.anonymizer/jobs', { method: 'POST', body: { text: `函件归档联系 ${SECRET_EMAIL}（合成探针材料）。` } });
       const detail = await req(rt, `/v1/juscite.redaction.anonymizer/jobs/${scrub.json?.id}`);

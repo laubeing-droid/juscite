@@ -36,7 +36,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '17eb1c9fbd36586dce6c7d59342f70f94954c1beead73a44544cc44f3a6c7e6a' // A04 登录面砍除重锚（core 72→68，2026-11-24 #100）;
+const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -59,13 +59,12 @@ const BASELINE_LINES = [
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /v1/threads/:id/review', 'POST /v1/threads/:id/review',
-  'DELETE /v1/threads/:id/review', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
+  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
   'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 68) { console.error('FATAL: baseline must be 68'); process.exit(1); }
+if (BASELINE_LINES.length !== 65) { console.error('FATAL: baseline must be 65'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -126,13 +125,13 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 78（core 72 + C2 2 + audit 3 + 批5-02 export 1）', lines.length === 74, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 68)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 68))}`);
-  check('mount/tail-pos', 'audit 4 条逐位追加在 C2 之后：[101]=POST entries、[102]=GET entries、[103]=GET verify、[104]=批5-02 GET export',
-    lines[70] === 'POST /v1/juscite.audit.ledger/entries' && lines[71] === 'GET /v1/juscite.audit.ledger/entries' && lines[72] === 'GET /v1/juscite.audit.ledger/verify' && lines[73] === 'GET /v1/juscite.audit.ledger/export',
-    JSON.stringify(lines.slice(75, 79)));
+  check('mount/count', '路由表 == 71（core 65 + C2 2 + audit 3 + 批5-02 export 1；T08 review 桩退役 core 68→65，#103 2026-11-24）', lines.length === 71, `len=${lines.length}`);
+  check('mount/first99-sha', '前 65 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
+  check('mount/tail-pos', 'audit 4 条逐位追加在 C2 之后（T08 退役 core 65 起各段 −3，#103）：[67]=POST entries、[68]=GET entries、[69]=GET verify、[70]=批5-02 GET export',
+    lines[67] === 'POST /v1/juscite.audit.ledger/entries' && lines[68] === 'GET /v1/juscite.audit.ledger/entries' && lines[69] === 'GET /v1/juscite.audit.ledger/verify' && lines[70] === 'GET /v1/juscite.audit.ledger/export',
+    JSON.stringify(lines.slice(67, 71)));
   check('mount/prefix', 'audit 路由均带 /v1/juscite.audit.ledger/ 前缀（宿主 module_route_prefix 校验面）',
-    lines.slice(75, 79).every((l) => l.includes('/v1/juscite.audit.ledger/')), JSON.stringify(lines.slice(75, 79)));
+    lines.slice(67, 71).every((l) => l.includes('/v1/juscite.audit.ledger/')), JSON.stringify(lines.slice(67, 71)));
   check('mount/capability', 'capability 簿记 1 条（juscite.audit.ledger.chain，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(AUDIT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.audit.ledger.chain', title: 'Audit chain (hash-linked ledger)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(AUDIT_MODULE_NAME)));
@@ -184,15 +183,15 @@ console.log('== 5) tamper detection ==');
 }
 
 // ---------------------------------------------------------------------------
-// 6) dispose：单模块退役 → 路由表还原 81（C2 段保留）
+// 6) dispose：单模块退役 → 路由表还原 67（C2 段保留）
 // ---------------------------------------------------------------------------
 console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(AUDIT_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(audit) 后路由表还原 81（C2 2 条保留，只移除自己不重排）',
-    lines.length === 70 && lines[68] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[69] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} atNaN=${lines[68]} atNaN=${lines[69]}`);
+  check('dispose/restore', 'disposeModule(audit) 后路由表还原 67（C2 2 条保留，只移除自己不重排）',
+    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} at65=${lines[65]} at66=${lines[66]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === AUDIT_MODULE_NAME)?.status === 'disposed');
 }
 
@@ -220,7 +219,8 @@ const spawnHeadRt = ({ port, extraEnv = {} }) => {
 {
   const rt = spawnHeadRt({ port: 18997 });
   try {
-    const ready = await waitReady(rt, 15000);
+    const ready = await waitReady(rt, 90000);
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
       const post = await req(rt, '/v1/juscite.audit.ledger/entries', { method: 'POST', body: { kind: 'probe.spawn', payload: { via: 'http' } } });
       check('spawn/append-200', 'HTTP POST entries → 200 {id, hash}', post.status === 200 && typeof post.json?.id === 'number' && /^[0-9a-f]{64}$/.test(post.json?.hash ?? ''), `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);

@@ -120,10 +120,10 @@ export interface DsGuiApi {
   // ---- documents / export / templates ------------------------------------
   // #116 D08 死按钮清退：generateDocument / learnTemplateFromFile /
   // generateDocumentFromTemplate 声明随方法面一并退役。
+  // #103 D04 旧导出按钮清退（2026-11-24）：exportLegalResearchToWord /
+  // exportMarkdownDocument 声明随两死通道一并退役（main 从无 handler=B0-R1a 桩）。
   exportWriteDocument(payload: unknown): Promise<unknown>;
   copyWriteDocumentAsRichText(payload: unknown): Promise<unknown>;
-  exportLegalResearchToWord(payload: unknown): Promise<unknown>;
-  exportMarkdownDocument(payload: unknown): Promise<unknown>;
   requestWriteInlineCompletion(payload: unknown): Promise<unknown>;
   listUserTemplates(): Promise<unknown>;
   saveUserTemplate(template: unknown): Promise<unknown>;
@@ -264,8 +264,6 @@ const api: DsGuiApi = {
 
   exportWriteDocument: (payload) => invoke('write:export', payload),
   copyWriteDocumentAsRichText: (payload) => invoke('write:copy-rich-text', payload),
-  exportLegalResearchToWord: (payload) => invoke('legal-research:export-word', payload),
-  exportMarkdownDocument: (payload) => invoke('document:export-markdown', payload),
   requestWriteInlineCompletion: (payload) => invoke('write:inline-completion', payload),
   // #116 D08 死按钮清退（2026-11-24）：generateDocument(templates 域旧生成桩)/
   // learnTemplateFromFile/generateDocumentFromTemplate 三面退役——main 零 handler
