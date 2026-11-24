@@ -11,12 +11,12 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 153,
+  "total": 155,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 131,
-    "一次性": 8,
+    "守卫": 132,
+    "一次性": 9,
     "视觉": 2
   },
   "probes": [
@@ -261,6 +261,28 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-b13-knowledge-migrate.mjs",
+      "name": "probe-b13-knowledge-migrate.mjs",
+      "title": "#121 批5（孤儿语料迁移：孤语发现/幂等对账）票面",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-b13-migrate-real.mjs",
+      "name": "probe-b13-migrate-real.mjs",
+      "title": "#121 批5 孤儿语料迁移·**真语料→生产 KS** 一次性迁移",
+      "category": "一次性",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b2-03-keychain-bridge.mjs",
