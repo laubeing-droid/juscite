@@ -1,0 +1,697 @@
+/**
+ * Juscite butler — Host half（#114 butler 管家插件建包；吸收 #99 业主四问已答：
+ * 每日定时/只读零动作/应用内+桌面通知/期限+证据缺口+法条变更三规则起步）。
+ *
+ * 「主动巡检/提醒/通知」功能点的整合壳（插件整合矩阵 v3 域 8）。三条巡检规则
+ * （每件=既有面整合，只读零动作；#99 落点列 2）：
+ *
+ *   deadline（期限临近）   = M09 日程事件（juscite.schedule.board /events 读面，
+ *                            经提供方标准接口）× 每日临期窗口（设置可配）。
+ *                            已过期未销事件同样具名（deadline_overdue）。
+ *                            日程事件无 caseId 维度（data-provider 注记同源），
+ *                            schedule-links 案件关联账富化=具名残项。
+ *   evidence（证据缺口）   = cases 读面（juscite.cases.registry /cases）×
+ *                            准入 manifest 读面（/cases/:id/manifest）：
+ *                            在案无 manifest 申报 = 证据缺口候选。
+ *                            「材料清单 vs 已登记逐份比对」的已登记侧 = M05
+ *                            evidence registry pending（cases detail 域具名
+ *                            pendingModules），本包不冒充逐份核查通过。
+ *                            阶段为自由文本，本包不代判案件在办与否——
+ *                            evidenceStageExclude 设置供终局阶段排除（缺省空）。
+ *   law（法条变更）        = 关注清单（本包设置 lawWatch：{wjbs,label?,caseRef?}）
+ *                            × law-library 效力面（L06 /effectivity）基线状态：
+ *                            status_code ∉ {'01'} → 通知（03 已修改/04 已废止/
+ *                            05 已失效 → law_change；02 尚未施行 → law_not_yet；
+ *                            镜像未命中/闭集外 → law_unknown，fail-closed 不编造）。
+ *                            基线状态口径：时点窗口/signs_current 不冒充时点比对
+ *                            （lccc SXX 闭集）；自动从案件文书抽取引用法条=引用
+ *                            引擎域，不在本包（残项具名）。
+ *
+ * 数据通道（#94 第六节工程裁定 2026-11-24：插件读主程序数据=提供方插件经标准
+ * 接口，不在 runtime 开专用数据后门）：本包=消费方，只读 GET
+ * /v1/dsh/plugin-api/api/juscite-data-provider/*（cases/schedule/manifest/law
+ * 四读面；manifest/law 两面=#114 随本票对提供方的追加读面，记账见 README/
+ * PROVENANCE）。地址/凭据与提供方同一 env 注入面：JUSCITE_RUNTIME_URL/
+ * JUSCITE_RUNTIME_TOKEN（serve-entry 注入；缺省=具名 503 不冒充空数据）。
+ * 票面「经 ctx hub 柜台」原文按裁定改走本通道（hub 无业务数据柜台，
+ * AUDIT-CONSISTENCY-20261123 H3）。
+ *
+ * 定时自持（票面：插件内 scheduler，不新造宿主注册面）：插件内 setInterval
+ * （60s，unref）对设置 dailyTime（HH:MM 本地）做当日到达判定 + lastRunDate
+ * （meta 表持久化，重启不重跑）去重；错过时点（应用日间启动）= 当日首次到点
+ * tick 补跑（每日一次语义）。启动序宽限：提供方地址未注入（serve-entry 在
+ * listen 回调才注入 port，晚于挂载）= 调度面暂跳并具名记 lastSchedulerError，
+ * 下个 tick 重试——不冒充「巡检失败」刷通知（boot 瞬态 ≠ 数据面故障）；
+ * 手动巡检无宽限，读面失败=具名 patrol_error 通知（fail-closed 诚实标注）。
+ *
+ * 通知面（#99 落点列 3：应用内+桌面）：通知落本包域存储 outbox（G5
+ * storageDomain 既有柜台，<dataDir>/dsh-plugins/storages/butler_state.json），
+ * 载荷 title/body 对齐 host.notification capability 消费面主键（schedule-board
+ * ReminderDecision.notification 同款），channels:{inApp,desktop} 标记双通道；
+ * 同日同发现幂等去重（schedule-board reminder_dispatch 去重账同款口径）。
+ * 壳侧轮询/接线（renderer→plugin-api→notification: IPC）= U04 既有链的壳侧
+ * 残项（本包零壳改动，不冒充已送达）。
+ *
+ * 只读纪律（#99 拍板「只读零动作」）：对业务面全 GET 零写（provider 面
+ * 只读；上游写路由不桥接）；inject 无 approval（不过审批闸）；events 不订阅
+ * 不发射；本包唯一写落自身域存储（outbox/settings/runs/meta——管家自身账本，
+ * 非业务数据）。
+ *
+ * @module @juscite/dsh-butler
+ */
+
+import { defineTool } from '@deepseek-ai/dsh-tools'
+
+/** Stable Cordis plugin name; matches the profile patch row id. */
+export const name = 'juscite-butler'
+
+/** 工具面 + 同源 HTTP 面（G2）+ 域存储（G5 outbox/settings/runs/meta）。 */
+export const inject = ['tools', 'connection', 'storageDomain']
+
+/** 提供方标准接口基路径（#122 步3 分派行；提供方=data-provider 包）。 */
+const PROVIDER_BASE = '/v1/dsh/plugin-api/api/juscite-data-provider'
+
+/** 通知 outbox 容量上限（超出删最旧；有界防增长）。 */
+const OUTBOX_CAP = 200
+/** 巡检运行史容量上限。 */
+const RUNS_CAP = 30
+/** 调度 tick 间隔（毫秒）。 */
+const TICK_MS = 60_000
+/** 挂载后首次 catch-up 判定的启动宽限（等 listen 回调注入 port）。 */
+const BOOT_GRACE_MS = 3_000
+/** 单次巡检证据规则扫描上限（与提供方 limitParam 值域对齐）。 */
+const CASE_SCAN_LIMIT = 200
+
+/** Build an Error carrying the HTTP status the route wrapper should answer with. */
+function butlerError(message, status = 400) {
+  const error = new Error(message)
+  error.butlerStatus = status
+  return error
+}
+
+/** GET/POST JSON responder（池内同款形态）。 */
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+})
+
+/* --------------------------------------------------------------- 时间核 ---- */
+// 纯日历/时钟算术；巡检规则是 (inputs, today, settings) 的纯函数——同输入
+// 两次运行同产出（时钟只在调度触发面与 createdAt 出现，不入判定核）。
+
+/** 本地日期 → 'YYYY-MM-DD'。 */
+function todayIso(now = new Date()) {
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+/** 'YYYY-MM-DD' → 'YYYYMMDD'（law-library requireAsOf 口径）。 */
+function compactAsOf(dateIso) {
+  return dateIso.replaceAll('-', '')
+}
+
+/** 'HH:MM' 校验（本地时点设置面）。 */
+function validDailyTime(value) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
+
+/** ISO datetime 日期部分（前 10 位；非法返回 ''）。 */
+function datePartOf(iso) {
+  const s = String(iso ?? '')
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''
+}
+
+/** 两个 'YYYY-MM-DD' 的天数差（to − from；纯 UTC 日历差，无时区漂移）。 */
+function dayDiff(toIso, fromIso) {
+  return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000)
+}
+
+/** 本地 'HH:MM' 今日是否已到（now ≥ 今日时点）。 */
+function dailyTimeReached(dailyTime, now = new Date()) {
+  const [h, m] = String(dailyTime).split(':').map(Number)
+  return now.getHours() * 60 + now.getMinutes() >= h * 60 + m
+}
+
+/* ------------------------------------------------------------- 设置面 ---- */
+
+export const SETTINGS_DEFAULTS = Object.freeze({
+  dailyTime: '09:00',
+  enabled: true,
+  deadlineWindowDays: 7,
+  evidenceStageExclude: [],
+  lawWatch: [],
+})
+
+const SETTINGS_KEYS = new Set(Object.keys(SETTINGS_DEFAULTS))
+
+/** 设置行 parse 校验（G5 storageDomain 表描述；坏行具名拒）。 */
+function parseSettings(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw butlerError('settings row must be an object')
+  }
+  const s = value
+  if (!validDailyTime(s.dailyTime)) throw butlerError(`settings.dailyTime 非法：${String(s.dailyTime)}（应为 HH:MM）`)
+  if (typeof s.enabled !== 'boolean') throw butlerError('settings.enabled 应为 boolean')
+  if (!Number.isInteger(s.deadlineWindowDays) || s.deadlineWindowDays < 0 || s.deadlineWindowDays > 365) {
+    throw butlerError('settings.deadlineWindowDays 应为整数 [0, 365]')
+  }
+  if (!Array.isArray(s.evidenceStageExclude) || s.evidenceStageExclude.some((x) => typeof x !== 'string')) {
+    throw butlerError('settings.evidenceStageExclude 应为字符串数组')
+  }
+  if (!Array.isArray(s.lawWatch)) throw butlerError('settings.lawWatch 应为数组')
+  for (const row of s.lawWatch) {
+    if (typeof row !== 'object' || row === null || Array.isArray(row)) throw butlerError('lawWatch 行应为对象')
+    if (typeof row.wjbs !== 'string' || row.wjbs.trim() === '') throw butlerError('lawWatch 行缺 wjbs（GB 编码）')
+    for (const k of Object.keys(row)) {
+      if (!['wjbs', 'label', 'caseRef'].includes(k)) throw butlerError(`lawWatch 行字段不闭（允许 wjbs/label/caseRef）：${k}`)
+    }
+    if (row.caseRef !== undefined && typeof row.caseRef !== 'string') throw butlerError('lawWatch.caseRef 应为字符串')
+    if (row.label !== undefined && typeof row.label !== 'string') throw butlerError('lawWatch.label 应为字符串')
+  }
+  return s
+}
+
+/** meta 行（调度簿：lastRunDate 重启不重跑）。 */
+function parseMeta(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)
+    || !(value.lastRunDate === null || (typeof value.lastRunDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.lastRunDate)))) {
+    throw butlerError('meta row 需 {lastRunDate: string(YYYY-MM-DD)|null}')
+  }
+  return value
+}
+
+function parseNotification(value) {
+  if (typeof value !== 'object' || value === null || typeof value.kind !== 'string' || typeof value.title !== 'string') {
+    throw butlerError('notification row 需 {kind,title,...}')
+  }
+  return value
+}
+
+function parseRun(value) {
+  if (typeof value !== 'object' || value === null || typeof value.runId !== 'string') {
+    throw butlerError('run row 需 {runId,...}')
+  }
+  return value
+}
+
+const DOMAIN_DEF = Object.freeze({
+  name: 'butler_state',
+  version: 1,
+  tables: {
+    settings: { parse: parseSettings },
+    notifications: { parse: parseNotification },
+    runs: { parse: parseRun },
+    meta: { parse: parseMeta },
+  },
+})
+
+/* --------------------------------------------------------- 提供方读通道 ---- */
+
+/** Resolve the provider base URL (config > env); '' when unconfigured.
+ * 与 data-provider 同款 per-request 解析：serve-entry 在 listen 回调注入
+ * JUSCITE_RUNTIME_URL（实际绑定端口，晚于插件挂载），apply 期缓存会锁死 ''。 */
+function resolveBaseUrl(config) {
+  if (typeof config?.baseUrl === 'string' && config.baseUrl.trim() !== '') {
+    return config.baseUrl.trim().replace(/\/+$/, '')
+  }
+  const fromEnv = typeof process.env.JUSCITE_RUNTIME_URL === 'string' ? process.env.JUSCITE_RUNTIME_URL.trim() : ''
+  return fromEnv === '' ? '' : fromEnv.replace(/\/+$/, '')
+}
+
+/**
+ * One read-only GET against the provider standard interface. Named 503 when
+ * unconfigured (不冒充空数据), named 502/上游状态 on failure.
+ * @returns {Promise<{status: number, body: unknown}>}
+ */
+async function providerRead(baseUrl, path) {
+  if (baseUrl === '') {
+    throw butlerError('提供方回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）', 503)
+  }
+  const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
+  let res
+  try {
+    res = await fetch(`${baseUrl}${PROVIDER_BASE}${path}`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/json',
+        ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
+      },
+      signal: AbortSignal.timeout(20_000),
+    })
+  } catch (error) {
+    throw butlerError(`提供方读失败 ${path}: ${error instanceof Error ? error.message : String(error)}`, 502)
+  }
+  const body = await res.json().catch(() => null)
+  return { status: res.status, body }
+}
+
+/* ------------------------------------------------------------- 巡检规则 ---- */
+// 三规则=纯确定性函数：输入（读面数据+today+设置）→ findings；零法律裁量、
+// 零写、零代判（导出仅供探针/后续复核直调，生产面走巡检核）。
+
+/** 规则一：期限临近（M09 日程事件 × 临期窗口；过期未销具名）。 */
+export function ruleDeadline(events, today, windowDays) {
+  const findings = []
+  for (const ev of events) {
+    const day = datePartOf(ev?.start)
+    if (day === '') continue // 非法 start 事件跳过（M09 写面已挡；防御具名）
+    const diff = dayDiff(day, today) // >0 未到 / 0 当日 / <0 已过期
+    if (diff >= 0 && diff <= windowDays) {
+      findings.push({ code: 'deadline.due', eventId: String(ev.id), title: String(ev.title), start: String(ev.start), daysUntil: diff })
+    } else if (diff < 0) {
+      findings.push({ code: 'deadline.overdue', eventId: String(ev.id), title: String(ev.title), start: String(ev.start), daysOverdue: -diff })
+    }
+  }
+  findings.sort((a, b) => (a.code === b.code ? (a.start < b.start ? -1 : 1) : a.code === 'deadline.overdue' ? -1 : 1))
+  return { scanned: events.length, findings }
+}
+
+/** 规则二：证据缺口（cases × 准入 manifest 在案性；已登记侧=M05 pending）。 */
+export function ruleEvidence(cases, manifestOnFileIds, stageExclude) {
+  const exclude = new Set(stageExclude)
+  const findings = []
+  let scanned = 0
+  for (const c of cases) {
+    const stage = typeof c?.stage === 'string' ? c.stage : ''
+    if (stage !== '' && exclude.has(stage)) continue
+    scanned += 1
+    const id = typeof c?.id === 'string' ? c.id : ''
+    if (id === '') continue
+    if (!manifestOnFileIds.has(id)) {
+      findings.push({ code: 'evidence.no_manifest', caseId: id, title: String(c?.title ?? ''), stage })
+    }
+  }
+  findings.sort((a, b) => (a.caseId < b.caseId ? -1 : 1))
+  return { scanned, findings }
+}
+
+/** 法条效力基线状态分档（lccc SXX 闭集 EFFECT_CODES 标签照抄；不自行赋义）。 */
+export const LAW_STATUS_LABELS = Object.freeze({ '01': '有效', '02': '尚未施行', '03': '已修改', '04': '已废止', '05': '已失效' })
+
+/** 规则三判定核（单件）：效力结果 → finding | null（基线「有效」=不通知）。 */
+export function lawFindingOf(watchRow, eff) {
+  const wjbs = String(watchRow.wjbs)
+  const label = typeof watchRow.label === 'string' && watchRow.label.trim() !== '' ? watchRow.label : null
+  if (!eff || eff.found !== true) {
+    return { code: 'law.unknown', wjbs, label, statusLabel: 'unknown', detail: 'law-library 镜像未命中=具名缺口不编造（fail-closed）' }
+  }
+  const sc = typeof eff.status_code === 'string' ? eff.status_code : ''
+  const known = sc in LAW_STATUS_LABELS
+  const statusLabel = known ? LAW_STATUS_LABELS[sc] : String(eff.status_label ?? 'unknown')
+  if (sc === '01') return null
+  if (!known) {
+    return { code: 'law.unknown', wjbs, label, statusLabel, detail: `效力状态码闭集外（SXX=${sc === '' ? '空' : sc}）=UNKNOWN 不冒充` }
+  }
+  return { code: sc === '02' ? 'law.not_yet' : 'law.changed', wjbs, label, statusLabel, detail: `基线效力状态=${statusLabel}（时点窗口/signs_current 不冒充时点比对）` }
+}
+
+/* ------------------------------------------------------------ 巡检编排 ---- */
+
+/** 路由装配（apply 内调用；deps=巡检核/账本窄投影）。 */
+function setupRoutes(apiRoute, deps) {
+  // GET /state —— 调度/设置/容量观测面（只读）。
+  apiRoute('/state', ['GET', 'HEAD'], async () => {
+    const settings = await deps.getSettings()
+    return json({
+      ok: true,
+      scheduler: { dailyTime: settings.dailyTime, enabled: settings.enabled, deadlineWindowDays: settings.deadlineWindowDays, lastRunDate: await deps.lastRunDate(), lastSchedulerError: deps.lastSchedulerError() },
+      evidenceStageExclude: settings.evidenceStageExclude,
+      lawWatch: settings.lawWatch,
+      counts: deps.counts(),
+      provider: { base: deps.providerBase() === '' ? 'missing' : 'configured', source: PROVIDER_BASE },
+    })
+  })
+
+  // POST /patrol —— 手动「立即巡检」（与 butler_patrol_now 工具同一巡检核）。
+  apiRoute('/patrol', ['POST'], async () => {
+    const result = await deps.runPatrol('manual')
+    return json({ ok: true, report: result.report, notifications: result.notifications })
+  })
+
+  // GET /notifications —— 应用内通知读面（outbox；新→旧）。
+  apiRoute('/notifications', ['GET', 'HEAD'], async (request) => {
+    const limitRaw = new URL(request.url).searchParams.get('limit')
+    let limit = 50
+    if (limitRaw !== null && limitRaw.trim() !== '') {
+      const n = Number(limitRaw)
+      if (!Number.isFinite(n) || n < 1) throw butlerError('limit 必须是正整数')
+      limit = Math.min(Math.floor(n), 500)
+    }
+    const rows = deps.outboxRows()
+    return json({ ok: true, notifications: rows.slice(0, limit), count: Math.min(rows.length, limit), total: rows.length })
+  })
+
+  // GET/POST /settings —— 定时/窗口/关注清单设置面（本包自身账本；闭键校验）。
+  apiRoute('/settings', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      let patch
+      try { patch = await request.json() } catch { throw butlerError('settings POST body 必须是 JSON') }
+      if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) throw butlerError('settings POST body 必须是对象')
+      const unknown = Object.keys(patch).filter((k) => !SETTINGS_KEYS.has(k))
+      if (unknown.length > 0) throw butlerError(`settings 字段不闭（允许 ${[...SETTINGS_KEYS].join('/')}）：${unknown.join(',')}`)
+      const merged = { ...(await deps.getSettings()) }
+      if (patch.dailyTime !== undefined && !validDailyTime(patch.dailyTime)) throw butlerError(`dailyTime 非法：${String(patch.dailyTime)}（应为 HH:MM）`)
+      for (const k of SETTINGS_KEYS) if (patch[k] !== undefined) merged[k] = patch[k]
+      parseSettings(merged) // 合并后整行复验（fail-closed）
+      await deps.saveSettings(merged)
+    }
+    return json({ ok: true, settings: await deps.getSettings() })
+  })
+}
+
+/**
+ * Register the butler plugin: scheduler + three read-only patrol rules +
+ * tool face + same-origin HTTP face + own-domain storage.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ * @param {{ dailyTime?: string, enabled?: boolean, deadlineWindowDays?: number,
+ *           evidenceStageExclude?: string[], lawWatch?: unknown[], baseUrl?: string }} [config]
+ *        首启种子设置（清单行 config；已存设置优先）。
+ */
+export function apply(ctx, config) {
+  const state = {
+    domain: null,
+    openError: null,
+    lastSchedulerError: null,
+    timer: null,
+  }
+  const domainReady = ctx.storageDomain.open(DOMAIN_DEF).then(
+    (d) => { state.domain = d },
+    (err) => { state.openError = `storageDomain 打开失败：${err instanceof Error ? err.message : String(err)}` },
+  )
+
+  const ready = async () => {
+    await domainReady
+    if (state.openError !== null) throw butlerError(state.openError, 503)
+    return state.domain
+  }
+
+  /* ---- 自身账本（唯一写面：outbox/settings/runs/meta；非业务数据） ---- */
+
+  const settingsKey = 'current'
+  const metaKey = 'scheduler'
+  const getSettings = async () => {
+    const domain = await ready()
+    const stored = domain.table('settings').get(settingsKey)
+    if (stored !== undefined) return stored
+    // 首启种子：清单行 config 的合法键覆盖缺省（整行复验 fail-closed）。
+    const seed = { ...SETTINGS_DEFAULTS }
+    if (config !== null && typeof config === 'object') {
+      for (const k of SETTINGS_KEYS) if (config[k] !== undefined) seed[k] = config[k]
+    }
+    parseSettings(seed)
+    await domain.table('settings').put(settingsKey, seed)
+    return seed
+  }
+  const saveSettings = async (settings) => {
+    const domain = await ready()
+    await domain.table('settings').put(settingsKey, settings)
+  }
+  const getLastRunDate = async () => {
+    const domain = await ready()
+    const meta = domain.table('meta').get(metaKey)
+    return meta?.lastRunDate ?? null
+  }
+  const setLastRunDate = async (today) => {
+    const domain = await ready()
+    await domain.table('meta').put(metaKey, { lastRunDate: today })
+  }
+
+  const outboxRowsDesc = () => {
+    const rows = [...state.domain.table('notifications').entries()].map(([, v]) => v)
+    rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+    return rows
+  }
+  const countsSnapshot = () => ({
+    notifications: state.domain.table('notifications').size,
+    runs: state.domain.table('runs').size,
+  })
+  const capTable = async (table, cap) => {
+    const t = state.domain.table(table)
+    if (t.size <= cap) return
+    const keys = [...t.keys()] // Map 迭代序=插入序；头部即最旧
+    await t.deleteMany(keys.slice(0, t.size - cap))
+  }
+
+  /* ---- 巡检核（工具/路由/调度三入口共用；业务面只读） ---- */
+
+  const runPatrol = async (trigger) => {
+    const domain = await ready()
+    const settings = await getSettings()
+    const now = new Date()
+    const today = todayIso(now)
+    const runId = `patrol-${now.getTime()}`
+    const report = { runId, trigger, today, rules: {}, ok: true }
+    const emitted = []
+
+    /** 通知写面：同日同发现去重→落 outbox（容量收敛在收尾）。 */
+    const emitNotification = async (kind, title, body, ref) => {
+      const key = `${today}|${kind}|${JSON.stringify(ref ?? {})}`
+      if (domain.table('notifications').get(key) !== undefined) return null
+      const row = {
+        id: key,
+        runId,
+        rule: kind.split('_')[0],
+        kind,
+        title,
+        body,
+        ref: ref ?? {},
+        channels: { inApp: true, desktop: true }, // U04 消费面标记（壳侧接线=残项）
+        createdAt: now.toISOString(),
+      }
+      await domain.table('notifications').put(key, row)
+      emitted.push(row)
+      return row
+    }
+    /** 规则失败=通知面诚实标注（fail-closed），其余规则继续。 */
+    const markRuleError = async (rule, err) => {
+      report.rules[rule] = { error: String(err?.message ?? err) }
+      report.ok = false
+      await emitNotification('patrol_error', `巡检失败：${rule} 规则`, String(err?.message ?? err), { rule })
+    }
+
+    // 规则一：期限临近（只读 GET schedule 面）。
+    try {
+      const sched = await providerRead(resolveBaseUrl(config), '/schedule?limit=1000')
+      if (sched.status !== 200) throw butlerError(`schedule 读面 HTTP ${sched.status}`, 502)
+      const events = Array.isArray(sched.body?.events) ? sched.body.events : []
+      const { scanned, findings } = ruleDeadline(events, today, settings.deadlineWindowDays)
+      for (const f of findings) {
+        await emitNotification(
+          f.code === 'deadline.due' ? 'deadline' : 'deadline_overdue',
+          f.code === 'deadline.due' ? `期限提醒：${f.title}` : `期限已过期：${f.title}`,
+          f.code === 'deadline.due'
+            ? `${f.start}（${f.daysUntil === 0 ? '今日' : `${f.daysUntil} 天后`}，临期窗口 ${settings.deadlineWindowDays} 天）`
+            : `${f.start}（已过期 ${f.daysOverdue} 天未销）`,
+          { eventId: f.eventId, start: f.start },
+        )
+      }
+      report.rules.deadline = { scanned, fired: findings.length }
+    } catch (err) {
+      await markRuleError('deadline', err)
+    }
+
+    // 规则二：证据缺口（只读 GET cases 面 × manifest 在案性）。
+    try {
+      const list = await providerRead(resolveBaseUrl(config), `/cases?limit=${CASE_SCAN_LIMIT}`)
+      if (list.status !== 200) throw butlerError(`cases 读面 HTTP ${list.status}`, 502)
+      const cases = Array.isArray(list.body?.cases) ? list.body.cases : []
+      const manifestIds = new Set()
+      const manifestErrors = []
+      for (const c of cases) {
+        const id = typeof c?.id === 'string' ? c.id : ''
+        if (id === '') continue
+        const mf = await providerRead(resolveBaseUrl(config), `/manifest?caseId=${encodeURIComponent(id)}`)
+        if (mf.status === 200) manifestIds.add(id)
+        else if (mf.status !== 404) manifestErrors.push(`${id}: HTTP ${mf.status}`)
+      }
+      if (manifestErrors.length > 0) throw butlerError(`manifest 读面非 200/404：${manifestErrors.slice(0, 3).join('；')}`, 502)
+      const { scanned, findings } = ruleEvidence(cases, manifestIds, settings.evidenceStageExclude)
+      for (const f of findings) {
+        await emitNotification(
+          'evidence_gap',
+          `证据缺口：${f.title}`,
+          `案件 ${f.caseId} 在案无材料清单申报（准入 manifest 缺省；已登记逐份比对=M05 pending 不冒充）${f.stage === '' ? '' : `［阶段：${f.stage}］`}`,
+          { caseId: f.caseId },
+        )
+      }
+      report.rules.evidence = { scanned, fired: findings.length }
+    } catch (err) {
+      await markRuleError('evidence', err)
+    }
+
+    // 规则三：法条变更（关注清单 × 效力面基线状态）。
+    try {
+      const asOf = compactAsOf(today)
+      let watched = 0
+      let fired = 0
+      const lawErrors = []
+      for (const row of settings.lawWatch) {
+        watched += 1
+        const eff = await providerRead(resolveBaseUrl(config), `/law?wjbs=${encodeURIComponent(String(row.wjbs))}&as_of=${asOf}`)
+        if (eff.status !== 200) { lawErrors.push(`${String(row.wjbs)}: HTTP ${eff.status}`); continue }
+        // 提供方 /law 响应形状 {ok,source,effectivity}——效力判定体在 effectivity 键。
+        const finding = lawFindingOf(row, eff.body?.effectivity)
+        if (finding === null) continue
+        fired += 1
+        const kind = finding.code === 'law.changed' ? 'law_change' : finding.code === 'law.not_yet' ? 'law_not_yet' : 'law_unknown'
+        const caseSuffix = typeof row.caseRef === 'string' && row.caseRef !== '' ? `［涉及案件：${row.caseRef}］` : ''
+        await emitNotification(kind, `法条效力关注：${finding.label ?? finding.wjbs}`, `${finding.wjbs}：${finding.detail}${caseSuffix}`, {
+          wjbs: finding.wjbs,
+          statusLabel: finding.statusLabel,
+          ...(typeof row.caseRef === 'string' && row.caseRef !== '' ? { caseRef: row.caseRef } : {}),
+        })
+      }
+      if (lawErrors.length > 0) throw butlerError(`law 读面非 200：${lawErrors.slice(0, 3).join('；')}`, 502)
+      report.rules.law = { watched, fired }
+    } catch (err) {
+      await markRuleError('law', err)
+    }
+
+    // 运行史 + 调度簿落账（本包自身账本）+ 容量收敛。
+    await domain.table('runs').put(runId, { ...report, finishedAt: new Date().toISOString() })
+    await setLastRunDate(today)
+    await capTable('notifications', OUTBOX_CAP)
+    await capTable('runs', RUNS_CAP)
+    report.notifications = emitted.length
+    return { report, notifications: emitted }
+  }
+
+  /* ---- 定时自持（插件内 scheduler；不新造宿主注册面） ---- */
+
+  const tick = async () => {
+    try {
+      const settings = await getSettings()
+      if (settings.enabled !== true) return
+      if (resolveBaseUrl(config) === '') {
+        // 启动序宽限：提供方地址未注入（listen 回调晚于挂载）= 瞬态，跳过
+        // 本 tick 下次重试；不冒充「巡检失败」刷通知，具名暂存供 /state 暴露。
+        state.lastSchedulerError = '提供方地址未注入（启动序瞬态；下个 tick 重试）'
+        return
+      }
+      const today = todayIso()
+      if ((await getLastRunDate()) === today) return
+      if (!dailyTimeReached(settings.dailyTime)) return
+      await runPatrol('scheduled')
+      state.lastSchedulerError = null
+    } catch (err) {
+      // 调度面失败不打断后续 tick；具名暂存由 GET /state 诚实暴露。
+      state.lastSchedulerError = String(err?.message ?? err)
+    }
+  }
+  state.timer = setInterval(() => { void tick() }, TICK_MS)
+  state.timer.unref?.()
+  const bootTimer = setTimeout(() => { void tick() }, BOOT_GRACE_MS) // 错过时点补跑判定（首查）
+  bootTimer.unref?.()
+
+  ctx.effect(() => () => {
+    clearInterval(state.timer)
+    clearTimeout(bootTimer)
+    if (state.domain !== null) state.domain.close().catch(() => {}) // 退役面；宿主 dispose 语义同 calc try/catch 口径
+  })
+
+  /* ---- 同源 HTTP 面（G2；本包自身账本 + 巡检触发；业务面零桥接） ---- */
+
+  const deps = {
+    getSettings,
+    saveSettings,
+    runPatrol,
+    providerBase: () => resolveBaseUrl(config),
+    lastRunDate: () => (state.domain === null ? null : getLastRunDate().catch(() => null)),
+    lastSchedulerError: () => state.lastSchedulerError,
+    outboxRows: () => (state.domain === null ? [] : outboxRowsDesc()),
+    counts: () => (state.domain === null ? { notifications: 0, runs: 0 } : countsSnapshot()),
+  }
+
+  /**
+   * Register one route on the shared API channel. The G2 dispatch path
+   * (#122 步3 分派行) already applies the requestRejection Host barrier -
+   * same posture as the other pool packages.
+   */
+  const apiRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-butler${path}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        return await handler(request)
+      } catch (error) {
+        const status = Number(error?.butlerStatus) || 400
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+      }
+    },
+  }), `juscite-butler: /api/juscite-butler${path}`)
+
+  setupRoutes(apiRoute, deps)
+
+  /* ---- 工具面（EXACT-NAME → tool-allowlist → 审批门既有链） ---- */
+
+  ctx.tools.register(defineTool({
+    name: 'butler_patrol_now',
+    description:
+      '管家立即巡检（手动「立即巡检」）：当场跑三条只读巡检规则——期限临近（日程事件×临期窗口）、'
+      + '证据缺口（案件×准入材料清单申报）、法条变更（关注清单×法规库效力面）——并把通知落到通知面'
+      + '（同日同发现幂等去重）。只读零动作：巡检全程对业务数据零写、不过审批闸；'
+      + '某规则读面失败时该规则具名标注为巡检失败（fail-closed），其余规则继续。'
+      + '用户问「现在巡一遍/有什么临期事项/帮我检查一遍」或要求立即出巡检报告时使用。',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          report: { type: 'object', required: true, additionalProperties: true, description: '巡检报告 {runId,trigger,today,rules,ok}。' },
+          notifications: { type: 'array', required: true, items: { type: 'object', additionalProperties: true }, description: '本次新落通知（已按同日同发现去重）。' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `巡检完成（${value.report.today}）：`
+          + Object.entries(value.report.rules).map(([rule, r]) => `${rule}=${r.error !== undefined ? `失败（${r.error}）` : `扫 ${r.scanned ?? r.watched ?? 0} 通知 ${r.fired}`}`).join('；')
+          + `；新通知 ${value.notifications.length} 条`
+          + (value.notifications.length > 0 ? `\n${value.notifications.map((n) => `- ${n.title}：${n.body}`).join('\n')}` : ''),
+      }],
+    },
+    execute() {
+      return runPatrol('manual')
+    },
+    presentCall: () => ({ card: 'generic', title: '管家立即巡检', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'butler_notifications',
+    policy: 'auto', // 纯本包 outbox 读面直行（#121 批3 definition.policy 出线口径）
+    description:
+      '管家通知面读出：返回管家巡检通知（期限提醒/期限过期/证据缺口/法条效力关注/巡检失败标注），'
+      + '新→旧排列。应用内通知读面；桌面通道由壳按既有通知链消费（title/body 为主键）。'
+      + '用户问「有什么通知/巡检发现了什么」时使用。',
+    parameters: {
+      limit: { type: 'integer', description: '最多返回条数（1..500，缺省 50）。' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          notifications: { type: 'array', required: true, items: { type: 'object', additionalProperties: true }, description: '通知行（kind/title/body/ref/channels/createdAt）。' },
+          count: { type: 'integer', required: true, description: '返回条数。' },
+          total: { type: 'integer', required: true, description: 'outbox 总数。' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.count === 0
+          ? '通知面为空（尚未巡检或无发现）。'
+          : `通知 ${value.count}/${value.total}：\n${value.notifications.map((n) => `- [${n.kind}] ${n.title}：${n.body}`).join('\n')}`,
+      }],
+    },
+    execute(args) {
+      const raw = Number(args?.limit)
+      const limit = Number.isFinite(raw) && raw >= 1 ? Math.min(Math.floor(raw), 500) : 50
+      const rows = deps.outboxRows()
+      return Promise.resolve({ notifications: rows.slice(0, limit), count: Math.min(rows.length, limit), total: rows.length })
+    },
+    presentCall: () => ({ card: 'generic', title: '管家通知面', kind: 'read' }),
+  }))
+}

@@ -1,0 +1,12 @@
+# Juscite butler bundle layer.
+#
+# Host half of the butler plugin (#114 插件整合矩阵 v3 域 8 建包票, absorbing
+# #99): the daily read-only patrol integration shell — deadline proximity /
+# evidence gap / law change — with a plugin-internal scheduler (no host
+# registration face), manual patrol-now, and a notification outbox for the
+# U04 in-app + desktop chain. Consumer of the data-provider standard
+# interface (loopback GET only); zero runtime data backdoor, zero business
+# writes, inject has no approval key (read-only zero-action per #99).
+- insert:
+    - id: juscite-butler
+      name: '@juscite/dsh-butler'

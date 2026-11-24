@@ -10,6 +10,7 @@
     { "source": "cases" },
     { "source": "data-provider" },
     { "source": "knowledge" },
-    { "source": "calc" }
+    { "source": "calc" },
+    { "source": "butler" }
   ]
 }
