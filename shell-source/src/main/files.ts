@@ -21,6 +21,43 @@ export class PathGuardError extends Error {
   }
 }
 
+/**
+ * PIT #54 (RV-07): text reads are capped so a huge workspace file cannot
+ * brick the renderer editor. `truncated: true` (shared WorkspaceFileReadResult)
+ * puts the renderer's write face into read-only notice mode.
+ */
+export const READ_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Extension-based mime type for binary/image receipts (flat closed map). */
+export function mimeTypeFromPath(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  if (lower.endsWith('.avif')) return 'image/avif';
+  if (lower.endsWith('.ico')) return 'image/x-icon';
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (lower.endsWith('.json')) return 'application/json';
+  return 'application/octet-stream';
+}
+
+/** Shaped text read used by `file:read-workspace` and watch receipts. */
+export interface TextRead {
+  content: string;
+  size: number;
+  truncated: boolean;
+}
+
+function readTextCapped(absolute: string): TextRead {
+  const buffer = readFileSync(absolute);
+  const truncated = buffer.length > READ_TEXT_MAX_BYTES;
+  const content = (truncated ? buffer.subarray(0, READ_TEXT_MAX_BYTES) : buffer).toString('utf8');
+  return { content, size: buffer.length, truncated };
+}
+
 /** Reject `..`, separators, and Windows-illegal characters in one segment. */
 export function assertSafeSegment(segment: string): string {
   if (!segment || segment === '.' || segment === '..') {
@@ -51,12 +88,36 @@ export interface DirEntry {
   modifiedMs: number;
 }
 
+/** PIT #54 (RV-07): shaped payload broadcast on `file:workspace-changed`. */
+export interface WorkspaceChangedPayload {
+  ok: true;
+  watchId: string;
+  workspaceRoot: string;
+  path: string;
+  content: string;
+  size: number;
+  truncated: boolean;
+  changedAt: string;
+}
+
+/** Read-failure branch of the change payload (file deleted mid-watch etc.). */
+export interface WorkspaceChangedErrorPayload {
+  ok: false;
+  watchId: string;
+  workspaceRoot: string;
+  path: string;
+  message: string;
+  changedAt: string;
+}
+
+export type WorkspaceChangedEvent = WorkspaceChangedPayload | WorkspaceChangedErrorPayload;
+
 export class WorkspaceFiles {
-  private readonly watchers = new Map<string, () => void>();
+  private readonly watchers = new Map<string, { stop: () => void; workspaceRoot: string }>();
 
   constructor(
     private readonly rootProvider: () => string,
-    private readonly onChanged: (payload: { watchId: string; path: string; event: string }) => void
+    private readonly onChanged: (payload: WorkspaceChangedEvent) => void
   ) {}
 
   private root(): string {
@@ -65,8 +126,20 @@ export class WorkspaceFiles {
     return resolve(root);
   }
 
-  listDirectory(relativePath: string): DirEntry[] {
-    const absolute = resolveInside(this.root(), relativePath || '.');
+  /**
+   * PIT #54: the caller-selected root wins when provided (the write face can
+   * target a workspace that differs from `settings.workspaceRoot`); an absent
+   * or empty override falls back to the configured root. The resolveInside
+   * guard applies to both — an override only re-bases the boundary, it never
+   * relaxes it.
+   */
+  private rootFor(overrideRoot?: string): string {
+    if (typeof overrideRoot === 'string' && overrideRoot.trim()) return resolve(overrideRoot);
+    return this.root();
+  }
+
+  listDirectory(relativePath: string, overrideRoot?: string): DirEntry[] {
+    const absolute = resolveInside(this.rootFor(overrideRoot), relativePath || '.');
     return readdirSync(absolute, { withFileTypes: true }).map((entry) => {
       const full = join(absolute, entry.name);
       const stat = statSync(full);
@@ -79,49 +152,50 @@ export class WorkspaceFiles {
     });
   }
 
-  resolvePath(relativePath: string): string {
-    return resolveInside(this.root(), relativePath);
+  resolvePath(relativePath: string, overrideRoot?: string): string {
+    return resolveInside(this.rootFor(overrideRoot), relativePath);
   }
 
-  readText(relativePath: string): string {
-    return readFileSync(this.resolvePath(relativePath), 'utf8');
+  /** Capped read (PIT #54): bytes-capped content + honest size/truncated. */
+  readText(relativePath: string, overrideRoot?: string): TextRead {
+    return readTextCapped(this.resolvePath(relativePath, overrideRoot));
   }
 
-  readBinary(relativePath: string): { base64: string; bytes: number } {
-    const buffer = readFileSync(this.resolvePath(relativePath));
+  readBinary(relativePath: string, overrideRoot?: string): { base64: string; bytes: number } {
+    const buffer = readFileSync(this.resolvePath(relativePath, overrideRoot));
     return { base64: buffer.toString('base64'), bytes: buffer.length };
   }
 
-  writeText(relativePath: string, content: string): { path: string; bytes: number } {
-    const absolute = this.resolvePath(relativePath);
+  writeText(relativePath: string, content: string, overrideRoot?: string): { path: string; bytes: number } {
+    const absolute = this.resolvePath(relativePath, overrideRoot);
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, content, 'utf8');
     return { path: absolute, bytes: Buffer.byteLength(content, 'utf8') };
   }
 
-  createDirectory(relativePath: string): { path: string } {
-    const absolute = this.resolvePath(relativePath);
+  createDirectory(relativePath: string, overrideRoot?: string): { path: string } {
+    const absolute = this.resolvePath(relativePath, overrideRoot);
     mkdirSync(absolute, { recursive: true });
     return { path: absolute };
   }
 
-  rename(fromRelative: string, toRelative: string): { from: string; to: string } {
-    const from = this.resolvePath(fromRelative);
-    const to = this.resolvePath(toRelative);
+  rename(fromRelative: string, toRelative: string, overrideRoot?: string): { from: string; to: string } {
+    const from = this.resolvePath(fromRelative, overrideRoot);
+    const to = this.resolvePath(toRelative, overrideRoot);
     renameSync(from, to);
     return { from, to };
   }
 
-  delete(relativePath: string): { path: string; existed: boolean } {
-    const absolute = this.resolvePath(relativePath);
+  delete(relativePath: string, overrideRoot?: string): { path: string; existed: boolean } {
+    const absolute = this.resolvePath(relativePath, overrideRoot);
     const existed = existsSync(absolute);
     rmSync(absolute, { recursive: true, force: true });
     return { path: absolute, existed };
   }
 
   /** Save a clipboard image into the workspace under a caller-chosen name. */
-  saveClipboardImage(relativePath: string, pngBytes: Buffer): { path: string; bytes: number } {
-    const absolute = this.resolvePath(relativePath);
+  saveClipboardImage(relativePath: string, pngBytes: Buffer, overrideRoot?: string): { path: string; bytes: number } {
+    const absolute = this.resolvePath(relativePath, overrideRoot);
     const normalized = absolute.toLowerCase().endsWith('.png') ? absolute : `${absolute}.png`;
     assertSafeSegment(basename(normalized));
     mkdirSync(dirname(normalized), { recursive: true });
@@ -129,27 +203,52 @@ export class WorkspaceFiles {
     return { path: normalized, bytes: pngBytes.length };
   }
 
-  /** Watch a path; returns the id used by `file:unwatch-workspace`. */
-  watch(watchId: string, relativePath: string): { watchId: string; path: string } {
+  /**
+   * Watch a path; returns the initial read receipt used by
+   * `file:watch-workspace` (PIT #54: the renderer remembers `watchId` from the
+   * receipt and filters change events by it). The change event re-reads the
+   * file and broadcasts the shaped payload the renderer's write face consumes
+   * (content/size/truncated); a read failure (file deleted mid-watch) surfaces
+   * as an `ok:false`-shaped message, never a thrown broadcast.
+   */
+  watch(watchId: string, relativePath: string, overrideRoot?: string): { watchId: string; path: string } & TextRead {
     this.unwatch(watchId);
-    const absolute = this.resolvePath(relativePath);
-    const watcher = watch(absolute, { persistent: false }, (event) => {
-      this.onChanged({ watchId, path: absolute, event });
+    const workspaceRoot = this.rootFor(overrideRoot);
+    const absolute = this.resolvePath(relativePath, overrideRoot);
+    const emit = (): void => {
+      const changedAt = new Date().toISOString();
+      try {
+        const read = readTextCapped(absolute);
+        this.onChanged({ ok: true, watchId, workspaceRoot, path: absolute, ...read, changedAt });
+      } catch (error) {
+        this.onChanged({
+          ok: false,
+          watchId,
+          workspaceRoot,
+          path: absolute,
+          message: error instanceof Error ? error.message : String(error),
+          changedAt
+        });
+      }
+    };
+    const watcher = watch(absolute, { persistent: false }, () => {
+      emit();
     });
-    this.watchers.set(watchId, () => watcher.close());
-    return { watchId, path: absolute };
+    this.watchers.set(watchId, { stop: () => watcher.close(), workspaceRoot });
+    const initial = readTextCapped(absolute);
+    return { watchId, path: absolute, ...initial };
   }
 
   unwatch(watchId: string): boolean {
-    const stop = this.watchers.get(watchId);
-    if (!stop) return false;
-    stop();
+    const entry = this.watchers.get(watchId);
+    if (!entry) return false;
+    entry.stop();
     this.watchers.delete(watchId);
     return true;
   }
 
   disposeAll(): void {
-    for (const stop of this.watchers.values()) stop();
+    for (const entry of this.watchers.values()) entry.stop();
     this.watchers.clear();
   }
 }
