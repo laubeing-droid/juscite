@@ -43,12 +43,15 @@ function bigintDivRoundHalfUp(a: bigint, b: bigint): bigint {
   return (2n * a + b) / (2n * b);
 }
 
-/** 元字符串/数字 → BigInt 分（最多两位小数；超精度=具名拒 AMOUNT_INVALID）。 */
+/** 元字符串/数字 → BigInt 分（最多两位小数；超精度=具名拒 AMOUNT_INVALID）。
+ * #87：数字路径先走与字符串同一套两位小数校验——toFixed(2) 静默定标会让
+ * number 2.675 变成 2.67 参与计算，绕过本函数自身的拒收约定（字符串 2.675
+ * 被拒、数字 2.675 被改基数的双标面）。 */
 function parseYuanToCents(v: unknown): bigint {
   let s: string;
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new CalcError('AMOUNT_INVALID', `金额非法：${v}`);
-    s = v.toFixed(2);
+    s = String(v);
   } else {
     s = String(v ?? '').trim().replace(/[,_\s￥元]/g, '');
   }
