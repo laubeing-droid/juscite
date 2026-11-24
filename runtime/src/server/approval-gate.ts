@@ -115,31 +115,52 @@ export class ApprovalGate {
       const oldestRecord = this.entries.get(oldest);
       if (oldestRecord && oldestRecord.entry.status !== 'pending') this.entries.delete(oldest);
     }
-    // SSE replay truth: every resolution is a persisted approval_resolved frame
-    this.deps.bus.emit(entry.threadId, 'approval_resolved', {
-      approvalId: entry.id,
-      toolName: entry.toolName,
-      status: entry.status,
-      summary: entry.summary,
-    }, { turnId: entry.turnId });
+    // PIT #52 (RV-05): the entry is terminal from here on - decide() and
+    // expireTurn() only accept pending, the timer is already cleared, so an
+    // exception in the side effects below used to strand the parked promise
+    // forever (resolve unreachable; the awaiting askToolApproval hung the
+    // turn). Side effects are isolated SEPARATELY - a notification fan-out
+    // fault must not also suppress the required approval-item persistence -
+    // each fault is named, and the ADJUDICATED outcome still converges the
+    // parked promise: deny/expired stay closed, an allow stays the human's
+    // explicit decision (never a blanket finally-allow).
+    try {
+      // SSE replay truth: every resolution is a persisted approval_resolved frame
+      this.deps.bus.emit(entry.threadId, 'approval_resolved', {
+        approvalId: entry.id,
+        toolName: entry.toolName,
+        status: entry.status,
+        summary: entry.summary,
+      }, { turnId: entry.turnId });
+    } catch (error) {
+      console.error(
+        `[approval-gate] approval ${approvalId} finalized '${entry.status}' but its notification/persistence side effects failed (parked promise still converges): ${String((error as Error)?.message ?? error)}`
+      );
+    }
     // decision≠allow -> approval item on the ledger (original makeApprovalItem
     // semantics; allow lets the kernel execute, its own tool items speak then)
     if (outcome !== 'allow') {
-      const item: TurnItem = {
-        id: `item_${entry.id}`,
-        turnId: entry.turnId,
-        threadId: entry.threadId,
-        role: 'tool',
-        status: entry.status,
-        createdAt: entry.createdAt,
-        finishedAt: entry.decidedAt,
-        kind: 'approval',
-        approvalId: entry.id,
-        toolName: entry.toolName,
-        summary: entry.summary,
-      };
-      this.deps.store.createItem(item);
-      this.deps.bus.emit(entry.threadId, 'item_created', { item }, { turnId: entry.turnId, itemId: item.id });
+      try {
+        const item: TurnItem = {
+          id: `item_${entry.id}`,
+          turnId: entry.turnId,
+          threadId: entry.threadId,
+          role: 'tool',
+          status: entry.status,
+          createdAt: entry.createdAt,
+          finishedAt: entry.decidedAt,
+          kind: 'approval',
+          approvalId: entry.id,
+          toolName: entry.toolName,
+          summary: entry.summary,
+        };
+        this.deps.store.createItem(item);
+        this.deps.bus.emit(entry.threadId, 'item_created', { item }, { turnId: entry.turnId, itemId: item.id });
+      } catch (error) {
+        console.error(
+          `[approval-gate] approval ${approvalId} finalized '${entry.status}' but its notification/persistence side effects failed (parked promise still converges): ${String((error as Error)?.message ?? error)}`
+        );
+      }
     }
     record.resolve(outcome);
   }
