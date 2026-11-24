@@ -517,8 +517,17 @@ export function parseCustomConfig(raw: string | null | undefined): CustomConfig 
   };
 }
 
-/** kv 组归一（原版 normalizeKv EXACT：≤16 组、键名非空、secret 无值复用既有 id）。 */
-function normalizeKv(input: unknown, label: string, reuse?: KvSpec[]): { specs: KvSpec[]; secretValues: Record<string, string>; plainValues: Record<string, string> } {
+/** kv 组归一（原版 normalizeKv ≤16 组、键名非空、secret 无值复用既有 id）。
+ * PIT #69（RV-22）id 生成修正：同一请求的 headers/env 两桶共用一个唯一 id
+ * 序源（KvIdSource，递增同序列跨桶不重号）——原实现各桶独立 `f<毫秒><桶内
+ * 下标>`，同毫秒时 header[0]/env[0] 同 id，values/secretValues 合并互相覆盖
+ * （票面锚：header 读回 env 的值）。新生成 id 还避开既占 id 集（PATCH 传
+ * cur 两桶全部 spec id：跨调用同毫秒撞旧 id 也被避开；顺带使 PATCH 重新
+ * 生成桶时自动脱离既有受损行的跨桶同 id）；reuse 既有 secret id 原样沿用
+ * （keychain 锚不变），历史受损行不猜测回滚（票面口径：提示用户重填）。 */
+type KvIdSource = { taken: ReadonlySet<string>; seq: number };
+
+function normalizeKv(input: unknown, label: string, reuse: KvSpec[] | undefined, shared: KvIdSource): { specs: KvSpec[]; secretValues: Record<string, string>; plainValues: Record<string, string> } {
   const specs: KvSpec[] = [];
   const secretValues: Record<string, string> = {};
   const plainValues: Record<string, string> = {};
@@ -533,7 +542,8 @@ function normalizeKv(input: unknown, label: string, reuse?: KvSpec[]): { specs: 
     const value = typeof item.value === 'string' ? item.value.trim() : '';
     const secret = item.secret === true;
     const reused = secret && !value && reuse?.find((r) => r.secret && r.key === key);
-    const id = reused ? reused.id : `f${bucket}${i}`;
+    let id = reused ? reused.id : `f${bucket}${shared.seq++}`;
+    if (!reused) while (shared.taken.has(id)) id = `f${bucket}${shared.seq++}`;
     specs.push({ id, key, secret });
     if (secret) {
       if (value) secretValues[id] = value;
@@ -1067,8 +1077,10 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           if (!transport) throw new RuntimeApiError('validation_error', '类型仅支持 remote 或 local', 400);
           if (transport === 'remote' && !/^https?:\/\//i.test(endpoint)) throw new RuntimeApiError('validation_error', '远程端点需以 http(s):// 开头', 400);
           if (transport === 'local' && parseCommandLine(endpoint).length === 0) throw new RuntimeApiError('validation_error', '本地启动命令不能为空', 400);
-          const headers = normalizeKv(b.headers, '请求头');
-          const env = normalizeKv(b.env, '环境变量');
+          // PIT #69：同请求两桶共用唯一 id 序源（同毫秒 header/env 不再重号）
+          const idSource: KvIdSource = { taken: new Set(), seq: 0 };
+          const headers = normalizeKv(b.headers, '请求头', undefined, idSource);
+          const env = normalizeKv(b.env, '环境变量', undefined, idSource);
           // id 形状沿原版 mcp-custom-<Date.now 基36>；同毫秒碰撞缺陷具名修正：
           // 碰撞时补 4 位随机基36 后缀（原版同毫秒两次 add 会撞主键，批5 修正）
           let id = `mcp-custom-${Date.now().toString(36)}`;
@@ -1107,8 +1119,11 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           if (transport === 'remote' && !/^https?:\/\//i.test(endpoint)) throw new RuntimeApiError('validation_error', '远程端点需以 http(s):// 开头', 400);
           if (transport === 'local' && parseCommandLine(endpoint).length === 0) throw new RuntimeApiError('validation_error', '本地启动命令不能为空', 400);
           const cur = parseCustomConfig(row.configJson);
-          const nextHeaders = b.headers !== undefined ? normalizeKv(b.headers, '请求头', cur.headers) : undefined;
-          const nextEnv = b.env !== undefined ? normalizeKv(b.env, '环境变量', cur.env) : undefined;
+          // PIT #69：既占 id 集 = cur 两桶全部 spec id（新 id 避开，跨调用同
+          // 毫秒撞旧 id 不可达）；同请求两桶共用唯一 id 序源（同毫秒不重号）
+          const idSource: KvIdSource = { taken: new Set([...cur.headers, ...cur.env].map((s) => s.id)), seq: 0 };
+          const nextHeaders = b.headers !== undefined ? normalizeKv(b.headers, '请求头', cur.headers, idSource) : undefined;
+          const nextEnv = b.env !== undefined ? normalizeKv(b.env, '环境变量', cur.env, idSource) : undefined;
           const headers = nextHeaders ? nextHeaders.specs : cur.headers;
           const env = nextEnv ? nextEnv.specs : cur.env;
           // PIT #51（RV-04）：values 按最终非密 spec 集重建，不再无限继承旧 Map——
