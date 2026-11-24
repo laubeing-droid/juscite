@@ -79,13 +79,13 @@ export const INVOKE_CHANNELS = [
   'legal-research:export-word',
   'document:export-markdown',
   'write:inline-completion',
-  'document:generate',
+  // #116 D08 死按钮清退（2026-11-24）：document:generate / templates:learn /
+  // templates:generate 三通道退役——壳 main 从无 handler（B0-R1a 响亮 not_implemented
+  // 桩），能力经 docs 插件 learn_template/模板库既有链承接（plugin 工具面）。
   'templates:list',
   'templates:save',
   'templates:save-source',
   'templates:delete',
-  'templates:learn',
-  'templates:generate',
   'document:material:extract',
   'history:list',
   'history:get',

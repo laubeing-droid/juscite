@@ -9,12 +9,13 @@
  *   - 既有模板一次性导入（幂等可重跑）：壳本地库既有模板 + 渲染端 40 内置模板
  *     → docs 库；对账清单逐条具名（created/skipped/failed）。名字冲突合并规则
  *     = docs 内置为正（民事起诉状/律师函两件先落库），壳侧同名者具名跳过。
- *   - templates:save-source（原始 DOCX 侧车）不动——学习/原件域属 #116（死按钮
- *     templates:learn/generate 无 handler，本件不越界）。
+ *   - templates:save-source（原始 DOCX 侧车）不动。学习域已随 #116 落树：壳侧
+ *     templates:learn/generate 死通道（main 从无 handler）已清退，学习能力由
+ *     docs 插件 learn_template 工具承接（确定性 OOXML 结构抽取）。
  *
  * 结构性映射损失（对账清单具名，#116 域收口）：docs doc_templates 只有
  * {name, kind, body, placeholders}——UserTemplate 的 description/fields 结构化
- * 元数据（label/type/options/required）/learningStatus/sourceDocument 不入 docs；
+ * 元数据（label/type/options/required）/sourceDocument 不入 docs；
  * 读回面 fields=[] 交渲染端 withInferredTemplateFields 从 {{占位符}} 推断。
  *
  * 零 Electron 依赖：transport/store 以结构接口注入（探针可经 out/main 直驱）。
@@ -55,8 +56,6 @@ export interface UserTemplateRecord {
   legalBasis?: string[];
   sourceFile?: string;
   sourceDocument?: { storedFileName: string; sha256: string };
-  learningStatus?: 'idle' | 'analyzing' | 'done' | 'failed';
-  learningError?: string;
   createdAt: string;
   updatedAt: string;
 }

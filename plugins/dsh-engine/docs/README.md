@@ -1,12 +1,25 @@
-# Juscite docs（阶段 E1 + G①③ Host）
+# Juscite docs（阶段 E1 + G①③ Host + #116 docs 扩容）
 
-Juscite × DSH 的文书插件，两件事：
+Juscite × DSH 的文书插件，几件事：
 
 1. **模板域**：模板 CRUD（`{{占位符}}` 自动提取）、单遍渲染 + 缺失变量跟踪、渲染结果持久化；
 2. **文书库**：把渲染结果或手写正文归档成"文书"，可检索（标题/正文）、看正文、读附件预览；
-3. **导出**：Markdown 或**最小 OOXML 的 `.docx`**（手写 ZIP，无第三方依赖，Word/WPS 可直接打开）。
+3. **导出**：Markdown 或**最小 OOXML 的 `.docx`**（手写 ZIP，无第三方依赖，Word/WPS 可直接打开）；
+4. **#116 扩容**（施工票 #116，需求源 #102/#105/#108）：
+   - `learn_template` 模板学习（D08 救活）：`.docx` 旧文书 → 确定性 OOXML 结构抽取（ZIP
+     中央目录 + `word/document.xml` 段落/样式/编号状态机；「标签：值」短标签行 → `{{占位符}}`，
+     Heading/标题样式与全加粗短行 → 骨架标题，`w:numPr` → 列表项）→ 存入模板库。同文书
+     两次学习逐字节同模板（结构解析禁大模型猜测——LegalTech 约束）。
+   - `contract_review` 合同审查 runner（#105 施工面）：固定检查清单确定性执行——必备条款
+     族（当事人/标的/价款/履行/违约/争议/签署）、大写↔小写金额数值对账（整数分，零浮点）、
+     固定风险词典（无限期/自动续期/单方解除/口头变更/最终解释权/概不负责/不可撤销）、
+     日期缺失；规则闭集 `required_clause` / `amount_mismatch` / `amount_unpaired` /
+     `amount_parse` / `date_missing` / `risk_term`。
+   - `evidence_list` 证据清单生成（#108 文档面）：确定性序号清单表格
+     （序号/证据名称/证据来源/证明内容/页码），同输入逐字节同产出。
 
-向模型提供 `template_*` / `doc_export` / `document_*` 工具，并向 Client 文书面板提供同源 HTTP。
+向模型提供 `template_*` / `doc_export` / `learn_template` / `contract_review` /
+`evidence_list` / `document_*` 工具，并向 Client 文书面板提供同源 HTTP。
 文书预览仍用 DSH 原生 documentpreview。
 
 ## 数据
@@ -43,6 +56,9 @@ Juscite × DSH 的文书插件，两件事：
   `documentAttachment`（附件预览 256 KB 上限，最大 1 MB）。
 - 其它：`listRenders` / `getRender` / `stats()`（templates / renders / documents /
   documents_trash / versions）/ `exportRoot()`。
+- #116 扩容：`learnFromDocx(path, { name, kind? })`（确定性学模板，无槽位即具名 400）/
+  `contractReview({ text? , path? })`（findings 按 critical→low 排序）/ 
+  `evidenceList(caseName, items)`（items 上限 500、name 必填、未知字段具名 400）。
 
 ## 模型工具（`defineTool`，`inject = ['tools', 'connection']`）
 
@@ -51,6 +67,9 @@ Juscite × DSH 的文书插件，两件事：
 | `template_list` | 列模板（名称/类别/占位符/id） |
 | `template_render(template_id, vars, case_id?)` | 渲染正文 + `missing` |
 | `doc_export(render_id, filename?, format?)` | 导出 `md`（默认）或 `docx` |
+| `learn_template(path, name, kind?)` | #116 模板学习：docx→确定性结构抽取→模板入库 |
+| `contract_review(text? | path?)` | #116 合同审查：确定性检查清单 runner |
+| `evidence_list(case_name, items)` | #116 证据清单：确定性生成 |
 | `document_list(query?, case_id?, limit?)` | 文书库列表/检索 |
 | `document_get(id)` | 读一份文书全文 |
 | `document_create(title, content?, kind?, case_id?, attachment_path?)` | 入库（手写/登记附件） |

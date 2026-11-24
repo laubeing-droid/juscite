@@ -1,5 +1,5 @@
 /**
- * Juscite docs — Host half (phase E1).
+ * Juscite docs — Host half (phase E1 + #116 docs 扩容).
  *
  * Owns the document-template surface for the Juscite × DSH workbench:
  *
@@ -13,6 +13,17 @@
  * exported as Markdown under
  * `$DSH_HOME/data/juscite-docs/exports/<safe>.md`.
  *
+ * #116 docs 扩容（票面 DoD 三工具 + #102 需求随入；EXACT-NAME 出线）：
+ *
+ *   learn_template   D08 模板学习救活——.docx 旧文书确定性 OOXML 结构抽取成模板
+ *                    入库（ZIP 中央目录 + document.xml 段落/样式/编号状态机；
+ *                    「标签：值」行 → {{占位符}}；同文书两次学习逐字节同模板，
+ *                    结构解析禁大模型猜测——LegalTech 约束）。
+ *   contract_review  #105 合同审查施工面——固定检查清单确定性 runner（必备条款
+ *                    族/大小写金额整数分对账/风险词典，规则闭集 rule id 稳定）。
+ *   evidence_list    #108 文档面——证据清单确定性生成（序号/名称/来源/证明内容/
+ *                    页码表格，同输入逐字节同产出）。
+ *
  * Storage is `node:sqlite` (bundled with Node 22+, no native module to rebuild),
  * one database file under `$DSH_HOME/data/juscite-docs/docs.db`
  * (`config.dbPath` or `JUSCITE_DOCS_DB` overrides it). Two example templates
@@ -20,8 +31,9 @@
  *
  * Consumers:
  *
- *   1. model-facing tools — `template_list`, `template_render`, `doc_export`
- *      (registered on `ctx.tools`);
+ *   1. model-facing tools — `template_list`, `template_render`, `doc_export`,
+ *      `learn_template`, `contract_review`, `evidence_list` and the
+ *      `document_*` family (registered on `ctx.tools`);
  *   2. the Client docs panel (`@juscite/dsh-client-docs`) over the same-origin,
  *      Connection-authenticated JSON prefix below.
  *
@@ -41,7 +53,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import { deflateRawSync } from 'node:zlib'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
@@ -431,6 +443,343 @@ function buildDocx(content) {
     },
     { name: 'word/document.xml', data: documentXml(content) },
   ])
+}
+
+/* ------------------------------------------- DOCX 结构抽取（#116/#102 learn）-- */
+//
+// 确定性 OOXML 结构抽取（LegalTech 约束：结构解析禁大模型猜测；大模型仅做骨架
+// 命名/归类辅助层）。同一文书两次学习逐字节同模板（#102 DoD 2）：全部算法是
+// 输入字节的纯函数——无时间戳/随机数/集合序依赖。
+
+/** Minimal ZIP reader: walk the central directory, inflate one entry by name.
+ * Method reads from the LOCAL header (+8) — several writers (含本包 buildZip 的
+ * 中央目录) leave the central method field at 0, the local header is what the
+ * bytes actually follow; a failed inflate falls back to stored bytes. */
+function zipFindEntry(buffer, entryName) {
+  const tailStart = Math.max(0, buffer.length - 66_000)
+  let eocd = -1
+  for (let i = buffer.length - 22; i >= tailStart; i -= 1) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) { eocd = i; break }
+  }
+  if (eocd < 0) throw docsError('非有效 docx（ZIP 结尾记录缺失）', 400)
+  let offset = buffer.readUInt32LE(eocd + 16)
+  const entries = buffer.readUInt16LE(eocd + 10)
+  for (let n = 0; n < entries; n += 1) {
+    if (offset + 46 > buffer.length || buffer.readUInt32LE(offset) !== 0x02014b50) {
+      throw docsError('非有效 docx（中央目录损坏）', 400)
+    }
+    const compressedSize = buffer.readUInt32LE(offset + 20)
+    const nameLength = buffer.readUInt16LE(offset + 28)
+    const extraLength = buffer.readUInt16LE(offset + 30)
+    const commentLength = buffer.readUInt16LE(offset + 32)
+    const localOffset = buffer.readUInt32LE(offset + 42)
+    const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength)
+    if (name === entryName) {
+      if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== 0x04034b50) {
+        throw docsError(`非有效 docx（条目 ${entryName} 局部头损坏）`, 400)
+      }
+      const method = buffer.readUInt16LE(localOffset + 8)
+      const localName = buffer.readUInt16LE(localOffset + 26)
+      const localExtra = buffer.readUInt16LE(localOffset + 28)
+      const dataStart = localOffset + 30 + localName + localExtra
+      const raw = buffer.subarray(dataStart, dataStart + compressedSize)
+      if (method === 0) return raw
+      if (method === 8) {
+        try {
+          const inflated = inflateRawSync(raw)
+          if (inflated.includes('<w:')) return inflated
+        } catch { /* 写法怪异时回退按 stored 读 */ }
+        if (raw.includes('<w:')) return raw
+        throw docsError(`非有效 docx（条目 ${entryName} 数据不可读）`, 400)
+      }
+      throw docsError(`非有效 docx（条目 ${entryName} 压缩方法 ${method} 不支持）`, 400)
+    }
+    offset += 46 + nameLength + extraLength + commentLength
+  }
+  return undefined
+}
+
+/** Decode XML entities and drop XML tags from a text fragment. */
+function xmlTextDecode(value) {
+  return value
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#([0-9]+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+}
+
+const HEADING_STYLE = /^(?:Heading|标题)\s*([1-9])/i
+
+/**
+ * Parse one OOXML paragraph block into a classified node (deterministic):
+ *   heading  - pStyle Heading/标题 N（兜底：全加粗 ≤40 字且无句读的短行 = 二级标题）
+ *   field    - 「标签：值」短标签行（标签 ≤20 字）→ 标签 + {{占位符}}
+ *   item     - 带 w:numPr 编号属性的段落
+ *   text     - 其余段落（含空段落）
+ */
+function parseDocxParagraph(block) {
+  const styleMatch = /<w:pStyle\s+w:val="([^"]+)"/.exec(block)
+  const style = styleMatch === null ? '' : styleMatch[1]
+  const parts = []
+  for (const runMatch of block.matchAll(/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g)) {
+    const run = runMatch[1]
+    let text = ''
+    for (const t of run.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)) text += t[1]
+    if (text === '') continue
+    const bold = /<w:b\s*\/>/.test(run)
+    parts.push({ text: xmlTextDecode(text), bold })
+  }
+  const text = parts.map((part) => part.text).join('')
+  const headingStyle = HEADING_STYLE.exec(style)
+  const numbered = /<w:numPr\b/.test(block)
+  const allBold = parts.length > 0 && parts.every((part) => part.bold)
+  let type = 'text'
+  let level = 0
+  if (headingStyle !== null) { type = 'heading'; level = Number(headingStyle[1]) }
+  else if (style === 'Title' || style === '标题') { type = 'heading'; level = 1 }
+  else if (allBold && text !== '' && text.length <= 40 && !/[。；，,.；!！?？:：]/.test(text)) { type = 'heading'; level = 2 }
+  let label = ''
+  let key = ''
+  let value = ''
+  if (type === 'text' && !numbered) {
+    const fieldMatch = /^([^：:，。！？\n]{1,20}[：:])(.*)$/.exec(text)
+    if (fieldMatch !== null) {
+      type = 'field'
+      label = fieldMatch[1]
+      key = label.replace(/[：:]\s*$/, '')
+      value = fieldMatch[2].trim()
+    }
+  }
+  return { type, level, numbered, text, label, key, value }
+}
+
+/** Whole document.xml → ordered list of classified paragraphs. */
+export function extractDocxParagraphs(docxBuffer) {
+  const documentXmlBytes = zipFindEntry(docxBuffer, 'word/document.xml')
+  if (documentXmlBytes === undefined) {
+    throw docsError('非有效 docx（缺少 word/document.xml）', 400)
+  }
+  const xml = documentXmlBytes.toString('utf8')
+  const bodyMatch = /<w:body>([\s\S]*)<\/w:body>/.exec(xml)
+  const scope = bodyMatch === null ? xml : bodyMatch[1]
+  const paragraphs = []
+  for (const match of scope.matchAll(/<w:p\b[^>]*(?:\/>|>[\s\S]*?<\/w:p>)/g)) {
+    paragraphs.push(parseDocxParagraph(match[0]))
+  }
+  return paragraphs
+}
+
+/** Classified paragraphs → Markdown-ish template body (+ placeholder list). */
+function paragraphsToTemplateBody(paragraphs) {
+  const usedKeys = new Set()
+  const lines = []
+  for (const node of paragraphs) {
+    if (node.type === 'heading') lines.push(`${'#'.repeat(Math.min(Math.max(node.level, 1), 6))} ${node.text}`)
+    else if (node.type === 'field') {
+      let key = node.key
+      let suffix = 2
+      while (usedKeys.has(key)) { key = `${node.key}${suffix}`; suffix += 1 }
+      usedKeys.add(key)
+      lines.push(`${node.label}{{${key}}}`)
+    } else if (node.numbered) lines.push(`- ${node.text}`)
+    else lines.push(node.text)
+  }
+  return { body: `${lines.join('\n')}\n`, placeholders: [...usedKeys] }
+}
+
+/** Resolve + validate the docx path learn_template learns from (fail loud). */
+function resolveDocxSource(path) {
+  const raw = str(path)
+  if (raw === '') throw docsError('缺少文书路径（path）', 400)
+  const target = resolve(raw)
+  if (!existsSync(target) || !statSync(target).isFile()) throw docsError(`文书不存在: ${raw}`, 404)
+  if (!target.toLowerCase().endsWith('.docx')) throw docsError(`仅支持 .docx 文书（收到: ${target.split(/[\\/]/).pop()}）`, 400)
+  return target
+}
+
+/** Resolve contract-review input: inline text or a utf8 text file path. */
+function resolveReviewText(input) {
+  const text = typeof input?.text === 'string' ? input.text : ''
+  const path = str(input?.path)
+  if (text.trim() === '' && path === '') throw docsError('缺少合同文本（text 或 path 二选一）', 400)
+  if (text.trim() !== '') return text
+  const target = resolve(path)
+  if (!existsSync(target) || !statSync(target).isFile()) throw docsError(`合同文件不存在: ${path}`, 404)
+  return readFileSync(target, 'utf8')
+}
+
+/* ------------------------------------ 合同审查 runner（#116/#105 施工面）------ */
+//
+// 确定性审查 runner：固定检查清单 + 正则/状态机（禁大模型猜测条款）。
+// 规则闭集（rule id 稳定，模型/壳可对表）：
+//   required_clause  必备条款族缺失（当事人/标的/价款/履行/违约/争议/签署）
+//   amount_mismatch  大写金额与小写金额数值不一致（整数分对账，零浮点）
+//   amount_unpaired  大写金额附近找不到配对的小写金额
+//   amount_parse     大写金额无法确定性解析（写法不规范）
+//   date_missing     零日期（无任何签署/履行日期痕迹）
+//   risk_term        固定风险词典命中（逐条具名 + 行号 + 原文摘录）
+
+/** 中文大写金额 → 整数分（确定性状态机；解析失败返回 null，不抛不猜）。 */
+function parseChineseAmount(raw) {
+  const DIGITS = { 零: 0, 壹: 1, 贰: 2, 叁: 3, 肆: 4, 伍: 5, 陆: 6, 柒: 7, 捌: 8, 玖: 9, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+  const UNITS = { 拾: 10, 十: 10, 佰: 100, 百: 100, 仟: 1000, 千: 1000 }
+  const SCALES = { 万: 10_000, 亿: 100_000_000 }
+  let total = 0        // 已落地的亿/万段累计（整数元）
+  let section = 0      // 当前万/亿段内累计
+  let digit = 0        // 「数字×单位」待落地值
+  let sawDigit = false
+  let cents = 0        // 角分部分
+  let phase = 'yuan'   // yuan | jiao | fen
+  for (const char of raw) {
+    if (phase === 'yuan') {
+      if (char in DIGITS) { digit = DIGITS[char]; sawDigit = true }
+      else if (char in UNITS) { section += (sawDigit ? digit : 1) * UNITS[char]; digit = 0; sawDigit = false }
+      else if (char in SCALES) { section = (section + digit) * SCALES[char]; total += section; section = 0; digit = 0; sawDigit = false }
+      else if (char === '圆' || char === '元') { section += digit; digit = 0; phase = 'jiao' }
+      else if (char === '整') return { cents: (total + section) * 100 }
+      else return null
+    } else if (phase === 'jiao') {
+      if (char in DIGITS) { cents += DIGITS[char] * 10; phase = 'fen' }
+      else if (char === '整') return { cents: (total + section) * 100 }
+      else return null
+    } else {
+      if (char in DIGITS) return { cents: (total + section) * 100 + DIGITS[char] }
+      if (char === '角' || char === '整') return { cents: (total + section) * 100 + cents }
+      return null
+    }
+  }
+  if (phase === 'yuan') { section += digit }
+  return { cents: (total + section) * 100 + cents }
+}
+
+/** 阿拉伯小写金额（¥/￥/人民币 前缀）→ 整数分（字符串解析，零浮点）。 */
+function parseAsciiAmount(raw) {
+  const match = /^(?:人民币|¥|￥)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?:元|圆)?\s*(?:整)?$/.exec(raw.trim())
+  if (match === null) return null
+  const [whole, frac = ''] = match[1].replace(/,/g, '').split('.')
+  if (!/^[0-9]+$/.test(whole) || (frac !== '' && !/^[0-9]{1,2}$/.test(frac))) return null
+  const frac2 = frac.padEnd(2, '0')
+  return Number(whole) * 100 + Number(frac2)
+}
+
+/** 大写金额 = 数字/单位字符连续段收尾于 圆/元（可带 角/分/整 尾缀）。 */
+const UPPER_AMOUNT = /[零壹贰叁肆伍陆柒捌玖一二三四五六七八九拾佰仟万亿]+[圆元](?:[零壹贰叁肆伍陆柒捌玖]角)?(?:[零壹贰叁肆伍陆柒捌玖]分)?整?/g
+const LOWER_AMOUNT = /(?:人民币|¥|￥)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?(?:元|圆)?\s*整?/g
+
+/** 合同必备条款族（族名 → 判词正则；逐族闭集）。 */
+const REQUIRED_CLAUSES = [
+  { family: '当事人', pattern: /甲方|乙方|出卖人|买受人|承租人|出租人|委托人|受托人|发包人|承包人/ },
+  { family: '标的', pattern: /标的|货物|服务内容|工程|租赁物|工作成果/ },
+  { family: '价款', pattern: /价款|报酬|租金|金额|费用|总价|单价/ },
+  { family: '履行', pattern: /履行|交付|验收|工期|租期|期限|发货/ },
+  { family: '违约责任', pattern: /违约|赔偿|责任/ },
+  { family: '争议解决', pattern: /争议|管辖|仲裁|诉讼|法院/ },
+  { family: '签署', pattern: /签字|盖章|签署|签章/ },
+]
+
+/** 固定风险词典（命中即具名报 medium；闭集，不接受运行时扩表）。 */
+const RISK_TERMS = ['无限期', '自动续期', '单方解除', '口头变更', '最终解释权', '概不负责', '不可撤销']
+const DATE_PATTERN = /[0-9]{4}[年-][0-9]{1,2}[月-][0-9]{1,2}[日]?/
+
+/** 确定性审查主入口：同一文本两次审查 = 逐字节同结果。 */
+function runContractReview(text) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const findings = []
+  const push = (rule, severity, line, message, excerpt) => findings.push({ rule, severity, line, message, excerpt })
+
+  for (const clause of REQUIRED_CLAUSES) {
+    if (!clause.pattern.test(text)) {
+      push('required_clause', 'high', 0, `必备条款族缺失：${clause.family}`, '')
+    }
+  }
+
+  const uppers = []
+  const lowers = []
+  lines.forEach((line, index) => {
+    for (const match of line.matchAll(UPPER_AMOUNT)) uppers.push({ raw: match[0], line: index + 1 })
+    for (const match of line.matchAll(LOWER_AMOUNT)) lowers.push({ raw: match[0], line: index + 1 })
+  })
+
+  const parsedUppers = uppers.map((entry) => ({ ...entry, parsed: parseChineseAmount(entry.raw) }))
+  for (const entry of parsedUppers) {
+    if (entry.parsed === null) {
+      push('amount_parse', 'low', entry.line, `大写金额无法确定性解析：${entry.raw}`, entry.raw)
+    }
+  }
+  for (const upper of parsedUppers) {
+    if (upper.parsed === null) continue
+    const near = lowers.filter((lower) => Math.abs(lower.line - upper.line) <= 2)
+    const pair = near.find((lower) => {
+      const value = parseAsciiAmount(lower.raw)
+      return value !== null && value === upper.parsed.cents
+    })
+    if (pair === undefined) {
+      const anyNear = near.find((lower) => parseAsciiAmount(lower.raw) !== null)
+      if (anyNear === undefined) {
+        push('amount_unpaired', 'medium', upper.line, `大写金额附近无配对小写金额：${upper.raw}`, upper.raw)
+      } else {
+        push('amount_mismatch', 'critical', upper.line,
+          `大小写金额不一致：大写 ${upper.raw} ≠ 小写 ${anyNear.raw}`,
+          `${upper.raw} / ${anyNear.raw}`)
+      }
+    }
+  }
+
+  if (!DATE_PATTERN.test(text)) {
+    push('date_missing', 'medium', 0, '全文无任何日期（签署/履行日期缺失）', '')
+  }
+  lines.forEach((line, index) => {
+    for (const term of RISK_TERMS) {
+      if (line.includes(term)) {
+        push('risk_term', 'medium', index + 1, `风险词条命中：${term}`, line.trim().slice(0, 80))
+      }
+    }
+  })
+
+  const order = { critical: 0, high: 1, medium: 2, low: 3 }
+  findings.sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9) || a.line - b.line)
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+  for (const finding of findings) counts[finding.severity] += 1
+  return { findings, counts, lines: lines.length, ok: findings.length === 0 }
+}
+
+/* ------------------------------------ 证据清单生成（#116/#108 文档面）-------- */
+
+const EVIDENCE_FIELDS = [
+  { key: 'name', label: '证据名称', required: true },
+  { key: 'source', label: '证据来源', required: false },
+  { key: 'purpose', label: '证明内容', required: false },
+  { key: 'pages', label: '页码', required: false },
+]
+
+/** Normalize one evidence item (fail loud on missing name / extra keys). */
+function normalizeEvidenceItem(item, index) {
+  if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+    throw docsError(`证据清单第 ${index + 1} 项必须是对象`, 400)
+  }
+  const normalized = {}
+  for (const field of EVIDENCE_FIELDS) {
+    const value = str(item?.[field.key])
+    if (field.required && value === '') throw docsError(`证据清单第 ${index + 1} 项缺少${field.label}`, 400)
+    normalized[field.key] = value
+  }
+  for (const key of Object.keys(item)) {
+    if (!EVIDENCE_FIELDS.some((field) => field.key === key)) {
+      throw docsError(`证据清单第 ${index + 1} 项含未知字段: ${key}`, 400)
+    }
+  }
+  return normalized
+}
+
+/** Deterministic 证据清单 rendering: same items → byte-identical content. */
+function buildEvidenceList(caseName, items) {
+  const name = str(caseName) || '未命名案件'
+  const header = `# 证据清单（${name}）\n\n`
+  const head = '| 序号 | 证据名称 | 证据来源 | 证明内容 | 页码 |\n'
+  const rule = '| --- | --- | --- | --- | --- |\n'
+  const rows = items.map((item, index) => `| ${index + 1} | ${item.name} | ${item.source || '—'} | ${item.purpose || '—'} | ${item.pages || '—'} |`)
+  const content = `${header}${head}${rule}${rows.join('\n')}\n共 ${items.length} 份证据。\n`
+  return { case_name: name, count: items.length, content }
 }
 
 /** Resolve the docs database path (config > env > DSH home). */
@@ -1076,6 +1425,63 @@ export function createDocsService(db, dbPath) {
       }
     },
 
+    /* ------------------------------------------------ #116 模板学习/审查/清单 -- */
+
+    /**
+     * #116/#102 模板学习：确定性 OOXML 结构抽取（同文书两次学习逐字节同模板）。
+     * 结构解析全状态机；大模型只做骨架命名辅助（name/kind 由调用方给定）。
+     * @param {string} path - .docx 文书绝对路径.
+     * @param {{ name: string, kind?: string }} [meta] - 模板名/类别.
+     */
+    learnFromDocx(path, meta = {}) {
+      const target = resolveDocxSource(path)
+      const templateName = str(meta?.name)
+      if (templateName === '') throw docsError('缺少模板名称（name）', 400)
+      const buffer = readFileSync(target)
+      const paragraphs = extractDocxParagraphs(buffer)
+      const { body, placeholders } = paragraphsToTemplateBody(paragraphs)
+      if (placeholders.length === 0) {
+        throw docsError('未从文书中学到可填槽位（无「标签：值」字段行）', 400)
+      }
+      const template = this.createTemplate({ name: templateName, kind: str(meta?.kind) || '其他', body })
+      const summary = paragraphs.reduce((acc, node) => {
+        if (node.type === 'heading' || node.type === 'field') acc[node.type] += 1
+        else if (node.numbered) acc.item += 1
+        else acc.text += 1
+        return acc
+      }, { heading: 0, field: 0, text: 0, item: 0 })
+      return {
+        template,
+        source_path: target,
+        paragraphs: paragraphs.length,
+        structure: summary,
+      }
+    },
+
+    /**
+     * #116/#105 合同审查 runner：固定检查清单确定性执行（规则闭集见
+     * runContractReview）。同一文本两次审查结果一致。
+     * @param {{ text?: string, path?: string }} input - 合同文本或 utf8 文件路径.
+     */
+    contractReview(input = {}) {
+      const text = resolveReviewText(input)
+      return { contract: runContractReview(text) }
+    },
+
+    /**
+     * #116/#108 证据清单生成：确定性编号清单（同输入逐字节同产出）。
+     * @param {string} caseName - 案件名（清单标题）.
+     * @param {Array<{ name: string, source?: string, purpose?: string, pages?: string }>} items
+     */
+    evidenceList(caseName, items) {
+      if (!Array.isArray(items) || items.length === 0) {
+        throw docsError('证据清单 items 必须是非空数组', 400)
+      }
+      if (items.length > 500) throw docsError('证据清单一次最多 500 项', 400)
+      const normalized = items.map(normalizeEvidenceItem)
+      return buildEvidenceList(caseName, normalized)
+    },
+
     /** Summary counts for the panel footer and `/state`. */
     stats() {
       const count = (sql) => Number(db.prepare(sql).get().n)
@@ -1592,6 +1998,170 @@ export function apply(ctx, config) {
       return Promise.resolve(docs.purgeDocument(id))
     },
     presentCall: () => ({ card: 'generic', title: '彻底删除', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'learn_template',
+    description:
+      '模板学习（D08 救活）：把一份 .docx 旧文书确定性解析成文书模板入库（doc_templates，'
+      + 'template_list 可见、template_render 可按骨架出稿）。「标签：值」短标签行抽取为 {{占位符}}，'
+      + '标题/编号段落保留为骨架；结构解析是纯状态机（同一文书两次学习逐字节同模板），'
+      + '禁凭感觉改写正文。用户说「把这份判决书/合同学成模板」「从旧文书提取模板」时使用；'
+      + 'path 必须是可读的 .docx 绝对路径。',
+    parameters: {
+      path: { type: 'string', required: true, description: '旧文书 .docx 文件的绝对路径.' },
+      name: { type: 'string', required: true, description: '学成模板的名称，如「购销合同标准版」.' },
+      kind: { type: 'string', description: '模板类别（诉讼文书/函件/合同/意见书/其他），默认 其他.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          template: TEMPLATE_SCHEMA,
+          source_path: { type: 'string', required: true, description: '学习来源文书绝对路径.' },
+          paragraphs: { type: 'integer', required: true, description: '解析出的段落数.' },
+          structure: {
+            type: 'object',
+            additionalProperties: false,
+            required: true,
+            properties: {
+              heading: { type: 'integer', required: true },
+              field: { type: 'integer', required: true },
+              text: { type: 'integer', required: true },
+              item: { type: 'integer', required: true },
+            },
+          },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已学成模板「${value.template.name}」（id=${value.template.id}，占位符 `
+          + `${value.template.placeholders.length} 个：${value.template.placeholders.join('、')}；`
+          + `段落 结构=${value.paragraphs}：标题 ${value.structure.heading}/字段 ${value.structure.field}`
+          + `/编号 ${value.structure.item}/正文 ${value.structure.text}）`,
+      }],
+    },
+    execute(args) {
+      return Promise.resolve(docs.learnFromDocx(args?.path, { name: args?.name, kind: args?.kind }))
+    },
+    presentCall: () => ({ card: 'generic', title: '模板学习', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'contract_review',
+    description:
+      '合同审查 runner：对合同文本跑确定性检查清单（规则闭集，非大模型判断）——必备条款族'
+      + '（当事人/标的/价款/履行/违约/争议/签署）缺失、大小写金额数值不一致（整数分对账）、'
+      + '固定风险词典（无限期/自动续期/单方解除等）命中，逐条给 rule/severity/行号/摘录。'
+      + '用户说「审一下这份合同」「检查合同有没有坑」时使用；text 直接给合同全文，'
+      + '或 path 给 utf8 文本文件（.txt/.md）绝对路径。',
+    parameters: {
+      text: { type: 'string', description: '合同全文（text 与 path 二选一，text 优先）.' },
+      path: { type: 'string', description: '合同文本文件绝对路径（utf8；与 text 二选一）.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          contract: {
+            type: 'object',
+            additionalProperties: false,
+            required: true,
+            properties: {
+              findings: {
+                type: 'array',
+                required: true,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    rule: { type: 'string', required: true },
+                    severity: { type: 'string', required: true },
+                    line: { type: 'integer', required: true },
+                    message: { type: 'string', required: true },
+                    excerpt: { type: 'string', required: true },
+                  },
+                },
+              },
+              counts: {
+                type: 'object',
+                additionalProperties: false,
+                required: true,
+                properties: {
+                  critical: { type: 'integer', required: true },
+                  high: { type: 'integer', required: true },
+                  medium: { type: 'integer', required: true },
+                  low: { type: 'integer', required: true },
+                },
+              },
+              lines: { type: 'integer', required: true },
+              ok: { type: 'boolean', required: true },
+            },
+          },
+        },
+      },
+      render: (_args, value) => {
+        const review = value.contract
+        const head = review.ok
+          ? `审查完成：${review.lines} 行，未命中任何检查项。`
+          : `审查完成：${review.lines} 行，命中 ${review.findings.length} 项`
+            + `（critical ${review.counts.critical}/high ${review.counts.high}/medium ${review.counts.medium}/low ${review.counts.low}）：`
+        const rows = review.findings.map((finding) => `- [${finding.severity}] ${finding.rule}（行 ${finding.line}）：${finding.message}`)
+        return [{ type: 'text', text: [head, ...rows].join('\n') }]
+      },
+    },
+    execute(args) {
+      return Promise.resolve(docs.contractReview({ text: args?.text, path: args?.path }))
+    },
+    presentCall: () => ({ card: 'generic', title: '合同审查', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'evidence_list',
+    description:
+      '证据清单生成：按证据条目确定性生成带序号的《证据清单》表格（序号/证据名称/证据来源/'
+      + '证明内容/页码），同一输入两次生成逐字节一致。用户说「出一份证据清单」「把证据整理成'
+      + '清单」时使用；items 逐项给证据名称（必填）与来源/证明内容/页码（可选），'
+      + '生成后可把 content 交给 document_create 入文书库。',
+    parameters: {
+      case_name: { type: 'string', required: true, description: '案件名（清单标题括号内文案）.' },
+      items: {
+        type: 'array',
+        required: true,
+        description: '证据条目数组，每项 {name 必填, source/purpose/pages 可选}，按给定顺序编号.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', required: true, description: '证据名称，如「购销合同原件」.' },
+            source: { type: 'string', description: '证据来源，如「原告持有」.' },
+            purpose: { type: 'string', description: '证明内容.' },
+            pages: { type: 'string', description: '页码，如「1-8」.' },
+          },
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          case_name: { type: 'string', required: true },
+          count: { type: 'integer', required: true, description: '证据条数.' },
+          content: { type: 'string', required: true, description: '《证据清单》Markdown 全文.' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已生成《证据清单》（${value.case_name}，共 ${value.count} 份证据）：\n\n${value.content}`,
+      }],
+    },
+    execute(args) {
+      return Promise.resolve(docs.evidenceList(args?.case_name, args?.items))
+    },
+    presentCall: () => ({ card: 'generic', title: '证据清单', kind: 'other' }),
   }))
 
   /* ------------------------------------------------------------------ HTTP ---- */

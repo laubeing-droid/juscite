@@ -118,18 +118,17 @@ export interface DsGuiApi {
   openEditorPath(options: unknown): Promise<unknown>;
 
   // ---- documents / export / templates ------------------------------------
+  // #116 D08 死按钮清退：generateDocument / learnTemplateFromFile /
+  // generateDocumentFromTemplate 声明随方法面一并退役。
   exportWriteDocument(payload: unknown): Promise<unknown>;
   copyWriteDocumentAsRichText(payload: unknown): Promise<unknown>;
   exportLegalResearchToWord(payload: unknown): Promise<unknown>;
   exportMarkdownDocument(payload: unknown): Promise<unknown>;
   requestWriteInlineCompletion(payload: unknown): Promise<unknown>;
-  generateDocument(payload: unknown): Promise<unknown>;
   listUserTemplates(): Promise<unknown>;
   saveUserTemplate(template: unknown): Promise<unknown>;
   saveUserTemplateSource(payload: unknown): Promise<unknown>;
   deleteUserTemplate(id: string): Promise<unknown>;
-  learnTemplateFromFile(payload: unknown): Promise<unknown>;
-  generateDocumentFromTemplate(payload: unknown): Promise<unknown>;
   extractDocumentMaterial(payload: unknown): Promise<unknown>;
 
   // ---- history ------------------------------------------------------------
@@ -268,13 +267,14 @@ const api: DsGuiApi = {
   exportLegalResearchToWord: (payload) => invoke('legal-research:export-word', payload),
   exportMarkdownDocument: (payload) => invoke('document:export-markdown', payload),
   requestWriteInlineCompletion: (payload) => invoke('write:inline-completion', payload),
-  generateDocument: (payload) => invoke('document:generate', payload),
+  // #116 D08 死按钮清退（2026-11-24）：generateDocument(templates 域旧生成桩)/
+  // learnTemplateFromFile/generateDocumentFromTemplate 三面退役——main 零 handler
+  // （not_implemented 响亮桩），学习/生成能力由 docs 插件 learn_template 等模型
+  // 工具承接，壳内不再保留打不通的调用面。
   listUserTemplates: () => invoke('templates:list'),
   saveUserTemplate: (template) => invoke('templates:save', template),
   saveUserTemplateSource: (payload) => invoke('templates:save-source', payload),
   deleteUserTemplate: (id) => invoke('templates:delete', id),
-  learnTemplateFromFile: (payload) => invoke('templates:learn', payload),
-  generateDocumentFromTemplate: (payload) => invoke('templates:generate', payload),
   extractDocumentMaterial: (payload) => invoke('document:material:extract', payload),
 
   listDocumentHistory: () => invoke('history:list'),

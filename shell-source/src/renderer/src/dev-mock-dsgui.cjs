@@ -168,25 +168,12 @@
     copyWriteDocumentAsRichText: () => Promise.resolve({ ok: true }),
     requestWriteInlineCompletion: () =>
       Promise.resolve({ ok: true, completion: '' }),
-    generateDocument: () =>
-      Promise.resolve({ ok: true, content: '# AI 生成的文书\n\n（开发模拟模式）这是 AI 生成的文书内容。' }),
+    // #116 D08 死按钮清退（2026-11-24）：generateDocument / learnTemplateFromFile /
+    // generateDocumentFromTemplate 三 mock 面随死通道退役；学习/生成能力走
+    // docs 插件 learn_template 等模型工具，mock 不再补打不通的面。
     listUserTemplates: () => Promise.resolve([]),
     saveUserTemplate: () => Promise.resolve({ ok: true }),
     deleteUserTemplate: () => Promise.resolve({ ok: true }),
-    learnTemplateFromFile: () =>
-      Promise.resolve({
-        ok: true,
-        name: '学习模板',
-        description: '从上传文件学习生成的模板',
-        content: '# {{title}}\n\n**当事人：** {{party}}\n\n{{content}}\n',
-        fields: [
-          { id: 'title', label: '标题', type: 'text', placeholder: '文书标题', required: true },
-          { id: 'party', label: '当事人信息', type: 'textarea', placeholder: '当事人信息', required: true },
-          { id: 'content', label: '文书内容', type: 'textarea', placeholder: '文书内容', required: true }
-        ]
-      }),
-    generateDocumentFromTemplate: () =>
-      Promise.resolve({ ok: true, content: '# 根据模板和材料生成的文书\n\n（开发模拟模式）这是 AI 根据模板和上传材料生成的文书内容。' }),
     listDocumentHistory: () => Promise.resolve([]),
     getDocumentHistoryRecord: () => Promise.resolve(null),
     saveDocumentHistoryRecord: () => Promise.resolve({ ok: true }),

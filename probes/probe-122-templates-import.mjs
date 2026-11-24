@@ -3,9 +3,9 @@
  * probe-122-templates-import — #122 步7（验收⑥）模板归一探针。
  *
  * 票面条目⑥：「模板库归一 docs 插件+壳界面改读+既有模板一次性导入——壳模板
- * 界面数据源改读 docs 插件接口（死按钮 templates:learn/generate 不在本件范围，
- * 归 #116）；导入对账清单逐条具名（不静默丢，幂等可重跑）；归一后模板只保留
- * docs 插件一份。」
+ * 界面数据源改读 docs 插件接口（死按钮 templates:learn/generate 已随 #116 清退，
+ * 本探针 W5 断言随翻转=零残留）；导入对账清单逐条具名（不静默丢，幂等可重跑）；
+ * 归一后模板只保留 docs 插件一份。」
  *
  * 断言分相：
  *   B  docs 基线：fresh runtime → GET /v1/dsh/plugin-api/api/juscite-docs/state
@@ -21,7 +21,8 @@
  *      saveDocsTemplate create→update（Upsert 两形）；deleteDocsTemplate。
  *   W  壳改读面静态对表：ipc.ts templates:list/save/delete 改道 docs API；
  *      DocumentWritingContext docsBacked 归并；一次性标记 template-import-122.json；
- *      死按钮边界（templates:learn/generate 无 handler= #116 域不动）。
+ *      死按钮零残留（#116 清退落树后翻转：preload/channels 无 learn/generate
+ *      三死通道，ipc.ts 零对应 put）。
  *
  * 口径：实跑段=dev dist serve-entry（hermes node26.13.1）+ 壳正式导入逻辑直驱
  * （Electron IPC 外壳由 shell-tsc 门禁+本探针 W 段静态对表覆盖）；数据卫生=
@@ -213,8 +214,15 @@ console.log('== Phase W: shell re-wiring static assertions ==');
   check('W4/渲染端归并', 'DocumentWritingContext docsBacked 归并（docs 全库优先，内置常量降级回退）',
     ctx.includes('docsBacked') && ctx.includes('normalizedBuiltInTemplates, ...userTemplates'));
   const preload = existsSync(PRELOAD_TS) ? readFileSync(PRELOAD_TS, 'utf8') : '';
-  check('W5/死按钮边界', 'templates:learn/generate 死按钮无 handler（#116 域，本件不越界——ipc.ts 零 learn/generate put）',
-    preload.includes("invoke('templates:learn'") && !ipc.includes("put('templates:learn'") && !ipc.includes("put('templates:generate'"));
+  // #116 D08 清退落树（2026-11-24）断言翻转：三死面（templates:learn /
+  // templates:generate / document:generate）在 preload/channels/ipc 零残留。
+  check('W5/死按钮清退', '#116 清退零残留：preload 零三死面 invoke、channels 白名单零三行、ipc.ts 零对应 put',
+    !preload.includes("invoke('templates:learn'")
+    && !preload.includes("invoke('templates:generate'")
+    && !preload.includes("invoke('document:generate'")
+    && !ipc.includes("put('templates:learn'")
+    && !ipc.includes("put('templates:generate'")
+    && !ipc.includes("put('document:generate'"));
 }
 
 try { child.kill('SIGKILL'); } catch { /* already gone */ }
