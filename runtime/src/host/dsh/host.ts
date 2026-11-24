@@ -487,16 +487,24 @@ export class DshPluginHost {
       collectDisposer: (fn) => this.collectShimDisposer(pluginId, fn),
       registerWaterfall: (entry) => {
         this.waterfall.push(entry);
-        return () => {
+        // PIT #77（RV-30）：登记闭包收集进本插件 shimDisposers——失败回滚时随
+        // runShimDisposers 摘除（原实现闭包只交插件自持，失败后 waterfall 局部
+        // 登记残留到 disposeAll）；返回闭包幂等（重复调用/回滚后再调=无操作）。
+        const dispose = () => {
           const i = this.waterfall.indexOf(entry);
           if (i >= 0) this.waterfall.splice(i, 1);
         };
+        this.collectShimDisposer(pluginId, dispose);
+        return dispose;
       },
       registerCommand: (record) => {
         this.commands.set(`${pluginId}:${record.name}`, record);
-        return () => {
+        // PIT #77（RV-30）：同 waterfall——命令删除闭包入回滚集，幂等。
+        const dispose = () => {
           this.commands.delete(`${pluginId}:${record.name}`);
         };
+        this.collectShimDisposer(pluginId, dispose);
+        return dispose;
       },
       audit: (key, op, outcome, detail) => {
         const entry = this.counterAudit.push({ pluginId, key, op, outcome, detail });
