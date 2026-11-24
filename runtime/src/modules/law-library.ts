@@ -73,6 +73,16 @@
  * ——主仓形态=lccc 唯一镜像本地段，无付费/web 段；text_permission 渠道分类
  * 面（依赖 markdown verification_status 索引）不搬，具名缺省 unknown。
  *
+ * #95（功能票池，2026-11-24）：法规包装完自动切镜像——installUpdateLccc 原子
+ *   换目录后对安装位重推指纹（SHA256SUMS 自哈希 ↔ check 锚
+ *   source_sha256sums_sha256 + 4 CSV+SHA256SUMS 在位 + documents 字节数 ↔ 清单
+ *   raw_size），**指纹验证过才切**：mirrorRoot → law-mirror 并写
+ *   .lccc-install.json 标记（含 sums 锚；serve-entry 重启同序锚定=切换持久面）；
+ *   **失败保旧镜像**：不过闸=恢复 .bak/清除未验证树，mirrorRoot 不动，
+ *   phase=error 具名。状态面 LawUpdateState 增 mirror 台账字段（root/fingerprint/
+ *   documentCount/switchedAt）。lccc 唯一镜像语义不变：law-mirror 只是镜像的
+ *   本机承载位被提升为活动读源，快照/facets 派生面键=镜像指纹照旧可重建。
+ *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.law.library/；批6 五条追加在本模块既有 3 条之后（I-1 模块段尾，
  * probe-host-route-table B6_LAW_APPEND_TAIL 逐位钉住）。原版 BrowserWindow
@@ -700,6 +710,9 @@ export interface LawUpdateState {
   checkedAt?: string;
   error?: string;
   bundle: { dataVersion: string; documentCount: number; installedAt: string } | null;
+  /** #95：镜像切换台账（lccc 路径装完且指纹验证过才切；null=尚无切换，
+   * 失败保旧镜像时保留上一次成功切换的台账不动）。 */
+  mirror: { root: string; fingerprint: string; documentCount: number; switchedAt: string } | null;
 }
 
 export interface SignedLegalManifest {
@@ -759,7 +772,9 @@ interface LcccPlan {
 }
 
 const LCCC_ASSET_NAMES = ['legal_documents.csv.zip', 'legal_contents.csv.zip', 'legal_relations.csv', 'legal_sources.csv', 'SHA256SUMS'] as const;
-const LCCC_MARKER = '.lccc-install.json';
+/** 安装标记（#95 起=指纹过闸后才写，含 source_sha256sums_sha256 锚；serve-entry
+ * 重启锚定同值消费——导出防双处字面量漂移）。 */
+export const LCCC_MARKER = '.lccc-install.json';
 
 function compareDataVersions(left: string, right: string): number {
   const a = left.split('.').map((part) => Number(part) || 0);
@@ -1490,6 +1505,7 @@ export function createLawLibraryModule(deps: {
   let updateDownloadedBytes: number | undefined;
   let dataVersion: string | null = null;
   let bundle: LawUpdateState['bundle'] = null;
+  let mirrorLedger: LawUpdateState['mirror'] = null;
 
   function updateState(): LawUpdateState {
     return {
@@ -1501,6 +1517,7 @@ export function createLawLibraryModule(deps: {
       ...(checkedAt !== undefined ? { checkedAt } : {}),
       ...(updateError !== undefined ? { error: updateError } : {}),
       bundle,
+      mirror: mirrorLedger,
     };
   }
 
@@ -1513,6 +1530,7 @@ export function createLawLibraryModule(deps: {
     updateDownloadedBytes = 'updateDownloadedBytes' in patch ? patch.updateDownloadedBytes : updateDownloadedBytes;
     if ('dataVersion' in patch && patch.dataVersion !== undefined) dataVersion = patch.dataVersion;
     if ('bundle' in patch) bundle = patch.bundle ?? bundle;
+    if ('mirror' in patch) mirrorLedger = patch.mirror ?? mirrorLedger;
     return updateState();
   }
 
@@ -1662,9 +1680,25 @@ export function createLawLibraryModule(deps: {
     }
   }
 
+  /** #95 切换闸：安装位指纹验证（原子换目录后对最终位重推指纹，锚=check 时点
+   * source_sha256sums_sha256 第二层深核同值 + 4 CSV+SHA256SUMS 在位 + documents
+   * 字节数 ↔ 清单 raw_size）。过闸=返回指纹 <docsBytes>:<shaEntries>（facets
+   * 缓存键同构）；不过闸=null（调用方保旧镜像不切）。 */
+  async function verifyMirrorFingerprintAtSwitch(dir: string, plan: LcccPlan): Promise<string | null> {
+    if (!MIRROR_CSVS.every((n) => existsSync(join(dir, n))) || !existsSync(join(dir, MIRROR_SHA))) return null;
+    const stats = await shaSumsStats(dir);
+    if (stats.self256 !== plan.sourceSumsSha256) return null;
+    const docsEntry = plan.unzip.find((u) => u.outName === DOCS_CSV);
+    const docsBytes = statSync(join(dir, DOCS_CSV)).size;
+    if (docsEntry?.rawBytes !== undefined && docsEntry.rawBytes !== docsBytes) return null;
+    return `${docsBytes}:${stats.entries}`;
+  }
+
   /** lccc install 分支：逐资产断点续传下载（复用既有骨架）→ 第三/四层哈希
    * 核对（SHA256SUMS 逐条 + zip 成员 raw_sha256）→ staged 全量核对后原子换
-   * 目录（.bak 回滚）。落盘布局 = lccc 镜像布局（4 CSV+SHA256SUMS+清单+标记）。 */
+   * 目录（.bak 回滚）→ #95 指纹验证过才切镜像（mirrorRoot → law-mirror；
+   * 失败保旧镜像：恢复 .bak/清除未验证树，mirrorRoot 不动）。落盘布局 =
+   * lccc 镜像布局（4 CSV+SHA256SUMS+清单+标记）。 */
   async function installUpdateLccc(plan: LcccPlan): Promise<LawUpdateState> {
     requireOutbound();
     setUpdateState({ phase: 'installing', error: undefined });
@@ -1738,12 +1772,33 @@ export function createLawLibraryModule(deps: {
         if (existsSync(backup)) renameSync(backup, lcccMirrorDir);
         throw error;
       }
+      // #95 自动切镜像：指纹验证过才切，失败保旧镜像——对换目录后的最终位重推
+      // 指纹；不过闸=清除未验证树并恢复上一轮【过闸】安装面（.bak 含其旧标记，
+      // 重启后 serve-entry 同序可再锚定；首装空壳残留一并清除），mirrorRoot 不动，
+      // phase=error 具名。
+      const fingerprint = await verifyMirrorFingerprintAtSwitch(lcccMirrorDir, plan);
+      if (fingerprint === null) {
+        rmSync(lcccMirrorDir, { force: true, recursive: true });
+        if (existsSync(join(backup, LCCC_MARKER))) {
+          renameSync(backup, lcccMirrorDir);
+        } else {
+          rmSync(backup, { force: true, recursive: true });
+        }
+        return setUpdateState({
+          phase: 'error',
+          error: '法规镜像指纹验证失败：安装位 SHA256SUMS/资产与 check 锚不一致，已保留旧镜像（mirrorRoot 未切换）',
+        });
+      }
       rmSync(backup, { force: true, recursive: true });
       writeFileSync(join(lcccMirrorDir, LCCC_MARKER), JSON.stringify({
         tree_sha256: plan.treeSha256,
         commit_sha: plan.commitSha,
         installed_at: new Date().toISOString(),
+        source_sha256sums_sha256: plan.sourceSumsSha256,
       }) + '\n');
+      // 装完自动切镜像：活动镜像根 → law-mirror（读面下一拍即走新镜像；
+      // 标记=指纹过闸后才写，serve-entry 重启锚定以此为准）。
+      mirrorRoot = lcccMirrorDir;
       pendingLcccPlan = null;
       return setUpdateState({
         phase: 'current',
@@ -1753,6 +1808,7 @@ export function createLawLibraryModule(deps: {
         updateDownloadedBytes: undefined,
         error: undefined,
         bundle: { dataVersion: plan.treeSha256, documentCount: plan.documentCount, installedAt: new Date().toISOString() },
+        mirror: { root: lcccMirrorDir, fingerprint, documentCount: plan.documentCount, switchedAt: new Date().toISOString() },
       });
     } catch (error) {
       rmSync(staged, { force: true, recursive: true });
