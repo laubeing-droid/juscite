@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 195,
+  "total": 199,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 172,
+    "守卫": 176,
     "一次性": 9,
     "视觉": 2
   },
@@ -274,6 +274,28 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-59-sidebar-label-fence.mjs",
+      "name": "probe-59-sidebar-label-fence.mjs",
+      "title": "PIT #59（RV-12）票面验收：sidebar.pages 的",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-60-attachment-hardcap-converge.mjs",
+      "name": "probe-60-attachment-hardcap-converge.mjs",
+      "title": "PIT #60（RV-13）票面验收：附件解析",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-61-mcp-write-replay-guard.mjs",
       "name": "probe-61-mcp-write-replay-guard.mjs",
       "title": "PIT #61（RV-14）票面验收：MCP 调用遇到",
@@ -376,6 +398,17 @@
       "file": "probe-71-law-batch-limit.mjs",
       "name": "probe-71-law-batch-limit.mjs",
       "title": "PIT #71（RV-24）票面验收：批量取法条工具",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-72-jc-stdio-timeout-kill.mjs",
+      "name": "probe-72-jc-stdio-timeout-kill.mjs",
+      "title": "PIT #72（RV-25）票面验收：JC stdio 超时",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -519,6 +552,17 @@
       "file": "probe-88-segment-null-named-error.mjs",
       "name": "probe-88-segment-null-named-error.mjs",
       "title": "PIT #88（RV-41）票面验收：分段计息数组",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-89-manifest-null-named-error.mjs",
+      "name": "probe-89-manifest-null-named-error.mjs",
+      "title": "PIT #89（RV-42）票面验收：package.json",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
