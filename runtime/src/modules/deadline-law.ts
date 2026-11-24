@@ -505,42 +505,11 @@ export function evaluatePreset(params: Partial<EvaluateParams>): DeadlineEvaluat
   }
   requireAnchor(params.anchor_date);
 
-  // —— 通用期间计算（起算日+期间类型+主体→届满日+顺延）——
+  // —— 主体分叉（#67 前置：具名拒算/无普通截止日的返回先于任何日历运行——
+  // 原序先按锚点算虚构届满日再进顺延，在职欠薪分支被未核准年份的
+  // HOLIDAY_YEAR_UNKNOWN 误拦；本修复不扩展未核准年份日历、不把未知日历当工作日）——
   const notes = [...(preset.notes ?? [])];
   let due: string;
-  if (preset.direction === 'before_until') {
-    // 回溯型：锚点=开庭日，最迟日=锚点前第 N 个工作日（第 n 个工作日本身必非休日，无需再顺延）
-    due = workDaysBackward(params.anchor_date, preset.length!).date;
-  } else {
-    // 向后型：起算=锚点次日（期间开始的时和日不计入）；锚点+N 即「第 N 日」届满
-    const postponeAllowed = params.no_postpone !== true; // 显式 no_postpone=调用方开关（确定性日期口径，非规则）
-    let base: string;
-    if (preset.period_type === 'work_days') {
-      base = workDaysShift(params.anchor_date, preset.length!).date; // 第 n 个工作日必非休日
-      notes.push(`第 ${preset.length} 个工作日=${base}（工作日期间：休日不计入，三五八十口径）`);
-    } else if (preset.period_type === 'natural_days') {
-      base = legalCalendar.addDays(params.anchor_date, preset.length!); // 次日起算：届满=锚点+N
-    } else if (preset.period_type === 'months' || preset.period_type === 'years') {
-      const months = preset.period_type === 'years' ? preset.length! * 12 : preset.length!;
-      base = legalCalendar.addMonths(params.anchor_date, months); // 对应日（月末夹取/闰日同口径）
-    } else {
-      throw new DeadlineLawError('PERIOD_TYPE_INVALID', `未知期间类型：${preset.period_type}`);
-    }
-    if (preset.boundary_inclusive) notes.push(`本预设届满含当日（boundaryInclusive=true，JC 规则合同原样）：第 ${preset.length} 日当日届满`);
-    if (!postponeAllowed) {
-      due = base;
-      notes.push(`no_postpone=true：届满日按 ${base} 出（节假日不顺延），在押被告人分支须人工核对`);
-    } else if (preset.period_type === 'work_days') {
-      due = base;
-    } else {
-      const s = legalCalendar.shiftIfRestDay(base);
-      if (s.shifted) notes.push(`届满日 ${base} 为休日，顺延至 ${s.date}（${s.trail.map((t) => `${t.date} ${t.reason}`).join('；')}）`);
-      else notes.push(`届满日 ${base} 为工作日，无需顺延`);
-      due = s.date;
-    }
-  }
-
-  // —— 主体分叉（劳动起诉期/仲裁时效欠薪例外）——
   if (preset.subject_param === 'labor_sue_subject') {
     const subject = String(params.subject ?? 'labor');
     if (subject === 'employer_final') {
@@ -570,6 +539,39 @@ export function evaluatePreset(params: Partial<EvaluateParams>): DeadlineEvaluat
       notes.unshift('subject=wage_arrears_after_termination：锚点须为劳动关系终止日（27 条 4 款），1 年内提出');
     } else if (subject !== 'general') {
       throw new DeadlineLawError('SUBJECT_INVALID', `非法 subject：${subject}（general|wage_arrears_employment_ongoing|wage_arrears_after_termination）`);
+    }
+  }
+
+  // —— 通用期间计算（起算日+期间类型→届满日+顺延）——
+  if (preset.direction === 'before_until') {
+    // 回溯型：锚点=开庭日，最迟日=锚点前第 N 个工作日（第 n 个工作日本身必非休日，无需再顺延）
+    due = workDaysBackward(params.anchor_date, preset.length!).date;
+  } else {
+    // 向后型：起算=锚点次日（期间开始的时和日不计入）；锚点+N 即「第 N 日」届满
+    const postponeAllowed = params.no_postpone !== true; // 显式 no_postpone=调用方开关（确定性日期口径，非规则）
+    let base: string;
+    if (preset.period_type === 'work_days') {
+      base = workDaysShift(params.anchor_date, preset.length!).date; // 第 n 个工作日必非休日
+      notes.push(`第 ${preset.length} 个工作日=${base}（工作日期间：休日不计入，三五八十口径）`);
+    } else if (preset.period_type === 'natural_days') {
+      base = legalCalendar.addDays(params.anchor_date, preset.length!); // 次日起算：届满=锚点+N
+    } else if (preset.period_type === 'months' || preset.period_type === 'years') {
+      const months = preset.period_type === 'years' ? preset.length! * 12 : preset.length!;
+      base = legalCalendar.addMonths(params.anchor_date, months); // 对应日（月末夹取/闰日同口径）
+    } else {
+      throw new DeadlineLawError('PERIOD_TYPE_INVALID', `未知期间类型：${preset.period_type}`);
+    }
+    if (preset.boundary_inclusive) notes.push(`本预设届满含当日（boundaryInclusive=true，JC 规则合同原样）：第 ${preset.length} 日当日届满`);
+    if (!postponeAllowed) {
+      due = base;
+      notes.push(`no_postpone=true：届满日按 ${base} 出（节假日不顺延），在押被告人分支须人工核对`);
+    } else if (preset.period_type === 'work_days') {
+      due = base;
+    } else {
+      const s = legalCalendar.shiftIfRestDay(base);
+      if (s.shifted) notes.push(`届满日 ${base} 为休日，顺延至 ${s.date}（${s.trail.map((t) => `${t.date} ${t.reason}`).join('；')}）`);
+      else notes.push(`届满日 ${base} 为工作日，无需顺延`);
+      due = s.date;
     }
   }
 
