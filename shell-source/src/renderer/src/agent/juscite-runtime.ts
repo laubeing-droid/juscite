@@ -2,6 +2,7 @@ import type {
   AgentProvider,
   ChatBlock,
   NormalizedThread,
+  QuotedRef,
   ReviewTarget,
   ThreadDeltaEvent,
   ThreadEventSink,
@@ -258,6 +259,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
         title?: string
       }
       attachmentIds?: string[]
+      quoted?: QuotedRef[]
     }
   ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string }> {
     const body: Record<string, unknown> = { prompt: text, model: options?.model }
@@ -283,6 +285,9 @@ export class JusciteRuntimeProvider implements AgentProvider {
     }
     if (options?.attachmentIds?.length) {
       body.attachmentIds = options.attachmentIds
+    }
+    if (options?.quoted?.length) {
+      body.quoted = options.quoted
     }
     const response = await rendererRuntimeClient.runtimeRequest(
       jusciteThreadTurnsPath(threadId),

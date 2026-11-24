@@ -5,6 +5,7 @@ import type { ChatBlock, RuntimeConnectionStatus } from '../../agent/types'
 import { useChatStore } from '../../store/chat-store'
 import { useTimelineStores } from './use-timeline-stores'
 import { useTimelineScroll } from './use-timeline-scroll'
+import { useQuoteTrace } from './use-quote-trace'
 import { deriveTurnSections } from './derive-turn-sections'
 import { MessageTimelineEmptyHero, ThreadForkBanner, ThreadForkPoint } from './message-timeline-empty'
 import { MessageBubble } from './message-timeline-bubbles'
@@ -109,6 +110,15 @@ export function MessageTimeline({
     () => (hiddenTurnCount > 0 ? turns.slice(hiddenTurnCount) : turns),
     [hiddenTurnCount, turns]
   )
+  // #101 溯源面：引用卡片「溯源」→ 打开源会话后定位并高亮该条消息。
+  useQuoteTrace({
+    containerRef,
+    activeThreadId,
+    blocks,
+    turns,
+    hiddenTurnCount,
+    loadEarlierTurns
+  })
   const forkedFromTitle = activeThread?.forkedFromTitle?.trim() ?? ''
   const forkBoundaryTurnCount =
     typeof activeThread?.forkedFromTurnCount === 'number'

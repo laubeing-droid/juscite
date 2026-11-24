@@ -173,6 +173,11 @@ export interface TurnItem {
   text?: string;
   displayText?: string;
   attachmentIds?: string[];
+  // #101 会话引用批注: the quoted fragments + annotations ride the turn body
+  // (StartTurnParams.quoted, validateQuotedRefs at the door) and persist on
+  // the user_message item - the wire face echoes them so the shell renders
+  // the quote cards and the 溯源 face resolves the source position.
+  quoted?: import('../shared/quoted-ref.js').QuotedRef[];
   // assistant_reasoning
   signature?: string;
   // tool_call / tool_result

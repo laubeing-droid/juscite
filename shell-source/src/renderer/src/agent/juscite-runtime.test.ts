@@ -969,6 +969,49 @@ describe('JusciteRuntimeProvider', () => {
   })
 })
 
+describe('#101 quoted turn body', () => {
+  it('posts quoted refs with the turn request when provided', async () => {
+    const runtimeRequest = vi.fn(async () => ({
+      ok: true,
+      status: 202,
+      body: JSON.stringify({ threadId: 'thr_1', turnId: 'turn_q', userMessageItemId: 'item_user_q' })
+    }))
+    installDsGui({ runtimeRequest })
+    const provider = new JusciteRuntimeProvider()
+
+    await provider.sendUserMessage('thr_1', '请结合引用回复', {
+      quoted: [{ sourceThread: 'thr_0', sourceSeq: 2, text: '历史片段', comment: '看这条' }]
+    })
+
+    expect(runtimeRequest).toHaveBeenCalledWith(
+      '/v1/threads/thr_1/turns',
+      'POST',
+      JSON.stringify({
+        prompt: '请结合引用回复',
+        quoted: [{ sourceThread: 'thr_0', sourceSeq: 2, text: '历史片段', comment: '看这条' }]
+      })
+    )
+  })
+
+  it('omits the quoted field on quote-less turns (wire stays byte-identical)', async () => {
+    const runtimeRequest = vi.fn(async () => ({
+      ok: true,
+      status: 202,
+      body: JSON.stringify({ threadId: 'thr_1', turnId: 'turn_nq', userMessageItemId: 'item_user_nq' })
+    }))
+    installDsGui({ runtimeRequest })
+    const provider = new JusciteRuntimeProvider()
+
+    await provider.sendUserMessage('thr_1', '普通消息')
+
+    expect(runtimeRequest).toHaveBeenCalledWith(
+      '/v1/threads/thr_1/turns',
+      'POST',
+      JSON.stringify({ prompt: '普通消息' })
+    )
+  })
+})
+
 describe('registry', () => {
   it('returns a cached provider for the juscite id', () => {
     resetProviderCacheForTests()

@@ -2,6 +2,7 @@ import type {
   AttachmentReference,
   ChatBlock,
   NormalizedThread,
+  QuotedRef,
   RuntimeConnectionStatus,
   ReviewTarget,
   ThreadGoal,
@@ -30,6 +31,8 @@ export type QueuedUserMessage = {
   reasoningEffort?: string
   attachmentIds?: string[]
   attachments?: AttachmentReference[]
+  /** #101 会话引用批注: quote blocks riding with the queued message. */
+  quoted?: QuotedRef[]
   /**
    * Optional GUI plan context forwarded to Juscite. The renderer
    * attaches it for plan/refine turns so the runtime can advertise
@@ -69,6 +72,20 @@ export type SendMessageOverrides = {
   guiPlan?: GuiPlanMessageContext
   attachmentIds?: string[]
   attachments?: AttachmentReference[]
+  /** #101 会话引用批注: quote blocks riding the send
+   * (schema: quoted: [{sourceThread, sourceSeq, text, comment}]). */
+  quoted?: QuotedRef[]
+}
+
+/**
+ * #101 溯源请求: the quote card click asks the timeline to open the source
+ * thread and reveal the message at `seq` (1-based user/assistant position).
+ * `nonce` re-arms identical requests; null clears the consumed trace.
+ */
+export type QuoteTrace = {
+  threadId: string
+  seq: number
+  nonce: number
 }
 
 export type InitialSetupMode = 'required' | 'preview'
@@ -177,6 +194,9 @@ export type ChatState = {
    */
   sideConversations: Record<string, SideConversation>
   sidePanel: SidePanelState
+  /** #101 溯源面: pending quote-card click (open source thread at seq). */
+  quoteTrace: QuoteTrace | null
+  setQuoteTrace: (trace: QuoteTrace | null) => void
   clawChannels: ClawImChannelV1[]
   activeClawChannelId: string
   appendLocalClawTurn: (userText: string, replyText: string) => void

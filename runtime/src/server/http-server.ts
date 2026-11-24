@@ -1100,6 +1100,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       // the TurnManager door (original GuiPlanContextSchema) - an invalid
       // context is a named 400, never a silently ignored field.
       ...(body?.guiPlan !== undefined && body?.guiPlan !== null ? { guiPlan: body.guiPlan } : {}),
+      // #101 会话引用批注: the shell composer sends the quote blocks on the
+      // turn body (quoted: [{sourceThread, sourceSeq, text, comment}]) -
+      // validated at the TurnManager door (validateQuotedRefs), persisted on
+      // the user_message item; zero new routes (I-1 untouched).
+      ...(body?.quoted !== undefined && body?.quoted !== null ? { quoted: body.quoted } : {}),
       attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
     });
   });

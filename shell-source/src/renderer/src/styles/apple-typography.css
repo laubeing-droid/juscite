@@ -265,3 +265,21 @@ b {
     font-size: 22px;
   }
 }
+
+/* #101 会话引用批注: quote-trace flash — the timeline reveals the sourced
+ * message with a brief ring so 「点开见原会话位置」 lands visually. */
+.ds-quote-trace-flash {
+  animation: ds-quote-trace-flash 2.2s ease-out 1;
+  border-radius: 14px;
+}
+
+@keyframes ds-quote-trace-flash {
+  0% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-accent) 55%, transparent);
+    background-color: color-mix(in srgb, var(--ds-accent) 10%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+    background-color: transparent;
+  }
+}

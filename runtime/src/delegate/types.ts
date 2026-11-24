@@ -7,6 +7,7 @@
  */
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { GuiPlanContext } from '../shared/gui-plan.js';
+import type { QuotedRef } from '../shared/quoted-ref.js';
 import type { TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface DelegateTurnInput {
@@ -20,6 +21,10 @@ export interface DelegateTurnInput {
    * with it, create_plan writes only the reserved path; its presence also
    * activates the plan-mode instruction like the original guiPlan context. */
   guiPlan?: GuiPlanContext;
+  /** #101 会话引用批注: the door-validated quote blocks - the delegates
+   * inject them into the kernel-facing prompt at session assembly; absent =
+   * byte-identical prompt (the injection family rule). */
+  quoted?: QuotedRef[];
   approvalPolicy: string;
   workspace?: string;
   /** C4 (ROADMAP B6): resolved turn attachments (scope-checked content,

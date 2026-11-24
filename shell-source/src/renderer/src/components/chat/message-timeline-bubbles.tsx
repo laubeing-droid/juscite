@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, ChevronRight, Copy, FileEdit, ImageIcon, Loader2, MessageSquareQuote, PencilLine, Terminal, Wrench } from 'lucide-react'
-import type { AttachmentReference, ChatBlock, RuntimeDisclosureMetadata, ToolBlock, UserInputAnswer, UserInputQuestion } from '../../agent/types'
+import type { AttachmentReference, ChatBlock, QuotedRef, RuntimeDisclosureMetadata, ToolBlock, UserInputAnswer, UserInputQuestion } from '../../agent/types'
 import { extractUnifiedDiffText } from '../../lib/diff-stats'
 import { FileTypeIcon, fileTypeLabel } from '../../lib/file-type-icon'
 import { useChatStore } from '../../store/chat-store'
@@ -18,6 +18,110 @@ import { ModelMetaTag } from './message-timeline-cards'
 import { readNumber, formatDuration, formatToolTitle } from './message-timeline-tools'
 
 const COPY_FEEDBACK_RESET_MS = 1600
+
+function quotedRefsOf(meta: RuntimeDisclosureMetadata | undefined): QuotedRef[] {
+  const value = meta?.quoted
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (ref): ref is QuotedRef =>
+      Boolean(ref) &&
+      typeof ref.sourceThread === 'string' &&
+      ref.sourceThread.trim().length > 0 &&
+      typeof ref.text === 'string' &&
+      ref.text.trim().length > 0 &&
+      typeof ref.sourceSeq === 'number' &&
+      ref.sourceSeq >= 1
+  )
+}
+
+/**
+ * #101 会话引用批注 - 用户气泡上方的引用卡片：默认折叠（标题=源会话+序位+批注
+ * 预览），展开=引用全文+批注；溯源按钮打开源会话并定位到该条（quoteTrace 面）。
+ */
+function QuotedRefCards({ refs }: { refs: QuotedRef[] }): ReactElement {
+  const { t } = useTranslation('common')
+  const threads = useChatStore((s) => s.threads)
+  const activeThreadId = useChatStore((s) => s.activeThreadId)
+  const selectThread = useChatStore((s) => s.selectThread)
+  const setQuoteTrace = useChatStore((s) => s.setQuoteTrace)
+  const [expanded, setExpanded] = useState<number[]>([])
+  const titleOf = (threadId: string): string =>
+    threads.find((thread) => thread.id === threadId)?.title?.trim() || t('quoteSourceMissing')
+  const toggle = (index: number): void =>
+    setExpanded((current) =>
+      current.includes(index) ? current.filter((item) => item !== index) : [...current, index]
+    )
+  const trace = (ref: QuotedRef): void => {
+    if (ref.sourceThread !== activeThreadId) {
+      void selectThread(ref.sourceThread)
+    }
+    setQuoteTrace({ threadId: ref.sourceThread, seq: ref.sourceSeq, nonce: Date.now() })
+  }
+  return (
+    <div className="mb-1.5 flex w-full max-w-[min(560px,calc(100vw-3rem))] flex-col gap-1.5" data-101-quote-cards>
+      {refs.map((ref, index) => {
+        const open = expanded.includes(index)
+        return (
+          <div
+            key={`${ref.sourceThread}-${ref.sourceSeq}-${index}`}
+            className="rounded-[14px] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_82%,transparent)] px-3 py-2 text-left shadow-sm"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => toggle(index)}
+                aria-expanded={open}
+                data-101-quote-card-toggle
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+              >
+                {open ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.9} />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.9} />
+                )}
+                <MessageSquareQuote className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.8} />
+                <span className="min-w-0 truncate text-[12px] font-semibold text-ds-muted">
+                  {titleOf(ref.sourceThread)}
+                </span>
+                <span className="shrink-0 rounded-md border border-ds-border-muted px-1.5 py-0 text-[10.5px] font-semibold text-ds-faint">
+                  {t('quoteSeqBadge', { seq: ref.sourceSeq })}
+                </span>
+                {!open && ref.comment?.trim() ? (
+                  <span className="min-w-0 truncate text-[11.5px] text-accent">
+                    {t('quoteCommentPrefix')}
+                    {ref.comment}
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                onClick={() => trace(ref)}
+                data-101-quote-trace
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
+                title={t('quoteTraceTitle')}
+              >
+                {t('quoteTrace')}
+              </button>
+            </div>
+            {open ? (
+              <div className="mt-1.5 min-w-0">
+                <div className="whitespace-pre-wrap break-words border-l-2 border-ds-border pl-2.5 text-[13px] leading-5 text-ds-muted [overflow-wrap:anywhere]">
+                  {ref.text}
+                </div>
+                {ref.comment?.trim() ? (
+                  <div className="mt-1.5 text-[12.5px] leading-5 text-accent">
+                    {t('quoteCommentPrefix')}
+                    {ref.comment}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 function MarkdownBlock({
   text,
@@ -63,6 +167,7 @@ function UserMessageBubble({
   const displayText = metaDisplayText ?? parsedClawPrompt?.text ?? block.text
   const canEdit = !metaDisplayText
   const showClawInboundCard = route === 'claw' && parsedClawPrompt?.inbound === true
+  const quotedRefs = useMemo(() => quotedRefsOf(block.meta), [block.meta])
 
   useEffect(() => {
     if (!editing) return
@@ -96,7 +201,7 @@ function UserMessageBubble({
 
   if (editing) {
     return (
-      <div className="ds-user-message">
+      <div className="ds-user-message" data-message-anchor={block.id}>
         <UserAttachmentPreviews meta={block.meta} />
         <div className="ds-user-message-bubble min-w-0 border border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)]">
           <textarea
@@ -149,7 +254,8 @@ function UserMessageBubble({
   }
 
   return (
-    <div className="ds-user-message group relative">
+    <div className="ds-user-message group relative" data-message-anchor={block.id}>
+      {quotedRefs.length > 0 ? <QuotedRefCards refs={quotedRefs} /> : null}
       <UserAttachmentPreviews meta={block.meta} />
       {showClawInboundCard && parsedClawPrompt ? (
         <ClawInboundMessageCard display={parsedClawPrompt} text={displayText} />
@@ -861,7 +967,7 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
       ? formatMessageDateTime(block.createdAt, i18n.language)
       : null
     return (
-      <div className="group/message flex min-w-0 max-w-full flex-col">
+      <div data-message-anchor={streaming ? undefined : block.id} className="group/message flex min-w-0 max-w-full flex-col">
         <div className="ds-markdown ds-chat-answer min-w-0 max-w-full text-ds-ink">
           <AssistantMarkdown text={displayText} streaming={streaming} />
         </div>
