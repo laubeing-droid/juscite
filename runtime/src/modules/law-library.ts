@@ -280,7 +280,11 @@ function countOpenQuotes(s: string): number {
  * 返回 {header, rows}——rows 为 header zip 后的对象。找不到 maxRows 就给实际数。 */
 export function readCsvHead(root: string, file: string, maxRows: number): Promise<{ header: string[]; rows: Record<string, string>[] }> {
   return new Promise((resolve, reject) => {
-    const rl = createInterface({ input: createReadStream(join(root, file), { encoding: 'utf8' }), crlfDelay: Infinity });
+    // #64：保留输入流引用——早停路径 rl.close() 只暂停不销毁，createReadStream
+    // 的 fd 会跨请求滞留（句柄数 0→12→24 锚）；提前结束/错误路径显式 destroy，
+    // 正常 EOF 仍由流自行关闭。
+    const input = createReadStream(join(root, file), { encoding: 'utf8' });
+    const rl = createInterface({ input, crlfDelay: Infinity });
     const asm = new CsvLineAssembler();
     let header: string[] | null = null;
     let first = true;
@@ -304,20 +308,25 @@ export function readCsvHead(root: string, file: string, maxRows: number): Promis
         done = true;
         rl.close();
         rl.emit('close');
+        input.destroy();
       }
     });
     rl.on('close', () => {
       if (!done) done = true;
       resolve({ header: header ?? [], rows });
     });
-    rl.on('error', reject);
+    rl.on('error', (err) => {
+      input.destroy();
+      reject(err);
+    });
   });
 }
 
 /** 流式扫描 documents CSV 定位 WJBS == id 的单行（找到即停；跨物理行）。 */
 export function findDocumentById(root: string, file: string, id: string): Promise<Record<string, string> | undefined> {
   return new Promise((resolve, reject) => {
-    const rl = createInterface({ input: createReadStream(join(root, file), { encoding: 'utf8' }), crlfDelay: Infinity });
+    const input = createReadStream(join(root, file), { encoding: 'utf8' }); // #64：早停路径显式 destroy（引用保留）
+    const rl = createInterface({ input, crlfDelay: Infinity });
     const asm = new CsvLineAssembler();
     let header: string[] | null = null;
     let first = true;
@@ -343,12 +352,16 @@ export function findDocumentById(root: string, file: string, id: string): Promis
       done = true;
       rl.close();
       rl.emit('close');
+      input.destroy();
     });
     rl.on('close', () => {
       if (!done) done = true;
       resolve(found);
     });
-    rl.on('error', reject);
+    rl.on('error', (err) => {
+      input.destroy();
+      reject(err);
+    });
   });
 }
 
@@ -434,7 +447,8 @@ function scanCsvRows(
   visit: (header: string[], cells: string[]) => boolean | void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const rl = createInterface({ input: createReadStream(join(root, file), { encoding: 'utf8' }), crlfDelay: Infinity });
+    const input = createReadStream(join(root, file), { encoding: 'utf8' }); // #64：早停路径显式 destroy（引用保留）
+    const rl = createInterface({ input, crlfDelay: Infinity });
     const asm = new CsvLineAssembler();
     let header: string[] | null = null;
     let first = true;
@@ -452,13 +466,17 @@ function scanCsvRows(
         stopped = true;
         rl.close();
         rl.emit('close');
+        input.destroy();
       }
     });
     rl.on('close', () => {
       if (!stopped) stopped = true;
       resolve();
     });
-    rl.on('error', reject);
+    rl.on('error', (err) => {
+      input.destroy();
+      reject(err);
+    });
   });
 }
 
@@ -916,7 +934,8 @@ export interface LawArticleRow {
  * 需要双形互认；全部是确定性字节比对，零语义赋值。 */
 export function findDocumentByKey(root: string, key: string): Promise<Record<string, string> | undefined> {
   return new Promise((resolve, reject) => {
-    const rl = createInterface({ input: createReadStream(join(root, DOCS_CSV), { encoding: 'utf8' }), crlfDelay: Infinity });
+    const input = createReadStream(join(root, DOCS_CSV), { encoding: 'utf8' }); // #64：早停路径显式 destroy（引用保留）
+    const rl = createInterface({ input, crlfDelay: Infinity });
     const asm = new CsvLineAssembler();
     let header: string[] | null = null;
     let first = true;
@@ -945,13 +964,17 @@ export function findDocumentByKey(root: string, key: string): Promise<Record<str
         done = true;
         rl.close();
         rl.emit('close');
+        input.destroy();
       }
     });
     rl.on('close', () => {
       if (!done) done = true;
       resolve(found);
     });
-    rl.on('error', reject);
+    rl.on('error', (err) => {
+      input.destroy();
+      reject(err);
+    });
   });
 }
 
