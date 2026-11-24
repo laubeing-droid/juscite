@@ -1,4 +1,4 @@
-# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包；批7-09 #27 增 cases 包；#122 步6 增 data-provider 包；#121 批2 增 knowledge 包）
+# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包；批7-09 #27 增 cases 包；#122 步6 增 data-provider 包；#121 批2 增 knowledge 包；#113 增 calc 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
 > **零拆解移植**——「整包形态驻留」限 engine 四包（workspace/skills/docs；schedule-links
@@ -477,3 +477,42 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   边界）+ D 退役段七模块；25 checks）。
 - node 版本口径：hermes node22 = v22.23.5（`node:sqlite` ≥22.5 在位，workspace
   包 DatabaseSync 可载）；DSH/engine 侧独立执行动作按纪律走系统 node26。
+
+## calc 包（#113 计算插件建包，2026-11-24；来源=本仓新写，非上游拷贝）
+
+- 来源：**本仓新写**（#113 插件整合矩阵 v3 calc 行建包票；与 data-provider 同一
+  「本仓新写，SHA 随 git 提交自证」口径）。四件套：`calc/index.js` +
+  package.json + cordis.patch.yml + README.md。模块 id `juscite.bridge.juscite-calc`
+  （patch 行 id `juscite-calc`）。inject=['tools']——**零 HTTP 面**（G2 柜台
+  路由零新增）、零存储、零凭据；runtime `src/` 零改动（I-1 不动）。
+- 定位（票面原文）：一切「算钱/算期」功能点一包；**计算本体=Q03 九族十件
+  （runtime juscite.legal.calc 存量不动）+ JC 规则包经桥（juscite.mcp.jc）**，
+  本包只做工具面（速查查询 / 对拍 runner / 换算）——不吞计算规则
+  （通道纪律：#104 移交底稿经 JC 侧流程入包；底稿就绪前利率数值=UNKNOWN
+  fail-closed 不内置，利息类入参一律要求调用方具名 rate_source）。
+- 工具面（3，ctx.tools.register→EXACT-NAME→tool-allowlist→审批门既有链，
+  缺省 policy=on-request）：`formula_lookup`（闭集条目簿 18 条六类别，每条带
+  法条锚+口径性质+q03_method 指针）/ `calc_crosscheck`（对拍 runner，规则闭集
+  target 五件：interest.simple/labor.severance_n/labor.overtime_tier/
+  period.add_days/period.add_months；基准用例逐例判决，同输入逐字节同产出）/
+  `calc_convert`（rate 年/月/日比例换算精确分数+定点串；money 元/分/万/亿
+  BigInt 精确换算）。
+- Decimal 铁律：金额整型分（BigInt）零浮点、比率分数传递、单次舍入到分；
+  对拍算术核=独立第二实现侧（对拍语义），期望值侧=基准底稿/本体输出。
+- 法条锚性质两档（README 同文）：`法源仓逐字核验（2026-11-24）`=建包日对
+  legal-cn-core-codices corpus 有效版本逐字检索核对（民法典 188/201/202/585、
+  劳动合同法 40/47/82/87、劳动法 44、劳动争议调解仲裁法 27、民诉法 171/216/250）；
+  `转述口径（Q03 同源）`=沿承 legal-calc.ts SOURCES 既有口径与其自身核验注记
+  （481 号令 13/14、法释〔2014〕8 号、司发通〔2021〕五档、21.75 折算、F108 大写）。
+- 诚实边界：不代判（违法解除/酌减/起算日认定属法律判断，条目 notes 具名）；
+  三倍封顶判断在 Q03 本体；节假日顺延历不内置（#99 底座范围）；
+  大写→数字解析暂不在本包（Q03 amount.words 数字→大写在册，避免第三份实现）。
+- 探针：`probes/probe-113-calc-toolface.mjs`（挂载 10 包/工具 3 件 EXACT-NAME+
+  policy/速查确定性/对拍样例三类别[补偿/利息/期限，含 mismatch 判决与
+  具名 error 判决]/换算 rate+money 精确断言/负向具名/退役摘除）。
+- 池态联动：plugins.json 9→10 行；池工具 50→53；G2 路由 54 不变；
+  池态探针联动重锚（probe-b7-01 M1/M2/M5/M6/M7/M8/M9——含既存漂移归位
+  [#121 批6 client 半 clientBundles+路由 48→54、#116 docs 15→18 工具 47→50
+  未随批重锚，本批归位后 +3=53]、probe-b7-02 M1/M4/M5/M6 负向/M8、
+  probe-116 M1、probe-122-model-outlet POOL_TOOLS/A2/A3、
+  probe-122-data-provider M1/M4/M5、probe-122-bundled-mount started/A3/A4）。
