@@ -177,6 +177,14 @@ export class AuditLedgerStore {
     return rows.map(rowToEntry);
   }
 
+  /** PIT #73（RV-26）：只要行数的消费面（诊断包 tableCounts 计数回调）走独立
+   * COUNT(*) 查询（与 tasks/clients/cases 各 store count() 同形），不再为取
+   * 行数物化整链+逐行重算哈希；verify() 全链重算语义原样保留——显式核验面
+   * （GET /verify、exportMirror 先行核验）不削弱。 */
+  count(): number {
+    return Number((this.db.prepare('SELECT COUNT(*) AS n FROM audit_events').get() as { n: number }).n);
+  }
+
   /** 全链重算（B3 放行门：审计链篡改检测）。链完好 → {ok:true,count}；
    * 第 n 条 hash 或 prev_hash 断裂 → {ok:false,count,brokenAt:n}（具名到行）。
    * PIT #50：逐行按 hash_version 复算（NULL=v1 管道拼接、2=v2 JSON 数组）——
