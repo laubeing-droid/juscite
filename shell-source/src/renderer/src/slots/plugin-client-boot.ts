@@ -6,6 +6,9 @@
  * window.__ModuleLoader__.load）→ materialize → 组装 client ctx
  * {slots, locale, effect, inject, get} → apply。单插件失败具名入
  * window.__JUSCITE_SLOTS_DEBUG__，不拦其余（§2.2 同构）。
+ * 生命周期（PIT #84）：slot 移除句柄与 effect disposer 按插件收集——apply
+ * 失败逆序回滚本插件已创建资源；成功句柄上交会话域（sessionDisposers），
+ * thread 切换经 resetClientSession 逆序清理并清空 slot 注册表。
  *
  * ctx.slots 两段式与生态形状逐位一致（dsh-context@0.86.0 实录）：
  *   ctx.slots.inject(key, () => ctx.slots.register({name, id, order, ...}, factory))
@@ -50,6 +53,25 @@ export interface SlotsBootDebug {
 }
 
 const injectedPlugins = new Set<string>()
+
+/** 成功插件的生命周期句柄（slot 移除 + effect disposer；会话域卸载时逆序消费
+ * ——PIT #84：原实现 effect 清理函数只收集从不执行、slot 移除句柄不收集，
+ * 失败插件的页面/动作与定时器等 effect 残留）。 */
+const sessionDisposers: Array<() => void> = []
+
+/** 会话域卸载（AppShell thread 切换调用）：effect/slot 句柄逆序清理 + slot
+ * 注册表清空。单个 disposer 异常不拦卸载（与宿主 disposer 语义同构）。 */
+export function resetClientSession(): void {
+  for (let i = sessionDisposers.length - 1; i >= 0; i--) {
+    try {
+      sessionDisposers[i]!()
+    } catch {
+      // 单个 disposer 异常不拦会话卸载
+    }
+  }
+  sessionDisposers.length = 0
+  clearSessionScope()
+}
 
 function debugState(partial: Partial<SlotsBootDebug>): SlotsBootDebug {
   const w = window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }
@@ -117,7 +139,11 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<
           ...(decl.locale !== undefined ? { locale: decl.locale } : {}),
           ...(decl.label !== undefined ? { label: decl.label } : {})
         }
-        return registerSlot(decl.name as SlotKey, pluginId, normalized, component)
+        const remove = registerSlot(decl.name as SlotKey, pluginId, normalized, component)
+        // PIT #84：slot 移除句柄自动入生命周期句柄集（原实现只交插件自持、
+        // 失败回滚找不到它，已注册 slot 在失败后仍可见）。
+        disposers.push(remove)
+        return remove
       },
       inject: (_slotName: string, registrar: () => unknown) => registrar()
     },
@@ -193,7 +219,6 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
 
   const applied: string[] = []
   const failed: Array<{ plugin: string; error: string }> = []
-  const disposers: Array<() => void> = []
 
   const withCode = rows.filter((r) => typeof r.code === 'string' && r.code)
   if (withCode.length > 0) {
@@ -210,6 +235,9 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
       continue
     }
     if (typeof row.code !== 'string' || !row.code) continue
+    // PIT #84：按插件独立生命周期句柄——apply 失败逆序清理已创建资源
+    // （slot 移除 + effect disposer），成功句柄上交会话域（sessionDisposers）。
+    const pluginDisposers: Array<() => void> = []
     try {
       const before = loaderRegisteredIds()
       await injectBundleScript(row.plugin, row.code)
@@ -220,9 +248,17 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
         throw new Error(`bridge_plugin_failed: module '${moduleId}' exports no apply`)
       }
       const pluginId = typeof mod.name === 'string' && mod.name ? mod.name : moduleId
-      mod.apply(buildClientCtx(pluginId, disposers))
+      mod.apply(buildClientCtx(pluginId, pluginDisposers))
+      sessionDisposers.push(...pluginDisposers)
       applied.push(moduleId)
     } catch (err) {
+      for (let i = pluginDisposers.length - 1; i >= 0; i--) {
+        try {
+          pluginDisposers[i]!()
+        } catch {
+          // 单个清理异常不拦失败记账（failed 名单照记，故障状态与实际已激活能力一致）
+        }
+      }
       failed.push({ plugin: row.plugin, error: String((err as Error)?.message ?? err) })
     }
   }
