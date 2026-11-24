@@ -57,7 +57,12 @@ export function readBundleManifest(pkgDir: string, opts?: { runtimeVersion?: str
   }
   const manifest = json as DshPackageManifestLite;
   if (typeof manifest?.name !== 'string' || !manifest.name.trim()) {
-    throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name} has no name`);
+    // #89（RV-42）: the manifest root can be null / any non-object (null is
+    // valid JSON) - the named error message must not dereference
+    // manifest.name (a bare null used to throw TypeError here and lose the
+    // bridge_bad_manifest code). The no-name message anchors on the package
+    // directory instead: type-safe for every bad-manifest shape.
+    throw new DshBridgeError('bridge_bad_manifest', `package at ${pkgDir} has no name`);
   }
   const patch = manifest.dsh?.bundle?.patch;
   if (typeof patch !== 'string' && !Array.isArray(patch)) {
