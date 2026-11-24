@@ -107,10 +107,21 @@ async function jcStdioCall(deps: JcStdioDeps, calls: { id: number; method: strin
   const wanted = new Set([0, ...calls.map((c) => c.id)]);
 
   const done = new Promise<Map<number, Record<string, unknown>>>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`jc stdio session timed out after ${deps.timeoutMs}ms`)), deps.timeoutMs);
+    let settled = false;
+    // #72（RV-25）: the timeout used to reject through a bare reject() that
+    // bypassed finish() - the spawned child (and its pipes/listeners)
+    // outlived the session. Every settle path (success / named error /
+    // timeout) now goes through finish(): kill the child, close the pipes,
+    // settle exactly once (late close/error frames after a settle are inert).
+    const t = setTimeout(() => finish(new Error(`jc stdio session timed out after ${deps.timeoutMs}ms`)), deps.timeoutMs);
     const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(t);
       try { child.kill(); } catch {}
+      try { child.stdin?.destroy(); } catch {}
+      try { child.stdout?.destroy(); } catch {}
+      try { child.stderr?.destroy(); } catch {}
       if (err) reject(err);
       else resolve(responses);
     };
