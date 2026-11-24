@@ -53,7 +53,9 @@ $fixedManifest = @(
 function Get-Manifest {
   $items = New-Object System.Collections.Generic.List[string]
   foreach ($f in $fixedManifest) { $items.Add($f) }
-  foreach ($sub in @('resources\app.asar.unpacked\juscite\dist', 'resources\app.asar.unpacked\juscite\node_modules\@opencode-ai\sdk')) {
+  # 2026-11-24 #122 步2（验收①）：自家插件池+DSH shim 随包——两新树核增入清单
+  # （打包镜像步落 app.asar.unpacked\juscite\plugins\dsh-engine 与 juscite\dsh-shims）
+  foreach ($sub in @('resources\app.asar.unpacked\juscite\dist', 'resources\app.asar.unpacked\juscite\node_modules\@opencode-ai\sdk', 'resources\app.asar.unpacked\juscite\plugins\dsh-engine', 'resources\app.asar.unpacked\juscite\dsh-shims')) {
     $base = Join-Path $appDir $sub
     if (-not (Test-Path $base)) { continue }
     Get-ChildItem -LiteralPath $base -Recurse -File | ForEach-Object {

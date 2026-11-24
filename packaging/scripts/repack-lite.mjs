@@ -71,6 +71,14 @@ if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found at ${ASAR_CLI}`);
 // 1. runtime/dist -> asar-src/juscite/dist（镜像：删旧补新，防陈旧文件混入 asar）
 mirror(DIST, SRC_DIST);
 
+// 1b. #122 步2（验收①）：自家插件池+DSH shim 随包——asar-src 增两树。
+// UNPACK_GLOB 已含 'juscite'：重打自动解出真盘文件（stage() 的 fs 递归拷贝与
+// junction 只对真盘文件有意义；asar 内路径不可 fs 读）。清单解析链=serve-entry
+// 包内缺省探测（打包态候选 juscite/plugins/dsh-engine/plugins.json 即此处）；
+// dsh-shims 落 juscite/ 命中 dshShimsRoot()（host.ts）打包态上三级候选。
+mirror(p('plugins', 'dsh-engine'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine'));
+mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
+
 // 2. 重打 asar（独立 lite 暂存名：不动历史 new-app.asar——它可能被索引器锁住，
 //    且作为首轮重打产物有留档价值；清自身旧产物防 unpacked 残留混入）
 rmSync(OUT_ASAR, { force: true });
