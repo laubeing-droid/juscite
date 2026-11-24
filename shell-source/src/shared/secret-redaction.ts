@@ -1,5 +1,11 @@
 const SECRET_KEY_PATTERN = /(api[-_]?key|authorization|bearer|client[-_]?secret|password|secret|token)/i
 const SECRET_TEXT_PATTERNS = [
+  // JSON-quoted credential forms ("password":"hunter2" / 'token':'abc'):
+  // PIT #57 (RV-10) - the bare key=value patterns cannot match across the
+  // JSON quotes, so SHORT JSON credentials survived into diagnostic text.
+  // Capture the key so the shared replacement below renders `key=<redacted>`.
+  /"(authorization|api[-_]?key|client[-_]?secret|password|secret|token)"\s*:\s*"[^"]*"/gi,
+  /'(authorization|api[-_]?key|client[-_]?secret|password|secret|token)'\s*:\s*'[^']*'/gi,
   /\b(authorization|api[-_]?key|client[-_]?secret|password|token)\s*[:=]\s*((?:Bearer\s+)?[^\s,;]+)/gi,
   /\bbearer\s+([^\s,;]+)/gi
 ]

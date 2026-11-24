@@ -55,13 +55,44 @@ const PATH_PATTERN = /(?:[A-Za-z]:[\\/](?:[^"'，。；;：]*[\\/])*[^\s"'，。
 const BARE_TOKEN_PATTERN = /[A-Za-z0-9_+/=-]{28,}/g;
 
 /**
+ * PIT #57 (RV-10): percent-encoded fragments (a URL-encoded client path in a
+ * failing request line, encoded credentials) must not survive verbatim - the
+ * closed pattern set below cannot match %XX bytes. Decode whitespace-delimited
+ * tokens while valid percent-encoding remains; a token that still carries
+ * percent-sequences but cannot be decoded (malformed) is replaced wholesale -
+ * over-redaction is fine (fail-closed, same posture as the pattern passes).
+ */
+function decodeEncodedFragments(text: string): string {
+  return text
+    .split(/(\s+)/)
+    .map((token) => {
+      if (!/%[0-9A-Fa-f]{2}/.test(token)) return token;
+      let current = token;
+      for (let round = 0; round < 5; round += 1) {
+        try {
+          const next = decodeURIComponent(current);
+          if (next === current) break;
+          current = next;
+        } catch {
+          return '<encoded>';
+        }
+      }
+      return current;
+    })
+    .join('');
+}
+
+/**
  * Sanitize one free-text field for the bundle. Over-redaction is fine
  * (fail-closed): a lost fragment never harms anyone, a leaked case number
- * or key does. Labeled secrets (`token=…`, `Bearer …`) go through the
- * shared redactor first; then case numbers, paths and bare long tokens.
+ * or key does. PIT #57: percent-encoded fragments decode first (malformed
+ * encodings are dropped wholesale); then labeled secrets (`token=…`,
+ * `Bearer …`, JSON `"password":"…"` via the shared redactor); then case
+ * numbers, paths and bare long tokens.
  */
 export function sanitizeErrorSummary(text: string): string {
   let out = String(text ?? '');
+  out = decodeEncodedFragments(out);
   out = redactSecretText(out);
   out = out.replace(CASE_NUMBER_PATTERN, '<case-number>');
   out = out.replace(PATH_PATTERN, '<path>');
