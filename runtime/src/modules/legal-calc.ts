@@ -506,6 +506,11 @@ const CALCS: Record<string, (p: Record<string, unknown>) => CalcResult> = {
     const rows: TierRow[] = [];
     let total = 0n;
     for (const [i, seg] of segments.entries()) {
+      // #88：null/非对象分段=具名输入校验（原样 seg.annual_rate_percent 直接读，
+      // 抛无业务码 TypeError 落 500，把调用方输入误归内部故障）
+      if (seg == null || typeof seg !== 'object' || Array.isArray(seg)) {
+        throw new CalcError('SEGMENT_INVALID', `第 ${i + 1} 段非法：应为对象 {from,to,annual_rate_percent,rate_source}，收到 ${seg === null ? 'null' : Array.isArray(seg) ? 'array' : typeof seg}`);
+      }
       if (seg.annual_rate_percent == null) {
         throw new CalcError('RATE_REQUIRED', `第 ${i + 1} 段缺 annual_rate_percent：利率必须由调用方提供并注明来源（RATE_REQUIRED；本件不内置 LPR）`);
       }
