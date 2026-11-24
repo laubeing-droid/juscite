@@ -1,0 +1,870 @@
+/**
+ * Juscite knowledge — 壳 client 半端（#121 批6）。
+ *
+ * DSH client bundle（wire 形 = window.__ModuleLoader__.load({id, factory}) 自注册 +
+ * 模块导出 {name, inject:['slots'], apply(ctx)}，dsh-context@0.86.0 解剖实录同构，
+ * 宿主半端装载链 = GET /v1/dsh/client-bundles → 壳 blob script 物化 →
+ * dsh-module-loader 懒 CJS 表 → apply）。底料 = cut-120 快照
+ * KnowledgeBaseView/KnowledgeChatUI/source-map-store 改造（上传/列表/检索/AI
+ * 对话带[来源 N]跳转），收敛为壳侧栏插件页形态（sidebar.pages keyed slot）。
+ *
+ * 能力通道（全部既有面，零新机制）：
+ *   - UI 数据面 = 后端六条 G2 路由 /api/juscite-knowledge/*（client-api.mjs，
+ *     同一 KsHost 实例），经壳 IPC 代理 window.dsGui.runtimeRequest →
+ *     /v1/dsh/plugin-api/* 表尾分派 → KS sidecar（不直连端口，宿主 CSP 合规）。
+ *   - AI 对话 = 既有 runtime 线程面（POST /v1/threads relation:'side' 复用侧
+ *     会话 + POST turns + GET turn 轮询；RAG 上下文在 prompt 内注入，[来源 N]
+ *     由模型按「可引用来源」清单标注——cut-120 同款 prompt 骨架）。
+ *
+ * source-map-store 改造说明：cut-120 的全局 source-map-store + 壳 StreamdownLink
+ * 集成随 #120 清退不复活（壳侧零施工红线）；映射收敛为本 bundle 模块内
+ * recentSourceMap + 自渲染链接（[来源 N](#knowledge-source-N)）+ 点击跳原文
+ * （跳转链=pages/read 蒸馏页 → frontmatter sources 原始文件名 → raw/read
+ * 原文；缺 sources/缺原文回退展示蒸馏页全文，不静默丢）。
+ *
+ * 具名边界（批6 v1，全部不静默）：
+ *   - 仅收文本类文件（md/txt/html/json/csv/log/xml/yml；PDF/DOCX 需抽取管道，
+ *     KS raw 通道不提供 → UI 具名跳过，不留死按钮）。
+ *   - 上传平铺文件名（KS raw/write 同名覆盖语义；文件夹上传去目录前缀）。
+ *   - 会话级 slot 语义：壳 AppShell thread 切换 clearSessionScope 清空全部
+ *     登记（批4-01 钉定 scope，re-register 事件面=design.md v2 具名残项）——
+ *     本插件以 2s 周期「行在场守卫式」自愈：侧栏插件行（宿主公开渲染面）在=
+ *     登记活着零扰动；行消失=被清空才 disposer 先行+重登记（恰一登记项）。
+ *     早期无条件周期换登记每次生成新 entryId → React key 变化 → 页体整组件
+ *     周期重挂、状态清零（probe-b14 多轮随机步骤失败的已证根因）——已废。
+ *     卸载插件=清单去行后 boot 不再 apply，循环随页面终止，无死入口。
+ *   - 模型名取壳设置 agents.juscite.model（bundle 无 chat store 访问权；
+ *     cut-120 的 composerModel 链路在 bundle 形态不可达，具名降级）。
+ *
+ * 探针诊断面（非产品功能，probe-b14 消费）：window.__JUSCITE_KB_DEBUG__ =
+ * {version, markSourceReferences, renderMarkdown, sources}；DOM 钩子全 data-kb-*。
+ */
+window.__ModuleLoader__.load({
+  id: 'juscite-knowledge-client',
+  factory: function (require) {
+    var React = require('react');
+
+    var h = React.createElement;
+    var useState = React.useState;
+    var useEffect = React.useEffect;
+    var useRef = React.useRef;
+    var useCallback = React.useCallback;
+
+    /** 后端六条 G2 路由基座（client-api.mjs 挂 /api/juscite-knowledge/*）。 */
+    var API = '/v1/dsh/plugin-api/api/juscite-knowledge';
+    var SLOT_DECL = { name: 'sidebar.pages', key: 'juscite-knowledge', id: 'knowledge-page', order: 20, label: '知识库' };
+
+    // ------------------------------------------------------------------
+    // transport（壳 IPC 代理；RuntimeRequestResult {ok,status,body}）
+    // ------------------------------------------------------------------
+
+    function rt(path, method, body) {
+      var dsGui = (typeof window !== 'undefined' && window.dsGui) ? window.dsGui : null;
+      if (!dsGui || typeof dsGui.runtimeRequest !== 'function') {
+        return Promise.reject(new Error('knowledge_client: 壳桥 window.dsGui 不在位（非宿主页环境）'));
+      }
+      return Promise.resolve()
+        .then(function () { return dsGui.runtimeRequest(path, method, body === undefined ? undefined : JSON.stringify(body)); })
+        .then(function (result) {
+          var parsed = null;
+          try { parsed = result && result.body ? JSON.parse(result.body) : null; } catch (e) { parsed = null; }
+          if (!result || !result.ok) {
+            throw new Error((parsed && parsed.error) || (result && result.body) || ('请求失败：' + (result && result.status)));
+          }
+          return parsed;
+        });
+    }
+
+    function api(suffix, body) { return rt(API + suffix, 'POST', body || {}); }
+
+    // ------------------------------------------------------------------
+    // 纯函数（探针经 __JUSCITE_KB_DEBUG__ 消费）
+    // ------------------------------------------------------------------
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function escapeRegExp(s) { return String(s).replace(/[.*+?${}()|[\]\\]/g, '\\$&'); }
+
+    /** cut-120 knowledge-chat-history.markKnowledgeSourceReferences 同款：
+     * 裸 [来源 N] → 安全应用内 hash 链接（自定义协议会被 Markdown hardener 拒）。 */
+    function markSourceReferences(answer) {
+      return String(answer || '').replace(/\[来源\s*(\d+)\](?!\()/g, function (_m, n) {
+        return '[来源 ' + n + '](#knowledge-source-' + n + ')';
+      });
+    }
+
+    /** 极简确定性 markdown 面：先全文转义、后只注本插件自有标签（链接/加粗/
+     * 行内码/代码围栏），零 HTML 注入面。链接统一 data-kb-source-ref，
+     * 点击走容器级事件委托（jumpToSource）。 */
+    function renderMarkdown(text) {
+      var escaped = escapeHtml(markSourceReferences(text));
+      var fences = [];
+      escaped = escaped.replace(/```[\s\S]*?```/g, function (m) {
+        fences.push(m.replace(/^```[a-z]*\n?/i, '').replace(/```$/, ''));
+        return '\u0000FENCE' + (fences.length - 1) + '\u0000';
+      });
+      escaped = escaped.replace(/\[来源\s*(\d+)\]\(#knowledge-source-\d+\)/g, function (_m, n) {
+        return '<a href="#" data-kb-source-link="" data-kb-source-ref="' + n + '">[来源 ' + n + ']</a>';
+      });
+      escaped = escaped.replace(/`([^`\n]+)`/g, function (_m, code) { return '<code>' + code + '</code>'; });
+      escaped = escaped.replace(/\*\*([^*\n]+)\*\*/g, function (_m, b) { return '<strong>' + b + '</strong>'; });
+      escaped = escaped.replace(/^#{1,6}\s+(.+)$/gm, function (_m, title) { return '<strong>' + title + '</strong>'; });
+      escaped = escaped.replace(/\u0000FENCE(\d+)\u0000/g, function (_m, i) {
+        return '<pre data-kb-fence="">' + fences[Number(i)] + '</pre>';
+      });
+      return escaped;
+    }
+
+    /** 蒸馏页 frontmatter 的 sources 行解析（raw 原文名清单；确定性正则，
+     * 不做模糊猜测）。形如 sources: ["legacy-note.md", "b.md"]。 */
+    function parseFrontmatterSources(content) {
+      var m = String(content || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      if (!m) return [];
+      var out = [];
+      var sm = m[1].match(/^sources:\s*\[([^\]]*)\]/m);
+      if (sm) {
+        sm[1].split(',').forEach(function (piece) {
+          var name = piece.trim().replace(/^["']|["']$/g, '');
+          if (name) out.push(name);
+        });
+        return out;
+      }
+      var lines = m[1].match(/^sources:\s*$/m);
+      if (lines) {
+        var rest = m[1].slice(m[1].indexOf(lines[0]) + lines[0].length).split(/\r?\n/);
+        for (var i = 0; i < rest.length; i++) {
+          var lm = rest[i].match(/^\s*-\s*(.+)$/);
+          if (!lm) break;
+          out.push(lm[1].trim().replace(/^["']|["']$/g, ''));
+        }
+      }
+      return out;
+    }
+
+    function pageTextOf(item) {
+      if (!item) return '';
+      return String(item.content ?? item.text ?? item.body ?? '');
+    }
+
+    // ------------------------------------------------------------------
+    // 模块级 source-map（cut-120 source-map-store 收敛形：仅最近一轮映射）
+    // ------------------------------------------------------------------
+
+    var recentSourceMap = {}; // { '1': {path, title} }
+
+    /** 探针程序化上传柄（组件挂载时回填；__JUSCITE_KB_DEBUG__.upload 消费）。 */
+    var debugUploadRef = null;
+    /** 探针程序化问答柄（同上；__JUSCITE_KB_DEBUG__.send 消费）。 */
+    var debugSendRef = null;
+    /** 探针链路日志环（sendChat 每步落痕；__JUSCITE_KB_DEBUG__.log 消费）。 */
+    var debugLog = [];
+    function dlog(entry) {
+      debugLog.push(Object.assign({ t: new Date().toISOString().slice(11, 23) }, entry));
+      if (debugLog.length > 60) debugLog.shift();
+    }
+
+    function setRecentSourceMap(map) { recentSourceMap = map || {}; }
+
+    // ------------------------------------------------------------------
+    // 上传白名单（具名边界：文本类；其余具名跳过）
+    // ------------------------------------------------------------------
+
+    var TEXT_EXTS = ['.md', '.markdown', '.txt', '.text', '.html', '.htm', '.json', '.csv', '.log', '.xml', '.yml', '.yaml'];
+    function isTextFile(name) {
+      var lower = String(name || '').toLowerCase();
+      return TEXT_EXTS.some(function (ext) { return lower.endsWith(ext); });
+    }
+
+    // ------------------------------------------------------------------
+    // 内联 SVG（bundle 无 lucide 外键；表外键宿主具名拒）
+    // ------------------------------------------------------------------
+
+    function svg(paths, size) {
+      return h('svg', {
+        viewBox: '0 0 24 24', width: size || 14, height: size || 14, fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        style: { flexShrink: 0 }, 'aria-hidden': true, dangerouslySetInnerHTML: { __html: paths }
+      });
+    }
+    var I_UPLOAD = '<path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>';
+    var I_FOLDER = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>';
+    var I_DOC = '<path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M14 2v6h6"/>';
+    var I_SEARCH = '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>';
+    var I_CHAT = '<path d="M21 12a8 8 0 0 1-8 8H4l2.5-2.5A8 8 0 1 1 21 12z"/>';
+    var I_BACK = '<path d="m14 6-6 6 6 6"/>';
+    var I_SEND = '<path d="m3 11 18-8-8 18-2.5-7.5L3 11z"/>';
+    var I_BOOK = '<path d="M4 4h7a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H4V4z"/><path d="M20 4h-6v13.5"/>';
+
+    // ------------------------------------------------------------------
+    // UI 组件
+    // ------------------------------------------------------------------
+
+    var C = {
+      ink: 'var(--ds-ink, var(--ds-text, inherit))',
+      muted: 'var(--ds-muted, var(--ds-text-muted, inherit))',
+      faint: 'var(--ds-faint, inherit)',
+      border: 'var(--ds-border, rgba(127,127,127,.35))',
+      borderSoft: 'var(--ds-border-muted, rgba(127,127,127,.22))',
+      card: 'var(--ds-card-soft, var(--ds-surface-card, transparent))',
+      accent: 'var(--ds-accent, #4b7bd6)',
+      danger: 'var(--ds-danger, #d05656)'
+    };
+
+    function Row(props) {
+      return h('div', {
+        onClick: props.onClick,
+        'data-kb-row': props.tag || '',
+        style: {
+          display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left',
+          padding: '7px 8px', borderRadius: 9, border: '1px solid ' + C.borderSoft,
+          background: C.card, cursor: props.onClick ? 'pointer' : 'default', minWidth: 0, boxSizing: 'border-box'
+        }
+      },
+        h('span', { style: { color: C.muted, marginTop: 1 } }, props.icon || svg(I_DOC)),
+        h('div', { style: { minWidth: 0, flex: 1 } },
+          h('div', {
+            style: { fontSize: 12.5, color: C.ink, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+          }, props.title),
+          props.subtitle ? h('div', {
+            style: { fontSize: 11, color: C.muted, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+          }, props.subtitle) : null
+        )
+      );
+    }
+
+    function TabButton(props) {
+      var active = props.active;
+      return h('button', {
+        type: 'button', onClick: props.onClick, 'data-kb-tab': props.tag,
+        style: {
+          flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+          padding: '6px 0', fontSize: 12, borderRadius: 8, cursor: 'pointer', border: '1px solid ' + (active ? C.accent : C.borderSoft),
+          background: active ? 'color-mix(in srgb, ' + C.accent + ' 12%, transparent)' : 'transparent',
+          color: active ? C.accent : C.muted, fontWeight: active ? 600 : 400
+        }
+      }, props.icon, props.label);
+    }
+
+    function StatusPill(props) {
+      var st = props.status; // null | {ksOk, wikiStatus, pageCount}
+      var text; var color;
+      if (!st) { text = '状态…'; color = C.muted; }
+      else if (!st.ksOk) { text = '服务不可达'; color = C.danger; }
+      else if (!st.wikiStatus) { text = '空库'; color = C.muted; }
+      else { text = String(st.wikiStatus) + (st.pageCount != null ? ' · ' + st.pageCount + ' 页' : ''); color = st.wikiStatus === 'ready' ? C.accent : (st.wikiStatus === 'failed' ? C.danger : C.muted); }
+      return h('span', {
+        'data-kb-wiki-status': '',
+        style: {
+          fontSize: 10.5, color: color, border: '1px solid ' + C.borderSoft, borderRadius: 999,
+          padding: '2px 8px', whiteSpace: 'nowrap', maxWidth: '60%', overflow: 'hidden', textOverflow: 'ellipsis'
+        }
+      }, text);
+    }
+
+    /**
+     * 页体主组件（sidebar.pages keyed slot 工厂目标）。owner props =
+     * { activeThreadId }（宿主注入；本页不消费会话上下文）。
+     */
+    function KnowledgeApp() {
+      var tabState = useState('library');
+      var tab = tabState[0], setTab = tabState[1];
+      var stState = useState(null);
+      var status = stState[0], setStatus = stState[1];
+      var pagesState = useState([]);
+      var pages = pagesState[0], setPages = pagesState[1];
+      var busyState = useState(false);
+      var busy = busyState[0], setBusy = busyState[1];
+      var errState = useState('');
+      var error = errState[0], setError = errState[1];
+      var uploadState = useState(null); // {done,total} | null
+      var uploading = uploadState[0], setUploading = uploadState[1];
+      var uploadMsgState = useState('');
+      var uploadMsg = uploadMsgState[0], setUploadMsg = uploadMsgState[1];
+      var distillState = useState(''); // '' | '蒸馏中…' | '蒸馏完成' | '蒸馏失败'
+      var distill = distillState[0], setDistill = distillState[1];
+      var detailState = useState(null); // {title, content, sources:[names]} | null
+      var detail = detailState[0], setDetail = detailState[1];
+      var qState = useState('');
+      var query = qState[0], setQuery = qState[1];
+      var resultsState = useState(null);
+      var results = resultsState[0], setResults = resultsState[1];
+      var msgsState = useState([]);
+      var messages = msgsState[0], setMessages = msgsState[1];
+      var inputState = useState('');
+      var input = inputState[0], setInput = inputState[1];
+      var sendingState = useState(false);
+      var sending = sendingState[0], setSending = sendingState[1];
+      var chatErrState = useState('');
+      var chatError = chatErrState[0], setChatError = chatErrState[1];
+      var srcViewState = useState(null); // {title, content} | null
+      var sourceView = srcViewState[0], setSourceView = srcViewState[1];
+      var threadIdRef = useRef(null);
+      var fileInputRef = useRef(null);
+      var folderInputRef = useRef(null);
+      var liveRef = useRef(true);
+      // 直绑 DOM onchange（blob-script 环境下 React 顶层委托对 file input 的
+      // change 事件不可依赖——probe-b14 S 相实证 setInputFiles 不触发 React
+      // onChange；onchange 属性=元素直listeners，单路径无双触发）。
+      var onFilesChosenRef = useRef(null);
+
+      useEffect(function () {
+        liveRef.current = true;
+        return function () { liveRef.current = false; };
+      }, []);
+
+      var refreshStatus = useCallback(function () {
+        return api('/status', {}).then(function (data) {
+          setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+        });
+      }, []);
+
+      var refreshPages = useCallback(function () {
+        return api('/pages/list', {}).then(function (data) {
+          setPages((data && data.items) || []);
+        });
+      }, []);
+
+      useEffect(function () {
+        refreshStatus().then(function () { return refreshPages(); }).catch(function (err) {
+          setError(String(err && err.message ? err.message : err));
+        });
+      }, [refreshStatus, refreshPages]);
+
+      // ---- 上传（≤10/批分批；后触发一次蒸馏轮询到 ready/failed） ----
+      var pollDistill = useCallback(function () {
+        setDistill('蒸馏中…');
+        var tries = 0;
+        var loop = function () {
+          if (!liveRef.current) return;
+          tries += 1;
+          api('/status', {}).then(function (data) {
+            setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+            var st = data && data.wiki ? data.wiki.status : null;
+            if (st === 'ready') { setDistill('蒸馏完成'); refreshPages().catch(function () {}); return; }
+            if (st === 'failed') { setDistill('蒸馏失败' + (data.wiki && data.wiki.error ? '：' + data.wiki.error : '')); return; }
+            if (tries >= 90) { setDistill('蒸馏超时（仍在后台继续，可稍后手动刷新）'); return; }
+            setTimeout(loop, 2000);
+          }).catch(function () {
+            if (tries >= 90) { setDistill('蒸馏状态查询超时'); return; }
+            setTimeout(loop, 2000);
+          });
+        };
+        setTimeout(loop, 1500);
+      }, [refreshPages]);
+
+      var onFilesChosen = useCallback(function (fileList) {
+        var files = Array.prototype.slice.call(fileList || []);
+        if (files.length === 0) return;
+        var accepted = [];
+        var skipped = [];
+        files.forEach(function (f) {
+          var rel = f.webkitRelativePath || f.name;
+          if (isTextFile(rel)) accepted.push(f);
+          else skipped.push(rel);
+        });
+        if (skipped.length > 0) {
+          setUploadMsg('跳过 ' + skipped.length + ' 个非文本文件（当前通道仅收 md/txt/html 等文本类）：' + skipped.slice(0, 3).join('、') + (skipped.length > 3 ? '…' : ''));
+        } else {
+          setUploadMsg('');
+        }
+        if (accepted.length === 0) { if (fileInputRef.current) fileInputRef.current.value = ''; if (folderInputRef.current) folderInputRef.current.value = ''; return; }
+        setError('');
+        setDistill('');
+        var seq = accepted.map(function (f) { return f; });
+        var idx = 0;
+        setUploading({ done: 0, total: seq.length });
+        var sendNext = function () {
+          if (!liveRef.current) return;
+          if (idx >= seq.length) {
+            setUploading(null);
+            pollDistill();
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            if (folderInputRef.current) folderInputRef.current.value = '';
+            return;
+          }
+          var chunk = seq.slice(idx, idx + 10);
+          idx += chunk.length;
+          Promise.all(chunk.map(function (f) { return f.text().then(function (content) { return { filename: f.name, content: content, encoding: 'utf8' }; }); }))
+            .then(function (filesPayload) { return api('/upload', { files: filesPayload }); })
+            .then(function () {
+              setUploading({ done: Math.min(idx, seq.length), total: seq.length });
+              sendNext();
+            })
+            .catch(function (err) {
+              setUploading(null);
+              setError('上传失败：' + String(err && err.message ? err.message : err));
+              if (fileInputRef.current) fileInputRef.current.value = '';
+              if (folderInputRef.current) folderInputRef.current.value = '';
+            });
+        };
+        sendNext();
+      }, [pollDistill]);
+      onFilesChosenRef.current = onFilesChosen;
+      debugUploadRef = function (fileList) { onFilesChosen(fileList); };
+
+      // ---- 页详情 / 原文跳转 ----
+      var openPage = useCallback(function (path, title) {
+        setError('');
+        api('/pages/read', { refs: [path] }).then(function (data) {
+          var item = (data && data.items && data.items[0]) || null;
+          var content = pageTextOf(item);
+          setDetail({ title: title || (item && (item.title || item.ref || path)) || path, content: content, sources: parseFrontmatterSources(content) });
+        }).catch(function (err) { setError(String(err && err.message ? err.message : err)); });
+      }, []);
+
+      var openRawByName = useCallback(function (rawName, fallbackPath, title) {
+        setError('');
+        api('/raw/read', { filenames: [rawName] }).then(function (data) {
+          var item = (data && data.items && data.items[0]) || null;
+          var content = item ? String(item.content ?? item.text ?? '') : '';
+          var missing = !item || item.not_found === true || !content;
+          if (missing && fallbackPath) return openPage(fallbackPath, title);
+          setSourceView({ title: title || rawName, content: content || '（原文为空）' });
+        }).catch(function () {
+          if (fallbackPath) { openPage(fallbackPath, title); return; }
+          setError('原文读取失败：' + rawName);
+        });
+      }, [openPage]);
+
+      /** [来源 N] 统一跳转入口（渲染链接 + 来源芯片共用）：先读蒸馏页取
+       * frontmatter sources（=raw 面的原始上传文件名），再 raw/read 原文；
+       * 页缺 sources 或缺原文时回退展示蒸馏页全文（不静默丢）。 */
+      var jumpToSource = useCallback(function (n) {
+        var src = recentSourceMap[String(n)];
+        if (!src) { setError('来源 ' + n + ' 映射不存在（本轮问答未携带该来源）'); return; }
+        setError('');
+        api('/pages/read', { refs: [src.path] }).then(function (data) {
+          var item = (data && data.items && data.items[0]) || null;
+          var content = pageTextOf(item);
+          var names = parseFrontmatterSources(content);
+          if (names.length === 0) {
+            setSourceView({ title: src.title || src.path, content: content || '（原文与蒸馏页均为空）' });
+            return null;
+          }
+          return api('/raw/read', { filenames: names }).then(function (rawData) {
+            var rawItem = (rawData && rawData.items && rawData.items[0]) || null;
+            var rawContent = rawItem ? String(rawItem.content ?? rawItem.text ?? '') : '';
+            if (!rawContent || (rawItem && rawItem.not_found === true)) {
+              setSourceView({ title: src.title || src.path, content: content });
+              return null;
+            }
+            setSourceView({ title: names[0], content: rawContent });
+            return null;
+          });
+        }).catch(function (err) {
+          setError('原文读取失败：' + String(err && err.message ? err.message : err));
+        });
+      }, []);
+
+      // ---- 检索 ----
+      var doSearch = useCallback(function () {
+        var q = query.trim();
+        if (!q || busy) return;
+        setBusy(true); setError(''); setDetail(null);
+        api('/search', { query: q, limit: 20 }).then(function (data) {
+          setResults(data || { count: 0, results: [] });
+        }).catch(function (err) {
+          setResults({ count: 0, results: [] });
+          setError(String(err && err.message ? err.message : err));
+        }).finally(function () { if (liveRef.current) setBusy(false); });
+      }, [query, busy]);
+
+      // ---- AI 对话（cut-120 RAG prompt 骨架 + 侧会话复用） ----
+      var pollTurn = function (threadId, turnId) {
+        var deadline = Date.now() + 240000;
+        var loop = function () {
+          if (!liveRef.current) return Promise.reject(new Error('页面已卸载'));
+          return rt('/v1/threads/' + threadId + '/turns/' + turnId, 'GET').then(function (t) {
+            if (t.status === 'completed') {
+              var reasoning = ((t.items || []).filter(function (i) { return (i.kind === 'assistant_reasoning' || i.kind === 'reasoning_text') && i.text; }).map(function (i) { return i.text; }).join('\n\n'));
+              var text = ((t.items || []).filter(function (i) { return i.kind === 'assistant_text' && i.text; }).map(function (i) { return i.text; }).join('\n\n'));
+              return { content: text, reasoning: reasoning };
+            }
+            if (t.status === 'failed') throw new Error(t.error || 'AI 响应失败');
+            if (t.status === 'aborted') throw new Error('对话被中断');
+            if (Date.now() > deadline) throw new Error('AI 响应超时');
+            return new Promise(function (r) { setTimeout(r, 1000); }).then(loop);
+          });
+        };
+        return loop();
+      };
+
+      var sendChat = useCallback(function (overrideQ) {
+        // overrideQ 仅收显式字符串（debug send）；React onClick 会把事件对象当
+        // 首参传入（probe-b20 chatLog 实证 q='[object Object]' 全程零命中的根
+        // 因）——非串一律回退受控输入状态。
+        var q = String(typeof overrideQ === 'string' ? overrideQ : input).trim();
+        dlog({ step: 'send', q: q.slice(0, 40), sending: sending, inputLen: input.length });
+        if (!q || sending) return;
+        setSending(true); setChatError('');
+        var userMsg = { role: 'user', content: q, ts: Date.now() };
+        var pending = { role: 'assistant', content: '…', pending: true, sources: [], ts: Date.now() };
+        setMessages(function (prev) { return prev.concat([userMsg, pending]); });
+        setInput('');
+
+        var sourceMapping = {};
+        var contextText = '（未检索到相关知识库内容）';
+        var citations = '无';
+
+        api('/search', { query: q, limit: 8 }).then(function searchWithRetry(data, attempt) {
+          // 检索空窗重试：KS wiki.status=ready 不代表检索索引立即可查（ready 后
+          // 索引可见性有秒级滞后，probe-b18 实证：发送瞬窗两查皆 0、数秒后同查
+          // 询 2 命中）——空窗最多重试 3 次 ×3s，仍空按无检索内容应答（不静默
+          // 丢，回答会如实说明依据不足）。
+          attempt = attempt || 0;
+          dlog({ step: 'search', attempt: attempt, count: data && data.count, hits: data && data.results ? data.results.length : null });
+          if ((data && data.count) > 0) return data;
+          if (!(data && data.results) || attempt >= 3) return data;
+          return new Promise(function (r) { setTimeout(r, 3000); }).then(function () {
+            return api('/search', { query: q, limit: 8 }).then(function (d2) { return searchWithRetry(d2, attempt + 1); });
+          });
+        }).then(function (data) {
+          var hits = (data && data.results) || [];
+          if (hits.length === 0) return null;
+          var top = hits.slice(0, 6);
+          top.forEach(function (s, i) {
+            var path = String(s.path || '');
+            sourceMapping[String(i + 1)] = { path: path, title: String(s.title || path) };
+          });
+          setRecentSourceMap(sourceMapping);
+          return api('/pages/read', { refs: top.map(function (s) { return String(s.path); }) }).then(function (pd) {
+            var items = (pd && pd.items) || [];
+            var parts = items.map(function (it) { return pageTextOf(it).slice(0, 1600); }).filter(Boolean);
+            contextText = parts.join('\n\n---\n\n').slice(0, 4000) || contextText;
+            citations = top.map(function (s, i) {
+              return '[来源 ' + (i + 1) + '] ' + String(s.title || s.path) + '（' + String(s.path) + '，相关度 ' + Math.round((s.score || 0) * 100) + '%）';
+            }).join('\n') || citations;
+            return null;
+          });
+        }).then(function () {
+          var prompt = '你是一个专业的法律知识助手。请基于以下从知识库中检索到的相关内容回答用户的问题。\n\n'
+            + '## RAG 检索上下文\n' + contextText + '\n\n'
+            + '## 可引用来源\n' + citations + '\n\n'
+            + '## 用户问题\n' + q + '\n\n'
+            + '## 回答要求\n'
+            + '直接回答用户问题，不要在回答开头重复、改写或概括用户问题；引用来源时请标注对应的 [来源编号]（如 [来源 1]），不要编造未出现在上下文中的依据。如果内容不足以回答问题，请明确说明。';
+          var ensureThread = threadIdRef.current
+            ? Promise.resolve(threadIdRef.current)
+            : Promise.resolve().then(function () {
+                var dsGui = window.dsGui;
+                return Promise.resolve(dsGui.getSettings ? dsGui.getSettings() : null).then(function (settings) {
+                  var model = settings && settings.agents && settings.agents.juscite && settings.agents.juscite.model ? String(settings.agents.juscite.model).trim() : '';
+                  var body = { workspace: (settings && settings.workspaceRoot) || '', title: ('知识库问答 · ' + q.slice(0, 24)), relation: 'side' };
+                  if (model) body.model = model;
+                  return rt('/v1/threads', 'POST', body).then(function (t) {
+                    threadIdRef.current = t.id;
+                    return t.id;
+                  });
+                });
+              });
+          return ensureThread.then(function (threadId) {
+            return rt('/v1/threads/' + threadId + '/turns', 'POST', { prompt: prompt }).then(function (tr) {
+              return pollTurn(threadId, tr.turnId);
+            });
+          });
+        }).then(function (answer) {
+          setMessages(function (prev) {
+            return prev.map(function (m) {
+              if (m !== pending) return m;
+              return Object.assign({}, m, {
+                pending: false,
+                content: (answer && answer.content) || '（AI 未返回任何内容）',
+                reasoning: (answer && answer.reasoning) || '',
+                sources: Object.keys(sourceMapping).map(function (k) { return { n: k, title: sourceMapping[k].title }; })
+              });
+            });
+          });
+          dlog({ step: 'answered', sources: Object.keys(sourceMapping).length });
+        }).catch(function (err) {
+          dlog({ step: 'error', err: String(err && err.message ? err.message : err).slice(0, 120) });
+          setMessages(function (prev) { return prev.filter(function (m) { return m !== pending; }); });
+          setChatError(String(err && err.message ? err.message : err));
+        }).finally(function () { if (liveRef.current) setSending(false); });
+      }, [input, sending]);
+      debugSendRef = function (q) { sendChat(q); };
+
+      // [来源 N] 点击：容器级事件委托（渲染 HTML 里的 <a data-kb-source-ref>）
+      var onSourceClick = function (event) {
+        var target = event.target;
+        while (target && target !== event.currentTarget) {
+          if (target.getAttribute && target.getAttribute('data-kb-source-ref')) {
+            event.preventDefault();
+            jumpToSource(target.getAttribute('data-kb-source-ref'));
+            return;
+          }
+          target = target.parentNode;
+        }
+      };
+
+      // ---- 渲染 ----
+      var statusPill = h(StatusPill, { status: status });
+      var header = h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '2px 2px 6px' } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+          h('span', { style: { color: C.accent, display: 'flex' } }, svg(I_BOOK, 15)),
+          h('span', { style: { fontSize: 13, fontWeight: 600, color: C.ink } }, '知识库')
+        ),
+        statusPill
+      );
+      var tabs = h('div', { style: { display: 'flex', gap: 6, paddingBottom: 8 } },
+        h(TabButton, { tag: 'library', active: tab === 'library', onClick: function () { setTab('library'); setSourceView(null); }, icon: svg(I_FOLDER, 13), label: '库面' }),
+        h(TabButton, { tag: 'chat', active: tab === 'chat', onClick: function () { setTab('chat'); setDetail(null); }, icon: svg(I_CHAT, 13), label: '问答' })
+      );
+
+      var uploadBlock = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8 } },
+        h('div', { style: { display: 'flex', gap: 6 } },
+          h('button', {
+            type: 'button', 'data-kb-upload-btn': '', onClick: function () { fileInputRef.current && fileInputRef.current.click(); },
+            style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '6px 0', fontSize: 12, borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' }
+          }, svg(I_UPLOAD, 13), '上传文件'),
+          h('button', {
+            type: 'button', 'data-kb-upload-folder-btn': '', onClick: function () { folderInputRef.current && folderInputRef.current.click(); },
+            style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '6px 0', fontSize: 12, borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' }
+          }, svg(I_FOLDER, 13), '上传文件夹')
+        ),
+        h('input', {
+          ref: function (el) {
+            fileInputRef.current = el;
+            if (el) el.onchange = function (e) { if (onFilesChosenRef.current) onFilesChosenRef.current(e.target.files); };
+          },
+          type: 'file', multiple: true, 'data-kb-upload-input': '',
+          accept: TEXT_EXTS.join(','), style: { display: 'none' }
+        }),
+        h('input', {
+          ref: function (el) {
+            folderInputRef.current = el;
+            if (el) el.onchange = function (e) { if (onFilesChosenRef.current) onFilesChosenRef.current(e.target.files); };
+          },
+          type: 'file', multiple: true, 'data-kb-upload-folder-input': '',
+          webkitdirectory: 'true', directory: 'true', style: { display: 'none' }
+        }),
+        uploading ? h('div', { 'data-kb-upload-status': '', style: { fontSize: 11, color: C.muted } },
+          '上传中 ' + uploading.done + '/' + uploading.total + '…') : null,
+        uploadMsg ? h('div', { 'data-kb-upload-skip': '', style: { fontSize: 11, color: C.muted, wordBreak: 'break-all' } }, uploadMsg) : null,
+        distill ? h('div', { 'data-kb-distill-status': '', style: { fontSize: 11, color: distill.indexOf('失败') >= 0 ? C.danger : (distill === '蒸馏完成' ? C.accent : C.muted) } }, distill) : null
+      );
+
+      var searchBlock = h('div', { style: { display: 'flex', gap: 6, paddingBottom: 8 } },
+        h('input', {
+          value: query, 'data-kb-search-input': '',
+          onChange: function (e) { setQuery(e.target.value); },
+          onKeyDown: function (e) { if (e.key === 'Enter') doSearch(); },
+          placeholder: '检索知识库…',
+          style: { flex: 1, minWidth: 0, height: 30, fontSize: 12.5, borderRadius: 8, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '0 8px', outline: 'none', boxSizing: 'border-box' }
+        }),
+        h('button', {
+          type: 'button', 'data-kb-search-btn': '', onClick: doSearch, disabled: busy,
+          style: { display: 'flex', alignItems: 'center', gap: 4, padding: '0 10px', height: 30, fontSize: 12, borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' }
+        }, svg(I_SEARCH, 13), '检索')
+      );
+
+      var resultRows = null;
+      if (results) {
+        var hits = results.results || [];
+        resultRows = h('div', { 'data-kb-search-results': '', style: { paddingBottom: 8 } },
+          h('div', { style: { fontSize: 11, color: C.muted, padding: '0 2px 4px' } }, '检索命中 ' + (results.count || hits.length) + ' 条'),
+          hits.length === 0 ? h('div', { style: { fontSize: 11.5, color: C.muted, padding: '2px 2px 6px' } }, '无命中。可先在上方上传资料并等蒸馏完成。') : null,
+          hits.map(function (s, i) {
+            return h(Row, {
+              key: 'r' + i, tag: 'search', icon: svg(I_DOC, 13),
+              title: String(s.title || s.path || ('结果 ' + (i + 1))),
+              subtitle: (s.score != null ? '相关度 ' + Math.round(s.score * 100) + '% · ' : '') + String(s.snippet || s.path || '').slice(0, 60),
+              onClick: function () { openPage(String(s.path), String(s.title || s.path)); }
+            });
+          })
+        );
+      }
+
+      var pageRows = h('div', { 'data-kb-pages-list': '', style: { paddingBottom: 8 } },
+        h('div', { style: { fontSize: 11, color: C.muted, padding: '0 2px 4px' } }, '库内页面 ' + pages.length),
+        pages.length === 0 && !busy ? h('div', { style: { fontSize: 11.5, color: C.muted, padding: '2px 2px 6px' } }, '库为空。上传 md/txt 等文本文件后自动蒸馏成页。') : null,
+        pages.map(function (p, i) {
+          var path = String(p.path || p.ref || '');
+          var title = String(p.title || path || ('页 ' + (i + 1)));
+          return h(Row, { key: 'p' + i, tag: 'page', icon: svg(I_DOC, 13), title: title, subtitle: path, onClick: function () { openPage(path, title); } });
+        })
+      );
+
+      var libraryView = h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', flex: 1 } },
+        uploadBlock,
+        searchBlock,
+        resultRows,
+        pageRows
+      );
+
+      var detailView = detail ? h('div', { 'data-kb-page-view': '', style: { display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 } },
+          h('button', {
+            type: 'button', 'data-kb-back-btn': '', onClick: function () { setDetail(null); },
+            style: { display: 'flex', alignItems: 'center', gap: 2, fontSize: 12, color: C.muted, background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 4px' }
+          }, svg(I_BACK, 13), '返回'),
+          h('span', { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 } }, detail.title)
+        ),
+        h('div', {
+          'data-kb-page-content': '', onClick: onSourceClick,
+          dangerouslySetInnerHTML: { __html: renderMarkdown(detail.content || '（空页）') },
+          style: { fontSize: 12.5, lineHeight: 1.6, color: C.ink, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowY: 'auto', flex: 1, minHeight: 0, background: C.card, border: '1px solid ' + C.borderSoft, borderRadius: 9, padding: '8px 10px' }
+        }),
+        detail.sources && detail.sources.length > 0 ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 6 } },
+          detail.sources.map(function (name) {
+            return h('button', {
+              key: name, type: 'button', 'data-kb-raw-link': '', onClick: function () { openRawByName(name, null, name); },
+              style: { fontSize: 11, color: C.accent, background: 'transparent', border: '1px solid ' + C.borderSoft, borderRadius: 999, padding: '2px 8px', cursor: 'pointer', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+            }, '原文 · ' + name);
+          })
+        ) : null
+      ) : null;
+
+      var chatView = h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 } },
+        h('div', {
+          'data-kb-chat-messages': '', onClick: onSourceClick,
+          style: { flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, padding: '2px 0 6px' }
+        },
+          messages.length === 0 ? h('div', { style: { fontSize: 11.5, color: C.muted, padding: '8px 2px' } }, '就库内资料提问（自动检索并引用 [来源 N]，点来源跳原文）。') : null,
+          messages.map(function (m, i) {
+            var isUser = m.role === 'user';
+            return h('div', { key: 'm' + i, style: { display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' } },
+              h('div', {
+                'data-kb-message': isUser ? 'user' : 'assistant',
+                style: {
+                  maxWidth: '92%', padding: '7px 10px', borderRadius: 12, fontSize: 12.5, lineHeight: 1.6,
+                  whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                  border: '1px solid ' + (isUser ? 'transparent' : C.borderSoft),
+                  background: isUser ? 'color-mix(in srgb, ' + C.accent + ' 16%, transparent)' : C.card,
+                  color: C.ink
+                }
+              },
+                h('div', { dangerouslySetInnerHTML: { __html: renderMarkdown(m.content) } }),
+                !isUser && m.sources && m.sources.length > 0 ? h('div', { 'data-kb-source-chips': '', style: { display: 'flex', flexWrap: 'wrap', gap: 4, paddingTop: 6 } },
+                  m.sources.map(function (s) {
+                    return h('button', {
+                      key: s.n, type: 'button', 'data-kb-source-chip': '', 'data-kb-source-ref': s.n,
+                      onClick: function () { jumpToSource(s.n); },
+                      style: { fontSize: 11, color: C.accent, background: 'transparent', border: '1px solid ' + C.borderSoft, borderRadius: 999, padding: '1px 8px', cursor: 'pointer', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+                    }, '[来源 ' + s.n + '] ' + s.title);
+                  })
+                ) : null
+              )
+            );
+          })
+        ),
+        chatError ? h('div', { 'data-kb-chat-error': '', style: { fontSize: 11, color: C.danger, padding: '0 2px 4px', wordBreak: 'break-all' } }, chatError) : null,
+        h('div', { style: { display: 'flex', gap: 6, paddingBottom: 2 } },
+          h('input', {
+            value: input, 'data-kb-chat-input': '',
+            onChange: function (e) { setInput(e.target.value); },
+            onKeyDown: function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } },
+            placeholder: sending ? '回答中…' : '就知识库提问…', disabled: sending,
+            style: { flex: 1, minWidth: 0, height: 32, fontSize: 12.5, borderRadius: 10, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '0 9px', outline: 'none', boxSizing: 'border-box' }
+          }),
+          h('button', {
+            type: 'button', 'data-kb-chat-send': '', onClick: function () { sendChat(); }, disabled: sending || !input.trim(),
+            style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 10, border: '1px solid ' + C.borderSoft, background: C.card, color: C.accent, cursor: input.trim() && !sending ? 'pointer' : 'default' }
+          }, svg(I_SEND, 14))
+        )
+      );
+
+      var sourceOverlay = sourceView ? h('div', {
+        'data-kb-source-view': '',
+        style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--ds-bg, inherit)', padding: 6, boxSizing: 'border-box', zIndex: 5 }
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 } },
+          h('button', {
+            type: 'button', 'data-kb-source-back-btn': '', onClick: function () { setSourceView(null); },
+            style: { display: 'flex', alignItems: 'center', gap: 2, fontSize: 12, color: C.muted, background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 4px' }
+          }, svg(I_BACK, 13), '返回'),
+          h('span', { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 } }, '来源 · ' + sourceView.title)
+        ),
+        h('div', {
+          'data-kb-source-content': '',
+          style: { fontSize: 12, lineHeight: 1.6, color: C.ink, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowY: 'auto', flex: 1, minHeight: 0, background: C.card, border: '1px solid ' + C.borderSoft, borderRadius: 9, padding: '8px 10px' }
+        }, sourceView.content)
+      ) : null;
+
+      return h('div', {
+        'data-kb-app': '',
+        onClick: onSourceClick,
+        style: {
+          position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0,
+          overflow: 'hidden', fontSize: 12.5, color: C.ink, boxSizing: 'border-box'
+        }
+      },
+        header,
+        tabs,
+        error ? h('div', { 'data-kb-error': '', style: { fontSize: 11.5, color: C.danger, padding: '0 2px 6px', wordBreak: 'break-all' } }, error) : null,
+        tab === 'library' ? (detail ? detailView : libraryView) : chatView,
+        sourceOverlay
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // apply：sidebar.pages keyed slot 登记 + 会话域清空自愈（具名边界见头注）
+    // ------------------------------------------------------------------
+
+    var keepAliveTimers = [];
+    var registeredDisposers = [];
+
+    function registerOnce(ctx) {
+      var dispose = ctx.slots.register(SLOT_DECL, function (props) {
+        return h(KnowledgeApp, props || {});
+      });
+      registeredDisposers.push(dispose);
+      return dispose;
+    }
+
+    return {
+      name: 'juscite-knowledge-client',
+      inject: ['slots'],
+      apply: function (ctx) {
+        var current = registerOnce(ctx);
+        // 会话域自愈（行在场守卫式）：壳 AppShell 于 thread 切换 clearSessionScope
+        // 清空全部登记（批4-01 钉定 scope，re-register 事件面=design.md v2 残项）。
+        // 检测信号=侧栏插件行在 DOM 的在场性（宿主公开渲染面，零壳内省）：行在
+        // =登记活着，零扰动（早期无条件 dispose+register 每次生成新 entryId →
+        // React key 变化 → 页体整组件周期重挂、状态清零——probe-b14 多轮随机步
+        // 骤失败的已证根因，故只补登记不做周期性换登记）；行消失=被清空，disposer
+        // 先行 + 重登记（恰一登记项，零重复）。
+        var timer = setInterval(function () {
+          var alive = false;
+          try {
+            var btns = document.querySelectorAll('button[data-sidebar-hover-target]');
+            for (var i = 0; i < btns.length; i++) {
+              if ((btns[i].textContent || '').indexOf('知识库') >= 0) { alive = true; break; }
+            }
+          } catch (e) { alive = true; /* DOM 不可读时不扰动 */ }
+          if (alive) return;
+          try { current(); } catch (e) { /* 已被清空的登记项 disposer 幂等 */ }
+          registeredDisposers = [];
+          current = registerOnce(ctx);
+        }, 2000);
+        keepAliveTimers.push(timer);
+
+        // 探针诊断面（非产品功能）：renderMarkdown/markSourceReferences 纯函数
+        // + 最近来源映射读面。卸载（清单去行）后本面随 bundle 消失=无死入口。
+        if (typeof window !== 'undefined') {
+          window.__JUSCITE_KB_DEBUG__ = {
+            version: 1,
+            markSourceReferences: markSourceReferences,
+            renderMarkdown: renderMarkdown,
+            parseFrontmatterSources: parseFrontmatterSources,
+            sources: function () { return JSON.parse(JSON.stringify(recentSourceMap)); },
+            upload: function (fileList) {
+              if (!debugUploadRef) return false;
+              debugUploadRef(fileList);
+              return true;
+            },
+            send: function (q) {
+              if (!debugSendRef) return false;
+              debugSendRef(String(q || ''));
+              return true;
+            },
+            log: function () { return JSON.parse(JSON.stringify(debugLog)); }
+          };
+        }
+      }
+    };
+  }
+});

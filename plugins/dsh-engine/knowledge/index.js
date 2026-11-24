@@ -1,7 +1,9 @@
 /**
  * Juscite knowledge — Host half（#121：托管 TencentDB-Agent-Memory MemoryKnowledge
  * sidecar 的 DSH 插件）。批3 = KS 子进程生命周期 + knowledge_* 六模型工具 + 行
- * config→LLM env 注入（批2 = 挂载骨架 + ks/ vendor）。
+ * config→LLM env 注入（批2 = 挂载骨架 + ks/ vendor）。批6 = +connection 出线
+ * 面（client-api.mjs 六条 G2 路由，壳 client bundle 的后端通道；client 半端
+ * exports["./client"] 见 package.json / client/knowledge-client.js）。
  *
  * 本插件承载 vendored 上游 KS（钉版 2.0.4@083c64b，MIT）：LLM 两阶段蒸馏 wiki +
  * SQLite FTS5 BM25 全文 + 图多跳检索（法律文书知识库回归面，修订记录六钉的归家点）。
@@ -37,12 +39,13 @@
 
 import { KsHost, normalizeKsConfig } from './ks-host.mjs';
 import { knowledgeTools } from './tools.mjs';
+import { knowledgeClientRoutes } from './client-api.mjs';
 
 /** Stable Cordis plugin name; matches the profile patch row id（juscite.bridge.juscite-knowledge）。 */
 export const name = 'juscite-knowledge'
 
-/** The tool registry is the only counter dependency of this row（v1）。 */
-export const inject = ['tools']
+/** 柜台依赖（批6 起 +connection：壳 client bundle 的六条 G2 出线路由）。 */
+export const inject = ['tools', 'connection']
 
 /**
  * Register the knowledge plugin：起 KS sidecar → 注册六件模型工具 → 挂退役
@@ -56,5 +59,11 @@ export async function apply(ctx, config) {
   const ks = new KsHost(normalizeKsConfig(config));
   await ks.start();
   for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);
+  // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
+  // client-bundles 装载后，其上传/检索/列表/原文跳转全走这六条 G2 路由——
+  // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
+  for (const route of knowledgeClientRoutes(ks)) {
+    ctx.effect(() => ctx.connection.fetch.register(route));
+  }
   ctx.effect(() => () => ks.stop());
 }
