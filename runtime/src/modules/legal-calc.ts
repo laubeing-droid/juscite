@@ -360,7 +360,9 @@ const CALCS: Record<string, (p: Record<string, unknown>) => CalcResult> = {
     // #65：整年/整月余下的天数段=「不满六个月」段，计半个月份额（不再当整段吃掉）
     let yearsCount = full + (rem >= 6 ? 1 : 0);
     let extraHalf = (rem >= 1 && rem < 6) || (rem === 0 && extraDays > 0) ? 1 : 0; // 半个月份额（0/1）
-    if (capped && yearsCount > 12) {
+    // #66：封顶「最高 12 年」把半月份额一并计入比较——12 年 + 不足六个月余段
+    // 触顶时按 12 个月给付，不再多出 0.5 份（47 条 2 款）
+    if (capped && (yearsCount > 12 || (yearsCount === 12 && extraHalf === 1))) {
       yearsCount = 12;
       extraHalf = 0;
       notes.push('三倍封顶情形支付年限最高 12 年（47 条 2 款）');
