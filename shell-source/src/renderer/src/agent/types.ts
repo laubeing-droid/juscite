@@ -447,11 +447,6 @@ export interface AgentProvider {
       quoted?: QuotedRef[]
     }
   ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string }>
-  reviewThread?(
-    threadId: string,
-    target: ReviewTarget,
-    options?: { model?: string }
-  ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string; reviewItemId?: string }>
   getRuntimeInfo?(): Promise<CoreRuntimeInfoJson>
   getToolDiagnostics?(): Promise<CoreRuntimeToolDiagnosticsJson>
   listSkills?(): Promise<CoreRuntimeSkillJson[]>

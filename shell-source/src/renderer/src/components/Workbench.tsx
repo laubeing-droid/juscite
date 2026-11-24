@@ -239,7 +239,6 @@ export function Workbench(): ReactElement {
     appendLocalClawTurn,
     setError,
     sendMessage,
-    reviewActiveThread,
     queuedMessages,
     removeQueuedMessage,
     interrupt,
@@ -299,7 +298,6 @@ export function Workbench(): ReactElement {
       appendLocalClawTurn: s.appendLocalClawTurn,
       setError: s.setError,
       sendMessage: s.sendMessage,
-      reviewActiveThread: s.reviewActiveThread,
       queuedMessages: s.queuedMessages,
       removeQueuedMessage: s.removeQueuedMessage,
       interrupt: s.interrupt,
@@ -1665,7 +1663,6 @@ export function Workbench(): ReactElement {
                 onInterrupt={(options) => void interrupt(options)}
                 onInterruptAndSend={handleInterruptAndSend}
                 onPlanCommand={() => void handleGuiPlanCommand()}
-                onReviewCommand={(target) => void reviewActiveThread(target)}
                 onBtwCommand={(seedText) => {
                   if (seedText?.trim()) {
                     // /btw 既有语义=带上主会话上下文（fork）——显式传参不走面板开关，

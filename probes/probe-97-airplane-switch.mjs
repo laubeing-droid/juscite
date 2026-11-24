@@ -98,12 +98,11 @@ console.log('== 2) W static wiring ==');
     outChannels.includes('airplane:get') && outChannels.includes('airplane:set'),
     `src=${srcChannels.includes("'airplane:get'") && srcChannels.includes("'airplane:set'")} out=${outChannels.includes('airplane:get') && outChannels.includes('airplane:set')}`);
 
-  // 编译产物白名单计数（真跑面；HEAD 基线实数 96，本票 +2 → 98）
+  // 编译产物白名单计数（真跑面；现行基线 93=#116 三通道+#103 两通道退役后实数）
   const channelMod = await import(pathToFileURL(join(SHELL_BUILD, 'shared', 'channels.js')).href);
   const invokeChannels = channelMod.INVOKE_CHANNELS ?? channelMod.default?.INVOKE_CHANNELS ?? [];
-  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 98（通道合同计数随票面 96→98）',
-    invokeChannels.length === 98, `len=${invokeChannels.length}`);
-
+  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 93（#103 D04 两死通道退役 95→93，2026-11-24；此前 #116 D08 三通道退役未随批重锚，既存漂移 98→95 归位本批）',
+    invokeChannels.length === 93, `len=${invokeChannels.length}`);
   check('W2-preload-methods', 'preload getAirplaneState/setAirplaneState 两方法 invoke 两通道（源+产物）',
     srcPreload.includes("invoke('airplane:get')") && srcPreload.includes("invoke('airplane:set'") &&
     srcPreload.includes('getAirplaneState') && srcPreload.includes('setAirplaneState') &&
@@ -220,7 +219,7 @@ function runtimeRequest(path, method, body) {
 
 try {
   rt = spawnRt97();
-  const ready = await waitReady(rt, 20000);
+  const ready = await waitReady(rt, 90000);
   if (check('P3-runtime-ready', 'HEAD runtime 起服就绪（JUSCITE_READY，stub delegate）', Boolean(ready), rt.stderr.slice(-200))) {
     // buildHandlers 纯函数幂等——重建一份指向真 runtime 的 handlers
     const wiredHandlers = ipcMod.buildHandlers({
@@ -252,7 +251,7 @@ try {
     rt.child.kill('SIGKILL');
     await sleep(600);
     rt = spawnRt97();
-    const ready2 = await waitReady(rt, 20000);
+    const ready2 = await waitReady(rt, 90000);
     if (check('R1-restart-ready', 'on 态重启：runtime 同 dataDir 重 spawn 就绪', Boolean(ready2), rt.stderr.slice(-160))) {
       const persisted = await airplaneGet(undefined);
       const persistedJson = JSON.parse(persisted.body);

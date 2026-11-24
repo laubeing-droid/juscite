@@ -925,7 +925,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // (RuntimeCapabilityState.extend({maxParallel, maxChildRuns}),
         // contracts/capabilities.js:221-227).
         delegation: delegationCapabilityFace(ctx.delegation),
-        review: { status: 'unavailable', enabled: false },
+        // T08（#103）退役注记：capabilities.review 键（诚实 unavailable 桩面）
+        // 随 /v1/threads/:id/review 三桩路由同批移除——键面只为该桩族存在，
+        // 承接=独立评审代理（不经本键）。
       },
       // A1 (2026-11-17, ISSUES-05 named face, root level) — FLIPPED by the
       // ISSUES-05 接线批 (2026-11-19, 业主令「要做」): auth-mode 'chatgpt'
@@ -1783,9 +1785,12 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // ISSUES-05 codex 回合执行器与 --auth-mode 开关不属登录面，原样保留）。
 
   router.post('/v1/model/generate', stub501('model generate'));
-  router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
-  router.post('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
-  router.delete('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));
+  // ---- T08 模型直调 review 退役注记（2026-11-24，业主终裁「review 职能已由
+  // 独立评审代理承担」，#103）：/v1/threads/:id/review 三条 501 调试桩路由
+  // （GET/POST/DELETE，spec §2 P2 具名残面）整体退役移除（原在 core 第 66-68
+  // 位）。承接=无（review 职能由独立评审代理承担；壳侧 /review 命令链同批
+  // 清退=同票落点列 1「通道清理」；POST /v1/model/generate 桩非本票范围原样
+  // 保留）。capabilities.review 键同撤（键集 9→8）。
   // ---- I1 合规任务 (9-endpoint family, original routes/data-compliance.js) ----
   // All REAL implementations - the old wildcard 501 stubs (which also left
   // 4/5-segment paths as bare 404 and DELETE as 400) are gone. Task state and

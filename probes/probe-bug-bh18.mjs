@@ -9,7 +9,8 @@
  * 返回 501 但 message 是 "attachment meta"（语义错位）。
  * runtime/src/server/http-server.ts（stub 注册表）。
  *
- * 修复：stub 注册表补 DELETE todos/review/knowledge 具名 501；diagnostics
+ * 修复（后续档位演进在案）：DELETE review 原具名 501 → #103 T08 退役面 404；
+ * DELETE knowledge/file 原 400 校验面 → #120 清退面 404；diagnostics
  * 静态路由先于 /v1/attachments/:id 注册。
  *
  * 本探针（回归守卫）：spawn → 断言 DELETE todos（A4 已升真实现，2026-11-15
@@ -27,7 +28,8 @@ import { spawnRt, waitReady, req, cleanupRt } from './rig.mjs';
 const PORT = 18939;
 const rt = spawnRt({ port: PORT });
 try {
-  const ready = await waitReady(rt);
+  // 2026-11-24 #103 批注：就绪窗口 12s→90s（家族口径，staging 慢盘）。
+  const ready = await waitReady(rt, 90000);
   if (!ready) throw new Error('runtime not ready');
   const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'bh18' } });
   const id = th.json.id;
@@ -52,21 +54,25 @@ try {
   console.log(`GET /v1/attachments/diagnostics -> ${diag.status}/${diag.json?.code} "${String(diag.json?.message ?? '').slice(0, 60)}"`);
 
   const todosRight = todosDel.status === 200 && todosDel.json?.cleared === false;
-  // DELETE review 保持具名 501（P2 面未施工）；DELETE knowledge/file 已随 C2
-  // 升真实现（2026-11-16，ROADMAP B5）——缺参数的具名 400 validation_error
+  // DELETE review 档位翻转（2026-11-24，#103 T08 模型直调 review 退役）：原具名
+  // 501 调试桩随桩族整体退役移除——退役面必须答 404 not_found（路由消失）；
+  // 501（桩复活）或 400（method_mismatch 回退）都破线。DELETE knowledge/file 已
+  // 随 C2 升真实现（2026-11-16，ROADMAP B5）——缺参数的具名 400 validation_error
   // （不再是原缺陷的 method_mismatch 400 "method not allowed"），守卫转
   // probe-b5-c2-knowledge.mjs
-  const reviewRight = rows.find((r) => r.path === '/v1/threads/:id/review')?.status === 501
-    && rows.find((r) => r.path === '/v1/threads/:id/review')?.code === 'not_implemented';
+  const reviewRight = rows.find((r) => r.path === '/v1/threads/:id/review')?.status === 404
+    && rows.find((r) => r.path === '/v1/threads/:id/review')?.code === 'not_found';
   const knowledgeDel = rows.find((r) => r.path === '/v1/knowledge/file');
-  const knowledgeRight = knowledgeDel?.status === 400 && knowledgeDel?.code === 'validation_error'
-    && /path query parameter is required/.test(knowledgeDel?.msg ?? '');
+  // 档位再翻转（2026-11-24，#120 知识库清退）：/v1/knowledge/* 实路由已随
+  // FileKnowledgeStore 整体退役——DELETE knowledge/file 现答 404 not_found
+  // （路由消失；承接口=#121 P:dsh-knowledge 插件，不在本路由面）。
+  const knowledgeRight = knowledgeDel?.status === 404 && knowledgeDel?.code === 'not_found';
   // C4 升真实现（2026-11-16）：diagnostics 是集合级真面（200 {enabled:true}）；
   // 501（退回 stub）或 404（被 :id 吞参）都是优先级纪律回退
   const diagRight = diag.status === 200 && diag.json?.enabled === true && diag.json?.code === undefined;
   const ok = todosRight && reviewRight && knowledgeRight && diagRight;
   if (ok) {
-    console.log('PASS [BH-18 回归守卫]: DELETE todos → 200 cleared:false（A4 真实现）；review 具名 501；knowledge/file DELETE 具名 400（C2 真面参数校验）；diagnostics 独立命中（C4 真面 200）');
+    console.log('PASS [BH-18 回归守卫]: DELETE todos → 200 cleared:false（A4 真实现）；review 退役面 404（#103 T08）；knowledge/file DELETE 退役面 404（#120）；diagnostics 独立命中（C4 真面 200）');
   } else {
     console.log('FAIL [BH-18 回归守卫]: todos 真实现/DELETE 具名档位 / diagnostics 优先级回退（见上行状态码）');
   }

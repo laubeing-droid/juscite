@@ -34,7 +34,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '17eb1c9fbd36586dce6c7d59342f70f94954c1beead73a44544cc44f3a6c7e6a' // A04 登录面砍除重锚（core 72→68，2026-11-24 #100）;
+const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -57,13 +57,12 @@ const BASELINE_LINES = [
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /v1/threads/:id/review', 'POST /v1/threads/:id/review',
-  'DELETE /v1/threads/:id/review', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
+  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
   'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 68) { console.error('FATAL: baseline must be 68'); process.exit(1); }
+if (BASELINE_LINES.length !== 65) { console.error('FATAL: baseline must be 65'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -130,9 +129,9 @@ const EXPECTED_TAIL = [
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 79（core 72 + C2 2 + clients 5）', lines.length === 75, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 68)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 68))}`);
-  check('mount/tail-pos', 'clients 5 条逐位追加在 [95..99]', EXPECTED_TAIL.every((want, i) => lines[70 + i] === want), JSON.stringify(lines.slice(75, 80)));
+  check('mount/count', '路由表 == 72（core 65 + C2 2 + clients 5；T08 退役 −3，#103）', lines.length === 72, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
+  check('mount/tail-pos', 'clients 5 条逐位追加在 [95..99]', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(75, 80)));
   check('mount/prefix', 'clients 路由均带 /v1/juscite.clients.book/ 前缀（module_route_prefix 校验面）',
     lines.slice(75, 80).every((l) => l.includes('/v1/juscite.clients.book/')), JSON.stringify(lines.slice(75, 80)));
   check('mount/capability', 'capability 簿记 1 条（juscite.clients.book.roster，executor=runtime）',
@@ -200,9 +199,9 @@ console.log('== 5) dispose ==');
 {
   mounted.host.disposeModule(CLIENTS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(clients) 后路由表还原 81（只移除自己不重排）',
-    lines.length === 70 && lines[68] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[69] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} atNaN=${lines[68]} atNaN=${lines[69]}`);
+  check('dispose/restore', 'disposeModule(clients) 后路由表还原 67（只移除自己不重排）',
+    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `len=${lines.length} at65=${lines[65]} at66=${lines[66]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === CLIENTS_MODULE_NAME)?.status === 'disposed');
 }
 
@@ -226,7 +225,8 @@ console.log('== 6) spawn: HTTP full chain (HEAD build serve-entry) ==');
   child.stderr.on('data', (d) => (rt.stderr += String(d)));
   child.on('exit', () => (rt.dead = true));
   try {
-    const ready = await waitReady(rt, 15000);
+    const ready = await waitReady(rt, 90000);
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
       const post = await req(rt, '/v1/juscite.clients.book/clients', { method: 'POST', body: { name: 'spawn客户乙', contact: 'x' } });
       check('spawn/create-200', 'HTTP POST clients → 200 {id,name}', post.status === 200 && typeof post.json?.id === 'string' && post.json?.name === 'spawn客户乙', `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);

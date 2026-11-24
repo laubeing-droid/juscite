@@ -66,8 +66,9 @@ const fail = async (msg) => {
 };
 
 const t0 = Date.now();
-while (!readyLine && Date.now() - t0 < 12000) await new Promise((r) => setTimeout(r, 200));
-if (!readyLine) await fail('no JUSCITE_READY line within 12s');
+// 2026-11-24 #103 批注：就绪窗口 12s→90s（家族口径）——DSH 池 12 包首启 staging（knowledge vendor 树同步拷贝）慢速盘下可超短窗，断言面零弱化。
+while (!readyLine && Date.now() - t0 < 90000) await new Promise((r) => setTimeout(r, 200));
+if (!readyLine) await fail('no JUSCITE_READY line within 90s');
 
 // ---- 1. full walk of the named-stub surface (spec §2 P1/P2, decision #9) ----
 // A4 会话管理 five endpoints (fork / goal GET+POST+DELETE / todos
@@ -104,10 +105,9 @@ const stubRoutes = [
   // implementations (ROADMAP B5/C1, 2026-11-16) - same removal pattern as the
   // knowledge family; guarded by probes/probe-b5-c1-memory.mjs, with the real
   // graduation guard right after the walk below.
-  // unknown knowledge actions keep the named 501 face (real routes live in
-  // probe-b5-c2-knowledge.mjs); these two stay as the wildcard's walk
-  ['GET', '/v1/knowledge/definitely-not-an-action'],
-  ['POST', '/v1/knowledge/definitely-not-an-action'],
+  // 【知识库清退注记（2026-11-24，#120）：/v1/knowledge/* 14 实路由 + 6 未知
+  // action 501 桩随 FileKnowledgeStore 整体退役——knowledge 族不在 501 walk
+  //（负向守卫见下方清退段），承接=#121 P:dsh-knowledge 插件既有链。】
   // GET /v1/runtime/tools graduated from stub to REAL implementation (B3 MCP
   // 地基, 2026-11-15) - same removal pattern; guarded by
   // probes/probe-b3-mcp.mjs, with the real face asserted right after the walk.
@@ -117,8 +117,9 @@ const stubRoutes = [
   // removed with the H3 git service (owner ruling, issue #7 comment
   // 7046232837); probe-h3-status.mjs was withdrawn in the same batch. Still
   // absent from the 501 walk (route no longer exists at all).
-  ['GET', '/v1/threads/t1/review'],
-  ['POST', '/v1/threads/t1/review'],
+  // 【T08 模型直调 review 退役注记（2026-11-24，#103）：GET/POST(/DELETE)
+  // /v1/threads/{id}/review 三条 501 调试桩随桩族整体退役移除——负向守卫
+  // （退役面必须答 404 非 501）见下方 T08 清退段。】
   // /data-compliance/* graduated from the decision-#9 wildcard 501 stubs to
   // the REAL 9-endpoint family (B3-4/I1, 2026-11-15) - same removal pattern;
   // guarded by probes/probe-b3-tools-compliance.mjs (environment/201/SSE/
@@ -178,23 +179,46 @@ if (skills.status !== 200 || skills.body?.enabled !== true || !Array.isArray(ski
 }
 console.log(`skills graduation OK: 200 real list face (${skills.body.skills.length} skills, ${skills.body.roots.length} roots)`);
 
-// C2 graduation guard: the knowledge family is REAL now - diagnostics answers
-// 200 {knowledge:{...}} with documentCount=0 and the tree answers 200 {nodes:[]}
-// (a 501 here means the knowledge face regressed back to a stub). Full
-// sync/search/retrieve/file semantics live in probes/probe-b5-c2-knowledge.mjs.
+// C2 retirement guard (2026-11-24, owner 'knowledge 也要砍', #120): the whole
+// knowledge family is RETIRED - diagnostics/tree and unknown-action stubs must
+// answer 404 (route gone), never 501 (stub regression) and never 200 (family
+// revival). Successor = #121 P:dsh-knowledge plugin (existing chains only).
 const kDiag = await jfetch('/v1/knowledge/diagnostics');
 const kTree = await jfetch('/v1/knowledge/tree');
-if (kDiag.status !== 200 || kDiag.body?.knowledge?.enabled !== true || kDiag.body?.knowledge?.documentCount !== 0) {
-  await fail(`GET /v1/knowledge/diagnostics must answer the real face (C2): ${JSON.stringify(kDiag)?.slice(0, 200)}`);
+const kWild = await jfetch('/v1/knowledge/definitely-not-an-action');
+if (kDiag.status !== 404 || kDiag.body?.code !== 'not_found') {
+  await fail(`GET /v1/knowledge/diagnostics must answer 404 not_found (#120 retired face): ${JSON.stringify(kDiag)?.slice(0, 160)}`);
 }
-if (kTree.status !== 200 || !Array.isArray(kTree.body?.nodes)) {
-  await fail(`GET /v1/knowledge/tree must answer the real face (C2): ${JSON.stringify(kTree)?.slice(0, 200)}`);
+if (kTree.status !== 404 || kTree.body?.code !== 'not_found') {
+  await fail(`GET /v1/knowledge/tree must answer 404 not_found (#120 retired face): ${JSON.stringify(kTree)?.slice(0, 160)}`);
+}
+if (kWild.status !== 404 || kWild.body?.code !== 'not_found') {
+  await fail(`GET /v1/knowledge/{unknown-action} must answer 404 not_found (#120 retired face): ${JSON.stringify(kWild)?.slice(0, 160)}`);
 }
 const kInfo = await jfetch('/v1/runtime/info');
-if (kInfo.body?.capabilities?.knowledge?.status !== 'available' || kInfo.body?.capabilities?.knowledge?.enabled !== true) {
-  await fail(`capabilities.knowledge must be available (C2): ${JSON.stringify(kInfo.body?.capabilities?.knowledge)}`);
+if (kInfo.body?.capabilities?.knowledge !== undefined) {
+  await fail(`capabilities.knowledge must be absent (#120 retired face): ${JSON.stringify(kInfo.body?.capabilities?.knowledge)}`);
 }
-console.log('knowledge graduation OK: diagnostics/tree 200 real face + capabilities.knowledge available');
+console.log('knowledge retirement OK: family answers 404 + capabilities.knowledge absent (#120)');
+
+// T08 retirement guard (2026-11-24, owner 终裁 review 职能由独立评审代理承担, #103):
+// the /v1/threads/{id}/review stub family (GET/POST/DELETE, spec §2 P2) is
+// RETIRED - every verb must answer 404 (route gone), never 501 (stub
+// regression). capabilities.review must be absent too (key removed with the
+// stub family). Shell-side /review command chain retired in the same batch.
+const revGet = await jfetch('/v1/threads/t1/review');
+const revPost = await jfetch('/v1/threads/t1/review', { method: 'POST', body: '{}' });
+const revDel = await jfetch('/v1/threads/t1/review', { method: 'DELETE' });
+for (const [verb, r] of [['GET', revGet], ['POST', revPost], ['DELETE', revDel]]) {
+  if (r.status !== 404 || r.body?.code !== 'not_found') {
+    await fail(`${verb} /v1/threads/{id}/review must answer 404 not_found (T08 retired face, #103 - a 501 means the stub regressed): ${JSON.stringify(r)?.slice(0, 160)}`);
+  }
+}
+const revInfo = await jfetch('/v1/runtime/info');
+if (revInfo.body?.capabilities?.review !== undefined) {
+  await fail(`capabilities.review must be absent (T08 retired face, #103): ${JSON.stringify(revInfo.body?.capabilities?.review)}`);
+}
+console.log('T08 retirement OK: review family answers 404 ×3 + capabilities.review absent (#103)');
 
 // C1 graduation guard: the memory family is REAL now - diagnostics answers
 // 200 {enabled,rootDir,activeCount,tombstoneCount,lastInjectedIds} (all-zero

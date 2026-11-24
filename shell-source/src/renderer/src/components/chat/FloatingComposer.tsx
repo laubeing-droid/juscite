@@ -25,7 +25,6 @@ import {
   Plus,
   PlayCircle,
   RotateCcw,
-  SearchCode,
   Sparkles,
   Square,
   Target,
@@ -36,7 +35,7 @@ import { useTranslation } from 'react-i18next'
 import { SlotOutlet } from '../../slots/SlotOutlet'
 import type { ModelProviderModelGroup } from '@shared/ds-gui-api'
 import type { WorkspaceEntry } from '@shared/workspace-file'
-import type { AttachmentReference, ReviewTarget } from '../../agent/types'
+import type { AttachmentReference } from '../../agent/types'
 import { SendIcon } from '../icons/SendIcon'
 import { useChatStore } from '../../store/chat-store'
 import { normalizeWorkspaceRoot } from '../../lib/workspace-path'
@@ -59,12 +58,10 @@ import {
   parseBtwCommand,
   parseCompactCommand,
   parseGoalCommand,
-  parseReviewCommand,
-  REVIEW_COMMAND_ALIASES,
   type SlashCommand,
   type SlashCommandId
 } from './floating-composer-commands'
-export { parseBtwCommand, parseCompactCommand, parseGoalCommand, parseReviewCommand } from './floating-composer-commands'
+export { parseBtwCommand, parseCompactCommand, parseGoalCommand } from './floating-composer-commands'
 import {
   formatCompactNumber,
   formatCost,
@@ -153,7 +150,6 @@ type Props = {
   onInterrupt: (options?: { discard?: boolean }) => void
   onInterruptAndSend?: () => void
   onPlanCommand?: () => void
-  onReviewCommand?: (target: ReviewTarget) => void
   /**
    * When set, the `/btw` slash command is offered. It is omitted from
    * side-conversation composers (non-goal: no nested `/btw`).
@@ -611,7 +607,6 @@ export function FloatingComposer({
   onInterrupt,
   onInterruptAndSend,
   onPlanCommand,
-  onReviewCommand,
   onBtwCommand,
   hideBtwCommand = false,
   threads: projectPickerThreads = [],
@@ -687,8 +682,7 @@ export function FloatingComposer({
   const showComposerMenuButton = showIntentToolbar
   const canTogglePlanMode = canCompose && Boolean(onPlanCommand)
   const canOpenGoalPanel = canCompose && route !== 'claw'
-  const canRunReview = canCompose && route !== 'claw' && Boolean(onReviewCommand)
-  const canOpenComposerMenu = showComposerMenuButton && (canTogglePlanMode || canOpenGoalPanel || canRunReview)
+  const canOpenComposerMenu = showComposerMenuButton && (canTogglePlanMode || canOpenGoalPanel)
   const showToolbarStartControls = showComposerMenuButton
   const stretchModelPicker =
     compact && modelPickerMode === 'combobox' && !showToolbarStartControls && !hideModelPicker
@@ -827,16 +821,6 @@ export function FloatingComposer({
         })
       }
 
-      if (onReviewCommand) {
-        commands.push({
-          id: 'review',
-          title: t('slashCommandReviewTitle'),
-          description: t('slashCommandReviewDescription'),
-          keywords: REVIEW_COMMAND_ALIASES,
-          icon: <SearchCode className="h-4 w-4" strokeWidth={1.9} />,
-          disabled: threadActionDisabled
-        })
-      }
 
       commands.push(
         {
@@ -888,7 +872,6 @@ export function FloatingComposer({
     hideBtwCommand,
     onBtwCommand,
     onPlanCommand,
-    onReviewCommand,
     route,
     runtimeReady,
     skillCommands,
@@ -1167,12 +1150,6 @@ export function FloatingComposer({
       draft.focusComposer()
       return
     }
-    if (commandId === 'review' && onReviewCommand) {
-      setInput('')
-      void onReviewCommand({ kind: 'uncommittedChanges' })
-      draft.focusComposer()
-      return
-    }
     if (commandId === 'fork') {
       setInput('')
       void forkActiveThread()
@@ -1326,17 +1303,6 @@ export function FloatingComposer({
       void compactActiveThread(compactCommand.reason)
       draft.focusComposer()
       return
-    }
-    if (onReviewCommand) {
-      const reviewCommand = parseReviewCommand(input)
-      if (reviewCommand !== false) {
-        const command = slashCommands.find((item) => item.id === 'review')
-        if (command?.disabled) return
-        setInput('')
-        void onReviewCommand(reviewCommand)
-        draft.focusComposer()
-        return
-      }
     }
     // Send-time interception: `/btw <question>` is treated as a side
     // conversation spawn, mirroring the plan-mode interception.

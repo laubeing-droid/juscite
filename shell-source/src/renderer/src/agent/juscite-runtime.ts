@@ -3,7 +3,6 @@ import type {
   ChatBlock,
   NormalizedThread,
   QuotedRef,
-  ReviewTarget,
   ThreadDeltaEvent,
   ThreadEventSink,
   ThreadListOptions,
@@ -24,7 +23,6 @@ import {
   jusciteThreadEventsPath,
   jusciteThreadForkPath,
   jusciteThreadGoalPath,
-  jusciteThreadReviewPath,
   jusciteThreadTodosPath,
   jusciteThreadInterruptPath,
   jusciteThreadPath,
@@ -54,7 +52,6 @@ import type {
   CoreRuntimeSkillJson,
   CoreRuntimeSkillsResponseJson,
   CoreRuntimeToolDiagnosticsJson,
-  CoreStartReviewResponseJson,
   CoreClearThreadGoalResponseJson,
   CoreClearThreadTodosResponseJson,
   CoreStartTurnResponseJson,
@@ -305,35 +302,6 @@ export class JusciteRuntimeProvider implements AgentProvider {
       threadId: parsed.threadId,
       turnId: parsed.turnId,
       userMessageItemId: parsed.userMessageItemId
-    }
-  }
-
-  async reviewThread(
-    threadId: string,
-    target: ReviewTarget,
-    options?: { model?: string }
-  ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string; reviewItemId?: string }> {
-    const body: Record<string, unknown> = { target }
-    if (options?.model?.trim()) {
-      body.model = options.model.trim()
-    }
-    const response = await rendererRuntimeClient.runtimeRequest(
-      jusciteThreadReviewPath(threadId),
-      'POST',
-      JSON.stringify(body)
-    )
-    if (!response.ok) {
-      throw runtimeErrorToError(readRuntimeError(response.body, 'failed to start review'))
-    }
-    const parsed = readRuntimeJson<CoreStartReviewResponseJson>(
-      response.body,
-      'runtime returned an invalid review response'
-    )
-    return {
-      threadId: parsed.threadId,
-      turnId: parsed.turnId,
-      userMessageItemId: parsed.userMessageItemId,
-      reviewItemId: parsed.reviewItemId
     }
   }
 

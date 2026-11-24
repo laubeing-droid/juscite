@@ -111,11 +111,12 @@ makeSkill(SKILL_TREE);
 
 const PORT = 18931;
 let rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_LAW_MIRROR_ROOT: MIRROR_DIR } });
-if (!(await waitReady(rt, 15000))) {
+if (!(await waitReady(rt, 90000))) {
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
   await sleep(3000); // port-conflict discipline: wait 3s, retry once
   cleanupRt(rt);
   rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_LAW_MIRROR_ROOT: MIRROR_DIR } });
-  if (!(await waitReady(rt, 15000))) {
+  if (!(await waitReady(rt, 90000))) {
     console.error(`FAIL: runtime not ready on port ${PORT} (stderr tail: ${rt.stderr.slice(-300)})`);
     process.exit(finish('probe-b3-tools-firstparty'));
   }

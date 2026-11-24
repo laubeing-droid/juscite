@@ -421,10 +421,6 @@ export type CoreStartTurnResponseJson = {
   userMessageItemId?: string
 }
 
-export type CoreStartReviewResponseJson = CoreStartTurnResponseJson & {
-  reviewItemId?: string
-}
-
 export type CoreAttachmentUploadResponseJson = {
   attachment: CoreAttachmentMetadataJson
 }

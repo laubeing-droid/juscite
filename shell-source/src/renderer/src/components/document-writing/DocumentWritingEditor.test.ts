@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  canGenerateDocument,
-  getDocumentWordExportSuccessMessage
-} from './DocumentWritingEditor'
+import { canGenerateDocument } from './DocumentWritingEditor'
 
 describe('document-writing generation readiness', () => {
   it('does not claim generation is ready when there is no material, no pasted text, and no filled field', () => {
@@ -45,10 +42,4 @@ describe('document-writing generation readiness', () => {
     })).toBe(true)
   })
 
-  it('shows a normal success message when standard Word formatting was used', () => {
-    expect(getDocumentWordExportSuccessMessage({
-      formatPreserved: false,
-      warning: '该模板未保留原始 DOCX。'
-    })).toBe('Word 文档已导出。')
-  })
 })

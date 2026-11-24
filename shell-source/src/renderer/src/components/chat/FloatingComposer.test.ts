@@ -9,8 +9,7 @@ import {
   imageFilesFromTransfer,
   imageTransferHasImages,
   parseCompactCommand,
-  parseGoalCommand,
-  parseReviewCommand
+  parseGoalCommand
 } from './FloatingComposer'
 import {
   FloatingComposerModelPicker,
@@ -63,17 +62,6 @@ describe('FloatingComposer slash commands', () => {
     expect(parseGoalCommand('/goalkeeper')).toBe(false)
   })
 
-  it('parses review command targets', () => {
-    expect(parseReviewCommand('/review')).toEqual({ kind: 'uncommittedChanges' })
-    expect(parseReviewCommand('/review base main')).toEqual({ kind: 'baseBranch', branch: 'main' })
-    expect(parseReviewCommand('/review branch release/1.2')).toEqual({ kind: 'baseBranch', branch: 'release/1.2' })
-    expect(parseReviewCommand('/review commit abc123')).toEqual({ kind: 'commit', sha: 'abc123' })
-    expect(parseReviewCommand('/review focus on auth regressions')).toEqual({
-      kind: 'custom',
-      instructions: 'focus on auth regressions'
-    })
-    expect(parseReviewCommand('/reviewer')).toBe(false)
-  })
 
   it('uses ordinary composer text as a goal draft only when the goal panel is open', () => {
     expect(getGoalPanelDraftObjective('ship the goal UX', true)).toBe('ship the goal UX')

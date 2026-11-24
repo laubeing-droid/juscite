@@ -68,7 +68,7 @@ const REGISTRY_TABLE = [
 
 // 与 probe-host-route-table 同一基线常量（前 92 core 的 sha；漂移时两门同红。
 // 2026-11-24 学习迭代清退 6 条 core 行后重锚，原 98 条基线 72c5aea0… 见 git 历史）
-const BASELINE_SHA256 = '17eb1c9fbd36586dce6c7d59342f70f94954c1beead73a44544cc44f3a6c7e6a'; // A04 登录面砍除重锚（core 72→68，2026-11-24 #100）
+const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173'; // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
 const BASELINE_LINES = [
   'GET /v1/runtime/info',
   'GET /v1/threads',
@@ -125,9 +125,6 @@ const BASELINE_LINES = [
   'POST /v1/runtime/delegation/child-run',
   'GET /v1/runtime/delegation/diagnostics',
   'POST /v1/model/generate',
-  'GET /v1/threads/:id/review',
-  'POST /v1/threads/:id/review',
-  'DELETE /v1/threads/:id/review',
   'GET /data-compliance/environment',
   'POST /data-compliance/tasks',
   'GET /data-compliance/tasks',
@@ -235,11 +232,11 @@ const { router, emitted, mounted } = await assembleHost();
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   const mountFailed = mounted.report?.failed?.length ?? 0; // 手动装配分支才有 report；helper 分支失败即抛
-  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 74（core 72 + C2 2；知识库清退 20 条 core 行后，2026-11-24）', mountFailed === 0 && lines.length === 70, `len=${lines.length} failed=${mountFailed}`);
-  check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[93]=声明面、[94]=裁决面',
-    lines[68] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[69] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `at73=${JSON.stringify(lines[68])} at74=${JSON.stringify(lines[69])}`);
-  check('mount/first99-sha', '追加后前 72 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 68)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 68))}`);
+  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 67（core 65 + C2 2；T08 review 桩退役 core 68→65，#103 2026-11-24）', mountFailed === 0 && lines.length === 67, `len=${lines.length} failed=${mountFailed}`);
+  check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[65]=声明面、[66]=裁决面',
+    lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `at65=${JSON.stringify(lines[65])} at66=${JSON.stringify(lines[66])}`);
+  check('mount/first99-sha', '追加后前 65 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
   check('mount/prefix', '两条路由 path 均带 /v1/juscite.host.capabilities/ 命名空间前缀（宿主 module_route_prefix 校验面）',
     lines[68].startsWith('POST /v1/juscite.host.capabilities/') && lines[69].startsWith('POST /v1/juscite.host.capabilities/'),
     `at73=${lines[68]} at74=${lines[69]}`);
@@ -433,7 +430,8 @@ console.log('== 10) stub spawn: HTTP full chain ==');
 {
   const rt = spawnRt({ port: 18995 });
   try {
-    const ready = await waitReady(rt, 15000);
+    const ready = await waitReady(rt, 90000);
+    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
       const notFound = await req(rt, '/v1/juscite.host.capabilities/calls/host_call_none', { method: 'POST', body: { ok: true } });
       check('spawn/adjudicate-404', 'HTTP 裁决面 unknown callId → 404 not_found（真实装配态）', notFound.status === 404 && notFound.json?.code === 'not_found', `${notFound.status} ${JSON.stringify(notFound.json)}`);
@@ -450,8 +448,8 @@ console.log('== 10) stub spawn: HTTP full chain ==');
       const info = await req(rt, '/v1/runtime/info');
       const capKeys = Object.keys(info.json?.capabilities ?? {});
       const gotSorted = JSON.stringify([...capKeys].sort());
-      const wantSorted = JSON.stringify(['web', 'chat', 'tools', 'mcp', 'skills', 'attachments', 'memory', 'delegation', 'review'].sort());
-      check('spawn/info-untouched', '既有 capabilities 9 键面不被 C2 触碰（knowledge/auth 键分别随知识库清退与 A04 登录面砍除 #100 移除；键只增不改的演进规则留给 B1/B2 接线）',
+      const wantSorted = JSON.stringify(['web', 'chat', 'tools', 'mcp', 'skills', 'attachments', 'memory', 'delegation'].sort());
+      check('spawn/info-untouched', '既有 capabilities 8 键面不被 C2 触碰（knowledge/auth/review 键分别随知识库清退、A04 登录面砍除 #100 与 T08 review 桩退役 #103 移除；键只增不改的演进规则留给 B1/B2 接线）',
         gotSorted === wantSorted, `got=${gotSorted} want=${wantSorted}`);
     }
   } finally {

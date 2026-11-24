@@ -5,7 +5,6 @@ import {
   BrainCircuit,
   CheckCircle2,
   CircleAlert,
-  FileDown,
   FilePenLine,
   FileText,
   MessageSquareText,
@@ -79,7 +78,6 @@ export function LegalResearchPanel({ legalResearch }: LegalResearchPanelProps): 
   const autoScrollingRef = useRef(false)
   const scrollbarPointerRef = useRef(false)
   const [clockNow, setClockNow] = useState(Date.now())
-  const [exportFormat, setExportFormat] = useState<'word' | 'markdown' | null>(null)
   const [exportNotice, setExportNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null)
   // 北大法宝 + 元典 都未配置 token 时提示用户去插件市场配置（不阻断调研启动）。
@@ -259,80 +257,6 @@ export function LegalResearchPanel({ legalResearch }: LegalResearchPanelProps): 
     [handleStart]
   )
 
-  const handleExportWord = useCallback(async () => {
-    if (!activeRecord || (!activeRecord.summary && activeRecord.editedSummary === undefined)) return
-    if (typeof window.dsGui?.exportLegalResearchToWord !== 'function') {
-      setExportNotice({ tone: 'error', text: t('legalResearchExportWordUnsupported') })
-      return
-    }
-    if (exportFormat) return
-    setExportFormat('word')
-    setExportNotice(null)
-
-    const { query } = activeRecord
-    const markdown = preprocessLegalResearchSummary(resolveLegalResearchMarkdown(activeRecord))
-    const defaultName = `法律调研_${query.slice(0, 30)}`.replace(/[<>:"/\\|?*]/g, '_')
-    try {
-      const result = await window.dsGui.exportLegalResearchToWord({
-        markdown,
-        templateName: '法律调研报告',
-        defaultName
-      })
-      if (result.ok) {
-        setExportNotice({ tone: 'success', text: t('legalResearchExportSuccess', { path: result.path }) })
-      } else if (!result.canceled) {
-        setExportNotice({
-          tone: 'error',
-          text: t('legalResearchExportWordFailed', { message: result.message || '' })
-        })
-      }
-    } catch (error) {
-      setExportNotice({
-        tone: 'error',
-        text: t('legalResearchExportWordFailed', {
-          message: error instanceof Error ? error.message : ''
-        })
-      })
-    } finally {
-      setExportFormat(null)
-    }
-  }, [activeRecord, exportFormat, t])
-
-  const handleExportMarkdown = useCallback(async () => {
-    if (!activeRecord || (!activeRecord.summary && activeRecord.editedSummary === undefined)) return
-    if (typeof window.dsGui?.exportMarkdownDocument !== 'function') {
-      setExportNotice({ tone: 'error', text: t('legalResearchExportMarkdownUnsupported') })
-      return
-    }
-    if (exportFormat) return
-    setExportFormat('markdown')
-    setExportNotice(null)
-
-    const { query } = activeRecord
-    const markdown = preprocessLegalResearchSummary(resolveLegalResearchMarkdown(activeRecord))
-    const defaultName = `法律调研_${query.slice(0, 30)}`.replace(/[<>:"/\\|?*]/g, '_')
-    try {
-      const result = await window.dsGui.exportMarkdownDocument({ markdown, defaultName })
-      if (result.ok) {
-        setExportNotice({ tone: 'success', text: t('legalResearchExportSuccess', { path: result.path }) })
-      } else if (!result.canceled) {
-        setExportNotice({
-          tone: 'error',
-          text: t('legalResearchExportMarkdownFailed', { message: result.message || '' })
-        })
-      }
-    } catch (error) {
-      setExportNotice({
-        tone: 'error',
-        text: t('legalResearchExportMarkdownFailed', {
-          message: error instanceof Error ? error.message : ''
-        })
-      })
-    } finally {
-      setExportFormat(null)
-    }
-  }, [activeRecord, exportFormat, t])
-
   const handleSaveEditedReport = useCallback(
     (markdown: string) => {
       if (!activeRecord || editingRecordId !== activeRecord.id) return
@@ -493,26 +417,6 @@ export function LegalResearchPanel({ legalResearch }: LegalResearchPanelProps): 
               >
                 <FilePenLine className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {t('legalResearchEditReport')}
-              </button>
-              <button
-                type="button"
-                onClick={handleExportWord}
-                disabled={exportFormat !== null}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-card-soft)] px-3 text-[12px] font-medium text-[var(--ds-ink)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-accent)]/30 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <FileDown className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {exportFormat === 'word' ? t('legalResearchExportingWord') : t('legalResearchExportWord')}
-              </button>
-              <button
-                type="button"
-                onClick={handleExportMarkdown}
-                disabled={exportFormat !== null}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-card-soft)] px-3 text-[12px] font-medium text-[var(--ds-ink)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-accent)]/30 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {exportFormat === 'markdown'
-                  ? t('legalResearchExportingMarkdown')
-                  : t('legalResearchExportMarkdown')}
               </button>
             </div>
           </div>
