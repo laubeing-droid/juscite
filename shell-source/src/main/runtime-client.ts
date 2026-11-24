@@ -469,14 +469,35 @@ export class RuntimeSupervisor {
     if (this.token) headers['authorization'] = `Bearer ${this.token}`;
 
     let closedByUs = false;
+    // PIT #82 (RV-35): per-connection cleanup, guarded by instance identity -
+    // the two maps drop their entries only while they still point at THIS
+    // connection, so a same-id re-subscribe's younger request survives the
+    // elder connection's late callbacks, and a natural EOF/error no longer
+    // strands its stop flag (stopSse could never reach that delete once the
+    // stream entry was gone).
+    const stopFlag = (): void => {
+      closedByUs = true;
+    };
+    const finish = (): void => {
+      if (this.sseStreams.get(streamId) !== req) return;
+      this.sseStreams.delete(streamId);
+      this.sseStopFlags.delete(streamId);
+    };
     const req = http.request(
       { host: '127.0.0.1', port: this.port, path, method: 'GET', headers },
       (res) => {
         const status = res.statusCode ?? 0;
         if (status < 200 || status >= 300) {
+          finish();
           handlers.onError(
             new RuntimeError('runtime_unhealthy', `SSE refused with HTTP ${status} for thread ${threadId}`)
           );
+          // PIT #82: an undrained refused response keeps the socket captive -
+          // resume (discard the body) so the connection is freed; late socket
+          // faults during the drain are stream noise after a start that
+          // already reported by name.
+          res.resume();
+          res.on('error', () => {});
           return;
         }
         let buffer = '';
@@ -493,35 +514,37 @@ export class RuntimeSupervisor {
           }
         });
         res.on('end', () => {
-          this.sseStreams.delete(streamId);
+          finish();
           handlers.onEnd();
         });
         res.on('error', (error) => {
-          this.sseStreams.delete(streamId);
+          finish();
           if (closedByUs) handlers.onEnd();
           else handlers.onError(new RuntimeError('runtime_offline', `SSE stream failed: ${error.message}`));
         });
       }
     );
     req.on('error', (error) => {
-      this.sseStreams.delete(streamId);
+      finish();
       if (closedByUs) handlers.onEnd();
       else handlers.onError(new RuntimeError('runtime_offline', `SSE request failed: ${error.message}`));
     });
     this.sseStreams.set(streamId, req);
-    this.sseStopFlags.set(streamId, () => {
-      closedByUs = true;
-    });
+    this.sseStopFlags.set(streamId, stopFlag);
     req.end();
   }
 
   stopSse(streamId: string): boolean {
     const req = this.sseStreams.get(streamId);
+    const flag = this.sseStopFlags.get(streamId);
+    // PIT #82: the flag never outlives a stop - stopSse clears it even when
+    // the stream entry is already gone (nothing-to-stop face stays `false`,
+    // but no closure is stranded forever).
+    this.sseStopFlags.delete(streamId);
+    flag?.();
     if (!req) return false;
-    this.sseStopFlags.get(streamId)?.();
     req.destroy();
     this.sseStreams.delete(streamId);
-    this.sseStopFlags.delete(streamId);
     return true;
   }
 
