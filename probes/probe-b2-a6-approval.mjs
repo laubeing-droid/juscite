@@ -69,7 +69,9 @@ const { check, finish } = makeChecks();
 // ===========================================================================
 const rt = spawnRt({ port: 18967 });
 try {
-  const ready = await waitReady(rt);
+  // 就绪窗 12s→45s（PIT #52 批联动归位，同 #49 probe-b4-d2 先例：DSH 池增长
+  // 后真树冷启动本机实测 ~16s，旧 dist 码同值=环境漂移非回归）
+  const ready = await waitReady(rt, 45_000);
   check('A6-BOOT', 'runtime ready', Boolean(ready), rt.stderr.slice(-200));
   const unknown = await req(rt, '/v1/approvals/appr_none_1', { method: 'POST', body: { decision: 'allow' } });
   check('EP-1', 'POST /v1/approvals/{未知id} → 404 not_found（原版语义，非 501）', unknown.status === 404 && unknown.json?.code === 'not_found' && /approval not found/.test(String(unknown.json?.message)), `${unknown.status} ${unknown.json?.code}`);
