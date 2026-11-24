@@ -265,13 +265,36 @@ export class TurnManager {
       // silently dropped (BH-21 red line).
       let attachments: TurnAttachmentsResolution | undefined;
       if (this.attachments) {
-        const thread = this.store.getThread(turn.thread_id);
-        attachments = await this.attachments({
-          attachmentIds: effectiveAttachmentIds(this.store.listItemsOfThread(turn.thread_id), params.attachmentIds),
-          threadId: turn.thread_id,
-          workspace: thread?.workspace,
-          model: params.model ?? thread?.model,
+        // #60（RV-13）: the attachment phase converges with the same terminal
+        // channels as the delegate race below - a guardrail trip rejects
+        // guardFailure, a user interrupt aborts the signal - so a cancelled
+        // turn stops waiting here (hard cap no longer bypassed: the turn used
+        // to stay 'running' past the cap and delegate.execute was still
+        // entered after release). A resolution failure still rejects through
+        // to the named BH-21 error path below, unchanged.
+        const abortFailure = new Promise<never>((_, reject) => {
+          const onAbort = (): void => {
+            // trip() aborts ac BEFORE rejecting guardFailure - when a guardrail
+            // is the aborter, let guardFailure carry its named rejection (the
+            // hard-cap error event), not this plain abort code.
+            if (guard) return;
+            reject(Object.assign(new Error('turn aborted during attachment resolution'), { code: 'aborted' }));
+          };
+          if (signal.aborted) onAbort();
+          else signal.addEventListener('abort', onAbort, { once: true });
         });
+        abortFailure.catch(() => {}); // a losing rejection would surface as unhandled
+        const thread = this.store.getThread(turn.thread_id);
+        attachments = await Promise.race([
+          this.attachments({
+            attachmentIds: effectiveAttachmentIds(this.store.listItemsOfThread(turn.thread_id), params.attachmentIds),
+            threadId: turn.thread_id,
+            workspace: thread?.workspace,
+            model: params.model ?? thread?.model,
+          }),
+          tripGuard.guardFailure,
+          abortFailure,
+        ]);
         if (attachments.ids.length === 0) attachments = undefined;
       }
       const run = this.delegate.execute({
