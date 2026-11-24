@@ -1,6 +1,10 @@
 /**
  * Shared types for user-created legal document templates
- * and AI-powered template learning & generation.
+ * and the inline template-generation request face.
+ *
+ * #116 D08 死按钮清退（2026-11-24）：TemplateLearningRequest/Result 与
+ * UserTemplate.learningStatus/learningError 随 templates:learn 死面退役——
+ * 模板学习能力由 docs 插件 learn_template 工具承接（确定性 OOXML 结构抽取）。
  */
 
 import { z } from 'zod'
@@ -18,7 +22,7 @@ export interface UserTemplateField {
   required?: boolean
 }
 
-/** A user-created / learned template stored on disk */
+/** A user-created template stored on disk */
 export interface UserTemplate {
   /** Unique id (uuid or timestamp-based) */
   id: string
@@ -41,24 +45,10 @@ export interface UserTemplate {
     storedFileName: string
     sha256: string
   }
-  /** AI learning status */
-  learningStatus?: 'idle' | 'analyzing' | 'done' | 'failed'
-  /** Last template-learning failure shown to the user and retained for retry diagnostics. */
-  learningError?: string
   /** ISO timestamp of creation */
   createdAt: string
   /** ISO timestamp of last modification */
   updatedAt: string
-}
-
-/** Request to AI-learn from an uploaded document */
-export interface TemplateLearningRequest {
-  /** Raw text content of the uploaded file */
-  fileContent: string
-  /** Original file name (for context) */
-  fileName: string
-  /** User-provided template name (optional, AI can suggest) */
-  suggestedName?: string
 }
 
 /** Request to retain the original DOCX package for format-preserving export. */
@@ -73,26 +63,6 @@ export type TemplateSourceSaveResult =
       ok: true
       storedFileName: string
       sha256: string
-    }
-  | {
-      ok: false
-      message: string
-    }
-
-/** Result of AI template learning */
-export type TemplateLearningResult =
-  | {
-      ok: true
-      /** Suggested template name */
-      name: string
-      /** Brief description */
-      description: string
-      /** Generated template content with {{field}} placeholders */
-      content: string
-      /** Extracted fields */
-      fields: UserTemplateField[]
-      /** Legal basis if detected */
-      legalBasis?: string[]
     }
   | {
       ok: false
@@ -159,16 +129,8 @@ export const userTemplateSchema = z.object({
     storedFileName: z.string().min(1).max(500),
     sha256: z.string().regex(/^[a-f0-9]{64}$/)
   }).strict().optional(),
-  learningStatus: z.enum(['idle', 'analyzing', 'done', 'failed']).optional(),
-  learningError: z.string().max(4000).optional(),
   createdAt: z.string(),
   updatedAt: z.string()
-})
-
-export const templateLearningRequestSchema = z.object({
-  fileContent: z.string().min(1).max(100_000),
-  fileName: z.string().min(1).max(500),
-  suggestedName: z.string().max(200).optional()
 })
 
 export const templateSourceSaveRequestSchema = z.object({

@@ -100,7 +100,6 @@ type DocumentWritingContextValue = {
   handleUpload: (file: File) => Promise<void>
   handleRestoreHistory: (record: DocumentHistoryRecord) => void
   handleDeleteUserTemplate: (templateId: string) => Promise<void>
-  handleRetryTemplateLearning: (templateId: string) => Promise<void>
   handleAddMaterial: (file: File) => Promise<void>
   handleRemoveMaterial: (index: number) => void
   handleCategoryChange: (category: TemplateCategory | 'all') => void
@@ -121,8 +120,6 @@ function userTemplateToLegalTemplate(ut: UserTemplate): LegalTemplate {
     })),
     legalBasis: ut.legalBasis,
     icon: '📄',
-    learningStatus: (ut.learningStatus || 'idle') as LegalTemplate['learningStatus'],
-    learningError: ut.learningError,
     hasSourceDocument: Boolean(ut.sourceDocument)
   })
 }
@@ -551,58 +548,11 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
     resetEditor()
   }, [resetEditor])
 
-  const runTemplateLearning = useCallback(
-    async (template: UserTemplate): Promise<void> => {
-      const analyzingTemplate: UserTemplate = {
-        ...template,
-        learningStatus: 'analyzing',
-        learningError: undefined,
-        updatedAt: new Date().toISOString()
-      }
-      await window.dsGui.saveUserTemplate(analyzingTemplate)
-      await loadUserTemplates()
-      try {
-        const result = await window.dsGui.learnTemplateFromFile({
-          fileContent: template.content,
-          fileName: template.sourceFile || `${template.name}.docx`,
-          suggestedName: template.name
-        })
-        if (!result.ok) {
-          await window.dsGui.saveUserTemplate({
-            ...analyzingTemplate,
-            learningStatus: 'failed',
-            learningError: result.message,
-            updatedAt: new Date().toISOString()
-          })
-          return
-        }
-        await window.dsGui.saveUserTemplate({
-          ...analyzingTemplate,
-          name: result.name || template.name,
-          description: result.description || template.description,
-          content: result.content || template.content,
-          fields: result.fields.map((field) => ({
-            ...field,
-            type: field.type as UserTemplate['fields'][number]['type']
-          })),
-          legalBasis: result.legalBasis,
-          learningStatus: 'done',
-          learningError: undefined,
-          updatedAt: new Date().toISOString()
-        })
-      } catch (error) {
-        await window.dsGui.saveUserTemplate({
-          ...analyzingTemplate,
-          learningStatus: 'failed',
-          learningError: error instanceof Error ? error.message : String(error),
-          updatedAt: new Date().toISOString()
-        })
-      } finally {
-        await loadUserTemplates()
-      }
-    },
-    [loadUserTemplates]
-  )
+  // #116 D08 死按钮清退（2026-11-24）：runTemplateLearning/handleRetryTemplateLearning
+  // 退役——templates:learn 壳通道从无 handler（not_implemented 桩），上传模板的
+  // 学习能力由 docs 插件 learn_template 工具承接（确定性 OOXML 结构抽取，
+  // 模型工具面调用）。上传面保留：保存正文进模板库（docs 唯一模板源）+ DOCX
+  // 原件侧车（templates:save-source 不动）。
 
   const handleUpload = useCallback(
     async (file: File) => {
@@ -640,7 +590,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
         ],
         sourceFile: file.name,
         sourceDocument,
-        learningStatus: 'analyzing',
         createdAt: now,
         updatedAt: now
       }
@@ -657,19 +606,8 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
         ...current.filter((template) => template.id !== templateId),
         userTemplateToLegalTemplate(savedRecord)
       ])
-      void runTemplateLearning(savedRecord)
     },
-    [runTemplateLearning]
-  )
-
-  const handleRetryTemplateLearning = useCallback(
-    async (templateId: string): Promise<void> => {
-      const templates = await window.dsGui.listUserTemplates()
-      const template = templates.find((item) => item.id === templateId)
-      if (!template) throw new Error('未找到需要重新分析的模板。')
-      await runTemplateLearning(template)
-    },
-    [runTemplateLearning]
+    []
   )
 
   const handleRestoreHistory = useCallback(
@@ -798,7 +736,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       handleUpload,
       handleRestoreHistory,
       handleDeleteUserTemplate,
-      handleRetryTemplateLearning,
       handleAddMaterial,
       handleRemoveMaterial,
       handleCategoryChange
@@ -816,7 +753,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       handleAddMaterial,
       handleCategoryChange,
       handleDeleteUserTemplate,
-      handleRetryTemplateLearning,
       handleFieldChange,
       handleGeneratedContentChange,
       handleGenerate,

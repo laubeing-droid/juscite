@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite docs Host half: document templates with {{placeholder}} extraction, render + missing-variable tracking, safe Markdown export, the template_* / doc_export model tools, and the same-origin HTTP API used by the Client docs panel.",
+  "description": "Juscite docs Host half: document templates with {{placeholder}} extraction, render + missing-variable tracking, safe Markdown export, the template_* / doc_export / learn_template / contract_review / evidence_list / document_* model tools, and the same-origin HTTP API used by the Client docs panel.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",

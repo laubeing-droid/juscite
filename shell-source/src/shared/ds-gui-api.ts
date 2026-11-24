@@ -51,18 +51,14 @@ import type {
   WriteInlineCompletionRequest,
   WriteInlineCompletionResult
 } from './write-inline-completion'
-import type {
-  DocumentGenerationRequest,
-  DocumentGenerationResult
-} from './document-generation'
+// #116 D08 死按钮清退（2026-11-24）：DocumentGenerationRequest/Result（./document-generation）
+// 与 TemplateLearningRequest/Result 随 generateDocument / learnTemplateFromFile /
+// generateDocumentFromTemplate 三死面退役；TemplateGenerateWithMaterials* 保留——
+// 文书写作 agent 内联管线（document-writing-agent）仍在消费。
 import type {
   UserTemplate,
-  TemplateLearningRequest,
-  TemplateLearningResult,
   TemplateSourceSaveRequest,
-  TemplateSourceSaveResult,
-  TemplateGenerateWithMaterialsRequest,
-  TemplateGenerateWithMaterialsResult
+  TemplateSourceSaveResult
 } from './user-templates'
 import type {
   DocumentHistoryRecord,
@@ -384,9 +380,9 @@ export type DsGuiApi = {
   requestWriteInlineCompletion: (
     payload: WriteInlineCompletionRequest
   ) => Promise<WriteInlineCompletionResult>
-  generateDocument: (
-    payload: DocumentGenerationRequest
-  ) => Promise<DocumentGenerationResult>
+  // #116 D08 死按钮清退：generateDocument / learnTemplateFromFile /
+  // generateDocumentFromTemplate 三面已退役（零 handler 桩面清退，
+  // 能力走 docs 插件 learn_template 等模型工具）。
   /** List all user-created templates */
   listUserTemplates: () => Promise<UserTemplate[]>
   /** Save a user template (create or update) */
@@ -397,14 +393,6 @@ export type DsGuiApi = {
   ) => Promise<TemplateSourceSaveResult>
   /** Delete a user template */
   deleteUserTemplate: (id: string) => Promise<{ ok: true } | { ok: false; message: string }>
-  /** AI-learn from an uploaded document to create a template */
-  learnTemplateFromFile: (
-    payload: TemplateLearningRequest
-  ) => Promise<TemplateLearningResult>
-  /** Generate document from a user template + materials */
-  generateDocumentFromTemplate: (
-    payload: TemplateGenerateWithMaterialsRequest
-  ) => Promise<TemplateGenerateWithMaterialsResult>
   /** Extract plain text from an uploaded case material */
   extractDocumentMaterial: (
     payload: DocumentMaterialExtractionPayload

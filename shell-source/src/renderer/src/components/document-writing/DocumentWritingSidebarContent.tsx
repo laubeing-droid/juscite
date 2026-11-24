@@ -51,7 +51,6 @@ export function DocumentWritingSidebarContent(): ReactElement {
               onSearchQueryChange={documentWriting.setSearchQuery}
               onUploadTemplate={() => documentWriting.setUploaderOpen(true)}
               onDeleteUserTemplate={(id) => void documentWriting.handleDeleteUserTemplate(id)}
-              onRetryUserTemplate={(id) => void documentWriting.handleRetryTemplateLearning(id)}
               deletingTemplateId={documentWriting.deletingTemplateId}
               loadingUserTemplates={documentWriting.loadingTemplates}
             />
