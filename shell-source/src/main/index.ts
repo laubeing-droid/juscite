@@ -312,8 +312,14 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
   // latch the composer and paint the "正在启动智能体" wait state. Deferring the
   // load keeps the wait state UNRENDERABLE (0.1s rule by construction) while
   // the user already sees the app shell.
-  if (options.deferLoad) return window;
-  void window.loadFile(resolveRendererIndex());
+  // PIT #53 (RV-06): deferLoad gates ONLY the loadFile call. The early return
+  // used to skip the maximize/close/closed installs below, so the deferred
+  // first window ran with NO lifecycle handlers: closing it destroyed the
+  // window while `mainWindow` kept the dead reference ('closed' never fired and
+  // window-all-closed returns early under the default runInBackground=true),
+  // and the second-instance/tray recovery paths then called isMinimized()/show()
+  // on a destroyed BrowserWindow.
+  if (!options.deferLoad) void window.loadFile(resolveRendererIndex());
 
   // Bridge self-check (defect CD-1 guard). Runs in the page's main world - the
   // exact context contextBridge exposes into - so this is direct evidence that
