@@ -676,6 +676,10 @@ export async function searchMirrorArticles(
   const collected: (MirrorArticleHit & { ord: number; hits: number })[] = [];
   let ord = 0;
   await scanCsvRows(root, CONTENTS_CSV, (header, cells) => {
+    // PIT #74（RV-27）：凑满 cap 即停止读取（visit 返回 false → scanCsvRows
+    // 早停+#64 流销毁）——镜像行序前 100 之后的行既不改变 items/collected，
+    // 也不改变 capped，继续解码/解析只是纯浪费；结果与全库扫描逐字相同。
+    if (collected.length >= ARTICLES_COLLECT_CAP) return false;
     const wjbsCol = header.indexOf('DE_01001');
     const codeCol = header.indexOf('DE_02001');
     const textCol = header.indexOf('DE_02002');
