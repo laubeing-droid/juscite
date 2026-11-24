@@ -11,6 +11,7 @@
     { "source": "data-provider" },
     { "source": "knowledge" },
     { "source": "calc" },
-    { "source": "butler" }
+    { "source": "butler" },
+    { "source": "viz" }
   ]
 }

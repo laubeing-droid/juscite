@@ -572,3 +572,44 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   probe-b7-01 M1 53→55×3、probe-b7-02 M4/M5/M8、probe-122-model-outlet
   A0/A2/A3+POOL_TOOLS、probe-122-data-provider M1/M4/E2；bundled-mount
   按 packaging 产物态不计本票）。
+
+## viz 包（#115 viz 渲染插件建包，2026-11-24；来源=本仓新写，非上游拷贝）
+
+- 来源：**本仓新写**（#115 插件整合矩阵 v3 viz 行建包票，#108 可视化面施工
+  落点；与 calc/butler 同一「本仓新写，SHA 随 git 提交自证」口径）。
+  四件套：`viz/index.js` + package.json + cordis.patch.yml + README.md。
+  模块 id `juscite.bridge.juscite-viz`（patch 行 id `juscite-viz`）。
+  inject=['tools']（零 HTTP 面，I-1 路由表零漂移）。
+- 定位（票面原文）：时间线/关系图/流程图导出（SVG/HTML/drawio/vsdx）功能点
+  一包。三工具 `render_timeline` / `render_relation_graph` / `render_flowchart`
+  （ctx.tools.register→EXACT-NAME→tool-allowlist→审批门既有链；缺省
+  policy=on-request 过 I-3）。
+- 渲染引擎对照结论（票面落点列 1「生态有现成件=装/用不自养」）：mermaid
+  **已在用**（壳内 MermaidDiagram.tsx 消息内嵌渲染面在役）但需浏览器 DOM，
+  Node 无头生态现成件只有 mermaid-cli（puppeteer+Chromium）不满足装机/离线/
+  ABI 约束 → 不引入；用其**语言面**（三图型出 `.mmd`，timeline/flowchart TD
+  两指令词均在壳指令词闭集内，probe-115 R 相回投静态核验）+ **包内确定性
+  封装**（SVG/HTML/drawio/vsdx 五格式写出核，票面对照列②「对照后定用/包内
+  封装」第二支）。drawio=公开 mxGraphModel XML 与 SVG 共用同一布局几何
+  （坐标 1:1）；vsdx=Visio OPC 最小件（stored ZIP 固定时间戳）。
+- 确定性纪律（calc 同款）：零时间戳/零随机数/同输入两次调用逐字节同产出；
+  工件文件名=内容寻址（`<type>-<sha256(canonical)8>.<ext>`，同图同路径幂等
+  覆盖）。
+- 工件落盘：`JUSCITE_VIZ_DIR` env > `$DSH_HOME/data/juscite-viz/artifacts`
+  （池内 workspace 既有 env>DSH_HOME 目录解析惯例）。票面「输出落工件目录
+  经 ctx hub」对账：工具面经 ctx.tools.register（hub 唯一入口）；落盘不走
+  G5（JSON KvTable 不承载二进制 vsdx）不走 G8（生产态=serve-entry 进程 cwd
+  非工件目录语义）——两者具名于 README。
+- 诚实边界：vsdx 真机打开验证（Visio/LibreOffice）=具名残项（探针只验 OPC
+  结构+part 清单+XML well-formed+形状计数）；任意 DAG 布局/圆环碰撞避让/
+  壳内预览面=残项（#108 渲染做法底稿未就绪，先行确定性首提）。
+- 探针：`probes/probe-115-viz-export.mjs`（M 挂载 12 包/3 工具 EXACT-NAME/
+  策略面/零 HTTP 面；T/G/F 三图型合成数据五格式结构+确定性 ×2；V vsdx OPC
+  结构；R mermaid 回投核验；X 负向 13 连；D2 退役——47 checks ×2 ALL PASS）。
+- 池态联动：plugins.json 11→12 行；池工具 55→58；池 G2 路由 60 不变（viz
+  零 HTTP）；池态探针联动重锚（probe-113 M1/M4/M6、probe-116 M1【既存漂移
+  归位：#114 池增后 10 未随批重锚，本批归位 10→12】、probe-b7-01
+  M1/M2/M5/M6/M7/M9、probe-b7-02 M1/M4/M5/M6/M8、probe-122-model-outlet
+  A0/E0/waitMount/A2/A3/B1/C1+POOL_TOOLS、probe-122-data-provider M1/M4；
+  probe-114 自持清单=探针自有 11 行 manifest，池增不波及，复跑 33/33 绿；
+  bundled-mount 按 packaging 产物态不计本票）。

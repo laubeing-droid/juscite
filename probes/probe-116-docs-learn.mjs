@@ -260,8 +260,8 @@ const toolRun = async (module, name, args) => {
 console.log('[p116] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → 10 包在树全 started / failed=0 / skipped=0（7=批7 终态 + data-provider #122 + knowledge #121 批2 + calc #113；失败具名不静默）',
-    report.started.length === 10 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 12 包在树全 started / failed=0 / skipped=0（7=批7 终态 + data-provider #122 + knowledge #121 批2 + calc #113 + butler #114【既存漂移归位：#114 池增后本探针 10 未随批重锚，本批归位】+ viz #115；失败具名不静默）',
+    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/docs模块名', 'docs 模块 = juscite.bridge.juscite-docs 在 started',
     report.started.some((r) => r.module === DOCS_MODULE),
