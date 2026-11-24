@@ -1,0 +1,36 @@
+﻿对象类型,来源载体,具名对象,票面口径,lccc定位(文件名级2026-11-25实测),lccc目录类别,判读,动作,lccc证据(具名文件摘录),条文级核验
+法源清单源,authority-sources.json(26副本同md5),yuandian-law,primary/configured,通道禁(reject-通道)；分层/标签/核验纪律=参照做法,-,🔴元典直连件：connector_id/密钥注入形态零进产品,仅记元数据+纪律参照,:26-38,PENDING
+法源清单源,authority-sources.json(26副本同md5),yuandian-case,primary/configured,通道禁(reject-通道),-,🔴元典直连件,仅记元数据,:39-50,PENDING
+法源清单源,authority-sources.json(26副本同md5),national-laws-regulations-database,primary/planned,lccc已承接,01-09分类树,lccc=国家法律法规库镜像形态，零新镜像,不立新源；经lccc公开入口消费,"镜像40,873文件实测",PENDING
+法源清单源,authority-sources.json(26副本同md5),npc,primary/planned,lccc覆盖面同源,01_宪法/02_法律,候选=官方源更新链(official-source-updater既有),登记为lccc更新链参照源,lccc 01/02目录,PENDING
+法源清单源,authority-sources.json(26副本同md5),spc,primary/planned,部分覆盖,07_司法解释/81_最高法案例,候选：司法解释全/案例增量,登记,07/81目录,PENDING
+法源清单源,authority-sources.json(26副本同md5),regulator-official-sites,primary/planned,部分覆盖,06_规章/08_其他规范性文件,候选：监管规章增量面,登记,06/08目录,PENDING
+法源清单源,authority-sources.json(26副本同md5),local-user-documents,user_provided/configured,runtime附件链A15既有,-,不新立；用户材料非权威来源标注纪律=参照,对照A15既有面,runtime附件链,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,民法典,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国民法典_2020-05-28_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,专利法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国专利法_2020-10-17_(多版本),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,商标法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国商标法_2019-04-23_有(效版本在列),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,著作权法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国著作权法_2020-11-11_(多版本),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,产品质量法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国产品质量法_2009-08-27_已修改,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,电子商务法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国电子商务法_2018-08-31_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,建筑法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国建筑法_2019-04-23_有(效版本在列),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,农村土地承包法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国农村土地承包法_2018(修订版在列),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,合伙企业法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国合伙企业法_2006-08-27_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,商业银行法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国商业银行法_2015-08-29_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,银行业监督管理法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国银行业监督管理法_2006-10-31_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,民用航空法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国民用航空法_2018-12-(多版本),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,铁路法,规则表legal_rules.json,HIT(文件名级),02_法律,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,中华人民共和国铁路法_2015-04-24_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,物业管理条例,规则表legal_rules.json,HIT(文件名级),03_行政法规,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,物业管理条例(国务院条例在列；地方件亦命中),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,建设工程质量管理条例,规则表legal_rules.json,HIT(文件名级),03_行政法规,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,建设工程质量管理条例_2019-04-23_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,动产和权利担保统一登记办法,规则表legal_rules.json,HIT(文件名级),06_规章,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,动产和权利担保统一登记办法_2021-12-28_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,房地产经纪管理办法,规则表legal_rules.json,HIT(文件名级),06_规章,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,房地产经纪管理办法_2016-03-01_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,商品房屋租赁管理办法,规则表legal_rules.json,HIT(文件名级),06_规章,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,商品房屋租赁管理办法_2010-12-01_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,买卖合同司法解释,规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,最高人民法院关于审理买卖合同纠纷案件适用法律问题的解释_2012-05-10_已修改,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,城镇房屋租赁司法解释,规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,最高人民法院关于审理城镇房屋租赁合同纠纷案件具体应用法律若干问题的解释(全名命中),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,技术合同司法解释,规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,最高人民法院关于审理技术合同纠纷案件适用法律若干问题的解释_2004-12-16_已修改,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,担保制度司法解释,规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,最高人民法院关于适用《民法典》有关担保制度的解释_2020-12-31_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,民间借贷司法解释(含规定),规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,民间借贷规定_2020-12-29_有效+新民间借贷司法解释适用范围批复_2020-12-29_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,网络消费纠纷司法解释,规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,最高人民法院关于审理网络消费纠纷案件适用法律若干问题的规定(一)_2022-03-01_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,建设工程司法解释(一),规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,…建设工程施工合同纠纷…解释(一)_2020-12-29_有效,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,建设工程司法解释(二),规则表legal_rules.json,HIT(文件名级),07_司法解释,lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,解释(二)_2018-12-30_已废止 + 解释(二)_2026-06-29_有效(⚠规则表引用须接效力核对),PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,全国法院民商事审判工作会议纪要,规则表legal_rules.json,HIT(文件名级),10_司法业务指导(非规范性法源),lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,全国法院民商事审判工作会议纪要(2019年)九民纪要_2019-11-08,PENDING
+规则表引文authority,contract-review-3 rule-packs 21套143条,联合国国际货物销售合同公约(CISG),规则表legal_rules.json,PARTIAL(文件名级),(国际条约，lccc无条约本体),lccc候选(HIT)/转引面(PARTIAL),经lccc公开入口逐件核验后进消费面；零直灌,最高法转发对外经贸部执行公约通知_1988(转引面，非条约文本),PENDING
