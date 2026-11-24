@@ -29,6 +29,12 @@ export async function filterThreadsForSidebar(
   threads: NormalizedThread[],
   reader: ThreadDetailReader
 ): Promise<NormalizedThread[]> {
+  // #98 侧边会话：relation='side' 的旁支会话永不进 A05 主列表（它们活在侧
+  // 边面板里）；转正（PATCH relation='primary'）后才升入本列表。与标题类
+  // 隐藏分开记账——旁支标记不参与 fallback 标题的 detail 探测回摆。
+  const sideIds = new Set(
+    threads.filter((thread) => thread.relation === 'side').map((thread) => thread.id)
+  )
   const hiddenIds = new Set(
     threads.filter((thread) => shouldHideThreadFromSidebarByTitle(thread)).map((thread) => thread.id)
   )
@@ -61,6 +67,6 @@ export async function filterThreadsForSidebar(
     }
   }
 
-  if (hiddenIds.size === 0) return threads
-  return threads.filter((thread) => !hiddenIds.has(thread.id))
+  if (hiddenIds.size === 0 && sideIds.size === 0) return threads
+  return threads.filter((thread) => !hiddenIds.has(thread.id) && !sideIds.has(thread.id))
 }

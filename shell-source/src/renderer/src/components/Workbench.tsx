@@ -1644,7 +1644,9 @@ export function Workbench(): ReactElement {
                 onReviewCommand={(target) => void reviewActiveThread(target)}
                 onBtwCommand={(seedText) => {
                   if (seedText?.trim()) {
-                    void spawnSideConversation(seedText)
+                    // /btw 既有语义=带上主会话上下文（fork）——显式传参不走面板开关，
+                    // #98 默认空白独立只作用于侧边面板的 spawn 路
+                    void spawnSideConversation(seedText, { carryContext: true })
                     return
                   }
                   openSideConversationDraft()

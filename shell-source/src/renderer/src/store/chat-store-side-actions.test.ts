@@ -19,6 +19,7 @@ class FakeProvider implements AgentProvider {
   readonly id = 'juscite' as const
   readonly displayName = 'Fake'
   forkMock = vi.fn()
+  createMock = vi.fn()
   sendMock = vi.fn()
   deleteMock = vi.fn()
   patchMock = vi.fn()
@@ -33,8 +34,17 @@ class FakeProvider implements AgentProvider {
   async listThreads(): Promise<NormalizedThread[]> {
     return []
   }
-  async createThread(): Promise<NormalizedThread> {
-    throw new Error('not used')
+  async createThread(input?: { workspace?: string; title?: string; mode?: string; model?: string }): Promise<NormalizedThread> {
+    this.createMock(input ?? {})
+    return {
+      id: 'thr_blank_side',
+      title: input?.title ?? 'Blank',
+      updatedAt: '2026-06-02T00:00:00.000Z',
+      model: 'deepseek-chat',
+      mode: 'agent',
+      workspace: '/tmp',
+      status: 'idle'
+    }
   }
   async getThreadDetail() {
     return { blocks: [], latestSeq: 0 }
@@ -145,7 +155,7 @@ function buildHarness(overrides: Partial<ChatState> = {}): Harness {
     watchTurnCompletion: {},
     unreadThreadIds: {},
     sideConversations: {},
-    sidePanel: { open: false, activeSideId: null },
+    sidePanel: { open: false, activeSideId: null, carryContext: false },
     clawChannels: [],
     activeClawChannelId: '',
     appendLocalClawTurn: () => undefined,
@@ -194,6 +204,7 @@ function buildHarness(overrides: Partial<ChatState> = {}): Harness {
     compactActiveThread: async () => undefined,
     forkActiveThread: async () => undefined,
     spawnSideConversation: async () => null,
+    setSideCarryContext: () => undefined,
     openSideConversationDraft: () => undefined,
     sendSideMessage: async () => false,
     interruptSide: async () => undefined,
@@ -249,18 +260,21 @@ describe('chat-store-side-actions', () => {
     expect(state.activeThreadId).toBe('thr_main')
     expect(state.busy).toBe(true)
 
+    // #98 默认=空白独立：新建 thread + PATCH relation='side'，不走 fork
     const id = await actions.spawnSideConversation()
 
-    expect(id).toBe('side_thr_main')
+    expect(id).toBe('thr_blank_side')
     expect(state.activeThreadId).toBe('thr_main')
     expect(state.busy).toBe(true)
     expect(state.sideConversations[id!]).toBeDefined()
     expect(state.sideConversations[id!].parentThreadId).toBe('thr_main')
+    expect(state.sideConversations[id!].inherited).toBe(false)
     expect(state.sidePanel.open).toBe(true)
     expect(state.sidePanel.activeSideId).toBe(id)
-    expect(provider.forkMock).toHaveBeenCalledWith('thr_main', { relation: 'side', title: 'Paren · side' })
+    expect(provider.forkMock).not.toHaveBeenCalled()
+    expect(provider.createMock).toHaveBeenCalledWith({ title: 'Paren · side' })
     // A dedicated subscription was started for the side thread.
-    expect(provider.subscribeMock).toHaveBeenCalledWith('side_thr_main', 0, expect.anything(), expect.anything())
+    expect(provider.subscribeMock).toHaveBeenCalledWith('thr_blank_side', 0, expect.anything(), expect.anything())
   })
 
   it('openSideConversationDraft opens the side surface without forking a thread', () => {
@@ -277,15 +291,15 @@ describe('chat-store-side-actions', () => {
   it('spawnSideConversation with seedText immediately sends the first turn', async () => {
     const { actions, state, provider } = buildHarness()
     const id = await actions.spawnSideConversation('what is the dependency tree?')
-    expect(id).toBe('side_thr_main')
+    expect(id).toBe('thr_blank_side')
     expect(provider.sendMock).toHaveBeenCalledWith(
-      'side_thr_main',
+      'thr_blank_side',
       'what is the dependency tree?',
       expect.objectContaining({ model: 'deepseek-chat', reasoningEffort: 'max' })
     )
     const side = state.sideConversations[id!]
     expect(side.busy).toBe(true)
-    expect(side.turnId).toMatch(/^turn_side_thr_main_/)
+    expect(side.turnId).toMatch(/^turn_thr_blank_side_/)
     expect(side.input).toBe('')
   })
 
@@ -318,7 +332,7 @@ describe('chat-store-side-actions', () => {
 
     const id = await actions.spawnSideConversation()
 
-    expect(id).toBe('side_thr_missing')
+    expect(id).toBe('thr_blank_side')
     expect(state.sideConversations[id!].model).toBe(DEFAULT_JUSCITE_MODEL)
   })
 
@@ -356,12 +370,72 @@ describe('chat-store-side-actions', () => {
 
     await actions.promoteSideConversation(id)
 
+    // #98 转正：relation='primary' + 同一次 PATCH 剥「· side」尾标（正式会话标题）
     expect(runtimeRequest).toHaveBeenCalledWith(
       `/v1/threads/${id}`,
       'PATCH',
-      JSON.stringify({ relation: 'primary' })
+      JSON.stringify({ relation: 'primary', title: 'Paren' })
     )
     expect(state.sideConversations[id]).toBeUndefined()
+  })
+
+  it('default spawn is blank-independent: fresh thread + relation=side PATCH, no fork', async () => {
+    const { actions, state, provider } = buildHarness()
+    const runtimeRequest = globalThis.window.dsGui.runtimeRequest as ReturnType<typeof vi.fn>
+
+    const id = await actions.spawnSideConversation()
+
+    expect(id).toBe('thr_blank_side')
+    expect(provider.forkMock).not.toHaveBeenCalled()
+    expect(provider.createMock).toHaveBeenCalledWith({ title: 'Paren · side' })
+    // 空白独立路：PATCH relation='side' 让新会话不进 A05 主列表（转正前）
+    expect(runtimeRequest).toHaveBeenCalledWith(
+      '/v1/threads/thr_blank_side',
+      'PATCH',
+      JSON.stringify({ relation: 'side' })
+    )
+    const side = state.sideConversations[id!]
+    expect(side.inherited).toBe(false)
+    expect(side.parentThreadId).toBe('thr_main')
+    // 面板开关归位默认空白（业主边界①「默认」语义）
+    expect(state.sidePanel.carryContext).toBe(false)
+    expect(state.sidePanel.activeSideId).toBe(id)
+    expect(provider.subscribeMock).toHaveBeenCalledWith('thr_blank_side', 0, expect.anything(), expect.anything())
+  })
+
+  it('carry-context spawn forks the parent and the panel toggle resets after spawn', async () => {
+    const { actions, state, provider } = buildHarness()
+    actions.setSideCarryContext(true)
+    expect(state.sidePanel.carryContext).toBe(true)
+
+    const id = await actions.spawnSideConversation()
+
+    expect(provider.forkMock).toHaveBeenCalledWith('thr_main', { relation: 'side', title: 'Paren · side' })
+    expect(provider.createMock).not.toHaveBeenCalled()
+    expect(state.sideConversations[id!].inherited).toBe(true)
+    // spawn 后开关归位：下一条侧会话仍是默认空白独立
+    expect(state.sidePanel.carryContext).toBe(false)
+  })
+
+  it('explicit carryContext option overrides the panel toggle without flipping it', async () => {
+    const { actions, state, provider } = buildHarness()
+    const id = await actions.spawnSideConversation('btw question', { carryContext: true })
+
+    expect(provider.forkMock).toHaveBeenCalledWith('thr_main', { relation: 'side', title: 'Paren · side' })
+    expect(state.sideConversations[id!].inherited).toBe(true)
+    // 面板开关没被动过：仍 false（/btw 显式携带不碰面板开关）
+    expect(state.sidePanel.carryContext).toBe(false)
+  })
+
+  it('openSideConversationDraft resets the carry-context toggle to the blank default', async () => {
+    const { actions, state } = buildHarness()
+    actions.setSideCarryContext(true)
+
+    actions.openSideConversationDraft()
+
+    expect(state.sidePanel.open).toBe(true)
+    expect(state.sidePanel.activeSideId).toBeNull()
+    expect(state.sidePanel.carryContext).toBe(false)
   })
 
   it('discardSideConversation deletes the underlying thread and tears down the subscription', async () => {

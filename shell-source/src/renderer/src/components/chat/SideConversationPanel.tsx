@@ -206,6 +206,7 @@ export function SideConversationPanel({
       setSideInput: s.setSideInput,
       selectSideConversation: s.selectSideConversation,
       setSidePanelOpen: s.setSidePanelOpen,
+      setSideCarryContext: s.setSideCarryContext,
       openSideConversationDraft: s.openSideConversationDraft,
       discardSideConversation: s.discardSideConversation,
       promoteSideConversation: s.promoteSideConversation
@@ -337,6 +338,7 @@ export function SideConversationPanel({
 
   return (
     <aside
+      data-98-side-panel="true"
       className={`ds-side-chat ds-no-drag fixed bottom-[112px] z-40 flex max-h-[min(520px,calc(100vh-180px))] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_96%,transparent)] text-ds-ink shadow-[0_22px_64px_rgba(15,23,42,0.2)] backdrop-blur-xl dark:bg-[color-mix(in_srgb,var(--ds-surface-card)_96%,transparent)] dark:shadow-[0_24px_72px_rgba(0,0,0,0.46)] ${className ?? ''}`}
       style={rightStyle}
       aria-label={t('sidePanelTitle')}
@@ -461,11 +463,15 @@ export function SideConversationPanel({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
           {activeSide ? (
             <>
-              <div className="text-[11.5px] leading-4 text-ds-faint">
-                {t('sidePanelInheritedAt', {
-                  time: formatInheritedTime(activeSide.inheritedAt, i18n.language)
-                })}
-              </div>
+              {activeSide.inherited ? (
+                <div className="text-[11.5px] leading-4 text-ds-faint">
+                  {t('sidePanelInheritedAt', {
+                    time: formatInheritedTime(activeSide.inheritedAt, i18n.language)
+                  })}
+                </div>
+              ) : (
+                <div className="text-[11.5px] leading-4 text-ds-faint">{t('sidePanelIndependent')}</div>
+              )}
               {activeSide.blocks.length === 0 && !activeSide.liveAssistant && !activeSide.liveReasoning ? (
                 <div className="flex min-h-[132px] flex-col items-center justify-center gap-2 text-center text-[12.5px] text-ds-faint">
                   <MessageCircleMore className="h-5 w-5 opacity-60" strokeWidth={1.7} />
@@ -524,13 +530,42 @@ export function SideConversationPanel({
               placeholder={t('sidePanelComposerPlaceholder')}
             />
           ) : (
-            <SideChatComposer
-              value={draftInput}
-              onChange={setDraftInput}
-              onSend={sendDraft}
-              disabled={sideData.runtimeConnection !== 'ready'}
-              placeholder={t('sidePanelComposerPlaceholder')}
-            />
+            <>
+              {/* #98 业主边界①：默认空白独立；开关只作用于下一条侧会话的 spawn 路 */}
+              <button
+                type="button"
+                data-98-carry-context-toggle="true"
+                onClick={() => sideData.setSideCarryContext(!sideData.panel.carryContext)}
+                aria-pressed={sideData.panel.carryContext}
+                title={t('sidePanelCarryContext')}
+                className={`mb-1.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition ${
+                  sideData.panel.carryContext
+                    ? 'bg-[color-mix(in_srgb,var(--ds-accent)_12%,transparent)] text-accent'
+                    : 'text-ds-faint hover:bg-ds-hover hover:text-ds-muted'
+                }`}
+              >
+                <span
+                  className={`relative h-3.5 w-6 shrink-0 rounded-full transition ${
+                    sideData.panel.carryContext ? 'bg-accent' : 'bg-[color-mix(in_srgb,var(--ds-border-strong)_55%,transparent)]'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <span
+                    className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white shadow transition-all ${
+                      sideData.panel.carryContext ? 'left-3' : 'left-0.5'
+                    }`}
+                  />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{t('sidePanelCarryContext')}</span>
+              </button>
+              <SideChatComposer
+                value={draftInput}
+                onChange={setDraftInput}
+                onSend={sendDraft}
+                disabled={sideData.runtimeConnection !== 'ready'}
+                placeholder={t('sidePanelComposerPlaceholder')}
+              />
+            </>
           )}
         </footer>
       </div>
