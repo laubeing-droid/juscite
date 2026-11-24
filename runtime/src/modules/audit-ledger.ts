@@ -30,6 +30,16 @@
  *   篡改发现时保留现场具名到行（verify brokenAt / export 拒导出），绝不
  *   静默覆盖成「已修复」。
  *
+ * PIT #50（RV-03，2026-11-25）：v1 链编码（管道拼接 prev|kind|subject|ts|payload）
+ * 非单射——kind="task|created"/subject="case-1" 与 kind="task"/subject=
+ * "created|case-1" 哈希输入逐字节相同，改字段不改 hash 仍 verify ok。v2 起
+ * 改用 JSON 数组封装再哈希（JSON.stringify 天然单射，含 subject null/'' 之分），
+ * 版本随行存 audit_events.hash_version（旧行 NULL=v1 原编码，**永不重写**；
+ * verify/exportMirror 逐行按版本复算——旧链保持可核验，新格式迁移起点=第一条
+ * v2 行，其 prev_hash 锚在末条 v1 行上=链无缝续写）。链覆盖字段（v1/v2 一致）：
+ * prev_hash + kind + subject + created_at + payload_json；thread_id 不入链
+ * （原口径不变，非本票范围）。
+ *
  * 契约四件套（docs/module-contract-20261117.md §1）：name / Config / inject /
  * apply。无行为变体 → 无 Config（§1.3 缺省 = 无配置）。模块路由 I-1 前缀
  * /v1/juscite.audit.ledger/，追加在 core（99）+ C2（2）之后。
@@ -46,6 +56,12 @@ import type { ModuleContext, RuntimeModule } from '../host/module.js';
 export const AUDIT_MODULE_NAME = 'juscite.audit.ledger';
 
 const GENESIS = '0'.repeat(64);
+
+/** PIT #50：链哈希编码版本。NULL/0 = v1 管道拼接（旧行，只读不复写）；
+ * 2 = v2 JSON 数组单射编码（本票起新增行的唯一形态）。 */
+const AUDIT_HASH_VERSION_V2 = 2;
+/** v2 前像域标签：防不同链/不同版本的 JSON 数组前像跨域同串。 */
+const V2_PREIMAGE_TAG = 'juscite.audit-ledger.v2';
 
 /** 链断裂（export 前置 verify 命中）：具名到行，路由层 503 fail-closed。 */
 export class AuditChainBrokenError extends Error {
@@ -82,6 +98,7 @@ interface AuditDbRow {
   prev_hash: string;
   hash: string;
   created_at: number;
+  hash_version: number | null;
 }
 
 /** 审计链账本（模块自有 DB 的唯一写者；I-3/I-4 不涉——本模块无审批、无壳能力）。 */
@@ -101,9 +118,16 @@ export class AuditLedgerStore {
         payload TEXT NOT NULL DEFAULT '{}',
         prev_hash TEXT NOT NULL,
         hash TEXT NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        hash_version INTEGER
       );
     `);
+    // PIT #50 迁移：既有库无 hash_version 列 → ALTER 补列（旧行保持 NULL=v1
+    // 编码语义，绝不重写旧行；新列只对新行生效）。
+    const cols = this.db.pragma('table_info(audit_events)') as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'hash_version')) {
+      this.db.exec('ALTER TABLE audit_events ADD COLUMN hash_version INTEGER');
+    }
   }
 
   /** 追加一条审计事件并落在链上（显式单事务：取尾哈希 + INSERT——批5-02 W1
@@ -119,13 +143,15 @@ export class AuditLedgerStore {
         | { hash: string }
         | undefined;
       const prevHash = tail?.hash ?? GENESIS;
-      const hash = chainHash(prevHash, kind, subject, createdAt, payloadJson);
+      // PIT #50：新增行一律 v2 单射编码（迁移起点=第一条 v2 行，prev_hash 锚
+      // 在末条既有行上=链无缝续写；旧行永不重写）。
+      const hash = chainHashV2(prevHash, kind, subject, createdAt, payloadJson);
       const info = this.db
         .prepare(
-          `INSERT INTO audit_events (thread_id, kind, subject, payload, prev_hash, hash, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO audit_events (thread_id, kind, subject, payload, prev_hash, hash, created_at, hash_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(threadId, kind, subject, payloadJson, prevHash, hash, createdAt);
+        .run(threadId, kind, subject, payloadJson, prevHash, hash, createdAt, AUDIT_HASH_VERSION_V2);
       return {
         id: Number(info.lastInsertRowid),
         kind,
@@ -152,12 +178,14 @@ export class AuditLedgerStore {
   }
 
   /** 全链重算（B3 放行门：审计链篡改检测）。链完好 → {ok:true,count}；
-   * 第 n 条 hash 或 prev_hash 断裂 → {ok:false,count,brokenAt:n}（具名到行）。 */
+   * 第 n 条 hash 或 prev_hash 断裂 → {ok:false,count,brokenAt:n}（具名到行）。
+   * PIT #50：逐行按 hash_version 复算（NULL=v1 管道拼接、2=v2 JSON 数组）——
+   * 旧链保持可核验，新旧编码混存一条链（v2 行 prev_hash 锚 v1 行尾）。 */
   verify(): { ok: boolean; count: number; brokenAt?: number } {
     const rows = this.db.prepare('SELECT * FROM audit_events ORDER BY id').all() as AuditDbRow[];
     let prev = GENESIS;
     for (const r of rows) {
-      const expect = chainHash(prev, r.kind, r.subject, r.created_at, r.payload);
+      const expect = chainHashFor(r, prev);
       if (r.prev_hash !== prev || r.hash !== expect) {
         return { ok: false, count: rows.length, brokenAt: r.id };
       }
@@ -169,7 +197,8 @@ export class AuditLedgerStore {
   /** 批5-02 W1：markdown 可验证镜像导出（harness export_mirror/verify_rows
    * 口径映射）。verify 先行，断裂 → 抛 AuditChainBrokenError（路由层 503
    * fail-closed 拒导出）；完好 → 逐环渲染 hash 全部输入成分（id/kind/subject/
-   * createdAt/payload/prevHash/hash——镜像必须可独立复算链），返回
+   * createdAt/payload/prevHash/hash/hashEncoding——镜像必须可独立复算链，
+   * PIT #50 起新旧编码混存，逐环标注编码版本）；返回
    * {count, head, markdown}——head 即末环 hash，供调用方外部锚定。镜像只是
    * 可验证副本，永不成为第二真源（harness W25 头注同款）。 */
   exportMirror(): { count: number; head: string; markdown: string } {
@@ -177,14 +206,14 @@ export class AuditLedgerStore {
     let prev = GENESIS;
     const lines: string[] = ['# Juscite 审计镜像\n'];
     for (const r of rows) {
-      const expect = chainHash(prev, r.kind, r.subject, r.created_at, r.payload);
+      const expect = chainHashFor(r, prev);
       if (r.prev_hash !== prev || r.hash !== expect) {
         throw new AuditChainBrokenError(r.id, rows.length);
       }
       prev = r.hash;
       lines.push(
         `\n## ${r.id}\n`,
-        `\nkind: \`${r.kind}\` · subject: \`${r.subject ?? ''}\` · createdAt: \`${r.created_at}\`\n`,
+        `\nkind: \`${r.kind}\` · subject: \`${r.subject ?? ''}\` · createdAt: \`${r.created_at}\` · hashEncoding: ${r.hash_version === AUDIT_HASH_VERSION_V2 ? 'v2(json-array)' : 'v1(pipe-join)'}\n`,
         `\nprevious: \`${r.prev_hash}\`\n`,
         `\nsha256: \`${r.hash}\`\n`,
         `\n\`\`\`json\n${r.payload}\n\`\`\`\n`,
@@ -198,8 +227,27 @@ export class AuditLedgerStore {
   }
 }
 
+/** v1 链哈希（旧行专用，只读复算；管道拼接对含 `|` 的 kind/subject 非单射
+ * =PIT #50 缺陷本体，新写入已停用，编码保留仅为旧链可核验）。 */
 function chainHash(prevHash: string, kind: string, subject: string | null, createdAt: number, payloadJson: string): string {
   return createHash('sha256').update(`${prevHash}|${kind}|${subject ?? ''}|${createdAt}|${payloadJson}`, 'utf8').digest('hex');
+}
+
+/** v2 链哈希（PIT #50）：JSON 数组封装前像——JSON.stringify 对任意字符串
+ * 内容单射（分隔符歧义消失，subject null 与 '' 亦可分），域标签防跨链/跨版
+ * 本前像同串。 */
+function chainHashV2(prevHash: string, kind: string, subject: string | null, createdAt: number, payloadJson: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([V2_PREIMAGE_TAG, prevHash, kind, subject, createdAt, payloadJson]), 'utf8')
+    .digest('hex');
+}
+
+/** 逐行版本分派（verify/exportMirror 专用）：NULL/非 2 = v1（旧行只读复算），
+ * 2 = v2。 */
+function chainHashFor(row: AuditDbRow, prevHash: string): string {
+  return row.hash_version === AUDIT_HASH_VERSION_V2
+    ? chainHashV2(prevHash, row.kind, row.subject, row.created_at, row.payload)
+    : chainHash(prevHash, row.kind, row.subject, row.created_at, row.payload);
 }
 
 function clampLimit(raw: unknown): number {
