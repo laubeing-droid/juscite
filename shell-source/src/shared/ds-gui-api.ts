@@ -77,6 +77,11 @@ import type {
 } from './write-export'
 
 export type RuntimeRequestResult = { ok: boolean; status: number; body: string }
+// #97 全局离线开关（2026-11-24）：M21 出站闸 state 路由回执（body 原文由调用方
+// JSON.parse——runtime:request 同一纪律）。闸 on = 运行时全出站具名拒绝
+// （policy_blocked）；off = 恢复放行。持久真源在 runtime 模块库，壳零第二份。
+export type AirplaneState = { enabled: boolean; reason: string | null; updatedAt: number }
+export type AirplaneStateResult = RuntimeRequestResult
 // A04 ChatGPT/Codex 登录面砍除（2026-11-24 #100）：CodexAuthStatus/CodexAuth
 // ActionResult 类型与 window.dsGui 三个 codex 账户方法随 codex:auth-* 三通道
 // 整体退役。
@@ -303,6 +308,10 @@ export type DsGuiApi = {
   getLocalFilePath: (file: File) => string
   runtimeRequest: (path: string, method?: string, body?: string) => Promise<RuntimeRequestResult>
   reconnectRuntime: () => Promise<AppSettingsV1>
+  // #97 全局离线开关（跑路版 A26 交互正本）：get=读 M21 闸状态；set=切闸
+  // （on→运行时全出站具名拒绝，off→恢复；持久在 runtime 模块库，重启保持）。
+  getAirplaneState: () => Promise<AirplaneStateResult>
+  setAirplaneState: (payload: { enabled: boolean; reason?: string }) => Promise<AirplaneStateResult>
   getDataComplianceStatus: () => Promise<DataComplianceStatus>
   installDataCompliance: () => Promise<boolean>
   dataComplianceRequest: (

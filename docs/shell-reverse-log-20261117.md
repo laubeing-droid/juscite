@@ -79,9 +79,11 @@ shell-source/                         # 新建，未另开仓
 
 > 退役补记（2026-11-24，#100 A04 登录面砍除）：codex:auth-status/-login/-logout 三通道随 runtime /v1/runtime/auth/* 面整体退役（业主终裁「ChatGPT/Codex 登录、刷新与退出——不要」）。本次 LEDGER 重出后总计 96=R 59/S 23/D 14——较上一快照 107 的 −11 = 学习迭代清退 −6（#119，当时未随批重出）＋知识库清退 −2（#120，同）＋本票 −3；§3.1 历史映射表 codex 三行注记退役。
 
+> 增补重出（2026-11-24，#97 全局离线开关）：airplane:get/set 两通道新增（跑路版 A26 交互正本同名校，经壳 main 薄代理接 runtime M21 出站闸既有 state 路由 /v1/juscite.airplane.gate/state——零新路由，I-1 不动；持久真源=模块库，壳零第二份持久化）。本次 LEDGER 重出后总计 98=R 61/S 23/D 14，较上一快照 96 的 +2 全为 R（族 airplane 新立 2/2）。
+
 <!-- LEDGER:START -->
 
-总计 **96** 个 invoke 通道：**R 59** / **S 23** / **D 14**；事件通道 **7** 个。
+总计 **98** 个 invoke 通道：**R 61** / **S 23** / **D 14**；事件通道 **7** 个。
 
 R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧禁直连，总纲 1 无例外）；D = 响亮桩，按 2026-11-17 裁定顺延到指定批次（不计入 R1a 收口）。
 
@@ -100,6 +102,13 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `runtime:reconnect` | R | main/ipc.ts |
 | `runtime:sse:start` | R | main/ipc.ts |
 | `runtime:sse:stop` | R | main/ipc.ts |
+
+#### 族 airplane（2/2 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `airplane:get` | R | main/ipc.ts |
+| `airplane:set` | R | main/ipc.ts |
 
 #### 族 data-compliance（4/5 已恢复）
 
