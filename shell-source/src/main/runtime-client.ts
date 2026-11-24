@@ -90,19 +90,12 @@ interface SupervisorOptions {
    */
   approvalPolicy: string;
   /**
-   * ISSUES-05 接线批 (2026-11-19): codex account-mode passthrough
-   * (`settings.agents.juscite.authMode`, default 'api_key' — the runtime
-   * serve-entry default applies when the flag is absent, so existing installs
-   * keep byte-identical spawns). Snapshot at construction, same lifecycle as
-   * `approvalPolicy`. 'chatgpt' forwards `--auth-mode chatgpt` so turns
-   * route over the codex app-server executor (the runtime owns that channel;
-   * this file only moves the bytes).
-   */
-  authMode: string;
-  /**
    * ISSUES-05: the configured codex binary path (`settings.agents.juscite
    * .codexBinaryPath`, may be empty — the runtime falls back to bare
    * `codex` on PATH). Forwarded as `--codex-binary` only when non-empty.
+   * (The `--auth-mode` passthrough retired 2026-11-24 with the A04 login
+   * face, #100: the shell no longer carries an authMode setting; the runtime
+   * flag itself stays runtime-owned, settable via env/CLI only.)
    */
   codexBinaryPath: string;
   /**
@@ -262,11 +255,8 @@ export class RuntimeSupervisor {
       // A6: the runtime's own default ('auto') applies when the flag is absent;
       // pass the settings value through so the asking-policy gate honors it.
       ...(this.options.approvalPolicy ? ['--approval-policy', this.options.approvalPolicy] : []),
-      // ISSUES-05: codex account-mode passthrough ('api_key' stays implicit —
-      // the runtime default — so non-chatgpt spawns keep their exact argv).
-      ...(this.options.authMode && this.options.authMode !== 'api_key'
-        ? ['--auth-mode', this.options.authMode]
-        : []),
+      // A04 登录面砍除（2026-11-24 #100）：--auth-mode 透传随 authMode 设置项
+      // 退役（--codex-binary 属 ISSUES-05 codex 执行器通道，保留）。
       ...(this.options.codexBinaryPath ? ['--codex-binary', this.options.codexBinaryPath] : []),
       '--insecure'
     ];

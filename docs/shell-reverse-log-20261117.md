@@ -77,9 +77,11 @@ shell-source/                         # 新建，未另开仓
 
 ## 3. 逐通道恢复台账
 
+> 退役补记（2026-11-24，#100 A04 登录面砍除）：codex:auth-status/-login/-logout 三通道随 runtime /v1/runtime/auth/* 面整体退役（业主终裁「ChatGPT/Codex 登录、刷新与退出——不要」）。本次 LEDGER 重出后总计 96=R 59/S 23/D 14——较上一快照 107 的 −11 = 学习迭代清退 −6（#119，当时未随批重出）＋知识库清退 −2（#120，同）＋本票 −3；§3.1 历史映射表 codex 三行注记退役。
+
 <!-- LEDGER:START -->
 
-总计 **107** 个 invoke 通道：**R 70** / **S 23** / **D 14**；事件通道 **7** 个。
+总计 **96** 个 invoke 通道：**R 59** / **S 23** / **D 14**；事件通道 **7** 个。
 
 R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧禁直连，总纲 1 无例外）；D = 响亮桩，按 2026-11-17 裁定顺延到指定批次（不计入 R1a 收口）。
 
@@ -98,14 +100,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `runtime:reconnect` | R | main/ipc.ts |
 | `runtime:sse:start` | R | main/ipc.ts |
 | `runtime:sse:stop` | R | main/ipc.ts |
-
-#### 族 codex（3/3 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `codex:auth-status` | R | main/ipc.ts |
-| `codex:auth-login` | R | main/ipc.ts |
-| `codex:auth-logout` | R | main/ipc.ts |
 
 #### 族 data-compliance（4/5 已恢复）
 
@@ -143,17 +137,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `schedule:status` | S | 等 C3 建 runtime 路由 |
 | `schedule:task:run` | S | 等 C3 建 runtime 路由 |
 | `schedule:task:create-from-text` | S | 等 C3 建 runtime 路由 |
-
-#### 族 learning-iteration（6/6 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `learning-iteration:status` | R | main/ipc.ts |
-| `learning-iteration:list` | R | main/ipc.ts |
-| `learning-iteration:get` | R | main/ipc.ts |
-| `learning-iteration:queue` | R | main/ipc.ts |
-| `learning-iteration:cancel` | R | main/ipc.ts |
-| `learning-iteration:rollback` | R | main/ipc.ts |
 
 #### 族 workspace（1/1 已恢复）
 
@@ -228,7 +211,7 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | 通道 | 态 | 落点 |
 |---|---|---|
 | `write:export` | D | 顺延：C3 文档族 |
-| `write:copy-rich-text` | R | main/ipc.ts（批6-01 #15 复活：clipboard.write text/html+text/plain 双写；renderer renderWriteRichText 语义 HTML，粘贴服从目标 Word 模板） |
+| `write:copy-rich-text` | R | main/ipc.ts |
 | `write:inline-completion` | D | 顺延：C3 文档族 |
 | `write:inline-completion-debug:list` | R | main/ipc.ts |
 | `write:inline-completion-debug:clear` | R | main/ipc.ts |
@@ -280,13 +263,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 |---|---|---|
 | `shell:open-external` | R | main/ipc.ts |
 | `shell:open-path` | R | main/ipc.ts |
-
-#### 族 knowledge（2/2 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `knowledge:open-file` | R | main/ipc.ts |
-| `knowledge:upload-file` | R | main/ipc.ts |
 
 #### 族 notification（1/1 已恢复）
 
@@ -342,8 +318,8 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 
 | 通道 | 态 | 落点 |
 |---|---|---|
-| `diagnostics:collect` | R | main/ipc.ts（批6-02 #16 新增：白名单闭集文档=应用版本/系统类型/最近经清理错误摘要，清单页预览） |
-| `diagnostics:export` | R | main/ipc.ts（批6-02 #16 新增：主进程现场采集→STORE ZIP 写用户所选位置，断网可用零上报；替代 opencode 时代 error-report.config.json GitHub 自动上报（同票作废移除）；具名探针缝 JUSCITE_DIAGNOSTICS_EXPORT_DIR 跳对话框，字节同款） |
+| `diagnostics:collect` | R | main/ipc.ts |
+| `diagnostics:export` | R | main/ipc.ts |
 
 #### 事件通道（7，全部在 B0-R1a 恢复）
 
@@ -365,9 +341,9 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 
 | 通道族 | 通道 | runtime 路由 | 证据 | 性质 |
 |---|---|---|---|---|
-| codex | `codex:auth-status` | `GET /v1/runtime/auth/status` | http-server.ts:1367 | R-proxy |
-| codex | `codex:auth-login` | `POST /v1/runtime/auth/login` | :1385 | R-proxy |
-| codex | `codex:auth-logout` | `POST /v1/runtime/auth/logout` | :1398 | R-proxy |
+| ~~codex~~ | ~~`codex:auth-status`~~ | ~~`GET /v1/runtime/auth/status`~~ | ~~http-server.ts:1367~~ | 退役（2026-11-24 #100 A04 登录面砍除，runtime 路由同日退役） |
+| ~~codex~~ | ~~`codex:auth-login`~~ | ~~`POST /v1/runtime/auth/login`~~ | ~~:1385~~ | 退役（同上） |
+| ~~codex~~ | ~~`codex:auth-logout`~~ | ~~`POST /v1/runtime/auth/logout`~~ | ~~:1398~~ | 退役（同上） |
 | upstream | `upstream:models` | `GET /v1/runtime/models` | :1147 | R-proxy |
 | learning-iteration | `*:status/list/queue/cancel` | `GET|POST /v1/learning-iteration/*` | :1079-1094 | R-proxy |
 | learning-iteration | `*:get` / `*:rollback` | `/v1/learning-iteration/:id` · `/:id/rollback` | :1095 · :1099 | R-proxy |

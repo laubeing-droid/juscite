@@ -11,11 +11,10 @@ import {
   type AppSettingsPatch,
   type AppSettingsV1
 } from '@shared/app-settings'
-import type { CodexAuthStatus } from '@shared/ds-gui-api'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { applyTheme } from '../lib/apply-theme'
 import { useChatStore } from '../store/chat-store'
-import { CheckCircle2, Eye, EyeOff, ExternalLink, Loader2, LogIn, Sparkles, Sun, Moon, Monitor, X } from 'lucide-react'
+import { Eye, EyeOff, ExternalLink, Sparkles, Sun, Moon, Monitor, X } from 'lucide-react'
 import { ModelListPicker } from './settings-model-list-picker'
 import {
   mergeSettings,
@@ -47,13 +46,11 @@ export function InitialSetupDialog(): ReactElement {
   const [showApiKey, setShowApiKey] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [codexAuthStatus, setCodexAuthStatus] = useState<CodexAuthStatus | null>(null)
   const isPreview = initialSetupMode === 'preview'
   const runtime = form ? getJusciteRuntimeSettings(form) : null
   const activeProviderId = runtime?.providerId || DEFAULT_MODEL_PROVIDER_ID
   const activeProvider = form ? getModelProviderProfile(form, activeProviderId) : null
   const activeProviderPreset = activeProvider ? getBuiltinModelProviderPreset(activeProvider.id) : null
-  const codexLoggedIn = codexAuthStatus?.loggedIn === true
 
   useEffect(() => {
     let cancelled = false
@@ -67,17 +64,6 @@ export function InitialSetupDialog(): ReactElement {
       })
     return () => { cancelled = true }
   }, [])
-
-  useEffect(() => {
-    if (runtime?.authMode !== 'chatgpt') return
-    let cancelled = false
-    void window.dsGui.getCodexAuthStatus(false)
-      .then((status) => {
-        if (!cancelled) setCodexAuthStatus(status)
-      })
-      .catch(() => undefined)
-    return () => { cancelled = true }
-  }, [runtime?.authMode])
 
   const updateForm = (patch: SetupFormPatch) => {
     if (!form) return
@@ -104,42 +90,6 @@ export function InitialSetupDialog(): ReactElement {
     })
   }
 
-  const selectAuthMode = (authMode: 'api_key' | 'chatgpt'): void => {
-    if (!form) return
-    updateForm({ agents: jusciteSettingsPatch({ authMode }) })
-    setError(null)
-    if (authMode === 'chatgpt') {
-      void window.dsGui.getCodexAuthStatus(false).then((status) => {
-        setCodexAuthStatus(status)
-      }).catch(() => undefined)
-    }
-  }
-
-  const handleCodexLogin = async (): Promise<void> => {
-    if (!form) return
-    setSaving(true)
-    setError(null)
-    try {
-      const result = await window.dsGui.loginCodexWithChatGpt()
-      if (!result.ok) {
-        setError(result.message)
-        return
-      }
-      setCodexAuthStatus(result.status)
-      const model = result.status.models.find((item) => item.isDefault)?.id ?? result.status.models[0]?.id
-      updateForm({
-        agents: jusciteSettingsPatch({
-          authMode: 'chatgpt',
-          ...(model ? { model } : {})
-        })
-      })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const handleThemeChange = (theme: ThemePref) => {
     if (!form) return
     updateForm({ theme })
@@ -163,32 +113,22 @@ export function InitialSetupDialog(): ReactElement {
       setError(t('firstRunApiKeyValidation'))
       return
     }
-    if (getJusciteRuntimeSettings(form).authMode === 'chatgpt' && !codexLoggedIn) {
-      const status = await window.dsGui.getCodexAuthStatus(true)
-      setCodexAuthStatus(status)
-      if (!status.loggedIn) {
-        setError(t('codexAuthNotConnected'))
-        return
-      }
-    }
     setSaving(true)
     setError(null)
     try {
       const runtime = getJusciteRuntimeSettings(form)
       const activeProvider = getModelProviderProfile(form, runtime.providerId)
-      const formWithRuntimeModel = runtime.authMode === 'api_key'
-        ? mergeSettings(form, {
-            agents: jusciteSettingsPatch({
-              providerId: activeProvider.id,
-              apiKey: activeProvider.apiKey.trim(),
-              baseUrl: activeProvider.baseUrl.trim(),
-              endpointFormat: activeProvider.endpointFormat ?? '',
-              model: activeProvider.models.includes(runtime.model)
-                ? runtime.model
-                : activeProvider.models[0] || runtime.model
-            })
-          })
-        : form
+      const formWithRuntimeModel = mergeSettings(form, {
+        agents: jusciteSettingsPatch({
+          providerId: activeProvider.id,
+          apiKey: activeProvider.apiKey.trim(),
+          baseUrl: activeProvider.baseUrl.trim(),
+          endpointFormat: activeProvider.endpointFormat ?? '',
+          model: activeProvider.models.includes(runtime.model)
+            ? runtime.model
+            : activeProvider.models[0] || runtime.model
+        })
+      })
       const next = await rendererRuntimeClient.setSettings(formWithRuntimeModel)
       setForm(next)
       await applyI18n(next.locale)
@@ -306,75 +246,10 @@ export function InitialSetupDialog(): ReactElement {
             </div>
           </div>
 
-          <div className="space-y-2.5 sm:space-y-3.5">
-            <label className={labelClass}>{t('jusciteAuthMode')}</label>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => selectAuthMode('api_key')}
-                className={choiceButtonClass(runtime?.authMode !== 'chatgpt')}
-              >
-                {t('jusciteAuthApiKey')}
-              </button>
-              <button
-                type="button"
-                onClick={() => selectAuthMode('chatgpt')}
-                className={choiceButtonClass(runtime?.authMode === 'chatgpt')}
-              >
-                {t('jusciteAuthChatGpt')}
-              </button>
-            </div>
-          </div>
-
-          {runtime?.authMode === 'chatgpt' ? (
-            <div className="space-y-4 rounded-xl border border-slate-200/80 bg-slate-50/75 px-4 py-4 dark:border-white/10 dark:bg-white/[0.035]">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-                    {codexLoggedIn ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" /> : null}
-                    <span>{t(codexLoggedIn ? 'codexAuthConnected' : 'codexAuthNotConnected')}</span>
-                  </div>
-                  {codexLoggedIn ? (
-                    <p className="mt-1 truncate text-[12.5px] leading-5 text-slate-500 dark:text-slate-400">
-                      {[codexAuthStatus?.email, codexAuthStatus?.planType].filter(Boolean).join(' · ')}
-                    </p>
-                  ) : (
-                    <p className="mt-1 text-[12.5px] leading-5 text-slate-500 dark:text-slate-400">{t('codexAuthHint')}</p>
-                  )}
-                </div>
-                {!codexLoggedIn ? (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleCodexLogin()}
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[#1388ff]/24 bg-[#1388ff]/[0.08] px-4 text-[13px] font-semibold text-[#1377df] transition hover:bg-[#1388ff]/[0.12] disabled:opacity-50 dark:border-[#3aa0ff]/22 dark:bg-[#3aa0ff]/[0.12] dark:text-[#88c8ff]"
-                  >
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-                    {t('codexAuthLogin')}
-                  </button>
-                ) : null}
-              </div>
-              {codexLoggedIn && codexAuthStatus?.models.length ? (
-                <div className="space-y-2.5 border-t border-slate-200/75 pt-4 dark:border-white/10">
-                  <label className={labelClass}>{t('jusciteModel')}</label>
-                  <select
-                    value={runtime.model}
-                    onChange={(e) => updateForm({ agents: jusciteSettingsPatch({ model: e.target.value }) })}
-                    className={fieldClass}
-                  >
-                    {!codexAuthStatus.models.some((model) => model.id === runtime.model) && runtime.model ? (
-                      <option value={runtime.model}>{runtime.model}</option>
-                    ) : null}
-                    {codexAuthStatus.models.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {model.displayName}{model.isDefault ? ` · ${t('codexModelDefault')}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
-            </div>
-          ) : activeProvider ? <>
+          {/* A04 ChatGPT/Codex 登录面已砍（2026-11-24 #100，业主终裁）：原
+              「API Key / ChatGPT 账号」认证方式选择器与账号登录卡随
+              codex:auth-* 三通道整体退役；首配向导只余 API Key 流程。 */}
+          {activeProvider ? <>
             <div className="space-y-2.5 sm:space-y-3.5">
               <label className={labelClass}>{t('modelProvider')}</label>
               <select

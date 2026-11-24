@@ -35,7 +35,6 @@ import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
-import { CodexAuthManager } from '../auth/codex-account.js';
 import { CodexDelegate } from '../delegate/codex-delegate.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
 
@@ -483,21 +482,12 @@ function main(): void {
   // FileKnowledgeStore, its /v1/knowledge/* face and capabilities.knowledge
   // left with the knowledge base; JUSCITE_KNOWLEDGE env vars are no-ops now.
 
-  // K3 Codex 账号模式 (ROADMAP B7): the ChatGPT login flow lives behind
-  // /v1/runtime/auth/* (status/login/cancel/logout over the codex app-server
-  // RPC - runtime/src/auth/codex-account.ts). Wired only under
-  // --auth-mode chatgpt; other modes answer the honest not-wired face
-  // (auth-mode in /v1/runtime/info + capabilities.auth). Construction is lazy
-  // at the transport level - no codex process spawns until a face is read.
-  const codexAuth = authMode === 'chatgpt'
-    ? new CodexAuthManager({
-        dataDir,
-        ...(cli['codex-binary'] ? { binaryPath: String(cli['codex-binary']) } : {}),
-      })
-    : undefined;
-  if (codexAuth) {
-    process.stderr.write(`[juscite runtime] codex account auth ready (auth-mode=chatgpt, /v1/runtime/auth/*)\n`);
-  }
+  // K3 Codex 账号模式: retired 2026-11-24 (#100, 业主终裁「A04 ChatGPT/Codex
+  // 登录、刷新与退出——不要」) — CodexAuthManager and the /v1/runtime/auth/*
+  // face (status/login/cancel/logout) left with the login flow;
+  // capabilities.auth left with it. The ISSUES-05 codex turn executor
+  // (delegate=codex) is NOT the login face and stays, driven by the user's
+  // own local Codex app login (default CODEX_HOME).
 
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
@@ -609,7 +599,6 @@ function main(): void {
     attachmentStore,
     delegation,
     toolCatalog,
-    codexAuth,
     // 批2-03：密文桥 face（null 时省略字段 = 缺省不注入，语义同 undefined）
     ...(hostKeychain ? { hostKeychain } : {}),
     // 批4-01：DSH 插件 client 半端出线面（GET /v1/dsh/client-bundles 读）
@@ -658,8 +647,6 @@ function main(): void {
     } catch {
       // disposable
     }
-    // K3: reap the codex app-server child (settles a pending login cancelled)
-    void codexAuth?.close().catch(() => undefined);
     // ISSUES-05: reap the codex turn executor + its MCP executor child
     void codexDelegate?.close().catch(() => undefined);
   };

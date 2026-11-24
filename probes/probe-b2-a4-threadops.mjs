@@ -375,14 +375,12 @@ try {
       const C1_MEMORY = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'];
       // F2 学习迭代六工具 2026-11-24 随学习迭代整体清退出册（业主「直接砍了」）；
       // C2 存库 12 工具 + citation_verify 同日随知识库清退出册（#120）；
+      // K3 codex_auth 三件同日随 A04 登录面砍除出册（#100，业主终裁；守卫
+      // probe-b7-k3-auth.mjs 一并退役）；
       // 负向断言：旧名不得再出现在 tools/list（零残留）。
-      const F2_RETIRED = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback', 'knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_citation_verify'];
+      const F2_RETIRED = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback', 'knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_citation_verify', 'codex_auth_status', 'codex_auth_login', 'codex_auth_logout'];
       const C4_ATTACHMENTS = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'];
       const A8_DELEGATION = ['delegate_task'];
-      // B7-5 K3 账号模式三命令（chatgpt 登录流程，111aeca；probe-b7-k3-auth.mjs
-      // 守卫）同 server 入册——B7-5 批漏更 census，2026-11-16 复核轮补账（同
-      // fix-queue 探针翻转纪律）。
-      const K3_CODEX_AUTH = ['codex_auth_login', 'codex_auth_logout', 'codex_auth_status'];
       // 批3-01（issue #3①，2026-11-20）：一方 24 工具（原版 firstPartyServer.js
       // 六 server/24 工具 EXACT 名，定义 tools/firstparty-tools.ts，守卫
       // probe-b3-tools-firstparty.mjs）同 server 入册——census 49→73（同
@@ -396,16 +394,16 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + K3 账号三 + 批3-01 一方 24 在册（F2 学习六与 C2 存库 12+1 2026-11-24 清退出册）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（F2 学习六、C2 存库 12+1、K3 账号三 2026-11-24 清退出册）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
           && C4_ATTACHMENTS.every((n) => names.includes(n))
-          && A8_DELEGATION.every((n) => names.includes(n)) && K3_CODEX_AUTH.every((n) => names.includes(n))
+          && A8_DELEGATION.every((n) => names.includes(n))
           && B3_FIRST_PARTY.every((n) => names.includes(n))
           && !names.includes('request_office_fallback')
           && !F2_RETIRED.some((n) => names.includes(n))
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + K3_CODEX_AUTH.length + B3_FIRST_PARTY.length,
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + B3_FIRST_PARTY.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

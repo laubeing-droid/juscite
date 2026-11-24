@@ -28,7 +28,7 @@
  * decision key. A bare id that already names an allowed tool matches as-is
  * (kernels that forward MCP ids unprefixed).
  */
-import { ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, DELEGATION_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
+import { ATTACHMENT_TOOL_NAMES, DELEGATION_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
 import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
@@ -83,15 +83,9 @@ export const ATTACHMENT_FAMILY_TOOL_NAMES = ATTACHMENT_TOOL_NAMES;
  * lesson: registration and allow-list can never drift apart). */
 export const DELEGATION_FAMILY_TOOL_NAMES = DELEGATION_TOOL_NAMES;
 
-/** K3 Codex 账号模式 (ROADMAP B7, 2026-11-16): the codex account login flow
- * as model-callable tools - executors go through the runtime /v1/runtime/auth/*
- * HTTP face (the CodexAuthManager + codex app-server RPC live there). status
- * is read-only (policy auto, rides AUTO_POLICY_TOOL_NAMES below); login/logout
- * mutate the shared account state and carry NO auto entry - they park under
- * every asking policy (same discipline as memory_update/delete and the F2
- * mutating trio). Named in the allow-list FIRST (B3 lesson: registration and
- * allow-list can never drift apart). */
-export const CODEX_AUTH_FAMILY_TOOL_NAMES = CODEX_AUTH_TOOL_NAMES;
+// K3 codex-auth 家族退役注记（2026-11-24，#100 业主终裁砍除 A04 登录面）：原
+// CODEX_AUTH_FAMILY_TOOL_NAMES 别名、放行表项与 codex_auth_status auto 劈分
+// 三处随登录面出册（零残留=probe-b2-a4 负向断言承接）。
 
 /** 批3-01 一方 24 工具 (issue #3① EXACT-NAME 注册面): the original
  * firstPartyServer.js 六 server / 24 工具的 EXACT 名（清单与执行面归属见
@@ -148,7 +142,6 @@ export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   ...MEMORY_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
-  ...CODEX_AUTH_TOOL_NAMES,
   ...FIRST_PARTY_TOOL_NAMES,
   ...OFFICECLI_TOOL_IDS,
 ]);
@@ -233,10 +226,6 @@ const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   // on-request/suggest, parks under untrusted (the child run spends real
   // quota, so the most conservative asking policy still asks).
   ...DELEGATION_TOOL_NAMES,
-  // K3 codex-auth trio (ROADMAP B7): ONLY codex_auth_status is auto (read-only
-  // account face). login/logout mutate the shared account state and stay OUT
-  // of this set - they park under every asking policy.
-  'codex_auth_status',
   // 批3-01 一方 24 工具: 23 个只读面 auto（清单/读取/检索/分页/池内重排——
   // refine_research_candidates 只在已存结果池内重排，不回写记录）；
   // update_research_record 持久化研究记录，stay OUT（on-request，记忆

@@ -11,7 +11,6 @@ import {
   type AppSettingsV1
 } from '@shared/app-settings'
 import {
-  getCodexQuotaRemainingPercent,
   mergeSettings,
   selectModelProviderPatch,
   updateModelProviderBaseUrlPatch,
@@ -118,14 +117,4 @@ describe('model provider settings helpers', () => {
   })
 })
 
-describe('getCodexQuotaRemainingPercent', () => {
-  it('converts used quota into remaining quota', () => {
-    expect(getCodexQuotaRemainingPercent(39)).toBe(61)
-    expect(getCodexQuotaRemainingPercent(73.25)).toBe(26.75)
-  })
-
-  it('keeps the remaining percentage within the quota range', () => {
-    expect(getCodexQuotaRemainingPercent(-5)).toBe(100)
-    expect(getCodexQuotaRemainingPercent(130)).toBe(0)
-  })
-})
+// getCodexQuotaRemainingPercent 单测段随函数退役（2026-11-24 #100 A04 登录面砍除）。

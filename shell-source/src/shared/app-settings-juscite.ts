@@ -92,7 +92,6 @@ export function defaultJusciteRuntimeSettings(
     binaryPath: '',
     port,
     autoStart: true,
-    authMode: 'api_key',
     codexBinaryPath: '',
     apiKey: '',
     baseUrl: '',
@@ -259,16 +258,15 @@ export function mergeJusciteRuntimeSettings(
   const restrictFileAccessToWorkspace = typeof patch?.restrictFileAccessToWorkspace === 'boolean'
     ? patch.restrictFileAccessToWorkspace
     : current.restrictFileAccessToWorkspace === true
-  const authMode =
-    patch?.authMode === 'api_key' || patch?.authMode === 'chatgpt'
-      ? patch.authMode
-      : current.authMode === 'chatgpt'
-        ? 'chatgpt'
-        : 'api_key'
+  // A04 登录面砍除（2026-11-24 #100）：authMode 键不再产出，旧值（含 chatgpt）
+  // 一律不透传（载荷层 main/settings.ts 同步丢弃，双保险）。
+  const { authMode: _retiredCurrentAuthMode, ...currentWithoutAuthMode } =
+    current as typeof current & { authMode?: unknown }
+  const { authMode: _retiredPatchAuthMode, ...patchWithoutAuthMode } =
+    (patch ?? {}) as typeof patch & { authMode?: unknown }
   return {
-    ...current,
-    ...(patch ?? {}),
-    authMode,
+    ...currentWithoutAuthMode,
+    ...patchWithoutAuthMode,
     codexBinaryPath: typeof patch?.codexBinaryPath === 'string'
       ? patch.codexBinaryPath.trim()
       : current.codexBinaryPath ?? '',
@@ -439,7 +437,6 @@ export function getActiveAgentApiKey(settings: AppSettingsV1): string {
 
 export function isJusciteModelAuthConfigured(settings: AppSettingsV1): boolean {
   const runtime = resolveJusciteRuntimeSettings(settings)
-  if (runtime.authMode === 'chatgpt') return true
   const apiKey = runtime.apiKey?.trim() ?? ''
   // B0-R7 业主批 2026-11-19:首配判定加固——密文形态（`enc:` 前缀；落盘真源 =
   // shell src/main/settings.ts 的 ENC_PREFIX 与 persist()，文件里 apiKey 以

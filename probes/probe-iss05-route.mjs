@@ -29,7 +29,7 @@
  *      selectCodexModel 钳制）→ agentMessage 增量 → usage（FIX-11 嵌套）→
  *      turn completed + item 完整文本；B4 失败通知 → 具名失败面；
  *      B5 动态工具：item/tool/call → juscite-gui 执行器真执行
- *      （codex_auth_status 读运行时真值）→ 回执 contentItems 上车 →
+ *      （attachment_diagnostics 读附件面真值；codex_auth_status 已随 A04 登录面砍除 #100）→ 回执 contentItems 上车 →
  *      assistant 回文带工具输出 marker；B6 steer 队列：执行中 steer →
  *      同 codex thread 第二个 exchange 承载 steer 文本。
  *   R. 真账号实测（业主 ChatGPT 登录态；少量订阅额度属正常消耗）：
@@ -97,7 +97,7 @@ async function runTurn(threadId, scenario, turnId) {
   if (scenario === 'tool') {
     const id = 'req_tool_' + (++reqSeq);
     const reply = new Promise((resolve) => pendingTool.set(id, resolve));
-    notify(Object.assign({}, { id, method: 'item/tool/call', params: { threadId, turnId, callId: 'call_fake_1', tool: 'codex_auth_status', arguments: {} } }));
+    notify(Object.assign({}, { id, method: 'item/tool/call', params: { threadId, turnId, callId: 'call_fake_1', tool: 'attachment_diagnostics', arguments: {} } }));
     const response = await Promise.race([reply, sleep(30000).then(() => null)]);
     if (!response) { dump('toolResponse-timeout.json', { id }); }
     else dump('toolResponse.json', response);
@@ -425,10 +425,10 @@ async function makeFace(port, { label, scenario, accountType = 'chatgpt' } = {})
     // item_completed，finished 帧的 item 即终态——FIX-22 口径）
     const finishedFrame = evs.find((e) => e.kind === 'tool_call_finished' && e.item?.kind === 'tool_result');
     const textItem = evs.find((e) => e.kind === 'item_completed' && e.item?.kind === 'assistant_text');
-    check('B5', 'item/tool/call 全链：codex_auth_status 经 juscite-gui 执行器真执行（读运行时 auth 真值 available:false）→ contentItems 回执上车 → assistant 回文带工具输出 marker + tool_call 三事件齐',
+    check('B5', 'item/tool/call 全链：attachment_diagnostics 经 juscite-gui 执行器真执行（读附件面真值 enabled/rootDir；codex_auth_status 已随 A04 砍除 #100，车辆换具名只读工具）→ contentItems 回执上车 → assistant 回文带工具输出 marker + tool_call 三事件齐',
       settled && toolResponse?.result?.success === true
-      && String(toolResponse?.result?.contentItems?.[0]?.text ?? '').includes('available')
-      && finishedFrame?.item?.output?.includes('available')
+      && String(toolResponse?.result?.contentItems?.[0]?.text ?? '').includes('enabled')
+      && finishedFrame?.item?.output?.includes('enabled')
       && evs.some((e) => e.kind === 'tool_call_started') && evs.some((e) => e.kind === 'tool_call_ready') && evs.some((e) => e.kind === 'tool_call_finished')
       && textItem?.item?.text?.includes('工具回执'),
       `success=${toolResponse?.result?.success} out=${JSON.stringify(finishedFrame?.item?.output ?? null).slice(0, 120)} text=${JSON.stringify(textItem?.item?.text ?? null).slice(0, 140)} kinds=${[...new Set(evs.map((e) => e.kind))].join(',')}`);
@@ -514,21 +514,24 @@ async function makeFace(port, { label, scenario, accountType = 'chatgpt' } = {})
       return { rt, ready };
     })();
     try {
-      check('R1', '真账号 runtime 就绪：delegate=codex + codex auth ready 行（--codex-binary 全链）',
+      check('R1', '真账号 runtime 就绪：delegate=codex（--codex-binary 全链；codex account auth ready 行已随 A04 登录面砍除 #100）',
         Boolean(ready) && rt.stderr.includes('delegate=codex'),
-        `stderr=${rt.stderr.split('\n').filter((l) => l.includes('delegate=') || l.includes('codex account auth')).join(' | ').slice(0, 200)}`);
+        `stderr=${rt.stderr.split('\n').filter((l) => l.includes('delegate=')).join(' | ').slice(0, 200)}`);
 
-      const status = await req(rt, '/v1/runtime/auth/status');
-      check('R2', '真账号登录态：/v1/runtime/auth/status loggedIn=true（业主 ChatGPT 登录，local 或 juscite 源）',
-        status.json.loggedIn === true && status.json.authMode === 'chatgpt',
-        `loggedIn=${status.json.loggedIn} source=${status.json.credentialSource} plan=${status.json.planType} models=${JSON.stringify(status.json.models?.map((m) => m.id))} msg=${String(status.json.message ?? '').slice(0, 120)}`);
+      // A04 登录面砍除（2026-11-24 #100）：/v1/runtime/auth/status 路由已退役
+      // ——具名 404（登录真值改由业主本机 Codex 应用登录承载，delegate 经
+      // codex 二进制 account/read 自取；活体证据=R3 model/list 真值）。
+      const statusRoute = await req(rt, '/v1/runtime/auth/status');
+      check('R2', 'A04 砍除断言：/v1/runtime/auth/status 退役 → 具名 404（登录面零残留）',
+        statusRoute.status === 404,
+        `http=${statusRoute.status} body=${JSON.stringify(statusRoute.json).slice(0, 120)}`);
 
       const models = await req(rt, '/v1/runtime/models');
       check('R3', '真账号活体模型目录：/v1/runtime/models delegate=codex + providers[0].models 非空（model/list 真值）',
         models.json.delegate === 'codex' && (models.json.providers?.[0]?.models?.length ?? 0) > 0,
         `source=${models.json.source} models=${JSON.stringify(models.json.providers?.[0]?.models)} lastError=${String(models.json.lastError ?? '').slice(0, 120)}`);
 
-      if (status.json.loggedIn === true) {
+      if ((models.json.providers?.[0]?.models?.length ?? 0) > 0) {
         const th = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'ISSUES-05 真回合' } });
         const turnRes = await req(rt, `/v1/threads/${th.json.id}/turns`, {
           method: 'POST',

@@ -89,7 +89,6 @@ export interface JusciteRuntimeSettings {
   binaryPath: string;
   port: number;
   autoStart: boolean;
-  authMode: string;
   codexBinaryPath: string;
   apiKey: string;
   baseUrl: string;
@@ -231,7 +230,6 @@ export function defaultJusciteRuntimeSettings(): JusciteRuntimeSettings {
     binaryPath: '',
     port: DEFAULT_RUNTIME_PORT,
     autoStart: true,
-    authMode: 'api_key',
     codexBinaryPath: '',
     apiKey: '',
     baseUrl: '',
@@ -420,7 +418,11 @@ export class SettingsStore {
         const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as Record<string, unknown>;
         // 学习迭代已砍（2026-11-24）：旧设置文件里残留的 learningIteration 键读入即丢弃，不再回写
         const { learningIteration: _droppedLearningIteration, ...parsedRest } = parsed;
-        const runtimeRaw = ((parsed['agents'] as Record<string, unknown> | undefined)?.['juscite'] ?? {}) as Partial<JusciteRuntimeSettings>;
+        const runtimeRawRaw = ((parsed['agents'] as Record<string, unknown> | undefined)?.['juscite'] ?? {}) as Record<string, unknown>;
+        // A04 登录面已砍（2026-11-24 #100）：旧设置里残留的 authMode 键（含
+        // 'chatgpt'）读入即丢弃，不再回写（壳 UI/IPC/工具三通道同步退役）。
+        const { authMode: _droppedAuthMode, ...runtimeRawRest } = runtimeRawRaw;
+        const runtimeRaw = runtimeRawRest as Partial<JusciteRuntimeSettings>;
         const claw = { ...defaultClawSettings(), ...((parsed['claw'] as Record<string, unknown> | undefined) ?? {}) };
         if (!Array.isArray(claw['channels'])) claw['channels'] = [];
         if (!Array.isArray(claw['tasks'])) claw['tasks'] = [];

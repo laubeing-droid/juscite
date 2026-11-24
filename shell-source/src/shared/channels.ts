@@ -8,6 +8,10 @@
  *
  * Adding, renaming, or removing a channel is a contract change: it must appear
  * in docs/shell-reverse-log-20261117.md and in the preload allow-list below.
+ *
+ * 退役注记（2026-11-24 #100，业主终裁砍除 A04 ChatGPT/Codex 登录面）：
+ * codex:auth-status/-login/-logout 三通道随 runtime /v1/runtime/auth/* 面
+ * 整体退役（原在白名单第 19-21 位；112→109，历史计数不回改）。
  */
 
 /** All invoke channels the renderer may call, in the original preload order. */
@@ -16,9 +20,6 @@ export const INVOKE_CHANNELS = [
   'settings:set',
   'runtime:request',
   'runtime:reconnect',
-  'codex:auth-status',
-  'codex:auth-login',
-  'codex:auth-logout',
   'data-compliance:status',
   'data-compliance:install',
   'data-compliance:request',

@@ -690,17 +690,15 @@ describe('write inline completion runtime config', () => {
   })
 })
 
-describe('authMode switching', () => {
-  it('allows switching back from chatgpt to api_key', () => {
-    const current = mergeJusciteRuntimeSettings(defaultJusciteRuntimeSettings(), { authMode: 'chatgpt' })
-    expect(current.authMode).toBe('chatgpt')
-    const back = mergeJusciteRuntimeSettings(current, { authMode: 'api_key' })
-    expect(back.authMode).toBe('api_key')
+describe('authMode retirement (A04 登录面砍除, 2026-11-24 #100)', () => {
+  it('drops the retired key: stale persisted authMode never resurfaces through the merge', () => {
+    const stale = { ...defaultJusciteRuntimeSettings(), authMode: 'chatgpt' } as Record<string, unknown>
+    const merged = mergeJusciteRuntimeSettings(stale as never, { authMode: 'api_key' } as never)
+    expect((merged as Record<string, unknown>).authMode).toBeUndefined()
   })
 
-  it('keeps chatgpt when no authMode patch is given', () => {
-    const current = mergeJusciteRuntimeSettings(defaultJusciteRuntimeSettings(), { authMode: 'chatgpt' })
-    const untouched = mergeJusciteRuntimeSettings(current, { model: 'gpt-4.1' })
-    expect(untouched.authMode).toBe('chatgpt')
+  it('emits no authMode key for fresh defaults either', () => {
+    const untouched = mergeJusciteRuntimeSettings(defaultJusciteRuntimeSettings(), { model: 'gpt-4.1' })
+    expect((untouched as Record<string, unknown>).authMode).toBeUndefined()
   })
 })

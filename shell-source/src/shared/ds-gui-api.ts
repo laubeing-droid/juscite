@@ -77,49 +77,9 @@ import type {
 } from './write-export'
 
 export type RuntimeRequestResult = { ok: boolean; status: number; body: string }
-export type CodexModelSummary = {
-  id: string
-  displayName: string
-  description: string
-  isDefault: boolean
-}
-export type CodexQuotaWindow = {
-  usedPercent: number
-  windowDurationMins: number
-  resetsAt: number | null
-}
-export type CodexQuotaBucket = {
-  limitId: string
-  limitName: string | null
-  planType: string | null
-  primary: CodexQuotaWindow | null
-  secondary: CodexQuotaWindow | null
-  credits: {
-    hasCredits: boolean
-    unlimited: boolean
-    balance: string | null
-  } | null
-  rateLimitReachedType: string | null
-}
-export type CodexQuotaStatus = {
-  buckets: CodexQuotaBucket[]
-  resetCreditsAvailable: number
-}
-export type CodexAuthStatus = {
-  available: boolean
-  loggedIn: boolean
-  authMode: 'chatgpt' | 'api_key' | 'none'
-  email: string | null
-  planType: string | null
-  credentialSource: 'local' | 'juscite' | 'none'
-  binaryPath: string
-  models: CodexModelSummary[]
-  quota: CodexQuotaStatus | null
-  message?: string
-}
-export type CodexAuthActionResult =
-  | { ok: true; status: CodexAuthStatus }
-  | { ok: false; message: string }
+// A04 ChatGPT/Codex 登录面砍除（2026-11-24 #100）：CodexAuthStatus/CodexAuth
+// ActionResult 类型与 window.dsGui 三个 codex 账户方法随 codex:auth-* 三通道
+// 整体退役。
 export type DataComplianceStatus =
   | {
       ok: true
@@ -343,9 +303,6 @@ export type DsGuiApi = {
   getLocalFilePath: (file: File) => string
   runtimeRequest: (path: string, method?: string, body?: string) => Promise<RuntimeRequestResult>
   reconnectRuntime: () => Promise<AppSettingsV1>
-  getCodexAuthStatus: (refreshToken?: boolean) => Promise<CodexAuthStatus>
-  loginCodexWithChatGpt: () => Promise<CodexAuthActionResult>
-  logoutCodex: () => Promise<CodexAuthActionResult>
   getDataComplianceStatus: () => Promise<DataComplianceStatus>
   installDataCompliance: () => Promise<boolean>
   dataComplianceRequest: (

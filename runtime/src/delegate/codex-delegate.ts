@@ -63,10 +63,11 @@
  */
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { CodexAppServerRpc, type CodexServerRequest } from '../auth/codex-rpc.js';
-import { resolveCodexBinaryPath } from '../auth/codex-account.js';
 import type { TurnDelegate, DelegateTurnInput } from './types.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { GuiToolContext } from '../server/gui-tools.js';
@@ -301,8 +302,23 @@ export class CodexDelegate implements TurnDelegate {
 
   constructor(private opts: CodexDelegateOptions) {}
 
+  /** Binary resolution (was resolveCodexBinaryPath in auth/codex-account.ts;
+   * moved here 2026-11-24 when the K3 login manager retired, #100): explicit
+   * path -> JUSCITE_CODEX_BINARY -> bare `codex` on PATH. Explicit paths must
+   * exist, bare names must execute --version. */
   private resolveBinary(): string | null {
-    return resolveCodexBinaryPath(this.opts.binaryPath);
+    const candidates = [this.opts.binaryPath ?? '', process.env.JUSCITE_CODEX_BINARY ?? '', 'codex'];
+    for (const candidate of candidates) {
+      const trimmed = candidate.trim();
+      if (!trimmed) continue;
+      if (trimmed.includes('/') || trimmed.includes('\\')) {
+        if (existsSync(trimmed)) return trimmed;
+        continue;
+      }
+      const probe = spawnSync(trimmed, ['--version'], { encoding: 'utf8', timeout: 5_000, windowsHide: true });
+      if (probe.status === 0) return trimmed;
+    }
+    return null;
   }
 
   private jusciteCodexHome(): string {

@@ -16,7 +16,7 @@
  *     capability registry calls back into these)
  */
 import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage } from 'electron';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import type { EventChannel } from '../shared/channels.js';
@@ -135,18 +135,17 @@ const files = new WorkspaceFiles(
 // NOT inside the asar - the 0.2.0 vendored main resolved this correctly; the rewritten
 // main must too (first packaged-boot exposure of this path).
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
+const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
 const runtime = new RuntimeSupervisor({
   appRoot,
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
   // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
-  dataDir: resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir),
+  dataDir: runtimeDataDir,
   preferredPort: settings.runtime().port,
   approvalPolicy: settings.runtime().approvalPolicy,
-  // ISSUES-05 接线批 (2026-11-19): codex account-mode passthrough - the
-  // settings toggle (设置 > 智能体 > 账号模式) reaches the runtime spawn so
-  // chatgpt mode is production-reachable, not probe-only. Same snapshot
-  // lifecycle as approvalPolicy (restart applies a change).
-  authMode: settings.runtime().authMode,
+  // A04 登录面砍除（2026-11-24 #100）：authMode 透传随设置项退役
+  // （--auth-mode 剩 runtime 侧 env/CLI 自有权；codexBinaryPath 属 ISSUES-05
+  // codex 执行器通道，保留）。
   codexBinaryPath: settings.runtime().codexBinaryPath,
   // 0.2.0 parity (2026-11-19): decrypted provider credentials feed the runtime
   // child via its env contract (see runtime-client providerEnv). Values are
@@ -168,6 +167,21 @@ const runtime = new RuntimeSupervisor({
       : Promise.resolve(null),
   onLog: (line) => logs.append({ category: 'runtime', message: line })
 });
+
+// A04 登录面砍除（2026-11-24 #100，票面 DoD2 旧凭据清理路径）：K3 登录曾把
+// juscite 源凭据落在 <dataDir>/codex-auth（CODEX_HOME：auth.json/config.toml）。
+// 登录面已砍，该目录只余旧凭据——启动即清理；其他设置与数据一律不碰
+// （local 源=用户本机 Codex/ChatGPT 应用自有默认 CODEX_HOME，从不在此）。
+try {
+  const legacyCodexAuthDir = join(runtimeDataDir, 'codex-auth');
+  if (existsSync(legacyCodexAuthDir)) {
+    rmSync(legacyCodexAuthDir, { recursive: true, force: true });
+    logs.append({ category: 'keychain', message: 'a04: retired codex login credentials cleared (<dataDir>/codex-auth removed, #100)' });
+  }
+} catch (error) {
+  // 清理失败不阻断启动：目录残留无害（登录面已不存在，无代码再读它）
+  logs.append({ category: 'keychain', message: `a04: codex-auth cleanup skipped (${error instanceof Error ? error.message : String(error)})` });
+}
 
 const updater = new Updater({
   baseUrl: () => settings.get().updateBaseUrl,

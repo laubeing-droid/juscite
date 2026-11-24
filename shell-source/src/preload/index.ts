@@ -42,10 +42,8 @@ export interface DsGuiApi {
   runtimeRequest(path: string, method: string, body?: string): Promise<unknown>;
   reconnectRuntime(): Promise<unknown>;
 
-  // ---- codex account ------------------------------------------------------
-  getCodexAuthStatus(refreshToken?: boolean): Promise<unknown>;
-  loginCodexWithChatGpt(): Promise<unknown>;
-  logoutCodex(): Promise<unknown>;
+  // codex account 三方法退役注记（2026-11-24 #100）：getCodexAuthStatus/
+  // loginCodexWithChatGpt/logoutCodex 随 codex:auth-* 三通道整体退役。
 
   // ---- data compliance ----------------------------------------------------
   getDataComplianceStatus(): Promise<unknown>;
@@ -187,10 +185,6 @@ const api: DsGuiApi = {
   getLocalFilePath: (file) => webUtils.getPathForFile(file),
   runtimeRequest: (path, method, body) => invoke('runtime:request', { path, method, body }),
   reconnectRuntime: () => invoke('runtime:reconnect'),
-
-  getCodexAuthStatus: (refreshToken) => invoke('codex:auth-status', { refreshToken: refreshToken === true }),
-  loginCodexWithChatGpt: () => invoke('codex:auth-login'),
-  logoutCodex: () => invoke('codex:auth-logout'),
 
   getDataComplianceStatus: () => invoke('data-compliance:status'),
   installDataCompliance: () => invoke('data-compliance:install'),
