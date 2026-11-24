@@ -135,6 +135,21 @@
  *                批3-01 law 执行面 6=[86..91]、批5-01 效力判定 2=[92..93]、
  *                期限/费用 6=[245..250]、DSH client 半端=[251]（仍真表尾，总长
  *                252）。capabilities knowledge 键同撤（键集 11→10）。
+ *                #122 步3 分派行追加台账注记（2026-11-24，主仓 issue #122 验收②
+ *                「路由真实 HTTP 分派可访问」；I-1 纪律=只追加不改行）：DSH 插件
+ *                路由真实 HTTP 分派 1 条（* /v1/dsh/plugin-api/*，method `*` +
+ *                末段 `*` catch-all=Router 追加段通配两条纯增量支持，既有行零
+ *                触碰）追加在真表尾（client-bundles 之后）——#21「真实 HTTP
+ *                分派=serve-entry 接线残项」具名接通：体内 G2 requestRejection
+ *                Host 栅栏（counter.ts 既有，loopback 放行/rebinding 名 403）→
+ *                G2 connection exact 表（counter.resolve 既有；方法闭集外 405）→
+ *                G1 webServer 表（webServerResolve 既有；resource 只 GET/HEAD）→
+ *                未命中=具名 404。池内 45 条 G2 路由（批7-08/批7-09 注记原在）
+ *                经此行真实可达（probe-122-bundled-mount 扩展段实跑命中断言）；
+ *                模型出口并段（/v1/runtime/mcp/catalog 响应体并段 + mcp/call
+ *                juscite-dsh 分支）零新路由行不涉本表。总长 252→253（步2 时点
+ *                票面所记 278→279 的基线已被同日学习迭代/知识库两清退轮前移至
+ *                252，本注记按现盘实录）。
  *   5. caps      stub runtime 起服 → /v1/runtime/info.capabilities：键集 == 10 基线键
  *                （knowledge 键随知识库清退移除），9 个确定性键 deep-equal 基线；
  *                skills 形状校验（configuredRoots/discoveredSkills 机器相关 + 目录
@@ -345,7 +360,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 252（知识库清退 20 条 core 行后，2026-11-24；同日学习迭代清退 6 条 core 行；此前批6-04 #18 退役减行 6 条：H3 workspace/status core 1 条 + E5 weixin 模块段 5 条，2026-11-21） = core 72 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 45（E5 weixin 5 条退役后）+ B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19）+ 批3-01 #3④ law 执行面追加 6（law-library 模块段尾，2026-11-20）+ 批3-01 evidence 全文读面追加 1（evidence 模块段尾，2026-11-20）+ 批5-01 M08 效力判定追加 2（law-library 模块段尾，2026-11-21）+ 批5-01 期限/费用两新模块段追加 6（mcp.center 段尾后，2026-11-21）+ 批4-01 DSH client 半端出线追加 1（真表尾，2026-11-21），实录 ${recorded.length}）`, recorded.length === 252);
+check('core/count', `路由表总长 == 253（#122 步3 插件路由分派行 1 条表尾追加后，2026-11-24；此前知识库清退 20 条 core 行 + 学习迭代清退 6 条 core 行，2026-11-24；再前批6-04 #18 退役减行 6 条，2026-11-21） = core 72 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14（redaction 模块段尾，2026-11-19）+ B5 批4b M07 追加 12（privacy 模块段尾，2026-11-19）+ C3 剩余·甲批追加 44（B4 后续 cases +8，2026-11-19）+ C3 剩余·乙批追加 45（E5 weixin 5 条退役后）+ B5 批5 M14 追加 13（mcp.center 模块段尾，2026-11-19）+ 批6 M08 残余 5（law-library 模块段尾）+ 批6 M10 残余 3（tasks-board 模块段尾，2026-11-19）+ 批3-01 #3④ law 执行面追加 6（law-library 模块段尾，2026-11-20）+ 批3-01 evidence 全文读面追加 1（evidence 模块段尾，2026-11-20）+ 批5-01 M08 效力判定追加 2（law-library 模块段尾，2026-11-21）+ 批5-01 期限/费用两新模块段追加 6（mcp.center 段尾后，2026-11-21）+ 批4-01 DSH client 半端出线追加 1（真表尾，2026-11-21）+ #122 步3 DSH 插件路由分派行追加 1（真表尾，2026-11-24），实录 ${recorded.length}）`, recorded.length === 253);
 const coreLines = lines.slice(0, 72);
 check('core/sha', `前 72 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（知识库清退 20 条 core 行后重锚，2026-11-24）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -566,6 +581,14 @@ const B5A_LAW_EFFECTIVITY_APPEND_TAIL = [
 const B4_CLIENT_BUNDLES_APPEND_TAIL = [
   'GET /v1/dsh/client-bundles',
 ];
+// #122 步3（2026-11-24）验收②：DSH 插件路由真实 HTTP 分派 1 条（I-1 追加在
+// 真表尾：client-bundles 之后——serve-entry 接线残项 #21 具名接通；G1/G2 柜台
+// 表登记后的真实分派面。method `*` + 末段 `*` catch-all=Router 追加段通配两条
+// 纯增量支持；体内 G2 Host 栅栏→G2 connection exact 表→G1 webServer 表→具名
+// 404；probe-122-bundled-mount 扩展段做真实命中断言）。
+const B122_PLUGIN_API_APPEND_TAIL = [
+  '* /v1/dsh/plugin-api/*',
+];
 // 批5-01（2026-11-21）issue #8：zcode 三件吸收两个新模块段 6 条（I-1 新模块段，
 // 追加在 mcp.center 模块段尾之后、真表尾 client-bundles 之前——http-server
 // mountDeadlineLawModule → mountLegalCalcModule 装配序实录）。期限规则引擎
@@ -678,8 +701,9 @@ check('core/append-tail',
     && B3_C3D_REST2.every((want, i) => lines[218 + i] === want)
     && B5_M14_APPEND_TAIL.every((want, i) => lines[232 + i] === want)
     && B5A_APPEND_TAIL.every((want, i) => lines[245 + i] === want)
-    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[251 + i] === want),
-  `at72=${JSON.stringify(lines[72])} at73=${JSON.stringify(lines[73])} auditExport=${JSON.stringify(lines.slice(77, 78))} lawTail=${JSON.stringify(lines.slice(78, 81))} b6lawTail=${JSON.stringify(lines.slice(81, 86))} b3lawTail=${JSON.stringify(lines.slice(86, 92))} b5aLawTail=${JSON.stringify(lines.slice(92, 94))} tasksTail=${JSON.stringify(lines.slice(94, 97))} b6tasksTail=${JSON.stringify(lines.slice(97, 100))} onboardTail=${JSON.stringify(lines.slice(100, 102))} c3bTail=${JSON.stringify(lines.slice(102, 111))} b5m06Tail=${JSON.stringify(lines.slice(111, 125))} c3b2Tail=${JSON.stringify(lines.slice(125, 129))} b5b4bTail=${JSON.stringify(lines.slice(129, 141))} jcTail=${JSON.stringify(lines.slice(141, 143))} c3cTail=${JSON.stringify(lines.slice(143, 179))} b502Manifest=${JSON.stringify(lines.slice(179, 181))} c3cRestTail=${JSON.stringify(lines.slice(181, 189))} c3dEvidenceTail=${JSON.stringify(lines.slice(189, 197))} c3dRestHead=${JSON.stringify(lines.slice(197, 199))} b502Delivery=${JSON.stringify(lines.slice(217, 218))} c3dRest2Head=${JSON.stringify(lines.slice(218, 220))} b5m14Tail=${JSON.stringify(lines.slice(232, 245))} b5aTail=${JSON.stringify(lines.slice(245, 251))} b4Tail=${JSON.stringify(lines.slice(251, 252))}`);
+    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[251 + i] === want)
+    && B122_PLUGIN_API_APPEND_TAIL.every((want, i) => lines[252 + i] === want),
+  `at72=${JSON.stringify(lines[72])} at73=${JSON.stringify(lines[73])} auditExport=${JSON.stringify(lines.slice(77, 78))} lawTail=${JSON.stringify(lines.slice(78, 81))} b6lawTail=${JSON.stringify(lines.slice(81, 86))} b3lawTail=${JSON.stringify(lines.slice(86, 92))} b5aLawTail=${JSON.stringify(lines.slice(92, 94))} tasksTail=${JSON.stringify(lines.slice(94, 97))} b6tasksTail=${JSON.stringify(lines.slice(97, 100))} onboardTail=${JSON.stringify(lines.slice(100, 102))} c3bTail=${JSON.stringify(lines.slice(102, 111))} b5m06Tail=${JSON.stringify(lines.slice(111, 125))} c3b2Tail=${JSON.stringify(lines.slice(125, 129))} b5b4bTail=${JSON.stringify(lines.slice(129, 141))} jcTail=${JSON.stringify(lines.slice(141, 143))} c3cTail=${JSON.stringify(lines.slice(143, 179))} b502Manifest=${JSON.stringify(lines.slice(179, 181))} c3cRestTail=${JSON.stringify(lines.slice(181, 189))} c3dEvidenceTail=${JSON.stringify(lines.slice(189, 197))} c3dRestHead=${JSON.stringify(lines.slice(197, 199))} b502Delivery=${JSON.stringify(lines.slice(217, 218))} c3dRest2Head=${JSON.stringify(lines.slice(218, 220))} b5m14Tail=${JSON.stringify(lines.slice(232, 245))} b5aTail=${JSON.stringify(lines.slice(245, 251))} b4Tail=${JSON.stringify(lines.slice(251, 252))} b122Tail=${JSON.stringify(lines.slice(252, 253))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）

@@ -347,15 +347,20 @@ try {
 
   // E-eager: 既有全预热行为（对照基线）。catalog 面 servers[].status + tools[]
   // 数组长度即目录真值（snapshot 的 connectedServers/toolCount 是 /center 面）。
+  // #122 步4（2026-11-24）探针扩展（具名）：/v1/runtime/mcp/catalog 响应体并段
+  // juscite-dsh 插件工具记录（41 条，serverId='juscite-dsh'）后，本段原有
+  // 「外部 MCP 工具=10 / deferred=0」判据改为按 serverId!=='juscite-dsh' 过滤
+  // 后计数——判据对象不变（外部 MCP 面），插件并段独立于外部配置不混入。
+  const externalToolCount = (json) => Array.isArray(json?.tools) ? json.tools.filter((t) => t?.serverId !== 'juscite-dsh').length : -1;
   {
     const t0 = Date.now();
     const rt = spawnOpencodeRt(18995, eagerCfgPath);
     try {
       const boot = await pollUntil(rt, '/v1/runtime/mcp/catalog', (r) => r.status === 200, 20000);
-      const full = await pollUntil(rt, '/v1/runtime/mcp/catalog', (r) => r.status === 200 && Array.isArray(r.json?.servers) && r.json.servers.length === 5 && r.json.servers.every((s) => s.status === 'connected') && r.json?.tools?.length === 10, 30000);
+      const full = await pollUntil(rt, '/v1/runtime/mcp/catalog', (r) => r.status === 200 && Array.isArray(r.json?.servers) && r.json.servers.length === 5 && r.json.servers.every((s) => s.status === 'connected') && externalToolCount(r.json) === 10, 30000);
       measure.eager.bootFaceMs = boot.res ? Date.now() - t0 : -1;
       measure.eager.toolsAllMs = full.res ? Date.now() - t0 : -1;
-      measure.eager.fullOk = Boolean(full.res && full.res.json?.servers?.length === 5 && full.res.json.servers.every((s) => s.status === 'connected') && full.res.json?.tools?.length === 10);
+      measure.eager.fullOk = Boolean(full.res && full.res.json?.servers?.length === 5 && full.res.json.servers.every((s) => s.status === 'connected') && externalToolCount(full.res.json) === 10);
       measure.eager.stderr = rt.stderr;
     } finally {
       cleanupRt(rt);
@@ -371,7 +376,7 @@ try {
       measure.lazy.bootFaceMs = face.res ? Date.now() - t0 : -1;
       measure.lazy.deferredOk = Boolean(face.res?.json?.servers?.length === 5
         && face.res.json.servers.every((server) => server.status === 'deferred' && server.enabled === true)
-        && face.res?.json?.tools?.length === 0);
+        && externalToolCount(face.res?.json) === 0);
       measure.lazy.stderr = rt.stderr;
     } finally {
       cleanupRt(rt);

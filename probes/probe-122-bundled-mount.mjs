@@ -30,6 +30,13 @@
  *   C env 覆盖段（覆盖权保留语义零变化）：JUSCITE_PLUGINS_MANIFEST 指向
  *      fixture（单行 disabled）→ 报告行 manifest=fixture 路径且 skipped=1
  *      started=0——env 压过包内探测（三级链第一级）。
+ *   D 分派命中段（#122 步3 验收② 扩展，2026-11-24）：真实 HTTP 经 I-1 表尾
+ *      分派行 /v1/dsh/plugin-api/* 命中池内插件 G2 路由——docs /state GET 200
+ *      （含内置模板）、docs /templates/create POST 200 + state 回读命中（真实
+ *      HTTP 往返）、cases /cases/risk 缺 id → 插件自身 400 语义原样透传、
+ *      skills /state GET 200（第三包）、GET-only 路由 POST → 405、未知插件
+ *      路由/未知前缀 → 具名 404、Host 栅栏（JUSCITE_ALLOW_HOSTS 放行全局门
+ *      后 G2 柜台 loopback-only 栅栏仍 403）、进程存活。
  *
  * 运行：node probes/probe-122-bundled-mount.mjs（hermes node26.13.1；
  * 前置：runtime/dist 发射编译 + packaging/scripts/repack-lite.mjs 或
@@ -37,9 +44,29 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { cleanupRt, makeChecks, req, runtimeNode, sleep } from './rig.mjs';
+
+/** 带 Host 头覆写的裸 http 请求（验收② D 段 Host 栅栏断言用；fetch/undici
+ *  对 Host 属受限头不透传，这里走 node:http 原生面）。 */
+function rawReq(base, path, { method = 'GET', headers = {} } = {}) {
+  const { hostname, port } = new URL(base);
+  return new Promise((resolveReq) => {
+    const rq = http.request({ hostname, port: Number(port), path, method, headers }, (rs) => {
+      let text = '';
+      rs.on('data', (c) => (text += String(c)));
+      rs.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* keep text */ }
+        resolveReq({ status: rs.statusCode, text, json });
+      });
+    });
+    rq.on('error', (err) => resolveReq({ status: 0, text: String(err), json: null }));
+    rq.end();
+  });
+}
 
 const REPO = runtimeRepoRoot();
 const APP_DIR = join(REPO, 'packaging', 'out', 'app-dir');
@@ -223,6 +250,83 @@ console.log('== Phase C: env override keeps precedence (覆盖权保留) ==');
     !!report && samePath(report.manifest, fixture), report?.manifest);
   check('C2/disabled语义', 'fixture 单行 disabled=skipped 1 / started 0（清单行 disabled 语义既有）',
     !!report && report.skipped === 1 && report.started === 0 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : 'no-report');
+}
+
+console.log('== Phase D: plugin-api dispatch over real HTTP (#122 步3 验收② 扩展) ==');
+{
+  // 插件数据 home 全量重定向临时目录（probe-b7-02/b7-05 同款八键；docs/cases/
+  // schedule-links 上游契约落 $DSH_HOME/data/*——不重定向则 D2 的合成写穿到
+  // 用户机 ~/.dsh。Phase A/B/C 的缺省解析断言不受影响：挂载面不读 DSH_HOME）。
+  const dshHome = mkdtempSync(join(tmpdir(), 'juscite-122-dshhome-'));
+  const rt = spawnBundled({
+    entry: DEV_ENTRY,
+    extraEnv: {
+      JUSCITE_ALLOW_HOSTS: 'test.local',
+      DSH_HOME: dshHome,
+      JUSCITE_DOCS_DB: join(dshHome, 'data', 'juscite-docs', 'docs.db'),
+      JUSCITE_CASES_DB: join(dshHome, 'data', 'juscite-cases', 'cases.db'),
+      JUSCITE_SCHEDULE_LINKS_DB: join(dshHome, 'data', 'juscite-schedule-links', 'schedule.db'),
+      JUSCITE_REDACTION_DB: join(dshHome, 'data', 'juscite-redaction', 'redaction.db'),
+      JUSCITE_RESEARCH_DIR: join(dshHome, 'data', 'juscite-research'),
+      JUSCITE_SKILLS_DIR: join(dshHome, 'skills'),
+      JUSCITE_SKILL_MARKET: join(dshHome, 'skill-market'),
+      JUSCITE_SKILL_TRASH: join(dshHome, 'skill-trash'),
+    },
+  });
+  const t0 = Date.now();
+  while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
+  const report = await waitMountReport(rt);
+  check('D0/前置', 'dev 冷启 7/0/0（分派段前置：七包 G2 路由在柜台表）',
+    !!report && report.started === 7 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
+
+  const API = '/v1/dsh/plugin-api';
+  // D1: docs /state GET——真实 HTTP 命中 G2 柜台 exact 路由（转插件 fetch，
+  // WHATWG Request 进/Response 出，status/body 透传）
+  const state1 = await req(rt, `${API}/api/juscite-docs/state`);
+  check('D1/docs-state', 'GET /v1/dsh/plugin-api/api/juscite-docs/state → 200 ok:true + 内置模板在列（真实 HTTP 分派命中 docs G2 路由）',
+    state1.status === 200 && state1.json?.ok === true && Array.isArray(state1.json?.templates) && state1.json.templates.length >= 2,
+    `status=${state1.status} templates=${state1.json?.templates?.length}`);
+  // D2: docs /templates/create POST——写面经分派行（body 经 JSON 解析→Request 重建
+  // →插件 request.json()）
+  const created = await req(rt, `${API}/api/juscite-docs/templates/create`, { method: 'POST', body: { name: '合成模板-122步3', body: '合成模板正文：{{当事人}} 因 {{案由}} 一事，特提起诉讼。' } });
+  check('D2/template-create', 'POST /v1/dsh/plugin-api/api/juscite-docs/templates/create → 200 ok:true + template.id（POST 分派 + body 重建面）',
+    created.status === 200 && created.json?.ok === true && typeof created.json?.template?.id === 'string',
+    `status=${created.status} id=${created.json?.template?.id}`);
+  // D3: state 回读——真实 HTTP 往返（写读同源）
+  const state2 = await req(rt, `${API}/api/juscite-docs/state`);
+  check('D3/state-roundtrip', 'D2 写入的模板经 GET state 回读命中（真实 HTTP 往返，非进程内桩）',
+    state2.status === 200 && Array.isArray(state2.json?.templates) && state2.json.templates.some((t) => t?.name === '合成模板-122步3'),
+    `templates=${state2.json?.templates?.length}`);
+  // D4: cases /cases/risk 缺 id——插件自身 400 语义原样透传（非本服包装）
+  const risk400 = await req(rt, `${API}/api/juscite-cases/cases/risk`);
+  check('D4/cases-400', 'GET /v1/dsh/plugin-api/api/juscite-cases/cases/risk（缺 id）→ 400 {ok:false}（插件自身 400 原样透传）',
+    risk400.status === 400 && risk400.json?.ok === false && typeof risk400.json?.error === 'string',
+    `status=${risk400.status} body=${JSON.stringify(risk400.json)?.slice(0, 120)}`);
+  // D5: skills /state GET——第三包命中（全池路由前缀不止一族）
+  const skillsState = await req(rt, `${API}/api/juscite-skills/state`);
+  check('D5/skills-state', 'GET /v1/dsh/plugin-api/api/juscite-skills/state → 200 ok:true（第三包 G2 路由命中）',
+    skillsState.status === 200 && skillsState.json?.ok === true,
+    `status=${skillsState.status}`);
+  // D6: 方法闭集——GET-only 路由 POST → 405
+  const wrongMethod = await req(rt, `${API}/api/juscite-docs/state`, { method: 'POST', body: {} });
+  check('D6/method-405', 'POST /v1/dsh/plugin-api/api/juscite-docs/state → 405（G2 方法闭集外，declared 回显）',
+    wrongMethod.status === 405, `status=${wrongMethod.status} body=${JSON.stringify(wrongMethod.json)?.slice(0, 120)}`);
+  // D7: 未知插件路由 → 具名 404
+  const unknownRoute = await req(rt, `${API}/api/juscite-docs/definitely-nope`);
+  check('D7/unknown-404', 'GET /v1/dsh/plugin-api/api/juscite-docs/definitely-nope → 404 具名 no dsh plugin route',
+    unknownRoute.status === 404 && /no dsh plugin route/.test(String(unknownRoute.json?.message ?? '')),
+    `status=${unknownRoute.status} msg=${unknownRoute.json?.message}`);
+  // D8: 未知前缀（G2 表外路径）→ 具名 404
+  const unknownPrefix = await req(rt, `${API}/api/definitely-not-a-plugin/x`);
+  check('D8/unknown-prefix', 'GET /v1/dsh/plugin-api/api/definitely-not-a-plugin/x → 404（G1/G2 两表未命中具名 404）',
+    unknownPrefix.status === 404, `status=${unknownPrefix.status}`);
+  // D9: Host 栅栏分层——JUSCITE_ALLOW_HOSTS 放行全局 isAllowedHost 门后，
+  // G2 柜台 requestRejection loopback-only 栅栏仍 403（node:http 原生 Host 覆写）
+  const rebinding = await rawReq(rt.base, `${API}/api/juscite-docs/state`, { headers: { Host: 'test.local', authorization: `Bearer ${rt.token}` } });
+  check('D9/host-gate', 'Host: test.local（JUSCITE_ALLOW_HOSTS 全局门放行）→ 分派行 G2 柜台栅栏 403 loopback-only（分层栅栏照表执行）',
+    rebinding.status === 403, `status=${rebinding.status}`);
+  await sleep(800);
+  check('D10/进程存活', '分派往返后进程存活', !rt.dead);
 }
 
 for (const rt of spawned) cleanupRt(rt);

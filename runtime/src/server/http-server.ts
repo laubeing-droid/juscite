@@ -213,6 +213,35 @@ export interface RuntimeContext {
    * （window.__ModuleLoader__.load 形态，见 notes-plugin-ui.md §3 形态 A）
    * 交给壳渲染端；缺省（未接 face/清单缺失）= 空表，面休眠。 */
   dshClientBundles?: () => DshClientBundleEntry[];
+  /** #122 步3/步4（验收②/③，2026-11-24）：DSH 插件宿主分派面——
+   * 真实 HTTP 分派（/v1/dsh/plugin-api/* 表尾分派行）+ 模型工具目录/调用
+   * 出口（/v1/runtime/mcp/catalog 并段 + mcp/call juscite-dsh 分支）。
+   * serve-entry 注入 DshPluginHost 的窄投影；缺省（in-process stub rig 未接
+   * face/清单缺失）= 分派 404、目录无插件段（既有形状零漂移）。 */
+  dshPluginApi?: DshPluginApiFace;
+}
+
+/** #122 步3/步4：DSH 插件宿主分派面（结构同形定义；G1/G2 记录形状 =
+ * host/dsh/counter.ts DshWebRouteRecord/DshConnectionFetchRouteRecord 投影，
+ * 类型上不 import 宿主内部——server↔host 互相只认结构，同 DshClientBundleEntry
+ * 既有姿态）。 */
+export interface DshPluginApiFace {
+  /** G2 connection 柜台 exact Fetch 路由分派查询。 */
+  connectionResolve(pathname: string):
+    | { pluginId: string; path: string; methods: string[]; requestBody: 'buffered' | 'streaming'; fetch: (request: unknown) => Promise<unknown> }
+    | undefined;
+  /** G2 requestRejection Host 栅栏（loopback 放行 / rebinding 名 403）。 */
+  requestRejection(headers: unknown): 403 | 401 | undefined;
+  /** G1 webServer 柜台路由匹配（exact 优先→最长前缀；resource 只 GET/HEAD）。 */
+  webServerResolve(method: string, pathname: string):
+    | { kind: 'match'; route: { pluginId: string; kind: 'exact' | 'prefix'; path: string; handler?: (req: unknown, res: unknown) => void | Promise<void>; resource?: (request: unknown, peer?: unknown) => Promise<unknown> } }
+    | { kind: 'method-not-allowed'; allow: 'GET, HEAD' }
+    | undefined;
+  /** 步4（U-02 收口）：插件工具目录记录（activeCtx 在册模块的 ToolDecl 投影）。 */
+  toolCatalogRecords(): Array<{ module: string; name: string; description: string; inputSchema: Record<string, unknown>; policy: 'auto' | 'on-request' | 'never' }>;
+  /** 步4（U-02 收口）：`moduleHost().toolsOf(...).run(args, jctx)` 生产消费
+   * （ToolDecl.run=shimExecPipeline 全管线：waterfall→I-3 审批→guard→execute）。 */
+  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string }): Promise<{ module: string; result: Record<string, unknown> }>;
 }
 
 /** 批4-01：DSH 插件 client 半端清单项（源包目录内的 client 入口文件）。 */
@@ -220,6 +249,31 @@ export interface DshClientBundleEntry {
   plugin: string;
   file: string;
   platform?: string;
+}
+
+/** #122 步3（验收②）：插件 Response → ServerResponse 投影（G2 fetch / G1
+ * resource 的上游契约返回 WHATWG Response；status/headers 原样透传，body 按
+ * 实际字节落线、content-length 由本服重算；非 Response 返回值=具名 502，不做
+ * 形状猜测）。HEAD 请求 Node http 自带 body 抑制（写头不写体，既有语义）。 */
+async function sendDshPluginResponse(res: ServerResponse, response: unknown): Promise<void> {
+  if (!(response instanceof Response)) {
+    sendJson(res, 502, { code: 'bridge_plugin_failed', message: 'dsh plugin route did not return a Response (upstream contract: fetch(request) => Response)' });
+    return;
+  }
+  const headers: Record<string, string> = {};
+  response.headers.forEach((value, key) => {
+    if (key !== 'content-length') headers[key] = value;
+  });
+  let payload: Buffer;
+  try {
+    payload = Buffer.from(await response.arrayBuffer());
+  } catch (err) {
+    if (!res.headersSent) sendJson(res, 502, { code: 'bridge_plugin_failed', message: `dsh plugin response body read failed: ${String((err as Error)?.message ?? err)}` });
+    else res.end();
+    return;
+  }
+  res.writeHead(response.status, headers);
+  res.end(payload);
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -601,6 +655,67 @@ export function createHttpServer(ctx: RuntimeContext): Server {
       }),
     );
     return { bundles };
+  });
+
+  // #122 步3（验收②，2026-11-24）：DSH 插件路由真实 HTTP 分派——I-1 表尾追加
+  // 行 /v1/dsh/plugin-api/*（catch-all；Router 末段 `*` + method `*` 通配两条
+  // 纯增量支持）。G1 webServer 表/G2 connection 表登记后的真实分派面（#21
+  // 「真实 HTTP 分派=serve-entry 接线残项」接通；serve-entry 经 dshPluginApi
+  // 注入，counter.ts 两柜台表既有，零新注册面/装载器）。分派序：G2 Host 栅栏
+  // （requestRejection 照表执行：loopback 放行/rebinding 名 403，比全局
+  // isAllowedHost 更严）→ G2 connection exact 表（方法闭集外 405 → Request 进/
+  // Response 出）→ G1 webServer 表（resource GET/HEAD → handler 自持线材）→
+  // 未命中=具名 404。路径合法性沿用 G1/G2 注册期闭集校验（counter.ts 既有），
+  // 分派层不二次发明规则。已知具名边界：body 走本服既有的 JSON 解析（POST
+  // 以解析后 JSON 重建 Request body；requestBody:'streaming'/非 JSON 载荷=具名
+  // 不支持面，池内七包全 'buffered' JSON——上游 buffered JSON 总量上限语义同源）。
+  router.add('*', '/v1/dsh/plugin-api/*', async (req, _match, body: unknown, res) => {
+    const dshApi = effectiveCtx.dshPluginApi;
+    if (!dshApi) throw new RuntimeApiError('not_found', 'dsh plugin dispatch face not wired (manifest absent)', 404);
+    const url = new URL(req.url ?? '/', 'http://juscite.invalid');
+    const suffix = url.pathname.slice('/v1/dsh/plugin-api'.length) || '/';
+    const method = (req.method ?? 'GET').toUpperCase();
+    const rejection = dshApi.requestRejection(req.headers);
+    if (rejection) {
+      sendJson(res, rejection, { code: rejection === 403 ? 'forbidden' : 'unauthorized', message: 'dsh plugin api: host rejected (loopback-only face)' });
+      return;
+    }
+    const g2 = dshApi.connectionResolve(suffix);
+    if (g2) {
+      if (!g2.methods.includes(method)) {
+        sendJson(res, 405, { code: 'validation_error', message: `dsh plugin api: method ${method} not declared for ${suffix} (declared: ${g2.methods.join(', ')})` });
+        return;
+      }
+      const response = await g2.fetch(new Request(new URL(`${url.pathname}${url.search}`, `http://${String(req.headers.host ?? '127.0.0.1')}`).href, {
+        method,
+        headers: Object.fromEntries(Object.entries(req.headers as Record<string, string | string[] | undefined>).filter(([k]) => k !== 'host' && k !== 'connection' && k !== 'content-length').map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])),
+        ...(method === 'GET' || method === 'HEAD' || body === undefined ? {} : { body: JSON.stringify(body) }),
+      }));
+      await sendDshPluginResponse(res, response);
+      return;
+    }
+    const g1 = dshApi.webServerResolve(method, suffix);
+    if (g1?.kind === 'method-not-allowed') {
+      sendJson(res, 405, { code: 'validation_error', message: `dsh plugin api: resource ${suffix} allows ${g1.allow} only` });
+      return;
+    }
+    if (g1?.kind === 'match') {
+      if (g1.route.resource) {
+        const response = await g1.route.resource(new Request(new URL(`${url.pathname}${url.search}`, `http://${String(req.headers.host ?? '127.0.0.1')}`).href, { method, headers: {} }));
+        await sendDshPluginResponse(res, response);
+        return;
+      }
+      if (g1.route.handler) {
+        // Node 风格 (req,res) 自持线材；url 投影为插件相对路径（注册期以
+        // 插件根为参照；零 G1 登记现态=池内七包全 G2，此臂为协议完备性在位）
+        const reqLike = Object.create(req) as IncomingMessage;
+        reqLike.url = suffix;
+        await g1.route.handler(reqLike, res);
+        if (!res.headersSent) sendJson(res, 200, {});
+        return;
+      }
+    }
+    throw new RuntimeApiError('not_found', `no dsh plugin route ${suffix}`, 404);
   });
 
   return createServer((req, res) => {
@@ -1445,8 +1560,45 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // config or the local-server environment. Catalog snapshots are sanitized
   // (no headers/env); call results pass the same approval gate as the other
   // MCP executors (policy comes from the catalog record, never the caller).
+  // #122 步4（验收③=U-02 收口，2026-11-24）：目录并段——juscite-dsh 插件工具
+  // 记录（dshPluginApi.toolCatalogRecords()，serverId='juscite-dsh'、
+  // toolId=`juscite-dsh/<工具名>`、normalizedName=工具名=EXACT-NAME 已登记名）
+  // 并入 tools 数组（provider 有/无两分支都并；响应体并段=零新路由行，I-1 零
+  // 漂移）。插件工具独立于外部 MCP 配置：有插件记录时 enabled 翻 true——
+  // mcp-server dynamicTools(catalog) 以 catalog.enabled+tools 为广告面，
+  // tools/list 经此自然流出发零改动。
   router.get('/v1/runtime/mcp/catalog', async () => {
+    const dshTools = (ctx.dshPluginApi?.toolCatalogRecords() ?? []).map((record) => ({
+      toolId: `juscite-dsh/${record.name}`,
+      serverId: 'juscite-dsh',
+      toolName: record.name,
+      normalizedName: record.name,
+      description: record.description,
+      inputSchema: record.inputSchema,
+      policy: record.policy,
+      transport: 'plugin',
+      trustScope: 'juscite-plugin',
+    }));
     if (!ctx.mcpProvider) {
+      if (dshTools.length > 0) {
+        return {
+          enabled: true,
+          initialized: true,
+          primaryLegalSource: null,
+          search: {
+            enabled: false,
+            mode: 'auto',
+            active: false,
+            indexedToolCount: dshTools.length,
+            advertisedToolCount: dshTools.length,
+            topKDefault: 5,
+            topKMax: 10,
+            minScore: 0.15,
+          },
+          servers: [],
+          tools: dshTools,
+        };
+      }
       return {
         enabled: false,
         initialized: true,
@@ -1465,14 +1617,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         tools: [],
       };
     }
-    return ctx.mcpProvider.catalogSnapshot();
+    const snap = ctx.mcpProvider.catalogSnapshot();
+    return dshTools.length > 0 ? { ...snap, enabled: true, tools: [...snap.tools, ...dshTools] } : snap;
   });
 
   router.post('/v1/runtime/mcp/call', async (_req, _m, body: any) => {
-    const provider = ctx.mcpProvider;
-    if (!provider) {
-      throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
-    }
     const toolId = typeof body?.toolId === 'string' ? body.toolId.trim() : '';
     const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
     const args = body?.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments)
@@ -1480,6 +1629,32 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       : {};
     if (!toolId) throw new RuntimeApiError('validation_error', 'mcp/call requires toolId', 400);
     if (!threadId) throw new RuntimeApiError('validation_error', 'mcp/call requires threadId', 400);
+    // #122 步4（验收③=U-02 收口，2026-11-24）：juscite-dsh 前缀=插件工具分派
+    // 分支——跳过 provider.ensureToolRecord（只管外部 SDK 源）与路由级前置审批
+    // （防双停 U-d：ToolDecl.run=shimExecPipeline 全管线 waterfall→I-3 审批
+    // park→guard→execute，审批参数取 ToolDecl.policy；路由级再 park 会产生
+    // 两个 pending）→ dshHost toolsOf(...).find(name).run(args, {threadId,
+    // mode:'mcp-proxy'})=U-02 生产消费证据；返回值沿用既有响应形状（output-
+    // guard 截断在 mcp-server 收口侧，boundToolPayloadText）。
+    if (toolId.startsWith('juscite-dsh/')) {
+      const dshApi = ctx.dshPluginApi;
+      if (!dshApi) throw new RuntimeApiError('not_found', `unknown MCP tool: ${toolId}`, 404);
+      if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+      const toolName = toolId.slice('juscite-dsh/'.length);
+      const { module: dshModule, result } = await dshApi.runTool(toolName, args, { threadId, mode: 'mcp-proxy' });
+      return {
+        serverId: 'juscite-dsh',
+        toolName,
+        toolId,
+        module: dshModule,
+        result,
+        isError: Boolean(result && typeof result === 'object' && (result as any).isError === true),
+      };
+    }
+    const provider = ctx.mcpProvider;
+    if (!provider) {
+      throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
+    }
     // 批7-10 懒连接：记录缺席且 toolId 前缀恰为懒 server → 按需建连后复解析
     // （审批/调用沿同一 record，形状不变）；其余未知记录仍具名 404。
     const record = await provider.ensureToolRecord(toolId);

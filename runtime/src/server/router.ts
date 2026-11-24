@@ -67,11 +67,43 @@ export class Router {
   patch(path: string, h: Handler) { this.add('PATCH', path, h); }
   delete(path: string, h: Handler) { this.add('DELETE', path, h); }
 
-  /** Returns null when nothing matches. Special value 'method_mismatch' when path matched with another verb. */
+  /** Returns null when nothing matches. Special value 'method_mismatch' when path matched with another verb.
+   *
+   * #122 步3（验收②）：追加段通配两条（纯增量；既有 252 行零触碰，I-1 逐位不变）：
+   *   1. 末段 `*` catch-all——注册模式最后一段为 `*` 时，命中「前缀逐段一致且
+   *      后续还有 ≥1 段」的请求；剩余路径整体（decode 后以 `/` 连接）进
+   *      `params['*']`。表尾唯一使用者 = /v1/dsh/plugin-api/* 分派行。
+   *   2. method `*` 通配——add('*'|'*'.toLowerCase(), ...) 的行匹配任意方法
+   *      （分派行体内自管方法闭集；G1/G2 两柜台各按自己的注册方法集拒 405）。 */
   resolve(method: string, pathname: string): { handler: Handler; params: Record<string, string> } | null | 'method_mismatch' {
     const parts = pathname.split('/').filter((s) => s.length > 0);
     let pathMatched = false;
     for (const r of this.routes) {
+      const catchAll = r.segments.length > 0 && r.segments[r.segments.length - 1] === '*';
+      if (catchAll) {
+        if (parts.length < r.segments.length) continue; // '*' 段至少吃 1 段（/v1/dsh/plugin-api 本身不命中）
+        const params: Record<string, string> = {};
+        let ok = true;
+        for (let i = 0; i < r.segments.length - 1; i++) {
+          const seg = r.segments[i]!;
+          const actual = parts[i]!;
+          if (seg.startsWith(':')) {
+            try {
+              params[seg.slice(1)] = decodeURIComponent(actual);
+            } catch {
+              ok = false;
+              break;
+            }
+          } else if (seg !== actual) { ok = false; break; }
+        }
+        if (!ok) continue;
+        pathMatched = true;
+        if (r.method === '*' || r.method === method.toUpperCase()) {
+          params['*'] = parts.slice(r.segments.length - 1).join('/');
+          return { handler: r.handler, params };
+        }
+        continue;
+      }
       if (r.segments.length !== parts.length) continue;
       const params: Record<string, string> = {};
       let ok = true;
@@ -91,7 +123,7 @@ export class Router {
       }
       if (!ok) continue;
       pathMatched = true;
-      if (r.method === method.toUpperCase()) return { handler: r.handler, params };
+      if (r.method === '*' || r.method === method.toUpperCase()) return { handler: r.handler, params };
     }
     return pathMatched ? 'method_mismatch' : null;
   }
