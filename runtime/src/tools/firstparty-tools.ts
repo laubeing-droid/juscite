@@ -277,6 +277,11 @@ async function getLawArticles(args: Record<string, unknown>, batch: boolean): Pr
   const params = new URLSearchParams();
   if (codes.length > 0) params.set('codes', codes.join(','));
   if (!batch) params.set('limit', String(clampInt(args, 'limit', 1, 50, 10)));
+  // PIT #71（RV-24）：批量显式传 limit=校验后的请求条号数（≤50 已在上限闸
+  // 保证）——服务端缺省 limit=10，11..50 条请求只回前 10 条（票面锚：12 条
+  // 请求 total=12 但 articles.length=10、capped=true）；结果预算与请求条号数
+  // 对齐，一次批量调用即可取全已明确请求的条号。
+  else params.set('limit', String(codes.length));
   const body = await face('GET', `${LAW}/documents/${encodeURIComponent(key)}/articles?${params.toString()}`);
   const recordId = optionalStr(args, 'recordId');
   if (recordId) {
@@ -418,7 +423,8 @@ export const FIRST_PARTY_TOOL_DEFS: ToolDef[] = [
     name: 'get_law_articles_batch',
     description:
       '按条号批量读取同一部法规的多条原文（一次最多 50 条）。用户一次问好几个条文时用它替代多次 get_law_article；'
-      + '返回找到的条文与 missing 未找到条号，未找到的必须如实告知，不得编造。',
+      + '返回找到的条文与 missing 未找到条号，未找到的必须如实告知，不得编造。'
+      + '重复请求条号只算一次命中；镜像里同一代码多行时逐行返回（articles 可能多于去重后的条号数，capped=true 表示超出本次预算未全回）；missing 按请求逐项如实报告。',
     inputSchema: {
       type: 'object',
       properties: {
