@@ -84,6 +84,24 @@ const DEFAULT_MODEL = 'deepseek-flash';
 const DEFAULT_APPROVAL_POLICY = 'auto';
 const DEFAULT_SANDBOX_MODE = 'danger-full-access';
 
+/**
+ * `AppSettingsPatch` object groups whose patch payload carries Partial<> merge
+ * semantics (PIT #80): a patch that names the group but not every field must
+ * keep the unnamed fields. `agents` and `write` have dedicated merge paths in
+ * `patch()`; everything not in this set replaces wholesale (scalar keys and
+ * unknown legacy keys).
+ */
+const PATCH_MERGE_GROUPS: ReadonlySet<string> = new Set([
+  'provider',
+  'log',
+  'notifications',
+  'appBehavior',
+  'keyboardShortcuts',
+  'claw',
+  'schedule',
+  'guiUpdate'
+]);
+
 /** Reversed field-for-field from the artifact. */
 export interface JusciteRuntimeSettings {
   binaryPath: string;
@@ -464,8 +482,23 @@ export class SettingsStore {
   }
 
   /**
-   * Shallow top-level merge plus a deep merge into `agents.juscite` when the
-   * caller passes that key.
+   * Patch with `AppSettingsPatch` group semantics (PIT #80, RV-33):
+   *  - `agents` keeps its deep merge into `agents.juscite`;
+   *  - `write` merges group-internally, aligned with the shared
+   *    `mergeWriteSettings` merge semantics (a partial patch such as only
+   *    `activeWorkspaceRoot` from the write workspace picker must never wipe
+   *    sibling fields the sender did not include — previously the whole
+   *    top-level key was replaced and `inlineCompletion`/`defaultWorkspaceRoot`
+   *    were permanently lost; the inline sub-merge of `inlineCompletion`
+   *    mirrors `mergeWriteSettings`'s `{...current, ...patch}` at that level).
+   *    NOT imported from shared/app-settings-write on purpose: any import of
+   *    the shared app-settings graph pulls `keyboard-shortcuts.ts` into the
+   *    node tsconfig program and trips its noUncheckedIndexedAccess 存量红点
+   *    (#97 具名先例) — main keeps a self-contained merge;
+   *  - the other object groups of `AppSettingsPatch` merge shallowly
+   *    (`{claw: {channels}}` keeps `claw.tasks`; arrays inside the patch
+   *    still replace wholesale);
+   *  - bare scalar keys (locale/theme/workspaceRoot/...) replace as before.
    */
   patch(partial: Record<string, unknown>): ShellSettings {
     const next: ShellSettings = { ...this.value };
@@ -473,6 +506,25 @@ export class SettingsStore {
       if (key === 'agents' && value && typeof value === 'object') {
         const incoming = (value as { juscite?: Partial<JusciteRuntimeSettings> }).juscite ?? {};
         next.agents = { juscite: { ...next.agents.juscite, ...incoming } };
+      } else if (key === 'write' && value && typeof value === 'object' && !Array.isArray(value)) {
+        const currentWrite = (this.value.write ?? {}) as Record<string, unknown>;
+        const incomingWrite = value as Record<string, unknown>;
+        const nextWrite: Record<string, unknown> = { ...currentWrite, ...incomingWrite };
+        if (incomingWrite.inlineCompletion && typeof incomingWrite.inlineCompletion === 'object' && !Array.isArray(incomingWrite.inlineCompletion)) {
+          nextWrite.inlineCompletion = {
+            ...((currentWrite.inlineCompletion ?? {}) as Record<string, unknown>),
+            ...(incomingWrite.inlineCompletion as Record<string, unknown>)
+          };
+        }
+        next.write = nextWrite as ShellSettings['write'];
+      } else if (PATCH_MERGE_GROUPS.has(key) && value && typeof value === 'object' && !Array.isArray(value)) {
+        const current = this.value[key];
+        next[key] = {
+          ...(current && typeof current === 'object' && !Array.isArray(current)
+            ? (current as Record<string, unknown>)
+            : {}),
+          ...(value as Record<string, unknown>)
+        };
       } else {
         (next as Record<string, unknown>)[key] = value;
       }
