@@ -81,6 +81,7 @@ import {
   withSkillInjection,
   withMemoryInjection,
   withAttachmentInjection,
+  withQuotedInjection,
 } from './opencode-delegate.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 
@@ -669,22 +670,25 @@ export class CodexDelegate implements TurnDelegate {
       ...(Object.keys(attachmentDetails).length > 0 ? { details: attachmentDetails } : {}),
     });
     // same injection chain as the kernel path (plan/skill/memory/attachment,
-    // research advisory) - one discipline, one implementation
+    // quoted/research advisory) - one discipline, one implementation
     const source = steerText ?? input.prompt;
-    const turnText = withAttachmentInjection(
-      withMemoryInjection(
-        withSkillInjection(
-          withPlanModeInjection(
-            isLegalResearchWorkflowPrompt(source)
-              ? `${source}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-              : source,
-            input,
+    const turnText = withQuotedInjection(
+      withAttachmentInjection(
+        withMemoryInjection(
+          withSkillInjection(
+            withPlanModeInjection(
+              isLegalResearchWorkflowPrompt(source)
+                ? `${source}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+                : source,
+              input,
+            ),
+            steerText ? null : this.lastSkillResolution,
           ),
-          steerText ? null : this.lastSkillResolution,
+          steerText ? null : this.lastMemoryResolution,
         ),
-        steerText ? null : this.lastMemoryResolution,
+        steerText ? undefined : input.attachments,
       ),
-      steerText ? undefined : input.attachments,
+      steerText ? undefined : input.quoted,
     );
     const exchangeDone = new Promise<void>((resolve) => {
       live.exchangeDone = resolve;

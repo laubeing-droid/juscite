@@ -36,6 +36,19 @@ export type WebCitationSource = {
   retrievedAt?: string
 }
 
+/**
+ * #101 会话引用批注: one quoted fragment + the user's inline annotation.
+ * Schema pinned by ticket #101: quoted: [{sourceThread, sourceSeq, text,
+ * comment}] - rides the turn body, persists on the user_message item, and
+ * is injected into the kernel prompt at session assembly (zero new channel).
+ */
+export type QuotedRef = {
+  sourceThread: string
+  sourceSeq: number
+  text: string
+  comment?: string
+}
+
 export type RuntimeDisclosureMetadata = {
   displayText?: string
   attachmentIds?: string[]
@@ -45,6 +58,7 @@ export type RuntimeDisclosureMetadata = {
   skillInjectionBytes?: number
   child?: RuntimeChildMetadata
   sources?: WebCitationSource[]
+  quoted?: QuotedRef[]
 }
 
 export type UserInputOption = {
@@ -428,6 +442,9 @@ export interface AgentProvider {
         title?: string
       }
       attachmentIds?: string[]
+      /** #101 会话引用批注: quote blocks riding the turn body
+       * (schema: quoted: [{sourceThread, sourceSeq, text, comment}]). */
+      quoted?: QuotedRef[]
     }
   ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string }>
   reviewThread?(

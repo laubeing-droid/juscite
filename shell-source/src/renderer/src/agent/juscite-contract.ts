@@ -318,6 +318,13 @@ export type CoreTurnJson = {
   error?: string
 }
 
+export type CoreQuotedRefJson = {
+  sourceThread: string
+  sourceSeq: number
+  text: string
+  comment?: string
+}
+
 export type CoreTurnItemJson = {
   id: string
   turnId: string
@@ -329,6 +336,7 @@ export type CoreTurnItemJson = {
   kind: string
   text?: string
   displayText?: string
+  quoted?: CoreQuotedRefJson[]
   toolName?: string
   callId?: string
   toolKind?: 'tool_call' | 'command_execution' | 'file_change'

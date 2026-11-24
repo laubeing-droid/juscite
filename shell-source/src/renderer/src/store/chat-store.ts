@@ -148,6 +148,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   unreadThreadIds: {},
   sideConversations: {},
   sidePanel: { open: false, activeSideId: null, carryContext: false },
+  quoteTrace: null,
+  setQuoteTrace: (trace) => set({ quoteTrace: trace }),
   clawChannels: [],
   activeClawChannelId: '',
 

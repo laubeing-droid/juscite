@@ -18,6 +18,7 @@ import {
   ListTodo,
   Loader2,
   MessageCircleMore,
+  MessageSquareQuote,
   Minimize2,
   PauseCircle,
   Pencil,
@@ -39,6 +40,8 @@ import type { AttachmentReference, ReviewTarget } from '../../agent/types'
 import { SendIcon } from '../icons/SendIcon'
 import { useChatStore } from '../../store/chat-store'
 import { normalizeWorkspaceRoot } from '../../lib/workspace-path'
+import type { ComposerQuotedRef } from '../../lib/quoted-refs'
+import { QUOTED_MAX_REFS } from '../../lib/quoted-refs'
 import {
   filterWorkspaceFileMentionSuggestions,
   formatComposerFileMentionToken,
@@ -142,6 +145,10 @@ type Props = {
   onRemoveAttachment?: (id: string) => void
   onAddFileReference?: (reference: ComposerFileReference) => void
   onRemoveFileReference?: (relativePath: string) => void
+  /** #101 会话引用批注: composer 引用面（缺省=入口不渲染，如侧会话 composer）。 */
+  quotedRefs?: ComposerQuotedRef[]
+  onOpenQuotePicker?: () => void
+  onRemoveQuotedRef?: (index: number) => void
   onSend: () => void
   onInterrupt: (options?: { discard?: boolean }) => void
   onInterruptAndSend?: () => void
@@ -597,6 +604,9 @@ export function FloatingComposer({
   onRemoveAttachment,
   onAddFileReference,
   onRemoveFileReference,
+  quotedRefs = [],
+  onOpenQuotePicker,
+  onRemoveQuotedRef,
   onSend,
   onInterrupt,
   onInterruptAndSend,
@@ -667,9 +677,12 @@ export function FloatingComposer({
   const canSend = canCompose && (
     input.trim().length > 0 ||
     (attachmentUploadEnabled && attachments.length > 0) ||
-    (fileReferenceEnabled && fileReferences.length > 0)
+    (fileReferenceEnabled && fileReferences.length > 0) ||
+    quotedRefs.length > 0
   )
   const canPickAttachment = canCompose && attachmentUploadEnabled && !attachmentUploadBusy
+  const quoteFaceEnabled = !compact && route === 'chat' && Boolean(onOpenQuotePicker)
+  const canOpenQuotePicker = canCompose && quoteFaceEnabled && quotedRefs.length < QUOTED_MAX_REFS
   const showIntentToolbar = !compact && route === 'chat'
   const showComposerMenuButton = showIntentToolbar
   const canTogglePlanMode = canCompose && Boolean(onPlanCommand)
@@ -1523,6 +1536,23 @@ export function FloatingComposer({
                 <div className="my-1 h-px bg-[color-mix(in_srgb,var(--ds-border-muted)_70%,transparent)]" />
               </>
             ) : null}
+            {quoteFaceEnabled ? (
+              <button
+                type="button"
+                data-101-quote-menu-item
+                disabled={!canOpenQuotePicker}
+                onClick={() => {
+                  if (!canOpenQuotePicker) return
+                  setComposerMenuOpen(false)
+                  onOpenQuotePicker?.()
+                  draft.focusComposer()
+                }}
+                className="ds-no-drag mx-1.5 flex h-8 w-[calc(100%_-_0.75rem)] items-center gap-2 rounded-[12px] px-3 text-left transition hover:bg-ds-hover hover:text-ds-ink disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-ds-muted"
+              >
+                <MessageSquareQuote className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} />
+                <span className="min-w-0 flex-1 truncate">{t('quoteMenuItem')}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={!canTogglePlanMode}
@@ -1859,6 +1889,49 @@ export function FloatingComposer({
             onCompositionEnd={draft.onCompositionEnd}
             onKeyDown={handleComposerKeyDown}
           />
+          {quotedRefs.length > 0 ? (
+            <div className="flex flex-col gap-1.5 px-1">
+              {quotedRefs.map((ref, index) => (
+                <span
+                  key={`${ref.sourceThread}-${ref.sourceSeq}-${index}`}
+                  data-101-quote-chip
+                  className="ds-no-drag flex max-w-full items-start gap-2 rounded-[12px] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_80%,transparent)] px-2.5 py-1.5 text-left"
+                >
+                  <MessageSquareQuote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.8} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="max-w-44 truncate text-[12px] font-semibold text-ds-muted">
+                        {ref.sourceTitle?.trim() || t('quoteSourceFallback')}
+                      </span>
+                      <span className="shrink-0 rounded-md border border-ds-border-muted px-1.5 py-0 text-[10.5px] font-semibold text-ds-faint">
+                        {t('quoteSeqBadge', { seq: ref.sourceSeq })}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block line-clamp-2 text-[12px] leading-4 text-ds-muted">
+                      {ref.text}
+                    </span>
+                    {ref.comment?.trim() ? (
+                      <span className="mt-0.5 block truncate text-[11.5px] leading-4 text-accent">
+                        {t('quoteCommentPrefix')}
+                        {ref.comment}
+                      </span>
+                    ) : null}
+                  </span>
+                  {onRemoveQuotedRef ? (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveQuotedRef(index)}
+                      className="mt-0.5 rounded-full p-0.5 text-ds-faint transition hover:bg-ds-hover hover:text-ds-ink"
+                      aria-label={t('quoteRemoveChip')}
+                      title={t('quoteRemoveChip')}
+                    >
+                      <X className="h-3 w-3" strokeWidth={2} />
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {fileReferences.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 px-1">
               {fileReferences.map((reference) => (

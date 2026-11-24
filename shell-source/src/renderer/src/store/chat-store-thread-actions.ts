@@ -428,6 +428,7 @@ export function createThreadActions(
       const reasoningEffort = overrides?.reasoningEffort?.trim()
       const attachmentIds = overrides?.attachmentIds?.filter((id) => id.trim().length > 0)
       const attachments = overrides?.attachments?.filter((attachment) => attachment.id.trim().length > 0)
+      const quoted = overrides?.quoted?.filter((ref) => ref.text.trim().length > 0)
       set((s) => ({
         queuedMessages: [
           ...s.queuedMessages,
@@ -441,7 +442,8 @@ export function createThreadActions(
             ...(reasoningEffort ? { reasoningEffort } : {}),
             ...(overrides?.guiPlan ? { guiPlan: overrides.guiPlan } : {}),
             ...(attachmentIds?.length ? { attachmentIds } : {}),
-            ...(attachments?.length ? { attachments } : {})
+            ...(attachments?.length ? { attachments } : {}),
+            ...(quoted?.length ? { quoted } : {})
           }
         ],
         error: null,
@@ -465,6 +467,8 @@ export function createThreadActions(
       queued?.attachments ??
       overrides?.attachments?.filter((attachment) => attachment.id.trim().length > 0) ??
       []
+    const quoted =
+      queued?.quoted ?? overrides?.quoted?.filter((ref) => ref.text.trim().length > 0) ?? []
     let activeThreadId = get().activeThreadId
     const displayText = queued?.displayText ?? overrides?.displayText?.trim() ?? trimmedText
     const userDisplayText = displayText !== trimmedText ? displayText : undefined
@@ -507,12 +511,13 @@ export function createThreadActions(
           createdAt: new Date(now).toISOString(),
           text: displayText,
           ...(userModelChip ? { modelLabel: userModelChip } : {}),
-          ...(userDisplayText || attachmentIds.length || attachments.length
+          ...(userDisplayText || attachmentIds.length || attachments.length || quoted.length
             ? {
                 meta: {
                   ...(userDisplayText ? { displayText: userDisplayText } : {}),
                   ...(attachmentIds.length ? { attachmentIds } : {}),
-                  ...(attachments.length ? { attachments } : {})
+                  ...(attachments.length ? { attachments } : {}),
+                  ...(quoted.length ? { quoted } : {})
                 }
               }
             : {})
@@ -623,7 +628,8 @@ export function createThreadActions(
         ...(reasoningEffort ? { reasoningEffort } : {}),
         ...(runtimeDisplayText ? { displayText: runtimeDisplayText } : {}),
         ...((queued?.guiPlan ?? overrides?.guiPlan) ? { guiPlan: queued?.guiPlan ?? overrides?.guiPlan } : {}),
-        ...(attachmentIds.length ? { attachmentIds } : {})
+        ...(attachmentIds.length ? { attachmentIds } : {}),
+        ...(quoted.length ? { quoted } : {})
       })
       // Mirror the composer model selection against the runtime's stable
       // user_message item id so the badge survives page refresh / thread

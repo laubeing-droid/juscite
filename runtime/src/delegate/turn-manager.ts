@@ -9,6 +9,7 @@ import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from
 import { RuntimeApiError } from '../contract/types.js';
 import type { TurnDelegate } from './types.js';
 import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.js';
+import { validateQuotedRefs, type QuotedRef } from '../shared/quoted-ref.js';
 import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface StartTurnParams {
@@ -22,6 +23,11 @@ export interface StartTurnParams {
    * (original StartTurnRequest.guiPlan) - advertised with the turn so
    * create_plan writes only the reserved path. Persisted on the turn row. */
   guiPlan?: GuiPlanContext;
+  /** #101 会话引用批注: the renderer-advertised quote blocks
+   * (quoted: [{sourceThread, sourceSeq, text, comment}]). Validated at this
+   * door (invalid = named 400) and persisted on the user_message item; the
+   * delegates inject them into the kernel prompt at session assembly. */
+  quoted?: QuotedRef[];
   attachmentIds?: string[];
   attachments?: unknown[];
 }
@@ -89,6 +95,15 @@ export class TurnManager {
       if (!verdict.ok) throw new RuntimeApiError('validation_error', `invalid guiPlan: ${verdict.issues.join('; ')}`, 400);
       guiPlan = verdict.context;
     }
+    // #101: the quote blocks validate at the door too (same discipline as
+    // guiPlan above) - an invalid quoted entry is a named 400, never a
+    // silently dropped field.
+    let quoted: QuotedRef[] | undefined;
+    if (params.quoted !== undefined) {
+      const verdict = validateQuotedRefs(params.quoted);
+      if (!verdict.ok) throw new RuntimeApiError('validation_error', `invalid quoted: ${verdict.issues.join('; ')}`, 400);
+      quoted = verdict.refs.length > 0 ? verdict.refs : undefined;
+    }
     const running = this.store.runningTurnOfThread(threadId);
     if (running) {
       throw new RuntimeApiError('turn_in_progress', `thread ${threadId} already has a running turn`, 409);
@@ -115,6 +130,10 @@ export class TurnManager {
         kind: 'user_message',
         text: params.prompt,
         displayText: params.displayText ?? params.prompt,
+        // #101: quote blocks persist on the item (single truth - what the
+        // door validated is what the wire face echoes and what the delegates
+        // inject at session assembly).
+        ...(quoted ? { quoted } : {}),
         // C4 继承通道（原版 attachmentIdsForTurn 的 persisted 面）: the
         // reference ids persist on the user_message item - later turns in
         // this thread inherit them regardless of prompt wording.
@@ -127,7 +146,7 @@ export class TurnManager {
       // async execution - POST returns immediately (original contract)
       const ac = new AbortController();
       this.aborts.set(turn.id, ac);
-      void this.runTurn(turn, params, ac).finally(() => this.aborts.delete(turn.id));
+      void this.runTurn(turn, params, ac, quoted).finally(() => this.aborts.delete(turn.id));
 
       return { threadId, turnId: turn.id, userMessageItemId: userItem.id };
     } catch (err: any) {
@@ -138,7 +157,7 @@ export class TurnManager {
     }
   }
 
-  private async runTurn(turn: TurnRecord, params: StartTurnParams, ac: AbortController): Promise<void> {
+  private async runTurn(turn: TurnRecord, params: StartTurnParams, ac: AbortController, quoted: QuotedRef[] | undefined): Promise<void> {
     const signal = ac.signal;
     // A9: the reserved plan context reads back from the persisted turn row
     // (single truth - what startTurn validated and stored is what runs)
@@ -265,6 +284,9 @@ export class TurnManager {
         // carries the plan-mode instruction (original modeInstruction channel)
         mode: params.mode ?? this.store.getThread(turn.thread_id)?.mode,
         ...(turnGuiPlan ? { guiPlan: turnGuiPlan } : {}),
+        // #101: the door-validated quote blocks ride to the delegate so the
+        // kernel prompt carries them at session assembly (zero new channel).
+        ...(quoted ? { quoted } : {}),
         approvalPolicy: this.approvalPolicy,
         workspace: this.store.getThread(turn.thread_id)?.workspace,
         ...(attachments ? { attachments } : {}),

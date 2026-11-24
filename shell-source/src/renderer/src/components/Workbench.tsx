@@ -27,6 +27,11 @@ import { Sidebar } from './chat/Sidebar'
 import { WorkbenchTopBar, type RightPanelMode } from './chat/WorkbenchTopBar'
 import { MessageTimeline } from './chat/MessageTimeline'
 import { FloatingComposer, type ComposerFileReference } from './chat/FloatingComposer'
+import { QuotePickerDialog } from './chat/QuotePickerDialog'
+import {
+  wireQuotedRefs,
+  type ComposerQuotedRef
+} from '../lib/quoted-refs'
 import {
   buildSelectedSkillPrompt,
   type ComposerSkillSelection
@@ -344,6 +349,8 @@ export function Workbench(): ReactElement {
   }, [])
   const legalResearch = useLegalResearch()
   const [composerFileReferences, setComposerFileReferences] = useState<ComposerFileReference[]>([])
+  const [composerQuotedRefs, setComposerQuotedRefs] = useState<ComposerQuotedRef[]>([])
+  const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [attachmentUploadBusy, setAttachmentUploadBusy] = useState(false)
   const [attachmentUploadError, setAttachmentUploadError] = useState<string | null>(null)
   const [connectPhoneSidebarOpen, setConnectPhoneSidebarOpen] = useState(false)
@@ -925,8 +932,10 @@ export function Workbench(): ReactElement {
     const attachments = route === 'chat' ? composerAttachments : []
     const attachmentIds = attachments.map((attachment) => attachment.id)
     const fileReferences = route === 'chat' ? composerFileReferences : []
+    const quoted = route === 'chat' ? wireQuotedRefs(composerQuotedRefs) : []
     const reasoningEffort = composerReasoningEffortRequestValue(composerReasoningEffort)
-    if (!v && attachmentIds.length === 0 && fileReferences.length === 0) return
+    if (!v && attachmentIds.length === 0 && fileReferences.length === 0 && quoted.length === 0) return
+    const quotedOnly = !v && quoted.length > 0
     const emptyPrompt =
       fileReferences.length > 0 && attachmentIds.length > 0
         ? t('composerFileAndAttachmentOnlyPrompt')
@@ -935,12 +944,14 @@ export function Workbench(): ReactElement {
           : t('composerAttachmentOnlyPrompt')
     const emptyDisplayText = v
       ? undefined
-      : fileReferences.length > 0 && attachmentIds.length > 0
-        ? t('composerFileAndAttachmentOnlyDisplay', { count: fileReferences.length })
-        : fileReferences.length > 0
-          ? t('composerFileOnlyDisplay', { count: fileReferences.length })
-          : t('composerAttachmentOnlyDisplay')
-    const messageText = v || emptyPrompt
+      : quotedOnly
+        ? t('quoteOnlyDisplay')
+        : fileReferences.length > 0 && attachmentIds.length > 0
+          ? t('composerFileAndAttachmentOnlyDisplay', { count: fileReferences.length })
+          : fileReferences.length > 0
+            ? t('composerFileOnlyDisplay', { count: fileReferences.length })
+            : t('composerAttachmentOnlyDisplay')
+    const messageText = v || (quotedOnly ? t('quoteOnlyPrompt') : emptyPrompt)
     const prepareChatMessage = async (): Promise<{ text: string; displayText?: string } | null> => {
       if (fileReferences.length === 0) {
         return {
@@ -988,10 +999,12 @@ export function Workbench(): ReactElement {
       setSelectedComposerSkill(null)
       clearComposerAttachments()
       clearComposerFileReferences()
+      clearComposerQuotedRefs()
       void sendPlanTurn(prepared.text, {
         ...(prepared.displayText ? { displayText: prepared.displayText } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
-        ...(attachmentIds.length ? { attachmentIds, attachments } : {})
+        ...(attachmentIds.length ? { attachmentIds, attachments } : {}),
+        ...(quoted.length ? { quoted } : {})
       })
       return
     }
@@ -1090,11 +1103,17 @@ export function Workbench(): ReactElement {
     setSelectedComposerSkill(null)
     clearComposerAttachments()
     clearComposerFileReferences()
+    clearComposerQuotedRefs()
     void sendMessage(prepared.text, mode === 'plan' ? 'plan' : 'agent', {
       ...(prepared.displayText ? { displayText: prepared.displayText } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
-      ...(attachmentIds.length ? { attachmentIds, attachments } : {})
+      ...(attachmentIds.length ? { attachmentIds, attachments } : {}),
+      ...(quoted.length ? { quoted } : {})
     })
+  }
+
+  const clearComposerQuotedRefs = (): void => {
+    setComposerQuotedRefs([])
   }
 
   const openThread = (id: string): void => {
@@ -1635,6 +1654,11 @@ export function Workbench(): ReactElement {
                 onRemoveAttachment={removeComposerAttachment}
                 onAddFileReference={addComposerFileReference}
                 onRemoveFileReference={removeComposerFileReference}
+                quotedRefs={composerQuotedRefs}
+                onOpenQuotePicker={() => setQuotePickerOpen(true)}
+                onRemoveQuotedRef={(index) =>
+                  setComposerQuotedRefs((current) => current.filter((_, i) => i !== index))
+                }
                 queuedMessages={queuedMessages}
                 onRemoveQueuedMessage={removeQueuedMessage}
                 onGuideQueuedMessage={handleGuideQueuedMessage}
@@ -1664,6 +1688,13 @@ export function Workbench(): ReactElement {
           {route === 'chat' ? (
             <SideConversationPanel rightOffset={rightPanelVisible ? rightSidebarWidth + 24 : 24} />
           ) : null}
+
+          <QuotePickerDialog
+            open={quotePickerOpen}
+            onClose={() => setQuotePickerOpen(false)}
+            onAdd={(ref) => setComposerQuotedRefs((current) => [...current, ref])}
+            existingCount={composerQuotedRefs.length}
+          />
 
           {route === 'chat' ? (
             <Suspense fallback={null}>

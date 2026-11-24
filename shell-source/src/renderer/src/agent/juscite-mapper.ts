@@ -2,6 +2,7 @@ import type {
   ChatBlock,
   CompactionEventPayload,
   NormalizedThread,
+  QuotedRef,
   ReviewBlock,
   ReviewEventPayload,
   ReviewOutput,
@@ -22,6 +23,7 @@ import type {
 import { redactSecrets, redactSecretText } from '@shared/secret-redaction'
 import type {
   CoreChildRuntimeMetadataJson,
+  CoreQuotedRefJson,
   CoreRuntimeEventJson,
   CoreThreadGoalJson,
   CoreThreadTodoListJson,
@@ -271,6 +273,27 @@ function applyRuntimeDisclosureMeta(
     meta.skillInjectionBytes = item.skillInjectionBytes
   }
   if (normalizedChild) meta.child = normalizedChild
+  // #101 会话引用批注: shape-check the persisted quote blocks defensively
+  // (corrupt/foreign payloads degrade to absent - never render garbage).
+  const quoted = quotedRefsFromItem(item)
+  if (quoted) meta.quoted = quoted
+}
+
+function quotedRefsFromItem(item: CoreTurnItemJson): QuotedRef[] | undefined {
+  const raw = item.quoted
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const refs: QuotedRef[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const candidate = entry as Partial<CoreQuotedRefJson>
+    const sourceThread = typeof candidate.sourceThread === 'string' ? candidate.sourceThread.trim() : ''
+    const text = typeof candidate.text === 'string' ? candidate.text : ''
+    const sourceSeq = candidate.sourceSeq
+    if (!sourceThread || !text.trim() || typeof sourceSeq !== 'number' || sourceSeq < 1) continue
+    const comment = typeof candidate.comment === 'string' && candidate.comment.trim() ? candidate.comment.trim() : undefined
+    refs.push({ sourceThread, sourceSeq, text, ...(comment ? { comment } : {}) })
+  }
+  return refs.length > 0 ? refs : undefined
 }
 
 function extractToolSources(item: CoreTurnItemJson): Array<Record<string, string>> | undefined {

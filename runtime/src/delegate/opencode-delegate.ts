@@ -17,6 +17,7 @@ import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
 import type { SkillResolver, SkillResolution } from '../tools/skill-injection.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
+import type { QuotedRef } from '../shared/quoted-ref.js';
 import { attachmentPromptBlocks, clampAttachmentContext } from '../attachments/attachment-turn.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 import { routeAutoModel, resolveSelectionModel, type KernelModelRef, type ModelCatalog } from '../server/model-face.js';
@@ -164,6 +165,32 @@ export function withAttachmentInjection(prompt: string, attachments: import('../
   const blocks = attachmentPromptBlocks(attachments);
   if (!blocks) return prompt;
   return `${prompt}\n\n${clampAttachmentContext(blocks)}`;
+}
+
+/** #101 会话引用批注 injection channel: append the turn's quote blocks
+ * (quoted fragment + the user's annotation each) to the kernel-facing
+ * prompt at session assembly - the model receives the reference plus the
+ * annotation as deterministic context, zero new channel. Appended after the
+ * attachment wrap: quotes are authored per-turn user content referencing
+ * prior conversation, so they ride closest to the message it annotates.
+ * No-op without refs - quote-less turns keep their exact prompt bytes
+ * (the injection family rule). Clamped like the attachment face
+ * (MAX_QUOTED_CONTEXT_CHARS). */
+export const MAX_QUOTED_CONTEXT_CHARS = 16_000;
+
+/** Exported for the codex delegate (ISSUES-05): same injection channel. */
+export function withQuotedInjection(prompt: string, quoted: QuotedRef[] | undefined): string {
+  if (!quoted || quoted.length === 0) return prompt;
+  const lines: string[] = ['<quoted_references>'];
+  quoted.forEach((ref, index) => {
+    lines.push(`[引用${index + 1}] 来源会话 ${ref.sourceThread} · 第${ref.sourceSeq}条`);
+    lines.push(ref.text.split(/\r?\n/).map((line) => `> ${line}`).join('\n'));
+    if (ref.comment?.trim()) lines.push(`批注: ${ref.comment.trim()}`);
+  });
+  lines.push('</quoted_references>');
+  const block = lines.join('\n');
+  const clamped = block.length > MAX_QUOTED_CONTEXT_CHARS ? block.slice(0, MAX_QUOTED_CONTEXT_CHARS) : block;
+  return `${prompt}\n\n${clamped}`;
 }
 
 export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
@@ -373,20 +400,26 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
     // to the message; the seed guard covers them the same way.
     // A9 ⑥: the plan-mode instruction is the innermost wrap (plan-active
     // turns only; agent-mode turns keep byte-identical prompts).
-    const kernelPrompt = withAttachmentInjection(
-      withMemoryInjection(
-        withSkillInjection(
-          withPlanModeInjection(
-            isLegalResearchWorkflowPrompt(input.prompt)
-              ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
-              : input.prompt,
-            input,
+    // #101 ⑦: the quote blocks append after the attachment wrap (authored
+    // per-turn user content referencing prior conversation - closest to the
+    // message it annotates); quote-less turns keep byte-identical prompts.
+    const kernelPrompt = withQuotedInjection(
+      withAttachmentInjection(
+        withMemoryInjection(
+          withSkillInjection(
+            withPlanModeInjection(
+              isLegalResearchWorkflowPrompt(input.prompt)
+                ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+                : input.prompt,
+              input,
+            ),
+            skillResolution,
           ),
-          skillResolution,
+          memoryResolution,
         ),
-        memoryResolution,
+        input.attachments,
       ),
-      input.attachments,
+      input.quoted,
     );
     // A3+K1 (ROADMAP B7): resolve THIS turn's kernel model reference once -
     // selection token -> catalog entry; "auto" routes over the USER's prompt.
