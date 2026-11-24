@@ -264,14 +264,39 @@ export class OpencodeSidecar {
       for (const h of this.exitHandlers) h();
     });
 
+    // PIT #62 (R-03): spawn failures (ENOENT/EACCES - the resolved kernel
+    // vanished between resolveBin and spawn, or is not executable) surface
+    // ONLY on this async 'error' event. With no listener the EventEmitter
+    // throw escapes as an uncaught exception and kills the whole runtime
+    // process. Converge exactly like 'exit' does (same generation guard, same
+    // dependent notification) and fail the pending start() fast instead of
+    // polling waitReady until the full timeout with a phantom port.
+    let spawnFailed: Error | null = null;
+    const spawnFailure = new Promise<never>((_, reject) => {
+      proc.on('error', (err: Error) => {
+        spawnFailed = err;
+        if (gen === this.generation) {
+          this.state = 'unavailable';
+          this.lastError = redact(`sidecar spawn error: ${err?.message ?? String(err)} ${this.lastError.slice(-512)}`);
+          this.endpoint = undefined;
+        }
+        // BH-09 semantics: dependents must drop cached endpoints on EVERY
+        // spawn failure, superseded ones included.
+        for (const h of this.exitHandlers) h();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      });
+    });
+
     try {
-      await this.waitReady(port, timeoutMs, gen);
+      await Promise.race([spawnFailure, this.waitReady(port, timeoutMs, gen)]);
     } catch (err: any) {
       // a superseded attempt (stop/restart bumped the generation) must not
       // clobber the state a newer start() already converged
       if (gen === this.generation) {
         this.state = 'unavailable';
-        this.lastError = String(err?.message ?? err);
+        // spawn errors already wrote their redacted lastError in the handler
+        // above; keep it instead of the raw Node message (redact discipline)
+        if (!spawnFailed) this.lastError = String(err?.message ?? err);
       }
       throw err;
     }
