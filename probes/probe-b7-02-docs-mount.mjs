@@ -13,16 +13,19 @@
  * 验收画像（票面 DoD「模板渲染产出真 docx（Word 可开）；{{var}} 缺字段如实报不静默」
  * + 挂载面探针 = juscite-dsh probe-docs/probe-docx/probe-documents/probe-docarchive
  * 四件的宿主挂载版微改）：
- *   M 挂载段：真宿主 mountFromManifest 全链——started=9 / failed=0 / skipped=0
+ *   M 挂载段：真宿主 mountFromManifest 全链——started=10 / failed=0 / skipped=0
  *      【批7-04 #22 联动 3→4、批7-05 #23 联动 4→5、批7-08 #26 联动 5→6、
- *      批7-09 #27 联动 6→7、data-provider=#122、knowledge=#121 批2 → 9】；
+ *      批7-09 #27 联动 6→7、data-provider=#122、knowledge=#121 批2 → 9、
+ *      calc=#113 → 10】；
  *      docs 模块 juscite.bridge.juscite-docs 18 工具落 ToolDecl + EXACT-NAME 出线
- *      （全池 50=9+7+18+2+1+6+1+6【批7-08 联动 31→33→34→40、批7-09 联动 40→41、
+ *      （全池 53=9+7+18+2+1+6+1+6+3【批7-08 联动 31→33→34→40、批7-09 联动 40→41、
  *      #121 批3 联动 41→47、#116 联动 47→50：docs 15→18 三新工具=learn_template/
- *      contract_review/evidence_list】）
+ *      contract_review/evidence_list、#113 联动 50→53：calc 三新工具=formula_lookup/
+ *      calc_crosscheck/calc_convert】）
  *      + 策略面；G2 柜台 /api/juscite-docs/* 18 条 fetch 路由（全池
  *      54=9+8+18+0+0+9+1+3+6【批7-08 联动 schedule-links 9 条、批7-09 联动 cases 1 条、
- *      #122 data-provider 3 条、#121 批6 knowledge client 6 条；docs 面 #116 零新增】）；
+ *      #122 data-provider 3 条、#121 批6 knowledge client 6 条；docs 面 #116 零新增、
+ *      calc 面 #113 零新增】）；
  *      内置模板幂等播种 2 件（民事起诉状/律师函，占位符按
  *      正文首次出现排序）；柜台审计簿留痕。docs 能力断言（T/X/K/F/D 段）零改动。
  *   T 模板 CRUD + 渲染段：CRUD 面经包导出 service（createDocsService——模型面
@@ -211,8 +214,8 @@ const toolErr = async (module, name, args) => {
 console.log('[b7-02] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=9 / failed=0 / skipped=0（7=批7 终态[flow=批7-04 #22、legal=批7-05 #23、schedule-links=批7-08 #26、cases=批7-09 #27 联动] + data-provider=#122 + knowledge=#121 批2 在树；失败具名不静默）',
-    report.started.length === 9 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → started=10 / failed=0 / skipped=0（7=批7 终态[flow=批7-04 #22、legal=批7-05 #23、schedule-links=批7-08 #26、cases=批7-09 #27 联动] + data-provider=#122 + knowledge=#121 批2 + calc=#113 在树；失败具名不静默）',
+    report.started.length === 10 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/docs模块名', 'docs 模块 = juscite.bridge.juscite-docs 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === DOCS_MODULE),
@@ -222,19 +225,20 @@ console.log('[b7-02] M 挂载段');
   check('M3/docs十八工具', 'docs 18 工具全部落 ToolDecl（name 逐一对表；15 既有 + #116 联动 15→18：learn_template/contract_review/evidence_list 三件）',
     DOCS_TOOLS.every((n) => docsTools.includes(n)) && docsTools.length === 18, docsTools.sort().join(','));
 
-  check('M4/出线面', '全池 50 工具名（9+7+18+2+1+6+1+6[knowledge 6=#121 批3 在树；docs 18=#116 联动]，flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09）经 registerToolNames EXACT-NAME 出线；docs 18 在列',
-    externalNames.length === 50 && DOCS_TOOLS.every((n) => externalNames.includes(n)),
+  check('M4/出线面', '全池 53 工具名（9+7+18+2+1+6+1+6+3[knowledge 6=#121 批3 在树；docs 18=#116 联动；calc 3=#113 联动 formula_lookup/calc_crosscheck/calc_convert]，flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09）经 registerToolNames EXACT-NAME 出线；docs 18 在列',
+    externalNames.length === 53 && DOCS_TOOLS.every((n) => externalNames.includes(n)),
     externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 50[批7-09 联动 40→41、#121 批3 联动 41→47、#116 联动 47→50]）',
-    externalPolicies.length === 50 && DOCS_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
+  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 53[批7-09 联动 40→41、#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53]）',
+    externalPolicies.length === 53 && DOCS_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 18 条 exact 路由入 G2 柜台（全池 54=9+8+18+0+0+9+1+3[data-provider=#122]+6[knowledge client=#121 批6 在树]；docs 路由面 #116 零新增；flow=批7-04 与 legal=批7-05 均零 HTTP 面；HTTP 服务接线属 #21 具名残项）',
+  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 18 条 exact 路由入 G2 柜台（全池 54=9+8+18+0+0+9+1+3[data-provider=#122]+6[knowledge client=#121 批6 在树]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 均零 HTTP 面；HTTP 服务接线属 #21 具名残项）',
     docsRoutes.length === 18 && routes.length === 54
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
+    && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
     && docsRoutes.every((p) => p.startsWith('/api/juscite-docs/')),
     `docs=${docsRoutes.length} total=${routes.length}`);
 
@@ -249,8 +253,8 @@ console.log('[b7-02] M 挂载段');
     JSON.stringify(seeded.map((t) => [t.name, t.placeholders])));
 
   const audit = host.auditLogList();
-  check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 50 笔[#121 批3 联动 41→47、#116 联动 47→50] + connection.fetch.register 54 笔[#122 45→48、#121 批6 联动 48→54]，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 50
+  check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 53 笔[#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53] + connection.fetch.register 54 笔[#122 45→48、#121 批6 联动 48→54；#113 联动 54 不变=calc 零 HTTP 面]，四元组形态）',
+    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 53
     && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 54
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);

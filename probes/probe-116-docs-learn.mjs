@@ -10,8 +10,8 @@
  * probe-host-route-table 既有守卫照跑）。
  *
  * 断言分相：
- *   M  挂载段：真宿主 mountFromManifest 全链（9 包在树：7+data-provider #122+
- *      knowledge #121 批2）；docs 模块 18 工具（15+#116 三件）落 ToolDecl，
+ *   M  挂载段：真宿主 mountFromManifest 全链（10 包在树：7+data-provider #122+
+ *      knowledge #121 批2+calc #113）；docs 模块 18 工具（15+#116 三件）落 ToolDecl，
  *      learn_template/contract_review/evidence_list 三名经 registerToolNames
  *      EXACT-NAME 出线、策略随出线（缺省 on-request=写面过审批门）。
  *   L  模板学习段（#102 DoD 1）：合成历史文书 3 份（民事起诉状/民事答辩状/
@@ -260,8 +260,8 @@ const toolRun = async (module, name, args) => {
 console.log('[p116] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → 9 包在树全 started / failed=0 / skipped=0（7=批7 终态 + data-provider #122 + knowledge #121 批2；失败具名不静默）',
-    report.started.length === 9 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 10 包在树全 started / failed=0 / skipped=0（7=批7 终态 + data-provider #122 + knowledge #121 批2 + calc #113；失败具名不静默）',
+    report.started.length === 10 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/docs模块名', 'docs 模块 = juscite.bridge.juscite-docs 在 started',
     report.started.some((r) => r.module === DOCS_MODULE),
