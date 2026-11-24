@@ -22,9 +22,9 @@
 |---|---|---|
 | 批2 | 挂载骨架（模块 id `juscite.bridge.juscite-knowledge`，inject=['tools']，apply 空体）+ ks/ vendor + LICENSE/NOTICES/PROVENANCE | ✅ |
 | 批3（本批） | KS 子进程 spawn/探活/退役（`ks-host.mjs` + `ks/win-start.mjs` 垫片扩展）+ knowledge_* 六工具（`tools.mjs`，ctx.tools.register→EXACT-NAME→I-3 全既有链）+ 行 config→LLM env（U5）+ vendor Windows 路径修正三处 | ✅ 本批（探针 probes/probe-b11-knowledge-plugin.mjs 18/18） |
-| 批4 | 政策面 + EXACT-NAME 收口（模型真实调用） | 未施工 |
+| 批4 | 政策面 + EXACT-NAME 收口（模型真实调用） | ✅（探针 `probes/probe-b12-knowledge-model-wire.mjs` 14/14；本行状态批6 补正——原表漏更） |
 | 批5 | 孤儿语料迁移（knowledge_migrate 工具核已在批3，孤语发现/幂等对账本批接） | ✅ 本批（`migrate.mjs`：孤语发现/台账幂等/逐件回执；真迁移 `probes/probe-b13-migrate-real.mjs` @cat:一次性——旧库 `<userData>/knowledge/`（1 文件+1 伴生）已迁入生产 KS（wiki juscite-kb ready），对账清单 1/1 零静默丢、search 命中语料关键词「蓝鲸协议甲」、幂等重跑 skipped=total；合成机检门 `probes/probe-b13-knowledge-migrate.mjs` 16/16 ×2；LLM=合成内容派生 stub（U5 真凭据→行 config=批6），源目录只读 sha256 对账未动） |
-| 批6 | 壳 UI client 半（`exports["./client"]`）+ 壳设置→行 config 生产接线 | 未施工 |
+| 批6 | 壳 UI client 半（`exports["./client"]`）+ 壳设置→行 config 生产接线 | ✅ 本批（client 半：`client/knowledge-client.js` 壳侧栏 sidebar.pages keyed 页「知识库」——库面=上传[≤10/批+蒸馏轮询]/检索/页详情+原文跳转，问答=RAG prompt+侧会话 relation:'side' 复用+[来源 N] 芯片/链接→`raw/read` 原文；后端通道=本批 `client-api.mjs` 六条 G2 路由 `/api/juscite-knowledge/*`（同 KsHost 实例 1:1 代理，零路由表回归，ks-host.mjs 头注钉定姿势）；KS 解释器覆盖点 `JUSCITE_KS_NODE`（缺省 process.execPath 不变）；探针 `probes/probe-b14-knowledge-client.mjs` 四相[R 出线面/P plugin-api 全链含三负向/S 真壳 CDP 装载→上传→蒸馏→检索→问答→跳原文+4.5s 页体恒等/U 卸载无死入口] ×2 轮 ALL PASS 38/38+回归 b11 18/18、b12 14/14、b13 16/16）。**壳设置→行 config 真凭据生产接线不在本批**：批6 票面只钉壳 UI client 半且壳侧零施工红线，真凭据写面留收口轮/业主拍板。具名边界=仅收文本类文件、上传平铺文件名、模型名取壳设置 `agents.juscite.model`、AI 对话检索空窗重试≤3 次×3s[KS ready 后索引可见性有秒级滞后] |
 
 ## LLM 绑定（U5 决议，业主 2026-11-24；批3 已接线）
 

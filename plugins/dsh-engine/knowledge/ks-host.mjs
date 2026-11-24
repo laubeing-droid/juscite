@@ -79,6 +79,24 @@ function unreachable(msg) {
   return new Error(`knowledge_unreachable: ${msg}`);
 }
 
+/**
+ * KS 子进程解释器（批6 具名覆盖点，批3 缺省不变）：缺省 `process.execPath`
+ * （批3 钉定；探针态=hermes node，生产打包态=Electron 自身）。环境变量
+ * `JUSCITE_KS_NODE` 存在且文件在位时改用之——动机（probe-b14 S 相实证）：
+ * vendored better-sqlite3@13.2.0 的 win32 prebuild 在 electron-as-node
+ * （Electron 34/node20 ABI）下 `new Database()` dlopen 即 0xC0000005 段错误
+ * （同二进制 hermes node26 正常；runtime 自用 12.11.1 同 electron 正常）。
+ * 部署态经此覆盖把 KS 子进程钉到统一 node 通道；生产根治（重 pin 版本或随包
+ * node 通道）=打包轮/业主拍板另账，本覆盖不改变任何缺省行为。
+ */
+function ksExecPath() {
+  const override = process.env.JUSCITE_KS_NODE;
+  if (typeof override === 'string' && override.trim() && existsSync(override.trim())) {
+    return override.trim();
+  }
+  return process.execPath;
+}
+
 export class KsHost {
   constructor(cfg) {
     this.cfg = cfg;
@@ -109,7 +127,7 @@ export class KsHost {
       LLM_API_KEY: this.cfg.llm.apiKey,
       LLM_MODEL: this.cfg.llm.model,
     };
-    const child = spawn(process.execPath, [KS_ENTRY], {
+    const child = spawn(ksExecPath(), [KS_ENTRY], {
       cwd: KS_DIR, // ks/node_modules 外置闭包相对解析（better-sqlite3/@hono/node-server）
       env,
       stdio: ['ignore', 'ignore', 'pipe'],
