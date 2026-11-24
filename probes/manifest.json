@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 164,
+  "total": 169,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 141,
+    "守卫": 146,
     "一次性": 9,
     "视觉": 2
   },
@@ -175,6 +175,17 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-53-deferred-window-lifecycle.mjs",
+      "name": "probe-53-deferred-window-lifecycle.mjs",
+      "title": "PIT #53（RV-06）票面验收：默认启动",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-54-workspace-ipc-family.mjs",
       "name": "probe-54-workspace-ipc-family.mjs",
       "title": "PIT #54（RV-07）票面验收：工作区 IPC 族与",
@@ -186,9 +197,53 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-58-updater-stream-error.mjs",
+      "name": "probe-58-updater-stream-error.mjs",
+      "title": "PIT #58（RV-11）票面验收：更新安装包下载的",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-62-sidecar-spawn-error.mjs",
+      "name": "probe-62-sidecar-spawn-error.mjs",
+      "title": "PIT #62（R-03）票面验收：sidecar 子进程",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-80-settings-group-merge.mjs",
       "name": "probe-80-settings-group-merge.mjs",
       "title": "PIT #80（RV-33）票面验收：局部设置补丁的",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-81-gui-update-contract.mjs",
+      "name": "probe-81-gui-update-contract.mjs",
+      "title": "PIT #81（RV-34）票面验收：GUI 更新器只讲",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-85-updater-backpressure.mjs",
+      "name": "probe-85-updater-backpressure.mjs",
+      "title": "PIT #85（RV-38）票面验收：更新下载循环必须",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
