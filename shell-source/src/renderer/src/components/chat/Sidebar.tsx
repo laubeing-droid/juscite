@@ -244,7 +244,17 @@ export function Sidebar({
             {/* 批4-01（issue #4 项 1）SLOT-3：插件一级侧栏页行（§7.2——一行
                 命令行 + 整页内容组件；宿主管选中态，页体经 keyed outlet 换装） */}
             {pluginPages.map((entry) => {
-              const label = typeof entry.decl.label === 'function' ? entry.decl.label() : (entry.decl.label ?? entry.decl.id)
+              // PIT #59（RV-12）：decl.label() 是插件回调，本行求值属 Sidebar
+              // 自身 render，不在 SlotOutlet 的 SlotErrorBoundary 子树内——
+              // 抛错会一路塌到 AppShell 级 AppErrorBoundary（整壳降级）。
+              // 求值处捕获 + 稳定 fallback（宿主自有 decl.id，不经插件回调）：
+              // 只有该导航行降级，侧栏与聊天照常。
+              let label: string
+              try {
+                label = typeof entry.decl.label === 'function' ? entry.decl.label() : (entry.decl.label ?? entry.decl.id)
+              } catch {
+                label = entry.decl.id
+              }
               return (
                 <SidebarCommandRow
                   key={entry.entryId}
