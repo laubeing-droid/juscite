@@ -148,6 +148,14 @@ const PRESERVE_TIERS = [
 const PRESERVE_CAP_CENTS = 500000n; // 5000 元上限
 
 // ════════════ ④ 经济补偿 ════════════
+/** 公历真实性校验（#86：2026-02-30 这类不存在日历日=具名拒，不吃 Date 自动进位）。 */
+function assertRealCalendarDate(y: number, m: number, d: number, what: string): void {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    throw new CalcError('DATE_INVALID', `${what}不是真实公历日：${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  }
+}
+
 function serviceHalfMonths(hire: unknown, end: unknown): { full: number; rem: number; desc: string } {
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/;
   const hm = dm.exec(String(hire ?? ''));
@@ -155,6 +163,8 @@ function serviceHalfMonths(hire: unknown, end: unknown): { full: number; rem: nu
   if (!hm || !em) throw new CalcError('DATE_INVALID', '入职/解除日期格式应为 YYYY-MM-DD');
   const h = { y: +hm[1], m: +hm[2], d: +hm[3] };
   const e = { y: +em[1], m: +em[2], d: +em[3] };
+  assertRealCalendarDate(h.y, h.m, h.d, '入职日期');
+  assertRealCalendarDate(e.y, e.m, e.d, '解除日期');
   if (new Date(Date.UTC(e.y, e.m - 1, e.d)) < new Date(Date.UTC(h.y, h.m - 1, h.d))) {
     throw new CalcError('DATE_INVALID', '解除日早于入职日');
   }
@@ -458,12 +468,19 @@ const CALCS: Record<string, (p: Record<string, unknown>) => CalcResult> = {
     const principal = checkAmountRange(requireNonNegCents(p.principal_yuan, '本金'));
     const segments = Array.isArray(p.segments) ? p.segments as Record<string, unknown>[] : [];
     if (!segments.length) throw new CalcError('SEGMENTS_EMPTY', 'segments 为空：每段 {from,to,annual_rate_percent,rate_source}');
-    const daysOf = (a: string, b: string): number => {
-      const da = new Date(`${a}T00:00:00Z`);
-      const db = new Date(`${b}T00:00:00Z`);
-      if (Number.isNaN(da.getTime()) || Number.isNaN(db.getTime())) throw new CalcError('DATE_INVALID', `分段日期非法：${a}/${b}（YYYY-MM-DD）`);
-      return Math.round((db.getTime() - da.getTime()) / 86400000);
+    // #86：分段日期既查格式又查公历真实性——V8 会把 2026-02-30 自动进位成
+    // 03-02（NaN 检查看不见），逐字段回读比对才拦得住（与期限引擎反向校验同口径）
+    const realDateMsOf = (a: string, what: string): number => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a);
+      if (!m) throw new CalcError('DATE_INVALID', `分段日期非法：${a}（YYYY-MM-DD）`);
+      const y = +m[1], mo = +m[2], d = +m[3];
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+        throw new CalcError('DATE_INVALID', `分段${what}不是真实公历日：${a}`);
+      }
+      return dt.getTime();
     };
+    const daysOf = (a: string, b: string): number => Math.round((realDateMsOf(b, '止日') - realDateMsOf(a, '起日')) / 86400000);
     const rows: TierRow[] = [];
     let total = 0n;
     for (const [i, seg] of segments.entries()) {
