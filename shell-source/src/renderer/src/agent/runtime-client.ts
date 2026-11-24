@@ -1,5 +1,6 @@
 import type { AppSettingsPatch, AppSettingsV1 } from '@shared/app-settings'
 import type {
+  RuntimeReconnectResult,
   RuntimeRequestResult,
   SseEndPayload,
   SseErrorPayload,
@@ -46,11 +47,15 @@ class RendererRuntimeClient {
     return window.dsGui.runtimeRequest(path, method, body)
   }
 
-  async reconnectRuntime(): Promise<AppSettingsV1> {
-    const settings = await window.dsGui.reconnectRuntime()
-    this.cachedSettings = settings
-    this.settingsPromise = null
-    return settings
+  async reconnectRuntime(): Promise<RuntimeReconnectResult> {
+    // PIT #55 (RV-08)：重连回执是 {ready, port}（main reconnect() 的真实形状），
+    // 不是设置对象——绝不写入 cachedSettings（曾经按 AppSettingsV1 声明并缓存，
+    // 重连/切模型后 settings.agents.juscite 读链直接 TypeError）。
+    // 重连后立即失效设置缓存：下一次 getSettings 强制回 main 拉全量真设置
+    //（票面处置「重连完成后失效缓存并重新 getSettings」）；forceRefresh 恢复路径保留。
+    const receipt = await window.dsGui.reconnectRuntime()
+    this.invalidateSettings()
+    return receipt
   }
 
   startSse(threadId: string, sinceSeq: number, streamId?: string): Promise<{ streamId: string }> {

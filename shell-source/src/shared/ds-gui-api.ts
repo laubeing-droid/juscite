@@ -274,13 +274,19 @@ export type DocumentMaterialExtractionResult =
   | { ok: true; content: string }
   | { ok: false; message: string }
 
+/** PIT #55 (RV-08)：`runtime:reconnect` 的真实回执形状（main runtime-client
+ * `reconnect()` 返回 `{ready, port}`）。与设置对象是两种类型——renderer 侧
+ * 绝不把这张回执当 AppSettingsV1 缓存（曾经该声明，重连回执被写进
+ * cachedSettings，普通设置读取读 agents.juscite 即 TypeError）。 */
+export type RuntimeReconnectResult = { ready: boolean; port: number }
+
 export type DsGuiApi = {
   platform: string
   getSettings: () => Promise<AppSettingsV1>
   setSettings: (partial: AppSettingsPatch) => Promise<AppSettingsV1>
   getLocalFilePath: (file: File) => string
   runtimeRequest: (path: string, method?: string, body?: string) => Promise<RuntimeRequestResult>
-  reconnectRuntime: () => Promise<AppSettingsV1>
+  reconnectRuntime: () => Promise<RuntimeReconnectResult>
   // #97 全局离线开关（跑路版 A26 交互正本）：get=读 M21 闸状态；set=切闸
   // （on→运行时全出站具名拒绝，off→恢复；持久在 runtime 模块库，重启保持）。
   getAirplaneState: () => Promise<AirplaneStateResult>

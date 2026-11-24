@@ -63,7 +63,9 @@ describe('composer model provider switching', () => {
     }
     vi.spyOn(rendererRuntimeClient, 'getSettings').mockResolvedValue(currentSettings)
     const setSettings = vi.spyOn(rendererRuntimeClient, 'setSettings').mockResolvedValue(switchedSettings)
-    const reconnectRuntime = vi.spyOn(rendererRuntimeClient, 'reconnectRuntime').mockResolvedValue(switchedSettings)
+    // PIT #55：重连回执的真实形状是 {ready, port}（非设置对象——旧 mock 按
+    // 错误的 AppSettingsV1 声明回填整个设置对象，正是被审计钉住的缓存污染形状）。
+    const reconnectRuntime = vi.spyOn(rendererRuntimeClient, 'reconnectRuntime').mockResolvedValue({ ready: true, port: 8899 })
 
     let state = {
       composerModel: 'deepseek-chat',
