@@ -736,9 +736,14 @@ console.log('== 5) capabilities baseline (stub spawn) ==');
   // 端口，EADDRINUSE 物理不可能），readyLine 回带实际绑定端口（serve-entry
   // address().port），rt.base 就绪后重指；就绪窗口 15s→30s（门禁五件套并发
   // 跑时冷启动负载余量）。
+  // 2026-11-24 #98 门禁轮同类归因（同签名 1 FAILED of 25 复发）：DSH 插件池长到
+  // 9 包（批7-08/09+#122 步2 起），stub 冷启动就绪实测 10.5s（idle，89 笔柜台
+  // 登记）——门禁轮负载（同轮 b2-a4 93s vs 常态 18s ≈5x）下 30s 窗口超时。
+  // 就绪窗口 30s→90s=家族既有口径（b2-a4 :94 与 probe-98 :215 同 90s）；挂死
+  // stub 免疫（rt.dead 即刻返回，不虚耗窗口），断言面零弱化。
   const rt = spawnRt({ port: 0 });
   try {
-    const ready = await waitReady(rt, 30000);
+    const ready = await waitReady(rt, 90000);
     if (ready) {
       try {
         const bound = JSON.parse(ready);
