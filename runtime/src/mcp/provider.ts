@@ -789,7 +789,12 @@ export class McpToolProvider {
 
   /** Call one catalog tool with one reconnect attempt across candidates.
    * Auth/quota failures are deterministic - no retry (prompt guidance says
-   * switch source, retrying only burns quota). */
+   * switch source, retrying only burns quota).
+   * PIT #61 (RV-14): the transparent reconnect+retry only applies to
+   * read-only / explicitly idempotent tools. For any other tool a failed
+   * first attempt may have already taken effect remotely (write committed
+   * then connection dropped), so replaying it would duplicate a non-idempotent
+   * write - instead the caller gets a named MCP_WRITE_RESULT_UNKNOWN error. */
   async callTool(
     toolId: string,
     args: Record<string, unknown>,
@@ -815,6 +820,21 @@ export class McpToolProvider {
       if (options.signal?.aborted) throw error;
       const safeMessage = redactMcpErrorMessage(error, servers);
       if (isMcpAuthQuotaErrorText(safeMessage)) throw redactedMcpError(error, servers);
+      // PIT #61（RV-14）：透明重连重试只对只读/明确幂等工具开放——其余工具的
+      // 首次调用可能已在远端生效（先写入后断连），自动重放=重复提交非幂等写
+      // （票面锚：上层 1 次调用、合成远端写 2 次）。结果不明时具名抛
+      // MCP_WRITE_RESULT_UNKNOWN（调用方可见可辨），不重发；重试安全判定只信
+      // 具名注解（readOnlyHint / idempotentHint 显式 true），注解缺席=不可证
+      // 安全=不重试（fail-closed 同票面「只读或明确幂等才允许透明重试」）。
+      const annotations = record.annotations;
+      const replaySafe = annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
+      if (!replaySafe) {
+        const unknown = new Error(
+          `MCP_WRITE_RESULT_UNKNOWN: 工具 ${toolId} 首次调用失败且远端结果未知（可能已生效），`
+          + `为防重复提交未自动重试；请先核实远端状态再决定是否重发。原始错误：${safeMessage}`,
+        );
+        throw redactedMcpError(unknown, servers);
+      }
       try {
         const client = await this.reconnect(state);
         const retried = await client.callTool(
