@@ -17,7 +17,7 @@ import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
 import { OpencodeClient } from '../delegate/opencode-client.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
-import { GuiToolContext, GUI_TOOL_NAMES } from '../server/gui-tools.js';
+import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
 import { LEGAL_TOOL_NAMES, registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
 import { ApprovalGate } from '../server/approval-gate.js';
@@ -556,7 +556,17 @@ function main(): void {
     gate,
     userInputGate,
     approvalPolicy: config.approvalPolicy ?? 'auto',
-    registerToolNames: registerExternalToolNames,
+    registerToolNames: (names) => {
+      registerExternalToolNames(names);
+      // #121 批4（模型嘴面激活链收口，2026-11-24）：插件 EXACT-NAME 同步入
+      // gui-tool-context 上下文阶梯——stdio juscite-gui server 的 runDynamicTool
+      // 对每件插件工具先 resolveThreadContext(tool.name)（mcp-server.ts 同款，
+      // 外部 MCP 源由 provider.publishCatalogNames 走同一 registerExternalContext-
+      // ToolNames 出线），缺此登记 = mcpContextToolNameOf 不认名 → 409 no
+      // thread context（HEAD 复现在案）：模型回合经 stdio tools/call 调插件
+      // 工具必败。名单仍零猜测（挂载期 EXACT 名，B3 纪律）。
+      registerExternalContextToolNames(names);
+    },
     registerToolPolicies: registerExternalToolPolicies,
     logger: {
       info: (msg) => process.stderr.write(`[juscite runtime] ${msg}\n`),
