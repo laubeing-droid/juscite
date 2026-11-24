@@ -2,6 +2,8 @@
 
 Juscite 案件/日程读面的**提供方插件**（#122 步6，验收⑤；来源=本仓新写，非上游拷贝——见
 `plugins/dsh-engine/PROVENANCE.md` 对应节）。
+#114 butler 建包随票追加 `/manifest` `/law` 两读面（同一提供方模式只读扩面，
+消费方=butler 巡检三规则；跨票记账见 PROVENANCE.md #114 节）。
 
 ## 职责
 
@@ -15,6 +17,8 @@ Juscite 案件/日程读面的**提供方插件**（#122 步6，验收⑤；来�
 | `/api/juscite-data-provider/cases?id=` | `GET /v1/juscite.cases.registry/cases/:id` |
 | `/api/juscite-data-provider/schedule?limit=` | `GET /v1/juscite.schedule.board/events?limit=` |
 | `/api/juscite-data-provider/schedule?date=YYYY-MM-DD` | 上游列表 + 本地 start 日期过滤 |
+| `/api/juscite-data-provider/manifest?caseId=`（#114 追加） | `GET /v1/juscite.cases.registry/cases/:id/manifest` |
+| `/api/juscite-data-provider/law?wjbs=&as_of=YYYYMMDD`（#114 追加） | `GET /v1/juscite.law.library/effectivity?wjbs=&as_of=` |
 
 ## 数据源 = 回环，不开 runtime 后门
 

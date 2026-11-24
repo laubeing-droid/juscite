@@ -150,8 +150,8 @@ const toolErr = async (module, name, args) => {
 console.log('[p113] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → 10 包在树全 started / failed=0 / skipped=0（9=批7 终态 7+data-provider #122+knowledge #121 批2，+calc=#113；失败具名不静默）',
-    report.started.length === 10 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 11 包在树全 started / failed=0 / skipped=0（10=批7 终态 7+data-provider #122+knowledge #121 批2+calc #113，+butler=#114；失败具名不静默）',
+    report.started.length === 11 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/calc模块名', 'calc 模块 = juscite.bridge.juscite-calc 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === CALC_MODULE),
@@ -161,15 +161,15 @@ console.log('[p113] M 挂载段');
   check('M3/calc三工具', 'calc 3 工具（formula_lookup/calc_crosscheck/calc_convert）落 ToolDecl（name 逐一对表，恰 3 无多无少）',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 3, calcTools.sort().join(','));
 
-  check('M4/出线面', '#113 三新工具名经 registerToolNames EXACT-NAME 出线（全池 53 名在列=50+#113 3）',
-    CALC_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 53,
+  check('M4/出线面', '#113 三新工具名经 registerToolNames EXACT-NAME 出线（全池 55 名在列=53+#114 butler 2）',
+    CALC_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 55,
     `pool=${externalNames.length} calc=${CALC_TOOLS.filter((n) => externalNames.includes(n)).join(',')}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池保持 54 条=calc 零新增；inject 仅 tools）',
+  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 60 条=54+#114 data-provider 追加 2+butler 4，calc 本身零新增；inject 仅 tools）',
     host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && host.connectionFetchRoutesList().length === 54,
+    && host.connectionFetchRoutesList().length === 60,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 

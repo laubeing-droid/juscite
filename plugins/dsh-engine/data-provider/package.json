@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite data-provider Host half (#122 step 6): read-only aggregation of the runtime's existing case/schedule read routes, served as the provider plugin's standard same-origin HTTP face. Data is loopback-read from the runtime (/v1/juscite.cases.registry/*, /v1/juscite.schedule.board/*) over the standard authenticated HTTP face - no dedicated runtime data backdoor.",
+  "description": "Juscite data-provider Host half (#122 step 6; #114 added the manifest/law read faces for the butler consumer): read-only aggregation of the runtime's existing case/schedule/manifest/law-effectivity read routes, served as the provider plugin's standard same-origin HTTP face. Data is loopback-read from the runtime over the standard authenticated HTTP face - no dedicated runtime data backdoor.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",

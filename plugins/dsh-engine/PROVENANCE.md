@@ -516,3 +516,59 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   未随批重锚，本批归位后 +3=53]、probe-b7-02 M1/M4/M5/M6 负向/M8、
   probe-116 M1、probe-122-model-outlet POOL_TOOLS/A2/A3、
   probe-122-data-provider M1/M4/M5、probe-122-bundled-mount started/A3/A4）。
+
+## butler 包（#114 管家插件建包，2026-11-24；来源=本仓新写，非上游拷贝）
+
+- 来源：**本仓新写**（#114 插件整合矩阵 v3 域 8 建包票，吸收 #99 业主四问
+  已答；与 calc/data-provider 同一「本仓新写，SHA 随 git 提交自证」口径）。
+  四件套：`butler/index.js` + package.json + cordis.patch.yml + README.md。
+  模块 id `juscite.bridge.juscite-butler`（patch 行 id `juscite-butler`）。
+  inject=['tools','connection','storageDomain']。
+- 定位（票面原文）：一切「主动巡检/提醒/通知」功能点一包；三规则起步
+  （期限临近/证据缺口/法条变更），**只读零动作**（#99 拍板：不动数据不过
+  审批闸）。定时自持=**插件内 scheduler**（票面铁律 3④：不新造宿主注册面；
+  setInterval 60s unref + 3s 启动宽限首查 + dailyTime 当日到达判定 +
+  lastRunDate meta 表持久化重启不重跑）；手动「立即巡检」=butler_patrol_now
+  工具 + POST /api/juscite-butler/patrol 同一巡检核。
+- 数据通道改写记账（票面原文→现口径）：票面落点列 1 原文「M09/schedule-links/
+  cases/law-library 经 ctx hub 柜台」——hub 无业务数据柜台
+  （AUDIT-CONSISTENCY-20261123 H3），按 #94 第六节工程裁定（2026-11-24，
+  业主明示工程事项无须其裁决）改走**提供方插件标准接口**：本包=消费方，只读
+  GET /v1/dsh/plugin-api/api/juscite-data-provider/*（#122 步3 分派行）；
+  地址/凭据=同一 env 注入面 JUSCITE_RUNTIME_URL/JUSCITE_RUNTIME_TOKEN，
+  缺省具名 503 不冒充空数据。为支撑三规则，随本票对 data-provider 追加
+  `/manifest`（cases 准入 manifest）与 `/law`（law-library 效力面）两读面
+  （同一 loopbackRead 既有模式，只读 GET/HEAD；**跨票记账**：#122 步6 产物的
+  追加扩面，非重写，#122 票内回写时请并入其台账）。
+- 巡检规则三件（只读零动作；规则核=纯函数，导出供探针直调）：
+  `ruleDeadline`（M09 日程事件×deadlineWindowDays 临期窗口；过期未销具名
+  deadline_overdue）/ `ruleEvidence`（cases×准入 manifest 在案性；**已登记
+  逐份比对=M05 evidence registry pending 不冒充**；阶段自由文本不代判在办，
+  evidenceStageExclude 供终局阶段排除）/ `lawFindingOf`（lawWatch 关注清单×
+  law-library 效力面**基线状态** lccc SXX 闭集：03/04/05→law_change、
+  02→law_not_yet、未命中/闭集外→law_unknown fail-closed；时点窗口/
+  signs_current 不冒充时点比对）。残项具名：schedule-links 案件关联账富化
+  （日程无 caseId 维度）、自动抽取案件引用法条（引用引擎域）、壳侧通知接线
+  （见下）。
+- 通知面：outbox 落本包域存储（G5 storageDomain 既有柜台，butler_state 域，
+  tables=settings/notifications/runs/meta；同日同发现幂等去重=reminder_dispatch
+  去重账同款口径；有界 200/30 删最旧）；载荷 title/body 对齐 host.notification
+  capability 消费面主键（schedule-board ReminderDecision.notification 同款），
+  channels:{inApp,desktop} 标记双通道。**壳侧轮询/接线（renderer→plugin-api→
+  notification: IPC）=U04 既有链的壳侧残项**（本包零壳改动，不冒充已送达）。
+- 只读纪律（#99）：业务面全 GET 零写（上游写路由零桥接）；inject 无 approval；
+  events 不订阅不发射；本包唯一写=自身域存储（outbox/settings/runs/meta）。
+  启动序宽限：提供方地址未注入（serve-entry listen 回调晚于挂载）=调度面暂跳
+  具名 lastSchedulerError 下 tick 重试（boot 瞬态≠数据面故障，不刷失败通知）；
+  手动巡检无宽限=具名 patrol_error 通知（fail-closed）。
+- 工具面（2，ctx.tools.register→EXACT-NAME→tool-allowlist→审批门既有链）：
+  `butler_patrol_now`（on-request）/ `butler_notifications`（auto；纯本包
+  outbox 读）。G2 柜台登记 4 条（state GET/patrol POST/notifications GET/
+  settings GET+POST——全为本包自身账本与巡检触发面）。
+- 探针：`probes/probe-114-butler-patrol.mjs`（挂载 11 包/三通知全到/零写面
+  [审计链零新增+业务行数不变]/定时设置面/工具出口 mcp/call 真执行/负向具名）。
+- 池态联动：plugins.json 10→11 行；池工具 53→55；池 G2 路由 54→60
+  （data-provider +2、butler +4）；池态探针联动重锚（probe-113 M4 53→55、
+  probe-b7-01 M1 53→55×3、probe-b7-02 M4/M5/M8、probe-122-model-outlet
+  A0/A2/A3+POOL_TOOLS、probe-122-data-provider M1/M4/E2；bundled-mount
+  按 packaging 产物态不计本票）。

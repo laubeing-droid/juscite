@@ -1,0 +1,24 @@
+{
+  "name": "@juscite/dsh-butler",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite butler Host half (#114 butler 管家插件建包, absorbing #99): the daily read-only patrol integration shell — deadline proximity (M09 schedule events x window), evidence gap (cases x admission manifest on-file check), law change (watchlist x law-library effectivity baseline) — plugin-internal scheduler (daily time, catch-up, restart-safe lastRunDate), manual patrol-now via tool + POST route, notification outbox shaped for the U04 in-app + desktop chain. Consumer of the data-provider standard interface only (GET /v1/dsh/plugin-api/api/juscite-data-provider/*); zero business-data writes, no approval gate use, zero HTTP write bridging.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

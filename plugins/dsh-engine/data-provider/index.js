@@ -10,7 +10,9 @@
  *   GET /v1/juscite.cases.registry/cases            案件列表 {cases, count}
  *   GET /v1/juscite.cases.registry/cases/search?q=  案件搜索 {cases, count, q}
  *   GET /v1/juscite.cases.registry/cases/:id        单案
+ *   GET /v1/juscite.cases.registry/cases/:id/manifest  准入 manifest（#114 追加读面）
  *   GET /v1/juscite.schedule.board/events?limit=    日程事件 {events, count}
+ *   GET /v1/juscite.law.library/effectivity         效力判定（#114 追加读面）
  *
  * 回环 = 本进程 127.0.0.1 HTTP（airplane-gate.ts「loopback 127.0.0.1 本机自进程，
  * 不出网，不过闸」既有归类；tools/runtime-face.ts 的 RUNTIME_URL 同款先例）。
@@ -29,6 +31,12 @@
  *       ?limit=N 列表 / ?q=搜索 / ?id=单案（三者互斥，id 优先）
  *   GET /api/juscite-data-provider/schedule  → { ok, source, events, count }
  *       ?limit=N 列表 / ?date=YYYY-MM-DD 按 start 日期过滤（本地过滤）
+ *   GET /api/juscite-data-provider/manifest  → { ok, source, manifest }
+ *       ?caseId= 案件准入 manifest（#114 本票追加读面；无在案 manifest=上游
+ *       404 原样透传，不冒充空 manifest）
+ *   GET /api/juscite-data-provider/law       → { ok, source, effectivity }
+ *       ?wjbs=&as_of=YYYYMMDD 效力判定（#114 本票追加读面；fail-closed 语义
+ *       在上游：镜像未命中=found:false 具名缺口）
  *
  * 维度注记（诚实形态）：runtime 日程事件无案件关联字段（cases-registry 模块
  * 头注「schedule 域仍无 caseId 维度」），本读面不冒充 caseId 过滤——案件↔日程
@@ -50,6 +58,9 @@ export const inject = ['connection']
 
 const CASES_SOURCE = '/v1/juscite.cases.registry'
 const SCHEDULE_SOURCE = '/v1/juscite.schedule.board'
+// #114 本票追加读面（butler 消费方巡检三规则所需；同 loopbackRead 既有模式）。
+const MANIFEST_SOURCE = '/v1/juscite.cases.registry/cases/:id/manifest'
+const LAW_SOURCE = '/v1/juscite.law.library/effectivity'
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
 function providerError(message, status = 400) {
@@ -164,7 +175,7 @@ export function apply(ctx, config) {
     return json({
       ok: true,
       runtime: runtimeBase === '' ? 'missing' : 'configured',
-      providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE },
+      providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE, manifest: MANIFEST_SOURCE, law: LAW_SOURCE },
     })
   })
 
@@ -201,5 +212,24 @@ export function apply(ctx, config) {
       count: filtered.length,
       ...(date === '' ? {} : { date }),
     })
+  })
+
+  // #114 本票追加：案件准入 manifest 读面（无在案 manifest=上游 404 原样透传）。
+  apiRoute('/manifest', async (request) => {
+    const caseId = str(new URL(request.url).searchParams.get('caseId'))
+    if (caseId === '') throw providerError('manifest 需要 caseId', 400)
+    const manifest = await loopbackRead(base(), `${CASES_SOURCE}/cases/${encodeURIComponent(caseId)}/manifest`)
+    return json({ ok: true, source: `${CASES_SOURCE}/cases/:id/manifest`, manifest })
+  })
+
+  // #114 本票追加：法规效力判定读面（as_of 闭式校验在上游 requireAsOf；
+  // 镜像未命中=上游 found:false 具名缺口，本面原样透传不加工）。
+  apiRoute('/law', async (request) => {
+    const url = new URL(request.url)
+    const wjbs = str(url.searchParams.get('wjbs'))
+    const asOf = str(url.searchParams.get('as_of'))
+    if (wjbs === '' || asOf === '') throw providerError('law 需要 wjbs 与 as_of（YYYYMMDD）', 400)
+    const effectivity = await loopbackRead(base(), `${LAW_SOURCE}?wjbs=${encodeURIComponent(wjbs)}&as_of=${encodeURIComponent(asOf)}`)
+    return json({ ok: true, source: LAW_SOURCE, effectivity })
   })
 }
