@@ -61,7 +61,8 @@ const MCP_SERVER = join(REPO, 'runtime', 'dist', 'tools', 'mcp-server.js');
  * docs/internal/PLUGIN-CHANNEL-STUDY-20261124.md §一；knowledge 6=#121 批3 联动；
  * docs 15→18=#116 联动：learn_template/contract_review/evidence_list；
  * calc 3=#113 联动：formula_lookup/calc_crosscheck/calc_convert；
- * butler 2=#114 联动：butler_patrol_now(on-request)/butler_notifications(auto)）。 */
+ * butler 2=#114 联动：butler_patrol_now(on-request)/butler_notifications(auto)；
+ * viz 3=#115 联动：render_timeline/render_relation_graph/render_flowchart（全 on-request）。 */
 const POOL_TOOLS = [
   // workspace (9)
   'case_autofill', 'case_file_extract', 'case_file_read', 'case_file_redact', 'case_files_list',
@@ -87,6 +88,8 @@ const POOL_TOOLS = [
   'formula_lookup', 'calc_crosscheck', 'calc_convert',
   // butler (2) — #114 联动 53→55（立即巡检 on-request/通知面读出 auto）
   'butler_patrol_now', 'butler_notifications',
+  // viz (3) — #115 联动 55→58（时间线/关系图/流程图渲染导出，全 on-request）
+  'render_timeline', 'render_relation_graph', 'render_flowchart',
 ];
 
 const { check, finish } = makeChecks();
@@ -198,8 +201,8 @@ async function openRunningTurn(rt, title) {
 async function waitMount(rt, ms = 90_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    // #122 步6 池增 data-provider：基线 7→8；#121 批2 池增 knowledge：基线 8→9；#121 批3 knowledge 增六模型工具：名单 41→47；#116 docs 增三工具：名单 47→50；#113 池增 calc：基线 9→10、名单 50→53；#114 池增 butler：基线 10→11、名单 53→55
-    if (/dsh plugins: 11 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    // #122 步6 池增 data-provider：基线 7→8；#121 批2 池增 knowledge：基线 8→9；#121 批3 knowledge 增六模型工具：名单 41→47；#116 docs 增三工具：名单 47→50；#113 池增 calc：基线 9→10、名单 50→53；#114 池增 butler：基线 10→11、名单 53→55；#115 池增 viz：基线 11→12、名单 55→58
+    if (/dsh plugins: 12 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
     if (rt.dead) return false;
     await sleep(150);
   }
@@ -276,17 +279,17 @@ function openMcpRpc(rt) {
 console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertisement ==');
 {
   const rt = spawnOutlet({});
-  check('A0/前置', 'readyLine + dev 冷启装配 11/0/0（55 工具在 ModuleHost）',
+  check('A0/前置', 'readyLine + dev 冷启装配 12/0/0（58 工具在 ModuleHost）',
     (await waitReadyLine(rt)) && (await waitMount(rt)), rt.stderr.slice(-200));
 
   // ---- A 目录并段（provider 缺省分支） ----
   const catalog = await req(rt, '/v1/runtime/mcp/catalog');
   const dshRecords = (catalog.json?.tools ?? []).filter((t) => t?.serverId === 'juscite-dsh');
-  check('A2/55条', 'catalog.tools 内 serverId=juscite-dsh 记录=55（盘点口径：9+7+18+2+1+6+1+6+3+2[knowledge=#121 批3、docs 18=#116 联动、calc 3=#113、butler 2=#114]）',
-    dshRecords.length === 55, `dsh=${dshRecords.length} total=${catalog.json?.tools?.length}`);
+  check('A2/58条', 'catalog.tools 内 serverId=juscite-dsh 记录=58（盘点口径：9+7+18+2+1+6+1+6+3+2+3[knowledge=#121 批3、docs 18=#116 联动、calc 3=#113、butler 2=#114、viz 3=#115]）',
+    dshRecords.length === 58, `dsh=${dshRecords.length} total=${catalog.json?.tools?.length}`);
   const names = new Set(dshRecords.map((t) => t.normalizedName));
   const missing = POOL_TOOLS.filter((n) => !names.has(n));
-  check('A3/55名逐一对表', '55 名与池内十一包 defineTool 名单精确一致（无多无少）', missing.length === 0 && names.size === 55,
+  check('A3/58名逐一对表', '58 名与池内十二包 defineTool 名单精确一致（无多无少）', missing.length === 0 && names.size === 58,
     missing.length > 0 ? `missing=${JSON.stringify(missing)}` : `extra=${JSON.stringify(dshRecords.map((t) => t.normalizedName).filter((n) => !POOL_TOOLS.includes(n)))}`);
   const shapeBad = dshRecords.filter((t) => !(t.toolId === `juscite-dsh/${t.normalizedName}` && t.toolName === t.normalizedName
     && typeof t.description === 'string' && t.description.length > 0
@@ -303,7 +306,7 @@ console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertiseme
   const toolsFace = await req(rt, '/v1/runtime/tools');
   const external = toolsFace.json?.allowList?.external ?? [];
   const notRegistered = POOL_TOOLS.filter((n) => !external.includes(n));
-  check('B1/EXACT-NAME', 'GET /v1/runtime/tools → allowList.external ⊇ 55 名（挂载期 registerExternalToolNames 出线=EXACT-NAME 允许判定同源）',
+  check('B1/EXACT-NAME', 'GET /v1/runtime/tools → allowList.external ⊇ 58 名（挂载期 registerExternalToolNames 出线=EXACT-NAME 允许判定同源）',
     toolsFace.status === 200 && notRegistered.length === 0,
     notRegistered.length > 0 ? `not-registered=${JSON.stringify(notRegistered)}` : `external=${external.length}`);
 
@@ -314,7 +317,7 @@ console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertiseme
     const listed = await rpc('tools/list', {});
     const listedNames = (listed.result?.tools ?? []).map((t) => t.name);
     const notAdvertised = POOL_TOOLS.filter((n) => !listedNames.includes(n));
-    check('C1/tools-list', 'stdio tools/list → 55 插件名全部在广告面（dynamicTools 经 catalog 并段自然流出，mcp-server 零改动）',
+    check('C1/tools-list', 'stdio tools/list → 58 插件名全部在广告面（dynamicTools 经 catalog 并段自然流出，mcp-server 零改动）',
       notAdvertised.length === 0, notAdvertised.length > 0 ? `not-advertised=${JSON.stringify(notAdvertised)}` : `listed=${listedNames.length}`);
     const templateList = (listed.result?.tools ?? []).find((t) => t.name === 'template_list');
     check('C2/广告定义面', '广告面 template_list 定义=插件 ToolDecl 投影（description 含「文书模板」+ inputSchema type=object）',
@@ -373,7 +376,7 @@ console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertiseme
 console.log('== Phase E: single pending under asking policy (U-d 双停首验) ==');
 {
   const rt = spawnOutlet({ extraEnv: { JUSCITE_APPROVAL_POLICY: 'on-request' } });
-  check('E0/前置', 'asking 策略冷启 readyLine + 装配 7/0/0',
+  check('E0/前置', 'asking 策略冷启 readyLine + 装配 12/0/0（装配计数随池 #115 viz 11→12；7/0/0 为本探针首提时基线留痕）',
     (await waitReadyLine(rt)) && (await waitMount(rt)), rt.stderr.slice(-200));
   const { threadId, turnId } = await openRunningTurn(rt, 'probe-122-single-pending');
   check('E0b/跑动回合', '合成线程+running turn 在位（asking 策略）',

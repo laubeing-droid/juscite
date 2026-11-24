@@ -1,0 +1,24 @@
+{
+  "name": "@juscite/dsh-viz",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite viz Host half (#115): the model tool face for 时间线/关系图/流程图 rendering and export (#108 可视化面). Deterministic in-package layout + writers for five artifact formats (svg/html/drawio/vsdx/mmd — mermaid DSL text round-trips into the shell's existing in-message mermaid face). Zero float, zero timestamps, zero randomness: same input produces byte-identical artifacts. Zero HTTP face (inject 仅 tools); artifacts land in the plugin artifacts dir (JUSCITE_VIZ_DIR env > $DSH_HOME/data/juscite-viz/artifacts).",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
