@@ -113,7 +113,7 @@
 |---|---|---|---|
 | K1 | 上游模型列表 | upstream:models/for-endpoint、providers:live。**B7-1 施工完成（2026-11-16，`00ab71c`，与 A3 同批）**：probe-b7-models 20 checks 记账轮复核绿 | ✔ |
 | K2 | 模型凭据 | JUSCITE_API_KEY、DEEPSEEK_API_KEY、KIMI_API_KEY、deepseek:config 读写 | ◆ |
-| K3 | Codex 账号模式 | codex:auth-login → auth_mode=chatgpt。**B7-5 施工完成（2026-11-16，`111aeca`）——代码就绪 ✔，真账号实测待业主**：原"[推断]新架构下是否保留待定"注记随施工翻转（已保留并全流程实现）；auth/codex-account.ts(504)+codex-rpc.ts(283)，CodexAuthManager 原版锚点改写（status 两级凭据源+配额窗/login chatgpt 5 分钟窗+已登录短路+进行中具名拒绝/logout local 源拒绝原文照抄）；bug-hunt-report §四 K3 缺口（--auth-mode 无登录流程）翻转；probe-b7-k3-auth 33 checks 记账轮复核绿（代码面守卫，真实 chatgpt 登录不在此列） | ✔（代码就绪；真账号实测待业主） |
+| K3 | Codex 账号模式 | ~~codex:auth-login → auth_mode=chatgpt~~。B7-5 施工完成（2026-11-16，`111aeca`）后于 2026-11-24 终裁砍除。🗑 退役（#100 A04 登录面砍除，2026-11-24，业主终裁「ChatGPT/Codex 登录、刷新与退出——不要」）：auth/codex-account.ts（CodexAuthManager 整删；resolveCodexBinaryPath 迁 delegate）＋/v1/runtime/auth/* 四路由＋capabilities.auth 键＋codex_auth_* 工具三件（mcp-server/gui-tools/tool-allowlist 对表）＋壳登录 UI（首配向导/设置模型段）＋codex:auth-* 三 IPC 通道＋authMode 设置族＋26 词条＋probe-b7-k3-auth 探针退役；承接=无（纯砍除）；**不动**=A03 模型/提供方选择、ISSUES-05 codex 回合执行器（delegate=codex 走业主本机 Codex 应用自有登录）、--auth-mode runtime 开关、codexBinaryPath 通道；DoD2 旧凭据=启动清理 <dataDir>/codex-auth＋authMode 载荷丢弃 | 🗑 退役 |
 
 ## L. 运维（[壳]）
 

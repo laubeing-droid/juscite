@@ -325,14 +325,9 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     };
   };
 
-  // K3 codex account -> /v1/runtime/auth/{status,login,logout} (http-server.ts:1367-1398)
-  put('codex:auth-status', async (payload) => {
-    const p = (payload ?? {}) as { refreshToken?: unknown };
-    const query = p.refreshToken === true ? '?refresh=1' : '';
-    return ctx.runtime.request(`/v1/runtime/auth/status${query}`, 'GET');
-  });
-  put('codex:auth-login', proxy('POST', '/v1/runtime/auth/login'));
-  put('codex:auth-logout', proxy('POST', '/v1/runtime/auth/logout'));
+  // K3 codex account 三通道退役注记（2026-11-24 #100，业主终裁砍除 A04 登录
+  // 面）：codex:auth-status/-login/-logout 随 runtime /v1/runtime/auth/* 面
+  // 整体退役（通道白名单同步退项，零残留=通道计数断言承接）。
 
   // K1 upstream model catalog. The renderer's composer expects
   // `{ ok, modelIds, modelGroups }` (AppShell `loadComposerModels`).

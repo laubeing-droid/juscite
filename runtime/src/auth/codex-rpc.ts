@@ -13,6 +13,11 @@
  * the ambient process.env (HTTP(S)_PROXY etc. the operator already set) is
  * inherited as-is, explicit option env overrides on top (CODEX_HOME for the
  * juscite-scoped credential source).
+ *
+ * 2026-11-24 (#100): the login-flow consumer (CodexAuthManager, auth/
+ * codex-account.ts) retired with the A04 ChatGPT/Codex login face; this
+ * transport stays as the ISSUES-05 codex turn executor's channel
+ * (delegate/codex-delegate.ts - binary resolution lives there now).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -67,8 +72,8 @@ export interface CodexServerRequest {
 
 /**
  * One JSONL JSON-RPC connection to one codex app-server process. Binary
- * resolution and credential-source selection live in codex-account.ts
- * (CodexAuthManager); this class is the transport only.
+ * resolution lives in the delegate (codex-delegate.ts); this class is the
+ * transport only.
  */
 export class CodexAppServerRpc {
   private readonly options: CodexRpcOptions;

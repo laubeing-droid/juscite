@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { ApprovalPolicy, AppSettingsV1, ModelProviderProfileV1 } from '@shared/app-settings'
-import type { CodexQuotaWindow } from '@shared/ds-gui-api'
 import {
   DEFAULT_MODEL_PROVIDER_ID,
   DEFAULT_WRITE_INLINE_COMPLETION_BASE_URL,
@@ -802,7 +801,8 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                       description={t('jusciteAssistantAdvancedDesc')}
                     >
                       <div className="divide-y divide-ds-border-muted">
-                  {juscite.authMode !== 'chatgpt' ? <>
+                  {/* A04 ChatGPT 账号登录面砍除（2026-11-24 #100）：原 authMode!=='chatgpt'
+                      条件包裹随登录方式选择器退役，本段 provider 配置面无条件渲染。 */}
                   <SettingRow
                     title={t('jusciteProvider')}
                     description={t('jusciteProviderDesc')}
@@ -973,7 +973,6 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                       </div>
                     }
                   />
-                  </> : null}
                   <SettingRow
                     title={t('port')}
                     description={t('portDesc')}

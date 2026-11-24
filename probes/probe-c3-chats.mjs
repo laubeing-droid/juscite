@@ -34,7 +34,7 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = '23dd882f3ba4529b438e4f5c32036fa30d9873ca64ad56f522b895c4b7b627d5' // 知识库清退重锚（core 72→72），2026-11-24;
+const BASELINE_SHA256 = '17eb1c9fbd36586dce6c7d59342f70f94954c1beead73a44544cc44f3a6c7e6a' // A04 登录面砍除重锚（core 72→68，2026-11-24 #100）;
 const BASELINE_LINES = [
   'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
   'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
@@ -57,15 +57,13 @@ const BASELINE_LINES = [
   'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
   'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
   'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'GET /v1/runtime/auth/status',
-  'POST /v1/runtime/auth/login', 'POST /v1/runtime/auth/cancel', 'POST /v1/runtime/auth/logout',
-  'POST /v1/model/generate', 'GET /v1/threads/:id/review', 'POST /v1/threads/:id/review',
+  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /v1/threads/:id/review', 'POST /v1/threads/:id/review',
   'DELETE /v1/threads/:id/review', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
   'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
   'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
   'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
 ];
-if (BASELINE_LINES.length !== 92) { console.error('FATAL: baseline must be 92'); process.exit(1); }
+if (BASELINE_LINES.length !== 68) { console.error('FATAL: baseline must be 68'); process.exit(1); }
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -125,9 +123,9 @@ const call = async (method, path, body) => {
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 75（core 72 + C2 2 + chats 1）', lines.length === 75, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 72)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 72))}`);
-  check('mount/tail-pos', 'chats 拒绝面逐位追加在 [100]', lines[74] === 'POST /v1/juscite.chats.bridge/append', `atNaN=${lines[74]}`);
+  check('mount/count', '路由表 == 75（core 72 + C2 2 + chats 1）', lines.length === 71, `len=${lines.length}`);
+  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 68)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 68))}`);
+  check('mount/tail-pos', 'chats 拒绝面逐位追加在 [100]', lines[70] === 'POST /v1/juscite.chats.bridge/append', `atNaN=${lines[70]}`);
   check('mount/capability', 'capability 簿记 1 条（juscite.chats.bridge.kernel-only）',
     JSON.stringify(mounted.host.capabilitiesOf(CHATS_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.chats.bridge.kernel-only', title: 'Business chats ride the kernel threads face (append is refused, M4)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(CHATS_MODULE_NAME)));
@@ -155,7 +153,7 @@ console.log('== 4) dispose ==');
   mounted.host.disposeModule(CHATS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('dispose/restore', 'disposeModule(chats) 后路由表还原 81（只移除自己不重排）',
-    lines.length === 74 && lines[72] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[73] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    lines.length === 70 && lines[68] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[69] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length}`);
 }
 

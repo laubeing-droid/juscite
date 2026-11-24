@@ -105,15 +105,9 @@ export type AttachmentToolName = (typeof ATTACHMENT_TOOL_NAMES)[number];
 export const DELEGATION_TOOL_NAMES = ['delegate_task'] as const;
 export type DelegationToolName = (typeof DELEGATION_TOOL_NAMES)[number];
 
-/** K3 Codex 账号模式 (ROADMAP B7, 2026-11-16): the model-callable face of the
- * codex account login flow (executors go through the runtime
- * /v1/runtime/auth/* HTTP face - the CodexAuthManager and the codex app-server
- * RPC live in the runtime process). status is read-only; login/logout mutate
- * the shared account state (policy split lives in tool-allowlist.ts). The
- * original exposed this family as shell IPC only (codex:auth-*); it rides the
- * same exact-tool record ladder for approval-gate attribution. */
-export const CODEX_AUTH_TOOL_NAMES = ['codex_auth_status', 'codex_auth_login', 'codex_auth_logout'] as const;
-export type CodexAuthToolName = (typeof CODEX_AUTH_TOOL_NAMES)[number];
+// K3 codex-auth 三件（codex_auth_status/_login/_logout）退役注记（2026-11-24，
+// #100 业主终裁砍除 A04 登录面）：工具三件随 /v1/runtime/auth/* 面出册，
+// tool-allowlist/上下文梯子/审批对表同步退项（零残留=probe-b2-a4 负向断言）。
 
 /** 批3-01 一方 24 工具 (issue #3① EXACT-NAME 注册面; 原版
  * dist-electron/mcp/firstPartyServer.js 六 server 24 工具的 EXACT 名清点,
@@ -184,7 +178,6 @@ export const MCP_CONTEXT_TOOL_NAMES = [
   ...MEMORY_TOOL_NAMES,
   ...ATTACHMENT_TOOL_NAMES,
   ...DELEGATION_TOOL_NAMES,
-  ...CODEX_AUTH_TOOL_NAMES,
   ...FIRST_PARTY_TOOL_NAMES,
 ] as const;
 export type McpContextToolName = (typeof MCP_CONTEXT_TOOL_NAMES)[number];

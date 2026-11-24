@@ -46,7 +46,9 @@ export const DEFAULT_WRITE_INLINE_LONG_COMPLETION_MAX_TOKENS = 256
 export const DEFAULT_JUSCITE_PORT = 8899
 export const DEFAULT_WEIXIN_BRIDGE_RPC_URL = 'http://127.0.0.1:18790/api/v1/admin/rpc'
 export const DEFAULT_MODEL_PROVIDER_ID = 'deepseek'
-export type JusciteModelAuthMode = 'api_key' | 'chatgpt'
+// JusciteModelAuthMode（'api_key'|'chatgpt'）退役注记（2026-11-24 #100）：认证
+// 方式字段随 A04 ChatGPT/Codex 登录面砍除；旧设置文件里的 authMode 键在
+// main/settings.ts 载荷时丢弃（learningIteration 先例）。
 export type ModelProviderProfileV1 = {
   id: string
   name: string
@@ -72,8 +74,6 @@ export type JusciteRuntimeSettingsV1 = {
   binaryPath: string
   port: number
   autoStart: boolean
-  /** Authentication transport used by the model adapter. */
-  authMode: JusciteModelAuthMode
   /** Optional Codex executable override. Empty means auto-detect. */
   codexBinaryPath: string
   /** Optional override. Leave empty to inherit the General model provider API key. */

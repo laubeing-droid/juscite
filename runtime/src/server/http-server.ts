@@ -14,7 +14,7 @@ import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
 import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
-import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, CODEX_AUTH_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
+import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, OFFICECLI_TOOL_IDS, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
@@ -50,7 +50,6 @@ import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
 import type { DelegationRuntime } from '../delegation/delegation-runtime.js';
 import { delegationCapabilityFace } from '../delegation/delegation-runtime.js';
-import type { CodexAuthManager } from '../auth/codex-account.js';
 import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace, skillsToolDiagnosticsFace } from './skills.js';
 import { oneShotToolCatalogFace, TOOL_CATALOG_TRIGGERS, type ToolCatalogMonitor, type ToolCatalogTrigger } from './tool-catalog.js';
 import { sharedSkillCatalog, skillsDisabledByConfig } from '../tools/skill-catalog.js';
@@ -195,12 +194,6 @@ export interface RuntimeContext {
    * in-process rigs keep their face (GET /v1/runtime/tool-catalog falls back
    * to a one-shot computation; the changed-face answers 503 without one). */
   toolCatalog?: ToolCatalogMonitor;
-  /** K3 Codex 账号模式 (ROADMAP B7): the ChatGPT login flow over the codex
-   * app-server RPC, behind /v1/runtime/auth/*. Wired by serve-entry under
-   * --auth-mode chatgpt only; absent -> the routes answer the honest
-   * not-wired face (login/logout 503, status 200 available:false), never a
-   * stub or a fabricated login state. */
-  codexAuth?: CodexAuthManager;
   /** 批2-03（issue #14）：壳↔runtime 密文桥 face（stdio IPC RPC，见
    * server/keychain-bridge.ts）。在位时宿主装配注入 settings(M16)/
    * privacy(M07)/mcp(M14) 三模块密文域（503 → positive）；缺省（standalone
@@ -871,15 +864,6 @@ function handleSse(
 function registerRoutes(router: Router, ctx: RuntimeContext): void {
   const { store, bus, turns, config } = ctx;
 
-  // K3: config-truth auth capability face (see the /v1/runtime/auth/* route
-  // family below) - typed ahead of the info literal so the per-feature
-  // extension keys stay assignable
-  const authCapability: { status: 'available' | 'disabled'; enabled: boolean; authMode: string } = {
-    status: ctx.codexAuth ? 'available' : 'disabled',
-    enabled: (config.authMode ?? 'api_key') === 'chatgpt',
-    authMode: config.authMode ?? 'api_key',
-  };
-
   router.get('/v1/runtime/info', async () => {
     const info: RuntimeInfoResponse = {
       host: config.host,
@@ -941,13 +925,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // (RuntimeCapabilityState.extend({maxParallel, maxChildRuns}),
         // contracts/capabilities.js:221-227).
         delegation: delegationCapabilityFace(ctx.delegation),
-        // K3 Codex 账号模式 (ROADMAP B7, 2026-11-16): graduated to the REAL
-        // face - the codex app-server login flow behind /v1/runtime/auth/*
-        // (status/login/cancel/logout), guarded by probes/probe-b7-k3-auth.mjs.
-        // Presence truth only (config): the live login truth (spawns the codex
-        // binary on demand) lives at GET /v1/runtime/auth/status - a capability
-        // read must never boot a codex process.
-        auth: authCapability,
         review: { status: 'unavailable', enabled: false },
       },
       // A1 (2026-11-17, ISSUES-05 named face, root level) — FLIPPED by the
@@ -1476,7 +1453,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             knowledge: [...KNOWLEDGE_TOOL_NAMES],
             memory: [...MEMORY_TOOL_NAMES],
             attachments: [...ATTACHMENT_TOOL_NAMES],
-            codexAuth: [...CODEX_AUTH_TOOL_NAMES],
             firstParty: [...FIRST_PARTY_TOOL_NAMES],
             officecli: [...OFFICECLI_TOOL_IDS],
           },
@@ -1786,58 +1762,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     return ctx.delegation.diagnostics(threadId && threadId.trim() ? threadId.trim() : undefined);
   });
 
-  // ---- K3 Codex 账号模式 (ROADMAP B7; original CodexAuthManager face, ported
-  // from the shell IPC codex:auth-status/-login/-logout trio + the headless
-  // cancel face the no-window runtime needs): status reads the codex app-server
-  // account face (credential sources local -> juscite, model list + quota
-  // windows); login starts the hosted ChatGPT flow (account/login/start ->
-  // authUrl; body {wait?:boolean} holds until completion like the original
-  // window flow); cancel replaces the original's window-close settle; logout
-  // refuses on a shared local credential (original message verbatim) and runs
-  // account/logout for the juscite-scoped one. Not wired (auth-mode=api_key):
-  // status answers the honest available:false face, login/logout/cancel answer
-  // 503 capability_unavailable - never a fabricated login state.
-  const authNotWired = () =>
-    new RuntimeApiError(
-      'capability_unavailable',
-      `codex account auth not wired (auth-mode=${config.authMode ?? 'api_key'}; boot with --auth-mode chatgpt)`,
-      503,
-    );
-  router.get('/v1/runtime/auth/status', async (_req, m) => {
-    if (!ctx.codexAuth) {
-      return {
-        available: false,
-        loggedIn: false,
-        authMode: 'none' as const,
-        email: null,
-        planType: null,
-        credentialSource: 'none' as const,
-        binaryPath: '',
-        models: [],
-        quota: null,
-        message: `codex account auth not wired (auth-mode=${config.authMode ?? 'api_key'})`,
-        loginPending: false,
-      };
-    }
-    return ctx.codexAuth.status(m.query.get('refresh') === 'true' || m.query.get('refreshToken') === 'true');
-  });
-  router.post('/v1/runtime/auth/login', async (_req, _m, body: any) => {
-    if (!ctx.codexAuth) throw authNotWired();
-    const wait = body?.wait === true;
-    const timeoutMs = Number(body?.timeoutMs);
-    return ctx.codexAuth.login({
-      wait,
-      ...(Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
-    });
-  });
-  router.post('/v1/runtime/auth/cancel', async () => {
-    if (!ctx.codexAuth) throw authNotWired();
-    return ctx.codexAuth.cancelLogin();
-  });
-  router.post('/v1/runtime/auth/logout', async () => {
-    if (!ctx.codexAuth) throw authNotWired();
-    return ctx.codexAuth.logout();
-  });
+  // ---- K3 Codex 账号模式退役注记（2026-11-24，业主终裁「A04 ChatGPT/Codex
+  // 登录、刷新与退出——不要」，#100）：/v1/runtime/auth/* 四路由（status/
+  // login/cancel/logout）随 CodexAuthManager 整体退役移除（原在第 66-69 位，
+  // core 72→68）。登录面=壳 UI/壳 IPC/工具三件三通道同步砍；承接=无（纯砍除，
+  // ISSUES-05 codex 回合执行器与 --auth-mode 开关不属登录面，原样保留）。
 
   router.post('/v1/model/generate', stub501('model generate'));
   router.get('/v1/threads/:id/review', stub501('thread review (spec §2 P2)'));

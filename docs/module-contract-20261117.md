@@ -196,7 +196,7 @@ export interface RuntimeModule<P = Record<string, unknown>> {
 | `delegation` | `childRun/diagnostics` | `delegation/` | A8 面 |
 | `dataCompliance` | `createTask/listTasks/download` | `server/data-compliance.ts` | I1 面 |
 | `toolCatalog` | `sync(trigger)` / `fingerprint()` | `server/tool-catalog.ts` | 工具集变更须重算指纹 |
-| `codexAuth` | `status/login/logout` | `auth/` | K3 面 |
+| ~~`codexAuth`~~ | ~~`status/login/logout`~~ | ~~`auth/`~~ | ~~K3 面~~（2026-11-24 #100 A04 登录面砍除：CodexAuthManager 与 /v1/runtime/auth/* 四路由整体退役；SERVICE_KEYS 键面照 knowledge 先例保留=协议封闭清单不回改） |
 | `modelCatalog` | `primary/pro/flash/entries` | `server/model-face.ts` | A3/K1 面 |
 | `officeFallback` | `mark/consume/hasAnyEligible` | `server/office-fallback.ts` | B3-3 面 |
 | `events` | `emit(kind, fields, opts)` | `server/events.ts` | **只允许既有 32 kind**，由 `EventKind` 类型强制 |
@@ -498,7 +498,7 @@ export { name, Config, inject, apply }
 | ~~`juscite.learning`~~ | ~~learning_iteration_*（6 条）~~ | 6→0（2026-11-24 学习迭代清退；本表为 2026-11-17 快照，合计列不回改） |
 | `juscite.evidence` | attachment_get, attachment_read_content, attachment_diagnostics | 3 |
 | `juscite.delegation` | delegate_task | 1 |
-| `juscite.settings.auth` | codex_auth_status, codex_auth_login, codex_auth_logout | 3 |
+| ~~`juscite.settings.auth`~~ | ~~codex_auth_status, codex_auth_login, codex_auth_logout~~ | 3→0（2026-11-24 #100 A04 登录面砍除；本表为 2026-11-17 快照，合计列不回改） |
 | **合计** | | **50** ✓ |
 
 另 4 条不在 `mcp-server.ts`：`mcp_search`/`mcp_describe`/`mcp_call`/`mcp_refresh_catalog`（`mcp/tool-search.ts:19-24`）→ 归 `juscite.mcp.center`。故全量 54 = 50 + 4。

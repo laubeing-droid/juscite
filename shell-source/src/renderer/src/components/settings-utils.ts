@@ -35,10 +35,9 @@ type SettingsPatch = AppSettingsPatch
 
 export const DEFAULT_WORKSPACE_ROOT = '~/Desktop'
 
-export function getCodexQuotaRemainingPercent(usedPercent: number): number {
-  const clampedUsedPercent = Math.min(100, Math.max(0, usedPercent))
-  return Math.round((100 - clampedUsedPercent) * 100) / 100
-}
+// getCodexQuotaRemainingPercent 退役注记（2026-11-24 #100）：GPT 额度显示面
+// 随 A04 ChatGPT/Codex 登录面砍除，本函数随之出册（唯一消费方
+// settings-section-model 的额度卡同步退役）。
 
 export function splitSettingsList(raw: string): string[] {
   return raw

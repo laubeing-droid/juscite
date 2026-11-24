@@ -108,40 +108,9 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
       const task = (async () => {
         const settings = await rendererRuntimeClient.getSettings()
         const jusciteRuntime = settings.agents.juscite
-        // ChatGPT-account auth mode: the composer should offer the models the
-        // Codex/ChatGPT login actually provides, not the API-provider list.
-        if (jusciteRuntime.authMode === 'chatgpt') {
-          let model = ''
-          let pick: string[] = []
-          let groups: ModelProviderModelGroup[] = []
-          try {
-            if (typeof window.dsGui?.getCodexAuthStatus === 'function') {
-              const status = await window.dsGui.getCodexAuthStatus(false)
-              if (status?.loggedIn && Array.isArray(status.models)) {
-                pick = status.models.map((m) => m.id)
-                groups = [{ providerId: 'codex', label: 'ChatGPT', modelIds: pick }]
-                const defaultModel = status.models.find((m) => m.isDefault)?.id
-                const allowed = new Set(pick)
-                model = [
-                  jusciteRuntime.model,
-                  readStoredComposerModel(pick),
-                  defaultModel,
-                  pick[0]
-                ].find((candidate): candidate is string => Boolean(candidate && allowed.has(candidate))) ?? ''
-              }
-            }
-          } catch {
-            pick = []
-          }
-          if (model !== get().composerModel) persistComposerModel(model)
-          set({
-            composerPickList: pick,
-            composerModel: model,
-            composerProviderId: 'codex',
-            composerModelGroups: groups
-          })
-          return
-        }
+        // A04 ChatGPT 账号登录面砍除（2026-11-24 #100）：原 authMode==='chatgpt'
+        // 的 ChatGPT 模型分支（getCodexAuthStatus 拉账号模型表）随登录面退役，
+        // composer 恒走 API provider 模型目录。
         const res = await window.dsGui.fetchUpstreamModels()
         const pick = mergeComposerPickList(res.ok, res.ok ? res.modelIds : [])
         const groups = res.ok ? res.modelGroups ?? [] : []
