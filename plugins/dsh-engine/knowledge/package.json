@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite knowledge Host half: hosts the vendored TencentDB-Agent-Memory MemoryKnowledge (KS) sidecar as a self-owned child process; model tools land in #121 batch 3. Batch 2 = mountable skeleton + vendored KS build artifacts.",
+  "description": "Juscite knowledge Host half: hosts the vendored TencentDB-Agent-Memory MemoryKnowledge (KS) sidecar as a self-owned child process; model tools knowledge_ingest/search/read_page/list_pages/status/migrate via ctx.tools.register. Batch 3 = KS lifecycle (spawn/probe/dispose) + tool face + row-config LLM env injection (U5).",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -12,6 +12,8 @@
   },
   "files": [
     "index.js",
+    "ks-host.mjs",
+    "tools.mjs",
     "ks",
     "LICENSE",
     "cordis.patch.yml",

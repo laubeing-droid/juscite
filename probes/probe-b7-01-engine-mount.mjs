@@ -389,11 +389,13 @@ console.log('[b7-01] M 挂载段');
   check('M4/skills七工具', 'skills 7 工具全部落 ToolDecl（name 逐一对表）',
     SK_TOOLS.every((n) => skTools.includes(n)), skTools.sort().join(','));
 
-  check('M5/出线面', '41 工具名（9+7+15+2+1+6+1，docs 15=批7-02、flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动；knowledge=#121 批2 骨架零工具不动）经 registerToolNames EXACT-NAME 出线（模型嘴面激活前提）',
-    WS_TOOLS.every((n) => externalNames.includes(n)) && SK_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 41,
+  check('M5/出线面', '47 工具名（9+7+15+2+1+6+1，docs 15=批7-02、flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动；knowledge 六=#121 批3 联动 ingest/search/read_page/list_pages/status/migrate）经 registerToolNames EXACT-NAME 出线（模型嘴面激活前提）',
+    WS_TOOLS.every((n) => externalNames.includes(n)) && SK_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 47,
     externalNames.sort().join(','));
-  check('M6/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；批7-05 联动 33→34、批7-08 联动 34→40、批7-09 联动 40→41；knowledge=#121 批2 零工具不动）',
-    externalPolicies.length === 41 && externalPolicies.every(([, p]) => p === 'on-request'),
+  check('M6/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；批7-05 联动 33→34、批7-08 联动 34→40、批7-09 联动 40→41；#121 批3 起 definition.policy 闭集出线：knowledge 读四面=auto[search/read_page/list_pages/status]、写两面=on-request[ingest/migrate]，其余 41 名 on-request 不漂移）',
+    externalPolicies.length === 47
+    && externalPolicies.filter(([, p]) => p === 'on-request').length === 43
+    && ['knowledge_search', 'knowledge_read_page', 'knowledge_list_pages', 'knowledge_status'].every((n) => externalPolicies.some(([k, p]) => k === n && p === 'auto')),
     JSON.stringify(externalPolicies));
 
   const routes = host.connectionFetchRoutesList();
@@ -419,8 +421,8 @@ console.log('[b7-01] M 挂载段');
     host.clientBundles().length === 0, JSON.stringify(host.clientBundles()));
 
   const audit = host.auditLogList();
-  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 41 笔 + connection.fetch.register 48 笔[批7-05 联动 33→34、35 不变；批7-08 联动 34→40、35→44；批7-09 联动 40→41、44→45；#122 步6 联动 41 不变、45→48；#121 批2 联动 41/48 不变=knowledge 零工具零路由]，谁/键/操作/结果四元组）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 41
+  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 47 笔[批7-05 联动 33→34、35 不变；批7-08 联动 34→40、35→44；批7-09 联动 40→41、44→45；#122 步6 联动 41 不变、45→48；#121 批2 联动 41 不变=零工具；#121 批3 联动 41→47=knowledge 六工具] + connection.fetch.register 48 笔[批7-09 联动 44→45；#122 步6 联动 45→48；#121 批2/批3 联动 48 不变=knowledge 零 HTTP 面]，谁/键/操作/结果四元组）',
+    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 47
     && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 48
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     JSON.stringify({ tools: audit.filter((e) => e.key === 'tools').length, connection: audit.filter((e) => e.key === 'connection').length }));

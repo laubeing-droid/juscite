@@ -21,8 +21,10 @@
  *   - output.schema/render 丢弃（Juscite ToolDef 无 output 面，§6.1 ❌）——
  *     工具返回 canonical JSON 值语义无损；展示卡片回退宿主通用卡
  *     （design.md §7.4「未注册工具名回退宿主通用卡」）；挂载报告具名注记；
- *   - policy：DSH 工具定义无 policy 字段（部署策略面）→ shim 缺省
- *     'on-request'（§6.1 末行：审批走 I-3 同一面）。
+ *   - policy（#121 批3 起）：definition.policy 出线——闭集 auto|on-request|never
+ *     逐字保留（I-3 askToolApproval 同一 McpToolPolicy 空间：auto 读面免 park、
+ *     on-request 写面 park、never 具名拒）；缺省/闭集外值 = shim 缺省 'on-request'
+ *     （批2 前的既定缺省，不漂移；闭集外具名注记不静默）。
  *
  * 有损项挂载报告具名：timeoutMs/isConcurrencySafe/presentCall/presentResult/
  * presentationMeta/projectContent/finalizeContent 在 ToolDecl 无字段，丢弃并
@@ -180,6 +182,15 @@ function translateValueSchema(toolName: string, path: string, raw: unknown): unk
 
 const DROPPED_DEFINITION_KEYS = ['timeoutMs', 'isConcurrencySafe', 'presentCall', 'presentResult', 'presentationMeta', 'projectContent', 'finalizeContent'] as const;
 
+/** definition.policy → McpToolPolicy 闭集（#121 批3；翻译/执行管线单一真源，
+ * host.ts shimExecPipeline ③兜底 park 消费同值）。闭集=askToolApproval 的
+ * McpToolPolicy 空间（approval-gate.ts:154）；缺省/闭集外=on-request（批2 前缺省）。 */
+export function dshToolPolicyOf(definition: DshToolDefinition): 'auto' | 'on-request' | 'never' {
+  return definition.policy === 'auto' || definition.policy === 'on-request' || definition.policy === 'never'
+    ? definition.policy
+    : 'on-request';
+}
+
 /** 宿主提供的执行管线（waterfall → I-3 审批 → guard → execute；host.ts
  * shimExecPipeline）。 */
 export type RunPipeline = (
@@ -210,12 +221,16 @@ export function translateDefineTool(toolName: string, definition: DshToolDefinit
     }
   }
   const inputSchema = translateParameters(definition.name, definition.parameters as Record<string, unknown> | undefined);
+  const policy = dshToolPolicyOf(definition);
+  if (definition.policy !== undefined && definition.policy !== policy) {
+    notes.push({ tool: definition.name, note: `policy ${JSON.stringify(definition.policy)} is outside the closed set (auto/on-request/never) - normalized to on-request (named, not silent)` });
+  }
   const decl: ToolDecl = {
     name: definition.name,
     description: typeof definition.description === 'string' ? definition.description : '',
     inputSchema,
-    // DSH 工具定义无 policy 字段（部署策略面）→ shim 缺省 on-request（§6.1）
-    policy: 'on-request',
+    // #121 批3：definition.policy 闭集出线（缺省/闭集外=on-request 不漂移）
+    policy,
     executor: 'runtime',
     run: (args, jctx) => runPipeline(definition, args, jctx),
   };
