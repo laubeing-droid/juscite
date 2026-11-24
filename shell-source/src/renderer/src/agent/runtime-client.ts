@@ -10,6 +10,9 @@ import type {
 class RendererRuntimeClient {
   private cachedSettings: AppSettingsV1 | null = null
   private settingsPromise: Promise<AppSettingsV1> | null = null
+  /** PIT #83（RV-36）：请求代际——invalidate/setSettings 之后，在途旧响应
+   * 不得把过时设置写回缓存（旧响应的调用方仍拿到自己的返回值，但缓存不收）。 */
+  private settingsGen = 0
 
   async getSettings(options?: { forceRefresh?: boolean }): Promise<AppSettingsV1> {
     if (options?.forceRefresh) {
@@ -17,24 +20,33 @@ class RendererRuntimeClient {
     }
     if (this.cachedSettings) return this.cachedSettings
     if (this.settingsPromise) return this.settingsPromise
-    const task = window.dsGui.getSettings().then((settings) => {
-      this.cachedSettings = settings
+    const gen = this.settingsGen
+    // PIT #83（RV-36）：缓存并返回同一个 trackedPromise（旧码存 finally 派生
+    // Promise 却与内层 task 比较——恒 false，失败缓存永不清理，且派生 Promise
+    // 无人接手=额外 unhandledRejection）。清理观察挂 then(cb, cb) 上（finally
+    // 会再造一个游离拒绝的派生 Promise，正是旧码第二病灶）。
+    const tracked = window.dsGui.getSettings().then((settings) => {
+      if (gen === this.settingsGen) this.cachedSettings = settings
       return settings
     })
-    this.settingsPromise = task.finally(() => {
-      if (this.settingsPromise === task) this.settingsPromise = null
-    })
-    return task
+    const settle = (): void => {
+      if (this.settingsPromise === tracked) this.settingsPromise = null
+    }
+    tracked.then(settle, settle)
+    this.settingsPromise = tracked
+    return tracked
   }
 
   async setSettings(partial: AppSettingsPatch): Promise<AppSettingsV1> {
     const settings = await window.dsGui.setSettings(partial)
+    this.settingsGen++
     this.cachedSettings = settings
     this.settingsPromise = null
     return settings
   }
 
   invalidateSettings(): void {
+    this.settingsGen++
     this.cachedSettings = null
     this.settingsPromise = null
   }
