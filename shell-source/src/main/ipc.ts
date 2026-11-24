@@ -15,7 +15,8 @@
  */
 import { app, clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 import type { SettingsStore } from './settings.js';
@@ -410,8 +411,98 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return `/data-compliance/tasks/${encodeURIComponent(requireString(payload.taskId, 'taskId'))}/files/${encodeURIComponent(requireString(payload.fileKey, 'fileKey'))}`;
   }));
 
-  // D2 skills list -> /v1/skills (http-server.ts:1063)
-  put('skill:list', proxy('GET', '/v1/skills'));
+  // D2 skills list (PIT #48 / RV-01): the marketplace skill face is SHELL-LOCAL.
+  // The renderer picks its own roots (literal `~` forms + workspace roots) and
+  // saves into them via `skill:save-file`; the runtime /v1/skills catalog
+  // neither scans those roots nor exposes entryPath/scope, and the previous
+  // proxy wiring to that route returned the raw RuntimeRequestResult
+  // `{ok,status,body}` envelope, which the renderer reads as the shared
+  // SkillListResult (`result.skills` / `result.validationErrors.length`) — the
+  // list failed wholesale and `validationErrors.length` threw on the raw
+  // envelope. Shape source of truth = shared/ds-gui-api.ts SkillListResult
+  // (NOT imported from main on purpose: the node tsconfig program must not
+  // reach the shared app-settings graph, see #97/#80).
+  const SKILL_ENTRY_FILE = 'SKILL.md';
+  // Field-parity twin of shared/ds-gui-api.ts SkillListItem (kept in sync by
+  // probe-48, which diffs this declaration against the shared type source).
+  type SkillListItem = {
+    id: string;
+    name: string;
+    description?: string;
+    root: string;
+    entryPath: string;
+    scope: 'project' | 'global' | 'builtin';
+    legacy: boolean;
+    userInstalled?: boolean;
+  };
+  /** Expand a leading `~` — the renderer sends literal `~/.juscite/skills`-style roots. */
+  const expandHomeRoot = (p: string): string => {
+    if (p === '~') return homedir();
+    if (p.startsWith('~/') || p.startsWith('~\\')) return join(homedir(), p.slice(2));
+    return p;
+  };
+  type SkillScanRoot = { root: string; scope: 'project' | 'global'; userInstalled: boolean };
+  const skillScanRoots = (workspaceRoot: string): SkillScanRoot[] => {
+    const roots: SkillScanRoot[] = [];
+    if (workspaceRoot) {
+      roots.push({ root: join(workspaceRoot, 'skills'), scope: 'project', userInstalled: false });
+      roots.push({ root: join(workspaceRoot, '.agents', 'skills'), scope: 'project', userInstalled: false });
+    }
+    // Home roots are the user's own install locations across projects ->
+    // labeled/sorted `userInstalled` (shared SkillListItem.userInstalled).
+    roots.push({ root: join(homedir(), '.juscite', 'skills'), scope: 'global', userInstalled: true });
+    roots.push({ root: join(homedir(), '.agents', 'skills'), scope: 'global', userInstalled: true });
+    return roots;
+  };
+  /** Minimal frontmatter `name:`/`description:` read (no YAML engine — flat single-line values). */
+  const skillFrontmatterField = (text: string, field: string): string => {
+    const match = text.match(new RegExp(`^${field}:[ \\t]*(.+)$`, 'm'));
+    if (!match) return '';
+    return match[1]!.trim().replace(/^["']|["']$/g, '');
+  };
+  put('skill:list', (payload) => {
+    const p = (payload ?? {}) as { workspaceRoot?: unknown };
+    const workspaceRoot = typeof p.workspaceRoot === 'string' && p.workspaceRoot ? expandHomeRoot(p.workspaceRoot) : '';
+    const skills: SkillListItem[] = [];
+    const validationErrors: Array<{ root: string; message: string }> = [];
+    for (const scan of skillScanRoots(workspaceRoot)) {
+      let entries: Array<{ isDirectory(): boolean; name: string }>;
+      try {
+        entries = readdirSync(scan.root, { withFileTypes: true });
+      } catch (error) {
+        // A missing root is the normal "nothing installed here" case (no error);
+        // anything unreadable surfaces as a partial-scan validation error.
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code !== 'ENOENT') {
+          validationErrors.push({ root: scan.root, message: error instanceof Error ? error.message : String(error) });
+        }
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const entryFilePath = join(scan.root, entry.name, SKILL_ENTRY_FILE);
+        let content: string;
+        try {
+          content = readFileSync(entryFilePath, 'utf8');
+        } catch {
+          continue; // no SKILL.md in this dir -> not a skill package on this face
+        }
+        const name = skillFrontmatterField(content, 'name');
+        const description = skillFrontmatterField(content, 'description');
+        skills.push({
+          id: entry.name,
+          name: name || entry.name,
+          ...(description ? { description } : {}),
+          root: scan.root,
+          entryPath: `${entry.name}/${SKILL_ENTRY_FILE}`,
+          scope: scan.scope,
+          legacy: false,
+          ...(scan.userInstalled ? { userInstalled: true } : {})
+        });
+      }
+    }
+    return { ok: true, skills, validationErrors };
+  });
 
   // =========================================================================
   // R1a-2: shell-owned families restored locally (R-local)
@@ -422,23 +513,28 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
 
   const skillRoot = (): string => join(app.getPath('userData'), 'skills');
 
-  // D2 skill file editing (filesystem, guarded)
+  // D2 skill file editing (filesystem, guarded). PIT #48: the renderer reads
+  // these through the shared SkillReadResult/SkillSaveResult envelope
+  // (`result.ok` / `result.path` / `result.content`) — the previous bare
+  // `{path, content}` / `{path, bytes}` receipts made every successful read/
+  // save look failed to the renderer (files landed on disk, UI said error).
+  // Errors keep the throw discipline (invoke rejection -> renderer catch).
   put('skill:read-file', (payload) => {
     const p = (payload ?? {}) as { rootPath?: unknown; entryPath?: unknown };
-    const root = typeof p.rootPath === 'string' && p.rootPath ? p.rootPath : skillRoot();
+    const root = typeof p.rootPath === 'string' && p.rootPath ? expandHomeRoot(p.rootPath) : skillRoot();
     const target = resolveInside(root, requireString(p.entryPath, 'entryPath'));
-    return { path: target, content: readFileSync(target, 'utf8') };
+    return { ok: true, path: target, content: readFileSync(target, 'utf8') };
   });
   put('skill:save-file', (payload) => {
     const p = (payload ?? {}) as { rootPath?: unknown; skillName?: unknown; content?: unknown };
-    const root = typeof p.rootPath === 'string' && p.rootPath ? p.rootPath : skillRoot();
+    const root = typeof p.rootPath === 'string' && p.rootPath ? expandHomeRoot(p.rootPath) : skillRoot();
     const name = assertSafeSegment(requireString(p.skillName, 'skillName'));
     if (typeof p.content !== 'string') throw new Error('skill:save-file requires string content');
     const dir = resolveInside(root, name);
     mkdirSync(dir, { recursive: true });
-    const target = join(dir, 'SKILL.md');
+    const target = join(dir, SKILL_ENTRY_FILE);
     writeFileSync(target, p.content, 'utf8');
-    return { path: target, bytes: Buffer.byteLength(p.content, 'utf8') };
+    return { ok: true, path: target, bytes: Buffer.byteLength(p.content, 'utf8') };
   });
   put('skill:open-root', async (payload) => {
     const root = typeof payload === 'string' && payload ? payload : skillRoot();
