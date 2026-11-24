@@ -507,10 +507,13 @@ export class DshPluginHost {
     const rowConfig = manifestConfig ?? row.config ?? {};
     const config = this.validatePluginConfig(shape, rowConfig, notes);
     // 7) adapt 为 RuntimeModule 四件套（映射后的 ServiceKey 注入面）
-    // 批7-03：async apply 的 promise 在 startSync 后补 await（上游同语义——
-    // apply 可以是 async 且挂载期被 await，P1 §4.2 引擎内先例；拒绝=挂载失败
-    // 具名回滚，不产生 unhandled rejection，也不得虚报 started）
-    let applyPromise: unknown;
+    // PIT #76（RV-29）：挂载走 async start()——registry.start 逐模块 await
+    // apply（registry.ts:182），合法 async apply 被收束到挂载窗口内（原
+    // startSync 对 Promise 返回直接判 module_bad_decl failed，而异步体并未
+    // 被同步失败流程停止：await 后的迟到注册绕过已回滚簿记、拒绝落成
+    // unhandled rejection）；拒绝=start 内 rollbackModule 后 failed 具名
+    // 上报，挂载报告不虚报 started。apply 可以是 async 且挂载期被 await
+    // （上游同语义，P1 §4.2 引擎内先例）。
     const runtimeModule: RuntimeModule = {
       name: pluginId,
       inject: this.mappedServiceKeys(inject),
@@ -522,22 +525,19 @@ export class DshPluginHost {
         // toolsRegister 的精确归属——本行 apply 内设置，绝不串行到其它插件）
         this.activeCtx.set(pluginId, { module: ctxModule, dsh: dshCtx });
         rowState.module = ctxModule;
-        applyPromise = shape.apply(ctxModule, config, face);
+        return shape.apply(ctxModule, config, face) as void | Promise<void>;
       },
     };
     this.host.register(runtimeModule);
     const report: DshPluginReport = { module: pluginId, plugin: dshName, rowId: row.id, sourceDir: pkgDir, status: 'failed', tools: [], commands: [], notes };
     try {
-      const started = this.host.startSync({});
+      const started = await this.host.start({});
       const fail = started.failed.find((f) => f.id === pluginId);
       if (fail) {
         throw new DshBridgeError('bridge_plugin_failed', fail.error);
       }
       if (!started.started.includes(pluginId)) {
         throw new DshBridgeError('bridge_plugin_failed', `module ${pluginId} did not start`);
-      }
-      if (applyPromise && typeof (applyPromise as Promise<void>)?.then === 'function') {
-        await (applyPromise as Promise<void>);
       }
       report.status = 'started';
       // service class 形态（detectShape ③）的退役 disposer 挂进 shim 级回收
