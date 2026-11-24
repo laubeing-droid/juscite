@@ -228,7 +228,7 @@
   零存储零写面；上游不可达=具名状态码透传不冒充空数据。
 - 池内 G2 路由合计随之 45→48（本包 +3）；工具合计 41 不变。
 
-## knowledge 包（#121 批2，2026-11-24；来源=TencentCloud/TencentDB-Agent-Memory，vendor 构建产物）
+## knowledge 包（#121 批2/批3，2026-11-24；来源=TencentCloud/TencentDB-Agent-Memory，vendor 构建产物）
 
 - **来源与钉版**：`github.com/TencentCloud/TencentDB-Agent-Memory` @
   `083c64b11a6748b49278c15f3f0dc77dfd5a99fa`（2026-11-19；CHANGELOG.md 头部
@@ -298,6 +298,52 @@
   probe-b7-01-engine-mount M1/M2 8→9 包（工具 41/路由 48/审计 41+48
   不变——本包零工具零路由）、probe-122-bundled-mount EIGHT→NINE/
   started=9/staged 目录数=9/junction ×9=27。
+- **批3 交付面（2026-11-24，KS 生命周期+工具面）**：`ks-host.mjs`（本仓新写，
+  spawn/就绪握手/探活/具名不可达/退役 kill ~200 行）+ `tools.mjs`（六工具
+  defineTool 件，ingest/migrate=on-request、读四面=auto）+ `index.js` apply
+  接线（await 起服=起不来挂载失败具名回滚；ctx.effect 注册退役 disposer）+
+  `ks/win-start.mjs` 垫片扩展两行（KS_READY_FILE 端口回写握手 + hostname
+  127.0.0.1 回环绑定——垫片自有行，仍零上游源改动）。验收=票面批3 五条，
+  具名探针 `probes/probe-b11-knowledge-plugin.mjs`（18 checks：①全链
+  ingest→status ready→search 命中→read_page 全文回带 ②kill pid 后
+  knowledge_search 具名 knowledge_unreachable + 其余插件工具照常 + runtime
+  存活 ③parking 对表[park 恰 1/auto 直行/政策出线 spy] ④counterAudit
+  tools.register ×6 ⑤disposeAll → KS 子进程消亡）。
+- **批3 具名偏差续**：
+  5. **vendor Windows 路径包含判定三处修正**（`ks/dist/server.mjs`
+     resolveRawPath / resolvePageRef / absToPageRef）：上游
+     `base.endsWith("/") ? base : base + "/"` POSIX-only——Windows 下
+     `safe.startsWith(dirWithSep)` 恒 false → 任何 `/wiki/raw/write`（ingest
+     上传链起点）、`/wiki/page/read`（knowledge_read_page）、absToPageRef
+     全数失效（2026-11-24 复现脚本实证 `pass=false`；U7 风险落地形态）。
+     修正=分隔符按 `base.includes("\\") ? "\\" : "/"` 补齐（POSIX 语义逐字节
+     不变；穿越拒绝分支不变），三处各带一行具名注记。上游升级=换包票随链重放
+     （skills compat 补丁同款制度）。
+  6. **端口缺省 0（OS 临时端口）**：研究底稿 §3.5 曾钉 8424——桌面单机形态
+     KS 唯一消费者=本插件自身回环 fetch（M21 豁免 loopback，airplane-gate
+     .ts:48），固定端口只带来双实例端口冲突（研究底稿 R1）与并行探针互踩；
+     行 config `port` 可钉回固定值；实际绑定端口经垫片 KS_READY_FILE 文件
+     握手回传（比 stdout 解析确定性；批3 探针即按 port=0 挂载）。
+- **批3 U5 接线首验（合成 stub）**：探针内起本地合成 OpenAI 兼容 LLM
+  （127.0.0.1 临时端口，按 KS 两阶段协议应答：分析提示→抽取计划、生成提示
+  →FILE 块合成页），经插件行 config `llm.{baseUrl,apiKey,model}` → KS env
+  （LLM_MODE=custom 直连）→ 蒸馏全链 ready——U5「行 config→LLM env 注入」
+  链路实证，凭据=合成串零真实 key 零额度。**壳设置真实凭据→行 config 的
+  生产写面（serve-entry/壳设置同步）不在批3 做-list，属批6/生产化范围**
+  （凭据不进 Git，真安全边界 4）。
+- **批3 池态联动（工具 41→47）**：probe-b7-01-engine-mount M5/M6/M9（47 名/
+  政策 43 on-request+4 auto/审计 tools.register 47 笔+fetch.register 48 不变）、
+  probe-122-model-outlet（POOL_TOOLS 九包 47 名/A2 47 条/B1 ⊇47/C1 广告 47）、
+  probe-122-data-provider M4/M5（47/零 data-provider 出线）；宿主两处（既有链
+  收口，零新造机制）：`wire/translate.ts` definition.policy 闭集出线
+  （auto|on-request|never，缺省/闭集外=on-request 不漂移，闭集外具名注记）+
+  `host.ts` shimExecPipeline ③部署策略兜底 park 读同值（dshToolPolicyOf 单一
+  真源；I-3 askToolApproval 既有 McpToolPolicy 空间：auto 免 park/untrusted
+  仍 park/never 具名拒）。既存残项不动（#122 具名）：probe-b7-02/04/05/08/09
+  五探针 M 段 7 包钉面批7 收口统一重锚；**新发现具名残项**：probe-b7-10 E2
+  「lazy HTTP 就绪 <2s」在批2 vendor 后即破线（batch2 同款对照=空 apply+
+  全 ks/ 树 11.5s 实证，同步 staging 阻塞事件循环；批2 未复跑该探针），
+  批3 KS await 后 10.6s 同破线——非批3 引入，批7 收口统一重锚。
 
 
 ## skills 包 compat 补丁（挂载必需，具名存证）
@@ -330,7 +376,7 @@
 | `schedule-links/`（@juscite/dsh-schedule-links，批7-08 #26） | 案件↔原生自动化任务关联账（UNIQUE(case_id,schedule_id) 幂等+任务在册快照/缺席手工关联）+案件侧提醒登记表（登记/列表/完成/ upcoming 窗口） | case_schedule_list / schedule_link / schedule_unlink / reminder_create / reminder_list / reminder_done（6） |
 | `cases/`（@juscite/dsh-cases 作用域挂载面，批7-09 #27） | 案件风险体检 caseRisk（9 类可解释规则→0–100 分+low/medium/high+findings+suggestions，纯规则零模型；能力单一事实源=upstream/ 整包逐字节驻留） | case_risk（1）[冗余面不挂载：上游另 20 工具+26 路由=主仓 M01/M02/M03/M05/M10 等价物，具名不挂载] |
 | `data-provider/`（@juscite/dsh-data-provider，#122 步6） | 案件/日程读面提供方（回环读 runtime 既有读路由，标准 Bearer 面；零存储零写面零模型工具） | （0；G2 只读 3 路由 /api/juscite-data-provider/*，消费方经 /v1/dsh/plugin-api/ 分派行） |
-| `knowledge/`（@juscite/dsh-knowledge，#121 批2） | 知识库回归骨架 + vendored KS（TencentDB-Agent-Memory MemoryKnowledge 2.0.4@083c64b，sidecar 托管形态；批2=挂载骨架+vendor，工具面/生命周期批3 接线） | （0[批2]；批3 起 knowledge_ingest/search/read_page/list_pages/status/migrate 经 ctx.tools.register） |
+| `knowledge/`（@juscite/dsh-knowledge，#121 批2/批3） | 知识库回归 + vendored KS（TencentDB-Agent-Memory MemoryKnowledge 2.0.4@083c64b，sidecar 托管形态：apply 内 spawn/探活/退役 + 行 config→LLM env[LLM_MODE=custom，U5]；批3=生命周期+工具面） | knowledge_ingest / knowledge_search / knowledge_read_page / knowledge_list_pages / knowledge_status / knowledge_migrate（6；ingest/migrate=on-request 写面过 I-3，读四面=auto 直行） |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面

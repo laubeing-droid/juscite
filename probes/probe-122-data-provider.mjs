@@ -8,8 +8,8 @@
  * 无数据直通行）。」
  *
  * 断言分相：
- *   M  挂载面：fresh 冷启 8/0/0（池增 data-provider 包）；stderr 具名 mounted；
- *      catalog juscite-dsh 记录仍=41（提供方零模型工具，步4 基线不漂移）。
+ *   M  挂载面：fresh 冷启 9/0/0（池增 data-provider 包；#121 批2 起 knowledge 在池）；stderr 具名 mounted；
+ *      catalog juscite-dsh 记录=47（#121 批3 knowledge 六模型工具入册 41→47；提供方仍零模型工具）。
  *   E  env 通道：/state runtime=configured（serve-entry JUSCITE_RUNTIME_URL 注入面
  *      生产消费证据；插件源含具名 503 未配置分支=静态对表）。
  *   D  案件读面：合成案件经 runtime 写路由落库 → 消费方经标准分派行
@@ -148,9 +148,9 @@ check('M3/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态
 
 const catalog = await req(rt, '/v1/runtime/mcp/catalog');
 const dshTools = Array.isArray(catalog.json?.tools) ? catalog.json.tools.filter((t) => t?.serverId === 'juscite-dsh') : [];
-check('M4/catalog基线', 'catalog juscite-dsh 记录仍=41（提供方零模型工具，步4 基线零漂移）',
-  catalog.status === 200 && dshTools.length === 41, `dshTools=${dshTools.length}`);
-check('M5/无data-provider工具', '41 名单内零 data-provider 出线（读面面向插件/壳消费方）',
+check('M4/catalog基线', 'catalog juscite-dsh 记录=47（#121 批3 knowledge 六工具入册 41→47；提供方零模型工具不漂移）',
+  catalog.status === 200 && dshTools.length === 47, `dshTools=${dshTools.length}`);
+check('M5/无data-provider工具', '47 名单内零 data-provider 出线（读面面向插件/壳消费方）',
   dshTools.every((t) => String(t?.module ?? '') !== 'juscite.bridge.juscite-data-provider'));
 
 console.log('== Phase E: env loopback channel ==');

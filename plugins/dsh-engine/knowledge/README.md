@@ -20,17 +20,24 @@
 
 | 批 | 面 | 状态 |
 |---|---|---|
-| 批2（本批） | 挂载骨架（模块 id `juscite.bridge.juscite-knowledge`，inject=['tools']，apply 空体）+ ks/ vendor + LICENSE/NOTICES/PROVENANCE | ✅ 本包 |
-| 批3 | KS 子进程 spawn/探活/退役 + knowledge_* 六工具（ctx.tools.register）+ 插件行 config→LLM env | 未施工 |
+| 批2 | 挂载骨架（模块 id `juscite.bridge.juscite-knowledge`，inject=['tools']，apply 空体）+ ks/ vendor + LICENSE/NOTICES/PROVENANCE | ✅ |
+| 批3（本批） | KS 子进程 spawn/探活/退役（`ks-host.mjs` + `ks/win-start.mjs` 垫片扩展）+ knowledge_* 六工具（`tools.mjs`，ctx.tools.register→EXACT-NAME→I-3 全既有链）+ 行 config→LLM env（U5）+ vendor Windows 路径修正三处 | ✅ 本批（探针 probes/probe-b11-knowledge-plugin.mjs 18/18） |
 | 批4 | 政策面 + EXACT-NAME 收口（模型真实调用） | 未施工 |
-| 批5 | 孤儿语料迁移（knowledge_migrate） | 未施工 |
-| 批6 | 壳 UI client 半（`exports["./client"]`） | 未施工 |
+| 批5 | 孤儿语料迁移（knowledge_migrate 工具核已在批3，孤语发现/幂等对账本批接） | 未施工 |
+| 批6 | 壳 UI client 半（`exports["./client"]`）+ 壳设置→行 config 生产接线 | 未施工 |
 
-## LLM 绑定（U5 决议，业主 2026-11-24）
+## LLM 绑定（U5 决议，业主 2026-11-24；批3 已接线）
 
 KS 的 LLM 供给 = `LLM_MODE=custom`，**沿用用户在壳设置自填的既有 LLM 配置**
-（provider/baseURL/key 同源），经插件行 config 注入 KS 子进程环境——本包内
-**零凭据、零新凭据面**（真安全边界 4：凭据不进 Git）。批3 接线。
+（provider/baseURL/key 同源），经插件行 config 注入 KS 子进程环境：
+
+```json
+{ "source": "knowledge", "config": { "llm": { "baseUrl": "…", "apiKey": "…", "model": "…", "protocol": "openai" } } }
+```
+
+本包内**零凭据、零新凭据面**（真安全边界 4：凭据不进 Git）。批3 以合成
+OpenAI 兼容 stub 全链首验（蒸馏 ready 实证）；壳设置真实凭据→行 config 的
+生产写面=批6/生产化范围。
 
 ## KS 不挂载面（装而不用，具名记账）
 
@@ -42,7 +49,15 @@ KS 的 LLM 供给 = `LLM_MODE=custom`，**沿用用户在壳设置自填的既�
 
 ## 数据与端口
 
-- KS 数据目录（批3 注入）：`<dataDir>/dsh-plugins/knowledge/data/`（KS env
-  KNOWLEDGE_DATA_DIR / KNOWLEDGE_DB_PATH；自持目录，卸载不删数据）。
-- 端口：插件行 config 可覆盖（批3；默认落 8424 段，宿主 fetch 回环豁免 M21
-  出站闸，airplane-gate.ts:48）。
+- KS 数据目录：行 config `dataDir`（缺省 `<DSH_HOME|~/.dsh>/data/dsh-plugins/
+  knowledge/data`，docs 包 DSH 数据根约定同款；KS env KNOWLEDGE_DATA_DIR /
+  KNOWLEDGE_DB_PATH=目录内 knowledge.db；自持目录，卸载不删数据）。
+- 端口：**缺省 0=OS 临时端口**（批3 具名偏差：桌面单机形态 KS 唯一消费者=本
+  插件回环 fetch——M21 出站闸 loopback 豁免 airplane-gate.ts:48；固定端口只会
+  带来双实例冲突[R1]与并行探针互踩；实际绑定端口经垫片 KS_READY_FILE 文件
+  握手回传）。行 config `port` 可钉回固定值（如 8424）。
+- 生命周期：apply 内 spawn hermes node（process.execPath）→ 就绪握手（ready
+  文件+GET /health）→ 运行期探活 → 退役=ctx.effect disposer（宿主 disposeAll/
+  挂载失败回滚统一消费）。KS 起不来=挂载失败具名回滚（单插件失败其余继续）。
+- sidecar 不可达面：工具调用时探活，不可达抛具名 `knowledge_unreachable:*`
+  （模型/壳可见 fail-closed，runtime 不倒）。

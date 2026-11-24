@@ -47,7 +47,7 @@ import { DshBridgeError, bridgeCodeOf } from './errors.js';
 import { DshPluginContext, type DshApprovalOutcome, type DshCommandRecord, type DshContextServices, type DshPreExecuteDecision, type DshQuestionsAnswer, type DshToolGuard, type WaterfallEntry } from './context.js';
 import { clientEntryOf, patchPathsOf, platformSupported, readBundleManifest, readPatchRows, type DshPackageManifestLite } from './wire/manifest.js';
 import type { PatchRow } from './wire/patch-dialect.js';
-import { buildExec, translateDefineTool, type DshToolDefinition } from './wire/translate.js';
+import { buildExec, dshToolPolicyOf, translateDefineTool, type DshToolDefinition } from './wire/translate.js';
 import { createDshPluginContext, mappedServiceKeys } from './wire/ctx-factory.js';
 import { DshAuditLog, DshConnectionFetchTable, DshStorageDomains, DshWebServerTable, DshWorkingDirectoryStore, type DshConnectionFetchRouteRecord, type DshWebRouteRecord } from './counter.js';
 
@@ -692,14 +692,16 @@ export class DshPluginHost {
         }
         parked = r.required;
       }
-      // 架-3 ③: 部署策略兜底 park（A6 一致：on-request 缺省 + asking 策略才问；
-      // auto 策略 = {required:false} 直行，与既有 MCP 执行器门同语义）
+      // 架-3 ③: 部署策略兜底 park（A6 一致：asking 策略才问；per-tool policy
+      // #121 批3 起=definition.policy 闭集（dshToolPolicyOf，与 ToolDecl 出线同源）：
+      // auto 读面 = {required:false} 直行、on-request 写面 park、never 具名拒
+      // （askToolApproval 既有语义，与既有 MCP 执行器门同表）
       if (!parked) {
         const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
           threadId: jctx.threadId,
           tool: definition.name,
           args,
-          toolPolicy: 'on-request',
+          toolPolicy: dshToolPolicyOf(definition),
         });
         if (r.required && r.decision !== 'allow') {
           throw new RuntimeApiError('forbidden', `tool ${definition.name} not approved (decision=${r.decision})`, 403);

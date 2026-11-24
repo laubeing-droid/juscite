@@ -26,13 +26,13 @@
  *
  * 断言画像：
  *   A 目录并段（dev 冷启 7/0/0 前置，provider 缺省分支）：GET
- *      /v1/runtime/mcp/catalog → enabled true + tools 内 41 条
- *      serverId='juscite-dsh' 记录，记录形状逐字段，41 名与池内七包
- *      defineTool 名单精确一致（9+7+15+2+1+6+1）。
- *   B EXACT-NAME 对表：GET /v1/runtime/tools → allowList.external ⊇ 41 名
+ *      /v1/runtime/mcp/catalog → enabled true + tools 内 47 条
+ *      serverId='juscite-dsh' 记录，记录形状逐字段，47 名与池内九包
+ *      defineTool 名单精确一致（9+7+15+2+1+6+1+6[knowledge=#121 批3]）。
+ *   B EXACT-NAME 对表：GET /v1/runtime/tools → allowList.external ⊇ 47 名
  *      （挂载期 registerExternalToolNames 出线=模型侧允许判定同源）。
  *   C 模型线材广告臂：stdio juscite-gui server（JUSCITE_RUNTIME_URL/TOKEN
- *      指向本 stub runtime）tools/list → 41 插件名全部在广告面 +
+ *      指向本 stub runtime）tools/list → 47 插件名全部在广告面 +
  *      template_list 定义面=插件 ToolDecl 投影。
  *   D mcp/call 执行命中（票面「一例真实执行」臂）：auto 策略下零
  *      approval_requested（auto 直行）→ POST /v1/runtime/mcp/call
@@ -56,9 +56,9 @@ import { cleanupRt, makeChecks, openSse, parseFrames, req, sleep, spawnRt } from
 const REPO = join(import.meta.dirname, '..');
 const MCP_SERVER = join(REPO, 'runtime', 'dist', 'tools', 'mcp-server.js');
 
-/** 池内七包 41 工具名（与 plugins/dsh-engine 七包各包 index.js 的 defineTool
+/** 池内九包 47 工具名（与 plugins/dsh-engine 九包各包 index.js 的 defineTool
  * 名单精确一致；probe-b7-01 M5 同一面。按包分组注释=盘点口径
- * docs/internal/PLUGIN-CHANNEL-STUDY-20261124.md §一）。 */
+ * docs/internal/PLUGIN-CHANNEL-STUDY-20261124.md §一；knowledge 6=#121 批3 联动）。 */
 const POOL_TOOLS = [
   // workspace (9)
   'case_autofill', 'case_file_extract', 'case_file_read', 'case_file_redact', 'case_files_list',
@@ -77,6 +77,8 @@ const POOL_TOOLS = [
   'case_schedule_list', 'reminder_create', 'reminder_done', 'reminder_list', 'schedule_link', 'schedule_unlink',
   // cases (1)
   'case_risk',
+  // knowledge (6) — #121 批3（ingest/migrate=on-request 写面，读四面=auto）
+  'knowledge_ingest', 'knowledge_search', 'knowledge_read_page', 'knowledge_list_pages', 'knowledge_status', 'knowledge_migrate',
 ];
 
 const { check, finish } = makeChecks();
@@ -188,7 +190,7 @@ async function openRunningTurn(rt, title) {
 async function waitMount(rt, ms = 90_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    // #122 步6 池增 data-provider：基线 7→8；#121 批2 池增 knowledge：基线 8→9（均零模型工具，41 名单不漂移）
+    // #122 步6 池增 data-provider：基线 7→8；#121 批2 池增 knowledge：基线 8→9；#121 批3 knowledge 增六模型工具：名单 41→47
     if (/dsh plugins: 9 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
     if (rt.dead) return false;
     await sleep(150);
@@ -266,7 +268,7 @@ function openMcpRpc(rt) {
 console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertisement ==');
 {
   const rt = spawnOutlet({});
-  check('A0/前置', 'readyLine + dev 冷启装配 7/0/0（41 工具在 ModuleHost）',
+  check('A0/前置', 'readyLine + dev 冷启装配 9/0/0（47 工具在 ModuleHost）',
     (await waitReadyLine(rt)) && (await waitMount(rt)), rt.stderr.slice(-200));
 
   // ---- A 目录并段（provider 缺省分支） ----
@@ -274,11 +276,11 @@ console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertiseme
   const dshRecords = (catalog.json?.tools ?? []).filter((t) => t?.serverId === 'juscite-dsh');
   check('A1/并段-enabled', 'GET /v1/runtime/mcp/catalog → enabled=true（插件工具独立于外部 MCP 配置；provider 缺省分支并段）',
     catalog.status === 200 && catalog.json?.enabled === true, `status=${catalog.status} enabled=${catalog.json?.enabled}`);
-  check('A2/41条', 'catalog.tools 内 serverId=juscite-dsh 记录=41（盘点口径：9+7+15+2+1+6+1）',
-    dshRecords.length === 41, `dsh=${dshRecords.length} total=${catalog.json?.tools?.length}`);
+  check('A2/47条', 'catalog.tools 内 serverId=juscite-dsh 记录=47（盘点口径：9+7+15+2+1+6+1+6[knowledge=#121 批3]）',
+    dshRecords.length === 47, `dsh=${dshRecords.length} total=${catalog.json?.tools?.length}`);
   const names = new Set(dshRecords.map((t) => t.normalizedName));
   const missing = POOL_TOOLS.filter((n) => !names.has(n));
-  check('A3/41名逐一对表', '41 名与池内七包 defineTool 名单精确一致（无多无少）', missing.length === 0 && names.size === 41,
+  check('A3/47名逐一对表', '47 名与池内九包 defineTool 名单精确一致（无多无少）', missing.length === 0 && names.size === 47,
     missing.length > 0 ? `missing=${JSON.stringify(missing)}` : `extra=${JSON.stringify(dshRecords.map((t) => t.normalizedName).filter((n) => !POOL_TOOLS.includes(n)))}`);
   const shapeBad = dshRecords.filter((t) => !(t.toolId === `juscite-dsh/${t.normalizedName}` && t.toolName === t.normalizedName
     && typeof t.description === 'string' && t.description.length > 0
@@ -295,7 +297,7 @@ console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertiseme
   const toolsFace = await req(rt, '/v1/runtime/tools');
   const external = toolsFace.json?.allowList?.external ?? [];
   const notRegistered = POOL_TOOLS.filter((n) => !external.includes(n));
-  check('B1/EXACT-NAME', 'GET /v1/runtime/tools → allowList.external ⊇ 41 名（挂载期 registerExternalToolNames 出线=EXACT-NAME 允许判定同源）',
+  check('B1/EXACT-NAME', 'GET /v1/runtime/tools → allowList.external ⊇ 47 名（挂载期 registerExternalToolNames 出线=EXACT-NAME 允许判定同源）',
     toolsFace.status === 200 && notRegistered.length === 0,
     notRegistered.length > 0 ? `not-registered=${JSON.stringify(notRegistered)}` : `external=${external.length}`);
 
@@ -306,7 +308,7 @@ console.log('== Phase A/B/C: catalog merge + EXACT-NAME + model wire advertiseme
     const listed = await rpc('tools/list', {});
     const listedNames = (listed.result?.tools ?? []).map((t) => t.name);
     const notAdvertised = POOL_TOOLS.filter((n) => !listedNames.includes(n));
-    check('C1/tools-list', 'stdio tools/list → 41 插件名全部在广告面（dynamicTools 经 catalog 并段自然流出，mcp-server 零改动）',
+    check('C1/tools-list', 'stdio tools/list → 47 插件名全部在广告面（dynamicTools 经 catalog 并段自然流出，mcp-server 零改动）',
       notAdvertised.length === 0, notAdvertised.length > 0 ? `not-advertised=${JSON.stringify(notAdvertised)}` : `listed=${listedNames.length}`);
     const templateList = (listed.result?.tools ?? []).find((t) => t.name === 'template_list');
     check('C2/广告定义面', '广告面 template_list 定义=插件 ToolDecl 投影（description 含「文书模板」+ inputSchema type=object）',

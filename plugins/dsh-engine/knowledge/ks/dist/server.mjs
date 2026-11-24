@@ -14391,7 +14391,7 @@ var WikiService = class WikiService {
 		if (normalized.startsWith("..") || normalized.startsWith("/")) return null;
 		const base = resolve(sourcesDir);
 		const safe = resolve(base, normalized);
-		const dirWithSep = base.endsWith("/") ? base : base + "/";
+		const dirWithSep = base.endsWith("/") || base.endsWith("\\") ? base : base + (base.includes("\\") ? "\\" : "/"); // [juscite #121 批3 Windows 修正：上游 POSIX-only 分隔符补齐（POSIX 语义逐字节不变）；PROVENANCE 具名偏差⑤]
 		if (safe !== base && !safe.startsWith(dirWithSep)) return null;
 		return safe;
 	}
@@ -14405,7 +14405,7 @@ var WikiService = class WikiService {
 		const cleanRef = ref.replace(/^wiki\//, "");
 		if (cleanRef.includes("..")) return null;
 		const wikiDir = resolve(projectPath, "wiki");
-		const wikiDirSep = wikiDir.endsWith("/") ? wikiDir : wikiDir + "/";
+		const wikiDirSep = wikiDir.endsWith("/") || wikiDir.endsWith("\\") ? wikiDir : wikiDir + (wikiDir.includes("\\") ? "\\" : "/"); // [juscite #121 批3 Windows 修正：上游 POSIX-only 分隔符补齐（POSIX 语义逐字节不变）；PROVENANCE 具名偏差⑤]
 		const candidates = cleanRef.endsWith(".md") ? [cleanRef] : [cleanRef + ".md", cleanRef];
 		for (const c of candidates) {
 			const safe = resolve(wikiDir, c);
@@ -14423,7 +14423,7 @@ var WikiService = class WikiService {
 	/** 把 wiki/.../page.md 绝对路径转换回 ref（如 "concepts/redis"）。 */
 	absToPageRef(projectPath, abs) {
 		const wikiDir = resolve(projectPath, "wiki");
-		const prefix = wikiDir.endsWith("/") ? wikiDir : wikiDir + "/";
+		const prefix = wikiDir.endsWith("/") || wikiDir.endsWith("\\") ? wikiDir : wikiDir + (wikiDir.includes("\\") ? "\\" : "/"); // [juscite #121 批3 Windows 修正：上游 POSIX-only 分隔符补齐（POSIX 语义逐字节不变）；PROVENANCE 具名偏差⑤]
 		if (!abs.startsWith(prefix)) return abs;
 		return abs.slice(prefix.length).replace(/\.md$/, "");
 	}
