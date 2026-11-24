@@ -519,7 +519,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   });
   mountSupportDiagnosticsModule(router, {
     tableCounts: () => ({
-      audit: auditMounted.store.verify().count,
+      // PIT #73（RV-26）：诊断只要行数 → COUNT(*)（count()），不再同步读取并
+      // 重算整条审计链；verify 全链重算只留给显式核验面（GET /verify、export）。
+      audit: auditMounted.store.count(),
       tasks: tasksMounted.store.count(),
       clients: clientsMounted.store.count(),
       cases: casesMounted.store.count(),
