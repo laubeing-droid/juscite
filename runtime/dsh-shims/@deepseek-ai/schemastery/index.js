@@ -57,11 +57,17 @@ class ShimSchema {
   }
 }
 
+/** 内部可选数据属性（parse 读 optional 约束用；未设置=undefined 是合法状态，
+ * PIT #79：不能代理成函数——parse 内部靠 !== undefined 判可选项，代理成函数
+ * 会让缺必填被当作有函数默认值、缺 min/step 的 number 误入步进分支（NaN）。 */
+const OPTIONAL_INTERNAL_FIELDS = new Set(['default_', 'min_', 'max_', 'step_']);
+
 function proxyUnsupported(target) {
   return new Proxy(target, {
     get(obj, prop) {
       if (typeof prop === 'string' && prop in obj) return obj[prop];
       if (typeof prop === 'symbol') return obj[prop];
+      if (typeof prop === 'string' && OPTIONAL_INTERNAL_FIELDS.has(prop)) return obj[prop];
       return (...args) => obj.__unsupported(String(prop));
     },
   });
