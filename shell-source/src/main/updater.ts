@@ -19,7 +19,8 @@
  */
 import { app, net, shell } from 'electron';
 import { createHash } from 'node:crypto';
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import type { WriteStream } from 'node:fs';
 import { join } from 'node:path';
 
 export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'failed';
@@ -108,28 +109,54 @@ export class Updater {
     this.downloadController = new AbortController();
     this.setState({ phase: 'downloading', progress: { receivedBytes: 0, totalBytes: null } });
 
+    let stream: WriteStream | null = null;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
       const res = await net.fetch(manifest.url, { method: 'GET', signal: this.downloadController.signal });
       if (!res.ok || !res.body) {
         return this.setState({ phase: 'failed', error: `download answered HTTP ${res.status}` });
       }
       const total = Number(res.headers.get('content-length') ?? '') || null;
-      const stream = createWriteStream(target);
-      const reader = res.body.getReader();
+      stream = createWriteStream(target);
+      // PIT #58 (RV-11): createWriteStream surfaces open/write/end failures on
+      // its ASYNC 'error' event, which is not reachable by this function's
+      // try/catch. Without a listener the event escapes as an uncaught
+      // exception and kills the whole main process (synthetic EISDIR:
+      // unhandledStreamError=true, caughtByDownload=false). With one, the
+      // failure rejects into the catch below, stops the pump, tears the pipe
+      // down and removes the half-written installer.
+      let streamError: Error | null = null;
+      let streamFailed = false;
+      const streamFailure = new Promise<never>((_, reject) => {
+        stream!.on('error', (err: Error) => {
+          streamFailed = true;
+          streamError = err;
+          reject(err instanceof Error ? err : new Error(String(err)));
+        });
+      });
+      reader = res.body.getReader();
       let received = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        stream.write(Buffer.from(value));
-        received += value.byteLength;
-        this.setState({ progress: { receivedBytes: received, totalBytes: total } });
-      }
-      await new Promise<void>((resolve) => stream.end(resolve));
+      const pump = (async () => {
+        for (;;) {
+          // a stream failure while the network stalls lands here on the next chunk
+          if (streamFailed) throw streamError ?? new Error('installer stream failed');
+          const { done, value } = await reader!.read();
+          if (done) return;
+          stream!.write(Buffer.from(value));
+          received += value.byteLength;
+          this.setState({ progress: { receivedBytes: received, totalBytes: total } });
+        }
+      })();
+      await Promise.race([
+        streamFailure,
+        pump.then(() => new Promise<void>((resolve) => stream!.end(resolve)))
+      ]);
 
       if (manifest.sha512) {
         const actual = createHash('sha512').update(readFileSync(target)).digest('hex');
         if (actual.toLowerCase() !== manifest.sha512.toLowerCase()) {
-          return this.setState({ phase: 'failed', error: 'downloaded installer failed its sha512 check' });
+          // throw (not return) so the catch tears down and removes the corrupt payload
+          throw new Error('downloaded installer failed its sha512 check');
         }
       }
       writeFileSync(
@@ -139,6 +166,19 @@ export class Updater {
       );
       return this.setState({ phase: 'downloaded', availableVersion: manifest.version });
     } catch (error) {
+      // PIT #58 (RV-11) teardown: cancel the reader (frees a pump parked on a
+      // stalled body), destroy the stream (releases the fd) and remove the
+      // half-written installer so no corrupt payload is ever staged. Best
+      // effort with named logs - a directory at the target path must survive.
+      void reader?.cancel().catch((cancelError: unknown) => {
+        this.options.log(`download: reader cancel skipped: ${cancelError instanceof Error ? cancelError.message : String(cancelError)}`);
+      });
+      stream?.destroy();
+      try {
+        unlinkSync(target);
+      } catch (cleanupError) {
+        this.options.log(`download: partial installer cleanup skipped: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+      }
       if (this.downloadController?.signal.aborted) {
         return this.setState({ phase: 'available' });
       }
