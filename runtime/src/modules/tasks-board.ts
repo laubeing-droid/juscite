@@ -314,6 +314,16 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
     }
   };
 
+  /** 批5-02（issue #9）W1 fail-fast + PIT #63（RV-16）：auditAppend 缺位属
+   * 写前可定的前置条件——必须先于任何业务变更具名拒写（503）。旧序是先落行
+   * 后审计：装配缺能力的写面向调用方回 503 却已留下业务状态，重试可重复写。
+   * 落链异常仍原样上抛（500，跨库非原子边界照旧声明，不属本票）。 */
+  const requireAuditWired = (): void => {
+    if (!deps.auditAppend) {
+      throw new RuntimeApiError('capability_unavailable', 'audit append is not wired (assembly must inject auditAppend)', 503);
+    }
+  };
+
   const audit = (kind: string, subject: string, payload?: unknown): void => {
     // 批5-02（issue #9）W1 fail-fast 收敛：审计落链失败绝不静默吞（原「审计
     // 缺位不阻断主操作」收敛差异废止——harness audit_requires_business_
@@ -321,10 +331,8 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
     // = 该写请求 500）。跨库诚实边界见 audit-ledger.ts 头注：audit db 与本模
     // 块 db 分库无跨连接事务，业务写已提交后审计失败会以具名错误暴露，缺失面
     // 经 audit /verify + /export 全链对账，不冒充原子。
-    if (!deps.auditAppend) {
-      throw new RuntimeApiError('capability_unavailable', 'audit append is not wired (assembly must inject auditAppend)', 503);
-    }
-    deps.auditAppend({ kind, subject, payload });
+    requireAuditWired();
+    deps.auditAppend!({ kind, subject, payload }); // 非空由 requireAuditWired 保证
   };
 
   const module: RuntimeModule = {
@@ -345,6 +353,7 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
         method: 'POST',
         path: '/v1/juscite.tasks.board/tasks',
         handler: (_req, _match, body) => {
+          requireAuditWired(); // PIT #63：缺能力先于任何业务变更具名拒写
           const b = body as Record<string, unknown> | undefined;
           if (!b || typeof b !== 'object' || typeof b.title !== 'string' || !b.title.trim()) {
             throw new RuntimeApiError('validation_error', 'task needs a non-empty string title', 400);
@@ -400,6 +409,7 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
         method: 'POST',
         path: '/v1/juscite.tasks.board/tasks/:id/complete',
         handler: (_req, match) => {
+          requireAuditWired(); // PIT #63：缺能力先于任何业务变更具名拒写
           const res = store.complete(match.params.id ?? '');
           if ('notFound' in res) throw new RuntimeApiError('not_found', `task not found: ${match.params.id}`, 404);
           if ('conflict' in res) throw new RuntimeApiError('conflict', `task already done: ${match.params.id}`, 409);
@@ -414,6 +424,7 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
         method: 'PATCH',
         path: '/v1/juscite.tasks.board/tasks/:id',
         handler: (_req, match, body) => {
+          requireAuditWired(); // PIT #63：缺能力先于任何业务变更具名拒写
           const b = body as Record<string, unknown> | undefined;
           if (!b || typeof b !== 'object') throw new RuntimeApiError('validation_error', 'task update needs a JSON body', 400);
           const title = typeof b.title === 'string' ? b.title.trim() : '';
@@ -439,6 +450,7 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
         method: 'POST',
         path: '/v1/juscite.tasks.board/tasks/:id/due',
         handler: (_req, match, body) => {
+          requireAuditWired(); // PIT #63：缺能力先于任何业务变更具名拒写
           const b = body as Record<string, unknown> | undefined;
           const due = b && typeof b.due === 'string' && b.due.trim() ? b.due.trim() : null;
           if (due && !DUE_RE.test(due)) throw new RuntimeApiError('validation_error', '截止日期格式应为 YYYY-MM-DD', 400);
@@ -454,6 +466,7 @@ export function createTasksBoardModule(deps: { dbPath: string; auditAppend?: Tas
         method: 'DELETE',
         path: '/v1/juscite.tasks.board/tasks/:id',
         handler: (_req, match) => {
+          requireAuditWired(); // PIT #63：缺能力先于任何业务变更具名拒写
           const res = store.remove(match.params.id ?? '');
           if ('notFound' in res) throw new RuntimeApiError('not_found', `task not found: ${match.params.id}`, 404);
           audit('task.remove', res.removed.id);
