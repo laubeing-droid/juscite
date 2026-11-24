@@ -17,13 +17,13 @@ import { app, clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 import type { SettingsStore } from './settings.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
-import { assertSafeSegment, candidateEditorPaths, resolveInside, type WorkspaceFiles } from './files.js';
+import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInside, type WorkspaceFiles } from './files.js';
 // 【批6-04（issue #18）H3 退役注记：git:* 3 通道（原经 ./git.js 承接）随业主
 // 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役；改稿留痕需求走文档
 // 历史形态（G6 族），不走 git。】
@@ -183,6 +183,19 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   });
 
   // ---- workspace + files -------------------------------------------------
+  // PIT #54 (RV-07): the whole family speaks the shared workspace-file.ts
+  // contract (shape source of truth; its receipt/envelope types are NOT
+  // imported here — handlers return structural literals and probe-54
+  // machine-checks field parity against the shared type file).
+  // Before this fix every handler returned bare values (DirEntry[] with
+  // name/kind/size, `{content}`, `{path,bytes}`, `{from,to}`, `{watchId,path}`)
+  // while the renderer reads the ok-envelopes ({ok,root,entries[path/type/ext]},
+  // {ok,path,content,size,truncated}, ...), ignored `payload.workspaceRoot`
+  // (the write face targets its own root), and the watch receipt carried no
+  // watchId envelope — file tree / read / save / rename / watch all stalled
+  // with files already on disk. Error discipline: family handlers catch and
+  // return `{ok:false, message}` (the contract's failure branch) instead of
+  // throwing; the path guard still rejects escapes inside.
   put('workspace:pick-directory', async (payload) => {
     const win = ctx.getMainWindow();
     // renderer 只能从存活窗口发 IPC，getMainWindow 的 null 分支在此不可达（基线类型收窄）。
@@ -196,70 +209,172 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     ctx.settings.patch({ workspaceRoot: chosen });
     return { canceled: false, path: chosen };
   });
-  put('file:list-workspace-directory', (payload) => {
-    const p = (payload ?? {}) as { path?: unknown };
-    return ctx.files.listDirectory(typeof p.path === 'string' ? p.path : '.');
+
+  const wsOverrideRoot = (payload: unknown): string | undefined => {
+    const p = (payload ?? {}) as { workspaceRoot?: unknown };
+    return typeof p.workspaceRoot === 'string' && p.workspaceRoot ? p.workspaceRoot : undefined;
+  };
+  const wsFail = (error: unknown): { ok: false; message: string } => ({
+    ok: false,
+    message: error instanceof Error ? error.message : String(error)
   });
-  put('file:resolve-workspace', (payload) => {
+  const workspaceErrorEnvelope = async (channel: InvokeChannel, run: () => unknown): Promise<unknown> => {
+    try {
+      return await run();
+    } catch (error) {
+      ctx.logs.append({ category: 'workspace', message: `${channel} failed: ${error instanceof Error ? error.message : String(error)}` });
+      return wsFail(error);
+    }
+  };
+
+  put('file:list-workspace-directory', (payload) => workspaceErrorEnvelope('file:list-workspace-directory', () => {
     const p = (payload ?? {}) as { path?: unknown };
-    return { path: ctx.files.resolvePath(typeof p.path === 'string' ? p.path : '.') };
-  });
-  put('file:read-workspace', (payload) => {
+    const override = wsOverrideRoot(payload);
+    const relative = typeof p.path === 'string' ? p.path : '.';
+    const root = ctx.files.resolvePath(relative, override);
+    const entries = ctx.files.listDirectory(relative, override).map((entry) => ({
+      name: entry.name,
+      path: join(root, entry.name),
+      type: entry.kind,
+      ext: extname(entry.name).toLowerCase()
+    }));
+    return { ok: true, root, entries };
+  }));
+  put('file:resolve-workspace', (payload) => workspaceErrorEnvelope('file:resolve-workspace', () => {
     const p = (payload ?? {}) as { path?: unknown };
-    return { content: ctx.files.readText(requirePath(p.path)) };
-  });
-  put('file:read-workspace-binary', (payload) => {
+    return { ok: true, path: ctx.files.resolvePath(typeof p.path === 'string' ? p.path : '.', wsOverrideRoot(payload)) };
+  }));
+  put('file:read-workspace', (payload) => workspaceErrorEnvelope('file:read-workspace', () => {
+    const p = (payload ?? {}) as { path?: unknown; line?: unknown; column?: unknown };
+    const read = ctx.files.readText(requirePath(p.path), wsOverrideRoot(payload));
+    return {
+      ok: true,
+      path: ctx.files.resolvePath(requirePath(p.path), wsOverrideRoot(payload)),
+      content: read.content,
+      size: read.size,
+      truncated: read.truncated,
+      ...(typeof p.line === 'number' ? { line: p.line } : {}),
+      ...(typeof p.column === 'number' ? { column: p.column } : {})
+    };
+  }));
+  put('file:read-workspace-binary', (payload) => workspaceErrorEnvelope('file:read-workspace-binary', () => {
     const p = (payload ?? {}) as { path?: unknown };
-    return ctx.files.readBinary(requirePath(p.path));
-  });
-  put('file:read-workspace-image', (payload) => {
+    const path = ctx.files.resolvePath(requirePath(p.path), wsOverrideRoot(payload));
+    const binary = ctx.files.readBinary(requirePath(p.path), wsOverrideRoot(payload));
+    return { ok: true, path, dataBase64: binary.base64, mimeType: mimeTypeFromPath(path), size: binary.bytes };
+  }));
+  put('file:read-workspace-image', (payload) => workspaceErrorEnvelope('file:read-workspace-image', () => {
     const p = (payload ?? {}) as { path?: unknown };
-    const absolute = ctx.files.resolvePath(requirePath(p.path));
-    const image = nativeImage.createFromPath(absolute);
-    if (image.isEmpty()) throw new Error(`not a readable image: ${absolute}`);
-    return { dataUrl: image.toDataURL(), size: image.getSize() };
-  });
-  put('file:write-workspace', (payload) => {
+    const path = ctx.files.resolvePath(requirePath(p.path), wsOverrideRoot(payload));
+    const image = nativeImage.createFromPath(path);
+    if (image.isEmpty()) throw new Error(`not a readable image: ${path}`);
+    const png = image.toPNG();
+    return {
+      ok: true,
+      path,
+      dataUrl: image.toDataURL(),
+      mimeType: mimeTypeFromPath(path) || 'image/png',
+      // Shared WorkspaceImageReadResult.size is byte length (renderer treats it
+      // as fileSize); the previous receipt shipped the {width,height} object here.
+      size: png.length
+    };
+  }));
+  put('file:write-workspace', (payload) => workspaceErrorEnvelope('file:write-workspace', () => {
     const p = (payload ?? {}) as { path?: unknown; content?: unknown };
     if (typeof p.content !== 'string') throw new Error('file:write-workspace requires string content');
-    return ctx.files.writeText(requirePath(p.path), p.content);
-  });
-  put('file:create-workspace', (payload) => {
+    const written = ctx.files.writeText(requirePath(p.path), p.content, wsOverrideRoot(payload));
+    return { ok: true, path: written.path, savedAt: new Date().toISOString() };
+  }));
+  put('file:create-workspace', (payload) => workspaceErrorEnvelope('file:create-workspace', () => {
     const p = (payload ?? {}) as { path?: unknown; content?: unknown };
-    return ctx.files.writeText(requirePath(p.path), typeof p.content === 'string' ? p.content : '');
-  });
-  put('file:create-workspace-directory', (payload) => {
+    const written = ctx.files.writeText(
+      requirePath(p.path),
+      typeof p.content === 'string' ? p.content : '',
+      wsOverrideRoot(payload)
+    );
+    return { ok: true, path: written.path, createdAt: new Date().toISOString() };
+  }));
+  put('file:create-workspace-directory', (payload) => workspaceErrorEnvelope('file:create-workspace-directory', () => {
     const p = (payload ?? {}) as { path?: unknown };
-    return ctx.files.createDirectory(requirePath(p.path));
-  });
-  put('file:rename-workspace-entry', (payload) => {
-    const p = (payload ?? {}) as { from?: unknown; to?: unknown };
-    return ctx.files.rename(requirePath(p.from), requirePath(p.to));
-  });
-  put('file:delete-workspace-entry', (payload) => {
+    const created = ctx.files.createDirectory(requirePath(p.path), wsOverrideRoot(payload));
+    return { ok: true, path: created.path, createdAt: new Date().toISOString() };
+  }));
+  put('file:rename-workspace-entry', (payload) => workspaceErrorEnvelope('file:rename-workspace-entry', () => {
+    // Caller sends {path, newName} (shared WorkspaceEntryRenamePayload): the
+    // entry keeps its directory, only the basename changes. The old handler
+    // required {from,to} — a shape the renderer never sends. The target is
+    // computed against the RESOLVED (absolute) parent so the relative path
+    // never re-bases against the process cwd.
+    const p = (payload ?? {}) as { path?: unknown; newName?: unknown };
+    const override = wsOverrideRoot(payload);
+    const from = ctx.files.resolvePath(requirePath(p.path), override);
+    const newName = assertSafeSegment(requireString(p.newName, 'newName'));
+    const to = resolveInside(dirname(from), newName);
+    const renamed = ctx.files.rename(from, to, override);
+    return { ok: true, path: renamed.to, previousPath: renamed.from, renamedAt: new Date().toISOString() };
+  }));
+  put('file:delete-workspace-entry', (payload) => workspaceErrorEnvelope('file:delete-workspace-entry', () => {
     const p = (payload ?? {}) as { path?: unknown };
-    return ctx.files.delete(requirePath(p.path));
-  });
-  put('file:save-workspace-clipboard-image', (payload) => {
-    const p = (payload ?? {}) as { path?: unknown; dataUrl?: unknown };
-    if (typeof p.dataUrl !== 'string') throw new Error('file:save-workspace-clipboard-image requires dataUrl');
-    const image = nativeImage.createFromDataURL(p.dataUrl);
-    if (image.isEmpty()) throw new Error('clipboard image payload is empty');
-    return ctx.files.saveClipboardImage(requirePath(p.path), image.toPNG());
-  });
+    const deleted = ctx.files.delete(requirePath(p.path), wsOverrideRoot(payload));
+    return { ok: true, path: deleted.path, deletedAt: new Date().toISOString() };
+  }));
+  put('file:save-workspace-clipboard-image', (payload) => workspaceErrorEnvelope('file:save-workspace-clipboard-image', () => {
+    // Caller sends {workspaceRoot, currentFilePath, imageDirectory?} (shared
+    // WorkspaceClipboardImageSavePayload); the PNG comes from the live
+    // clipboard. markdownPath is the saved image relative to the current
+    // file's directory for the `![](...)` insertion (the renderer resolves
+    // markdown resources against the file's dir).
+    const p = (payload ?? {}) as { currentFilePath?: unknown; imageDirectory?: unknown };
+    const override = wsOverrideRoot(payload);
+    const currentFile = ctx.files.resolvePath(requirePath(p.currentFilePath), override);
+    const imageDirectory = typeof p.imageDirectory === 'string' && p.imageDirectory ? p.imageDirectory : undefined;
+    const baseDir = imageDirectory !== undefined
+      ? ctx.files.resolvePath(imageDirectory, override)
+      : dirname(currentFile);
+    const image = clipboard.readImage();
+    if (image.isEmpty()) throw new Error('no image on the clipboard');
+    const png = image.toPNG();
+    const fileName = `clipboard-${Date.now()}.png`;
+    assertSafeSegment(fileName);
+    mkdirSync(baseDir, { recursive: true });
+    const saved = join(baseDir, fileName);
+    writeFileSync(saved, png);
+    const markdownPath = relative(dirname(currentFile), saved).replace(/\\/g, '/');
+    return { ok: true, path: saved, markdownPath, createdAt: new Date().toISOString() };
+  }));
   put('clipboard:read-image', () => {
     const image = clipboard.readImage();
-    if (image.isEmpty()) return { available: false };
-    return { available: true, dataUrl: image.toDataURL(), size: image.getSize() };
+    if (image.isEmpty()) return { ok: false, message: 'no image on the clipboard' };
+    const png = image.toPNG();
+    const size = image.getSize();
+    return {
+      ok: true,
+      name: 'clipboard-image.png',
+      mimeType: 'image/png',
+      dataBase64: png.toString('base64'),
+      byteSize: png.length,
+      width: size.width,
+      height: size.height
+    };
   });
-  put('file:watch-workspace', (payload) => {
+  put('file:watch-workspace', (payload) => workspaceErrorEnvelope('file:watch-workspace', () => {
     const p = (payload ?? {}) as { watchId?: unknown; path?: unknown };
-    const watchId = typeof p.watchId === 'string' && p.watchId ? p.watchId : requirePath(p.path);
-    return ctx.files.watch(watchId, requirePath(p.path));
-  });
-  put('file:unwatch-workspace', (payload) => ({
-    stopped: typeof payload === 'string' ? ctx.files.unwatch(payload) : false
+    const absolute = ctx.files.resolvePath(requirePath(p.path), wsOverrideRoot(payload));
+    // The absolute path doubles as the watch id (re-watching replaces the old
+    // watcher); the renderer remembers `watchId` from this receipt and filters
+    // change events with it.
+    const watchId = typeof p.watchId === 'string' && p.watchId ? p.watchId : absolute;
+    const receipt = ctx.files.watch(watchId, requirePath(p.path), wsOverrideRoot(payload));
+    return { ok: true, ...receipt, startedAt: new Date().toISOString() };
   }));
+  put('file:unwatch-workspace', (payload) => {
+    try {
+      return typeof payload === 'string' ? ctx.files.unwatch(payload) : false;
+    } catch (error) {
+      ctx.logs.append({ category: 'workspace', message: `file:unwatch-workspace failed: ${error instanceof Error ? error.message : String(error)}` });
+      return false;
+    }
+  });
 
   // ---- editors ------------------------------------------------------------
   // 【批6-04（issue #18）H3 退役：git:branches / git:switch-branch /
