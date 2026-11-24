@@ -220,7 +220,8 @@ export class DshPluginContext {
 
   /**
    * 事件订阅（cordis ctx.on 子集）：
-   *   - 32 kind 目录内 → EventBus 进程级旁听（架-2 目录机检，I-2 不放宽）；
+   *   - 32 kind 目录内 → EventBus 进程级旁听，**只投递与订阅名同 kind 的事件**
+   *     （PIT #75：bus 旁听是全量扇出，闭包按 kind 过滤后才是命名订阅）；
    *   - 'tools/pre-execute' → shim waterfall（架-3 审批兼容面）；
    *   - 其余 → 具名失败（目录外 kind 不存在「私造」，DSH 域事件无本仓等价）。
    */
@@ -239,6 +240,9 @@ export class DshPluginContext {
     assertDirectoryKind(event, 'subscribe');
     return this.auditSync('events', 'on', () => {
       const dispose = this.opts.bus.subscribeAll((threadId, ev) => {
+        // PIT #75（RV-28）：命名订阅按订阅名过滤 kind——bus 旁听面是全量扇出，
+        // 不比较 kind 会把无关事件（如 turn_started）喂进 usage 订阅者。
+        if (ev.kind !== event) return;
         handler(ev, threadId);
       });
       this.opts.collectDisposer(dispose);
