@@ -135,6 +135,14 @@ export class Updater {
         });
       });
       reader = res.body.getReader();
+      // PIT #85 (RV-38): a cancel must also break a drain wait parked below -
+      // without this race the pump would hang forever on a sink that never
+      // drains again after the abort (ticket-named risk).
+      const abortFailure = new Promise<never>((_, reject) => {
+        this.downloadController!.signal.addEventListener('abort', () => {
+          reject(Object.assign(new Error('download canceled'), { name: 'AbortError' }));
+        }, { once: true });
+      });
       let received = 0;
       const pump = (async () => {
         for (;;) {
@@ -142,7 +150,19 @@ export class Updater {
           if (streamFailed) throw streamError ?? new Error('installer stream failed');
           const { done, value } = await reader!.read();
           if (done) return;
-          stream!.write(Buffer.from(value));
+          if (!stream!.write(Buffer.from(value))) {
+            // PIT #85 (RV-38): honor the WriteStream backpressure signal - the
+            // original loop ignored write()===false and let the pending-write
+            // queue grow with the whole installer (synthetic slow sink: peak
+            // writableLength = full payload, 256x the drained control). Park
+            // until the sink drains; a stream error (#58) or a cancel breaks
+            // the wait instead of leaving it parked forever.
+            await Promise.race([
+              new Promise<void>((resolve) => stream!.once('drain', resolve)),
+              streamFailure,
+              abortFailure
+            ]);
+          }
           received += value.byteLength;
           this.setState({ progress: { receivedBytes: received, totalBytes: total } });
         }
