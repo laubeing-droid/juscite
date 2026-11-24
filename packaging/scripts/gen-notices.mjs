@@ -182,6 +182,13 @@ md.push('- 上游仓库：https://github.com/unjs/unpdf');
 md.push('- 版本：**UNKNOWN 具名**（vendored 副本无 manifest/版本标记、与任何已发布 npm dist 非逐字节等值，不猜版本——juscite-engine fork THIRD_PARTY_NOTICES 同款事实与口径，#44 披露先例）');
 md.push('- 分发面：plugins/dsh-engine 插件池 @juscite/dsh-workspace 包内 vendored 件（DSH 宿主挂载面，批7-01 引入；serverless 版 pdfjs 随包 pdfjs.mjs）；打包轮随包分发时本节随生成器重出');
 md.push('');
+md.push('## 5. vendored TencentDB-Agent-Memory（#121 批2；plugins/dsh-engine/knowledge/）');
+md.push('');
+md.push('- 许可：**MIT**（Tencent 标准头版式，义务条款=纯 MIT；LICENSE 全文随 vendored 副本保留：`plugins/dsh-engine/knowledge/LICENSE`，Copyright (C) 2026 Tencent. All rights reserved）');
+md.push('- 上游仓库：https://github.com/TencentCloud/TencentDB-Agent-Memory');
+md.push('- 版本：**2.0.4** @ commit `083c64b11a6748b49278c15f3f0dc77dfd5a99fa`（2026-11-19，PROVENANCE 钉版；升级=换包票）');
+md.push('- 分发面：plugins/dsh-engine 插件池 @juscite/dsh-knowledge 包内 vendored KS（MemoryKnowledge 知识服务：tsdown 打包 dist + 外置件闭包 node_modules + win-start.mjs 直启垫片；插件托管子进程形态，DSH 宿主挂载面，#121 批2 引入）；vendor 副本含本仓具名构建偏差（打包口径/better-sqlite3 pin/win-start 垫片，逐条见 plugins/dsh-engine/PROVENANCE.md knowledge 节）；打包轮随包分发时本节随生成器重出');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 
 console.log(`[gen-notices] wheel ${rows.length} 个（UNKNOWN ${unknown.length}）→ THIRD-PARTY-NOTICES.md`);

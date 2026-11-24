@@ -15,18 +15,19 @@
  *   P 前置段：打包布局在位（app.asar.unpacked/juscite/plugins/dsh-engine/
  *      plugins.json + juscite/dsh-shims，repack-lite/b9x 镜像步产物）。
  *   A dev 冷启段（仓根形态，fresh dataDir，无 env）：stderr 装配报告
- *      7 started / 0 failed / 0 skipped；manifest 路径=仓根 plugins/
- *      dsh-engine/plugins.json（dev 态候选命中）；八包逐一具名 mounted
- *      （juscite.bridge.<id> × 7）；首启落位=dataDir/dsh-plugins/staged/
- *      七目录+每目录三 junction（@deepseek-ai/{dsh-tools,schemastery,
+ *      9 started / 0 failed / 0 skipped；manifest 路径=仓根 plugins/
+ *      dsh-engine/plugins.json（dev 态候选命中）；九包逐一具名 mounted
+ *      （juscite.bridge.<id> × 9）；首启落位=dataDir/dsh-plugins/staged/
+ *      九目录+每目录三 junction（@deepseek-ai/{dsh-tools,schemastery,
  *      dsh-user-questions} realpath 解析回仓根 runtime/dsh-shims）；storage
- *      根开档；client-bundles 面 200 且 bundles=[]（池内八包无 client 半，
+ *      根开档；client-bundles 面 200 且 bundles=[]（池内九包无 client 半，
  *      挂载不改变空表语义）；进程存活。
  *   B 打包布局段（app-dir 真盘形态，fresh dataDir，无 env）：同一装配报告
- *      8/0/0；manifest 路径=打包态候选（app-dir juscite/plugins/dsh-engine/
- *      plugins.json，候选 1 命中）；staged 七目录+junction realpath 解析回
- *      app-dir juscite/dsh-shims（dshShimsRoot 上三级候选命中直证）；
- *      client-bundles 面 200；进程存活。
+ *      started+failed=镜像清单行数（#121 批2 后打包轮未重跑时镜像=8 行旧池，
+ *      期望按镜像自证推）；manifest 路径=打包态候选（app-dir juscite/
+ *      plugins/dsh-engine/plugins.json，候选 1 命中）；staged 各目录+junction
+ *      realpath 解析回 app-dir juscite/dsh-shims（dshShimsRoot 上三级候选
+ *      命中直证）；client-bundles 面 200；进程存活。
  *   C env 覆盖段（覆盖权保留语义零变化）：JUSCITE_PLUGINS_MANIFEST 指向
  *      fixture（单行 disabled）→ 报告行 manifest=fixture 路径且 skipped=1
  *      started=0——env 压过包内探测（三级链第一级）。
@@ -43,7 +44,7 @@
  * gate repack 步已跑（打包布局段需要））。
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
@@ -76,7 +77,7 @@ const POOL_MANIFEST = join(REPO, 'plugins', 'dsh-engine', 'plugins.json');
 const PACKAGED_MANIFEST = join(APP_DIR, 'resources', 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine', 'plugins.json');
 const PACKAGED_SHIMS = join(APP_DIR, 'resources', 'app.asar.unpacked', 'juscite', 'dsh-shims');
 const DEV_SHIMS = join(REPO, 'runtime', 'dsh-shims');
-const EIGHT = ['juscite-workspace', 'juscite-skills', 'juscite-docs', 'juscite-flow', 'juscite-legal', 'juscite-schedule-links', 'juscite-cases', 'juscite-data-provider']; // #122 步6 池增 data-provider（基线 7→8）
+const NINE = ['juscite-workspace', 'juscite-skills', 'juscite-docs', 'juscite-flow', 'juscite-legal', 'juscite-schedule-links', 'juscite-cases', 'juscite-data-provider', 'juscite-knowledge']; // #122 步6 池增 data-provider（基线 7→8）；#121 批2 池增 knowledge（基线 8→9）
 
 function runtimeRepoRoot() {
   // probes/ -> repo root（与 rig.mjs 同构；不 import rig 的 REPO_ROOT 以免
@@ -173,20 +174,20 @@ console.log('== Phase A: dev-layout fresh cold start (no env) ==');
   while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
   check('A0/ready', 'runtime readyLine 在位（--port 0 绑定回带）', !!rt.readyLine, rt.readyLine ?? rt.stderr.slice(-300));
   const report = await waitMountReport(rt);
-  check('A1/装配报告', 'fresh dataDir 冷启（无 env）stderr 装配报告 started=8 failed=0 skipped=0（不再默认休眠）',
-    !!report && report.started === 8 && report.failed === 0 && report.skipped === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
+  check('A1/装配报告', 'fresh dataDir 冷启（无 env）stderr 装配报告 started=9 failed=0 skipped=0（不再默认休眠）',
+    !!report && report.started === 9 && report.failed === 0 && report.skipped === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
   check('A2/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态候选命中）', !!report && samePath(report.manifest, POOL_MANIFEST), report?.manifest);
-  const mounted = EIGHT.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`));
-  check('A3/八包具名', '八包逐一具名 mounted（juscite.bridge.<id> stderr 行）', mounted.length === 8, mounted.join(','));
+  const mounted = NINE.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`));
+  check('A3/九包具名', '九包逐一具名 mounted（juscite.bridge.<id> stderr 行）', mounted.length === 9, mounted.join(','));
   const facts = stagedDirFacts(rt.dataDir);
-  check('A4/首启落位', 'staged 目录数=8（mountFromManifest stage() 链自带拷贝落位）', facts.dirs.length === 8, facts.dirs.join(','));
+  check('A4/首启落位', 'staged 目录数=9（mountFromManifest stage() 链自带拷贝落位）', facts.dirs.length === 9, facts.dirs.join(','));
   const resolved = facts.junctions.filter((j) => j.target && samePath(j.target, join(DEV_SHIMS, '@deepseek-ai', j.shim))).length;
-  check('A5/shim-junction', 'staged 三 junction×8 全部 realpath 解析回仓根 runtime/dsh-shims/@deepseek-ai/*（stage() junction 面）',
-    facts.junctions.length === 24 && resolved === 24, `${resolved}/24 -> ${DEV_SHIMS}`);
+  check('A5/shim-junction', 'staged 三 junction×9 全部 realpath 解析回仓根 runtime/dsh-shims/@deepseek-ai/*（stage() junction 面）',
+    facts.junctions.length === 27 && resolved === 27, `${resolved}/27 -> ${DEV_SHIMS}`);
   check('A6/storage根', 'storage 根开档：<dataDir>/dsh-plugins/storages（DshStorageDomains 构造面）', existsSync(join(rt.dataDir, 'dsh-plugins', 'storages')));
   if (rt.readyLine) {
     const bundles = await req(rt, '/v1/dsh/client-bundles');
-    check('A7/client-bundles', 'GET /v1/dsh/client-bundles 200 且 bundles=[]（池内八包无 client 半）',
+    check('A7/client-bundles', 'GET /v1/dsh/client-bundles 200 且 bundles=[]（池内九包无 client 半）',
       bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 0,
       `status=${bundles.status} len=${bundles.json?.bundles?.length}`);
   }
@@ -210,24 +211,30 @@ console.log('== Phase B: packaged-layout fresh cold start (no env, Electron-as-n
   // （hermes node26.13.1）7/7 全绿（Phase A）。失败隔离=宿主既有语义
   // （failed 其余 started、进程存活）。修复=业主拍板（换 executor 或包存储
   // 层改写），不在步2 爆炸半径内。
-  check('B1/装配报告', '打包布局冷启（无 env）装配报告 started>0 且 started+failed=8 skipped=0（验收①票面口径）',
-    !!report && report.started > 0 && report.started + report.failed === 8 && report.skipped === 0,
-    report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
-  const namedMounted = EIGHT.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`)).length;
-  const namedFailed = EIGHT.filter((id) => rt.stderr.includes(`row ${id} failed`)).length;
-  check('B1b/八包具名', '八包逐一具名（mounted 或 row failed stderr 行各归其位，无静默）',
-    namedMounted + namedFailed === 8 && namedMounted === report?.started && namedFailed === report?.failed,
-    `mounted=${namedMounted} failed-named=${namedFailed}`);
+  // 打包布局期望行数=打包镜像自带 plugins.json 的实数（#121 批2 后打包轮若未
+  // 重跑，镜像仍=8 行旧池；断言按镜像自证推期望，不硬钉池基线——dev 池基线
+  // 由 Phase A/D 钉 9）。
+  const packagedRows = existsSync(PACKAGED_MANIFEST)
+    ? (JSON.parse(readFileSync(PACKAGED_MANIFEST, 'utf8')).plugins ?? []).length
+    : 0;
+  check('B1/装配报告', '打包布局冷启（无 env）装配报告 started>0 且 started+failed=镜像清单行数 skipped=0（验收①票面口径）',
+    !!report && report.started > 0 && packagedRows > 0 && report.started + report.failed === packagedRows && report.skipped === 0,
+    report ? `${report.started}/${report.failed}/${report.skipped} rows=${packagedRows}` : rt.stderr.slice(-300));
+  const namedMounted = NINE.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`)).length;
+  const namedFailed = NINE.filter((id) => rt.stderr.includes(`row ${id} failed`)).length;
+  check('B1b/逐包具名', '镜像清单各包逐一具名（mounted 或 row failed stderr 行各归其位，无静默）',
+    namedMounted + namedFailed === packagedRows && namedMounted === report?.started && namedFailed === report?.failed,
+    `mounted=${namedMounted} failed-named=${namedFailed} rows=${packagedRows}`);
   check('B1c/失败因具名', 'failed>0 时失败因具名=node:sqlite 执行器缺位（Electron node 20.19 无此内置；修复后 failed=0 本断言空真放行）',
     report?.failed === 0 || rt.stderr.includes('No such built-in module: node:sqlite'),
     `failed=${report?.failed}`);
   check('B2/打包候选', 'manifest=打包态候选 app-dir juscite/plugins/dsh-engine/plugins.json（候选 1 命中，非 dataDir 兜底）',
     !!report && samePath(report.manifest, PACKAGED_MANIFEST), report?.manifest);
   const facts = stagedDirFacts(rt.dataDir);
-  check('B3/首启落位', 'staged 目录数=8（打包态首启落位=dataDir 副本）', facts.dirs.length === 8, facts.dirs.join(','));
+  check('B3/首启落位', 'staged 目录数=镜像清单行数（打包态首启落位=dataDir 副本）', facts.dirs.length === packagedRows, facts.dirs.join(','));
   const resolved = facts.junctions.filter((j) => j.target && samePath(j.target, join(PACKAGED_SHIMS, '@deepseek-ai', j.shim))).length;
-  check('B4/shim-junction', 'staged 三 junction×8 全部 realpath 解析回 app-dir juscite/dsh-shims/@deepseek-ai/*（dshShimsRoot 打包态上三级直证；缺 shims 会 bridge_bad_manifest 崩）',
-    facts.junctions.length === 24 && resolved === 24, `${resolved}/24 -> ${PACKAGED_SHIMS}`);
+  check('B4/shim-junction', 'staged 三 junction×镜像清单行数 全部 realpath 解析回 app-dir juscite/dsh-shims/@deepseek-ai/*（dshShimsRoot 打包态上三级直证；缺 shims 会 bridge_bad_manifest 崩）',
+    facts.junctions.length === packagedRows * 3 && resolved === packagedRows * 3, `${resolved}/${packagedRows * 3} -> ${PACKAGED_SHIMS}`);
   if (rt.readyLine) {
     const bundles = await req(rt, '/v1/dsh/client-bundles');
     check('B5/client-bundles', '打包形态 GET /v1/dsh/client-bundles 200 且 bundles=[]', bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 0,
@@ -276,8 +283,8 @@ console.log('== Phase D: plugin-api dispatch over real HTTP (#122 步3 验收②
   const t0 = Date.now();
   while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
   const report = await waitMountReport(rt);
-  check('D0/前置', 'dev 冷启 8/0/0（分派段前置：八包 G2 路由在柜台表）',
-    !!report && report.started === 8 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
+  check('D0/前置', 'dev 冷启 9/0/0（分派段前置：九包 G2 路由在柜台表）',
+    !!report && report.started === 9 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
 
   const API = '/v1/dsh/plugin-api';
   // D1: docs /state GET——真实 HTTP 命中 G2 柜台 exact 路由（转插件 fetch，

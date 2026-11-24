@@ -1,4 +1,4 @@
-# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包；批7-09 #27 增 cases 包）
+# plugins/dsh-engine — engine 插件池（批7-01，主仓 issue #19；批7-02 #20 增 docs 包；批7-04 #22 增 flow 包；批7-05 #23 增 legal 包；批7-08 #26 增 schedule-links 包；批7-09 #27 增 cases 包；#122 步6 增 data-provider 包；#121 批2 增 knowledge 包）
 
 > 整体挂 engine 包（业主 2026-11-21 器官移植禁令下的钦定路线；本目录 = 该令的施工落点）。
 > **零拆解移植**——「整包形态驻留」限 engine 四包（workspace/skills/docs；schedule-links
@@ -228,6 +228,78 @@
   零存储零写面；上游不可达=具名状态码透传不冒充空数据。
 - 池内 G2 路由合计随之 45→48（本包 +3）；工具合计 41 不变。
 
+## knowledge 包（#121 批2，2026-11-24；来源=TencentCloud/TencentDB-Agent-Memory，vendor 构建产物）
+
+- **来源与钉版**：`github.com/TencentCloud/TencentDB-Agent-Memory` @
+  `083c64b11a6748b49278c15f3f0dc77dfd5a99fa`（2026-11-19；CHANGELOG.md 头部
+  `[2.0.4] — 2026-11-18`；浅克隆工作副本=`.tmp-tencent-memory-study/upstream`，
+  未读业主 fork/私仓任何代码）。**升级=后续换包票**（U8：vendor 即冻结）。
+  研究底稿=`docs/internal/KNOWLEDGE-PLUGIN-STUDY-20261124.md`（本地账本，
+  file:line 证据全带；施工序列批0-批7 业主已拍板）。
+- **形态**：插件托管 KS 子进程（sidecar）——插件包 `ks/` vendor 上游
+  MemoryKnowledge（KS）构建产物；**不做核心移植**（器官移植禁令）。批2
+  交付=可挂载骨架（模块 id=`juscite.bridge.juscite-knowledge`，行 id
+  `juscite-knowledge`，inject=['tools']，apply 空体）+ vendor + license 义务件；
+  KS 生命周期与 knowledge_* 工具面=批3 接线（spawn 点=`ks/win-start.mjs`，
+  staged 副本内相对解析）。
+- **拷贝口径：非逐字节——vendor=本仓构建产物**（unpdf 先例精神：自包含
+  预构建件），具名偏差逐条：
+  1. **构建配置**：`tsdown.config.ts` 的 `deps.neverBundle` 全量外置换为
+     `deps.alwaysBundle` 函数（tsdown 0.21.10 实证：neverBundle 不参与
+     externalStrategy 判定；上游该谓词在其 dev/POSIX 流程下等价于默认
+     prod-deps 外置）。外置闭集=`KEEP_EXTERNAL`：better-sqlite3、@node-rs/、
+     @colbymchenry/、@opentelemetry/、@langfuse/、@grpc/、officeparser、
+     pdfjs-dist、tesseract.js、tesseract.js-core、@hono/node-server——
+     原生件 + 打包伤运件（烟测具名）：otel 链打包=TDZ 崩溃（rolldown CJS
+     互操作缺陷，`require_SemanticAttributes before initialization` 实证）；
+     officeparser 运行期按自身位置动态解析 pdf worker/OCR 资产，必须
+     住 node_modules。其余纯 JS 全打包进 dist（15 文件 2.82MB）。
+  2. **better-sqlite3 pin ^11.10.0→^13.2.0**：11.10.0 无 node26 预编译
+     （U1 首验败：prebuild-install 缺件→node-gyp 回退→本机无 VS 构建链，
+     2026-11-24 实证）；13.2.0 在 hermes node v26.13.1（NODE_MODULE_VERSION
+     147）下 `require+建表+insert/select` 实测通过。票面预授权（批1 断言
+     ③「预编译缺失则 pin 版本/本地重编译」）。
+  3. **win-start.mjs Windows 直启垫片**（本包新写，25 行）：上游
+     dist/server.mjs 自动启动判定 `import.meta.url === file://${argv[1]}`
+     在 Windows 永不成立（`file:///D:/…` vs `file://D:\…`，2026-11-24 烟测
+     实证直启静默退出不 bind）——上游 dev=tsx、部署=Docker，Windows 直启面
+     上游无消费者。垫片显式 `createApp()`+`@hono/node-server serve()`，
+     telemetry 初始化与 SIGTERM/SIGINT 退役=startServer 同语义；零上游源
+     改动（skills compat 补丁先例同款具名偏差）。
+  4. **prebuilds 裁剪**：vendored better-sqlite3 `prebuilds/` 仅留
+     `win32-x64.node`（loader 按 platform 取单文件，其余 7 平台 .node=inert
+     死重；win32-x64 单机产品面）；@node-rs/jieba 全平台原样（11MB，loader
+     含本地 .node 回退路径）。
+- **vendor 面实数**（2026-11-24 装配器实跑）：`ks/dist` 15 文件 2.82MB +
+  `ks/node_modules` 103 包/7,547 文件/179.5MB（外置闭包，dependencies+
+  peerDependencies BFS 闭包；@types/* 与 @colbymchenry/* 不 vendor——
+  前者非运行期件，后者=code-graph 引擎 face 关闭）+ win-start.mjs。合计
+  ≈182MB/7,564 文件（对照：全量外置口径=618MB/17,871 文件，不可接受面
+  已具名缩除）。.gitignore 负向规则两行（node_modules/ 全局规则下本包
+  vendor 树放行）= 必要配套。
+- **烟测（批1 断言口径，2026-11-24 实测留证）**：vendored 布局 + hermes
+  node v26.13.1 起 KS → `/health` 200 `{"status":"ok"}`；PDF worker 本地
+  解析成功（离线可用）；telemetry 无 key=no-op；auto-sync `disabled by
+  config`；code-graph `0 synced instances restored`；Swagger `/docs` 因
+  openapi.yaml 不随包具名 warn 降级（文档 face 非功能）。LLM ingest 烟测
+  未做（需真 key）→ 批3 随 U5 接线（插件行 config→LLM_MODE=custom env）
+  一并首验。KS API 观察：/v3 面多租户要求 `x-tdai-service-id` 头
+  （api-helpers.ts SERVICE_ID_HEADER，内网信任自报）——批3 工具胶水发送。
+- **许可证义务落地**：上游 LICENSE（Tencent 标准头版式，义务条款=纯 MIT）
+  随包保留 `knowledge/LICENSE`；`packaging/THIRD-PARTY-NOTICES.md` §5 增记
+  （gen-notices.mjs 增节后重跑——生成器权威重转录，§1 wheel 表随之
+  50→61 同步现值，#121 批2 引发的唯一文件级副产物）；本节=钉版记录。
+- **同包冗余面不挂载即治理**（PROVENANCE 具名）：code-graph 引擎
+  （@colbymchenry 平台二进制 268MB 不 vendor，face 关闭=U9）、auto-sync、
+  telemetry 出口、Swagger /docs、上游 MemoryCore/MemoryProxy/MemoryPanel
+  三组件（本方案不吸收，记忆仓整体化=业主另票 U10）。
+- **批2 池态联动**：plugins.json 增第 9 行 `{ "source": "knowledge" }`；
+  池态探针联动重锚（池增既定口径，批7-02→批7-09/#122 步6 同款）：
+  probe-b7-01-engine-mount M1/M2 8→9 包（工具 41/路由 48/审计 41+48
+  不变——本包零工具零路由）、probe-122-bundled-mount EIGHT→NINE/
+  started=9/staged 目录数=9/junction ×9=27。
+
+
 ## skills 包 compat 补丁（挂载必需，具名存证）
 
 - 现象：上游 DSH 对无 `execute` 的 defineTool **惰性校验**（skills 七工具在
@@ -246,7 +318,7 @@
   其余 13 文件仍与 fork 逐字节等值。上游基线升级（#33 跟踪制度触发 delta 票）时
   本补丁随链重放。
 
-## 池内八包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账 + issue #27 案件风险体检 + #122 步6 数据提供方面）
+## 池内九包与能力对应（issue #19 四件 + issue #20 文书生成管线 + issue #22 引文回验 + issue #23 CSV 导出守卫 + issue #26 任务投递账 + issue #27 案件风险体检 + #122 步6 数据提供方面 + #121 批2 知识库回归面）
 
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
@@ -258,6 +330,7 @@
 | `schedule-links/`（@juscite/dsh-schedule-links，批7-08 #26） | 案件↔原生自动化任务关联账（UNIQUE(case_id,schedule_id) 幂等+任务在册快照/缺席手工关联）+案件侧提醒登记表（登记/列表/完成/ upcoming 窗口） | case_schedule_list / schedule_link / schedule_unlink / reminder_create / reminder_list / reminder_done（6） |
 | `cases/`（@juscite/dsh-cases 作用域挂载面，批7-09 #27） | 案件风险体检 caseRisk（9 类可解释规则→0–100 分+low/medium/high+findings+suggestions，纯规则零模型；能力单一事实源=upstream/ 整包逐字节驻留） | case_risk（1）[冗余面不挂载：上游另 20 工具+26 路由=主仓 M01/M02/M03/M05/M10 等价物，具名不挂载] |
 | `data-provider/`（@juscite/dsh-data-provider，#122 步6） | 案件/日程读面提供方（回环读 runtime 既有读路由，标准 Bearer 面；零存储零写面零模型工具） | （0；G2 只读 3 路由 /api/juscite-data-provider/*，消费方经 /v1/dsh/plugin-api/ 分派行） |
+| `knowledge/`（@juscite/dsh-knowledge，#121 批2） | 知识库回归骨架 + vendored KS（TencentDB-Agent-Memory MemoryKnowledge 2.0.4@083c64b，sidecar 托管形态；批2=挂载骨架+vendor，工具面/生命周期批3 接线） | （0[批2]；批3 起 knowledge_ingest/search/read_page/list_pages/status/migrate 经 ctx.tools.register） |
 
 docs 包与主仓对照（issue #20 对照列）：主仓模板=`tools/legal-templates.ts` 内嵌只读
 目录（resolve_legal_document_template，无渲染管线）；G5 templates:learn/generate=死面

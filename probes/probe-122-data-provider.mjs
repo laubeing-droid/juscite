@@ -138,8 +138,8 @@ const rt = spawnProvider();
 }
 check('M0/ready', 'runtime readyLine 在位（--port 0 绑定回带）', !!rt.readyLine, rt.readyLine ?? rt.stderr.slice(-300));
 const report = await waitMountReport(rt);
-check('M1/装配报告', 'fresh 冷启装配报告 started=8 failed=0 skipped=0（池增 data-provider 包，步2 基线 7→8）',
-  !!report && report.started === 8 && report.failed === 0 && report.skipped === 0,
+check('M1/装配报告', 'fresh 冷启装配报告 started=9 failed=0 skipped=0（池增 data-provider 包，步2 基线 7→8；#121 批2 池增 knowledge 包，基线 8→9）',
+  !!report && report.started === 9 && report.failed === 0 && report.skipped === 0,
   report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
 check('M2/具名挂载', 'data-provider 包具名 mounted（juscite.bridge.juscite-data-provider stderr 行）',
   rt.stderr.includes('[dsh-host] juscite.bridge.juscite-data-provider mounted'));

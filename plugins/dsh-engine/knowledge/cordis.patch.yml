@@ -1,0 +1,9 @@
+# Juscite knowledge bundle layer.
+#
+# Host half of the knowledge plugin (#121 批2): hosts the vendored
+# TencentDB-Agent-Memory MemoryKnowledge (KS) sidecar (LLM-wiki 蒸馏 + FTS5 BM25
+# + 图多跳检索). Batch 2 = mountable skeleton; the KS child-process lifecycle and
+# the knowledge_* model tools land in #121 batch 3 (see plugins/dsh-engine/PROVENANCE.md).
+- insert:
+    - id: juscite-knowledge
+      name: '@juscite/dsh-knowledge'

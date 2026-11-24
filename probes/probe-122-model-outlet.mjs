@@ -188,8 +188,8 @@ async function openRunningTurn(rt, title) {
 async function waitMount(rt, ms = 90_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    // #122 步6 池增 data-provider：基线 7→8（提供方零模型工具，41 名单不漂移）
-    if (/dsh plugins: 8 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    // #122 步6 池增 data-provider：基线 7→8；#121 批2 池增 knowledge：基线 8→9（均零模型工具，41 名单不漂移）
+    if (/dsh plugins: 9 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
     if (rt.dead) return false;
     await sleep(150);
   }

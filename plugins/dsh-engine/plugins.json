@@ -8,6 +8,7 @@
     { "source": "legal" },
     { "source": "schedule-links" },
     { "source": "cases" },
-    { "source": "data-provider" }
+    { "source": "data-provider" },
+    { "source": "knowledge" }
   ]
 }

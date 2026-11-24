@@ -1,8 +1,8 @@
 # THIRD-PARTY-NOTICES
 
-生成：2026-11-19T23:34:13.540Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
+生成：2026-11-24T04:14:19.148Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
 
-## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 50 个）
+## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 61 个）
 
 声明为 wheel 自带 METADATA 的转录（Name/Version/License/Home-page/Project-URL）；
 各组件的完整许可文本以发行原件为准。
@@ -11,54 +11,65 @@
 |---|---|---|---|---|
 | 1 | annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types |
 | 2 | anyio | 4.16.0 | MIT | https://github.com/agronholm/anyio |
-| 3 | blinker | 1.9.0 | OSI Approved :: MIT License | https://github.com/pallets-eco/blinker/ |
-| 4 | charset-normalizer | 3.5.2 | MIT | https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md |
-| 5 | click | 8.5.1 | BSD-3-Clause | https://github.com/pallets/click/ |
-| 6 | defusedxml | 0.7.1 | OSI Approved :: Python Software Foundation License | https://github.com/tiran/defusedxml |
-| 7 | et_xmlfile | 2.0.0 | OSI Approved :: MIT License | https://foss.heptapod.net/openpyxl/et_xmlfile |
-| 8 | Flask | 3.0.0 | OSI Approved :: BSD License | https://github.com/pallets/flask/ |
-| 9 | flatbuffers | 25.12.19 | OSI Approved :: Apache Software License | https://github.com/google/flatbuffers |
-| 10 | gunicorn | 27.0.1 | MIT | https://gunicorn.org |
-| 11 | h11 | 0.16.0 | OSI Approved :: MIT License | https://github.com/python-hyper/h11 |
-| 12 | httpcore2 | 2.16.2 | BSD-3-Clause | https://github.com/pydantic/httpx2 |
-| 13 | httpx2 | 2.16.2 | BSD-3-Clause | https://github.com/pydantic/httpx2 |
-| 14 | idna | 3.20 | BSD-3-Clause | https://github.com/kjd/idna |
-| 15 | itsdangerous | 2.2.0 | OSI Approved :: BSD License | https://github.com/pallets/itsdangerous/ |
-| 16 | Jinja2 | 3.1.6 | OSI Approved :: BSD License | https://github.com/pallets/jinja/ |
-| 17 | jiter | 0.19.0 | MIT | https://github.com/pydantic/jiter/ |
-| 18 | legacy-doc | 0.2.1 | MIT | https://github.com/lcorrigan704/legacy-doc |
-| 19 | lxml | 6.1.3 | BSD-3-Clause | https://github.com/lxml/lxml |
-| 20 | MarkupSafe | 3.0.4 | BSD-3-Clause | https://github.com/pallets/markupsafe/ |
-| 21 | networkx | 3.6.1 | BSD-3-Clause | https://networkx.org/ |
-| 22 | numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org |
-| 23 | odfpy | 1.4.1 | OSI Approved :: Apache Software License / OSI Approved :: GNU General Public License (GPL) / OSI Approved :: GNU Library or Lesser General Public License (LGPL) | https://github.com/eea/odfpy |
-| 24 | onnxruntime | 1.32.0 | OSI Approved :: MIT License | https://onnxruntime.ai |
-| 25 | openai | 3.52.0 | Apache-2.0 | https://github.com/openai/openai-python |
-| 26 | openpyxl | 3.1.5 | OSI Approved :: MIT License | https://foss.heptapod.net/openpyxl/openpyxl |
-| 27 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
-| 28 | pandas | 3.1.1 | BSD-3-Clause | https://pandas.pydata.org |
-| 29 | pillow | 13.0.0 | MIT-CMU | https://python-pillow.org |
-| 30 | protobuf | 7.36.2 | 3-Clause BSD License | https://developers.google.com/protocol-buffers/ |
-| 31 | psutil | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
-| 32 | pydantic | 2.14.3 | MIT | https://github.com/pydantic/pydantic |
-| 33 | pydantic_core | 2.50.4 | MIT | https://github.com/pydantic |
-| 34 | pypdf | 6.10.0 | BSD-3-Clause | https://github.com/py-pdf/pypdf |
-| 35 | pypdfium2 | 5.15.2 | BSD-3-Clause, Apache-2.0, dependency licenses | https://github.com/pypdfium2-team/pypdfium2 |
-| 36 | pytesseract | 0.3.13 | OSI Approved :: Apache Software License | https://github.com/madmaze/pytesseract |
-| 37 | python-dateutil | 4.0.0 | BSD-3-Clause | https://github.com/dateutil/dateutil |
-| 38 | python-docx | 1.2.0 | OSI Approved :: MIT License | https://github.com/python-openxml/python-docx |
-| 39 | python-pptx | 1.0.2 | OSI Approved :: MIT License | https://github.com/scanny/python-pptx |
-| 40 | PyYAML | 6.0.3 | OSI Approved :: MIT License | https://github.com/yaml/pyyaml |
-| 41 | reportlab | 4.5.1 | OSI Approved :: BSD License | https://www.reportlab.com/ |
-| 42 | sniffio | 1.3.1 | OSI Approved :: MIT License / OSI Approved :: Apache Software License | https://github.com/python-trio/sniffio |
-| 43 | tabulate | 0.10.0 | MIT | https://github.com/astanin/python-tabulate |
-| 44 | truststore | 0.10.5 | MIT | https://github.com/sethmlarson/truststore |
-| 45 | typing_extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions |
-| 46 | typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection |
-| 47 | tzdata | 2026.6 | Apache-2.0 | https://github.com/python/tzdata |
-| 48 | Werkzeug | 3.0.1 | OSI Approved :: BSD License | https://github.com/pallets/werkzeug/ |
-| 49 | xlrd | 2.0.2 | OSI Approved :: BSD License | http://www.python-excel.org/ |
-| 50 | xlsxwriter | 3.3.1 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
+| 3 | attrs | 26.1.0 | MIT | https://www.attrs.org/ |
+| 4 | blinker | 1.9.0 | OSI Approved :: MIT License | https://github.com/pallets-eco/blinker/ |
+| 5 | cffi | 2.1.1 | MIT-0 | https://github.com/python-cffi/cffi |
+| 6 | charset-normalizer | 3.5.2 | MIT | https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md |
+| 7 | click | 8.5.1 | BSD-3-Clause | https://github.com/pallets/click/ |
+| 8 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
+| 9 | defusedxml | 0.7.1 | OSI Approved :: Python Software Foundation License | https://github.com/tiran/defusedxml |
+| 10 | et_xmlfile | 2.0.0 | OSI Approved :: MIT License | https://foss.heptapod.net/openpyxl/et_xmlfile |
+| 11 | Flask | 3.0.0 | OSI Approved :: BSD License | https://github.com/pallets/flask/ |
+| 12 | flatbuffers | 25.12.19 | OSI Approved :: Apache Software License | https://github.com/google/flatbuffers |
+| 13 | gunicorn | 27.0.1 | MIT | https://gunicorn.org |
+| 14 | h11 | 0.16.0 | OSI Approved :: MIT License | https://github.com/python-hyper/h11 |
+| 15 | httpcore2 | 2.16.2 | BSD-3-Clause | https://github.com/pydantic/httpx2 |
+| 16 | httpx2 | 2.16.2 | BSD-3-Clause | https://github.com/pydantic/httpx2 |
+| 17 | idna | 3.20 | BSD-3-Clause | https://github.com/kjd/idna |
+| 18 | itsdangerous | 2.2.0 | OSI Approved :: BSD License | https://github.com/pallets/itsdangerous/ |
+| 19 | Jinja2 | 3.1.6 | OSI Approved :: BSD License | https://github.com/pallets/jinja/ |
+| 20 | jiter | 0.19.0 | MIT | https://github.com/pydantic/jiter/ |
+| 21 | jsonschema | 4.26.0 | MIT | https://github.com/python-jsonschema/jsonschema |
+| 22 | jsonschema-specifications | 2025.9.1 | MIT | https://github.com/python-jsonschema/jsonschema-specifications |
+| 23 | legacy-doc | 0.2.1 | MIT | https://github.com/lcorrigan704/legacy-doc |
+| 24 | legal-cn-anonymizer | 0.1.0 | OSI Approved :: Apache Software License | https://github.com/fishonbike/vault-engine |
+| 25 | lxml | 6.1.3 | BSD-3-Clause | https://github.com/lxml/lxml |
+| 26 | MarkupSafe | 3.0.4 | BSD-3-Clause | https://github.com/pallets/markupsafe/ |
+| 27 | networkx | 3.6.1 | BSD-3-Clause | https://networkx.org/ |
+| 28 | numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org |
+| 29 | odfpy | 1.4.1 | OSI Approved :: Apache Software License / OSI Approved :: GNU General Public License (GPL) / OSI Approved :: GNU Library or Lesser General Public License (LGPL) | https://github.com/eea/odfpy |
+| 30 | onnxruntime | 1.32.0 | OSI Approved :: MIT License | https://onnxruntime.ai |
+| 31 | openai | 3.52.0 | Apache-2.0 | https://github.com/openai/openai-python |
+| 32 | openpyxl | 3.1.5 | OSI Approved :: MIT License | https://foss.heptapod.net/openpyxl/openpyxl |
+| 33 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
+| 34 | pandas | 3.1.1 | BSD-3-Clause | https://pandas.pydata.org |
+| 35 | pillow | 13.0.0 | MIT-CMU | https://python-pillow.org |
+| 36 | protobuf | 7.36.2 | 3-Clause BSD License | https://developers.google.com/protocol-buffers/ |
+| 37 | psutil | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
+| 38 | pycparser | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser |
+| 39 | pydantic | 2.14.3 | MIT | https://github.com/pydantic/pydantic |
+| 40 | pydantic_core | 2.50.4 | MIT | https://github.com/pydantic |
+| 41 | pypdf | 6.10.0 | BSD-3-Clause | https://github.com/py-pdf/pypdf |
+| 42 | pypdfium2 | 5.15.2 | BSD-3-Clause, Apache-2.0, dependency licenses | https://github.com/pypdfium2-team/pypdfium2 |
+| 43 | pytesseract | 0.3.13 | OSI Approved :: Apache Software License | https://github.com/madmaze/pytesseract |
+| 44 | python-dateutil | 4.0.0 | BSD-3-Clause | https://github.com/dateutil/dateutil |
+| 45 | python-docx | 1.2.0 | OSI Approved :: MIT License | https://github.com/python-openxml/python-docx |
+| 46 | python-pptx | 1.0.2 | OSI Approved :: MIT License | https://github.com/scanny/python-pptx |
+| 47 | pywin32 | 312 | OSI Approved :: Python Software Foundation License | https://github.com/mhammond/pywin32 |
+| 48 | PyYAML | 6.0.3 | OSI Approved :: MIT License | https://github.com/yaml/pyyaml |
+| 49 | RapidFuzz | 3.14.6 | MIT | https://github.com/rapidfuzz/RapidFuzz |
+| 50 | referencing | 0.37.0 | MIT | https://github.com/python-jsonschema/referencing |
+| 51 | reportlab | 4.5.1 | OSI Approved :: BSD License | https://www.reportlab.com/ |
+| 52 | rpds-py | 2026.9.1 | MIT | https://github.com/crate-py/rpds |
+| 53 | sniffio | 1.3.1 | OSI Approved :: MIT License / OSI Approved :: Apache Software License | https://github.com/python-trio/sniffio |
+| 54 | tabulate | 0.10.0 | MIT | https://github.com/astanin/python-tabulate |
+| 55 | truststore | 0.10.5 | MIT | https://github.com/sethmlarson/truststore |
+| 56 | typing_extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions |
+| 57 | typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection |
+| 58 | tzdata | 2026.6 | Apache-2.0 | https://github.com/python/tzdata |
+| 59 | Werkzeug | 3.0.1 | OSI Approved :: BSD License | https://github.com/pallets/werkzeug/ |
+| 60 | xlrd | 2.0.2 | OSI Approved :: BSD License | http://www.python-excel.org/ |
+| 61 | xlsxwriter | 3.3.1 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
 
 ## 2. opencode 内核（npm opencode-windows-x64@1.19.5 → `resources/app/bin/opencode.exe`）
 
@@ -85,3 +96,11 @@ Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apa
 - 上游仓库：https://github.com/unjs/unpdf
 - 版本：**UNKNOWN 具名**（vendored 副本无 manifest/版本标记、与任何已发布 npm dist 非逐字节等值，不猜版本——juscite-engine fork THIRD_PARTY_NOTICES 同款事实与口径，#44 披露先例）
 - 分发面：plugins/dsh-engine 插件池 @juscite/dsh-workspace 包内 vendored 件（DSH 宿主挂载面，批7-01 引入；serverless 版 pdfjs 随包 pdfjs.mjs）；打包轮随包分发时本节随生成器重出
+
+## 5. vendored TencentDB-Agent-Memory（#121 批2；plugins/dsh-engine/knowledge/）
+
+- 许可：**MIT**（Tencent 标准头版式，义务条款=纯 MIT；LICENSE 全文随 vendored 副本保留：`plugins/dsh-engine/knowledge/LICENSE`，Copyright (C) 2026 Tencent. All rights reserved）
+- 上游仓库：https://github.com/TencentCloud/TencentDB-Agent-Memory
+- 版本：**2.0.4** @ commit `083c64b11a6748b49278c15f3f0dc77dfd5a99fa`（2026-11-19，PROVENANCE 钉版；升级=换包票）
+- 分发面：plugins/dsh-engine 插件池 @juscite/dsh-knowledge 包内 vendored KS（MemoryKnowledge 知识服务：tsdown 打包 dist + 外置件闭包 node_modules + win-start.mjs 直启垫片；插件托管子进程形态，DSH 宿主挂载面，#121 批2 引入）；vendor 副本含本仓具名构建偏差（打包口径/better-sqlite3 pin/win-start 垫片，逐条见 plugins/dsh-engine/PROVENANCE.md knowledge 节）；打包轮随包分发时本节随生成器重出
+
