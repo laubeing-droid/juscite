@@ -13,6 +13,10 @@
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, isInvokeChannel } from '../shared/channels.js';
+// #97 注记：本文件自有 DsGuiApi 接口全量 Promise<unknown>（既有约定），不新增
+// 对 shared/ds-gui-api 的类型依赖——那会把 app-settings→keyboard-shortcuts 链
+// 拉进 tsconfig.node.json 图（其 noUncheckedIndexedAccess 存量红点与本票无关）。
+// 类型面正本 = shared/ds-gui-api.ts（renderer 经 preload/index.d.ts 全局声明看见）。
 
 function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
   if (!isInvokeChannel(channel)) {
@@ -41,6 +45,10 @@ export interface DsGuiApi {
   getLocalFilePath(file: File): string;
   runtimeRequest(path: string, method: string, body?: string): Promise<unknown>;
   reconnectRuntime(): Promise<unknown>;
+
+  // ---- M21 全局离线开关（#97：跑路版 A26 交互正本通道）--------------------
+  getAirplaneState(): Promise<unknown>;
+  setAirplaneState(payload: { enabled: boolean; reason?: string }): Promise<unknown>;
 
   // codex account 三方法退役注记（2026-11-24 #100）：getCodexAuthStatus/
   // loginCodexWithChatGpt/logoutCodex 随 codex:auth-* 三通道整体退役。
@@ -185,6 +193,10 @@ const api: DsGuiApi = {
   getLocalFilePath: (file) => webUtils.getPathForFile(file),
   runtimeRequest: (path, method, body) => invoke('runtime:request', { path, method, body }),
   reconnectRuntime: () => invoke('runtime:reconnect'),
+  // #97 全局离线开关：代理 runtime M21 出站闸 state 路由（body 原文不解析，
+  // runtime:request 同一纪律，调用方 JSON.parse）。
+  getAirplaneState: () => invoke('airplane:get'),
+  setAirplaneState: (payload) => invoke('airplane:set', payload),
 
   getDataComplianceStatus: () => invoke('data-compliance:status'),
   installDataCompliance: () => invoke('data-compliance:install'),

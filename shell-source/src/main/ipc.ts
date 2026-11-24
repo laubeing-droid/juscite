@@ -118,6 +118,25 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     }
   });
   put('runtime:reconnect', () => ctx.runtime.reconnect());
+
+  // ---- M21 全局离线开关（#97，2026-11-24）--------------------------------
+  // 跑路版 A26 交互正本（airplane:get/set IPC；FULL-PORT-LEGACY.md A26 行）：
+  // 两通道都是薄代理，指向 runtime M21 出站闸既有 state 路由（零新路由）。
+  // 持久真源 = runtime 模块库 <dataDir>/modules/juscite.airplane.gate.db
+  // （airplane-gate.ts 头注 R3 零双写边界）——壳侧禁第二份持久化（DSH 半成品
+  // 的 localStorage 路线不重蹈，票面对照列①）。返回 RuntimeRequestResult 裸面
+  // （body 原文不解析，runtime:request 同一纪律），开关 on→runtime 全出站
+  // 具名拒绝（policy_blocked），off→恢复。
+  put('airplane:get', () => ctx.runtime.request('/v1/juscite.airplane.gate/state', 'GET'));
+  put('airplane:set', async (payload) => {
+    const p = (payload ?? {}) as { enabled?: unknown; reason?: unknown };
+    if (typeof p.enabled !== 'boolean') throw new Error('airplane:set requires boolean enabled');
+    const body =
+      typeof p.reason === 'string' && p.reason.trim()
+        ? { enabled: p.enabled, reason: p.reason }
+        : { enabled: p.enabled };
+    return ctx.runtime.request('/v1/juscite.airplane.gate/state', 'POST', JSON.stringify(body));
+  });
   put('runtime:sse:start', async (payload) => {
     const p = (payload ?? {}) as { threadId?: unknown; sinceSeq?: unknown; streamId?: unknown };
     if (typeof p.threadId !== 'string' || !p.threadId) throw new Error('runtime:sse:start requires threadId');

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ApprovalPolicy, AppSettingsV1, SandboxMode } from '@shared/app-settings'
 import type { DiagnosticSummary } from '@shared/diagnostics-contract'
@@ -27,6 +27,95 @@ import {
   Toggle
 } from './settings-controls'
 import { ModelListPicker } from './settings-model-list-picker'
+
+type SettingsT = (key: string, values?: Record<string, unknown>) => string
+
+/**
+ * #97 全局离线开关（2026-11-24，跑路版 A26 交互正本：面板第一页的专门离线开关）。
+ * 状态真源 = runtime M21 出站闸模块库（airplane:get/set IPC 代理既有
+ * /v1/juscite.airplane.gate/state 路由，壳零第二份持久化——DSH 半成品的
+ * localStorage 路线不重蹈）。闸 on = 运行时全出站具名拒绝（policy_blocked）；
+ * off = 恢复放行；持久化在 runtime，重启保持。内核 provider 自有网络通道
+ * （模型对话）不经此闸——具名边界如实标注在文案里，不冒充全断网。
+ */
+export function AirplaneModeCard({ t }: { t: SettingsT }): ReactElement {
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async (): Promise<void> => {
+      if (typeof window.dsGui?.getAirplaneState !== 'function') {
+        if (!cancelled) setError(t('airplaneModeBridgeMissing'))
+        return
+      }
+      try {
+        const res = await window.dsGui.getAirplaneState()
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const state = JSON.parse(res.body) as { enabled: boolean }
+        if (!cancelled) {
+          setEnabled(state.enabled === true)
+          setError(null)
+        }
+      } catch (e) {
+        if (!cancelled) setError(t('airplaneModeLoadFailed', { message: e instanceof Error ? e.message : String(e) }))
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [t])
+
+  const toggle = async (next: boolean): Promise<void> => {
+    if (typeof window.dsGui?.setAirplaneState !== 'function' || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await window.dsGui.setAirplaneState({ enabled: next })
+      let state: { enabled: boolean }
+      try {
+        state = JSON.parse(res.body) as { enabled: boolean }
+      } catch {
+        state = { enabled: next }
+      }
+      if (!res.ok) {
+        // 具名拒绝透传（runtime policy_blocked 等错误信封），不静默假成功。
+        throw new Error(String((state as { message?: string }).message ?? `HTTP ${res.status}`))
+      }
+      setEnabled(state.enabled === true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingsCard title={t('airplaneMode')}>
+      <SettingRow
+        title={t('airplaneMode')}
+        description={t('airplaneModeDesc')}
+        control={
+          <span data-97-airplane-toggle>
+            <Toggle
+              checked={enabled === true}
+              disabled={enabled === null || busy}
+              onChange={(v) => void toggle(v)}
+            />
+          </span>
+        }
+      />
+      <div className="mt-1 flex min-w-0 flex-col gap-1 px-1">
+        {enabled !== null && !error ? (
+          <p className="text-[12.5px] text-ds-muted">{enabled ? t('airplaneModeOn') : t('airplaneModeOff')}</p>
+        ) : null}
+        {error ? <p className="text-[12px] text-red-700 dark:text-red-300">{error}</p> : null}
+      </div>
+    </SettingsCard>
+  )
+}
 
 export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
   const {
@@ -147,7 +236,11 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
 
   return (
             <>
-              <SettingsCard title={t('sectionGeneral')}>
+              {/* #97 全局离线开关：设置首屏第一卡（跑路版 A26「面板第一页的专门
+                  离线开关」位置口径），票面 DoD2「设置页首屏可见」。 */}
+              <AirplaneModeCard t={t} />
+
+              <SettingsCard title={t('sectionGeneral')} className="mt-6">
                 <SettingRow
                   title={t('language')}
                   description={t('languageDesc')}

@@ -12,6 +12,12 @@
  * 退役注记（2026-11-24 #100，业主终裁砍除 A04 ChatGPT/Codex 登录面）：
  * codex:auth-status/-login/-logout 三通道随 runtime /v1/runtime/auth/* 面
  * 整体退役（原在白名单第 19-21 位；112→109，历史计数不回改）。
+ *
+ * 增补注记（2026-11-24 #97，全局离线开关）：airplane:get/set 两通道（跑路版
+ * A26 交互正本同名校，FULL-PORT-LEGACY.md A26 行）接入 runtime M21 出站闸
+ * 既有路由 /v1/juscite.airplane.gate/state（GET/READ + POST/WRITE，零新路由，
+ * I-1 不动）；白名单实数 96→98（112=0.2.0 原件史额，历次退役后现行 96，
+ * #100 注记沿用票面史口径），LEDGER 随票重出。
  */
 
 /** All invoke channels the renderer may call, in the original preload order. */
@@ -20,6 +26,10 @@ export const INVOKE_CHANNELS = [
   'settings:set',
   'runtime:request',
   'runtime:reconnect',
+  // #97 全局离线开关（2026-11-24）：跑路版 A26 交互正本通道名，代理 runtime
+  // M21 出站闸既有 state 路由（持久真源=模块库，壳零第二份持久化）。
+  'airplane:get',
+  'airplane:set',
   'data-compliance:status',
   'data-compliance:install',
   'data-compliance:request',
