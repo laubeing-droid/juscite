@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 149,
+  "total": 150,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 127,
+    "守卫": 128,
     "一次性": 8,
     "视觉": 2
   },
@@ -90,6 +90,17 @@
       "file": "probe-122-templates-import.mjs",
       "name": "probe-122-templates-import.mjs",
       "title": "#122 步7（验收⑥）模板归一探针。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-95-mirror-switch.mjs",
+      "name": "probe-95-mirror-switch.mjs",
+      "title": "#95 票面验收：法规包装完自动切镜像（指纹验证过才切/失败保旧镜像）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

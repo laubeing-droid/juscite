@@ -3,7 +3,7 @@
  * Contract: docs/spec-shim-runtime.md §1 (args/env/readiness/health).
  */
 import { parseArgs } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -37,6 +37,7 @@ import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js'
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { CodexDelegate } from '../delegate/codex-delegate.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
+import { LCCC_MARKER } from '../modules/law-library.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
@@ -129,6 +130,25 @@ function main(): void {
   // 随包基线=lccc 公库 dataset-latest（11-11 资产，业主钦定唯一可复现发布件）。
   // 平推口径不 repack：dev 形态=packaging/laws-subset/law-data-subset；
   // 打包轮 repack 挂 extraResources 时落 resources/law-data-subset（同锚探测）。
+  if (!config.lawMirrorRoot) {
+    // #95：装完自动切镜像的持久面——install 链指纹过闸才写 .lccc-install.json
+    // （含 source_sha256sums_sha256 锚）；重启后标记在场且 SHA256SUMS 自哈希仍
+    // 对锚 → 优先锚定 law-mirror（安装面 outrank 随包子集）；不对锚/读败=镜像
+    // 漂移（失败保旧：落到随包子集既有探测）。
+    const lawMirrorDir = join(dataDir, 'modules', 'law-mirror');
+    const sumsPath = join(lawMirrorDir, 'SHA256SUMS');
+    if (existsSync(join(lawMirrorDir, LCCC_MARKER)) && existsSync(sumsPath)) {
+      try {
+        const marker = JSON.parse(readFileSync(join(lawMirrorDir, LCCC_MARKER), 'utf8')) as { source_sha256sums_sha256?: string };
+        const sumsSha = createHash('sha256').update(readFileSync(sumsPath)).digest('hex');
+        if (typeof marker.source_sha256sums_sha256 === 'string' && sumsSha === marker.source_sha256sums_sha256) {
+          config.lawMirrorRoot = lawMirrorDir;
+        }
+      } catch {
+        // 标记/求和读败 = 不锚定安装面（保旧镜像：落到随包子集既有探测）
+      }
+    }
+  }
   if (!config.lawMirrorRoot) {
     const here = dirname(fileURLToPath(import.meta.url));
     const candidates = [
