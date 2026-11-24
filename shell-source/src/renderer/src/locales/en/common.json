@@ -1043,6 +1043,8 @@
   "sidePanelIdleCount": "{{total}} idle",
   "sidePanelRunningDot": "Streaming",
   "sidePanelInheritedAt": "Context from {{time}}",
+  "sidePanelIndependent": "Independent session — main context not carried",
+  "sidePanelCarryContext": "Carry main session context",
   "sidePanelThinking": "Thinking...",
   "sidePanelClose": "Close",
   "sidePanelCloseTitle": "Hide this side conversation and keep its thread hidden.",

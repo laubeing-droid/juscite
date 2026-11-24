@@ -101,6 +101,9 @@ export type SideConversation = {
   createdAt: string
   /** Timestamp the snapshot was taken from the parent. */
   inheritedAt: string
+  /** #98：true=fork 承接主会话上下文（kernel session fork+历史克隆）；
+   * false=空白独立会话（新建 thread，未带主会话内容）。 */
+  inherited: boolean
   blocks: ChatBlock[]
   liveReasoning: string
   liveAssistant: string
@@ -117,6 +120,9 @@ export type SideConversation = {
 export type SidePanelState = {
   open: boolean
   activeSideId: string | null
+  /** #98 业主边界①：侧会话默认空白独立；true=下一条侧会话带上主会话上下文。
+   * 每次 spawn/打开草稿后归位 false（默认空白）。 */
+  carryContext: boolean
 }
 
 export type ChatState = {
@@ -242,8 +248,12 @@ export type ChatState = {
    * Spawn a side conversation from the active thread. Available even
    * while the active thread is running. Does not change `activeThreadId`.
    * If `seedText` is provided, immediately sends it as the first turn.
+   * #98 业主边界①：options.carryContext 缺省时读面板开关（默认 false=空白
+   * 独立新会话）；true=fork 主会话（kernel session fork+历史克隆，带上下文）。
    */
-  spawnSideConversation: (seedText?: string) => Promise<string | null>
+  spawnSideConversation: (seedText?: string, options?: { carryContext?: boolean }) => Promise<string | null>
+  /** #98：切换「带上主会话上下文」面板开关（只影响下一条侧会话的 spawn 路）。 */
+  setSideCarryContext: (on: boolean) => void
   /**
    * Open the side chat surface without creating an underlying side
    * thread. The first draft send will create the side thread.

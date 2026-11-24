@@ -19,7 +19,7 @@ export interface Store {
   createThread(t: Omit<ThreadRecord, 'created_at' | 'updated_at'>): ThreadRecord;
   getThread(id: string): ThreadRecord | undefined;
   listThreads(limit?: number): ThreadRecord[];
-  updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model' | 'case_id'>>): ThreadRecord | undefined;
+  updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model' | 'case_id' | 'relation'>>): ThreadRecord | undefined;
   deleteThread(id: string): void;
   /** A4 goal/todos columns (raw JSON strings; null clears). Touches updated_at. */
   updateThreadGoal(id: string, goalJson: string | null): void;
@@ -320,7 +320,7 @@ export function openStore(dataDir: string): Store {
       if (!cur) return undefined;
       const next = { ...cur, ...patch, updated_at: now() };
       db.prepare(
-        `UPDATE threads SET title=@title, status=@status, mode=@mode, workspace=@workspace, model=@model, case_id=@case_id, updated_at=@updated_at WHERE id=@id`,
+        `UPDATE threads SET title=@title, status=@status, mode=@mode, workspace=@workspace, model=@model, case_id=@case_id, relation=@relation, updated_at=@updated_at WHERE id=@id`,
       ).run(next);
       return store.getThread(id);
     },

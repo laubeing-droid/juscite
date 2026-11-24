@@ -1014,6 +1014,13 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.patch('/v1/threads/:id', (_req, m, body: any) => {
+    // #98 侧边会话（壳原生）：可选字段 relation——'side' 标记旁支（侧栏列表不收，
+    // 升入 A05 会话列表=转正 PATCH {relation:'primary'}），校验同 fork 面的
+    // THREAD_RELATIONS 闭集；旧字段语义零变化（probe-b2-a4/probe-98 兜底）
+    const THREAD_RELATIONS_PATCH = ['primary', 'fork', 'side'];
+    if (body?.relation !== undefined && !THREAD_RELATIONS_PATCH.includes(body.relation)) {
+      throw new RuntimeApiError('validation_error', `invalid thread relation: ${String(body.relation)}`, 400);
+    }
     const updated = store.updateThread(m.params.id!, {
       ...(typeof body?.title === 'string' ? { title: body.title } : {}),
       ...(body?.status === 'idle' || body?.status === 'archived' ? { status: body.status } : {}),
@@ -1021,6 +1028,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       // C3 剩余·乙批 M11 chats:setCase（port-plan §5.3 M11）：可选字段 caseId，
       // string 关联 / null 清除；旧字段语义零变化（probe-b2-a4 66 checks 兜底）
       ...(body?.caseId === null || typeof body?.caseId === 'string' ? { case_id: body.caseId === null ? null : body.caseId.trim() || null } : {}),
+      // #98：relation 直改（壳转正/旁支标记的唯一面；既有 PATCH 路由零新路由）
+      ...(body?.relation !== undefined ? { relation: body.relation } : {}),
     });
     if (!updated) throw { code: 'not_found', message: 'thread not found' } as any;
     bus.emit(updated.id, 'thread_updated', { title: updated.title, status: updated.status });

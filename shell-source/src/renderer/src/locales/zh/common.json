@@ -1043,6 +1043,8 @@
   "sidePanelIdleCount": "{{total}} 个空闲",
   "sidePanelRunningDot": "正在流式输出",
   "sidePanelInheritedAt": "上下文快照：{{time}}",
+  "sidePanelIndependent": "独立会话，未带主会话上下文",
+  "sidePanelCarryContext": "带上主会话上下文",
   "sidePanelThinking": "正在思考…",
   "sidePanelClose": "关闭",
   "sidePanelCloseTitle": "关闭此旁支对话，并隐藏其会话。",

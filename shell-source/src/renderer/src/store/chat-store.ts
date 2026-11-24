@@ -147,7 +147,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   watchTurnCompletion: {},
   unreadThreadIds: {},
   sideConversations: {},
-  sidePanel: { open: false, activeSideId: null },
+  sidePanel: { open: false, activeSideId: null, carryContext: false },
   clawChannels: [],
   activeClawChannelId: '',
 

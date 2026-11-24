@@ -2,6 +2,7 @@ import type {
   AgentProvider,
   ChatBlock,
   CompactionBlock,
+  NormalizedThread,
   ThreadEventSink,
   ToolBlock,
   ToolEventPayload
@@ -49,6 +50,12 @@ function sideReasoningEffortRequestValue(value: string): string | undefined {
   if (normalized === 'low') return 'off'
   if (normalized === 'medium' || normalized === 'high' || normalized === 'max') return normalized
   return undefined
+}
+
+/** #98 转正：剥掉旁支标题尾标（与面板 compactSideTitle 同一条正则，双处漂移防=
+ * 本文件为正本，面板读同一形态）。 */
+export function stripSideTitleSuffix(value: string): string {
+  return value.replace(/\s*·\s*side$/i, '').trim()
 }
 
 function patchSide(
@@ -292,6 +299,7 @@ function startSideSubscription(sideId: string, sinceSeq: number, ctx: SideContex
 export function createSideActions(ctx: SideContext): Pick<
   ChatState,
   | 'spawnSideConversation'
+  | 'setSideCarryContext'
   | 'openSideConversationDraft'
   | 'sendSideMessage'
   | 'interruptSide'
@@ -307,6 +315,7 @@ export function createSideActions(ctx: SideContext): Pick<
   const actions: Pick<
     ChatState,
     | 'spawnSideConversation'
+    | 'setSideCarryContext'
     | 'openSideConversationDraft'
     | 'sendSideMessage'
     | 'interruptSide'
@@ -319,7 +328,11 @@ export function createSideActions(ctx: SideContext): Pick<
     | 'discardSideConversation'
     | 'promoteSideConversation'
   > = {
-    spawnSideConversation: async (seedText) => {
+    setSideCarryContext: (on) => {
+      ctx.set((s) => ({ sidePanel: setSidePanel(s.sidePanel, { carryContext: on }) }))
+    },
+
+    spawnSideConversation: async (seedText, options) => {
       const state = ctx.get()
       const parentId = state.activeThreadId
       if (!parentId) {
@@ -330,24 +343,53 @@ export function createSideActions(ctx: SideContext): Pick<
         ctx.set({ error: ctx.t('common:runtimeActionNeedsConnection') })
         return null
       }
+      // #98 业主边界①：默认空白独立；开关 on（或调用方显式 carryContext，如
+      // /btw 既有语义）才 fork 主会话（kernel session fork+历史克隆=带上下文）。
+      const carryContext = options?.carryContext ?? state.sidePanel.carryContext === true
       const provider = ctx.getProvider()
-      if (typeof provider.forkThread !== 'function') {
+      if (carryContext && typeof provider.forkThread !== 'function') {
         ctx.set({ error: ctx.t('common:runtimeFeatureUnsupported') })
         return null
       }
       const parentThread = state.threads.find((thread) => thread.id === parentId)
       const title = defaultSideTitle(parentThread?.title ?? '', parentId)
-      let forked
-      try {
-        forked = await provider.forkThread(parentId, { relation: 'side', title })
-      } catch (e) {
-        ctx.set({
-          error: ctx.formatRuntimeError(e),
-          ...(ctx.shouldOpenSettingsForError(e)
-            ? { route: 'settings' as const, settingsSection: 'agents' as const }
-            : {})
-        })
-        return null
+      let forked: NormalizedThread
+      if (carryContext) {
+        try {
+          forked = await provider.forkThread!(parentId, { relation: 'side', title })
+        } catch (e) {
+          ctx.set({
+            error: ctx.formatRuntimeError(e),
+            ...(ctx.shouldOpenSettingsForError(e)
+              ? { route: 'settings' as const, settingsSection: 'agents' as const }
+              : {})
+          })
+          return null
+        }
+      } else {
+        // 空白独立路：全新 thread（零主会话内容）+ PATCH relation='side'
+        // （侧栏 A05 列表不收，转正 PATCH relation='primary' 才升入列表）。
+        let created
+        try {
+          created = await provider.createThread({ title })
+          const patch = await window.dsGui.runtimeRequest(
+            `/v1/threads/${encodeURIComponent(created.id)}`,
+            'PATCH',
+            JSON.stringify({ relation: 'side' })
+          )
+          if (!patch.ok) {
+            throw new Error(patch.body || 'side relation patch failed')
+          }
+        } catch (e) {
+          ctx.set({
+            error: ctx.formatRuntimeError(e),
+            ...(ctx.shouldOpenSettingsForError(e)
+              ? { route: 'settings' as const, settingsSection: 'agents' as const }
+              : {})
+          })
+          return null
+        }
+        forked = created
       }
       const now = new Date().toISOString()
       const inheritedAt = new Date().toISOString()
@@ -357,6 +399,7 @@ export function createSideActions(ctx: SideContext): Pick<
         title: forked.title ?? title,
         createdAt: now,
         inheritedAt,
+        inherited: carryContext,
         blocks: [],
         liveReasoning: '',
         liveAssistant: '',
@@ -371,7 +414,12 @@ export function createSideActions(ctx: SideContext): Pick<
       }
       ctx.set((s) => ({
         sideConversations: { ...s.sideConversations, [forked.id]: side },
-        sidePanel: setSidePanel(s.sidePanel, { open: true, activeSideId: forked.id })
+        // 下一条侧会话归位默认空白（业主边界①「默认」语义）
+        sidePanel: setSidePanel(s.sidePanel, {
+          open: true,
+          activeSideId: forked.id,
+          carryContext: false
+        })
       }))
       // Start a dedicated SSE subscription for this side thread. The
       // main `activeThreadId` and main subscription are untouched.
@@ -388,7 +436,7 @@ export function createSideActions(ctx: SideContext): Pick<
 
     openSideConversationDraft: () => {
       ctx.set((s) => ({
-        sidePanel: setSidePanel(s.sidePanel, { open: true, activeSideId: null })
+        sidePanel: setSidePanel(s.sidePanel, { open: true, activeSideId: null, carryContext: false })
       }))
     },
 
@@ -484,6 +532,7 @@ export function createSideActions(ctx: SideContext): Pick<
             ? Object.values(next).find((side) => side.parentThreadId === closingSide.parentThreadId)?.threadId ?? null
             : s.sidePanel.activeSideId
         const nextPanel: SidePanelState = {
+          ...s.sidePanel,
           open: nextActiveId ? s.sidePanel.open : false,
           activeSideId: nextActiveId
         }
@@ -503,6 +552,7 @@ export function createSideActions(ctx: SideContext): Pick<
             ? Object.values(next).find((candidate) => candidate.parentThreadId === side.parentThreadId)?.threadId ?? null
             : s.sidePanel.activeSideId
         const nextPanel: SidePanelState = {
+          ...s.sidePanel,
           open: nextActiveId ? s.sidePanel.open : false,
           activeSideId: nextActiveId
         }
@@ -527,15 +577,14 @@ export function createSideActions(ctx: SideContext): Pick<
       const state = ctx.get()
       const side = state.sideConversations[sideId]
       if (!side) return
-      // Use the provider's renameThread surface to clear the relation by
-      // PATCHing the thread. The HTTP client encodes relation='primary'
-      // as a generic runtimeRequest body — we use a direct request here
-      // because the rename surface is title-only.
+      // #98 转正（业主边界③）：PATCH relation='primary' 让该 thread 升入 A05
+      // 会话列表（侧栏过滤按 relation 放行）；同一次 PATCH 顺带剥掉「· side」
+      // 尾标=正式会话标题。零新路由（既有 PATCH /v1/threads/:id body 扩展）。
       try {
         const response = await window.dsGui.runtimeRequest(
           `/v1/threads/${encodeURIComponent(sideId)}`,
           'PATCH',
-          JSON.stringify({ relation: 'primary' })
+          JSON.stringify({ relation: 'primary', title: stripSideTitleSuffix(side.title) })
         )
         if (!response.ok) {
           ctx.set({ error: ctx.formatRuntimeError(new Error(response.body || 'promote failed')) })

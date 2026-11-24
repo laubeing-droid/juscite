@@ -17,6 +17,7 @@ function thread(overrides: Partial<NormalizedThread> & Pick<NormalizedThread, 'i
     workspace: overrides.workspace ?? '/Users/zxy/workspace',
     ...(overrides.status ? { status: overrides.status } : {}),
     ...(overrides.archived !== undefined ? { archived: overrides.archived } : {}),
+    ...(overrides.relation ? { relation: overrides.relation } : {}),
     ...(overrides.preview ? { preview: overrides.preview } : {})
   }
 }
@@ -110,5 +111,27 @@ describe('thread-sidebar-visibility', () => {
     })
 
     expect(visible).toEqual([])
+  })
+
+  it('keeps side-relation threads out of the A05 list regardless of title (#98)', async () => {
+    // 旁支会话活在侧边面板里，title 看起来正常也不进主列表；且不走 detail 探测。
+    const sideThread = thread({ id: 'thr_side01', title: '会议纪要 · side', relation: 'side' })
+    const realThread = thread({ id: 'thr_real0001', title: '修一下侧边栏 bug' })
+    const getThreadDetail = vi.fn(async () => ({ blocks: [userBlock()] }))
+
+    const visible = await filterThreadsForSidebar([sideThread, realThread], { getThreadDetail })
+
+    expect(visible.map((t) => t.id)).toEqual(['thr_real0001'])
+    expect(getThreadDetail).not.toHaveBeenCalled()
+  })
+
+  it('lets promoted (primary-relation) threads re-enter the A05 list (#98 转正)', async () => {
+    const promoted = thread({ id: 'thr_side01', title: '会议纪要', relation: 'primary' })
+
+    const visible = await filterThreadsForSidebar([promoted], {
+      getThreadDetail: async () => ({ blocks: [userBlock()] })
+    })
+
+    expect(visible.map((t) => t.id)).toEqual(['thr_side01'])
   })
 })
