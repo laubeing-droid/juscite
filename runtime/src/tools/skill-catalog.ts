@@ -26,10 +26,10 @@
  *    controlled) - undeclared sources are refused fail-closed (批7-12 #30,
  *    same-structure F94 CATALOG_MARKER).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export interface SkillTriggers {
   commands: string[];
@@ -325,6 +325,70 @@ function parseManifest(value: unknown): SkillManifest {
   };
 }
 
+/** Canonical location of `path`: realpath when it exists, otherwise the
+ * realpath of its nearest existing ancestor plus the lexical remainder (the
+ * nonexistent remainder cannot carry links by definition). */
+function realLocationOf(path: string): string {
+  let probe = path;
+  for (;;) {
+    if (existsSync(probe)) {
+      const real = realpathSync(probe);
+      const rest = relative(probe, path);
+      return rest ? join(real, rest) : real;
+    }
+    const parent = dirname(probe);
+    if (parent === probe) return probe;
+    probe = parent;
+  }
+}
+
+function escapesRoot(from: string, to: string): boolean {
+  const rel = relative(from, to);
+  // win32 relative() returns an ABSOLUTE path across volumes (`C:\root` vs
+  // `D:\x`) - that must reject, not pass. Only full `..` segments escape; a
+  // name that merely starts with dots (`..keep`) is legal.
+  return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`);
+}
+
+/** PIT #49 (RV-02): a manifest entry/asset must stay INSIDE the skill root -
+ * lexically (no absolute relative result = Windows cross-volume, no full `..`
+ * segments) AND by real location (fs follows symlinks/junctions, so the
+ * realpath of the target - or of its nearest existing ancestor for a
+ * not-yet-created file - must stay inside the root's realpath). Violation =
+ * named throw (fail-closed): discovery records it as a validation error and
+ * the skill never loads (existing unsafe packages are refused, never deleted),
+ * installFromPath refuses to materialize the package in the user root. */
+function assertInsideSkillRoot(root: string, target: string, kind: 'entry' | 'asset'): string {
+  const resolvedRoot = resolve(root);
+  const resolved = resolve(resolvedRoot, target);
+  if (escapesRoot(resolvedRoot, resolved)) {
+    throw new Error(`skill.json ${kind} escapes the skill root: ${target}`);
+  }
+  if (escapesRoot(realLocationOf(resolvedRoot), realLocationOf(resolved))) {
+    throw new Error(`skill.json ${kind} resolves outside the skill root via links: ${target}`);
+  }
+  return resolved;
+}
+
+/** Read+parse a package's skill.json with the SAME parseManifest contract;
+ * undefined for the legacy SKILL.md face (no manifest). */
+function readSkillManifest(sourcePath: string): SkillManifest | undefined {
+  const manifestPath = join(sourcePath, 'skill.json');
+  if (!existsSync(manifestPath)) return undefined;
+  return parseManifest(JSON.parse(readFileSync(manifestPath, 'utf8')));
+}
+
+/** PIT #49 approval-ask face: the install ask previews EXACTLY the file a
+ * later load_skill will read - same manifest parse, same entry containment.
+ * Throws a named error for an invalid manifest or an entry that escapes the
+ * root (installFromPath will refuse it too); the ask degrades fail-soft to a
+ * named note and never silently falls back to a decoy SKILL.md. */
+export function manifestEntryPathForPreview(sourcePath: string): string | undefined {
+  const manifest = readSkillManifest(sourcePath);
+  if (!manifest) return undefined;
+  return assertInsideSkillRoot(sourcePath, manifest.entry, 'entry');
+}
+
 function readFrontmatter(content: string): { id?: string; name?: string; description?: string; taskId?: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
   if (!match) return { description: firstMarkdownParagraph(content) };
@@ -399,9 +463,23 @@ function slug(value: string): string {
 async function loadSkillPackage(root: string, allowLegacy: boolean, source: SkillSource): Promise<SkillEntry | null> {
   const manifestPath = join(root, 'skill.json');
   if (await pathExists(manifestPath)) {
+    let manifest: SkillManifest | undefined;
+    let manifestError: unknown;
     try {
-      const manifest = parseManifest(JSON.parse(await readFile(manifestPath, 'utf8')));
-      const entryPath = resolve(root, manifest.entry);
+      manifest = parseManifest(JSON.parse(await readFile(manifestPath, 'utf8')));
+    } catch (error) {
+      manifestError = error;
+    }
+    if (manifest) {
+      // PIT #49 (RV-02): entry/assets must resolve inside the skill root or
+      // the package is refused - the old code readFile'd whatever
+      // manifest.entry pointed at, including ../../canary.txt. A containment
+      // violation (or an unreadable declared entry) propagates as a NAMED
+      // validation error - unsafe packages are refused by name, never
+      // silently re-loaded through the legacy SKILL.md face (that would
+      // diverge from the approval ask, which previews the manifest entry).
+      const entryPath = assertInsideSkillRoot(root, manifest.entry, 'entry');
+      const assets = manifest.assets.map((asset) => assertInsideSkillRoot(root, asset, 'asset'));
       const entry = await readFile(entryPath, 'utf8');
       return {
         id: slug(manifest.id ?? manifest.name),
@@ -413,7 +491,7 @@ async function loadSkillPackage(root: string, allowLegacy: boolean, source: Skil
         entry,
         triggers: manifest.triggers,
         allowedTools: manifest.allowedTools,
-        assets: manifest.assets.map((asset) => resolve(root, asset)),
+        assets,
         priority: manifest.priority,
         legacy: false,
         source,
@@ -425,12 +503,11 @@ async function loadSkillPackage(root: string, allowLegacy: boolean, source: Skil
           path: root,
         }),
       };
-    } catch (error) {
-      // invalid manifest + legacy SKILL.md present: fall through to legacy
-      // mode (original behavior); otherwise the parse error is a validation
-      // error for this candidate.
-      if (!allowLegacy || !(await pathExists(join(root, 'SKILL.md')))) throw error;
     }
+    // invalid manifest + legacy SKILL.md present: fall through to legacy
+    // mode (original behavior); otherwise the parse error is a validation
+    // error for this candidate.
+    if (!allowLegacy || !(await pathExists(join(root, 'SKILL.md')))) throw manifestError;
   }
   if (!allowLegacy) return null;
   const legacyPath = join(root, 'SKILL.md');
@@ -814,6 +891,15 @@ export class SkillCatalog {
       throw new Error(`Source path is not a valid skill directory: ${resolvedSource}`);
     }
     await assertInstallChannelDeclaration(resolvedSource);
+    // PIT #49 (RV-02): validate entry/assets containment against the SOURCE
+    // package BEFORE anything is copied - an escaping entry is refused here
+    // (fail-closed) so the user root never materializes an unsafe package; the
+    // load-time guard below would reject it on the next refresh anyway.
+    const sourceManifest = readSkillManifest(resolvedSource);
+    if (sourceManifest) {
+      assertInsideSkillRoot(resolvedSource, sourceManifest.entry, 'entry');
+      for (const asset of sourceManifest.assets) assertInsideSkillRoot(resolvedSource, asset, 'asset');
+    }
     const skillName = basename(resolvedSource);
     const userSkillRoot = resolve(this.config.userSkillRoot);
     const targetPath = join(userSkillRoot, skillName);

@@ -148,14 +148,17 @@ const isTriple = (value) => Array.isArray(value) && value.every((item) => typeof
 // helpers
 // ===========================================================================
 async function spawnRtWithRetry({ port, extraEnv, label }) {
+  // PIT #49 批联动（2026-11-25）：就绪窗 12s→45s——真树冷启动（DSH 池 7 包挂载
+  // + 真树发现）本机实测 ~16s（旧 dist 码同值，环境漂移非回归；探针窗两段各
+  // 12s 时每次独立冷启动都超窗=必红）。窗口语义不变：超时即杀→重试→再超即败。
   let rt = spawnRt({ port, extraEnv });
-  let ready = await waitReady(rt, 12000);
+  let ready = await waitReady(rt, 45000);
   if (!ready) {
     cleanupRt(rt);
     process.stderr.write(`[probe-b4-d2-skills] runtime ${label} not ready on ${port}, retry in 3s\n`);
     await sleep(3000);
     rt = spawnRt({ port, extraEnv });
-    ready = await waitReady(rt, 12000);
+    ready = await waitReady(rt, 45000);
   }
   if (!ready) throw new Error(`runtime ${label} never became ready on port ${port}`);
   return rt;

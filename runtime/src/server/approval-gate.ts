@@ -26,6 +26,7 @@ import type { EventBus } from './events.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
+import { manifestEntryPathForPreview } from '../tools/skill-catalog.js';
 
 export type ApprovalOutcome = 'allow' | 'deny' | 'expired';
 export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';
@@ -162,6 +163,13 @@ let askToolApprovalSeq = 0;
  * chain mitigation, ROUTE-AND-RISKS-20261120 S4). Fail-soft by contract: an
  * unreadable source degrades to a named note and the ask itself never
  * crashes; the preview is read-only and size-capped before parsing.
+ *
+ * PIT #49 (RV-02): the ask now previews the SAME file a later load_skill
+ * reads - the actual skill.json manifest parse decides which entry is shown
+ * (a manifest whose entry escapes the skill root surfaces as a named note;
+ * installFromPath refuses it too). The old code always showed SKILL.md even
+ * when manifest.entry pointed elsewhere - approval summary and loaded body
+ * diverged.
  */
 const INSTALL_PREVIEW_CHARS = 400;
 const INSTALL_PREVIEW_READ_CAP = 65_536;
@@ -170,7 +178,9 @@ export function installSkillInstructionsPreview(args: Record<string, unknown>): 
   if (!sourcePath) return '';
   let body = '';
   try {
-    const raw = readFileSync(join(resolve(sourcePath), 'SKILL.md'), 'utf8');
+    const root = resolve(sourcePath);
+    const entryPath = manifestEntryPathForPreview(root);
+    const raw = readFileSync(entryPath ?? join(root, 'SKILL.md'), 'utf8');
     body = raw.length > INSTALL_PREVIEW_READ_CAP ? raw.slice(0, INSTALL_PREVIEW_READ_CAP) : raw;
   } catch (error) {
     return `\n[instructions 摘要不可读：${String((error as Error)?.message ?? error).slice(0, 120)}]`;
