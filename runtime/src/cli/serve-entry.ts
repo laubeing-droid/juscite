@@ -528,7 +528,27 @@ function main(): void {
   // 批4-01：宿主构造上移到 createHttpServer 之前——client 半端出线面
   // （dshClientBundles，GET /v1/dsh/client-bundles 读）要求在 ctx 装配时在场；
   // mountFromManifest 保持原位（服务端监听后异步装配，时序语义不变）。
-  const pluginsManifestPath = process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || defaultPluginsManifestPath(dataDir);
+  // #122 步2（验收①）：自家插件清单随软件发——解析链三级：env 覆盖权保留
+  // （JUSCITE_PLUGINS_MANIFEST 在场即不探测）→ 包内缺省探测（law-data-subset
+  // 同款形态；首个存在者命中）→ dataDir 缺省退为兜底（用户自配面/probe 夹具
+  // 通道，defaultPluginsManifestPath 语义不变）。包内候选：打包态=juscite/
+  // plugins/dsh-engine/plugins.json（app.asar.unpacked 真盘，UNPACK_GLOB
+  // 'juscite' 解出）；dev 态=仓根 plugins/dsh-engine/plugins.json。命中即随
+  // 软件发+首启落位——mountFromManifest 既有 stage() 链自带 dataDir 拷贝落位
+  // （宿主零改动，不再默认休眠）；不加完整性锚：清单坏=loadPluginsManifest
+  // 具名 fail-closed 既有，单包坏=具名 failed 其余继续。
+  const bundledPluginsManifest = (() => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    for (const candidate of [
+      join(here, '..', '..', 'plugins', 'dsh-engine', 'plugins.json'),
+      join(here, '..', '..', '..', 'plugins', 'dsh-engine', 'plugins.json'),
+    ]) {
+      if (existsSync(candidate)) return candidate;
+    }
+    return undefined;
+  })();
+  const pluginsManifestPath =
+    process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || bundledPluginsManifest || defaultPluginsManifestPath(dataDir);
   const dshHost = new DshPluginHost({
     dataDir,
     store,

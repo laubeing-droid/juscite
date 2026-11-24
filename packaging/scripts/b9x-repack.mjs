@@ -38,6 +38,19 @@ const BASELINE_EFFECTIVE = (() => {
 })();
 
 const sh = (file, args) => execFileSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+/** robocopy 镜像同步（口径同 repack-lite.mjs：exit <8 视为成功）。#122 步2：
+ *  自家插件池+DSH shim 两树随包（UNPACK_GLOB 已含 'juscite'，重打自动解出真盘；
+ *  清单解析链=serve-entry 包内缺省探测；dsh-shims 落 juscite/ 命中 dshShimsRoot
+ *  打包态上三级候选）。gate.ps1 mirror 步只镜像 dist，本步自含两树防漏。 */
+function mirror(src, dst) {
+  let code = 0;
+  try {
+    sh('robocopy.exe', [src, dst, '/MIR', '/COPY:DAT', '/DCOPY:DAT', '/R:2', '/W:2', '/NFL', '/NDL', '/NP']);
+  } catch (e) {
+    code = e.status ?? 99;
+  }
+  if (code >= 8) throw new Error(`robocopy /MIR ${src} -> ${dst} failed: exit ${code}`);
+}
 const listFiles = (root, prefix = '') => {
   const out = [];
   for (const ent of readdirSync(root, { withFileTypes: true })) {
@@ -52,6 +65,10 @@ const byteEqual = (a, b) => Buffer.compare(readFileSync(a), readFileSync(b)) ===
 
 if (!existsSync(join(ASAR_SRC, 'juscite', 'dist', 'cli', 'serve-entry.js'))) throw new Error('asar-src dist missing');
 if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found: ${ASAR_CLI}`);
+
+// #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
+mirror(p('plugins', 'dsh-engine'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine'));
+mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
 
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });

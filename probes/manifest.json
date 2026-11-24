@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-23",
+  "generated": "2026-11-24",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 144,
+  "total": 145,
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 122,
+    "守卫": 123,
     "一次性": 8,
     "视觉": 2
   },
@@ -52,6 +52,17 @@
       "runSemantics": "跑绿（exit 0；破线 exit 1）",
       "usage": null,
       "basis": "R4 门禁：交付/账实/审计/快照/对表机检（GATES 表具名）"
+    },
+    {
+      "file": "probe-122-bundled-mount.mjs",
+      "name": "probe-122-bundled-mount.mjs",
+      "title": "#122 步2（验收①）自家插件清单随软件发+首启落位",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
       "file": "probe-a1-model-face.mjs",
