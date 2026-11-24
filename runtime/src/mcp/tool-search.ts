@@ -26,6 +26,7 @@ export const MCP_PROXY_TOOL_NAMES = [
 export interface McpToolAnnotations {
   readOnlyHint?: boolean;
   destructiveHint?: boolean;
+  idempotentHint?: boolean;
   openWorldHint?: boolean;
   title?: string;
   [key: string]: unknown;
