@@ -97,6 +97,44 @@ export type DataComplianceStatus =
       message: string
     }
 
+// #123 空错误横幅修复（业主 2026-11-25 实测：两页错误横幅只剩感叹号图标）：
+// data-compliance:status 此前裸转发 RuntimeRequestResult，renderer 按
+// DataComplianceStatus 读 message → 引擎 503/404 时 message=undefined → 空横幅。
+// 整形函数放 shared 纯函数层（main 侧消费 + vitest 直测，零 electron 依赖）。
+// 错误必具名分级文案（引擎不可达/未初始化/具体错误），禁空横幅。
+export function shapeDataComplianceStatus(res: RuntimeRequestResult): DataComplianceStatus {
+  let body: Record<string, unknown> = {}
+  try { body = JSON.parse(res.body) as Record<string, unknown> } catch { /* 非 JSON 体走下方分级文案 */ }
+  if (res.ok) {
+    return {
+      ok: true,
+      running: body.running === undefined ? true : body.running === true,
+      installing: body.installing === true,
+      baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : '',
+      message: typeof body.message === 'string' ? body.message : ''
+    }
+  }
+  const detail = [body.error, body.reason, body.message].find((v): v is string => typeof v === 'string' && v.length > 0) ?? ''
+  const fix = typeof body.fix === 'string' && body.fix ? body.fix : ''
+  const message = detail
+    ? (fix ? `${detail}（修复建议：${fix}）` : detail)
+    : res.status === 503
+      ? '脱敏引擎环境未初始化：Python 环境不可用（HTTP 503）。'
+      : res.status === 404
+        ? '脱敏引擎后台未装配：runtime 无 /data-compliance/environment 路由（HTTP 404）。'
+        : `脱敏引擎后台错误（HTTP ${res.status}）。`
+  return { ok: false, running: false, installing: body.installing === true, baseUrl: '', message }
+}
+
+/** runtime:request 通道异常（runtime 未运行/端口未就绪）→ 具名不可达文案。 */
+export function describeDataComplianceUnreachable(raw: string): string {
+  return /offline|not running|ECONNREFUSED|fetch failed/i.test(raw)
+    ? '脱敏引擎后台不可达：runtime 服务未运行或端口未就绪。'
+    : raw
+      ? `数据合规服务启动失败：${raw}`
+      : '数据合规服务启动失败。'
+}
+
 export type DataComplianceInstallProgress = {
   step: 'detecting' | 'venv' | 'installing' | 'done' | 'error'
   percent: number

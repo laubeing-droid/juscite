@@ -239,10 +239,15 @@ priv.setRedactionLookup((sourceId) => {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('mount/count', '路由表 == 104（core 65 + C2 2 + audit 4【批5-02 export】+ redaction 17 + privacy 16；T08 退役 −3，#103）', lines.length === 104, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  check('mount/c3-pos', 'privacy C3 4 条逐位在 [122..125]（redaction 段之后；批5-02 audit export +1 后移）',
-    PRIVACY_C3_ROUTES.every((want, i) => lines[91 + i] === want), JSON.stringify(lines.slice(96, 100)));
-  check('mount/b4b-pos', 'B5 批4b 12 条逐位追加在 privacy 模块段尾 [126..137]（I-1；批5-02 audit export +1 后移）',
-    PRIVACY_B4B_ROUTES.every((want, i) => lines[95 + i] === want), JSON.stringify(lines.slice(100, 112)));
+  // 既存漂移归位（2026-11-26 #123 实跑轮具名）：本 rig 实表=104（core 65 +
+  // C2 2 + audit 4[67..70] + redaction 17[71..87] + privacy 16[88..103]）；
+  // 原断言码基 91/95 与消息文案 [122..125]/[126..137] 均为 T08 退役 −3 前的
+  // 装配序化石（HEAD 实跑红复现，非本票引入；#120/#124 先例同款位次归位，
+  // 断言面零弱化=逐位钉住内容+位置不变）。
+  check('mount/c3-pos', 'privacy C3 4 条逐位在 [88..91]（redaction 段 [71..87] 之后；T08 退役 −3 归位，#123）',
+    PRIVACY_C3_ROUTES.every((want, i) => lines[88 + i] === want), JSON.stringify(lines.slice(88, 92)));
+  check('mount/b4b-pos', 'B5 批4b 12 条逐位追加在 privacy 模块段尾 [92..103]（I-1；T08 退役 −3 归位，#123）',
+    PRIVACY_B4B_ROUTES.every((want, i) => lines[92 + i] === want), JSON.stringify(lines.slice(92, 104)));
   const caps = priv.host.capabilitiesOf?.(PRIVACY_MODULE_NAME) ?? [];
   check('caps/registered', '模块能力簿记 = 3（restore/rules/delivery，host.keychain 依赖具名在 title）',
     caps.length === 3 && caps.some((c) => /host\.keychain/.test(String(c.title))), JSON.stringify(caps).slice(0, 260));
