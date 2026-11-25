@@ -143,9 +143,10 @@ const EXPECTED_TAIL = [
   // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
   check('mount/count', '路由表 == 101（core 65 + C2 2 + cases 30【28 + 批5-02 manifest 2】+ support 4；T08 退役 −3，#103）', lines.length === 101, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  check('mount/tail-pos', 'support 4 条逐位追加在 [124..127]（cases 30 条在 [94..123]）', EXPECTED_TAIL.every((want, i) => lines[100 + i] === want), JSON.stringify(lines.slice(104, 108)));
+  // 【#124 批1a 联动·既存漂移归位（2026-11-25）：tail-pos 位次未随 #103 count 重锚（65 行后 support 实位 [97..100]，旧断言仍钉 [100..103]=#100 68 行时代值）——HEAD 实跑红复现后归位，非 #124 引入】
+  check('mount/tail-pos', 'support 4 条逐位追加在 [97..100]（cases 30 条在 [67..96]）', EXPECTED_TAIL.every((want, i) => lines[97 + i] === want), JSON.stringify(lines.slice(97, 101)));
   check('mount/prefix', 'support 路由均带 /v1/juscite.support.diagnostics/ 前缀（module_route_prefix 校验面）',
-    lines.slice(104, 108).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(104, 108)));
+    lines.slice(97, 101).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(97, 101)));
   check('mount/capability', 'capability 簿记 1 条（juscite.support.diagnostics.pkg，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.support.diagnostics.pkg', title: 'Support diagnostics (in-process, no case content)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)));

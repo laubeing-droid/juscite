@@ -150,15 +150,16 @@ const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
 check('mount/count', '路由表 == 107（core 65 + C2 2 + audit 4【含批5-02 export】+ cases 30【含批5-02 manifest 2】+ tasks 6；T08 退役 −3，#103）', lines.length === 107, `len=${lines.length}`);
 check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65)).slice(0, 12)}…`);
-check('mount/tasks-tail', 'tasks 段位 [135..140]：audit+1（批5-02 export）、cases+2（批5-02 manifest）后移；3 既有 + 3 新增 I-1 模块段尾（PATCH :id、POST :id/due、DELETE :id）',
+// 【#124 批1a 联动·既存漂移归位（2026-11-25）：tasks 段内三条 B6 残余位次旧断言 [108]/[109] 未随 #103 位次重锚（65 行后 tasks 实位 [101..106]，due/DELETE 实位 [105]/[106]）——HEAD 实跑红复现后归位，非 #124 引入】
+check('mount/tasks-tail', 'tasks 段位 [101..106]（audit 4=[67..70]、cases 30=[71..100] 后）：3 既有 + 3 B6 残余 I-1 模块段尾（PATCH :id、POST :id/due、DELETE :id）',
   lines[71] === 'POST /v1/juscite.cases.registry/cases'
     && lines[101] === 'POST /v1/juscite.tasks.board/tasks'
     && lines[102] === 'GET /v1/juscite.tasks.board/tasks'
     && lines[103] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
     && lines[104] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
-    && lines[108] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
-    && lines[109] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
-  JSON.stringify(lines.slice(109, 115)));
+    && lines[105] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
+    && lines[106] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
+  JSON.stringify(lines.slice(101, 107)));
 
 // ---------------------------------------------------------------------------
 // 3) caseList：缺案 400 + 建案 + 排序

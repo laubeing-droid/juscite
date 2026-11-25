@@ -35,11 +35,55 @@
  * （上游 resolveDataDir 同款，见 PROVENANCE「偏差记账」节）。主仓案件
  * 数据进 engine 库的接线属后续票/业主拍板（残项具名，不静默）。
  *
+ * ── #124 案件域搬迁（主-5 小木作搬迁序列；登记单规则 4：runtime 业务=过渡件）──
+ *
+ * 自 runtime 过渡件搬迁进本包的功能点（承接面；runtime 对应路由行随之退役）：
+ *
+ *   - 证据与文件工作区（原 runtime 模块 juscite.evidence.board，M05，8 通道）：
+ *     /api/juscite-cases/evidence* 九条 exact 路由（G2 闭集 GET/HEAD/POST、
+ *     无路径参数 → PATCH/DELETE/:id 形状按 upstream 本包既有动词路由形态改写，
+ *     响应 JSON 逐字段保持 runtime 版）+ 插件域审计账（audit_events 表，随迁
+ *     原 M19 审计联动三事件 evidence_registered/tagged/deleted；GET
+ *     /api/juscite-cases/audit-events 只读面）。
+ *     存储复用 runtime 既有库文件（零数据迁移）：
+ *       `<JUSCITE_DATA_DIR>/modules/juscite.evidence.board.db`
+ *       + 副本工作区 `<JUSCITE_DATA_DIR>/modules/juscite.evidence.board/`；
+ *     定位链 = config.evidenceDb/evidenceRoot > env JUSCITE_EVIDENCE_DB/
+ *     JUSCITE_EVIDENCE_ROOT > JUSCITE_DATA_DIR 派生（serve-entry 装配前注入
+ *     runtime dataDir）；全链无着落 = 挂载期具名抛错（不静默开第二份数据面）。
+ *     DB 驱动 = node:sqlite（池内 workspace/docs/schedule-links 同款；runtime
+ *     原 better-sqlite3 库文件为标准 SQLite 格式直读直写；打包态 node:sqlite
+ *     缺口=池内四 storage 包同类既知残项，B1 口径不变）。
+ *
+ *   （#124 批1b 预留：cases-registry/cases-conflict-model/clients-book 随下一
+ *   批迁入；本批仅证据面。）
+ *
  * @module @juscite/dsh-cases
  */
 
+/** 具名 API 错误（runtime RuntimeApiError 同语义：code + HTTP status + 附加载荷）。 */
+class NamedApiError extends Error {
+  /**
+   * @param {string} code - machine-readable error code.
+   * @param {string} message - human-readable message.
+   * @param {number} [status] - HTTP status (default 400).
+   * @param {Record<string, unknown>} [extra] - extra payload fields.
+   */
+  constructor(code, message, status = 400, extra = undefined) {
+    super(message)
+    this.code = code
+    this.status = status
+    this.extra = extra
+  }
+}
+
+import { randomUUID } from 'node:crypto'
+import {
+  copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from 'node:fs'
+import { dirname, extname, join } from 'node:path'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openCaseDatabase, createCaseService } from './upstream/index.js'
 
@@ -145,6 +189,477 @@ export function apply(ctx, config) {
     if (caseId === '') return json({ ok: false, error: '缺少案件 id' }, 400)
     if (cases.getCase(caseId) === undefined) return json({ ok: false, error: `案件不存在: ${caseId}` }, 404)
     return json({ ok: true, risk: cases.caseRisk(caseId) })
+  })
+
+  // ── #124 批1a 搬迁面：证据与文件工作区（原 runtime juscite.evidence.board）──
+  mountEvidenceBoard(ctx, config)
+}
+
+// ---------------------------------------------------------------------------
+// #124 批1a：证据与文件工作区（原 runtime 模块 juscite.evidence.board 语义移植；
+// 响应 JSON 逐字段同 runtime 版；路由形状按 G2 exact 闭集改写为动词路由）。
+// ---------------------------------------------------------------------------
+
+/** extract 直读扩展（utf8 文本族）；其余扩展 = 解析引擎域（G1–G3），具名不重写。 */
+const EVIDENCE_TEXT_EXTENSIONS = ['.txt', '.md', '.markdown']
+
+/** 单条全文上限（字符；防失控载荷，外边界防御）。 */
+const EVIDENCE_MAX_TEXT_CHARS = 5_000_000
+
+/** safe segment：原 runtime pathGuard.assertSafeSegment 同语义——拒绝空/点/
+ * 路径分隔符与控制字符；副本路径永不跨出工作区根。 */
+function assertSafeSegment(raw, what) {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new NamedApiError('validation_error', `${what} must be a non-empty string`)
+  }
+  if (raw.length > 120 || !/^[A-Za-z0-9\u4e00-\u9fff._-]+$/.test(raw) || raw.startsWith('.') || raw.includes('..')) {
+    throw new NamedApiError('validation_error', `${what} is not a safe path segment: ${JSON.stringify(raw.slice(0, 40))}`)
+  }
+  return raw
+}
+
+/** LIKE 通配转义（% _ \），配 ESCAPE '\' 子句防查询串注入通配符。 */
+function escapeLike(raw) {
+  return raw.replace(/[\\%_]/g, (c) => `\\${c}`)
+}
+
+function snippetOf(text, query) {
+  const first = query.split(/\s+/).filter(Boolean)[0] ?? ''
+  const at = first ? text.indexOf(first) : -1
+  const start = at < 0 ? 0 : Math.max(0, at - 30)
+  return `${start > 0 ? '…' : ''}${text.slice(start, start + 100)}${text.length > start + 100 ? '…' : ''}`
+}
+
+function clampLimit(raw, dflt) {
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return dflt
+  return Math.min(Math.floor(n), 500)
+}
+
+function rowToEvidence(r) {
+  return {
+    id: r.id,
+    caseId: r.case_id,
+    name: r.name,
+    fileName: r.file_name,
+    sourcePath: r.source_path,
+    tag: r.tag,
+    size: Number(r.size),
+    hasText: false, // enrich() 统一补齐
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }
+}
+
+/**
+ * 证据面库句柄（node:sqlite；复用 runtime 既有库文件——零数据迁移）。
+ * Schema/语句与 runtime EvidenceStore 逐一对应。
+ */
+class EvidenceStore {
+  /**
+   * @param {string} dbPath - SQLite file (runtime module DB path by default).
+   */
+  constructor(dbPath) {
+    mkdirSync(dirname(dbPath), { recursive: true })
+    this.db = new DatabaseSync(dbPath)
+    this.db.exec('PRAGMA journal_mode = WAL')
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS evidence (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        source_path TEXT,
+        tag TEXT,
+        size INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_evidence_case ON evidence(case_id, created_at);
+      CREATE TABLE IF NOT EXISTS evidence_text (
+        evidence_id TEXT PRIMARY KEY REFERENCES evidence(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        subject TEXT,
+        payload_json TEXT,
+        created_at INTEGER NOT NULL
+      );
+    `)
+  }
+
+  insert(row) {
+    this.db
+      .prepare(
+        `INSERT INTO evidence (id, case_id, name, file_name, source_path, tag, size, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(row.id, row.caseId, row.name, row.fileName, row.sourcePath, row.tag, row.size, row.createdAt, row.updatedAt)
+  }
+
+  get(id) {
+    const r = this.db.prepare('SELECT * FROM evidence WHERE id = ?').get(id)
+    return r ? this.enrich(rowToEvidence(r)) : undefined
+  }
+
+  listByCase(caseId) {
+    const rows = this.db
+      .prepare('SELECT * FROM evidence WHERE case_id = ? ORDER BY created_at DESC, id')
+      .all(caseId)
+    return rows.map((r) => this.enrich(rowToEvidence(r)))
+  }
+
+  listAll(limit = 200) {
+    const rows = this.db
+      .prepare('SELECT * FROM evidence ORDER BY created_at DESC, id LIMIT ?')
+      .all(clampLimit(limit, 200))
+    return rows.map((r) => this.enrich(rowToEvidence(r)))
+  }
+
+  /** 出口统一补 hasText（全文是否已登记）——对外形状单一真源。 */
+  enrich(row) {
+    return { ...row, hasText: this.hasText(row.id) }
+  }
+
+  setTag(id, tag) {
+    const cur = this.get(id)
+    if (!cur) return undefined
+    this.db.prepare('UPDATE evidence SET tag = ?, updated_at = ? WHERE id = ?').run(tag, Date.now(), id)
+    return this.get(id)
+  }
+
+  putText(evidenceId, text) {
+    const now = Date.now()
+    this.db
+      .prepare(
+        `INSERT INTO evidence_text (evidence_id, text, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(evidence_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`,
+      )
+      .run(evidenceId, text, now)
+    this.db.prepare('UPDATE evidence SET updated_at = ? WHERE id = ?').run(now, evidenceId)
+  }
+
+  getText(evidenceId) {
+    const r = this.db.prepare('SELECT text FROM evidence_text WHERE evidence_id = ?').get(evidenceId)
+    return r?.text
+  }
+
+  hasText(evidenceId) {
+    return !!this.db.prepare('SELECT 1 FROM evidence_text WHERE evidence_id = ?').get(evidenceId)
+  }
+
+  /** 全文检索（files:searchText）：LIKE 子串匹配（确定性、跨 CJK 可靠——
+   * FTS5 unicode61 不切 CJK 词，中文两字词 MATCH 恒空命中，故不建 FTS 表；
+   * 证据全文量级 ≤500 行全扫无压力）。命中返回证据行 + 片段。 */
+  search(query, limit = 50) {
+    const trimmed = query.trim()
+    if (!trimmed) return []
+    const rows = this.db
+      .prepare(`SELECT evidence_id, text FROM evidence_text WHERE text LIKE ? ESCAPE '\\' LIMIT ?`)
+      .all(`%${escapeLike(trimmed)}%`, clampLimit(limit, 50))
+    const out = []
+    for (const tr of rows) {
+      const ev = this.get(tr.evidence_id)
+      if (ev) out.push({ evidence: ev, snippet: snippetOf(tr.text, trimmed) })
+    }
+    return out
+  }
+
+  delete(id) {
+    this.db.prepare('DELETE FROM evidence_text WHERE evidence_id = ?').run(id)
+    this.db.prepare('DELETE FROM evidence WHERE id = ?').run(id)
+  }
+
+  count() {
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM evidence').get().n)
+  }
+
+  /** 插件域审计账（#124：原 runtime M19 审计联动三事件随迁本表；只追加）。 */
+  appendAudit(kind, subject, payload) {
+    const id = `aud_${randomUUID()}`
+    this.db
+      .prepare('INSERT INTO audit_events (id, kind, subject, payload_json, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, kind, subject ?? null, payload === undefined ? null : JSON.stringify(payload), Date.now())
+    return id
+  }
+
+  listAudit(opts = {}) {
+    const limit = clampLimit(opts.limit, 200)
+    const rows = opts.kind
+      ? this.db.prepare('SELECT * FROM audit_events WHERE kind = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.kind, limit)
+      : this.db.prepare('SELECT * FROM audit_events ORDER BY created_at DESC, id LIMIT ?').all(limit)
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      subject: r.subject,
+      payload: r.payload_json ? JSON.parse(r.payload_json) : null,
+      createdAt: r.created_at,
+    }))
+  }
+
+  close() {
+    try { this.db.close() } catch { /* disposable */ }
+  }
+}
+
+/** 证据面存储定位链（见文件头「#124 搬迁」节）：config > 专用 env >
+ * JUSCITE_DATA_DIR 派生（runtime serve-entry 装配前注入）；全链无着落 =
+ * 挂载期具名抛错（不静默开第二份数据面）。 */
+function resolveEvidencePaths(config) {
+  const envDb = typeof process.env.JUSCITE_EVIDENCE_DB === 'string' ? process.env.JUSCITE_EVIDENCE_DB.trim() : ''
+  const envRoot = typeof process.env.JUSCITE_EVIDENCE_ROOT === 'string' ? process.env.JUSCITE_EVIDENCE_ROOT.trim() : ''
+  if (envDb !== '') {
+    return { dbPath: envDb, caseRoot: envRoot !== '' ? envRoot : join(dirname(envDb), 'juscite.evidence.board') }
+  }
+  if (envRoot !== '') {
+    return { dbPath: join(envRoot, 'juscite.evidence.board.db'), caseRoot: envRoot }
+  }
+  const base = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''
+    ? config.dataDir.trim()
+    : (typeof process.env.JUSCITE_DATA_DIR === 'string' ? process.env.JUSCITE_DATA_DIR.trim() : '')
+  if (base === '') {
+    throw new Error(
+      'evidence storage location unresolved: need config.dataDir / env JUSCITE_EVIDENCE_DB / env JUSCITE_DATA_DIR'
+      + '（runtime serve-entry 在插件装配前把 runtime dataDir 注入 JUSCITE_DATA_DIR；'
+      + '缺省拒开第二份数据面=fail-closed，不静默）',
+    )
+  }
+  const modulesDir = join(base, 'modules')
+  return { dbPath: join(modulesDir, 'juscite.evidence.board.db'), caseRoot: join(modulesDir, 'juscite.evidence.board') }
+}
+
+/**
+ * 挂载证据面（#124 批1a）：九条 exact 路由 + 插件域审计账。
+ * 原runtime 8 路由形状映射（PATCH/DELETE/:id → 动词路由 + body/query 传 id；
+ * 响应 JSON 逐字段保持 runtime 版）：
+ *   POST /evidence                       ← POST /v1/juscite.evidence.board/evidence
+ *   GET  /evidence?caseId=               ← GET  /evidence?caseId=
+ *   POST /evidence/text {evidenceId,text}     ← POST /evidence/:id/text
+ *   POST /evidence/extract {evidenceId}       ← POST /evidence/:id/extract
+ *   GET  /evidence/search?q=             ← GET  /evidence/search?q=
+ *   POST /evidence/tag {evidenceId,tag}       ← POST /evidence/:id/tag
+ *   POST /evidence/delete {evidenceId}        ← DELETE /evidence/:id
+ *   GET  /evidence/text?evidenceId=      ← GET  /evidence/:id/text
+ *   GET  /audit-events?kind=&limit=      （插件域审计账只读面，#124 新落点）
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ * @param {{ dataDir?: string, evidenceDb?: string, evidenceRoot?: string }} [config] - deployment configuration.
+ */
+function mountEvidenceBoard(ctx, config) {
+  const paths = resolveEvidencePaths({
+    ...config,
+    dataDir: config?.dataDir ?? config?.evidenceDataDir,
+  })
+  const store = new EvidenceStore(paths.dbPath)
+  ctx.effect(() => () => store.close())
+
+  const evidenceDirOf = (caseId) => {
+    assertSafeSegment(caseId, 'caseId')
+    return join(paths.caseRoot, 'cases', caseId, 'evidence')
+  }
+
+  /** 证据面路由包装：NamedApiError → {code,message,...extra} + 对应 status；
+   * 未预期异常 → 500 internal_error（不吞栈，message 原文回显）。 */
+  const evRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases${path}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        return json(await handler(request))
+      } catch (error) {
+        if (error instanceof NamedApiError) {
+          return json({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
+        }
+        return json({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500)
+      }
+    },
+  }), `juscite-cases: /api/juscite-cases${path}`)
+
+  /** body 解析（buffered JSON；坏体 = validation_error 400，runtime 分派器同语义）。 */
+  const readBody = async (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') return undefined
+    const text = await request.text()
+    if (text === '') return undefined
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new NamedApiError('validation_error', 'request body must be valid JSON')
+    }
+  }
+
+  // POST /evidence —— 登记证据 + from-path 复制原件副本（files:upload 的
+  // runtime 语义；文件框原语具名不实现，from-path 语义照搬）
+  // GET /evidence?caseId= —— 列表（files:list）
+  // （同路径双方法合一条 exact 注册：G2 柜台同 path 重复注册=具名拒，counter
+  //   duplicate 判 path 不分方法——写/读两 handler 按 request.method 分派。）
+  const evidenceRegister = async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    const caseId = assertSafeSegment(String(b.caseId ?? ''), 'caseId')
+    const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim() : ''
+    if (!name) throw new NamedApiError('validation_error', 'evidence needs a non-empty string name')
+    if (typeof b.fromPath !== 'string' || !b.fromPath.trim()) {
+      throw new NamedApiError('validation_error', 'evidence needs a non-empty string fromPath (dialog pick is a shell primitive; runtime takes from-path semantics)')
+    }
+    const dir = evidenceDirOf(caseId)
+    mkdirSync(dir, { recursive: true })
+    const src = b.fromPath
+    if (!existsSync(src) || !statSync(src).isFile()) {
+      throw new NamedApiError('validation_error', `fromPath is not an existing file: ${JSON.stringify(src.slice(-60))}`)
+    }
+    const ext = extname(name) || extname(src)
+    const row = {
+      id: `ev_${randomUUID()}`,
+      caseId,
+      name,
+      fileName: `${randomUUID()}${ext}`,
+      sourcePath: src,
+      tag: typeof b.tag === 'string' && b.tag.trim() ? b.tag.trim() : null,
+      size: statSync(src).size,
+      hasText: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    copyFileSync(src, join(dir, row.fileName))
+    store.insert(row)
+    store.appendAudit('evidence_registered', row.id, { caseId, name: row.name, size: row.size })
+    return row
+  }
+  const evidenceList = async (request) => {
+    const caseId = new URL(request.url).searchParams.get('caseId')
+    const rows = caseId && caseId.trim() ? store.listByCase(caseId.trim()) : store.listAll()
+    return { evidence: rows, count: rows.length }
+  }
+  evRoute('/evidence', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') return evidenceRegister(request)
+    return evidenceList(request)
+  })
+
+  // POST /evidence/text —— 全文登记（files:text；evidence_text + sidecar 落盘）
+  // GET /evidence/text?evidenceId= —— 全文读取（原 runtime 批3-01 读面补件：
+  // store.getText 真源直出，未登记全文 = 具名 404）。同路径双方法合一条注册。
+  const evidencePutText = async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.evidenceId !== 'string' || !b.evidenceId.trim()) {
+      throw new NamedApiError('validation_error', 'evidence text needs a non-empty string evidenceId')
+    }
+    if (typeof b.text !== 'string' || !b.text) {
+      throw new NamedApiError('validation_error', 'evidence text needs a non-empty string text')
+    }
+    if (b.text.length > EVIDENCE_MAX_TEXT_CHARS) {
+      throw new NamedApiError('validation_error', `evidence text exceeds ${EVIDENCE_MAX_TEXT_CHARS} chars`)
+    }
+    const cur = store.get(b.evidenceId)
+    if (!cur) throw new NamedApiError('not_found', `evidence not found: ${b.evidenceId}`, 404)
+    store.putText(cur.id, b.text)
+    // sidecar 语义：全文与副本并置落工作区（原 evidence_text sidecar 同型）
+    try {
+      writeFileSync(join(evidenceDirOf(cur.caseId), `${cur.fileName}.txt`), b.text, 'utf8')
+    } catch {
+      /* sidecar 写失败不阻塞全文登记（DB 是真源）；副本目录只读降级场景 */
+    }
+    return { evidenceId: cur.id, chars: b.text.length, indexed: true }
+  }
+  const evidenceReadText = async (request) => {
+    const evidenceId = new URL(request.url).searchParams.get('evidenceId') ?? ''
+    if (!evidenceId.trim()) {
+      throw new NamedApiError('validation_error', 'evidence text read needs a non-empty evidenceId')
+    }
+    const cur = store.get(evidenceId)
+    if (!cur) throw new NamedApiError('not_found', `evidence not found: ${evidenceId}`, 404)
+    const text = store.getText(cur.id)
+    if (text === undefined) {
+      throw new NamedApiError('not_found', `evidence has no registered fulltext (POST /text or /extract first): ${cur.id}`, 404)
+    }
+    return { evidenceId: cur.id, name: cur.name, text }
+  }
+  evRoute('/evidence/text', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') return evidencePutText(request)
+    return evidenceReadText(request)
+  })
+
+  // POST /evidence/extract —— 从副本提取文本（files:extract）
+  evRoute('/evidence/extract', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.evidenceId !== 'string' || !b.evidenceId.trim()) {
+      throw new NamedApiError('validation_error', 'evidence extract needs a non-empty string evidenceId')
+    }
+    const cur = store.get(b.evidenceId)
+    if (!cur) throw new NamedApiError('not_found', `evidence not found: ${b.evidenceId}`, 404)
+    const copy = join(evidenceDirOf(cur.caseId), cur.fileName)
+    if (!existsSync(copy)) {
+      throw new NamedApiError('not_found', `evidence copy missing on disk: ${cur.fileName}`, 404)
+    }
+    const ext = extname(cur.fileName).toLowerCase()
+    if (!EVIDENCE_TEXT_EXTENSIONS.includes(ext)) {
+      // 解析引擎属 G1–G3 Python 流水线（裁定 C-4 保留）；本面不重写解析
+      throw new NamedApiError(
+        'not_implemented',
+        `extraction for ${ext || '(no extension)'} belongs to the G1-G3 python pipeline (kept by ruling C-4); this face only reads plain-text copies (${EVIDENCE_TEXT_EXTENSIONS.join('/')})`,
+        501,
+      )
+    }
+    const text = readFileSync(copy, 'utf8')
+    store.putText(cur.id, text)
+    return { evidenceId: cur.id, chars: text.length, source: 'copy' }
+  })
+
+  // GET /evidence/search?q= —— 全文检索（files:searchText；LIKE 确定性子串）
+  evRoute('/evidence/search', ['GET', 'HEAD'], async (request) => {
+    const q = new URL(request.url).searchParams.get('q') ?? ''
+    const hits = store.search(q)
+    return { query: q, hits, count: hits.length }
+  })
+
+  // POST /evidence/tag —— 标记（evidence:tag）
+  evRoute('/evidence/tag', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.evidenceId !== 'string' || !b.evidenceId.trim()) {
+      throw new NamedApiError('validation_error', 'evidence tag needs a non-empty string evidenceId')
+    }
+    if (b.tag !== undefined && b.tag !== null && typeof b.tag !== 'string') {
+      throw new NamedApiError('validation_error', 'tag must be a string')
+    }
+    const updated = store.setTag(b.evidenceId, typeof b.tag === 'string' && b.tag.trim() ? b.tag.trim() : null)
+    if (!updated) throw new NamedApiError('not_found', `evidence not found: ${b.evidenceId}`, 404)
+    store.appendAudit('evidence_tagged', updated.id, { tag: updated.tag })
+    return updated
+  })
+
+  // POST /evidence/delete —— 删记录 + 副本磁盘删除（files:delete）
+  evRoute('/evidence/delete', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.evidenceId !== 'string' || !b.evidenceId.trim()) {
+      throw new NamedApiError('validation_error', 'evidence delete needs a non-empty string evidenceId')
+    }
+    const cur = store.get(b.evidenceId)
+    if (!cur) throw new NamedApiError('not_found', `evidence not found: ${b.evidenceId}`, 404)
+    store.delete(cur.id)
+    const dir = evidenceDirOf(cur.caseId)
+    for (const f of [cur.fileName, `${cur.fileName}.txt`]) {
+      try {
+        rmSync(join(dir, f), { force: true })
+      } catch {
+        /* 副本缺失按幂等删除处理（DB 是台账真源） */
+      }
+    }
+    store.appendAudit('evidence_deleted', cur.id, { caseId: cur.caseId, name: cur.name })
+    return { deleted: true, id: cur.id }
+  })
+
+  // GET /audit-events?kind=&limit= —— 插件域审计账只读面（#124：M19 联动随
+  // 模块搬迁改落本表；kind 过滤可选，倒序分页同 runtime 台账惯例）
+  evRoute('/audit-events', ['GET', 'HEAD'], async (request) => {
+    const params = new URL(request.url).searchParams
+    const kind = params.get('kind') ?? undefined
+    const events = store.listAudit({
+      ...(kind ? { kind } : {}),
+      ...(params.get('limit') !== null ? { limit: Number(params.get('limit')) } : {}),
+    })
+    return { events, count: events.length }
   })
 }
 

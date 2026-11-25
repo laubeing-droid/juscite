@@ -1,32 +1,45 @@
 #!/usr/bin/env node
 /**
- * probe-c3-evidence — C3 剩余·乙批 M05 证据与文件工作区（juscite.evidence.board）
- * 落地门。设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M05 + §5.7（借
- * anonymizer formats/spans 口径、不接代码；解析引擎属 G1–G3 保留不重写）。
+ * probe-c3-evidence — #124 案件域搬迁批1a：证据与文件工作区承接门（cases DSH 插件）
+ * 证据与文件工作区（原 runtime 模块 juscite.evidence.board，M05）承接门。
+ * 承接面 = cases DSH 插件 /api/juscite-cases/evidence*（G2 exact 动词路由；
+ * 原 runtime 8 通道 → 9 条 exact 路由【8 通道 + 插件域审计只读面】）。
  *
  * 断言：
- *   1. build        HEAD 源码临时 tsc 构建成功；
- *   2. mount        core 99 + C2 2 + evidence 7 = 108；7 条逐位追加（I-1）；
- *                   前 98 sha == 基线；capability 簿记 1 条；
- *   3. register     POST evidence（fromPath=tmp 副本）→ 副本落
- *                   caseRoot/cases/<caseId>/evidence/；GET 列表命中；
- *   4. text/fts     POST :id/text 全文登记 + sidecar .txt 落盘 →
- *                   GET search?q= FTS 命中；
- *   5. extract      .txt 副本 extract → chars>0 落 FTS；.pdf 副本 extract →
- *                   not_implemented(501) 具名（G1–G3 Python 链保留，不重写）；
- *   6. tag/del      POST :id/tag → tag 回读；DELETE → 记录+副本+sidecar 三清；
- *   7. guard        caseId 路径逃逸（../x）→ validation_error(400)；缺 name →
- *                   400；fromPath 不存在 → 400；
- *   8. dispose      disposeModule 后路由表还原 101；
- *   9. spawn        stub runtime HTTP 全链（HEAD 构建直跑 serve-entry）：
- *                   POST evidence 200；模块 DB 落 <dataDir>/modules/。
+ *   1. build        HEAD 源码临时 tsc 构建成功（宿主真挂载段依赖 dist）；
+ *   2. mount        真宿主 mountFromManifest（真池 plugins.json 12 包）→
+ *                   started=12 / failed=0；cases 包 G2 exact 路由 10 条
+ *                   （cases/risk 1 + evidence 8 + audit-events 1）逐一在册；
+ *   3. register     POST /api/juscite-cases/evidence（fromPath=tmp 副本）→
+ *                   副本落 <JUSCITE_DATA_DIR>/modules/juscite.evidence.board/
+ *                   cases/<caseId>/evidence/；GET /evidence?caseId= 命中
+ *                   （hasText 初态 false）；
+ *   4. text/fts     POST /evidence/text 全文登记 + sidecar .txt 落盘 →
+ *                   GET /evidence/search?q= 命中（LIKE 确定性子串，CJK 可靠）；
+ *                   GET /evidence/text?evidenceId= 读回逐字；未登记全文 404 具名；
+ *   5. extract      .txt 副本 extract → chars>0；.pdf 副本 → not_implemented(501)
+ *                   具名（G1–G3 Python 链保留，C-4 不重写）；
+ *   6. tag/del      POST /evidence/tag → tag 回读；POST /evidence/delete →
+ *                   {deleted:true} 且记录+副本+sidecar 三清；再删 404；
+ *   7. guard        caseId 路径逃逸（../escape）→ validation_error(400)；缺 name →
+ *                   400；fromPath 不存在 → 400；读面缺 evidenceId → 400；
+ *   8. audit        GET /audit-events：evidence_registered/tagged/deleted 三 kind
+ *                   落插件域审计账（M19 联动随迁具名面）；payload 形状在；
+ *   9. legacy-db    better-sqlite3（runtime 原驱动）预写 legacy 行进既有库路径 →
+ *                   插件读面命中 legacy 行（零数据迁移实证：node:sqlite 直读直写
+ *                   同一 SQLite 文件）；
+ *  10. spawn        stub runtime HTTP 全链（HEAD 构建直跑 serve-entry，真实装配态
+ *                   JUSCITE_DATA_DIR 注入）：经 /v1/dsh/plugin-api/api/juscite-cases/
+ *                   evidence 登记 200；DB 落 <dataDir>/modules/juscite.evidence.
+ *                   board.db（runtime 旧路径不变）；旧 runtime 路由行
+ *                   /v1/juscite.evidence.board/evidence → 404（退役实证）。
  *
- * 口径：纯进程内 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs）。
+ * 口径：纯进程内真宿主 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs）。
  * 用法：node probes/probe-c3-evidence.mjs   （全绿 exit 0；破线 exit 1）
  */
 import { spawnSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,43 +49,12 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
-const BASELINE_LINES = [
-  'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
-  'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
-  'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
-  'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
-  'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
-  'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
-  'GET /v1/runtime/office-fallback/status', 'POST /v1/runtime/approvals/ask', 'POST /v1/runtime/tool-updates',
-  'POST /v1/approvals/:id', 'POST /v1/user-inputs/:id', 'POST /v1/user-input/:id', 'POST /v1/runtime/user-inputs/ask',
-  'GET /v1/attachments', 'POST /v1/attachments', 'POST /v1/attachments/from-file', 'GET /v1/attachments/diagnostics',
-  'GET /v1/attachments/:id', 'GET /v1/attachments/:id/content', 'GET /v1/memory', 'POST /v1/memory',
-  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 
-  
-  
-  
-  
-  
-  
-  'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
-  'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
-  'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
-  'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
-  'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
-];
-if (BASELINE_LINES.length !== 65) { console.error('FATAL: baseline must be 65'); process.exit(1); }
-const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
-
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const RT = join(REPO_ROOT, 'runtime');
 const TSC = join(RT, 'node_modules', 'typescript', 'bin', 'tsc');
 
 // ---------------------------------------------------------------------------
-// 1) HEAD 源码临时构建
+// 1) HEAD 源码临时构建（宿主真挂载段依赖 dist）
 // ---------------------------------------------------------------------------
 console.log('== 1) fresh tsc build of HEAD source ==');
 const BUILD = join(RT, `.probe-build-c3-evidence-${process.pid}`);
@@ -91,33 +73,19 @@ if (!check('build/fresh', 'HEAD 源码临时 tsc 构建成功（exit 0）', buil
 const imp = (rel) => import(pathToFileURL(join(BUILD, rel)).href);
 process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true }); } catch {} });
 
-const { Router } = await imp('server/router.js');
-const { mountHostCapabilitiesModule } = await imp('modules/host-capabilities.js');
-const { EVIDENCE_MODULE_NAME, mountEvidenceBoardModule } = await imp('modules/evidence-board.js');
-
-// 装配：core 99 基线重放 → C2 → evidence（I-1 追加）
-const dataDir = mkdtempSync(join(tmpdir(), 'juscite-c3-evidence-'));
-const router = new Router();
-for (const line of BASELINE_LINES) {
-  const sp = line.indexOf(' ');
-  router.add(line.slice(0, sp), line.slice(sp + 1), () => ({}));
-}
-mountHostCapabilitiesModule(router, {
-  store: { getThread: () => undefined, getTurn: () => undefined, listItemsOfTurn: () => [] },
-  bus: { emit: () => ({ seq: 0 }) },
-});
-const caseRoot = join(dataDir, 'workspace');
-const mounted = mountEvidenceBoardModule(router, { dbPath: join(dataDir, 'modules', `${EVIDENCE_MODULE_NAME}.db`), caseRoot });
-
-const call = async (method, path, body) => {
-  const resolved = router.resolve(method, path.split('?')[0]);
-  if (!resolved || resolved === 'method_mismatch') return { noRoute: true };
-  try {
-    return await resolved.handler({}, { params: resolved.params ?? {}, query: new URLSearchParams(path.split('?')[1] ?? '') }, body, undefined);
-  } catch (err) {
-    return { thrown: true, message: err?.message, ...err };
-  }
-};
+const CASES_PLUGIN = 'juscite.bridge.juscite-cases';
+const API = '/api/juscite-cases';
+const PLUGIN_API = '/v1/dsh/plugin-api/api/juscite-cases';
+const EV_ROUTES = [
+  `${API}/cases/risk`,
+  `${API}/evidence`,
+  `${API}/evidence/text`,
+  `${API}/evidence/extract`,
+  `${API}/evidence/search`,
+  `${API}/evidence/tag`,
+  `${API}/evidence/delete`,
+  `${API}/audit-events`,
+];
 
 // 源文件工作台（fromPath 副本源）
 const srcDir = mkdtempSync(join(tmpdir(), 'juscite-c3-evidence-src-'));
@@ -127,83 +95,156 @@ const srcPdf = join(srcDir, '扫描件.pdf');
 writeFileSync(srcPdf, '%PDF-1.4 fake-bytes', 'utf8');
 
 // ---------------------------------------------------------------------------
-// 2) mount：108 条 + 追加位 + 前 98 sha + capability 簿记
+// 2) 真宿主 mountFromManifest（真池）+ legacy 库预写
 // ---------------------------------------------------------------------------
-console.log('== 2) mount: append-only + I-1 snapshot ==');
-const EXPECTED_TAIL = [
-  'POST /v1/juscite.evidence.board/evidence',
-  'GET /v1/juscite.evidence.board/evidence',
-  'POST /v1/juscite.evidence.board/evidence/:id/text',
-  'POST /v1/juscite.evidence.board/evidence/:id/extract',
-  'GET /v1/juscite.evidence.board/evidence/search',
-  'POST /v1/juscite.evidence.board/evidence/:id/tag',
-  'DELETE /v1/juscite.evidence.board/evidence/:id',
-  // 批3-01（2026-11-20）read_case_material 工具执行面补件：全文读面（I-1 段尾追加）
-  'GET /v1/juscite.evidence.board/evidence/:id/text',
-];
+console.log('== 2) real-host mount + legacy DB seed ==');
+const hostDataDir = mkdtempSync(join(tmpdir(), 'juscite-c3-evidence-host-'));
+process.env.JUSCITE_DATA_DIR = hostDataDir;
+// legacy 行预写：better-sqlite3（runtime 原驱动）按模块原 DDL 落既有库路径——
+// 验证插件 node:sqlite 直读直写同一 SQLite 文件（零数据迁移实证）。
 {
-  const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 75（core 65 + C2 2 + evidence 8；批3-01 增全文读面；T08 退役 −3，#103）', lines.length === 75, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  check('mount/tail-pos', 'evidence 8 条逐位追加在 [95..102]（批3-01 GET :id/text 段尾追加）', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(75, 83)));
-  check('mount/prefix', 'evidence 路由均带 /v1/juscite.evidence.board/ 前缀（module_route_prefix 校验面）',
-    lines.slice(75, 83).every((l) => l.includes('/v1/juscite.evidence.board/')), '');
-  check('mount/capability', 'capability 簿记 1 条（juscite.evidence.board.workspace，executor=runtime）',
-    JSON.stringify(mounted.host.capabilitiesOf(EVIDENCE_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.evidence.board.workspace', title: 'Evidence workspace (per-case original copies + fulltext)', executor: 'runtime', scope: 'turn', policy: 'auto', state: { status: 'available', enabled: true } }]),
-    JSON.stringify(mounted.host.capabilitiesOf(EVIDENCE_MODULE_NAME)));
+  const require = createRequire(pathToFileURL(join(RT, 'package.json')).href);
+  const Database = require('better-sqlite3');
+  const dbPath = join(hostDataDir, 'modules', 'juscite.evidence.board.db');
+  mkdirSync(join(hostDataDir, 'modules'), { recursive: true });
+  const db = new Database(dbPath);
+  db.pragma('journal_mode = WAL');
+  db.exec(`CREATE TABLE IF NOT EXISTS evidence (
+    id TEXT PRIMARY KEY, case_id TEXT NOT NULL, name TEXT NOT NULL, file_name TEXT NOT NULL,
+    source_path TEXT, tag TEXT, size INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_evidence_case ON evidence(case_id, created_at);
+    CREATE TABLE IF NOT EXISTS evidence_text (
+    evidence_id TEXT PRIMARY KEY REFERENCES evidence(id) ON DELETE CASCADE,
+    text TEXT NOT NULL, updated_at INTEGER NOT NULL);`);
+  db.prepare(`INSERT INTO evidence (id, case_id, name, file_name, source_path, tag, size, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run('ev_legacy_seed', 'case_legacy', '旧库合同.pdf', 'legacy-1.pdf', null, '旧标', 123, 1700000000000, 1700000000000);
+  db.prepare('INSERT INTO evidence_text (evidence_id, text, updated_at) VALUES (?, ?, ?)')
+    .run('ev_legacy_seed', '旧库全文：legacy seed 正文。', 1700000000000);
+  db.close();
+}
+
+const { openStore } = await imp('store/db.js');
+const { EventBus } = await imp('server/events.js');
+const { ApprovalGate } = await imp('server/approval-gate.js');
+const { UserInputGate } = await imp('server/user-input-gate.js');
+const { DshPluginHost } = await imp('host/dsh/host.js');
+
+const store = openStore(hostDataDir);
+const bus = new EventBus(store);
+const gate = new ApprovalGate(store, bus, { timeoutMs: 120_000 });
+const userInputGate = new UserInputGate();
+const externalNames = [];
+const host = new DshPluginHost({
+  dataDir: hostDataDir,
+  store,
+  bus,
+  gate,
+  userInputGate,
+  approvalPolicy: 'auto',
+  registerToolNames: (names) => externalNames.push(...names),
+  registerToolPolicies: () => {},
+});
+
+const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
+const routeOf = (path) => host.connectionFetchRoutesList().find((r) => r.path === path);
+const call = async (method, pathWithQuery, body) => {
+  const path = pathWithQuery.split('?')[0];
+  const route = routeOf(path);
+  if (!route) return { noRoute: true };
+  const res = await route.fetch(new Request(`http://127.0.0.1${pathWithQuery}`, {
+    method,
+    ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}),
+  }));
+  return { status: res.status, json: await res.json().catch(() => null) };
+};
+
+let mounted = false;
+try {
+  const report = await host.mountFromManifest(POOL_MANIFEST);
+  mounted = check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0（#124 批1a：cases 包扩容后全池照常装配）',
+    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+    JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
+
+  const routes = host.connectionFetchRoutesList();
+  const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
+  check('mount/cases-routes', 'cases 包 G2 exact 路由 8 条（cases/risk 1[批7-09 既存] + 证据面 6[/evidence 与 /evidence/text 双方法合并注册] + audit-events 1）',
+    casesRoutes.length === 8 && EV_ROUTES.every((p) => casesRoutes.includes(p)),
+    JSON.stringify(casesRoutes));
+  check('mount/no-tools-growth', '插件池工具总量不变（证据面零工具：模型侧证据三工具仍在 runtime firstparty 面，仅执行路径重锚）',
+    externalNames.length === 58, `total=${externalNames.length}`);
+} catch (err) {
+  check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }
 
 // ---------------------------------------------------------------------------
-// 3) register：from-path 副本落工作区
+// 3) register：from-path 副本落工作区（插件域存储 = runtime 旧路径）
 // ---------------------------------------------------------------------------
 console.log('== 3) register + workspace copy ==');
 let evId = null;
 let evTxtId = null;
 {
-  const created = await call('POST', '/v1/juscite.evidence.board/evidence', { caseId: 'case_2026_001', name: '合同扫描件.pdf', fromPath: srcPdf });
-  evId = created?.id ?? null;
-  check('reg/create', 'POST evidence → 回执 {id, caseId, fileName}，原件副本落 caseRoot/cases/<caseId>/evidence/',
-    typeof evId === 'string' && created?.caseId === 'case_2026_001' && existsSync(join(caseRoot, 'cases', 'case_2026_001', 'evidence', created?.fileName ?? '')),
-    JSON.stringify(created).slice(0, 200));
+  const created = await call('POST', `${API}/evidence`, { caseId: 'case_2026_001', name: '合同扫描件.pdf', fromPath: srcPdf });
+  evId = created?.json?.id ?? null;
+  const evidenceRoot = join(hostDataDir, 'modules', 'juscite.evidence.board');
+  check('reg/create', 'POST /api/juscite-cases/evidence → 回执 {id, caseId, fileName}，原件副本落 modules/juscite.evidence.board/cases/<caseId>/evidence/（runtime 旧路径不变）',
+    typeof evId === 'string' && created?.json?.caseId === 'case_2026_001' && existsSync(join(evidenceRoot, 'cases', 'case_2026_001', 'evidence', created?.json?.fileName ?? '')),
+    JSON.stringify(created?.json ?? created).slice(0, 200));
 
-  const createdTxt = await call('POST', '/v1/juscite.evidence.board/evidence', { caseId: 'case_2026_001', name: '合同原文.txt', fromPath: srcTxt });
-  evTxtId = createdTxt?.id ?? null;
-  check('reg/create-txt', '第二个证据（.txt）登记成功', typeof evTxtId === 'string', JSON.stringify(createdTxt).slice(0, 120));
+  const createdTxt = await call('POST', `${API}/evidence`, { caseId: 'case_2026_001', name: '合同原文.txt', fromPath: srcTxt });
+  evTxtId = createdTxt?.json?.id ?? null;
+  check('reg/create-txt', '第二个证据（.txt）登记成功', typeof evTxtId === 'string', JSON.stringify(createdTxt?.json ?? createdTxt).slice(0, 120));
 
-  const listed = await call('GET', '/v1/juscite.evidence.board/evidence?caseId=case_2026_001', undefined);
-  check('reg/list', 'GET evidence?caseId= 命中两件（hasText=false 初态）',
-    Array.isArray(listed?.evidence) && listed.evidence.length === 2 && listed.evidence.every((r) => r.hasText === false), JSON.stringify(listed).slice(0, 200));
+  const listed = await call('GET', `${API}/evidence?caseId=case_2026_001`);
+  check('reg/list', 'GET /evidence?caseId= 命中两件（hasText=false 初态）',
+    Array.isArray(listed?.json?.evidence) && listed.json.evidence.length === 2 && listed.json.evidence.every((r) => r.hasText === false),
+    JSON.stringify(listed?.json ?? listed).slice(0, 200));
 
-  const badCase = await call('POST', '/v1/juscite.evidence.board/evidence', { caseId: '../escape', name: 'x.txt', fromPath: srcTxt });
+  const legacyList = await call('GET', `${API}/evidence?caseId=case_legacy`);
+  check('reg/legacy-read', 'legacy 行（better-sqlite3 预写）被插件读面命中——node:sqlite 直读 runtime 旧库文件，零数据迁移',
+    legacyList?.json?.count === 1 && legacyList?.json?.evidence?.[0]?.id === 'ev_legacy_seed' && legacyList?.json?.evidence?.[0]?.tag === '旧标',
+    JSON.stringify(legacyList?.json ?? legacyList).slice(0, 200));
+
+  const badCase = await call('POST', `${API}/evidence`, { caseId: '../escape', name: 'x.txt', fromPath: srcTxt });
   check('reg/guard-escape', 'caseId 路径逃逸（../escape）→ validation_error(400)（目录逃逸拒绝，M05 验收草案）',
-    badCase?.code === 'validation_error' && badCase?.status === 400, JSON.stringify({ code: badCase?.code, status: badCase?.status }));
+    badCase?.json?.code === 'validation_error' && badCase?.status === 400, JSON.stringify({ code: badCase?.json?.code, status: badCase?.status }));
 
-  const noName = await call('POST', '/v1/juscite.evidence.board/evidence', { caseId: 'case_x', fromPath: srcTxt });
-  check('reg/guard-noname', '缺 name → validation_error(400)', noName?.code === 'validation_error' && noName?.status === 400, '');
+  const noName = await call('POST', `${API}/evidence`, { caseId: 'case_x', fromPath: srcTxt });
+  check('reg/guard-noname', '缺 name → validation_error(400)', noName?.json?.code === 'validation_error' && noName?.status === 400, '');
 
-  const noFile = await call('POST', '/v1/juscite.evidence.board/evidence', { caseId: 'case_x', name: 'x.txt', fromPath: join(srcDir, '不存在.txt') });
-  check('reg/guard-nofile', 'fromPath 不存在 → validation_error(400)', noFile?.code === 'validation_error' && noFile?.status === 400, '');
+  const noFile = await call('POST', `${API}/evidence`, { caseId: 'case_x', name: 'x.txt', fromPath: join(srcDir, '不存在.txt') });
+  check('reg/guard-nofile', 'fromPath 不存在 → validation_error(400)', noFile?.json?.code === 'validation_error' && noFile?.status === 400, '');
 }
 
 // ---------------------------------------------------------------------------
-// 4) text + FTS
+// 4) text + LIKE 检索 + 读面
 // ---------------------------------------------------------------------------
-console.log('== 4) fulltext register + FTS search ==');
+console.log('== 4) fulltext register + search ==');
 {
-  const put = await call('POST', `/v1/juscite.evidence.board/evidence/${evTxtId}/text`, { text: '被告应于2026年1月1日前支付货款十万元整，逾期按日计息。' });
-  check('fts/put', 'POST :id/text → {chars, indexed:true}', put?.indexed === true && put?.chars > 0, JSON.stringify(put));
-  const hit = await call('GET', '/v1/juscite.evidence.board/evidence/search?q=货款', undefined);
-  check('fts/search-hit', 'GET search?q=货款 → FTS 命中 + 片段回显',
-    hit?.count === 1 && hit?.hits?.[0]?.evidence?.id === evTxtId && String(hit?.hits?.[0]?.snippet || '').includes('货款'), JSON.stringify(hit).slice(0, 220));
-  const miss = await call('GET', '/v1/juscite.evidence.board/evidence/search?q=不存在的词', undefined);
-  check('fts/search-miss', '未命中词 → count=0（FTS 空结果不抛）', miss?.count === 0, JSON.stringify(miss).slice(0, 120));
-  // 批3-01（issue #3① read_case_material 执行面补件）：全文读面正/负两态
-  const readBack = await call('GET', `/v1/juscite.evidence.board/evidence/${evTxtId}/text`, undefined);
-  check('fts/text-read', 'GET :id/text → 已登记全文逐字（批3-01 读面补件）',
-    readBack?.evidenceId === evTxtId && String(readBack?.text || '').includes('逾期按日计息'), JSON.stringify(readBack).slice(0, 160));
-  const readBare = await call('GET', `/v1/juscite.evidence.board/evidence/${evId}/text`, undefined);
-  check('fts/text-read-404', 'GET :id/text → 未登记全文具名 404（不空跑）',
-    readBare?.status === 404 && /no registered fulltext/.test(String(readBare?.message || '')), JSON.stringify({ status: readBare?.status, message: String(readBare?.message || '').slice(0, 100) }));
+  const put = await call('POST', `${API}/evidence/text`, { evidenceId: evTxtId, text: '被告应于2026年1月1日前支付货款十万元整，逾期按日计息。' });
+  check('fts/put', 'POST /evidence/text → {chars, indexed:true}', put?.json?.indexed === true && put?.json?.chars > 0, JSON.stringify(put?.json ?? put));
+  const evDir = join(hostDataDir, 'modules', 'juscite.evidence.board', 'cases', 'case_2026_001', 'evidence');
+  const sidecarOk = existsSync(evDir) && readdirSync(evDir).some((f) => f.endsWith('.txt'));
+  check('fts/sidecar', '全文 sidecar .txt 与副本并置落盘（sidecar 语义保持）', sidecarOk, evDir);
+  const hit = await call('GET', `${API}/evidence/search?q=%E8%B4%A7%E6%AC%BE`);
+  check('fts/search-hit', 'GET /evidence/search?q=货款 → 命中 + 片段回显',
+    hit?.json?.count === 1 && hit?.json?.hits?.[0]?.evidence?.id === evTxtId && String(hit?.json?.hits?.[0]?.snippet || '').includes('货款'),
+    JSON.stringify(hit?.json ?? hit).slice(0, 220));
+  const legacyHit = await call('GET', `${API}/evidence/search?q=legacy%20seed`);
+  check('fts/search-legacy', 'legacy 全文行同样可检索（旧库全文零迁移可用）',
+    legacyHit?.json?.count === 1 && legacyHit?.json?.hits?.[0]?.evidence?.id === 'ev_legacy_seed',
+    JSON.stringify(legacyHit?.json ?? legacyHit).slice(0, 160));
+  const miss = await call('GET', `${API}/evidence/search?q=%E4%B8%8D%E5%AD%98%E5%9C%A8%E7%9A%84%E8%AF%8D`);
+  check('fts/search-miss', '未命中词 → count=0（空结果不抛）', miss?.json?.count === 0, JSON.stringify(miss?.json ?? miss).slice(0, 120));
+  const readBack = await call('GET', `${API}/evidence/text?evidenceId=${encodeURIComponent(evTxtId)}`);
+  check('fts/text-read', 'GET /evidence/text?evidenceId= → 已登记全文逐字',
+    readBack?.json?.evidenceId === evTxtId && String(readBack?.json?.text || '').includes('逾期按日计息'), JSON.stringify(readBack?.json ?? readBack).slice(0, 160));
+  const readBare = await call('GET', `${API}/evidence/text?evidenceId=${encodeURIComponent(evId)}`);
+  check('fts/text-read-404', '未登记全文 → 具名 404（不空跑）',
+    readBare?.status === 404 && /no registered fulltext/.test(String(readBare?.json?.message || '')),
+    JSON.stringify({ status: readBare?.status, message: String(readBare?.json?.message || '').slice(0, 100) }));
+  const readNoId = await call('GET', `${API}/evidence/text`);
+  check('fts/text-read-400', '读面缺 evidenceId → validation_error(400)', readNoId?.json?.code === 'validation_error' && readNoId?.status === 400, '');
 }
 
 // ---------------------------------------------------------------------------
@@ -211,11 +252,12 @@ console.log('== 4) fulltext register + FTS search ==');
 // ---------------------------------------------------------------------------
 console.log('== 5) extract (plain text vs engine domain) ==');
 {
-  const ok = await call('POST', `/v1/juscite.evidence.board/evidence/${evTxtId}/extract`, undefined);
-  check('extract/txt', '.txt 副本 extract → chars>0（读副本直登 FTS）', ok?.source === 'copy' && ok?.chars > 0, JSON.stringify(ok));
-  const refuse = await call('POST', `/v1/juscite.evidence.board/evidence/${evId}/extract`, undefined);
+  const ok = await call('POST', `${API}/evidence/extract`, { evidenceId: evTxtId });
+  check('extract/txt', '.txt 副本 extract → chars>0（读副本直登全文）', ok?.json?.source === 'copy' && ok?.json?.chars > 0, JSON.stringify(ok?.json ?? ok));
+  const refuse = await call('POST', `${API}/evidence/extract`, { evidenceId: evId });
   check('extract/pdf-named-501', '.pdf 副本 extract → not_implemented(501) 具名（G1–G3 Python 链保留，不重写解析）',
-    refuse?.code === 'not_implemented' && refuse?.status === 501 && String(refuse?.message || '').includes('C-4'), JSON.stringify({ code: refuse?.code, status: refuse?.status, message: String(refuse?.message || '').slice(0, 120) }));
+    refuse?.json?.code === 'not_implemented' && refuse?.status === 501 && String(refuse?.json?.message || '').includes('C-4'),
+    JSON.stringify({ code: refuse?.json?.code, status: refuse?.status, message: String(refuse?.json?.message || '').slice(0, 120) }));
 }
 
 // ---------------------------------------------------------------------------
@@ -223,35 +265,46 @@ console.log('== 5) extract (plain text vs engine domain) ==');
 // ---------------------------------------------------------------------------
 console.log('== 6) tag + delete cleanup ==');
 {
-  const tagged = await call('POST', `/v1/juscite.evidence.board/evidence/${evId}/tag`, { tag: '书证' });
-  check('tag/set', 'POST :id/tag → tag 回读「书证」', tagged?.tag === '书证', JSON.stringify(tagged).slice(0, 140));
+  const tagged = await call('POST', `${API}/evidence/tag`, { evidenceId: evId, tag: '书证' });
+  check('tag/set', 'POST /evidence/tag → tag 回读「书证」', tagged?.json?.tag === '书证', JSON.stringify(tagged?.json ?? tagged).slice(0, 140));
 
-  const fileName = (await call('GET', '/v1/juscite.evidence.board/evidence?caseId=case_2026_001', undefined))?.evidence?.find((r) => r.id === evId)?.fileName;
-  const del = await call('DELETE', `/v1/juscite.evidence.board/evidence/${evId}`, undefined);
-  const copyGone = !existsSync(join(caseRoot, 'cases', 'case_2026_001', 'evidence', fileName ?? ''));
-  check('del/three-clean', 'DELETE → {deleted:true} 且副本+sidecar 磁盘三清（记录/副本/sidecar）',
-    del?.deleted === true && copyGone, JSON.stringify({ del: del?.deleted, copyGone }));
-  const gone = await call('DELETE', `/v1/juscite.evidence.board/evidence/${evId}`, undefined);
-  check('del/404', '再 DELETE 同 id → not_found(404)', gone?.code === 'not_found' && gone?.status === 404, '');
+  const fileName = (await call('GET', `${API}/evidence?caseId=case_2026_001`))?.json?.evidence?.find((r) => r.id === evId)?.fileName;
+  const copyPath = join(hostDataDir, 'modules', 'juscite.evidence.board', 'cases', 'case_2026_001', 'evidence', fileName ?? '');
+  const del = await call('POST', `${API}/evidence/delete`, { evidenceId: evId });
+  const copyGone = !existsSync(copyPath);
+  check('del/three-clean', 'POST /evidence/delete → {deleted:true} 且副本+sidecar 磁盘三清（记录/副本/sidecar）',
+    del?.json?.deleted === true && copyGone, JSON.stringify({ del: del?.json?.deleted, copyGone }));
+  const gone = await call('POST', `${API}/evidence/delete`, { evidenceId: evId });
+  check('del/404', '再删同 id → not_found(404)', gone?.json?.code === 'not_found' && gone?.status === 404, '');
 }
 
 // ---------------------------------------------------------------------------
-// 7) dispose
+// 7) 插件域审计账
 // ---------------------------------------------------------------------------
-console.log('== 7) dispose ==');
+console.log('== 7) plugin-local audit ledger ==');
 {
-  mounted.host.disposeModule(EVIDENCE_MODULE_NAME);
-  const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(evidence) 后路由表还原 67（只移除自己不重排）',
-    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at65=${lines[65]} at66=${lines[66]}`);
+  const registered = await call('GET', `${API}/audit-events?kind=evidence_registered`);
+  const tagged = await call('GET', `${API}/audit-events?kind=evidence_tagged`);
+  const deleted = await call('GET', `${API}/audit-events?kind=evidence_deleted`);
+  check('audit/three-kinds', '插件域审计账三 kind 落账（registered=2、tagged=1、deleted=1；M19 联动随迁具名面）',
+    registered?.json?.count === 2 && tagged?.json?.count === 1 && deleted?.json?.count === 1,
+    JSON.stringify({ reg: registered?.json?.count, tag: tagged?.json?.count, del: deleted?.json?.count }));
+  check('audit/payload-shape', '审计行形状 {id, kind, subject, payload, createdAt}；registered payload 含 caseId/name/size',
+    registered?.json?.events?.[0]?.id?.startsWith('aud_') === true
+    && registered?.json?.events?.[0]?.payload?.caseId === 'case_2026_001'
+    && typeof registered?.json?.events?.[0]?.createdAt === 'number',
+    JSON.stringify(registered?.json?.events?.[0] ?? {}).slice(0, 200));
 }
 
 // ---------------------------------------------------------------------------
-// 8) spawn：stub runtime HTTP 全链（HEAD 构建直跑，真实装配态）
+// 8) dispose + spawn：stub runtime HTTP 全链（真实装配态）
 // ---------------------------------------------------------------------------
-console.log('== 8) spawn: HTTP full chain (HEAD build serve-entry) ==');
+console.log('== 8) dispose + spawn: HTTP full chain (HEAD build serve-entry) ==');
 {
+  host.disposeAll();
+  const routesLeft = host.connectionFetchRoutesList().length;
+  check('dispose/restore', 'disposeAll 后 G2 柜台清空（只移除自己不残留）', routesLeft === 0, `left=${routesLeft}`);
+
   const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-'));
   const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18997', '--data-dir', dir], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub' },
@@ -268,24 +321,27 @@ console.log('== 8) spawn: HTTP full chain (HEAD build serve-entry) ==');
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
+    // 就绪窗口 90s 家族口径（DSH 池 12 包首启 staging 在慢速盘/AV 节流下可 >15s）。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
       const from = join(dir, 'src.txt');
       writeFileSync(from, 'spawn 证据全文', 'utf8');
-      const post = await req(rt, '/v1/juscite.evidence.board/evidence', { method: 'POST', body: { caseId: 'case_spawn', name: '源.txt', fromPath: from } });
-      check('spawn/create-200', 'HTTP POST evidence → 200 {id, caseId}', post.status === 200 && typeof post.json?.id === 'string' && post.json?.caseId === 'case_spawn', `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);
-      const list = await req(rt, '/v1/juscite.evidence.board/evidence?caseId=case_spawn');
-      check('spawn/list', 'HTTP GET evidence?caseId= 命中 spawn 条目', list.status === 200 && Array.isArray(list.json?.evidence) && list.json.evidence.length === 1, `${list.status} ${JSON.stringify(list.json).slice(0, 160)}`);
-      const dbFile = join(rt.dataDir, 'modules', `${EVIDENCE_MODULE_NAME}.db`);
-      check('spawn/db-landing', '真实装配态模块 DB 落 <dataDir>/modules/juscite.evidence.board.db（§5.4.2 第三层）', existsSync(dbFile), dbFile);
-      const copyInRoot = existsSync(join(rt.dataDir, 'modules', EVIDENCE_MODULE_NAME, 'cases', 'case_spawn', 'evidence'));
-      check('spawn/copy-in-root', '原件副本只落模块工作区根内（绝不跨出 <dataDir>/modules/juscite.evidence.board/）', copyInRoot, join(rt.dataDir, 'modules', EVIDENCE_MODULE_NAME, 'cases'));
+      const post = await req(rt, `${PLUGIN_API}/evidence`, { method: 'POST', body: { caseId: 'case_spawn', name: '源.txt', fromPath: from } });
+      check('spawn/create-200', 'HTTP POST /v1/dsh/plugin-api/api/juscite-cases/evidence → 200 {id, caseId}',
+        post.status === 200 && typeof post.json?.id === 'string' && post.json?.caseId === 'case_spawn', `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);
+      const list = await req(rt, `${PLUGIN_API}/evidence?caseId=case_spawn`);
+      check('spawn/list', 'HTTP GET 经 plugin-api 分派行命中 spawn 条目', list.status === 200 && Array.isArray(list.json?.evidence) && list.json.evidence.length === 1, `${list.status} ${JSON.stringify(list.json).slice(0, 160)}`);
+      const dbFile = join(rt.dataDir, 'modules', 'juscite.evidence.board.db');
+      check('spawn/db-landing', '真实装配态插件域 DB 落 runtime 旧路径 <dataDir>/modules/juscite.evidence.board.db（零数据迁移）', existsSync(dbFile), dbFile);
+      const copyInRoot = existsSync(join(rt.dataDir, 'modules', 'juscite.evidence.board', 'cases', 'case_spawn', 'evidence'));
+      check('spawn/copy-in-root', '原件副本只落工作区根内（绝不跨出 <dataDir>/modules/juscite.evidence.board/）', copyInRoot, join(rt.dataDir, 'modules', 'juscite.evidence.board', 'cases'));
+      const retired = await req(rt, '/v1/juscite.evidence.board/evidence');
+      check('spawn/retired-404', '旧 runtime 路由行 /v1/juscite.evidence.board/evidence → 404（退役实证）', retired.status === 404, `${retired.status} ${JSON.stringify(retired.json).slice(0, 120)}`);
     }
   } finally {
     cleanupRt(rt);
   }
 }
 
-try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
+try { rmSync(hostDataDir, { recursive: true, force: true }); } catch {}
 try { rmSync(srcDir, { recursive: true, force: true }); } catch {}
 process.exit(finish('probe-c3-evidence'));

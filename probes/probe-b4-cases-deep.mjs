@@ -166,8 +166,9 @@ const B4_TAIL = [
   // manifest 2 条模块段内追加（本探针批2 后未随批5-02 同步的存量漂移，同批对齐）
   check('mount/count', '路由表 == 97（core 65 + C2 2 + cases 30【28 + 批5-02 manifest 2】；T08 退役 −3，#103）', lines.length === 97, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  check('mount/b4-tail-pos', 'B4 后续 8 条逐位追加在 [91..98]（T08 退役 core 65 起各段 −3，#103）（模块段尾 I-1；import 家族/recognize-contract/ai-requests 与 /cases/:id 单参段字面量不同位，无遮蔽对）',
-    B4_TAIL.every((want, i) => lines[90 + i] === want), JSON.stringify(lines.slice(95, 103)));
+  // 【#124 批1a 联动·既存漂移归位（2026-11-25）：B4 段位次未随 #103 count 重锚（65 行后 B4 后续 8 条实位 [87..94]，旧断言 [90..97]=68 行时代值）——HEAD 实跑红复现后归位，非 #124 引入】
+  check('mount/b4-tail-pos', 'B4 后续 8 条逐位追加在 [87..94]（core 65 + C2 2 + M01/M02 20=[67..86]；模块段尾 I-1；import 家族/recognize-contract/ai-requests 与 /cases/:id 单参段字面量不同位，无遮蔽对）',
+    B4_TAIL.every((want, i) => lines[87 + i] === want), JSON.stringify(lines.slice(87, 95)));
 }
 
 // ---------------------------------------------------------------------------

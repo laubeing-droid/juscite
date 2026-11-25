@@ -559,6 +559,11 @@ function main(): void {
   })();
   const pluginsManifestPath =
     process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || bundledPluginsManifest || defaultPluginsManifestPath(dataDir);
+  // #124 案件域搬迁（2026-11-25）：插件侧承接面（cases 包证据/案件路由）复用
+  // runtime 既有模块库文件（<dataDir>/modules/*.db，零数据迁移）——serve-entry
+  // 是 dataDir 的唯一权威，装配前注入本进程 env 供插件读取；插件侧全链无着落
+  // =挂载期具名抛错 fail-closed（cases 包 resolveEvidencePaths 同口径）。
+  process.env.JUSCITE_DATA_DIR = dataDir;
   const dshHost = new DshPluginHost({
     dataDir,
     store,

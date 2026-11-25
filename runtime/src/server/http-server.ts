@@ -34,9 +34,9 @@ import { JC_MODULE_NAME, mountMcpJcModule } from '../modules/mcp-jc.js';
 import { AIRPLANE_MODULE_NAME, mountAirplaneGateModule } from '../modules/airplane-gate.js';
 import { CLIENTS_MODULE_NAME, mountClientsBookModule } from '../modules/clients-book.js';
 import { CASES_MODULE_NAME, mountCasesRegistryModule } from '../modules/cases-registry.js';
+
 import { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } from '../modules/support-diagnostics.js';
 import { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } from '../modules/skills-custombin.js';
-import { EVIDENCE_MODULE_NAME, mountEvidenceBoardModule } from '../modules/evidence-board.js';
 import { DOCUMENTS_MODULE_NAME, mountDocumentsShelfModule } from '../modules/documents-shelf.js';
 import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
 import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
@@ -533,10 +533,13 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     trashRoot: join(effectiveCtx.config.dataDir, 'skills', '.trash'),
   });
 
-  // C3 剩余·乙批（第四批 5 模块，2026-11-18）：46 条模块路由按装配序追加在
+  // C3 剩余·乙批（第四批 5 模块，2026-11-18）：模块路由按装配序追加在
   // 甲批 36 条之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
-  //   evidence 7（M05：登记/列表/全文/提取/FTS 检索/标记/删除；上传的文件框
-  //   原语具名不实现，from-path 语义；open/imageData ➖ 桌面原语）→
+  //   【#124 案件域搬迁批1a（2026-11-25）：evidence 8（M05 juscite.evidence.board
+  //   登记/列表/全文/提取/检索/标记/删除+全文读）随主-5 小木作搬迁退役——模块
+  //   与 8 条路由已撤，承接面=cases DSH 插件 /api/juscite-cases/evidence*（G2
+  //   exact 动词路由形状；库文件/副本工作区路径不变=零数据迁移；审计随迁插件域
+  //   audit_events 账）。复建保障=git 历史；票据 #124。】→
   //   documents 20（M04：CRUD/search/trash 三态/版本三通道/AI 轮次四通道/
   //   证据目录三通道；export 两通道具名不落——壳侧 ✅ 不双写 R3）→
   //   chats 1（M11：append 具名拒绝面，M4 红线；setCase = core PATCH threads
@@ -550,11 +553,6 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 跨模块接线（模块不 import 模块，§5.4.2）：审计统一经
   // auditMounted.store.append；settings 的出站探测过 airplaneMounted 离线闸。
   // 装配失败即启动失败（§2.2 fail loud）。
-  const evidenceMounted = mountEvidenceBoardModule(router, {
-    dbPath: c3ModuleDb(EVIDENCE_MODULE_NAME),
-    caseRoot: join(effectiveCtx.config.dataDir, 'modules', EVIDENCE_MODULE_NAME),
-  });
-  evidenceMounted.setAuditAppend((input) => auditMounted.store.append(input));
   const documentsMounted = mountDocumentsShelfModule(router, {
     dbPath: c3ModuleDb(DOCUMENTS_MODULE_NAME),
     mirrorRoot: join(effectiveCtx.config.dataDir, 'modules', DOCUMENTS_MODULE_NAME, 'documents'),
