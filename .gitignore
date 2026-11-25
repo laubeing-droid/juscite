@@ -30,3 +30,4 @@ docs/internal/
 # #121 批2: vendored KS runtime closure is product payload (unpdf vendor precedent), not dev deps
 !plugins/dsh-engine/knowledge/ks/node_modules/
 !plugins/dsh-engine/knowledge/ks/node_modules/**
+.zcode/
