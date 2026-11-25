@@ -63,6 +63,13 @@ ensureAbiCompatibleNode();
 // （零断言变更）：④就绪预算 30s→90s（门禁套件连跑时机器负载尖峰下 boot 仍有余量；
 // rt.dead 仍短路=真死不多等）；⑤A4-BOOT 诊断携 dead/exitCode/stdout 尾（READY 行在
 // stdout，stderr 空时 stdout 尾是判形状唯一证据），下次红可自名形状。
+// 门禁修复轮 3（2026-11-25 #109 门禁轮，两连红同形状归因）：第一红=Temp 泄漏
+// 17,911 目录压垮小文件 I/O 15-30x（boot 的 stage() 拷 knowledge 包永不 READY；
+// 已清+rig.mjs spawnRt 退出兜底钩根治泄漏面 7af47784，清理后 idle 拷贝 10.3s
+// 复位）；第二红=干净环境下门禁轮仍与并行施工/其他票门禁共机互扰（两处 90s
+// 预算整段耗尽，stderr 证 boot 健康只是慢，实测劣化因子 5~75x 带内）。根修一件
+// （零断言变更）：⑥就绪预算 90s→300s=覆盖 150s 级实劣再留 2x；绿路径零成本
+// （就绪即返/rt.dead 即返），坏 boot 最多 5 分钟红，门禁步级 timeout 900s 带内。
 async function pickPort(preferred) {
   for (let p = preferred; p < preferred + 50; p++) {
     const free = await new Promise((resolve) => {
@@ -90,15 +97,16 @@ if (!existsSync(MCP_ENTRY)) {
 // ===========================================================================
 const rt = spawnRt({ port: PORT });
 try {
-  // 门禁修复轮 2：预算 30s→90s（就绪等待非断言，rt.dead 短路=真死不多等）
-  const ready = await waitReady(rt, 90000);
+  // 门禁修复轮 2：预算 30s→90s；修复轮 3（#109）：90s→300s（就绪等待非断言，
+  // rt.dead 短路=真死不多等）
+  const ready = await waitReady(rt, 300000);
   check('A4-BOOT', 'runtime ready', Boolean(ready),
     `dead=${rt.dead} exitCode=${rt.child.exitCode} stderr=${rt.stderr.slice(-160) || '(empty)'} stdout=${rt.stdout.slice(-160) || '(empty)'}`);
   if (!ready) {
     // 门禁修复轮：boot 未就绪时保留 A4-BOOT 的 FAIL 记录与诊断，走 finish 干净
     // 退出（exit 1），不得以未捕获异常裸崩吞诊断。修复轮 2：诊断增 stdout 尾
     // （READY 行在 stdout，健康 boot READY 前 stderr 静音——stdout 尾是判形状唯一证据）。
-    console.error(`FAIL: runtime not ready on port ${PORT} within 90s; dead=${rt.dead} exitCode=${rt.child.exitCode}\nstderr tail:\n${rt.stderr.slice(-600) || '(empty)'}\nstdout tail:\n${rt.stdout.slice(-600) || '(empty)'}`);
+    console.error(`FAIL: runtime not ready on port ${PORT} within 300s; dead=${rt.dead} exitCode=${rt.child.exitCode}\nstderr tail:\n${rt.stderr.slice(-600) || '(empty)'}\nstdout tail:\n${rt.stdout.slice(-600) || '(empty)'}`);
     const code = finish('probe-b2-a4-threadops');
     cleanupRt(rt);
     process.exit(code || 1);

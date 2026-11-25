@@ -781,9 +781,17 @@ console.log('== 5) capabilities baseline (stub spawn) ==');
   // 登记）——门禁轮负载（同轮 b2-a4 93s vs 常态 18s ≈5x）下 30s 窗口超时。
   // 就绪窗口 30s→90s=家族既有口径（b2-a4 :94 与 probe-98 :215 同 90s）；挂死
   // stub 免疫（rt.dead 即刻返回，不虚耗窗口），断言面零弱化。
+  // 2026-11-25 #109 门禁轮第二次复发（同签名）：Temp 泄漏堆积 17,911 目录致
+  // 小文件 I/O 崩塌 15-30x（stage() 拷 knowledge 包 7,574 文件永不达 READY；
+  // 已清+rig.mjs 退出兜底钩根治泄漏面 7af47784，清理后 idle 拷贝 10.3s 复位）；
+  // 第三轮同签名在干净环境仍现（本探针 103s=b2-a4 92s=两处 90s 预算整段耗尽，
+  // stderr 证 boot 健康只是慢）——门禁轮与并行施工/其他票门禁共机互扰是常态，
+  // 实测劣化因子 5~75x（tsc 3s→224s 带内）。预算 90s→300s=覆盖 150s 级实劣
+  // 再留 2x；绿路径零成本（就绪即返/rt.dead 即返），坏 boot 最多 5 分钟红，
+  // 步级 timeout 900s 带内。
   const rt = spawnRt({ port: 0 });
   try {
-    const ready = await waitReady(rt, 90000);
+    const ready = await waitReady(rt, 300000);
     if (ready) {
       try {
         const bound = JSON.parse(ready);
