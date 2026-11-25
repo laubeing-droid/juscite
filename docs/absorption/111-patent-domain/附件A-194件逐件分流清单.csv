@@ -1,0 +1,195 @@
+﻿路径(仓内相对),子技能,角色,行数,字节,sha256前12,首docstring(截120),重复态
+scripts/generate-star-history.py,(repo-root),repo-script,451,17639,df8ba6a10940,,unique
+skills/patent-application/tests/test_audit_claims.py,patent-application,tests,83,3154,9486b18b4a91,,unique
+skills/patent-application/tests/test_invention_figures.py,patent-application,tests,242,9010,54ce30a98dc5,,unique
+skills/patent-application/tests/test_lexicon.py,patent-application,tests,42,1519,c18bcbe7a1a0,,unique
+skills/patent-application/tests/test_material_gate.py,patent-application,tests,113,4371,9f849956bf5f,,unique
+skills/patent-application/tests/test_math_to_omml.py,patent-application,tests,29,776,f8bb6597c70d,,unique
+skills/patent-application/tests/test_numeral_register.py,patent-application,tests,85,2965,9fa40bffd9b3,,unique
+skills/patent-application/tests/test_support_and_antecedent.py,patent-application,tests,113,4083,853383eddd9c,,unique
+skills/patent-application/tools/__init__.py,patent-application,tools,2,73,34943ef0df5e,,unique
+skills/patent-application/tools/audit_claims.py,patent-application,tools,213,8224,1ee9d9e5dcec,,unique
+skills/patent-application/tools/check_numeral_register.py,patent-application,tools,286,11146,3500a101d59c,,unique
+skills/patent-application/tools/check_support.py,patent-application,tools,249,9154,8cb812b79f01,,unique
+skills/patent-application/tools/compose_application_figure.py,patent-application,tools,134,5015,eb017f714b64,,unique
+skills/patent-application/tools/emit_application_docx.py,patent-application,tools,64,1991,8b325b27d6e7,,unique
+skills/patent-application/tools/iteration_dialog_log.py,patent-application,tools,90,2749,d785098d4223,,unique
+skills/patent-application/tools/lexicon.py,patent-application,tools,32,1131,02ee96cd9ef2,,unique
+skills/patent-application/tools/material_gate.py,patent-application,tools,301,10684,16711ef04212,,unique
+skills/patent-application/tools/math_to_omml.py,patent-application,tools,289,9936,5880adf22984,,unique
+skills/patent-application/tools/md_to_docx.py,patent-application,tools,1404,46210,e7b85874b0ec,,unique
+skills/patent-application/tools/render_invention_figures.py,patent-application,tools,649,23733,dcd9be0a1109,,unique
+skills/patent-application/tools/stdio_utf8.py,patent-application,tools,40,1433,410dd6ab4198,Windows 终端 UTF-8：当前进程 stdio + 子进程 PYTHONUTF8。 PowerShell 5 会把写入 stderr 标成 NativeCommandError，但退出码仍可能是 0。 Agent 应以退出码和机读前,EXACT-DUP x5
+skills/patent-disclosure/tests/__init__.py,patent-disclosure,tests,2,5,f01a374e9c81,,EXACT-DUP x2
+skills/patent-disclosure/tests/test_cad_step_scan.py,patent-disclosure,tests,121,4833,3c0f3975f8fa,,unique
+skills/patent-disclosure/tests/test_cad_venv.py,patent-disclosure,tests,136,5307,7bcfca0447a9,,unique
+skills/patent-disclosure/tests/test_cnipa_class_codes.py,patent-disclosure,tests,231,8092,9b476ab22f34,,unique
+skills/patent-disclosure/tests/test_cnipa_epub_chain.py,patent-disclosure,tests,50,1734,a8926fffa145,,unique
+skills/patent-disclosure/tests/test_cnipa_epub_crawler.py,patent-disclosure,tests,222,9591,1522f896f85c,,unique
+skills/patent-disclosure/tests/test_cnipa_epub_wait.py,patent-disclosure,tests,73,2894,c2bb23121f27,,unique
+skills/patent-disclosure/tests/test_design_lineart_gate.py,patent-disclosure,tests,127,4767,88ba9327c4cf,,unique
+skills/patent-disclosure/tests/test_fence.py,patent-disclosure,tests,177,6845,d69de14d53f6,,unique
+skills/patent-disclosure/tests/test_formula_eval.py,patent-disclosure,tests,182,5905,fa060d389c53,公式受限代算、化学守恒、量纲粗检。,unique
+skills/patent-disclosure/tests/test_formula_paradigms.py,patent-disclosure,tests,128,4485,b9e4f624ef27,公式范式加载与 formula_plan 校验。,unique
+skills/patent-disclosure/tests/test_image_gen.py,patent-disclosure,tests,143,5141,f23057d67688,,unique
+skills/patent-disclosure/tests/test_latex_delimiters.py,patent-disclosure,tests,178,7062,deda96061c11,,unique
+skills/patent-disclosure/tests/test_math_omml.py,patent-disclosure,tests,328,12935,9e6160e528e8,OMML 公式与 md_to_docx 双轨（OMML → PNG）。,unique
+skills/patent-disclosure/tests/test_math_render.py,patent-disclosure,tests,93,3341,1be8836291b4,,unique
+skills/patent-disclosure/tests/test_md_to_docx_list.py,patent-disclosure,tests,53,1756,579db8d0c53c,,unique
+skills/patent-disclosure/tests/test_md_to_docx_table.py,patent-disclosure,tests,45,1594,5c2d216354bf,md_to_docx 表格行解析：单元格内 LaTeX \\| 不应拆列。,unique
+skills/patent-disclosure/tests/test_mermaid_browser.py,patent-disclosure,tests,110,3726,9df71a024871,,unique
+skills/patent-disclosure/tests/test_mermaid_step_labels.py,patent-disclosure,tests,71,2623,43363b380bbf,,unique
+skills/patent-disclosure/tests/test_stdio_utf8.py,patent-disclosure,tests,56,1746,4c0f5de15d5a,,unique
+skills/patent-disclosure/tests/test_structure_callout_overlay.py,patent-disclosure,tests,143,5641,a2b80657e7da,,unique
+skills/patent-disclosure/tests/test_structure_lineart_compose.py,patent-disclosure,tests,194,7858,c7a60247b669,,unique
+skills/patent-disclosure/tests/test_structure_lineart_gate.py,patent-disclosure,tests,167,6565,8e26a4a2d4b0,,unique
+skills/patent-disclosure/tests/test_svg_screenshot.py,patent-disclosure,tests,69,2655,13d65f396ae6,,unique
+skills/patent-disclosure/tools/bootstrap_cad_venv.py,patent-disclosure,tools,207,6860,2867b9e53b7a,,unique
+skills/patent-disclosure/tools/browser.py,patent-disclosure,tools,177,5275,70d86df3dbf9,,unique
+skills/patent-disclosure/tools/cad_formats.py,patent-disclosure,tools,155,4697,2c7804499c2b,,unique
+skills/patent-disclosure/tools/cad_scan.py,patent-disclosure,tools,92,3171,edba35b3bbb6,,unique
+skills/patent-disclosure/tools/cad_venv.py,patent-disclosure,tools,208,6635,a132ac89c10d,,unique
+skills/patent-disclosure/tools/check_formula_plan.py,patent-disclosure,tools,308,11711,a2b2fb957ff6,,unique
+skills/patent-disclosure/tools/crawl/cnipa_epub_crawler.py,patent-disclosure,tools,774,32710,7a8f23f464b2,,unique
+skills/patent-disclosure/tools/crawl/cnipa_epub_nav.py,patent-disclosure,tools,362,13352,6df9774596f8,,unique
+skills/patent-disclosure/tools/crawl/cnipa_epub_parse.py,patent-disclosure,tools,562,20181,f3e2e5a4dd92,,unique
+skills/patent-disclosure/tools/crawl/cnipa_epub_search.py,patent-disclosure,tools,277,9693,1a1d534bf5b8,,unique
+skills/patent-disclosure/tools/crawl/cnipa_epub_wait.py,patent-disclosure,tools,147,4419,d7a8e115f27a,,unique
+skills/patent-disclosure/tools/design_lineart_gate.py,patent-disclosure,tools,260,9803,0989193a0112,,unique
+skills/patent-disclosure/tools/docx_to_md.py,patent-disclosure,tools,122,3955,f61eec008418,,unique
+skills/patent-disclosure/tools/fence/check_layout.py,patent-disclosure,tools,65,2162,18d204a88a9f,,unique
+skills/patent-disclosure/tools/fence/check_scorecard.py,patent-disclosure,tools,60,2113,57d9fce79b58,,unique
+skills/patent-disclosure/tools/fence/family_lib.py,patent-disclosure,tools,85,3398,48b4c05ff988,,unique
+skills/patent-disclosure/tools/fence/layout_lib.py,patent-disclosure,tools,92,3641,a5c894754265,,unique
+skills/patent-disclosure/tools/fence/scorecard_lib.py,patent-disclosure,tools,166,6108,acdefdda95c4,,unique
+skills/patent-disclosure/tools/formula_chem.py,patent-disclosure,tools,210,7001,b106773ffe36,,unique
+skills/patent-disclosure/tools/formula_eval.py,patent-disclosure,tools,299,9091,71b09112cf34,,unique
+skills/patent-disclosure/tools/formula_paradigms.py,patent-disclosure,tools,187,6228,6842f035d237,,unique
+skills/patent-disclosure/tools/formula_units.py,patent-disclosure,tools,110,3815,d2397f13f385,,unique
+skills/patent-disclosure/tools/gen_demo_snap_step.py,patent-disclosure,tools,143,5282,e3128ed8062e,,unique
+skills/patent-disclosure/tools/image_gen.py,patent-disclosure,tools,290,10084,afcc5e5f1fad,,unique
+skills/patent-disclosure/tools/iteration_dialog_log.py,patent-disclosure,tools,111,3340,a6ff3d2c7664,,unique
+skills/patent-disclosure/tools/latex_delimiters.py,patent-disclosure,tools,184,6496,c2cbcf4835c2,,unique
+skills/patent-disclosure/tools/math_render.py,patent-disclosure,tools,432,14933,56f0b2925416,,unique
+skills/patent-disclosure/tools/math_to_omml.py,patent-disclosure,tools,288,9825,4fbbed296e86,,unique
+skills/patent-disclosure/tools/md_to_docx.py,patent-disclosure,tools,1416,47398,646bd37f6969,,unique
+skills/patent-disclosure/tools/mermaid_render.py,patent-disclosure,tools,598,22166,2a27b22e2e34,,unique
+skills/patent-disclosure/tools/patent_type.py,patent-disclosure,tools,291,9663,fddb9eec2318,,unique
+skills/patent-disclosure/tools/pptx_to_md.py,patent-disclosure,tools,154,5192,3ccf1d8630e2,,unique
+skills/patent-disclosure/tools/run_step_to_views.py,patent-disclosure,tools,121,4197,97f2282c9433,,unique
+skills/patent-disclosure/tools/stdio_utf8.py,patent-disclosure,tools,40,1433,410dd6ab4198,Windows 终端 UTF-8：当前进程 stdio + 子进程 PYTHONUTF8。 PowerShell 5 会把写入 stderr 标成 NativeCommandError，但退出码仍可能是 0。 Agent 应以退出码和机读前,EXACT-DUP x5
+skills/patent-disclosure/tools/step_to_views.py,patent-disclosure,tools,528,18942,70389f75ec09,,unique
+skills/patent-disclosure/tools/structure_callout_overlay.py,patent-disclosure,tools,436,17071,db45288e2aea,,unique
+skills/patent-disclosure/tools/structure_lineart_compose.py,patent-disclosure,tools,619,25451,8c5fd09b12a5,,unique
+skills/patent-disclosure/tools/structure_lineart_gate.py,patent-disclosure,tools,371,15249,a85ee752ed98,,unique
+skills/patent-disclosure/tools/svg_screenshot.py,patent-disclosure,tools,354,12849,328d5318fcc3,,unique
+skills/patent-docket/tests/__init__.py,patent-docket,tests,2,25,9552f854fcf7,,EXACT-DUP x2
+skills/patent-docket/tests/test_docket.py,patent-docket,tests,196,7065,e06557fdc7af,,unique
+skills/patent-docket/tools/docket_config.py,patent-docket,tools,39,1028,fa31ffa20ec1,,unique
+skills/patent-docket/tools/docket_paths.py,patent-docket,tools,43,1452,7431ae34df60,,unique
+skills/patent-docket/tools/docket_spec.py,patent-docket,tools,72,1933,4fc7060777cd,,unique
+skills/patent-docket/tools/emit_tracker.py,patent-docket,tools,151,5438,17a2a6c7471f,,unique
+skills/patent-docket/tools/init_docket.py,patent-docket,tools,136,4667,f8206e1484f1,,unique
+skills/patent-docket/tools/stdio_utf8.py,patent-docket,tools,35,1119,8c5679627983,,unique
+skills/patent-docket/tools/validate_docket.py,patent-docket,tools,161,6202,4dcc579446b3,,unique
+skills/patent-map/tests/test_map.py,patent-map,tests,398,14828,e275e5f26dec,,unique
+skills/patent-map/tools/__init__.py,patent-map,tools,1,0,e3b0c44298fc,,unique
+skills/patent-map/tools/embed_layout.py,patent-map,tools,233,7838,e95cb0175fbf,,unique
+skills/patent-map/tools/ensure_model.py,patent-map,tools,16,411,363135085186,,unique
+skills/patent-map/tools/ipc_scheme/__init__.py,patent-map,tools,2,68,ceff30b9c2a6,IPC scheme rebuild helpers (not imported by the map server).,unique
+skills/patent-map/tools/ipc_scheme/__main__.py,patent-map,tools,5,83,d220d88dd9a2,,unique
+skills/patent-map/tools/ipc_scheme/build.py,patent-map,tools,19,447,891cfcda9c14,,unique
+skills/patent-map/tools/ipc_scheme/cli.py,patent-map,tools,51,2081,3755478f8819,Rebuild the offline IPC subclass CSV used by the patent map.,unique
+skills/patent-map/tools/ipc_scheme/config.py,patent-map,tools,45,2830,5c8a5da32078,"IPC subclass table rebuild: versions, URLs, special codes.",unique
+skills/patent-map/tools/ipc_scheme/download.py,patent-map,tools,157,5994,eba63dafc17f,"Download WIPO EN scheme, probe IPCPUB Chinese JSON, fetch CNIPA PDFs.",unique
+skills/patent-map/tools/ipc_scheme/emit.py,patent-map,tools,28,887,9e1325e2bb61,Write skills/patent-map/data/ipc_subclasses_{version}.csv.,unique
+skills/patent-map/tools/ipc_scheme/parse.py,patent-map,tools,176,5792,fdd8545682c0,"Parse subclass codes/titles from WIPO EN XML, IPCPUB JSON, CNIPA PDFs.",unique
+skills/patent-map/tools/ipc_titles.py,patent-map,tools,69,2153,39918684e35f,Load offline IPC subclass short titles. Browser never fetches WIPO/CNIPA. Rebuild the CSV with: python skills/patent-map,unique
+skills/patent-map/tools/map_cache.py,patent-map,tools,206,6292,eb27ee2b3d4e,,unique
+skills/patent-map/tools/model_store.py,patent-map,tools,434,15721,965c1b2d0dd2,,unique
+skills/patent-map/tools/serve_map.py,patent-map,tools,194,6974,b3c90460e7cd,,unique
+skills/patent-map/tools/vault_index.py,patent-map,tools,470,16166,53d830db7e27,,unique
+skills/patent-oa/tests/__init__.py,patent-oa,tests,2,25,059bd6597a37,,unique
+skills/patent-oa/tests/test_oa_playbook.py,patent-oa,tests,112,4841,c4c10ef9e61d,,unique
+skills/patent-oa/tests/test_oa_store.py,patent-oa,tests,457,17657,98d869dc0425,审查答复工具单测（不强制下载大 embedding 模型）。,unique
+skills/patent-oa/tests/test_opinion_docx.py,patent-oa,tests,45,1624,5deeb4691333,,unique
+skills/patent-oa/tools/__init__.py,patent-oa,tools,2,76,13a84c3b9dde,,unique
+skills/patent-oa/tools/book_to_skill_setup.py,patent-oa,tools,186,6425,39d44ea6b786,,unique
+skills/patent-oa/tools/case_md.py,patent-oa,tools,83,2720,97a91877d56d,解析案例 md frontmatter + 正文。,unique
+skills/patent-oa/tools/config.py,patent-oa,tools,853,32711,838273c5ea8f,审查答复：嵌入与 sqlite 路径配置。 默认落盘在操作系统「文档」目录： {Documents}/patent-disclosure-skill/oa/embedding.config.yaml {Documents}/patent-d,unique
+skills/patent-oa/tools/embed.py,patent-oa,tools,212,8380,8bdd0553e95e,文本向量：多厂商适配（可选；失败可回退标签检索）。 支持 provider： - local ：sentence-transformers - openai_compatible ：智谱 / 通义 / OpenAI - minimax ：M,unique
+skills/patent-oa/tools/emit_opinion_docx.py,patent-oa,tools,58,2069,46b5ca89077c,,unique
+skills/patent-oa/tools/ingest_case.py,patent-oa,tools,372,12271,332264c64ab1,,unique
+skills/patent-oa/tools/ingest_playbook.py,patent-oa,tools,137,5468,7c7d840c7506,,unique
+skills/patent-oa/tools/md_to_docx.py,patent-oa,tools,1403,46107,7f75bafce47f,,unique
+skills/patent-oa/tools/pdf_text.py,patent-oa,tools,159,5605,49197935158a,审查答复：PDF / 文本抽取（审查通知书、历史答复等）。 优先数字 PDF 文本层（pymupdf）；扫描件若几乎无字会明确告警，不要求用户手贴。,unique
+skills/patent-oa/tools/playbook.py,patent-oa,tools,240,7851,9283fa9843ae,,unique
+skills/patent-oa/tools/rebuild_vectors.py,patent-oa,tools,170,5620,0b89d949d52f,,unique
+skills/patent-oa/tools/redact.py,patent-oa,tools,62,1921,2740b77e87fe,案例文本轻量脱敏（规则型；入库前仍须人审）。,unique
+skills/patent-oa/tools/refresh_vault.py,patent-oa,tools,93,3002,fe8225e8ef29,,unique
+skills/patent-oa/tools/search_cases.py,patent-oa,tools,205,7646,db5cdb7cec63,,unique
+skills/patent-oa/tools/stdio_utf8.py,patent-oa,tools,40,1433,410dd6ab4198,Windows 终端 UTF-8：当前进程 stdio + 子进程 PYTHONUTF8。 PowerShell 5 会把写入 stderr 标成 NativeCommandError，但退出码仍可能是 0。 Agent 应以退出码和机读前,EXACT-DUP x5
+skills/patent-oa/tools/store.py,patent-oa,tools,444,14341,f9c355388bce,sqlite 案例库：元数据始终可用；向量（sqlite-vec）可选。,unique
+skills/patent-oa/tools/vault_layout.py,patent-oa,tools,857,27591,3e39ab889d3b,审查答复 · Obsidian oa 目录布局（方案 C）。 结构： oa/ _OA索引.md _OA看板.base _OA关联.canvas cases/history/ # 已结案 / 可检索历史案 pending/ # 待答复通知书,unique
+skills/patent-reader/tests/__init__.py,patent-reader,tests,2,5,f01a374e9c81,,EXACT-DUP x2
+skills/patent-reader/tests/test_biblio_extract.py,patent-reader,tests,38,1112,3e38e0d26b6e,,unique
+skills/patent-reader/tests/test_desc_paragraphs.py,patent-reader,tests,120,4384,9367cd1e219b,,unique
+skills/patent-reader/tests/test_extract_patent_text.py,patent-reader,tests,56,1686,9c46366c32c8,,unique
+skills/patent-reader/tests/test_fetch_patent_pdf.py,patent-reader,tests,101,3580,8bf119f5855f,fetch_patent_pdf：HTML/CDN 解析与 known_cdn 兜底（不依赖外网）。,unique
+skills/patent-reader/tests/test_note_cites.py,patent-reader,tests,120,4556,a2f7b516d5b3,,unique
+skills/patent-reader/tests/test_patent_reader_debt_fixes.py,patent-reader,tests,1236,40936,c2550dc743da,,unique
+skills/patent-reader/tests/test_patent_reader_links.py,patent-reader,tests,176,5712,2c0a01c41ea1,,unique
+skills/patent-reader/tests/test_patent_reader_p0_p2.py,patent-reader,tests,134,4944,27f327230caa,,unique
+skills/patent-reader/tests/test_patent_reader_pipeline.py,patent-reader,tests,256,8689,87dedea38b4a,,unique
+skills/patent-reader/tests/test_schema_vault.py,patent-reader,tests,85,3144,e4c422790009,,unique
+skills/patent-reader/tools/__init__.py,patent-reader,tools,9,243,9e43dc127c18,专利通俗解读工具包（skills/patent-reader/tools/）。 子包： - shared：公共配置与路径 - extract：PDF / 全文 / 附图取证 - analyze：权要、线索、校验与 lint - vault：,unique
+skills/patent-reader/tools/analyze/__init__.py,patent-reader,tools,3,30,988bd85cbfe3,,unique
+skills/patent-reader/tools/analyze/build_claim_mermaid.py,patent-reader,tools,50,1641,2682dd9041f8,,unique
+skills/patent-reader/tools/analyze/build_context_anchor.py,patent-reader,tools,238,8687,c7315cd258bd,,unique
+skills/patent-reader/tools/analyze/lint_patent_note.py,patent-reader,tools,237,9226,21094d071df3,,unique
+skills/patent-reader/tools/analyze/validate_claim_tree.py,patent-reader,tools,121,4085,9622109b403c,,unique
+skills/patent-reader/tools/analyze/validate_public_clues.py,patent-reader,tools,191,6472,6fce84eefffd,,unique
+skills/patent-reader/tools/browser.py,patent-reader,tools,177,5263,4c38a9df796a,,unique
+skills/patent-reader/tools/crawl/cnipa_epub_crawler.py,patent-reader,tools,465,18789,4f6043f6236c,,unique
+skills/patent-reader/tools/crawl/cnipa_epub_parse.py,patent-reader,tools,562,20106,f99711153433,,unique
+skills/patent-reader/tools/extract/__init__.py,patent-reader,tools,3,30,f2cbfb782951,,unique
+skills/patent-reader/tools/extract/extract_patent_figures.py,patent-reader,tools,90,3010,0218d043b3d7,,unique
+skills/patent-reader/tools/extract/extract_patent_text.py,patent-reader,tools,444,15233,6f2e4cbeeb2c,,unique
+skills/patent-reader/tools/extract/fetch_design_views.py,patent-reader,tools,460,16310,7c8e5f42816d,,unique
+skills/patent-reader/tools/extract/fetch_patent_pdf.py,patent-reader,tools,351,11639,bd4a5ccbe2c9,,unique
+skills/patent-reader/tools/extract/figure_extract.py,patent-reader,tools,557,19310,bcbd958f29d1,专利附图抽取：图注锚定 + bbox 裁切 + 质量门。 能力： - 检测「图 N / FIG. N」等图注 - 按 bbox（矢量+嵌入图并集）从页面 pixmap 裁切 PNG - 轻量质量门 usable / review / rej,unique
+skills/patent-reader/tools/patent_type.py,patent-reader,tools,291,9652,6d616b0d1054,,unique
+skills/patent-reader/tools/shared/__init__.py,patent-reader,tools,3,29,b6dbb9df57b9,,unique
+skills/patent-reader/tools/shared/common.py,patent-reader,tools,940,31736,49c147835e42,专利解读工具共享配置与路径解析。,unique
+skills/patent-reader/tools/stdio_utf8.py,patent-reader,tools,40,1433,410dd6ab4198,Windows 终端 UTF-8：当前进程 stdio + 子进程 PYTHONUTF8。 PowerShell 5 会把写入 stderr 标成 NativeCommandError，但退出码仍可能是 0。 Agent 应以退出码和机读前,EXACT-DUP x5
+skills/patent-reader/tools/vault/__init__.py,patent-reader,tools,3,28,e0d97700a062,,unique
+skills/patent-reader/tools/vault/build_patent_canvas.py,patent-reader,tools,172,6712,3bfdad85e9e3,,unique
+skills/patent-reader/tools/vault/check_obsidian_env.py,patent-reader,tools,178,6870,8def59c1b2dc,,unique
+skills/patent-reader/tools/vault/clue_vault.py,patent-reader,tools,1705,63192,d0ad25462fbd,公开检索线索：筛选、抓取、clues/ 入库、附录 B、旁注与 Canvas 数据。,unique
+skills/patent-reader/tools/vault/desc_paragraphs.py,patent-reader,tools,381,13295,b65660539cc3,说明书段落锚点：解析 [000N]、生成旁路笔记、改写为可悬停预览的 wikilink。 约定： - 展示：说明书 0002 / 说明书 0002–0004（区间为**一条**链接） - 单段：[[{pub}_说明书段落#^p0002|说明,unique
+skills/patent-reader/tools/vault/link_patent_notes.py,patent-reader,tools,115,4507,75a9090a7b54,,unique
+skills/patent-reader/tools/vault/materialize_public_clues.py,patent-reader,tools,205,7785,ffd4603c62c3,,unique
+skills/patent-reader/tools/vault/note_cites.py,patent-reader,tools,446,14779,4e9e5923bd54,解读笔记内「权 N」「图 N」引用 → 可跳转 / 悬停预览的 wikilink。 权项锚点默认落在旁路笔记 `{公开号}_权项锚点.md`（与说明书段落同级），避免占主笔记版面。,unique
+skills/patent-reader/tools/vault/obsidian.py,patent-reader,tools,140,4489,f54850aa042a,专利解读 Obsidian 库增强入口。 实现已按职责拆到同目录： - obsidian_paths.py：模板 / CSS 路径 - obsidian_frontmatter.py：YAML 解析与入库字段 - obsidian_clai,unique
+skills/patent-reader/tools/vault/obsidian_bootstrap.py,patent-reader,tools,582,22618,650e2780ad22,库初始化：索引页、关系图配色、CSS / Bases 引导。,unique
+skills/patent-reader/tools/vault/obsidian_canvas.py,patent-reader,tools,613,20777,74bdf2ae6ab0,专利解读 JSON Canvas 与笔记内图谱导航。,unique
+skills/patent-reader/tools/vault/obsidian_claims.py,patent-reader,tools,438,15209,767a0fcfd01d,权利要求树：本项新增、mermaid、笔记第三节与 Canvas 权项卡。,unique
+skills/patent-reader/tools/vault/obsidian_frontmatter.py,patent-reader,tools,302,10669,a7afc1211cfc,笔记 YAML frontmatter：解析、渲染、入库增强。,unique
+skills/patent-reader/tools/vault/obsidian_glossary.py,patent-reader,tools,486,17284,f7463bed074d,术语 stub、反链、空壳笔记清理，以及库内相关笔记扫描。,unique
+skills/patent-reader/tools/vault/obsidian_paths.py,patent-reader,tools,21,614,bb62f89bd600,Obsidian 模板与 CSS 资源路径。,unique
+skills/patent-reader/tools/vault/patent_link.py,patent-reader,tools,831,28861,b0994f069469,库内专利解读笔记关联：规则打分、写边、双向回写、全局 Canvas。,unique
+skills/patent-reader/tools/vault/schema_vault.py,patent-reader,tools,288,9791,4cc3e8407149,,unique
+skills/patent-reader/tools/vault/setup_obsidian_vault.py,patent-reader,tools,80,2872,e2f77a7a0ff3,,unique
+skills/patent-reader/tools/vault/write_patent_obsidian_note.py,patent-reader,tools,1288,47761,c330fb6412dd,,unique
+skills/patent-search/tests/__init__.py,patent-search,tests,2,25,9552f854fcf7,,EXACT-DUP x2
+skills/patent-search/tests/test_cnipa_search.py,patent-search,tests,683,27956,ccac2f5745c6,,unique
+skills/patent-search/tests/test_emit_search_report.py,patent-search,tests,121,4905,11b3074f6c08,,unique
+skills/patent-search/tools/browser.py,patent-search,tools,177,5251,ea31037ea50b,,unique
+skills/patent-search/tools/cnipa_crawler.py,patent-search,tools,984,38338,25269df5fc33,,unique
+skills/patent-search/tools/cnipa_parse.py,patent-search,tools,608,21887,ff721cacd5e5,,unique
+skills/patent-search/tools/cnipa_search.py,patent-search,tools,379,14733,de20988a1d93,,unique
+skills/patent-search/tools/derived_query.py,patent-search,tools,92,3160,585d7ae69c79,,unique
+skills/patent-search/tools/emit_search_report.py,patent-search,tools,327,12205,4de6cf0cf4c4,,unique
+skills/patent-search/tools/patent_type.py,patent-search,tools,291,9631,425a683afcda,,unique
+skills/patent-search/tools/search_config.py,patent-search,tools,85,2531,e1bd9787c9c3,,unique
+skills/patent-search/tools/stdio_utf8.py,patent-search,tools,40,1433,410dd6ab4198,Windows 终端 UTF-8：当前进程 stdio + 子进程 PYTHONUTF8。 PowerShell 5 会把写入 stderr 标成 NativeCommandError，但退出码仍可能是 0。 Agent 应以退出码和机读前,EXACT-DUP x5

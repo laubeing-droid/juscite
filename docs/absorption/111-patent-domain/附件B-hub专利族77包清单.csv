@@ -1,0 +1,78 @@
+﻿包名,py数,md数,其他文件数,许可证文件,SKILL description(截100)
+biotech-patent-summaries,0,1,1,LICENSE.txt,>-
+checking-cn-patent-format,24,45,8,无,|
+chinese-patent,0,5,1,无,从代码或技术方案出发，撰写符合 CNIPA 规范的中国专利申请文件。核心能力：① 扫描代码提取可专利特征并抽象提炼 ② 战略性权利要求布局（洋葱式防线 + 侵权规避视角）③ 生成完整专利文件（摘要、权
+code-patent-scanner,0,1,1,无,Scan your codebase for distinctive patterns — get structured scoring and evidence for patent consult
+code-patent-validator,0,1,1,无,Turn your code scan findings into search queries — research existing implementations before consulti
+code2patent,0,14,1,LICENSE.txt,从已开发代码项目中提取技术实现证据，围绕候选专利方案生成算法/软件类说明书式技术交底书，并以“权利要求布局卡 → 发明专利初稿”两步法继续生成接近可申报版的中国发明专利起草材料。触发场景包括：读取代码
+company-patent,1,1,1,无,"查询企业专利信息，包括专利标题、申请号、法律状态等。适用于""企业专利查询""""公司专利信息""""专利检索""""知识产权查询""""专利申请查询""""专利信息查询""等请求。通过本地 Python 脚本调用企业专利信"
+competitor-patent-analysis,0,1,1,无,输入竞争对手完整企业名称，自动对接佰腾网专利数据库获取对手近期已授权、公开待审、实用新型、外观设计全量公开专利，自动划分专利威胁等级、聚类同类技术，精准提炼每项专利技术突破点、底层商业布局意图，输出格
+exclusive-patent-license,0,1,1,LICENSE.txt,>-
+google-patents,0,1,2,无,>
+linkfox-eureka-patent-family,1,3,1,无,通过Eureka专利数据平台查询专利家族信息，包括简单同族、INPADOC同族和PatSnap同族。当用户提到专利家族、专利家族搜索、简单同族、INPADOC同族、PatSnap家族、同族专利查找、专
+linkfox-eureka-patent-image-search,1,3,1,无,通过Eureka专利平台进行专利图像检索（以图搜图），上传一张图片URL即可检索外观设计或实用新型的相似专利。当用户提到专利图像检索、以图搜专利、外观设计搜索、图片相似专利、设计专利检索、图像搜索专利
+linkfox-ruiguan-detection-patent-design,2,3,1,无,基于睿观的外观专利侵权检测，支持25+国家/地区的图片专利检索。当用户提到外观专利检测、专利侵权检查、专利风险分析、TRO案件查询、外观设计专利搜索、设计专利相似度、产品专利排查、design pat
+linkfox-ruiguan-utility-patent-detection,1,3,1,无,基于产品信息检测和搜索相似的实用新型/发明专利。当用户提到实用新型专利检测、专利侵权风险、专利相似度搜索、专利排查、发明专利查询、专利风险评估、TRO（临时限制令）风险分析、utility paten
+linkfox-zhihuiya-patent-cited,1,3,1,无,从智慧芽（PatSnap）查询专利被引用数据，包括被引用次数和引用专利详情。当用户提到专利被引用、被引分析、专利影响力、引用频次、专利家族被引、前向引用、想了解哪些专利引用了某一专利、patent c
+linkfox-zhihuiya-patent-family,1,3,1,无,通过专利ID或公开号查询智慧芽（PatSnap）的专利家族信息。当用户提到专利家族、专利家族搜索、简单同族、INPADOC同族、PatSnap家族、同族专利查找、专利等同、家族成员、查找跨国相关专利、
+linkfox-zhihuiya-patent-forward-citation,1,3,1,无,从智慧芽专利数据库查询专利的前向引用详情。当用户询问专利引用、被引用专利、引用文献、专利参考文献、前向引用、在先技术引用或想查看特定专利在申请过程中引用了哪些专利、非专利文献、patent cited
+linkfox-zhihuiya-patent-image-search,2,3,1,无,基于智慧芽的专利图片相似度搜索，支持通过图片URL检索外观设计专利。当用户提到专利图片搜索、外观设计专利侵权检查、外观专利搜索、视觉专利查询、以图搜专利、专利相似度检测、专利图片匹配、洛迦诺分类搜索、
+linkfox-zhihuiya-utility-patent-image-search,2,3,1,无,基于智慧芽的专利图片相似度搜索，支持通过图片URL检索实用新型专利。当用户提到实用新型专利图片搜索、实用新型专利侵权检查、实用新型专利搜索、以图搜专利、实用新型专利相似度检测、专利图片匹配、专利形状/
+mechanical-patent-writer,0,2,0,无,专业的机械领域专利申请材料撰写技能，支持发明专利和实用新型专利两种类型，涵盖技术领域分析、背景技术分析、专利检索与规避、发明/实用新型内容撰写、附图说明撰写、具体实施方式撰写、权利要求书撰写、摘要撰写
+patent,0,1,1,无,>
+patent-analysis,0,9,1,LICENSE.txt,当需要分析专利文件、进行侵权评估、提取技术特征、或比较多个专利的保护范围时使用。触发场景包括专利比对、权利要求分析、侵权检查、专利技术要点总结、专利稳定性分析、专利价值评估、FTO分析。 
+patent-analysis-avoidance,0,1,2,无,专利分析与规避设计专家。当用户上传专利文档、询问专利分析、专利规避、产品设计创新、专利侵权风险、权利要求分析、技术方案对比等问题时，使用此技能。无论用户是想要分析专利保护范围、寻找规避设计方案，还是评
+patent-application-assistant,0,7,0,无,"专利申请全流程智能助手。覆盖发明专利、实用新型专利、外观设计专利的申请策略选择、技术交底书撰写、申请文件准备、审查答复、专利维权五大阶段。当用户提到""专利申请""""发明专利""""实用新型""""外观设计""""专"
+patent-application-writer,1,2,0,无,根据发明描述生成专利申请的技术方案、权利要求书草稿
+patent-assistant,2,2,1,无,专利交底书撰写与专利检索助手。帮助研发人员将技术方案转化为结构化交底书，并进行专利检索分析。当用户要求写专利、写交底书、专利检索、查新时使用。
+patent-claim-drafter,0,4,1,无,>
+patent-claim-mapper,1,2,2,无,"Use when mapping patent claims to products, analyzing patent infringement, or preparing freedom-to-o"
+patent-cliff-response-strategy-brand-defense,2,5,1,无,
+patent-cn,0,6,3,无,当用户上传交底材料、研发报告、技术方案文档，并要求撰写专利、撰写初稿，或请专利代理师视角输出可申请的专利文件时触发。也涵盖如下说法：'帮我把这份交底写成专利''生成专利文件''生成初稿''专利撰写'等
+patent-disclosure-builder,2,6,1,无,"面向发明人的对话式专利交底书（技术交底书）生成助手。当发明人本人想把脑子里的技术方案整理成一份结构规范、内容完整的交底书，但不熟悉专利撰写规范时，应使用本技能。它以""填空式模板+对话逐项补全""的方式，"
+patent-disclosure-skill,31,23,10,无,中国专利：从项目文档挖掘专利点并生成可交付技术交底书（查新、脱敏成文、自检与迭代）；或将已有专利解读为通俗笔记与 Obsidian 知识图谱（叙事故事线、公开线索辅助）。| China patents
+patent-disclosure-writer,0,3,1,无,"撰写中文专利交底书。Use when: 用户需要撰写专利交底书、技术交底书、专利申请文档。"""
+patent-doc-gen,0,2,1,无,根据技术论文撰写中国专利技术交底书，用户需要提供技术论文或资料，以及至少一篇同领域的专利作为参考。关键词：专利申请、专利交底书、技术交底书、专利草稿。
+patent-doc-writer,0,3,1,无,生成中国发明专利说明书文档。当用户说'写专利'、'专利说明书'、'生成专利文档'、'写一份发明专利'、'patent specification'时触发。基于用户提供的技术方案描述，按照国家知识产权局
+patent-draft-helper,0,2,1,无,专利文案撰写助手 | 辅助撰写电机/机械领域专利申请书、技术交底书、权利要求书，保护创新成果
+patent-examination-guide,0,5,0,无,"基于《专利审查指南2023》的智能审查辅助技能，支持初步审查、实质审查、复审无效、申请文件撰写规范等全流程查询与指导。涵盖发明、实用新型、外观设计三种专利类型的审查规则。"""
+patent-expert,0,5,1,无,专利全流程专家。覆盖专利挖掘、专利布局、专利检索、交底书撰写、权利要求分析与交底书配图建议。当用户提到专利、专利挖掘、专利布局、交底书、权利要求、专利检索、现有技术、侵权分析、创新点、专利申请时触发此
+patent-expression-engine,0,1,1,无,
+patent-fee-monitor,1,2,5,无,专利年费监控与IP资产台账管理工具。当用户需要查询专利年费到期日、监控专利法律状态、管理专利/商标/软著资产台账、计算年费缴费剩余天数、批量导入IP资产、生成费用提醒、管理知识产权资产清单时使用。适用
+patent-gap-supply-chain,0,6,0,无,>- 
+patent-infringement-analysis,0,1,1,LICENSE.txt,Generates a structured patent infringement analysis mapping claims to accused product features via c
+patent-infringement-complaint,0,1,1,LICENSE.txt,"Drafts a federal patent infringement complaint for U.S. District Court satisfying FRCP Rules 8, 10, "
+patent-infringement-summary,0,1,1,LICENSE.txt,"Generates structured summaries of patent infringement cases covering parties, patents-at-issue, infr"
+patent-invalid-search,0,3,1,无,
+patent-invalidation,14,16,3,LICENSE.txt,"专利无效宣告请求专业技能。方向为""通过合法途径无效他人专利""，与答复审查意见（patent-oa-response）、复审请求（patent-reexamination）方向相反、策略更复杂。支持新颖"
+patent-invention-disclosure,0,2,0,无,将任意技术方案按标准 Part A/B/C 骨架自动生成发明专利交底书，输出 .docx。只需提供技术名称、核心原理和应用场景，即可从零生成完整交底书（含通讯信息表、附图占位符、C1~C4技术方案、有
+patent-landscape,1,2,1,无,当分析生物技术专利格局、识别药物知识产权中的空白领域、追踪竞争对手专利或评估药物开发的自由操作空间时使用。为生命科学创新提供全面的专利分析和战略洞察。
+patent-landscape-analyzer,0,1,2,无,"搜索USPTO PatentsView API和欧洲专利局OPS（开放专利服务）API中的专利授权、申请和族属关系。生成带有IPC分类聚类的技术景观图谱。"""
+patent-lawyer-agent,1,8,2,LICENSE.md,"提供知识产权指导和专利分析，辅助撰写专利申请文件。非法律建议，需咨询持证专利律师。"""
+patent-mining-disclosure-skill,14,24,8,无,通用中国专利挖掘发现与专利说明书式技术交底生成全流程：扫描项目后先产出含轻量相似专利检索的专利点资产清单，再按用户取舍生成只包含专利技术内容的说明书式文本，强调发明内容、技术思路、具体实施方式、参数/
+patent-mining-expert,3,5,1,无,"专利挖掘智能体专家。当用户需要申请专利、撰写专利交底书、进行专利检索分析、或询问专利相关问题时使用。触发场景包括""我想申请专利""、""帮我写专利交底书""、""专利挖掘""、""检索相关专利""、""技术方案专利化"
+patent-novelty-search,0,3,1,无,"Execute the patent novelty search process, including technical solution analysis, patent retrieval, "
+patent-oa-response,2,4,2,LICENSE.txt,本技能用于答复专利审查意见通知书（第一次/第N次审查意见），覆盖新颖性、创造性、清楚性、权利要求独立性、单一性、修改超范围、公开不充分等常见驳回理由。当用户收到审查意见通知书、审查员认定权利要求不具备
+patent-pdf-to-md,12,8,0,无,>
+patent-preliminary-examination-check,2,5,3,无,在向中国地方知识产权保护中心提交发明专利或实用新型专利预审申请前，对申请文件做全维度自动化合规自检。覆盖准入资格、形式规范、明显实质缺陷、非正常申请风险四大类问题，定位预审高频驳回点并给出可落地修改建
+patent-professional-agents,1,11,1,无,|-
+patent-protection-and-intellectual-property-management,2,4,1,无,
+patent-reexamination,3,9,2,LICENSE.txt,本技能用于针对专利驳回决定提出复审请求（答复驳回决定 / 复审请求书撰写 / 复审阶段权利要求修改建议）。当用户收到国家知识产权局的驳回决定、审查员认为权利要求不具备新颖性/创造性/清楚性等而驳回专利
+patent-review,2,3,0,无,专利申请文件核稿技能。对用户提供的专利申请文件（权利要求书、说明书、摘要）进行全面三阶段核查，输出结构化核稿意见通知书。This skill should be used when the user 
+patent-scanner,0,1,1,无,Describe your concept and discover what makes it distinctive — structured analysis for patent consul
+patent-scout,0,2,4,无,"通过百度或Google Patents在线检索中国专利信息，支持关键词和专利号查询，输出结构化专利摘要和申请人等数据。"""
+patent-search,6,4,2,无,"Patent search and analytics via 9235 API (search, detail, claims, company portrait, Excel export)."
+patent-search-query-builder,0,4,0,无,>-
+patent-summary,0,1,1,LICENSE.txt,"Generates structured, prosecution-ready summaries of patent applications covering bibliographic data"
+patent-tagging,0,4,1,无,"专利标引智能体。将用户自定义的多维度分类标签体系与专利技术事实建立映射关系，输出结构化标引表格。当用户需要对专利进行标签化标引、分类标注、技术特征映射时触发此技能。触发词包括""专利标引""""专利标签"""""
+patent-validator,0,1,1,无,Turn your concept analysis into search queries — research the landscape before consulting an attorne
+patent-value-analysis,0,1,1,无,|-
+patent-writer,0,6,3,无,中文专利交底书撰写助手。支持两种模式：(1) 方向模式：用户给出技术方向，自动搜索并推荐创新点供选择；(2) 明确想法模式：用户已有明确发明构思，直接进入撰写流程。触发词：写专利、专利撰写、专利交底书
+patent-writer-chemistry,0,2,0,无,专业的化学领域专利申请材料撰写技能，涵盖技术领域分析、背景技术分析、专利检索与规避、发明内容撰写、具体实施方式撰写、权利要求书撰写、摘要撰写、新颖性预评估等全流程，特别适用于化妆品、精细化工等领域的专
+patent-writer-cn,0,3,1,无,中国发明专利交底书撰写与软著申请材料准备工具。当用户需要撰写专利、写专利交底书、申请软件著作权、准备软著材料、提取技术发明点、撰写权利要求书、生成专利附图文档时使用此 skill。触发词：专利、专利撰
+patent-writing-expert,0,1,1,无,>-
+patseek-patent-search,6,10,2,无,使用 PatSeek API 进行专利号/申请人/关键词 Bool 检索、国际专利检索、语义检索、专利详情核对，并为可专利性查新、FTO/侵权风险和技术调研生成可复核报告。用户提到专利检索、查新、新颖
+professional-patent-agents,1,11,1,无,|-
+tibetan-medicine-patent-assistant,1,2,0,无,藏药/中药发明专利初稿生成助手。接收处方组成、剂型、质量标准、制备工艺等信息，自动生成完整的中国发明专利初稿（Word格式，含说明书摘要、权利要求书、说明书等全部标准章节）。当用户需要撰写藏药专利、中
+wipo-patent-weekly,0,2,1,无,|
+zeelin-patent-retriever,5,3,5,无,|
