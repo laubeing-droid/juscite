@@ -44,7 +44,13 @@ export interface DshToolDefinition {
   [key: string]: unknown;
 }
 
-/** DSH ToolRunContext 的 shim 形状（P1-HOST-API §2.4 子集；G7=批7-03 补齐）。 */
+/** DSH ToolRunContext 的 shim 形状（P1-HOST-API §2.4 子集；G7=批7-03 补齐）。
+ * 文书域搬迁增补（G7 同款宿主 shim 扩展先例）：threadId/turnId/workspace——
+ * 线程 scoped 工具（request_document_preferences 的 A7 门回环、
+ * document_skill_execute 的 workspace 基准与 office fallback 资格标记归属）
+ * 必需的调用上下文；stdio 模型链经 gui-tool-context 解析后随 mcp/call 体
+ * 透传（proxyExternalCall→dsh 分支→shimExecPipeline），缺省 undefined=无
+ * 上下文（工具自身具名报错，不猜测线程）。 */
 export interface DshToolExec {
   /** 本宿主无 Agent 对象 → undefined（上游非 Agent 调用同形；P1 §2.4）。 */
   agent: undefined;
@@ -56,6 +62,12 @@ export interface DshToolExec {
   parent: undefined;
   /** G7（批7-03）：根调用 id——平铺执行模型下=本调用 callId（无嵌套可回溯）。 */
   rootCallId?: string;
+  /** 文书域搬迁（2026-11-25）：本调用归属线程（工具回环 runtime 线程面用）。 */
+  threadId?: string;
+  /** 文书域搬迁（2026-11-25）：本调用归属 turn（office fallback 资格键）。 */
+  turnId?: string;
+  /** 文书域搬迁（2026-11-25）：线程 workspace（相对路径基准；缺省=执行进程 cwd）。 */
+  workspace?: string;
   name: string;
   arguments: Record<string, unknown>;
   deferContext: (...args: unknown[]) => never;
@@ -237,14 +249,18 @@ export function translateDefineTool(toolName: string, definition: DshToolDefinit
   return { decl, notes };
 }
 
-/** DSH exec shim（P1 §2.4 子集；缺面即具名抛错；G7 parent/rootCallId=批7-03）。 */
-export function buildExec(toolName: string, args: Record<string, unknown>, jctx: { callId?: string }): DshToolExec {
+/** DSH exec shim（P1 §2.4 子集；缺面即具名抛错；G7 parent/rootCallId=批7-03；
+ * 文书域搬迁：threadId/turnId/workspace 随 jctx 透传入 exec）。 */
+export function buildExec(toolName: string, args: Record<string, unknown>, jctx: { callId?: string; threadId?: string; turnId?: string; workspace?: string }): DshToolExec {
   return {
     agent: undefined,
     signal: new AbortController().signal,
     callId: jctx.callId,
     parent: undefined,
     rootCallId: jctx.callId,
+    ...(jctx.threadId !== undefined ? { threadId: jctx.threadId } : {}),
+    ...(jctx.turnId !== undefined ? { turnId: jctx.turnId } : {}),
+    ...(jctx.workspace !== undefined ? { workspace: jctx.workspace } : {}),
     name: toolName,
     arguments: args,
     deferContext: () => {

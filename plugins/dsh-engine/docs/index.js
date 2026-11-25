@@ -55,6 +55,14 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+// 文书域搬迁（#124 案件域先例同款四步纪律）：runtime M04 文书与证据目录
+// （juscite.documents.shelf）承接面 = 本包 shelf 路由面（存储零数据迁移，
+// node:sqlite 直读直写 runtime 既有库；路由 G2 动词化；审计随迁插件域账）。
+import { createShelfService, mountShelfFace } from './shelf.js'
+// 文书域搬迁（同票）：runtime 执行器 B3-3 三文书工具承接面（EXACT-NAME 出线；
+// resolve_legal_document_template/request_document_preferences/
+// document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
+import { registerDocTools } from './tools.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2194,6 +2202,15 @@ export function apply(ctx, config) {
       }
     },
   }), `juscite-docs: /api/juscite-docs${path}`)
+
+  // 文书域搬迁承接面（M04 shelf，/api/juscite-docs/shelf/* 19 条 exact 路由=
+  // 21 通道中三处 GET+POST 双面合一条）：与既有路由互不重叠路径段；存储定位链
+  // 无着落 = 此处具名抛错（挂载失败不静默）。
+  mountShelfFace(ctx, createShelfService(config), json)
+
+  // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
+  // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
+  registerDocTools(ctx)
 
   apiRoute('/state', ['GET', 'HEAD'], async () => json({
     ok: true,

@@ -37,7 +37,7 @@ import { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, openCasesBridgeRead, type Cases
 
 import { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } from '../modules/support-diagnostics.js';
 import { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } from '../modules/skills-custombin.js';
-import { DOCUMENTS_MODULE_NAME, mountDocumentsShelfModule } from '../modules/documents-shelf.js';
+import { DOCUMENTS_MODULE_NAME, openDocumentsBridgeRead, type DocumentsBridgeRead } from './documents-bridge-read.js';
 import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
 import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
 import { MCP_CENTER_MODULE_NAME, mountMcpCenterModule } from '../modules/mcp-center.js';
@@ -234,7 +234,7 @@ export interface DshPluginApiFace {
   toolCatalogRecords(): Array<{ module: string; name: string; description: string; inputSchema: Record<string, unknown>; policy: 'auto' | 'on-request' | 'never' }>;
   /** 步4（U-02 收口）：`moduleHost().toolsOf(...).run(args, jctx)` 生产消费
    * （ToolDecl.run=shimExecPipeline 全管线：waterfall→I-3 审批→guard→execute）。 */
-  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string }): Promise<{ module: string; result: Record<string, unknown> }>;
+  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string }): Promise<{ module: string; result: Record<string, unknown> }>;
 }
 
 /** 批4-01：DSH 插件 client 半端清单项（源包目录内的 client 入口文件）。 */
@@ -539,8 +539,12 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   //   与 8 条路由已撤，承接面=cases DSH 插件 /api/juscite-cases/evidence*（G2
   //   exact 动词路由形状；库文件/副本工作区路径不变=零数据迁移；审计随迁插件域
   //   audit_events 账）。复建保障=git 历史；票据 #124。】→
-  //   documents 20（M04：CRUD/search/trash 三态/版本三通道/AI 轮次四通道/
-  //   证据目录三通道；export 两通道具名不落——壳侧 ✅ 不双写 R3）→
+  //   【文书域搬迁退役注记：documents 21（M04 juscite.documents.shelf：CRUD/
+  //   search/trash 三态/版本三通道/AI 轮次四通道/证据目录三通道 + 批5-02
+  //   delivery-check；export 两通道具名不落——壳侧 ✅ 不双写 R3）随主-5 小木作
+  //   搬迁退役——模块与 21 条路由已撤，承接面=docs DSH 插件
+  //   /api/juscite-docs/shelf/*（G2 动词路由形状；库文件/镜像路径不变=零数据
+  //   迁移；审计随迁插件域 audit_events 账）。复建保障=git 历史。】→
   //   chats 1（M11：append 具名拒绝面，M4 红线；setCase = core PATCH threads
   //   可选字段 caseId 薄适配，threads.case_id 列幂等迁移）→
   //   【批6-04（issue #18）退役注记：weixin 5（M15 juscite.weixin.link）原在本
@@ -552,20 +556,28 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 跨模块接线（模块不 import 模块，§5.4.2）：审计统一经
   // auditMounted.store.append；settings 的出站探测过 airplaneMounted 离线闸。
   // 装配失败即启动失败（§2.2 fail loud）。
-  const documentsMounted = mountDocumentsShelfModule(router, {
-    dbPath: c3ModuleDb(DOCUMENTS_MODULE_NAME),
-    mirrorRoot: join(effectiveCtx.config.dataDir, 'modules', DOCUMENTS_MODULE_NAME, 'documents'),
-    // 批5-02（issue #9）W7：docx 深检通道（python-subprocess 通道；launcher
-    // 同 M06/M07/M14 装配源）。深检脚本/CAS 根/交付根由模块缺省推导（模块域内）。
-    pythonLauncher,
-  });
-  documentsMounted.setAuditAppend((input) => auditMounted.store.append(input));
-  // B5 批4 两段式回接：redaction #67 document:start 的文书内容读取钩子
-  // （documents 后挂于 redaction；回收站文书 get() 已按 deletedAt 拒返）
-  redactionMounted.setDocumentContent((documentId) => {
-    const doc = documentsMounted.store.get(documentId);
-    return doc ? { title: doc.title, content: doc.content, caseId: doc.caseId } : null;
-  });
+  // 【文书域搬迁退役注记（主-5 小木作搬迁；登记单规则 4）：M04
+  // juscite.documents.shelf（21 路由：CRUD/search/trash 三态/版本三通道/AI 轮次
+  // 四通道/证据目录三通道 + 批5-02 delivery-check）→ docs DSH 插件承接
+  // （/api/juscite-docs/shelf/* G2 动词路由；存储零数据迁移=node:sqlite 直读直写
+  // 既有库文件 <dataDir>/modules/juscite.documents.shelf.db，路径不变；审计随迁
+  // 插件域 audit_events 账，M19 链不再收文书域事件=具名记账非静默）。
+  // 复建保障=git 历史；票据=文书域搬迁。】
+  // 只读桥接缝：redaction #67 document:start 的文书内容读取钩子仍需文书读面
+  // （原「documents 后挂于 redaction」两段式回接取消）——node:sqlite 直读插件侧
+  // 同路径库文件（回收站文书 deleted_at IS NULL 拒返同口径；插件未挂载/库未建 =
+  // 缝不可用，M06 #67 既有「查无此件」404 诚实语义，fail-closed 不冒充）。
+  // 缝懒开：redaction 装配早于插件挂载（mountFromManifest 异步后到），库文件由
+  // 插件首次挂载建立——缝在首次成功打开前逐调用重试，打开后持有复用
+  // （cases-bridge-read 批1b 同款）。
+  let documentsBridge: DocumentsBridgeRead | null = null;
+  const documentsBridgeNow = (): DocumentsBridgeRead | null => {
+    if (!documentsBridge) {
+      documentsBridge = openDocumentsBridgeRead(c3ModuleDb(DOCUMENTS_MODULE_NAME));
+    }
+    return documentsBridge;
+  };
+  redactionMounted.setDocumentContent((documentId) => documentsBridgeNow()?.documentContent(documentId) ?? null);
   mountChatsBridgeModule(router);
   // 【批6-04（issue #18）E5 退役：mountWeixinLinkModule（M15 juscite.weixin.link，
   // 原挂本位 chats 与 settings 之间）已撤——业主圈定砍（issue #7 评论
@@ -1632,7 +1644,21 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       if (!dshApi) throw new RuntimeApiError('not_found', `unknown MCP tool: ${toolId}`, 404);
       if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
       const toolName = toolId.slice('juscite-dsh/'.length);
-      const { module: dshModule, result } = await dshApi.runTool(toolName, args, { threadId, mode: 'mcp-proxy' });
+      // 文书域搬迁（2026-11-25）：turnId/workspace/callId 随体透传（stdio 链
+      // proxyExternalCall 从 gui-tool-context 解析的完整上下文不再在 dsh 分支
+      // 截断；线程 scoped 插件工具——A7 门回环/workspace 基准/office fallback
+      // 资格键——经 shimExecPipeline 进 exec）。缺省 undefined=无上下文，工具
+      // 自身具名报错。
+      const bodyTurnId = typeof body?.turnId === 'string' && body.turnId.trim() ? body.turnId.trim() : undefined;
+      const bodyWorkspace = typeof body?.workspace === 'string' && body.workspace.trim() ? body.workspace.trim() : undefined;
+      const bodyCallId = typeof body?.callId === 'string' && body.callId.trim() ? body.callId.trim() : undefined;
+      const { module: dshModule, result } = await dshApi.runTool(toolName, args, {
+        threadId,
+        mode: 'mcp-proxy',
+        ...(bodyTurnId !== undefined ? { turnId: bodyTurnId } : {}),
+        ...(bodyWorkspace !== undefined ? { workspace: bodyWorkspace } : {}),
+        ...(bodyCallId !== undefined ? { callId: bodyCallId } : {}),
+      });
       return {
         serverId: 'juscite-dsh',
         toolName,

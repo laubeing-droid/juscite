@@ -37,6 +37,8 @@ import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js'
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { CodexDelegate } from '../delegate/codex-delegate.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
+import { resourceSkillRoots } from '../tools/skill-catalog.js';
+import { delimiter } from 'node:path';
 import { LCCC_MARKER } from '../modules/law-library.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
@@ -564,6 +566,15 @@ function main(): void {
   // 是 dataDir 的唯一权威，装配前注入本进程 env 供插件读取；插件侧全链无着落
   // =挂载期具名抛错 fail-closed（cases 包 resolveEvidencePaths 同口径）。
   process.env.JUSCITE_DATA_DIR = dataDir;
+  // 文书域搬迁（2026-11-25）：skills 资源根注入缝（docs 包 tools.js 定位
+  // legal-document-formatting 用；SkillCatalog 同名 env 同义=单一真源）。
+  // runtime 是资源根权威装配方：打包态=<exe>/resources/skills、开发态=仓根
+  // packaging/out/app-dir/resources/skills——插件经 staged 副本运行其相对推导
+  // 失效，本缝为插件侧唯一可靠定位面。缺省不覆盖既有 env（探针/用户自配优先）。
+  if (!process.env.JUSCITE_SKILL_ROOTS?.trim()) {
+    const skillRoots = resourceSkillRoots();
+    if (skillRoots.length > 0) process.env.JUSCITE_SKILL_ROOTS = skillRoots.join(delimiter);
+  }
   const dshHost = new DshPluginHost({
     dataDir,
     store,

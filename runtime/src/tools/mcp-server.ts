@@ -66,9 +66,6 @@ import { sharedSkillCatalog } from './skill-catalog.js';
 import { legalExternalSearch } from '../knowledge/legal-external-search.js';
 import { buildWritingStyleInstruction } from '../knowledge/writing-style.js';
 import { RUNTIME_URL, runtimeFetch, runtimeUserInputAsk } from './runtime-face.js';
-import { documentSkillExecute } from './document-skill.js';
-import { requestDocumentPreferences } from './document-preferences.js';
-import { resolveLegalDocumentTemplateTool } from './legal-templates.js';
 import { officeFallbackEligible, requestOfficeFallback } from './office-fallback-client.js';
 import { FIRST_PARTY_TOOL_DEFS } from './firstparty-tools.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';
@@ -1342,80 +1339,12 @@ const TOOLS: ToolDef[] = [
     policy: 'on-request',
     run: (args, ctx) => installSkill(args, ctx),
   },
-  // ---- B3-3 文书四工具 (original builtin-document-*.js) ----
-  {
-    name: 'document_skill_execute',
-    description:
-      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        kind: { type: 'string', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
-        operation: {
-          type: 'string',
-          enum: ['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
-          description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
-        },
-        content: {
-          type: 'string',
-          description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.',
-        },
-        outputPath: {
-          type: 'string',
-          description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.',
-        },
-        profile: {
-          type: 'string',
-          enum: ['legal-default', 'academic', 'litigation'],
-          description: 'Optional Word formatting profile for inline docx/from-markdown.',
-        },
-        args: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Advanced worker arguments after the operation, e.g. ["--input","a.docx","--output","b.docx"]. Paths may be relative to the thread workspace.',
-        },
-      },
-      required: ['kind', 'operation'],
-      additionalProperties: false,
-    },
-    policy: 'auto',
-    run: async (args, ctx) => outcome(await documentSkillExecute(args, ctx)),
-  },
-  {
-    name: 'request_document_preferences',
-    description:
-      'Request document drafting preferences from the user before generating a legal document. Given a document type (complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment) and an optional case summary, this tool presents document-type-specific Chinese preference questions and returns the user selections. Always call this tool before drafting any legal document when a document-drafting skill is active.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        documentType: {
-          type: 'string',
-          description: 'Type of legal document to draft. Use one of: complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment. Use "unknown" if uncertain.',
-        },
-        caseSummary: { type: 'string', description: 'Optional brief summary of the case or document context, used to personalize the prompt.' },
-      },
-      required: ['documentType'],
-      additionalProperties: false,
-    },
-    policy: 'auto',
-    run: async (args, ctx) => outcome(await requestDocumentPreferences(args, ctx)),
-  },
-  {
-    name: 'resolve_legal_document_template',
-    description:
-      'Resolve a hidden built-in legal document template by document type and case context. Use this before autonomously drafting a civil complaint or civil answer when the user has not supplied or selected a custom template. A user-uploaded or explicitly supplied custom template always has higher priority and must not be overridden. If a matching embedded template is returned, follow its structure before creating a structure from scratch.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        documentType: { type: 'string', enum: ['complaint', 'answer'], description: 'Use complaint for 民事起诉状 and answer for 民事答辩状.' },
-        query: { type: 'string', description: 'Case cause and concise task context. Include the exact or likely案由, such as 民间借贷纠纷、物业服务合同纠纷.' },
-      },
-      required: ['documentType', 'query'],
-      additionalProperties: false,
-    },
-    policy: 'auto',
-    run: async (args) => outcome(resolveLegalDocumentTemplateTool(args)),
-  },
+  // ---- B3-3 文书四工具退役注记（文书域搬迁，2026-11-25）：
+  // document_skill_execute / request_document_preferences /
+  // resolve_legal_document_template 三件 → docs DSH 插件承接（EXACT-NAME
+  // 出线，工具名/参数/语义逐字段同形；A7 门与 office fallback 资格标记经
+  // JUSCITE_RUNTIME_URL 回环打 runtime 既有面）。复建保障=git 历史。
+  // 第四件 request_office_fallback 不属本票搬迁面，留执行器原位。
   {
     name: 'request_office_fallback',
     description:
@@ -1869,10 +1798,24 @@ function hasHardArgumentIssues(issues: string[]): string[] {
 
 /** Proxy one external MCP call through the runtime (approval gate + SDK client
  * live there; this process never holds a token). */
-async function proxyExternalCall(toolId: string, args: Record<string, unknown>, ctx: { threadId: string }): Promise<Record<string, unknown> | ToolResultIsError> {
+async function proxyExternalCall(
+  toolId: string,
+  args: Record<string, unknown>,
+  ctx: { threadId: string; turnId?: string; workspace?: string; callId?: string },
+): Promise<Record<string, unknown> | ToolResultIsError> {
+  // 文书域搬迁（2026-11-25）：turnId/workspace/callId 随体透传（gui-tool-context
+  // 解析的完整上下文不再在代理面截断；runtime dsh 分支转 exec——线程 scoped
+  // 插件工具必需面）。
   const res = await runtimeFetch('/v1/runtime/mcp/call', {
     method: 'POST',
-    body: { toolId, arguments: args, threadId: ctx.threadId },
+    body: {
+      toolId,
+      arguments: args,
+      threadId: ctx.threadId,
+      ...(ctx.turnId !== undefined ? { turnId: ctx.turnId } : {}),
+      ...(ctx.workspace !== undefined ? { workspace: ctx.workspace } : {}),
+      ...(ctx.callId !== undefined ? { callId: ctx.callId } : {}),
+    },
     timeoutMs: 180_000,
   });
   if (res.status !== 200 || !res.body || typeof res.body !== 'object') {

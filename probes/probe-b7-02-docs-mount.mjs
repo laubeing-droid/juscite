@@ -225,20 +225,20 @@ console.log('[b7-02] M 挂载段');
     report.started.map((r) => r.module).join(','));
 
   const docsTools = host.moduleHost().toolsOf(DOCS_MODULE).map((t) => t.name);
-  check('M3/docs十八工具', 'docs 18 工具全部落 ToolDecl（name 逐一对表；15 既有 + #116 联动 15→18：learn_template/contract_review/evidence_list 三件）',
-    DOCS_TOOLS.every((n) => docsTools.includes(n)) && docsTools.length === 18, docsTools.sort().join(','));
+  check('M3/docs十八工具', 'docs 21 工具全部落 ToolDecl（name 逐一对表；15 既有 + #116 联动 learn_template/contract_review/evidence_list 三件 + 文书域搬迁 document_skill_execute/request_document_preferences/resolve_legal_document_template 三件[2026-11-25]）',
+    DOCS_TOOLS.every((n) => docsTools.includes(n)) && docsTools.length === 21, docsTools.sort().join(','));
 
-  check('M4/出线面', '全池 58 工具名（9+7+18+2+1+6+1+6+3+2+3[knowledge 6=#121 批3 在树；docs 18=#116 联动；calc 3=#113 联动 formula_lookup/calc_crosscheck/calc_convert；butler 2=#114 联动 butler_patrol_now/butler_notifications；viz 3=#115 联动 render_timeline/render_relation_graph/render_flowchart]，flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09）经 registerToolNames EXACT-NAME 出线；docs 18 在列',
-    externalNames.length === 58 && DOCS_TOOLS.every((n) => externalNames.includes(n)),
+  check('M4/出线面', '全池 61 工具名（9+7+21+2+1+6+1+6+3+2+3[knowledge 6=#121 批3 在树；docs 21=#116 18+文书域搬迁三件；calc 3=#113 联动 formula_lookup/calc_crosscheck/calc_convert；butler 2=#114 联动 butler_patrol_now/butler_notifications；viz 3=#115 联动 render_timeline/render_relation_graph/render_flowchart]，flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09）经 registerToolNames EXACT-NAME 出线；docs 21 在列',
+    externalNames.length === 61 && DOCS_TOOLS.every((n) => externalNames.includes(n)),
     externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 58[批7-09 联动 40→41、#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58]）',
-    externalPolicies.length === 58 && DOCS_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
+  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 61[批7-09 联动 40→41、#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58、文书域搬迁三件 auto 58→61]）',
+    externalPolicies.length === 61 && DOCS_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 18 条 exact 路由入 G2 柜台（全池 98=9+8+18+0+0+9+39[cases=批7-09 1+#124 批1a 证据面 7+#124 批1b 承接面 31]+5[data-provider=#122 步6 3+#114 追加 manifest/law]+6[knowledge client=#121 批6 在树]+4[butler=#114]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；HTTP 服务接线已由 #122 步3 分派行接通）',
-    docsRoutes.length === 18 && routes.length === 98
+  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 37 条 exact 路由入 G2 柜台（docs 37=既有 18+文书域搬迁 shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面；runtime M04 对应 21 通道已退役】，2026-11-25；全池 117=9+8+37+0+0+9+39[cases=批7-09 1+#124 批1a 证据面 7+#124 批1b 承接面 31]+5[data-provider=#122 步6 3+#114 追加 manifest/law]+6[knowledge client=#121 批6 在树]+4[butler=#114]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；HTTP 服务接线已由 #122 步3 分派行接通）',
+    docsRoutes.length === 37 && routes.length === 117
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
@@ -257,9 +257,9 @@ console.log('[b7-02] M 挂载段');
     JSON.stringify(seeded.map((t) => [t.name, t.placeholders])));
 
   const audit = host.auditLogList();
-  check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 58 笔[#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58] + connection.fetch.register 60 笔[#122 45→48、#121 批6 联动 48→54；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面]，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 58
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 98
+  check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 61 笔[#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58、文书域搬迁联动 58→61=docs 三文书工具] + connection.fetch.register 60 笔[#122 45→48、#121 批6 联动 48→54；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；文书域搬迁联动 98→117=docs shelf 承接面 19 exact]，四元组形态）',
+    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 61
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 117
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
 }

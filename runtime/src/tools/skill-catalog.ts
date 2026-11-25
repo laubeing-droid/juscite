@@ -199,7 +199,10 @@ function devResourceSkillRoot(): string | undefined {
 }
 
 /** Default resource roots: packaged mount first, dev assembled tree second. */
-function resourceSkillRoots(): string[] {
+/** 文书域搬迁（2026-11-25）：资源根解析出线——serve-entry 装配期把打包/开发
+ * 树 skills 资源根注入标准 env JUSCITE_SKILL_ROOTS（插件侧 staged 副本相对
+ * 推导失效，docs 包 tools.js 经本 env 定位 legal-document-formatting）。 */
+export function resourceSkillRoots(): string[] {
   return [packagedResourceSkillRoot(), devResourceSkillRoot()].filter((root): root is string => Boolean(root));
 }
 

@@ -171,8 +171,8 @@ try {
   check('mount/cases-routes', 'cases 包 G2 exact 路由 39 条（批1b 承接面 31+cases/risk 1+证据面 6+audit-events 1；证据面八路由为子集）',
     casesRoutes.length === 39 && EV_ROUTES.every((p) => casesRoutes.includes(p)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '插件池工具总量不变（证据面零工具：模型侧证据三工具仍在 runtime firstparty 面，仅执行路径重锚）',
-    externalNames.length === 58, `total=${externalNames.length}`);
+  check('mount/no-tools-growth', '插件池工具总量 61（=58+文书域搬迁 docs 三文书工具 EXACT-NAME；证据面零工具：模型侧证据三工具仍在 runtime firstparty 面，仅执行路径重锚）',
+    externalNames.length === 61, `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }

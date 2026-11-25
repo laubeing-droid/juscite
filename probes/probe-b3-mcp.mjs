@@ -49,9 +49,11 @@ import { makeChecks, sleep, spawnRt, waitReady, req, cleanupRt, REPO_ROOT } from
 const { check, finish } = makeChecks();
 const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
 
+// 文书域搬迁（2026-11-25）：三文书工具迁 docs DSH 插件 EXACT-NAME——放行面
+// 随池挂载 registerExternalToolNames 出线（挂载期动态面），不在 allowlist
+// 静态 FIRST_PARTY 表（probe 内静态模块 import 无池挂载=负向同源）。
 const LEGAL_11 = [
   'data_compliance', 'search_skills', 'load_skill', 'refresh_skills', 'install_skill',
-  'document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template',
   'request_office_fallback', 'fact_verification_finalize', 'compress_context',
 ];
 const GUI_8 = ['get_goal', 'create_goal', 'update_goal', 'todo_list', 'todo_write', 'create_plan', 'user_input', 'request_user_input'];
@@ -63,7 +65,7 @@ const KERNEL_BUILTINS = ['bash', 'edit', 'write', 'apply_patch', 'read', 'grep',
 // ===========================================================================
 {
   const allow = await imp('server/tool-allowlist.js');
-  check('A1', '11 法律工具名全部具名放行（裸名）', LEGAL_11.every((n) => allow.isAllowedToolId(n) === true), LEGAL_11.filter((n) => allow.isAllowedToolId(n) !== true).join(',') || '11/11');
+  check('A1', '8 法律工具名全部具名放行（裸名）+ B3-3 文书三件静态表出册（文书域搬迁 2026-11-25 迁 docs 插件，放行随池 EXACT-NAME 动态面）', LEGAL_11.every((n) => allow.isAllowedToolId(n) === true) && ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template'].every((n) => allow.isAllowedToolId(n) !== true), LEGAL_11.filter((n) => allow.isAllowedToolId(n) !== true).join(',') || '8/8');
   check('A2', 'juscite-* 自家服务器前缀剥离后放行（juscite-gui_/未来法律服务器）',
     allow.isAllowedToolId('juscite-gui_create_goal') === true && allow.isAllowedToolId('juscite-gui_user_input') === true
     && allow.isAllowedToolId('juscite-legal_load_skill') === true && allow.isAllowedToolId('juscite-gui_compress_context') === true, '');
@@ -119,12 +121,14 @@ const KERNEL_BUILTINS = ['bash', 'edit', 'write', 'apply_patch', 'read', 'grep',
 // C. diagnostics endpoint + capabilities.mcp: honest stub-delegate face
 // ===========================================================================
 async function spawnWithRetry(port, extraEnv = {}) {
+  // 就绪窗口 12s→90s（2026-11-25 文书域搬迁批注：家族口径同 #103——DSH 池 12 包
+  // 首启 staging 在慢速盘/负载窗实测 >12s，断言面零弱化）。
   let rt = spawnRt({ port, extraEnv });
-  if (!(await waitReady(rt, 12000))) {
+  if (!(await waitReady(rt, 90000))) {
     cleanupRt(rt);
     await sleep(3000); // port-conflict discipline: wait 3s, retry once
     rt = spawnRt({ port, extraEnv });
-    if (!(await waitReady(rt, 12000))) throw new Error(`runtime not ready on port ${port} (stderr tail: ${rt.stderr.slice(-300)})`);
+    if (!(await waitReady(rt, 90000))) throw new Error(`runtime not ready on port ${port} (stderr tail: ${rt.stderr.slice(-300)})`);
   }
   return rt;
 }
@@ -136,7 +140,8 @@ async function spawnWithRetry(port, extraEnv = {}) {
     check('C1', 'GET /v1/runtime/tools 实装（200 非 501）：stub 诚实面（空清单+named-exact 放行表+unavailable）',
       tools.status === 200 && tools.json?.delegate === 'stub' && Array.isArray(tools.json?.tools) && tools.json.tools.length === 0
       && tools.json?.allowList?.kind === 'named-exact'
-      && Array.isArray(tools.json?.allowList?.legal) && tools.json.allowList.legal.length === 11 && tools.json.allowList.legal.includes('compress_context')
+      // 文书域搬迁（2026-11-25）：legal 家族 11→8（三文书工具迁 docs DSH 插件 EXACT-NAME 出册）。
+      && Array.isArray(tools.json?.allowList?.legal) && tools.json.allowList.legal.length === 8 && tools.json.allowList.legal.includes('compress_context')
       && Array.isArray(tools.json?.allowList?.gui) && tools.json.allowList.gui.length === 8
       && tools.json?.mcp?.status === 'unavailable' && tools.json.mcp.enabled === false,
       `status=${tools.status}`);

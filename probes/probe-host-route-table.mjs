@@ -417,7 +417,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', `路由表总长 == 203（#124 案件域搬迁批1b：clients 5 + cases 38【28+批5-02 manifest 2】条模块路由退役（M03/M01/M02 过渡件随主-5 小木作搬迁撤除，承接=cases DSH 插件 /api/juscite-cases/*，2026-11-25）；此前批1a evidence 8 条退役（2026-11-25）；此前 T08 review 三桩路由退役 3 条 core 行（#103，2026-11-24）；此前 A04 登录面砍除 4 条 core 行（#100）+ #122 步3 分派行 + 知识库/学习迭代/批6-04 各批退役，2026-11-21/24） = core 65 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14 + B5 批4b M07 追加 12 + C3 剩余·甲批前段 3（airplane；clients/cases 33 条已随 #124 批1b 退役）+ C3 剩余·甲批尾段 8（support4→skills.custombin4）+ C3 剩余·乙批 37（#124 批1a evidence 8 退役后）+ B5 批5 M14 13 + 批6 M08 5 + 批6 M10 3 + 批3-01 law 6 + 批5-01 效力判定 2 + 批5-01 期限/费用 6 + 批4-01 client 半端 1 + #122 步3 分派行 1，实录 ${recorded.length}）`, recorded.length === 203);
+check('core/count', `路由表总长 == 182（文书域搬迁：documents 21 条模块路由退役【M04 juscite.documents.shelf 20 + 批5-02 delivery-check 1】随主-5 小木作搬迁撤除，承接=docs DSH 插件 /api/juscite-docs/shelf/*，2026-11-25）；此前 #124 案件域搬迁批1b：clients 5 + cases 38【28+批5-02 manifest 2】条模块路由退役（M03/M01/M02 过渡件随主-5 小木作搬迁撤除，承接=cases DSH 插件 /api/juscite-cases/*，2026-11-25）；此前批1a evidence 8 条退役（2026-11-25）；此前 T08 review 三桩路由退役 3 条 core 行（#103，2026-11-24）；此前 A04 登录面砍除 4 条 core 行（#100）+ #122 步3 分派行 + 知识库/学习迭代/批6-04 各批退役，2026-11-21/24） = core 65 + C2 追加 2 + C3 首批追加 11 + C3 续批追加 15 + B5 批4 M06 追加 14 + B5 批4b M07 追加 12 + C3 剩余·甲批前段 3（airplane；clients/cases 33 条已随 #124 批1b 退役）+ C3 剩余·甲批尾段 8（support4→skills.custombin4）+ B5 批5 M14 13 + 批6 M08 5 + 批6 M10 3 + 批3-01 law 6 + 批5-01 效力判定 2 + 批5-01 期限/费用 6 + 批4-01 client 半端 1 + #122 步3 分派行 1，实录 ${recorded.length}）`, recorded.length === 182);
 const coreLines = lines.slice(0, 65);
 check('core/sha', `前 65 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（T08 review 三桩退役后重锚，2026-11-24 #103）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -632,34 +632,12 @@ const B502_AUDIT_EXPORT_APPEND_TAIL = [
 // 「模块段内追加」落位（批6 M08/M10 同款先例）；law 6 条插在 law 模块段尾
 // [112..117]；evidence 读面插在 evidence 子块尾（DELETE :id 之后），C3D 乙批
 // 46→47——段位随 #124 退役整体 −8。】
-const B3_C3D_REST = [
-  // documents 20（M04 文书与证据目录；search/trash 字面量在 :id 之前）
-  'POST /v1/juscite.documents.shelf/documents',
-  'GET /v1/juscite.documents.shelf/documents',
-  'GET /v1/juscite.documents.shelf/documents/search',
-  'GET /v1/juscite.documents.shelf/documents/trash',
-  'GET /v1/juscite.documents.shelf/documents/:id',
-  'PATCH /v1/juscite.documents.shelf/documents/:id',
-  'POST /v1/juscite.documents.shelf/documents/:id/content',
-  'DELETE /v1/juscite.documents.shelf/documents/:id',
-  'POST /v1/juscite.documents.shelf/documents/:id/restore',
-  'POST /v1/juscite.documents.shelf/documents/:id/purge',
-  'GET /v1/juscite.documents.shelf/documents/:id/versions',
-  'POST /v1/juscite.documents.shelf/documents/:id/versions',
-  'POST /v1/juscite.documents.shelf/documents/:id/versions/:versionId/rollback',
-  'GET /v1/juscite.documents.shelf/documents/:id/ai-turns',
-  'POST /v1/juscite.documents.shelf/documents/:id/ai-turns',
-  'POST /v1/juscite.documents.shelf/documents/:id/ai-turns/:turnId/apply',
-  'DELETE /v1/juscite.documents.shelf/documents/:id/ai-turns/:turnId',
-  'POST /v1/juscite.documents.shelf/evidence-catalogs',
-  'GET /v1/juscite.documents.shelf/evidence-catalogs',
-  'GET /v1/juscite.documents.shelf/evidence-catalogs/:id',
-];
-// 批5-02（2026-11-21）issue #9 W7：documents 模块段尾（evidence-catalogs/:id
-// 之后）docx 交付深检 1 条（模块段内追加 → chats/weixin/settings 段整体后移）。
-const B502_DOCUMENTS_DELIVERY_APPEND_TAIL = [
-  'POST /v1/juscite.documents.shelf/delivery-check',
-];
+// 【文书域搬迁退役注记（2026-11-25）：documents 20 条段（M04
+// juscite.documents.shelf：CRUD/search/trash 三态/版本三通道/AI 轮次四通道/
+// 证据目录三通道）+ 批5-02 delivery-check 1 条（documents 模块段尾，2026-11-21）
+// 随主-5 小木作搬迁整段退役——承接=docs DSH 插件 /api/juscite-docs/shelf/*
+// （G2 动词路由形状），复建保障=git 历史。】
+const B3_C3D_REST = [];
 const B3_C3D_REST2 = [
   // chats 1（M11 append 具名拒绝面，M4 红线；setCase = core PATCH threads 薄适配）
   'POST /v1/juscite.chats.bridge/append',
@@ -683,7 +661,7 @@ const B3_C3D_REST2 = [
   'GET /v1/juscite.settings.book/providers/custom/:id/models',
 ];
 check('core/append-tail',
-  '追加段逐位在表位（#124 案件域搬迁批1a：evidence 8 条段退役（2026-11-25）后，evidence 段起各段整体前移 8；历史平移注记：T08 review 三桩退役（−3，#103）、A04 登录面砍除（−4）、批6-04 退役减行、学习迭代清退（−6）、知识库清退（−20），2026-11-21/24）：core 65 起各段位次：[65]=C2 声明面、[66]=C2 裁决面、[67..69]=C3 首批 audit 3、[70]=批5-02 audit export 1（audit 模块段尾，2026-11-21）、[71..73]=law 3、[74..78]=批6 M08 残余 5（law 模块段尾）、[79..84]=批3-01 #3④ law 执行面 6 条（law 模块段内追加，2026-11-20）、[85..86]=批5-01 M08 效力判定 2 条（law 模块段尾，2026-11-21）、[87..89]=tasks 3、[90..92]=批6 M10 残余 3（tasks 模块段尾）、[93..94]=onboarding 2、[95..103]=C3 续批前段 9 条（schedule6→redaction3）、[104..117]=B5 批4 M06 14 条（redaction 模块段尾）、[118..121]=C3 续批后段 privacy 4 条、[122..133]=B5 批4b M07 12 条（privacy 模块段尾）、[134..135]=mcp.jc 2 条、[136..171]=C3 剩余·甲批前段 36 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】）、[172..173]=批5-02 cases manifest 2（cases 模块段尾，2026-11-21）、[174..181]=C3 甲批尾段 8 条（support4→skills.custombin4）、【[182..189] 原 evidence 8 条段已随 #124 退役（2026-11-25），承接=cases DSH 插件 /api/juscite-cases/evidence*】、[182..201]=documents 20、[202]=批5-02 documents delivery-check 1（documents 模块段尾，2026-11-21）、[203]=chats1（E5 weixin5 已退役）→[204..216]=settings13、[217..229]=B5 批5 M14 13 条（mcp.center 模块段尾）、[230..235]=批5-01 期限/费用两新模块段 6 条（mcp.center 段尾后追加，2026-11-21）、[236]=批4-01 DSH client 半端出线 1 条（真表尾，2026-11-21）、[237]=#122 步3 DSH 插件路由分派行 1 条（真表尾，2026-11-24）',
+  '追加段逐位在表位（文书域搬迁：documents 21 条段退役（2026-11-25）后，chats 段起各段整体前移 21；此前 #124 案件域搬迁批1a：evidence 8 条段退役（2026-11-25）；历史平移注记：T08 review 三桩退役（−3，#103）、A04 登录面砍除（−4）、批6-04 退役减行、学习迭代清退（−6）、知识库清退（−20），2026-11-21/24）：core 65 起各段位次：[65]=C2 声明面、[66]=C2 裁决面、[67..69]=C3 首批 audit 3、[70]=批5-02 audit export 1（audit 模块段尾，2026-11-21）、[71..73]=law 3、[74..78]=批6 M08 残余 5（law 模块段尾）、[79..84]=批3-01 #3④ law 执行面 6 条（law 模块段内追加，2026-11-20）、[85..86]=批5-01 M08 效力判定 2 条（law 模块段尾，2026-11-21）、[87..89]=tasks 3、[90..92]=批6 M10 残余 3（tasks 模块段尾）、[93..94]=onboarding 2、[95..103]=C3 续批前段 9 条（schedule6→redaction3）、[104..117]=B5 批4 M06 14 条（redaction 模块段尾）、[118..121]=C3 续批后段 privacy 4 条、[122..133]=B5 批4b M07 12 条（privacy 模块段尾）、[134..135]=mcp.jc 2 条、[136..171]=C3 剩余·甲批前段 36 条（airplane3→clients5→cases28【M01/M02 20 + B4 后续 8】）、[172..173]=批5-02 cases manifest 2（cases 模块段尾，2026-11-21）、[174..181]=C3 甲批尾段 8 条（support4→skills.custombin4）、【[182..189] 原 evidence 8 条段已随 #124 退役（2026-11-25），承接=cases DSH 插件 /api/juscite-cases/evidence*】【[原 182..202] documents 20 + 批5-02 delivery-check 1 已随文书域搬迁退役（2026-11-25），承接=docs DSH 插件 /api/juscite-docs/shelf/*】、[147]=chats1（E5 weixin5 已退役）→[148..160]=settings13、[161..173]=B5 批5 M14 13 条（mcp.center 模块段尾）、[174..179]=批5-01 期限/费用两新模块段 6 条（mcp.center 段尾后追加，2026-11-21）、[180]=批4-01 DSH client 半端出线 1 条（真表尾，2026-11-21）、[181]=#122 步3 DSH 插件路由分派行 1 条（真表尾，2026-11-24）',
   lines[65] === 'POST /v1/juscite.host.capabilities/capabilities'
     && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId'
     && C3_APPEND_TAIL.every((want, i) => lines[67 + i] === want)
@@ -703,13 +681,12 @@ check('core/append-tail',
     && C3C_APPEND_TAIL.every((want, i) => lines[136 + i] === want)
     && C3C_REST_TAIL.every((want, i) => lines[139 + i] === want)
     && B3_C3D_REST.every((want, i) => lines[147 + i] === want)
-    && B502_DOCUMENTS_DELIVERY_APPEND_TAIL.every((want, i) => lines[167 + i] === want)
-    && B3_C3D_REST2.every((want, i) => lines[168 + i] === want)
-    && B5_M14_APPEND_TAIL.every((want, i) => lines[182 + i] === want)
-    && B5A_APPEND_TAIL.every((want, i) => lines[195 + i] === want)
-    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[201 + i] === want)
-    && B122_PLUGIN_API_APPEND_TAIL.every((want, i) => lines[202 + i] === want),
-  `at65=${JSON.stringify(lines[65])} at66=${JSON.stringify(lines[66])} auditExport=${JSON.stringify(lines.slice(70, 71))} lawTail=${JSON.stringify(lines.slice(71, 74))} b6lawTail=${JSON.stringify(lines.slice(74, 79))} b3lawTail=${JSON.stringify(lines.slice(79, 85))} b5aLawTail=${JSON.stringify(lines.slice(85, 87))} tasksTail=${JSON.stringify(lines.slice(87, 90))} b6tasksTail=${JSON.stringify(lines.slice(90, 93))} onboardTail=${JSON.stringify(lines.slice(93, 95))} c3bTail=${JSON.stringify(lines.slice(95, 104))} b5m06Tail=${JSON.stringify(lines.slice(104, 118))} c3b2Tail=${JSON.stringify(lines.slice(118, 122))} b5b4bTail=${JSON.stringify(lines.slice(122, 134))} jcTail=${JSON.stringify(lines.slice(134, 136))} c3cTail=${JSON.stringify(lines.slice(136, 139))} c3cRestTail=${JSON.stringify(lines.slice(139, 147))} c3dRestHead=${JSON.stringify(lines.slice(147, 149))} b502Delivery=${JSON.stringify(lines.slice(167, 168))} c3dRest2Head=${JSON.stringify(lines.slice(168, 170))} b5m14Tail=${JSON.stringify(lines.slice(182, 195))} b5aTail=${JSON.stringify(lines.slice(195, 201))} b4Tail=${JSON.stringify(lines.slice(201, 202))} b122Tail=${JSON.stringify(lines.slice(202, 203))}`);
+    && B3_C3D_REST2.every((want, i) => lines[147 + i] === want)
+    && B5_M14_APPEND_TAIL.every((want, i) => lines[161 + i] === want)
+    && B5A_APPEND_TAIL.every((want, i) => lines[174 + i] === want)
+    && B4_CLIENT_BUNDLES_APPEND_TAIL.every((want, i) => lines[180 + i] === want)
+    && B122_PLUGIN_API_APPEND_TAIL.every((want, i) => lines[181 + i] === want),
+  `at65=${JSON.stringify(lines[65])} at66=${JSON.stringify(lines[66])} auditExport=${JSON.stringify(lines.slice(70, 71))} lawTail=${JSON.stringify(lines.slice(71, 74))} b6lawTail=${JSON.stringify(lines.slice(74, 79))} b3lawTail=${JSON.stringify(lines.slice(79, 85))} b5aLawTail=${JSON.stringify(lines.slice(85, 87))} tasksTail=${JSON.stringify(lines.slice(87, 90))} b6tasksTail=${JSON.stringify(lines.slice(90, 93))} onboardTail=${JSON.stringify(lines.slice(93, 95))} c3bTail=${JSON.stringify(lines.slice(95, 104))} b5m06Tail=${JSON.stringify(lines.slice(104, 118))} c3b2Tail=${JSON.stringify(lines.slice(118, 122))} b5b4bTail=${JSON.stringify(lines.slice(122, 134))} jcTail=${JSON.stringify(lines.slice(134, 136))} c3cTail=${JSON.stringify(lines.slice(136, 139))} c3cRestTail=${JSON.stringify(lines.slice(139, 147))} c3dRestHead=${JSON.stringify(lines.slice(147, 149))} b5m14Tail=${JSON.stringify(lines.slice(161, 174))} b5aTail=${JSON.stringify(lines.slice(174, 180))} b4Tail=${JSON.stringify(lines.slice(180, 181))} b122Tail=${JSON.stringify(lines.slice(181, 182))}`);
 
 // ---------------------------------------------------------------------------
 // 5) capabilities 基线（stub spawn 起服 + /v1/runtime/info）

@@ -1,0 +1,1360 @@
+/**
+ * Juscite docs — 文书域搬迁：三模型工具承接面（EXACT-NAME 出线）。
+ *
+ * 原 runtime 执行器进程（tools/mcp-server.ts 内联 B3-3 文书四工具）中的三件：
+ *   resolve_legal_document_template  内置诉讼文书模板解析（纯函数；11 案由目录）
+ *   request_document_preferences     7 类中文文书偏好问卷（A7 用户输入门）
+ *   document_skill_execute           本地 Word/PDF/Excel Skill 执行器
+ *   （第四件 request_office_fallback 不属本票搬迁面，留在 runtime 执行器。）
+ *
+ * 语义移植口径（与原实现逐字段同形；逻辑移植零 import runtime 内部）：
+ *   - 工具输出 {output, isError?} 形状保持（execute 返回原 output 对象，
+ *     isError 经 result.isError 出线——runtime mcp/call 响应 isError 字段同源）；
+ *   - request_document_preferences 经 JUSCITE_RUNTIME_URL 回环打 runtime 既有
+ *     A7 面（POST /v1/runtime/user-inputs/ask，Bearer=JUSCITE_RUNTIME_TOKEN，
+ *     data-provider 既有回环形态；threadId/exec 由宿主管线注入——上下文管线
+ *     四点接线见 runtime 侧 #122 步4 同源消费链）；cancelled → isError 语义
+ *     原样保留（回环响应与原 runtimeFace 同一端点同一形状，零有损映射）；
+ *   - document_skill_execute 需要线程 workspace（相对路径基准）、turnId
+ *     （office fallback 资格标记归属）——均取自宿主注入 exec；office fallback
+ *     资格标记经回环 POST /v1/runtime/office-fallback/mark（runtime 注册表
+ *     既有 HTTP 面；request_office_fallback 消费面不动）；
+ *   - Skill root 定位 = 用户 supplemental 根（JUSCITE_USER_SKILL_ROOT >
+ *     ~/.juscite/skills；install_skill 语义=装完即可用）> 打包 resources/
+ *     skills > 开发组装树——skill.json id 或 SKILL.md frontmatter 名匹配
+ *     `legal-document-formatting`（runtime SkillCatalog 同发现口径，进程内
+ *     缓存一次；原实现同款 process 内缓存）。
+ *   - bundled Office Python（resources/office-runtime/python）优先；打包态
+ *     无 bundled runtime = 具名 reinstall 错误（终用户运行时装配禁用，原版
+ *     同款）；开发态环境变量链 JUSCITE_OFFICE_PYTHON/JUSCITE_SKILL_PYTHON/
+ *     JUSCITE_PYTHON/JUSCITE_OCR_PYTHON/python3/python/py -3。
+ *
+ * @module juscite-docs-tools
+ */
+
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { homedir } from 'node:os'
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+
+const MAX_OUTPUT_CHARS = 16_000
+const MAX_ARG_COUNT = 80
+const MAX_ARG_CHARS = 4_096
+const MAX_INLINE_CONTENT_CHARS = 200_000
+const MAX_PATH_CHARS = 4_096
+const WORKER_TIMEOUT_MS = 5 * 60 * 1000
+const HISTORY_PLACEHOLDER_RE = /\[(?:cache hygiene|history-only compression|historical (?:argument|context)(?: note)?)[^\]]*(?:omitted|abbreviated|placeholder|preview)[^\]]*\]/i
+const DOCUMENT_PROFILES = new Set(['legal-default', 'academic', 'litigation'])
+const PATH_ARGUMENTS = new Set(['--input', '--output', '--reference', '--spec', '--structure-spec', '--values'])
+
+const OPERATIONS = {
+  docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill']),
+  pdf: new Set(['from-docx']),
+  xlsx: new Set(['inspect', 'from-json', 'replace']),
+  pptx: new Set(['inspect', 'replace']),
+  reference: new Set(['inspect', 'apply']),
+  profile: new Set(['profiles', 'apply']),
+  legacy: new Set(['convert']),
+}
+
+// ---------------------------------------------------------------------------
+// runtime 回环（data-provider 既有形态：JUSCITE_RUNTIME_URL 注入缝逐请求解析）
+// ---------------------------------------------------------------------------
+
+const str = (value, fallback = '') => (typeof value === 'string' ? value.trim() : fallback)
+
+function runtimeLoopbackBase() {
+  const base = str(process.env.JUSCITE_RUNTIME_URL)
+  if (base === '') {
+    throw new Error('runtime 回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）')
+  }
+  return base
+}
+
+async function runtimePost(path, body, { timeoutMs = 120_000 } = {}) {
+  const headers = { 'content-type': 'application/json' }
+  const token = str(process.env.JUSCITE_RUNTIME_TOKEN)
+  if (token !== '') headers.authorization = `Bearer ${token}`
+  const res = await fetch(`${runtimeLoopbackBase()}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body ?? {}),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+  const json = await res.json().catch(() => null)
+  return { status: res.status, body: json }
+}
+
+// ---------------------------------------------------------------------------
+// resolve_legal_document_template（内置诉讼文书模板；纯函数移植）
+// ---------------------------------------------------------------------------
+
+const CAUSE_TEMPLATES = [
+  {
+    cause: '保证保险合同纠纷',
+    aliases: ['保证保险合同纠纷', '保证保险合同', '保证保险'],
+    complaint: {
+      sourceFileId: '1738912911124275',
+      requests: ['理赔款', '保险费、违约金等', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '保证保险合同的签订情况（合同名称、主体、签订时间、地点等）',
+        '保证保险合同的主要约定',
+        '是否已就保证保险合同主要条款向被告履行提示、说明义务',
+        '被告借款合同的主要约定（借款金额、期限、用途、利息标准、还款方式、担保、违约责任、解除条件、管辖约定）',
+        '被告逾期未还款情况',
+        '保证保险合同的履行情况',
+        '追索情况',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912911289406',
+      requests: ['对理赔款有无异议', '对保险费、违约金等有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对保证保险合同的签订情况有无异议',
+        '对保证保险合同的主要约定有无异议',
+        '对原告是否已就保证保险合同主要条款履行提示、说明义务有无异议',
+        '对被告借款合同的主要约定有无异议',
+        '对被告逾期未还款情况有无异议',
+        '对保证保险合同的履行情况有无异议',
+        '对追索情况有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+  {
+    cause: '机动车交通事故责任纠纷',
+    aliases: ['机动车交通事故责任纠纷', '机动车交通事故', '交通事故责任纠纷', '交通事故', '车祸'],
+    complaint: {
+      sourceFileId: '1738912912507059',
+      requests: ['医疗费', '护理费', '营养费', '住院伙食补助费', '误工费', '交通费', '残疾赔偿金', '残疾辅助器具费', '死亡赔偿金、丧葬费', '精神损害赔偿金', '其他费用'],
+      facts: ['交通事故发生情况', '交通事故责任认定', '机动车投保情况', '其他情况及法律依据'],
+    },
+    answer: {
+      sourceFileId: '1738912911686679',
+      requests: ['对交通事故事实有无异议', '对交通事故责任认定有无异议', '对各项费用有无异议', '对鉴定意见有无异议', '对原告诉讼请求有无异议'],
+    },
+  },
+  {
+    cause: '劳动争议纠纷',
+    aliases: ['劳动争议纠纷', '劳动争议', '劳动纠纷', '劳资纠纷'],
+    complaint: {
+      sourceFileId: '1738912912207313',
+      requests: [
+        '是否主张工资支付',
+        '是否主张未签订书面劳动合同双倍工资',
+        '是否主张加班费',
+        '是否主张未休年休假工资',
+        '是否主张未依法缴纳社会保险费造成的经济损失',
+        '是否主张解除劳动合同经济补偿',
+        '是否主张违法解除劳动合同赔偿金',
+        '本模板未列明的其他请求',
+        '诉讼费用承担',
+        '是否已经申请诉前保全',
+      ],
+      facts: ['劳动合同签订情况', '劳动合同履行情况', '解除或终止劳动关系情况', '工伤情况', '劳动仲裁相关情况', '其他相关情况', '诉请依据'],
+    },
+    answer: {
+      sourceFileId: '1738912912133427',
+      requests: [
+        '对工资支付诉请的确认和异议',
+        '对未签订书面劳动合同双倍工资诉请的确认和异议',
+        '对加班费诉请的确认和异议',
+        '对未休年休假工资诉请的确认和异议',
+        '对未依法缴纳社会保险费造成的经济损失诉请的确认和异议',
+        '对解除劳动合同经济补偿诉请的确认和异议',
+        '对违法解除劳动合同赔偿金诉请的确认和异议',
+        '对劳动仲裁相关情况的确认和异议',
+        '其他事由',
+        '答辩依据',
+      ],
+    },
+  },
+  {
+    cause: '离婚纠纷',
+    aliases: ['离婚纠纷', '离婚诉讼', '起诉离婚', '离婚'],
+    complaint: {
+      sourceFileId: '1738912913160526',
+      requests: ['解除婚姻关系', '夫妻共同财产', '夫妻共同债务', '子女直接抚养', '子女抚养费', '探望权', '离婚损害赔偿、离婚经济补偿或离婚经济帮助', '诉讼费用', '本模板未列明的其他请求'],
+      facts: [
+        '婚姻关系基本情况',
+        '夫妻共同财产情况',
+        '夫妻共同债务情况',
+        '子女直接抚养情况',
+        '子女抚养费情况',
+        '子女探望权情况',
+        '赔偿、补偿、经济帮助相关情况',
+        '其他情况',
+        '诉请依据',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912912129686',
+      requests: [
+        '对解除婚姻关系的确认和异议',
+        '对夫妻共同财产诉请的确认和异议',
+        '对夫妻共同债务诉请的确认和异议',
+        '对子女直接抚养诉请的确认和异议',
+        '对子女抚养费诉请的确认和异议',
+        '对子女探望权诉请的确认和异议',
+        '对赔偿、补偿、经济帮助的确认和异议',
+        '其他事由',
+        '答辩依据',
+      ],
+    },
+  },
+  {
+    cause: '金融借款合同纠纷',
+    aliases: ['金融借款合同纠纷', '金融借款合同', '金融借款', '银行贷款纠纷', '银行借款纠纷'],
+    complaint: {
+      sourceFileId: '1738912912208190',
+      requests: ['本金', '利息（复利、罚息）', '是否要求提前还款或解除合同', '是否主张担保权利', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '合同签订情况（名称、编号、签订时间、地点等）',
+        '签订主体',
+        '借款金额',
+        '借款期限',
+        '借款利率',
+        '借款发放时间',
+        '还款方式',
+        '还款情况',
+        '是否存在逾期还款',
+        '是否签订物的担保（抵押、质押）合同',
+        '担保人、担保物',
+        '是否属于最高额担保（抵押、质押）',
+        '是否办理抵押、质押登记',
+        '是否签订保证合同',
+        '保证方式',
+        '其他担保方式',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912912633881',
+      requests: ['对本金有无异议', '对利息（复利、罚息）有无异议', '对提前还款或解除合同有无异议', '对担保权利诉请有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对合同签订情况（名称、编号、签订时间、地点等）有无异议',
+        '对签订主体有无异议',
+        '对借款金额有无异议',
+        '对借款期限有无异议',
+        '对借款利率有无异议',
+        '对借款发放时间有无异议',
+        '对还款方式有无异议',
+        '对还款情况有无异议',
+        '对是否逾期还款有无异议',
+        '对是否签订物的担保合同有无异议',
+        '对担保人、担保物有无异议',
+        '对最高额抵押担保有无异议',
+        '对是否办理抵押、质押登记有无异议',
+        '对是否签订保证合同有无异议',
+        '对保证方式有无异议',
+        '对其他担保方式有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+  {
+    cause: '买卖合同纠纷',
+    aliases: ['买卖合同纠纷', '买卖合同', '货物买卖纠纷', '货款纠纷'],
+    complaint: {
+      sourceFileId: '1738912913103322',
+      requests: ['给付价款', '迟延给付价款的利息或违约金', '赔偿因卖方违约所受的损失', '是否要求就标的物瑕疵承担责任', '要求继续履行或解除合同', '是否主张担保权利', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '合同签订情况（名称、编号、签订时间、地点等）',
+        '签订主体',
+        '买卖标的物情况（名称、规格、质量、数量等）',
+        '合同约定的价格及支付方式',
+        '合同约定的交货时间、地点、方式、风险承担、安装、调试、验收',
+        '合同约定的质量标准及检验方式、质量异议期限',
+        '合同约定的违约金或定金',
+        '价款支付及标的物交付情况',
+        '是否存在迟延履行',
+        '是否催促过履行',
+        '买卖合同标的物有无质量争议',
+        '标的物质量规格或履行方式是否不符合约定',
+        '是否曾就标的物质量问题进行协商',
+        '被告应当支付的利息、违约金、赔偿金',
+        '是否签订物的担保（抵押、质押）合同',
+        '担保人、担保物',
+        '是否属于最高额担保（抵押、质押）',
+        '是否办理抵押、质押登记',
+        '是否签订保证合同',
+        '保证方式',
+        '其他担保方式',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912913799565',
+      requests: ['对给付价款的诉请有无异议', '对迟延给付价款的利息或违约金有无异议', '对要求继续履行或解除合同有无异议', '对赔偿因违约所受损失有无异议', '对就标的物瑕疵承担责任有无异议', '对担保权利的诉请有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对合同签订情况（名称、编号、签订时间、地点等）有无异议',
+        '对签订主体有无异议',
+        '对标的物情况有无异议',
+        '对合同约定的价格及支付方式有无异议',
+        '对合同约定的交货时间、地点、方式、风险承担、安装、调试、验收有无异议',
+        '对合同约定的质量标准及检验方式、质量异议期限有无异议',
+        '对合同约定的违约金或定金有无异议',
+        '对价款支付及标的物交付情况有无异议',
+        '对是否存在迟延履行有无异议',
+        '对是否催促过履行有无异议',
+        '对标的物质量争议有无异议',
+        '对标的物质量规格或履行方式是否不符合约定有无异议',
+        '对是否曾就标的物质量问题进行协商有无异议',
+        '对应当支付的利息、违约金、赔偿金有无异议',
+        '对担保合同、担保人、担保物、登记及保证方式有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+  {
+    cause: '民间借贷纠纷',
+    aliases: ['民间借贷纠纷', '民间借贷', '个人借款纠纷', '私人借款纠纷'],
+    complaint: {
+      sourceFileId: '1738912913117813',
+      requests: ['本金', '利息', '是否要求提前还款或解除合同', '是否主张担保权利', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '合同签订情况（名称、编号、签订时间、地点等）',
+        '签订主体',
+        '借款金额',
+        '借款期限',
+        '借款利率',
+        '借款提供时间',
+        '还款方式',
+        '还款情况',
+        '是否存在逾期还款',
+        '是否签订物的担保（抵押、质押）合同',
+        '担保人、担保物',
+        '是否属于最高额担保（抵押、质押）',
+        '是否办理抵押、质押登记',
+        '是否签订保证合同',
+        '保证方式',
+        '其他担保方式',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912913886315',
+      requests: ['对本金有无异议', '对利息有无异议', '对提前还款或解除合同有无异议', '对担保权利诉请有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对合同签订情况（名称、编号、签订时间、地点等）有无异议',
+        '对签订主体有无异议',
+        '对借款金额有无异议',
+        '对借款期限有无异议',
+        '对借款利率有无异议',
+        '对借款提供时间有无异议',
+        '对还款方式有无异议',
+        '对还款情况有无异议',
+        '对是否逾期还款有无异议',
+        '对担保合同、担保人、担保物、登记及保证方式有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+  {
+    cause: '融资租赁合同纠纷',
+    aliases: ['融资租赁合同纠纷', '融资租赁合同', '融资租赁'],
+    complaint: {
+      sourceFileId: '1738912914127545',
+      requests: ['支付全部未付租金', '违约金、滞纳金、损害赔偿金', '是否确认租赁物归原告所有', '请求解除合同', '返还租赁物并赔偿因解除合同所受损失', '是否主张担保权利', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '合同签订情况（名称、编号、签订时间、地点等）',
+        '签订主体',
+        '租赁物情况（选择、名称、规格、质量、数量等）',
+        '合同约定的租金及支付方式',
+        '合同约定的租赁期限、费用',
+        '到期后租赁物归属',
+        '合同约定的违约责任',
+        '是否约定加速到期条款',
+        '是否约定回收租赁物条件',
+        '是否约定解除合同条件',
+        '租赁物交付时间及现状',
+        '租金支付及逾期未付情况',
+        '是否签订物的担保（抵押、质押）合同',
+        '担保人、担保物',
+        '是否属于最高额担保（抵押、质押）',
+        '是否办理抵押、质押登记',
+        '是否签订保证合同',
+        '保证方式',
+        '其他担保方式',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912913128781',
+      requests: ['对支付全部未付租金的诉请有无异议', '对违约金、滞纳金、损害赔偿金有无异议', '对确认租赁物归原告所有有无异议', '对解除合同有无异议', '对返还租赁物并赔偿解除合同损失有无异议', '对担保权利诉请有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对合同签订情况和签订主体有无异议',
+        '对租赁物情况有无异议',
+        '对合同约定的租金、支付方式、租赁期限及费用有无异议',
+        '对到期后租赁物归属有无异议',
+        '对合同约定的违约责任有无异议',
+        '对加速到期、回收租赁物及解除合同条件有无异议',
+        '对租赁物交付时间及现状有无异议',
+        '对租金支付及逾期未付情况有无异议',
+        '对担保合同、担保人、担保物、登记及保证方式有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+  {
+    cause: '银行信用卡纠纷',
+    aliases: ['银行信用卡纠纷', '信用卡纠纷', '信用卡透支', '信用卡欠款'],
+    complaint: {
+      sourceFileId: '1738912914193747',
+      requests: ['透支本金', '利息、罚息、复利、滞纳金、违约金、手续费等', '是否主张担保权利', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '信用卡办理情况（卡号、登记权利人、办卡时间、办卡行等）',
+        '信用卡合约的主要约定',
+        '是否已就信用卡合约主要条款向被告履行提示、说明义务',
+        '被告已还款金额',
+        '被告逾期未还款金额',
+        '是否已向被告通知和催收',
+        '是否签订物的担保（抵押、质押）合同',
+        '担保人、担保物',
+        '是否属于最高额担保（抵押、质押）',
+        '是否办理抵押、质押登记',
+        '是否签订保证合同',
+        '保证方式',
+        '其他担保方式',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912914170192',
+      requests: ['对透支本金有无异议', '对利息、罚息、复利、滞纳金、违约金、手续费等有无异议', '对担保权利诉请有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对信用卡办理情况有无异议',
+        '对信用卡合约的主要约定有无异议',
+        '对原告是否已就信用卡合约主要条款履行提示、说明义务有无异议',
+        '对被告已还款金额有无异议',
+        '对被告逾期未还款金额有无异议',
+        '对是否已向被告通知和催收有无异议',
+        '对担保合同、担保人、担保物、登记及保证方式有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+  {
+    cause: '物业服务合同纠纷',
+    aliases: ['物业服务合同纠纷', '物业服务合同', '物业服务纠纷', '物业费纠纷', '物业费'],
+    complaint: {
+      sourceFileId: '1738912914270260',
+      requests: ['物业费', '违约金', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '物业服务合同或前期物业服务合同签订情况（名称、编号、签订时间、地点等）',
+        '签订主体',
+        '物业项目情况',
+        '约定的物业费标准',
+        '约定的物业服务期限',
+        '约定的物业费支付方式',
+        '约定的逾期支付物业费违约金标准',
+        '被告欠付物业费数额及计算方式',
+        '被告应付违约金数额及计算方式',
+        '催缴情况',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912914112576',
+      requests: ['对物业费有无异议', '对违约金有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对物业服务合同或前期物业服务合同签订情况有无异议',
+        '对签订主体有无异议',
+        '对物业项目情况有无异议',
+        '对物业费标准有无异议',
+        '对物业服务期限有无异议',
+        '对物业费支付方式有无异议',
+        '对逾期支付物业费违约金标准有无异议',
+        '对欠付物业费数额及计算方式有无异议',
+        '对应付违约金数额及计算方式有无异议',
+        '对催缴情况有无异议',
+      ],
+    },
+  },
+  {
+    cause: '证券虚假陈述责任纠纷',
+    aliases: ['证券虚假陈述责任纠纷', '证券虚假陈述', '虚假陈述责任纠纷'],
+    complaint: {
+      sourceFileId: '1738912915198974',
+      requests: ['赔偿因虚假陈述导致的损失', '是否主张连带责任', '是否主张实现债权的费用', '其他请求', '标的总额', '请求依据'],
+      facts: [
+        '被告存在虚假陈述行为的情况',
+        '有无监管部门的认定、处罚',
+        '原告交易情况',
+        '虚假陈述的重大性',
+        '虚假陈述与原告交易行为之间的因果关系',
+        '虚假陈述与原告损失之间的因果关系',
+        '原告损失情况',
+        '请求发行人的控股股东、实际控制人、董监高及相关责任人员承担连带责任的情况',
+        '请求保荐机构、承销机构、律师事务所、会计师事务所等机构及其相关责任人员承担连带责任的情况',
+      ],
+    },
+    answer: {
+      sourceFileId: '1738912914203613',
+      requests: ['对赔偿因虚假陈述导致的损失有无异议', '对主张连带责任有无异议', '对实现债权的费用有无异议', '对其他请求有无异议', '对标的总额有无异议', '答辩依据'],
+      facts: [
+        '对存在虚假陈述行为的情况有无异议',
+        '对监管部门的认定、处罚有无异议',
+        '对原告交易情况有无异议',
+        '对虚假陈述的重大性有无异议',
+        '对虚假陈述与原告交易行为之间的因果关系有无异议',
+        '对虚假陈述与原告损失之间的因果关系有无异议',
+        '对原告损失情况有无异议',
+        '对发行人的控股股东、实际控制人、董监高及相关责任人员承担连带责任的主张有无异议',
+        '对保荐机构、承销机构、律师事务所、会计师事务所等机构及其相关责任人员承担连带责任的主张有无异议',
+        '有无其他免责、减责事由',
+      ],
+    },
+  },
+]
+
+const EMBEDDED_LEGAL_DOCUMENT_CAUSES = CAUSE_TEMPLATES.map((definition) => definition.cause)
+
+function numbered(items) {
+  return items.map((item, index) => `${index + 1}. ${item}：{{${item}}}`).join('\n')
+}
+
+/** Rebuild the document body from the item lists (original item order preserved). */
+function buildTemplateContent(definition, documentType) {
+  const section = definition[documentType]
+  const isComplaint = documentType === 'complaint'
+  const title = isComplaint ? '民事起诉状' : '民事答辩状'
+  const partyLabel = isComplaint ? '原告、被告及第三人' : '答辩人及其他当事人'
+  const requestHeading = isComplaint ? '诉讼请求和依据' : '答辩事项和依据'
+  const factBlock = section.facts?.length ? `\n\n## 事实和理由\n${numbered(section.facts)}` : ''
+  return `# ${title}
+（${definition.cause}）
+
+> 使用要求：保持本模板的项目顺序；只写与案件有关的项目。优先从用户材料提取并核实事实，缺失信息使用【待核实：具体事项】标注，不得编造。
+
+## 案号与案由
+- 案号：{{案号}}
+- 案由：${definition.cause}
+
+## 当事人信息
+- ${partyLabel}：自然人应列明姓名、性别、出生日期、民族、工作单位、职务、联系方式、住所地和经常居住地；法人或非法人组织应列明名称、住所地、登记地、法定代表人或主要负责人、统一社会信用代码和组织类型。
+- 委托诉讼代理人：{{代理人姓名、单位、职务、联系方式及代理权限}}
+- 送达信息：{{送达地址、收件人、联系电话及电子送达方式}}
+
+## ${requestHeading}
+${numbered(section.requests)}${factBlock}
+
+## 管辖、保全与其他说明
+- 仲裁或法院管辖约定：{{管辖约定}}
+- 财产保全情况：{{是否申请及保全信息}}
+- 其他需要说明的内容：{{其他说明}}
+
+## 证据清单
+{{证据名称、来源、证明目的及页码或份数}}
+
+${isComplaint ? '此致\n\n{{受理法院}}\n\n具状人：{{原告签字或盖章}}' : '答辩人：{{签字或盖章}}'}
+
+日期：{{日期}}`
+}
+
+function normalizeQuery(value) {
+  return value.toLowerCase().replace(/\s+/g, '')
+}
+
+function matchDefinition(query) {
+  const normalized = normalizeQuery(query)
+  let best
+  for (const definition of CAUSE_TEMPLATES) {
+    for (const alias of definition.aliases) {
+      const normalizedAlias = normalizeQuery(alias)
+      if (!normalized.includes(normalizedAlias)) continue
+      if (!best || normalizedAlias.length > best.score) best = { definition, score: normalizedAlias.length }
+    }
+  }
+  return best?.definition
+}
+
+function normalizeLegalTemplateDocumentType(value) {
+  const normalized = String(value ?? '').trim().toLowerCase()
+  if (normalized === 'complaint' || normalized.includes('起诉')) return 'complaint'
+  if (normalized === 'answer' || normalized.includes('答辩')) return 'answer'
+  return undefined
+}
+
+function resolveEmbeddedLegalDocumentTemplate(input) {
+  const definition = matchDefinition(input.query)
+  if (!definition) return undefined
+  const documentLabel = input.documentType === 'complaint' ? '民事起诉状' : '民事答辩状'
+  return {
+    matched: true,
+    priority: 'embedded-after-user-template',
+    template: {
+      id: `embedded-${input.documentType}-${definition.cause}`,
+      name: `${documentLabel}（${definition.cause}）`,
+      cause: definition.cause,
+      documentType: input.documentType,
+      content: buildTemplateContent(definition, input.documentType),
+    },
+    instruction: '仅在当前任务没有用户上传或明确提供的自定义模板时使用；按模板项目顺序起草，材料缺失处使用【待核实：…】。',
+  }
+}
+
+/** Tool wrapper：非法 documentType = isError（原版 {matched:false, reason} + isError true）。 */
+function resolveLegalDocumentTemplateTool(args) {
+  const documentType = normalizeLegalTemplateDocumentType(args?.documentType)
+  if (!documentType) {
+    return { output: { matched: false, reason: 'documentType 必须为 complaint 或 answer' }, isError: true }
+  }
+  const query = String(args?.query ?? '').trim().slice(0, 4_000)
+  const template = resolveEmbeddedLegalDocumentTemplate({ query, documentType })
+  if (!template) {
+    return {
+      output: {
+        matched: false,
+        reason: '未匹配到内置模板，可根据材料自主生成结构。',
+        supportedCauses: EMBEDDED_LEGAL_DOCUMENT_CAUSES,
+      },
+    }
+  }
+  return { output: template }
+}
+
+// ---------------------------------------------------------------------------
+// request_document_preferences（7 类中文文书偏好问卷；A7 门经 runtime 回环）
+// ---------------------------------------------------------------------------
+
+const DOCUMENT_TYPE_LABELS = {
+  complaint: '起诉状/仲裁申请书',
+  answer: '答辩状/反诉状',
+  agency_opinion: '代理词/辩护词',
+  legal_opinion: '法律意见书/备忘录',
+  lawyer_letter: '律师函/催告函',
+  contract: '合同/协议',
+  judgment: '判决书/裁定书',
+  unknown: '法律文书',
+}
+
+export function normalizeDocumentPreferenceType(raw) {
+  const value = String(raw ?? '').toLowerCase().trim()
+  if (value.includes('complaint') || value.includes('起诉') || value.includes('仲裁申请')) return 'complaint'
+  if (value.includes('answer') || value.includes('答辩') || value.includes('反诉')) return 'answer'
+  if (value.includes('agency') || value.includes('代理词') || value.includes('辩护词')) return 'agency_opinion'
+  if (value.includes('opinion') || value.includes('memo') || value.includes('意见书') || value.includes('备忘录')) return 'legal_opinion'
+  if (value.includes('letter') || value.includes('律师函') || value.includes('催告')) return 'lawyer_letter'
+  if (value.includes('contract') || value.includes('合同') || value.includes('协议')) return 'contract'
+  if (value.includes('judgment') || value.includes('判决') || value.includes('裁定')) return 'judgment'
+  return 'unknown'
+}
+
+const opt = (label, description) => ({ label, description })
+const q = (header, id, question, options) => ({ header, id, question, options })
+
+/** 原 7 类中文问卷目录（逐字移植）。 */
+export function documentPreferenceQuestions(documentType) {
+  switch (documentType) {
+    case 'complaint':
+      return [
+        q('详细程度', 'verbosity', '您希望起诉状的详细程度如何?', [
+          opt('简要版', '核心事实+主要诉讼请求,适合简单案件快速立案'),
+          opt('标准版', '完整事实陈述、全部诉讼请求、主要法律依据'),
+          opt('详细版', '含完整证据清单、类案索引、详细法律论证'),
+        ]),
+        q('语气风格', 'tone', '您希望起诉状的语气风格如何?', [
+          opt('客观陈述', '平实叙述事实,不过度情绪化'),
+          opt('适度强调', '在关键事实和法律点上适度强调我方立场'),
+          opt('强硬主张', '明确有力地主张权利,强调对方违约/侵权严重性'),
+        ]),
+        q('证据呈现', 'evidence', '证据清单的呈现方式?', [
+          opt('仅列名称', '仅列出证据名称和份数'),
+          opt('附简要说明', '列明证据名称+简要证明目的'),
+          opt('附详细说明', '列明证据名称+详细证明目的+页码标注'),
+        ]),
+      ]
+    case 'answer':
+      return [
+        q('防御强度', 'defense_intensity', '您希望答辩状的防御强度如何?', [
+          opt('温和回应', '承认部分事实,软化争议,保留协商空间'),
+          opt('标准抗辩', '逐项反驳对方主张,提出我方事实和法律依据'),
+          opt('强硬反击', '全面否认对方主张,并为反诉做准备'),
+        ]),
+        q('反诉意向', 'counterclaim', '是否需要在答辩中处理反诉?', [
+          opt('不提反诉', '仅针对原告诉求进行答辩'),
+          opt('保留反诉权利', '在答辩中声明保留另行提起反诉的权利'),
+          opt('明确提出反诉', '在答辩状中直接提出反诉请求'),
+        ]),
+        q('焦点策略', 'focus_strategy', '您希望聚焦的答辩策略?', [
+          opt('聚焦程序瑕疵', '重点指出管辖、主体、诉讼时效等程序问题'),
+          opt('聚焦实体反驳', '重点针对事实认定和法律适用进行实体反驳'),
+          opt('双轨并行', '程序和实体问题同时展开'),
+        ]),
+      ]
+    case 'agency_opinion':
+      return [
+        q('论证深度', 'depth', '代理词的论证深度?', [
+          opt('简明扼要', '庭审口头补充用,抓重点'),
+          opt('标准书面代理词', '完整论证,适合提交法庭'),
+          opt('深度学术论证', '结合理论、学说、比较法进行深度论证'),
+        ]),
+        q('案例引用', 'case_citation', '案例引用策略?', [
+          opt('不引用案例', '仅依靠法律条文和事实论证'),
+          opt('引用指导性案例', '引用最高人民法院指导性案例'),
+          opt('类案+学术观点', '引用类案、学术观点和权威学说'),
+        ]),
+        q('价值衡量', 'value_balance', '除法律技术外,是否需要兼顾其他价值?', [
+          opt('仅法律技术分析', '聚焦法律要件和证据分析'),
+          opt('兼顾商业利益', '在分析中考虑商业影响和交易背景'),
+          opt('兼顾社会影响', '适当考虑裁判的社会效果和公共利益'),
+        ]),
+      ]
+    case 'legal_opinion':
+      return [
+        q('受众对象', 'audience', '这份法律意见书/备忘录的主要受众是谁?', [
+          opt('内部法务', '专业术语,无需解释基础概念'),
+          opt('业务团队', '简化法律分析,突出商业影响和可操作性'),
+          opt('高管', '结论优先,极简分析,突出决策要点'),
+          opt('外部监管', '合规导向,引用规范和标准'),
+        ]),
+        q('分析深度', 'depth', '分析深度要求?', [
+          opt('结论优先', '1-2页,直接回答核心问题'),
+          opt('标准分析', '5-10页,含背景+分析+结论'),
+          opt('深度研究', '含比较法、立法沿革、全面类案检索'),
+        ]),
+        q('案例引用', 'case_citation', '是否需要引用案例?', [
+          opt('不引用案例', '仅依靠法律条文分析'),
+          opt('引用关键案例', '引用指导性案例或关键类案'),
+          opt('全面类案检索', '进行较全面的类案检索并引用'),
+        ]),
+        q('行文形式', 'format', '行文形式偏好?', [
+          opt('严格段落', '以段落形式行文,避免过多列表'),
+          opt('允许适度结构化', '在保持段落为主的前提下允许层级标题和少量列表'),
+        ]),
+      ]
+    case 'lawyer_letter':
+      return [
+        q('紧迫程度', 'urgency', '律师函的紧迫程度?', [
+          opt('友好协商', '30日回复期,语气平和,强调协商解决'),
+          opt('正式催告', '15日回复期,语气正式,明确法律后果'),
+          opt('最后通牒', '7日回复期,语气强硬,明确将采取诉讼/仲裁'),
+        ]),
+        q('后果声明', 'consequence', '后果声明的强度?', [
+          opt('温和提示法律风险', '提示对方可能面临的法律风险'),
+          opt('明确声明将采取诉讼/仲裁', '明确告知逾期不回复将提起诉讼或仲裁'),
+          opt('全面声明', '声明将采取诉讼、保全、执行等全部措施'),
+        ]),
+        q('和解空间', 'settlement', '是否保留和解空间?', [
+          opt('保留协商空间', '在函件中表达愿意协商解决'),
+          opt('附条件和解方案', '提出具体和解条件'),
+          opt('不提及和解', '仅要求对方履行义务'),
+        ]),
+      ]
+    case 'contract':
+      return [
+        q('风险倾向', 'risk_tendency', '合同条款的风险倾向?', [
+          opt('平衡双方利益', '权利义务相对平衡,适合长期合作'),
+          opt('偏向我方保护', '在关键条款上偏向保护我方利益'),
+          opt('最大化我方权益', '尽可能争取对我方最有利的条款'),
+        ]),
+        q('条款密度', 'density', '合同条款的详细程度?', [
+          opt('框架协议', '主要条款+原则性约定'),
+          opt('标准详细合同', '完整条款,适合一般交易'),
+          opt('超详细', '含定义、陈述保证、交割条件等详细条款'),
+        ]),
+        q('争议解决', 'dispute_resolution', '争议解决方式?', [
+          opt('诉讼', '约定由我方所在地法院管辖'),
+          opt('仲裁', '约定明确仲裁机构'),
+          opt('先调解后诉讼', '约定先协商调解,不成再诉讼'),
+        ]),
+      ]
+    case 'judgment':
+      return [
+        q('说理详略', 'reasoning', '裁判文书的说理详略?', [
+          opt('简明', '争议不大案件,简要说理'),
+          opt('标准', '常规说理,覆盖主要争点'),
+          opt('充分', '疑难复杂案件,详细论证'),
+        ]),
+        q('案例引用', 'case_citation', '案例引用密度?', [
+          opt('不引用', '仅依据法律条文裁判'),
+          opt('指导性案例', '引用关键指导性案例'),
+          opt('全面引用', '全面引用类案支持裁判'),
+        ]),
+        q('格式严格度', 'formality', '格式严格度?', [
+          opt('严格法定', '严格遵循法院文书样式'),
+          opt('教学演示', '可适当标注说明,用于学习展示'),
+        ]),
+      ]
+    case 'unknown':
+    default:
+      return [
+        q('详细程度', 'verbosity', '您希望文书的详细程度如何?', [
+          opt('简要版', '抓住核心,简明扼要'),
+          opt('标准版', '结构完整,论述充分'),
+          opt('详细版', '内容详尽,论据完整'),
+        ]),
+        q('语气风格', 'tone', '您希望文书的语气风格如何?', [
+          opt('客观平实', '平实叙述,避免过度渲染'),
+          opt('适度强调', '在关键点上强调立场'),
+          opt('明确有力', '清晰有力地表达主张'),
+        ]),
+        q('受众对象', 'audience', '文书主要面向谁?', [
+          opt('专业人士', '使用专业术语,分析深入'),
+          opt('业务方/客户', '通俗易懂,突出要点'),
+          opt('司法机关', '规范严谨,符合提交要求'),
+        ]),
+      ]
+  }
+}
+
+/** request_document_preferences 执行器：归一文种 → 类型化问卷 → A7 门回环
+ * （POST /v1/runtime/user-inputs/ask；cancelled 镜像原 isError 语义）。 */
+async function requestDocumentPreferences(args, exec) {
+  const threadId = str(exec?.threadId)
+  if (threadId === '') {
+    return { output: { error: 'no thread context for request_document_preferences (start a turn first)' }, isError: true }
+  }
+  const documentType = normalizeDocumentPreferenceType(args?.documentType)
+  const questions = documentPreferenceQuestions(documentType)
+  const label = DOCUMENT_TYPE_LABELS[documentType]
+  const caseSummary = args?.caseSummary ? String(args.caseSummary).slice(0, 200) : ''
+  const prompt = caseSummary ? `请确认 ${label} 的生成偏好(案情:${caseSummary})` : `请确认 ${label} 的生成偏好`
+  let res
+  try {
+    res = await runtimePost('/v1/runtime/user-inputs/ask', { threadId, prompt, questions })
+  } catch (error) {
+    return { output: { error: `user input ask failed (${error instanceof Error ? error.message : String(error)})` }, isError: true }
+  }
+  if (res.status !== 200) {
+    return {
+      output: { error: `user input ask failed (${res.status}: ${res.body?.message ?? 'no message'})` },
+      isError: true,
+    }
+  }
+  const resolution = (res.body ?? {})
+  return {
+    output: { documentType, label, resolution },
+    ...(resolution.status === 'cancelled' ? { isError: true } : {}),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// document_skill_execute（本地 Word/PDF/Excel Skill 执行器移植）
+// ---------------------------------------------------------------------------
+
+const errorOutcome = (error, extra = {}) => ({ output: { status: 'error', error, ...extra }, isError: true })
+const errorMessage = (error) => (error instanceof Error ? error.message : String(error))
+const stringArg = (value) => (typeof value === 'string' ? value.trim() : '')
+const optionalStringArg = (value) => (value === undefined ? undefined : typeof value === 'string' ? value : undefined)
+
+/** null = 不是有界字符串数组。 */
+function stringArrayArg(value) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > MAX_ARG_COUNT) return null
+  const out = []
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length > MAX_ARG_CHARS) return null
+    out.push(item)
+  }
+  return out
+}
+
+function hasArg(args, name) {
+  const index = args.indexOf(name)
+  return index >= 0 && Boolean(args[index + 1])
+}
+
+/** kind/operation 各自必需的 worker 参数（原 missingDocumentWorkerArgs）。 */
+function missingDocumentWorkerArgs(kind, operation, args) {
+  const required = []
+  if (kind === 'docx' && operation === 'inspect') required.push('--input')
+  if (kind === 'docx' && (operation === 'normalize' || operation === 'page')) required.push('--input', '--output')
+  if (kind === 'docx' && operation === 'replace') required.push('--input', '--output', '--old', '--new')
+  if (kind === 'docx' && operation === 'template-fill') required.push('--input', '--output', '--values')
+  if (kind === 'xlsx' && operation === 'inspect') required.push('--input')
+  if (kind === 'xlsx' && operation === 'from-json') required.push('--spec', '--output')
+  if (kind === 'xlsx' && operation === 'replace') required.push('--input', '--output', '--find', '--replace')
+  return required.filter((flag) => !hasArg(args, flag))
+}
+
+function resolveWorkspacePath(value, workspace) {
+  const trimmed = value.trim()
+  if (!trimmed) return trimmed
+  if (trimmed === '~') return homedir()
+  if (trimmed.startsWith('~/')) return resolve(homedir(), trimmed.slice(2))
+  if (isAbsolute(trimmed)) return trimmed
+  return resolve(str(workspace) || process.cwd(), trimmed)
+}
+
+function resolveInlineOutputPath(value, workspace) {
+  const trimmed = value.trim()
+  if (isAbsolute(trimmed) || trimmed === '~' || trimmed.startsWith('~/')) return resolveWorkspacePath(trimmed, workspace)
+  const root = resolve(str(workspace) || process.cwd())
+  const absolute = resolve(root, trimmed)
+  if (absolute !== root && !absolute.startsWith(`${root}${sep}`)) {
+    throw new Error('relative outputPath must stay inside the thread workspace')
+  }
+  return absolute
+}
+
+function resolveWorkerPathArgs(args, workspace) {
+  const out = [...args]
+  for (let index = 0; index < out.length - 1; index += 1) {
+    const flag = out[index]
+    if (!flag || !PATH_ARGUMENTS.has(flag)) continue
+    const value = out[index + 1]
+    if (!value || value.startsWith('-')) continue
+    out[index + 1] = resolveWorkspacePath(value, workspace)
+    index += 1
+  }
+  return out
+}
+
+async function prepareDocumentWorkerArgs(input) {
+  if (input.content === undefined || !input.outputPath) {
+    return { workerArgs: resolveWorkerPathArgs(input.args, input.workspace), cleanup: async () => undefined }
+  }
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const resolvedOutputPath = resolveInlineOutputPath(input.outputPath, input.workspace)
+  const temporaryRoot = await mkdtemp(join(tmpdir(), 'juscite-document-source-'))
+  const sourcePath = join(temporaryRoot, 'source.md')
+  try {
+    await writeFile(sourcePath, input.content, 'utf8')
+  } catch (error) {
+    await rm(temporaryRoot, { recursive: true, force: true }).catch(() => undefined)
+    throw error
+  }
+  const workerArgs = ['--input', sourcePath, '--output', resolvedOutputPath, '--profile', input.profile || 'legal-default']
+  return { workerArgs, cleanup: () => rm(temporaryRoot, { recursive: true, force: true }).catch(() => undefined) }
+}
+
+let skillRootCache
+
+/** Skill root 定位（runtime SkillCatalog 同发现口径的窄移植）：candidate 根
+ * 顺序 = 用户 supplemental（install 语义装完即可用）> 打包 resources/skills >
+ * 开发组装树；匹配 = skill.json id / SKILL.md frontmatter name 恰为
+ * legal-document-formatting。进程内缓存一次（原实现同款）。 */
+function candidateSkillRoots() {
+  const roots = []
+  // runtime serve-entry 注入的标准资源根（SkillCatalog 同名 env；单一真源）。
+  const injected = str(process.env.JUSCITE_SKILL_ROOTS)
+  if (injected !== '') {
+    for (const part of injected.split(delimiter)) {
+      const value = part.trim()
+      if (value !== '') roots.push(value)
+    }
+  }
+  const userRoot = str(process.env.JUSCITE_USER_SKILL_ROOT) || join(homedir(), '.juscite', 'skills')
+  roots.push(userRoot)
+  const packaged = join(dirname(process.execPath), 'resources', 'skills')
+  if (existsSync(packaged)) roots.push(packaged)
+  let dir = dirname(fileURLToPath(import.meta.url))
+  for (let i = 0; i < 8; i++) {
+    const candidate = join(dir, 'packaging', 'out', 'app-dir', 'resources', 'skills')
+    if (existsSync(candidate)) { roots.push(candidate); break }
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return roots
+}
+
+/** 从目录读 skill id（skill.json id 优先，legacy SKILL.md frontmatter name 兜底）。 */
+function skillIdOf(skillDir) {
+  const manifestPath = join(skillDir, 'skill.json')
+  if (existsSync(manifestPath)) {
+    try {
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+      if (typeof manifest?.id === 'string' && manifest.id.trim() !== '') return manifest.id.trim()
+    } catch { /* 坏 manifest = 视为不匹配 */ }
+  }
+  const mdPath = join(skillDir, 'SKILL.md')
+  if (existsSync(mdPath)) {
+    const head = readFileSync(mdPath, 'utf8').slice(0, 800)
+    const m = head.match(/^name:\s*(.+)$/m)
+    if (m) return m[1].trim()
+  }
+  return undefined
+}
+
+function documentSkillRoot() {
+  if (skillRootCache !== undefined) return skillRootCache || undefined
+  for (const root of candidateSkillRoots()) {
+    if (!existsSync(root)) continue
+    let entries = []
+    try {
+      entries = readdirSync(root)
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      const skillDir = join(root, entry)
+      try {
+        if (!statSync(skillDir).isDirectory()) continue
+      } catch {
+        continue
+      }
+      if (skillIdOf(skillDir) === 'legal-document-formatting') {
+        skillRootCache = skillDir
+        return skillDir
+      }
+    }
+  }
+  skillRootCache = null
+  return undefined
+}
+
+function bundledOfficePython(skillRoot) {
+  const resourcesRoot = join(skillRoot, '..', '..')
+  const candidate = process.platform === 'win32'
+    ? join(resourcesRoot, 'office-runtime', 'python', 'python.exe')
+    : join(resourcesRoot, 'office-runtime', 'python', 'bin', 'python3')
+  return existsSync(candidate) ? candidate : undefined
+}
+
+/** 打包态（app.asar / app.asar.unpacked 邻接 resources/）缺 bundled runtime =
+ * 具名 reinstall 错误（终用户运行时装配禁用，原版同款）。 */
+function isPackagedSkillRoot(skillRoot) {
+  const resourcesRoot = join(skillRoot, '..', '..')
+  return existsSync(join(resourcesRoot, 'app.asar')) || existsSync(join(resourcesRoot, 'app.asar.unpacked'))
+}
+
+function pythonCandidates(skillRoot) {
+  const bundled = bundledOfficePython(skillRoot)
+  if (bundled) {
+    return [{ command: bundled, prefix: [], env: { PYTHONHOME: join(skillRoot, '..', '..', 'office-runtime', 'python') } }]
+  }
+  if (isPackagedSkillRoot(skillRoot)) return []
+  const seen = new Set()
+  const out = []
+  const add = (command, prefix = []) => {
+    const value = command?.trim()
+    if (!value) return
+    const id = `${value}\u0000${prefix.join('\u0000')}`
+    if (seen.has(id)) return
+    seen.add(id)
+    out.push({ command: value, prefix })
+  }
+  add(process.env.JUSCITE_OFFICE_PYTHON)
+  add(process.env.JUSCITE_SKILL_PYTHON)
+  add(process.env.JUSCITE_PYTHON)
+  add(process.env.JUSCITE_OCR_PYTHON)
+  add('python3')
+  add('python')
+  if (process.platform === 'win32') add('py', ['-3'])
+  return out
+}
+
+function runProcess(command, args, cwd, timeoutMs, extraEnv = {}) {
+  return new Promise((resolveResult) => {
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let child
+    try {
+      child = spawn(command, args, {
+        cwd,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...extraEnv },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (error) {
+      resolveResult({ stdout, stderr, exitCode: null, error: errorMessage(error) })
+      return
+    }
+    const append = (current, chunk) => {
+      const next = current + (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : chunk)
+      return next.length <= MAX_OUTPUT_CHARS ? next : next.slice(-MAX_OUTPUT_CHARS)
+    }
+    child.stdout?.on('data', (chunk) => { stdout = append(stdout, chunk) })
+    child.stderr?.on('data', (chunk) => { stderr = append(stderr, chunk) })
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolveResult({ stdout, stderr, ...result })
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeoutMs)
+    child.on('error', (error) => finish({ exitCode: null, error: errorMessage(error) }))
+    child.on('close', (code) => {
+      finish({ exitCode: code, ...(timedOut ? { error: `document Skill execution timed out after ${timeoutMs}ms` } : {}) })
+    })
+  })
+}
+
+async function findPython(skillRoot) {
+  for (const candidate of pythonCandidates(skillRoot)) {
+    const looksLikePath = isAbsolute(candidate.command) || candidate.command.includes('/') || candidate.command.includes('\\')
+    if (looksLikePath && !existsSync(candidate.command)) continue
+    const result = await runProcess(
+      candidate.command,
+      [...candidate.prefix, '-c', 'import sys; raise SystemExit(0 if sys.version_info[:2] >= (3,10) else 1)'],
+      process.cwd(),
+      8_000,
+      candidate.env,
+    )
+    if (!result.error && result.exitCode === 0) return candidate
+  }
+  return undefined
+}
+
+function parseWorkerJson(stdout) {
+  const lines = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    try {
+      const parsed = JSON.parse(lines[index] ?? '')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    } catch {
+      // 继续向前扫（库噪声可能写在 JSON 之后）
+    }
+  }
+  return undefined
+}
+
+/** 原版 deterministicPdfPayloadError。 */
+function deterministicPdfPayloadError(payload) {
+  if (payload.status !== 'ok') return undefined
+  const verification = payload.verification && typeof payload.verification === 'object' && !Array.isArray(payload.verification)
+    ? payload.verification
+    : {}
+  if (payload.converter !== 'juscite-reportlab-bundled') {
+    return 'PDF worker used an untrusted external converter instead of Juscite bundled rendering.'
+  }
+  if (verification.songti_embedded !== true || verification.font_program_embedded !== true || verification.external_office_used !== false) {
+    return 'PDF worker did not prove that the bundled Chinese font was embedded without external Office/PDF software.'
+  }
+  return undefined
+}
+
+/** 原版 hasStructuralOfficeFallbackEvidence 逐行移植（runtime server/
+ * office-fallback.ts:41 同判定闭集）。 */
+function hasStructuralOfficeFallbackEvidence(detail) {
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return false
+  const record = detail
+  if (record.tracked_changes === true || record.macros === true) return true
+  if (typeof record.spanning_paragraphs === 'number' && record.spanning_paragraphs > 0) return true
+  if (Array.isArray(record.keys) && record.keys.length > 0) return true
+  if (
+    typeof record.legacy_format === 'string' &&
+    (record.legacy_format === '.doc' || record.legacy_format === '.xls' || record.legacy_format === '.ppt') &&
+    record.local_conversion_attempted === true
+  ) {
+    return true
+  }
+  return false
+}
+
+const DOCUMENT_UNSUPPORTED_MARKER = 'JUSCITE_DOCUMENT_UNSUPPORTED'
+
+/** office fallback 资格标记：回环打 runtime 既有 /v1/runtime/office-fallback/
+ * mark 面（注册表在 runtime 内存；request_office_fallback 消费面不动）。 */
+async function markOfficeFallbackEligible(threadId, turnId, evidence) {
+  try {
+    const res = await runtimePost('/v1/runtime/office-fallback/mark', {
+      threadId, turnId, reason: evidence.reason, operation: evidence.operation,
+    })
+    return res.status === 200 && res.body?.marked === true
+  } catch {
+    return false
+  }
+}
+
+/** document_skill_execute 完整实现（原语义逐段移植；workspace/turnId 由宿主
+ * 注入 exec——上下文管线接线见 runtime mcp/call dsh 分支与 exec 扩展）。 */
+export async function documentSkillExecute(args, exec) {
+  const kind = stringArg(args?.kind)
+  const operation = stringArg(args?.operation)
+  const workerArgs = stringArrayArg(args?.args)
+  const content = optionalStringArg(args?.content)
+  const outputPath = optionalStringArg(args?.outputPath)
+  const profile = optionalStringArg(args?.profile)
+  const workspace = typeof exec?.workspace === 'string' ? exec.workspace : undefined
+
+  if (args?.content !== undefined && content === undefined) return errorOutcome('content must be a string')
+  if (args?.outputPath !== undefined && outputPath === undefined) return errorOutcome('outputPath must be a string')
+  if (args?.profile !== undefined && profile === undefined) return errorOutcome('profile must be a string')
+  if (!kind || !OPERATIONS[kind]) return errorOutcome(`unsupported document worker kind: ${kind || '(empty)'}`)
+  if (!operation || !OPERATIONS[kind]?.has(operation)) {
+    return errorOutcome(`unsupported ${kind} operation: ${operation || '(empty)'}; supported operations: ${[...(OPERATIONS[kind] ?? [])].join(', ')}`)
+  }
+  if (!workerArgs) return errorOutcome('args must be a bounded string array')
+  if (content !== undefined && content.length > MAX_INLINE_CONTENT_CHARS) {
+    return errorOutcome(`content exceeds ${MAX_INLINE_CONTENT_CHARS} characters`)
+  }
+  if (content !== undefined && !content.trim()) return errorOutcome('content must not be empty for inline document creation')
+  if (content !== undefined && HISTORY_PLACEHOLDER_RE.test(content)) {
+    return errorOutcome('content contains a history/cache-hygiene placeholder. Send the complete final Markdown正文 verbatim in this call; do not send a preview, omitted/truncated marker, or meta-comment.')
+  }
+  const supportsInlineContent = kind === 'docx' && operation === 'from-markdown'
+  if (content !== undefined && !supportsInlineContent) {
+    return errorOutcome('inline content is supported only for docx/from-markdown; use open-kimi-ppt for presentation creation')
+  }
+  if (content !== undefined && !outputPath) return errorOutcome('outputPath is required for inline docx/from-markdown content')
+  if (outputPath !== undefined && content === undefined) {
+    return errorOutcome('outputPath is a top-level option only for inline docx/from-markdown; use args otherwise')
+  }
+  if (outputPath && (outputPath.length > MAX_PATH_CHARS || !outputPath.toLowerCase().endsWith('.docx'))) {
+    return errorOutcome('outputPath must be a bounded .docx path')
+  }
+  if (content !== undefined && workerArgs.length > 0) {
+    return errorOutcome('args cannot be combined with inline content; use content, outputPath, and profile only')
+  }
+  if (profile && !DOCUMENT_PROFILES.has(profile)) return errorOutcome(`unsupported document profile: ${profile}`)
+  if (profile && (content === undefined || kind !== 'docx')) {
+    return errorOutcome('profile is a top-level option only for inline docx/from-markdown; use args for other operations')
+  }
+  if (kind === 'docx' && operation === 'from-markdown' && content === undefined && (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output'))) {
+    return errorOutcome('docx/from-markdown requires inline content + outputPath, or args containing --input and --output')
+  }
+  if (kind === 'pdf' && operation === 'from-docx' && (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output'))) {
+    return errorOutcome('pdf/from-docx requires args containing --input and --output')
+  }
+  const missing = missingDocumentWorkerArgs(kind, operation, workerArgs)
+  if (missing.length > 0) {
+    return errorOutcome(`${kind}/${operation} requires args containing: ${missing.join(', ')}`)
+  }
+
+  const skillRoot = documentSkillRoot()
+  if (!skillRoot) return errorOutcome('legal-document-formatting Skill is unavailable')
+  const runner = join(skillRoot, 'scripts', 'skill_runner.py')
+  try {
+    if (!statSync(runner).isFile()) throw new Error('managed document Skill runner is missing')
+  } catch (error) {
+    return errorOutcome(errorMessage(error))
+  }
+  const python = await findPython(skillRoot)
+  if (!python) {
+    return {
+      output: {
+        status: 'error',
+        stage: 'runtime',
+        error: 'Bundled Office Python runtime is missing or cannot start. Reinstall Juscite; end-user runtime setup is disabled.',
+        office_fallback_allowed: false,
+      },
+      isError: true,
+    }
+  }
+
+  let prepared
+  try {
+    prepared = await prepareDocumentWorkerArgs({ args: workerArgs, content, outputPath, profile, workspace })
+  } catch (error) {
+    return errorOutcome(errorMessage(error))
+  }
+  const result = await runProcess(
+    python.command,
+    [...python.prefix, runner, kind, operation, ...prepared.workerArgs],
+    skillRoot,
+    WORKER_TIMEOUT_MS,
+    python.env,
+  ).finally(prepared.cleanup)
+  if (result.error) {
+    return { output: { status: 'error', stage: 'runtime', error: result.error, office_fallback_allowed: false }, isError: true }
+  }
+  const payload = parseWorkerJson(result.stdout)
+  if (!payload) {
+    return {
+      output: {
+        status: 'error',
+        stage: 'worker',
+        error: (result.stderr || result.stdout || 'document worker returned no JSON').slice(-2_400),
+        office_fallback_allowed: false,
+      },
+      isError: true,
+    }
+  }
+  if (kind === 'pdf' && operation === 'from-docx') {
+    const verificationError = deterministicPdfPayloadError(payload)
+    if (verificationError) {
+      return { output: { status: 'error', stage: 'verification', error: verificationError, office_fallback_allowed: false }, isError: true }
+    }
+  }
+  // 旧版 worker 兼容清理。Fallback 授权本身是 runtime 内存面；模型造的文件
+  // 解不了锁（原版同款）。
+  const fallbackTicket = typeof payload.fallback_ticket === 'string' ? payload.fallback_ticket : ''
+  if (fallbackTicket) {
+    try {
+      unlinkSync(fallbackTicket)
+    } catch { /* 幂等 */ }
+  }
+  delete payload.fallback_ticket
+  delete payload.fallback
+  let fallbackAvailable = false
+  if (payload.status === 'unsupported' && payload.marker === DOCUMENT_UNSUPPORTED_MARKER && hasStructuralOfficeFallbackEvidence(payload.detail)) {
+    const reason = stringArg(payload.reason)
+    const threadId = str(exec?.threadId)
+    if (reason && exec?.turnId && threadId !== '') {
+      fallbackAvailable = await markOfficeFallbackEligible(threadId, exec.turnId, {
+        reason,
+        operation: stringArg(payload.operation) || operation,
+      })
+    }
+  }
+  const output = {
+    ...payload,
+    kind,
+    ...(fallbackAvailable ? { fallback_available: true } : { office_fallback_allowed: false }),
+  }
+  return { output, isError: result.exitCode !== 0 || payload.status === 'error' }
+}
+
+// ---------------------------------------------------------------------------
+// 工具注册面（EXACT-NAME；描述/schema 与原 runtime 定义逐字段同形）
+// ---------------------------------------------------------------------------
+
+/** 三工具挂载（docs apply 调用一次）。 */
+export function registerDocTools(ctx) {
+  ctx.tools.register(defineTool({
+    name: 'document_skill_execute',
+    description:
+      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
+    parameters: {
+      kind: { type: 'string', required: true, description: 'Worker family.', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
+      operation: {
+        type: 'string',
+        required: true,
+        description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
+        enum: ['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
+      },
+      content: { type: 'string', description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.' },
+      outputPath: { type: 'string', description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.' },
+      profile: { type: 'string', description: 'Optional Word formatting profile for inline docx/from-markdown.', enum: ['legal-default', 'academic', 'litigation'] },
+      args: { type: 'array', description: 'Advanced worker arguments after the operation, e.g. ["--input","a.docx","--output","b.docx"]. Paths may be relative to the thread workspace.', items: { type: 'string' } },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      const outcome = await documentSkillExecute(args, exec)
+      return outcome.isError === true ? { ...outcome.output, isError: true } : outcome.output
+    },
+    presentCall: () => ({ card: 'generic', title: '文书 Skill 执行', kind: 'write' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'request_document_preferences',
+    description:
+      'Request document drafting preferences from the user before generating a legal document. Given a document type (complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment) and an optional case summary, this tool presents document-type-specific Chinese preference questions and returns the user selections. Always call this tool before drafting any legal document when a document-drafting skill is active.',
+    parameters: {
+      documentType: {
+        type: 'string',
+        required: true,
+        description: 'Type of legal document to draft. Use one of: complaint, answer, agency_opinion, legal_opinion, lawyer_letter, contract, judgment. Use "unknown" if uncertain.',
+      },
+      caseSummary: { type: 'string', description: 'Optional brief summary of the case or document context, used to personalize the prompt.' },
+    },
+    policy: 'auto',
+    execute: async (args, exec) => {
+      const outcome = await requestDocumentPreferences(args, exec)
+      return outcome.isError === true ? { ...outcome.output, isError: true } : outcome.output
+    },
+    presentCall: () => ({ card: 'generic', title: '文书偏好确认', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'resolve_legal_document_template',
+    description:
+      'Resolve a hidden built-in legal document template by document type and case context. Use this before autonomously drafting a civil complaint or civil answer when the user has not supplied or selected a custom template. A user-uploaded or explicitly supplied custom template always has higher priority and must not be overridden. If a matching embedded template is returned, follow its structure before creating a structure from scratch.',
+    parameters: {
+      documentType: { type: 'string', required: true, description: 'Use complaint for 民事起诉状 and answer for 民事答辩状.', enum: ['complaint', 'answer'] },
+      query: { type: 'string', required: true, description: 'Case cause and concise task context. Include the exact or likely案由, such as 民间借贷纠纷、物业服务合同纠纷.' },
+    },
+    policy: 'auto',
+    execute: async (args) => {
+      const outcome = resolveLegalDocumentTemplateTool(args)
+      return outcome.isError === true ? { ...outcome.output, isError: true } : outcome.output
+    },
+    presentCall: () => ({ card: 'generic', title: '内置模板解析', kind: 'read' }),
+  }))
+}
