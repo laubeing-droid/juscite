@@ -30,6 +30,11 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readZipEntries } from './zip.mjs'
+// 技能域搬迁承接面（2026-11-25，主-5 小木作搬迁）：原 runtime 过渡件四件
+// （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
+// + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
+// /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型工具 EXACT-NAME 出线）。
+import { createSkillsCatalogService, mountCatalogFace, registerCatalogTools } from './catalog.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-skills'
@@ -534,7 +539,7 @@ function installInput(input) {
 
 /* ------------------------------------------------------------------ tools -- */
 
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
   // Juscite 宿主 compat 补丁（批7-01，主仓 issue #19；上游基线 2eeefb3c50 原样无此段）：
   // 上游 DSH 对无 execute 的 defineTool 惰性校验（skills 七工具在 engine 内只走
   // /api/juscite-skills HTTP 面），Juscite 宿主翻译面挂载期硬校验 execute 必有
@@ -710,6 +715,17 @@ export function apply(ctx) {
   }))
 
   const json = (payload, status = 200) => Response.json(payload, { status })
+
+  // 技能域搬迁承接面（2026-11-25，主-5 小木作搬迁·登记单规则 4）：目录/注入/
+  // 自定义箱三服务组装 + /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型
+  // 工具（search_skills/load_skill/refresh_skills/install_skill）EXACT-NAME 出线。
+  // 定位链全链无着落（JUSCITE_DATA_DIR 缺席）= 此处具名抛错（挂载失败不静默
+  // ——与 docs shelf/cases registry 同款 fail-closed）；与既有 /api/juscite-skills
+  // 管理面互不重叠路径段，既有面零触碰（器官禁令）。
+  const skillsCatalog = createSkillsCatalogService(config)
+  mountCatalogFace(ctx, skillsCatalog, json)
+  registerCatalogTools(ctx, skillsCatalog)
+
   const apiRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
     path: `/api/juscite-skills${path}`,
     methods,

@@ -78,8 +78,18 @@ if (!check('build/fresh', 'HEAD runtime 临时 tsc 构建成功（exit 0）', bu
 }
 process.on('exit', () => { try { rmSync(RT_BUILD, { recursive: true, force: true }); } catch { /* best effort */ } });
 
-const { SkillCatalog } = await import(pathToFileURL(join(RT_BUILD, 'tools', 'skill-catalog.js')).href);
-check('boot/import', '真编译产物 skill-catalog.js 导入成功（SkillCatalog 构造器在位）', typeof SkillCatalog === 'function');
+// 技能域搬迁（2026-11-25）：stage-verify-replace 安装语义随过渡件退役——被测面
+// 改 skills DSH 插件承接模块（junction shim 直 import；语义逐函数移植）。
+const CATMOD = mkdtempSync(join(tmpdir(), 'juscite-70-catmod-'));
+{
+  const fsMod = await import('node:fs');
+  fsMod.mkdirSync(join(CATMOD, 'node_modules', '@deepseek-ai'), { recursive: true });
+  fsMod.symlinkSync(join(REPO_ROOT, 'runtime', 'dsh-shims', '@deepseek-ai', 'dsh-tools'), join(CATMOD, 'node_modules', '@deepseek-ai', 'dsh-tools'), 'junction');
+  fsMod.copyFileSync(join(REPO_ROOT, 'plugins', 'dsh-engine', 'skills', 'catalog.js'), join(CATMOD, 'catalog.js'));
+  process.on('exit', () => { try { fsMod.rmSync(CATMOD, { recursive: true, force: true }); } catch { /* best effort */ } });
+}
+const { SkillsCatalog } = await import(pathToFileURL(join(CATMOD, 'catalog.js')).href);
+check('boot/import', 'skills 插件承接模块导入成功（SkillsCatalog 构造器在位）', typeof SkillsCatalog === 'function');
 
 // ---------------------------------------------------------------------------
 // 2) 合成技能根 + 夹具（V1/V2 同目录名不同父目录；全部带 #30 渠道声明）
@@ -155,7 +165,7 @@ console.log('== 3) defect-shape contrast: reference cp-merge reproduces the tick
   check('D1-merge-residue', '参考实现（旧码同款合并）→ 目标残留旧文件（skill.json+old.md 与新 SKILL.md 混装）',
     dListing.includes('skill.json') && dListing.includes('old.md') && dListing.includes('SKILL.md'), JSON.stringify(dListing));
   // 同一真加载器：残留旧 manifest 继续控制加载（票面锚 loadedAfterUpgrade=OLD_INSTRUCTIONS）
-  const dCatalog = new SkillCatalog({ roots: [D_ROOT], nativeRoots: [D_ROOT], userSkillRoot: D_ROOT, legacySkillMd: true });
+  const dCatalog = new SkillsCatalog({ roots: [D_ROOT], nativeRoots: [D_ROOT], userSkillRoot: D_ROOT, legacySkillMd: true });
   await dCatalog.refresh();
   const dLoaded = dCatalog.load('merge-anchor');
   check('D2-loaded-old', '真加载器读到旧正文（票面锚 loadedAfterUpgrade=OLD_INSTRUCTIONS 复现）',
@@ -166,7 +176,7 @@ console.log('== 3) defect-shape contrast: reference cp-merge reproduces the tick
 // 4) R 段：真实现 stage-verify-replace（票面验收主体）
 // ---------------------------------------------------------------------------
 console.log('== 4) repair face: stage-verify-replace install ==');
-const catalog = new SkillCatalog({ roots: [NATIVE_ROOT], nativeRoots: [NATIVE_ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
+const catalog = new SkillsCatalog({ roots: [NATIVE_ROOT], nativeRoots: [NATIVE_ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
 await catalog.refresh();
 const targetDir = join(USER_ROOT, 'overwrite-target');
 
@@ -268,14 +278,16 @@ console.log('== 5) pre-swap failure face: occupied target keeps the old package 
 // ---------------------------------------------------------------------------
 console.log('== 6) static pins ==');
 {
-  const src = read(join(RUNTIME, 'src', 'tools', 'skill-catalog.ts'));
-  check('W1-stage-dir', 'install 改暂存制：mkdtemp 隔离点目录（发现面跳过点目录）',
+  // 技能域搬迁（2026-11-25）：源码钉改指承接面（skills 插件 catalog.js，语义
+  // 逐函数移植；runtime tools/skill-catalog.ts 已退役）。
+  const src = read(join(REPO_ROOT, 'plugins', 'dsh-engine', 'skills', 'catalog.js'));
+  check('W1-stage-dir', 'install 改暂存制：mkdtemp 隔离点目录（发现面跳过点目录；承接面=catalog.js）',
     src.includes("mkdtemp(join(userSkillRoot, '.install-staging-'))"));
-  check('W2-swap-rollback', '备份+整目录换入+finally 回滚（票面处置原文逐字落地）',
+  check('W2-swap-rollback', '备份+整目录换入+finally 回滚（票面处置原文逐字落地；承接面=catalog.js）',
     src.includes('await rename(targetPath, backupPath)') && src.includes('if (!replaced) await rename(backupPath, targetPath)'));
-  check('W3-old-merge-gone', '原缺陷语句（cp 直入既有目标=逐文件合并）零残留',
-    !src.includes('await cp(resolvedSource, targetPath'));
-  check('W4-staged-verify', '暂存包验证（与源检查同款 manifest+containment 契约）',
+  check('W3-old-merge-gone', '原缺陷语句（cp 直入既有目标=逐文件合并）零残留（runtime src 撤除+承接面双扫）',
+    !src.includes('await cp(resolvedSource, targetPath') && !existsSync(join(RUNTIME, 'src', 'tools', 'skill-catalog.ts')));
+  check('W4-staged-verify', '暂存包验证（与源检查同款 manifest+containment 契约；承接面=catalog.js）',
     src.includes("assertInsideSkillRoot(stagedPath, stagedManifest.entry, 'entry')"));
 }
 

@@ -346,14 +346,14 @@ if (process.argv.includes('--silence-child') || process.argv.includes('--hardcap
       'bash', 'edit', 'write', 'read', 'grep', 'webfetch', 'websearch', 'task',
       'pkulaw-search', 'yuandian_search', 'qcc-legal-lookup',
       'rawcurl_govcn', 'mcp_faban_fetch', 'juscite-gui_todo_write',
-      'load_skill', 'compress_context',
+      'data_compliance', 'compress_context',
     ];
     rig.turns.startTurn(rig.thread.id, { prompt: 'wl' });
     await sleep(250);
     const t = rig.calls.promptAsync[0]?.tools ?? {};
-    check('S6-1', '⑥ 白名单硬失败触发：未配置外部源（rawcurl_govcn/mcp_faban_fetch/pkulaw-* 前缀）恒 false，绝不静默放行；具名清单内放行',
+    check('S6-1', '⑥ 白名单硬失败触发：未配置外部源（rawcurl_govcn/mcp_faban_fetch/pkulaw-* 前缀）恒 false，绝不静默放行；具名清单内放行（load_skill 已出静态表=负向随迁，技能域搬迁 2026-11-25）',
       t.rawcurl_govcn === false && t.mcp_faban_fetch === false && t['pkulaw-search'] === false && t.yuandian_search === false
-      && t['qcc-legal-lookup'] === false && t['juscite-gui_todo_write'] === true && t.load_skill === true && t.compress_context === true && t.bash === false,
+      && t['qcc-legal-lookup'] === false && t['juscite-gui_todo_write'] === true && t.data_compliance === true && t.compress_context === true && t.bash === false,
       JSON.stringify(t));
   } finally {
     rig.done();

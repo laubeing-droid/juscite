@@ -767,3 +767,32 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   probe-122-model-outlet POOL_TOOLS 58→61；probe-116 M3 docs 18→21。
 - 门禁：GATES-FIVE ALL PASS（b9=skip）。runtime/dist 重建+asar-src 两镜
   robocopy /MIR 同步（app-dir/交付 zip=打包轮另账不变）。
+
+
+## 技能域搬迁（2026-11-25，主-5 小木作搬迁·登记单规则 4）
+
+- 原 runtime 过渡件四件（tools/skill-catalog.ts + tools/skill-injection.ts +
+  modules/skills-custombin.ts + server/skills.ts）→ 本池 skills 包承接
+  （@juscite/dsh-skills 扩容 7→11 工具，池仍 12 包）。
+- catalog.js 新件：SkillsCatalog/SkillsInjector/SkillsCustomBin 三服务语义逐函数
+  移植（逻辑改写零复制）；G2 exact 路由 13 条（/api/juscite-skills-catalog/*：
+  list/refresh[?notify=0]/install/detail/state/diagnostics/resolve-turn/资源三面/
+  custombin 三面=动词路由形状 body 传 id；池 G2 117→130）；四模型工具
+  search_skills/load_skill/refresh_skills/install_skill EXACT-NAME 出线（名/描述/
+  参数/policy 逐字段保持原 mcp-server 定义；execute 错误改 {output,isError} 出线=
+  宿主约定，原 ToolError 文案逐字）。
+- 存储零数据迁移：技能根 env JUSCITE_SKILL_ROOTS（serve-entry 注入缝既有）+用户根
+  JUSCITE_USER_SKILL_ROOT > ~/.juscite/skills + 自定义箱 <JUSCITE_DATA_DIR>/
+  skills/{custom,.trash}（runtime http-server 原硬编码同式推导；全链无着落=挂载期
+  具名抛错 fail-closed）。既有 /api/juscite-skills 管理面零触碰（器官禁令）。
+- 工具目录变更：refresh/install 工具与路由经 JUSCITE_RUNTIME_URL 回环 POST
+  /v1/runtime/tool-catalog/changed 既有面（原跨进程通知同名同义；runtime 侧重扫
+  缝 server/skills-bridge.ts skillsCatalogRescan→/refresh?notify=0——通知↔重扫
+  不互递归）。
+- install_skill 审批卡 instructions 摘要（S4/A12）仍由 runtime approval-gate 键名
+  触发（I-3 shimExecPipeline ③ 同一 askToolApproval）；PIT #49 预览口径随迁
+  runtime server/install-preview.ts 缝件（与 catalog.js 同一判定语义两处消费）。
+- 探针：probe-b4-d2-skills/probe-b3-tools-skills/probe-b4-d3-inject/
+  probe-c3-skills-custombin 四件重写承接门（25/23/27/17 checks ×2 全绿）+
+  probe-b7-12/49/70 改插件模块直驱+12 件联动重锚全绿；门禁 GATES-FIVE ALL PASS
+  b9=skip；runtime/dist 重建+asar-src 两镜同步；零 push 零 PR。

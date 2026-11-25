@@ -29,3 +29,28 @@
 
 `GET /api/juscite-skills/state`、`GET /skill?name=`、`GET /trash`、
 `POST /install`、`/uninstall`、`/restore`、`/save-custom`、`/import`（`application/zip` 原始字节或 `{path}`）。
+
+
+## 技能域搬迁承接面（2026-11-25，catalog.js）
+
+原 runtime 过渡件四件（skill-catalog/skill-injection/skills-custombin/server-skills）
+随主-5 小木作搬迁退役，本包 catalog.js 承接（语义逐函数移植）：
+
+- 工具（EXACT-NAME，与既有七管理工具并存）：`search_skills` / `load_skill` /
+  `refresh_skills` / `install_skill`（policy auto/auto/auto/on-request，
+  I-3 审批门同表；install_skill 审批卡携 instructions 摘要）。
+- HTTP（G2 exact，`/api/juscite-skills-catalog/*`，runtime 经
+  `/v1/dsh/plugin-api/*` 分派行访问；壳侧 JUSCITE_SKILLS_PATH 已重锚）：
+  `GET /list`、`POST /refresh`、`POST /install`、`GET /detail?id=`、
+  `GET /state`、`GET /diagnostics`、`POST /resolve-turn`、
+  `GET /resources?skill=`、`GET /resource?skill=&path=`、
+  `POST /resources-search`、`GET|POST /custombin/skills`、
+  `POST /custombin/skills/delete`、`POST /custombin/skills/restore`。
+- 定位链（零数据迁移，磁盘即数据面）：技能根 `JUSCITE_SKILL_ROOTS`（serve-entry
+  注入缝）+ `JUSCITE_NATIVE_SKILL_ROOTS` + 用户根 `JUSCITE_USER_SKILL_ROOT >
+  ~/.juscite/skills`；自定义箱 `<JUSCITE_DATA_DIR>/skills/custom` 与
+  `/skills/.trash`；全技能面关 `JUSCITE_SKILLS=off|0|false`。
+- 不变量：PIT #49 entry/assets containment（词法+realpath）、PIT #70
+  stage-verify-replace 安装、批7-12 #30 渠道声明契约（无 catalog.json 拒装
+  fail-closed）、D3 注入口径（活动上限 3 / 预算 24KB / 外语门 / supplemental
+  仅显式）逐项保持 runtime 原版。

@@ -936,7 +936,7 @@
     {
       "file": "probe-b3-tools-skills.mjs",
       "name": "probe-b3-tools-skills.mjs",
-      "title": "B3 技能四工具固化守卫（2026-11-15）。",
+      "title": "B3 技能四工具承接门（2026-11-25，主-5 小木作搬迁）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -958,7 +958,7 @@
     {
       "file": "probe-b4-d2-skills.mjs",
       "name": "probe-b4-d2-skills.mjs",
-      "title": "D2 技能管理固化守卫（2026-11-16，ROADMAP B4）。",
+      "title": "D2 技能域搬迁承接门（2026-11-25，主-5 小木作搬迁）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -969,7 +969,7 @@
     {
       "file": "probe-b4-d3-inject.mjs",
       "name": "probe-b4-d3-inject.mjs",
-      "title": "D3 技能注入固化守卫（2026-11-16，ROADMAP B4）。",
+      "title": "D3 技能注入承接门（2026-11-25，主-5 小木作搬迁）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1706,7 +1706,7 @@
     {
       "file": "probe-c3-skills-custombin.mjs",
       "name": "probe-c3-skills-custombin.mjs",
-      "title": "C3 剩余·甲批 M13 差异点：自定义技能 + 回收站",
+      "title": "M13 自定义技能箱承接门（技能域搬迁，2026-11-25，",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

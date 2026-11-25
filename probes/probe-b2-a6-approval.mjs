@@ -125,7 +125,8 @@ try {
   // juscite-gui names); pkulaw-*/yuandian* prefix ids stay DENIED (prefix
   // guessing withdrawn, audit B1 §③)
   const TOOL_IDS = ['bash', 'edit', 'write', 'apply_patch', 'webfetch', 'websearch', 'read', 'grep', 'task',
-    'pkulaw-search', 'yuandian_search', 'load_skill', 'compress_context', 'juscite-gui_create_goal', 'create_goal'];
+    // 技能域搬迁（2026-11-25）：load_skill 出静态表（迁 skills 插件）——白名单样本换 data_compliance
+    'pkulaw-search', 'yuandian_search', 'data_compliance', 'compress_context', 'juscite-gui_create_goal', 'create_goal'];
 
   const makeRig = async ({ policy, approvalTimeoutMs = 1200, port }) => {
     const dataDir = mkdtempSync(join(tmpdir(), `juscite-a6-${policy}-`));
@@ -190,7 +191,7 @@ try {
         rig.promptCalls[0]?.tools?.bash === false && rig.promptCalls[0]?.tools?.edit === false && rig.promptCalls[0]?.tools?.webfetch === false
           && rig.promptCalls[0]?.tools?.write === false && rig.promptCalls[0]?.tools?.apply_patch === false
           && rig.promptCalls[0]?.tools?.['pkulaw-search'] === false && rig.promptCalls[0]?.tools?.['yuandian_search'] === false
-          && rig.promptCalls[0]?.tools?.load_skill === true && rig.promptCalls[0]?.tools?.compress_context === true
+          && rig.promptCalls[0]?.tools?.data_compliance === true && rig.promptCalls[0]?.tools?.compress_context === true
           && rig.promptCalls[0]?.tools?.['juscite-gui_create_goal'] === true && rig.promptCalls[0]?.tools?.read === false,
         JSON.stringify(rig.promptCalls[0]?.tools));
 
@@ -335,7 +336,7 @@ try {
       await sleep(200);
       check('WL-OFF-1', 'auto 工具面 = 纯具名白名单兜底：可问三件套全关、前缀猜测撤、具名清单放行',
         rig.promptCalls[0]?.tools?.bash === false && rig.promptCalls[0]?.tools?.edit === false && rig.promptCalls[0]?.tools?.webfetch === false
-          && rig.promptCalls[0]?.tools?.['pkulaw-search'] === false && rig.promptCalls[0]?.tools?.load_skill === true
+          && rig.promptCalls[0]?.tools?.['pkulaw-search'] === false && rig.promptCalls[0]?.tools?.data_compliance === true
           && rig.promptCalls[0]?.tools?.['juscite-gui_create_goal'] === true,
         JSON.stringify(rig.promptCalls[0]?.tools));
       rig.push('permission.updated', { id: 'perm_e1', type: 'bash', sessionID: 'ses_1', messageID: 'msg_e1', callID: 'call_e1', title: 'Bash', metadata: { toolName: 'bash', command: 'ls' } });

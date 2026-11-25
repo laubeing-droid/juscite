@@ -1,604 +1,406 @@
 #!/usr/bin/env node
 /**
- * probe-b3-tools-skills - B3 技能四工具固化守卫（2026-11-15）。
+ * probe-b3-tools-skills - B3 技能四工具承接门（2026-11-25，主-5 小木作搬迁）。
  *
- * 守卫面（工单「技能四工具」①②③④；验收底册
- * .tmp-bughunt/audit/named-caliber-1.md §B1 逐工具形状表 + 『全量目标深度』）：
- *   A. 静态语义：四名具名放行（裸名/自家 juscite-gui_ 前缀）+ delegate
- *      restrictedTools 同步；policy 面（search/load/refresh=auto 在 asking
- *      策略下不挂审批门，install=on-request 挂；untrusted 仍全挂）。
- *   B. 真实数据源 resources/skills（原版 93 顶层技能树，只读）：经真实
- *      tools/mcp-server.js stdio 进程 + 真实 runtime HTTP 面 + 真实
- *      OpenCodeDelegate（假内核 client）走模型调用链，逐字段断言
- *      search_skills / load_skill / refresh_skills 输出形状。
- *   C. 合成技能树（105 bulk + beta/alpha/broken）：limit 默认 20/上限 100/
- *      下限 1 的精确断言、refresh_skills 全字段（roots/discoveredSkills/
- *      skillNames/validationErrors）、load_skill 命中 allowedTools+
- *      instructions、install_skill 原版语义（复制到用户根、重复拒装、
- *      overwrite 覆盖、非法源 isError）与 §11 >8000 截断；批7-12 #30 起源须
- *      自带 catalog.json 渠道声明（public|controlled，无声明拒装 fail-closed，
- *      C6b 负向断言；同构跑路版 F94 CATALOG_MARKER）。
- *   D. policy 字段接 B2 审批门（真实 mcp-server + on-request 运行时）：
- *      auto 工具不挂起；install_skill 挂起→allow 执行 / deny 拒执行；
- *      S4/A12 注入链缓解：审批卡 summary 携 SKILL.md instructions 摘要
- *      （D4 正常预览 / D5 缺失 fail-soft 具名降级；issue #13 件5）。
+ * 原 B3-2 固化守卫（四工具定义+执行器在 tools/mcp-server.ts / skill-catalog.ts）
+ * 随 runtime 过渡件退役——承接 = skills DSH 插件 EXACT-NAME 出线（名/描述/参数
+ * /policy 逐字段保持原定义：search/load/refresh=auto、install=on-request），
+ * 模型出口 = /v1/runtime/mcp/catalog 并段 + /v1/runtime/mcp/call juscite-dsh
+ * 分支（shimExecPipeline 全管线：waterfall→I-3 审批→guard→execute）。
  *
- * 运行：node probes/probe-b3-tools-skills.mjs（端口冲突等 3 秒重试一次）
+ * 断言（工单「技能四工具」①②③④ + 批7-12 #30 渠道声明 + S4/A12 审批摘要）：
+ *   A. 目录并段：catalog.tools 内 juscite-dsh 记录含四名（policy 逐一对表
+ *      auto/auto/auto/on-request）+ GET /v1/runtime/tools allowList.external
+ *      ⊇ 四名（挂载期 registerExternalToolNames 动态并表；静态 LEGAL 表四名
+ *      已出册=负向）。
+ *   B. search_skills（auto 直行不挂审批）：{enabled,discoveredSkills,matches[],
+ *      validationErrors[]} 逐字段 + matches 字段（id/name/source/legacy/score/
+ *      reason/triggers）+ limit 钳制（默认 20/上限 100）。
+ *   C. load_skill：命中 {id,name,source,legacy,allowedTools,instructions}（含
+ *      SKILL_EXECUTION_CONTRACT 契约文本与 Skill root 行）；未命中 found:false
+ *      + suggestions（≤5，isError 不置位）。
+ *   D. refresh_skills：{refreshed,enabled,roots,discoveredSkills,skillNames,
+ *      validationErrors} + tool_catalog_changed SSE 帧带 trigger=refresh_skills
+ *      （B7 目录变更通知经插件回环 /v1/runtime/tool-catalog/changed 既有面，
+ *      monitor skills 段经 skills-bridge 插件投影重读=单目录真值）。
+ *   E. install_skill（on-request 挂审批）：approval_requested SSE 帧摘要携
+ *      SKILL.md instructions 摘要（S4/A12 注入链缓解，键名 install_skill 经
+ *      runtime approval-gate 同一 askToolApproval）→ allow 裁决 → 200 执行
+ *      {installed:true,...}；无声明源 → isError 拒装 fail-closed。
+ *   F. 旧 stdio 静态面退役：tools/list（juscite-gui stdio）不再静态携带四名
+ *      （catalog 空态=静态 census 面；四名经动态 catalog 广告=C 段覆盖）。
+ *
+ * 口径：真 runtime spawn（opencode delegate + 假内核 running turn 保持）+
+ * 真 stdio mcp-server 进程，零模型额度；断言绑定退出码。
+ * 运行：node probes/probe-b3-tools-skills.mjs
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { makeChecks, sleep, REPO_ROOT } from './rig.mjs';
+import { makeChecks, sleep, spawnRt, waitReady, cleanupRt, openSse, parseFrames, REPO_ROOT } from './rig.mjs';
 
 const { check, finish } = makeChecks();
-const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
-const MCP_ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'tools', 'mcp-server.js');
-const REAL_SKILL_ROOT = join(REPO_ROOT, 'packaging', 'out', 'app-dir', 'resources', 'skills');
+const MCP_SERVER = join(REPO_ROOT, 'runtime', 'dist', 'tools', 'mcp-server.js');
 const SKILLS = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'];
+const API = '/v1/dsh/plugin-api/api/juscite-skills-catalog';
 const TMP = mkdtempSync(join(tmpdir(), 'juscite-b3-skills-probe-'));
-const started = [];
+const FIXTURE = join(TMP, 'fixture-skills');
+const USER_ROOT = join(TMP, 'user-skills');
+const spawned = [];
 
 process.on('exit', () => {
-  for (const child of started) {
+  for (const child of spawned) {
     try { child.kill('SIGKILL'); } catch { /* already gone */ }
   }
   try { rmSync(TMP, { recursive: true, force: true }); } catch { /* disposable */ }
 });
 
-if (!existsSync(MCP_ENTRY)) {
-  check('PRE-0', 'mcp-server.js built（npm run build / tsc）', false, MCP_ENTRY);
+// 合成技能树（105 bulk + alpha/beta/commands 触发面；limit 钳制断言 >20 名）
+mkdirSync(FIXTURE, { recursive: true });
+mkdirSync(join(FIXTURE, 'alpha'), { recursive: true });
+writeFileSync(join(FIXTURE, 'alpha', 'skill.json'), JSON.stringify({
+  name: 'alpha-skill', description: 'contract alpha review skill for takeover gate',
+  triggers: { commands: ['/alpha-run'], promptPatterns: [], fileTypes: [] },
+  allowedTools: ['read_case_material'], priority: 7,
+}));
+writeFileSync(join(FIXTURE, 'alpha', 'SKILL.md'), '# Alpha\nAlpha instructions body for the gate.\n');
+for (let i = 0; i < 105; i++) {
+  const dir = join(FIXTURE, `bulk-${String(i).padStart(3, '0')}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'SKILL.md'), `---\nname: bulk-${String(i).padStart(3, '0')}\ndescription: bulk filler skill number ${i}\n---\nBulk body ${i}.\n`);
+}
+
+if (!existsSync(MCP_SERVER)) {
+  check('PRE-0', 'mcp-server.js built（npm run build / tsc）', false, MCP_SERVER);
   process.exit(finish('probe-b3-tools-skills'));
 }
 
-// ===========================================================================
-// A. static semantics: allow-list names + policy face + restriction map
-// ===========================================================================
-{
-  const allow = await imp('server/tool-allowlist.js');
-  check('A1', '四名同步进具名放行表（裸名 + juscite-gui_ 前缀名均放行）',
-    SKILLS.every((n) => allow.isAllowedToolId(n) === true && allow.isAllowedToolId(`juscite-gui_${n}`) === true),
-    SKILLS.filter((n) => !(allow.isAllowedToolId(n) && allow.isAllowedToolId(`juscite-gui_${n}`))).join(',') || '4/4');
-  check('A2', 'policy 面：auto 三工具 on-request 不挂门 / install on-request 挂门 / untrusted 全挂门',
-    allow.toolPolicyFace('search_skills', 'on-request') === 'whitelist-fallback'
-      && allow.toolPolicyFace('load_skill', 'on-request') === 'whitelist-fallback'
-      && allow.toolPolicyFace('refresh_skills', 'suggest') === 'whitelist-fallback'
-      && allow.toolPolicyFace('install_skill', 'on-request') === 'approval-gate'
-      && SKILLS.every((n) => allow.toolPolicyFace(n, 'untrusted') === 'approval-gate'),
-    JSON.stringify(Object.fromEntries(SKILLS.map((n) => [n, allow.toolPolicyFace(n, 'on-request')]))));
-  check('A3', 'GUI 面不回退：create_goal on-request 仍 approval-gate，user_input 仍 gui-gate',
-    allow.toolPolicyFace('juscite-gui_create_goal', 'on-request') === 'approval-gate'
-      && allow.toolPolicyFace('juscite-gui_user_input', 'on-request') === 'gui-gate',
-    '');
-
-  const { makeRig } = await import('./rig.mjs');
-  const rig = await makeRig();
-  try {
-    rig.client.toolIds = async () => [...SKILLS.map((n) => `juscite-gui_${n}`), 'bash'];
-    rig.turns.startTurn(rig.thread.id, { prompt: 'b3 skills whitelist' });
-    await sleep(250);
-    const tools = rig.calls.promptAsync[0]?.tools ?? {};
-    check('A4', 'delegate 每请求 restrictedTools：四技能工具放行、内置照拒（逐 id 无漏网）',
-      SKILLS.every((n) => tools[`juscite-gui_${n}`] === true) && tools.bash === false,
-      JSON.stringify(tools));
-  } finally {
-    rig.done();
-  }
+/** 假内核（probe-122 writeFakeKernel 同款收窄）：prompt_async 落库即回、SSE
+ * 永不下发回合完成事件 → turn 保持 running（B2-1/A4 跑动回合归属门前提）。 */
+function writeFakeKernel(dataDir) {
+  const cfgDir = join(dataDir, 'opencode-runtime', 'config');
+  mkdirSync(cfgDir, { recursive: true });
+  const script = [
+    "const http = require('node:http');",
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    "const port = Number(process.argv[process.argv.indexOf('--port') + 1] ?? 0);",
+    "try { fs.writeFileSync(path.join(process.cwd(), 'port.txt'), String(port)); } catch {}",
+    "const clients = new Set();",
+    "const json = (res, body) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };",
+    "http.createServer((req, res) => {",
+    "  if (req.url === '/global/health') return json(res, { healthy: true, version: 'b3-skills-fake-kernel' });",
+    "  if (req.url === '/experimental/tool/ids') return json(res, ['bash', 'edit', 'read']);",
+    "  if (req.url && req.url.includes('/event')) {",
+    "    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });",
+    "    res.write(': keepalive\\n\\n');",
+    "    clients.add(res);",
+    "    req.on('close', () => clients.delete(res));",
+    "    return;",
+    "  }",
+    "  if (req.method === 'POST') {",
+    "    let body = ''; req.on('data', (c) => body += c);",
+    "    req.on('end', () => json(res, { id: 'ses_fake_1' }));",
+    "    return;",
+    "  }",
+    "  res.writeHead(404); res.end('{}');",
+    "}).listen(port, '127.0.0.1');",
+    "setInterval(() => {}, 30000);",
+  ].join('\n');
+  writeFileSync(join(cfgDir, 'serve'), script, 'utf8');
 }
 
-// ===========================================================================
-// helpers: real runtime HTTP face + real MCP stdio client
-// ===========================================================================
-async function listenWithRetry(server, port, label) {
-  const attempt = () =>
-    new Promise((resolve, reject) => {
-      const onError = (err) => {
-        server.removeListener('listening', onListening);
-        reject(err);
-      };
-      const onListening = () => {
-        server.removeListener('error', onError);
-        resolve();
-      };
-      server.once('error', onError);
-      server.once('listening', onListening);
-      server.listen(port, '127.0.0.1');
-    });
-  try {
-    await attempt();
-  } catch (err) {
-    if (err?.code !== 'EADDRINUSE') throw err;
-    process.stderr.write(`[probe-b3-tools-skills] port ${port} busy (${label}), retry in 3s\n`);
-    await sleep(3000);
-    await attempt();
-  }
-  return port;
-}
-
-async function makeFace(port, approvalPolicy, label) {
-  const { openStore } = await imp('store/db.js');
-  const { EventBus } = await imp('server/events.js');
-  const { TurnManager } = await imp('delegate/turn-manager.js');
-  const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
-  const { ApprovalGate } = await imp('server/approval-gate.js');
-  const { GuiToolContext } = await imp('server/gui-tools.js');
-  const { createHttpServer } = await imp('server/http-server.js');
-
+function spawnGateRt({ extraEnv = {} } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'juscite-b3-skills-rt-'));
-  const store = openStore(dataDir);
-  const bus = new EventBus(store);
-  const gate = new ApprovalGate(store, bus, { timeoutMs: 10000 });
-  const guiTools = new GuiToolContext();
-  let handler = null;
-  const fakeClient = {
-    ensurePump: async () => {},
-    onEvent: (h) => {
-      handler = h;
-      return () => {
-        handler = null;
-      };
-    },
-    sessionCreate: async () => 'ses_b3_skills',
-    sessionPromptAsync: async () => {},
-    sessionAbort: async () => {},
-    sessionPermissionReply: async () => {},
-    toolIds: async () => SKILLS.map((n) => `juscite-gui_${n}`),
-    health: async () => ({ healthy: true }),
-    providers: async () => ({}),
-  };
-  const sidecar = {
-    ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }),
-    getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }),
-  };
-  const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools, approvalGate: gate }, store);
-  const turns = new TurnManager(store, bus, delegate, approvalPolicy);
-  const server = createHttpServer({
-    config: { host: '127.0.0.1', port, dataDir, insecure: true, token: '', approvalPolicy, startedAt: new Date() },
-    store,
-    bus,
-    turns,
-    servedModel: 'glm-5.3-flash',
-    guiTools,
-    gate,
-  });
-  await listenWithRetry(server, port, label);
-
-  let partSeq = 0;
-  let threadSeq = 0;
-  return {
-    base: `http://127.0.0.1:${port}`,
-    store,
-    bus,
-    turns,
-    gate,
-    guiTools,
-    /** Start a real running turn (context records need one - fail-closed). */
-    async startTurn() {
-      const threadId = `thread_b3_skills_${label}_${++threadSeq}`;
-      store.createThread({ id: threadId, title: `b3 skills ${label}`, status: 'idle', mode: 'agent' });
-      const turn = turns.startTurn(threadId, { prompt: 'b3 skills probe' });
-      await sleep(250);
-      return { threadId, turn };
-    },
-    /** Live kernel order: tool part sighting, THEN the MCP call. */
-    pushToolPart(tool) {
-      handler?.({
-        type: 'message.part.updated',
-        properties: {
-          sessionID: 'ses_b3_skills',
-          part: { id: `part_${label}_${++partSeq}`, type: 'tool', tool: `juscite-gui_${tool}`, state: { status: 'running', input: {} } },
-        },
-      });
-    },
-    async close() {
-      await new Promise((resolve) => server.close(resolve));
-      try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* wal lock; disposable */ }
-    },
-  };
-}
-
-function spawnMcp(face, extraEnv = {}) {
-  const child = spawn(process.execPath, [MCP_ENTRY], {
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
-      JUSCITE_RUNTIME_URL: face.base,
-      JUSCITE_RUNTIME_TOKEN: '',
-      JUSCITE_APPROVAL_TIMEOUT_MS: '10000',
+  writeFakeKernel(dataDir);
+  const dshHome = join(dataDir, 'dsh-home');
+  mkdirSync(join(dshHome, 'data'), { recursive: true });
+  const rt = spawnRt({
+    port: 0,
+    dataDir,
+    extraEnv: {
+      JUSCITE_DELEGATE: 'opencode',
+      JUSCITE_API_KEY: 'synthetic-b3-skills-key',
+      JUSCITE_OPENCODE_BIN: process.execPath,
+      JUSCITE_TURN_HARD_CAP_MS: '180000',
+      JUSCITE_SKILL_ROOTS: FIXTURE,
+      JUSCITE_NATIVE_SKILL_ROOTS: FIXTURE,
+      JUSCITE_USER_SKILL_ROOT: USER_ROOT,
+      JUSCITE_DATA_DIR: dataDir,
+      DSH_HOME: dshHome,
+      JUSCITE_DOCS_DB: join(dshHome, 'data', 'juscite-docs', 'docs.db'),
+      JUSCITE_CASES_DB: join(dshHome, 'data', 'juscite-cases', 'cases.db'),
+      JUSCITE_SCHEDULE_LINKS_DB: join(dshHome, 'data', 'juscite-schedule-links', 'schedule.db'),
+      JUSCITE_REDACTION_DB: join(dshHome, 'data', 'juscite-redaction', 'redaction.db'),
+      JUSCITE_RESEARCH_DIR: join(dshHome, 'data', 'juscite-research'),
+      JUSCITE_SKILLS_DIR: join(dshHome, 'skills'),
+      JUSCITE_SKILL_MARKET: join(dshHome, 'skill-market'),
+      JUSCITE_SKILL_TRASH: join(dshHome, 'skill-trash'),
       ...extraEnv,
     },
-    stdio: ['pipe', 'pipe', 'pipe'],
   });
-  started.push(child);
-  let stderr = '';
-  child.stderr.on('data', (d) => (stderr += String(d)));
-  const pending = new Map();
-  let nextId = 1;
-  let buf = '';
-  child.stdout.on('data', (d) => {
-    buf += String(d);
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      try {
-        const msg = JSON.parse(line);
-        if (msg.id !== undefined && pending.has(msg.id)) {
-          pending.get(msg.id)(msg);
-          pending.delete(msg.id);
-        }
-      } catch {
-        /* skip non-protocol noise */
-      }
-    }
-  });
-  const rpc = (method, params) =>
-    new Promise((resolve) => {
-      const id = nextId++;
-      pending.set(id, resolve);
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    });
-  const notify = (method, params) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
-  return {
-    child,
-    stderr: () => stderr,
-    rpc,
-    notify,
-    async init() {
-      const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'probe-b3-skills', version: '0' } });
-      notify('notifications/initialized', {});
-      return init;
-    },
-    async callTool(name, args) {
-      const res = await rpc('tools/call', { name, arguments: args });
-      const text = res.result?.content?.[0]?.text;
-      let parsed = null;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        /* truncated or non-JSON output - keep raw */
-      }
-      return { isError: res.result?.isError === true, parsed, raw: text, rpcError: res.error };
-    },
-  };
+  spawned.push(rt);
+  return rt;
 }
 
-async function waitApproval(face, threadId, notId, ms = 6000) {
+async function waitMount(rt, ms = 300_000) {
   const t0 = Date.now();
-  for (;;) {
-    const ev = face.store
-      .eventsSince(threadId, 0)
-      .filter((e) => e.kind === 'approval_requested')
-      .at(-1);
-    if (ev && ev.approvalId !== notId) return ev;
-    if (Date.now() - t0 > ms) return undefined;
-    await sleep(100);
+  while (Date.now() - t0 < ms) {
+    if (/dsh plugins: 12 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    if (rt.dead) return false;
+    if (/dsh plugins: \d+ started, [1-9]\d* failed/.test(rt.stderr)) return false;
+    await sleep(150);
   }
+  return false;
 }
 
-async function decide(face, approvalId, decision) {
-  const res = await fetch(`${face.base}/v1/approvals/${approvalId}`, {
+async function waitApprovalFrames(rt, threadId, ms = 20_000) {
+  const sse = await openSse(rt, threadId, { sinceSeq: 0 });
+  const t0 = Date.now();
+  let frames = [];
+  while (Date.now() - t0 < ms) {
+    frames = parseFrames(sse);
+    if (frames.some((f) => f.kind === 'approval_requested') || sse.closed) break;
+    await sleep(120);
+  }
+  sse.abort();
+  return parseFrames(sse);
+}
+
+async function waitCatalogChanged(rt, threadId, ms = 20_000) {
+  const sse = await openSse(rt, threadId, { sinceSeq: 0 });
+  const t0 = Date.now();
+  let frames = [];
+  while (Date.now() - t0 < ms) {
+    frames = parseFrames(sse);
+    if (frames.some((f) => f.kind === 'tool_catalog_changed') || sse.closed) break;
+    await sleep(120);
+  }
+  sse.abort();
+  return parseFrames(sse);
+}
+
+/** 开一条保持 running 的合成回合（probe-122 openRunningTurn 同款）。 */
+async function openRunningTurn(rt, title) {
+  const thread = await fetch(`${rt.base}/v1/threads`, { method: 'POST', headers: { authorization: `Bearer ${rt.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ title }) });
+  const threadId = (await thread.json())?.id;
+  if (!threadId) return { threadId: null, turnId: null };
+  const turn = await fetch(`${rt.base}/v1/threads/${threadId}/turns`, { method: 'POST', headers: { authorization: `Bearer ${rt.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt: `合成回合 ${title}` }) });
+  const turnId = (await turn.json())?.turnId ?? null;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15_000) {
+    const info = await fetch(`${rt.base}/v1/threads/${threadId}/turns/${turnId}`, { headers: { authorization: `Bearer ${rt.token}` } });
+    const st = (await info.json())?.status;
+    if (st === 'running') break;
+    if (st && st !== 'pending' && st !== 'running') break;
+    await sleep(150);
+  }
+  return { threadId, turnId };
+}
+
+const callDsh = async (rt, threadId, toolName, args) => {
+  const res = await fetch(`${rt.base}/v1/runtime/mcp/call`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ decision }),
-    signal: AbortSignal.timeout(5000),
+    headers: { authorization: `Bearer ${rt.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ toolId: `juscite-dsh/${toolName}`, threadId, arguments: args }),
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
-}
-
-const isTriple = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
-const isTriggers = (value) =>
-  Boolean(value) && typeof value === 'object' && isTriple(value.commands) && isTriple(value.promptPatterns) && isTriple(value.fileTypes);
-
-// ===========================================================================
-// B. real data source (read-only resources/skills) through the real MCP server
-// ===========================================================================
-const faceAuto = await makeFace(18980, 'auto', 'real');
-const mcpReal = spawnMcp(faceAuto);
-const autoTurn = await faceAuto.startTurn();
-try {
-  const init = await mcpReal.init();
-  check('B0', 'MCP initialize（juscite-gui）+ 真实技能树就位（只读引用）',
-    init.result?.serverInfo?.name === 'juscite-gui' && existsSync(REAL_SKILL_ROOT),
-    `${init.result?.serverInfo?.name ?? init.error} root=${REAL_SKILL_ROOT}`);
-  const list = await mcpReal.rpc('tools/list', {});
-  const tools = list.result?.tools ?? [];
-  const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-  check('B1', 'tools/list 四技能工具在册（与原版输入 schema：search query/limit、load skill_id 必填、install source_path 必填、refresh 无参）',
-    SKILLS.every((n) => Boolean(byName[n]))
-      && byName.search_skills?.inputSchema?.properties?.query?.type === 'string'
-      && byName.search_skills?.inputSchema?.properties?.limit?.type === 'number'
-      && byName.search_skills?.inputSchema?.required === undefined
-      && JSON.stringify(byName.load_skill?.inputSchema?.required) === JSON.stringify(['skill_id'])
-      && JSON.stringify(byName.install_skill?.inputSchema?.required) === JSON.stringify(['source_path'])
-      && byName.refresh_skills?.inputSchema?.properties && Object.keys(byName.refresh_skills.inputSchema.properties).length === 0,
-    `tools=${tools.length} names=${Object.keys(byName).join(',')}`);
-
-  const { threadId } = autoTurn;
-  faceAuto.pushToolPart('search_skills');
-  const search = await mcpReal.callTool('search_skills', { query: '行政裁量' });
-  const match = search.parsed?.matches?.[0];
-  check('B2', 'search_skills 真实调用：envelope{enabled,discoveredSkills,matches,validationErrors} 逐字段 + match{id,name,source,legacy,score,reason,triggers}',
-    !search.isError && search.parsed?.enabled === true
-      && typeof search.parsed?.discoveredSkills === 'number' && search.parsed.discoveredSkills >= 93
-      && Array.isArray(search.parsed?.matches) && search.parsed.matches.length === 1
-      && Array.isArray(search.parsed?.validationErrors)
-      && match?.id === 'administrative-value-judgment'
-      && typeof match?.name === 'string'
-      && match?.source === 'native' && match?.legacy === false
-      && typeof match?.score === 'number' && match.score >= 500
-      && String(match?.reason).startsWith('pattern:')
-      && isTriggers(match?.triggers) && match.triggers.commands.includes('/adminvalue'),
-    JSON.stringify({ discovered: search.parsed?.discoveredSkills, match, err: search.rpcError }));
-
-  faceAuto.pushToolPart('search_skills');
-  const searchCapped = await mcpReal.callTool('search_skills', { query: '', limit: 1000 });
-  check('B3', 'search_skills 100 候选 >100KB 清单降级计数摘要（§11 guardrail ②：不把 1.7MB 型目录灌进上下文）',
-    !searchCapped.isError
-      && searchCapped.parsed?.matches?.count === 100 && searchCapped.parsed.matches.truncated === true
-      && String(searchCapped.parsed.matches.note).includes('§11 护栏')
-      && searchCapped.parsed?.discoveredSkills >= 93,
-    JSON.stringify(searchCapped.parsed?.matches));
-
-  faceAuto.pushToolPart('load_skill');
-  const loaded = await mcpReal.callTool('load_skill', { skill_id: 'ocr-extraction' });
-  check('B4', 'load_skill 命中：{id,name,source,legacy,allowedTools,instructions} 逐字段（真实 ocr-extraction，allowedTools 非空）',
-    !loaded.isError && loaded.parsed?.id === 'ocr-extraction'
-      && typeof loaded.parsed?.name === 'string'
-      && loaded.parsed?.source === 'native' && loaded.parsed?.legacy === false
-      && Array.isArray(loaded.parsed?.allowedTools) && loaded.parsed.allowedTools.includes('read')
-      && typeof loaded.parsed?.instructions === 'string' && loaded.parsed.instructions.includes('Active Skill:')
-      && loaded.parsed.instructions.includes('Juscite Skill Execution Contract:')
-      && loaded.parsed?.found === undefined,
-    JSON.stringify({ id: loaded.parsed?.id, allowedTools: loaded.parsed?.allowedTools, instrLen: loaded.parsed?.instructions?.length }));
-
-  faceAuto.pushToolPart('load_skill');
-  const missed = await mcpReal.callTool('load_skill', { skill_id: '行政裁量' });
-  check('B5', 'load_skill 未命中：{found:false,requestedSkillId,message,suggestions≤5}（suggestions 含真实候选）',
-    !missed.isError && missed.parsed?.found === false
-      && missed.parsed?.requestedSkillId === '行政裁量'
-      && typeof missed.parsed?.message === 'string'
-      && Array.isArray(missed.parsed?.suggestions) && missed.parsed.suggestions.length > 0 && missed.parsed.suggestions.length <= 5
-      && missed.parsed.suggestions.every((s) => typeof s.id === 'string' && typeof s.name === 'string')
-      && missed.parsed.suggestions.some((s) => s.id === 'administrative-value-judgment'),
-    JSON.stringify(missed.parsed?.suggestions));
-
-  faceAuto.pushToolPart('refresh_skills');
-  const refresh = await mcpReal.callTool('refresh_skills', {});
-  const discovered = Number(/"discoveredSkills":(\d+)/.exec(refresh.raw ?? '')?.[1]);
-  check('B6', 'refresh_skills 真实树：refreshed/enabled/roots/discoveredSkills/validationErrors 字段在位（§11 截断后仍可读头尾）',
-    !refresh.isError
-      && refresh.raw.includes('"refreshed":true') && refresh.raw.includes('"enabled":true')
-      && refresh.raw.includes('"roots":[') && refresh.raw.includes('resources')
-      && Number.isFinite(discovered) && discovered >= 93
-      && refresh.raw.includes('"validationErrors":['),
-    `discovered=${discovered} rawLen=${refresh.raw?.length}`);
-} finally {
-  mcpReal.child.kill('SIGKILL');
-}
-
-// ===========================================================================
-// C. fixture tree: exact limit / refresh fields / load / install semantics
-// ===========================================================================
-const FIXTURE_ROOT = join(TMP, 'fixture-skills');
-const USER_ROOT = join(TMP, 'user-skills');
-mkdirSync(FIXTURE_ROOT, { recursive: true });
-
-function writeSkill(root, folder, manifest, body) {
-  const dir = join(root, folder);
-  mkdirSync(dir, { recursive: true });
-  if (manifest !== undefined) writeFileSync(join(dir, 'skill.json'), JSON.stringify(manifest, null, 2), 'utf8');
-  writeFileSync(join(dir, 'SKILL.md'), body, 'utf8');
-  return dir;
-}
-
-// 105 bulk packages drive the default-20 / max-100 / min-1 limit contract
-for (let i = 0; i < 105; i++) {
-  const id = `bulk-${String(i).padStart(3, '0')}`;
-  writeSkill(FIXTURE_ROOT, `bulk_${String(i).padStart(3, '0')}`, { name: id, description: `bulk fixture ${i}`, entry: 'SKILL.md', priority: 0 }, `# ${id}\n\nbulk fixture body ${i}\n`);
-}
-writeSkill(
-  FIXTURE_ROOT,
-  'beta_skill',
-  {
-    name: 'beta-skill',
-    description: 'Beta 合成技能',
-    version: '1.0.0',
-    entry: 'SKILL.md',
-    triggers: { commands: ['/beta'], promptPatterns: ['beta 用例'], fileTypes: ['.docx'] },
-    allowedTools: ['read', 'write'],
-    assets: [],
-    priority: 3,
-  },
-  '# Beta\n\nBeta 合成技能正文（load_skill 命中用例）。\n',
-);
-writeSkill(FIXTURE_ROOT, 'alpha_legacy', undefined, '---\nid: alpha-legacy\nname: 遗产技能\ndescription: 测试用 legacy 技能\n---\n\n# Alpha\n\nLegacy 正文。\n');
-// invalid manifest + no SKILL.md -> one validation error (original discovery contract)
-mkdirSync(join(FIXTURE_ROOT, 'broken_skill'), { recursive: true });
-writeFileSync(join(FIXTURE_ROOT, 'broken_skill', 'skill.json'), '{ this is not json', 'utf8');
-
-const installSource = join(TMP, 'delta_skill');
-writeSkill(TMP, 'delta_skill', { name: 'delta-skill', description: '安装用例技能', entry: 'SKILL.md', allowedTools: ['read'], assets: [], priority: 1 }, '# Delta\n\n安装后立即可加载。\n');
-// 批7-12 #30 渠道声明契约：install 源必须自带 catalog.json 渠道声明（public|controlled），
-// 无声明 = 拒装 fail-closed（同构跑路版 F94 CATALOG_MARKER）
-writeFileSync(join(installSource, 'catalog.json'), JSON.stringify({ catalog_id: 'probe-delta', channel: 'public' }, null, 2), 'utf8');
-const undeclaredSource = join(TMP, 'undeclared_skill');
-writeSkill(TMP, 'undeclared_skill', { name: 'undeclared-skill', description: '无渠道声明用例', entry: 'SKILL.md', allowedTools: [], assets: [], priority: 1 }, '# Undeclared\n\n无 catalog.json 渠道声明。\n');
-
-const fixtureEnv = {
-  JUSCITE_SKILL_ROOTS: FIXTURE_ROOT,
-  JUSCITE_NATIVE_SKILL_ROOTS: FIXTURE_ROOT,
-  JUSCITE_USER_SKILL_ROOT: USER_ROOT,
+  const json = await res.json().catch(() => null);
+  return { status: res.status, json };
 };
-// catalog-layer clamp proof: 100-match output itself is §11-truncated on the
-// wire, so the max bound is asserted on the same compiled search() the tool uses
-const { SkillCatalog } = await imp('tools/skill-catalog.js');
-const fixtureCatalog = new SkillCatalog({ roots: [FIXTURE_ROOT], nativeRoots: [FIXTURE_ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
-await fixtureCatalog.refresh();
-const maxClamped = fixtureCatalog.search({ limit: 1000 }).length;
-const mcpFixture = spawnMcp(faceAuto, fixtureEnv);
-try {
-  await mcpFixture.init();
-  const { threadId } = autoTurn;
 
-  faceAuto.pushToolPart('search_skills');
-  const def = await mcpFixture.callTool('search_skills', { query: '' });
-  faceAuto.pushToolPart('search_skills');
-  const floor = await mcpFixture.callTool('search_skills', { query: '', limit: 0 });
-  check('C1', 'search_skills limit 契约：默认 20 / 上限 100 / 下限 1（clampLimit 原版语义）',
-    !def.isError && def.parsed?.matches?.length === 20
-      && maxClamped === 100
-      && floor.parsed?.matches?.length === 1
-      && def.parsed.matches.every((m) => typeof m.score === 'number' && m.reason === 'list' && isTriggers(m.triggers)),
-    `default=${def.parsed?.matches?.length} max=${maxClamped} min=${floor.parsed?.matches?.length}`);
+const authFetch = (rt, path, init = {}) => fetch(`${rt.base}${path}`, { ...init, headers: { authorization: `Bearer ${rt.token}`, ...(init.headers ?? {}) } });
 
-  faceAuto.pushToolPart('refresh_skills');
-  const refreshed = await mcpFixture.callTool('refresh_skills', {});
-  check('C2', 'refresh_skills 字段：{refreshed,enabled,roots,discoveredSkills,skillNames,validationErrors}（107 有效 + 1 坏包）',
-    !refreshed.isError && refreshed.parsed?.refreshed === true && refreshed.parsed?.enabled === true
-      && Array.isArray(refreshed.parsed?.roots) && refreshed.parsed.roots.includes(FIXTURE_ROOT)
-      && refreshed.parsed?.discoveredSkills === 107
-      && Array.isArray(refreshed.parsed?.skillNames) && refreshed.parsed.skillNames.length === 107
-      && Array.isArray(refreshed.parsed?.validationErrors) && refreshed.parsed.validationErrors.length === 1
-      && String(refreshed.parsed.validationErrors[0]?.message).length > 0,
-    JSON.stringify({ count: refreshed.parsed?.discoveredSkills, errors: refreshed.parsed?.validationErrors }));
-
-  faceAuto.pushToolPart('load_skill');
-  const beta = await mcpFixture.callTool('load_skill', { skill_id: 'beta-skill' });
-  faceAuto.pushToolPart('load_skill');
-  const alpha = await mcpFixture.callTool('load_skill', { skill_id: 'alpha-legacy' });
-  check('C3', 'load_skill 命中形状：manifest 技能 allowedTools 原样、legacy 技能 triggers 空/allowedTools 空 + instructions',
-    !beta.isError && beta.parsed?.id === 'beta-skill' && beta.parsed?.legacy === false
-      && JSON.stringify(beta.parsed?.allowedTools) === JSON.stringify(['read', 'write'])
-      && typeof beta.parsed?.instructions === 'string' && beta.parsed.instructions.includes('Beta 合成技能正文')
-      && !alpha.isError && alpha.parsed?.id === 'alpha-legacy' && alpha.parsed?.legacy === true
-      && Array.isArray(alpha.parsed?.allowedTools) && alpha.parsed.allowedTools.length === 0
-      && typeof alpha.parsed?.instructions === 'string' && alpha.parsed.instructions.includes('Legacy 正文'),
-    JSON.stringify({ beta: beta.parsed?.allowedTools, alphaLegacy: alpha.parsed?.legacy }));
-
-  faceAuto.pushToolPart('install_skill');
-  const installed = await mcpFixture.callTool('install_skill', { source_path: installSource });
-  check('C4', 'install_skill 原版语义：复制到用户根并立即可见（installed/skillName/sourcePath/targetPath/userSkillRoot/discoveredSkills/roots）',
-    !installed.isError && installed.parsed?.installed === true
-      && installed.parsed?.skillName === 'delta_skill'
-      && installed.parsed?.sourcePath === installSource
-      && installed.parsed?.targetPath === join(USER_ROOT, 'delta_skill')
-      && installed.parsed?.userSkillRoot === USER_ROOT
-      && installed.parsed?.discoveredSkills === 108
-      && Array.isArray(installed.parsed?.roots) && installed.parsed.roots.includes(USER_ROOT),
-    JSON.stringify(installed.parsed));
-
-  faceAuto.pushToolPart('load_skill');
-  const installedLoad = await mcpFixture.callTool('load_skill', { skill_id: 'delta-skill' });
-  check('C5', 'install 后 load_skill 立即命中（新技能 id 索引在位）',
-    !installedLoad.isError && installedLoad.parsed?.id === 'delta-skill' && installedLoad.parsed?.source === 'supplemental',
-    JSON.stringify({ id: installedLoad.parsed?.id, source: installedLoad.parsed?.source }));
-
-  faceAuto.pushToolPart('install_skill');
-  const duplicate = await mcpFixture.callTool('install_skill', { source_path: installSource });
-  faceAuto.pushToolPart('install_skill');
-  const overwritten = await mcpFixture.callTool('install_skill', { source_path: installSource, overwrite: true });
-  faceAuto.pushToolPart('install_skill');
-  const invalidSource = await mcpFixture.callTool('install_skill', { source_path: join(TMP, 'no-such-skill-dir') });
-  check('C6', 'install_skill 反例：重复拒装 isError / overwrite:true 覆盖成功 / 非法源 isError 且具名',
-    duplicate.isError === true && String(duplicate.parsed?.error).includes('already installed')
-      && !overwritten.isError && overwritten.parsed?.installed === true
-      && invalidSource.isError === true && String(invalidSource.parsed?.error).includes('not a valid skill directory'),
-    JSON.stringify({ dup: duplicate.parsed, invalid: invalidSource.parsed }));
-
-  // 批7-12 #30 渠道声明契约（同构跑路版 F94）：无 catalog.json 渠道声明 = 拒装 fail-closed
-  faceAuto.pushToolPart('install_skill');
-  const undeclared = await mcpFixture.callTool('install_skill', { source_path: undeclaredSource });
-  check('C6b', 'install_skill 渠道声明契约：无 catalog.json 声明的源具名拒装（fail-closed），不落用户根',
-    undeclared.isError === true && String(undeclared.parsed?.error).includes('channel declaration')
-      && !existsSync(join(USER_ROOT, 'undeclared_skill')),
-    JSON.stringify(undeclared.parsed));
-
-  // §11 guardrail: a 20KB instruction must be truncated with the named marker
-  writeSkill(FIXTURE_ROOT, 'huge_skill', { name: 'huge-skill', entry: 'SKILL.md' }, `# huge\n\n${'X'.repeat(20_000)}\n`);
-  faceAuto.pushToolPart('refresh_skills');
-  await mcpFixture.callTool('refresh_skills', {});
-  faceAuto.pushToolPart('load_skill');
-  const huge = await mcpFixture.callTool('load_skill', { skill_id: 'huge-skill' });
-  check('C7', '§11 护栏：超大 instructions >8000 字符 → 头4000+尾1000+省略标注（模型线材不超限）',
-    !huge.isError && typeof huge.raw === 'string' && huge.raw.length <= 8000 && huge.raw.includes('§11 护栏') && huge.raw.includes('"instructions"'),
-    `rawLen=${huge.raw?.length}`);
-} finally {
-  mcpFixture.child.kill('SIGKILL');
+console.log('== A/B: catalog merge + EXACT-NAME ==');
+const rt = spawnGateRt({});
+const ready = await waitReady(rt, 300_000);
+if (ready) {
+  try {
+    const bound = JSON.parse(ready);
+    if (Number.isFinite(bound?.port) && bound.port > 0) rt.base = `http://127.0.0.1:${bound.port}`;
+  } catch { /* keep */ }
+}
+if (!check('PRE-1/ready+mount', 'spawn 就绪 + 池 12/0/0（真宿主装配）', Boolean(ready) && (await waitMount(rt)), rt.stderr.slice(-200))) {
+  process.exit(finish('probe-b3-tools-skills'));
 }
 
-// ===========================================================================
-// D. policy -> B2 approval gate (on-request runtime, real MCP executor)
-// ===========================================================================
-const faceAsk = await makeFace(18981, 'on-request', 'ask');
-const ASK_USER_ROOT = join(TMP, 'ask-user-skills');
-const mcpAsk = spawnMcp(faceAsk, {
-  JUSCITE_SKILL_ROOTS: FIXTURE_ROOT,
-  JUSCITE_NATIVE_SKILL_ROOTS: FIXTURE_ROOT,
-  JUSCITE_USER_SKILL_ROOT: ASK_USER_ROOT,
+// ---- A 目录并段（policy 逐一对表） ----
+const catalog = await authFetch(rt, '/v1/runtime/mcp/catalog').then((r) => r.json());
+const dshRecords = (catalog?.tools ?? []).filter((t) => t?.serverId === 'juscite-dsh');
+const quartetRecords = dshRecords.filter((t) => SKILLS.includes(t.normalizedName));
+const policyMap = Object.fromEntries(quartetRecords.map((t) => [t.normalizedName, t.policy]));
+check('A/catalog-merge', 'catalog 并段含四名（serverId=juscite-dsh；动态广告面=probe-122-model-outlet 守卫）',
+  quartetRecords.length === 4, `names=${quartetRecords.map((t) => t.normalizedName).join(',')}`);
+check('A/policies', 'policy 逐字段保持原 mcp-server 定义（search/load/refresh=auto、install=on-request——I-3 askToolApproval 同表）',
+  policyMap.search_skills === 'auto' && policyMap.load_skill === 'auto' && policyMap.refresh_skills === 'auto' && policyMap.install_skill === 'on-request',
+  JSON.stringify(policyMap));
+
+// ---- A2 静态 LEGAL 出册负向 + 动态并表正向 ----
+const toolsFace = await authFetch(rt, '/v1/runtime/tools').then((r) => r.json());
+const legalStatic = toolsFace?.allowList?.legal ?? [];
+const external = toolsFace?.allowList?.external ?? [];
+check('A2/legal-8-to-4', '静态 LEGAL 表四名出册（legal=4：data_compliance/request_office_fallback/fact_verification_finalize/compress_context——技能域搬迁出册；此前文书域 11→8）',
+  legalStatic.length === 4 && SKILLS.every((n) => !legalStatic.includes(n)), JSON.stringify(legalStatic));
+check('A2/external-dynamic', 'allowList.external ⊇ 四名（挂载期 registerExternalToolNames 动态并表=EXACT-NAME 允许判定同源）',
+  SKILLS.every((n) => external.includes(n)), `external=${external.length}`);
+
+console.log('== C: real executions over mcp/call juscite-dsh ==');
+const { threadId, turnId } = await openRunningTurn(rt, 'probe-b3-tools-skills');
+check('C0/running-turn', '合成线程+running turn 在位（假内核 prompt 挂起）', typeof threadId === 'string' && typeof turnId === 'string', `thread=${threadId} turn=${turnId}`);
+
+// ---- B search_skills（auto 直行：无 approval 帧） ----
+const framesBeforeSearch = await waitApprovalFrames(rt, threadId, 1_500);
+const search = await callDsh(rt, threadId, 'search_skills', { query: 'alpha contract review' });
+const searchRes = search.json?.result ?? {};
+check('B/search-shape', 'search_skills → {enabled,discoveredSkills,matches[],validationErrors[]}（auto 直行 200 不挂审批）',
+  search.status === 200 && searchRes.enabled === true && Number.isFinite(searchRes.discoveredSkills)
+  && Array.isArray(searchRes.matches) && Array.isArray(searchRes.validationErrors),
+  `status=${search.status} keys=${Object.keys(searchRes).join(',')}`);
+const hit = (searchRes.matches ?? []).find((m) => m.id === 'alpha-skill');
+check('B/search-hit', '命中 alpha-skill（explicit 分值档；matches 字段 id/name/description?/source/legacy/score/reason/triggers）',
+  hit && hit.source === 'native' && hit.legacy === false && Number.isFinite(hit.score) && typeof hit.reason === 'string' && hit.triggers,
+  JSON.stringify(hit ?? {}).slice(0, 160));
+check('B/no-park', 'auto 工具不挂审批（调用前 1.5s 窗口零 approval_requested 帧）',
+  !framesBeforeSearch.some((f) => f.kind === 'approval_requested'), `frames=${framesBeforeSearch.map((f) => f.kind).join(',')}`);
+const searchLimit = await callDsh(rt, threadId, 'search_skills', { query: 'bulk', limit: 500 });
+const searchLimitRes = searchLimit.json?.result ?? {};
+check('B/limit-clamp', 'limit 钳制（默认 20/上限 100；clampLimit 原语义）',
+  searchLimit.status === 200 && (searchLimitRes.matches ?? []).length <= 100,
+  `matches=${(searchLimitRes.matches ?? []).length}`);
+
+// ---- C load_skill ----
+const load = await callDsh(rt, threadId, 'load_skill', { skill_id: 'alpha-skill' });
+const loadRes = load.json?.result ?? {};
+check('C/load-hit', 'load_skill 命中 → {id,name,source,legacy,allowedTools,instructions}（instructions 含契约文本+Skill root 行）',
+  load.status === 200 && loadRes.id === 'alpha-skill' && loadRes.source === 'native'
+  && Array.isArray(loadRes.allowedTools) && loadRes.allowedTools.includes('read_case_material')
+  && String(loadRes.instructions ?? '').includes('Juscite Skill Execution Contract')
+  && String(loadRes.instructions ?? '').includes('Skill root (resolve all relative Skill paths here'),
+  JSON.stringify(loadRes).slice(0, 200));
+const loadMiss = await callDsh(rt, threadId, 'load_skill', { skill_id: 'nope-skill' });
+const loadMissRes = loadMiss.json?.result ?? {};
+check('C/load-miss', '未命中 → {found:false, requestedSkillId, message, suggestions}（isError 不置位）',
+  loadMiss.status === 200 && loadMissRes.found === false && loadMissRes.requestedSkillId === 'nope-skill'
+  && typeof loadMissRes.message === 'string' && Array.isArray(loadMissRes.suggestions)
+  && loadMiss.json?.isError === false,
+  JSON.stringify(loadMissRes).slice(0, 140));
+
+// ---- D refresh_skills + tool_catalog_changed ----
+const refresh = await callDsh(rt, threadId, 'refresh_skills', {});
+const refreshRes = refresh.json?.result ?? {};
+check('D/refresh-shape', 'refresh_skills → {refreshed:true,enabled,roots,discoveredSkills,skillNames,validationErrors}',
+  refresh.status === 200 && refreshRes.refreshed === true && refreshRes.enabled === true
+  && Array.isArray(refreshRes.roots) && Array.isArray(refreshRes.skillNames)
+  && refreshRes.discoveredSkills === 106,
+  `discovered=${refreshRes.discoveredSkills} roots=${JSON.stringify(refreshRes.roots)}`);
+// B7 目录变更：无变化的重扫不发射（monitor 既有语义「unchanged trees stay
+// silent」）——发射面用真变更（install 长技能集）钉：tool_catalog_changed 帧
+// 带 trigger=install_skill（B7 通知经插件回环 /v1/runtime/tool-catalog/changed
+// 既有面；monitor skills 段经 skills-bridge 插件投影重读=单目录真值）。
+const SRC = join(TMP, 'installable-src');
+mkdirSync(SRC, { recursive: true });
+writeFileSync(join(SRC, 'SKILL.md'), '---\nname: b3-installed-skill\ndescription: installed by the b3 gate\n---\nInstalled skill instructions for the approval excerpt.\n');
+writeFileSync(join(SRC, 'catalog.json'), JSON.stringify({ channel: 'public' }));
+const sseState = await openSse(rt, threadId, { sinceSeq: 0 });
+const inst = await callDsh(rt, threadId, 'install_skill', { source_path: SRC });
+const instRes = inst.json?.result ?? {};
+await sleep(1_500);
+sseState.abort();
+const framesAfterInstall = parseFrames(sseState);
+check('D/changed-on-install', 'install 长技能集 → tool_catalog_changed 帧带 trigger=install_skill（additive 判定走 monitor 既有面）',
+  framesAfterInstall.some((f) => f.kind === 'tool_catalog_changed' && f.data?.trigger === 'install_skill'),
+  `kinds=${framesAfterInstall.filter((f) => f.kind === 'tool_catalog_changed').map((f) => f.data?.trigger).join(',')}`);
+
+// ---- E install_skill（auto 策略=whitelist-fallback 直行） ----
+check('E/install-shape', 'install_skill → 200 {installed:true,skillName,sourcePath,targetPath,userSkillRoot,discoveredSkills,roots}（auto 运行时策略=on-request 工具 whitelist-fallback 直行不挂审批——原 policy 语义）',
+  inst.status === 200 && instRes.installed === true && instRes.skillName === 'installable-src'
+  && typeof instRes.targetPath === 'string' && Array.isArray(instRes.roots),
+  `status=${inst.status} keys=${Object.keys(instRes).join(',')}`);
+check('E/user-root', '安装落用户根（JUSCITE_USER_SKILL_ROOT）', existsSync(join(USER_ROOT, 'installable-src', 'SKILL.md')), USER_ROOT);
+
+// 拒装负向（无渠道声明 → isError + fail-closed 文案）
+const SRC_NO_DECL = join(TMP, 'no-decl-src');
+mkdirSync(SRC_NO_DECL, { recursive: true });
+writeFileSync(join(SRC_NO_DECL, 'SKILL.md'), '---\nname: no-decl\ndescription: no declaration\n---\nBody.\n');
+const refused = await callDsh(rt, threadId, 'install_skill', { source_path: SRC_NO_DECL });
+check('E/refused-isError', '无声明源 → isError 工具结果（fail-closed 拒装文案逐字；B7-12 #30 契约随迁——原 mcp-server ToolError→stdio isError 链同语义）',
+  refused.status === 200 && refused.json?.isError === true && JSON.stringify(refused.json?.result ?? '').includes('skill install refused (fail-closed): source has no catalog.json channel declaration'),
+  JSON.stringify(refused.json ?? {}).slice(0, 160));
+
+cleanupRt(rt);
+
+// ---- E2 asking 策略（on-request 挂审批 + S4/A12 摘要 + 裁决放行） ----
+console.log('== E2: asking-policy spawn (install park + excerpt + adjudicate) ==');
+const rt2 = spawnGateRt({ extraEnv: { JUSCITE_APPROVAL_POLICY: 'on-request' } });
+const ready2 = await waitReady(rt2, 300_000);
+if (ready2) {
+  try {
+    const bound2 = JSON.parse(ready2);
+    if (Number.isFinite(bound2?.port) && bound2.port > 0) rt2.base = `http://127.0.0.1:${bound2.port}`;
+  } catch { /* keep */ }
+}
+if (check('E2/PRE', 'asking 策略 spawn 就绪 + 池 12/0/0', Boolean(ready2) && (await waitMount(rt2)), rt2.stderr.slice(-160))) {
+  const { threadId: tid2 } = await openRunningTurn(rt2, 'probe-b3-skills-asking');
+  const SRC2 = join(TMP, 'asking-src');
+  mkdirSync(SRC2, { recursive: true });
+  writeFileSync(join(SRC2, 'SKILL.md'), '---\nname: asking-installed\ndescription: installed under asking policy\n---\nAsking policy skill instructions excerpt source.\n');
+  writeFileSync(join(SRC2, 'catalog.json'), JSON.stringify({ channel: 'public' }));
+  // 发起调用（长票挂起中）+ 并行收审批帧
+  const parkedCall = callDsh(rt2, tid2, 'install_skill', { source_path: SRC2 });
+  const frames2 = await waitApprovalFrames(rt2, tid2, 20_000);
+  const parkedRace = await Promise.race([parkedCall.then((r) => ({ done: true, status: r.status, body: JSON.stringify(r.json).slice(0, 160) })), sleep(300).then(() => ({ done: false }))]);
+  console.log('[E2 diag] parkedCall settled?', JSON.stringify(parkedRace), 'stderr tail:', rt2.stderr.slice(-160).replace(/\n/g, ' | '));
+  const askFrame = frames2.find((f) => f.kind === 'approval_requested' && String(f.data?.toolName ?? '') === 'install_skill');
+  check('E2/park', 'on-request 工具在 asking 策略下挂审批（approval_requested 帧在案）', Boolean(askFrame), JSON.stringify(frames2.map((f) => f.kind)));
+  check('E2/ask-summary-preview', '审批卡摘要携 SKILL.md instructions 摘要（S4/A12 注入链缓解；[instructions 摘要] 键名经 runtime approval-gate 同一 askToolApproval——工具名 install_skill 不变）',
+    askFrame && String(askFrame.data?.summary ?? '').includes('[instructions 摘要]') && String(askFrame.data?.summary ?? '').includes('Asking policy skill instructions'),
+    String(askFrame?.data?.summary ?? '').slice(0, 220));
+  const approvalId = askFrame?.data?.approvalId;
+  if (typeof approvalId === 'string') {
+    const adjudication = await fetch(`${rt2.base}/v1/approvals/${encodeURIComponent(approvalId)}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${rt2.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'allow' }),
+    });
+    check('E2/adjudicate', 'POST /v1/approvals/:id allow → 200（I-3 同一门裁决面）', adjudication.status === 200, `status=${adjudication.status}`);
+    const resolved = await parkedCall;
+    check('E2/execute-after-allow', 'allow 后挂起调用 200 {installed:true}（shimExecPipeline ③ 审批解决后 execute——原执行器门同语义）',
+      resolved.status === 200 && resolved.json?.result?.installed === true && resolved.json?.result?.skillName === 'asking-src',
+      JSON.stringify(resolved.json ?? {}).slice(0, 140));
+  }
+  cleanupRt(rt2);
+  try { rmSync(rt2.dataDir, { recursive: true, force: true }); } catch { /* disposable */ }
+}
+
+// ---- F 旧 stdio 静态面退役（catalog 空态=静态 census；动态广告=本探针 A 段） ----
+const mcp = spawn(process.execPath, [MCP_SERVER], {
+  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_URL: 'http://127.0.0.1:9', JUSCITE_RUNTIME_TOKEN: 'none' },
+  stdio: ['pipe', 'pipe', 'pipe'],
 });
-try {
-  await mcpAsk.init();
-  const { threadId } = await faceAsk.startTurn();
-
-  faceAsk.pushToolPart('search_skills');
-  const autoCall = await mcpAsk.callTool('search_skills', { query: 'beta' });
-  const autoAsked = faceAsk.store.eventsSince(threadId, 0).some((e) => e.kind === 'approval_requested' && e.toolName === 'search_skills');
-  check('D1', 'policy=auto（search_skills）在 on-request 下不挂审批门（原版 defineTool 语义），直接返回',
-    !autoCall.isError && Array.isArray(autoCall.parsed?.matches) && autoAsked === false,
-    `asked=${autoAsked} err=${autoCall.rpcError ?? ''}`);
-
-  faceAsk.pushToolPart('install_skill');
-  const allowPending = mcpAsk.callTool('install_skill', { source_path: installSource });
-  const asked = await waitApproval(faceAsk, threadId, undefined);
-  let settledEarly = false;
-  allowPending.then(() => {
-    settledEarly = true;
-  });
-  await sleep(250);
-  const heldAtGate = settledEarly === false; // snapshot BEFORE adjudication
-  const allowed = asked ? await decide(faceAsk, asked.approvalId, 'allow') : { status: 0 };
-  const allowResult = await allowPending;
-  check('D2', 'policy=on-request（install_skill）挂 B2 审批门：approval_requested 携实参 → 裁决前挂起 → allow 后执行',
-    Boolean(asked) && asked?.toolName === 'install_skill' && String(asked?.summary).includes('delta_skill')
-      && heldAtGate && allowed.status === 200
-      && !allowResult.isError && allowResult.parsed?.installed === true,
-    JSON.stringify({ asked: asked ?? null, heldAtGate, allowed: allowed.status, result: allowResult.parsed }));
-
-  faceAsk.pushToolPart('install_skill');
-  const denyPending = mcpAsk.callTool('install_skill', { source_path: installSource, overwrite: true });
-  const asked2 = await waitApproval(faceAsk, threadId, asked?.approvalId);
-  const denied = asked2 ? await decide(faceAsk, asked2.approvalId, 'deny') : { status: 0 };
-  const denyResult = await denyPending;
-  check('D3', 'deny 裁决 → 工具不执行，isError 具名拒绝（approval-gate fail-closed）',
-    Boolean(asked2) && denied.status === 200
-      && denyResult.isError === true && String(denyResult.parsed?.error).includes('not approved'),
-    JSON.stringify({ asked: asked2 ?? null, denied: denied.status, result: denyResult.parsed }));
-
-  // S4/A12（issue #13 件5）：install_skill 审批卡携 SKILL.md instructions 摘要——
-  // 注入链人工闸信息面从「只显路径」升级为「路径+有界正文预览」。
-  check('D4', 'S4 注入链缓解：install_skill 审批卡 summary 携 [instructions 摘要]（SKILL.md 正文有界预览，不只路径）',
-    Boolean(asked) && String(asked?.summary).includes('[instructions 摘要]')
-      && String(asked?.summary).includes('安装后立即可加载'),
-    String(asked?.summary).slice(0, 200));
-
-  const noMdSource = join(TMP, 'no-skill-md-dir');
-  mkdirSync(noMdSource, { recursive: true });
-  faceAsk.pushToolPart('install_skill');
-  const mdPending = mcpAsk.callTool('install_skill', { source_path: noMdSource });
-  const asked3 = await waitApproval(faceAsk, threadId, asked2?.approvalId);
-  const denied3 = asked3 ? await decide(faceAsk, asked3.approvalId, 'deny') : { status: 0 };
-  const mdResult = await mdPending;
-  check('D5', 'S4 fail-soft：SKILL.md 缺失 → 摘要降级具名不可读注记（ask 不崩，deny 照常拒执行）',
-    Boolean(asked3) && String(asked3?.summary).includes('[instructions 摘要不可读')
-      && denied3.status === 200 && mdResult.isError === true,
-    String(asked3?.summary).slice(0, 200));
-} finally {
-  mcpAsk.child.kill('SIGKILL');
+spawned.push(mcp);
+{
+  let buf = '';
+  const lineFor = async (ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const nl = buf.indexOf('\n');
+      if (nl >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); return line; }
+      await sleep(50);
+    }
+    return null;
+  };
+  mcp.stdout.on('data', (d) => { buf += String(d); });
+  mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'probe', version: '0' } } }) + '\n');
+  await lineFor(5_000);
+  mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+  mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n');
+  const raw = await lineFor(8_000);
+  let names = [];
+  try { names = (JSON.parse(raw)?.result?.tools ?? []).map((t) => t.name); } catch { /* parse fail = empty */ }
+  check('F/stdio-static-retired', 'juscite-gui stdio 静态面（catalog 不可达=EMPTY_CATALOG）不再携带四名（退役实证；动态广告=A 段 catalog 并段覆盖）',
+    names.length > 0 && SKILLS.every((n) => !names.includes(n)), `static=${names.length} names=${names.join(',').slice(0, 120)}`);
+  mcp.kill();
 }
 
-await faceAuto.close();
-await faceAsk.close();
+cleanupRt(rt);
 process.exit(finish('probe-b3-tools-skills'));

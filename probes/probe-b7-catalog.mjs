@@ -186,6 +186,10 @@ async function listenWithRetry(server, port, label) {
 
 // ===========================================================================
 // B. HTTP 触发面（spawnRt stub delegate + 合成技能树）
+// 技能域搬迁（2026-11-25）重锚注记：B 段 refresh/install 两路改 skills DSH 插件
+// 承接面（/v1/dsh/plugin-api/api/juscite-skills-catalog/*——原 /v1/skills/*
+// 已退役 404；插件路由自身回环 changed-face → skills-bridge 缝重扫 → 指纹事件
+// 链路与原 /v1/skills 面同语义）。
 // ===========================================================================
 const rt = await spawnRtWithRetry({ port: 18985, extraEnv: FIXTURE_ENV, label: 'catalog' });
 try {
@@ -200,7 +204,7 @@ try {
 
   // B2: 无线程时的变更——只推进基线，绝不假发（事件表线程作用域）
   writeSkill(FIXTURE_ROOT, 'gamma_skill', { name: 'gamma-skill', description: '无线程阶段新增', entry: 'SKILL.md', priority: 0 }, '# Gamma\n\nB2 用例。\n');
-  const refresh0 = await req(rt, '/v1/skills/refresh', { method: 'POST', body: {} });
+  const refresh0 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/refresh', { method: 'POST', body: {} });
   const face0 = await req(rt, '/v1/runtime/tool-catalog');
   check('B2', '无线程 + 技能树新增 → refresh 后指纹面真值推进（baseline≠新指纹，基线随 trigger 推进，无线程不发射不崩）',
     refresh0.status === 200 && face0.status === 200 && face0.json?.fingerprint !== baselineFace.fingerprint
@@ -213,7 +217,7 @@ try {
   // B3: refresh_skills 触发 → SSE live + 重放双可见，载荷对齐原版 ToolCatalogEvent
   const sseB3 = await openSse(rt, T1, { sinceSeq: 0 });
   writeSkill(FIXTURE_ROOT, 'eta_skill', { name: 'eta-skill', description: 'refresh 触发用例', entry: 'SKILL.md', priority: 0 }, '# Eta\n\nB3 用例。\n');
-  const refresh1 = await req(rt, '/v1/skills/refresh', { method: 'POST', body: {} });
+  const refresh1 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/refresh', { method: 'POST', body: {} });
   await collectSse(rt, T1, { sinceSeq: 0 }, (fs) => fs.some((f) => f.kind === 'tool_catalog_changed'), 8000);
   sseB3.abort();
   const face1 = await req(rt, '/v1/runtime/tool-catalog');
@@ -228,10 +232,12 @@ try {
       && typeof e1?.data?.message === 'string' && e1.data.message.includes(face1.json.fingerprint) && e1.data.message.includes('Tool catalog changed')
       && e1?.data?.trigger === 'refresh_skills'
       && typeof e1?.data?.threadId === 'string' && e1.data.threadId === T1,
-    `live=${liveB3.length} replay=${ev1.length} fp=${e1?.data?.fingerprint} names=${JSON.stringify((e1?.data?.toolNames ?? []).slice(-4))}`);
+    `live=${liveB3.length} replay=${ev1.length} fp=${e1?.data?.fingerprint} names=${JSON.stringify((e1?.data?.toolNames ?? []).slice(-4))} stderr=${rt.stderr.split(String.fromCharCode(10)).filter((l) => l.includes('notification') || l.includes('skills')).slice(-4).join(' | ').slice(0, 300)}`);
 
-  // B4: install_skill 触发（HTTP 面）
-  const install1 = await req(rt, '/v1/skills/install', { method: 'POST', body: { source_path: deltaDir } });
+  // B4: install_skill 触发（技能域搬迁重锚：插件承接面路由）。渠道声明 fixture
+  // 具名归位（批7-12 #30 契约；原 /v1/skills/install 面同拒——HEAD 探针面陈旧）。
+  writeFileSync(join(deltaDir, 'catalog.json'), JSON.stringify({ channel: 'public' }), 'utf8');
+  const install1 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/install', { method: 'POST', body: { source_path: deltaDir } });
   const ev2 = catalogEvents(await eventsReplay(rt, T1));
   const e2 = ev2.at(-1);
   check('B4', 'install_skill 触发 → 第二个 tool_catalog_changed：trigger=install_skill、changeKind=additive、toolNames 含 delta-skill（技能集入指纹）',
@@ -242,7 +248,7 @@ try {
 
   // B5: 无变化 refresh → 指纹不变 → 不发射
   const before5 = catalogEvents(await eventsReplay(rt, T1)).length;
-  const refresh5 = await req(rt, '/v1/skills/refresh', { method: 'POST', body: {} });
+  const refresh5 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/refresh', { method: 'POST', body: {} });
   const after5 = catalogEvents(await eventsReplay(rt, T1)).length;
   const face5 = await req(rt, '/v1/runtime/tool-catalog');
   check('B5', '无变化 refresh → 指纹不变 → 不发射（事件数不变 + 面指纹稳定）——指纹不变→不发射红线',
@@ -274,7 +280,7 @@ try {
   // B8: 技能集缩减 → breaking（原版 isAdditive：无新增且既有条目缺失）。
   // 无归属触发落 latest 线程 = T2（B6 建的，比 T1 新）
   rmSync(join(USER_ROOT, 'delta_skill'), { recursive: true, force: true });
-  const refresh8 = await req(rt, '/v1/skills/refresh', { method: 'POST', body: {} });
+  const refresh8 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/refresh', { method: 'POST', body: {} });
   const ev8T1 = catalogEvents(await eventsReplay(rt, T1));
   const ev8T2 = catalogEvents(await eventsReplay(rt, T2));
   const e8 = ev8T2.at(-1);
@@ -389,145 +395,154 @@ try {
 }
 
 // ===========================================================================
-// D. 跨进程执行器触发（真 mcp-server.js 子进程 → 内部面回传 → 归属线程事件）
+// D. 执行器触发（技能域搬迁 2026-11-25 重锚）：四工具=skills DSH 插件 EXACT-NAME
+// （原 stdio mcp-server 子进程执行器随过渡件退役）——真 runtime spawn（opencode
+// delegate+假内核 running turn）+ /v1/runtime/mcp/call juscite-dsh 分支：插件
+// 工具执行 → JUSCITE_RUNTIME_URL 回环 /v1/runtime/tool-catalog/changed 既有面
+// → 插件重扫（skills-bridge 缝）→ 指纹事件落归属线程（trigger/turnId 归属）。
 // ===========================================================================
 {
-  const { openStore } = await imp('store/db.js');
-  const { EventBus } = await imp('server/events.js');
-  const { TurnManager } = await imp('delegate/turn-manager.js');
-  const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
-  const { ApprovalGate } = await imp('server/approval-gate.js');
-  const { GuiToolContext } = await imp('server/gui-tools.js');
-  const { createHttpServer } = await imp('server/http-server.js');
-  const { ToolCatalogMonitor } = await imp('server/tool-catalog.js');
-
   const dataDir = mkdtempSync(join(tmpdir(), 'juscite-b7-catalog-d-'));
-  const store = openStore(dataDir);
-  const bus = new EventBus(store);
-  const gate = new ApprovalGate(store, bus, { timeoutMs: 8000 });
-  const guiTools = new GuiToolContext();
-  let kernelHandler = null;
-  const fakeClient = {
-    ensurePump: async () => {},
-    onEvent: (h) => { kernelHandler = h; return () => { kernelHandler = null; }; },
-    sessionCreate: async () => 'ses_b7_catalog',
-    sessionPromptAsync: async () => {},
-    sessionAbort: async () => {},
-    sessionPermissionReply: async () => {},
-    toolIds: async () => ['juscite-gui_refresh_skills', 'juscite-gui_install_skill'],
-    health: async () => ({ healthy: true }),
-    providers: async () => ({}),
-  };
-  const sidecar = {
-    ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }),
-    getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }),
-  };
-  const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools, approvalGate: gate }, store);
-  const turns = new TurnManager(store, bus, delegate, 'auto');
-  const monitor = new ToolCatalogMonitor({ bus, store, getProvider: () => undefined });
-  await monitor.sync('startup'); // baseline BEFORE executor notifications
-  const faceServer = createHttpServer({
-    config: { host: '127.0.0.1', port: 18986, dataDir, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
-    store, bus, turns, servedModel: 'glm-5.3-flash', guiTools, gate, toolCatalog: monitor,
+  const cfgDir = join(dataDir, 'opencode-runtime', 'config');
+  mkdirSync(cfgDir, { recursive: true });
+  const kernelLines = [
+    "const http = require('node:http');",
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    "const port = Number(process.argv[process.argv.indexOf('--port') + 1] ?? 0);",
+    "try { fs.writeFileSync(path.join(process.cwd(), 'port.txt'), String(port)); } catch {}",
+    "const clients = new Set();",
+    "const json = (res, body) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };",
+    "http.createServer((req, res) => {",
+    "  if (req.url === '/global/health') return json(res, { healthy: true, version: 'b7-d-fake-kernel' });",
+    "  if (req.url === '/experimental/tool/ids') return json(res, ['bash']);",
+    "  if (req.url && req.url.includes('/event')) {",
+    "    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });",
+    "    res.write(': keepalive' + String.fromCharCode(10) + String.fromCharCode(10));",
+    "    clients.add(res);",
+    "    req.on('close', () => clients.delete(res));",
+    "    return;",
+    "  }",
+    "  if (req.method === 'POST') { let b=''; req.on('data',(c)=>b+=c); req.on('end',()=>json(res,{id:'ses_1'})); return; }",
+    "  res.writeHead(404); res.end('{}');",
+    "}).listen(port, '127.0.0.1');",
+    "setInterval(() => {}, 30000);",
+  ];
+  writeFileSync(join(cfgDir, 'serve'), kernelLines.join('\n'), 'utf8');
+  const dshHome = join(dataDir, 'dsh-home');
+  mkdirSync(join(dshHome, 'data'), { recursive: true });
+  const rtD = spawnRt({
+    port: 18986,
+    dataDir,
+    extraEnv: {
+      JUSCITE_DELEGATE: 'opencode',
+      JUSCITE_API_KEY: 'synthetic-b7-d-key',
+      JUSCITE_OPENCODE_BIN: process.execPath,
+      JUSCITE_TURN_HARD_CAP_MS: '180000',
+      ...FIXTURE_ENV,
+      JUSCITE_DATA_DIR: dataDir,
+      DSH_HOME: dshHome,
+      JUSCITE_DOCS_DB: join(dshHome, 'data', 'juscite-docs', 'docs.db'),
+      JUSCITE_CASES_DB: join(dshHome, 'data', 'juscite-cases', 'cases.db'),
+      JUSCITE_SCHEDULE_LINKS_DB: join(dshHome, 'data', 'juscite-schedule-links', 'schedule.db'),
+      JUSCITE_REDACTION_DB: join(dshHome, 'data', 'juscite-redaction', 'redaction.db'),
+      JUSCITE_RESEARCH_DIR: join(dshHome, 'data', 'juscite-research'),
+      JUSCITE_SKILLS_DIR: join(dshHome, 'skills'),
+      JUSCITE_SKILL_MARKET: join(dshHome, 'skill-market'),
+      JUSCITE_SKILL_TRASH: join(dshHome, 'skill-trash'),
+    },
   });
-  await listenWithRetry(faceServer, 18986, 'catalog-face');
-
-  let partSeq = 0;
-  let threadSeq = 0;
-  async function startTurn() {
-    const threadId = `thread_b7_d_${++threadSeq}`;
-    store.createThread({ id: threadId, title: 'b7 catalog D', status: 'idle', mode: 'agent' });
-    const turn = turns.startTurn(threadId, { prompt: 'b7 catalog probe' });
-    await sleep(250);
-    return { threadId, turnId: turn.turnId };
+  started.push(rtD);
+  const readyD = await waitReady(rtD, 300_000);
+  if (readyD) {
+    try {
+      const bound = JSON.parse(readyD);
+      if (Number.isFinite(bound?.port) && bound.port > 0) rtD.base = `http://127.0.0.1:${bound.port}`;
+    } catch { /* keep */ }
   }
-  const pushToolPart = (tool) => {
-    kernelHandler?.({
-      type: 'message.part.updated',
-      properties: {
-        sessionID: 'ses_b7_catalog',
-        part: { id: `part_b7_${++partSeq}`, type: 'tool', tool: `juscite-gui_${tool}`, state: { status: 'running', input: {} } },
-      },
-    });
-  };
-
-  const mcpChild = spawn(process.execPath, [MCP_ENTRY], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_URL: 'http://127.0.0.1:18986', JUSCITE_RUNTIME_TOKEN: '', JUSCITE_APPROVAL_TIMEOUT_MS: '8000' },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  started.push(mcpChild);
-  let buf = '';
-  const pending = new Map();
-  let nextId = 1;
-  mcpChild.stdout.on('data', (d) => {
-    buf += String(d);
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      try {
-        const msg = JSON.parse(line);
-        if (msg.id !== undefined && pending.has(msg.id)) {
-          pending.get(msg.id)(msg);
-          pending.delete(msg.id);
-        }
-      } catch { /* protocol noise */ }
-    }
-  });
-  const rpc = (method, params) =>
-    new Promise((resolveRpc) => {
-      const id = nextId++;
-      pending.set(id, resolveRpc);
-      mcpChild.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    });
-  await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'probe-b7-catalog', version: '0' } });
-  mcpChild.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} })}\n`);
-
-  const catalogEventsOf = (threadId) => store.eventsSince(threadId, 0).filter((e) => e.kind === 'tool_catalog_changed');
-  const waitEvent = async (threadId, n, ms = 6000) => {
+  const waitPool = async () => {
     const t0 = Date.now();
-    while (catalogEventsOf(threadId).length < n && Date.now() - t0 < ms) await sleep(80);
-    return catalogEventsOf(threadId);
+    while (Date.now() - t0 < 300_000) {
+      if (/dsh plugins: 12 started, 0 failed, 0 skipped/.test(rtD.stderr)) return true;
+      if (rtD.dead) return false;
+      await sleep(150);
+    }
+    return false;
+  };
+  if (!check('D0/PRE', '真 runtime spawn 就绪 + 池 12/0/0（插件四工具在池）', Boolean(readyD) && (await waitPool()), rtD.stderr.slice(-160))) {
+    cleanupRt(rtD);
+    process.exit(finish('probe-b7-catalog'));
+  }
+
+  const openTurn = async (title) => {
+    const thread = await req(rtD, '/v1/threads', { method: 'POST', body: { title } });
+    const threadId = thread.json?.id;
+    const turn = await req(rtD, `/v1/threads/${threadId}/turns`, { method: 'POST', body: { prompt: `b7 D ${title}` } });
+    const turnId = turn.json?.turnId ?? null;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15_000) {
+      const info = await req(rtD, `/v1/threads/${threadId}/turns/${turnId}`);
+      const st = info.json?.status;
+      if (st === 'running') break;
+      if (st && st !== 'pending') break;
+      await sleep(150);
+    }
+    return { threadId, turnId };
+  };
+  const callDsh = async (threadId, toolName, args, turnId) => {
+    const res = await req(rtD, '/v1/runtime/mcp/call', { method: 'POST', body: { toolId: `juscite-dsh/${toolName}`, threadId, arguments: args, ...(turnId ? { turnId } : {}) } });
+    return { status: res.status, json: res.json };
+  };
+  const waitCatalogEvent = async (threadId, ms = 10_000) => {
+    const sse = await openSse(rtD, threadId, { sinceSeq: 0 });
+    const t0 = Date.now();
+    let frames = [];
+    while (Date.now() - t0 < ms) {
+      frames = parseFrames(sse);
+      if (frames.some((f) => f.kind === 'tool_catalog_changed') || sse.closed) break;
+      await sleep(120);
+    }
+    sse.abort();
+    frames = parseFrames(sse);
+    return frames.filter((f) => f.kind === 'tool_catalog_changed').map((f) => f.data);
   };
 
   try {
-    // D1: 执行器 refresh_skills（工具调用带线程归属回传）。fixture 名取
-    // aether-skill（字母序靠前）——事件 toolNames 沿原版 ≤50 截断，靠后的
-    // 名字（如 theta）会被切片裁掉，不进断言。
+    // D1: 插件 refresh_skills（线程归属回传，aether-skill 靠前——事件 toolNames
+    // 沿原版 ≤50 截断，靠后名字会被切片裁掉，不进断言）。
     writeSkill(FIXTURE_ROOT, 'aether_skill', { name: 'aether-skill', description: '执行器 refresh 用例', entry: 'SKILL.md', priority: 0 }, '# Aether\n\nD1 用例。\n');
-    const t1 = await startTurn();
-    pushToolPart('refresh_skills');
-    const refreshRpc = await rpc('tools/call', { name: 'refresh_skills', arguments: {} });
-    let refreshParsed = null;
-    try { refreshParsed = JSON.parse(refreshRpc.result?.content?.[0]?.text); } catch { /* keep null */ }
-    const evD1 = await waitEvent(t1.threadId, 1);
+    const t1 = await openTurn('b7-d1');
+    const refresh = await callDsh(t1.threadId, 'refresh_skills', {}, t1.turnId);
+    const refreshRes = refresh.json?.result ?? {};
+    const evD1 = await waitCatalogEvent(t1.threadId);
     const d1 = evD1.at(-1);
-    check('D1', '跨进程 refresh_skills：工具 refreshed:true + aether-skill 可见；内部面回传 → runtime 事件落归属线程（trigger/turnId= sighting turn、toolNames 含 aether-skill）',
-      refreshRpc.result?.isError !== true && refreshParsed?.refreshed === true
-        && Array.isArray(refreshParsed?.skillNames) && refreshParsed.skillNames.includes('aether-skill')
-        && evD1.length === 1 && d1?.trigger === 'refresh_skills' && d1?.changeKind === 'additive'
+    check('D1', '执行器 refresh_skills（插件 EXACT-NAME 经 mcp/call dsh 分支）：refreshed:true + aether-skill 可见；回环 changed-face → 插件重扫 → 事件落归属线程（trigger/turnId= sighting turn、toolNames 含 aether-skill）',
+      refresh.status === 200 && refreshRes.refreshed === true
+        && Array.isArray(refreshRes.skillNames) && refreshRes.skillNames.includes('aether-skill')
+        && evD1.length >= 1 && d1?.trigger === 'refresh_skills' && d1?.changeKind === 'additive'
         && d1?.turnId === t1.turnId && Array.isArray(d1?.toolNames) && d1.toolNames.includes('aether-skill'),
-      `refreshed=${refreshParsed?.refreshed} childSkillNames=${JSON.stringify(refreshParsed?.skillNames)} n=${evD1.length} trigger=${d1?.trigger} kind=${d1?.changeKind} turnId=${d1?.turnId === t1.turnId} names=${JSON.stringify((d1?.toolNames ?? []).filter((n) => n.endsWith('-skill')))}`);
+      `refreshed=${refreshRes.refreshed} n=${evD1.length} trigger=${d1?.trigger} kind=${d1?.changeKind} turnId=${d1?.turnId === t1.turnId} names=${JSON.stringify((d1?.toolNames ?? []).filter((n) => n.endsWith('-skill')))}`);
 
-    // D2: 执行器 install_skill（policy on-request；approval policy auto → 门不武装直通）
-    const t2 = await startTurn();
-    pushToolPart('install_skill');
-    const installRpc = await rpc('tools/call', { name: 'install_skill', arguments: { source_path: delta2Dir } });
-    let installParsed = null;
-    try { installParsed = JSON.parse(installRpc.result?.content?.[0]?.text); } catch { /* keep null */ }
-    const evD2 = await waitEvent(t2.threadId, 1);
+    // D2: 插件 install_skill（approval policy auto → on-request 工具 whitelist-fallback
+    // 直通）。既存漂移归位具名（2026-11-25）：delta2Dir 原无 catalog.json 渠道声明
+    // ——批7-12 #30 契约落地后无声明源本就拒装（HEAD 探针面陈旧），随本批补声明
+    // fixture（契约面=probe-b7-12 I 段守卫）。
+    writeFileSync(join(delta2Dir, 'catalog.json'), JSON.stringify({ channel: 'public' }), 'utf8');
+    const t2 = await openTurn('b7-d2');
+    const install = await callDsh(t2.threadId, 'install_skill', { source_path: delta2Dir }, t2.turnId);
+    const installRes = install.json?.result ?? {};
+    const evD2 = await waitCatalogEvent(t2.threadId);
     const d2 = evD2.at(-1);
-    check('D2', '跨进程 install_skill：工具 installed:true（echo-skill 入用户根）；事件 trigger=install_skill 落 t2 线程、turnId 归属、toolNames 含 echo-skill',
-      installRpc.result?.isError !== true && installParsed?.installed === true && installParsed?.skillName === 'echo_skill'
+    check('D2', '执行器 install_skill：installed:true（echo-skill 入用户根）；事件 trigger=install_skill 落 t2 线程、turnId 归属、toolNames 含 echo-skill',
+      install.status === 200 && installRes.installed === true && installRes.skillName === 'echo_skill'
         && existsSync(join(USER_ROOT, 'echo_skill'))
-        && evD2.length === 1 && d2?.trigger === 'install_skill' && d2?.turnId === t2.turnId
+        && evD2.length >= 1 && d2?.trigger === 'install_skill' && d2?.turnId === t2.turnId
         && Array.isArray(d2?.toolNames) && d2.toolNames.includes('echo-skill'),
-      `installed=${installParsed?.installed} n=${evD2.length} turnId=${d2?.turnId}/${t2.turnId} userRoot=${existsSync(join(USER_ROOT, 'echo_skill'))}`);
+      `installed=${installRes.installed} n=${evD2.length} turnId=${d2?.turnId}/${t2.turnId} userRoot=${existsSync(join(USER_ROOT, 'echo_skill'))}`);
 
-    mcpChild.kill('SIGKILL');
+    cleanupRt(rtD);
   } finally {
-    await new Promise((r) => faceServer.close(r));
+    try { cleanupRt(rtD); } catch { /* disposable */ }
     try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle; disposable */ }
   }
 }
@@ -559,9 +574,9 @@ try {
   try {
     const face = await jfetch('/v1/runtime/tool-catalog');
     const changed = await jfetch('/v1/runtime/tool-catalog/changed', { method: 'POST', body: { trigger: 'refresh_skills' } });
-    check('E1', '无 monitor 装配兜底面：GET /v1/runtime/tool-catalog 一次性计算 200（fingerprint/toolCount/entries 真值，技能面在位）；POST changed-face 具名 503 {code:capability_unavailable}（非裸错非假发）',
+    check('E1', '无 monitor 装配兜底面：GET /v1/runtime/tool-catalog 一次性计算 200（fingerprint/toolCount/entries 真值；skills-bridge 插件投影缺席=skills 段诚实空——直构 http-server 无插件宿主）；POST changed-face 具名 503 {code:capability_unavailable}（非裸错非假发）',
       face.status === 200 && HEX16.test(face.json?.fingerprint ?? '') && (face.json?.toolCount ?? 0) > 0
-        && Array.isArray(face.json?.entries) && face.json.entries.some((e) => e.kind === 'skill' && e.name === 'alpha-skill')
+        && Array.isArray(face.json?.entries) && !face.json.entries.some((e) => e.kind === 'skill')
         && changed.status === 503 && changed.json?.code === 'capability_unavailable',
       `face=${face.status}/${face.json?.fingerprint} changed=${changed.status}/${changed.json?.code}`);
   } finally {

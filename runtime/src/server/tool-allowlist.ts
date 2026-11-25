@@ -33,17 +33,17 @@ import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
 /** The 11 legal-domain tools (audit §B1: "18 工具名单"=7 通用+11 法律特有;
- * ROADMAP B3/B1. The skill quartet's executors live in tools/skill-catalog.ts +
- * tools/mcp-server.ts (B3-2), the document quartet in tools/document-*.ts
- * (B3-3), and the compliance/context trio in tools/{data-compliance-tool,
+ * ROADMAP B3/B1. The B3-3 document quartet executors lived in tools/document-*.ts
+ * and the compliance/context trio in tools/{data-compliance-tool,
  * fact-verification,compress-context-tool}.ts (B3-4). The names are pinned
- * HERE first so registration and allow-list can never drift apart). */
+ * HERE first so registration and allow-list can never drift apart).
+ * 技能域搬迁（2026-11-25，主-5 小木作搬迁）：B3-2 技能四工具
+ * （search_skills/load_skill/refresh_skills/install_skill）随过渡件退役出册——
+ * 承接=skills DSH 插件 EXACT-NAME（挂载期经 registerToolNames→
+ * registerExternalToolNames 动态并表，挂载前缺位=fail-closed；文书域三件出册
+ * 同款）。复建保障=git 历史。 */
 export const LEGAL_TOOL_NAMES = [
   'data_compliance',
-  'search_skills',
-  'load_skill',
-  'refresh_skills',
-  'install_skill',
   'request_office_fallback',
   'fact_verification_finalize',
   'compress_context',
@@ -184,16 +184,14 @@ export function isAllowedToolId(kernelToolId: string): boolean {
  *    on-request/suggest - original defineTool policy semantics). */
 export type ToolPolicyFace = 'denied' | 'gui-gate' | 'approval-gate' | 'whitelist-fallback';
 
-/** Original defineTool policies for the B3 skill quartet + B3-3 document
- * quartet + B3-4 compliance/context trio (builtin-*.js per-tool tables):
- * search/load/refresh and all four document tools are auto, install is
- * on-request; fact_verification_finalize and compress_context are auto;
+/** Original defineTool policies for the B3-3 document quartet + B3-4
+ * compliance/context trio (builtin-*.js per-tool tables): all four document
+ * tools are auto; fact_verification_finalize and compress_context are auto;
  * data_compliance is on-request (a task submission still parks under an
- * asking policy - see toolPolicyFace). */
+ * asking policy - see toolPolicyFace).
+ * 技能域搬迁（2026-11-25）：技能四工具出册（auto 三件随行——同名策略改由
+ * 插件 defineTool policy 出线，I-3 同表消费）。 */
 const AUTO_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'search_skills',
-  'load_skill',
-  'refresh_skills',
   'request_office_fallback',
   'fact_verification_finalize',
   'compress_context',

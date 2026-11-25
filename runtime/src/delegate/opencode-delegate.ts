@@ -14,7 +14,7 @@ import type { UserInputGate } from '../server/user-input-gate.js';
 import { OpencodeSidecar } from './opencode-runtime.js';
 import { OpencodeClient, type OpencodeEvent } from './opencode-client.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
-import type { SkillResolver, SkillResolution } from '../tools/skill-injection.js';
+import type { SkillResolver, SkillResolution } from '../server/skills-bridge.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
 import type { QuotedRef } from '../shared/quoted-ref.js';
@@ -292,7 +292,10 @@ export class OpenCodeDelegate implements TurnDelegate, KernelSessionOps {
       try {
         await this.opts.skills.ready();
         if (!aborted()) {
-          skillResolution = this.opts.skills.resolveTurn({ prompt: input.prompt });
+          // 技能域搬迁（2026-11-25）：resolveTurn 改异步（memory resolver 同款
+          // 形状）——注入决策经 skills DSH 插件 /resolve-turn 承接面（skills-bridge
+          // in-process 投影）。
+          skillResolution = await this.opts.skills.resolveTurn({ prompt: input.prompt });
           if (skillResolution.instructions.length > 0) {
             // original recordPipelineStage 'input_remembered' role: memory +
             // skill instructions recorded onto the turn pipeline (agent-loop

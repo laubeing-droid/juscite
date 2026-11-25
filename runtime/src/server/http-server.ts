@@ -36,7 +36,12 @@ import { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, openCasesBridgeRead, type Cases
 
 
 import { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } from '../modules/support-diagnostics.js';
-import { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } from '../modules/skills-custombin.js';
+// 技能域搬迁退役注记（2026-11-25，主-5 小木作搬迁）：juscite.skills.custombin
+// 模块与 /v1/skills* 四路 HTTP 面随过渡件退役——承接=skills DSH 插件
+// /api/juscite-skills-catalog/*（G2 exact 动词路由；技能根/自定义箱磁盘路径
+// 不变=零数据迁移；注入/目录/工具四件面=插件 EXACT-NAME 出线）。runtime 残余
+// 消费点（capabilities.skills / runtime tools skills 块 / tool-catalog changed）
+// 经 skills-bridge 插件投影重锚。复建保障=git 历史。
 import { DOCUMENTS_MODULE_NAME, openDocumentsBridgeRead, type DocumentsBridgeRead } from './documents-bridge-read.js';
 import { mountChatsBridgeModule } from '../modules/chats-bridge.js';
 import { SETTINGS_MODULE_NAME, mountSettingsBookModule } from '../modules/settings-book.js';
@@ -50,9 +55,8 @@ import { askUserInput, parseUserInputResolveBody } from './user-input-gate.js';
 import { OfficeFallbackRegistry } from './office-fallback.js';
 import type { DelegationRuntime } from '../delegation/delegation-runtime.js';
 import { delegationCapabilityFace } from '../delegation/delegation-runtime.js';
-import { skillDetailFace, skillsCapabilityFace, skillsInstallFace, skillsListFace, skillsRefreshFace, skillsToolDiagnosticsFace } from './skills.js';
+import { skillsCapabilityFace, skillsCatalogRecords, skillsCatalogRescan, skillsToolDiagnosticsFace } from './skills-bridge.js';
 import { oneShotToolCatalogFace, TOOL_CATALOG_TRIGGERS, type ToolCatalogMonitor, type ToolCatalogTrigger } from './tool-catalog.js';
-import { sharedSkillCatalog, skillsDisabledByConfig } from '../tools/skill-catalog.js';
 import {
   DataComplianceTaskService,
   complianceDownloadContentType,
@@ -527,10 +531,11 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     }),
     isOffline: () => airplaneMounted.store.isOffline(),
   });
-  mountSkillsCustomBinModule(router, {
-    customRoot: join(effectiveCtx.config.dataDir, 'skills', 'custom'),
-    trashRoot: join(effectiveCtx.config.dataDir, 'skills', '.trash'),
-  });
+  // 【技能域搬迁退役注记（2026-11-25）：skills.custombin 4（M13 juscite.skills.
+  // custombin：自定义技能箱+回收站）随主-5 小木作搬迁退役——模块文件撤除，
+  // 承接=skills DSH 插件 /api/juscite-skills-catalog/custombin/*（G2 动词路由
+  // 形状：无路径参数 → body 传 id；磁盘目录 <dataDir>/skills/custom 与
+  // /skills/.trash 不变=零数据迁移）。复建保障=git 历史。】
 
   // C3 剩余·乙批（第四批 5 模块，2026-11-18）：模块路由按装配序追加在
   // 甲批 36 条之后（I-1；probe-host-route-table 表尾追加段逐位钉住）：
@@ -915,10 +920,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // decision #9 (NEXT-SESSION-PROMPT): these endpoints are not in this
         // build - report honestly instead of advertising routes that 404
         // D2: skills graduated to the REAL face (ROADMAP B4, 2026-11-16) -
-        // original contracts/capabilities.js skillsCapabilityState shape,
-        // driven by the live shared catalog (server/skills.ts); guarded by
-        // probes/probe-b4-d2-skills.mjs
-        skills: await skillsCapabilityFace(),
+        // original contracts/capabilities.js skillsCapabilityState shape.
+        // 技能域搬迁（2026-11-25）：真值面改 skills DSH 插件承接——capabilities
+        // 块经 skills-bridge 插件投影重锚（/state 非阻塞同姿态；挂载前具名
+        // unavailable）；guarded by probes/probe-b4-d2-skills.mjs（承接门重写）
+        skills: await skillsCapabilityFace(() => ctx.dshPluginApi),
         // C4 (ROADMAP B6, 2026-11-16): attachments graduated to the REAL face -
         // five routes below; the decision-#9 unavailable stub is retired and
         // guarded by probes/probe-b6-c4-attachments.mjs. Shape = the original
@@ -1440,17 +1446,14 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // ---- C2 知识库: retired 2026-11-24 (#120, 业主「knowledge 也要砍」) — the 14
   // REAL knowledge routes + the 6 unknown-action 501 stubs left with the
   // knowledge base (probes/probe-b5-c2-knowledge.mjs retired with them).
-  // ---- D2 技能管理 (ROADMAP B4): REAL skill face over the SAME catalog the
-  // juscite-gui MCP skill quartet serves (server/skills.ts; original
-  // routes/skills.js wire shapes). The decision-#9 501 stubs are retired;
-  // probe-deferred-stubs dropped the three routes from its 501 walk on this
-  // change and probes/probe-b4-d2-skills.mjs guards the real face.
-  // Registration order matters (first match wins): refresh/install BEFORE the
-  // :id detail route (same discipline as BH-18/FIX-17 diagnostics).
-  router.get('/v1/skills', async () => skillsListFace());
-  router.post('/v1/skills/refresh', async (_req, _m, _body, res) => skillsRefreshFace(res, ctx.toolCatalog));
-  router.post('/v1/skills/install', async (_req, _m, body: unknown, res) => skillsInstallFace(body, res, ctx.toolCatalog));
-  router.get('/v1/skills/:id', async (_req, m) => skillDetailFace(m.params.id!));
+  // ---- D2 技能管理退役注记（技能域搬迁，2026-11-25，主-5 小木作搬迁）：
+  // /v1/skills（GET）/v1/skills/refresh（POST）/v1/skills/install（POST）/
+  // /v1/skills/:id（GET）四路 REAL face 随过渡件 server/skills.ts 退役——承接=
+  // skills DSH 插件 /api/juscite-skills-catalog/{list,refresh,install,detail}
+  // （G2 exact 路由，响应 JSON 逐字段保持 runtime 版；技能根/用户根磁盘路径
+  // 不变=零数据迁移）；旧路由 404=退役实证（probe-b4-d2-skills 承接门守卫）。
+  // 复建保障=git 历史。壳侧消费（Workbench skillCommands）随承接面路径重锚
+  // （shared/juscite-endpoints.ts JUSCITE_SKILLS_PATH 改指插件分派行）。
   // B3: REAL tools diagnostics (was a decision-#9 501 stub). Lists the
   // kernel-registered tool ids with name/source/policy (named allow-list
   // decision), the configured MCP servers, and the live mcp capability face.
@@ -1460,9 +1463,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // D3 技能注入 observability: the original toolDiagnostics() carries a
     // `skills` block (runtime-factory.js `skills: skillRuntime.diagnostics()`)
     // with lastActivations/lastInjection - the audit-named D3 face
-    // (docs/audit/named-caliber-2.md §4 ③-7). The catalog is
-    // process-local and delegate-independent, so BOTH faces carry it.
-    const skills = await skillsToolDiagnosticsFace();
+    // (docs/audit/named-caliber-2.md §4 ③-7). 技能域搬迁（2026-11-25）：真值面
+    // 改 skills DSH 插件承接——skills-bridge 插件投影（/diagnostics；挂载前
+    // 诚实空形状）。
+    const skills = await skillsToolDiagnosticsFace(() => ctx.dshPluginApi);
     return ctx.mcpFace
       ? { ...(await ctx.mcpFace.toolsDiagnostics()), skills }
       : {
@@ -1725,7 +1729,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // syncs, carrying the executor's thread/turn attribution on the event.
   router.get('/v1/runtime/tool-catalog', async () => {
     if (ctx.toolCatalog) return ctx.toolCatalog.face();
-    return oneShotToolCatalogFace(() => ctx.mcpProvider);
+    // 技能域搬迁（2026-11-25）：skills 段真值面改 skills DSH 插件投影
+    // （skills-bridge；挂载前=空段不假发）。
+    return oneShotToolCatalogFace(() => ctx.mcpProvider, () => skillsCatalogRecords(() => ctx.dshPluginApi));
   });
   router.post('/v1/runtime/tool-catalog/changed', async (_req, _m, body: any) => {
     const monitor = ctx.toolCatalog;
@@ -1737,11 +1743,13 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
     const turnId = typeof body?.turnId === 'string' ? body.turnId.trim() : '';
     if (threadId && !store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
-    if ((trigger === 'refresh_skills' || trigger === 'install_skill') && !skillsDisabledByConfig()) {
-      // cross-process same-source (D2 discipline): the MCP server mutated its
-      // own catalog instance / the user skill root on disk - rescan so the
-      // fingerprint reads the on-disk truth, not a stale process-local copy
-      await sharedSkillCatalog().refresh();
+    // 技能域搬迁（2026-11-25）：refresh_skills/install_skill 的重扫面随
+    // sharedSkillCatalog 退役——同语义经 skills-bridge 投影打插件 /refresh
+    // （目录单例在插件；外部变更者写盘后通知，插件重扫盘上真值再入指纹）。
+    // 插件未挂载=跳过重扫（指纹读现态不假发，缝懒语义同 cases/documents 桥）。
+    if (trigger === 'refresh_skills' || trigger === 'install_skill') {
+      const rescanned = await skillsCatalogRescan(() => ctx.dshPluginApi);
+      if (!rescanned) process.stderr.write('[juscite runtime] tool-catalog changed: skills plugin rescan unavailable (face not mounted; fingerprint reads current state)\n');
     }
     return monitor.sync(trigger as ToolCatalogTrigger, {
       ...(threadId ? { threadId } : {}),
