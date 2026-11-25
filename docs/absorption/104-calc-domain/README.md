@@ -83,9 +83,9 @@
 
 **B5. 转录产物**：`利率参照表-2006-2026.csv`（63 行，程序化转录零手抄，utf-8-sig；`era`=BENCHMARK/LPR 两期，`lpr_fill_note` 具名四列填充缺陷，`per_value_verify`=PENDING 默认）。
 
-### C. 期限日历提醒 —— 🔴砍出冲突待业主裁定
+### C. 期限日历提醒 —— ~~🔴砍出冲突待业主裁定~~ **已解除（2026-11-25 业主确认杨卫薪授权；原 QUARANTINE 标记留痕于此）**，补摸底增件=同目录《期限日历做法对照.md》
 
-**C1. 砍出件（2026-11-25 业主确认杨卫薪授权→解除隔离，补摸底=#125；原 QUARANTINED 记录留痕）**：票面点名的 `court_calendar.py`（752 行）/`court_deadline_reminder.py`（503/506 行）/`holiday_utils.py`（125 行）×（litigation-hub 与 litigation-hub-tencent 两套）= **杨卫薪衍生砍出件**——业主 2026-10-28 终裁「只按作者元数据定位、只计数，不读其正文」（`归档区_可执行件盘点_20261123.md` :30、:264-269：litigation-hub 系 3 包 63 件为「衍生（original_author 为其人，现作者另有人，版本 2.x）」）。#104 票面（2026-11-23）虽点名，但**砍出终裁未被解除**——本底稿只记元数据未读正文，此三件处置**待业主一句话**（解除砍出走参照吸收，或改用 C2 他源做法参照）。
+**C1. 砍出件（2026-11-25 业主确认杨卫薪授权→解除隔离，补摸底=#125，增件见同目录《期限日历做法对照.md》；原 QUARANTINED 记录留痕）**：票面点名的 `court_calendar.py`（752 行）/`court_deadline_reminder.py`（503/506 行）/`holiday_utils.py`（125 行）×（litigation-hub 与 litigation-hub-tencent 两套）= **杨卫薪衍生砍出件**——业主 2026-10-28 终裁「只按作者元数据定位、只计数，不读其正文」（`归档区_可执行件盘点_20261123.md` :30、:264-269：litigation-hub 系 3 包 63 件为「衍生（original_author 为其人，现作者另有人，版本 2.x）」）。#104 票面（2026-11-23）虽点名，但**砍出终裁未被解除**——本底稿只记元数据未读正文，此三件处置**待业主一句话**（解除砍出走参照吸收，或改用 C2 他源做法参照）。〔增件实测修订：wc -l 口径 751/505·502/124 行；court_deadline_reminder.py 两套仅 3 行差（tencent 版少「始终生成 .ics 备份」块）；两套 china-holidays.json/deadline-rules.json 逐字节同。〕
 
 **C2. 非砍出做法参照（可收，归宿=#114 butler/#99 底座，本票零施工）**：
 | 件 | 证据 | 参照价值 |
@@ -97,7 +97,7 @@
 
 具名对照：提醒/巡检面归宿=#114 butler 插件内 scheduler（已施工：定时自持+三巡检规则只读零动作+butler_patrol_now）——本票不另施工任何提醒面（票面落点列 3 原文）。
 
-**C3. 披露（诚实边界）**：施工过程中曾打开 `yuanli court-sms/SKILL.md` 头部约 40 行（**杨卫薪本人著砍出件**——SKILL.md frontmatter `author: 杨卫薪律师`；`cat-xierluo/legal-skills`）；发现砍出标记后即停读，其内容未进入本底稿任何产物。另：227 候选中 8 条的 citations 指向 court-sms——该 8 条随源带砍出标记，分册清单内降级 quarantine（册表内具名），处置并入 C1 待裁。
+**C3. 披露（诚实边界）**：施工过程中曾打开 `yuanli court-sms/SKILL.md` 头部约 40 行（**杨卫薪本人著砍出件**——SKILL.md frontmatter `author: 杨卫薪律师`；`cat-xierluo/legal-skills`）；发现砍出标记后即停读，其内容未进入本底稿任何产物。另：227 候选中 8 条的 citations 指向 court-sms——该 8 条随源带砍出标记，分册清单内降级 quarantine（册表内具名），处置并入 C1 待裁。〔2026-11-25 解除后重审=同目录《court-sms重审表.md》：all_records 全量复扫命中 9 条（含 citations 指向 court-sms 技能路径 5 条；与「8 条」的计数口径差如实记 UNKNOWN，重审表全量覆盖防漏）；court-sms 许可实证=MIT（LICENSE.txt，Copyright 杨卫薪）+ATTRIBUTION.md 自述参考法穿 FachuanHybridSystem（PolyForm NC）设计思路未复制代码。〕
 
 ### D. 公式速查（calculation_candidate 227 + test_case 28）
 
@@ -116,18 +116,18 @@
 | 4 | traffic-accident-calculator | reuse_reference | JC 册七（交通事故分层）+对拍样例 r3-0a4d7b90 | float→Decimal；交强险限额=公开事实（2020-09-19 公告）可入；精神抚慰金表=UNKNOWN 不内置 |
 | 5 | divorce-asset-calculator | reuse_reference（低优先） | JC 家事册候选（只登记） | float→Decimal |
 | 6 | 利率库 63 条（4 件同源） | reuse_reference（数值事实）+数据底稿 | **本目录 `利率参照表-2006-2026.csv`**→逐值核验后经 JC 侧流程进 calc 包利率面（解除 `interest.simple` UNKNOWN fail-closed） | float→精确分数 num/den；LPR 两档模型；coverage 边界 fail-closed |
-| 7 | court_calendar/court_deadline_reminder/holiday_utils | **quarantine** | 待业主裁定（C1）；提醒面归宿=#114/#99 | —（正文未读） |
+| 7 | court_calendar/court_deadline_reminder/holiday_utils | ~~quarantine~~ **已解除（2026-11-25 授权，摸底增件=同目录《期限日历做法对照.md》）** | 原注：待业主裁定（C1）；提醒面归宿=#114/#99。增件结论：规则库/调休双集=同型已有；取强=reminders 分级阵列+调度工程形态（增件 §五 N-L1/L2，候选不开票于此）；reject=fail-open 三处+.ics 时区做法 |
 | 8 | litigation-deadline-calendar/openlawkit deadline/procurement deadline/smart-calendar | reuse_reference（做法） | #99 底座施工票引用（票面落点列 3） | — |
-| 9 | calculation_candidate 227 | reuse_reference（方法卡） | 与 18 条重叠=已有；净新增进 JC 分册清单（未核验档）；court-sms 系 8 条=quarantine（C3） | 按册各列 |
+| 9 | calculation_candidate 227 | reuse_reference（方法卡） | 与 18 条重叠=已有；净新增进 JC 分册清单（未核验档）；court-sms 系 8 条=~~quarantine~~ **已解除（2026-11-25 授权，重审=同目录《court-sms重审表.md》：逐条判定 9 条全量覆盖，全部拒收入册——已有/域外归属两类理由）** | 按册各列 |
 | 10 | test_case 28（计算域 1 条） | reuse_reference | 册七对拍样例素材 | — |
 | 11 | bankruptcy-interest-calculation 等域外件 | reject | 美联邦/印度等域外法域，JC=中国法域 | — |
 
 ## 四、残项与待业主（全部具名）
 
-1. **C1 砍出三件是否解除**（court_calendar/court_deadline_reminder/holiday_utils；杨卫薪衍生 63 件域）——解除=补做法参照摸底；不解除=C2 替代参照已足。
+1. ~~**C1 砍出三件是否解除**~~ **已解除（2026-11-25 授权）**——补做法参照摸底已落：同目录《期限日历做法对照.md》（原记录留痕；C2 替代参照表维持）。
 2. **利率表逐值核验**（63×官方公布值）——JC 侧入包前工序；本票只完成 4 节点抽验+转录。
 3. **分册清单引文核验**——册一/五/六/七各条引文现档「竞品转述（未核验）」，JC 侧流程须对 legal-cn-core-codices corpus 逐字核验后升「法源仓逐字核验」档（#113 两档性质同构）。
-4. **court-sms 系 8 条候选**处置（随 C1 一并裁）。
+4. ~~**court-sms 系 8 条候选**处置~~ **已解除并重审（2026-11-25 授权）**——逐条判定表=同目录《court-sms重审表.md》（全部拒收入册；与原「8 条」计数的口径差 UNKNOWN 如实记录）。
 5. **对拍基准 23 例入 runner**——calc 包扩容票将 `对拍基准-v1.json` 挂为基准底稿（本票零代码变更，不入包）。
 
 ## 五、文件清单（本目录）
@@ -138,3 +138,5 @@
 | `JC-分册清单.md` | DoD1：移交 JC 的规则包分册清单（每规则：来源包+算法描述+引文+Decimal 重写要点+对拍样例） |
 | `对拍基准-v1.json` | DoD2：对拍基准 23 例（Decimal 独立推导+真 runner 复验 23/23×2 逐字节同） |
 | `利率参照表-2006-2026.csv` | 利率库转录（63 行×5 档+era/lpr_fill_note/spot_verify/per_value_verify 列） |
+| `期限日历做法对照.md` | #125 增件：C1 三件（litigation-hub 两套）解除隔离后做法摸底，与 C2 参照/ JC 既有面对表取强 |
+| `court-sms重审表.md` | #125 增件：court-sms 系候选解除隔离后重审（逐条吸收/拒收判定表+副本对账） |
