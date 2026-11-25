@@ -104,10 +104,13 @@ const ROOT = mkdtempSync(join(tmpdir(), 'juscite-b702-probe-'));
 const DSH_HOME = join(ROOT, 'dsh-home');
 const DOCS_DB = join(ROOT, 'docs-data', 'docs.db');
 const EXPORTS_DIR = join(ROOT, 'docs-data', 'exports');
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+  // #124 案件域搬迁批1a（2026-11-25）：cases 插件证据面按 JUSCITE_DATA_DIR 定位存储（serve-entry 生产注入；进程内宿主探针同款种子通道，probe-122 env 种子先例）——缺省 fail-closed 具名拒开第二份数据面。
+
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const [key, value] of [
   ['DSH_HOME', DSH_HOME],
+  ['JUSCITE_DATA_DIR', join(ROOT, 'runtime-data')],
   ['JUSCITE_DOCS_DB', DOCS_DB],
   ['JUSCITE_CASES_DB', join(ROOT, 'plugin-cases.db')],
   ['JUSCITE_REDACTION_DB', join(ROOT, 'plugin-redaction.db')],
@@ -234,8 +237,8 @@ console.log('[b7-02] M 挂载段');
 
   const routes = host.connectionFetchRoutesList();
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 18 条 exact 路由入 G2 柜台（全池 60=9+8+18+0+0+9+1+5[data-provider=#122 步6 3+#114 追加 manifest/law]+6[knowledge client=#121 批6 在树]+4[butler=#114]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；HTTP 服务接线属 #21 具名残项）',
-    docsRoutes.length === 18 && routes.length === 60
+  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 18 条 exact 路由入 G2 柜台（全池 67=9+8+18+0+0+9+8[cases=批7-09 1+#124 搬迁批1a 证据面 7：8 通道→6 exact 面+审计面]+5[data-provider=#122 步6 3+#114 追加 manifest/law]+6[knowledge client=#121 批6 在树]+4[butler=#114]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；HTTP 服务接线已由 #122 步3 分派行接通）',
+    docsRoutes.length === 18 && routes.length === 67
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
@@ -256,7 +259,7 @@ console.log('[b7-02] M 挂载段');
   const audit = host.auditLogList();
   check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 58 笔[#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58] + connection.fetch.register 60 笔[#122 45→48、#121 批6 联动 48→54；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面]，四元组形态）',
     audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 58
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 60
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 67
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
 }

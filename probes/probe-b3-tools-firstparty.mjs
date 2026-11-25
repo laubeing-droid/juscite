@@ -230,13 +230,14 @@ try {
   const getCase = unwrap(await runTool(defs.get('get_case'), { caseId }));
   check('D3', 'get_case 最小用例：单案标题命中', getCase?.title === '合成案件-批3-01');
 
-  // --- evidence 族（3） ---
+  // --- evidence 族（3）——#124 案件域搬迁批1a（2026-11-25）种子经 cases DSH 插件
+  // 承接面落料（原 runtime /v1/juscite.evidence.board/* 行已退役）---
   const material = join(tmpdir(), `juscite-b3fp-${process.pid}-material.txt`);
   writeFileSync(material, '合成证据材料正文：借条原件扫描件文本。', 'utf8');
-  const ev = await req(rt, '/v1/juscite.evidence.board/evidence', { method: 'POST', body: { caseId, name: '借条扫描件.txt', fromPath: material } });
+  const ev = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/evidence', { method: 'POST', body: { caseId, name: '借条扫描件.txt', fromPath: material } });
   const evidenceId = ev.json?.id;
-  await req(rt, `/v1/juscite.evidence.board/evidence/${evidenceId}/text`, { method: 'POST', body: { text: '借条原件：今借到人民币壹万元整，合成探针材料。' } });
-  check('D4', '种子证据+全文在位', ev.status < 300 && Boolean(evidenceId), `status=${ev.status}`);
+  await req(rt, `/v1/dsh/plugin-api/api/juscite-cases/evidence/text`, { method: 'POST', body: { evidenceId, text: '借条原件：今借到人民币壹万元整，合成探针材料。' } });
+  check('D4', '种子证据+全文在位（cases 插件承接面）', ev.status < 300 && Boolean(evidenceId), `status=${ev.status}`);
   const listFiles = unwrap(await runTool(defs.get('list_case_files'), { caseId }));
   check('D5', 'list_case_files 最小用例：证据清单含种子件', Array.isArray(listFiles?.evidence) && listFiles.evidence.some((e) => e.id === evidenceId));
   const searchWs = unwrap(await runTool(defs.get('search_workspace'), { query: '借条' }));

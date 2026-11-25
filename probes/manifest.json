@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-24",
+  "generated": "2026-11-25",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -1607,7 +1607,7 @@
     {
       "file": "probe-c3-evidence.mjs",
       "name": "probe-c3-evidence.mjs",
-      "title": "C3 剩余·乙批 M05 证据与文件工作区（juscite.evidence.board）",
+      "title": "#124 案件域搬迁批1a：证据与文件工作区承接门（cases DSH 插件）",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

@@ -73,7 +73,10 @@ const clampInt = (args: Record<string, unknown>, key: string, min: number, max: 
 // ---------------------------------------------------------------------------
 
 const CASES = '/v1/juscite.cases.registry';
-const EVIDENCE = '/v1/juscite.evidence.board';
+// #124 案件域搬迁批1a（2026-11-25）：evidence 三工具执行面重锚 cases DSH 插件
+// 承接面（/api/juscite-cases/evidence* 经既有 /v1/dsh/plugin-api/* 分派行；
+// 工具名/参数/响应形状零变；read_case_material 读面随承接面形状改 query 传参）。
+const EVIDENCE = '/v1/dsh/plugin-api/api/juscite-cases';
 const DOCUMENTS = '/v1/juscite.documents.shelf';
 const SCHEDULE = '/v1/juscite.schedule.board';
 const TASKS = '/v1/juscite.tasks.board';
@@ -101,7 +104,7 @@ async function searchWorkspace(args: Record<string, unknown>): Promise<Record<st
 
 async function readCaseMaterial(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const id = requireStr(args, 'evidenceId');
-  return face('GET', `${EVIDENCE}/evidence/${encodeURIComponent(id)}/text`);
+  return face('GET', `${EVIDENCE}/evidence/text?evidenceId=${encodeURIComponent(id)}`);
 }
 
 /** D2 技能资源三工具（原版 mcp-workspace 后三件）：资源 = 技能 root 下文件

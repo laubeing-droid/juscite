@@ -1,6 +1,26 @@
-# @juscite/dsh-cases（池包 · 作用域挂载面 · 批7-09 / 主仓 issue #27）
+# @juscite/dsh-cases（池包 · 作用域挂载面 · 批7-09 / 主仓 issue #27；#124 批1a 扩容）
 
-案件风险体检（caseRisk，G-⑧）的 DSH 插件化整合面。
+案件风险体检（caseRisk，G-⑧）的 DSH 插件化整合面 + 案件域搬迁批1a 承接面
+（#124：runtime 过渡件 juscite.evidence.board 证据面随主-5 小木作搬迁迁入，
+模块与 8 条 runtime 路由行已退役——承接=本包 /api/juscite-cases/evidence*）。
+
+## #124 批1a 证据面（2026-11-25）
+
+- 七条 G2 exact 路由（8 通道；`/evidence` 与 `/evidence/text` 双方法合并注册）：
+  `POST|GET /evidence`（登记+from-path 副本 / 列表）、`POST|GET /evidence/text`
+  （全文登记+sidecar / 全文读取）、`POST /evidence/extract`（.txt/.md 直读，
+  其余扩展 501 具名=解析引擎 G1–G3 域保留）、`GET /evidence/search?q=`
+  （LIKE 确定性子串，CJK 可靠）、`POST /evidence/tag`、`POST /evidence/delete`
+  （记录+副本+sidecar 三清）、`GET /audit-events`（插件域审计账只读面）。
+- 存储复用 runtime 既有库文件（零数据迁移）：`<JUSCITE_DATA_DIR>/modules/
+  juscite.evidence.board.db` + 副本工作区 `<JUSCITE_DATA_DIR>/modules/
+  juscite.evidence.board/`。定位链 config > JUSCITE_EVIDENCE_DB/ROOT >
+  JUSCITE_DATA_DIR（serve-entry 注入）；全链无着落=挂载期具名抛错 fail-closed。
+  DB 驱动 node:sqlite（打包态缺口=池内四 storage 包同类残项）。
+- 审计随迁：evidence_registered/tagged/deleted 三事件落插件域 audit_events
+  表（M19 链不再收 evidence 事件=具名记账）。
+- 模型工具零新增：evidence 三工具仍在 runtime firstparty 面（执行路径重锚
+  plugin-api 分派行），池工具 58 不变。
 
 ## 来源与口径
 

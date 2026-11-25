@@ -77,10 +77,13 @@ const { DshPluginHost } = await imp('host/dsh/host.js');
 
 const ROOT = mkdtempSync(join(tmpdir(), 'juscite-p113-probe-'));
 const DSH_HOME = join(ROOT, 'dsh-home');
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+  // #124 案件域搬迁批1a（2026-11-25）：cases 插件证据面按 JUSCITE_DATA_DIR 定位存储（serve-entry 生产注入；进程内宿主探针同款种子通道，probe-122 env 种子先例）——缺省 fail-closed 具名拒开第二份数据面。
+
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const [key, value] of [
   ['DSH_HOME', DSH_HOME],
+  ['JUSCITE_DATA_DIR', join(ROOT, 'runtime-data')],
   ['JUSCITE_DOCS_DB', join(ROOT, 'docs-data', 'docs.db')],
   ['JUSCITE_CASES_DB', join(ROOT, 'plugin-cases.db')],
   ['JUSCITE_REDACTION_DB', join(ROOT, 'plugin-redaction.db')],
@@ -167,9 +170,9 @@ console.log('[p113] M 挂载段');
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 60 条=54+#114 data-provider 追加 2+butler 4，calc 本身零新增+#115 viz 亦零 HTTP；inject 仅 tools）',
+  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 67 条=60+#124 案件域搬迁批1a cases 插件证据面 7【8 通道+插件域审计面，/evidence 与 /evidence/text 双方法合并注册】，calc 本身零 HTTP；inject 仅 tools）',
     host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && host.connectionFetchRoutesList().length === 60,
+    && host.connectionFetchRoutesList().length === 67,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 

@@ -613,3 +613,50 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   A0/E0/waitMount/A2/A3/B1/C1+POOL_TOOLS、probe-122-data-provider M1/M4；
   probe-114 自持清单=探针自有 11 行 manifest，池增不波及，复跑 33/33 绿；
   bundled-mount 按 packaging 产物态不计本票）。
+
+## cases 包证据面扩容（#124 案件域搬迁批1a，2026-11-25；承接=runtime 过渡件搬迁）
+
+- 来源：runtime 模块 `juscite.evidence.board`（M05 证据与文件工作区，C3
+  剩余·乙批 2026-11-18 落位）**语义移植**——主-5 小木作搬迁序列批1a（票
+  #124；登记单规则 4：runtime 业务=过渡件，搬完退役）。模块文件随批退役
+  （runtime/src/modules/evidence-board.ts 删；runtime 8 条路由行退役，
+  route-table 246→238）。`upstream/index.js` 整包驻留**零触碰**（器官禁令
+  不变；case_risk 既有挂载面原样）。
+- 挂载面（+7 条 G2 exact 路由，池 G2 60→67；零新工具，池工具 58 不变）：
+  `/api/juscite-cases/evidence`（GET/HEAD/POST 三方法合一条注册——counter
+  duplicate 判 path 不分方法，写/读按 request.method 分派）、`/evidence/text`
+  （同款双方法）、`/evidence/extract`、`/evidence/search`、`/evidence/tag`、
+  `/evidence/delete`、`/audit-events`（只读）。原 runtime PATCH/DELETE/:id
+  形状按 upstream 本包动词路由形态改写（G2 闭集 GET/HEAD/POST、无路径参数）；
+  响应 JSON 逐字段保持 runtime 版；错误面 NamedApiError→{code,message}+status
+  （validation_error 400 / not_found 404 / not_implemented 501，runtime
+  RuntimeApiError 同语义）。
+- 存储（零数据迁移）：node:sqlite（池内 workspace/docs/schedule-links 同款；
+  打包态 node:sqlite 缺口=四 storage 包同类既知残项 B1 口径不变）直读直写
+  runtime 既有库文件——`<JUSCITE_DATA_DIR>/modules/juscite.evidence.board.db`
+  + 副本工作区 `<JUSCITE_DATA_DIR>/modules/juscite.evidence.board/`（路径
+  不变）。定位链 config.evidenceDb/evidenceRoot > env JUSCITE_EVIDENCE_DB/
+  JUSCITE_EVIDENCE_ROOT > JUSCITE_DATA_DIR 派生（serve-entry 装配前注入，
+  serve-entry.ts +5 行具名缝）；全链无着落=挂载期具名抛错 fail-closed（不
+  静默开第二份数据面）。better-sqlite3↔node:sqlite 同文件互读写实测通过
+  （probe-c3-evidence legacy-db 段：better-sqlite3 预写行被插件读面命中）。
+- 审计随迁：原 M19 审计联动三事件（evidence_registered/tagged/deleted）改落
+  插件域审计账（evidence DB 内 audit_events 表，只追加）+ GET /audit-events
+  只读面；M19 链不再收 evidence 事件=具名记账（非静默）。
+- 消费面重锚（形状零变）：runtime firstparty 三模型工具（list_case_files/
+  search_workspace/read_case_material）执行路径改走 /v1/dsh/plugin-api/api/
+  juscite-cases/*（工具名/参数/响应零变，probe-b3-tools-firstparty 56/56 ×2）；
+  data-provider/butler 不读 evidence，零改动。
+- 探针：probe-c3-evidence 重写为承接门（33 checks ×2 ALL PASS：真宿主
+  mountFromManifest 全池装配+legacy 库零迁移实证+八通道全行为断言+插件域
+  审计账+spawn 全链经 plugin-api 分派行+旧 runtime 路由 404 退役实证）。
+- 池态联动重锚：probe-113/115（池 G2 60→67）、probe-b7-01（cases 面 1→8/
+  池 67/审计 67）、probe-b7-02（池 67）；probe-122-bundled-mount A 段既存
+  漂移归位（#114/#115 池增 10→12 + #121 批6 client-bundles 0→1，HEAD 实跑
+  红复现后归位，非本票引入）；probe-c3-support/m10-tasks-residual/
+  b4-cases-deep 三件位次既存漂移归位（#103 位次漏锚，HEAD 实跑红复现）；
+  packaged 段（P/B）=打包轮残项域不动（HEAD 同域已红，executor/镜像裁决
+  归打包轮）。runtime/dist 重建+packaging/out/asar-src robocopy /MIR 同步
+  （#103 先例；app-dir/交付 zip 两镜=既知陈旧残项，打包轮另账）。
+- 门禁：GATES-FIVE ALL PASS（b9=skip；runtime-tsc/shell-source-tsc/
+  b9-consistency/host-route-table 28/28/b2-a4 66/66）。

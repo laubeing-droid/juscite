@@ -77,7 +77,7 @@ const POOL_MANIFEST = join(REPO, 'plugins', 'dsh-engine', 'plugins.json');
 const PACKAGED_MANIFEST = join(APP_DIR, 'resources', 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine', 'plugins.json');
 const PACKAGED_SHIMS = join(APP_DIR, 'resources', 'app.asar.unpacked', 'juscite', 'dsh-shims');
 const DEV_SHIMS = join(REPO, 'runtime', 'dsh-shims');
-const TEN = ['juscite-workspace', 'juscite-skills', 'juscite-docs', 'juscite-flow', 'juscite-legal', 'juscite-schedule-links', 'juscite-cases', 'juscite-data-provider', 'juscite-knowledge', 'juscite-calc']; // #122 步6 池增 data-provider（基线 7→8）；#121 批2 池增 knowledge（基线 8→9）；#113 池增 calc（基线 9→10，改名 EIGHT→NINE→TEN 同惯例）
+const TEN = ['juscite-workspace', 'juscite-skills', 'juscite-docs', 'juscite-flow', 'juscite-legal', 'juscite-schedule-links', 'juscite-cases', 'juscite-data-provider', 'juscite-knowledge', 'juscite-calc', 'juscite-butler', 'juscite-viz']; // #122 步6 池增 data-provider（7→8）；#121 批2 池增 knowledge（8→9）；#113 池增 calc（9→10）；【#124 批1a 联动·既存漂移归位 2026-11-25：#114 butler/#115 viz 池增未随批重锚本探针 10→12，改名 TEN→TWELVE 同惯例】
 
 function runtimeRepoRoot() {
   // probes/ -> repo root（与 rig.mjs 同构；不 import rig 的 REPO_ROOT 以免
@@ -174,21 +174,22 @@ console.log('== Phase A: dev-layout fresh cold start (no env) ==');
   while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
   check('A0/ready', 'runtime readyLine 在位（--port 0 绑定回带）', !!rt.readyLine, rt.readyLine ?? rt.stderr.slice(-300));
   const report = await waitMountReport(rt);
-  check('A1/装配报告', 'fresh dataDir 冷启（无 env）stderr 装配报告 started=10 failed=0 skipped=0（不再默认休眠；#113 池增 calc 基线 9→10）',
-    !!report && report.started === 10 && report.failed === 0 && report.skipped === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
+  check('A1/装配报告', 'fresh dataDir 冷启（无 env）stderr 装配报告 started=12 failed=0 skipped=0（不再默认休眠；#113 池增 calc 基线 9→10；#124 归位 #114/#115 池增 10→12）',
+    !!report && report.started === 12 && report.failed === 0 && report.skipped === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
   check('A2/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态候选命中）', !!report && samePath(report.manifest, POOL_MANIFEST), report?.manifest);
   const mounted = TEN.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`));
-  check('A3/十包具名', '十包逐一具名 mounted（juscite.bridge.<id> stderr 行）', mounted.length === 10, mounted.join(','));
+  check('A3/十包具名', '十二包逐一具名 mounted（juscite.bridge.<id> stderr 行；#124 归位 10→12）', mounted.length === 12, mounted.join(','));
   const facts = stagedDirFacts(rt.dataDir);
-  check('A4/首启落位', 'staged 目录数=10（mountFromManifest stage() 链自带拷贝落位）', facts.dirs.length === 10, facts.dirs.join(','));
+  check('A4/首启落位', 'staged 目录数=12（mountFromManifest stage() 链自带拷贝落位；#124 归位 10→12）', facts.dirs.length === 12, facts.dirs.join(','));
   const resolved = facts.junctions.filter((j) => j.target && samePath(j.target, join(DEV_SHIMS, '@deepseek-ai', j.shim))).length;
-  check('A5/shim-junction', 'staged 三 junction×10 全部 realpath 解析回仓根 runtime/dsh-shims/@deepseek-ai/*（stage() junction 面）',
-    facts.junctions.length === 30 && resolved === 30, `${resolved}/30 -> ${DEV_SHIMS}`);
+  check('A5/shim-junction', 'staged 三 junction×12 全部 realpath 解析回仓根 runtime/dsh-shims/@deepseek-ai/*（stage() junction 面；#124 归位 ×10→×12）',
+    facts.junctions.length === 36 && resolved === 36, `${resolved}/36 -> ${DEV_SHIMS}`);
   check('A6/storage根', 'storage 根开档：<dataDir>/dsh-plugins/storages（DshStorageDomains 构造面）', existsSync(join(rt.dataDir, 'dsh-plugins', 'storages')));
   if (rt.readyLine) {
     const bundles = await req(rt, '/v1/dsh/client-bundles');
-    check('A7/client-bundles', 'GET /v1/dsh/client-bundles 200 且 bundles=[]（池内九包无 client 半）',
-      bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 0,
+    check('A7/client-bundles', 'GET /v1/dsh/client-bundles 200 且 bundles=[knowledge]（#121 批6 knowledge client 半在池；#124 归位 0→1）',
+      bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 1
+      && bundles.json.bundles[0]?.plugin === '@juscite/dsh-knowledge',
       `status=${bundles.status} len=${bundles.json?.bundles?.length}`);
   }
   await sleep(1200);

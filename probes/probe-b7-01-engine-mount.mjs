@@ -223,10 +223,13 @@ const CASES_DB = join(ROOT, 'plugin-cases.db');
 const REDACTION_DB = join(ROOT, 'plugin-redaction.db');
 const RESEARCH_DIR = join(ROOT, 'plugin-research');
 const WORKSPACE_DIR = join(ROOT, 'workspace');
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+  // #124 案件域搬迁批1a（2026-11-25）：cases 插件证据面按 JUSCITE_DATA_DIR 定位存储（serve-entry 生产注入；进程内宿主探针同款种子通道，probe-122 env 种子先例）——缺省 fail-closed 具名拒开第二份数据面。
+
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const [key, value] of [
   ['DSH_HOME', DSH_HOME],
+  ['JUSCITE_DATA_DIR', join(ROOT, 'runtime-data')],
   ['JUSCITE_CASES_DB', CASES_DB],
   ['JUSCITE_REDACTION_DB', REDACTION_DB],
   ['JUSCITE_RESEARCH_DIR', RESEARCH_DIR],
@@ -418,8 +421,8 @@ console.log('[b7-01] M 挂载段');
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_MODULE).map((r) => r.path);
   const dpRoutes = routes.filter((r) => r.pluginId === DP_MODULE).map((r) => r.path);
   const btRoutes = routes.filter((r) => r.pluginId === BT_MODULE).map((r) => r.path);
-  check('M7/G2柜台路由', 'connection.fetch 9+8+18+9+1+5+6+4=60 条 exact 路由入 G2 柜台（flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 9=批7-08 联动；cases 1=批7-09 联动 /api/juscite-cases/cases/risk；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由【本批既存漂移归位：批6 未随批重锚本探针 48→54】；butler 4=#114 联动 state/patrol/notifications/settings；HTTP 服务接线已由 #122 步3 分派行接通）',
-    wsRoutes.length === 9 && skRoutes.length === 8 && docsRoutes.length === 18 && slRoutes.length === 9 && casesRoutes.length === 1 && dpRoutes.length === 5 && btRoutes.length === 4 && routes.length === 60
+  check('M7/G2柜台路由', 'connection.fetch 9+8+18+9+8+5+6+4=67 条 exact 路由入 G2 柜台（flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 9=批7-08 联动；cases 8=批7-09 联动 cases/risk 1+#124 案件域搬迁批1a 证据面 7【evidence 8 通道→6 exact 面（/evidence 与 /evidence/text 双方法合并）+插件域审计只读面】；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由；butler 4=#114 联动 state/patrol/notifications/settings；HTTP 服务接线已由 #122 步3 分派行接通）',
+    wsRoutes.length === 9 && skRoutes.length === 8 && docsRoutes.length === 18 && slRoutes.length === 9 && casesRoutes.length === 8 && dpRoutes.length === 5 && btRoutes.length === 4 && routes.length === 67
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
@@ -438,9 +441,9 @@ console.log('[b7-01] M 挂载段');
     JSON.stringify(host.clientBundles()));
 
   const audit = host.auditLogList();
-  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 58 笔[#121 批3 联动 41→47=knowledge 六工具；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 60 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面]，谁/键/操作/结果四元组）',
+  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 58 笔[#121 批3 联动 41→47=knowledge 六工具；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 67 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；#124 联动 60→67=cases 插件证据面 7 条]，谁/键/操作/结果四元组）',
     audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 58
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 60
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 67
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     JSON.stringify({ tools: audit.filter((e) => e.key === 'tools').length, connection: audit.filter((e) => e.key === 'connection').length }));
 }
