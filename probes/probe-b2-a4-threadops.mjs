@@ -361,9 +361,11 @@ try {
       const names = (list.result?.tools ?? []).map((t) => t.name).sort();
       const A4_SIX = ['create_goal', 'create_plan', 'get_goal', 'todo_list', 'todo_write', 'update_goal'];
       const A7_PAIR = ['request_user_input', 'user_input'];
-      // B3-2: the skill quartet shares the juscite-gui MCP server (work order
-      // §①: register into the existing B2-1 server), so the catalog is 12 now.
-      const B3_SKILLS = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'];
+      // B3-2 技能域搬迁退役注记（2026-11-25，主-5 小木作搬迁）：技能四工具迁
+      // skills DSH 插件 EXACT-NAME 承接（动态广告面=probe-122-model-outlet 守卫）——
+      // 本探针执行器子进程对 stub 面 catalog 空=静态 census 面不再携带（同
+      // B3_DOCS 文书域出册口径）。
+      const B3_SKILLS = [];
       // B3-3 文书三工具 2026-11-25 文书域搬迁出册（→ docs DSH 插件 EXACT-NAME
       // 承接，动态广告面=probe-122-model-outlet 守卫；本探针执行器子进程对
       // stub 面 catalog 空=静态 census 面）；request_office_fallback 按资格
@@ -405,7 +407,7 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（F2 学习六、C2 存库 12+1、K3 账号三 2026-11-24 清退出册；B3-3 文书三 2026-11-25 文书域搬迁迁 docs 插件出册）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（F2 学习六、C2 存库 12+1、K3 账号三 2026-11-24 清退出册；B3-3 文书三+技能四 2026-11-25 文书域/技能域搬迁迁插件出册）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
@@ -553,7 +555,7 @@ try {
     sessionCreate: async () => 'ses_orig_2',
     sessionPromptAsync: async (sessionId, text, tools) => { promptCalls.push({ sessionId, text, tools }); },
     sessionAbort: async () => {},
-    toolIds: async () => ['bash', 'edit', 'write', 'pkulaw-search', 'yuandian_lookup', 'load_skill', 'juscite-gui_create_goal', 'create_goal', 'todo_write', 'juscite-gui_create_plan', 'webfetch'],
+    toolIds: async () => ['bash', 'edit', 'write', 'pkulaw-search', 'yuandian_lookup', 'data_compliance', 'juscite-gui_create_goal', 'create_goal', 'todo_write', 'juscite-gui_create_plan', 'webfetch'],
     health: async () => ({ healthy: true }),
     providers: async () => ({}),
     sessionFork: async (id) => { kernel.forked.push(id); return 'ses_forked_9'; },
@@ -583,7 +585,7 @@ try {
   handler?.({ type: 'session.idle', properties: {} });
   await sleep(150);
   const tools = promptCalls[0]?.tools ?? {};
-  check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与具名法律工具放行，前缀猜测恒拒，其余全 false', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['load_skill'] === true && tools['pkulaw-search'] === false && tools['yuandian_lookup'] === false && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
+  check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与具名法律工具放行，前缀猜测恒拒，其余全 false（load_skill 已出静态表=负向随迁，技能域搬迁 2026-11-25）', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['data_compliance'] === true && tools['pkulaw-search'] === false && tools['yuandian_lookup'] === false && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
   const resolved = gui.resolve('create_goal', store);
   check('KRN-4', 'GUI tool part 事件 → 上下文记录 → resolve 命中该线程', resolved?.threadId === 'thread_k', JSON.stringify(resolved));
   // B2-1/A4 negatives: no cross-tool rung, no latest-thread fallback

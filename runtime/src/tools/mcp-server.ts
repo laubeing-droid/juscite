@@ -62,7 +62,6 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { boundToolPayloadText } from './output-guard.js';
 import { resolveUnderRoot } from '../server/path-guard.js';
-import { sharedSkillCatalog } from './skill-catalog.js';
 import { legalExternalSearch } from '../knowledge/legal-external-search.js';
 import { buildWritingStyleInstruction } from '../knowledge/writing-style.js';
 import { RUNTIME_URL, runtimeFetch, runtimeUserInputAsk } from './runtime-face.js';
@@ -556,152 +555,17 @@ async function createPlan(
 }
 
 // ---------------------------------------------------------------------------
-// B3 skill quartet (original adapters/tool/builtin-skill-tools.js)
-//
-// Data source: the packaged resources/skills tree (read-only native root,
-// 93 top-level packages discovered to depth 5 exactly like the original) plus
-// ~/.juscite/skills (supplemental user root, written only by install_skill).
-// Output shapes follow the audit §B1 per-tool table field by field.
+// B3 skill quartet 退役注记（技能域搬迁，2026-11-25，主-5 小木作搬迁·登记单
+// 规则 4）：search_skills / load_skill / refresh_skills / install_skill 四件
+// 随 runtime 过渡件（tools/skill-catalog.ts + tools/skill-injection.ts +
+// server/skills.ts + modules/skills-custombin.ts）退役——承接=skills DSH 插件
+// EXACT-NAME 出线（目录/注入/自定义箱语义逐函数移植；工具名/描述/参数/policy
+// 逐字段保持本文件原定义：auto/auto/auto/on-request），经 /v1/runtime/mcp/
+// catalog 并段 + mcp/call juscite-dsh 分支出线（B7 工具目录变更通知由插件经
+// JUSCITE_RUNTIME_URL 回环打 /v1/runtime/tool-catalog/changed 既有面）。D2
+// HTTP 面（GET /v1/skills 等）与 D3 注入同步退役，runtime 残余消费点经
+// server/skills-bridge.ts 插件投影重锚。复建保障=git 历史。
 // ---------------------------------------------------------------------------
-
-// D2 same-source contract (ROADMAP B4): the HTTP /v1/skills face and THIS
-// tool quartet go through ONE shared accessor - same roots resolution, same
-// discovery, same validation errors (server/skills.ts shares the instance in
-// the runtime process; across processes both sides resolve the same config).
-const skillCatalog = sharedSkillCatalog();
-
-/** Executor context (ToolDef.run's ctx); the B7 catalog notification only
- * needs its optional thread/turn attribution. */
-interface ToolContext {
-  threadId?: string;
-  turnId?: string;
-  workspace?: string;
-  mode?: string;
-  callId?: string;
-  guiPlan?: GuiPlanContext;
-}
-
-/**
- * B7 工具目录变更 (ROADMAP B7): after a skill refresh/install mutates THIS
- * process's catalog instance, tell the runtime through its internal face -
- * it rescans its own shared catalog (the on-disk user root is the shared
- * truth) and emits tool_catalog_changed with the carried thread attribution.
- * Fail-soft observability (the skill change is durable on disk either way;
- * the tool's own result must not fail because the notification hiccups -
- * same posture as the B6 stream channel): one named stderr line.
- */
-async function notifyCatalogChanged(trigger: 'refresh_skills' | 'install_skill', ctx: ToolContext = {}): Promise<void> {
-  try {
-    const res = await runtimeFetch('/v1/runtime/tool-catalog/changed', {
-      method: 'POST',
-      body: {
-        trigger,
-        ...(ctx.threadId ? { threadId: ctx.threadId } : {}),
-        ...(ctx.turnId ? { turnId: ctx.turnId } : {}),
-      },
-      timeoutMs: 10_000,
-    });
-    if (res.status !== 200) {
-      process.stderr.write(`[juscite-gui] tool-catalog changed notification refused for ${trigger} (${res.status}: ${(res.body as { message?: string } | null)?.message ?? 'no message'})\n`);
-    }
-  } catch (err) {
-    process.stderr.write(`[juscite-gui] tool-catalog changed notification skipped for ${trigger} (${err instanceof Error ? err.message : String(err)})\n`);
-  }
-}
-
-/** search_skills: concise candidates only; the model reads one with load_skill. */
-async function searchSkills(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  await skillCatalog.ensureLoaded();
-  const query = typeof args.query === 'string' ? args.query : '';
-  const limit = typeof args.limit === 'number' ? args.limit : undefined;
-  const diagnostics = skillCatalog.diagnostics();
-  return {
-    enabled: diagnostics.enabled,
-    discoveredSkills: diagnostics.skills.length,
-    matches: skillCatalog.search({ query, limit }).map((skill) => ({
-      id: skill.id,
-      name: skill.name,
-      ...(skill.description ? { description: skill.description } : {}),
-      source: skill.source,
-      legacy: skill.legacy,
-      score: skill.score,
-      reason: skill.reason,
-      triggers: skill.triggers,
-    })),
-    validationErrors: diagnostics.validationErrors,
-  };
-}
-
-/** load_skill: exactly one skill; a miss returns suggestions (≤5), not isError. */
-async function loadSkill(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  await skillCatalog.ensureLoaded();
-  const skillId = typeof args.skill_id === 'string' ? args.skill_id.trim() : '';
-  if (!skillId) throw new ToolError('skill_id is required');
-  const skill = skillCatalog.load(skillId);
-  if (!skill) {
-    const suggestions = skillCatalog.search({ query: skillId, limit: 5 }).map((candidate) => ({ id: candidate.id, name: candidate.name }));
-    return {
-      found: false,
-      requestedSkillId: skillId,
-      message:
-        suggestions.length > 0
-          ? 'The requested skill is not installed under that exact id. Use one of the returned ids or continue without it.'
-          : 'The requested skill is not installed. Continue with the currently advertised tools instead of retrying the same id.',
-      suggestions,
-    };
-  }
-  return {
-    id: skill.id,
-    name: skill.name,
-    ...(skill.description ? { description: skill.description } : {}),
-    source: skill.source,
-    legacy: skill.legacy,
-    allowedTools: skill.allowedTools,
-    instructions: skillCatalog.instructionsOf(skill),
-  };
-}
-
-/** refresh_skills: rescan every configured root. */
-async function refreshSkills(ctx: ToolContext = {}): Promise<Record<string, unknown>> {
-  const diagnostics = await skillCatalog.refresh();
-  // B7 工具目录变更: report the change to the runtime (it rescans its own
-  // shared catalog - cross-process same-source - then emits
-  // tool_catalog_changed with THIS thread attribution)
-  await notifyCatalogChanged('refresh_skills', ctx);
-  return {
-    refreshed: true,
-    enabled: diagnostics.enabled,
-    roots: diagnostics.roots,
-    discoveredSkills: diagnostics.skills.length,
-    skillNames: diagnostics.skills.map((skill) => skill.name),
-    validationErrors: diagnostics.validationErrors,
-  };
-}
-
-/** install_skill: copy a local skill package into ~/.juscite/skills. */
-async function installSkill(args: Record<string, unknown>, ctx: ToolContext = {}): Promise<Record<string, unknown>> {
-  const rawPath = typeof args.source_path === 'string' ? args.source_path.trim() : '';
-  if (!rawPath) throw new ToolError('source_path is required');
-  let installed;
-  try {
-    installed = await skillCatalog.installFromPath(resolve(rawPath), args.overwrite === true);
-  } catch (err) {
-    throw new ToolError(String((err as Error)?.message ?? err));
-  }
-  const diagnostics = skillCatalog.diagnostics();
-  // B7 工具目录变更: the install just grew the skill set - same notification
-  // discipline as refresh_skills above
-  await notifyCatalogChanged('install_skill', ctx);
-  return {
-    installed: true,
-    skillName: installed.skillName,
-    sourcePath: installed.sourcePath,
-    targetPath: installed.targetPath,
-    userSkillRoot: installed.userSkillRoot,
-    discoveredSkills: diagnostics.skills.length,
-    roots: diagnostics.roots,
-  };
-}
 
 /**
  * M21 离线闸出站过闸（批6 出站穷举 O5）：本工具是 juscite-gui 执行器进程内
@@ -1285,60 +1149,10 @@ const TOOLS: ToolDef[] = [
     policy: 'on-request',
     run: (args, ctx) => userInputAsk(args, ctx),
   },
-  // ---- B3 skill quartet (original builtin-skill-tools.js) ----
-  {
-    name: 'search_skills',
-    description:
-      'Search the skill catalog only after checking Juscite native tools, workflows, and packaged skills and identifying a capability gap. Native skills are preferred; user/project/plugin skills are supplemental fallbacks. Returns concise candidates only; use load_skill to read one selected skill.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: 'Short description of the current legal or office task.' },
-        limit: { type: 'number', description: 'Maximum number of candidate skills to return. Defaults to 20, maximum 100.' },
-      },
-      additionalProperties: false,
-    },
-    policy: 'auto',
-    run: (args) => searchSkills(args),
-  },
-  {
-    name: 'load_skill',
-    description:
-      'Load exactly one selected skill. Prefer a Juscite-native skill; load a supplemental user/project/plugin skill only for a concrete gap the native path cannot satisfy or when the user explicitly requires that named skill.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        skill_id: { type: 'string', description: 'Exact skill id returned by search_skills.' },
-      },
-      required: ['skill_id'],
-      additionalProperties: false,
-    },
-    policy: 'auto',
-    run: (args) => loadSkill(args),
-  },
-  {
-    name: 'refresh_skills',
-    description: 'Rescan all configured skill roots and refresh the available skills list. Use after installing or modifying skills manually.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    policy: 'auto',
-    run: (_args, ctx) => refreshSkills(ctx),
-  },
-  {
-    name: 'install_skill',
-    description:
-      'Install a skill from a local directory into the Juscite user skills folder (~/.juscite/skills) and make it available immediately. The source directory must contain a SKILL.md or skill.json file.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        source_path: { type: 'string', description: 'Absolute path to a directory containing a skill package (with SKILL.md or skill.json).' },
-        overwrite: { type: 'boolean', description: 'If true, overwrite an existing skill with the same name.' },
-      },
-      required: ['source_path'],
-      additionalProperties: false,
-    },
-    policy: 'on-request',
-    run: (args, ctx) => installSkill(args, ctx),
-  },
+  // ---- B3 skill quartet 退役注记（技能域搬迁，2026-11-25）：四件 → skills DSH
+  // 插件 EXACT-NAME 承接（动态广告面=probe-122-model-outlet 守卫；审批 policy
+  // 随插件 defineTool 出线：auto 三件+install on-request，I-3 同表）。
+
   // ---- B3-3 文书四工具退役注记（文书域搬迁，2026-11-25）：
   // document_skill_execute / request_document_preferences /
   // resolve_legal_document_template 三件 → docs DSH 插件承接（EXACT-NAME

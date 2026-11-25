@@ -44,7 +44,16 @@ import type { EventBus } from './events.js';
 import type { Store } from '../store/db.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import { ALLOWED_TOOL_NAMES } from './tool-allowlist.js';
-import { sharedSkillCatalog, skillsDisabledByConfig } from '../tools/skill-catalog.js';
+import { skillsCatalogRecords, type DshSkillsFaceSource } from './skills-bridge.js';
+
+/** 技能域搬迁（2026-11-25）：全技能面关的总开关随过渡件出册——3 行 env 判定
+ * 原地随迁（原 tools/skill-catalog.ts skillsDisabledByConfig 同式同义；唯一
+ * 残余消费点=本文件指纹 skills 段；runtime 其余技能消费改走 skills-bridge
+ * 插件投影，插件侧同名同义 env 判定为单一真源）。 */
+function skillsDisabledByConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = (env.JUSCITE_SKILLS ?? '').trim().toLowerCase();
+  return value === 'off' || value === '0' || value === 'false';
+}
 
 /** One catalog entry: a model-callable tool OR a loadable skill (both change
  * what the model can reach; skill ids join tool names in the fingerprint). */
@@ -180,6 +189,10 @@ export interface ToolCatalogMonitorDeps {
   /** The external MCP provider joins lazily (the opencode branch constructs it
    * after this monitor); absent = a skills+statics-only catalog (stub rigs). */
   getProvider?: () => McpToolProvider | undefined;
+  /** 技能域搬迁（2026-11-25）：skills 段真值面改 skills DSH 插件承接（原
+   * sharedSkillCatalog 随过渡件退役）——经 skills-bridge in-process 投影惰性
+   * 供段；缺省/挂载前 = 空 skills 段（指纹少记不假发）。 */
+  getSkillRecords?: () => Promise<Array<{ name: string; kind: 'skill'; source: string; description?: string; version: string }>>;
   nowIso?: () => string;
 }
 
@@ -205,7 +218,7 @@ export class ToolCatalogMonitor {
 
   /** The observable catalog union (statics + provider records + skills). */
   async entries(): Promise<ToolCatalogEntry[]> {
-    return computeCatalogEntries(this.deps.getProvider);
+    return computeCatalogEntries(this.deps.getProvider, this.deps.getSkillRecords);
   }
 
   /** Live fingerprint + the last sync's bookkeeping (diagnostics face; pure read). */
@@ -286,8 +299,11 @@ export class ToolCatalogMonitor {
 
 /** One-shot face for rigs without a wired monitor (pre-B7 in-process probes):
  * same computation, no baseline, no emission. */
-export async function oneShotToolCatalogFace(getProvider?: () => McpToolProvider | undefined): Promise<ToolCatalogFace> {
-  const entries = await computeCatalogEntries(getProvider);
+export async function oneShotToolCatalogFace(
+  getProvider?: () => McpToolProvider | undefined,
+  getSkillRecords?: () => Promise<Array<{ name: string; kind: 'skill'; source: string; description?: string; version: string }>>,
+): Promise<ToolCatalogFace> {
+  const entries = await computeCatalogEntries(getProvider, getSkillRecords);
   const catalog = buildToolCatalogFingerprint(entries);
   return {
     fingerprint: catalog.fingerprint,
@@ -304,8 +320,14 @@ export async function oneShotToolCatalogFace(getProvider?: () => McpToolProvider
 }
 
 /** The observable catalog union (static allow-list face + provider records +
- * skills) - shared by the monitor and the one-shot face. */
-async function computeCatalogEntries(getProvider?: () => McpToolProvider | undefined): Promise<ToolCatalogEntry[]> {
+ * skills) - shared by the monitor and the one-shot face.
+ * 技能域搬迁（2026-11-25）：skills 段经 getSkillRecords（skills-bridge 插件
+ * 投影）惰性供段——JUSCITE_SKILLS=off 时插件 /list 面答降级空形状=本段为空，
+ * 与原 disabled 早退同净效。 */
+async function computeCatalogEntries(
+  getProvider?: () => McpToolProvider | undefined,
+  getSkillRecords?: () => Promise<Array<{ name: string; kind: 'skill'; source: string; description?: string; version: string }>>,
+): Promise<ToolCatalogEntry[]> {
   const out: ToolCatalogEntry[] = [];
   for (const name of ALLOWED_TOOL_NAMES) out.push({ name, kind: 'tool', source: 'runtime' });
   const provider = getProvider?.();
@@ -319,13 +341,12 @@ async function computeCatalogEntries(getProvider?: () => McpToolProvider | undef
       policy: record.policy,
     });
   }
-  if (!skillsDisabledByConfig()) {
-    await sharedSkillCatalog().ensureLoaded();
-    for (const skill of sharedSkillCatalog().diagnostics().skills) {
+  if (!skillsDisabledByConfig() && getSkillRecords) {
+    for (const skill of await getSkillRecords()) {
       out.push({
-        name: skill.id,
+        name: skill.name,
         kind: 'skill',
-        source: `skill:${skill.source}`,
+        source: skill.source,
         ...(skill.description ? { description: skill.description } : {}),
         version: skill.version,
       });

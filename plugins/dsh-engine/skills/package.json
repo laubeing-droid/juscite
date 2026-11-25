@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite skills Host half: install/uninstall/import/custom-edit legal SKILL.md packages into $DSH_HOME/skills (the directory DSH's native skill tool scans), with a trash/restore path and the same-origin HTTP API used by the Client panel.",
+  "description": "Juscite skills Host half: install/uninstall/import/custom-edit legal SKILL.md packages into $DSH_HOME/skills (the directory DSH's native skill tool scans), with a trash/restore path and the same-origin HTTP API used by the Client panel; plus the runtime skill-catalog takeover face (discovery/search/load/install quartet + D3 injection + custom skills trash, 2026-11-25 domain migration).",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -12,6 +12,7 @@
   },
   "files": [
     "index.js",
+    "catalog.js",
     "zip.mjs",
     "cordis.patch.yml",
     "README.md"

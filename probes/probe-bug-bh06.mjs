@@ -44,8 +44,11 @@ try {
   const t = steerCall?.tools ?? {};
   check('bh06-4', 'steer 交换期间危险/通用工具仍全关（deny-by-default 不回退）',
     t.bash === false && t.webfetch === false && t.websearch === false && t.task === false, JSON.stringify(t));
+  // 技能域搬迁（2026-11-25）：load_skill 出静态具名表（迁 skills 插件 EXACT-NAME，
+  // 放行随池动态面；rig 默认枚举含其名但静态判定=false）——样本换仍静态的
+  // compress_context（枚举内具名放行语义不变）。
   check('bh06-5', 'steer 交换期间具名放行清单仍放行（法律名+GUI 名），前缀猜测通道恒拒',
-    t['load_skill'] === true && t['compress_context'] === true && t['juscite-gui_create_goal'] === true && t['pkulaw-search'] === false, '');
+    t['compress_context'] === true && t['juscite-gui_create_goal'] === true && t['pkulaw-search'] === false, '');
   check('bh06-6', 'steer 成功路径不受影响（turn completed）', finalStatus === 'completed', `status=${finalStatus}`);
 } catch (err) {
   console.error('PROBE ERROR:', err);

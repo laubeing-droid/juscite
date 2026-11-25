@@ -17,8 +17,11 @@ export const JUSCITE_RUNTIME_INFO_TEMPLATE = '/v1/runtime/info'
 export const JUSCITE_RUNTIME_TOOLS_PATH = '/v1/runtime/tools'
 export const JUSCITE_RUNTIME_TOOLS_TEMPLATE = '/v1/runtime/tools'
 
-export const JUSCITE_SKILLS_PATH = '/v1/skills'
-export const JUSCITE_SKILLS_TEMPLATE = '/v1/skills'
+// 技能域搬迁（2026-11-25）：/v1/skills 面随 runtime 过渡件退役——列表面改指
+// skills DSH 插件承接（/api/juscite-skills-catalog/list 经 /v1/dsh/plugin-api/*
+// 分派行；响应 JSON 形状不变）。
+export const JUSCITE_SKILLS_PATH = '/v1/dsh/plugin-api/api/juscite-skills-catalog/list'
+export const JUSCITE_SKILLS_TEMPLATE = '/v1/dsh/plugin-api/api/juscite-skills-catalog/list'
 
 export const JUSCITE_ATTACHMENTS_PATH = '/v1/attachments'
 export const JUSCITE_ATTACHMENTS_TEMPLATE = '/v1/attachments'

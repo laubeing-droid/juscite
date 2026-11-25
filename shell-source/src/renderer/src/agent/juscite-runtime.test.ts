@@ -418,7 +418,7 @@ describe('JusciteRuntimeProvider', () => {
       if (path === '/v1/runtime/tools') {
         return { ok: true, status: 200, body: JSON.stringify({ providers: [{ id: 'web' }] }) }
       }
-      if (path === '/v1/skills') {
+      if (path === '/v1/dsh/plugin-api/api/juscite-skills-catalog/list') {
         return {
           ok: true,
           status: 200,

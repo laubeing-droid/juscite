@@ -26,7 +26,9 @@ import type { EventBus } from './events.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
-import { manifestEntryPathForPreview } from '../tools/skill-catalog.js';
+// 技能域搬迁（2026-11-25）：preview 助手随过渡件出册——PIT #49 containment
+// 口径迁本缝件 server/install-preview.ts（approval-gate 大木作同文件内消费）。
+import { manifestEntryPathForPreview } from './install-preview.js';
 
 export type ApprovalOutcome = 'allow' | 'deny' | 'expired';
 export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';

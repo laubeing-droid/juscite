@@ -24,10 +24,6 @@
  * 持久化研究记录 on-request（记忆 update/delete 同款）。officecli 是内核
  * 直连注入（opencode-runtime.ts writeConfig），不经过本 server、不在本表。
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { resolveUnderRoot } from '../server/path-guard.js';
-import { sharedSkillCatalog } from './skill-catalog.js';
 import { runtimeFetch } from './runtime-face.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';
 import type { ToolDef } from './mcp-server.js';
@@ -112,86 +108,48 @@ async function readCaseMaterial(args: Record<string, unknown>): Promise<Record<s
   return face('GET', `${EVIDENCE}/evidence/text?evidenceId=${encodeURIComponent(id)}`);
 }
 
-/** D2 技能资源三工具（原版 mcp-workspace 后三件）：资源 = 技能 root 下文件
- * （SKILL.md 与 assets 同树）。粒度差异具名（port-plan:1436）：原版按清单式
- * 资源索引，本仓以技能 root 目录树为准（sharedSkillCatalog 同进程同源，
- * resolveUnderRoot 收口后读盘——文件读取外边界纪律）。 */
-function skillEntryOf(key: string): { root: string; id: string } | undefined {
-  const hit = sharedSkillCatalog().diagnostics().skills.find((skill) => skill.id === key || skill.name === key);
-  return hit ? { root: hit.root, id: hit.id } : undefined;
+// 技能域搬迁（2026-11-25，主-5 小木作搬迁）：技能资源三工具执行面重锚 skills
+// DSH 插件承接面（/api/juscite-skills-catalog/resources* 经既有 /v1/dsh/plugin-api/*
+// 分派行；工具名/参数/响应形状零变——软错误仍走 isError 面，插件路由 200 体带
+// {error}；通道失败=具名 ToolError）。树走查上限 200/深 5、512KB 读帽、检索 20
+// 命中带摘录的口径随迁插件侧（catalog.js 同值）。
+const SKILLS_FACE = '/v1/dsh/plugin-api/api/juscite-skills-catalog';
+
+async function skillsFace(path: string): Promise<Record<string, unknown>> {
+  const res = await runtimeFetch(path, {});
+  if (res.status < 200 || res.status >= 300) {
+    const message = String(res.body?.message ?? res.body?.error ?? `face GET ${path} -> ${res.status}`);
+    throw new ToolError(`GET ${path} failed (${res.status}): ${message}`);
+  }
+  return (res.body ?? {}) as Record<string, unknown>;
 }
 
 async function listSkillResources(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
   const key = requireStr(args, 'skillId');
-  await sharedSkillCatalog().ensureLoaded();
-  const entry = skillEntryOf(key);
-  if (!entry) return new ToolResultIsError({ error: `skill not found: ${key}` });
-  const files = walkFiles(entry.root, entry.root, 0);
-  return { skillId: entry.id, root: entry.root, files, count: files.length };
-}
-
-const SKILL_WALK_CAP = 200;
-
-function walkFiles(root: string, dir: string, depth: number): string[] {
-  if (depth > 5) return [];
-  const out: string[] = [];
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const item of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (out.length >= SKILL_WALK_CAP) break;
-    const abs = join(dir, item.name);
-    if (item.isDirectory()) out.push(...walkFiles(root, abs, depth + 1));
-    else if (item.isFile()) out.push(abs.slice(root.length + 1).replaceAll('\\', '/'));
-  }
-  return out;
+  const body = await skillsFace(`${SKILLS_FACE}/resources?skill=${encodeURIComponent(key)}`);
+  if (typeof body.error === 'string') return new ToolResultIsError({ error: body.error });
+  return body;
 }
 
 async function readSkillResource(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
   const key = requireStr(args, 'skillId');
   const relPath = requireStr(args, 'path');
-  await sharedSkillCatalog().ensureLoaded();
-  const entry = skillEntryOf(key);
-  if (!entry) return new ToolResultIsError({ error: `skill not found: ${key}` });
-  const guarded = resolveUnderRoot(entry.root, relPath);
-  if (!guarded.ok) return new ToolResultIsError({ error: `path escapes the skill root: ${guarded.reason}` });
-  let stat;
-  try {
-    stat = statSync(guarded.abs);
-  } catch {
-    return new ToolResultIsError({ error: `skill resource not found: ${relPath}` });
-  }
-  if (!stat.isFile()) return new ToolResultIsError({ error: `skill resource is not a file: ${relPath}` });
-  if (stat.size > 512 * 1024) return new ToolResultIsError({ error: `skill resource exceeds 512KB: ${relPath}` });
-  const content = readFileSync(guarded.abs, 'utf8');
-  return { skillId: entry.id, path: relPath, size: stat.size, content };
+  const body = await skillsFace(`${SKILLS_FACE}/resource?skill=${encodeURIComponent(key)}&path=${encodeURIComponent(relPath)}`);
+  if (typeof body.error === 'string') return new ToolResultIsError({ error: body.error });
+  return body;
 }
 
 async function searchSkillResources(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
   const key = requireStr(args, 'skillId');
   const q = requireStr(args, 'query');
-  await sharedSkillCatalog().ensureLoaded();
-  const entry = skillEntryOf(key);
-  if (!entry) return new ToolResultIsError({ error: `skill not found: ${key}` });
-  const needle = q.toLowerCase();
-  const hits: { path: string; snippet: string }[] = [];
-  for (const rel of walkFiles(entry.root, entry.root, 0)) {
-    if (hits.length >= 20) break;
-    const abs = join(entry.root, rel);
-    try {
-      if (statSync(abs).size > 512 * 1024) continue;
-      const text = readFileSync(abs, 'utf8');
-      const at = text.toLowerCase().indexOf(needle);
-      if (at < 0) continue;
-      hits.push({ path: rel, snippet: text.slice(Math.max(0, at - 40), at + 120) });
-    } catch {
-      // 不可读文件跳过（二进制等），不中断检索
-    }
+  const res = await runtimeFetch(`${SKILLS_FACE}/resources-search`, { method: 'POST', body: { skillId: key, query: q } });
+  if (res.status < 200 || res.status >= 300) {
+    const message = String(res.body?.message ?? res.body?.error ?? `face POST ${SKILLS_FACE}/resources-search -> ${res.status}`);
+    throw new ToolError(`POST ${SKILLS_FACE}/resources-search failed (${res.status}): ${message}`);
   }
-  return { skillId: entry.id, query: q, hits, count: hits.length };
+  const body = (res.body ?? {}) as Record<string, unknown>;
+  if (typeof body.error === 'string') return new ToolResultIsError({ error: body.error });
+  return body;
 }
 
 async function listDocuments(args: Record<string, unknown>): Promise<Record<string, unknown>> {

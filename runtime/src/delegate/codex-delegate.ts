@@ -72,7 +72,7 @@ import type { TurnDelegate, DelegateTurnInput } from './types.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { GuiToolContext } from '../server/gui-tools.js';
 import { isAllowedToolId, bareToolName } from '../server/tool-allowlist.js';
-import type { SkillResolver, SkillResolution } from '../tools/skill-injection.js';
+import type { SkillResolver, SkillResolution } from '../server/skills-bridge.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
 import {
@@ -479,7 +479,9 @@ export class CodexDelegate implements TurnDelegate {
       try {
         await this.opts.skills.ready();
         if (!aborted()) {
-          this.lastSkillResolution = this.opts.skills.resolveTurn({ prompt: input.prompt });
+          // 技能域搬迁（2026-11-25）：resolveTurn 改异步（memory resolver 同款形状）
+          // ——注入决策经 skills DSH 插件 /resolve-turn 承接面（skills-bridge 投影）。
+          this.lastSkillResolution = await this.opts.skills.resolveTurn({ prompt: input.prompt });
           const skillResolution = this.lastSkillResolution;
           if (skillResolution.instructions.length > 0) {
             input.emit('pipeline_stage', {

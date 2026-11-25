@@ -68,7 +68,7 @@ const REGISTRY_TABLE = [
 
 // 与 probe-host-route-table 同一基线常量（前 92 core 的 sha；漂移时两门同红。
 // 2026-11-24 学习迭代清退 6 条 core 行后重锚，原 98 条基线 72c5aea0… 见 git 历史）
-const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173'; // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
+const BASELINE_SHA256 = 'c28342b7aaaa994b9be0cfb608de0bab2a33875b5afe99e7849c7393cc5d504d'; // 技能域搬迁 D2 四条 core 行退役重锚（core 65→61，2026-11-25）；此前 T08 review 桩退役重锚 #103;
 const BASELINE_LINES = [
   'GET /v1/runtime/info',
   'GET /v1/threads',
@@ -111,10 +111,11 @@ const BASELINE_LINES = [
   'GET /v1/memory/diagnostics',
   'PATCH /v1/memory/:id',
   'DELETE /v1/memory/:id',
-  'GET /v1/skills',
-  'POST /v1/skills/refresh',
-  'POST /v1/skills/install',
-  'GET /v1/skills/:id',
+  // 【技能域搬迁退役注记（2026-11-25，主-5 小木作搬迁）：D2 技能管理 4 条 core
+  // 行（GET /v1/skills、POST /v1/skills/refresh、POST /v1/skills/install、
+  // GET /v1/skills/:id，原在第 46-49 位）随过渡件 server/skills.ts 整体退役
+  // 移除，core 65→61；承接=skills DSH 插件 /api/juscite-skills-catalog/*。
+  // 复建保障=git 历史。】
   'GET /v1/runtime/tools',
   'GET /v1/runtime/models',
   'GET /v1/runtime/mcp/catalog',
@@ -232,14 +233,14 @@ const { router, emitted, mounted } = await assembleHost();
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   const mountFailed = mounted.report?.failed?.length ?? 0; // 手动装配分支才有 report；helper 分支失败即抛
-  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 67（core 65 + C2 2；T08 review 桩退役 core 68→65，#103 2026-11-24）', mountFailed === 0 && lines.length === 67, `len=${lines.length} failed=${mountFailed}`);
+  check('mount/start', '装配 start 无失败（startSync 同步完成），路由表 == 63（core 61 + C2 2；技能域搬迁 D2 四行退役 core 65→61，2026-11-25；此前 T08 review 桩退役 #103）', mountFailed === 0 && lines.length === 63, `len=${lines.length} failed=${mountFailed}`);
   check('mount/append-tail', '2 条新路由逐位追加在表尾（I-1）：[65]=声明面、[66]=裁决面',
-    lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `at65=${JSON.stringify(lines[65])} at66=${JSON.stringify(lines[66])}`);
-  check('mount/first99-sha', '追加后前 65 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
+    lines[61] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[62] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+    `at61=${JSON.stringify(lines[61])} at62=${JSON.stringify(lines[62])}`);
+  check('mount/first99-sha', '追加后前 61 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 61)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 61))}`);
   check('mount/prefix', '两条路由 path 均带 /v1/juscite.host.capabilities/ 命名空间前缀（宿主 module_route_prefix 校验面）',
-    lines[68].startsWith('POST /v1/juscite.host.capabilities/') && lines[69].startsWith('POST /v1/juscite.host.capabilities/'),
-    `at73=${lines[68]} at74=${lines[69]}`);
+    lines[61].startsWith('POST /v1/juscite.host.capabilities/') && lines[62].startsWith('POST /v1/juscite.host.capabilities/'),
+    `at61=${lines[61]} at62=${lines[62]}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -430,8 +431,9 @@ console.log('== 10) stub spawn: HTTP full chain ==');
 {
   const rt = spawnRt({ port: 18995 });
   try {
-    const ready = await waitReady(rt, 90000);
+    const ready = await waitReady(rt, 300000);
     // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
+    // 2026-11-25 技能域搬迁轮批注：90s→300s（家族口径对齐 probe-host-route-table 同日档——共机并行施工/门禁互扰下 90s 实测超窗，150s 级实劣覆盖 2x；绿路径零成本）。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
       const notFound = await req(rt, '/v1/juscite.host.capabilities/calls/host_call_none', { method: 'POST', body: { ok: true } });
       check('spawn/adjudicate-404', 'HTTP 裁决面 unknown callId → 404 not_found（真实装配态）', notFound.status === 404 && notFound.json?.code === 'not_found', `${notFound.status} ${JSON.stringify(notFound.json)}`);

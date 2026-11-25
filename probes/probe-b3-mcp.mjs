@@ -52,10 +52,12 @@ const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel
 // 文书域搬迁（2026-11-25）：三文书工具迁 docs DSH 插件 EXACT-NAME——放行面
 // 随池挂载 registerExternalToolNames 出线（挂载期动态面），不在 allowlist
 // 静态 FIRST_PARTY 表（probe 内静态模块 import 无池挂载=负向同源）。
+// 技能域搬迁（2026-11-25）：四技能工具迁 skills DSH 插件 EXACT-NAME——静态
+// LEGAL 表再出四名（legal 11→8→4；动态并表同上）。
 const LEGAL_11 = [
-  'data_compliance', 'search_skills', 'load_skill', 'refresh_skills', 'install_skill',
-  'request_office_fallback', 'fact_verification_finalize', 'compress_context',
+  'data_compliance', 'request_office_fallback', 'fact_verification_finalize', 'compress_context',
 ];
+const LEGAL_OUT = ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template', 'search_skills', 'load_skill', 'refresh_skills', 'install_skill'];
 const GUI_8 = ['get_goal', 'create_goal', 'update_goal', 'todo_list', 'todo_write', 'create_plan', 'user_input', 'request_user_input'];
 const POLICIES = ['auto', 'never', 'on-request', 'suggest', 'untrusted'];
 const KERNEL_BUILTINS = ['bash', 'edit', 'write', 'apply_patch', 'read', 'grep', 'glob', 'list', 'ls', 'task', 'webfetch', 'websearch'];
@@ -65,10 +67,10 @@ const KERNEL_BUILTINS = ['bash', 'edit', 'write', 'apply_patch', 'read', 'grep',
 // ===========================================================================
 {
   const allow = await imp('server/tool-allowlist.js');
-  check('A1', '8 法律工具名全部具名放行（裸名）+ B3-3 文书三件静态表出册（文书域搬迁 2026-11-25 迁 docs 插件，放行随池 EXACT-NAME 动态面）', LEGAL_11.every((n) => allow.isAllowedToolId(n) === true) && ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template'].every((n) => allow.isAllowedToolId(n) !== true), LEGAL_11.filter((n) => allow.isAllowedToolId(n) !== true).join(',') || '8/8');
+  check('A1', '4 法律工具名全部具名放行（裸名）+ 迁出七件静态表出册（文书域搬迁三件+技能域搬迁四件 2026-11-25 迁 docs/skills 插件，放行随池 EXACT-NAME 动态面）', LEGAL_11.every((n) => allow.isAllowedToolId(n) === true) && LEGAL_OUT.every((n) => allow.isAllowedToolId(n) !== true), LEGAL_11.filter((n) => allow.isAllowedToolId(n) !== true).join(',') || '4/4');
   check('A2', 'juscite-* 自家服务器前缀剥离后放行（juscite-gui_/未来法律服务器）',
     allow.isAllowedToolId('juscite-gui_create_goal') === true && allow.isAllowedToolId('juscite-gui_user_input') === true
-    && allow.isAllowedToolId('juscite-legal_load_skill') === true && allow.isAllowedToolId('juscite-gui_compress_context') === true, '');
+    && allow.isAllowedToolId('juscite-legal_data_compliance') === true && allow.isAllowedToolId('juscite-gui_compress_context') === true, '');
   check('A3', 'B2 GUI 工具名全部放行（裸名）', GUI_8.every((n) => allow.isAllowedToolId(n) === true), '');
   check('A4', '前缀猜测通道撤：pkulaw-*/yuandian*/qcc-legal-* 恒拒',
     ['pkulaw-search', 'yuandian_search', 'qcc-legal-lookup', 'yuandian-lookup'].every((n) => allow.isAllowedToolId(n) === false), '');
@@ -80,11 +82,12 @@ const KERNEL_BUILTINS = ['bash', 'edit', 'write', 'apply_patch', 'read', 'grep',
     allow.toolPolicyFace('juscite-gui_create_goal', 'auto') === 'whitelist-fallback'
     && allow.toolPolicyFace('juscite-gui_create_goal', 'on-request') === 'approval-gate'
     && allow.toolPolicyFace('juscite-gui_user_input', 'on-request') === 'gui-gate'
-    && allow.toolPolicyFace('load_skill', 'untrusted') === 'approval-gate'
+    && allow.toolPolicyFace('data_compliance', 'untrusted') === 'approval-gate'
+    && allow.toolPolicyFace('load_skill', 'untrusted') === 'denied'
     && allow.toolPolicyFace('bash', 'on-request') === 'denied', '');
   const dGui = allow.describeKernelTool('juscite-gui_create_goal', 'auto');
   const dBash = allow.describeKernelTool('bash', 'auto');
-  const dBare = allow.describeKernelTool('load_skill', 'auto');
+  const dBare = allow.describeKernelTool('compress_context', 'auto');
   const dPfx = allow.describeKernelTool('pkulaw-search', 'auto');
   check('A8', '诊断分类：mcp:juscite-gui / kernel-builtin / mcp:unprefixed / unknown',
     dGui.source === 'mcp:juscite-gui' && dGui.name === 'create_goal' && dGui.allowed === true
@@ -101,13 +104,13 @@ const KERNEL_BUILTINS = ['bash', 'edit', 'write', 'apply_patch', 'read', 'grep',
   const rig = await makeRig();
   try {
     const ids = ['bash', 'edit', 'write', 'read', 'apply_patch', 'webfetch', 'websearch', 'task',
-      'load_skill', 'data_compliance', 'compress_context', 'juscite-gui_create_goal', 'juscite-gui_todo_write', 'pkulaw-search', 'yuandian_search'];
+      'fact_verification_finalize', 'data_compliance', 'compress_context', 'juscite-gui_create_goal', 'juscite-gui_todo_write', 'pkulaw-search', 'yuandian_search'];
     rig.client.toolIds = async () => ids;
     rig.turns.startTurn(rig.thread.id, { prompt: 'b3 放行表' });
     await sleep(250);
     const t = rig.calls.promptAsync[0]?.tools ?? {};
     check('B1', '放行表：具名（法律裸名+GUI 前缀名）放行，内置/前缀猜测/走私恒拒',
-      t.load_skill === true && t.data_compliance === true && t.compress_context === true
+      t.fact_verification_finalize === true && t.data_compliance === true && t.compress_context === true
       && t['juscite-gui_create_goal'] === true && t['juscite-gui_todo_write'] === true
       && t.bash === false && t.read === false && t['apply_patch'] === false && t.webfetch === false
       && t['pkulaw-search'] === false && t.yuandian_search === false, JSON.stringify(t));
@@ -140,8 +143,8 @@ async function spawnWithRetry(port, extraEnv = {}) {
     check('C1', 'GET /v1/runtime/tools 实装（200 非 501）：stub 诚实面（空清单+named-exact 放行表+unavailable）',
       tools.status === 200 && tools.json?.delegate === 'stub' && Array.isArray(tools.json?.tools) && tools.json.tools.length === 0
       && tools.json?.allowList?.kind === 'named-exact'
-      // 文书域搬迁（2026-11-25）：legal 家族 11→8（三文书工具迁 docs DSH 插件 EXACT-NAME 出册）。
-      && Array.isArray(tools.json?.allowList?.legal) && tools.json.allowList.legal.length === 8 && tools.json.allowList.legal.includes('compress_context')
+      // 文书域+技能域搬迁（2026-11-25）：legal 家族 11→8→4（三文书+四技能工具迁插件 EXACT-NAME 出册）。
+      && Array.isArray(tools.json?.allowList?.legal) && tools.json.allowList.legal.length === 4 && tools.json.allowList.legal.includes('compress_context')
       && Array.isArray(tools.json?.allowList?.gui) && tools.json.allowList.gui.length === 8
       && tools.json?.mcp?.status === 'unavailable' && tools.json.mcp.enabled === false,
       `status=${tools.status}`);

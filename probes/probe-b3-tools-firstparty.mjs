@@ -106,16 +106,18 @@ const FIRST_PARTY = [
 // 镜像；技能树由本进程 JUSCITE_SKILL_ROOTS 指向——执行器在探针进程内直调）。
 const MIRROR_DIR = join(tmpdir(), `juscite-b3fp-mirror-${process.pid}`);
 const SKILL_TREE = join(tmpdir(), `juscite-b3fp-${process.pid}-skills`);
+const rtDataDir = join(tmpdir(), `juscite-b3fp-${process.pid}-rtdata`);
+mkdirSync(rtDataDir, { recursive: true });
 makeMirror(MIRROR_DIR);
 makeSkill(SKILL_TREE);
 
 const PORT = 18931;
-let rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_LAW_MIRROR_ROOT: MIRROR_DIR } });
+let rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_LAW_MIRROR_ROOT: MIRROR_DIR, JUSCITE_SKILL_ROOTS: SKILL_TREE, JUSCITE_NATIVE_SKILL_ROOTS: SKILL_TREE, JUSCITE_DATA_DIR: rtDataDir } });
 if (!(await waitReady(rt, 90000))) {
     // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
   await sleep(3000); // port-conflict discipline: wait 3s, retry once
   cleanupRt(rt);
-  rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_LAW_MIRROR_ROOT: MIRROR_DIR } });
+  rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_LAW_MIRROR_ROOT: MIRROR_DIR, JUSCITE_SKILL_ROOTS: SKILL_TREE, JUSCITE_NATIVE_SKILL_ROOTS: SKILL_TREE, JUSCITE_DATA_DIR: rtDataDir } });
   if (!(await waitReady(rt, 90000))) {
     console.error(`FAIL: runtime not ready on port ${PORT} (stderr tail: ${rt.stderr.slice(-300)})`);
     process.exit(finish('probe-b3-tools-firstparty'));
@@ -135,8 +137,8 @@ if (!(await waitReady(rt, 90000))) {
     JSON.stringify(al?.officecli));
   // 文书域搬迁（2026-11-25）：legal 家族键 11→8（三文书工具迁 docs DSH 插件
   // EXACT-NAME，静态 FIRST_PARTY 表出册；放行面随池挂载动态出线=probe-122-model-outlet B1 守卫）。
-  check('A3', '既有家族键零回归（legal=8 / gui=8 / knowledge=2 幸存者（原 14，#120 知识库清退后仅存外部法源+写作风格）/ named-exact kind 不变）',
-    al?.kind === 'named-exact' && al.legal?.length === 8 && al.gui?.length === 8 && al.knowledge?.length === 2,
+  check('A3', '既有家族键零回归（legal=4 / gui=8 / knowledge=2 幸存者（原 14，#120 知识库清退后仅存外部法源+写作风格）/ named-exact kind 不变；legal 11→8→4=文书域搬迁三件+技能域搬迁四件先后出册，放行随池 EXACT-NAME 动态面）',
+    al?.kind === 'named-exact' && al.legal?.length === 4 && al.gui?.length === 8 && al.knowledge?.length === 2,
     `kind=${al?.kind} legal=${al?.legal?.length} gui=${al?.gui?.length} knowledge=${al?.knowledge?.length}`);
 }
 
@@ -247,8 +249,9 @@ try {
   const readMaterial = unwrap(await runTool(defs.get('read_case_material'), { evidenceId }));
   check('D7', 'read_case_material 最小用例：全文逐字含登记文本', String(readMaterial?.text ?? '').includes('今借到人民币壹万元整'));
 
-  // --- skills 族（3；合成技能树经 JUSCITE_SKILL_ROOTS 指向——执行器同进程） ---
-  process.env.JUSCITE_SKILL_ROOTS = SKILL_TREE;
+  // --- skills 族（3；技能域搬迁 2026-11-25：执行器重锚 skills DSH 插件承接面
+  // /api/juscite-skills-catalog/resources*（插件在 rt 内以 JUSCITE_SKILL_ROOTS
+  // 发现合成树；工具名/参数/响应形状零变，软错误 isError 面逐字保持）） ---
   const listRes = unwrap(await runTool(defs.get('list_skill_resources'), { skillId: 'syn-skill' }));
   check('D8', 'list_skill_resources 最小用例：合成技能资源树含 SKILL.md 与 resources/notes.md',
     Array.isArray(listRes?.files) && listRes.files.includes('SKILL.md') && listRes.files.includes('resources/notes.md'), JSON.stringify(listRes?.files));

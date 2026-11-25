@@ -41,11 +41,13 @@ const { openStore } = await imp('store/db.js');
 const { EventBus } = await imp('server/events.js');
 const { TurnManager } = await imp('delegate/turn-manager.js');
 const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
-const { EMPTY_RESOLUTION } = await imp('tools/skill-injection.js');
+    // 技能域搬迁（2026-11-25）：EMPTY_RESOLUTION/SkillResolution 类型随过渡件退役——
+    // 结构常量随迁 server/skills-bridge.js（委托 seam 面字段逐一保持）。
+const { EMPTY_RESOLUTION } = await imp('server/skills-bridge.js');
 
 const TOOL_IDS = [
   'bash', 'edit', 'webfetch',
-  'data_compliance', 'load_skill', 'document_skill_execute', 'resolve_legal_document_template',
+  'data_compliance', 'fact_verification_finalize', 'compress_context',
   'juscite-gui_todo_write', 'juscite-gui_todo_list', 'juscite-gui_create_goal', 'juscite-gui_create_plan',
 ];
 
@@ -80,7 +82,12 @@ const narrowResolver = (allowedToolNames) => ({ prompt }) =>
     : { ...EMPTY_RESOLUTION };
 
 try {
-  // ---- T1: no declared face -> static allow-list unchanged (pre-B4 shape) ----
+  // 技能域搬迁（2026-11-25）样本重锚注记：load_skill（技能域迁 skills 插件）与
+// document_skill_execute/resolve_legal_document_template（文书域迁 docs 插件）
+// 已出静态具名表（放行随池 EXACT-NAME 动态面）——窄面矩阵样本换仍静态的
+// data_compliance/fact_verification_finalize/compress_context（语义不变：
+// 声明∩静态上限、常备件恒加、bash 上限不可放大）。
+// ---- T1: no declared face -> static allow-list unchanged (pre-B4 shape) ----
   {
     const rig = makeRigWithSkills(narrowResolver(undefined));
     try {
@@ -89,7 +96,7 @@ try {
       const t = rig.promptAsyncCalls[0]?.tools ?? {};
       check('TF1-1', '无声明轮：静态白名单原样（bash/webfetch 恒拒、legal/gui 工具放行——D3 前 turn 形状不变）',
         t.bash === false && t.edit === false && t.webfetch === false
-          && t.data_compliance === true && t.load_skill === true && t.document_skill_execute === true
+          && t.data_compliance === true && t.fact_verification_finalize === true && t.compress_context === true
           && t['juscite-gui_todo_write'] === true && t['juscite-gui_create_goal'] === true && t['juscite-gui_create_plan'] === true,
         JSON.stringify(t));
     } finally { rig.close(); }
@@ -97,15 +104,15 @@ try {
 
   // ---- T2: declared narrow face -> hard filter + always-available rungs ----
   {
-    const rig = makeRigWithSkills(narrowResolver(['document_skill_execute', 'resolve_legal_document_template']));
+    const rig = makeRigWithSkills(narrowResolver(['data_compliance', 'fact_verification_finalize']));
     try {
       rig.turns.startTurn(rig.thread.id, { prompt: 'SKILLFACE: 起草文书' });
       await sleep(150);
       const t = rig.promptAsyncCalls[0]?.tools ?? {};
       check('TF2-1', '声明窄面生效：名单内两工具放行（复核实测此二者之外全被误放行）',
-        t.document_skill_execute === true && t.resolve_legal_document_template === true, JSON.stringify(t));
-      check('TF2-2', '声明窄面硬过滤：名单外 legal/gui 工具全拒（data_compliance/load_skill/create_goal/create_plan）',
-        t.data_compliance === false && t.load_skill === false
+        t.data_compliance === true && t.fact_verification_finalize === true, JSON.stringify(t));
+      check('TF2-2', '声明窄面硬过滤：名单外 legal/gui 工具全拒（compress_context/create_goal/create_plan）',
+        t.compress_context === false
           && t['juscite-gui_create_goal'] === false && t['juscite-gui_create_plan'] === false, JSON.stringify(t));
       check('TF2-3', '常备件恒加（原版 allowedToolNamesWithGuiStateTools 无条件 rung）：todo_list/todo_write 在窄面轮仍放行',
         t['juscite-gui_todo_write'] === true && t['juscite-gui_todo_list'] === true, JSON.stringify(t));
@@ -124,7 +131,7 @@ try {
       check('TF3-1', '越权声明不放大：技能声明 bash → bash 仍 false（静态具名白名单=安全上限）',
         t.bash === false, JSON.stringify(t));
       check('TF3-2', '越权声明同时收窄其余：名单外工具仍 false，todo 常备件在',
-        t.data_compliance === false && t.load_skill === false && t['juscite-gui_todo_write'] === true, JSON.stringify(t));
+        t.data_compliance === false && t.compress_context === false && t['juscite-gui_todo_write'] === true, JSON.stringify(t));
     } finally { rig.close(); }
   }
 
@@ -136,14 +143,14 @@ try {
       await sleep(150);
       const t = rig.promptAsyncCalls[0]?.tools ?? {};
       check('TF4-1', '空数组声明 = 零窄化（仓内 skill.json allowedTools 全空的现状面不变）',
-        t.data_compliance === true && t.load_skill === true && t.document_skill_execute === true && t.bash === false,
+        t.data_compliance === true && t.fact_verification_finalize === true && t.compress_context === true && t.bash === false,
         JSON.stringify(t));
     } finally { rig.close(); }
   }
 
   // ---- T5: steer exchange re-sends the same narrow face ----
   {
-    const rig = makeRigWithSkills(narrowResolver(['document_skill_execute']));
+    const rig = makeRigWithSkills(narrowResolver(['compress_context']));
     try {
       const started = rig.turns.startTurn(rig.thread.id, { prompt: 'SKILLFACE: 首轮' });
       await sleep(150);
@@ -154,7 +161,7 @@ try {
       await sleep(250);
       check('TF5-1', 'steer 交换重发同一窄面（live.restrictedTools 随 turn 全程）',
         rig.promptAsyncCalls.length === 2
-          && rig.promptAsyncCalls[1]?.tools?.document_skill_execute === true
+          && rig.promptAsyncCalls[1]?.tools?.compress_context === true
           && rig.promptAsyncCalls[1]?.tools?.data_compliance === false
           && rig.promptAsyncCalls[1]?.tools?.['juscite-gui_todo_write'] === true,
         JSON.stringify({ n: rig.promptAsyncCalls.length, tools: rig.promptAsyncCalls[1]?.tools }));

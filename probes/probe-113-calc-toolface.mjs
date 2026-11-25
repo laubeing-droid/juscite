@@ -164,15 +164,15 @@ console.log('[p113] M 挂载段');
   check('M3/calc三工具', 'calc 3 工具（formula_lookup/calc_crosscheck/calc_convert）落 ToolDecl（name 逐一对表，恰 3 无多无少）',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 3, calcTools.sort().join(','));
 
-  check('M4/出线面', '#113 三新工具名经 registerToolNames EXACT-NAME 出线（全池 61 名在列=58+文书域搬迁 docs 三文书工具 3[2026-11-25]）',
-    CALC_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 61,
+  check('M4/出线面', '#113 三新工具名经 registerToolNames EXACT-NAME 出线（全池 65 名在列=61+技能域搬迁 skills 四工具 4[2026-11-25]）',
+    CALC_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 65,
     `pool=${externalNames.length} calc=${CALC_TOOLS.filter((n) => externalNames.includes(n)).join(',')}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 117 条=98+文书域搬迁 docs shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面，runtime M04 对应 21 通道退役】，calc 本身零 HTTP；inject 仅 tools）',
+  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 130 条=117+技能域搬迁 skills catalog 承接面 13 exact【list/refresh/install/detail/state/diagnostics/resolve-turn/资源三面/custombin 三面=动词路由形状，runtime M13+D2 对应 8 通道退役，2026-11-25】；此前 98+文书域搬迁 docs shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面，runtime M04 对应 21 通道退役】，calc 本身零 HTTP；inject 仅 tools）',
     host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && host.connectionFetchRoutesList().length === 117,
+    && host.connectionFetchRoutesList().length === 130,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 

@@ -40,7 +40,7 @@
  *
  * 运行：node probes/probe-b7-12-skills-salvage.mjs（hermes node22 口径）
  */
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -59,8 +59,22 @@ process.on('exit', () => {
 
 const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
 
-if (!existsSync(join(REPO_ROOT, 'runtime', 'dist', 'tools', 'skill-catalog.js'))) {
-  check('PRE-0', 'skill-catalog.js built（npm run build / tsc）', false, 'runtime/dist/tools/skill-catalog.js missing');
+// 技能域搬迁（2026-11-25）：P/R/I 三段的目录真值面随 runtime 过渡件退役——
+// in-process 驱动改 skills DSH 插件承接模块 plugins/dsh-engine/skills/catalog.js
+// （临时目录 junction @deepseek-ai/dsh-tools shim 后直 import；语义与原
+// SkillCatalog 面逐一对应=同函移植）。
+const CATALOG_DIR = mkdtempSync(join(tmpdir(), 'juscite-b7-12-catmod-'));
+{
+  mkdirSync(join(CATALOG_DIR, 'node_modules', '@deepseek-ai'), { recursive: true });
+  symlinkSync(join(REPO_ROOT, 'runtime', 'dsh-shims', '@deepseek-ai', 'dsh-tools'), join(CATALOG_DIR, 'node_modules', '@deepseek-ai', 'dsh-tools'), 'junction');
+  copyFileSync(join(REPO_ROOT, 'plugins', 'dsh-engine', 'skills', 'catalog.js'), join(CATALOG_DIR, 'catalog.js'));
+}
+process.on('exit', () => {
+  try { rmSync(CATALOG_DIR, { recursive: true, force: true }); } catch { /* disposable */ }
+});
+const impCatalog = () => import(pathToFileURL(join(CATALOG_DIR, 'catalog.js')).href);
+if (!existsSync(join(REPO_ROOT, 'plugins', 'dsh-engine', 'skills', 'catalog.js'))) {
+  check('PRE-0', 'skills 插件承接模块在位', false, 'plugins/dsh-engine/skills/catalog.js missing');
   process.exit(finish('probe-b7-12-skills-salvage'));
 }
 
@@ -136,8 +150,8 @@ function extractFences(text, tag) {
 let catalog = null;
 let diag = null;
 {
-  const { SkillCatalog } = await imp('tools/skill-catalog.js');
-  catalog = new SkillCatalog({
+  const { SkillsCatalog } = await impCatalog();
+  catalog = new SkillsCatalog({
     roots: [ASSETS],
     nativeRoots: [ASSETS],
     userSkillRoot: join(TMP, 'user-skills'),
@@ -280,9 +294,9 @@ let diag = null;
 // I. install 契约段：渠道声明 fail-closed 直驱（catalog 层）
 // ===========================================================================
 {
-  const { SkillCatalog } = await imp('tools/skill-catalog.js');
+  const { SkillsCatalog } = await impCatalog();
   const userRoot = join(TMP, 'contract-user-skills');
-  const cat = new SkillCatalog({ roots: [join(TMP, 'contract-fixture')], nativeRoots: [join(TMP, 'contract-fixture')], userSkillRoot: userRoot, legacySkillMd: true });
+  const cat = new SkillsCatalog({ roots: [join(TMP, 'contract-fixture')], nativeRoots: [join(TMP, 'contract-fixture')], userSkillRoot: userRoot, legacySkillMd: true });
   await cat.refresh();
   const mkSkill = (name, manifest) => {
     const dir = join(TMP, name);

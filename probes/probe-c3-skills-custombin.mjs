@@ -1,266 +1,163 @@
 #!/usr/bin/env node
 /**
- * probe-c3-skills-custombin — C3 剩余·甲批 M13 差异点：自定义技能 + 回收站
- * （juscite.skills.custombin）落地门。设计依据 =
- * docs/internal/port-plan-modular-20261117.md §5.3 M13 + §5.7（借 legal-harness 目录
- * 约定，不引入 harness 运行时；零 import 业主仓）。M13 主面 9 通道已等价
- * 存在（D1–D3 ✔），本模块只搬磁盘自持差异点：saveCustom/list/deleteCustom
- * （回收站）/restoreCustom；importCustom（zip+文件框原语）具名不实现。
+ * probe-c3-skills-custombin — M13 自定义技能箱承接门（技能域搬迁，2026-11-25，
+ * 主-5 小木作搬迁·登记单规则 4）。
+ *
+ * 原 M13 过渡件 juscite.skills.custombin（4 条 /v1/juscite.skills.custombin/*
+ * 路由）随主-5 搬迁退役——承接=skills DSH 插件 /api/juscite-skills-catalog/
+ * custombin/*（G2 动词路由形状：无路径参数 → body 传 id；磁盘目录
+ * <dataDir>/skills/custom 与 /skills/.trash 不变=零数据迁移）。
  *
  * 断言：
- *   1. build        HEAD 源码临时 tsc 构建成功；
- *   2. mount        core 99 + C2 2 + custombin 4 = 105；4 条逐位追加（I-1）；
- *                   前 98 sha == 基线；capability 簿记 1 条；
- *   3. save         POST skills → meta 回执；重复 save 同 id → conflict(409)；
- *                   缘 content → validation_error(400)；磁盘 SKILL.md +
- *                   manifest.json 落位（<customRoot>/<id>/）；
- *   4. list         GET skills 命中（磁盘读）；
- *   5. trash        DELETE /skills/:id → {deleted, trashEntry}；列表空 +
- *                   custom 目录空 + trash 目录含条目；DELETE 不存在 → 404；
- *   6. restore      POST /skills/:id/restore → meta 回执；列表恢复命中；已在
- *                   custom root 再 restore → 409；不在回收站 restore → 404；
- *                   两代回收站条目（save→del→save→del）restore → 409 歧义拒绝
- *                   （不猜——EXACT 纪律同款）；坏 id '../x' → 400 路径守卫；
- *   7. dispose      disposeModule 后路由表还原 101；
- *   8. spawn        stub runtime HTTP 全链（HEAD 构建直跑 serve-entry）：POST
- *                   skills → GET 命中；磁盘落 <dataDir>/skills/custom/。
+ *   1. mount        真实 runtime spawn（stub delegate，真池 12 包）→ 12/0/0；
+ *   2. save         POST custombin/skills → meta 回执；重复 save 同 id →
+ *                   conflict(409)；缺 content → validation_error(400)；磁盘
+ *                   SKILL.md + manifest.json 落位（<dataDir>/skills/custom/<id>/，
+ *                   runtime 原路径不变）；
+ *   3. list         GET custombin/skills 命中（磁盘读；{skills,count}）；
+ *   4. trash        POST custombin/skills/delete {id} → {deleted,id,trashEntry,
+ *                   restoreHint}；列表空 + custom 目录空 + trash 目录含条目；
+ *                   delete 不存在 → 404 not_found；
+ *   5. restore      POST custombin/skills/restore {id} → meta 回执；列表恢复
+ *                   命中；已在 custom root 再 restore → 409；不在回收站
+ *                   restore → 404；两代回收站条目（save→del→save→del）restore
+ *                   → 409 歧义拒绝（不猜——EXACT 纪律同款）；坏 id '../x' →
+ *                   400 路径守卫（{code,message} 具名面）；
+ *   6. zero-mig     runtime 原挂载路径预写（探针 spawn 前 FS 直写 legacy 目录）
+ *                   → 插件列表命中（磁盘即数据面=零数据迁移实证）；
+ *   7. retire       旧 runtime 路由 /v1/juscite.skills.custombin/* 四路全 404
+ *                   （退役实证；承接=插件分派行）。
  *
- * 口径：纯进程内 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs）。
+ * 口径：一次真实 runtime spawn，零模型额度；断言绑定退出码（rig.mjs）。
  * 用法：node probes/probe-c3-skills-custombin.mjs   （全绿 exit 0；破线 exit 1）
  */
-import { spawnSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode } from './rig.mjs';
-
-ensureAbiCompatibleNode();
+import { makeChecks, sleep, spawnRt, waitReady, cleanupRt } from './rig.mjs';
 
 const { check, finish } = makeChecks();
+const API = '/v1/dsh/plugin-api/api/juscite-skills-catalog';
+const TMP = mkdtempSync(join(tmpdir(), 'juscite-c3-custombin-'));
+const CUSTOM_ROOT = join(TMP, 'skills', 'custom'); // <dataDir>/skills/custom = runtime 原挂载路径
+const TRASH_ROOT = join(TMP, 'skills', '.trash');
+const started = [];
 
-const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
-const BASELINE_LINES = [
-  'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
-  'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
-  'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
-  'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
-  'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
-  'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
-  'GET /v1/runtime/office-fallback/status', 'POST /v1/runtime/approvals/ask', 'POST /v1/runtime/tool-updates',
-  'POST /v1/approvals/:id', 'POST /v1/user-inputs/:id', 'POST /v1/user-input/:id', 'POST /v1/runtime/user-inputs/ask',
-  'GET /v1/attachments', 'POST /v1/attachments', 'POST /v1/attachments/from-file', 'GET /v1/attachments/diagnostics',
-  'GET /v1/attachments/:id', 'GET /v1/attachments/:id/content', 'GET /v1/memory', 'POST /v1/memory',
-  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 
-  
-  
-  
-  
-  
-  
-  'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
-  'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
-  'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
-  'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
-  'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
-];
-if (BASELINE_LINES.length !== 65) { console.error('FATAL: baseline must be 65'); process.exit(1); }
-const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
-
-const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const RT = join(REPO_ROOT, 'runtime');
-const TSC = join(RT, 'node_modules', 'typescript', 'bin', 'tsc');
-
-// ---------------------------------------------------------------------------
-// 1) HEAD 源码临时构建
-// ---------------------------------------------------------------------------
-console.log('== 1) fresh tsc build of HEAD source ==');
-const BUILD = join(RT, `.probe-build-c3-skillbin-${process.pid}`);
-const builtOk = (() => {
-  if (!existsSync(TSC)) return false;
-  const r = spawnSync(process.execPath, [TSC, '-p', join(RT, 'tsconfig.json'), '--outDir', BUILD], {
-    cwd: RT, encoding: 'utf8', timeout: 300000,
-  });
-  if (r.status !== 0) { console.error(r.stderr?.slice(0, 1500)); return false; }
-  return true;
-})();
-if (!check('build/fresh', 'HEAD 源码临时 tsc 构建成功（exit 0）', builtOk, TSC)) {
-  try { rmSync(BUILD, { recursive: true, force: true }); } catch {}
-  process.exit(finish('probe-c3-skills-custombin'));
-}
-const imp = (rel) => import(pathToFileURL(join(BUILD, rel)).href);
-process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true }); } catch {} });
-
-const { Router } = await imp('server/router.js');
-const { mountHostCapabilitiesModule } = await imp('modules/host-capabilities.js');
-const { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } = await imp('modules/skills-custombin.js');
-
-// 装配：core 99 基线重放 → C2 → skills.custombin（I-1 追加；磁盘面 = 临时目录）
-const dataDir = mkdtempSync(join(tmpdir(), 'juscite-c3-skillbin-'));
-const customRoot = join(dataDir, 'skills', 'custom');
-const trashRoot = join(dataDir, 'skills', '.trash');
-const router = new Router();
-for (const line of BASELINE_LINES) {
-  const sp = line.indexOf(' ');
-  router.add(line.slice(0, sp), line.slice(sp + 1), () => ({}));
-}
-mountHostCapabilitiesModule(router, {
-  store: { getThread: () => undefined, getTurn: () => undefined, listItemsOfTurn: () => [] },
-  bus: { emit: () => ({ seq: 0 }) },
-});
-const mounted = mountSkillsCustomBinModule(router, { customRoot, trashRoot });
-
-const call = async (method, path, body) => {
-  const resolved = router.resolve(method, path.split('?')[0]);
-  if (!resolved || resolved === 'method_mismatch') return { noRoute: true };
-  try {
-    return await resolved.handler({}, { params: resolved.params ?? {}, query: new URLSearchParams(path.split('?')[1] ?? '') }, body, undefined);
-  } catch (err) {
-    return { thrown: true, message: err?.message, ...err };
+process.on('exit', () => {
+  for (const child of started) {
+    try { child.kill('SIGKILL'); } catch { /* already gone */ }
   }
+  try { rmSync(TMP, { recursive: true, force: true }); } catch { /* disposable */ }
+});
+
+// 零迁移种子：runtime 原挂载路径 FS 预写 legacy 自定义技能（插件直读直写同一磁盘面）
+mkdirSync(join(CUSTOM_ROOT, 'seeded-legacy'), { recursive: true });
+writeFileSync(join(CUSTOM_ROOT, 'seeded-legacy', 'SKILL.md'), '# seeded legacy custom');
+writeFileSync(join(CUSTOM_ROOT, 'seeded-legacy', 'manifest.json'), JSON.stringify({ id: 'seeded-legacy', title: 'Seeded Legacy', createdAt: 1700000000000 }));
+
+async function waitMount(rt, ms = 300_000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (/dsh plugins: 12 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    if (rt.dead) return false;
+    if (/dsh plugins: \d+ started, [1-9]\d* failed/.test(rt.stderr)) return false;
+    await sleep(150);
+  }
+  return false;
+}
+
+const call = async (rt, path, method = 'GET', body) => {
+  const res = await fetch(`${rt.base}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${rt.token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const json = await res.json().catch(() => null);
+  return { status: res.status, json };
 };
 
-// ---------------------------------------------------------------------------
-// 2) mount：105 条 + 追加位 + 前 98 sha + capability 簿记
-// ---------------------------------------------------------------------------
-console.log('== 2) mount: append-only + I-1 snapshot ==');
-const EXPECTED_TAIL = [
-  'POST /v1/juscite.skills.custombin/skills',
-  'GET /v1/juscite.skills.custombin/skills',
-  'DELETE /v1/juscite.skills.custombin/skills/:id',
-  'POST /v1/juscite.skills.custombin/skills/:id/restore',
-];
-{
-  const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 71（core 65 + C2 2 + custombin 4；T08 退役 −3，#103）', lines.length === 71, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  check('mount/tail-pos', 'custombin 4 条逐位追加在 [95..98]', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(75, 79)));
-  check('mount/prefix', 'custombin 路由均带 /v1/juscite.skills.custombin/ 前缀（module_route_prefix 校验面）',
-    lines.slice(75, 79).every((l) => l.includes('/v1/juscite.skills.custombin/')), JSON.stringify(lines.slice(75, 79)));
-  check('mount/capability', 'capability 簿记 1 条（juscite.skills.custombin.trash，executor=runtime）',
-    JSON.stringify(mounted.host.capabilitiesOf(SKILLS_CUSTOMBIN_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.skills.custombin.trash', title: 'Custom skills with trash (save/list/delete/restore)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
-    JSON.stringify(mounted.host.capabilitiesOf(SKILLS_CUSTOMBIN_MODULE_NAME)));
+console.log('== real-host spawn + takeover matrix ==');
+const rt = spawnRt({ port: 0, dataDir: TMP, extraEnv: { JUSCITE_DATA_DIR: TMP } });
+started.push(rt);
+const ready = await waitReady(rt, 300_000);
+if (!check('PRE-1/ready', 'stub runtime 起服就绪', Boolean(ready), ready ? rt.base : `dead=${rt.dead} stderr=${rt.stderr.slice(-200)}`)) {
+  process.exit(finish('probe-c3-skills-custombin'));
+}
+try {
+  const bound = JSON.parse(ready);
+  if (Number.isFinite(bound?.port) && bound.port > 0) rt.base = `http://127.0.0.1:${bound.port}`;
+} catch { /* keep */ }
+if (!check('PRE-2/mount', 'DSH 插件池 12/0/0（skills 包扩容非池增）', await waitMount(rt), rt.stderr.slice(-200))) {
+  process.exit(finish('probe-c3-skills-custombin'));
 }
 
-// ---------------------------------------------------------------------------
-// 3) save：写盘 / 重复 409 / 负向
-// ---------------------------------------------------------------------------
-console.log('== 3) saveCustom ==');
-{
-  const meta = await call('POST', '/v1/juscite.skills.custombin/skills', { id: 'probe-skill', title: '探针技能', content: '# 探针技能\n\n合成材料正文。' });
-  check('save/meta', 'POST skills → {id,title,createdAt} 回执', meta?.id === 'probe-skill' && meta?.title === '探针技能' && typeof meta?.createdAt === 'number', JSON.stringify(meta));
-  check('save/disk', '磁盘落位 <customRoot>/probe-skill/：SKILL.md + manifest.json 双文件', existsSync(join(customRoot, 'probe-skill', 'SKILL.md')) && existsSync(join(customRoot, 'probe-skill', 'manifest.json')), join(customRoot, 'probe-skill'));
+// ---- 6) 零迁移（预写种子命中） ----
+const seededList = await call(rt, `${API}/custombin/skills`);
+check('zero-mig/seeded', 'FS 预写 legacy 目录进 <dataDir>/skills/custom → 插件列表命中（磁盘即数据面=零数据迁移实证）',
+  seededList.status === 200 && seededList.json.count === 1 && seededList.json.skills[0]?.id === 'seeded-legacy',
+  JSON.stringify(seededList.json));
 
-  const dup = await call('POST', '/v1/juscite.skills.custombin/skills', { id: 'probe-skill', title: '重复', content: 'x' });
-  check('save/dup-409', '重复 save 同 id → conflict(409)', dup?.code === 'conflict' && dup?.status === 409, JSON.stringify({ code: dup?.code, status: dup?.status }));
+// ---- 2) save ----
+const save = await call(rt, `${API}/custombin/skills`, 'POST', { id: 'my-custom', title: 'My Custom', content: '# custom skill body' });
+check('save/meta', 'POST skills → meta 回执 {id,title,createdAt}', save.status === 200 && save.json.id === 'my-custom' && save.json.title === 'My Custom' && Number.isFinite(save.json.createdAt), JSON.stringify(save.json));
+check('save/disk', '磁盘 SKILL.md + manifest.json 落位（<dataDir>/skills/custom/<id>/ 原路径）',
+  existsSync(join(CUSTOM_ROOT, 'my-custom', 'SKILL.md')) && existsSync(join(CUSTOM_ROOT, 'my-custom', 'manifest.json')),
+  join(CUSTOM_ROOT, 'my-custom'));
+const dupSave = await call(rt, `${API}/custombin/skills`, 'POST', { id: 'my-custom', title: 'again', content: 'x' });
+check('save/dup-409', '重复 save 同 id → conflict(409) {code,message}', dupSave.status === 409 && dupSave.json.code === 'conflict' && dupSave.json.message === 'custom skill already exists: my-custom', JSON.stringify(dupSave.json));
+const badSave = await call(rt, `${API}/custombin/skills`, 'POST', { id: 'empty-content', title: 't', content: '' });
+check('save/empty-400', '缺 content → validation_error(400)（原文案）',
+  badSave.status === 400 && badSave.json.code === 'validation_error' && badSave.json.message === 'custom skill needs non-empty string id/title/content', JSON.stringify(badSave.json));
 
-  const bad = await call('POST', '/v1/juscite.skills.custombin/skills', { id: 'no-content', title: '缺正文' });
-  check('save/bad-body', '缺 content → validation_error(400)', bad?.code === 'validation_error' && bad?.status === 400, JSON.stringify({ code: bad?.code, status: bad?.status }));
-}
+// ---- 3) list ----
+const list = await call(rt, `${API}/custombin/skills`);
+check('list/shape', 'GET skills → {skills,count}（磁盘读；createdAt 升序）',
+  list.status === 200 && list.json.count === 2 && list.json.skills.map((s) => s.id).join(',') === 'seeded-legacy,my-custom',
+  JSON.stringify(list.json));
 
-// ---------------------------------------------------------------------------
-// 4) list：磁盘读
-// ---------------------------------------------------------------------------
-console.log('== 4) list ==');
-{
-  const list = await call('GET', '/v1/juscite.skills.custombin/skills', undefined);
-  check('list/hit', 'GET skills → 命中 probe-skill（磁盘 manifest 读，count=1）',
-    Array.isArray(list?.skills) && list.skills.length === 1 && list.skills[0]?.id === 'probe-skill', JSON.stringify(list));
-}
+// ---- 4) trash ----
+const del = await call(rt, `${API}/custombin/skills/delete`, 'POST', { id: 'my-custom' });
+check('trash/delete', 'POST skills/delete {id} → {deleted:true,id,trashEntry,restoreHint}（G2 动词路由；runtime 版字段逐个保持）',
+  del.status === 200 && del.json.deleted === true && del.json.id === 'my-custom' && typeof del.json.trashEntry === 'string'
+  && del.json.trashEntry.startsWith('my-custom.') && String(del.json.restoreHint ?? '').includes('/api/juscite-skills-catalog/custombin/skills/restore'),
+  JSON.stringify(del.json));
+check('trash/dirs', 'custom 目录空 + trash 目录含条目（目录改名 <id>.<ts> 移入 .trash）',
+  !existsSync(join(CUSTOM_ROOT, 'my-custom')) && existsSync(join(TRASH_ROOT, del.json.trashEntry)),
+  readdirSync(TRASH_ROOT).join(','));
+const del404 = await call(rt, `${API}/custombin/skills/delete`, 'POST', { id: 'never-existed' });
+check('trash/404', 'delete 不存在 → 404 not_found（原文案）',
+  del404.status === 404 && del404.json.code === 'not_found' && del404.json.message === 'custom skill not found: never-existed', JSON.stringify(del404.json));
 
-// ---------------------------------------------------------------------------
-// 5) trash：删入回收站
-// ---------------------------------------------------------------------------
-console.log('== 5) deleteCustom (trash) ==');
-{
-  const del = await call('DELETE', '/v1/juscite.skills.custombin/skills/probe-skill', undefined);
-  check('trash/delete', 'DELETE /skills/:id → {deleted:true, trashEntry:<id>.<ts>}（undoToken 语义）', del?.deleted === true && typeof del?.trashEntry === 'string' && del.trashEntry.startsWith('probe-skill.'), JSON.stringify(del));
-  const list = await call('GET', '/v1/juscite.skills.custombin/skills', undefined);
-  check('trash/list-empty', '删除后列表空 + custom 目录空', list?.count === 0 && readdirSync(customRoot).length === 0, JSON.stringify(list));
-  check('trash/dir', '回收站目录含条目（trashRoot 列表 1 条）', readdirSync(trashRoot).length === 1, readdirSync(trashRoot).join(','));
+// ---- 5) restore ----
+const restore = await call(rt, `${API}/custombin/skills/restore`, 'POST', { id: 'my-custom' });
+check('restore/meta', 'POST skills/restore {id} → meta 回执', restore.status === 200 && restore.json.id === 'my-custom' && restore.json.title === 'My Custom', JSON.stringify(restore.json));
+const restoreAgain = await call(rt, `${API}/custombin/skills/restore`, 'POST', { id: 'my-custom' });
+check('restore/alive-409', '已在 custom root 再 restore → 409 conflict（原文案）',
+  restoreAgain.status === 409 && restoreAgain.json.code === 'conflict' && restoreAgain.json.message === 'custom skill already exists in custom root: my-custom', JSON.stringify(restoreAgain.json));
+const restore404 = await call(rt, `${API}/custombin/skills/restore`, 'POST', { id: 'ghost' });
+check('restore/404', '不在回收站 restore → 404 not_found（原文案）',
+  restore404.status === 404 && restore404.json.code === 'not_found' && restore404.json.message === 'custom skill not found in trash: ghost', JSON.stringify(restore404.json));
+// 两代回收站条目 → 歧义 409（不猜）
+await call(rt, `${API}/custombin/skills/delete`, 'POST', { id: 'my-custom' });
+await call(rt, `${API}/custombin/skills`, 'POST', { id: 'my-custom', title: 'second gen', content: 'x' });
+await call(rt, `${API}/custombin/skills/delete`, 'POST', { id: 'my-custom' });
+const ambiguous = await call(rt, `${API}/custombin/skills/restore`, 'POST', { id: 'my-custom' });
+check('restore/ambiguous-409', '两代回收站条目 restore → 409 歧义拒绝（不猜——EXACT 纪律同款；原文案带两代条目名）',
+  ambiguous.status === 409 && ambiguous.json.code === 'conflict' && String(ambiguous.json.message ?? '').startsWith('ambiguous trash entries for my-custom:')
+  && (String(ambiguous.json.message ?? '').match(/my-custom\.\d+/g) ?? []).length === 2,
+  JSON.stringify(ambiguous.json));
+const badId = await call(rt, `${API}/custombin/skills/delete`, 'POST', { id: '../evil' });
+check('guard/bad-id-400', '坏 id ../evil → 400 路径守卫（SKILL_ID_RE 原式；{code,message} 具名面）',
+  badId.status === 400 && badId.json.code === 'validation_error' && String(badId.json.message ?? '').includes('path-guard'), JSON.stringify(badId.json));
 
-  const nf = await call('DELETE', '/v1/juscite.skills.custombin/skills/ghost-skill', undefined);
-  check('trash/delete-404', 'DELETE 不存在 id → not_found(404)', nf?.code === 'not_found' && nf?.status === 404, JSON.stringify({ code: nf?.code, status: nf?.status }));
-}
+// ---- 7) 旧 runtime 路由退役 404 ----
+const old1 = await call(rt, '/v1/juscite.skills.custombin/skills');
+const old2 = await call(rt, '/v1/juscite.skills.custombin/skills', 'POST', { id: 'x', title: 'x', content: 'x' });
+const old3 = await fetch(`${rt.base}/v1/juscite.skills.custombin/skills/whatever`, { method: 'DELETE', headers: { authorization: `Bearer ${rt.token}` } });
+const old4 = await call(rt, '/v1/juscite.skills.custombin/skills/whatever/restore', 'POST', {});
+check('retire/404', '旧 runtime 路由 /v1/juscite.skills.custombin/* 四路全 404（退役实证；承接=插件分派行）',
+  old1.status === 404 && old2.status === 404 && old3.status === 404 && old4.status === 404,
+  `${old1.status}/${old2.status}/${old3.status}/${old4.status}`);
 
-// ---------------------------------------------------------------------------
-// 6) restore：恢复 / 歧义拒绝 / 路径守卫
-// ---------------------------------------------------------------------------
-console.log('== 6) restoreCustom ==');
-{
-  const restored = await call('POST', '/v1/juscite.skills.custombin/skills/probe-skill/restore', undefined);
-  check('restore/ok', 'POST /skills/:id/restore → meta 回执（列表恢复命中）', restored?.id === 'probe-skill' && typeof restored?.createdAt === 'number', JSON.stringify(restored));
-
-  const again = await call('POST', '/v1/juscite.skills.custombin/skills/probe-skill/restore', undefined);
-  check('restore/exists-409', '已在 custom root 再 restore → conflict(409)', again?.code === 'conflict' && again?.status === 409, JSON.stringify({ code: again?.code, status: again?.status }));
-
-  const missing = await call('POST', '/v1/juscite.skills.custombin/skills/ghost-skill/restore', undefined);
-  check('restore/missing-404', '不在回收站 restore → not_found(404)', missing?.code === 'not_found' && missing?.status === 404, JSON.stringify({ code: missing?.code, status: missing?.status }));
-
-  // 歧义：save → del → save → del（两代回收站条目）→ restore 不猜，409 具名
-  await call('DELETE', '/v1/juscite.skills.custombin/skills/probe-skill', undefined);
-  await call('POST', '/v1/juscite.skills.custombin/skills', { id: 'probe-skill', title: '二代目', content: 'x' });
-  await call('DELETE', '/v1/juscite.skills.custombin/skills/probe-skill', undefined);
-  const ambiguous = await call('POST', '/v1/juscite.skills.custombin/skills/probe-skill/restore', undefined);
-  check('restore/ambiguous-409', '两代回收站条目 restore → conflict(409) 歧义拒绝（不猜——EXACT 纪律同款）',
-    ambiguous?.code === 'conflict' && String(ambiguous?.message).includes('ambiguous'), JSON.stringify({ code: ambiguous?.code, msg: ambiguous?.message }));
-
-  const badId = await call('POST', '/v1/juscite.skills.custombin/skills/..%2Fx/restore', undefined);
-  check('restore/path-guard', '坏 id（%2F 穿越段）→ validation_error(400)（路径守卫 assertSafeSkillId）', badId?.code === 'validation_error', JSON.stringify({ code: badId?.code, msg: badId?.message }));
-}
-
-// ---------------------------------------------------------------------------
-// 7) dispose
-// ---------------------------------------------------------------------------
-console.log('== 7) dispose ==');
-{
-  mounted.host.disposeModule(SKILLS_CUSTOMBIN_MODULE_NAME);
-  const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(custombin) 后路由表还原 67（只移除自己不重排）',
-    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at65=${lines[65]} at66=${lines[66]}`);
-  check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === SKILLS_CUSTOMBIN_MODULE_NAME)?.status === 'disposed');
-}
-
-// ---------------------------------------------------------------------------
-// 8) spawn：stub runtime HTTP 全链（HEAD 构建直跑，真实装配态）
-// ---------------------------------------------------------------------------
-console.log('== 8) spawn: HTTP full chain (HEAD build serve-entry) ==');
-{
-  const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-'));
-  const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18991', '--data-dir', dir], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const rt = { child, dataDir: dir, base: 'http://127.0.0.1:18991', token: 'probe-token-123', stdout: '', stderr: '', readyLine: null, dead: false };
-  child.stdout.on('data', (d) => {
-    rt.stdout += String(d);
-    for (const line of String(d).split('\n')) {
-      if (line.startsWith('JUSCITE_READY ')) rt.readyLine = line.slice('JUSCITE_READY '.length).trim();
-    }
-  });
-  child.stderr.on('data', (d) => (rt.stderr += String(d)));
-  child.on('exit', () => (rt.dead = true));
-  try {
-    const ready = await waitReady(rt, 90000);
-    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
-    if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
-      const post = await req(rt, '/v1/juscite.skills.custombin/skills', { method: 'POST', body: { id: 'spawn-skill', title: 'spawn技能', content: '# spawn' } });
-      check('spawn/save-200', 'HTTP POST skills → 200 {id,title}', post.status === 200 && post.json?.id === 'spawn-skill', `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);
-      const list = await req(rt, '/v1/juscite.skills.custombin/skills');
-      check('spawn/list', 'HTTP GET skills 命中 spawn-skill', list.status === 200 && Array.isArray(list.json?.skills) && list.json.skills.some((s) => s.id === 'spawn-skill'), `${list.status} ${JSON.stringify(list.json).slice(0, 160)}`);
-      const disk = join(rt.dataDir, 'skills', 'custom', 'spawn-skill', 'SKILL.md');
-      check('spawn/disk-landing', '真实装配态磁盘落 <dataDir>/skills/custom/spawn-skill/SKILL.md（§5.4.2 第三层文件区）', existsSync(disk), disk);
-    }
-  } finally {
-    cleanupRt(rt);
-  }
-}
-
-try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
-try { rmSync(BUILD, { recursive: true, force: true }); } catch {}
+cleanupRt(rt);
 process.exit(finish('probe-c3-skills-custombin'));

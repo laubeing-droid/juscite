@@ -70,9 +70,21 @@ if (!check('build/fresh', 'HEAD runtime 临时 tsc 构建成功（exit 0）', bu
 }
 process.on('exit', () => { try { rmSync(RT_BUILD, { recursive: true, force: true }); } catch { /* best effort */ } });
 
-const { SkillCatalog, manifestEntryPathForPreview } = await import(pathToFileURL(join(RT_BUILD, 'tools', 'skill-catalog.js')).href);
+// 技能域搬迁（2026-11-25）：目录/安装语义面随 runtime 过渡件退役——SkillsCatalog
+// 改 skills DSH 插件承接模块（junction shim 直 import；语义逐函数移植=同一判定
+// 口径）；manifestEntryPathForPreview 随 approval-gate 预览缝件
+// server/install-preview.js（runtime 大木作侧 PIT #49 口径真编译产物）。
+const CATMOD = mkdtempSync(join(tmpdir(), 'juscite-49-catmod-'));
+{
+  mkdirSync(join(CATMOD, 'node_modules', '@deepseek-ai'), { recursive: true });
+  symlinkSync(join(RUNTIME, 'dsh-shims', '@deepseek-ai', 'dsh-tools'), join(CATMOD, 'node_modules', '@deepseek-ai', 'dsh-tools'), 'junction');
+  const { copyFileSync } = await import('node:fs');
+  copyFileSync(join(REPO_ROOT, 'plugins', 'dsh-engine', 'skills', 'catalog.js'), join(CATMOD, 'catalog.js'));
+}
+process.on('exit', () => { try { rmSync(CATMOD, { recursive: true, force: true }); } catch { /* best effort */ } });
+const { SkillsCatalog, manifestEntryPathForPreview } = await import(pathToFileURL(join(CATMOD, 'catalog.js')).href);
 const { installSkillInstructionsPreview } = await import(pathToFileURL(join(RT_BUILD, 'server', 'approval-gate.js')).href);
-check('boot/import', '真编译产物 skill-catalog.js + approval-gate.js 导入成功', typeof SkillCatalog === 'function' && typeof manifestEntryPathForPreview === 'function');
+check('boot/import', 'skills 插件承接模块 + 真编译 install-preview/approval-gate 导入成功', typeof SkillsCatalog === 'function' && typeof manifestEntryPathForPreview === 'function');
 
 // ---------------------------------------------------------------------------
 // 2) 合成技能根 + 夹具
@@ -148,7 +160,7 @@ writeFileSync(join(INSTALL_SRC_PARENT, 'outside-canary.txt'), CANARY, 'utf8');
 // ---------------------------------------------------------------------------
 console.log('== 3) load face: escaping entries are refused by name ==');
 {
-  const catalog = new SkillCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
+  const catalog = new SkillsCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
   const diag = await catalog.refresh();
   const loadedIds = diag.skills.map((s) => s.id);
   const errors = diag.validationErrors.map((e) => `${e.root}: ${e.message}`).join(' | ');
@@ -178,7 +190,7 @@ console.log('== 3) load face: escaping entries are refused by name ==');
 // ---------------------------------------------------------------------------
 console.log('== 4) install face: escaping source refused before copy ==');
 {
-  const catalog = new SkillCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
+  const catalog = new SkillsCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
   await catalog.refresh();
   let refused = null;
   try {
@@ -249,15 +261,20 @@ console.log('== 5) approval preview face: summary == same entry load_skill reads
 // ---------------------------------------------------------------------------
 console.log('== 6) static pins + packaged tree regression ==');
 {
-  const src = read(join(RUNTIME, 'src', 'tools', 'skill-catalog.ts'));
+  // 技能域搬迁（2026-11-25）：源码钉改指承接面——实现=skills 插件 catalog.js
+  //（语义逐函数移植），审批预览缝件=runtime server/install-preview.ts（大木作
+  // approval-gate 同文件消费）。
+  const src = read(join(REPO_ROOT, 'plugins', 'dsh-engine', 'skills', 'catalog.js'));
   const gate = read(join(RUNTIME, 'src', 'server', 'approval-gate.ts'));
-  check('W1-load-guard', 'loadSkillPackage entry/assets 接 assertInsideSkillRoot（源码钉）',
+  const previewSeam = read(join(RUNTIME, 'src', 'server', 'install-preview.ts'));
+  check('W1-load-guard', 'loadSkillPackage entry/assets 接 assertInsideSkillRoot（源码钉；承接面=catalog.js）',
     src.includes("assertInsideSkillRoot(root, manifest.entry, 'entry')") && src.includes("manifest.assets.map((asset) => assertInsideSkillRoot(root, asset, 'asset'))"));
-  check('W2-install-guard', 'installFromPath 拷贝前置 containment 校验（源码钉）',
+  check('W2-install-guard', 'installFromPath 拷贝前置 containment 校验（源码钉；承接面=catalog.js）',
     src.includes('readSkillManifest(resolvedSource)') && src.includes("assertInsideSkillRoot(resolvedSource, sourceManifest.entry, 'entry')"));
-  check('W3-preview-same-parse', '审批摘要复用实际 manifest 解析（manifestEntryPathForPreview，票面处置原文）',
-    gate.includes('manifestEntryPathForPreview') && src.includes('export function manifestEntryPathForPreview'));
-  check('W4-old-resolve-gone', '原缺陷语句（resolve(root, manifest.entry) 裸解析）零残留', !src.includes('resolve(root, manifest.entry)'));
+  check('W3-preview-same-parse', '审批摘要复用实际 manifest 解析（manifestEntryPathForPreview；approval-gate 消费缝件 install-preview.ts）',
+    gate.includes('manifestEntryPathForPreview') && previewSeam.includes('export function manifestEntryPathForPreview'));
+  check('W4-old-resolve-gone', '原缺陷语句（resolve(root, manifest.entry) 裸解析）零残留（runtime src+插件承接面双扫）',
+    !previewSeam.includes('resolve(root, manifest.entry)') && !src.includes('resolve(root, manifest.entry)'));
 
   // 既有真源树（packaging/assets-src/skills + community）逐 manifest 过守卫=零误伤。
   // entry 走实现导出的 manifestEntryPathForPreview（同一守卫函数）；assets 走

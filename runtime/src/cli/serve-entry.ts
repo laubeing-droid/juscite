@@ -29,7 +29,7 @@ import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { ToolCatalogMonitor } from '../server/tool-catalog.js';
 import { LEGAL_RESEARCH_WORKFLOW_GUIDANCE, primaryLegalSourceInstruction } from '../mcp/research-workflow.js';
 import { clampProviderModel, providerIdentityForBaseUrl, resolveModelCatalog, type ModelCatalog } from '../server/model-face.js';
-import { sharedSkillInjector } from '../tools/skill-injection.js';
+import { pluginSkillResolver, skillsCatalogRecords } from '../server/skills-bridge.js';
 import { FileMemoryStore } from '../memory/memory-store.js';
 import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
@@ -37,7 +37,6 @@ import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js'
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { CodexDelegate } from '../delegate/codex-delegate.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
-import { resourceSkillRoots } from '../tools/skill-catalog.js';
 import { delimiter } from 'node:path';
 import { LCCC_MARKER } from '../modules/law-library.js';
 
@@ -54,6 +53,33 @@ function loadLocalEnv(): void {
 }
 
 const DEFAULT_PORT = 8899;
+
+// 技能域搬迁（2026-11-25）：资源根解析出线——原 tools/skill-catalog.ts
+// resourceSkillRoots() 随过渡件退役，本函数（serve-entry 装配期唯一消费点）
+// 原地随迁（语义逐函数移植）：打包态=<exe>/resources/skills、开发态=向上走查
+// 仓根 packaging/out/app-dir/resources/skills（只读；构建产物树零改动）。
+// runtime 是资源根权威装配方：JUSCITE_SKILL_ROOTS 注入缝（文书域搬迁先例）
+// 是插件侧唯一可靠 Skill 定位面（skills 包 catalog.js 同名 env 同义=单一真源）。
+function packagedResourceSkillRoot(): string | undefined {
+  const candidate = join(dirname(process.execPath), 'resources', 'skills');
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function devResourceSkillRoot(): string | undefined {
+  let dir = import.meta.dirname ?? process.cwd();
+  for (let i = 0; i < 8; i++) {
+    const candidate = join(dir, 'packaging', 'out', 'app-dir', 'resources', 'skills');
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+}
+
+function resourceSkillRoots(): string[] {
+  return [packagedResourceSkillRoot(), devResourceSkillRoot()].filter((root): root is string => Boolean(root));
+}
 
 function parseCli() {
   const { values } = parseArgs({
@@ -337,12 +363,26 @@ function main(): void {
   // TurnManager's watchdog exemption both need it, and it needs both of them.
   let delegation: DelegationRuntime | undefined;
   const delegationConfig = delegationConfigFromEnv();
+  // 技能域搬迁（2026-11-25）：DSH 插件宿主惰性引用——委托 opts.skills 解析器与
+  // 工具目录指纹 skills 段经 skills-bridge 走插件承接面（/resolve-turn、/list）；
+  // 宿主在下方装配（挂载先于首轮注入的时序语义不变；挂载前=具名 skill_face_
+  // unmounted→委托 fail-open 注入跳过，原姿态）。
+  const dshHostRef: { current?: DshPluginHost } = {};
+  // skills-bridge 结构面投影（宿主柜台记录窄投影；挂载前=undefined=缝不可用）。
+  const skillsFace = () =>
+    dshHostRef.current ? { connectionResolve: (pathname: string) => dshHostRef.current!.connectionFetchResolve(pathname) } : undefined;
   // B7 工具目录变更 (ROADMAP B7): the toolCatalogFingerprint monitor - emits
   // tool_catalog_changed at each trigger point (refresh_skills / install_skill
   // / MCP server connection changes; see server/tool-catalog.ts). mcpProvider
   // resolves lazily (the opencode branch constructs it just below); the boot
   // baseline sync is fire-and-forget - the first measurement never emits.
-  const toolCatalog = new ToolCatalogMonitor({ bus, store, getProvider: () => mcpProvider });
+  // skills 段真值面改 skills DSH 插件投影（技能域搬迁 2026-11-25；挂载前=空段）。
+  const toolCatalog = new ToolCatalogMonitor({
+    bus,
+    store,
+    getProvider: () => mcpProvider,
+    getSkillRecords: () => skillsCatalogRecords(skillsFace),
+  });
   void toolCatalog.sync('startup');
   if (delegateKind === 'codex') {
     // ISSUES-05 接线批 (2026-11-19): turns route via the codex app-server
@@ -361,7 +401,9 @@ function main(): void {
         approvalTimeoutMs: gateTimeoutMs,
       },
       guiTools,
-      skills: sharedSkillInjector(),
+      // 技能域搬迁（2026-11-25）：注入决策经 skills DSH 插件 /resolve-turn 承接面
+      // （skills-bridge in-process 投影；fail-open=委托既有姿态）。
+      skills: pluginSkillResolver(skillsFace),
       ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
     });
     delegate = codexDelegate;
@@ -447,7 +489,9 @@ function main(): void {
         // D3 技能注入 (ROADMAP B4): per-turn trigger matching + injection over
         // the shared catalog (same discovery truth as /v1/skills and the
         // juscite-gui MCP quartet; JUSCITE_SKILLS=off keeps the face dormant).
-        skills: sharedSkillInjector(),
+        // 技能域搬迁（2026-11-25）：注入决策经 skills DSH 插件 /resolve-turn 承接面
+        // （skills-bridge in-process 投影；fail-open=委托既有姿态）。
+        skills: pluginSkillResolver(skillsFace),
         // C1 记忆注入 (ROADMAP B5): the delegate-side kernel prompt channel
         // (server/memory.ts face stays the only writer; this resolver only
         // reads + setLastInjected)
@@ -576,6 +620,8 @@ function main(): void {
     if (skillRoots.length > 0) process.env.JUSCITE_SKILL_ROOTS = skillRoots.join(delimiter);
   }
   const dshHost = new DshPluginHost({
+    // 技能域搬迁（2026-11-25）：宿主装配后立即回填惰性引用 dshHostRef（上方
+    // 委托解析器/工具目录 skills 段经 skills-bridge 消费插件承接面）。
     dataDir,
     store,
     bus,
@@ -600,6 +646,7 @@ function main(): void {
       error: (msg) => process.stderr.write(`[juscite runtime] ERROR ${msg}\n`),
     },
   });
+  dshHostRef.current = dshHost;
 
   const server = createHttpServer({
     config,

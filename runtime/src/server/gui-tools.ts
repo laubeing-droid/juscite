@@ -37,8 +37,13 @@ export type GuiToolName = (typeof GUI_TOOL_NAMES)[number];
 
 /** B3 skill tools: legal-domain MCP tools that also need the per-turn thread
  * context (approval gate attribution + workspace), even though they are not
- * GUI tools. They ride the same exact-tool record ladder (no fallback). */
-export const SKILL_TOOL_NAMES = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'] as const;
+ * GUI tools. They ride the same exact-tool record ladder (no fallback).
+ * 技能域搬迁退役注记（2026-11-25，主-5 小木作搬迁）：B3-2 技能四工具
+ * （search_skills/load_skill/refresh_skills/install_skill）已迁 skills DSH
+ * 插件 EXACT-NAME 承接（上下文经 gui-tool-context 解析后随 mcp/call 体透传，
+ * 挂载期 registerToolNames→registerExternalContextToolNames 动态入阶梯）——
+ * 本静态阶梯清空（DOC_TOOL_NAMES 文书域出册同款）。复建保障=git 历史。 */
+export const SKILL_TOOL_NAMES = [] as const;
 export type SkillToolName = (typeof SKILL_TOOL_NAMES)[number];
 
 /** B3-3 文书四工具退役注记（文书域搬迁，2026-11-25）：三件已迁 docs 插件；
