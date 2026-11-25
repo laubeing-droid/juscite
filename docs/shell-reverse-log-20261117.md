@@ -86,7 +86,7 @@ shell-source/                         # 新建，未另开仓
 
 <!-- LEDGER:START -->
 
-总计 **98** 个 invoke 通道：**R 61** / **S 23** / **D 14**；事件通道 **7** 个。
+总计 **91** 个 invoke 通道：**R 61** / **S 21** / **D 9**；事件通道 **7** 个。
 
 R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧禁直连，总纲 1 无例外）；D = 响亮桩，按 2026-11-17 裁定顺延到指定批次（不计入 R1a 收口）。
 
@@ -166,13 +166,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `skill:import` | D | 顺延：B4 技能 |
 | `skill:open-root` | R | main/ipc.ts |
 
-#### 族 skillhub（0/2 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `skillhub:list` | S | 等 C3 建 runtime 路由 |
-| `skillhub:install` | S | 等 C3 建 runtime 路由 |
-
 #### 族 deepseek（0/3 已恢复）
 
 | 通道 | 态 | 落点 |
@@ -228,21 +221,7 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `write:inline-completion-debug:list` | R | main/ipc.ts |
 | `write:inline-completion-debug:clear` | R | main/ipc.ts |
 
-#### 族 legal-research（0/1 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `legal-research:export-word` | D | 顺延：C3 文档族【退役 2026-11-24 #103：通道随四 UI 入口整体清退（main 从无 handler），本行保留作史】 |
-
-#### 族 document（0/3 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `document:export-markdown` | D | 顺延：C3 文档族 |
-| `document:generate` | D | 顺延：C3 文档族 |
-| `document:material:extract` | D | 顺延：C3 文档族 |
-
-#### 族 templates（4/6 已恢复）
+#### 族 templates（4/4 已恢复）
 
 | 通道 | 态 | 落点 |
 |---|---|---|
@@ -250,8 +229,12 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `templates:save` | R | main/ipc.ts |
 | `templates:save-source` | R | main/ipc.ts |
 | `templates:delete` | R | main/ipc.ts |
-| `templates:learn` | D | 顺延：C3 文档族 |
-| `templates:generate` | D | 顺延：C3 文档族 |
+
+#### 族 document（0/1 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `document:material:extract` | D | 顺延：C3 文档族 |
 
 #### 族 history（5/5 已恢复）
 

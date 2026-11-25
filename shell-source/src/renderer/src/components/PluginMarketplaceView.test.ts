@@ -16,8 +16,7 @@ import {
   mergeMarketplaceCatalogItems,
   mergeMcpJsonConfig,
   upsertMcpJsonConfig,
-  skillMarketplaceItemsFromDiscoveredSkills,
-  skillMarketplaceItemsFromSkillHub
+  skillMarketplaceItemsFromDiscoveredSkills
 } from './PluginMarketplaceView'
 
 const mcpLabels = {
@@ -785,73 +784,5 @@ describe('skillMarketplaceItemsFromDiscoveredSkills', () => {
       id: 'bug-hunt',
       category: 'coding'
     }))
-  })
-})
-
-describe('skillMarketplaceItemsFromSkillHub', () => {
-  it('turns hot-list entries into one-click install cards and deduplicates slugs', () => {
-    const items = skillMarketplaceItemsFromSkillHub([
-      {
-        slug: 'legal-research',
-        name: 'Legal Research',
-        description: '检索法规、案例与学术观点。',
-        category: 'legal',
-        downloads: 439000,
-        installs: 12000,
-        stars: 42,
-        score: 100,
-        version: '1.2.0',
-        namespace: 'publisher_a',
-        namespaceDisplayName: 'Publisher A',
-        tags: ['law', 'research']
-      },
-      {
-        slug: 'legal-research',
-        name: 'Duplicate',
-        description: '',
-        category: 'other',
-        downloads: 1,
-        installs: 0,
-        stars: 0,
-        score: 0,
-        version: '1.0.0',
-        namespace: 'publisher_b',
-        namespaceDisplayName: 'Publisher B',
-        tags: []
-      }
-    ])
-
-    expect(items).toEqual([expect.objectContaining({
-      id: 'legal-research',
-      title: 'Legal Research',
-      group: 'recommended',
-      sourceLabel: 'SkillHub',
-      category: 'legal',
-      skillHubNamespace: 'publisher_a',
-      skillHubVersion: '1.2.0',
-      downloads: 439000,
-      stars: 42
-    })])
-  })
-
-  it('maps the curated catalog tabs to legal, office, and learning presentation groups', () => {
-    const base = {
-      slug: 'generic-skill',
-      name: 'Generic Skill',
-      description: 'Generic description',
-      category: 'professional',
-      downloads: 10,
-      installs: 1,
-      stars: 1,
-      score: 1,
-      version: '1.0.0',
-      namespace: 'publisher',
-      namespaceDisplayName: 'Publisher',
-      tags: []
-    }
-
-    expect(skillMarketplaceItemsFromSkillHub([base], 'legal')[0]?.category).toBe('legal')
-    expect(skillMarketplaceItemsFromSkillHub([base], 'office')[0]?.category).toBe('productivity')
-    expect(skillMarketplaceItemsFromSkillHub([base], 'learning')[0]?.category).toBe('research')
   })
 })

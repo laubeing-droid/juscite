@@ -60,8 +60,9 @@ const DEFERRED = {
   'qcc:open-console': 'B5 外部源'
 };
 
-/** Families with no verified runtime route: blocked on the C3 routing batch. */
-const ROUTING_BLOCKED = new Set(['claw', 'ima', 'pkulaw', 'schedule', 'skillhub']);
+/** Families with no verified runtime route: blocked on the C3 routing batch.
+ * (#133 2026-11-26: skillhub family retired — both channels removed.) */
+const ROUTING_BLOCKED = new Set(['claw', 'ima', 'pkulaw', 'schedule']);
 
 function loadChannelTable() {
   const mod = require(compiledChannels);
