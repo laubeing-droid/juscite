@@ -222,7 +222,7 @@ try {
     && FIRST_PARTY.every((n) => defs.has(n)));
 
   // --- cases 族（2） ---
-  const seeded = await req(rt, '/v1/juscite.cases.registry/cases', { method: 'POST', body: { title: '合成案件-批3-01', party: '合成当事人' } });
+  const seeded = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', { method: 'POST', body: { title: '合成案件-批3-01', party: '合成当事人' } });
   const caseId = seeded.json?.id;
   check('D1', '种子案件在位（POST cases 落库回 id）', seeded.status === 200 && Boolean(caseId), `status=${seeded.status}`);
   const listCases = unwrap(await runTool(defs.get('list_cases'), { limit: 10 }));

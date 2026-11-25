@@ -1,0 +1,1888 @@
+/**
+ * Juscite cases — Registry face（#124 案件域搬迁批1b；主-5 小木作搬迁序列）。
+ *
+ * 自 runtime 过渡件搬迁进本包的功能点（承接面；runtime 对应路由行随之退役）：
+ *   - 案件主档（原 runtime 模块 juscite.cases.registry，M01/M02：CRUD/detail
+ *     聚合/summary·strategies·risk 三域/parties/stages/notes/conflicts + B4
+ *     后续 8 通道[import 家族/default-folder/autofill/analyze/recognize-contract
+ *     数据面/ai-requests 台账] + 批5-02 W5 准入 manifest 子资源，36 通道）；
+ *   - 客户名册（原 runtime 模块 juscite.clients.book，M03：CRUD/案件软引用/
+ *     删除保护，5 通道）；
+ *   - 利冲判定核（原 runtime 纯模型文件 cases-conflict-model.ts，批7-06 zcode
+ *     语义移植——纯函数逐个对应移植，导出名不变，probe 可对表）。
+ *
+ * 路由形状（DSH 神似化约束）：G2 connection exact 闭集 GET/HEAD/POST、无路径
+ * 参数 → 原 PATCH/DELETE/:id 形状按 upstream 本包动词路由形态改写（body/query
+ * 传 id）；响应 JSON 逐字段保持 runtime 版。33 条 exact 路由清单见
+ * mountRegistryFace 内注册段注释。
+ *
+ * 存储复用 runtime 既有库文件（零数据迁移）：
+ *   `<JUSCITE_DATA_DIR>/modules/juscite.cases.registry.db`（+案件文件区
+ *   `<JUSCITE_DATA_DIR>/modules/juscite.cases.registry/cases/`）
+ *   `<JUSCITE_DATA_DIR>/modules/juscite.clients.book.db`
+ * 定位链 = config.casesDb/caseRoot/clientsDb > env JUSCITE_CASES_REGISTRY_DB/
+ * JUSCITE_CASES_REGISTRY_ROOT/JUSCITE_CLIENTS_BOOK_DB > JUSCITE_DATA_DIR 派生
+ * （serve-entry 装配前注入 runtime dataDir）；全链无着落 = 挂载期具名抛错
+ * （不静默开第二份数据面）。DB 驱动 = node:sqlite（证据面 #124 批1a 同款）。
+ *
+ * 审计随迁：case.importFolder / case.create / case.manifest.set 三事件落
+ * cases 库内 audit_events 表（只追加；与证据面 audit-events 只读面共用读出口，
+ * 两库账合并倒序返回）；M19 链不再收案件域事件 = 具名记账（非静默）。
+ *
+ * 跨模块软引用（原 runtime 宿主装配回调）随搬迁**包内化**：
+ *   - clientNames（conflict 名册源）= 本包 clients store 直读；
+ *   - clientOfCase（detail client 域）= 本包 clients store 按名匹配；
+ *   - caseRefsByClientName（clients 删除保护/detail caseIds）= 本包 cases
+ *     store 直查——原两段式接线不再需要。
+ * detail 聚合 tasks 域 = runtime tasks-board 既有读面回环（JUSCITE_RUNTIME_URL
+ * env，#122 步6 同名注入面；缺省/失败 = tasks:[] + pending 具名，不冒充）；
+ * evidence 域 = 本包证据面 store 直读（原 runtime 聚合的 pending 域转正）；
+ * schedule 域仍无 caseId 维度（具名 pending 维持）。
+ *
+ * 模型工具零新增：cases 域三工具（list_cases/get_case/check_party_conflict）
+ * 仍在 runtime firstparty 面（执行路径重锚 plugin-api 分派行）。
+ *
+ * @module juscite-registry
+ */
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync,
+} from 'node:fs'
+import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+export { NamedApiError } from './index.js'
+import { NamedApiError } from './index.js'
+
+// ===========================================================================
+// 利冲判定核（原 runtime cases-conflict-model.ts 语义移植；纯函数零依赖零时钟，
+// 导出名与原文件逐一对应——probe-b7-06 移植测试场景逐针可对表）
+// ===========================================================================
+
+export const CONCLUSIONS = ['PENDING', 'SAME_SUBJECT', 'DIFFERENT', 'NEED_INFO']
+export const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'BLOCKING']
+export const SEVERITY_RANK = { LOW: 0, MEDIUM: 1, HIGH: 2, BLOCKING: 3 }
+
+/** 当事人角色七值（登记面；预检输入只开放前三，见 INPUT_ROLES）。 */
+export const ROLES = ['CLIENT', 'OPPOSING_PARTY', 'THIRD_PARTY', 'CO_LITIGANT', 'AGENT', 'WITNESS', 'OTHER']
+/** 预检输入角色三选（B1：拟委托方/对方/第三人）。 */
+export const INPUT_ROLES = ['CLIENT', 'OPPOSING_PARTY', 'THIRD_PARTY']
+
+/** 命中两条腿（zcode E1）：历史案件当事人 / 在办收案（主仓落地面见头注裁剪）。 */
+export const HIT_TYPES = ['HISTORICAL_PARTY', 'IN_PROGRESS_INTAKE']
+
+export const ROLE_LABEL = {
+  CLIENT: '委托方', OPPOSING_PARTY: '对方', THIRD_PARTY: '第三人',
+  CO_LITIGANT: '共同诉讼人', AGENT: '代理人', WITNESS: '证人', OTHER: '当事人',
+}
+export const HIT_ROLE_LABEL = {
+  CLIENT: '委托方', OPPOSING_PARTY: '对方当事人', THIRD_PARTY: '第三人',
+  CO_LITIGANT: '共同诉讼人', AGENT: '代理人', WITNESS: '证人', OTHER: '其他',
+}
+export const SEVERITY_LABEL = {
+  BLOCKING: '重点规避', HIGH: '高风险', MEDIUM: '需核实', LOW: '一般提示',
+}
+export const SEVERITY_SHORT = { BLOCKING: '阻塞', HIGH: '高', MEDIUM: '中', LOW: '低' }
+
+/** 命中方式三分（E5 预检/弹窗面）。 */
+export function matchKindOf(hit) {
+  return hit.matchedField === 'idNumber' ? 'id_number'
+    : hit.matchLevel === 'EXACT' ? 'name_exact' : 'name_similar'
+}
+export const MATCH_KIND_LABEL = { name_exact: '名称相同', name_similar: '名称相似', id_number: '证件一致' }
+
+/** 自写文案单源（自动结论/关键报错句——自动结论识别按常量全等比对）。 */
+export const AUTO_NOTE_FORMAL = '系统自动标记：登记记录未命中冲突，暂可承接。'
+export const AUTO_NOTE_REVIEW = '系统复核检索未命中，仍需结合业务实际自行判断。'
+export const AUTO_NOTE_PREFIX = '系统自动标记：'
+
+// ── 名称归一化（C6 保守变换）──
+const ORG_SUFFIXES = ['股份有限公司', '有限责任公司', '有限公司', '合伙企业', '集团公司', '公司', '集团'] // 长前短后
+const BRACKET_PAIRS = [['（', '）'], ['(', ')']]
+
+export function fullToHalf(s) {
+  let out = ''
+  for (const ch of String(s ?? '')) {
+    const code = ch.codePointAt(0) ?? 0
+    if (code === 0x3000) out += ' '
+    else if (code >= 0xff01 && code <= 0xff5e) out += String.fromCodePoint(code - 0xfee0)
+    else out += ch
+  }
+  return out
+}
+
+function stripBracketSegments(s) {
+  let out = s
+  for (const [open, close] of BRACKET_PAIRS) {
+    // 逐对删除成对括号段（含内容）；未闭合的孤立括号不剥（保守）
+    let prev
+    do {
+      prev = out
+      const i = out.indexOf(open)
+      if (i >= 0) {
+        const j = out.indexOf(close, i + open.length)
+        if (j >= 0) out = out.slice(0, i) + out.slice(j + close.length)
+      }
+    } while (out !== prev)
+  }
+  return out
+}
+
+export function normalizeOrgName(s) {
+  let out = fullToHalf(String(s ?? '')).replace(/\s+/g, '')
+  out = stripBracketSegments(out)
+  // 迭代剥组织后缀（长前短后）；尾巴是分公司/分店时停手（独立主体）
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const suffix of ORG_SUFFIXES) {
+      if (out.length > suffix.length && out.endsWith(suffix)) {
+        const head = out.slice(0, out.length - suffix.length)
+        if (head.endsWith('分')) continue // 分公司/分店不剥
+        out = head
+        changed = true
+        break
+      }
+    }
+  }
+  return out.toLowerCase()
+}
+
+/** 去地域前缀核：33 项省/直辖市/自治区/特别行政区前缀（无台湾）；长前优先匹配。 */
+export const REGION_PREFIXES = [
+  '北京', '天津', '上海', '重庆',
+  '河北', '山西', '辽宁', '吉林', '黑龙江', '江苏', '浙江', '安徽', '福建', '江西', '山东',
+  '河南', '湖北', '湖南', '广东', '海南', '四川', '贵州', '云南', '陕西', '甘肃', '青海',
+  '广西', '内蒙古', '西藏', '宁夏', '新疆',
+  '香港', '澳门',
+]
+
+function stripRegionPrefix(norm) {
+  for (const p of [...REGION_PREFIXES].sort((a, b) => b.length - a.length)) {
+    if (norm.startsWith(p)) return norm.slice(p.length)
+  }
+  return norm
+}
+
+/** 探针集（C5）：原名 / 归一核 / 去地域核，各 ≥3 字（按码点计）才收，去重保序。 */
+export function buildNameProbes(rawName) {
+  const probes = []
+  const push = (s) => {
+    const t = String(s ?? '').trim()
+    if ([...t].length >= 3 && !probes.includes(t)) probes.push(t)
+  }
+  push(String(rawName ?? ''))
+  const norm = normalizeOrgName(rawName)
+  if (norm !== probes[0]) push(norm)
+  const noRegion = stripRegionPrefix(norm)
+  if (noRegion !== norm) push(noRegion)
+  return probes
+}
+
+/** 证件号归一（B4）：trim + 大写。 */
+export function normalizeIdNumber(s) {
+  return String(s ?? '').trim().toUpperCase()
+}
+
+/** 证件变体集（C4）：原文（trim）与大写归一去重——命中=任一变体相等。 */
+export function idVariants(raw) {
+  const t = String(raw ?? '').trim()
+  const u = normalizeIdNumber(t)
+  return u && u !== t ? [t, u] : t ? [t] : []
+}
+
+/** 四级双向匹配分级（C5）：EXACT＞NORMALIZED_EQUAL＞CONTAINS＞NORMALIZED_CONTAINS＞null。 */
+export function nameMatchLevel(query, stored) {
+  const q = String(query ?? '').trim()
+  const s = String(stored ?? '').trim()
+  if (!q || !s) return null
+  if (q === s) return { level: 'EXACT', ratio: 1 }
+  const nq = normalizeOrgName(q)
+  const ns = normalizeOrgName(s)
+  if (nq && nq === ns) return { level: 'NORMALIZED_EQUAL', ratio: 1 }
+  const short = [...q].length <= [...s].length ? q : s
+  const long = short === q ? s : q
+  if (long.includes(short)) {
+    const ratio = [...long].length ? [...short].length / [...long].length : 1
+    return { level: 'CONTAINS', ratio }
+  }
+  if (nq && ns && (ns.includes(nq) || nq.includes(ns))) {
+    const nShort = nq.length <= ns.length ? nq : ns
+    const nLong = nShort === nq ? ns : nq
+    return { level: 'NORMALIZED_CONTAINS', ratio: nLong.length ? nShort.length / nLong.length : 1 }
+  }
+  return null
+}
+
+// ── 严重度（D1-D7）──
+export function pickSeverity(queryRole, storedRole) {
+  if (queryRole === 'THIRD_PARTY' || storedRole === 'THIRD_PARTY') return 'MEDIUM'
+  if (queryRole === 'CLIENT' && storedRole === 'OPPOSING_PARTY') return 'HIGH'
+  if (queryRole === 'OPPOSING_PARTY' && storedRole === 'CLIENT') return 'BLOCKING'
+  if (queryRole === 'OPPOSING_PARTY' && storedRole === 'OPPOSING_PARTY') return 'LOW'
+  if (queryRole === 'CLIENT' && storedRole === 'CLIENT') return 'LOW'
+  return 'MEDIUM'
+}
+/** 证件一致 → 升 1 级，BLOCKING 封顶（D5）。 */
+export function bumpForIdMatch(sev) {
+  return SEVERITIES[Math.min(SEVERITY_RANK[sev] + 1, SEVERITY_RANK.BLOCKING)] ?? sev
+}
+/** 归一化命中 → 降 1 级，LOW 地板（D6）。 */
+export function downgradeForNormalized(sev) {
+  return SEVERITIES[Math.max(SEVERITY_RANK[sev] - 1, SEVERITY_RANK.LOW)] ?? sev
+}
+
+/** 名称命中严重度：EXACT 走矩阵；NORMALIZED_EQUAL 矩阵降 1（地板 LOW）；互含恒 LOW。 */
+export function severityOfNameHit(level, queryRole, storedRole) {
+  if (level === 'EXACT') return pickSeverity(queryRole, storedRole)
+  if (level === 'NORMALIZED_EQUAL') return downgradeForNormalized(pickSeverity(queryRole, storedRole))
+  return 'LOW'
+}
+
+// ── 命中草稿 ──
+/** reason 句式（自写；语义结构对齐：命中方式 + 归一/相似标注 + 登记身份）。 */
+export function reasonOfHit(hit) {
+  const roleText = `该记录登记身份：${ROLE_LABEL[hit.storedRole]}`
+  if (hit.matchedField === 'idNumber') return `证件号与登记记录一致；${roleText}。`
+  switch (hit.matchLevel) {
+    case 'EXACT':
+      return `名称完全一致；${roleText}。`
+    case 'NORMALIZED_EQUAL':
+      return `名称经规范化（全半角/括号/组织后缀）后一致，请人工核对是否同一主体；${roleText}。`
+    case 'CONTAINS':
+      return hit.matchedRatio < 1
+        ? `名称部分相符（相似度 ${Math.round(hit.matchedRatio * 100)}%）；${roleText}。`
+        : `名称部分相符；${roleText}。`
+    case 'NORMALIZED_CONTAINS':
+      return `名称规范化后部分相符，请人工核对；${roleText}。`
+    default:
+      return `与登记记录相符；${roleText}。`
+  }
+}
+
+/** 去重键（D8）=[targetId, matchedField, matchedValue, matchedName]：同键只留最高严重度。 */
+export function hitDedupeKey(h) {
+  return [h.targetId, h.matchedField, h.matchedValue, h.matchedName].join('\u0000')
+}
+export function dedupeHits(hits) {
+  const byKey = new Map()
+  for (const h of hits) {
+    const key = hitDedupeKey(h)
+    const prev = byKey.get(key)
+    if (!prev || SEVERITY_RANK[h.severity] > SEVERITY_RANK[prev.severity]) byKey.set(key, h)
+  }
+  return [...byKey.values()]
+}
+/** 输出按严重度降序（稳定：同严重度保持插入序）。 */
+export function sortHitsDesc(hits) {
+  return [...hits].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
+}
+
+// ── 检索条件构造（§3.2 buildConflictQueries）──
+export function buildConflictQueries(client, parties) {
+  const queries = []
+  // 委托方缺 Party 行则补（用客户档案补一条委托方查询）
+  const hasClientParty = client
+    ? parties.some((p) => p.role === 'CLIENT' && p.name.trim() === client.name.trim())
+    : false
+  if (client && !hasClientParty) {
+    queries.push({ role: 'CLIENT', name: client.name.trim(), idNumber: normalizeIdNumber(client.idNumber ?? '') })
+  }
+  for (const p of parties) {
+    const name = String(p.name ?? '').trim()
+    if (!name) continue
+    queries.push({ role: p.role, name, idNumber: normalizeIdNumber(p.idNumber ?? '') })
+  }
+  // 同名同角色消并：组内任一带证件则以带证件者为准
+  const byRoleName = new Map()
+  const order = []
+  for (const q of queries) {
+    const key = `${q.role}\u0000${q.name}`
+    const prev = byRoleName.get(key)
+    if (!prev) { byRoleName.set(key, q); order.push(key) }
+    else if (!prev.idNumber && q.idNumber) byRoleName.set(key, { ...q })
+  }
+  return order.map((k) => byRoleName.get(k))
+}
+
+export function normalizePrecheckQueries(rows) {
+  if (!Array.isArray(rows)) return { queries: [], error: '检索主体须为数组' }
+  const queries = []
+  for (const row of rows) {
+    const name = String(row?.name ?? '').trim()
+    const idNumber = normalizeIdNumber(String(row?.idNumber ?? ''))
+    if (!name && !idNumber) continue // 空行自动过滤（B7）
+    if ([...name].length > 120) return { queries: [], error: '名称不能超过 120 字' }
+    if (idNumber.length > 50) return { queries: [], error: '证件号不能超过 50 字符' }
+    const role = (String(row?.role ?? '').trim() || 'OPPOSING_PARTY')
+    if (!ROLES.includes(role)) return { queries: [], error: `当事人角色不在值域内（实收 ${JSON.stringify(row?.role ?? null)}）` }
+    queries.push({ role, name, idNumber })
+  }
+  if (!queries.length) return { queries: [], error: '请至少填写一个主体的名称或证件号' }
+  return { queries, error: null }
+}
+
+/** 正式检索入参角色必填（B3：不默认当对方）。 */
+export function normalizeFormalQueries(rows) {
+  if (!Array.isArray(rows)) return { queries: [], error: '检索主体须为数组' }
+  const queries = []
+  for (const row of rows) {
+    const name = String(row?.name ?? '').trim()
+    const idNumber = normalizeIdNumber(String(row?.idNumber ?? ''))
+    if (!name && !idNumber) continue
+    const role = String(row?.role ?? '').trim()
+    if (!ROLES.includes(role)) return { queries: [], error: '正式检索必须包含当事人身份（缺 role）' }
+    queries.push({ role, name, idNumber })
+  }
+  if (!queries.length) return { queries: [], error: '检索主体为空' }
+  return { queries, error: null }
+}
+
+// ── 指纹（B8/F6）：载荷=固定键序的 JSON 串；哈希在调用侧做（模型层零 node 依赖）。──
+export function fingerprintPayload(fields) {
+  const keys = Object.keys(fields).sort()
+  const parts = keys.map((k) => `${JSON.stringify(k)}:${JSON.stringify(fields[k] ?? null)}`)
+  return `{${parts.join(',')}}`
+}
+export const FORMAL_FINGERPRINT_FIELDS = ['queries', 'category', 'serviceScope', 'firstProcedureType', 'ourStanding', 'businessType']
+export const MATTER_REVIEW_FINGERPRINT_FIELDS = ['queries', 'category', 'serviceScope', 'procedures', 'scopes']
+
+/** 当场重跑命中集比对（G2/H4）：键集合差异——返回新增键（旧集中没有的）。 */
+export function newHitKeys(previous, current) {
+  const prevKeys = new Set(previous.map(hitDedupeKey))
+  return current.map(hitDedupeKey).filter((k) => !prevKeys.has(k))
+}
+
+/** 命中是否含高风险/阻塞（F5：有 HIGH/BLOCKING 时 DIFFERENT 必填备注）。 */
+export function hasHighOrBlocking(hits) {
+  return hits.some((h) => SEVERITY_RANK[h.severity] >= SEVERITY_RANK.HIGH)
+}
+
+/** H5 写路径硬门禁判定核（对拍 32）。 */
+export function reviewGateOutcome(input) {
+  if (!input.hasRecord || !input.fingerprintCurrent) return 'STALE'
+  if (input.conclusion !== 'DIFFERENT') return 'NOT_PASSED'
+  if (input.newHitCount > 0) return 'NEW_HITS'
+  return 'ok'
+}
+
+// ══ 实体无关核（zcode 对拍 r9 补齐件）：判定核先行落位，收案/审批实体接入时
+// 同位接线不重写。报错文案一律接线侧自写。══
+
+export const APPROVAL_ROLE_LABEL = {
+  CLIENT: '委托方', OPPOSING_PARTY: '对方', THIRD_PARTY: '第三人',
+  CO_LITIGANT: '共同诉讼人', AGENT: '代理人', WITNESS: '证人', OTHER: '其他',
+}
+
+export function matchKindOfApproval(hit) {
+  if (hit.matchedField === 'idNumber') return 'id_number'
+  if (hit.matchedField !== 'name' || !String(hit.matchedName ?? '').trim() || !String(hit.matchedValue ?? '').trim()) return 'other'
+  return hit.matchLevel === 'EXACT' && (hit.matchedRatio === null || hit.matchedRatio === 1) ? 'name_exact' : 'name_similar'
+}
+export const APPROVAL_MATCH_KIND_LABEL = {
+  name_exact: '名称相同', name_similar: '名称相似', id_number: '证件一致', other: '其他历史匹配',
+}
+
+/** F10 覆盖比对核：当前权威重派条件 vs 存档检索条件。 */
+export function conflictQueryCoverage(currentQueries, storedQueries) {
+  const key = (q) => JSON.stringify([q.role, String(q.name ?? '').trim(), String(q.idNumber ?? '').trim()])
+  const stored = new Set(storedQueries.map(key))
+  const missing = currentQueries
+    .filter((q) => !stored.has(key(q)))
+    .map((q) => `${ROLE_LABEL[q.role] ?? q.role}·${String(q.name).trim()}${q.idNumber ? `（证件尾号 ${q.idNumber.slice(-4)}）` : ''}`)
+  return {
+    ok: currentQueries.length > 0 && missing.length === 0,
+    incomplete: currentQueries.length > 0 && storedQueries.length === 0,
+    missing,
+  }
+}
+
+/** G2 送审闸判定核（五查次序）。 */
+export function intakeSubmitGateOutcome(input) {
+  if (!input.hasCheck) return 'NO_CHECK'
+  if (!input.fingerprintCurrent) return 'STALE'
+  if (input.requireConclusion && input.conclusion !== 'DIFFERENT') return 'NOT_DIFFERENT'
+  if (input.requireConclusion && input.hasHits && !input.noteNonEmpty) return 'NOTE_REQUIRED'
+  if (input.changedHitCount > 0) return 'NEW_HITS'
+  return 'ok'
+}
+
+/** G2 当场重跑严格比对（键+严重度+reason 三元签名）。 */
+export function rerunChangedCount(previous, current) {
+  const sig = (h) => `${hitDedupeKey(h)}\u0000${h.severity}\u0000${h.reason ?? ''}`
+  const prior = new Set(previous.map(sig))
+  return current.filter((h) => !prior.has(sig(h))).length
+}
+
+/** F7 送审冻结（conclude 侧闸）。 */
+export function intakeFrozenForConclusion(intakeState) {
+  return intakeState === 'PENDING_CONFIRMATION'
+}
+
+/** G4 转案内容闸判定核（八条次序）。 */
+export function intakeConvertGateOutcome(input) {
+  if (input.queryCount === 0) return 'NO_PARTIES'
+  if (!input.hasCheck) return 'NO_CHECK'
+  if (!input.coverage.ok) return 'COVERAGE_MISSING'
+  if (input.conclusion === 'PENDING') return 'PENDING'
+  if (input.conclusion === 'NEED_INFO') return 'NEED_INFO'
+  if (input.conclusion === 'SAME_SUBJECT') return 'SAME_SUBJECT'
+  if (input.conclusion !== 'DIFFERENT') return 'ABNORMAL'
+  if (input.hasHighOrBlocking && !input.noteNonEmpty) return 'NOTE_REQUIRED'
+  return 'ok'
+}
+
+// ===========================================================================
+// 存储（原 runtime CasesRegistryStore / ClientsBookStore 语义移植）
+// ===========================================================================
+
+const CASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+/** 案件文件区四子目录（ensureCaseDir 与 createFromFolder 扫描 skipDirs 共用）。 */
+const CASE_DIR_SUBDIRS = ['documents', 'evidence', 'notes', 'outputs']
+
+/** 原 PARSEABLE_EXTS：可解析文档扩展名白名单。 */
+const PARSEABLE_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt']
+
+/** 原 MAX_FILES / MAX_FILE_BYTES：扫描上限（超出具名 warning 不抛）。 */
+const IMPORT_MAX_FILES = 100
+const IMPORT_MAX_FILE_BYTES = 20 * 1024 * 1024
+
+const SHA256_RE = /^[0-9a-f]{64}$/
+
+/** manifest sources 闭字段校验（恰四键，越界 400 具名；返回深拷贝）。 */
+function validateManifestSources(sources) {
+  if (!Array.isArray(sources) || sources.length === 0) {
+    throw new NamedApiError('validation_error', 'manifest needs a non-empty sources array')
+  }
+  const out = []
+  for (const raw of sources) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new NamedApiError('validation_error', 'manifest source must be an object')
+    }
+    const keys = Object.keys(raw).sort()
+    if (keys.join(',') !== 'mediaType,name,pages,sha256') {
+      throw new NamedApiError('validation_error', `manifest source fields not closed (need exactly {name, sha256, pages, mediaType}; got ${keys.join(', ')})`)
+    }
+    if (typeof raw.name !== 'string' || !raw.name.trim()) {
+      throw new NamedApiError('validation_error', 'manifest source name must be a non-empty string')
+    }
+    if (typeof raw.sha256 !== 'string' || !SHA256_RE.test(raw.sha256)) {
+      throw new NamedApiError('validation_error', 'manifest source sha256 must be 64 lowercase hex chars')
+    }
+    if (typeof raw.pages !== 'number' || !Number.isInteger(raw.pages) || raw.pages <= 0) {
+      throw new NamedApiError('validation_error', 'manifest source pages must be a positive integer')
+    }
+    if (typeof raw.mediaType !== 'string' || !raw.mediaType.trim()) {
+      throw new NamedApiError('validation_error', 'manifest source mediaType must be a non-empty string')
+    }
+    out.push({ name: raw.name, sha256: raw.sha256, pages: raw.pages, mediaType: raw.mediaType })
+  }
+  return out
+}
+
+/** canonical JSON（键排序、无空白——manifest_hash 自密封的可重算序列化形态）。 */
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`
+}
+
+function clampLimit(raw, dflt) {
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return dflt
+  return Math.min(Math.floor(n), 500)
+}
+
+function rowToCase(r) {
+  return {
+    id: r.id, title: r.title, caseNo: r.case_no, party: r.party, owner: r.owner,
+    stage: r.stage, summary: r.summary, strategies: r.strategies, risk: r.risk,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  }
+}
+function rowToParty(r) {
+  return { id: r.id, caseId: r.case_id, name: r.name, role: r.role, clientName: r.client_name, createdAt: r.created_at }
+}
+function rowToStage(r) {
+  return {
+    id: r.id, caseId: r.case_id, name: r.name,
+    status: r.status === 'done' ? 'done' : 'open',
+    dueDate: r.due_date, completedAt: r.completed_at, createdAt: r.created_at,
+  }
+}
+function rowToConflict(r) {
+  // hit_detail 由 checkConflict 写入（合法 JSON）；空值=旧简版行（升级前落账）。
+  const hitDetail = r.hit_detail ? JSON.parse(r.hit_detail) : null
+  return {
+    id: r.id, queryName: r.query_name, hitParty: r.hit_party, hitCaseId: r.hit_case_id,
+    hitSource: r.hit_source, status: r.status === 'resolved' ? 'resolved' : 'open',
+    createdAt: r.created_at, resolvedAt: r.resolved_at, hitDetail,
+  }
+}
+function rowToAiRequest(r) {
+  return {
+    id: r.id,
+    kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || r.kind === 'recognizeContract' ? r.kind : 'autoFill'),
+    caseId: r.case_id, targetPath: r.target_path,
+    status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || r.status === 'error' ? r.status : 'pending',
+    errorCode: r.error_code,
+    result: r.result ? JSON.parse(r.result) : null,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  }
+}
+function rowToClient(r) {
+  return { id: r.id, name: r.name, contact: r.contact, note: r.note, createdAt: r.created_at, updatedAt: r.updated_at }
+}
+
+/** 原 importKindFor：扩展名 → 证据 kind。 */
+function importKindFor(name) {
+  const ext = (name.split('.').pop() ?? '').toLowerCase()
+  if (ext === 'pdf') return 'pdf'
+  if (ext === 'doc' || ext === 'docx') return 'doc'
+  if (ext === 'xls' || ext === 'xlsx') return 'xls'
+  return 'plain'
+}
+
+/** 原 resolveImportSource 语义对齐：trim → 绝对路径 → 非盘符根 → 存在且目录。 */
+function resolveImportSource(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!value) throw new NamedApiError('validation_error', '缺少文件夹路径（folderPath 必填）')
+  if (!isAbsolute(value)) throw new NamedApiError('validation_error', '材料来源必须是绝对路径')
+  const resolved = resolve(value)
+  if (resolved === parsePath(resolved).root) throw new NamedApiError('validation_error', '材料来源不能选择盘符根目录')
+  let isDir = false
+  try { isDir = statSync(resolved).isDirectory() } catch { isDir = false }
+  if (!isDir) throw new NamedApiError('validation_error', `材料来源文件夹不存在: ${resolved}`)
+  return resolved
+}
+
+/** 原 resolveContractSource 语义对齐（#17 from-path 闸）。 */
+function resolveContractSource(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (!value) throw new NamedApiError('validation_error', '未选择委托合同（filePath 必填；文件框原语属壳侧 host.file-dialog）')
+  if (!isAbsolute(value)) throw new NamedApiError('validation_error', '委托合同路径必须是绝对路径')
+  const resolved = resolve(value)
+  let size = -1
+  let isFile = false
+  try {
+    const st = statSync(resolved)
+    isFile = st.isFile()
+    size = st.size
+  } catch { isFile = false }
+  if (!isFile) throw new NamedApiError('validation_error', '委托合同文件不存在')
+  const ext = (resolved.split('.').pop() ?? '').toLowerCase()
+  if (!PARSEABLE_EXTS.includes(ext)) {
+    throw new NamedApiError('validation_error', '暂不支持该合同格式，请选择 PDF、Word、Excel 或 TXT 文件')
+  }
+  if (size > IMPORT_MAX_FILE_BYTES) throw new NamedApiError('validation_error', '委托合同不能超过 20MB')
+  return resolved
+}
+
+/** 原 scanImportFolder 字节级同款：深度 2、点文件跳过、skipDirs、扩展白名单、
+ * 20MB 上限（具名 warning）、100 文件上限（截断具名 warning）、重名 _N 展开。 */
+function scanImportFolder(root, warnings, opts = {}) {
+  const skip = new Set(opts.skipDirs ?? [])
+  const used = new Set()
+  let truncated = false
+  const walk = (dir, depth) => {
+    const out = []
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      warnings.push(`目录无法读取，已跳过: ${basename(dir)}`)
+      return out
+    }
+    for (const ent of entries) {
+      if (used.size >= IMPORT_MAX_FILES) { truncated = true; break }
+      if (ent.name.startsWith('.')) continue
+      if (ent.isDirectory() && skip.has(ent.name)) continue
+      const fp = join(dir, ent.name)
+      if (ent.isDirectory()) {
+        if (depth < 2) out.push(...walk(fp, depth + 1))
+        continue
+      }
+      const ext = (ent.name.split('.').pop() ?? '').toLowerCase()
+      if (!PARSEABLE_EXTS.includes(ext)) continue
+      let size = 0
+      try { size = statSync(fp).size } catch { continue }
+      if (size > IMPORT_MAX_FILE_BYTES) {
+        warnings.push(`「${ent.name}」超过 20MB，已跳过`)
+        continue
+      }
+      let name = ent.name
+      for (let n = 2; used.has(name); n++) name = ent.name.replace(/(\.[^.]+)?$/, `_${n}$1`)
+      used.add(name)
+      out.push({ src: fp, name })
+    }
+    return out
+  }
+  const all = walk(root, 1)
+  if (truncated) warnings.push(`文件数超过 ${IMPORT_MAX_FILES} 个，仅导入前 ${IMPORT_MAX_FILES} 个`)
+  return all
+}
+
+/** 路径守卫（原 pathGuard.assertSafeCaseId 同语义）。 */
+export function assertSafeCaseId(id) {
+  if (typeof id !== 'string' || !CASE_ID_RE.test(id)) {
+    throw new NamedApiError('validation_error', `case id must match ${String(CASE_ID_RE)} (path-guard; got ${JSON.stringify(id)})`)
+  }
+  return id
+}
+
+/** 案件主档（库与文件区唯一写者；原 CasesRegistryStore 语义移植）。 */
+export class CasesRegistryStore {
+  constructor(dbPath, caseRoot) {
+    mkdirSync(dirname(dbPath), { recursive: true })
+    this.db = new DatabaseSync(dbPath)
+    this.db.exec('PRAGMA journal_mode = WAL')
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS cases (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        case_no TEXT,
+        party TEXT,
+        owner TEXT,
+        stage TEXT NOT NULL DEFAULT 'intake',
+        summary TEXT,
+        strategies TEXT,
+        risk TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_parties (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        client_name TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_stage_events (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        due_date TEXT,
+        completed_at INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_notes (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS conflict_checks (
+        id TEXT PRIMARY KEY,
+        query_name TEXT NOT NULL,
+        hit_party TEXT,
+        hit_case_id TEXT,
+        hit_source TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at INTEGER NOT NULL,
+        resolved_at INTEGER,
+        hit_detail TEXT
+      );
+      CREATE TABLE IF NOT EXISTS case_ai_requests (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        case_id TEXT,
+        target_path TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        error_code TEXT,
+        result TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_material_manifests (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL UNIQUE,
+        manifest_json TEXT NOT NULL,
+        manifest_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        subject TEXT,
+        payload_json TEXT,
+        created_at INTEGER NOT NULL
+      );
+    `)
+    // 批7-06 判定核升级：存量库补 hit_detail 列（升级前旧简版行保持 NULL）。
+    {
+      const cols = this.db.prepare('PRAGMA table_info(conflict_checks)').all()
+      if (!cols.some((c) => c.name === 'hit_detail')) {
+        this.db.exec('ALTER TABLE conflict_checks ADD COLUMN hit_detail TEXT')
+      }
+    }
+    this.caseRoot = caseRoot ?? null
+  }
+
+  // ---- 案件 CRUD ----
+
+  create(input) {
+    const now = Date.now()
+    const id = input.id ?? `case_${randomUUID()}`
+    this.db
+      .prepare(
+        `INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+      )
+      .run(id, input.title, input.caseNo ?? null, input.party ?? null, input.owner ?? null, input.stage ?? 'intake', now, now)
+    this.ensureCaseDir(id)
+    return this.get(id)
+  }
+
+  get(id) {
+    const r = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+    return r ? rowToCase(r) : undefined
+  }
+
+  list(opts = {}) {
+    const limit = clampLimit(opts.limit, 200)
+    const rows = this.db.prepare('SELECT * FROM cases ORDER BY created_at DESC, id LIMIT ?').all(limit)
+    return rows.map(rowToCase)
+  }
+
+  /** cases:search：title/case_no/party 子串匹配（LIKE 转义 % _）。 */
+  search(query, opts = {}) {
+    const limit = clampLimit(opts.limit, 200)
+    const like = `%${query.replace(/[\\%_]/g, (m) => `\\${m}`)}%`
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM cases
+         WHERE title LIKE ? ESCAPE '\\' OR case_no LIKE ? ESCAPE '\\' OR party LIKE ? ESCAPE '\\'
+         ORDER BY updated_at DESC, id LIMIT ?`,
+      )
+      .all(like, like, like, limit)
+    return rows.map(rowToCase)
+  }
+
+  update(id, patch) {
+    const cur = this.get(id)
+    if (!cur) return undefined
+    this.db
+      .prepare('UPDATE cases SET title = ?, case_no = ?, party = ?, owner = ?, stage = ?, updated_at = ? WHERE id = ?')
+      .run(
+        patch.title ?? cur.title,
+        patch.caseNo !== undefined ? patch.caseNo : cur.caseNo,
+        patch.party !== undefined ? patch.party : cur.party,
+        patch.owner !== undefined ? patch.owner : cur.owner,
+        patch.stage ?? cur.stage,
+        Date.now(),
+        id,
+      )
+    return this.get(id)
+  }
+
+  /** 删除案件 + 联动删子表 + 删案件文件区（路径守卫先行；事务=node:sqlite exec
+   * BEGIN/COMMIT 手工等价，原 better-sqlite3 .transaction 同语义）。 */
+  remove(id) {
+    const cur = this.get(id)
+    if (!cur) return false
+    this.db.exec('BEGIN')
+    try {
+      this.db.prepare('DELETE FROM cases WHERE id = ?').run(id)
+      this.db.prepare('DELETE FROM case_parties WHERE case_id = ?').run(id)
+      this.db.prepare('DELETE FROM case_stage_events WHERE case_id = ?').run(id)
+      this.db.prepare('DELETE FROM case_notes WHERE case_id = ?').run(id)
+      this.db.prepare('DELETE FROM conflict_checks WHERE hit_case_id = ?').run(id)
+      this.db.prepare('DELETE FROM case_material_manifests WHERE case_id = ?').run(id)
+      this.db.exec('COMMIT')
+    } catch (err) {
+      try { this.db.exec('ROLLBACK') } catch { /* 已回滚/未开事务 */ }
+      throw err
+    }
+    this.removeCaseDir(id)
+    return true
+  }
+
+  /** cases:setSummary / setStrategies / setRisk。 */
+  setField(id, field, value) {
+    const cur = this.get(id)
+    if (!cur) return undefined
+    this.db.prepare(`UPDATE cases SET ${field} = ?, updated_at = ? WHERE id = ?`).run(value, Date.now(), id)
+    return this.get(id)
+  }
+
+  count() {
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM cases').get().n)
+  }
+
+  /** 客户名软引用：party 或任一 case_party.client_name 命中该名的案件 id。 */
+  caseRefsByClientName(clientName) {
+    const rows = this.db
+      .prepare(`SELECT DISTINCT c.id FROM cases c
+                LEFT JOIN case_parties p ON p.case_id = c.id
+                WHERE c.party = ? OR p.client_name = ?`)
+      .all(clientName, clientName)
+    return rows.map((r) => r.id)
+  }
+
+  // ---- M02 当事人 ----
+
+  addParty(input) {
+    const now = Date.now()
+    const id = `party_${randomUUID()}`
+    this.db
+      .prepare('INSERT INTO case_parties (id, case_id, name, role, client_name, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, input.caseId, input.name, input.role, input.clientName ?? null, now)
+    return this.getParty(id)
+  }
+
+  getParty(id) {
+    const r = this.db.prepare('SELECT * FROM case_parties WHERE id = ?').get(id)
+    return r ? rowToParty(r) : undefined
+  }
+
+  listParties(caseId) {
+    const rows = this.db.prepare('SELECT * FROM case_parties WHERE case_id = ? ORDER BY created_at ASC, id').all(caseId)
+    return rows.map(rowToParty)
+  }
+
+  removeParty(caseId, partyId) {
+    const cur = this.getParty(partyId)
+    if (!cur || cur.caseId !== caseId) return false
+    this.db.prepare('DELETE FROM case_parties WHERE id = ?').run(partyId)
+    return true
+  }
+
+  // ---- M02 阶段 ----
+
+  addStage(input) {
+    const now = Date.now()
+    const id = `stage_${randomUUID()}`
+    this.db
+      .prepare('INSERT INTO case_stage_events (id, case_id, name, status, due_date, completed_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)')
+      .run(id, input.caseId, input.name, 'open', input.dueDate ?? null, now)
+    return this.getStage(id)
+  }
+
+  getStage(id) {
+    const r = this.db.prepare('SELECT * FROM case_stage_events WHERE id = ?').get(id)
+    return r ? rowToStage(r) : undefined
+  }
+
+  listStages(caseId) {
+    const rows = this.db.prepare('SELECT * FROM case_stage_events WHERE case_id = ? ORDER BY created_at ASC, id').all(caseId)
+    return rows.map(rowToStage)
+  }
+
+  /** stage:complete：单向 open → done（harness 单向推进口径，同 tasks-board）。 */
+  completeStage(id) {
+    const cur = this.getStage(id)
+    if (!cur) return { notFound: true }
+    if (cur.status === 'done') return { conflict: true }
+    this.db.prepare("UPDATE case_stage_events SET status = 'done', completed_at = ? WHERE id = ?").run(Date.now(), id)
+    return { stage: this.getStage(id) }
+  }
+
+  setStageDate(id, dueDate) {
+    const cur = this.getStage(id)
+    if (!cur) return undefined
+    this.db.prepare('UPDATE case_stage_events SET due_date = ? WHERE id = ?').run(dueDate, id)
+    return this.getStage(id)
+  }
+
+  // ---- 批5-02 W5 案件准入 manifest ----
+
+  /** 建立在案 manifest（同案重建 = 原子替换，UNIQUE(case_id) 幂等覆盖；hash 自密封）。 */
+  setManifest(caseId, sources) {
+    const validated = validateManifestSources(sources)
+    const seed = {
+      schemaVersion: '1.0',
+      caseId,
+      sources: [...validated].sort(
+        (a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : a.name < b.name ? -1 : 1),
+      ),
+    }
+    const manifestId = `materials-${createHash('sha256').update(canonicalJson(seed), 'utf8').digest('hex').slice(0, 24)}`
+    const withoutHash = { manifestId, ...seed }
+    const manifestHash = createHash('sha256').update(canonicalJson(withoutHash), 'utf8').digest('hex')
+    const now = Date.now()
+    this.db
+      .prepare(
+        `INSERT INTO case_material_manifests (id, case_id, manifest_json, manifest_hash, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(case_id) DO UPDATE SET
+           id = excluded.id, manifest_json = excluded.manifest_json,
+           manifest_hash = excluded.manifest_hash, created_at = excluded.created_at`,
+      )
+      .run(manifestId, caseId, canonicalJson(withoutHash), manifestHash, now)
+    return { ...withoutHash, sources: seed.sources, manifestHash, createdAt: now }
+  }
+
+  /** 取当前在案 manifest（hash 自密封重算校验；不符 = 500 具名）。 */
+  getManifest(caseId) {
+    const row = this.db.prepare('SELECT * FROM case_material_manifests WHERE case_id = ?').get(caseId)
+    if (!row) {
+      throw new NamedApiError('not_found', `material manifest not on file for case: ${caseId}`, 404)
+    }
+    const parsed = JSON.parse(row.manifest_json)
+    const recomputed = createHash('sha256')
+      .update(canonicalJson({
+        manifestId: parsed.manifestId,
+        schemaVersion: parsed.schemaVersion,
+        caseId: parsed.caseId,
+        sources: [...parsed.sources].sort(
+          (a, b) => (a.sha256 < b.sha256 ? -1 : a.sha256 > b.sha256 ? 1 : a.name < b.name ? -1 : 1),
+        ),
+      }), 'utf8')
+      .digest('hex')
+    if (recomputed !== row.manifest_hash || parsed.manifestId !== row.id) {
+      throw new NamedApiError('internal_error', `delivery_check/manifest_hash_mismatch: material manifest self-seal broken for case ${caseId} (row tampered?)`, 500)
+    }
+    return {
+      manifestId: parsed.manifestId,
+      caseId: parsed.caseId,
+      schemaVersion: parsed.schemaVersion,
+      sources: parsed.sources,
+      manifestHash: row.manifest_hash,
+      createdAt: row.created_at,
+    }
+  }
+
+  /** 准入门引用校验（缺省放行——声明引用才校验；在案+绑定本案+hash 三态全过才放行）。 */
+  verifyManifestRef(caseId, ref) {
+    if (ref === undefined || ref === null) return
+    if (typeof ref !== 'string' || !ref.trim()) {
+      throw new NamedApiError('validation_error', 'materialsManifestRef must be a non-empty string (manifest id)')
+    }
+    const row = this.db.prepare('SELECT * FROM case_material_manifests WHERE id = ?').get(ref)
+    if (!row) {
+      throw new NamedApiError('validation_error', `materialsManifestRef not on file: ${ref}`)
+    }
+    if (row.case_id !== caseId) {
+      throw new NamedApiError('validation_error', `materialsManifestRef ${ref} belongs to case ${row.case_id}, not ${caseId}`)
+    }
+    this.getManifest(caseId) // hash 自密封重算（失守 → 500 manifest_hash_mismatch）
+  }
+
+  // ---- M02 笔记 ----
+
+  addNote(input) {
+    const now = Date.now()
+    const id = `note_${randomUUID()}`
+    this.db.prepare('INSERT INTO case_notes (id, case_id, body, created_at) VALUES (?, ?, ?, ?)').run(id, input.caseId, input.body, now)
+    return { id, caseId: input.caseId, body: input.body, createdAt: now }
+  }
+
+  listNotes(caseId) {
+    const rows = this.db.prepare('SELECT * FROM case_notes WHERE case_id = ? ORDER BY created_at ASC, id').all(caseId)
+    return rows.map((r) => ({ id: r.id, caseId: r.case_id, body: r.body, createdAt: r.created_at }))
+  }
+
+  // ---- M02 冲突（判定核单源=本文件；名册源=本包 clients store 注入）----
+
+  /** 检索角色缺省：zcode 预检 B3「缺省=对方」。 */
+  static CONFLICT_QUERY_ROLE = 'OPPOSING_PARTY'
+
+  /** 存档 role → 判定核七值闭集：闭集内原值；越域兜底 OTHER 并留原文。 */
+  static toStoredPartyRole(role) {
+    return ROLES.includes(role)
+      ? { storedRole: role, roleRaw: null }
+      : { storedRole: 'OTHER', roleRaw: role }
+  }
+
+  /** 名称比对（判定核四级匹配）：本库 case_party + 名册。命中与否都写 conflict_checks。 */
+  checkConflict(queryName, rosterNames) {
+    const queryRole = CasesRegistryStore.CONFLICT_QUERY_ROLE
+    const hits = []
+    // 腿①：本库 case_party 全行过判定核
+    const partyRows = this.db
+      .prepare('SELECT name, case_id, role, client_name FROM case_parties ORDER BY created_at ASC, id')
+      .all()
+    for (const row of partyRows) {
+      const m = nameMatchLevel(queryName, row.name)
+      if (!m) continue
+      const { storedRole, roleRaw } = CasesRegistryStore.toStoredPartyRole(row.role)
+      hits.push({
+        source: 'case_party',
+        caseId: row.case_id,
+        name: row.name,
+        matchLevel: m.level,
+        matchedRatio: m.ratio,
+        severity: severityOfNameHit(m.level, queryRole, storedRole),
+        reason: reasonOfHit({ matchedField: 'name', matchLevel: m.level, matchedRatio: m.ratio, storedRole }),
+        storedRole,
+        roleRaw,
+        clientName: row.client_name,
+      })
+    }
+    // 腿②：客户名册（存档身份恒 CLIENT——对手×委托客户 = 矩阵 BLOCKING 格）
+    for (const raw of rosterNames) {
+      const name = String(raw ?? '').trim()
+      if (!name) continue
+      const m = nameMatchLevel(queryName, name)
+      if (!m) continue
+      hits.push({
+        source: 'client_roster',
+        caseId: null,
+        name,
+        matchLevel: m.level,
+        matchedRatio: m.ratio,
+        severity: severityOfNameHit(m.level, queryRole, 'CLIENT'),
+        reason: reasonOfHit({ matchedField: 'name', matchLevel: m.level, matchedRatio: m.ratio, storedRole: 'CLIENT' }),
+        storedRole: 'CLIENT',
+        roleRaw: null,
+        clientName: null,
+      })
+    }
+    // 同源同名去重留最高严重度，按严重度降序（稳定）
+    const byKey = new Map()
+    for (const h of hits) {
+      const key = `${h.source}\u0000${h.caseId ?? ''}\u0000${h.name}`
+      const prev = byKey.get(key)
+      if (!prev || SEVERITY_RANK[h.severity] > SEVERITY_RANK[prev.severity]) byKey.set(key, h)
+    }
+    const ranked = [...byKey.values()].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
+    // 兼容列沿旧语义：case_party 腿优先；名册腿不写 hit_party
+    const partyHits = ranked.filter((h) => h.source === 'case_party')
+    const rosterHits = ranked.filter((h) => h.source === 'client_roster')
+    const hitParty = partyHits[0]?.name ?? null
+    const hitCaseId = partyHits[0]?.caseId ?? null
+    const hitSource = partyHits.length ? 'case_party' : rosterHits.length ? 'client_roster' : null
+    const hitDetailJson = JSON.stringify({ queryRole, hits: ranked })
+    const id = `conflict_${randomUUID()}`
+    const now = Date.now()
+    this.db
+      .prepare('INSERT INTO conflict_checks (id, query_name, hit_party, hit_case_id, hit_source, status, created_at, resolved_at, hit_detail) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)')
+      .run(id, queryName, hitParty, hitCaseId, hitSource, 'open', now, hitDetailJson)
+    return this.getConflict(id)
+  }
+
+  getConflict(id) {
+    const r = this.db.prepare('SELECT * FROM conflict_checks WHERE id = ?').get(id)
+    return r ? rowToConflict(r) : undefined
+  }
+
+  listConflicts(opts = {}) {
+    const limit = clampLimit(opts.limit, 200)
+    const rows = opts.status
+      ? this.db.prepare('SELECT * FROM conflict_checks WHERE status = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.status, limit)
+      : this.db.prepare('SELECT * FROM conflict_checks ORDER BY created_at DESC, id LIMIT ?').all(limit)
+    return rows.map(rowToConflict)
+  }
+
+  resolveConflict(id) {
+    const cur = this.getConflict(id)
+    if (!cur) return undefined
+    // status 只承载 open|resolved 两态（harness 单向推进口径）；dismissed/confirmed
+    // 落 resolved_at 语义由审计/调用方记录。
+    this.db.prepare("UPDATE conflict_checks SET status = 'resolved', resolved_at = ? WHERE id = ?").run(Date.now(), id)
+    return this.getConflict(id)
+  }
+
+  listConflictRowsRaw(caseId) {
+    const rows = this.db.prepare('SELECT * FROM conflict_checks WHERE hit_case_id = ? ORDER BY created_at ASC, id').all(caseId)
+    return rows.map(rowToConflict)
+  }
+
+  // ---- B4 后续·目录导入 4 通道 ----
+
+  /** #14 scanImportFolder：只读扫描，不落库不动源目录。 */
+  scanFolder(folderPath) {
+    const sourceDir = resolveImportSource(folderPath)
+    const warnings = []
+    const files = scanImportFolder(sourceDir, warnings)
+    return { ok: true, folderPath: sourceDir, count: files.length, names: files.map((f) => f.name), warnings }
+  }
+
+  /** #11 importFromFolder：目录→新案（stage '导入'）+ 材料复制；空目录 → 400。 */
+  importFromFolder(folderPath, auditAppend) {
+    const sourceDir = resolveImportSource(folderPath)
+    const warnings = []
+    const scanned = scanImportFolder(sourceDir, warnings)
+    if (scanned.length === 0) {
+      throw new NamedApiError('validation_error', '文件夹中未找到可解析的文档（支持 pdf/doc/docx/xls/xlsx/txt）')
+    }
+    const title = basename(sourceDir) || '导入案件'
+    const created = this.create({ title, stage: '导入' })
+    const imported = this.importMaterials(created.id, scanned, warnings)
+    auditAppend?.({ kind: 'case.importFolder', subject: created.id, payload: { title, sourceDir, files: imported.files.length } })
+    return { caseId: created.id, case: created, files: imported.files, warnings: imported.warnings }
+  }
+
+  /** #16 createFromFolder：title=目录名、owner 可选；skipDirs=四子目录；空目录 → import:null 不抛。 */
+  createFromFolder(folderPath, opts = {}, auditAppend) {
+    const sourceDir = resolveImportSource(folderPath)
+    const warnings = []
+    const scanned = scanImportFolder(sourceDir, warnings, { skipDirs: CASE_DIR_SUBDIRS })
+    const title = basename(sourceDir) || '导入案件'
+    const created = this.create({
+      title,
+      ...(typeof opts.owner === 'string' && opts.owner.trim() ? { owner: opts.owner.trim() } : {}),
+    })
+    const imported = scanned.length > 0 ? this.importMaterials(created.id, scanned, warnings) : null
+    auditAppend?.({
+      kind: 'case.create',
+      subject: created.id,
+      payload: { title, sourceDir, files: imported?.files.length ?? 0, via: 'createFromFolder' },
+    })
+    return { ok: true, case: created, import: imported }
+  }
+
+  /** 材料落位：复制（move=false 同款）进案件文件区 evidence/，重名 _N 展开。 */
+  importMaterials(caseId, scanned, warnings) {
+    const caseDir = this.caseDir(caseId)
+    if (!caseDir) throw new NamedApiError('internal_error', '案件文件区未配置（caseRoot 缺省）', 500)
+    const destDir = join(caseDir, 'evidence')
+    mkdirSync(destDir, { recursive: true })
+    const used = new Set(existsSync(destDir) ? readdirSync(destDir) : [])
+    const files = []
+    for (const f of scanned) {
+      let name = f.name
+      for (let n = 2; used.has(name); n++) name = f.name.replace(/(\.[^.]+)?$/, `_${n}$1`)
+      used.add(name)
+      const dest = join(destDir, name)
+      copyFileSync(f.src, dest)
+      files.push({ name, kind: importKindFor(name), bytes: statSync(dest).size, parseStatus: 'deferred' })
+    }
+    return { files, warnings }
+  }
+
+  // ---- B4 后续·内核 3 通道数据面（执行面具名 501 fail-closed）----
+
+  createAiRequest(kind, input = {}) {
+    const now = Date.now()
+    const id = `aireq_${randomUUID()}`
+    this.db
+      .prepare('INSERT INTO case_ai_requests (id, kind, case_id, target_path, status, error_code, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)')
+      .run(id, kind, input.caseId ?? null, input.targetPath ?? null, 'pending', now, now)
+    return this.getAiRequest(id)
+  }
+
+  markAiRequestBridgeMissing(id) {
+    this.db
+      .prepare("UPDATE case_ai_requests SET status = 'bridge_missing', error_code = 'ai_bridge_not_wired', updated_at = ? WHERE id = ?")
+      .run(Date.now(), id)
+    return this.getAiRequest(id)
+  }
+
+  getAiRequest(id) {
+    const r = this.db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(id)
+    return r ? rowToAiRequest(r) : undefined
+  }
+
+  listAiRequests(opts = {}) {
+    const limit = clampLimit(opts.limit, 200)
+    const where = []
+    const params = []
+    if (opts.kind) { where.push('kind = ?'); params.push(opts.kind) }
+    if (opts.caseId) { where.push('case_id = ?'); params.push(opts.caseId) }
+    const sql = `SELECT * FROM case_ai_requests ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id LIMIT ?`
+    const rows = this.db.prepare(sql).all(...params, limit)
+    return rows.map(rowToAiRequest)
+  }
+
+  // ---- detail 聚合（M01 cases:detail）----
+
+  detail(id, hooks) {
+    const c = this.get(id)
+    if (!c) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    return {
+      case: c,
+      parties: this.listParties(id),
+      stages: this.listStages(id),
+      notes: this.listNotes(id),
+      conflicts: this.listConflictRowsRaw(id),
+      client: hooks.clientOfCase?.(id) ?? null,
+      tasks: hooks.tasksByCase?.(id) ?? [],
+      schedule: hooks.scheduleByCase?.(id) ?? [],
+      evidence: hooks.evidenceByCase?.(id) ?? [],
+      aiArtifacts: [],
+      redactionSources: [],
+      pendingModules: hooks.pendingModules ?? ['juscite.documents(M04)', 'schedule caseId 维度', 'ai_artifacts', 'redaction_source'],
+    }
+  }
+
+  // ---- 案件文件区 ----
+
+  caseDir(id) {
+    if (!this.caseRoot) return null
+    return join(this.caseRoot, id)
+  }
+
+  ensureCaseDir(id) {
+    const dir = this.caseDir(id)
+    if (!dir) return
+    for (const sub of CASE_DIR_SUBDIRS) {
+      mkdirSync(join(dir, sub), { recursive: true })
+    }
+  }
+
+  removeCaseDir(id) {
+    const dir = this.caseDir(id)
+    if (!dir || !existsSync(dir)) return
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  /** 插件域审计账（cases 域三事件：case.importFolder/case.create/case.manifest.set）。 */
+  appendAudit(kind, subject, payload) {
+    const id = `aud_${randomUUID()}`
+    this.db
+      .prepare('INSERT INTO audit_events (id, kind, subject, payload_json, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, kind, subject ?? null, payload === undefined ? null : JSON.stringify(payload), Date.now())
+    return id
+  }
+
+  listAudit(opts = {}) {
+    const limit = clampLimit(opts.limit, 200)
+    const rows = opts.kind
+      ? this.db.prepare('SELECT * FROM audit_events WHERE kind = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.kind, limit)
+      : this.db.prepare('SELECT * FROM audit_events ORDER BY created_at DESC, id LIMIT ?').all(limit)
+    return rows.map((r) => ({
+      id: r.id, kind: r.kind, subject: r.subject,
+      payload: r.payload_json ? JSON.parse(r.payload_json) : null, createdAt: r.created_at,
+    }))
+  }
+
+  close() {
+    try { this.db.close() } catch { /* disposable */ }
+  }
+}
+
+/** 客户名册（原 ClientsBookStore 语义移植；删除保护=本包 cases store 直查）。 */
+export class ClientsBookStore {
+  constructor(dbPath) {
+    mkdirSync(dirname(dbPath), { recursive: true })
+    this.db = new DatabaseSync(dbPath)
+    this.db.exec('PRAGMA journal_mode = WAL')
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS client (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        contact TEXT,
+        note TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `)
+  }
+
+  create(input) {
+    const now = Date.now()
+    const id = `client_${randomUUID()}`
+    this.db
+      .prepare('INSERT INTO client (id, name, contact, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, input.name, input.contact ?? null, input.note ?? null, now, now)
+    return this.get(id)
+  }
+
+  get(id) {
+    const r = this.db.prepare('SELECT * FROM client WHERE id = ?').get(id)
+    return r ? rowToClient(r) : undefined
+  }
+
+  list(opts = {}) {
+    const limit = clampLimit(opts.limit, 100)
+    const rows = this.db.prepare('SELECT * FROM client ORDER BY created_at DESC, id LIMIT ?').all(limit)
+    return rows.map(rowToClient)
+  }
+
+  update(id, patch) {
+    const cur = this.get(id)
+    if (!cur) return undefined
+    this.db
+      .prepare('UPDATE client SET name = ?, contact = ?, note = ?, updated_at = ? WHERE id = ?')
+      .run(patch.name ?? cur.name, patch.contact !== undefined ? patch.contact : cur.contact, patch.note !== undefined ? patch.note : cur.note, Date.now(), id)
+    return this.get(id)
+  }
+
+  delete(id) {
+    this.db.prepare('DELETE FROM client WHERE id = ?').run(id)
+  }
+
+  count() {
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM client').get().n)
+  }
+
+  close() {
+    try { this.db.close() } catch { /* disposable */ }
+  }
+}
+
+// ===========================================================================
+// 存储定位链（config > 专用 env > JUSCITE_DATA_DIR 派生；全链无着落 = 抛错）
+// ===========================================================================
+
+/** 证据面/案件面审计账统一读出口的两库合并（cases 库 + evidence 库），倒序截断。 */
+function resolveRegistryPaths(config) {
+  const envCasesDb = typeof process.env.JUSCITE_CASES_REGISTRY_DB === 'string' ? process.env.JUSCITE_CASES_REGISTRY_DB.trim() : ''
+  const envCasesRoot = typeof process.env.JUSCITE_CASES_REGISTRY_ROOT === 'string' ? process.env.JUSCITE_CASES_REGISTRY_ROOT.trim() : ''
+  const envClientsDb = typeof process.env.JUSCITE_CLIENTS_BOOK_DB === 'string' ? process.env.JUSCITE_CLIENTS_BOOK_DB.trim() : ''
+  const base = typeof config?.dataDir === 'string' && config.dataDir.trim() !== ''
+    ? config.dataDir.trim()
+    : (typeof process.env.JUSCITE_DATA_DIR === 'string' ? process.env.JUSCITE_DATA_DIR.trim() : '')
+  if (envCasesDb !== '' && envClientsDb !== '') {
+    return {
+      casesDb: envCasesDb,
+      caseRoot: envCasesRoot !== '' ? envCasesRoot : join(dirname(envCasesDb), 'juscite.cases.registry', 'cases'),
+      clientsDb: envClientsDb,
+    }
+  }
+  if (base === '') {
+    throw new Error(
+      'registry storage location unresolved: need config.dataDir / env JUSCITE_CASES_REGISTRY_DB+JUSCITE_CLIENTS_BOOK_DB / env JUSCITE_DATA_DIR'
+      + '（runtime serve-entry 在插件装配前把 runtime dataDir 注入 JUSCITE_DATA_DIR；'
+      + '缺省拒开第二份数据面=fail-closed，不静默）',
+    )
+  }
+  const modulesDir = join(base, 'modules')
+  return {
+    casesDb: envCasesDb !== '' ? envCasesDb : join(modulesDir, 'juscite.cases.registry.db'),
+    caseRoot: envCasesRoot !== '' ? envCasesRoot : join(modulesDir, 'juscite.cases.registry', 'cases'),
+    clientsDb: envClientsDb !== '' ? envClientsDb : join(modulesDir, 'juscite.clients.book.db'),
+  }
+}
+
+/** runtime tasks-board 既有读面回环（detail tasks 域；#122 步6 同名 env 注入面）。
+ * 缺省/失败 = null（调用方转 tasks:[] + pending 具名，不冒充）。 */
+async function tasksByCaseLoopback(caseId) {
+  const base = typeof process.env.JUSCITE_RUNTIME_URL === 'string' ? process.env.JUSCITE_RUNTIME_URL.trim() : ''
+  if (base === '') return null
+  try {
+    const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
+    const res = await fetch(`${base}/v1/juscite.tasks.board/tasks?caseId=${encodeURIComponent(caseId)}`, {
+      method: 'GET',
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (!res.ok) return null
+    const body = await res.json()
+    return Array.isArray(body?.tasks) ? body.tasks : null
+  } catch {
+    return null
+  }
+}
+
+// ===========================================================================
+// 挂载面（33 条 exact 路由 + 审计账统一读出口）
+// ===========================================================================
+
+/**
+ * 挂载案件域承接面（#124 批1b）。原 runtime 41 通道形状映射（PATCH/DELETE/:id
+ * → 动词路由 + body/query 传 id；响应 JSON 逐字段保持 runtime 版）：
+ *
+ *   cases（M01/M02 + B4 后续 + manifest，29 条）：
+ *   POST|GET /cases                     ← POST|GET /v1/juscite.cases.registry/cases
+ *   GET      /cases/search?q=&limit=    ← GET  /cases/search
+ *   GET      /cases/get?id=             ← GET  /cases/:id
+ *   POST     /cases/update {id,...}     ← PATCH /cases/:id
+ *   POST     /cases/delete {id}         ← DELETE /cases/:id
+ *   GET      /cases/detail?id=          ← GET  /cases/:id/detail
+ *   POST     /cases/summary {id,summary}         ← PATCH /cases/:id/summary
+ *   POST     /cases/strategies {id,...}          ← PATCH /cases/:id/strategies
+ *   POST     /cases/risk-update {id,risk}        ← PATCH /cases/:id/risk
+ *   POST     /parties/add {caseId,name,...}      ← POST /cases/:id/parties
+ *   GET      /parties/list?caseId=               ← GET  /cases/:id/parties
+ *   POST     /parties/delete {caseId,partyId}    ← DELETE /cases/:id/parties/:partyId
+ *   POST     /stages/add {caseId,name,dueDate?}  ← POST /cases/:id/stages
+ *   POST     /stages/complete {caseId,stageId,materialsManifestRef?} ← POST …/complete
+ *   POST     /stages/date {stageId,dueDate}      ← PATCH /cases/:id/stages/:stageId/date
+ *   POST     /notes/add {caseId,body}            ← POST /cases/:id/notes
+ *   POST|GET /conflicts                          ← POST|GET /conflicts
+ *   POST     /conflicts/resolve {id,outcome?}    ← POST /conflicts/:id/resolve
+ *   POST     /import/scan {folderPath}           ← 同名
+ *   GET      /import/default-folder              ← 同名
+ *   POST     /import {folderPath}                ← 同名
+ *   POST     /import/create {folderPath,owner?}  ← 同名
+ *   POST     /autofill {caseId}                  ← POST /cases/:id/autofill（501 具名）
+ *   POST     /import/analyze {folderPath}        ← 同名（501 具名）
+ *   POST     /recognize-contract {filePath}      ← 同名（501 具名）
+ *   GET      /ai-requests?kind=&caseId=&limit=   ← 同名
+ *   POST|GET /manifest                           ← POST|GET /cases/:id/manifest
+ *   clients（M03，4 条）：
+ *   POST|GET /clients                    ← POST|GET /v1/juscite.clients.book/clients
+ *   POST     /clients/update {id,...}    ← PATCH /clients/:id
+ *   POST     /clients/delete {id}        ← DELETE /clients/:id（删除保护 409）
+ *   GET      /clients/cases?id=          ← GET  /clients/:id/cases
+ *
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ * @param {{ dataDir?: string, casesDb?: string, caseRoot?: string, clientsDb?: string }} [config] - deployment configuration.
+ * @param {{ evidenceStore?: import('./index.js').EvidenceStore }} [deps] - shared in-package stores.
+ * @returns {{ cases: CasesRegistryStore, clients: ClientsBookStore }} store handles（index.js apply 统一 dispose）。
+ */
+export function mountRegistryFace(ctx, config, deps = {}) {
+  const paths = resolveRegistryPaths(config)
+  const cases = new CasesRegistryStore(paths.casesDb, paths.caseRoot)
+  const clients = new ClientsBookStore(paths.clientsDb)
+  ctx.effect(() => () => cases.close())
+  ctx.effect(() => () => clients.close())
+
+  const evidenceByCase = (caseId) => (deps.evidenceStore ? deps.evidenceStore.listByCase(caseId) : [])
+
+  /** 路由包装：NamedApiError → {code,message,...extra} + 对应 status；未预期 → 500。 */
+  const regRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases${path}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        return json(await handler(request))
+      } catch (error) {
+        if (error instanceof NamedApiError) {
+          return json({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
+        }
+        return json({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500)
+      }
+    },
+  }), `juscite-cases: /api/juscite-cases${path}`)
+
+  /** body 解析（buffered JSON；坏体 = validation_error 400）。 */
+  const readBody = async (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') return undefined
+    const text = await request.text()
+    if (text === '') return undefined
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new NamedApiError('validation_error', 'request body must be valid JSON')
+    }
+  }
+  const q = (request, key) => new URL(request.url).searchParams.get(key)
+  const requireCase = (caseId) => {
+    const id = assertSafeCaseId(caseId)
+    if (!cases.get(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    return id
+  }
+
+  // ---- cases CRUD ----
+  regRoute('/cases', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const b = await readBody(request)
+      if (!b || typeof b !== 'object' || typeof b.title !== 'string' || !b.title.trim()) {
+        throw new NamedApiError('validation_error', 'case needs a non-empty string title')
+      }
+      if (b.id !== undefined && b.id !== null) assertSafeCaseId(b.id)
+      for (const key of ['caseNo', 'party', 'owner', 'stage']) {
+        if (b[key] !== undefined && b[key] !== null && typeof b[key] !== 'string') {
+          throw new NamedApiError('validation_error', `case ${key} must be a string`)
+        }
+      }
+      return cases.create({
+        ...(typeof b.id === 'string' ? { id: b.id } : {}),
+        title: b.title,
+        ...(typeof b.caseNo === 'string' ? { caseNo: b.caseNo } : {}),
+        ...(typeof b.party === 'string' ? { party: b.party } : {}),
+        ...(typeof b.owner === 'string' ? { owner: b.owner } : {}),
+        ...(typeof b.stage === 'string' ? { stage: b.stage } : {}),
+      })
+    }
+    const limit = q(request, 'limit')
+    const rows = cases.list({ ...(limit !== null ? { limit: Number(limit) } : {}) })
+    return { cases: rows, count: rows.length }
+  })
+
+  regRoute('/cases/search', ['GET', 'HEAD'], async (request) => {
+    const search = q(request, 'q') ?? ''
+    if (!search.trim()) throw new NamedApiError('validation_error', 'cases search needs a non-empty q')
+    const limit = q(request, 'limit')
+    const rows = cases.search(search, { ...(limit !== null ? { limit: Number(limit) } : {}) })
+    return { cases: rows, count: rows.length, q: search }
+  })
+
+  regRoute('/cases/get', ['GET', 'HEAD'], async (request) => {
+    const id = assertSafeCaseId(q(request, 'id') ?? '')
+    const c = cases.get(id)
+    if (!c) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    return c
+  })
+
+  regRoute('/cases/update', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'case update needs a string id')
+    }
+    const id = assertSafeCaseId(b.id)
+    if (b.title !== undefined && (typeof b.title !== 'string' || !b.title.trim())) {
+      throw new NamedApiError('validation_error', 'case title must be a non-empty string')
+    }
+    for (const key of ['caseNo', 'party', 'owner', 'stage']) {
+      if (b[key] !== undefined && b[key] !== null && typeof b[key] !== 'string') {
+        throw new NamedApiError('validation_error', `case ${key} must be a string`)
+      }
+    }
+    const updated = cases.update(id, {
+      ...(typeof b.title === 'string' ? { title: b.title } : {}),
+      ...(b.caseNo !== undefined ? { caseNo: b.caseNo === null ? null : String(b.caseNo) } : {}),
+      ...(b.party !== undefined ? { party: b.party === null ? null : String(b.party) } : {}),
+      ...(b.owner !== undefined ? { owner: b.owner === null ? null : String(b.owner) } : {}),
+      ...(typeof b.stage === 'string' ? { stage: b.stage } : {}),
+    })
+    if (!updated) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    return updated
+  })
+
+  regRoute('/cases/delete', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'case delete needs a string id')
+    }
+    const id = assertSafeCaseId(b.id)
+    if (!cases.remove(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    return { deleted: true, id }
+  })
+
+  regRoute('/cases/detail', ['GET', 'HEAD'], async (request) => {
+    const id = assertSafeCaseId(q(request, 'id') ?? '')
+    // 跨模块软引用包内化：clientOfCase/roster=本包 stores；tasks=runtime 读面回环
+    //（env 缺省/失败=空数组+pending 具名）；evidence=本包证据面（原 pending 域转正）。
+    const clientName = cases.get(id)?.party ?? null
+    const client = clientName ? clients.list({ limit: 500 }).find((cl) => cl.name === clientName) ?? null : null
+    const tasks = await tasksByCaseLoopback(id)
+    return cases.detail(id, {
+      clientOfCase: () => client,
+      roster: () => clients.list({ limit: 500 }).map((c) => c.name),
+      tasksByCase: () => tasks ?? [],
+      scheduleByCase: () => [],
+      evidenceByCase,
+      ...(tasks === null ? { pendingModules: ['juscite.documents(M04)', 'tasks 读面回环缺 env（JUSCITE_RUNTIME_URL）', 'schedule caseId 维度', 'ai_artifacts', 'redaction_source'] } : {}),
+    })
+  })
+
+  const setFieldRoute = (path, field, what) => regRoute(path, ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', `case ${what} needs a string id`)
+    }
+    if (!b[what] || typeof b[what] !== 'string') {
+      throw new NamedApiError('validation_error', `case ${what} needs a string ${what}`)
+    }
+    const updated = cases.setField(assertSafeCaseId(b.id), field, b[what])
+    if (!updated) throw new NamedApiError('not_found', `case not found: ${b.id}`, 404)
+    return updated
+  })
+  setFieldRoute('/cases/summary', 'summary', 'summary')
+  setFieldRoute('/cases/strategies', 'strategies', 'strategies')
+  setFieldRoute('/cases/risk-update', 'risk', 'risk')
+
+  // ---- M02 当事人 / 阶段 / 笔记 ----
+  regRoute('/parties/add', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string') {
+      throw new NamedApiError('validation_error', 'party add needs a string caseId')
+    }
+    const caseId = requireCase(b.caseId)
+    if (!b || typeof b.name !== 'string' || !b.name.trim()) {
+      throw new NamedApiError('validation_error', 'party needs a non-empty string name')
+    }
+    if (b.role !== undefined && (typeof b.role !== 'string' || !b.role.trim())) {
+      throw new NamedApiError('validation_error', 'party role must be a non-empty string')
+    }
+    if (b.clientName !== undefined && b.clientName !== null && typeof b.clientName !== 'string') {
+      throw new NamedApiError('validation_error', 'party clientName must be a string')
+    }
+    const role = typeof b.role === 'string' && b.role.trim() ? b.role : 'party'
+    // M02 验收草案「加当事人自动触发冲突记录」：同名当事人已存在即落 conflict_checks。
+    const dup = cases.listParties(caseId).find((p) => p.name === b.name)
+    const added = cases.addParty({
+      caseId,
+      name: b.name,
+      role,
+      ...(typeof b.clientName === 'string' ? { clientName: b.clientName } : {}),
+    })
+    if (dup) cases.checkConflict(b.name, clients.list({ limit: 500 }).map((c) => c.name))
+    return { party: added, duplicateConflictRecorded: Boolean(dup) }
+  })
+
+  regRoute('/parties/list', ['GET', 'HEAD'], async (request) => {
+    const caseId = requireCase(q(request, 'caseId') ?? '')
+    const parties = cases.listParties(caseId)
+    return { parties, count: parties.length }
+  })
+
+  regRoute('/parties/delete', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string' || typeof b.partyId !== 'string') {
+      throw new NamedApiError('validation_error', 'party delete needs string caseId and partyId')
+    }
+    const caseId = assertSafeCaseId(b.caseId)
+    if (!cases.removeParty(caseId, b.partyId)) {
+      throw new NamedApiError('not_found', `party not found in case: ${b.partyId}`, 404)
+    }
+    return { removed: true, id: b.partyId, caseId }
+  })
+
+  regRoute('/stages/add', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string') {
+      throw new NamedApiError('validation_error', 'stage add needs a string caseId')
+    }
+    const caseId = requireCase(b.caseId)
+    if (typeof b.name !== 'string' || !b.name.trim()) {
+      throw new NamedApiError('validation_error', 'stage needs a non-empty string name')
+    }
+    if (b.dueDate !== undefined && b.dueDate !== null && typeof b.dueDate !== 'string') {
+      throw new NamedApiError('validation_error', 'stage dueDate must be a string (ISO date)')
+    }
+    const stage = cases.addStage({
+      caseId,
+      name: b.name,
+      ...(typeof b.dueDate === 'string' ? { dueDate: b.dueDate } : {}),
+    })
+    return { stage }
+  })
+
+  regRoute('/stages/complete', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string' || typeof b.stageId !== 'string') {
+      throw new NamedApiError('validation_error', 'stage complete needs string caseId and stageId')
+    }
+    const caseId = requireCase(b.caseId)
+    if (b.materialsManifestRef !== undefined) cases.verifyManifestRef(caseId, b.materialsManifestRef)
+    const res = cases.completeStage(b.stageId)
+    if ('notFound' in res) throw new NamedApiError('not_found', `stage not found: ${b.stageId}`, 404)
+    if ('conflict' in res) throw new NamedApiError('conflict', `stage already done: ${b.stageId}`, 409)
+    return res.stage
+  })
+
+  regRoute('/stages/date', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.stageId !== 'string') {
+      throw new NamedApiError('validation_error', 'stage date needs a string stageId')
+    }
+    if (!b.dueDate || typeof b.dueDate !== 'string') {
+      throw new NamedApiError('validation_error', 'stage date needs a string dueDate')
+    }
+    const stage = cases.setStageDate(b.stageId, b.dueDate)
+    if (!stage) throw new NamedApiError('not_found', `stage not found: ${b.stageId}`, 404)
+    return stage
+  })
+
+  regRoute('/notes/add', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string') {
+      throw new NamedApiError('validation_error', 'note add needs a string caseId')
+    }
+    const caseId = requireCase(b.caseId)
+    if (typeof b.body !== 'string' || !b.body.trim()) {
+      throw new NamedApiError('validation_error', 'note needs a non-empty string body')
+    }
+    return cases.addNote({ caseId, body: b.body })
+  })
+
+  // ---- M02 冲突 ----
+  regRoute('/conflicts', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const b = await readBody(request)
+      if (!b || typeof b !== 'object' || typeof b.queryName !== 'string' || !b.queryName.trim()) {
+        throw new NamedApiError('validation_error', 'conflict check needs a non-empty string queryName')
+      }
+      const row = cases.checkConflict(b.queryName, clients.list({ limit: 500 }).map((c) => c.name))
+      return { check: row, hit: row.hitParty !== null || row.hitSource !== null }
+    }
+    const status = q(request, 'status') ?? undefined
+    if (status && status !== 'open' && status !== 'resolved') {
+      throw new NamedApiError('validation_error', "conflict status filter must be 'open' | 'resolved'")
+    }
+    const limit = q(request, 'limit')
+    const checks = cases.listConflicts({ ...(status ? { status } : {}), ...(limit !== null ? { limit: Number(limit) } : {}) })
+    return { checks, count: checks.length }
+  })
+
+  regRoute('/conflicts/resolve', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'conflict resolve needs a string id')
+    }
+    if (b.outcome !== undefined && b.outcome !== 'dismissed' && b.outcome !== 'confirmed') {
+      throw new NamedApiError('validation_error', "conflict resolve outcome must be 'dismissed' | 'confirmed'")
+    }
+    const row = cases.resolveConflict(b.id)
+    if (!row) throw new NamedApiError('not_found', `conflict check not found: ${b.id}`, 404)
+    return row
+  })
+
+  // ---- B4 后续 8 通道 ----
+  regRoute('/import/scan', ['POST'], async (request) => {
+    const b = await readBody(request)
+    return cases.scanFolder(b?.folderPath)
+  })
+
+  regRoute('/import/default-folder', ['GET', 'HEAD'], async () => ({ base: cases.caseRoot }))
+
+  regRoute('/import', ['POST'], async (request) => {
+    const b = await readBody(request)
+    return cases.importFromFolder(b?.folderPath, (input) => cases.appendAudit(input.kind, input.subject, input.payload))
+  })
+
+  regRoute('/import/create', ['POST'], async (request) => {
+    const b = await readBody(request)
+    return cases.createFromFolder(
+      b?.folderPath,
+      { owner: typeof b?.owner === 'string' ? b.owner : undefined },
+      (input) => cases.appendAudit(input.kind, input.subject, input.payload),
+    )
+  })
+
+  const bridgeMissingRoute = (path, kind, label, pickInput) => regRoute(path, ['POST'], async (request) => {
+    const b = await readBody(request)
+    const input = pickInput(b)
+    const requestRow = cases.markAiRequestBridgeMissing(cases.createAiRequest(kind, input).id)
+    throw new NamedApiError(
+      'not_implemented',
+      `${label} 执行面未接线（请求已落台账 ${requestRow.id}，status=${requestRow.status}）：批6 M12 评估已决不桥接 ai-continuations（原模块头注），执行面待业主圈定批次`,
+      501,
+      { requestId: requestRow.id, status: requestRow.status, errorCode: requestRow.errorCode },
+    )
+  })
+  bridgeMissingRoute('/autofill', 'autoFill', 'autoFill', (b) => {
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string') {
+      throw new NamedApiError('validation_error', 'autofill needs a string caseId')
+    }
+    return { caseId: requireCase(b.caseId) }
+  })
+  bridgeMissingRoute('/import/analyze', 'analyzeImportFolder', 'analyzeImportFolder', (b) => (
+    { targetPath: resolveImportSource(b?.folderPath) }
+  ))
+  bridgeMissingRoute('/recognize-contract', 'recognizeContract', 'recognizeContract', (b) => (
+    { targetPath: resolveContractSource(b?.filePath) }
+  ))
+
+  regRoute('/ai-requests', ['GET', 'HEAD'], async (request) => {
+    const kind = q(request, 'kind') ?? undefined
+    if (kind && !['autoFill', 'analyzeImportFolder', 'recognizeContract'].includes(kind)) {
+      throw new NamedApiError('validation_error', "ai-requests kind filter must be 'autoFill' | 'analyzeImportFolder' | 'recognizeContract'")
+    }
+    const limit = q(request, 'limit')
+    const caseId = q(request, 'caseId')
+    const requests = cases.listAiRequests({
+      ...(kind ? { kind } : {}),
+      ...(caseId ? { caseId } : {}),
+      ...(limit !== null ? { limit: Number(limit) } : {}),
+    })
+    return {
+      kinds: [
+        { kind: 'autoFill', channel: '#12 cases:autoFill', route: 'POST /autofill', bridgeWired: false },
+        { kind: 'analyzeImportFolder', channel: '#15 cases:analyzeImportFolder', route: 'POST /import/analyze', bridgeWired: false },
+        { kind: 'recognizeContract', channel: '#17 cases:recognizeContract', route: 'POST /recognize-contract', bridgeWired: false },
+      ],
+      bridgePending: '执行面 = B5 M07 脱敏会话 + 批6 M12 评估已决不桥接 ai-continuations（原模块头注），待业主圈定批次',
+      requests,
+      count: requests.length,
+    }
+  })
+
+  // ---- 批5-02 W5 manifest 子资源 ----
+  regRoute('/manifest', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const b = await readBody(request)
+      if (!b || typeof b !== 'object') {
+        throw new NamedApiError('validation_error', 'manifest needs a JSON object body')
+      }
+      // caseId 收 body 或 query（消费面两种传参形态同收；原路由形态 :id 在路径，
+      // 承接面动词语形状下 body/query 同义）
+      const rawCaseId = typeof b.caseId === 'string' && b.caseId.trim() !== '' ? b.caseId : (new URL(request.url).searchParams.get('caseId') ?? '')
+      if (typeof rawCaseId !== 'string' || rawCaseId.trim() === '') {
+        throw new NamedApiError('validation_error', 'manifest needs a string caseId (body or query)')
+      }
+      const caseId = requireCase(rawCaseId)
+      const bodyKeys = Object.keys(b).filter((k) => k !== 'caseId').sort()
+      if (bodyKeys.join(',') !== 'sources') {
+        throw new NamedApiError('validation_error', `manifest body fields not closed (need exactly {sources}; got ${bodyKeys.join(', ')})`)
+      }
+      const manifest = cases.setManifest(caseId, b.sources)
+      cases.appendAudit('case.manifest.set', caseId, { manifestId: manifest.manifestId, sources: manifest.sources.length })
+      return { manifest }
+    }
+    const caseId = requireCase(q(request, 'caseId') ?? '')
+    return { manifest: cases.getManifest(caseId) }
+  })
+
+  // ---- clients（M03）----
+  regRoute('/clients', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const b = await readBody(request)
+      if (!b || typeof b !== 'object' || typeof b.name !== 'string' || !b.name.trim()) {
+        throw new NamedApiError('validation_error', 'client needs a non-empty string name')
+      }
+      for (const key of ['contact', 'note']) {
+        if (b[key] !== undefined && b[key] !== null && typeof b[key] !== 'string') {
+          throw new NamedApiError('validation_error', `client ${key} must be a string`)
+        }
+      }
+      return clients.create({
+        name: b.name,
+        ...(typeof b.contact === 'string' ? { contact: b.contact } : {}),
+        ...(typeof b.note === 'string' ? { note: b.note } : {}),
+      })
+    }
+    const limit = q(request, 'limit')
+    const rows = clients.list({ ...(limit !== null ? { limit: Number(limit) } : {}) })
+    return { clients: rows, count: rows.length }
+  })
+
+  regRoute('/clients/update', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'client update needs a string id')
+    }
+    if (b.name !== undefined && (typeof b.name !== 'string' || !b.name.trim())) {
+      throw new NamedApiError('validation_error', 'client name must be a non-empty string')
+    }
+    for (const key of ['contact', 'note']) {
+      if (b[key] !== undefined && b[key] !== null && typeof b[key] !== 'string') {
+        throw new NamedApiError('validation_error', `client ${key} must be a string`)
+      }
+    }
+    const updated = clients.update(b.id, {
+      ...(typeof b.name === 'string' ? { name: b.name } : {}),
+      ...(b.contact !== undefined ? { contact: b.contact === null ? null : String(b.contact) } : {}),
+      ...(b.note !== undefined ? { note: b.note === null ? null : String(b.note) } : {}),
+    })
+    if (!updated) throw new NamedApiError('not_found', `client not found: ${b.id}`, 404)
+    return updated
+  })
+
+  regRoute('/clients/delete', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'client delete needs a string id')
+    }
+    const cur = clients.get(b.id)
+    if (!cur) throw new NamedApiError('not_found', `client not found: ${b.id}`, 404)
+    // 删除保护（原两段式回接回调→包内直查）：有案件软引用 → 409 具名拒绝（不级联删）
+    const refs = cases.caseRefsByClientName(cur.name)
+    if (refs.length > 0) {
+      throw new NamedApiError('conflict', `client ${cur.name} is referenced by ${refs.length} case(s); delete refused (no cascade)`, 409, { caseIds: refs })
+    }
+    clients.delete(b.id)
+    return { deleted: true, id: cur.id }
+  })
+
+  regRoute('/clients/cases', ['GET', 'HEAD'], async (request) => {
+    const id = q(request, 'id') ?? ''
+    const cur = clients.get(id)
+    if (!cur) throw new NamedApiError('not_found', `client not found: ${id}`, 404)
+    const caseIds = cases.caseRefsByClientName(cur.name)
+    return { clientId: cur.id, clientName: cur.name, caseIds, count: caseIds.length }
+  })
+
+  // ---- 插件域审计账统一读出口（cases 库 + 证据库两账合并，倒序截断）----
+  regRoute('/audit-events', ['GET', 'HEAD'], async (request) => {
+    const kind = q(request, 'kind') ?? undefined
+    const limitRaw = q(request, 'limit')
+    const limit = clampLimit(limitRaw, 200)
+    const merge = (rows) => rows.map((r) => ({ ...r, ledger: 'cases' }))
+    const evRead = deps.evidenceStore ? deps.evidenceStore.listAudit({ ...(kind ? { kind } : {}), limit }) : []
+    const events = [
+      ...merge(cases.listAudit({ ...(kind ? { kind } : {}), limit })),
+      ...evRead.map((r) => ({ ...r, ledger: 'evidence' })),
+    ]
+      .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+    return { events, count: events.length }
+  })
+
+  return { cases, clients }
+}
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+})

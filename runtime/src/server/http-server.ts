@@ -32,8 +32,8 @@ import { REDACTION_MODULE_NAME, mountRedactionAnonymizerModule } from '../module
 import { PRIVACY_MODULE_NAME, mountPrivacyVaultModule } from '../modules/privacy-vault.js';
 import { JC_MODULE_NAME, mountMcpJcModule } from '../modules/mcp-jc.js';
 import { AIRPLANE_MODULE_NAME, mountAirplaneGateModule } from '../modules/airplane-gate.js';
-import { CLIENTS_MODULE_NAME, mountClientsBookModule } from '../modules/clients-book.js';
-import { CASES_MODULE_NAME, mountCasesRegistryModule } from '../modules/cases-registry.js';
+import { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, openCasesBridgeRead, type CasesBridgeRead } from './cases-bridge-read.js';
+
 
 import { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } from '../modules/support-diagnostics.js';
 import { SKILLS_CUSTOMBIN_MODULE_NAME, mountSkillsCustomBinModule } from '../modules/skills-custombin.js';
@@ -491,40 +491,39 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 批6 M08：law-library 远端更新链出站的离线闸回接（law 先挂于 airplane，
   // settings-book setIsOffline 同款两段式）
   lawMounted.handle.setIsOffline(() => airplaneMounted.store.isOffline());
-  const clientsMounted = mountClientsBookModule(router, { dbPath: c3ModuleDb(CLIENTS_MODULE_NAME) });
-  const casesMounted = mountCasesRegistryModule(router, {
-    dbPath: c3ModuleDb(CASES_MODULE_NAME),
-    caseRoot: join(effectiveCtx.config.dataDir, 'modules', CASES_MODULE_NAME, 'cases'),
-    hooks: {
-      clientNames: () => clientsMounted.store.list({ limit: 500 }).map((c) => c.name),
-      clientOfCase: (caseId) => {
-        const name = casesMounted.store.get(caseId)?.party ?? null;
-        if (!name) return null;
-        return clientsMounted.store.list({ limit: 500 }).find((cl) => cl.name === name) ?? null;
-      },
-      // 批6 M10 #108：cases detail tasks 域注入（tasks-board caseId 维度落地；
-      // schedule 域仍无 caseId 维度，pending 标注维持）
-      tasksByCase: (caseId) => tasksMounted.store.listByCase(caseId),
-      auditAppend: (input) => auditMounted.store.append(input),
-    },
-  });
-  clientsMounted.setCaseRefsLookup((clientName) => casesMounted.store.caseRefsByClientName(clientName));
-  // 批6 M10 两段式回接：tasks 的关联案件校验 + AGENTS.md 同步回调（cases 后挂；
-  // 案件文件区 = cases 模块 <caseRoot>/<caseId>，tasks 只写自己的「## 待办」节）
-  tasksMounted.handle.setCaseExists((caseId) => casesMounted.store.get(caseId) !== undefined);
-  tasksMounted.handle.setCaseWorkspace((caseId) => {
-    const c = casesMounted.store.get(caseId);
-    if (!c) return null;
-    return { dir: join(effectiveCtx.config.dataDir, 'modules', CASES_MODULE_NAME, 'cases', caseId), title: c.title };
-  });
+  // 【#124 案件域搬迁批1b（2026-11-25）：clients 5（M03 juscite.clients.book）与
+  // cases 38（M01/M02 juscite.cases.registry + 批7-06 判定核 + B4 后续 8 + 批5-02
+  // manifest 2）随主-5 小木作搬迁退役——两模块文件撤除，承接面=cases DSH 插件
+  // /api/juscite-cases/*（G2 exact 动词路由形状；库文件/案件文件区路径不变=零
+  // 数据迁移；审计随迁插件域 audit_events；跨模块软引用[clientNames/clientOfCase/
+  // 删除保护]随迁包内化）。复建保障=git 历史；票据 #124。】
+  // 只读桥接缝：tasks-board 关联案件校验/文件区定位与 support 诊断 clients/cases
+  // 两键仍需 cases/clients 读面——node:sqlite 直读插件侧同路径库文件（模块契约
+  // 零改动；插件未挂载/库未建 = 缝不可用，tasks 503 诚实语义/support 缺两键）。
+  // 缝懒开：support/tasks 装配早于插件挂载（mountFromManifest 异步后到），库文件
+  // 由插件首次挂载建立——缝在首次成功打开前逐调用重试，打开后持有复用。
+  let casesBridge: CasesBridgeRead | null = null;
+  const casesBridgeNow = (): CasesBridgeRead | null => {
+    if (!casesBridge) {
+      casesBridge = openCasesBridgeRead({
+        cases: c3ModuleDb(CASES_MODULE_NAME),
+        clients: c3ModuleDb(CLIENTS_MODULE_NAME),
+      });
+    }
+    return casesBridge;
+  };
+  // 批6 M10 两段式回接：tasks 的关联案件校验 + AGENTS.md 同步回调（案件文件区
+  // = 案件域承接面既有路径 <caseRoot>/<caseId>，tasks 只写自己的「## 待办」节）
+  tasksMounted.handle.setCaseExists((caseId) => casesBridgeNow()?.caseExists(caseId) ?? false);
+  tasksMounted.handle.setCaseWorkspace((caseId) =>
+    casesBridgeNow()?.caseWorkspace(caseId, join(effectiveCtx.config.dataDir, 'modules', CASES_MODULE_NAME, 'cases')) ?? null);
   mountSupportDiagnosticsModule(router, {
     tableCounts: () => ({
       // PIT #73（RV-26）：诊断只要行数 → COUNT(*)（count()），不再同步读取并
       // 重算整条审计链；verify 全链重算只留给显式核验面（GET /verify、export）。
       audit: auditMounted.store.count(),
       tasks: tasksMounted.store.count(),
-      clients: clientsMounted.store.count(),
-      cases: casesMounted.store.count(),
+      ...(casesBridgeNow()?.counts() ?? {}),
     }),
     isOffline: () => airplaneMounted.store.isOffline(),
   });

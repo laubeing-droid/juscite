@@ -159,9 +159,9 @@ const state = await req(rt, `${API}/api/juscite-data-provider/state`);
 check('E1/state-configured', 'GET /state → {ok, runtime:configured}（serve-entry JUSCITE_RUNTIME_URL 注入面的生产消费证据）',
   state.status === 200 && state.json?.ok === true && state.json?.runtime === 'configured',
   `status=${state.status} runtime=${state.json?.runtime}`);
-check('E2/providers面', '/state 具名上游源（cases=/v1/juscite.cases.registry, schedule=/v1/juscite.schedule.board；#114 追加 manifest=/v1/juscite.cases.registry/cases/:id/manifest、law=/v1/juscite.law.library/effectivity）',
-  state.json?.providers?.cases === '/v1/juscite.cases.registry' && state.json?.providers?.schedule === '/v1/juscite.schedule.board'
-  && String(state.json?.providers?.manifest ?? '').startsWith('/v1/juscite.cases.registry') && state.json?.providers?.law === '/v1/juscite.law.library/effectivity',
+check('E2/providers面', '/state 具名上游源（【#124 批1b 起 cases 上游=cases DSH 插件承接面】cases=/v1/dsh/plugin-api/api/juscite-cases, schedule=/v1/juscite.schedule.board；manifest=/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId=、law=/v1/juscite.law.library/effectivity）',
+  state.json?.providers?.cases === '/v1/dsh/plugin-api/api/juscite-cases' && state.json?.providers?.schedule === '/v1/juscite.schedule.board'
+  && String(state.json?.providers?.manifest ?? '').startsWith('/v1/dsh/plugin-api/api/juscite-cases') && state.json?.providers?.law === '/v1/juscite.law.library/effectivity',
   JSON.stringify(state.json?.providers));
 {
   const src = existsSync(PROVIDER_INDEX) ? readFileSync(PROVIDER_INDEX, 'utf8') : '';
@@ -170,20 +170,20 @@ check('E2/providers面', '/state 具名上游源（cases=/v1/juscite.cases.regis
 }
 
 console.log('== Phase D: case read face (loopback same-source) ==');
-const seeded = await req(rt, '/v1/juscite.cases.registry/cases', {
+const seeded = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', {
   method: 'POST',
   body: { title: '合成案件-122步6-回环取证', caseNo: '（2026）合成民初1号', party: '张合成', owner: '李探针', stage: '审理中' },
 });
-check('D0/种子落库', '合成案件经 runtime 既有写路由 POST 落库（200）',
+check('D0/种子落库', '合成案件经 cases 插件承接面 POST 落库（200；#124 批1b 起 runtime 行已退役）',
   seeded.status === 200 && typeof seeded.json?.id === 'string', `status=${seeded.status} id=${seeded.json?.id ?? seeded.text.slice(0, 120)}`);
 const seededId = seeded.json?.id;
 
 const viaProvider = await req(rt, `${API}/api/juscite-data-provider/cases?limit=50`);
-const directRuntime = await req(rt, '/v1/juscite.cases.registry/cases?limit=50');
+const directRuntime = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases?limit=50');
 check('D1/消费方命中', '消费方经标准分派行 GET /cases → 200（source 具名回环上游）',
-  viaProvider.status === 200 && viaProvider.json?.ok === true && viaProvider.json?.source === '/v1/juscite.cases.registry/cases',
+  viaProvider.status === 200 && viaProvider.json?.ok === true && viaProvider.json?.source === '/v1/dsh/plugin-api/api/juscite-cases/cases',
   `status=${viaProvider.status} source=${viaProvider.json?.source}`);
-check('D2/同源比对', '提供方读面数据与 runtime 读路由直读一致（cases id 集合逐位同源）',
+check('D2/同源比对', '提供方读面数据与承接面直读一致（cases id 集合逐位同源）',
   viaProvider.status === 200 && directRuntime.status === 200
   && JSON.stringify(viaProvider.json?.cases) === JSON.stringify(directRuntime.json?.cases),
   `provider=${viaProvider.json?.cases?.length} runtime=${directRuntime.json?.cases?.length}`);

@@ -170,9 +170,9 @@ console.log('[p113] M 挂载段');
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 67 条=60+#124 案件域搬迁批1a cases 插件证据面 7【8 通道+插件域审计面，/evidence 与 /evidence/text 双方法合并注册】，calc 本身零 HTTP；inject 仅 tools）',
+  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 98 条=67+#124 案件域搬迁批1b cases 插件承接面 31【cases 29+clients 4+审计面 1=1a 时已注册移注册点】，calc 本身零 HTTP；inject 仅 tools）',
     host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && host.connectionFetchRoutesList().length === 67,
+    && host.connectionFetchRoutesList().length === 98,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 

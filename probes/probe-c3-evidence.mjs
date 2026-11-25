@@ -168,8 +168,8 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', 'cases 包 G2 exact 路由 8 条（cases/risk 1[批7-09 既存] + 证据面 6[/evidence 与 /evidence/text 双方法合并注册] + audit-events 1）',
-    casesRoutes.length === 8 && EV_ROUTES.every((p) => casesRoutes.includes(p)),
+  check('mount/cases-routes', 'cases 包 G2 exact 路由 39 条（批1b 承接面 31+cases/risk 1+证据面 6+audit-events 1；证据面八路由为子集）',
+    casesRoutes.length === 39 && EV_ROUTES.every((p) => casesRoutes.includes(p)),
     JSON.stringify(casesRoutes));
   check('mount/no-tools-growth', '插件池工具总量不变（证据面零工具：模型侧证据三工具仍在 runtime firstparty 面，仅执行路径重锚）',
     externalNames.length === 58, `total=${externalNames.length}`);

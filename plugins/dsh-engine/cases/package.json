@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite cases Host half (批7-09 risk face + #124 案件域搬迁批1a evidence face): the caseRisk rule engine (case_risk tool + GET /api/juscite-cases/cases/risk) and the migrated evidence workspace (原 runtime juscite.evidence.board, 8 channels -> 7 exact routes + plugin-local audit ledger under /api/juscite-cases/evidence* & /audit-events; storage reuses the runtime module DB files via JUSCITE_DATA_DIR, zero data migration). Capability single source = upstream/ byte-identical @juscite/dsh-cases from the engine fork; the other 20 tools and 26 routes of the upstream package are deliberately NOT mounted (redundant vs the host's own M01/M02/M03/M05/M10 faces).",
+  "description": "Juscite cases Host half (批7-09 risk face + #124 案件域搬迁批1a/1b case-domain face): the caseRisk rule engine, the migrated evidence workspace (原 juscite.evidence.board), and the migrated case registry + client book + conflict kernel (原 juscite.cases.registry / juscite.clients.book / cases-conflict-model — 43 runtime channels -> 38 exact routes incl. audit-ledger read face under /api/juscite-cases/*). Storage reuses the runtime module DB files via JUSCITE_DATA_DIR (zero data migration); M19-audit events migrated to the plugin-domain audit_events ledgers. Capability single source = upstream/ byte-identical @juscite/dsh-cases from the engine fork; the other 20 tools and 26 routes of the upstream package are deliberately NOT mounted (redundant vs the plugin's own migrated faces).",
   "main": "index.js",
   "exports": {
     ".": "./index.js",

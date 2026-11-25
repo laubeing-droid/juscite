@@ -1,8 +1,29 @@
 # @juscite/dsh-cases（池包 · 作用域挂载面 · 批7-09 / 主仓 issue #27；#124 批1a 扩容）
 
-案件风险体检（caseRisk，G-⑧）的 DSH 插件化整合面 + 案件域搬迁批1a 承接面
-（#124：runtime 过渡件 juscite.evidence.board 证据面随主-5 小木作搬迁迁入，
-模块与 8 条 runtime 路由行已退役——承接=本包 /api/juscite-cases/evidence*）。
+案件风险体检（caseRisk，G-⑧）的 DSH 插件化整合面 + 案件域搬迁批1a/1b 承接面
+（#124：runtime 过渡件 juscite.evidence.board 证据面与 juscite.cases.registry/
+juscite.clients.book/cases-conflict-model 案件域三件随主-5 小木作搬迁迁入，
+模块与 51 条 runtime 路由行已退役——承接=本包 /api/juscite-cases/* 39 条
+G2 exact 路由；判定核=registry.js 纯函数单源；审计=插件域 audit_events 账）。
+
+## #124 批1b 案件承接面（2026-11-25）
+
+- 31 条 G2 exact 路由（registry.js）：cases CRUD/search/get/detail/三域
+  （summary·strategies·risk-update）/parties×3/stages×3/notes/conflicts×2
+  （POST|GET 合并注册）/import 家族 4/autofill·analyze·recognize（501 具名
+  数据面）/ai-requests/manifest（POST|GET；caseId body|query 同收）/clients×4。
+- 利冲突定核（registry.js 纯函数，导出名与原 cases-conflict-model.ts 逐一对应，
+  probe-b7-06 E 组逐针对表零改动过验）：四级双向匹配/严重度矩阵/去重键/检索
+  条件构造/指纹/送审转案闸核全量在包。
+- 存储：`<JUSCITE_DATA_DIR>/modules/juscite.cases.registry.db` +
+  `juscite.clients.book.db` + 案件文件区（runtime 旧路径不变，零数据迁移；
+  定位链 config > JUSCITE_CASES_REGISTRY_DB/ROOT/JUSCITE_CLIENTS_BOOK_DB >
+  JUSCITE_DATA_DIR；全链无着落=挂载期具名抛错 fail-closed）。
+- 审计随迁：case.importFolder/case.create/case.manifest.set → cases 库
+  audit_events；GET /audit-events = cases+evidence 两账合并倒序读出口。
+- runtime 侧配套（不在本包）：server/cases-bridge-read.ts 只读缝（tasks-board
+  关联校验/文件区定位与 support 计数）；firstparty 三工具与 data-provider
+  路径重锚（形状零变）。
 
 ## #124 批1a 证据面（2026-11-25）
 

@@ -31,7 +31,7 @@
  */
 import { spawnSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync   } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -66,7 +66,9 @@ const { Router } = await imp('server/router.js');
 const { mountHostCapabilitiesModule } = await imp('modules/host-capabilities.js');
 const { AUDIT_MODULE_NAME, mountAuditLedgerModule } = await imp('modules/audit-ledger.js');
 const { TASKS_MODULE_NAME, mountTasksBoardModule } = await imp('modules/tasks-board.js');
-const { CASES_MODULE_NAME, mountCasesRegistryModule } = await imp('modules/cases-registry.js');
+// 【#124 批1b 起：cases 过渡件已退役——本探针改经只读桥接缝（server/cases-bridge-read，
+// node:sqlite 直读插件侧同路径库）供 tasks 关联校验/文件区定位；cases 行=建库种子。】
+const { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, openCasesBridgeRead } = await imp('server/cases-bridge-read.js');
 
 const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
 const BASELINE_LINES = [
@@ -112,21 +114,33 @@ mountHostCapabilitiesModule(router, {
 });
 const auditMounted = mountAuditLedgerModule(router, { dbPath: c3ModuleDb(AUDIT_MODULE_NAME) });
 const caseRoot = join(dataDir, 'modules', CASES_MODULE_NAME, 'cases');
-const casesMounted = mountCasesRegistryModule(router, {
-  dbPath: c3ModuleDb(CASES_MODULE_NAME),
-  caseRoot,
-  hooks: { tasksByCase: (caseId) => tasksMounted.store.listByCase(caseId) },
-});
+// cases 库种子（node:sqlite 直建=插件挂载后的同路径库形态）+ 只读桥接缝接线
+//（tasks 装配早于插件挂载的 boot 序在进程内镜像：缝懒开首试即命中已建库）。
+const { DatabaseSync } = await import('node:sqlite');
+mkdirSync(join(dataDir, 'modules'), { recursive: true });
+{
+  const db = new DatabaseSync(c3ModuleDb(CASES_MODULE_NAME));
+  db.exec(`CREATE TABLE IF NOT EXISTS cases (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, case_no TEXT, party TEXT, owner TEXT,
+    stage TEXT NOT NULL DEFAULT 'intake', summary TEXT, strategies TEXT, risk TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+  db.close();
+  const cdb = new DatabaseSync(c3ModuleDb(CLIENTS_MODULE_NAME));
+  cdb.exec(`CREATE TABLE IF NOT EXISTS client (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT, note TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+  cdb.close();
+}
 const tasksMounted = mountTasksBoardModule(router, {
   dbPath: c3ModuleDb(TASKS_MODULE_NAME),
   auditAppend: (input) => auditMounted.store.append(input),
 });
-tasksMounted.handle.setCaseExists((caseId) => casesMounted.store.get(caseId) !== undefined);
-tasksMounted.handle.setCaseWorkspace((caseId) => {
-  const c = casesMounted.store.get(caseId);
-  if (!c) return null;
-  return { dir: join(caseRoot, caseId), title: c.title };
-});
+tasksMounted.handle.setCaseExists((caseId) => openCasesBridgeRead({
+  cases: c3ModuleDb(CASES_MODULE_NAME), clients: c3ModuleDb(CLIENTS_MODULE_NAME),
+})?.caseExists(caseId) ?? false);
+tasksMounted.handle.setCaseWorkspace((caseId) => openCasesBridgeRead({
+  cases: c3ModuleDb(CASES_MODULE_NAME), clients: c3ModuleDb(CLIENTS_MODULE_NAME),
+})?.caseWorkspace(caseId, caseRoot) ?? null);
 
   const call = async (method, path, body) => {
     const resolved = router.resolve(method, path.split('?')[0]);
@@ -148,18 +162,17 @@ const CP = '/v1/juscite.cases.registry';
 console.log('== 2) mount shape ==');
 const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
 const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
-check('mount/count', '路由表 == 107（core 65 + C2 2 + audit 4【含批5-02 export】+ cases 30【含批5-02 manifest 2】+ tasks 6；T08 退役 −3，#103）', lines.length === 107, `len=${lines.length}`);
+check('mount/count', '路由表 == 77（core 65 + C2 2 + audit 4【含批5-02 export】+ tasks 6；【#124 批1b：cases 30 条随模块搬迁退役，承接=cases DSH 插件不进 runtime 表】T08 退役 −3，#103）', lines.length === 77, `len=${lines.length}`);
 check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65)).slice(0, 12)}…`);
 // 【#124 批1a 联动·既存漂移归位（2026-11-25）：tasks 段内三条 B6 残余位次旧断言 [108]/[109] 未随 #103 位次重锚（65 行后 tasks 实位 [101..106]，due/DELETE 实位 [105]/[106]）——HEAD 实跑红复现后归位，非 #124 引入】
-check('mount/tasks-tail', 'tasks 段位 [101..106]（audit 4=[67..70]、cases 30=[71..100] 后）：3 既有 + 3 B6 残余 I-1 模块段尾（PATCH :id、POST :id/due、DELETE :id）',
-  lines[71] === 'POST /v1/juscite.cases.registry/cases'
-    && lines[101] === 'POST /v1/juscite.tasks.board/tasks'
-    && lines[102] === 'GET /v1/juscite.tasks.board/tasks'
-    && lines[103] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
-    && lines[104] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
-    && lines[105] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
-    && lines[106] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
-  JSON.stringify(lines.slice(101, 107)));
+check('mount/tasks-tail', 'tasks 段位 [71..76]（audit 4=[67..70] 后；【#124 批1b：cases 段退役，tasks 前移 30】：3 既有 + 3 B6 残余 I-1 模块段尾 PATCH :id、POST :id/due、DELETE :id）',
+  lines[71] === 'POST /v1/juscite.tasks.board/tasks'
+    && lines[72] === 'GET /v1/juscite.tasks.board/tasks'
+    && lines[73] === 'POST /v1/juscite.tasks.board/tasks/:id/complete'
+    && lines[74] === 'PATCH /v1/juscite.tasks.board/tasks/:id'
+    && lines[75] === 'POST /v1/juscite.tasks.board/tasks/:id/due'
+    && lines[76] === 'DELETE /v1/juscite.tasks.board/tasks/:id',
+  JSON.stringify(lines.slice(71, 77)));
 
 // ---------------------------------------------------------------------------
 // 3) caseList：缺案 400 + 建案 + 排序
@@ -170,11 +183,19 @@ console.log('== 3) caseList (#108) ==');
   check('caselist/missing-case', 'caseId=缺案 → validation_error(400)「关联案件不存在」原文（原版 throw 消息 EXACT）',
     missing?.code === 'validation_error' && missing?.message === '关联案件不存在', JSON.stringify({ code: missing?.code, msg: missing?.message }));
 
-  const c1 = await call('POST', `${CP}/cases`, { title: '批6合成案件甲', party: '张三' });
-  const c2 = await call('POST', `${CP}/cases`, { title: '批6合成案件乙', party: '李四' });
-  const caseA = c1?.id;
-  const caseB = c2?.id;
-  if (!check('caselist/cases', 'cases 模块真装配：两合成案建成', Boolean(caseA && caseB), JSON.stringify({ a: caseA, b: caseB }))) {
+  const seedCase = (title, party) => {
+    const db = new DatabaseSync(c3ModuleDb(CASES_MODULE_NAME));
+    const id = `case_${globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10)}`;
+    db.prepare('INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at) VALUES (?, ?, NULL, ?, NULL, ?, NULL, NULL, NULL, ?, ?)')
+      .run(id, title, party, 'intake', Date.now(), Date.now());
+    db.close();
+    // 案件文件区脚手架（原 create() 四子目录同款——AGENTS.md 同步断言依赖目录在位）
+    for (const sub of ['documents', 'evidence', 'notes', 'outputs']) mkdirSync(join(caseRoot, id, sub), { recursive: true });
+    return id;
+  };
+  const caseA = seedCase('批6合成案件甲', '张三');
+  const caseB = seedCase('批6合成案件乙', '李四');
+  if (!check('caselist/cases', 'cases 库种子两合成案建成（桥接缝可读）', Boolean(caseA && caseB), JSON.stringify({ a: caseA, b: caseB }))) {
     process.exit(finish('probe-m10-tasks-residual'));
   }
 
@@ -244,13 +265,18 @@ console.log('== 3) caseList (#108) ==');
   check('sync/move-src-updated', '换案双向同步：乙案节回到「- （暂无待办）」（空清单原版形状）',
     agentsB.includes('## 待办') && agentsB.includes('- （暂无待办）') && !agentsB.includes('乙案任务'), JSON.stringify(agentsB.slice(0, 200)));
 
-  // 9) cases detail 联动
-  console.log('== 9) cases detail 联动 ==');
-  const detail = await call('GET', `${CP}/cases/${caseA}/detail`, undefined);
-  check('detail/tasks-domain', 'cases detail tasks 域注入：任务聚合非空（tasksByCase 回调；甲案 4 任务）',
-    Array.isArray(detail?.tasks) && detail.tasks.length === 4, JSON.stringify({ got: detail?.tasks?.length }));
-  check('detail/pending-note', 'pendingModules 具名注记改写：只剩 schedule 维度（tasks 维度已落）',
-    Array.isArray(detail?.pendingModules) && detail.pendingModules.includes('schedule caseId 维度') && !detail.pendingModules.some((p) => String(p).includes('tasks')), JSON.stringify(detail?.pendingModules));
+  // 9) 【#124 批1b】cases detail 联动已随模块搬迁迁至 cases DSH 插件 detail 面
+  // （tasks 域经 JUSCITE_RUNTIME_URL 回环——probe-c3-cases spawn/detail-tasks-loopback
+  // 断言覆盖）；本段保留桥接缝只读联动断言。
+  console.log('== 9) bridge-seam case lookup ==');
+  const bridge = openCasesBridgeRead({ cases: c3ModuleDb(CASES_MODULE_NAME), clients: c3ModuleDb(CLIENTS_MODULE_NAME) });
+  check('detail/bridge-lookup', '桥接缝 caseExists 命中种子行/拒未知 id（cases detail 联动=插件面，probe-c3-cases 覆盖）',
+    bridge?.caseExists(caseA) === true && bridge?.caseExists('case_nope') === false, `a=${bridge?.caseExists(caseA)}`);
+  check('detail/bridge-workspace', '桥接缝 caseWorkspace 回 {dir, title}（AGENTS.md 同步定位面）',
+    bridge?.caseWorkspace(caseA, caseRoot)?.dir === join(caseRoot, caseA)
+    && bridge?.caseWorkspace(caseA, caseRoot)?.title === '批6合成案件甲',
+    JSON.stringify(bridge?.caseWorkspace(caseA, caseRoot)));
+  bridge?.close();
 
   // 6) remove
   console.log('== 6) remove (#112) ==');
@@ -293,11 +319,13 @@ console.log('== 10) spawn HTTP full chain (HEAD build serve-entry) ==');
     const ready = await waitReady(rt, 90000);
     // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（全模块真实装配）', Boolean(ready), rt.stderr.slice(-200))) {
-      const c = await req(rt, '/v1/juscite.cases.registry/cases', { method: 'POST', body: { title: 'spawn 合成案' } });
+      // 【#124 批1b】建案经 cases DSH 插件承接面（plugin-api 分派行）；detail tasks
+      // 域 = 插件 detail 回环取真（原 runtime cases 路由已退役）。
+      const c = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', { method: 'POST', body: { title: 'spawn 合成案' } });
       const t = await req(rt, `${TP}/tasks`, { method: 'POST', body: { title: 'spawn 任务', caseId: c.json?.id, due: '2026-12-31' } });
       const list = await req(rt, `${TP}/tasks?caseId=${c.json?.id}`);
       const due = await req(rt, `${TP}/tasks/${t.json?.id}/due`, { method: 'POST', body: { due: '2027-01-05' } });
-      const detail = await req(rt, `/v1/juscite.cases.registry/cases/${c.json?.id}/detail`);
+      const detail = await req(rt, `/v1/dsh/plugin-api/api/juscite-cases/cases/detail?id=${encodeURIComponent(String(c.json?.id))}`);
       check('spawn/full-chain', 'spawn 全链：建案→建 task(caseId)→caseList 命中→setDue 生效→detail tasks 域聚合非空（over wire）',
         c.status === 200 && t.status === 200 && t.json?.caseId === c.json?.id
         && list.status === 200 && list.json?.count === 1

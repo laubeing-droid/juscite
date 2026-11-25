@@ -5,14 +5,17 @@
  * 消费方经标准接口调用（/v1/dsh/plugin-api/api/juscite-data-provider/* 分派行，
  * 步3 已接线；任何带凭据的 HTTP 客户端同一面）。
  *
- * 数据源 = **回环读 runtime 既有读路由**（不开 runtime 数据后门的正面实现）：
+ * 数据源 = **回环读既有读路由**（不开 runtime 数据后门的正面实现）：
+ *   【#124 案件域搬迁批1b（2026-11-25）：cases 四读路由上游改 cases DSH 插件
+ *   承接面（/api/juscite-cases/* 经 plugin-api 分派行）——原 runtime
+ *   /v1/juscite.cases.registry/* 行随搬迁退役；响应形状零变。】
  *
- *   GET /v1/juscite.cases.registry/cases            案件列表 {cases, count}
- *   GET /v1/juscite.cases.registry/cases/search?q=  案件搜索 {cases, count, q}
- *   GET /v1/juscite.cases.registry/cases/:id        单案
- *   GET /v1/juscite.cases.registry/cases/:id/manifest  准入 manifest（#114 追加读面）
- *   GET /v1/juscite.schedule.board/events?limit=    日程事件 {events, count}
- *   GET /v1/juscite.law.library/effectivity         效力判定（#114 追加读面）
+ *   GET /v1/dsh/plugin-api/api/juscite-cases/cases            案件列表 {cases, count}
+ *   GET /v1/dsh/plugin-api/api/juscite-cases/cases/search?q=  案件搜索 {cases, count, q}
+ *   GET /v1/dsh/plugin-api/api/juscite-cases/cases/get?id=    单案
+ *   GET /v1/dsh/plugin-api/api/juscite-cases/manifest?caseId= 准入 manifest（#114 追加读面）
+ *   GET /v1/juscite.schedule.board/events?limit=              日程事件 {events, count}
+ *   GET /v1/juscite.law.library/effectivity                   效力判定（#114 追加读面）
  *
  * 回环 = 本进程 127.0.0.1 HTTP（airplane-gate.ts「loopback 127.0.0.1 本机自进程，
  * 不出网，不过闸」既有归类；tools/runtime-face.ts 的 RUNTIME_URL 同款先例）。
@@ -56,10 +59,11 @@ export const name = 'juscite-data-provider'
  * consumers, not the model. */
 export const inject = ['connection']
 
-const CASES_SOURCE = '/v1/juscite.cases.registry'
+// #124 案件域搬迁批1b：cases 上游=插件承接面（经 plugin-api 分派行；形状零变）。
+const CASES_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases'
 const SCHEDULE_SOURCE = '/v1/juscite.schedule.board'
 // #114 本票追加读面（butler 消费方巡检三规则所需；同 loopbackRead 既有模式）。
-const MANIFEST_SOURCE = '/v1/juscite.cases.registry/cases/:id/manifest'
+const MANIFEST_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId='
 const LAW_SOURCE = '/v1/juscite.law.library/effectivity'
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
@@ -185,8 +189,8 @@ export function apply(ctx, config) {
     const q = str(url.searchParams.get('q'))
     const limit = limitParam(url)
     if (id !== '') {
-      const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/${encodeURIComponent(id)}`)
-      return json({ ok: true, source: `${CASES_SOURCE}/cases/:id`, case: single })
+      const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/get?id=${encodeURIComponent(id)}`)
+      return json({ ok: true, source: `${CASES_SOURCE}/cases/get?id=`, case: single })
     }
     if (q !== '') {
       const search = await loopbackRead(base(), `${CASES_SOURCE}/cases/search?q=${encodeURIComponent(q)}`)
@@ -218,8 +222,8 @@ export function apply(ctx, config) {
   apiRoute('/manifest', async (request) => {
     const caseId = str(new URL(request.url).searchParams.get('caseId'))
     if (caseId === '') throw providerError('manifest 需要 caseId', 400)
-    const manifest = await loopbackRead(base(), `${CASES_SOURCE}/cases/${encodeURIComponent(caseId)}/manifest`)
-    return json({ ok: true, source: `${CASES_SOURCE}/cases/:id/manifest`, manifest })
+    const manifest = await loopbackRead(base(), `${CASES_SOURCE}/manifest?caseId=${encodeURIComponent(caseId)}`)
+    return json({ ok: true, source: `${CASES_SOURCE}/manifest?caseId=`, manifest })
   })
 
   // #114 本票追加：法规效力判定读面（as_of 闭式校验在上游 requireAsOf；

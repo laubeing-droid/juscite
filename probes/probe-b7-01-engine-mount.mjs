@@ -421,8 +421,8 @@ console.log('[b7-01] M 挂载段');
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_MODULE).map((r) => r.path);
   const dpRoutes = routes.filter((r) => r.pluginId === DP_MODULE).map((r) => r.path);
   const btRoutes = routes.filter((r) => r.pluginId === BT_MODULE).map((r) => r.path);
-  check('M7/G2柜台路由', 'connection.fetch 9+8+18+9+8+5+6+4=67 条 exact 路由入 G2 柜台（flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 9=批7-08 联动；cases 8=批7-09 联动 cases/risk 1+#124 案件域搬迁批1a 证据面 7【evidence 8 通道→6 exact 面（/evidence 与 /evidence/text 双方法合并）+插件域审计只读面】；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由；butler 4=#114 联动 state/patrol/notifications/settings；HTTP 服务接线已由 #122 步3 分派行接通）',
-    wsRoutes.length === 9 && skRoutes.length === 8 && docsRoutes.length === 18 && slRoutes.length === 9 && casesRoutes.length === 8 && dpRoutes.length === 5 && btRoutes.length === 4 && routes.length === 67
+  check('M7/G2柜台路由', 'connection.fetch 9+8+18+9+39+5+6+4=98 条 exact 路由入 G2 柜台（flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 9=批7-08 联动；cases 39=批7-09 cases/risk 1+#124 批1a 证据面 7+#124 批1b 承接面 31【cases 29（CRUD/search/get/detail/三域/parties/stages/notes/conflicts/import 家族/autofill·analyze·recognize 501 具名/ai-requests/manifest）+clients 4+审计统一读面；runtime 对应 41 通道已退役】；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由；butler 4=#114 联动 state/patrol/notifications/settings；HTTP 服务接线已由 #122 步3 分派行接通）',
+    wsRoutes.length === 9 && skRoutes.length === 8 && docsRoutes.length === 18 && slRoutes.length === 9 && casesRoutes.length === 39 && dpRoutes.length === 5 && btRoutes.length === 4 && routes.length === 98
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
@@ -441,9 +441,9 @@ console.log('[b7-01] M 挂载段');
     JSON.stringify(host.clientBundles()));
 
   const audit = host.auditLogList();
-  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 58 笔[#121 批3 联动 41→47=knowledge 六工具；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 67 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；#124 联动 60→67=cases 插件证据面 7 条]，谁/键/操作/结果四元组）',
+  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 58 笔[#121 批3 联动 41→47=knowledge 六工具；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 67 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；#124 联动 60→67=批1a 证据面 7；批1b 联动 67→98=承接面 31]，谁/键/操作/结果四元组）',
     audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 58
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 67
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 98
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     JSON.stringify({ tools: audit.filter((e) => e.key === 'tools').length, connection: audit.filter((e) => e.key === 'connection').length }));
 }
@@ -558,11 +558,13 @@ console.log('[b7-01] A 回填段');
   // I-3 orphaned-turn fail-closed（server/approval-gate.ts：每 policy 先验
   // running turn，409 fail-closed）堵死——打穿=削弱不变量=禁区；本票收口面=
   // 插件工具/柜台路由面（A1-A4 实证），runtime 路由的桥接残项=业主决策（回报具名）。
-  const src = readFileSync(join(REPO, 'runtime', 'src', 'modules', 'cases-registry.ts'), 'utf8');
-  check('A6/501边界在位', 'runtime autoFill 路由具名 501 fail-closed 原样（not_implemented+待业主圈定文案在位；插件面与 runtime 路由面分域，互不冒充）',
-    src.includes('/v1/juscite.cases.registry/cases/:id/autofill') && src.includes("'not_implemented'")
+  // 【#124 批1b】501 边界随模块搬迁改在插件承接面（registry.js /autofill；原
+  // runtime cases-registry.ts 已退役——插件面即唯一数据面，桥接残项=业主决策）。
+  const src = readFileSync(join(REPO, 'plugins', 'dsh-engine', 'cases', 'registry.js'), 'utf8');
+  check('A6/501边界在位', 'cases 承接面 autofill 具名 501 fail-closed 原样（not_implemented+待业主圈定文案在位；#124 批1b 起=插件 registry.js）',
+    src.includes("bridgeMissingRoute('/autofill'") && src.includes("'not_implemented'")
     && src.includes('执行面待业主圈定批次'),
-    'cases-registry.ts autofill 501 stub 静态在位');
+    'registry.js autofill 501 stub 静态在位');
 }
 
 // =========================================================================
