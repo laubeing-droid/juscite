@@ -21,7 +21,7 @@
 
 ## 〇、一句话结论（归家提案预览，详§七）
 
-**建议不新立第八域**：知产办案按既有八域「域2 案件扩展（知产子域）」归组，承载形态=**净新 DSH 插件**（知产办案包，甲栏功能），方法文本出口=#109 手册线知产/涉外分册，2 条已放行计算候选经 JC 侧流程入包（对拍复验），脚本面=做法底稿喂后续插件票。三个拍板点+两个 UNKNOWN 呈业主（§七/§八）。
+**建议不新立第八域**：知产办案按既有八域「域2 案件扩展（知产子域）」归组，承载形态=**净新 DSH 插件**（知产办案包，甲栏功能），方法文本出口=#109 手册线知产/涉外分册，2 条已放行计算候选经 JC 侧流程入包（对拍复验），脚本面=做法底稿喂后续插件票。五项拍板点呈业主（§七 4 项+§九 新增杨卫薪预设处置 1 项）。
 
 ## 一、口径对账（票面每个数字 vs 本次实测）
 
@@ -152,11 +152,12 @@ LaTeX→MathML→OMML 可编辑 Word 公式，「失败回退保留源文本」�
 3. 2 条计算候选是否随首期进 JC（对拍基准需先对 2024-08 费率口径做当期复验）；
 4. `us-patent-claim-mapping` UNKNOWN 一句话（#110 遗留）。
 
-## 八、残项与 UNKNOWN（如实记）
+## 八、残项与 UNKNOWN（如实记；第 1 行已经 §九 改口更正）
 
 | 项 | 状态 |
 |---|---|
-| 本仓 108 预设映射表中具名的 4 件（patent-analysis/patent-download/trademark-assistant/code2patent）**盘内未定位** | UNKNOWN：`git grep -i patent`（tracked 树）仅命中 docs；`plugins/dsh-engine`、`runtime/plugins/vendor`、engine 池检出（`.tmp-dsh-study/juscite-engine`，含 `.agents/skills` 22 件与 `packages/juscite/skills`）均无 patent 预设——预设安放点待业主/后续票指认；不阻塞本票（该 4 件=参照件性质，非本票 DoD） |
+| ~~本仓 108 预设映射表中具名的 4 件盘内未定位~~ → **已改口（见 §九）**：4 件已定位 `packaging/assets-src/skills/`；首轮误报原因=git grep 只搜文件内容（且被 head -20 截断）+find 输出被 head 截断未及浅层目录 | 已闭 |
+| Harvey-labs 语料（awesome-legal-aiagent-skills）**无许可证文件**（根仅 `.gitignore`+`README.md`） | UNKNOWN：论文伴随语料+HF 数据备份自述，许可未标——**零转录**，涉外对照素材（§九） |
 | hub 77 包逐包许可/通道复核 | 未做（默认零转录已按纪律兜底），留施工票 |
 | skillhub L2 patent 487/trademark 57/copyright 57 卡 | 未复算（#109 移交口径） |
 | 主仓源码未逐行精读 | 194 py 读到 docstring/头 40–60 行层级+代表件 8 组深读；「能力描述来自目录名/文件名/文档字符串/少量文件头」=zone-scan 同口径如实记 |
@@ -170,3 +171,31 @@ LaTeX→MathML→OMML 可编辑 Word 公式，「失败回退保留源文本」�
 | 2. 归家提案（新域 vs 域 2 扩展）呈业主拍板 | **达成**：§七两案对比+推荐+4 拍板点 |
 | 3. 全程只读；Juscite 仓零代码变更 | **达成**：蒸馏区零写入（盘点器在 %TEMP%\111-scratch\）；仓内仅 docs 非代码交付物；门禁 NOT_RUN 如实记 |
 | （联动）商标/专利方法主题并入手册线移交清单（落点列3） | **达成**：附件C 111 条/88 键具名清单交 #109（#109 产正本，本票供名册） |
+
+## 九、改口补记（2026-11-25 第二轮——首轮「预设未定位」误报更正+两族新发现）
+
+**为何改口**：首轮我以「`git grep -i patent` 仅命中 docs」断言预设 4 件未定位——两个错误：①`git grep` 只搜**文件内容**不搜目录名（且输出被 head -20 截断，packaging 段未见）；②后台 `find` 命中后被 head 截断，未及浅层的 `packaging/assets-src/skills/patent-analysis` 等目录。第二轮用全量 `ls packaging/assets-src/skills`（恰 **108 项**=登记单「随包技能预设 108 个」的物理位置）+逐目录 `find` 复核，4 件全部在位。改口依据=实测命令输出，位置/内容/原因均已记。
+
+**新发现一：登记单 4 件预设全部在位且带许可声明**（`packaging/assets-src/skills/<名>/LICENSE.txt` 首部逐个读过）：
+
+| 预设 | 许可 | 作者 | 定位（SKILL.md description） | 件数 |
+|---|---|---|---|---|
+| patent-analysis | **CC BY-NC 4.0** | © 2025 杨卫薪律师（微信ywxlaw） | 中国发明/实用新型专利结构化初步分析：权要拆解/保护范围比对/侵权比对/等同分析/稳定性与无效风险/FTO/规避设计/专利价值评估（references 00-08 八册） | 24 |
+| trademark-assistant | **CC BY-NC 4.0** | 同上 | 中国商标申请：类别规划/可注册性初筛/申请材料准备；基于尼斯分类（references 内置 nice-classification-v13-2026 全 45 类+商标侵权判断标准解读） | 106 |
+| code2patent | **CC BY-NC 4.0** | 同上 | 代码项目→技术实现证据→算法/软件类说明书式交底书→「权利要求布局卡→发明专利初稿」两步法（hub 同名族的中国法对应物，references+templates 4 模板） | 16 |
+| patent-download | **MIT** | 同上 | 专利 PDF 批量下载：Google Patents 优先，多平台（platforms/：epub[CNIPA]/google_patents/gpic/patentstar[+browser]/pss/uyanip） | 21 |
+
+🔴**红旗（跨票联动）**：三件 CC BY-NC=**非商业许可**，与 #108 已砍出的 legal-visualization 预设副本**同一作者同一许可**（#108 QUARANTINE：杨卫薪 CC BY-NC 处置待业主一句话）——**杨卫薪系 4 件预设的处置问题并入同一句话拍板**；解除前禁止对照吸收（做法参照除外，同 #108 口径）。patent-download 虽 MIT 但同作者，处置随同一句话。凭据面已查：`patent-download` 账号全走 env（`_creds.py:49` `os.environ.get`）+`.env` gitignore 自检脚本，零硬编码实证。
+**对归家提案影响**：无方向性改变——4 件预设=**甲栏知产功能的在库种子参照件**（中国法内容，比 hub 族更贴），但 NC 许可使它们只能当「做法参照/结构参照」，不可转录进产品包；§七推荐案不变，**拍板点加第 5 项**（见下）。
+
+**新发现二：`packaging/assets-src/skills/awesome-legal-aiagent-skills/`（Harvey-labs/Parthenon 语料，仓内 tracked、登记单未单列）**
+
+- 自述（README:1-19）：Parthenon 论文（Geng & Liu）伴随技能语料，**1,251 skills / 24 practice areas**（实测顶层任务目录 **1,182**；多情景嵌套 119）、每任务 SKILL.md+v0/v1 两代存档。
+- 知产面：`intellectual-property/` **146 任务**，其中专利题名 **11**（compare-asserted-patent-claims-against-accused-product / draft-complaint-for-patent-infringement / draft-claim-construction-brief / identify-prior-art-deficiencies…）、商标/版权题名 0——**美国法域实务方法卡**（Harvey LAB 任务类）。
+- 许可：根目录无 LICENSE 文件（仅 README+.gitignore）→ UNKNOWN，零转录；涉外分册（#109）与判例面（#110 us-* 族）的对照素材候选。
+- 登记：本语料此前未在登记单/盘查台账具名（本票首记）；是否单独立账归业主。
+
+**拍板点修订**（§七原 4 项+新增 1 项）：
+5. 杨卫薪系 4 件预设（3×CC BY-NC+1×MIT）处置一句话——与 #108 legal-visualization 副本同一裁决；解除前只做法参照。
+
+**本节修正亦回写登记单预设映射行**（docs/internal，不入 commit）。
