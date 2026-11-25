@@ -133,8 +133,10 @@ if (!(await waitReady(rt, 90000))) {
   check('A2', 'allowList.officecli = officecli 双 id（二进制 server 内核直连的 EXACT id，批3-01）',
     Array.isArray(al?.officecli) && al.officecli.length === 2 && al.officecli.includes('officecli_officecli') && al.officecli.includes('officecli'),
     JSON.stringify(al?.officecli));
-  check('A3', '既有家族键零回归（legal=11 / gui=8 / knowledge=2 幸存者（原 14，#120 知识库清退后仅存外部法源+写作风格）/ named-exact kind 不变）',
-    al?.kind === 'named-exact' && al.legal?.length === 11 && al.gui?.length === 8 && al.knowledge?.length === 2,
+  // 文书域搬迁（2026-11-25）：legal 家族键 11→8（三文书工具迁 docs DSH 插件
+  // EXACT-NAME，静态 FIRST_PARTY 表出册；放行面随池挂载动态出线=probe-122-model-outlet B1 守卫）。
+  check('A3', '既有家族键零回归（legal=8 / gui=8 / knowledge=2 幸存者（原 14，#120 知识库清退后仅存外部法源+写作风格）/ named-exact kind 不变）',
+    al?.kind === 'named-exact' && al.legal?.length === 8 && al.gui?.length === 8 && al.knowledge?.length === 2,
     `kind=${al?.kind} legal=${al?.legal?.length} gui=${al?.gui?.length} knowledge=${al?.knowledge?.length}`);
 }
 
@@ -259,7 +261,9 @@ try {
   delete process.env.JUSCITE_SKILL_ROOTS;
 
   // --- documents 族（3） ---
-  const doc = await req(rt, '/v1/juscite.documents.shelf/documents', { method: 'POST', body: { title: '合成起诉状', content: '合成起诉状正文：请求判令偿还借款。' } });
+  // 文书域搬迁（2026-11-25）：种子文书改经 docs DSH 插件承接面
+  // /v1/dsh/plugin-api/api/juscite-docs/shelf/documents（旧 runtime 路由退役）。
+  const doc = await req(rt, '/v1/dsh/plugin-api/api/juscite-docs/shelf/documents', { method: 'POST', body: { title: '合成起诉状', content: '合成起诉状正文：请求判令偿还借款。' } });
   const documentId = doc.json?.id;
   check('D12', '种子文书在位', doc.status < 300 && Boolean(documentId), `status=${doc.status}`);
   const listDocs = unwrap(await runTool(defs.get('list_documents'), {}));

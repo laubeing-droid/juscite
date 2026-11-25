@@ -704,3 +704,66 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   （24 checks）；probe-b3-tools 种子重锚（56 checks ×2）。
 - 门禁：GATES-FIVE ALL PASS（b9=skip）。runtime/dist 重建+asar-src 两镜
   robocopy /MIR 同步（app-dir/交付 zip=打包轮另账不变）。
+
+## docs 包文书域承接面扩容（文书域搬迁，2026-11-25；主-5 搬迁序列文书域）
+
+- 来源：runtime 过渡件 `juscite.documents.shelf`（M04 文书与证据目录，21 通道
+  =20+批5-02 delivery-check）**语义移植**与 runtime 执行器 B3-3 三文书工具
+  （document_skill_execute/request_document_preferences/
+  resolve_legal_document_template）**语义移植**——新增 `shelf.js`（零上游
+  依赖：DocumentsShelf 语义逐方法移植+19 条 exact 路由挂载面+NamedApiError/
+  ShelfCasStore/resolveUnderRoot/python CLI 通道窄移植）与 `tools.js`（三工具
+  EXACT-NAME 出线+目录纯函数导出），`index.js` 两行接线（import+mount 调用，
+  上游既有面零触碰）。模块文件与三工具文件随批退役（runtime 路由行
+  203→182；执行器静态表 −3）。
+- 挂载面（+19 条 exact 路由，池 G2 98→117；池工具 58→61）：/shelf/documents
+  （GET|POST 合一）/search/trash/get/rename/content/delete/restore/purge/
+  versions（GET）/versions/save/versions/rollback/ai-turns（GET|POST 合一）/
+  ai-turns/apply/ai-turns/clear/evidence-catalogs（GET|POST 合一）/
+  evidence-catalogs/get/audit-events/delivery-check（21 通道中三处 GET+POST
+  双面合一条=G2 柜台 duplicate 判 path 不分方法，#124 批1a 同款）。响应 JSON
+  逐字段保持 runtime 版（DocumentRow/DocumentVersionRow/DocAiTurnRow/
+  EvidenceCatalogRow 原样；错误面 {code,message,details?}）。
+- 存储零数据迁移：node:sqlite 直读直写 `<JUSCITE_DATA_DIR>/modules/
+  juscite.documents.shelf.db`（四表 DDL 与 runtime 模块逐字一致；WAL）+
+  正文镜像 `<JUSCITE_DATA_DIR>/modules/juscite.documents.shelf/documents/
+  <docId>.md`（定位链 config > JUSCITE_DOCUMENTS_SHELF_DB/MIRROR >
+  JUSCITE_DATA_DIR 派生；全链无着落=挂载期具名抛错 fail-closed）。
+  better-sqlite3↔node:sqlite 同文件互读写实证（probe-c3-documents legacy-db 段）。
+- 审计随迁：document_created/renamed/content_updated/trashed/restored/purged/
+  version_rolled_back/ai_applied/evidence_catalog_saved/delivery_checked →
+  shelf 库 audit_events 表；GET /shelf/audit-events 只读面。M19 链不再收文书域
+  事件=具名记账（历史 M19 事件留在 runtime 审计账本库不合并——本域原无插件
+  审计读出口，与 cases 域两账合并形态差异具名）。
+- delivery-check 随迁：python CLI 通道跑自持 CLI
+  runtime/scripts/docx_deep_check.py（定位链 config > JUSCITE_DEEP_CHECK_SCRIPT
+  > 开发树推导；打包态脚本缺席=503 具名诚实缺席=runtime 既知残项 B1 同口径）；
+  CAS 存证（put_bytes 口径移植，与 runtime store/cas.ts 同盘上格式）；受管交付
+  根 containment（resolveUnderRoot 词法口径移植）。
+- runtime 侧只读缝：`runtime/src/server/documents-bridge-read.ts`（node:sqlite
+  直读插件侧同路径库；redaction #67 document:start 文书内容钩子经缝，模块契约
+  零改动；回收站文书 deleted_at IS NULL 拒返同口径；缝懒开=插件库文件建后
+  命中；打包态 node:sqlite 缺口=cases-bridge-read 同类既知残项）。
+  firstparty documents 三工具路径重锚（工具名/参数/响应形状零变；get_document
+  读面随承接面形状改 query 传参）。
+- 上下文管线四点接线（线程 scoped 插件工具必需面；G7 exec 扩展先例同款）：
+  ①执行器 proxyExternalCall 体带 turnId/workspace/callId（gui-tool-context
+  解析的完整上下文不再截断）；②mcp/call dsh 分支透传进 runTool jctx；
+  ③shimExecPipeline jctx 类型扩 workspace；④DshToolExec 增
+  threadId/turnId/workspace（buildExec 随 jctx 注入；缺省 undefined=工具自身
+  具名报错）。A7 门与 office fallback 资格标记=插件经 JUSCITE_RUNTIME_URL
+  回环打 runtime 既有面（data-provider 回环形态同款）。
+- 探针：probe-c3-documents 重写承接门（50 checks ×2：真宿主全池+legacy 库
+  零迁移+CRUD/search/trash/versions/ai-turns/catalogs 全行为+审计账+delivery
+  具名面+dispose+spawn 回环/镜像/退役 404）；probe-b3-tools-doc 重写承接门
+  （真 runtime 全链：catalog 记录面+document_skill_execute 真机矩阵
+  [docx/xlsx/pdf/pptx/replace/约束五连拒/结构性受限]+office fallback 资格
+  真链标记与 stdio 消费臂+preferences 真 A7 门链路+模板解析全矩阵）；
+  probe-host-route-table 重锚（总长 203→182，documents 段退役注记）；probe-
+  b502 D 段改驱动 shelf 服务（NamedApiError 同语义，CasStore 盘上格式同源）；
+  probe-m06-redaction 第 7 段改桥接缝驱动（node:sqlite 直读直写种子）；probe-
+  b3-tools-firstparty 种子路径重锚；池态四件（113/115/b7-01/b7-02）98→117
+  重锚；probe-b3-mcp A1 静态表出册负向；probe-b2-a4 MCP-2 census 三件出册；
+  probe-122-model-outlet POOL_TOOLS 58→61；probe-116 M3 docs 18→21。
+- 门禁：GATES-FIVE ALL PASS（b9=skip）。runtime/dist 重建+asar-src 两镜
+  robocopy /MIR 同步（app-dir/交付 zip=打包轮另账不变）。

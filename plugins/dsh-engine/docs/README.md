@@ -20,6 +20,20 @@ Juscite × DSH 的文书插件，几件事：
 
 向模型提供 `template_*` / `doc_export` / `learn_template` / `contract_review` /
 `evidence_list` / `document_*` 工具，并向 Client 文书面板提供同源 HTTP。
+
+5. **文书域搬迁承接面**（2026-11-25，主-5 小木作搬迁；原 runtime M04
+   `juscite.documents.shelf` 与执行器三文书工具随批退役）：
+   - `shelf.js`：/api/juscite-docs/shelf/* 19 条 exact 路由（21 通道三处
+     GET+POST 合一）——文书 CRUD/检索/回收站三态/版本链/AI 轮次/证据目录/
+     delivery-check（docx 七项深检+CAS 存证）/插件域审计账。存储零数据迁移
+     （node:sqlite 直读直写 runtime 既有 juscite.documents.shelf.db，路径
+     不变）；响应 JSON 逐字段保持 runtime 版。
+   - `tools.js`：document_skill_execute / request_document_preferences /
+     resolve_legal_document_template 三工具 EXACT-NAME 出线（语义逐字段同
+     形；A7 门与 office fallback 资格标记经 JUSCITE_RUNTIME_URL 回环 runtime
+     既有面；执行器上下文经 mcp/call 体透传入 exec）。
+   - runtime 侧只读缝 `documents-bridge-read.ts`：redaction #67 文书内容
+     钩子经缝直读本包同路径库（模块契约零改动）。
 文书预览仍用 DSH 原生 documentpreview。
 
 ## 数据

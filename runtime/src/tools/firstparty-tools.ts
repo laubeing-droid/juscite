@@ -79,7 +79,10 @@ const CASES = '/v1/dsh/plugin-api/api/juscite-cases';
 // 承接面（/api/juscite-cases/evidence* 经既有 /v1/dsh/plugin-api/* 分派行；
 // 工具名/参数/响应形状零变；read_case_material 读面随承接面形状改 query 传参）。
 const EVIDENCE = '/v1/dsh/plugin-api/api/juscite-cases';
-const DOCUMENTS = '/v1/juscite.documents.shelf';
+// 文书域搬迁（2026-11-25）：documents 三工具执行面重锚 docs DSH 插件承接面
+// （/api/juscite-docs/shelf/documents* 经既有 /v1/dsh/plugin-api/* 分派行；
+// 工具名/参数/响应形状零变；get_document 读面随承接面 G2 形状改 query 传参）。
+const DOCUMENTS = '/v1/dsh/plugin-api/api/juscite-docs/shelf';
 const SCHEDULE = '/v1/juscite.schedule.board';
 const TASKS = '/v1/juscite.tasks.board';
 const LAW = '/v1/juscite.law.library';
@@ -198,7 +201,8 @@ async function listDocuments(args: Record<string, unknown>): Promise<Record<stri
 
 async function getDocument(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const id = requireStr(args, 'documentId');
-  return face('GET', `${DOCUMENTS}/documents/${encodeURIComponent(id)}`);
+  // 承接面 G2 形状：GET /shelf/documents/get?id=（无路径参数）；响应=DocumentRow 原样。
+  return face('GET', `${DOCUMENTS}/documents/get?id=${encodeURIComponent(id)}`);
 }
 
 async function searchDocuments(args: Record<string, unknown>): Promise<Record<string, unknown>> {

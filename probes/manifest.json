@@ -914,7 +914,7 @@
     {
       "file": "probe-b3-tools-doc.mjs",
       "name": "probe-b3-tools-doc.mjs",
-      "title": "B3-3 文书四工具固化守卫（2026-11-15）。",
+      "title": "B3-3 文书三工具承接面守卫（文书域搬迁 2026-11-25 重写）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -947,7 +947,7 @@
     {
       "file": "probe-b4-cases-deep.mjs",
       "name": "probe-b4-cases-deep.mjs",
-      "title": "B4 后续 M01 案件主档 7 通道落地门（juscite.cases.registry",
+      "title": "#124 案件域搬迁批1b（主-5 小木作搬迁；登记单规则 4）：",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1563,7 +1563,7 @@
     {
       "file": "probe-c3-cases.mjs",
       "name": "probe-c3-cases.mjs",
-      "title": "C3 剩余·甲批 M01 案件主档 + M02 子资源（juscite.cases.registry）",
+      "title": "#124 案件域搬迁批1b（主-5 小木作搬迁；登记单规则 4）：案件",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1585,7 +1585,7 @@
     {
       "file": "probe-c3-clients.mjs",
       "name": "probe-c3-clients.mjs",
-      "title": "C3 剩余·甲批 M03 客户档案（juscite.clients.book）落地门。",
+      "title": "#124 案件域搬迁批1b（主-5 小木作搬迁；登记单规则 4）：客户",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1596,7 +1596,7 @@
     {
       "file": "probe-c3-documents.mjs",
       "name": "probe-c3-documents.mjs",
-      "title": "C3 剩余·乙批 M04 文书与证据目录（juscite.documents.shelf）",
+      "title": "文书域搬迁承接门（docs DSH 插件 shelf 面）",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

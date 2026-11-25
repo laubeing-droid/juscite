@@ -76,7 +76,10 @@ for (const shim of ['dsh-tools', 'schemastery', 'dsh-user-questions']) {
   symLnFn(join(REPO_ROOT, 'runtime', 'dsh-shims', '@deepseek-ai', shim), join(PLUGIN_STAGE, 'pkg', 'node_modules', '@deepseek-ai', shim), 'junction');
 }
 const { CasesRegistryStore, NamedApiError } = await import(pathToFileURL(join(PLUGIN_STAGE, 'pkg', 'registry.js')).href);
-const { mountDocumentsShelfModule } = await imp('modules/documents-shelf.js');
+// 文书域搬迁（2026-11-25）：documents 模块退役，交付深检承接面 = docs DSH 插件
+// shelf 服务（plugins/dsh-engine/docs/shelf.js；零外部包依赖=免 staging 直取）。
+// NamedApiError（shelf 面）与原 RuntimeApiError 同语义（code/status/message）。
+const { createShelfService, NamedApiError: ShelfNamedApiError } = await import(pathToFileURL(join(REPO_ROOT, 'plugins', 'dsh-engine', 'docs', 'shelf.js')).href);
 const { CasStore, CasError } = await imp('store/cas.js');
 const { RuntimeApiError } = await imp('contract/types.js');
 
@@ -336,21 +339,29 @@ console.log('== C) case material manifest + admission gate ==');
 }
 
 // ---------------------------------------------------------------------------
-// D 段：文书交付深检七项（W7；python-subprocess 通道真跑）
+// D 段：文书交付深检七项（W7；python-subprocess 通道真跑）——文书域搬迁后经
+// docs DSH 插件 shelf 服务面（HTTP 包wrapper=NamedApiError→{code,message,details}，
+// 本探针直调服务层同语义：code/status/message 逐字段同形）
 // ---------------------------------------------------------------------------
-console.log('== D) docx delivery deep check ==');
+console.log('== D) docx delivery deep check (docs plugin shelf service) ==');
 {
   const deliverRoot = join(TMP, 'deliveries');
   const casRoot = join(TMP, 'cas-d');
-  const router = new Router();
-  mountDocumentsShelfModule(router, {
-    dbPath: join(TMP, 'documents-d.db'),
-    mirrorRoot: join(TMP, 'mirror-d'),
+  const shelf = createShelfService({
+    shelfDbPath: join(TMP, 'documents-d.db'),
+    shelfMirrorRoot: join(TMP, 'mirror-d'),
     pythonLauncher: 'py -3',
-    deepCheckScript: DEEP_CHECK_SCRIPT,
-    casRoot,
-    deliveryRoot: deliverRoot,
+    shelfDeepCheckScript: DEEP_CHECK_SCRIPT,
+    shelfCasRoot: casRoot,
+    shelfDeliveryRoot: deliverRoot,
   });
+  const shelfCall = async (body) => {
+    try {
+      return { ok: await shelf.deliveryCheck(body) };
+    } catch (err) {
+      return { __err: err };
+    }
+  };
   mkdirSync(deliverRoot, { recursive: true });
 
   // 合成 docx 工厂（纯标准库；七变体 + 干净件）
@@ -386,13 +397,11 @@ print('fixtures ok')
     process.exit(finish('probe-b502-harness-absorb'));
   }
 
-  const errText = (err) => (err instanceof RuntimeApiError ? `${err.code}|${err.status}|${err.message}` : `raw:${err?.message ?? err}`);
+  const errText = (err) => (err instanceof ShelfNamedApiError ? `${err.code}|${err.status}|${err.message}` : `raw:${err?.message ?? err}`);
 
   // D1 干净件交付链：改名前后各检一次 + 双检一致 + CAS 存证
-  let d1 = null;
-  try {
-    d1 = await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: 'src_clean.docx', targetName: '交付-起诉状.docx' });
-  } catch (err) { d1 = { __err: errText(err) }; }
+  const d1r = await shelfCall({ path: 'src_clean.docx', targetName: '交付-起诉状.docx' });
+  const d1 = d1r.ok ?? { __err: errText(d1r.__err) };
   const deliveredExists = existsSync(join(deliverRoot, '交付-起诉状.docx'));
   const d1sha = String(d1?.outputSha256 ?? '');
   const d1First = d1?.firstCheck ?? {};
@@ -416,11 +425,9 @@ print('fixtures ok')
   let rejectAllOk = true;
   const rejectDetails = [];
   for (const [tag, src, marker, extra] of rejects) {
-    let err = null;
-    try {
-      await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: src, targetName: `x-${tag}.docx`, ...extra });
-    } catch (e) { err = e; }
-    const ok = err instanceof RuntimeApiError && err.code === 'validation_error' && err.status === 400 && err.message.includes(marker);
+    const r = await shelfCall({ path: src, targetName: `x-${tag}.docx`, ...extra });
+    const err = r.ok === undefined ? r.__err : null;
+    const ok = err instanceof ShelfNamedApiError && err.code === 'validation_error' && err.status === 400 && err.message.includes(marker);
     if (!ok) rejectDetails.push(`${tag}: ${errText(err)}`);
     rejectAllOk = rejectAllOk && ok;
   }
@@ -429,40 +436,34 @@ print('fixtures ok')
     rejectAllOk, rejectDetails.join(' | '));
 
   // D3 修订允许面（allow_revisions=true 放行 redline 交付）
-  let d3 = null;
-  try {
-    d3 = await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: 'src_revision.docx', targetName: 'x-rev-allowed.docx', allowRevisions: true });
-  } catch (err) { d3 = { __err: errText(err) }; }
+  const d3r = await shelfCall({ path: 'src_revision.docx', targetName: 'x-rev-allowed.docx', allowRevisions: true });
+  const d3 = d3r.ok ?? { __err: errText(d3r.__err) };
   check('D3/revision-allowed-redline',
     'allowRevisions=true → 修订件放行（redline 交付面，harness allow_revisions 同款）',
     d3?.status === 'PASS', `out=${d3?.status ?? d3?.__err}`);
 
   // D4 重名 409
-  let d4 = null;
-  try {
-    await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: 'src_clean.docx', targetName: '交付-起诉状.docx' });
-  } catch (err) { d4 = err; }
+  const d4r = await shelfCall({ path: 'src_clean.docx', targetName: '交付-起诉状.docx' });
+  const d4 = d4r.ok === undefined ? d4r.__err : null;
   check('D4/target-exists-409',
     '交付目标已存在 → 409 conflict 具名拒（不覆盖已交付件，harness output_exists_refused 同款）',
-    d4 instanceof RuntimeApiError && d4.code === 'conflict' && d4.status === 409,
+    d4 instanceof ShelfNamedApiError && d4.code === 'conflict' && d4.status === 409,
     String(d4?.message));
 
   // D5 非 docx 与路径逃逸
-  let d5txt = null;
-  try { await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: 'readme.txt' }); } catch (err) { d5txt = err; }
-  let d5esc = null;
-  try { await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: '../outside.docx' }); } catch (err) { d5esc = err; }
+  const d5txtR = await shelfCall({ path: 'readme.txt' });
+  const d5txt = d5txtR.ok === undefined ? d5txtR.__err : null;
+  const d5escR = await shelfCall({ path: '../outside.docx' });
+  const d5esc = d5escR.ok === undefined ? d5escR.__err : null;
   check('D5/docx-only-and-containment',
     '非 docx → 400 具名 docx-only；越受管根路径（../）→ 400 具名 path rejected（containment fail-closed）',
-    d5txt instanceof RuntimeApiError && d5txt.status === 400 && d5txt.message.includes('docx only')
-      && d5esc instanceof RuntimeApiError && d5esc.status === 400 && d5esc.message.includes('path rejected'),
+    d5txt instanceof ShelfNamedApiError && d5txt.status === 400 && d5txt.message.includes('docx only')
+      && d5esc instanceof ShelfNamedApiError && d5esc.status === 400 && d5esc.message.includes('path rejected'),
     `txt=${errText(d5txt)} esc=${errText(d5esc)}`);
 
   // D6 单检模式（不交付只深检）+ CAS 往返
-  let d6 = null;
-  try {
-    d6 = await call(router, 'POST', '/v1/juscite.documents.shelf/delivery-check', { path: 'src_clean.docx' });
-  } catch (err) { d6 = { __err: errText(err) }; }
+  const d6r = await shelfCall({ path: 'src_clean.docx' });
+  const d6 = d6r.ok ?? { __err: errText(d6r.__err) };
   const casStore = new CasStore(casRoot);
   let roundOk = false;
   try {

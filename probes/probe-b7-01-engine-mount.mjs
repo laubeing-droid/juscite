@@ -404,11 +404,11 @@ console.log('[b7-01] M 挂载段');
   check('M4/skills七工具', 'skills 7 工具全部落 ToolDecl（name 逐一对表）',
     SK_TOOLS.every((n) => skTools.includes(n)), skTools.sort().join(','));
 
-  check('M5/出线面', '58 工具名（9+7+18+2+1+6+1+3+2+3，docs 18=批7-02+#116 联动 learn_template/contract_review/evidence_list、flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动；knowledge 六=#121 批3 联动 ingest/search/read_page/list_pages/status/migrate；calc 三=#113 联动 formula_lookup/calc_crosscheck/calc_convert；butler 二=#114 联动 butler_patrol_now/butler_notifications；viz 三=#115 联动 render_timeline/render_relation_graph/render_flowchart）经 registerToolNames EXACT-NAME 出线（模型嘴面激活前提）',
-    WS_TOOLS.every((n) => externalNames.includes(n)) && SK_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 58,
+  check('M5/出线面', '61 工具名（9+7+21+2+1+6+1+3+2+3，docs 21=批7-02+#116 联动 learn_template/contract_review/evidence_list+文书域搬迁三件 document_skill_execute/request_document_preferences/resolve_legal_document_template[2026-11-25]、flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动；knowledge 六=#121 批3 联动 ingest/search/read_page/list_pages/status/migrate；calc 三=#113 联动 formula_lookup/calc_crosscheck/calc_convert；butler 二=#114 联动 butler_patrol_now/butler_notifications；viz 三=#115 联动 render_timeline/render_relation_graph/render_flowchart）经 registerToolNames EXACT-NAME 出线（模型嘴面激活前提）',
+    WS_TOOLS.every((n) => externalNames.includes(n)) && SK_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 61,
     externalNames.sort().join(','));
-  check('M6/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；批7-09 联动 40→41；#121 批3 起 definition.policy 闭集出线：knowledge 读四面=auto[search/read_page/list_pages/status]、写两面=on-request[ingest/migrate]；#116 docs 三件 on-request 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 on-request 50→53；#114 butler 二件 53→55=patrol_now on-request/notifications auto；#115 viz 三件 on-request 55→58）',
-    externalPolicies.length === 58
+  check('M6/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；批7-09 联动 40→41；#121 批3 起 definition.policy 闭集出线：knowledge 读四面=auto[search/read_page/list_pages/status]、写两面=on-request[ingest/migrate]；#116 docs 三件 on-request 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 on-request 50→53；#114 butler 二件 53→55=patrol_now on-request/notifications auto；#115 viz 三件 on-request 55→58；文书域搬迁三件 auto 58→61[原执行器面同 auto 口径零漂移，2026-11-25]）',
+    externalPolicies.length === 61
     && externalPolicies.filter(([, p]) => p === 'on-request').length === 53
     && ['knowledge_search', 'knowledge_read_page', 'knowledge_list_pages', 'knowledge_status', 'butler_notifications'].every((n) => externalPolicies.some(([k, p]) => k === n && p === 'auto')),
     JSON.stringify(externalPolicies));
@@ -421,8 +421,8 @@ console.log('[b7-01] M 挂载段');
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_MODULE).map((r) => r.path);
   const dpRoutes = routes.filter((r) => r.pluginId === DP_MODULE).map((r) => r.path);
   const btRoutes = routes.filter((r) => r.pluginId === BT_MODULE).map((r) => r.path);
-  check('M7/G2柜台路由', 'connection.fetch 9+8+18+9+39+5+6+4=98 条 exact 路由入 G2 柜台（flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 9=批7-08 联动；cases 39=批7-09 cases/risk 1+#124 批1a 证据面 7+#124 批1b 承接面 31【cases 29（CRUD/search/get/detail/三域/parties/stages/notes/conflicts/import 家族/autofill·analyze·recognize 501 具名/ai-requests/manifest）+clients 4+审计统一读面；runtime 对应 41 通道已退役】；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由；butler 4=#114 联动 state/patrol/notifications/settings；HTTP 服务接线已由 #122 步3 分派行接通）',
-    wsRoutes.length === 9 && skRoutes.length === 8 && docsRoutes.length === 18 && slRoutes.length === 9 && casesRoutes.length === 39 && dpRoutes.length === 5 && btRoutes.length === 4 && routes.length === 98
+  check('M7/G2柜台路由', 'connection.fetch 9+8+37+9+39+5+6+4=117 条 exact 路由入 G2 柜台（docs 37=既有 18+文书域搬迁 shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面；runtime M04 对应 21 通道已退役】，2026-11-25；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 9=批7-08 联动；cases 39=批7-09 cases/risk 1+#124 批1a 证据面 7+#124 批1b 承接面 31【cases 29（CRUD/search/get/detail/三域/parties/stages/notes/conflicts/import 家族/autofill·analyze·recognize 501 具名/ai-requests/manifest）+clients 4+审计统一读面；runtime 对应 41 通道已退役】；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由；butler 4=#114 联动 state/patrol/notifications/settings；HTTP 服务接线已由 #122 步3 分派行接通）',
+    wsRoutes.length === 9 && skRoutes.length === 8 && docsRoutes.length === 37 && slRoutes.length === 9 && casesRoutes.length === 39 && dpRoutes.length === 5 && btRoutes.length === 4 && routes.length === 117
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
@@ -441,9 +441,9 @@ console.log('[b7-01] M 挂载段');
     JSON.stringify(host.clientBundles()));
 
   const audit = host.auditLogList();
-  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 58 笔[#121 批3 联动 41→47=knowledge 六工具；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 67 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；#124 联动 60→67=批1a 证据面 7；批1b 联动 67→98=承接面 31]，谁/键/操作/结果四元组）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 58
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 98
+  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 61 笔[#121 批3 联动 41→47=knowledge 六工具；文书域搬迁联动 58→61=docs 三文书工具；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 67 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；#124 联动 60→67=批1a 证据面 7；批1b 联动 67→98=承接面 31；文书域搬迁联动 98→117=docs shelf 承接面 19 exact]，谁/键/操作/结果四元组）',
+    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 61
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 117
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     JSON.stringify({ tools: audit.filter((e) => e.key === 'tools').length, connection: audit.filter((e) => e.key === 'connection').length }));
 }

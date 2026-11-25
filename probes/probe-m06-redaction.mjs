@@ -131,7 +131,10 @@ const { Router } = await imp('server/router.js');
 const { mountHostCapabilitiesModule } = await imp('modules/host-capabilities.js');
 const { AUDIT_MODULE_NAME, mountAuditLedgerModule } = await imp('modules/audit-ledger.js');
 const { REDACTION_MODULE_NAME, mountRedactionAnonymizerModule } = await imp('modules/redaction-anonymizer.js');
-const { DOCUMENTS_MODULE_NAME, mountDocumentsShelfModule } = await imp('modules/documents-shelf.js');
+// 文书域搬迁（2026-11-25）：documents-shelf 模块退役——#67 钩子改经只读桥接缝
+// （node:sqlite 直读插件侧同路径库；文书行由本探针按原 DDL 直写种子）。
+const { openDocumentsBridgeRead } = await imp('server/documents-bridge-read.js');
+const { DatabaseSync } = await import('node:sqlite');
 
 const dataDir = mkdtempSync(join(tmpdir(), 'juscite-m06-'));
 const stubDir = mkdtempSync(join(tmpdir(), 'juscite-m06-stub-'));
@@ -223,9 +226,12 @@ const mounted = mountRedactionAnonymizerModule(router, {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   check('mount/count', '路由表 == 88（core 65 + C2 2 + audit 4【批5-02 export】+ redaction 17；T08 退役 −3，#103）', lines.length === 88, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  const ok = REDACTION_ROUTES_17.every((want, i) => lines[74 + i] === want);
-  check('mount/tail-pos', 'redaction 17 条逐位追加在 audit 段之后：[105..121]（批5-02 audit export 段内追加 +1 后移）', ok,
-    JSON.stringify(lines.slice(79, 96)));
+  // 既存漂移归位（2026-11-25 文书域搬迁批注）：[74..] 断言=更早装配序化石，
+  // HEAD 实跑红复现（本探针装配=core 65+C2 2+audit 4[67..70]+redaction 17
+  // [71..87]=88），非本票引入；位次归位 [71..87]，断言面零弱化。
+  const ok = REDACTION_ROUTES_17.every((want, i) => lines[71 + i] === want);
+  check('mount/tail-pos', 'redaction 17 条逐位追加在 audit 段之后：[71..87]（audit 4 行=[67..70]，含批5-02 export）', ok,
+    JSON.stringify(lines.slice(71, 88)));
 }
 
 // ---------------------------------------------------------------------------
@@ -421,30 +427,33 @@ console.log('== 3) pipeline_stage events (in-process recorder) ==');
 }
 
 // ---------------------------------------------------------------------------
-// 7) #67 document:start（documents-shelf 钩子两段式回接）
+// 7) #67 document:start（文书域搬迁后：钩子经只读桥接缝读插件侧同路径库；
+//    文书行按原 DDL 直写种子，node:sqlite 直读直写同一 SQLite 文件）
 // ---------------------------------------------------------------------------
-console.log('== 7) document start (shelf hook, dedupe, stale-marking) ==');
+console.log('== 7) document start (shelf hook via bridge seam, dedupe, stale-marking) ==');
 {
-  const documentsMounted = mountDocumentsShelfModule(router, {
-    dbPath: join(dataDir, 'modules', `${DOCUMENTS_MODULE_NAME}.db`),
-    mirrorRoot: join(dataDir, 'modules', DOCUMENTS_MODULE_NAME, 'documents'),
-  });
-  documentsMounted.setAuditAppend(auditAppend);
-  mounted.setDocumentContent((documentId) => {
-    const doc = documentsMounted.store.get(documentId);
-    return doc ? { title: doc.title, content: doc.content, caseId: doc.caseId } : null;
-  });
+  const shelfDbPath = join(dataDir, 'modules', 'juscite.documents.shelf.db');
+  mkdirSync(join(dataDir, 'modules'), { recursive: true });
+  const shelfDb = new DatabaseSync(shelfDbPath);
+  shelfDb.exec(`CREATE TABLE IF NOT EXISTS document (
+    id TEXT PRIMARY KEY, case_id TEXT, title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '', deleted_at INTEGER,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);`);
+  const insertDoc = shelfDb.prepare(
+    'INSERT INTO document (id, case_id, title, content, deleted_at, created_at, updated_at) VALUES (?, NULL, ?, ?, NULL, ?, ?)');
+  const now = 1700000000000;
+  insertDoc.run('doc_m06_seed', '代理合同初稿', '甲方：李四（合成名）……\n联系方式 13900001234（合成号）。\n', now, now);
+
+  // 只读桥接缝（生产装配同款：http-server documentsBridgeNow 懒开复用）。
+  const documentsBridge = openDocumentsBridgeRead(shelfDbPath);
+  mounted.setDocumentContent((documentId) => documentsBridge?.documentContent(documentId) ?? null);
 
   const noHook404 = await call('POST', `${P}/documents/doc_missing/jobs`, {});
   check('document/notfound', '未知文书 → not_found（钩子已接，查无此件）', noHook404?.code === 'not_found', JSON.stringify(noHook404));
 
-  const created = await call('POST', '/v1/juscite.documents.shelf/documents', {
-    title: '代理合同初稿',
-    content: '甲方：李四（合成名）……\n联系方式 13900001234（合成号）。\n',
-  });
-  const docId = created?.id;
+  const docId = 'doc_m06_seed';
   const docJob = await call('POST', `${P}/documents/${docId}/jobs`, {});
-  check('document/start', '#67 document:start → 文书源入账 + 任务入队',
+  check('document/start', '#67 document:start → 文书源入账 + 任务入队（经桥接缝读插件侧同路径库）',
     docJob?.source?.origin === 'document' && docJob?.source?.documentId === docId && ['queued', 'processing'].includes(docJob?.job?.status),
     JSON.stringify(docJob).slice(0, 220));
   const docJobRow = await waitFor(async () => {
@@ -456,12 +465,15 @@ console.log('== 7) document start (shelf hook, dedupe, stale-marking) ==');
   const again = await call('POST', `${P}/documents/${docId}/jobs`, {});
   check('document/dedupe', '同内容再启动幂等（sha 去重复用同源）', again?.source?.id === docJob?.source?.id, JSON.stringify({ again: again?.source?.id, first: docJob?.source?.id }));
 
-  await call('POST', `/v1/juscite.documents.shelf/documents/${docId}/content`, { content: '甲方：王五（合成改名）……\n新联系方式 13700005678（合成号）。\n' });
+  shelfDb.prepare('UPDATE document SET content = ?, updated_at = ? WHERE id = ?')
+    .run('甲方：王五（合成改名）……\n新联系方式 13700005678（合成号）。\n', now + 1, docId);
   const third = await call('POST', `${P}/documents/${docId}/jobs`, {});
   check('document/new-version-new-source', '内容变更 → 新源（原版语义），同源不误复用', third?.source?.id !== docJob?.source?.id, JSON.stringify({ third: third?.source?.id, first: docJob?.source?.id }));
   const sourcesAll = await call('GET', `${P}/sources`);
   const oldRow = sourcesAll?.sources?.find((s) => s.id === docJob?.source?.id);
   check('document/old-stale', '旧源标记 stale（原版 stale-marking 同构）', oldRow?.status === 'stale', JSON.stringify(oldRow));
+  try { shelfDb.close(); } catch { /* disposable */ }
+  try { documentsBridge?.close(); } catch { /* disposable */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -471,8 +483,11 @@ console.log('== 8) dispose ==');
 {
   mounted.host.disposeModule(REDACTION_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule 后还原（dispose 快照=mount 88+documents 21−redaction 17=92；audit/entries 在 [67]；T08 退役 −3，#103）',
-    lines.length === 92 && lines[67] === 'POST /v1/juscite.audit.ledger/entries', `len=${lines.length}`);
+  // 既存漂移归位（2026-11-25 文书域搬迁批注）：92=documents 21 化石算术，
+  // 本探针装配无 documents 模块（#67 钩子改经只读桥接缝，段 7）——dispose 后
+  // 88−17=71，audit/entries 在 [67]；HEAD 实跑红复现，非本票引入。
+  check('dispose/restore', 'disposeModule 后还原（dispose 快照=mount 88−redaction 17=71；audit/entries 在 [67]）',
+    lines.length === 71 && lines[67] === 'POST /v1/juscite.audit.ledger/entries', `len=${lines.length}`);
 }
 
 // ---------------------------------------------------------------------------

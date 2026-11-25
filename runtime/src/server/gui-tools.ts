@@ -41,13 +41,12 @@ export type GuiToolName = (typeof GUI_TOOL_NAMES)[number];
 export const SKILL_TOOL_NAMES = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'] as const;
 export type SkillToolName = (typeof SKILL_TOOL_NAMES)[number];
 
-/** B3-3 文书四工具: document_skill_execute needs the thread workspace, the
- * preferences ask needs the owning thread, and request_office_fallback needs
- * the exact (threadId, turnId) key of the eligibility registry. Same ladder. */
+/** B3-3 文书四工具退役注记（文书域搬迁，2026-11-25）：三件已迁 docs 插件；
+ * request_office_fallback 需 runtime 资格注册表精确键（threadId, turnId）。Same ladder. */
 export const DOC_TOOL_NAMES = [
-  'document_skill_execute',
-  'request_document_preferences',
-  'resolve_legal_document_template',
+  // 文书域搬迁（2026-11-25）：三件 → docs DSH 插件承接（EXACT-NAME；上下文经
+  // gui-tool-context 解析后随 mcp/call 体透传）——本阶梯只余
+  // request_office_fallback（不属本票搬迁面：需要 runtime 资格注册表精确键）。
   'request_office_fallback',
 ] as const;
 export type DocToolName = (typeof DOC_TOOL_NAMES)[number];

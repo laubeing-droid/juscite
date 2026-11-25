@@ -213,6 +213,10 @@ writeFileSync(CONTRACT, docxOf(CONTRACT_PARAS));
 // ----------------------------------------------------------- rig（真宿主）----
 
 const dataDir = mkdtempSync(join(tmpdir(), 'juscite-p116-host-'));
+// 文书域搬迁（2026-11-25）：cases 证据面+docs shelf 面两承接面 storage 定位链需
+// JUSCITE_DATA_DIR（serve-entry 生产注入缝同款；#124 批1a 探针种子先例）——
+// 缺省 = 两面包 fail-closed 拒开（挂载期具名抛错，非静默）。
+process.env.JUSCITE_DATA_DIR = dataDir;
 process.on('exit', () => { try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* disposable */ } });
 const store = openStore(dataDir);
 const bus = new EventBus(store);
@@ -268,8 +272,8 @@ console.log('[p116] M 挂载段');
     report.started.map((r) => r.module).join(','));
 
   const docsTools = host.moduleHost().toolsOf(DOCS_MODULE).map((t) => t.name);
-  check('M3/docs十八工具', 'docs 18 工具（15 既有 + #116 learn_template/contract_review/evidence_list 三件）落 ToolDecl（name 逐一对表）',
-    DOCS_TOOLS_116.every((n) => docsTools.includes(n)) && docsTools.length === 18,
+  check('M3/docs十八工具', 'docs 21 工具（15 既有 + #116 三件 + 文书域搬迁 document_skill_execute/request_document_preferences/resolve_legal_document_template 三件）落 ToolDecl（name 逐一对表）',
+    DOCS_TOOLS_116.every((n) => docsTools.includes(n)) && docsTools.length === 21,
     docsTools.sort().join(','));
 
   check('M4/出线面', '#116 三新工具名经 registerToolNames EXACT-NAME 出线（15 既有名仍在）',

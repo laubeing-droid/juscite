@@ -364,9 +364,12 @@ try {
       // B3-2: the skill quartet shares the juscite-gui MCP server (work order
       // §①: register into the existing B2-1 server), so the catalog is 12 now.
       const B3_SKILLS = ['search_skills', 'load_skill', 'refresh_skills', 'install_skill'];
-      // B3-3 文书三工具常驻；request_office_fallback 按资格动态显隐（初始无
-      // 结构性受限资格 → 不广告），其广告面由 probe-b3-tools-doc C1 守卫。
-      const B3_DOCS = ['document_skill_execute', 'request_document_preferences', 'resolve_legal_document_template'];
+      // B3-3 文书三工具 2026-11-25 文书域搬迁出册（→ docs DSH 插件 EXACT-NAME
+      // 承接，动态广告面=probe-122-model-outlet 守卫；本探针执行器子进程对
+      // stub 面 catalog 空=静态 census 面）；request_office_fallback 按资格
+      // 动态显隐（初始无结构性受限资格 → 不广告），广告面由
+      // probe-b3-tools-doc C1 守卫。
+      const B3_DOCS = [];
       // B3-4 合规与上下文 trio 注册进同一 juscite-gui server（数据合规 /
       // 事实核验终稿 / 上下文压缩）。C2 知识库工具同 server 注册（ROADMAP
       // B5, 2026-11-16；原 14 工具，2026-11-24 #120 知识库清退后仅存 2 个不
@@ -402,7 +405,7 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-3 文书三 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（F2 学习六、C2 存库 12+1、K3 账号三 2026-11-24 清退出册）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3 技能四 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（F2 学习六、C2 存库 12+1、K3 账号三 2026-11-24 清退出册；B3-3 文书三 2026-11-25 文书域搬迁迁 docs 插件出册）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
