@@ -27,7 +27,7 @@
  */
 import { spawnSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -95,7 +95,9 @@ process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true })
 const { Router } = await imp('server/router.js');
 const { mountHostCapabilitiesModule } = await imp('modules/host-capabilities.js');
 const { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } = await imp('modules/support-diagnostics.js');
-const { CASES_MODULE_NAME, mountCasesRegistryModule } = await imp('modules/cases-registry.js');
+// 【#124 批1b 起：cases 过渡件已退役——计数改经只读桥接缝（server/cases-bridge-read，
+// node:sqlite 直读插件侧同路径库）；cases 行=建库种子。】
+const { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, openCasesBridgeRead } = await imp('server/cases-bridge-read.js');
 
 // 装配：core 99 基线重放 → C2 → cases（负向断言的数据源）→ support（I-1 追加；
 // tableCounts 注入真实 cases store；isOffline 可变闭包）
@@ -109,11 +111,36 @@ mountHostCapabilitiesModule(router, {
   store: { getThread: () => undefined, getTurn: () => undefined, listItemsOfTurn: () => [] },
   bus: { emit: () => ({ seq: 0 }) },
 });
-const casesMounted = mountCasesRegistryModule(router, { dbPath: join(dataDir, 'modules', `${CASES_MODULE_NAME}.db`) });
+// cases 库种子（node:sqlite 直建=插件挂载后同路径库形态；两行=桥接缝计数非零证）
+{
+  const { DatabaseSync } = await import('node:sqlite');
+  mkdirSync(join(dataDir, 'modules'), { recursive: true });
+  const db = new DatabaseSync(join(dataDir, 'modules', `${CASES_MODULE_NAME}.db`));
+  db.exec(`CREATE TABLE IF NOT EXISTS cases (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, case_no TEXT, party TEXT, owner TEXT,
+    stage TEXT NOT NULL DEFAULT 'intake', summary TEXT, strategies TEXT, risk TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+  db.prepare('INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at) VALUES (?, ?, NULL, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)')
+    .run('case_seed_1', '种子案甲', 'intake', Date.now(), Date.now());
+  db.prepare('INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at) VALUES (?, ?, NULL, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)')
+    .run('case_seed_2', '种子案乙', 'intake', Date.now(), Date.now());
+  db.close();
+  const cdb = new DatabaseSync(join(dataDir, 'modules', `${CLIENTS_MODULE_NAME}.db`));
+  cdb.exec(`CREATE TABLE IF NOT EXISTS client (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT, note TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+  cdb.close();
+}
 let offline = false;
 const mounted = mountSupportDiagnosticsModule(router, {
   appVersion: 'probe-0.0.1',
-  tableCounts: () => ({ cases: casesMounted.store.count(), support: 0 }),
+  tableCounts: () => ({
+    cases: openCasesBridgeRead({
+      cases: join(dataDir, 'modules', `${CASES_MODULE_NAME}.db`),
+      clients: join(dataDir, 'modules', `${CLIENTS_MODULE_NAME}.db`),
+    })?.counts().cases ?? 0,
+    support: 0,
+  }),
   isOffline: () => offline,
 });
 
@@ -141,12 +168,12 @@ const EXPECTED_TAIL = [
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   // 批6-04（issue #18）：core 99→98 重锚；132→134 修正=批5-02 cases manifest 2 条
   // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
-  check('mount/count', '路由表 == 101（core 65 + C2 2 + cases 30【28 + 批5-02 manifest 2】+ support 4；T08 退役 −3，#103）', lines.length === 101, `len=${lines.length}`);
+  check('mount/count', '路由表 == 71（core 65 + C2 2 + support 4；【#124 批1b：cases 30 条随模块搬迁退役，承接=cases DSH 插件不进 runtime 表】T08 退役 −3，#103）', lines.length === 71, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
   // 【#124 批1a 联动·既存漂移归位（2026-11-25）：tail-pos 位次未随 #103 count 重锚（65 行后 support 实位 [97..100]，旧断言仍钉 [100..103]=#100 68 行时代值）——HEAD 实跑红复现后归位，非 #124 引入】
-  check('mount/tail-pos', 'support 4 条逐位追加在 [97..100]（cases 30 条在 [67..96]）', EXPECTED_TAIL.every((want, i) => lines[97 + i] === want), JSON.stringify(lines.slice(97, 101)));
+  check('mount/tail-pos', 'support 4 条逐位追加在 [67..70]（【#124 批1b：cases 段退役】）', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(67, 71)));
   check('mount/prefix', 'support 路由均带 /v1/juscite.support.diagnostics/ 前缀（module_route_prefix 校验面）',
-    lines.slice(97, 101).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(97, 101)));
+    lines.slice(67, 71).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(67, 71)));
   check('mount/capability', 'capability 簿记 1 条（juscite.support.diagnostics.pkg，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.support.diagnostics.pkg', title: 'Support diagnostics (in-process, no case content)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)));
@@ -161,8 +188,8 @@ console.log('== 3) diagnostics package ==');
   const keys = pkg ? Object.keys(pkg).sort() : [];
   check('pkg/fields', 'GET diagnostics → 白名单七键（appVersion/platform/arch/generatedAt/licenseState/tableCounts/contentDeclaration）',
     JSON.stringify(keys) === JSON.stringify(['appVersion', 'arch', 'contentDeclaration', 'generatedAt', 'licenseState', 'platform', 'tableCounts']), JSON.stringify(keys));
-  check('pkg/values', '包值命中注入（appVersion=probe-0.0.1；tableCounts.cases=0；contentDeclaration=no-case-content）',
-    pkg?.appVersion === 'probe-0.0.1' && pkg?.tableCounts?.cases === 0 && pkg?.contentDeclaration === 'no-case-content'
+  check('pkg/values', '包值命中注入（appVersion=probe-0.0.1；tableCounts.cases=2【桥接缝读种子库】；contentDeclaration=no-case-content）',
+    pkg?.appVersion === 'probe-0.0.1' && pkg?.tableCounts?.cases === 2 && pkg?.contentDeclaration === 'no-case-content'
       && typeof pkg?.platform === 'string' && typeof pkg?.arch === 'string' && !Number.isNaN(Date.parse(pkg?.generatedAt)),
     JSON.stringify(pkg));
 }
@@ -173,13 +200,16 @@ console.log('== 3) diagnostics package ==');
 console.log('== 4) negative: no case content ==');
 {
   const CANARY = '金吾卫街十八号绝密案名Canary-8f2c';
-  const created = await call('POST', '/v1/juscite.cases.registry/cases', { title: CANARY, caseNo: '(2026)密初888号', party: CANARY });
-  if (!created?.id) {
-    check('negative/canary-seeded', '负向断言前置：案名金丝雀写入 cases 库', false, JSON.stringify(created));
-  } else {
+  // 【#124 批1b】金丝雀经桥接缝同路径库直写（原 runtime cases 路由已退役）
+  const { DatabaseSync } = await import('node:sqlite');
+  const canaryDb = new DatabaseSync(join(dataDir, 'modules', `${CASES_MODULE_NAME}.db`));
+  canaryDb.prepare('INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at) VALUES (?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)')
+    .run('case_canary', CANARY, '(2026)密初888号', 'intake', Date.now(), Date.now());
+  canaryDb.close();
+  {
     const pkg = await call('GET', '/v1/juscite.support.diagnostics/diagnostics', undefined);
     const raw = JSON.stringify(pkg);
-    check('negative/canary-seeded', '负向断言前置：案名金丝雀写入 cases 库（tableCounts.cases=1）', pkg?.tableCounts?.cases === 1, `cases=${pkg?.tableCounts?.cases}`);
+    check('negative/canary-seeded', '负向断言前置：案名金丝雀写入 cases 库（桥接缝计数 cases=3）', pkg?.tableCounts?.cases === 3, `cases=${pkg?.tableCounts?.cases}`);
     check('negative/no-leak', '诊断包不含案名串（负向断言：JSON.stringify 包全文 indexOf(CANARY) === -1，构造白名单机检）',
       !raw.includes(CANARY) && !raw.includes('(2026)密初888号'), `len=${raw.length} leak=${raw.includes(CANARY)}`);
   }
@@ -213,8 +243,8 @@ console.log('== 6) dispose ==');
 {
   mounted.host.disposeModule(SUPPORT_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(support) 后路由表还原 97（cases 30 段保留，只移除自己不重排）',
-    lines.length === 97 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+  check('dispose/restore', 'disposeModule(support) 后路由表还原 67（【#124 批1b：cases 段退役，只移除自己不重排】）',
+    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
     `len=${lines.length} at65=${lines[65]} at66=${lines[66]}`);
   check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === SUPPORT_MODULE_NAME)?.status === 'disposed');
 }

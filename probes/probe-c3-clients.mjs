@@ -1,29 +1,31 @@
 #!/usr/bin/env node
 /**
- * probe-c3-clients — C3 剩余·甲批 M03 客户档案（juscite.clients.book）落地门。
- * 设计依据 = docs/internal/port-plan-modular-20261117.md §5.3 M03 + §5.7（➖ 无适配：
- * 五个自有仓均无「客户」概念，R5 属「1、2 都不行 → 新写」）。
+ * probe-c3-clients — #124 案件域搬迁批1b（主-5 小木作搬迁；登记单规则 4）：客户
+ * 名册（原 runtime 模块 juscite.clients.book，M03）承接门。承接面 = cases DSH
+ * 插件 /api/juscite-cases/clients*（G2 exact 动词路由形状，响应 JSON 逐字段保持
+ * runtime 版）。删除保护软引用 = 插件包内化（原宿主两段式 setCaseRefsLookup
+ * 回接随搬迁取消，cases store 直查）。
  *
  * 断言：
  *   1. build        HEAD 源码临时 tsc 构建成功；
- *   2. mount        core 99 + C2 2 + clients 5 = 106；5 条逐位追加（I-1）；
- *                   前 98 sha == 基线；capability 簿记 1 条；
- *   3. crud         POST clients → 回执 {id,name}；GET 列表命中；PATCH 改档
- *                   回读；缺 name → validation_error(400)；
- *   4. softref      两段式软引用（§5.3 M03 数据边界「软引用 + host 校验，
- *                   不建跨库外键」）：setCaseRefsLookup 注入引用回调后
- *                   GET :id/cases 回显案件引用；DELETE 有引用 → conflict(409)
- *                   具名拒绝（**不级联删**，M03 验收草案）；回调清空后
- *                   DELETE 成功；DELETE 不存在 → not_found(404)；
- *   5. dispose      disposeModule 后路由表还原 101；
- *   6. spawn        stub runtime HTTP 全链（HEAD 构建直跑 serve-entry）：
- *                   POST/GET clients 200；模块 DB 落 <dataDir>/modules/。
+ *   2. mount        真宿主 mountFromManifest（真池 12 包）→ started=12/failed=0；
+ *                   clients 四条 exact 路由在册（/clients、/clients/update、
+ *                   /clients/delete、/clients/cases）；
+ *   3. crud         POST /clients → 回执；GET /clients?limit= 倒序列表；
+ *                   POST /clients/update 改档（name/contact/note 子集）；
+ *   4. guards       缺 name 400；contact 非串 400；未知 id update/delete 404；
+ *   5. refs         建案挂名（POST /cases party=客户名 + party clientName 软引用）
+ *                   → GET /clients/cases?id= 软引用列表命中；POST /clients/delete
+ *                   有引用 → 409 conflict 具名拒绝（不级联删；caseIds 回显）；
+ *                   删引用案件后再删 → deleted:true（保护解除）；
+ *   6. dispose+spawn stub runtime HTTP 全链：POST /clients 经 plugin-api 200；
+ *                   DB 落 <dataDir>/modules/juscite.clients.book.db（旧路径不变）；
+ *                   旧 runtime 路由 404；disposeAll 柜台清空。
  *
- * 口径：纯进程内 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs）。
+ * 口径：纯进程内真宿主 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs）。
  * 用法：node probes/probe-c3-clients.mjs   （全绿 exit 0；破线 exit 1）
  */
 import { spawnSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,44 +36,10 @@ ensureAbiCompatibleNode();
 
 const { check, finish } = makeChecks();
 
-const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;
-const BASELINE_LINES = [
-  'GET /v1/runtime/info', 'GET /v1/threads', 'POST /v1/threads', 'GET /v1/threads/:id', 'PATCH /v1/threads/:id',
-  'DELETE /v1/threads/:id', 'POST /v1/threads/:id/turns', 'GET /v1/threads/:id/turns/:turnId',
-  'POST /v1/threads/:id/turns/:turnId/interrupt', 'POST /v1/threads/:id/turns/:turnId/steer', 'GET /v1/usage',
-  'POST /v1/threads/:id/fork', 'GET /v1/threads/:id/goal', 'POST /v1/threads/:id/goal',
-  'DELETE /v1/threads/:id/goal', 'GET /v1/threads/:id/todos', 'POST /v1/threads/:id/todos',
-  'DELETE /v1/threads/:id/todos', 'POST /v1/threads/:id/compact', 'POST /v1/sessions/:id/resume-thread',
-  'GET /v1/runtime/gui-tool-context', 'POST /v1/runtime/office-fallback/mark', 'POST /v1/runtime/office-fallback/consume',
-  'GET /v1/runtime/office-fallback/status', 'POST /v1/runtime/approvals/ask', 'POST /v1/runtime/tool-updates',
-  'POST /v1/approvals/:id', 'POST /v1/user-inputs/:id', 'POST /v1/user-input/:id', 'POST /v1/runtime/user-inputs/ask',
-  'GET /v1/attachments', 'POST /v1/attachments', 'POST /v1/attachments/from-file', 'GET /v1/attachments/diagnostics',
-  'GET /v1/attachments/:id', 'GET /v1/attachments/:id/content', 'GET /v1/memory', 'POST /v1/memory',
-  'GET /v1/memory/diagnostics', 'PATCH /v1/memory/:id', 'DELETE /v1/memory/:id', 
-  
-  
-  
-  
-  
-  
-  'GET /v1/skills', 'POST /v1/skills/refresh', 'POST /v1/skills/install', 'GET /v1/skills/:id',
-  'GET /v1/runtime/tools', 'GET /v1/runtime/models', 'GET /v1/runtime/mcp/catalog', 'POST /v1/runtime/mcp/call',
-  'POST /v1/runtime/mcp/refresh', 'GET /v1/runtime/tool-catalog', 'POST /v1/runtime/tool-catalog/changed',
-  'POST /v1/runtime/delegation/child-run', 'GET /v1/runtime/delegation/diagnostics', 'POST /v1/model/generate', 'GET /data-compliance/environment', 'POST /data-compliance/tasks',
-  'GET /data-compliance/tasks', 'GET /data-compliance/tasks/:id', 'DELETE /data-compliance/tasks/:id',
-  'GET /data-compliance/tasks/:id/progress', 'GET /data-compliance/tasks/:id/files/:fileKey',
-  'GET /data-compliance/tasks/:id/input', 'GET /v1/runtime/data-compliance/tasks/:id', 'POST /v1/runtime/compress-context',
-];
-if (BASELINE_LINES.length !== 65) { console.error('FATAL: baseline must be 65'); process.exit(1); }
-const shaOf = (ls) => createHash('sha256').update(ls.join('\n'), 'utf8').digest('hex');
-
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const RT = join(REPO_ROOT, 'runtime');
 const TSC = join(RT, 'node_modules', 'typescript', 'bin', 'tsc');
 
-// ---------------------------------------------------------------------------
-// 1) HEAD 源码临时构建
-// ---------------------------------------------------------------------------
 console.log('== 1) fresh tsc build of HEAD source ==');
 const BUILD = join(RT, `.probe-build-c3-clients-${process.pid}`);
 const builtOk = (() => {
@@ -89,133 +57,119 @@ if (!check('build/fresh', 'HEAD 源码临时 tsc 构建成功（exit 0）', buil
 const imp = (rel) => import(pathToFileURL(join(BUILD, rel)).href);
 process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true }); } catch {} });
 
-const { Router } = await imp('server/router.js');
-const { mountHostCapabilitiesModule } = await imp('modules/host-capabilities.js');
-const { CLIENTS_MODULE_NAME, mountClientsBookModule } = await imp('modules/clients-book.js');
+const CASES_PLUGIN = 'juscite.bridge.juscite-cases';
+const API = '/api/juscite-cases';
+const PLUGIN_API = '/v1/dsh/plugin-api/api/juscite-cases';
 
-// 装配：core 99 基线重放 → C2 → clients（I-1 追加）
-const dataDir = mkdtempSync(join(tmpdir(), 'juscite-c3-clients-'));
-const router = new Router();
-for (const line of BASELINE_LINES) {
-  const sp = line.indexOf(' ');
-  router.add(line.slice(0, sp), line.slice(sp + 1), () => ({}));
-}
-mountHostCapabilitiesModule(router, {
-  store: { getThread: () => undefined, getTurn: () => undefined, listItemsOfTurn: () => [] },
-  bus: { emit: () => ({ seq: 0 }) },
+const hostDataDir = mkdtempSync(join(tmpdir(), 'juscite-c3-clients-host-'));
+process.env.JUSCITE_DATA_DIR = hostDataDir;
+
+console.log('== 2) real-host mount ==');
+const { openStore } = await imp('store/db.js');
+const { EventBus } = await imp('server/events.js');
+const { ApprovalGate } = await imp('server/approval-gate.js');
+const { UserInputGate } = await imp('server/user-input-gate.js');
+const { DshPluginHost } = await imp('host/dsh/host.js');
+
+const store = openStore(hostDataDir);
+const bus = new EventBus(store);
+const gate = new ApprovalGate(store, bus, { timeoutMs: 120_000 });
+const userInputGate = new UserInputGate();
+const host = new DshPluginHost({
+  dataDir: hostDataDir,
+  store, bus, gate, userInputGate,
+  approvalPolicy: 'auto',
+  registerToolNames: () => {},
+  registerToolPolicies: () => {},
 });
-const mounted = mountClientsBookModule(router, { dbPath: join(dataDir, 'modules', `${CLIENTS_MODULE_NAME}.db`) });
 
-const call = async (method, path, body) => {
-  const resolved = router.resolve(method, path.split('?')[0]);
-  if (!resolved || resolved === 'method_mismatch') return { noRoute: true };
-  try {
-    return await resolved.handler({}, { params: resolved.params ?? {}, query: new URLSearchParams(path.split('?')[1] ?? '') }, body, undefined);
-  } catch (err) {
-    return { thrown: true, message: err?.message, ...err };
-  }
+const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
+const routeOf = (path) => host.connectionFetchRoutesList().find((r) => r.path === path);
+const call = async (method, pathWithQuery, body) => {
+  const path = pathWithQuery.split('?')[0];
+  const route = routeOf(path);
+  if (!route) return { noRoute: true };
+  const res = await route.fetch(new Request(`http://127.0.0.1${pathWithQuery}`, {
+    method,
+    ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}),
+  }));
+  return { status: res.status, json: await res.json().catch(() => null) };
 };
 
-// ---------------------------------------------------------------------------
-// 2) mount：106 条 + 追加位 + 前 98 sha + capability 簿记
-// ---------------------------------------------------------------------------
-console.log('== 2) mount: append-only + I-1 snapshot ==');
-const EXPECTED_TAIL = [
-  'POST /v1/juscite.clients.book/clients',
-  'GET /v1/juscite.clients.book/clients',
-  'PATCH /v1/juscite.clients.book/clients/:id',
-  'DELETE /v1/juscite.clients.book/clients/:id',
-  'GET /v1/juscite.clients.book/clients/:id/cases',
-];
+try {
+  const report = await host.mountFromManifest(POOL_MANIFEST);
+  check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0', report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+    JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
+} catch (err) {
+  check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
+}
 {
-  const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 72（core 65 + C2 2 + clients 5；T08 退役 −3，#103）', lines.length === 72, `len=${lines.length}`);
-  check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
-  check('mount/tail-pos', 'clients 5 条逐位追加在 [95..99]', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(75, 80)));
-  check('mount/prefix', 'clients 路由均带 /v1/juscite.clients.book/ 前缀（module_route_prefix 校验面）',
-    lines.slice(75, 80).every((l) => l.includes('/v1/juscite.clients.book/')), JSON.stringify(lines.slice(75, 80)));
-  check('mount/capability', 'capability 簿记 1 条（juscite.clients.book.roster，executor=runtime）',
-    JSON.stringify(mounted.host.capabilitiesOf(CLIENTS_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.clients.book.roster', title: 'Client roster (law-firm clients)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
-    JSON.stringify(mounted.host.capabilitiesOf(CLIENTS_MODULE_NAME)));
+  const clientRoutes = host.connectionFetchRoutesList().filter((r) => r.pluginId === CASES_PLUGIN && r.path.startsWith(`${API}/clients`)).map((r) => r.path);
+  check('mount/client-routes', 'clients 四条 exact 路由在册（/clients[/update|/delete|/cases]）',
+    clientRoutes.length === 4
+    && [`${API}/clients`, `${API}/clients/update`, `${API}/clients/delete`, `${API}/clients/cases`].every((p) => clientRoutes.includes(p)),
+    JSON.stringify(clientRoutes));
 }
 
-// ---------------------------------------------------------------------------
-// 3) crud：建/列/改/负向
-// ---------------------------------------------------------------------------
-console.log('== 3) client CRUD ==');
-let clientId = null;
+console.log('== 3) crud ==');
+let clId = null;
 {
-  const created = await call('POST', '/v1/juscite.clients.book/clients', { name: '客户甲', contact: '13800000000', note: 'probe' });
-  clientId = created?.id ?? null;
-  check('crud/create', 'POST clients → 回执 {id, name, contact, note}', typeof clientId === 'string' && created?.name === '客户甲' && created?.contact === '13800000000', JSON.stringify(created).slice(0, 200));
-
-  const listed = await call('GET', '/v1/juscite.clients.book/clients', undefined);
-  check('crud/list', 'GET clients 命中刚建客户（倒序列表）', Array.isArray(listed?.clients) && listed.clients.some((c) => c.id === clientId), JSON.stringify(listed).slice(0, 200));
-
-  const patched = await call('PATCH', `/v1/juscite.clients.book/clients/${clientId}`, { contact: '13900000000', note: null });
-  check('crud/patch', 'PATCH clients/:id 改 contact + note 置 null → 回执同步', patched?.contact === '13900000000' && patched?.note === null, JSON.stringify(patched));
-
-  const bad = await call('POST', '/v1/juscite.clients.book/clients', { contact: 'no name' });
-  check('crud/bad-name', '缺 name → validation_error(400)（外边界防御）', bad?.code === 'validation_error' && bad?.status === 400, JSON.stringify({ code: bad?.code, status: bad?.status }));
-
-  const nf = await call('PATCH', '/v1/juscite.clients.book/clients/client_missing', { note: 'x' });
-  check('crud/patch-404', 'PATCH 不存在 id → not_found(404)', nf?.code === 'not_found' && nf?.status === 404, JSON.stringify({ code: nf?.code, status: nf?.status }));
+  const created = await call('POST', `${API}/clients`, { name: '客户甲', contact: '13800000000', note: '合成客户' });
+  clId = created?.json?.id ?? null;
+  check('crud/create', 'POST /clients → 回执 {id, name, contact, note}', typeof clId === 'string' && created?.json?.name === '客户甲' && created?.json?.contact === '13800000000',
+    JSON.stringify(created?.json ?? created).slice(0, 140));
+  const noName = await call('POST', `${API}/clients`, { contact: 'x' });
+  check('crud/guard-name', '缺 name → validation_error(400)', noName?.json?.code === 'validation_error' && noName?.status === 400, '');
+  const badContact = await call('POST', `${API}/clients`, { name: 'x', contact: 123 });
+  check('crud/guard-contact', 'contact 非串 → validation_error(400)', badContact?.json?.code === 'validation_error' && badContact?.status === 400, '');
+  await call('POST', `${API}/clients`, { name: '客户乙' });
+  const list = await call('GET', `${API}/clients?limit=10`);
+  check('crud/list', 'GET /clients?limit= → 倒序列表 2 条（新者在前）',
+    list?.json?.count === 2 && list?.json?.clients?.[0]?.name === '客户乙', JSON.stringify({ count: list?.json?.count }));
+  const upd = await call('POST', `${API}/clients/update`, { id: clId, contact: null, note: '改注' });
+  check('crud/update', 'POST /clients/update → 子集改档（contact 置 null+note 改）',
+    upd?.json?.contact === null && upd?.json?.note === '改注' && upd?.json?.name === '客户甲', JSON.stringify(upd?.json ?? upd).slice(0, 140));
+  const miss = await call('POST', `${API}/clients/update`, { id: 'client_nope', name: 'x' });
+  check('crud/update-404', '未知 id → 404', miss?.json?.code === 'not_found' && miss?.status === 404, '');
 }
 
-// ---------------------------------------------------------------------------
-// 4) softref：两段式软引用 + 删除保护（不级联删）
-// ---------------------------------------------------------------------------
-console.log('== 4) soft-ref + delete guard ==');
+console.log('== 4) refs + delete protection ==');
 {
-  // 未接线：GET :id/cases → 空引用（fail-closed）
-  const bare = await call('GET', `/v1/juscite.clients.book/clients/${clientId}/cases`, undefined);
-  check('softref/unwired', '未接线回调 GET :id/cases → {caseIds:[], count:0}（fail-closed 空）', Array.isArray(bare?.caseIds) && bare.caseIds.length === 0, JSON.stringify(bare));
-
-  // 宿主两段式回接（cases mount 后的接线形态；探针以 stub 模拟 cases 库引用）
-  mounted.setCaseRefsLookup((clientName) => (clientName === '客户甲' ? ['case_aaa', 'case_bbb'] : []));
-  const wired = await call('GET', `/v1/juscite.clients.book/clients/${clientId}/cases`, undefined);
-  check('softref/wired', '回接后 GET :id/cases → caseIds=[case_aaa,case_bbb]', JSON.stringify(wired?.caseIds) === JSON.stringify(['case_aaa', 'case_bbb']) && wired?.count === 2, JSON.stringify(wired));
-
-  const denied = await call('DELETE', `/v1/juscite.clients.book/clients/${clientId}`, undefined);
-  check('softref/delete-409', '有案件软引用 DELETE → conflict(409) 具名拒绝 + 引用明细（不级联删，M03 验收草案）',
-    denied?.code === 'conflict' && denied?.status === 409 && JSON.stringify(denied?.details?.caseIds) === JSON.stringify(['case_aaa', 'case_bbb']),
-    JSON.stringify({ code: denied?.code, status: denied?.status, details: denied?.details }));
-  const stillListed = await call('GET', '/v1/juscite.clients.book/clients', undefined);
-  check('softref/not-cascaded', '拒绝后客户仍在册（GET clients 列表命中——证明未级联删）',
-    Array.isArray(stillListed?.clients) && stillListed.clients.some((c) => c.id === clientId), JSON.stringify(stillListed).slice(0, 160));
-
-  // 回调清空（案件先删的合法时序）→ 删除放行
-  mounted.setCaseRefsLookup(() => []);
-  const ok = await call('DELETE', `/v1/juscite.clients.book/clients/${clientId}`, undefined);
-  check('softref/delete-ok', '无引用后 DELETE → {deleted:true}', ok?.deleted === true, JSON.stringify(ok));
-  const gone = await call('DELETE', `/v1/juscite.clients.book/clients/${clientId}`, undefined);
-  check('softref/delete-404', '再 DELETE 同 id → not_found(404)', gone?.code === 'not_found' && gone?.status === 404, JSON.stringify({ code: gone?.code, status: gone?.status }));
+  // 建案挂名：cases.party=客户甲 + party 行 client_name 软引用
+  const c = await call('POST', `${API}/cases`, { title: '客户甲的案件', party: '客户甲' });
+  const caseId = c?.json?.id;
+  await call('POST', `${API}/parties/add`, { caseId, name: '客户甲', clientName: '客户甲' });
+  const refs = await call('GET', `${API}/clients/cases?id=${encodeURIComponent(clId)}`);
+  check('refs/client-cases', 'GET /clients/cases?id= → 软引用列表命中（party/case_party 双路）',
+    refs?.json?.count === 1 && refs?.json?.caseIds?.[0] === caseId && refs?.json?.clientName === '客户甲',
+    JSON.stringify(refs?.json ?? refs).slice(0, 140));
+  const blocked = await call('POST', `${API}/clients/delete`, { id: clId });
+  check('refs/delete-409', '有案件软引用 → 409 conflict 具名拒绝（不级联删；caseIds 回显）',
+    blocked?.json?.code === 'conflict' && blocked?.status === 409 && Array.isArray(blocked?.json?.caseIds) && blocked.json.caseIds[0] === caseId,
+    JSON.stringify(blocked?.json ?? blocked).slice(0, 160));
+  const still = await call('GET', `${API}/clients/cases?id=${encodeURIComponent(clId)}`);
+  check('refs/no-cascade', '拒删后客户与引用原样（不级联删）', still?.json?.count === 1, `count=${still?.json?.count}`);
+  // 删引用案件 → 保护解除
+  await call('POST', `${API}/cases/delete`, { id: caseId });
+  const deleted = await call('POST', `${API}/clients/delete`, { id: clId });
+  check('refs/delete-after-unref', '删引用案件后 → deleted:true（保护解除）',
+    deleted?.json?.deleted === true && deleted?.json?.id === clId, JSON.stringify(deleted?.json ?? deleted).slice(0, 120));
+  const gone = await call('POST', `${API}/clients/delete`, { id: clId });
+  check('refs/delete-404', '再删同 id → 404', gone?.json?.code === 'not_found' && gone?.status === 404, '');
 }
 
-// ---------------------------------------------------------------------------
-// 5) dispose
-// ---------------------------------------------------------------------------
-console.log('== 5) dispose ==');
+console.log('== 5) dispose + spawn: HTTP full chain ==');
 {
-  mounted.host.disposeModule(CLIENTS_MODULE_NAME);
-  const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(clients) 后路由表还原 67（只移除自己不重排）',
-    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
-    `len=${lines.length} at65=${lines[65]} at66=${lines[66]}`);
-  check('dispose/status', '模块状态 = disposed（可观测）', mounted.host.statusesList().find((s) => s.id === CLIENTS_MODULE_NAME)?.status === 'disposed');
-}
+  host.disposeAll();
+  const routesLeft = host.connectionFetchRoutesList().length;
+  check('dispose/restore', 'disposeAll 后 G2 柜台清空', routesLeft === 0, `left=${routesLeft}`);
 
-// ---------------------------------------------------------------------------
-// 6) spawn：stub runtime HTTP 全链（HEAD 构建直跑，真实装配态）
-// ---------------------------------------------------------------------------
-console.log('== 6) spawn: HTTP full chain (HEAD build serve-entry) ==');
-{
   const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-'));
-  const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18994', '--data-dir', dir], {
+  const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18999', '--data-dir', dir], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const rt = { child, dataDir: dir, base: 'http://127.0.0.1:18994', token: 'probe-token-123', stdout: '', stderr: '', readyLine: null, dead: false };
+  const rt = { child, dataDir: dir, base: 'http://127.0.0.1:18999', token: 'probe-token-123', stdout: '', stderr: '', readyLine: null, dead: false };
   child.stdout.on('data', (d) => {
     rt.stdout += String(d);
     for (const line of String(d).split('\n')) {
@@ -226,20 +180,21 @@ console.log('== 6) spawn: HTTP full chain (HEAD build serve-entry) ==');
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
-      const post = await req(rt, '/v1/juscite.clients.book/clients', { method: 'POST', body: { name: 'spawn客户乙', contact: 'x' } });
-      check('spawn/create-200', 'HTTP POST clients → 200 {id,name}', post.status === 200 && typeof post.json?.id === 'string' && post.json?.name === 'spawn客户乙', `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);
-      const list = await req(rt, '/v1/juscite.clients.book/clients');
-      check('spawn/list', 'HTTP GET clients 命中 spawn 条目', list.status === 200 && Array.isArray(list.json?.clients) && list.json.clients.some((c) => c.name === 'spawn客户乙'), `${list.status} ${JSON.stringify(list.json).slice(0, 160)}`);
-      const dbFile = join(rt.dataDir, 'modules', `${CLIENTS_MODULE_NAME}.db`);
-      check('spawn/db-landing', '真实装配态模块 DB 落 <dataDir>/modules/juscite.clients.book.db（§5.4.2 第三层）', existsSync(dbFile), dbFile);
+      const post = await req(rt, `${PLUGIN_API}/clients`, { method: 'POST', body: { name: 'spawn 客户' } });
+      check('spawn/create-200', 'HTTP POST /v1/dsh/plugin-api/api/juscite-cases/clients → 200 {id, name}',
+        post.status === 200 && typeof post.json?.id === 'string' && post.json?.name === 'spawn 客户', `${post.status} ${JSON.stringify(post.json).slice(0, 120)}`);
+      const list = await req(rt, `${PLUGIN_API}/clients`);
+      check('spawn/list', 'HTTP GET /clients 命中', list.status === 200 && list.json?.count === 1, `${list.status} ${JSON.stringify(list.json).slice(0, 100)}`);
+      const dbFile = join(rt.dataDir, 'modules', 'juscite.clients.book.db');
+      check('spawn/db-landing', 'DB 落 runtime 旧路径 <dataDir>/modules/juscite.clients.book.db（零数据迁移）', existsSync(dbFile), dbFile);
+      const retired = await req(rt, '/v1/juscite.clients.book/clients');
+      check('spawn/retired-404', '旧 runtime 路由行 → 404（退役实证）', retired.status === 404, `${retired.status}`);
     }
   } finally {
     cleanupRt(rt);
   }
 }
 
-try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
-try { rmSync(BUILD, { recursive: true, force: true }); } catch {}
+try { rmSync(hostDataDir, { recursive: true, force: true }); } catch {}
 process.exit(finish('probe-c3-clients'));

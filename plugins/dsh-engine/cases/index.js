@@ -62,7 +62,7 @@
  */
 
 /** 具名 API 错误（runtime RuntimeApiError 同语义：code + HTTP status + 附加载荷）。 */
-class NamedApiError extends Error {
+export class NamedApiError extends Error {
   /**
    * @param {string} code - machine-readable error code.
    * @param {string} message - human-readable message.
@@ -86,6 +86,7 @@ import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openCaseDatabase, createCaseService } from './upstream/index.js'
+import { mountRegistryFace } from './registry.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -191,8 +192,16 @@ export function apply(ctx, config) {
     return json({ ok: true, risk: cases.caseRisk(caseId) })
   })
 
-  // ── #124 批1a 搬迁面：证据与文件工作区（原 runtime juscite.evidence.board）──
-  mountEvidenceBoard(ctx, config)
+  // ── #124 搬迁面：证据与文件工作区（批1a）+ 案件主档/客户名册/利冲突定核（批1b）──
+  // 证据 store 先建（registry detail 聚合 evidence 域直读同一实例）。
+  const evPaths = resolveEvidencePaths({
+    ...config,
+    dataDir: config?.dataDir ?? config?.evidenceDataDir,
+  })
+  const evidenceStore = new EvidenceStore(evPaths.dbPath)
+  ctx.effect(() => () => evidenceStore.close())
+  mountEvidenceBoard(ctx, config, { store: evidenceStore })
+  mountRegistryFace(ctx, config, { evidenceStore })
 }
 
 // ---------------------------------------------------------------------------
@@ -255,7 +264,7 @@ function rowToEvidence(r) {
  * 证据面库句柄（node:sqlite；复用 runtime 既有库文件——零数据迁移）。
  * Schema/语句与 runtime EvidenceStore 逐一对应。
  */
-class EvidenceStore {
+export class EvidenceStore {
   /**
    * @param {string} dbPath - SQLite file (runtime module DB path by default).
    */
@@ -447,13 +456,13 @@ function resolveEvidencePaths(config) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  * @param {{ dataDir?: string, evidenceDb?: string, evidenceRoot?: string }} [config] - deployment configuration.
  */
-function mountEvidenceBoard(ctx, config) {
+function mountEvidenceBoard(ctx, config, deps = {}) {
   const paths = resolveEvidencePaths({
     ...config,
     dataDir: config?.dataDir ?? config?.evidenceDataDir,
   })
-  const store = new EvidenceStore(paths.dbPath)
-  ctx.effect(() => () => store.close())
+  const store = deps.store ?? new EvidenceStore(paths.dbPath)
+  if (!deps.store) ctx.effect(() => () => store.close())
 
   const evidenceDirOf = (caseId) => {
     assertSafeSegment(caseId, 'caseId')
@@ -650,17 +659,8 @@ function mountEvidenceBoard(ctx, config) {
     return { deleted: true, id: cur.id }
   })
 
-  // GET /audit-events?kind=&limit= —— 插件域审计账只读面（#124：M19 联动随
-  // 模块搬迁改落本表；kind 过滤可选，倒序分页同 runtime 台账惯例）
-  evRoute('/audit-events', ['GET', 'HEAD'], async (request) => {
-    const params = new URL(request.url).searchParams
-    const kind = params.get('kind') ?? undefined
-    const events = store.listAudit({
-      ...(kind ? { kind } : {}),
-      ...(params.get('limit') !== null ? { limit: Number(params.get('limit')) } : {}),
-    })
-    return { events, count: events.length }
-  })
+  // GET /audit-events 只读面 = registry.js 统一出口（#124 批1b：cases 库+证据库
+  // 两账合并倒序；本面不再单独注册，避免 G2 duplicate 路由拒挂）
 }
 
 /** 上游 `str()` 同款（宿主半内两处使用；上游未导出）。 */

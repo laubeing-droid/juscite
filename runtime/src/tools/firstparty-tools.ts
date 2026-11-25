@@ -72,7 +72,9 @@ const clampInt = (args: Record<string, unknown>, key: string, min: number, max: 
 // 执行器
 // ---------------------------------------------------------------------------
 
-const CASES = '/v1/juscite.cases.registry';
+// #124 案件域搬迁批1b（2026-11-25）：cases 域三工具执行面重锚 cases DSH 插件承接面
+// （/api/juscite-cases/* 经既有 /v1/dsh/plugin-api/* 分派行；工具名/参数/响应形状零变）。
+const CASES = '/v1/dsh/plugin-api/api/juscite-cases';
 // #124 案件域搬迁批1a（2026-11-25）：evidence 三工具执行面重锚 cases DSH 插件
 // 承接面（/api/juscite-cases/evidence* 经既有 /v1/dsh/plugin-api/* 分派行；
 // 工具名/参数/响应形状零变；read_case_material 读面随承接面形状改 query 传参）。
@@ -89,7 +91,7 @@ async function listCases(args: Record<string, unknown>): Promise<Record<string, 
 
 async function getCase(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const id = requireStr(args, 'caseId');
-  return face('GET', `${CASES}/cases/${encodeURIComponent(id)}`);
+  return face('GET', `${CASES}/cases/get?id=${encodeURIComponent(id)}`);
 }
 
 async function listCaseFiles(args: Record<string, unknown>): Promise<Record<string, unknown>> {

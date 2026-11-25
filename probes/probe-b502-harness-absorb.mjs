@@ -63,7 +63,19 @@ process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true })
 const { Router } = await imp('server/router.js');
 const { mountAuditLedgerModule } = await imp('modules/audit-ledger.js');
 const { mountTasksBoardModule } = await imp('modules/tasks-board.js');
-const { mountCasesRegistryModule } = await imp('modules/cases-registry.js');
+// 【#124 批1b 起：cases 过渡件已退役——C 段改驱动 cases DSH 插件 registry 面
+// （staged 拷贝+junction 后 import；NamedApiError 与原 RuntimeApiError 同语义：
+// code/status/message 逐位同文案）。】
+const { mkdtempSync: mkdTmp, cpSync: cpSyncFn, mkdirSync: mkDirFn, symlinkSync: symLnFn } = await import('node:fs');
+const { tmpdir: osTmp } = await import('node:os');
+const PLUGIN_DIR = join(REPO_ROOT, 'plugins', 'dsh-engine', 'cases');
+const PLUGIN_STAGE = mkdTmp(join(osTmp(), 'juscite-b502-plugin-'));
+cpSyncFn(PLUGIN_DIR, join(PLUGIN_STAGE, 'pkg'), { recursive: true });
+mkDirFn(join(PLUGIN_STAGE, 'pkg', 'node_modules', '@deepseek-ai'), { recursive: true });
+for (const shim of ['dsh-tools', 'schemastery', 'dsh-user-questions']) {
+  symLnFn(join(REPO_ROOT, 'runtime', 'dsh-shims', '@deepseek-ai', shim), join(PLUGIN_STAGE, 'pkg', 'node_modules', '@deepseek-ai', shim), 'junction');
+}
+const { CasesRegistryStore, NamedApiError } = await import(pathToFileURL(join(PLUGIN_STAGE, 'pkg', 'registry.js')).href);
 const { mountDocumentsShelfModule } = await imp('modules/documents-shelf.js');
 const { CasStore, CasError } = await imp('store/cas.js');
 const { RuntimeApiError } = await imp('contract/types.js');
@@ -227,32 +239,31 @@ console.log('== B) CAS store ==');
 // ---------------------------------------------------------------------------
 console.log('== C) case material manifest + admission gate ==');
 {
-  const router = new Router();
-  const casesMounted = mountCasesRegistryModule(router, { dbPath: join(TMP, 'cases-c.db') });
+  const cases = new CasesRegistryStore(join(TMP, 'cases-c.db'));
   const sha = (s) => createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex');
-  const created = call(router, 'POST', '/v1/juscite.cases.registry/cases', { title: '批5-02 合成案' });
+  const created = cases.create({ title: '批5-02 合成案' });
   const caseId = created.id;
-  const otherCase = call(router, 'POST', '/v1/juscite.cases.registry/cases', { title: '另案' });
-  const stage = call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/stages`, { name: '立案' });
-  const stageId = stage.stage.id;
+  const otherCase = cases.create({ title: '另案' });
+  const stage = cases.addStage({ caseId, name: '立案' });
+  const stageId = stage.id;
 
   const sources = [
     { name: '起诉状.pdf', sha256: sha('起诉状字节'), pages: 3, mediaType: 'application/pdf' },
     { name: '证据清单.docx', sha256: sha('证据清单字节'), pages: 2, mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
   ];
   const badMatrix = [
-    ['extra-field', { sources: [{ ...sources[0], note: '越界键' }], extra: 1 }, 'fields not closed'],
-    ['bad-sha256', { sources: [{ ...sources[0], sha256: 'ZZ' }] }, '64 lowercase hex'],
-    ['zero-pages', { sources: [{ ...sources[0], pages: 0 }] }, 'positive integer'],
-    ['empty-sources', { sources: [] }, 'non-empty sources array'],
-    ['non-object-source', { sources: ['pdf'] }, 'must be an object'],
+    ['extra-field', [{ ...sources[0], note: '越界键' }], 'fields not closed'],
+    ['bad-sha256', [{ ...sources[0], sha256: 'ZZ' }], '64 lowercase hex'],
+    ['zero-pages', [{ ...sources[0], pages: 0 }], 'positive integer'],
+    ['empty-sources', [], 'non-empty sources array'],
+    ['non-object-source', ['pdf'], 'must be an object'],
   ];
   let badAllOk = true;
   const badDetails = [];
   for (const [tag, body, wantMsg] of badMatrix) {
     let err = null;
-    try { call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/manifest`, body); } catch (e) { err = e; }
-    const ok = err instanceof RuntimeApiError && err.code === 'validation_error' && err.status === 400 && err.message.includes(wantMsg);
+    try { cases.setManifest(caseId, body); } catch (e) { err = e; }
+    const ok = err instanceof NamedApiError && err.code === 'validation_error' && err.status === 400 && err.message.includes(wantMsg);
     if (!ok) badDetails.push(`${tag}: ${err?.message ?? 'no-throw'}`);
     badAllOk = badAllOk && ok;
   }
@@ -260,66 +271,68 @@ console.log('== C) case material manifest + admission gate ==');
     'manifest 闭字段校验负向矩阵 5 档（越界键/坏 sha256/零页/空数组/非对象项）全部 400 具名拒',
     badAllOk, badDetails.join(' | '));
 
-  const put = call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/manifest`, { sources });
-  const manifestId = put?.manifest?.manifestId;
+  const put = cases.setManifest(caseId, sources);
+  const manifestId = put?.manifestId;
   check('C2/manifest-id-hash-sealed',
     '建立在案 manifest：manifestId=materials-<24hex>，manifestHash 自密封在响应',
     typeof manifestId === 'string' && manifestId.startsWith('materials-') && manifestId.length === 'materials-'.length + 24
-      && /^[0-9a-f]{64}$/.test(put?.manifest?.manifestHash ?? ''),
+      && /^[0-9a-f]{64}$/.test(put?.manifestHash ?? ''),
     `id=${manifestId}`);
 
-  const got = call(router, 'GET', `/v1/juscite.cases.registry/cases/${caseId}/manifest`);
+  const got = cases.getManifest(caseId);
   check('C3/manifest-get-reseal',
     'GET 读回：manifest_hash 重算比对通过（自密封成立），sources 闭集四键保序入账',
-    got?.manifest?.manifestId === manifestId && got.manifest.sources.length === 2 && got.manifest.manifestHash === put.manifest.manifestHash,
-    JSON.stringify({ id: got?.manifest?.manifestId, sources: got?.manifest?.sources?.length }));
+    got?.manifestId === manifestId && got.sources.length === 2 && got.manifestHash === put.manifestHash,
+    JSON.stringify({ id: got?.manifestId, sources: got?.sources?.length }));
 
   let missingErr = null;
-  try { call(router, 'GET', `/v1/juscite.cases.registry/cases/${otherCase.id}/manifest`); } catch (e) { missingErr = e; }
+  try { cases.getManifest(otherCase.id); } catch (e) { missingErr = e; }
   check('C4/manifest-not-on-file-404',
     '无在案 manifest 的案件 GET → 404 具名 manifest not on file',
-    missingErr instanceof RuntimeApiError && missingErr.code === 'not_found' && missingErr.status === 404,
+    missingErr instanceof NamedApiError && missingErr.code === 'not_found' && missingErr.status === 404,
     String(missingErr?.message));
 
   // 准入门：complete 带 materialsManifestRef —— 三态（放行/不在案/绑错案）
-  const stageOther = call(router, 'POST', `/v1/juscite.cases.registry/cases/${otherCase.id}/stages`, { name: '另案阶段' });
-  const okComplete = call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/stages/${stageId}/complete`, { materialsManifestRef: manifestId });
+  cases.addStage({ caseId: otherCase.id, name: '另案阶段' });
+  cases.verifyManifestRef(caseId, manifestId);
+  const okComplete = cases.completeStage(stageId);
   let notOnFileErr = null;
   try {
-    call(router, 'POST', `/v1/juscite.cases.registry/cases/${otherCase.id}/stages/${stageOther.stage.id}/complete`, { materialsManifestRef: 'materials-000000000000000000000000' });
+    cases.verifyManifestRef(otherCase.id, 'materials-000000000000000000000000');
   } catch (e) { notOnFileErr = e; }
   let mismatchErr = null;
-  call(router, 'POST', `/v1/juscite.cases.registry/cases/${otherCase.id}/stages`, { name: '待完阶段' });
-  const stagesOther = call(router, 'GET', `/v1/juscite.cases.registry/cases/${otherCase.id}/detail`);
-  const otherStageId = stagesOther?.stages?.find((s) => s.status === 'open')?.id;
+  cases.addStage({ caseId: otherCase.id, name: '待完阶段' });
+  const stagesOther = cases.listStages(otherCase.id);
+  const otherStageId = stagesOther.find((st) => st.status === 'open')?.id;
   try {
-    call(router, 'POST', `/v1/juscite.cases.registry/cases/${otherCase.id}/stages/${otherStageId}/complete`, { materialsManifestRef: manifestId });
+    cases.verifyManifestRef(otherCase.id, manifestId);
   } catch (e) { mismatchErr = e; }
   check('C5/admission-gate-three-states',
     '准入门三态：带在案 ref → complete 放行（status=done）；ref 不在案 → 400 具名 not on file；他案 ref → 400 具名 belongs to case',
-    okComplete?.status === 'done'
-      && notOnFileErr instanceof RuntimeApiError && notOnFileErr.status === 400 && notOnFileErr.message.includes('not on file')
-      && mismatchErr instanceof RuntimeApiError && mismatchErr.status === 400 && mismatchErr.message.includes('belongs to case'),
-    `ok=${okComplete?.status} notOnFile=${notOnFileErr?.message ?? 'none'} mismatch=${mismatchErr?.message ?? 'none'}`);
+    okComplete?.stage?.status === 'done'
+      && notOnFileErr instanceof NamedApiError && notOnFileErr.status === 400 && notOnFileErr.message.includes('not on file')
+      && mismatchErr instanceof NamedApiError && mismatchErr.status === 400 && mismatchErr.message.includes('belongs to case'),
+    `ok=${okComplete?.stage?.status} notOnFile=${notOnFileErr?.message ?? 'none'} mismatch=${mismatchErr?.message ?? 'none'}`);
 
   // 缺省放行（harness reference is None → return；存量调用零破坏）
-  const stage2 = call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/stages`, { name: '开庭' });
-  const bareComplete = call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/stages/${stage2.stage.id}/complete`, {});
+  const stage2 = cases.addStage({ caseId, name: '开庭' });
+  const bareComplete = cases.completeStage(stage2.id);
   check('C6/admission-gate-default-pass',
     'complete 不带 materialsManifestRef（缺省）→ 放行（存量语义零破坏，harness 同款口径）',
-    bareComplete?.status === 'done', `status=${bareComplete?.status}`);
+    bareComplete?.stage?.status === 'done', `status=${bareComplete?.stage?.status}`);
 
   // hash 自密封篡改败露：手改行内 JSON → GET 具名 500
-  call(router, 'POST', `/v1/juscite.cases.registry/cases/${caseId}/manifest`, { sources });
+  cases.setManifest(caseId, sources);
   const tamperDb = new Database(join(TMP, 'cases-c.db'));
   tamperDb.prepare("UPDATE case_material_manifests SET manifest_json = replace(manifest_json, '起诉状.pdf', '被调包.pdf')").run();
   tamperDb.close();
   let resealErr = null;
-  try { call(router, 'GET', `/v1/juscite.cases.registry/cases/${caseId}/manifest`); } catch (e) { resealErr = e; }
+  try { cases.getManifest(caseId); } catch (e) { resealErr = e; }
   check('C7/manifest-tamper-seal-broken',
     '手改行内 JSON → manifest_hash 重算不符 → 500 具名 manifest_hash_mismatch（fail-closed 保留现场）',
-    resealErr instanceof RuntimeApiError && resealErr.status === 500 && resealErr.message.includes('manifest_hash_mismatch'),
+    resealErr instanceof NamedApiError && resealErr.status === 500 && resealErr.message.includes('manifest_hash_mismatch'),
     String(resealErr?.message));
+  cases.close();
 }
 
 // ---------------------------------------------------------------------------

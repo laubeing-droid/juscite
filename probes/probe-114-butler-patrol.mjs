@@ -255,13 +255,13 @@ check('M5/catalog-butler', 'catalog 含 butler 二工具（butler_patrol_now/but
 
 console.log('== Phase D: provider faces added for #114 ==');
 {
-  const caseA = await req(rt, '/v1/juscite.cases.registry/cases', {
+  const caseA = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', {
     method: 'POST', body: { title: '合成案件-但勒A-缺证在办', caseNo: '（2026）合成民初A号', party: '张合成', owner: '李探针', stage: '审理中' },
   });
-  const caseB = await req(rt, '/v1/juscite.cases.registry/cases', {
+  const caseB = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', {
     method: 'POST', body: { title: '合成案件-但勒B-已申报', caseNo: '（2026）合成民初B号', party: '王合成', owner: '李探针', stage: '审理中' },
   });
-  const caseC = await req(rt, '/v1/juscite.cases.registry/cases', {
+  const caseC = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', {
     method: 'POST', body: { title: '合成案件-但勒C-终局排除', caseNo: '（2026）合成民初C号', party: '赵合成', owner: '李探针', stage: '已结案' },
   });
   check('D0/种子三案', '合成案件三件经 runtime 既有写路由落库（200×3：A 缺证在办/B 已申报/C 终局排除）',
@@ -269,7 +269,7 @@ console.log('== Phase D: provider faces added for #114 ==');
     `A=${caseA.status} B=${caseB.status} C=${caseC.status}`);
   rt.caseA = caseA.json?.id; rt.caseB = caseB.json?.id; rt.caseC = caseC.json?.id;
 
-  const manifestSet = await req(rt, `/v1/juscite.cases.registry/cases/${rt.caseB}/manifest`, {
+  const manifestSet = await req(rt, `/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId=${rt.caseB}`, {
     method: 'POST',
     body: { sources: [{ name: '起诉状.pdf', sha256: 'a'.repeat(64), pages: 3, mediaType: 'application/pdf' }] },
   });
@@ -286,7 +286,7 @@ console.log('== Phase D: provider faces added for #114 ==');
   const mfB = await req(rt, `${PROVIDER}/manifest?caseId=${encodeURIComponent(String(rt.caseB))}`);
   const mfA = await req(rt, `${PROVIDER}/manifest?caseId=${encodeURIComponent(String(rt.caseA))}`);
   check('D1/manifest读面', '#114 追加读面 manifest?caseId= → 在案 200 {ok,source,manifest}；无在案 → 上游 404 原样透传（不冒充空 manifest）',
-    mfB.status === 200 && mfB.json?.ok === true && mfB.json?.source === '/v1/juscite.cases.registry/cases/:id/manifest'
+    mfB.status === 200 && mfB.json?.ok === true && mfB.json?.source === '/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId='
       && mfA.status === 404 && mfA.json?.ok === false,
     `B=${mfB.status} A=${mfA.status} err=${String(mfA.json?.error ?? '').slice(0, 60)}`);
   const mfNone = await req(rt, `${PROVIDER}/manifest`);
@@ -446,10 +446,13 @@ console.log('== Phase Z: zero-write assertions ==');
   const auditAfter = await req(rt, '/v1/juscite.audit.ledger/entries?limit=10000');
   const before = rt.auditBefore?.entries?.length ?? -1;
   const after = auditAfter.json?.entries?.length ?? -2;
-  check('Z1/审计链零新增', '#99 DoD 2 零写面：巡检前后 M19 审计链条目零新增（before==after，且 before>0=种子期链在账）',
-    before === after && before > 0, `before=${before} after=${after}`);
+  // 【#124 批1b】种子期审计改落插件域 audit_events 账（原 runtime cases 写路由的
+  // M19 联动随搬迁退役）——种子期在账证明移至插件账；M19 链零新增=巡检只读不变。
+  const seedAudit = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/audit-events?kind=case.manifest.set');
+  check('Z1/审计链零新增', '#99 DoD 2 零写面：巡检前后 M19 审计链条目零新增（before==after）+种子期审计在插件域账（case.manifest.set≥1）',
+    before === after && (seedAudit.json?.count ?? 0) >= 1, `before=${before} after=${after} seedAudit=${seedAudit.json?.count}`);
 
-  const casesNow = await req(rt, '/v1/juscite.cases.registry/cases?limit=1000');
+  const casesNow = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases?limit=1000');
   const schedNow = await req(rt, '/v1/juscite.schedule.board/events?limit=1000');
   check('Z2/业务行数不变', '巡检全程业务行数不变（cases=3/schedule=3；巡检只读 GET 零写）',
     casesNow.json?.count === 3 && schedNow.json?.count === 3,

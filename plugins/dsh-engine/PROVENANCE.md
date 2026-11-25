@@ -660,3 +660,47 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   （#103 先例；app-dir/交付 zip 两镜=既知陈旧残项，打包轮另账）。
 - 门禁：GATES-FIVE ALL PASS（b9=skip；runtime-tsc/shell-source-tsc/
   b9-consistency/host-route-table 28/28/b2-a4 66/66）。
+
+## cases 包案件承接面扩容（#124 批1b，2026-11-25；主-5 搬迁序列案件域收官）
+
+- 来源：runtime 过渡件 `juscite.cases.registry`（M01/M02 案件主档+当事人/阶段/
+  笔记/冲突 + 批7-06 判定核 + B4 后续 8 + 批5-02 manifest，38 通道）与
+  `juscite.clients.book`（M03 客户名册，5 通道）**语义移植**——新增
+  `registry.js`（判定核纯函数导出名逐一对应=probe 可对表；CasesRegistryStore/
+  ClientsBookStore；mountRegistryFace 挂载面）。两模块文件+判定核文件随批退役
+  （runtime 路由行 238→203）。`upstream/index.js` 零触碰（器官禁令不变）。
+- 挂载面（+31 条 exact 路由，池 G2 67→98；零新工具，池 58 不变）：cases CRUD/
+  search/get/detail/summary·strategies·risk-update/parties×3/stages×3/notes/
+  conflicts×2（POST|GET 合并注册）/import 家族 4/autofill·analyze·recognize
+  （501 具名数据面）/ai-requests/manifest（POST|GET；caseId body|query 同收）/
+  clients×4。响应 JSON 逐字段保持 runtime 版。
+- 存储零数据迁移：node:sqlite 直读直写 `<JUSCITE_DATA_DIR>/modules/
+  juscite.cases.registry.db` + `juscite.clients.book.db` + 案件文件区
+  `<JUSCITE_DATA_DIR>/modules/juscite.cases.registry/cases/`（定位链 config >
+  JUSCITE_CASES_REGISTRY_DB/ROOT/JUSCITE_CLIENTS_BOOK_DB > JUSCITE_DATA_DIR
+  派生；全链无着落=挂载期具名抛错 fail-closed）。better-sqlite3↔node:sqlite
+  同文件互读写实证（probe-c3-cases legacy-db 段）。
+- 审计随迁：case.importFolder/case.create/case.manifest.set → cases 库
+  audit_events 表；GET /audit-events = cases+evidence 两账合并倒序统一读出口
+  （1a 证据面单账注册点移入本面）。M19 链不再收案件域事件=具名记账。
+- 跨模块软引用包内化：clientNames/clientOfCase/删除保护（原宿主两段式回接）
+  = 本包 stores 直查；detail 聚合 tasks 域 = runtime tasks-board 读面回环
+  （JUSCITE_RUNTIME_URL env，#122 步6 同名注入；缺省/失败=空+pending 具名）；
+  evidence 域转正（本包证据面直读，原 pending 具名撤）。
+- runtime 侧只读缝：`runtime/src/server/cases-bridge-read.ts`（node:sqlite
+  直读插件侧同路径两库；tasks-board caseExists/caseWorkspace 与 support 诊断
+  clients/cases 计数经缝，模块契约零改动；缝懒开=插件库文件建后命中；打包态
+  node:sqlite 缺口=同类既知残项）。firstparty cases 三工具/data-provider 四读面
+  路径重锚（形状零变）。
+- 探针：probe-c3-cases 重写承接门（50 checks ×2：真宿主全池+legacy 库零迁移+
+  判定核矩阵/归一化/跨腿+manifest 自密封与准入门+删除保护+detail 12 域+审计账
+  +spawn 回环/桥接缝计数/退役 404）；probe-c3-clients 重写（20 checks）；probe-
+  b4-cases-deep 重写（39 checks：八通道行为逐位+审计随迁账+台账状态机）；probe-
+  b7-06（E 组判定核改 import registry.js 导出名逐针对表+F 组 mountPackage 单包
+  挂载真面驱动，40 checks）；probe-b502 C 段改驱动 registry store（NamedApiError
+  同语义，27 checks）；probe-c3-support/m10 改桥接缝直读种子库（20/32）；池态
+  67→98 四件（113/115/b7-01[b7-06 联动 cases 面 8→39]/b7-02）；probe-114 种子
+  路径+Z1 种子审计改插件账（33 checks ×2）；probe-122-data-provider 上游地址面
+  （24 checks）；probe-b3-tools 种子重锚（56 checks ×2）。
+- 门禁：GATES-FIVE ALL PASS（b9=skip）。runtime/dist 重建+asar-src 两镜
+  robocopy /MIR 同步（app-dir/交付 zip=打包轮另账不变）。
