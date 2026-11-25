@@ -33,7 +33,7 @@
 
 ### 2.1 合同审查族（详见另两件文档）
 
-- 去重清单：《合同审查族-去重清单.md》——62→26（包级）/45（脚本级）；🔴**contract-copilot 三处副本=杨卫薪本人著砍出域**（frontmatter 实证）与票面点名冲突→QUARANTINE 待业主一句话（同 #104 C1 形态）；超 #104 C3 幅度的诚实披露=施工中曾读 copilot SKILL.md 头 90 行+plan_loader.py 全文+action_executor.py 头 120 行，发现标记即停，已读内容零进入产物。
+- 去重清单：《合同审查族-去重清单.md》——62→26（包级）/45（脚本级）；🔴→✅ contract-copilot 三处副本=杨卫薪本人著（frontmatter 实证）——2026-11-25 业主确认杨卫薪授权→解除隔离，补做法摸底=#125（原 QUARANTINE 待裁记录留痕）（同 #104 C1 形态）；超 #104 C3 幅度的诚实披露=施工中曾读 copilot SKILL.md 头 90 行+plan_loader.py 全文+action_executor.py 头 120 行，发现标记即停，已读内容零进入产物。
 - 做法三段：《合同审查族-做法底稿.md》——审查计划（批注数组契约+步骤机+cleaner 五段流水线+确定性规则引擎 9 类闭集「AI 只做语义」）/解析（pandoc 抽文本静默降级缺陷+关键词计分+**条款结构 AST 在源件不存在=净自研面**）/批注修订（OOXML DOM 批注引擎：三确保幂等+整段挂载+风险级审核人名编码+verify_comments 闭环；缺陷=fail-open 回退+now() 时间戳）。
 - 许可：pan/cleaner=Apache-2.0（授权链完整，做法参照正本）；jicheng 无许可文件（UNKNOWN）；copilot=CC-BY-NC+砍出。
 
