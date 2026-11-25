@@ -28,8 +28,8 @@ $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 # NSIS + zip(7z app-dir 顶层扁平)。哈希由 gate.ps1 reanchor 步以 fresh readings 重锚
 #（下方占位零值在链跑后被覆盖；链跑前按设计 fail-closed）。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '141436e7758b6a9558c7e9653e484e9459ac24c7bb04a732581be1b0c3d85a3b' },
-  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = '2f84c81cba20741294f4f5cb6a8045925d65d279005abad90d41d132a58653e6' }
+  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '6b770c928e4263f4c34e458d296538d6f27b13d1b6e0585ada51df8187745efb' },
+  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = 'ca1dc2e747c4c41a35a21ea6f9f542ffc111668f319db81cc511ca29d9231a1e' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }

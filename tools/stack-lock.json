@@ -9,12 +9,12 @@
     "@opencode-ai/sdk": "1.19.5"
   },
   "electron": {
-    "packagedVersion": "34.5.1",
+    "packagedVersion": "35.7.5",
     "builder": "electron-builder --prepackaged",
     "devRun": {
       "dist": ".electron-dist/electron.exe (shell-source)",
-      "nodeAbi": 132,
-      "note": "dev Node=v20——原生件须用打包树 Electron-ABI 拷贝（A1 期实测）"
+      "nodeAbi": 133,
+      "note": "原生件须用打包树 Electron-ABI 拷贝（A1 期实测）；#122 2026-11-25 执行器升 35.7.5（node 22.16.0，node:sqlite 内置）后 devRun=.electron-dist 35.7.5"
     }
   },
   "betterSqlite3": {
@@ -25,8 +25,9 @@
     },
     "delivered": {
       "abi": "electron",
-      "sha256": "1ce6c47c1026652edf127c6cb9d587f170616bbd6ae44fe789025c6e6c22eab2",
-      "path": "app.asar.unpacked/node_modules/better-sqlite3"
+      "sha256": "cd8241ca25e841b5cded1cffe1cb4ac2a5ca62e70a013b0f5ef5b49c8df67fec",
+      "path": "app.asar.unpacked/node_modules/better-sqlite3",
+      "note": "12.11.1 官方 electron-v133 prebuild（#122 执行器升 35.7.5 换 ABI 133）"
     }
   },
   "product": {
@@ -35,6 +36,6 @@
     "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准"
   },
   "runtimePackage": "0.1.0",
-  "generated": "2026-11-17",
+  "generated": "2026-11-25",
   "generator": "线D D1-1（总包）"
 }

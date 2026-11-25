@@ -41,7 +41,7 @@
     "@codemirror/view": "^6.43.0",
     "@streamdown/mermaid": "1.0.2",
     "docx-preview": "^0.4.0",
-    "electron": "33.0.0",
+    "electron": "35.7.5",
     "i18next": "^25.4.2",
     "lucide-react": "^0.544.0",
     "pdfjs-dist": "^5.4.296",

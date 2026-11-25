@@ -117,7 +117,7 @@ function gen() {
   elFiles.push(...walkFiles(join(APP_DIR, 'locales')));
   elFiles.push(...walkFiles(join(APP_RES, 'app', 'bin')));
   const elLines = [
-    '# Electron 二进制层哈希基线（issue #6：字节不出 git；electron-builder.yml 已钉 electronVersion 34.5.1）',
+    '# Electron 二进制层哈希基线（issue #6：字节不出 git；electron-builder.yml 已钉 electronVersion 35.7.5）',
     '# 口径=app-dir 顶层文件 + locales/** + resources/app/bin/**；本册不设 50MB 守门（超限属预期）',
     `# ${elFiles.length} files`,
   ];

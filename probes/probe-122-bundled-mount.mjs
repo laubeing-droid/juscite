@@ -238,7 +238,11 @@ console.log('== Phase B: packaged-layout fresh cold start (no env, Electron-as-n
     facts.junctions.length === packagedRows * 3 && resolved === packagedRows * 3, `${resolved}/${packagedRows * 3} -> ${PACKAGED_SHIMS}`);
   if (rt.readyLine) {
     const bundles = await req(rt, '/v1/dsh/client-bundles');
-    check('B5/client-bundles', '打包形态 GET /v1/dsh/client-bundles 200 且 bundles=[]', bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 0,
+    // 【#122 执行器升级轮 2026-11-25·既存漂移归位：打包镜像 12 行刷新含 knowledge 后，
+    //  knowledge client 半随镜像入打包面（=Phase A dev 态同池同期望）， bundles=[]
+    //  为 8 行旧池时代陈旧锚——改按 knowledge bundle 具名对表，不硬钉空池。】
+    check('B5/client-bundles', '打包形态 GET /v1/dsh/client-bundles 200 且 bundles=[knowledge]（镜像池=仓库池，knowledge client 半随镜像入包）', bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 1
+      && bundles.json.bundles[0]?.plugin === '@juscite/dsh-knowledge',
       `status=${bundles.status} len=${bundles.json?.bundles?.length}`);
   }
   await sleep(1200);
@@ -284,8 +288,10 @@ console.log('== Phase D: plugin-api dispatch over real HTTP (#122 步3 验收②
   const t0 = Date.now();
   while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
   const report = await waitMountReport(rt);
-  check('D0/前置', 'dev 冷启 10/0/0（分派段前置：十包 G2 路由在柜台表）',
-    !!report && report.started === 10 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
+  // 【#122 执行器升级轮 2026-11-25·既存漂移归位：#114/#115 池增 10→12 时本断言
+  //  未随批重锚（同探针 A1 已锚 12），HEAD 实跑 12/0/0 对 ===10 具名红——归位。】
+  check('D0/前置', 'dev 冷启 12/0/0（分派段前置：十二包 G2 路由在柜台表；#114/#115 池增漏锚归位）',
+    !!report && report.started === 12 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
 
   const API = '/v1/dsh/plugin-api';
   // D1: docs /state GET——真实 HTTP 命中 G2 柜台 exact 路由（转插件 fetch，
