@@ -126,12 +126,17 @@ async function listenWithRetry(server, port, label) {
       && JSON.stringify(ATTACH_3) === JSON.stringify(['attachment_get', 'attachment_read_content', 'attachment_diagnostics']),
     JSON.stringify(ATTACH_3));
 
-  check('A2', '具名放行：3 名裸名 + juscite-gui 前缀名全部放行（LEGAL_11/KNOWLEDGE_14/MEMORY_4 不膨胀不回退）；走私前缀恒拒',
+  // A2 计数锚 2026-11-25 随附件域判定票归位（既存漂移，HEAD 实跑红复现，非本票
+  // 引入）：LEGAL 11→4 = 文书域搬迁三工具出册（11→8）+技能域搬迁四工具出册
+  // （8→4，tool-allowlist.ts 头注同款）；KNOWLEDGE 14→2 = #120 知识库清退幸存
+  // 二件（knowledge_legal_external_sources/knowledge_writing_style）。断言语义
+  // 不变=名单不膨胀不回退+走私前缀恒拒。
+  check('A2', '具名放行：3 名裸名 + juscite-gui 前缀名全部放行（LEGAL_4/KNOWLEDGE_2/MEMORY_4 不膨胀不回退）；走私前缀恒拒',
     ATTACH_3.every((n) => allow.isAllowedToolId(n) === true && allow.isAllowedToolId(`juscite-gui_${n}`) === true)
       && allow.isAllowedToolId('pkulaw-search') === false
       && allow.isAllowedToolId('evil_attachment_get') === false
-      && allow.LEGAL_TOOL_NAMES.length === 11
-      && guiTools.KNOWLEDGE_TOOL_NAMES.length === 14
+      && allow.LEGAL_TOOL_NAMES.length === 4
+      && guiTools.KNOWLEDGE_TOOL_NAMES.length === 2
       && guiTools.MEMORY_TOOL_NAMES.length === 4,
     `legal=${allow.LEGAL_TOOL_NAMES.length}`);
 
