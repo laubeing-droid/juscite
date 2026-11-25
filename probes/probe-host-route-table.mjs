@@ -274,6 +274,14 @@ const BASELINE_LINES = [
   'POST /v1/user-inputs/:id',
   'POST /v1/user-input/:id',
   'POST /v1/runtime/user-inputs/ask',
+  // 【附件域判定注记（2026-11-25，主-5 小木作搬迁）：A15 附件 6 条 core 行
+  // （GET /v1/attachments 501 桩 + POST 上传双面 + diagnostics + :id 双读面）
+  // 判定=内核附件链既有面，不随主-5 搬迁退役、不开插件——登记单域 6 A15 行
+  // 落家=内核附件链 + 矩阵 v3「A12-A15 存量功能点不迁插件」（唯一划出更正=
+  // A13）；代码实证=attachments 族为内核 agent-loop resolveAttachments/
+  // contracts/attachments.js 逐字段移植，消费面=内核回合拼装（TurnManager
+  // resolver→两委托 prompt/file parts）+壳 composer 上传+firstparty 三工具
+  // 回环本面；承接门=probe-b6-c4-attachments+probe-60-attachment-hardcap。】
   'GET /v1/attachments',
   'POST /v1/attachments',
   'POST /v1/attachments/from-file',
