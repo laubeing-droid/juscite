@@ -101,8 +101,10 @@ console.log('== 2) W static wiring ==');
   // 编译产物白名单计数（真跑面；现行基线 93=#116 三通道+#103 两通道退役后实数）
   const channelMod = await import(pathToFileURL(join(SHELL_BUILD, 'shared', 'channels.js')).href);
   const invokeChannels = channelMod.INVOKE_CHANNELS ?? channelMod.default?.INVOKE_CHANNELS ?? [];
-  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 93（#103 D04 两死通道退役 95→93，2026-11-24；此前 #116 D08 三通道退役未随批重锚，既存漂移 98→95 归位本批）',
-    invokeChannels.length === 93, `len=${invokeChannels.length}`);
+  // 既存漂移归位（2026-11-26 #123 轮具名）：#133 并发 commit 退役 skillhub:list/install
+  // 双桩通道 93→91（铁律 2「技能市场不建」），本锚随批重锚；断言面零弱化。
+  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 91（#133 skillhub 双桩通道退役 93→91，2026-11-26 归位；此前 #103 D04 95→93、#116 D08 98→95）',
+    invokeChannels.length === 91, `len=${invokeChannels.length}`);
   check('W2-preload-methods', 'preload getAirplaneState/setAirplaneState 两方法 invoke 两通道（源+产物）',
     srcPreload.includes("invoke('airplane:get')") && srcPreload.includes("invoke('airplane:set'") &&
     srcPreload.includes('getAirplaneState') && srcPreload.includes('setAirplaneState') &&

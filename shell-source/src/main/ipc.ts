@@ -19,6 +19,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
+// #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
+// 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
+import { describeDataComplianceUnreachable, shapeDataComplianceStatus } from '../shared/ds-gui-api.js';
 import type { SettingsStore } from './settings.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
@@ -508,7 +511,21 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   });
 
   // I1 data compliance -> /data-compliance/* (http-server.ts:1415-1499)
-  put('data-compliance:status', proxy('GET', '/data-compliance/environment'));
+  // #123 空错误横幅修复（业主 2026-11-25 实测：横幅只剩感叹号图标）：本通道
+  // 此前裸转发 RuntimeRequestResult {ok,status,body}，renderer 按 shared
+  // DataComplianceStatus 读 message —— 引擎 503/404 时 message=undefined，
+  // 横幅渲染成空文案。此处把 /data-compliance/environment 原始信封整形为
+  // DataComplianceStatus（整形函数=shared/ds-gui-api.ts shapeDataComplianceStatus，
+  // 错误必具名分级文案，禁空横幅；environment 语义照 runtime checkEnvironment 原样）。
+  put('data-compliance:status', async () => {
+    try {
+      const res = await ctx.runtime.request('/data-compliance/environment', 'GET');
+      return shapeDataComplianceStatus(res);
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : '';
+      return { ok: false, running: false, installing: false, baseUrl: '', message: describeDataComplianceUnreachable(raw) };
+    }
+  });
   put('data-compliance:request', async (payload) => {
     const p = (payload ?? {}) as { path?: unknown; method?: unknown; body?: unknown };
     const path = requireString(p.path, 'path');

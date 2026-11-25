@@ -32,6 +32,7 @@ import type {
   DataComplianceStatus,
   DataComplianceSubmitPayload
 } from '@shared/ds-gui-api'
+import { describeDataComplianceUnreachable } from '@shared/ds-gui-api'
 import { useChatStore } from '../../store/chat-store'
 import { formatWorkspacePickerError } from '../../lib/format-workspace-picker-error'
 import { AstryxSegmentedControl } from '../astryx/AstryxSegmentedControl'
@@ -1629,12 +1630,17 @@ export function DataCompliancePanel({
           // 安装由主进程 data-compliance:status handler 自动触发，renderer 只需监听进度，
           // 避免与 installDataCompliance() 重复调用导致竞态。
         } else {
-          setNotice({ tone: 'error', text: status.message })
+          // #123 空错误横幅修复：失败态文案必须具名非空（主进程整形兜底之外的
+          // renderer 兜底；禁只剩图标的空横幅）。
+          setNotice({ tone: 'error', text: status.message || '脱敏引擎环境异常（未返回具体原因）。' })
         }
       }
       return status
     } catch (error) {
-      const text = error instanceof Error ? error.message : '数据合规服务启动失败。'
+      // #123 空错误横幅修复：IPC 通道异常（runtime 未运行等）也必须具名分级
+      // 文案，禁空横幅/裸英文堆栈直出（分级函数=shared describeDataComplianceUnreachable）。
+      const raw = error instanceof Error ? error.message : ''
+      const text = describeDataComplianceUnreachable(raw)
       setServerStatus({
         ok: false,
         running: false,
@@ -2470,7 +2476,8 @@ export function DataCompliancePanel({
               {notice.tone === 'error'
                 ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
-              <span>{notice.text}</span>
+              {/* #123 空错误横幅修复：横幅文案兜底非空（错误态禁只剩图标）。 */}
+              <span>{notice.text || '操作失败，未返回具体原因。'}</span>
             </div>
           ) : null}
 
