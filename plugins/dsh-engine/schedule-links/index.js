@@ -33,6 +33,13 @@
  *   POST /api/juscite-schedule-links/link             → { ok, link, created }
  *   POST /api/juscite-schedule-links/unlink           → { ok, id }
  *
+ * 日程待办域搬迁（2026-11-25）：runtime 过渡件 juscite.schedule.board（M09
+ * 日程事件/提醒状态机/期间算术）随主-5 小木作搬迁并入本包——board.js 新件
+ * 6 条 G2 exact 路由（/events 双面 + /events/update + /events/delete +
+ * /events/remind + /deadline；响应 JSON 逐字段保持 runtime 版），存储零数据
+ * 迁移（node:sqlite 直读直写 runtime 既有 <JUSCITE_DATA_DIR>/modules/
+ * juscite.schedule.board.db）。既有 links/reminders 面（本件）零触碰=器官禁令。
+ *
  * @module @juscite/dsh-schedule-links
  */
 
@@ -41,6 +48,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { mountBoardFace } from './board.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-schedule-links'
@@ -487,6 +495,10 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
  * @param {{ dbPath?: string }} [config] - optional database path override.
  */
 export function apply(ctx, config) {
+  // 日程待办域搬迁（2026-11-25）：M09 日程承接面先挂（board.js；存储定位链
+  // config.boardDbPath > JUSCITE_SCHEDULE_BOARD_DB > JUSCITE_DATA_DIR，全链
+  // 无着落=挂载期具名抛错 fail-closed）。
+  mountBoardFace(ctx, config)
   const dbPath = resolveDbPath(config)
   const db = openScheduleLinksDatabase(dbPath)
 

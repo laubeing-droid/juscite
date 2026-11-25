@@ -148,8 +148,8 @@ check('M3/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态
 
 const catalog = await req(rt, '/v1/runtime/mcp/catalog');
 const dshTools = Array.isArray(catalog.json?.tools) ? catalog.json.tools.filter((t) => t?.serverId === 'juscite-dsh') : [];
-check('M4/catalog基线', 'catalog juscite-dsh 记录=58（#121 批3 knowledge 六工具入册 41→47；#116 docs 三件 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 50→53；#114 butler 二件 53→55；#115 viz 三件 55→58；提供方零模型工具不漂移）',
-  catalog.status === 200 && dshTools.length === 58, `dshTools=${dshTools.length}`);
+check('M4/catalog基线', 'catalog juscite-dsh 记录=65（#121 批3 knowledge 六工具入册 41→47；#116 docs 三件 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 50→53；#114 butler 二件 53→55；#115 viz 三件 55→58；技能域搬迁 skills 四件 58→65【本批既存漂移归位：技能域搬迁未随批重锚本探针，日程待办域搬迁随票归位具名，2026-11-25】；提供方零模型工具不漂移）',
+  catalog.status === 200 && dshTools.length === 65, `dshTools=${dshTools.length}`);
 check('M5/无data-provider工具', '53 名单内零 data-provider 出线（读面面向插件/壳消费方）',
   dshTools.every((t) => String(t?.module ?? '') !== 'juscite.bridge.juscite-data-provider'));
 
@@ -159,8 +159,8 @@ const state = await req(rt, `${API}/api/juscite-data-provider/state`);
 check('E1/state-configured', 'GET /state → {ok, runtime:configured}（serve-entry JUSCITE_RUNTIME_URL 注入面的生产消费证据）',
   state.status === 200 && state.json?.ok === true && state.json?.runtime === 'configured',
   `status=${state.status} runtime=${state.json?.runtime}`);
-check('E2/providers面', '/state 具名上游源（【#124 批1b 起 cases 上游=cases DSH 插件承接面】cases=/v1/dsh/plugin-api/api/juscite-cases, schedule=/v1/juscite.schedule.board；manifest=/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId=、law=/v1/juscite.law.library/effectivity）',
-  state.json?.providers?.cases === '/v1/dsh/plugin-api/api/juscite-cases' && state.json?.providers?.schedule === '/v1/juscite.schedule.board'
+check('E2/providers面', '/state 具名上游源（cases=/v1/dsh/plugin-api/api/juscite-cases【#124 批1b 起】、schedule=/v1/dsh/plugin-api/api/juscite-schedule-links【日程待办域搬迁 2026-11-25 起，原 runtime 读路由退役】；manifest=/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId=、law=/v1/juscite.law.library/effectivity）',
+  state.json?.providers?.cases === '/v1/dsh/plugin-api/api/juscite-cases' && state.json?.providers?.schedule === '/v1/dsh/plugin-api/api/juscite-schedule-links'
   && String(state.json?.providers?.manifest ?? '').startsWith('/v1/dsh/plugin-api/api/juscite-cases') && state.json?.providers?.law === '/v1/juscite.law.library/effectivity',
   JSON.stringify(state.json?.providers));
 {
@@ -204,21 +204,25 @@ check('D6/404透传', '未知 id → runtime 404 具名透传（{ok:false}，不
   missing.status === 404 && missing.json?.ok === false, `status=${missing.status} err=${String(missing.json?.error).slice(0, 80)}`);
 
 console.log('== Phase S: schedule read face ==');
-const evA = await req(rt, '/v1/juscite.schedule.board/events', {
+// 日程待办域搬迁（2026-11-25）：种子与直读比对改经 schedule-links 插件承接面
+// （board /events 双面，经 plugin-api 分派行）——原 runtime 读路由随搬迁退役；
+// 提供方上游同面改锚，响应形状零变。
+const SCHED_BOARD = '/v1/dsh/plugin-api/api/juscite-schedule-links/events';
+const evA = await req(rt, SCHED_BOARD, {
   method: 'POST', body: { title: '合成日程-庭审（明日）', start: isoDaysFromNow(1) },
 });
-const evB = await req(rt, '/v1/juscite.schedule.board/events', {
+const evB = await req(rt, SCHED_BOARD, {
   method: 'POST', body: { title: '合成日程-举证期限（后天）', start: isoDaysFromNow(2) },
 });
-check('S0/种子落库', '合成事件两件经 runtime 既有写路由落库（200×2）',
+check('S0/种子落库', '合成事件两件经 schedule-links 承接面落库（200×2）',
   evA.status === 200 && evB.status === 200, `A=${evA.status} B=${evB.status}`);
 
 const schedProvider = await req(rt, `${API}/api/juscite-data-provider/schedule?limit=100`);
-const schedDirect = await req(rt, '/v1/juscite.schedule.board/events?limit=100');
-check('S1/同源比对', '提供方日程读面与 runtime 读路由直读一致（events id 集合逐位同源）',
+const schedDirect = await req(rt, SCHED_BOARD + '?limit=100');
+check('S1/同源比对', '提供方日程读面与承接面直读一致（events id 集合逐位同源）',
   schedProvider.status === 200 && schedDirect.status === 200
   && JSON.stringify(schedProvider.json?.events) === JSON.stringify(schedDirect.json?.events),
-  `provider=${schedProvider.json?.count} runtime=${schedDirect.json?.count}`);
+  `provider=${schedProvider.json?.count} board=${schedDirect.json?.count}`);
 const dayA = String(evA.json?.start ?? '').slice(0, 10);
 const schedFiltered = await req(rt, `${API}/api/juscite-data-provider/schedule?date=${encodeURIComponent(dayA)}`);
 check('S2/date过滤', '?date=YYYY-MM-DD 只留当日事件（count=1 且 id=明日事件）',

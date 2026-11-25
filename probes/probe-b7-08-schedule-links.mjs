@@ -102,10 +102,16 @@ const { DshPluginHost } = await imp('host/dsh/host.js');
 
 const ROOT = mkdtempSync(join(tmpdir(), 'juscite-b708-probe-'));
 const DSH_HOME = join(ROOT, 'dsh-home');
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_SCHEDULE_LINKS_DB', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+// 日程待办域搬迁（2026-11-25）：schedule-links 包扩容 board 承接面（board.js）
+// 按 JUSCITE_DATA_DIR 定位存储（serve-entry 生产注入；进程内宿主探针同款种子
+// 通道，probe-b7-01/113 先例）——缺省 fail-closed 具名拒开第二份数据面；不补
+// 种则本探针挂载段因新面定位链无着落而新增失败原因（本探针池态计数自 #114 起
+// 已是存量陈旧挂账，但包内事实仍应可测）。
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_SCHEDULE_LINKS_DB', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const [key, value] of [
   ['DSH_HOME', DSH_HOME],
+  ['JUSCITE_DATA_DIR', join(ROOT, 'runtime-data')],
   ['JUSCITE_SCHEDULE_LINKS_DB', join(ROOT, 'sl-data', 'links.db')],
   ['JUSCITE_DOCS_DB', join(ROOT, 'docs-data', 'docs.db')],
   ['JUSCITE_CASES_DB', join(ROOT, 'plugin-cases.db')],
@@ -476,8 +482,8 @@ console.log('[b7-08] H HTTP 段（柜台路由直驱）');
     }
     return JSON.stringify(r.methods) === JSON.stringify(['POST']);
   });
-  check('H1/路由形状', '9 条路由形状：读面（state/tasks/reminders/reminders/upcoming）=[GET,HEAD] + 写面（link/unlink/reminders/create/reminders/done/reminders/delete）=[POST] + requestBody 全 buffered',
-    routes.length === 9 && shapeOk,
+  check('H1/路由形状', '9 条路由形状：读面（state/tasks/reminders/reminders/upcoming）=[GET,HEAD] + 写面（link/unlink/reminders/create/reminders/done/reminders/delete）=[POST] + requestBody 全 buffered；【日程待办域搬迁 2026-11-25：本包扩容 board 承接面 5 条（/events 双面[GET,HEAD,POST]+/events/update+/events/delete+/events/remind=[POST]+/deadline=[GET,HEAD]）→ 本包柜台 9→14】',
+    routes.length === 14 && shapeOk,
     JSON.stringify(routes.map((r) => [r.path, r.methods.join('/'), r.requestBody])));
 
   // H2: POST /link 手工关联（经路由面）

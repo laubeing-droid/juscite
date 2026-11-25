@@ -79,8 +79,13 @@ const EVIDENCE = '/v1/dsh/plugin-api/api/juscite-cases';
 // （/api/juscite-docs/shelf/documents* 经既有 /v1/dsh/plugin-api/* 分派行；
 // 工具名/参数/响应形状零变；get_document 读面随承接面 G2 形状改 query 传参）。
 const DOCUMENTS = '/v1/dsh/plugin-api/api/juscite-docs/shelf';
-const SCHEDULE = '/v1/juscite.schedule.board';
-const TASKS = '/v1/juscite.tasks.board';
+// 日程待办域搬迁（2026-11-25，主-5 小木作搬迁）：list_schedule/list_tasks 两工具
+// 执行面重锚插件承接面（schedule-links 包 board 面 /api/juscite-schedule-links/
+// events 与 butler 包 tasks 面 /api/juscite-butler/tasks，经既有
+// /v1/dsh/plugin-api/* 分派行；工具名/参数/响应形状零变——响应仍为
+// {events,count}/{tasks,count} runtime 版）。
+const SCHEDULE = '/v1/dsh/plugin-api/api/juscite-schedule-links';
+const TASKS = '/v1/dsh/plugin-api/api/juscite-butler';
 const LAW = '/v1/juscite.law.library';
 
 async function listCases(args: Record<string, unknown>): Promise<Record<string, unknown>> {

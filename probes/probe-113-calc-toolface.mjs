@@ -170,9 +170,9 @@ console.log('[p113] M 挂载段');
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 130 条=117+技能域搬迁 skills catalog 承接面 13 exact【list/refresh/install/detail/state/diagnostics/resolve-turn/资源三面/custombin 三面=动词路由形状，runtime M13+D2 对应 8 通道退役，2026-11-25】；此前 98+文书域搬迁 docs shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面，runtime M04 对应 21 通道退役】，calc 本身零 HTTP；inject 仅 tools）',
+  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 141 条=130+日程待办域搬迁 sl board 承接面 5+bt tasks 承接面 6【runtime M09/M10 对应 12 行退役，2026-11-25】；此前 117+技能域搬迁 skills catalog 承接面 13 exact【list/refresh/install/detail/state/diagnostics/resolve-turn/资源三面/custombin 三面=动词路由形状，runtime M13+D2 对应 8 通道退役，2026-11-25】；此前 98+文书域搬迁 docs shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面，runtime M04 对应 21 通道退役】，calc 本身零 HTTP；inject 仅 tools）',
     host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && host.connectionFetchRoutesList().length === 130,
+    && host.connectionFetchRoutesList().length === 141,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 

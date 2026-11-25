@@ -103,10 +103,15 @@ const ROOT = mkdtempSync(join(tmpdir(), 'juscite-b709-probe-'));
 const DSH_HOME = join(ROOT, 'dsh-home');
 const CASES_DATA = join(ROOT, 'cases-data');
 mkdirSync(CASES_DATA, { recursive: true });
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_CASES_DIR', 'JUSCITE_SCHEDULE_LINKS_DB', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+// 日程待办域搬迁（2026-11-25）：schedule-links 包扩容 board 承接面按
+// JUSCITE_DATA_DIR 定位存储（serve-entry 生产注入；进程内宿主探针同款种子通道
+// probe-b7-01/113 先例）——不补种则挂载段因新面定位链无着落新增失败原因（本
+// 探针池态计数系存量陈旧挂账，包内事实仍应可测）。
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_CASES_DIR', 'JUSCITE_SCHEDULE_LINKS_DB', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const [key, value] of [
   ['DSH_HOME', DSH_HOME],
+  ['JUSCITE_DATA_DIR', join(ROOT, 'runtime-data')],
   ['JUSCITE_CASES_DIR', CASES_DATA],
   ['JUSCITE_SCHEDULE_LINKS_DB', join(ROOT, 'sl-data', 'links.db')],
   ['JUSCITE_DOCS_DB', join(ROOT, 'docs-data', 'docs.db')],

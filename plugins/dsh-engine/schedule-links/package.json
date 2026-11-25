@@ -3,15 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite schedule-links Host half: case ↔ native automation-task link store (idempotent), the native ctx.schedule task list mapping, the case_schedule_list / schedule_link / schedule_unlink model tools, and the same-origin HTTP API used by the Client case schedule tab.",
+  "description": "Juscite schedule-links Host half: case ↔ native automation-task link store (idempotent), the native ctx.schedule task list mapping, the case_schedule_list / schedule_link / schedule_unlink model tools, the same-origin HTTP API used by the Client case schedule tab, and (日程待办域搬迁 2026-11-25) the schedule-board face taken over from the retired runtime juscite.schedule.board module (events CRUD + reminder dedup ledger + deadline arithmetic; zero data migration over the runtime module DB).",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./board.js": "./board.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
+    "board.js",
     "cordis.patch.yml",
     "README.md"
   ],

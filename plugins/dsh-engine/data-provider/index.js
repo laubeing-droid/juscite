@@ -14,7 +14,10 @@
  *   GET /v1/dsh/plugin-api/api/juscite-cases/cases/search?q=  案件搜索 {cases, count, q}
  *   GET /v1/dsh/plugin-api/api/juscite-cases/cases/get?id=    单案
  *   GET /v1/dsh/plugin-api/api/juscite-cases/manifest?caseId= 准入 manifest（#114 追加读面）
- *   GET /v1/juscite.schedule.board/events?limit=              日程事件 {events, count}
+ *   GET /v1/dsh/plugin-api/api/juscite-schedule-links/events?limit=  日程事件 {events, count}
+ *     【日程待办域搬迁（2026-11-25）：schedule 上游改 schedule-links DSH 插件
+ *     承接面（board.js /events 双面，经 plugin-api 分派行）——原 runtime
+ *     /v1/juscite.schedule.board/events 行随搬迁退役；响应形状零变。】
  *   GET /v1/juscite.law.library/effectivity                   效力判定（#114 追加读面）
  *
  * 回环 = 本进程 127.0.0.1 HTTP（airplane-gate.ts「loopback 127.0.0.1 本机自进程，
@@ -61,7 +64,9 @@ export const inject = ['connection']
 
 // #124 案件域搬迁批1b：cases 上游=插件承接面（经 plugin-api 分派行；形状零变）。
 const CASES_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases'
-const SCHEDULE_SOURCE = '/v1/juscite.schedule.board'
+// 日程待办域搬迁（2026-11-25）：schedule 上游=schedule-links 插件承接面 board.js
+// /events 双面（经 plugin-api 分派行；形状零变；原 runtime 读路由已退役）。
+const SCHEDULE_SOURCE = '/v1/dsh/plugin-api/api/juscite-schedule-links'
 // #114 本票追加读面（butler 消费方巡检三规则所需；同 loopbackRead 既有模式）。
 const MANIFEST_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId='
 const LAW_SOURCE = '/v1/juscite.law.library/effectivity'

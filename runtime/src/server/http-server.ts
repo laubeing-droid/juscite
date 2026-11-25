@@ -25,14 +25,21 @@ import type { HostCallGate } from './host-call-gate.js';
 import { mountHostCapabilitiesModule } from '../modules/host-capabilities.js';
 import { AUDIT_MODULE_NAME, mountAuditLedgerModule } from '../modules/audit-ledger.js';
 import { LAW_MODULE_NAME, mountLawLibraryModule } from '../modules/law-library.js';
-import { TASKS_MODULE_NAME, mountTasksBoardModule } from '../modules/tasks-board.js';
+// 日程待办域搬迁退役注记（2026-11-25，主-5 小木作搬迁·登记单规则 4）：M10
+// juscite.tasks.board（C3 首批+批6，6 条路由）与 M09 juscite.schedule.board
+// （C3 续批，6 条路由）两过渡件随搬迁退役——模块文件撤除，承接面=butler 包
+// tasks 承接面（G2 exact 动词路由；tasks CRUD/AGENTS.md 同步/插件域审计账）
+// 与 schedule-links 包 board 承接面（events/update/delete/remind/deadline；
+// 存储零数据迁移=node:sqlite 直读直写既有模块库文件，路径不变）。runtime 残
+// 余消费点（firstparty list_schedule/list_tasks、data-provider /schedule、
+// cases detail tasks 域回环）重锚插件分派行；support 诊断 tasks 计数经
+// cases-bridge-read 缝（node:sqlite 直读同路径库）。复建保障=git 历史。
 import { ONBOARDING_MODULE_NAME, mountOnboardingChecklistModule } from '../modules/onboarding-checklist.js';
-import { SCHEDULE_MODULE_NAME, mountScheduleBoardModule } from '../modules/schedule-board.js';
 import { REDACTION_MODULE_NAME, mountRedactionAnonymizerModule } from '../modules/redaction-anonymizer.js';
 import { PRIVACY_MODULE_NAME, mountPrivacyVaultModule } from '../modules/privacy-vault.js';
 import { JC_MODULE_NAME, mountMcpJcModule } from '../modules/mcp-jc.js';
 import { AIRPLANE_MODULE_NAME, mountAirplaneGateModule } from '../modules/airplane-gate.js';
-import { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, openCasesBridgeRead, type CasesBridgeRead } from './cases-bridge-read.js';
+import { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, TASKS_MODULE_NAME, openCasesBridgeRead, type CasesBridgeRead } from './cases-bridge-read.js';
 
 
 import { SUPPORT_MODULE_NAME, mountSupportDiagnosticsModule } from '../modules/support-diagnostics.js';
@@ -381,10 +388,12 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     opsBase: effectiveCtx.config.lawOpsBase,
     lcccReleaseBase: effectiveCtx.config.lawLcccReleaseBase,
   });
-  const tasksMounted = mountTasksBoardModule(router, {
-    dbPath: c3ModuleDb(TASKS_MODULE_NAME),
-    auditAppend: (input) => auditMounted.store.append(input),
-  });
+  // 【日程待办域搬迁退役注记（2026-11-25）：tasks 6 条（M10 juscite.tasks.board
+  // ：C3 首批 3 + 批6 残余 3）随主-5 小木作搬迁退役——模块文件撤除，承接面
+  // =butler 包 tasks 承接面（G2 exact 动词路由；库文件
+  // <dataDir>/modules/juscite.tasks.board.db 不变=零数据迁移；审计随迁插件域
+  // audit_events 账[M19 链不再收 task.* 事件=具名记账]；AGENTS.md 同步随迁包
+  // 内）。复建保障=git 历史。】
   mountOnboardingChecklistModule(router, { dbPath: c3ModuleDb(ONBOARDING_MODULE_NAME) });
 
   // C3 续批（第二批 4 模块，2026-11-18）：15 条模块路由按装配序追加在首批
@@ -398,7 +407,13 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 常启动，fail-closed）；装配失败即启动失败（§2.2 fail loud）。
   const pythonLauncher = effectiveCtx.config.pythonLauncher ?? defaultPythonLauncher();
   const vaultDir = join(effectiveCtx.config.dataDir, 'modules', 'juscite.vault');
-  mountScheduleBoardModule(router, { dbPath: c3ModuleDb(SCHEDULE_MODULE_NAME) });
+  // 【日程待办域搬迁退役注记（2026-11-25）：schedule 6 条（M09
+  // juscite.schedule.board：events POST/GET + PATCH/DELETE/:id + remind +
+  // deadline）随主-5 小木作搬迁退役——模块文件撤除，承接面=schedule-links DSH
+  // 插件 /api/juscite-schedule-links/events*（双面）+ /events/update +
+  // /events/delete + /events/remind + /deadline（G2 exact 动词路由；库文件
+  // <dataDir>/modules/juscite.schedule.board.db 不变=零数据迁移；提醒去重账与
+  // reminder interval 定时器[缺省 off]随迁包内）。复建保障=git 历史。】
   // B5 批4（2026-11-19）：M06 重资产 14 通道落在 redaction 模块段尾（I-1 追加；
   // probe-host-route-table [121..134] 逐位钉住）。进程治理面：引擎入口预检 +
   // 来源快照 sha256 逐任务复核 + AbortSignal 取消（kill 子进程）+ 超时注入 +
@@ -501,32 +516,33 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // /api/juscite-cases/*（G2 exact 动词路由形状；库文件/案件文件区路径不变=零
   // 数据迁移；审计随迁插件域 audit_events；跨模块软引用[clientNames/clientOfCase/
   // 删除保护]随迁包内化）。复建保障=git 历史；票据 #124。】
-  // 只读桥接缝：tasks-board 关联案件校验/文件区定位与 support 诊断 clients/cases
-  // 两键仍需 cases/clients 读面——node:sqlite 直读插件侧同路径库文件（模块契约
-  // 零改动；插件未挂载/库未建 = 缝不可用，tasks 503 诚实语义/support 缺两键）。
-  // 缝懒开：support/tasks 装配早于插件挂载（mountFromManifest 异步后到），库文件
-  // 由插件首次挂载建立——缝在首次成功打开前逐调用重试，打开后持有复用。
+  // 只读桥接缝：support 诊断 clients/cases（+tasks）计数仍需插件侧读面——
+  // node:sqlite 直读插件侧同路径库文件（模块契约零改动；插件未挂载/库未建 =
+  // 缝不可用，support 缺键）。tasks 键=日程待办域搬迁起直读 butler 插件侧
+  // tasks 库（原 tasksMounted.store.count() 随模块退役经缝重锚，库文件路径不
+  // 变=零数据迁移；tasks 关联校验/文件区定位消费面已随迁 butler 包=提供方
+  // 标准接口，runtime 侧不再回接）。缝懒开：support 装配早于插件挂载
+  // （mountFromManifest 异步后到），库文件由插件首次挂载建立——缝在首次成功
+  // 打开前逐调用重试，打开后持有复用。
   let casesBridge: CasesBridgeRead | null = null;
   const casesBridgeNow = (): CasesBridgeRead | null => {
     if (!casesBridge) {
       casesBridge = openCasesBridgeRead({
         cases: c3ModuleDb(CASES_MODULE_NAME),
         clients: c3ModuleDb(CLIENTS_MODULE_NAME),
+        tasks: c3ModuleDb(TASKS_MODULE_NAME),
       });
     }
     return casesBridge;
   };
-  // 批6 M10 两段式回接：tasks 的关联案件校验 + AGENTS.md 同步回调（案件文件区
-  // = 案件域承接面既有路径 <caseRoot>/<caseId>，tasks 只写自己的「## 待办」节）
-  tasksMounted.handle.setCaseExists((caseId) => casesBridgeNow()?.caseExists(caseId) ?? false);
-  tasksMounted.handle.setCaseWorkspace((caseId) =>
-    casesBridgeNow()?.caseWorkspace(caseId, join(effectiveCtx.config.dataDir, 'modules', CASES_MODULE_NAME, 'cases')) ?? null);
   mountSupportDiagnosticsModule(router, {
     tableCounts: () => ({
       // PIT #73（RV-26）：诊断只要行数 → COUNT(*)（count()），不再同步读取并
       // 重算整条审计链；verify 全链重算只留给显式核验面（GET /verify、export）。
       audit: auditMounted.store.count(),
-      tasks: tasksMounted.store.count(),
+      // 日程待办域搬迁（2026-11-25）：tasks 计数随模块退役经桥接缝直读插件侧
+      // 同路径库；缝不可用（插件未挂载/库未建/打包态 node:sqlite 缺口）=缺键
+      // fail-closed 不冒充 0。
       ...(casesBridgeNow()?.counts() ?? {}),
     }),
     isOffline: () => airplaneMounted.store.isOffline(),

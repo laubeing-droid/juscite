@@ -320,7 +320,7 @@
     {
       "file": "probe-63-tasks-audit-precondition.mjs",
       "name": "probe-63-tasks-audit-precondition.mjs",
-      "title": "PIT #63（RV-16）票面验收：tasks-board",
+      "title": "PIT #63（RV-16）验收面（日程待办域搬迁",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1684,7 +1684,7 @@
     {
       "file": "probe-c3-schedule.mjs",
       "name": "probe-c3-schedule.mjs",
-      "title": "C3 续批 M09 日程（juscite.schedule.board）落地门。",
+      "title": "日程待办域搬迁承接门（2026-11-25，主-5 小木作搬迁·登记单",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1728,7 +1728,7 @@
     {
       "file": "probe-c3-tasks.mjs",
       "name": "probe-c3-tasks.mjs",
-      "title": "C3 首批 M10 待办（juscite.tasks.board）落地门。",
+      "title": "日程待办域搬迁承接门（2026-11-25，主-5 小木作搬迁·登记单",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1915,7 +1915,7 @@
     {
       "file": "probe-m10-tasks-residual.mjs",
       "name": "probe-m10-tasks-residual.mjs",
-      "title": "批6 M10 残余 4 通道落地门（juscite.tasks.board",
+      "title": "批6 M10 残余 4 通道承接门（日程待办域搬迁",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
