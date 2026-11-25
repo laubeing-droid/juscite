@@ -163,6 +163,29 @@ export async function makeRig({ hardCapMs, sidecar: sidecarOverride, client: cli
 // ---------------------------------------------------------------------------
 // B. spawned runtime (stub delegate unless overridden)
 // ---------------------------------------------------------------------------
+const liveSpawns = new Set();
+let spawnExitHookInstalled = false;
+/** 探针进程退出（正常 / process.exit / 未捕获异常）时兜底清残留：kill 未退
+ * 子进程 + 删临时 dataDir（幂等：cleanupRt 已清过的皆无操作）。2026-11-25
+ * #109 门禁轮归因：多轮红/杀进程后泄漏累积 17,911 个 juscite-* 临时目录
+ * （含整包 staged 拷贝，~800MB+），Temp 小文件 I/O 崩塌 15-30x → stub boot
+ * 90s 内永不 READY → 同轮两个 spawn 型门禁（route-table caps/ready、b2-a4
+ * A4-BOOT）齐红；清理后实测拷贝 150s→10.3s 恢复（探测期 readFileSync 全量
+ * 7,574 文件 0.7s / writeFileSync 2,000 文件 2.1s 同证 I/O 本身健康）。
+ * SIGKILL 硬杀探针本钩子不跑（TerminateProcess 无 handler），覆盖其余全部
+ * 退出路径；probe-98 本地 spawnRt98（juscite-98-rt-* 前缀）不在本钩子射程，
+ * 其 finally cleanupRt 既有纪律在案。 */
+function installSpawnExitHook() {
+  if (spawnExitHookInstalled) return;
+  spawnExitHookInstalled = true;
+  process.on('exit', () => {
+    for (const rt of liveSpawns) {
+      try { rt.child.kill(); } catch { /* already gone */ }
+      try { rmSync(rt.dataDir, { recursive: true, force: true }); } catch { /* disposable */ }
+    }
+    liveSpawns.clear();
+  });
+}
 export function spawnRt({ port, dataDir, token = 'probe-token-123', host = '127.0.0.1', extraEnv = {}, model } = {}) {
   const dir = dataDir ?? mkdtempSync(join(tmpdir(), 'juscite-probe-rt-'));
   const argv = [ENTRY, '--host', host, '--port', String(port), '--data-dir', dir];
@@ -172,6 +195,8 @@ export function spawnRt({ port, dataDir, token = 'probe-token-123', host = '127.
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const rt = { child, dataDir: dir, base: `http://${host}:${port}`, token, stdout: '', stderr: '', readyLine: null, dead: false };
+  liveSpawns.add(rt);
+  installSpawnExitHook();
   child.stdout.on('data', (d) => {
     rt.stdout += String(d);
     for (const line of String(d).split('\n')) {
