@@ -140,7 +140,7 @@ export function ReviewSummaryCard({ review }: { review: ReviewBlock }): ReactEle
               {findings.map((finding, index) => (
                 <article
                   key={`${finding.title}-${index}`}
-                  className="rounded-[12px] border border-ds-border-muted bg-ds-card-muted/45 px-3.5 py-3"
+                  className="rounded-[12px] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_45%,transparent)] px-3.5 py-3"
                 >
                   <div className="flex min-w-0 items-start gap-2">
                     <span className="mt-0.5 shrink-0 rounded-md bg-ds-card px-1.5 py-0.5 font-mono text-[11px] text-ds-muted">
@@ -279,7 +279,7 @@ export function TurnChangeSummary({
                 </button>
 
                 {open && change.detail ? (
-                  <div className="bg-ds-card-muted/45 px-4 pb-4 pt-1">
+                  <div className="bg-[color-mix(in_srgb,var(--ds-surface-card)_45%,transparent)] px-4 pb-4 pt-1">
                     <DiffView
                       patch={change.detail}
                       filePath={change.filePath}
