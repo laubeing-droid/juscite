@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * verify-native-abi - packaging gate for better-sqlite3 vs the shell Electron ABI
- * (SPEC §10: "prebuilt 对齐 34.5.1 的 Electron ABI，实装时验证").
+ * (SPEC §10: "prebuilt 对齐 35.7.5 的 Electron ABI，实装时验证").
  *
  * The dev tree's .node is a node-ABI build (system node prebuilt); the packaged
  * app must carry an electron-ABI build or the shell crashes on load. robocopy
@@ -47,7 +47,7 @@ if (res.error || out.includes('ABI_FAIL') || !out.includes('ABI_OK')) {
   console.error(`stdout: ${out.trim().slice(0, 500)}`);
   console.error(`stderr: ${String(res.stderr ?? '').trim().slice(0, 500)}`);
   console.error('fix: fetch the electron-ABI prebuilt into the packaged tree, e.g.');
-  console.error('  cd <tree>/node_modules/better-sqlite3 && npx prebuild-install --runtime electron --target 34.5.1 --arch x64 --verbose');
+  console.error('  cd <tree>/node_modules/better-sqlite3 && npx prebuild-install --runtime electron --target 35.7.5 --arch x64 --verbose');
   process.exit(1);
 }
 console.log(`PASS: better-sqlite3 loads under the shell Electron (${exe.trim()})`);

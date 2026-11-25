@@ -2,10 +2,10 @@
 # (docs/construction-playbook.md §4.4, skeleton per docs/archaeology/04 §2:
 #  appId/productName/nsis oneClick+perMachine+allowToChangeInstallationDirectory,
 #  signAndEditExecutable:false - exe is already branded via rcedit in the
-#  baseline, eb must not touch it; electronVersion explicit 34.5.1).
+#  baseline, eb must not touch it; electronVersion explicit 35.7.5).
 appId: com.laubeing-droid.juscite
 productName: Juscite
-electronVersion: 34.5.1
+electronVersion: 35.7.5
 directories:
   output: ../out/dist
   buildResources: .
