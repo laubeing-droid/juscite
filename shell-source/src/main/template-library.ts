@@ -20,7 +20,7 @@
  *
  * 零 Electron 依赖：transport/store 以结构接口注入（探针可经 out/main 直驱）。
  */
-import { builtInTemplates } from '../renderer/src/components/document-writing/legal-templates.js';
+import { builtInTemplates } from '../shared/builtin-templates.js';
 
 /** Minimal structural face of RuntimeSupervisor (bytes in/out, no domain logic). */
 export interface RuntimeTransport {
