@@ -10,8 +10,10 @@
  *     （数据非代码，逐值转写 + 来源注记原样保留）。
  *
  * 三层过渡架构（票面 DoD「M09 日历→zcode 规则引擎→JC 未来切换」）：
- *   第一层 = M09 既有 GET /deadline（juscite.schedule.board，generic calendar
- *            arithmetic，legal_applicability_verified:false 原样不动）；
+ *   第一层 = M09 既有 GET /deadline（generic calendar arithmetic，
+ *            legal_applicability_verified:false 原样不动；日程待办域搬迁
+ *            2026-11-25 起承接面 = schedule-links DSH 插件
+ *            /api/juscite-schedule-links/deadline，basis 具名字段原样随迁）；
  *   第二层 = 本模块（zcode 规则引擎吸收形态：14 JC 槽位 + S 前缀补位预设，
  *            RULE_MAPPED 才算、PARTIAL/UNKNOWN/CONTRACT_UNKNOWN 具名拒算）；
  *   第三层 = JC 直连（mcp-jc 同型过渡档：owner=product；JC 解挂后换回

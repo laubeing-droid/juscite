@@ -34,8 +34,9 @@
  *   - clientOfCase（detail client 域）= 本包 clients store 按名匹配；
  *   - caseRefsByClientName（clients 删除保护/detail caseIds）= 本包 cases
  *     store 直查——原两段式接线不再需要。
- * detail 聚合 tasks 域 = runtime tasks-board 既有读面回环（JUSCITE_RUNTIME_URL
- * env，#122 步6 同名注入面；缺省/失败 = tasks:[] + pending 具名，不冒充）；
+ * detail 聚合 tasks 域 = 读面回环（JUSCITE_RUNTIME_URL env，#122 步6 同名注入
+ * 面；缺省/失败 = tasks:[] + pending 具名，不冒充；日程待办域搬迁 2026-11-25
+ * 起上游 = butler 插件承接面 /api/juscite-butler/tasks?caseId=）；
  * evidence 域 = 本包证据面 store 直读（原 runtime 聚合的 pending 域转正）；
  * schedule 域仍无 caseId 维度（具名 pending 维持）。
  *
@@ -1340,14 +1341,16 @@ function resolveRegistryPaths(config) {
   }
 }
 
-/** runtime tasks-board 既有读面回环（detail tasks 域；#122 步6 同名 env 注入面）。
+/** detail tasks 域回环读面（日程待办域搬迁 2026-11-25：上游改 butler DSH 插件
+ * 承接面 /api/juscite-butler/tasks?caseId=，经 plugin-api 分派行——原 runtime
+ * /v1/juscite.tasks.board/tasks 行随搬迁退役；响应形状零变 {tasks,count}）。
  * 缺省/失败 = null（调用方转 tasks:[] + pending 具名，不冒充）。 */
 async function tasksByCaseLoopback(caseId) {
   const base = typeof process.env.JUSCITE_RUNTIME_URL === 'string' ? process.env.JUSCITE_RUNTIME_URL.trim() : ''
   if (base === '') return null
   try {
     const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
-    const res = await fetch(`${base}/v1/juscite.tasks.board/tasks?caseId=${encodeURIComponent(caseId)}`, {
+    const res = await fetch(`${base}/v1/dsh/plugin-api/api/juscite-butler/tasks?caseId=${encodeURIComponent(caseId)}`, {
       method: 'GET',
       headers: token ? { authorization: `Bearer ${token}` } : {},
       signal: AbortSignal.timeout(5_000),

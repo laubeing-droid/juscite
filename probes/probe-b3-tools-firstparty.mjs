@@ -123,6 +123,23 @@ if (!(await waitReady(rt, 90000))) {
     process.exit(finish('probe-b3-tools-firstparty'));
   }
 }
+// 日程待办域搬迁（2026-11-25）：池挂载=listen 后异步装配（serve-entry void
+// mountFromManifest 既有时序，JUSCITE_READY ≠ 池挂载完成）——D 段种子首打插件
+// 承接面路由（butler=装配序第 11 包，位于 knowledge 多秒 staging 之后；D18
+// schedule-links=第 6 包先行命中但 D20 butler 落入装配窗 404）。就绪门=轮询
+// butler /state 至 200（其前 10 包全到位；末位 viz 零 HTTP 面）——增强非弱化。
+{
+  let poolMounted = false;
+  for (let i = 0; i < 240 && !poolMounted; i += 1) {
+    try {
+      const st = await req(rt, '/v1/dsh/plugin-api/api/juscite-butler/state');
+      poolMounted = st.status === 200;
+    } catch { /* 未就绪继续轮询 */ }
+    if (!poolMounted) await sleep(250);
+  }
+  const poolOk = check('boot/pool-mounted', 'DSH 池异步装配完成（butler /state → 200；装配序第 11 包到位=其前全到位）', poolMounted);
+  if (!poolOk) { cleanupRt(rt); process.exit(finish('probe-b3-tools-firstparty')); }
+}
 
 // ---- A. 具名放行表（stub face） ----
 {
@@ -284,11 +301,14 @@ try {
   check('D17', 'read_document_attachment 最小用例：dataBase64 解码逐字', Buffer.from(String(readAtt?.dataBase64 ?? ''), 'base64').toString('utf8') === '合成附件正文内容');
 
   // --- schedule / tasks / conflicts（3） ---
-  const event = await req(rt, '/v1/juscite.schedule.board/events', { method: 'POST', body: { title: '合成庭审日程', start: new Date(Date.now() + 86400000).toISOString() } });
+  // 日程待办域搬迁（2026-11-25）：种子改经插件承接面（schedule-links board 双面
+  // / butler tasks 双面，经 plugin-api 分派行）——list_schedule/list_tasks 两工具
+  // 执行面已重锚同两承接面（工具名/参数/响应形状零变）。
+  const event = await req(rt, '/v1/dsh/plugin-api/api/juscite-schedule-links/events', { method: 'POST', body: { title: '合成庭审日程', start: new Date(Date.now() + 86400000).toISOString() } });
   check('D18', '种子日程在位', event.status < 300, `status=${event.status}`);
   const listSchedule = unwrap(await runTool(defs.get('list_schedule'), { limit: 20 }));
   check('D19', 'list_schedule 最小用例：事件含种子标题', Array.isArray(listSchedule?.events) && listSchedule.events.some((e) => e.title === '合成庭审日程'));
-  const task = await req(rt, '/v1/juscite.tasks.board/tasks', { method: 'POST', body: { title: '合成待办：递交答辩状' } });
+  const task = await req(rt, '/v1/dsh/plugin-api/api/juscite-butler/tasks', { method: 'POST', body: { title: '合成待办：递交答辩状' } });
   check('D20', '种子待办在位', task.status < 300, `status=${task.status}`);
   const listTasks = unwrap(await runTool(defs.get('list_tasks'), {}));
   check('D21', 'list_tasks 最小用例：待办含种子标题', Array.isArray(listTasks?.tasks) && listTasks.tasks.some((t) => String(t.title).includes('递交答辩状')));

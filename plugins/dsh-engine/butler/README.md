@@ -84,3 +84,37 @@ loopbackRead 既有模式，只读 GET/HEAD；跨票记账见 PROVENANCE.md）�
   见 `plugins/dsh-engine/PROVENANCE.md` butler 节。
 - 探针：`probes/probe-114-butler-patrol.mjs`（挂载/三通知全到/零写面/
   定时设置面/工具面出口五段）。
+
+## 待办域承接面（tasks.js，2026-11-25 日程待办域搬迁）
+
+runtime 过渡件 juscite.tasks.board（M10 律所待办，C3 首批+批6）随主-5 小木作
+搬迁并入本包：`tasks.js` 新件 6 条 G2 exact 路由（响应 JSON 逐字段保持 runtime
+版；错误面 `{code,message}`+HTTP status=RuntimeApiError 同语义）：
+
+- `POST/GET /api/juscite-butler/tasks`：建待办（title 必填/due YYYY-MM-DD/
+  caseId 关联校验）/ 列表（`?status=&limit=`；`?caseId=`=#108 caseList 语义：
+  queued 先→due 空值殿后→due ASC→插入序）。
+- `POST /api/juscite-butler/tasks/complete|update|due|delete`：单向推进
+  （done 再裁决 409）/ #110 全量替换（caseId ''→null 清关联）/ #111 setDue /
+  #112 remove（body/query 传 id）。
+- `GET /api/juscite-butler/tasks/audit-events`：插件域审计账只读面。
+
+存储零数据迁移：`node:sqlite` 直读直写 runtime 既有模块库
+`<JUSCITE_DATA_DIR>/modules/juscite.tasks.board.db`（tasks 表 DDL+case_id/source
+列幂等迁移与原 TasksBoardStore 逐字一致；定位链 config.tasksDbPath >
+`JUSCITE_TASKS_BOARD_DB` > `JUSCITE_DATA_DIR`，全链无着落=挂载期具名抛错
+fail-closed）。审计随迁：task.add/toggle/update/due/remove 五类 kind 原名落本库
+`audit_events` 表（M19 链不再收 task.* 事件=具名记账，#124 同款；批5-02 W1
+缺位 503 面为结构保证不可复现——sink=同库句柄挂载即在场）。
+
+关联案件校验与 AGENTS.md 同步：查找通道=提供方标准接口
+`GET <PROVIDER_BASE>/cases?id=`（#94 第六节裁定，不直开他包库文件）——200=在案
+（标题同面取回）/404=缺案（400「关联案件不存在」原文）/其余=查找不可用
+（503 具名拒写）。AGENTS.md 同步（syncCaseWorkspaceTodos EXACT 移植）：
+目录=`<JUSCITE_DATA_DIR>/modules/juscite.cases.registry/cases/<id>`（runtime
+装配段同式推导），只写「## 待办」节不越界；同步失败不阻断主操作（fail-silent
+照原版）。
+
+**巡检零写纪律不因 tasks 承接面改变**：巡检核（runPatrol）对业务面仍全 GET
+零写；tasks 写面属用户/工具显式调用的 M10 功能点本体，与巡检纪律各自成立。
+既有巡检四路由与两工具零触碰=器官禁令。

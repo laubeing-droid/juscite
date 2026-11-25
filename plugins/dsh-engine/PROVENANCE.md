@@ -796,3 +796,48 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   probe-c3-skills-custombin 四件重写承接门（25/23/27/17 checks ×2 全绿）+
   probe-b7-12/49/70 改插件模块直驱+12 件联动重锚全绿；门禁 GATES-FIVE ALL PASS
   b9=skip；runtime/dist 重建+asar-src 两镜同步；零 push 零 PR。
+
+
+## 日程待办域搬迁（2026-11-25，主-5 小木作搬迁·登记单规则 4）
+
+- runtime 过渡件两件（modules/schedule-board.ts 476 行 M09 + modules/tasks-board.ts
+  511 行 M10）→ 本池既有两包承接（器官禁令=扩容非池增，池 12 包不变；池工具
+  65 不变=模型工具零新增；池 G2 130→141=schedule-links 9→14+butler 4→10）。
+- schedule-links 包 board.js 新件：M09 语义逐函数移植（事件 CRUD/负段拒绝
+  [money.py 半开段口径具名]/提醒窗口状态机+持久化去重账/期间算术 basis 具名/
+  reminder interval 定时器[缺省 off fail-closed]）；5 条 G2 exact 路由
+  （/events 双面合一条+#124 批1a 先例+events/update+events/delete+events/remind+
+  deadline；响应 JSON 逐字段保持 runtime 版；错误面 {code,message}+status）。
+  存储零数据迁移=node:sqlite 直读直写 <JUSCITE_DATA_DIR>/modules/
+  juscite.schedule.board.db（定位链 config.boardDbPath>JUSCITE_SCHEDULE_BOARD_DB>
+  JUSCITE_DATA_DIR，全链无着落=挂载期具名抛错 fail-closed）。既有 links/
+  reminders 面（9 条路由+6 工具）零触碰=器官禁令。
+- butler 包 tasks.js 新件：M10 语义逐函数移植（CRUD/caseList 排序/单向推进
+  409/#110 update/#111 setDue/#112 remove/AGENTS.md 同步 EXACT 移植）；6 条 G2
+  exact 路由（tasks 双面+complete/update/due/delete+audit-events 审计账读出口；
+  响应逐字段保持 runtime 版）。存储零数据迁移=node:sqlite 直读直写
+  <JUSCITE_DATA_DIR>/modules/juscite.tasks.board.db（DDL+case_id/source 列幂等
+  迁移逐字）。审计随迁：task.add/toggle/update/due/remove 五类 kind 落本库
+  audit_events（M19 链不再收 task.* 事件=具名记账；批5-02 W1 缺位 503 面为结构
+  保证不可复现——sink=同库句柄挂载即在场，改锚记账不冒充等价）。关联案件校验
+  经提供方标准接口（GET cases?id=：200 在案/404 缺案 400 原文/其余 503 拒写；
+  #94 第六节裁定不直开他包库文件）。巡检零写纪律不变（runPatrol 对业务面全
+  GET 零写；tasks 写面=显式调用功能点本体）。既有巡检面（4 路由+2 工具）零
+  触碰=器官禁令。
+- runtime 侧：两模块文件与 12 条路由行退役（route-table 174→162=tasks 6
+  [C3 首批 3+批6 残余 3]+schedule 6）；http-server 撤挂+退役注记；残余消费点
+  重锚=firstparty list_schedule/list_tasks 执行面改指两插件分派行（工具名/参数/
+  响应形状零变）+data-provider /schedule 上游改 schedule-links 承接面（形状零
+  变）+cases detail tasks 域回环改 butler 承接面（形状零变）+support 诊断
+  tasks 计数经 cases-bridge-read 缝（缝加开 tasks 库只读 COUNT；缺键 fail-closed
+  不冒充 0）+deadline-law.ts 三层架构注记改指承接面（1:1 语义）。
+- 探针：四件重写承接门（c3-schedule 35/c3-tasks 36/m10 26/63 16 ×2 全绿；63
+  改锚=挂载 fail-closed+落链异常 500+原序保持，503 缺位面结构保证具名记账）
+  +b502 A 段 tasks 半改驱动 tasks.js 模块核（28/28）+联动重锚 12 件（route-table
+  162 位次/b7-01 G2 141/b7-02 G2 141/113 141/115 141/122-dp /schedule 改锚/114
+  日程种子改锚/b3fp 种子改锚/b7-04/05/08/09 env 补种 JUSCITE_DATA_DIR【b7-08
+  池态计数=存量陈旧挂账（#114 起未随批），包内事实仍可测】）；spawn 断言面
+  首打插件承接面路由=池异步装配窗（serve-entry void mountFromManifest 既有
+  时序，JUSCITE_READY ≠ 池挂载完成；butler=装配序第 11 包在 knowledge 多秒
+  staging 之后）——三 spawn 探针加「池装配完成」就绪门（轮询 butler/
+  schedule-links /state 至 200），断言面增强非弱化。

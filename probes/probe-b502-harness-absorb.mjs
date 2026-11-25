@@ -3,9 +3,12 @@
  * probe-b502-harness-absorb — 批5-02（issue #9）harness 吸收终局专项探针。
  *
  * 被测面（HEAD 临时 tsc 构建，量测对象永远是 HEAD；全部合成材料）：
- *   A 审计同事务 fail-fast + export 镜像（audit-ledger W1 + tasks-board W1）：
+ *   A 审计同事务 fail-fast + export 镜像（audit-ledger W1 + tasks 审计 W1）：
  *     append 显式事务（落链原子）/auditAppend 落链失败 fail-fast 上抛（绝不
- *     静默）/缺位注入 503 具名拒写/GET /export 全链 verify+head+markdown 逐环
+ *     静默）/【日程待办域搬迁 2026-11-25 改锚：tasks 半改驱动 butler 插件
+ *     tasks.js 承接面模块核——缺位注入 503 面在承接面为结构保证不可复现（sink
+ *     =同库 audit_events 挂载即在场；改锚记账不冒充等价），fail-fast 上抛与
+ *     业务行原序保持两面照钉】/GET /export 全链 verify+head+markdown 逐环
  *     /库行篡改 → verify brokenAt 具名到行 + export 503 fail-closed 拒导出；
  *   B CAS 内容寻址（runtime/store/cas.ts，harness cas_store.py 86 行逻辑转写）：
  *     put→readOnce 往返等值/重复 put 幂等验哈返回/落盘字节篡改 → readOnce+
@@ -62,7 +65,13 @@ process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true })
 
 const { Router } = await imp('server/router.js');
 const { mountAuditLedgerModule } = await imp('modules/audit-ledger.js');
-const { mountTasksBoardModule } = await imp('modules/tasks-board.js');
+// 【日程待办域搬迁（2026-11-25）：tasks-board 过渡件退役——A 段 tasks 半改驱动
+// butler DSH 插件 tasks.js 承接面模块核（plugins/dsh-engine/butler/tasks.js；
+// 零外部包依赖=免 staging 直取，docs shelf 先例同款）。审计 sink 预条件语义
+// 改锚记账：runtime 形态「auditAppend 缺位=写前 503」在承接面为结构保证（sink
+// =同一库句柄 audit_events，挂载即在场，缺位态不可复现；挂载 fail-closed 兑现
+// PIT #63 前置）——落链异常 fail-fast 上抛与业务行原序保持两面照钉。】
+const { createTasksBoardService, openTasksBoardDatabase } = await import(pathToFileURL(join(REPO_ROOT, 'plugins', 'dsh-engine', 'butler', 'tasks.js')).href);
 // 【#124 批1b 起：cases 过渡件已退役——C 段改驱动 cases DSH 插件 registry 面
 // （staged 拷贝+junction 后 import；NamedApiError 与原 RuntimeApiError 同语义：
 // code/status/message 逐位同文案）。】
@@ -96,62 +105,64 @@ const call = (router, method, path, body) => {
 // ---------------------------------------------------------------------------
 console.log('== A) audit same-transaction fail-fast + export mirror ==');
 {
-  const dbA = join(TMP, 'audit-a.db');
+  // A 段 tasks 半（日程待办域搬迁 2026-11-25 起）= butler 插件 tasks.js 承接面
+  // 模块核直驱（零外部包依赖免 staging）；M19 export 镜像半 = audit-ledger
+  // 既有模块（入口改 store.append 直落，语义面不变）。
   const dbT = join(TMP, 'tasks-a.db');
-  const router = new Router();
-  const auditMounted = mountAuditLedgerModule(router, { dbPath: dbA });
   const boom = new Error('audit sink exploded');
   let boomCalls = 0;
-  const tasksMounted = mountTasksBoardModule(router, {
-    dbPath: dbT,
+  const dbBoom = openTasksBoardDatabase(dbT);
+  const svcBoom = createTasksBoardService(dbBoom, {
     auditAppend: (input) => { boomCalls += 1; throw boom; },
   });
-  void tasksMounted;
 
-  // A1 缺位注入 = 503 具名拒写（fail-closed，不留静默不落链退路）
-  const routerNoAudit = new Router();
-  mountTasksBoardModule(routerNoAudit, { dbPath: join(TMP, 'tasks-noaudit.db') });
-  let noAuditErr = null;
-  try {
-    call(routerNoAudit, 'POST', '/v1/juscite.tasks.board/tasks', { title: '缺位审计' });
-  } catch (err) {
-    noAuditErr = err;
+  // A1 缺位态 = 结构保证（改锚记账）：runtime 形态「auditAppend 缺位=写前 503」
+  // 在承接面不可复现——审计 sink=同一库句柄 audit_events（挂载即在场，模块核
+  // svc.audit 直落本库；路由层写序=业务写→svc.audit）；缺省装配（无合成注入）
+  // 审计行即落本库（sink 恒在=缺位态结构性排除）。
+  {
+    const dbDef = openTasksBoardDatabase(join(TMP, 'tasks-def.db'));
+    const svcDef = createTasksBoardService(dbDef);
+    const createdDef = svcDef.create({ title: '缺位态对照（缺位态已结构性排除）' });
+    svcDef.audit('task.add', createdDef.id, { title: createdDef.title, caseId: null });
+    const audRows = dbDef.prepare('SELECT kind FROM audit_events').all();
+    check('A1/audit-sink-structural',
+      '缺位态结构性排除：缺省装配（sink=同库 audit_events 挂载即在场）业务写+svc.audit 即落 task.add 审计行（PIT #63 前置由挂载 fail-closed 兑现；改锚记账不冒充 503 面等价）',
+      !!createdDef?.id && audRows.some((r) => r.kind === 'task.add'),
+      JSON.stringify({ id: createdDef?.id, auditKinds: audRows.map((r) => r.kind) }));
+    dbDef.close();
   }
-  check('A1/audit-append-missing-503',
-    'tasks 写面 auditAppend 缺位 → 503 capability_unavailable 具名拒写（fail-fast，绝不静默不落链）',
-    noAuditErr instanceof RuntimeApiError && noAuditErr.code === 'capability_unavailable' && noAuditErr.status === 503,
-    String(noAuditErr));
 
-  // A2 落链失败 fail-fast：审计 append 抛错 → 写请求异常上抛（不静默吞），
-  // 且业务行不落库（异常发生在业务写之后、审计失败上抛——本断言钉「上抛」；
-  // 跨库诚实边界见 audit-ledger.ts 头注，缺失面经 export 对账）
+  // A2 落链失败 fail-fast：审计 append 抛错 → 写请求异常上抛（不静默吞）；
+  // 业务行原序保持先落（runtime 跨账非原子边界声明随迁——批5-02 W1 边界注释
+  // 原文；同文件后语义更强但契约不额外主张；路由层写序=业务写→svc.audit，
+  // 审计抛错时业务行已提交=500 具名暴露）
   let fastFailErr = null;
   let rowCountAfter = -1;
   try {
-    call(router, 'POST', '/v1/juscite.tasks.board/tasks', { title: '审计爆炸线' });
+    const t = svcBoom.create({ title: '审计爆炸线' });
+    svcBoom.audit('task.add', t.id, { title: t.title, caseId: null });
   } catch (err) {
     fastFailErr = err;
   }
-  const tasksDb = new Database(dbT);
-  rowCountAfter = tasksDb.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
-  tasksDb.close();
+  rowCountAfter = dbBoom.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
+  dbBoom.close();
   check('A2/audit-fail-fast-throws',
     '审计落链抛错 → 写请求同抛（fail-fast 生效，audit sink 异常原样暴露非静默）',
     fastFailErr === boom && boomCalls === 1,
     `err=${fastFailErr?.message} boomCalls=${boomCalls}`);
+  check('A2b/business-row-order',
+    '业务行原序保持先落（runtime 跨账非原子边界声明随迁；同文件后语义更强但契约不额外主张）',
+    rowCountAfter === 1, String(rowCountAfter));
 
-  // A3 append 显式事务 + 正常落链（换正注入装配）
+  // A3 append 显式事务 + 正常落链（M19 链语义面：audit-ledger 既有模块直落）
   const routerOk = new Router();
   const auditOk = mountAuditLedgerModule(routerOk, { dbPath: join(TMP, 'audit-ok.db') });
-  mountTasksBoardModule(routerOk, {
-    dbPath: join(TMP, 'tasks-ok.db'),
-    auditAppend: (input) => auditOk.store.append(input),
-  });
-  const created = call(routerOk, 'POST', '/v1/juscite.tasks.board/tasks', { title: '正常线' });
+  const appended = auditOk.store.append({ kind: 'task.add', subject: 'probe-b502', payload: { title: '正常线' } });
   const entries = auditOk.store.list();
   check('A3/append-tx-records',
-    '正常注入：业务写 + 审计 append 显式事务落链（task.add kind 在链上，append 返回带 prevHash/hash）',
-    created?.id && entries.length === 1 && entries[0].kind === 'task.add' && /^[0-9a-f]{64}$/.test(entries[0].hash) && /^[0-9a-f]{64}$/.test(entries[0].prevHash),
+    '正常注入：审计 append 显式事务落链（task.add kind 在链上，append 返回带 prevHash/hash）',
+    appended?.id && entries.length === 1 && entries[0].kind === 'task.add' && /^[0-9a-f]{64}$/.test(entries[0].hash) && /^[0-9a-f]{64}$/.test(entries[0].prevHash),
     JSON.stringify(entries[0] ?? null));
 
   // A4 GET /export：verify 全链 + head + markdown 逐环

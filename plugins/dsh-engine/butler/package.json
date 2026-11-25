@@ -3,15 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite butler Host half (#114 butler 管家插件建包, absorbing #99): the daily read-only patrol integration shell — deadline proximity (M09 schedule events x window), evidence gap (cases x admission manifest on-file check), law change (watchlist x law-library effectivity baseline) — plugin-internal scheduler (daily time, catch-up, restart-safe lastRunDate), manual patrol-now via tool + POST route, notification outbox shaped for the U04 in-app + desktop chain. Consumer of the data-provider standard interface only (GET /v1/dsh/plugin-api/api/juscite-data-provider/*); zero business-data writes, no approval gate use, zero HTTP write bridging.",
+  "description": "Juscite butler Host half (#114 butler 管家插件建包, absorbing #99): the daily read-only patrol integration shell — deadline proximity (M09 schedule events x window), evidence gap (cases x admission manifest on-file check), law change (watchlist x law-library effectivity baseline) — plugin-internal scheduler (daily time, catch-up, restart-safe lastRunDate), manual patrol-now via tool + POST route, notification outbox shaped for the U04 in-app + desktop chain. Consumer of the data-provider standard interface only (GET /v1/dsh/plugin-api/api/juscite-data-provider/*); patrol itself stays zero business-data writes; no approval gate use, zero HTTP write bridging. 日程待办域搬迁 (2026-11-25): the case-todos face taken over from the retired runtime juscite.tasks.board module lands here as tasks.js (tasks CRUD + caseList ordering + AGENTS.md sync + plugin-domain audit account; zero data migration over the runtime module DB; case checks via the data-provider standard interface).",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./tasks.js": "./tasks.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
+    "tasks.js",
     "cordis.patch.yml",
     "README.md"
   ],

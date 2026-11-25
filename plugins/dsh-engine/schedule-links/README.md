@@ -67,3 +67,28 @@ POST /api/juscite-schedule-links/reminders/delete   { id }
 
 错误统一 `{ ok:false, error:'中文' }`：参数缺失/手工关联缺 title 400，链接不存在 404；
 `/tasks` 在 schedule 不可用时仍 200、`tasks:[]` + `error` 说明。
+
+## 日程域承接面（board.js，2026-11-25 日程待办域搬迁）
+
+runtime 过渡件 juscite.schedule.board（M09 日程）随主-5 小木作搬迁并入本包：
+`board.js` 新件 5 条 G2 exact 路由（响应 JSON 逐字段保持 runtime 版）：
+
+- `POST/GET /api/juscite-schedule-links/events`：建日程（title/start 必填、
+  负段拒绝=借 money.py 半开段口径具名）/ 按 start 升序列表 `{events,count}`。
+- `POST /api/juscite-schedule-links/events/update`：改期/改题（body 传 id；
+  G2 闭集无路径参数=动词路由，#124 批1b 形状）。
+- `POST /api/juscite-schedule-links/events/delete` / `.../events/remind`：
+  删日程 / 到期判定+派发记账（body/query 传 id）。
+- `GET /api/juscite-schedule-links/deadline?start&days`：期间算术（generic
+  calendar arithmetic；`basis` 具名「新写（U-16…」判定依据原样随迁，
+  `legalApplicabilityVerified:false` 不冒充法律结论）。
+
+存储零数据迁移：`node:sqlite` 直读直写 runtime 既有模块库
+`<JUSCITE_DATA_DIR>/modules/juscite.schedule.board.db`（schedule_event 主档 +
+reminder_dispatch 提醒去重账，DDL 与原 ScheduleStore 逐字一致；定位链
+config.boardDbPath > `JUSCITE_SCHEDULE_BOARD_DB` > `JUSCITE_DATA_DIR`，全链
+无着落=挂载期具名抛错 fail-closed 不开第二份数据面）。提醒窗口状态机
+`[start-lead, start+window]`、windowKey 锚 start（改期=新窗口可再提醒）、去重账
+持久化、`Config.reminder` 定时器（缺省 `off` fail-closed；`interval` 插件内
+setInterval+记账，unref 不阻退出）原样随迁。错误面=`{code,message}`+HTTP
+status（RuntimeApiError 同语义）；既有 links/reminders 面（本件）零触碰=器官禁令。

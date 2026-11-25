@@ -276,10 +276,13 @@ console.log('== Phase D: provider faces added for #114 ==');
   check('D0b/manifest种子', 'B 案准入 manifest 经既有写路由在案（200；审计链种子写=巡检前落账）',
     manifestSet.status === 200 && typeof manifestSet.json?.manifest?.manifestId === 'string', `status=${manifestSet.status}`);
 
-  const evDue = await req(rt, '/v1/juscite.schedule.board/events', { method: 'POST', body: { title: '合成日程-庭审（临期）', start: isoDaysFromNow(2) } });
-  const evOverdue = await req(rt, '/v1/juscite.schedule.board/events', { method: 'POST', body: { title: '合成日程-举证（已过期）', start: isoDaysFromNow(-3) } });
-  const evFar = await req(rt, '/v1/juscite.schedule.board/events', { method: 'POST', body: { title: '合成日程-远期窗口外', start: isoDaysFromNow(30) } });
-  check('D0c/日程三件', '合成日程三件落库（200×3：+2d 临期/-3d 过期/+30d 窗口外）',
+  // 日程待办域搬迁（2026-11-25）：日程种子改经 schedule-links 插件承接面（board
+  // /events 双面，经 plugin-api 分派行）——原 runtime /v1/juscite.schedule.board/
+  // events 行随搬迁退役；巡检规则一读面=提供方 /schedule（上游同面改锚，形状零变）。
+  const evDue = await req(rt, '/v1/dsh/plugin-api/api/juscite-schedule-links/events', { method: 'POST', body: { title: '合成日程-庭审（临期）', start: isoDaysFromNow(2) } });
+  const evOverdue = await req(rt, '/v1/dsh/plugin-api/api/juscite-schedule-links/events', { method: 'POST', body: { title: '合成日程-举证（已过期）', start: isoDaysFromNow(-3) } });
+  const evFar = await req(rt, '/v1/dsh/plugin-api/api/juscite-schedule-links/events', { method: 'POST', body: { title: '合成日程-远期窗口外', start: isoDaysFromNow(30) } });
+  check('D0c/日程三件', '合成日程三件落库（200×3：+2d 临期/-3d 过期/+30d 窗口外；种子=schedule-links 承接面）',
     evDue.status === 200 && evOverdue.status === 200 && evFar.status === 200,
     `due=${evDue.status} over=${evOverdue.status} far=${evFar.status}`);
 
@@ -312,20 +315,28 @@ console.log('== Phase D: provider faces added for #114 ==');
     && src.includes("name: 'butler_state'") && src.includes('JUSCITE_RUNTIME_URL 未设置'),
     `approval=${src.includes("'approval'")} post=${src.includes("method: 'POST'")}`);
   let runtimeKnows = false;
+  let runtimeSites = [];
   const walk = (dir) => {
-    if (runtimeKnows) return;
     let items = [];
     try { items = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of items) {
       const p = join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else if (/\.(ts|js|mjs)$/.test(e.name)) {
-        try { if (readFileSync(p, 'utf8').includes('juscite-butler')) { runtimeKnows = true; return; } } catch { /* disposable */ }
+        try { if (readFileSync(p, 'utf8').includes('juscite-butler')) runtimeSites.push(p); } catch { /* disposable */ }
       }
     }
   };
   walk(RUNTIME_SRC);
-  check('D4/runtime零识butler', 'runtime/src 全树零 juscite-butler 引用（runtime 不识该插件=无专用数据出口/后门）', !runtimeKnows);
+  // 日程待办域搬迁（2026-11-25）改锚记账：M10 待办过渡件迁入 butler 包后，
+  // runtime firstparty list_tasks 工具执行面合法重锚 butler 承接面（经既有
+  // /v1/dsh/plugin-api/* 标准分派行=与 list_cases→cases 承接面同形态的标准
+  // 消费面，非专用数据出口/后门）——唯一合法引用文件=tools/firstparty-tools.ts；
+  // 其余全树零引用（路由注册零行/直连零处=无专用出口语义保持，唯文件级白名单）。
+  const legit = runtimeSites.filter((p) => p.replaceAll('\\', '/').includes('/runtime/src/tools/firstparty-tools.ts'));
+  const extra = runtimeSites.filter((p) => !legit.includes(p));
+  check('D4/runtime零识butler', 'runtime/src 零 butler 专用数据出口：唯一合法引用面=firstparty-tools 标准分派行消费[list_tasks 执行路径重锚=日程待办域搬迁，2026-11-25]；其余全树零引用',
+    legit.length === 1 && extra.length === 0, `sites=${JSON.stringify(runtimeSites.map((p) => p.split(/[\\\\/]src[\\\\/]/).pop()))}`);
 }
 
 console.log('== Phase S: settings & scheduler face ==');
@@ -453,7 +464,9 @@ console.log('== Phase Z: zero-write assertions ==');
     before === after && (seedAudit.json?.count ?? 0) >= 1, `before=${before} after=${after} seedAudit=${seedAudit.json?.count}`);
 
   const casesNow = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases?limit=1000');
-  const schedNow = await req(rt, '/v1/juscite.schedule.board/events?limit=1000');
+  // 日程待办域搬迁（2026-11-25）：日程计数读面改 schedule-links 承接面（原
+  // runtime 读路由随搬迁退役；响应形状零变 {events,count}）。
+  const schedNow = await req(rt, '/v1/dsh/plugin-api/api/juscite-schedule-links/events?limit=1000');
   check('Z2/业务行数不变', '巡检全程业务行数不变（cases=3/schedule=3；巡检只读 GET 零写）',
     casesNow.json?.count === 3 && schedNow.json?.count === 3,
     `cases=${casesNow.json?.count} schedule=${schedNow.json?.count}`);

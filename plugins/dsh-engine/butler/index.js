@@ -5,8 +5,9 @@
  * 「主动巡检/提醒/通知」功能点的整合壳（插件整合矩阵 v3 域 8）。三条巡检规则
  * （每件=既有面整合，只读零动作；#99 落点列 2）：
  *
- *   deadline（期限临近）   = M09 日程事件（juscite.schedule.board /events 读面，
- *                            经提供方标准接口）× 每日临期窗口（设置可配）。
+ *   deadline（期限临近）   = M09 日程事件（日程待办域搬迁 2026-11-25 起读面=
+ *                            本池 schedule-links 包 board /events[提供方 /schedule
+ *                            上游同面改锚]）× 每日临期窗口（设置可配）。
  *                            已过期未销事件同样具名（deadline_overdue）。
  *                            日程事件无 caseId 维度（data-provider 注记同源），
  *                            schedule-links 案件关联账富化=具名残项。
@@ -55,12 +56,17 @@
  * 只读纪律（#99 拍板「只读零动作」）：对业务面全 GET 零写（provider 面
  * 只读；上游写路由不桥接）；inject 无 approval（不过审批闸）；events 不订阅
  * 不发射；本包唯一写落自身域存储（outbox/settings/runs/meta——管家自身账本，
- * 非业务数据）。
+ * 非业务数据）。**巡检零写纪律不因 tasks 承接面改变**：tasks.js 的业务写面
+ * （/tasks/* 六通道，用户/工具显式调用）属 M10 待办域功能点本体（日程待办域
+ * 搬迁 2026-11-25 自 runtime juscite.tasks.board 承接），巡检核（runPatrol）
+ * 对业务面仍全 GET 零写——两入口同一包、纪律各自成立（probe-114 零写断言随
+ * 迁改锚巡检核）。
  *
  * @module @juscite/dsh-butler
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { mountTasksFace } from './tasks.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-butler'
@@ -370,6 +376,11 @@ function setupRoutes(apiRoute, deps) {
  *        首启种子设置（清单行 config；已存设置优先）。
  */
 export function apply(ctx, config) {
+  // 日程待办域搬迁（2026-11-25）：M10 待办承接面先挂（tasks.js；存储定位链
+  // config.tasksDbPath > JUSCITE_TASKS_BOARD_DB > JUSCITE_DATA_DIR，全链无着落
+  // =挂载期具名抛错 fail-closed；6 条 G2 exact 路由[tasks 双面合一条]+插件域
+  // 审计账读出口）。
+  mountTasksFace(ctx, config)
   const state = {
     domain: null,
     openError: null,

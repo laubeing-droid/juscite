@@ -1,33 +1,33 @@
 #!/usr/bin/env node
 /**
- * probe-63-tasks-audit-precondition — PIT #63（RV-16）票面验收：tasks-board
- * auditAppend 缺位 = 写前具名拒写（503），业务行数零增加。
+ * probe-63-tasks-audit-precondition — PIT #63（RV-16）验收面（日程待办域搬迁
+ * 2026-11-25 改锚）：tasks 审计 sink 预条件在 butler DSH 插件 tasks.js 承接面
+ * 的形态。
  *
- * 票面判定（隔离合成复现锚，L1-004）：
- *   ①原 createTasksBoardModule({dbPath:':memory:'}) 不注入 auditAppend，执行
- *     POST /tasks handler → 503 capability_unavailable，但 store.count() = 1
- *     ——「缺能力条件宜在任何业务变更之前拒绝」被违反：装配缺能力的异常分支
- *     向调用方表示失败却留下业务状态，重试可重复写；
- *   ②baseline_verdict：CONFIRMED_DEVIATION 仅限「缺位拒写」分支——已声明的
- *   跨库审计非原子 / 后续 audit sink 抛错回滚问题不属本票（批5-02 W1 边界）。
+ * 票面语义与改锚记账（诚实边界，不冒充等价）：
+ *   - runtime 形态：createTasksBoardModule 缺 auditAppend 注入 = 写前 503
+ *     capability_unavailable 具名拒写（批5-02 W1 fail-fast，基线 CONFIRMED_
+ *     DEVIATION 修复）。**该缺位态在承接面为结构保证不可复现**：审计 sink =
+ *     同一库句柄（tasks 库内 audit_events 表），挂载即在场，不存在「缺位」；
+ *     挂载期 fail-closed（存储定位链全链无着落 = 具名抛错、不开第二份数据面）
+ *     已拒掉无库面——PIT #63「缺能力条件在任何业务变更之前拒绝」由挂载门槛
+ *     结构性兑现（#124 案件域搬迁审计随迁同口径）。
+ *   - 承接面仍钉两条硬边界：①挂载 fail-closed（无定位链 → 挂载具名失败，业务
+ *     零可达）；②落链异常 = 该写请求具名 500 且行为与 runtime 声明一致（业务
+ *     行先落行后审计的原序保持——跨账非原子边界声明随迁；同文件后语义更强但
+ *     契约不额外主张）；③校验面不回退（非法体 400 照旧）。
  *
- * 修法（runtime/src/modules/tasks-board.ts）：requireAuditWired 前置检查提到
- *   五条审计写面 handler 首行（POST create / POST complete / PATCH update /
- *   POST due / DELETE remove）——缺位在任何业务变更之前 503 具名拒写；
- *   audit() 委托同一检查（sink 抛错上抛面不变）。
- *
- * 被测面：HEAD 源码临时 tsc 构建 → 真编译产物 TasksBoardStore +
- * createTasksBoardModule 进程内直驱（真 Router.resolve 分发；真
- * better-sqlite3 :memory: 与临时文件库；零外网零凭据）。
+ * 被测面：HEAD 源码临时 tsc 构建宿主 → 真编译产物 DshPluginHost 挂载 butler
+ * 包（单包清单；存储定位链可注入/可拔除两态）→ G2 柜台 fetch 直驱（零外网
+ * 零凭据；测试一律合成材料）。
  *
  * 运行：node probes/probe-63-tasks-audit-precondition.mjs（全绿 exit 0；破线 exit 1）
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 const { check, finish } = (() => {
@@ -48,7 +48,9 @@ const { check, finish } = (() => {
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const RT = join(REPO_ROOT, 'runtime');
 const TSC = join(RT, 'node_modules', 'typescript', 'bin', 'tsc');
-const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+const POOL = join(REPO_ROOT, 'plugins', 'dsh-engine');
+const BT_MODULE = 'juscite.bridge.juscite-butler';
+const API = '/api/juscite-butler';
 
 // ---------------------------------------------------------------------------
 // 1) HEAD 源码临时 tsc 构建
@@ -69,145 +71,136 @@ if (!check('build/fresh', 'HEAD 源码临时 tsc 构建成功（exit 0）', buil
 }
 process.on('exit', () => { try { rmSync(BUILD, { recursive: true, force: true }); } catch {} });
 
-const { Router } = await import(pathToFileURL(join(BUILD, 'server', 'router.js')).href);
-const { createTasksBoardModule } = await import(pathToFileURL(join(BUILD, 'modules', 'tasks-board.js')).href);
-const { RuntimeApiError } = await import(pathToFileURL(join(BUILD, 'contract', 'types.js')).href);
-check('boot/import', '真编译产物 server/router.js + modules/tasks-board.js 导入成功', typeof Router === 'function' && typeof createTasksBoardModule === 'function');
+const imp = (p) => import(pathToFileURL(join(BUILD, p)).href);
+const { openStore } = await imp('store/db.js');
+const { EventBus } = await imp('server/events.js');
+const { ApprovalGate } = await imp('server/approval-gate.js');
+const { UserInputGate } = await imp('server/user-input-gate.js');
+const { DshPluginHost } = await imp('host/dsh/host.js');
 
-// 真编译产物的 handler 经真 Router 分发驱动（b502 同款 call）
-const call = (router, method, path, body) => {
-  const resolved = router.resolve(method, path);
-  if (!resolved || resolved === 'method_mismatch') return { __unresolved: true };
-  const params = resolved.params ?? {};
-  return resolved.handler({}, { params, query: new URLSearchParams() }, body, {});
+const mkHost = (dataDir) => {
+  const store = openStore(dataDir);
+  const bus = new EventBus(store);
+  return new DshPluginHost({
+    dataDir, store, bus,
+    gate: new ApprovalGate(store, bus, { timeoutMs: 60_000 }),
+    userInputGate: new UserInputGate(),
+    approvalPolicy: 'auto',
+    registerToolNames() {}, registerToolPolicies() {},
+  });
 };
+const routeFetch = async (hostRt, pathWithQuery, init) => {
+  const path = pathWithQuery.split('?')[0];
+  const route = hostRt.connectionFetchRoutesList().find((r) => r.path === path);
+  if (!route) return { status: 404, json: null };
+  const res = await route.fetch(new Request(`http://127.0.0.1${pathWithQuery}`, init));
+  return { status: res.status, json: await res.json().catch(() => null) };
+};
+const postJson = (hostRt, path, body) => routeFetch(hostRt, path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 const TMP = mkdtempSync(join(tmpdir(), 'probe63-'));
+const butlerSource = join(POOL, 'butler');
+const butlerManifest = join(TMP, 'butler-manifest.json');
+writeFileSync(butlerManifest, JSON.stringify({ version: 1, plugins: [{ source: butlerSource }] }));
 
 // ---------------------------------------------------------------------------
-// 2) 票面复现锚：无 auditAppend 装配 → 五条写面全部「503 且行数不增加」
+// 2) 挂载 fail-closed：存储定位链全链无着落 = 挂载具名失败（业务零可达）
 // ---------------------------------------------------------------------------
-console.log('== 2) unwired assembly: every write face refuses BEFORE mutation ==');
+console.log('== 2) mount fail-closed: unresolved storage chain ==');
 {
-  const { store, module: mod } = createTasksBoardModule({ dbPath: join(TMP, 'noaudit.db') });
-  const router = new Router();
-  const routes = new Map();
-  mod.apply({
-    capabilities: { register() {} },
-    routes: { register(r) { routes.set(`${r.method} ${r.path}`, r); } },
-  });
-  // 直挂 Router 需宿主装配；这里直接驱动 handler（b502 call 同款形状）
-  const invoke = (method, path, body) => {
-    const r = routes.get(`${method} ${path === ':id' ? path : path}`);
-    return r.handler({}, { params: { id: 'task_x' }, query: new URLSearchParams() }, body, {});
-  };
-
-  const baseline = store.count();
-  check('anchor/baseline-empty', '票面锚前置：无审计装配库初始 0 行', baseline === 0, String(baseline));
-
-  // 锚①POST /tasks（票面原始复现路径）
-  let err1 = null;
-  try { invoke('POST', '/v1/juscite.tasks.board/tasks', { title: '票面锚待办' }); } catch (e) { err1 = e; }
-  check('anchor/post-503-named', 'POST /tasks 缺 auditAppend → 503 capability_unavailable 具名',
-    err1 instanceof RuntimeApiError && err1.code === 'capability_unavailable' && err1.status === 503, String(err1));
-  check('anchor/post-zero-rows', '503 前零落行（store.count() 不增加，票面 DoD 双断言）', store.count() === 0, String(store.count()));
-
-  // 锚②PATCH /tasks/:id —— 先直插一行（绕 handler，验证 update 面不吞行）
-  const seed = store.create({ title: '种子行', source: 'manual' });
-  let err2 = null;
-  try { invoke('PATCH', '/v1/juscite.tasks.board/tasks/:id', { title: '改标题' }); } catch (e) { err2 = e; }
-  const afterPatch = store.get(seed.id);
-  check('anchor/patch-503-named', 'PATCH /tasks/:id 缺审计 → 503 具名（写前拒）',
-    err2 instanceof RuntimeApiError && err2.code === 'capability_unavailable' && err2.status === 503, String(err2));
-  check('anchor/patch-row-untouched', 'PATCH 503 且种子行原样（title/due/caseId 零变化）',
-    !!afterPatch && afterPatch.title === '种子行' && afterPatch.due === null && afterPatch.caseId === null);
-
-  // 锚③POST complete —— 推进面写前拒（行保持 queued）
-  let err3 = null;
-  try { invoke('POST', '/v1/juscite.tasks.board/tasks/:id/complete'); } catch (e) { err3 = e; }
-  check('anchor/complete-503-queued', 'complete 缺审计 → 503 具名且行保持 queued',
-    err3 instanceof RuntimeApiError && err3.status === 503 && store.get(seed.id).status === 'queued');
-
-  // 锚④POST due
-  let err4 = null;
-  try { invoke('POST', '/v1/juscite.tasks.board/tasks/:id/due', { due: '2030-01-01' }); } catch (e) { err4 = e; }
-  check('anchor/due-503-undated', 'due 缺审计 → 503 具名且行零变化',
-    err4 instanceof RuntimeApiError && err4.status === 503 && store.get(seed.id).due === null);
-
-  // 锚⑤DELETE remove
-  let err5 = null;
-  try { invoke('DELETE', '/v1/juscite.tasks.board/tasks/:id'); } catch (e) { err5 = e; }
-  check('anchor/remove-503-row-alive', 'remove 缺审计 → 503 具名且行仍在',
-    err5 instanceof RuntimeApiError && err5.status === 503 && !!store.get(seed.id));
-
-  check('anchor/final-count', '五面全拒后行数仍 = 直插的 1（零业务变更）', store.count() === 1, String(store.count()));
-  store.close();
+  const savedDataDir = process.env.JUSCITE_DATA_DIR;
+  delete process.env.JUSCITE_DATA_DIR;
+  delete process.env.JUSCITE_TASKS_BOARD_DB;
+  const bareData = mkdtempSync(join(tmpdir(), 'probe63-bare-'));
+  const bare = mkHost(bareData);
+  const report = await bare.mountFromManifest(butlerManifest);
+  const failedRows = report.failed.filter((r) => r.module === BT_MODULE);
+  check('failclosed/mount-named', '无定位链（config/env 全缺）挂载 → butler 具名 failed（fail-closed，不开第二份数据面；PIT #63 前置条件由挂载门槛结构性兑现）',
+    report.started.length === 0 && failedRows.length === 1 && String(failedRows[0]?.reason).includes('tasks board storage location unresolved'),
+    JSON.stringify(report.failed.map((r) => r.reason)));
+  check('failclosed/business-unreachable', '挂载失败态业务面零可达（G2 柜台无 /tasks 路由）',
+    bare.connectionFetchRoutesList().every((r) => !r.path.startsWith(`${API}/tasks`)),
+    JSON.stringify(bare.connectionFetchRoutesList().map((r) => r.path)));
+  try { bare.disposeAll(); } catch { /* disposable */ }
+  if (savedDataDir !== undefined) process.env.JUSCITE_DATA_DIR = savedDataDir;
+  try { rmSync(bareData, { recursive: true, force: true }); } catch {}
 }
 
 // ---------------------------------------------------------------------------
-// 3) 正注入装配回归：写链照常（503 面只属缺位分支）
+// 3) 正常挂载回归：写链照常 + 审计落账 + 校验面不回退
 // ---------------------------------------------------------------------------
-console.log('== 3) wired assembly regression: writes flow + audit recorded ==');
+console.log('== 3) wired regression: writes flow + audit recorded + validation intact ==');
 {
-  const auditKinds = [];
-  const { store, module: mod } = createTasksBoardModule({
-    dbPath: join(TMP, 'wired.db'),
-    auditAppend: (input) => { auditKinds.push(input.kind); return { ok: true }; },
-  });
-  const routes = new Map();
-  mod.apply({
-    capabilities: { register() {} },
-    routes: { register(r) { routes.set(`${r.method} ${r.path}`, r); } },
-  });
-  const invoke = (method, path, body, id) => {
-    const r = routes.get(`${method} ${path}`);
-    return r.handler({}, { params: { id: id ?? 'task_none' }, query: new URLSearchParams() }, body, {});
-  };
-  const created = invoke('POST', '/v1/juscite.tasks.board/tasks', { title: '正注入待办', due: '2030-06-01' });
-  check('wired/post-ok', '正注入 POST /tasks 正常建行', !!created && created.id && created.title === '正注入待办');
-  const done = invoke('POST', '/v1/juscite.tasks.board/tasks/:id/complete', undefined, created.id);
-  check('wired/complete-ok', '正注入 complete 正常推进 done', !!done && done.status === 'done');
-  const updated = invoke('PATCH', '/v1/juscite.tasks.board/tasks/:id', { title: '改题', due: null, caseId: null }, created.id);
-  check('wired/patch-ok', '正注入 PATCH 正常', !!updated && updated.title === '改题');
-  const dueT = invoke('POST', '/v1/juscite.tasks.board/tasks/:id/due', { due: '2031-02-03' }, created.id);
-  check('wired/due-ok', '正注入 due 正常', !!dueT && dueT.due === '2031-02-03');
-  const removed = invoke('DELETE', '/v1/juscite.tasks.board/tasks/:id', undefined, created.id);
-  check('wired/remove-ok', '正注入 remove 正常删行', !!removed && removed.removed === true && store.count() === 0);
-  check('wired/audit-kinds', '五面审计 kind 照落（task.add/toggle/update/due/remove）',
-    JSON.stringify(auditKinds) === JSON.stringify(['task.add', 'task.toggle', 'task.update', 'task.due', 'task.remove']), auditKinds.join(','));
-  // 校验面不回退：非法体仍 400（capability 在场时顺序照旧——写前检查在场也不吞校验）
-  let verr = null;
-  try { invoke('POST', '/v1/juscite.tasks.board/tasks', { title: '' }); } catch (e) { verr = e; }
-  check('wired/validation-intact', '正注入下校验面照旧（空标题 400）', verr instanceof RuntimeApiError && verr.status === 400);
-  store.close();
+  const dataDir = join(TMP, 'wired-data');
+  process.env.JUSCITE_DATA_DIR = dataDir;
+  process.env.JUSCITE_TASKS_BOARD_DB = join(TMP, 'wired-tasks.db');
+  delete process.env.JUSCITE_RUNTIME_URL; // 无案路径：零回环依赖
+  const host = mkHost(mkdtempSync(join(tmpdir(), 'probe63-wired-host-')));
+  const report = await host.mountFromManifest(butlerManifest);
+  if (!check('wired/mount', '正常定位链挂载 → butler started', report.started.some((r) => r.module === BT_MODULE), JSON.stringify(report.failed.map((r) => r.reason)))) {
+    process.exit(finish('probe-63-tasks-audit-precondition'));
+  }
+
+  const created = await postJson(host, `${API}/tasks`, { title: '正注入待办', due: '2030-06-01' });
+  check('wired/post-ok', '正注入 POST /tasks 正常建行', created.status === 200 && created.json?.id && created.json?.title === '正注入待办', JSON.stringify(created.json));
+  const done = await postJson(host, `${API}/tasks/complete`, { id: created.json.id });
+  check('wired/complete-ok', '正注入 complete 正常推进 done', done.status === 200 && done.json?.status === 'done', JSON.stringify(done.json));
+  const updated = await postJson(host, `${API}/tasks/update`, { id: created.json.id, title: '改题', due: null, caseId: null });
+  check('wired/update-ok', '正注入 update 正常（#110 全量替换）', updated.status === 200 && updated.json?.title === '改题', JSON.stringify(updated.json));
+  const dueT = await postJson(host, `${API}/tasks/due`, { id: created.json.id, due: '2031-02-03' });
+  check('wired/due-ok', '正注入 due 正常', dueT.status === 200 && dueT.json?.due === '2031-02-03', JSON.stringify(dueT.json));
+  const removed = await postJson(host, `${API}/tasks/delete`, { id: created.json.id });
+  check('wired/remove-ok', '正注入 remove 正常删行', removed.status === 200 && removed.json?.removed === true, JSON.stringify(removed.json));
+
+  const aud = await routeFetch(host, `${API}/tasks/audit-events`);
+  const kinds = (aud.json?.events ?? []).map((e) => e.kind);
+  check('wired/audit-kinds', '五面审计 kind 照落（task.add/toggle/update/due/remove 原名，插件域 audit_events 账）',
+    JSON.stringify(kinds.slice(0, 5)) === JSON.stringify(['task.remove', 'task.due', 'task.update', 'task.toggle', 'task.add']), JSON.stringify(kinds));
+
+  const verr = await postJson(host, `${API}/tasks`, { title: '' });
+  check('wired/validation-intact', '校验面不回退（空标题 400 具名）', verr.status === 400 && verr.json?.code === 'validation_error', JSON.stringify(verr));
+
+  // ---------------------------------------------------------------------------
+  // 4) 落链异常线：audit sink 破坏 → 该写请求具名 500（原序：业务行先落）
+  // ---------------------------------------------------------------------------
+  console.log('== 4) audit-sink failure: named 500 (cross-ledger non-atomic declared) ==');
+  const { DatabaseSync } = await import('node:sqlite');
+  {
+    const db = new DatabaseSync(process.env.JUSCITE_TASKS_BOARD_DB);
+    db.exec('DROP TABLE audit_events');
+    db.close();
+  }
+  const boom = await postJson(host, `${API}/tasks`, { title: '审计爆炸线' });
+  check('sinkfail/named-500', 'audit sink 破坏（audit_events 表缺）→ 该写请求具名 500（落链异常原样上抛）',
+    boom.status === 500 && boom.json?.code === 'internal_error' && String(boom.json?.message).includes('audit_events'),
+    JSON.stringify(boom));
+  const db2 = new DatabaseSync(process.env.JUSCITE_TASKS_BOARD_DB);
+  const rowAfter = db2.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
+  db2.close();
+  check('sinkfail/business-row-landed', '原序保持：业务行已落（runtime 跨账非原子边界声明随迁——批5-02 W1 边界注释原文，同文件后语义更强但契约不额外主张）',
+    rowAfter >= 1, String(rowAfter));
+  // 恢复表（宿主处置前不残留坏 sink）
+  {
+    const db = new DatabaseSync(process.env.JUSCITE_TASKS_BOARD_DB);
+    db.exec('CREATE TABLE IF NOT EXISTS audit_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT, payload_json TEXT, created_at INTEGER NOT NULL)');
+    db.close();
+  }
+  host.disposeAll();
 }
 
 // ---------------------------------------------------------------------------
-// 4) 真 Router 分发烟测（mountTasksBoardModule 装配路径 + 缺位 503 端到端）
-// ---------------------------------------------------------------------------
-console.log('== 4) real-router smoke: unwired 503 end-to-end ==');
-{
-  const { mountTasksBoardModule } = await import(pathToFileURL(join(BUILD, 'modules', 'tasks-board.js')).href);
-  const router = new Router();
-  const mounted = mountTasksBoardModule(router, { dbPath: join(TMP, 'smoke.db') });
-  let err = null;
-  try { call(router, 'POST', '/v1/juscite.tasks.board/tasks', { title: '烟测' }); } catch (e) { err = e; }
-  check('smoke/router-503', '真 Router.resolve 分发：缺审计 POST → 503 具名', err instanceof RuntimeApiError && err.status === 503, String(err));
-  check('smoke/router-zero-rows', '真 Router 路径同样零落行', mounted.store.count() === 0, String(mounted.store.count()));
-  mounted.store.close();
-}
-
-// ---------------------------------------------------------------------------
-// 5) W 钉：实现面具名
+// 5) W 钉：实现面具名（承接面源码）
 // ---------------------------------------------------------------------------
 console.log('== 5) source pins ==');
 {
-  const src = read(join(RT, 'src', 'modules', 'tasks-board.ts'));
-  const callSites = (src.match(/requireAuditWired\(\); \/\/ PIT #63/g) ?? []).length;
-  check('pin/five-handlers', '五条写面 handler 首行 requireAuditWired() 全部在位', callSites === 5, String(callSites));
-  check('pin/audit-delegates', 'audit() 委托 requireAuditWired（单一消息源）', /const audit = \(kind: string[\s\S]*?requireAuditWired\(\);/.test(src));
-  check('pin/helper-first', 'helper 定义先于五 handler（写前检查次序在源码面可见）',
-    src.indexOf('const requireAuditWired') < src.indexOf('handler: (_req, _match, body) => {'));
+  const src = readFileSync(join(POOL, 'butler', 'tasks.js'), 'utf8');
+  const callSites = (src.match(/svc\.audit\(/g) ?? []).length;
+  check('pin/five-audit-sites', '五条写面 audit 落点全在位（add/toggle/update/due/remove）', callSites === 5, String(callSites));
+  check('pin/audit-account', '审计 sink = 同库 audit_events 表（挂载即在场，缺位态结构性不可复现的兑现面）',
+    src.includes('CREATE TABLE IF NOT EXISTS audit_events') && src.includes("INSERT INTO audit_events"), '');
+  check('pin/failclosed-mount', '挂载 fail-closed 具名（定位链全缺 → storage_unresolved 抛）',
+    src.includes('tasks board storage location unresolved') && src.includes('fail-closed'), '');
 }
 
+try { rmSync(TMP, { recursive: true, force: true }); } catch {}
 process.exit(finish('probe-63-tasks-audit-precondition'));

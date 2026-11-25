@@ -238,7 +238,7 @@ console.log('[b7-02] M 挂载段');
   const routes = host.connectionFetchRoutesList();
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_MODULE).map((r) => r.path);
   check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 37 条 exact 路由入 G2 柜台（docs 37=既有 18+文书域搬迁 shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面；runtime M04 对应 21 通道已退役】，2026-11-25；全池 117=9+8+37+0+0+9+39[cases=批7-09 1+#124 批1a 证据面 7+#124 批1b 承接面 31]+5[data-provider=#122 步6 3+#114 追加 manifest/law]+6[knowledge client=#121 批6 在树]+4[butler=#114]+13[skills catalog=技能域搬迁承接面 13 exact，2026-11-25]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；HTTP 服务接线已由 #122 步3 分派行接通）',
-    docsRoutes.length === 37 && routes.length === 130
+    docsRoutes.length === 37 && routes.length === 141
     && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
     && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
@@ -259,7 +259,7 @@ console.log('[b7-02] M 挂载段');
   const audit = host.auditLogList();
   check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 65 笔[#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58、文书域搬迁联动 58→61=docs 三文书工具、技能域搬迁联动 61→65=skills 四工具，2026-11-25] + connection.fetch.register 60 笔[#122 45→48、#121 批6 联动 48→54；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；文书域搬迁联动 98→117=docs shelf 承接面 19 exact；技能域搬迁联动 117→130=skills catalog 承接面 13 exact，2026-11-25]，四元组形态）',
     audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 65
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 130
+    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 141
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
     `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
 }
