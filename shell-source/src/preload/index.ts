@@ -100,8 +100,6 @@ export interface DsGuiApi {
   readSkillFile(rootPath: string, entryPath: string): Promise<unknown>;
   saveSkillFile(rootPath: string, skillName: string, content: string): Promise<unknown>;
   importSkill(): Promise<unknown>;
-  listSkillHubSkills(request: unknown): Promise<unknown>;
-  installSkillHubSkill(request: unknown): Promise<unknown>;
   openSkillRoot(rootPath: string): Promise<unknown>;
 
   // ---- deepseek config ----------------------------------------------------
@@ -248,8 +246,6 @@ const api: DsGuiApi = {
   readSkillFile: (rootPath, entryPath) => invoke('skill:read-file', { rootPath, entryPath }),
   saveSkillFile: (rootPath, skillName, content) => invoke('skill:save-file', { rootPath, skillName, content }),
   importSkill: () => invoke('skill:import'),
-  listSkillHubSkills: (request) => invoke('skillhub:list', request),
-  installSkillHubSkill: (request) => invoke('skillhub:install', request),
   openSkillRoot: (rootPath) => invoke('skill:open-root', rootPath),
 
   getDeepseekConfigFile: () => invoke('deepseek:config:read'),

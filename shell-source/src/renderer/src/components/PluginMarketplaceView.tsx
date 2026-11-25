@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Blocks,
@@ -7,12 +7,9 @@ import {
   BriefcaseBusiness,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Code2,
   Copy,
   Database,
-  Download,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -29,7 +26,6 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
-  Star,
   Settings,
   Upload,
   Workflow,
@@ -46,11 +42,7 @@ import {
 import { readBrowserStorageItem, writeBrowserStorageItem } from '../lib/browser-storage'
 import { normalizeWorkspaceRoot } from '../lib/workspace-path'
 import { getProvider } from '../agent/registry'
-import type {
-  SkillHubCatalogCategory,
-  SkillHubSkillSummary,
-  SkillListItem
-} from '@shared/ds-gui-api'
+import type { SkillListItem } from '@shared/ds-gui-api'
 import type {
   CoreRuntimeInfoJson,
   CoreRuntimeToolDiagnosticsJson
@@ -108,8 +100,6 @@ type MarketplaceItem = {
   skillInstructions?: string
   skillRoot?: string
   skillEntryPath?: string
-  skillHubNamespace?: string
-  skillHubVersion?: string
   downloads?: number
   stars?: number
   iconUrl?: string
@@ -732,13 +722,6 @@ function marketplaceCategoryLabel(category: PluginCategory, t: (key: string) => 
   return t(`pluginCategory_${category}`)
 }
 
-function formatCompactMetric(value: number): string {
-  return new Intl.NumberFormat(undefined, {
-    notation: 'compact',
-    maximumFractionDigits: value >= 10_000 ? 1 : 0
-  }).format(value)
-}
-
 function categoryRank(category: PluginCategory): number {
   const index = CATEGORY_ORDER.indexOf(category)
   return index >= 0 ? index : CATEGORY_ORDER.length
@@ -781,9 +764,6 @@ function sortMarketplaceItems(items: MarketplaceItem[]): MarketplaceItem[] {
   return [...items].sort((left, right) => {
     const categoryDelta = categoryRank(inferMarketplaceCategory(left)) - categoryRank(inferMarketplaceCategory(right))
     if (categoryDelta !== 0) return categoryDelta
-    if (left.skillHubNamespace && right.skillHubNamespace && left.downloads !== right.downloads) {
-      return (right.downloads ?? 0) - (left.downloads ?? 0)
-    }
     return (left.title ?? left.titleKey ?? left.id).localeCompare(right.title ?? right.titleKey ?? right.id)
   })
 }
@@ -851,47 +831,6 @@ export function skillMarketplaceItemsFromDiscoveredSkills(
       skill.description
     ].filter(Boolean).join(' '))
   })))
-}
-
-export function skillMarketplaceItemsFromSkillHub(
-  skills: SkillHubSkillSummary[],
-  catalogCategory?: SkillHubCatalogCategory
-): MarketplaceItem[] {
-  const seen = new Set<string>()
-  return skills.flatMap((skill) => {
-    // 不在 SkillHub 展示 ima-skills（应用已内置 IMA 知识库接入，无需用户安装）。
-    if (/^ima[-_ ]?skills?$/.test(skill.slug) || /^ima[-_ ]?skills?$/.test(skill.name)) return []
-    // juscite 的安装目录以 slug 命名；同一榜单出现同名不同作者时只展示热度更高的一项。
-    if (seen.has(skill.slug)) return []
-    seen.add(skill.slug)
-    return [{
-      id: skill.slug,
-      kind: 'skill' as const,
-      title: skill.name,
-      description: skill.description,
-      group: 'recommended' as const,
-      sourceLabel: 'SkillHub',
-      statusTone: 'default' as const,
-      category: catalogCategory === 'legal'
-        ? 'legal'
-        : catalogCategory === 'office'
-          ? 'productivity'
-          : catalogCategory === 'learning'
-            ? 'research'
-            : inferCategoryFromText([
-                skill.category,
-                skill.slug,
-                skill.name,
-                skill.description,
-                ...skill.tags
-              ].join(' ')),
-      skillHubNamespace: skill.namespace,
-      skillHubVersion: skill.version,
-      downloads: skill.downloads,
-      stars: skill.stars,
-      iconUrl: skill.iconUrl
-    }]
-  })
 }
 
 export function mcpMarketplaceItemsFromConfigAndDiagnostics(
@@ -1550,16 +1489,6 @@ export function PluginMarketplaceView({
   const [discoveredSkills, setDiscoveredSkills] = useState<SkillListItem[]>([])
   const [skillListLoading, setSkillListLoading] = useState(false)
   const [skillListError, setSkillListError] = useState('')
-  const [skillHubSkills, setSkillHubSkills] = useState<SkillHubSkillSummary[]>([])
-  const [skillHubLoading, setSkillHubLoading] = useState(false)
-  const [skillHubError, setSkillHubError] = useState('')
-  const [skillHubCategory, setSkillHubCategory] = useState<SkillHubCatalogCategory>('legal')
-  const [skillHubPage, setSkillHubPage] = useState(1)
-  const [skillHubTotal, setSkillHubTotal] = useState(0)
-  const [skillHubTotalPages, setSkillHubTotalPages] = useState(1)
-  const skillHubRequestId = useRef(0)
-  // 按 分类:页码 缓存 SkillHub 结果，切回已加载分类不再重复拉取，避免页面卡顿。
-  const skillHubCache = useRef<Record<string, { skills: SkillHubSkillSummary[]; total: number; totalPages: number }>>({})
   const [previewItem, setPreviewItem] = useState<MarketplaceItem | null>(null)
   const [previewMarkdown, setPreviewMarkdown] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -1688,61 +1617,10 @@ export function PluginMarketplaceView({
     }
   }, [t, workspaceRoot])
 
-  const refreshSkillHub = useCallback(async (
-    category: SkillHubCatalogCategory,
-    page: number
-  ): Promise<void> => {
-    if (typeof window.dsGui?.listSkillHubSkills !== 'function') {
-      setSkillHubError(t('pluginSkillHubUnavailable'))
-      return
-    }
-    const requestId = ++skillHubRequestId.current
-    const cacheKey = `${category}:${page}`
-    const cached = skillHubCache.current[cacheKey]
-    if (cached) {
-      setSkillHubLoading(false)
-      setSkillHubError('')
-      setSkillHubSkills(cached.skills)
-      setSkillHubTotal(cached.total)
-      setSkillHubTotalPages(cached.totalPages)
-      return
-    }
-    setSkillHubLoading(true)
-    setSkillHubError('')
-    setSkillHubTotal(0)
-    setSkillHubTotalPages(1)
-    try {
-      const result = await window.dsGui.listSkillHubSkills({ category, page, pageSize: 24 })
-      if (requestId !== skillHubRequestId.current) return
-      if (!result.ok) {
-        setSkillHubError(result.message)
-        return
-      }
-      skillHubCache.current[cacheKey] = {
-        skills: result.skills,
-        total: result.total,
-        totalPages: result.totalPages
-      }
-      setSkillHubSkills(result.skills)
-      setSkillHubTotal(result.total)
-      setSkillHubTotalPages(result.totalPages)
-    } catch (error) {
-      if (requestId !== skillHubRequestId.current) return
-      setSkillHubError(error instanceof Error ? error.message : String(error))
-    } finally {
-      if (requestId === skillHubRequestId.current) setSkillHubLoading(false)
-    }
-  }, [t])
-
   useEffect(() => {
     if (activeKind !== 'skill') return
     void refreshSkillList()
   }, [activeKind, refreshSkillList])
-
-  useEffect(() => {
-    if (activeKind !== 'skill') return
-    void refreshSkillHub(skillHubCategory, skillHubPage)
-  }, [activeKind, refreshSkillHub, skillHubCategory, skillHubPage])
 
   useEffect(() => {
     const refreshFromDisk = (): void => {
@@ -1791,10 +1669,6 @@ export function PluginMarketplaceView({
     }),
     [discoveredSkills, t]
   )
-  const skillHubItems = useMemo(
-    () => skillMarketplaceItemsFromSkillHub(skillHubSkills, skillHubCategory),
-    [skillHubCategory, skillHubSkills]
-  )
   const discoveredMcpItems = useMemo(
     () => mcpMarketplaceItemsFromConfigAndDiagnostics(mcpConfigText, toolDiagnostics, {
       configured: t('pluginMcpSourceConfigured'),
@@ -1827,9 +1701,9 @@ export function PluginMarketplaceView({
   )
   const marketplaceItems = useMemo(
     () => activeKind === 'skill'
-      ? mergeMarketplaceCatalogItems([...skillHubItems, ...discoveredSkillItems])
+      ? mergeMarketplaceCatalogItems([...discoveredSkillItems])
       : [...RECOMMENDED_ITEMS, ...discoveredMcpItems],
-    [activeKind, discoveredMcpItems, discoveredSkillItems, skillHubItems]
+    [activeKind, discoveredMcpItems, discoveredSkillItems]
   )
 
   const isInstalled = useCallback((item: Pick<MarketplaceItem, 'kind' | 'id'>): boolean => {
@@ -1871,9 +1745,6 @@ export function PluginMarketplaceView({
         }
         const categoryDelta = categoryRank(inferMarketplaceCategory(left)) - categoryRank(inferMarketplaceCategory(right))
         if (categoryDelta !== 0) return categoryDelta
-        if (left.skillHubNamespace && right.skillHubNamespace && left.downloads !== right.downloads) {
-          return (right.downloads ?? 0) - (left.downloads ?? 0)
-        }
         return itemTitle(left, t).localeCompare(itemTitle(right, t))
       })
   }, [activeKind, filter, isInstalled, marketplaceItems, query, t])
@@ -1887,7 +1758,6 @@ export function PluginMarketplaceView({
   const userInstalledItems = activeKind === 'skill'
     ? visibleItems.filter((item) => item.kind === 'skill' && item.userInstalled)
     : []
-  const recommendedItems = visibleItems.filter((item) => !item.systemManaged && !isInstalled(item))
   const personalItems = visibleItems.filter((item) =>
     item.group === 'personal' ||
     (!item.systemManaged && isInstalled(item) && !discoveredSkillIds.has(item.id) && !discoveredMcpIds.has(item.id))
@@ -2090,23 +1960,6 @@ export function PluginMarketplaceView({
         return
       }
       if (item.group === 'personal') return
-      if (item.skillHubNamespace) {
-        const result = await window.dsGui.installSkillHubSkill({
-          slug: item.id,
-          namespace: item.skillHubNamespace,
-          version: item.skillHubVersion,
-          targetRoot: selectedSkillRoot.path
-        })
-        if (!result.ok) {
-          setNotice({ tone: 'error', message: result.message })
-          return
-        }
-        markInstalled(storageKey('skill', item.id))
-        await refreshSkillList()
-        const installedPath = result.installed[0]?.path || result.userSkillRoot
-        setNotice({ tone: 'success', message: t('pluginSkillHubInstalled', { path: installedPath }) })
-        return
-      }
       const title = itemTitle(item, t)
       const description = itemDescription(item, t)
       const content = buildSkillContent(
@@ -2763,99 +2616,6 @@ export function PluginMarketplaceView({
         {activeKind === 'skill' ? (
           <>
             <PluginSection
-              title={t('pluginSkillHubCatalogTitle')}
-              emptyText={skillHubLoading ? t('pluginSkillHubLoading') : skillHubError || t('pluginNoResults')}
-              items={recommendedItems}
-              busyId={busyId}
-              isInstalled={isInstalled}
-              onAdd={addItem}
-              onPreview={(item) => void openSkillPreview(item)}
-              configuringItemId={configuringItemId}
-              renderConfig={renderConfigPanel}
-              headerAction={(
-                <div className="flex items-center gap-1.5">
-                  {skillHubError ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void refreshSkillHub(skillHubCategory, skillHubPage)
-                      }}
-                      disabled={skillHubLoading}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${skillHubLoading ? 'animate-spin' : ''}`} />
-                      {t('pluginSkillHubRetry')}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => void window.dsGui.openExternal('https://skillhub.cn/skills?sortBy=score')}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
-                  >
-                    SkillHub
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-              toolbar={(
-                <div className="mb-3 flex flex-col gap-3 rounded-[var(--lg-radius-selection)] border border-ds-border-muted bg-[var(--ds-card-soft)] p-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="w-full sm:w-auto" role="tablist" aria-label={t('pluginSkillHubCategoryLabel')}>
-                    <AstryxSegmentedControl<SkillHubCatalogCategory>
-                      value={skillHubCategory}
-                      items={[
-                        { value: 'legal', label: t('pluginSkillHubCategoryLegal') },
-                        { value: 'office', label: t('pluginSkillHubCategoryOffice') },
-                        { value: 'learning', label: t('pluginSkillHubCategoryLearning') }
-                      ]}
-                      onChange={(category) => {
-                        if (category === skillHubCategory) return
-                        setSkillHubCategory(category)
-                        setSkillHubPage(1)
-                      }}
-                      ariaLabel={t('pluginSkillHubCategoryLabel')}
-                      className="flex w-full flex-row rounded-[10px] border border-[#d2d7de] bg-[#f3f4f6] p-0.5 shadow-none dark:border-white/[0.12] dark:bg-white/[0.06]"
-                      buttonClassName="inline-flex h-8 min-w-fit flex-1 items-center justify-center gap-1.5 rounded-[8px] px-3 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-black/10 dark:focus-visible:ring-white/20"
-                      indicatorClassName="rounded-[8px] border border-[#d9dde3] bg-white shadow-none transition-transform duration-200 ease-out dark:border-white/[0.10] dark:bg-white/[0.10]"
-                      activeClassName="font-semibold text-[#1f2937] dark:text-white"
-                      inactiveClassName="font-medium text-[#6b7280] hover:text-[#374151] dark:text-white/55 dark:hover:text-white/80"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 sm:justify-end">
-                    <span className="text-[11.5px] tabular-nums text-ds-faint">
-                      {t('pluginSkillHubPaginationSummary', {
-                        total: skillHubTotal,
-                        page: skillHubPage,
-                        totalPages: skillHubTotalPages
-                      })}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label={t('pluginSkillHubPreviousPage')}
-                        disabled={skillHubLoading || skillHubPage <= 1}
-                        onClick={() => setSkillHubPage((page) => Math.max(1, page - 1))}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-ds-border bg-ds-card text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink disabled:cursor-not-allowed disabled:opacity-35"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t('pluginSkillHubNextPage')}
-                        disabled={skillHubLoading || skillHubPage >= skillHubTotalPages}
-                        onClick={() => setSkillHubPage((page) => Math.min(skillHubTotalPages, page + 1))}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-ds-border bg-ds-card text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink disabled:cursor-not-allowed disabled:opacity-35"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-              flat
-              t={t}
-            />
-
-            <PluginSection
               title={t('pluginPersonal')}
               emptyText={t('pluginPersonalEmpty')}
               items={personalItems}
@@ -3189,18 +2949,6 @@ function PluginSection({
                           <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-ds-muted">
                             {itemDescription(item, t)}
                           </p>
-                          {item.skillHubNamespace ? (
-                            <div className="mt-2 flex items-center gap-3 text-[11.5px] tabular-nums text-ds-faint">
-                              <span className="inline-flex items-center gap-1">
-                                <Download className="h-3.5 w-3.5" />
-                                {formatCompactMetric(item.downloads ?? 0)}
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <Star className="h-3.5 w-3.5" />
-                                {formatCompactMetric(item.stars ?? 0)}
-                              </span>
-                            </div>
-                          ) : null}
                         </div>
                         <button
                           type="button"
@@ -3210,7 +2958,7 @@ function PluginSection({
                             void onAdd(item)
                           }}
                           title={needsConfiguration ? t('pluginConfigureToken') : installed ? t('pluginAdded') : t('pluginAdd')}
-                          className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[8px] text-[11.5px] font-semibold transition ${item.skillHubNamespace ? 'w-8 px-0' : 'px-2.5'} ${
+                          className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[8px] text-[11.5px] font-semibold transition px-2.5 ${
                             needsConfiguration
                               ? 'border border-ds-border bg-ds-card text-ds-ink shadow-sm hover:bg-ds-hover'
                               : installed
@@ -3233,7 +2981,7 @@ function PluginSection({
                           ) : (
                             <>
                               <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                              {!item.skillHubNamespace ? <span>{t('pluginAdd')}</span> : null}
+                              <span>{t('pluginAdd')}</span>
                             </>
                           )}
                         </button>

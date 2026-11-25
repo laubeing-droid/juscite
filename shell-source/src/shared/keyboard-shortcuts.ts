@@ -250,5 +250,7 @@ function normalizeShortcutKey(rawKey: string): string | null {
   if (lower === 'minus') return '-'
   if (lower === 'comma') return ','
   if (lower.startsWith('f') && /^f\d{1,2}$/.test(lower)) return lower.toUpperCase()
-  return key[0].toUpperCase() + key.slice(1)
+  // #133 随轮修（2026-11-26）：key[0] 在 noUncheckedIndexedAccess 下为
+  // string|undefined（TS2532，非空由上方 !key 守卫保证），charAt 语义等价。
+  return key.charAt(0).toUpperCase() + key.slice(1)
 }

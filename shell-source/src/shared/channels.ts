@@ -25,6 +25,12 @@
  * 清零；新导出承接=buildDocx（#20 docs 管线）+富文本复制（#91），两通道原样
  * 不动。白名单 95→93（95=#116 D08 三通道退役后实数；#97 注记所记 98 为其时
  * 史额，#116 未随批改注）。
+ *
+ * 退役注记（2026-11-26 #133，业主实测桩错拍板砍除插件页「分类推荐」区，
+ * 铁律 2「技能市场不建」）：技能市场两桩通道（:list / :install）退役——
+ * 壳 main 从无 handler（B0-R1a 响亮 not_implemented 桩），渲染端推荐区
+ * UI 随批清零；技能供给走既有 install_skill 渠道声明契约链。
+ * 白名单 93→91（93=#103 D04 两通道退役后实数）。
  */
 
 /** All invoke channels the renderer may call, in the original preload order. */
@@ -55,8 +61,8 @@ export const INVOKE_CHANNELS = [
   'skill:read-file',
   'skill:save-file',
   'skill:import',
-  'skillhub:list',
-  'skillhub:install',
+  // #133 清退（2026-11-26）：技能市场两桩通道（:list / :install）已移除
+  // （原在 skill:import 与 skill:open-root 之间）。
   'skill:open-root',
   'deepseek:config:read',
   'deepseek:config:write',
