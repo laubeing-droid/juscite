@@ -20,9 +20,12 @@ import type { LegalTemplate } from './document-writing/legal-templates'
 const TEMPLATE: LegalTemplate = {
   id: 'tpl-103',
   name: '民事起诉状',
+  category: 'custom',
   description: '',
+  content: '',
   fields: [{ id: 'f1', label: '原告', type: 'text' }],
-  hasSourceDocument: true
+  hasSourceDocument: true,
+  icon: '📄'
 }
 
 const EXPORT_MARKERS = [
