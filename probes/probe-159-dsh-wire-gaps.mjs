@@ -18,12 +18,24 @@
  *      叫 node_modules 各一条，后者同样具名拒而非静默排除）。
  *   断言6（probe-b10 两段回归）由 probe-b10-anonymizer-dsh-bundle.mjs 独立实跑
  *   覆盖，不在本探针内重复。
+ *   S4 收口轮断言7（收口轮票面；env 门控=probe-b10 S2 业主裁定同款
+ *   JUSCITE_PROBE_ANONYMIZER_ROOT）：anonymizer 引擎包（票25 产物，渠道声明
+ *   齐备 + exports["./dsh"] 出口）端到端装载进真实宿主 + pii_scrub_text 工具
+ *   可调（同进程引擎 scrub→rehydrate 往返，合成材料；main 无 {name,apply}
+ *   形状 → started 即证 ./dsh 出口被 entryOf 选中）。
+ *   S5 收口轮断言8（静态、常开）：宿主侧品牌零命中——硬零词表
+ *   lawbot/localmask/脱敏猫/零信/hyyd/amicus 遍历宿主侧 tracked 面（runtime/src
+ *   + probes/*.mjs + plugins/dsh-engine 去 vendor + probes/fixtures）零命中；
+ *   来源标签词表 元典/华宇/desensitization 在匿名仓集成链（runtime/src/host/dsh
+ *   + 本探针 + probe-b10）零命中——mcp-center 元典法源服务/data-compliance 通用
+ *   desensitization 文件键为集成链外既有产品面（已知名残，不入断言只留计数）。
  *
  * 运行：node probes/probe-159-dsh-wire-gaps.mjs（全绿 exit 0；破线 exit 1）
+ *       收口轮断言7 需设 JUSCITE_PROBE_ANONYMIZER_ROOT=<anonymizer 仓根>
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
 
@@ -267,6 +279,125 @@ try {
       && String(reports5b[0].reason).includes('bridge_bad_manifest') && String(reports5b[0].reason).includes('symlink'),
       String(reports5b[0]?.reason).slice(0, 200));
     try { rig.host.disposeAll(); } catch { /* 探针收尾 */ }
+  }
+
+  // =========================================================================
+  // S4 收口轮断言7：anonymizer 引擎包端到端（票25 产物；env 门控，b10 S2 同款）。
+  // 挂载正型=票25 verify-dualform A5 同款「拉取即是插件」：tgz npm 装进 rig 前缀，
+  // 宿主 dataDir 落 rig/data —— staged 裸导入（yaml 等）经目录上溯解析进
+  // rig/node_modules（包根 node_modules 由缺口③闸排除=宿主依赖树供给语义）。
+  // =========================================================================
+  const ANONYMIZER_ROOT = process.env.JUSCITE_PROBE_ANONYMIZER_ROOT ?? '';
+  if (!ANONYMIZER_ROOT) {
+    console.log('[skip] S4 引擎包端到端未开启：不设 JUSCITE_PROBE_ANONYMIZER_ROOT 就不碰外部仓（S1-S3/S5 照常）');
+  } else {
+    console.log('== S4) anonymizer engine package (ticket 25) end-to-end ==');
+    const { spawnSync } = await import('node:child_process');
+    const releaseDir = join(ANONYMIZER_ROOT, 'packages', 'engine', 'dist', 'release');
+    const tgz = existsSync(releaseDir) ? readdirSync(releaseDir).find((f) => f.endsWith('.tgz')) : undefined;
+    if (!tgz) {
+      check('S4/产物在位', '断言7 前置：票25 引擎包 tarball（dist/release/*.tgz）在位', false, releaseDir);
+    } else {
+      const rig = mkdtempSync(join(tmpdir(), 'juscite-159-rig-'));
+      cleanups.push(() => rmSync(rig, { recursive: true, force: true }));
+      const npmCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+      const proxyEnv = {
+        ...process.env,
+        HTTPS_PROXY: process.env.HTTPS_PROXY ?? 'http://127.0.0.1:10808',
+        HTTP_PROXY: process.env.HTTP_PROXY ?? 'http://127.0.0.1:10808',
+      };
+      const install = spawnSync(process.execPath, [npmCli, 'i', '--prefix', rig, join(releaseDir, tgz)], { env: proxyEnv, timeout: 600_000, encoding: 'utf8' });
+      const installedPkg = join(rig, 'node_modules', 'legal-cn-anonymizer');
+      check('S4/rig安装', '断言7 前置：tgz npm 装进 rig 前缀（拉取即是插件；依赖树=安装树供给）',
+        install.status === 0 && existsSync(installedPkg),
+        `exit=${install.status} ${String(install.stderr ?? '').slice(-200).replace(/\s+/g, ' ')}`);
+      if (install.status === 0 && existsSync(installedPkg)) {
+        const dataDir = join(rig, 'data'); // rig 之下：staged 裸导入上溯解析进 rig/node_modules
+        mkdirSync(dataDir, { recursive: true });
+        const store = openStore(dataDir);
+        const host = new DshPluginHost({
+          dataDir,
+          store,
+          bus: new EventBus(store),
+          gate: new ApprovalGate(store, new EventBus(store), { timeoutMs: 120_000 }),
+          userInputGate: new UserInputGate(),
+          approvalPolicy: 'auto',
+        });
+        const vaultDir = join(rig, 'vault');
+        mkdirSync(vaultDir, { recursive: true });
+        const reports7 = await host.mountPackage(installedPkg, { config: { vaultDir } });
+        const rep7 = reports7[0];
+        // main=dist/index.js 无 {name,apply} 形状：started 即证 entryOf 走 exports["./dsh"]
+        check('S4/挂载', '断言7：引擎包经 exports["./dsh"] 出口装载 started（juscite.bridge.legal-cn-anonymizer；main 无插件形状，started 即证 dsh 出口被选中）',
+          rep7?.status === 'started' && rep7?.module === 'juscite.bridge.legal-cn-anonymizer',
+          JSON.stringify({ status: rep7?.status, module: rep7?.module, reason: rep7?.reason }));
+        const tools7 = host.moduleHost().toolsOf('juscite.bridge.legal-cn-anonymizer').map((t) => t.name).sort();
+        check('S4/两契约工具', '断言7：pii_rehydrate_text + pii_scrub_text 契约名 EXACT 在案',
+          tools7.length === 2 && tools7[0] === 'pii_rehydrate_text' && tools7[1] === 'pii_scrub_text',
+          JSON.stringify(tools7));
+        mkThreadWithRunningTurn(store, 'thread_159e');
+        const SECRET_EMAIL = 'closing-round-owner@example.invalid';
+        const scrub = host.moduleHost().toolsOf('juscite.bridge.legal-cn-anonymizer').find((t) => t.name === 'pii_scrub_text');
+        const run7 = await scrub.run({ text: `委托人联系邮箱 ${SECRET_EMAIL}，收口轮合成材料。` }, { threadId: 'thread_159e', turnId: 'turn_thread_159e', mode: 'agent', callId: 'e1' });
+        check('S4/scrub可调', '断言7：pii_scrub_text 经宿主执行管线可调：status=done/degraded、假名 EMAIL_n、原值零回显、mapHandle 闭集形',
+          ['done', 'degraded'].includes(String(run7?.status)) && /EMAIL_\d+/.test(String(run7?.sanitizedText)) && !String(run7?.sanitizedText).includes(SECRET_EMAIL) && /^[A-Za-z0-9_-]+\.map\.json$/.test(String(run7?.mapHandle)),
+          JSON.stringify(run7).slice(0, 220));
+        const mapInVault = existsSync(join(vaultDir, String(run7?.mapHandle)));
+        check('S4/map落vault', '身份映射只落本侧 vault（安全边界 #2：映射不出 anonymizer 侧）', mapInVault, String(run7?.mapHandle));
+        const rehydrate = host.moduleHost().toolsOf('juscite.bridge.legal-cn-anonymizer').find((t) => t.name === 'pii_rehydrate_text');
+        const back7 = await rehydrate.run({ text: String(run7?.sanitizedText), mapHandle: run7?.mapHandle }, { threadId: 'thread_159e', turnId: 'turn_thread_159e', mode: 'agent', callId: 'e2' });
+        check('S4/往返', 'rehydrate 往返：假名→原值恒等还原', ['done', 'partial'].includes(String(back7?.status)) && String(back7?.restoredText).includes(SECRET_EMAIL), JSON.stringify(back7).slice(0, 200));
+        try { host.disposeAll(); } catch { /* 探针收尾 */ }
+      }
+    }
+  }
+
+  // =========================================================================
+  // S5 收口轮断言8：宿主侧品牌零命中（静态常开）
+  // =========================================================================
+  console.log('== S5) host-side brand zero-hit scan ==');
+  {
+    const HARD_ZERO = /lawbot|localmask|脱敏猫|零信|hyyd|amicus/i;
+    const SOURCE_LABELS = /元典|华宇|desensitization/i;
+    const walkFiles = (root, acc = []) => {
+      if (!existsSync(root)) return acc;
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === 'ks' && root.includes('dsh-engine')) continue;
+        const full = join(root, entry.name);
+        if (entry.isDirectory()) walkFiles(full, acc);
+        else if (/\.(mjs|js|ts|json|yml|yaml|md|txt|html|css)$|package\.json$/.test(entry.name)) acc.push(full);
+      }
+      return acc;
+    };
+    const SELF = join(REPO, 'probes', 'probe-159-dsh-wire-gaps.mjs'); // 词表本体在本文件头注释——自扫描排除
+    const hostSurface = [
+      ...walkFiles(join(REPO, 'runtime', 'src')),
+      ...readdirSync(join(REPO, 'probes')).filter((f) => f.endsWith('.mjs')).map((f) => join(REPO, 'probes', f)),
+      ...walkFiles(join(REPO, 'plugins', 'dsh-engine')),
+      ...walkFiles(join(REPO, 'probes', 'fixtures')),
+    ].filter((f) => f !== SELF);
+    const chainSurface = [
+      ...walkFiles(join(REPO, 'runtime', 'src', 'host', 'dsh')),
+      join(REPO, 'probes', 'probe-b10-anonymizer-dsh-bundle.mjs'),
+    ];
+    const scan = (files, re) => {
+      const hits = [];
+      for (const f of files) {
+        let text = '';
+        try { text = readFileSync(f, 'utf8'); } catch { continue; }
+        const m = text.match(new RegExp(re.source, 'gi'));
+        if (m) hits.push(`${f.slice(REPO.length + 1)}:${m.length}`);
+      }
+      return hits;
+    };
+    const hardHits = scan(hostSurface, HARD_ZERO);
+    check('S5/硬零词零命中', '断言8：硬零品牌词（lawbot/localmask/脱敏猫/零信/hyyd/amicus）宿主侧面零命中（runtime/src+probes/*.mjs+dsh-engine 去 vendor+fixtures，'
+      + hostSurface.length + ' 文件）', hardHits.length === 0, JSON.stringify(hardHits).slice(0, 300));
+    const labelHits = scan(chainSurface, SOURCE_LABELS);
+    check('S5/集成链零命中', '断言8：来源标签词（元典/华宇/desensitization）匿名仓集成链（host/dsh+本探针+probe-b10）零命中',
+      labelHits.length === 0, JSON.stringify(labelHits).slice(0, 300));
+    const knownFaces = scan(hostSurface, /元典|desensitization/i);
+    console.log(`[info] 集成链外既有产品面计数（mcp-center 元典法源服务/data-compliance 通用文件键，不入断言）：${knownFaces.length} 文件`);
   }
 } catch (err) {
   console.error('[fatal]', err?.stack ?? String(err));
