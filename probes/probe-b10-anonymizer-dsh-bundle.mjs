@@ -107,7 +107,7 @@ const mkFixtureBundle = (dir) => {
     name: '@legal-cn-anonymizer/dsh-bundle-fixture',
     version: '0.1.0', private: true, type: 'module', main: 'index.js',
     exports: { '.': './index.js', './client': './client.js', './package.json': './package.json' },
-    dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
+    dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
   }, null, 2));
   writeFileSync(join(pkg, 'cordis.patch.yml'), `- insert:\n    - id: legal-cn-anonymizer\n      name: '@legal-cn-anonymizer/dsh-bundle-fixture'\n      config:\n        timeoutMs: 30000\n`);
   // 与真 bundle index.js 同构（同 name/inject/tools/connection 探测/containment），

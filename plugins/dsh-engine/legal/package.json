@@ -17,6 +17,7 @@
     "README.md"
   ],
   "dsh": {
+    "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

@@ -922,13 +922,22 @@ function sanitizeSegment(raw: string): string {
  * symlink(junction)/rmSync 同路径族全部正常，故逐文件手搓。
  * 符号链接/特殊项 = 具名拒绝（评审 F3：不做静默跳过——插件包内软链会让
  * staging 静默缺文件，比挂载失败更危险）。 */
-function copyDirRecursive(src: string, dest: string): void {
+function copyDirRecursive(src: string, dest: string, isPkgRoot = true): void {
   for (const entry of readdirSync(src, { withFileTypes: true })) {
     const s = join(src, entry.name);
     const d = join(dest, entry.name);
+    if (isPkgRoot && entry.isDirectory() && entry.name === 'node_modules') {
+      // 缺口③修补（TICKET-DSH-WIRE-GAPS-20261128）：包根 node_modules = 插件
+      // 自带依赖树（npm 形态体积污染+与宿主双副本风险），不随包拷入 staging；
+      // shim junction 注入在拷贝之后落 stageDir/node_modules，不受此排除影响。
+      // 排除只落包根一级：深层 vendor 闭包（knowledge 池包 ks/node_modules，
+      // ks-host.mjs「外置闭包相对解析」= 必需载荷，宿主依赖树不供给）原样随包
+      // 拷——只排真目录，名为 node_modules 的软链仍走下方具名拒装分支。
+      continue;
+    }
     if (entry.isDirectory()) {
       mkdirSync(d, { recursive: true });
-      copyDirRecursive(s, d);
+      copyDirRecursive(s, d, false);
     } else if (entry.isFile()) {
       writeFileSync(d, readFileSync(s));
     } else {
@@ -937,11 +946,19 @@ function copyDirRecursive(src: string, dest: string): void {
   }
 }
 
-/** 包入口（main / exports['.'] / index.js 兜底；相对 staged 包根）。 */
+/** 包入口（exports['./dsh'] 优先 / main / exports['.'] / index.js 兜底；相对
+ * staged 包根）。缺口②修补（TICKET-DSH-WIRE-GAPS-20261128）：显式 dsh 出口
+ * （字符串或 {default} 形态，'./client' 先例同构）= 宿主装载插件引擎面，优先级
+ * 高于 main——旧式包（仅 main）不受影响，向后兼容。 */
 function entryOf(manifest: DshPackageManifestLite, stageDir: string): string {
   const candidates: string[] = [];
-  if (typeof manifest.main === 'string' && manifest.main.trim()) candidates.push(manifest.main);
   const exportsField = (manifest as { exports?: Record<string, unknown> }).exports;
+  if (exportsField && typeof exportsField === 'object') {
+    const dsh = exportsField['./dsh'];
+    if (typeof dsh === 'string') candidates.push(dsh);
+    else if (dsh && typeof dsh === 'object' && typeof (dsh as { default?: unknown }).default === 'string') candidates.push((dsh as { default: string }).default);
+  }
+  if (typeof manifest.main === 'string' && manifest.main.trim()) candidates.push(manifest.main);
   if (exportsField && typeof exportsField === 'object') {
     const dot = exportsField['.'];
     if (typeof dot === 'string') candidates.push(dot);
@@ -951,7 +968,7 @@ function entryOf(manifest: DshPackageManifestLite, stageDir: string): string {
   for (const candidate of candidates) {
     if (existsSync(join(stageDir, candidate))) return candidate;
   }
-  throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name}: no resolvable entry (main/exports['.']/index.js) in staged ${stageDir}`);
+  throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name}: no resolvable entry (exports['./dsh']/main/exports['.']/index.js) in staged ${stageDir}`);
 }
 
 /** vendor shim 包根（runtime/dsh-shims）。编译态 dist/host/dsh → 上四级 =

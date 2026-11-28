@@ -120,7 +120,7 @@ console.log('== 3) control samples: bad JSON / empty object / empty name ==');
 // ---------------------------------------------------------------------------
 console.log('== 4) regression: valid minimal bundle passes the read+structure guard ==');
 {
-  const dir = pkgWith(JSON.stringify({ name: 'synth-plugin-89', version: '1.0.0', dsh: { bundle: { patch: 'patch.json' } } }));
+  const dir = pkgWith(JSON.stringify({ name: 'synth-plugin-89', version: '1.0.0', dsh: { channel: 'public', bundle: { patch: 'patch.json' } } }));
   const v = await verdict(dir);
   check('R1/valid-passes', '回归：合法最小 bundle → 不抛、返回 manifest（结构守卫全通；engines/peer 未声明=兼容放行）', v.thrown === false && v.out?.manifest?.name === 'synth-plugin-89' && typeof v.out?.pkgDir === 'string', JSON.stringify({ name: v.out?.manifest?.name }));
 }

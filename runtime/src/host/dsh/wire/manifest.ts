@@ -14,6 +14,15 @@ import { DSH_RUNTIME_PIN, evaluatePluginDshCompatibility } from '../compat.js';
 import { parsePatchRows, type PatchRow } from './patch-dialect.js';
 
 // ---------------------------------------------------------------------------
+// 渠道声明契约（TICKET-DSH-WIRE-GAPS-20261128 缺口①；铁律 2「无渠道声明=拒装
+// fail-closed」的装载侧落地）。注册渠道闭集沿用本仓既有渠道声明契约同一词汇表
+// （skills 安装门 catalog.json channel 闭集 public/controlled，批7-12 #30 先例）；
+// 外部供给（npm/DSH 生态 market index）渠道词汇业主钉在波 4 票 25，届时在此闭集
+// 内扩名——闭集常量即登记点，不另造注册面。
+// ---------------------------------------------------------------------------
+const REGISTERED_DSH_CHANNELS: readonly string[] = ['public', 'controlled'];
+
+// ---------------------------------------------------------------------------
 // manifest（package.json 的 dsh 字段，notes §2.1 schema 子集）
 // ---------------------------------------------------------------------------
 
@@ -33,7 +42,7 @@ export interface DshPackageManifestLite {
   version?: string;
   main?: string;
   exports?: Record<string, unknown>;
-  dsh?: { bundle?: DshBundleManifest; client?: DshClientManifest };
+  dsh?: { bundle?: DshBundleManifest; client?: DshClientManifest; channel?: string };
 }
 
 /** 读包 manifest 并校验 bundle 声明（not-bundle 语义照 DSH plugin-manager）。
@@ -68,6 +77,16 @@ export function readBundleManifest(pkgDir: string, opts?: { runtimeVersion?: str
   if (typeof patch !== 'string' && !Array.isArray(patch)) {
     // DSH 口径：declaring no bundle → fails with `not-bundle`
     throw new DshBridgeError('bridge_bad_manifest', `package ${manifest.name} declares no dsh.bundle.patch - not-bundle (a package declaring no bundle is not a bundle)`);
+  }
+  // 渠道声明契约（缺口①修补）：缺失/空/非字符串 = bridge_channel_missing，
+  // 非注册渠道 = bridge_channel_unknown；均具名拒装 fail-closed，无豁免
+  // （第三方/生态包同门；存量 bundle 未补声明被拒 = 预期行为，见票面兼容小节）。
+  const channel = manifest.dsh?.channel;
+  if (typeof channel !== 'string' || !channel.trim()) {
+    throw new DshBridgeError('bridge_channel_missing', `package ${manifest.name} declares no dsh.channel - install refused (channel declaration contract: no declaration = refuse, fail-closed; registered channels: ${REGISTERED_DSH_CHANNELS.join(', ')})`);
+  }
+  if (!REGISTERED_DSH_CHANNELS.includes(channel)) {
+    throw new DshBridgeError('bridge_channel_unknown', `package ${manifest.name} declares unregistered dsh.channel ${JSON.stringify(channel)} - install refused (tamper named refusal; registered channels: ${REGISTERED_DSH_CHANNELS.join(', ')})`);
   }
   // 批5-01：engines.dsh/peer 兼容校验（A-12 消账；清单格式错误同归 bridge_bad_manifest）
   const compat = evaluatePluginDshCompatibility(manifest as unknown as Record<string, unknown>, opts?.runtimeVersion ?? DSH_RUNTIME_PIN);
