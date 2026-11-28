@@ -163,7 +163,7 @@ const mkMiniPlugin = (root) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: '@juscite/dsh-probe-mini', version: '0.1.0', private: true, type: 'module', main: 'index.js',
-    dsh: { bundle: { patch: './cordis.patch.yml' } },
+    dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' } },
   }, null, 2));
   writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: probe-mini-knowledge\n      name: '@juscite/dsh-probe-mini'\n`);
   writeFileSync(join(dir, 'index.js'), [

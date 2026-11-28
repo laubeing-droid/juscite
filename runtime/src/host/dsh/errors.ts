@@ -7,6 +7,10 @@
 
 export type DshBridgeErrorCode =
   | 'bridge_bad_manifest'
+  // 渠道声明契约（TICKET-DSH-WIRE-GAPS-20261128 缺口①；bridge_bad_manifest 同族
+  // 具名拒装码：缺失/空=bridge_channel_missing、非注册渠道=bridge_channel_unknown）
+  | 'bridge_channel_missing'
+  | 'bridge_channel_unknown'
   | 'bridge_unsupported_patch'
   | 'bridge_unsupported_service'
   | 'bridge_unsupported_service_class'

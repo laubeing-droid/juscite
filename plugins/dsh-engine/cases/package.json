@@ -18,6 +18,7 @@
   ],
   "license": "MIT",
   "dsh": {
+    "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

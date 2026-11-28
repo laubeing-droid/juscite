@@ -158,7 +158,7 @@ process.on('exit', () => { try { rmSync(RT_BUILD, { recursive: true, force: true
 
   const dir = join(dataDir, 'probe79-cfg');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'probe79-cfg', version: '0.1.0', private: true, type: 'module', main: 'index.js', dsh: { bundle: { patch: './cordis.patch.yml' } } }, null, 2));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'probe79-cfg', version: '0.1.0', private: true, type: 'module', main: 'index.js', dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' } } }, null, 2));
   writeFileSync(join(dir, 'cordis.patch.yml'), "- insert:\n    - id: p79\n      name: 'probe79-cfg'\n");
   // Config = 无约束 number + optional number + default string（票面「不带完整
   // 数值约束的合法数字 schema」+「缺必填字符串」两锚的挂载级合成）
