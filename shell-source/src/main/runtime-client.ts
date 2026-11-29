@@ -8,7 +8,18 @@
  *     `juscite/dist/cli/serve.js`
  *   - default port 8899, retired port 7878 upgraded away
  *   - watchdog tick 15s; three consecutive unhealthy probes restart the child
- *   - port fallback walks a bounded range instead of dying on EADDRINUSE
+ *   - readiness: the child's own `JUSCITE_READY` stdout line names the bound
+ *     port (serve-entry writes it in its listen callback); we accept a READY
+ *     only from the CURRENT child instance and then run one attributed /health
+ *     against that port (#165 S1: a foreign responder on the preferred port can
+ *     no longer be mistaken for our runtime - the old loop only checked "some
+ *     HTTP 2xx on some port")
+ *   - port fallback: the preferred port is tried once; only a NAMED port
+ *     conflict (child reported a listen failure) triggers ONE fallback bind on
+ *     an OS-assigned port (`--port 0`), all inside one shared startup budget
+ *     (the old loop spawned up to 50 candidates × 30s health waits each)
+ *   - start / click-reconnect / watchdog restart share ONE in-flight boot
+ *     promise, so a recovery window can never create two runtime instances
  *   - every renderer business call goes through `runtime:request` -> HTTP
  *
  * ARCHITECTURE RED LINE (总纲 1): nothing business-shaped may live here. This
@@ -32,15 +43,26 @@ export const DIST_ENTRY_CANDIDATES = ['juscite/dist/cli/serve-entry.js', 'juscit
 export const WATCHDOG_INTERVAL_MS = 15_000;
 /** Restart after this many consecutive unhealthy probes. */
 export const WATCHDOG_FAILURE_LIMIT = 3;
-/** Bounded port fallback, per feature-checklist L5 (fallback ×50). */
-export const PORT_FALLBACK_ATTEMPTS = 50;
+/**
+ * Shared startup budget (#165 S1): the WHOLE boot - preferred-port attempt plus
+ * the single fallback bind - must converge inside this window or fail by name.
+ * The acceptance matrix names a nominal 10s budget for "available or named
+ * failure"; the renderer's own probe loop keeps retrying afterwards.
+ */
+export const STARTUP_BUDGET_MS = 10_000;
 
 export type RuntimeErrorCode =
   | 'runtime_offline'
   | 'runtime_unhealthy'
   | 'runtime_auth_required'
   | 'runtime_config_mismatch'
-  | 'runtime_not_found';
+  | 'runtime_not_found'
+  /** Child exited before READY (crash/ABI failure) - reason carries code+signal. */
+  | 'runtime_child_exit'
+  /** Preferred port AND the one fallback bind both failed on a busy/conflicted port. */
+  | 'runtime_port_conflict'
+  /** No READY line / no passing /health within the shared startup budget. */
+  | 'runtime_startup_timeout';
 
 export class RuntimeError extends Error {
   constructor(
@@ -175,6 +197,17 @@ export class RuntimeSupervisor {
   private watchdogTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
   private stopping = false;
+  /**
+   * #165 S1: the single in-flight boot promise shared by `start()`, the
+   * renderer-facing `reconnect()` and the watchdog `restart()`. While it is
+   * pending, every caller joins the SAME spawn - a recovery window can never
+   * create a second runtime instance for the same data dir.
+   */
+  private bootPromise: Promise<void> | null = null;
+  /** Bumped on every successful child boot; lets callers tell runtime generations apart. */
+  private generation = 0;
+  /** Last named boot failure (kept for `status()` / reconnect diagnostics). */
+  private lastError = '';
   private readonly sseStreams = new Map<string, http.ClientRequest>();
   private readonly sseStopFlags = new Map<string, () => void>();
 
@@ -197,19 +230,40 @@ export class RuntimeSupervisor {
     return this.ready;
   }
 
-  status(): { ready: boolean; port: number; pid: number | null } {
-    return { ready: this.ready, port: this.port, pid: this.child?.pid ?? null };
+  /** Monotonic runtime generation (successful boots only). */
+  currentGeneration(): number {
+    return this.generation;
+  }
+
+  status(): { ready: boolean; port: number; pid: number | null; generation: number; lastError: string } {
+    return { ready: this.ready, port: this.port, pid: this.child?.pid ?? null, generation: this.generation, lastError: this.lastError };
   }
 
   /**
-   * Start the runtime and wait for `/health`.
-   * A boot failure walks the port range rather than giving up: the artifact
-   * treated a busy port as a recoverable condition.
+   * Start the runtime and wait for its OWN `JUSCITE_READY` line plus one
+   * attributed `/health` on the port that line reports. Idempotent and
+   * single-flight: concurrent callers share one boot.
    */
   async start(): Promise<void> {
     if (this.child && this.ready) return;
+    if (this.bootPromise) return this.bootPromise;
+    this.bootPromise = this.bootOnce().finally(() => {
+      this.bootPromise = null;
+    });
+    return this.bootPromise;
+  }
+
+  /**
+   * One boot attempt inside the shared startup budget: preferred port first;
+   * only a NAMED port conflict gets ONE fallback bind on an OS-assigned port
+   * (`--port 0`, actual port read back from the READY line). Any other failure
+   * (missing entry, crash, ABI failure, health never passing) reports by name
+   * without walking a port range.
+   */
+  private async bootOnce(): Promise<void> {
     const entry = this.resolveEntry();
     if (!entry) {
+      this.lastError = 'runtime entry not found';
       throw new RuntimeError(
         'runtime_not_found',
         `runtime entry not found under ${this.options.appRoot} (looked for ${DIST_ENTRY_CANDIDATES.join(', ')})`
@@ -222,117 +276,235 @@ export class RuntimeSupervisor {
     // The runtime still binds 127.0.0.1 and keeps its own Host / DNS-rebinding
     // guard, and an operator can opt back into a token via settings.
     this.token = '';
+    this.stopping = false;
 
-    let lastError: unknown;
-    for (let attempt = 0; attempt < PORT_FALLBACK_ATTEMPTS; attempt += 1) {
-      const candidatePort = this.options.preferredPort + attempt;
-      try {
-        await this.spawnOnce(entry, candidatePort);
-        this.port = candidatePort;
-        this.ready = true;
-        this.startWatchdog();
-        this.options.onLog(`runtime ready on port ${candidatePort} (pid ${this.child?.pid ?? '?'})`);
-        return;
-      } catch (error) {
-        lastError = error;
-        await this.killChild();
+    const deadline = Date.now() + STARTUP_BUDGET_MS;
+    let preferredError: RuntimeError | null = null;
+    try {
+      await this.spawnOnce(entry, this.options.preferredPort, deadline);
+      this.markReady(`port ${this.options.preferredPort}`);
+      return;
+    } catch (error) {
+      preferredError = error instanceof RuntimeError ? error : this.toRuntimeError(error);
+      await this.killChild();
+      // A fallback bind only makes sense when the preferred port itself is
+      // taken; crashes / timeouts / missing entries are terminal, by name.
+      if (preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
+        this.lastError = preferredError.message;
+        throw preferredError;
       }
+      this.options.onLog(`runtime boot: preferred port ${this.options.preferredPort} conflicted; trying ONE fallback bind (OS-assigned) within the same budget`);
     }
-    throw new RuntimeError(
-      'runtime_unhealthy',
-      `runtime failed to become healthy after ${PORT_FALLBACK_ATTEMPTS} port attempts`,
-      lastError instanceof Error ? lastError.message : String(lastError)
+
+    try {
+      await this.spawnOnce(entry, 0, deadline);
+      this.markReady(`fallback port (requested 0, bound ${this.port})`);
+    } catch (error) {
+      const fallbackError = error instanceof RuntimeError ? error : this.toRuntimeError(error);
+      await this.killChild();
+      this.lastError = `preferred: ${preferredError.message}; fallback: ${fallbackError.message}`;
+      throw new RuntimeError(
+        'runtime_port_conflict',
+        `runtime_port_conflict: preferred port ${this.options.preferredPort} and the single fallback bind both failed within the ${STARTUP_BUDGET_MS}ms startup budget; ` +
+          `preferred: ${preferredError.message}; fallback: ${fallbackError.message}`
+      );
+    }
+  }
+
+  private toRuntimeError(error: unknown): RuntimeError {
+    return error instanceof RuntimeError
+      ? error
+      : new RuntimeError('runtime_child_exit', `runtime_child_exit: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  private markReady(where: string): void {
+    this.ready = true;
+    this.generation += 1;
+    this.startWatchdog();
+    this.options.onLog(
+      `runtime ready (generation ${this.generation}) on ${where} (pid ${this.child?.pid ?? '?'})`
     );
   }
 
-  private async spawnOnce(entry: string, port: number): Promise<void> {
-    const args = [
-      entry,
-      '--port',
-      String(port),
-      '--data-dir',
-      this.options.dataDir,
-      // A6: the runtime's own default ('auto') applies when the flag is absent;
-      // pass the settings value through so the asking-policy gate honors it.
-      ...(this.options.approvalPolicy ? ['--approval-policy', this.options.approvalPolicy] : []),
-      // A04 登录面砍除（2026-11-24 #100）：--auth-mode 透传随 authMode 设置项
-      // 退役（--codex-binary 属 ISSUES-05 codex 执行器通道，保留）。
-      ...(this.options.codexBinaryPath ? ['--codex-binary', this.options.codexBinaryPath] : []),
-      '--insecure'
-    ];
-    this.options.onLog(`spawn: about to spawn (port ${port})`);
-    // Provider credentials reach the runtime through its serve-entry env
-    // contract. Empty values are omitted (the runtime then keeps its own
-    // defaults / reports delegate=stub honestly). NEVER logged.
-    const providerEnv: Record<string, string> = {};
-    const prov = this.options.provider();
-    if (prov.apiKey) providerEnv.JUSCITE_API_KEY = prov.apiKey;
-    if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;
-    if (prov.model) providerEnv.JUSCITE_MODEL = prov.model;
-    if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
-    const child = spawn(process.execPath, args, {
-      cwd: this.options.appRoot,
-      // 批2-03: the 4th 'ipc' channel exists only when a bridge handler is
-      // wired - standalone/dev spawns without one keep the exact 3-channel
-      // stdio shape (bytes-only discipline: this class never reads messages).
-      stdio: this.options.onChildMessage ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: {
-        ...process.env,
-        // Electron-as-Node so a packaged Electron binary can run a plain script.
-        ELECTRON_RUN_AS_NODE: '1',
-        ...providerEnv
+  /**
+   * Spawn one child and settle the boot by racing, inside the shared budget:
+   *   - the child's `JUSCITE_READY {…}` stdout line (accepted only from THIS
+   *     child instance - the closure binds the listeners to this spawn), then
+   *     one attributed /health poll loop on the port that line reported;
+   *   - the child's exit/error - which settles IMMEDIATELY with a named reason
+   *     (the old code kept polling health for the full 30s after a秒崩);
+   *   - the budget deadline.
+   */
+  private spawnOnce(entry: string, port: number, deadline: number): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const args = [
+        entry,
+        '--port',
+        String(port),
+        '--data-dir',
+        this.options.dataDir,
+        // A6: the runtime's own default ('auto') applies when the flag is absent;
+        // pass the settings value through so the asking-policy gate honors it.
+        ...(this.options.approvalPolicy ? ['--approval-policy', this.options.approvalPolicy] : []),
+        // A04 登录面砍除（2026-11-24 #100）：--auth-mode 透传随 authMode 设置项
+        // 退役（--codex-binary 属 ISSUES-05 codex 执行器通道，保留）。
+        ...(this.options.codexBinaryPath ? ['--codex-binary', this.options.codexBinaryPath] : []),
+        '--insecure'
+      ];
+      this.options.onLog(`spawn: about to spawn (port ${port})`);
+      // Provider credentials reach the runtime through its serve-entry env
+      // contract. Empty values are omitted (the runtime then keeps its own
+      // defaults / reports delegate=stub honestly). NEVER logged.
+      const providerEnv: Record<string, string> = {};
+      const prov = this.options.provider();
+      if (prov.apiKey) providerEnv.JUSCITE_API_KEY = prov.apiKey;
+      if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;
+      if (prov.model) providerEnv.JUSCITE_MODEL = prov.model;
+      if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
+      let child: RuntimeChild;
+      try {
+        child = spawn(process.execPath, args, {
+          cwd: this.options.appRoot,
+          // 批2-03: the 4th 'ipc' channel exists only when a bridge handler is
+          // wired - standalone/dev spawns without one keep the exact 3-channel
+          // stdio shape (bytes-only discipline: this class never reads messages).
+          stdio: this.options.onChildMessage ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+          env: {
+            ...process.env,
+            // Electron-as-Node so a packaged Electron binary can run a plain script.
+            ELECTRON_RUN_AS_NODE: '1',
+            ...providerEnv
+          }
+        }) as RuntimeChild;
+      } catch (error) {
+        reject(new RuntimeError('runtime_child_exit', `runtime_child_exit: spawn failed: ${error instanceof Error ? error.message : String(error)}`));
+        return;
       }
-    }) as RuntimeChild;
-    this.options.onLog(`spawn: pid=${child.pid ?? 'none'}`);
+      this.options.onLog(`spawn: pid=${child.pid ?? 'none'}`);
 
-    this.child = child;
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    this.options.onLog('spawn: streams encoded');
-    child.stdout.on('data', (chunk: string) => this.options.onLog(chunk.trimEnd()));
-    child.stderr.on('data', (chunk: string) => this.options.onLog(chunk.trimEnd()));
-    this.options.onLog('spawn: listeners attached');
-    if (this.options.onChildMessage) {
-      child.on('message', (msg: unknown) => {
-        void Promise.resolve()
-          .then(() => this.options.onChildMessage!(msg))
-          .then((reply) => {
-            if (reply !== null && reply !== undefined && child.connected) child.send(reply);
-          })
-          .catch((error) => {
-            // A handler crash must never take the main process down; the
-            // runtime side holds the TTL, so a dropped reply converges there.
-            this.options.onLog(`runtime ipc handler failed: ${error instanceof Error ? error.message : String(error)}`);
-          });
+      this.child = child;
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      this.options.onLog('spawn: streams encoded');
+
+      let settled = false;
+      let stderrTail: string[] = [];
+      let readyPort: number | null = null;
+      let healthTimer: NodeJS.Timeout | null = null;
+      let stdoutBuf = '';
+      let lastHealthNote = '';
+
+      const finish = (error?: RuntimeError): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(budgetTimer);
+        if (healthTimer) clearInterval(healthTimer);
+        if (error) reject(error);
+        else resolve();
+      };
+      const lastStderr = (): string => {
+        const line = stderrTail[stderrTail.length - 1];
+        return line ? `; last stderr: ${line.slice(0, 200)}` : '';
+      };
+
+      const budgetTimer = setTimeout(() => {
+        finish(
+          new RuntimeError(
+            'runtime_startup_timeout',
+            `runtime_startup_timeout: no ${readyPort === null ? 'READY line' : 'passing /health'} ` +
+              `within the remaining startup budget (requested port ${port}${readyPort !== null ? `, READY reported ${readyPort}` : ''})` +
+              `${readyPort !== null && lastHealthNote ? ` (health: ${lastHealthNote})` : ''}${lastStderr()}`
+          )
+        );
+      }, Math.max(1, deadline - Date.now()));
+
+      child.on('error', (error) => {
+        finish(new RuntimeError('runtime_child_exit', `runtime_child_exit: spawn error: ${error.message}`));
       });
-    }
-    child.on('exit', (code, signal) => {
-      this.ready = false;
-      if (!this.stopping) {
-        this.options.onLog(`runtime exited (code=${code ?? 'null'} signal=${signal ?? 'null'})`);
+      child.on('exit', (code, signal) => {
+        this.ready = false;
+        if (!this.stopping) {
+          this.options.onLog(`runtime exited (code=${code ?? 'null'} signal=${signal ?? 'null'})`);
+        }
+        // serve-entry writes `... listen failed: EADDRINUSE ...` and exits(1)
+        // when the port is taken - that (and only that) justifies the fallback.
+        const busy = stderrTail.some((line) => /listen failed|EADDRINUSE/i.test(line));
+        finish(
+          new RuntimeError(
+            busy ? 'runtime_port_conflict' : 'runtime_child_exit',
+            `${busy ? 'runtime_port_conflict' : 'runtime_child_exit'}: child exited before READY ` +
+              `(requested port ${port}, code=${code ?? 'null'} signal=${signal ?? 'null'})${lastStderr()}`
+          )
+        );
+      });
+
+      child.stdout.on('data', (chunk: string) => {
+        this.options.onLog(chunk.trimEnd());
+        stdoutBuf += chunk;
+        let newline = stdoutBuf.indexOf('\n');
+        while (newline >= 0) {
+          const line = stdoutBuf.slice(0, newline).trim();
+          stdoutBuf = stdoutBuf.slice(newline + 1);
+          const ready = /^JUSCITE_READY (\{.*\})$/.exec(line);
+          if (ready) {
+            try {
+              const info = JSON.parse(ready[1]!) as { port?: unknown };
+              if (typeof info.port === 'number' && Number.isFinite(info.port) && info.port > 0) {
+                readyPort = info.port;
+                this.options.onLog(`spawn: READY from this child on port ${readyPort}; attributing /health`);
+              }
+            } catch {
+              // Malformed READY line - keep waiting for exit/deadline.
+            }
+            if (readyPort !== null && healthTimer === null) {
+              healthTimer = setInterval(() => void pollHealth(), 250);
+              void pollHealth();
+            }
+          }
+          newline = stdoutBuf.indexOf('\n');
+        }
+      });
+      child.stderr.on('data', (chunk: string) => {
+        this.options.onLog(chunk.trimEnd());
+        for (const line of chunk.split('\n')) {
+          const trimmed = line.trim();
+          if (trimmed) stderrTail.push(trimmed);
+        }
+        if (stderrTail.length > 20) stderrTail = stderrTail.slice(-20);
+      });
+
+      const pollHealth = async (): Promise<void> => {
+        if (settled || readyPort === null) return;
+        try {
+          const res = await httpRequest({ port: readyPort, path: '/health', method: 'GET', timeoutMs: 2_000 });
+          if (res.ok) {
+            this.port = readyPort;
+            finish();
+            return;
+          }
+          lastHealthNote = `HTTP ${res.status}`;
+        } catch (error) {
+          lastHealthNote = error instanceof Error ? error.message : String(error);
+        }
+      };
+
+      this.options.onLog('spawn: awaiting READY/health');
+      if (this.options.onChildMessage) {
+        child.on('message', (msg: unknown) => {
+          void Promise.resolve()
+            .then(() => this.options.onChildMessage!(msg))
+            .then((reply) => {
+              if (reply !== null && reply !== undefined && child.connected) child.send(reply);
+            })
+            .catch((error) => {
+              // A handler crash must never take the main process down; the
+              // runtime side holds the TTL, so a dropped reply converges there.
+              this.options.onLog(`runtime ipc handler failed: ${error instanceof Error ? error.message : String(error)}`);
+            });
+        });
       }
     });
-
-    this.options.onLog('spawn: awaiting health');
-    await this.waitForHealth(port, 30_000);
-    this.options.onLog('spawn: health ok');
-  }
-
-  private async waitForHealth(port: number, timeoutMs: number): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    let lastError = '';
-    while (Date.now() < deadline) {
-      try {
-        const res = await httpRequest({ port, path: '/health', method: 'GET', timeoutMs: 2_000 });
-        if (res.ok) return;
-        lastError = `HTTP ${res.status}`;
-      } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    throw new RuntimeError('runtime_unhealthy', `health probe timed out on port ${port} (last: ${lastError})`);
   }
 
   private startWatchdog(): void {
@@ -367,17 +539,52 @@ export class RuntimeSupervisor {
     this.watchdogTimer = null;
   }
 
-  /** Serialized restart: the old child must release the port before respawn. */
+  /**
+   * Forced recovery (watchdog / model-switch): kill whatever is running, then
+   * boot again through the single-flight `start()`. An already-in-flight boot
+   * is joined, not duplicated.
+   */
   async restart(): Promise<void> {
+    if (this.bootPromise) return this.bootPromise;
     await this.killChild();
     this.ready = false;
-    await this.start();
+    return this.start();
   }
 
-  /** Renderer-facing `runtime:reconnect`. */
-  async reconnect(): Promise<{ ready: boolean; port: number }> {
+  /**
+   * Renderer-facing `runtime:reconnect` (#165 S1): check health FIRST and
+   * resubscribe against a healthy runtime - a click on a healthy runtime must
+   * never kill it. Only a child that has actually exited (or a dead/absent
+   * one) goes through the recovery path, which shares the single boot promise.
+   *
+   * `forceRestart` is the explicit "settings changed" path (model switch):
+   * until the runtime reads model config from the settings authority (step 2),
+   * provider credentials reach the child via its spawn env, so a committed
+   * settings change needs a real respawn. Everything else stays health-first.
+   */
+  async reconnect(options?: { forceRestart?: boolean }): Promise<{ ready: boolean; port: number; generation: number }> {
+    if (options?.forceRestart) {
+      await this.restart();
+      return { ready: this.ready, port: this.port, generation: this.generation };
+    }
+    if (this.child && this.ready && !this.bootPromise && this.child.exitCode === null && !this.child.signalCode) {
+      try {
+        const res = await httpRequest({ port: this.port, path: '/health', method: 'GET', timeoutMs: 4_000 });
+        if (res.ok) {
+          this.options.onLog(`runtime reconnect: healthy runtime kept (generation ${this.generation}, port ${this.port}); no restart`);
+          return { ready: true, port: this.port, generation: this.generation };
+        }
+        this.options.onLog(`runtime reconnect: /health answered HTTP ${res.status}; keeping the process (watchdog owns a stuck-but-alive child)`);
+        return { ready: false, port: this.port, generation: this.generation };
+      } catch (error) {
+        // Alive per Node, but the loopback is not answering: the watchdog's
+        // cadence owns recovery here - do NOT kill a live child on a click.
+        this.options.onLog(`runtime reconnect: health probe failed on a live child (${error instanceof Error ? error.message : String(error)}); watchdog owns recovery`);
+        return { ready: false, port: this.port, generation: this.generation };
+      }
+    }
     await this.restart();
-    return { ready: this.ready, port: this.port };
+    return { ready: this.ready, port: this.port, generation: this.generation };
   }
 
   private async killChild(): Promise<void> {

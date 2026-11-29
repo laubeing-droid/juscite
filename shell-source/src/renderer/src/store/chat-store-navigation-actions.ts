@@ -173,6 +173,17 @@ export function createNavigationActions(
         } catch {
           /* refreshThreads sets state */
         }
+        // #165 S1 重连先检查健康并重新订阅：从 offline/checking 翻回 ready 时，
+        // 活跃线程若在运行（SSE 已随断线/重启终结），经 recoverActiveTurn 以
+        // 持久快照重建块视图并重挂事件流（内部单飞+幂等；线程非 busy 时只做
+        // 状态校真）。健康进程的常规探针（prev==='ready' 且非 user）不重放。
+        if (get().activeThreadId) {
+          try {
+            await get().recoverActiveTurn()
+          } catch {
+            /* recovery renders its own error state */
+          }
+        }
       }
     } catch (e) {
       if (sequence !== runtimeProbeSequence) return
