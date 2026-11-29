@@ -31,6 +31,7 @@
  *     无 Config、行 config 走闭包——不是静默绕过，是显式分层）。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFile as readFileAsync, readdir as readdirAsync, writeFile as writeFileAsync } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { EventBus } from '../../server/events.js';
@@ -458,7 +459,7 @@ export class DshPluginHost {
   private async mountRow(pkgDir: string, manifest: DshPackageManifestLite, row: PatchRow, manifestConfig?: Record<string, unknown>): Promise<DshPluginReport> {
     const notes: string[] = [];
     // 1) staging（拷贝 + junction shim）
-    const stageDir = this.stage(pkgDir, manifest.name);
+    const stageDir = await this.stage(pkgDir, manifest.name);
     // 2) 入口解析（main/exports['.']；index.js 兜底）
     const entryRel = entryOf(manifest, stageDir);
     const entryAbs = join(stageDir, entryRel);
@@ -747,10 +748,10 @@ export class DshPluginHost {
 
   // ---- 杂项 ----
 
-  private stage(pkgDir: string, pkgName: string): string {
+  private async stage(pkgDir: string, pkgName: string): Promise<string> {
     const stageDir = join(this.opts.dataDir, 'dsh-plugins', 'staged', `${sanitizeSegment(pkgName)}-${process.pid}-${++this.stageCounter}`);
     mkdirSync(stageDir, { recursive: true });
-    copyDirRecursive(pkgDir, stageDir);
+    await copyDirRecursive(pkgDir, stageDir);
     const scopedDir = join(stageDir, 'node_modules', '@deepseek-ai');
     mkdirSync(scopedDir, { recursive: true });
     for (const shim of ['dsh-tools', 'schemastery', 'dsh-user-questions']) {
@@ -916,14 +917,20 @@ function sanitizeSegment(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'plugin';
 }
 
-/** 递归拷贝（readFile/writeFile 手搓，不用 fs.cpSync）：hermes node22 实测
+/** 递归拷贝（readFile/writeFile 手搓，不用 fs.cp/cpSync）：hermes node22 实测
  * cpSync 遇中文路径**原生崩溃**（exit 127 无异常输出；2026-11-20 dbg5 复现，
  * 本仓工作区路径含中文为常态）——statSync/readdir/readFile/writeFile/
  * symlink(junction)/rmSync 同路径族全部正常，故逐文件手搓。
+ * #165 S1 门禁修复：拷贝链 promises 化（node:fs/promises 同 API 族异步形态，
+ * 走线程池调度不阻塞 event loop——同步版在 12 包冷启连成 ~13s 同步串，listen
+ * 先绑定后 READY 秒出，首个 /v1 请求会被同步段饿死到超时，host-route-table/
+ * b2-a4-threadops 门禁同因挂红）。仍不用 fs.cp/promises.cp：cpSync 中文路径
+ * 崩溃的 C++ 递归实现面不碰；promises 版 readdir/readFile/writeFile 与实测
+ * 正常的 sync 版同源语义。行为面零变化：排除/具名拒装/拷贝完成序不变。
  * 符号链接/特殊项 = 具名拒绝（评审 F3：不做静默跳过——插件包内软链会让
  * staging 静默缺文件，比挂载失败更危险）。 */
-function copyDirRecursive(src: string, dest: string, isPkgRoot = true): void {
-  for (const entry of readdirSync(src, { withFileTypes: true })) {
+async function copyDirRecursive(src: string, dest: string, isPkgRoot = true): Promise<void> {
+  for (const entry of await readdirAsync(src, { withFileTypes: true })) {
     const s = join(src, entry.name);
     const d = join(dest, entry.name);
     if (isPkgRoot && entry.isDirectory() && entry.name === 'node_modules') {
@@ -937,9 +944,9 @@ function copyDirRecursive(src: string, dest: string, isPkgRoot = true): void {
     }
     if (entry.isDirectory()) {
       mkdirSync(d, { recursive: true });
-      copyDirRecursive(s, d, false);
+      await copyDirRecursive(s, d, false);
     } else if (entry.isFile()) {
-      writeFileSync(d, readFileSync(s));
+      await writeFileAsync(d, await readFileAsync(s));
     } else {
       throw new DshBridgeError('bridge_bad_manifest', `package entry ${JSON.stringify(entry.name)} under ${src} is a ${entry.isSymbolicLink() ? 'symlink' : 'special file'} - staging copies regular files only (named refusal, not silent absence)`);
     }
