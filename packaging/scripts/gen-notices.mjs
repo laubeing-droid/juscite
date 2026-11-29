@@ -16,7 +16,7 @@
  *
  * 口径：hermes node22 直跑；输出 LF/UTF-8（原 opencode 快照拉取的 HTTPS_PROXY 需求随退役移除）。
  */
-import { createReadStream, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
