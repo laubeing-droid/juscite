@@ -1083,6 +1083,7 @@
 27275f238efd3f69a9d9eedbb9e01ee5773a24e9e76ef8970930b9e51c9aa6a5  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/officeparser/dist/generators/EpubGenerator.d.ts
 2744707dd2c3aa7507662e0f073cf545f2271b3b02eeca4eb644ac09d92e7833  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/strtok3/lib/TokenizerBoundaryError.d.ts
 2749f2f107dd662b4d4f8dec1563014023e132765b86dfe07fd3deb0f0d269ba  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/otlp-grpc-exporter-base/build/src/grpc-exporter-transport.d.ts
+27559303af910db42c440d16032404572d7d95b82f5b366d15ea67f4c6835dee  resources/app.asar
 2756e944cfb73a321b1900b4410dd6d9670bed795de5bb4838488a48224c80e0  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/core/build/src/common/anchored-clock.js
 27577bffc16fbbe68907ab3d748ca7fc4f159944745e77f25d38644e238a1252  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@grpc/grpc-js/build/src/generated/grpc/channelz/v1/GetSocketRequest.js
 275b500e3f1a0067d5d8671af5c536963a46d4921e49cf156547f796067b8810  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/yaml/browser/dist/parse/cst-stringify.js
@@ -6412,7 +6413,6 @@ d3e8cb35adc91d35c3043f3bf438fbd9a45e9e4323e056d70352eff0206987bf  resources/app.
 d3e8cb35adc91d35c3043f3bf438fbd9a45e9e4323e056d70352eff0206987bf  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/otlp-exporter-base/build/src/configuration/otlp-node-http-env-configuration.d.ts
 d3f197d370760ddd8753c1355b4bdb585a787f1baa92bb8ed217f170c138b594  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/ansi-styles/index.js
 d405f010681d53f77691015e98461f8484b2afe6a9edfdd2ddb27b1e8a8e883d  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/ansi-styles/package.json
-d40ab4489b3bbc8b49269e917a9c626106e12a952cb42fac373ec771e54955bd  resources/app.asar
 d413e2877cfeb6e3ea843639fb377f2bca6315010130deffbd2b0bf6743e3384  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/resources/build/esm/detectors/platform/node/machine-id/getMachineId-bsd.js
 d413e2877cfeb6e3ea843639fb377f2bca6315010130deffbd2b0bf6743e3384  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/resources/build/esnext/detectors/platform/node/machine-id/getMachineId-bsd.js
 d415bfa0853e03226a2342ab7ee3ef0d085e6d94e7dde869fe745ab11a8b3cc6  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@grpc/grpc-js/build/src/certificate-provider.d.ts
