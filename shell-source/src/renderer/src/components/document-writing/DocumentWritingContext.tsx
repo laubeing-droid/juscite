@@ -120,7 +120,7 @@ function userTemplateToLegalTemplate(ut: UserTemplate): LegalTemplate {
     })),
     legalBasis: ut.legalBasis,
     icon: '📄',
-    hasSourceDocument: Boolean(ut.sourceDocument)
+    hasSourceDocument: false
   })
 }
 
@@ -551,28 +551,16 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
   // #116 D08 死按钮清退（2026-11-24）：runTemplateLearning/handleRetryTemplateLearning
   // 退役——templates:learn 壳通道从无 handler（not_implemented 桩），上传模板的
   // 学习能力由 docs 插件 learn_template 工具承接（确定性 OOXML 结构抽取，
-  // 模型工具面调用）。上传面保留：保存正文进模板库（docs 唯一模板源）+ DOCX
-  // 原件侧车（templates:save-source 不动）。
+  // 模型工具面调用）。上传面保留：保存正文进模板库（docs 唯一模板源）；
+  // B0-R1b R3（#165 S5 批尾）：DOCX 原件壳本地侧车（templates:save-source）退役。
 
   const handleUpload = useCallback(
     async (file: File) => {
       const text = await extractTemplateText(file)
       const now = new Date().toISOString()
       const templateId = `custom-${Date.now()}`
-      const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-      let sourceDocument: UserTemplate['sourceDocument']
-      if (ext === 'docx') {
-        const sourceResult = await window.dsGui.saveUserTemplateSource({
-          templateId,
-          fileName: file.name,
-          dataBase64: await fileToBase64(file)
-        })
-        if (!sourceResult.ok) throw new Error(sourceResult.message)
-        sourceDocument = {
-          storedFileName: sourceResult.storedFileName,
-          sha256: sourceResult.sha256
-        }
-      }
+      // B0-R1b R3：原件（DOCX）壳本地侧车退役——上传链保留（正文进 docs 模板
+      // 库），壳不再保留副本；学习域由 docs learn_template（模型工具面）承接。
       const newTemplate: UserTemplate = {
         id: templateId,
         name: file.name.replace(/\.[^/.]+$/, ''),
@@ -589,7 +577,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
           }
         ],
         sourceFile: file.name,
-        sourceDocument,
         createdAt: now,
         updatedAt: now
       }

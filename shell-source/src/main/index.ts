@@ -203,7 +203,8 @@ const updater = new Updater({
  */
 const userData = app.getPath('userData');
 const templates = new JsonCollection(join(userData, 'templates.json'));
-const templateSources = new JsonCollection(join(userData, 'template-sources.json'));
+// B0-R1b R3：templateSources（壳本地 DOCX 侧车）退役——旧 template-sources.json
+// 用户数据文件按既定裁定留存不删（存量迁移由 importTemplatesOnce 承接正文域）。
 const history = new JsonCollection(join(userData, 'document-history.json'));
 const debugTraces = new JsonCollection(join(userData, 'inline-completion-debug.json'));
 
@@ -513,7 +514,6 @@ async function bootstrap(): Promise<void> {
     files,
     updater,
     templates,
-    templateSources,
     history,
     debugTraces,
     diagnostics,

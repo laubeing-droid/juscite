@@ -1,586 +1,526 @@
 ---
+version: alpha
 name: Juscite
-version: v2（批4-01 令牌收敛后正本，2026-11-21，issue #4）
+description: Juscite 四列法律工作台前端规范 v3，双主题取 ZCode，功能通过应用抽屉组织。
 colors:
-  # ===== 基底画布（浅色主题为正本；存在深色主题，键名加 -dark 后缀）=====
-  canvas-milk-white: '#f8f9fa'            # 应用主底色（bg-app / ds-bg-main）
-  canvas-milk-white-dark: '#101010'
-  sidebar-mist-grey: '#f6f7f9'            # 左侧栏实体底（液态玻璃层同值；v2 起 accent 类令牌单正本，见 accent 注记）
-  sidebar-mist-grey-dark: '#17181c'
-  stage-vapor-white: '#fcfcfd'            # 对话舞台画布（bg-canvas）
-  stage-vapor-white-dark: '#181818'
-  titlebar-frost: '#fbfcfe'               # 窗口标题栏 / 舞台渐变顶端
-  titlebar-frost-dark: '#1d1d1d'
-  # ===== 表面与容器 =====
-  surface-card-glass: 'rgba(255,255,255,0.92)'   # 卡片一级表面（半透明白，液体玻璃质感）
-  surface-card-glass-dark: 'rgba(29,30,34,0.92)'
-  surface-elevated: 'rgba(255,255,255,0.97)'     # 二级表面（弹出层 / 更亮卡片）
-  surface-elevated-dark: 'rgba(35,36,41,0.97)'
-  surface-subtle: '#f0f2f5'                      # 弱化面板 / 工具卡底色
-  surface-subtle-dark: '#202020'
-  surface-hover-veil: 'rgba(15,23,42,0.055)'     # 行悬停统一薄纱
-  surface-hover-veil-dark: 'rgba(255,255,255,0.10)'
-  solid-white: '#ffffff'                         # 纯白实体（三级表面 / 控件高光）
-  # ===== 强调与交互 =====
-  accent-apple-blue: '#007aff'            # 主强调色（v2 单一正本 = base-shell --ds-accent；液态玻璃层第二份蓝值已退役）
-  accent-apple-blue-dark: '#0a84ff'       # 深色主题强调（同一正本令牌的深色值）
-  accent-soft-wash: 'rgba(0,122,255,0.13)'       # 强调色柔和水洗底（选中/信息底）
-  accent-soft-wash-dark: 'rgba(10,132,255,0.18)'
-  accent-button-tint: 'rgba(0,122,255,0.12)'     # 主按钮水染底（非实心蓝）
-  accent-button-tint-hover: 'rgba(0,122,255,0.17)'
-  accent-button-border: 'rgba(0,122,255,0.22)'
-  accent-button-ink: '#0068d8'            # 主按钮文字蓝
-  accent-button-ink-dark: '#8bc7ff'
-  focus-ring-blue: 'rgba(0,122,255,0.72)'        # 键盘焦点环
-  selection-wash: 'rgba(0,122,255,0.18)'         # 文本选区（v2：0,136,255 旧族归一到 accent 正本族）
-  # ===== 文字层级 =====
-  ink-graphite: '#222222'                 # 正文主墨色
-  ink-graphite-dark: '#ffffff'
-  ink-apple-black: '#1d1d1f'              # 液态玻璃层墨色
-  ink-apple-black-dark: '#f5f5f7'
-  ink-secondary-slate: '#5f6878'          # 次级文字（蓝灰）
-  ink-secondary-slate-dark: '#c7c7c7'
-  ink-tertiary-mist: '#8a93a4'            # 三级文字
-  ink-tertiary-mist-dark: '#858585'
-  ink-placeholder: '#949dad'              # 占位符
-  ink-placeholder-dark: '#7a7a7a'
-  # ===== 边界与描边 =====
-  border-hairline-slate: 'rgba(15,23,42,0.12)'   # 常规发丝边
-  border-hairline-slate-dark: 'rgba(255,255,255,0.10)'
-  border-muted-hairline: 'rgba(15,23,42,0.08)'   # 弱化边
-  border-strong-hairline: 'rgba(15,23,42,0.18)'  # 强边（焦点/活跃）
-  border-strong-hairline-dark: 'rgba(255,255,255,0.16)'
-  sidebar-border-steel: 'rgba(128,148,170,0.2)'  # 侧栏分隔钢灰
-  sidebar-row-active-wash: 'rgba(224,235,250,0.78)'  # 侧栏活跃行水蓝底
-  sidebar-row-active-wash-dark: 'rgba(255,255,255,0.115)'
-  # ===== 功能状态 =====
-  success-legal-green: '#128a4a'          # 成功 / diff 新增 / 审批"允许"实心底（v2 三族绿归一正本）
-  success-legal-green-dark: '#40c977'
-  success-soft-wash: 'rgba(18,138,74,0.14)'      # v2：旧 emerald rgba 退役，success 主色同族
-  danger-crimson: '#c92a2a'               # 危险 / diff 删除 / 审批出错（v2 三族红归一正本）
-  danger-crimson-dark: '#fa423e'
-  danger-soft-wash: 'rgba(201,42,42,0.12)'       # v2：旧 red-500 rgba 退役，danger 主色同族
-  warning-amber-soft: 'rgba(245,158,11,0.14)'    # 运行中工具 / 更新提醒（琥珀水洗）
-  approval-wash-from: 'accent 派生 color-mix 8%'   # 审批/追问卡专属渐变起点（v2：由 --ds-accent 派生，独立裸值族 rgba(79,124,255,…) 退役）
-  approval-wash-to: 'accent 派生 color-mix 12%'    # 审批/追问卡专属渐变终点（随双主题自动换血）
-  skill-violet: '#7c3aed'                 # 技能标识紫
-  skill-violet-dark: '#ad7bf9'
-  skill-violet-soft: 'rgba(124,58,237,0.12)'
-  user-bubble-charcoal-wash: 'rgba(0,0,0,0.06)'  # 用户气泡底（浅色）
-  user-bubble-charcoal-wash-dark: 'rgba(255,255,255,0.08)'
-  ai-markdown-gradient-blue: '#3699ff'    # AI 图标 / 进度条渐变起点（具名例外：AI 盾徽自有渐变族）
-  ai-gradient-indigo-end: '#5966e9'       # AI 图标渐变终点
-  document-cta-blue: '#1b8dff'            # 文书页主按钮渐变起点（具名例外：文书 CTA 自有渐变族，终点 = accent 正本）
+  primary: "#000000"
+  light:
+    primary: "{colors.primary}"
+    primary-foreground: "#FFFFFF"
+    brand: "{colors.light.primary}"
+    background: "#F8F8F8"
+    background-win-alt: "#ECECEE"
+    background-alt: "rgba(248, 248, 248, 0.70)"
+    header: "#FFFFFF"
+    panel: "{colors.light.header}"
+    sidebar: "#F0F0F0"
+    surface: "rgba(13, 13, 13, 0.03)"
+    surface-hover: "{colors.light.hover}"
+    card: "{colors.light.header}"
+    card-selected: "{colors.light.input}"
+    popover: "{colors.light.card}"
+    popover-header: "{colors.light.background}"
+    menu: "{colors.light.popover}"
+    menu-hover: "{colors.light.sidebar}"
+    input: "{colors.light.card}"
+    input-focused: "{colors.light.input}"
+    text: "oklch(20.5% 0 0)"
+    text-muted: "oklch(20.5% 0 0 / 70%)"
+    text-faint: "oklch(20.5% 0 0 / 40%)"
+    text-inverse: "{colors.light.primary-foreground}"
+    border: "rgba(13, 13, 13, 0.10)"
+    border-hover: "rgba(13, 13, 13, 0.15)"
+    input-border: "{colors.light.border}"
+    input-border-hover: "{colors.light.border-hover}"
+    input-border-focused: "{colors.light.input-border-hover}"
+    hover: "rgba(13, 13, 13, 0.05)"
+    selected: "{colors.light.hover}"
+    secondary: "#E6E6E6"
+    accent-surface: "#EBF4FF"
+    icon-blue: "#0066DD"
+    resize-handle: "oklch(68.5% 0.169 237.323)"
+    tab: "{colors.light.sidebar}"
+    tab-active: "{colors.light.header}"
+    tag: "{colors.light.secondary}"
+    tooltip: "{colors.light.sidebar}"
+    tooltip-text: "#0D0D0D"
+    toast: "{colors.light.popover}"
+    success: "#1E8A3E"
+    on-success: "#FFFFFF"
+    success-surface: "#EAF7EE"
+    on-success-surface: "#166B32"
+    confirmation: "{colors.light.success-surface}"
+    on-confirmation: "{colors.light.on-success-surface}"
+    warning: "#E07B00"
+    on-warning: "#FFFFFF"
+    warning-surface: "rgba(224, 123, 0, 0.12)"
+    on-warning-surface: "#914E00"
+    danger: "#E03131"
+    on-danger: "#FFFFFF"
+    danger-surface: "rgba(224, 49, 49, 0.10)"
+    on-danger-surface: "#B42020"
+    progress-surface: "oklch(97% 0.014 254.604)"
+    on-progress-surface: "oklch(48.8% 0.243 264.376)"
+    diff-added: "{colors.light.success}"
+    on-diff-added: "#FFFFFF"
+    diff-removed: "{colors.light.danger}"
+    on-diff-removed: "#FFFFFF"
+    find-highlight: "#FFF4EB"
+    find-highlight-active: "#FFB26B"
+    skill-surface: "rgba(116, 83, 176, 0.10)"
+    skill-hover: "rgba(116, 83, 176, 0.16)"
+    skill-text: "#7453B0"
+    file-surface: "rgba(26, 112, 184, 0.10)"
+    file-hover: "rgba(26, 112, 184, 0.16)"
+    file-text: "#1A70B8"
+    user-bubble: "{colors.light.hover}"
+  dark:
+    primary: "#FFFFFF"
+    primary-foreground: "#000000"
+    brand: "{colors.dark.primary}"
+    background: "#161616"
+    background-win-alt: "#2B2B2B"
+    background-alt: "rgba(43, 43, 43, 0.60)"
+    header: "#202020"
+    panel: "{colors.dark.header}"
+    sidebar: "{colors.dark.background}"
+    surface: "rgba(255, 255, 255, 0.05)"
+    surface-hover: "{colors.dark.selected}"
+    card: "{colors.dark.background-win-alt}"
+    card-selected: "{colors.dark.input}"
+    popover: "{colors.dark.card}"
+    popover-header: "{colors.dark.header}"
+    menu: "{colors.dark.popover}"
+    menu-hover: "#363636"
+    input: "{colors.dark.card}"
+    input-focused: "{colors.dark.input}"
+    text: "oklch(97% 0 0)"
+    text-muted: "oklch(87% 0 0 / 60%)"
+    text-faint: "oklch(87% 0 0 / 30%)"
+    text-inverse: "{colors.dark.primary-foreground}"
+    border: "rgba(255, 255, 255, 0.10)"
+    border-hover: "rgba(255, 255, 255, 0.15)"
+    input-border: "{colors.dark.border}"
+    input-border-hover: "{colors.dark.border-hover}"
+    input-border-focused: "{colors.dark.input-border-hover}"
+    hover: "rgba(255, 255, 255, 0.05)"
+    selected: "rgba(255, 255, 255, 0.10)"
+    secondary: "{colors.dark.menu-hover}"
+    accent-surface: "#001D3D"
+    icon-blue: "#80BEFF"
+    resize-handle: "oklch(74.6% 0.16 232.661)"
+    tab: "{colors.dark.header}"
+    tab-active: "{colors.dark.background}"
+    tag: "{colors.dark.secondary}"
+    tooltip: "{colors.dark.popover}"
+    tooltip-text: "#F8F8F8"
+    toast: "{colors.dark.popover}"
+    success: "#46BF72"
+    on-success: "#000000"
+    success-surface: "rgba(70, 191, 114, 0.16)"
+    on-success-surface: "#87D9A4"
+    confirmation: "{colors.dark.success-surface}"
+    on-confirmation: "{colors.dark.on-success-surface}"
+    warning: "#FF8A30"
+    on-warning: "#000000"
+    warning-surface: "rgba(255, 138, 48, 0.16)"
+    on-warning-surface: "#FFA159"
+    danger: "#FF5C5C"
+    on-danger: "#FFFFFF"
+    danger-surface: "rgba(255, 92, 92, 0.16)"
+    on-danger-surface: "#FF8585"
+    progress-surface: "rgba(70, 130, 240, 0.16)"
+    on-progress-surface: "oklch(80.9% 0.105 251.813)"
+    diff-added: "{colors.dark.success}"
+    on-diff-added: "#000000"
+    diff-removed: "{colors.dark.danger}"
+    on-diff-removed: "#000000"
+    find-highlight: "#542500"
+    find-highlight-active: "#FF8A30"
+    skill-surface: "rgba(166, 137, 218, 0.16)"
+    skill-hover: "rgba(166, 137, 218, 0.22)"
+    skill-text: "#BDA5E6"
+    file-surface: "rgba(112, 174, 224, 0.16)"
+    file-hover: "rgba(112, 174, 224, 0.22)"
+    file-text: "#8FC5EF"
+    user-bubble: "rgba(255, 255, 255, 0.08)"
 typography:
-  # v2 字阶：caption 12px / label 13px 两档死令牌退役（全库零消费 + 14px 地板
-  # 抬升永不生效）——有效字阶自 secondary 14px 起步；≤13.5px 的任意值由
-  # readable-font-size.css 统一抬到 14px（地板=正本，源码声明值≠渲染值由地板规则背书）。
-  secondary:
-    fontFamily: SF Pro Text / PingFang SC（Win：Segoe UI Variable Text / Microsoft YaHei UI）
+  ui-base:
+    fontFamily: "MiSans, \"MiSans L3\", \"Microsoft YaHei UI\", \"PingFang SC\", \"Noto Sans CJK SC\", ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\""
     fontSize: 14px
-    fontWeight: '400'
+    fontWeight: 400
     lineHeight: 1.5
-    letterSpacing: '-0.006em'
-  chat-body:
-    fontFamily: SF Pro Text / PingFang SC
-    fontSize: 15px
-    fontWeight: '600'   # 会话回答刻意加重为阅读基准
-    lineHeight: 1.62
-    letterSpacing: '-0.006em'
-  body:
-    fontFamily: SF Pro Text / PingFang SC
-    fontSize: 17px
-    fontWeight: '400'
-    lineHeight: 1.72
-    letterSpacing: '-0.006em'
-  title-3:
-    fontFamily: SF Pro Display / PingFang SC
-    fontSize: 18px
-    fontWeight: '600'
-    lineHeight: 1.3
-    letterSpacing: '-0.018em'
-  title-2:
-    fontFamily: SF Pro Display / PingFang SC
-    fontSize: 22px
-    fontWeight: '600'
-    lineHeight: 1.22
-    letterSpacing: '-0.018em'
-  title-1:
-    fontFamily: SF Pro Display / PingFang SC
-    fontSize: 28px
-    fontWeight: '700'
-    lineHeight: 1.16
-    letterSpacing: '-0.018em'
-  display-hero:
-    fontFamily: SF Pro Display / PingFang SC
-    fontSize: 30px
-    fontWeight: '700'
-    lineHeight: 1.16
-    letterSpacing: '-0.018em'
-  mono-code:
-    fontFamily: SF Mono / Cascadia Mono（平台自适应）
+  ui-reading:
+    fontFamily: "{typography.ui-base.fontFamily}"
     fontSize: 14px
-    fontWeight: '400'
-    lineHeight: 1.65
-    letterSpacing: '0'
-  legal-document-body:
-    fontFamily: 仿宋 FangSong / Songti（Win：仿宋_GB2312）
+    fontWeight: 400
+    lineHeight: 1.625
+  ui-label:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.5
+  ui-xl:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 18px
+    fontWeight: 600
+    lineHeight: 1.25
+  ui-lg:
+    fontFamily: "{typography.ui-base.fontFamily}"
     fontSize: 16px
-    fontWeight: '400'
-    lineHeight: 1.9
-    letterSpacing: '0'
-  legal-document-title:
-    fontFamily: 宋体 SimSun / Songti SC（Win：SimSun）
-    fontSize: 25px
-    fontWeight: '700'
-    lineHeight: 1.4
-    letterSpacing: '0'
-radius-ladder:
-  # v2 成文硬阶梯（issue #4 第 0 步·第 6 点；对标 DSH ui-radius R4-R28 六档的
-  # Juscite 实测等价物——组件任意值 12/14/18/20/22/24 全在档，26px 面板已归 24）
-  widget-nested: 4 / 6 / 8 / 10 px    # 微件与密集嵌套（徽章、嵌套明细）
-  control: 12 px                      # 标准控件 / --lg-radius-control
-  card: 14 / 18 / 22 px               # 卡三档（= Tailwind xl/2xl/3xl 覆写值）
-  mid-panel: 16 / 20 px               # 分段控制容器 / 推理卡
-  large-container: 24 px              # composer 壳 / 会话头 / 大面板（+ 菜单面板已归档）
-  cap: 28 px                          # 上限：顶栏玻璃岛 / 英雄卡
-  exempt: '>28px 仅限插图与设备框（连接手机手机壳 40/48px 等演示插画，非阶梯管辖）'
+    fontWeight: 600
+    lineHeight: 1.25
+  ui-caption:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.5
+  ui-sm:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 12px
+    fontWeight: 400
+    lineHeight: 1.5
+  ui-xs:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 10px
+    fontWeight: 400
+    lineHeight: 1.5
+  workflow-axis:
+    fontFamily: "{typography.mono-code.fontFamily}"
+    fontSize: 9px
+    fontWeight: 400
+    lineHeight: 1.5
+  ui-settings-title:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 24px
+    fontWeight: 500
+    lineHeight: 1.3333333333333333
+  ui-settings-title-lg:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 30px
+    fontWeight: 500
+    lineHeight: 1.2
+  mobile-input-safe:
+    fontFamily: "{typography.ui-base.fontFamily}"
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.5
+  mono-code:
+    fontFamily: "SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", MiSans, \"MiSans L3\", \"Microsoft YaHei UI\", \"PingFang SC\", \"Noto Sans CJK SC\", ui-monospace, monospace"
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.5
+spacing:
+  unit: 4px
+  inline: 8px
+  compact: 12px
+  panel: 16px
+  section: 20px
+  section-wide: 24px
+  group: 32px
+  menu-row-gap: 2px
+  popover-padding: 4px
+  border: 1px
+  composer-border: 0.5px
+  sidebar-inset: 8px
+  global-rail: 48px
+  project-list: {default: 256px, min: 224px, max: 384px}
+  app-drawer: 32rem
+  reading-max: 48rem
+  conversation-min: 480px
+  side-pane-min: 320px
+  workspace-inset-windows: 6px
+  workspace-inset-linux: 4px
+  sidebar-resize: 4px
+  side-pane-resize: 3px
+  resize-indicator: 2px
+  side-pane-ratio: 0.45
+  launcher-two-column: 36rem
+  file-compact: 24rem
+  height: {xs: 20px, sm: 24px, default: 28px, lg: 32px, form: 36px}
+  icon: {xs: 10px, compact: 12px, inline: 14px, default: 16px, lead: 20px, feature: 24px}
+  breakpoint: {sm: 40rem, md: 48rem, lg: 64rem, xl: 80rem, wide: 96rem}
+rounded: {none: 0px, sm: 4px, md: 6px, lg: 8px, xl: 12px, 2xl: 16px, full: 9999px}
+components:
+  button-primary-light: {backgroundColor: "{colors.light.primary}", textColor: "{colors.light.primary-foreground}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.default}", padding: "{spacing.inline}"}
+  button-primary-hover-light: {backgroundColor: "rgba(0, 0, 0, 0.80)"}
+  button-secondary-light: {backgroundColor: "{colors.light.secondary}", textColor: "{colors.light.text}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.default}"}
+  input-light: {backgroundColor: "{colors.light.input}", textColor: "{colors.light.text}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.form}"}
+  input-focused-light: {backgroundColor: "{colors.light.input-focused}"}
+  navigation-item-light: {textColor: "{colors.light.text}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.lg}"}
+  navigation-item-hover-light: {backgroundColor: "{colors.light.hover}"}
+  navigation-item-selected-light: {backgroundColor: "{colors.light.selected}"}
+  card-light: {backgroundColor: "{colors.light.card}", textColor: "{colors.light.text}", typography: "{typography.ui-reading}", rounded: "{rounded.xl}", padding: "{spacing.panel}"}
+  card-selected-light: {backgroundColor: "{colors.light.card-selected}"}
+  approval-card-light: {backgroundColor: "{colors.light.popover}", textColor: "{colors.light.text}", typography: "{typography.ui-base}", rounded: "{rounded.2xl}", padding: "{spacing.compact}"}
+  approval-option-hover-light: {backgroundColor: "{colors.light.hover}"}
+  approval-option-selected-light: {backgroundColor: "{colors.light.selected}"}
+  approval-waiting-light: {backgroundColor: "{colors.light.confirmation}", textColor: "{colors.light.on-confirmation}", typography: "{typography.ui-xs}"}
+  approval-confirm-light: {backgroundColor: "{colors.light.brand}", textColor: "{colors.light.text-inverse}", rounded: "{rounded.lg}", height: "{spacing.height.lg}"}
+  button-primary-dark: {backgroundColor: "{colors.dark.primary}", textColor: "{colors.dark.primary-foreground}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.default}", padding: "{spacing.inline}"}
+  button-primary-hover-dark: {backgroundColor: "rgba(255, 255, 255, 0.80)"}
+  button-secondary-dark: {backgroundColor: "{colors.dark.secondary}", textColor: "{colors.dark.text}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.default}"}
+  input-dark: {backgroundColor: "{colors.dark.input}", textColor: "{colors.dark.text}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.form}"}
+  input-focused-dark: {backgroundColor: "{colors.dark.input-focused}"}
+  navigation-item-dark: {textColor: "{colors.dark.text}", typography: "{typography.ui-base}", rounded: "{rounded.lg}", height: "{spacing.height.lg}"}
+  navigation-item-hover-dark: {backgroundColor: "{colors.dark.hover}"}
+  navigation-item-selected-dark: {backgroundColor: "{colors.dark.selected}"}
+  card-dark: {backgroundColor: "{colors.dark.card}", textColor: "{colors.dark.text}", typography: "{typography.ui-reading}", rounded: "{rounded.xl}", padding: "{spacing.panel}"}
+  card-selected-dark: {backgroundColor: "{colors.dark.card-selected}"}
+  approval-card-dark: {backgroundColor: "{colors.dark.popover}", textColor: "{colors.dark.text}", typography: "{typography.ui-base}", rounded: "{rounded.2xl}", padding: "{spacing.compact}"}
+  approval-option-hover-dark: {backgroundColor: "{colors.dark.hover}"}
+  approval-option-selected-dark: {backgroundColor: "{colors.dark.selected}"}
+  approval-waiting-dark: {backgroundColor: "{colors.dark.confirmation}", textColor: "{colors.dark.on-confirmation}", typography: "{typography.ui-xs}"}
+  approval-confirm-dark: {backgroundColor: "{colors.dark.brand}", textColor: "{colors.dark.text-inverse}", rounded: "{rounded.lg}", height: "{spacing.height.lg}"}
 ---
 
-# Design System: Juscite
+# Juscite 设计规范
 
-> **v2（批4-01，issue #4）**：本版为令牌收敛后的正本。v1 为壳源码提取稿
-> （`shell-source/tailwind.config.cjs` + `src/renderer/src/styles/*` + 布局骨架
-> `Workbench.tsx` / `AppShell.tsx` / `workbench-layout.ts` + 组件抽查）；
-> v2 完成六处不一致收敛（双蓝/三族绿/审批裸值蓝/字号死令牌/双 body/圆角阶梯成文）
-> 并把 §7 slots 体系从「大概 UI」落成已施工面。变更明细见各节注记与 §8。
-> Tailwind 3.4.17 + React 19 + Electron 33；设计令牌经 `--ds-*` CSS 变量承载，浅/深双主题
-> （`[data-theme='dark']` 切换）+ macOS/Windows 双平台字形自适应 + `.apple-liquid-app` 液态玻璃增强层。
+## Overview
 
-## 1. Visual Theme & Atmosphere
+Juscite 面向长期办案和团队工作。宽桌面打开四列，依次是功能栏、聊天与项目、主对话、右侧面板。五六十项能力统一从功能栏的应用抽屉找。用户可以留在主对话的原阅读位置，在右侧继续追问、核对材料或预览产物。
 
-推开 Juscite，像走进一间铺着磨砂玻璃的律师事务所晨间办公室：底色是掺了一丝冷调的奶白
-（#f8f9fa → #fbfcfe → #ffffff 的纵向微渐变），左栏是一整块安静的金雾灰石板，顶部工具条
-则是一枚悬浮的玻璃岛——鼠标划过时，一束柔光会跟着指针在玻璃表面游走（radial 高光随
-`--lg-light-x/y` 实时偏移），边缘有一道 135° 的白色斜切描边，像清晨光线擦过玻璃边缘的
-那一瞬。所有层级靠"材质"而非粗黑边框区分：卡片是 88%-96% 不透明的白玻璃，弹出层是
-94% 白 + 16px 背景模糊，最上层的对话输入舱则带着 18px 阴影和内侧顶部一线高光，安静地
-浮在舞台正下方。强调色只有一种——苹果蓝（#007aff），而且几乎从不以实心色块出现：
-按钮是 12% 的蓝水染底 + 22% 蓝描边 + 深蓝文字，选中行是一层 13% 的蓝水洗，连光标
-闪烁的"正在生成"竖线也只是一根 2px 的发光蓝丝。
+**v3 · 2026-11-28。** 本版接续 Juscite v2（`ba6da2a2`）。视觉采用 ZCode 的现代简约基调，以 Codex 的正文留白、底部输入区和按需显示的工具区做细节参照。浅深色、字阶、密度、形状、层级和动效以 ZCode v4.0.0 的主题与组件规范为底，固定在 `a4b4445141eb`。字体采用 MiSans 补足中文，品牌沿用 Juscite 原标。已观察到本机 Windows ZCode `4.0.0.10870` 的浅色任务侧栏、正文、输入区和窄右栏启动页。该安装包的确切源码提交和深色实机样式为 `UNKNOWN`。[ZCode 设计规范](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md) · [ZCode 双主题源码](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/styles.css#L636)
 
-一切动效都遵循" Preview, not click "的弹簧哲学：悬停高亮不是逐行刷新色块，而是一整块
-共享的柔光板以 340ms 弹簧曲线在列表行之间连续滑行；分段控制器（iOS 风格）的白色滑块
-以 420ms 回弹就位；按下任何控件会轻微收缩到 0.96 倍，松手弹回。文本永远是主角：
-会话回答以加重到 600 的 15px 字直接铺在玻璃上（无气泡包裹），标题收紧字距
-（-0.018em）呈现 SF Pro 式的精密感，而法律文书预览页会切换成仿宋/宋体/黑体/楷体的
-公文字阶——同一个壳，既盛得下液态玻璃的现代感，也盛得下红头文件的庄重。
+四列次序以用户标注的 Codex 截图为准。右侧对话、标签切换和键盘交互取 ZCode。WorkBuddy 5.11.3 的归档走查帧提供「打开浏览器」「查看文件」等通用任务表达。Mike 的项目工作区、文档面板和引用出处用于细化律师工作流。Juscite 用项目、文书、法规和证据组织入口，案件、产物、手机连接、审批和 DSH 插件沿用各自的产品约定。[UI 方向终版](internal/UI-ALIGNMENT-DRAFT-20261126.md) · [UI 轮票面](internal/UI-WAVE-TICKETS-20261127.md) · [WorkBuddy 右栏走查](internal/UI-REFS-20261125/走查-WorkBuddy/21-workspace-rightpanel.png) · [Mike 项目与材料](https://github.com/open-legal-products/mike/blob/7a1e16eafdd57cba0421ef4c046a0cf7b9221600/README.md#features)
 
-## 2. Color Palette & Roles
+## Colors
 
-> 深浅双主题并存：浅色为正本，深色以 `-dark` 后缀键列于 YAML。v2 起强调色
-> 单一正本 = base-shell `--ds-accent`（浅 `#007aff` / 深 `#0a84ff`）；v1 的
-> 基础层 #0088ff/#339cff 与液态玻璃层第二份蓝值已退役归一（旧族 rgba 字面
-> 同步归入正本族）。rgba 白玻璃系按不透明度归并为 card-glass / elevated /
-> solid-white 三档。
+浅色和深色分别使用 `colors.light` 和 `colors.dark`。设置保留「跟随系统」「浅色」「深色」，首次使用取 Zai Dark，显式设置优先。Juscite 通过现有 `<html data-theme>` 和 `color-scheme` 切换，同一组件两套主题用同一语义。头部令牌的 alpha 是底材的一部分，使用半透明色时先确认其下方承载面。[ZCode 主题切换](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/useTheme.ts#L58)
 
-### Primary Foundation（基底与表面）
+| 角色 | 使用规则 |
+| --- | --- |
+| `background`、`background-alt`、`background-win-alt` | 阅读与工作区帧用 `background`。macOS 窗口外沿用 `background-alt`，Windows、Linux 和宽屏 Web 用 `background-win-alt`。 |
+| `sidebar`、`header`、`panel` | 只给侧栏、标题区和需要单独着底的结构面。会话与右侧面板的大面积底按 Layout 的独立帧规则。 |
+| `surface`、`surface-hover`、`card`、`card-selected` | 弱承载面、弱承载面的交互悬停、标准卡、当前卡。选中卡仍保留可见勾选或当前项标记。 |
+| `popover`、`popover-header`、`menu`、`menu-hover` | 弹窗或浮层底、浮层头、菜单底、菜单项高亮。卡边和浮层边用 `border`。 |
+| `input`、`input-focused`、`input-border*` | 字段和组合输入壳专用。常态、悬停、焦点依次用同名边线，焦点同时换 `input-focused`。 |
+| `text`、`text-muted`、`text-faint`、`text-inverse` | 主阅读文字、说明和次级标签、占位与弱元信息、反色填充上的文字。金额、期限、审批动作与出错原因用主文字或对应的状态文字。 |
+| `primary`、`primary-foreground`、`brand`、`secondary` | 浅色黑底白字、深色白底黑字。主动作使用成对的主色令牌，品牌强调同黑白体系，次按钮用中性底。标题和大面积内容使用各自的结构色。 |
+| `hover`、`selected`、`tab`、`tab-active` | 交互悬停与持续选中各有角色。工作区右栏标签按透明、悬停、选中的顺序呈现，`tab` 和 `tab-active` 供确有独立标签底的控件使用。选中项悬停时保持选中色。 |
+| `accent-surface`、`icon-blue`、`resize-handle` | 淡蓝底用于弱提示。浏览器式链接及有明确含义的蓝图标用 `icon-blue`。桌面拖动线用专属 Sky 色。普通链接沿用正文并加下划线。 |
+| `success`、`warning`、`danger` 及其 `on-*`、`*-surface` | 实色用于图标、明确的语义动作或状态点。标签和通知条用 `*-surface` 搭配 `on-*-surface`。状态随文字一起出现。 |
+| `confirmation`、`on-confirmation`、`progress-surface`、`on-progress-surface` | 等待用户审批、回答或确认时统一使用绿色等待标签，标签正文写明「等待确认」。在后台确实推进的步骤才用进度配色。 |
+| `diff-added`、`diff-removed` 及对应文字 | 只用于行级新增和删除标记。变更正文仍用阅读文字色，同时保留增删符号。 |
+| `tag`、`tooltip`、`tooltip-text`、`toast` | 标记与行内代码用 `tag`。悬浮说明使用成对的提示色。Toast 用 `toast`，按共享组件以 60% 底材配合背景模糊。 |
+| `find-highlight`、`find-highlight-active` | 页内查找的全部命中和当前命中各用一档。原生文本选区由系统绘制。 |
+| `skill-*`、`file-*`、`user-bubble` | 技能、文件引用各自使用对应的底、悬停和文字。用户消息用专属中性气泡底，助手正文直接放在阅读面上。 |
 
-| 名称 | 值 | 角色 |
-|---|---|---|
-| Canvas Milk White | `#f8f9fa` | 应用最底色（主舞台背板） |
-| Stage Vapor White | `#fcfcfd` | 对话画布，比主底略亮半度 |
-| Titlebar Frost | `#fbfcfe` | 窗口标题栏与舞台渐变顶端 |
-| Sidebar Mist Grey | `#f6f7f9` | 左侧栏实体石板底（静态材质，GPU 友好，不做背景模糊） |
-| Surface Card Glass | `rgba(255,255,255,0.92)` | 一级卡片玻璃（88%~96% 区间代表值） |
-| Surface Elevated | `rgba(255,255,255,0.97)` | 弹层/悬浮件更亮玻璃 |
-| Surface Subtle | `#f0f2f5` | 弱化面板、工具卡、代码块衬底 |
-| Surface Hover Veil | `rgba(15,23,42,0.055)` | 全局统一的行悬停薄纱（冷黑 5.5%） |
-| Solid White | `#ffffff` | 纯白实体面（高光、指示器滑块） |
+现有 CSS 消费名按下面的角色接入两套主题。普通控件取本页定义的角色。组件所需的专属状态写在 Components。
 
-深色主题对应：`#101010`（主底）→ `#181818`（画布）→ `#1d1d1d`（标题栏），
-侧栏 `#17181c`，卡片玻璃转深灰 `rgba(29,30,34,0.92)`，阴影从"空气感"转为
-"深井感"（0 38px 96px 纯黑 55%）。深色侧栏雾霭里藏着一枚 12% 蓝的右上角
-radial 光晕——冷夜里的唯一温度。
+| Juscite 消费名 | 本版角色 |
+| --- | --- |
+| `--ds-bg-main`、`--ds-bg-canvas`、`--ds-bg-sidebar` | `background`、`background`、`sidebar`。平台窗口外层使用平台背景。 |
+| `--ds-surface-card`、`--ds-surface-elevated`、`--ds-surface-subtle`、`--ds-surface-hover` | `card`、`popover`、`surface`、`surface-hover`。 |
+| `--ds-text`、`--ds-text-muted`、`--ds-text-faint` | `text`、`text-muted`、`text-faint`。占位对应 `text-faint`。 |
+| `--ds-border`、`--ds-border-muted`、`--ds-border-strong` | `border`、半强度 `border`、`border-hover`。半强度用于轻分隔。 |
+| `--ds-accent`、`--ds-accent-soft`、`--ds-bubble-user` | `brand`、`accent-surface`、`user-bubble`。主按钮按成对主色。 |
+| `--ds-success`、`--ds-warning-soft`、`--ds-danger` 及其同族 | 成对的成功、警告、危险颜色。等待标签和 Diff 各用自己的角色。 |
 
-### Accent & Interactive（强调与交互）
+**可读性按实际组合检查。** 在浅深色、叠色和系统高对比模式下检查文字、图标、选中及键盘焦点。出现含混时，按 ZCode 角色提升到更清楚的前景、边线或系统焦点样式。查看警告和结果时文字始终可见。对比度无固定的项目验收比值。[ZCode 的无障碍与主题规则](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md#L633) · [Material 色彩角色配对](https://m3.material.io/styles/color/the-color-system/)
 
-| 名称 | 值 | 角色 |
-|---|---|---|
-| Accent Apple Blue | `#007aff` | 唯一强调色：选中态、活跃指示、焦点、链接、光标（深色 `#0a84ff`；v2 单一正本） |
-| Accent Soft Wash | `rgba(0,122,255,0.13)` | 选中行/信息胶囊的蓝水洗底 |
-| Accent Button Tint | `rgba(0,122,255,0.12)` | 主按钮水染底（hover 升至 0.17） |
-| Accent Button Ink | `#0068d8` | 主按钮文字（深色转浅蓝 `#8bc7ff`） |
-| Focus Ring Blue | `rgba(0,122,255,0.72)` | 2px 键盘焦点环 |
-| Selection Wash | `rgba(0,122,255,0.18)` | 文本选区高亮（v2 归一 accent 族） |
-| Approval Wash | accent 派生 `color-mix 8%→12%` | 审批/追问卡专属纵向蓝渐变（v2：`--ds-approval-wash-from/to`，随双主题自动换血；独立裸值族退役） |
-| Skill Violet | `#7c3aed` | 技能（skill）标识紫，柔底 12%（深色 `#ad7bf9`） |
+## Typography
 
-### Typography & Text Hierarchy（文字层级）
+界面用 MiSans，常用中文及拉丁字符由主字体渲染，缺字回退到 MiSans L3 Regular，再按平台回退。稿件、案卷和文书仍按原件的字体与版式显示。路径、快捷键、编号对齐和代码使用等宽。字体设置只更新基准字号，默认 14px。常规字阶随基准加减，行距比例和字重按角色，窗口、图标和间距维持原尺寸。简体中文界面标记 `zh-CN`。渲染、输入、检索原值和复制分别保住人名、地名、条号和异体字的原始字符。[ZCode 字阶规范](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md#L263) · [MiSans 生僻字支持](https://hyperos.mi.com/font/zh/rare-word/)
 
-| 名称 | 值 | 角色 |
-|---|---|---|
-| Ink Graphite | `#222222` | 正文主墨（深色反转纯白；玻璃层用苹果黑 `#1d1d1f`） |
-| Ink Secondary Slate | `#5f6878` | 次级说明、侧栏标题（深色 `#c7c7c7`） |
-| Ink Tertiary Mist | `#8a93a4` | 三级弱文字、快捷键、时间戳（深色 `#858585`） |
-| Ink Placeholder | `#949dad` | 输入占位符（深色 `#7a7a7a`） |
-| Border Hairline Slate | `rgba(15,23,42,0.12)` | 常规发丝边（弱 0.08 / 强 0.18 三档同族） |
-| Sidebar Border Steel | `rgba(128,148,170,0.2)` | 侧栏分隔线（钢蓝灰） |
-| Sidebar Row Active Wash | `rgba(224,235,250,0.78)` | 侧栏活跃行的水蓝底 + 16% 钢灰内环 |
+MiSans 允许免费商用和按协议随软件嵌入。随包交付用官方原始文件，在应用内标注字体来源并保留随包版权及许可。备选用 Inter、Noto Sans CJK SC 和遍黑体，遵循各自的 OFL。实际字形测试用 `𠮷`、`𪀋`、`𰻝` 和案号混排，另检验字体栈遇到缺字时的回退。当前字体选择为目标，现行壳仍使用自身样式。[MiSans 许可与使用说明](https://hyperos.mi.com/font/zh/faq/) · [Inter 许可](https://github.com/rsms/inter/blob/master/LICENSE.txt) · [Noto CJK 许可](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE) · [遍黑体许可](https://github.com/Fitzgerald-Porthmouth-Koenigsegg/Plangothic_Project/blob/main/LICENSE-OFL.txt)
 
-### Functional States（功能状态）
+| 字阶 | 默认尺寸及用途 |
+| --- | --- |
+| `ui-base` / `ui-label` / `ui-reading` | 都是 14px。按钮、导航、普通正文用常规。表单标签和卡标题用 500。正文持续阅读区用 1.625 行高。 |
+| `ui-xl` / `ui-lg` | 基准 +4 / +2，默认 18 / 16px。用于 Markdown 一级和二级标题、阅读区同级标题。Markdown 三级至六级用 14px，字重依次 600、600、500、400。 |
+| `ui-caption` / `ui-sm` / `ui-xs` | 基准 -1 / -2 / -4，默认 13 / 12 / 10px。依次用于紧凑说明、辅助文字及提示、徽章或计数。关乎操作结果的说明使用普通正文档。 |
+| `ui-settings-title` / `ui-settings-title-lg` | 仅设置页顶标题，基准 +10 / +16。低于 `lg` 为 24px / 32px 行高，自 `lg` 起 30px / 36px。 |
+| `mono-code` / `mobile-input-safe` | 代码块默认 14px，代码、Diff 和终端内容可用各自字号。行内代码用 12px 界面档和等宽字族。窄 Web 的 iOS 可编辑字段固定 16px。 |
+| `workflow-axis` | 基准 -5，默认 9px，仅用于工作流图轴刻度、通道码和图轴单位。 |
 
-| 名称 | 值 | 角色 |
-|---|---|---|
-| Success Legal Green | `#128a4a` | 成功态、diff 新增文字、**审批"允许"实心底**（v2 三族绿归一；深色 `#40c977`） |
-| Danger Crimson | `#c92a2a` | 危险态、diff 删除、审批出错与出错卡边底（v2 三族红归一；深色 `#fa423e`） |
-| Warning Amber Wash | `rgba(245,158,11,0.14)` | 工具运行中、更新提醒琥珀水洗（常配 Tailwind amber-50/300/950 实体族） |
-| User Bubble Charcoal Wash | `rgba(0,0,0,0.06)` | 用户气泡碳洗底（深色反转 `rgba(255,255,255,0.08)`） |
-| AI Gradient Blue→Indigo | `#3699ff→#5966e9` | AI 图标渐变盾牌与进度条填充（具名例外族） |
+助手和用户消息均用 `ui-reading`，显式强调用 600。默认字距不压缩。案号、条号保留原文，表格同列数字用等宽数字，小数和金额沿用来源精度。PDF、Word 和模板预览按原件排版，周边导航、编辑控件和说明采用上述字阶。
 
-## 3. Typography Rules
+## Layout
 
-### Hierarchy & Weights
-
-- **字族性格**：UI 层用 SF Pro Text / PingFang SC（Windows 换装 Segoe UI Variable Text +
-  Microsoft YaHei UI）——人本主义无衬线，x 高适中，苹方中宫松、雅黑骨韧，中西文同排不
-  破功；展示层（h1-h6）换 SF Pro Display / Segoe UI Variable Display，光学尺寸更大、
-  收字距 -0.018em，标题有一种"印刷品级别"的紧密精密感；等宽层 SF Mono / Cascadia Mono
-  只服务代码与参数。**平台自适应是硬规则**：Windows 上取消负字距并关闭抗锯齿淡化
-  （`-webkit-font-smoothing: auto`），因为 Segoe 本身光学偏紧。
-- **完整字阶**（v2，见 YAML）：secondary 14 → chat-body 15 → body 17 →
-  title-3 18 → title-2 22 → title-1 28 → display-hero 30（文档预览）。
-  v1 的 caption 12 / label 13 两档为死令牌（全库零消费），已退役；Tailwind
-  fontSize 表 body 档已指向 `var(--type-body)`（双 body 定义收敛为
-  apple-typography.css 单正本）。
-  行高哲学：正文宽舒（1.72），会话 1.62，标题紧凑（1.16~1.3）。
-- **权重的法律级克制**：全库只有 400/500/600/700 四档。反常规的一点：**会话回答正文
-  以 600 半粗为基准**（普通 UI 是 400）——长篇法律阅读被刻意加重，显式强调才升 700。
-  用户气泡 400/500，按钮与标签一律 500，侧栏按钮 500。
-- **领域字阶（法律文书预览）**：正文仿宋 16px/1.9 两端对齐首行缩进 2em；大标题宋体
-  25px 居中加粗；二级黑体 16px；三级楷体 16px——公文字体规范直接内嵌进设计系统，
-  Windows 映射到 SimSun/FangSong/SimHei/KaiTi。
-
-### Spacing Principles
-
-- 正文块间距统一 1.05em（markdown 段落后距）；时间线块间距 1.25rem（20px，矮窗降
-  0.875rem）；卡片内文 13.5~14px 配 leading-6。
-- 字号下限守卫：`readable-font-size.css` 把全库 ≤13.5px 的 Tailwind 任意值统一抬升
-  到 **14px 地板**（!important）——徽章、状态胶囊、时间戳在真实渲染中一律 ≥14px。
-  这是给"功能页可读性"上的保险丝；**v2 起地板即正本**（小字阶 YAML 已与地板收敛，
-  表观不一致随 caption/label 死令牌退役而消除）。
-- 标题字距 -0.018em 只在 Apple 系字族上生效；Windows 全局归零。代码 0.9em 相对缩小，
-  代码块 14px/1.65。
-
-## 4. Component Stylings
-
-### Buttons
-
-- **主按钮（水染蓝）**：全壳性规则——凡 `bg-accent/bg-primary` 的按钮被液态玻璃层重写为
-  12% 蓝水染底 + 1px 22% 蓝边（含 inset 双描边）+ `#0068d8` 深蓝字。**不做实心蓝锚点**
-  ——这是"工具冷静、内容为王"的表达。例外：审批"允许"（v2 归一为 `bg-ds-success`
-  实心——三族绿归一后仍是全壳唯一实心彩按钮）、文书页主按钮
-  （`#1b8dff→#007aff` 纵向渐变 + 蓝色 20% 投影 + 顶部高光内线，具名例外族）。
-- **次级/幽灵按钮**：卡玻璃底（`bg-ds-card`）+ 发丝边 + 主墨字，hover 换悬停薄纱。
-- **形状**：标准控制统一 **12px 圆角**（`--lg-radius-control`），胶囊类（顶栏工具、状态徽章）
-  `rounded-full`；分段控制容器 16px、其滑块 12px。
-- **状态与过渡**：hover 220ms 材质曲线（cubic-bezier(0.2,0.8,0.2,1)）淡入；按下
-  scale(0.96)/90ms 回弹；弹簧曲线 cubic-bezier(0.22,1.42,0.36,1) 管所有位移类动画；
-  焦点环 2px 蓝 + 2px offset；禁用 45% 透明 + not-allowed。图标随容器一起 260ms 弹簧
-  微动（活跃 tab 图标上浮 0.5px 放大 1.08）。
-- **尺寸**：顶栏胶囊按钮 px-2.5/py-1.5（约 28px 高）图标 16px/1.75 描边；文书页按钮
-  min-height 36px；composer 工具钮 32px（2rem）方形。
-
-### Cards & Containers（玻璃卡片体系）
-
-- **五档卡片材质**：`card-ghost`（58% 白，最透）→ `card-soft`（88%）→ `card`（92%）
-  → `card-strong`（96%，弹层用 94%+blur16px+sat135%）→ `card-hover`（98-99%）。
-  所有卡片带 `linear-gradient(180deg, rgba(255,255,255,0.07), transparent 36%)` 顶部
-  微光和 88% 浓度的发丝边——"轻轻立起来的纸"。
-- **阴影双档**：soft = `0 1px 2px + 0 8px 26px`（蓝灰黑 4-5.5%），strong =
-  `0 2px 7px + 0 16px 42px`（5.5-9%）；深色下全部加深加长（最长 0 22px 54px 黑 30%）。
-- **圆角阶梯**（v2 成文硬阶梯，见 YAML `radius-ladder`）：卡片 18-22px
-  （rounded-2xl/3xl + 审批卡 22px + 推理卡 20px），工具过程嵌套明细 12px，代码块 14px，
-  弹出菜单 8px（Windows 标题栏菜单）/ 16-24px（composer 面板族；+ 菜单面板 26px 已归
-  24px 与 composer 壳同档）。Tailwind 的 xl/2xl/3xl 被覆写为 14/18/22px。
-- **交互卡**：hover 上浮 translateY(-1px) + 边缘透出蓝味；内嵌交互面板
-  （`ds-card-interactive`）200-320ms 双曲线过渡。
-
-### Navigation
-
-- **三段式骨架**：左侧栏（实体石板）→ 5px 分割条（可拖拽）→ 中央舞台（玻璃渐变）→
-  右栏（按需滑出）→ 顶部悬浮工具岛。整窗是 `-webkit-app-region: drag` 的拖拽面，
-  交互件逐一 `ds-no-drag` 解除。
-- **左侧栏**：iOS 分段控制器（内凹灰玻璃槽 + 白色弹簧滑块 + 活跃图标微浮起）做工作区
-  切换；命令行是 12px 圆角行 + 16px 图标（1.75 描边）+ 13/14px 中等字重标签；**共享悬停
-  光板**（单一 DOM 元素以 340ms 弹簧在行间滑行，行本体 background 透明）+ 活跃行水蓝底
-  + 内环。侧栏底色静态（无 backdrop-filter），只在顶部铺 12%~-4% 白 radial 雾霭。
-- **顶部工具岛**（`data-liquid-surface="toolbar"`）：22px 圆角玻璃胶囊，含 135° 斜切
-  描边 + 顶部 76% 白内高光 + 底部深色内阴影；内部按钮全部胶囊形，活跃态
-  `bg-white/70 + border-strong`，静默态 `bg-white/38 + faint 字`；角标是 16px 蓝胶囊
-  白字（会话数/文件数），运行中另挂 8px 绿呼吸点（emerald 实体族，非令牌面）。
-- **会话头**：46px 高、24px 圆角的顶栏容器（渐变白玻璃 0.82→0.3 自上而下淡出），
-  左侧会话元信息 + 右侧工具岛，容器查询 640px 以下折为单列。
-
-### Inputs & Forms
-
-- **对话输入舱（composer）**：24px 大圆角玻璃壳（`ds-composer-shell` + `ds-chat-composer`），
-  97% 白/深灰底 + 16px blur + 140% 饱和（不支持时回退 94% 实底）；双层阴影
-  （环境 20px 52px + 近距 5px 16px）+ 顶部 82% 白内高光 + 底部深色内压线；聚焦时边框
-  加深、阴影加深一层并外扩 3px 淡蓝光环（0.035 黑/0.075 白）；textarea 无边框直卧
-  玻璃上，最小高 32px；工具栏以 6.5% 发丝顶边分隔，左附件/技能右模型选择。
-  "+ 按钮"的动作菜单从按钮原点**弹簧生长**出来（440ms：模糊 7px→0，scale 0.88→1.025
-  →0.992→1，三次关键帧回弹）。
-- **表单控件（文书页）**：12px 圆角控件壳，88% 场域底 + 内凹 2px 阴影 + 顶部高光内线；
-  focus-within 换 48% 蓝边 + 卡亮底 + 3px 10% 蓝光环；占位符用 mist 灰。
-  文件上传按钮是 13px 圆角虚线框（30% 蓝）+ 2.5% 蓝底，hover 边框加深至 54% 并上浮 1px。
-- **通用焦点**：focus-visible 一律 2px `rgba(0,122,255,0.72)` 外环 + 2px offset，
-  输入类在玻璃舱内则免环（舱体代为表达）。
-
-### Domain-Specific（领域组件）
-
-- **审批卡（approval card）**：22px 圆角，专属蓝渐变底
-  （v2：`--ds-approval-wash-from/to` = accent 派生 color-mix 8%→12% 纵向）+
-  35% accent 边（color-mix 表达）+ 极轻蓝灰投影
-  （`0 12px 30px rgba(86,103,136,0.04)`）；标题"需要审批"accent 半粗，工具名 12px 次灰，
-  摘要 14px 主墨 markdown；摘要下可挂插件只读详情组件（§7.2 `approval.detail` slot，
-  pending 态）；动作对：**允许 = `bg-ds-success` 实心白字（hover color-mix 加深）**、
-  **拒绝 = 卡玻璃+发丝边主墨字**，均 8px 圆角 px-3 py-1.5；已决状态显示 12px 半粗状态语
-  （allowed/denied/failed）；出错变体换 danger 令牌族（color-mix 50% 边 + `--ds-danger-soft` 底
-  + `text-ds-danger` 错误段）。审批卡是时间线里唯一允许实心彩按钮的位置——法律动作的
-  "一次决断"必须显眼。追问卡（user_input）同构收敛到同一对渐变令牌与 danger 族。
-- **会话气泡族**：**用户消息**是唯一真气泡——20px 圆角、6% 碳洗底、最大 72%/640px、
-  0.72/1.05rem 内距、15px/1.58 中字重、`0 8px 22px` 软投影；引用变体加 35% accent 边
-  + 15% accent 内环。**助手回答不裹气泡**：600 字重 15px/1.62 直接铺在玻璃上（阅读
-  连续性优先），流式片段以 140ms 模糊→清晰动画逐段显影（blur 0.6px→0），完成后悬停
-  才浮现时间戳与复制钮。**推理摘要**是 20px 圆角软玻璃卡（13.5px 次灰）；**系统提示**
-  是 18px 圆角描边条（错误红系/警告琥珀系/中性 subtle 三变体）；**压缩/审查记录**是
-  18px 弱玻璃卡。
-- **工具卡（tool entry）**：中性态 `bg-ds-subtle + border-ds-border`（**错误不染红**
-  ——工具小错由 agent 自愈，只显示中性文案；仅运行中染琥珀底提示"还在干活"）；
-  运行中自动展开、结束自动收起；按 toolKind 换图标（文件改动 FileEdit / 命令 Terminal /
-  通用 Wrench）。嵌套过程明细是 12px 圆角的 72% subtle 底小卡，多步过程以 1px 左轨
-  （`ds-work-stack`）纵列——审判卷宗式的层级。
-- **法律文书预览卡**：18px 圆角纸感卡（`document-writing-card`：卡亮底 + 16% 白顶光
-  + 双层蓝灰投影 + 74% 白内高光）；版心最大 760px，公文字阶（见第 3 节）；
-  AI 助手卡带 40px 渐变盾徽（`#3699ff→#087cff→#5966e9`，145°）+ 蓝色 22% 投影；
-  状态胶囊 10.5px/600 绿系水洗（9999px 全圆）；3px 全圆进度条走蓝渐变 240ms 缓动。
-- **检索直播带（legal research）**：2px 蓝渐变横轨 2.4s 无限扫描；直播报告左侧 2px
-  竖轨（流式中加粗到 3px + 蓝渐变呼吸）；行文尾随 2px 发光蓝光标 1s 阶跃闪烁；
-  骨架屏是三根 10px 高、宽度递减（100%/82%/58%）的银灰渐变条交错平移。
-
-## 5. Layout Principles
-
-### Grid & Structure
-
-- **三栏可拖拽分割布局**（实测尺寸，`workbench-layout.ts`）：
-  - 左侧栏：默认 **304px**，范围 280–480px，可整体折叠；
-  - 右栏：默认 **360px**，范围 280–760px（文件预览自动撑到 ≥720，代码面板偏好 560）；
-  - 分割条：**5px** 命中区（`cursor-col-resize`，视觉只是 1px 渐变线 + 悬停透蓝光）；
-  - 主舞台保底 **560px**，两侧栏硬下限 180px——窗口缩窄时按"右先让、左后让、都不低于
-    180"的次序压缩，宽度持久化到 localStorage；
-  - 右栏六种模式：files / todo / plan / changes / browser / file（顶栏图标互斥切换）。
-- **舞台版心**：水平留白用夹逼公式 `clamp(0.75rem, (100%-56rem)/2+1.25rem, 4rem)`
-  （对话列 48rem 版心、上限 2rem）——内容永远先居中、余量才变边距；矮窗（≤820px 高）
-  全局收紧一档。composer 以 `sm:px-4 md:px-6 lg:px-8` 分级外距居中悬浮。
-- **文档双栏**：文书页 `1fr + 280px` 固定辅助栏（≤980px 折单列）；知识库文件页是
-  文档+聊天侧栏的分栏，≤980px 容器宽时聊天变右抽屉（min(23rem, 100%-3rem)），
-  ≤620px 全宽接管。
-- **断点体系**：窗口媒体查询（720px 字阶降档 / 640px 移动壳 / 860px 知识页标题栏）
-  + 组件容器查询（chat-topbar 420/520/640/760px，write-workspace 520/620/700/900/1080/
-  1280px，composer 640px 工具栏折双行）——**以容器查询为主**，组件自适应不依赖窗口。
-
-### Whitespace Strategy
-
-- 基准节奏 4px 网格，常用档 8/12/16/20/24px；时间线呼吸 20px 块距；顶栏 mt-3+py-2；
-  composer 距底 12px（有消息时）。侧栏内水平 16px（px-4）+ 行内 10-12px。
-- 留白哲学："版心优先于边距"——宁可用 clamp 居中收缩边距，不让正文超宽；
-  大空态（无消息时）在舞台正中放一句 22px 中字重的提问（"我们需要在…中做什么？"）
-  + composer，其余全部留白。
-
-### Alignment & Visual Balance
-
-- 全局左对齐阅读轴；唯二居中：空态提问与 composer（视觉锚定在版心中轴）。
-  顶栏是"左元信息 + 右工具岛"的双极天平（`minmax(0,1fr) auto` 网格），容器变窄时
-  工具岛折行回左。助手回答不裹泡、用户气泡靠右缩进——对话的"重量"一目了然。
-- 视觉重量分配：强调元素（审批卡、运行中胶囊、直播竖轨）恒定小而亮，大面积永远是
-  玻璃白/雾灰——十位点彩不超过一成版面。
-
-### Responsive & Touch
-
-- 这是桌面优先（Electron）应用，无触屏专属尺寸；触达目标随控件盒自然 ≥28px
-  （顶栏胶囊）、工具钮 32px、文书按钮 36px。窗口控制按钮 46px 宽全高命中区。
-- 尊重系统偏好四件套齐全：`prefers-reduced-motion`（动画压到 0.01ms / 关位移）、
-  `prefers-reduced-transparency`（玻璃回退 94% 实底）、`prefers-contrast: more`
-  （边框改 currentColor）、`forced-colors`（系统画布色硬切换）。滚动条 8px 细杆、
-  悬停加深 thumb。
-
-## 6. Design System Notes for Stitch Generation
-
-### Language to Use
-
-用这套词生成：**"苹果液态玻璃法律工作台"**、"半透明白玻璃卡片 + 顶部微光 + 发丝边"、
-"悬浮玻璃工具岛（指针追光）"、"弹簧交互（滑行高亮板/回弹滑块/按压缩放）"、"唯一强调色
-苹果蓝且永远以水染/水洗形式出现"、"用户消息是唯一气泡（碳洗灰），AI 回答直接铺在玻璃上"。
-避免：实心大色块、彩虹多强调色、重边框卡片、直角硬切、匀速动画。
-
-### Color References
-
-- 基底：Milk White `#f8f9fa` / Vapor `#fcfcfd` / Mist Grey 侧栏 `#f6f7f9`；
-- 玻璃：白 92% 卡片、97% 弹层；深色：`#101010/#181818/#17181c` + 深灰玻璃；
-- 强调：Apple Blue `#007aff`（深 `#0a84ff`）+ 13% 水洗 + 12% 按钮水染；
-- 文字：`#222222 / #5f6878 / #8a93a4`（深色 `#fff / #c7c7c7 / #858585`）；
-- 状态：绿 `#128a4a`、红 `#c92a2a`、琥珀水洗、技能紫 `#7c3aed`、审批专属蓝渐变。
-
-### Component Prompts
-
-1. **对话输入舱**："A floating frosted-glass composer bar with 24px rounded corners,
-   92% white translucent background with 16px backdrop blur, a crisp white top-edge
-   inner highlight, deep soft ambient shadow below, borderless textarea resting on the
-   glass, and a thin hairline separating a bottom toolbar of small 32px icon controls;
-   the attachment menu grows out of its trigger button with a springy overshoot."
-2. **审批卡**："A 22px-rounded approval card with a subtle vertical blue gradient wash
-   (8% to 12% opacity blue), a translucent accent hairline border, an accent-colored
-   semibold title, a solid green Allow button (single source of truth: ds-success
-   legal green) next to a neutral glass Deny
-   button with 8px rounded corners — the only place solid color buttons appear."
-3. **左侧栏**："A solid mist-grey sidebar slab with an iOS-style segmented control
-   (inset grey glass track, white spring-loaded indicator), command rows with 12px
-   rounded corners where a single soft hover highlight plate glides continuously
-   between rows with a spring curve, and the active row wearing a pale blue wash with
-   an inner steel-grey ring."
-
-### Incremental Iteration
-
-先定基底（三栏 + 玻璃材质 + 双主题），再逐件加组件；每轮只动一个部件族。调玻璃浓度
-用"88/92/96/97/99"这五档不透明度语言沟通；调动效只用两条曲线（材质 0.2,0.8,0.2,1 /
-弹簧 0.22,1.42,0.36,1）与 120/220/240/340/420ms 五档时长。改色时只说角色名
-（"accent 水染"、"活跃行水蓝"），不直接对 hex。深色主题不是反色——它是同一套布局换
-深井材质（更深的阴影、更长的投影、右上角一枚蓝雾），生成时单独走一轮。
-
-## 7. Plugin Slot Architecture (DSH 兼容 slots 体系)
-
-> 对标 DSH（DeepSeek Harness）slots 体系（宿主声明类型化挂载点，插件注册 React 组件，
-> 挂载点/props/主题/生命周期全由宿主受控）。Juscite 壳的容纳原则：**插件永不自绘窗口、
-> 永不碰裸色值**——只能在宿主预留的 slot 位内挂组件，只准消费 `ds-*` 语义令牌。
-> **v2 已施工（批4-01，issue #4 项 1）**：五族 slot 注册表 + SlotOutlet 挂载组件 +
-> DSH client 插件通道（`window.__ModuleLoader__` 懒 CJS 表，wire 格式=dsh-context
-> 真包解剖实录）+ runtime 出线面 `GET /v1/dsh/client-bundles`；验收探针
-> probe-b4-ui-slots（18 checks，dev 壳真 DOM 五族冒烟+错误围栏）。API 形状见
-> `shell-source/src/renderer/src/slots/`（slot-registry / SlotOutlet /
-> dsh-module-loader / plugin-client-boot）。
-
-### 7.1 现态三栏 ASCII 布局（标注 5 族 slot 位）
+**桌面展开四列。** 左边两列负责切换和找任务，右边两列负责当前任务。会话头留在主对话内，右栏独立管理标签。右栏收起后主区填满余宽，展开与收起用同一个入口，随开合由会话头移到右栏标题区。
 
 ```text
-┌────────────────────────────────────────────────────────────────────────────┐
-│ [Windows 标题栏 40px / macOS 红绿灯安全区 —— 宿主独占，无 slot]              │
-├──────────┬─5px─┬─────────────────────────────────────────────┬─5px─┬───────┤
-│ 左侧栏    │拖拽│  中央舞台（玻璃渐变版心 ≤56rem）             │拖拽│ 右栏    │
-│ 304px    │分割│  ┌───────────────────────────────────────┐  │分割│ 360px  │
-│ 280-480  │ 条 │  │ 会话头 topbar（46px/24px 圆角）        │  │ 条 │280-760│
-│          │    │  │ [SLOT-1 会话头动作] SessionHeader 右侧 │  │    │       │
-│ 分段控制器 │    │  │  · 工具岛旁并挂插件动作钮（胶囊态）     │  │    │ files │
-│ (宿主独占) │    │  └───────────────────────────────────────┘  │    │ todo  │
-│ [SLOT-3  │    │  ┌───────────────────────────────────────┐  │    │ plan  │
-│  侧栏页]  │    │  │ 消息时间线（垂直滚动）                  │  │    │changes│
-│ 命令行    │    │  │  · 助手回答（无泡直排）                 │  │    │browser│
-│ 行区：    │    │  │  · 用户气泡（碳洗灰 20px）              │  │    │ file  │
-│ · 会话/项目│    │  │  · 工具卡 [SLOT-2 工具卡视图]           │  │    │       │
-│ · 插件页 →│    │  │    按工具名 keyed 换业务卡片内容        │  │    │ 右栏   │
-│   在此换  │    │  │  · 审批卡（22px 蓝渐变）                │  │    │ 容器   │
-│   整页内容 │    │  │    └ [SLOT-5 审批详情] 展开区/证据面板  │  │    │ (六模式│
-│ (Sidebar  │    │  │      · pending 时嵌插件只读详情组件     │  │    │  宿主  │
-│  内容 swap)│    │  └───────────────────────────────────────┘  │    │  独占，│
-│          │    │  ┌───────────────────────────────────────┐  │    │  插件  │
-│ 页脚：    │    │  │ 对话输入舱 composer（24px 玻璃壳）      │  │    │  经    │
-│ 更新徽章  │    │  │ 工具栏：附件│技能│模型…                 │  │    │  右栏  │
-│ CLAW/设置 │    │  │  [SLOT-4 composer 活动区]              │  │    │  slot  │
-│ (宿主独占) │    │  │  · 工具栏左区并挂插件胶囊钮/芯片         │  │    │  申请) │
-│          │    │  │  · 插件面板从 + 菜单弹簧生长             │  │    │       │
-└──────────┴─────┴───────────────────────────────────────┴────┴───────┘
-  ↑ 侧栏可折叠                                       玻璃壳圆角 24px ↑
+功能栏   │ 聊天与项目         │ 主对话             │ 右侧标签面板
+工作台   │ 新聊天             │ 会话头             │ 侧边对话、文件
+应用入口 │ 主动式机器人预留位 │ 正文或当前工作页   │ 浏览器、产物
+手机连接 │ 项目及其聊天列表   │ 底部输入区         │ 当前标签内容
 ```
 
-### 7.2 Slot 清单表
+功能入口和项目列表各自显示当前项。主对话和右栏各自滚动，右栏切换标签、提问或查看材料时保留主对话的草稿与阅读位置。长任务标题可截断并能查看全名，审批摘要、案号、金额和实际错误允许换行。[ZCode 工作区面板规范](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/docs/design/workspace-independent-panels.md#L11)
 
-| Slot key（建议） | 宿主受控组件 | 挂载插件形态 |
-|---|---|---|
-| `conversation.session.header.actions` | 会话头 topbar 右侧工具岛（WorkbenchTopBar 胶囊行） | 单个胶囊动作钮（22px 岛内 12px 圆角行），带 aria-pressed 活跃态；点开宿主代管弹层 |
-| `tool.call.toolview` | 消息时间线工具卡（ToolEntry：中性 subtle 卡 + 运行中琥珀） | 按工具名 keyed 的卡片**内容区**替换组件；卡壳/展开逻辑/图标语义仍归宿主 |
-| `sidebar.pages` | 左侧栏内容区（Sidebar 按视图整页换装：命令行区 + 页体） | 一级侧栏页 = 一行命令行 + 整页内容组件；宿主管选中态/滑行高亮/图标位 |
-| `conversation.input.activity` | composer 工具栏左区（附件/技能芯片排）+ "+" 动作菜单 | 胶囊芯片（如技能芯片 12px 圆角水洗底）或 + 菜单里一个菜单项；菜单弹出动画归宿主 |
-| `approval.detail` | 审批卡摘要区下方展开区（pending 态可见） | 只读详情组件（diff 表/参数树）；审批/拒绝按钮与状态机永归宿主，插件不可代办 |
+| 尺寸 | 用途 |
+| --- | --- |
+| 4 / 8 / 12 / 16 / 20 / 24px | 4 是基网格和同组紧间距，8 是图标与正文间距及紧控件横距，12 是密列表、审批卡和输入舱内距，16 是标准卡和对话框内距，20 和 24 用于外层分节。弹层菜单内距 4、选项间隔 2px。 |
+| 1px / 0.5px | 标准容器和输入描边 1px，主对话输入舱边线 0.5px。 |
+| 20 / 24 / 28 / 32 / 36px | 20 仅极密辅助项，24 为小控件，28 为默认按钮和紧凑字段，32 为侧栏入口、大按钮及工具条筛选，36 为普通表单。触屏可扩大命中区或换可达的等效控件。 |
+| 10 / 12 / 14 / 16 / 20 / 24px | 10、12、14 分别配极小、小和默认紧凑按钮里的图标，普通导航和工具图标 16。20、24 用在功能入口图标位。线图标沿用 Lucide 的默认线宽和 `currentColor`。 |
+| 6 / 4 / 3 / 2px | Windows 工作区外沿 6，Linux 外沿 4。侧栏分割热区 4、右栏 3。桌面悬停、焦点或拖动显示 2px Sky 指示，宽屏 Web 用 `text-faint` 的 50% 绘制。分割条可键盘操作，触屏覆盖面板不显示拖条。 |
+| 48px / 256px | 第一列固定 48px，横向各留 8px，入口为 32px 方形按钮。第二列默认 256px，在 224–384px 范围内拖动，受主区与右栏最小宽度限制。这两列使用 Juscite 四列排布值。 |
+| 32rem / 48rem | 桌面应用抽屉首选 32rem，视窗较窄时缩到可用宽度。主对话和输入区共用居中的 48rem 最大版心，随主区宽度缩进。 |
+| 480px / 320px / 45% | 并排时主区至少 480px，右栏至少 320px。右栏首次并排开启取两区可用宽度的 45%，在这两个约束内保持用户的拖动偏好。关闭释放空间，恢复时复用当前工作区标签。 |
+| 右栏容器 36rem / 24rem | 启动页低于 36rem 单列，自 36rem 起双列，行距 4px、列距 32px。文件面板小于 24rem 进入紧凑浏览，在树和当前预览间切换。 |
 
-约束（全 slot 通用）：cardinality 默认 list（按 order 排序）；scope 会话级（随 thread
-切换卸载）；组件 props 由宿主注入（会话上下文 + locale t + 受控行为回调），**拿不到
-运行时 ctx**；崩溃只塌自己卡位，宿主兜底显示中性错误条。
+宽度断点沿用 ZCode 的 40 / 48 / 64 / 80 / 96rem，依次用于小窗弹层和动作换行、表单加列、桌面工具栏、复杂内容排布和宽屏版心。桌面宽度自 80rem 起，首次打开工作区默认展开四列，右栏在没有活动标签时显示启动页。已有开合和宽度偏好优先。
 
-### 7.3 主题令牌策略（插件 UI 只准消费 ds-* 语义令牌）
+四列放不下时，先把第二列收进项目抽屉。主对话和右栏仍无法并排时，右栏进入覆盖式显示，关闭后回原触发点。按扣除功能栏、分隔条和边距后的实际宽度判定。窗口重新放宽时恢复此前偏好，临时收起不覆盖用户选择。同一时间只打开一个覆盖层。分隔条可聚焦，方向键调整宽度，有可读名称。手机与低于 40rem 的窄 Web 使用单列与覆盖抽屉，窄桌面继续使用桌面窗控。空间不足时先收起快捷提示和低频操作。「侧边对话」「发送」「确认」「关闭」始终有可达入口。Windows、Linux 窗控跟随最右侧标题栏。macOS 使用原生红绿灯。[ZCode 响应式规则](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md#L603) · [右栏初始比率](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/app-shell/sidePaneLayout.ts#L1) · [启动页容器断点](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx#L831)
 
-- **只准用**：`--ds-bg-main/sidebar/canvas`、`--ds-surface-card/elevated/subtle/hover`、
-  `--ds-border/border-muted/border-strong`、`--ds-text/text-muted/text-faint`、
-  `--ds-accent(-soft)`、`--ds-success/danger/warning(-soft)`、`--ds-skill(-soft)`、
-  `--ds-bubble-user(-fg)`、`--ds-shadow-card-soft/strong`、
-  圆角五档 `12/14/18/20/22/24px`（控制/卡片各归其位）。
-- **不准**：裸 hex/rgba 字面色、自建 Tailwind 任意值色、自带字体族、自带阴影公式、
-  改 `lg-*` 玻璃材料变量（那是宿主材质层）。玻璃质感想用？用 `ds-card-soft/strong`
-  类，不自己写 backdrop-filter。
-- **双主题自动成立**：语义令牌在 `[data-theme='dark']` 下整体换血，插件零适配；
-  液态玻璃层（`.apple-liquid-app`）对 accent 按钮的水染重写同样自动作用于插件按钮。
-- 校验姿势：插件包审核时 grep 禁 `#[0-9a-f]{3,8}` 与 `rgba?\(` 于插件样式产物
-  （豁免：透明度黑白可用 ds 令牌 + color-mix 表达）。
+## Elevation & Depth
 
-### 7.4 与 DSH slots 概念的映射对照
+阴影使用同一中性层级，两套主题依靠独立的面色和描边区分。浮层拥有自己的层级，键盘焦点和菜单滚动保留原阴影。被动提示让位于菜单和选择器。
 
-| DSH 概念 | Juscite 对应 | 差异说明 |
-|---|---|---|
-| 类型化 SlotMap + 声明合并（slot key/cardinality/scope） | 第 7.2 表五族 slot key + 清单约束 | Juscite 先收敛为五族（大概 UI），不照搬全量层级树 |
-| `ctx.slots.register()` + `ui-renderer` 统一挂载 | 各 slot 宿主组件内的注册表 + lazy React 挂载 | 同为"宿主渲染树、插件供组件"，渲染器不必独立成包 |
-| 组件拿不到 ctx，只吃 owner props | props 由宿主注入（上下文 + t + 回调） | 一致，照抄 |
-| `tool.call.toolview` 按工具名 keyed | SLOT-2 同构 keyed | 一致；未注册工具名回退宿主通用卡 |
-| `conversation.session.header.views.actions` | SLOT-1 会话头动作 | DSH 挂 header views；Juscite 挂工具岛并位 |
-| `conversation.input.activity` | SLOT-4 composer 活动区 | 命名同源，Juscite 限胶囊芯片/+菜单两形态 |
-| 审批详情（interaction 包 + 卡片） | SLOT-5 审批详情只读区 | Juscite 明确禁插件代办决断按钮（更严） |
-| `ui-theme` 独占令牌、插件只准语义别名、R4-R28 圆角档 | 7.3 节 ds-* 令牌策略 + 圆角五档 | 同构；Juscite 档位取自己实测值（12-24px） |
-| 桌面 = Electron 壳加载同一 Web 应用，插件零改动复用 | Juscite 本身就是 Electron + React renderer | 前提天然成立 |
-| 自由 webview/iframe 插件面（DSH 也不存在） | 不提供；桌面 `<webview>` 仅宿主内置浏览器面板 | 一致，双宿主同守此界 |
+| 层级 | 浅色 | 深色 |
+| --- | --- | --- |
+| 基底、侧栏、会话帧、普通卡片 | `none` | `none` |
+| 审批卡 · `shadow-xs` | `0 1px 2px 0 rgb(0 0 0 / 5%)` | 同浅色 |
+| 菜单、独立弹层、对话框 · `shadow-md` | `0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%)` | 同浅色 |
+| Toast 等独立提醒 · `shadow-lg` | `0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%)` | 同浅色 |
+| 主输入舱 | `0 1px 3px rgb(0 0 0 / 4%), 0 6px 18px rgb(0 0 0 / 4%)` | 透明阴影 |
+| 输入舱状态浮层 | `0 4px 20px rgb(0 0 0 / 8%)` | 同浅色 |
 
-### 7.5 v2 施工残项（具名，批4-01）
+普通内容用实底和边线，主输入舱也用实底。系统减少透明度、高对比或强制色启用时，叠层换实底、去模糊，并保留文字、边线和可见焦点。[ZCode 层级规则](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md#L574) · [Tailwind 4.2.2 阴影令牌](https://github.com/tailwindlabs/tailwindcss/blob/v4.2.2/packages/tailwindcss/theme.css#L405)
 
-- **生态真包挂载**：真实生态 UI 插件（dsh-context@0.86.0 解剖实证）注册的 slot 键
-  属 DSH 拥有者组件域（`conversation.view` / `conversation.chat.assistant-actions` /
-  `conversation.input.overlay` / `plugins.bundle.config` / 侧栏合成），不落本宿主五族
-  声明面；真包域挂载需增声明 DSH 会话域键 + shim 其 `@deepseek-ai/dsh-client-ui-primitives`
-  组件库外键（表外键现具名 `bridge_unsupported_module` 拒）。验收载荷 = 真实 wire 形态
-  合成插件（probes/fixtures/dsh-ui-five-slots，PROVENANCE.md 具名解剖证据）。
-- **会话域重登记**：thread 切换清空全部会话域登记（卸载半成立）；插件在新会话面的
-  re-register 需 DSH session-ctx 事件面（未施工）。
-- **marketplace/HMR/插件安装面**：照票后置（批2-01 残项口径不变）。
+## Shapes
 
-## 8. v2 令牌收敛施工备注（issue #4 第 0 步）
+形状随可见容器的嵌套递减。首层卡、用户气泡和组合输入为 `xl`（12px），后续嵌套依次 `lg`（8px）、`md`（6px）、`sm`（4px），同层同档。标准独立控件以及处于 `xl` 及以上容器内的控件用 8px，处于 8px 容器内用 6px，处于 6 或 4px 容器内用 4px。透明布局包装和工作区帧不计层级。
 
-1. **双蓝归一**：accent 单一正本 = base-shell `--ds-accent`（浅 `#007aff`/深
-   `#0a84ff`）；`--lg-accent` 与液态玻璃层 `--ds-accent` 覆盖线退役（运行时渲染值
-   不变）。旧族字面（rgba(0,136,255,…)/rgba(51,156,255,…)/#0088ff）全壳归一到正本族；
-   CodeMirror 编辑器主题（lib/code-highlighting.ts 的 #339cff 家族）为编辑器主题面，
-   不属 UI 令牌层，未动。
-2. **三族绿归一**：`--ds-success-soft`/`--ds-danger-soft` 旧 emerald/red-500 rgba
-   → 主色同族；审批"允许"钮 `bg-emerald-600` → `bg-ds-success`；审批/追问出错卡
-   red 字面 → danger 令牌族。功能徽章散点的 Tailwind emerald/red 实体族（非 token
-   面）未动。
-3. **审批裸值蓝**：`--ds-approval-wash-from/to` = accent 派生 color-mix（8%/12%），
-   追问卡/侧栏点环同族收敛。
-4. **字号死令牌**：caption 12/label 13（含 `.ds-caption/.ds-label` 类与 Tailwind
-   档）全库零消费实证退役；双 body 归一（Tailwind body 档 → `var(--type-body)`）。
-5. **圆角阶梯成文**：见 YAML `radius-ladder`（composer 菜单面板 26px→24px 为唯一
-   归档改动；32px 英雄卡与设备框按豁免规则成文）。
-6. **具名发现（v2 新账，待业主裁决）**：Tailwind 3.4 对 `var()` 色不生成 `/NN`
-   透明度修饰类（v4 才有 color-mix 路径）——全库 **448 处** `border-accent/NN`、
-   `ring-accent/NN`、`bg-ds-*/NN` 等类**静默未生成**（构建产物逐一样本核验，
-   border/bg/ring 实际回退 currentColor/无底）；本批只修复票面具名卡面（审批卡/
-   追问卡/时间线信息条），全库 448 处改写（color-mix 任意值形态）会引发全应用
-   视觉轮，按 DoD「装机视觉轮留打包轮」留账，不在本票擅动。
-7. **editorPicker 残件**（批4-01 项 3）：菜单本体已于 B0-R7 移除、i18n 三死键已于
-   批3-01 清理；本轮全库复扫零残件（仅存历史注记注释与 `defaultEditorId='system'`
-   系统直开语义面），兜底施工无必要。
+- 主对话输入舱、审批卡、Toast、状态浮层、对话框用 `2xl`（16px）。对话框内的第一层可见内容仍从 12px 起。附件预览外框用 12px。
+- 菜单和选择弹层外框用 8px，菜单行用 6px，行内控件用 4px。子菜单独立从 8px 起。连体控件的接合边用 0px，外角仍按普通控件归档。圆形按钮、圆形点和真正的胶囊才用 `full`。
+- 工作区面板外角在 Windows 为 6px，Linux 和宽屏 Web 为 12px。macOS 26 及以上为 12px，较早或版本未知为 6px。窗口触及平台外边沿时尊重原生裁切。分割线两端内缩相邻帧的圆角，侧栏竖线在 Windows 内缩 12px、Linux 内缩 16px。[ZCode 圆角规范](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md#L374) · [平台面板尺寸](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/docs/design/workspace-independent-panels.md#L7)
+- 品牌识别沿用 Juscite 原图形。上撇留原斜势，横底左端以小圆弧收成卷宗卷口。标题栏和列表在 16–32px 用加厚底线的小图形，浅底用黑版，深底用反白。品牌上色版取 Juscite 蓝 `#356DB2`，App 图标用蓝底反白，Windows 应用图标读对应尺寸帧。文字标已转曲，中文用 MiSans Semibold，英文用 MiSans Demibold。图文组合取归档母版。[商标母版与应用效果](../../juscite-trademark-2026-11-06-wordmark-oneline/2026-11-29-logo-applications/README.md)
+
+## Motion & Micro-interaction
+
+| 场景 | 时长和缓动 | 规则 |
+| --- | --- | --- |
+| 控件颜色 | 150ms，`cubic-bezier(0.4, 0, 0.2, 1)` | 按钮、导航、输入、交互卡和审批选项只过渡颜色属性。键盘焦点立刻可见。 |
+| 菜单和对话框 | 100ms，`ease` | 入退场淡入淡出并在 95% 和 100% 之间缩放，菜单可沿锚点进出 8px。 |
+| 流式块入场 | 260ms，`cubic-bezier(0.16, 1, 0.3, 1)` | 流式块使用短淡入。 |
+| 词或字显影 | 300ms，`ease-out` | 首帧占满最终位置，只改变透明度。标记与文字同步。 |
+| 工具历史收起 | 300ms，`ease-in-out` | 用于完成后确需收起的历史。列表滚动、拖动分栏和提交审批即时响应。 |
+| 减弱动效 | 0ms | `prefers-reduced-motion` 下直接显示最终状态和完整信息。 |
+
+让悬停和选中停在各自的行上。滚动时保留阅读位置，持续任务依靠状态文字和实际进度表达。进度未知时显示正在做的事。现行玻璃追光、弹簧滑板、控件按压缩放和装饰呼吸轨待对齐。动效时长随上游组件角色走，原 U8 的 220ms 保留在票面记录。[ZCode 动效规则](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/DESIGN.md#L592) · [ZCode 流式与减弱动效](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/styles.css#L1199) · [U8](https://github.com/laubeing-droid/juscite/issues/157)
+
+## Voice & Content Strategy
+
+语气直接、克制。入口用用户手里的事命名，例如「新聊天」「查看文件」「查找法规」「下载证据清单」。顶层只有必要的导航文字。少见的设置和工具在相应任务处展开。公开名称统一用「侧边对话」，消息操作写「在侧边对话中提问」，对应 U2 票面的辅助对话。同一对象在导航、标签和操作反馈中保持同名。列表图标服务识别，数字只在表示真实顺序、数量或进度时出现。中文短按钮用动词，英文用句首大写。删去欢迎套话、夸张承诺、装饰性标签和连续感叹号。
+
+- 空态说明缺少什么以及能做什么，例如「暂无产物。任务生成图表或文书后会出现在这里」。暂无结果、服务不可用、未开始各有独立文案。
+- 处理中讲清当前步骤，完成时给结果，失败时说明可见原因及可执行的恢复动作。用户可以取消、重试或换输入时才显示相应动作。
+- 审批请求写明哪项操作、相关文件或其他对象及可见影响。状态用「等待确认」「已允许」「已拒绝」「请求失败」。自动化运行记录说明错过的运行是否会补跑，按既有 U9 边界用「错过的运行不保证补跑」。
+- 长标签和错误支持换行。列表空间紧时可截断次要文字，完整名称可由键盘与辅助技术取得。表格日期用 `YYYY-MM-DD`，有时效要求时附时间与时区。相对时间同时可查绝对时间。
+
+## Components
+
+### 通用组件的五种状态
+
+机器令牌的组件后缀 `-light` / `-dark` 只选择主题。以下边线、组合、焦点和禁用规则作用于两套主题。焦点使用控件自己的边线、高亮或系统 `outline: auto`，以看到实际键盘位置为准。深色和强制色下，选中标记、文本和焦点继续可见。禁用项保持原顺序与尺寸，语义用原生 `disabled` 或需要继续可聚焦时用 `aria-disabled`，同时屏蔽提交。全局焦点重置不得抹掉局部提示。[ZCode 按钮](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/components/ui/button.tsx#L9) · [ZCode 输入](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/components/ui/input.tsx#L6) · [ZCode 卡组件](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/components/ui/card.tsx#L5) · [Vercel 键盘和表单规则](https://github.com/vercel-labs/web-interface-guidelines/blob/main/AGENTS.md)
+
+| 组件 | 默认 | 悬停 | 选中 | 焦点 | 禁用 |
+| --- | --- | --- | --- | --- | --- |
+| 按钮 | 主按钮用成对主色。次按钮 `secondary`。线框按钮透明配 `border`。幽灵按钮透明。普通高度 28px，横距 8px，默认图文距 4px。 | 主色与次色底分别取原色 80%。线框用 `border-hover` 加 50% `input`。幽灵用 `hover`。语义色按钮用原色 90%。 | 切换钮和展开入口保留 `selected` 或该变体的展开底与选中语义。单次动作在执行后显示结果。 | 键盘可辨认当前按钮，原变体的底色保留。回车和空格触发当前可用动作。 | 按钮自身 50% 不透明度，悬停与触发停止。原因放在关联说明。提交中保留动作标签并显示进行状态。 |
+| 输入框 | `input` + `input-border` + `text`，占位用 `text-faint`。普通 36px。内联 28px，工具栏 32px。普通横距 12px，内联 8px。 | 边线用 `input-border-hover`，输入底保留。 | 输入的字使用原生选区。选择器显示当前值，选项用勾或单选标识。 | `input-focused` + `input-border-focused`。标签与错误可关联。组合输入以外壳表达焦点，内部值保持可编辑和可粘贴。 | 50% 不透明度，编辑与提交停用。只读状态保留正常文字及复制能力。 |
+| 导航项 | 幽灵行，高 32px，左对齐，图标 16px、距正文 8px，列表行与上下文菜单独立。 | 一级命令和标签用 `hover`。任务行可用 `surface-hover`。 | `selected` 持续显示并用 `aria-current`、`aria-pressed` 或 `aria-selected` 暴露对应语义。打开右侧工具的动作行保持瞬时动作形态。 | 所在行有可见焦点，Tab 顺序按屏幕布局，标签组可用方向键切换。 | 保留行高，导航文字减弱，触发停止。当前视图、可用入口与禁用原因用文字说明。 |
+| 卡片 | 标准 `card` + `border`、12px、16px 内距和 16px 内容间隙。紧凑卡间隙和内距 12px。 | 仅交互卡使用 `surface-hover` 或较强边线，保留位置与尺寸。 | `card-selected` 配可见的勾选或当前项标记。 | 可点击区域显示焦点，内部多个动作分别可达。纯阅读卡只在内含控件上显示焦点。 | 保留可读卡体和原因，仅禁用依赖不可用条件的动作。 |
+| 审批卡 | 16px 圆角、`popover`、1px `border`、最轻阴影、内距 12px。标题与说明为 14px。等待用成对的 `confirmation` 标签。 | 仅操作选项用 `hover`。确认按钮按主按钮的 80% 悬停规则。 | 选项行用 `selected`，勾或序位强化位置，保留所选动作文字。 | 方向键移动选项，焦点高亮可见。焦点或选中本身保持等待。同一确认按钮执行明确选择。 | 提交中禁用选项、确认及重复触发。保留请求内容和已选项。已决只显示结果。失败靠错误文字及可用恢复动作。 |
+
+输入出错时使用语义边线和近邻错误文字，带 `aria-invalid`。首次编辑后失焦或提交时校验，提交有错时焦点到首错，校验通过清除文案。键盘交互尊重中文输入法的组合输入。可取消的浮层支持 Esc 并回到触发点，焦点不得藏在粘性头尾后面。
+
+### 对话、审批与浮层
+
+- **对话。** 助手内容直接排在会话帧上，用户消息靠右，以 12px 中性气泡承载。代码、Diff、表格可在卡内横向滚动。消息动作在悬停及键盘聚焦时同样可达。主输入舱「编辑区、附件和模型工具、发送」共用一个 16px 外壳。外壳内距与纵向间隔均为 12px，原生键盘编辑保持正常。附件与技能引用用对应实体角色。简短工具摘要用弱底，报错或完成以文字说明。[ZCode 主输入舱](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/prompt-editor/ChatPromptEditor.tsx#L419)
+- **审批。** 对齐 ZCode 的「请求内容、处理选项、确认」顺序。选项行圆角 12px，横向内距 12px、纵向 8px、间隔 12px，选项内容可换行。主按钮高 32px，用黑白主色。允许和拒绝仍经同一 `ApprovalGate`，待审批详情可通过 `approval.detail` 查看。只在实际确认时提交明确选项，结果由宿主返回。等待态和成功态的标签文字分别表达事实，失败用 `on-danger-surface` 配错误条。追问复用等待处理方式和字段样式。[ZCode 权限卡结构](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/PermissionDialog.tsx#L893) · [选项、键盘与提交](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/PermissionDialog.tsx#L1020)
+- **菜单、提示与确认。** 下拉和右键菜单行高至少 28px，左右 8px、上下 4px、行内间隔 8px。悬停和键盘高亮共享 `menu-hover`，选中用勾或单选记号，禁用用 `text-faint`。提示说明 12px、快捷键 10px，避开正在操作的选项。确认弹窗主按钮用主色，次按钮取消，风险通过标题和动作原词说清。[ZCode 菜单](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/components/ui/dropdown-menu.tsx#L33) · [ZCode 二次确认](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/docs/design/confirm-dialog-primary-action.md#L7)
+
+### 四列工作台、侧边对话和产物
+
+- **第一列 · 功能栏。** 放工作台、应用、自动化、插件管理这些稳定入口，一级入口最多七项。「应用」打开应用抽屉。自动化打开主区正式视图，插件管理打开右栏对应页。「手机连接」放底部独立位，对应标注图里额度圈的位置，采用手机线图标和可读标签。设置保留在底部。[U6、U7、U9](internal/UI-WAVE-TICKETS-20261127.md)
+- **第二列 · 聊天与项目。** 顶部固定「新聊天」，点击直接开主对话。其下位置为未来的「主动式机器人」预留，能力可用时显示入口。再下方是「项目」标题和各项目的聊天列表，保留分组、查找、置顶和归档。业务功能入口都在第一列。后台活动放在所属项目或机器人入口旁，状态只在有内容时出现。[U6、U9](internal/UI-WAVE-TICKETS-20261127.md)
+- **第三列 · 主对话。** 会话头显示当前聊天和项目，正文留出连续阅读空间，输入区固定在该列底部。会话头保留侧边对话入口。流式消息只在已跟随会话末尾时自动滚动。用户向上阅读时显示「回到最新」，后台更新保持焦点和阅读位置。业务概览等正式视图从应用进入，同样复用主区帧。
+- **第四列 · 右侧面板。** 标签栏提供总览、新标签页和收起。标签间距 4px，按每个标签至少 60px 预算溢出，关闭键在选中、悬停和焦点进入时可达，空间不足时渐隐标题，辅助技术仍能读取全名。启动页把侧边对话列在第一个可用项，其后是文件、浏览器、产物，再列可用的插件面。工作区范围内保留打开的标签，重启后从初始界面开始。产品启用的面板才显示入口。[UI 轮 U1–U7](internal/UI-WAVE-TICKETS-20261127.md) · [ZCode 标签栏](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/docs/design/workspace-independent-panels.md#L40)
+- **侧边对话。** 会话头「侧边对话」直接打开空白子会话。消息操作「在侧边对话中提问」带入用户选中的消息引用。子会话使用右栏的普通标签，以项目与父会话标识确定引用范围，同一主会话的多个子会话按开启顺序显示。它和主对话共用阅读及输入组件，独立保留草稿。附带主会话上下文由既有开关控制。收起面板保留打开的标签，关闭标签清理当前引用作用域，用户可把子会话转为主任务。[U2](internal/UI-WAVE-TICKETS-20261127.md) · [现有侧边对话链](../shell-source/src/renderer/src/store/chat-store-side-actions.ts#L303)
+- **文件和浏览器。** 文件用目录树和同栏预览，按文件类型显示，法律文书预览提供页码锚点。浏览器空态给「打开浏览器」，以票面的人用浏览为范围。[U4、U5](internal/UI-WAVE-TICKETS-20261127.md) · [ZCode 源码拆解](internal/ZCODE-SOURCE-TEARDOWN-20261126.md)
+- **产物。** 右侧有固定「产物」入口。计算报告、文书、图表、审查发现、证据清单和巡检报告以实际文件名或标题成行，按当前工作区来源显示。卡片承载预览与下载，消息里用紧凑指向入口。加载、失败和空结果复用同一组件骨架。[产物栏裁定](internal/UI-ALIGNMENT-DRAFT-20261126.md) · [U3](internal/UI-WAVE-TICKETS-20261127.md)
+
+### 应用抽屉
+
+抽屉在第一列「应用」图标旁展开。桌面优先覆盖第二列，保持主对话和右栏的滚动、草稿与活动标签。窄屏用同一抽屉内容覆盖主区，关闭回到开启位置。
+
+| 部位 | 规则 |
+| --- | --- |
+| 搜索 | 顶部是 36px「搜索应用」输入，按显示名和常用叫法筛选，例如用「算利息」找到金额计算。搜索范围是应用入口。输入框聚焦后可直接打字，方向键选项，回车打开当前选项，Esc 返回。输入法组字时由输入法处理回车和 Esc。 |
+| 常用项 | 搜索下方展示用户固定的应用和近期使用。两组各显示最多六项，重复项优先保留在固定组。固定项按用户排序，近期按最近打开时间倒序。空组省去标题。鼠标和键盘共用固定、取消固定和排序动作。 |
+| 分类 | 案件与项目、文书与合同、法规与研究、期限与金额、材料与脱敏、知识与资料、交付物、主动服务。仅显示有可用入口的组。终端等高级工具单独折叠。 |
+| 应用行 | 最小高 32px，16px 线图标、8px 图文间距，名称取具体动作或成果。确需解释时加一行说明。使用既有导航行的默认、悬停、焦点和选中样式。只给已有入口显示可用或禁用状态及其实际原因。 |
+| 打开位置 | 文书工作页、自动化等完整流程进第三列。侧边对话、独立预览、文件和产物进第四列。针对当前项目的入口清楚显示项目。成功打开后收起抽屉，返回时继续原有项目。 |
+| 能力来源 | 宿主聚合已可用的内置页面和 DSH 声明，按工作区和可用性显示。打开前使用当前工作区权限，失效时就地说明。应用抽屉复用现有导航、面板与审批链，安装由已有插件管理入口负责。 |
+
+用 60 条合成应用数据核对搜索、分组、常用项去重、键盘顺序和打开位置。第一列宽度及一级入口数量保持稳定。高频找入口走抽屉，当前对象的复核、出域和审批留在原任务，全局配置进设置。60 个用户动作及出处另见功能图谱。[功能图谱](internal/FRONTEND-CAPABILITY-MAP-20261128.md) · [Juscite 功能域](internal/FEATURE-MODULE-REGISTRY.md#L15) · [U6/U7](internal/UI-WAVE-TICKETS-20261127.md)
+
+### 律师业务特化
+
+表中规则适用于具备相关数据和能力的界面。应用抽屉负责找到能力，界面回到项目、材料和具体任务。Mike 的项目页将材料、会话和表格审查组织在同一项目下，引用区提供来源、页位和核对状态。Juscite 借用这种组织方式，字段和结论取自 Juscite 现有链路。[Mike 项目工作区](https://github.com/open-legal-products/mike/blob/7a1e16eafdd57cba0421ef4c046a0cf7b9221600/frontend/src/app/components/projects/ProjectWorkspace.tsx#L741) · [Mike 文档页签](https://github.com/open-legal-products/mike/blob/7a1e16eafdd57cba0421ef4c046a0cf7b9221600/frontend/src/app/components/projects/ProjectDocumentTabs.tsx#L38) · [Mike 引用定位](https://github.com/open-legal-products/mike/blob/7a1e16eafdd57cba0421ef4c046a0cf7b9221600/frontend/src/app/components/assistant/message/CitationSources.tsx#L28)
+
+| 业务 | 界面规则 |
+| --- | --- |
+| 项目与材料范围 | 在主会话头显示所属项目，未归属时明确显示。输入区列出本次携带的材料，输出卡继承来源项目与任务。重名文件以项目、路径或版本的实际字段区分。切换项目后用新范围重新选择引用材料。 |
+| 法规、裁判与材料引用 | 正文引文可在第四列核对。卡先显示类别、名称与来源，再显示已有的条号、页段、版本或时点。能定位时打开原文位置，定位或核对依据缺失时显示「待核对」。引用原文与助手表述在视觉上有明确标签。 |
+| 材料与证据 | 文件树和预览标题同显所属项目。证据列表可从实际出处回到材料页、段或文件。扫描或结构化识别有待复核字段时在原位置标注。合规与脱敏面标明当前项是原件还是脱敏副本，以及是否需要人工复核。 |
+| 文书、合同及交付 | 预览中显示文书标题、版本与来源任务。合同审查结果先给具体条款位置、问题与建议，有修订能力的面板提供预览。导出时明确所选版本和文件格式。发现字段缺失时就近显示。 |
+| 期限和金额 | 结果与计算依据同屏。展开项用实际数据列出起算事件、日期、规则版本、输入、币种或分段。缺关键事实时写明缺哪一项，并保留核对入口。 |
+| 审批与外部动作 | 审批卡在确认前展示实际动作、对象、范围和可用的去向。决定绑定原请求和工作区。对象、授权或范围变化后回到发起处重核。宿主返回决定时才能显示「已允许」或「已拒绝」。执行与人工决定分别显示对应状态。 |
+| 主动式机器人 | 第二列入口是用户查看发现和回原任务的地方。每项发现展示项目、时间、发生了什么及下一步。最后一次执行、待处理、已处理与未执行保持独立状态，并保留 U9 的补跑边界。 |
+
+以上是界面呈现规则。案件独立管理面、主动式机器人的上架和通知接线，以各自票面为准。测试用合成材料。[Juscite 功能登记单](internal/FEATURE-MODULE-REGISTRY.md) · [产物、文件和自动化票面](internal/UI-WAVE-TICKETS-20261127.md)
+
+### 宿主组合与插件
+
+按钮、输入、侧栏行、正文卡和弹层复用宿主组件。复杂面采用头部、内容和操作区的组合。变化用明确的组件变体。状态放在拥有该控件的会话、面板或宿主，组件消费既有 props 与动作回调。主题和密度通过 `ds-*` 传播到知识库及其他插件 UI。已有五族 slot 使用原注入合同，壳主管框架和交互。
+
+| 注入位 | 宿主界面 |
+| --- | --- |
+| `conversation.session.header.actions` | 会话头工具行中的动作和受控弹层。 |
+| `tool.call.toolview` | 工具卡内容区按工具名挂载，外框与展开操作归宿主。 |
+| `sidebar.pages` | 功能栏及应用抽屉中的插件入口与内容面。U6 的导航槽走 DSH 宿主。 |
+| `conversation.input.activity` | 输入区工具行与动作菜单内的入口。 |
+| `approval.detail` | 待审批时可见的只读详情，决策和状态由宿主管理。 |
+
+插件组件消费宿主提供的上下文、语言与回调，出错时由该槽位显示简短状态。插件页复用宿主字号、菜单、卡、字段和焦点规则。令牌缺失在宿主统一修，避免每个插件带一套裸值兜底。插件管理服务已装的 DSH 插件，安装仍用现有渠道准入和审批。档案里的 DSH 设计稿供核对槽位与内容结构。[Juscite Slot 清单](../shell-source/src/renderer/src/slots/slot-registry.ts#L17) · [Slot 渲染](../shell-source/src/renderer/src/slots/SlotOutlet.tsx) · [DSH 设计资产](ui-assets-dsh/DESIGN.md)
+
+## Do's and Don'ts
+
+- 新页面先放进现有会话帧、右侧面板或正式的主区视图，复用对应组件和状态。每个区域明确一个主动作。关闭、返回、取消和提交在键盘上都能到达。
+- 颜色集中在主题定义。现有 `--ds-bg-*` 对应结构面，`--ds-surface-*` 对应承载面，`--ds-text*` 对应文字层，`--ds-accent` 对应黑白主强调，弱蓝与语义色各自保留角色。审批与选择器按组件用局部角色。Tailwind 3 的 CSS 变量透明度在构建产物中核对，复用可生成的主题用途或显式 CSS 混色。
+- 验收四列时用一个连续场景。先在第二列的项目下打开任务，在主区保留草稿并滚动至一条消息，从该消息打开侧边对话，再切换到文件和产物。返回时检查主区位置、草稿、侧边引用和键盘焦点，缩窄窗口后仍能打开侧边对话。
+- 收起品牌渐变、装饰发光和反复运动。强色由导航、状态或用户动作的语义决定。正文、字段标签和审批理由优先可读，浅深色、不同窗口尺寸、中文长名和系统减弱动效都应覆盖。
+- 壳统一负责焦点、可见反馈和审批动作。使用合成任务、材料与产物核对键盘、鼠标、明暗主题和各组件状态。设计文档以 Google DESIGN.md alpha 的章节及令牌格式编写，阴影和动效数值见对应章节。视觉对齐按实际构建验证。[Google DESIGN.md 规范](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md)
+
+### 现行源码与目标的差异
+
+现状取自 Juscite `b66c50e2` 的源码声明。本次定稿是前端目标，以下变更交给对应施工票。
+
+| 项目 | 现行证据 | 定稿处理 |
+| --- | --- | --- |
+| 配色和层级 | Apple 蓝 `#007aff/#0a84ff`、玻璃卡、浮动工具岛、强投影。[基础主题](../shell-source/src/renderer/src/styles/base-shell.css#L20) · [玻璃覆盖](../shell-source/src/renderer/src/styles/apple-liquid-glass.css#L73) | **待对齐。** Zai 黑白主色、独立帧和中性实底。旧 `ds-*` 消费面迁到对应语义。 |
+| 字体和圆角 | 14px 文字地板、15px/600 对话、17px UI 正文、全壳 zoom，原卡片 14/18/22px 和输入舱 24px。[字号地板](../shell-source/src/renderer/src/styles/readable-font-size.css#L7) · [字阶](../shell-source/src/renderer/src/styles/apple-typography.css#L9) · [全壳缩放](../shell-source/src/renderer/src/styles/base-shell.css#L517) · [圆角](../shell-source/tailwind.config.cjs#L82) | **待对齐。** 用语义字阶和独立基准字号，按 ZCode 嵌套规则赋圆角，已确认的文书原件排版归文档内容。 |
+| 焦点和审批 | 全局蓝色薄环。审批卡 22px 蓝渐变，实心绿「允许」和立即生效的「拒绝」。[焦点](../shell-source/src/renderer/src/styles/apple-liquid-glass.css#L646) · [审批卡](../shell-source/src/renderer/src/components/chat/message-timeline-bubbles.tsx#L998) | **待对齐。** 宿主局部焦点，ZCode 中性审批卡、明确的选项和黑白确认按钮。审批权限范围沿既有后端。 |
+| 动效和知识库 | 340ms 侧栏滑板、420ms 分段滑块、440ms 输入菜单。知识库带裸色回退、内联小字和取消 outline 的搜索框。[滑板](../shell-source/src/renderer/src/styles/apple-liquid-glass.css#L779) · [滑块](../shell-source/src/renderer/src/styles/apple-liquid-glass.css#L600) · [菜单](../shell-source/src/renderer/src/styles/apple-liquid-glass.css#L916) · [知识库配色](../plugins/dsh-engine/knowledge/client/knowledge-client.js#L208) · [搜索字段](../plugins/dsh-engine/knowledge/client/knowledge-client.js#L656) | **待对齐。** 采用本页 ZCode 动效和宿主字段。U8 原固定对比度比值与 220ms 验收口径仍见原票。设计定稿以本页可读性规则及各组件时长为准。[U8](https://github.com/laubeing-droid/juscite/issues/157) |
+| 四列与右栏 | 当前左栏把导航与任务放在同栏，右栏是互斥模式和 5px 分割条，辅助对话另有浮层。U1 摘要写「两列」，本机 ZCode 窄栏实际单列，开源码自 36rem 才变两列。[Juscite 布局](../shell-source/src/renderer/src/components/workbench-layout.ts#L13) · [当前浮层](../shell-source/src/renderer/src/components/Workbench.tsx#L1686) · [上游启动页](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx#L831) | **待对齐。** 四列依次为功能栏、聊天与项目、主对话、右侧面板。手机连接放第一列底部额度圈原位。侧边对话合入 U2 标签并直达。启动清单使用上游容器断点，标签按 U1 的工作区范围管理。 |
+| 「部署」入口 | 本机 `4.0.0.10870` 的启动页可见「部署」。公开版也有同名入口，内部 id 是 `sites`，可用时打开 Sites 插件。此前拆解漏对了中文标签与 id。[公开组件](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx#L753) · [中文标签](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/i18n/locales/zh-CN.ts#L2012) | **能力差异。** Juscite 复用启动清单和标签交互，入口按 U1/U7 的已立项能力显示。 |
+| 旧文档工具 | DSH 档案对照器沿用 v2 的 `radius-ladder` 和旧字重写法。本版运行该工具时圆角与字重栏为空，目录仍引用 v2 的节号。[对照器](ui-assets-dsh/tools/check-ui-standard.mjs#L116) · [文档目录](INDEX.md#L15) | **待对齐。** 此版使用 Google 的 `rounded` 和标准章节，按官方 lint/export 消费。 |
+
+当前四列和应用抽屉有明确的设计口径。本机版与公开基线的完整差异仍为 `UNKNOWN`，本次按已核实的界面和公开令牌定稿。
+
+### 律师访谈预备
+
+**状态 `NOT_RUN`。** 四列次序、手机连接位置、第二列排序和侧边对话直达为已定条件。访谈验证各业务屏需优先露出什么字段。用一个合成合同审查任务贯穿，另准备另一项目的同名文件、一条缺适用时点的引用、两版同名产物和两条不同状态的巡检记录。先请受访者操作，再询问为什么。记录第一点击、误选和返回后丢失的上下文。
+
+| 场景 | 中性提问 | 记录 |
+| --- | --- | --- |
+| 任务入口 | 请开始处理这份合同。你会从哪里开始？ | 先找应用、新聊天还是项目。能否说明任务所属项目。 |
+| 材料归属 | 两个项目都有《合同.pdf》。请打开这项任务需要的那份。你怎么认出来？ | 用项目、路径、版本还是来源区分。切换项目后是否拿错。 |
+| 引用核对 | 你准备把这句话写进交付稿。请核一下依据。哪些信息够用？ | 是否能从引文到原文和页位。能否识别缺时点仍待核。 |
+| 主侧对话 | 主对话还在起草。请先查一个分支问题，再继续起草。你预计右栏会用到哪些材料？ | 从空白侧聊还是从消息打开。能否理解上下文开关和引用范围，回主区后能否继续草稿。 |
+| 产物交付 | 请找出要交付的那一版，再找回产生这份产物的任务。 | 能否选对版本、打开预览、定位原任务。判断依据是标题、时间、版本还是出处。 |
+| 主动提醒 | 软件重开后有两条巡检记录。你会怎么处理？ | 能否分辨待处理和未执行，识别项目和依据，并回到正确任务。 |

@@ -40,7 +40,6 @@ import {
   composerReasoningEffortRequestValue,
   type ComposerReasoningEffort
 } from './chat/FloatingComposerModelPicker'
-import { SideConversationPanel } from './chat/SideConversationPanel'
 import { SessionHeader } from './SessionHeader'
 import { SidebarTitlebarToggleButton } from './sidebar/SidebarPrimitives'
 import { composeWritePrompt } from '../write/quoted-selection'
@@ -49,6 +48,9 @@ import { isWriteThreadId } from '../write/write-thread-registry'
 import { parseGuiPlanCommand } from '../plan/plan-command'
 import { DevPreviewLaunchCard } from './DevPreviewLaunchCard'
 import { RuntimeBanner } from './RuntimeBanner'
+import { RightPanelDock } from './RightPanelDock'
+import { ActivityRail } from './ActivityRail'
+import { AppDrawer, type AppDrawerEntry } from './AppDrawer'
 import { useWorkbenchLayout } from './workbench-layout'
 import { useWorkbenchPlanController } from './workbench-plan-controller'
 import type { DataComplianceSection, DesensitizeSection } from './data-compliance/DataCompliancePanel'
@@ -73,36 +75,14 @@ import {
 } from '../lib/composer-file-references'
 import { DocumentWritingProvider } from './document-writing/DocumentWritingContext'
 import { deriveConversationFiles, type ConversationFile } from '../lib/conversation-files'
+import {
+  listWorkspaceArtifacts,
+  registerThreadArtifacts
+} from '../lib/artifact-index'
+import { normalizeWorkspaceKey } from '../lib/right-panel-tabs'
 
-const ChangeInspector = lazy(() =>
-  import('./ChangeInspector').then((module) => ({ default: module.ChangeInspector }))
-)
-const DevBrowserPanel = lazy(() =>
-  import('./DevBrowserPanel').then((module) => ({ default: module.DevBrowserPanel }))
-)
 const PluginMarketplaceView = lazy(() =>
   import('./PluginMarketplaceView').then((module) => ({ default: module.PluginMarketplaceView }))
-)
-const WorkspaceFilePreviewPanel = lazy(() =>
-  import('./WorkspaceFilePreviewPanel').then((module) => ({
-    default: module.WorkspaceFilePreviewPanel
-  }))
-)
-const ConversationFilesPanel = lazy(() =>
-  import('./ConversationFilesPanel').then((module) => ({
-    default: module.ConversationFilesPanel
-  }))
-)
-const ConversationFilesFloating = lazy(() =>
-  import('./ConversationFilesPanel').then((module) => ({
-    default: module.ConversationFilesFloating
-  }))
-)
-const PlanPanel = lazy(() =>
-  import('./plan/PlanPanel').then((module) => ({ default: module.PlanPanel }))
-)
-const TodoPanel = lazy(() =>
-  import('./todo/TodoPanel').then((module) => ({ default: module.TodoPanel }))
 )
 const ScheduleTasksView = lazy(() =>
   import('./schedule/ScheduleTasksView').then((module) => ({ default: module.ScheduleTasksView }))
@@ -352,8 +332,10 @@ export function Workbench(): ReactElement {
   const [attachmentUploadBusy, setAttachmentUploadBusy] = useState(false)
   const [attachmentUploadError, setAttachmentUploadError] = useState<string | null>(null)
   const [connectPhoneSidebarOpen, setConnectPhoneSidebarOpen] = useState(false)
+  // #155 U6 应用抽屉 + 窄窗覆盖态（覆盖判定在布局钩子之后结合 rightPanelVisible）
+  const [appsDrawerOpen, setAppsDrawerOpen] = useState(false)
+  const [containerWidth, setContainerWidth] = useState(() => window.innerWidth)
   const [runtimeLogPath, setRuntimeLogPath] = useState('')
-  const [filesFloatingOpen, setFilesFloatingOpen] = useState(false)
   const [conversationFilePreviewAttachment, setConversationFilePreviewAttachment] = useState<ConversationFile | null>(null)
   const hiddenAtRef = useRef<number | null>(document.hidden ? Date.now() : null)
   const lastWindowResumeRecoveryRef = useRef(0)
@@ -474,6 +456,7 @@ export function Workbench(): ReactElement {
   )
   const latestDevPreviewUrl = detectedDevPreviewUrls[0] ?? null
   const latestAutoOpenDevPreviewUrl = autoOpenDevPreviewUrls[0] ?? null
+  const workspaceKey = normalizeWorkspaceKey(workspaceRoot)
   const currentSideConversations = useMemo(
     () =>
       Object.values(sideConversations)
@@ -488,13 +471,18 @@ export function Workbench(): ReactElement {
   const {
     beginLeftResize,
     beginRightResize,
+    closeRightPanel,
+    closeRightPanelTab,
     filePreviewTarget,
     leftSidebarCollapsed,
     leftSidebarWidth,
     openDevPreview,
+    openTabOfType,
     rightPanelMode,
+    rightPanelTabs,
     rightPanelVisible,
     rightSidebarWidth,
+    selectRightPanelTab,
     setFilePreviewTarget,
     setRightPanelMode,
     setRightSidebarWidth,
@@ -508,6 +496,8 @@ export function Workbench(): ReactElement {
     route,
     workspaceRoot
   })
+  // v3 断点：桌面宽 64rem 起默认四列；<48rem 主区与右栏无法并排→右栏覆盖式显示。
+  const rightPanelOverlay = containerWidth < 48 * 16 && rightPanelVisible
 
   const {
     activeGuiPlan,
@@ -598,6 +588,19 @@ export function Workbench(): ReactElement {
       cancelled = true
     }
   }, [])
+
+  // #155 U6 窄窗判定：容器实际宽度（扣除功能栏/分隔条前的 shell 宽）观测。
+  useEffect(() => {
+    const shell = shellRef.current
+    if (!shell || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContainerWidth(Math.round(entry.contentRect.width))
+      }
+    })
+    observer.observe(shell)
+    return () => observer.disconnect()
+  }, [shellRef])
 
   useEffect(() => {
     const previousThreadId = prevThreadId.current
@@ -1217,6 +1220,62 @@ export function Workbench(): ReactElement {
     setConnectPhoneSidebarOpen((open) => !open)
   }
 
+  // #155 U6 应用抽屉清单（九域映射：仅显示有可用入口的组；空组省去标题）。
+  // 置于处理器定义之后（闭包引用 const 函数，避免 TDZ）。
+  const appDrawerEntries = useMemo<AppDrawerEntry[]>(() => [
+    {
+      id: 'new-chat',
+      label: t('newAgent'),
+      category: 'cases',
+      enabled: runtimeConnection === 'ready',
+      ...(runtimeConnection === 'ready' ? {} : { disabledHint: t('runtimeActionNeedsConnection') }),
+      open: () => startNewChat()
+    },
+    {
+      id: 'document-writing',
+      label: t('documentWriting'),
+      category: 'documents',
+      enabled: true,
+      open: () => openDocumentWritingView()
+    },
+    {
+      id: 'legal-research',
+      label: t('legalResearch'),
+      category: 'research',
+      enabled: true,
+      open: () => openLegalResearchView()
+    },
+    {
+      id: 'data-compliance',
+      label: t('dataCompliance'),
+      category: 'materials',
+      enabled: true,
+      open: () => openDataComplianceProject()
+    },
+    {
+      id: 'desensitize',
+      label: t('desensitize'),
+      category: 'materials',
+      enabled: true,
+      open: () => openDesensitizeProject()
+    },
+    {
+      id: 'automations',
+      label: t('schedule'),
+      category: 'proactive',
+      enabled: true,
+      open: () => openScheduleView()
+    },
+    {
+      id: 'artifacts',
+      label: t('rightPanelTabArtifacts'),
+      category: 'deliverables',
+      enabled: route === 'chat',
+      open: () => openTabOfType('artifacts')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [openTabOfType, openDataComplianceProject, openDesensitizeProject, openDocumentWritingView, openLegalResearchView, openScheduleView, route, runtimeConnection, startNewChat, t])
+
   const sidebarView: 'chat' | 'dataCompliance' | 'desensitize' | 'claw' | 'schedule' | 'documentWriting' | 'legalResearch' =
     route === 'claw' || (route === 'plugins' && pluginHostRoute === 'claw')
       ? 'claw'
@@ -1239,26 +1298,25 @@ export function Workbench(): ReactElement {
     route === 'dataCompliance' ||
     route === 'desensitize'
 
-  const closeRightPanel = (): void => {
-    setRightPanelMode(null)
-    setFilePreviewTarget(null)
+  // #150 U1 右栏 tab 化后：面板关闭/开 tab 统一走 dock 语义。
+  const handleCloseRightPanel = (): void => {
+    closeRightPanel()
     setConversationFilePreviewAttachment(null)
   }
 
-  const toggleFilesFloating = (): void => {
-    setFilesFloatingOpen((open) => !open)
+  const toggleFilesPanel = (): void => {
+    toggleRightPanelMode('files')
   }
 
   const openConversationFilePreview = (file: ConversationFile): void => {
-    setFilesFloatingOpen(false)
     if (file.kind === 'attachment') {
       setConversationFilePreviewAttachment(file)
-      setRightPanelMode('files')
+      toggleRightPanelMode('files')
       return
     }
     setFilePreviewTarget({ path: file.path, workspaceRoot })
     setRightSidebarWidth((width) => Math.max(width, 720))
-    setRightPanelMode('file')
+    openTabOfType('file', { filePath: file.path })
   }
 
   const startNewWriteAssistantConversation = (): void => {
@@ -1287,8 +1345,82 @@ export function Workbench(): ReactElement {
     />
   )
 
+  // #152 U3：产物索引（会话内跨线程登记，工作区作用域过滤）。
+  useEffect(() => {
+    if (!activeThreadId) return
+    registerThreadArtifacts(activeThreadId, workspaceKey, timelineBlocks)
+  }, [activeThreadId, timelineBlocks, workspaceKey])
+  const workspaceArtifacts = useMemo(
+    () => listWorkspaceArtifacts(workspaceKey),
+    // 登记面是模块级 Map（非响应式）；blocks 变化时重算即跟随更新。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspaceKey, timelineBlocks]
+  )
+
+  const downloadArtifact = async (artifact: { filePath: string; title: string }): Promise<void> => {
+    if (typeof window.dsGui?.saveWorkspaceFileAs !== 'function') {
+      setError('当前环境不支持保存文件。')
+      return
+    }
+    const result = await window.dsGui.saveWorkspaceFileAs({
+      workspaceRoot,
+      path: artifact.filePath,
+      suggestedName: artifact.filePath.replaceAll('\\', '/').split('/').filter(Boolean).pop() ?? 'artifact'
+    })
+    if (!result.ok) setError(result.message ?? '保存失败')
+  }
+
   const renderRightPanel = (): ReactElement | null => {
     if (!rightPanelVisible) return null
+    // #155 U6 窄窗：先收项目列（fitWorkbenchWidths 收缩），右栏仍放不下时进入
+    // 覆盖式显示（绝对定位浮层；关闭后回原触发点，放宽恢复偏好宽度）。
+    if (rightPanelOverlay) {
+      return (
+        <div
+          className="absolute inset-y-0 right-0 z-30 flex min-h-0 flex-col border-l border-ds-border bg-ds-main shadow-[0_10px_15px_-3px_rgb(0_0_0/10%),0_4px_6px_-4px_rgb(0_0_0/10%)]"
+          style={{ width: Math.min(rightSidebarWidth, Math.max(320, containerWidth - 320)) }}
+          data-u1-right-overlay="true"
+        >
+          <RightPanelDock
+            tabs={rightPanelTabs.tabs}
+            activeTabId={rightPanelTabs.activeTabId}
+            workspaceRoot={workspaceKey}
+            panelWidthPx={Math.min(rightSidebarWidth, Math.max(320, containerWidth - 320))}
+            onSelectTab={selectRightPanelTab}
+            onCloseTab={closeRightPanelTab}
+            onOpenTabType={(type) => openTabOfType(type)}
+            onClosePanel={handleCloseRightPanel}
+            blocks={blocks}
+            devPreviewBlocks={devPreviewBlocks}
+            latestDevPreviewUrl={latestDevPreviewUrl}
+            conversationFiles={conversationFiles}
+            artifacts={workspaceArtifacts}
+            activeThreadId={activeThreadId}
+            filePreviewTarget={filePreviewTarget}
+            workspaceRootRaw={workspaceRoot}
+            busy={busy}
+            runtimeReady={runtimeConnection === 'ready'}
+            sidePanelOpen={sidePanel.open}
+            onOpenSideChatDraft={() => openSideConversationDraft()}
+            onPreviewArtifact={(artifact) => {
+              setFilePreviewTarget({ path: artifact.filePath, workspaceRoot })
+              openTabOfType('file', { filePath: artifact.filePath })
+            }}
+            onDownloadArtifact={(artifact) => void downloadArtifact(artifact)}
+            onBackToArtifactTask={(artifact) => {
+              if (artifact.threadId) openThread(artifact.threadId)
+            }}
+            onOpenWorkspaceFile={(path) => {
+              setFilePreviewTarget({ path, workspaceRoot })
+              openTabOfType('file', { filePath: path })
+            }}
+            onOpenConversationFile={openConversationFilePreview}
+            onOpenPlan={openGuiPlanPanel}
+            onBuildPlan={() => void buildGuiPlan()}
+          />
+        </div>
+      )
+    }
     return (
       <>
         <div
@@ -1299,58 +1431,45 @@ export function Workbench(): ReactElement {
         />
         <div className="h-full min-h-0 shrink-0" style={{ width: rightSidebarWidth }}>
           <Suspense fallback={<div className="h-full w-full bg-ds-sidebar" />}>
-            {rightPanelMode === 'changes' ? (
-              <ChangeInspector
-                blocks={blocks}
-                className="h-full max-h-full w-full flex-col"
-                onCollapse={closeRightPanel}
-              />
-            ) : rightPanelMode === 'todo' ? (
-              <TodoPanel
-                className="h-full max-h-full w-full"
-                onCollapse={closeRightPanel}
-                onOpenPlan={openGuiPlanPanel}
-              />
-            ) : rightPanelMode === 'browser' ? (
-              <DevBrowserPanel
-                blocks={devPreviewBlocks}
-                preferredUrl={latestDevPreviewUrl}
-                className="h-full max-h-full w-full flex-col"
-                onCollapse={closeRightPanel}
-              />
-            ) : rightPanelMode === 'plan' ? (
-              <PlanPanel
-                workspaceRoot={workspaceRoot}
-                activeThreadId={activeThreadId}
-                runtimeReady={runtimeConnection === 'ready'}
-                busy={busy}
-                className="h-full max-h-full w-full"
-                onCollapse={closeRightPanel}
-                onBuildPlan={() => void buildGuiPlan()}
-              />
-            ) : rightPanelMode === 'files' ? (
-              <ConversationFilesPanel
-                files={conversationFiles}
-                activeThreadId={activeThreadId}
-                workspaceRoot={workspaceRoot}
-                className="h-full max-h-full w-full"
-                onClose={closeRightPanel}
-                onOpenWorkspaceFile={(path) => {
-                  setFilePreviewTarget({ path, workspaceRoot })
-                  setRightSidebarWidth((width) => Math.max(width, 720))
-                  setRightPanelMode('file')
-                }}
-                initialAttachment={conversationFilePreviewAttachment}
-              />
-            ) : (
-              <WorkspaceFilePreviewPanel
-                target={filePreviewTarget}
-                workspaceRoot={workspaceRoot}
-                className="h-full max-h-full w-full"
-                onClose={closeRightPanel}
-                onBack={() => setRightPanelMode('files')}
-              />
-            )}
+            <RightPanelDock
+              tabs={rightPanelTabs.tabs}
+              activeTabId={rightPanelTabs.activeTabId}
+              workspaceRoot={workspaceKey}
+              panelWidthPx={rightSidebarWidth}
+              onSelectTab={selectRightPanelTab}
+              onCloseTab={closeRightPanelTab}
+              onOpenTabType={(type) => openTabOfType(type)}
+              onClosePanel={handleCloseRightPanel}
+              blocks={blocks}
+              devPreviewBlocks={devPreviewBlocks}
+              latestDevPreviewUrl={latestDevPreviewUrl}
+              conversationFiles={conversationFiles}
+              artifacts={workspaceArtifacts}
+              activeThreadId={activeThreadId}
+              filePreviewTarget={filePreviewTarget}
+              workspaceRootRaw={workspaceRoot}
+              busy={busy}
+              runtimeReady={runtimeConnection === 'ready'}
+              sidePanelOpen={sidePanel.open}
+              onOpenSideChatDraft={() => openSideConversationDraft()}
+              onPreviewArtifact={(artifact) => {
+                setFilePreviewTarget({ path: artifact.filePath, workspaceRoot })
+                setRightSidebarWidth((width) => Math.max(width, 720))
+                openTabOfType('file', { filePath: artifact.filePath })
+              }}
+              onDownloadArtifact={(artifact) => void downloadArtifact(artifact)}
+              onBackToArtifactTask={(artifact) => {
+                if (artifact.threadId) openThread(artifact.threadId)
+              }}
+              onOpenWorkspaceFile={(path) => {
+                setFilePreviewTarget({ path, workspaceRoot })
+                setRightSidebarWidth((width) => Math.max(width, 720))
+                openTabOfType('file', { filePath: path })
+              }}
+              onOpenConversationFile={openConversationFilePreview}
+              onOpenPlan={openGuiPlanPanel}
+              onBuildPlan={() => void buildGuiPlan()}
+            />
           </Suspense>
         </div>
       </>
@@ -1361,10 +1480,44 @@ export function Workbench(): ReactElement {
     <DocumentWritingProvider>
     <div
       ref={shellRef}
-      className={`ds-workbench-shell ds-drag flex h-full min-h-0 w-full min-w-0 bg-ds-main ${
+      className={`ds-workbench-shell ds-drag relative flex h-full min-h-0 w-full min-w-0 bg-ds-main ${
         usesSubfeatureControlRadius ? 'ds-subfeature-controls' : ''
       }`}
     >
+      {/* #155 U6 第一列 · 功能栏（48px；一级入口 6+1≤7） */}
+      <ActivityRail
+        activeView={sidebarView}
+        activeRoute={route}
+        appsDrawerOpen={appsDrawerOpen}
+        phoneActive={connectPhoneSidebarOpen}
+        onOpenWorkbench={() => {
+          setAppsDrawerOpen(false)
+          startNewChat()
+        }}
+        onToggleAppsDrawer={() => setAppsDrawerOpen((open) => !open)}
+        onOpenAutomations={() => {
+          setAppsDrawerOpen(false)
+          openScheduleView()
+        }}
+        onOpenPlugins={() => {
+          setAppsDrawerOpen(false)
+          openPluginsView()
+        }}
+        onTogglePhone={() => {
+          setAppsDrawerOpen(false)
+          toggleConnectPhone()
+        }}
+        onOpenSettings={() => openSettings('general')}
+      />
+
+      {/* #155 U6 应用抽屉：覆盖第二列（窄屏覆盖主区）；主对话/右栏滚动与
+          草稿不受影响（非模态浮层）。 */}
+      <AppDrawer
+        open={appsDrawerOpen}
+        entries={appDrawerEntries}
+        onClose={() => setAppsDrawerOpen(false)}
+      />
+
       {!leftSidebarCollapsed ? (
         <>
           <div className="min-h-0 shrink-0" style={{ width: leftSidebarWidth }}>
@@ -1563,8 +1716,7 @@ export function Workbench(): ReactElement {
                     sideChatEnabled={runtimeConnection === 'ready' && Boolean(activeThreadId)}
                     onOpenSideChat={openSideChat}
                     conversationFileCount={conversationFiles.length}
-                    filesFloatingOpen={filesFloatingOpen}
-                    onToggleFilesFloating={toggleFilesFloating}
+                    onToggleFilesPanel={toggleFilesPanel}
                   />
                 </div>
               </div>
@@ -1683,7 +1835,9 @@ export function Workbench(): ReactElement {
           </div>
 
           {route === 'chat' ? (
-            <SideConversationPanel rightOffset={rightPanelVisible ? rightSidebarWidth + 24 : 24} />
+            // #151 U2：侧聊已并入右栏 tab（U1 容器），浮层退役——同父多开序号、
+            // 空白独立/上下文开关/转正链沿 chat-store-side-actions 不变。
+            null
           ) : null}
 
           <QuotePickerDialog
@@ -1692,17 +1846,6 @@ export function Workbench(): ReactElement {
             onAdd={(ref) => setComposerQuotedRefs((current) => [...current, ref])}
             existingCount={composerQuotedRefs.length}
           />
-
-          {route === 'chat' ? (
-            <Suspense fallback={null}>
-              <ConversationFilesFloating
-                files={conversationFiles}
-                open={filesFloatingOpen}
-                onClose={() => setFilesFloatingOpen(false)}
-                onOpenFile={openConversationFilePreview}
-              />
-            </Suspense>
-          ) : null}
 
           {renderRightPanel()}
         </div>

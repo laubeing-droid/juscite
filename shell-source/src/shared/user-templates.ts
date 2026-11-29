@@ -40,34 +40,15 @@ export interface UserTemplate {
   legalBasis?: string[]
   /** Path to the original uploaded file (if any) */
   sourceFile?: string
-  /** Stored original DOCX used for format-preserving export. */
-  sourceDocument?: {
-    storedFileName: string
-    sha256: string
-  }
   /** ISO timestamp of creation */
   createdAt: string
   /** ISO timestamp of last modification */
   updatedAt: string
 }
 
-/** Request to retain the original DOCX package for format-preserving export. */
-export interface TemplateSourceSaveRequest {
-  templateId: string
-  fileName: string
-  dataBase64: string
-}
-
-export type TemplateSourceSaveResult =
-  | {
-      ok: true
-      storedFileName: string
-      sha256: string
-    }
-  | {
-      ok: false
-      message: string
-    }
+// B0-R1b R3（#165 S5 批尾）：TemplateSourceSaveRequest/Result 与壳本地 DOCX 侧车
+// （templates:save-source / template-sources.json）一并退役——原件上传链保留
+// （正文进 docs 模板库 + learn_template 学习域），壳不再留副本；旧用户数据文件留存。
 
 /** Request to generate a document from a template + user materials */
 export interface TemplateGenerateWithMaterialsRequest {
@@ -125,19 +106,10 @@ export const userTemplateSchema = z.object({
   fields: z.array(userTemplateFieldSchema).max(200),
   legalBasis: z.array(z.string().max(1000)).max(50).optional(),
   sourceFile: z.string().max(1000).optional(),
-  sourceDocument: z.object({
-    storedFileName: z.string().min(1).max(500),
-    sha256: z.string().regex(/^[a-f0-9]{64}$/)
-  }).strict().optional(),
+  // B0-R1b R3：sourceDocument 键随侧车退役（zod 非严格模式自动剥离旧记录残留键）。
   createdAt: z.string(),
   updatedAt: z.string()
 })
-
-export const templateSourceSaveRequestSchema = z.object({
-  templateId: z.string().min(1).max(200),
-  fileName: z.string().min(1).max(500),
-  dataBase64: z.string().min(1).max(16_000_000)
-}).strict()
 
 export const templateGenerateWithMaterialsRequestSchema = z.object({
   template: z.object({

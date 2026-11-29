@@ -30,6 +30,11 @@ import type { ChatBlock } from '../../agent/types'
 type Props = {
   className?: string
   rightOffset?: number
+  /**
+   * #151 U2：右栏 tab 内嵌形态（U1 容器）——去掉浮层定位/投影/最小化钮，
+   * 撑满 tab 体；行为面（空白独立/上下文开关/转正/丢弃）零变化。
+   */
+  embedded?: boolean
 }
 
 type SideChatComposerProps = {
@@ -58,12 +63,28 @@ function compactSideTitle(value: string): string {
   return prefix || value
 }
 
+/** #151 U2：同父侧聊开启序号表（1..N，按 createdAt 升序）——dock 标签条与
+ * 面板下拉共用同一序号源，防两处漂移。 */
+export function sideOrdinalMap(
+  sides: Array<{ threadId: string; parentThreadId: string | null; createdAt: string }>,
+  parentThreadId: string | null
+): Map<string, number> {
+  const ordered = sides
+    .filter((side) => side.parentThreadId === parentThreadId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+  return new Map(ordered.map((side, index) => [side.threadId, index + 1]))
+}
+
 function overlayStyle(rightOffset = 24): CSSProperties {
   const offset = Math.max(12, Math.round(rightOffset))
   return {
     right: `min(${offset}px, calc(12px + max(0px, 100vw - 760px)))`
   }
 }
+
+/** #151 U2 连续办案场景：侧聊阅读位置跨 tab 切换保留（模块级表；tab 体卸载
+ * 重挂后按会话恢复 scrollTop——同一会话不丢阅读位置）。 */
+const sideScrollPositions = new Map<string, number>()
 
 function SideChatComposer({
   value,
@@ -182,7 +203,8 @@ function SideMessageBubble({ block }: { block: ChatBlock }): ReactElement | null
 
 export function SideConversationPanel({
   className,
-  rightOffset = 24
+  rightOffset = 24,
+  embedded = false
 }: Props): ReactElement | null {
   const { t, i18n } = useTranslation('common')
   const [draftInput, setDraftInput] = useState('')
@@ -247,13 +269,15 @@ export function SideConversationPanel({
       if (event.key === 'Escape') {
         setSwitchMenuOpen(false)
         setMoreMenuOpen(false)
+        // U2 内嵌形态：Esc 只收菜单/弹层，不关 tab（关闭走标签钮/快捷键）。
+        if (embedded) return
         setMinimized(false)
         sideData.setSidePanelOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [shouldRender, sideData])
+  }, [shouldRender, sideData, embedded])
 
   useEffect(() => {
     if (!switchMenuOpen && !moreMenuOpen) return
@@ -317,7 +341,7 @@ export function SideConversationPanel({
     void sideData.promoteSideConversation(activeSide.threadId)
   }
 
-  if (minimized) {
+  if (minimized && !embedded) {
     return (
       <button
         type="button"
@@ -336,11 +360,20 @@ export function SideConversationPanel({
     )
   }
 
+  // #151 U2 同父多开序号：同一父会话按开启顺序 1..N（tab 标题「侧聊 N」；
+  // 运行时分配会话 ID=threadId，renderer 不自造 sessionId）。序号源=sideOrdinalMap
+  // （createdAt 序，与 dock 的 tab openedAt 序同向）。
+  const ordinalByThreadId = sideOrdinalMap(currentSides, sideData.parentThreadId)
+
   return (
     <aside
       data-98-side-panel="true"
-      className={`ds-side-chat ds-no-drag fixed bottom-[112px] z-40 flex max-h-[min(520px,calc(100vh-180px))] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_96%,transparent)] text-ds-ink shadow-[0_22px_64px_rgba(15,23,42,0.2)] backdrop-blur-xl dark:bg-[color-mix(in_srgb,var(--ds-surface-card)_96%,transparent)] dark:shadow-[0_24px_72px_rgba(0,0,0,0.46)] ${className ?? ''}`}
-      style={rightStyle}
+      className={
+        embedded
+          ? `ds-side-chat ds-no-drag flex h-full min-h-0 w-full flex-col overflow-hidden bg-ds-main text-ds-ink ${className ?? ''}`
+          : `ds-side-chat ds-no-drag fixed bottom-[112px] z-40 flex max-h-[min(520px,calc(100vh-180px))] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_96%,transparent)] text-ds-ink shadow-[0_22px_64px_rgba(15,23,42,0.2)] backdrop-blur-xl dark:bg-[color-mix(in_srgb,var(--ds-surface-card)_96%,transparent)] dark:shadow-[0_24px_72px_rgba(0,0,0,0.46)] ${className ?? ''}`
+      }
+      style={embedded ? undefined : rightStyle}
       aria-label={t('sidePanelTitle')}
     >
       <header className="flex shrink-0 items-start gap-2 border-b border-ds-border-muted px-3 py-2.5">
@@ -367,6 +400,7 @@ export function SideConversationPanel({
             <div className="absolute left-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-[12px] border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_98%,transparent)] p-1 shadow-[0_18px_46px_rgba(15,23,42,0.18)] backdrop-blur-xl">
               {currentSides.map((side) => {
                 const selected = side.threadId === activeSide?.threadId
+                const sideOrdinal = ordinalByThreadId.get(side.threadId) ?? 1
                 return (
                   <button
                     key={side.threadId}
@@ -380,7 +414,7 @@ export function SideConversationPanel({
                     }`}
                   >
                     <span className="min-w-0 flex-1 truncate" title={side.title}>
-                      {compactSideTitle(side.title)}
+                      {t('sidePanelTabTitle', { ordinal: sideOrdinal })} · {compactSideTitle(side.title)}
                     </span>
                     {side.busy ? (
                       <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
@@ -441,7 +475,7 @@ export function SideConversationPanel({
           <button
             type="button"
             onClick={() => setMinimized(true)}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-ds-faint transition hover:bg-ds-hover hover:text-ds-ink"
+            className={embedded ? 'hidden' : 'flex h-7 w-7 items-center justify-center rounded-md text-ds-faint transition hover:bg-ds-hover hover:text-ds-ink'}
             aria-label={t('sidePanelMinimize')}
             title={t('sidePanelMinimize')}
           >
@@ -460,7 +494,23 @@ export function SideConversationPanel({
       </header>
 
       <div className="flex min-h-[190px] flex-1 flex-col overflow-hidden">
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        <div
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3"
+          data-u2-side-scroll={activeSide?.threadId ?? 'draft'}
+          onScroll={(event) => {
+            const key = activeSide?.threadId
+            if (key) sideScrollPositions.set(key, event.currentTarget.scrollTop)
+          }}
+          ref={(node) => {
+            // 重挂/切换会话时恢复该会话的阅读位置（仅内嵌 tab 形态需要）。
+            if (!embedded || !node) return
+            const key = activeSide?.threadId
+            const saved = key ? sideScrollPositions.get(key) : undefined
+            if (saved !== undefined && node.scrollTop !== saved) {
+              node.scrollTop = saved
+            }
+          }}
+        >
           {activeSide ? (
             <>
               {activeSide.inherited ? (
