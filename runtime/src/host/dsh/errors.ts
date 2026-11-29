@@ -17,6 +17,9 @@ export type DshBridgeErrorCode =
   | 'bridge_unsupported_config'
   | 'bridge_unsupported_event'
   | 'bridge_bad_decl'
+  // #165 S3 异步隔离：派生异步回调在调用结算/取消后仍可经 ALS 读到旧作用域
+  // ——迟到的审批/提问/写入/进度入口核对存活调用失败时的具名拒绝码。
+  | 'bridge_call_scope_closed'
   | 'bridge_plugin_failed';
 
 export class DshBridgeError extends Error {

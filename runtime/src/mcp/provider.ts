@@ -147,6 +147,14 @@ interface ConnectedState {
   catalogDrift?: boolean;
   lastConnectedAt: string;
   lastError?: string;
+  /** #165 S3（方案 §3.3 外部连接隔离）：客户端代——每次成功 reconnect 递增。
+   * 在途调用记录发起时的代；重连按代区分在途（旧代调用不得被新代的读重试
+   * 无记录地掐断）。 */
+  generation: number;
+  /** 本代在途调用登记（callTool 进入登记、finally 摘除）。reconnect 关旧
+   * client 前对旧代在途做**有界**排水等待——排不干也关闭（那些调用走 PIT #61
+   * 具名 MCP_WRITE_RESULT_UNKNOWN 收口，真实或未知终态二选一，绝不悬挂）。 */
+  inFlight: Set<Promise<unknown>>;
 }
 
 /** B7 工具目录变更 hook payload: the connection-settlement point that just
@@ -373,8 +381,14 @@ export class McpToolProvider {
   private readonly pendingPkulawServerIds: Set<string>;
   private readonly pkulawInitializationPromise: Promise<void>;
   private resolvePkulawInitialization!: () => void;
-  /** 批7-10 懒连接：按 serverId 去重的在建连接（并发首调用共享同一建连）。 */
+  /** 批7-10 懒连接：按 serverId 去重的在建连接（并发首调用共享同一建连）。
+   * #165 S3：启动预热批与工具就绪路径（ensureToolRecord）共用此 single-flight
+   * ——同一 server 的建连进程内唯一（法源预热搬工具就绪路径的一半：另一半是
+   * Pi 首字路径不再等全量法源，见 pi-delegate）。 */
   private readonly lazyConnects = new Map<string, Promise<void>>();
+  /** #165 S3：按 serverId single-flight 的失败重连（并发读重试共享同一次
+   * 重连，不再并发关两个 client；Promise 值=新代 client）。 */
+  private readonly reconnectsInFlight = new Map<string, Promise<McpClientLike>>();
 
   constructor(options: McpProviderOptions) {
     this.config = options.config;
@@ -453,7 +467,9 @@ export class McpToolProvider {
       // §B5 ①: per-server settlement - a rejected server must never reject the
       // batch. connectOne catches internally AND allSettled is kept as the
       // structural guard the original used.
-      const outcomes = await Promise.allSettled(entries.map(([serverId, server]) => this.connectOne(serverId, server)));
+      // #165 S3：预热批走 ensureServerConnected single-flight（预热与工具就绪
+      // 路径共享同一在建 Promise；双路径并发不重复建连）。
+      const outcomes = await Promise.allSettled(entries.map(([serverId]) => this.ensureServerConnected(serverId)));
       if (!this.closing) {
         this.records = [...this.states.values()].flatMap((state) => this.recordsFor(state));
         this.lastRefreshedAt = this.nowIso();
@@ -486,7 +502,9 @@ export class McpToolProvider {
   /** 批7-10 懒连接建连点：首次调用（callTool 具名解析 / refreshCatalog 重列 /
    * pkulaw 研究等待）触发的按需 connectOne。并发调用共享同一在建 Promise；
    * 已连 = 立即返回。connectOne 自结算（诊断具名收敛）从不 reject。出站
-   * 过闸在 connectOne 逐候选原样执行（M21 O4 语义不变）。 */
+   * 过闸在 connectOne 逐候选原样执行（M21 O4 语义不变）。
+   * #165 S3：启动预热批也走此 single-flight（预热在途时工具就绪路径共享同
+   * 一建连，不重复 spawn 双 client）。 */
   private ensureServerConnected(serverId: string): Promise<void> {
     const server = this.config.servers[serverId];
     if (!server || !server.enabled) return Promise.resolve();
@@ -500,17 +518,24 @@ export class McpToolProvider {
     return connect;
   }
 
-  /** 批7-10 懒连接解析点：目录记录缺席时，若 toolId 前缀（serverId 段）恰为
-   * 配置中的懒 server，则按需建连后复解析（具名 toolId，零前缀猜测）。复解
-   * 析仍缺席（toolName 不存在）→ 返回 undefined，调用方沿既有具名错误。 */
+  /** 批7-10 懒连接解析点：目录记录缺席时按需建连后复解析（具名 toolId，零
+   * 前缀猜测）。复解析仍缺席（toolName 不存在）→ 返回 undefined，调用方沿
+   * 既有具名错误。
+   * #165 S3（方案 §3.3「把目前的法源预热搬到相应工具就绪路径」）：**工具就绪
+   * 路径对一切启用且未连的 server 生效**（不再限懒 server）——调用恰逢启动
+   * 预热批在途/预热失败时，本路径按需建连（与预热批共享 single-flight），法
+   * 源失败如实反馈（connectOne 具名结算→本函数 undefined→调用方具名错误，
+   * 写面沿 PIT #61 未知终态口径），普通启动与首字不等全量法源（预热批异步
+   * 250ms + Pi 首字路径不等，见 pi-delegate）。 */
   async ensureToolRecord(toolId: string): Promise<McpCatalogRecord | undefined> {
     const known = this.getRecord(toolId);
     if (known) return known;
     const slash = toolId.indexOf('/');
     if (slash <= 0) return undefined;
     const serverId = toolId.slice(0, slash);
-    if (!this.isLazyServer(serverId)) return undefined;
-    await this.ensureServerConnected(serverId);
+    const server = this.config.servers[serverId];
+    if (!server || !server.enabled) return undefined;
+    if (!this.states.has(serverId)) await this.ensureServerConnected(serverId);
     return this.getRecord(toolId);
   }
 
@@ -538,6 +563,8 @@ export class McpToolProvider {
           client,
           listed,
           lastConnectedAt: this.nowIso(),
+          generation: 1,
+          inFlight: new Set(),
         };
         state.catalogFingerprint = catalogFingerprint(listed.map((tool) => tool.name));
         this.states.set(serverId, state);
@@ -794,7 +821,11 @@ export class McpToolProvider {
    * read-only / explicitly idempotent tools. For any other tool a failed
    * first attempt may have already taken effect remotely (write committed
    * then connection dropped), so replaying it would duplicate a non-idempotent
-   * write - instead the caller gets a named MCP_WRITE_RESULT_UNKNOWN error. */
+   * write - instead the caller gets a named MCP_WRITE_RESULT_UNKNOWN error.
+   * #165 S3（方案 §3.3 外部连接隔离）：每次**物理调用**（对当前代 client 的
+   * 一次 callTool）登记进本代 inFlight 集合——重连按代区分在途（旧代在途写
+   * 排水等待真实终态后关闭，见 reconnect）；options.signal 透传底层 SDK
+   * client（回合/调用取消传播到传输层，已有 API 形状）。 */
   async callTool(
     toolId: string,
     args: Record<string, unknown>,
@@ -808,13 +839,25 @@ export class McpToolProvider {
     if (!state) throw new Error(`MCP server ${record.serverId} is not connected`);
     const servers = [...state.candidates, ...this.candidateSecrets()];
     const timeout = options.timeoutMs ?? state.server.timeoutMs;
+    return this.callToolOnce(state, record, args, options, servers, timeout);
+  }
+
+  /** 单次调用体（callTool 拆出：重试路径直接复用）。物理调用经 callTracked
+   * 登记——排水集只含「仍在等旧 client 结果」的物理调用，重连发起者自身的
+   * 物理调用已结算（throw）天然不在集内（排水不自等；按逻辑调用记账会把
+   * 「等重连的并发调用」也排进去=自锁，probe-s3 M1 实测复现后改物理粒度）。 */
+  private async callToolOnce(
+    state: ConnectedState,
+    record: McpCatalogRecord,
+    args: Record<string, unknown>,
+    options: { signal?: AbortSignal; timeoutMs?: number },
+    servers: McpServerConfig[],
+    timeout: number,
+  ): Promise<unknown> {
     try {
       // M21 O4：已连 transport 上的工具调用仍是出站请求（离线具名拒绝）
       this.gateOutbound(record.serverId, state.server.transport);
-      const result = await state.client.callTool(
-        { name: record.toolName, arguments: args },
-        { signal: options.signal, timeout },
-      );
+      const result = await this.callTracked(state, state.client, { name: record.toolName, arguments: args }, { signal: options.signal, timeout });
       return redactMcpPayload(result, servers);
     } catch (error) {
       if (options.signal?.aborted) throw error;
@@ -830,17 +873,17 @@ export class McpToolProvider {
       const replaySafe = annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
       if (!replaySafe) {
         const unknown = new Error(
-          `MCP_WRITE_RESULT_UNKNOWN: 工具 ${toolId} 首次调用失败且远端结果未知（可能已生效），`
+          `MCP_WRITE_RESULT_UNKNOWN: 工具 ${record.toolId} 首次调用失败且远端结果未知（可能已生效），`
           + `为防重复提交未自动重试；请先核实远端状态再决定是否重发。原始错误：${safeMessage}`,
         );
         throw redactedMcpError(unknown, servers);
       }
       try {
+        // S3 single-flight：读重试与其他会话共享同一次重连（不并发关两个
+        // client——「不同会话的读重试不能无记录地关闭另一个仍在使用的在途
+        // 写连接」）。
         const client = await this.reconnect(state);
-        const retried = await client.callTool(
-          { name: record.toolName, arguments: args },
-          { signal: options.signal, timeout },
-        );
+        const retried = await this.callTracked(state, client, { name: record.toolName, arguments: args }, { signal: options.signal, timeout });
         return redactMcpPayload(retried, servers);
       } catch (retryError) {
         throw redactedMcpError(retryError, servers);
@@ -848,7 +891,47 @@ export class McpToolProvider {
     }
   }
 
+  /** 物理调用在途登记（S3）：登记→执行→摘除；reconnect 排水等待读
+   * inFlight——集合只含仍在等**旧代 client 结果**的物理调用（本调用体的重连
+   * 发起者的物理调用已 throw 结算并摘除，不自等）。 */
+  private callTracked(state: ConnectedState, client: McpClientLike, params: { name: string; arguments?: Record<string, unknown> }, callOptions: { signal?: AbortSignal; timeout: number }): Promise<unknown> {
+    const attempt = client.callTool(params, { signal: callOptions.signal, timeout: callOptions.timeout });
+    state.inFlight.add(attempt);
+    void attempt.catch(() => {}).finally(() => {
+      state.inFlight.delete(attempt);
+    });
+    return attempt;
+  }
+
+  /**
+   * 失败重连——#165 S3 single-flight（方案 §3.3「同一 MCP server 的失败重连
+   * 实行 single-flight，按客户端代区分在途调用」）：同 server 并发失败共享
+   * 同一次重连 Promise；重连成功递增 generation。关旧 client 前对本代在途做
+   * **有界**排水（至多一个 timeoutMs 周期）——排干=旧代在途写拿到真实终态；
+   * 排不干=照常关闭，那些调用经 PIT #61 具名 MCP_WRITE_RESULT_UNKNOWN 收口
+   * （真实或未知终态二选一，绝无记录地悬挂/掐断）。
+   */
   private async reconnect(state: ConnectedState): Promise<McpClientLike> {
+    const inFlightReconnect = this.reconnectsInFlight.get(state.serverId);
+    if (inFlightReconnect) return inFlightReconnect;
+    const attempt = this.reconnectOnce(state).finally(() => {
+      this.reconnectsInFlight.delete(state.serverId);
+    });
+    this.reconnectsInFlight.set(state.serverId, attempt);
+    return attempt;
+  }
+
+  private async reconnectOnce(state: ConnectedState): Promise<McpClientLike> {
+    // 有界排水：旧代在途（写/读）等待其真实终态，最多一个 timeout 周期。
+    if (state.inFlight.size > 0) {
+      await Promise.race([
+        Promise.allSettled([...state.inFlight]),
+        new Promise<'drain-timeout'>((resolve) => {
+          const timer = setTimeout(() => resolve('drain-timeout'), Math.max(1_000, state.server.timeoutMs));
+          timer.unref?.();
+        }),
+      ]);
+    }
     await closeMcpClient(state.client);
     const nextIndex = state.activeCandidateIndex + 1 < state.candidates.length
       ? state.activeCandidateIndex + 1
@@ -867,6 +950,7 @@ export class McpToolProvider {
         state.server = candidate;
         state.activeCandidateIndex = index;
         state.client = client;
+        state.generation += 1;
         state.lastConnectedAt = this.nowIso();
         state.lastError = undefined;
         const listed = await listAllTools(client, candidate.timeoutMs);

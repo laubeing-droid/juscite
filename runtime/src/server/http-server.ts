@@ -236,8 +236,10 @@ export interface DshPluginApiFace {
   /** 步4（U-02 收口）：插件工具目录记录（activeCtx 在册模块的 ToolDecl 投影）。 */
   toolCatalogRecords(): Array<{ module: string; name: string; description: string; inputSchema: Record<string, unknown>; policy: 'auto' | 'on-request' | 'never' }>;
   /** 步4（U-02 收口）：`moduleHost().toolsOf(...).run(args, jctx)` 生产消费
-   * （ToolDecl.run=shimExecPipeline 全管线：waterfall→I-3 审批→guard→execute）。 */
-  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string }): Promise<{ module: string; result: Record<string, unknown> }>;
+   * （ToolDecl.run=shimExecPipeline 全管线：waterfall→I-3 审批→guard→execute）。
+   * #165 S3：jctx.signal=绑定回合信号（Pi 进程内臂；宿主接口合并 exec.signal，
+   * 取消贯通；回环 HTTP 面不传=undefined 零变化）。 */
+  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal }): Promise<{ module: string; result: Record<string, unknown> }>;
 }
 
 /** 批4-01：DSH 插件 client 半端清单项（源包目录内的 client 入口文件）。 */

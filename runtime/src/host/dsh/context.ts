@@ -28,6 +28,7 @@
  * 不提供（Proxy 拒绝）：ctx.emit（架-2 口径：插件可订阅不可私造）、ctx.plugin/
  * loader/get/set/extend/isolate/intercept/timer（Cordis 框架内部面）。
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventBus } from '../../server/events.js';
 import { assertDirectoryKind } from '../event-directory.js';
 import { DshBridgeError } from './errors.js';
@@ -135,9 +136,21 @@ export interface DshPluginContextOptions {
   audit: DshCounterAudit;
 }
 
-/** 一次工具调用期的服务绑定（宿主管线构造；ctx.services 闭包读它）。 */
+/** 一次工具调用期的服务绑定（宿主管线构造；ctx.services 闭包经
+ * AsyncLocalStorage 作用域读取——#165 S3 异步隔离）。 */
 export interface DshCallScope {
   threadId: string;
+  /** 本次调用的关联键（Pi 面=Pi toolCallId；缺省由 hub 生成）。 */
+  callId?: string;
+}
+
+/** ALS 作用域内的活调用资格（进入时 open；runInCallScope finally 关闭）。
+ * 派生异步回调在 run 返回后仍能经 ALS 读到本对象——`closed` 标志即「调用
+ * 资格已结算/取消」，迟到的审批/提问/写入/进度入口先核对它再继续。 */
+interface LiveCall {
+  threadId: string;
+  callId: string;
+  closed: boolean;
 }
 
 export class DshPluginContext {
@@ -146,8 +159,16 @@ export class DshPluginContext {
    * 宿主把 face（不是 this 本体）交给插件 apply。 */
   readonly face: DshServiceAccess;
   private readonly opts: DshPluginContextOptions;
-  /** 当前工具调用期（宿主管线 set/unset；ask 的线程归属来源）。 */
-  private callScope: DshCallScope | undefined;
+  /**
+   * #165 S3 异步隔离（方案 §3.3；§2 缺口表「宿主每插件一个 DshPluginContext，
+   * 用单个可覆盖的 callScope 保存线程」）：私有单值 callScope 换成 Node 原生
+   * AsyncLocalStorage 绑定的调用上下文——并发工具调用各持 ALS 作用域（串案
+   * 同名工具并发不再共享/互覆线程归属），waterfall、审批等待、执行链全部
+   * 覆盖；派生异步回调退出后仍能读到本作用域，`closed` 资格标志供迟到入口
+   * 具名拒绝。公开 ctx 形状零变化（face 一次构造；ALS 只影响内部归属解析）。
+   */
+  private readonly callScopes = new AsyncLocalStorage<LiveCall>();
+  private liveCallSeq = 0;
   /** 斜杠命令登记面（四键先行；调用面=具名残项）。 */
   readonly commands: { register: (cmd: DshCommandRecord) => () => void };
 
@@ -195,21 +216,43 @@ export class DshPluginContext {
     );
   }
 
-  /** 宿主管线在每次工具调用进入/离开时绑定线程归属。 */
-  enterCallScope(scope: DshCallScope): void {
-    this.callScope = scope;
+  /**
+   * 宿主管线在每次工具调用进入时绑定线程归属，覆盖完整 waterfall、等待和
+   * 执行链（host.ts shimExecPipeline 的 async 体整体入 run）。返回时（正常
+   * 结算/取消/抛错）关闭调用资格：迟到的审批/提问/写入/进度入口读到
+   * `closed=true` 具名拒绝，不进活动回合。
+   */
+  runInCallScope<T>(scope: DshCallScope, fn: () => Promise<T>): Promise<T> {
+    const live: LiveCall = {
+      threadId: scope.threadId,
+      callId: scope.callId?.trim() || `call_${++this.liveCallSeq}`,
+      closed: false,
+    };
+    return this.callScopes.run(live, fn).finally(() => {
+      live.closed = true;
+    });
   }
 
-  exitCallScope(): void {
-    this.callScope = undefined;
+  /**
+   * 作用域归属解析（审批/提问/workingDirectory/存储/事件依赖同一作用域）：
+   * 无作用域（脱离工具调用的独立管理入口）→ undefined（调用方沿用现有权限
+   * 规则）；作用域在场但已关闭（派生异步回调迟到）→ 具名拒绝。
+   */
+  currentCall(): LiveCall | undefined {
+    const live = this.callScopes.getStore();
+    if (!live) return undefined;
+    if (live.closed) {
+      throw new DshBridgeError('bridge_call_scope_closed', `${this.pluginId}: tool call ${live.callId} (thread ${live.threadId}) has already settled - late approval/question/progress entry refused (named, fail closed)`);
+    }
+    return live;
   }
 
   private requireCallScope(at: string): string {
-    const threadId = this.callScope?.threadId;
-    if (!threadId) {
+    const live = this.currentCall();
+    if (!live) {
       throw new DshBridgeError('bridge_bad_decl', `${this.pluginId}: ${at} outside a tool-call scope has no thread ownership (asks ride the running turn, I-3/A7 semantics)`);
     }
-    return threadId;
+    return live.threadId;
   }
 
   /** Cordis inject 语义子集：服务已就绪（静态装配）→ 立即回调（P1 §3.2 同款）。
@@ -307,9 +350,20 @@ export class DshPluginContext {
     if (injected.has('approval')) {
       holder.approval = {
         request: (req?: { threadId?: string; tool?: string; args?: Record<string, unknown> }) =>
-          this.auditAsync('approval', 'request', () =>
-            o.services.approvalRequest({ threadId: req?.threadId ?? this.callScope?.threadId ?? '', tool: req?.tool, args: req?.args }),
-          (r) => r),
+          this.auditAsync('approval', 'request', () => {
+            // #165 S3（方案 §3.3）：插件显式填写 thread 与 ALS 作用域冲突 =
+            // 具名拒绝（不静默改写归属；§2 缺口表「插件主动审批支持显式填写
+            // thread」）。无显式 thread 时沿用作用域归属（requireCallScope 同
+            // 判：作用域缺席=具名拒绝，关闭=具名拒绝）。
+            const explicit = req?.threadId;
+            if (explicit !== undefined && explicit !== '') {
+              const live = this.currentCall();
+              if (live && live.threadId !== explicit) {
+                throw new DshBridgeError('bridge_bad_decl', `${o.pluginId}: explicit approval threadId ${JSON.stringify(explicit)} conflicts with the tool-call scope thread ${live.threadId} (named refusal, I-3/A7 attribution)`);
+              }
+            }
+            return o.services.approvalRequest({ threadId: explicit ?? this.requireCallScope('approval.request'), tool: req?.tool, args: req?.args });
+          }, (r) => r),
       };
     }
     if (injected.has('userQuestions')) {

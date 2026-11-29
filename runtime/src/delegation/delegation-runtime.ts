@@ -242,7 +242,10 @@ function budgetRefusal(message: string): RuntimeApiError {
 export class DelegationRuntime {
   private active = 0;
   private childSeq = 0;
-  /** callId -> record (chip correlation for the delegate's completion frames). */
+  /** `<parentTurnId>|<callId>` -> record（chip correlation for the delegate's
+   * completion frames）。#165 S3（方案 §3.3 召集子任务）：键=父回合×工具调用键
+   * ——供应商原始工具 ID 只在同一次模型请求上下文配对，跨回合同名 callId 不
+   * 再可能串chip。 */
   private callIndex = new Map<string, ChildRunRecord>();
   private readonly fileStore: FileDelegationStore;
 
@@ -289,16 +292,25 @@ export class DelegationRuntime {
     return false;
   }
 
+  /** callIndex 复合键（父回合×调用键）。 */
+  private callKey(parentTurnId: string, callId: string): string {
+    return `${parentTurnId}|${callId}`;
+  }
+
   /** The renderer chip payload for a delegate_task call's completion frames
-   * (opencode-delegate wires this; undefined before/without a child run). */
-  childOfCall(callId: string): ChildRunWire | undefined {
-    const record = this.callIndex.get(callId);
+   * (delegate wires this; undefined before/without a child run).
+   * #165 S3：`parentTurnId` 在场时按复合键精确查找；缺席时按调用键回溯扫描
+   * （兼容旧调用面形状）。 */
+  childOfCall(callId: string, parentTurnId?: string): ChildRunWire | undefined {
+    const record = parentTurnId
+      ? this.callIndex.get(this.callKey(parentTurnId, callId))
+      : [...this.callIndex.values()].reverse().find((entry) => entry.callId === callId);
     return record ? this.childWire(record) : undefined;
   }
 
   /** The full record face for the internal HTTP route response. */
   recordOfCall(callId: string): ChildRunRecord | undefined {
-    return this.callIndex.get(callId);
+    return [...this.callIndex.values()].reverse().find((entry) => entry.callId === callId);
   }
 
   childWire(record: ChildRunRecord): ChildRunWire {
@@ -314,7 +326,13 @@ export class DelegationRuntime {
 
   /** Run one bounded child agent task (original DelegationRuntime.runChild,
    * translated: the executor is this process's TurnManager). Resolves with the
-   * final record; budget refusals throw the named RuntimeApiError. */
+   * final record; budget refusals throw the named RuntimeApiError.
+   * #165 S3（方案 §3.3 召集子任务）：
+   *  - 并发额度在**首次 await 前预留**（旧序在 fileStore.list/upsert 两次
+   *    await 之后才 +1，窗口内并发 runChild 可双过闸），所有失败路线经
+   *    finally 归还（额度不漏）；
+   *  - 按（父回合×工具调用键）去重：同键 running 记录在册时幂等返回原 run，
+   *    不再派生重复子任务（供应商重试/同响应重复调用同键收敛）。 */
   async runChild(input: {
     parentThreadId: string;
     parentTurnId: string;
@@ -326,80 +344,88 @@ export class DelegationRuntime {
   }): Promise<ChildRunRecord> {
     const { store, turns, config } = this.opts;
     if (!config.enabled) throw budgetRefusal('delegation is disabled by config');
-    if (this.active >= config.maxParallel) throw budgetRefusal('delegation parallel budget exhausted');
-    const existing = await this.fileStore.list(input.parentThreadId);
-    if (existing.length >= config.maxChildRuns) throw budgetRefusal('delegation child-run budget exhausted');
-
-    const parent = store.getThread(input.parentThreadId);
-    if (!parent) throw new RuntimeApiError('not_found', `parent thread ${input.parentThreadId} not found`, 404);
-    const parentTurn = store.getTurn(input.parentTurnId);
-    if (!parentTurn || parentTurn.thread_id !== input.parentThreadId) {
-      throw new RuntimeApiError('not_found', `parent turn ${input.parentTurnId} not found on thread ${input.parentThreadId}`, 404);
+    // 同键去重（先于额度预留——幂等命中不占新额度）
+    const callId = input.callId?.trim();
+    if (callId) {
+      const dupe = this.callIndex.get(this.callKey(input.parentTurnId, callId));
+      if (dupe && dupe.status === 'running') return dupe;
     }
-
-    const now = new Date().toISOString();
-    // original child-thread identity: the child thread row's id IS the childId
-    const id = `child_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    const childThreadId = id;
-    const workspace = input.workspace?.trim() || parent.workspace || undefined;
-    const model = input.model?.trim() || parent.model || undefined;
-    const childTitle = `Child agent: ${input.label?.trim() || id}`;
-    store.createThread({
-      id: childThreadId,
-      title: childTitle,
-      status: 'idle',
-      mode: 'agent',
-      workspace,
-      model,
-      opencode_session: null,
-      relation: null,
-      parent_thread_id: input.parentThreadId,
-      forked_from_thread_id: null,
-      forked_from_title: null,
-      forked_at: null,
-      forked_from_message_count: null,
-      forked_from_turn_count: null,
-      goal: null,
-      todos: null,
-    });
-    // thread_created on the child topic (same frame the POST /v1/threads route
-    // emits - the sidebar/thread list picks the child session up like any one)
-    this.opts.bus.emit(childThreadId, 'thread_created', { title: childTitle, status: 'idle' });
-
-    let record: ChildRunRecord = {
-      id,
-      parentThreadId: input.parentThreadId,
-      parentTurnId: input.parentTurnId,
-      ...(input.label?.trim() ? { label: input.label.trim() } : {}),
-      prompt: input.prompt,
-      ...(workspace ? { workspace } : {}),
-      ...(model ? { model } : {}),
-      status: 'running',
-      usage: { promptTokens: 0, completionTokens: 0, reasoningTokens: 0, totalTokens: 0, turns: 0 },
-      createdAt: now,
-      updatedAt: now,
-      ...(input.callId?.trim() ? { callId: input.callId.trim() } : {}),
-      childThreadId,
-      childTurnId: '',
-    };
-    await this.fileStore.upsert(record);
-    if (record.callId) this.callIndex.set(record.callId, record);
-    // parent-side milestone frame #1: the renderer chip goes live while the
-    // child runs (streaming item discipline, B6 tool-stream channel)
-    this.emitMilestone(record, 'running', {
-      phase: 'running',
-      childId: record.id,
-      childThreadId,
-      prompt: record.prompt,
-    });
+    if (this.active >= config.maxParallel) throw budgetRefusal('delegation parallel budget exhausted');
     this.active += 1;
+    let record: ChildRunRecord | undefined;
+    let childThreadId = '';
     try {
+      const existing = await this.fileStore.list(input.parentThreadId);
+      if (existing.length >= config.maxChildRuns) throw budgetRefusal('delegation child-run budget exhausted');
+
+      const parent = store.getThread(input.parentThreadId);
+      if (!parent) throw new RuntimeApiError('not_found', `parent thread ${input.parentThreadId} not found`, 404);
+      const parentTurn = store.getTurn(input.parentTurnId);
+      if (!parentTurn || parentTurn.thread_id !== input.parentThreadId) {
+        throw new RuntimeApiError('not_found', `parent turn ${input.parentTurnId} not found on thread ${input.parentThreadId}`, 404);
+      }
+
+      const now = new Date().toISOString();
+      // original child-thread identity: the child thread row's id IS the childId
+      const id = `child_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      childThreadId = id;
+      const workspace = input.workspace?.trim() || parent.workspace || undefined;
+      const model = input.model?.trim() || parent.model || undefined;
+      const childTitle = `Child agent: ${input.label?.trim() || id}`;
+      store.createThread({
+        id: childThreadId,
+        title: childTitle,
+        status: 'idle',
+        mode: 'agent',
+        workspace,
+        model,
+        opencode_session: null,
+        relation: null,
+        parent_thread_id: input.parentThreadId,
+        forked_from_thread_id: null,
+        forked_from_title: null,
+        forked_at: null,
+        forked_from_message_count: null,
+        forked_from_turn_count: null,
+        goal: null,
+        todos: null,
+      });
+      // thread_created on the child topic (same frame the POST /v1/threads route
+      // emits - the sidebar/thread list picks the child session up like any one)
+      this.opts.bus.emit(childThreadId, 'thread_created', { title: childTitle, status: 'idle' });
+
+      record = {
+        id,
+        parentThreadId: input.parentThreadId,
+        parentTurnId: input.parentTurnId,
+        ...(input.label?.trim() ? { label: input.label.trim() } : {}),
+        prompt: input.prompt,
+        ...(workspace ? { workspace } : {}),
+        ...(model ? { model } : {}),
+        status: 'running',
+        usage: { promptTokens: 0, completionTokens: 0, reasoningTokens: 0, totalTokens: 0, turns: 0 },
+        createdAt: now,
+        updatedAt: now,
+        ...(callId ? { callId } : {}),
+        childThreadId,
+        childTurnId: '',
+      };
+      await this.fileStore.upsert(record);
+      if (record.callId) this.callIndex.set(this.callKey(record.parentTurnId, record.callId), record);
+      // parent-side milestone frame #1: the renderer chip goes live while the
+      // child runs (streaming item discipline, B6 tool-stream channel)
+      this.emitMilestone(record, 'running', {
+        phase: 'running',
+        childId: record.id,
+        childThreadId,
+        prompt: record.prompt,
+      });
       // the child turn IS a real turn (guardrails / approval policy / skill +
       // memory injection ride the same TurnManager path as any turn)
       const started = turns.startTurn(childThreadId, { prompt: input.prompt, model });
       record = { ...record, childTurnId: started.turnId, updatedAt: this.now() };
       await this.fileStore.upsert(record);
-      if (record.callId) this.callIndex.set(record.callId, record);
+      if (record.callId) this.callIndex.set(this.callKey(record.parentTurnId, record.callId), record);
 
       const final = await this.awaitChildTurn(record);
       record = {
@@ -411,7 +437,7 @@ export class DelegationRuntime {
         updatedAt: this.now(),
       };
       await this.fileStore.upsert(record);
-      if (record.callId) this.callIndex.set(record.callId, record);
+      if (record.callId) this.callIndex.set(this.callKey(record.parentTurnId, record.callId), record);
       // parent-side milestone frame #2 (final): summary + usage + chip final state
       this.emitMilestone(record, 'final', {
         phase: 'final',
@@ -430,9 +456,10 @@ export class DelegationRuntime {
       return record;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      if (!record) throw err; // budget/validation refusal before any ledger row - the refusal IS the named terminal
       record = { ...record, status: 'failed', error: message, updatedAt: this.now() };
       await this.fileStore.upsert(record);
-      if (record.callId) this.callIndex.set(record.callId, record);
+      if (record.callId) this.callIndex.set(this.callKey(record.parentTurnId, record.callId), record);
       this.emitMilestone(record, 'final', {
         phase: 'final',
         childId: record.id,
@@ -443,6 +470,7 @@ export class DelegationRuntime {
       });
       return record;
     } finally {
+      // 所有失败路线归还（含预算拒绝/回合创建抛错/父取消收尾）
       this.active -= 1;
     }
   }

@@ -33,6 +33,7 @@ import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachm
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
+import { createPiToolCatalog } from '../tools/pi-tool-catalog.js';
 import { delimiter } from 'node:path';
 import { LCCC_MARKER } from '../modules/law-library.js';
 
@@ -221,6 +222,10 @@ function main(): void {
   // end. Also wired into TurnManager: a parked turn is waiting for a human,
   // not silent (silence-guardrail skip).
   const userInputGate = new UserInputGate();
+  // #165 S3（方案 §3.3 ⑦）：request_office_fallback 的（线程,回合）资格真源
+  // 上提装配层——Pi 工具目录（请求级资格广告+回合结束清除）与既有
+  // /v1/runtime/office-fallback/* 面同读一份注册表。
+  const officeFallback = new OfficeFallbackRegistry();
   // asking policies 惯例注记（#165 S2）：旧核 kernel-side MCP 超时 park 面随
   // sidecar 退役（approvalPark 不再存在）；询问策略的审批 parking 现由
   // ApprovalGate/工具执行链自有面承载（S3 串案步接线）。
@@ -345,6 +350,28 @@ function main(): void {
       external: mcpProvider,
       delegateKind,
     });
+    // #165 S3（方案 §3.3 ①②⑦）：进程内执行臂+请求级真实权限目录——三真源
+    // （静态族 juscite-gui-tools / DSH dshToolCatalogRecords / 外部
+    // McpToolProvider）生成 Pi 声明；DSH 走 runPluginTool 全管线（审批只由
+    // 该链一次），静态/外部走应用内执行入口（审批直驱 askToolApproval 显式
+    // 回合归属一次）；冲突具名拒绝；mcp_call 对真实目标再校验本轮可见权限与
+    // 参数。DSH 宿主在下方装配——经 dshHostRef 惰性取（挂载前目录诚实空面，
+    // 结算后逐请求刷新可见）。
+    const piToolCatalog = createPiToolCatalog({
+      store,
+      bus,
+      approvalPolicy: config.approvalPolicy ?? 'auto',
+      gate,
+      userInputGate,
+      officeFallback,
+      dshToolCatalogRecords: () => dshHostRef.current?.dshToolCatalogRecords() ?? [],
+      dshRunTool: (toolName, args, jctx) => {
+        const host = dshHostRef.current;
+        if (!host) throw new Error(`unknown DSH plugin tool: ${toolName} (plugin host not mounted yet)`);
+        return host.runPluginTool(toolName, args, jctx);
+      },
+      ...(mcpProvider ? { mcp: mcpProvider } : {}),
+    });
     piDelegate = new PiDelegate(
       piBundle,
       {
@@ -360,14 +387,16 @@ function main(): void {
         skills: pluginSkillResolver(skillsFace),
         // C1 记忆注入（server/memory.ts face 仍是唯一写者）
         ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
-        // A8 子代理委派：renderer child payload 挂 delegate_task 完成帧（lazy ref）
-        delegation: { childOfCall: (callId: string) => delegation?.childOfCall(callId) },
+        // A8 子代理委派：renderer child payload 挂 delegate_task 完成帧（lazy
+        // ref；#165 S3 复合键=父回合×调用键）
+        delegation: { childOfCall: (callId: string, parentTurnId?: string) => delegation?.childOfCall(callId, parentTurnId) },
+        // #165 S3：请求级工具目录（每回合+Pi prepareNextTurn 逐请求刷新）
+        toolDirectory: (turn) => piToolCatalog.liveDirectory(turn),
+        // #165 S3：office fallback 资格随回合取消/结束清除
+        officeFallback,
         // S2 提示词层系统指引（B5 法源指引；旧核 AGENTS.md project-rules 通道
         // 随 sidecar 退役，Pi 以 Agent systemPrompt 承载）
         ...(legalGuidance.length > 0 ? { systemGuidance: legalGuidance } : {}),
-        // S3 串案步接真实登记目录（dshToolCatalogRecords/McpToolProvider/静态
-        // 注册面生成 AgentTool 声明）；S2 交付机制缝（tools 未接线=零声明，
-        // 诚实缺位不冒充目录）。
       },
       store,
     );
@@ -541,7 +570,8 @@ function main(): void {
     userInputGate,
     mcpFace,
     mcpProvider,
-    officeFallback: new OfficeFallbackRegistry(),
+    // #165 S3：与 Pi 工具目录共享同一注册表（装配层上提单例）
+    officeFallback,
     memoryStore,
     attachmentStore,
     delegation,

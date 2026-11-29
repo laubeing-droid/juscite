@@ -26,10 +26,10 @@
  */
 import { runtimeFetch } from './runtime-face.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';
-import type { ToolDef } from './mcp-server.js';
-
-// （类型引用说明：ToolDef 仅 type import，编译期擦除——本文件与 mcp-server.ts
-// 无运行时循环依赖：mcp-server 值引用本文件的 FIRST_PARTY_TOOL_DEFS。）
+// #165 S3：ToolDef 类型真源随执行层提炼迁 tools/juscite-gui-tools.ts（仅
+// type import，编译期擦除——本文件与 juscite-gui-tools.ts 无运行时循环依赖：
+// juscite-gui-tools 值引用本文件的 FIRST_PARTY_TOOL_DEFS）。
+import type { ToolDef } from './juscite-gui-tools.js';
 
 const string = (description: string) => ({ type: 'string', description });
 const number = (description: string) => ({ type: 'number', description });

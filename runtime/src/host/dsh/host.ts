@@ -321,7 +321,7 @@ export class DshPluginHost {
    * shimExecPipeline 全管线（waterfall → I-3 审批 park → guard → execute，
    * host.ts shimExecPipeline），审批参数取 ToolDecl.policy；路由级不再前置
    * 审批（防双停）。POST /v1/runtime/mcp/call juscite-dsh 分支消费。 */
-  async runPluginTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string }): Promise<{ module: string; result: Record<string, unknown> }> {
+  async runPluginTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal }): Promise<{ module: string; result: Record<string, unknown> }> {
     for (const [pluginId] of this.activeCtx) {
       const decl = this.host.toolsOf(pluginId).find((t) => t.name === toolName);
       if (decl) {
@@ -677,40 +677,56 @@ export class DshPluginHost {
     pluginId: string,
     definition: DshToolDefinition,
     args: Record<string, unknown>,
-    jctx: { threadId: string; turnId?: string; mode: string; callId?: string; workspace?: string },
+    jctx: { threadId: string; turnId?: string; mode: string; callId?: string; workspace?: string; signal?: AbortSignal },
   ): Promise<Record<string, unknown>> {
     // 精确归属（评审 F1）：按工具所属插件查柄——多插件挂载互不串行
     const dshCtx = this.activeCtx.get(pluginId)?.dsh;
-    // 架-3 ①: tools/pre-execute waterfall（DSH 串行语义：首个不调 next 的
-    // 监听器定夺；next() 放行到下一监听器；无监听器 = allow）
-    let decision: DshPreExecuteDecision = { kind: 'allow' };
-    for (const entry of this.waterfallEntries('tools/pre-execute')) {
-      let advanced = false;
-      const exec = buildExec(definition.name, args, jctx);
-      const result = await entry.handler(exec, async () => {
-        advanced = true;
-        return 'next' as const;
-      });
-      if (!advanced) {
-        decision = normalizeDecision(result, entry.pluginId);
-        break;
+    // #165 S3 异步隔离（方案 §3.3）：callScope 单值换 ALS——整条管线
+    // （waterfall→审批等待→guard→execute）在 runInCallScope 作用域内执行，
+    // 并发调用各持归属；退出（结算/取消/抛错）即关闭调用资格，派生异步回调
+    // 的迟到入口经 ctx.currentCall() 具名拒绝。
+    const run = async (): Promise<Record<string, unknown>> => {
+      // 取消贯通核对（方案 §3.3「在等待审批之前、等待返回和最终准入前检查
+      // 该调用仍有效」）：合并信号已中止 → 具名取消，不再 park/execute。
+      const assertCallAlive = (at: string): void => {
+        if (jctx.signal?.aborted) {
+          throw new RuntimeApiError('aborted', `tool ${definition.name} call ${jctx.callId ?? ''} on thread ${jctx.threadId} was cancelled before ${at} (turn signal bound at the host interface)`, 499);
+        }
+      };
+      // 架-3 ①: tools/pre-execute waterfall（DSH 串行语义：首个不调 next 的
+      // 监听器定夺；next() 放行到下一监听器；无监听器 = allow）
+      let decision: DshPreExecuteDecision = { kind: 'allow' };
+      for (const entry of this.waterfallEntries('tools/pre-execute')) {
+        let advanced = false;
+        const exec = buildExec(definition.name, args, jctx);
+        const result = await entry.handler(exec, async () => {
+          advanced = true;
+          return 'next' as const;
+        });
+        if (!advanced) {
+          decision = normalizeDecision(result, entry.pluginId);
+          break;
+        }
       }
-    }
-    if (decision.kind === 'deny' || decision.kind === 'cancel') {
-      throw new RuntimeApiError('forbidden', `tool ${definition.name} refused by tools/pre-execute (${decision.kind}${decision.reason ? `: ${decision.reason}` : ''})`, 403);
-    }
-    dshCtx?.enterCallScope({ threadId: jctx.threadId });
-    try {
+      if (decision.kind === 'deny' || decision.kind === 'cancel') {
+        throw new RuntimeApiError('forbidden', `tool ${definition.name} refused by tools/pre-execute (${decision.kind}${decision.reason ? `: ${decision.reason}` : ''})`, 403);
+      }
       // 架-3 ②: waterfall 'ask' → I-3 parking（同一 gate、同一 TTL fail-closed；
-      // 闭集映射：allow→allowed-once（放行）/deny→rejected/expired→unavailable）
+      // 闭集映射：allow→allowed-once（放行）/deny→rejected/expired→unavailable）。
+      // #165 S3：审批归属走显式绑定回合（jctx.turnId；askToolApproval S3 缝）
+      // ——不再按「当前活跃回合」反查。
       let parked = false;
       if (decision.kind === 'ask') {
+        assertCallAlive('the approval park');
         const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
           threadId: jctx.threadId,
           tool: definition.name,
           args,
           toolPolicy: 'on-request',
+          ...(jctx.turnId !== undefined ? { turnId: jctx.turnId } : {}),
         });
+        // 最终准入前再核对（等待窗内回合可能已被取消/护栏收敛）
+        assertCallAlive('final admission (after the waterfall ask)');
         if (r.required && r.decision !== 'allow') {
           throw new RuntimeApiError('forbidden', `tool ${definition.name} not approved (decision=${r.decision}; DSH closed-set: rejected/cancelled/unavailable all refuse)`, 403);
         }
@@ -721,12 +737,15 @@ export class DshPluginHost {
       // auto 读面 = {required:false} 直行、on-request 写面 park、never 具名拒
       // （askToolApproval 既有语义，与既有 MCP 执行器门同表）
       if (!parked) {
+        assertCallAlive('the policy park');
         const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
           threadId: jctx.threadId,
           tool: definition.name,
           args,
           toolPolicy: dshToolPolicyOf(definition),
+          ...(jctx.turnId !== undefined ? { turnId: jctx.turnId } : {}),
         });
+        assertCallAlive('final admission (after the policy park)');
         if (r.required && r.decision !== 'allow') {
           throw new RuntimeApiError('forbidden', `tool ${definition.name} not approved (decision=${r.decision})`, 403);
         }
@@ -746,14 +765,15 @@ export class DshPluginHost {
           throw new RuntimeApiError('forbidden', `tool ${definition.name} denied by tools.guard (monotonic; registered by ${g.pluginId}): ${reason}`, 403);
         }
       }
+      assertCallAlive('dispatch');
       const result = await definition.execute(args, exec);
       if (typeof result !== 'object' || result === null || Array.isArray(result)) {
         throw new DshBridgeError('bridge_bad_decl', `tool ${definition.name}: execute must return a canonical JSON object (DSH ToolDefinition contract)`);
       }
       return result as Record<string, unknown>;
-    } finally {
-      dshCtx?.exitCallScope();
-    }
+    };
+    if (!dshCtx) return run();
+    return dshCtx.runInCallScope({ threadId: jctx.threadId, ...(jctx.callId !== undefined ? { callId: jctx.callId } : {}) }, run);
   }
 
   // ---- 杂项 ----
