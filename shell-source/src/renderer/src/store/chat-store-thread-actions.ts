@@ -411,51 +411,12 @@ export function createThreadActions(
       return false
     }
     const p = getProvider()
+    // #165 S4.1 ④：忙线程普通发送显式申请服务端排队（queue:true + 稳定
+    // clientRequestId）——本地 queuedMessages 第二次派发随服务端持久队列退役；
+    // 排队输入即时入时间线（item_created SSE），FIFO/幂等/重启恢复以服务端
+    // SQLite 接纳为同一事实（多窗口/tab 切换/SSE 恢复一致）。
     const hasPendingActiveTurn = get().blocks.some(hasPendingRuntimeWork)
-    if (get().busy || hasPendingActiveTurn) {
-      const now = Date.now()
-      const activeThreadId = get().activeThreadId
-      const threadSnap = activeThreadId
-        ? get().threads.find((thread) => thread.id === activeThreadId)
-        : undefined
-      const clawModel = activeClawChannel(get())?.model
-      const overrideModel = overrides?.model?.trim()
-      const composerModel =
-        overrideModel ?? (get().route === 'claw' && clawModel ? clawModel : get().composerModel.trim())
-      const userModelChip =
-        overrides?.modelLabel ?? optimisticUserModelLabel(composerModel, threadSnap?.model)
-      const displayText = overrides?.displayText?.trim()
-      const reasoningEffort = overrides?.reasoningEffort?.trim()
-      const attachmentIds = overrides?.attachmentIds?.filter((id) => id.trim().length > 0)
-      const attachments = overrides?.attachments?.filter((attachment) => attachment.id.trim().length > 0)
-      const quoted = overrides?.quoted?.filter((ref) => ref.text.trim().length > 0)
-      set((s) => ({
-        queuedMessages: [
-          ...s.queuedMessages,
-          {
-            id: `q-${now}-${s.queuedMessages.length}`,
-            text: trimmedText,
-            ...(displayText ? { displayText } : {}),
-            ...(mode ? { mode } : {}),
-            ...(composerModel ? { model: composerModel } : {}),
-            ...(userModelChip ? { modelLabel: userModelChip } : {}),
-            ...(reasoningEffort ? { reasoningEffort } : {}),
-            ...(overrides?.guiPlan ? { guiPlan: overrides.guiPlan } : {}),
-            ...(attachmentIds?.length ? { attachmentIds } : {}),
-            ...(attachments?.length ? { attachments } : {}),
-            ...(quoted?.length ? { quoted } : {})
-          }
-        ],
-        error: null,
-        runtimeErrorDetail: null
-      }))
-      // UI/runtime can briefly drift (busy=false while runtime still has an active turn).
-      // Kick recovery so queued input drains as soon as the in-flight turn settles.
-      if (!get().busy && hasPendingActiveTurn) {
-        void get().recoverActiveTurn()
-      }
-      return true
-    }
+    const threadBusyAtSend = get().busy || hasPendingActiveTurn
     const now = Date.now()
     const queued = overrides?.queued
     const userBlockId = queued?.id ?? `u-${now}`
@@ -629,7 +590,10 @@ export function createThreadActions(
         ...(runtimeDisplayText ? { displayText: runtimeDisplayText } : {}),
         ...((queued?.guiPlan ?? overrides?.guiPlan) ? { guiPlan: queued?.guiPlan ?? overrides?.guiPlan } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
-        ...(quoted.length ? { quoted } : {})
+        ...(quoted.length ? { quoted } : {}),
+        // #165 S4.1 ④：忙线程显式排队接纳（409 语义保留给未排队调用；重复
+        // POST 以 clientRequestId 幂等返回原接纳记录）
+        ...(threadBusyAtSend ? { queue: true, clientRequestId: `q-${now}-${Math.random().toString(36).slice(2, 10)}` } : {})
       })
       // Mirror the composer model selection against the runtime's stable
       // user_message item id so the badge survives page refresh / thread

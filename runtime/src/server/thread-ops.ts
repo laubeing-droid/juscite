@@ -4,10 +4,11 @@
  * (juscite-Kun版 dist/services/thread-service.js + routes) and adapted:
  *  - this store keys turns/items globally, so clones draw fresh ids (the
  *    original's per-thread session store kept ids verbatim);
- *  - conversation continuation lives in the opencode kernel session, so fork /
- *    resume also fork the KERNEL session (kernel.session.fork) and compact
- *    triggers the kernel's own context summarization (kernel.session.summarize)
- *    on top of the API-surface compaction item.
+ *  - #165 S4.2/§6.1 行3：会话连续性正本 = Juscite 持久历史（SQLite 已提交
+ *    回合 + Pi 投影恢复）——fork/resume 不再 fork 旧 kernel session（旧
+ *    KernelSessionOps 接口与 kernelFork/summarize 调用随旧核清退，fork/压缩
+ *    /查找全部切 Juscite 已提交锚）；压缩摘要经注入的 summarizer（同一 Pi
+ *    供应商流）或本地文摘回退（具名 summarySource）。
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { EventBus } from './events.js';
@@ -31,13 +32,14 @@ import {
   type TurnItem,
 } from '../contract/types.js';
 
-/** Kernel-session continuation hooks (OpenCodeDelegate implements them; the
- * stub delegate has none - ops degrade to API-only semantics). Best-effort:
- * failures are logged, never surfaced as endpoint failures. */
-export interface KernelSessionOps {
-  forkSession(sessionId: string): Promise<string | undefined>;
-  summarizeSession(threadId: string): Promise<boolean | undefined>;
-}
+/** #165 S4.2 ⑪：压缩摘要来源注入缝——生产=同一 Pi 供应商流的真实摘要请求
+ *（piDelegate.summarizeItems，出站策略/飞行模式闸同流；独立预算+取消信号由
+ * 调用方沿用）；stub/探针/未配置 = 不注入 → 本地文摘回退（summarySource
+ * 'local-digest' 具名）。摘要只用于上下文，事实按原始证据判断。 */
+export type CompactionSummarizer = (
+  head: TurnItem[],
+  signal?: AbortSignal,
+) => Promise<{ summary: string; usage?: { input: number; output: number } }>;
 
 const nowIso = () => new Date().toISOString();
 
@@ -53,9 +55,8 @@ const THREAD_RELATIONS: ThreadRelation[] = ['primary', 'fork', 'side'];
 export async function forkThread(
   store: Store,
   bus: EventBus,
-  kernel: KernelSessionOps | undefined,
   threadId: string,
-  options: { relation?: unknown; title?: unknown },
+  options: { relation?: unknown; title?: unknown; beforeTurnId?: unknown },
   servedModel?: string,
   modelCatalog?: ModelCatalog,
 ): Promise<ContractThread> {
@@ -69,6 +70,15 @@ export async function forkThread(
     }
     relation = options.relation as ThreadRelation;
   }
+  // #165 S4.2 ⑩（编辑后重发分支锚）：可选 beforeTurnId——只克隆该回合之前的
+  // 已提交历史（源回合及其后留在原账可查询）。回合不存在 = 具名 400。
+  let beforeTurnId: string | undefined;
+  if (options.beforeTurnId !== undefined) {
+    if (typeof options.beforeTurnId !== 'string' || !options.beforeTurnId.trim()) throw bad('fork beforeTurnId must be a non-empty string');
+    beforeTurnId = options.beforeTurnId.trim();
+    const anchor = store.listTurnsOfThread(threadId).find((t) => t.id === beforeTurnId);
+    if (!anchor) throw bad(`fork beforeTurnId does not reference a turn of thread ${threadId}`);
+  }
   const title =
     (typeof options.title === 'string' && options.title.trim()) || (relation === 'side' ? `${parent.title} · side` : `${parent.title} fork`);
 
@@ -80,11 +90,8 @@ export async function forkThread(
     forkedFromTitle: parent.title,
     forkedAt: nowIso(),
     copyTodos: true,
+    ...(beforeTurnId ? { beforeTurnId } : {}),
   });
-  // continue the kernel conversation, not just the API history: the kernel
-  // fork carries the full session context into the new session id
-  const kernelSession = parent.opencode_session ? await kernelFork(kernel, parent.opencode_session) : undefined;
-  if (kernelSession) store.setThreadSession(rec.id, kernelSession);
   bus.emit(rec.id, 'thread_created', { title: rec.title, status: rec.status });
   return threadDetail(store, rec.id, servedModel, modelCatalog);
 }
@@ -96,12 +103,14 @@ export async function forkThread(
 export async function resumeThread(
   store: Store,
   bus: EventBus,
-  kernel: KernelSessionOps | undefined,
   sessionId: string,
   options: { workspace?: unknown; model?: unknown; mode?: unknown },
   servedModel?: string,
   modelCatalog?: ModelCatalog,
 ): Promise<ResumeThreadResponse> {
+  // #165 S4.2/§6.1 行3：查找切 Juscite 持久历史——线程 id 直查；旧 session id
+  // 经 threads.opencode_session 的具名只读映射回查（导入/旧客户端兼容；只读，
+  // 新线程零写入）。
   const source = store.getThread(sessionId) ?? store.findThreadBySession(sessionId);
   if (!source) throw notFound(`session ${sessionId}`);
   // the runtime serves exactly one model (servedModel pins the wire face); a
@@ -126,8 +135,6 @@ export async function resumeThread(
     mode,
     ...(workspace !== undefined ? { workspace } : {}),
   });
-  const kernelSession = source.opencode_session ? await kernelFork(kernel, source.opencode_session) : undefined;
-  if (kernelSession) store.setThreadSession(rec.id, kernelSession);
   bus.emit(rec.id, 'thread_created', { title: rec.title, status: rec.status });
 
   const detail = threadDetail(store, rec.id, servedModel, modelCatalog);
@@ -139,10 +146,13 @@ export async function resumeThread(
 }
 
 /** Clone a thread with fresh turn/item ids (snapshot semantics: copy, never
- * borrow - the parent keeps mutating its own rows). Mirrors the original
- * cloneTurnForFork/cloneItemForThread finalization rules: in-flight turns end
- * 'completed' for fork/primary ('aborted', user prompt only, for side), open
- * approval items expire, open user_input items cancel. */
+ * borrow - the parent keeps mutating its own rows). #165 S4.2 ⑩（恢复、分叉）：
+ *  - 正在运行或排队的输入不入分支已执行历史（queued/running 回合一律跳过——
+ *    旧「克隆进行中记录为 completed/aborted」随本口径退役）；
+ *  - beforeTurnId 锚：只克隆该回合之前的已提交历史（编辑后重发分支）；
+ *  - 分支保持经验证的 case/workspace 归属（parent 行原样带过）；interrupted
+ *    工具与审计保留真实状态（failed/aborted 项按原状态克隆，open approval
+ *    过期、open user_input 取消同原语义）。 */
 function cloneThread(
   store: Store,
   source: ThreadRecord,
@@ -156,12 +166,22 @@ function cloneThread(
     copyTodos?: boolean;
     mode?: ThreadMode;
     workspace?: string;
+    beforeTurnId?: string;
   },
 ) {
   const forkId = `thread_${randomUUID()}`;
   const now = nowIso();
   const todosJson = opts.copyTodos && source.todos ? JSON.stringify(rethreadTodos(JSON.parse(source.todos) as ThreadTodoList, forkId, now)) : null;
-  const sourceTurns = store.listTurnsOfThread(source.id);
+  const allSourceTurns = store.listTurnsOfThread(source.id);
+  const anchorIndex = opts.beforeTurnId ? allSourceTurns.findIndex((t) => t.id === opts.beforeTurnId) : -1;
+  const sourceTurns = allSourceTurns.filter((t, index) => {
+    // 在途（queued/running）不入分支已执行历史
+    if (t.status === 'queued' || t.status === 'running') return false;
+    // beforeTurnId 锚：源回合及其后不入克隆（按 listTurnsOfThread 的 created_at
+    // 升序位次精确切，避免同毫秒误切）
+    if (anchorIndex >= 0 && index >= anchorIndex) return false;
+    return true;
+  });
   const userMessageCount = sourceTurns.reduce(
     (sum, t) => sum + store.listItemsOfTurn(t.id).filter((i) => i.kind === 'user_message').length,
     0,
@@ -185,12 +205,9 @@ function cloneThread(
   });
   for (const turn of sourceTurns) {
     const newTurnId = `turn_${randomUUID()}`;
-    const inFlight = turn.status === 'queued' || turn.status === 'running';
-    const turnStatus = opts.relation === 'side' && inFlight ? 'aborted' : inFlight ? 'completed' : turn.status;
-    let items = store.listItemsOfTurn(turn.id);
-    if (opts.relation === 'side' && inFlight) items = items.filter((i) => i.kind === 'user_message');
+    const items = store.listItemsOfTurn(turn.id);
     const clonedItems = items.map((item) => finalizeClonedItem({ ...item, id: `item_${randomUUID()}`, threadId: forkId, turnId: newTurnId }, now));
-    store.createTurn({ id: newTurnId, thread_id: forkId, status: turnStatus, error: turn.error });
+    store.createTurn({ id: newTurnId, thread_id: forkId, status: turn.status, error: turn.error });
     for (const item of clonedItems) store.createItem(item);
   }
   return rec;
@@ -224,16 +241,6 @@ function threadDetail(store: Store, threadId: string, servedModel?: string, mode
     turns,
     latestSeq: store.maxSeqOf(threadId),
   };
-}
-
-async function kernelFork(kernel: KernelSessionOps | undefined, sessionId: string): Promise<string | undefined> {
-  if (!kernel) return undefined;
-  try {
-    return await kernel.forkSession(sessionId);
-  } catch (err) {
-    process.stderr.write(`[juscite] thread-ops: kernel session fork failed (continuing API-only): ${String((err as Error)?.message ?? err)}\n`);
-    return undefined;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -451,12 +458,26 @@ function parseColumn<T>(raw: string | null | undefined): T | null {
 const COMPACT_KEEP_RECENT = 4;
 const PINNED_CONSTRAINTS = ['user: preserve recent turns'];
 
+/**
+ * #165 S4.2 ⑪（真实压缩，方案 §3.4 4.2 第四条）：手动 /compact、自动空间检查、
+ * 模型 compress_context 共用的同一应用压缩原语。
+ *
+ *  - 边界 = 完整已提交回合（queued/running 不折叠；keep_recent 兼容面按 item
+ *    数取尾，再外扩到回合边界——工具请求与结果不拆开）。
+ *  - 摘要经注入 summarizer（同一 Pi 供应商流，独立请求；在对话请求取得模型流
+ *    名额前独立取得并释放额度——调用方时序保证）；不注入或失败回退本地文摘
+ *    （具名 summarySource='local-digest'，绝不冒充真实摘要）。
+ *  - compaction item 沿既有形状存摘要/覆盖 source IDs/边界，另带 coveredTurnIds
+ *    （回合级边界）——多次压缩从上次有效边界推进（投影取最新一条 compaction
+ *    item 生效，旧摘要合并进新摘要）。
+ *  - 忙线程不在本原语内排队：调用方（HTTP 路由/压缩意图调度）先判 strict
+ *    running 并自行接纳待处理（scheduled 回执，零已实现节省）。
+ */
 export async function compactThread(
   store: Store,
   bus: EventBus,
-  kernel: KernelSessionOps | undefined,
   threadId: string,
-  request: { reason?: unknown; budgetTokens?: unknown; keepRecent?: unknown },
+  request: { reason?: unknown; budgetTokens?: unknown; keepRecent?: unknown; summarizer?: CompactionSummarizer; signal?: AbortSignal },
 ): Promise<CompactResponse> {
   const thread = store.getThread(threadId);
   if (!thread) throw notFound(`thread ${threadId}`);
@@ -480,10 +501,32 @@ export async function compactThread(
     explicitKeepRecent = request.keepRecent;
   }
 
-  const turns = store.listTurnsOfThread(threadId);
-  const turnId = turns.at(-1)?.id ?? `turn_${randomUUID()}`;
+  // #165 S4.2 ⑪：以完整已提交回合切旧前缀——在途（queued/running）回合不在
+  // 折叠范围；折叠锚点 = 最后一条已提交回合。
+  const committedTurns = store.listTurnsOfThread(threadId).filter((t) => t.status !== 'queued' && t.status !== 'running');
+  const turnId = committedTurns.at(-1)?.id ?? `turn_${randomUUID()}`;
   // original isSystemOnly: compaction/error items are not conversation content
-  const history = store.listItemsOfThread(threadId).filter((item) => item.kind !== 'compaction' && item.kind !== 'error');
+  // #165 S4.2 ⑪：多次压缩从上次有效边界推进——最新既有 compaction item 的
+  // 覆盖面（sourceItemIds）不再重复装入（旧摘要已并档，重复折叠=虚报节省）
+  const committedItemsAll: TurnItem[] = [];
+  for (const t of committedTurns) committedItemsAll.push(...store.listItemsOfTurn(t.id));
+  let lastCompaction: TurnItem | undefined;
+  for (let i = committedItemsAll.length - 1; i >= 0; i -= 1) {
+    if (committedItemsAll[i]!.kind === 'compaction') {
+      lastCompaction = committedItemsAll[i]!;
+      break;
+    }
+  }
+  const alreadyCovered = new Set<string>(
+    lastCompaction ? (((lastCompaction as unknown as Record<string, unknown>).sourceItemIds as string[] | undefined) ?? []) : [],
+  );
+  const history = store
+    .listItemsOfThread(threadId)
+    .filter((item) => item.kind !== 'compaction' && item.kind !== 'error')
+    // 在途回合的 items 不入折叠范围（本原语只动已提交前缀）
+    .filter((item) => committedTurns.some((t) => t.id === item.turnId))
+    // 上次压缩已覆盖的 items 不重复装入
+    .filter((item) => !alreadyCovered.has(item.id));
   // B3-4: an explicit keep_recent keeps exactly that many recent items (a
   // short history is a real no-op, never a forced fold). The A4 default keeps
   // its historical cap-at-(length-1) behavior.
@@ -493,19 +536,6 @@ export async function compactThread(
       : history.length <= 1
         ? history.length
         : Math.min(COMPACT_KEEP_RECENT, history.length - 1);
-  bus.emit(threadId, 'compaction_started', {});
-
-  // kernel-side: fold the kernel session's own context (session.summarize is a
-  // real model summarization; best-effort - the API-surface compaction below
-  // stands on its own)
-  let kernelCompacted = false;
-  if (kernel && thread.opencode_session) {
-    try {
-      kernelCompacted = (await kernel.summarizeSession(threadId)) === true;
-    } catch (err) {
-      process.stderr.write(`[juscite] thread-ops: kernel summarize failed (API compaction stands): ${String((err as Error)?.message ?? err)}\n`);
-    }
-  }
 
   if (history.length === 0 || history.length - keepRecent <= 0) {
     // original noop tier: nothing foldable - honest zero, no item appended
@@ -514,18 +544,57 @@ export async function compactThread(
       replacedTokens: 0,
       summary: 'no compaction needed',
       pinnedConstraints: PINNED_CONSTRAINTS,
-      kernelFolded: kernelCompacted,
+      summarySource: 'local-digest',
+    };
+    bus.emit(threadId, 'compaction_completed', { ...response });
+    return response;
+  }
+  bus.emit(threadId, 'compaction_started', {});
+
+  // item 数切尾 → 外扩到完整回合边界（工具请求与结果不拆开；queued/running
+  // 的 items 已被 history 过滤排除）
+  const headByItems = keepRecent === 0 ? history : history.slice(0, history.length - keepRecent);
+  const boundaryTurnIds = new Set<string>();
+  for (const item of keepRecent === 0 ? history : history.slice(history.length - keepRecent)) boundaryTurnIds.add(item.turnId);
+  const head = headByItems.filter((item) => !boundaryTurnIds.has(item.turnId));
+  const tail = history.filter((item) => boundaryTurnIds.has(item.turnId));
+  if (head.length === 0) {
+    // 外扩后无可折叠（keep_recent 吃掉了最早的整回合）——诚实零
+    const response: CompactResponse = {
+      threadId,
+      replacedTokens: 0,
+      summary: 'no compaction needed',
+      pinnedConstraints: PINNED_CONSTRAINTS,
+      summarySource: 'local-digest',
     };
     bus.emit(threadId, 'compaction_completed', { ...response });
     return response;
   }
 
-  const head = keepRecent === 0 ? history : history.slice(0, history.length - keepRecent);
-  const tail = keepRecent === 0 ? [] : history.slice(-keepRecent);
   const replacedTokens = estimateItems(head);
   const sourceDigest = computeShortHash(stableStringify(head.map(compactionDigestShape)));
   const digestMarker = `<juscite:tool_digest sha256="${sourceDigest.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
-  const summaryBase = buildCompactionSummary({ history, head, tail, reason, budgetTokens });
+  // 摘要：summarizer 在场 = 真实供应商流摘要请求（独立预算+信号）；缺席/失败
+  // = 本地文摘回退（具名，绝不冒充真实摘要）
+  let summarySource: CompactResponse['summarySource'] = 'local-digest';
+  let summaryBase: string;
+  if (request.summarizer) {
+    try {
+      const summarized = await request.summarizer(head, request.signal);
+      if (summarized?.summary?.trim()) {
+        summaryBase = summarized.summary.trim();
+        summarySource = 'pi-stream';
+      } else {
+        process.stderr.write('[juscite] thread-ops: compaction summarizer returned empty summary (local digest fallback)\n');
+        summaryBase = buildCompactionSummary({ history, head, tail, reason, budgetTokens });
+      }
+    } catch (err) {
+      process.stderr.write(`[juscite] thread-ops: compaction summarizer failed (local digest fallback; last valid view kept): ${String((err as Error)?.message ?? err)}\n`);
+      summaryBase = buildCompactionSummary({ history, head, tail, reason, budgetTokens });
+    }
+  } else {
+    summaryBase = buildCompactionSummary({ history, head, tail, reason, budgetTokens });
+  }
   const summary = `${summaryBase.trim()}\n\nCompaction digest marker: ${digestMarker}`;
   const item: TurnItem & Record<string, unknown> = {
     id: `compaction_${turnId}_${Date.now()}`,
@@ -542,8 +611,11 @@ export async function compactThread(
     sourceDigest,
     digestMarker,
     sourceItemIds: head.map((i) => i.id),
+    // #165 S4.2 ⑪：回合级边界 + 摘要来源（多次压缩从上次有效边界推进的依据）
+    coveredTurnIds: [...new Set(head.map((i) => i.turnId))],
+    summarySource,
   };
-  if (turns.length > 0) {
+  if (committedTurns.length > 0) {
     store.createItem(item as TurnItem);
     bus.emit(threadId, 'item_created', { item }, { itemId: item.id });
   }
@@ -555,9 +627,8 @@ export async function compactThread(
     sourceDigest,
     digestMarker,
     sourceItemIds: item.sourceItemIds as string[],
-    kernelFolded: kernelCompacted,
+    summarySource,
   };
-  if (kernelCompacted) process.stderr.write('[juscite] thread-ops: kernel session context summarized\n');
   bus.emit(threadId, 'compaction_completed', { ...response });
   return response;
 }
@@ -568,8 +639,9 @@ export async function compactThread(
 
 /** CJK-aware estimate: every CJK code point = 1 token, amortized Latin = /4
  * (original estimateTextTokens - deliberately pessimistic so compaction fires
- * before the provider rejects an oversized request). */
-function estimateTextTokens(text: string, charsPerToken = 4): number {
+ * before the provider rejects an oversized request). #165 S4.2 ⑪：导出共享——
+ * 自动空间检查（execute 前预算）与压缩原语同一量纲。 */
+export function estimateTextTokens(text: string, charsPerToken = 4): number {
   if (!text) return 0;
   let cjk = 0;
   let other = 0;
@@ -597,9 +669,11 @@ function itemText(item: TurnItem): string {
   }
 }
 
-function estimateItems(items: TurnItem[]): number {
+export function estimateItems(items: TurnItem[]): number {
   return items.reduce((sum, item) => sum + Math.max(1, estimateTextTokens(itemText(item))), 0);
 }
+
+export { itemText };
 
 function computeShortHash(content: string, length = 16): string {
   return createHash('sha256').update(content).digest('hex').slice(0, Math.max(1, length));

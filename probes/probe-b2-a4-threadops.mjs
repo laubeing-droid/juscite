@@ -220,6 +220,9 @@ try {
     const tid = th.json.id;
     await runTurn(tid, '第一轮：合同主体条款审查');
     await runTurn(tid, '第二轮：违约责任条款审查');
+    // #165 S4.2 ⑪：折叠边界=完整已提交回合（尾段 keepRecent 外扩到回合边界，
+    // 工具对不拆）——第三回合让前两回合构成可折叠的完整回合前缀
+    await runTurn(tid, '第三轮：证据清单核对');
     const cp = await req(rt, `/v1/threads/${tid}/compact`, { method: 'POST', body: { reason: '探针压缩' } });
     check('CMP-1', 'POST compact → 200 CompactResponse 形状', cp.status === 200 && cp.json.threadId === tid && typeof cp.json.replacedTokens === 'number' && Array.isArray(cp.json.pinnedConstraints) && typeof cp.json.summary === 'string', cp.text.slice(0, 200));
     check('CMP-2', '真实压缩：replacedTokens>0、summary 含 reason 与真实内容', cp.json.replacedTokens > 0 && cp.json.summary.includes('Reason: 探针压缩') && cp.json.summary.includes('User: 第一轮') && cp.json.summary.includes('digest marker: <juscite:tool_digest'), `tokens=${cp.json.replacedTokens} len=${cp.json.summary.length}`);
@@ -626,17 +629,22 @@ try {
   }, store);
   const turns = new TurnManager(store, bus, delegate);
 
-  // S2 口径：fork/compact API-only 降级（零旧 session 写入 + API 面产物在；
-  // KernelSessionOps 连动随旧核退役，S4.2 切 Juscite 已提交锚）
+  // S4 口径（#165 S4.2/§6.1 行3）：KernelSessionOps 随旧核清退——fork/compact
+  // 签名去 kernel 位；断言升级为「零旧 session 写入 + API 面产物在 + 摘要来源
+  // 具名」（无 summarizer = local-digest 回退；S4 真实压缩面=probe-s4-queue-legacy §3）
   store.createThread({ id: 'thread_k', title: 'k', status: 'idle', mode: 'agent' });
-  store.setThreadSession('thread_k', 'ses_orig');
   const turnK = store.createTurn({ id: 'turn_k1', thread_id: 'thread_k', status: 'completed' });
   store.createItem({ id: 'item_k1', turnId: 'turn_k1', threadId: 'thread_k', role: 'user', status: 'completed', createdAt: new Date().toISOString(), kind: 'user_message', text: '内核联动消息' });
   store.createItem({ id: 'item_k2', turnId: 'turn_k1', threadId: 'thread_k', role: 'assistant', status: 'completed', createdAt: new Date().toISOString(), kind: 'assistant_text', text: '内核联动的较长回复内容，用于让 compact 有真实的可折叠历史。' });
-  const forked = await forkThread(store, bus, delegate, 'thread_k', {}, 'glm-5.3-flash');
-  check('KRN-1', 'S2 口径：fork API-only 降级（零旧 session 写入——新线程不挂 opencode_session，旧 ses_orig 不被触碰）', !store.getThread(forked.id)?.opencode_session && store.getThread('thread_k')?.opencode_session === 'ses_orig', JSON.stringify({ forkSess: store.getThread(forked.id)?.opencode_session ?? null }));
-  const cp = await compactThread(store, bus, delegate, 'thread_k', { reason: 'krn' });
-  check('KRN-2', 'S2 口径：compact API-only 压缩产物在（replacedTokens>0；零旧 session summarize 调用）', cp.replacedTokens > 0, JSON.stringify({ replacedTokens: cp.replacedTokens }));
+  // S4 回合边界口径：折叠锚点=完整已提交回合——补第二个已提交回合（单回合
+  // 历史在回合边界规则下是诚实零）
+  store.createTurn({ id: 'turn_k2', thread_id: 'thread_k', status: 'completed' });
+  store.createItem({ id: 'item_k3', turnId: 'turn_k2', threadId: 'thread_k', role: 'user', status: 'completed', createdAt: new Date().toISOString(), kind: 'user_message', text: '第二回合追问' });
+  store.createItem({ id: 'item_k4', turnId: 'turn_k2', threadId: 'thread_k', role: 'assistant', status: 'completed', createdAt: new Date().toISOString(), kind: 'assistant_text', text: '第二回合答复，保持尾段完整可见。' });
+  const forked = await forkThread(store, bus, 'thread_k', {}, 'glm-5.3-flash');
+  check('KRN-1', 'S4 口径：fork 切 Juscite 已提交锚（零旧 session 写入——新线程不挂 opencode_session，源线程无旧键）', !store.getThread(forked.id)?.opencode_session && !store.getThread('thread_k')?.opencode_session, JSON.stringify({ forkSess: store.getThread(forked.id)?.opencode_session ?? null }));
+  const cp = await compactThread(store, bus, 'thread_k', { reason: 'krn', keepRecent: 2 });
+  check('KRN-2', 'S4 口径：compact 原语产物在（replacedTokens>0；摘要来源具名 local-digest=无 summarizer 回退；零 kernel_folded 字段）', cp.replacedTokens > 0 && cp.summarySource === 'local-digest' && !('kernelFolded' in cp), JSON.stringify({ replacedTokens: cp.replacedTokens, summarySource: cp.summarySource }));
 
   // whitelist declaration face + gui record through a real TurnManager round
   krnScript.steps = [piAi2.fauxAssistantMessage([piAi2.fauxToolCall('juscite-gui_create_goal', { objective: 'x' })], { stopReason: 'toolUse' })];

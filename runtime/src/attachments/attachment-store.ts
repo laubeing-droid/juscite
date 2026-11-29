@@ -149,6 +149,17 @@ export class FileAttachmentStore {
     }
   }
 
+  /** #165 S4.1 ①：无主临时件清理标记（接纳失败/重复请求的 inline 上传孤儿）。
+   * 内容寻址存储（id=内容哈希，跨线程共享）**不物理删除**——软标 orphanedAt
+   * 入元数据，diagnostics 面可报告；后续没有任何回合引用时按运维面回收。 */
+  async discard(id: string): Promise<void> {
+    const metadata = await this.get(id);
+    if (!metadata) return;
+    if ((metadata as AttachmentMetadata & { orphanedAt?: string }).orphanedAt) return;
+    const next = { ...metadata, orphanedAt: this.options.nowIso?.() ?? new Date().toISOString() } as AttachmentMetadata;
+    await writeFile(this.metadataPath(id), JSON.stringify(next, null, 2), 'utf8');
+  }
+
   /** Content read under scope authorization (original resolveContent). */
   async resolveContent(id: string, scope: ResolveScope): Promise<ResolvedAttachment> {
     validateAttachmentId(id);

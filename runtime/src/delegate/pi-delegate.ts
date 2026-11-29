@@ -33,6 +33,7 @@ import {
   createModels,
   createProvider,
   createAssistantMessageEventStream,
+  normalizeContext,
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
@@ -40,13 +41,16 @@ import {
   type Model,
   type MutableModels,
   type SimpleStreamOptions,
+  type ToolResultMessage,
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
-import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js';
+import type { TurnDelegate, DelegateTurnInput } from './types.js';
+import type { Store } from '../store/db.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
+import { itemText } from '../server/thread-ops.js';
 import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
 import { isAllowedToolId } from '../server/tool-allowlist.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
@@ -366,12 +370,28 @@ interface LiveTurn {
   finalAssistant?: AssistantMessage;
   /** 回合终态已收敛（订阅迟到帧隔离面） */
   finished: boolean;
+  /** #165 S4.1 ⑤：已接纳进 Pi 队列的 steer 计数——下一模型步边界发
+   * input_routed 消费记录（实际消费=该步上下文已含 steered 消息）。 */
+  steerAccepted: number;
+}
+
+/** #165 S4.2 ⑧⑪：压缩意图缝（serve-entry 装配；busy 时手动/工具只记意图，
+ * 在下一模型请求安全边界用已提交前缀执行）。 */
+export interface PiCompactionHooks {
+  /** 本线程是否还有待处理/执行中的压缩意图。 */
+  pendingIntent(threadId: string): boolean;
+  /** 执行挂起意图（同一压缩原语）；true=已提交新压缩记录。 */
+  runPending(threadId: string): Promise<boolean>;
+  /** 自动空间检查：已提交前缀+本轮输入估算是否超预算（超 = execute 前先压缩）。 */
+  overBudget(threadId: string): boolean;
 }
 
 export class PiDelegate implements TurnDelegate {
   readonly name = 'pi';
-  /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。 */
-  private readonly agents = new Map<string, Agent>();
+  /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。
+   * #165 S4.2 ⑧：空闲 Pi 对象定期退掉（JUSCITE_PI_IDLE_EVICT_MS，缺省 10 分钟，
+   * 活跃回合线程豁免），重开以已提交投影恢复。 */
+  private readonly agents = new Map<string, { agent: Agent; lastUsed: number }>();
   private readonly live = new Map<string, LiveTurn>(); // by runtime turn id
   /** Agent 空闲前到达的 steer（execute 装配窗） */
   private readonly steerBuffer = new Map<string, AgentMessage[]>();
@@ -383,6 +403,9 @@ export class PiDelegate implements TurnDelegate {
    * toolDirectory（pi-tool-catalog.liveDirectory），opts.tools 保留为探针静态
    * 注入缝（在场时优先=目录真源可替换）。 */
   private readonly toolDecls: PiToolDeclaration[];
+  /** #165 S4.2 ⑧：空闲退掉扫描（unref；进程退出不挂）。 */
+  private readonly evictTimer: NodeJS.Timeout | undefined;
+  private readonly agentIdleEvictMs = Number(process.env.JUSCITE_PI_IDLE_EVICT_MS) || 600_000;
 
   constructor(
     private readonly bundle: PiModelsBundle | undefined,
@@ -415,11 +438,34 @@ export class PiDelegate implements TurnDelegate {
       /** #165 S3：回合结束清除 request_office_fallback 的（线程,回合）资格
        * （取消/结束清除——资格不越过其回合生存）。 */
       officeFallback?: import('../server/office-fallback.js').OfficeFallbackRegistry;
+      /** #165 S4.2 ⑧⑪：压缩意图缝（busy 手动/工具延后 + 自动空间检查）。 */
+      compaction?: PiCompactionHooks;
       systemGuidance?: string[];
     } = {},
-    private sessions?: ThreadSessions,
+    /** #165 S4.2 ⑧：持久正本读取面（Juscite store）——投影恢复/压缩边界重写
+     * 的数据源。旧 ThreadSessions（旧 kernel session 读写）随旧核清退。 */
+    private readonly store?: Store,
   ) {
     this.toolDecls = opts.tools ?? [];
+    if (this.agentIdleEvictMs > 0) {
+      this.evictTimer = setInterval(() => this.evictIdleAgents(), Math.min(60_000, Math.max(1_000, Math.round(this.agentIdleEvictMs / 10))));
+      this.evictTimer.unref?.();
+    }
+  }
+
+  /** #165 S4.2 ⑧：空闲 Pi 对象退掉——无活跃回合且超时未用的 Agent 出映射；
+   * 重开由 agentFor 以已提交投影恢复（用户首条输入与每个工具结果恰好一次，
+   * 投影只读已提交终态回合）。 */
+  private evictIdleAgents(): void {
+    const liveThreads = new Set<string>();
+    for (const l of this.live.values()) liveThreads.add(l.input.threadId);
+    const now = Date.now();
+    for (const [threadId, entry] of this.agents) {
+      if (liveThreads.has(threadId)) continue;
+      if (now - entry.lastUsed < this.agentIdleEvictMs) continue;
+      this.agents.delete(threadId);
+      process.stderr.write(`[juscite runtime] pi: idle agent evicted for thread ${threadId} (reopen restores from committed projection)\n`);
+    }
   }
 
   /** M21 出站闸回接缝（宿主装配后调用；同 mcpProvider.setAssertOutbound）——
@@ -456,14 +502,14 @@ export class PiDelegate implements TurnDelegate {
   }
 
   private agentFor(threadId: string): Agent {
-    let agent = this.agents.get(threadId);
-    if (!agent) {
+    let entry = this.agents.get(threadId);
+    if (!entry) {
       if (!this.bundle) throw new Error(this.opts.unconfiguredReason ?? 'model not configured');
       const settings = this.opts.settings!;
       const catalog = this.opts.modelCatalog!;
       const primary = catalog.entries.includes(settings.model) ? settings.model : catalog.primary;
       const model = this.bundle.models.getModel(this.bundle.providerId, primary) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
-      agent = new Agent({
+      const agent = new Agent({
         streamFn: this.bundle.streamFn,
         toolExecution: 'sequential',
         sessionId: threadId,
@@ -474,9 +520,165 @@ export class PiDelegate implements TurnDelegate {
             : {}),
         },
       });
-      this.agents.set(threadId, agent);
+      entry = { agent, lastUsed: Date.now() };
+      this.agents.set(threadId, entry);
+      // #165 S4.2 ⑧：重开以已提交投影恢复——Juscite SQLite 是唯一持久业务账，
+      // Agent 只持当前活跃模型上下文投影（已提交用户/助理消息、结构化工具对、
+      // 生效压缩摘要、附件定位；不复制引擎专有推理签名到不匹配的模型）。
+      const projected = this.projectThreadMessages(threadId);
+      if (projected.length > 0) agent.state.messages = projected;
     }
-    return agent;
+    entry.lastUsed = Date.now();
+    return entry.agent;
+  }
+
+  /**
+   * #165 S4.2 ⑧（持久化正本→投影）：已提交终态回合的 items → Pi AgentMessage
+   * 前缀。规则：
+   *  - 只读终态（completed/failed/aborted）回合；queued/running 及本轮不入
+   *    （排后的输入在未来回合才可见）。
+   *  - 用户消息/助理正文/工具调用-结果对（同回合内严格配对，不拆开；悬空调用
+   *    不投影，真实状态留在 items/审计）恰好一次。
+   *  - 压缩：最新一条 compaction item 生效——其 sourceItemIds 覆盖面整体换成
+   *    摘要消息（多次压缩从上次有效边界推进；旧摘要并入新摘要）。
+   *  - error/approval/user_input 等非会话内容与 reasoning（引擎专有签名）不入。
+   */
+  projectThreadMessages(threadId: string, excludeTurnId?: string): AgentMessage[] {
+    const store = this.store;
+    if (!store) return [];
+    const settings = this.opts.settings;
+    const api = piApiForEndpointFormat(settings?.endpointFormat ?? 'chat_completions');
+    const provider = this.bundle?.providerId ?? 'juscite-pi';
+    const modelId = settings?.model ?? 'unknown';
+    const committedTurns = store
+      .listTurnsOfThread(threadId)
+      .filter((t) => t.status !== 'queued' && t.status !== 'running' && t.id !== excludeTurnId);
+    const items: TurnItem[] = [];
+    for (const t of committedTurns) items.push(...store.listItemsOfTurn(t.id));
+    let lastCompIdx = -1;
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      if (items[i]!.kind === 'compaction') {
+        lastCompIdx = i;
+        break;
+      }
+    }
+    const covered = new Set<string>(
+      lastCompIdx >= 0 ? (((items[lastCompIdx] as unknown as Record<string, unknown>).sourceItemIds as string[] | undefined) ?? []) : [],
+    );
+    const out: AgentMessage[] = [];
+    const emittedResults = new Set<string>();
+    const ts = (iso: string | undefined): number => {
+      const n = iso ? Date.parse(iso) : Number.NaN;
+      return Number.isFinite(n) ? n : Date.now();
+    };
+    const assistantMessage = (content: AssistantMessage['content']): AgentMessage =>
+      ({
+        role: 'assistant',
+        content,
+        api,
+        provider,
+        model: modelId,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: 'stop',
+        timestamp: Date.now(),
+      }) as AssistantMessage as AgentMessage;
+    for (let idx = 0; idx < items.length; idx += 1) {
+      const item = items[idx]!;
+      if (item.kind === 'compaction') {
+        if (idx === lastCompIdx) {
+          // 摘要置于边界起点（其覆盖面之前的内容整体换成摘要；尾段照常投影）
+          out.unshift({
+            role: 'user',
+            content: `[上下文压缩摘要 source=${(item as unknown as Record<string, unknown>).summarySource ?? 'unknown'}]\n${item.summary ?? ''}`,
+            timestamp: ts(item.createdAt),
+          } as AgentMessage);
+        }
+        continue; // 旧压缩 item 已并入最新摘要，不再单独装入
+      }
+      if (covered.has(item.id)) continue;
+      switch (item.kind) {
+        case 'user_message': {
+          // 附件定位随原文走（内容按需解析；不把历史 base64 整体重装）
+          const note = item.attachmentIds?.length ? `\n[附件引用: ${item.attachmentIds.join(', ')}]` : '';
+          out.push({ role: 'user', content: `${item.text ?? ''}${note}`, timestamp: ts(item.createdAt) } as AgentMessage);
+          break;
+        }
+        case 'assistant_text': {
+          out.push(assistantMessage([{ type: 'text', text: item.text ?? '' }]));
+          break;
+        }
+        case 'tool_call': {
+          // 结构化工具对：call+result 严格配对投影（不拆开）；悬空调用（中断/
+          // 迟到）跳过——真实状态保留在 items 与事件账本
+          const result = items.find((r) => r.kind === 'tool_result' && r.callId === item.callId && !emittedResults.has(r.id));
+          if (!result) break;
+          emittedResults.add(result.id);
+          const callId = item.callId ?? `call_${item.id}`;
+          const toolName = item.toolName ?? 'tool';
+          out.push(
+            assistantMessage([
+              { type: 'toolCall', id: callId, name: toolName, arguments: (item.arguments ?? {}) as import('@earendil-works/pi-ai').JsonObject },
+            ]),
+          );
+          const outputText = typeof result.output === 'string' ? result.output : JSON.stringify(result.output ?? '');
+          const toolResult: ToolResultMessage = {
+            role: 'toolResult',
+            toolCallId: callId,
+            toolName,
+            content: [{ type: 'text', text: outputText }],
+            isError: result.isError === true,
+            timestamp: ts(result.createdAt),
+          };
+          out.push(toolResult as AgentMessage);
+          break;
+        }
+        default:
+          break; // error/approval/user_input/tool_result(已配对)/assistant_reasoning 不入投影
+      }
+    }
+    return out;
+  }
+
+  /**
+   * #165 S4.2 ⑪：压缩摘要请求——同一 Pi 供应商流（streamSimple 直连，非 Agent
+   * 回路：不重入当前 Agent、不会再触发压缩、不带工具）；出站策略同流（飞行
+   * 模式闸在供应商流入口）；独立预算上限由调用方信号控制（沿用回合取消信号
+   * 或独立截止）。作为 CompactionSummarizer 注入 compactThread。
+   */
+  async summarizeItems(
+    head: TurnItem[],
+    signal?: AbortSignal,
+  ): Promise<{ summary: string; usage?: { input: number; output: number } }> {
+    if (!this.bundle) throw new Error('compaction summarizer requires a configured Pi provider (model not configured)');
+    const settings = this.opts.settings!;
+    const catalog = this.opts.modelCatalog!;
+    const primary = catalog.entries.includes(settings.model) ? settings.model : catalog.primary;
+    const model = this.bundle.models.getModel(this.bundle.providerId, primary) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
+    const transcript = head
+      .map((item, index) => `[${index + 1}] (${item.kind}) ${itemText(item).slice(0, 4_000)}`)
+      .join('\n');
+    const instruction = [
+      '你是会话压缩助手。把以下已提交会话前缀压成一份供后续模型请求使用的摘要（简体中文）：',
+      '- 保留硬性用户约束、未完成待办、已有证据及其可回查定位（条目编号）。',
+      '- 不新增事实、不推测；对话与工作按时间顺序归纳；保留关键数字/案号/文件名。',
+      '- 只输出摘要正文，不要寒暄。',
+    ].join('\n');
+    const stream = await this.bundle.streamFn(
+      model,
+      normalizeContext({
+        messages: [{ role: 'user', content: `${instruction}\n\n<transcript>\n${transcript}\n</transcript>`, timestamp: Date.now() }],
+      }),
+      { signal },
+    );
+    const final = await stream.result();
+    if (final.stopReason === 'aborted') throw new Error('compaction summary aborted');
+    if (final.stopReason === 'error') throw new Error(final.errorMessage || 'compaction summary request failed (stopReason=error)');
+    const text = final.content
+      .filter((c): c is { type: 'text'; text: string } => c.type === 'text')
+      .map((c) => c.text)
+      .join('\n')
+      .trim();
+    return { summary: text, usage: { input: final.usage.input, output: final.usage.output } };
   }
 
   async execute(input: DelegateTurnInput): Promise<void> {
@@ -584,6 +786,7 @@ export class PiDelegate implements TurnDelegate {
       stepNo: 0,
       responseStageStep: -1,
       finished: false,
+      steerAccepted: 0,
     };
     live.off = agent.subscribe((ev) => {
       // 迟到帧隔离：回合终态后（含中止/护栏）订阅即关，本守卫兜底。
@@ -647,18 +850,46 @@ export class PiDelegate implements TurnDelegate {
         .map((decl) => this.wrapDeclaration(decl, agent));
     };
     agent.state.tools = (await narrowedAgentTools()) as typeof agent.state.tools;
+    // #165 S4.2 ⑪：忙时手动/工具压缩意图 + 自动空间检查在本回合首个模型请求
+    // 前的安全边界执行（已提交前缀；独立预算/信号；成功后把 Agent 上下文重写
+    // 为投影=摘要+尾段）。失败/中止保留最后有效视图（不阻断回合）。
+    if (this.opts.compaction && !input.signal.aborted) {
+      const shouldCompact = this.opts.compaction.pendingIntent(input.threadId) || this.opts.compaction.overBudget(input.threadId);
+      if (shouldCompact) {
+        const ok = await this.opts.compaction.runPending(input.threadId).catch(() => false);
+        if (ok && !input.signal.aborted) {
+          agent.state.messages = this.projectThreadMessages(input.threadId, input.turnId);
+        }
+      }
+    }
     // 逐请求刷新（Pi prepareNextTurnWithContext：下一模型请求前重取真实当前
     // 权限目录——Pi 首请求失败后下一请求可见自身新资格（如 data_compliance
     // 结构性失败标记的 office fallback）、技能/外部 MCP 目录同类刷新；变化经
     // Pi declareToolChanges 以 toolsAdded/toolsRemoved 系统消息精确声明给模
     // 型——可见目录/执行入口/诊断同一权威）。回合终态后不再刷新。
+    // #165 S4.2 ⑪：同回合压缩工具只记意图立即回 scheduled——本钩子即「下一
+    // 模型请求安全边界」：先执行挂起意图（同一压缩原语，已提交前缀；不重入
+    // 当前 Agent），再以生效投影（摘要+最近完整回合+已配对当轮工具结果）替换
+    // 请求上下文。
     agent.prepareNextTurnWithContext = async (context) => {
       if (live.finished) return undefined;
       const refreshed = await narrowedAgentTools();
       const current = context.context.tools ?? [];
       const names = (tools: { name: string }[]): string => tools.map((t) => t.name).sort().join('\u0000');
-      if (names(refreshed) === names(current)) return undefined;
-      return { context: { ...context.context, tools: refreshed } as typeof context.context };
+      let nextContext = context.context;
+      let changed = false;
+      if (names(refreshed) !== names(current)) {
+        nextContext = { ...nextContext, tools: refreshed as typeof nextContext.tools };
+        changed = true;
+      }
+      if (this.opts.compaction?.pendingIntent(input.threadId)) {
+        const ok = await this.opts.compaction.runPending(input.threadId).catch(() => false);
+        if (ok) {
+          nextContext = { ...nextContext, messages: this.projectThreadMessages(input.threadId, input.turnId) };
+          changed = true;
+        }
+      }
+      return changed ? ({ context: nextContext } as typeof context) : undefined;
     };
 
     // C4: image attachments ride the request as data-URL image parts（视觉
@@ -688,7 +919,11 @@ export class PiDelegate implements TurnDelegate {
         .prompt(modelPrompt, images.length > 0 ? images : undefined)
         .then(() => {
           this.stage(live, 'post_send');
-          for (const message of buffered) agent.steer(message);
+          // 装配窗 steer 汇入 Pi 队列（计入消费记录；下一模型步边界报告）
+          for (const message of buffered) {
+            live.steerAccepted += 1;
+            agent.steer(message);
+          }
         });
       await Promise.race([fired, abortSettle]);
       // abortSettle 已赢（用户中止/护栏）——静默返回，TurnManager 以信号收敛
@@ -772,6 +1007,12 @@ export class PiDelegate implements TurnDelegate {
       case 'turn_start': {
         live.stepNo += 1;
         this.stage(live, 'input_received', { stepIndex: live.stepNo - 1 });
+        // #165 S4.1 ⑤：steer 实际消费记录——上一模型步以来被 Pi 纳入的追加
+        // 输入数在下一模型步边界如实报告（前端可显示收到→已纳入两态）。
+        if (live.steerAccepted > 0) {
+          this.stage(live, 'input_routed', { stepIndex: live.stepNo - 1, steered: live.steerAccepted });
+          live.steerAccepted = 0;
+        }
         break;
       }
       case 'message_update': {
@@ -898,6 +1139,9 @@ export class PiDelegate implements TurnDelegate {
   ): void {
     const { input } = live;
     let item = items.get(contentIndex);
+    // #165 S4.1 ⑤：steer 续延时 pi-ai 会重放前步 assistant 的收尾事件（回声）
+    // ——已完成的槽位幂等丢弃（迟到帧不复活已落账 item，BH-02 同族纪律）
+    if (item?.status === 'completed') return;
     if (!item) {
       item = {
         id: `item_${randomUUID()}`,
@@ -983,8 +1227,9 @@ export class PiDelegate implements TurnDelegate {
       this.steerBuffer.set(turn.id, buf);
       return;
     }
-    // SPEC §4：Agent.steer 队列（Pi 在安全步边界纳入；消费面由 turn_start/
-    // 下一请求上下文如实反映）
+    // SPEC §4：Agent.steer 队列（Pi 在安全步边界纳入；消费记录由下一模型步
+    // 边界的 input_routed {steered:n} 如实报告——S4.1 ⑤）
+    live.steerAccepted += 1;
     live.agent.steer(message);
   }
 }

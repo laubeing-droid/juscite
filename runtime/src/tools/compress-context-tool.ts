@@ -6,15 +6,14 @@
  *   mode->keep_recent 4/2/1, explicit keep_recent wins) -> POST
  *   /v1/runtime/compress-context (internal; the renderer never calls it).
  *
- * The runtime route reuses the A4 compactThread chain: head/tail split +
- * compaction item persisted + compaction_started/completed events + a real
- * kernel session.summarize (best-effort, kernel_folded flag). The original
- * sessionStore.rewriteItems surgery is intentionally NOT revived (kernel owns
- * the live context; rewriting only the API ledger would desynchronize them).
+ * #165 S4.2 ⑪：运行时路由共用同一应用压缩原语（compactThread：完整已提交回
+ * 合边界切前缀 + compaction item + started/completed 事件 + 同一 Pi 供应商流
+ * 真实摘要请求；忙时只记意图立即回 scheduled——本回合不等待自身 idle）。旧
+ * kernel session.summarize / kernel_folded 随旧核清退（§6.1 行3）。
  *
  * Output keeps the original Kun snake_case shape field by field:
  *   {replaced_tokens, estimated_cost_savings_usd, estimated_cost_savings_cny,
- *    mode_used, items_compacted, message} + kernel_folded.
+ *    mode_used, items_compacted, message}（忙时另带 scheduled:true）。
  */
 import { runtimeFetch } from './runtime-face.js';
 import { ToolError } from './tool-result.js';

@@ -29,13 +29,27 @@ export interface Store {
   /** A4 compact: all items of a thread, oldest turn first, in-turn order. */
   listItemsOfThread(threadId: string): TurnItem[];
 
-  createTurn(t: Omit<TurnRecord, 'created_at' | 'updated_at'>): TurnRecord;
+  /** `created_at` 可选覆写（#165 S4.2 旧库导入：合成 legacy 回合按原消息时间落位，
+   * 投影顺序保持原始时序；不传 = 行为与原实现逐位一致）。 */
+  createTurn(t: Omit<TurnRecord, 'created_at' | 'updated_at'> & { created_at?: number }): TurnRecord;
   getTurn(id: string): TurnRecord | undefined;
   updateTurn(id: string, patch: Partial<Pick<TurnRecord, 'status' | 'error'>>): TurnRecord | undefined;
+  /** #165 S4.1 拆旧活跃查询：严格活跃 = status='running'（不含 queued）。
+   * 审批/提问/子任务/操作路由/busy 判断都按严格活跃语义取。 */
   runningTurnOfThread(threadId: string): TurnRecord | undefined;
+  /** #165 S4.1：FIFO pending 列表（status='queued'，created_at 升序）——接纳回执/
+   * 调度/展示快照用，与严格活跃查询分道。 */
+  pendingTurnsOfThread(threadId: string): TurnRecord[];
+  /** #165 S4.1：稳定请求 ID 幂等接纳——同 (thread, client_request_id) 的既有
+   * 回合（任意状态）返回原行；有副作用的 inline 附件上传前先查此键。 */
+  findTurnByClientRequest(threadId: string, clientRequestId: string): TurnRecord | undefined;
+  /** #165 S4.1：queued→running 原子领取（单条 UPDATE ... WHERE status='queued'）。
+   * 返回 false = 已被并发调度取走/状态已变。 */
+  claimQueuedTurn(turnId: string): boolean;
   /** All turns of a thread, oldest first (thread detail turns[] hydrate, BH-01/FIX-01). */
   listTurnsOfThread(threadId: string): TurnRecord[];
-  /** All queued/running turns across threads - startup crash recovery sweep (A12). */
+  /** 严格 running turns across threads - startup crash recovery sweep (A12)。
+   * #165 S4.1：queued 不再混入——未执行排队条目保留可见，恢复由用户主动继续。 */
   listRunningTurns(): TurnRecord[];
 
   createItem(item: TurnItem): TurnItem;
@@ -56,9 +70,11 @@ export interface Store {
   /** Persisted usage events (kind='usage'), oldest first - GET /v1/usage aggregation. */
   usageEvents(threadId?: string): RuntimeEvent[];
 
-  /** opencode session continuity (A1 多轮上下文; arch03 §1.4 会话映射复用). */
+  /** opencode session continuity (A1 多轮上下文; arch03 §1.4 会话映射复用).
+   * #165 S4.2/§6.1 行3：**只读映射**——旧库导入定位与 resume 兼容查找保留读面；
+   * 写面（setThreadSession）随旧核清退：fork/resume 不再复制旧 session，新建
+   * 线程恒 null（合成旧库测新建与续聊均无旧 session 写入）。 */
   getThreadSession(threadId: string): string | undefined;
-  setThreadSession(threadId: string, sessionId: string): void;
 }
 
 /** Wire shape for a thread row (renderer contract, camelCase ISO timestamps).
@@ -173,10 +189,13 @@ CREATE TABLE IF NOT EXISTS turns (
   error TEXT,
   mode TEXT,
   gui_plan TEXT,
+  client_request_id TEXT,
+  model TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_turns_thread ON turns(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_turns_request ON turns(thread_id, client_request_id);
 CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY,
   thread_id TEXT NOT NULL,
@@ -253,6 +272,10 @@ export function openStore(dataDir: string): Store {
     // A9 计划模式: per-turn effective mode + the reserved plan context
     `ALTER TABLE turns ADD COLUMN mode TEXT`,
     `ALTER TABLE turns ADD COLUMN gui_plan TEXT`,
+    // #165 S4.1（方案 §3.4 ①）：排队接纳的最少提交态——稳定请求 ID（幂等接纳）
+    // 与模型选择随回合行持久（重启后接纳记录仍可返回/恢复）
+    `ALTER TABLE turns ADD COLUMN client_request_id TEXT`,
+    `ALTER TABLE turns ADD COLUMN model TEXT`,
     `ALTER TABLE threads ADD COLUMN relation TEXT`,
     `ALTER TABLE threads ADD COLUMN parent_thread_id TEXT`,
     `ALTER TABLE threads ADD COLUMN forked_from_thread_id TEXT`,
@@ -350,10 +373,20 @@ export function openStore(dataDir: string): Store {
 
     createTurn(t) {
       const ts = now();
+      const { created_at: createdAtOverride, ...rest } = t as typeof t & { created_at?: number };
       db.prepare(
-        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, created_at, updated_at)
-         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @created_at, @updated_at)`,
-      ).run({ error: null, mode: null, gui_plan: null, ...t, created_at: ts, updated_at: ts });
+        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, client_request_id, model, created_at, updated_at)
+         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @client_request_id, @model, @created_at, @updated_at)`
+      ).run({
+        error: null,
+        mode: null,
+        gui_plan: null,
+        client_request_id: null,
+        model: null,
+        ...rest,
+        created_at: Number.isFinite(createdAtOverride) ? createdAtOverride! : ts,
+        updated_at: ts,
+      });
       return store.getTurn(t.id)!;
     },
     getTurn(id) {
@@ -367,20 +400,40 @@ export function openStore(dataDir: string): Store {
       db.prepare(`UPDATE turns SET status=@status, error=@error, updated_at=@updated_at WHERE id=@id`).run(next);
       return store.getTurn(id);
     },
+    // #165 S4.1：严格活跃查询（status='running'）——旧混查 queued/running 的
+    // 「后入队条目被当成当前审批对象」缺口在此闭合
     runningTurnOfThread(threadId) {
       const r = db
-        .prepare(`SELECT * FROM turns WHERE thread_id = ? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1`)
+        .prepare(`SELECT * FROM turns WHERE thread_id = ? AND status = 'running' ORDER BY created_at DESC LIMIT 1`)
         .get(threadId) as any;
       return r ? rowToTurn(r) : undefined;
+    },
+    pendingTurnsOfThread(threadId) {
+      return (
+        db.prepare(`SELECT * FROM turns WHERE thread_id = ? AND status = 'queued' ORDER BY created_at, rowid`).all(threadId) as any[]
+      ).map(rowToTurn);
+    },
+    findTurnByClientRequest(threadId, clientRequestId) {
+      const r = db
+        .prepare(`SELECT * FROM turns WHERE thread_id = ? AND client_request_id = ? ORDER BY created_at LIMIT 1`)
+        .get(threadId, clientRequestId) as any;
+      return r ? rowToTurn(r) : undefined;
+    },
+    claimQueuedTurn(turnId) {
+      const r = db
+        .prepare(`UPDATE turns SET status = 'running', updated_at = ? WHERE id = ? AND status = 'queued'`)
+        .run(now(), turnId);
+      return r.changes === 1;
     },
     listTurnsOfThread(threadId) {
       return (
         db.prepare(`SELECT * FROM turns WHERE thread_id = ? ORDER BY created_at, rowid`).all(threadId) as any[]
       ).map(rowToTurn);
     },
+    // #165 S4.1：启动清扫只收 running 残留；queued 条目保留可见（用户主动继续）
     listRunningTurns() {
       return (
-        db.prepare(`SELECT * FROM turns WHERE status IN ('queued','running') ORDER BY created_at`).all() as any[]
+        db.prepare(`SELECT * FROM turns WHERE status = 'running' ORDER BY created_at`).all() as any[]
       ).map(rowToTurn);
     },
 
@@ -470,9 +523,6 @@ export function openStore(dataDir: string): Store {
       const t = store.getThread(threadId);
       const s = (t as any)?.opencode_session;
       return typeof s === 'string' && s ? s : undefined;
-    },
-    setThreadSession(threadId, sessionId) {
-      db.prepare('UPDATE threads SET opencode_session = ? WHERE id = ?').run(sessionId, threadId);
     },
   };
 

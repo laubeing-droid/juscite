@@ -257,9 +257,22 @@ export class JusciteRuntimeProvider implements AgentProvider {
       }
       attachmentIds?: string[]
       quoted?: QuotedRef[]
+      /**
+       * #165 S4.1：忙线程显式申请排队（服务端接纳 turns.status='queued'；闲线程
+       * 同请求直接开始）——前端本地排队的第二次派发随服务端队列退役。
+       */
+      queue?: boolean
+      /** #165 S4.1：稳定请求 ID（重复 POST 幂等返回原接纳记录）。 */
+      clientRequestId?: string
     }
-  ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string }> {
+  ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string; queued?: boolean }> {
     const body: Record<string, unknown> = { prompt: text, model: options?.model }
+    if (options?.queue === true) {
+      body.queue = true
+    }
+    if (options?.clientRequestId?.trim()) {
+      body.clientRequestId = options.clientRequestId.trim()
+    }
     if (options?.reasoningEffort?.trim()) {
       body.reasoningEffort = options.reasoningEffort.trim()
     }
@@ -301,7 +314,8 @@ export class JusciteRuntimeProvider implements AgentProvider {
     return {
       threadId: parsed.threadId,
       turnId: parsed.turnId,
-      userMessageItemId: parsed.userMessageItemId
+      userMessageItemId: parsed.userMessageItemId,
+      queued: parsed.queued === true
     }
   }
 
@@ -749,11 +763,17 @@ export class JusciteRuntimeProvider implements AgentProvider {
 
   async forkThread(
     threadId: string,
-    options?: { relation?: 'primary' | 'fork' | 'side'; title?: string }
+    options?: {
+      relation?: 'primary' | 'fork' | 'side'
+      title?: string
+      /** #165 S4.2 ⑩：编辑后重发分支锚——只克隆该回合之前的已提交历史。 */
+      beforeTurnId?: string
+    }
   ): Promise<NormalizedThread> {
     const body: Record<string, unknown> = {}
     if (options?.relation) body.relation = options.relation
     if (options?.title) body.title = options.title
+    if (options?.beforeTurnId?.trim()) body.beforeTurnId = options.beforeTurnId.trim()
     const url = jusciteThreadForkPath(threadId)
     const response =
       Object.keys(body).length > 0

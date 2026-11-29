@@ -234,7 +234,10 @@ export class DshPluginHost {
     });
     this.services.provide('attachments', { put: async () => { throw new RuntimeApiError('capability_unavailable', 'attachments narrow service not wired for DSH plugins in this batch', 501); } });
     this.services.provide('store', {});
-    this.services.provide('kernel', {});
+    // #165 S4.2/§6.1 行3：原 provide('kernel', {})（旧内核会话窄面空壳）随旧
+    // 核退役移除——'kernel' 服务键已从 SERVICE_KEYS 封闭清单撤除（module.ts），
+    // 模块声明该键 = 未知键 fail-closed；历史读取走只读迁移映射
+    // （store/opencode-legacy.ts）。
     // DSH 插件专用 ModuleHost：自带独立 Router（DSH 插件无路由面——webServer
     // 表外具名拒；Router 仅满足 ModuleHost 构造契约，绝不接入真实 HTTP 面）。
     this.host = new ModuleHost({ services: this.services, router: new Router(), logger: opts.logger });
