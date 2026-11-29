@@ -44,7 +44,11 @@ try {
   // A1 (2026-11-17): the explicit value must be a CURRENT provider member to be
   // honored - residue ids clamp (probe-a1-model-face owns that face). glm-5.3
   // keeps testing the "explicit env model is authoritative" path.
-  const rt2 = spawnRt({ port: PORT + 1, extraEnv: { JUSCITE_MODEL: 'glm-5.3', JUSCITE_API_KEY: '', DEEPSEEK_API_KEY: '', OPENCODE_PROVIDER_API_KEY: '', OPENCODE_MODEL: '' } });
+  // #165 S2 夹具适配（契约不变）：Pi 供应商设置以凭据为门（缺 key=具名未配置
+  // 态，镜像回落缺省）——本断言只测「显式 servedModel 采信+钳制」，给合成 key
+  // 让 JUSCITE_MODEL 通道成立（key 仅过设置门，零模型出站）。旧
+  // OPENCODE_PROVIDER_* 零值键随旧核清退不再存在。
+  const rt2 = spawnRt({ port: PORT + 1, extraEnv: { JUSCITE_MODEL: 'glm-5.3', JUSCITE_API_KEY: 'synthetic-probe-key-sm4' } });
   const ready2 = await waitReady(rt2);
   if (ready2) {
     const c2 = await req(rt2, '/v1/threads', { method: 'POST', body: { title: 'x', model: 'glm-4.5' } });

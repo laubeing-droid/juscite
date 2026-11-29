@@ -5,7 +5,9 @@
   "author": "laubeing-droid",
   "type": "module",
   "description": "Juscite shim runtime - shell contract HTTP/SSE + SQLite store + opencode delegate",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/cli/serve-entry.js",
@@ -15,7 +17,6 @@
     "@earendil-works/pi-agent-core": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@opencode-ai/sdk": "1.19.5",
     "better-sqlite3": "13.2.0",
     "mammoth": "1.12.0",
     "pdf-parse": "2.4.5",

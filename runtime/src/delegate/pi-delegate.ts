@@ -1,0 +1,916 @@
+/**
+ * PiDelegate - the Pi Agent Core (@earendil-works/pi-agent-core 1.7.0)
+ * TurnDelegate. Issue #165 S2（Pi 单核换核第 2 步）：生产唯一执行核心。
+ *
+ * Architecture (#165 方案 §3.2):
+ *  - 每个活跃线程独立一个 `Agent`（会话连续性 = Agent 自持 transcript，替代旧
+ *    opencode kernel session；持久历史正本仍在 Juscite SQLite——Agent 只持有
+ *    活跃模型上下文，4.2 步收拢历史投影）。
+ *  - 供应商流函数（StreamFn）从 Juscite 配置（env 设置权威快照）构造显式
+ *    provider：三种协议 chat_completions/responses/messages 各对应 pi-ai 的
+ *    openai-completions / openai-responses / anthropic-messages 流实现；
+ *    旧代码固定 OpenAI 兼容 SDK 的单一路由随 S2 退役。
+ *  - 出站策略（M21 飞行模式）在供应商流入口接闸：http-server 宿主装配后经
+ *    setOutboundGate 两段式回接（mcpProvider.setAssertOutbound 同款惯例）；
+ *    摘要请求（summarizeTurn）走同一 streamFn 入口 = 同一闸。
+ *  - 事件逐项映射进既有 EventBus 契约面（不把上游对象展开进 envelope）：
+ *    文字/推理/工具状态/usage/隐藏内容/终态 → assistant_text_delta /
+ *    assistant_reasoning_delta / tool_call_* / usage / pipeline_stage（结构化
+ *    输出、引用出处、审批、用户提问由工具层与 gate 自有通道承载，同旧委托）。
+ *  - 结算语义（v1.7.0 实测面，agent.js handleRunFailure + agent-loop.js:148）：
+ *    异常/取消被写成最终 assistant 消息的 stopReason 'error'/'aborted' 且
+ *    `agent.prompt()` 正常 resolve——`turn_end` 只是一组模型步骤，本委托等
+ *    整个 prompt() 与订阅落账后按最终 stopReason 结算：'error' → 具名失败
+ *    （TurnManager error+failed 终态）、用户中止 → 静默返回（TurnManager
+ *    aborted 终态）、其余 → completed。唯一终态只出自 TurnManager。
+ *  - 提示词组装/计划模式/引用/脱敏附件/技能/记忆/工具白名单注入通道与旧委托
+ *    逐字节同族（withXxxInjection 家族随 OpenCodeDelegate 退役迁入本文件，
+ *    语义与常量原样保留）。
+ */
+import { randomUUID } from 'node:crypto';
+import { Agent, type AgentEvent, type AgentMessage, type StreamFn } from '@earendil-works/pi-agent-core';
+import {
+  createModels,
+  createProvider,
+  createAssistantMessageEventStream,
+  type Api,
+  type AssistantMessage,
+  type AssistantMessageEventStream,
+  type AuthResult,
+  type Model,
+  type MutableModels,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+} from '@earendil-works/pi-ai';
+import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
+import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
+import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
+import type { TurnDelegate, DelegateTurnInput, ThreadSessions } from './types.js';
+import type { TurnItem, TurnRecord } from '../contract/types.js';
+import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
+import { isAllowedToolId } from '../server/tool-allowlist.js';
+import type { ApprovalGate } from '../server/approval-gate.js';
+import type { UserInputGate } from '../server/user-input-gate.js';
+import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
+import type { SkillResolver, SkillResolution } from '../server/skills-bridge.js';
+import type { McpToolProvider } from '../mcp/provider.js';
+import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
+import type { QuotedRef } from '../shared/quoted-ref.js';
+import { attachmentPromptBlocks, clampAttachmentContext } from '../attachments/attachment-turn.js';
+import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
+import { routeAutoModel, resolveSelectionModel, clampProviderModel, providerIdentityForBaseUrl, type ModelCatalog } from '../server/model-face.js';
+
+// ---------------------------------------------------------------------------
+// 模型设置权威快照（S2：运行时从设置权威读模型配置）
+// ---------------------------------------------------------------------------
+
+/** 三协议（壳设置 endpointFormat 字面域，shared/model-providers.ts 同名）。 */
+export type PiEndpointFormat = 'chat_completions' | 'responses' | 'messages';
+
+/** Juscite 配置的 Pi 供应商快照（serve-entry 从 env 设置权威聚合）。 */
+export interface PiModelSettings {
+  baseUrl: string;
+  apiKey: string;
+  /** 实际服务的默认模型 id（A1 residue clamp 后的真值）。 */
+  model: string;
+  endpointFormat: PiEndpointFormat;
+}
+
+/** 协议字面域 → pi-ai api id（请求路由：completions=/chat/completions，
+ * responses=/responses，anthropic=/messages；合成路由探针按此捕获实测）。 */
+export function piApiForEndpointFormat(format: PiEndpointFormat): Api {
+  switch (format) {
+    case 'chat_completions':
+      return 'openai-completions';
+    case 'responses':
+      return 'openai-responses';
+    case 'messages':
+      return 'anthropic-messages';
+  }
+}
+
+const ENDPOINT_FORMATS: readonly PiEndpointFormat[] = ['chat_completions', 'responses', 'messages'];
+
+export function normalizeEndpointFormat(raw: string | undefined): PiEndpointFormat {
+  const value = raw?.trim().toLowerCase();
+  return (ENDPOINT_FORMATS as readonly string[]).includes(value ?? '') ? (value as PiEndpointFormat) : 'chat_completions';
+}
+
+/**
+ * env 设置权威 → Pi 供应商快照（serve-entry 同款聚合口径；#165 S2 清退：
+ * OPENCODE_PROVIDER_* / OPENCODE_MODEL 旧内核诊断通道键随旧核移除，不再
+ * 递入）。
+ *
+ * 渠道语义（对照旧哨兵行为收准，#132「设置文字与实发能力一致」）：
+ *  - apiKey 门：JUSCITE_API_KEY（壳设置页值/运行时行继承的 profile 凭据）>
+ *    DEEPSEEK_API_KEY（裸 env 门名）。缺 → undefined = 具名未配置（生产页
+ *    面显示具名未配置；绝不静默 stub）。
+ *  - 有配置（apiKey 在场）= 壳已按 #132 归属来源继承生效 profile 的端点/
+ *    模型 → JUSCITE_BASE_URL/JUSCITE_MODEL 原值信任（不再套旧遗留默认哨兵
+ *    过滤——哨兵只该拦「壳推送默认值但用户未配置」形态，而该形态下 apiKey
+ *    为空已在上一行具名拦住；带真 key 的 deepseek 地址是真实配置，误过滤
+ *    会造成设置显示 DeepSeek、实发走 zhipu 缺省的错配）。
+ *  - DEEPSEEK_API_KEY 裸键通道（无 JUSCITE_BASE_URL）缺省对齐 DeepSeek 自
+ *    身端点/flash 模型（该键语义=DeepSeek 渠道）；JUSCITE_API_KEY 通道缺省
+ *    沿 zhipu coding 缺省（SPEC §10）。
+ */
+export function resolvePiModelSettings(env: NodeJS.ProcessEnv): PiModelSettings | undefined {
+  const nonEmpty = (v: string | undefined): string | undefined => {
+    const t = v?.trim();
+    return t ? t : undefined;
+  };
+  const shellKey = nonEmpty(env.JUSCITE_API_KEY);
+  const deepseekKey = nonEmpty(env.DEEPSEEK_API_KEY);
+  const apiKey = shellKey ?? deepseekKey;
+  if (!apiKey) return undefined;
+  const deepseekChannel = !shellKey && Boolean(deepseekKey);
+  const baseUrl =
+    nonEmpty(env.JUSCITE_BASE_URL) ??
+    (deepseekChannel ? 'https://api.deepseek.com' : 'https://open.bigmodel.cn/api/coding/paas/v4');
+  const modelRaw = nonEmpty(env.JUSCITE_MODEL) ?? (deepseekChannel ? 'deepseek-flash' : 'glm-5.3-flash');
+  // A1 residue clamp（providerIdentityForBaseUrl 主机表）：已知厂商当前模型集
+  // 之外的 id 收敛到该厂商已验证默认（具名 stderr 由 serve-entry 打）。
+  const identity = providerIdentityForBaseUrl(baseUrl);
+  const { model } = clampProviderModel(modelRaw, identity);
+  return { baseUrl, apiKey, model, endpointFormat: normalizeEndpointFormat(env.JUSCITE_ENDPOINT_FORMAT) };
+}
+
+/** 服务目录（primary + pro + flash，model-face.resolveModelCatalog 同族）→
+ * pi-ai Model 对象（协议=endpointFormat 单一 api；量纲沿旧 writeConfig
+ * 200000/32768 惯例，unknown 供应商不冒充厂商价目=零价目）。 */
+export function piCatalogModels(settings: PiModelSettings, catalog: ModelCatalog): Model<Api>[] {
+  const api = piApiForEndpointFormat(settings.endpointFormat);
+  const provider = 'juscite-pi';
+  return catalog.entries.map(
+    (id): Model<Api> => ({
+      id,
+      name: id,
+      api,
+      provider,
+      baseUrl: settings.baseUrl,
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 200_000,
+      maxTokens: 32_768,
+    }),
+  );
+}
+
+export interface PiModelsBundle {
+  models: MutableModels;
+  /** 供应商流入口（StreamFn）：飞行模式闸在此接（捕获后放行 models.streamSimple）。 */
+  streamFn: StreamFn;
+  providerId: string;
+  /** #165 S2：M21 飞行模式闸回接（http-server 宿主装配后注入；对话流与摘要
+   * 请求同走供应商流入口=同一闸）。 */
+  setOutboundGate(gate: PiOutboundGate | undefined): void;
+}
+
+export type PiOutboundGate = (domain: string) => void;
+
+/**
+ * 构造 Pi 供应商集合：一个显式 provider（id=juscite-pi），模型=服务目录全
+ * 条目，api=设置协议对应的 pi-ai 官方流实现。凭据经 provider auth 通道
+ * （resolve 返回 AuthResult；绝不入 manifest/日志）。闸未接（undefined）=
+ * 直接放行（探针合成路由无闸）；http-server 装配后回接。
+ */
+export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog): PiModelsBundle {
+  const providerId = 'juscite-pi';
+  const chatModels = piCatalogModels(settings, catalog);
+  const impl = (() => {
+    switch (settings.endpointFormat) {
+      case 'chat_completions':
+        return openAICompletionsApi();
+      case 'responses':
+        return openAIResponsesApi();
+      case 'messages':
+        return anthropicMessagesApi();
+    }
+  })();
+  let outboundGate: PiOutboundGate | undefined;
+  const gatedStream = (call: () => AssistantMessageEventStream): AssistantMessageEventStream => {
+    try {
+      outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+    } catch (err) {
+      // StreamFn 合同：不得 throw——闸拒绝收敛为具名错误流（stopReason error，
+      // errorMessage=policy_blocked 消息），agent-loop 正常落 error 结算。
+      const message = err instanceof Error ? err.message : String(err);
+      const stream = createAssistantMessageEventStream();
+      const blocked: AssistantMessage = {
+        role: 'assistant',
+        content: [{ type: 'text', text: '' }],
+        api: piApiForEndpointFormat(settings.endpointFormat),
+        provider: providerId,
+        model: settings.model,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: 'error',
+        errorMessage: message,
+        timestamp: Date.now(),
+      };
+      stream.push({ type: 'error', reason: 'error', error: blocked });
+      stream.end(blocked);
+      return stream;
+    }
+    return call();
+  };
+  const provider = createProvider({
+    id: providerId,
+    name: 'Juscite (Pi)',
+    baseUrl: settings.baseUrl,
+    auth: {
+      apiKey: {
+        name: 'Juscite model API key',
+        resolve: async (): Promise<AuthResult | undefined> => {
+          if (!settings.apiKey) return undefined;
+          return { auth: { apiKey: settings.apiKey } };
+        },
+      },
+    },
+    models: chatModels,
+    api: {
+      stream: (model, context, options) => gatedStream(() => impl.stream(model, context, options)),
+      streamSimple: (model, context, options) => gatedStream(() => impl.streamSimple(model, context, options)),
+    },
+  });
+  const models = createModels();
+  models.setProvider(provider);
+  const streamFn: StreamFn = (model, context: TranscriptContext, options?: SimpleStreamOptions) =>
+    models.streamSimple(model, context, options);
+  return {
+    models,
+    streamFn,
+    providerId,
+    setOutboundGate(gate: PiOutboundGate | undefined): void {
+      outboundGate = gate;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 提示词注入家族（OpenCodeDelegate 退役迁入；常量与通道语义原样保留）
+// ---------------------------------------------------------------------------
+
+/** D3 ③: append the resolved skill injection block to the kernel-facing
+ * prompt (no-op without a resolution or an empty one - pre-D3 turns keep
+ * their exact prompt bytes). */
+export function withSkillInjection(prompt: string, resolution: SkillResolution | null): string {
+  if (!resolution?.injectionText) return prompt;
+  return `${prompt}\n\n${resolution.injectionText}`;
+}
+
+/**
+ * A9 计划模式 (ROADMAP B7; original loop PLAN_MODE_INSTRUCTION): the
+ * plan-mode guidance rides the model-facing prompt as an advisory block.
+ * Innermost wrap: skill/memory/attachment blocks still append after it.
+ */
+export const PLAN_MODE_INSTRUCTION = [
+  '你现在处于计划模式。内部思考、分析过程和计划内容均默认使用简体中文。',
+  '先使用只读工具调查任务：优先使用 `read`、`grep`、`find` 和 `ls` 收集所需事实。',
+  '在此模式下不要修改项目文件、应用编辑、运行 shell 命令或执行其他会改变状态的命令。',
+  '充分理解任务后，调用 `create_plan` 工具，以 Markdown 保存完整的实施计划。',
+  '第一次制定计划时使用 `operation: "draft"`，完善现有计划时使用 `operation: "refine"`；计划演进过程中可以多次调用 `create_plan`。',
+  '写出具体、可执行的步骤（摘要、实施步骤、测试、风险），不要只写笼统意图。',
+  '保存后，用简体中文向用户简短说明计划概要和需要审阅的内容。',
+].join('\n');
+
+export function withPlanModeInjection(prompt: string, input: DelegateTurnInput): string {
+  const planActive = input.mode === 'plan' || Boolean(input.guiPlan);
+  if (!planActive) return prompt;
+  return `${prompt}\n\n${PLAN_MODE_INSTRUCTION}`;
+}
+
+/** C1 注入通道 (ROADMAP B5): append the resolved long-term-memory block. */
+export function withMemoryInjection(prompt: string, resolution: MemoryTurnResolution | null): string {
+  if (!resolution?.injectionText) return prompt;
+  return `${prompt}\n\n${resolution.injectionText}`;
+}
+
+/** C4 注入通道 (ROADMAP B6): append the resolved attachment blocks LAST
+ * (after skill/memory) - attachment content is per-turn user content. */
+export function withAttachmentInjection(
+  prompt: string,
+  attachments: import('../attachments/attachment-turn.js').TurnAttachmentsResolution | undefined,
+): string {
+  if (!attachments) return prompt;
+  const blocks = attachmentPromptBlocks(attachments);
+  if (!blocks) return prompt;
+  return `${prompt}\n\n${clampAttachmentContext(blocks)}`;
+}
+
+/** #101 会话引用批注 injection channel: append the turn's quote blocks after
+ * the attachment wrap. Clamped like the attachment face. */
+export const MAX_QUOTED_CONTEXT_CHARS = 16_000;
+
+export function withQuotedInjection(prompt: string, quoted: QuotedRef[] | undefined): string {
+  if (!quoted || quoted.length === 0) return prompt;
+  const lines: string[] = ['<quoted_references>'];
+  quoted.forEach((ref, index) => {
+    lines.push(`[引用${index + 1}] 来源会话 ${ref.sourceThread} · 第${ref.sourceSeq}条`);
+    lines.push(ref.text.split(/\r?\n/).map((line) => `> ${line}`).join('\n'));
+    if (ref.comment?.trim()) lines.push(`批注: ${ref.comment.trim()}`);
+  });
+  lines.push('</quoted_references>');
+  const block = lines.join('\n');
+  const clamped = block.length > MAX_QUOTED_CONTEXT_CHARS ? block.slice(0, MAX_QUOTED_CONTEXT_CHARS) : block;
+  return `${prompt}\n\n${clamped}`;
+}
+
+/** P1 pipeline stage labels（契约常量，renderer 同名面）。 */
+const PIPELINE_STAGE_LABELS: Record<string, string> = {
+  setup: 'Setup',
+  pre_start: 'Pre-Start',
+  post_start: 'Post-Start',
+  input_received: 'Input Received',
+  input_cached: 'Input Cached',
+  input_routed: 'Input Routed',
+  input_compressed: 'Input Compressed',
+  input_remembered: 'Input Remembered',
+  pre_send: 'Pre-Send',
+  post_send: 'Post-Send',
+  prefix_stability_warning: 'Prefix Stability Warning',
+  response_received: 'Response Received',
+};
+
+// ---------------------------------------------------------------------------
+// PiDelegate
+// ---------------------------------------------------------------------------
+
+/** S2 工具缝（声明面；真实登记目录的接线=S3 串案步）。declared = 已过
+ * allowlist/技能收窄的名面。 */
+export interface PiToolDeclaration {
+  name: string;
+  description: string;
+  parameters: object;
+  execute: (toolCallId: string, args: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<{
+    content: string;
+    details?: unknown;
+    isError?: boolean;
+  }>;
+}
+
+interface LiveTurn {
+  input: DelegateTurnInput;
+  agent: Agent;
+  off: () => void;
+  /** per-contentIndex streaming items（text/reasoning 同槽位各一份） */
+  textItems: Map<number, TurnItem>;
+  reasoningItems: Map<number, TurnItem>;
+  toolItems: Map<string, { callItemId: string; callItem: TurnItem; resultEmitted: boolean }>;
+  /** 每条 assistant 消息的 usage 只发一次（按消息对象身份去重） */
+  usageEmitted: Set<AssistantMessage>;
+  /** Pi 模型步计数（input_received/response_received 的 stepIndex 面） */
+  stepNo: number;
+  responseStageStep: number;
+  /** 最终 assistant 消息（turn_end/agent_end 落账；结算判 stopReason 用） */
+  finalAssistant?: AssistantMessage;
+  /** 回合终态已收敛（订阅迟到帧隔离面） */
+  finished: boolean;
+}
+
+export class PiDelegate implements TurnDelegate {
+  readonly name = 'pi';
+  /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。 */
+  private readonly agents = new Map<string, Agent>();
+  private readonly live = new Map<string, LiveTurn>(); // by runtime turn id
+  /** Agent 空闲前到达的 steer（execute 装配窗） */
+  private readonly steerBuffer = new Map<string, AgentMessage[]>();
+  /** execute() 已返回的回合：steer 具名丢弃（BH-22/FIX-21 惯例） */
+  private readonly closedTurns = new Set<string>();
+  /** M21 飞行模式闸（http-server 宿主装配两段式回接；undefined=未接） */
+  private outboundGate?: PiOutboundGate;
+  /** 请求级工具目录刷新缝（S3 面占位：S2 恒空目录） */
+  private readonly toolDecls: PiToolDeclaration[];
+
+  constructor(
+    private readonly bundle: PiModelsBundle | undefined,
+    private readonly opts: {
+      /** 具名未配置态（settings 缺失）：execute 一进来就具名失败，绝不静默。 */
+      unconfiguredReason?: string;
+      settings?: PiModelSettings;
+      modelCatalog?: ModelCatalog;
+      guiTools?: GuiToolContext;
+      approvalGate?: ApprovalGate;
+      userInputGate?: UserInputGate;
+      mcp?: McpToolProvider;
+      skills?: SkillResolver;
+      memory?: MemoryTurnResolver;
+      delegation?: { childOfCall(callId: string): object | undefined };
+      tools?: PiToolDeclaration[];
+      systemGuidance?: string[];
+    } = {},
+    private sessions?: ThreadSessions,
+  ) {
+    this.toolDecls = opts.tools ?? [];
+  }
+
+  /** M21 出站闸回接缝（宿主装配后调用；同 mcpProvider.setAssertOutbound）——
+   * 转发给供应商集合（闸活在供应商流入口）。 */
+  setOutboundGate(gate: PiOutboundGate | undefined): void {
+    this.outboundGate = gate;
+    this.bundle?.setOutboundGate(gate);
+  }
+
+  /** /v1/runtime/models 活面真源：Pi 集合的 provider/模型清单（具名未配置态
+   * 返回 undefined——http-server 报诚实空面）。 */
+  providersFace(): { configured: boolean; providers: Array<{ id: string; name: string; models: string[] }> } | undefined {
+    if (!this.bundle || this.opts.unconfiguredReason) return undefined;
+    return {
+      configured: true,
+      providers: this.bundle.models.getProviders().map((p) => ({
+        id: p.id,
+        name: p.name,
+        models: p.getModels().map((m) => m.id),
+      })),
+    };
+  }
+
+  /** 诊断面：当前 Pi 集合解析的精确版本面（锁↔树↔运行三面对账用）。 */
+  versionFace(): { core: string; settings: PiModelSettings | undefined } {
+    return { core: 'pi-agent-core 1.7.0 / pi-ai 1.7.0', settings: this.opts.settings };
+  }
+
+  private agentFor(threadId: string): Agent {
+    let agent = this.agents.get(threadId);
+    if (!agent) {
+      if (!this.bundle) throw new Error(this.opts.unconfiguredReason ?? 'model not configured');
+      const settings = this.opts.settings!;
+      const catalog = this.opts.modelCatalog!;
+      const primary = catalog.entries.includes(settings.model) ? settings.model : catalog.primary;
+      const model = this.bundle.models.getModel(this.bundle.providerId, primary) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
+      agent = new Agent({
+        streamFn: this.bundle.streamFn,
+        toolExecution: 'sequential',
+        sessionId: threadId,
+        initialState: {
+          model,
+          ...(this.opts.systemGuidance && this.opts.systemGuidance.length > 0
+            ? { systemPrompt: this.opts.systemGuidance.join('\n') }
+            : {}),
+        },
+      });
+      this.agents.set(threadId, agent);
+    }
+    return agent;
+  }
+
+  async execute(input: DelegateTurnInput): Promise<void> {
+    // 具名未配置：Pi 缺设置绝不静默 stub——具名失败（TurnManager error 终态，
+    // 壳页面显示具名未配置）。
+    if (!this.bundle) {
+      input.emit('pipeline_stage', { stage: 'setup', label: PIPELINE_STAGE_LABELS['setup'] });
+      throw new Error(this.opts.unconfiguredReason ?? 'model_not_configured: no provider credentials configured (settings > 模型)');
+    }
+    const aborted = (): boolean => {
+      if (!input.signal.aborted) return false;
+      this.steerBuffer.delete(input.turnId);
+      this.closedTurns.add(input.turnId);
+      return true;
+    };
+    if (aborted()) return;
+
+    input.emit('pipeline_stage', { stage: 'setup', label: PIPELINE_STAGE_LABELS['setup'] });
+
+    // D3 技能注入（fail-open；与旧委托同姿态——目录问题不断回合）
+    let skillResolution: SkillResolution | null = null;
+    if (this.opts.skills) {
+      try {
+        await this.opts.skills.ready();
+        if (!aborted()) {
+          skillResolution = await this.opts.skills.resolveTurn({ prompt: input.prompt });
+          if (skillResolution.instructions.length > 0) {
+            input.emit('pipeline_stage', {
+              stage: 'input_remembered',
+              label: PIPELINE_STAGE_LABELS['input_remembered'],
+              details: {
+                activeSkillIds: skillResolution.activeSkillIds,
+                activations: skillResolution.activations,
+                injectedBytes: skillResolution.injectedBytes,
+                budgetBytes: skillResolution.budgetBytes,
+                skippedSkills: skillResolution.skipped,
+                blockedToolNames: skillResolution.blockedToolNames,
+                instructions: skillResolution.instructions,
+              },
+            });
+          }
+        }
+      } catch (err) {
+        process.stderr.write(`[juscite runtime] skill injection skipped: ${err instanceof Error ? err.message : String(err)}\n`);
+        skillResolution = null;
+      }
+      if (aborted()) return;
+    }
+    // C1 记忆注入（fail-open 同姿态）
+    let memoryResolution: MemoryTurnResolution | null = null;
+    if (this.opts.memory) {
+      try {
+        if (!aborted()) {
+          memoryResolution = await this.opts.memory.resolveTurn({
+            prompt: input.prompt,
+            threadId: input.threadId,
+            turnId: input.turnId,
+            workspace: input.workspace,
+          });
+          if (memoryResolution.instructions.length > 0) {
+            input.emit('pipeline_stage', {
+              stage: 'input_remembered',
+              label: PIPELINE_STAGE_LABELS['input_remembered'],
+              details: { memoryIds: memoryResolution.memoryIds, instructions: memoryResolution.instructions },
+            });
+          }
+        }
+      } catch (err) {
+        process.stderr.write(`[juscite runtime] memory injection skipped: ${err instanceof Error ? err.message : String(err)}\n`);
+        memoryResolution = null;
+      }
+      if (aborted()) return;
+    }
+    // B5 ③: research prompts wait for an enabled pkulaw* MCP server (bounded)
+    if (this.opts.mcp) {
+      try {
+        await this.opts.mcp.prepareForPrompt(input.prompt);
+      } catch {
+        // MCP initialization is fail-open for the main flow (§B5 ①)
+      }
+      if (aborted()) return;
+    }
+
+    const agent = this.agentFor(input.threadId);
+
+    // A3+K1: per-turn model resolution（选择 token → 目录条目；"auto" 按
+    // 用户原文路由——B7-1/A3+K1 校准：路由输入=用户 prompt 非注入后文本）
+    const settings = this.opts.settings!;
+    const catalog = this.opts.modelCatalog!;
+    const modelId =
+      input.model?.trim().toLowerCase() === 'auto'
+        ? routeAutoModel(input.prompt, catalog)
+        : resolveSelectionModel(input.model, catalog);
+    const model = this.bundle.models.getModel(this.bundle.providerId, modelId) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
+    agent.state.model = model;
+
+    const live: LiveTurn = {
+      input,
+      agent,
+      off: () => {},
+      textItems: new Map(),
+      reasoningItems: new Map(),
+      toolItems: new Map(),
+      usageEmitted: new Set(),
+      stepNo: 0,
+      responseStageStep: -1,
+      finished: false,
+    };
+    live.off = agent.subscribe((ev) => {
+      // 迟到帧隔离：回合终态后（含中止/护栏）订阅即关，本守卫兜底。
+      if (live.finished) return;
+      this.onAgentEvent(live, ev);
+    });
+    this.live.set(input.turnId, live);
+    // V6 惯例：模型可见的上下文工具（create_plan/user_input 族）在回合开始
+    // 即登记归属（工具 sighting 只能后到）。
+    this.opts.guiTools?.beginTurn(input.threadId, input.threadId, input.turnId);
+
+    // 装配窗内排队的 steer 汇入 Agent 队列（首条 prompt 发出后由 Pi 在安全
+    // 步边界纳入）。
+    const buffered = this.steerBuffer.get(input.turnId) ?? [];
+    this.steerBuffer.delete(input.turnId);
+
+    // 模型面向提示词（注入族：research advisory → plan mode → skills →
+    // memory → attachments → quoted；与旧委托同序同字节族）
+    const modelPrompt = withQuotedInjection(
+      withAttachmentInjection(
+        withMemoryInjection(
+          withSkillInjection(
+            withPlanModeInjection(
+              isLegalResearchWorkflowPrompt(input.prompt)
+                ? `${input.prompt}\n\n${legalResearchStageInstruction({ planPublished: false, reportComplete: false })}`
+                : input.prompt,
+              input,
+            ),
+            skillResolution,
+          ),
+          memoryResolution,
+        ),
+        input.attachments,
+      ),
+      input.quoted,
+    );
+    // 工具白名单收窄（S2：declared 缝已过 serve-entry allowlist；技能窄面
+    // 在此二次收窄——B4-2/D3 语义：静态具名清单=安全天花板，技能面=能力收窄）
+    const skillNarrow =
+      skillResolution?.allowedToolNames && skillResolution.allowedToolNames.length > 0
+        ? new Set(skillResolution.allowedToolNames)
+        : undefined;
+    agent.state.tools = this.toolDecls
+      .filter((decl) => isAllowedToolId(decl.name) && (!skillNarrow || skillNarrow.has(decl.name)))
+      .map((decl) => ({
+        name: decl.name,
+        description: decl.description,
+        label: decl.name,
+        parameters: decl.parameters,
+        execute: async (toolCallId: string, params: any, onUpdate?: any) => {
+          void onUpdate;
+          const result = await decl.execute(toolCallId, params as Record<string, unknown>, agent.signal);
+          return {
+            content: [{ type: 'text' as const, text: result.content }],
+            details: result.details ?? result.content,
+            ...(result.isError ? { isError: true } : {}),
+          };
+        },
+      }));
+
+    // C4: image attachments ride the request as data-URL image parts（视觉
+    // 模型；文本模型早已被解析器路由到 textFallback 通道）
+    const images = (input.attachments?.imageAttachments ?? []).map((image) => ({
+      type: 'image' as const,
+      mimeType: image.mimeType,
+      data: `data:${image.mimeType};base64,${image.dataBase64}`,
+    }));
+
+    const abortSettle = new Promise<void>((resolve) => {
+      const onAbortSettle = () => resolve();
+      if (input.signal.aborted) onAbortSettle();
+      else input.signal.addEventListener('abort', onAbortSettle, { once: true });
+    });
+
+    try {
+      if (input.signal.aborted) return;
+      this.stage(live, 'input_received', { stepIndex: live.stepNo });
+      const attachmentDetails = input.attachments?.pipelineDetails ?? {};
+      this.stage(live, 'pre_send', Object.keys(attachmentDetails).length > 0 ? attachmentDetails : undefined);
+      // prompt() 完成 = 整个 agent.prompt() 与订阅落账收尾（Pi 事件全部经
+      // 订阅同步落账后才 resolve——agent_end listeners awaited in subscription
+      // order，agent.js 契约）。结算判最终 stopReason（v1.7.0：error/aborted
+      // 写成最终 assistant 消息且 prompt() 正常 resolve）。
+      const fired = agent
+        .prompt(modelPrompt, images.length > 0 ? images : undefined)
+        .then(() => {
+          this.stage(live, 'post_send');
+          for (const message of buffered) agent.steer(message);
+        });
+      await Promise.race([fired, abortSettle]);
+      // abortSettle 已赢（用户中止/护栏）——静默返回，TurnManager 以信号收敛
+      // aborted 终态（委托不抢唯一终态归属）。
+      if (live.finished || input.signal.aborted) return;
+      const final = live.finalAssistant;
+      if (final?.stopReason === 'error') {
+        // 具名失败：throw → TurnManager error 事件 + failed 终态（唯一终态出
+        // 自 TurnManager，委托只负责把 v1.7.0 的 error 消息兑现成失败）。
+        throw new Error(final.errorMessage || 'model request failed (stopReason=error)');
+      }
+    } finally {
+      // 终态收尾（唯一终态出自 TurnManager；此处只做委托面收拢）：关订阅、
+      // 隔离迟到帧、结束工具上下文登记、丢弃装配窗 steer、收敛 parked 审批/
+      // 追问（A6/A7 惯例——无审批/追问可越过其回合生存）。
+      live.finished = true;
+      live.off();
+      this.live.delete(input.turnId);
+      this.opts.guiTools?.endTurn(input.threadId, input.turnId);
+      this.steerBuffer.delete(input.turnId);
+      this.closedTurns.add(input.turnId);
+      this.opts.approvalGate?.expireTurn(input.turnId);
+      this.opts.userInputGate?.cancelTurn(input.turnId);
+    }
+  }
+
+  private stage(live: LiveTurn, stage: string, details?: Record<string, unknown>): void {
+    live.input.emit('pipeline_stage', {
+      stage,
+      label: PIPELINE_STAGE_LABELS[stage] ?? stage,
+      ...(details && Object.keys(details).length > 0 ? { details } : {}),
+    });
+  }
+
+  /** response_received：每个模型步一次（turn_end 驱动）。 */
+  private responseReceived(live: LiveTurn, stopReason: string): void {
+    if (live.responseStageStep === live.stepNo) return;
+    live.responseStageStep = live.stepNo;
+    this.stage(live, 'response_received', { stopReason, toolCallCount: live.toolItems.size });
+  }
+
+  private onAgentEvent(live: LiveTurn, ev: AgentEvent): void {
+    const { input } = live;
+    const nowIso = () => new Date().toISOString();
+    switch (ev.type) {
+      case 'agent_start': {
+        break;
+      }
+      case 'turn_start': {
+        live.stepNo += 1;
+        this.stage(live, 'input_received', { stepIndex: live.stepNo - 1 });
+        break;
+      }
+      case 'message_update': {
+        if (ev.message.role !== 'assistant') break;
+        const partial = ev.message;
+        const ae = ev.assistantMessageEvent;
+        if (ae.type === 'text_start' || ae.type === 'text_delta' || ae.type === 'text_end') {
+          const phase = ae.type === 'text_start' ? 'start' : ae.type === 'text_delta' ? 'delta' : 'end';
+          this.streamTextPart(live, live.textItems, 'assistant_text', phase, ae.contentIndex, ae.type === 'text_delta' ? ae.delta : ae.type === 'text_end' ? ae.content : '', partial, nowIso);
+        } else if (ae.type === 'thinking_start' || ae.type === 'thinking_delta' || ae.type === 'thinking_end') {
+          const phase = ae.type === 'thinking_start' ? 'start' : ae.type === 'thinking_delta' ? 'delta' : 'end';
+          this.streamTextPart(live, live.reasoningItems, 'assistant_reasoning', phase, ae.contentIndex, ae.type === 'thinking_delta' ? ae.delta : ae.type === 'thinking_end' ? ae.content : '', partial, nowIso);
+        } else if (ae.type === 'toolcall_start' || ae.type === 'toolcall_end') {
+          const block = partial.content[ae.contentIndex];
+          if (!block || block.type !== 'toolCall') break;
+          this.trackToolCall(live, block.id, block.name, block.arguments ?? {}, nowIso);
+        }
+        break;
+      }
+      case 'message_end': {
+        if (ev.message.role !== 'assistant') break;
+        const msg = ev.message;
+        // usage（SPEC §11 必发；usage 由 Pi 每条 assistant 消息携带）——按消
+        // 息对象身份去重（message_end 每条消息恰好一次；同毫秒的响应不该因
+        // id/时间戳碰撞被吞）。
+        if (!live.usageEmitted.has(msg)) {
+          live.usageEmitted.add(msg);
+          const u = msg.usage;
+          const cacheTotal = u.cacheRead + u.cacheWrite;
+          input.emit('usage', {
+            model: `${msg.provider}/${msg.model}`,
+            usage: {
+              promptTokens: u.input,
+              completionTokens: u.output,
+              reasoningTokens: u.reasoning ?? 0,
+              totalTokens: u.totalTokens || u.input + u.output,
+              cachedTokens: u.cacheRead,
+              cacheHitTokens: u.cacheRead,
+              cacheMissTokens: u.cacheWrite,
+              cacheHitRate: cacheTotal > 0 ? u.cacheRead / cacheTotal : null,
+              turns: 1,
+              costUsd: u.cost?.total ?? 0,
+            },
+            tokens: { input: u.input, output: u.output, reasoning: u.reasoning ?? 0, cache: { read: u.cacheRead, write: u.cacheWrite } },
+            cost: u.cost?.total ?? 0,
+          });
+        }
+        this.responseReceived(live, msg.stopReason);
+        // error/aborted 在此只记录——结算等 prompt() 全部落账后判（方案 S2 结
+        // 算纪律：turn_end 只是一组模型步骤）。
+        live.finalAssistant = msg;
+        break;
+      }
+      case 'turn_end': {
+        const msg = ev.message;
+        if (msg.role === 'assistant' && (msg.stopReason === 'stop' || msg.stopReason === 'length')) {
+          this.responseReceived(live, msg.stopReason);
+        }
+        break;
+      }
+      case 'tool_execution_start': {
+        this.trackToolCall(live, ev.toolCallId, ev.toolName, ev.args ?? {}, nowIso);
+        break;
+      }
+      case 'tool_execution_update': {
+        // 部分进度：契约面无独立 kind——不展开上游对象（S2 保持最小映射面）
+        break;
+      }
+      case 'tool_execution_end': {
+        const tracked = live.toolItems.get(ev.toolCallId);
+        if (!tracked || tracked.resultEmitted) break;
+        tracked.resultEmitted = true;
+        tracked.callItem.status = ev.isError ? 'failed' : 'completed';
+        const isError = ev.isError;
+        const raw = ev.result;
+        const text = typeof raw === 'string'
+          ? raw
+          : raw && typeof raw === 'object' && Array.isArray((raw as any).content)
+            ? (raw as any).content.map((c: any) => (typeof c?.text === 'string' ? c.text : '')).join('\n')
+            : JSON.stringify(raw ?? {});
+        const resultItem: TurnItem = {
+          id: `item_${randomUUID()}`,
+          turnId: input.turnId,
+          threadId: input.threadId,
+          role: 'tool',
+          status: isError ? 'failed' : 'completed',
+          createdAt: nowIso(),
+          kind: 'tool_result',
+          toolName: ev.toolName,
+          callId: ev.toolCallId,
+          toolKind: 'tool_call',
+          output: isError ? truncateToolText(text || 'tool error') : boundToolOutput(text),
+          isError,
+        };
+        const child = this.opts.delegation?.childOfCall(ev.toolCallId);
+        input.createItem(resultItem);
+        input.emit('item_created', { item: resultItem, ...(child ? { child } : {}) }, resultItem.id);
+        input.emit(
+          'tool_call_finished',
+          { toolName: ev.toolName, callId: ev.toolCallId, item: resultItem, ...(child ? { child } : {}) },
+          tracked.callItemId,
+        );
+        break;
+      }
+      case 'agent_end': {
+        // 终事件：落账后由 execute() 的 prompt() 后结算段判 stopReason
+        const last = [...ev.messages].reverse().find((m) => m.role === 'assistant') as AssistantMessage | undefined;
+        if (last) live.finalAssistant = last;
+        break;
+      }
+    }
+  }
+
+  /** 文字/推理流映射（BH-02 增量面：pi-ai delta 即增量，直接透传）。 */
+  private streamTextPart(
+    live: LiveTurn,
+    items: Map<number, TurnItem>,
+    kind: 'assistant_text' | 'assistant_reasoning',
+    phase: 'start' | 'delta' | 'end',
+    contentIndex: number,
+    text: string,
+    partial: AssistantMessage,
+    nowIso: () => string,
+  ): void {
+    const { input } = live;
+    let item = items.get(contentIndex);
+    if (!item) {
+      item = {
+        id: `item_${randomUUID()}`,
+        turnId: input.turnId,
+        threadId: input.threadId,
+        role: 'assistant',
+        status: 'running',
+        createdAt: nowIso(),
+        kind,
+        text: '',
+      };
+      items.set(contentIndex, item);
+      input.emit('item_created', { item }, item.id);
+    }
+    if (phase === 'delta' && text.length > 0) {
+      item.text = (item.text ?? '') + text;
+      input.emit(kind === 'assistant_text' ? 'assistant_text_delta' : 'assistant_reasoning_delta', { item: { ...item, text } }, item.id);
+    }
+    if (phase === 'end') {
+      if (text && !item.text) item.text = text; // 无 delta 的完整块（redacted thinking 等）
+      item.status = 'completed';
+      item.finishedAt = nowIso();
+      input.createItem(item);
+      input.emit('item_completed', { item }, item.id);
+    }
+    void partial;
+  }
+
+  private trackToolCall(live: LiveTurn, callId: string, toolName: string, args: Record<string, unknown>, nowIso: () => string): void {
+    const { input } = live;
+    let tracked = live.toolItems.get(callId);
+    if (tracked) {
+      tracked.callItem.arguments = args;
+      input.emit('item_updated', { item: tracked.callItem }, tracked.callItemId);
+      return;
+    }
+    // A4/B3: 本地上下文工具 sighting 先于执行——登记归属线程（exact 阶梯）
+    const contextTool = mcpContextToolNameOf(toolName);
+    if (contextTool && this.opts.guiTools) this.opts.guiTools.record(input.threadId, input.threadId, contextTool, input.turnId, callId);
+    const callItem: TurnItem = {
+      id: `item_${randomUUID()}`,
+      turnId: input.turnId,
+      threadId: input.threadId,
+      role: 'tool',
+      status: 'running',
+      createdAt: nowIso(),
+      kind: 'tool_call',
+      toolName,
+      callId,
+      toolKind: 'tool_call',
+      arguments: args,
+    };
+    tracked = { callItemId: callItem.id, callItem, resultEmitted: false };
+    live.toolItems.set(callId, tracked);
+    input.createItem(callItem);
+    input.emit('item_created', { item: callItem }, callItem.id);
+    input.emit('tool_call_started', { toolName, callId, item: callItem }, callItem.id);
+    input.emit('tool_call_ready', { toolName, callId, readyCount: live.toolItems.size }, callItem.id);
+  }
+
+  async abort(turn: TurnRecord): Promise<void> {
+    this.live.get(turn.id)?.agent.abort();
+  }
+
+  async steer(turn: TurnRecord, payload: Record<string, unknown>): Promise<void> {
+    const text =
+      typeof payload.text === 'string' && payload.text
+        ? payload.text
+        : typeof payload.message === 'string' && payload.message
+          ? payload.message
+          : typeof payload.prompt === 'string' && payload.prompt
+            ? payload.prompt
+            : JSON.stringify(payload);
+    const message: AgentMessage = { role: 'user', content: text, timestamp: Date.now() } as AgentMessage;
+    const live = this.live.get(turn.id);
+    if (!live) {
+      if (this.closedTurns.has(turn.id)) {
+        process.stderr.write(`[juscite runtime] steer dropped: turn ${turn.id} is no longer running\n`);
+        return;
+      }
+      const buf = this.steerBuffer.get(turn.id) ?? [];
+      buf.push(message);
+      this.steerBuffer.set(turn.id, buf);
+      return;
+    }
+    // SPEC §4：Agent.steer 队列（Pi 在安全步边界纳入；消费面由 turn_start/
+    // 下一请求上下文如实反映）
+    live.agent.steer(message);
+  }
+}

@@ -393,8 +393,17 @@ export class DshPluginHost {
     return out;
   }
 
-  /** 清单装配入口（架-4）：清单 → 逐插件 mountPackage。单插件失败不拦其余。 */
-  async mountFromManifest(manifestPath: string): Promise<DshMountReport> {
+  /**
+   * 清单装配入口（架-4）：清单 → 逐插件 mountPackage。单插件失败不拦其余。
+   * #165 S2：可选 configForSource 注入缝——宿主装配方（serve-entry）按插件
+   * source 提供装配期内存行 config（知识库 llm 填充：凭据不落 manifest 文
+   * 件）。优先级不变：清单显式 entry.config 整行优先，注入仅在清单未覆盖时
+   * 生效（DSH 同 id 整行替换语义零变化）。
+   */
+  async mountFromManifest(
+    manifestPath: string,
+    opts?: { configForSource?: (source: string) => Record<string, unknown> | undefined },
+  ): Promise<DshMountReport> {
     const manifest = loadPluginsManifest(manifestPath);
     const report: DshMountReport = { started: [], failed: [], skipped: [] };
     for (const entry of manifest.plugins) {
@@ -404,7 +413,8 @@ export class DshPluginHost {
       }
       const sourceDir = resolve(dirname(manifestPath), entry.source);
       try {
-        const rows = await this.mountPackage(sourceDir, entry.config ? { config: entry.config } : undefined);
+        const rowConfig = entry.config ?? opts?.configForSource?.(entry.source);
+        const rows = await this.mountPackage(sourceDir, rowConfig ? { config: rowConfig } : undefined);
         for (const r of rows) (r.status === 'failed' ? report.failed : r.status === 'skipped' ? report.skipped : report.started).push(r);
       } catch (err) {
         report.failed.push({ module: '', plugin: entry.source, sourceDir, status: 'failed', reason: `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${String((err as Error)?.message ?? err)}`, tools: [], commands: [], notes: [] });

@@ -388,14 +388,8 @@ export interface RuntimeInfoResponse {
    * servedModel chain; pro/flash the /model mapping targets). Additive - the
    * shell's runtimeModelMatches reads `model` only. */
   models?: { primary: string; pro: string; flash: string; entries: string[] };
-  /** A1 (2026-11-17, ISSUES-05 named face) - FLIPPED by the ISSUES-05 接线批
-   * (2026-11-19, 业主令「要做」): present only in chatgpt auth mode.
-   * available:false = the A1 not-routed face (codex executor not assembled -
-   * JUSCITE_DELEGATE=stub or pre-ISSUES-05 build). available:true = turns
-   * route over the codex app-server executor (delegate=codex). */
-  chatgptRouting?:
-    | { available: false; reason: string }
-    | { available: true; executor: 'codex-app-server'; reason: string };
+  /** #165 S2 退役注记：chatgptRouting 字段（A1/ISSUES-05 codex 执行器通道）
+   * 随生产 CLI 只有 Pi 退役移除。 */
   approvalPolicy?: string;
   sandboxMode?: string;
   tokenEconomyMode?: boolean;

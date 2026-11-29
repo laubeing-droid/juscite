@@ -54,8 +54,28 @@ export function normalizeModelProviderSettings(
       : defaults.baseUrl
   const rawProviders = Array.isArray(input?.providers) ? input.providers : []
   const providersById = new Map<string, ModelProviderProfileV1>()
-  const defaultProvider = defaultModelProviderProfile(apiKey, baseUrl)
+  // #132 首启错配修复（2026-11-29，#165 S2）：旧顶层 `provider.apiKey/baseUrl`
+  // 是厂商 profile 出现之前的遗留键。旧归一把这对键值无条件塞进默认
+  // （deepseek）profile——旧顶层 GLM coding 默认地址因此污染 DeepSeek 行，
+  // DeepSeek 显示 GLM coding 地址、保存后首次模型请求走错端点（原 #132 实测）。
+  // 修正：厂商 profile 是端点和凭据的归属来源。顶层键值对按「端点所属厂商」
+  // 归属——可明确识别 = baseUrl 与某个非 deepseek 内置预设端点精确匹配（旧配
+  // 置里的 GLM coding 地址归 GLM 行，凭据随行）；不可识别（deepseek 自身地址
+  // /自定义网关）维持既有默认归属 deepseek。只对可明确识别的历史错配做迁移。
+  const legacyAttribution = legacyProviderAttribution(baseUrl)
+  const attributionIsDefault = legacyAttribution === DEFAULT_MODEL_PROVIDER_ID
+  const defaultProvider = attributionIsDefault
+    ? defaultModelProviderProfile(apiKey, baseUrl)
+    : defaultModelProviderProfile('', presetBaseUrlOf(DEFAULT_MODEL_PROVIDER_ID) ?? defaults.baseUrl)
   for (const preset of BUILTIN_MODEL_PROVIDER_PRESETS) {
+    if (preset.id === legacyAttribution && !attributionIsDefault) {
+      // 顶层遗留键值对归到端点所属厂商行（可明确识别的旧配置归属迁移）
+      providersById.set(
+        preset.id,
+        defaultModelProviderProfile(apiKey, baseUrl, preset.id, preset.name, preset.models, preset.endpointFormat)
+      )
+      continue
+    }
     providersById.set(
       preset.id,
       preset.id === DEFAULT_MODEL_PROVIDER_ID
@@ -67,12 +87,14 @@ export function normalizeModelProviderSettings(
     const provider = normalizeModelProviderProfile(rawProvider)
     if (!provider) continue
     providersById.set(provider.id, provider.id === DEFAULT_MODEL_PROVIDER_ID
-      ? {
-          ...defaultProvider,
-          ...provider,
-          apiKey,
-          baseUrl
-        }
+      ? attributionIsDefault
+        ? {
+            ...defaultProvider,
+            ...provider,
+            apiKey,
+            baseUrl
+          }
+        : provider
       : provider)
   }
   const providers = [...providersById.values()]
@@ -81,6 +103,26 @@ export function normalizeModelProviderSettings(
     baseUrl,
     providers
   }
+}
+
+/**
+ * #132：旧顶层 baseUrl 的厂商归属判定。精确匹配（normalize 后逐字比对）某个
+ * 内置预设端点 → 归属该厂商；否则（deepseek 预设地址、自定义网关、无法识别）
+ * 归属默认 deepseek = 既有行为。fuzzy matching 不做（误伤面：自定义网关地址
+ * 常以厂商端点为前缀）。
+ */
+function legacyProviderAttribution(baseUrl: string): string {
+  const normalized = normalizeDeepseekBaseUrl(baseUrl)
+  if (normalized === presetBaseUrlOf(DEFAULT_MODEL_PROVIDER_ID)) return DEFAULT_MODEL_PROVIDER_ID
+  for (const preset of BUILTIN_MODEL_PROVIDER_PRESETS) {
+    if (preset.id === DEFAULT_MODEL_PROVIDER_ID) continue
+    if (preset.baseUrl && preset.baseUrl === normalized) return preset.id
+  }
+  return DEFAULT_MODEL_PROVIDER_ID
+}
+
+function presetBaseUrlOf(id: string): string | undefined {
+  return BUILTIN_MODEL_PROVIDER_PRESETS.find((preset) => preset.id === id)?.baseUrl
 }
 
 export function mergeModelProviderSettings(
@@ -115,6 +157,23 @@ export function getDefaultModelProviderProfile(settings: AppSettingsV1): ModelPr
   return getModelProviderProfile(settings, DEFAULT_MODEL_PROVIDER_ID)
 }
 
+/**
+ * #132：生效厂商 profile 的归属来源（唯一判定点，两处模型 UI 与运行时凭据
+ * 解析共用）。显式 `agents.juscite.providerId` 优先；缺省（空/未知）跟随旧
+ * 顶层键值对的端点归属厂商——旧配置顶层 GLM coding 键值对归属 GLM 行，运行
+ * 时选择跟随其端点/凭据归属厂商，不再错落默认 DeepSeek 行。
+ */
+export function resolveActiveModelProviderId(settings: AppSettingsV1): string {
+  const runtime = getJusciteRuntimeSettings(settings)
+  const explicit = normalizeProviderId(runtime.providerId || '')
+  if (explicit) return explicit
+  return legacyProviderAttribution(normalizeDeepseekBaseUrl(getModelProviderSettings(settings).baseUrl))
+}
+
+export function resolveActiveModelProviderProfile(settings: AppSettingsV1): ModelProviderProfileV1 {
+  return getModelProviderProfile(settings, resolveActiveModelProviderId(settings))
+}
+
 export function getModelProviderProfile(
   settings: AppSettingsV1,
   providerId: string | undefined
@@ -137,7 +196,9 @@ export function listModelProviderModelIds(settings: AppSettingsV1): string[] {
 
 export function resolveJusciteRuntimeSettings(settings: AppSettingsV1): JusciteRuntimeSettingsV1 {
   const runtime = getJusciteRuntimeSettings(settings)
-  const provider = getModelProviderProfile(settings, runtime.providerId)
+  // #132：生效 profile = 厂商归属来源（显式 providerId 优先；缺省跟随旧顶层
+  // 键值对的端点归属厂商，GLM coding 旧配置不再错落 DeepSeek 行）。
+  const provider = resolveActiveModelProviderProfile(settings)
   const runtimeApiKey = runtime.apiKey?.trim() ?? ''
   const runtimeBaseUrl = runtime.baseUrl?.trim() ?? ''
   const providerBaseUrl = provider.baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL
@@ -182,10 +243,13 @@ export function computeJusciteRuntimeCredentialPatch(
   const patchedRuntime = agentsPatch?.juscite
     ? mergeJusciteRuntimeSettings(runtimeBeforePatch, agentsPatch.juscite)
     : runtimeBeforePatch
-  const activeProviderProfile = getModelProviderProfile(
-    { ...prev, provider: mergedProvider },
-    patchedRuntime.providerId
-  )
+  // #132：生效 profile = 同一归属来源（显式 providerId 优先；缺省跟随端点
+  // 归属厂商）——补丁继承链与解析链共用同一判定。
+  const activeProviderProfile = resolveActiveModelProviderProfile({
+    ...prev,
+    provider: mergedProvider,
+    agents: { ...prev.agents, juscite: patchedRuntime }
+  })
 
   const juscitePatch = agentsPatch?.juscite
   const agentKeyValue = juscitePatch && 'apiKey' in juscitePatch ? juscitePatch.apiKey : undefined

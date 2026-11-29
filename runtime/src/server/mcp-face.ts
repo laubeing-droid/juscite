@@ -3,32 +3,19 @@
  * /v1/runtime/tools diagnostics source (work order B3 MCP 地基 ②③; audit
  * named-caliber-1.md §B1 ②-5/③ and §B5 ①/③).
  *
- * Architecture note (kernel-managed MCP): in the original runtime
- * (juscite-Kun版) the runtime itself owned MCP clients and the registry, so
- * it KNEW connection state. Here the opencode kernel spawns the servers from
- * the opencode.json `mcp` section (writeConfig) - the runtime's observable
- * truth is the kernel's own tool enumeration (tool.ids()): every enumerated
- * id carrying `<server>_<tool>` shape proves that server is up and its tools
- * are visible to the model. This monitor therefore derives the face from a
- * LIVE kernel probe instead of mirroring config and hoping:
- *   configuredServers = server ids we wrote into the mcp section;
- *   connectedServers  = configured ids with at least one enumerated tool;
- *   toolCount         = enumerated ids of MCP shape (kernel built-ins
- *                       excluded), allowed or not - honest observation;
- *   lastError         = enumeration failure / kernel-not-up reason.
- *
- * Laziness is honest: the sidecar boots on the first turn (ensureReady), so
- * right after runtime start the kernel is NOT up and the face reports
- * unavailable + reason. This monitor never spawns the kernel by itself - a
- * diagnostics read must not burn a sidecar boot.
+ * #165 S2 换核注记（Pi 单核换核）：真值面从「旧内核 tool.ids() 枚举投影」
+ * 切到「当前真实登记工具」（§6.1 行2「mcp-face.ts 旧核投影全部清除」）：
+ *   registeredToolIds = EXACT-NAME 注册面（DSH 插件挂载期 registerToolNames
+ *   → registerExternalToolNames 动态并表 + 外部 MCP provider publishCatalog
+ *   Names）∪ 静态族名册（gui/legal/knowledge/memory/attachment/delegation/
+ *   first-party/proxy/officecli——ALLOWED_TOOL_NAMES 具名清单）。工具执行在
+ *   runtime 进程内（S3 串案步接执行臂），不存在「内核未启动=面不可用」——
+ *   枚举恒可用、零内核预热（旧 ensureReady 预热路径随 sidecar 退役）。
  *
  * Capability wire shape mirrors the original contracts/capabilities.js
  * mcpCapabilityState + mcp block (audit §B5 ③, shell consumer authoritative):
  *   {status, enabled, available?, reason?, configuredServers, connectedServers,
- *    toolCount, lastError?, search{enabled,mode,active,indexedToolCount,
- *    advertisedToolCount}}. This build has no BM25 tool search
- * (mcp-tool-search), so search.enabled is honestly false and indexed/
- * advertised fall back to toolCount (the original's own default).
+ *    toolCount, lastError?, search{...}}.
  */
 import { describeKernelTool, externalToolNames, OFFICECLI_TOOL_IDS, type ToolPolicyFace } from './tool-allowlist.js';
 import { FIRST_PARTY_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
@@ -62,7 +49,8 @@ export interface KernelToolDiagnostics {
 }
 
 export interface McpToolsDiagnostics {
-  delegate: 'opencode';
+  /** #165 S2：执行核心名（pi=生产唯一核心；stub=显式探针缝）。 */
+  delegate: 'pi' | 'stub';
   approvalPolicy: string;
   enumerated: boolean;
   mcp: McpCapabilityFace;
@@ -77,14 +65,14 @@ export interface ExternalMcpFaceSource {
   snapshot(): McpProviderSnapshot;
 }
 
-/** The stub-delegate runtime has no kernel and no MCP section at all - the
- * honest face is unavailable+disabled (probe-approvals guards exactly this). */
+/** The stub-delegate runtime has no model runtime at all - the honest face is
+ * unavailable+disabled (probe-approvals guards exactly this). */
 export function stubMcpFace(): McpCapabilityFace {
   return {
     status: 'unavailable',
     enabled: false,
     available: false,
-    reason: 'no MCP server configured (stub delegate - no opencode kernel)',
+    reason: 'no tool face (stub delegate - JUSCITE_DELEGATE=stub explicit probe seam)',
     configuredServers: 0,
     connectedServers: 0,
     toolCount: 0,
@@ -92,77 +80,26 @@ export function stubMcpFace(): McpCapabilityFace {
   };
 }
 
-/** Snapshot freshness window: repeated /v1/runtime/info or diagnostics reads
- * share one kernel enumeration (2s) instead of hammering tool.ids(). */
-const SNAPSHOT_TTL_MS = 2_000;
-
 export class McpFaceMonitor {
-  private cache?: { at: number; ids: string[]; error?: string };
-  private inflight?: Promise<void>;
   constructor(
     private deps: {
-      client: { toolIds(): Promise<string[]> };
+      /** #165 S2：当前真实登记工具名（EXACT-NAME 注册面 ∪ 静态族名册）。 */
+      registeredToolIds: () => string[];
       configuredServerIds: readonly string[];
       approvalPolicy: string;
       legalToolNames: readonly string[];
       guiToolNames: readonly string[];
       /** B5: runtime-side external MCP provider (pkulaw etc.) - merged into
-       * the face; absent/disabled leaves the pre-B5 kernel-only face. */
+       * the face; absent/disabled leaves the registry-only face. */
       external?: ExternalMcpFaceSource;
+      /** 执行核心名（诊断 face 字面域）。 */
+      delegateKind: 'pi' | 'stub';
     },
   ) {}
 
-  /** Live kernel enumeration (cached SNAPSHOT_TTL_MS; pass true to force). */
-  private async enumerate(force = false): Promise<{ ids: string[]; error?: string }> {
-    if (!force && this.cache && Date.now() - this.cache.at < SNAPSHOT_TTL_MS) return this.cache;
-    try {
-      const ids = await this.deps.client.toolIds();
-      this.cache = { at: Date.now(), ids };
-    } catch (err) {
-      // honest failure face: e.g. "opencode sidecar not ready" before the
-      // first turn warms the kernel - never fake a connected state
-      const error = String((err as Error)?.message ?? err);
-      this.cache = { at: Date.now(), ids: [], error };
-    }
-    return this.cache!;
-  }
-
-  /** Cold-enumeration budget for the face path: a warming sidecar may take
-   * 5-15s to accept the first tool.ids() probe; the face must never hold the
-   * HTTP response that long (live evidence: the shell's runtime-ensure
-   * identity window on /v1/runtime/info is ~2s - a cold enumeration past it
-   * made the watchdog kill every freshly-started runtime, 2026-11-16).
-   * 400ms keeps the whole cold info response (module-prewarmed skill face +
-   * this race + local faces) safely inside the window even when every face
-   * pays its worst case on the same cold read. */
-  private static readonly FACE_ENUMERATE_BUDGET_MS = 400;
-
-  /**
-   * Face source for /v1/runtime/info: fresh cache is served as-is; a stale or
-   * cold read kicks a single-flight background refresh and returns known state
-   * at once. Only a truly cold read waits - and even then bounded, degrading
-   * to the honest "sidecar warming" face instead of hanging the response.
-   * Diagnostics (toolsDiagnostics) keeps the forced live enumeration.
-   */
-  private async enumerateForFace(): Promise<{ ids: string[]; error?: string }> {
-    if (this.cache && Date.now() - this.cache.at < SNAPSHOT_TTL_MS) return this.cache;
-    if (!this.inflight) {
-      this.inflight = this.deps.client.toolIds()
-        .then((ids) => { this.cache = { at: Date.now(), ids }; })
-        .catch((err) => {
-          const error = String((err as Error)?.message ?? err);
-          this.cache = { at: Date.now(), ids: [], error };
-        })
-        .finally(() => { this.inflight = undefined; });
-    }
-    if (this.cache) return this.cache; // stale-but-known beats waiting on a warming sidecar
-    const settled = await Promise.race([
-      this.inflight!.then(() => true as const),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), McpFaceMonitor.FACE_ENUMERATE_BUDGET_MS)),
-    ]);
-    return settled && this.cache
-      ? this.cache
-      : { ids: [], error: 'kernel tool enumeration in progress (opencode sidecar warming)' };
+  /** 登记面枚举（进程内注册表，恒可用；保留 async 调用形状=路由零改）。 */
+  private async enumerate(_force = false): Promise<{ ids: string[]; error?: string }> {
+    return { ids: this.deps.registeredToolIds() };
   }
 
   private isMcpToolId(id: string): boolean {
@@ -172,24 +109,24 @@ export class McpFaceMonitor {
   }
 
   async capability(): Promise<McpCapabilityFace> {
-    const { ids, error } = await this.enumerateForFace();
+    const { ids } = await this.enumerateForFace();
     const external = this.deps.external?.snapshot();
     const configured = this.deps.configuredServerIds;
-    const connected = configured.filter((server) => ids.some((id) => id.startsWith(`${server}_`)));
-    const kernelMcpCount = ids.filter((id) => this.isMcpToolId(id)).length;
-    // Proxied external tools show up as `juscite-gui_mcp_...` kernel ids; count
-    // each catalog tool once (kernel sighting wins, catalog fills cold/new ones).
+    // S2 换核：本 runtime 自有工具面（juscite-gui 族）= 进程内注册表，登记
+    // 名册非空即已连接（不再以 `<server>_` 前缀形状判连接——裸名是登记常态）。
+    const connected = configured.filter((server) =>
+      ids.some((id) => id === server || id.startsWith(`${server}_`) || id.startsWith(`${server}/`)),
+    );
+    const mcpToolCount = ids.filter((id) => this.isMcpToolId(id)).length;
+    // Proxied external tools are registered names in the registry truth; count
+    // each catalog tool once (registry sighting wins, catalog fills cold ones).
     const externalIsRegistered = new Set(externalToolNames());
     const proxiedVisible = ids.filter((id) => externalIsRegistered.has(describeKernelTool(id, this.deps.approvalPolicy).name)).length;
     const externalToolCount = external?.enabled ? external.toolCount : 0;
-    const toolCount = kernelMcpCount + Math.max(0, externalToolCount - proxiedVisible);
+    const toolCount = mcpToolCount + Math.max(0, externalToolCount - proxiedVisible);
     const externalConnected = external?.enabled ? external.connectedServers : 0;
     const totalConnected = connected.length + externalConnected;
     const extraConfigured = external?.enabled ? external.configuredServers : 0;
-    // state derivation mirrors the original mcpCapabilityState (Kun
-    // contracts/capabilities.js:349-361): connected => available; else
-    // unavailable with the lastError reason (MCP is enabled - writeConfig
-    // registers the juscite-gui server for every opencode-delegate runtime)
     const state =
       totalConnected > 0
         ? { status: 'available' as const, enabled: true, available: true }
@@ -197,7 +134,7 @@ export class McpFaceMonitor {
             status: 'unavailable' as const,
             enabled: true,
             available: false,
-            reason: error ?? external?.lastError ?? 'no MCP servers connected',
+            reason: external?.lastError ?? 'no MCP servers connected',
           };
     const search = external?.enabled
       ? external.search
@@ -207,7 +144,7 @@ export class McpFaceMonitor {
       configuredServers: configured.length + extraConfigured,
       connectedServers: totalConnected,
       toolCount,
-      ...((error ?? external?.lastError) ? { lastError: error ?? external?.lastError } : {}),
+      ...(external?.lastError ? { lastError: external.lastError } : {}),
       search: {
         enabled: search.enabled,
         mode: search.mode,
@@ -218,13 +155,18 @@ export class McpFaceMonitor {
     };
   }
 
+  /** 登记面恒可用（保留缓存形状调位点，语义=直读）。 */
+  private async enumerateForFace(): Promise<{ ids: string[]; error?: string }> {
+    return this.enumerate(false);
+  }
+
   /** GET /v1/runtime/tools body: registered tool names / source / policy. */
   async toolsDiagnostics(): Promise<McpToolsDiagnostics> {
-    const { ids, error } = await this.enumerate(true);
+    const { ids } = await this.enumerate(true);
     const external = this.deps.external?.snapshot();
     const configured = this.deps.configuredServerIds;
     const servers: McpToolsDiagnostics['servers'] = configured.map((id) => {
-      const own = ids.filter((tool) => tool.startsWith(`${id}_`));
+      const own = ids.filter((tool) => tool === id || tool.startsWith(`${id}_`) || tool.startsWith(`${id}/`));
       return { id, configured: true, connected: own.length > 0, toolCount: own.length };
     });
     if (external?.enabled) {
@@ -240,9 +182,9 @@ export class McpFaceMonitor {
       }
     }
     return {
-      delegate: 'opencode',
+      delegate: this.deps.delegateKind,
       approvalPolicy: this.deps.approvalPolicy,
-      enumerated: !error,
+      enumerated: true,
       mcp: await this.capability(),
       servers,
       allowList: {

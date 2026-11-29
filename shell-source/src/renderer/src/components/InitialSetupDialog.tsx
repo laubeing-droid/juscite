@@ -5,9 +5,9 @@ import {
   DEFAULT_MODEL_PROVIDER_ID,
   getBuiltinModelProviderPreset,
   getJusciteRuntimeSettings,
-  getModelProviderProfile,
   isJusciteModelAuthConfigured,
   jusciteSettingsPatch,
+  resolveActiveModelProviderProfile,
   type AppSettingsPatch,
   type AppSettingsV1
 } from '@shared/app-settings'
@@ -48,8 +48,10 @@ export function InitialSetupDialog(): ReactElement {
   const [error, setError] = useState<string | null>(null)
   const isPreview = initialSetupMode === 'preview'
   const runtime = form ? getJusciteRuntimeSettings(form) : null
-  const activeProviderId = runtime?.providerId || DEFAULT_MODEL_PROVIDER_ID
-  const activeProvider = form ? getModelProviderProfile(form, activeProviderId) : null
+  // #132（#165 S2）：生效厂商 profile 读唯一归属来源（与设置页模型段、运行
+  // 时凭据解析共用同一判定）；缺省跟随旧顶层键值对的端点归属厂商。
+  const activeProvider = form ? resolveActiveModelProviderProfile(form) : null
+  const activeProviderId = activeProvider?.id ?? DEFAULT_MODEL_PROVIDER_ID
   const activeProviderPreset = activeProvider ? getBuiltinModelProviderPreset(activeProvider.id) : null
 
   useEffect(() => {
@@ -117,7 +119,9 @@ export function InitialSetupDialog(): ReactElement {
     setError(null)
     try {
       const runtime = getJusciteRuntimeSettings(form)
-      const activeProvider = getModelProviderProfile(form, runtime.providerId)
+      // #132：保存走同一归属来源（选择/保存/重开一致；显式 providerId 随保
+      // 存落盘——后续重开/首请求读同一 profile）。
+      const activeProvider = resolveActiveModelProviderProfile(form)
       const formWithRuntimeModel = mergeSettings(form, {
         agents: jusciteSettingsPatch({
           providerId: activeProvider.id,
