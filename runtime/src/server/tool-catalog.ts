@@ -186,8 +186,9 @@ function driftMessage(catalog: ToolCatalogFingerprint, changeKind: 'additive' | 
 export interface ToolCatalogMonitorDeps {
   bus: EventBus;
   store: Store;
-  /** The external MCP provider joins lazily (the opencode branch constructs it
-   * after this monitor); absent = a skills+statics-only catalog (stub rigs). */
+  /** The external MCP provider joins lazily (constructed during runtime boot,
+   * after this monitor; 旧「opencode 分支构造」措辞随 #165 S2 清退退役);
+   * absent = a skills+statics-only catalog (stub rigs). */
   getProvider?: () => McpToolProvider | undefined;
   /** 技能域搬迁（2026-11-25）：skills 段真值面改 skills DSH 插件承接（原
    * sharedSkillCatalog 随过渡件退役）——经 skills-bridge in-process 投影惰性

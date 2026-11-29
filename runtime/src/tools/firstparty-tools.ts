@@ -21,8 +21,10 @@
  * 批量上限（≤50 条号 / ≤5 检索词）沿用该参照的算力护栏口径。
  *
  * 政策面（server/tool-allowlist.ts）：23 只读 auto；update_research_record
- * 持久化研究记录 on-request（记忆 update/delete 同款）。officecli 是内核
- * 直连注入（opencode-runtime.ts writeConfig），不经过本 server、不在本表。
+ * 持久化研究记录 on-request（记忆 update/delete 同款）。officecli 的旧内核
+ * 直连注入面（opencode-runtime.ts writeConfig 写 opencode.json mcp 段）随
+ * #165 S2 清退退役（EXACT 名识别面保留于 tool-allowlist OFFICECLI_TOOL_IDS；
+ * office 域回退走 request_office_fallback，#165 S3），不经过本 server、不在本表。
  */
 import { runtimeFetch } from './runtime-face.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';

@@ -45,13 +45,14 @@
  *      （transport 缺省未注入 = login 面具名 503 fail-closed）随 E5 圈定砍
  *      （issue #7 评论 7046307247），模块已退役；微信场景走生态 iLink 插件
  *      承接，插件侧出站闸联动属插件宿主装配责任。】
- *   非出站归类（loopback 127.0.0.1 本机自进程，不出网，不过闸）：delegate/
- *   opencode-runtime.ts + opencode-client.ts（本机 sidecar 健康/providers 读）、
+ *   非出站归类（loopback 127.0.0.1 本机自进程，不出网，不过闸）：
  *   tools/mcp-server.ts + tools/runtime-face.ts → RUNTIME_URL（本机 runtime
  *   HTTP 面，O5 的闸状态读取同走此 loopback）、python 子进程 spawn（mcp-jc/
- *   redaction/privacy，本机进程零网络）。内核 provider 出站（opencode/codex
- *   二进制对 LLM provider 的自有 HTTP）非 runtime 代码调用面——runtime 仅
- *   下发配置（M4 红线会话经内核），无逐点拦截点，具名边界不冒充。
+ *   redaction/privacy，本机进程零网络）。模型 provider 出站（#165 S2 起生产执行
+ *   核=PiDelegate/pi-ai 供应商流）：从供应商流入口接本闸（http-server 装配后
+ *   setPiOutboundGate 两段式回接；闸拒=具名 policy_blocked）。旧内核形态注记
+ *   （opencode/codex 二进制自有 HTTP 出站、runtime 仅下发配置无逐点拦截点）
+ *   随 #165 S2 清退退役，该形态已不存在。
  *
  * 审计联动（原版 airplane:set 写 audit_log 的迁移语义）：状态变更经宿主装配
  * 注入 auditAppend 回调落 M19 哈希链（跨模块审计只走 host 装配注入，模块不

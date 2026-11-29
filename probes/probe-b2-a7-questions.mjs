@@ -4,6 +4,13 @@
  * A7 DoD「模型追问 → questions[] 壳表单 → 裁决回填 → 对话继续」+ 审计底册
  * .tmp-bughunt/audit/named-caliber-1.md §A7 ③）。
  *
+ * 【#165 S4R 具名判定 2026-11-30（§6.1 行6）】**合成旧协议夹具**：经 rig import
+ * 旧内核委托（delegate/opencode-delegate.js，假内核 client 手推帧）——旧委托源
+ * 文件已随 #165 S2 清退出树，rig import 断链=本探针现不可运行（HEAD 既存红，非
+ * 本步引入）。追问等价回归面已由现役探针承接（probe-s4-queue-legacy 追问/回填段、
+ * probe-s3-serialized-tools、probe-approvals）。S6 换真 Pi+合成供应商刷新（方案
+ * §6.1 行6 本轮归属），刷新前保留本夹具不删不改断言。
+ *
  * 回归守卫语义（缺陷已不在）：改动前用户输入追问 = 0%（模型侧零追问工具、
  * user_input_requested/resolved 零发射、裁决端点 501 具名 stub、无 gate、无
  * kind:'user_input' item）；本探针断言全链在位。任一回退（501/stub/无事件/

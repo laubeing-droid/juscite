@@ -16,14 +16,15 @@
  *    (juscite-Kun版/juscite/dist/loop/agent-loop.js resolveTurnModel :4473-4506,
  *    auto-model-router.js autoModelHeuristic :60-84).
  *
- * Architecture translation (single provider, kernel-configured catalog):
- *  - the catalog is the set of models this runtime serves; writeConfig
- *    declares EVERY entry under the provider (opencode.json models 多条目) so
- *    the kernel can actually run each of them;
+ * Architecture translation (catalog; #165 S2 起由 Pi 供应商按设置快照实跑):
+ *  - the catalog is the set of models this runtime serves (Pi resolves each
+ *    turn's provider stream from the settings snapshot; 旧核 writeConfig 把
+ *    多条目写进 opencode.json models 的面已随 #165 S2 清退退役);
  *  - the auto route maps to the original's own deterministic fallback tier
  *    (autoModelHeuristic ported verbatim). The router-model-call tier of the
- *    original ran a separate model API request; this runtime's conversation
- *    contract is kernel-only (M4 红线: 会话经 opencode 而非直连模型 API), so
+ *    original ran a separate model API request; 旧核 conversation 契约
+ *    （M4 红线「会话经内核而非直连模型 API」）随 #165 S2 退役——现契约=
+ *    runtime 内 Pi Agent 经 pi-ai 官方流直连配置供应商, so
  *    the deterministic tier IS the auto resolution here - per turn, over the
  *    turn prompt, exactly where the original applied its fallback.
  *
@@ -40,8 +41,8 @@ export interface ModelCatalog {
   pro: string;
   /** /model flash target (default glm-5.3-flash - SPEC §10 default). */
   flash: string;
-  /** Deduped entries writeConfig declares under the provider (opencode.json
-   * models 多条目). Order-stable: primary first. */
+  /** Deduped catalog entries (旧核 writeConfig→opencode.json models 多条目
+   * 写入面随 #165 S2 退役；现=服务目录去重集). Order-stable: primary first. */
   entries: string[];
 }
 
@@ -126,9 +127,10 @@ export function clampProviderModel(model: string, identity: ProviderIdentity | u
   return { model: identity.defaultModel, clamped: true };
 }
 
-/** Kernel-facing model reference (session.prompt_async body.model shape,
- * SDK 1.19.5 SessionPromptAsyncData). providerID = the opencode.json provider
- * id (we own it - writeConfig providerName); modelID = a catalog entry. */
+/** Kernel-facing model reference (历史形状锚：旧核 session.prompt_async body.model /
+ * SDK 1.19.5 SessionPromptAsyncData，随 #165 S2 退役；Pi 路径模型引用由
+ * pi-delegate 按设置快照解析). providerID = 旧核 opencode.json provider id；
+ * modelID = a catalog entry. */
 export interface KernelModelRef {
   providerID: string;
   modelID: string;

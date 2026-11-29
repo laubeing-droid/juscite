@@ -7,10 +7,10 @@
  *  - delegate/turn-manager.ts: validates the renderer-advertised quoted refs
  *    riding StartTurnRequest.quoted before the user_message item persists
  *    them (invalid = named 400, never a silently ignored field - FIX-20 line);
- *  - delegate/opencode-delegate.ts + codex-delegate.ts: inject the quote
- *    blocks into the kernel-facing prompt at session assembly (the same
- *    injection discipline as plan/skills/memory/attachments - zero new
- *    channel, the prompt text is the only model surface).
+ *  - delegate/pi-delegate.ts (#165 S2 起唯一执行核；旧 opencode/codex 委托同纪律
+ *    已随旧核退役): injects the quote blocks into the model-facing prompt at
+ *    assembly (the same injection discipline as plan/skills/memory/attachments
+ *    - zero new channel, the prompt text is the only model surface).
  */
 
 /** Per-entry cap for the quoted fragment text (chars). Authored in the shell

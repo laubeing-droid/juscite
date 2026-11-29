@@ -7,19 +7,16 @@
  *      .tools/node_modules/unzipper@0.12.5 读各 wheel *.dist-info/METADATA，提取
  *      Name/Version/License-Expression/License/Classifier: License ::/Project-URL/Home-page，
  *      生成 packaging/THIRD-PARTY-NOTICES.md（元数据级声明表）。
- *   2. opencode（npm opencode-windows-x64@1.19.5 → resources/app/bin/opencode.exe）：
- *      license-audit L-2 具名缺口=「tarball 无 license 字段、无 LICENSE 文件」。本脚本从
- *      raw.githubusercontent.com（anomalyco/opencode，原 sst/opencode）拉取 MIT 全文快照
- *      落 packaging/vendor-licenses/opencode-LICENSE.txt，声明附：上游仓库 URL、版本 1.19.5、
- *      随包二进制基线 SHA-256（d7b47338…，=packaging/hashes/opencode.exe.sha256）、快照自身
- *      SHA-256 与来源 URL。拉取失败/内容不含 MIT 特征=FAIL（不编造）。
+ *   2. 【退役 2026-11-30 #165 S4R】opencode（npm opencode-windows-x64@1.19.5 → resources/app/bin/opencode.exe）
+ *      随 OpenCode 全仓清退不再是随包组件：本脚本不再默认联网拉取/改写其许可快照
+ *      （原 L-2 缺口处置=从 raw.githubusercontent.com 拉 MIT 全文快照，历史见 git）。
+ *      packaging/vendor-licenses/opencode-LICENSE.txt 与 packaging/hashes/opencode.exe.sha256
+ *      作为**历史分发许可与来源记录**就地保全（独立位置、具名保留，§6.1 行5 口径）。
  *   3. @officecli/officecli（Apache-2.0，package.json license 字段，含 vendor 二进制面）：NOTICES 单列条目。
  *
- * 口径：hermes node22 直跑；网络走 HTTPS_PROXY=http://127.0.0.1:10808；输出 LF/UTF-8。
+ * 口径：hermes node22 直跑；输出 LF/UTF-8（原 opencode 快照拉取的 HTTPS_PROXY 需求随退役移除）。
  */
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -27,8 +24,6 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const p = (...seg) => join(REPO, ...seg);
 const WHEELS = p('packaging', 'pip-wheels');
 const NOTICES = p('packaging', 'THIRD-PARTY-NOTICES.md');
-const VENDOR_LIC = p('packaging', 'vendor-licenses');
-const OPENCODE_LIC = join(VENDOR_LIC, 'opencode-LICENSE.txt');
 const die = (msg) => { console.error(`GEN-NOTICES FAIL: ${msg}`); process.exit(1); };
 
 // ---------------------------------------------------------------- wheels → METADATA
@@ -88,28 +83,10 @@ function projectUrlOf(m) {
   return m.home;
 }
 
-// ---------------------------------------------------------------- opencode LICENSE 快照
-
-const OPENCODE_UPSTREAM = 'https://github.com/anomalyco/opencode';
-const OPENCODE_REFS = ['v1.19.5', '1.19.5', 'main'];
-
-function fetchOpencodeLicense() {
-  const env = { ...process.env };
-  env.HTTPS_PROXY ||= 'http://127.0.0.1:10808';
-  env.HTTP_PROXY ||= env.HTTPS_PROXY;
-  for (const ref of OPENCODE_REFS) {
-    const url = `https://raw.githubusercontent.com/anomalyco/opencode/${ref}/LICENSE`;
-    const r = spawnSync('curl.exe', ['-sSL', '--max-time', '60', url], { env, encoding: 'buffer', timeout: 90_000 });
-    const body = r.stdout ?? Buffer.alloc(0);
-    const text = body.toString('utf8');
-    const isMit = text.includes('MIT License') && text.includes('Permission is hereby granted, free of charge');
-    if (r.status === 0 && isMit) {
-      return { ref, url, body, sha256: createHash('sha256').update(body).digest('hex') };
-    }
-    console.error(`[gen-notices] ref ${ref} 不可用（exit=${r.status}，MIT 特征=${isMit}，长度=${body.length}）——试下一 ref`);
-  }
-  die('opencode LICENSE 快照拉取失败（v1.19.5/1.19.5/main 全空或非 MIT 特征）——不编造，FAIL');
-}
+// 【退役 2026-11-30 #165 S4R】原 opencode LICENSE 快照节（fetchOpencodeLicense/
+// OPENCODE_UPSTREAM/OPENCODE_REFS + vendor-licenses/opencode-LICENSE.txt 默认改写）
+// 随旧内核出树整体退役——历史实现见 git 历史；opencode-LICENSE.txt 就地保全为历史
+// 分发许可记录，本生成器不再触碰它（不做删除改写）。
 
 // ---------------------------------------------------------------- 主流程
 
@@ -128,13 +105,6 @@ for (const f of whlFiles) {
   rows.push({ file: f, name, version, license: licenseOf(md), url: projectUrlOf(md) });
 }
 const unknown = rows.filter((r) => r.license.startsWith('UNKNOWN'));
-
-// opencode LICENSE 快照（L-2 补位）
-const snap = fetchOpencodeLicense();
-mkdirSync(VENDOR_LIC, { recursive: true });
-writeFileSync(OPENCODE_LIC, snap.body);
-const exeBaseline = readFileSync(p('packaging', 'hashes', 'opencode.exe.sha256'), 'utf8').split('\n').find((l) => l && !l.startsWith('#'));
-const exeSha = exeBaseline.split(/\s+/)[0];
 
 const md = [];
 md.push('# THIRD-PARTY-NOTICES');
@@ -156,17 +126,7 @@ if (unknown.length > 0) {
   for (const r of unknown) md.push(`- ${r.name} ${r.version}（${r.file}）`);
   md.push('');
 }
-md.push('## 2. opencode 内核（npm opencode-windows-x64@1.19.5 → `resources/app/bin/opencode.exe`）');
-md.push('');
-md.push(`- 许可：**MIT**（上游核实 2026-11-17，license-audit-0.3.0.md）`);
-md.push(`- 上游仓库：${OPENCODE_UPSTREAM}（原 sst/opencode）`);
-md.push('- 版本：1.19.5');
-md.push(`- 随包二进制基线 SHA-256：\`${exeSha.slice(0, 8)}…\`（packaging/hashes/opencode.exe.sha256 全文逐字）`);
-md.push(`- 上游 LICENSE 快照：packaging/vendor-licenses/opencode-LICENSE.txt`);
-md.push(`  - 来源：${snap.url}（ref \`${snap.ref}\`）`);
-md.push(`  - 快照 SHA-256：\`${snap.sha256}\`（${snap.body.length}B）`);
-md.push('');
-md.push('## 3. @officecli/officecli');
+md.push('## 2. @officecli/officecli');
 md.push('');
 md.push('- 许可：**Apache-2.0**（package.json license 字段，license-audit-0.3.0.md 在案）');
 md.push('- 版本：**1.0.143**（asar-src/juscite/node_modules/@officecli/officecli/package.json）');
@@ -175,14 +135,14 @@ md.push('- 上游仓库：https://github.com/iOfficeAI/OfficeCLI（package.json 
 md.push('');
 md.push('Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apache.org/licenses/LICENSE-2.0）。');
 md.push('');
-md.push('## 4. vendored unpdf（批7-01，主仓 issue #19；plugins/dsh-engine/workspace/vendor/unpdf/）');
+md.push('## 3. vendored unpdf（批7-01，主仓 issue #19；plugins/dsh-engine/workspace/vendor/unpdf/）');
 md.push('');
 md.push('- 许可：**MIT**（LICENSE 原件随 vendored 副本保留：`plugins/dsh-engine/workspace/vendor/unpdf/LICENSE`，Copyright (c) 2023-PRESENT Johann Schopplich）');
 md.push('- 上游仓库：https://github.com/unjs/unpdf');
 md.push('- 版本：**UNKNOWN 具名**（vendored 副本无 manifest/版本标记、与任何已发布 npm dist 非逐字节等值，不猜版本——juscite-engine fork THIRD_PARTY_NOTICES 同款事实与口径，#44 披露先例）');
 md.push('- 分发面：plugins/dsh-engine 插件池 @juscite/dsh-workspace 包内 vendored 件（DSH 宿主挂载面，批7-01 引入；serverless 版 pdfjs 随包 pdfjs.mjs）；打包轮随包分发时本节随生成器重出');
 md.push('');
-md.push('## 5. vendored TencentDB-Agent-Memory（#121 批2；plugins/dsh-engine/knowledge/）');
+md.push('## 4. vendored TencentDB-Agent-Memory（#121 批2；plugins/dsh-engine/knowledge/）');
 md.push('');
 md.push('- 许可：**MIT**（Tencent 标准头版式，义务条款=纯 MIT；LICENSE 全文随 vendored 副本保留：`plugins/dsh-engine/knowledge/LICENSE`，Copyright (C) 2026 Tencent. All rights reserved）');
 md.push('- 上游仓库：https://github.com/TencentCloud/TencentDB-Agent-Memory');
@@ -192,5 +152,5 @@ md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 
 console.log(`[gen-notices] wheel ${rows.length} 个（UNKNOWN ${unknown.length}）→ THIRD-PARTY-NOTICES.md`);
-console.log(`[gen-notices] opencode LICENSE 快照 ref=${snap.ref} sha256=${snap.sha256.slice(0, 12)}… ${snap.body.length}B → vendor-licenses/opencode-LICENSE.txt`);
+console.log('[gen-notices] opencode 快照/NOTICES 节已退役（#165 S4R）：vendor-licenses/opencode-LICENSE.txt 历史记录保全，生成器不再改写');
 console.log('GEN-NOTICES-OK');

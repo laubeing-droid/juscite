@@ -23,7 +23,9 @@ export interface ThreadRecord {
   mode: ThreadMode;
   workspace?: string;
   model?: string;
-  /** opencode kernel session carrying this thread's conversation (A1). */
+  /** Legacy OpenCode session id（A1 历史列；#165 S4.2/§6.1 行3 起只读映射——
+   * 仅供旧库导入定位与 resume 兼容查找，新建/fork/resume 恒 null 零写入，
+   * 会话连续性正本=Juscite 持久历史）. */
   opencode_session?: string | null;
   /** A4 会话管理 columns (raw JSON for goal/todos; ISO string for forked_at). */
   relation?: string | null;

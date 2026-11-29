@@ -94,9 +94,10 @@ export const DELEGATION_FAMILY_TOOL_NAMES = DELEGATION_TOOL_NAMES;
  * F2 变更三元同款——park under every asking policy）。 */
 export const FIRST_PARTY_FAMILY_TOOL_NAMES = FIRST_PARTY_TOOL_NAMES;
 
-/** 批3-01 officecli 直连注入 (issue #3③; opencode.json mcp 段
- * `officecli` 条目, 原版 buildOfficeCliJusciteMcpServer 同款二进制 `mcp`
- * 子命令): the binary's model-facing tool id as the kernel prefixes it
+/** 批3-01 officecli 直连注入 (issue #3③; 旧内核 opencode.json mcp 段
+ * `officecli` 条目——该直连注入路由随 #165 S2 清退退役，EXACT 名识别面保留
+ * （外部 MCP 注册/审批归属仍按名对表），原版 buildOfficeCliJusciteMcpServer
+ * 同款二进制 `mcp` 子命令): the binary's model-facing tool id as the kernel prefixes it
  * (`<server>_<tool>` = `officecli_officecli`; SKILL.md 证据链 mcp_officecli_
  * officecli 同名) plus the bare unprefixed form (kernels that forward MCP
  * ids unprefixed - header 口径). Named HERE first (B3 lesson: registration

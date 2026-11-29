@@ -6,10 +6,11 @@
  * local tool providers registered straight into the runtime's tool registry
  * (dist/server/runtime-factory.js:311-320 -> adapters/tool/goal-tools.js /
  * todo-tools.js / create-plan-tool.js) with context.threadId injected per turn.
- * This runtime's kernel is opencode: tools reach the model through a kernel-
- * managed MCP local server (tools/mcp-server.ts, seeded by this work as the
- * B3 foundation), so the per-turn context has to be reconstructed instead of
- * injected:
+ * This runtime's kernel is Pi (#165 S2 单核换核；旧 opencode 内核措辞随清退退役):
+ * tools reach the model as EXACT-NAME declarations from the request-level tool
+ * catalog (tools/pi-tool-catalog.ts 三真源; tools/mcp-server.ts remains the
+ * stdio protocol face seeded by this work as the B3 foundation), so the
+ * per-turn context has to be reconstructed instead of injected:
  *
  *  1. The delegate sees the kernel's message.part.updated (tool part) for a
  *     GUI tool BEFORE the kernel executes the MCP call, and knows both the

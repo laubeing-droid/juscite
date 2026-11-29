@@ -8,8 +8,8 @@
  *   A 关键依赖许可证白名单（live 复扫）：
  *      A1 扫描器 tools/license-scan.mjs 在位可加载（逐包 license 字段/文件遍历 + OR/AND 表达式求值）
  *      A2 runtime 自有树全量复扫：包数 ≥100 且白名单外/缺声明 = 0
- *      A3 关键依赖具名 license 不回退（MCP sdk/@opencode sdk/better-sqlite3=MIT、typescript=Apache-2.0、
- *         zod=MIT、zod-to-json-schema=ISC）
+ *      A3 关键依赖具名 license 不回退（Pi 单核三包=MIT、MCP sdk/better-sqlite3=MIT、typescript=Apache-2.0、
+ *         zod=MIT、zod-to-json-schema=ISC；@opencode-ai/sdk 随 #165 S4R 清退=负向断言零在位）
  *      A4 分发树解包面（app.asar.unpacked/juscite/node_modules）problems=0 + pdfjs-dist/@officecli=Apache-2.0
  *      A5 分发树 asar 内合并面 problems=0（壳 out/ 只读直读，零改动）
  *      A6 .tools 构建链 + site-packages（office-runtime Python）problems=0
@@ -21,7 +21,8 @@
  *      B4 pdfjs-dist LICENSE 在位且为 Apache-2.0（字体随包分发的项目级声明）
  *      B5 Electron/Chromium vendor 声明双件在位（app-dir 顶）
  *      B6 嵌入式 Python LICENSE.txt（PSF）+ Tcl/Tk license.terms 在位
- *      B7 opencode.exe 实算 SHA-256 == packaging/hashes 基线（vendor 身份链）
+ *      B7 旧 EXE 退役断言（#165 S4R）：交付树无 opencode.exe=清退达成；历史批遗留仅在
+ *         SHA-256==packaging/hashes 历史基线时容忍（历史分发记录就地保全）
  *   C audit 报告与证据在位：
  *      C1 docs/license-audit-0.3.0.md + docs/dependency-audit-0.3.0.md 存在
  *      C2 dependency-audit 具名标记在档（runtime 0 漏洞、minimatch GHSA-g3hv-75wg-m249、
@@ -78,12 +79,16 @@ check('A2', 'runtime 自有树全量复扫全绿', () => {
   return `${s.packages.length} packages, 0 problems`;
 });
 
-check('A3', '关键依赖具名 license 不回退', () => {
+check('A3', '关键依赖具名 license 不回退（#165 S4R：SDK 清退负向断言+Pi 单核在位）', () => {
   const s = scanner.scanNodeModules(resolve(repoRoot, 'runtime', 'node_modules'));
   const byName = new Map(s.packages.map(p => [p.name, p]));
+  // #165 S4R：旧内核 SDK 随全仓清退出树——零在位（防回装）
+  assert(!byName.has('@opencode-ai/sdk'), '@opencode-ai/sdk 仍在 runtime 树（清退后不允许回装）');
   const expect = [
+    ['@earendil-works/pi-agent-core', 'MIT'],
+    ['@earendil-works/pi-ai', 'MIT'],
+    ['@earendil-works/pi-schema', 'MIT'],
     ['@modelcontextprotocol/sdk', 'MIT'],
-    ['@opencode-ai/sdk', 'MIT'],
     ['better-sqlite3', 'MIT'],
     ['typescript', 'Apache-2.0'],
     ['zod', 'MIT'],
@@ -94,7 +99,7 @@ check('A3', '关键依赖具名 license 不回退', () => {
     assert(p, `${name} 不在 runtime 树`);
     assert(p.license === lic, `${name} license 漂移：${p.license} != ${lic}`);
   }
-  return `${expect.length} 个关键依赖 license 全部命中`;
+  return `${expect.length} 个关键依赖 license 全部命中 + SDK 清退断言`;
 });
 
 check('A4', '分发树解包面复扫全绿 + 关键包', () => {
@@ -202,16 +207,20 @@ check('B6', '嵌入式 Python（PSF）+ Tcl/Tk 声明在位', () => {
   return 'PSF + Tcl 双在位';
 });
 
-check('B7', 'opencode.exe 身份链（vendor 基线）', () => {
+check('B7', '旧 EXE 退役断言（#165 S4R；历史分发记录就地保全）', () => {
   const exe = resolve(resourcesDir, 'app', 'bin', 'opencode.exe');
   const baselineFile = resolve(repoRoot, 'packaging', 'hashes', 'opencode.exe.sha256');
-  assert(existsSync(exe), 'app/bin/opencode.exe 缺位');
-  assert(existsSync(baselineFile), 'packaging/hashes/opencode.exe.sha256 缺位');
+  // 历史分发哈希记录文件本体保全（独立位置具名保留，§6.1 行5）
+  assert(existsSync(baselineFile), 'packaging/hashes/opencode.exe.sha256（历史记录）缺位');
   const m = readFileSync(baselineFile, 'utf8').match(/^([0-9a-f]{64})\s+\S*opencode\.exe$/m);
-  assert(m, '基线文件格式异常（找不到哈希行）');
+  assert(m, '历史基线文件格式异常（找不到哈希行）');
+  if (!existsSync(exe)) {
+    return '交付树无 opencode.exe（旧内核二进制清退达成；历史记录 SHA-256 ' + m[1].slice(0, 12) + '… 保全）';
+  }
+  // 历史批交付树遗留（第 6 步重打包前）：只允许与历史基线一致的历史遗留件
   const actual = sha256(exe);
-  assert(actual === m[1], `opencode.exe SHA-256 漂移：实算 ${actual} != 基线 ${m[1]}`);
-  return `SHA-256 ${actual.slice(0, 12)}… 与基线一致`;
+  assert(actual === m[1], `opencode.exe SHA-256 与历史基线不一致：实算 ${actual} != 基线 ${m[1]}`);
+  return `历史批遗留 opencode.exe SHA-256 ${actual.slice(0, 12)}… 与历史基线一致（第 6 步重打包清出）`;
 });
 
 // ---------- C audit 报告与证据在位 ----------

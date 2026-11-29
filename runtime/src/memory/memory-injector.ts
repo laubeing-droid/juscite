@@ -3,10 +3,11 @@
  * the original (Kun) assembled memory instructions in its own model-request
  * layer (dist/loop/agent-loop.js memoryInstructions + retrieveMemories, turn-
  * cached to protect the provider prefix cache). This runtime's conversation
- * goes through the opencode kernel, so the injection rides the DELEGATE-side
- * kernel prompt assembly (same channel as the D3 skill injection): the block
- * is appended to the kernel-facing prompt once per turn, the stored user item
- * keeps the original text, and diagnostics.lastInjectedIds is updated here.
+ * runs on the turn delegate (#165 S2 起生产核=PiDelegate，pi-tool-catalog 同链；
+ * 旧 opencode 内核措辞随 #165 S2 清退退役), so the injection rides the
+ * DELEGATE-side prompt assembly (same channel as the D3 skill injection): the
+ * block is appended to the model-facing prompt once per turn, the stored user
+ * item keeps the original text, and diagnostics.lastInjectedIds is updated here.
  *
  * Injection format (verbatim from the original agent-loop.js:5030-5039):
  *   Relevant long-term memories for this turn:

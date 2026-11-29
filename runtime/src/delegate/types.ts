@@ -1,9 +1,12 @@
 /**
- * Turn executor boundary. The only seam where the opencode kernel plugs in.
+ * Turn executor boundary. The only seam where a turn executor plugs in.
  * Implementations must be call-compatible with docs/spec-shim-runtime.md §4-§6.
  *
- * Current implementation: StubDelegate (honest placeholder - emits a marked
- * notice so probes can detect it). The real OpenCodeDelegate lands next.
+ * Current implementations (#165 S2 单核换核): PiDelegate (production, Pi Agent
+ * Core 1.7.0 - delegate/pi-delegate.ts) and StubDelegate (honest placeholder -
+ * emits a marked notice so probes can detect it; explicit probe seam only,
+ * JUSCITE_DELEGATE=stub). The retired OpenCodeDelegate/codex pair was removed
+ * with the legacy kernel (#165 S2, §6.1 行1-2 清退).
  */
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import type { GuiPlanContext } from '../shared/gui-plan.js';
@@ -48,8 +51,10 @@ export interface TurnDelegate {
   abort(turn: TurnRecord): Promise<void>;
   /**
    * Inject steering content into the running turn (SPEC §4: 入队注入).
-   * Optional: the stub has no injection point; the opencode delegate appends a
-   * session message the kernel queues for the busy turn (message.queue, 1.19.5).
+   * Optional: the stub has no injection point; PiDelegate hands the payload to
+   * the running Pi Agent (consumed at the next safe model-step boundary). The
+   * retired opencode delegate queued a kernel session message (message.queue,
+   * 1.19.5 - removed with the legacy kernel, #165 S2).
    */
   steer?(turn: TurnRecord, payload: Record<string, unknown>): Promise<void>;
 }
@@ -82,7 +87,7 @@ export class StubDelegate implements TurnDelegate {
     const ac = new AbortController();
     this.controllers.set(input.turnId, ac);
     const notice =
-      '[juscite runtime] delegate = stub; opencode v1.19.5 delegation lands in the next build (docs/spec-shim-runtime.md §5).';
+      '[juscite runtime] delegate = stub; production core is Pi (delegate/pi-delegate.ts) - stub is the explicit probe seam only (JUSCITE_DELEGATE=stub; docs/spec-shim-runtime.md §5).';
     // P1 pipeline_stage on the stub path too (labels = original
     // PIPELINE_STAGE_LABELS, agent-loop.js:126-140): setup -> input_received
     // -> pre_send -> post_send -> (deterministic stream) -> response_received.

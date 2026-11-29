@@ -36,7 +36,8 @@
  *     actually reads: item_updated (the parent's delegate_task streaming
  *     item, the B6 tool-stream discipline) plus the delegate's completion
  *     frames (tool_call_finished / tool_result item_created - wired in
- *     opencode-delegate.ts via childOfCall).
+ *     delegate/pi-delegate.ts via childOfCall; 旧 opencode-delegate 接线随
+ *     #165 S2 清退退役).
  *
  * Budget semantics mirror the original gates verbatim (named errors):
  *   disabled -> "delegation is disabled by config"  (403 policy_blocked)

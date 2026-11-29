@@ -33,10 +33,10 @@
  * 的远端探测（GET <baseUrl>/models）经宿主装配 isOffline 回调——离线具名
  * 503 拒绝；fetcher 经工厂注入（探针用 stub，不发起真实外呼）。
  *
- * R3 边界：provider 元数据唯一真源 = 本模块 DB（无明文密钥）；内核配置文件
- * （opencode.json）单写迁移属 delegate 配置生成面（B6 收口，port-plan M16
- * 复用行原文「opencode.json 由 runtime 生成（现由壳写 → 迁走）」），本批不碰
- * delegate——模块头注释具名，防后人误以为可在此写内核配置。
+ * R3 边界：provider 元数据唯一真源 = 本模块 DB（无明文密钥）；旧内核配置文件
+ * （opencode.json）单写面已随 #165 S2 清退退役（Pi 单核无内核配置文件——模型/
+ * 凭据经设置权威快照与宿主装配注入；原 port-plan M16「opencode.json 由 runtime
+ * 生成」迁移事项随之了结）。本模块不写任何内核配置文件（原防误用口径保留）。
  *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.settings.book/。
