@@ -262,16 +262,29 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
       check('I6/字节全等', `盘上 dist 逐文件字节 == runtime/dist（${srcKeys.length} 文件）`, mismatch.length === 0, mismatch.slice(0, 6).join(', '));
     }
   }
-  // 时代标记：B2-B7 各批的现时代码符号必须能在盘上 dist 命中（旧树重锚即红）
+  // 时代标记：B2-S2 各批的现时代码符号必须能在盘上 dist 命中（旧树重锚即红）。
+  // #165 S2 换核重锚（2026-11-29）：旧内核委托四件（opencode-runtime/
+  // opencode-client/opencode-delegate/codex-delegate）随生产清退删除，其时代
+  // 标记（B2-2 approvalPark/B2-4 toolResultsDone/B3-5 seedPrompt/B7
+  // modelCatalog/B7-2 delegation）随文件退役——新核等价标记改锚
+  // delegate/pi-delegate.js（Pi 单核符号；旧标记清单见 git 历史）。
   const markers = [
-    ['B2-2', 'delegate/opencode-runtime.js', 'approvalPark'],
-    ['B2-4', 'delegate/opencode-delegate.js', 'toolResultsDone'],
-    ['B3-5', 'delegate/opencode-delegate.js', 'seedPrompt'],
-    ['B7', 'delegate/opencode-delegate.js', 'modelCatalog'],
+    ['S2-core', 'delegate/pi-delegate.js', 'pi-agent-core'],
+    ['S2-provider', 'delegate/pi-delegate.js', 'createProvider'],
+    ['S2-settle', 'delegate/pi-delegate.js', 'finalAssistant'],
+    ['S2-inject', 'delegate/pi-delegate.js', 'PLAN_MODE_INSTRUCTION'],
     ['B5', 'server/http-server.js', 'memoryStore'], // B5 时代标记原为 'knowledge'，2026-11-24 #120 知识库清退后随库退役，改用同批 C1 memoryStore
-    ['B7-2', 'delegate/opencode-delegate.js', 'delegation'],
+    ['S2-setoutbound', 'server/http-server.js', 'setPiOutboundGate'],
   ];
   for (const [era, file, marker] of markers) {
+    if (B9_DELIVERY_SKIP) {
+      // #165 S2：标记检查随交付面冻结批内跳过（与 I6/文件集同一交付盘纪律）——
+      // 交付树 app-dir unpacked dist 由 gate 链 repack 刷新，源码轮次之间冻结；
+      // 标记（现锚 delegate/pi-delegate.js 新核符号）在阶段末 unset 全量复核轮
+      // 对刷新后的交付树逐条照验。
+      skip(`I6/标记-${era}`, `盘上 ${file} 含 ${era} 标记 ${marker}——交付盘面`);
+      continue;
+    }
     const body = shipDist.get(file)?.toString('utf8') ?? '';
     check(`I6/标记-${era}`, `盘上 ${file} 含 ${era} 标记 ${marker}`, body.includes(marker));
   }

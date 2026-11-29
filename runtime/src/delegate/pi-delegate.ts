@@ -430,6 +430,13 @@ export class PiDelegate implements TurnDelegate {
     return { core: 'pi-agent-core 1.7.0 / pi-ai 1.7.0', settings: this.opts.settings };
   }
 
+  /** 诊断面：白名单收窄后的声明集（=execute 期实际声明给模型的工具名；EXACT-NAME
+   * 具名清单过滤——deny-by-default，未放行名不出现在声明集）。S3 目录接线与
+   * 诊断对账用。 */
+  declaredToolNames(): string[] {
+    return this.toolDecls.filter((decl) => isAllowedToolId(decl.name)).map((decl) => decl.name);
+  }
+
   private agentFor(threadId: string): Agent {
     let agent = this.agents.get(threadId);
     if (!agent) {

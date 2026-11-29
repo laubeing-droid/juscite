@@ -353,13 +353,14 @@ const shaOf = (lines) => createHash('sha256').update(lines.join('\n'), 'utf8').d
 // capabilities 基线（stub spawn，2026-11-18 实算；skills 为加载竞态 + 机器相关
 // 计数，只验形状——见文件头 #5。knowledge 键随知识库清退移除，2026-11-24；
 // auth 键随 A04 登录面砍除移除，同日 #100；review 键随 T08 review 桩退役移除，
-// 同日 #103）
+// 同日 #103；mcp reason 文案随 #165 S2 换核重锚——stub 面改显式探针缝口径，
+// 字段集与数值零变化，旧文案见 git 历史）
 const BASELINE_CAP_KEYS = ['web', 'chat', 'tools', 'mcp', 'skills', 'attachments', 'memory', 'delegation'];
 const BASELINE_CAPS = {
   web: { fetch: { available: false }, search: { available: false } },
   chat: { status: 'available', enabled: true },
   tools: { status: 'available', enabled: true },
-  mcp: { status: 'unavailable', enabled: false, available: false, reason: 'no MCP server configured (stub delegate - no opencode kernel)', configuredServers: 0, connectedServers: 0, toolCount: 0, search: { enabled: false, mode: 'auto', active: false, indexedToolCount: 0, advertisedToolCount: 0 } },
+  mcp: { status: 'unavailable', enabled: false, available: false, reason: 'no tool face (stub delegate - JUSCITE_DELEGATE=stub explicit probe seam)', configuredServers: 0, connectedServers: 0, toolCount: 0, search: { enabled: false, mode: 'auto', active: false, indexedToolCount: 0, advertisedToolCount: 0 } },
   attachments: { status: 'available', enabled: true, available: true, maxImageBytes: 5242880, maxImageDimension: 4096, allowedMimeTypes: ['*/*'], textFallbackMaxBase64Bytes: 524288, textFallbackMaxImageDimension: 1280, textFallbackPreferredMimeType: 'image/webp' },
   memory: { status: 'available', enabled: true, available: true, scopes: ['user', 'workspace', 'project'], maxInjectedRecords: 8 },
   delegation: { status: 'available', enabled: true, available: true, maxParallel: 2, maxChildRuns: 8 },
