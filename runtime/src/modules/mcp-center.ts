@@ -32,8 +32,9 @@
  *      与 {env:...} 占位符投影，不 fetch、不 spawn、不注册内核工具名；健康态
  *      只读投影宿主注入的 MCP provider 快照，缺省 = {ready:false} 具名空表），
  *      探针断网可测；内核侧 EXACT 工具名接线（mcp/provider.ts registerExternal-
- *      ToolNames）与 opencode.json 配置生成面属 delegate/工具域（不在 #134-146，
- *      业主未圈，不抢跑，留终验报告具名）。
+ *      ToolNames）现走请求级工具目录（tools/pi-tool-catalog.ts 三真源，#165 S3）；
+ *      旧 opencode.json 配置生成面随 #165 S2 清退退役（不在 #134-146 的事项
+ *      随之了结，终验报告具名）。
  *   ② keychain 凭据走 host.keychain 既有 capability 注册面（六能力之 keychain；
  *      settings-book/privacy-vault 同款两段式 setKeychain 注入；get/set/delete
  *      三操作最小面）。缺省不可达 → 一切凭据写面 503 fail-closed、台账零行，

@@ -1,13 +1,5 @@
 {
-  "_comment": "D1-1 版本唯一真源（2026-11-17 线D）。升级只改这里；probe-d1-stack-lock 机检各处一致。",
-  "opencode": {
-    "version": "1.19.5",
-    "sha256": "d7b473388cb62555970e400ce54cdfb6d6573608beea6f8fdf382cd1a698a3fa",
-    "bin": "resources/app/bin/opencode.exe"
-  },
-  "sdk": {
-    "@opencode-ai/sdk": "1.19.5"
-  },
+  "_comment": "D1-1 版本唯一真源（2026-11-17 线D）。升级只改这里；probe-d1-stack-lock 机检各处一致。#165 S4R（2026-11-30）：旧内核 opencode/SDK 两个锁块随全仓清退退役（生产执行核=Pi，见 electron.candidate 与 betterSqlite3.candidate；旧 EXE 历史哈希记录仅存 packaging/hashes/opencode.exe.sha256），本锁不再锁旧生产件——终版栈钉（执行器终锁/Pi 行）归第 6 步批尾链。",
   "electron": {
     "packagedVersion": "35.7.5",
     "candidate": {
@@ -54,6 +46,6 @@
     "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准"
   },
   "runtimePackage": "0.1.0",
-  "generated": "2026-11-29",
-  "generator": "线D D1-1（总包）；#165 S0 增 electron.candidate/betterSqlite3.candidate（候选待第 6 步终锁）"
+  "generated": "2026-11-30",
+  "generator": "线D D1-1（总包）；#165 S0 增 electron.candidate/betterSqlite3.candidate（候选待第 6 步终锁）；#165 S4R 撤 opencode/sdk 旧生产件锁块（清退）"
 }

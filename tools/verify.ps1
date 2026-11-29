@@ -44,7 +44,8 @@ $fixedManifest = @(
   'resources\app-update.yml',
   # 2026-11-21 批6-02：旧 error-report.config.json 作废移除（#16 白名单诊断包替代 GitHub 自动上报，
   # assets-src 正本与分发面残件已删——本清单行随之退役，基线 204→201 项=6 fixed+116 dist+79 sdk）
-  'resources\app\bin\opencode.exe',
+  # 2026-11-30 #165 S4R：旧内核 opencode.exe 清单项随 OpenCode 全仓清退退役（本门禁不再要求
+  # 旧 EXE 在包；历史分发哈希记录=packaging/hashes/opencode.exe.sha256 保全；终版清单重锚归第 6 步）
   'resources\app.asar.unpacked\node_modules\better-sqlite3\build\Release\better_sqlite3.node',
   # 2026-11-20 批1 清旧账：@openai/codex-win32-x64 随 CVE 裁树出包（根树死重；codex 二进制
   # 解析链=设置 codexBinaryPath/env/PATH，从不在 node_modules——codex-account.ts resolveCodexBinaryPath）
@@ -55,7 +56,8 @@ function Get-Manifest {
   foreach ($f in $fixedManifest) { $items.Add($f) }
   # 2026-11-24 #122 步2（验收①）：自家插件池+DSH shim 随包——两新树核增入清单
   # （打包镜像步落 app.asar.unpacked\juscite\plugins\dsh-engine 与 juscite\dsh-shims）
-  foreach ($sub in @('resources\app.asar.unpacked\juscite\dist', 'resources\app.asar.unpacked\juscite\node_modules\@opencode-ai\sdk', 'resources\app.asar.unpacked\juscite\plugins\dsh-engine', 'resources\app.asar.unpacked\juscite\dsh-shims')) {
+  # 2026-11-30 #165 S4R：@opencode-ai\sdk 子树清退出清单（SDK 随旧核出树，见 probes/probe-b10-licenses A3 负向断言）
+  foreach ($sub in @('resources\app.asar.unpacked\juscite\dist', 'resources\app.asar.unpacked\juscite\plugins\dsh-engine', 'resources\app.asar.unpacked\juscite\dsh-shims')) {
     $base = Join-Path $appDir $sub
     if (-not (Test-Path $base)) { continue }
     Get-ChildItem -LiteralPath $base -Recurse -File | ForEach-Object {

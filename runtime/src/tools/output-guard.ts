@@ -9,8 +9,9 @@
  * 两个落点共用本模块（SPEC 落点列 = "tools/mcp-server.ts + delegate"）：
  *   - tools/mcp-server.ts tools/call 的线材文本通道——内核与模型实际读到的
  *     输出（模型上下文的有界面）；
- *   - delegate/opencode-delegate.ts 的 tool_result item output 镜像——事件
- *     账本/SSE/UI 的有界副本。截断以省略标注自述，不冒充原文。
+ *   - delegate/pi-delegate.ts 的 tool_result item output 镜像（#165 S2 起，
+ *     旧 opencode-delegate 接线随旧核退役）——事件账本/SSE/UI 的有界副本。
+ *     截断以省略标注自述，不冒充原文。
  */
 export const TOOL_OUTPUT_MAX_CHARS = 8_000;
 export const TOOL_OUTPUT_HEAD_CHARS = 4_000;

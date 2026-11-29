@@ -198,8 +198,9 @@ export function mcpServerSecretValues(servers: readonly McpServerConfig[]): stri
   return [...values].sort((left, right) => right.length - left.length);
 }
 
-/** Generic credential-shape scrubber (same posture as opencode-runtime redact;
- * over-masking benign text is fail-closed). */
+/** Generic credential-shape scrubber (same posture as the retired legacy-kernel
+ * redact in opencode-runtime.ts, removed #165 S2; over-masking benign text is
+ * fail-closed). */
 export function redactSecretText(value: string): string {
   return String(value)
     .replace(/("(?:api_?key|apikey|key|token|password|secret|authorization)"\s*:\s*")[^"]+/gi, '$1[redacted]')

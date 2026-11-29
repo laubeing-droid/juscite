@@ -24,8 +24,9 @@
  * 导入/keychain 凭据 13 通道（#134-146）已随 B5 批5 落 mcp-center 模块
  * （runtime/src/modules/mcp-center.ts，juscite.mcp.center；#147 全量清单语义
  * 落其 GET /center，ER-C4-k 消解）；本模块保持 jc 内置一方登记 + registry/
- * invoke 两面不变。4 个 jc 工具的内核侧 EXACT 工具名接线与 opencode.json
- * 配置生成属 delegate/工具域（业主未圈，不随本批，终验报告具名）。
+ * invoke 两面不变。4 个 jc 工具的内核侧 EXACT 工具名接线现走请求级工具目录
+ * （tools/pi-tool-catalog.ts 三真源，#165 S3）；旧 opencode.json 配置生成面
+ * 随 #165 S2 清退退役（原「业主未圈」事项随之了结，终验报告具名）。
  *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.mcp.jc/。

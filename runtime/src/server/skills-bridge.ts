@@ -11,7 +11,8 @@
  *   1. capabilities.skills 块（/v1/runtime/info）→ GET /state（插件侧非阻塞，
  *      本桥不等待首载——原 skillsCapabilityFace 非阻塞姿态保持）；
  *   2. /v1/runtime/tools skills 块 → GET /diagnostics（插件侧 await 首载）；
- *   3. 委托 SkillResolver（OpenCodeDelegate/CodexDelegate opts.skills，D3 注入）
+ *   3. 委托 SkillResolver（PiDelegate opts.skills，D3 注入；#165 S2 起唯一执行核，
+ *      旧 OpenCodeDelegate/CodexDelegate 消费面随旧核退役）
  *      → POST /resolve-turn（解析本身变异步=memory resolver 同款；失败=委托
  *      既有 fail-open：一条具名 stderr，注入跳过不破回合）；
  *   4. 工具目录指纹 skills 段（server/tool-catalog.ts）→ GET /list（挂载前/
@@ -71,7 +72,8 @@ export interface SkillResolution {
   skipped: SkippedSkill[];
 }
 
-/** The seam OpenCodeDelegate/CodexDelegate consume (opts.skills). Kept
+/** The seam PiDelegate consumes (opts.skills; #165 S2 起唯一执行核——旧
+ * OpenCodeDelegate/CodexDelegate 消费面随旧核退役). Kept
  * structural so probes can pass a stub without importing the bridge class;
  * resolveTurn is async (plugin-face projection; memory resolver precedent). */
 export interface SkillResolver {

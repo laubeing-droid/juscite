@@ -1,7 +1,8 @@
 /**
  * Minimal client for the runtime's internal HTTP face (used by the MCP
- * executor tools). The runtime URL/token come from the opencode.json mcp
- * entry the delegate writes (opencode-runtime.ts writeConfig).
+ * executor tools). The runtime URL/token come from JUSCITE_RUNTIME_URL/
+ * JUSCITE_RUNTIME_TOKEN（serve-entry 注入）；旧内核 opencode.json mcp 写入面
+ * （opencode-runtime.ts writeConfig）已随 #165 S2 清退退役。
  *
  * #165 S3 注记（方案 §3.3「处理 runtime-face.ts:6 的导入时配置捕获」）：URL/
  * TOKEN 改为**请求期惰性读取**——旧实现 `export const RUNTIME_URL =

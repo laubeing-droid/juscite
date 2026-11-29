@@ -931,8 +931,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         web: { fetch: { available: false }, search: { available: false } },
         chat: { status: 'available', enabled: true },
         tools: { status: 'available', enabled: true },
-        // B3: capabilities.mcp is the REAL face (live kernel tool enumeration
-        // - server/mcp-face.ts) on the opencode delegate; the stub delegate
+        // B3: capabilities.mcp is the REAL face (live tool enumeration
+        // - server/mcp-face.ts) on the delegate (Pi in production since #165 S2;
+        // stub = the explicit probe seam, JUSCITE_DELEGATE=stub): the stub
         // honestly reports unavailable+disabled (probe-approvals guards that
         // stub face). Shape mirrors the original contracts/capabilities.js
         // mcp block (configuredServers/connectedServers/toolCount/lastError).

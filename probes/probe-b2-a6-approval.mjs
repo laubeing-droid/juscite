@@ -3,6 +3,13 @@
  * probe-b2-a6-approval — A6 审批交互完整版（ROADMAP B2 行 A6；验收 = ROADMAP
  * A6 DoD + 审计底册 .tmp-bughunt/audit/named-caliber-1.md §A6 ③）。
  *
+ * 【#165 S4R 具名判定 2026-11-30（§6.1 行6）】**合成旧协议夹具**：Phase 2 经 rig
+ * import 旧内核委托（delegate/opencode-delegate.js + opencode-runtime.js，假内核
+ * client 手推 permission 帧）——旧委托源文件已随 #165 S2 清退出树，rig import 断链
+ * =本探针现不可运行（HEAD 既存红，非本步引入）。审批等价回归面已由现役探针承接
+ * （probe-b2-a4-threadops KRN/审批段、probe-s3-serialized-tools、probe-approvals）。
+ * S6 换真 Pi+合成供应商刷新（方案 §6.1 行6 本轮归属），刷新前保留本夹具不删不改断言。
+ *
  * 回归守卫语义（缺陷已不在）：改动前交互式审批 = 0%（approval_requested/
  * approval_resolved 零发射点、裁决端点 501、无 gate、thread.approvalPolicy
  * 不参与任何判定）；本探针断言全链在位。任一回退（501/stub/无事件/无裁决）

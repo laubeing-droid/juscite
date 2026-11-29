@@ -1,3 +1,8 @@
+// 【历史归档 2026-11-30 #165 S4R（方案 §6.1 行6 判定=历史）】旧内核 SDK 原生诊断
+// （raw opencode SDK roundtrip）：@opencode-ai/sdk 随 #165 S2 出树后本诊断不可运行，
+// 自 probes/ 归档至 repromats（manifest 生成器不扫 repromats，探针清单随之出册）。
+// 原件逐字节保全于此；Pi 侧等价诊断面=probes/probe-s2-pi-delegate.mjs（合成供应商
+// 实捕获 path/headers/model/schema）。
 // Diagnostic: raw opencode SDK roundtrip (bypasses our runtime entirely)
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

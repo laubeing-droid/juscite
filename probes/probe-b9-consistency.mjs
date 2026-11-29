@@ -18,7 +18,10 @@
  *      按逐行标注机检重算（统计行不再允许手写漂移——2026-11-16 互查发现
  *      54/17/14/23 v1 口径与实况脱节后固化；2026-11-21 批6-04 增补 🗑 第四元）。
  *   I5 交付数字三账互核：HANDOFF §2 opencode.exe 哈希 == packaging/hashes/opencode.exe.sha256
- *      == 盘上实算（streaming SHA-256）；verify.ps1 $expectedArtifacts 两哈希 == VERIFICATION §7
+ *      == 盘上实算（streaming SHA-256）——#165 S4R（2026-11-30）退役旧生产件要求后：
+ *      三账一致改为**历史分发记录**核账（HANDOFF/哈希文件/SPEC 三处历史记载互核保全），
+ *      盘上 opencode.exe 在位=仅允许历史批交付树遗留且==历史基线（第 6 步重打包清出），
+ *      缺位=清退达成；verify.ps1 $expectedArtifacts 两哈希 == VERIFICATION §7
  *      r2 节；HANDOFF「N 项关键文件哈希」== tools/integrity-hashes.txt 实行数；分发产物文件在位；
  *      SPEC §10 基线前缀（d7b47338）仍在档。
  *   I6 src↔交付盘一致性（2026-11-16 B9-2 复核轮增补）：runtime/dist ↔ 交付盘
@@ -182,13 +185,15 @@ console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
   const handoff = read('docs/internal/HANDOFF.md');
   const statedN = Number((handoff.match(/(\d+)\s*项关键文件哈希/) ?? [])[1] ?? NaN);
   check('I5/基线行数', `HANDOFF「${statedN} 项关键文件哈希」== integrity-hashes.txt ${hashLines.length} 行`, statedN === hashLines.length);
-  // opencode.exe 基线：packaging/hashes == HANDOFF == 盘上实算
+  // opencode.exe 历史分发记录三账互核（#165 S4R 2026-11-30：旧生产件要求退役——
+  // 历史记录（packaging/hashes==HANDOFF==SPEC 前缀）就地保全互核；盘上在位仅允许
+  // 历史批交付树遗留且==历史基线（第 6 步重打包清出），缺位=清退达成）
   const baseline = (read('packaging/hashes/opencode.exe.sha256').match(/^([0-9a-f]{64})\b/m) ?? [])[1];
   const handoffHash = (handoff.match(/SHA-256 `([0-9a-f]{64})`/) ?? [])[1];
   const specText = read('docs/spec-shim-runtime.md');
-  check('I5/基线在位', `packaging/hashes/opencode.exe.sha256 形状合法`, /^[0-9a-f]{64}$/.test(baseline ?? ''), baseline ?? 'missing');
-  check('I5/HANDOFF一致', `HANDOFF §2 哈希 == 基线`, handoffHash === baseline, `${handoffHash} vs ${baseline}`);
-  check('I5/SPEC一致', `SPEC §10 基线前缀在档`, specText.includes((baseline ?? '').slice(0, 8)));
+  check('I5/基线在位', `packaging/hashes/opencode.exe.sha256（历史分发记录）形状合法`, /^[0-9a-f]{64}$/.test(baseline ?? ''), baseline ?? 'missing');
+  check('I5/HANDOFF一致', `HANDOFF §2 历史哈希 == 历史基线`, handoffHash === baseline, `${handoffHash} vs ${baseline}`);
+  check('I5/SPEC一致', `SPEC §10 历史基线前缀在档`, specText.includes((baseline ?? '').slice(0, 8)));
   const exePath = join(ROOT, 'packaging/out/app-dir/resources/app/bin/opencode.exe');
   if (existsSync(exePath)) {
     const h = createHash('sha256');
@@ -200,9 +205,9 @@ console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
       rs.on('error', () => resolve());
     });
     const actual = h.digest('hex');
-    check('I5/盘上实算', `盘上 opencode.exe SHA-256 == 基线`, actual === baseline, `${actual.slice(0, 16)}… vs ${baseline.slice(0, 16)}…`);
+    check('I5/盘上实算', `盘上 opencode.exe（历史批遗留）SHA-256 == 历史基线（第 6 步重打包清出）`, actual === baseline, `${actual.slice(0, 16)}… vs ${baseline.slice(0, 16)}…`);
   } else {
-    check('I5/盘上实算', `opencode.exe 在位`, false, exePath);
+    check('I5/盘上实算', `交付树无 opencode.exe（旧内核二进制清退达成）`, true, 'absent - retired (#165 S4R)');
   }
   // verify.ps1 重锚哈希 == VERIFICATION §7
   const verifyPs1 = read('tools/verify.ps1');

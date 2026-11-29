@@ -2,6 +2,13 @@
 /**
  * probe-b6-stream - B6「工具结果流式」固化守卫（2026-11-16）。
  *
+ * 【#165 S4R 具名判定 2026-11-30（§6.1 行6）】**合成旧协议夹具**：真链腿经 rig
+ * import 旧内核委托（delegate/opencode-delegate.js）——旧委托源文件已随 #165 S2
+ * 清退出树，rig import 断链=本探针现不可运行（HEAD 既存红，非本步引入）。流式
+ * 增量等价回归面已由现役探针承接（probe-s2-pi-delegate 事件映射/增量直传段、
+ * probe-s4-queue-legacy）。S6 换真 Pi+合成供应商刷新（方案 §6.1 行6 本轮归属），
+ * 刷新前保留本夹具不删不改断言。
+ *
  * 依据：feature-checklist §B6（onUpdate → tool_result 部分输出实时渲染）；
  *       ROADMAP B6 DoD「工具执行中 tool_result 部分输出在 UI 实时增长」；
  *       验收底册 .tmp-bughunt/audit/named-caliber-1.md §B1『全量目标深度』+
