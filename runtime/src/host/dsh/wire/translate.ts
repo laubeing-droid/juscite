@@ -204,11 +204,12 @@ export function dshToolPolicyOf(definition: DshToolDefinition): 'auto' | 'on-req
 }
 
 /** 宿主提供的执行管线（waterfall → I-3 审批 → guard → execute；host.ts
- * shimExecPipeline）。 */
+ * shimExecPipeline）。#165 S3：jctx.signal=回合信号（Pi 执行臂绑定；宿主
+ * 接口合并进 exec.signal，取消贯通）。 */
 export type RunPipeline = (
   definition: DshToolDefinition,
   args: Record<string, unknown>,
-  jctx: { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; guiPlan?: unknown },
+  jctx: { threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; guiPlan?: unknown; signal?: AbortSignal },
 ) => Promise<Record<string, unknown>>;
 
 /** defineTool 产物 → ToolDecl（ModuleToolDef 超集）。翻译层薄：exec 形状映射
@@ -250,11 +251,17 @@ export function translateDefineTool(toolName: string, definition: DshToolDefinit
 }
 
 /** DSH exec shim（P1 §2.4 子集；缺面即具名抛错；G7 parent/rootCallId=批7-03；
- * 文书域搬迁：threadId/turnId/workspace 随 jctx 透传入 exec）。 */
-export function buildExec(toolName: string, args: Record<string, unknown>, jctx: { callId?: string; threadId?: string; turnId?: string; workspace?: string }): DshToolExec {
+ * 文书域搬迁：threadId/turnId/workspace 随 jctx 透传入 exec）。
+ * #165 S3 取消贯通（方案 §3.3）：jctx.signal（回合信号，Pi 执行臂绑定）在场
+ * 时与内部信号合并（AbortSignal.any，node 26 原生）——回合取消即插件的
+ * exec.signal 立即中止；缺席时保持旧行为（永不中止的独立信号，旧 stdio 调用
+ * 者零变化）。 */
+export function buildExec(toolName: string, args: Record<string, unknown>, jctx: { callId?: string; threadId?: string; turnId?: string; workspace?: string; signal?: AbortSignal }): DshToolExec {
+  const internal = new AbortController().signal;
+  const signal = jctx.signal ? AbortSignal.any([jctx.signal, internal]) : internal;
   return {
     agent: undefined,
-    signal: new AbortController().signal,
+    signal,
     callId: jctx.callId,
     parent: undefined,
     rootCallId: jctx.callId,

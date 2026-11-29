@@ -183,15 +183,19 @@ export function normalizeUserInputQuestions(
  * emit the event pair, and long-poll until the shell adjudicates (POST
  * /v1/user-inputs/{id}) or the turn ends (→ cancelled). The resolution is
  * the tool output the kernel conversation continues with.
+ *
+ * #165 S3（方案 §3.3 入口归属）：`input.turnId` 在场时归属走**显式绑定回合**
+ * （Pi 进程内执行臂在回合执行时已绑定精确 threadId/turnId——不再按「当前活
+ * 跃回合」反查；同 askToolApproval 同款 fail-closed 校验）。缺席=旧反查。
  */
 export async function askUserInput(
   gate: UserInputGate,
   store: Store,
   bus: EventBus,
-  input: { threadId: string; prompt?: unknown; question?: unknown; message?: unknown; questions?: unknown },
+  input: { threadId: string; prompt?: unknown; question?: unknown; message?: unknown; questions?: unknown; turnId?: string },
 ): Promise<UserInputResolution & { inputId: string }> {
-  const turn = store.runningTurnOfThread(input.threadId);
-  if (!turn) {
+  const turn = input.turnId ? store.getTurn(input.turnId) : store.runningTurnOfThread(input.threadId);
+  if (!turn || turn.thread_id !== input.threadId || (input.turnId !== undefined && turn.status !== 'running')) {
     // a parked ask with no owning running turn is orphaned - fail closed
     // (same face as the A6 approval ask)
     throw new RuntimeApiError('turn_not_running', `no running turn on thread ${input.threadId} to ask user input`, 409);

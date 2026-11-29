@@ -379,7 +379,9 @@ export class PiDelegate implements TurnDelegate {
   private readonly closedTurns = new Set<string>();
   /** M21 飞行模式闸（http-server 宿主装配两段式回接；undefined=未接） */
   private outboundGate?: PiOutboundGate;
-  /** 请求级工具目录刷新缝（S3 面占位：S2 恒空目录） */
+  /** 请求级工具目录刷新缝（S3 面占位：S2 恒空目录）。S3 接线=serve-entry 传
+   * toolDirectory（pi-tool-catalog.liveDirectory），opts.tools 保留为探针静态
+   * 注入缝（在场时优先=目录真源可替换）。 */
   private readonly toolDecls: PiToolDeclaration[];
 
   constructor(
@@ -395,8 +397,24 @@ export class PiDelegate implements TurnDelegate {
       mcp?: McpToolProvider;
       skills?: SkillResolver;
       memory?: MemoryTurnResolver;
-      delegation?: { childOfCall(callId: string): object | undefined };
+      /** #165 S3：childOfCall 带（callId, parentTurnId）复合键（delegation-runtime
+       * 同款键序——chip 关联按父回合×调用键精确配对）。 */
+      delegation?: { childOfCall(callId: string, parentTurnId?: string): object | undefined };
       tools?: PiToolDeclaration[];
+      /** #165 S3 请求级真实权限目录（pi-tool-catalog.liveDirectory）：每回合
+       * 开始与 Pi prepareNextTurn 逐请求刷新（DSH/外部目录动态、office
+       * fallback 资格、MCP 结算可见）。 */
+      toolDirectory?: (turn: {
+        threadId: string;
+        turnId: string;
+        workspace?: string;
+        mode: string;
+        guiPlan?: import('../shared/gui-plan.js').GuiPlanContext;
+        signal: AbortSignal;
+      }) => Promise<PiToolDeclaration[]>;
+      /** #165 S3：回合结束清除 request_office_fallback 的（线程,回合）资格
+       * （取消/结束清除——资格不越过其回合生存）。 */
+      officeFallback?: import('../server/office-fallback.js').OfficeFallbackRegistry;
       systemGuidance?: string[];
     } = {},
     private sessions?: ThreadSessions,
@@ -533,13 +551,13 @@ export class PiDelegate implements TurnDelegate {
       if (aborted()) return;
     }
     // B5 ③: research prompts wait for an enabled pkulaw* MCP server (bounded)
+    // #165 S3（方案 §3.3 外部连接隔离「把目前的法源预热搬到相应工具就绪路径…
+    // 普通启动和首字不等全量法源」）：该等待**出首字路径**——后台触发（懒
+    // pkulaw 的连接由后台批与工具就绪路径 ensureToolRecord 共享 single-flight
+    // 建连；结算后目录经 prepareNextTurn 逐请求刷新自然可见），工具调用时按
+    // 需建连、失败如实具名反馈（PIT #61 未知终态口径），首字零等待。
     if (this.opts.mcp) {
-      try {
-        await this.opts.mcp.prepareForPrompt(input.prompt);
-      } catch {
-        // MCP initialization is fail-open for the main flow (§B5 ①)
-      }
-      if (aborted()) return;
+      void this.opts.mcp.prepareForPrompt(input.prompt).catch(() => {});
     }
 
     const agent = this.agentFor(input.threadId);
@@ -608,23 +626,40 @@ export class PiDelegate implements TurnDelegate {
       skillResolution?.allowedToolNames && skillResolution.allowedToolNames.length > 0
         ? new Set(skillResolution.allowedToolNames)
         : undefined;
-    agent.state.tools = this.toolDecls
-      .filter((decl) => isAllowedToolId(decl.name) && (!skillNarrow || skillNarrow.has(decl.name)))
-      .map((decl) => ({
-        name: decl.name,
-        description: decl.description,
-        label: decl.name,
-        parameters: decl.parameters,
-        execute: async (toolCallId: string, params: any, onUpdate?: any) => {
-          void onUpdate;
-          const result = await decl.execute(toolCallId, params as Record<string, unknown>, agent.signal);
-          return {
-            content: [{ type: 'text' as const, text: result.content }],
-            details: result.details ?? result.content,
-            ...(result.isError ? { isError: true } : {}),
-          };
-        },
-      }));
+    // #165 S3 请求级真实权限目录（方案 §3.3 ⑦）：每回合开始重建（DSH/外部
+    // 目录动态面、request_office_fallback 的（线程,回合）资格、外部 MCP 结算
+    // 可见）；opts.tools 静态缝（探针注入）在场时优先。
+    const directory = this.opts.toolDirectory
+      ? () =>
+          this.opts.toolDirectory!({
+            threadId: input.threadId,
+            turnId: input.turnId,
+            workspace: input.workspace,
+            mode: input.mode ?? 'agent',
+            ...(input.guiPlan ? { guiPlan: input.guiPlan } : {}),
+            signal: input.signal,
+          })
+      : async () => this.toolDecls;
+    const narrowedAgentTools = async (): Promise<{ name: string }[]> => {
+      const decls = await directory();
+      return decls
+        .filter((decl) => isAllowedToolId(decl.name) && (!skillNarrow || skillNarrow.has(decl.name)))
+        .map((decl) => this.wrapDeclaration(decl, agent));
+    };
+    agent.state.tools = (await narrowedAgentTools()) as typeof agent.state.tools;
+    // 逐请求刷新（Pi prepareNextTurnWithContext：下一模型请求前重取真实当前
+    // 权限目录——Pi 首请求失败后下一请求可见自身新资格（如 data_compliance
+    // 结构性失败标记的 office fallback）、技能/外部 MCP 目录同类刷新；变化经
+    // Pi declareToolChanges 以 toolsAdded/toolsRemoved 系统消息精确声明给模
+    // 型——可见目录/执行入口/诊断同一权威）。回合终态后不再刷新。
+    agent.prepareNextTurnWithContext = async (context) => {
+      if (live.finished) return undefined;
+      const refreshed = await narrowedAgentTools();
+      const current = context.context.tools ?? [];
+      const names = (tools: { name: string }[]): string => tools.map((t) => t.name).sort().join('\u0000');
+      if (names(refreshed) === names(current)) return undefined;
+      return { context: { ...context.context, tools: refreshed } as typeof context.context };
+    };
 
     // C4: image attachments ride the request as data-URL image parts（视觉
     // 模型；文本模型早已被解析器路由到 textFallback 通道）
@@ -668,7 +703,8 @@ export class PiDelegate implements TurnDelegate {
     } finally {
       // 终态收尾（唯一终态出自 TurnManager；此处只做委托面收拢）：关订阅、
       // 隔离迟到帧、结束工具上下文登记、丢弃装配窗 steer、收敛 parked 审批/
-      // 追问（A6/A7 惯例——无审批/追问可越过其回合生存）。
+      // 追问（A6/A7 惯例——无审批/追问可越过其回合生存）。#165 S3：office
+      // fallback 的（线程,回合）资格随取消/结束清除（资格不越过回合生存）。
       live.finished = true;
       live.off();
       this.live.delete(input.turnId);
@@ -677,6 +713,7 @@ export class PiDelegate implements TurnDelegate {
       this.closedTurns.add(input.turnId);
       this.opts.approvalGate?.expireTurn(input.turnId);
       this.opts.userInputGate?.cancelTurn(input.turnId);
+      this.opts.officeFallback?.clear(input.threadId, input.turnId);
     }
   }
 
@@ -686,6 +723,36 @@ export class PiDelegate implements TurnDelegate {
       label: PIPELINE_STAGE_LABELS[stage] ?? stage,
       ...(details && Object.keys(details).length > 0 ? { details } : {}),
     });
+  }
+
+  /** PiToolDeclaration → AgentTool（execute 包装：run 信号=agent 运行信号；
+   * isError 具名结构化失败透传——模型与工具卡同读一份真值）。 */
+  private wrapDeclaration(decl: PiToolDeclaration, agent: Agent): {
+    name: string;
+    description: string;
+    label: string;
+    parameters: object;
+    execute: (toolCallId: string, params: unknown, onUpdate?: unknown) => Promise<{
+      content: { type: 'text'; text: string }[];
+      details: unknown;
+      isError?: boolean;
+    }>;
+  } {
+    return {
+      name: decl.name,
+      description: decl.description,
+      label: decl.name,
+      parameters: decl.parameters,
+      execute: async (toolCallId: string, params: any, onUpdate?: any) => {
+        void onUpdate;
+        const result = await decl.execute(toolCallId, params as Record<string, unknown>, agent.signal);
+        return {
+          content: [{ type: 'text' as const, text: result.content }],
+          details: result.details ?? result.content,
+          ...(result.isError ? { isError: true } : {}),
+        };
+      },
+    };
   }
 
   /** response_received：每个模型步一次（turn_end 驱动）。 */
@@ -799,7 +866,7 @@ export class PiDelegate implements TurnDelegate {
           output: isError ? truncateToolText(text || 'tool error') : boundToolOutput(text),
           isError,
         };
-        const child = this.opts.delegation?.childOfCall(ev.toolCallId);
+        const child = this.opts.delegation?.childOfCall(ev.toolCallId, input.turnId);
         input.createItem(resultItem);
         input.emit('item_created', { item: resultItem, ...(child ? { child } : {}) }, resultItem.id);
         input.emit(

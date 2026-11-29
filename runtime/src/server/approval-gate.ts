@@ -233,13 +233,20 @@ export function installSkillInstructionsPreview(args: Record<string, unknown>): 
  * Long-polls until adjudication (the shell card / POST /v1/approvals/{id}
  * resolves it; TTL expiry converges it fail-closed). Returns
  * {required:false} when the runtime policy does not ask.
+ *
+ * #165 S3（方案 §3.3 入口归属/§2 缺口表「审批…基于当前活跃回合的查询」）：
+ * `input.turnId` 在场时归属走**显式绑定回合**——执行臂（Pi 进程内面）在回合
+ * 执行时已知精确 (threadId, turnId)，不再按「该线程当前活跃回合」反查（同
+ * 线程单活跃回合约束下等价，但排队/收尾竞态窗内旧反查可能把审批 park 到错
+ * 的回合行）；turn 不存在/不属于该线程/非 running = 具名拒绝（fail-closed
+ * 同旧口径）。缺席时保持旧反查（stdio 回环面既有调用者零变化）。
  */
 export async function askToolApproval(
   gate: ApprovalGate,
   store: Store,
   bus: EventBus,
   policy: string,
-  input: { threadId: string; tool: string; args?: Record<string, unknown>; toolPolicy?: McpToolPolicy },
+  input: { threadId: string; tool: string; args?: Record<string, unknown>; toolPolicy?: McpToolPolicy; turnId?: string },
 ): Promise<{ required: false } | { required: true; approvalId: string; decision: ApprovalOutcome }> {
   const toolPolicy = input.toolPolicy ?? 'on-request';
   if (toolPolicy === 'never') {
@@ -250,8 +257,12 @@ export async function askToolApproval(
   // no owning running turn used to slip straight through ({required:false} with
   // zero thread-affinity validation) and todo_write/goal could land on an
   // unrelated thread. Orphaned = refused for EVERY policy now.
-  const turn = store.runningTurnOfThread(input.threadId);
-  if (!turn) {
+  const turn = input.turnId ? store.getTurn(input.turnId) : store.runningTurnOfThread(input.threadId);
+  if (
+    !turn ||
+    turn.thread_id !== input.threadId ||
+    (input.turnId !== undefined && turn.status !== 'running')
+  ) {
     // a tool call with no owning running turn is orphaned - fail closed
     throw new RuntimeApiError('turn_not_running', `no running turn on thread ${input.threadId} to approve ${input.tool}`, 409);
   }
