@@ -73,6 +73,10 @@ else app.setPath('userData', dataRoot.shellDir);
 
 const logs = new LogSink();
 
+// #165 S1 启动时间点基准（首次可操作窗口/runtime bind 的 elapsed 都从此起算；
+// 只记阶段与耗时，落 LogSink 日志面，无遥测出域）。
+const moduleLoadedAt = Date.now();
+
 // 批6-02（issue #16）：白名单诊断包采集器（ring 闭集 + 清理器；ZIP 导出经
 // diagnostics:export 通道，断网可用，零外部上报——替代 opencode 时代
 // error-report.config.json GitHub 自动上报，本票已作废移除该配置）。
@@ -309,13 +313,11 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
     logs.append({ category: 'window', message: 'renderer failed to load', detail: args });
   });
 
-  // B0-R4 (ISSUES-07): the window FRAME shows immediately (backgroundColor),
-  // but the vendored renderer mounts only after the runtime is healthy — its
-  // composer probes the runtime once on mount and latches the disabled state
-  // on failure (defect CD-4), so loading before the runtime is up would both
-  // latch the composer and paint the "正在启动智能体" wait state. Deferring the
-  // load keeps the wait state UNRENDERABLE (0.1s rule by construction) while
-  // the user already sees the app shell.
+  // B0-R4 (ISSUES-07): the window FRAME shows immediately (backgroundColor).
+  // #165 S1: the deferred-load latch discipline is RETIRED — bootstrap loads
+  // the renderer right after window creation, decoupled from runtime health;
+  // the renderer's own probe loop (probeRuntime + scheduleStartupRuntimeProbe)
+  // converges to ready/offline by name instead of a one-shot latch.
   // PIT #53 (RV-06): deferLoad gates ONLY the loadFile call. The early return
   // used to skip the maximize/close/closed installs below, so the deferred
   // first window ran with NO lifecycle handlers: closing it destroyed the
@@ -526,87 +528,80 @@ async function bootstrap(): Promise<void> {
   });
 
   // B0-R4 (ISSUES-07): the window frame appears NOW (deferred renderer load) —
-  // the user sees the app instantly; the renderer mounts below once the
-  // runtime is healthy, so the vendor wait state is never painted.
+  // the user sees the app instantly.
   mainWindow = createMainWindow({ deferLoad: true });
-  logs.append({ category: 'boot', message: 'window created (renderer load deferred)' });
+  logs.append({ category: 'boot', message: 'window created' });
 
-  // ORDER MATTERS (defect CD-4): bring the runtime up BEFORE the window loads
-  // its renderer. The renderer probes the runtime once on mount and LATCHES the
-  // "请先连接运行时" disabled state when that first probe fails; it does not
-  // re-probe on its own. B0-R4 (ISSUES-07): the boot itself already started at
-  // module-init (see runtimeBoot), so this await only joins it.
-  if (settings.runtime().autoStart) {
-    logs.append({ category: 'boot', message: 'joining runtime boot (started pre-ready)...' });
-    let beats = 0;
-    const heartbeat = setInterval(() => {
-      beats += 1;
-      logs.append({ category: 'hb', message: `alive beat=${beats} runtimeReady=${runtime.isReady()}` });
-    }, 2_000);
-    try {
-      await runtimeBoot;
-      logs.append({ category: 'boot', message: `runtime boot joined; status=${JSON.stringify(runtime.status())}` });
-    } finally {
-      clearInterval(heartbeat);
-    }
-    // Data-plane self-check: proves the very path the renderer uses reaches
-    // /v1/* without a 401 (auth parity with the packaged --insecure shell).
-    // B0-R4 (ISSUES-07): fire-and-forget — the renderer must not wait on it.
-    if (runtime.isReady()) {
-      void runtime
-        .request('/v1/runtime/info', 'GET')
-        .then((info) => {
-          logs.append({
-            category: 'runtime',
-            message: `data-plane check: /v1/runtime/info -> ok=${info.ok} status=${info.status} bodyLen=${info.body.length}`
-          });
-        })
-        .catch((error) => {
-          logs.append({
-            category: 'runtime',
-            message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}`
-          });
-        });
-      // #122 步7（验收⑥）模板归一：既有模板一次性导入 docs 库。一次性语义=
-      // 完成标记文件（template-import-122.json）；标记缺失时执行（含一次 4s
-      // 宽限重试——docs 插件挂载与 runtime ready 存在装配竞态）；算法按名对账
-      // 幂等（中断后重跑不产生重复）。导入完成前渲染端读面=docs 现有内容
-      // （部分导入可见，下次启动补齐）——诚实形态，不冒充完整。
-      const importMarker = join(userData, 'template-import-122.json');
-      const runImport = (attempt: number): void => {
-        void importTemplatesOnce(runtime, templates, (message) => {
-          logs.append({ category: 'templates', message });
-        }).then((report) => {
-          if (!report.ran) {
-            if (attempt === 0) setTimeout(() => runImport(1), 4_000);
-            else logs.append({ category: 'templates', message: '模板导入未执行（docs 库不可达；下次启动重试）' });
-            return;
-          }
-          if (!existsSync(importMarker)) {
-            writeFileSync(
-              importMarker,
-              JSON.stringify({
-                done: true,
-                at: new Date().toISOString(),
-                created: report.created.length,
-                skipped: report.skipped.length,
-                failed: report.failed.length
-              }, null, 2),
-              { encoding: 'utf8', mode: 0o600 }
-            );
-            logs.append({ category: 'templates', message: '模板一次性导入完成（标记落盘 template-import-122.json）' });
-          }
-        });
-      };
-      if (!existsSync(importMarker)) runImport(0);
-    }
-  }
-
-  // Renderer mounts now — runtime healthy (or autostart off), CD-4 latch safe.
+  // #165 S1 窗体可用与运行时连接解耦：renderer 立即加载，不等 runtime 健康。
+  // 旧 CD-4 顾虑（renderer 首探失败闩死「请先连接运行时」）已被 renderer 侧
+  // 重试探针治理：boot()/probeRuntime 失败后每 2s 重试（chat-store-navigation-
+  // actions scheduleStartupRuntimeProbe），就绪即翻 ready——offline 期间展示
+  // 具名等待态，不闩死、不白屏。三态分别报（本文件日志面）：
+  //   - 运行时就绪：runtime ready 行（runtime-client generation 日志）
+  //   - 插件目录就绪：runtime 侧挂载完成行（含耗时，serve-entry 写）经 onLog 落账
+  //   - 模型配置可用：renderer boot 的 isJusciteModelAuthConfigured 引导（控件降级）
   const win = mainWindow;
   if (win && !win.isDestroyed()) {
     void win.loadFile(resolveRendererIndex());
-    logs.append({ category: 'boot', message: 'renderer load started (runtime ready)' });
+    logs.append({ category: 'boot', message: `renderer load started (decoupled from runtime readiness; elapsed=${Date.now() - moduleLoadedAt}ms)` });
+  }
+
+  if (settings.runtime().autoStart) {
+    logs.append({ category: 'boot', message: 'joining runtime boot (started pre-ready, non-blocking)...' });
+    void runtimeBoot.then(() => {
+      logs.append({ category: 'boot', message: `runtime boot joined; status=${JSON.stringify(runtime.status())}` });
+      // Data-plane self-check: proves the very path the renderer uses reaches
+      // /v1/* without a 401 (auth parity with the packaged --insecure shell).
+      // B0-R4 (ISSUES-07): fire-and-forget — the renderer must not wait on it.
+      if (runtime.isReady()) {
+        void runtime
+          .request('/v1/runtime/info', 'GET')
+          .then((info) => {
+            logs.append({
+              category: 'runtime',
+              message: `data-plane check: /v1/runtime/info -> ok=${info.ok} status=${info.status} bodyLen=${info.body.length}`
+            });
+          })
+          .catch((error) => {
+            logs.append({
+              category: 'runtime',
+              message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}`
+            });
+          });
+        // #122 步7（验收⑥）模板归一：既有模板一次性导入 docs 库。一次性语义=
+        // 完成标记文件（template-import-122.json）；标记缺失时执行（含一次 4s
+        // 宽限重试——docs 插件挂载与 runtime ready 存在装配竞态）；算法按名对账
+        // 幂等（中断后重跑不产生重复）。导入完成前渲染端读面=docs 现有内容
+        // （部分导入可见，下次启动补齐）——诚实形态，不冒充完整。
+        const importMarker = join(userData, 'template-import-122.json');
+        const runImport = (attempt: number): void => {
+          void importTemplatesOnce(runtime, templates, (message) => {
+            logs.append({ category: 'templates', message });
+          }).then((report) => {
+            if (!report.ran) {
+              if (attempt === 0) setTimeout(() => runImport(1), 4_000);
+              else logs.append({ category: 'templates', message: '模板导入未执行（docs 库不可达；下次启动重试）' });
+              return;
+            }
+            if (!existsSync(importMarker)) {
+              writeFileSync(
+                importMarker,
+                JSON.stringify({
+                  done: true,
+                  at: new Date().toISOString(),
+                  created: report.created.length,
+                  skipped: report.skipped.length,
+                  failed: report.failed.length
+                }, null, 2),
+                { encoding: 'utf8', mode: 0o600 }
+              );
+              logs.append({ category: 'templates', message: '模板一次性导入完成（标记落盘 template-import-122.json）' });
+            }
+          });
+        };
+        if (!existsSync(importMarker)) runImport(0);
+      }
+    });
   }
 
   if (restored.length === 0) {

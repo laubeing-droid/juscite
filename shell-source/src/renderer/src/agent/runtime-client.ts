@@ -13,6 +13,9 @@ class RendererRuntimeClient {
   /** PIT #83（RV-36）：请求代际——invalidate/setSettings 之后，在途旧响应
    * 不得把过时设置写回缓存（旧响应的调用方仍拿到自己的返回值，但缓存不收）。 */
   private settingsGen = 0
+  /** #165 S1：最近一次回执携带的运行时进程代数（回执无该字段时保持 null——
+   * 旧 main 形状 {ready,port} 兼容）。回合侧时间点记录用它做进程归属关联。 */
+  private runtimeGen: number | null = null
 
   async getSettings(options?: { forceRefresh?: boolean }): Promise<AppSettingsV1> {
     if (options?.forceRefresh) {
@@ -59,15 +62,24 @@ class RendererRuntimeClient {
     return window.dsGui.runtimeRequest(path, method, body)
   }
 
-  async reconnectRuntime(): Promise<RuntimeReconnectResult> {
+  async reconnectRuntime(options?: { forceRestart?: boolean }): Promise<RuntimeReconnectResult> {
     // PIT #55 (RV-08)：重连回执是 {ready, port}（main reconnect() 的真实形状），
     // 不是设置对象——绝不写入 cachedSettings（曾经按 AppSettingsV1 声明并缓存，
     // 重连/切模型后 settings.agents.juscite 读链直接 TypeError）。
     // 重连后立即失效设置缓存：下一次 getSettings 强制回 main 拉全量真设置
     //（票面处置「重连完成后失效缓存并重新 getSettings」）；forceRefresh 恢复路径保留。
-    const receipt = await window.dsGui.reconnectRuntime()
+    // #165 S1：缺省健康优先（健康进程点击重连不杀进程）；{forceRestart:true}=
+    // 显式「设置已变更需重启拿新 env」路径（模型切换，S2 设置权威快照后退役）。
+    const receipt = await window.dsGui.reconnectRuntime(options)
+    // #165 S1：记录运行时进程代数（健康重连不变代；重启后换代）。
+    if (typeof receipt.generation === 'number') this.runtimeGen = receipt.generation
     this.invalidateSettings()
     return receipt
+  }
+
+  /** 最近一次回执携带的运行时进程代数（未知=null；#165 S1 时间点归属关联用）。 */
+  runtimeGeneration(): number | null {
+    return this.runtimeGen
   }
 
   startSse(threadId: string, sinceSeq: number, streamId?: string): Promise<{ streamId: string }> {

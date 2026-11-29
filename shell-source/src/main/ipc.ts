@@ -121,7 +121,13 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       throw error;
     }
   });
-  put('runtime:reconnect', () => ctx.runtime.reconnect());
+  // #165 S1：默认健康优先（健康进程点击重连不杀进程、只重新订阅）；
+  // {forceRestart:true}=显式「设置已变更需重启拿新 env」路径（模型切换，S2
+  // 换 Pi 设置权威快照后退役）。回执 {ready, port, generation}。
+  put('runtime:reconnect', (payload) => {
+    const p = (payload ?? {}) as { forceRestart?: unknown };
+    return ctx.runtime.reconnect({ forceRestart: p.forceRestart === true });
+  });
 
   // ---- M21 全局离线开关（#97，2026-11-24）--------------------------------
   // 跑路版 A26 交互正本（airplane:get/set IPC；FULL-PORT-LEGACY.md A26 行）：

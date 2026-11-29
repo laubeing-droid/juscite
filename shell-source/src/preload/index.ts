@@ -44,7 +44,9 @@ export interface DsGuiApi {
   // ---- runtime plumbing ---------------------------------------------------
   getLocalFilePath(file: File): string;
   runtimeRequest(path: string, method: string, body?: string): Promise<unknown>;
-  reconnectRuntime(): Promise<unknown>;
+  /** #165 S1：缺省健康优先（不杀健康进程）；{forceRestart:true}=设置变更后
+   * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */
+  reconnectRuntime(options?: { forceRestart?: boolean }): Promise<unknown>;
 
   // ---- M21 全局离线开关（#97：跑路版 A26 交互正本通道）--------------------
   getAirplaneState(): Promise<unknown>;
@@ -189,7 +191,7 @@ const api: DsGuiApi = {
   setSettings: (partial) => invoke('settings:set', partial),
   getLocalFilePath: (file) => webUtils.getPathForFile(file),
   runtimeRequest: (path, method, body) => invoke('runtime:request', { path, method, body }),
-  reconnectRuntime: () => invoke('runtime:reconnect'),
+  reconnectRuntime: (options) => invoke('runtime:reconnect', options),
   // #97 全局离线开关：代理 runtime M21 出站闸 state 路由（body 原文不解析，
   // runtime:request 同一纪律，调用方 JSON.parse）。
   getAirplaneState: () => invoke('airplane:get'),

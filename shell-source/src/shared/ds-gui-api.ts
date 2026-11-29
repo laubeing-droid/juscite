@@ -277,8 +277,11 @@ export type DocumentMaterialExtractionResult =
 /** PIT #55 (RV-08)：`runtime:reconnect` 的真实回执形状（main runtime-client
  * `reconnect()` 返回 `{ready, port}`）。与设置对象是两种类型——renderer 侧
  * 绝不把这张回执当 AppSettingsV1 缓存（曾经该声明，重连回执被写进
- * cachedSettings，普通设置读取读 agents.juscite 即 TypeError）。 */
-export type RuntimeReconnectResult = { ready: boolean; port: number }
+ * cachedSettings，普通设置读取读 agents.juscite 即 TypeError）。
+ * #165 S1 延伸：generation=运行时进程代数（每次成功启动 +1，健康重连不变代）
+ * ——健康进程点击重连不再杀进程，代数区分「同一 runtime」与「重启后的新代」，
+ * 回合侧时间点记录以它做进程归属关联。可选字段（旧回执 {ready,port} 兼容）。 */
+export type RuntimeReconnectResult = { ready: boolean; port: number; generation?: number }
 
 export type DsGuiApi = {
   platform: string
@@ -286,7 +289,9 @@ export type DsGuiApi = {
   setSettings: (partial: AppSettingsPatch) => Promise<AppSettingsV1>
   getLocalFilePath: (file: File) => string
   runtimeRequest: (path: string, method?: string, body?: string) => Promise<RuntimeRequestResult>
-  reconnectRuntime: () => Promise<RuntimeReconnectResult>
+  /** #165 S1：缺省健康优先（不杀健康进程）；{forceRestart:true}=设置变更后
+   * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */
+  reconnectRuntime: (options?: { forceRestart?: boolean }) => Promise<RuntimeReconnectResult>
   // #97 全局离线开关（跑路版 A26 交互正本）：get=读 M21 闸状态；set=切闸
   // （on→运行时全出站具名拒绝，off→恢复；持久在 runtime 模块库，重启保持）。
   getAirplaneState: () => Promise<AirplaneStateResult>

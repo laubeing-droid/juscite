@@ -191,13 +191,22 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
   let rows: ClientBundleRow[] = []
   // runtime 冷启动竞争：壳渲染端先于 runtime 监听就绪是常态（spawn+装配秒级），
   // 有界重试（12×1.5s）等面就绪；超窗 = 具名失败不拦壳（§2.2 同构）。
+  // #165 S1 就绪语义：face 响应带 phase——'mounting'=清单装配仍在进行，空/部分
+  // 集只是中间快照，继续等（不采纳）；'final'=终结（挂载完成或装配失败，空集
+  // 也是终结）才采纳。旧形状无 phase（如探针 stub）按 'final' 兼容。
   let lastError: string | null = null
+  let mounting = false
   for (let attempt = 0; attempt < 12; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 1500))
     try {
       const result = await rendererRuntimeClient.runtimeRequest('/v1/dsh/client-bundles')
       if (result.ok) {
         const parsed: unknown = JSON.parse(result.body)
+        mounting = (parsed as { phase?: unknown })?.phase === 'mounting'
+        if (mounting) {
+          lastError = null
+          continue
+        }
         rows = Array.isArray((parsed as { bundles?: ClientBundleRow[] })?.bundles)
           ? (parsed as { bundles: ClientBundleRow[] }).bundles
           : []
@@ -213,6 +222,15 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
     debugState({
       status: 'done',
       failed: [{ plugin: '<boot>', error: `client-bundles face unreachable: ${lastError}` }]
+    })
+    return debugState({})
+  }
+  // #165 S1：整个 boot 预算耗尽 face 仍报挂载中——如实记账（零采纳），绝不
+  // 冒充「空集终结」；已成功的其它插件不受影响（此刻本插件也没有可挂载面）。
+  if (mounting) {
+    debugState({
+      status: 'done',
+      failed: [{ plugin: '<boot>', error: 'client-bundles face stayed phase=mounting past the boot budget; no bundles adopted' }]
     })
     return debugState({})
   }

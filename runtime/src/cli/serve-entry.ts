@@ -648,6 +648,13 @@ function main(): void {
   });
   dshHostRef.current = dshHost;
 
+  // #165 S1 首屏插件 client 就绪语义：挂载有可区分的「挂载中/终结」两态——
+  // /v1/dsh/client-bundles 按此报 phase（http-server 同名 face）。挂载完成
+  // （或清单装配失败——终结含失败）才翻 final；空清单/零启动也是终结。声明
+  // 上移到 createHttpServer 之前（ctx 装配即需引用）；settle 翻面在下方挂载块。
+  let dshMountPhase: 'mounting' | 'final' = 'mounting';
+  const dshClientBundlesPhase = (): 'mounting' | 'final' => dshMountPhase;
+
   const server = createHttpServer({
     config,
     store,
@@ -686,6 +693,8 @@ function main(): void {
     ...(hostKeychain ? { hostKeychain } : {}),
     // 批4-01：DSH 插件 client 半端出线面（GET /v1/dsh/client-bundles 读）
     dshClientBundles: () => dshHost.clientBundles(),
+    // #165 S1：挂载中/终结两态（mountFromManifest settle 才翻 final）
+    dshClientBundlesPhase,
     // #122 步3/步4（验收②/③，2026-11-24）：DSH 插件宿主分派面——真实 HTTP
     // 分派（/v1/dsh/plugin-api/* 表尾分派行：G2 connection exact 表→G1
     // webServer 表，requestRejection 栅栏照表执行）+ 模型工具出口（catalog
@@ -707,19 +716,56 @@ function main(): void {
   // TOKEN：仅临时 token 态注入（spawn env 已带 JUSCITE_RUNTIME_TOKEN 时同值幂等；
   // --insecure 态 token='' 不注入=插件免凭据回环，与 isAuthorized 语义一致）。
   // URL：listen 回调内用**实际绑定端口**注入（--port 0/探测态 port 变量不可用）；
-  // 插件面读取为请求期惰性解析（挂载先于 listen 完成是既有装配序）。
+  // 插件面读取为请求期惰性解析。
   if (token && !process.env.JUSCITE_RUNTIME_TOKEN) {
     process.env.JUSCITE_RUNTIME_TOKEN = token;
   }
 
-  void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {
-    if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
+  // #165 S1：listen 先绑定、挂载在绑定完成后才发起。原装配序（mount 发起→
+  // listen）里 12 包的 stage 同步拷贝（knowledge vendored 闭包等）连成 ~13s
+  // 的同步阻塞串，listen 绑定回调被挤到挂载尾声——READY（=壳首屏/启动预算的
+  // 锚点）拖满全量装配（实测 T+13.3s，壳 10s 预算必超）。改为：listen 回调内
+  // 先写 READY 再发起挂载，runtime bind 时间点回归纯绑定耗时，插件目录就绪由
+  // 挂载块 phase/elapsed 行如实报告（壳渲染端经 /v1/dsh/client-bundles 的
+  // phase=mounting|final 等真实终结）。plugin 的 JUSCITE_RUNTIME_URL 是请求期
+  // 惰性读取，回调注入先于任何插件请求，语义不破坏（「挂载先于 listen 完成」
+  // 的旧注记随本序退役）。
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    // shell owns port fallback; a busy port must fail loudly here
+    process.stderr.write(`juscite runtime listen failed: ${err.code ?? ''} ${err.message}\n`);
+    process.exit(1);
+  });
+
+  // #165 S1：挂载块（listen 绑定完成后发起；phase 翻面 + 就绪耗时行）。装配报
+  // 告行（dsh plugins: N started, ...）被探针正则钉住，保持原样；耗时时间点
+  // 另起一行（插件目录就绪 elapsed，壳侧 LogSink 经 onLog 收录）。
+  const startDshMount = (): void => {
+    const dshMountStartedAt = Date.now();
+    void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {
+      dshMountPhase = 'final';
+      if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
+        process.stderr.write(
+          `[juscite runtime] dsh plugins: ${report.started.length} started, ${report.failed.length} failed, ${report.skipped.length} skipped (manifest: ${pluginsManifestPath})\n`,
+        );
+      }
       process.stderr.write(
-        `[juscite runtime] dsh plugins: ${report.started.length} started, ${report.failed.length} failed, ${report.skipped.length} skipped (manifest: ${pluginsManifestPath})\n`,
+        `[juscite runtime] dsh plugins ready: phase=final elapsed=${Date.now() - dshMountStartedAt}ms (started=${report.started.length}, failed=${report.failed.length}, skipped=${report.skipped.length})\n`,
       );
-    }
-  }).catch((err) => {
-    process.stderr.write(`[juscite runtime] ERROR dsh plugins manifest assembly failed: ${String((err as Error)?.message ?? err)}\n`);
+    }).catch((err) => {
+      dshMountPhase = 'final';
+      process.stderr.write(`[juscite runtime] ERROR dsh plugins manifest assembly failed: ${String((err as Error)?.message ?? err)} (phase=final, failed-assembly is also a terminal state)\n`);
+    });
+  };
+
+  server.listen(port, host, () => {
+    // #122 步6：插件回环读面 URL——实际绑定端口（--port 0 探测态 port 变量不可用）；
+    // 提供方插件请求期惰性读取（回调注入先于挂载发起=先于任何插件请求）。
+    process.env.JUSCITE_RUNTIME_URL = `http://127.0.0.1:${(server.address() as any)?.port ?? port}`;
+    // readiness line parsed by the shell: `JUSCITE_READY ` prefix + single-line JSON
+    process.stdout.write(
+      `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port })}\n`,
+    );
+    startDshMount();
   });
 
   // release plugin/kernel-adjacent handles on shutdown
@@ -740,22 +786,6 @@ function main(): void {
       process.exit(0);
     });
   }
-
-  server.on('error', (err: NodeJS.ErrnoException) => {
-    // shell owns port fallback; a busy port must fail loudly here
-    process.stderr.write(`juscite runtime listen failed: ${err.code ?? ''} ${err.message}\n`);
-    process.exit(1);
-  });
-
-  server.listen(port, host, () => {
-    // #122 步6：插件回环读面 URL——实际绑定端口（--port 0 探测态 port 变量不可用）；
-    // 提供方插件请求期惰性读取（挂载先于 listen 完成是既有装配序）。
-    process.env.JUSCITE_RUNTIME_URL = `http://127.0.0.1:${(server.address() as any)?.port ?? port}`;
-    // readiness line parsed by the shell: `JUSCITE_READY ` prefix + single-line JSON
-    process.stdout.write(
-      `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port })}\n`,
-    );
-  });
 }
 
 main();

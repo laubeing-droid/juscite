@@ -82,7 +82,10 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
             await rendererRuntimeClient.setSettings({
               agents: { juscite: { providerId, model: modelId } }
             })
-            await rendererRuntimeClient.reconnectRuntime()
+            // #165 S1：设置已变更才显式强制重启（provider 凭据经 spawn env 进
+            // runtime，S2 换 Pi 设置权威快照后退役）；与点击重连的健康优先语义
+            // 分道——绝不因读取/健康请求重启健康进程。
+            await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
           }
           if (sequence === modelSwitchSequence) {
             set({ runtimeConnection: 'ready', error: null, runtimeErrorDetail: null })

@@ -217,6 +217,11 @@ export interface RuntimeContext {
    * （window.__ModuleLoader__.load 形态，见 notes-plugin-ui.md §3 形态 A）
    * 交给壳渲染端；缺省（未接 face/清单缺失）= 空表，面休眠。 */
   dshClientBundles?: () => DshClientBundleEntry[];
+  /** #165 S1 首屏插件 client 就绪语义：挂载两态——'mounting'（清单装配仍在
+   * 进行，空/部分集不构成终结）| 'final'（挂载完成或装配失败，空集也是终结）。
+   * serve-entry 在 mountFromManifest settle 处翻 final；缺省（in-process rig
+   * 未接 face）= 'final'（面休眠的既有空表语义即终结，向后兼容）。 */
+  dshClientBundlesPhase?: () => 'mounting' | 'final';
   /** #122 步3/步4（验收②/③，2026-11-24）：DSH 插件宿主分派面——
    * 真实 HTTP 分派（/v1/dsh/plugin-api/* 表尾分派行）+ 模型工具目录/调用
    * 出口（/v1/runtime/mcp/catalog 并段 + mcp/call juscite-dsh 分支）。
@@ -662,6 +667,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 缺失同姿态）；在位时逐 bundle 读 `exports["./client"]` 文件，读取失败 =
   // 该条具名 error 不拦其余（§2.2 同构）。渲染端经壳 IPC 代理取源码后以
   // blob script 物化（window.__ModuleLoader__ 懒 CJS 表，DSH 同构）。
+  // #165 S1：响应增 phase——'mounting'（清单装配仍在进行，空/部分集只是中间
+  // 快照，渲染端不得据此停止等候）| 'final'（挂载完成/装配失败，空集也是终
+  // 结；face 缺省='final' 保兼容）。单插件故障照实落 error 行，其余插件继续。
   router.get('/v1/dsh/client-bundles', async () => {
     const entries = effectiveCtx.dshClientBundles?.() ?? [];
     const bundles = await Promise.all(
@@ -679,7 +687,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         }
       }),
     );
-    return { bundles };
+    return { bundles, phase: effectiveCtx.dshClientBundlesPhase?.() ?? 'final' };
   });
 
   // #122 步3（验收②，2026-11-24）：DSH 插件路由真实 HTTP 分派——I-1 表尾追加
