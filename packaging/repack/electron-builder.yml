@@ -2,10 +2,13 @@
 # (docs/construction-playbook.md §4.4, skeleton per docs/archaeology/04 §2:
 #  appId/productName/nsis oneClick+perMachine+allowToChangeInstallationDirectory,
 #  signAndEditExecutable:false - exe is already branded via rcedit in the
-#  baseline, eb must not touch it; electronVersion explicit 35.7.5).
+#  baseline, eb must not touch it; electronVersion explicit).
+# electronVersion 45.5.0 = #165 S0 候选执行器钉版（45 系最新稳定；Node 24.22.3 /
+# ABI 150 / napi 10）。候选待第 6 步终锁；终锁前 cve-deps.mjs ELECTRON_TARGET
+# 与 verify.ps1 既有 35.7.5 基线由第 6 步统一对齐。
 appId: com.laubeing-droid.juscite
 productName: Juscite
-electronVersion: 35.7.5
+electronVersion: 45.5.0
 directories:
   output: ../out/dist
   buildResources: .

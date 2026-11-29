@@ -10,14 +10,32 @@
   },
   "electron": {
     "packagedVersion": "35.7.5",
+    "candidate": {
+      "version": "45.5.0",
+      "node": "24.22.3",
+      "nodeAbi": 150,
+      "napi": "10",
+      "source": "npm electron@45.5.0（45 系最新稳定，dist-tag latest 与 45-x-y 均为 45.5.0；abi_version 文件=150，binary 实测同值）",
+      "evidence": "docs/internal/research/2026-11-29-pi-swap-step0/step0-pin/",
+      "note": "#165 S0 候选钉版，待第 6 步终锁后接替 packagedVersion；shell-source/node_modules electron 已随 S0 切 45.5.0（npm electron@45.5.0，dist/electron.exe 实测 process.versions.modules=150）；45 系 npm 包无 postinstall，二进制经 node node_modules/electron/install.js 惰性下载"
+    },
     "builder": "electron-builder --prepackaged",
     "devRun": {
-      "dist": ".electron-dist/electron.exe (shell-source)",
-      "nodeAbi": 133,
-      "note": "原生件须用打包树 Electron-ABI 拷贝（A1 期实测）；#122 2026-11-25 执行器升 35.7.5（node 22.16.0，node:sqlite 内置）后 devRun=.electron-dist 35.7.5"
+      "dist": "shell-source/node_modules/electron/dist/electron.exe（45.5.0 候选；.electron-dist/electron.exe 35.7.5 为旧包遗留）",
+      "nodeAbi": 150,
+      "note": "原生件须用目标执行器 ABI 对应实装；#122 2026-11-25 执行器 35.7.5（ABI 133）→ #165 S0 2026-11-29 候选 45.5.0（Node 24.22.3，ABI 150），候选待第 6 步终锁"
     }
   },
   "betterSqlite3": {
+    "candidate": {
+      "version": "13.2.0",
+      "mechanism": "Node-API（node-addon-api）：npm tar 包自带 prebuilds/win32-x64.node，零 install 脚本、无 ABI 分发问题，同一 .node 通吃 node26(ABI147)/electron35(ABI133)/electron45(ABI150)",
+      "runtime": {
+        "package": "runtime/package.json better-sqlite3=13.2.0（精确）",
+        "note": "#165 S0 取证候选已实装并通过完整读写回归（WAL/事务/索引/回滚/1MiB Blob/checkpoint/重开持久化 10 checks，hermes node26 与候选 electron45 双执行器）；第 6 步重打包时打包树随之切 v13，probe-d1-stack-lock SL-4 的 build/Release 路径断言须同步改 prebuilds/win32-x64.node 口径"
+      },
+      "evidence": "docs/internal/research/2026-11-29-pi-swap-step0/step0-pin/"
+    },
     "repoToolchain": {
       "node": "22.23.5",
       "abi": 127,
@@ -36,6 +54,6 @@
     "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准"
   },
   "runtimePackage": "0.1.0",
-  "generated": "2026-11-25",
-  "generator": "线D D1-1（总包）"
+  "generated": "2026-11-29",
+  "generator": "线D D1-1（总包）；#165 S0 增 electron.candidate/betterSqlite3.candidate（候选待第 6 步终锁）"
 }

@@ -13,7 +13,7 @@
  * which is acceptable but harder to triage; we register all 112 so the failure
  * names the channel and the batch.
  */
-import { app, clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -321,7 +321,21 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const deleted = ctx.files.delete(requirePath(p.path), wsOverrideRoot(payload));
     return { ok: true, path: deleted.path, deletedAt: new Date().toISOString() };
   }));
-  put('file:save-workspace-clipboard-image', (payload) => workspaceErrorEnvelope('file:save-workspace-clipboard-image', () => {
+  // electron>=45 clipboard: image payloads surface as `image/png` ClipboardItems
+  // via the async W3C-style API (sync readImage/NativeImage retired in 45);
+  // dimensions come from the PNG IHDR header (bytes 16..23, big-endian).
+  const clipboardPng = async (): Promise<Buffer | null> => {
+    const items = await clipboard.read();
+    const item = items.find((i) => i.types.includes('image/png'));
+    if (!item) return null;
+    const blob = await item.getType('image/png');
+    return Buffer.from(await blob.arrayBuffer());
+  };
+  const pngSize = (png: Buffer): { width: number; height: number } => ({
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20)
+  });
+  put('file:save-workspace-clipboard-image', (payload) => workspaceErrorEnvelope('file:save-workspace-clipboard-image', async () => {
     // Caller sends {workspaceRoot, currentFilePath, imageDirectory?} (shared
     // WorkspaceClipboardImageSavePayload); the PNG comes from the live
     // clipboard. markdownPath is the saved image relative to the current
@@ -334,9 +348,8 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const baseDir = imageDirectory !== undefined
       ? ctx.files.resolvePath(imageDirectory, override)
       : dirname(currentFile);
-    const image = clipboard.readImage();
-    if (image.isEmpty()) throw new Error('no image on the clipboard');
-    const png = image.toPNG();
+    const png = await clipboardPng();
+    if (!png) throw new Error('no image on the clipboard');
     const fileName = `clipboard-${Date.now()}.png`;
     assertSafeSegment(fileName);
     mkdirSync(baseDir, { recursive: true });
@@ -345,11 +358,10 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const markdownPath = relative(dirname(currentFile), saved).replace(/\\/g, '/');
     return { ok: true, path: saved, markdownPath, createdAt: new Date().toISOString() };
   }));
-  put('clipboard:read-image', () => {
-    const image = clipboard.readImage();
-    if (image.isEmpty()) return { ok: false, message: 'no image on the clipboard' };
-    const png = image.toPNG();
-    const size = image.getSize();
+  put('clipboard:read-image', async () => {
+    const png = await clipboardPng();
+    if (!png) return { ok: false, message: 'no image on the clipboard' };
+    const size = pngSize(png);
     return {
       ok: true,
       name: 'clipboard-image.png',
@@ -725,11 +737,12 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // G6 rich-text clipboard primitive: the renderer renders the document to semantic
   // HTML (headings/paragraphs/lists/bold/tables, no inline fonts so the target Word
   // template styles apply); this side only writes the system clipboard.
-  put('write:copy-rich-text', (payload) => {
+  put('write:copy-rich-text', async (payload) => {
     const p = (payload ?? {}) as { html?: unknown; text?: unknown };
     if (typeof p.html !== 'string' || !p.html.trim()) throw new Error('write:copy-rich-text requires html');
     if (typeof p.text !== 'string') throw new Error('write:copy-rich-text requires text');
-    clipboard.write({ html: p.html, text: p.text });
+    // electron>=45: write() takes ClipboardItem[] (async, atomic commit).
+    await clipboard.write([new ClipboardItem({ 'text/html': p.html, 'text/plain': p.text })]);
     return { ok: true, copiedAt: new Date().toISOString() };
   });
 
