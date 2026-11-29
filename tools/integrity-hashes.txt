@@ -609,6 +609,7 @@
 15b0b6825a19cad368e5f60b6fbf12bcee7c73ffce50d8391d0b07b2d61eefe5  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/otlp-transformer/build/src/common/protobuf/protobuf-reader.js
 15b973f1130216cbf9f2d86f58665dbde9ab5a62f28a33a5fcaca57dbb53845f  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/strtok3/lib/stream/WebStreamReader.d.ts
 15bacc7226e74b57cc5f3bbf0140fc557e528843a951f476e93250f5f11ea180  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/bmp-js/test/bit4.bmp
+15c42902375cdc0ab0fb9d7516632958e26a9ef8b40d65af0bd80cc1ecf8da7b  resources/app.asar
 15cb3deecc635efb26133990f521f7f1cc95665d5db8d87e5056beaea564b0ce  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/yaml/dist/schema/common/string.d.ts
 15d7b0b8516c8190b191ec9a0adaab16808d09751ef534d7829512944072011f  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/yaml/dist/schema/yaml-1.1/binary.js
 15e5f49eb3c7ea54a80420585e0d4a202b92c3c2b1339eb733b626c8193cb2e7  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/sdk-logs/build/esm/LogRecordImpl.d.ts
@@ -1009,6 +1010,7 @@
 2425626f87f0cc56a2637275374c2f850cd8248c0132080abd589c7827d07331  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/instrumentation/build/src/platform/node/RequireInTheMiddleSingleton.d.ts
 2428d1b9a18ad7d8dabc7e12276e0fd90446c9e3433f1501e6bb43e111ad63c0  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/yaml/browser/dist/parse/line-counter.js
 24360ed20eccc30360d8ab6d0cb7eea979897a8fa1227a80fa87b6cfa0f3c17a  resources/app.asar.unpacked/juscite/dist/host/dsh/wire/ctx-factory.js
+2442992c114c9dcaa299c2495370f09a890e02706e96c642f9f8d61ce2998848  resources/app.asar.unpacked/juscite/node_modules/better-sqlite3/prebuilds/win32-x64.node
 2442992c114c9dcaa299c2495370f09a890e02706e96c642f9f8d61ce2998848  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/better-sqlite3/prebuilds/win32-x64.node
 2463d77d65710c140818bc82d00f7493e174869cb39b5baf029307976ad58494  resources/app.asar.unpacked/juscite/plugins/dsh-engine/docs/shelf.js
 24744623f334a6d334b42198565f8ba159747c84f26a7e87dddb208048359d6e  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/hono/dist/adapter/cloudflare-workers/serve-static-module.js
@@ -1083,7 +1085,6 @@
 27275f238efd3f69a9d9eedbb9e01ee5773a24e9e76ef8970930b9e51c9aa6a5  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/officeparser/dist/generators/EpubGenerator.d.ts
 2744707dd2c3aa7507662e0f073cf545f2271b3b02eeca4eb644ac09d92e7833  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/strtok3/lib/TokenizerBoundaryError.d.ts
 2749f2f107dd662b4d4f8dec1563014023e132765b86dfe07fd3deb0f0d269ba  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/otlp-grpc-exporter-base/build/src/grpc-exporter-transport.d.ts
-27559303af910db42c440d16032404572d7d95b82f5b366d15ea67f4c6835dee  resources/app.asar
 2756e944cfb73a321b1900b4410dd6d9670bed795de5bb4838488a48224c80e0  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/core/build/src/common/anchored-clock.js
 27577bffc16fbbe68907ab3d748ca7fc4f159944745e77f25d38644e238a1252  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@grpc/grpc-js/build/src/generated/grpc/channelz/v1/GetSocketRequest.js
 275b500e3f1a0067d5d8671af5c536963a46d4921e49cf156547f796067b8810  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/yaml/browser/dist/parse/cst-stringify.js
@@ -6221,7 +6222,6 @@ cd6117f5208879fe181084dcf27dacadc21d6e1ec32dbd587571a18d7e45b08c  resources/app.
 cd6f7e5e81fe4680dcbc417a6161633202b76298e18d6485c980b31d451e0bc9  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/pdfjs-dist/types/web/download_manager.d.ts
 cd73e3ac3d01412ab7098736f5c4e10e604eefc3b1b1b66d85e36011aba17001  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/api-logs/build/esm/ProxyLogger.js.map
 cd73e3ac3d01412ab7098736f5c4e10e604eefc3b1b1b66d85e36011aba17001  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/@opentelemetry/api-logs/build/esnext/ProxyLogger.js.map
-cd8241ca25e841b5cded1cffe1cb4ac2a5ca62e70a013b0f5ef5b49c8df67fec  resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node
 cda7dd6156be6b3e6c167376887cdea194b604df82fef690b91ae456ee112696  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/hono/dist/types/utils/buffer.d.ts
 cdc2ec5c3c7c7033290c9a8894878202f08674eb9b1ae7d36218430326768771  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/pdfjs-dist/cmaps/GBT-V.bcmap
 cdd7d3a53c5acb3f7e547fa5c59ae9ccd1bdf96c3f2c5d71a5ca427bc1c81bcd  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks/node_modules/hono/dist/types/middleware/secure-headers/permissions-policy.d.ts
