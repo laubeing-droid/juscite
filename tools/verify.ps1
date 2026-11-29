@@ -45,8 +45,10 @@ $fixedManifest = @(
   # 2026-11-21 批6-02：旧 error-report.config.json 作废移除（#16 白名单诊断包替代 GitHub 自动上报，
   # assets-src 正本与分发面残件已删——本清单行随之退役，基线 204→201 项=6 fixed+116 dist+79 sdk）
   # 2026-11-30 #165 S4R：旧内核 opencode.exe 清单项随 OpenCode 全仓清退退役（本门禁不再要求
-  # 旧 EXE 在包；历史分发哈希记录=packaging/hashes/opencode.exe.sha256 保全；终版清单重锚归第 6 步）
-  'resources\app.asar.unpacked\node_modules\better-sqlite3\build\Release\better_sqlite3.node',
+  # 旧 EXE 在包；历史分发哈希记录=packaging/hashes/opencode.exe.sha256 保全）
+  # 2026-11-30 #165 S6：better-sqlite3 行换 face 树 Node-API prebuilds 口径（13.2.0 终锁候选闭包，
+  # 运行时真实解析位=juscite\node_modules；根树历史 build/Release 形态不再入清单）
+  'resources\app.asar.unpacked\juscite\node_modules\better-sqlite3\prebuilds\win32-x64.node',
   # 2026-11-20 批1 清旧账：@openai/codex-win32-x64 随 CVE 裁树出包（根树死重；codex 二进制
   # 解析链=设置 codexBinaryPath/env/PATH，从不在 node_modules——codex-account.ts resolveCodexBinaryPath）
   'resources\app.asar.unpacked\juscite\node_modules\@napi-rs\canvas-win32-x64-msvc\skia.win32-x64-msvc.node'
@@ -159,6 +161,15 @@ if ($TestRun) {
     $titled = @($live | Where-Object { $_.MainWindowTitle -like 'Juscite*' })
     if ($titled.Count -lt 1) { Write-Fail 'no window titled Juscite*' }
     Write-Pass ("processes: " + $live.Count + ", windowed: " + $titled.Count)
+    # 2026-11-30 #165 S6：单核进程取证——旧内核 opencode 进程必须缺位；Juscite 进程
+    # 全部来自本次解包目录（无装机/旧包目录进程混入）。Pi-only 拓扑下 runtime 由壳以
+    # ELECTRON_RUN_AS_NODE 拉起（进程名同为 Juscite.exe），故独立 node 执行核出现即异常。
+    $legacyCore = @(Get-Process -Name 'opencode' -ErrorAction SilentlyContinue)
+    if ($legacyCore.Count -gt 0) { Write-Fail ("legacy opencode core process alive (single-core violation): " + $legacyCore.Count) }
+    Write-Pass 'single-core: no legacy opencode process'
+    $foreign = @($live | Where-Object { $_.Path -and ($_.Path -notlike ($runDir + '*')) })
+    if ($foreign.Count -gt 0) { Write-Fail ("Juscite processes outside this extraction (stale install mixing in): " + (($foreign | ForEach-Object { $_.Path }) -join ', ')) }
+    Write-Pass ("process tree clean: all Juscite processes under " + $runDir)
     if (-not (Test-Path -LiteralPath $userData)) { Write-Fail 'userData dir not initialized' }
     $markers = @('logs', 'device-id.json', 'gui-update-schedule.json') | Where-Object { Test-Path -LiteralPath (Join-Path $userData $_) }
     if ($markers.Count -lt 1) { Write-Output '[WARN] no known userData marker found (review manually)' }

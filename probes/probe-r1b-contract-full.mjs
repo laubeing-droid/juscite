@@ -89,7 +89,7 @@ check('R1/doc-262', `对表文件可读且恰 262 行（实析 ${docLines.length
 const RT_FILES = [
   'contract/types', 'server/events', 'server/http-server', 'server/sse', 'server/router',
   'server/thread-ops', 'server/approval-gate', 'server/user-input-gate', 'server/tool-catalog',
-  'delegate/opencode-delegate', 'delegate/turn-manager', 'delegate/types',
+  'delegate/pi-delegate', 'delegate/turn-manager', 'delegate/types',
 ];
 const srcCorpus = RT_FILES.map((b) => ({ base: b, name: `runtime/src/${b}.ts`, text: safeRead(P('runtime', 'src', `${b}.ts`)) ?? '' }));
 const distCorpus = RT_FILES.map((b) => ({ base: b, name: `runtime/dist/${b}.js`, text: safeRead(P('runtime', 'dist', `${b}.js`)) ?? '' }));
@@ -256,8 +256,8 @@ function routeHits(e) {
 
 // erratum 簇 → doc 行号映射（分歧 = 对表记载 ↔ 现实现不一致；不修，具名记录）
 const ERRATA_CLUSTERS = [
-  { id: 'ER-BH02', lines: [130, 134, 143, 256], doc: 'delta item.text 语义记「内核全文直发、BH-02 未修（❌）」', now: '现实现发增量：delegate const increment = full.slice(emitted) + stub text:chunk（FIX-02）', evidence: 'runtime/dist/delegate/opencode-delegate.js + delegate/types.js（W/ 线材复核）', guard: 'probe-bug-bh02.mjs' },
-  { id: 'ER-BH11', lines: [159, 163, 164, 257], doc: 'usage 记「不发 event.usage 子对象、BH-11 未修（❌）/读取入口不存在」', now: '现实现发嵌套 usage（UsageSnapshot 字段名）+平铺镜像（FIX-11），壳 usageFromCore 消费在', evidence: 'runtime/dist/delegate/opencode-delegate.js + delegate/types.js usage:{promptTokens…}（W/ 线材复核）', guard: 'probe-bug-bh11.mjs' },
+  { id: 'ER-BH02', lines: [130, 134, 143, 256], doc: 'delta item.text 语义记「内核全文直发、BH-02 未修（❌）」', now: '现实现发增量：#165 S2 换核后 Pi 引擎原生增量直传（pi-delegate emit assistant_text_delta 携 {item:{...item,text}}），stub text:chunk 同口径（FIX-02）', evidence: 'runtime/dist/delegate/pi-delegate.js（W/ 线材复核；#165 S6 语料重锚）', guard: 'probe-bug-bh02.mjs' },
+  { id: 'ER-BH11', lines: [159, 163, 164, 257], doc: 'usage 记「不发 event.usage 子对象、BH-11 未修（❌）/读取入口不存在」', now: '现实现发嵌套 usage（promptTokens 字段名）+平铺镜像（FIX-11），壳 usageFromCore 消费在（#165 S2 换核 PiDelegate 逐消息去重镜像）', evidence: 'runtime/dist/delegate/pi-delegate.js + delegate/types.js usage:{promptTokens…}（W/ 线材复核；#165 S6 语料重锚）', guard: 'probe-bug-bh11.mjs' },
   { id: 'ER-BH01', lines: [235, 247, 258], doc: 'GET thread 记「缺 turns[]/latestSeq、BH-01 未修（❌）/唯一流断级断点」', now: '现实现返回 turns[]（hydrate items）+latestSeq（FIX-01），壳 IM 轮询/历史块/SSE 恢复通', evidence: 'runtime/dist/server/http-server.js GET /v1/threads/:id（W/ 线材复核）', guard: 'probe-bug-bh01.mjs' },
   { id: 'ER-BH21', lines: [237, 247, 248, 260], doc: 'POST turns 记「attachmentIds 静默吞（BH-21）」', now: '现实现读引用通道：逐 id 核存、缺者具名 400 attachment_validation_failed（FIX-20/C4，绝不静默丢）', evidence: 'runtime/dist/server/http-server.js body.attachmentIds + validateTurnAttachmentIds（W/ 线材复核）', guard: 'probe-bug-bh21.mjs' },
   { id: 'ER-GUIPLAN', lines: [237, 248], doc: 'POST turns 记「guiPlan 静默忽略/未实现面」', now: '现实现透传 TurnManager GuiPlanContextSchema 校验（A9 计划模式）——非法上下文具名 400，非静默', evidence: 'runtime/dist/server/http-server.js body.guiPlan 透传 + delegate/turn-manager.js gui_plan 落库', guard: 'probe-b2-a4-threadops.mjs' },
@@ -375,7 +375,7 @@ check('R1/route-fail', `端点行路由注册面恰一命中（对齐 ${routeAli
 // ---------------------------------------------------------------------------
 const distText = (base) => distCorpus.find((f) => f.base === base)?.text ?? '';
 const srcText = (base) => srcCorpus.find((f) => f.base === base)?.text ?? '';
-const distDlg = distText('delegate/opencode-delegate');
+const distDlg = distText('delegate/pi-delegate');
 const distTurn = distText('delegate/turn-manager');
 const distStub = distText('delegate/types');
 const distHttp = distText('server/http-server');
@@ -390,11 +390,14 @@ check('RT/kinds-cited', `doc 引用的每个 kind ∈ EventKind 全集（引用 
 
 // RT: emit 位点（P0 核心 + B2 P1 四件 + §3 八件——dist 交付面字面）
 const EMIT_FAMILY = {
-  'delegate/opencode-delegate': ['assistant_text_delta', 'assistant_reasoning_delta', 'tool_call_started', 'tool_call_finished', 'tool_call_ready', 'tool_result_upload_wait', 'pipeline_stage', 'usage', 'approval_requested'],
+  // #165 S6 语料重锚：delegate 层=pi-delegate（Pi 单核，S2 换核）；approval_requested
+  // 发射位点=approval-gate（S3 审批链收口）；tool_result_upload_wait 随旧核退役无独立
+  // 发射位点（kind 枚举/壳读取面保留，FLD/upload-wait 翻转断言具名）
+  'delegate/pi-delegate': ['assistant_text_delta', 'assistant_reasoning_delta', 'tool_call_started', 'tool_call_finished', 'tool_call_ready', 'pipeline_stage', 'usage', 'item_updated'],
   'delegate/turn-manager': ['turn_started', 'turn_completed', 'turn_failed', 'turn_aborted', 'turn_steered', 'item_created', 'error', 'tool_storm_suppressed'],
   'server/http-server': ['thread_created', 'thread_updated'],
   'server/events': ['heartbeat'],
-  'server/approval-gate': ['approval_resolved'],
+  'server/approval-gate': ['approval_requested', 'approval_resolved'],
   'server/user-input-gate': ['user_input_requested', 'user_input_resolved'],
   'server/thread-ops': ['compaction_started', 'compaction_completed', 'goal_updated', 'goal_cleared', 'todos_updated', 'todos_cleared'],
   'server/tool-catalog': ['tool_catalog_changed'],
@@ -422,17 +425,17 @@ check('FLD/user-item', `item_created(user_message) 携完整合同对象含 disp
   srcTurn.includes(`kind: 'user_message'`) && srcTurn.includes('displayText: params.displayText ?? params.prompt'));
 check('FLD/error-item', `失败路径 error item 携 message/code（§2.2 error item 行）`,
   srcTurn.includes(`kind: 'error'`) && srcTurn.includes(`'error', { message }`));
-check('FLD/delta-increment', `assistant_text/reasoning_delta item.text=增量 slice（BH-02 现状，§2.3 分歧依据）`,
-  distDlg.includes('const increment = full.slice(emitted)') && distStub.includes('text: chunk'));
+check('FLD/delta-increment', `assistant_text/reasoning_delta item.text=增量（#165 S2 换核 Pi 引擎原生增量直传，§2.3 分歧依据）`,
+  distDlg.includes(`'assistant_text_delta'`) && distDlg.includes('{ item: { ...item, text } }') && distStub.includes('text: chunk'));
 check('FLD/delta-item-id', `delta 帧双通道 itemId：emit 第三参 item.id + item 对象展开（§2.3 item.id ?? itemId 行）`,
-  distDlg.includes(`'assistant_text_delta', { item: { ...item, text: increment } }`) || distDlg.includes(`'assistant_text_delta'`));
-check('FLD/tool-item', `tool_call_started/finished 携完整 item 合同对象（FIX-22 已闭合，§2.3/§5）`,
-  distDlg.includes(`'tool_call_started', { toolName, callId: partId, item: callItem }`)
-  && distDlg.includes(`'tool_call_finished', { toolName, callId: partId, item: resultItem`));
-check('FLD/tool-ready', `tool_call_ready 载荷 {toolName,callId,readyCount:int}（§2.4）`,
-  distDlg.includes(`'tool_call_ready', { toolName, callId: partId, readyCount: live.toolItems.size }`));
-check('FLD/upload-wait', `tool_result_upload_wait 载荷 {status:'waiting',toolResultCount}（§2.4）`,
-  distDlg.includes(`'tool_result_upload_wait', { status: 'waiting', toolResultCount }`));
+  distDlg.includes(`{ item: { ...item, text } }, item.id`));
+check('FLD/tool-item', `tool_call_started/finished 携完整 item 合同对象（FIX-22 已闭合，§2.3/§5；#165 S6 Pi 形态）`,
+  distDlg.includes(`'tool_call_started', { toolName, callId, item: callItem }`)
+  && distDlg.includes(`'tool_call_finished', { toolName: ev.toolName, callId: ev.toolCallId, item: resultItem`));
+check('FLD/tool-ready', `tool_call_ready 载荷 {toolName,callId,readyCount:int}（§2.4；#165 S6 Pi 形态）`,
+  distDlg.includes(`'tool_call_ready', { toolName, callId, readyCount: live.toolItems.size }`));
+check('FLD/upload-wait', `tool_result_upload_wait：kind 枚举/壳读取面保留，delegate 零独立发射位点（#165 S6 旧核发射面退役翻转断言——附件等待随上传链同步结算）`,
+  distStub.includes('tool_result_upload_wait') && !distDlg.includes(`'tool_result_upload_wait'`));
 check('FLD/storm', `tool_storm_suppressed 载荷 {toolName,callId,message} + 归因最后工具身份（§2.4）`,
   distTurn.includes(`'tool_storm_suppressed'`) && distTurn.includes('tool storm suppressed while streaming'));
 check('FLD/pipeline-stage', `pipeline_stage 载荷 {stage,label,details?}，label=稳定表（§2.4）`,
@@ -579,14 +582,14 @@ check('W/cleanup', '线材阶段收尾（runtime 进程清理）', wireOk);
 // 5) erratum 簇证据断言（分歧检出成功=绿；分歧内容进报告，不修 doc）
 // ---------------------------------------------------------------------------
 const ER_EVIDENCE = {
-  'ER-BH02': () => distDlg.includes('const increment = full.slice(emitted)') && distStub.includes('text: chunk') && probeNames.includes('probe-bug-bh02.mjs'),
-  'ER-BH11': () => distStub.includes('usage: {') && distDlg.includes('usage: {') && probeNames.includes('probe-bug-bh11.mjs') && appShell.text.includes('usageFromCore'),
+  'ER-BH02': () => distDlg.includes(`'assistant_text_delta'`) && distDlg.includes('{ item: { ...item, text } }') && distStub.includes('text: chunk') && probeNames.includes('probe-bug-bh02.mjs'),
+  'ER-BH11': () => distStub.includes('usage: {') && distDlg.includes('usage: {') && distDlg.includes('costUsd') && probeNames.includes('probe-bug-bh11.mjs') && appShell.text.includes('usageFromCore'),
   'ER-BH01': () => distHttp.includes('latestSeq') && distHttp.includes('listTurnsOfThread') && probeNames.includes('probe-bug-bh01.mjs'),
   'ER-BH21': () => distHttp.includes('body.attachmentIds') && probeNames.includes('probe-bug-bh21.mjs'),
   'ER-GUIPLAN': () => distHttp.includes('body.guiPlan') && distTurn.includes('gui_plan'),
   'ER-BH15': () => /BH-15\/FIX-15/.test(srcHttp) && distHttp.includes('threadModelFace'),
   'ER-BH12': () => srcTurn.includes('convergeOpenItems') && /BH-12\/FIX-12/.test(srcTurn),
-  'ER-S3': () => distDlg.includes(`'approval_requested'`) && distText('server/approval-gate').includes(`'approval_resolved'`)
+  'ER-S3': () => distText('server/approval-gate').includes(`'approval_requested'`) && distText('server/approval-gate').includes(`'approval_resolved'`)
     && distText('server/user-input-gate').includes(`'user_input_requested'`) && distText('server/thread-ops').includes(`'goal_updated'`)
     && distText('server/tool-catalog').includes(`'tool_catalog_changed'`),
   'ER-SUM': () => appShell.text.includes('usageFromCore') || usageChunk.text.includes('thread_id'),

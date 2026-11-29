@@ -15,8 +15,8 @@
   "counts": {
     "门禁": 8,
     "复现": 2,
-    "守卫": 184,
-    "一次性": 8,
+    "守卫": 154,
+    "一次性": 38,
     "视觉": 2
   },
   "probes": [
@@ -46,12 +46,12 @@
       "file": "probe-101-quote-annotation.mjs",
       "name": "probe-101-quote-annotation.mjs",
       "title": "#101 票面验收：会话引用批注（zcode 注释功能：",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-103-stub-retirement.mjs",
@@ -134,12 +134,12 @@
       "file": "probe-122-model-outlet.mjs",
       "name": "probe-122-model-outlet.mjs",
       "title": "#122 步4（验收③=U-02 收口）模型工具调用出口接通",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-122-templates-import.mjs",
@@ -442,12 +442,12 @@
       "file": "probe-73-audit-count-not-verify.mjs",
       "name": "probe-73-audit-count-not-verify.mjs",
       "title": "PIT #73（RV-26）票面验收：诊断包只要审计",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-74-article-search-cap-earlystop.mjs",
@@ -838,23 +838,23 @@
       "file": "probe-b2-a6-approval.mjs",
       "name": "probe-b2-a6-approval.mjs",
       "title": "A6 审批交互完整版（ROADMAP B2 行 A6；验收 = ROADMAP",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b2-a7-questions.mjs",
       "name": "probe-b2-a7-questions.mjs",
       "title": "A7 用户输入追问（ROADMAP B2 行 A7；验收 = ROADMAP",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b2-dsh-plugin-host.mjs",
@@ -871,78 +871,78 @@
       "file": "probe-b2-guardrails11.mjs",
       "name": "probe-b2-guardrails11.mjs",
       "title": "SPEC §11 七项护栏逐项触发实测（B2 施工固化探针，",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b2-p1-events.mjs",
       "name": "probe-b2-p1-events.mjs",
       "title": "B2「SPEC §3 P1 剩余事件族四件」回归守卫（ROADMAP B2 行：",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b3-mcp.mjs",
       "name": "probe-b3-mcp.mjs",
       "title": "B3「MCP 地基三件」固化守卫（2026-11-15）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b3-mcp.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b3-pkulaw.mjs",
       "name": "probe-b3-pkulaw.mjs",
       "title": "B5「MCP 注册与 pkulaw 联动」固化守卫（2026-11-16）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b3-pkulaw.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b3-tools-compliance.mjs",
       "name": "probe-b3-tools-compliance.mjs",
       "title": "B3-4 合规与上下文三工具固化守卫（2026-11-15）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b3-tools-compliance.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b3-tools-doc.mjs",
       "name": "probe-b3-tools-doc.mjs",
       "title": "B3-3 文书三工具承接面守卫（文书域搬迁 2026-11-25 重写）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b3-tools-firstparty.mjs",
       "name": "probe-b3-tools-firstparty.mjs",
       "title": "批3-01（issue #3①/#3④）工具面激活守卫（2026-11-20）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b3-tools-firstparty.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b3-tools-skills.mjs",
@@ -992,12 +992,12 @@
       "file": "probe-b4-d3-toolface.mjs",
       "name": "probe-b4-d3-toolface.mjs",
       "title": "B4-2/D3 白名单联动（复核坐实缺陷已修，回归守卫）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b4-ui-slots.mjs",
@@ -1025,23 +1025,23 @@
       "file": "probe-b5-c1-memory.mjs",
       "name": "probe-b5-c1-memory.mjs",
       "title": "C1 记忆 FileMemoryStore 全量固化守卫（2026-11-16，ROADMAP B5）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b5-c3-citation.mjs",
       "name": "probe-b5-c3-citation.mjs",
       "title": "C3 引用规范 GB/T 7714 固化守卫（2026-11-16，ROADMAP B5；",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b502-harness-absorb.mjs",
@@ -1080,12 +1080,12 @@
       "file": "probe-b6-c4-attachments.mjs",
       "name": "probe-b6-c4-attachments.mjs",
       "title": "C4 附件全量固化守卫（2026-11-16，工单 B6-C4）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b6-g6-rich-copy.mjs",
@@ -1102,12 +1102,12 @@
       "file": "probe-b6-stream.mjs",
       "name": "probe-b6-stream.mjs",
       "title": "B6「工具结果流式」固化守卫（2026-11-16）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b6-stream.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b7-01-engine-mount.mjs",
@@ -1234,34 +1234,34 @@
       "file": "probe-b7-delegation.mjs",
       "name": "probe-b7-delegation.mjs",
       "title": "B7「A8 子代理委派」固化守卫（2026-11-16）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b7-delegation.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b7-models.mjs",
       "name": "probe-b7-models.mjs",
       "title": "B7「A3+K1 模型面」固化守卫（2026-11-16）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b7-models.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b7-plan.mjs",
       "name": "probe-b7-plan.mjs",
       "title": "B7「A9 计划模式」固化守卫（2026-11-16）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-b7-plan.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-b9-consistency.mjs",
@@ -1311,12 +1311,12 @@
       "file": "probe-bug-bh03.mjs",
       "name": "probe-bug-bh03.mjs",
       "title": "已修缺陷回归守卫（台账 BH-03，中，cross-confirmed；修复 FIX-03：",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §一 BH-03 行（🟢 已修翻转=回归守卫）",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R5→R6：bh 探针头部「翻转/回归守卫」（BH-03 修复批 1-5 翻转）"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-bug-bh04.mjs",
@@ -1377,12 +1377,12 @@
       "file": "probe-bug-bh09.mjs",
       "name": "probe-bug-bh09.mjs",
       "title": "回归守卫（原缺陷 BH-09 已修，FIX-09）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §一 BH-09 行（🟢 已修翻转=回归守卫）",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R5→R6：bh 探针头部「翻转/回归守卫」（BH-09 修复批 1-5 翻转）"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-bug-bh10.mjs",
@@ -1839,12 +1839,12 @@
       "file": "probe-iss05-route.mjs",
       "name": "probe-iss05-route.mjs",
       "title": "ISSUES-05 接线批固化守卫（2026-11-19）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-iss05-route.mjs",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-issue10-laws-subset.mjs",
@@ -1938,12 +1938,12 @@
       "file": "probe-m21-outbound-gate.mjs",
       "name": "probe-m21-outbound-gate.mjs",
       "title": "M21 离线闸出站穷举放行门（深水区轨道A批6·末站；",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-r1b-contract-full.mjs",
@@ -1971,12 +1971,12 @@
       "file": "probe-regress-event-shape.mjs",
       "name": "probe-regress-event-shape.mjs",
       "title": "事件/条目载荷形状契约（防复发回归，必须跑绿）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §二 修复条目回归 + 命名约定「probe-regress-*=已修缺陷防复发（跑绿）」",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 守卫：probe-regress-* 命名约定"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-regress-guardrails.mjs",
@@ -2004,12 +2004,12 @@
       "file": "probe-regress-part-echo.mjs",
       "name": "probe-regress-part-echo.mjs",
       "title": "内核 text part 回显用户原文守卫 + partID 隔离（防复发回归，必须跑绿）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §二 修复条目回归 + 命名约定「probe-regress-*=已修缺陷防复发（跑绿）」",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 守卫：probe-regress-* 命名约定"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-regress-servedmodel.mjs",
@@ -2026,34 +2026,34 @@
       "file": "probe-regress-session-reuse.mjs",
       "name": "probe-regress-session-reuse.mjs",
       "title": "多轮上下文 session 复用（A1；防复发回归，必须跑绿）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §二 修复条目回归 + 命名约定「probe-regress-*=已修缺陷防复发（跑绿）」",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 守卫：probe-regress-* 命名约定"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-regress-steer-queue.mjs",
       "name": "probe-regress-steer-queue.mjs",
       "title": "steer 队列 idle 补发 + settle 竞态接线（防复发回归，必须跑绿）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §二 修复条目回归 + 命名约定「probe-regress-*=已修缺陷防复发（跑绿）」",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 守卫：probe-regress-* 命名约定"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-regress-tools.mjs",
       "name": "probe-regress-tools.mjs",
       "title": "工具白名单映射（SPEC §5/§6；防复发回归，必须跑绿）。",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §二 修复条目回归 + 命名约定「probe-regress-*=已修缺陷防复发（跑绿）」",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
-      "basis": "R6 守卫：probe-regress-* 命名约定"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "probe-s2-pi-delegate.mjs",
@@ -2158,12 +2158,12 @@
       "file": "probe-turn-delegate.mjs",
       "name": "probe-turn-delegate.mjs",
       "title": "real-model end-to-end turn through the opencode delegate.",
-      "category": "守卫",
+      "category": "一次性",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
-      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "defectMap": null,
+      "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": "node probes/probe-turn-delegate.mjs [--runtime-dist runtime/dist]",
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:一次性"
     },
     {
       "file": "rig.mjs",

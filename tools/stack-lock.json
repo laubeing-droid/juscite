@@ -1,51 +1,49 @@
 {
-  "_comment": "D1-1 版本唯一真源（2026-11-17 线D）。升级只改这里；probe-d1-stack-lock 机检各处一致。#165 S4R（2026-11-30）：旧内核 opencode/SDK 两个锁块随全仓清退退役（生产执行核=Pi，见 electron.candidate 与 betterSqlite3.candidate；旧 EXE 历史哈希记录仅存 packaging/hashes/opencode.exe.sha256），本锁不再锁旧生产件——终版栈钉（执行器终锁/Pi 行）归第 6 步批尾链。",
+  "_comment": "D1-1 版本唯一真源（2026-11-17 线D）。升级只改这里；probe-d1-stack-lock 机检各处一致。#165 S6（2026-11-30）执行器终锁：Electron 45.5.0 正式接替 packagedVersion（S0 起候选，装机先验全绿后终锁）；better-sqlite3 delivered 随候选闭包换 13.2.0 Node-API prebuilds 口径（face 树=运行时真实解析位）；deliveredPackage 对齐 0.4.0 现行交付。旧内核 opencode/SDK 锁块已随 S4R 全仓清退退役（历史哈希记录仅存 packaging/hashes/opencode.exe.sha256 与本锁 historyDelivered 字段）。",
   "electron": {
-    "packagedVersion": "35.7.5",
-    "candidate": {
-      "version": "45.5.0",
-      "node": "24.22.3",
-      "nodeAbi": 150,
-      "napi": "10",
-      "source": "npm electron@45.5.0（45 系最新稳定，dist-tag latest 与 45-x-y 均为 45.5.0；abi_version 文件=150，binary 实测同值）",
-      "evidence": "docs/internal/research/2026-11-29-pi-swap-step0/step0-pin/",
-      "note": "#165 S0 候选钉版，待第 6 步终锁后接替 packagedVersion；shell-source/node_modules electron 已随 S0 切 45.5.0（npm electron@45.5.0，dist/electron.exe 实测 process.versions.modules=150）；45 系 npm 包无 postinstall，二进制经 node node_modules/electron/install.js 惰性下载"
-    },
+    "packagedVersion": "45.5.0",
+    "node": "24.22.3",
+    "nodeAbi": 150,
+    "napi": "10",
+    "source": "npm electron@45.5.0（45 系最新稳定，dist-tag latest 与 45-x-y 均为 45.5.0；46 系无稳定版）。abi_version 文件=150，binary 实测同值",
+    "evidence": "#165 S0/S6 实测：shell-source/node_modules electron dist/electron.exe ELECTRON_RUN_AS_NODE process.versions={electron:45.5.0,node:24.22.3,modules:150,napi:10,x64/win32}（2026-11-30 终锁复证）；先验面=Pi 1.7.0 ESM 导入/bs3 13.2.0 WAL 读写/DSH 12 包挂载/最短流式回合全绿（docs/internal/research/2026-11-29-pi-swap-step0/）；旧交付执行器 35.7.5（Node 22.16.0/ABI 133）低于 pi-agent-core engines >=22.19.0，随终锁退役",
     "builder": "electron-builder --prepackaged",
     "devRun": {
-      "dist": "shell-source/node_modules/electron/dist/electron.exe（45.5.0 候选；.electron-dist/electron.exe 35.7.5 为旧包遗留）",
+      "dist": "shell-source/node_modules/electron/dist/electron.exe（45.5.0 终锁；.electron-dist/electron.exe 35.7.5 为旧包遗留仅历史对照）",
       "nodeAbi": 150,
-      "note": "原生件须用目标执行器 ABI 对应实装；#122 2026-11-25 执行器 35.7.5（ABI 133）→ #165 S0 2026-11-29 候选 45.5.0（Node 24.22.3，ABI 150），候选待第 6 步终锁"
+      "note": "原生件须用目标执行器 ABI 对应实装；#122 2026-11-25 执行器 35.7.5（ABI 133）→ #165 S0 2026-11-29 候选 → #165 S6 2026-11-30 终锁 45.5.0（Node 24.22.3，ABI 150）"
     }
   },
   "betterSqlite3": {
-    "candidate": {
-      "version": "13.2.0",
-      "mechanism": "Node-API（node-addon-api）：npm tar 包自带 prebuilds/win32-x64.node，零 install 脚本、无 ABI 分发问题，同一 .node 通吃 node26(ABI147)/electron35(ABI133)/electron45(ABI150)",
-      "runtime": {
-        "package": "runtime/package.json better-sqlite3=13.2.0（精确）",
-        "note": "#165 S0 取证候选已实装并通过完整读写回归（WAL/事务/索引/回滚/1MiB Blob/checkpoint/重开持久化 10 checks，hermes node26 与候选 electron45 双执行器）；第 6 步重打包时打包树随之切 v13，probe-d1-stack-lock SL-4 的 build/Release 路径断言须同步改 prebuilds/win32-x64.node 口径"
-      },
-      "evidence": "docs/internal/research/2026-11-29-pi-swap-step0/step0-pin/"
+    "version": "13.2.0",
+    "mechanism": "Node-API（node-addon-api）：npm tar 包自带 prebuilds/win32-x64.node，零 install 脚本、无 ABI 分发问题，同一 .node 通吃 node26(ABI147)/electron35(ABI133)/electron45(ABI150)",
+    "runtime": {
+      "package": "runtime/package.json better-sqlite3=13.2.0（精确）",
+      "note": "#165 S0 取证实装+完整读写回归（WAL/事务/索引/回滚/1MiB Blob/checkpoint/重开持久化 10 checks，hermes node26 与候选 electron45 双执行器）；打包树 face 副本由 gate.ps1 deps 步（cve-deps --apply ②步 /MIR）自 runtime prod 树同源换入"
+    },
+    "delivered": {
+      "mechanism": "Node-API prebuilds",
+      "sha256": "2442992c114c9dcaa299c2495370f09a890e02706e96c642f9f8d61ce2998848",
+      "path": "app.asar.unpacked/juscite/node_modules/better-sqlite3/prebuilds/win32-x64.node",
+      "note": "13.2.0 prebuilds/win32-x64.node（face 树=运行时真实解析位；S6 终锁实算 2026-11-30）。编排层 gate 链 deps 步刷 face 前盘上 app-dir 仍持历史 12.x 形态=批内已知漂移，SL-4 以 face 预期口径断言"
+    },
+    "historyDelivered": {
+      "abi": "electron-v133",
+      "sha256": "cd8241ca25e841b5cded1cffe1cb4ac2a5ca62e70a013b0f5ef5b49c8df67fec",
+      "note": "12.11.1 官方 electron-v133 prebuild（#122 执行器 35.7.5 时代交付；候选 ABI150 下 ERR_DLOPEN_FAILED 阴性对照在案）——历史分发记录保全，不再进新包"
     },
     "repoToolchain": {
       "node": "22.23.5",
       "abi": 127,
       "note": "仓库/探针工具链口径（hermes node22）；勿 rebuild 迁就门禁机"
-    },
-    "delivered": {
-      "abi": "electron",
-      "sha256": "cd8241ca25e841b5cded1cffe1cb4ac2a5ca62e70a013b0f5ef5b49c8df67fec",
-      "path": "app.asar.unpacked/node_modules/better-sqlite3",
-      "note": "12.11.1 官方 electron-v133 prebuild（#122 执行器升 35.7.5 换 ABI 133）"
     }
   },
   "product": {
-    "deliveredPackage": "0.2.0",
-    "milestone": "0.3.0",
-    "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准"
+    "deliveredPackage": "0.4.0",
+    "milestone": "0.4.0",
+    "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准；0.4.0=2026-11 现行交付（asar-src/package.json 同值）"
   },
   "runtimePackage": "0.1.0",
   "generated": "2026-11-30",
-  "generator": "线D D1-1（总包）；#165 S0 增 electron.candidate/betterSqlite3.candidate（候选待第 6 步终锁）；#165 S4R 撤 opencode/sdk 旧生产件锁块（清退）"
+  "generator": "线D D1-1（总包）；#165 S0 增候选；#165 S4R 撤 opencode/sdk 旧生产件锁块；#165 S6 执行器终锁（45.5.0 正式接替+bs3 13.2.0 NAPI delivered+deliveredPackage 0.4.0 对齐）"
 }

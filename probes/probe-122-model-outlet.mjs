@@ -47,6 +47,15 @@
  * 运行：node probes/probe-122-model-outlet.mjs（hermes node26.13.1；前置：
  * runtime/dist 发射编译）。
  */
+//
+// #165 S6 刷新判定（2026-11-30）：本探针 = 合成旧协议夹具（JUSCITE_DELEGATE=opencode +
+// 假内核 prompt_async 挂起维持 running turn 的手法随旧核退役——S2 后红点为 turn_not_running
+// 归属门正常工作=D0 断言本身实证归属门语义，非产品缺陷；probe-b7-catalog 同 fixture 族 180s
+// 长跑 ALL PASS 19 checks 不在退役列）。等价回归面 = probe-s2-pi-delegate /
+// probe-s3-serialized-tools / probe-b2-dsh-plugin-host / probe-122-bundled-mount（现役挂载
+// 与审批归属链）。档位改一次性 = 手动取证档，不入现役门禁集（方案 §6.1 行6）。
+// @cat:一次性
+
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

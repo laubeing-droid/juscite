@@ -34,6 +34,11 @@
  *      == 盘上 app.asar == VERIFICATION §7 记载；两分发产物实算哈希 == VERIFICATION §7
  *      == verify.ps1 锚点；产物 mtime ≥ app.asar mtime（先重打后出包，防「出包早于
  *      换核」的陈旧内嵌面）。
+ *   I8 Pi 单核交付面（#165 S6）：出厂验收对 Pi 包路径/版本/依赖闭包/单核进程取证——
+ *      face 树 pi-agent-core/better-sqlite3 == runtime 精确版 + prebuilds Node-API 口径
+ *      （交付面 skip 档，gate deps 步刷入后 unset 轮照验）；交付树 resources/app/bin/
+ *      opencode.exe 缺位 + face/根树 @opencode-ai 缺位 + serve-entry 零旧内核 spawn
+ *      符号 + asar-src version == stack-lock deliveredPackage（照跑，清退已收口）。
  *
  * 口径：纯文档+文件面机检，零端口零网络零模型额度，与 cwd 无关（import.meta.url 锚定）。
  *      I6b 需本机 runtime/node_modules/typescript（构建工具，非网络）；tsc 退出非 0 即
@@ -428,6 +433,69 @@ if (B9_DELIVERY_SKIP) {
   }
 }
 
+// ---------------------------------------------------------------- I8 Pi 单核交付面（#165 S6：出厂验收对 Pi）
+// 口径（方案 §6）：出厂验收改对 Pi 包路径、版本、依赖闭包与单核进程取证。候选闭包面
+//（face 树 Pi/bs3）由 gate 链 deps 步刷入，交付面批内 skip（同 I6/I7 纪律）；旧件缺位、
+// 单核静态符号、交付包版本对账不受 env 影响，照跑（现在就应绿——清退已收口）。
+console.log('I8) Pi 单核交付面（包路径/版本/依赖闭包/旧件缺位/单核静态）');
+{
+  const runtimePkg = JSON.parse(read(join('runtime', 'package.json'), 'utf8'));
+  const piPin = runtimePkg.dependencies?.['@earendil-works/pi-agent-core'];
+  const bs3Pin = runtimePkg.dependencies?.['better-sqlite3'];
+  const faceNM = join(ROOT, 'packaging/out/asar-src/juscite/node_modules');
+  const facePiPkg = join(faceNM, '@earendil-works/pi-agent-core/package.json');
+  const faceBs3Pkg = join(faceNM, 'better-sqlite3/package.json');
+  const faceBs3Pre = join(faceNM, 'better-sqlite3/prebuilds/win32-x64.node');
+  if (B9_DELIVERY_SKIP) {
+    skip('I8/facePi', `face 树 pi-agent-core == runtime 精确版（${piPin}）——交付面（gate deps 步刷入后 unset 轮照验）`);
+    skip('I8/faceBs3', `face 树 better-sqlite3 == runtime 精确版（${bs3Pin}）+ prebuilds/win32-x64.node 在位——交付面`);
+  } else {
+    if (!existsSync(facePiPkg)) {
+      check('I8/facePi', 'face 树 pi-agent-core 在位（候选生产依赖闭包已换入）', false, 'missing ' + facePiPkg);
+    } else {
+      const facePiVer = JSON.parse(readFileSync(facePiPkg, 'utf8')).version;
+      check('I8/facePi', `face 树 pi-agent-core == runtime 精确版`, facePiVer === piPin, `${facePiVer} vs ${piPin}`);
+    }
+    const faceBs3Ok = existsSync(faceBs3Pkg) && existsSync(faceBs3Pre);
+    if (!faceBs3Ok) {
+      check('I8/faceBs3', 'face 树 better-sqlite3 候选闭包形态在位（13.2.0+prebuilds）', false,
+        `pkg=${existsSync(faceBs3Pkg)} prebuilds=${existsSync(faceBs3Pre)}`);
+    } else {
+      const faceBs3Ver = JSON.parse(readFileSync(faceBs3Pkg, 'utf8')).version;
+      check('I8/faceBs3', 'face 树 better-sqlite3 == runtime 精确版 + prebuilds/win32-x64.node 在位（Node-API 候选闭包）',
+        faceBs3Ver === bs3Pin, `v${faceBs3Ver} vs ${bs3Pin}`);
+    }
+  }
+  // 旧件缺位（清退断言；照跑）：交付树 resources/app/bin/opencode.exe（历史嵌入 sidecar，
+  // S6 清出）+ face/根树 @opencode-ai 子树
+  const legacyExe = join(ROOT, 'packaging/out/app-dir/resources/app/bin/opencode.exe');
+  check('I8/legacyExe', '交付树 resources/app/bin/opencode.exe 缺位（旧内核二进制清退达成）', !existsSync(legacyExe),
+    existsSync(legacyExe) ? 'still present' : 'absent');
+  const sdkDirs = [
+    join(faceNM, '@opencode-ai'),
+    join(ROOT, 'packaging/out/asar-src/node_modules/@opencode-ai'),
+  ].filter((d) => existsSync(d));
+  check('I8/sdkAbsent', '打包树 face/根树 @opencode-ai 子树缺位（SDK 零在位）', sdkDirs.length === 0,
+    sdkDirs.length ? sdkDirs.join(', ') : 'absent ×2');
+  // 单核静态（照跑）：runtime dist serve-entry 无旧内核 spawn 符号（生产启动仅接 Pi）。
+  // 注释行过滤——S2 退役注记（// 行）保留旧键字样属诊断通道记档，非活代码。
+  const sePath = join(ROOT, 'packaging/out/asar-src/juscite/dist/cli/serve-entry.js');
+  if (existsSync(sePath)) {
+    const seBody = readFileSync(sePath, 'utf8').split(/\r?\n/).filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    const legacySyms = ['OpencodeSidecar', 'JUSCITE_OPENCODE_BIN', 'OPENCODE_PROVIDER_', 'opencode-runtime'];
+    const hits = legacySyms.filter((s) => seBody.includes(s));
+    check('I8/singleCore', 'serve-entry（包内真实入口）零旧内核 spawn 符号（活代码过滤注释后；单执行核心静态取证）', hits.length === 0,
+      hits.length ? hits.join(', ') : 'clean');
+  } else {
+    check('I8/singleCore', '包内 serve-entry 在位', false, sePath);
+  }
+  // 交付包版本对账（照跑）：asar-src package.json == stack-lock deliveredPackage
+  const asarPkgVer = JSON.parse(read(join('packaging/out/asar-src/package.json'), 'utf8')).version;
+  const lock = JSON.parse(read(join('tools/stack-lock.json'), 'utf8'));
+  check('I8/deliveredPkg', 'asar-src version == stack-lock.product.deliveredPackage（SL-3 同口径）',
+    asarPkgVer === lock.product.deliveredPackage, `${asarPkgVer} vs ${lock.product.deliveredPackage}`);
+}
+
 // ---------------------------------------------------------------- 汇总
 console.log('');
 if (failures.length > 0) {
@@ -436,5 +504,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 const skipNote = skips > 0 ? `；skip=${skips} 档（JUSCITE_B9_DELIVERY=skip，交付面批内显式跳过）` : '';
-console.log(`REGRESS-GUARD PASS [B9-consistency]: 账实四方互查不变量全绿（${checks} checks${skipNote}：I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核 / I6 src↔交付盘一致性 / I6b 交付盘↔HEAD 源码新鲜度 / I7 分发包内嵌同源+I7b zip 内解包 dist 逐字节）——账实同步在位`);
+console.log(`REGRESS-GUARD PASS [B9-consistency]: 账实四方互查不变量全绿（${checks} checks${skipNote}：I1 ✔行证据链 / I2 映射覆盖 B2-B9 / I3 SPEC 勘误在案 / I4 统计算术 / I5 交付数字互核 / I6 src↔交付盘一致性 / I6b 交付盘↔HEAD 源码新鲜度 / I7 分发包内嵌同源+I7b zip 内解包 dist 逐字节 / I8 Pi 单核交付面）——账实同步在位`);
 process.exit(0);
