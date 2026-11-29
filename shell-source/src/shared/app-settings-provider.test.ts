@@ -333,4 +333,92 @@ describe('computeJusciteRuntimeCredentialPatch', () => {
     expect(patch.juscite.apiKey).toBe('sk-kimi-new')
     expect(patch.juscite.baseUrl).toBe('https://api.kimi.com/coding/v1')
   })
+
+  // ---- #132 首启错配（#165 S2）：三组合成样本对照厂商/模型/端点/凭据一致 ----
+
+  it('attributions a legacy top-level GLM coding pair to the GLM profile instead of polluting DeepSeek', () => {
+    // 原 #132 实测形态：旧顶层 GLM coding 默认地址 + deepseek 选中 → DeepSeek
+    // 行显示 GLM coding 地址、保存后首请求走错端点。归属修正后：GLM 键值对归
+    // GLM 行；DeepSeek 行保持自身预设端点。
+    const provider = normalizeModelProviderSettings({
+      apiKey: 'glm-key-legacy',
+      baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
+      providers: []
+    })
+    const deepseek = provider.providers.find((item) => item.id === 'deepseek')
+    const glm = provider.providers.find((item) => item.id === 'glm')
+    expect(deepseek?.baseUrl).toBe('https://api.deepseek.com')
+    expect(deepseek?.apiKey).toBe('')
+    expect(glm?.baseUrl).toBe('https://open.bigmodel.cn/api/coding/paas/v4')
+    expect(glm?.apiKey).toBe('glm-key-legacy')
+  })
+
+  it('keeps the GLM coding preset selection, save and reopen on one vendor profile', () => {
+    // 样本 2：GLM coding 预设——选择/保存/重开/首请求的厂商、模型、端点、凭据一致。
+    const prev = settings()
+    prev.provider = normalizeModelProviderSettings({
+      apiKey: 'glm-key-legacy',
+      baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4'
+    })
+    prev.agents.juscite = {
+      ...prev.agents.juscite,
+      providerId: 'glm',
+      model: 'glm-4.5',
+      apiKey: '',
+      baseUrl: '',
+      endpointFormat: ''
+    }
+    const runtime = resolveJusciteRuntimeSettings(prev)
+    expect(runtime.apiKey).toBe('glm-key-legacy')
+    expect(runtime.baseUrl).toBe('https://open.bigmodel.cn/api/coding/paas/v4')
+    expect(runtime.endpointFormat).toBe('chat_completions')
+    expect(runtime.model).toBe('glm-4.5')
+  })
+
+  it('keeps a legitimate custom gateway attributed to the default provider (no false migration)', () => {
+    // 样本 3：合法自定义地址——不可识别为某厂商预设端点 → 维持既有默认归属
+    // deepseek（fuzzy matching 不做，绝不误迁移）。
+    const provider = normalizeModelProviderSettings({
+      apiKey: 'sk-custom-gateway',
+      baseUrl: 'https://gateway.example.internal/v1',
+      providers: []
+    })
+    const deepseek = provider.providers.find((item) => item.id === 'deepseek')
+    expect(deepseek?.baseUrl).toBe('https://gateway.example.internal/v1')
+    expect(deepseek?.apiKey).toBe('sk-custom-gateway')
+  })
+
+  it('follows the endpoint-attribution vendor when providerId is empty', () => {
+    // 厂商 profile 是端点/凭据的归属来源：providerId 空缺省时运行时选择跟随
+    // 顶层键值对端点所属厂商（GLM 配置不再错落 DeepSeek 行）。
+    const prev = settings()
+    prev.provider = normalizeModelProviderSettings({
+      apiKey: 'glm-key-legacy',
+      baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4'
+    })
+    prev.agents.juscite = { ...prev.agents.juscite, providerId: '' }
+    const runtime = resolveJusciteRuntimeSettings(prev)
+    expect(runtime.apiKey).toBe('glm-key-legacy')
+    expect(runtime.baseUrl).toBe('https://open.bigmodel.cn/api/coding/paas/v4')
+  })
+
+  it('resolves a real DeepSeek configuration to the DeepSeek endpoint for the first request', () => {
+    // 原 #132 的验收面：DeepSeek 真实配置的厂商/模型/端点/凭据首请求一致。
+    const prev = settings()
+    prev.provider = normalizeModelProviderSettings({
+      apiKey: 'sk-deepseek-real',
+      baseUrl: 'https://api.deepseek.com'
+    })
+    prev.agents.juscite = {
+      ...prev.agents.juscite,
+      providerId: 'deepseek',
+      model: 'deepseek-flash',
+      apiKey: '',
+      baseUrl: ''
+    }
+    const runtime = resolveJusciteRuntimeSettings(prev)
+    expect(runtime.apiKey).toBe('sk-deepseek-real')
+    expect(runtime.baseUrl).toBe('https://api.deepseek.com')
+    expect(runtime.endpointFormat).toBe('chat_completions')
+  })
 })

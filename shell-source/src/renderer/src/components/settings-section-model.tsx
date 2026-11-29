@@ -1,9 +1,8 @@
 import { type ReactElement } from 'react'
 import {
   BUILTIN_MODEL_PROVIDER_PRESETS,
-  DEFAULT_MODEL_PROVIDER_ID,
   getBuiltinModelProviderPreset,
-  getModelProviderProfile
+  resolveActiveModelProviderProfile
 } from '@shared/app-settings'
 import {
   SettingsCard,
@@ -26,6 +25,10 @@ import {
  * API Key vs ChatGPT 账号」选择器、登录/刷新/退出按钮、账号状态与 GPT 额度
  * 显示随 codex:auth-* 三通道整体退役；本段只余 API Key 模式（模型/提供方
  * 选择 = A03 面，不动）。
+ *
+ * #132（#165 S2）：生效厂商 profile 读唯一归属来源 resolveActiveModelProvider
+ * Profile（显式 providerId 优先；缺省跟随旧顶层键值对的端点归属厂商）——
+ * 与 InitialSetupDialog、运行时凭据解析共用同一判定，不再各自默认回退。
  */
 export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
   const {
@@ -39,8 +42,8 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     selectControlClass
   } = ctx
 
-  const activeProviderId = juscite.providerId || DEFAULT_MODEL_PROVIDER_ID
-  const activeProvider = getModelProviderProfile(form, activeProviderId)
+  const activeProvider = resolveActiveModelProviderProfile(form)
+  const activeProviderId = activeProvider.id
   const activeProviderPreset = getBuiltinModelProviderPreset(activeProvider.id)
 
   const updateActiveProviderProfile = (patch: Partial<typeof activeProvider>): void => {

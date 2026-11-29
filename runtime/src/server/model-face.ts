@@ -89,6 +89,16 @@ const PROVIDER_IDENTITIES: ProviderIdentity[] = [
     currentModels: ['glm-5.3-flash', 'glm-5.3'],
     defaultModel: 'glm-5.3-flash',
   },
+  // #165 S2（#132 设置/实发一致）：DeepSeek 端点同样在钳制表内——壳 deepseek
+  // 预设（shared/model-providers.ts currentModels 面 + 历史别名 deepseek-chat/
+  // deepseek-reasoner 已被壳归一收敛为 deepseek-flash）之外的残留 id 收敛到
+  // deepseek-flash；JUSCITE_MODEL_PRO/FLASH 仍是显式覆盖路径。
+  {
+    host: 'api.deepseek.com',
+    name: 'deepseek',
+    currentModels: ['deepseek-flash', 'deepseek-v4-pro'],
+    defaultModel: 'deepseek-flash',
+  },
 ];
 
 /** Resolve the provider identity from the base URL host (undefined = unknown

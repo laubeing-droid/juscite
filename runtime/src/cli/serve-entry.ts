@@ -12,18 +12,15 @@ import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
 import { StubDelegate } from '../delegate/types.js';
 import { TurnManager } from '../delegate/turn-manager.js';
-import { OpenCodeDelegate } from '../delegate/opencode-delegate.js';
-import { OpencodeSidecar } from '../delegate/opencode-runtime.js';
-import { OpencodeClient } from '../delegate/opencode-client.js';
+import { PiDelegate, createPiModels, resolvePiModelSettings } from '../delegate/pi-delegate.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
 import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
-import { LEGAL_TOOL_NAMES, registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
+import { ALLOWED_TOOL_NAMES, LEGAL_TOOL_NAMES, externalToolNames, registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
 import { ApprovalGate } from '../server/approval-gate.js';
 import { UserInputGate } from '../server/user-input-gate.js';
 import { OfficeFallbackRegistry } from '../server/office-fallback.js';
-import type { KernelSessionOps } from '../server/thread-ops.js';
 import { loadMcpConfig } from '../mcp/config.js';
 import { McpToolProvider, scheduleMcpInitialization } from '../mcp/provider.js';
 import { ToolCatalogMonitor } from '../server/tool-catalog.js';
@@ -35,7 +32,6 @@ import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
-import { CodexDelegate } from '../delegate/codex-delegate.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
 import { delimiter } from 'node:path';
 import { LCCC_MARKER } from '../modules/law-library.js';
@@ -87,11 +83,6 @@ function parseCli() {
       host: { type: 'string', default: process.env.JUSCITE_HOST ?? '127.0.0.1' },
       port: { type: 'string', default: String(process.env.JUSCITE_PORT ?? DEFAULT_PORT) },
       'data-dir': { type: 'string', default: process.env.JUSCITE_DATA_DIR ?? join(homedir(), '.juscite', 'juscite') },
-      'auth-mode': { type: 'string', default: process.env.JUSCITE_AUTH_MODE ?? 'api_key' },
-      'codex-binary': { type: 'string', default: process.env.JUSCITE_CODEX_BINARY },
-      'base-url': { type: 'string', default: process.env.JUSCITE_BASE_URL },
-      'endpoint-format': { type: 'string', default: process.env.JUSCITE_ENDPOINT_FORMAT ?? 'chat_completions' },
-      model: { type: 'string', default: process.env.JUSCITE_MODEL },
       'approval-policy': { type: 'string', default: process.env.JUSCITE_APPROVAL_POLICY ?? 'auto' },
       'sandbox-mode': { type: 'string', default: process.env.JUSCITE_SANDBOX_MODE ?? 'danger-full-access' },
       'token-economy-mode': { type: 'string', default: process.env.JUSCITE_TOKEN_ECONOMY_MODE ?? 'false' },
@@ -121,14 +112,10 @@ function main(): void {
       '[juscite runtime] JUSCITE_RUNTIME_TOKEN not set - an ephemeral per-boot Bearer token is enforced (pass --insecure explicitly to disable auth)\n',
     );
   }
-  // K3 Codex 账号模式 (ROADMAP B7): 'api_key' (default, provider key channel)
-  // | 'chatgpt' (codex app-server hosted ChatGPT login). Invalid values are a
-  // config bug - named boot failure, never a silent fallback.
-  const authMode = String(cli['auth-mode'] ?? 'api_key');
-  if (authMode !== 'api_key' && authMode !== 'chatgpt') {
-    process.stderr.write(`[juscite runtime] unknown --auth-mode: ${authMode} (expected api_key|chatgpt)\n`);
-    process.exit(1);
-  }
+  // K3 Codex 账号模式退役注记（#165 S2，OpenCode 清退 §6.1 行1-2）：auth-mode
+  // 'chatgpt' 通道与 codex app-server 执行器（CodexDelegate/--codex-binary）
+  // 随生产 CLI 只有 Pi 的口径一并退役；旧桌面账号入口早已随 #100 退役。
+  // JUSCITE_AUTH_MODE/JUSCITE_CODEX_BINARY env 不再递入。
 
   mkdirSync(dataDir, { recursive: true });
 
@@ -136,8 +123,6 @@ function main(): void {
     host,
     port,
     dataDir,
-    authMode,
-    model: cli.model ? String(cli.model) : undefined,
     approvalPolicy: String(cli['approval-policy']),
     sandboxMode: String(cli['sandbox-mode']),
     tokenEconomyMode: String(cli['token-economy-mode']) === 'true',
@@ -236,101 +221,28 @@ function main(): void {
   // end. Also wired into TurnManager: a parked turn is waiting for a human,
   // not silent (silence-guardrail skip).
   const userInputGate = new UserInputGate();
-  // asking policies park MCP tool calls for human adjudication - the kernel-side
-  // MCP timeout must cover that park (approvalPark; B2-2/A6 note: this gates the
-  // park timeout ONLY, never any kernel tool switch)
-  const askingPolicy = (['on-request', 'suggest', 'untrusted'] as const).includes(config.approvalPolicy as 'on-request');
+  // asking policies 惯例注记（#165 S2）：旧核 kernel-side MCP 超时 park 面随
+  // sidecar 退役（approvalPark 不再存在）；询问策略的审批 parking 现由
+  // ApprovalGate/工具执行链自有面承载（S3 串案步接线）。
 
-  // delegate selection: opencode (default) | stub (explicit fallback).
-  // Provider credentials resolve across channels (owner-approved 2026-11-14,
-  // decision 4 "shell env > .env" implemented end to end):
-  //   key/baseUrl/model: JUSCITE_API_KEY/JUSCITE_BASE_URL/JUSCITE_MODEL
-  //     (the channel the shell passes: settings-page value or bare env)
-  //   > DEEPSEEK_API_KEY (bare-env gate name the shell's
-  //     hasConfiguredModelAuth accepts; shell overrides inherited
-  //     JUSCITE_API_KEY with "" when settings are empty, so this must rank)
-  //   > OPENCODE_PROVIDER_API_KEY/OPENCODE_PROVIDER_BASE_URL/OPENCODE_MODEL
-  //     (diagnostic/probe channel)
-  //   > runtime/.env via loadLocalEnv (dev state, already merged into
-  //     process.env above without overriding real env)
-  // baseURL/model fall back to the zhipu Coding Plan defaults (SPEC §10).
-  const pick = (...vals: Array<string | undefined>): string | undefined =>
-    vals.find((v) => v !== undefined && v.trim() !== '');
-  // The shell's renderer pushes legacy product defaults on every launch
-  // (JUSCITE_BASE_URL='https://api.deepseek.com', JUSCITE_MODEL='deepseek-flash')
-  // even when the user configured nothing. Exact-match sentinels - never
-  // prefix/normalize matching (owner ruling 2026-11-14: the shell constants
-  // are fixed; fuzzy matching would invite false positives).
-  const isLegacyShellDefault = (v: string | undefined): boolean =>
-    v === 'https://api.deepseek.com' || v === 'deepseek-flash';
-  const providerApiKey = pick(
-    process.env.JUSCITE_API_KEY,
-    process.env.DEEPSEEK_API_KEY,
-    process.env.OPENCODE_PROVIDER_API_KEY,
-  );
-  const providerBaseUrl = pick(
-    isLegacyShellDefault(process.env.JUSCITE_BASE_URL) ? undefined : process.env.JUSCITE_BASE_URL,
-    process.env.OPENCODE_PROVIDER_BASE_URL,
-    'https://open.bigmodel.cn/api/coding/paas/v4',
-  );
-  const providerModelRaw = pick(
-    isLegacyShellDefault(process.env.JUSCITE_MODEL) ? undefined : process.env.JUSCITE_MODEL,
-    process.env.OPENCODE_MODEL,
-    'glm-5.3-flash',
-  );
-  // A1 (2026-11-17, ISSUES-04/05/06 root): the shell forwards its settings
-  // 默认模型 slot verbatim, and residue values ("gpt-5-6-sol") reached the
-  // kernel config as the default model - every default-model turn died on
-  // zhipu 400 1211 模型不存在. The provider identity is decided by the base
-  // URL actually being called: a known provider clamps a non-current model
-  // to its verified default (named note, never silent). Unknown providers
-  // keep today's trust behavior.
-  // ISSUES-05 接线批 (2026-11-19): the clamp is a PROVIDER-channel guard -
-  // auth-mode 'chatgpt' routes turns over the codex app-server executor
-  // (no zhipu call happens), so the zhipu identity table must not fire and
-  // the A1 note would be misleading there. providerModel stays the mirror
-  // truth (the A2 warmup requires a truthy served model id); the codex
-  // channel resolves its own model per turn (selectCodexModel, gold
-  // standard: a stale provider slug rides omission, never the wire).
-  const providerIdentity = authMode === 'chatgpt' ? undefined : providerIdentityForBaseUrl(providerBaseUrl!);
-  const { model: providerModel, clamped: providerModelClamped } = clampProviderModel(providerModelRaw!, providerIdentity);
-  if (providerModelClamped) {
+  // #165 S2 delegate selection: 生产 CLI 只有 Pi。JUSCITE_DELEGATE=stub 是
+  // 唯一显式 stub 通道（探针口径，默认不存在任何静默 stub 回落）；缺模型
+  // 配置 = Pi 具名未配置态（delegate=pi 且具名 reason——回合失败具名，壳
+  // 页面显示具名未配置），绝不静默降级 stub。
+  // 供应商设置权威快照（resolvePiModelSettings；env>DEEPSEEK 裸键>runtime/.env，
+  // 壳遗留默认哨兵过滤、A1 residue clamp 保持）。旧 OPENCODE_PROVIDER_* /
+  // OPENCODE_MODEL / JUSCITE_OPENCODE_BIN 诊断通道键随旧核清退（§6.1 行1）。
+  const piSettings = resolvePiModelSettings(process.env);
+  const providerIdentity = piSettings ? providerIdentityForBaseUrl(piSettings.baseUrl) : undefined;
+  const clampedNote = piSettings && piSettings.model !== (process.env.JUSCITE_MODEL?.trim() || '');
+  if (clampedNote) {
     process.stderr.write(
-      `[juscite runtime] JUSCITE_MODEL '${providerModelRaw}' is not in ${providerIdentity?.name ?? 'the provider'}'s current model set - clamped to '${providerModel}' (settings residue guard, A1)\n`,
+      `[juscite runtime] JUSCITE_MODEL '${process.env.JUSCITE_MODEL?.trim()}' is not in ${providerIdentity?.name ?? 'the provider'}'s current model set - clamped to '${piSettings!.model}' (settings residue guard, A1)\n`,
     );
   }
-  // A2 (2026-11-18): the mirror must always carry a TRUTHY model id - the
-  // shell's runtime-ensure warmup throws config_mismatch 'did not report a
-  // model id' when it is empty (settings without a 默认模型 slot). The
-  // clamped truth (providerModel) is the same value the delegate/kernel config
-  // uses, so mirror and wire can never disagree.
-  config.model = cli.model ? String(cli.model) : providerModel;
-  const providerReady = Boolean(providerBaseUrl) && Boolean(providerApiKey);
-  // ISSUES-05 接线批 (2026-11-19): auth-mode 'chatgpt' selects the codex
-  // app-server executor for turns (the original createModelClient dispatch,
-  // runtime-factory.js:605-612 parity) - provider credentials are NOT
-  // required there (the whole point is the ChatGPT subscription channel).
-  // JUSCITE_DELEGATE=stub keeps its explicit-fallback meaning in every mode.
-  const delegateKind =
-    process.env.JUSCITE_DELEGATE === 'stub'
-      ? 'stub'
-      : authMode === 'chatgpt'
-        ? 'codex'
-        : !providerReady
-          ? 'stub'
-          : 'opencode';
-  // A3+K1 (ROADMAP B7): the served-model catalog - primary from the existing
-  // env chain, pro/flash targets overridable (JUSCITE_MODEL_PRO/FLASH,
-  // defaults grounded in the upstream coding-plan /models list, live-fetched
-  // 2026-11-16). writeConfig declares EVERY entry (opencode.json models
-  // 多条目) so the kernel can actually run each /model target.
-  const modelCatalog = resolveModelCatalog(providerModel!);
-  // ISSUES-05: the chatgpt thread-row/selection face - codex resolves the
-  // actual model per turn (account default unless an exact codex slug was
-  // selected; selectCodexModel in codex-delegate), so the row face honestly
-  // reads "auto" (account-default routing) instead of borrowing zhipu
-  // catalog ids the codex channel would never run.
-  const chatgptModelCatalog: ModelCatalog = { primary: 'auto', pro: 'auto', flash: 'auto', entries: ['auto'] };
+  // A2 惯例：mirror 恒真值（clamp 后的模型；未配置态也保留镜像面壳稳定）
+  config.model = piSettings?.model ?? 'glm-5.3-flash';
+  const modelCatalog = resolveModelCatalog(config.model);
   // A4: GUI tool context registry - the delegate records goal/todo/create_plan
   // tool part sightings; the MCP server resolves the owning thread through
   // GET /v1/runtime/gui-tool-context (server/gui-tools.ts)
@@ -349,15 +261,11 @@ function main(): void {
       })
     : undefined;
   let delegate;
-  // ISSUES-05: the codex delegate's live model face (undefined elsewhere)
-  let codexDelegate: CodexDelegate | undefined;
-  let kernel: KernelSessionOps | undefined;
+  // #165 S2：Pi 供应商集合与活面引用（/v1/runtime/models 读同一集合）
+  let piBundle: ReturnType<typeof createPiModels> | undefined;
+  let piDelegate: PiDelegate | undefined;
   let mcpFace: McpFaceMonitor | undefined;
   let mcpProvider: McpToolProvider | undefined;
-  // A3+K1: kept for the /v1/runtime/models live provider face (undefined on
-  // the stub delegate - no kernel to read)
-  let client: OpencodeClient | undefined;
-  let sidecarRef: OpencodeSidecar | undefined;
   // A8 子代理委派 (ROADMAP B7): constructed below (after TurnManager) and
   // resolved through these lazy refs - the delegate's chip index and the
   // TurnManager's watchdog exemption both need it, and it needs both of them.
@@ -374,8 +282,8 @@ function main(): void {
   // B7 工具目录变更 (ROADMAP B7): the toolCatalogFingerprint monitor - emits
   // tool_catalog_changed at each trigger point (refresh_skills / install_skill
   // / MCP server connection changes; see server/tool-catalog.ts). mcpProvider
-  // resolves lazily (the opencode branch constructs it just below); the boot
-  // baseline sync is fire-and-forget - the first measurement never emits.
+  // resolves lazily (constructed in the delegate-selection block just below);
+  // the boot baseline sync is fire-and-forget - the first measurement never emits.
   // skills 段真值面改 skills DSH 插件投影（技能域搬迁 2026-11-25；挂载前=空段）。
   const toolCatalog = new ToolCatalogMonitor({
     bus,
@@ -384,130 +292,89 @@ function main(): void {
     getSkillRecords: () => skillsCatalogRecords(skillsFace),
   });
   void toolCatalog.sync('startup');
-  if (delegateKind === 'codex') {
-    // ISSUES-05 接线批 (2026-11-19): turns route via the codex app-server
-    // executor (ChatGPT subscription channel; no zhipu call, no kernel).
-    // Dynamic tools ride the SAME juscite-gui MCP executor the kernel would
-    // spawn (approval/user-input parking + external MCP proxies unchanged);
-    // the codex thread per runtime thread carries conversation continuity.
-    codexDelegate = new CodexDelegate({
-      dataDir,
-      ...(cli['codex-binary'] ? { binaryPath: String(cli['codex-binary']) } : {}),
-      guiMcp: {
-        // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
-        serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),
-        runtimeUrl: `http://${host}:${port}`,
-        runtimeToken: insecure ? '' : token,
-        approvalTimeoutMs: gateTimeoutMs,
-      },
-      guiTools,
-      // 技能域搬迁（2026-11-25）：注入决策经 skills DSH 插件 /resolve-turn 承接面
-      // （skills-bridge in-process 投影；fail-open=委托既有姿态）。
-      skills: pluginSkillResolver(skillsFace),
-      ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
-    });
-    delegate = codexDelegate;
+  // #165 S2：生产 CLI 只有 Pi——JUSCITE_DELEGATE=stub 是唯一显式 stub 通道
+  // （探针显式入口；无配置不再静默回落 stub=旧自动回落退役，§6.1 行1）。
+  const delegateKind: 'pi' | 'stub' = process.env.JUSCITE_DELEGATE === 'stub' ? 'stub' : 'pi';
+  // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
+  // diagnostics, never a boot failure; registration is scheduled 250ms out
+  // with an unref'd timer so startup never waits on an MCP handshake.
+  const mcpLoad = loadMcpConfig({ dataDir });
+  if (mcpLoad.error) process.stderr.write(`[juscite runtime] ${mcpLoad.error}\n`);
+  mcpProvider = new McpToolProvider({
+    config: mcpLoad.config,
+    // B7 工具目录变更: MCP server connection changes are catalog changes -
+    // per-server settlement / refresh drift / reconnect re-list each sync
+    // the monitor (unchanged re-lists never fire = 指纹不变→不发射)
+    onCatalogChanged: (info) => { void toolCatalog.sync('mcp_server', info); },
+  });
+  scheduleMcpInitialization(mcpProvider);
+  if (mcpLoad.config.enabled) {
+    const serverEntries = Object.values(mcpLoad.config.servers);
+    const lazyCount = serverEntries.filter((server) => server.enabled && server.prewarm === false).length;
     process.stderr.write(
-      '[juscite runtime] delegate=codex (auth-mode=chatgpt; turns route via the codex app-server executor, ISSUES-05)\n',
+      `[juscite runtime] mcp: ${serverEntries.length} server(s) configured` +
+      (lazyCount > 0 ? ` (${lazyCount} lazy - first use connects)` : '') +
+      ' (async registration in 250ms)\n',
     );
-  } else if (delegateKind === 'opencode') {
-    // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
-    // diagnostics, never a boot failure; registration is scheduled 250ms out
-    // with an unref'd timer so startup never waits on an MCP handshake.
-    const mcpLoad = loadMcpConfig({ dataDir });
-    if (mcpLoad.error) process.stderr.write(`[juscite runtime] ${mcpLoad.error}\n`);
-    mcpProvider = new McpToolProvider({
-      config: mcpLoad.config,
-      // B7 工具目录变更: MCP server connection changes are catalog changes -
-      // per-server settlement / refresh drift / reconnect re-list each sync
-      // the monitor (unchanged re-lists never fire = 指纹不变→不发射)
-      onCatalogChanged: (info) => { void toolCatalog.sync('mcp_server', info); },
-    });
-    scheduleMcpInitialization(mcpProvider);
-    if (mcpLoad.config.enabled) {
-      const serverEntries = Object.values(mcpLoad.config.servers);
-      const lazyCount = serverEntries.filter((server) => server.enabled && server.prewarm === false).length;
-      process.stderr.write(
-        `[juscite runtime] mcp: ${serverEntries.length} server(s) configured` +
-        (lazyCount > 0 ? ` (${lazyCount} lazy - first use connects)` : '') +
-        ' (async registration in 250ms)\n',
-      );
-    }
-    const legalGuidance = [
-      LEGAL_RESEARCH_WORKFLOW_GUIDANCE,
-      ...(mcpLoad.config.primaryLegalSource
-        ? [primaryLegalSourceInstruction(mcpLoad.config.primaryLegalSource)]
-        : []),
-    ];
-    const sidecar = new OpencodeSidecar({
-      // assigned to sidecarRef right below - the /v1/runtime/models kernelWarm
-      // hook needs it outside this branch
-      dataDir,
-      binPath: OpencodeSidecar.resolveBin(process.env.JUSCITE_OPENCODE_BIN),
-      providerBaseUrl: providerBaseUrl!,
-      providerApiKey: providerApiKey!,
-      providerName: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan',
-      model: providerModel!,
-      // A3+K1: every served entry lands in opencode.json provider.models
-      models: modelCatalog.entries,
-      approvalPark: askingPolicy,
-      legalGuidance,
-      guiMcp: {
-        // dist/cli/serve-entry.js -> dist/tools/mcp-server.js (same build tree)
-        serverScript: fileURLToPath(new URL('../tools/mcp-server.js', import.meta.url)),
-        runtimeUrl: `http://${host}:${port}`,
-        runtimeToken: insecure ? '' : token,
-        approvalTimeoutMs: gateTimeoutMs,
-      },
-    });
-    sidecarRef = sidecar;
-    // B3: one client instance shared by the delegate and the MCP face monitor
-    // (capabilities.mcp + GET /v1/runtime/tools read the SAME kernel the
-    // turns run on; writeConfig registers exactly this server id)
-    client = new OpencodeClient(sidecar);
+  }
+  const legalGuidance = [
+    LEGAL_RESEARCH_WORKFLOW_GUIDANCE,
+    ...(mcpLoad.config.primaryLegalSource
+      ? [primaryLegalSourceInstruction(mcpLoad.config.primaryLegalSource)]
+      : []),
+  ];
+  if (delegateKind === 'stub') {
+    process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub explicit probe seam)\n');
+    delegate = new StubDelegate();
+  } else {
+    // Pi Core（@earendil-works/pi-agent-core 1.7.0）内嵌 runtime：供应商集合
+    // 从 Juscite 配置快照构造；缺配置 = 具名未配置态（回合具名失败，页面
+    // 显示具名未配置——方案 §3.2「缺配置以具名错误显示」）。
+    const unconfiguredReason = piSettings
+      ? undefined
+      : 'model_not_configured: no provider credentials in settings (JUSCITE_API_KEY empty - configure a model provider in the app settings)';
+    piBundle = piSettings ? createPiModels(piSettings, modelCatalog) : undefined;
     mcpFace = new McpFaceMonitor({
-      client,
+      // S2 换核：MCP/工具可用面从当前真实登记工具查询（EXACT-NAME 注册面 +
+      // 静态族名册），不再向旧内核投影（§6.1 行2「mcp-face.ts 旧核投影清除」）。
+      registeredToolIds: () => [...new Set([...ALLOWED_TOOL_NAMES, ...externalToolNames()])],
       configuredServerIds: ['juscite-gui'],
       approvalPolicy: config.approvalPolicy ?? 'auto', // same default the approval ask route applies
       legalToolNames: LEGAL_TOOL_NAMES,
       guiToolNames: GUI_TOOL_NAMES,
       external: mcpProvider,
+      delegateKind,
     });
-    delegate = new OpenCodeDelegate(
-      sidecar,
-      client,
+    piDelegate = new PiDelegate(
+      piBundle,
       {
-        guiTools,
-        provider: { id: process.env.OPENCODE_PROVIDER_NAME ?? 'glm-coding-plan', model: providerModel! },
-        // A3+K1: per-turn model channel - the delegate resolves selection
-        // tokens ("auto"/"pro"/"flash"/catalog ids) against this catalog and
-        // re-points each kernel exchange via prompt_async body.model
+        ...(unconfiguredReason ? { unconfiguredReason } : {}),
+        ...(piSettings ? { settings: piSettings } : {}),
         modelCatalog,
+        guiTools,
         approvalGate: gate,
         userInputGate,
         mcp: mcpProvider,
-        // D3 技能注入 (ROADMAP B4): per-turn trigger matching + injection over
-        // the shared catalog (same discovery truth as /v1/skills and the
-        // juscite-gui MCP quartet; JUSCITE_SKILLS=off keeps the face dormant).
-        // 技能域搬迁（2026-11-25）：注入决策经 skills DSH 插件 /resolve-turn 承接面
-        // （skills-bridge in-process 投影；fail-open=委托既有姿态）。
+        // D3 技能注入：经 skills DSH 插件 /resolve-turn 承接面（fail-open 姿态
+        // 保持；挂载前具名 skill_face_unmounted→注入跳过）
         skills: pluginSkillResolver(skillsFace),
-        // C1 记忆注入 (ROADMAP B5): the delegate-side kernel prompt channel
-        // (server/memory.ts face stays the only writer; this resolver only
-        // reads + setLastInjected)
+        // C1 记忆注入（server/memory.ts face 仍是唯一写者）
         ...(memoryStore ? { memory: createFileMemoryTurnResolver(memoryStore) } : {}),
-        // A8 子代理委派 (ROADMAP B7): the delegate attaches the renderer child
-        // payload to a delegate_task call's completion frames (lazy ref - the
-        // runtime is constructed after the TurnManager below)
+        // A8 子代理委派：renderer child payload 挂 delegate_task 完成帧（lazy ref）
         delegation: { childOfCall: (callId: string) => delegation?.childOfCall(callId) },
+        // S2 提示词层系统指引（B5 法源指引；旧核 AGENTS.md project-rules 通道
+        // 随 sidecar 退役，Pi 以 Agent systemPrompt 承载）
+        ...(legalGuidance.length > 0 ? { systemGuidance: legalGuidance } : {}),
+        // S3 串案步接真实登记目录（dshToolCatalogRecords/McpToolProvider/静态
+        // 注册面生成 AgentTool 声明）；S2 交付机制缝（tools 未接线=零声明，
+        // 诚实缺位不冒充目录）。
       },
       store,
     );
-    kernel = delegate;
-    process.stderr.write('[juscite runtime] delegate=opencode (gui mcp: juscite-gui)\n');
-  } else {
-    process.stderr.write('[juscite runtime] delegate=stub (JUSCITE_DELEGATE=stub or provider config missing)\n');
-    delegate = new StubDelegate();
+    delegate = piDelegate;
+    process.stderr.write(
+      `[juscite runtime] delegate=pi (pi-agent-core 1.7.0; endpoint=${piSettings?.endpointFormat ?? 'unconfigured'}${unconfiguredReason ? '; model_not_configured' : ''})\n`,
+    );
   }
   // C4 附件 (ROADMAP B6, original runtime-factory.js:181-188): the
   // FileAttachmentStore lives in this process (content-addressed files under
@@ -527,7 +394,7 @@ function main(): void {
     delegate,
     config.approvalPolicy,
     userInputGate,
-    attachmentStore ? createAttachmentTurnResolver(attachmentStore, providerModel) : undefined,
+    attachmentStore ? createAttachmentTurnResolver(attachmentStore, config.model) : undefined,
     // A8: a parent turn parked on its child agent is not silent (lazy ref)
     { pendingOfTurn: (turnId: string) => delegation?.pendingOfTurn(turnId) ?? false },
   );
@@ -551,9 +418,8 @@ function main(): void {
   // K3 Codex 账号模式: retired 2026-11-24 (#100, 业主终裁「A04 ChatGPT/Codex
   // 登录、刷新与退出——不要」) — CodexAuthManager and the /v1/runtime/auth/*
   // face (status/login/cancel/logout) left with the login flow;
-  // capabilities.auth left with it. The ISSUES-05 codex turn executor
-  // (delegate=codex) is NOT the login face and stays, driven by the user's
-  // own local Codex app login (default CODEX_HOME).
+  // capabilities.auth left with it. #165 S2：ISSUES-05 codex 回合执行器
+  // （delegate=codex）亦随旧核退役——生产 CLI 只有 Pi。
 
   // Crash recovery sweep (SPEC A12 / archaeology interrupted-turn-recovery):
   // a turn row left 'running' by a killed process would block its thread
@@ -660,25 +526,16 @@ function main(): void {
     store,
     bus,
     turns,
-    servedModel: providerModel!,
+    servedModel: config.model,
     // A3+K1 (ROADMAP B7): catalog echo + /v1/runtime/models live provider list
-    // ISSUES-05: chatgpt mode serves the account-default row face ("auto") -
-    // the codex channel resolves the actual model per turn (codex-delegate)
-    ...(authMode === 'chatgpt' ? { modelCatalog: chatgptModelCatalog } : { modelCatalog }),
-    ...(client
+    // #165 S2：活面真源 = Pi 集合（providersFace）；旧 kernelWarm/codexModels
+    // 投影随旧核退役。未配置态活面缺席 = 路由报诚实空面。
+    modelCatalog,
+    ...(piDelegate
       ? {
-          modelsProviders: () => client.providers(),
-          // the kernel boots lazily on first turn; the live provider read
-          // warms it (local boot only - zero model calls, zero quota)
-          kernelWarm: () => sidecarRef!.ensureReady(20_000).then(() => undefined),
+          modelsProviders: () => Promise.resolve(piDelegate!.providersFace()),
         }
       : {}),
-    // ISSUES-05: the codex delegate's live model/list catalog face (chatgpt
-    // mode; spawns the codex binary on read like kernelWarm does the kernel)
-    ...(codexDelegate ? { codexModels: () => codexDelegate!.models() } : {}),
-    // ISSUES-05: the info-face flip - turns DO route over codex here
-    ...(codexDelegate ? { codexTurnRouting: true } : {}),
-    kernel,
     guiTools,
     gate,
     userInputGate,
@@ -707,6 +564,9 @@ function main(): void {
       toolCatalogRecords: () => dshHost.dshToolCatalogRecords(),
       runTool: (toolName, args, jctx) => dshHost.runPluginTool(toolName, args, jctx),
     },
+    // #165 S2：Pi 模型出站的飞行模式闸回接缝（http-server 宿主装配 airplane
+    // 模块后回调注入；mcpProvider.setAssertOutbound 同款两段式惯例）。
+    setPiOutboundGate: (gate) => piDelegate?.setOutboundGate(gate),
   });
 
   // #122 步6（验收⑤，2026-11-24）：DSH 插件回环读面通道——提供方插件（data-provider）
@@ -736,12 +596,43 @@ function main(): void {
     process.exit(1);
   });
 
+  // #165 S2：知识库挂载行内 llm 的装配期填充（方案 §3.2 第 4 条）。真源=同一
+  // 应用设置权威（piSettings 快照）；经宿主既有受控配置接口（清单 entry.config
+  // 覆盖链）在挂载时注入——密钥不进 manifest 文件（注入是装配期内存动作，清
+  // 单零改动零回写），U5 决议「沿用用户自填 LLM 配置」与既有专用供应商覆盖
+  // 规则保持（清单显式 entry.config 仍整行优先）。协议映射：chat_completions
+  // /responses→openai 兼容（responses 端点非 chat-completions 兼容=具名不支
+  // 持，不冒充可配）、messages→anthropic；未配置=不注入（KS 缺省未配置态，
+  // 已有知识库照原只读能力提供，具名 stderr）。EXACT 源名注入：只命中
+  // knowledge 插件包目录（其余插件行 config 不得被污染——rowConfig 是整行替
+  // 换语义，误注会打翻其他插件的 Config.parse）。
+  const knowledgeLlmRowConfig = (source: string): Record<string, unknown> | undefined => {
+    const base = source.replaceAll('\\', '/').split('/').filter(Boolean).pop() ?? '';
+    if (base !== 'knowledge') return undefined;
+    if (!piSettings) {
+      process.stderr.write('[juscite runtime] knowledge llm: not configured - knowledge base stays read-only with its existing capability (named)\n');
+      return undefined;
+    }
+    if (piSettings.endpointFormat === 'responses') {
+      process.stderr.write(`[juscite runtime] knowledge llm: endpoint protocol 'responses' is not supported by the knowledge summarizer (named unsupported; knowledge base stays read-only)\n`);
+      return undefined;
+    }
+    return {
+      llm: {
+        baseUrl: piSettings.baseUrl,
+        apiKey: piSettings.apiKey,
+        model: piSettings.model,
+        protocol: piSettings.endpointFormat === 'messages' ? 'anthropic' : 'openai',
+      },
+    };
+  };
+
   // #165 S1：挂载块（listen 绑定完成后发起；phase 翻面 + 就绪耗时行）。装配报
   // 告行（dsh plugins: N started, ...）被探针正则钉住，保持原样；耗时时间点
   // 另起一行（插件目录就绪 elapsed，壳侧 LogSink 经 onLog 收录）。
   const startDshMount = (): void => {
     const dshMountStartedAt = Date.now();
-    void dshHost.mountFromManifest(pluginsManifestPath).then((report) => {
+    void dshHost.mountFromManifest(pluginsManifestPath, { configForSource: knowledgeLlmRowConfig }).then((report) => {
       dshMountPhase = 'final';
       if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
         process.stderr.write(
@@ -776,8 +667,7 @@ function main(): void {
     } catch {
       // disposable
     }
-    // ISSUES-05: reap the codex turn executor + its MCP executor child
-    void codexDelegate?.close().catch(() => undefined);
+    // #165 S2：codex 执行器随旧核退役，无子进程需要 reap（Pi 进程内自持）。
   };
   process.on('exit', closeRuntimeHandles);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {

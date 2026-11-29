@@ -95,9 +95,8 @@ export interface ServerConfig {
   host: string;
   port: number;
   dataDir: string;
-  /** K3 (ROADMAP B7): 'api_key' (provider-key channel) | 'chatgpt' (codex
-   * account mode). Absent on pre-K3 in-process rigs = 'api_key'. */
-  authMode?: string;
+  /** #165 S2 退役注记：authMode（K3 'chatgpt' 档）随 codex 执行器通道退役，
+   * 字段移除；认证方式设置项随 #100 登录面砍除时已不在壳设置载荷。 */
   /** C3 (ROADMAP 线C): lccc 镜像根（M08 法规库唯一镜像入口；serve-entry 从
    * JUSCITE_LAW_MIRROR_ROOT 聚合）。缺省 = 模块起但面 fail-closed unavailable。 */
   lawMirrorRoot?: string;
@@ -174,26 +173,14 @@ export interface RuntimeContext {
    * Optional for pre-B7 in-process rigs - createHttpServer defaults it from
    * servedModel so every route sees a catalog. */
   modelCatalog?: ModelCatalog;
-  /** A3+K1: live kernel provider list (GET /config/providers mapper). Wired
-   * by serve-entry from the SAME OpencodeClient the turns run on; absent on
-   * the stub delegate (no kernel to read - the route reports an honest empty
-   * live face, never a fabricated enumeration). */
+  /** A3+K1: live provider list (GET /v1/runtime/models). #165 S2：真源 = Pi
+   * 供应商集合（PiDelegate.providersFace）；旧内核 GET /config/providers 与
+   * codexModels 投影随旧核退役。缺省（stub/未配置）= 路由报诚实空面，绝不
+   * 伪造清单。 */
   modelsProviders?: () => Promise<unknown>;
-  /** A3+K1: sidecar warm hook for /v1/runtime/models - the kernel boots
-   * lazily on first turn (existing lifecycle), so a live provider read before
-   * any turn needs this to ensureReady first. Booting the local kernel costs
-   * nothing (no model call, no quota); failure lands in the route's named
-   * lastError, never a fake list. */
-  kernelWarm?: () => Promise<void>;
-  /** ISSUES-05 接线批 (2026-11-19): the codex delegate's live model/list
-   * catalog (chatgpt turn-routing mode). Wired by serve-entry from the SAME
-   * CodexDelegate the turns run on; absent elsewhere. Reading it may spawn
-   * the codex binary (same lifecycle class as kernelWarm). */
-  codexModels?: () => Promise<unknown>;
-  /** ISSUES-05: true when the turn executor IS the codex app-server delegate
-   * (auth-mode chatgpt) - flips /v1/runtime/info chatgptRouting to the wired
-   * face. Absent/false = the A1 not-routed face stays (provider channel). */
-  codexTurnRouting?: boolean;
+  /** #165 S2：Pi 模型出站飞行模式闸回接缝（airplane 模块宿主装配后注入；
+   * 摘要请求同走供应商流入口=同一闸）。 */
+  setPiOutboundGate?: (gate: (domain: string) => void) => void;
   /** A8 子代理委派 (ROADMAP B7): the delegation runtime (child runs + budgets
    * + the renderer child payload). Absent on stub rigs that never wire it -
    * the capability face and both /v1/runtime/delegation/* routes answer the
@@ -512,6 +499,10 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 面，零 fetch 零 spawn）go-live 唯一连接点 = 本原语——槽位侧无独立出站
   // 点需接线。stub 装配态（进程内探针）provider 缺席时零影响（optional-call）。
   effectiveCtx.mcpProvider?.setAssertOutbound?.((domain) => airplaneMounted.store.assertOutboundAllowed(domain));
+  // #165 S2（方案 §3.2 第 4 条）：Pi 模型出站从供应商流入口接同一飞行模式
+  // 闸（对话流与摘要请求同入口=同闸；离线 policy_blocked 具名拒绝，错误流
+  // 收敛 turn failed——绝不静默降级）。stub 装配态缺 setter 零影响。
+  effectiveCtx.setPiOutboundGate?.((domain) => airplaneMounted.store.assertOutboundAllowed(domain));
   // 批6 M08：law-library 远端更新链出站的离线闸回接（law 先挂于 airplane，
   // settings-book setIsOffline 同款两段式）
   lawMounted.handle.setIsOffline(() => airplaneMounted.store.isOffline());
@@ -970,27 +961,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         // 随 /v1/threads/:id/review 三桩路由同批移除——键面只为该桩族存在，
         // 承接=独立评审代理（不经本键）。
       },
-      // A1 (2026-11-17, ISSUES-05 named face, root level) — FLIPPED by the
-      // ISSUES-05 接线批 (2026-11-19, 业主令「要做」): auth-mode 'chatgpt'
-      // now routes turns over the codex app-server executor (the second
-      // executor the A1 note reserved; no kernel upgrade was possible — the
-      // kernel's oauth routing lives in an npm plugin). codexTurnRouting is
-      // true when serve-entry assembled delegate=codex; the not-wired face
-      // stays for chatgpt rigs that force JUSCITE_DELEGATE=stub.
-      ...(config.authMode === 'chatgpt'
-        ? {
-            chatgptRouting: ctx.codexTurnRouting
-              ? {
-                  available: true as const,
-                  executor: 'codex-app-server' as const,
-                  reason: 'turns route via the codex app-server executor (ISSUES-05 wiring, delegate=codex)',
-                }
-              : {
-                  available: false as const,
-                  reason: 'kernel opencode 1.19.5 has no ChatGPT-backend provider; turns route via the configured provider channel (A1 named face; codex executor not assembled - JUSCITE_DELEGATE=stub or pre-ISSUES-05 build)',
-                },
-          }
-        : {}),
+      // #165 S2 退役注记：chatgptRouting 面（A1/ISSUES-05 codex 执行器通
+      // 道）随生产 CLI 只有 Pi 一并退役——authMode 'chatgpt' 档已不存在，
+      // RuntimeInfoResponse.chatgptRouting 字段同步移除。
     };
     // shell compares `model` against its expectation -> mismatch means runtime_config_mismatch
     return info;
@@ -1517,12 +1490,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
   // ---- A3+K1 (ROADMAP B7): model face ----
   // GET /v1/runtime/models - the live upstream model list (K1 "providers:live"
-  // caliber): providers as the KERNEL sees them (GET /config/providers over
-  // the same OpencodeClient the turns run on - the B3 McpFaceMonitor
-  // precedent), plus the runtime catalog and the /model selection mapping.
-  // This is the assertion surface of the config->kernel leg: writeConfig
-  // declares the catalog 多条目, the kernel's provider list must carry every
-  // entry. Stub delegate (no kernel) -> honest empty live face.
+  // caliber): providers as the RUNTIME's own Pi collection sees them (#165 S2
+  // 换核：真源 = PiDelegate.providersFace——服务目录全条目；旧内核
+  // GET /config/providers 与 codexModels 投影随旧核退役), plus the runtime
+  // catalog and the /model selection mapping. Stub/未配置 -> honest empty
+  // live face.
   router.get('/v1/runtime/models', async () => {
     const catalog = ctx.modelCatalog!;
     const base = {
@@ -1530,55 +1502,23 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       catalog: { primary: catalog.primary, pro: catalog.pro, flash: catalog.flash, entries: catalog.entries },
       selection: { auto: 'per-turn route', pro: catalog.pro, flash: catalog.flash },
     };
-    if (ctx.codexModels) {
-      // ISSUES-05: the codex turn-routing mode - the live face is the
-      // account's model/list catalog (spawns the codex binary on read, the
-      // same lifecycle class as kernelWarm). Shapes as one provider entry so
-      // the shell's providers[] consumers keep working.
-      try {
-        const models = (await ctx.codexModels()) as Array<Record<string, unknown>>;
-        return {
-          ...base,
-          delegate: 'codex' as const,
-          source: 'codex-model-list' as const,
-          providers: [
-            {
-              id: 'codex-chatgpt',
-              name: 'Codex (ChatGPT account)',
-              models: models.map((m) => String(m?.model ?? m?.id ?? '')),
-            },
-          ],
-        };
-      } catch (err: any) {
-        return {
-          ...base,
-          delegate: 'codex' as const,
-          source: 'unavailable' as const,
-          providers: [],
-          lastError: String(err?.message ?? err).slice(0, 300),
-        };
-      }
-    }
     if (!ctx.modelsProviders) {
       return { ...base, delegate: 'stub' as const, source: 'unavailable' as const, providers: [] };
     }
     try {
-      // the kernel boots lazily on first turn - a live provider read before
-      // any turn warms it here (local boot: no model call, no quota)
-      await ctx.kernelWarm?.();
-      const body = (await ctx.modelsProviders()) as { providers?: Array<Record<string, any>> };
+      const body = (await ctx.modelsProviders()) as { configured?: boolean; providers?: Array<Record<string, any>> };
       const providers = Array.isArray(body?.providers)
         ? body.providers.map((p) => ({
             id: String(p?.id ?? ''),
             name: String(p?.name ?? ''),
-            models: Object.keys(p?.models ?? {}),
+            models: Array.isArray(p?.models) ? p.models.map((m: unknown) => String(m)) : Object.keys(p?.models ?? {}),
           }))
         : [];
-      return { ...base, delegate: 'opencode' as const, source: 'kernel' as const, providers };
+      return { ...base, delegate: 'pi' as const, source: 'pi-models' as const, providers };
     } catch (err: any) {
       return {
         ...base,
-        delegate: 'opencode' as const,
+        delegate: 'pi' as const,
         source: 'unavailable' as const,
         providers: [],
         lastError: String(err?.message ?? err).slice(0, 300),

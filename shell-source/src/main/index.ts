@@ -148,10 +148,8 @@ const runtime = new RuntimeSupervisor({
   dataDir: runtimeDataDir,
   preferredPort: settings.runtime().port,
   approvalPolicy: settings.runtime().approvalPolicy,
-  // A04 登录面砍除（2026-11-24 #100）：authMode 透传随设置项退役
-  // （--auth-mode 剩 runtime 侧 env/CLI 自有权；codexBinaryPath 属 ISSUES-05
-  // codex 执行器通道，保留）。
-  codexBinaryPath: settings.runtime().codexBinaryPath,
+  // #165 S2：codexBinaryPath 透传随 codex 执行器通道退役（生产 CLI 只有 Pi；
+  // A04 authMode 透传已随 #100 砍除）。
   // 0.2.0 parity (2026-11-19): decrypted provider credentials feed the runtime
   // child via its env contract (see runtime-client providerEnv). Values are
   // decrypted in-memory by settings.prepareSecrets and only ever travel in the

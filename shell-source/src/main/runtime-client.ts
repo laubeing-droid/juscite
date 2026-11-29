@@ -112,14 +112,11 @@ interface SupervisorOptions {
    */
   approvalPolicy: string;
   /**
-   * ISSUES-05: the configured codex binary path (`settings.agents.juscite
-   * .codexBinaryPath`, may be empty — the runtime falls back to bare
-   * `codex` on PATH). Forwarded as `--codex-binary` only when non-empty.
-   * (The `--auth-mode` passthrough retired 2026-11-24 with the A04 login
-   * face, #100: the shell no longer carries an authMode setting; the runtime
-   * flag itself stays runtime-owned, settable via env/CLI only.)
+   * #165 S2 退役注记：codexBinaryPath/`--codex-binary` 透传随 codex
+   * app-server 执行器通道退役（生产 CLI 只有 Pi）。`settings.agents.juscite
+   * .codexBinaryPath` 字段仍在设置文档形状里（renderer 契约面），壳不再读取
+   * 亦不再转发。`--auth-mode` 透传已于 2026-11-24 随 A04 登录面砍除（#100）。
    */
-  codexBinaryPath: string;
   /**
    * Provider pass-through for the runtime child (0.2.0 parity: the vendored
    * main fed the decrypted settings credentials to the runtime through its
@@ -346,15 +343,14 @@ export class RuntimeSupervisor {
         // A6: the runtime's own default ('auto') applies when the flag is absent;
         // pass the settings value through so the asking-policy gate honors it.
         ...(this.options.approvalPolicy ? ['--approval-policy', this.options.approvalPolicy] : []),
-        // A04 登录面砍除（2026-11-24 #100）：--auth-mode 透传随 authMode 设置项
-        // 退役（--codex-binary 属 ISSUES-05 codex 执行器通道，保留）。
-        ...(this.options.codexBinaryPath ? ['--codex-binary', this.options.codexBinaryPath] : []),
+        // #165 S2：--codex-binary 透传随 codex 执行器通道退役（--auth-mode 已
+        // 于 2026-11-24 随 A04 登录面砍除，#100）。
         '--insecure'
       ];
       this.options.onLog(`spawn: about to spawn (port ${port})`);
       // Provider credentials reach the runtime through its serve-entry env
-      // contract. Empty values are omitted (the runtime then keeps its own
-      // defaults / reports delegate=stub honestly). NEVER logged.
+      // contract. Empty values are omitted (the runtime then reports the named
+      // unconfigured face honestly). NEVER logged.
       const providerEnv: Record<string, string> = {};
       const prov = this.options.provider();
       if (prov.apiKey) providerEnv.JUSCITE_API_KEY = prov.apiKey;
