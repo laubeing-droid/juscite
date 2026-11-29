@@ -1,6 +1,6 @@
 # THIRD-PARTY-NOTICES
 
-生成：2026-11-24T04:14:19.148Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
+生成：2026-11-29T22:23:15.558Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
 
 ## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 61 个）
 
@@ -71,17 +71,7 @@
 | 60 | xlrd | 2.0.2 | OSI Approved :: BSD License | http://www.python-excel.org/ |
 | 61 | xlsxwriter | 3.3.1 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
 
-## 2. opencode 内核（npm opencode-windows-x64@1.19.5 → `resources/app/bin/opencode.exe`）
-
-- 许可：**MIT**（上游核实 2026-11-17，license-audit-0.3.0.md）
-- 上游仓库：https://github.com/anomalyco/opencode（原 sst/opencode）
-- 版本：1.19.5
-- 随包二进制基线 SHA-256：`d7b47338…`（packaging/hashes/opencode.exe.sha256 全文逐字）
-- 上游 LICENSE 快照：packaging/vendor-licenses/opencode-LICENSE.txt
-  - 来源：https://raw.githubusercontent.com/anomalyco/opencode/v1.19.5/LICENSE（ref `v1.19.5`）
-  - 快照 SHA-256：`625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b`（1065B）
-
-## 3. @officecli/officecli
+## 2. @officecli/officecli
 
 - 许可：**Apache-2.0**（package.json license 字段，license-audit-0.3.0.md 在案）
 - 版本：**1.0.143**（asar-src/juscite/node_modules/@officecli/officecli/package.json）
@@ -90,14 +80,14 @@
 
 Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apache.org/licenses/LICENSE-2.0）。
 
-## 4. vendored unpdf（批7-01，主仓 issue #19；plugins/dsh-engine/workspace/vendor/unpdf/）
+## 3. vendored unpdf（批7-01，主仓 issue #19；plugins/dsh-engine/workspace/vendor/unpdf/）
 
 - 许可：**MIT**（LICENSE 原件随 vendored 副本保留：`plugins/dsh-engine/workspace/vendor/unpdf/LICENSE`，Copyright (c) 2023-PRESENT Johann Schopplich）
 - 上游仓库：https://github.com/unjs/unpdf
 - 版本：**UNKNOWN 具名**（vendored 副本无 manifest/版本标记、与任何已发布 npm dist 非逐字节等值，不猜版本——juscite-engine fork THIRD_PARTY_NOTICES 同款事实与口径，#44 披露先例）
 - 分发面：plugins/dsh-engine 插件池 @juscite/dsh-workspace 包内 vendored 件（DSH 宿主挂载面，批7-01 引入；serverless 版 pdfjs 随包 pdfjs.mjs）；打包轮随包分发时本节随生成器重出
 
-## 5. vendored TencentDB-Agent-Memory（#121 批2；plugins/dsh-engine/knowledge/）
+## 4. vendored TencentDB-Agent-Memory（#121 批2；plugins/dsh-engine/knowledge/）
 
 - 许可：**MIT**（Tencent 标准头版式，义务条款=纯 MIT；LICENSE 全文随 vendored 副本保留：`plugins/dsh-engine/knowledge/LICENSE`，Copyright (C) 2026 Tencent. All rights reserved）
 - 上游仓库：https://github.com/TencentCloud/TencentDB-Agent-Memory

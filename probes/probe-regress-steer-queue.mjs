@@ -9,6 +9,15 @@
  * 进程内：真 OpenCodeDelegate + 假内核客户端。
  * （关联未修缺陷：BH-05 补发失败静默、BH-06 补发不带 tools、BH-22 孤儿缓冲——各有 bug 探针。）
  */
+//
+// #165 S6 刷新判定（2026-11-30）：本探针 = 合成旧协议夹具 / 旧委托断链既存红（S2 a68c8ab9
+// 删档，断链为 HEAD 既存红，非本步引入；跑红 = 预期历史形态，非产品缺陷）。等价回归面 =
+// probe-s2-pi-delegate / probe-s3-serialized-tools / probe-s4-queue-legacy /
+// probe-b2-a4-threadops / probe-approvals 已承接（方案 §6.1 行6「保留夹具+等效回归断言」）；
+// 档位改一次性 = 手动取证档，不入现役门禁集。本批 27 件判定经实跑逐件定性（红点全为
+// ERR_MODULE_NOT_FOUND 旧委托 import / 旧 banner / kernel_folded 旧协议断言，零产品缺陷）。
+// @cat:一次性
+
 import { makeRig, sleep, makeChecks } from './rig.mjs';
 
 const { check, finish } = makeChecks();

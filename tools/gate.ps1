@@ -3,6 +3,9 @@
 # Canonical chain (writing scope = packaging/out + verify.ps1 SS3 anchors only;
 # assembly-tree/reference-tree zero-write outside that):
 #   mirror   robocopy /MIR runtime\dist -> packaging\out\asar-src\juscite\dist
+#   deps     node packaging\scripts\cve-deps.mjs --apply (#165 S6 接线：face 树 ← runtime
+#            prod 树同源换入（Pi 1.7.0/bs3 13.2.0 prebuilds）+ prod 剪枝 + 根树裁剪 +
+#            声明面改写 —— 候选生产依赖闭包一次同源组装)
 #   repack   node packaging\scripts\b9x-repack.mjs (asar pack + byte-audit + app-dir refresh)
 #   eb       electron-builder --prepackaged ..\out\app-dir  (cwd packaging\repack;
 #            PROXY ENV VARS ARE REMOVED FIRST - with a dead local proxy set eb hangs forever)
@@ -12,11 +15,13 @@
 #            then print the -RegenerateHashes / three-accounts checklist
 #   manifest node probes\gen-probe-manifest.mjs -> probes\manifest.json (five categories)
 #   contract node probes\probe-d1-contract-table.mjs (doc SS4.1 endpoints == runtime routes)
+#   stacklock node probes\probe-d1-stack-lock.mjs (#165 S6：执行器终锁/bs3 候选闭包/
+#            deliveredPackage 机检——链尾对最终产物复核唯一真源)
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1                      # full chain
 #   powershell ... -File tools\gate.ps1 -Steps manifest,contract                            # light steps only
-#   powershell ... -File tools\gate.ps1 -Steps mirror,repack,eb,zip,sha,reanchor            # rebuild chain only
+#   powershell ... -File tools\gate.ps1 -Steps mirror,deps,repack,eb,zip,sha,reanchor       # rebuild chain only
 #   powershell ... -File tools\gate.ps1 -ListSteps
 # NOTE: this file MUST stay UTF-8 with BOM (PS 5.1), same rule as tools\verify.ps1.
 
@@ -44,7 +49,7 @@ $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.4.0-x64.exe', 'Juscite-0.4.0-win-x64.zip')
 
-$order  = @('mirror', 'shellbuild', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract')
+$order  = @('mirror', 'deps', 'shellbuild', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract', 'stacklock')
 $script:FreshSha = $null
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -52,7 +57,7 @@ function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
 
 if ($ListSteps) {
   Write-Output ("steps: " + ($order -join ', ') + " | 'all' = full chain")
-  Write-Output "default chain: mirror -> repack -> eb -> zip -> sha -> reanchor -> manifest -> contract"
+  Write-Output "default chain: mirror -> deps -> repack -> eb -> zip -> sha -> reanchor -> manifest -> contract -> stacklock"
   exit 0
 }
 
@@ -75,6 +80,15 @@ function Step-Mirror {
   $rc = $LASTEXITCODE
   if ($rc -ge 8) { Write-Fail "robocopy /MIR failed: exit $rc (0-7 = ok)" }
   Write-Pass "mirror ok (robocopy exit $rc)"
+}
+
+function Step-Deps {
+  Write-Output '=== [deps] node packaging\scripts\cve-deps.mjs --apply (face <- runtime prod 闭包同源，#165 S6) ==='
+  $nodeExe = 'C:\Users\being\AppData\Local\hermes\node\node.exe'
+  if (-not (Test-Path -LiteralPath $nodeExe)) { $nodeExe = 'node' }
+  & $nodeExe (Join-Path $repoRoot 'packaging\scripts\cve-deps.mjs') --apply
+  if ($LASTEXITCODE -ne 0) { Write-Fail "cve-deps --apply failed: exit $LASTEXITCODE" }
+  Write-Pass 'deps ok (asar-src face = runtime prod 树候选闭包；bs3 13.2.0 prebuilds 口径)'
 }
 
 function Step-Repack {
@@ -235,9 +249,17 @@ function Step-Contract {
   Write-Pass 'contract ok (named diff report: zero diff)'
 }
 
+function Step-StackLock {
+  Write-Output '=== [stacklock] probes\probe-d1-stack-lock.mjs (终锁/候选闭包/deliveredPackage 机检，#165 S6) ==='
+  & node (Join-Path $repoRoot 'probes\probe-d1-stack-lock.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "probe-d1-stack-lock failed: exit $LASTEXITCODE" }
+  Write-Pass 'stacklock ok (版本唯一真源全绿)'
+}
+
 foreach ($step in $selected) {
   switch ($step) {
     'mirror'      { Step-Mirror }
+    'deps'        { Step-Deps }
     'shellbuild'  { Step-ShellBuild }
     'shellmain'   { Step-ShellMain }
     'repack'      { Step-Repack }
@@ -249,6 +271,7 @@ foreach ($step in $selected) {
     'reanchor' { Step-Reanchor }
     'manifest' { Step-Manifest }
     'contract' { Step-Contract }
+    'stacklock' { Step-StackLock }
   }
 }
 Write-Pass 'GATE DONE (selected steps all green)'

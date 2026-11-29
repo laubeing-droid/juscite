@@ -3,6 +3,15 @@
 > 编码依据。事实来源 = docs/archaeology/01（壳与 runtime 考古）、03（opencode SDK 对接）。
 > 本文只写"做什么+验收什么"，实现细节看代码。所有契约数值来自实测考古，**不得擅自更改**。
 
+> **【2026-11-30 #165 换核勘误总注记】生产执行核已从 OpenCode sidecar 换为 Pi Agent Core
+> 单核（S2 `a68c8ab9`，终验收 S6）**：现实现 = `runtime/src/delegate/pi-delegate.ts`
+> （每活跃线程独立 `Agent`，事件直映射进既有 SSE 合同；供应商三协议 chat_completions/
+> responses/messages 经 pi-ai 官方流实现；工具目录三真源=静态族/DSH/外部 MCP，
+> `runtime/src/tools/pi-tool-catalog.ts`）。下文 §3.4-§4 委托流、§5 opencode 事件映射表、
+> §6 审批 permission 配置、§8 opencode 注入、§10 旧内核版本锁中所有 opencode sidecar /
+> `@opencode-ai/sdk` 现在时表述均**转为历史口径**（0.2.0–0.4.0 旧核时代，勘误不删原文，
+> 以注记为准）；合同行（SSE kind 集合/路由面/错误码/存储 schema）不变。
+
 ## 1. 进程契约（壳 spawn 本 runtime 的方式——必须完全一致）
 
 壳以 `Electron 二进制 + ELECTRON_RUN_AS_NODE=1` spawn：
@@ -81,7 +90,12 @@ not_implemented/aborted）。
 
 ## 4. turn 状态机
 
-- POST turns → 建 turn（status=running）+ item_user（id=`item_<turnId>_user`）→ 事件 `turn_started`+`item_created` → **同步返回** {threadId,turnId,userMessageItemId} → 后台委托 opencode
+> **【#165 S4 勘误 2026-11-30】同 thread 忙时普通发送仍 409；桌面忙时发送带 `queue:true` 显式排队**
+> （`turns.status='queued'` SQLite 持久队列，FIFO，重启恢复；clientRequestId 幂等）——下行
+> 「同 thread 二次 start 返回错误码 turn_in_progress」的单一口径自此扩展为 running/queued/
+> 并发额度三忙因具名。steer 绑定运行中同一 turn（Agent.steer 安全步边界纳入）。
+
+- POST turns → 建 turn（status=running）+ item_user（id=`item_<turnId>_user`）→ 事件 `turn_started`+`item_created` → **同步返回** {threadId,turnId,userMessageItemId} → 后台委托 opencode（**历史口径；#165 S2 起后台委托=PiDelegate，见文头总注记**）
 - 委托流（delegate/opencode）：映射到 opencode `session.prompt_async`，消费全局 SSE（GET /event），按 §5 映射表产出 runtime 事件
 - 结束：open item 收敛（approval→expired、user_input→cancelled）→ `turn_completed|turn_failed|turn_aborted`
 - 同一 thread 已有 running turn 时：新 turns 请求返回 `409 turn_in_progress`？——**否**：实测壳侧 IM 逻辑会先 interrupt 再建新线程；但渲染器依赖并发被拒 → 按 original：同 thread 二次 start 返回错误码 `turn_in_progress`
@@ -89,6 +103,13 @@ not_implemented/aborted）。
 - interrupt：调 opencode `session.abort` → 事件 turn_aborted（discard 时 user_message 之外的 items 删除）
 
 ## 5. opencode 委托映射表（delegate 层唯一职责）
+
+> **【#165 S2 勘误 2026-11-30】本表与 sidecar/provider 配置两段 = 历史口径（旧内核）**。
+> 现实现：PiDelegate 事件直映射——pi-ai 流事件（text/thinking delta、toolCall 各态、
+> usage）逐项映射进既有 SSE kind（合同不变）；审批走 runtime ApprovalGate（S3 显式回合
+> 归属）；供应商流函数由 Juscite 设置快照构造（chat_completions/responses/messages ↔
+> pi-ai openai-completions/openai-responses/anthropic-messages）；缺配置=具名
+> model_not_configured（绝不静默 stub 回落，`JUSCITE_DELEGATE=stub` 为唯一显式探针门）。
 
 | opencode 事件（GET /event SSE） | → runtime SSE 事件 |
 |---|---|
@@ -137,6 +158,12 @@ memories(id TEXT PK, scope TEXT, category TEXT, payload TEXT, created_at INTEGER
 
 ## 8. 工具 MCP 暴露（tools/ 模块）
 
+> **【#165 S3 勘误 2026-11-30】现实现工具面 = Pi 请求级目录三真源**（静态族提炼层
+> `tools/juscite-gui-tools.ts` + DSH `dshToolCatalogRecords` + 外部 MCP provider catalog，
+> 生成见 `tools/pi-tool-catalog.ts`；工具名冲突具名拒绝；`prepareNextTurnWithContext`
+> 逐请求刷新）。下文「经 MCP local server 暴露给 opencode / 注入 opencode config」各行为
+> 历史口径（旧内核注入面退役；mcp-server.ts 保留为 stdio 协议面供非引擎访问与探针夹具）。
+
 - legalwork 工具（18 内置）经 **MCP local server** 暴露给 opencode（配置注入 `mcp.<name>={type:"local",command:[node,dist/tools/mcp-server.js],...}`）
 - 工具实现形态：`defineTool({name,description,inputSchema,policy,execute(args,ctx,onUpdate)})`——照抄逻辑重写（来源：arch01 §5 协议事实）
 - read/bash/edit/write/grep/find/ls 等通用工具：**优先直接用 opencode 生态自带**（白名单放行），legalwork 特有工具（data_compliance/document_skill/office_fallback/fact_verification_finalize/compress_context/skills 组）经 MCP 暴露——映射表在实现时具名
@@ -161,10 +188,14 @@ memories(id TEXT PK, scope TEXT, category TEXT, payload TEXT, created_at INTEGER
 
 ## 10. 版本与锁
 
-- opencode 二进制：v1.19.5（`npm pack opencode-windows-x64@1.19.5` 解包），SHA-256 基线 `packaging/hashes/opencode.exe.sha256`（实测 `d7b47338…a3fa`，--version 通过）
-- `@opencode-ai/sdk`：`1.19.5` 精确（无 ^）
-- import 门禁：`probes/check-import-boundary.mjs`——`src/` 下除 `delegate/` 外出现 `@opencode-ai` 即失败
-- Electron/Node ABI：runtime 由壳的 Electron 以 RUN_AS_NODE 执行 → 依赖原生模块须匹配壳的 Electron ABI（better-sqlite3 prebuilt 对齐 34.5.1 的 Electron ABI，实装时验证）
+> **【#165 S6 终锁勘误 2026-11-30】生产栈唯一真源 = `tools/stack-lock.json`（probe-d1
+> SL-1..SL-6 机检）；下述旧内核锁行转历史分发记录。**
+
+- opencode 二进制（**历史分发记录，随 S4R/S6 全仓清退退役出包**）：v1.19.5，SHA-256 基线 `packaging/hashes/opencode.exe.sha256`（实测 `d7b47338…a3fa`，--version 通过；旧包档案与隔离迁移取证留存）
+- `@opencode-ai/sdk`（**历史**）：`1.19.5` 精确——S2 出锁出树，全仓禁装（负向断言=probe-b10 A3/check-import-boundary）
+- **Pi 单核（现行）**：`@earendil-works/pi-agent-core@1.7.0` + `@earendil-works/pi-ai@1.7.0` 精确直接依赖（engines node>=22.19.0，runtime/package.json 同步）；better-sqlite3 `13.2.0` 精确（Node-API prebuilds/win32-x64.node，sha256 `2442992c…` = stack-lock delivered）
+- **执行器终锁（现行）**：Electron `45.5.0`（Node 24.22.3 / ABI 150 / napi 10）——shell-source dependencies.electron + electron-builder.yml electronVersion + stack-lock packagedVersion 三处一致（SL-6）；旧交付执行器 35.7.5（Node 22.16.0/ABI 133）低于 Pi engines 要求，退役
+- import 门禁：`probes/check-import-boundary.mjs`——`src/` 全域出现 `@opencode-ai` 即失败（S4R 撤 delegate/ 豁免）
 - 模型 provider：智谱 Coding Plan（`runtime/.env`，gitignored；baseURL `https://open.bigmodel.cn/api/coding/paas/v4`，model `glm-5.3-flash`）
 
 ## 11. 质量与成本护栏（来自 improvement-backlog 173 线程实证，arch05 §3）

@@ -10,9 +10,15 @@
  *   SL-2 SDK 退役：runtime/package.json 零 @opencode-ai/*（全树禁装，
  *       check-import-boundary 同口径）；Pi 单核钉版 @earendil-works/* 1.7.0 精确在位
  *   SL-3 交付包版本（packaging/out/asar-src/package.json）== lock.product.deliveredPackage
- *   SL-4 打包树 Electron-ABI better_sqlite3.node 实算 == lock.betterSqlite3.delivered.sha256
+ *   SL-4 打包树 better-sqlite3 候选闭包口径（#165 S6 终锁改锚）：face 树
+ *       app.asar.unpacked/juscite/node_modules/better-sqlite3（运行时真实解析位）
+ *       package.json==13.2.0 精确 + prebuilds/win32-x64.node 实算 == delivered.sha256；
+ *       SL-4b 根树历史 build/Release 形态（12.x electron-v133）=历史批遗留，仅在位时
+ *       对 historyDelivered 核账，缺位=清退达成（不再要求在位）
  *   SL-5 仓库工具链口径注记在位（node22/ABI 127 红线不被静默改写）
- * 终版栈钉（执行器终锁/Pi 行入锁）归第 6 步批尾链；本探针只守「旧生产件不再被要求」。
+ *   SL-6 执行器唯一真源（#165 S6 终锁）：lock.electron.packagedVersion ==
+ *       electron-builder.yml electronVersion == shell-source/package.json
+ *       dependencies.electron（三处同值，无第二版本声明面）
  * 运行：node probes/probe-d1-stack-lock.mjs
  */
 import { readFileSync, existsSync } from 'node:fs';
@@ -67,15 +73,45 @@ const asarPkg = JSON.parse(readFileSync(join(REPO, 'packaging', 'out', 'asar-src
 check('SL-3', '交付包版本 == lock.product.deliveredPackage', asarPkg.version === lock.product.deliveredPackage,
   `${asarPkg.version} vs ${lock.product.deliveredPackage}`);
 
-// SL-4 Electron-ABI better_sqlite3.node 实算一致
-const sqliteAbs = join(REPO, 'packaging', 'out', 'app-dir', 'resources', 'app.asar.unpacked', 'node_modules', 'better-sqlite3', 'build', 'Release', 'better_sqlite3.node');
-const sqliteActual = sha(sqliteAbs);
-check('SL-4', '打包树 better_sqlite3.node 实算 == lock.delivered.sha256',
-  sqliteActual === lock.betterSqlite3.delivered.sha256, `${sqliteActual.slice(0, 12)}`);
+// SL-4 face 树候选闭包口径（运行时真实解析位；#165 S6 终锁）
+// 时序注记：编排层 gate 链 deps 步（cve-deps --apply ②）刷 face 前，盘上 app-dir face
+// 仍持历史 12.x 形态——本断言按终锁预期口径（face==13.2.0 prebuilds）判，红=链未跑，
+ // 红 + detail 具名盘上形态，不静默放行历史形态。
+const faceBs3 = join(REPO, 'packaging', 'out', 'app-dir', 'resources', 'app.asar.unpacked', 'juscite', 'node_modules', 'better-sqlite3');
+const faceBs3Pkg = join(faceBs3, 'package.json');
+const faceBs3Pre = join(faceBs3, 'prebuilds', 'win32-x64.node');
+if (existsSync(faceBs3Pkg) && existsSync(faceBs3Pre)) {
+  const faceVer = JSON.parse(readFileSync(faceBs3Pkg, 'utf8')).version;
+  const faceSha = sha(faceBs3Pre);
+  check('SL-4', 'face 树 better-sqlite3 == 13.2.0 精确且 prebuilds/win32-x64.node 实算 == delivered.sha256',
+    faceVer === '13.2.0' && faceSha === lock.betterSqlite3.delivered.sha256,
+    `v${faceVer} ${faceSha.slice(0, 12)}`);
+} else {
+  check('SL-4', 'face 树 better-sqlite3 候选闭包形态在位（13.2.0+prebuilds）', false,
+    `face 旧态或缺文件（gate deps 步未跑？）pkg=${existsSync(faceBs3Pkg)} prebuilds=${existsSync(faceBs3Pre)}`);
+}
+// SL-4b 根树历史 build/Release 形态=历史批遗留，仅在位时对 historyDelivered 核账
+const rootBs3 = join(REPO, 'packaging', 'out', 'app-dir', 'resources', 'app.asar.unpacked', 'node_modules', 'better-sqlite3', 'build', 'Release', 'better_sqlite3.node');
+if (!existsSync(rootBs3)) {
+  check('SL-4b', '根树无历史 build/Release/better_sqlite3.node（旧 ABI 形态清出达成）', true, 'absent');
+} else {
+  const rootSha = sha(rootBs3);
+  check('SL-4b', '根树历史 build/Release 原生件 == historyDelivered（历史分发记录一致；新包不再要求）',
+    rootSha === lock.betterSqlite3.historyDelivered.sha256, `${rootSha.slice(0, 12)}`);
+}
 
 // SL-5 工具链红线注记不被静默改写
 const note = JSON.stringify(lock.betterSqlite3.repoToolchain ?? {});
 check('SL-5', '仓库工具链口径注记在位（node22/ABI 127 + 勿 rebuild 红线）',
   note.includes('22.23.5') && note.includes('127') && note.includes('勿 rebuild'), note.slice(0, 120));
+
+// SL-6 执行器唯一真源（#165 S6 终锁）
+const builderYml = readFileSync(join(REPO, 'packaging', 'repack', 'electron-builder.yml'), 'utf8');
+const shellPkg = JSON.parse(readFileSync(join(REPO, 'shell-source', 'package.json'), 'utf8'));
+const ebVer = builderYml.match(/^electronVersion:\s*(\S+)\s*$/m)?.[1] ?? '';
+const shellVer = shellPkg.dependencies?.electron ?? '';
+const lockVer = lock.electron.packagedVersion;
+check('SL-6', '执行器唯一真源：stack-lock.packagedVersion == electron-builder.yml electronVersion == shell-source dependencies.electron',
+  lockVer === ebVer && ebVer === shellVer, `${lockVer} / ${ebVer} / ${shellVer}`);
 
 process.exit(finish('probe-d1-stack-lock'));

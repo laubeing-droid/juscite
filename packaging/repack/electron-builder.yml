@@ -3,9 +3,11 @@
 #  appId/productName/nsis oneClick+perMachine+allowToChangeInstallationDirectory,
 #  signAndEditExecutable:false - exe is already branded via rcedit in the
 #  baseline, eb must not touch it; electronVersion explicit).
-# electronVersion 45.5.0 = #165 S0 候选执行器钉版（45 系最新稳定；Node 24.22.3 /
-# ABI 150 / napi 10）。候选待第 6 步终锁；终锁前 cve-deps.mjs ELECTRON_TARGET
-# 与 verify.ps1 既有 35.7.5 基线由第 6 步统一对齐。
+# electronVersion 45.5.0 = #165 S6 执行器终锁（2026-11-30；45 系最新稳定；Node 24.22.3 /
+# ABI 150 / napi 10）。S0 起候选、装机先验（Pi 导入/SQLite WAL/DSH 挂载/最短流式回合）
+# 全绿后 S6 终锁接替 packagedVersion（tools/stack-lock.json 同值；probe-d1 SL-6 机检三处
+# 一致）；cve-deps.mjs ELECTRON_TARGET 同步 45.5.0（gate deps 步 face 换 13.2.0 Node-API
+# prebuilds 闭包）。
 appId: com.laubeing-droid.juscite
 productName: Juscite
 electronVersion: 45.5.0
