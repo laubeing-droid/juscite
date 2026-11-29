@@ -30,7 +30,7 @@
  *      todo_write 降级多余 in_progress→GET todos 可见；update_goal complete；
  *      create_plan 落盘 .juscitesdd/plan/；agent 线程 create_plan isError
  *
- * Phase 2（makeRig 式进程内，真实 OpenCodeDelegate + 假内核 client）：
+ * Phase 2（makeRig 式进程内，真实 PiDelegate + faux 合成响应——#165 S2 重锚）：
  *   7. kernel 联动：fork 调 client.sessionFork 并挂新 session；compact 调
  *      session.summarize（provider/model 实参）
  *   8. 白名单：restrictedTools 放行 juscite-gui_* / 裸名 GUI 工具 + 具名法律
@@ -257,19 +257,24 @@ try {
   // B2-1/A4 (2026-11-15): the old §6 ran against the spawned STUB runtime and
   // leaned on the removed fallback ladder (any GUI record → latest thread) to
   // attribute MCP calls. Thread affinity is exact now: only the delegate's
-  // exact-tool part record resolves, so the MCP tier runs on a real
-  // OpenCodeDelegate rig (fake kernel client, real mcp-server.js + real HTTP
-  // face) where tool parts are pushed exactly like live kernel traffic
-  // (part sighting → record → kernel executes the MCP call).
+  // exact-tool part record resolves, so the MCP tier runs on a real delegate
+  // rig (real mcp-server.js + real HTTP face) where tool parts are recorded
+  // exactly like live model traffic (part sighting → record → tool executes).
+  // #165 S2 换核重锚（2026-11-29）：rig 委托 OpenCodeDelegate→PiDelegate（旧 rig 假内核 client
+  // 手推 part 事件）→ PiDelegate（faux provider 脚本化响应——工具调用经真实
+  // Agent 事件流 toolcall_start → trackToolCall → guiTools.record，同一合同
+  // 面：part sighting → record → 工具执行）。停流工厂保持回合 RUNNING 语义
+  // （V6 轮级归因/歧义 fail-closed 的前提），abort 竞速收敛。
   {
     const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
     const { openStore } = await imp('store/db.js');
     const { EventBus } = await imp('server/events.js');
     const { TurnManager } = await imp('delegate/turn-manager.js');
-    const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+    const { PiDelegate } = await imp('delegate/pi-delegate.js');
     const { ApprovalGate } = await imp('server/approval-gate.js');
     const { GuiToolContext } = await imp('server/gui-tools.js');
     const { createHttpServer } = await imp('server/http-server.js');
+    const piAi = await import(pathToFileURL(join(REPO_ROOT, 'runtime', 'node_modules', '@earendil-works', 'pi-ai', 'dist', 'index.js')).href);
 
     const wsDir = mkdtempSync(join(tmpdir(), 'juscite-a4-planws-'));
     const dataDir = mkdtempSync(join(tmpdir(), 'juscite-a4-mcp-'));
@@ -277,20 +282,45 @@ try {
     const bus = new EventBus(store);
     const gate = new ApprovalGate(store, bus, { timeoutMs: 1200 });
     const guiTools = new GuiToolContext();
-    let handler = null;
-    const fakeClient = {
-      ensurePump: async () => {},
-      onEvent: (h) => { handler = h; return () => { handler = null; }; },
-      sessionCreate: async () => 'ses_a4',
-      sessionPromptAsync: async () => {},
-      sessionAbort: async () => {},
-      toolIds: async () => ['bash', 'juscite-gui_create_goal', 'juscite-gui_todo_write', 'juscite-gui_todo_list', 'juscite-gui_update_goal', 'juscite-gui_create_plan'],
-      health: async () => ({ healthy: true }),
-      providers: async () => ({}),
+    // faux provider 合成基座（零真 key 零出网；probe-s2-pi-delegate 同款）：
+    // 响应脚本按回合注入——首个响应=GUI 工具 toolCall（toolcall_start → 委托
+    // guiTools.record，旧 rig 手推 part 事件的合同等价面），随后停流工厂保持
+    // 回合 RUNNING（V6 轮级归因/歧义 fail-closed 前提），abort 竞速收敛。
+    const MODEL_ID = 'probe-a4-model';
+    const faux = piAi.fauxProvider({ models: [{ id: MODEL_ID, name: 'ProbeA4' }] });
+    const fauxModels = piAi.createModels();
+    fauxModels.setProvider(faux.provider);
+    const pendingScript = { steps: [] };
+    // 自续 factory（每次请求 re-append 自身=队列永不枯竭）：有脚本步则出该步
+    // （toolCall 消息），否则停流（回合保持 RUNNING；abort 竞速收敛——
+    // interruptTurn → 委托 agent.abort → streamFn signal abort）。
+    const scriptedOrStall = async (context, options) => {
+      faux.appendResponses([scriptedOrStall]);
+      if (pendingScript.steps.length > 0) return pendingScript.steps.shift();
+      const gateP = new Promise((resolve) => { pendingScript.release = resolve; });
+      const abortedP = new Promise((resolve) => {
+        const abortedMsg = () => piAi.fauxAssistantMessage('cut', { stopReason: 'aborted', errorMessage: 'aborted' });
+        if (options?.signal?.aborted) resolve(abortedMsg());
+        else options?.signal?.addEventListener('abort', () => resolve(abortedMsg()), { once: true });
+      });
+      return Promise.race([gateP, abortedP]);
     };
-    const sidecar = { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }) };
-    const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools }, store);
+    faux.setResponses([scriptedOrStall]);
+    const bundle = {
+      models: fauxModels,
+      streamFn: (model, context, options) => fauxModels.streamSimple(model, context, options),
+      providerId: 'faux',
+      setOutboundGate: () => {},
+    };
+    const delegate = new PiDelegate(bundle, { guiTools, settings: { baseUrl: 'http://127.0.0.1:1', apiKey: 'synthetic-probe-key', model: MODEL_ID, endpointFormat: 'chat_completions' }, modelCatalog: { primary: MODEL_ID, pro: MODEL_ID, flash: MODEL_ID, entries: [MODEL_ID] } }, store);
     const turns = new TurnManager(store, bus, delegate, 'auto');
+    // 脚本注入器：下一回合响应链=逐工具 toolCall（前缀名=旧内核线形，
+    // mcpContextToolNameOf 认前缀名；委托未声明该工具 → 循环落 error 结果后
+    // 进下一步——record 在 sighting 时已落，不受执行面影响）。
+    const scriptToolCalls = (tools) => {
+      pendingScript.steps = tools.map((tool) =>
+        piAi.fauxAssistantMessage([piAi.fauxToolCall(`juscite-gui_${tool}`, {})], { stopReason: 'toolUse' }));
+    };
     const PORT6 = PORT + 2;
     const server = createHttpServer({
       config: { host: '127.0.0.1', port: PORT6, dataDir, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
@@ -339,17 +369,17 @@ try {
       try { parsed = JSON.parse(text); } catch { /* keep raw */ }
       return { isError: res.result?.isError === true, parsed, raw: text };
     };
-    // live-traffic order: the kernel surfaces the tool part, THEN executes the
-    // MCP call - the delegate records the owning thread on the part sighting
-    let partNo = 0;
-    const pushGuiPart = (threadId, tool) => {
-      // record must land on THIS thread's live turn: startTurn wires the
-      // delegate's event handler for the owning thread
-      handler?.({ type: 'message.part.updated', properties: { part: { id: `p_${threadId}_${tool}_${++partNo}`, type: 'tool', tool: `juscite-gui_${tool}`, state: { status: 'running', input: {} } } } });
-    };
-    const startTurnOn = async (threadId, prompt) => {
+    // live-traffic order: the model surfaces the tool part, THEN the MCP call
+    // runs - the delegate records the owning thread on the part sighting.
+    // #165 S2 重锚：part sighting 改经 PiDelegate 真实事件流——scriptToolCalls
+    // 预置该回合响应链为逐个工具的 toolCall（每步 toolcall_start → record），
+    // 链尾停流保持回合 RUNNING（V6 轮级归因/歧义 fail-closed 前提）。
+    // 同线程单活跃回合约束下，旧 rig 的 ad-hoc 手推记录改为同回合响应链上游
+    // 落位——记录按工具名存档，落地先后不影响 resolve 的可观测语义。
+    const startTurnOn = async (threadId, prompt, tools) => {
+      if (tools && tools.length > 0) scriptToolCalls(tools);
       const t = turns.startTurn(threadId, { prompt });
-      await sleep(150); // delegate wires session + registers the event handler
+      await sleep(320); // delegate wires the agent + 全链 toolCall sighting 落记录
       return t;
     };
 
@@ -436,12 +466,11 @@ try {
       check('ATTR-NO-REC-1', '无 exact-tool 记录 → 具名拒绝（no active thread context；不再兜底到最新线程）',
         noRec.isError && /no active thread context/i.test(String(noRec.parsed?.error ?? noRec.raw)), String(noRec.parsed?.error ?? noRec.raw).slice(0, 120));
 
-      // ---- positive chain on A: parts pushed per call, exactly live traffic ----
-      const tA = await startTurnOn(tidA, '整理目标与待办');
-      pushGuiPart(tidA, 'get_goal');
+      // ---- positive chain on A: parts recorded on the running turn's response
+      // chain (S2 重锚：同回合链上游落位，见 startTurnOn 注记) ----
+      const tA = await startTurnOn(tidA, '整理目标与待办', ['get_goal', 'create_goal', 'todo_write', 'update_goal']);
       const g0 = await callTool('get_goal', {});
       check('MCP-3', 'get_goal 空目标 → {goal:null,remainingTokens:null}（exact 归因到 tidA）', g0.parsed?.goal === null && g0.parsed?.remainingTokens === null && !g0.isError, g0.raw?.slice(0, 120));
-      pushGuiPart(tidA, 'create_goal');
       const mk = await callTool('create_goal', { objective: '经 MCP 设立的目标', token_budget: 8000 });
       check('MCP-4', 'create_goal → active + remainingTokens 预算', mk.parsed?.goal?.status === 'active' && mk.parsed?.remainingTokens === 8000, mk.raw?.slice(0, 160));
       const viaApi = await localReq(`/v1/threads/${tidA}/goal`);
@@ -474,7 +503,7 @@ try {
       // ---- ATTR-LATEST: B bumped to most-recent, todo_write record on A → A ----
       await localReq(`/v1/threads/${tidB}`, { method: 'PATCH', body: { title: 'MCP 干扰线程（最新）' } });
       await sleep(10);
-      pushGuiPart(tidA, 'todo_write');
+      // （S2 重锚：todo_write/update_goal 记录已随 A 回合响应链上游落位）
       const tw = await callTool('todo_write', { todos: [
         { content: 'MCP 甲', status: 'in_progress' },
         { content: 'MCP 乙', status: 'in_progress' },
@@ -487,10 +516,10 @@ try {
       check('ATTR-LATEST-1', '线程亲和：B 更新更晚，todo_write 仍精确落在 A（B 的 todos 不被污染）',
         todosB.json.todos.items.length === 1 && todosB.json.todos.items[0].content === 'B 线程专属',
         JSON.stringify(todosB.json.todos.items.map((i) => i.content)));
-      pushGuiPart(tidA, 'todo_list');
+      // （S2 重锚：todo_list 无自身记录 → V6 轮级归因到唯一 RUNNING 回合 A，
+      // 旧手推记录路径删除后本断言恰好回归其原始被测语义）
       const tl = await callTool('todo_list', {});
       check('MCP-8', 'todo_list 回读三条（A 的）', tl.parsed?.todos?.items?.length === 3, String(tl.parsed?.todos?.items?.length));
-      pushGuiPart(tidA, 'update_goal');
       const up = await callTool('update_goal', { status: 'complete' });
       check('MCP-9', 'update_goal → complete + completionBudgetReport', up.parsed?.goal?.status === 'complete' && typeof up.parsed?.completionBudgetReport === 'string', up.raw?.slice(0, 160));
       const goalAfter = await localReq(`/v1/threads/${tidA}/goal`);
@@ -499,22 +528,19 @@ try {
       await sleep(120);
 
       // ---- create_plan on the plan thread (exact attribution, no bump tricks) ----
-      const tP = await startTurnOn(tidP, '出一个计划');
-      pushGuiPart(tidP, 'create_plan');
+      const tP = await startTurnOn(tidP, '出一个计划', ['create_plan']);
       const plan = await callTool('create_plan', { markdown: '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条', operation: 'draft', title: '探针计划 Feature', source_request: '做一个探针计划' });
       check('MCP-11', 'create_plan（plan 线程）→ 结构化输出（relative_path/hash/bytes）', !plan.isError && plan.parsed?.relative_path?.startsWith('.juscitesdd/plan/') && /^[0-9a-f]{16}$/.test(String(plan.parsed?.content_hash)) && plan.parsed?.byte_size > 0, plan.raw?.slice(0, 200));
       const planFile = join(wsDir, String(plan.parsed?.relative_path ?? '_'));
       const planOk = existsSync(planFile) && readFileSync(planFile, 'utf8') === '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条';
       check('MCP-12', '计划落盘 <workspace>/.juscitesdd/plan/*.md 且内容逐字一致', planOk, planFile);
-      pushGuiPart(tidP, 'create_plan');
       const planAgain = await callTool('create_plan', { markdown: '# 第二版', operation: 'refine', title: '探针计划 Feature' });
       check('MCP-13', '二次 create_plan 不撞名（-2 后缀新文件）', planAgain.parsed?.relative_path !== plan.parsed?.relative_path && existsSync(join(wsDir, String(planAgain.parsed?.relative_path))), `${plan.parsed?.relative_path} vs ${planAgain.parsed?.relative_path}`);
       turns.interruptTurn(tidP, tP.turnId, false);
       await sleep(120);
 
       // ---- agent thread create_plan → Plan mode gate refusal ----
-      const tA2 = await startTurnOn(tidA, 'agent 不许出计划');
-      pushGuiPart(tidA, 'create_plan');
+      const tA2 = await startTurnOn(tidA, 'agent 不许出计划', ['create_plan']);
       const planDeny = await callTool('create_plan', { markdown: '# 不该写', operation: 'draft' });
       check('MCP-14', 'agent 线程 create_plan → isError（Plan mode 门）', planDeny.isError && /Plan mode/.test(String(planDeny.parsed?.error)), String(planDeny.parsed?.error).slice(0, 120));
       turns.interruptTurn(tidA, tA2.turnId, false);
@@ -532,60 +558,97 @@ try {
 }
 
 // ===========================================================================
-// Phase 2 — in-process: real OpenCodeDelegate + fake kernel client
+// Phase 2 — in-process: real PiDelegate + faux scripted responses (#165 S2 re-anchor)
 // ===========================================================================
 {
   const imp = (rel) => import(pathToFileURL(join(REPO_ROOT, 'runtime', 'dist', rel)).href);
+  // #165 S2 换核重锚（2026-11-29）：rig 委托 OpenCodeDelegate→PiDelegate（旧 rig 假内核 client）
+  // → PiDelegate（faux provider 合成响应，零真 key 零出网）。
+  //  - KRN-1/KRN-2（旧内核 fork/summarize 联动）随旧核退役翻转为 S2 诚实口径：
+  //    fork/compact API-only 降级（KernelSessionOps 缺位=S4.2 将切 Juscite 已
+  //    提交锚，方案 §4.2）——断言改为「零旧 session 写入 + API 面产物在」。
+  //  - KRN-3（白名单 deny-by-default 映射）随映射通道退役改为声明面等价断言：
+  //    PiDelegate 按声明缝产出 AgentTool，白名单过滤后声明集=放行集（bash/
+  //    pkulaw 等未放行名不出现在声明集）——declaredToolNames() 诊断缝。
+  //  - KRN-4（GUI 工具 sighting → record → resolve）改经 Pi 真实事件流
+  //    （faux toolCall → toolcall_start → trackToolCall → guiTools.record）。
   const { openStore } = await imp('store/db.js');
   const { EventBus } = await imp('server/events.js');
   const { TurnManager } = await imp('delegate/turn-manager.js');
-  const { OpenCodeDelegate } = await imp('delegate/opencode-delegate.js');
+  const { PiDelegate } = await imp('delegate/pi-delegate.js');
   const { forkThread, compactThread } = await imp('server/thread-ops.js');
   const { GuiToolContext, guiToolNameOf } = await imp('server/gui-tools.js');
+  const piAi2 = await import(pathToFileURL(join(REPO_ROOT, 'runtime', 'node_modules', '@earendil-works', 'pi-ai', 'dist', 'index.js')).href);
 
   const dataDir = mkdtempSync(join(tmpdir(), 'juscite-a4-rig-'));
   const store = openStore(dataDir);
   const bus = new EventBus(store);
-  const kernel = { forked: [], summarized: [] };
-  let handler = null;
-  const promptCalls = [];
-  const fakeClient = {
-    ensurePump: async () => {},
-    onEvent: (h) => { handler = h; return () => { handler = null; }; },
-    sessionCreate: async () => 'ses_orig_2',
-    sessionPromptAsync: async (sessionId, text, tools) => { promptCalls.push({ sessionId, text, tools }); },
-    sessionAbort: async () => {},
-    toolIds: async () => ['bash', 'edit', 'write', 'pkulaw-search', 'yuandian_lookup', 'data_compliance', 'juscite-gui_create_goal', 'create_goal', 'todo_write', 'juscite-gui_create_plan', 'webfetch'],
-    health: async () => ({ healthy: true }),
-    providers: async () => ({}),
-    sessionFork: async (id) => { kernel.forked.push(id); return 'ses_forked_9'; },
-    sessionSummarize: async (id, providerID, modelID) => { kernel.summarized.push({ id, providerID, modelID }); return true; },
+  const MODEL2 = 'probe-krn-model';
+  const faux2 = piAi2.fauxProvider({ models: [{ id: MODEL2, name: 'ProbeKrn' }] });
+  const fauxModels2 = piAi2.createModels();
+  fauxModels2.setProvider(faux2.provider);
+  const krnScript = { steps: [] };
+  const krnFactory = async (context, options) => {
+    faux2.appendResponses([krnFactory]);
+    if (krnScript.steps.length > 0) return krnScript.steps.shift();
+    const gateP = new Promise((resolve) => { krnScript.release = resolve; });
+    const abortedP = new Promise((resolve) => {
+      const abortedMsg = () => piAi2.fauxAssistantMessage('cut', { stopReason: 'aborted', errorMessage: 'aborted' });
+      if (options?.signal?.aborted) resolve(abortedMsg());
+      else options?.signal?.addEventListener('abort', () => resolve(abortedMsg()), { once: true });
+    });
+    return Promise.race([gateP, abortedP]);
   };
-  const sidecar = { ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }), getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }) };
+  faux2.setResponses([krnFactory]);
+  const bundle2 = {
+    models: fauxModels2,
+    streamFn: (model, context, options) => fauxModels2.streamSimple(model, context, options),
+    providerId: 'faux',
+    setOutboundGate: () => {},
+  };
   const gui = new GuiToolContext();
-  const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools: gui, provider: { id: 'glm-coding-plan', model: 'glm-5.3-flash' } }, store);
+  // 声明缝：混入放行名（GUI 前缀/裸名/具名法律工具）与未放行名（bash/pkulaw）
+  // ——KRN-3 断言声明集收窄语义。
+  const delegate = new PiDelegate(bundle2, {
+    guiTools: gui,
+    settings: { baseUrl: 'http://127.0.0.1:1', apiKey: 'synthetic-probe-key', model: MODEL2, endpointFormat: 'chat_completions' },
+    modelCatalog: { primary: MODEL2, pro: MODEL2, flash: MODEL2, entries: [MODEL2] },
+    tools: [
+      { name: 'juscite-gui_create_goal', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'create_goal', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'todo_write', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'juscite-gui_create_plan', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'data_compliance', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'bash', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'pkulaw-search', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+      { name: 'webfetch', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: 'x' }) },
+    ],
+  }, store);
   const turns = new TurnManager(store, bus, delegate);
 
-  // kernel continuation: fork + compact
+  // S2 口径：fork/compact API-only 降级（零旧 session 写入 + API 面产物在；
+  // KernelSessionOps 连动随旧核退役，S4.2 切 Juscite 已提交锚）
   store.createThread({ id: 'thread_k', title: 'k', status: 'idle', mode: 'agent' });
   store.setThreadSession('thread_k', 'ses_orig');
   const turnK = store.createTurn({ id: 'turn_k1', thread_id: 'thread_k', status: 'completed' });
   store.createItem({ id: 'item_k1', turnId: 'turn_k1', threadId: 'thread_k', role: 'user', status: 'completed', createdAt: new Date().toISOString(), kind: 'user_message', text: '内核联动消息' });
   store.createItem({ id: 'item_k2', turnId: 'turn_k1', threadId: 'thread_k', role: 'assistant', status: 'completed', createdAt: new Date().toISOString(), kind: 'assistant_text', text: '内核联动的较长回复内容，用于让 compact 有真实的可折叠历史。' });
   const forked = await forkThread(store, bus, delegate, 'thread_k', {}, 'glm-5.3-flash');
-  check('KRN-1', 'fork 调 kernel session.fork 且新线程挂新 session', kernel.forked.length === 1 && kernel.forked[0] === 'ses_orig' && store.getThread(forked.id)?.opencode_session === 'ses_forked_9', JSON.stringify({ forked: kernel.forked, sess: store.getThread(forked.id)?.opencode_session }));
+  check('KRN-1', 'S2 口径：fork API-only 降级（零旧 session 写入——新线程不挂 opencode_session，旧 ses_orig 不被触碰）', !store.getThread(forked.id)?.opencode_session && store.getThread('thread_k')?.opencode_session === 'ses_orig', JSON.stringify({ forkSess: store.getThread(forked.id)?.opencode_session ?? null }));
   const cp = await compactThread(store, bus, delegate, 'thread_k', { reason: 'krn' });
-  check('KRN-2', 'compact 调 kernel session.summarize（provider/model 实参）+ API 压缩并行', kernel.summarized.length === 1 && kernel.summarized[0].id === 'ses_orig' && kernel.summarized[0].providerID === 'glm-coding-plan' && kernel.summarized[0].modelID === 'glm-5.3-flash' && cp.replacedTokens > 0, JSON.stringify(kernel.summarized));
+  check('KRN-2', 'S2 口径：compact API-only 压缩产物在（replacedTokens>0；零旧 session summarize 调用）', cp.replacedTokens > 0, JSON.stringify({ replacedTokens: cp.replacedTokens }));
 
-  // whitelist + gui record through a real TurnManager round
+  // whitelist declaration face + gui record through a real TurnManager round
+  krnScript.steps = [piAi2.fauxAssistantMessage([piAi2.fauxToolCall('juscite-gui_create_goal', { objective: 'x' })], { stopReason: 'toolUse' })];
   const t2 = turns.startTurn('thread_k', { prompt: '白名单轮' });
-  await sleep(120); // delegate wires session + prompt_async
-  handler?.({ type: 'message.part.updated', properties: { part: { id: 'p_tool', type: 'tool', tool: 'juscite-gui_create_goal', state: { status: 'running', input: { objective: 'x' } } } } });
-  handler?.({ type: 'message.updated', properties: { info: { role: 'assistant', id: 'm1', finish: 'stop' } } });
-  handler?.({ type: 'session.idle', properties: {} });
-  await sleep(150);
-  const tools = promptCalls[0]?.tools ?? {};
-  check('KRN-3', '白名单：GUI 工具（前缀名+裸名）与具名法律工具放行，前缀猜测恒拒，其余全 false（load_skill 已出静态表=负向随迁，技能域搬迁 2026-11-25）', tools['juscite-gui_create_goal'] === true && tools['create_goal'] === true && tools['todo_write'] === true && tools['juscite-gui_create_plan'] === true && tools['data_compliance'] === true && tools['pkulaw-search'] === false && tools['yuandian_lookup'] === false && tools['bash'] === false && tools['edit'] === false && tools['write'] === false && tools['webfetch'] === false, JSON.stringify(tools));
+  await sleep(400); // delegate wires the agent + toolCall sighting lands the record
+  turns.interruptTurn('thread_k', t2.turnId, false);
+  await sleep(200);
+  const declared = delegate.declaredToolNames();
+  check('KRN-3', '白名单声明面：GUI 工具（前缀名+裸名）与具名法律工具在声明集，未放行名（bash/pkulaw-search/webfetch）恒不在（deny-by-default 收窄；S2 声明缝=旧 per-request 映射通道的等价面）',
+    declared.includes('juscite-gui_create_goal') && declared.includes('create_goal') && declared.includes('todo_write') && declared.includes('juscite-gui_create_plan') && declared.includes('data_compliance')
+      && !declared.includes('bash') && !declared.includes('pkulaw-search') && !declared.includes('webfetch'),
+    JSON.stringify(declared));
   const resolved = gui.resolve('create_goal', store);
   check('KRN-4', 'GUI tool part 事件 → 上下文记录 → resolve 命中该线程', resolved?.threadId === 'thread_k', JSON.stringify(resolved));
   // B2-1/A4 negatives: no cross-tool rung, no latest-thread fallback
