@@ -44,6 +44,7 @@ import { AstryxTextarea } from '../astryx/AstryxTextarea'
 import { AstryxToggle } from '../astryx/AstryxToggle'
 import { SidebarTitlebarToggleButton } from '../sidebar/SidebarPrimitives'
 import { ScheduleDefaultsDialog } from './ScheduleDefaultsDialog'
+import { PatrolNotificationsPanel } from './PatrolNotificationsPanel'
 
 type Props = {
   leftSidebarCollapsed: boolean
@@ -468,6 +469,14 @@ export function ScheduleTasksView({
               label={t('scheduleKeepAwake')}
             />
           </div>
+
+          {/* #158 U9 边界文案（fail-closed 同构：法务时效宁明示不补跑不静默补）。 */}
+          <div className="rounded-xl border border-ds-border-muted bg-ds-subtle px-4 py-3 text-[12.5px] leading-6 text-ds-muted" data-u9-missed-run-boundary="true">
+            {t('scheduleMissedRunBoundary')}
+          </div>
+
+          {/* #129 巡检通知（与 U9 同批）：butler 巡检结果应用内呈现（分级）+Windows 桌面回执。 */}
+          <PatrolNotificationsPanel />
 
           {loading ? (
             <div className="py-20 text-center text-[14px] text-ds-faint">{t('loading')}</div>

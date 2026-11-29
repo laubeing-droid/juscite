@@ -54,7 +54,6 @@ export interface ShellContext {
   updater: Updater;
   /** Shell-owned authoring collections (see local-store.ts for placement note). */
   templates: JsonCollection;
-  templateSources: JsonCollection;
   history: JsonCollection;
   debugTraces: JsonCollection;
   /** 批6-02（issue #16）：白名单诊断包采集器（ring 闭集，见 diagnostics.ts）。 */
@@ -293,6 +292,25 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (typeof p.content !== 'string') throw new Error('file:write-workspace requires string content');
     const written = ctx.files.writeText(requirePath(p.path), p.content, wsOverrideRoot(payload));
     return { ok: true, path: written.path, savedAt: new Date().toISOString() };
+  }));
+  // #152 U3 产物下载：工作区内文件另存（保存对话框；内容不跨出工作区校验边界
+  // ——源路径经 ctx.files.resolvePath 的根内解析，目标是用户显式选择的落盘位）。
+  put('file:save-workspace-file-as', (payload) => workspaceErrorEnvelope('file:save-workspace-file-as', async () => {
+    const p = (payload ?? {}) as { path?: unknown; suggestedName?: unknown };
+    const sourceRelative = requirePath(p.path);
+    const sourceAbs = ctx.files.resolvePath(sourceRelative, wsOverrideRoot(payload));
+    if (!existsSync(sourceAbs)) throw new Error(`source file not found: ${sourceRelative}`);
+    const suggested = typeof p.suggestedName === 'string' && p.suggestedName.trim()
+      ? p.suggestedName.trim()
+      : basename(sourceAbs);
+    const win = ctx.getMainWindow();
+    const result = await dialog.showSaveDialog(win!, {
+      title: '另存为',
+      defaultPath: suggested
+    });
+    if (result.canceled || !result.filePath) return { ok: false, message: 'canceled', canceled: true };
+    copyFileSync(sourceAbs, result.filePath);
+    return { ok: true, path: result.filePath, savedAt: new Date().toISOString() };
   }));
   put('file:create-workspace', (payload) => workspaceErrorEnvelope('file:create-workspace', () => {
     const p = (payload ?? {}) as { path?: unknown; content?: unknown };
@@ -694,40 +712,27 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
 
   // G5 templates — #122 步7（验收⑥）模板库归一：list/save/delete 改道 docs 插件
   // 同源 API（/v1/dsh/plugin-api/api/juscite-docs/* = 步3 分派行上的真实 HTTP；
-  // 模板库只留 docs 一份）。docs 不可达（runtime 离线/插件 failed——打包态
-  // node:sqlite 残项下 docs 即 failed）= 具名退回壳本地 JSON 库（degraded 模式，
-  // 逐条日志留痕；本地库清退归业主圈定的 retirement 清单）。
-  // save 返回 {ok:true, ...docs 正本}（携带 docs 新 id；渲染端 saveResult.ok
-  // 检查因此真实成立——本地裸记录返回值旧形态下恒 falsy 的既有缺陷随之修复）。
-  // templates:save-source 不动（原始 DOCX 侧车，学习/原件域=#116 边界）。
+  // 模板库只留 docs 一份）。
+  // 【B0-R1b 渲染端重编（#165 S5 批尾）】壳本地 JSON 库退路清退：docs 不可达
+  // （runtime 离线/插件 failed）= 具名错误返回（fail-closed），不再静默退回
+  // 壳本地库。旧用户数据文件（templates.json/template-sources.json）按既定
+  // 裁定留存不动（存量迁移由 importTemplatesOnce 启动链承接）。
+  // save 返回 {ok:true, ...docs 正本}（携带 docs 新 id）。
   put('templates:list', async () => {
-    try {
-      return await listDocsLibrary(ctx.runtime);
-    } catch (error) {
-      ctx.logs.append({ category: 'templates', message: `docs 库不可达，退回壳本地库：${error instanceof Error ? error.message : String(error)}` });
-      return ctx.templates.list();
-    }
+    return await listDocsLibrary(ctx.runtime);
   });
   put('templates:save', async (payload) => {
     const record = requireRecord(payload);
-    try {
-      return { ok: true, ...(await saveDocsTemplate(ctx.runtime, record)) };
-    } catch (error) {
-      ctx.logs.append({ category: 'templates', message: `docs 保存失败，退回壳本地库：${error instanceof Error ? error.message : String(error)}` });
-      return { ok: true, ...ctx.templates.save(record) };
-    }
+    return { ok: true, ...(await saveDocsTemplate(ctx.runtime, record)) };
   });
-  put('templates:save-source', (payload) => ctx.templateSources.save(requireRecord(payload)));
   put('templates:delete', async (payload) => {
     const id = requireString(payload, 'id');
-    try {
-      await deleteDocsTemplate(ctx.runtime, id);
-      return { deleted: true };
-    } catch (error) {
-      ctx.logs.append({ category: 'templates', message: `docs 删除失败，退回壳本地库：${error instanceof Error ? error.message : String(error)}` });
-      return { deleted: ctx.templates.delete(id) };
-    }
+    await deleteDocsTemplate(ctx.runtime, id);
+    return { deleted: true };
   });
+  // 【B0-R1b R3】templates:save-source（原始 DOCX 壳本地侧车）退役：原件上传链
+  // 保留（正文进 docs 模板库 + learn_template 学习域），壳不再保留本地副本；
+  // 旧 template-sources.json 用户数据文件按既定裁定留存不删。
 
   // G6 document history
   put('history:list', () => ctx.history.list());

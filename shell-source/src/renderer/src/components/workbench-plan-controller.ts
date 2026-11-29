@@ -43,7 +43,8 @@ type WorkbenchPlanControllerOptions = {
   sendMessage: ChatState['sendMessage']
   setError: ChatState['setError']
   setMode: Dispatch<SetStateAction<'plan' | 'agent'>>
-  setRightPanelMode: Dispatch<SetStateAction<RightPanelMode>>
+  /** #150 U1 tab 化：面板开关走 tab 语义（null=收面板），只收值不再收函数形态。 */
+  setRightPanelMode: (mode: RightPanelMode) => void
   setRightSidebarWidth: Dispatch<SetStateAction<number>>
   t: (key: string) => string
   workspaceRoot: string

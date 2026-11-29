@@ -90,6 +90,7 @@ export interface DsGuiApi {
   createWorkspaceFile(payload: unknown): Promise<unknown>;
   createWorkspaceDirectory(payload: unknown): Promise<unknown>;
   saveWorkspaceClipboardImage(payload: unknown): Promise<unknown>;
+  saveWorkspaceFileAs(payload: unknown): Promise<unknown>;
   readClipboardImage(): Promise<unknown>;
   renameWorkspaceEntry(payload: unknown): Promise<unknown>;
   deleteWorkspaceEntry(payload: unknown): Promise<unknown>;
@@ -127,7 +128,7 @@ export interface DsGuiApi {
   requestWriteInlineCompletion(payload: unknown): Promise<unknown>;
   listUserTemplates(): Promise<unknown>;
   saveUserTemplate(template: unknown): Promise<unknown>;
-  saveUserTemplateSource(payload: unknown): Promise<unknown>;
+
   deleteUserTemplate(id: string): Promise<unknown>;
   extractDocumentMaterial(payload: unknown): Promise<unknown>;
 
@@ -237,6 +238,7 @@ const api: DsGuiApi = {
   createWorkspaceFile: (payload) => invoke('file:create-workspace', payload),
   createWorkspaceDirectory: (payload) => invoke('file:create-workspace-directory', payload),
   saveWorkspaceClipboardImage: (payload) => invoke('file:save-workspace-clipboard-image', payload),
+  saveWorkspaceFileAs: (payload) => invoke('file:save-workspace-file-as', payload),
   readClipboardImage: () => invoke('clipboard:read-image'),
   renameWorkspaceEntry: (payload) => invoke('file:rename-workspace-entry', payload),
   deleteWorkspaceEntry: (payload) => invoke('file:delete-workspace-entry', payload),
@@ -269,7 +271,6 @@ const api: DsGuiApi = {
   // 工具承接，壳内不再保留打不通的调用面。
   listUserTemplates: () => invoke('templates:list'),
   saveUserTemplate: (template) => invoke('templates:save', template),
-  saveUserTemplateSource: (payload) => invoke('templates:save-source', payload),
   deleteUserTemplate: (id) => invoke('templates:delete', id),
   extractDocumentMaterial: (payload) => invoke('document:material:extract', payload),
 

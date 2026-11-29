@@ -4,26 +4,36 @@ import type { WorkspaceFileTarget } from '@shared/workspace-file'
 import type { AppRoute } from '../store/chat-store-types'
 import {
   readBrowserStorageItem,
-  removeBrowserStorageItem,
   writeBrowserStorageItem
 } from '../lib/browser-storage'
 import { WORKSPACE_FILE_PREVIEW_EVENT, type WorkspaceFilePreviewDetail } from '../lib/workspace-file-preview'
+import {
+  activateTab,
+  closeTab,
+  createTab,
+  normalizeWorkspaceKey,
+  openTab,
+  type RightPanelTab,
+  type RightPanelTabType,
+  type RightPanelTabsState
+} from '../lib/right-panel-tabs'
 import type { RightPanelMode } from './chat/WorkbenchTopBar'
 
 const LEFT_PANEL_WIDTH_KEY = 'juscite.layout.leftSidebarWidth'
 const LEFT_PANEL_COLLAPSED_KEY = 'juscite.layout.leftSidebarCollapsed'
 const RIGHT_PANEL_WIDTH_KEY = 'juscite.layout.rightInspectorWidth'
-const RIGHT_PANEL_MODE_KEY = 'juscite.layout.rightPanelMode'
-const LEFT_PANEL_DEFAULT = 304
-const RIGHT_PANEL_DEFAULT = 360
+const LEFT_PANEL_DEFAULT = 256
 export const CODE_PANEL_PREFERRED = 560
-const LEFT_PANEL_MIN = 280
-const LEFT_PANEL_MAX = 480
-const RIGHT_PANEL_MIN = 280
+const LEFT_PANEL_MIN = 224
+const LEFT_PANEL_MAX = 384
+/** v3 布局：并排时主区至少 480px，右栏至少 320px，首次并排开启取 45%。 */
+const RIGHT_PANEL_MIN = 320
 const RIGHT_PANEL_MAX = 760
+const RIGHT_PANEL_FIRST_OPEN_RATIO = 0.45
+const MAIN_MIN_WIDTH = 480
 const SIDEBAR_HARD_MIN = 180
-const MAIN_MIN_WIDTH = 560
-const PANEL_RESIZE_HANDLE_WIDTH = 5
+const LEFT_RESIZE_HANDLE_WIDTH = 4
+const RIGHT_RESIZE_HANDLE_WIDTH = 3
 
 function clampWidth(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -52,19 +62,6 @@ function persistBoolean(key: string, value: boolean): void {
   writeBrowserStorageItem(key, value ? '1' : '0')
 }
 
-function readStoredRightPanelMode(): RightPanelMode {
-  const raw = readBrowserStorageItem(RIGHT_PANEL_MODE_KEY)
-  return raw === 'files' || raw === 'todo' || raw === 'changes' || raw === 'browser' ? raw : null
-}
-
-function persistRightPanelMode(mode: RightPanelMode): void {
-  if (mode === 'files' || mode === 'todo' || mode === 'changes' || mode === 'browser') {
-    writeBrowserStorageItem(RIGHT_PANEL_MODE_KEY, mode)
-  } else {
-    removeBrowserStorageItem(RIGHT_PANEL_MODE_KEY)
-  }
-}
-
 function fitWorkbenchWidths(
   containerWidth: number,
   leftWidth: number,
@@ -72,8 +69,8 @@ function fitWorkbenchWidths(
   panels: { leftPanelVisible: boolean; rightPanelVisible: boolean }
 ): { left: number; right: number } {
   const handleWidth =
-    (panels.leftPanelVisible ? PANEL_RESIZE_HANDLE_WIDTH : 0) +
-    (panels.rightPanelVisible ? PANEL_RESIZE_HANDLE_WIDTH : 0)
+    (panels.leftPanelVisible ? LEFT_RESIZE_HANDLE_WIDTH : 0) +
+    (panels.rightPanelVisible ? RIGHT_RESIZE_HANDLE_WIDTH : 0)
   const usableWidth = Math.max(0, containerWidth - handleWidth)
 
   if (!panels.leftPanelVisible) {
@@ -156,7 +153,8 @@ export function useWorkbenchLayout({
   route: AppRoute
   workspaceRoot: string
 }) {
-  const [rightPanelMode, setRightPanelMode] = useState<RightPanelMode>(readStoredRightPanelMode)
+  const workspaceKey = normalizeWorkspaceKey(workspaceRoot)
+  const [rightPanelTabs, setRightPanelTabs] = useState<RightPanelTabsState>({ tabs: [], activeTabId: null })
   const [filePreviewTarget, setFilePreviewTarget] = useState<WorkspaceFileTarget | null>(null)
   const [leftSidebarWidth, setLeftSidebarWidth] = useState(() =>
     readStoredWidth(LEFT_PANEL_WIDTH_KEY, LEFT_PANEL_DEFAULT)
@@ -164,13 +162,17 @@ export function useWorkbenchLayout({
   const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(() =>
     readStoredBoolean(LEFT_PANEL_COLLAPSED_KEY, false)
   )
+  // v3：宽度偏好持久（用户拖动优先）；无偏好时首开按 45% 现算。
+  const [hasStoredRightWidth] = useState(() => Boolean(readBrowserStorageItem(RIGHT_PANEL_WIDTH_KEY)))
   const [rightSidebarWidth, setRightSidebarWidth] = useState(() =>
-    readStoredWidth(RIGHT_PANEL_WIDTH_KEY, RIGHT_PANEL_DEFAULT)
+    readStoredWidth(RIGHT_PANEL_WIDTH_KEY, RIGHT_PANEL_MIN)
   )
   const shellRef = useRef<HTMLDivElement | null>(null)
   const previewThreadId = useRef<string | null>(activeThreadId)
   const autoOpenedPreviewUrlRef = useRef<string | null>(null)
-  const rightPanelVisible = rightPanelMode !== null
+  const activeTab = rightPanelTabs.tabs.find((tab) => tab.id === rightPanelTabs.activeTabId) ?? null
+  const rightPanelMode: RightPanelMode | null = (activeTab?.type as RightPanelMode | null) ?? null
+  const rightPanelVisible = activeTab !== null
 
   useEffect(() => {
     persistWidth(LEFT_PANEL_WIDTH_KEY, leftSidebarWidth)
@@ -184,9 +186,19 @@ export function useWorkbenchLayout({
     persistWidth(RIGHT_PANEL_WIDTH_KEY, rightSidebarWidth)
   }, [rightSidebarWidth])
 
+  // 从关闭态打开首个 tab：v3 首开比率 45%（无持久偏好时），夹在 [320, 760]。
   useEffect(() => {
-    persistRightPanelMode(rightPanelMode)
-  }, [rightPanelMode])
+    if (!rightPanelVisible || hasStoredRightWidth) return
+    const containerWidth = shellRef.current?.clientWidth ?? window.innerWidth
+    const desired = clampWidth(
+      Math.round(containerWidth * RIGHT_PANEL_FIRST_OPEN_RATIO),
+      RIGHT_PANEL_MIN,
+      RIGHT_PANEL_MAX
+    )
+    setRightSidebarWidth((current) => (current === desired ? current : desired))
+    // 只在首开动作时计算一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rightPanelVisible])
 
   useEffect(() => {
     const onPreview = (event: Event): void => {
@@ -196,21 +208,25 @@ export function useWorkbenchLayout({
         ...detail,
         workspaceRoot: detail.workspaceRoot ?? workspaceRoot
       })
-      setRightSidebarWidth((width) => Math.max(width, CODE_PANEL_PREFERRED))
-      setRightPanelMode('file')
+      openTabOfType('file', { filePath: detail.path })
     }
 
     window.addEventListener(WORKSPACE_FILE_PREVIEW_EVENT, onPreview)
     return () => window.removeEventListener(WORKSPACE_FILE_PREVIEW_EVENT, onPreview)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceRoot])
 
   useEffect(() => {
     if (previewThreadId.current === activeThreadId) return
     previewThreadId.current = activeThreadId
     autoOpenedPreviewUrlRef.current = null
-    if (rightPanelMode === 'browser') setRightPanelMode(null)
-    if (rightPanelMode === 'file') {
-      setRightPanelMode(null)
+    if (rightPanelMode === 'browser' || rightPanelMode === 'file') {
+      setRightPanelTabs((state) => {
+        let next = state
+        if (rightPanelMode === 'browser') next = closeTab(next, state.activeTabId ?? '')
+        if (rightPanelMode === 'file') next = closeTab(next, state.activeTabId ?? '')
+        return next
+      })
       setFilePreviewTarget(null)
     }
   }, [activeThreadId, rightPanelMode])
@@ -219,7 +235,7 @@ export function useWorkbenchLayout({
     if (!latestAutoOpenDevPreviewUrl || route !== 'chat') return
     if (autoOpenedPreviewUrlRef.current === latestAutoOpenDevPreviewUrl) return
     autoOpenedPreviewUrlRef.current = latestAutoOpenDevPreviewUrl
-    setRightPanelMode('browser')
+    openTabOfType('browser')
   }, [latestAutoOpenDevPreviewUrl, route])
 
   useLayoutEffect(() => {
@@ -242,8 +258,39 @@ export function useWorkbenchLayout({
     return () => window.removeEventListener('resize', sync)
   }, [leftSidebarCollapsed, leftSidebarWidth, rightPanelVisible, rightSidebarWidth])
 
+  /** #150 U1：按类型开 tab（同型已开→激活不重复；file 型同路径去重）。 */
+  const openTabOfType = (type: RightPanelTabType, extras?: { filePath?: string; threadId?: string }): void => {
+    setRightPanelTabs((state) => openTab(state, createTab(type, workspaceKey, extras)))
+  }
+
   const toggleRightPanelMode = (nextMode: Exclude<RightPanelMode, null>): void => {
-    setRightPanelMode((current) => (current === nextMode ? null : nextMode))
+    setRightPanelTabs((state) => {
+      const current = state.tabs.find((tab) => tab.id === state.activeTabId) ?? null
+      if (current && current.type === nextMode) return closeTab(state, current.id)
+      return openTab(state, createTab(nextMode, workspaceKey))
+    })
+  }
+
+  /** 兼容缝（计划控制器/事件面沿用旧形态）：null=收面板，非 null=开对应 tab。 */
+  const setRightPanelMode = (mode: RightPanelMode): void => {
+    if (mode === null) {
+      setRightPanelTabs((state) => ({ tabs: state.tabs, activeTabId: null }))
+      return
+    }
+    openTabOfType(mode)
+  }
+
+  const selectRightPanelTab = (tabId: string): void => {
+    setRightPanelTabs((state) => activateTab(state, tabId))
+  }
+
+  const closeRightPanelTab = (tabId: string): void => {
+    setRightPanelTabs((state) => closeTab(state, tabId))
+  }
+
+  const closeRightPanel = (): void => {
+    setRightPanelTabs((state) => ({ tabs: state.tabs, activeTabId: null }))
+    setFilePreviewTarget(null)
   }
 
   const toggleLeftSidebar = (): void => {
@@ -254,7 +301,7 @@ export function useWorkbenchLayout({
     if (latestDevPreviewUrl) {
       autoOpenedPreviewUrlRef.current = latestDevPreviewUrl
     }
-    setRightPanelMode('browser')
+    openTabOfType('browser')
   }
 
   const beginLeftResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -336,15 +383,22 @@ export function useWorkbenchLayout({
   return {
     beginLeftResize,
     beginRightResize,
+    closeRightPanel,
+    closeRightPanelTab,
     filePreviewTarget,
     leftSidebarCollapsed,
     leftSidebarWidth,
     openDevPreview,
+    openTabOfType,
     rightPanelMode,
+    rightPanelTab: activeTab as RightPanelTab | null,
+    rightPanelTabs,
     rightPanelVisible,
     rightSidebarWidth,
+    selectRightPanelTab,
     setFilePreviewTarget,
     setRightPanelMode,
+    setRightPanelTabs,
     setRightSidebarWidth,
     shellRef,
     toggleLeftSidebar,

@@ -12,12 +12,23 @@ import {
   ListTodo,
   Loader2,
   MessageCircleMore,
+  Package,
   RefreshCw
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SlotOutlet } from '../../slots/SlotOutlet'
 
-export type RightPanelMode = 'files' | 'todo' | 'changes' | 'browser' | 'file' | 'plan' | null
+/** #150 U1 tab 化后=活动 tab 的类型（'side'/'artifacts' 为 U1/U3 新增面）。 */
+export type RightPanelMode =
+  | 'files'
+  | 'todo'
+  | 'changes'
+  | 'browser'
+  | 'file'
+  | 'plan'
+  | 'side'
+  | 'artifacts'
+  | null
 
 type Props = {
   rightPanelMode: RightPanelMode
@@ -29,8 +40,8 @@ type Props = {
   sideChatEnabled?: boolean
   onOpenSideChat?: () => void
   conversationFileCount?: number
-  filesFloatingOpen?: boolean
-  onToggleFilesFloating?: () => void
+  /** #150 U1 tab 化：文件钮开右栏 files tab（浮层退役）。 */
+  onToggleFilesPanel?: () => void
 }
 
 export function WorkbenchTopBar({
@@ -43,8 +54,7 @@ export function WorkbenchTopBar({
   sideChatEnabled = true,
   onOpenSideChat,
   conversationFileCount = 0,
-  filesFloatingOpen = false,
-  onToggleFilesFloating
+  onToggleFilesPanel
 }: Props): ReactElement {
   const { t } = useTranslation(['common', 'settings'])
   // B0-R7 业主批 2026-11-19:「打开方式」编辑器选择菜单本体已移除（含触发按钮与
@@ -55,6 +65,7 @@ export function WorkbenchTopBar({
   const [applyingGuiUpdate, setApplyingGuiUpdate] = useState(false)
   const items = [
     { mode: 'files' as const, label: t('rightPanelFiles'), icon: Files },
+    { mode: 'artifacts' as const, label: t('rightPanelTabArtifacts'), icon: Package },
     { mode: 'todo' as const, label: t('rightPanelTodo'), icon: ListTodo },
     ...(planPanelEnabled ? [{ mode: 'plan' as const, label: t('rightPanelPlan'), icon: ClipboardList }] : []),
     { mode: 'changes' as const, label: t('rightPanelChanges'), icon: FileEdit },
@@ -224,17 +235,15 @@ export function WorkbenchTopBar({
       ) : null}
 
       {items.map((item) => {
-        const active = item.mode === 'files'
-          ? filesFloatingOpen || rightPanelMode === item.mode
-          : rightPanelMode === item.mode
+        const active = rightPanelMode === item.mode
         const Icon = item.icon
         return (
           <button
             key={item.mode}
             type="button"
             onClick={() => {
-              if (item.mode === 'files' && onToggleFilesFloating) {
-                onToggleFilesFloating()
+              if (item.mode === 'files' && onToggleFilesPanel) {
+                onToggleFilesPanel()
                 return
               }
               onToggleRightPanelMode(item.mode)

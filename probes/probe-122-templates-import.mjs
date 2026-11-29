@@ -201,12 +201,16 @@ check('S6/delete', 'deleteDocsTemplate 删除生效（docs 库回 41）',
 
 console.log('== Phase W: shell re-wiring static assertions ==');
 {
+  // B0-R1b 渲染端重编（#165 S5 批尾）口径翻转：①R1 壳本地 JSON 库退路清退——
+  // docs 不可达=具名错误（fail-closed），不再「退回壳本地库」；②R3 壟本地 DOCX
+  // 侧车（templates:save-source / templateSources）退役——原件上传链保留走 docs。
   const ipc = existsSync(IPC_TS) ? readFileSync(IPC_TS, 'utf8') : '';
-  check('W1/list改道', 'ipc.ts templates:list 改道 listDocsLibrary（docs 不可达具名退回本地）',
-    ipc.includes("put('templates:list', async () =>") && ipc.includes('listDocsLibrary') && ipc.includes('退回壳本地库'));
-  check('W2/save-delete改道', 'ipc.ts templates:save/delete 改道 saveDocsTemplate/deleteDocsTemplate（save-source 不动=#116 边界）',
+  check('W1/list改道', 'ipc.ts templates:list 改道 listDocsLibrary（B0-R1b：壳本地退路清退，零「退回壳本地库」回落）',
+    ipc.includes("put('templates:list', async () =>") && ipc.includes('listDocsLibrary')
+    && !ipc.includes('退回壳本地库'));
+  check('W2/save-delete改道', 'ipc.ts templates:save/delete 改道 saveDocsTemplate/deleteDocsTemplate（B0-R1b R3：save-source 侧车退役零残留）',
     ipc.includes('saveDocsTemplate') && ipc.includes('deleteDocsTemplate')
-    && ipc.includes("put('templates:save-source', (payload) => ctx.templateSources.save(requireRecord(payload)))"));
+    && !ipc.includes("put('templates:save-source'"));
   const index = existsSync(INDEX_TS) ? readFileSync(INDEX_TS, 'utf8') : '';
   check('W3/一次性标记', 'index.ts 导入钩子带一次性完成标记（template-import-122.json）',
     index.includes('template-import-122.json') && index.includes('importTemplatesOnce'));

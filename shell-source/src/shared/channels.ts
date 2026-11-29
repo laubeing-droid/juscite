@@ -82,6 +82,7 @@ export const INVOKE_CHANNELS = [
   'file:create-workspace',
   'file:create-workspace-directory',
   'file:save-workspace-clipboard-image',
+  'file:save-workspace-file-as',
   'clipboard:read-image',
   'file:rename-workspace-entry',
   'file:delete-workspace-entry',
@@ -95,7 +96,8 @@ export const INVOKE_CHANNELS = [
   // 桩），能力经 docs 插件 learn_template/模板库既有链承接（plugin 工具面）。
   'templates:list',
   'templates:save',
-  'templates:save-source',
+  // B0-R1b R3（#165 S5 批尾）：templates:save-source 通道随壳本地 DOCX 侧车退役
+  // （原件上传链保留走 docs；旧用户数据文件留存）。
   'templates:delete',
   'document:material:extract',
   'history:list',

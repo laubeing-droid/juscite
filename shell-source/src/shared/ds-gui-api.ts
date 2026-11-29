@@ -56,9 +56,7 @@ import type {
 // generateDocumentFromTemplate 三死面退役；TemplateGenerateWithMaterials* 保留——
 // 文书写作 agent 内联管线（document-writing-agent）仍在消费。
 import type {
-  UserTemplate,
-  TemplateSourceSaveRequest,
-  TemplateSourceSaveResult
+  UserTemplate
 } from './user-templates'
 import type {
   DocumentHistoryRecord,
@@ -353,6 +351,10 @@ export type DsGuiApi = {
   saveWorkspaceClipboardImage: (
     payload: WorkspaceClipboardImageSavePayload
   ) => Promise<WorkspaceClipboardImageSaveResult>
+  /** #152 U3 产物下载：工作区文件另存（保存对话框；canceled=false 且 ok=false 仅在取消）。 */
+  saveWorkspaceFileAs: (
+    payload: WorkspaceFileTarget & { suggestedName?: string }
+  ) => Promise<{ ok: boolean; path?: string; savedAt?: string; message?: string; canceled?: boolean }>
   readClipboardImage: () => Promise<ClipboardImageReadResult>
   renameWorkspaceEntry: (
     payload: WorkspaceEntryRenamePayload
@@ -373,10 +375,6 @@ export type DsGuiApi = {
   listUserTemplates: () => Promise<UserTemplate[]>
   /** Save a user template (create or update) */
   saveUserTemplate: (template: UserTemplate) => Promise<{ ok: true } | { ok: false; message: string }>
-  /** Retain the original DOCX package for format-preserving export */
-  saveUserTemplateSource: (
-    payload: TemplateSourceSaveRequest
-  ) => Promise<TemplateSourceSaveResult>
   /** Delete a user template */
   deleteUserTemplate: (id: string) => Promise<{ ok: true } | { ok: false; message: string }>
   /** Extract plain text from an uploaded case material */
