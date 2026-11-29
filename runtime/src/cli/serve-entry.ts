@@ -32,6 +32,8 @@ import { createFileMemoryTurnResolver } from '../memory/memory-injector.js';
 import { DEFAULT_ATTACHMENT_STORE_CONFIG, FileAttachmentStore } from '../attachments/attachment-store.js';
 import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js';
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
+import { compactThread, estimateItems } from '../server/thread-ops.js';
+import type { TurnItem } from '../contract/types.js';
 import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
 import { createPiToolCatalog } from '../tools/pi-tool-catalog.js';
 import { delimiter } from 'node:path';
@@ -300,6 +302,40 @@ function main(): void {
   // #165 S2：生产 CLI 只有 Pi——JUSCITE_DELEGATE=stub 是唯一显式 stub 通道
   // （探针显式入口；无配置不再静默回落 stub=旧自动回落退役，§6.1 行1）。
   const delegateKind: 'pi' | 'stub' = process.env.JUSCITE_DELEGATE === 'stub' ? 'stub' : 'pi';
+  // #165 S4.2 ⑧⑪：压缩意图缝 + 自动空间检查（同一压缩原语 compactThread）。
+  // 摘要 = piDelegate.summarizeItems 同一 Pi 供应商流（pi 分支构造后惰性引用；
+  // stub 分支 = 无 summarizer，compactThread 本地文摘回退具名）。忙时手动/
+  // 工具只记意图，execute 前 / prepareNextTurn 边界执行。
+  const pendingCompactions = new Set<string>();
+  const compactionBusy = new Set<string>();
+  const COMPACT_AUTO_THRESHOLD_TOKENS = Number(process.env.JUSCITE_COMPACT_AUTO_TOKENS) || 140_000;
+  const compactionHooks = {
+    schedule: (threadId: string): void => {
+      pendingCompactions.add(threadId);
+    },
+    summarizer: (head: TurnItem[], signal?: AbortSignal) => piDelegate!.summarizeItems(head, signal),
+    pendingIntent: (threadId: string): boolean => pendingCompactions.has(threadId) || compactionBusy.has(threadId),
+    runPending: async (threadId: string): Promise<boolean> => {
+      if (!pendingCompactions.delete(threadId)) return false;
+      if (compactionBusy.has(threadId)) return false;
+      compactionBusy.add(threadId);
+      try {
+        await compactThread(store, bus, threadId, {
+          reason: 'scheduled compaction (accepted while busy)',
+          summarizer: piDelegate ? piDelegate.summarizeItems.bind(piDelegate) : undefined,
+        });
+        return true;
+      } finally {
+        compactionBusy.delete(threadId);
+      }
+    },
+    overBudget: (threadId: string): boolean => {
+      const committed = store.listTurnsOfThread(threadId).filter((t) => t.status !== 'queued' && t.status !== 'running');
+      const items: TurnItem[] = [];
+      for (const t of committed) items.push(...store.listItemsOfTurn(t.id));
+      return estimateItems(items) > COMPACT_AUTO_THRESHOLD_TOKENS;
+    },
+  };
   // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
   // diagnostics, never a boot failure; registration is scheduled 250ms out
   // with an unref'd timer so startup never waits on an MCP handshake.
@@ -357,6 +393,8 @@ function main(): void {
     // 回合归属一次）；冲突具名拒绝；mcp_call 对真实目标再校验本轮可见权限与
     // 参数。DSH 宿主在下方装配——经 dshHostRef 惰性取（挂载前目录诚实空面，
     // 结算后逐请求刷新可见）。
+      // #165 S4.2 ⑧⑪：压缩意图缝 compactionHooks 已在 delegateKind 选择上方声明
+    //（stub 分支无 summarizer；本分支经 PiDelegate opts.compaction 接入）。
     const piToolCatalog = createPiToolCatalog({
       store,
       bus,
@@ -394,6 +432,9 @@ function main(): void {
         toolDirectory: (turn) => piToolCatalog.liveDirectory(turn),
         // #165 S3：office fallback 资格随回合取消/结束清除
         officeFallback,
+        // #165 S4.2 ⑧⑪：压缩意图缝（忙时延后 + 自动空间检查）+ 持久正本读取
+        // （Store 传第 3 参=投影恢复数据源）
+        compaction: compactionHooks,
         // S2 提示词层系统指引（B5 法源指引；旧核 AGENTS.md project-rules 通道
         // 随 sidecar 退役，Pi 以 Agent systemPrompt 承载）
         ...(legalGuidance.length > 0 ? { systemGuidance: legalGuidance } : {}),
@@ -454,6 +495,8 @@ function main(): void {
   // a turn row left 'running' by a killed process would block its thread
   // forever (owner-visible: one dead turn locked the 你好 thread across
   // restarts). Converge leftovers to aborted before the listener opens.
+  // #165 S4.1 ④：queued（未执行排队）不混入清扫——条目保留可见，恢复由用户
+  // 主动继续（具名行报告 pending 面）。
   let recovered = 0;
   for (const t of store.listRunningTurns()) {
     store.updateTurn(t.id, { status: 'aborted' });
@@ -576,6 +619,16 @@ function main(): void {
     attachmentStore,
     delegation,
     toolCatalog,
+    // #165 S4.2 ⑪：压缩缝（/compact 与 compress-context 路由共用——忙时 schedule
+    // 意图，闲时直接原语执行；summarizer = 同一 Pi 供应商流摘要请求）
+    ...(piDelegate
+      ? {
+          compaction: {
+            schedule: compactionHooks.schedule,
+            summarizer: piDelegate.summarizeItems.bind(piDelegate),
+          },
+        }
+      : {}),
     // 批2-03：密文桥 face（null 时省略字段 = 缺省不注入，语义同 undefined）
     ...(hostKeychain ? { hostKeychain } : {}),
     // 批4-01：DSH 插件 client 半端出线面（GET /v1/dsh/client-bundles 读）

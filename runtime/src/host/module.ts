@@ -18,20 +18,23 @@
  */
 import type { Handler } from '../server/router.js';
 import type { ThreadRecord, TurnRecord, TurnItem, EventKind, ContractEvent, RuntimeEvent } from '../contract/types.js';
-import type { KernelSessionOps } from '../server/thread-ops.js';
 import type { ModelCatalog } from '../server/model-face.js';
 import type { UserInputResolution } from '../server/user-input-gate.js';
 import type { GuiPlanContext } from '../shared/gui-plan.js';
 import type { ToolResultIsError } from '../tools/tool-result.js';
 
 // ---------------------------------------------------------------------------
-// ServiceKey：注入面封闭清单（§2.1 窄服务面，18 键）
+// ServiceKey：注入面封闭清单（§2.1 窄服务面）
 // ---------------------------------------------------------------------------
 
 /** 服务键运行时清单与类型单一真源：数组派生类型，白名单即枚举
- * （禁字符串随意扩展，§1.2）。顺序即 §1.2 原文顺序。 */
+ * （禁字符串随意扩展，§1.2）。顺序即 §1.2 原文顺序。
+ * #165 S4.2/§6.1 行3 清退注记：原 'kernel' 键（ModuleKernelService =
+ * KernelSessionOps，旧内核会话 fork/summarize 窄面）随旧核退役移除——
+ * 模块不再有任何旧内核通道；历史读取走只读迁移映射
+ * （store/opencode-legacy.ts）。 */
 export const SERVICE_KEYS = [
-  'store', 'kernel', 'attachments', 'approvalGate', 'userInputGate',
+  'store', 'attachments', 'approvalGate', 'userInputGate',
   'knowledge', 'memory', 'learning', 'delegation', 'dataCompliance',
   'toolCatalog', 'codexAuth', 'modelCatalog', 'officeFallback',
   'events', 'routes', 'tools', 'capabilities',
@@ -50,8 +53,10 @@ export interface ModuleStoreService {
   listItemsOfTurn(turnId: string): TurnItem[];
 }
 
-/** kernel —— 内核会话操作（真实 KernelSessionOps 形状；不暴露 sidecar 生命周期）。 */
-export type ModuleKernelService = KernelSessionOps;
+/** #165 S4.2/§6.1 行3 清退注记：原 kernel 服务窄面（ModuleKernelService =
+ * KernelSessionOps，旧内核会话 fork/summarize）随旧核退役移除——'kernel'
+ * 键已出 SERVICE_KEYS 封闭清单；模块历史读取走只读迁移映射
+ * （store/opencode-legacy.ts）。 */
 
 /** attachments —— 内容寻址窄面（不暴露物理路径）。载荷形状 = 附件面 wire 形状。 */
 export interface ModuleAttachmentsService {
@@ -160,7 +165,6 @@ export interface ModuleEventsService {
 /** 注入面（§1.2）：`services` 只含声明过的键，未声明访问 = undefined（fail closed）。 */
 export type ModuleServices = Readonly<Partial<{
   store: ModuleStoreService;
-  kernel: ModuleKernelService;
   attachments: ModuleAttachmentsService;
   approvalGate: ModuleApprovalGateService;
   userInputGate: ModuleUserInputGateService;

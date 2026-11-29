@@ -33,6 +33,12 @@ export type QueuedUserMessage = {
   /** #101 会话引用批注: quote blocks riding with the queued message. */
   quoted?: QuotedRef[]
   /**
+   * #165 S4.1：服务端排队接纳回执——runtime 稳定回合 id（同 clientRequestId
+   * 重试幂等返回原接纳；移除排队卡 = interrupt 该 queued 回合；其 turn_started
+   * 到达后本条出队）。
+   */
+  turnId?: string
+  /**
    * Optional GUI plan context forwarded to Juscite. The renderer
    * attaches it for plan/refine turns so the runtime can advertise
    * the native `create_plan` tool and gate the write to the reserved

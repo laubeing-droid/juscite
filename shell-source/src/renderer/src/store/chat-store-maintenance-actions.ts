@@ -582,46 +582,53 @@ export function createMaintenanceActions(
     const idx = state.blocks.findIndex((b) => b.id === userBlockId && b.kind === 'user')
     if (idx < 0) return
 
-    // Drop the target user block and everything after it. The runtime keeps
-    // the old items on disk; this only truncates what the UI shows. A future
-    // reload of this thread will surface the old items again — acceptable
-    // tradeoff while no rewind endpoint is exposed by the runtime.
-    const trimmedBlocks = state.blocks.slice(0, idx)
-
-    const droppedUserIds = state.blocks
-      .slice(idx)
-      .filter((b) => b.kind === 'user')
-      .map((b) => b.id)
-    const turnStartedAtByUserId = { ...state.turnStartedAtByUserId }
-    const turnDurationByUserId = { ...state.turnDurationByUserId }
-    const turnReasoningFirstAtByUserId = { ...state.turnReasoningFirstAtByUserId }
-    const turnReasoningLastAtByUserId = { ...state.turnReasoningLastAtByUserId }
-    for (const id of droppedUserIds) {
-      delete turnStartedAtByUserId[id]
-      delete turnDurationByUserId[id]
-      delete turnReasoningFirstAtByUserId[id]
-      delete turnReasoningLastAtByUserId[id]
+    // #165 S4.2 ⑩（编辑后重发=分支）：定位源用户轮 → 其之前用现有 fork 接口
+    // 建分支（beforeTurnId 锚：只克隆已提交历史；在途不入分支）→ 在分支里再发
+    // 一次。原线程与其外部副作用留在原账可查询；源回合及其后不被删除（旧
+    // 「只改界面块后发原线程」的失忆/重放路径随本口径退役）。runtime 的
+    // user_message item id 形状 = item_<turnId>_user（TurnManager 持久化惯例）。
+    const activeThreadId = state.activeThreadId
+    const p0 = getProvider()
+    const sourceTurnId =
+      userBlockId.startsWith('item_') && userBlockId.endsWith('_user')
+        ? userBlockId.slice('item_'.length, userBlockId.length - '_user'.length)
+        : null
+    if (!sourceTurnId || !activeThreadId || typeof p0.forkThread !== 'function') {
+      // 无法定位源回合（异常块形状）或提供方不支持 fork：具名失败，不做静默近似
+      set({ error: i18n.t('common:rewindBusyError') })
+      return
     }
-
-    sseAbortRef.current?.abort()
-    sseAbortRef.current = null
-    clearBusyWatchdog()
-
-    set({
-      blocks: trimmedBlocks,
-      liveReasoning: '',
-      liveAssistant: '',
-      currentTurnId: null,
-      currentTurnUserId: null,
-      turnStartedAtByUserId,
-      turnDurationByUserId,
-      turnReasoningFirstAtByUserId,
-      turnReasoningLastAtByUserId,
-      queuedMessages: [],
-      error: null
-    })
-
-    await get().sendMessage(trimmed)
+    try {
+      const parentThread =
+        state.threads.find((thread) => thread.id === activeThreadId) ?? {
+          id: activeThreadId,
+          title: activeThreadId.slice(0, 8)
+        }
+      const forked = await p0.forkThread!(activeThreadId, { beforeTurnId: sourceTurnId })
+      saveThreadForkRegistry(
+        markThreadFork(
+          forked.id,
+          parentThread,
+          {
+            createdAt: forked.forkedAt ?? new Date().toISOString(),
+            forkedFromMessageCount: forked.forkedFromMessageCount ?? forkedMessageCount(state.blocks.slice(0, idx)),
+            forkedFromTurnCount: forked.forkedFromTurnCount ?? forkedTurnCount(state.blocks.slice(0, idx))
+          },
+          readThreadForkRegistry()
+        )
+      )
+      // 切到分支再发一次（重发文本进分支；原回合块留在原账）
+      await get().refreshThreads()
+      await get().selectThread(forked.id)
+      await get().sendMessage(trimmed)
+    } catch (e) {
+      set({
+        error: formatRuntimeError(e),
+        ...(shouldOpenSettingsForError(e)
+          ? { route: 'settings' as const, settingsSection: 'agents' as const }
+          : {})
+      })
+    }
   },
 
   resolveApproval: async (blockId, decision) => {

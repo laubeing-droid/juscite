@@ -55,6 +55,11 @@ export interface TurnRecord {
    * null = free-form plan turn). Persisted so the MCP executor's parity
    * resolution (original resolveReservedTarget) survives process restarts. */
   gui_plan?: string | null;
+  /** #165 S4.1 ①：排队接纳的稳定请求 ID（幂等接纳键；重复 POST 返回原接纳
+   * 记录）。 */
+  client_request_id?: string | null;
+  /** #165 S4.1 ①：提交时的模型选择（排队最少提交态；FIFO 取出时随回合执行）。 */
+  model?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -112,6 +117,9 @@ export type EventKind =
   | 'item_created'
   | 'item_updated'
   | 'item_completed'
+  // #165 S4.1 ⑤：持久撤销墓碑（停止并丢弃）——items 表摘除 + 事件账本留痕，
+  // SSE 从零重放/刷新后的二次投影据此收口，被丢弃块不再复活
+  | 'item_removed'
   | 'assistant_text_delta'
   | 'assistant_reasoning_delta'
   | 'tool_call_started'
@@ -285,7 +293,10 @@ export interface ThreadTodoList {
   updatedAt: string;
 }
 
-/** POST /v1/threads/{id}/compact response (original CompactResponse, contracts/turns.js). */
+/** POST /v1/threads/{id}/compact response (original CompactResponse, contracts/turns.js).
+ * #165 S4.2 ⑪（§6.1 行3）：kernelFolded 随旧核 KernelSessionOps 清退——压缩
+ * 正本 = Juscite 持久历史（compaction item + Pi 供应商流摘要）；兼容面保留
+ * mode/keep_recent/数字型 replaced_tokens。 */
 export interface CompactResponse {
   threadId: string;
   replacedTokens: number;
@@ -294,10 +305,16 @@ export interface CompactResponse {
   sourceDigest?: string;
   digestMarker?: string;
   sourceItemIds?: string[];
-  /** B3-4: true when the kernel session's own context was really summarized
-   * (session.summarize best-effort). Absent/false means the API ledger
-   * compaction stands alone - never a fake success. */
-  kernelFolded?: boolean;
+  /** #165 S4.2 ⑪：忙时手动/工具请求只记意图立即回执——scheduled=true 表示
+   * 已接纳待处理（零已实现节省），实际压缩在下一模型请求安全边界执行后另发
+   * compaction_started/completed。 */
+  scheduled?: boolean;
+  /** 具名说明（接纳待处理/压缩来源等；中文，路由直显）。 */
+  message?: string;
+  /** 摘要来源：'pi-stream'=同一 Pi 供应商流真实摘要请求；'local-digest'=本
+   * 地文摘（无供应商/stub/摘要请求失败回退，具名 stderr）——事实按原始证据
+   * 判断，摘要只用于上下文。 */
+  summarySource?: 'pi-stream' | 'local-digest';
 }
 
 /** POST /v1/sessions/{id}/resume-thread response (original sessions.js - snake_case wire). */
@@ -312,6 +329,11 @@ export interface StartTurnResponse {
   threadId: string;
   turnId: string;
   userMessageItemId: string;
+  /** #165 S4.1 ①：true = 忙线程显式排队接纳（queued 接纳回执；turn_started
+   * 留给 FIFO 实际领取时刻）。 */
+  queued?: boolean;
+  /** #165 S4.1 ①：true = 稳定请求 ID 命中原接纳（幂等重复 POST 返回原记录）。 */
+  duplicate?: boolean;
 }
 
 /** Stable error codes exposed by the original runtime contract. */

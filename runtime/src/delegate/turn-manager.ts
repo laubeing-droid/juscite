@@ -1,8 +1,17 @@
 /**
  * Turn lifecycle manager - single write entry, per-thread serialization.
  * Mirrors original semantics: docs/archaeology/01 §2.4.
+ *
+ * #165 S4.1（方案 §3.4 ①②④⑤⑦）：一线程一活跃回合 + SQLite 持久排队——
+ *  - 队列 = turns.status='queued'（存提交时的请求标识/模型选择/计划/附件/引用
+ *    最少状态），服务端接纳并按 FIFO 调度；未明确排队（queue:true 缺席）的
+ *    POST 对忙线程保留 409 语义。
+ *  - 严格活跃查询 / FIFO pending 列表 / 终态收敛分道（db.ts 拆分）；
+ *    queued→running 原子领取；turn_started 只在实际开始发出。
+ *  - 稳定 clientRequestId 幂等接纳（重复 POST 返回原接纳记录）；前轮 run 的
+ *    订阅/工具/终态收尾（runTurn 返回）才按 FIFO 发下一条给委托。
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { EventBus } from '../server/events.js';
 import type { Store } from '../store/db.js';
 import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
@@ -49,9 +58,27 @@ export type AttachmentTurnResolver = (input: {
 const SILENCE_MS = Number(process.env.JUSCITE_TURN_SILENCE_MS) || 150_000;
 const HARD_CAP_MS = Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000;
 const EVENT_CAP = 10_000;
+/** #165 S4.1 ⑦：候选默认 4 路模型流并发（压测起点；按供应商额度与测量确定
+ * 正式值）。按实际供应商请求/流占用计——处于 runTurn（委托流在途）的回合占
+ * 一路；超额接纳转排队（queue:true）或具名 409。 */
+const MODEL_STREAM_CONCURRENCY = Number(process.env.JUSCITE_MODEL_STREAM_CONCURRENCY) || 4;
+
+/** startTurn 排队/幂等接纳选项（#165 S4.1 ①）。 */
+export interface StartTurnOptions {
+  /** 桌面忙时普通发送显式申请排队：忙线程不再 409 而是落 queued 接纳。 */
+  queue?: boolean;
+  /** 合成稳定请求 ID：同 (thread, id) 重复 POST 返回原接纳记录（幂等）。 */
+  clientRequestId?: string;
+}
 
 export class TurnManager {
   private aborts = new Map<string, AbortController>();
+  /** 当前占模型流名额的回合（runTurn 在途）——并发额度按实际流占用计。 */
+  private readonly activeRuns = new Set<string>();
+  /** FIFO 调度重入守卫（同线程并发 finish 只触发一次派发扫描）。 */
+  private readonly dispatching = new Set<string>();
+  /** steer 幂等：每回合最近一次追加载荷摘要（重复追加返回幂等回执不再入队）。 */
+  private readonly steerDigests = new Map<string, string>();
 
   constructor(
     private store: Store,
@@ -77,7 +104,7 @@ export class TurnManager {
     private delegation?: { pendingOfTurn(turnId: string): boolean },
   ) {}
 
-  startTurn(threadId: string, params: StartTurnParams): StartTurnResponse {
+  startTurn(threadId: string, params: StartTurnParams, options: StartTurnOptions = {}): StartTurnResponse {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
     if (!params.prompt || typeof params.prompt !== 'string') {
@@ -104,19 +131,63 @@ export class TurnManager {
       if (!verdict.ok) throw new RuntimeApiError('validation_error', `invalid quoted: ${verdict.issues.join('; ')}`, 400);
       quoted = verdict.refs.length > 0 ? verdict.refs : undefined;
     }
+    // #165 S4.1 ③：办案线程只允许同案上下文——引用批注的源线程与办案线程
+    // 案件归属冲突时具名拒绝（跨案用新空对话与新范围，accept 门即拦）。
+    if (thread.case_id && quoted?.length) {
+      for (const ref of quoted) {
+        const source = this.store.getThread(ref.sourceThread);
+        if (source?.case_id && source.case_id !== thread.case_id) {
+          throw new RuntimeApiError(
+            'validation_error',
+            `quoted source thread ${ref.sourceThread} belongs to case ${source.case_id}, thread is bound to case ${thread.case_id} (cross-case context requires a new conversation)`,
+            400,
+          );
+        }
+      }
+    }
+    // #165 S4.1 ①：稳定请求 ID 幂等接纳——重复 POST 返回原接纳记录（不重复
+    // 消费任何有副作用的前置动作，如 inline 附件上传；HTTP 路由先查此键再上传）。
+    if (options.clientRequestId) {
+      const existing = this.store.findTurnByClientRequest(threadId, options.clientRequestId);
+      if (existing) {
+        const existingItem = this.store.listItemsOfTurn(existing.id).find((i) => i.kind === 'user_message');
+        return {
+          threadId,
+          turnId: existing.id,
+          userMessageItemId: existingItem?.id ?? `item_${existing.id}_user`,
+          ...(existing.status === 'queued' ? { queued: true } : {}),
+          duplicate: true,
+        };
+      }
+    }
+    // #165 S4.1 ②：忙判定 = 严格活跃（running）∪ FIFO pending（queued）∪
+    // 模型流并发额度占满。忙时：queue:true → 落 queued 接纳；未明确排队 →
+    // 保留 409 语义（具名区分三种忙因）。
     const running = this.store.runningTurnOfThread(threadId);
-    if (running) {
-      throw new RuntimeApiError('turn_in_progress', `thread ${threadId} already has a running turn`, 409);
+    const pending = this.store.pendingTurnsOfThread(threadId);
+    const capacityFull = this.activeRuns.size >= MODEL_STREAM_CONCURRENCY;
+    const busy = Boolean(running) || pending.length > 0 || capacityFull;
+    if (busy && options.queue !== true) {
+      const reason = running
+        ? `thread ${threadId} already has a running turn`
+        : pending.length > 0
+          ? `thread ${threadId} has ${pending.length} queued turn(s) pending (resend with queue:true to enqueue)`
+          : `model stream concurrency at capacity (${MODEL_STREAM_CONCURRENCY}); resend with queue:true to enqueue`;
+      throw new RuntimeApiError('turn_in_progress', reason, 409);
     }
 
     const turn = this.store.createTurn({
       id: `turn_${randomUUID()}`,
       thread_id: threadId,
-      status: 'running',
+      status: busy ? 'queued' : 'running',
       // A9: the turn's effective mode persists (per-turn override, else the
       // thread row's mode) so the create_plan executor's mode gate and the
       // turn wire echo survive process restarts
       mode: params.mode ?? thread.mode,
+      // #165 S4.1 ①：排队提交态最少持久——请求标识 + 模型选择（重启后接纳
+      // 记录仍可幂等返回/由用户主动继续）
+      ...(options.clientRequestId ? { client_request_id: options.clientRequestId } : {}),
+      ...(params.model ? { model: params.model } : {}),
       ...(guiPlan ? { gui_plan: JSON.stringify(guiPlan) } : {}),
     });
     try {
@@ -140,8 +211,13 @@ export class TurnManager {
         ...(params.attachmentIds && params.attachmentIds.length > 0 ? { attachmentIds: params.attachmentIds } : {}),
       };
       this.store.createItem(userItem);
-      this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
+      // #165 S4.1 ②：启动事件只在实际开始发出——queued 接纳只发 item_created
+      // （多窗口/tab/SSE 侧排队输入即时可见），turn_started 留给 FIFO 领取时刻。
       this.bus.emit(threadId, 'item_created', { item: userItem }, { turnId: turn.id, itemId: userItem.id });
+      if (busy) {
+        return { threadId, turnId: turn.id, userMessageItemId: userItem.id, queued: true };
+      }
+      this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
 
       // async execution - POST returns immediately (original contract)
       const ac = new AbortController();
@@ -153,12 +229,59 @@ export class TurnManager {
       // never leave a zombie 'running' row behind: a throw between createTurn
       // and runTurn would block the thread forever (owner-visible 2026-11-15)
       this.finishTurn(turn.id, 'failed', err?.message ?? String(err));
+      this.dispatchNextQueued(threadId);
       throw err;
+    }
+  }
+
+  /** #165 S4.1 ②④：FIFO 派发——前轮 run 的订阅/工具/终态已收尾（runTurn 返回）
+   * 才领取下一条 queued；取出时再验有权（线程在、附件/引用随解析收敛具名失败）；
+   * queued→running 原子领取，turn_started 只在领取成功时发出。 */
+  private dispatchNextQueued(threadId: string): void {
+    if (this.dispatching.has(threadId)) return;
+    this.dispatching.add(threadId);
+    try {
+      for (;;) {
+        if (this.activeRuns.size >= MODEL_STREAM_CONCURRENCY) return;
+        const next = this.store.pendingTurnsOfThread(threadId)[0];
+        if (!next) return;
+        // 取出再验：线程仍在（有权案件/工作区校验——线程被删则该条目具名收敛）
+        if (!this.store.getThread(threadId)) {
+          this.finishTurn(next.id, 'aborted', 'thread deleted while turn was queued');
+          continue;
+        }
+        // SQLite queued→running 原子领取（并发派发恰一次）
+        if (!this.store.claimQueuedTurn(next.id)) continue;
+        const items = this.store.listItemsOfTurn(next.id);
+        const userItem = items.find((i) => i.kind === 'user_message');
+        if (!userItem) {
+          this.finishTurn(next.id, 'failed', 'queued turn lost its user message');
+          continue;
+        }
+        this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: next.id });
+        const params: StartTurnParams = {
+          prompt: userItem.text ?? '',
+          ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
+          ...(userItem.attachmentIds?.length ? { attachmentIds: userItem.attachmentIds } : {}),
+          ...(userItem.quoted?.length ? { quoted: userItem.quoted } : {}),
+          ...(next.model ? { model: next.model } : {}),
+          ...(next.mode ? { mode: next.mode } : {}),
+          ...(parseTurnGuiPlan(next) ? { guiPlan: parseTurnGuiPlan(next) } : {}),
+        };
+        const ac = new AbortController();
+        this.aborts.set(next.id, ac);
+        void this.runTurn(next, params, ac, userItem.quoted).finally(() => this.aborts.delete(next.id));
+        return; // 一线程一次派发一条；其余在前轮收尾后继续
+      }
+    } finally {
+      this.dispatching.delete(threadId);
     }
   }
 
   private async runTurn(turn: TurnRecord, params: StartTurnParams, ac: AbortController, quoted: QuotedRef[] | undefined): Promise<void> {
     const signal = ac.signal;
+    // #165 S4.1 ⑦：本回合占用一路模型流名额（按实际供应商请求/流占用计）
+    this.activeRuns.add(turn.id);
     // A9: the reserved plan context reads back from the persisted turn row
     // (single truth - what startTurn validated and stored is what runs)
     const turnGuiPlan = parseTurnGuiPlan(turn);
@@ -287,7 +410,10 @@ export class TurnManager {
         const thread = this.store.getThread(turn.thread_id);
         attachments = await Promise.race([
           this.attachments({
-            attachmentIds: effectiveAttachmentIds(this.store.listItemsOfThread(turn.thread_id), params.attachmentIds),
+            // #165 S4.1 ③：继承只读该轮开始时认可的已提交前缀（终态且先于本
+            // 回合的回合内的 user 项）——排在本回合之后的输入/附件在未来回合
+            // 才可见（旧整线程遍历会把后入队条目的附件提前取进来）
+            attachmentIds: effectiveAttachmentIds(this.committedPrefixItems(turn), params.attachmentIds),
             threadId: turn.thread_id,
             workspace: thread?.workspace,
             model: params.model ?? thread?.model,
@@ -382,7 +508,26 @@ export class TurnManager {
     } finally {
       clearInterval(watchdog);
       clearTimeout(hardcap);
+      // #165 S4.1 ④⑦：本回合释放模型流名额；此时委托的订阅/工具/终态已收尾
+      // （runTurn 返回 = delegate.execute 已 resolve）——此后才按 FIFO 派发下
+      // 一条 queued（「前轮结束且 Pi 上一 run 收尾才发 Pi」的结构性落点）。
+      this.activeRuns.delete(turn.id);
+      this.dispatchNextQueued(turn.thread_id);
     }
+  }
+
+  /** #165 S4.1 ③：本回合开始时认可的已提交前缀 items——终态（completed/
+   * failed/aborted）且先于本回合的回合内全部 items（工具请求与结果、附件
+   * 继承、引用同源；queued/running 及后至回合一律排除）。 */
+  private committedPrefixItems(turn: TurnRecord): TurnItem[] {
+    const out: TurnItem[] = [];
+    for (const t of this.store.listTurnsOfThread(turn.thread_id)) {
+      if (t.id === turn.id) continue;
+      if (t.status === 'queued' || t.status === 'running') continue;
+      if (t.created_at > turn.created_at) continue;
+      out.push(...this.store.listItemsOfTurn(t.id));
+    }
+    return out;
   }
 
   /** Converge open items then emit the terminal event (original semantics). */
@@ -392,6 +537,7 @@ export class TurnManager {
     if (turn.status !== 'running' && turn.status !== 'queued') return;
     this.store.updateTurn(turnId, { status, error });
     this.convergeOpenItems(turnId, status);
+    this.steerDigests.delete(turnId);
     const kind = status === 'completed' ? 'turn_completed' : status === 'failed' ? 'turn_failed' : 'turn_aborted';
     this.bus.emit(turn.thread_id, kind, { status, text: status === 'completed' ? undefined : error, message: error }, {
       turnId,
@@ -411,33 +557,67 @@ export class TurnManager {
     }
   }
 
-  /** SPEC §4: abort the kernel turn, emit turn_aborted, optional item discard. */
+  /** SPEC §4: abort the kernel turn, emit turn_aborted, optional item discard.
+   * #165 S4.1 ⑦：queued（不活跃）也可停止——排队卡直接收敛 aborted，无委托
+   * 可停；剩余队列按 FIFO 由派发链继续。running 停止后，中止回合的 runTurn
+   * 收尾返回时派发下一条（订阅/工具已收尾）。 */
   interruptTurn(threadId: string, turnId: string, discard = false): void {
     const turn = this.store.getTurn(turnId);
     if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
-    if (turn.status !== 'running') throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
+    if (turn.status !== 'running' && turn.status !== 'queued') {
+      throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
+    }
+    const wasQueued = turn.status === 'queued';
     // mark aborted FIRST so the still-running runTurn converging later cannot
     // flip the terminal event to turn_completed (original semantics: interrupt
     // ends the turn with turn_aborted, arch01 §2.4)
     this.store.updateTurn(turnId, { status: 'aborted' });
     this.bus.emit(threadId, 'turn_aborted', { status: 'aborted' }, { turnId });
-    if (discard) this.store.deleteTurnItemsExcept(turnId, `item_${turnId}_user`);
+    this.steerDigests.delete(turnId);
+    if (discard && !wasQueued) this.discardTurnItems(threadId, turnId);
     // converge open items here: the runTurn-side finishTurn no-ops on this path
     // (turn row already terminal) - the original interruptTurn also finalizes
     // open items with 'aborted' (turn-service finalizeOpenItems)
     this.convergeOpenItems(turnId, 'aborted');
+    if (wasQueued) {
+      // queued 停止：无在途委托；同线程还有别的 queued（无 running 时不会自动
+      // 派发）——维持「恢复由用户主动继续」语义，不越权自动启动。
+      return;
+    }
     this.aborts.get(turnId)?.abort();
     void this.delegate.abort(turn);
   }
 
-  steerTurn(threadId: string, turnId: string, payload: Record<string, unknown>): void {
+  /** #165 S4.1 ⑤「停止并丢弃」的持久撤销面：丢弃项从 items 表摘除（审计留在
+   * events 账本），并按序补发 item_removed 墓碑事件——SSE 从零重放/刷新后的
+   * 二次投影以墓碑收口，被丢弃块不再复活；已发生效果与审计仍可核对。 */
+  private discardTurnItems(threadId: string, turnId: string): void {
+    const keep = `item_${turnId}_user`;
+    for (const item of this.store.listItemsOfTurn(turnId)) {
+      if (item.id === keep) continue;
+      this.bus.emit(threadId, 'item_removed', { itemId: item.id, turnId, discarded: true }, { turnId, itemId: item.id });
+    }
+    this.store.deleteTurnItemsExcept(turnId, keep);
+  }
+
+  /** #165 S4.1 ⑤：/steer 绑定运行中同一回合，适配 Agent.steer()（Pi 安全步
+   * 边界纳入）；重复追加（同回合同载荷）幂等回执不再入队；queued/终态回合
+   * 具名拒绝。返回接纳回执供路由透传。 */
+  steerTurn(threadId: string, turnId: string, payload: Record<string, unknown>): { ok: true; duplicate?: boolean } {
     const turn = this.store.getTurn(turnId);
     if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
     if (turn.status !== 'running') throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
+    const digest = createHash('sha256').update(JSON.stringify(payload ?? {})).digest('hex');
+    if (this.steerDigests.get(turnId) === digest) {
+      return { ok: true, duplicate: true };
+    }
+    this.steerDigests.set(turnId, digest);
     this.bus.emit(threadId, 'turn_steered', payload, { turnId });
-    // queue + inject into the running turn (SPEC §4) - the opencode delegate
-    // appends a session message the kernel queues for the busy turn
+    // queue + inject into the running turn (SPEC §4) - the Pi delegate hands
+    // the message to Agent.steer() (consumed at the next safe step boundary;
+    // the delegate records actual consumption at that boundary)
     void this.delegate.steer?.(turn, payload);
+    return { ok: true };
   }
 }
 

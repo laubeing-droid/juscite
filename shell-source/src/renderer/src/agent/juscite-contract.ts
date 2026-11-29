@@ -419,6 +419,8 @@ export type CoreStartTurnResponseJson = {
   threadId: string
   turnId: string
   userMessageItemId?: string
+  /** #165 S4.1：true = 忙线程显式排队接纳（queued 接纳回执）。 */
+  queued?: boolean
 }
 
 export type CoreAttachmentUploadResponseJson = {

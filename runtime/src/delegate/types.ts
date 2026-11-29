@@ -54,11 +54,10 @@ export interface TurnDelegate {
   steer?(turn: TurnRecord, payload: Record<string, unknown>): Promise<void>;
 }
 
-/** Thread→kernel-session continuity (A1 multi-turn context). */
-export interface ThreadSessions {
-  getThreadSession(threadId: string): string | undefined;
-  setThreadSession(threadId: string, sessionId: string): void;
-}
+/** #165 S4.2/§6.1 行3 清退注记：原 ThreadSessions（线程↔旧 kernel session
+ * 读写缝，getThreadSession/setThreadSession）随旧核退役移除——会话连续性
+ * 正本 = Juscite 持久历史（PiDelegate 直持 Store 做投影恢复；旧 session 的
+ * 具名只读映射面留在 store/db.ts getThreadSession/findThreadBySession）。 */
 
 /**
  * Test seam for the deterministic non-zero usage tier (probe-bug-bh11): an

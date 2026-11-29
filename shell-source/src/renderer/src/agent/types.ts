@@ -529,7 +529,12 @@ export interface AgentProvider {
   clearThreadTodos?(threadId: string): Promise<boolean>
   forkThread?(
     threadId: string,
-    options?: { relation?: 'primary' | 'fork' | 'side'; title?: string }
+    options?: {
+      relation?: 'primary' | 'fork' | 'side'
+      title?: string
+      /** #165 S4.2 ⑩：编辑后重发分支锚——只克隆该回合之前的已提交历史。 */
+      beforeTurnId?: string
+    }
   ): Promise<NormalizedThread>
   resumeSession?(
     sessionId: string,

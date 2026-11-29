@@ -13,7 +13,7 @@ import { EventBus } from './events.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
-import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type KernelSessionOps } from './thread-ops.js';
+import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, resumeThread, setGoal, setTodos, type CompactionSummarizer } from './thread-ops.js';
 import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, OFFICECLI_TOOL_IDS, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
@@ -130,8 +130,11 @@ export interface RuntimeContext {
   store: Store;
   bus: EventBus;
   turns: import('../delegate/turn-manager.js').TurnManager;
-  /** A4: kernel-session continuation for fork/compact (OpenCodeDelegate; absent on the stub). */
-  kernel?: KernelSessionOps;
+  /** #165 S4.2/§6.1 行3：旧 KernelSessionOps（fork/compact 旧 session 联动）
+   * 随旧核清退——续聊/分叉/压缩/查找全部切 Juscite 持久历史。压缩摘要经
+   * compaction 缝（同一 Pi 供应商流 summarizer + 忙时接纳调度；缺省 = 本地
+   * 文摘回退，具名 summarySource）。 */
+  compaction?: { summarizer?: CompactionSummarizer; schedule(threadId: string): void };
   /** A4: GUI tool (goal/todo/create_plan) live-thread resolution (MCP server callback). */
   guiTools?: GuiToolContext;
   /** A6: approval gate - the POST /v1/approvals/{id} face parks/resolves here. */
@@ -1007,7 +1010,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/threads/:id', (_req, m) => {
     const thread = store.getThread(m.params.id!);
     if (!thread) throw { code: 'not_found', message: `thread ${m.params.id} not found` } as any;
+    // #165 S4.1 ②：严格活跃查询 + FIFO pending 分道——详情面报严格 running；
+    // 无 running 但有 queued = 状态 'queued'（重启后排队卡仍可见，桌面 busy
+    // 语义照常成立；恢复由用户主动继续）
     const running = store.runningTurnOfThread(thread.id);
+    const pending = store.pendingTurnsOfThread(thread.id);
     // turns[] with hydrated items (original getThread semantics: ThreadSchema
     // turns[] + per-turn items, dist/server/routes/threads.js) - the shell IM
     // poll loop (waitForAssistantResult) finds its target turn here and the
@@ -1023,10 +1030,13 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       // 一致) - catalog-member rows report their member, legacy rows and the
       // persisted "auto" selection report the primary
       model: threadModelFace(thread.model, ctx.modelCatalog!),
-      status: running ? 'running' : thread.status,
+      status: running ? 'running' : pending.length > 0 ? 'queued' : thread.status,
       turns,
       latestSeq,
       runningTurnId: running?.id,
+      // #165 S4.1 ④：展示快照面——FIFO 排队条目 id（多窗口/tab 切换/SSE 恢复
+      // 显示同一事实）
+      pendingTurnIds: pending.map((t) => t.id),
       latestAssistantText: store.latestAssistantText(thread.id),
     };
   });
@@ -1034,10 +1044,19 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.patch('/v1/threads/:id', (_req, m, body: any) => {
     // #98 侧边会话（壳原生）：可选字段 relation——'side' 标记旁支（侧栏列表不收，
     // 升入 A05 会话列表=转正 PATCH {relation:'primary'}），校验同 fork 面的
-    // THREAD_RELATIONS 闭集；旧字段语义零变化（probe-b2-a4/probe-98 兜底）
+    // THREAD_RELATIONS 闭集；旧字段语义零变化（probe-b2-a4 66 checks 兜底）
     const THREAD_RELATIONS_PATCH = ['primary', 'fork', 'side'];
     if (body?.relation !== undefined && !THREAD_RELATIONS_PATCH.includes(body.relation)) {
       throw new RuntimeApiError('validation_error', `invalid thread relation: ${String(body.relation)}`, 400);
+    }
+    // #165 S4.1 ③：阻断仍有待执行工作的换案——strict running 或 FIFO pending
+    // 在场时案件改绑具名 409（跨案用新空对话与新范围；办案线程只允许同案上下文）
+    const caseChange = body?.caseId !== undefined;
+    if (caseChange) {
+      const busy = store.runningTurnOfThread(m.params.id!) || store.pendingTurnsOfThread(m.params.id!).length > 0;
+      if (busy) {
+        throw new RuntimeApiError('turn_in_progress', `thread ${m.params.id} has active or queued turns - case rebinding is blocked until they finish (use a new conversation for another case)`, 409);
+      }
     }
     const updated = store.updateThread(m.params.id!, {
       ...(typeof body?.title === 'string' ? { title: body.title } : {}),
@@ -1056,6 +1075,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
 
   router.delete('/v1/threads/:id', (_req, m) => {
     if (!store.getThread(m.params.id!)) throw { code: 'not_found', message: 'thread not found' } as any;
+    // #165 S4.1 ③：阻断仍有待执行工作的删除（strict running ∪ queued）
+    const busy = store.runningTurnOfThread(m.params.id!) || store.pendingTurnsOfThread(m.params.id!).length > 0;
+    if (busy) {
+      throw new RuntimeApiError('turn_in_progress', `thread ${m.params.id} has active or queued turns - deletion is blocked until they finish`, 409);
+    }
     store.deleteThread(m.params.id!);
     return { ok: true };
   });
@@ -1074,57 +1098,105 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     //   authorization happens at turn execution (original loop semantics).
     const thread = store.getThread(m.params.id!);
     if (!thread) throw { code: 'not_found', message: `thread ${m.params.id} not found` } as any;
+    // #165 S4.1 ①：稳定请求 ID 幂等接纳——重复 POST 返回原接纳记录；该键检查
+    // **先于** inline 附件上传（有副作用的动作不被重试重复消费）。桌面忙时
+    // 普通发送显式申请排队（queue:true）；未明确排队保留 409 语义（TurnManager）。
+    const clientRequestId =
+      typeof body?.clientRequestId === 'string' && body.clientRequestId.trim() ? body.clientRequestId.trim() : undefined;
+    const wantsQueue = body?.queue === true;
+    if (clientRequestId) {
+      const existing = store.findTurnByClientRequest(m.params.id!, clientRequestId);
+      if (existing) {
+        const existingItem = store.listItemsOfTurn(existing.id).find((i) => i.kind === 'user_message');
+        return {
+          threadId: m.params.id!,
+          turnId: existing.id,
+          userMessageItemId: existingItem?.id ?? `item_${existing.id}_user`,
+          ...(existing.status === 'queued' ? { queued: true } : {}),
+          duplicate: true,
+        };
+      }
+    }
     const inline = Array.isArray(body?.attachments) ? body.attachments : [];
     const attachmentIds: string[] = Array.isArray(body?.attachmentIds)
       ? body.attachmentIds.map((v: unknown) => String(v)).filter((v: string) => v.trim())
       : [];
-    for (const entry of inline) {
-      if (entry === null || typeof entry !== 'object' || typeof (entry as any).path !== 'string' || !(entry as any).path.trim()) {
-        throw new RuntimeApiError('attachment_validation_failed', 'inline attachments entries must be {path,name}', 400);
+    const uploadedOrphanIds: string[] = [];
+    try {
+      for (const entry of inline) {
+        if (entry === null || typeof entry !== 'object' || typeof (entry as any).path !== 'string' || !(entry as any).path.trim()) {
+          throw new RuntimeApiError('attachment_validation_failed', 'inline attachments entries must be {path,name}', 400);
+        }
+        const name = typeof (entry as any).name === 'string' && (entry as any).name.trim() ? (entry as any).name : (entry as any).path.split(/[\\/]/).at(-1) ?? 'attachment';
+        // #165 S4.1 ①：校验授权工作区后再上传（workspace 参数/线程工作区先定，
+        // 路径护栏在 upload face 内执行）
+        const uploaded = await uploadAttachmentFromFileFace(ctx.attachmentStore, store, {
+          name,
+          sourcePath: String((entry as any).path),
+          ...(typeof (entry as any).mimeType === 'string' ? { mimeType: (entry as any).mimeType } : {}),
+          threadId: m.params.id!,
+          ...(typeof body?.workspace === 'string' && body.workspace ? { workspace: body.workspace } : thread.workspace ? { workspace: thread.workspace } : {}),
+        });
+        attachmentIds.push(uploaded.id);
+        uploadedOrphanIds.push(uploaded.id);
       }
-      const name = typeof (entry as any).name === 'string' && (entry as any).name.trim() ? (entry as any).name : (entry as any).path.split(/[\\/]/).at(-1) ?? 'attachment';
-      const uploaded = await uploadAttachmentFromFileFace(ctx.attachmentStore, store, {
-        name,
-        sourcePath: String((entry as any).path),
-        ...(typeof (entry as any).mimeType === 'string' ? { mimeType: (entry as any).mimeType } : {}),
-        threadId: m.params.id!,
-        ...(typeof body?.workspace === 'string' && body.workspace ? { workspace: body.workspace } : thread.workspace ? { workspace: thread.workspace } : {}),
-      });
-      attachmentIds.push(uploaded.id);
+      await validateTurnAttachmentIds(ctx.attachmentStore, attachmentIds);
+      // A3+K1 (ROADMAP B7): the shell composer/IM command sends the model
+      // selection on the turn body (AppShell sendUserMessage body.model,
+      // out/renderer AppShell:4762; shell main runPrompt turnBody.model).
+      // Concrete selections resolve to the catalog entry NOW (the turn row /
+      // delegate see a kernel-runnable id); "auto" stays "auto" - the delegate
+      // routes it per turn over the actual prompt (original resolveTurnModel
+      // semantics). Absent selection -> undefined -> TurnManager falls back to
+      // the thread row (its persisted resolved model / "auto" selection).
+      const turnSelection = typeof body?.model === 'string' && body.model.trim() ? body.model : undefined;
+      const turnModel = turnSelection === undefined
+        ? undefined
+        : turnSelection.trim().toLowerCase() === 'auto'
+          ? 'auto'
+          : resolveSelectionModel(turnSelection, ctx.modelCatalog!);
+      return turns.startTurn(
+        m.params.id!,
+        {
+          prompt: String(body?.prompt ?? ''),
+          displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
+          model: turnModel,
+          mode: typeof body?.mode === 'string' ? body.mode : undefined,
+          // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
+          // context on the turn body (AppShell startTurn body.guiPlan: operation/
+          // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at
+          // the TurnManager door (original GuiPlanContextSchema) - an invalid
+          // context is a named 400, never a silently ignored field.
+          ...(body?.guiPlan !== undefined && body?.guiPlan !== null ? { guiPlan: body.guiPlan } : {}),
+          // #101 会话引用批注: the shell composer sends the quote blocks on the
+          // turn body (quoted: [{sourceThread, sourceSeq, text, comment}]) -
+          // validated at the TurnManager door (validateQuotedRefs), persisted on
+          // the user_message item; zero new routes (I-1 untouched).
+          ...(body?.quoted !== undefined && body?.quoted !== null ? { quoted: body.quoted } : {}),
+          attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
+        },
+        { ...(wantsQueue ? { queue: true } : {}), ...(clientRequestId ? { clientRequestId } : {}) },
+      );
+    } catch (err) {
+      // #165 S4.1 ①：接纳失败/重复请求清理无主临时件——本轮刚上传、未被任何
+      // 接纳回合引用的 inline 附件按孤儿具名清理（引用已存在的 id 不动）。
+      if (uploadedOrphanIds.length > 0) {
+        const storeAny = ctx.attachmentStore as { discard?: (id: string) => Promise<unknown> } | undefined;
+        let discarded = 0;
+        for (const id of uploadedOrphanIds) {
+          try {
+            await storeAny?.discard?.(id);
+            discarded += 1;
+          } catch {
+            /* 清理失败不掩盖原始错误；孤儿件具名留痕 */
+          }
+        }
+        if (discarded < uploadedOrphanIds.length) {
+          process.stderr.write(`[juscite runtime] ${uploadedOrphanIds.length - discarded} orphaned inline attachment(s) could not be discarded (ids: ${uploadedOrphanIds.join(',')})\n`);
+        }
+      }
+      throw err;
     }
-    await validateTurnAttachmentIds(ctx.attachmentStore, attachmentIds);
-    // A3+K1 (ROADMAP B7): the shell composer/IM command sends the model
-    // selection on the turn body (AppShell sendUserMessage body.model,
-    // out/renderer AppShell:4762; shell main runPrompt turnBody.model).
-    // Concrete selections resolve to the catalog entry NOW (the turn row /
-    // delegate see a kernel-runnable id); "auto" stays "auto" - the delegate
-    // routes it per turn over the actual prompt (original resolveTurnModel
-    // semantics). Absent selection -> undefined -> TurnManager falls back to
-    // the thread row (its persisted resolved model / "auto" selection).
-    const turnSelection = typeof body?.model === 'string' && body.model.trim() ? body.model : undefined;
-    const turnModel = turnSelection === undefined
-      ? undefined
-      : turnSelection.trim().toLowerCase() === 'auto'
-        ? 'auto'
-        : resolveSelectionModel(turnSelection, ctx.modelCatalog!);
-    return turns.startTurn(m.params.id!, {
-      prompt: String(body?.prompt ?? ''),
-      displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
-      model: turnModel,
-      mode: typeof body?.mode === 'string' ? body.mode : undefined,
-      // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
-      // context on the turn body (AppShell startTurn body.guiPlan: operation/
-      // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at
-      // the TurnManager door (original GuiPlanContextSchema) - an invalid
-      // context is a named 400, never a silently ignored field.
-      ...(body?.guiPlan !== undefined && body?.guiPlan !== null ? { guiPlan: body.guiPlan } : {}),
-      // #101 会话引用批注: the shell composer sends the quote blocks on the
-      // turn body (quoted: [{sourceThread, sourceSeq, text, comment}]) -
-      // validated at the TurnManager door (validateQuotedRefs), persisted on
-      // the user_message item; zero new routes (I-1 untouched).
-      ...(body?.quoted !== undefined && body?.quoted !== null ? { quoted: body.quoted } : {}),
-      attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
-    });
   });
 
   router.get('/v1/threads/:id/turns/:turnId', (_req, m) => {
@@ -1141,8 +1213,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 
   router.post('/v1/threads/:id/turns/:turnId/steer', (_req, m, body: any) => {
-    turns.steerTurn(m.params.id!, m.params.turnId!, body ?? {});
-    return { ok: true };
+    // #165 S4.1 ⑤：绑定运行中同一回合（Pi Agent.steer 安全步边界纳入）；重复
+    // 追加（同回合同载荷）幂等回执 duplicate=true 不再入队
+    return turns.steerTurn(m.params.id!, m.params.turnId!, body ?? {});
   });
 
   // GET /v1/usage - minimal aggregate over persisted usage events (A10; the
@@ -1215,8 +1288,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // sessions.js resumeSession). The renderer calls GET+POST+DELETE on
   // goal/todos (AppShell get/set/clearThreadGoal/Todos) - POST is the original
   // "PUT"-style mutator verb.
+  // #165 S4.2 ⑩：fork 支持可选 beforeTurnId（编辑后重发分支锚——源回合之前
+  // 的已提交历史建分支）；在途（queued/running）输入不入分支历史。
   router.post('/v1/threads/:id/fork', async (_req, m, body: any) =>
-    forkThread(store, bus, ctx.kernel, m.params.id!, { relation: body?.relation, title: body?.title }, ctx.servedModel, ctx.modelCatalog),
+    forkThread(store, bus, m.params.id!, { relation: body?.relation, title: body?.title, beforeTurnId: body?.beforeTurnId }, ctx.servedModel, ctx.modelCatalog),
   );
   router.get('/v1/threads/:id/goal', (_req, m) => ({ goal: getGoal(store, m.params.id!) }));
   router.post('/v1/threads/:id/goal', (_req, m, body: any) =>
@@ -1226,11 +1301,30 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.get('/v1/threads/:id/todos', (_req, m) => ({ todos: getTodos(store, m.params.id!) }));
   router.post('/v1/threads/:id/todos', (_req, m, body: any) => ({ todos: setTodos(store, bus, m.params.id!, { todos: body?.todos }) }));
   router.delete('/v1/threads/:id/todos', (_req, m) => ({ cleared: clearTodos(store, bus, m.params.id!) }));
-  router.post('/v1/threads/:id/compact', async (_req, m, body: any) =>
-    compactThread(store, bus, ctx.kernel, m.params.id!, { reason: body?.reason, budgetTokens: body?.budgetTokens }),
-  );
+  // #165 S4.2 ⑪：真实压缩原语（摘要经 compaction.summarizer = 同一 Pi 供应商
+  // 流；未接缝/stub = 本地文摘回退具名）。忙线程（strict running）只记意图
+  // 立即回 scheduled 接纳回执（零已实现节省），实际压缩在下一模型请求安全
+  // 边界执行后另发 compaction_started/completed。
+  router.post('/v1/threads/:id/compact', async (_req, m, body: any) => {
+    if (store.runningTurnOfThread(m.params.id!)) {
+      ctx.compaction?.schedule(m.params.id!);
+      return {
+        threadId: m.params.id!,
+        replacedTokens: 0,
+        summary: '',
+        pinnedConstraints: [],
+        scheduled: true,
+        message: '线程有进行中的回合：压缩已接纳待处理，将在下一模型请求安全边界执行（当前零已实现节省）。',
+      };
+    }
+    return compactThread(store, bus, m.params.id!, {
+      reason: body?.reason,
+      budgetTokens: body?.budgetTokens,
+      ...(ctx.compaction?.summarizer ? { summarizer: ctx.compaction.summarizer } : {}),
+    });
+  });
   router.post('/v1/sessions/:id/resume-thread', async (_req, m, body: any) =>
-    resumeThread(store, bus, ctx.kernel, m.params.id!, { workspace: body?.workspace, model: body?.model, mode: body?.mode }, ctx.servedModel, ctx.modelCatalog),
+    resumeThread(store, bus, m.params.id!, { workspace: body?.workspace, model: body?.model, mode: body?.mode }, ctx.servedModel, ctx.modelCatalog),
   );
 
   // A4/B3: local MCP tool (GUI goal/todo/create_plan/user_input + the skill
@@ -1905,9 +1999,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   }));
 
   // B3-4 compress_context (internal, called by tools/mcp-server.ts): the
-  // model-facing tool's carrier. Reuses the A4 compactThread chain (head/tail
-  // split + compaction item + started/completed events + kernel summarize)
-  // and reports the original snake_case savings payload. The renderer never
+  // model-facing tool's carrier. #165 S4.2 ⑪：共用同一应用压缩原语
+  // （compactThread；摘要经 compaction.summarizer = 同一 Pi 供应商流）。忙时
+  // 工具只记意图立即回 scheduled（零已实现节省；实际压缩在下一模型请求安全
+  // 边界执行——避免同一回合等自身 idle）；兼容面保留 mode/keep_recent/数字型
+  // replaced_tokens；kernel_folded 随旧核清退（§6.1 行3）。The renderer never
   // calls this route.
   router.post('/v1/runtime/compress-context', async (_req, _m, body: any) => {
     const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
@@ -1924,12 +2020,25 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     } else {
       keepRecent = mode === 'aggressive' ? 2 : mode === 'force' ? 1 : 4;
     }
-    const compacted = await compactThread(store, bus, ctx.kernel, threadId, {
+    // 忙时（本回合运行中调用自身）只记意图立即回 scheduled——不等待自身 idle
+    if (store.runningTurnOfThread(threadId)) {
+      ctx.compaction?.schedule(threadId);
+      return {
+        replaced_tokens: 0,
+        estimated_cost_savings_usd: 0,
+        estimated_cost_savings_cny: 0,
+        mode_used: mode,
+        items_compacted: 0,
+        message: '本回合仍在进行：压缩意图已接纳，将在下一模型请求安全边界用已提交前缀执行（当前零已实现节省）。',
+        scheduled: true,
+      };
+    }
+    const compacted = await compactThread(store, bus, threadId, {
       reason: `compress_context tool invoked by agent (mode=${mode}, keepRecent=${keepRecent})`,
       keepRecent,
+      ...(ctx.compaction?.summarizer ? { summarizer: ctx.compaction.summarizer } : {}),
     });
     const itemsCompacted = compacted.sourceItemIds?.length ?? 0;
-    const kernelFolded = compacted.kernelFolded === true;
     if (compacted.replacedTokens <= 0) {
       return {
         replaced_tokens: 0,
@@ -1938,7 +2047,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         mode_used: mode,
         items_compacted: 0,
         message: '上下文较短，无需压缩。',
-        kernel_folded: kernelFolded,
       };
     }
     const cost = estimateInputTokenCost(ctx.servedModel, compacted.replacedTokens);
@@ -1952,7 +2060,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         `已完成压缩：${itemsCompacted} 条对话记录被替换为摘要，节省约 ${compacted.replacedTokens} 个输入 token，` +
         `预估节省 $${(cost?.costUsd ?? 0).toFixed(6)} USD / ¥${(cost?.costCny ?? 0).toFixed(4)} CNY。` +
         (cost ? '' : '（未配置该模型的价目表，成本节省按 0 计）'),
-      kernel_folded: kernelFolded,
     };
   });
 }
