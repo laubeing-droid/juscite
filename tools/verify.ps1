@@ -170,6 +170,35 @@ if ($TestRun) {
     $foreign = @($live | Where-Object { $_.Path -and ($_.Path -notlike ($runDir + '*')) })
     if ($foreign.Count -gt 0) { Write-Fail ("Juscite processes outside this extraction (stale install mixing in): " + (($foreign | ForEach-Object { $_.Path }) -join ', ')) }
     Write-Pass ("process tree clean: all Juscite processes under " + $runDir)
+    # 2026-11-30 #165 SR1：出厂执行器字节级断言（批E 冻结项①门禁补位）。SL-6 只核
+    # stack-lock==electron-builder.yml==shell-source 三处配置文本=盲区；本断言对解包实物
+    # Juscite.exe 以 ELECTRON_RUN_AS_NODE 瞬时探针取 process.versions，逐项 == stack-lock
+    # 唯一真源（electron/node/modules）——出厂电子层字节违锁（35.7.5/22.16.0/133 一类）
+    # 从此在 -TestRun 具名 FAIL，不再只核配置文本。
+    # stack-lock.json 为无 BOM UTF-8；PS 5.1 Get-Content 默认 ANSI 会读成乱码炸 JSON——显式 UTF-8 读入
+    $lock = [System.IO.File]::ReadAllText((Join-Path $toolRoot 'stack-lock.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    # GUI 子系统 exe 在 PS `&` 下不回灌 stdout（实测 PS 5.1）——用 Process 显式管道捕获；
+    # ELECTRON_RUN_AS_NODE 瞬时探针只作用于本子进程环境，不影响已启动的 GUI 实例
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = '-p "JSON.stringify(process.versions)"'
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $null = $psi.EnvironmentVariables
+    $psi.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'
+    $probe = [System.Diagnostics.Process]::Start($psi)
+    $pvStdout = $probe.StandardOutput.ReadToEnd()
+    if (-not $probe.WaitForExit(60000)) { $probe.Kill(); Write-Fail 'process.versions probe did not exit within 60s' }
+    $pvText = @($pvStdout -split '\r?\n' | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)[0]
+    if (-not $pvText) { Write-Fail 'factory Juscite.exe process.versions probe returned no JSON line' }
+    $pv = ($pvText.Trim() | ConvertFrom-Json)
+    $mism = @()
+    foreach ($kv in @(@('electron', $lock.electron.packagedVersion), @('node', $lock.electron.node), @('modules', [string]$lock.electron.nodeAbi))) {
+      $got = [string]$pv.($kv[0])
+      if ($got -ne [string]$kv[1]) { $mism += ("$($kv[0])=$got want $($kv[1])") }
+    }
+    if ($mism.Count -gt 0) { Write-Fail ("factory Juscite.exe process.versions != stack-lock: " + ($mism -join '; ')) }
+    Write-Pass ("factory executor bytes == stack-lock: electron=$($pv.electron) node=$($pv.node) modules=$($pv.modules)")
     if (-not (Test-Path -LiteralPath $userData)) { Write-Fail 'userData dir not initialized' }
     $markers = @('logs', 'device-id.json', 'gui-update-schedule.json') | Where-Object { Test-Path -LiteralPath (Join-Path $userData $_) }
     if ($markers.Count -lt 1) { Write-Output '[WARN] no known userData marker found (review manually)' }

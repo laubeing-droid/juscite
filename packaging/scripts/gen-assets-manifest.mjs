@@ -116,9 +116,12 @@ function gen() {
   }
   elFiles.push(...walkFiles(join(APP_DIR, 'locales')));
   elFiles.push(...walkFiles(join(APP_RES, 'app', 'bin')));
+  // 头注释钉版随 electron-builder.yml 派生（#165 SR1：去 35.7.5 硬编码——终锁 45.5.0
+  // 后重锚不得再写旧值；SL-6 三处一致面以 packaging/repack/electron-builder.yml 为准）
+  const ebVersionMatch = readFileSync(p('packaging', 'repack', 'electron-builder.yml'), 'utf8').match(/^electronVersion:\s*(\S+)/m);
   const elLines = [
-    '# Electron 二进制层哈希基线（issue #6：字节不出 git；electron-builder.yml 已钉 electronVersion 35.7.5）',
-    '# 口径=app-dir 顶层文件 + locales/** + resources/app/bin/**；本册不设 50MB 守门（超限属预期）',
+    `# Electron 二进制层哈希基线（issue #6：字节不出 git；electron-builder.yml 已钉 electronVersion ${ebVersionMatch ? ebVersionMatch[1] : 'UNKNOWN'}）`,
+    '# 口径=app-dir 顶层文件 + locales/** + resources/app/bin/**（bin 已随 #165 S4R 清退，空集容忍）；本册不设 50MB 守门（超限属预期）',
     `# ${elFiles.length} files`,
   ];
   for (const rel of elFiles.map(toRepoRel).sort()) elLines.push(`${sha256File(p(rel))}  ${rel}`);
