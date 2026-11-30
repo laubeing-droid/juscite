@@ -6,6 +6,14 @@
 #   deps     node packaging\scripts\cve-deps.mjs --apply (#165 S6 接线：face 树 ← runtime
 #            prod 树同源换入（Pi 1.7.0/bs3 13.2.0 prebuilds）+ prod 剪枝 + 根树裁剪 +
 #            声明面改写 —— 候选生产依赖闭包一次同源组装)
+#   elayer   electron dist -> app-dir 电子层落位（#165 SR1 冻结项①：历史链无此步，顶层
+#            exe/dll/.pak 群是 #122 rcedit 时代静态陈旧态 35.7.5，eb --prepackaged 原样
+#            打进成品=出厂字节违锁。供体=shell-source\node_modules\electron\dist（唯一
+#            供体，version 文件须 == stack-lock electron.packagedVersion，fail-closed）；
+#            顶层文件铺位（electron.exe->Juscite.exe rcedit 品牌、LICENSE->LICENSE.electron.txt）
+#            + locales /MIR + 陈旧层清退（45 已退役 libEGL/libGLESv2）；resources/ 与
+#            out/ 为 app 自有面不碰；落位后 ELECTRON_RUN_AS_NODE process.versions 字节
+#            断言 == stack-lock（SL-6 配置文本盲区在落位点闭合）
 #   repack   node packaging\scripts\b9x-repack.mjs (asar pack + byte-audit + app-dir refresh)
 #   eb       electron-builder --prepackaged ..\out\app-dir  (cwd packaging\repack;
 #            PROXY ENV VARS ARE REMOVED FIRST - with a dead local proxy set eb hangs forever)
@@ -49,7 +57,7 @@ $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.4.0-x64.exe', 'Juscite-0.4.0-win-x64.zip')
 
-$order  = @('mirror', 'deps', 'shellbuild', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract', 'stacklock')
+$order  = @('mirror', 'deps', 'elayer', 'shellbuild', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract', 'stacklock')
 $script:FreshSha = $null
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -57,7 +65,7 @@ function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
 
 if ($ListSteps) {
   Write-Output ("steps: " + ($order -join ', ') + " | 'all' = full chain")
-  Write-Output "default chain: mirror -> deps -> repack -> eb -> zip -> sha -> reanchor -> manifest -> contract -> stacklock"
+  Write-Output "default chain: mirror -> deps -> elayer -> repack -> eb -> zip -> sha -> reanchor -> manifest -> contract -> stacklock"
   exit 0
 }
 
@@ -89,6 +97,96 @@ function Step-Deps {
   & $nodeExe (Join-Path $repoRoot 'packaging\scripts\cve-deps.mjs') --apply
   if ($LASTEXITCODE -ne 0) { Write-Fail "cve-deps --apply failed: exit $LASTEXITCODE" }
   Write-Pass 'deps ok (asar-src face = runtime prod 树候选闭包；bs3 13.2.0 prebuilds 口径)'
+}
+
+function Step-ELayer {
+  # #165 SR1（2026-11-30 冻结项①修复）：app-dir 电子层落位。历史链内无此步——顶层
+  # exe/dll/.pak 群是 #122 rcedit 时代静态陈旧态（35.7.5/22.16.0/ABI133），eb
+  # --prepackaged 原样打进成品=出厂字节违锁。供体=shell-source\node_modules\electron\dist
+  # （S0 起唯一供体）；version 文件须 == stack-lock electron.packagedVersion（fail-closed，
+  # .electron-dist 旧层 35.7.5 从此不入链）。
+  Write-Output '=== [elayer] electron dist -> app-dir 电子层落位（供体=shell-source\node_modules\electron\dist，#165 SR1） ==='
+  $donor = Join-Path $repoRoot 'shell-source\node_modules\electron\dist'
+  if (-not (Test-Path -LiteralPath (Join-Path $donor 'electron.exe'))) { Write-Fail "electron donor dist missing: $donor (先 npm ci shell-source 并补齐 dist)" }
+  # stack-lock.json 为无 BOM UTF-8；PS 5.1 Get-Content 默认 ANSI 会读成乱码炸 JSON——
+  # 显式 UTF-8 读入（与 tools/verify.ps1 同口径）
+  $lock = [System.IO.File]::ReadAllText((Join-Path $toolRoot 'stack-lock.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  $donorVersion = ([System.IO.File]::ReadAllText((Join-Path $donor 'version'))).Trim()
+  if ($donorVersion -ne $lock.electron.packagedVersion) {
+    Write-Fail "donor dist version $donorVersion != stack-lock electron.packagedVersion $($lock.electron.packagedVersion)（供体与唯一真源失同步，fail-closed）"
+  }
+  Write-Pass "donor version file == stack-lock: $donorVersion"
+
+  # 顶层文件铺位（改写映射=历史装配约定；resources/ 不在枚举内=app.asar/app-update.yml 零风险；
+  # debug.log 为运行时垃圾不入拷贝集）
+  $rename = @{ 'electron.exe' = 'Juscite.exe'; 'LICENSE' = 'LICENSE.electron.txt' }
+  $expected = New-Object System.Collections.Generic.List[string]
+  foreach ($ent in (Get-ChildItem -LiteralPath $donor -File)) {
+    if ($ent.Name -eq 'debug.log') { continue }
+    $target = if ($rename.ContainsKey($ent.Name)) { $rename[$ent.Name] } else { $ent.Name }
+    Copy-Item -LiteralPath $ent.FullName -Destination (Join-Path $appDir $target) -Force
+    $expected.Add($target)
+  }
+  Write-Pass "top-level layer copied from donor ($($expected.Count) files; electron.exe->Juscite.exe, LICENSE->LICENSE.electron.txt)"
+
+  # locales /MIR（45 语言包全集替换 35 时代集合）
+  & robocopy.exe (Join-Path $donor 'locales') (Join-Path $appDir 'locales') /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
+  $rc = $LASTEXITCODE
+  if ($rc -ge 8) { Write-Fail "locales robocopy /MIR failed: exit $rc (0-7 = ok)" }
+  Write-Pass "locales /MIR ok (robocopy exit $rc)"
+
+  # 陈旧层清退：顶层 electron 形态文件不在供体集 -> 具名删除（45 已退役 libEGL/libGLESv2）；
+  # debug.log=运行时垃圾容忍；其余未知顶层文件=FAIL（防误删 app 自有面）
+  $retired = @()
+  foreach ($f in (Get-ChildItem -LiteralPath $appDir -File)) {
+    if ($expected -contains $f.Name) { continue }
+    if ($f.Name -eq 'debug.log') { continue }
+    if ($f.Extension -match '^\.(dll|pak|bin|dat|exe|html|txt)$') {
+      Remove-Item -LiteralPath $f.FullName -Force
+      $retired += $f.Name
+      continue
+    }
+    Write-Fail "unknown app-dir top-level file after layer placement (not in donor set, not electron-layer shaped): $($f.Name)"
+  }
+  if ($retired.Count -gt 0) { Write-Pass ("stale layer retired: " + ($retired -join ', ')) } else { Write-Pass 'stale layer: none' }
+
+  # Juscite.exe 品牌化（rcedit 图标+六字段，arch02 §6 基线；版本=stack-lock deliveredPackage）
+  $rcedit = Join-Path $wsRoot '.tools\node_modules\rcedit\bin\rcedit-x64.exe'
+  if (-not (Test-Path -LiteralPath $rcedit)) { Write-Fail "rcedit not found: $rcedit" }
+  $exePath = Join-Path $appDir 'Juscite.exe'
+  $rel = $lock.product.deliveredPackage
+  & $rcedit $exePath --set-icon (Join-Path $repoRoot 'packaging\repack\icon.ico')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "rcedit set-icon failed: exit $LASTEXITCODE" }
+  foreach ($kv in @(@('CompanyName','laubeing-droid'), @('ProductName','Juscite'), @('FileDescription','Juscite'), @('InternalName','Juscite'), @('OriginalFilename','Juscite.exe'), @('LegalCopyright','(c) 2026 laubeing-droid'))) {
+    & $rcedit $exePath --set-version-string $kv[0] $kv[1]
+    if ($LASTEXITCODE -ne 0) { Write-Fail "rcedit set-version-string $($kv[0]) failed: exit $LASTEXITCODE" }
+  }
+  & $rcedit $exePath --set-file-version $rel
+  if ($LASTEXITCODE -ne 0) { Write-Fail "rcedit set-file-version failed: exit $LASTEXITCODE" }
+  & $rcedit $exePath --set-product-version $rel
+  if ($LASTEXITCODE -ne 0) { Write-Fail "rcedit set-product-version failed: exit $LASTEXITCODE" }
+  Write-Pass "Juscite.exe rcedit brand+icon ok (version=$rel, arch02 §6 六字段基线)"
+
+  # 落位后字节级断言：placed exe process.versions == stack-lock（SL-6 配置文本盲区在落位点闭合）
+  # GUI 子系统 exe 在 PS `&` 下不回灌 stdout（实测 PS 5.1）——用 Process 显式管道捕获
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $exePath
+  $psi.Arguments = '-p "JSON.stringify(process.versions)"'
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $null = $psi.EnvironmentVariables
+  $psi.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'
+  $probe = [System.Diagnostics.Process]::Start($psi)
+  $pvStdout = $probe.StandardOutput.ReadToEnd()
+  if (-not $probe.WaitForExit(60000)) { $probe.Kill(); Write-Fail 'process.versions probe did not exit within 60s' }
+  $pvText = @($pvStdout -split '\r?\n' | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)[0]
+  if (-not $pvText) { Write-Fail 'placed Juscite.exe process.versions probe returned no JSON line' }
+  $pv = ($pvText.Trim() | ConvertFrom-Json)
+  foreach ($kv in @(@('electron', $lock.electron.packagedVersion), @('node', $lock.electron.node), @('modules', [string]$lock.electron.nodeAbi))) {
+    $got = [string]$pv.($kv[0])
+    if ($got -ne [string]$kv[1]) { Write-Fail "placed Juscite.exe process.versions.$($kv[0])=$got != lock $($kv[1])（电子层落位失败）" }
+  }
+  Write-Pass ("placed Juscite.exe bytes == stack-lock: electron=$($pv.electron) node=$($pv.node) modules=$($pv.modules)")
 }
 
 function Step-Repack {
@@ -260,6 +358,7 @@ foreach ($step in $selected) {
   switch ($step) {
     'mirror'      { Step-Mirror }
     'deps'        { Step-Deps }
+    'elayer'      { Step-ELayer }
     'shellbuild'  { Step-ShellBuild }
     'shellmain'   { Step-ShellMain }
     'repack'      { Step-Repack }
