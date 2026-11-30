@@ -195,7 +195,6 @@ CREATE TABLE IF NOT EXISTS turns (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_turns_thread ON turns(thread_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_turns_request ON turns(thread_id, client_request_id);
 CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY,
   thread_id TEXT NOT NULL,
@@ -295,6 +294,13 @@ export function openStore(dataDir: string): Store {
       /* column already exists */
     }
   }
+
+  // R2 迁移序修复（#165 终验冻结项②）：idx_turns_request 引用 client_request_id
+  // 列，而该列在 pre-S4.1 库（0.2.0 时代 turns）须先经上方 ALTER 幂等补列才存在
+  // ——索引创建必须位于 ALTER 循环之后，否则升级库打开即炸
+  // （SqliteError: no such column: client_request_id，见批E 终验
+  // final-accept/logs/upgrade-defect.txt）。全新库 SCHEMA 已带该列，此处幂等。
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_turns_request ON turns(thread_id, client_request_id);`);
 
   const now = () => Date.now();
   const rowToThread = (r: any): ThreadRecord => ({ ...r });
