@@ -22,7 +22,7 @@
  * 口径：进程内（真实 dist DshPluginHost/ModuleHost，零端口）；测试一律合成材料。
  * 运行：node probes/probe-b10-anonymizer-dsh-bundle.mjs（全绿 exit 0；破线 exit 1）
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -96,7 +96,7 @@ if (args.includes('scrub')) {
 }
 process.exit(0);
 `, 'utf8');
-  return `${process.execPath} ${stub}`;
+  return [process.execPath, stub];
 };
 
 /** 合成夹具 bundle（与真 dsh-bundle 同形状：index.js 的 spawn 目标=stub launcher）。 */
@@ -135,7 +135,7 @@ function mapPathInVault(vaultDir, handle) {
   return full;
 }
 function runCli(launcher, args, { stdin, timeoutMs }) {
-  const [cmd, ...prefix] = launcher.trim().split(/\\s+/).filter(Boolean);
+  const [cmd, ...prefix] = launcher;
   return new Promise((resolveDone) => {
     const child = spawn(cmd, [...prefix, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = ''; let stderr = ''; let settled = false;
@@ -150,7 +150,7 @@ function runCli(launcher, args, { stdin, timeoutMs }) {
   });
 }
 export function createAnonymizerService(config) {
-  const launcher = String(config?.pythonLauncher ?? '').trim();
+  const launcher = config.pythonLauncher;
   const timeoutMs = Number(config?.timeoutMs) > 0 ? Number(config.timeoutMs) : 30000;
   return {
     status() { return { configured: true, launcher }; },
@@ -282,6 +282,13 @@ try {
         ['done', 'degraded'].includes(String(run?.status)) && /EMAIL_\d+/.test(String(run?.sanitizedText)) && !String(run?.sanitizedText).includes(SECRET_EMAIL),
         JSON.stringify(run).slice(0, 220));
       const mapOnDisk = existsSync(join(vaultDir, String(run?.mapHandle)));
+      const eventPath = join(vaultDir, 'matters', String(run?.jobId), 'review-decision-events.json');
+      const archived = JSON.parse(readFileSync(eventPath, 'utf8'));
+      check('S2/决策事件入档', '引擎处置事件可从 vault 读取且不冒充人审',
+        archived.schemaVersion === 'review-events-v1' && archived.events.length >= 2
+        && archived.events.every((event, i) => event.seq === i + 1 && event.actor === 'engine')
+        && archived.events.some(event => event.kind === 'confirm' && event.detail.humanReviewed === false),
+        String(archived.events.length));
       check('S2/map落vault', '映射文件由 anonymizer 进程直写 vault（身份映射不出 anonymizer 侧）', mapOnDisk, String(run?.mapHandle));
       check('S2/staging在位', '宿主 staging 目录在位（挂载产物可观测）', existsSync(join(rig.dataDir, 'dsh-plugins', 'staged')), join(rig.dataDir, 'dsh-plugins', 'staged'));
       const rehydrate = tools.find((t) => t.name === 'pii_rehydrate_text');
