@@ -89,6 +89,26 @@ advisory 仍限最近 200 条，业务中心不会因这个容量上限丢弃 ac
 专项 `node probes/probe-163-notifications.mjs` 验证七键、原子失败、真实并发写、持久已读、G5 迁移、
 巡检兼容、真实拥有者与合成受保护回环。客户界面、完整案件/费用源整合及成品验收须分别验证。
 
+## 提醒弹层（#135）
+
+`client/butler-client.js` 随包导出 `./client`，在既有客户端装配中注册两个 application scope 入口：
+`application.toolbar` 的全局铃铛，以及 `sidebar.pages` 的 `butler-notifications`「提醒中心」，
+归主动服务分类。二者打开同一组交互，复用一个 30 秒轮询周期；不会为当前会话伪造后台线程。
+铃铛有实际未读数和 99+ 视觉上限；分类八项使用同一服务未读计数。分类与只看未读可叠加，
+每页 20 项，分页边界禁用；切页/切分类时先显示读取态，不把旧页伪装为新页。
+单条与全部已读只调用通知 read 面，源业务不变。已读项仍可查看，切换筛选不丢已读状态。
+
+「查看」调用宿主 `onNavigateApplication(pageId,target):boolean`，target 仅 sourceId/caseId；
+成功才关闭弹层，目的页负责按 navigationTarget 定位。宿主只接受已登记的 application 页面，
+不存在的入口保留提醒并显示失败。目标业务仍待实现时，不把泛列表或空跳转算定位完成。
+来源未就绪、需登录、垫付款日期不完整和刷新失败分别显示；刷新失败保留上次计数并标明失败，
+不清成零。Esc、关闭按钮与键盘分类导航可用，窄屏弹层保持操作可达；字体和色调继承宿主既定令牌。
+
+`node probes/probe-135-notifications-ui.mjs` 使用真实 P 客户端、SQLite 通知/待办和新建无生产资料的
+headless 浏览器，校验交互与插槽/定位回调合同；只访问自身 127.0.0.1 夹具。
+截图落 `.local/data-recovery/probe135-{wide,narrow}.png`。该浏览器夹具不冒充真实壳 IPC、
+共享顶栏挂点、完整业务目的页或同候选成品验收；这些由主集成另验。
+
 ## 只读纪律（#99「只读零动作」）
 
 - 业务面全 GET 零写：provider 读面 GET/HEAD-only；上游写路由零桥接。
