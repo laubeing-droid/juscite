@@ -1617,9 +1617,9 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       throw new NamedApiError('validation_error', 'case delete needs a string id')
     }
     const id = assertSafeCaseId(b.id)
-    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers']) {
+    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers', 'case_intakes']) {
       if (cases.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && cases.db.prepare(`SELECT id FROM ${table} WHERE case_id=? LIMIT 1`).get(id)) {
-        throw new NamedApiError('conflict', '案件仍有关联案源、咨询、非诉项目、邮件或快递，请保留案件并按业务状态归档，避免来源失去关联。', 409)
+        throw new NamedApiError('conflict', '案件仍有关联来件、案源、咨询、非诉项目、邮件或快递，请保留案件并按业务状态归档，避免来源失去关联。', 409)
       }
     }
     if (!cases.remove(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
@@ -1970,6 +1970,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const cur = clients.get(b.id)
     if (!cur) throw new NamedApiError('not_found', `client not found: ${b.id}`, 404)
     if(cases.db.prepare('SELECT id FROM case_parties WHERE client_id=? LIMIT 1').get(cur.id))throw new NamedApiError('conflict','当事人仍被案件以主体ID关联，请先复核关联，不能删除。',409)
+    if(cases.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='case_intakes'").get()&&cases.db.prepare("SELECT id FROM case_intakes WHERE json_extract(draft_json,'$.client_id')=? LIMIT 1").get(cur.id))throw new NamedApiError('conflict','当事人仍被来件人审草稿以主体ID引用，不能删除来源档案。',409)
     for (const table of ['leads', 'consultations', 'nonlit_projects']) {
       if (cases.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && cases.db.prepare(`SELECT id FROM ${table} WHERE client_id=? LIMIT 1`).get(cur.id)) {
         throw new NamedApiError('conflict', '当事人仍被案源、咨询或非诉项目引用，删除不会级联移除业务记录，请先复核关联。', 409)

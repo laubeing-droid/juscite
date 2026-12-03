@@ -9,8 +9,8 @@ import {ApprovalGate} from '../runtime/dist/server/approval-gate.js'
 import {UserInputGate} from '../runtime/dist/server/user-input-gate.js'
 import {DshPluginHost} from '../runtime/dist/host/dsh/host.js'
 import {sendDshPluginResponse,sendJson} from '../runtime/dist/server/http-server.js'
-export async function courierRig(extraRoute=()=>false){
- const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),root=mkdtempSync(join(repo,'probes/out/p174-'));console.log('ARTIFACTS='+root)
+export async function courierRig(extraRoute=()=>false,prefix='p174-'){
+ const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),root=mkdtempSync(join(repo,'probes/out',prefix));console.log('ARTIFACTS='+root)
  const environment={DSH_HOME:join(root,'dsh'),JUSCITE_DATA_DIR:join(root,'data'),JUSCITE_CASES_DIR:join(root,'engine'),JUSCITE_CASES_REGISTRY_DB:join(root,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(root,'files'),JUSCITE_CLIENTS_BOOK_DB:join(root,'clients.db'),JUSCITE_EVIDENCE_DB:join(root,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(root,'evidence'),JUSCITE_RUNTIME_TOKEN:'synthetic-174',JUSCITE_SKIP_LOCAL_ENV:'1'},saved=new Map([...Object.keys(environment),'JUSCITE_RUNTIME_URL'].map(k=>[k,process.env[k]]));Object.assign(process.env,environment)
  const store={},bus=new EventBus(store),makeHost=()=>new DshPluginHost({dataDir:environment.JUSCITE_DATA_DIR,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto'});let host=makeHost(),taskFailure=true
  const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://127.0.0.1');if(await extraRoute(req,res,url,()=>host))return

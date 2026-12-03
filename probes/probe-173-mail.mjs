@@ -19,7 +19,7 @@ const api=async(path,body)=>{const result=await request(path,body);assert.equal(
 const wait=async id=>{for(let i=0;i<250;i++){const {job}=await api('/mail/jobs?id='+id);if(job.status!=='running')return job;await sleep(40)}throw Error('synthetic mail job timed out')}
 const getMessage=async id=>(await api('/mail/message?id='+id)).message
 try{
- assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/cases')))[0].status,'started');check('mounted','mail package and 100 own routes mount',host.connectionFetchRoutesList().filter(row=>row.path.startsWith('/api/juscite-cases/')).length===100)
+ assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/cases')))[0].status,'started');check('mounted','mail package and 106 own routes mount',host.connectionFetchRoutesList().filter(row=>row.path.startsWith('/api/juscite-cases/')).length===106)
  let account=(await api('/mail/accounts/save',fixture.config)).account;check('keychain','public account has configured flags and host-keychain namespace only',account.smtp_password_configured&&account.imap_password_configured&&secrets.size===2&&[...secrets.keys()].every(k=>k.startsWith('plugins.')&&!k.includes(fixture.password))&&!JSON.stringify(account).includes(fixture.password))
  check('remote-plain','remote plaintext channel is refused',(await request('/mail/accounts/save',{...fixture.config,smtp_host:'smtp.example.test'})).status===400)
  const draftInput={account_id:account.id,to:'recipient@example.test',cc:'copy@example.test',bcc:'hidden@example.test',subject:'合成办案邮件',text:'合成正文。请核验附件。',attachments:[{name:'合成附件.txt',content_type:'text/plain',base64:Buffer.from('合成附件全文').toString('base64')}]}

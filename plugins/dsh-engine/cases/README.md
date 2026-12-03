@@ -197,3 +197,17 @@ nodes.total/done/open来自真实工作清单，attention.overdue/today/next7/to
 用户明确跟进日后，reminder先在同库事务建立/复用一个真实case_stage_events工作节点并保存node_id，再调用现Butler tasks/derive的case-node/execute。courier只存node_id/task_id引用与跨域失败信息，不存独立律师任务实体或复制任务状态。重试沿同node/origin，不新增节点/事项、不覆盖人工改题/改期/优先级/完成/取消；已有node不能跨案挪移。签收、归档、撤销快递均不推定律师事项完成或取消；已签收/撤销不自动建立新提醒。工作节点和待办都有真实定位按钮。跨域失败保留真实节点与partial，可同记录重试；退出中止本次回环并等待处理结束后才关闭DB。
 
 node probes/probe-174-couriers.mjs为33项真实cases/data-provider/Butler合成HTTP；node probes/probe-174-couriers-ui.mjs为23项正常AppDrawer/SlotOutlet与上述真实拥有者。包括取消/失败重试、修改及事件历史、重复/导入原子性、材料精确定位、保存重开/跨案隔离、归档恢复、JSON浏览器导入导出、真实任务人工状态保留。页面探针只读借主集成树当前renderer源与主题（需要application.toolbar族），不把它说成整包同候选安装验收；实际承运人源、付费账号与真实签收核验NOT_RUN/UNVERIFIED，安装准入全链NOT_RUN。
+
+## 智能录入的来件来源与人审建档（#142）
+
+案件包仅拥有唯一持久来源，三模式识别/OCR/视觉/脱姓名及case-intake正常页由对应录入客户端消费，不在此新增模型运行时或第二识别器。原registry新增case_intakes；title/text为用户明确登记的标题/完整原文，mode为smart/model/offline，recognition仅保留used/modelConfigured/recognitionVersion并标caller_recorded_metadata，不认证模型配置或识别/法律质量。draft保存人审要素、unknowns与稳定key的任务草稿，status为pending/converted/cancelled，due只取用户明确来件处理日，archived独立。无图片base64、任意路径、密钥或脱敏映射列。
+
+六组G2位于/api/juscite-cases/intake：GET/HEAD根列表（q/status/archive，返回records/total/pending）、item?id、names；POST save、state、convert。cases从100至106，工具不变。save需title/text/mode/recognition/draft，编辑带id/expectedRevision，due未知可空；响应{ok,intake,case,pendingTasks,partial?}。draft的title/party/opponent/caseNo/case_type/cause/court/our_role/opened_on/amount_cents/client_id/hearing_at为文本，unknowns为字符串数组，tasks为{key,title,due,priority}数组；可选case_status缺省draft、agency_fee_cents/冲突人审理由另存，未知金额保留空。convert必须confirm_review=true及版本号；state接受{id,expectedRevision,status?:pending|cancelled,archived?:boolean}，已转换仅可归档/恢复归档，不反转已建案件。
+
+人审转换沿原workbench.save同事务创建真实案件、23工作节点、各草稿任务的真实工作节点，并回写case_id与仅引用的task_links[{key,node_id,task_id,error}]；选中client_id须与当前名册名称相符，并写原case_parties稳定主体ID。未知标的额不自动变0；人审须明确整数分，无财产须明确填0。active转换仍受原收案冲突闸，命中时409含原check并回滚全部建案。未知收案日保持空。hearing_at仅来源草稿，未关联确认日历记录时明确partial，不假写日历或声称全局无庭期。
+
+建案提交后通过原Butler case-node/execute派生任务，失败保留partial和同一节点/案件，已转换旧提交版本可重试，不能重复建案或节点。任务标题/日期/人工状态仍由Butler拥有，来件不复制状态或恢复人工已取消事项。已转换原文/草稿/识别快照锁定，案件修改走原案件页；来源关联案件及主体受删除保护。notification-sources.intake只取pending、未归档且明确due的稳定来件ID，route=case-intake；缺日期单列partial.missing_due，不猜处理日。
+
+names只读cases.party/opponent、case_parties.name及clients.names全量集合，去空/去重/按Unicode字符数至少3字，返回scope=registered-case-and-client-names、minimumLength=3及sourceCounts；不读联系方式、证件/电话、地址或画像列，不返回脱敏映射。它只是有限辅助姓名替换的登记名称来源，不等同于完整脱敏。
+
+node probes/probe-142-intake.mjs为34项真实三拥有者HTTP，覆盖人审前不建案、未知金额、来源元数据/日期、取消恢复/归档、原冲突闸、真实主体关联、待办部分失败重试、双HTTP并发幂等、人工状态不覆盖、原库重开与105名册全量辅助姓名源排除其他字段。识别器/模型/视觉/OCR/正常录入页及整包准入由对应拥有者另行联验，本来源探针不冒充整票完成。
