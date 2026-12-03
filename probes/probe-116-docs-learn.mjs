@@ -251,6 +251,7 @@ const DOCS_TOOLS_116 = [
   'document_save_render', 'document_attachment', 'document_versions', 'document_restore_version',
   'document_trash_list', 'document_restore_trash', 'document_purge',
   ...NEW_TOOLS,
+  'docx_comments', 'contract_compare', 'judgment_extract', // #127/#130 文书包扩容，保留原三工具断言。
 ];
 
 const toolRun = async (module, name, args) => {
@@ -272,8 +273,8 @@ console.log('[p116] M 挂载段');
     report.started.map((r) => r.module).join(','));
 
   const docsTools = host.moduleHost().toolsOf(DOCS_MODULE).map((t) => t.name);
-  check('M3/docs十八工具', 'docs 21 工具（15 既有 + #116 三件 + 文书域搬迁 document_skill_execute/request_document_preferences/resolve_legal_document_template 三件）落 ToolDecl（name 逐一对表）',
-    DOCS_TOOLS_116.every((n) => docsTools.includes(n)) && docsTools.length === 21,
+  check('M3/docs工具全集', 'docs 24 工具（21 既有 + #127/#130 三件）落 ToolDecl（name 逐一对表）',
+    DOCS_TOOLS_116.every((n) => docsTools.includes(n)) && docsTools.length === 24,
     docsTools.sort().join(','));
 
   check('M4/出线面', '#116 三新工具名经 registerToolNames EXACT-NAME 出线（15 既有名仍在）',

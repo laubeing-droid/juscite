@@ -63,6 +63,7 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // resolve_legal_document_template/request_document_preferences/
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
 import { registerDocTools } from './tools.js'
+import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -758,6 +759,14 @@ const EVIDENCE_FIELDS = [
   { key: 'source', label: '证据来源', required: false },
   { key: 'purpose', label: '证明内容', required: false },
   { key: 'pages', label: '页码', required: false },
+  { key: 'original_status', label: '原件情况', required: false },
+  { key: 'elements', label: '对应要件', required: false },
+  { key: 'review_note', label: '复核提示', required: false },
+  { key: 'group', label: '证据组', required: false },
+  { key: 'authenticity', label: '真实性自评', required: false },
+  { key: 'legality', label: '合法性自评', required: false },
+  { key: 'relevance', label: '关联性自评', required: false },
+  { key: 'probative_strength', label: '证明力自评', required: false },
 ]
 
 /** Normalize one evidence item (fail loud on missing name / extra keys). */
@@ -767,7 +776,9 @@ function normalizeEvidenceItem(item, index) {
   }
   const normalized = {}
   for (const field of EVIDENCE_FIELDS) {
-    const value = str(item?.[field.key])
+    const raw = item[field.key]
+    if (raw !== undefined && typeof raw !== 'string') throw docsError(`证据清单第 ${index + 1} 项的${field.label}必须是文本`, 400)
+    const value = str(raw)
     if (field.required && value === '') throw docsError(`证据清单第 ${index + 1} 项缺少${field.label}`, 400)
     normalized[field.key] = value
   }
@@ -780,8 +791,32 @@ function normalizeEvidenceItem(item, index) {
 }
 
 /** Deterministic 证据清单 rendering: same items → byte-identical content. */
-function buildEvidenceList(caseName, items) {
+function buildEvidenceList(caseName, items, options = {}) {
   const name = str(caseName) || '未命名案件'
+  const depth = options.depth ?? 'quick'
+  if (!['quick', 'standard', 'deep'].includes(depth)) throw docsError('depth 只允许 quick/standard/deep', 400)
+  if (!['list', 'catalog'].includes(options.variant ?? 'list')) throw docsError('variant 只允许 list/catalog', 400)
+  const extended = items.some((item) => EVIDENCE_FIELDS.slice(4).some((field) => item[field.key])) || depth !== 'quick' || options.grouped === true || options.variant === 'catalog'
+  if (extended) {
+    const cell = (value) => String(value || '—').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')
+    const fields = EVIDENCE_FIELDS.filter((field) => field.key !== 'group' && (depth !== 'quick' || !['authenticity', 'legality', 'relevance', 'probative_strength'].includes(field.key)))
+    const groups = new Map()
+    const grouped = options.grouped === true || items.some((row) => row.group)
+    for (const [index, item] of items.entries()) {
+      const group = grouped ? item.group || '未分组' : ''
+      if (!groups.has(group)) groups.set(group, [])
+      groups.get(group).push({ item, index })
+    }
+    const blocks = []
+    for (const [group, entries] of groups) {
+      if (group) blocks.push(`## ${group.replace(/[\r\n]/g, ' ')}\n`)
+      blocks.push(`| 序号 | ${fields.map((field) => field.label).join(' | ')} |\n| --- | ${fields.map(() => '---').join(' | ')} |`)
+      blocks.push(entries.map(({ item, index }) => `| ${index + 1} | ${fields.map((field) => cell(item[field.key])).join(' | ')} |`).join('\n'))
+    }
+    let content = `# 证据清单（${name}）\n\n${blocks.join('\n')}\n\n共 ${items.length} 份证据。\n\n自评与证明事项由提交者提供，提交前请核对原件、页码和证明范围。\n`
+    if (depth === 'deep') content += '\n## 待复核事项\n\n' + items.map((item, index) => `- 证据 ${index + 1}：${item.review_note || '请核对对应要件、来源及证明范围。'}`).join('\n') + '\n'
+    return { case_name: name, count: items.length, content }
+  }
   const header = `# 证据清单（${name}）\n\n`
   const head = '| 序号 | 证据名称 | 证据来源 | 证明内容 | 页码 |\n'
   const rule = '| --- | --- | --- | --- | --- |\n'
@@ -1481,13 +1516,47 @@ export function createDocsService(db, dbPath) {
      * @param {string} caseName - 案件名（清单标题）.
      * @param {Array<{ name: string, source?: string, purpose?: string, pages?: string }>} items
      */
-    evidenceList(caseName, items) {
+    evidenceList(caseName, items, options = {}) {
       if (!Array.isArray(items) || items.length === 0) {
         throw docsError('证据清单 items 必须是非空数组', 400)
       }
       if (items.length > 500) throw docsError('证据清单一次最多 500 项', 400)
       const normalized = items.map(normalizeEvidenceItem)
-      return buildEvidenceList(caseName, normalized)
+      const result = buildEvidenceList(caseName, normalized, options)
+      if (options.variant === 'catalog') {
+        const catalogBody = '# 证据目录\n\n举证方：{{举证方}}\n案号：{{案号}}\n案由：{{案由}}\n举证期限：{{举证期限}}\n提交日期：{{提交日期}}\n\n{{证据表}}\n\n提交人：{{提交人}}\n'
+        const template = options.template_id ? this.getTemplate(options.template_id)
+          : this.listTemplates().find((row) => row.name === '证据目录' && row.body === catalogBody)
+            ?? this.createTemplate({ name: '证据目录', kind: '诉讼文书', body: catalogBody })
+        const rendered = this.renderTemplate(template.id, {
+          举证方: str(options.party) || '待填写', 案号: str(options.case_number) || '待填写', 案由: str(options.cause) || '待填写',
+          举证期限: str(options.deadline) || '待核定', 提交日期: str(options.submission_date) || '待填写',
+          证据表: result.content.replace(/^# [^\n]+\n\n/, ''), 提交人: str(options.signatory) || '待填写',
+        })
+        return { ...result, content: rendered.content, missing: rendered.missing }
+      }
+      return result
+    },
+
+    async docxComments(input = {}, options = {}) {
+      const operation = input.operation ?? 'read'
+      if (!['write', 'read', 'verify'].includes(operation)) throw docsError('operation 只允许 write/read/verify', 400)
+      const payload = { ...input, operation }
+      if (operation === 'write') {
+        const filename = safeExportName(input.filename, '批注副本', 'docx')
+        payload.output_path = resolve(exportsDir, filename)
+      }
+      return executeDocsReview(payload, options)
+    },
+
+    async contractCompare(input = {}, options = {}) {
+      const result = await executeDocsReview({ ...input, operation: 'compare' }, options)
+      if (input.filename) {
+        mkdirSync(exportsDir, { recursive: true })
+        result.path = join(exportsDir, safeExportName(input.filename, '合同比对', 'md'))
+        writeFileSync(result.path, result.content, 'utf8')
+      }
+      return result
     },
 
     /** Summary counts for the panel footer and `/state`. */
@@ -2147,7 +2216,25 @@ export function apply(ctx, config) {
             source: { type: 'string', description: '证据来源，如「原告持有」.' },
             purpose: { type: 'string', description: '证明内容.' },
             pages: { type: 'string', description: '页码，如「1-8」.' },
+            original_status: { type: 'string', description: '原件/复印件/电子原始载体等，由提交者确认。' },
+            elements: { type: 'string', description: '对应要件或待证明事实。' },
+            review_note: { type: 'string', description: '律师复核提示。' },
+            group: { type: 'string', description: '同一证明事项的组名。' },
+            authenticity: { type: 'string', description: '真实性自评，不作自动法律认定。' },
+            legality: { type: 'string', description: '合法性自评。' },
+            relevance: { type: 'string', description: '关联性自评。' },
+            probative_strength: { type: 'string', description: '证明力自评。' },
           },
+        },
+      },
+      options: {
+        type: 'object', additionalProperties: false, description: '分组、深度和证据目录变体。',
+        properties: {
+          depth: { type: 'string', enum: ['quick', 'standard', 'deep'] },
+          grouped: { type: 'boolean' }, variant: { type: 'string', enum: ['list', 'catalog'] },
+          template_id: { type: 'string', description: 'catalog 可复用已有模板；省略时幂等登记本包目录模板，经 template_render 渲染。' },
+          party: { type: 'string' }, case_number: { type: 'string' }, cause: { type: 'string' },
+          deadline: { type: 'string' }, submission_date: { type: 'string' }, signatory: { type: 'string' },
         },
       },
     },
@@ -2159,6 +2246,7 @@ export function apply(ctx, config) {
           case_name: { type: 'string', required: true },
           count: { type: 'integer', required: true, description: '证据条数.' },
           content: { type: 'string', required: true, description: '《证据清单》Markdown 全文.' },
+          missing: { type: 'array', items: { type: 'string' }, description: '目录模板仍缺的变量。' },
         },
       },
       render: (_args, value) => [{
@@ -2167,7 +2255,7 @@ export function apply(ctx, config) {
       }],
     },
     execute(args) {
-      return Promise.resolve(docs.evidenceList(args?.case_name, args?.items))
+      return Promise.resolve(docs.evidenceList(args?.case_name, args?.items, args?.options))
     },
     presentCall: () => ({ card: 'generic', title: '证据清单', kind: 'other' }),
   }))
@@ -2211,6 +2299,15 @@ export function apply(ctx, config) {
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
   registerDocTools(ctx)
+  registerReviewTools(ctx, docs)
+
+  apiRoute('/review/comments', ['POST'], async (request) => json(await docs.docxComments(await request.json(), { signal: request.signal })))
+  apiRoute('/review/compare', ['POST'], async (request) => json(await docs.contractCompare(await request.json(), { signal: request.signal })))
+  apiRoute('/review/judgment', ['POST'], async (request) => json(extractJudgment(await request.json())))
+  apiRoute('/review/evidence', ['POST'], async (request) => {
+    const body = await request.json()
+    return json({ ok: true, ...docs.evidenceList(body.case_name, body.items, body.options) })
+  })
 
   apiRoute('/state', ['GET', 'HEAD'], async () => json({
     ok: true,

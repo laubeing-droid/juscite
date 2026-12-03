@@ -36,6 +36,42 @@ Juscite × DSH 的文书插件，几件事：
      钩子经缝直读本包同路径库（模块契约零改动）。
 文书预览仍用 DSH 原生 documentpreview。
 
+## 批注、比对与要素抽取
+
+`docx_comments` 直接处理用户提供的 `.docx`，支持 `write`、`read`、`verify` 三种操作。
+写入时提供 `author` 和 `comments: [{ search, comment, severity?, occurrence?, scope? }]`，
+`filename` 指定导出目录内的副本名。默认 `scope: "text"` 精确挂在匹配文字上，可跨文字 run；
+`paragraph` 挂整段。同一定位有多处命中时必须给从 1 开始的 `occurrence`，无命中就拒绝整批输出。
+风险等级写入批注正文，审查人姓名独立保存。原件保持原字节，样式、图片及其它部件保留。
+
+同输入生成的副本逐字节相同；重复应用相同批注不会追加重复项。`date` 可给明确的 UTC ISO 时间，
+省略时使用固定元数据值 `2000-01-01T00:00:00Z`，该值不代表实际人工审阅时间。
+写入先在临时目录完成正文保全、批注 ID/范围/引用、关系与 Content-Type 校验，再原子放入导出目录；
+取消或任意计划项失败不产生最终副本。同名并发只允许一份落位，既有输出不覆盖，重名时须指定另一个 `filename`。
+批注采用通用 OOXML comments 部件，不依赖 Word 插件。
+
+`contract_compare` 接收 `before_text/after_text`，也可用 `before_path/after_path` 读取两份 DOCX。
+结果逐段列出增删改及原稿/修订稿行范围，给出可阅读的 Markdown 报告；提供 `filename` 时同时保存报告。
+DOCX 读取使用当前正文视图：插入修订可见、已删除修订不计入。比对只报告文本差异，不评判修改的法律后果。
+
+`judgment_extract` 接收全文 `text` 或 UTF-8 文本 `path`，按外置的
+[`judgment-patterns.json`](judgment-patterns.json) 抽取十三要素，并附字段来源行范围。
+原审转述另列，审级、程序阶段、文书类型分别判断；找不到依据时返回 `unknown`，诉请不截断。
+`parse_confidence` 只是字段完整性比例，`applied_laws` 仅记录本院说理/主文中出现的引注，
+不推断是否实际适用；当事人及原审引注另列来源。法条效力状态保持 `UNKNOWN`，提交前须由律师复核。
+
+`evidence_list` 保留原四字段输入。扩展项可用 `original_status/elements/review_note/group`，
+并可填写 `authenticity/legality/relevance/probative_strength` 自评。
+`options.depth` 为 `quick/standard/deep`，`grouped` 控制分组；`variant: "catalog"` 增加正式目录文书头和落款，
+首次调用幂等登记目录模板，通过既有 `template_render` 引擎渲染。可用 `template_id` 改用已有模板。
+日期、举证期限与自评由提交者提供，工具不生成未经核验的规则或法律结论。
+
+同源 API 均为 `POST /api/juscite-docs/review/` 下的 `comments`、`compare`、`judgment`、`evidence`，
+分别接收对应工具参数（证据清单为 `{ case_name, items, options? }`），继续使用 Connection 鉴权。
+实现见 [`review.js`](review.js)、[`review-worker.py`](review-worker.py) 与 [`index.js`](index.js)。
+OOXML 结构依据 Microsoft 的[批注插入说明](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-insert-a-comment-into-a-word-processing-document)。
+处理进程复用随包 Office Python，仅使用标准库，无需另装软件或外部服务。
+
 ## 数据
 
 - 存储：`node:sqlite`（Node 内置，无原生模块），WAL，可写单文件
@@ -120,6 +156,9 @@ POST /api/juscite-docs/documents/purge              { id }
 不存在 404。
 
 ## 验收
+
+- `node probes/probe-127-130-docs-review.mjs`（仓根）——真 DSH 挂载、合成 Word 批注闭环、确定性、原件与格式保全、错误/取消、比对、要素抽取、证据目录及四条 API。
+- `node probes/probe-116-docs-learn.mjs`（仓根）——模板学习、既有合同规则检查与清单回归。
 
 - `node tools\probe-docs.mjs` —— 模板/渲染/Markdown 导出 + 模型调用；
 - `node tools\probe-docx.mjs` —— docx 包结构、占位符替换、加粗标题、文件名清洗、模型导出；

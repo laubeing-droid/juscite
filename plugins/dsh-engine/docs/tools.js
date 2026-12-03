@@ -32,9 +32,9 @@
  * @module juscite-docs-tools
  */
 
-import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, mkdtempSync, writeFileSync, rmSync, mkdirSync, linkSync, realpathSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -1034,8 +1034,9 @@ function pythonCandidates(skillRoot) {
   return out
 }
 
-function runProcess(command, args, cwd, timeoutMs, extraEnv = {}) {
+function runProcess(command, args, cwd, timeoutMs, extraEnv = {}, signal) {
   return new Promise((resolveResult) => {
+    if (signal?.aborted) { resolveResult({ stdout: '', stderr: '', exitCode: null, error: '文书处理已取消' }); return }
     let stdout = ''
     let stderr = ''
     let settled = false
@@ -1062,21 +1063,26 @@ function runProcess(command, args, cwd, timeoutMs, extraEnv = {}) {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
       resolveResult({ stdout, stderr, ...result })
     }
     const timer = setTimeout(() => {
       timedOut = true
       child.kill()
     }, timeoutMs)
+    const abort = () => child.kill()
+    signal?.addEventListener('abort', abort, { once: true })
     child.on('error', (error) => finish({ exitCode: null, error: errorMessage(error) }))
     child.on('close', (code) => {
-      finish({ exitCode: code, ...(timedOut ? { error: `document Skill execution timed out after ${timeoutMs}ms` } : {}) })
+      finish({ exitCode: code, ...(signal?.aborted ? { error: '文书处理已取消' }
+        : timedOut ? { error: `document Skill execution timed out after ${timeoutMs}ms` } : {}) })
     })
   })
 }
 
-async function findPython(skillRoot) {
+async function findPython(skillRoot, signal) {
   for (const candidate of pythonCandidates(skillRoot)) {
+    if (signal?.aborted) return undefined
     const looksLikePath = isAbsolute(candidate.command) || candidate.command.includes('/') || candidate.command.includes('\\')
     if (looksLikePath && !existsSync(candidate.command)) continue
     const result = await runProcess(
@@ -1085,10 +1091,58 @@ async function findPython(skillRoot) {
       process.cwd(),
       8_000,
       candidate.env,
+      signal,
     )
     if (!result.error && result.exitCode === 0) return candidate
   }
   return undefined
+}
+
+/** #127/#130: use the existing Office runtime for the plugin-owned OOXML worker. */
+export async function executeDocsReview(input, { signal } = {}) {
+  if (signal?.aborted) throw new Error('文书处理已取消')
+  const skillRoot = documentSkillRoot()
+  if (!skillRoot) throw Object.assign(new Error('文书运行环境不可用，请修复 Juscite 安装'), { docsStatus: 503 })
+  const python = await findPython(skillRoot, signal)
+  if (signal?.aborted) throw new Error('文书处理已取消')
+  if (!python) throw Object.assign(new Error('Office Python 无法启动，请修复 Juscite 安装'), { docsStatus: 503 })
+  const output = input.operation === 'write' ? input.output_path : undefined
+  if (output && (typeof input.path !== 'string' || !input.path.trim())) throw Object.assign(new Error('文书路径必须是非空文本'), { docsStatus: 400 })
+  if (output && (!isAbsolute(output) || !output.toLowerCase().endsWith('.docx'))) throw Object.assign(new Error('输出必须是 .docx 绝对路径'), { docsStatus: 400 })
+  if (output && (resolve(input.path) === resolve(output)
+    || (existsSync(output) && realpathSync(input.path) === realpathSync(output)))) {
+    throw Object.assign(new Error('禁止覆盖原件，请另选输出文件'), { docsStatus: 400 })
+  }
+  if (output) mkdirSync(dirname(output), { recursive: true })
+  const directory = mkdtempSync(join(output ? dirname(output) : tmpdir(), '.juscite-docs-review-'))
+  try {
+    const request = join(directory, 'request.json')
+    const response = join(directory, 'response.json')
+    const stagedOutput = join(directory, 'review.docx')
+    writeFileSync(request, JSON.stringify(output ? { ...input, output_path: stagedOutput } : input), 'utf8')
+    const result = await runProcess(python.command,
+      [...python.prefix, join(dirname(fileURLToPath(import.meta.url)), 'review-worker.py'), request, response],
+      directory, WORKER_TIMEOUT_MS, { ...python.env, PYTHONUTF8: '1' }, signal)
+    if (result.error) throw new Error(result.error)
+    if (!existsSync(response)) throw new Error(`文书处理未返回结果（exit ${result.exitCode}）：${result.stderr.slice(-1200)}`)
+    const payload = JSON.parse(readFileSync(response, 'utf8'))
+    if (result.exitCode !== 0 || !payload.ok) {
+      throw Object.assign(new Error(payload.error || '文书处理失败'), { docsStatus: payload.status || 400 })
+    }
+    if (signal?.aborted) throw new Error('文书处理已取消')
+    if (output) {
+      // The staged file is on the same volume; an exclusive hard link publishes
+      // the complete bytes atomically without overwriting another call's result.
+      try { linkSync(stagedOutput, output) } catch (error) {
+        if (error.code === 'EEXIST') throw Object.assign(new Error('输出文件已存在，请指定另一个 filename'), { docsStatus: 400 })
+        throw error
+      }
+      payload.path = output
+    }
+    return payload
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 }
 
 function parseWorkerJson(stdout) {
