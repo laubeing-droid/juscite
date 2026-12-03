@@ -58,7 +58,7 @@ export function backupRequestOwner(request) {
 // Existing owners' storage/execution/connection authorities must not be rebound by an archive.
 const pinnedConfigurationFields = new Set(['source', 'dataDir', 'dbPath', 'sqlitePath', 'binaryPath', 'codexBinaryPath',
   'pythonLauncher', 'packageRoot', 'repoRoot', 'anonymizerRoot', 'vaultDir', 'customRoot', 'trashRoot', 'mirrorRoot',
-  'workspaceRoot', 'defaultWorkspaceRoot', 'activeWorkspaceRoot', 'workspaces', 'baseUrl', 'endpoint', 'providerId'])
+  'workspaceRoot', 'defaultWorkspaceRoot', 'activeWorkspaceRoot', 'workspaces', 'baseUrl', 'endpoint', 'providerId', 'bundledSource', 'installedSource'])
 const projectionFields = new Set(['credentialsRedacted', 'credentialStatus', 'accessProtectionConfigured'])
 /** Merge public preferences while keeping current credentials and installed identities. */
 export function mergeRestoredConfiguration(current, incoming, { restoreKey, mode }) {
@@ -81,6 +81,7 @@ export function mergeRestoredConfiguration(current, incoming, { restoreKey, mode
       const output = local && typeof local === 'object' && !Array.isArray(local) ? structuredClone(local) : {}
       for (const [key, value] of Object.entries(saved)) {
         if (credentialField(key) || pinnedConfigurationFields.has(key) || projectionFields.has(key)
+          || restoreKey === 'plugins' && path === 'plugins' && key === 'disabled'
           || ['__proto__', 'constructor', 'prototype'].includes(key)) continue
         if (path === 'provider' && key === 'providers' && Array.isArray(value)) {
           output.providers = knownRows(Array.isArray(output.providers) ? output.providers : [], value, 'id', path + '.providers')
@@ -107,7 +108,11 @@ export function mergeRestoredConfiguration(current, incoming, { restoreKey, mode
     if (current?.version !== 1 || saved?.version !== 1 || !Array.isArray(current.plugins) || !Array.isArray(saved.plugins)) {
       throw errorOf('backup_configuration_invalid', '插件清单版本或形态不受支持。')
     }
-    value = { ...structuredClone(current), plugins: knownRows(current.plugins, saved.plugins, 'source', 'plugins') }
+    const savedPlugins = saved.plugins.map(row => {
+      const installed = current.plugins.find(local => local.bundledSource && local.bundledSource === row.bundledSource)
+      return installed ? { ...row, source: installed.source } : row
+    })
+    value = { ...structuredClone(current), plugins: knownRows(current.plugins, savedPlugins, 'source', 'plugins') }
   } else {
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw errorOf('backup_configuration_invalid', '设置快照形态不受支持。')
     value = merge(current, saved)

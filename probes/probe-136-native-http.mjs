@@ -12,7 +12,7 @@ import { makeChecks, REPO_ROOT } from './rig.mjs';
 const { check, finish } = makeChecks();
 const root = mkdtempSync(join(tmpdir(), 'juscite-136-native-'));
 const require = createRequire(join(REPO_ROOT, 'shell-source/package.json'));
-const { transformSync } = require('esbuild');
+const { transformSync, buildSync } = require('esbuild');
 const compiled = transformSync(readFileSync(join(REPO_ROOT, 'shell-source/src/main/runtime-client.ts'), 'utf8'), { loader: 'ts', format: 'cjs', target: 'node26' }).code;
 writeFileSync(join(root, 'runtime-client.cjs'), compiled);
 let RuntimeSupervisor;
@@ -30,7 +30,7 @@ writeFileSync(join(appRoot, 'juscite/dist/cli/serve-entry.js'), `import fs from 
 let reads=0;const read=fs.readFileSync,exists=fs.existsSync,isEnv=path=>String(path).replaceAll('\\\\','/').endsWith('/.env');
 fs.existsSync=(path,...args)=>isEnv(path)?true:exists(path,...args);fs.readFileSync=(path,...args)=>{if(isEnv(path)){reads++;return 'JUSCITE_SYNTHETIC_ENV_MARKER=synthetic-intercept-only';}return read(path,...args)};
 syncBuiltinESMExports();await import(${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'runtime/dist/cli/serve-entry.js')).href)});
-process.stdout.write('SYNTHETIC_ENV_READS='+reads+'\\n');process.stdout.write('SYNTHETIC_RUNTIME_NODE='+process.versions.node+';electron='+(process.versions.electron||'none')+'\\n');`);
+process.stdout.write('SYNTHETIC_ENV_READS='+reads+'\\n');process.stdout.write('SYNTHETIC_RUNTIME_NODE='+process.versions.node+';electron='+(process.versions.electron||'none')+'\\n');process.stdout.write('SYNTHETIC_PLUGINS_MANIFEST='+process.env.JUSCITE_PLUGINS_MANIFEST+'\\n');`);
 const manifest = join(root, 'plugins.json');
 writeFileSync(manifest, JSON.stringify({ version: 1, plugins: ['workspace', 'cases', 'data-provider', 'calc'].map(name => ({ source: join(REPO_ROOT, 'plugins/dsh-engine', name) })) }));
 Object.assign(process.env, { JUSCITE_DELEGATE: 'stub', JUSCITE_PLUGINS_MANIFEST: manifest, DSH_HOME: join(root, 'dsh'),
@@ -39,7 +39,10 @@ Object.assign(process.env, { JUSCITE_DELEGATE: 'stub', JUSCITE_PLUGINS_MANIFEST:
   JUSCITE_CALC_DB: join(root, 'calc.db'),
   JUSCITE_CLIENTS_BOOK_DB: join(runtimeData, 'modules/clients.db'), JUSCITE_EVIDENCE_DB: join(runtimeData, 'modules/evidence.db'), JUSCITE_EVIDENCE_ROOT: join(root, 'evidence') });
 const logs = [];
-const native = new RuntimeSupervisor({ appRoot, nodeExecutable: join(REPO_ROOT, 'vendor/node-runtime/node.exe'), dataDir: runtimeData, preferredPort: 0, approvalPolicy: 'auto',
+buildSync({ entryPoints: [join(REPO_ROOT, 'shell-source/src/main/plugin-manifest.ts')], platform: 'node', format: 'cjs', bundle: true, outfile: join(root, 'plugin-manifest.cjs'), logLevel: 'error' });
+const { PluginManifestOwner } = createRequire(import.meta.url)(join(root, 'plugin-manifest.cjs'));
+const manifestOwner = new PluginManifestOwner({ dataDir: runtimeData, bundledPath: manifest });
+const native = new RuntimeSupervisor({ appRoot, nodeExecutable: join(REPO_ROOT, 'vendor/node-runtime/node.exe'), pluginsManifestPath: () => manifestOwner.ensure(), dataDir: runtimeData, preferredPort: 0, approvalPolicy: 'auto',
   provider: () => ({ apiKey: 'synthetic-native-136', baseUrl: 'http://127.0.0.1:1/v1', model: 'synthetic-native-136', endpointFormat: 'chat_completions' }),
   onChildMessage: async () => null, onLog: line => logs.push(line) });
 const prefix = '/v1/dsh/plugin-api/api/juscite-workspace/access/';
@@ -52,6 +55,7 @@ try {
   await native.start(); base = native.baseUrl();
   check('native-start', 'actual supervisor starts isolated runtime', native.isReady() && native.processId() > 0);
   check('private-node', 'the native supervisor uses the actual pinned private Node channel', logs.some(line => line.includes('SYNTHETIC_RUNTIME_NODE=26.13.1;electron=none')));
+  check('native-manifest-owner', 'the real child consumes the same private manifest used by the native owner', manifestOwner.path !== manifest && logs.some(line => line.includes('SYNTHETIC_PLUGINS_MANIFEST=' + manifestOwner.path)));
   check('native-env-isolation', 'the actual native launcher skips adjacent .env before reading it', logs.some(line => line.includes('SYNTHETIC_ENV_READS=0')) && !logs.some(line => /SYNTHETIC_ENV_READS=[1-9]/.test(line)));
   let initial;
   for (let i = 0; i < 120; i++) {

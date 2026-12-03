@@ -65,7 +65,7 @@ export const name = 'juscite-schedule-links'
  * title」）。快照语义经模块面 `createScheduleLinksService(db, resolveSchedule)`
  * 第二参注入合成 schedule service 全覆盖验收（probe-b7-08）；挂载面按宿主
  * 真实形态（降级面）验收。 */
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'keychain']
 
 const LINK_SCHEMA = {
   type: 'object',

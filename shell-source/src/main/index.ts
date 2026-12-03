@@ -27,6 +27,7 @@ import { SecretStore } from './secure-store.js';
 import { SettingsStore } from './settings.js';
 import { RuntimeSupervisor } from './runtime-client.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
+import { PluginManifestOwner } from './plugin-manifest.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
@@ -142,8 +143,12 @@ const files = new WorkspaceFiles(
 // main must too (first packaged-boot exposure of this path).
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
 const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
+const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
+  bundledPath: app.isPackaged ? join(appRoot, 'juscite', 'plugins', 'dsh-engine', 'plugins.json') : join(appRoot, '..', 'plugins', 'dsh-engine', 'plugins.json'),
+  overridePath: process.env.JUSCITE_PLUGINS_MANIFEST });
 const runtime = new RuntimeSupervisor({
   appRoot,
+  pluginsManifestPath: () => pluginConfiguration.ensure(),
   nodeExecutable: app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe'),
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
   // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
