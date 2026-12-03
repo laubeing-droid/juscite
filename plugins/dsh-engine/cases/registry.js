@@ -1617,9 +1617,9 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       throw new NamedApiError('validation_error', 'case delete needs a string id')
     }
     const id = assertSafeCaseId(b.id)
-    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads']) {
+    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers']) {
       if (cases.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && cases.db.prepare(`SELECT id FROM ${table} WHERE case_id=? LIMIT 1`).get(id)) {
-        throw new NamedApiError('conflict', '案件仍有关联案源、咨询、非诉项目或邮件，请保留案件并按业务状态归档，避免来源失去关联。', 409)
+        throw new NamedApiError('conflict', '案件仍有关联案源、咨询、非诉项目、邮件或快递，请保留案件并按业务状态归档，避免来源失去关联。', 409)
       }
     }
     if (!cases.remove(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
