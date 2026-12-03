@@ -1,0 +1,169 @@
+import { DatabaseSync } from 'node:sqlite'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp } from './arithmetic.js'
+import { CALCULATOR_GROUPS, LEGACY_METHODS, PURE_METHODS, calculatePure, sources } from './calculators.js'
+import { lookupRate, ratesSummary, rateData, fetchOfficialLpr } from './rates.js'
+import { calculationWorkbook } from './workbook.js'
+
+const ARITHMETIC_METHODS = ['interest.simple', 'labor.severance_n', 'labor.overtime_tier', 'period.add_days', 'period.add_months']
+const field = (key, label, example = '', type = 'string') => ({ key, label, type, example })
+export const METHOD_FIELDS = {
+  'court_fee.court_fee': [field('amount_yuan', '诉讼标的额（元）', '100000.00'), field('simplified', '按已确认简易程序减半', false, 'boolean')],
+  'court_fee.preservation': [field('amount_yuan', '保全财产数额（元）', '100000.00')],
+  'court_fee.execution': [field('amount_yuan', '执行金额（元）', '100000.00'), field('no_amount', '没有执行金额或价额', false, 'boolean'), field('flat_fee_yuan', '无金额时法院核定额（50至500元）', '50.00'), field('flat_fee_yuan_source', '无金额核定依据', '受理法院核定')],
+  'court_fee.payment_order': [field('amount_yuan', '申请支付金额（元）', '100000.00')],
+  'court_fee.public_notice': [],
+  'court_fee.share': [field('amount_yuan', '诉讼标的额（元）', '100000.00'), field('preservation_amount_yuan', '保全财产数额（元，可留空）', ''), field('parties', '各方承担标的金额', [{ name: '甲方', amount_yuan: '60000.00' }, { name: '乙方', amount_yuan: '40000.00' }], 'json')],
+  'interest.simple': [field('principal_yuan', '本金（元）', '100000.00'), field('annual_rate_percent', '年利率（%）', '3.00'), field('days', '计息日数', 365, 'integer'), field('rate_source', '利率与日数依据', '双方约定或已核文件')],
+  'interest.reference': [field('principal_yuan', '本金（元）', '100000.00'), field('start_date', '起始日（包含）', '2024-02-20', 'date'), field('end_date', '截止日（不含）', '2024-10-21', 'date'), field('era', '参考序列', 'LPR'), field('tenor', '公布期限档', '1y')],
+  'interest.segmented': [field('principal_yuan', '本金（元）', '100000.00'), field('segments', '已核分段（含首不含尾）', [{ from: '2025-01-01', to: '2026-01-01', annual_rate_percent: '3.00', rate_source: '双方约定或已核文件' }], 'json')],
+  'loan.lpr_four_times': [field('principal_yuan', '本金（元）', '100000.00'), field('contract_date', '合同成立日', '2025-05-20', 'date'), field('days', '试算日数', 365, 'integer')],
+  'interest.delay': [field('principal_yuan', '迟延债务本金（元）', '100000.00'), field('days', '已核迟延天数', 100, 'integer')],
+  'civil.penalty': [field('base_yuan', '计算基数（元）', '100000.00'), field('per', '日率day/总率total', 'day'), field('day_rate_percent', '约定日比例（%）', '0.01'), field('total_rate_percent', '约定总比例（%）', '10'), field('days', '违约日数', 30, 'integer')],
+  'lawyer.contingency_fee': [field('amount_yuan', '标的额（元）', '1000000.00'), field('case_type', '已核案型（须核是否禁用风险代理）', '财产争议')],
+  'lawyer.quote': [field('amount_yuan', '标的额（元）', '1000000.00'), field('rate_source', '属地/报价依据', '具名标准或报价方案'), field('bands', '所选分段费率', [{ up_to_yuan: '100000.00', rate_percent: '5' }, { up_to_yuan: null, rate_percent: '3' }], 'json'), field('uplift_percent', '约定上浮比例（%）', '0')],
+  'labor.severance': [field('monthly_wage_yuan', '解除前月平均工资（元）', '8000.00'), field('hire_date', '入职日', '2019-04-10', 'date'), field('end_date', '解除/终止日', '2024-04-10', 'date'), field('multiple', '已选法律口径 n/n+1/2n', 'n'), field('avg_wage_yuan', '当地社平月工资（元，可留空）', '')],
+  'labor.wage_arrears': [field('owed_yuan', '应付工资（元）', '8000.00'), field('paid_yuan', '实付工资（元）', '5000.00')],
+  'labor.double_wage': [field('monthly_wage_yuan', '月工资（元）', '8000.00'), field('full_months', '已核完整月数', 3, 'integer'), field('partial_workdays', '不足月实际工作日', 5, 'integer'), field('month_workdays', '该月应工作日', 20, 'integer')],
+  'labor.non_compete': [field('monthly_wage_yuan', '离职前月平均工资（元）', '8000.00'), field('minimum_wage_yuan', '当地最低工资（元）', '2500.00'), field('minimum_wage_yuan_source', '最低工资依据', '地区、年度及公告'), field('compensation_percent', '已选补偿比例（%）', '30'), field('months', '已核月数', 12, 'integer')],
+  'labor.overtime_parameters': [field('monthly_wage_yuan', '月工资（元）', '8700.00'), field('monthly_paid_days', '月计薪天数', '21.75'), field('daily_hours', '每日工时', '8'), field('weekday_hours', '工作日延时小时', '2'), field('rest_hours', '未补休的休息日小时', '0'), field('holiday_hours', '法定假日小时', '0')],
+  'labor.piece_rate': [field('unit_price_yuan', '计件单价（元）', '10.00'), field('extra_units', '额外件数', '20'), field('multiplier_percent', '所选倍率（%）', '150'), field('multiplier_source', '倍率依据', '已核工时制度及约定')],
+  'labor.special_overtime': [field('system', '已核工时制度 comprehensive/irregular', 'comprehensive'), field('monthly_wage_yuan', '月工资（元）', '8700.00'), field('cycle_hours', '周期实际小时（含节假日）', '180'), field('cycle_standard_hours', '周期标准小时', '168'), field('holiday_hours', '已单列节假日小时', '8'), field('extra_multiplier_percent', '非节假日超时倍率（%）', '150'), field('holiday_multiplier_percent', '节假日倍率（%）', '300'), field('rule_source', '核准制度和已核属地倍率依据', '')],
+  annual_leave: [field('cumulative_years', '累计工作年数', 8, 'integer'), field('mode', '全年/新入职/离职：full/new/termination', 'new'), field('date', '新入职或离职日', '2026-03-15', 'date'), field('taken_days', '已安排天数', 0, 'integer'), field('monthly_wage_yuan', '月工资（元，可留空）', '8700.00')],
+  'work_injury.disability': [field('grade', '已鉴定伤残等级1至10', 8, 'integer'), field('monthly_wage_yuan', '本人月工资（元）', '8000.00'), field('regional_avg_wage_yuan', '统筹地区月平均工资（元）', '6000.00'), field('regional_avg_wage_yuan_source', '社平工资依据', '地区、年度及公告')],
+  'work_injury.death': [field('monthly_wage_yuan', '本人月工资（元）', '8000.00'), field('regional_avg_wage_yuan', '统筹地区月平均工资（元）', '6000.00'), field('regional_avg_wage_yuan_source', '地区工资依据', '地区、年度及公告'), field('national_income_yuan', '上年全国城镇居民人均可支配收入（元）', '50000.00'), field('national_income_yuan_source', '全国统计依据', '年度及公告'), field('dependents', '已核供养亲属', [{ relation: 'spouse', orphan_or_solitary: false }], 'json')],
+  'work_injury.nursing': [field('regional_avg_wage_yuan', '统筹地区月平均工资（元）', '6000.00'), field('regional_avg_wage_yuan_source', '统计依据', '地区、年度及公告'), field('level', '护理等级 complete/major/partial', 'partial'), field('months', '已核月数', 12, 'integer')],
+  'work_injury.suspension': [field('monthly_wage_yuan', '原月工资（元）', '8000.00'), field('months', '已确认停工留薪月数', '3')],
+  'personal_injury.compensation': [field('age', '已核年龄', 40, 'integer'), field('annual_income_yuan', '受诉法院地上年城镇居民人均可支配收入（元）', '50000.00'), field('annual_income_yuan_source', '统计依据', '地区、年度及公告'), field('disability_percent', '已核伤残系数（%）', '10'), field('medical_yuan', '医疗费（元）', '10000.00'), field('lost_income_yuan', '已核误工损失（元）', '3000.00')],
+  'traffic.allocate': [field('accident_date', '事故日', '2026-01-01', 'date'), field('at_fault', '被保险机动车有责任', true, 'boolean'), field('responsibility_percent', '超额部分承担比例（%）', '50'), field('death_disability_yuan', '死亡伤残类损失（元）', '200000.00'), field('medical_yuan', '医疗类损失（元）', '30000.00'), field('property_yuan', '财产损失（元）', '4000.00')],
+  'tax.annual': [field('taxable_income_yuan', '已核年度综合所得应纳税所得额（元）', '100000.00')],
+  'loan.repayment': [field('principal_yuan', '贷款本金（元）', '1000000.00'), field('annual_rate_percent', '年利率（%）', '3.50'), field('months', '贷款月数', 360, 'integer'), field('mode', 'equal_payment等额本息/equal_principal等额本金', 'equal_payment'), field('rate_source', '利率依据', '贷款合同')],
+  'deposit.simple': [field('principal_yuan', '本金（元）', '10000.00'), field('annual_rate_percent', '年利率（%）', '1.00'), field('days', '计息天数', 365, 'integer'), field('year_days', '约定年化日数', 365, 'integer'), field('rate_source', '利率依据', '存款合同')],
+  'period.generic': [field('start', '起算日', '2026-03-02', 'date'), field('rule', '已核规则', { name: '已确认十五日规则', cat: '期间', unit: 'day', n: 15, from: 'next', skip: true, law: '请填写已核依据', desc: '' }, 'json'), field('holidays', '已核休假日', [], 'json'), field('makeup', '已核补班日', [], 'json')],
+  'period.add_days': [field('start_date', '日期', '2026-03-02', 'date'), field('days', '增加自然日数', 15, 'integer')],
+  'period.add_months': [field('start_date', '日期', '2026-01-31', 'date'), field('months', '增加月数', 1, 'integer')],
+  'sentence.term': [field('start_date', '已核刑期起算日', '2026-01-01', 'date'), field('months', '裁判刑期月数', 12, 'integer'), field('days', '另加日数', 0, 'integer'), field('credit_days', '已核折抵日数', 0, 'integer'), field('counting_source', '起算、计数与折抵依据', '裁判文书及经律师核验口径')],
+  'date.difference': [field('start_date', '开始日', '2026-01-01', 'date'), field('end_date', '结束日', '2026-01-31', 'date')],
+  'amount.words': [field('amount_yuan', '金额（元）', '12345.67')],
+}
+METHOD_FIELDS.annual_leave.push(field('unit_start_date', '离职折算：当年在本单位起始日（默认当年1月1日）', '', 'date'), field('monthly_paid_days', '月计薪天数', '21.75'))
+METHOD_FIELDS['work_injury.disability'].push(field('minimum_wage_yuan', '一至六级津贴最低工资兜底（元）', ''), field('minimum_wage_yuan_source', '最低工资公告依据', ''), field('local_base_yuan', '地方一次性补助基数（元）', ''), field('local_medical_months', '地方医疗补助月数', '', 'integer'), field('local_employment_months', '地方就业补助月数', '', 'integer'), field('retirement_discount_percent', '已核退休距离折算（%）', '100'), field('regional_policy_source', '地方补助及折算依据', ''))
+METHOD_FIELDS['personal_injury.compensation'].push(field('death', '已确认采用死亡赔偿口径', false, 'boolean'), field('regional_avg_wage_yuan', '丧葬费社平月工资（元）', ''), field('regional_avg_wage_yuan_source', '社平月工资依据', ''), field('annual_living_expense_yuan', '被扶养人生活费年度标准（元）', ''), field('annual_living_expense_yuan_source', '生活费标准依据', ''), field('dependents', '已核被扶养人（age年龄/providers扶养义务人数）', '', 'json'))
+for (const [key, label] of [['nursing_yuan', '护理费'], ['food_yuan', '住院伙食补助'], ['transport_yuan', '交通费'], ['nutrition_yuan', '营养费'], ['accommodation_yuan', '住宿费'], ['assistive_devices_yuan', '残疾辅助器具费'], ['rehabilitation_yuan', '康复费'], ['mental_yuan', '精神损害抚慰金']]) METHOD_FIELDS['personal_injury.compensation'].push(field(key, `${label}（元，已核金额）`, '0.00'))
+
+export async function runtimePost(path, body, signal) {
+  const base = process.env.JUSCITE_RUNTIME_URL
+  if (!base) throw calcError('JUSCITE_RUNTIME_URL 缺失，既有计算器/期限接口未接线', 503)
+  const headers = { 'content-type': 'application/json' }
+  if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+  const response = await fetch(`${base.replace(/\/$/, '')}${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal })
+  const payload = await response.json()
+  if (!response.ok) throw calcError(payload.error?.message ?? payload.message ?? payload.error ?? `计算接口错误 HTTP ${response.status}`, response.status)
+  return payload
+}
+
+export function registerCalculatorFace(ctx, config, calculateArithmetic) {
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  const path = config?.dbPath ?? process.env.JUSCITE_CALC_DB ?? join(home, 'data', 'juscite-calc', 'calc.db')
+  mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS calculations (id TEXT PRIMARY KEY, case_id TEXT NOT NULL, method TEXT NOT NULL, params TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS calculations_case ON calculations(case_id,created_at); CREATE TABLE IF NOT EXISTS rate_cache (id TEXT PRIMARY KEY, records TEXT NOT NULL, checked_at TEXT NOT NULL)')
+  ctx.effect(() => () => db.close())
+  const cached = () => db.prepare("SELECT records,checked_at FROM rate_cache WHERE id='lpr'").get()
+  const records = () => [...rateData.records.filter((row) => row.era !== 'LPR'), ...(cached() ? JSON.parse(cached().records) : rateData.records.filter((row) => row.era === 'LPR'))]
+  const getHistory = (id) => {
+    const row = db.prepare('SELECT * FROM calculations WHERE id=?').get(String(id ?? ''))
+    if (!row) throw calcError('计算历史不存在', 404)
+    return { ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) }
+  }
+  const calculate = async (input, signal) => {
+    if (!input || typeof input !== 'object' || !input.params || typeof input.params !== 'object' || Array.isArray(input.params)) throw calcError('请求须提供 method 与 params 对象')
+    const { method, params } = input
+    let result
+    if (LEGACY_METHODS.includes(method)) result = await runtimePost('/v1/juscite.legal.calc/rpc', { method, params }, signal)
+    else if (method === 'period.generic') result = (await runtimePost('/v1/dsh/plugin-api/api/juscite-schedule-links/deadline', params, signal)).result
+    else if (ARITHMETIC_METHODS.includes(method)) result = { ...calculateArithmetic(method, params), calculator: method, basis: { ...sources.arithmetic, legal_applicability_verified: false } }
+    else if (PURE_METHODS.includes(method)) result = calculatePure(method, params, { rates: records() })
+    else if (method === 'court_fee.payment_order') {
+      const fee = await runtimePost('/v1/juscite.legal.calc/rpc', { method: 'court_fee.court_fee', params: { amount_yuan: params.amount_yuan } }, signal)
+      result = { calculator: method, total_yuan: centsToYuanString(roundHalfUp(parseYuanToCents(fee.total_yuan, 'fee'), 3n)), basis: sources.court_fee, notes: ['按财产案件受理费三分之一，舍入到分；不纳入分摊。'] }
+    }
+    else if (method === 'court_fee.share') {
+      if (!Array.isArray(params.parties) || !params.parties.length) throw calcError('parties 必须为非空分摊数组')
+      const parties = params.parties.map((party) => ({ name: String(party.name ?? ''), amount: parseYuanToCents(party.amount_yuan, 'party.amount_yuan') }))
+      if (parties.some((party) => !party.name || party.amount < 0n)) throw calcError('分摊方须有名称和非负标的金额')
+      const denominator = parties.reduce((sum, party) => sum + party.amount, 0n)
+      if (!denominator) throw calcError('分摊标的额合计须大于零')
+      const fee = await runtimePost('/v1/juscite.legal.calc/rpc', { method: 'court_fee.court_fee', params }, signal)
+      const preservation = params.preservation_amount_yuan === undefined || params.preservation_amount_yuan === '' ? undefined
+        : await runtimePost('/v1/juscite.legal.calc/rpc', { method: 'court_fee.preservation', params: { amount_yuan: params.preservation_amount_yuan } }, signal)
+      const total = parseYuanToCents(fee.simplified_half_yuan ?? fee.total_yuan, 'fee') + parseYuanToCents(preservation?.total_yuan ?? '0', 'preservation')
+      let weight = 0n, allocated = 0n
+      const shares = parties.map((party) => {
+        weight += party.amount
+        const cumulative = roundHalfUp(total * weight, denominator)
+        const share = cumulative - allocated
+        allocated = cumulative
+        return { name: party.name, claim_yuan: centsToYuanString(party.amount), share_yuan: centsToYuanString(share) }
+      })
+      result = { calculator: method, total_yuan: centsToYuanString(total), breakdown: shares, court_fee: fee, preservation_fee: preservation ?? null,
+        notes: ['只分摊受理费与保全申请费；执行、支付令、公示催告申请费不纳入分摊。实际承担须依法院认定。'] }
+    } else throw calcError(`未知计算方法：${method}`)
+    if (signal?.aborted) throw calcError('计算已取消')
+    const id = randomUUID(), created_at = new Date().toISOString()
+    db.prepare('INSERT INTO calculations VALUES (?,?,?,?,?,?)').run(id, String(input.case_id ?? ''), method, JSON.stringify(params), JSON.stringify(result), created_at)
+    return { ok: true, result, history_id: id, created_at }
+  }
+  const refresh = async (signal) => {
+    const rows = await fetchOfficialLpr({ signal })
+    const merged = new Map(records().filter((row) => row.era === 'LPR').map((row) => [row.published_on, row]))
+    for (const row of rows) {
+      const prior = merged.get(row.published_on)
+      // A bank-table refresh cannot revoke or invent original-issuer evidence.
+      merged.set(row.published_on, prior?.issuer_original_check === 'VERIFIED' && JSON.stringify(prior.rates_percent) === JSON.stringify(row.rates_percent) ? prior : row)
+    }
+    const checked_at = new Date().toISOString()
+    db.prepare("INSERT INTO rate_cache VALUES ('lpr',?,?) ON CONFLICT(id) DO UPDATE SET records=excluded.records,checked_at=excluded.checked_at").run(JSON.stringify([...merged.values()]), checked_at)
+    return { ok: true, checked_at, latest: ratesSummary(records()).latest }
+  }
+  ctx.tools.register(defineTool({ name: 'calc_calculate', description: '法律工作台计算：先看计算器catalog/formula_lookup，按已选规则与具名数值算金额/日期并保留本机底稿。规则适用、事实、地区数据由调用方确认；不替代律师判断。',
+    parameters: { method: { type: 'string', required: true, description: '计算方法（catalog 的 method id）。' }, params: { type: 'json', required: true, description: '该计算方法的完整输入。' }, case_id: { type: 'string', description: '可选案件关联。' } },
+    execute: (input, exec) => calculate(input, exec.signal), presentCall: () => ({ card: 'generic', title: '法律计算', kind: 'write' }) }))
+  ctx.tools.register(defineTool({ name: 'rate_lookup', description: '查询已核发行方LPR与银行公布表候选基准利率；LPR仅一年期和五年以上两档，超出已获取公布日范围拒绝外推，原始发行方核验状态单列。',
+    parameters: { era: { type: 'string', enum: ['LPR', 'BENCHMARK'] }, date: { type: 'string' }, tenor: { type: 'string', description: '1y/5y+等实际公布档。' }, candidate: { type: 'boolean', description: '显式审阅未获发行方原文核验的候选；effective=false，禁止当作有效库。' } },
+    execute: (input) => Promise.resolve(lookupRate(input, records())), presentCall: () => ({ card: 'generic', title: '利率查询', kind: 'read' }) }))
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
+  const route = (name, methods, execute) => ctx.effect(() => ctx.connection.fetch.register({ path: `/api/juscite-calc/${name}`, methods, requestBody: 'buffered', fetch: async (request) => {
+    try { return await execute(request) } catch (error) {
+      const status = error instanceof SyntaxError ? 400 : error.calcStatus ?? 502
+      return status === 400 ? json({ ok: false, error: error.message, code: 'invalid_request', retryable: false, action: 'check_request' }, 400)
+        : json({ error: { message: error.message } }, status)
+    }
+  } }))
+  route('catalog', ['GET', 'HEAD'], async () => json({ ok: true, groups: CALCULATOR_GROUPS, methods: [...new Set([...LEGACY_METHODS, ...ARITHMETIC_METHODS, ...PURE_METHODS, 'period.generic', 'court_fee.share', 'court_fee.payment_order'])].map((id) => ({ id, fields: METHOD_FIELDS[id] ?? [], source: LEGACY_METHODS.includes(id) ? 'Q03 existing runtime' : 'calc plugin' })), rates: ratesSummary(records()) }))
+  route('calculate', ['POST'], async (request) => json(await calculate(await request.json(), request.signal)))
+  route('rates', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    if (url.searchParams.has('date')) return json({ ok: true, quote: lookupRate({ date: url.searchParams.get('date'), era: url.searchParams.get('era') ?? 'LPR', tenor: url.searchParams.get('tenor') ?? '1y', candidate: url.searchParams.get('candidate') === 'true' }, records()) })
+    let refresh_error
+    if (url.searchParams.get('refresh') === 'auto' && (!cached() || Date.now() - Date.parse(cached().checked_at) > 86_400_000)) {
+      try { await refresh(request.signal) } catch (error) { refresh_error = error.message }
+    }
+    return json({ ok: true, ...ratesSummary(records()), last_checked_on: cached()?.checked_at ?? rateData.checked_on, ...(refresh_error ? { refresh_error, retained_previous_snapshot: true } : {}) })
+  })
+  route('rates-refresh', ['POST'], async (request) => json(await refresh(request.signal)))
+  route('history', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url), caseId = url.searchParams.get('case_id')
+    const rows = caseId === null ? db.prepare('SELECT * FROM calculations ORDER BY created_at DESC LIMIT 100').all()
+      : db.prepare('SELECT * FROM calculations WHERE case_id=? ORDER BY created_at DESC LIMIT 100').all(caseId)
+    return json({ ok: true, records: rows.map((row) => ({ ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) })) })
+  })
+  route('export', ['GET', 'HEAD'], async (request) => {
+    const record = getHistory(new URL(request.url).searchParams.get('id'))
+    return new Response(calculationWorkbook(record), { headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="calculation-${record.id}.xlsx"` } })
+  })
+}

@@ -1,48 +1,11 @@
 #!/usr/bin/env node
-/**
- * probe-113-calc-toolface — #113 calc 计算插件建包验收探针（速查/对拍 runner/
- * 换算三工具面；本体=Q03/JC 桥不动，本包只做工具面）。
- *
- * 票面（#113 DoD）：①建包挂载+首批工具（速查/对拍 runner）EXACT-NAME 出线+
- * 审批过闸（缺省 policy=on-request 过 I-3 既有链）；②新探针（挂载/工具/
- * 对拍样例三段）；五件套门禁绿（本探针之外的 gate 面）；③#112 打卡。
- * 落点列：plugins/dsh-engine/calc/ 四件套；plugins.json 池清单追加；I-1 路由表
- * 不动（零新路由——probe-host-route-table 既有守卫照跑）。
- *
- * 断言分相：
- *   M  挂载段：真宿主 mountFromManifest 全链（10 包在树：9+calc #113）；calc
- *      模块 juscite.bridge.juscite-calc 3 工具落 ToolDecl，formula_lookup/
- *      calc_crosscheck/calc_convert 三名经 registerToolNames EXACT-NAME 出线、
- *      策略随出线（缺省 on-request=过审批门）；零 HTTP 面（G2 柜台无
- *      /api/juscite-calc/*，全池路由保持 54）。
- *   T  速查段（formula_lookup）：无参总览（六类别 18 条）；id 精确查一条
- *      （labor.severance.n：锚《劳动合同法》第 47 条+「法源仓逐字核验」性质+
- *      q03_method 指针在位）；id 不存在具名 404；category 闭集过滤
- *      （期限时效 5 条）；query 关键词子串命中（加班→labor.overtime）；
- *      同查询两次逐字节一致；未知类别具名 400（闭集）。
- *   X  对拍样例段（calc_crosscheck，DoD② 对拍样例；补偿/利息/期限三类别）：
- *      利息（10 万×3.85%×365 天=3850.00，rate_source 具名）pass；期望值错
- *      →fail+diff 具名；缺 rate_source→该例具名 error（fail-closed 不猜）；
- *      补偿（2020-01-15→2025-07-14 月工资 8000=44000.00[5 年 5 个月加半个月]；
- *      2020-01-15→2025-08-15=48000.00[满六个月按一年]）；加班（8700 元×10h
- *      工作日=750.00；法定节假日=1500.00）；期限（2026-11-20+15 日=2026-12-05
- *      [送达日不计入口径]；2024-01-31+1 月=2024-02-29[对应日无=月末，闰年
- *      clamp]；2025-08-31+1 月=2025-09-30）；未知 target→具名 error（闭集
- *      提示）；汇总 total/passed/failed 恰等；整批两次运行逐字节一致。
- *   C  换算段（calc_convert）：rate year→day 3.85%→精确分数 77/7300+
- *      percent_exact=null（12 位内不可精确）+percent_rounded 具名前缀；
- *      rate year→month 3.85%→77/240+0.320833333333；rate year→year 5%→恒等
- *      精确 "5"；money 12345.67 元→分 1234567/万 1.234567/亿 0.0001234567
- *      全精确；非法百分比/非法 unit/未知 kind 具名 400。
- *   F  负向段：calc_crosscheck 空 cases 具名 400；超 200 例具名 400。
- *   D2 退役段：disposeAll 逆序退役 → ToolDecl 摘除 + staging 清理。
- *
- * 口径：进程内（真实 dist DshPluginHost/ModuleHost/Store/EventBus/ApprovalGate，
- * 零端口零配额）；测试一律合成材料（对拍样例为合成基准，非真案数据）；
- * DSH_HOME/JUSCITE_* 八键全部重定向临时目录（真实 ~/.dsh 零接触）。运行：
- * C:/Users/being/AppData/Local/hermes/node/node.exe probes/probe-113-calc-toolface.mjs
- * （全绿 exit 0；破线 exit 1）。
+/** Calc package acceptance: real DSH mounting, five EXACT tools/default approval,
+ * six plugin G2 APIs, original arithmetic/conversion/negative cases and disposal.
+ * #126/#144 changed the original three-tool/zero-HTTP contract explicitly.
+ * Root integrator owns the changing whole-pool cardinality and provenance anchor.
+ * All fixture data and DSH stores are isolated; no model or credential is used.
  */
+// @cat:守卫
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
@@ -132,7 +95,7 @@ const mkThread = () => {
 };
 
 const CALC_MODULE = 'juscite.bridge.juscite-calc';
-const CALC_TOOLS = ['formula_lookup', 'calc_crosscheck', 'calc_convert'];
+const CALC_TOOLS = ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup'];
 
 const toolRun = async (module, name, args) => {
   const decl = host.moduleHost().toolsOf(module).find((t) => t.name === name);
@@ -161,19 +124,19 @@ console.log('[p113] M 挂载段');
     report.started.map((r) => r.module).join(','));
 
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
-  check('M3/calc三工具', 'calc 3 工具（formula_lookup/calc_crosscheck/calc_convert）落 ToolDecl（name 逐一对表，恰 3 无多无少）',
-    CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 3, calcTools.sort().join(','));
-
-  check('M4/出线面', '#113 三新工具名经 registerToolNames EXACT-NAME 出线（全池 65 名在列=61+技能域搬迁 skills 四工具 4[2026-11-25]）',
-    CALC_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 65,
-    `pool=${externalNames.length} calc=${CALC_TOOLS.filter((n) => externalNames.includes(n)).join(',')}`);
+  check('M3/calc五工具', '#126/#144 既有三工具加 calc_calculate/rate_lookup，恰五件',
+    CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 5, calcTools.sort().join(','));
+  check('M4/出线面', 'calc 五工具 EXACT-NAME 出线；全池计数由集成人按当前manifest串行核验',
+    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1),
+    `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-calc/* 路由（全池 141 条=130+日程待办域搬迁 sl board 承接面 5+bt tasks 承接面 6【runtime M09/M10 对应 12 行退役，2026-11-25】；此前 117+技能域搬迁 skills catalog 承接面 13 exact【list/refresh/install/detail/state/diagnostics/resolve-turn/资源三面/custombin 三面=动词路由形状，runtime M13+D2 对应 8 通道退役，2026-11-25】；此前 98+文书域搬迁 docs shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面，runtime M04 对应 21 通道退役】，calc 本身零 HTTP；inject 仅 tools）',
-    host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && host.connectionFetchRoutesList().length === 141,
-    `total=${host.connectionFetchRoutesList().length}`);
+  const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
+  check('M6/计算HTTP面', '#126/#144 六条calc插件API精确对表；全池增量由集成人串行核验',
+    calcRoutes.length === 6 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'export'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+    `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
+
 }
 
 // ------------------------------------------------------------- T 速查段 ----

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite calc Host half (#113): the model tool face for 算钱/算期 — formula_lookup (closed-set formula/deadline/fee quick reference with statute anchors and Q03 pointers), calc_crosscheck (deterministic cross-check runner over integer-cents arithmetic cores), calc_convert (rate year/month/day and money yuan/cents/wan/yi exact conversion). Zero float policy (BigInt cents); computation substance stays with the Q03 calculators and the JC bridge — this package is the tool face only; zero HTTP face.",
+  "description": "Juscite calculation plugin: existing Q03/JC adapters, parameterized legal arithmetic, reviewed-source rate references, crosschecks and local calculation worksheets.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -12,6 +12,13 @@
   },
   "files": [
     "index.js",
+    "arithmetic.js",
+    "calculators.js",
+    "rates.js",
+    "rate-data.json",
+    "sources.json",
+    "service.js",
+    "workbook.js",
     "cordis.patch.yml",
     "README.md"
   ],
