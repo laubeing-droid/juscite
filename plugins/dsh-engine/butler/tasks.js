@@ -535,5 +535,5 @@ export function mountTasksFace(ctx, config, deps = {}) {
     return { events, count: events.length }
   })
 
-  return { svc }
+  return { svc, db }
 }
