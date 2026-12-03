@@ -148,4 +148,16 @@ mountFromManifest 全链 + 挂载工具面逐规则对表（10 finding 码逐位
 
 新增五条G2均在/api/juscite-cases/clients：meta、profiles（查询/类别/主体类型/分页）、profile?id=（详情/稳定ID关联/历史名称候选/真实业务往来）、link POST、export（当前全部筛选范围CSV或无损JSON）。cases从66至71条，工具不变。案件关联只扩原case_parties，重复同主体/案件/身份幂等；旧名称关联单列UNKNOWN候选，不自动当作同一主体或已确认案件。同一主体的案源/咨询/非诉历史直接取既有实体，缺日期不以登记时间猜补。档案引用仍受删除保护。
 
-32项正常UI/HTTP合成探针：node probes/probe-172-contacts-ui.mjs。覆盖全字段、同名分立、版本冲突、关联/删除取消、真实source导航、CSV/JSON、55条分页与全范围导出、公式文本边界、原版名册原地升级及实际插件DB重开。本笔为档案客户链；直接/历史/身份未知冲突分类与专业处置仍在172内部施工，既有收案冲突闸保留。安装/保护下全候选与真实身份法律核验NOT_RUN/UNKNOWN。
+32项正常UI/HTTP合成探针：node probes/probe-172-contacts-ui.mjs。覆盖全字段、同名分立、版本冲突、关联/删除取消、真实source导航、CSV/JSON、55条分页与全范围导出、公式文本边界、原版名册原地升级及实际插件DB重开。档案与下述冲突检索共用正常页面，既有收案冲突闸保留。安装/保护下全候选与真实身份法律核验NOT_RUN/UNKNOWN。
+
+### 冲突检索与专业处置（#172）
+
+当事人页可按当前主体ID或手填名称/识别码和拟收案身份检索。既有checkConflict仍唯一判定核：详细模式复用名称归一/匹配/严重度函数，补稳定ID或同类型识别码文字匹配；旧queryName-only默认行为保留。直接风险线索要求登记为在办、主体可关联且登记角色产生高风险；已结束/归档案件列历史关联；仅名称、不同识别码或未明确关系列待核。同名名册逐主体ID保留，数据匹配不当作法律身份认证或冲突审查结论。每行来源可只读展开实际案件/档案，不跳走未保存的收案表单。
+
+新增GET/HEAD conflicts/item?id=、conflicts/records（q/classification/page/pageSize），cases由71到73条G2，无新增模型工具。既有POST conflicts新增detailed:true、queryRole/idNumber/idType/clientId；选中clientId时以当前名册为准。hitDetail保存query、各命中sourceId/clientId/caseId、classification=direct|historical|unknown、identity及revision，法律效力UNKNOWN。来源状态是本次检索快照；当前来源已删除时不伪造可读来源，详细检索及专业处置快照仍保留。
+
+既有POST conflicts/resolve的详细模式需conclusion（NEED_INFO/SAME_SUBJECT/DIFFERENT）、note、reviewer、expectedRevision；NEED_INFO仍open，其他结论只表示人工陈述。处置留在原conflict_checks.hit_detail及原audit_events，不建审批账；同记录并发修改以版本和原始载荷条件拒绝覆盖。旧简单outcome解除继续兼容，不能用它绕过新详细记录的处置要求。
+
+旧收案闸仍当场重新检查，既有记录已处置也不直接放行；正常案件表单显示本次命中，律师明确勾选并填本次理由后才保存，检查ID/理由沿原审计落账。更换对方、取消或新建草稿会清掉旧命中展示。同名但被不同稳定主体ID明确关联的案件不会误作当前主体的删除引用，未确认旧名称引用仍保守保护。
+
+node probes/probe-172-conflicts-ui.mjs 为33项真实宿主/正常页面与合成HTTP，包括三类风险、来源读取、同名分立、识别码及证件类型区分、人工处置/取消/版本冲突/审计、旧合同、收案真闸/人工理由、原库重开及来源删除快照保留。另档案32项、案件核心24/页面10项、案源27项通过。所有法律与真实身份判断UNKNOWN，保护下安装候选/真实案件验收NOT_RUN。
