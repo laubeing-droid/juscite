@@ -1,307 +1,243 @@
 #!/usr/bin/env node
 /**
- * probe-b10-anonymizer-dsh-bundle — issue #10 Part A：anonymizer DSH bundle
- * 四件套验收（批2-01 宿主侧真实加载 = DoD 加分验证）。
- *
- * 被测件 = legal-cn-anonymizer 仓 dsh-bundle/（@legal-cn-anonymizer/dsh-bundle，
- * 形状样板 = juscite-engine packages/juscite/{cases,redaction} 四件套）。
- *
- * 断言分相：
- *   S1 形状兼容段（默认跑，零外部仓接触）：同形状合成夹具（stub CLI，探针自写
- *      合成材料）挂进真实 DshPluginHost —— manifest/patch 解析、inject ['tools']
- *      白名单、两工具（pii_scrub_text/pii_rehydrate_text）翻译落 ToolDecl、
- *      stub scrub 全链（stdin→stdout、map 句柄闭集）、rehydrate 往返（假名→原值）、
- *      mapHandle containment 负向（越界路径具名拒）、connection 表外键不炸挂载
- *      （fetch.register 面在 Juscite 宿主具名跳过）、client 半端（exports["./client"]）
- *      收进 clientBundles。
- *   S2 真仓段（业主裁定同款 env 开关：JUSCITE_PROBE_ANONYMIZER_ROOT 显式开启才
- *      碰外部仓）：真 bundle 从 <root>/dsh-bundle 挂载 + 真 `py -3` CLI——
- *      scrub（结构化 PII 假名化、原值零落 DB）→ rehydrate 往返（原值还原；
- *      覆盖 rehydrate 一行缺陷修复的同路径回归面）。
- *
- * 口径：进程内（真实 dist DshPluginHost/ModuleHost，零端口）；测试一律合成材料。
- * 运行：node probes/probe-b10-anonymizer-dsh-bundle.mjs（全绿 exit 0；破线 exit 1）
+ * #134/#159: current review_required contract on the REAL DshPluginHost.
+ * S1: independently written synthetic provider/bundle; no external repository.
+ * S2a (explicit env): actual external bundle + synthetic provider responses.
+ * S2b (explicit env): actual bundle/engine, unsigned submission stays blocked.
+ * A prearranged fixture delivery is protocol evidence, NEVER a human signature.
+ * Real human review -> signing -> collect -> restoreUrl remains NOT_RUN here.
+ * No source/mapping/original surfaces are printed. Writes stay in one temp root.
+ * Correction of f817621d: review-decision-events.json under a job-id directory
+ * is NOT the current engine contract; neither that path nor restoredText is used.
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
-
+const SELF = fileURLToPath(import.meta.url);
 const REPO = fileURLToPath(new URL('..', import.meta.url));
-const DIST = join(REPO, 'runtime', 'dist');
-
-// 业主裁定 2026-11-18（C3/M06 探针同款）：外部仓实测默认关闭；显式设 env 才碰仓
 const ANONYMIZER_ROOT = process.env.JUSCITE_PROBE_ANONYMIZER_ROOT ?? '';
-if (!ANONYMIZER_ROOT) console.log('[skip] 真仓段（S2）未开启：不设 JUSCITE_PROBE_ANONYMIZER_ROOT 就不碰外部仓（S1 合成夹具段照常）');
-
-if (!existsSync(join(DIST, 'host', 'dsh', 'host.js'))) {
-  console.error('FAIL: runtime/dist/host/dsh/host.js not found; build first (npm run build in runtime/)');
-  process.exit(1);
+// Store has no close API: child exit releases SQLite before parent cleanup.
+if (process.argv[2] !== '--worker') {
+  const root = mkdtempSync(join(tmpdir(), 'juscite-b10-review-'));
+  let status = 1;
+  try {
+    const child = spawnSync(process.execPath, [SELF, '--worker', root], {
+      stdio: 'inherit', windowsHide: true, timeout: 240_000,
+    });
+    status = child.status ?? 1;
+    if (child.error) console.error('[worker failure]', child.error.code ?? child.error.name);
+  } finally {
+    if (dirname(resolve(root)) !== resolve(tmpdir()) || !basename(root).startsWith('juscite-b10-review-')) throw new Error('probe_root_invalid');
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    console.log('CLEANUP: isolated synthetic root removed after worker exit');
+  }
+  process.exit(status);
 }
 
-const { check, finish } = makeChecks();
-const imp = (p) => import(pathToFileURL(join(DIST, p)).href);
-
+const root = process.argv[3];
+const { check, finish, results } = makeChecks();
+const imp = p => import(pathToFileURL(join(REPO, 'runtime/dist', p)).href);
 const { openStore } = await imp('store/db.js');
 const { EventBus } = await imp('server/events.js');
 const { ApprovalGate } = await imp('server/approval-gate.js');
 const { UserInputGate } = await imp('server/user-input-gate.js');
 const { DshPluginHost } = await imp('host/dsh/host.js');
+const ORIGINAL = 'synthetic-review@example.invalid';
+const DELIVERED_JOB = 'job_fixture_delivered';
+const API = '/api/legal-cn-anonymizer/';
+const localUrl = value => {
+  try { const u = new URL(value); return u.protocol === 'http:' && u.hostname === '127.0.0.1' && !u.username && !u.password; }
+  catch { return false; }
+};
+const safeResult = value => !JSON.stringify(value).includes(ORIGINAL)
+  && !['restoredText', 'mapping', 'rawOriginal'].some(k => k in value);
+const awaitingReview = value => value?.status === 'review_required'
+  && /^job_[A-Za-z0-9_-]{1,80}$/.test(value.jobId) && localUrl(value.reviewUrl)
+  && value.deliveryAvailable === false && safeResult(value)
+  && !['sanitizedText', 'mapHandle', 'reportHandle'].some(k => k in value);
+const codes = async action => { try { await action(); return ''; } catch (error) { return String(error?.message ?? error); } };
 
-const cleanups = [];
-const mkRig = () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'juscite-b10-probe-'));
-  cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
-  const store = openStore(dataDir);
-  const host = new DshPluginHost({
-    dataDir,
-    store,
-    bus: new EventBus(store),
-    gate: new ApprovalGate(store, new EventBus(store), { timeoutMs: 120_000 }),
-    userInputGate: new UserInputGate(),
-    approvalPolicy: 'auto',
+// Prearranged delivery is separate from the pending job. No approve/sign endpoint
+// exists, and no fabricated review record is written to the actual engine.
+const PROVIDER = String.raw`
+import { createServer } from 'node:http';
+export function createLocalAnonymizerService() {
+  const server = createServer((req, res) => {
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+    res.end(req.url === '/restore/fixture-token/' ? 'synthetic-review@example.invalid' : 'Synthetic review fixture: no signing endpoint.');
   });
-  return { dataDir, store, host };
-};
-/** 工具执行前置（approval waterfall 需要 running turn；probe-b2 同款）。 */
-const mkThreadWithRunningTurn = (store, id) => {
-  store.createThread({ id, title: id, status: 'idle', mode: 'agent' });
-  store.createTurn({ id: `turn_${id}`, thread_id: id, status: 'running' });
-};
-
-/** 合成 CLI 桩（python -m legal_anonymizer 同面：scrub 写 map + 假名 stdout；rehydrate 回填）。 */
-const SECRET_EMAIL = 'bingqi-claimer@example.invalid';
-const mkStubCli = (dir) => {
-  const stub = join(dir, 'anon-stub.mjs');
-  writeFileSync(stub, `
-import { readFileSync, writeFileSync } from 'node:fs';
-const args = process.argv.slice(2);
-const stdin = readFileSync(0, 'utf8');
-const argOf = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
-if (args.includes('scrub')) {
-  const mapPath = argOf('--map');
-  writeFileSync(mapPath, JSON.stringify({ tokens: { EMAIL_1: { surface: ${JSON.stringify(SECRET_EMAIL)} } } }), 'utf8');
-  process.stdout.write(stdin.split(${JSON.stringify(SECRET_EMAIL)}).join('EMAIL_1'));
-} else if (args.includes('rehydrate')) {
-  const mapPath = argOf('--map');
-  const map = JSON.parse(readFileSync(mapPath, 'utf8'));
-  let out = stdin;
-  for (const [token, entry] of Object.entries(map.tokens)) out = out.split(token).join(entry.surface);
-  process.stdout.write(out);
-} else {
-  process.exit(9);
-}
-process.exit(0);
-`, 'utf8');
-  return [process.execPath, stub];
-};
-
-/** 合成夹具 bundle（与真 dsh-bundle 同形状：index.js 的 spawn 目标=stub launcher）。 */
-const mkFixtureBundle = (dir) => {
-  const pkg = join(dir, 'fixture-bundle');
-  mkdirSync(pkg, { recursive: true });
-  writeFileSync(join(pkg, 'package.json'), JSON.stringify({
-    name: '@legal-cn-anonymizer/dsh-bundle-fixture',
-    version: '0.1.0', private: true, type: 'module', main: 'index.js',
-    exports: { '.': './index.js', './client': './client.js', './package.json': './package.json' },
-    dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
-  }, null, 2));
-  writeFileSync(join(pkg, 'cordis.patch.yml'), `- insert:\n    - id: legal-cn-anonymizer\n      name: '@legal-cn-anonymizer/dsh-bundle-fixture'\n      config:\n        timeoutMs: 30000\n`);
-  // 与真 bundle index.js 同构（同 name/inject/tools/connection 探测/containment），
-  // 仅 CLI 目标=合成桩（createAnonymizerService 形状的最小复刻——合成材料，非拷贝）
-  writeFileSync(join(pkg, 'index.js'), `
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
-import { defineTool } from '@deepseek-ai/dsh-tools';
-export const name = 'legal-cn-anonymizer';
-export const inject = ['tools'];
-const MAP_HANDLE_RE = /^[A-Za-z0-9_-]+\\.map\\.json$/;
-function resolveVaultDir(config) {
-  const dir = String(config?.vaultDir ?? '').trim();
-  mkdirSync(dir, { recursive: true });
-  return dir;
-}
-function mapPathInVault(vaultDir, handle) {
-  if (typeof handle !== 'string' || !MAP_HANDLE_RE.test(handle)) {
-    throw Object.assign(new Error('mapHandle 形如 <jobId>.map.json（闭集）'), { anonymizerStatus: 400 });
-  }
-  const full = resolve(vaultDir, handle);
-  const root = resolve(vaultDir).endsWith(sep) ? resolve(vaultDir) : resolve(vaultDir) + sep;
-  if (!full.startsWith(root)) throw Object.assign(new Error('mapHandle 越界（vault containment）'), { anonymizerStatus: 400 });
-  return full;
-}
-function runCli(launcher, args, { stdin, timeoutMs }) {
-  const [cmd, ...prefix] = launcher;
-  return new Promise((resolveDone) => {
-    const child = spawn(cmd, [...prefix, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = ''; let stderr = ''; let settled = false;
-    const timer = setTimeout(() => { try { child.kill(); } catch {} }, timeoutMs);
-    const settle = (code) => { if (settled) return; settled = true; clearTimeout(timer); resolveDone({ code, stdout, stderrTail: stderr.slice(-500).trim() }); };
-    child.stdout.on('data', (d) => { stdout += String(d); });
-    child.stderr.on('data', (d) => { stderr += String(d); });
-    child.on('error', (err) => { stderr += String(err); settle(-1); });
-    child.on('close', (code) => settle(code ?? -1));
-    child.stdin.on('error', () => {});
-    child.stdin.end(stdin ?? '');
-  });
-}
-export function createAnonymizerService(config) {
-  const launcher = config.pythonLauncher;
-  const timeoutMs = Number(config?.timeoutMs) > 0 ? Number(config.timeoutMs) : 30000;
+  const ready = new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let closed = false;
+  const url = async path => { await ready; return 'http://127.0.0.1:' + server.address().port + path; };
+  const fail = (code, status = 400) => { throw Object.assign(new Error(code), { code, anonymizerStatus: status }); };
   return {
-    status() { return { configured: true, launcher }; },
-    async scrub(input = {}) {
-      if (typeof input?.text !== 'string' || input.text.length === 0) throw Object.assign(new Error('text 必须是非空字符串'), { anonymizerStatus: 400 });
-      const vaultDir = resolveVaultDir(config);
-      const jobId = 'dsh-' + Date.now().toString(36);
-      const mapHandle = jobId + '.map.json';
-      const r = await runCli(launcher, ['-m', 'legal_anonymizer', 'scrub', '-', '--map', join(vaultDir, mapHandle), '-o', '-'], { stdin: input.text, timeoutMs });
-      return { status: r.code === 0 ? 'done' : r.code === 3 ? 'degraded' : 'failed', jobId, mapHandle, exitCode: r.code, sanitizedText: r.stdout };
+    status() { return { configured: !closed, engine: 'synthetic-protocol-fixture' }; },
+    async scrub({ text, jobId } = {}) {
+      if (closed) fail('service_closed', 503);
+      if ((text !== undefined) === (jobId !== undefined)) fail('scrub_text_or_job_required');
+      if (text !== undefined && (typeof text !== 'string' || !text.length)) fail('text_required');
+      if (jobId !== undefined && !/^job_[A-Za-z0-9_-]{1,80}$/.test(jobId)) fail('job_id_invalid');
+      if (jobId === 'job_fixture_delivered') return { status: 'done', jobId, sanitizedText: 'EMAIL_1', mapHandle: jobId + '.map.json', reportHandle: jobId + '.report.md', exitCode: 0 };
+      if (jobId && jobId !== 'job_fixture_pending') fail('job_not_found', 404);
+      return { status: 'review_required', jobId: 'job_fixture_pending', reviewUrl: await url('/review/'), deliveryAvailable: false };
     },
-    async rehydrate(input = {}) {
-      if (typeof input?.text !== 'string' || input.text.length === 0) throw Object.assign(new Error('text 必须是非空字符串'), { anonymizerStatus: 400 });
-      const vaultDir = resolveVaultDir(config);
-      const mapPath = mapPathInVault(vaultDir, input?.mapHandle);
-      const r = await runCli(launcher, ['-m', 'legal_anonymizer', 'rehydrate', '-', '--map', mapPath, '-o', '-'], { stdin: input.text, timeoutMs });
-      return { status: r.code === 0 ? 'done' : r.code === 6 ? 'partial' : 'failed', exitCode: r.code, restoredText: r.stdout };
+    async rehydrate({ text, mapHandle } = {}) {
+      if (typeof text !== 'string' || !text.length) fail('text_required');
+      if (typeof mapHandle !== 'string' || !/^[A-Za-z0-9_-]+\.map\.json$/.test(mapHandle)) fail('map_handle_invalid');
+      if (mapHandle !== 'job_fixture_delivered.map.json') fail('map_unavailable', 409);
+      const partial = text.includes('UNKNOWN_1');
+      // Private extras test the real adapter's public field whitelist.
+      return { status: partial ? 'partial' : 'done', exitCode: partial ? 6 : 0,
+        restoreUrl: await url('/restore/fixture-token/'), restoredChars: 32, leftoverCount: partial ? 1 : 0,
+        restoredText: 'synthetic-review@example.invalid', mapping: { private: true } };
     },
+    async close() { if (closed) return; closed = true; await ready; await new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve())); },
   };
 }
-export function apply(ctx, config) {
-  const service = createAnonymizerService(config);
-  ctx.tools.register(defineTool({
-    name: 'pii_scrub_text',
-    description: '合成夹具：文本脱敏（stub CLI）。',
-    parameters: { text: { type: 'string', required: true, description: '要脱敏的文本.' } },
-    execute(args) { return service.scrub({ text: args?.text }); },
-  }));
-  ctx.tools.register(defineTool({
-    name: 'pii_rehydrate_text',
-    description: '合成夹具：假名文本回填（stub CLI）。',
-    parameters: {
-      text: { type: 'string', required: true, description: '含假名的文本.' },
-      mapHandle: { type: 'string', required: true, description: 'mapHandle（<jobId>.map.json）.' },
-    },
-    execute(args) { return service.rehydrate({ text: args?.text, mapHandle: args?.mapHandle }); },
-  }));
-  let connection;
-  try { connection = ctx.connection; } catch { connection = undefined; }
-  if (connection && typeof connection.fetch?.register === 'function') {
-    ctx.effect(() => connection.fetch.register({ path: '/api/legal-cn-anonymizer/state', methods: ['GET'], fetch: async () => new Response('{}') }));
+`;
+const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
+const fixtureEngine = join(root, 'synthetic-engine');
+write(join(fixtureEngine, 'package.json'), '{"type":"module"}');
+write(join(fixtureEngine, 'packages/engine/dist/index.js'), PROVIDER);
+const fixtureBundle = join(root, 'fixture-bundle');
+write(join(fixtureBundle, 'package.json'), JSON.stringify({
+  name: '@juscite/anonymizer-review-fixture', version: '0.2.0', private: true, type: 'module', main: 'index.js',
+  exports: { '.': './index.js', './client': './client.js' },
+  dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
+}));
+write(join(fixtureBundle, 'cordis.patch.yml'), '- insert:\n    - id: legal-cn-anonymizer\n      name: "@juscite/anonymizer-review-fixture"\n');
+write(join(fixtureBundle, 'client.js'), 'window.__ModuleLoader__.load({id:"legal-cn-anonymizer",factory:()=>({name:"legal-cn-anonymizer",inject:["slots"],apply(){}})});');
+// Independently authored shape fixture; NOT a shipped anonymizer engine.
+write(join(fixtureBundle, 'index.js'), String.raw`
+import { defineTool } from '@deepseek-ai/dsh-tools';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+export const name = 'legal-cn-anonymizer';
+export const inject = ['tools', 'connection'];
+export async function apply(ctx, config) {
+  const { createLocalAnonymizerService } = await import(pathToFileURL(join(config.anonymizerRoot, 'packages/engine/dist/index.js')).href);
+  const service = createLocalAnonymizerService();
+  ctx.effect(() => () => service.close());
+  const scrub = args => service.scrub(args);
+  const restore = async args => {
+    const { status, exitCode, restoreUrl, restoredChars, leftoverCount } = await service.rehydrate(args);
+    return { status, exitCode, restoreUrl, restoredChars, leftoverCount, ...(status === 'partial' ? { error: 'unrestored_tokens' } : {}) };
+  };
+  ctx.tools.register(defineTool({ name: 'pii_scrub_text', description: 'Synthetic review protocol',
+    parameters: { text: { type: 'string', required: false }, jobId: { type: 'string', required: false } }, execute: scrub }));
+  ctx.tools.register(defineTool({ name: 'pii_rehydrate_text', description: 'Synthetic local restore view',
+    parameters: { text: { type: 'string', required: true }, mapHandle: { type: 'string', required: true } }, execute: restore }));
+  for (const [path, methods, action] of [['state', ['GET', 'HEAD'], () => service.status()], ['scrub', ['POST'], scrub], ['rehydrate', ['POST'], restore]]) {
+    ctx.effect(() => ctx.connection.fetch.register({ path: '/api/legal-cn-anonymizer/' + path, methods, requestBody: 'buffered', fetch: async request => {
+      try {
+        if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) return Response.json({ ok: false, error: 'anonymizer_origin_rejected' }, { status: 403 });
+        return Response.json({ ok: true, ...await action(path === 'state' ? {} : await request.json()) });
+      } catch (error) { return Response.json({ ok: false, error: error.message }, { status: error.anonymizerStatus ?? 503 }); }
+    } }));
   }
 }
-`, 'utf8');
-  writeFileSync(join(pkg, 'client.js'), `window.__ModuleLoader__.load({id:'legal-cn-anonymizer',factory:e=>({name:'legal-cn-anonymizer',inject:['slots'],apply(){}})});\n`, 'utf8');
-  return pkg;
-};
+`);
+
+async function exercise(label, bundle, engine, synthetic) {
+  const dir = join(root, label);
+  const dataDir = join(dir, 'juscite-data');
+  const vaultDir = join(dir, 'anonymizer-private-vault');
+  mkdirSync(vaultDir, { recursive: true });
+  const store = openStore(dataDir);
+  const bus = new EventBus(store);
+  const host = new DshPluginHost({ dataDir, store, bus,
+    gate: new ApprovalGate(store, bus, { timeoutMs: 30_000 }), userInputGate: new UserInputGate(), approvalPolicy: 'auto' });
+  const urls = [];
+  const c = (id, desc, ok) => check(label + '/' + id, desc, Boolean(ok));
+  try {
+    const reports = await host.mountPackage(bundle, { config: { anonymizerRoot: engine, vaultDir } });
+    c('mount', 'actual DshPluginHost starts tools+connection bundle', reports[0]?.status === 'started' && reports[0]?.module === 'juscite.bridge.legal-cn-anonymizer');
+    if (reports[0]?.status !== 'started') throw new Error('bundle_mount_failed: ' + reports[0]?.reason);
+    const threadId = 'thread_' + label;
+    store.createThread({ id: threadId, title: 'synthetic contract probe', status: 'idle', mode: 'agent' });
+    store.createTurn({ id: 'turn_' + threadId, thread_id: threadId, status: 'running' });
+    const tools = host.moduleHost().toolsOf('juscite.bridge.legal-cn-anonymizer');
+    c('tools', 'exact two tool names', tools.map(t => t.name).sort().join(',') === 'pii_rehydrate_text,pii_scrub_text');
+    const scrub = tools.find(t => t.name === 'pii_scrub_text');
+    const restore = tools.find(t => t.name === 'pii_rehydrate_text');
+    const schema = scrub.inputSchema;
+    c('schema', 'text/jobId optional fields allow submit OR collect', schema?.properties?.text?.type === 'string' && schema?.properties?.jobId?.type === 'string' && !schema.required?.includes('text') && !schema.required?.includes('jobId'));
+    let callId = 0;
+    const run = (tool, args) => tool.run(args, { threadId, turnId: 'turn_' + threadId, mode: 'agent', callId: label + '_' + ++callId });
+    const request = (path, body, origin) => host.connectionFetchResolve(API + path).fetch(new Request('http://127.0.0.1' + API + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(origin ? { origin } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }));
+    c('routes', 'three exact G2 routes registered; no connection skip', host.connectionFetchRoutesList().map(r => r.path).sort().join(',') === ['rehydrate', 'scrub', 'state'].map(p => API + p).sort().join(','));
+    const state = await (await request('state')).json();
+    c('state', 'G2 state reports configured local provider', state.ok === true && state.configured === true);
+    const submitted = await run(scrub, { text: '合成联系邮箱 ' + ORIGINAL });
+    c('submit', 'submit yields local review URL and NO delivery/map/report', awaitingReview(submitted));
+    urls.push(submitted.reviewUrl);
+    const view = await fetch(submitted.reviewUrl, { signal: AbortSignal.timeout(10_000) });
+    await view.arrayBuffer();
+    c('review-view', 'local review viewer responds without caching', view.status === 200 && view.headers.get('cache-control')?.includes('no-store'));
+    const pending = await run(scrub, { jobId: submitted.jobId });
+    c('unsigned', 'unsigned collect remains review_required for same job', awaitingReview(pending) && pending.jobId === submitted.jobId);
+    const httpPending = await (await request('scrub', { jobId: submitted.jobId })).json();
+    c('G2-pending', 'G2 collect retains same unsigned delivery barrier', httpPending.ok === true && awaitingReview(httpPending) && httpPending.jobId === submitted.jobId);
+    c('xor', 'submit+collect together rejected', (await codes(() => run(scrub, { text: 'synthetic', jobId: submitted.jobId }))).includes('scrub_text_or_job_required'));
+    c('empty', 'missing submit and collect rejected', (await codes(() => run(scrub, {}))).includes('scrub_text_or_job_required'));
+    c('job-path', 'job-id path traversal rejected', (await codes(() => run(scrub, { jobId: '../escape' }))).includes('job_id_invalid'));
+    c('map-path', 'map-handle traversal rejected', (await codes(() => run(restore, { text: 'EMAIL_1', mapHandle: '../escape.map.json' }))).includes('map_handle_invalid'));
+    c('no-map', 'unsigned job cannot supply a usable map', /job_not_ready|map_unavailable|signed_plan_required|delivery_blocked/.test(await codes(() => run(restore, { text: 'EMAIL_1', mapHandle: submitted.jobId + '.map.json' }))));
+    const foreign = await request('scrub', { jobId: submitted.jobId }, 'https://foreign.invalid');
+    c('origin', 'foreign-origin G2 request denied', foreign.status === 403 && (await foreign.json()).error === 'anonymizer_origin_rejected');
+    c('client', 'actual client export collected for staging', host.clientBundles().length === 1 && existsSync(host.clientBundles()[0].file));
+    if (synthetic) {
+      const collected = await run(scrub, { jobId: DELIVERED_JOB });
+      c('fixture-collect', 'PREARRANGED provider delivery translates handles; NOT human-sign evidence', collected.status === 'done' && collected.jobId === DELIVERED_JOB && collected.sanitizedText === 'EMAIL_1' && collected.mapHandle === DELIVERED_JOB + '.map.json' && collected.reportHandle === DELIVERED_JOB + '.report.md' && safeResult(collected));
+      for (const partial of [false, true]) {
+        const back = await run(restore, { text: partial ? 'EMAIL_1 UNKNOWN_1' : 'EMAIL_1', mapHandle: collected.mapHandle });
+        c(partial ? 'fixture-partial' : 'fixture-restore', 'provider restore emits URL/counts and strips private keys', back.status === (partial ? 'partial' : 'done') && back.exitCode === (partial ? 6 : 0) && localUrl(back.restoreUrl) && Number.isInteger(back.restoredChars) && back.leftoverCount === (partial ? 1 : 0) && (!partial || back.error === 'unrestored_tokens') && safeResult(back));
+        urls.push(back.restoreUrl);
+        const privateView = await fetch(back.restoreUrl, { signal: AbortSignal.timeout(10_000) });
+        const privateText = await privateView.text();
+        c(partial ? 'fixture-partial-view' : 'fixture-private-view', 'synthetic original visible only via local viewer, never printed', privateView.status === 200 && privateText === ORIGINAL && privateView.headers.get('cache-control') === 'no-store');
+      }
+      const httpBack = await (await request('rehydrate', { text: 'EMAIL_1', mapHandle: collected.mapHandle })).json();
+      c('G2-restore', 'G2 restore also emits URL/counts with no original keys', httpBack.ok === true && localUrl(httpBack.restoreUrl) && safeResult(httpBack));
+    }
+  } finally {
+    // Eventual closure does not prove the host awaited its async disposers.
+    await host.disposeAll();
+    c('routes-disposed', 'plugin G2 routes removed on host disposal', host.connectionFetchRoutesList().length === 0);
+    let alive = true;
+    for (let n = 0; n < 30; n++) {
+      const responses = await Promise.allSettled([...new Set(urls)].map(url => fetch(url, { signal: AbortSignal.timeout(1000) })));
+      await Promise.all(responses.filter(r => r.status === 'fulfilled').map(r => r.value.arrayBuffer()));
+      alive = responses.some(r => r.status === 'fulfilled');
+      if (!alive) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    c('eventual-close', 'local review/restore ports eventually close (not async-await proof)', !alive);
+  }
+}
 
 try {
-  // =========================================================================
-  // S1 形状兼容段（默认跑；合成夹具 + stub CLI）
-  // =========================================================================
-  console.log('== S1) fixture bundle on real DshPluginHost ==');
-  {
-    const rig = mkRig();
-    const dir = mkdtempSync(join(tmpdir(), 'juscite-b10-fixture-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const vaultDir = join(dir, 'vault');
-    mkdirSync(vaultDir, { recursive: true });
-    const pkgDir = mkFixtureBundle(dir);
-    const reports = await rig.host.mountPackage(pkgDir, { config: { pythonLauncher: mkStubCli(dir), vaultDir, timeoutMs: 30000 } });
-    const rep = reports[0];
-    check('S1/挂载', 'bundle 挂载 started（juscite.bridge.legal-cn-anonymizer）',
-      rep?.status === 'started' && rep.module === 'juscite.bridge.legal-cn-anonymizer',
-      JSON.stringify({ status: rep?.status, module: rep?.module, reason: rep?.reason }));
-    mkThreadWithRunningTurn(rig.store, 'thread_b10');
-    const moduleHost = rig.host.moduleHost();
-    const tools = moduleHost.toolsOf('juscite.bridge.legal-cn-anonymizer');
-    const names = tools.map((t) => t.name).sort();
-    check('S1/两工具', 'defineTool 两件翻译落 ToolDecl：pii_rehydrate_text + pii_scrub_text（EXACT 名）',
-      names.length === 2 && names[0] === 'pii_rehydrate_text' && names[1] === 'pii_scrub_text',
-      JSON.stringify(names));
-    const scrub = tools.find((t) => t.name === 'pii_scrub_text');
-    check('S1/工具schema', 'inputSchema 作者 DSL→JSON Schema：text required',
-      scrub?.inputSchema?.type === 'object'
-      && scrub?.inputSchema?.properties?.text?.type === 'string'
-      && Array.isArray(scrub?.inputSchema?.required) && scrub.inputSchema.required.includes('text'),
-      JSON.stringify(scrub?.inputSchema));
-    const run = await scrub.run({ text: `委托方邮箱 ${SECRET_EMAIL}，请归档。` }, { threadId: 'thread_b10', turnId: 'turn_thread_b10', mode: 'agent', callId: 'c1' });
-    check('S1/scrub全链', 'stub scrub 全链：status=done、sanitizedText 含假名 EMAIL_1 且不含原值、mapHandle 闭集形',
-      run?.status === 'done' && String(run?.sanitizedText).includes('EMAIL_1') && !String(run?.sanitizedText).includes(SECRET_EMAIL)
-      && /^[A-Za-z0-9_-]+\.map\.json$/.test(String(run?.mapHandle)),
-      JSON.stringify(run).slice(0, 220));
-    const rehydrate = tools.find((t) => t.name === 'pii_rehydrate_text');
-    const back = await rehydrate.run({ text: String(run?.sanitizedText), mapHandle: run?.mapHandle }, { threadId: 'thread_b10', turnId: 'turn_thread_b10', mode: 'agent', callId: 'c2' });
-    check('S1/rehydrate往返', 'rehydrate 往返：假名→原值（EMAIL_1→' + SECRET_EMAIL + '）',
-      back?.status === 'done' && String(back?.restoredText).includes(SECRET_EMAIL) && !String(back?.restoredText).includes('EMAIL_1'),
-      JSON.stringify(back).slice(0, 200));
-    const bad = await rehydrate.run({ text: 'x', mapHandle: '../escape.map.json' }, { threadId: 'thread_b10', turnId: 'turn_thread_b10', mode: 'agent', callId: 'c3' }).catch((err) => ({ __err: String(err?.message ?? err) }));
-    check('S1/containment', 'mapHandle 越界（../）具名拒（闭集/containment fail-closed）',
-      !!bad?.__err && bad.__err.includes('mapHandle'),
-      String(bad?.__err ?? JSON.stringify(bad)).slice(0, 160));
-    check('S1/connection具名跳过', 'connection 表外键在 Juscite 宿主不炸挂载（fetch.register 面具名跳过；挂载已 started）',
-      rep?.status === 'started', 'try/catch 探测面生效');
-    const clients = rig.host.clientBundles();
-    check('S1/client半端', 'exports["./client"] 收进 clientBundles（批4-01 通道）',
-      clients.length === 1 && clients[0].plugin === '@legal-cn-anonymizer/dsh-bundle-fixture' && existsSync(clients[0].file),
-      JSON.stringify(clients.map((c) => c.plugin)));
-  }
-
-  // =========================================================================
-  // S2 真仓段（env 开关；真 bundle + 真 py -3 CLI）
-  // =========================================================================
+  await exercise('S1', fixtureBundle, fixtureEngine, true);
   if (ANONYMIZER_ROOT) {
-    console.log('== S2) real bundle + real CLI ==');
-    const BUNDLE_DIR = join(ANONYMIZER_ROOT, 'dsh-bundle');
-    if (!existsSync(join(BUNDLE_DIR, 'package.json'))) {
-      check('S2/bundle在位', '真仓 dsh-bundle/ 不存在（推 #10 前置未完成？）', false, BUNDLE_DIR);
-    } else {
-      const rig = mkRig();
-      const dir = mkdtempSync(join(tmpdir(), 'juscite-b10-real-'));
-      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-      const vaultDir = join(dir, 'vault');
-      mkdirSync(vaultDir, { recursive: true });
-      const launcher = process.platform === 'win32' ? 'py -3' : 'python3';
-      const reports = await rig.host.mountPackage(BUNDLE_DIR, { config: { anonymizerRoot: ANONYMIZER_ROOT, pythonLauncher: launcher, vaultDir, timeoutMs: 180000 } });
-      const rep = reports[0];
-      check('S2/挂载', '真 bundle 挂载 started（DoD 加分验证：批2-01 宿主侧真实加载）',
-        rep?.status === 'started' && rep.module === 'juscite.bridge.legal-cn-anonymizer',
-        JSON.stringify({ status: rep?.status, module: rep?.module, reason: rep?.reason }));
-      mkThreadWithRunningTurn(rig.store, 'thread_b10r');
-      const tools = rig.host.moduleHost().toolsOf('juscite.bridge.legal-cn-anonymizer');
-      check('S2/两工具', '真 bundle 两工具在案（EXACT 名）',
-        tools.map((t) => t.name).sort().join(',') === 'pii_rehydrate_text,pii_scrub_text',
-        JSON.stringify(tools.map((t) => t.name)));
-      const scrub = tools.find((t) => t.name === 'pii_scrub_text');
-      const run = await scrub.run({ text: `举证材料联系邮箱 ${SECRET_EMAIL}（合成探针材料）。` }, { threadId: 'thread_b10r', turnId: 'turn_thread_b10r', mode: 'agent', callId: 'c1' });
-      check('S2/scrub真引擎', '真 CLI scrub：status=done/degraded、EMAIL_ 假名、原值不回显',
-        ['done', 'degraded'].includes(String(run?.status)) && /EMAIL_\d+/.test(String(run?.sanitizedText)) && !String(run?.sanitizedText).includes(SECRET_EMAIL),
-        JSON.stringify(run).slice(0, 220));
-      const mapOnDisk = existsSync(join(vaultDir, String(run?.mapHandle)));
-      const eventPath = join(vaultDir, 'matters', String(run?.jobId), 'review-decision-events.json');
-      const archived = JSON.parse(readFileSync(eventPath, 'utf8'));
-      check('S2/决策事件入档', '引擎处置事件可从 vault 读取且不冒充人审',
-        archived.schemaVersion === 'review-events-v1' && archived.events.length >= 2
-        && archived.events.every((event, i) => event.seq === i + 1 && event.actor === 'engine')
-        && archived.events.some(event => event.kind === 'confirm' && event.detail.humanReviewed === false),
-        String(archived.events.length));
-      check('S2/map落vault', '映射文件由 anonymizer 进程直写 vault（身份映射不出 anonymizer 侧）', mapOnDisk, String(run?.mapHandle));
-      check('S2/staging在位', '宿主 staging 目录在位（挂载产物可观测）', existsSync(join(rig.dataDir, 'dsh-plugins', 'staged')), join(rig.dataDir, 'dsh-plugins', 'staged'));
-      const rehydrate = tools.find((t) => t.name === 'pii_rehydrate_text');
-      const back = await rehydrate.run({ text: String(run?.sanitizedText), mapHandle: run?.mapHandle }, { threadId: 'thread_b10r', turnId: 'turn_thread_b10r', mode: 'agent', callId: 'c2' });
-      check('S2/回填往返', '真 CLI rehydrate 往返：原值还原（rehydrate 一行缺陷修复同路径回归面）',
-        ['done', 'partial'].includes(String(back?.status)) && String(back?.restoredText).includes(SECRET_EMAIL),
-        JSON.stringify(back).slice(0, 220));
-    }
+    const bundle = join(ANONYMIZER_ROOT, 'dsh-bundle');
+    await exercise('S2a', bundle, fixtureEngine, true);
+    await exercise('S2b', bundle, ANONYMIZER_ROOT, false);
+  } else {
+    console.log('NOT_RUN S2a/S2b: set JUSCITE_PROBE_ANONYMIZER_ROOT explicitly for actual external bundle/engine');
   }
-} catch (err) {
-  console.error('[fatal]', err?.stack ?? String(err));
-  check('fatal', 'probe crashed', false, String(err?.message ?? err));
-} finally {
-  for (const fn of cleanups) { try { fn(); } catch {} }
+} catch (error) {
+  check('fatal', 'probe completed without an unexpected exception', false, String(error?.message ?? error));
 }
-process.exit(finish('probe-b10-anonymizer-dsh-bundle'));
+console.log('NOT_RUN manual-sign-E2E: actual local human review/sign -> collect -> restoreUrl; no signature/approval fabricated');
+console.log('SCOPE: executed contract checks=' + results.length + '; human-sign acceptance excluded and remains NOT_RUN');
+process.exit(finish('probe-b10/current-review-contract'));
