@@ -9,7 +9,7 @@
 | 名称 | 输入与用途 |
 |---|---|
 | `formula_lookup` | 保留原18条公式/期限锚、类别/id/关键词查询。原锚的历史核验档不提升为本次法律适用验收。 |
-| `calc_crosscheck` | `{cases:[{id,target,input,expected}]}`，1至200例。保留原五个 target，并支持新增插件纯计算方法。期望值须来自独立底稿；空 expected 具名失败。 |
+| `calc_crosscheck` | `{cases:[{id,target,input,expected}]}`，1至200例。原五个target、纯计算、Q03和完整目录适配均可对拍且不写历史。期望值须来自独立底稿；空expected具名失败。 |
 | `calc_convert` | 原利率年/月/日、元/分/万/亿换算。 |
 | `calc_calculate` | `{method,params,case_id?}`，按方法目录执行并保存本机底稿；返回 `{ok,result,history_id,created_at}`。 |
 | `rate_lookup` | `{era?,date?,tenor?,candidate?}`。LPR 两档，历史基准按当日实际公布档映射。未获发行方核验的行默认拒绝；显式 `candidate:true` 只供审阅，返回 `effective:false`。 |
@@ -100,6 +100,8 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 劳动补偿沿既有Q03的年限、三倍封顶与12年计算，仅在P适配层补参数：`minimum_wage_yuan`先做实施条例第二十七条最低工资兜底；该值及`avg_wage_yuan`须有对应`_source`具名。未提供最低工资只做所给月工资试算并明确提示未核兜底。`multiple:n+1/n1`必须提供独立`notice_wage_yuan`与`notice_wage_yuan_source`，依据实施条例第二十条核上一个月工资及适用口径，不自动套用N的平均或封顶基数；适用第四十条前提由律师确认。N、2N、N+1均返回`total_yuan`，底稿主要结果可直接复核；输入原值和依据随历史保存。
 
 ## 定向验证
+
+`calc_crosscheck`现覆盖目录全部37个不同计算项目，并保留原五个算术target及既有Q03加班入口。Q03/费用/期间适配通过同一个实际计算执行器的内部无持久模式运行，复制当前准入cookie后只发本机回环，不写计算历史、不增第二公式。验收保留原23例和新增纯计算30例，另补15个适配独立例，共68例逐条对拍、两轮确定性一致；目录37项均有期望值断言，不以表单请求成功代替数值对拍。
 
 - `node probes/probe-113-calc-toolface.mjs`：真实挂载、五工具、十四插件API、审批、原算术/负向/退役。全池数量由集成人独立重锚。
 - `node probes/probe-126-calculators.mjs`：读取原104的23条未改基准过真实runner、30例独立新增期望、360期等额本息逐行对Python Decimal、真实DSH/Q03适配、13组表单、历史/XLSX、来源拒绝与刷新恢复。只用合成隔离根。

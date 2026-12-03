@@ -6,7 +6,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCalculatorFace } from './service.js'
-import { calculatePure, PURE_METHODS } from './calculators.js'
+import { calculatePure, PURE_METHODS, CALCULATOR_GROUPS, LEGACY_METHODS } from './calculators.js'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, gcd, reduce, fractionToDecimalString, fractionToRoundedString, parseDateStrict, isoOf, addDays, addMonths, servicePeriod } from './arithmetic.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
@@ -347,7 +347,7 @@ export function calculateArithmetic(target, input) {
 }
 
 /** 单条对拍用例执行：成功=计算判决，输入错=具名 error 判决（不中断整批）。 */
-function runCrosscheckCase(entry, index) {
+async function runCrosscheckCase(entry, index, calculate) {
   const base = { id: String(entry?.id ?? `case-${index + 1}`), target: String(entry?.target ?? '') }
   if (typeof entry?.id !== 'string' || entry.id.trim() === '') base.error = 'CASE_INVALID: 用例缺 id'
   else if (typeof entry?.input !== 'object' || entry.input === null || Array.isArray(entry.input)) base.error = 'CASE_INVALID: input 必须是对象'
@@ -356,7 +356,7 @@ function runCrosscheckCase(entry, index) {
   const target = base.target
   const input = entry.input
   try {
-    const computed = PURE_METHODS.includes(target) ? calculatePure(target, input) : calculateArithmetic(target, input)
+    const computed = PURE_METHODS.includes(target) ? calculatePure(target, input) : CROSSCHECK_TARGETS.includes(target) ? calculateArithmetic(target, input) : await calculate(target, input)
     const expected = entry.expected
     const key = EXPECTED_KEY_BY_TARGET[target]
     const expectedKeys = Object.keys(expected)
@@ -379,15 +379,16 @@ function runCrosscheckCase(entry, index) {
 }
 
 /** calc_crosscheck 主入口：整批判决（envelope 形状错具名 400）。 */
-function runCrosscheck(args = {}) {
+async function runCrosscheck(args = {}, calculate) {
   const cases = args?.cases
   if (!Array.isArray(cases) || cases.length === 0) throw calcError('cases 必须是非空数组（对拍用例 {id,target,input,expected}）')
   if (cases.length > 200) throw calcError('对拍一次最多 200 例')
-  const results = cases.map(runCrosscheckCase)
+  const results = []
+  for (const [index, entry] of cases.entries()) results.push(await runCrosscheckCase(entry, index, calculate))
   const passed = results.filter((r) => r.pass).length
   return {
     mode: 'deterministic',
-    targets: [...CROSSCHECK_TARGETS, ...PURE_METHODS],
+    targets: [...new Set([...CROSSCHECK_TARGETS, ...PURE_METHODS, ...LEGACY_METHODS, ...CALCULATOR_GROUPS.flatMap((group) => group.methods)])],
     total: results.length,
     passed,
     failed: results.length - passed,
@@ -462,7 +463,7 @@ function runConvert(args = {}) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
 export function apply(ctx, config) {
-  registerCalculatorFace(ctx, config, calculateArithmetic)
+  const calculate = registerCalculatorFace(ctx, config, calculateArithmetic)
   ctx.tools.register(defineTool({
     name: 'formula_lookup',
     description:
@@ -502,7 +503,7 @@ export function apply(ctx, config) {
     name: 'calc_crosscheck',
     description:
       '计算对拍 runner：把对拍基准用例（{id,target,input,expected}）逐例过确定性算术核（BigInt 整型分，零浮点）并比对期望值，'
-      + '输出逐例 pass/fail 判决与汇总。支持原五个算术 target 和 catalog 中新增插件纯计算 target；target 闭集随输出返回。'
+      + '输出逐例 pass/fail 判决与汇总。支持原五个算术 target 和完整计算器catalog；Q03/期间/费用适配复用实际执行器且不写计算历史。target闭集随输出返回。'
       + '对拍基准底稿（#104 ≥20 条）复验、计算器族回归核对、两实现结果对账时使用；'
       + '期望值必须由调用方从独立底稿提供，不可回填本 runner 输出制造通过。同输入两次运行逐字节同产出。',
     parameters: {
@@ -528,11 +529,12 @@ export function apply(ctx, config) {
       },
       render: (_args, value) => [{
         type: 'text',
-        text: `对拍 ${value.total} 例：pass=${value.passed} fail=${value.failed}\n${value.results.map((r) => `- [${r.pass ? 'PASS' : 'FAIL'}] ${r.id} (${r.target})${r.error ? ` ⚠ ${r.error}` : r.pass ? ` = ${r.computed[EXPECTED_KEY_BY_TARGET[r.target]] ?? ''}` : ` ≠ ${(r.diff ?? []).join('; ')}`}`).join('\n')}`,
+        text: `对拍 ${value.total} 例：pass=${value.passed} fail=${value.failed}\n${value.results.map((r) => `- [${r.pass ? 'PASS' : 'FAIL'}] ${r.id} (${r.target})${r.error ? ` ⚠ ${r.error}` : r.pass ? ` = ${r.computed[EXPECTED_KEY_BY_TARGET[r.target] ?? Object.keys(r.expected)[0]] ?? ''}` : ` ≠ ${(r.diff ?? []).join('; ')}`}`).join('\n')}`,
       }],
     },
-    execute(args) {
-      return Promise.resolve(runCrosscheck(args))
+    execute(args, exec) {
+      const requestHeaders = { ...(ctx.connection.requestHeaders?.() ?? {}) }
+      return runCrosscheck(args, async (method, params) => (await calculate({ method, params }, exec.signal, requestHeaders, false)).result)
     },
     presentCall: () => ({ card: 'generic', title: '计算对拍', kind: 'read' }),
   }))

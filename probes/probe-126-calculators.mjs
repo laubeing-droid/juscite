@@ -49,6 +49,25 @@ const cases = [
   ['execution-flat', 'court_fee.execution', { no_amount: true, flat_fee_yuan: '80', flat_fee_yuan_source: source }, { total_yuan: '80.00' }],
   ['public-notice', 'court_fee.public_notice', {}, { total_yuan: '100.00' }],
 ].map(([id, target, input, expected]) => ({ id, target, input, expected }))
+// Independent arithmetic fixtures for the existing Q03 and transport adapters.
+// Original 23 and prior pure 30 remain untouched; this fills catalog coverage.
+const adapterCases = [
+  ['courtfee', 'court_fee.court_fee', { amount_yuan: '100000' }, { total_yuan: '2300.00' }],
+  ['preservation', 'court_fee.preservation', { amount_yuan: '100000' }, { total_yuan: '1020.00' }],
+  ['fee-share', 'court_fee.share', { amount_yuan: '100000', preservation_amount_yuan: '100000', parties: [{ name: '甲', amount_yuan: '60000' }, { name: '乙', amount_yuan: '40000' }] }, { total_yuan: '3320.00' }],
+  ['payment-order', 'court_fee.payment_order', { amount_yuan: '100000' }, { total_yuan: '766.67' }],
+  ['segmented', 'interest.segmented', { principal_yuan: '100000', segments: [{ from: '2025-01-01', to: '2026-01-01', annual_rate_percent: '3', rate_source: source }] }, { total_yuan: '3000.00' }],
+  ['reference', 'interest.reference', { principal_yuan: '100000', start_date: '2020-04-20', end_date: '2020-07-29', era: 'LPR', tenor: '1y' }, { total_yuan: '1054.79' }],
+  ['four-times', 'loan.lpr_four_times', { principal_yuan: '100000', contract_date: '2020-04-20', days: 365 }, { interest_yuan: '15400.00', total_yuan: '115400.00' }],
+  ['penalty', 'civil.penalty', { base_yuan: '100000', per: 'day', day_rate_percent: '0.01', days: 30 }, { total_yuan: '300.00' }],
+  ['delay', 'interest.delay', { principal_yuan: '100000', days: 100 }, { total_yuan: '1750.00' }],
+  ['contingency', 'lawyer.contingency_fee', { amount_yuan: '1000000', case_type: '财产争议' }, { cap_total_yuan: '180000.00' }],
+  ['severance', 'labor.severance', { monthly_wage_yuan: '8000', hire_date: '2020-01-01', end_date: '2025-01-01' }, { total_yuan: '40000.00' }],
+  ['arrears', 'labor.wage_arrears', { owed_yuan: '8000', paid_yuan: '5000' }, { total_yuan: '3000.00' }],
+  ['period', 'period.generic', { start: '2026-03-02', rule: { unit: 'day', n: 15, from: 'next', skip: false, law: source } }, { due: '2026-03-17' }],
+  ['amount-words', 'amount.words', { amount_yuan: '0' }, { words: '零元整' }],
+  ['legacy-overtime', 'labor.overtime', { monthly_wage_yuan: '8700', weekday_hours: 2 }, { total_yuan: '150.00' }],
+].map(([id, target, input, expected]) => ({ id: `adapter-${id}`, target, input, expected }))
 for (const entry of cases) await check(`independent/${entry.id}`, () => { const out = calculated(entry.target, entry.input); for (const [key, expected] of Object.entries(entry.expected)) assert.equal(out[key], expected) })
 await check('pure-deterministic', () => { for (const entry of cases) assert.equal(JSON.stringify(calculated(entry.target, entry.input)), JSON.stringify(calculated(entry.target, entry.input))) })
 await check('source-failclosed', () => assert.throws(() => calculated('work_injury.disability', { grade: 8, monthly_wage_yuan: '8000', regional_avg_wage_yuan: '6000' }), /source/))
@@ -122,6 +141,13 @@ try {
   const baseline = JSON.parse(readFileSync(join(repo, 'docs', 'absorption', '104-calc-domain', '对拍基准-v1.json'), 'utf8'))
   await check('original-23-actual-runner', async () => { const result = await run('calc_crosscheck', { cases: baseline.cases }); assert.equal(result.total, 23); assert.equal(result.failed, 0); assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: baseline.cases }))); writeFileSync(join(root, 'original23.json'), JSON.stringify(result, null, 2)) })
   await check('extended-30-actual-runner', async () => { const result = await run('calc_crosscheck', { cases }); assert.equal(result.total, 30); assert.equal(result.failed, 0); writeFileSync(join(root, 'extended30.json'), JSON.stringify(result, null, 2)) })
+  const allCases = [...baseline.cases, ...cases, ...adapterCases]
+  await check('all-37-catalog-methods-crosscheck-68-independent-cases', async () => {
+    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 68); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
+    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 37); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
+    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all68-catalog37.json'), JSON.stringify(result, null, 2))
+  })
+  await check('crosscheck-adapters-never-save-worksheets', async () => assert.equal((await (await api('history')).json()).records.length, 0))
   await check('empty-expected-cannot-pass', async () => assert.equal((await run('calc_crosscheck', { cases: [{ id: 'empty', target: 'date.difference', input: { start_date: '2026-01-01', end_date: '2026-01-02' }, expected: {} }] })).failed, 1))
   const catalog = await (await api('catalog')).json()
   await check('13-groups-complete-method-fields', () => { assert.equal(catalog.groups.length, 13); assert.equal(CALCULATOR_GROUPS.length, 13); for (const group of catalog.groups) for (const id of group.methods) assert.ok(catalog.methods.some((row) => row.id === id), id); assert.ok(catalog.methods.find((row) => row.id === 'labor.wage_arrears').fields.some((row) => row.key === 'owed_yuan')) })
