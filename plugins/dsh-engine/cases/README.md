@@ -130,4 +130,14 @@ mountFromManifest 全链 + 挂载工具面逐规则对表（10 finding 码逐位
 
 应用页key/id为case-nonlit，沿既有案件库新增nonlit_projects与nonlit_services；不新建案件/客户/费用库，备份沿registry归属。常年顾问与非诉项目支持关联既有案件、当事人、承办人、范围、起止日、状态及备注；日期与服务分钟未知保持空/null。服务记录支持办理、完成、取消及带版本编辑，跨项目重绑拒绝，关联案件/当事人删除受保护。
 
-四条新增G2均在/api/juscite-cases/nonlit：GET/HEAD根列表、item?id=，POST save、services/save；项目/服务编辑携带expectedRevision。没有新增模型工具，cases当前59条G2。正常入口合成探针 node probes/probe-171-nonlit-ui.mjs 为25项（项目创建/取消/档案、服务办理、归档、重开、版本冲突、日期拒绝、关联保护、双案隔离、来源定位）。本提交只交付项目与服务客户链；长文分段审查、独立复核、跨段及勾选修订导出仍在171内部施工，不声称整票完成。
+四条新增G2均在/api/juscite-cases/nonlit：GET/HEAD根列表、item?id=，POST save、services/save；项目/服务编辑携带expectedRevision。没有新增模型工具，cases当前59条G2。正常入口合成探针 node probes/probe-171-nonlit-ui.mjs 为25项（项目创建/取消/档案、服务办理、归档、重开、版本冲突、日期拒绝、关联保护、双案隔离、来源定位）。项目/服务链与下述合同审查共用同一页面；安装候选及法律审查质量不能仅据源码探针确认。
+
+### 合同审查与所选Word修订（#171）
+
+同一项目详情读取UTF-8文本或粘贴完整合同（最多500000字符），同registry DB的nonlit_reviews、nonlit_review_steps保存不可变原文、分段回执、逐条意见、选择及导出来源。全文按6000字符就近换行分段，不截断；每段初审与独立复核分用独立Pi线程，最后单独回合联动全部意见。仅调用现有平台threads/turns/poll/interrupt，mode=agent、toolPolicy=none，依赖平台55b71d14；不创建模型客户端或第二执行核。原文位置由逐字引文确定性匹配；重复引文须明确occurrence，已知start/end须精确，非法或跨段合并替换拒绝接纳并可重试。
+
+七条G2位于/api/juscite-cases/nonlit/reviews：GET/HEAD根列表（project_id）、item（id），POST create、start、cancel、select、export。cases从59增至66条，工具不变。入口捕获当前已准入cookie仅在内存延续本次作业，所有回环限127.0.0.1、禁止重定向；未配置模型、拒绝、无正文、坏JSON/定位、部分失败均明确保留状态，重试不重跑已完成环节。用户取消会中断真实平台回合，保留已取得意见；宿主同步退役先停止接收结果并保留前次回合ID，重开显示精确partial，不冒称旧平台回合已被中断。
+
+每条意见保留原文引用、全篇字符范围、阶段/分段、真实thread/turn/step和跨段关联。法律依据与审查质量一律UNKNOWN、需人工专业核验。仅勾选且互不重叠的建议进入既有docs的Word插入/删除修订；署名由用户提供，未提供实际审阅时间时元数据固定2000-01-01，不伪装人工审阅日。导出文本合同副本保留正文换行，不继承来源Word版式，不改读取的原始文件。
+
+验证：node probes/probe-171-contract-review-ui.mjs 使用真实Pi SDK + 原生TurnManager/HTTP + 127.0.0.1合成chat.completion.chunk SSE + 真实cases/docs正常页面，含失败重试、独立/联动、工具禁用及恶意工具拒绝、取消恢复、实际插件重开、无模型、Word XML和现有Office reader重开、所选修订确定性。该证据不是商业模型法律意见质量、Word/WPS实际桌面打开或同候选安装/准入全量验收；这些保持UNKNOWN/NOT_RUN。
