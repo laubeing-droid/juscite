@@ -47,27 +47,54 @@ loopbackRead 既有模式，只读 GET/HEAD；跨票记账见 PROVENANCE.md）�
   `deadlineWindowDays`/`evidenceStageExclude`/`lawWatch`；清单行 config 可作
   首启种子，已存设置优先）。
 
-## 通知面（应用内+桌面）
+## 七源通知事实（#163，#135 的后端承接）
 
-- 通知落本包域存储 outbox（G5 storageDomain，
-  `<dataDir>/dsh-plugins/storages/butler_state.json`），行含
-  `{kind,title,body,ref,channels:{inApp:true,desktop:true},createdAt}`；
-  title/body 对齐 host.notification capability 消费面主键（schedule-board
-  ReminderDecision.notification 同款）。同日同发现幂等去重（reminder_dispatch
-  去重账同款）；outbox 有界 200（删最旧）。
-- 读面：`GET /api/juscite-butler/notifications` + `butler_notifications` 工具；
-  触发面：`POST /api/juscite-butler/patrol` + `butler_patrol_now` 工具（同一
-  巡检核）；观测面：`GET /api/juscite-butler/state`。
-- **壳侧接线=残项具名**：壳轮询（renderer→plugin-api→`notification:` IPC）
-  属 U04 既有链的壳侧动作，本包零壳改动、不冒充已送达（channels 标记即
-  消费面契约）。
+通知使用既有 `juscite.tasks.board.db` 的 `notifications` 表，与待办共用拥有者和句柄，
+不另建通知库。业务 kind 闭集为 `todo/deadline/hearing/intake/lead/advance/mail`。
+id 固定为 `<kind>:<sourceId>`；target 含稳定 sourceId 和 caseId，键排序后与 kind/title/detail/route
+组成 SHA-256 签名。同签名且 active 时保留 read_at 与 updated_at，内容变化或重新激活才回到未读。
+已读只写通知行，不改变待办完成、材料归档或邮件已读。
+
+重汇使用同一 SQLite `BEGIN IMMEDIATE`：整批 upsert 与缺项 inactive 同事务提交，任何写失败整批回滚。
+mail 不因某次重汇缺席而下线。来源不可用时也不把旧事实当成空源删除，刷新回执会明确可用性。
+提交后可通过 service.subscribe/onChange 收到 `{type:'notifications.changed',reason,unread,counts}`；
+它由已提交的同一 SQL 事实计算，不伪造 thread/turn，也不冒充应用级 SSE。客户层正常轮询承接 #135。
+
+| API | 合同 |
+|---|---|
+| GET `/api/juscite-butler/notifications` | `{ok,items,total,page,pageSize,unread,counts}`；可叠加 kind/unread=1/page/pageSize；未读优先、updated_at 降序、id 升序；页码最小 1，页容量 10–100，默认 20；无 signature |
+| POST `…/notifications/read` | `{ids:[...],all_active?:boolean}`；空选择 400，缺失 id 幂等成功；全部已读只作用于当前 active 未读行 |
+| POST `…/notifications/refresh` | 由服务器只读汇入实际来源，不接收客户端编造的业务批；返回列表及 available/sourceStatus |
+| POST `…/notifications/mail` | `{sourceId}`；必须从邮件拥有者的已登记来源核实身份，找不到 404、来源未就绪 503，不用客户端标题伪造邮件事实 |
+
+窗口为全部逾期至今天+7 日，+8 日不收。todo/deadline 排除完成/取消，hearing 排除已开庭/改期/取消，
+intake 排除归档，lead 排除转案/关闭，advance 必须明确为垫付、已支付、未回收，且有约定到期日。
+没有日期不猜，提醒日期不构成自动法定期限。通知的 route 是应用内页面定位键，target 保留源实体标识。
+
+来源分工：todo 读本包原 tasks 表；schedule-links 的 `/notification-sources` 读原 schedule_event，
+当前仅有手工日程日期，结构化 hearing 尚未实现时 available.hearing=false；
+intake/lead/mail 通过 cases 的唯一 `/notification-sources`，未实现时明确不可用；
+advance 直接读 calc 的 `/notification-sources`，不复制费用事实。calc 的 PARTIAL/COMPLETE 与
+缺 due_on/paid_on 数量单独保留在 sourceStatus.advance.partial，available=true 不冒充源完整。
+所有回环仅无 userinfo 的本机 HTTP，拒绝重定向，并捕获当前 Request Cookie；transport bearer 不代替登录。
+后台没有用户会话时可刷新自己拥有的待办；只有公共访问保护状态明确未开启才执行原远端定时巡检。
+
+旧 G5 `butler_state.json` 的通知行会幂等迁入同一 SQL 事实存储，落盘成功后清除旧表中的副本；
+该 JSON 继续持有 settings/runs/meta。law/evidence 等巡检建议保留为 advisory 投影，不伪装成第八业务类。
+期限巡检按原事件 sourceId 与业务中心合并同一行，不按天制造重复业务事实。
+显式 `GET …/notifications?limit=` 与 `butler_notifications` 工具保留旧巡检投影及 channels/ref 格式；
+advisory 仍限最近 200 条，业务中心不会因这个容量上限丢弃 active 提醒。
+应用内/桌面投递仍须由客户链确认；channels 标记不代表已经送达，当前实现不真实外发。
+
+专项 `node probes/probe-163-notifications.mjs` 验证七键、原子失败、真实并发写、持久已读、G5 迁移、
+巡检兼容、真实拥有者与合成受保护回环。客户界面、完整案件/费用源整合及成品验收须分别验证。
 
 ## 只读纪律（#99「只读零动作」）
 
 - 业务面全 GET 零写：provider 读面 GET/HEAD-only；上游写路由零桥接。
 - inject 无 `approval`（不过审批闸）；events 不订阅不发射。
-- 本包唯一写 = 自身域存储（outbox/settings/runs/meta）——管家自身账本，
-  非业务数据。
+- 巡检只写本包通知事实与 settings/runs/meta，不改变其读取的源业务；
+  tasks.js 显式业务动作仍沿原任务表，二者不混同。
 
 ## 工具面（2，ctx.tools.register → EXACT-NAME → 审批门既有链）
 

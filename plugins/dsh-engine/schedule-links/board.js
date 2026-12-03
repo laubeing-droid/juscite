@@ -334,6 +334,13 @@ export function mountBoardFace(ctx, config) {
   const q = (request, key) => new URL(request.url).searchParams.get(key)
   const bodyId = (body, request) => String(body?.id ?? q(request, 'id') ?? '')
 
+  // Existing manual schedule dates; hearing ownership is declared only when its
+  // structured business model is implemented, never inferred from a title.
+  boardRoute('/notification-sources', ['GET', 'HEAD'], () => ({
+    ok: true, available: { deadline: true, hearing: false },
+    deadline: db.prepare('SELECT id,title,start FROM schedule_event ORDER BY start,id').all(), hearing: [],
+  }))
+
   // POST /events 建日程 + GET /events?limit= 按 start 升序列表（双面合一条注册
   // =#124 批1a 先例；G2 柜台 duplicate 判 path 不分方法）。
   boardRoute('/events', ['GET', 'HEAD', 'POST'], async (request) => {

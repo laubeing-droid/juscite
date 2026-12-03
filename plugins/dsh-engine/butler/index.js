@@ -45,18 +45,17 @@
  * 下个 tick 重试——不冒充「巡检失败」刷通知（boot 瞬态 ≠ 数据面故障）；
  * 手动巡检无宽限，读面失败=具名 patrol_error 通知（fail-closed 诚实标注）。
  *
- * 通知面（#99 落点列 3：应用内+桌面）：通知落本包域存储 outbox（G5
- * storageDomain 既有柜台，<dataDir>/dsh-plugins/storages/butler_state.json），
- * 载荷 title/body 对齐 host.notification capability 消费面主键（schedule-board
- * ReminderDecision.notification 同款），channels:{inApp,desktop} 标记双通道；
- * 同日同发现幂等去重（schedule-board reminder_dispatch 去重账同款口径）。
+ * 通知面（#163）：业务提醒与巡检建议共用原 tasks DB 的通知事实表；旧 G5
+ * outbox 行幂等迁入后清除副本。业务七键/签名已读/原子重汇由 notifications.js
+ * 承接；law/evidence 等建议保留 advisory 投影，不能冒充第八业务类。
+ * channels:{inApp,desktop} 仍只是消费意图，不代表实际投递。
  * 壳侧轮询/接线（renderer→plugin-api→notification: IPC）= U04 既有链的壳侧
  * 残项（本包零壳改动，不冒充已送达）。
  *
  * 只读纪律（#99 拍板「只读零动作」）：对业务面全 GET 零写（provider 面
  * 只读；上游写路由不桥接）；inject 无 approval（不过审批闸）；events 不订阅
- * 不发射；本包唯一写落自身域存储（outbox/settings/runs/meta——管家自身账本，
- * 非业务数据）。**巡检零写纪律不因 tasks 承接面改变**：tasks.js 的业务写面
+ * 不发射；巡检只写自身通知事实与 settings/runs/meta，不改所读源业务。
+ * **巡检零写纪律不因 tasks 承接面改变**：tasks.js 的业务写面
  * （/tasks/* 六通道，用户/工具显式调用）属 M10 待办域功能点本体（日程待办域
  * 搬迁 2026-11-25 自 runtime juscite.tasks.board 承接），巡检核（runPatrol）
  * 对业务面仍全 GET 零写——两入口同一包、纪律各自成立（probe-114 零写断言随
@@ -67,6 +66,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountTasksFace } from './tasks.js'
+import { aggregateNotifications, createNotificationService, NOTIFICATION_KINDS, notificationToday } from './notifications.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-butler'
@@ -77,8 +77,6 @@ export const inject = ['tools', 'connection', 'storageDomain']
 /** 提供方标准接口基路径（#122 步3 分派行；提供方=data-provider 包）。 */
 const PROVIDER_BASE = '/v1/dsh/plugin-api/api/juscite-data-provider'
 
-/** 通知 outbox 容量上限（超出删最旧；有界防增长）。 */
-const OUTBOX_CAP = 200
 /** 巡检运行史容量上限。 */
 const RUNS_CAP = 30
 /** 调度 tick 间隔（毫秒）。 */
@@ -231,20 +229,24 @@ function resolveBaseUrl(config) {
  * unconfigured (不冒充空数据), named 502/上游状态 on failure.
  * @returns {Promise<{status: number, body: unknown}>}
  */
-async function providerRead(baseUrl, path) {
+async function providerRead(baseUrl, path, credentials = {}, prefix = PROVIDER_BASE) {
   if (baseUrl === '') {
     throw butlerError('提供方回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）', 503)
   }
   const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
+  const base = new URL(baseUrl)
+  if (base.protocol !== 'http:' || base.username || base.password || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) throw butlerError('提供方只允许本机 HTTP', 503)
   let res
   try {
-    res = await fetch(`${baseUrl}${PROVIDER_BASE}${path}`, {
+    res = await fetch(`${baseUrl}${prefix}${path}`, {
       method: 'GET',
       headers: {
         accept: 'application/json',
         ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
+        ...(new Headers(credentials).get('cookie') ? { cookie: new Headers(credentials).get('cookie') } : {}),
       },
       signal: AbortSignal.timeout(20_000),
+      redirect: 'error',
     })
   } catch (error) {
     throw butlerError(`提供方读失败 ${path}: ${error instanceof Error ? error.message : String(error)}`, 502)
@@ -331,14 +333,21 @@ function setupRoutes(apiRoute, deps) {
   })
 
   // POST /patrol —— 手动「立即巡检」（与 butler_patrol_now 工具同一巡检核）。
-  apiRoute('/patrol', ['POST'], async () => {
-    const result = await deps.runPatrol('manual')
+  apiRoute('/patrol', ['POST'], async (request) => {
+    const result = await deps.runPatrol('manual', request)
     return json({ ok: true, report: result.report, notifications: result.notifications })
   })
 
   // GET /notifications —— 应用内通知读面（outbox；新→旧）。
   apiRoute('/notifications', ['GET', 'HEAD'], async (request) => {
-    const limitRaw = new URL(request.url).searchParams.get('limit')
+    const query = new URL(request.url).searchParams
+    if (query.get('kind') && !NOTIFICATION_KINDS.includes(query.get('kind'))) throw butlerError('通知分类无效')
+    if (!query.has('limit')) {
+      deps.notifications.refreshTodos()
+      return json(deps.notifications.list({ kind: query.get('kind') || undefined, unread: query.get('unread') === '1',
+        page: query.get('page') ?? 1, pageSize: query.get('pageSize') ?? 20 }))
+    }
+    const limitRaw = query.get('limit')
     let limit = 50
     if (limitRaw !== null && limitRaw.trim() !== '') {
       const n = Number(limitRaw)
@@ -348,6 +357,9 @@ function setupRoutes(apiRoute, deps) {
     const rows = deps.outboxRows()
     return json({ ok: true, notifications: rows.slice(0, limit), count: Math.min(rows.length, limit), total: rows.length })
   })
+  apiRoute('/notifications/read', ['POST'], async request => json(deps.notifications.markRead(await request.json())))
+  apiRoute('/notifications/refresh', ['POST'], async request => json(await deps.refreshNotifications(request)))
+  apiRoute('/notifications/mail', ['POST'], async request => json(await deps.recordMail(request)))
 
   // GET/POST /settings —— 定时/窗口/关注清单设置面（本包自身账本；闭键校验）。
   apiRoute('/settings', ['GET', 'HEAD', 'POST'], async (request) => {
@@ -380,7 +392,12 @@ export function apply(ctx, config) {
   // config.tasksDbPath > JUSCITE_TASKS_BOARD_DB > JUSCITE_DATA_DIR，全链无着落
   // =挂载期具名抛错 fail-closed；6 条 G2 exact 路由[tasks 双面合一条]+插件域
   // 审计账读出口）。
-  mountTasksFace(ctx, config)
+  const tasks = mountTasksFace(ctx, config)
+  const notifications = createNotificationService(tasks.db)
+  const requestHeaders = request => {
+    if (request) return request.headers
+    try { return ctx.connection.requestHeaders?.() || {} } catch { return {} }
+  }
   const state = {
     domain: null,
     openError: null,
@@ -388,9 +405,57 @@ export function apply(ctx, config) {
     timer: null,
   }
   const domainReady = ctx.storageDomain.open(DOMAIN_DEF).then(
-    (d) => { state.domain = d },
-    (err) => { state.openError = `storageDomain 打开失败：${err instanceof Error ? err.message : String(err)}` },
-  )
+    async (d) => {
+      state.domain = d
+      const legacy = [...d.table('notifications').entries()]
+      for (const [, row] of legacy) notifications.recordPatrol(row)
+      if (legacy.length) await d.table('notifications').deleteMany(legacy.map(([key]) => key))
+    },
+  ).catch(err => { state.openError = `storageDomain 打开或迁移失败：${err instanceof Error ? err.message : String(err)}` })
+  // Full aggregation is an authorized read. Missing/unavailable owners preserve
+  // their previous facts and are explicit; they never masquerade as empty data.
+  const refreshNotifications = async request => {
+    const sources = { available: { todo: true }, todo: tasks.db.prepare('SELECT id,title,due,case_id caseId,status FROM tasks').all() }
+    const sourceStatus = Object.fromEntries(NOTIFICATION_KINDS.map(kind => [kind, { state: kind === 'todo' ? 'available' : 'unavailable' }]))
+    const headers = requestHeaders(request)
+    const owners = [
+      { path: '/api/juscite-schedule-links/notification-sources', kinds: ['deadline', 'hearing'] },
+      { path: '/api/juscite-cases/notification-sources', kinds: ['intake', 'lead', 'mail'] },
+      { path: '/api/juscite-calc/notification-sources', kinds: ['advance'] },
+    ]
+    const results = await Promise.allSettled(owners.map(owner => providerRead(resolveBaseUrl(config), owner.path, headers, '/v1/dsh/plugin-api')))
+    for (let index = 0; index < owners.length; index++) {
+      const result = results[index]
+      const body = result.status === 'fulfilled' && result.value.status === 200 ? result.value.body : null
+      for (const kind of owners[index].kinds) {
+        if (body?.available?.[kind] === true && Array.isArray(body[kind])) {
+          sources.available[kind] = true; sources[kind] = body[kind]
+          sourceStatus[kind] = { state: 'available', completeness: ['PARTIAL', 'COMPLETE'].includes(body.partial?.[kind]?.status) ? body.partial[kind].status : 'UNKNOWN' }
+          if (body.partial?.[kind]) sourceStatus[kind].partial = {
+            status: sourceStatus[kind].completeness,
+            missing_due_on: body.partial[kind].missing_due_on,
+            missing_paid_on: body.partial[kind].missing_paid_on,
+            note: typeof body.partial[kind].note === 'string' ? body.partial[kind].note : '',
+          }
+        } else {
+          sources.available[kind] = false
+          sourceStatus[kind] = { state: result.status === 'fulfilled' && [401, 403].includes(result.value.status) ? 'authorization_required'
+            : result.status === 'fulfilled' && (result.value.status === 404 || body?.available?.[kind] === false) ? 'not_implemented' : 'unavailable' }
+        }
+      }
+    }
+    notifications.refresh(aggregateNotifications(sources, notificationToday()), sources.available)
+    return { ...notifications.list(), available: sources.available, sourceStatus }
+  }
+  const recordMail = async request => {
+    const input = await request.json()
+    if (typeof input?.sourceId !== 'string' || !input.sourceId) throw butlerError('请提供已登记邮件的来源标识')
+    const response = await providerRead(resolveBaseUrl(config), '/api/juscite-cases/notification-sources', requestHeaders(request), '/v1/dsh/plugin-api')
+    if (response.status !== 200 || response.body?.available?.mail !== true || !Array.isArray(response.body.mail)) throw butlerError('邮件来源尚未提供可核实身份', 503)
+    const row = response.body.mail.find(item => item.id === input.sourceId)
+    if (!row) throw butlerError('未找到已登记邮件，未写入通知', 404)
+    return notifications.recordMail(aggregateNotifications({ available: { mail: true }, mail: [row] }, notificationToday())[0])
+  }
 
   const ready = async () => {
     await domainReady
@@ -430,12 +495,12 @@ export function apply(ctx, config) {
   }
 
   const outboxRowsDesc = () => {
-    const rows = [...state.domain.table('notifications').entries()].map(([, v]) => v)
+    const rows = notifications.patrolRows()
     rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
     return rows
   }
   const countsSnapshot = () => ({
-    notifications: state.domain.table('notifications').size,
+    notifications: notifications.patrolRows().length,
     runs: state.domain.table('runs').size,
   })
   const capTable = async (table, cap) => {
@@ -447,7 +512,7 @@ export function apply(ctx, config) {
 
   /* ---- 巡检核（工具/路由/调度三入口共用；业务面只读） ---- */
 
-  const runPatrol = async (trigger) => {
+  const runPatrol = async (trigger, request) => {
     const domain = await ready()
     const settings = await getSettings()
     const now = new Date()
@@ -455,11 +520,11 @@ export function apply(ctx, config) {
     const runId = `patrol-${now.getTime()}`
     const report = { runId, trigger, today, rules: {}, ok: true }
     const emitted = []
+    const credentials = requestHeaders(request)
 
     /** 通知写面：同日同发现去重→落 outbox（容量收敛在收尾）。 */
     const emitNotification = async (kind, title, body, ref) => {
       const key = `${today}|${kind}|${JSON.stringify(ref ?? {})}`
-      if (domain.table('notifications').get(key) !== undefined) return null
       const row = {
         id: key,
         runId,
@@ -471,7 +536,7 @@ export function apply(ctx, config) {
         channels: { inApp: true, desktop: true }, // U04 消费面标记（壳侧接线=残项）
         createdAt: now.toISOString(),
       }
-      await domain.table('notifications').put(key, row)
+      if (!notifications.recordPatrol(row)) return null
       emitted.push(row)
       return row
     }
@@ -484,7 +549,7 @@ export function apply(ctx, config) {
 
     // 规则一：期限临近（只读 GET schedule 面）。
     try {
-      const sched = await providerRead(resolveBaseUrl(config), '/schedule?limit=1000')
+      const sched = await providerRead(resolveBaseUrl(config), '/schedule?limit=1000', credentials)
       if (sched.status !== 200) throw butlerError(`schedule 读面 HTTP ${sched.status}`, 502)
       const events = Array.isArray(sched.body?.events) ? sched.body.events : []
       const { scanned, findings } = ruleDeadline(events, today, settings.deadlineWindowDays)
@@ -505,7 +570,7 @@ export function apply(ctx, config) {
 
     // 规则二：证据缺口（只读 GET cases 面 × manifest 在案性）。
     try {
-      const list = await providerRead(resolveBaseUrl(config), `/cases?limit=${CASE_SCAN_LIMIT}`)
+      const list = await providerRead(resolveBaseUrl(config), `/cases?limit=${CASE_SCAN_LIMIT}`, credentials)
       if (list.status !== 200) throw butlerError(`cases 读面 HTTP ${list.status}`, 502)
       const cases = Array.isArray(list.body?.cases) ? list.body.cases : []
       const manifestIds = new Set()
@@ -513,7 +578,7 @@ export function apply(ctx, config) {
       for (const c of cases) {
         const id = typeof c?.id === 'string' ? c.id : ''
         if (id === '') continue
-        const mf = await providerRead(resolveBaseUrl(config), `/manifest?caseId=${encodeURIComponent(id)}`)
+        const mf = await providerRead(resolveBaseUrl(config), `/manifest?caseId=${encodeURIComponent(id)}`, credentials)
         if (mf.status === 200) manifestIds.add(id)
         else if (mf.status !== 404) manifestErrors.push(`${id}: HTTP ${mf.status}`)
       }
@@ -540,7 +605,7 @@ export function apply(ctx, config) {
       const lawErrors = []
       for (const row of settings.lawWatch) {
         watched += 1
-        const eff = await providerRead(resolveBaseUrl(config), `/law?wjbs=${encodeURIComponent(String(row.wjbs))}&as_of=${asOf}`)
+        const eff = await providerRead(resolveBaseUrl(config), `/law?wjbs=${encodeURIComponent(String(row.wjbs))}&as_of=${asOf}`, credentials)
         if (eff.status !== 200) { lawErrors.push(`${String(row.wjbs)}: HTTP ${eff.status}`); continue }
         // 提供方 /law 响应形状 {ok,source,effectivity}——效力判定体在 effectivity 键。
         const finding = lawFindingOf(row, eff.body?.effectivity)
@@ -563,7 +628,6 @@ export function apply(ctx, config) {
     // 运行史 + 调度簿落账（本包自身账本）+ 容量收敛。
     await domain.table('runs').put(runId, { ...report, finishedAt: new Date().toISOString() })
     await setLastRunDate(today)
-    await capTable('notifications', OUTBOX_CAP)
     await capTable('runs', RUNS_CAP)
     report.notifications = emitted.length
     return { report, notifications: emitted }
@@ -573,6 +637,7 @@ export function apply(ctx, config) {
 
   const tick = async () => {
     try {
+      notifications.refreshTodos()
       const settings = await getSettings()
       if (settings.enabled !== true) return
       if (resolveBaseUrl(config) === '') {
@@ -584,6 +649,11 @@ export function apply(ctx, config) {
       const today = todayIso()
       if ((await getLastRunDate()) === today) return
       if (!dailyTimeReached(settings.dailyTime)) return
+      const access = await providerRead(resolveBaseUrl(config), '/api/juscite-workspace/access/status', {}, '/v1/dsh/plugin-api')
+      if (access.status !== 200 || access.body?.enabled !== false) {
+        state.lastSchedulerError = '其他来源等待登录后的授权刷新；本插件待办已刷新'
+        return
+      }
       await runPatrol('scheduled')
       state.lastSchedulerError = null
     } catch (err) {
@@ -599,7 +669,7 @@ export function apply(ctx, config) {
   ctx.effect(() => () => {
     clearInterval(state.timer)
     clearTimeout(bootTimer)
-    if (state.domain !== null) state.domain.close().catch(() => {}) // 退役面；宿主 dispose 语义同 calc try/catch 口径
+    return state.domain?.close()
   })
 
   /* ---- 同源 HTTP 面（G2；本包自身账本 + 巡检触发；业务面零桥接） ---- */
@@ -608,6 +678,9 @@ export function apply(ctx, config) {
     getSettings,
     saveSettings,
     runPatrol,
+    notifications,
+    refreshNotifications,
+    recordMail,
     providerBase: () => resolveBaseUrl(config),
     lastRunDate: () => (state.domain === null ? null : getLastRunDate().catch(() => null)),
     lastSchedulerError: () => state.lastSchedulerError,
@@ -628,8 +701,8 @@ export function apply(ctx, config) {
       try {
         return await handler(request)
       } catch (error) {
-        const status = Number(error?.butlerStatus) || 400
-        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+        const status = Number(error?.butlerStatus || error?.status) || 400
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error), ...(error?.code ? { code: error.code } : {}) }, status)
       }
     },
   }), `juscite-butler: /api/juscite-butler${path}`)
