@@ -39,9 +39,10 @@ const { openStore } = await imp('store/db'), { EventBus } = await imp('server/ev
 const { ApprovalGate } = await imp('server/approval-gate'), { UserInputGate } = await imp('server/user-input-gate')
 const { DshPluginHost } = await imp('host/dsh/host')
 const { openTasksBoardDatabase, createTasksBoardService } = await import('../plugins/dsh-engine/butler/tasks.js')
+const { createNotificationService, notificationToday } = await import('../plugins/dsh-engine/butler/notifications.js')
 const { DatabaseSync } = await import('node:sqlite')
 const cookie = 'juscite_access=synthetic-task-owner', dbPath = join(root, 'tasks.db')
-let leadStatus = 'converted', sourceMode = 'normal', sourceCalls = 0, unauthorized = 0, redirectSink = 0
+let leadStatus = 'converted', nodeStatus = 'open', caseStatus = 'active', sourceMode = 'normal', sourceCalls = 0, unauthorized = 0, redirectSink = 0
 const server = createServer(async (req, res) => {
   sourceCalls++
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -52,7 +53,7 @@ const server = createServer(async (req, res) => {
   if (sourceMode === 'missing') { res.writeHead(404); res.end('{}'); return }
   if (sourceMode === 'unavailable') { res.writeHead(503); res.end('{}'); return }
   if (url.pathname.endsWith('/leads/item')) res.end(JSON.stringify({ ok: true, lead: { id: url.searchParams.get('id'), title: 'synthetic-lead', status: leadStatus, case_id: 'case-a' } }))
-  else if (url.pathname.endsWith('/workbench/case')) res.end(JSON.stringify({ ok: true, case: { id: url.searchParams.get('id') }, nodes: [{ id: 'node-a', caseId: 'case-a', name: 'synthetic-node', status: 'open' }] }))
+  else if (url.pathname.endsWith('/workbench/case')) res.end(JSON.stringify({ ok: true, case: { id: url.searchParams.get('id'), case_status: caseStatus }, nodes: ['node-a','node-c'].map(id => ({ id, caseId: 'case-a', name: 'synthetic-node', status: nodeStatus })) }))
   else if (url.pathname.endsWith('/cases') && ['case-a', 'case-b'].includes(url.searchParams.get('id'))) res.end(JSON.stringify({ case: { id: url.searchParams.get('id'), title: 'synthetic-case' } }))
   else { res.writeHead(404); res.end('{}') }
 })
@@ -69,7 +70,7 @@ writeFileSync(join(fixture, 'package.json'), JSON.stringify({ name: '@juscite/ta
 writeFileSync(join(fixture, 'cordis.patch.yml'), '- insert:\n    - id: task-derive-probe\n      name: "@juscite/task-derive-probe"\n')
 writeFileSync(join(fixture, 'index.js'), `import{mountTasksFace}from${JSON.stringify(pathToFileURL(join(REPO, 'plugins/dsh-engine/butler/tasks.js')).href)};export const name='task-derive-probe';export const inject=['connection'];export function apply(ctx,config){mountTasksFace(ctx,config)}`)
 const api = async (path, body, headers = {}) => {
-  const route = host.connectionFetchResolve('/api/juscite-butler' + path)
+  const route = host.connectionFetchResolve('/api/juscite-butler' + path.split('?')[0])
   const reply = await route.fetch(new Request(origin + '/api/juscite-butler' + path, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))
   return { status: reply.status, data: await reply.json() }
 }
@@ -108,9 +109,60 @@ try {
   check('no-cookie-even-bearer-refused', (await api('/tasks/derive', lead, { cookie: '' })).status === 401 && unauthorized === 1)
   const node = { origin: { kind: 'case-node', id: 'node-a', action: 'execute' }, caseId: 'case-a' }
   result = await api('/tasks/derive', node)
+  const nodeId = result.data.task?.id
   check('same-case-real-node-accepted-without-guessed-due', result.data.created && result.data.task.title === '完成节点：synthetic-node' && result.data.task.due === null)
   check('other-case-node-id-refused', (await api('/tasks/derive', { ...node, caseId: 'case-b' })).status === 404)
   check('node-needs-parent-case', (await api('/tasks/derive', { origin: node.origin })).status === 400)
+  check('source-state-cannot-be-invented-by-caller', (await api('/tasks/derive-state', { ...node, status: 'done' })).status === 409)
+  nodeStatus = 'done'
+  result = await api('/tasks/derive-state', { ...node, status: 'done' })
+  check('real-source-node-done-propagates', result.data.applied && result.data.task.status === 'done' && result.data.task.originStateManaged)
+  nodeStatus = 'open'
+  result = await api('/tasks/derive-state', { ...node, status: 'queued' })
+  check('real-source-node-reopen-restores-managed-task', result.data.applied && result.data.task.status === 'queued')
+  await api('/tasks/due', { id: nodeId, due: notificationToday() })
+  const notices = createNotificationService(db)
+  notices.refreshTodos()
+  check('queued-task-enters-same-notification-facts', notices.list({ kind: 'todo' }).items.some(item => item.target.sourceId === nodeId))
+  await api('/tasks/complete', { id: nodeId })
+  notices.refreshTodos()
+  check('manual-completion-removes-reminder-without-new-ledger', !notices.list({ kind: 'todo' }).items.some(item => item.target.sourceId === nodeId))
+  result = await api('/tasks/derive-state', { ...node, status: 'queued' })
+  check('source-retry-preserves-manual-state', result.data.applied === false && result.data.reason === 'manual_state_preserved' && result.data.task.status === 'done')
+  result = await api('/tasks/restore', { id: nodeId })
+  notices.refreshTodos()
+  check('manual-restore-visible-to-board-and-reminders', result.data.task.status === 'queued' && notices.list({ kind: 'todo' }).items.some(item => item.target.sourceId === nodeId))
+  nodeStatus = 'done'
+  result = await api('/tasks/derive-state', { ...node, status: 'done' })
+  check('source-does-not-overwrite-explicit-manual-restore', result.data.applied === false && result.data.task.status === 'queued')
+  nodeStatus = 'open'
+  const cancellation = { ...node, origin: { ...node.origin, id: 'node-c' } }
+  await api('/tasks/derive', cancellation)
+  check('no-source-cancellation-guessed', (await api('/tasks/derive-state', { ...cancellation, status: 'cancelled' })).status === 409)
+  caseStatus = 'closed'
+  result = await api('/tasks/derive-state', { ...cancellation, status: 'cancelled' })
+  check('closed-source-case-can-cancel-managed-node-task', result.data.applied && result.data.task.status === 'cancelled')
+  caseStatus = 'active'
+  check('retainer-has-no-invented-source-completion', (await api('/tasks/derive-state', { ...lead, status: 'done' })).status === 409)
+  let manual = (await api('/tasks', { title: 'manual-priority', due: notificationToday(), priority: 'high', caseId: 'case-b' })).data
+  check('manual-priority-and-remaining-days', manual.priority === 'high' && manual.remainingDays === 0 && manual.origin === null)
+  check('manual-invalid-date-refused', (await api('/tasks', { title: 'bad', due: '2030-02-30' })).status === 400)
+  check('detail-case-boundary', (await api('/tasks/item?id=' + manual.id + '&caseId=case-a')).status === 404)
+  result = await api('/tasks/board?caseId=case-a&status=all')
+  check('board-case-filter-includes-no-other-case', result.data.tasks.every(task => task.caseId === 'case-a'))
+  result = await api('/tasks/board?caseId=case-b&priority=high&due=today')
+  check('board-priority-today-and-count-denominator', result.data.total === 1 && result.data.tasks[0].id === manual.id && result.data.counts.queued === 1 && result.data.counts.today === 1)
+  await api('/tasks/update', { id: manual.id, title: 'manual-priority', due: notificationToday(), caseId: 'case-b', priority: 'low' })
+  check('priority-update-persists', (await api('/tasks/item?id=' + manual.id)).data.task.priority === 'low')
+  result = await api('/tasks/cancel', { id: manual.id })
+  check('manual-cancel-is-persistent-and-explicit', result.data.task.status === 'cancelled' && result.data.applied)
+  check('cancelled-cannot-complete-without-restore', (await api('/tasks/complete', { id: manual.id })).status === 409)
+  await api('/tasks/restore', { id: manual.id })
+  check('cancelled-manual-task-restores', (await api('/tasks/item?id=' + manual.id)).data.task.status === 'queued')
+  for (let i = 0; i < 3; i++) await api('/tasks', { title: 'pager-' + i })
+  result = await api('/tasks/board?q=pager-&pageSize=2&page=2')
+  check('server-paging-denominator-stable', result.data.total === 3 && result.data.pageSize === 2 && result.data.tasks.length === 1)
+  check('invalid-board-filter-refused', (await api('/tasks/board?status=invented')).status === 400 && (await api('/tasks/board?page=Infinity')).status === 400)
   for (const mode of ['missing', 'unavailable', 'redirect']) {
     sourceMode = mode
     check('owner-' + mode + '-refuses-write', (await api('/tasks/derive', { ...lead, origin: { ...lead.origin, id: mode } })).status === (mode === 'missing' ? 404 : 503))
@@ -121,6 +173,9 @@ try {
   let rolledBack = false
   try { broken.derive({ title: 'synthetic', caseId: 'case-a', origin: { kind: 'lead-action', id: 'audit-fault', action: 'retainer' } }) } catch { rolledBack = true }
   check('derive-audit-failure-rolls-back-business-row', rolledBack && svc.count() === before)
+  let stateRollback = false
+  try { broken.changeStatus(manual.id, 'done') } catch { stateRollback = true }
+  check('state-audit-failure-rolls-back-task', stateRollback && svc.get(manual.id).status === 'queued')
   const race = () => new Promise(resolve => {
     const child = spawn(process.execPath, [SELF, '--derive-race', dbPath], { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''; child.stdout.on('data', data => { out += data }); child.stderr.resume()
