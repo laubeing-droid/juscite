@@ -40,6 +40,9 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
     const [tab, setTab] = useState('nodes'), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(true)
     const [parties, setParties] = useState([]), [evidence, setEvidence] = useState([])
     const [note, setNote] = useState(''), [source, setSource] = useState(''), [nodeName, setNodeName] = useState('')
+    const targetNodeRef = useRef(null)
+    const targetNodeId = selected?.case.id === navigationTarget?.caseId ? navigationTarget?.sourceId || '' : ''
+    useEffect(() => { if (targetNodeId) targetNodeRef.current?.scrollIntoView({ block: 'center' }) }, [targetNodeId, selected?.case.id])
     const refresh = async () => {
       const result = await api('/workbench/cases')
       setRows(result.cases)
@@ -55,11 +58,14 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
       setBusy(true); setError(''); setNotice('')
       try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) }
     }
-    const open = async (id) => {
+    const open = async (id, nodeId) => {
+      setSelected(null); setForm(null)
       const [detail, files] = await Promise.all([api('/workbench/case?id=' + encodeURIComponent(id)), api('/evidence?caseId=' + encodeURIComponent(id))])
+      if (nodeId && !detail.nodes.some((node) => node.id === nodeId && node.caseId === id)) throw new Error('定位节点不属于该案件或已移除，请从来源复核。')
       setSelected(detail); setParties(detail.parties); setEvidence(files.items || files.evidence || []); setForm(null)
+      if (nodeId) setTab('nodes')
     }
-    useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id) run(() => open(id)) }, [navigationTarget])
+    useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id) run(() => open(id, navigationTarget?.caseId ? navigationTarget?.sourceId : undefined)) }, [navigationTarget])
     const save = () => run(async () => {
       const result = await api('/workbench/save', { ...form, amount_cents: centsOf(form.amount), agency_fee_cents: form.agency_fee === '' ? '' : centsTextOf(form.agency_fee, '代理费'), ...(form.id ? { expectedRevision: form.revision } : {}) })
       await refresh(); await open(result.case.id); setNotice('案件已保存')
@@ -103,7 +109,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
             h('form', { style: { display: 'flex', gap: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { await api('/stages/add', { caseId: selected.case.id, name: nodeName }); setNodeName(''); await open(selected.case.id) }) } },
               h('input', { required: true, value: nodeName, onChange: (e) => setNodeName(e.target.value), 'aria-label': '新增工作节点', placeholder: '补充本案工作节点', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '新增节点')),
-            selected.nodes.map((node) => h('div', { key: node.id, style: { display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderBottom: `1px solid ${color.border}` } },
+            selected.nodes.map((node) => h('div', { key: node.id, role: 'group', 'aria-label': targetNodeId === node.id ? '定位程序节点' : node.name, 'data-case-node-id': node.id, ref: targetNodeId === node.id ? targetNodeRef : null, style: { display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderBottom: `1px solid ${color.border}`, ...(targetNodeId === node.id ? { background: 'var(--ds-accent-soft)' } : {}) } },
             h('input', { type: 'checkbox', checked: node.status === 'done', disabled: busy || node.status === 'done', 'aria-label': `完成${node.name}`, onChange: () => run(async () => { await api('/stages/complete', { caseId: selected.case.id, stageId: node.id }); await open(selected.case.id) }) }),
             h('span', { style: { flex: 1 } }, node.name), h('input', { type: 'date', 'aria-label': `${node.name}确认日期`, style: control, defaultValue: node.dueDate || '', onBlur: (e) => { if (e.target.value !== (node.dueDate || '')) run(async () => { await api('/stages/date', { caseId: selected.case.id, stageId: node.id, dueDate: e.target.value || null }); await open(selected.case.id) }) } })))),
           tab === 'parties' && h('div', null, parties.length ? parties.map((p) => h('p', { key: p.id }, `${p.name} · ${p.role}`)) : h('p', { style: { color: color.muted } }, '暂无单独登记的当事人；委托人已保存在案件主档。')),
