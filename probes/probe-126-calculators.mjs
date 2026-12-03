@@ -128,6 +128,26 @@ try {
   await check('all-API-form-examples-execute', async () => { for (const method of catalog.methods.filter((row) => row.fields.length || row.id === 'court_fee.public_notice')) { const params = Object.fromEntries(method.fields.filter((field) => field.example !== '').map((field) => [field.key, field.example])); if (method.id === 'labor.special_overtime') params.rule_source = source; const response = await post('calculate', { method: method.id, params, case_id: 'A' }); const result = await response.json(); assert.equal(response.status, 200, `${method.id}: ${JSON.stringify(result)}`); assert.equal(result.ok, true) } })
   let historyId
   await check('actual-Q03-courtfee-adapter', async () => { const value = await (await post('calculate', { method: 'court_fee.court_fee', params: { amount_yuan: '100000' }, case_id: 'B' })).json(); assert.equal(value.result.total_yuan, '2300.00'); historyId = value.history_id })
+  const laborBase = { monthly_wage_yuan: '1000', hire_date: '2024-01-01', end_date: '2026-01-01', minimum_wage_yuan: '2500', minimum_wage_yuan_source: source }
+  for (const [id, params, expected] of [
+    ['N-minimum-floor', laborBase, '5000.00'],
+    ['2N-minimum-floor', { ...laborBase, multiple: '2n' }, '10000.00'],
+    ['N-plus-one-separate-previous-month', { ...laborBase, multiple: 'n+1', notice_wage_yuan: '3000', notice_wage_yuan_source: source }, '8000.00'],
+    ['high-wage-12year-cap-independent-notice', { monthly_wage_yuan: '50000', hire_date: '2013-01-01', end_date: '2026-01-01', avg_wage_yuan: '10000', avg_wage_yuan_source: source, multiple: 'n+1', notice_wage_yuan: '50000', notice_wage_yuan_source: source }, '410000.00'],
+    ['exact-three-times-not-high-wage-cap', { monthly_wage_yuan: '30000', hire_date: '2013-01-01', end_date: '2026-01-01', avg_wage_yuan: '10000', avg_wage_yuan_source: source }, '390000.00'],
+  ]) await check(`labor/${id}`, async () => { const response = await post('calculate', { method: 'labor.severance', params }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); assert.equal(value.result.total_yuan, expected); assert.equal(value.result.basis.legal_applicability_verified, false); assert.ok(value.result.breakdown[0]['基数元']) })
+  for (const [id, params] of [
+    ['missing-floor-source', { ...laborBase, minimum_wage_yuan_source: '' }],
+    ['missing-average-source', { ...laborBase, avg_wage_yuan: '10000' }],
+    ['missing-notice-wage', { ...laborBase, multiple: 'n+1' }],
+    ['missing-notice-source', { ...laborBase, multiple: 'n+1', notice_wage_yuan: '3000' }],
+  ]) await check(`labor/${id}`, async () => assert.equal((await post('calculate', { method: 'labor.severance', params })).status, 400))
+  await check('labor/history-input-sources-and-primary-N-xlsx', async () => {
+    const saved = await (await post('calculate', { method: 'labor.severance', params: laborBase, case_id: 'labor-only' })).json()
+    const history = await (await api('history?case_id=labor-only')).json(); assert.deepEqual(history.records[0].params, laborBase)
+    const path = join(root, 'labor-n.xlsx'); writeFileSync(path, Buffer.from(await (await api(`export?id=${saved.history_id}`)).arrayBuffer()))
+    const result = spawnSync('py', ['-3', '-c', "import sys,zipfile,xml.etree.ElementTree as E\nwith zipfile.ZipFile(sys.argv[1]) as z:\n root=E.fromstring(z.read('xl/worksheets/sheet1.xml'))\n ns={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}\n row=root.find(\"m:sheetData/m:row[@r='4']\",ns)\n assert row.find(\"m:c[@r='B4']/m:is/m:t\",ns).text=='5000.00'", path], { encoding: 'utf8', windowsHide: true }); assert.equal(result.status, 0, result.stderr)
+  })
   await check('payment-order-reuses-Q03', async () => assert.equal((await (await post('calculate', { method: 'court_fee.payment_order', params: { amount_yuan: '100000' } })).json()).result.total_yuan, '766.67'))
   await check('fee-share-conserves-small-amounts', async () => { const result = await (await post('calculate', { method: 'court_fee.share', params: { amount_yuan: '1', parties: Array.from({ length: 7 }, (_, index) => ({ name: `方${index}`, amount_yuan: '1' })) } })).json(); assert.equal(result.result.total_yuan, '50.00'); assert.equal(result.result.breakdown.reduce((sum, row) => sum + Math.round(Number(row.share_yuan) * 100), 0), 5000); assert.ok(result.result.breakdown.every((row) => Number(row.share_yuan) >= 0)) })
   await check('period-adapter-next-same', async () => { const result = await (await post('calculate', { method: 'period.generic', params: { start: '2026-03-02', rule: { unit: 'day', n: 15, from: 'same', skip: false, law: source } } })).json(); assert.equal(result.result.due, '2026-03-16'); assert.ok(result.result.trace.length) })
