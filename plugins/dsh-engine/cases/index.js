@@ -97,6 +97,7 @@ import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
 import { mountCouriers } from './couriers.js'
+import { mountIntake } from './intake.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -214,7 +215,8 @@ export function apply(ctx, config) {
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
   const workbench = mountCaseWorkbench(ctx, registry)
   const mail=mountMail(ctx,registry,config)
-  const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources})
+  const intake=mountIntake(ctx,registry,workbench)
+  const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources,intakeSources:intake.notificationSources})
   mountCaseDashboard(ctx,registry,leads)
   mountConsultations(ctx, registry)
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)

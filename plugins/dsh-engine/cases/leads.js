@@ -118,7 +118,7 @@ export function createLeadWorkspace({ cases, clients }, workbench) {
   }
 }
 
-export function mountLeadWorkspace(ctx, registry, workbench, {mailSources}={}) {
+export function mountLeadWorkspace(ctx, registry, workbench, {mailSources,intakeSources}={}) {
   const service = createLeadWorkspace(registry, workbench)
   const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({ path: `/api/juscite-cases${path}`, methods, requestBody: 'buffered', async fetch(request) {
     try {
@@ -151,8 +151,9 @@ export function mountLeadWorkspace(ctx, registry, workbench, {mailSources}={}) {
   route('/notification-sources', ['GET','HEAD'], () => {
     const active = service.list().filter((row) => ['lead','prospect'].includes(row.status)), missing = active.filter((row) => !row.next_follow_up).length
     const incoming=mailSources?.()||{available:false,mail:[],partial:'尚无已认证邮箱导入源'}
-    return { ok: true, available: { intake: false, lead: true, mail: incoming.available }, intake: [], mail: incoming.mail, lead: active.filter((row) => row.next_follow_up).map((row) => ({ id: row.id, title: row.title, nextFollowUp: row.next_follow_up, caseId: row.case_id, status: row.status, route: 'case-leads' })),
-      partial: { lead: { status: missing ? 'PARTIAL' : 'COMPLETE', missing_next_follow_up: missing }, intake: '来件提醒源尚在内部施工', mail: incoming.partial } }
+    const incomingIntake=intakeSources?.()||{available:false,intake:[],partial:'来件提醒源尚在内部施工'}
+    return { ok: true, available: { intake: incomingIntake.available, lead: true, mail: incoming.available }, intake: incomingIntake.intake, mail: incoming.mail, lead: active.filter((row) => row.next_follow_up).map((row) => ({ id: row.id, title: row.title, nextFollowUp: row.next_follow_up, caseId: row.case_id, status: row.status, route: 'case-leads' })),
+      partial: { lead: { status: missing ? 'PARTIAL' : 'COMPLETE', missing_next_follow_up: missing }, intake: incomingIntake.partial, mail: incoming.partial } }
   })
   return service
 }
