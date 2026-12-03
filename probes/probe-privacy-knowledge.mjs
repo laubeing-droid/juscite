@@ -41,7 +41,7 @@ if (process.argv[2] !== '--worker') {
     if (unknown) throw new Error('synthetic_policy_unavailable');
     gate.assertOutboundAllowed(domain);
   });
-  let passed = 0;
+  let passed = 0, disconnectedHost;
   const check = (label, ok) => { assert.ok(ok, label); passed++; console.log('PASS ' + label); };
   async function ingest(name) {
     const wiki = await ks.call('/wiki/create', { team_id: 'local', name });
@@ -67,8 +67,15 @@ if (process.argv[2] !== '--worker') {
     state = await ingest('unknown');
     check('missing-authority-fails-closed', state.status === 'failed' && requests === before);
     const child = ks.child; await ks.stop(); check('owned-child-exited-before-dispose-resolves', child.exitCode !== null || child.signalCode !== null);
+    disconnectedHost = new KsHost(ks.cfg, () => {});
+    await disconnectedHost.start(); const disconnected = disconnectedHost.child; disconnected.disconnect();
+    const disconnectErrors = []; disconnected.stderr.on('data', chunk => disconnectErrors.push(String(chunk)));
+    let timeout;
+    try { await Promise.race([disconnectedHost.closed, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('synthetic disconnect cleanup timeout: exit=' + disconnected.exitCode + ' signal=' + disconnected.signalCode + ' connected=' + disconnected.connected + ' stderrClosed=' + disconnected.stderr.closed + ' ' + disconnectErrors.join('').slice(-2000))), 15000); })]); }
+    finally { clearTimeout(timeout); }
+    check('parent-disconnect-closes-actual-ks', disconnected.exitCode === 0);
     console.log('PRIVACY-KNOWLEDGE: ALL PASS (' + passed + ' checks)');
   } finally {
-    await ks.stop(); model.closeAllConnections(); await new Promise(done => model.close(done)); gate.close();
+    await disconnectedHost?.stop(); await ks.stop(); model.closeAllConnections(); await new Promise(done => model.close(done)); gate.close();
   }
 }

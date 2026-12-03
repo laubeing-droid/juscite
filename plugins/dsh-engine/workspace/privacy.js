@@ -315,17 +315,14 @@ function createDocumentReviews(configuration) {
       return snapshot(task)
     },
     async close() {
-      let failed = false
-      for (const task of jobs.values()) {
-        try {
+      const results = await Promise.allSettled([...jobs.values()].map(async task => {
           await stop(task)
           await closeViews(task)
           // Only our generated gateway directory; independent matters, maps and approvals remain owned there.
           if (dirname(task.work) !== join(resolve(configuration.vaultDir), 'gateway', 'juscite-document-review')) fail('privacy_document_path_invalid', 503)
           if (existsSync(task.work)) { owned(task.work); await rm(task.work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
-        } catch { failed = true }
-      }
-      if (failed) fail('privacy_document_cleanup_failed', 503)
+      }))
+      if (results.some(result => result.status === 'rejected')) fail('privacy_document_cleanup_failed', 503)
       jobs.clear()
     },
   }

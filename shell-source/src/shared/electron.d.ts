@@ -144,7 +144,8 @@ declare module 'electron' {
     focus(): void;
     whenReady(): Promise<void>;
     on(event: 'second-instance', listener: () => void): void;
-    on(event: 'before-quit' | 'window-all-closed' | 'will-quit' | 'activate', listener: () => void): void;
+    on(event: 'before-quit', listener: (event: { preventDefault(): void }) => void): void;
+    on(event: 'window-all-closed' | 'will-quit' | 'activate', listener: () => void): void;
   };
 
   export const ipcMain: {

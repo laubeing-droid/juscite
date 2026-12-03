@@ -587,11 +587,16 @@ def append_restore_audit(stores, mode, replaced):
     """Append to the existing audit chain; never rewrite historical events."""
     if "audit-db" not in stores or not Path(stores["audit-db"]["path"]).is_file():
         return
+    return append_maintenance_audit(stores, "backup.restore", {"mode": mode, "replacedCollections": replaced,
+        "criterion": "existing_business_collection_replaced" if replaced else "no_business_collection_replaced"})
+
+
+def append_maintenance_audit(stores, kind, event):
+    if "audit-db" not in stores or not Path(stores["audit-db"]["path"]).is_file():
+        fail("backup_audit_missing", "既有审计账本不可用，恢复尚未完成")
     with closing(connect(stores["audit-db"]["path"])) as db:
         now = int(time.time() * 1000)
-        payload = json.dumps({"mode": mode, "replacedCollections": replaced,
-            "criterion": "existing_business_collection_replaced" if replaced else "no_business_collection_replaced"}, ensure_ascii=False, separators=(",", ":"))
-        kind = "backup.restore"
+        payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
         tail = db.execute("SELECT hash FROM audit_events ORDER BY id DESC LIMIT 1").fetchone()
         previous = tail[0] if tail else "0" * 64
         preimage = json.dumps(["juscite.audit-ledger.v2", previous, kind, None, now, payload], ensure_ascii=False, separators=(",", ":"))
@@ -692,6 +697,9 @@ def main():
         verify_rollback(source)
         restore_point(stores, source)
         return {"ok": True, "restartRequired": True}
+    if operation == "audit":
+        append_maintenance_audit(stores, request["event"]["kind"], request["event"])
+        return {"ok": True}
     fail("invalid_request", "未知备份操作")
 
 

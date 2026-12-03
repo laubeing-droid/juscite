@@ -290,6 +290,8 @@ export type DsGuiApi = {
   /** #165 S1：缺省健康优先（不杀健康进程）；{forceRestart:true}=设置变更后
    * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */
   reconnectRuntime: (options?: { forceRestart?: boolean }) => Promise<RuntimeReconnectResult>
+  getMaintenanceState: () => Promise<{ busy: boolean; blocked: boolean; phase: string; code: string }>
+  backupAction: (payload: Record<string, unknown>) => Promise<{ ok: boolean; result?: unknown; code?: string; details?: unknown }>
   // #97 全局离线开关（跑路版 A26 交互正本）：get=读 M21 闸状态；set=切闸
   // （on→运行时全出站具名拒绝，off→恢复；持久在 runtime 模块库，重启保持）。
   getAirplaneState: () => Promise<AirplaneStateResult>

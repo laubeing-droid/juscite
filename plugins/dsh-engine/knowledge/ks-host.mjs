@@ -135,7 +135,13 @@ export class KsHost {
       windowsHide: true,
     });
     this.child = child;
-    this.closed = new Promise(resolve => child.once('close', resolve));
+    // In the pinned Windows Node build, explicit IPC disconnect can leave the
+    // aggregate 'close' event pending after exit=0 and stderr.closed=true.
+    // Wait for those two concrete resources instead.
+    this.closed = Promise.all([
+      new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); }),
+      new Promise(resolve => child.stderr.once('close', resolve)),
+    ]);
     child.once('error', error => { this.ready = false; this.deadReason = `ks sidecar spawn failed (${error.code || 'unknown'})`; });
     child.on('message', message => {
       if (message?.type !== 'juscite-outbound-check' || typeof message.id !== 'string' || typeof message.domain !== 'string') return;
@@ -236,7 +242,8 @@ export class KsHost {
     this.child = undefined;
     if (this.deadReason === undefined) this.deadReason = 'stopped by plugin disposer';
     rmSync(this.readyFile, { force: true });
-    if (!child || child.exitCode !== null) return;
+    if (!child) return;
+    if (child.exitCode !== null || child.signalCode !== null) { await this.closed; return; }
     if (!child.killed) child.kill();
     const timer = setTimeout(() => { child.kill('SIGKILL'); }, STOP_GRACE_MS);
     try { await this.closed; } finally { clearTimeout(timer); }

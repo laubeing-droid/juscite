@@ -42,7 +42,12 @@ const shutdown = async () => {
   shuttingDown = true;
   console.log("[win-start] shutting down");
   await knowledgeTelemetry.shutdown();
+  server.closeAllConnections();
   server.close(() => process.exit(0));
 };
 process.once("SIGTERM", () => void shutdown());
 process.once("SIGINT", () => void shutdown());
+if (typeof process.send === 'function') {
+  process.once('disconnect', () => void shutdown());
+  if (!process.connected) void shutdown();
+}

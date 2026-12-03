@@ -28,6 +28,7 @@ import { assertRuntimeOutbound } from './outbound-policy.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
+import type { BackupBridge } from './backup-bridge.js';
 import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInside, type WorkspaceFiles } from './files.js';
 // 【批6-04（issue #18）H3 退役注记：git:* 3 通道（原经 ./git.js 承接）随业主
 // 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役；改稿留痕需求走文档
@@ -52,6 +53,7 @@ export interface ShellContext {
   secrets: SecretStore;
   logs: LogSink;
   runtime: RuntimeSupervisor;
+  maintenance?: BackupBridge;
   files: WorkspaceFiles;
   updater: Updater;
   /** Shell-owned authoring collections (see local-store.ts for placement note). */
@@ -133,6 +135,8 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const body = typeof p.body === 'string' ? p.body : undefined;
     const startedAt = Date.now();
     try {
+      const offline = await ctx.maintenance?.offlineRequest(p.path, method, body);
+      if (offline) return offline;
       const result = await ctx.runtime.request(p.path, method, body);
       ctx.logs.append({
         category: 'req',
@@ -157,6 +161,15 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('runtime:reconnect', (payload) => {
     const p = (payload ?? {}) as { forceRestart?: unknown };
     return ctx.runtime.reconnect({ forceRestart: p.forceRestart === true });
+  });
+  put('maintenance:state', () => ctx.maintenance?.state() ?? { busy: false, blocked: false, phase: 'unavailable', code: '' });
+  put('backup:action', async payload => {
+    if (!ctx.maintenance) throw new Error('backup_owner_unavailable');
+    try { return { ok: true, result: await ctx.maintenance.action(requireRecord(payload)) }; }
+    catch (error) {
+      const value = error as { code?: string; details?: unknown };
+      return { ok: false, code: value.code || 'backup_operation_failed', details: value.details };
+    }
   });
 
   // ---- M21 全局离线开关（#97，2026-11-24）--------------------------------
@@ -863,7 +876,7 @@ export function registerIpc(ctx: ShellContext): {
 
     ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, payload: unknown) => {
       if (!handler) throw new NotImplementedError(channel);
-      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'desktop:command', 'app:version', 'log:error'].includes(channel)) {
+      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'app:version', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);
         if (!permission.ok) throw new Error(permission.error || 'access_login_required');
       }

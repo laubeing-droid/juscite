@@ -841,6 +841,8 @@ function main(): void {
   process.on('message', (message) => {
     if (message && typeof message === 'object' && 'type' in message && message.type === 'juscite-runtime-shutdown') requestShutdown();
   });
+  // A private Node child must drain its owned workers when the desktop parent exits.
+  if (typeof process.send === 'function') process.once('disconnect', requestShutdown);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, requestShutdown);
   }

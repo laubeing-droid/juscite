@@ -50,9 +50,12 @@ export const WATCHDOG_FAILURE_LIMIT = 3;
  * failure"; the renderer's own probe loop keeps retrying afterwards.
  */
 export const STARTUP_BUDGET_MS = 10_000;
+/** Owned P disposers may gracefully close review panels (up to 6s) and KS (5s). */
+export const SHUTDOWN_GRACE_MS = 15_000;
 
 export type RuntimeErrorCode =
   | 'runtime_offline'
+  | 'runtime_maintenance'
   | 'runtime_unhealthy'
   | 'runtime_auth_required'
   | 'runtime_config_mismatch'
@@ -105,6 +108,8 @@ interface SupervisorOptions {
   /** Packaged private Node channel; absent only for legacy/dev callers. */
   nodeExecutable?: string;
   pluginsManifestPath?: () => string;
+  /** Native recovery marker is an execution lock, never a second runtime state. */
+  maintenanceBlocked?: () => boolean;
   dataDir: string;
   preferredPort: number;
   /**
@@ -217,6 +222,7 @@ export class RuntimeSupervisor {
   private watchdogTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
   private stopping = false;
+  private maintenancePaused = false;
   /**
    * #165 S1: the single in-flight boot promise shared by `start()`, the
    * renderer-facing `reconnect()` and the watchdog `restart()`. While it is
@@ -265,6 +271,15 @@ export class RuntimeSupervisor {
    * single-flight: concurrent callers share one boot.
    */
   async start(): Promise<void> {
+    this.assertCanStart();
+    return this.startOwned();
+  }
+
+  private assertCanStart(): void {
+    if (this.maintenancePaused || this.options.maintenanceBlocked?.()) throw new RuntimeError('runtime_maintenance', '备份恢复尚未结束，运行时保持停止。');
+  }
+
+  private async startOwned(): Promise<void> {
     if (this.child && this.ready) return;
     if (this.bootPromise) return this.bootPromise;
     this.bootPromise = this.bootOnce().finally(() => {
@@ -571,6 +586,7 @@ export class RuntimeSupervisor {
    * is joined, not duplicated.
    */
   async restart(): Promise<void> {
+    this.assertCanStart();
     if (this.bootPromise) return this.bootPromise;
     await this.killChild();
     this.ready = false;
@@ -589,6 +605,7 @@ export class RuntimeSupervisor {
    * settings change needs a real respawn. Everything else stays health-first.
    */
   async reconnect(options?: { forceRestart?: boolean }): Promise<{ ready: boolean; port: number; generation: number }> {
+    this.assertCanStart();
     if (options?.forceRestart) {
       await this.restart();
       return { ready: this.ready, port: this.port, generation: this.generation };
@@ -624,7 +641,7 @@ export class RuntimeSupervisor {
       else child.kill('SIGTERM');
       const timer = setTimeout(() => {
         if (child.exitCode === null && child.signalCode === null && !child.kill('SIGKILL')) reject(new Error('runtime_stop_failed: owned child did not exit'));
-      }, 3_000);
+      }, SHUTDOWN_GRACE_MS);
       timer.unref?.();
     });
   }
@@ -637,6 +654,17 @@ export class RuntimeSupervisor {
     this.sseStopFlags.clear();
     await this.killChild();
     this.ready = false;
+  }
+
+  async pauseForMaintenance(): Promise<void> {
+    this.maintenancePaused = true;
+    await this.stop();
+  }
+
+  /** Called only by native maintenance after data/configuration/audit have settled. */
+  async resumeAfterMaintenance(): Promise<void> {
+    await this.startOwned();
+    this.maintenancePaused = false;
   }
 
   /**
