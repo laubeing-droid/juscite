@@ -122,6 +122,7 @@ export function openScheduleBoardDatabase(dbPath) {
   }
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS deadline_node_unique ON schedule_event(case_id,node_id) WHERE kind='deadline' AND node_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL);
+    CREATE UNIQUE INDEX IF NOT EXISTS hearing_calendar_uid ON schedule_event(ical_uid) WHERE kind='hearing';
     CREATE UNIQUE INDEX IF NOT EXISTS external_calendar_uid ON schedule_event(source_id,ical_uid) WHERE kind='external';`)
   return db
 }
@@ -294,9 +295,9 @@ async function boardOwnerRead(config, request, path, stepUp = false) {
   try {
     response = await fetch(url, { headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(cookie ? { cookie } : {}), ...(stepUp ? { 'x-juscite-step-up': '1' } : {}) }, redirect: 'error', signal: AbortSignal.timeout(20000) })
   } catch { throw deadlineError('capability_unavailable', '期限来源暂不可读取', 503) }
-  if (response.status === 401 || response.status === 403) throw deadlineError('access_login_required', '请先登录，再读取期限来源', response.status)
   let value
   try { value = await response.json() } catch { throw deadlineError('capability_unavailable', '期限来源响应无法读取', 503) }
+  if(response.status===401||response.status===403)throw deadlineError(value?.error==='access_step_up_required'?'access_step_up_required':'access_login_required',value?.error==='access_step_up_required'?'请重新验证身份后继续日历操作':'请先登录，再读取日程来源',response.status)
   const reason = typeof value?.error === 'string' ? value.error : value?.error?.message || value?.message || ''
   if (!response.ok && path.startsWith('/v1/juscite.deadline.law/calendar') && reason.includes('HOLIDAY_YEAR_UNKNOWN')) {
     throw deadlineError('deadline_calendar_unknown', `${url.searchParams.get('year')} 年节假日数据尚未发布或未纳入当前拥有者，请补齐后重新预览`, 409)
@@ -465,6 +466,9 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
     async save(input,request){
       if(!HEARING_TYPES.includes(input?.type)||!trueDate(input.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))throw deadlineError('validation_error','请填写四种庭期类型之一及真实日期、时分')
       if(input.caseId!==undefined&&input.caseId!==null&&typeof input.caseId!=='string')throw deadlineError('validation_error','关联案件标识无效')
+      if(input.externalId!==undefined&&(typeof input.externalId!=='string'||!input.externalId||input.id))throw deadlineError('validation_error','外部日程只能经单独复核登记为庭期')
+      if(input.externalId&&(input.courtNoticeConfirmed!==true||input.confirmedState&&!Object.hasOwn(HEARING_TRANSITIONS,input.confirmedState)))throw deadlineError('hearing_notice_review_required','请先核对法院通知、关联案件、类型、时间与状态，再明确确认登记',409)
+      if(!input.externalId&&input.confirmedState)throw deadlineError('validation_error','初始确认状态仅用于已复核的外部日程登记')
       for(const key of ['court','courtroom','chiefJudge','judge','clerk','notes'])if(input[key]!==undefined&&typeof input[key]!=='string')throw deadlineError('validation_error','庭期文本字段无效')
       const caseId=typeof input.caseId==='string'&&input.caseId.trim()?input.caseId.trim():null
       let source
@@ -475,9 +479,13 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
         const previous=input.id?get(input.id):undefined
         if(input.id&&!previous)throw deadlineError('not_found','庭期不存在',404)
         if(previous&&input.expectedRevision!==previous.revision)throw deadlineError('conflict','庭期已被修改，请刷新后重试',409)
-        const id=previous?.id||'hr_'+randomUUID(),time=now().getTime(),state=previous&&previous.start!==start?'rescheduled':previous?.status||'planned'
+        const external=input.externalId?db.prepare("SELECT id,title,start,revision,ical_uid FROM schedule_event WHERE kind='external' AND id=?").get(input.externalId):null
+        if(input.externalId&&(!external||external.revision!==input.externalRevision))throw deadlineError('conflict','外部日程已改变或不存在，请重新读取后核对',409)
+        if(external){const existing=db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' AND ical_uid=?").get(external.ical_uid);if(existing)return{ok:true,hearing:get(existing.id),created:false,preserved:true};Object.assign(fields,{registeredFromExternalId:external.id,sourceReview:{externalRevision:external.revision,externalUid:external.ical_uid,externalTitle:external.title,externalStart:external.start,courtNoticeConfirmed:true,confirmedAt:now().toISOString()}})}
+        if(previous?.registeredFromExternalId)Object.assign(fields,{registeredFromExternalId:previous.registeredFromExternalId,sourceReview:previous.sourceReview})
+        const id=previous?.id||'hr_'+randomUUID(),time=now().getTime(),state=previous&&previous.start!==start?'rescheduled':previous?.status||(external?input.confirmedState||'planned':'planned')
         if(previous)db.prepare("UPDATE schedule_event SET title=?,start=?,case_id=?,status=?,hearing_json=?,revision=revision+1,updated_at=? WHERE kind='hearing' AND id=?").run(title,start,caseId,state,JSON.stringify(fields),time,id)
-        else db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,status,hearing_json,ical_uid) VALUES(?,?,?,0,?,?,'hearing',?,'planned',?,?)").run(id,title,start,time,time,caseId,JSON.stringify(fields),id+'@juscite.local')
+        else db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,status,hearing_json,ical_uid) VALUES(?,?,?,0,?,?,'hearing',?,?,?,?)").run(id,title,start,time,time,caseId,state,JSON.stringify(fields),external?.ical_uid||id+'@juscite.local')
         audit(previous?'hearing.update':'hearing.create',id,previous);return{ok:true,hearing:get(id),created:!previous}
       })
     },
@@ -552,7 +560,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
       } catch (error) {
         if (error instanceof BoardApiError) {
           if (error.code === 'invalid_request') return json({ ok: false, error: error.message, code: 'invalid_request', retryable: false, action: 'check_request' }, 400)
-          return json({ code: error.code, message: error.message }, error.status)
+          return json({ code: error.code, message: error.message, ...(error.code.startsWith('access_')?{error:error.code}:{}) }, error.status)
         }
         return json({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500)
       }
