@@ -135,6 +135,50 @@ KS 同 wiki 主键的原件和辅助索引整体保留本机，不读取该 wiki
 `py -3 probes/probe-164-backup.py --large` 验证合成数据下的恢复、并发、ZIP64 与超过 4 GiB 原件。
 先在仓库根执行既有 `npm run build --prefix runtime`。测试始终使用自行建立的隔离根，不能指向生产数据。
 
+停机协调器位于 `shell-source/src/main/backup.ts`，由主进程 IPC 装配，不能从 G2 直接换活库。
+`createBackupCoordinator(options)` 提供 `restore(preparation)`、`rollback(path)` 和只读 `busy`；
+preparation 是既有 prepare 作业的 `{ok:true,plan}`，计划必须位于当前 `backup-jobs` 中。
+每个主进程只保留一个协调器，重叠维护返回 `backup_busy`。
+
+`options.backend` 复用本包已有实现：同一备份 service 的 `captureStores`、`rollbacks`，以及
+`runBackupWorker`、`readRestoredConfiguration`、`mergeRestoredConfiguration`、`prepareBackupRollback`。
+Python 选择沿 `runBackupWorker(request,{python})`，不要让主进程再造一套解压或 SQLite 恢复实现。
+主进程显式注入当前数据根、`checkAccess(true)`、`processId()`、`stop()`、`start()`、
+`requestOwner(path)`、`getSettings/applySettings`、`getPluginConfig/applyPluginConfig` 和 `audit`。
+`requestOwner` 必须携带本次请求会话；`audit` 使用现有审计拥有者在停机期间写入，并在返回前关闭数据库。
+当前源码只有 DSH 清单读取/装配面，没有通用写回 setter；主集成须提供其合法写入拥有者。
+缺少配置或审计回调时，协调器在停机前拒绝，不直接覆写安装中的清单文件。
+
+执行顺序为：核实预检计划 → await step-up → 捕获当前公共设置、插件配置和实际 owner scope →
+记录自有 runtime PID、当前 KS PID 与计划记录的 PID → 只调用监督器停止自有 runtime →
+逐一确认这些进程已经退出 → worker apply（生成并校验 keep3 回滚点）→ 再脱凭据读取配置 →
+经各自 setter 应用公共配置 → 追加现有审计链 → 清 `configurationPending` → 重启。
+`mergeRestoredConfiguration` 保留当前凭据、数据/工作区根、安装/执行位置和连接绑定；
+插件 source 与模型 provider id 只匹配当前已知身份，陌生项进入 `skippedConfiguration`，不自动激活。
+带凭据的其他对象数组也按唯一 id 匹配；缺少稳定身份时保留当前数组并报告跳过，不能按位置串接凭据。
+merge 只补当前没有的公共字段，replace 更新公共偏好；两者均不删除当前已安装来源或替换访问保护。
+
+G2 export/prepare 从各自 Request 捕获 Cookie，作为仅存在于闭包中的 `requestOwner` 传入延迟作业。
+Cookie 不进入作业 JSON、worker 输入、归档或日志；不能用 runtime bearer 代替开启保护后的会话。
+拥有者请求只允许无 userinfo 的本机 HTTP，拒绝重定向；失败返回 `backup_owner_unavailable`。
+主进程也可直接 `service.captureStores(shellSettingsSnapshot, requestOwner)`，停机前获取真实存储位置。
+prepare 未携带壳快照时只登记该配置类型用于预检，绝不把这个空占位当作停机前公共配置或回滚快照。
+插件卸载会取消自有备份子进程，并等待退出及最终作业状态写完后完成异步 dispose。
+
+配置 setter 在写后抛错或审计失败时，协调器调用同一 worker 验证并恢复数据回滚点，再还原两个配置拥有者，
+补失败审计后才重启；返回 `backup_restore_failed_rolled_back`，details 含 `restarted:true`。
+数据或配置回滚失败返回 `backup_rollback_failed`，保留回滚点且 `restartAllowed:false`；
+进程退出无法证实返回 `backup_process_still_running`，不写入也不启动另一个 runtime。
+恢复完成后的启动失败返回 `backup_restart_failed`、`committed:true`，保留已校验的新数据及回滚点；
+不能在可能已经新启的进程下换库。主监督器负责该启动故障，不得把它显示为恢复前状态。
+手工回滚同样先认证、捕获当前位置，流式核验选中点的摘要并固定副本，再走相同 apply/配置/审计路径；
+它会新留一个当前状态回滚点，旧点被 keep3 修剪时仍能完成读取。失败回滚时保留必要副本供人工恢复。
+runtime 已因失败保持停止时，调用方仍须提供已验证的维护权限与自有 PID/owner scope，不能用无凭据路径绕过。
+
+`node probes/probe-164-maintenance.mjs` fresh 编译主进程叶实现，使用合成登录会话、真实 HTTP owner、
+真实 runtime/SQLite 写入子进程、ZIP/SQLite 和现有审计实现验证停机、配置故障与回滚。
+真正 IPC、壳停止协议和打包维护入口须由主集成另验；本探针不替代成品验收。
+
 ## 本机访问保护（#136）
 
 `access.js` 由现有 workspace 插件持有账户和会话。宿主只调用一次
