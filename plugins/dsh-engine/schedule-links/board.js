@@ -95,6 +95,7 @@ export function openScheduleBoardDatabase(dbPath) {
   mkdirSync(dirname(dbPath), { recursive: true })
   const db = new DatabaseSync(dbPath)
   db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA busy_timeout = 5000')
   db.exec(`
     CREATE TABLE IF NOT EXISTS schedule_event (
       id TEXT PRIMARY KEY,
@@ -112,6 +113,13 @@ export function openScheduleBoardDatabase(dbPath) {
       PRIMARY KEY (event_id, window_key)
     );
   `)
+  const columns = new Set(db.prepare('PRAGMA table_info(schedule_event)').all().map(row => row.name))
+  for (const [name, type] of Object.entries({ kind: "TEXT NOT NULL DEFAULT 'event'", case_id: 'TEXT', node_id: 'TEXT',
+    status: "TEXT NOT NULL DEFAULT 'queued'", due_date: 'TEXT', description: "TEXT NOT NULL DEFAULT ''", calculation_json: 'TEXT', revision: 'INTEGER NOT NULL DEFAULT 1' })) {
+    if (!columns.has(name)) db.exec(`ALTER TABLE schedule_event ADD COLUMN ${name} ${type}`)
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS deadline_node_unique ON schedule_event(case_id,node_id) WHERE kind='deadline' AND node_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL);`)
   return db
 }
 
@@ -213,12 +221,12 @@ export function createScheduleBoardService(db) {
     },
 
     get(id) {
-      return rowToEvent(db.prepare('SELECT * FROM schedule_event WHERE id = ?').get(id))
+      return rowToEvent(db.prepare("SELECT * FROM schedule_event WHERE id = ? AND kind='event'").get(id))
     },
 
     list(opts = {}) {
       const limit = clampLimit(opts.limit)
-      return db.prepare('SELECT * FROM schedule_event ORDER BY start ASC, id LIMIT ?').all(limit).map(rowToEvent)
+      return db.prepare("SELECT * FROM schedule_event WHERE kind='event' ORDER BY start ASC, id LIMIT ?").all(limit).map(rowToEvent)
     },
 
     update(id, patch) {
@@ -239,7 +247,7 @@ export function createScheduleBoardService(db) {
     },
 
     remove(id) {
-      const r = db.prepare('DELETE FROM schedule_event WHERE id = ?').run(id)
+      const r = db.prepare("DELETE FROM schedule_event WHERE id = ? AND kind='event'").run(id)
       return Number(r.changes) > 0
     },
 
@@ -258,12 +266,162 @@ export function createScheduleBoardService(db) {
     },
 
     count() {
-      return Number(db.prepare('SELECT COUNT(*) AS n FROM schedule_event').get().n)
+      return Number(db.prepare("SELECT COUNT(*) AS n FROM schedule_event WHERE kind='event'").get().n)
     },
 
     close() {
       db.close()
     },
+  }
+}
+
+const dayKey = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+const trueDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
+const deadlineError = (code, message, status = 400) => new BoardApiError(code, message, status)
+
+/** Two existing owners, only through their authenticated local HTTP contracts. */
+async function boardOwnerRead(config, request, path) {
+  let url
+  try { url = new URL(path, config?.baseUrl || process.env.JUSCITE_RUNTIME_URL || request.url) }
+  catch { throw deadlineError('capability_unavailable', '期限来源尚未就绪', 503) }
+  if (url.protocol !== 'http:' || url.username || url.password || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw deadlineError('capability_unavailable', '期限来源必须是本机运行时', 503)
+  const token = process.env.JUSCITE_RUNTIME_TOKEN || '', cookie = request?.headers.get('cookie') || ''
+  let response
+  try {
+    response = await fetch(url, { headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(cookie ? { cookie } : {}) }, redirect: 'error', signal: AbortSignal.timeout(20000) })
+  } catch { throw deadlineError('capability_unavailable', '期限来源暂不可读取', 503) }
+  if (response.status === 401 || response.status === 403) throw deadlineError('access_login_required', '请先登录，再读取期限来源', response.status)
+  let value
+  try { value = await response.json() } catch { throw deadlineError('capability_unavailable', '期限来源响应无法读取', 503) }
+  const reason = typeof value?.error === 'string' ? value.error : value?.error?.message || value?.message || ''
+  if (!response.ok && path.startsWith('/v1/juscite.deadline.law/calendar') && reason.includes('HOLIDAY_YEAR_UNKNOWN')) {
+    throw deadlineError('deadline_calendar_unknown', `${url.searchParams.get('year')} 年节假日数据尚未发布或未纳入当前拥有者，请补齐后重新预览`, 409)
+  }
+  if (!response.ok || value?.ok === false) throw deadlineError(response.status === 404 ? 'not_found' : 'capability_unavailable', '期限来源不可用；未作日期推测', response.status === 404 ? 404 : 503)
+  return value
+}
+
+/** Structured deadlines live in the SAME schedule_event table, never the case owner. */
+export function createDeadlineService(db, { readCalendarYear, readCase, now = () => new Date() } = {}) {
+  const get = id => {
+    const row = db.prepare("SELECT * FROM schedule_event WHERE kind='deadline' AND id=?").get(id)
+    return row ? { id: row.id, title: row.title, kind: 'deadline', caseId: row.case_id, nodeId: row.node_id,
+      dueDate: row.due_date, status: row.status, description: row.description, calculation: row.calculation_json ? JSON.parse(row.calculation_json) : null,
+      revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at,
+      remainingDays: row.status === 'queued' ? Math.round((Date.parse(row.due_date + 'T00:00:00Z') - Date.parse(dayKey(now()) + 'T00:00:00Z')) / 86400000) : null } : undefined
+  }
+  const requireLink = async (input, request) => {
+    const caseId = typeof input.caseId === 'string' && input.caseId.trim() ? input.caseId.trim() : null
+    const nodeId = typeof input.nodeId === 'string' && input.nodeId.trim() ? input.nodeId.trim() : null
+    if (nodeId && !caseId) throw deadlineError('validation_error', '程序节点必须指定所属案件')
+    if (caseId) {
+      const result = await readCase(caseId, request)
+      if (result?.case?.id !== caseId) throw deadlineError('not_found', '关联案件不存在', 404)
+      if (nodeId && !result.nodes?.some(node => node.id === nodeId && node.caseId === caseId)) throw deadlineError('not_found', '该案件中不存在关联程序节点', 404)
+    }
+    return { caseId, nodeId }
+  }
+  const calculate = async (input, request) => {
+    if (!trueDate(input?.start)) throw deadlineError('validation_error', '起算日必须是真实日历日期')
+    if (!trueDate(input.applicableOn)) throw deadlineError('validation_error', '请明确填写规则复核的适用时点')
+    if (typeof input.rule?.law !== 'string' || !input.rule.law.trim()) throw deadlineError('deadline_rule_unknown', '缺少具体规则依据，不能自动给出法律期限', 409)
+    const rule = Object.fromEntries(['name','cat','unit','n','from','skip','law','desc'].filter(key => input.rule[key] !== undefined).map(key => [key, input.rule[key]]))
+    const calendars = [], holidays = [], makeup = [], loaded = new Set()
+    const needsCalendar = rule.unit === 'work_day' || rule.skip !== false
+    const startYear = Number(input.start.slice(0, 4))
+    const addYear = async year => {
+      const value = await readCalendarYear(year, request)
+      if (value?.available !== true || value.year !== year || typeof value.calendar_version !== 'string' || !value.calendar_version
+        || !Array.isArray(value.holidays) || !Array.isArray(value.makeup) || !value.source) throw deadlineError('deadline_calendar_unknown', `${year} 年完整节假日数据不可用，不能按空日历推算`, 409)
+      for (const [kind, values] of [['holidays', holidays], ['makeup', makeup]]) for (const row of value[kind]) {
+        if (!trueDate(row.date) || Number(row.date.slice(0, 4)) !== year) throw deadlineError('deadline_calendar_unknown', '年度日历含不适用日期，已拒绝推算', 409)
+        values.push(row.date)
+      }
+      calendars.push({ year, version: value.calendar_version, source: value.source }); loaded.add(year)
+    }
+    if (needsCalendar) await addYear(startYear)
+    let result
+    for (;;) {
+      try { result = computeGenericRule({ start: input.start, rule, holidays, makeup }) }
+      catch (error) { if (error.status === 400) throw deadlineError(error.code, error.message); throw error }
+      if (!trueDate(result.due)) throw deadlineError('validation_error', '计算结果超出支持的日期范围')
+      const lastYear = Number(result.due.slice(0, 4))
+      if (!needsCalendar || loaded.has(lastYear)) break
+      for (let year = startYear; year <= lastYear; year++) if (!loaded.has(year)) await addYear(year)
+    }
+    return { input: { start: input.start, applicableOn: input.applicableOn, rule }, result, calendars,
+      legalApplicabilityVerified: false, reviewRequired: true, applicability: '具体规则和起算事实须由经办人复核；本服务不自动认定法定期限。' }
+  }
+  const audit = (kind, id, payload) => db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at) VALUES(?,?,?,?,?)')
+    .run('aud_' + randomUUID(), kind, id, JSON.stringify(payload), now().getTime())
+  return {
+    get,
+    async preview(input, request) { await requireLink(input, request); return calculate(input, request) },
+    list(options = {}) {
+      const terms = ["kind='deadline'"], args = [], today = dayKey(now())
+      for (const [key, column] of [['caseId','case_id'], ['nodeId','node_id']]) if (options[key]) { terms.push(column + '=?'); args.push(options[key]) }
+      if (options.status && options.status !== 'all') { terms.push('status=?'); args.push(options.status) }
+      else if (!options.status) terms.push("status!='cancelled'")
+      if (options.q) { terms.push('(title LIKE ? OR description LIKE ?)'); args.push('%' + options.q + '%', '%' + options.q + '%') }
+      if (options.window === 'overdue') { terms.push("status='queued' AND due_date<?"); args.push(today) }
+      if (options.window === 'seven') { terms.push("status='queued' AND due_date>=? AND due_date<=?"); args.push(today, new Date(Date.parse(today + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0,10)) }
+      const where = terms.join(' AND '), total = Number(db.prepare('SELECT COUNT(*) n FROM schedule_event WHERE ' + where).get(...args).n)
+      const pageSize = Math.min(100, Math.max(1, Number(options.pageSize) || 20)), page = Math.max(1, Number(options.page) || 1)
+      const ids = db.prepare(`SELECT id FROM schedule_event WHERE ${where} ORDER BY (status!='queued'),due_date,id LIMIT ? OFFSET ?`).all(...args, pageSize, (page-1)*pageSize)
+      return { ok: true, deadlines: ids.map(row => get(row.id)), total, page, pageSize, asOf: today }
+    },
+    async save(input, request) {
+      if (typeof input?.title !== 'string' || !input.title.trim()) throw deadlineError('validation_error', '期限标题不能为空')
+      const link = await requireLink(input, request)
+      let calculation = null, dueDate
+      if (input.mode === 'computed') {
+        calculation = await calculate(input.computation, request)
+        if (input.confirmed !== true || input.reviewedDue !== calculation.result.due || JSON.stringify(input.reviewedInput) !== JSON.stringify(calculation.input)
+          || JSON.stringify(input.reviewedCalendars) !== JSON.stringify(calculation.calendars)) throw deadlineError('deadline_review_required', '请重新核对当前计算结果和日历版本，再确认保存', 409)
+        dueDate = calculation.result.due
+        calculation = { ...calculation, reviewRequired: false, confirmation: { confirmedAt: now().toISOString(), declaration: '用户已复核所填规则、起算事实和当前预览', legalApplicabilityCertified: false } }
+      } else if (input.mode === 'manual') {
+        if (!trueDate(input.dueDate)) throw deadlineError('validation_error', '登记日期必须是真实日历日期')
+        dueDate = input.dueDate
+      } else throw deadlineError('validation_error', '请选择人工登记或期间推算')
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const previous = input.id ? get(input.id) : undefined
+        if (input.id && !previous) throw deadlineError('not_found', '期限不存在', 404)
+        if (previous && input.expectedRevision !== previous.revision) throw deadlineError('conflict', '期限已被修改，请刷新后重新复核', 409)
+        if (link.nodeId) {
+          const existing = db.prepare("SELECT id FROM schedule_event WHERE kind='deadline' AND case_id=? AND node_id=?").get(link.caseId, link.nodeId)
+          if (existing && existing.id !== previous?.id) {
+            if (previous) throw deadlineError('conflict', '该程序节点已有期限，请打开原记录复核', 409)
+            db.exec('COMMIT'); return { ok: true, deadline: get(existing.id), created: false, preserved: true }
+          }
+        }
+        const id = previous?.id || 'dl_' + randomUUID(), time = now().getTime()
+        if (previous) db.prepare("UPDATE schedule_event SET title=?,start=?,due_date=?,case_id=?,node_id=?,description=?,calculation_json=?,revision=revision+1,updated_at=? WHERE id=? AND kind='deadline'")
+          .run(input.title.trim(), dueDate, dueDate, link.caseId, link.nodeId, typeof input.description === 'string' ? input.description : '', calculation ? JSON.stringify(calculation) : null, time, id)
+        else db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,node_id,status,due_date,description,calculation_json,revision) VALUES(?,?,?,0,?,?,'deadline',?,?,'queued',?,?,?,1)")
+          .run(id,input.title.trim(),dueDate,time,time,link.caseId,link.nodeId,dueDate,typeof input.description === 'string' ? input.description : '',calculation ? JSON.stringify(calculation) : null)
+        const deadline = get(id)
+        audit(previous ? 'deadline.update' : 'deadline.create', id, { before: previous || null, after: deadline })
+        db.exec('COMMIT'); return { ok: true, deadline, created: !previous }
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
+    state(input) {
+      if (!['queued','done','cancelled'].includes(input?.status)) throw deadlineError('validation_error', '期限状态无效')
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const previous = get(input.id)
+        if (!previous) throw deadlineError('not_found', '期限不存在', 404)
+        if (input.expectedRevision !== previous.revision) throw deadlineError('conflict', '期限已被修改，请刷新后重试', 409)
+        if (previous.status === input.status) { db.exec('COMMIT'); return { ok: true, deadline: previous, changed: false } }
+        db.prepare("UPDATE schedule_event SET status=?,revision=revision+1,updated_at=? WHERE kind='deadline' AND id=?").run(input.status, now().getTime(), input.id)
+        const deadline = get(input.id)
+        audit('deadline.state', input.id, { before: previous, after: deadline })
+        db.exec('COMMIT'); return { ok: true, deadline, changed: true }
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
+    history(id) { return db.prepare('SELECT kind,payload_json,created_at FROM audit_events WHERE subject=? ORDER BY created_at,id').all(id).map(row => ({ kind: row.kind, at: row.created_at, ...JSON.parse(row.payload_json) })) },
   }
 }
 
@@ -279,9 +437,14 @@ const leadMinutesOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >=
  * @param {{ boardDbPath?: string, reminder?: { mode?: string, intervalSeconds?: number,
  *   leadMinutes?: number, windowSeconds?: number } }} [config] - board 配置。
  */
-export function mountBoardFace(ctx, config) {
+export function mountBoardFace(ctx, config, deps = {}) {
   const db = openScheduleBoardDatabase(resolveBoardDbPath(config))
   const board = createScheduleBoardService(db)
+  const deadlines = createDeadlineService(db, {
+    readCalendarYear: deps.readCalendarYear || ((year, request) => boardOwnerRead(config, request, '/v1/juscite.deadline.law/calendar?year=' + year)),
+    readCase: deps.readCase || ((caseId, request) => boardOwnerRead(config, request, '/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(caseId))),
+    ...(deps.now ? { now: deps.now } : {}),
+  })
   ctx.effect(() => () => { try { db.close() } catch {} })
 
   const cfg = {
@@ -338,7 +501,8 @@ export function mountBoardFace(ctx, config) {
   // structured business model is implemented, never inferred from a title.
   boardRoute('/notification-sources', ['GET', 'HEAD'], () => ({
     ok: true, available: { deadline: true, hearing: false },
-    deadline: db.prepare('SELECT id,title,start FROM schedule_event ORDER BY start,id').all(), hearing: [],
+    deadline: db.prepare("SELECT id,title,start,case_id caseId,status,due_date due FROM schedule_event WHERE kind IN ('event','deadline') ORDER BY start,id").all(), hearing: [],
+    partial: { deadline: { status: board.count() ? 'PARTIAL' : 'COMPLETE', legacy_schedule_dates: board.count(), note: '历史日程日期继续提醒，但未自动认定为法定期限。' } },
   }))
 
   // POST /events 建日程 + GET /events?limit= 按 start 升序列表（双面合一条注册
@@ -418,6 +582,22 @@ export function mountBoardFace(ctx, config) {
     return computeDeadline(start, daysRaw)
   })
 
+  boardRoute('/deadlines', ['GET', 'HEAD'], request => {
+    const options = Object.fromEntries(new URL(request.url).searchParams)
+    if (options.status && !['all','queued','done','cancelled'].includes(options.status)) throw deadlineError('validation_error', '期限状态筛选无效')
+    if (options.window && !['overdue','seven'].includes(options.window)) throw deadlineError('validation_error', '期限窗口筛选无效')
+    for (const name of ['page','pageSize']) if (options[name] && (!Number.isSafeInteger(Number(options[name])) || Number(options[name]) <= 0)) throw deadlineError('validation_error', '期限分页无效')
+    return deadlines.list(options)
+  })
+  boardRoute('/deadlines/item', ['GET', 'HEAD'], request => {
+    const id = q(request, 'id'), deadline = deadlines.get(id), legacyEvent = deadline ? undefined : board.get(id)
+    if (!deadline && !legacyEvent || deadline && q(request, 'caseId') && deadline.caseId !== q(request, 'caseId')) throw deadlineError('not_found', '所选案件中不存在此期限', 404)
+    return { ok: true, ...(deadline ? { deadline, history: deadlines.history(id) } : { legacyEvent, note: '这是历史日程日期，尚未认定为法定期限。' }) }
+  })
+  boardRoute('/deadlines/preview', ['POST'], async request => ({ ok: true, calculation: await deadlines.preview(await readBody(request), request) }))
+  boardRoute('/deadlines/save', ['POST'], async request => deadlines.save(await readBody(request), request))
+  boardRoute('/deadlines/state', ['POST'], async request => deadlines.state(await readBody(request)))
+
   /* ---- interval 模式：插件内定时器扫描到期事件并记账（runtime 同缺省 off）。
    * 只做判定+记账不假装投递——通知投递由壳按 host.notification 决定。 ---- */
   let timer
@@ -435,5 +615,5 @@ export function mountBoardFace(ctx, config) {
 
   // timer() 访问器：探针自证定时器生命周期（runtime ScheduleModuleHandle.timer
   // 同款先例）。
-  return { board, cfg, timer: () => timer }
+  return { board, deadlines, db, cfg, timer: () => timer }
 }
