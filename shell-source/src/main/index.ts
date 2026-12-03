@@ -144,6 +144,7 @@ const files = new WorkspaceFiles(
 // main must too (first packaged-boot exposure of this path).
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
 const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
+const officePython = app.isPackaged ? join(process.resourcesPath, 'office-runtime/python/python.exe') : process.env.JUSCITE_OFFICE_PYTHON || 'py';
 const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
   bundledPath: app.isPackaged ? join(appRoot, 'juscite', 'plugins', 'dsh-engine', 'plugins.json') : join(appRoot, '..', 'plugins', 'dsh-engine', 'plugins.json'),
   overridePath: process.env.JUSCITE_PLUGINS_MANIFEST });
@@ -151,6 +152,7 @@ const runtime = new RuntimeSupervisor({
   appRoot,
   pluginsManifestPath: () => pluginConfiguration.ensure(),
   maintenanceBlocked: () => existsSync(backupRecoveryPath(runtimeDataDir)),
+  officePython,
   nodeExecutable: app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe'),
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
   // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
@@ -183,7 +185,7 @@ const runtime = new RuntimeSupervisor({
 const maintenance = createBackupBridge({
   dataDir: runtimeDataDir, runtime, manifest: pluginConfiguration,
   pluginRoot: app.isPackaged ? join(appRoot, 'juscite/plugins/dsh-engine/workspace') : join(appRoot, '../plugins/dsh-engine/workspace'),
-  python: app.isPackaged ? join(process.resourcesPath, 'office-runtime/python/python.exe') : process.env.JUSCITE_OFFICE_PYTHON || 'py',
+  python: officePython,
   getSettings: () => settings.get() as unknown as Record<string, unknown>,
   applySettings: value => { settings.patch(value); },
   chooseOutputDirectory: async () => {
