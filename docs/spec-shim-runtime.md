@@ -73,6 +73,9 @@
 **2026-11-16 B9 勘误入档**：data-compliance 九端点族已随 B3-4 `0ce3364` 转真（I1 路由族，probe-b3-tools-compliance 35 checks 守卫），上行对 data-compliance 的 stub 口径作废。现行具名 501 stub 面 = probe-deferred-stubs 清单：`GET /v1/attachments`（列表面，原契约所无）、`/v1/knowledge/<未知action>`、`POST /v1/model/generate`、`GET|POST /v1/threads/{id}/review`。
 
 **错误体统一**：`{"code":"<稳定码>","message":"...","details"?}`；稳定码 17 个
+（2026-12-04 #162增补：现行闭集以contract/types.ts为准，新增invalid_request；400补
+ok/error/retryable/action，502用error.message保留脱敏原因，404含方法路径，401/409独立。
+兼容顶层code/message保留；详细合同见module-contract-20261117.md §10。下列17码为历史基线。）
 （validation_error/unauthorized/forbidden/not_found/conflict/rate_limited/turn_in_progress/
 turn_not_running/approval_not_pending/capability_unavailable/provider_unavailable/
 policy_blocked/model_modality_unsupported/attachment_validation_failed/internal_error/

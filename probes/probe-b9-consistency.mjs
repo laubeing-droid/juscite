@@ -9,7 +9,8 @@
  *   I1 清单 ✔ 行证据链：feature-checklist.md 每个 ✔ 行必须能指向探针证据——
  *      行内具名 probe-*.mjs（token 逐一解析到 probes/ 下真实文件），或属 [壳]/[资源] 侧
  *      （行号前缀 E/G/H/I/J/L，壳 bundle 换核零影响自动保留）且头部证据锚行在位
- *      （锚=VERIFICATION §2/§7 组装对账 + probe-b9-verify -TestRun 打包态守卫）。
+ *      （锚=VERIFICATION §2/§7 组装对账；原 probe-b9-verify -TestRun 守卫已于 2026-12-03
+ *      随 -TestRun 分支删除，见 I1 段注记）。
  *   I2 缺陷探针映射覆盖：probes/probe-b{2..9}-*.mjs 的每个文件都必须在
  *      docs/defect-probe-map.md 出现（B2-B9 批次探针族全量在册）。
  *   I3 SPEC 勘误在案：spec-shim-runtime.md 必须保留 dated 勘误台账——≥3 处「勘误」、
@@ -80,10 +81,11 @@ console.log('I1) feature-checklist ✔ 行 → 探针证据');
 {
   const text = read('docs/feature-checklist.md');
   const lines = text.split(/\r?\n/);
+  // 2026-12-03 业主裁：verify.ps1 -TestRun 分支（会搬移/删除真实 %APPDATA%\Juscite 并
+  // 按进程名强杀）连同其专用守卫 probe-b9-verify.mjs 一并删除；壳侧 ✔ 行的证据锚改为
+  // 锚行文字 + VERIFICATION.md 在位，不再依赖已删文件。
   const hasAnchor =
     text.includes('[壳]/[资源] 行 ✔ 的证据锚') &&
-    text.includes('probe-b9-verify') &&
-    existsSync(join(ROOT, 'probes', 'probe-b9-verify.mjs')) &&
     existsSync(join(ROOT, 'docs', 'internal', 'VERIFICATION.md'));
   const ANCHOR_ELIGIBLE = new Set(['E', 'G', 'H', 'I', 'J', 'L']); // [壳]/[资源] 侧章节
   let sec = null;
@@ -108,7 +110,7 @@ console.log('I1) feature-checklist ✔ 行 → 探针证据');
       check(`I1/${r.id}`, `✔ 行具名探针可解析`, missing.length === 0, missing.length ? `探针文件不存在: ${missing.join(', ')}` : tokens.join(', '));
       if (missing.length === 0) viaProbe++;
     } else if (ANCHOR_ELIGIBLE.has(r.sec)) {
-      check(`I1/${r.id}`, `✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7 + probe-b9-verify）`, hasAnchor);
+      check(`I1/${r.id}`, `✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）`, hasAnchor);
       if (hasAnchor) viaAnchor++;
     } else {
       check(`I1/${r.id}`, `✔ 行必须具名探针`, false, '行内无 probe-*.mjs 引用且非 [壳]/[资源] 章节');

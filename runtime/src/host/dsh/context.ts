@@ -25,7 +25,9 @@
  *   - ctx.commands：登记面（斜杠命令的调用面在 Juscite 壳侧尚未成形——具名残项，
  *     登记可观测不静默）。
  *
- * 不提供（Proxy 拒绝）：ctx.emit（架-2 口径：插件可订阅不可私造）、ctx.plugin/
+ * #134 adds injected emit/keychain. emit is limited to the plugin-owned
+ * pipeline_stage directory event; lifecycle/approval event forgery is refused.
+ * 不提供（Proxy 拒绝）：ctx.plugin/
  * loader/get/set/extend/isolate/intercept/timer（Cordis 框架内部面）。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -34,6 +36,7 @@ import { assertDirectoryKind } from '../event-directory.js';
 import { DshBridgeError } from './errors.js';
 import type { DshDomainHandle } from './counter.js';
 import type { DshToolExec } from './wire/translate.js';
+import type { HostKeychainFace } from '../../server/keychain-bridge.js';
 
 /** DSH 侧服务键 → Juscite ServiceKey 映射（封闭、可枚举、逐条带质量标注；
  * module-contract §3.2 表的 shim 实装）。serviceKey=null = shim 自持面（不经
@@ -46,6 +49,8 @@ export const DSH_SERVICE_KEY_MAP = {
   userQuestions: { serviceKey: 'userInputGate', quality: 'strong（§3.3）' },
   attachments: { serviceKey: 'attachments', quality: 'strong' },
   events: { serviceKey: 'events', quality: 'direct（32 kind 目录订阅面，架-2）' },
+  emit: { serviceKey: null, quality: 'hub namespaced progress emission projected through the existing event directory (#134)' },
+  keychain: { serviceKey: null, quality: 'host keychain bridge; per-plugin namespace; unavailable bridge fails closed (#134)' },
   commands: { serviceKey: null, quality: 'shim-local registry（调用面=具名残项）' },
   webServer: { serviceKey: null, quality: '柜台自持（G1 路由表 exact/prefix/最长前缀/405；counter.ts；真实 HTTP 接线=挂载票残项）' },
   connection: { serviceKey: null, quality: '柜台自持（G2 fetch.register exact 路由 + requestRejection Host 栅栏；counter.ts；认证面=serve-entry 接线残项）' },
@@ -97,6 +102,8 @@ export interface DshQuestionsAnswer {
 
 /** 宿主装配的服务实现闭包（threadId 由 ctx.callScope 绑定后随调用传入）。 */
 export interface DshContextServices {
+  keychain?: HostKeychainFace;
+  emitProgress?: (threadId: string, fields: Record<string, unknown>) => void;
   toolsRegister: (definition: unknown) => () => void;
   /** G6（批7-03）：单调拒绝终审登记（宿主管线审批后 execute 前求值）。 */
   guardRegister: (guard: DshToolGuard) => () => void;
@@ -332,6 +339,58 @@ export class DshPluginContext {
     const o = this.opts;
     const holder: DshServiceHolder = {};
     const injected = new Set(o.inject);
+    if (injected.has('emit')) {
+      holder.emit = (event: string, fields: Record<string, unknown> = {}, threadId?: string) =>
+        this.auditSync('emit', 'pipeline_stage', () => {
+          const eventName = `${this.pluginId}.pipeline_stage`;
+          // Plugins cannot forge lifecycle/approval events or another module's
+          // namespace. Keep kind=pipeline_stage for existing shell consumers;
+          // eventName carries the directory-qualified plugin event identity.
+          if (event !== 'pipeline_stage' && event !== eventName) {
+            throw new DshBridgeError('bridge_unsupported_event', 'only the plugin-owned pipeline_stage event is declared');
+          }
+          assertDirectoryKind('pipeline_stage', 'emit');
+          const live = this.currentCall();
+          if (threadId !== undefined && live && threadId !== live.threadId) {
+            throw new DshBridgeError('bridge_bad_decl', 'event thread conflicts with the active tool-call scope');
+          }
+          const owner = threadId ?? this.requireCallScope('emit');
+          if (!o.services.emitProgress) throw new DshBridgeError('bridge_unsupported_service', 'event emission is not wired');
+          const { kind: _kind, seq: _seq, timestamp: _timestamp, threadId: _thread, turnId: _turn, itemId: _item, ...payload } = fields;
+          o.services.emitProgress(owner, { ...payload, pluginId: this.pluginId, eventName });
+        }, () => `${this.pluginId}.pipeline_stage`);
+    }
+    if (injected.has('keychain')) {
+      const call = async (op: 'get' | 'set' | 'delete', name: string, value?: string): Promise<string | null | void> => {
+        try {
+          this.currentCall(); // reject late calls after the owning tool settled
+          if (typeof name !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(name) || name.includes('..')) {
+            throw new DshBridgeError('bridge_bad_decl', 'invalid plugin keychain key');
+          }
+          const bridge = o.services.keychain;
+          if (!bridge) throw new DshBridgeError('bridge_unsupported_service', 'host keychain bridge unavailable');
+          const key = `plugins.${this.pluginId}.${name}`;
+          let result: string | null | void = undefined;
+          if (op === 'get') result = await bridge.get(key);
+          else if (op === 'delete') await bridge.delete(key);
+          else {
+            if (typeof value !== 'string') throw new DshBridgeError('bridge_bad_decl', 'keychain value must be a string');
+            await bridge.set(key, value);
+          }
+          o.audit('keychain', op, 'ok');
+          return result;
+        } catch (err) {
+          // Never log keys, values, or a downstream message that may echo them.
+          o.audit('keychain', op, 'error');
+          throw err;
+        }
+      };
+      holder.keychain = {
+        get: (name: string) => call('get', name),
+        set: (name: string, value: string) => call('set', name, value),
+        delete: (name: string) => call('delete', name),
+      };
+    }
     if (injected.has('tools')) {
       holder.tools = {
         register: (definition: unknown) =>

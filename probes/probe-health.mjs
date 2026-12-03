@@ -13,6 +13,7 @@
  *  6. SIGTERM exits cleanly
  */
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,8 +37,8 @@ if (!existsSync(entry)) {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), 'juscite-probe-'));
-const child = spawn(process.execPath, [entry, '--host', '127.0.0.1', '--port', String(port), '--data-dir', dataDir, '--model', 'probe-model'], {
-  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub' },
+const child = spawn(process.execPath, [entry, '--host', '127.0.0.1', '--port', String(port), '--data-dir', dataDir, '--model', 'probe-model', '--base-url', 'http://127.0.0.1:1/v1', '--endpoint-format', 'chat_completions'], {
+  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub', JUSCITE_API_KEY: 'synthetic-health-only', JUSCITE_MODEL: 'different-env-model', JUSCITE_BASE_URL: 'http://127.0.0.1:2/v1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -59,7 +60,9 @@ const get = async (path, withToken = true) => {
 const fail = async (msg) => {
   console.error('FAIL:', msg);
   console.error('stderr:', stderr.slice(-2000));
+  const exited = child.exitCode === null && child.signalCode === null ? once(child, 'exit') : Promise.resolve();
   child.kill('SIGKILL');
+  await exited;
   rmSync(dataDir, { recursive: true, force: true });
   process.exit(1);
 };
@@ -148,8 +151,9 @@ for (const expected of ['turn_started', 'item_created', 'assistant_text_delta', 
   if (!kinds.includes(expected)) await fail(`SSE missing event kind ${expected}; got: ${kinds.join(',')}`);
 }
 
+const exited = child.exitCode === null && child.signalCode === null ? once(child, 'exit') : Promise.resolve();
 child.kill('SIGTERM');
-await new Promise((r) => setTimeout(r, 800));
+await exited;
 rmSync(dataDir, { recursive: true, force: true });
 console.log('PASS: probe-health (ready/health/401/list/info/turn-lifecycle/sse-replay)');
 process.exit(0);

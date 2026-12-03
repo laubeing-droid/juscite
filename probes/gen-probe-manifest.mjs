@@ -15,9 +15,10 @@
  *              自声明；行锚定匹配——正文提及 @cat 字样不触发）
  *   R2 视觉     vis / vision 前缀且文件名含 8check|full —— 装机 CDP 视觉验收套件
  *   R3 一次性   其余 vis / vision 前缀（历史轮次取证/复测驱动）；diag-（头部 Diagnostic）
- *   R4 门禁     check-import-boundary（SPEC §10 import 门）+ probe-b9-verify /
- *              probe-b9-consistency / probe-b10-licenses / probe-d1-* /
- *              probe-host-route-table —— 交付/账实/审计/路由快照/契约对表机检
+ *   R4 门禁     check-import-boundary（SPEC §10 import 门）+ probe-b9-consistency /
+ *              probe-b10-licenses / probe-d1-* /
+ *              probe-host-route-table —— 账实/审计/路由快照/契约对表机检
+ *              （probe-b9-verify 已于 2026-12-03 随 verify.ps1 -TestRun 分支删除）
  *   R5 复现     probe-bug-bhNN：NN=23 未翻转（机理复现，EV-01 挂账）；其余头部含
  *              「翻转/回归守卫」→ 走 R6 守卫，否则维持复现口径
  *   R6 守卫     probe-regress-*（map 命名约定=已修缺陷防复发）；probe-stress-*
@@ -41,7 +42,6 @@ const LIBS = {
 const GATES = new Set([
   'check-import-boundary.mjs', // SPEC §10 import 边界门（头部 "Import boundary gate"）
   'gen-probe-manifest.mjs', // 本生成器=manifest 门本体（自入账，不靠 @cat 规则）
-  'probe-b9-verify.mjs', // verify.ps1 -TestRun 交付自检守卫（B9 批次）
   'probe-b9-consistency.mjs', // 账实四方互查机检 I1-I7（B9 批次）
   'probe-b10-licenses.mjs', // 许可证/CVE 审计状态机检（B10 批次）
   'probe-d1-stack-lock.mjs', // 版本唯一真源机检（D1-1）

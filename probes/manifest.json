@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-30",
+  "generated": "2026-12-03",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -11,13 +11,13 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 207,
+  "total": 215,
   "counts": {
-    "门禁": 8,
+    "门禁": 7,
     "复现": 2,
-    "守卫": 155,
+    "守卫": 163,
     "一次性": 38,
-    "视觉": 2
+    "视觉": 3
   },
   "probes": [
     {
@@ -164,9 +164,108 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-127-130-docs-review.mjs",
+      "name": "probe-127-130-docs-review.mjs",
+      "title": "#127/#130: real DSH mount + synthetic OOXML and plugin API workflow. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-134-hub-capabilities.mjs",
+      "name": "probe-134-hub-capabilities.mjs",
+      "title": "#134: real hub mount/keychain/events and HTTP streaming; synthetic data only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-148-backup-assets.mjs",
+      "name": "probe-148-backup-assets.mjs",
+      "title": "#148/#164 actual skills + KS owners publish storage without credentials. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-159-dsh-wire-gaps.mjs",
       "name": "probe-159-dsh-wire-gaps.mjs",
       "title": "juscite#159（TICKET-DSH-WIRE-GAPS-20261128）：宿主装载",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-160-generic-period.mjs",
+      "name": "probe-160-generic-period.mjs",
+      "title": "#160 synthetic period assertions; existing preset and GET contracts retained.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-161-data-safety.mjs",
+      "name": "probe-161-data-safety.mjs",
+      "title": "#161: real cases plugin, existing SQLite stores, synthetic isolated originals. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-162-error-contract.mjs",
+      "name": "probe-162-error-contract.mjs",
+      "title": "#162: actual HTTP dispatcher + synthetic mounted plugin error contracts.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-164-backup-jobs.mjs",
+      "name": "probe-164-backup-jobs.mjs",
+      "title": "#164: actual workspace plugin routes, isolated owned stores, async jobs. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-167-case-ui.mjs",
+      "name": "probe-167-case-ui.mjs",
+      "title": "#167 browser integration: actual AppDrawer/SlotOutlet/client + mounted plugin.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
+    },
+    {
+      "file": "probe-167-case-workbench.mjs",
+      "name": "probe-167-case-workbench.mjs",
+      "title": "#167 real plugin/storage/API, synthetic material only. @cat:守卫",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1267,17 +1366,6 @@
       "file": "probe-b9-consistency.mjs",
       "name": "probe-b9-consistency.mjs",
       "title": "B9 账实四方互查机检守卫（ROADMAP B9 行「账实同步四方互查」）。",
-      "category": "门禁",
-      "role": "探针",
-      "defectMap": "defect-probe-map §七 B9/B10 批次行 + 线D D1 gate.ps1 链（交付/账实/审计/路由快照/契约对表机检）",
-      "runSemantics": "跑绿（exit 0；破线 exit 1）",
-      "usage": null,
-      "basis": "R4 门禁：交付/账实/审计/快照/对表机检（GATES 表具名）"
-    },
-    {
-      "file": "probe-b9-verify.mjs",
-      "name": "probe-b9-verify.mjs",
-      "title": "B9 交付完整性回归守卫（ROADMAP B9 行）。",
       "category": "门禁",
       "role": "探针",
       "defectMap": "defect-probe-map §七 B9/B10 批次行 + 线D D1 gate.ps1 链（交付/账实/审计/路由快照/契约对表机检）",
