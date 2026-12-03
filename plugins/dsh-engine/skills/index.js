@@ -723,6 +723,7 @@ export function apply(ctx, config = {}) {
   // ——与 docs shelf/cases registry 同款 fail-closed）；与既有 /api/juscite-skills
   // 管理面互不重叠路径段，既有面零触碰（器官禁令）。
   const skillsCatalog = createSkillsCatalogService(config)
+  skillsCatalog.ownedSkillDirectories = { installed: SKILLS_DIR, market: MARKET_DIR, legacyTrash: TRASH_DIR }
   mountCatalogFace(ctx, skillsCatalog, json)
   registerCatalogTools(ctx, skillsCatalog)
 

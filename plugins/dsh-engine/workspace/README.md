@@ -73,18 +73,27 @@ POST /api/juscite-workspace/autofill        { caseId, path, overwrite? } → { o
 
 | 接口 | 输入与结果 |
 |---|---|
-| `POST export` | `{outputDirectory?}`；202 `{ok,job,target}`，默认在用户文档目录建独立时间戳子目录 |
+| `POST export` | `{outputDirectory?,shellSettingsSnapshot?}`；202 `{ok,job,target}`，默认在用户文档目录建独立时间戳子目录 |
 | `GET status?job=...` | 返回持久化作业记录；`running/completed/failed/cancelled/interrupted`，成功结果含归档路径与快照锁持有毫秒数 |
-| `POST prepare` | `{archivePath,mode:"merge"|"replace"}`；异步校验后返回恢复计划路径与 `restartRequired:true`，此步不写业务库 |
+| `POST prepare` | `{archivePath,mode:"merge"|"replace",shellSettingsSnapshot?}`；异步校验后返回恢复计划路径与 `restartRequired:true`，此步不写业务库 |
 | `POST cancel` | `{job}`；只停止对应作业的子进程，不按进程名操作 |
 | `GET rollback` | `{ok,directory,keep:3,items}`；条目是本机实际保留的多库回滚归档 |
 
 `backupStores(dataDir)` 是归属白名单：会话、案件、当事人、证据、待办、日程、文书、审计
 既有库，已有 docs/cases engine 库，原件、文书文件、研究记录、本 runtime 本地记忆及管家状态。
-归档不决定恢复位置，所有位置均由当前白名单确定。模型凭据、系统钥匙串、缓存、临时预览、
-法规镜像和独立记忆产品不在本白名单内。知识库 KS、自定义技能与脱敏产品、壳设置尚须由
-各自当前存储权威提供范围与恢复合同；不能据此宣称已覆盖全产品数据。调用方可传当前已登记的
-`stores` 扩充承接面，不得把独立产品目录当作普通文件目录直接恢复。
+完整作业再调用 `collectBackupAssets`：清单位置来自运行时已经解析的
+`JUSCITE_PLUGINS_MANIFEST`，不会另猜清单；技能与知识库通过已有插件的窄读面提供当前存储位置：
+`GET /api/juscite-skills-catalog/backup-scope` 返回已生效的安装/自定义/回收站目录，
+`GET /api/juscite-knowledge/backup-scope` 返回正在使用的 dataDir/dbPath、托管进程 PID 与排除范围。
+壳可显式传入已脱敏的 `shellSettingsSnapshot`。插件配置与壳设置作为公共配置快照入包，
+递归排除凭据字段，并清除 URL 的用户名、口令和凭据查询参数。
+
+归档不决定恢复位置，所有位置均由当前白名单与实际拥有者确定。KS 的
+`knowledge_source_credential`、`llm_binding` 两表保留结构但不读取、导出其行；SSH 私钥目录排除。
+其余元数据与 wiki 原件纳入，嵌套 `index.db` 同样钉只读快照。恢复时当前凭据行只在本机 SQLite
+内转入候选数据库，不进入归档或应用层对象。普通缓存、临时预览和可重新取得的法规镜像不入包。
+独立记忆产品的数据与 ACL 沿其独立生命周期；仅保存脱凭据的连接与身份引用，不扫描、恢复其库。
+外置脱敏产品同样沿其既裁边界，不因备份扩大读写范围。
 
 导出先保留各 SQLite 写者，再用只读事务复制同刻数据库并固定原件句柄；写锁在压缩前释放。
 清单逐行写，正文按 64 KiB 流式读取，摘要取实际写入字节；`原件清单.csv` 使用人读名与 UTF-8 BOM。
@@ -94,14 +103,20 @@ Windows 对已打开目标的单步覆盖可能返回共享限制，外部编辑
 
 恢复须由壳完成既有访问保护校验，停止其 runtime 及托管存储子进程，核实停止成功后再调用
 `runBackupWorker({operation:'apply',stores,plan,rollbackDirectory,runtimePid})`。
+停机前用 `collectBackupAssets(...)` 或 `service.captureStores(shellSettingsSnapshot)` 取得当前权威，
+不能只取静态 `service.stores`；预检计划还会记录 KS PID，执行器要求这些进程均已退出。
 `runtimePid` 必须是刚停止的 runtime PID；引擎在 Windows 读取其退出码，在活动或无法核实时拒绝写入。
-壳在维护执行器成功后才可重启，不允许从普通 plugin-api 直接换活库。
+数据换入后 `configurationPending` 若为 true，壳须逐项用 `readRestoredConfiguration(item)` 再脱凭据，
+将公共配置交各自已有 setter 恢复；保留当前凭据、当前数据根与已安装插件的归属，不能按归档旧路径换根，
+不能凭归档来源直接激活未知插件。配置保存失败时恢复数据回滚点并还原停机前公共配置。
+只有数据、配置和审计都成功后才可重启，不允许从普通 plugin-api 直接换活库。
 
 整库恢复与合并均先生成并校验一个多库回滚归档，保留最近三点；路径检查依次要求绝对路径、
 没有 `..`、展开链接、位于回滚目录内。每份 SQLite 在同目录写临时件后原子换名、清旧 WAL/SHM，
 回读摘要。替换限定于当前白名单中的数据域，清除该范围内归档没有的本机原件；其它目录不参与。
 合并只补新主键，不覆盖、不删表；跳过的原件不解压读取，报告为带 BOM 的 `合并报告.csv`。
 FTS 经虚拟表写入更新索引，不直接拼接其 shadow 表；审计链发生分叉时拒绝合并，保留原链供整库恢复。
+KS 同 wiki 主键的原件和辅助索引整体保留本机，不读取该 wiki 被跳过的归档原件。
 
 `backup_restore_failed_rolled_back` 表示已恢复至执行前状态；`backup_rollback_failed` 表示不得启动，
 须从保留点恢复；`rollback_integrity_failed` 在任何业务写前拒绝。手工恢复仍通过同一执行器的
@@ -109,6 +124,7 @@ FTS 经虚拟表写入更新索引，不直接拼接其 shadow 表；审计链�
 恢复成功会向已有审计链追加记录，替换判据来自原业务集合与数量，不依赖接口路径名。
 
 定向检查：`node probes/probe-164-backup-jobs.mjs` 验证真宿主作业与维护接线；
+`node probes/probe-148-backup-assets.mjs` 真挂技能和 KS，核当前配置位置与脱凭据边界；
 `py -3 probes/probe-164-backup.py --large` 验证合成数据下的恢复、并发、ZIP64 与超过 4 GiB 原件。
 先在仓库根执行既有 `npm run build --prefix runtime`。测试始终使用自行建立的隔离根，不能指向生产数据。
 

@@ -3,11 +3,87 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const WORKER = fileURLToPath(new URL('./backup-worker.py', import.meta.url))
 const errorOf = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
+
+const credentialField = name => /(?:apikey|password|passwd|secret|token|authorization|credential|credentials|cookie|cookies|privatekey|keychain)$/i.test(name.replace(/[^a-z0-9]/gi, ''))
+
+/** Only configuration values use this filter; business document text is not rewritten. */
+export function sanitizeBackupConfiguration(value) {
+  if (Array.isArray(value)) return value.map(sanitizeBackupConfiguration)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !credentialField(key)).map(([key, item]) => [key, sanitizeBackupConfiguration(item)]))
+  if (typeof value === 'string' && /^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value)
+      url.username = ''; url.password = ''
+      for (const key of [...url.searchParams.keys()]) if (credentialField(key)) url.searchParams.delete(key)
+      return url.toString()
+    } catch { return value }
+  }
+  return value
+}
+
+/** Called by the shell before applying returned public configuration through its owners. */
+export function readRestoredConfiguration(item) {
+  return { restoreKey: item.restoreKey, mode: item.mode,
+    value: sanitizeBackupConfiguration(JSON.parse(readFileSync(item.path, 'utf8'))) }
+}
+
+/** Read active owner projections; manifest location is injected by the assembly owner. */
+export async function collectBackupAssets({ dataDir, manifestPath = process.env.JUSCITE_PLUGINS_MANIFEST,
+  shellSettingsSnapshot, requestOwner, baseStores = backupStores(dataDir) }) {
+  if (!manifestPath || !isAbsolute(manifestPath) || !existsSync(manifestPath)) {
+    throw errorOf('backup_manifest_authority_missing', '未取得当前插件清单位置，不能完整备份用户资产。', 503)
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const stores = { ...baseStores,
+    'plugin-configuration': { kind: 'configuration', restoreKey: 'plugins', value: sanitizeBackupConfiguration(manifest) } }
+  if (shellSettingsSnapshot !== undefined) stores['shell-settings'] = {
+    kind: 'configuration', restoreKey: 'shell-settings', value: sanitizeBackupConfiguration(shellSettingsSnapshot),
+  }
+  const readOwner = requestOwner || (async path => {
+    const base = new URL(process.env.JUSCITE_RUNTIME_URL || '')
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
+      throw errorOf('backup_owner_unavailable', '备份存储权威必须来自本机运行时。', 503)
+    }
+    const response = await fetch(new URL('/v1/dsh/plugin-api' + path, base), {
+      headers: process.env.JUSCITE_RUNTIME_TOKEN ? { authorization: 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN } : {},
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!response.ok) throw errorOf('backup_owner_unavailable', '用户资产的存储权威尚未就绪，请稍后重试。', 503)
+    return response.json()
+  })
+  const enabled = new Set((manifest.plugins || []).filter(row => row.disabled !== true).map(row => basename(row.source.replaceAll('\\', '/'))))
+  if (enabled.has('skills')) {
+    const scope = await readOwner('/api/juscite-skills-catalog/backup-scope')
+    if (scope.ok !== true || !scope.directories || !['user', 'custom', 'trash'].every(key => typeof scope.directories[key] === 'string')) {
+      throw errorOf('backup_owner_unavailable', '技能存储权威尚未提供完整位置。', 503)
+    }
+    for (const [name, path] of Object.entries(scope.directories || {})) {
+      if (typeof path !== 'string' || !isAbsolute(path)) throw errorOf('backup_owner_unavailable', '技能存储位置未完整解析。', 503)
+      stores['skills-' + name] = { kind: 'directory', path }
+    }
+  }
+  if (enabled.has('knowledge')) {
+    const scope = await readOwner('/api/juscite-knowledge/backup-scope')
+    if (scope.ok !== true || ![scope.dataDir, scope.dbPath].every(path => typeof path === 'string' && isAbsolute(path))
+      || !Array.isArray(scope.credentialTables) || !['knowledge_source_credential', 'llm_binding'].every(name => scope.credentialTables.includes(name))
+      || !Array.isArray(scope.privateDirectories) || !scope.privateDirectories.length || !Array.isArray(scope.nestedDatabaseNames)) {
+      throw errorOf('backup_owner_unavailable', '知识库存储位置未完整解析。', 503)
+    }
+    const exclude = [scope.dbPath, ...(scope.privateDirectories || [])].map(path => relative(scope.dataDir, path))
+      .filter(path => path && !path.startsWith('..') && !isAbsolute(path)).map(path => path.replaceAll('\\', '/'))
+    stores['knowledge-db'] = { kind: 'database', path: scope.dbPath, ownerPid: scope.pid,
+      credentialTables: scope.credentialTables }
+    stores['knowledge-files'] = { kind: 'directory', path: scope.dataDir, ownerPid: scope.pid,
+      exclude, excludePrefixes: ['.ks-ready-'], nestedDatabaseNames: scope.nestedDatabaseNames, knowledgeWikiFiles: true }
+  }
+  return stores
+}
 
 /** Fixed ownership map, not an archive-controlled filesystem target map. */
 export function backupStores(dataDir, env = process.env) {
@@ -84,10 +160,13 @@ export function runBackupWorker(request, { python, onChild } = {}) {
   })
 }
 
-export function createBackupService({ dataDir, documentsDir, python, stores = backupStores(dataDir) }) {
+export function createBackupService({ dataDir, documentsDir, python, stores = backupStores(dataDir), manifestPath, requestOwner }) {
   const stateDir = join(dataDir, 'backup-jobs')
   const rollbackDirectory = join(dataDir, 'rollback-points')
   const live = new Map()
+  const captureStores = shellSettingsSnapshot => (manifestPath || process.env.JUSCITE_PLUGINS_MANIFEST)
+    ? collectBackupAssets({ dataDir, manifestPath, shellSettingsSnapshot, requestOwner, baseStores: stores })
+    : Promise.resolve(stores)
   const pathOf = id => {
     if (!/^backup_[a-f0-9-]{36}$/.test(id)) throw errorOf('invalid_request', '备份作业编号无效。')
     return join(stateDir, id + '.json')
@@ -109,7 +188,12 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
     const request = operation === 'export'
       ? { operation, stores, target }
       : { operation: 'prepare', stores, staging: target, archive: params.archivePath, mode: params.mode }
-    runBackupWorker(request, { python, onChild: child => { holder.child = child } }).then(result => {
+    Promise.resolve().then(async () => {
+      request.stores = await captureStores(params.shellSettingsSnapshot)
+      if (job.status === 'cancelled') throw errorOf('backup_cancelled', '备份作业已取消。')
+      const result = await runBackupWorker(request, { python, onChild: child => { holder.child = child } })
+      return result
+    }).then(result => {
       Object.assign(job, { status: 'completed', result })
     }, error => {
       Object.assign(job, { status: job.status === 'cancelled' ? 'cancelled' : 'failed', error: error.message, code: error.code })
@@ -123,6 +207,7 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   }
   return {
     stores,
+    captureStores,
     rollbackDirectory,
     export(params = {}) {
       if (params.outputDirectory !== undefined && (typeof params.outputDirectory !== 'string' || !isAbsolute(params.outputDirectory))) {

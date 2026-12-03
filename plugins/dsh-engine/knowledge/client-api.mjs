@@ -20,6 +20,9 @@
  */
 
 import { DEFAULT_WIKI_NAME } from './ks-host.mjs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = '/api/juscite-knowledge';
 
@@ -157,6 +160,18 @@ export function knowledgeClientRoutes(ks) {
   });
 
   return [
+    {
+      path: `${BASE}/backup-scope`, methods: ['GET', 'HEAD'], requestBody: 'buffered',
+      fetch: async () => {
+        // Match the existing KS child cwd and its expandHome path semantics.
+        const absolute = value => resolve(fileURLToPath(new URL('./ks/', import.meta.url)),
+          value.startsWith('~/') || value.startsWith('~\\') ? join(homedir(), value.slice(2)) : value);
+        return json({ ok: true, dataDir: absolute(ks.cfg.dataDir), dbPath: absolute(ks.cfg.dbPath),
+          privateDirectories: [absolute(process.env.KNOWLEDGE_SSH_KEY_DIR || join(ks.cfg.dataDir, 'ssh-keys'))],
+          credentialTables: ['knowledge_source_credential', 'llm_binding'], nestedDatabaseNames: ['index.db'],
+          pid: (await ks.probe()).pid });
+      },
+    },
     route('/upload', upload),
     route('/search', search),
     route('/pages/read', pagesRead),
