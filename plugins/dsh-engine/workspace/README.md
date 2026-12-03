@@ -195,6 +195,10 @@ runtime 已因失败保持停止时，调用方仍须提供已验证的维护权
 公共配置、审计和重建控制器后的离线账户恢复。Electron IPC 与系统加密传输在此探针中使用合成替身；
 成品维护入口、真实 Windows keychain 和安装升级验收仍须另验。
 
+`node probes/probe-164-electron-bridge.mjs` 另外以隔离小型源应用验证当前 Electron、原生产预加载构建脚本、
+真实 IPC、Windows safeStorage 的合成密钥加密、私有 Node 与本机 P/Python 恢复。
+该检查不运行产品 main，不证明成品正常入口、TOTP 全链或干净安装／升级已经通过。
+
 ## 本机访问保护（#136）
 
 `access.js` 由现有 workspace 插件持有账户和会话。宿主只调用一次
