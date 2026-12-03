@@ -75,6 +75,8 @@ try {
   check('private-cookie', 'cookie is not exposed through the renderer-facing result', Object.keys(setup).sort().join(',') === 'body,data,ok,status');
   check('native-allowed', 'native calls carry authenticated cookie to existing case API', (await native.request('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases', 'GET')).ok);
   const selfRead = await native.request('/v1/dsh/plugin-api/api/juscite-data-provider/cases', 'GET');
+  const intake = await native.request('/v1/dsh/plugin-api/api/juscite-workspace/intake/state', 'GET');
+  check('normal-intake-owner-mounted', 'the shipped workspace mounts the actual recognition leaf through its declared package files', intake.ok && JSON.parse(intake.body).configured === false && JSON.parse(intake.body).storageOwner === 'juscite-cases');
   check('native-self-read', 'an admitted plugin loopback preserves the same session instead of bypassing authentication', selfRead.ok && Array.isArray(JSON.parse(selfRead.body).cases));
   for (const path of ['/v1/dsh/plugin-api/api/juscite-cases/workbench/cases', '/v1/threads', '/v1/threads/synthetic/events']) {
     const response = await fetch(base + path); await response.arrayBuffer();

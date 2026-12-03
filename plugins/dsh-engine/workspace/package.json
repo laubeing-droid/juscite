@@ -18,6 +18,7 @@
     "profile.js",
     "access.js",
     "privacy.js",
+    "intake.js",
     "client",
     "backup.js",
     "backup-worker.py",
