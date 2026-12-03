@@ -1,0 +1,3 @@
+- insert:
+    - id: juscite-patent
+      name: '@juscite/dsh-patent'

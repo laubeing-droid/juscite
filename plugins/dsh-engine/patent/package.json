@@ -1,0 +1,7 @@
+{
+  "name":"@juscite/dsh-patent","version":"0.1.0","private":true,"type":"module",
+  "description":"专利工作台：有据交底、申请草稿、审查答复与具名本地著录检索。净室实现，无自动申请或外部抓取通道。",
+  "main":"index.js","exports":{".":"./index.js","./client":"./client/patent-client.js","./cordis.patch.yml":"./cordis.patch.yml","./package.json":"./package.json"},
+  "files":["index.js","drafts.js","calculations.js","client/","cordis.patch.yml","README.md","USER-GUIDE.md","INSTALLATION.md","REFERENCE.md","ARCHITECTURE.md"],
+  "license":"MIT","dsh":{"client":{"platform":"web"},"channel":"public","bundle":{"patch":"./cordis.patch.yml"}}
+}
