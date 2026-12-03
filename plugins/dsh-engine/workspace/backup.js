@@ -1,7 +1,8 @@
 /** #161/#164: backup jobs on the existing workspace plugin and owned stores. */
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +34,108 @@ export function readRestoredConfiguration(item) {
     value: sanitizeBackupConfiguration(JSON.parse(readFileSync(item.path, 'utf8'))) }
 }
 
+/** Captured request credentials live only in this callback, never in a job or archive. */
+export function backupRequestOwner(request) {
+  const cookie = request?.headers.get('cookie') || ''
+  const bearer = process.env.JUSCITE_RUNTIME_TOKEN || ''
+  const base = new URL(process.env.JUSCITE_RUNTIME_URL || request?.url || '')
+  if (base.protocol !== 'http:' || base.username || base.password || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
+    throw errorOf('backup_owner_unavailable', '备份存储权威必须来自本机运行时。', 503)
+  }
+  return async path => {
+    let response
+    try {
+      response = await fetch(new URL('/v1/dsh/plugin-api' + path, base), {
+        headers: { ...(bearer ? { authorization: 'Bearer ' + bearer } : {}), ...(cookie ? { cookie } : {}) },
+        redirect: 'error', signal: AbortSignal.timeout(10000),
+      })
+    } catch { throw errorOf('backup_owner_unavailable', '用户资产的存储权威尚未就绪，请稍后重试。', 503) }
+    if (!response.ok) throw errorOf('backup_owner_unavailable', '用户资产的存储权威尚未就绪，请稍后重试。', 503)
+    return response.json()
+  }
+}
+
+// Existing owners' storage/execution/connection authorities must not be rebound by an archive.
+const pinnedConfigurationFields = new Set(['source', 'dataDir', 'dbPath', 'sqlitePath', 'binaryPath', 'codexBinaryPath',
+  'pythonLauncher', 'packageRoot', 'repoRoot', 'anonymizerRoot', 'vaultDir', 'customRoot', 'trashRoot', 'mirrorRoot',
+  'workspaceRoot', 'defaultWorkspaceRoot', 'activeWorkspaceRoot', 'workspaces', 'baseUrl', 'endpoint', 'providerId'])
+const projectionFields = new Set(['credentialsRedacted', 'credentialStatus', 'accessProtectionConfigured'])
+/** Merge public preferences while keeping current credentials and installed identities. */
+export function mergeRestoredConfiguration(current, incoming, { restoreKey, mode }) {
+  if (!['plugins', 'shell-settings'].includes(restoreKey) || !['merge', 'replace'].includes(mode)) {
+    throw errorOf('backup_configuration_invalid', '公共配置恢复类型或模式不受支持。')
+  }
+  const skipped = []
+  const protectedContent = value => value && typeof value === 'object'
+    && Object.entries(value).some(([key, item]) => credentialField(key) || pinnedConfigurationFields.has(key) || protectedContent(item))
+  const merge = (local, saved, path = '') => {
+    if (Array.isArray(saved)) {
+      if (Array.isArray(local) && protectedContent(local)) {
+        if ([...local, ...saved].every(row => row && typeof row.id === 'string' && row.id.length)) return knownRows(local, saved, 'id', path)
+        skipped.push(path)
+        return structuredClone(local)
+      }
+      return mode === 'merge' && local !== undefined ? structuredClone(local) : saved.map(item => merge(undefined, item, path + '[]'))
+    }
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      const output = local && typeof local === 'object' && !Array.isArray(local) ? structuredClone(local) : {}
+      for (const [key, value] of Object.entries(saved)) {
+        if (credentialField(key) || pinnedConfigurationFields.has(key) || projectionFields.has(key)
+          || ['__proto__', 'constructor', 'prototype'].includes(key)) continue
+        if (path === 'provider' && key === 'providers' && Array.isArray(value)) {
+          output.providers = knownRows(Array.isArray(output.providers) ? output.providers : [], value, 'id', path + '.providers')
+        } else output[key] = merge(output[key], value, path ? path + '.' + key : key)
+      }
+      return output
+    }
+    return mode === 'merge' && local !== undefined ? structuredClone(local) : structuredClone(saved)
+  }
+  const knownRows = (local, saved, identity, path) => {
+    if (new Set(local.map(row => row?.[identity])).size !== local.length) throw errorOf('backup_configuration_invalid', '当前公共配置的身份不唯一。')
+    const rows = new Map()
+    for (const row of saved) {
+      const id = row?.[identity]
+      if (typeof id !== 'string' || rows.has(id)) throw errorOf('backup_configuration_invalid', '公共配置含缺失或重复的身份。')
+      rows.set(id, row)
+      if (!local.some(item => item?.[identity] === id)) skipped.push(path + ':' + id)
+    }
+    return local.map(row => rows.has(row[identity]) ? { ...merge(row, rows.get(row[identity]), path), [identity]: row[identity] } : structuredClone(row))
+  }
+  const saved = sanitizeBackupConfiguration(incoming)
+  let value
+  if (restoreKey === 'plugins') {
+    if (current?.version !== 1 || saved?.version !== 1 || !Array.isArray(current.plugins) || !Array.isArray(saved.plugins)) {
+      throw errorOf('backup_configuration_invalid', '插件清单版本或形态不受支持。')
+    }
+    value = { ...structuredClone(current), plugins: knownRows(current.plugins, saved.plugins, 'source', 'plugins') }
+  } else {
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw errorOf('backup_configuration_invalid', '设置快照形态不受支持。')
+    value = merge(current, saved)
+  }
+  return { value, skipped }
+}
+
+/** Manual rollback uses the SAME apply/configuration/audit path and creates a fresh keep3 point. */
+export async function prepareBackupRollback({ stores, path, rollbackDirectory, staging }, options) {
+  if (!isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw errorOf('rollback_path_invalid', '回滚点须为无上级目录的绝对路径。')
+  const source = realpathSync(path), directory = realpathSync(rollbackDirectory)
+  const part = relative(directory, source)
+  if (!part || part.startsWith('..') || isAbsolute(part)) throw errorOf('rollback_path_escape', '回滚点必须位于本机回滚目录内。')
+  const expected = readFileSync(source.replace(/\.zip$/, '.zip.sha256'), 'utf8').trim()
+  if (!/^[a-f0-9]{64}$/.test(expected)) throw errorOf('rollback_integrity_failed', '回滚点摘要无效。')
+  mkdirSync(dirname(staging), { recursive: true })
+  // Pin a private copy: creating the new recovery point may prune this old point.
+  const archive = staging + '.archive.zip'
+  await copyFile(source, archive)
+  try {
+    const digest = createHash('sha256')
+    for await (const block of createReadStream(archive)) digest.update(block)
+    if (digest.digest('hex') !== expected) throw errorOf('rollback_integrity_failed', '回滚点摘要不匹配。')
+    const result = await runBackupWorker({ operation: 'prepare', stores, archive, staging, mode: 'replace' }, options)
+    return { ...result, release: () => rmSync(archive, { force: true }) }
+  } catch (error) { rmSync(archive, { force: true }); throw error }
+}
+
 /** Read active owner projections; manifest location is injected by the assembly owner. */
 export async function collectBackupAssets({ dataDir, manifestPath = process.env.JUSCITE_PLUGINS_MANIFEST,
   shellSettingsSnapshot, requestOwner, baseStores = backupStores(dataDir) }) {
@@ -45,18 +148,7 @@ export async function collectBackupAssets({ dataDir, manifestPath = process.env.
   if (shellSettingsSnapshot !== undefined) stores['shell-settings'] = {
     kind: 'configuration', restoreKey: 'shell-settings', value: sanitizeBackupConfiguration(shellSettingsSnapshot),
   }
-  const readOwner = requestOwner || (async path => {
-    const base = new URL(process.env.JUSCITE_RUNTIME_URL || '')
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
-      throw errorOf('backup_owner_unavailable', '备份存储权威必须来自本机运行时。', 503)
-    }
-    const response = await fetch(new URL('/v1/dsh/plugin-api' + path, base), {
-      headers: process.env.JUSCITE_RUNTIME_TOKEN ? { authorization: 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN } : {},
-      signal: AbortSignal.timeout(10000),
-    })
-    if (!response.ok) throw errorOf('backup_owner_unavailable', '用户资产的存储权威尚未就绪，请稍后重试。', 503)
-    return response.json()
-  })
+  const readOwner = requestOwner || (path => backupRequestOwner()(path))
   const enabled = new Set((manifest.plugins || []).filter(row => row.disabled !== true).map(row => basename(row.source.replaceAll('\\', '/'))))
   if (enabled.has('skills')) {
     const scope = await readOwner('/api/juscite-skills-catalog/backup-scope')
@@ -166,8 +258,8 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   const stateDir = join(dataDir, 'backup-jobs')
   const rollbackDirectory = join(dataDir, 'rollback-points')
   const live = new Map()
-  const captureStores = shellSettingsSnapshot => (manifestPath || process.env.JUSCITE_PLUGINS_MANIFEST)
-    ? collectBackupAssets({ dataDir, manifestPath, shellSettingsSnapshot, requestOwner, baseStores: stores })
+  const captureStores = (shellSettingsSnapshot, owner = requestOwner) => (manifestPath || process.env.JUSCITE_PLUGINS_MANIFEST)
+    ? collectBackupAssets({ dataDir, manifestPath, shellSettingsSnapshot, requestOwner: owner, baseStores: stores })
     : Promise.resolve(stores)
   const pathOf = id => {
     if (!/^backup_[a-f0-9-]{36}$/.test(id)) throw errorOf('invalid_request', '备份作业编号无效。')
@@ -177,7 +269,7 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
     mkdirSync(stateDir, { recursive: true })
     writeFileSync(pathOf(job.id), JSON.stringify(job), { encoding: 'utf8', mode: 0o600 })
   }
-  const start = (operation, params) => {
+  const start = (operation, params, owner) => {
     if (live.size) throw errorOf('backup_busy', '已有备份或校验作业正在运行，请等待完成。', 409)
     const id = `backup_${randomUUID()}`
     const target = operation === 'export'
@@ -185,15 +277,24 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
       : join(stateDir, id + '-restore')
     const job = { id, operation, status: 'running', target, startedAt: new Date().toISOString() }
     persist(job)
-    const holder = { child: null, job }
+    const holder = { child: null, job, done: null, exited: Promise.resolve() }
     live.set(id, holder)
     const request = operation === 'export'
       ? { operation, stores, target }
       : { operation: 'prepare', stores, staging: target, archive: params.archivePath, mode: params.mode }
-    Promise.resolve().then(async () => {
-      request.stores = await captureStores(params.shellSettingsSnapshot)
+    holder.done = Promise.resolve().then(async () => {
+      request.stores = await captureStores(params.shellSettingsSnapshot, owner)
+      // A prepare request may not carry shell preferences. Register its fixed
+      // configuration kind for validation only; maintenance captures the actual
+      // current shell snapshot before creating any rollback point or writing.
+      if (operation === 'prepare' && !request.stores['shell-settings']) request.stores['shell-settings'] = {
+        kind: 'configuration', restoreKey: 'shell-settings', value: {},
+      }
       if (job.status === 'cancelled') throw errorOf('backup_cancelled', '备份作业已取消。')
-      const result = await runBackupWorker(request, { python, onChild: child => { holder.child = child } })
+      const result = await runBackupWorker(request, { python, onChild: child => {
+        holder.child = child
+        holder.exited = new Promise(resolveExit => child.once('close', resolveExit))
+      } })
       return result
     }).then(result => {
       Object.assign(job, { status: 'completed', result })
@@ -211,18 +312,18 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
     stores,
     captureStores,
     rollbackDirectory,
-    export(params = {}) {
+    export(params = {}, owner) {
       if (params.outputDirectory !== undefined && (typeof params.outputDirectory !== 'string' || !isAbsolute(params.outputDirectory))) {
         throw errorOf('invalid_request', '备份输出目录须使用绝对路径。')
       }
-      return start('export', params)
+      return start('export', params, owner)
     },
-    prepare(params) {
+    prepare(params, owner) {
       if (!params || typeof params.archivePath !== 'string' || !isAbsolute(params.archivePath) || !existsSync(params.archivePath)) {
         throw errorOf('invalid_request', '请选择存在的备份归档文件。')
       }
       if (!['merge', 'replace'].includes(params.mode)) throw errorOf('invalid_request', '请选择合并或整库恢复模式。')
-      return start('prepare', params)
+      return start('prepare', params, owner)
     },
     status(id) {
       const path = pathOf(id)
@@ -246,8 +347,10 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
         : []
       return { ok: true, directory: rollbackDirectory, keep: 3, items }
     },
-    dispose() {
+    async dispose() {
+      const pending = [...live.values()]
       for (const [id] of live) this.cancel(id)
+      for (const holder of pending) { await holder.done; await holder.exited }
     },
   }
 }
@@ -268,8 +371,8 @@ export function mountBackupRoutes(ctx, options = {}) {
       }
     },
   }), `juscite-workspace: backup/${suffix}`)
-  route('export', ['POST'], async (s, r) => s.export(await r.json()))
-  route('prepare', ['POST'], async (s, r) => s.prepare(await r.json()))
+  route('export', ['POST'], async (s, r) => s.export(await r.json(), backupRequestOwner(r)))
+  route('prepare', ['POST'], async (s, r) => s.prepare(await r.json(), backupRequestOwner(r)))
   route('status', ['GET', 'HEAD'], (s, r) => s.status(new URL(r.url).searchParams.get('job') || ''))
   route('cancel', ['POST'], async (s, r) => s.cancel((await r.json()).job))
   route('rollback', ['GET', 'HEAD'], s => s.rollbacks())
