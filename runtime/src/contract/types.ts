@@ -183,6 +183,8 @@ export interface TurnItem {
   text?: string;
   displayText?: string;
   attachmentIds?: string[];
+  /** Explicit turn-only restriction, persisted on its user message. */
+  toolPolicy?: 'none';
   // #101 会话引用批注: the quoted fragments + annotations ride the turn body
   // (StartTurnParams.quoted, validateQuotedRefs at the door) and persist on
   // the user_message item - the wire face echoes them so the shell renders

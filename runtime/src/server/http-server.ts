@@ -12,6 +12,7 @@ import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { requestCredentials } from './request-context.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
@@ -126,6 +127,8 @@ export interface ServerConfig {
 }
 
 export interface RuntimeContext {
+  /** Optional owner policy, after transport authentication and before business/SSE dispatch. */
+  authorizeRequest?: (request: IncomingMessage) => Promise<Response | undefined>;
   config: ServerConfig;
   /** The one model this runtime actually serves (resolved provider model). */
   servedModel: string;
@@ -784,7 +787,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   });
 
   return createServer((req, res) => {
-    void handle(effectiveCtx, router, req, res).catch((err) => {
+    void requestCredentials.run({ cookie: req.headers.cookie || '' }, () => handle(effectiveCtx, router, req, res)).catch((err) => {
       if (!res.headersSent) sendJson(res, 500, { code: 'internal_error', message: String(err?.message ?? err) });
       else res.end();
     });
@@ -806,6 +809,11 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
   if (url.pathname === '/health') {
     sendJson(res, 200, { status: 'ok', service: 'juscite', mode: 'serve' });
     return;
+  }
+
+  if (ctx.authorizeRequest && isAuthorized(ctx, req.headers)) {
+    const denial = await ctx.authorizeRequest(req);
+    if (denial) { await sendDshPluginResponse(res, denial); return; }
   }
 
   // SSE endpoint (takes over the response; must run before generic auth flow
@@ -1199,6 +1207,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
           displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
           model: turnModel,
           mode: typeof body?.mode === 'string' ? body.mode : undefined,
+          ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
           // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
           // context on the turn body (AppShell startTurn body.guiPlan: operation/
           // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at

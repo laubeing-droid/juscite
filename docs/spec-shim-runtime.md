@@ -93,6 +93,12 @@ not_implemented/aborted）。
 
 ## 4. turn 状态机
 
+`POST /v1/threads/:id/turns` 可显式传 `toolPolicy:"none"`，用于只生成文字的
+合规分析等现有客户链。该回合的 Pi 工具目录及每步刷新均为空；即使模型请求工具，
+也无执行器可调。策略保存在原 `user_message` JSON，随排队恢复，不另建状态库；
+普通后续回合不继承它。该参数要求 `mode:"agent"` 且无 `guiPlan`，避免计划模式的
+保存计划指令与结构化正文相冲突；缺省行为不变，未知值或冲突组合返回400。
+
 > **【#165 S4 勘误 2026-11-30】同 thread 忙时普通发送仍 409；桌面忙时发送带 `queue:true` 显式排队**
 > （`turns.status='queued'` SQLite 持久队列，FIFO，重启恢复；clientRequestId 幂等）——下行
 > 「同 thread 二次 start 返回错误码 turn_in_progress」的单一口径自此扩展为 running/queued/
