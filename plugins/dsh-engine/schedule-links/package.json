@@ -8,12 +8,14 @@
   "exports": {
     ".": "./index.js",
     "./board.js": "./board.js",
+    "./period.js": "./period.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "board.js",
+    "period.js",
     "cordis.patch.yml",
     "README.md"
   ],

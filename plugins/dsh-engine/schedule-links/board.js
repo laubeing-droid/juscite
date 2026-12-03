@@ -50,6 +50,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { computeGenericRule } from './period.js'
 
 /** 提醒调度缺省（runtime REMINDER_DEFAULTS 原样：mode off=fail-closed）。 */
 export const REMINDER_DEFAULTS = Object.freeze({
@@ -315,7 +316,10 @@ export function mountBoardFace(ctx, config) {
       try {
         return json(await handler(request))
       } catch (error) {
-        if (error instanceof BoardApiError) return json({ code: error.code, message: error.message }, error.status)
+        if (error instanceof BoardApiError) {
+          if (error.code === 'invalid_request') return json({ ok: false, error: error.message, code: 'invalid_request', retryable: false, action: 'check_request' }, 400)
+          return json({ code: error.code, message: error.message }, error.status)
+        }
         return json({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500)
       }
     },
@@ -394,7 +398,14 @@ export function mountBoardFace(ctx, config) {
   })
 
   // GET /deadline —— 期间算术（返回值具名判定依据原样随迁）。
-  boardRoute('/deadline', ['GET', 'HEAD'], async (request) => {
+  boardRoute('/deadline', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = await readBody(request)
+      try { return { ok: true, result: computeGenericRule(body) } } catch (error) {
+        if (error.status === 400) throw new BoardApiError(error.code, error.message, 400)
+        throw error
+      }
+    }
     const start = q(request, 'start') ?? ''
     const daysRaw = Number(q(request, 'days'))
     return computeDeadline(start, daysRaw)

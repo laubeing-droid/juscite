@@ -16,6 +16,16 @@ Juscite × DSH 的「案件 ↔ 自动化任务」关联插件。DSH 的 `schedu
 
 ## 数据
 
+`POST /api/juscite-schedule-links/deadline` 承接调用方完整规则的期间运算：
+`{rule:{name,cat,unit:"day"|"work_day",n,from:"next"|"same",skip,law,desc},start,holidays:[],makeup:[]}`。
+`from` 指计数是否包含当日，`work_day` 按提供的休假/补班日计数；`skip` 默认 true，表示届满日非工作日时顺延。
+补班日按工作日处理。返回 `{ok,result:{due,trace,lawRef,shifted,ruleName,engine,basis}}`，连环顺延合并为一条 trace。
+规则、日期、枚举或日历成员不合法会具名拒算。每步保留来源，具体法律适用与起算事实由调用方确认，
+`basis.legalApplicabilityVerified` 保持 false。通则出处为[民诉法第85条](https://fgw.sh.gov.cn/cmsres/17/174d01343ec64661906c55c08be28728/f02d970d965e35aa2e6788546f5b1373.pdf#page=18)。
+原 `GET .../deadline?start=&days=` 及 runtime 既有受控预设、拒算状态保持原合同。
+
+验收：仓根运行 `node probes/probe-160-generic-period.mjs`；可用 `JUSCITE_PERIOD_CORPUS` 指定现有本地法源文本作条文定位。
+
 - 存储：`node:sqlite`（Node 内置，无原生模块），WAL，可写单文件
   `$DSH_HOME/data/juscite-schedule/links.db`（profile config `dbPath` 或
   `JUSCITE_SCHEDULE_LINKS_DB` 覆盖）。
