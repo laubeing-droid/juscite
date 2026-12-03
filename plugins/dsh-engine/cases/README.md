@@ -177,3 +177,11 @@ SMTP真实认证后提交保存的MIME原件，Bcc仅在信封中，部分拒收
 notification-sources中的mail只取实际认证IMAP导入、业务未读、未归档且账号启用的稳定邮件ID，route=case-mail，identityBasis=authenticated_mailbox_import、senderIdentity=UNVERIFIED；缺认证源保持available=false与partial。不得以手工导入、草稿、SMTP成功或账号配置冒充已认证收件源。
 
 验证：node probes/probe-173-mail.mjs为32项真实Python/本机SMTP-IMAP/M21/宿主异步退出；node probes/probe-173-mail-ui.mjs为20项正常AppDrawer/SlotOutlet页面。包括动态保护切换、回执丢失/部分拒收、取消、字节级MIME/附件、凭据DB/WAL排除、真实库重开、精确通知定位、案件隔离与明暗主题。真实邮箱账号/TLS发行方/实际送达、安装候选准入全链保持NOT_RUN，不使用真实账户或凭据补验。
+
+## 首页实时汇总与精确筛选（#139）
+
+GET/HEAD /api/juscite-cases/dashboard-summary?asOf=YYYY-MM-DD&fromMonth=YYYY-MM只读同一registry，不建快照。返回cases.total/byStatus/byType、按当前登记opened_on/closed_on的monthly、courtTop/ourRoleTop（每项name/count）；leads直接复用既有statistics的四态/分母/转化率及按asOf比较的逾期，零分母仍null。默认本月加前五个月；显式fromMonth到asOf所在月均补零点，仅统计日期不晚于asOf的真实登记值，不以创建时间补收/结案日期，也不重建过去状态。archived与closed分列，不默默相加。
+
+nodes.total/done/open来自真实工作清单，attention.overdue/today/next7/total只取全部案件中open且有效due_date，next7为(asOf,asOf+7]。案件关闭不自动改变节点状态，工作清单不能当法定期限。partial分列缺收案/结案日期、无效日期、缺法院/角色/类型/未知状态、节点缺失/无效工作日期及活跃线索缺跟进日期；不猜日期。response标realtime=true、cache-control=no-store。
+
+原GET workbench/cases增加court、our_role精确交集筛选；案件正常页面接navigationTarget.filters={court?,ourRole?}，清旧搜索/状态/详情后显示精确列表，输入可修改并一键清除。不增加导航状态或新props。新增1G2，cases从91至92，无新增模型工具。node probes/probe-139-case-summary.mjs为18项，原案件UI增至14项；覆盖空库、日期边界、六个月/单点、原始案源真实转换及任务pending、未知值、当前源修改、实际DB重开与Top5到列表筛选。

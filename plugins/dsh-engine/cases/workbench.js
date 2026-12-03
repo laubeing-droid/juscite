@@ -82,10 +82,10 @@ export function createCaseWorkbench(cases, clients) {
   }
   return {
     detail,
-    list({ query = '', status = '' } = {}) {
+    list({ query = '', status = '', court = '', our_role = '' } = {}) {
       const needle = query.trim().toLowerCase()
       const rows = db.prepare('SELECT id FROM cases ORDER BY updated_at DESC, id').all().map((r) => cases.get(r.id))
-      return rows.filter((r) => (!status || r.case_status === status) && (!needle || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v ?? '').toLowerCase().includes(needle))))
+      return rows.filter((r) => (!status || r.case_status === status) && (!court || r.court === court) && (!our_role || r.our_role === our_role) && (!needle || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v ?? '').toLowerCase().includes(needle))))
     },
     save(input) {
       validate(input)
@@ -140,10 +140,33 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
-    const rows = service.list({ query: q.get('q') || '', status: q.get('status') || '' })
+    const rows = service.list({ query: q.get('q') || '', status: q.get('status') || '', court: q.get('court') || '', our_role: q.get('our_role') || '' })
     return { cases: rows, count: rows.length }
   })
   route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
   route('/save', ['POST'], async (request) => service.save(await request.json()))
   return service
+}
+
+/** Same live registry, no dashboard snapshot or replacement legal-deadline source. */
+export function mountCaseDashboard(ctx,{cases},leads) {
+  ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-cases/dashboard-summary',methods:['GET','HEAD'],async fetch(request){
+    try{
+      const q=new URL(request.url).searchParams,asOf=requireCalendarDate(q.get('asOf')||new Date().toLocaleDateString('sv-SE'),'汇总日期'),monthIndex=Number(asOf.slice(0,4))*12+Number(asOf.slice(5,7))-1
+      const monthOf=index=>`${String(Math.floor(index/12)).padStart(4,'0')}-${String(index%12+1).padStart(2,'0')}`
+      const fromMonth=q.get('fromMonth')||monthOf(monthIndex-5)
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(fromMonth)||fromMonth>asOf.slice(0,7))throw invalid('起始月份须为不晚于汇总日期的YYYY-MM')
+      const rows=cases.db.prepare('SELECT * FROM cases').all(),nodes=cases.db.prepare('SELECT n.* FROM case_stage_events n JOIN cases c ON c.id=n.case_id').all()
+      const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value
+      const byStatus=Object.fromEntries(['draft','active','closed','archived'].map(status=>[status,rows.filter(row=>row.case_status===status).length]))
+      const group=field=>Object.entries(rows.reduce((all,row)=>{if(row[field])all[row[field]]=(all[row[field]]||0)+1;return all},Object.create(null))).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN'))
+      const monthly=[],firstIndex=Number(fromMonth.slice(0,4))*12+Number(fromMonth.slice(5,7))-1
+      for(let index=firstIndex;index<=monthIndex;index++){const month=monthOf(index);monthly.push({month,opened:rows.filter(row=>validDate(row.opened_on)&&row.opened_on<=asOf&&row.opened_on.startsWith(month)).length,closed:rows.filter(row=>validDate(row.closed_on)&&row.closed_on<=asOf&&row.closed_on.startsWith(month)).length})}
+      const open=nodes.filter(row=>row.status==='open'),dated=open.filter(row=>validDate(row.due_date)),last=new Date(asOf+'T00:00:00Z');last.setUTCDate(last.getUTCDate()+7);const windowEnd=last.toISOString().slice(0,10)
+      const attention={overdue:dated.filter(row=>row.due_date<asOf).length,today:dated.filter(row=>row.due_date===asOf).length,next7:dated.filter(row=>row.due_date>asOf&&row.due_date<=windowEnd).length,windowEnd};attention.total=attention.overdue+attention.today+attention.next7
+      const leadStats=leads.statistics({asOf}),activeLeads=leads.list().filter(row=>['lead','prospect'].includes(row.status))
+      const partial={cases:{missingOpenedOn:rows.filter(row=>!row.opened_on).length,invalidOpenedOn:rows.filter(row=>row.opened_on&&!validDate(row.opened_on)).length,missingClosedOn:rows.filter(row=>['closed','archived'].includes(row.case_status)&&!row.closed_on).length,invalidClosedOn:rows.filter(row=>row.closed_on&&!validDate(row.closed_on)).length,missingCourt:rows.filter(row=>!row.court).length,missingOurRole:rows.filter(row=>!row.our_role).length,missingCaseType:rows.filter(row=>!row.case_type).length,unknownStatus:rows.filter(row=>!Object.hasOwn(byStatus,row.case_status)).length},nodes:{missingDueDate:open.filter(row=>!row.due_date).length,invalidDueDate:open.filter(row=>row.due_date&&!validDate(row.due_date)).length},leads:{missingNextFollowUp:activeLeads.filter(row=>!row.next_follow_up).length}}
+      return Response.json({ok:true,asOf,fromMonth,realtime:true,cases:{total:rows.length,byStatus,byType:group('case_type'),monthly,courtTop:group('court').slice(0,5),ourRoleTop:group('our_role').slice(0,5),dateBasis:'当前明确登记opened_on/closed_on，不以created_at补日期，不重建历史状态'},nodes:{total:nodes.length,done:nodes.filter(row=>row.status==='done').length,open:open.length,attention,scope:'全部案件的工作清单；仅open且明确有效due_date进入关注窗口，不是法定期限，不因案件结束推定节点完成'},leads:leadStats,partial},{headers:{'cache-control':'no-store'}})
+    }catch(error){return json({ok:false,code:error.code||'internal_error',message:error.message},error.status||500)}
+  }}))
 }

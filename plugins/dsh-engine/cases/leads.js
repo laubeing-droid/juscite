@@ -58,8 +58,8 @@ export function createLeadWorkspace({ cases, clients }, workbench) {
   return {
     get, detail, list,
     statistics(options = {}) {
-      const rows = list(options), counts = Object.fromEntries(Object.keys(LEAD_STAGES).map((stage) => [stage, rows.filter((row) => row.status === stage).length]))
-      return { status: 'AVAILABLE', denominator: rows.length, converted: counts.converted, stages: counts, stage_labels: LEAD_STAGES, years: [...new Set(list({ ...options, year: '' }).map((row) => row.registered_on.slice(0,4)))].sort(), overdue: rows.filter((row) => ['lead','prospect'].includes(row.status) && row.next_follow_up && row.next_follow_up < today()).length,
+      const rows = list(options), counts = Object.fromEntries(Object.keys(LEAD_STAGES).map((stage) => [stage, rows.filter((row) => row.status === stage).length])), asOf=options.asOf?requireCalendarDate(options.asOf,'案源汇总日期'):today()
+      return { status: 'AVAILABLE', denominator: rows.length, converted: counts.converted, stages: counts, stage_labels: LEAD_STAGES, years: [...new Set(list({ ...options, year: '' }).map((row) => row.registered_on.slice(0,4)))].sort(), overdue: rows.filter((row) => ['lead','prospect'].includes(row.status) && row.next_follow_up && row.next_follow_up < asOf).length,
         conversion_percent: rows.length ? `${Math.floor(counts.converted * 10000 / rows.length) / 100}` : null, date_basis: 'registered_on', boundary: '以实际登记的案源线索为分母，以完成委托转换并关联案件的线索为分子；按线索登记年筛选，零分母不推定转化率。' }
     },
     save(input) {

@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
   function CaseApplication({ navigationTarget } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
+    const [courtFilter,setCourtFilter]=useState(''),[roleFilter,setRoleFilter]=useState('')
     const [selected, setSelected] = useState(null), [form, setForm] = useState(null)
     const [tab, setTab] = useState('nodes'), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(true)
     const [parties, setParties] = useState([]), [evidence, setEvidence] = useState([])
@@ -67,6 +68,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
       if (nodeId) setTab('nodes')
     }
     useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id) run(() => open(id, navigationTarget?.caseId ? navigationTarget?.sourceId : undefined)) }, [navigationTarget])
+    useEffect(()=>{if(navigationTarget?.filters){setCourtFilter(typeof navigationTarget.filters.court==='string'?navigationTarget.filters.court:'');setRoleFilter(typeof navigationTarget.filters.ourRole==='string'?navigationTarget.filters.ourRole:'');setQuery('');setStatus('');setSelected(null);setForm(null);setError('')}},[navigationTarget])
     const save = () => run(async () => {
       const result = await api('/workbench/save', { ...form, amount_cents: centsOf(form.amount), agency_fee_cents: form.agency_fee === '' ? '' : centsTextOf(form.agency_fee, '代理费'), ...(form.id ? { expectedRevision: form.revision } : {}) })
       await refresh(); await open(result.case.id); setNotice('案件已保存')
@@ -75,12 +77,12 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
       h('span', null, label, required ? ' *' : ''), h('input', { type, required, value: form[key] || '', style: control, onChange: (e) => { if(key==='opponent'){setConflictCheck(null);setError('')}setForm({ ...form, [key]: e.target.value, ...(key === 'opponent' ? { conflictReviewed: false, conflictReason: '' } : {}) }) } }))
     const selectField = (label, key, values) => h('label', { style: { display: 'grid', gap: 5 } }, h('span', null, label),
       h('select', { style: control, value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) }, Object.entries(values).map(([value, text]) => h('option', { key: value, value }, text))))
-    const visible = rows.filter((r) => (!status || r.case_status === status) && (!query || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v || '').toLowerCase().includes(query.toLowerCase()))))
+    const visible = rows.filter((r) => (!status || r.case_status === status) && (!courtFilter||r.court===courtFilter) && (!roleFilter||r.our_role===roleFilter) && (!query || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v || '').toLowerCase().includes(query.toLowerCase()))))
     const th = (text) => h('th', { key: text, style: { textAlign: 'left', padding: 10, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, text)
     const td = (content, props = {}) => h('td', { style: { padding: 10, borderBottom: `1px solid ${color.border}` }, ...props }, content)
     return h('section', { 'data-cases-workbench': true, style: { padding: 24, color: color.text, height: '100%', overflow: 'auto', background: color.background, fontSize: 13 } },
       h('header', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 20 } },
-        h('div', null, h('h1', { style: { margin: '0 0 5px', fontSize: 22, fontWeight: 600 } }, '案件'), h('span', { style: { color: color.muted } }, `${rows.length} 件 · 本机保存`)),
+        h('div', null, h('h1', { style: { margin: '0 0 5px', fontSize: 22, fontWeight: 600 } }, '案件'), h('span', { style: { color: color.muted } }, `${visible.length} 件${visible.length!==rows.length?` / 全部 ${rows.length} 件`:""} · 本机保存`)),
         h('div', { style: { display: 'flex', gap: 8 } }, button('刷新', () => run(refresh), busy), button('新建案件', () => { setForm(fresh()); setConflictCheck(null);setError(''); setNotice('') }, busy))),
       error && h('div', { role: 'alert', style: { color: color.danger, marginBottom: 12 } }, error),
       notice && h('div', { role: 'status', style: { marginBottom: 12 } }, notice),
@@ -98,12 +100,14 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
         h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, busy ? '保存中…' : '保存案件'), button('取消', () => {setForm(null);setConflictCheck(null);setError('')}, busy))) :
       h(React.Fragment, null,
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 } },
+          h('input',{'aria-label':'按受诉法院精确筛选',placeholder:'受诉法院（精确）',value:courtFilter,onChange:e=>setCourtFilter(e.target.value),style:control}),h('input',{'aria-label':'按我方角色精确筛选',placeholder:'我方角色（精确）',value:roleFilter,onChange:e=>setRoleFilter(e.target.value),style:control}),
+          (courtFilter||roleFilter)&&button('清除法院与角色筛选',()=>{setCourtFilter('');setRoleFilter('')},busy),
           h('input', { 'aria-label': '搜索案件', placeholder: '搜索案名、案号、当事人、机关', value: query, onChange: (e) => setQuery(e.target.value), style: { ...control, flex: '1 1 230px' } }),
           h('select', { 'aria-label': '案件状态', style: control, value: status, onChange: (e) => setStatus(e.target.value) }, h('option', { value: '' }, '全部状态'), Object.entries(statusNames).map(([key, label]) => h('option', { key, value: key }, label)))),
         h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
           h('thead', null, h('tr', null, ['案名 / 案号', '委托人', '程序 / 机关', '标的额（元）', '状态', '操作'].map(th))),
           h('tbody', null, visible.map((r) => h('tr', { key: r.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, r.title), h('div', { style: { color: color.muted, marginTop: 4 } }, r.caseNo || '尚无案号'))), td(r.party || '待补充'), td(h('div', null, procedures[r.case_type] || '待确认程序', h('div', { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(statusNames[r.case_status] || '待确认'), td(button('打开', () => run(() => open(r.id)), busy))))))),
-        visible.length === 0 && h('p', { style: { padding: '28px 0', color: color.muted } }, rows.length ? '没有符合条件的案件，调整搜索或状态后重试。' : '还没有案件。点击“新建案件”建立第一份案卷。'),
+        visible.length === 0 && h('p', { style: { padding: '28px 0', color: color.muted } }, rows.length ? '没有符合条件的案件，调整筛选后重试。' : '还没有案件。点击“新建案件”建立第一份案卷。'),
         selected && h('article', { style: { marginTop: 24, borderTop: `1px solid ${color.border}`, paddingTop: 18 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 12 } }, h('h2', { style: { margin: 0, fontSize: 18 } }, selected.case.title), button('编辑', () => setForm({ ...selected.case, amount: money(selected.case.amount_cents), agency_fee: selected.case.agency_fee_cents ? money(selected.case.agency_fee_cents) : '', conflictReviewed: false, conflictReason: '' }), busy)),
           h('p', { style: { color: color.muted } }, `${selected.case.caseNo || '尚无案号'} · ${selected.case.party || '委托人待补充'} · ${selected.case.court || '受理机关待确认'}`),
