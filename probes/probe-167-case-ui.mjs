@@ -65,10 +65,10 @@ try {
     import {registerSlot,clearSessionScope} from '${renderer}/slots/slot-registry.ts';
     window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:r.ok,status:r.status,body:await r.text()}}};
     window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'cases-fixture',decl,component)},effect:(fn)=>fn()})};
-    function Harness(){const[drawer,setDrawer]=useState(true),[page,setPage]=useState(null);return <div style={{height:'100%',display:'flex',flexDirection:'column'}}>
+    function Harness(){const[drawer,setDrawer]=useState(true),[page,setPage]=useState(null),[target,setTarget]=useState(null);window.__caseFilters=filters=>{setTarget({filters});setPage('juscite-cases-workbench')};return <div style={{height:'100%',display:'flex',flexDirection:'column'}}>
       <nav style={{padding:8,borderBottom:'1px solid var(--ds-border)'}}><button onClick={()=>setDrawer(true)}>应用</button><button onClick={()=>{clearSessionScope();setDrawer(true);setPage(null)}}>切换会话</button></nav>
       <AppDrawer open={drawer} entries={[]} onClose={()=>setDrawer(false)} onOpenPluginPage={setPage}/>
-      <main style={{flex:1,minHeight:0}}>{page&&<SlotOutlet slot="sidebar.pages" keyedValue={page}/>}</main></div>}
+      <main style={{flex:1,minHeight:0}}>{page&&<SlotOutlet slot="sidebar.pages" keyedValue={page} ownerProps={{navigationTarget:target}}/>}</main></div>}
     const script=document.createElement('script');script.src='/cases-client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', nodePaths: [join(installedShell, 'node_modules')], logLevel: 'warning' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -114,6 +114,11 @@ try {
   await page.evaluate(() => { document.documentElement.classList.add('dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; });
   await page.screenshot({ path: join(artifacts, 'case-dark.png'), fullPage: true });
   await page.setViewportSize({ width: 860, height: 720 }); await page.screenshot({ path: join(artifacts, 'case-narrow.png'), fullPage: true });
+  await page.evaluate(async()=>{const body={title:'合成筛选目标乙',party:'合成筛选委托乙',case_type:'civil_first',case_status:'draft',our_role:'合成目标角色',court:'合成精确法院乙',amount_cents:0,opened_on:''};const r=await fetch('/v1/dsh/plugin-api/api/juscite-cases/workbench/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text())});await page.getByRole('button',{name:'刷新',exact:true}).click();await page.getByText('合成筛选目标乙',{exact:true}).waitFor();
+  await page.evaluate(()=>window.__caseFilters({court:'合成精确法院乙'}));await page.getByLabel('按受诉法院精确筛选',{exact:true}).waitFor();await page.waitForFunction(()=>document.querySelector('input[aria-label="按受诉法院精确筛选"]').value==='合成精确法院乙');
+  check('court-navigation','normal ownerProps court filter shows exactly the registered court',await page.getByText('合成筛选目标乙',{exact:true}).count()===1&&await page.getByText('合成案件UI甲',{exact:true}).count()===0);
+  await page.evaluate(()=>window.__caseFilters({ourRole:'合成目标角色'}));await page.waitForFunction(()=>document.querySelector('input[aria-label="按我方角色精确筛选"]').value==='合成目标角色');check('role-navigation','normal ownerProps role filter clears previous court and detail state',await page.getByLabel('按受诉法院精确筛选',{exact:true}).inputValue()===''&&await page.getByText('合成筛选目标乙',{exact:true}).count()===1);
+  await page.getByLabel('按我方角色精确筛选',{exact:true}).fill('目标角色');check('exact-role','role filter uses exact registered text rather than substring',await page.getByText('合成筛选目标乙',{exact:true}).count()===0);await page.getByRole('button',{name:'清除法院与角色筛选',exact:true}).click();check('clear-filters','clearing filters restores the complete live case list',await page.getByText('合成筛选目标乙',{exact:true}).count()===1&&await page.getByText('合成案件UI甲',{exact:true}).count()===1);
   check('render-errors', 'real React page has no uncaught renderer error', errors.length === 0, errors.join(';'));
 } catch (error) {
   if (page) { await page.screenshot({ path: join(artifacts, 'failure.png'), fullPage: true }); writeFileSync(join(artifacts, 'failure.html'), await page.content()); }

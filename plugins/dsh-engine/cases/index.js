@@ -89,7 +89,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openCaseDatabase, createCaseService } from './upstream/index.js'
 import { mountRegistryFace } from './registry.js'
-import { mountCaseWorkbench } from './workbench.js'
+import { mountCaseWorkbench, mountCaseDashboard } from './workbench.js'
 import { mountLeadWorkspace } from './leads.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
@@ -213,7 +213,8 @@ export function apply(ctx, config) {
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
   const workbench = mountCaseWorkbench(ctx, registry)
   const mail=mountMail(ctx,registry,config)
-  mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources})
+  const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources})
+  mountCaseDashboard(ctx,registry,leads)
   mountConsultations(ctx, registry)
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
   mountContacts(ctx, registry)
