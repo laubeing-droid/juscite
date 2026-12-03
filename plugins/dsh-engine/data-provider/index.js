@@ -70,6 +70,7 @@ const SCHEDULE_SOURCE = '/v1/dsh/plugin-api/api/juscite-schedule-links'
 // #114 本票追加读面（butler 消费方巡检三规则所需；同 loopbackRead 既有模式）。
 const MANIFEST_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases/manifest?caseId='
 const LAW_SOURCE = '/v1/juscite.law.library/effectivity'
+const PATENTS_SOURCE = '/v1/dsh/plugin-api/api/juscite-patent/search'
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
 function providerError(message, status = 400) {
@@ -208,7 +209,7 @@ export function apply(ctx, config) {
     return json({
       ok: true,
       runtime: runtimeBase === '' ? 'missing' : 'configured',
-      providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE, manifest: MANIFEST_SOURCE, law: LAW_SOURCE },
+      providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE, manifest: MANIFEST_SOURCE, law: LAW_SOURCE, patents: PATENTS_SOURCE },
     })
   })
 
@@ -268,5 +269,12 @@ export function apply(ctx, config) {
   apiRoute('/dashboard',async request=>{
     const requestHeaders={...(ctx.connection.requestHeaders?.()??{}),...(request.headers.get('cookie')?{cookie:request.headers.get('cookie')}:{})}
     return json(await dashboardProjection(path=>loopbackRead(base(),path,requestHeaders)))
+  })
+  apiRoute('/patents', async request => {
+    const query = new URL(request.url).searchParams;
+    const forwarded = new URLSearchParams();
+    for (const key of ['q', 'field', 'page', 'pageSize']) if (query.has(key)) forwarded.set(key, query.get(key));
+    const headers = { ...(ctx.connection.requestHeaders?.() ?? {}), ...(request.headers.get('cookie') ? { cookie: request.headers.get('cookie') } : {}) };
+    return json(await loopbackRead(base(), PATENTS_SOURCE + '?' + forwarded.toString(), headers));
   })
 }
