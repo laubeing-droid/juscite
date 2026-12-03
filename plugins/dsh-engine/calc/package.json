@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite calculation plugin: existing Q03/JC adapters, parameterized legal arithmetic, reviewed-source rate references, crosschecks and local calculation worksheets.",
+  "description": "Juscite calculators, local fee ledger and business statistics: existing Q03/JC adapters, integer-cents arithmetic, issuer-verified LPR, worksheets and application pages.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -22,7 +22,9 @@
     "workbook.js",
     "cordis.patch.yml",
     "README.md",
-    "client/"
+    "client/",
+    "finance.js",
+    "transport.js"
   ],
   "license": "MIT",
   "dsh": {

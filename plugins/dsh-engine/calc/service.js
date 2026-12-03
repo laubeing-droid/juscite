@@ -8,6 +8,8 @@ import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp } from './a
 import { CALCULATOR_GROUPS, LEGACY_METHODS, PURE_METHODS, calculatePure, sources } from './calculators.js'
 import { lookupRate, ratesSummary, rateData, fetchOfficialLpr } from './rates.js'
 import { calculationWorkbook } from './workbook.js'
+import { mountFinanceFace } from './finance.js'
+import { runtimeJson } from './transport.js'
 
 const ARITHMETIC_METHODS = ['interest.simple', 'labor.severance_n', 'labor.overtime_tier', 'period.add_days', 'period.add_months']
 const field = (key, label, example = '', type = 'string') => ({ key, label, type, example })
@@ -76,17 +78,6 @@ function calculationCitations(method) {
   return refs.map((ref) => ({ ...ref, local_path: `/v1/juscite.law.library/documents/${encodeURIComponent(ref.title)}/articles?limit=50`, legal_applicability_verified: false }))
 }
 
-export async function runtimePost(path, body, signal) {
-  const base = process.env.JUSCITE_RUNTIME_URL
-  if (!base) throw calcError('JUSCITE_RUNTIME_URL 缺失，既有计算器/期限接口未接线', 503)
-  const headers = { 'content-type': 'application/json' }
-  if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
-  const response = await fetch(`${base.replace(/\/$/, '')}${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal })
-  const payload = await response.json()
-  if (!response.ok) throw calcError(payload.error?.message ?? payload.message ?? payload.error ?? `计算接口错误 HTTP ${response.status}`, response.status)
-  return payload
-}
-
 export function registerCalculatorFace(ctx, config, calculateArithmetic) {
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
   const path = config?.dbPath ?? process.env.JUSCITE_CALC_DB ?? join(home, 'data', 'juscite-calc', 'calc.db')
@@ -101,16 +92,16 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     if (!row) throw calcError('计算历史不存在', 404)
     return { ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) }
   }
-  const calculate = async (input, signal) => {
+  const calculate = async (input, signal, requestHeaders) => {
     if (!input || typeof input !== 'object' || !input.params || typeof input.params !== 'object' || Array.isArray(input.params)) throw calcError('请求须提供 method 与 params 对象')
     const { method, params } = input
     let result
-    if (LEGACY_METHODS.includes(method)) result = await runtimePost('/v1/juscite.legal.calc/rpc', { method, params }, signal)
-    else if (method === 'period.generic') result = (await runtimePost('/v1/dsh/plugin-api/api/juscite-schedule-links/deadline', params, signal)).result
+    if (LEGACY_METHODS.includes(method)) result = await runtimeJson('/v1/juscite.legal.calc/rpc', { method, params }, signal, requestHeaders)
+    else if (method === 'period.generic') result = (await runtimeJson('/v1/dsh/plugin-api/api/juscite-schedule-links/deadline', params, signal, requestHeaders)).result
     else if (ARITHMETIC_METHODS.includes(method)) result = { ...calculateArithmetic(method, params), calculator: method, basis: { ...sources.arithmetic, legal_applicability_verified: false } }
     else if (PURE_METHODS.includes(method)) result = calculatePure(method, params, { rates: records() })
     else if (method === 'court_fee.payment_order') {
-      const fee = await runtimePost('/v1/juscite.legal.calc/rpc', { method: 'court_fee.court_fee', params: { amount_yuan: params.amount_yuan } }, signal)
+      const fee = await runtimeJson('/v1/juscite.legal.calc/rpc', { method: 'court_fee.court_fee', params: { amount_yuan: params.amount_yuan } }, signal, requestHeaders)
       result = { calculator: method, total_yuan: centsToYuanString(roundHalfUp(parseYuanToCents(fee.total_yuan, 'fee'), 3n)), basis: sources.court_fee, notes: ['按财产案件受理费三分之一，舍入到分；不纳入分摊。'] }
     }
     else if (method === 'court_fee.share') {
@@ -119,9 +110,9 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
       if (parties.some((party) => !party.name || party.amount < 0n)) throw calcError('分摊方须有名称和非负标的金额')
       const denominator = parties.reduce((sum, party) => sum + party.amount, 0n)
       if (!denominator) throw calcError('分摊标的额合计须大于零')
-      const fee = await runtimePost('/v1/juscite.legal.calc/rpc', { method: 'court_fee.court_fee', params }, signal)
+      const fee = await runtimeJson('/v1/juscite.legal.calc/rpc', { method: 'court_fee.court_fee', params }, signal, requestHeaders)
       const preservation = params.preservation_amount_yuan === undefined || params.preservation_amount_yuan === '' ? undefined
-        : await runtimePost('/v1/juscite.legal.calc/rpc', { method: 'court_fee.preservation', params: { amount_yuan: params.preservation_amount_yuan } }, signal)
+        : await runtimeJson('/v1/juscite.legal.calc/rpc', { method: 'court_fee.preservation', params: { amount_yuan: params.preservation_amount_yuan } }, signal, requestHeaders)
       const total = parseYuanToCents(fee.simplified_half_yuan ?? fee.total_yuan, 'fee') + parseYuanToCents(preservation?.total_yuan ?? '0', 'preservation')
       let weight = 0n, allocated = 0n
       const shares = parties.map((party) => {
@@ -154,20 +145,20 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
   }
   ctx.tools.register(defineTool({ name: 'calc_calculate', description: '法律工作台计算：先看计算器catalog/formula_lookup，按已选规则与具名数值算金额/日期并保留本机底稿。规则适用、事实、地区数据由调用方确认；不替代律师判断。',
     parameters: { method: { type: 'string', required: true, description: '计算方法（catalog 的 method id）。' }, params: { type: 'json', required: true, description: '该计算方法的完整输入。' }, case_id: { type: 'string', description: '可选案件关联。' } },
-    execute: (input, exec) => calculate(input, exec.signal), presentCall: () => ({ card: 'generic', title: '法律计算', kind: 'write' }) }))
+    execute: (input, exec) => calculate(input, exec.signal, { ...(ctx.connection.requestHeaders?.() ?? {}) }), presentCall: () => ({ card: 'generic', title: '法律计算', kind: 'write' }) }))
   ctx.tools.register(defineTool({ name: 'rate_lookup', description: '查询已核发行方LPR与银行公布表候选基准利率；LPR仅一年期和五年以上两档，超出已获取公布日范围拒绝外推，原始发行方核验状态单列。',
     parameters: { era: { type: 'string', enum: ['LPR', 'BENCHMARK'] }, date: { type: 'string' }, tenor: { type: 'string', description: '1y/5y+等实际公布档。' }, candidate: { type: 'boolean', description: '显式审阅未获发行方原文核验的候选；effective=false，禁止当作有效库。' } },
     execute: (input) => Promise.resolve(lookupRate(input, records())), presentCall: () => ({ card: 'generic', title: '利率查询', kind: 'read' }) }))
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
   const route = (name, methods, execute) => ctx.effect(() => ctx.connection.fetch.register({ path: `/api/juscite-calc/${name}`, methods, requestBody: 'buffered', fetch: async (request) => {
-    try { return await execute(request) } catch (error) {
+    try { const requestHeaders = { ...(ctx.connection.requestHeaders?.() ?? {}) }; return await execute(request, requestHeaders) } catch (error) {
       const status = error instanceof SyntaxError ? 400 : error.calcStatus ?? 502
       return status === 400 ? json({ ok: false, error: error.message, code: 'invalid_request', retryable: false, action: 'check_request' }, 400)
         : json({ error: { message: error.message } }, status)
     }
   } }))
   route('catalog', ['GET', 'HEAD'], async () => json({ ok: true, groups: CALCULATOR_GROUPS, methods: [...new Set([...LEGACY_METHODS, ...ARITHMETIC_METHODS, ...PURE_METHODS, 'period.generic', 'court_fee.share', 'court_fee.payment_order'])].map((id) => ({ id, fields: METHOD_FIELDS[id] ?? [], source: LEGACY_METHODS.includes(id) ? 'Q03 existing runtime' : 'calc plugin' })), rates: ratesSummary(records()) }))
-  route('calculate', ['POST'], async (request) => json(await calculate(await request.json(), request.signal)))
+  route('calculate', ['POST'], async (request, requestHeaders) => json(await calculate(await request.json(), request.signal, requestHeaders)))
   route('rates', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
     if (url.searchParams.has('date')) return json({ ok: true, quote: lookupRate({ date: url.searchParams.get('date'), era: url.searchParams.get('era') ?? 'LPR', tenor: url.searchParams.get('tenor') ?? '1y', candidate: url.searchParams.get('candidate') === 'true' }, records()) })
@@ -197,4 +188,5 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     if (url.searchParams.get('format') === 'base64') return json({ ok: true, filename, mime, base64: buffer.toString('base64') })
     return new Response(buffer, { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"` } })
   })
+  mountFinanceFace(db, route, runtimeJson)
 }

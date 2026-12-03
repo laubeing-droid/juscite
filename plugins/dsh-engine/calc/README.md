@@ -54,7 +54,7 @@
 
 输入错误返回400五字段 `{ok:false,error,code:"invalid_request",retryable:false,action:"check_request"}`。既有 RPC 内部令牌仅按现有进程注入方式使用，不记录/外发；未接线返回503。计算取消不保存历史。
 
-SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/juscite-calc/calc.db`，只存计算历史和公开利率缓存。案件、任务、提醒账不在本包建立。
+SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/juscite-calc/calc.db`，存计算历史、公开利率缓存和唯一费用台账。案件、任务、提醒账不在本包建立。
 
 ## 正常计算器页面（#144）
 
@@ -63,6 +63,24 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 十三组以正常字段、分段/分摊增行、期间口径选择与日期控件输入；JSON只作内部传输。LPR条、逐笔四倍试算共用本包同一报价源。结果显示金额、步骤、依据与限制；法条按钮读取现有 laws 域 `/v1/juscite.law.library/documents/标题/articles`，不建立第二份法条库。无法读取本机法源时显示真实错误，官方来源链接仍具名；法规镜像真实性和个案适用不能由界面连通测试代证。
 
 本机历史按案件过滤，支持重开、整页刷新保留、确认清空及 XLSX 下载。深浅主题使用现行 `--ds-*` 变量，含实际 `--ds-accent-foreground`。取消未提交表单不生成底稿；逐笔计算可停止后续笔，已完成笔保留并告知。
+
+## 营收、费用与业务统计（#144）
+
+同一 client 另注册“营收分析”和“业务统计”两个应用页面。现行仓库无既有费用表，`fees` 是本产品唯一费用台账，仍在上述 calc.db，备份归属 `calculations-db`。金额为整型分字符串；汇总全部 BigInt，不使用浮点或 SQLite REAL 求和。案件及程序名称从既有 cases workbench 读面消费，不复制案件库或另造程序账。
+
+| 路由后缀 | 动词 | 合同 |
+|---|---|---|
+| `fees` | GET/HEAD | 费用行，`case_id`精确筛选。 |
+| `fees/save` | POST | `name/amount_cents/kind/status`，日期及来源；编辑须`id/expected_revision`。`kind=income/expense/advance`；收入/垫付为`pending/received`，支出为`pending/paid`。 |
+| `fees/state` | POST | `id/expected_revision/status`；已收须`received_on`，已付须`paid_on`；改回待收会清到账日，垫付付款日仍保留。 |
+| `fees/delete` | POST | `id/expected_revision`；移出台账及统计，保留删除标记供同源幂等。 |
+| `fees/source-close` | POST | 来源实际持久结案后调用：`source_type=case/consultation,source_id,name,amount_cents,closed_on,received_on?,case_id?,notes?`。`source_key`原子唯一防重；案件来源还核现行案件状态/结案日，强制关联来源案件；咨询来源由实际结案调用方保证事件归属，不伪称已读不存在的咨询域。删除后重复事件不复活。 |
+| `revenue` | GET/HEAD | 当前四卡及12个月实收趋势，同源供首页；可按`case_id`筛选，`year`仅选趋势范围。 |
+| `statistics` | GET/HEAD | 五维页面消费，`year/case_id`；年度四卡/表/折线、案件结构和当前在办承办人负荷。 |
+
+本月/本年实收只计律师费等收入的到账日，垫付收回不算收入。待收包含已发生未收回的收入和垫付，分项同时显示。已付为累计实际支出及垫付款，按付款日。年度待收按发生年展示当前余额，不是历史年末快照；未标日期不猜测归年，页面列缺失提示。年份筛选同时作用于卡、折线及明细。案源转化当前仍缺案源数据分母，明确 UNKNOWN，不能拿收案数冒充转化率；待案件域正式提供合同后接续，不能据此宣称 #144 全部完成。
+
+每个 G2/工具入口复制一次已准入 `ctx.connection.requestHeaders?.()`，沿参数传至 Q03/案件/期间回环。仅透传 cookie 白名单，最终目标限 `http://127.0.0.1`，`redirect:'error'`，不读全局 cookie、不存审计/历史。缺该 face 的旧测试上下文返回空头兼容；真实账户保护由平台准入，不设裸 bearer 绕过。发行方利率 fetch 不接收账户 headers。
 
 ## 来源与覆盖
 
@@ -76,9 +94,13 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 
 ## 定向验证
 
-- `node probes/probe-113-calc-toolface.mjs`：真实挂载、五工具、六插件API、审批、原算术/负向/退役。全池数量由集成人独立重锚。
+- `node probes/probe-113-calc-toolface.mjs`：真实挂载、五工具、十四插件API、审批、原算术/负向/退役。全池数量由集成人独立重锚。
 - `node probes/probe-126-calculators.mjs`：读取原104的23条未改基准过真实runner、30例独立新增期望、360期等额本息逐行对Python Decimal、真实DSH/Q03适配、13组表单、历史/XLSX、来源拒绝与刷新恢复。只用合成隔离根。
 - `node probes/probe-160-generic-period.mjs`：通用期间行为与原预设冻结状态。
 - `node probes/probe-144-calculator-ui.mjs`：真实 AppDrawer/SlotOutlet、实际插件挂载/Q03 RPC/laws域合成镜像，走13组入口、表单、逐笔LPR、回链、下载、刷新、跨案件、取消/清空、错误及深浅主题；不启动生产账户或安装包。
+
+- `node probes/probe-144-finance.mjs`：独立四卡/年度对账、精确整数分、状态机、同源并发幂等、删除/重开、来源和调用头合同。
+- `node probes/probe-144-finance-ui.mjs`：正常应用入口走咨询费500到账/回退、垫付/支出、跨案件、刷新、五tab/年份、图表/明细及删除取消。
+- `node probes/probe-144-calc-transport.mjs`：合成账户 cookie 白名单、并发上下文隔离、无上下文不取 cookie、外部目标/重定向拒绝；不代证平台实际账户准入。
 
 法律适用、地区数据真实性、最终候选正常UI/Office打开、整包门禁与清洁系统安装不是这些专项探针的通过结论。当前仍保留基准25行发行方核验的精确余项。
