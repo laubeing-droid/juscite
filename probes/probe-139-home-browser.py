@@ -36,7 +36,7 @@ with sync_playwright() as p:
         check('four-stage-real-funnel',home.locator('.juscite-home-funnel>div').count()==4 and '潜在线索' in home.locator('.juscite-home-funnel').inner_text())
         check('distinct-urgent-and-week-reminders','逾期 1' in home.get_by_role('heading',name='今日必办',exact=True).locator('../..').inner_text() and '合成首页待办0' not in home.get_by_role('heading',name='本周提醒 · 今日起7日',exact=True).locator('../..').inner_text())
         check('three-near-fourteen-day-hearings',home.get_by_role('heading',name='未来14天开庭',exact=True).locator('../..').locator('li').count()==3)
-        check('unimplemented-intake-shortcut-explicitly-disabled',home.get_by_role('button',name='智能录入建档',exact=True).is_disabled())
+        check('intake-shortcut-has-real-registered-owner',home.get_by_role('button',name='智能录入建档',exact=True).is_enabled() and page.evaluate("window.__slots.some(x=>x.key==='case-intake'&&x.scope==='application')"))
         home.get_by_role('heading',name='法院 Top5',exact=True).locator('../..').get_by_role('button',name='合成法院甲',exact=True).click()
         page.wait_for_function("window.__navigation?.value?.filters?.court==='合成法院甲'")
         page.wait_for_timeout(350)
