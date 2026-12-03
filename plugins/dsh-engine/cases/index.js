@@ -94,6 +94,7 @@ import { mountLeadWorkspace } from './leads.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
 import { mountContractReviews } from './contract-reviews.js'
+import { mountContacts } from './contacts.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -213,6 +214,7 @@ export function apply(ctx, config) {
   mountLeadWorkspace(ctx, registry, workbench)
   mountConsultations(ctx, registry)
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
+  mountContacts(ctx, registry)
 }
 
 // ---------------------------------------------------------------------------
