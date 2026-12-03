@@ -30,6 +30,9 @@ export const KEYED_SLOT_KEYS: ReadonlySet<SlotKey> = new Set<SlotKey>(['tool.cal
 /** DSH register 声明形状（slots.md:44-53 实录形状的子集）。 */
 export interface DshSlotDeclaration {
   name: string
+  /** Business application pages survive conversation changes; default remains session. */
+  scope?: 'session' | 'application'
+  category?: string
   /** keyed 族必填（tool.call.toolview=wire 工具名；sidebar.pages=页面 id）。 */
   key?: string
   id: string
@@ -136,8 +139,9 @@ export function clearSessionScope(): void {
   let changed = false
   for (const family of families.values()) {
     if (family.entries.length > 0) {
-      family.entries = []
-      changed = true
+      const kept = family.entries.filter((entry) => entry.decl.scope === 'application')
+      if (kept.length !== family.entries.length) changed = true
+      family.entries = kept
     }
   }
   if (changed) bump()

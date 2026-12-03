@@ -109,6 +109,8 @@ function buildLocaleFace(): {
 
 interface Registration {
   name: string
+  scope?: 'session' | 'application'
+  category?: string
   key?: string
   id?: string
   order?: number
@@ -131,8 +133,14 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<
         if (typeof component !== 'function') {
           throw new Error('bridge_bad_slot_registration: register requires a component factory (props => element)')
         }
+        if (decl.scope !== undefined && (decl.scope !== 'session' && decl.scope !== 'application'
+          || decl.scope === 'application' && decl.name !== 'sidebar.pages')) {
+          throw new Error('bridge_bad_slot_registration: application scope is only available to sidebar.pages')
+        }
         const normalized: DshSlotDeclaration = {
           name: decl.name,
+          ...(decl.scope !== undefined ? { scope: decl.scope } : {}),
+          ...(typeof decl.category === 'string' ? { category: decl.category } : {}),
           id: typeof decl.id === 'string' && decl.id ? decl.id : pluginId,
           ...(decl.key !== undefined ? { key: decl.key } : {}),
           ...(decl.order !== undefined ? { order: decl.order } : {}),

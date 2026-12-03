@@ -7,17 +7,22 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client/cases-client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
+    "registry.js",
+    "workbench.js",
+    "client/",
     "cordis.patch.yml",
     "README.md",
     "upstream/"
   ],
   "license": "MIT",
   "dsh": {
+    "client": { "platform": "web" },
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"

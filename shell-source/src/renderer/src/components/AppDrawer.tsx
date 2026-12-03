@@ -100,9 +100,10 @@ type Props = {
   open: boolean
   entries: AppDrawerEntry[]
   onClose: () => void
+  onOpenPluginPage?: (key: string) => void
 }
 
-export function AppDrawer({ open, entries, onClose }: Props): ReactElement | null {
+export function AppDrawer({ open, entries, onClose, onOpenPluginPage }: Props): ReactElement | null {
   const { t } = useTranslation('common')
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState<string[]>(() => readIdList(PINNED_KEY))
@@ -134,13 +135,13 @@ export function AppDrawer({ open, entries, onClose }: Props): ReactElement | nul
       return {
         id: `plugin:${slotEntry.decl.key ?? slotEntry.decl.id}`,
         label,
-        category: 'knowledge' as AppCategory,
-        enabled: true,
-        open: () => undefined
+        category: Object.hasOwn(CATEGORY_LABELS, slotEntry.decl.category ?? '') ? slotEntry.decl.category as AppCategory : 'knowledge',
+        enabled: Boolean(onOpenPluginPage),
+        open: () => onOpenPluginPage?.(slotEntry.decl.key ?? slotEntry.decl.id)
       }
     })
     return [...entries, ...pluginEntries]
-  }, [entries, pluginPages])
+  }, [entries, pluginPages, onOpenPluginPage])
 
   const filtered = useMemo(() => {
     return allEntries.filter((entry) => entry.enabled && entryMatchesQuery(entry, query))

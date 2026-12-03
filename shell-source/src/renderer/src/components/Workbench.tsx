@@ -51,6 +51,7 @@ import { RuntimeBanner } from './RuntimeBanner'
 import { RightPanelDock } from './RightPanelDock'
 import { ActivityRail } from './ActivityRail'
 import { AppDrawer, type AppDrawerEntry } from './AppDrawer'
+import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
 import { useWorkbenchLayout } from './workbench-layout'
 import { useWorkbenchPlanController } from './workbench-plan-controller'
 import type { DataComplianceSection, DesensitizeSection } from './data-compliance/DataCompliancePanel'
@@ -334,6 +335,9 @@ export function Workbench(): ReactElement {
   const [connectPhoneSidebarOpen, setConnectPhoneSidebarOpen] = useState(false)
   // #155 U6 应用抽屉 + 窄窗覆盖态（覆盖判定在布局钩子之后结合 rightPanelVisible）
   const [appsDrawerOpen, setAppsDrawerOpen] = useState(false)
+  const [applicationPage, setApplicationPage] = useState<string | null>(null)
+  const applicationPages = useSlotEntries('sidebar.pages')
+  useEffect(() => { setApplicationPage(null) }, [route, activeThreadId])
   const [containerWidth, setContainerWidth] = useState(() => window.innerWidth)
   const [runtimeLogPath, setRuntimeLogPath] = useState('')
   const [conversationFilePreviewAttachment, setConversationFilePreviewAttachment] = useState<ConversationFile | null>(null)
@@ -1516,12 +1520,14 @@ export function Workbench(): ReactElement {
         open={appsDrawerOpen}
         entries={appDrawerEntries}
         onClose={() => setAppsDrawerOpen(false)}
+        onOpenPluginPage={setApplicationPage}
       />
 
       {!leftSidebarCollapsed ? (
         <>
           <div className="min-h-0 shrink-0" style={{ width: leftSidebarWidth }}>
             <Sidebar
+              onApplicationPageOpen={setApplicationPage}
               threads={codeThreads}
               activeThreadId={activeThreadId}
               activeView={sidebarView}
@@ -1576,7 +1582,16 @@ export function Workbench(): ReactElement {
           route === 'plugins' ? 'px-0' : ''
         }`}
       >
-        {route === 'plugins' ? (
+        {applicationPage && applicationPages.some((entry) => entry.decl.key === applicationPage) ? (
+          <div className="ds-no-drag flex min-h-0 flex-1 flex-col" data-application-page={applicationPage}>
+            <div className="shrink-0 border-b border-ds-border px-4 py-2">
+              <button type="button" onClick={() => setApplicationPage(null)} className="rounded px-2 py-1 text-[13px] hover:bg-ds-hover">返回工作台</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <SlotOutlet slot="sidebar.pages" keyedValue={applicationPage} ownerProps={{ activeThreadId }} />
+            </div>
+          </div>
+        ) : route === 'plugins' ? (
           <>
             <div className="ds-no-drag shrink-0 px-4 pt-4">
               <SidebarTitlebarToggleButton
