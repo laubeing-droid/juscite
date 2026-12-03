@@ -164,7 +164,7 @@ try {
       const refreshed=await call('/api/juscite-butler/notifications/refresh',{})
       check('authorized real source aggregation includes own task and actual schedule owner',()=>ok(refreshed.status===200&&refreshed.value.counts.todo===1&&refreshed.value.counts.deadline===2&&seen.every(value=>value===cookie)))
       check('calc availability does not hide PARTIAL missing-date evidence',()=>ok(refreshed.value.available.advance&&refreshed.value.sourceStatus.advance.completeness==='PARTIAL'&&refreshed.value.sourceStatus.advance.partial.missing_due_on===2))
-      check('unimplemented intake/lead/hearing honestly unavailable',()=>ok(!refreshed.value.available.intake&&!refreshed.value.available.lead&&!refreshed.value.available.hearing))
+      check('unimplemented intake/lead unavailable while actual hearing owner is available',()=>ok(!refreshed.value.available.intake&&!refreshed.value.available.lead&&refreshed.value.available.hearing))
       const listed=await call('/api/juscite-butler/notifications')
       check('normal notification route uses exact pagination shape and hides signature',()=>ok(listed.status===200&&listed.value.items.length===5&&listed.value.items.every(row=>!Object.hasOwn(row,'signature'))))
       const read=await call('/api/juscite-butler/notifications/read',{all_active:true})

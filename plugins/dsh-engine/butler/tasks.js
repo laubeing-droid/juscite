@@ -698,5 +698,11 @@ export function mountTasksFace(ctx, config, deps = {}) {
   })
 
 
+  tasksRoute('/tasks/calendar', ['GET', 'HEAD'], request => {
+    const from=q(request,'from'),to=q(request,'to')
+    if(!validDate(from||'')||!validDate(to||'')||to<from||Date.parse(to)-Date.parse(from)>62*86400000)throw new TasksApiError('validation_error','待办日历须指定不超过63天的有效日期范围')
+    const tasks=db.prepare("SELECT id,title,due date,case_id caseId,status FROM tasks WHERE status='queued' AND due>=? AND due<=? ORDER BY due,id").all(from,to)
+    return{ok:true,tasks,total:tasks.length,from,to}
+  })
   return { svc, db }
 }
