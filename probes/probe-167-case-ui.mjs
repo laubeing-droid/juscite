@@ -89,12 +89,13 @@ try {
   await page.getByRole('button', { name: '新建案件', exact: true }).click();
   await page.getByLabel('案名').fill('合成案件UI甲'); await page.getByLabel('委托人', { exact: false }).fill('合成委托方甲');
   await page.getByLabel('案号', { exact: true }).fill('(2026)示民初101号'); await page.getByLabel('我方角色').fill('原告代理人');
+  await page.getByRole('button',{name:'保存案件',exact:true}).click();check('amount-required','unknown amount is not silently recorded as zero before explicit human entry',await page.getByLabel('标的额（元）').evaluate(input=>input.validity.valueMissing)&&await page.evaluate(async()=>{const r=await fetch('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases');return(await r.json()).cases.length===0}));
   await page.getByLabel('标的额（元）').fill('500000.00'); await page.getByRole('button', { name: '保存案件', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '案件已保存' }).waitFor();
   check('create-ui', 'form persists correct amount and exposes 23 work nodes', await page.getByText('500000.00', { exact: true }).count() === 1 && await page.getByRole('checkbox').count() === 23);
   await page.screenshot({ path: join(artifacts, 'case-created.png'), fullPage: true });
-  const node = page.getByRole('checkbox', { name: '完成收案核对', exact: true }); await node.click(); await page.waitForLoadState('networkidle');
-  await page.waitForFunction(() => { const node = document.querySelector('input[aria-label="完成收案核对"]'); return node?.checked && node?.disabled; });
+  const targetNodeId=await page.locator('[data-case-node-id]').first().getAttribute('data-case-node-id'),node=page.locator('[data-case-node-id="'+targetNodeId+'"] input[type=checkbox]'); await node.click(); await page.waitForLoadState('networkidle');
+  await page.waitForFunction(id=>{const node=document.querySelector('[data-case-node-id="'+id+'"] input[type=checkbox]');return node?.checked&&!node?.disabled},targetNodeId);
   check('complete-node', 'node completion is saved through existing case API', await node.isChecked());
   await page.getByRole('tab', { name: '办案笔记', exact: true }).click(); await page.getByLabel('新增办案笔记').fill('仅属于UI甲的合成笔记');
   await page.getByRole('button', { name: '保存笔记', exact: true }).click(); await page.getByText('仅属于UI甲的合成笔记', { exact: true }).waitFor();

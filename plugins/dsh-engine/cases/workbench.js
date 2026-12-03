@@ -40,7 +40,7 @@ const PROCEDURE_NODES = {
   nonlitigation: { 6: '项目范围核对', 9: '服务成果初稿', 18: '服务交付记录', 19: '委托人反馈' },
 }
 const invalid = (message) => new NamedApiError('invalid_request', message, 400)
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8','cache-control':'no-store' } })
 export function requireCalendarDate(value, label) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw invalid(`${label} 不是有效日期`)
   const date = new Date(`${value}T00:00:00Z`)
@@ -68,6 +68,17 @@ function validate(input) {
 
 export function createCaseWorkbench(cases, clients) {
   const db = cases.db
+  // Only exact full legacy templates receive a provenance key; customized nodes
+  // keep their original IDs/facts. New templates have one key per case/type/step.
+  for(const {id}of db.prepare('SELECT id FROM cases').all()){
+    const existing=db.prepare('SELECT * FROM case_stage_events WHERE case_id=? ORDER BY created_at,id').all(id)
+    if(existing.length&&existing.every(node=>node.position===0))existing.forEach((node,index)=>db.prepare('UPDATE case_stage_events SET position=? WHERE id=?').run(index+1,node.id))
+    const groups=new Map();for(const node of existing)if(!node.template_key){const group=groups.get(node.created_at)||[];group.push(node);groups.set(node.created_at,group)}
+    for(const group of groups.values())if(group.length===23){
+      const matches=[];for(const type of Object.keys(PROCEDURES)){const names=COMMON_NODES.map((name,index)=>PROCEDURE_NODES[type][index]||name);for(const prefix of ['',PROCEDURES[type]+'：'])if(names.every(name=>group.filter(node=>node.name===prefix+name).length===1))matches.push({type,names,prefix})}
+      if(matches.length===1){const {type,names,prefix}=matches[0];names.forEach((name,index)=>{const node=group.find(node=>node.name===prefix+name),key=type+':'+index;if(!db.prepare('SELECT id FROM case_stage_events WHERE case_id=? AND template_key=?').get(id,key))db.prepare('UPDATE case_stage_events SET template_key=? WHERE id=?').run(key,node.id)})}
+    }
+  }
   const detail = (id) => {
     const row = cases.get(id)
     if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
@@ -103,10 +114,12 @@ export function createCaseWorkbench(cases, clients) {
         db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')},updated_at=?,revision=revision+? WHERE id=?`)
           .run(input.title.trim(), input.party.trim(), input.caseNo || null, input.owner || null,
             ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'agency_fee_cents' ? current?.agency_fee_cents ?? '' : k === 'amount_cents' ? 0 : '')), Date.now(), isNew ? 0 : 1, row.id)
-        if (isNew || current.case_type !== input.case_type) {
-          const insert = db.prepare("INSERT INTO case_stage_events(id,case_id,name,status,due_date,completed_at,created_at) VALUES(?,?,?,'open',NULL,NULL,?)")
+        const applied=!isNew&&(db.prepare("SELECT id FROM case_stage_events WHERE case_id=? AND template_key LIKE ? LIMIT 1").get(row.id,input.case_type+':%')||db.prepare("SELECT id FROM audit_events WHERE subject=? AND kind IN ('case.workbench.create','case.workbench.update') AND json_extract(payload_json,'$.procedure')=? LIMIT 1").get(row.id,input.case_type))
+        if ((isNew || current.case_type !== input.case_type)&&!applied) {
+          const insert = db.prepare("INSERT INTO case_stage_events(id,case_id,name,status,due_date,completed_at,created_at,position,template_key) VALUES(?,?,?,'open',NULL,NULL,?,?,?) ON CONFLICT(case_id,template_key) WHERE template_key<>'' DO NOTHING")
           const createdAt = Date.now()
-          COMMON_NODES.forEach((name, index) => insert.run(`stage_${row.id}_${String(index).padStart(2, '0')}_${randomUUID()}`, row.id, `${isNew ? '' : PROCEDURES[input.case_type] + '：'}${PROCEDURE_NODES[input.case_type][index] || name}`, createdAt))
+          const start=Number(db.prepare('SELECT COALESCE(MAX(position),0) n FROM case_stage_events WHERE case_id=?').get(row.id).n)
+          COMMON_NODES.forEach((name, index) => insert.run(`stage_${row.id}_${String(index).padStart(2, '0')}_${randomUUID()}`, row.id, `${isNew ? '' : PROCEDURES[input.case_type] + '：'}${PROCEDURE_NODES[input.case_type][index] || name}`, createdAt,start+index+1,input.case_type+':'+index))
         }
         const party = db.prepare(`INSERT INTO case_parties(id,case_id,name,role,client_name,created_at) VALUES(?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET name=excluded.name,client_name=excluded.client_name`)
@@ -135,6 +148,18 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   const service = createCaseWorkbench(cases, clients)
   const requests=new Set(),controllers=new Set();let closing=false
   const headers=()=>({...ctx.connection.requestHeaders?.()??{}})
+  const nodeOf=input=>{if(typeof input?.caseId!=='string'||typeof input.nodeId!=='string')throw invalid('请指定案件与真实节点');const owner=service.detail(input.caseId),node=owner.nodes.find(node=>node.id===input.nodeId&&node.caseId===input.caseId);if(!node)throw new NamedApiError('not_found','节点不存在或不属于本案',404);return{owner,node}}
+  const ownerRows=async(kind,caseId,requestHeaders,signal)=>{
+    const paths={tasks:'/v1/dsh/plugin-api/api/juscite-butler/tasks/board',deadlines:'/v1/dsh/plugin-api/api/juscite-schedule-links/deadlines',hearings:'/v1/dsh/plugin-api/api/juscite-schedule-links/hearings'},rows=[],ids=new Set()
+    for(let page=1;;page++){
+      const result=await businessRequest(paths[kind]+'?'+new URLSearchParams({caseId,status:'all',page:String(page),pageSize:'100'}),undefined,requestHeaders,signal),values=result[kind]
+      if(!Array.isArray(values)||!Number.isSafeInteger(result.total)||result.total<0||result.page!==page)throw new NamedApiError('dependency_invalid','关联拥有者未返回有效分页',502)
+      for(const row of values){if(typeof row?.id!=='string'||row.caseId!==caseId||ids.has(row.id))throw new NamedApiError('dependency_invalid','关联拥有者返回重复或异案来源，未接纳为本案数据',502);ids.add(row.id);rows.push(row)}
+      if(rows.length>result.total)throw new NamedApiError('dependency_invalid','读取期间关联来源数量变更，请刷新复核',502)
+      if(rows.length===result.total)return rows
+      if(!values.length)throw new NamedApiError('dependency_invalid','关联拥有者分页不完整，未把缺页当空态',502)
+    }
+  }
   const syncFee=async(id,requestHeaders,signal)=>{
     const row=service.detail(id).case
     if(!['closed','archived'].includes(row.case_status)||!row.closed_on)throw invalid('案件须先持久保存实际结案状态及结案日期，不提前入账')
@@ -154,7 +179,7 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     path: `/api/juscite-cases/workbench${path}`, methods, requestBody: 'buffered',
     fetch(request) {
       const controller=new AbortController();controllers.add(controller)
-      const action=(async()=>{try{if(closing)throw new NamedApiError('case_closing','案件服务正在退出',503);return json(await handler(request,AbortSignal.any([request.signal,controller.signal])))}catch(error){return json({code:error.code||'internal_error',message:error.message,...(error.extra||{})},error instanceof SyntaxError?400:error.status||500)}})()
+      const action=(async()=>{try{if(closing)throw new NamedApiError('case_closing','案件服务正在退出',503);if(request.signal.aborted)throw invalid('操作已取消，未继续写入');return json(await handler(request,AbortSignal.any([request.signal,controller.signal])))}catch(error){return json({code:error.code||'internal_error',message:error.message,...(error.extra||{})},error instanceof SyntaxError?400:error.status||500)}})()
       requests.add(action);action.finally(()=>{requests.delete(action);controllers.delete(controller)});return action
     },
   }))
@@ -165,6 +190,47 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     return { cases: rows, count: rows.length }
   })
   route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
+  route('/links',['GET','HEAD'],async(request,signal)=>{
+    const requestHeaders=headers(),caseId=new URL(request.url).searchParams.get('caseId');service.detail(caseId)
+    const available={},partial={},value={};await Promise.all(['tasks','deadlines','hearings'].map(async kind=>{try{value[kind]=await ownerRows(kind,caseId,requestHeaders,signal);available[kind]=true}catch(error){value[kind]=null;available[kind]=false;partial[kind]=error.message}}))
+    return{caseId,...value,available,...(Object.keys(partial).length?{partial}:{}),scope:'待办只在Butler，期限和庭期只在schedule；期限按真实nodeId关联，庭期仅按caseId，不猜节点或法律日期。'}
+  })
+  route('/node',['POST'],async request=>{
+    const input=await request.json();nodeOf(input)
+    if(!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<1)throw invalid('调整节点须携带案件expectedRevision')
+    if(input.name!==undefined&&(typeof input.name!=='string'||!input.name.trim()))throw invalid('节点名称不能为空')
+    if(input.dueDate!==undefined&&input.dueDate!==null)requireCalendarDate(input.dueDate,'工作清单日期')
+    if(input.move!==undefined&&!['up','down'].includes(input.move))throw invalid('节点移动方向无效')
+    return cases.mutateCase(input.caseId,input.expectedRevision,()=>{
+      const before=cases.getStage(input.nodeId),name=input.name===undefined?before.name:input.name.trim(),due=input.dueDate===undefined?before.dueDate:input.dueDate,ordered=cases.listStages(input.caseId),index=ordered.findIndex(row=>row.id===before.id),next=index+(input.move==='up'?-1:1),move=!!input.move&&next>=0&&next<ordered.length
+      if(name!==before.name||due!==before.dueDate||move){cases.db.prepare('UPDATE case_stage_events SET name=?,due_date=? WHERE id=? AND case_id=?').run(name,due,before.id,input.caseId);if(move){[ordered[index],ordered[next]]=[ordered[next],ordered[index]];ordered.forEach((row,position)=>cases.db.prepare('UPDATE case_stage_events SET position=? WHERE id=?').run(position+1,row.id))}cases.db.prepare('UPDATE cases SET revision=revision+1,updated_at=? WHERE id=?').run(Date.now(),input.caseId);cases.appendAudit('case.node.adjust',before.id,{caseId:input.caseId,before,name,dueDate:due,move:move?input.move:null,legalDeadlineChanged:false})}
+      return service.detail(input.caseId)
+    })
+  })
+  route('/node-task',['POST'],async(request,signal)=>{
+    const requestHeaders=headers(),input=await request.json(),{node}=nodeOf(input),tasks=await ownerRows('tasks',input.caseId,requestHeaders,signal),existing=tasks.find(task=>task.origin?.kind==='case-node'&&task.origin.id===node.id&&task.origin.action==='execute')
+    if(node.status==='done'&&!existing)throw invalid('已完成节点不自动新建待办；需要办理时先恢复真实节点')
+    if(input.priority!==undefined&&!['low','normal','high'].includes(input.priority))throw invalid('待办优先级无效')
+    const result=await businessRequest('/v1/dsh/plugin-api/api/juscite-butler/tasks/derive',{origin:{kind:'case-node',id:node.id,action:'execute'},caseId:input.caseId,title:node.name,...(node.dueDate?{due:node.dueDate}:{}),priority:input.priority||'normal'},requestHeaders,signal)
+    if(typeof result.task?.id!=='string'||result.task.caseId!==input.caseId)throw new NamedApiError('dependency_invalid','待办拥有者未返回同案真实事项',502)
+    let task=result.task,taskSync,partial
+    try{const current=cases.getStage(node.id),synced=await businessRequest('/v1/dsh/plugin-api/api/juscite-butler/tasks/derive-state',{origin:{kind:'case-node',id:node.id,action:'execute'},caseId:input.caseId,status:current.status==='done'?'done':'queued'},requestHeaders,signal);if(synced.task?.id!==result.task.id||typeof synced.applied!=='boolean')throw new NamedApiError('dependency_invalid','待办状态拥有者回执无效，未确认同步',502);task=synced.task;taskSync={status:'ready',applied:synced.applied,reason:synced.reason}}
+    catch(error){taskSync={status:'pending'};partial={task:'真实待办已关联，最新节点状态尚待同步：'+error.message+'；可在节点同步，不重复创建。'}}
+    return{...service.detail(input.caseId),task,created:result.created,taskSync,...(partial?{partial}:{})}
+  })
+  route('/node-state',['POST'],async(request,signal)=>{
+    const requestHeaders=headers(),input=await request.json(),{owner,node}=nodeOf(input)
+    if(!['open','done'].includes(input.status))throw invalid('节点状态只能为open或done')
+    if(!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<1||input.expectedRevision>owner.case.revision)throw invalid('节点状态须携带有效案件expectedRevision')
+    if(node.status!==input.status)cases.mutateCase(input.caseId,input.expectedRevision,()=>{cases.db.prepare('UPDATE case_stage_events SET status=?,completed_at=? WHERE id=? AND case_id=?').run(input.status,input.status==='done'?Date.now():null,node.id,input.caseId);cases.db.prepare('UPDATE cases SET revision=revision+1,updated_at=? WHERE id=?').run(Date.now(),input.caseId);cases.appendAudit('case.node.state',node.id,{caseId:input.caseId,before:node.status,after:input.status,legalDeadlineChanged:false})})
+    try{
+      const tasks=await ownerRows('tasks',input.caseId,requestHeaders,signal),task=tasks.find(task=>task.origin?.kind==='case-node'&&task.origin.id===node.id&&task.origin.action==='execute')
+      if(!task)return{...service.detail(input.caseId),task:null,taskSync:{status:'not_derived'}}
+      const result=await businessRequest('/v1/dsh/plugin-api/api/juscite-butler/tasks/derive-state',{origin:{kind:'case-node',id:node.id,action:'execute'},caseId:input.caseId,status:input.status==='done'?'done':'queued'},requestHeaders,signal)
+      if(result.task?.id!==task.id||typeof result.applied!=='boolean')throw new NamedApiError('dependency_invalid','待办状态拥有者回执无效，未确认同步',502)
+      return{...service.detail(input.caseId),task:result.task,taskSync:{status:'ready',applied:result.applied,reason:result.reason}}
+    }catch(error){return{...service.detail(input.caseId),taskSync:{status:'pending'},partial:{task:'节点状态已保存，待办关联或状态尚待同步：'+error.message+'；可重试同一状态，不重写节点事实。'}}}
+  })
   route('/save', ['POST'], async(request,signal)=>{const requestHeaders=headers(),result=service.save(await request.json());return['closed','archived'].includes(result.case.case_status)&&result.case.closed_on?syncFee(result.case.id,requestHeaders,signal):result})
   route('/closure-fee',['GET','HEAD','POST'],async(request,signal)=>{
     const requestHeaders=headers()
