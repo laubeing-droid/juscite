@@ -116,6 +116,9 @@ describe('registered business page navigation', () => {
     try {
       expect(actions.openApplicationPage('case-page', { caseId: 'synthetic-case', sourceId: 'reminder-1' })).toBe(true)
       expect(state).toMatchObject({ route: 'chat', applicationPage: 'case-page', activeThreadId: 'case-thread', navigationTarget: { caseId: 'synthetic-case', sourceId: 'reminder-1' } })
+      const target = { section: 'history' as const, filters: { court: '合成法院', ourRole: '原告', ignored: 'discard' }, ignored: 'discard' }
+      expect(actions.openApplicationPage('case-page', target)).toBe(true)
+      expect(state.navigationTarget).toEqual({ section: 'history', filters: { court: '合成法院', ourRole: '原告' } })
       expect(actions.openApplicationPage(null)).toBe(true)
       expect(state.applicationPage).toBe(null)
       expect(state.navigationTarget).toBeUndefined()
