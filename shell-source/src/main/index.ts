@@ -29,6 +29,7 @@ import { RuntimeSupervisor } from './runtime-client.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
 import { McpConfigurationOwner } from './mcp-configuration.js';
+import { AnonymizerConfigurationOwner } from './anonymizer-configuration.js';
 import { backupRecoveryPath, createBackupBridge } from './backup-bridge.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
@@ -150,13 +151,18 @@ const officePython = app.isPackaged ? join(process.resourcesPath, 'office-runtim
 const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
   bundledPath: app.isPackaged ? join(appRoot, 'juscite', 'plugins', 'dsh-engine', 'plugins.json') : join(appRoot, '..', 'plugins', 'dsh-engine', 'plugins.json'),
   overridePath: process.env.JUSCITE_PLUGINS_MANIFEST });
+const privateNodeExecutable = app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe');
+const anonymizerConfiguration = new AnonymizerConfigurationOwner({ manifest: pluginConfiguration, dataDir: runtimeDataDir,
+  root: app.isPackaged ? join(process.resourcesPath, 'anonymizer-runtime') : join(appRoot, '..', 'vendor', 'anonymizer-runtime'), nodeExecutable: privateNodeExecutable,
+  compliance: { webRoot: app.isPackaged ? join(appRoot, 'vendor', 'data-compliance-review-codex', 'data-compliance-web') : join(appRoot, '..', 'packaging', 'assets-src', 'vendor', 'data-compliance-review-codex', 'data-compliance-web'),
+    pythonExecutable: app.isPackaged ? join(process.resourcesPath, 'office-runtime', 'python', 'python.exe') : join(appRoot, '..', 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe') } });
 const runtime = new RuntimeSupervisor({
   mcpConfigurationPath: () => mcpConfiguration.ensure(),
   appRoot,
-  pluginsManifestPath: () => pluginConfiguration.ensure(),
+  pluginsManifestPath: () => { anonymizerConfiguration.ensure(); return pluginConfiguration.ensure(); },
   maintenanceBlocked: () => existsSync(backupRecoveryPath(runtimeDataDir)),
   officePython,
-  nodeExecutable: app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe'),
+  nodeExecutable: privateNodeExecutable,
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
   // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
   dataDir: runtimeDataDir,
@@ -557,6 +563,7 @@ async function bootstrap(): Promise<void> {
     runtime,
     maintenance,
     mcpConfiguration,
+    anonymizerConfiguration,
     files,
     updater,
     templates,

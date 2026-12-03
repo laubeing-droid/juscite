@@ -31,6 +31,7 @@ import type { LogSink } from './logs.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
 import type { BackupBridge } from './backup-bridge.js';
 import type { McpConfigurationOwner } from './mcp-configuration.js';
+import type { AnonymizerConfigurationOwner } from './anonymizer-configuration.js';
 import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInside, type WorkspaceFiles } from './files.js';
 // 【批6-04（issue #18）H3 退役注记：git:* 3 通道（原经 ./git.js 承接）随业主
 // 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役；改稿留痕需求走文档
@@ -57,6 +58,7 @@ export interface ShellContext {
   runtime: RuntimeSupervisor;
   maintenance?: BackupBridge;
   mcpConfiguration?: McpConfigurationOwner;
+  anonymizerConfiguration?: AnonymizerConfigurationOwner;
   files: WorkspaceFiles;
   updater: Updater;
   /** Shell-owned authoring collections (see local-store.ts for placement note). */
@@ -130,6 +132,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('deepseek:config:read', async () => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     return ctx.mcpConfiguration.get((await ctx.runtime.checkAccess(true)).ok);
+  });
+  put('anonymizer:configuration:get', () => {
+    if (!ctx.anonymizerConfiguration) throw new Error('anonymizer_configuration_owner_unavailable');
+    return ctx.anonymizerConfiguration.get();
+  });
+  put('anonymizer:configuration:set', async payload => {
+    if (!ctx.anonymizerConfiguration) throw new Error('anonymizer_configuration_owner_unavailable');
+    const permission = await ctx.runtime.checkAccess(true);
+    if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
+    return ctx.anonymizerConfiguration.set(payload);
   });
   put('deepseek:config:write', async payload => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
