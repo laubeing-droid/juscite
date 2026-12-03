@@ -34,6 +34,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { extractFile } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
+import { mountBackupRoutes } from './backup.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -432,6 +433,7 @@ const RESEARCH_SCHEMA = {
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
 export function apply(ctx) {
+  mountBackupRoutes(ctx)
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:

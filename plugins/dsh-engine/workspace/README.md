@@ -17,6 +17,8 @@ Juscite × DSH 的**案卷材料 + 研究记录**插件（对应旧产品 `mcp-w
   返回 `needs_ocr: true`（OCR 属 P2，不许编造正文）。
 - **研究记录**：每个案件一份 JSON（`$DSH_HOME/data/juscite-research/<case>.json`），
   字段 `case_id / topic / notes / candidates[] / updated_at`；`save` 只覆盖传入字段。
+- **数据备份作业**：登记的既有业务库与原件导出为 ZIP64，带逐件摘要和人读清单；
+  合并保留本机同主键记录，整库恢复先留可验证回滚点。接口与维护窗口约束见下节。
 - **不做**：旧产品的 3 个技能资源工具（`list/read/search_skill_resources`）由 DSH 原生
   Skills 覆盖（见 LEGACY-PARITY A28）。
 
@@ -63,6 +65,52 @@ POST /api/juscite-workspace/autofill        { caseId, path, overwrite? } → { o
 
 `node tools\probe-file-extract.mjs`（12 项）：UTF-8 / GBK / DOCX / XLSX / PDF 抽取 →
 扫描件 `needs_ocr` → `.doc` 400 → 路径越界 400 → 模型 `case_file_extract` 读合同。
+
+## 备份与恢复接口
+
+实现正本为 [backup.js](backup.js) 与 [backup-worker.py](backup-worker.py)。通过现有
+`/v1/dsh/plugin-api/api/juscite-workspace/backup/` 调用，继续使用宿主已有鉴权；不注册新 runtime 业务路由。
+
+| 接口 | 输入与结果 |
+|---|---|
+| `POST export` | `{outputDirectory?}`；202 `{ok,job,target}`，默认在用户文档目录建独立时间戳子目录 |
+| `GET status?job=...` | 返回持久化作业记录；`running/completed/failed/cancelled/interrupted`，成功结果含归档路径与快照锁持有毫秒数 |
+| `POST prepare` | `{archivePath,mode:"merge"|"replace"}`；异步校验后返回恢复计划路径与 `restartRequired:true`，此步不写业务库 |
+| `POST cancel` | `{job}`；只停止对应作业的子进程，不按进程名操作 |
+| `GET rollback` | `{ok,directory,keep:3,items}`；条目是本机实际保留的多库回滚归档 |
+
+`backupStores(dataDir)` 是归属白名单：会话、案件、当事人、证据、待办、日程、文书、审计
+既有库，已有 docs/cases engine 库，原件、文书文件、研究记录、本 runtime 本地记忆及管家状态。
+归档不决定恢复位置，所有位置均由当前白名单确定。模型凭据、系统钥匙串、缓存、临时预览、
+法规镜像和独立记忆产品不在本白名单内。知识库 KS、自定义技能与脱敏产品、壳设置尚须由
+各自当前存储权威提供范围与恢复合同；不能据此宣称已覆盖全产品数据。调用方可传当前已登记的
+`stores` 扩充承接面，不得把独立产品目录当作普通文件目录直接恢复。
+
+导出先保留各 SQLite 写者，再用只读事务复制同刻数据库并固定原件句柄；写锁在压缩前释放。
+清单逐行写，正文按 64 KiB 流式读取，摘要取实际写入字节；`原件清单.csv` 使用人读名与 UTF-8 BOM。
+托管原件按既有 UUID/内容地址保持版本。路径改名后仍读固定的原文件；在位改写会使导出拒绝发布。
+Windows 对已打开目标的单步覆盖可能返回共享限制，外部编辑器应在备份结束后重试。
+归档为本机普通 ZIP，包含敏感业务内容；默认不包含口令加密，目标目录的访问保护由用户与系统管理。
+
+恢复须由壳完成既有访问保护校验，停止其 runtime 及托管存储子进程，核实停止成功后再调用
+`runBackupWorker({operation:'apply',stores,plan,rollbackDirectory,runtimePid})`。
+`runtimePid` 必须是刚停止的 runtime PID；引擎在 Windows 读取其退出码，在活动或无法核实时拒绝写入。
+壳在维护执行器成功后才可重启，不允许从普通 plugin-api 直接换活库。
+
+整库恢复与合并均先生成并校验一个多库回滚归档，保留最近三点；路径检查依次要求绝对路径、
+没有 `..`、展开链接、位于回滚目录内。每份 SQLite 在同目录写临时件后原子换名、清旧 WAL/SHM，
+回读摘要。替换限定于当前白名单中的数据域，清除该范围内归档没有的本机原件；其它目录不参与。
+合并只补新主键，不覆盖、不删表；跳过的原件不解压读取，报告为带 BOM 的 `合并报告.csv`。
+FTS 经虚拟表写入更新索引，不直接拼接其 shadow 表；审计链发生分叉时拒绝合并，保留原链供整库恢复。
+
+`backup_restore_failed_rolled_back` 表示已恢复至执行前状态；`backup_rollback_failed` 表示不得启动，
+须从保留点恢复；`rollback_integrity_failed` 在任何业务写前拒绝。手工恢复仍通过同一执行器的
+`operation:'rollback'`、`path`、`rollbackDirectory` 和已停止 `runtimePid`，复用同一校验与换入路径。
+恢复成功会向已有审计链追加记录，替换判据来自原业务集合与数量，不依赖接口路径名。
+
+定向检查：`node probes/probe-164-backup-jobs.mjs` 验证真宿主作业与维护接线；
+`py -3 probes/probe-164-backup.py --large` 验证合成数据下的恢复、并发、ZIP64 与超过 4 GiB 原件。
+先在仓库根执行既有 `npm run build --prefix runtime`。测试始终使用自行建立的隔离根，不能指向生产数据。
 
 ## Third-party notices（批5-01 登记，2026-11-21）
 

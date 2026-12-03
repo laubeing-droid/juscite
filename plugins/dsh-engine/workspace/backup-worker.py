@@ -1,0 +1,599 @@
+"""Juscite owned-store backup transport. Stdlib only; no external product imports.
+
+All paths are supplied by the host's fixed store map, never by archive metadata.
+Export reserves SQLite writers before pinning read snapshots. Restore runs only
+after the shell has stopped its runtime; preparation never changes a live store.
+"""
+from contextlib import closing, ExitStack
+import csv
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+import uuid
+import zipfile
+
+FORMAT = "juscite-owned-stores"
+VERSION = 1
+CHUNK = 64 * 1024
+KEEP = 3
+
+
+class BackupError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def fail(code, message):
+    raise BackupError(code, message)
+
+
+def inside(root, relative):
+    part = PurePosixPath(relative)
+    if not relative or part.is_absolute() or ".." in part.parts or "\\" in relative or ":" in relative:
+        fail("backup_path_invalid", "备份内含非法相对路径")
+    target = Path(root).joinpath(*part.parts)
+    resolved_root = Path(root).resolve()
+    if not target.resolve().is_relative_to(resolved_root):
+        fail("backup_path_escape", "备份路径越过所属数据目录")
+    return target
+
+
+def rollback_path(directory, raw):
+    path = Path(raw)
+    if not path.is_absolute():
+        fail("rollback_path_relative", "回滚点须使用绝对路径")
+    if ".." in path.parts:
+        fail("rollback_path_parent", "回滚路径不能包含上级目录")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_relative_to(Path(directory).resolve(strict=True)):
+        fail("rollback_path_escape", "回滚点必须位于本机回滚目录内")
+    if not resolved.is_file():
+        fail("rollback_path_invalid", "回滚点不是文件")
+    return resolved
+
+
+def connect(path, readonly=False):
+    if readonly:
+        return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+    return sqlite3.connect(path, timeout=10)
+
+
+def quote(value):
+    return '"' + value.replace('"', '""') + '"'
+
+
+def tables(db):
+    shadows = {row[1] for row in db.execute("PRAGMA table_list") if row[2] == "shadow"}
+    return [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name") if r[0] not in shadows]
+
+
+def counts(db):
+    return {table: db.execute("SELECT count(*) FROM " + quote(table)).fetchone()[0] for table in tables(db)}
+
+
+def digest_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(CHUNK), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def copy_hash(source, output, expected=None):
+    digest = hashlib.sha256()
+    size = 0
+    for block in iter(lambda: source.read(CHUNK), b""):
+        output.write(block)
+        digest.update(block)
+        size += len(block)
+    actual = digest.hexdigest()
+    if expected and actual != expected:
+        fail("attachment_hash_mismatch", "原件摘要不匹配，未启用恢复内容")
+    return actual, size
+
+
+def store_files(stores):
+    """Stream the host-approved existing storage trees; reject escaping symlinks."""
+    for key, spec in sorted(stores.items()):
+        root = Path(spec["path"])
+        if not root.exists():
+            continue
+        if spec["kind"] in ("database", "file"):
+            if not root.is_file():
+                fail("backup_store_invalid", "登记的数据库不是文件")
+            yield key, root, "data.db" if spec["kind"] == "database" else root.name, spec["kind"]
+        else:
+            for directory, dirs, names in os.walk(root):
+                dirs.sort()
+                for child in dirs:
+                    if not (Path(directory) / child).resolve().is_relative_to(root.resolve()):
+                        fail("backup_path_escape", "数据目录含外部链接，请先核对存储位置")
+                for name in sorted(names):
+                    path = Path(directory) / name
+                    relative = path.relative_to(root).as_posix()
+                    inside(root, relative)
+                    if name.endswith(("-wal", "-shm", ".part")):
+                        continue
+                    yield key, path, relative, "file"
+
+
+def pin_original(path):
+    """Pin file identity across rename; in-place changes abort before publication."""
+    if sys.platform != "win32":
+        return os.open(path, os.O_RDONLY)
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel.CreateFileW(str(path), 0x80000000, 1 | 2 | 4, None, 3, 0x08000000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        fail("backup_original_busy", "原件正在被其他程序写入，请保存或关闭后重试")
+    return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+
+
+def export_backup(stores, target):
+    target = Path(target)
+    target.mkdir(parents=True, exist_ok=False)
+    temporary = target / "Juscite-backup.zip.part"
+    output = target / "Juscite-backup.zip"
+    reservations = []
+    readers = {}
+    total = 0
+    pinned = 0
+    catalog = None
+    preparation_started = time.monotonic()
+    lock_started = None
+    def release_sources():
+        nonlocal catalog
+        if catalog is not None:
+            for (fd,) in catalog.execute("SELECT fd FROM source WHERE fd>=0"):
+                try:
+                    os.close(fd)
+                except OSError as error:
+                    if error.errno != errno.EBADF:
+                        raise
+            catalog.close()
+            catalog = None
+    try:
+        # Acquire every writer reservation first. At the final acquisition all
+        # registered DB states coexist; readonly transactions then pin that state.
+        for key, spec in sorted(stores.items()):
+            path = Path(spec["path"])
+            if spec["kind"] == "database" and path.is_file():
+                writer = connect(path)
+                writer.execute("BEGIN IMMEDIATE")
+                if lock_started is None:
+                    lock_started = time.monotonic()
+                reservations.append(writer)
+        for key, spec in sorted(stores.items()):
+            path = Path(spec["path"])
+            if spec["kind"] == "database" and path.is_file():
+                reader = connect(path, True)
+                reader.execute("BEGIN")
+                reader.execute("SELECT count(*) FROM sqlite_master").fetchone()
+                readers[key] = reader
+        with ExitStack() as stack:
+            scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="juscite-backup-"))
+            catalog = connect(Path(scratch) / "sources.db")
+            catalog.execute("CREATE TABLE source(id INTEGER PRIMARY KEY, fd INTEGER, details TEXT, size INTEGER, mtime INTEGER)")
+            stack.callback(release_sources)
+            # The catalog is disk-backed; no full state tree or original is held
+            # in memory. Only one 64 KiB content block is passed to the compressor.
+            for key, original, relative, kind in store_files(stores):
+                entry = {"path": f"stores/{key}/{relative}", "store": key, "relative": relative,
+                         "kind": kind, "name": original.name}
+                path = original
+                if kind == "database":
+                    path = Path(scratch) / (key + ".db")
+                    with closing(connect(path)) as destination:
+                        readers[key].backup(destination, pages=256)
+                    entry["schemaVersion"] = readers[key].execute("PRAGMA user_version").fetchone()[0]
+                    entry["counts"] = counts(readers[key])
+                if key == "evidence-files" and "evidence-db" in readers:
+                    parts = PurePosixPath(relative).parts
+                    if len(parts) == 4 and parts[0] == "cases" and parts[2] == "evidence":
+                        row = readers["evidence-db"].execute("SELECT id,name FROM evidence WHERE case_id=? AND file_name=?", (parts[1], parts[3])).fetchone()
+                        if row:
+                            entry["name"] = row[1]
+                            entry["owner"] = {"store": "evidence-db", "table": "evidence", "id": row[0]}
+                if key == "attachments" and original.suffix == ".bin":
+                    metadata = original.with_suffix(".json")
+                    if metadata.is_file():
+                        with open(metadata, encoding="utf-8") as info:
+                            record = json.load(info)
+                        entry["name"] = record.get("name") or original.name
+                        entry["owner"] = {"store": "session-db", "table": "attachments", "id": original.stem}
+                        entry["expectedSha256"] = record.get("hash")
+                fd = pin_original(path)
+                info = os.fstat(fd)
+                catalog.execute("INSERT INTO source(fd,details,size,mtime) VALUES(?,?,?,?)",
+                                (fd, json.dumps(entry, ensure_ascii=False), info.st_size, info.st_mtime_ns))
+                pinned += kind == "file"
+            catalog.commit()
+            for reader in readers.values():
+                reader.close()
+            readers.clear()
+            for writer in reservations:
+                writer.rollback()
+                writer.close()
+            reservations.clear()
+            lock_ms = round((time.monotonic() - lock_started) * 1000, 3) if lock_started is not None else 0
+            preparation_ms = round((time.monotonic() - preparation_started) * 1000, 3)
+            manifest_path = Path(scratch) / "manifest.jsonl"
+            csv_path = Path(scratch) / "原件清单.csv"
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as archive, \
+                    open(manifest_path, "w", encoding="utf-8", newline="\n") as manifest, \
+                    open(csv_path, "w", encoding="utf-8-sig", newline="") as csv_file:
+                listing = csv.writer(csv_file)
+                listing.writerow(["文件名", "SHA-256", "原件定位", "字节数"])
+                for row_id, fd, details, size, mtime in catalog.execute("SELECT id,fd,details,size,mtime FROM source ORDER BY id"):
+                    entry = json.loads(details)
+                    with os.fdopen(fd, "rb", buffering=0) as source, archive.open(entry["path"], "w", force_zip64=True) as dest:
+                        entry["sha256"], entry["bytes"] = copy_hash(source, dest, entry.pop("expectedSha256", None))
+                        after = os.fstat(source.fileno())
+                    catalog.execute("UPDATE source SET fd=-1 WHERE id=?", (row_id,))
+                    if size != after.st_size or mtime != after.st_mtime_ns:
+                        fail("backup_source_changed", "备份期间原件被其他程序改写，请重试")
+                    manifest.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+                    listing.writerow([entry["name"], entry["sha256"], entry["path"], entry["bytes"]])
+                    total += 1
+                manifest.flush()
+                csv_file.flush()
+                archive.write(manifest_path, "manifest.jsonl")
+                archive.write(csv_path, "原件清单.csv")
+                archive.writestr("backup.json", json.dumps({"format": FORMAT, "schemaVersion": VERSION, "files": total,
+                    "consistency": "pinned-databases-and-originals", "credentials": "excluded",
+                    "snapshotLockMs": lock_ms, "lockReleasedBeforeStreaming": True}, ensure_ascii=False))
+            catalog.close()
+            catalog = None
+        os.replace(temporary, output)
+        return {"ok": True, "archive": str(output), "files": total, "snapshotLockMs": lock_ms,
+                "snapshotPreparationMs": preparation_ms, "pinnedOriginals": pinned, "lockReleasedBeforeStreaming": True}
+    finally:
+        release_sources()
+        for reader in readers.values():
+            reader.close()
+        for writer in reservations:
+            writer.rollback()
+            writer.close()
+        temporary.unlink(missing_ok=True)
+
+
+def entries(archive, stores):
+    with archive.open("backup.json") as stream:
+        header = json.load(stream)
+    if header.get("format") != FORMAT:
+        fail("backup_format_invalid", "这不是 Juscite 数据备份")
+    version = header.get("schemaVersion")
+    if version != VERSION:
+        fail("backup_schema_upgrade_required" if isinstance(version, int) and version > VERSION else "backup_schema_unsupported",
+             "备份格式版本不兼容，请先升级 Juscite 或使用具有对应迁移链的版本")
+    seen = set()
+    with archive.open("manifest.jsonl") as stream:
+        for line in stream:
+            entry = json.loads(line)
+            key = entry.get("store")
+            if key not in stores:
+                fail("backup_store_unknown", "备份包含当前版本未登记的数据域")
+            relative = entry.get("relative", "")
+            expected_path = f"stores/{key}/{relative}"
+            inside(Path.cwd(), relative)
+            if entry.get("path") != expected_path or expected_path in seen:
+                fail("backup_path_invalid", "备份条目路径重复或不匹配")
+            seen.add(expected_path)
+            if stores[key]["kind"] == "database" and (relative != "data.db" or entry.get("kind") != "database"):
+                fail("backup_store_invalid", "数据库备份条目形态不匹配")
+            if stores[key]["kind"] == "file" and (relative != Path(stores[key]["path"]).name or entry.get("kind") != "file"):
+                fail("backup_store_invalid", "文件备份条目形态不匹配")
+            if not isinstance(entry.get("bytes"), int) or entry["bytes"] < 0 or not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64:
+                fail("backup_manifest_invalid", "备份清单缺少有效长度或摘要")
+            yield entry
+    if len(seen) != header.get("files"):
+        fail("backup_manifest_invalid", "备份条目数与清单不一致")
+
+
+def extract_entry(archive, entry, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with archive.open(entry["path"]) as source, open(target, "xb") as output:
+        _, size = copy_hash(source, output, entry["sha256"])
+        output.flush()
+        os.fsync(output.fileno())
+    if size != entry["bytes"]:
+        fail("backup_length_mismatch", "备份原件长度与清单不符")
+    if entry["kind"] == "database":
+        with closing(connect(target, True)) as db:
+            if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                fail("backup_database_corrupt", "备份数据库完整性检查失败")
+            if db.execute("PRAGMA user_version").fetchone()[0] != entry["schemaVersion"] or counts(db) != entry["counts"]:
+                fail("backup_database_mismatch", "备份数据库版本或内容摘要与清单不符")
+
+
+def skip_original(entry, stores):
+    if entry["kind"] == "database":
+        return False
+    spec = stores[entry["store"]]
+    target = Path(spec["path"]) if spec["kind"] == "file" else inside(spec["path"], entry["relative"])
+    if target.exists():
+        return True
+    owner = entry.get("owner")
+    if owner and owner.get("store") in stores:
+        database = Path(stores[owner["store"]]["path"])
+        if database.is_file():
+            with closing(connect(database, True)) as db:
+                if owner.get("table") in tables(db) and db.execute("SELECT 1 FROM " + quote(owner["table"]) + " WHERE id=?", (owner.get("id"),)).fetchone():
+                    return True
+    return False
+
+
+def prepare_restore(stores, archive_path, staging, mode):
+    if mode not in ("merge", "replace"):
+        fail("invalid_request", "恢复模式须为 merge 或 replace")
+    staging = Path(staging)
+    staging.mkdir(parents=True, exist_ok=False)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            for entry in entries(archive, stores):
+                if mode == "merge" and skip_original(entry, stores):
+                    continue
+                extract_entry(archive, entry, inside(staging, entry["path"]))
+        plan = {"format": FORMAT, "schemaVersion": VERSION, "mode": mode, "archive": str(Path(archive_path).resolve()), "staging": str(staging)}
+        (staging / "restore-plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        return {"ok": True, "plan": str(staging / "restore-plan.json"), "restartRequired": True, "mode": mode}
+    except Exception:
+        shutil.rmtree(staging)
+        raise
+
+
+def create_rollback(stores, directory):
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    point = directory / ("rollback-" + str(time.time_ns()) + "-" + uuid.uuid4().hex[:8])
+    result = export_backup(stores, point)
+    archive = Path(result["archive"])
+    # Validate every original and SQLite image before accepting the recovery point.
+    with tempfile.TemporaryDirectory(prefix="juscite-rollback-check-") as scratch, zipfile.ZipFile(archive) as source:
+        for entry in entries(source, stores):
+            extract_entry(source, entry, inside(scratch, entry["path"]))
+    archive.with_suffix(".zip.sha256").write_text(digest_file(archive), encoding="ascii")
+    for old in sorted(directory.glob("rollback-*"))[:-KEEP]:
+        if old.is_dir() and old.resolve().parent == directory.resolve():
+            shutil.rmtree(old)
+    return str(archive)
+
+
+def merge_database(local, incoming, report, store_key):
+    if not Path(local).exists():
+        Path(local).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(incoming, local)
+        report.writerow([store_key, "*", "", "新增数据库"])
+        return
+    with closing(connect(local)) as db, closing(connect(incoming, True)) as source:
+        if db.execute("PRAGMA user_version").fetchone()[0] != source.execute("PRAGMA user_version").fetchone()[0]:
+            fail("backup_schema_unsupported", "数据库版本没有兼容迁移链，未合并")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("PRAGMA defer_foreign_keys=ON")
+        for table in tables(source):
+            columns = source.execute("PRAGMA table_info(" + quote(table) + ")").fetchall()
+            local_columns = db.execute("PRAGMA table_info(" + quote(table) + ")").fetchall()
+            if not columns or not {r[1] for r in columns}.issubset({r[1] for r in local_columns}):
+                fail("backup_schema_unsupported", "备份数据表没有兼容迁移链，未合并")
+            names = [r[1] for r in columns]
+            primary = [r[1] for r in sorted(columns, key=lambda r: r[5]) if r[5]]
+            if not primary:
+                # FTS virtual tables use SQLite rowid. Insert through the virtual
+                # table itself; its shadow/index tables must never be merged.
+                names.insert(0, "rowid")
+                primary = ["rowid"]
+            where = " AND ".join(quote(k) + " IS ?" for k in primary)
+            sql = "INSERT INTO " + quote(table) + " (" + ",".join(map(quote, names)) + ") VALUES (" + ",".join("?" for _ in names) + ")"
+            for row in source.execute("SELECT " + ",".join(map(quote, names)) + " FROM " + quote(table)):
+                key = [row[names.index(k)] for k in primary]
+                if db.execute("SELECT 1 FROM " + quote(table) + " WHERE " + where, key).fetchone():
+                    report.writerow([store_key, table, json.dumps(key, ensure_ascii=False), "保留本机同主键记录"])
+                    continue
+                if "prev_hash" in names and "hash" in names:
+                    tail = db.execute("SELECT hash FROM " + quote(table) + " ORDER BY id DESC LIMIT 1").fetchone()
+                    if row[names.index("prev_hash")] != (tail[0] if tail else "0" * 64):
+                        fail("backup_audit_chain_conflict", "审计链已有分叉，请用整库恢复保全原链")
+                db.execute(sql, row)
+                report.writerow([store_key, table, json.dumps(key, ensure_ascii=False), "新增"])
+        db.commit()
+
+
+def require_stopped_runtime(runtime_pid):
+    if not isinstance(runtime_pid, int) or runtime_pid <= 0:
+        fail("backup_maintenance_required", "恢复须由桌面停止运行时后在维护窗口执行")
+    if sys.platform == "win32":
+        # A waited-for Windows child retains a process object while its handle
+        # remains open; signal 0 alone therefore cannot prove it is still live.
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x1000, False, runtime_pid)
+        if not handle:
+            if ctypes.get_last_error() == 87:
+                return
+            fail("backup_runtime_state_unknown", "无法核实运行时是否停止，未启用恢复")
+        try:
+            code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+                fail("backup_runtime_state_unknown", "无法读取运行时状态，未启用恢复")
+            if code.value != 259:
+                return
+        finally:
+            kernel.CloseHandle(handle)
+        fail("backup_runtime_active", "运行时仍在运行，未启用恢复")
+    try:
+        os.kill(runtime_pid, 0)
+    except ProcessLookupError:
+        return
+    except OSError as error:
+        if getattr(error, "winerror", None) == 87:
+            return
+        raise
+    fail("backup_runtime_active", "运行时仍在运行，未启用恢复")
+
+
+def verify_rollback(archive):
+    digest_path = Path(archive).with_suffix(".zip.sha256")
+    if not digest_path.is_file() or digest_path.is_symlink() or digest_path.read_text(encoding="ascii").strip() != digest_file(archive):
+        fail("rollback_integrity_failed", "回滚点完整性校验失败，未修改本机数据")
+
+
+def install_files(stores, index, scratch):
+    names = {entry["path"] for entry in index}
+    # No deletes happen until every recovery byte has passed verification.
+    for key, path, relative, kind in store_files(stores):
+        if f"stores/{key}/{relative}" not in names:
+            path.unlink()
+            if kind == "database":
+                Path(str(path) + "-wal").unlink(missing_ok=True)
+                Path(str(path) + "-shm").unlink(missing_ok=True)
+    for entry in index:
+        spec = stores[entry["store"]]
+        target = Path(spec["path"]) if spec["kind"] in ("database", "file") else inside(spec["path"], entry["relative"])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        replacement = target.with_name(target.name + "." + uuid.uuid4().hex + ".part")
+        shutil.copyfile(inside(scratch, entry["path"]), replacement)
+        os.replace(replacement, target)
+        if entry["kind"] == "database":
+            Path(str(target) + "-wal").unlink(missing_ok=True)
+            Path(str(target) + "-shm").unlink(missing_ok=True)
+            if digest_file(target) != entry["sha256"]:
+                fail("rollback_readback_mismatch", "恢复后数据库字节摘要不符")
+
+
+def restore_point(stores, archive_path):
+    """Apply a validated recovery point while all application DB handles are closed."""
+    with tempfile.TemporaryDirectory(prefix="juscite-recover-") as scratch, zipfile.ZipFile(archive_path) as archive:
+        index = list(entries(archive, stores))
+        for entry in index:
+            extract_entry(archive, entry, inside(scratch, entry["path"]))
+        install_files(stores, index, scratch)
+
+
+def append_restore_audit(stores, mode, replaced):
+    """Append to the existing audit chain; never rewrite historical events."""
+    if "audit-db" not in stores or not Path(stores["audit-db"]["path"]).is_file():
+        return
+    with closing(connect(stores["audit-db"]["path"])) as db:
+        now = int(time.time() * 1000)
+        payload = json.dumps({"mode": mode, "replacedCollections": replaced,
+            "criterion": "existing_business_collection_replaced" if replaced else "no_business_collection_replaced"}, ensure_ascii=False, separators=(",", ":"))
+        kind = "backup.restore"
+        tail = db.execute("SELECT hash FROM audit_events ORDER BY id DESC LIMIT 1").fetchone()
+        previous = tail[0] if tail else "0" * 64
+        preimage = json.dumps(["juscite.audit-ledger.v2", previous, kind, None, now, payload], ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(preimage.encode("utf-8")).hexdigest()
+        db.execute("INSERT INTO audit_events(thread_id,kind,subject,payload,prev_hash,hash,created_at,hash_version) VALUES(NULL,?,NULL,?,?,?,?,2)",
+                   (kind, payload, previous, digest, now))
+        db.commit()
+
+
+def apply_restore(stores, plan_path, rollback_directory, runtime_pid):
+    require_stopped_runtime(runtime_pid)
+    plan_path = Path(plan_path)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    archive_path = Path(plan.get("archive", ""))
+    if not archive_path.is_absolute() or not archive_path.is_file():
+        fail("backup_plan_invalid", "恢复计划中的归档文件不存在")
+    mode = plan.get("mode")
+    if mode not in ("merge", "replace") or plan.get("schemaVersion") != VERSION:
+        fail("backup_plan_invalid", "恢复计划无效")
+    # Re-verify staging and archive immediately before any rollback/write.
+    with tempfile.TemporaryDirectory(prefix="juscite-restore-") as scratch, zipfile.ZipFile(archive_path) as archive:
+        indexed = list(entries(archive, stores))
+        skipped = {entry["path"] for entry in indexed if mode == "merge" and skip_original(entry, stores)}
+        for entry in indexed:
+            if entry["path"] in skipped:
+                continue
+            extract_entry(archive, entry, inside(scratch, entry["path"]))
+        rollback = create_rollback(stores, rollback_directory)
+        rollback_path(rollback_directory, rollback)
+        verify_rollback(rollback)
+        replaced = []
+        try:
+            report_path = plan_path.parent / "合并报告.csv"
+            with open(report_path, "w", encoding="utf-8-sig", newline="") as report_file:
+                report = csv.writer(report_file)
+                report.writerow(["数据域", "数据表", "主键", "处理结果"])
+                if mode == "replace":
+                    for key, spec in stores.items():
+                        if spec["kind"] == "database" and Path(spec["path"]).is_file():
+                            with closing(connect(spec["path"], True)) as current:
+                                replaced.extend({"store": key, "table": table, "previousCount": number}
+                                    for table, number in counts(current).items() if number and table != "audit_events")
+                    install_files(stores, indexed, scratch)
+                for entry in indexed:
+                    spec = stores[entry["store"]]
+                    target = Path(spec["path"]) if spec["kind"] in ("database", "file") else inside(spec["path"], entry["relative"])
+                    incoming = inside(scratch, entry["path"])
+                    if mode == "replace":
+                        report.writerow([entry["store"], entry["kind"], entry["relative"], "恢复"])
+                        continue
+                    if entry["path"] in skipped:
+                        report.writerow([entry["store"], "原件", entry["relative"], "保留本机记录；未读取备份原件"])
+                        continue
+                    if mode == "merge" and entry["kind"] == "database":
+                        merge_database(target, incoming, report, entry["store"])
+                    elif mode == "merge" and target.exists():
+                        report.writerow([entry["store"], "原件", entry["relative"], "保留本机原件"])
+                    else:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        replacement = target.with_name(target.name + "." + uuid.uuid4().hex + ".part")
+                        shutil.copyfile(incoming, replacement)
+                        os.replace(replacement, target)
+                        report.writerow([entry["store"], entry["kind"], entry["relative"], "恢复"])
+            append_restore_audit(stores, mode, replaced)
+            return {"ok": True, "rollback": rollback, "report": str(report_path), "restartRequired": True}
+        except Exception as error:
+            try:
+                verify_rollback(rollback)
+                restore_point(stores, rollback)
+            except Exception as rollback_error:
+                raise BackupError("backup_rollback_failed", "恢复及自动回滚失败；禁止启动运行时，须从保留回滚点恢复") from rollback_error
+            raise BackupError("backup_restore_failed_rolled_back", "恢复失败，已自动回滚至执行前状态：" + str(error)) from error
+
+
+def main():
+    request = json.load(sys.stdin)
+    operation = request["operation"]
+    stores = request["stores"]
+    if operation == "export":
+        return export_backup(stores, request["target"])
+    if operation == "prepare":
+        return prepare_restore(stores, request["archive"], request["staging"], request["mode"])
+    if operation == "apply":
+        return apply_restore(stores, request["plan"], request["rollbackDirectory"], request.get("runtimePid"))
+    if operation == "rollback":
+        require_stopped_runtime(request.get("runtimePid"))
+        source = rollback_path(request["rollbackDirectory"], request["path"])
+        verify_rollback(source)
+        restore_point(stores, source)
+        return {"ok": True, "restartRequired": True}
+    fail("invalid_request", "未知备份操作")
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(), ensure_ascii=False))
+    except Exception as error:
+        message = str(error) if isinstance(error, BackupError) else "本机备份引擎执行失败，请检查作业环境后重试"
+        print(json.dumps({"ok": False, "code": getattr(error, "code", "backup_engine_failed"), "error": message}, ensure_ascii=False))
+        sys.exit(1)

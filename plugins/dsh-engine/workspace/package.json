@@ -12,6 +12,8 @@
   },
   "files": [
     "index.js",
+    "backup.js",
+    "backup-worker.py",
     "extract.mjs",
     "vendor",
     "cordis.patch.yml",
