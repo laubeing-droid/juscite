@@ -104,6 +104,8 @@ export function backupStores(dataDir, env = process.env) {
     'documents-db': database(env.JUSCITE_DOCUMENTS_SHELF_DB || modulePath('juscite.documents.shelf.db')),
     'audit-db': database(modulePath('juscite.audit.ledger.db')),
     'butler-state': { path: join(dataDir, 'dsh-plugins', 'storages', 'butler_state.json'), kind: 'file' },
+    'professional-profile': { path: join(dataDir, 'modules', 'juscite.profile.json'), kind: 'file' },
+    'calculations-db': database(env.JUSCITE_CALC_DB || join(dshHome, 'data', 'juscite-calc', 'calc.db')),
     'docs-engine-db': database(env.JUSCITE_DOCS_DB || join(dshHome, 'data', 'juscite-docs', 'docs.db')),
     'cases-engine-db': database(env.JUSCITE_CASES_DB || join(env.JUSCITE_CASES_DIR || join(dshHome, 'data', 'juscite-cases'), 'cases.db')),
     'attachments': directory(join(dataDir, 'attachments')),

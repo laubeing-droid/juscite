@@ -28,7 +28,7 @@ import {
 } from '../lib/skill-root-preference'
 import { normalizeWorkspaceRoot } from '../lib/workspace-path'
 import { useChatStore, type SettingsRouteSection } from '../store/chat-store'
-import { SettingsSidebar } from './SettingsSidebar'
+import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
 import { useSettingsGuiUpdate } from './use-settings-gui-update'
 import {
   DEFAULT_WORKSPACE_ROOT,
@@ -78,6 +78,8 @@ export function SettingsView(): ReactElement {
   const reloadUiSettings = useChatStore((s) => s.reloadUiSettings)
   const probeRuntime = useChatStore((s) => s.probeRuntime)
   const [category, setCategory] = useState<SettingsCategory>('general')
+  const [pluginSettingsKey, setPluginSettingsKey] = useState<string | null>(null)
+  const pluginSettings = useSlotEntries('sidebar.pages').filter(entry => entry.decl.settingsTab)
   const [form, setForm] = useState<AppSettingsV1 | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null)
@@ -691,8 +693,12 @@ export function SettingsView(): ReactElement {
   }
 
   return (
-    <div className="ds-drag flex h-full min-h-0 w-full min-w-0 bg-ds-main">
-      <SettingsSidebar category={category} setCategory={setCategory} goBack={goBack} t={t} />
+    <div className="ds-drag flex h-full min-h-0 w-full min-w-0 flex-col bg-ds-main">
+      <nav aria-label="设置分类" className="ds-no-drag flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ds-border px-4 py-3">
+        <button type="button" onClick={goBack} className="shrink-0 rounded-md px-3 py-2 text-ds-muted hover:bg-ds-hover">← {t('back')}</button>
+        {pluginSettings.map(entry => <button key={entry.entryId} type="button" role="tab" aria-selected={pluginSettingsKey === entry.decl.key} onClick={() => setPluginSettingsKey(entry.decl.key!)} className={`shrink-0 rounded-md px-3 py-2 ${pluginSettingsKey === entry.decl.key ? 'bg-ds-subtle font-semibold text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{typeof entry.decl.label === 'function' ? entry.decl.label() : entry.decl.label}</button>)}
+        {([['general', 'general'], ['model', 'modelConfig'], ['agents', 'agents'], ['memory', 'memory'], ['shortcuts', 'keyboardShortcuts'], ['claw', 'claw'], ['guiUpdate', 'guiUpdate']] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={!pluginSettingsKey && category === key} onClick={() => { setPluginSettingsKey(null); setCategory(key) }} className={`shrink-0 rounded-md px-3 py-2 ${!pluginSettingsKey && category === key ? 'bg-ds-subtle font-semibold text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{t(label)}</button>)}
+      </nav>
 
       <div className="ds-no-drag min-h-0 min-w-0 flex-1 overflow-y-auto px-10 py-10">
         <div className="mx-auto w-full min-w-0 max-w-3xl">
@@ -734,6 +740,7 @@ export function SettingsView(): ReactElement {
             </span>
           </div>
 
+          {pluginSettingsKey ? <SlotOutlet slot="sidebar.pages" keyedValue={pluginSettingsKey} /> : <>
           {category === 'general' ? <GeneralSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'model' ? <ModelSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'agents' ? <AgentsSettingsSection ctx={settingsSectionContext} /> : null}
@@ -743,6 +750,7 @@ export function SettingsView(): ReactElement {
           {category === 'shortcuts' ? <KeyboardShortcutsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'claw' ? <ClawSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'guiUpdate' ? <GuiUpdateSettingsSection ctx={settingsSectionContext} /> : null}
+          </>}
         </div>
       </div>
     </div>

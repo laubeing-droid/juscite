@@ -5,6 +5,13 @@ Juscite × DSH 的**案卷材料 + 研究记录**插件（对应旧产品 `mcp-w
 
 ## 能力
 
+- **我的资料（#138）**：设置页「我的资料」管理姓名、身份、律所、证号、电话、城市、邮箱和
+  微信；核心字段未齐提示，身份联动证号标签。唯一数据源为
+  `<JUSCITE_DATA_DIR>/modules/juscite.profile.json`，由本插件 profile GET/POST 读写。
+  sidebar.identity 呈现最新资料；docs 渲染时读公共资料补模板与落款，显式文书字段优先，
+  缺失仍待填。无名片制作入口。资料和 calc.db 纳入既有备份，不含账户凭据。
+  检查：probe-138-profile.mjs、probe-138-profile-ui.mjs；成品验收另计。
+
 - **案卷目录**：读案件 `workspace_path`（`cases.db` 由 `@juscite/dsh-cases` 拥有，这里
   **只读**打开），列文件、读文本、按关键词检索文件名与正文。
   所有路径都约束在该目录内：`..`、绝对路径、软链接越界一律 400；二进制（前 1 KB 含 NUL）

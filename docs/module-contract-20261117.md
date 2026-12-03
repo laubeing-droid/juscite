@@ -663,8 +663,13 @@ HTTP统一投影位于server/router.ts的projectApiError，由core sendJson与�
 ### 应用页面作用域（#143/#167）
 
 既有 `sidebar.pages` 声明可带 `scope: 'application'` 与八域之一的 `category`。
-缺省仍为 session；application 仅允许页面插槽，不改变其他插槽生命周期。
+缺省仍为 session；application 仅允许页面与 sidebar.identity，不改变其他插槽生命周期。
 切会话只清 session 项，卸载插件仍清其全部注册。壳抽屉和侧栏通过同一个页面key打开
 主区 SlotOutlet，返回按钮回现有工作台；业务数据与表单仍由插件提供。
 非法分类回既有知识分组，不创造第九域；没有打开回调的入口保持禁用。
 检查为 slot-registry.test.ts 与 probe-167-case-ui.mjs。
+
+#138 新增 sidebar.identity（列表式）供插件投影身份卡。原五族合同保留；新增的第六族只
+承接侧栏身份呈现，不是新能力域，也不赋予壳写业务数据的权限。sidebar.pages 可带
+settingsTab:true，在现有设置页顶部呈现，抽屉与侧栏不重复列入应用菜单。检查为
+probe-138-profile-ui.mjs；账户与安全、其余设置能力按各自工单继续完成。

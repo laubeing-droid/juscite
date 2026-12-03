@@ -7,20 +7,25 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client/workspace-client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
+    "profile.js",
+    "client",
     "backup.js",
     "backup-worker.py",
     "extract.mjs",
+    "docx-redact.mjs",
     "vendor",
     "cordis.patch.yml",
     "README.md"
   ],
   "license": "MIT",
   "dsh": {
+    "client": { "web": "./client/workspace-client.js" },
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"

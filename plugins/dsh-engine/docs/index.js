@@ -1131,7 +1131,18 @@ export function createDocsService(db, dbPath) {
      */
     renderTemplate(id, varsInput, options = {}) {
       const template = this.getTemplate(id)
-      const vars = normalizeVars(varsInput)
+      let vars = normalizeVars(varsInput)
+      // Workspace owns this public profile file; read it at render time so old open forms do not cache an identity.
+      const profileFile = process.env.JUSCITE_DATA_DIR && join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.profile.json')
+      if (profileFile && existsSync(profileFile)) {
+        const profile = JSON.parse(readFileSync(profileFile, 'utf8'))
+        const fields = { 律师姓名: profile.name, 律师身份: profile.role, 律所名称: profile.firm,
+          律师事务所: profile.firm, 执业证号: profile.license, 律师证号: profile.license,
+          律师电话: profile.phone, 所在城市: profile.city, 律师邮箱: profile.email, 律师微信: profile.wechat,
+          文书落款: [profile.firm, profile.role, profile.name].filter(Boolean).join('　'),
+          落款: [profile.firm, profile.role, profile.name].filter(Boolean).join('　') }
+        vars = { ...Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value === 'string' && value.trim())), ...vars }
+      }
       const missing = []
       const content = template.body.replace(placeholderPattern(), (match, rawKey) => {
         const key = str(rawKey)
@@ -2294,7 +2305,9 @@ export function apply(ctx, config) {
   // 文书域搬迁承接面（M04 shelf，/api/juscite-docs/shelf/* 19 条 exact 路由=
   // 21 通道中三处 GET+POST 双面合一条）：与既有路由互不重叠路径段；存储定位链
   // 无着落 = 此处具名抛错（挂载失败不静默）。
-  mountShelfFace(ctx, createShelfService(config), json)
+  const shelf = createShelfService(config)
+  ctx.effect(() => () => shelf.close())
+  mountShelfFace(ctx, shelf, json)
 
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。

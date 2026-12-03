@@ -26,4 +26,10 @@ describe('application pages across conversation changes', () => {
     clearSessionScope(); remove()
     expect(listFamilyEntries('sidebar.pages')).toHaveLength(0)
   })
+
+  it('keeps the plugin-owned sidebar identity across session changes', () => {
+    dispose.push(registerSlot('sidebar.identity', 'fixture-profile', { name: 'sidebar.identity', id: 'identity', scope: 'application' }, () => null as never))
+    clearSessionScope()
+    expect(listFamilyEntries('sidebar.identity')).toHaveLength(1)
+  })
 })
