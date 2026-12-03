@@ -1,10 +1,18 @@
 /** Local customer face only. M21 owns policy; the independent engine owns jobs/maps/review. */
-import { extname } from 'node:path'
+import { extname, isAbsolute, join, resolve, dirname } from 'node:path'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, realpathSync, createReadStream, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const PRIVACY_PREFIX = '/api/juscite-workspace/privacy/'
 export const PRIVACY_TEXT_EXTENSIONS = ['.txt', '.md', '.markdown', '.csv', '.json', '.xml', '.html', '.htm']
 export const PRIVACY_MAX_FILE_BYTES = 1024 * 1024
 const MAX_CHARS = 200000
+export const PRIVACY_DOCUMENT_EXTENSIONS = ['.docx', '.doc', '.xlsx', '.xls', '.pdf', '.png', '.jpg', '.jpeg']
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 const GATE = '/v1/juscite.airplane.gate/state'
 const ENGINE = '/v1/dsh/plugin-api/api/legal-cn-anonymizer/'
 const OWNER_PATHS = new Set([GATE, ...['state', 'scrub', 'rehydrate'].map(action => ENGINE + action)])
@@ -74,7 +82,7 @@ function fileText(input) {
   const encoded = input.contentBase64
   if (typeof encoded !== 'string') fail('privacy_file_base64_invalid')
   if (encoded.length > Math.ceil(PRIVACY_MAX_FILE_BYTES / 3) * 4) fail('privacy_file_too_large', 413)
-  if (!encoded.length || encoded.length % 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) fail('privacy_file_base64_invalid')
+  if (!encoded.length || encoded.length % 4 || /[^A-Za-z0-9+/=]/.test(encoded)) fail('privacy_file_base64_invalid')
   const bytes = Buffer.from(encoded, 'base64')
   if (bytes.length > PRIVACY_MAX_FILE_BYTES) fail('privacy_file_too_large', 413)
   if (bytes.toString('base64') !== encoded) fail('privacy_file_base64_invalid')
@@ -85,8 +93,232 @@ function fileText(input) {
   return textOf(text)
 }
 
+// This adapter runs only the installed product's PUBLIC constructor and CLI.
+// Its private-vault owner hardens permissions before any original bytes are written.
+// No source, detector, signing function, decision or mapping is imported/copied here.
+async function runDocumentWorker(c) {
+  if (Number(process.versions.node.split('.')[0]) < 26) throw new Error('privacy_document_node26_required')
+  console.log('PRIVACY_DOCUMENT_PHASE=loading-engine')
+  const { createLocalAnonymizerService } = await import(pathToFileURL(join(c.root, 'packages/engine/dist/index.js')).href)
+  console.log('PRIVACY_DOCUMENT_PHASE=securing-vault')
+  const initializer = createLocalAnonymizerService({ vaultDir: c.vault })
+  await initializer.close()
+  console.log('PRIVACY_DOCUMENT_PHASE=reading-file')
+  const { mkdirSync } = await import('node:fs')
+  let work = c.vault
+  for (const part of ['gateway', 'juscite-document-review', c.id]) {
+    work = join(work, part)
+    mkdirSync(work, { recursive: true, mode: 0o700 })
+    if (lstatSync(work).isSymbolicLink()) throw new Error('privacy_document_path_invalid')
+  }
+  const chunks = []
+  for await (const chunk of process.stdin) chunks.push(chunk)
+  writeFileSync(join(work, 'original' + c.extension), Buffer.concat(chunks), { flag: 'wx', mode: 0o600 })
+  console.log('PRIVACY_DOCUMENT_PHASE=opening-review')
+  process.argv = [process.execPath, join(c.root, 'packages/engine/dist/cli/lca.js'), 'review', '--matter', c.id,
+    '--in', join(work, 'original' + c.extension), '--out', join(work, 'sanitized' + c.outputExtension), '--mode', 'alias']
+  await import(pathToFileURL(process.argv[1]).href)
+}
+
+/** Ephemeral registry of OUR child processes, not an independent job/mapping database. */
+function createDocumentReviews(configuration) {
+  const jobs = new Map()
+  const runtime = () => {
+    const c = configuration
+    if (!c || !isAbsolute(c.anonymizerRoot || '') || !isAbsolute(c.vaultDir || '')) fail('privacy_document_not_configured', 503)
+    const executable = c.nodeExecutable || (Number(process.versions.node.split('.')[0]) >= 26 ? process.execPath : '')
+    if (!executable || !isAbsolute(executable) || !existsSync(executable)) fail('privacy_document_node26_required', 503)
+    if (!existsSync(join(c.anonymizerRoot, 'packages/engine/dist/cli/lca.js'))) fail('privacy_document_cli_unavailable', 503)
+    return { root: resolve(c.anonymizerRoot), vault: resolve(c.vaultDir), executable }
+  }
+  const get = id => { const task = jobs.get(id); if (!task) fail('privacy_document_not_found', 404); return task }
+  const owned = path => {
+    const normal = value => process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value)
+    if (normal(realpathSync.native(path)) !== normal(path) || lstatSync(path).isSymbolicLink()) fail('privacy_document_path_invalid', 503)
+  }
+  const snapshot = task => {
+    const ready = task.exitCode === 0 && existsSync(task.output) && !task.cancelled
+    return { documentId: task.id, phase: task.url ? 'reviewing' : task.phase, status: task.cancelled ? 'cancelled' : ready ? 'done'
+      : task.exited ? 'failed' : task.url ? 'review_required' : 'preparing', deliveryAvailable: ready,
+      ...(!task.exited && task.url ? { reviewUrl: task.url } : {}),
+      ...(task.exited && !ready && !task.cancelled ? { error: task.reason || 'privacy_document_not_signed' } : {}),
+      outputExtension: task.outputExtension, outputMode: task.visual ? 'irreversible-visual-burn' : 'native-document-writeback',
+      restoration: task.visual ? 'irreversible-visual-burn' : 'text-response-only-via-owner-cli',
+      manualReviewRequired: true }
+  }
+  const localView = async (task, file, fileName, plainText = false) => {
+    owned(file)
+    const token = randomUUID(), path = '/' + token + '/'
+    let origin = ''
+    const server = createServer((request, response) => {
+      if (request.method !== 'GET' || request.url !== path || request.headers.host !== origin.slice(7)
+        || request.headers.origin && request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site') {
+        response.writeHead(403); response.end(); return
+      }
+      try { owned(file) } catch { response.writeHead(409); response.end(); return }
+      response.writeHead(200, { 'content-type': plainText ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+        ...(!plainText ? { 'content-disposition': 'attachment; filename="' + fileName + '"' } : {}),
+        'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'referrer-policy': 'no-referrer' })
+      const stream = createReadStream(file)
+      stream.on('error', () => response.destroy())
+      response.on('close', () => stream.destroy())
+      stream.pipe(response)
+    })
+    const closed = new Promise(resolve => server.once('close', resolve))
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
+    origin = 'http://127.0.0.1:' + server.address().port
+    const view = { server, closed, url: origin + path }
+    task.views.push(view)
+    return view
+  }
+  const closeViews = async task => {
+    for (const view of task.views) { view.server.close(); view.server.closeAllConnections(); await view.closed }
+    task.views = []
+  }
+  const stop = async task => {
+    for (const restore of task.restores) {
+      if (!restore.exited) restore.child.kill('SIGTERM')
+      await restore.closed
+    }
+    if (!task.exited) {
+      if (task.url) {
+        // Cancelling is permitted; no review/decision/apply/sign request exists here.
+        let requested = false
+        try {
+          const response = await fetch(new URL(task.visual ? 'api/cancel' : 'api/shutdown', task.url), {
+            method: 'POST', headers: { origin: new URL(task.url).origin, 'x-lca-review': '1', connection: 'close' },
+            redirect: 'error', signal: AbortSignal.timeout(3000),
+          })
+          await response.arrayBuffer(); requested = response.ok
+        } catch { requested = false }
+        if (requested && !task.exited) {
+          let timer
+          try { await Promise.race([task.closed, new Promise(resolve => { timer = setTimeout(resolve, 3000) })]) }
+          finally { clearTimeout(timer) }
+        }
+      }
+      if (!task.exited) task.child.kill('SIGTERM')
+      const timer = setTimeout(() => { if (!task.exited) task.child.kill('SIGKILL') }, 3000)
+      try { await task.closed } finally { clearTimeout(timer) }
+    }
+  }
+  return {
+    state() {
+      try { runtime(); return { configured: true, readiness: 'unverified_until_submit', supportedExtensions: [...PRIVACY_DOCUMENT_EXTENSIONS], maxFileBytes: MAX_DOCUMENT_BYTES } }
+      catch (error) { return { configured: false, reason: error instanceof PrivacyError ? error.code : 'privacy_document_unavailable', supportedExtensions: [], maxFileBytes: MAX_DOCUMENT_BYTES } }
+    },
+    submit(input) {
+      const c = runtime(), extension = typeof input.fileName === 'string' ? extname(input.fileName).toLowerCase() : ''
+      if (!PRIVACY_DOCUMENT_EXTENSIONS.includes(extension)) fail('privacy_document_format_unsupported', 415)
+      const encoded = input.contentBase64
+      if (typeof encoded !== 'string') fail('privacy_file_base64_invalid')
+      if (encoded.length > Math.ceil(MAX_DOCUMENT_BYTES / 3) * 4) fail('privacy_file_too_large', 413)
+      if (!encoded.length || encoded.length % 4 || /[^A-Za-z0-9+/=]/.test(encoded)) fail('privacy_file_base64_invalid')
+      const bytes = Buffer.from(encoded, 'base64')
+      if (bytes.length > MAX_DOCUMENT_BYTES) fail('privacy_file_too_large', 413)
+      if (bytes.toString('base64') !== encoded) fail('privacy_file_base64_invalid')
+      const id = 'privacy-' + randomUUID(), visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
+      const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
+      const work = join(c.vault, 'gateway', 'juscite-document-review', id)
+      const task = { id, phase: 'starting', visual, outputExtension, work, runtime: c, views: [], restores: new Set(),
+        output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
+      const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
+      env.LCA_VAULT_ROOT = c.vault
+      task.environment = env
+      const child = spawn(c.executable, [fileURLToPath(import.meta.url), '--privacy-document-worker',
+        JSON.stringify({ root: c.root, vault: c.vault, id, extension, outputExtension })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+      task.child = child
+      task.closed = new Promise(resolve => {
+        child.once('error', () => { task.reason = 'privacy_document_process_unavailable' })
+        child.once('close', code => { task.exited = true; task.exitCode = code; task.pendingLine = ''; resolve() })
+      })
+      child.stdout.on('data', data => {
+        task.pendingLine = (task.pendingLine + data.toString('utf8')).slice(-8192)
+        for (const match of task.pendingLine.matchAll(/PRIVACY_DOCUMENT_PHASE=(loading-engine|securing-vault|reading-file|opening-review)/g)) task.phase = match[1]
+        const match = /(?:^|\n)review panel: (http:\/\/127\.0\.0\.1:\d+(?:\/[^\s]*)?)/.exec(task.pendingLine)
+        if (match && localUrl(match[1])) task.url = new URL(match[1]).href
+      })
+      child.stderr.on('data', data => {
+        const message = data.toString('utf8')
+        for (const reason of ['privacy_document_node26_required', 'model_unavailable', 'ner_disabled', 'runtime_dependency_absent', 'vault_security_initialization_failed', 'vault_root_not_exclusive']) {
+          if (message.includes(reason)) task.reason = reason
+        }
+      })
+      // EPIPE means the owned child failed before consuming input; close reports it.
+      child.stdin.on('error', error => { if (error.code !== 'EPIPE') task.reason = 'privacy_document_input_failed' })
+      jobs.set(id, task)
+      child.stdin.end(bytes)
+      return snapshot(task)
+    },
+    status(id) { return snapshot(get(id)) },
+    async collect(id) {
+      const task = get(id), value = snapshot(task)
+      if (!value.deliveryAvailable) return value
+      owned(task.output)
+      task.download ||= await localView(task, task.output, 'sanitized' + task.outputExtension)
+      return { ...value, fileName: 'sanitized' + task.outputExtension, downloadUrl: task.download.url }
+    },
+    async restore(id, text) {
+      const task = get(id)
+      if (task.visual) fail('privacy_document_restore_irreversible', 409)
+      if (!snapshot(task).deliveryAvailable) fail('privacy_document_not_signed', 409)
+      owned(task.work)
+      const round = randomUUID(), input = join(task.work, 'response-' + round + '.txt'), output = join(task.work, 'restored-' + round + '.txt')
+      writeFileSync(input, textOf(text), { flag: 'wx', mode: 0o600 })
+      const operation = { child: null, closed: null, exited: false, code: null }
+      const child = spawn(task.runtime.executable, [join(task.runtime.root, 'packages/engine/dist/cli/lca.js'),
+        'restore', '--matter', task.id, '--in', input, '--out', output],
+      { env: task.environment, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+      operation.child = child
+      let receipt, pending = ''
+      child.stderr.on('data', data => {
+        pending = (pending + data.toString('utf8')).slice(-8192)
+        const lines = pending.split('\n'); pending = lines.pop()
+        for (const line of lines) {
+          let value; try { value = JSON.parse(line) } catch { continue }
+          if (value?.schemaVersion === 'restore-receipt-v0' && Number.isSafeInteger(value.restored) && value.restored >= 0 && Array.isArray(value.leftover)) {
+            receipt = { restoredChars: null, restoredTokens: value.restored, leftoverCount: value.leftover.length }
+          }
+        }
+      })
+      operation.closed = new Promise(resolve => {
+        child.once('error', () => { operation.code = -1 })
+        child.once('close', code => { operation.exited = true; operation.code = code; resolve() })
+      })
+      task.restores.add(operation)
+      const timer = setTimeout(() => { if (!operation.exited) child.kill('SIGKILL') }, 180000)
+      try { await operation.closed } finally { clearTimeout(timer); task.restores.delete(operation) }
+      if (operation.code !== 0 || task.cancelled || !receipt || !existsSync(output)) fail('privacy_document_restore_unavailable', 503)
+      const view = await localView(task, output, 'restored.txt', true)
+      return { status: receipt.leftoverCount ? 'partial' : 'done', documentId: id, restoreUrl: view.url,
+        restoredTokens: receipt.restoredTokens, leftoverCount: receipt.leftoverCount, outputFormat: 'txt',
+        ...(receipt.leftoverCount ? { error: 'unrestored_tokens' } : {}) }
+    },
+    async cancel(id) {
+      const task = get(id); task.cancelled = true; await stop(task)
+      await closeViews(task)
+      return snapshot(task)
+    },
+    async close() {
+      let failed = false
+      for (const task of jobs.values()) {
+        try {
+          await stop(task)
+          await closeViews(task)
+          // Only our generated gateway directory; independent matters, maps and approvals remain owned there.
+          if (dirname(task.work) !== join(resolve(configuration.vaultDir), 'gateway', 'juscite-document-review')) fail('privacy_document_path_invalid', 503)
+          if (existsSync(task.work)) { owned(task.work); await rm(task.work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+        } catch { failed = true }
+      }
+      if (failed) fail('privacy_document_cleanup_failed', 503)
+      jobs.clear()
+    },
+  }
+}
+
 /** No business state is duplicated here; every request reads the authoritative gate and engine. */
-export function createPrivacyService({ requestOwner = privacyRequestOwner } = {}) {
+export function createPrivacyService({ requestOwner = privacyRequestOwner, documentReview } = {}) {
+  const documents = createDocumentReviews(documentReview)
   const gateState = async owner => {
     const state = await owner(GATE)
     if (typeof state?.enabled !== 'boolean') fail('privacy_gate_contract_invalid', 503)
@@ -103,7 +335,8 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner } = {}
       manualReviewRequired: true, localRestoreOnly: true,
       supportedExtensions: [...PRIVACY_TEXT_EXTENSIONS], maxFileBytes: PRIVACY_MAX_FILE_BYTES, maxChars: MAX_CHARS,
       outputFormat: 'txt', preservesDocumentLayout: false,
-      scope: ['model-provider', 'runtime-mcp', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support'],
+      documents: documents.state(),
+      scope: ['pi-model-provider', 'runtime-mcp-provider', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support'],
       excludes: ['arbitrary-process-network', 'renderer-network', 'os-network', 'office-pdf-image-redaction', 'automatic-human-signature', 'automatic-original-chat-backfill'] }
   }
   const requireOffline = async owner => { if (!(await gateState(owner)).enabled) fail('privacy_mode_required', 409) }
@@ -130,7 +363,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner } = {}
         const origin = request.headers.get('origin')
         if (origin && origin !== new URL(request.url).origin) fail('privacy_origin_rejected', 403)
         const action = new URL(request.url).pathname.split('/').pop()
-        if (!['state', 'mode', 'scrub', 'collect', 'file', 'rehydrate'].includes(action)) fail('privacy_route_unavailable', 404)
+        if (!['state', 'mode', 'scrub', 'collect', 'file', 'rehydrate', 'document-submit', 'document-status', 'document-collect', 'document-cancel', 'document-restore'].includes(action)) fail('privacy_route_unavailable', 404)
         if (!(action === 'state' ? ['GET', 'HEAD'] : ['POST']).includes(request.method)) fail('privacy_method_invalid', 405)
         const owner = requestOwner(request)
         let value
@@ -144,6 +377,13 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner } = {}
             await owner(GATE, { enabled: input.enabled, reason: 'local-privacy-customer-action' })
             if ((await gateState(owner)).enabled !== input.enabled) fail('privacy_gate_change_unconfirmed', 503)
             value = await state(owner)
+          } else if (action.startsWith('document-')) {
+            await requireOffline(owner)
+            if (action === 'document-submit') value = documents.submit(input)
+            else if (action === 'document-status') value = documents.status(input.documentId)
+            else if (action === 'document-collect') value = await documents.collect(input.documentId)
+            else if (action === 'document-restore') value = await documents.restore(input.documentId, input.text)
+            else value = await documents.cancel(input.documentId)
           } else if (action === 'scrub' || action === 'file') {
             value = await scrub(owner, { text: action === 'file' ? fileText(input) : input.text }, false)
           } else if (action === 'collect') value = await scrub(owner, input, true)
@@ -166,14 +406,26 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner } = {}
           { status: error instanceof PrivacyError ? error.status : 503, headers: { 'cache-control': 'no-store' } })
       }
     },
+    close: () => documents.close(),
   }
 }
 
 export function mountPrivacyRoutes(ctx, options) {
   const service = createPrivacyService(options)
-  for (const action of ['state', 'mode', 'scrub', 'collect', 'file', 'rehydrate']) ctx.effect(() => ctx.connection.fetch.register({
+  for (const action of ['state', 'mode', 'scrub', 'collect', 'file', 'rehydrate', 'document-submit', 'document-status', 'document-collect', 'document-cancel', 'document-restore']) ctx.effect(() => ctx.connection.fetch.register({
     path: PRIVACY_PREFIX + action, methods: action === 'state' ? ['GET', 'HEAD'] : ['POST'], requestBody: 'buffered',
     fetch: request => service.handle(request),
   }))
+  ctx.effect(() => () => service.close())
   return service
+}
+
+// A real file entry keeps --eval/--input-type out of the independent NER workers' execArgv.
+if (process.argv[2] === '--privacy-document-worker' && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { await runDocumentWorker(JSON.parse(process.argv[3])) }
+  catch (error) {
+    const code = ['privacy_document_node26_required', 'privacy_document_path_invalid', 'model_unavailable', 'vault_security_initialization_failed', 'vault_root_not_exclusive'].find(code => error.message.includes(code))
+    process.stderr.write((code || 'privacy_document_worker_failed') + '\n')
+    process.exitCode = 1
+  }
 }
