@@ -92,6 +92,7 @@ import { mountRegistryFace } from './registry.js'
 import { mountCaseWorkbench } from './workbench.js'
 import { mountLeadWorkspace } from './leads.js'
 import { mountConsultations } from './consultations.js'
+import { mountNonlit } from './nonlit.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -210,6 +211,7 @@ export function apply(ctx, config) {
   const workbench = mountCaseWorkbench(ctx, registry)
   mountLeadWorkspace(ctx, registry, workbench)
   mountConsultations(ctx, registry)
+  mountNonlit(ctx, registry)
 }
 
 // ---------------------------------------------------------------------------

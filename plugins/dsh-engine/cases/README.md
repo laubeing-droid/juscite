@@ -28,7 +28,7 @@ registry、parties、stages、notes 与 evidence 数据面。金额按整数分�
 
 七条G2：GET/HEAD `leads`、`leads/item?id=`、`leads/statistics`、`notification-sources`；POST `leads/save`、`leads/follow`、`leads/convert`。均在`/api/juscite-cases/`。编辑携带`expectedRevision`；跟进日期仅采用登记值。真实案源分母由`leads/statistics?year=&case_id=`提供，按线索登记年与关联案件筛选，零分母不编转化率；calc统计已消费该源，分母不再从案件数猜测。
 
-转换后才调用butler `tasks/derive`，origin固定`{kind:'lead-action',id:leadId,action:'retainer'}`。依赖失败会返回已建案件和`partial.task`，保留稳定来源供重试，不冒充已派生。当前该butler接口由其负责人施工；本包合成HTTP验证了失败/恢复/幂等，真实同候选联验仍待接通，不能据此关闭#166或#143。通知源当前仅lead可用，intake/mail明确未完成，后续分票逐一接入。
+转换后才调用butler `tasks/derive`，origin固定`{kind:'lead-action',id:leadId,action:'retainer'}`。依赖失败会返回已建案件和`partial.task`，保留稳定来源供重试，不冒充已派生。既有butler派生接口已在真实cases/calc/data-provider/butler同宿主链中验证；probe-166-leads-ui为17项，覆盖先503后真实恢复、稳定origin及节点精准定位。安装候选准入和#143全票仍须另行验证。通知源当前仅lead可用，intake/mail明确未完成，后续分票逐一接入。
 
 检查：`node probes/probe-166-leads.mjs`、`node probes/probe-166-leads-ui.mjs`；原案件主档24项仅既有基础，不代表#167全票或九模块全验。
 
@@ -125,3 +125,9 @@ case_stage_events / case_tasks / conflict_checks）。库文件定位 =
 `probes/probe-b7-09-case-risk.mjs`（票面 DoD「风险面新探针」）：真宿主
 mountFromManifest 全链 + 挂载工具面逐规则对表（10 finding 码逐位）
 + G2 柜台风险路由状态映射 + 模块面聚合/边界针 + 退役段。
+
+## 非诉与顾问（#171，项目与服务记录）
+
+应用页key/id为case-nonlit，沿既有案件库新增nonlit_projects与nonlit_services；不新建案件/客户/费用库，备份沿registry归属。常年顾问与非诉项目支持关联既有案件、当事人、承办人、范围、起止日、状态及备注；日期与服务分钟未知保持空/null。服务记录支持办理、完成、取消及带版本编辑，跨项目重绑拒绝，关联案件/当事人删除受保护。
+
+四条新增G2均在/api/juscite-cases/nonlit：GET/HEAD根列表、item?id=，POST save、services/save；项目/服务编辑携带expectedRevision。没有新增模型工具，cases当前59条G2。正常入口合成探针 node probes/probe-171-nonlit-ui.mjs 为25项（项目创建/取消/档案、服务办理、归档、重开、版本冲突、日期拒绝、关联保护、双案隔离、来源定位）。本提交只交付项目与服务客户链；长文分段审查、独立复核、跨段及勾选修订导出仍在171内部施工，不声称整票完成。

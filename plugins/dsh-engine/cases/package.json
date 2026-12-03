@@ -17,6 +17,7 @@
     "workbench.js",
     "leads.js",
     "consultations.js",
+    "nonlit.js",
     "client/",
     "cordis.patch.yml",
     "README.md",
