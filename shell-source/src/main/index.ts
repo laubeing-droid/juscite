@@ -165,12 +165,16 @@ const runtime = new RuntimeSupervisor({
   // child via its env contract (see runtime-client providerEnv). Values are
   // decrypted in-memory by settings.prepareSecrets and only ever travel in the
   // child environment - never logged.
-  provider: () => ({
-    apiKey: settings.get().agents.juscite.apiKey ?? '',
-    baseUrl: settings.get().agents.juscite.baseUrl ?? '',
-    model: settings.get().agents.juscite.model ?? '',
-    endpointFormat: settings.get().agents.juscite.endpointFormat ?? ''
-  }),
+  provider: () => {
+    const snapshot = settings.get(), profiles = snapshot.provider.providers;
+    return {
+      apiKey: snapshot.agents.juscite.apiKey ?? '',
+      baseUrl: snapshot.agents.juscite.baseUrl ?? '',
+      model: snapshot.agents.juscite.model ?? '',
+      endpointFormat: snapshot.agents.juscite.endpointFormat ?? '',
+      imageInput: Array.isArray(profiles) && profiles.some((profile: { id?: string; imageInput?: boolean }) => profile.id === snapshot.agents.juscite.providerId && profile.imageInput === true)
+    };
+  },
   // 批2-03 (issue #14): ciphertext bridge - runtime keychain requests arrive on
   // the child IPC channel and execute against the safeStorage SecretStore.
   // Non-bridge messages return null (ignored); secrets never leave this process

@@ -93,6 +93,13 @@ try {
   reopened.prepareSecrets()
   check('save and reopen retain explicit key/clear semantics via existing secret codec', () => ok(reopened.get().provider.providers[0].apiKey === '' && reopened.get().provider.providers[1].apiKey === 'synthetic-explicit-new-key-136' && reopened.runtime().apiKey === ''))
   check('logs contain neither plaintext keys nor sentinel', () => ok(keys.every(key => !logs.join('\n').includes(key)) && !logs.join('\n').includes(SECRET_MASK)))
+  const switching = new SettingsStore(join(root, 'provider-switch'))
+  switching.prepareSecrets()
+  switching.patch({ provider: { providers: [{ id: 'a', apiKey: 'synthetic-A', baseUrl: 'https://a.invalid/v1', endpointFormat: 'responses' }, { id: 'b', apiKey: 'synthetic-B', baseUrl: 'https://b.invalid/v1', endpointFormat: 'messages' }, { id: 'empty', apiKey: '', baseUrl: 'https://empty.invalid/v1' }] }, agents: { juscite: { providerId: 'a' } } })
+  const swap = switching.rendererSnapshot(); swap.agents.juscite.providerId = 'b'; switching.patch(swap)
+  check('switching a masked provider binds its own credential and endpoint atomically', () => ok(switching.runtime().apiKey === 'synthetic-B' && switching.runtime().baseUrl === 'https://b.invalid/v1' && switching.runtime().endpointFormat === 'messages'))
+  const empty = switching.rendererSnapshot(); empty.agents.juscite.providerId = 'empty'; switching.patch(empty)
+  check('switching to an unconfigured provider clears the old runtime credential', () => ok(switching.runtime().apiKey === '' && switching.runtime().baseUrl === 'https://empty.invalid/v1'))
 } catch (error) {
   failed = true
   console.error('FAIL ' + error.name + ' at ' + error.stack?.split('\n').find(line => line.includes('probe-136-settings-secrets.mjs:'))?.trim())

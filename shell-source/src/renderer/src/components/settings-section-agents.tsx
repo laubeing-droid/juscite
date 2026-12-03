@@ -56,12 +56,6 @@ type McpServerSummary = {
   requiresNetwork: boolean
 }
 
-const YUANDIAN_MCP_SERVERS = [
-  { id: 'yuandian-law', labelKey: 'mcpYuandianLaw', url: 'https://open.chineselaw.com/mcp/law/stream' },
-  { id: 'yuandian-case', labelKey: 'mcpYuandianCase', url: 'https://open.chineselaw.com/mcp/case/stream' },
-  { id: 'yuandian-company', labelKey: 'mcpYuandianCompany', url: 'https://open.chineselaw.com/mcp/company/stream' }
-] as const
-
 const WK_MCP_SERVERS = [
   { id: 'wk-integrated', labelKey: 'mcpWkIntegrated', url: 'https://mcp.wkinfo.com.cn/mcp-servers/integrated/' }
 ] as const
@@ -123,8 +117,7 @@ function mcpServerTarget(server: JsonRecord): string {
 
 function legalMcpLikelyRequiresToken(id: string): boolean {
   const normalized = id.toLowerCase()
-  return normalized.startsWith('yuandian-') ||
-    normalized.startsWith('pkulaw-') ||
+  return normalized.startsWith('pkulaw-') ||
     normalized.startsWith('wk-') ||
     normalized.includes('faxin')
 }
@@ -432,7 +425,6 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
   const [mcpNewArgs, setMcpNewArgs] = useState('')
   const [mcpNewHeaders, setMcpNewHeaders] = useState('')
   const [mcpNewEnv, setMcpNewEnv] = useState('')
-  const [mcpYuandianApiKey, setMcpYuandianApiKey] = useState('')
   const [mcpWkApiKey, setMcpWkApiKey] = useState('')
   const [mcpQccApiKey, setMcpQccApiKey] = useState('')
   const [mcpTycApiKey, setMcpTycApiKey] = useState('')
@@ -484,28 +476,6 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
       setMcpFormError(error instanceof Error ? error.message : String(error))
     }
   }
-  const addYuandianMcp = (): void => {
-    const apiKey = mcpYuandianApiKey.trim()
-    if (!apiKey) {
-      setMcpFormError(t('mcpYuandianKeyRequired'))
-      return
-    }
-    const authorization = 'Bearer ' + apiKey
-    const servers = { ...mcpParsed.servers }
-    for (const server of YUANDIAN_MCP_SERVERS) {
-      servers[server.id] = {
-        enabled: true,
-        transport: 'streamable-http',
-        url: server.url,
-        headers: { Authorization: authorization },
-        trustScope: 'user',
-        timeoutMs: 30000
-      }
-    }
-    updateMcpServersText(servers)
-    setMcpYuandianApiKey('')
-    setMcpFormError('')
-  }
   const addWkMcp = (): void => {
     const apiKey = mcpWkApiKey.trim()
     if (!apiKey) {
@@ -516,7 +486,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
     const servers = { ...mcpParsed.servers }
     for (const server of WK_MCP_SERVERS) {
       servers[server.id] = {
-        enabled: true,
+        enabled: false,
         transport: 'streamable-http',
         url: server.url,
         headers: { Authorization: authorization },
@@ -1741,40 +1711,6 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                               </div>
                             ))
                           )}
-                        </div>
-                      </div>
-                    }
-                  />
-                  <SettingRow
-                    title={t('mcpYuandian')}
-                    description={t('mcpYuandianDesc')}
-                    wideControl
-                    control={
-                      <div className="grid gap-3 rounded-xl border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-bg-main)_35%,transparent)] p-3">
-                        <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
-                          <input
-                            type="password"
-                            value={mcpYuandianApiKey}
-                            onChange={(event) => setMcpYuandianApiKey(event.target.value)}
-                            placeholder={t('mcpYuandianKeyPlaceholder')}
-                            autoComplete="off"
-                            className="h-10 min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 text-[13px] text-ds-ink shadow-sm outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
-                          />
-                          <button
-                            type="button"
-                            onClick={addYuandianMcp}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-ds-userbubble px-3 text-[13px] font-semibold text-ds-userbubbleFg shadow-sm transition hover:opacity-90"
-                          >
-                            <Plus className="h-3.5 w-3.5" strokeWidth={1.9} />
-                            {t('mcpYuandianAdd')}
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {YUANDIAN_MCP_SERVERS.map((server) => (
-                            <span key={server.id} className="rounded-md border border-ds-border-muted bg-ds-card px-2 py-0.5 font-mono text-[11px] text-ds-muted">
-                              {server.id}
-                            </span>
-                          ))}
                         </div>
                       </div>
                     }

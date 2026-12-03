@@ -55,6 +55,7 @@ export type ModelProviderProfileV1 = {
   apiKey: string
   baseUrl: string
   endpointFormat?: string
+  imageInput?: boolean
   models: string[]
 }
 export type ModelProviderSettingsV1 = {

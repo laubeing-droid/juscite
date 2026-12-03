@@ -35,8 +35,9 @@ describe('document-writing agent workflow', () => {
       instructions: '倾向主张借款已经到期，重点论证催收经过。'
     })
 
+    expect(prompt).not.toContain('元典（Yuandian）')
     expect(prompt).toContain('按需进行，不机械调用任何来源')
-    expect(prompt).toContain('可通过 mcp_search 定位元典（Yuandian）/北大法宝（PKULaw）工具并用 mcp_call 实际检索')
+    expect(prompt).toContain('可通过 mcp_search 定位用户已启用的法律数据工具并用 mcp_call 实际检索')
     expect(prompt).toContain('则无需调用 MCP，直接起草')
     expect(prompt).toContain('来源不足或核验未完成时，在正文中如实标注待核实依据后输出完整文书')
     expect(prompt.indexOf('法律调研')).toBeLessThan(prompt.indexOf('撰写文书'))

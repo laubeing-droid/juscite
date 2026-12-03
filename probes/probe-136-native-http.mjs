@@ -43,7 +43,7 @@ buildSync({ entryPoints: [join(REPO_ROOT, 'shell-source/src/main/plugin-manifest
 const { PluginManifestOwner } = createRequire(import.meta.url)(join(root, 'plugin-manifest.cjs'));
 const manifestOwner = new PluginManifestOwner({ dataDir: runtimeData, bundledPath: manifest });
 const native = new RuntimeSupervisor({ appRoot, nodeExecutable: join(REPO_ROOT, 'vendor/node-runtime/node.exe'), officePython: 'py', pluginsManifestPath: () => manifestOwner.ensure(), dataDir: runtimeData, preferredPort: 0, approvalPolicy: 'auto',
-  provider: () => ({ apiKey: 'synthetic-native-136', baseUrl: 'http://127.0.0.1:1/v1', model: 'synthetic-native-136', endpointFormat: 'chat_completions' }),
+  provider: () => ({ apiKey: 'synthetic-native-136', baseUrl: 'http://127.0.0.1:1/v1', model: 'synthetic-native-136', endpointFormat: 'chat_completions', imageInput: true }),
   onChildMessage: async () => null, onLog: line => logs.push(line) });
 const prefix = '/v1/dsh/plugin-api/api/juscite-workspace/access/';
 const api = async (action, body) => {
@@ -58,6 +58,8 @@ try {
   check('office-python-authority', 'the private Node child receives the native Office interpreter authority', logs.some(line => line.includes('SYNTHETIC_OFFICE_PYTHON=py')));
   check('native-manifest-owner', 'the real child consumes the same private manifest used by the native owner', manifestOwner.path !== manifest && logs.some(line => line.includes('SYNTHETIC_PLUGINS_MANIFEST=' + manifestOwner.path)));
   check('native-env-isolation', 'the actual native launcher skips adjacent .env before reading it', logs.some(line => line.includes('SYNTHETIC_ENV_READS=0')) && !logs.some(line => /SYNTHETIC_ENV_READS=[1-9]/.test(line)));
+  const modelInput = JSON.parse((await native.request('/v1/runtime/models', 'GET')).body);
+  check('native-image-authority', 'the actual private Node child reads the explicitly configured image capability from the native owner', modelInput.imageInput === true && modelInput.configured === false);
   let initial;
   for (let i = 0; i < 120; i++) {
     initial = await api('status');
