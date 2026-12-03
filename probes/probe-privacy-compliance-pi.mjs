@@ -64,6 +64,8 @@ if (process.argv[2] !== '--worker') {
   let redirect;
   try {
     const ready = await waitReady(rt); assert.ok(ready, rt.stderr); rt.base = 'http://127.0.0.1:' + JSON.parse(ready).port;
+    const models = (await req(rt, '/v1/runtime/models')).json;
+    check('model-capability-live-no-keys', models.configured === true && models.imageInput === false && models.source === 'pi-models' && !JSON.stringify(models).includes('apiKey'));
     const access = '/v1/dsh/plugin-api/api/juscite-workspace/access/';
     for (let i = 0; i < 100; i++) { if ((await req(rt, access + 'status')).status === 200) break; await new Promise(done => setTimeout(done, 100)); }
     const setup = await fetch(rt.base + access + 'setup', { method: 'POST', headers: { authorization: 'Bearer ' + rt.token, 'content-type': 'application/json' }, body: JSON.stringify({ username: 'synthetic', password: 'synthetic-password', confirmPassword: 'synthetic-password' }) });
