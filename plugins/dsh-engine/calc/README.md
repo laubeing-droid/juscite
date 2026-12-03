@@ -49,11 +49,20 @@
 | `rates` | GET/HEAD | 最新已知报价/来源/公布日/核验与覆盖状态；`refresh=auto` 缓存超过24小时刷新。`date/era/tenor/candidate` 可查历史。 |
 | `rates-refresh` | POST | 只向发行方固定公开数字接口 POST，不发送案卷、输入或凭据；失败保留上一快照。 |
 | `history` | GET/HEAD | 最近100条；`case_id` 精确筛选。 |
-| `export?id=...` | GET/HEAD | 历史底稿 XLSX，含输入、完整结果、步骤、来源与限制；字符串不当公式执行，长文本拆续行。 |
+| `history-clear` | POST | `{confirm:true,case_id?}`；仅清计算底稿，不动费用/利率；指定案件时不清其他案件。 |
+| `export?id=...` | GET/HEAD | 历史底稿 XLSX，含输入、完整结果、步骤、来源与限制；`format=base64`供现有文本IPC下载，默认仍二进制。字符串不当公式执行，长文本拆续行。 |
 
 输入错误返回400五字段 `{ok:false,error,code:"invalid_request",retryable:false,action:"check_request"}`。既有 RPC 内部令牌仅按现有进程注入方式使用，不记录/外发；未接线返回503。计算取消不保存历史。
 
 SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/juscite-calc/calc.db`，只存计算历史和公开利率缓存。案件、任务、提醒账不在本包建立。
+
+## 正常计算器页面（#144）
+
+包的 web client 经现有 `sidebar.pages` 注册应用级“法律计算器”，分类为期限与金额，跨会话保留入口。依赖既有应用页面 scope 合同（#143/#167），不改顶层壳。
+
+十三组以正常字段、分段/分摊增行、期间口径选择与日期控件输入；JSON只作内部传输。LPR条、逐笔四倍试算共用本包同一报价源。结果显示金额、步骤、依据与限制；法条按钮读取现有 laws 域 `/v1/juscite.law.library/documents/标题/articles`，不建立第二份法条库。无法读取本机法源时显示真实错误，官方来源链接仍具名；法规镜像真实性和个案适用不能由界面连通测试代证。
+
+本机历史按案件过滤，支持重开、整页刷新保留、确认清空及 XLSX 下载。深浅主题使用现行 `--ds-*` 变量，含实际 `--ds-accent-foreground`。取消未提交表单不生成底稿；逐笔计算可停止后续笔，已完成笔保留并告知。
 
 ## 来源与覆盖
 
@@ -70,5 +79,6 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 - `node probes/probe-113-calc-toolface.mjs`：真实挂载、五工具、六插件API、审批、原算术/负向/退役。全池数量由集成人独立重锚。
 - `node probes/probe-126-calculators.mjs`：读取原104的23条未改基准过真实runner、30例独立新增期望、360期等额本息逐行对Python Decimal、真实DSH/Q03适配、13组表单、历史/XLSX、来源拒绝与刷新恢复。只用合成隔离根。
 - `node probes/probe-160-generic-period.mjs`：通用期间行为与原预设冻结状态。
+- `node probes/probe-144-calculator-ui.mjs`：真实 AppDrawer/SlotOutlet、实际插件挂载/Q03 RPC/laws域合成镜像，走13组入口、表单、逐笔LPR、回链、下载、刷新、跨案件、取消/清空、错误及深浅主题；不启动生产账户或安装包。
 
 法律适用、地区数据真实性、最终候选正常UI/Office打开、整包门禁与清洁系统安装不是这些专项探针的通过结论。当前仍保留基准25行发行方核验的精确余项。

@@ -8,7 +8,8 @@
   "exports": {
     ".": "./index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client": "./client/calc-client.js"
   },
   "files": [
     "index.js",
@@ -20,13 +21,17 @@
     "service.js",
     "workbook.js",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "client/"
   ],
   "license": "MIT",
   "dsh": {
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
     }
   }
 }
