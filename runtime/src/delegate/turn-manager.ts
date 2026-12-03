@@ -16,6 +16,7 @@ import type { EventBus } from '../server/events.js';
 import type { Store } from '../store/db.js';
 import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
+import { requestCredentials } from '../server/request-context.js';
 import type { TurnDelegate } from './types.js';
 import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.js';
 import { validateQuotedRefs, type QuotedRef } from '../shared/quoted-ref.js';
@@ -23,6 +24,7 @@ import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attac
 
 export interface StartTurnParams {
   prompt: string;
+  toolPolicy?: 'none';
   displayText?: string;
   model?: string;
   /** A9 计划模式: per-turn mode override ('agent' | 'plan') - overrides the
@@ -79,6 +81,7 @@ export class TurnManager {
   private readonly dispatching = new Set<string>();
   /** steer 幂等：每回合最近一次追加载荷摘要（重复追加返回幂等回执不再入队）。 */
   private readonly steerDigests = new Map<string, string>();
+  private readonly queuedCookies = new Map<string, string>();
 
   constructor(
     private store: Store,
@@ -113,6 +116,8 @@ export class TurnManager {
     if (params.mode !== undefined && params.mode !== 'agent' && params.mode !== 'plan') {
       throw new RuntimeApiError('validation_error', `unsupported turn mode: ${String(params.mode)}`, 400);
     }
+    if (params.toolPolicy !== undefined && params.toolPolicy !== 'none') throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
+    if (params.toolPolicy === 'none' && ((params.mode ?? thread.mode) === 'plan' || params.guiPlan)) throw new RuntimeApiError('validation_error', 'toolPolicy none requires an agent turn without a plan context', 400);
     // A9: the reserved plan context validates at the door (original
     // GuiPlanContextSchema on StartTurnRequest) - an invalid context is a 400,
     // never a silently ignored field (the FIX-20 red line)
@@ -201,6 +206,7 @@ export class TurnManager {
         kind: 'user_message',
         text: params.prompt,
         displayText: params.displayText ?? params.prompt,
+        ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         // #101: quote blocks persist on the item (single truth - what the
         // door validated is what the wire face echoes and what the delegates
         // inject at session assembly).
@@ -215,6 +221,7 @@ export class TurnManager {
       // （多窗口/tab/SSE 侧排队输入即时可见），turn_started 留给 FIFO 领取时刻。
       this.bus.emit(threadId, 'item_created', { item: userItem }, { turnId: turn.id, itemId: userItem.id });
       if (busy) {
+        this.queuedCookies.set(turn.id, requestCredentials.getStore()?.cookie || '');
         return { threadId, turnId: turn.id, userMessageItemId: userItem.id, queued: true };
       }
       this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
@@ -261,6 +268,7 @@ export class TurnManager {
         this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: next.id });
         const params: StartTurnParams = {
           prompt: userItem.text ?? '',
+          ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
           ...(userItem.attachmentIds?.length ? { attachmentIds: userItem.attachmentIds } : {}),
           ...(userItem.quoted?.length ? { quoted: userItem.quoted } : {}),
@@ -270,7 +278,9 @@ export class TurnManager {
         };
         const ac = new AbortController();
         this.aborts.set(next.id, ac);
-        void this.runTurn(next, params, ac, userItem.quoted).finally(() => this.aborts.delete(next.id));
+        const cookie = this.queuedCookies.get(next.id) || '';
+        this.queuedCookies.delete(next.id);
+        void requestCredentials.run({ cookie }, () => this.runTurn(next, params, ac, userItem.quoted)).finally(() => this.aborts.delete(next.id));
         return; // 一线程一次派发一条；其余在前轮收尾后继续
       }
     } finally {
@@ -427,6 +437,7 @@ export class TurnManager {
         threadId: turn.thread_id,
         turnId: turn.id,
         prompt: params.prompt,
+        ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
         // A9 计划模式: the effective mode (per-turn override, else thread) +
         // the reserved plan context ride the delegate so the kernel prompt
@@ -532,6 +543,7 @@ export class TurnManager {
 
   /** Converge open items then emit the terminal event (original semantics). */
   private finishTurn(turnId: string, status: 'completed' | 'failed' | 'aborted', error?: string): void {
+    this.queuedCookies.delete(turnId);
     const turn = this.store.getTurn(turnId);
     if (!turn) return;
     if (turn.status !== 'running' && turn.status !== 'queued') return;

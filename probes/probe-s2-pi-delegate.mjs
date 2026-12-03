@@ -289,6 +289,24 @@ function syntheticRouteServer(captured) {
   });
 }
 
+async function sectionNoTools() {
+  const { faux, bundle, modelId } = makeFauxBundle('synthetic-no-tools');
+  let declared = 0, executed = 0; const visible = [];
+  faux.setResponses([
+    context => { visible.push(context.tools?.length ?? 0); return fauxAssistantMessage([fauxToolCall('synthetic_tool', {})], { stopReason: 'toolUse' }); },
+    context => { visible.push(context.tools?.length ?? 0); return fauxAssistantMessage('{"synthetic":true}', { stopReason: 'stop' }); },
+  ]);
+  const delegate = new PiDelegate(bundle, {
+    settings: { baseUrl: 'http://127.0.0.1:1', apiKey: 'synthetic', model: modelId, endpointFormat: 'chat_completions' }, modelCatalog: catalogOf(modelId),
+    toolDirectory: async () => { declared++; return [{ name: 'synthetic_tool', description: 'synthetic', parameters: { type: 'object', properties: {} }, execute: async () => { executed++; return { content: 'synthetic' }; } }]; },
+  });
+  const collector = makeCollector();
+  await delegate.execute({ threadId: 'synthetic-text-only', turnId: 'synthetic-text-only-turn', prompt: '只生成合成JSON', mode: 'agent', toolPolicy: 'none', emit: collector.emit, createItem: collector.createItem, signal: collector.signal });
+  check('E-no-tool-directory', declared === 0 && visible.length >= 2 && visible.every(count => count === 0), 'initial and refreshed model requests keep an empty tool directory');
+  check('E-invented-tool-no-execution', executed === 0, 'even a synthetic model tool call cannot invoke an executor');
+  check('E-text-output', [...collector.items.values()].some(item => item.kind === 'assistant_text' && item.text === '{"synthetic":true}'));
+}
+
 async function sectionProtocols() {
   console.log('== C. 三协议合成路由（回环捕获 path/授权头/model/工具 schema） ==');
   const captured = [];
@@ -399,6 +417,7 @@ try {
   await sectionEvents();
   await sectionProtocols();
   await sectionAirplane();
+  await sectionNoTools();
 } catch (err) {
   fail += 1;
   console.log(`FAIL probe-crashed :: ${err?.stack ?? err}`);

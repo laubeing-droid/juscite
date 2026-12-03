@@ -844,6 +844,7 @@ export class PiDelegate implements TurnDelegate {
           })
       : async () => this.toolDecls;
     const narrowedAgentTools = async (): Promise<{ name: string }[]> => {
+      if (input.toolPolicy === 'none') return [];
       const decls = await directory();
       return decls
         .filter((decl) => isAllowedToolId(decl.name) && (!skillNarrow || skillNarrow.has(decl.name)))
