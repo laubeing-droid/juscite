@@ -108,10 +108,10 @@ const safe = data => !JSON.stringify(data).includes(original) && !['restoredText
 try {
   const mounted = await host.mountPackage(fixture)
   check('actual-DSH-privacy-mount', mounted[0]?.status === 'started')
-  check('six-exact-customer-routes-no-tools', host.connectionFetchRoutesList().length === 6 && host.moduleHost().toolsOf('juscite.bridge.privacy-probe-wrapper').length === 0)
+  check('eleven-exact-customer-routes-no-tools', host.connectionFetchRoutesList().length === 11 && host.moduleHost().toolsOf('juscite.bridge.privacy-probe-wrapper').length === 0)
   let result = await request('state')
   check('honest-scope-and-formats', result.data.enabled === false && result.data.gateAvailable && result.data.engine.configured && result.data.engine.readiness === 'unverified_until_submit'
-    && result.data.scope.includes('model-provider') && result.data.excludes.includes('os-network') && JSON.stringify(result.data.supportedExtensions) === JSON.stringify(PRIVACY_TEXT_EXTENSIONS))
+    && result.data.scope.includes('pi-model-provider') && result.data.excludes.includes('os-network') && JSON.stringify(result.data.supportedExtensions) === JSON.stringify(PRIVACY_TEXT_EXTENSIONS))
   check('original-refused-unless-gate-enabled', (await request('scrub', { text: original })).data.error === 'privacy_mode_required')
   result = await request('mode', { enabled: true })
   check('one-click-changes-authoritative-M21', result.data.enabled === true && airplane.store.isOffline())
@@ -138,6 +138,7 @@ try {
   check('binary-NUL-rejected', (await file('fixture.txt', 'hello\0world')).data.error === 'privacy_file_encoding_invalid')
   check('large-file-rejected', (await request('file', { fileName: 'fixture.txt', contentBase64: 'A'.repeat(1400000) })).status === 413)
   check('large-text-rejected', (await request('scrub', { text: 'a'.repeat(200001) })).data.error === 'text_too_long')
+  check('large-valid-UTF8-file-no-regexp-stack-overflow', (await file('fixture.txt', 'x'.repeat(200000))).data.status === 'review_required')
   check('origin-rejected-before-owner', (await request('scrub', { text: original }, { origin: 'https://foreign.invalid' })).status === 403)
   result = await request('rehydrate', { text: 'EMAIL_1', mapHandle: deliveredJob + '.map.json' })
   check('restore-only-local-URL-and-counts-never-original', result.data.restoreUrl === origin + '/restore/token/' && upstreamRestoreOriginal && safe(result.data))
