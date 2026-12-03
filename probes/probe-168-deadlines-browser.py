@@ -35,6 +35,7 @@ with sync_playwright() as p:
         page.get_by_role('button', name='定位同案节点').click()
         form = page.locator('form')
         expect(form.get_by_label('期限标题')).to_have_value('合成程序节点期限')
+        expect(form.get_by_label('程序节点', exact=True)).to_have_value('node-a')
         check('node-entry-keeps-work-checklist-date-out-of-legal-date', form.get_by_label('到期日', exact=True).input_value() == '' and form.get_by_label('程序节点', exact=True).input_value() == 'node-a')
         form.get_by_role('button', name='取消编辑').click()
         check('cancel-editor-has-no-business-write', len(state()['deadlines']) == 0)
