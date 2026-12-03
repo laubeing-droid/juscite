@@ -109,6 +109,7 @@ interface SupervisorOptions {
   nodeExecutable?: string;
   officePython?: string;
   pluginsManifestPath?: () => string;
+  mcpConfigurationPath?: () => string;
   /** Native recovery marker is an execution lock, never a second runtime state. */
   maintenanceBlocked?: () => boolean;
   dataDir: string;
@@ -397,13 +398,14 @@ export class RuntimeSupervisor {
       if (this.options.officePython) providerEnv.JUSCITE_OFFICE_PYTHON = this.options.officePython;
       const prov = this.options.provider();
       providerEnv.JUSCITE_IMAGE_INPUT = prov.imageInput === true ? '1' : '0';
-      providerEnv.JUSCITE_API_KEY = prov.apiKey || '';
+      providerEnv.JUSCITE_API_KEY = prov.baseUrl.trim() ? prov.apiKey || '' : '';
       providerEnv.DEEPSEEK_API_KEY = '';
-      if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;
-      if (prov.model) providerEnv.JUSCITE_MODEL = prov.model;
-      if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
+      providerEnv.JUSCITE_BASE_URL = prov.baseUrl || '';
+      providerEnv.JUSCITE_MODEL = prov.model || '';
+      providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat || '';
       const manifestPath = this.options.pluginsManifestPath?.();
       if (manifestPath) providerEnv.JUSCITE_PLUGINS_MANIFEST = manifestPath;
+      if (this.options.mcpConfigurationPath) providerEnv.JUSCITE_MCP_CONFIG = this.options.mcpConfigurationPath();
       let child: RuntimeChild;
       try {
         child = spawn(this.options.nodeExecutable || process.execPath, args, {

@@ -45,7 +45,8 @@
   `GET /state`、`GET /diagnostics`、`POST /resolve-turn`、
   `GET /resources?skill=`、`GET /resource?skill=&path=`、
   `POST /resources-search`、`GET|POST /custombin/skills`、
-  `POST /custombin/skills/delete`、`POST /custombin/skills/restore`。
+  `POST /custombin/skills/delete`、`POST /custombin/skills/restore`、
+  `POST /activation {id,enabled}`。
 - 定位链（零数据迁移，磁盘即数据面）：技能根 `JUSCITE_SKILL_ROOTS`（serve-entry
   注入缝）+ `JUSCITE_NATIVE_SKILL_ROOTS` + 用户根 `JUSCITE_USER_SKILL_ROOT >
   ~/.juscite/skills`；自定义箱 `<JUSCITE_DATA_DIR>/skills/custom` 与
@@ -54,3 +55,13 @@
   stage-verify-replace 安装、批7-12 #30 渠道声明契约（无 catalog.json 拒装
   fail-closed）、D3 注入口径（活动上限 3 / 预算 24KB / 外语门 / supplemental
   仅显式）逐项保持 runtime 原版。
+
+## 本机技能启停
+
+设置 → 模型网关 → 技能，或对话资产 → 本机技能，可搜索说明并启停。
+关闭状态保存在既有自定义技能根的 `.activation.json`，重开后保留；关闭的技能
+不会进入 D3 自动注入、检索、模型加载工具和资源读取。管理详情仍可查看，
+安装／导入沿原入口。`client.js` 是同一包的页面，没有新增运行时或技能库。
+
+合成验证：`probe-137-skills-activation.mjs` 检查实际 P 挂载、工具、D3 和重开；
+`probe-137-gateway-ui.mjs` 检查正常设置入口。完整安装候选验收另行记录。

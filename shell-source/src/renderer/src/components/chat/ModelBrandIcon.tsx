@@ -24,6 +24,8 @@ const MODEL_BRAND_LOGOS: Record<ModelBrand, string> = {
   doubao: byteDanceLogo,
   mimo: mimoLogo,
   longcat: longcatLogo,
+  siliconflow: customLogo,
+  ollama: customLogo,
   custom: customLogo
 }
 

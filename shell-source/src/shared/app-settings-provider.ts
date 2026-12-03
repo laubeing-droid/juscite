@@ -180,7 +180,7 @@ export function getModelProviderProfile(
 ): ModelProviderProfileV1 {
   const provider = getModelProviderSettings(settings)
   const id = normalizeProviderId(providerId || DEFAULT_MODEL_PROVIDER_ID)
-  return provider.providers.find((profile) => profile.id === id) ?? provider.providers[0] ?? defaultModelProviderProfile(provider.apiKey, provider.baseUrl)
+  return provider.providers.find((profile) => profile.id === id) ?? { id, name: id, apiKey: '', baseUrl: '', models: [] }
 }
 
 export function listModelProviderModelIds(settings: AppSettingsV1): string[] {
@@ -201,11 +201,11 @@ export function resolveJusciteRuntimeSettings(settings: AppSettingsV1): JusciteR
   const provider = resolveActiveModelProviderProfile(settings)
   const runtimeApiKey = runtime.apiKey?.trim() ?? ''
   const runtimeBaseUrl = runtime.baseUrl?.trim() ?? ''
-  const providerBaseUrl = provider.baseUrl.trim() || DEFAULT_DEEPSEEK_BASE_URL
+  const providerBaseUrl = provider.baseUrl.trim()
   const baseUrl =
     runtimeBaseUrl && runtimeBaseUrl !== DEFAULT_DEEPSEEK_BASE_URL
       ? normalizeDeepseekBaseUrl(runtimeBaseUrl)
-      : normalizeDeepseekBaseUrl(providerBaseUrl)
+      : providerBaseUrl ? normalizeDeepseekBaseUrl(providerBaseUrl) : ''
   const preset = getBuiltinModelProviderPreset(runtime.providerId || provider.id)
   const configuredEndpointFormat =
     runtime.endpointFormat?.trim() || provider.endpointFormat?.trim() || preset?.endpointFormat || 'chat_completions'
@@ -215,7 +215,7 @@ export function resolveJusciteRuntimeSettings(settings: AppSettingsV1): JusciteR
 
   return {
     ...runtime,
-    apiKey: runtimeApiKey || provider.apiKey.trim(),
+    apiKey: baseUrl ? runtimeApiKey || provider.apiKey.trim() : '',
     baseUrl,
     endpointFormat
   }
@@ -302,7 +302,7 @@ function defaultModelProviderProfile(
     id,
     name,
     apiKey: apiKey.trim(),
-    baseUrl: normalizeDeepseekBaseUrl(baseUrl),
+    baseUrl: id === 'custom' ? baseUrl.trim() : normalizeDeepseekBaseUrl(baseUrl),
     endpointFormat,
     models: [...models]
   }

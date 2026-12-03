@@ -739,6 +739,10 @@ function skillSearchResult(skill, score, reason) {
 export class SkillsCatalog {
   constructor(config) {
     this.config = config
+    this.activationPath = join(config.customRoot, '.activation.json')
+    const activation = existsSync(this.activationPath) ? JSON.parse(readFileSync(this.activationPath, 'utf8')) : { version: 1, disabled: [] }
+    if (activation.version !== 1 || !Array.isArray(activation.disabled) || activation.disabled.some(id => typeof id !== 'string')) throw new NamedApiError('skills_activation_invalid', '技能启用设置不可用，请从有效备份恢复', 503)
+    this.disabled = new Set(activation.disabled)
     this.skills = []
     this.validationErrors = []
     this.loaded
@@ -762,10 +766,22 @@ export class SkillsCatalog {
       ...this.config,
       roots: this.roots(),
     })
-    this.skills = loaded.skills
+    this.skills = loaded.skills.map(skill => this.disabled.has(skill.id) ? { ...skill, enabled: false } : skill)
     this.validationErrors = loaded.validationErrors
     this.loaded = Promise.resolve()
     return this.diagnostics()
+  }
+
+  setEnabled(id, enabled) {
+    const skill = this.skills.find(skill => skill.id === id)
+    if (!skill) throw new NamedApiError('not_found', '未找到该技能', 404)
+    const disabled = new Set(this.disabled)
+    if (enabled) disabled.delete(id); else disabled.add(id)
+    mkdirSync(this.config.customRoot, { recursive: true })
+    writeFileSync(this.activationPath + '.tmp', JSON.stringify({ version: 1, disabled: [...disabled].sort() }) + '\n', { encoding: 'utf8', mode: 0o600 })
+    renameSync(this.activationPath + '.tmp', this.activationPath)
+    this.disabled = disabled
+    if (enabled) delete skill.enabled; else skill.enabled = false
   }
 
   diagnostics() {
@@ -783,7 +799,7 @@ export class SkillsCatalog {
     const limit = clampLimit(input.limit)
     const lowerQuery = query.toLowerCase()
     const queryTerms = tokenizeForSkillMatch(query)
-    const matches = this.skills
+    const matches = this.skills.filter(skill => skill.enabled !== false)
       .map((skill) => {
         const explicit = query ? explicitSkillMention(skill, query) : undefined
         if (explicit) return skillSearchResult(skill, 1_000 + skill.priority, explicit)
@@ -803,13 +819,13 @@ export class SkillsCatalog {
     return matches.slice(0, limit)
   }
 
-  load(skillId) {
+  load(skillId, includeDisabled = false) {
     const normalized = slug(skillId)
     // 插件限定 id（`server:skill`）可能从 connector 目录漏入；只收末段，绝
     // 不模糊匹配
     const terminalId = slug(skillId.split(':').filter(Boolean).at(-1) ?? '')
     return this.skills.find(
-      (candidate) => candidate.id === normalized || candidate.id === skillId || (terminalId.length > 0 && candidate.id === terminalId),
+      (candidate) => (includeDisabled || candidate.enabled !== false) && (candidate.id === normalized || candidate.id === skillId || (terminalId.length > 0 && candidate.id === terminalId)),
     )
   }
 
@@ -921,6 +937,7 @@ export function summaryOf(skill) {
   return {
     id: skill.id,
     name: skill.name,
+    ...(skill.enabled === false ? { enabled: false } : {}),
     ...(skill.description ? { description: skill.description } : {}),
     version: skill.version,
     root: skill.root,
@@ -1065,7 +1082,7 @@ export class SkillsInjector {
     // 内核拒绝判定
     const blockedToolNames = !allowedToolNames
       ? []
-      : [...new Set(this.catalog.diagnostics().skills.flatMap((skill) => skill.allowedTools))]
+      : [...new Set(this.catalog.diagnostics().skills.filter(skill => skill.enabled !== false).flatMap((skill) => skill.allowedTools))]
           .filter((tool) => !allowed.has(tool))
           .sort()
 
@@ -1099,7 +1116,7 @@ export class SkillsInjector {
    * 抢占内建执行器；泛关键词注入防线保持原闭位），死关键词分支不随迁。 */
   matchSkills(prompt, filePaths) {
     if (!prompt) return []
-    const skills = this.catalog.diagnostics().skills
+    const skills = this.catalog.diagnostics().skills.filter(skill => skill.enabled !== false)
     if (skills.length === 0) return []
     const lowerPrompt = prompt.toLowerCase()
     const fileTypes = fileTypesFrom(filePaths, prompt)
@@ -1436,13 +1453,21 @@ export function mountCatalogFace(ctx, service, json) {
     const id = queryOf(request).get('id') ?? ''
     if (skillsDisabledByConfig()) throw new NamedApiError('not_found', `skill ${id} not found`, 404)
     await service.catalog.ensureLoaded()
-    const skill = service.catalog.load(id)
+    const skill = service.catalog.load(id, true)
     if (!skill) throw new NamedApiError('not_found', `skill ${id} not found`, 404)
     return detailOf(skill)
   })
 
   // GET /state（原 capabilities.skills 块；非阻塞——永不等待首载）。
   route('/state', ['GET', 'HEAD'], async () => capabilityStateOf(service))
+  route('/activation', ['POST'], async request => {
+    const input = await request.json()
+    if (typeof input?.id !== 'string' || typeof input?.enabled !== 'boolean') throw new NamedApiError('validation_error', '请提供技能编号与启用状态', 400)
+    await service.catalog.ensureLoaded()
+    service.catalog.setEnabled(input.id, input.enabled)
+    await notifyCatalogChanged('refresh_skills')
+    return listBody(service.catalog.diagnostics())
+  })
   // #148/#164: storage owners publish resolved locations, never model settings.
   route('/backup-scope', ['GET', 'HEAD'], async () => ({
     ok: true,
@@ -1472,7 +1497,7 @@ export function mountCatalogFace(ctx, service, json) {
   route('/resources', ['GET', 'HEAD'], async (request) => {
     await service.catalog.ensureLoaded()
     const key = queryOf(request).get('skill') ?? ''
-    const skill = service.catalog.diagnostics().skills.find((entry) => entry.id === key || entry.name === key)
+    const skill = service.catalog.diagnostics().skills.find((entry) => entry.enabled !== false && (entry.id === key || entry.name === key))
     if (!skill) return json({ error: `skill not found: ${key}` }, 200)
     const files = walkFiles(skill.root, skill.root, 0)
     return { skillId: skill.id, root: skill.root, files, count: files.length }
@@ -1482,7 +1507,7 @@ export function mountCatalogFace(ctx, service, json) {
     await service.catalog.ensureLoaded()
     const key = queryOf(request).get('skill') ?? ''
     const relPath = queryOf(request).get('path') ?? ''
-    const skill = service.catalog.diagnostics().skills.find((entry) => entry.id === key || entry.name === key)
+    const skill = service.catalog.diagnostics().skills.find((entry) => entry.enabled !== false && (entry.id === key || entry.name === key))
     if (!skill) return json({ error: `skill not found: ${key}` }, 200)
     const guarded = resolveUnderRoot(skill.root, relPath)
     if (!guarded.ok) return json({ error: `path escapes the skill root: ${guarded.reason}` }, 200)
@@ -1504,7 +1529,7 @@ export function mountCatalogFace(ctx, service, json) {
     const key = typeof body.skillId === 'string' ? body.skillId : ''
     const q = typeof body.query === 'string' ? body.query : ''
     if (!key.trim() || !q.trim()) return json({ error: 'skillId and query are required' }, 200)
-    const skill = service.catalog.diagnostics().skills.find((entry) => entry.id === key || entry.name === key)
+    const skill = service.catalog.diagnostics().skills.find((entry) => entry.enabled !== false && (entry.id === key || entry.name === key))
     if (!skill) return json({ error: `skill not found: ${key}` }, 200)
     const needle = q.toLowerCase()
     const hits = []

@@ -8,6 +8,7 @@ import {
   defaultScheduleSettings,
   defaultWriteSettings,
   defaultKeyboardShortcuts,
+  getModelProviderProfile,
   normalizeModelProviderSettings,
   resolveJusciteRuntimeSettings,
   type AppSettingsV1
@@ -201,6 +202,14 @@ describe('model provider settings', () => {
 })
 
 describe('computeJusciteRuntimeCredentialPatch', () => {
+  it('keeps unknown providers and unconfigured custom endpoints away from other credentials', () => {
+    const prev = settings(); prev.provider.apiKey = 'synthetic-default-secret'
+    expect(getModelProviderProfile(prev, 'missing-provider').apiKey).toBe('')
+    expect(getModelProviderProfile(prev, 'missing-provider').baseUrl).toBe('')
+    const defaults = defaultModelProviderSettings()
+    expect(defaults.providers.find(row => row.id === 'ollama')?.apiKey).toBe('')
+    expect(defaults.providers.find(row => row.id === 'custom')?.baseUrl).toBe('')
+  })
   it('clears the runtime key when switching to an empty provider instead of borrowing the default provider key', () => {
     const prev = settings()
     prev.provider.apiKey = 'synthetic-default-key'

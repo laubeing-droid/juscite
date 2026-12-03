@@ -17,7 +17,7 @@
  */
 import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session } from 'electron';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { EventChannel } from '../shared/channels.js';
 import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
@@ -28,6 +28,7 @@ import { SettingsStore } from './settings.js';
 import { RuntimeSupervisor } from './runtime-client.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
+import { McpConfigurationOwner } from './mcp-configuration.js';
 import { backupRecoveryPath, createBackupBridge } from './backup-bridge.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
@@ -144,11 +145,13 @@ const files = new WorkspaceFiles(
 // main must too (first packaged-boot exposure of this path).
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
 const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
+const mcpConfiguration = new McpConfigurationOwner(resolve(appRoot, process.env.JUSCITE_MCP_CONFIG || join(runtimeDataDir, 'mcp.json')));
 const officePython = app.isPackaged ? join(process.resourcesPath, 'office-runtime/python/python.exe') : process.env.JUSCITE_OFFICE_PYTHON || 'py';
 const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
   bundledPath: app.isPackaged ? join(appRoot, 'juscite', 'plugins', 'dsh-engine', 'plugins.json') : join(appRoot, '..', 'plugins', 'dsh-engine', 'plugins.json'),
   overridePath: process.env.JUSCITE_PLUGINS_MANIFEST });
 const runtime = new RuntimeSupervisor({
+  mcpConfigurationPath: () => mcpConfiguration.ensure(),
   appRoot,
   pluginsManifestPath: () => pluginConfiguration.ensure(),
   maintenanceBlocked: () => existsSync(backupRecoveryPath(runtimeDataDir)),
@@ -553,6 +556,7 @@ async function bootstrap(): Promise<void> {
     logs,
     runtime,
     maintenance,
+    mcpConfiguration,
     files,
     updater,
     templates,
