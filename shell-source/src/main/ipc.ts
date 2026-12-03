@@ -24,11 +24,13 @@ import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../share
 import { describeDataComplianceUnreachable, shapeDataComplianceStatus } from '../shared/ds-gui-api.js';
 import type { SettingsStore } from './settings.js';
 import { SECRET_MASK } from './settings.js';
+import { BUILTIN_MODEL_PROVIDER_PRESETS as MODEL_PROVIDER_PRESETS } from '../shared/model-providers.js';
 import { assertRuntimeOutbound } from './outbound-policy.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
 import type { BackupBridge } from './backup-bridge.js';
+import type { McpConfigurationOwner } from './mcp-configuration.js';
 import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInside, type WorkspaceFiles } from './files.js';
 // 【批6-04（issue #18）H3 退役注记：git:* 3 通道（原经 ./git.js 承接）随业主
 // 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役；改稿留痕需求走文档
@@ -54,6 +56,7 @@ export interface ShellContext {
   logs: LogSink;
   runtime: RuntimeSupervisor;
   maintenance?: BackupBridge;
+  mcpConfiguration?: McpConfigurationOwner;
   files: WorkspaceFiles;
   updater: Updater;
   /** Shell-owned authoring collections (see local-store.ts for placement note). */
@@ -123,6 +126,23 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (runtime?.runtimeToken === SECRET_MASK) delete runtime.runtimeToken;
     ctx.settings.patch(partial);
     return settingsSnapshot();
+  });
+  put('deepseek:config:read', async () => {
+    if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
+    return ctx.mcpConfiguration.get((await ctx.runtime.checkAccess(true)).ok);
+  });
+  put('deepseek:config:write', async payload => {
+    if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
+    const permission = await ctx.runtime.checkAccess(true);
+    if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
+    ctx.mcpConfiguration.set(requireString(payload, 'content'));
+    return { ok: true, path: ctx.mcpConfiguration.path };
+  });
+  put('deepseek:config:open-dir', async () => {
+    if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
+    const path = dirname(ctx.mcpConfiguration.path); mkdirSync(path, { recursive: true });
+    const message = await shell.openPath(path);
+    return message ? { ok: false, message } : { ok: true };
   });
 
   // ---- runtime plumbing --------------------------------------------------
@@ -1055,25 +1075,7 @@ const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 const UPSTREAM_MODELS_TIMEOUT_MS = 8_000;
 
 /** Builtin preset table (vendor main `BUILTIN_MODEL_PROVIDER_PRESETS`). */
-const BUILTIN_MODEL_PROVIDER_PRESETS: Array<{
-  id: string;
-  name: string;
-  baseUrl: string;
-  models: string[];
-  endpointFormat: string;
-}> = [
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', models: ['deepseek-v4-pro', 'deepseek-flash'], endpointFormat: 'chat_completions' },
-  { id: 'kimi', name: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', models: ['kimi-k2.7-code', 'kimi-k2.6', 'kimi-k2.5', 'kimi-k2', 'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k'], endpointFormat: 'chat_completions' },
-  { id: 'kimi-code', name: 'Kimi Code', baseUrl: 'https://api.kimi.com/coding/v1', models: ['kimi-for-coding'], endpointFormat: 'messages' },
-  { id: 'qwen', name: 'Qwen', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-turbo', 'qwen-max', 'qwen-long'], endpointFormat: 'chat_completions' },
-  { id: 'glm', name: 'GLM', baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4', models: ['glm-4.5', 'glm-4-plus', 'glm-4-air'], endpointFormat: 'chat_completions' },
-  { id: 'minimax', name: 'MiniMax', baseUrl: 'https://api.minimax.chat/v1', models: ['MiniMax-Text-01', 'abab6.5s-chat', 'abab6.5g-chat'], endpointFormat: 'chat_completions' },
-  { id: 'doubao', name: 'Doubao', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', models: ['doubao-seed-1-6', 'doubao-1-5-pro-32k', 'doubao-1-5-lite-32k'], endpointFormat: 'chat_completions' },
-  { id: 'mimo', name: 'Xiaomi MiMo', baseUrl: 'https://api.xiaomimimo.com/v1', models: ['mimo-v2.5-pro', 'mimo-v2.5'], endpointFormat: 'chat_completions' },
-  { id: 'longcat', name: 'LongCat', baseUrl: 'https://api.longcat.chat/openai/v1', models: ['LongCat-2.0'], endpointFormat: 'chat_completions' },
-  { id: 'openai', name: 'GPT / OpenAI', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4.1', 'gpt-4o', 'gpt-4o-mini', 'o3-mini'], endpointFormat: 'responses' },
-  { id: 'claude', name: 'Claude', baseUrl: 'https://api.anthropic.com/v1', models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022'], endpointFormat: 'messages' }
-];
+const BUILTIN_MODEL_PROVIDER_PRESETS = MODEL_PROVIDER_PRESETS.map(preset => ({ ...preset, endpointFormat: preset.endpointFormat ?? 'chat_completions' }));
 
 function normalizeModelProviderId(value: unknown): string {
   return typeof value === 'string'
@@ -1137,7 +1139,7 @@ function defaultModelProviderProfile(
     id,
     name,
     apiKey: apiKey.trim(),
-    baseUrl: normalizeDeepseekBaseUrl(baseUrl),
+    baseUrl: id === 'custom' ? String(baseUrl || '').trim() : normalizeDeepseekBaseUrl(baseUrl),
     endpointFormat,
     models: [...models]
   };
@@ -1246,7 +1248,7 @@ async function fetchModelsForEndpoint(
   }
   try {
     await assertOutbound(base);
-    const res = await fetch(upstreamOpenAiModelsUrl(base), { method: 'GET', headers, signal: AbortSignal.timeout(UPSTREAM_MODELS_TIMEOUT_MS) });
+    const res = await fetch(upstreamOpenAiModelsUrl(base), { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(UPSTREAM_MODELS_TIMEOUT_MS) });
     const text = await res.text();
     if (!res.ok) return { ok: false, message: `Models request failed (${res.status}): ${text.replaceAll(key, '[REDACTED]').slice(0, 400)}` };
     let parsed: unknown;

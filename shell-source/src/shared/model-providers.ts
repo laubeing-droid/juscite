@@ -12,6 +12,8 @@ export type ModelProviderBrand =
   | 'doubao'
   | 'mimo'
   | 'longcat'
+  | 'siliconflow'
+  | 'ollama'
   | 'custom'
 
 export type BuiltinModelProviderPreset = {
@@ -128,7 +130,10 @@ export const BUILTIN_MODEL_PROVIDER_PRESETS: BuiltinModelProviderPreset[] = [
     models: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022'],
     apiKeyPlaceholder: 'sk-ant-...',
     endpointFormat: 'messages'
-  }
+  },
+  { id: 'siliconflow', name: '硅基流动 SiliconFlow', region: 'cn', baseUrl: 'https://api.siliconflow.cn/v1', models: [], apiKeyPlaceholder: 'sk-...', endpointFormat: 'chat_completions' },
+  { id: 'ollama', name: '本地 Ollama', region: 'cn', baseUrl: 'http://127.0.0.1:11434/v1', models: [], apiKeyPlaceholder: '本地兼容占位值，不是厂商密钥', endpointFormat: 'chat_completions' },
+  { id: 'custom', name: '自定义 OpenAI 兼容', region: 'global', baseUrl: '', models: [], apiKeyPlaceholder: '填写端点要求的密钥', endpointFormat: 'chat_completions' }
 ]
 
 export const BUILTIN_MODEL_PROVIDER_IDS = BUILTIN_MODEL_PROVIDER_PRESETS.map((preset) => preset.id)

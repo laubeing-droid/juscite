@@ -4,6 +4,7 @@
 # 工具：skill_catalog / skill_get / skill_install / skill_uninstall / skill_restore /
 #       skill_import_zip / skill_save_custom
 # HTTP：/api/juscite-skills/{state,skill,install,uninstall,restore,save-custom,import,trash}
+# catalog.js 另承接现行目录与 POST /api/juscite-skills-catalog/activation；client=./client。
 - insert:
     - id: juscite-skills
       name: '@juscite/dsh-skills'

@@ -1,179 +1,115 @@
-import { type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import {
-  BUILTIN_MODEL_PROVIDER_PRESETS,
-  getBuiltinModelProviderPreset,
-  resolveActiveModelProviderProfile
+  BUILTIN_MODEL_PROVIDER_PRESETS, getBuiltinModelProviderPreset,
+  getModelProviderProfile, resolveActiveModelProviderProfile, jusciteSettingsPatch,
+  type ModelProviderProfileV1
 } from '@shared/app-settings'
-import {
-  SettingsCard,
-  SettingRow,
-  SecretInput
-} from './settings-controls'
-import { ModelListPicker } from './settings-model-list-picker'
-import {
-  selectModelProviderPatch,
-  updateModelProviderBaseUrlPatch,
-  updateModelProviderProfilePatch
-} from './settings-utils'
+import { modelProviderProfilePatch } from './settings-utils'
+import { SecretInput } from './settings-controls'
+import { AgentsSettingsSection } from './settings-section-agents'
+import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
 
-/**
- * Model configuration: the active provider, its credentials/endpoint/protocol/
- * model list, and the model used by the composer. Centralizes everything
- * model-related that used to live split across "通用" and "AI 助手".
- *
- * A04 ChatGPT/Codex 登录面已砍（2026-11-24 #100，业主终裁）：原「认证方式
- * API Key vs ChatGPT 账号」选择器、登录/刷新/退出按钮、账号状态与 GPT 额度
- * 显示随 codex:auth-* 三通道整体退役；本段只余 API Key 模式（模型/提供方
- * 选择 = A03 面，不动）。
- *
- * #132（#165 S2）：生效厂商 profile 读唯一归属来源 resolveActiveModelProvider
- * Profile（显式 providerId 优先；缺省跟随旧顶层键值对的端点归属厂商）——
- * 与 InitialSetupDialog、运行时凭据解析共用同一判定，不再各自默认回退。
- */
+const primaryProviders = ['deepseek', 'minimax', 'qwen', 'glm', 'kimi', 'siliconflow', 'ollama', 'custom']
+
+export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
+  const [panel, setPanel] = useState('models')
+  const skillsLoaded = useSlotEntries('sidebar.pages').some(entry => entry.decl.key === 'skills-catalog')
+  useEffect(() => {
+    if (panel === 'mcp') void ctx.loadMcpConfig()
+    if (panel === 'mcp') void ctx.refreshJusciteDiagnostics()
+  }, [panel])
+  return <div data-model-gateway><div role="tablist" aria-label="模型网关" className="mb-6 flex gap-2 border-b border-ds-border pb-3">{[['models', '模型'], ['mcp', '法律数据 MCP'], ['skills', '技能']].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={panel === id} onClick={() => setPanel(id)} className={`rounded-md px-3 py-2 text-[13px] ${panel === id ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{label}</button>)}</div>{panel === 'models' ? <ModelSettingsSection ctx={ctx} /> : panel === 'skills' ? skillsLoaded ? <SlotOutlet slot="sidebar.pages" keyedValue="skills-catalog" /> : <p role="status" className="text-[13px] text-ds-muted">本机技能插件尚未加载。请检查插件挂载状态。</p> : <AgentsSettingsSection ctx={{ ...ctx, gatewayPanel: panel }} />}</div>
+}
+
+/** Native credentials and endpoint controls; business connectors keep their P owners. */
 export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
-  const {
-    t,
-    form,
-    juscite,
-    update,
-    updateJuscite,
-    showApiKey,
-    setShowApiKey,
-    selectControlClass
-  } = ctx
-
-  const activeProvider = resolveActiveModelProviderProfile(form)
-  const activeProviderId = activeProvider.id
-  const activeProviderPreset = getBuiltinModelProviderPreset(activeProvider.id)
-
-  const updateActiveProviderProfile = (patch: Partial<typeof activeProvider>): void => {
-    update(updateModelProviderProfilePatch(form, activeProvider.id, patch))
+  const { form, juscite, showApiKey, setShowApiKey } = ctx
+  const active = resolveActiveModelProviderProfile(form)
+  const [selected, setSelected] = useState(active.id)
+  const editable = (id: string, settings = form): ModelProviderProfileV1 => {
+    const value = getModelProviderProfile(settings, id)
+    const index = settings.provider.providers.findIndex((row: ModelProviderProfileV1) => row.id === id)
+    const empty = settings.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured === false
+    return { ...value, apiKey: empty || !value.apiKey ? id === 'ollama' ? 'ollama' : '' : value.apiKey }
   }
-  const selectModelProvider = (providerId: string): void => {
-    update(selectModelProviderPatch(form, providerId))
+  const [draft, setDraft] = useState<ModelProviderProfileV1>(() => editable(active.id))
+  const [models, setModels] = useState<string[]>([])
+  const [defaultModel, setDefaultModel] = useState<string>(active.id === selected ? juscite.model : '')
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState('')
+  const preset = getBuiltinModelProviderPreset(selected), local = selected === 'ollama'
+  const options = [...new Set([...models, ...draft.models])]
+  const choose = (id: string): void => {
+    setSelected(id); setDraft(editable(id)); setModels([])
+    setDefaultModel(id === active.id ? juscite.model : ''); setNotice(''); setError('')
   }
-
-  return (
-    <div className="mx-auto max-w-3xl">
-      <SettingsCard title={t('sectionModelConfig')}>
-        {/* Provider */}
-        <SettingRow
-          title={t('modelProvider')}
-          description={t('modelProviderDesc')}
-          control={
-            <div className="w-full min-w-0 md:max-w-md">
-              <select
-                className={selectControlClass}
-                value={activeProvider.id}
-                onChange={(e) => selectModelProvider(e.target.value)}
-              >
-                {BUILTIN_MODEL_PROVIDER_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </option>
-                ))}
-              </select>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {BUILTIN_MODEL_PROVIDER_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => selectModelProvider(preset.id)}
-                    className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
-                      activeProvider.id === preset.id
-                        ? 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-accent'
-                        : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
-                    }`}
-                  >
-                    {preset.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          }
-        />
-
-        {/* API key + base URL + protocol */}
-        <SettingRow
-          title={t('apiKey')}
-          description={t('apiKeySharedDesc')}
-          control={
-            <SecretInput
-              value={activeProvider.apiKey}
-              onChange={(value) => updateActiveProviderProfile({ apiKey: value })}
-              visible={showApiKey}
-              onToggleVisibility={() => setShowApiKey((value: boolean) => !value)}
-              placeholder={activeProviderPreset?.apiKeyPlaceholder ?? 'sk-...'}
-              autoComplete="off"
-              showLabel={t('showSecret')}
-              hideLabel={t('hideSecret')}
-              className="md:max-w-md"
-            />
-          }
-        />
-        <SettingRow
-          title={t('baseUrl')}
-          description={t('baseUrlSharedDesc')}
-          control={
-            <input
-              className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
-              placeholder={t('baseUrlPlaceholder')}
-              value={activeProvider.baseUrl}
-              onChange={(e) => {
-                update(updateModelProviderBaseUrlPatch(form, activeProvider.id, e.target.value))
-              }}
-            />
-          }
-        />
-        <SettingRow
-          title={t('endpointFormat')}
-          description={t('endpointFormatDesc')}
-          control={
-            <select
-              className={selectControlClass}
-              value={activeProvider.endpointFormat || 'chat_completions'}
-              onChange={(e) => updateActiveProviderProfile({ endpointFormat: e.target.value })}
-            >
-              <option value="chat_completions">{t('endpointFormatChat')}</option>
-              <option value="responses">{t('endpointFormatResponses')}</option>
-              <option value="messages">{t('endpointFormatMessages')}</option>
-            </select>
-          }
-        />
-
-        {/* Model list */}
-        <SettingRow
-          title={t('modelProviderModels')}
-          description={t('modelProviderModelsDesc')}
-          control={
-            <ModelListPicker
-              providerId={activeProvider.id}
-              endpointFormat={activeProvider.endpointFormat}
-              baseUrl={activeProvider.baseUrl}
-              apiKey={activeProvider.apiKey}
-              models={activeProvider.models}
-              onChange={(models) => updateActiveProviderProfile({ models })}
-              t={t}
-            />
-          }
-        />
-
-        {/* Current model (composer) */}
-        <SettingRow title="图像输入" description="仅在此厂商所选模型确实支持图片时开启。默认关闭；图片仍需单独确认发送，隐私保护开启时不向远程模型发送。" control={
-          <label className="flex items-center gap-2 text-[13px] text-ds-ink"><input type="checkbox" checked={activeProvider.imageInput === true} onChange={event => updateActiveProviderProfile({ imageInput: event.target.checked })} />允许此厂商模型接收图片</label>
-        } />
-        <SettingRow
-          title={t('jusciteModel')}
-          description={t('jusciteModelDesc')}
-          control={
-            <input
-              className="w-full min-w-0 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink shadow-sm focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] md:max-w-md"
-              value={juscite.model}
-              onChange={(e) => updateJuscite({ model: e.target.value })}
-            />
-          }
-        />
-      </SettingsCard>
-    </div>
-  )
+  useEffect(() => {
+    setDraft(editable(selected)); setModels([]); setDefaultModel(selected === active.id ? juscite.model : '')
+    setNotice(''); setError('')
+  }, [selected, form.credentialsRedacted])
+  useEffect(() => {
+    const clear = (): void => setDraft(editable(selected))
+    window.addEventListener('juscite:access-changed', clear)
+    return () => window.removeEventListener('juscite:access-changed', clear)
+  }, [form, selected])
+  const change = (value: Partial<ModelProviderProfileV1>): void => {
+    setDraft(previous => ({ ...previous, ...value })); setNotice(''); setError('')
+    if (value.apiKey !== undefined || value.baseUrl !== undefined || value.endpointFormat !== undefined) setModels([])
+  }
+  const act = async (work: () => Promise<void>): Promise<void> => {
+    setBusy(true); setError(''); setNotice('')
+    try { await work() } catch (error) { setError(error instanceof Error ? error.message : '操作未完成，请检查设置') }
+    finally { setBusy(false) }
+  }
+  async function save(value: ModelProviderProfileV1, activate = false, stopPrevious = false): Promise<void> {
+    const patch = modelProviderProfilePatch(form, value)
+    if (activate) {
+      if (!value.baseUrl.trim() || !value.apiKey.trim() || !defaultModel || !options.includes(defaultModel)) throw new Error('请先测试连接并从清单选择模型')
+      Object.assign(patch, { agents: jusciteSettingsPatch({ providerId: value.id, model: defaultModel, baseUrl: value.baseUrl, endpointFormat: value.endpointFormat || 'chat_completions' }) })
+    }
+    const next = await ctx.saveModelSettings(patch, activate || stopPrevious)
+    setDraft(editable(selected, next))
+    setNotice(stopPrevious ? '密钥已删除，旧模型连接已停用。' : activate ? '模型设置已应用，已重新连接。访问保护开启时请重新登录。' : '已保存在本机。点击第三步应用后，对话使用新配置。')
+  }
+  async function test(): Promise<void> {
+    if (!draft.baseUrl.trim() || !draft.apiKey.trim()) throw new Error('请填写接口地址与密钥')
+    const result = await window.dsGui.fetchEndpointModels(draft.baseUrl, draft.apiKey, { providerId: selected, endpointFormat: draft.endpointFormat })
+    if (!result.ok) throw new Error(result.message || '未取得模型清单')
+    const available = result.modelIds || []
+    if (!available.length) throw new Error('服务没有返回可选的对话模型')
+    setModels(available); setDraft(previous => ({ ...previous, models: available }))
+    setDefaultModel(current => available.includes(current) ? current : available[0])
+    setNotice('已读取实际模型清单；选择模型并应用后生效。')
+  }
+  function card(id: string): ReactElement | null {
+    const item = getBuiltinModelProviderPreset(id)
+    if (!item) return null
+    const profile = getModelProviderProfile(form, id), index = form.provider.providers.findIndex((row: ModelProviderProfileV1) => row.id === id)
+    const configured = form.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured ?? (profile.apiKey && !profile.apiKey.startsWith('__JUSCITE_SECRET_'))
+    return <button key={id} type="button" disabled={busy} aria-pressed={selected === id} onClick={() => choose(id)} className={`min-w-0 rounded-md border p-3 text-left transition ${selected === id ? 'border-ds-ink bg-ds-subtle' : 'border-ds-border bg-ds-card hover:bg-ds-hover'}`}>
+      <span className="block text-[13px] font-medium text-ds-ink">{item.name}</span>
+      <span className="mt-1 block truncate text-[11px] text-ds-muted">{id === active.id ? '当前使用' : id === 'ollama' ? '本机服务' : configured ? '已存密钥' : '未配置'}</span>
+    </button>
+  }
+  const inputClass = 'w-full min-w-0 rounded-md border border-ds-border bg-ds-card px-3 py-2 text-[14px] text-ds-ink focus:outline-none focus:ring-1 focus:ring-ds-ink'
+  const buttonClass = 'rounded-md border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink disabled:opacity-40 hover:bg-ds-hover'
+  return <div className="space-y-7" data-model-gateway-models>
+    <div className="border-b border-ds-border pb-4 text-[13px] text-ds-muted">当前：{active.name} · {juscite.model || '未选择模型'}。密钥仅保存在本机，各厂商独立。</div>
+    {error && <div role="alert" className="border-l-2 border-ds-danger bg-ds-subtle p-3 text-[13px] text-ds-ink">{error}</div>}
+    {notice && <p role="status" className="bg-ds-subtle p-3 text-[13px] text-ds-muted">{notice}</p>}
+    <section aria-label="选择厂商"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">1 · 选择厂商</h2>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{primaryProviders.map(card)}</div>
+      <details className="mt-3 text-[13px] text-ds-muted"><summary className="cursor-pointer">其他已支持厂商</summary><div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">{BUILTIN_MODEL_PROVIDER_PRESETS.filter(item => !primaryProviders.includes(item.id)).map(item => card(item.id))}</div></details>
+    </section>
+    <section aria-label="连接配置"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">2 · 配置连接</h2>
+      {local ? <p className="mb-3 text-[13px] leading-6 text-ds-muted">连接你已启动的本机 Ollama；本地兼容接口忽略密钥，使用固定占位值。模型从本机服务拉取，不提供或自动下载模型。</p> : <label className="mb-4 block text-[13px] text-ds-ink">API Key<SecretInput value={draft.apiKey} visible={showApiKey} onToggleVisibility={() => setShowApiKey((value: boolean) => !value)} onChange={apiKey => change({ apiKey })} placeholder={preset?.apiKeyPlaceholder || '填写服务密钥'} autoComplete="off" showLabel="显示密钥" hideLabel="隐藏密钥" /></label>}
+      <label className="mb-4 block text-[13px] text-ds-ink">接口地址<input aria-label="接口地址" className={'mt-2 ' + inputClass} value={draft.baseUrl} placeholder={selected === 'custom' ? 'https://你的服务地址/v1' : preset?.baseUrl} onChange={event => change({ baseUrl: event.target.value })} /></label>
+      <details className="mb-4 text-[13px] text-ds-muted"><summary className="cursor-pointer">协议与图像能力</summary><label className="mt-3 block">接口协议<select aria-label="接口协议" className={'mt-2 ' + inputClass} value={draft.endpointFormat || 'chat_completions'} onChange={event => change({ endpointFormat: event.target.value })}><option value="chat_completions">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="messages">Anthropic Messages</option></select></label><label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={draft.imageInput === true} onChange={event => change({ imageInput: event.target.checked })} />此厂商所选模型支持图像输入</label><p className="mt-2 leading-6">默认关闭；仅在实际支持时开启。图片仍须单独确认，远程发送仍受隐私保护约束。</p></details>
+      <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy || !draft.baseUrl.trim() || !draft.apiKey.trim()} onClick={() => void act(test)}>{busy ? '处理中…' : '测试连接并拉取清单'}</button><button type="button" className={buttonClass} disabled={busy} onClick={() => void act(() => save(draft))}>保存密钥</button>{!local && <button type="button" className={buttonClass} disabled={busy || !draft.apiKey} onClick={() => void act(async () => { await save({ ...draft, apiKey: '' }, false, selected === active.id); setModels([]) })}>{selected === active.id ? '删除并停用' : '删除密钥'}</button>}</div>
+    </section>
+    <section aria-label="选择默认模型"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">3 · 选择默认对话模型</h2>
+      <select aria-label="默认对话模型" className={inputClass} value={defaultModel} disabled={busy || !options.length} onChange={event => setDefaultModel(event.target.value)}><option value="">{options.length ? '请选择清单中的模型' : '先测试连接，读取实际清单'}</option>{options.map(model => <option key={model} value={model}>{model}</option>)}</select>
+      <p className="mt-2 text-[12px] leading-6 text-ds-muted">{models.length ? '正在显示服务实际返回的清单。' : '已有项为本机保存清单，是否可用须重新测试。'} 应用将重新连接，进行中的模型任务会中止；访问保护开启时需重新登录。</p>
+      <button type="button" className="mt-3 rounded-md bg-ds-userbubble px-4 py-2 text-[13px] font-medium text-ds-userbubbleFg disabled:opacity-40" disabled={busy || !defaultModel || !options.includes(defaultModel)} onClick={() => void act(() => save(draft, true))}>使用此模型并重新连接</button>
+    </section>
+  </div>
 }

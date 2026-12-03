@@ -49,7 +49,7 @@ import {
   GuiUpdateSettingsSection,
   KeyboardShortcutsSettingsSection,
   MemorySettingsSection,
-  ModelSettingsSection
+  ModelGatewaySettingsSection
 } from './settings-sections'
 
 type SettingsCategory = 'general' | 'model' | 'agents' | 'memory' | 'claw' | 'shortcuts' | 'guiUpdate'
@@ -358,10 +358,14 @@ export function SettingsView(): ReactElement {
     setMcpBusy(true)
     setMcpNotice(null)
     try {
+      if (!await ensureStepUp()) throw new Error('请完成身份验证后保存连接配置。')
       const result = await window.dsGui.setDeepseekConfigFile(mcpConfigText)
       setMcpConfigPath(result.path)
       setMcpConfigExists(true)
       setMcpConfigDirty(false)
+      const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+      if (!connected.ready) throw new Error('配置已保存，运行时尚未连接；请在连接状态中重试。')
+      void refreshJusciteDiagnostics()
       setMcpNotice({
         tone: 'success',
         message: t('mcpSaved', { path: result.path })
@@ -598,6 +602,20 @@ export function SettingsView(): ReactElement {
     scheduleSave(next)
   }
 
+  const saveModelSettings = async (partial: SettingsPatch, reconnect: boolean): Promise<AppSettingsV1> => {
+    if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null }
+    const version = ++draftVersion.current
+    const next = coerceRendererSettings(await rendererRuntimeClient.setSettings(mergeSettings(form, partial)))
+    if (version !== draftVersion.current) throw new Error('设置已再次修改，请保存当前内容后应用模型。')
+    setForm(next); emitRendererSettingsChanged(next); setSaveStatus('saved')
+    if (reconnect) {
+      const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+      if (!connected.ready) throw new Error('设置已保存，运行时尚未连接；请在连接状态中重试。')
+    }
+    void probeRuntime('background')
+    return next
+  }
+
   const sharedApiKey = provider.apiKey
   const sharedBaseUrl = provider.baseUrl
   const updateSharedCredential = (patch: { apiKey?: string; baseUrl?: string }): void => {
@@ -661,6 +679,7 @@ export function SettingsView(): ReactElement {
     juscite,
     activeApiKey,
     update,
+    saveModelSettings,
     updateJuscite,
     updateSharedCredential,
     sharedApiKey,
@@ -785,7 +804,7 @@ export function SettingsView(): ReactElement {
 
           {pluginSettingsKey ? <SlotOutlet slot="sidebar.pages" keyedValue={pluginSettingsKey} /> : <>
           {category === 'general' ? <><GeneralSettingsSection ctx={settingsSectionContext} /><p className="mt-8 text-xs leading-6 text-ds-muted">本软件界面使用小米提供的 MiSans 与 MiSans L3 字体，保留原字体及其许可协议。</p></> : null}
-          {category === 'model' ? <ModelSettingsSection ctx={settingsSectionContext} /> : null}
+          {category === 'model' ? <ModelGatewaySettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'agents' ? <AgentsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'memory' ? (
             <MemorySettingsSection workspace={normalizeWorkspaceRoot(formWorkspaceRoot)} />

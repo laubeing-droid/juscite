@@ -44,6 +44,10 @@ export function modelBrandGlyph(brand: ModelBrand): string {
       return 'Mi'
     case 'longcat':
       return 'LC'
+    case 'siliconflow':
+      return 'SF'
+    case 'ollama':
+      return 'L'
     case 'custom':
       return 'AI'
   }

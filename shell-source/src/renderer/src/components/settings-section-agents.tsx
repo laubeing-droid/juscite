@@ -447,7 +447,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
       const env = parseJsonObjectInput(mcpNewEnv, 'env')
       const args = mcpNewArgs.split('\n').map((item: string) => item.trim()).filter(Boolean)
       const server: JsonRecord = {
-        enabled: true,
+        enabled: false,
         transport: mcpNewTransport,
         trustScope: 'user',
         timeoutMs: 30000
@@ -508,7 +508,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
     const servers = { ...mcpParsed.servers }
     for (const server of QCC_MCP_SERVERS) {
       servers[server.id] = {
-        enabled: true,
+        enabled: false,
         transport: 'streamable-http',
         url: server.url,
         headers: { Authorization: authorization },
@@ -530,7 +530,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
     const servers = { ...mcpParsed.servers }
     for (const server of TYC_MCP_SERVERS) {
       servers[server.id] = {
-        enabled: true,
+        enabled: false,
         transport: 'streamable-http',
         url: server.url,
         headers: { Authorization: apiKey },
@@ -743,6 +743,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
 
   return (
             <>
+              {!ctx.gatewayPanel && <>
               <div className="mb-6 flex flex-wrap gap-2">
                 <SectionJumpButton label={t('agentsQuickBase')} onClick={() => scrollToAgentSection('agents')} />
                 <SectionJumpButton label={t('agentsQuickSkill')} onClick={() => scrollToAgentSection('skill')} />
@@ -1530,6 +1531,9 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                 </SettingsCard>
               </div>
 
+              </>}
+
+              {(!ctx.gatewayPanel || ctx.gatewayPanel === 'skills') && <>
               <div ref={skillSectionRef} className="mt-6">
                 <SettingsCard title={t('skill')}>
                   <SettingRow
@@ -1613,8 +1617,12 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                 </SettingsCard>
               </div>
 
+              </>}
+
+              {(!ctx.gatewayPanel || ctx.gatewayPanel === 'mcp') && <>
               <div ref={mcpSectionRef} className="mt-6">
                 <SettingsCard title={t('mcp')}>
+                  <SettingRow title="启用 MCP 连接" description="新增服务器默认关闭。启用所需服务器后保存并重新连接；进行中的模型任务会中止，访问保护开启时需重新登录。" control={<Toggle checked={mcpParsed.config.enabled === true} onChange={enabled => setMcpConfigText(JSON.stringify({ ...mcpParsed.config, enabled, servers: mcpParsed.servers }, null, 2))} />} />
                   <SettingRow
                     title={t('mcpSearchEnabled')}
                     description={t('mcpSearchEnabledDesc')}
@@ -2010,6 +2018,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                           {mcpConfigExists ? t('mcpFileStatusReady') : t('mcpFileStatusMissing')}
                         </div>
                         <textarea
+                          aria-label="MCP 配置 JSON"
                           value={mcpConfigText}
                           onChange={(e) => setMcpConfigText(e.target.value)}
                           spellCheck={false}
@@ -2019,6 +2028,9 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                       </div>
                     }
                   />
+                      </div>
+                    </AdvancedSettingsDisclosure>
+                  </div>
                   <SettingRow
                     title={t('mcpActions')}
                     description={t('mcpRuntimeHint')}
@@ -2059,12 +2071,12 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                       </div>
                     }
                   />
-                      </div>
-                    </AdvancedSettingsDisclosure>
-                  </div>
                 </SettingsCard>
               </div>
 
+              </>}
+
+              {!ctx.gatewayPanel && <>
               <div ref={permissionsSectionRef} className="mt-6">
                 <SettingsCard title={t('permissions')}>
                   <SettingRow
@@ -2105,6 +2117,7 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
                   />
                 </SettingsCard>
               </div>
+              </>}
             </>
   )
 }
