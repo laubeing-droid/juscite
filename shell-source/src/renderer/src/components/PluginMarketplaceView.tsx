@@ -133,12 +133,8 @@ const YUANDIAN_MCP_GROUP_ID = 'yuandian'
 const ANYSEARCH_ID = 'anysearch'
 const IMA_KB_ID = 'ima-knowledge-base'
 type ImaConnectionStatus = 'valid' | 'expired' | 'unverified' | 'network_error' | 'not_configured'
-const YUANDIAN_MCP_ENDPOINTS = [
-  { id: 'yuandian-law', url: 'https://open.chineselaw.com/mcp/law/stream' },
-  { id: 'yuandian-case', url: 'https://open.chineselaw.com/mcp/case/stream' },
-  { id: 'yuandian-company', url: 'https://open.chineselaw.com/mcp/company/stream' }
-] as const
-const YUANDIAN_MCP_ENDPOINT_IDS = new Set(YUANDIAN_MCP_ENDPOINTS.map((endpoint) => endpoint.id))
+// Legacy IDs only: preserve display of existing user configuration; no built-in channel.
+const YUANDIAN_MCP_ENDPOINT_IDS = new Set(['yuandian-law', 'yuandian-case', 'yuandian-company'])
 const WK_MCP_GROUP_ID = 'wk'
 const WK_MCP_ENDPOINTS = [
   { id: 'wk-integrated', url: 'https://mcp.wkinfo.com.cn/mcp-servers/integrated/' }
@@ -307,7 +303,7 @@ function isPkulawMcpEndpointId(id: string): boolean {
 }
 
 function isYuandianMcpEndpointId(id: string): boolean {
-  return YUANDIAN_MCP_ENDPOINT_IDS.has(id as typeof YUANDIAN_MCP_ENDPOINTS[number]['id'])
+  return YUANDIAN_MCP_ENDPOINT_IDS.has(id)
 }
 
 function isWkMcpEndpointId(id: string): boolean {
@@ -466,22 +462,6 @@ function buildAnysearchMcpConfig(apiKey: string): JsonRecord {
     headers,
     trustScope: 'user',
     timeoutMs: 30000
-  }
-  return { servers }
-}
-
-function buildYuandianMcpConfig(apiKey: string): JsonRecord {
-  const authorization = `Bearer ${normalizeAuthToken(apiKey)}`
-  const servers: JsonRecord = {}
-  for (const { id, url } of YUANDIAN_MCP_ENDPOINTS) {
-    servers[id] = {
-      enabled: true,
-      transport: 'streamable-http',
-      url,
-      headers: { Authorization: authorization },
-      trustScope: 'user',
-      timeoutMs: 30000
-    }
   }
   return { servers }
 }
@@ -1350,15 +1330,6 @@ const RECOMMENDED_ITEMS: MarketplaceItem[] = [
     configurable: true
   },
   {
-    id: YUANDIAN_MCP_GROUP_ID,
-    kind: 'mcp',
-    titleKey: 'pluginMcpYuandianTitle',
-    descriptionKey: 'pluginMcpYuandianDesc',
-    group: 'recommended',
-    category: 'legal',
-    configurable: true
-  },
-  {
     id: WK_MCP_GROUP_ID,
     kind: 'mcp',
     titleKey: 'pluginMcpWkTitle',
@@ -1471,7 +1442,6 @@ export function PluginMarketplaceView({
   const [configuringItemId, setConfiguringItemId] = useState<string | null>(null)
   const [primaryLegalSource, setPrimaryLegalSource] = useState<'pkulaw' | 'yuandian' | 'wk'>('pkulaw')
   const [pkulawToken, setPkulawToken] = useState('')
-  const [yuandianApiKey, setYuandianApiKey] = useState('')
   const [wkApiKey, setWkApiKey] = useState('')
   const [qccApiKey, setQccApiKey] = useState('')
   const [tycApiKey, setTycApiKey] = useState('')
@@ -1642,7 +1612,6 @@ export function PluginMarketplaceView({
     setCustomOpen(false)
     setConfiguringItemId(null)
     setPkulawToken('')
-    setYuandianApiKey('')
     setPreviewItem(null)
     setPreviewMarkdown('')
     setPreviewError('')
@@ -1869,15 +1838,12 @@ export function PluginMarketplaceView({
 
   const addItem = async (item: MarketplaceItem): Promise<void> => {
     if (item.configurable) {
-      if (item.id === PKULAW_MCP_GROUP_ID || item.id === YUANDIAN_MCP_GROUP_ID || item.id === WK_MCP_GROUP_ID) {
+      if (item.id === PKULAW_MCP_GROUP_ID || item.id === WK_MCP_GROUP_ID) {
         setPrimaryLegalSource(readPrimaryLegalSourceFromConfig(mcpConfigText))
       }
       if (item.id === PKULAW_MCP_GROUP_ID) {
         const existing = readTokenFromConfig(PKULAW_MCP_ENDPOINTS[0].url)
         setPkulawToken(existing)
-      } else if (item.id === YUANDIAN_MCP_GROUP_ID) {
-        const existing = readTokenFromConfig(YUANDIAN_MCP_ENDPOINTS[0].url)
-        setYuandianApiKey(existing)
       } else if (item.id === WK_MCP_GROUP_ID) {
         const existing = readTokenFromConfig(WK_MCP_ENDPOINTS[0].url)
         setWkApiKey(existing)
@@ -1991,25 +1957,6 @@ export function PluginMarketplaceView({
       await upsertMcpConfig('pkulaw', buildPkulawMcpConfig(token), { preserveDisabled: false })
       setConfiguringItemId(null)
       setPkulawToken('')
-    } catch (e) {
-      setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const addYuandian = async (): Promise<void> => {
-    const apiKey = yuandianApiKey.trim()
-    if (!apiKey) {
-      setNotice({ tone: 'error', message: t('pluginMcpYuandianKeyRequired') })
-      return
-    }
-    setBusyId(storageKey('mcp', YUANDIAN_MCP_GROUP_ID))
-    setNotice(null)
-    try {
-      await upsertMcpConfig(YUANDIAN_MCP_GROUP_ID, buildYuandianMcpConfig(apiKey))
-      setConfiguringItemId(null)
-      setYuandianApiKey('')
     } catch (e) {
       setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -2295,23 +2242,6 @@ export function PluginMarketplaceView({
           busy={busyId === storageKey('mcp', 'pkulaw')}
           isPrimary={primaryLegalSource === 'pkulaw'}
           onSetPrimary={() => void applyPrimaryLegalSource('pkulaw')}
-          t={t}
-        />
-      )
-    }
-    if (item.id === YUANDIAN_MCP_GROUP_ID) {
-      return (
-        <YuandianConfigPanel
-          apiKey={yuandianApiKey}
-          onApiKeyChange={setYuandianApiKey}
-          onAdd={() => void addYuandian()}
-          onCancel={() => {
-            setConfiguringItemId(null)
-            setYuandianApiKey('')
-          }}
-          busy={busyId === storageKey('mcp', YUANDIAN_MCP_GROUP_ID)}
-          isPrimary={primaryLegalSource === 'yuandian'}
-          onSetPrimary={() => void applyPrimaryLegalSource('yuandian')}
           t={t}
         />
       )
@@ -3417,106 +3347,6 @@ function PkulawConfigPanel({
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} /> : <Plus className="h-4 w-4" strokeWidth={2} />}
             {token.trim() ? t('pluginMcpPkulawUpdate') : t('pluginMcpPkulawAdd')}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function YuandianConfigPanel({
-  apiKey,
-  onApiKeyChange,
-  onAdd,
-  onCancel,
-  busy,
-  isPrimary,
-  onSetPrimary,
-  t
-}: {
-  apiKey: string
-  onApiKeyChange: (value: string) => void
-  onAdd: () => void
-  onCancel: () => void
-  busy: boolean
-  isPrimary: boolean
-  onSetPrimary: () => void
-  t: (key: string, values?: Record<string, unknown>) => string
-}): ReactElement {
-  const [showKey, setShowKey] = useState(false)
-  return (
-    <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
-      <div className="flex flex-col gap-3 md:flex-row md:items-start">
-        <div className="min-w-0 flex-1">
-          <label className="block text-[12px] font-semibold text-ds-muted">
-            {t('pluginMcpYuandianKeyLabel')}
-          </label>
-          <div className="relative mt-1.5">
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={apiKey}
-              onChange={(event) => onApiKeyChange(event.target.value)}
-              placeholder={t('pluginMcpYuandianKeyPlaceholder')}
-              autoComplete="off"
-              className="w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 pr-20 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)]"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((value) => !value)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[12px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
-            >
-              {showKey ? t('pluginMcpPkulawTokenHide') : t('pluginMcpPkulawTokenShow')}
-            </button>
-          </div>
-          <p className="mt-2 text-[12px] leading-5 text-ds-faint">
-            {t('pluginMcpYuandianKeyHint')}
-          </p>
-          {/* 批6-04（issue #18）J3 退役：「打开元典控制台」按钮原在此
-              （openYuandianConsole 死桩通道，无 handler）；已撤，元典数据走
-              官方 MCP（2026-11-21，issue #7 评论 7046232837）。 */}
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {YUANDIAN_MCP_ENDPOINTS.map((endpoint) => (
-              <span
-                key={endpoint.id}
-                className="rounded-md border border-ds-border-muted bg-ds-subtle px-2 py-0.5 text-[11.5px] font-medium tracking-[-0.006em] text-ds-muted"
-              >
-                {endpoint.id}
-              </span>
-            ))}
-          </div>
-          {isPrimary ? (
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--ds-bubble-user)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
-              <Check className="h-3.5 w-3.5" strokeWidth={2} />
-              {t('pluginMcpPrimaryCurrent', { source: t('pluginMcpSourceYuandian') })}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={onSetPrimary}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-ds-border bg-ds-card px-2.5 py-1 text-[12px] font-medium text-ds-ink transition hover:bg-ds-hover"
-            >
-              {t('pluginMcpPrimarySet')}
-            </button>
-          )}
-          <p className="mt-1.5 text-[11px] leading-4 text-ds-faint">{t('pluginMcpPrimaryHint')}</p>
-        </div>
-        <div data-control-hover-root className="flex shrink-0 items-center gap-2 md:pt-5">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {t('pluginMcpPkulawCancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onAdd}
-            disabled={busy || !apiKey.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-ds-userbubble px-3 py-2 text-[13px] font-semibold text-ds-userbubbleFg shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} /> : <Plus className="h-4 w-4" strokeWidth={2} />}
-            {apiKey.trim() ? t('pluginMcpPkulawUpdate') : t('pluginMcpYuandianAdd')}
           </button>
         </div>
       </div>

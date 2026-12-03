@@ -577,6 +577,19 @@ export class SettingsStore {
         field.write(previous.get(field.name)!);
       }
     }
+    // A renderer mask refers to its own field. On a provider switch the runtime
+    // credential must instead bind to that provider, never to the old runtime key.
+    if (next.agents.juscite.providerId !== this.value.agents.juscite.providerId) {
+      const incomingKey = (partial.agents as { juscite?: { apiKey?: unknown } } | undefined)?.juscite?.apiKey;
+      if (incomingKey === undefined || incomingKey === SECRET_MASK || incomingKey === this.value.agents.juscite.apiKey) {
+        const profiles = Array.isArray(nextRows) ? nextRows.filter(row => row && typeof row === 'object'
+          && (row as Record<string, unknown>).id === next.agents.juscite.providerId) : [];
+        const profile = profiles.length === 1 ? profiles[0] as Record<string, unknown> : undefined;
+        next.agents.juscite.apiKey = typeof profile?.apiKey === 'string' ? profile.apiKey : '';
+        next.agents.juscite.baseUrl = typeof profile?.baseUrl === 'string' ? profile.baseUrl : '';
+        next.agents.juscite.endpointFormat = typeof profile?.endpointFormat === 'string' ? profile.endpointFormat : 'chat_completions';
+      }
+    }
     // Reject unknown/unconsumed placeholders, including outside the secret set.
     // This reserves one explicit sentinel namespace; it does not guess new secrets.
     if (JSON.stringify(next).includes(SECRET_MASK_PREFIX)) throw new Error('settings_secret_mask_invalid');

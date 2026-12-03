@@ -159,6 +159,9 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
         />
 
         {/* Current model (composer) */}
+        <SettingRow title="图像输入" description="仅在此厂商所选模型确实支持图片时开启。默认关闭；图片仍需单独确认发送，隐私保护开启时不向远程模型发送。" control={
+          <label className="flex items-center gap-2 text-[13px] text-ds-ink"><input type="checkbox" checked={activeProvider.imageInput === true} onChange={event => updateActiveProviderProfile({ imageInput: event.target.checked })} />允许此厂商模型接收图片</label>
+        } />
         <SettingRow
           title={t('jusciteModel')}
           description={t('jusciteModelDesc')}

@@ -266,9 +266,11 @@ export function computeJusciteRuntimeCredentialPatch(
   const userEditedAgentEndpointFormat =
     agentEndpointFormatValue !== undefined && agentEndpointFormatValue !== runtimeBeforePatch.endpointFormat
 
+  const activeProviderBefore = resolveActiveModelProviderProfile(prev)
+  const syncProviderKey = activeProviderProfile.id !== activeProviderBefore.id || activeProviderProfile.apiKey !== activeProviderBefore.apiKey
   const inheritedAgentKey = userEditedAgentKey
     ? (agentKeyValue ?? '').trim()
-    : activeProviderProfile.apiKey.trim() || mergedProvider.apiKey.trim()
+    : activeProviderProfile.apiKey.trim()
 
   const inheritedAgentBaseUrl = userEditedAgentBaseUrl
     ? (agentBaseUrlValue ?? '').trim()
@@ -280,7 +282,7 @@ export function computeJusciteRuntimeCredentialPatch(
   return {
     juscite: {
       ...(juscitePatch ?? {}),
-      ...(userEditedAgentKey || !inheritedAgentKey ? {} : { apiKey: inheritedAgentKey }),
+      ...(userEditedAgentKey || !syncProviderKey && !inheritedAgentKey ? {} : { apiKey: inheritedAgentKey }),
       ...(userEditedAgentBaseUrl || !inheritedAgentBaseUrl ? {} : { baseUrl: inheritedAgentBaseUrl }),
       ...(userEditedAgentEndpointFormat || !inheritedAgentEndpointFormat ? {} : { endpointFormat: inheritedAgentEndpointFormat })
     }
@@ -330,7 +332,8 @@ function normalizeModelProviderProfile(
     apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : '',
     baseUrl,
     endpointFormat,
-    models
+    models,
+    ...(input?.imageInput === true ? { imageInput: true } : {})
   }
 }
 

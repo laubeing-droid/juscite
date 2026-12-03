@@ -134,7 +134,7 @@ interface SupervisorOptions {
    * snapshot would capture ciphertext and fail the provider with 401).
    * Values travel ONLY in the child process environment - never logged.
    */
-  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string };
+  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string; imageInput?: boolean };
   /**
    * 批2-03（issue #14）壳↔runtime 密文桥：父子 IPC 消息 handler。在位时子进程
    * 以第 4 stdio 通道 'ipc' spawn（缺省保持原三通道，spawn 形态不变），本类只
@@ -396,7 +396,9 @@ export class RuntimeSupervisor {
       const providerEnv: Record<string, string> = {};
       if (this.options.officePython) providerEnv.JUSCITE_OFFICE_PYTHON = this.options.officePython;
       const prov = this.options.provider();
-      if (prov.apiKey) providerEnv.JUSCITE_API_KEY = prov.apiKey;
+      providerEnv.JUSCITE_IMAGE_INPUT = prov.imageInput === true ? '1' : '0';
+      providerEnv.JUSCITE_API_KEY = prov.apiKey || '';
+      providerEnv.DEEPSEEK_API_KEY = '';
       if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;
       if (prov.model) providerEnv.JUSCITE_MODEL = prov.model;
       if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;

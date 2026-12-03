@@ -201,6 +201,19 @@ describe('model provider settings', () => {
 })
 
 describe('computeJusciteRuntimeCredentialPatch', () => {
+  it('clears the runtime key when switching to an empty provider instead of borrowing the default provider key', () => {
+    const prev = settings()
+    prev.provider.apiKey = 'synthetic-default-key'
+    prev.agents.juscite = { ...prev.agents.juscite, providerId: 'deepseek', apiKey: 'synthetic-default-key' }
+    const patch = computeJusciteRuntimeCredentialPatch(prev, { agents: { juscite: { providerId: 'kimi-code' } } })
+    expect(patch.juscite.apiKey).toBe('')
+  })
+  it('clears an explicitly deleted active profile key while preserving unrelated manual overrides', () => {
+    const prev = settings()
+    prev.agents.juscite = { ...prev.agents.juscite, providerId: 'custom', apiKey: 'sk-custom' }
+    const patch = computeJusciteRuntimeCredentialPatch(prev, { provider: { providers: prev.provider.providers.map(row => row.id === 'custom' ? { ...row, apiKey: '' } : row) } })
+    expect(patch.juscite.apiKey).toBe('')
+  })
   it('inherits the active provider API key when the user edits the profile key', () => {
     const prev = settings()
     prev.agents.juscite = {
