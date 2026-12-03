@@ -32,6 +32,18 @@ registry、parties、stages、notes 与 evidence 数据面。金额按整数分�
 
 检查：`node probes/probe-166-leads.mjs`、`node probes/probe-166-leads-ui.mjs`；原案件主档24项仅既有基础，不代表#167全票或九模块全验。
 
+## 法律咨询（#170）
+
+“法律咨询”应用页key/id=`case-consultations`，沿同一registry DB的`consultations`保存事项、当事人ID、案件ID、案源ID、日期、渠道、时长与记录。保存、编辑、搜索、状态/案件筛选、取消与重开均从正常入口完成。咨询日期、时长未登记可如实留空；费用未确认不能结案，免费须明确填0。报价和结案前收付登记是来源记录，实际收入、待收、到账日期始终从calc唯一fees台账读取，不复制收付账。
+
+五条G2位于`/api/juscite-cases/consultations`：GET/HEAD列表、GET/HEAD`/item?id=`、POST`/save`、POST`/close`、POST`/fee-state`。`item?source_only=true`给费用侧核对实际持久结案，不依赖费用装饰读面。当前cases实际G2为55（43原面+7案源+5咨询），模型工具不增，备份沿同一registry DB。新关联会阻止删除引用中的案件/当事人。
+
+结案先持久化实际日期，再以稳定consultation来源键调用费用source-close。503保留已结状态和明确待补记；重试、并发结案都不重记费用，无变化的重复核对不推高版本。实际收付回转直接修改唯一费用行；来源500元→本月/本年/趋势500，改待收→同源回退。已结报价和结案关联保留原记录，当前金额可在费用台账修改后从咨询读取。已删除费用不因重复结案复活。
+
+“打开咨询费用台账”按真实fee.id定位行，“查看咨询”从经核来源行反查具体咨询。均用既有应用导航ownerProps；案件/线索也用其真实ID定位。咨询日期不猜测归年，费用发生日按明确的结案入账日，实收按实际到账日；页面直接显示口径。
+
+定向检查`probes/probe-170-consultations.mjs`、`probes/probe-170-consultations-ui.mjs`；这里只验证合成源码链，最终包、真实保护准入和完整壳联验由主线执行。
+
 ## #124 批1b 案件承接面（2026-11-25，历史）
 
 - 31 条 G2 exact 路由（registry.js）：cases CRUD/search/get/detail/三域
@@ -71,15 +83,15 @@ registry、parties、stages、notes 与 evidence 数据面。金额按整数分�
 
 ## 来源与口径
 
-- **能力单一事实源** = `upstream/index.js`（engine fork `juscite/rc5 @
+- **原风险能力单一事实源** = `upstream/index.js`（engine fork `juscite/rc5 @
   2eeefb3c50` 的 `packages/juscite/cases`，**整包逐字节驻留**，SHA-256
   见 `../PROVENANCE.md`；业主圈定出处 = salvage-engine.md 逐行表 S6 /
   补丁链 #24）。执行口径 = 票 #27 器官移植禁令更正评论「**插件化整合**」
   （晚于票面平推口径）：经宿主挂载承接能力、逐能力验收、冗余面不挂载
   即治理。零复制零转写——本包入口经 upstream 模块面
   （`openCaseDatabase` / `createCaseService`）调用能力。
-- **宿主半** `index.js` 本仓新写（形态样板 = 池内 legal 包批7-05）：
-  挂载面仅两件——`case_risk` 工具 + `GET /api/juscite-cases/cases/risk`
+- **原风险宿主半** `index.js` 本仓新写（形态样板 = 池内 legal 包批7-05）：
+  风险挂载面两件——`case_risk` 工具 + `GET /api/juscite-cases/cases/risk`
   读面，工具定义/路由 handler 文本 = 上游 apply() 内对应段原样。
 
 ## 冗余面不挂载即治理（具名清单）
