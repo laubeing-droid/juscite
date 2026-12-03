@@ -841,3 +841,10 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   时序，JUSCITE_READY ≠ 池挂载完成；butler=装配序第 11 包在 knowledge 多秒
   staging 之后）——三 spawn 探针加「池装配完成」就绪门（轮询 butler/
   schedule-links /state 至 200），断言面增强非弱化。
+
+## #128 可视化扩容来源复核
+
+- 参照元数据：[new-litigation-visualization](https://github.com/MiaoQichuan/new-litigation-visualization)。2026-12-04读取当前 LICENSE，Git blob `0ad25db4bd1d86c452db3f9602ccdbe172438f52`；当前 README 声明 v3 起 AGPL-3.0，历史 v2.5 及以前 MIT。历史做法底稿的 MIT 注记不代表当前源码许可。
+- 净室做法参照：容量先算、原文子序列、语义泳道、同一 SVG 母版导出。只读当前 capacity.py 前100行，Git blob `8237e71831f45b530242c8bda13de664425a9dc2`，无源文件、函数表达、示例原文或外部模板转入产品。Juscite 自写1060px几何、来源合同及序列化，不链接/打包该仓源码。
+- 合法已有依赖：随包 Office Python 的 python-pptx 1.0.2（MIT），按原依赖与许可链使用；没有引入第三方 pptx skill 或新的二进制渲染器。
+- Visio 坐标和字体元数据依 [Microsoft 公开格式](https://learn.microsoft.com/en-us/office/client-developer/visio/ellipse-row-geometry-section)、[字体表](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-vsdx/96277f82-5231-4f46-bd64-e0e5a496df19) 独立实现。XML/OPC结构及随包 Python 回读是格式证据，外部 Office 桌面打开另记 NOT_RUN。

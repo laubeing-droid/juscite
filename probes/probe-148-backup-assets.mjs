@@ -15,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'juscite-backup-assets-'));
 const repo = fileURLToPath(new URL('../', import.meta.url));
 process.env.JUSCITE_DATA_DIR = root;
 process.env.DSH_HOME = join(root, 'dsh');
+process.env.JUSCITE_VIZ_DIR = join(root, 'explicit-diagram-artifacts');
 for (const key of ['JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH',
   'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_SKILLS_CUSTOM_ROOT', 'JUSCITE_SKILLS_TRASH_ROOT']) process.env[key] = join(root, key);
 process.env.JUSCITE_SKILL_ROOTS = join(root, 'discovery');
@@ -26,6 +27,7 @@ const customDb = join(root, 'explicit-KS-metadata.db');
 const syntheticSecret = 'SYNTHETIC-CONFIG-CREDENTIAL-NEVER-EXPORTED';
 const manifestPath = join(root, 'active-plugins.json');
 writeFileSync(manifestPath, JSON.stringify({ version: 1, plugins: [
+  { source: join(repo, 'plugins/dsh-engine/viz') },
   { source: join(repo, 'plugins/dsh-engine/skills'), config: { customRoot: join(root, 'row-custom-root'), trashRoot: join(root, 'row-trash-root') } },
   { source: join(repo, 'plugins/dsh-engine/knowledge'), config: { dataDir: customData, dbPath: customDb,
     llm: { apiKey: syntheticSecret, baseUrl: 'http://127.0.0.1:1', model: 'synthetic', protocol: 'openai' } } },
@@ -47,9 +49,13 @@ const requestOwner = async path => {
 try {
   const mounted = await host.mountFromManifest(manifestPath);
   check('real skills and knowledge owners mount', () => {
-    assert.equal(mounted.failed.length, 0, JSON.stringify(mounted.failed)); assert.equal(mounted.started.length, 2);
+    assert.equal(mounted.failed.length, 0, JSON.stringify(mounted.failed)); assert.equal(mounted.started.length, 3);
   });
   const skillScope = await requestOwner('/api/juscite-skills-catalog/backup-scope');
+  const vizScope = await requestOwner('/api/juscite-viz/backup-scope');
+  const diagramInput = join(vizScope.artifactsDir, 'timeline-12345678.input.json');
+  mkdirSync(vizScope.artifactsDir, { recursive: true });
+  writeFileSync(diagramInput, JSON.stringify({ title: '合成图件输入与来源' }));
   check('skills scope consumes actual row config and existing env roots', () => {
     assert.equal(skillScope.directories.custom, join(root, 'row-custom-root'));
     assert.equal(skillScope.directories.installed, process.env.JUSCITE_SKILLS_DIR);
@@ -70,6 +76,7 @@ try {
       baseUrl: 'https://synthetic-user:synthetic-password@example.invalid/v1?api_key=synthetic-query-key' } } });
   check('asset map uses owner paths instead of guessed defaults', () => {
     assert.equal(stores['knowledge-db'].path, customDb); assert.equal(stores['skills-custom'].path, join(root, 'row-custom-root'));
+    assert.equal(stores['viz-artifacts'].path, process.env.JUSCITE_VIZ_DIR);
   });
   check('plugin and shell snapshots exclude credential fields and URL secrets', () => {
     const serialized = JSON.stringify([stores['plugin-configuration'], stores['shell-settings']]);
@@ -80,6 +87,7 @@ try {
   const entries = readZipEntries(readFileSync(exported.archive));
   check('real owned assets include custom skill and both configuration snapshots', () => {
     assert.ok(entries.some(entry => entry.name.endsWith('/synthetic/SKILL.md')));
+    assert.ok(entries.some(entry => entry.name.endsWith('/timeline-12345678.input.json') && entry.data.includes(Buffer.from('合成图件输入与来源'))));
     assert.equal(entries.filter(entry => entry.name.endsWith('/snapshot.json')).length, 2);
   });
   check('no synthetic configuration credential appears in any archived plaintext member', () => {

@@ -2,10 +2,10 @@
 #
 # Host half of the viz plugin (#115 插件整合矩阵 v3 viz 行建包票): the model
 # tool face for 时间线/关系图/流程图 rendering and export (#108 可视化面).
-# Deterministic in-package layout + writers (svg/html/drawio/vsdx/mmd); the
+# Deterministic in-package layout + writers (svg/html/drawio/vsdx/mmd/pptx/trace); the
 # mermaid DSL text face round-trips into the shell's existing in-message
 # mermaid renderer (MermaidDiagram.tsx 指令词闭集含 timeline/flowchart/graph).
-# Zero HTTP face (inject 仅 tools) — I-1 路由表零漂移.
+# #128 adds five exact P routes and the web client; no new R business route.
 - insert:
     - id: juscite-viz
       name: '@juscite/dsh-viz'
