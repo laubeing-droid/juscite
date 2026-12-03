@@ -125,7 +125,7 @@ export function AppDrawer({ open, entries, onClose, onOpenPluginPage }: Props): 
 
   const allEntries = useMemo(() => {
     // 插件页入口（sidebar.pages 槽）并入抽屉清单：label 取 decl 声明。
-    const pluginEntries: AppDrawerEntry[] = pluginPages.map((slotEntry) => {
+    const pluginEntries: AppDrawerEntry[] = pluginPages.filter(entry => !entry.decl.settingsTab).map((slotEntry) => {
       let label = String(slotEntry.decl.id)
       try {
         label = typeof slotEntry.decl.label === 'function' ? slotEntry.decl.label() : (slotEntry.decl.label ?? label)

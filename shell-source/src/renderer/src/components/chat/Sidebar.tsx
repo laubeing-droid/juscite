@@ -179,6 +179,7 @@ export function Sidebar({
       }
       footer={
         <div className="space-y-1">
+          <div className="px-3 py-1"><SlotOutlet slot="sidebar.identity" /></div>
           <GuiUpdateBadge />
           <SidebarCommandRow
             icon={<Smartphone className="h-4 w-4" strokeWidth={1.75} />}
@@ -245,7 +246,7 @@ export function Sidebar({
             />
             {/* 批4-01（issue #4 项 1）SLOT-3：插件一级侧栏页行（§7.2——一行
                 命令行 + 整页内容组件；宿主管选中态，页体经 keyed outlet 换装） */}
-            {pluginPages.map((entry) => {
+            {pluginPages.filter(entry => !entry.decl.settingsTab).map((entry) => {
               // PIT #59（RV-12）：decl.label() 是插件回调，本行求值属 Sidebar
               // 自身 render，不在 SlotOutlet 的 SlotErrorBoundary 子树内——
               // 抛错会一路塌到 AppShell 级 AppErrorBoundary（整壳降级）。
