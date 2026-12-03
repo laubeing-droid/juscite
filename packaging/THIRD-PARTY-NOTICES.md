@@ -1,6 +1,6 @@
 # THIRD-PARTY-NOTICES
 
-生成：2026-12-03T20:28:43.657Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
+生成：2026-12-03T20:43:00.103Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
 
 ## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 61 个）
 
@@ -106,4 +106,10 @@ Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apa
 - This application uses Xiaomi MiSans VF and MiSans L3, with the original font bytes and metadata retained without modification or subsetting.
 - Official source: https://hyperos.mi.com/font/download
 - License: MiSans Font Intellectual Property License Agreement; complete official agreement is retained at `resources/font-licenses/MiSans-LICENSE.pdf`. The fonts are embedded only in this application and are not offered as standalone font downloads.
+
+## 7. Calendar dependencies
+
+- `ical.js` **2.2.1**, **MPL-2.0**, unmodified independent dependency. Its covered source is available under MPL-2.0 at https://github.com/kewisch/ical.js/tree/v2.2.1 and in the public package https://registry.npmjs.org/ical.js/-/ical.js-2.2.1.tgz. The distributed npm closure retains `ical.js/LICENSE` and its source notices.
+- `lunar-javascript` **1.7.8**, **MIT**; source: https://github.com/6tail/lunar-javascript. Its dates and traditional almanac fields are calendar/folk data, not legal deadline or professional advice.
+- `tsdav` **2.5.2**, **MIT**; source: https://github.com/natelindev/tsdav. Its original license remains in the distributed npm closure.
 

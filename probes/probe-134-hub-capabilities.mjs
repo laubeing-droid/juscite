@@ -68,6 +68,20 @@ try {
   }
   const a = globalThis.__juscite134['fixture-a'];
   const b = globalThis.__juscite134['fixture-b'];
+  const dependencyCases = [
+    ['locked-deps', { 'ical.js': '2.2.1', 'lunar-javascript': '1.7.8', tsdav: '2.5.2' }, true],
+    ['missing-dep', { 'juscite-synthetic-missing-dependency': '1.0.0' }, false],
+    ['wrong-dep-version', { 'ical.js': '999.0.0' }, false],
+    ['dependency-path-escape', { '../outside': '1.0.0' }, false],
+  ];
+  for (const [name, dependencies, accepted] of dependencyCases) {
+    const dir = join(root, name); mkdirSync(dir);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, type: 'module', version: '1.0.0', main: 'index.js', dependencies, dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' } } }));
+    writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${name}\n      name: '${name}'\n`);
+    writeFileSync(join(dir, 'index.js'), `import * as ical from 'ical.js';import * as lunar from 'lunar-javascript';import * as dav from 'tsdav';export const name='${name}';export function apply(){globalThis.__juscite134deps=Object.keys(ical).length>0&&Object.keys(lunar).length>0&&Object.keys(dav).length>0}`);
+    const report = (await host.mountPackage(dir))[0];
+    check(name, accepted ? 'real staged imports resolve the three locked host dependencies' : 'unavailable, incompatible or escaping dependency cannot mount', accepted ? report.status === 'started' && globalThis.__juscite134deps === true : report.status === 'failed' && /dependency/.test(report.reason));
+  }
   a.connection.assertOutbound('synthetic.invalid'); outboundAllowed = false;
   assert.throws(() => a.connection.assertOutbound('synthetic.invalid'), /synthetic_outbound_blocked/);
   check('outbound-authority', 'the same plugin face reads the current host policy on every call', outboundChecks === 2);

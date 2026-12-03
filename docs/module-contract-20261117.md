@@ -697,3 +697,7 @@ workspace隐私客户面复用M21唯一出站开关，文本由独立脱敏器�
 经私有父子 IPC 执行此检查，未修改 vendored 上游算法。壳保持现有 Electron；
 唯一 Pi runtime 子进程使用随包官方 Node 26 通道，供脱敏器公开接口与本机 worker
 复用，不新增第二运行时或独立产品。
+
+插件 `dependencies` 可声明由宿主已锁 runtime 闭包提供的普通 npm 依赖；staging
+通过自有 junction 提供标准裸名解析，不运行 npm、不从插件开发目录搬 node_modules。
+依赖缺失、版本不兼容或名称越界均具名拒挂；SDK 的三个既有 shim 仍由原装配提供。

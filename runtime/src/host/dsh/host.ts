@@ -34,6 +34,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, 
 import { readFile as readFileAsync, readdir as readdirAsync, writeFile as writeFileAsync } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import type { EventBus } from '../../server/events.js';
 import type { Store } from '../../store/db.js';
 import { RuntimeApiError } from '../../contract/types.js';
@@ -491,7 +492,7 @@ export class DshPluginHost {
   private async mountRow(pkgDir: string, manifest: DshPackageManifestLite, row: PatchRow, manifestConfig?: Record<string, unknown>): Promise<DshPluginReport> {
     const notes: string[] = [];
     // 1) staging（拷贝 + junction shim）
-    const stageDir = await this.stage(pkgDir, manifest.name);
+    const stageDir = await this.stage(pkgDir, manifest.name, manifest.dependencies);
     // 2) 入口解析（main/exports['.']；index.js 兜底）
     const entryRel = entryOf(manifest, stageDir);
     const entryAbs = join(stageDir, entryRel);
@@ -814,16 +815,31 @@ export class DshPluginHost {
 
   // ---- 杂项 ----
 
-  private async stage(pkgDir: string, pkgName: string): Promise<string> {
+  private async stage(pkgDir: string, pkgName: string, dependencies?: Record<string, string>): Promise<string> {
     const stageDir = join(this.opts.dataDir, 'dsh-plugins', 'staged', `${sanitizeSegment(pkgName)}-${process.pid}-${++this.stageCounter}`);
     mkdirSync(stageDir, { recursive: true });
+    this.stagedDirs.push(stageDir);
     await copyDirRecursive(pkgDir, stageDir);
     const scopedDir = join(stageDir, 'node_modules', '@deepseek-ai');
     mkdirSync(scopedDir, { recursive: true });
-    for (const shim of ['dsh-tools', 'schemastery', 'dsh-user-questions']) {
+    const shims = ['dsh-tools', 'schemastery', 'dsh-user-questions'];
+    for (const shim of shims) {
       symlinkSync(join(dshShimsRoot(), '@deepseek-ai', shim), join(scopedDir, shim), 'junction');
     }
-    this.stagedDirs.push(stageDir);
+    // Ordinary imports use only the already locked host closure, never npm/network or plugin dev node_modules.
+    if (dependencies !== undefined) {
+      if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies)) throw new DshBridgeError('bridge_bad_manifest', 'dependencies must be an object');
+      const installedRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..', 'node_modules');
+      const semver = createRequire(import.meta.url)('semver') as { satisfies(version: string, range: string): boolean };
+      for (const [name, range] of Object.entries(dependencies)) {
+        if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || typeof range !== 'string') throw new DshBridgeError('bridge_bad_manifest', 'invalid dependency declaration');
+        if (name.startsWith('@deepseek-ai/') && shims.includes(name.slice('@deepseek-ai/'.length))) continue;
+        const source = join(installedRoot, name), manifestPath = join(source, 'package.json');
+        if (!existsSync(manifestPath) || !semver.satisfies(JSON.parse(readFileSync(manifestPath, 'utf8')).version, range)) throw new DshBridgeError('bridge_bad_manifest', `declared dependency ${name} is unavailable or incompatible with the locked host closure`);
+        const destination = join(stageDir, 'node_modules', name); mkdirSync(dirname(destination), { recursive: true });
+        symlinkSync(source, destination, 'junction');
+      }
+    }
     return stageDir;
   }
 
