@@ -340,6 +340,7 @@ export interface StartTurnResponse {
 
 /** Stable error codes exposed by the original runtime contract. */
 export const ERROR_CODES = [
+  'invalid_request',
   'validation_error',
   'unauthorized',
   'forbidden',
@@ -377,6 +378,7 @@ export class RuntimeApiError extends Error {
 }
 
 export const STATUS_OF_CODE: Record<ErrorCode, number> = {
+  invalid_request: 400,
   validation_error: 400,
   unauthorized: 401,
   forbidden: 403,

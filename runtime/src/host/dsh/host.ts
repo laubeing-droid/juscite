@@ -163,6 +163,7 @@ export function loadPluginsManifest(manifestPath: string): DshPluginsManifest {
 // ---------------------------------------------------------------------------
 
 export interface DshPluginHostOptions {
+  keychain?: import('../../server/keychain-bridge.js').HostKeychainFace;
   dataDir: string;
   store: Store;
   bus: EventBus;
@@ -297,6 +298,11 @@ export class DshPluginHost {
    * 第一个生产端消费者；serve-entry 经 dshPluginApi 注入 http-server）。 */
   connectionFetchResolve(pathname: string): DshConnectionFetchRouteRecord | undefined {
     return this.connectionFetchTable.resolve(pathname);
+  }
+
+  auditResponse(pluginId: string, outcome: 'ok' | 'error'): void {
+    this.counterAudit.push({ pluginId, key: 'connection', op: 'response.stream', outcome });
+    this.opts.logger?.info?.(`[dsh-counter] ${pluginId} connection.response.stream -> ${outcome}`);
   }
 
   /** #122 步4（验收③=U-02 收口）：插件工具目录记录——activeCtx 在册模块的
@@ -607,6 +613,11 @@ export class DshPluginHost {
   private buildServices(pluginId: string, notes: string[], rowState: { module?: ModuleContext }): DshContextServices {
     const host = this;
     return {
+      keychain: this.opts.keychain,
+      emitProgress: (threadId, fields) => {
+        if (!this.opts.store.getThread(threadId)) throw new DshBridgeError('bridge_bad_decl', 'event target thread does not exist');
+        this.opts.bus.emit(threadId, 'pipeline_stage', fields);
+      },
       toolsRegister: (definition: unknown) => {
         // 精确归属（评审 F1）：rowState.module 只在本行 apply 内赋值——插件 B
         // 的工具绝不登记到插件 A 的 ModuleContext 名下

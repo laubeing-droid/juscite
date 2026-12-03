@@ -7,9 +7,11 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { Router, readJsonBody, readRawBody, type RouteMatch } from './router.js';
+import { Router, readJsonBody, readRawBody, projectApiError, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
@@ -225,6 +227,7 @@ export interface RuntimeContext {
  * 类型上不 import 宿主内部——server↔host 互相只认结构，同 DshClientBundleEntry
  * 既有姿态）。 */
 export interface DshPluginApiFace {
+  auditResponse?(pluginId: string, outcome: 'ok' | 'error'): void;
   /** G2 connection 柜台 exact Fetch 路由分派查询。 */
   connectionResolve(pathname: string):
     | { pluginId: string; path: string; methods: string[]; requestBody: 'buffered' | 'streaming'; fetch: (request: unknown) => Promise<unknown> }
@@ -256,7 +259,7 @@ export interface DshClientBundleEntry {
  * resource 的上游契约返回 WHATWG Response；status/headers 原样透传，body 按
  * 实际字节落线、content-length 由本服重算；非 Response 返回值=具名 502，不做
  * 形状猜测）。HEAD 请求 Node http 自带 body 抑制（写头不写体，既有语义）。 */
-async function sendDshPluginResponse(res: ServerResponse, response: unknown): Promise<void> {
+export async function sendDshPluginResponse(res: ServerResponse, response: unknown, audit?: (outcome: 'ok' | 'error') => void): Promise<void> {
   if (!(response instanceof Response)) {
     sendJson(res, 502, { code: 'bridge_plugin_failed', message: 'dsh plugin route did not return a Response (upstream contract: fetch(request) => Response)' });
     return;
@@ -265,6 +268,26 @@ async function sendDshPluginResponse(res: ServerResponse, response: unknown): Pr
   response.headers.forEach((value, key) => {
     if (key !== 'content-length') headers[key] = value;
   });
+  // #134: only declared SSE/NDJSON streams take the streaming path; ordinary
+  // plugin responses retain the existing buffered contract. pipeline carries
+  // backpressure and cancels the Web reader when the client disconnects.
+  if (/^(text\/event-stream|application\/(?:x-)?ndjson)\b/i.test(response.headers.get('content-type') ?? '')) {
+    res.writeHead(response.status, headers);
+    res.flushHeaders();
+    try {
+      if (response.body && res.req.method !== 'HEAD') {
+        await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), res);
+      } else {
+        await response.body?.cancel();
+        res.end();
+      }
+      audit?.('ok');
+    } catch (err) {
+      audit?.('error');
+      res.destroy(err instanceof Error ? err : new Error('plugin stream failed'));
+    }
+    return;
+  }
   let payload: Buffer;
   try {
     payload = Buffer.from(await response.arrayBuffer());
@@ -273,13 +296,26 @@ async function sendDshPluginResponse(res: ServerResponse, response: unknown): Pr
     else res.end();
     return;
   }
+  if (response.status >= 400 && /^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
+    let errorBody: unknown;
+    try {
+      errorBody = JSON.parse(payload.toString('utf8'));
+    } catch {
+      sendJson(res, 502, { code: 'bridge_plugin_failed', message: '插件返回了无法解析的错误响应' });
+      return;
+    }
+    for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
+    sendJson(res, response.status, errorBody);
+    return;
+  }
   res.writeHead(response.status, headers);
   res.end(payload);
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const buf = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': buf.length });
+  const projected = projectApiError(status, body);
+  const buf = Buffer.from(JSON.stringify(projected.body));
+  res.writeHead(projected.status, { 'content-type': 'application/json; charset=utf-8', 'content-length': buf.length });
   res.end(buf);
 }
 
@@ -720,7 +756,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         headers: Object.fromEntries(Object.entries(req.headers as Record<string, string | string[] | undefined>).filter(([k]) => k !== 'host' && k !== 'connection' && k !== 'content-length').map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])),
         ...(method === 'GET' || method === 'HEAD' || body === undefined ? {} : { body: JSON.stringify(body) }),
       }));
-      await sendDshPluginResponse(res, response);
+      await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g2.pluginId, outcome));
       return;
     }
     const g1 = dshApi.webServerResolve(method, suffix);
@@ -731,7 +767,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     if (g1?.kind === 'match') {
       if (g1.route.resource) {
         const response = await g1.route.resource(new Request(new URL(`${url.pathname}${url.search}`, `http://${String(req.headers.host ?? '127.0.0.1')}`).href, { method, headers: {} }));
-        await sendDshPluginResponse(res, response);
+        await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g1.route.pluginId, outcome));
         return;
       }
       if (g1.route.handler) {
@@ -802,7 +838,7 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
 
     const resolved = router.resolve(req.method ?? 'GET', url.pathname);
     if (resolved === null) {
-      sendJson(res, 404, { code: 'not_found', message: `no route ${url.pathname}` });
+      sendJson(res, 404, { code: 'not_found', message: `未注册的请求：${req.method ?? 'GET'} ${url.pathname}` });
       return;
     }
     if (resolved === 'method_mismatch') {

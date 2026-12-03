@@ -632,3 +632,30 @@ legal-harness `src/legal_harness/state/command_tx.py`（A4 原子命令提交）
   CAS 同址 put 幂等验哈返回）。
 - **存量模块**：不回改（M01-M21 既有写面语义各自成立）。
 - **后续新模块**：写面设计评审按本节三条对照。
+
+## 10. DSH进度、密钥与HTTP错误合同（#134/#162）
+
+插件继续经现有hub与plugin-api出线。inject声明emit后，ctx.emit(event,fields,threadId?)
+只发目录已登记的pipeline_stage进度；接受短名或本插件的<moduleId>.pipeline_stage。
+SSE仍用kind=pipeline_stage，eventName携完整命名空间，pluginId由宿主写入，保持现有壳
+消费合同。字段不能覆盖事件信封；活调用归属冲突、迟到调用、无归属、不存在的线程、
+其他插件命名空间或生命周期事件均拒绝。该兼容投影不允许插件伪造审批或回合终态。
+
+inject声明keychain后，异步get/set/delete复用壳父子IPC密钥桥；实际键落
+plugins.<moduleId>.<localKey>，本地键只接受字母数字及点/下划线/短横线，不允许双点。
+不提供跨插件或壳自有键访问；桥缺席则拒绝，不落明文备用文件。成功与拒绝均记hub审计；
+密钥名、值与可能回显值的下游错误不写审计。
+
+Response声明text/event-stream或application/ndjson、application/x-ndjson时按流投递；
+保留回压，客户端断开取消上游读取并记审计，HEAD不消费正文。其他Response沿缓冲合同。
+流开始后失败结束连接，不另写JSON伪装成功。
+
+HTTP统一投影位于server/router.ts的projectApiError，由core sendJson与插件错误JSON
+同源消费：400含ok:false/error/code/retryable:false/action:check_request；invalid_request
+入既有错误闭集，已有具名code保留供壳兼容。500引擎失败对外投影502，error.message含
+处理层与脱敏原始原因，内部路径/栈/令牌不回显；404含error.message，未知路由记录
+方法与pathname；401保留壳识别的bearer提示并加ok:false/error。409及其conflict双版本
+不改作400/502。插件投影保留响应头；顶层code/message保留兼容。
+
+定向探针：probe-134-hub-capabilities.mjs、probe-162-error-contract.mjs。
+定向结果不替代整包和界面验收，完整门禁沿当前交付流程。

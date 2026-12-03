@@ -5,7 +5,7 @@
 > 实现层图例：[壳]=壳 bundle（换核零影响自动保留）；[runtime]=内层运行时（换核对象，新 runtime 必须实现）；[资源]=resources-extras 随包资产（零影响）；
 > 换核影响图例：✔自动保留 / ◆需新 runtime 实现 / ◉委托 opencode 后映射实现。
 > 注意：✗ = 不适用于本清单（opencode 系独有功能如许可验证/案件工作台不在 Kun版 功能面，不列入）。
-> **[壳]/[资源] 行 ✔ 的证据锚（2026-11-16 B9 账实互查增补）**：壳 bundle 换核零影响 = 组装对账零漂移（`docs/VERIFICATION.md` §2 + §7 r2 现态）+ 打包态隔离启动守卫 `probes/probe-b9-verify.mjs`（tools/verify.ps1 -TestRun 全绿）。[runtime] 行 ✔ 必须具名探针（机检不变量见 `probes/probe-b9-consistency.mjs`）。
+> **[壳]/[资源] 行 ✔ 的证据锚（2026-12-04同步）**：历史组装与交付对账见`docs/internal/VERIFICATION.md` §2/§7及§48。原TestRun分支与专用守卫已按业主裁决删除，历史锚不代表本轮已重验；本轮成品启动与安装升级须在已核实的独立环境另验。[runtime]行✔须具名探针，机检见`probes/probe-b9-consistency.mjs`。
 
 ## A. AI 对话内核（换核主战场，[runtime]）
 

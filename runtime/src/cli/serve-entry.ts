@@ -89,6 +89,9 @@ function parseCli() {
       'approval-policy': { type: 'string', default: process.env.JUSCITE_APPROVAL_POLICY ?? 'auto' },
       'sandbox-mode': { type: 'string', default: process.env.JUSCITE_SANDBOX_MODE ?? 'danger-full-access' },
       'token-economy-mode': { type: 'string', default: process.env.JUSCITE_TOKEN_ECONOMY_MODE ?? 'false' },
+      model: { type: 'string' },
+      'base-url': { type: 'string' },
+      'endpoint-format': { type: 'string' },
       insecure: { type: 'boolean', default: false },
     },
     strict: false,
@@ -99,6 +102,12 @@ function parseCli() {
 function main(): void {
   loadLocalEnv();
   const cli = parseCli();
+  // Shell process-contract flags override environment defaults; credentials
+  // continue to arrive only through the existing private configuration path.
+  for (const [flag, key] of [['model', 'JUSCITE_MODEL'], ['base-url', 'JUSCITE_BASE_URL'], ['endpoint-format', 'JUSCITE_ENDPOINT_FORMAT']] as const) {
+    const value = cli[flag];
+    if (typeof value === 'string') process.env[key] = value;
+  }
   const port = Number(cli.port ?? DEFAULT_PORT);
   const host = String(cli.host ?? '127.0.0.1');
   const dataDir = String(cli['data-dir'] ?? join(homedir(), '.juscite', 'juscite'));
@@ -248,7 +257,7 @@ function main(): void {
     );
   }
   // A2 惯例：mirror 恒真值（clamp 后的模型；未配置态也保留镜像面壳稳定）
-  config.model = piSettings?.model ?? 'glm-5.3-flash';
+  config.model = piSettings?.model ?? (process.env.JUSCITE_MODEL?.trim() || 'glm-5.3-flash');
   const modelCatalog = resolveModelCatalog(config.model);
   // A4: GUI tool context registry - the delegate records goal/todo/create_plan
   // tool part sightings; the MCP server resolves the owning thread through
@@ -543,6 +552,8 @@ function main(): void {
   })();
   const pluginsManifestPath =
     process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || bundledPluginsManifest || defaultPluginsManifestPath(dataDir);
+  // Backup consumes this resolved authority; it must not guess another path.
+  process.env.JUSCITE_PLUGINS_MANIFEST = pluginsManifestPath;
   // #124 案件域搬迁（2026-11-25）：插件侧承接面（cases 包证据/案件路由）复用
   // runtime 既有模块库文件（<dataDir>/modules/*.db，零数据迁移）——serve-entry
   // 是 dataDir 的唯一权威，装配前注入本进程 env 供插件读取；插件侧全链无着落
@@ -558,6 +569,7 @@ function main(): void {
     if (skillRoots.length > 0) process.env.JUSCITE_SKILL_ROOTS = skillRoots.join(delimiter);
   }
   const dshHost = new DshPluginHost({
+    ...(hostKeychain ? { keychain: hostKeychain } : {}),
     // 技能域搬迁（2026-11-25）：宿主装配后立即回填惰性引用 dshHostRef（上方
     // 委托解析器/工具目录 skills 段经 skills-bridge 消费插件承接面）。
     dataDir,
@@ -641,6 +653,7 @@ function main(): void {
     // 并段记录 + mcp/call juscite-dsh 分支→toolsOf(...).run 生产消费，U-02
     // 收口证据）。全为 DshPluginHost 窄投影（柜台/工具面既有，零新机制）。
     dshPluginApi: {
+      auditResponse: (pluginId, outcome) => dshHost.auditResponse(pluginId, outcome),
       connectionResolve: (pathname) => dshHost.connectionFetchResolve(pathname),
       requestRejection: (headers) => dshHost.connectionRequestRejection(headers),
       webServerResolve: (method, pathname) => dshHost.webServerResolve(method, pathname),

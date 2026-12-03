@@ -3,6 +3,36 @@
  * (same semantics as the original runtime router, docs/archaeology/01 §2.1).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ERROR_CODES } from '../contract/types.js';
+import { redactSecretText } from '../mcp/pkulaw-fallback-auth.js';
+
+/** #162: one projection shared by core errors and plugin JSON responses.
+ * Legacy named codes/message stay available to the shell; the actionable
+ * request/error fields are additive. Conflict payloads remain independent.
+ */
+export function projectApiError(status: number, input: unknown): { status: number; body: unknown } {
+  if (status < 400) return { status, body: input };
+  const body = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+  const nested = body.error && typeof body.error === 'object' ? body.error as Record<string, unknown> : {};
+  const original = typeof body.error === 'string' ? body.error : String(nested.message ?? body.message ?? '请求未完成');
+  const scrubbed = redactSecretText(original.split(/\r?\n\s*at\s/)[0]!)
+    .replace(/(?:[A-Za-z]:[\\/]|\\\\)[^\s"'<>]+/g, '[内部路径]')
+    .replace(/\/(?:home|Users|tmp|var|opt|srv|etc)\/[^\s"'<>]+/g, '[内部路径]');
+  // Unknown-route messages echo a caller-supplied URL path, not a file path.
+  const message = status === 404 && original.startsWith('未注册的请求：') ? original : scrubbed;
+  const safe: Record<string, unknown> = status === 500 || status === 502
+    ? { ...(typeof body.code === 'string' ? { code: body.code } : {}), message }
+    : { ...body, ...(typeof body.message === 'string' ? { message } : {}) };
+  delete safe.stack;
+  if (status === 400) {
+    const code = typeof body.code === 'string' && (ERROR_CODES as readonly string[]).includes(body.code) ? body.code : 'invalid_request';
+    return { status, body: { ...safe, ok: false, error: message, code, retryable: false, action: 'check_request' } };
+  }
+  if (status === 401) return { status, body: { ...safe, ok: false, error: message } };
+  if (status === 404) return { status, body: { ...safe, error: { message } } };
+  if (status === 500 || status === 502) return { status: 502, body: { ...safe, error: { message: `处理引擎失败：${message}` } } };
+  return { status, body: input };
+}
 
 export interface RouteMatch {
   params: Record<string, string>;
