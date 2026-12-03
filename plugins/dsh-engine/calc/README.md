@@ -74,12 +74,14 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 | `fees/save` | POST | `name/amount_cents/kind/status`，日期及来源；编辑须`id/expected_revision`。`kind=income/expense/advance`；收入/垫付为`pending/received`，支出为`pending/paid`。 |
 | `fees/state` | POST | `id/expected_revision/status`；已收须`received_on`，已付须`paid_on`；改回待收会清到账日，垫付付款日仍保留。 |
 | `fees/delete` | POST | `id/expected_revision`；移出台账及统计，保留删除标记供同源幂等。 |
-| `fees/source-close` | POST | 来源实际持久结案后调用：`source_type=case/consultation,source_id,name,amount_cents,closed_on,received_on?,case_id?,notes?`。`source_key`原子唯一防重；案件来源还核现行案件状态/结案日，强制关联来源案件；咨询来源由实际结案调用方保证事件归属，不伪称已读不存在的咨询域。删除后重复事件不复活。 |
+| `fees/source-close` | POST | 来源实际持久结案后调用：`source_type=case/consultation,source_id,name,amount_cents,closed_on,received_on?,case_id?,notes?`。`source_key`原子唯一防重。案件核状态/结案日及独立`agency_fee_cents`，拒用标的额代替；咨询核实际持久化的状态/结案日/报价，并从来源确定案件和初始到账日。删除后重复事件不复活。 |
 | `revenue` | GET/HEAD | 当前四卡及12个月实收趋势，同源供首页；可按`case_id`筛选，`year`仅选趋势范围。 |
 | `statistics` | GET/HEAD | 五维页面消费，`year/case_id`；年度四卡/表/折线、案件结构和当前在办承办人负荷。 |
 | `notification-sources` | GET/HEAD | 同一台账已实际支付、未回收且具名填入`due_on`的垫付记录，供既有提醒消费；缺期/缺付款日给`partial.advance`精确计数。 |
 
-费用`due_on`是调用方填写的约定收付日期；垫付款界面明确标为“约定垫付回收日”，不拿发生日/付款日推算。旧表升级只加可空日期列（空串），旧记录不猜测补期。提醒源回`{ok:true,available:{advance:true},advance:[{id,title,due,caseId,direction:'advance',paid:true,recovered:false}],partial:{advance:{status,missing_due_on,missing_paid_on,note}}}`；已回收、已删除和尚未实际付款不返回。`available:true`表示唯一费用源已接通，`partial`仍单独报告记录缺期；通知域应保留该提示。
+费用`due_on`是调用方填写的约定收付日期；垫付款界面明确标为“约定垫付回收日”，不拿发生日/付款日推算。旧表升级只加可空日期列（空串），旧记录不猜测补期。提醒源回`{ok:true,available:{advance:true},advance:[{id,title,due,caseId,direction:'advance',paid:true,recovered:false,route:'juscite-revenue'}],partial:{advance:{status,missing_due_on,missing_paid_on,note}}}`；已回收、已删除和尚未实际付款不返回。`available:true`表示唯一费用源已接通，`partial`仍单独报告记录缺期；通知域应保留该提示。
+
+营收页消费`navigationTarget.sourceId`定位真实费用行；经核source-key的咨询/案件行提供“查看咨询/案件”，使用唯一壳导航反查具体来源。普通手动分类标签不会伪装成已经核验的业务链接。
 
 本月/本年实收只计律师费等收入的到账日，垫付收回不算收入。待收包含已发生未收回的收入和垫付，分项同时显示。已付为累计实际支出及垫付款，按付款日。年度待收按发生年展示当前余额，不是历史年末快照；未标日期不猜测归年，页面列缺失提示。年份筛选同时作用于卡、折线及明细。案源转化现消费cases唯一`leads/statistics`实际分母，按线索登记年及关联案件筛选，真实转换并建案者计入分子；零分母显示无可计算比例。案源接口失败才显示具体UNKNOWN原因，不拿收案数替代。其他尚未接通的结案入账/首页/最终包验收仍按原票保留。
 

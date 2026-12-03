@@ -16,6 +16,7 @@
     "registry.js",
     "workbench.js",
     "leads.js",
+    "consultations.js",
     "client/",
     "cordis.patch.yml",
     "README.md",

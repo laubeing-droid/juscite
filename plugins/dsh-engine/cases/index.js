@@ -91,6 +91,7 @@ import { openCaseDatabase, createCaseService } from './upstream/index.js'
 import { mountRegistryFace } from './registry.js'
 import { mountCaseWorkbench } from './workbench.js'
 import { mountLeadWorkspace } from './leads.js'
+import { mountConsultations } from './consultations.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -208,6 +209,7 @@ export function apply(ctx, config) {
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
   const workbench = mountCaseWorkbench(ctx, registry)
   mountLeadWorkspace(ctx, registry, workbench)
+  mountConsultations(ctx, registry)
 }
 
 // ---------------------------------------------------------------------------

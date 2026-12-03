@@ -134,7 +134,7 @@ export function mountFinanceFace(db, route, runtimeJson) {
   route('notification-sources', ['GET', 'HEAD'], async () => {
     const asOf = today(), pending = all().filter((row) => row.kind === 'advance' && row.status === 'pending')
     const paid = pending.filter((row) => dated(row.paid_on, asOf)), missingDue = paid.filter((row) => !row.due_on).length, missingPaid = pending.filter((row) => !row.paid_on).length
-    return json({ ok: true, as_of: asOf, available: { advance: true }, advance: paid.filter((row) => row.due_on).map((row) => ({ id: row.id, title: row.name, due: row.due_on, caseId: row.case_id, direction: 'advance', paid: true, recovered: false })),
+    return json({ ok: true, as_of: asOf, available: { advance: true }, advance: paid.filter((row) => row.due_on).map((row) => ({ id: row.id, title: row.name, due: row.due_on, caseId: row.case_id, direction: 'advance', paid: true, recovered: false, route: 'juscite-revenue' })),
       partial: { advance: { status: missingDue || missingPaid ? 'PARTIAL' : 'COMPLETE', missing_due_on: missingDue, missing_paid_on: missingPaid, note: '仅已实际垫付、未收回且具名填写约定回收日的记录进入提醒；缺日期不猜测，已收回/删除不返回。' } } })
   })
   route('fees/save', ['POST'], async (request, requestHeaders) => json({ ok: true, ...await save(await readInput(request), request.signal, null, requestHeaders) }))
@@ -156,11 +156,19 @@ export function mountFinanceFace(db, route, runtimeJson) {
     if (existing) return json({ ok: true, created: false, deleted: !!existing.deleted_on, record: existing })
     const closed = day(input.closed_on, '来源结案日')
     if (!closed) throw calcError('结案入账须有来源实际结案日期')
+    let sourceCaseId = input.source_type === 'case' ? input.source_id : input.case_id ?? '', sourceReceipt = input.received_on
     if (input.source_type === 'case') {
       const source = (await cases(request.signal, requestHeaders)).find((row) => row.id === input.source_id)
       if (!source || !['closed', 'archived'].includes(source.case_status) || source.closed_on !== closed) throw calcError('案件尚未按该日期完成结案，不提前登记结案代理费')
+      if (source.agency_fee_cents !== input.amount_cents) throw calcError('代理费须与案件主档独立登记的约定代理费一致，不以标的额代替')
+    } else {
+      const source = (await runtimeJson('/v1/dsh/plugin-api/api/juscite-cases/consultations/item?' + new URLSearchParams({ id: input.source_id, source_only: 'true' }), undefined, request.signal, requestHeaders)).consultation
+      if (!source || source.status !== 'closed' || source.closed_on !== closed) throw calcError('咨询尚未按该日期完成结案，不提前登记咨询费')
+      if (source.quoted_fee_cents !== input.amount_cents) throw calcError('咨询费须与已持久化来源金额一致，金额变更请在唯一费用台账复核')
+      sourceCaseId = source.case_id
+      sourceReceipt = source.planned_payment_status === 'received' ? source.initial_received_on : ''
     }
-    const result = await save({ ...input, id: undefined, kind: 'income', case_id: input.source_type === 'case' ? input.source_id : input.case_id ?? '', occurred_on: closed, status: input.received_on ? 'received' : 'pending' }, request.signal, key, requestHeaders)
+    const result = await save({ ...input, id: undefined, kind: 'income', case_id: sourceCaseId, received_on: sourceReceipt, occurred_on: closed, status: sourceReceipt ? 'received' : 'pending' }, request.signal, key, requestHeaders)
     return json({ ok: true, ...result, deleted: !!result.record.deleted_on })
   })
   route('revenue', ['GET', 'HEAD'], async (request) => {
