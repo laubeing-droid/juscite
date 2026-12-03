@@ -28,7 +28,7 @@ export const METHOD_FIELDS = {
   'civil.penalty': [field('base_yuan', '计算基数（元）', '100000.00'), field('per', '日率day/总率total', 'day'), field('day_rate_percent', '约定日比例（%）', '0.01'), field('total_rate_percent', '约定总比例（%）', '10'), field('days', '违约日数', 30, 'integer')],
   'lawyer.contingency_fee': [field('amount_yuan', '标的额（元）', '1000000.00'), field('case_type', '已核案型（须核是否禁用风险代理）', '财产争议')],
   'lawyer.quote': [field('amount_yuan', '标的额（元）', '1000000.00'), field('rate_source', '属地/报价依据', '具名标准或报价方案'), field('bands', '所选分段费率', [{ up_to_yuan: '100000.00', rate_percent: '5' }, { up_to_yuan: null, rate_percent: '3' }], 'json'), field('uplift_percent', '约定上浮比例（%）', '0')],
-  'labor.severance': [field('monthly_wage_yuan', '解除前月平均工资（元）', '8000.00'), field('hire_date', '入职日', '2019-04-10', 'date'), field('end_date', '解除/终止日', '2024-04-10', 'date'), field('multiple', '已选法律口径 n/n+1/2n', 'n'), field('avg_wage_yuan', '当地社平月工资（元，可留空）', '')],
+  'labor.severance': [field('monthly_wage_yuan', '解除前月平均工资（元）', '8000.00'), field('hire_date', '入职日', '2019-04-10', 'date'), field('end_date', '解除/终止日', '2024-04-10', 'date'), field('multiple', '已选法律口径 n/n+1/2n', 'n'), field('minimum_wage_yuan', '补偿最低工资兜底（元，可留空）', ''), field('minimum_wage_yuan_source', '最低工资地区、年度及公告依据', ''), field('avg_wage_yuan', '当地社平月工资（元，可留空）', ''), field('avg_wage_yuan_source', '社平工资地区、年度及公告依据', ''), field('notice_wage_yuan', 'N+1代通知金独立基数（元）', ''), field('notice_wage_yuan_source', '上一个月工资及已核代通知金口径依据', '')],
   'labor.wage_arrears': [field('owed_yuan', '应付工资（元）', '8000.00'), field('paid_yuan', '实付工资（元）', '5000.00')],
   'labor.double_wage': [field('monthly_wage_yuan', '月工资（元）', '8000.00'), field('full_months', '已核完整月数', 3, 'integer'), field('partial_workdays', '不足月实际工作日', 5, 'integer'), field('month_workdays', '该月应工作日', 20, 'integer')],
   'labor.non_compete': [field('monthly_wage_yuan', '离职前月平均工资（元）', '8000.00'), field('minimum_wage_yuan', '当地最低工资（元）', '2500.00'), field('minimum_wage_yuan_source', '最低工资依据', '地区、年度及公告'), field('compensation_percent', '已选补偿比例（%）', '30'), field('months', '已核月数', 12, 'integer')],
@@ -70,7 +70,7 @@ function calculationCitations(method) {
   else if (method === 'loan.lpr_four_times') refs = [{ title: '最高人民法院关于审理民间借贷案件适用法律若干问题的规定', articles: '第二十五、二十八、三十一条；仅作四倍算术，新旧法及适用范围须另核', url: 'https://cicc.court.gov.cn/html/1/380/385/12844.html' }]
   else if (method === 'interest.delay') refs = [{ title: '最高人民法院关于执行程序中计算迟延履行期间的债务利息适用法律若干问题的解释', articles: '第一至四条', url: 'https://www.court.gov.cn/zixun/xiangqing/6628.html' }]
   else if (method === 'lawyer.contingency_fee' || method === 'lawyer.quote') refs = [{ title: '关于进一步规范律师服务收费的意见', articles: '风险代理收费条款；限额/禁止案型与属地收费适用另核', url: 'https://www.moj.gov.cn/pub/sfbgw/zwxxgk/fdzdgknr/fdzdgknrtzwj/202203/t20220324_451428.html' }]
-  else if (method.startsWith('labor.severance')) refs = [{ title: '中华人民共和国劳动合同法', articles: '第四十、四十七、八十七条' }]
+  else if (method.startsWith('labor.severance')) refs = [{ title: '中华人民共和国劳动合同法', articles: '第四十、四十七、八十七条', url: sources.labor_severance.url }, { title: '中华人民共和国劳动合同法实施条例', articles: '第二十、二十五、二十七条', url: sources.labor_severance.implementation_url }]
   else if (['labor.overtime', 'labor.overtime_tier', 'labor.overtime_parameters', 'labor.piece_rate'].includes(method)) refs = [{ title: '中华人民共和国劳动法', articles: '第四十四条' }]
   else if (method === 'civil.penalty') refs = [{ title: '中华人民共和国民法典', articles: '第五百八十五条' }]
   else if (method === 'period.generic') refs = [{ title: '中华人民共和国民事诉讼法', articles: '第八十五条；具体期间规则由调用方确认' }]
@@ -96,7 +96,33 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     if (!input || typeof input !== 'object' || !input.params || typeof input.params !== 'object' || Array.isArray(input.params)) throw calcError('请求须提供 method 与 params 对象')
     const { method, params } = input
     let result
-    if (LEGACY_METHODS.includes(method)) result = await runtimeJson('/v1/juscite.legal.calc/rpc', { method, params }, signal, requestHeaders)
+    if (method === 'labor.severance') {
+      const rpcParams = { ...params }, notes = []
+      const plusOne = ['n+1', 'n1'].includes(String(params.multiple))
+      for (const key of ['minimum_wage_yuan', 'avg_wage_yuan', ...(plusOne ? ['notice_wage_yuan'] : [])]) {
+        if (params[key] === undefined || params[key] === '') {
+          if (key === 'notice_wage_yuan') throw calcError('N+1须具名提供notice_wage_yuan（上一个月工资/已核代通知金基数），不能自动套用N的平均或封顶基数')
+          delete rpcParams[key]; continue
+        }
+        if (typeof params[`${key}_source`] !== 'string' || !params[`${key}_source`].trim()) throw calcError(`${key}_source须填写地区年度公告或工资证据，数值不凭空推定`)
+        if (parseYuanToCents(params[key], key) < 0n) throw calcError(`${key}不能为负数`)
+      }
+      if (rpcParams.minimum_wage_yuan !== undefined) {
+        const wage = parseYuanToCents(params.monthly_wage_yuan, 'monthly_wage_yuan'), floor = parseYuanToCents(params.minimum_wage_yuan, 'minimum_wage_yuan')
+        if (wage < 0n) throw calcError('monthly_wage_yuan不能为负数')
+        rpcParams.monthly_wage_yuan = centsToYuanString(wage < floor ? floor : wage)
+        notes.push(`经济补偿平均工资先按具名最低工资${centsToYuanString(floor)}元兜底；依据：${params.minimum_wage_yuan_source}`)
+      } else notes.push('未提供当地最低工资：未作实施条例第二十七条兜底判断，请核实后补入。')
+      if (plusOne) rpcParams.multiple = 'n'
+      result = await runtimeJson('/v1/juscite.legal.calc/rpc', { method, params: rpcParams }, signal, requestHeaders)
+      result = { ...result, total_yuan: result.total_yuan ?? result.n_yuan, basis: { ...sources.labor_severance, legal_applicability_verified: false }, input: { ...result.input, ...params }, notes: [...result.notes, ...notes] }
+      if (plusOne) {
+        result.plus_one_yuan = centsToYuanString(parseYuanToCents(params.notice_wage_yuan, 'notice_wage_yuan'))
+        result.total_yuan = centsToYuanString(parseYuanToCents(result.n_yuan, 'n_yuan') + parseYuanToCents(result.plus_one_yuan, 'plus_one_yuan'))
+        result.notes.push(`N+1仅按已确认的劳动合同法第四十条替代提前通知情形试算；+1以具名独立基数${result.plus_one_yuan}元计，不自动套用N的平均/三倍封顶基数。依据：${params.notice_wage_yuan_source}`)
+      }
+    }
+    else if (LEGACY_METHODS.includes(method)) result = await runtimeJson('/v1/juscite.legal.calc/rpc', { method, params }, signal, requestHeaders)
     else if (method === 'period.generic') result = (await runtimeJson('/v1/dsh/plugin-api/api/juscite-schedule-links/deadline', params, signal, requestHeaders)).result
     else if (ARITHMETIC_METHODS.includes(method)) result = { ...calculateArithmetic(method, params), calculator: method, basis: { ...sources.arithmetic, legal_applicability_verified: false } }
     else if (PURE_METHODS.includes(method)) result = calculatePure(method, params, { rates: records() })

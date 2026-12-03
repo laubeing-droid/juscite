@@ -1,5 +1,12 @@
 {
   "checked_on": "2026-12-04",
+  "labor_severance": {
+    "name": "中华人民共和国劳动合同法及实施条例",
+    "articles": "劳动合同法第四十、四十七、八十七条；实施条例第二十、二十五、二十七条",
+    "url": "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_0abfdd261c03417b949df19d869add8d.html",
+    "implementation_url": "https://xzfg.moj.gov.cn/front/law/detail?LawID=284&Query=",
+    "nature": "官方文本；N复用Q03年限和三倍封顶，最低工资具名提供；+1独立上月工资基数，不代判第四十条适用。"
+  },
   "labor_double": {
     "name": "劳动争议司法解释（二）",
     "articles": "第六、七、九条",
