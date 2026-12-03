@@ -48,5 +48,29 @@ await check('API-summary-and-statistics-reconcile', async () => { const summary 
 await check('captured-admission-headers-reach-case-read', async () => { const headers = { cookie: 'synthetic-session=finance' }; await call('statistics?case_id=A', undefined, headers); assert.equal(capturedHeaders.at(-1), headers) })
 db.close()
 await check('save-reopen-same-owned-database', () => { const reopened = new DatabaseSync(path, { readOnly: true }); assert.equal(reopened.prepare("SELECT count(*) AS n FROM fees WHERE deleted_on=''").get().n, 2); reopened.close() })
+const sourceDb = new DatabaseSync(':memory:'), sourceRoutes = new Map()
+mountFinanceFace(sourceDb, (name, methods, handler) => sourceRoutes.set(name, { methods, handler }), async () => { throw new Error('unassociated synthetic advances must not read cases') })
+const sourceCall = async (name, input) => (await sourceRoutes.get(name).handler(new Request(`http://127.0.0.1/${name}`, input === undefined ? {} : { method: 'POST', body: JSON.stringify(input) }))).json()
+const advanceInput = { name: '合成实际垫付', amount_cents: '20000', kind: 'advance', status: 'pending', occurred_on: '2000-01-01', paid_on: '2000-01-01', due_on: '2026-12-10' }
+let advance = (await sourceCall('fees/save', advanceInput)).record
+const noDue = (await sourceCall('fees/save', { ...advanceInput, name: '合成缺回收期限', due_on: '' })).record
+await sourceCall('fees/save', { ...advanceInput, name: '合成缺付款事实', paid_on: '' })
+await sourceCall('fees/save', { ...advanceInput, name: '合成已收回', status: 'received', received_on: '2000-01-02' })
+await sourceCall('fees/save', { ...advanceInput, name: '合成未来付款', paid_on: '2099-01-01' })
+await sourceCall('fees/save', { ...advanceInput, name: '合成收入非垫付', kind: 'income' })
+await check('notification-source-real-paid-unrecovered-with-due', async () => {
+  const value = await sourceCall('notification-sources'); assert.equal(value.available.advance, true); assert.deepEqual(value.advance, [{ id: advance.id, title: advance.name, due: '2026-12-10', caseId: '', direction: 'advance', paid: true, recovered: false }]); assert.deepEqual(sourceRoutes.get('notification-sources').methods, ['GET', 'HEAD'])
+})
+await check('notification-missing-date-is-precise-partial', async () => { const value = await sourceCall('notification-sources'); assert.equal(value.partial.advance.status, 'PARTIAL'); assert.equal(value.partial.advance.missing_due_on, 1); assert.equal(value.partial.advance.missing_paid_on, 1) })
+await check('notification-read-does-not-write-ledger', async () => { const before = sourceDb.prepare('SELECT total_changes() AS n').get().n; await sourceCall('notification-sources'); assert.equal(sourceDb.prepare('SELECT total_changes() AS n').get().n, before) })
+await check('notification-recovery-and-reversal-retain-stable-id', async () => { advance = (await sourceCall('fees/state', { id: advance.id, expected_revision: advance.revision, status: 'received', received_on: '2000-01-02' })).record; assert.equal((await sourceCall('notification-sources')).advance.length, 0); advance = (await sourceCall('fees/state', { id: advance.id, expected_revision: advance.revision, status: 'pending' })).record; assert.equal((await sourceCall('notification-sources')).advance[0].id, advance.id) })
+await check('notification-deletion-removes-source', async () => { await sourceCall('fees/delete', { id: advance.id, expected_revision: advance.revision }); assert.equal((await sourceCall('notification-sources')).advance.length, 0) })
+await check('notification-entered-due-is-retained-not-guessed', async () => { await sourceCall('fees/save', { ...noDue, expected_revision: noDue.revision, due_on: '2026-12-20' }); const value = await sourceCall('notification-sources'); assert.equal(value.advance[0].id, noDue.id); assert.equal(value.advance[0].due, '2026-12-20'); assert.equal(value.partial.advance.missing_due_on, 0) })
+sourceDb.close()
+await check('legacy-ledger-upgrade-keeps-record-and-unknown-due', async () => {
+  const legacy = new DatabaseSync(':memory:'), routes = new Map()
+  legacy.exec(`CREATE TABLE fees(id TEXT PRIMARY KEY,name TEXT NOT NULL,amount_cents TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,occurred_on TEXT NOT NULL,received_on TEXT NOT NULL,paid_on TEXT NOT NULL,case_id TEXT NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,source_key TEXT UNIQUE,notes TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_on TEXT NOT NULL DEFAULT '');INSERT INTO fees VALUES('legacy','合成旧垫付','20000','advance','pending','2000-01-01','','2000-01-01','','manual','',NULL,'旧备注',1,'2000-01-01','2000-01-01','')`)
+  try { mountFinanceFace(legacy, (name, methods, handler) => routes.set(name, handler), async () => ({ cases: [] })); const row = legacy.prepare("SELECT * FROM fees WHERE id='legacy'").get(); assert.equal(row.amount_cents, '20000'); assert.equal(row.notes, '旧备注'); assert.equal(row.due_on, ''); const value = await (await routes.get('notification-sources')(new Request('http://127.0.0.1/notification-sources'))).json(); assert.equal(value.advance.length, 0); assert.equal(value.partial.advance.missing_due_on, 1) } finally { legacy.close() }
+})
 console.log(`probe-144-finance: ${total - failed}/${total} PASS; root=${root}`)
 process.exit(failed ? 1 : 0)

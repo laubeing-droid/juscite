@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Calc package acceptance: real DSH mounting, five EXACT tools/default approval,
- * fourteen plugin G2 APIs, original arithmetic/conversion/negative cases and disposal.
+ * fifteen plugin G2 APIs, original arithmetic/conversion/negative cases and disposal.
  * #126/#144 changed the original three-tool/zero-HTTP contract explicitly.
  * Root integrator owns the changing whole-pool cardinality and provenance anchor.
  * All fixture data and DSH stores are isolated; no model or credential is used.
@@ -142,8 +142,8 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '#126/#144 十四条calc插件API（原七条+费用/营收统计七条）精确对表；全池增量由集成人串行核验',
-    calcRoutes.length === 14 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '#126/#144 十五条calc插件API（原七条+费用/营收统计七条+垫付提醒源）精确对表；全池增量由集成人串行核验',
+    calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }

@@ -74,10 +74,11 @@ export function businessStatistics(records, cases, { asOf, year = '', caseId = '
 export function mountFinanceFace(db, route, runtimeJson) {
   db.exec(`CREATE TABLE IF NOT EXISTS fees (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, amount_cents TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL,
-    occurred_on TEXT NOT NULL, received_on TEXT NOT NULL, paid_on TEXT NOT NULL, case_id TEXT NOT NULL,
+    occurred_on TEXT NOT NULL, received_on TEXT NOT NULL, paid_on TEXT NOT NULL, due_on TEXT NOT NULL DEFAULT '', case_id TEXT NOT NULL,
     source_type TEXT NOT NULL, source_id TEXT NOT NULL, source_key TEXT UNIQUE, notes TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_on TEXT NOT NULL DEFAULT ''
   ); CREATE INDEX IF NOT EXISTS fees_case ON fees(case_id,occurred_on)`)
+  if (!db.prepare('PRAGMA table_info(fees)').all().some((column) => column.name === 'due_on')) db.exec("ALTER TABLE fees ADD COLUMN due_on TEXT NOT NULL DEFAULT ''")
   const today = () => new Date().toLocaleDateString('sv-SE')
   const all = () => db.prepare("SELECT * FROM fees WHERE deleted_on='' ORDER BY occurred_on DESC,created_at DESC").all()
   const get = (id) => {
@@ -93,11 +94,11 @@ export function mountFinanceFace(db, route, runtimeJson) {
     if (input.source_type !== undefined && !['manual', 'case', 'consultation', 'advance', 'other'].includes(input.source_type)) throw calcError('费用来源类别不在清单内')
     if (!['income', 'expense', 'advance'].includes(input.kind)) throw calcError('请选择收入、支出或垫付款')
     if (!(input.kind === 'expense' ? ['pending', 'paid'] : ['pending', 'received']).includes(input.status)) throw calcError('收付状态与费用类别不符')
-    const occurred = day(input.occurred_on, '费用发生日'), received = day(input.received_on, '到账日'), paid = day(input.paid_on, '付款日')
+    const occurred = day(input.occurred_on, '费用发生日'), received = day(input.received_on, '到账日'), paid = day(input.paid_on, '付款日'), due = day(input.due_on, '约定收付/垫付回收日')
     if (input.status === 'received' && !received) throw calcError('已收款必须填写实际到账日期')
     if (input.status === 'paid' && !paid) throw calcError('已付款必须填写实际付款日期')
     return { name: input.name.trim(), amount_cents: cents(input.amount_cents), kind: input.kind, status: input.status, occurred_on: occurred,
-      received_on: input.status === 'received' ? received : '', paid_on: input.kind === 'advance' || input.status === 'paid' ? paid : '',
+      received_on: input.status === 'received' ? received : '', paid_on: input.kind === 'advance' || input.status === 'paid' ? paid : '', due_on: due,
       case_id: String(input.case_id ?? ''), source_type: String(input.source_type ?? 'manual'), source_id: String(input.source_id ?? ''), notes: String(input.notes ?? '') }
   }
   const save = async (input, signal, sourceKey = null, requestHeaders) => {
@@ -129,6 +130,12 @@ export function mountFinanceFace(db, route, runtimeJson) {
   route('fees', ['GET', 'HEAD'], async (request) => {
     const id = new URL(request.url).searchParams.get('case_id'), rows = all()
     return json({ ok: true, records: id === null ? rows : rows.filter((row) => row.case_id === id) })
+  })
+  route('notification-sources', ['GET', 'HEAD'], async () => {
+    const asOf = today(), pending = all().filter((row) => row.kind === 'advance' && row.status === 'pending')
+    const paid = pending.filter((row) => dated(row.paid_on, asOf)), missingDue = paid.filter((row) => !row.due_on).length, missingPaid = pending.filter((row) => !row.paid_on).length
+    return json({ ok: true, as_of: asOf, available: { advance: true }, advance: paid.filter((row) => row.due_on).map((row) => ({ id: row.id, title: row.name, due: row.due_on, caseId: row.case_id, direction: 'advance', paid: true, recovered: false })),
+      partial: { advance: { status: missingDue || missingPaid ? 'PARTIAL' : 'COMPLETE', missing_due_on: missingDue, missing_paid_on: missingPaid, note: '仅已实际垫付、未收回且具名填写约定回收日的记录进入提醒；缺日期不猜测，已收回/删除不返回。' } } })
   })
   route('fees/save', ['POST'], async (request, requestHeaders) => json({ ok: true, ...await save(await readInput(request), request.signal, null, requestHeaders) }))
   route('fees/state', ['POST'], async (request, requestHeaders) => {

@@ -77,6 +77,9 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 | `fees/source-close` | POST | 来源实际持久结案后调用：`source_type=case/consultation,source_id,name,amount_cents,closed_on,received_on?,case_id?,notes?`。`source_key`原子唯一防重；案件来源还核现行案件状态/结案日，强制关联来源案件；咨询来源由实际结案调用方保证事件归属，不伪称已读不存在的咨询域。删除后重复事件不复活。 |
 | `revenue` | GET/HEAD | 当前四卡及12个月实收趋势，同源供首页；可按`case_id`筛选，`year`仅选趋势范围。 |
 | `statistics` | GET/HEAD | 五维页面消费，`year/case_id`；年度四卡/表/折线、案件结构和当前在办承办人负荷。 |
+| `notification-sources` | GET/HEAD | 同一台账已实际支付、未回收且具名填入`due_on`的垫付记录，供既有提醒消费；缺期/缺付款日给`partial.advance`精确计数。 |
+
+费用`due_on`是调用方填写的约定收付日期；垫付款界面明确标为“约定垫付回收日”，不拿发生日/付款日推算。旧表升级只加可空日期列（空串），旧记录不猜测补期。提醒源回`{ok:true,available:{advance:true},advance:[{id,title,due,caseId,direction:'advance',paid:true,recovered:false}],partial:{advance:{status,missing_due_on,missing_paid_on,note}}}`；已回收、已删除和尚未实际付款不返回。`available:true`表示唯一费用源已接通，`partial`仍单独报告记录缺期；通知域应保留该提示。
 
 本月/本年实收只计律师费等收入的到账日，垫付收回不算收入。待收包含已发生未收回的收入和垫付，分项同时显示。已付为累计实际支出及垫付款，按付款日。年度待收按发生年展示当前余额，不是历史年末快照；未标日期不猜测归年，页面列缺失提示。年份筛选同时作用于卡、折线及明细。案源转化当前仍缺案源数据分母，明确 UNKNOWN，不能拿收案数冒充转化率；待案件域正式提供合同后接续，不能据此宣称 #144 全部完成。
 

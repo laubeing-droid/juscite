@@ -108,8 +108,10 @@ try {
   check('reload-history', 'full browser reload preserves all three saved worksheets', await page.getByRole('button', { name: '查看底稿', exact: true }).count() === 3);
   await page.getByRole('button', { name: '本机历史', exact: true }).click(); await page.getByRole('button', { name: '清空本机历史', exact: true }).click(); await page.getByRole('button', { name: '取消', exact: true }).click()
   check('clear-cancel', 'cancelling clear retains all three local worksheets', await page.getByRole('button', { name: '查看底稿', exact: true }).count() === 3)
+  await page.evaluate(() => { window.__genericRequests = []; window.jusciteRuntimeRequest = (...args) => { window.__genericRequests.push(args); return window.dsGui.runtimeRequest(...args) } })
   await page.getByRole('button', { name: '清空本机历史', exact: true }).click(); await page.getByRole('button', { name: '确认清空', exact: true }).click(); await page.getByRole('status').filter({ hasText: '计算历史已清空' }).waitFor()
   check('clear', 'confirmed case clear leaves empty history', await page.getByRole('button', { name: '查看底稿', exact: true }).count() === 0)
+  check('shell-stepup-wrapper', 'sensitive clear delegates exact request to the shell admission wrapper', await page.evaluate(() => window.__genericRequests.some(([path, method, body]) => path.endsWith('/history-clear') && method === 'POST' && JSON.parse(body).confirm === true)))
   await page.getByRole('button', { name: '计算', exact: true }).click(); await page.getByRole('button', { name: '期间推算', exact: true }).click()
   await page.getByLabel('起算日', { exact: true }).fill('2026-03-02'); await page.getByLabel('期间数量', { exact: true }).fill('15'); await page.getByLabel('已核期间规则依据', { exact: true }).fill('合成规则，仅作界面测试'); await page.getByRole('button', { name: '试算并保存', exact: true }).click(); await page.getByText('2026-03-17', { exact: true }).waitFor()
   check('period-human-form', 'period unit/start/quantity and law use normal form controls', await page.getByText('2026-03-17', { exact: true }).count() === 1)
