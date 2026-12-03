@@ -135,6 +135,68 @@ KS 同 wiki 主键的原件和辅助索引整体保留本机，不读取该 wiki
 `py -3 probes/probe-164-backup.py --large` 验证合成数据下的恢复、并发、ZIP64 与超过 4 GiB 原件。
 先在仓库根执行既有 `npm run build --prefix runtime`。测试始终使用自行建立的隔离根，不能指向生产数据。
 
+## 本机访问保护（#136）
+
+`access.js` 由现有 workspace 插件持有账户和会话。宿主只调用一次
+`mountAccessRoutes(ctx, {dataDir, keychain})`，其中 `dataDir` 必须显式指定为当前 runtime 数据根，
+`keychain` 使用已接入的壳密文桥。也可先 `createAccessService({dataDir,keychain,now})`，
+再将该实例交给 `mountAccessRoutes(ctx, service)`。`now` 默认 `Date.now`，定向测试可注入时钟。
+不得另建第二实例做网关鉴权：两个实例没有共享会话。
+
+16 条 exact G2 路由统一位于 `/api/juscite-workspace/access/`，不注册模型工具。
+`status`、`authorize` 使用 GET/HEAD，其余使用 POST JSON。成功返回 `{ok:true,...}`，
+失败返回 `{ok:false,error}` 和相应 HTTP 状态。错误不包含口令、答案或秘密。
+
+| 路由后缀 | 请求字段及前置 | 结果 |
+|---|---|---|
+| status | 无；可匿名 | enabled/authenticated/stepUp；登录后另含用户名、问题文本、TOTP 状态、策略、剩余恢复码数量及过期时间 |
+| authorize | 现有 Cookie；`x-juscite-step-up:1` 只收紧 | 当前会话授权；未开启保持旧行为，已开启未登录 401，缺提权 403，坏账户 503 |
+| setup | username、password、confirmPassword；仅首次 | 创建即登录；一次性返回 8 个恢复码，须由用户自行保存 |
+| login | username、password；启用 TOTP 时另需 totpCode | 12 小时会话 Cookie；用户名大小写不敏感 |
+| logout | 已登录 | 吊销当前会话，清除 Cookie |
+| step-up | 已登录；currentPassword、启用时 totpCode | 重新验证，授予 15 分钟敏感操作权限 |
+| password | 已登录；currentPassword、password、confirmPassword | 更新口令，吊销其他会话；启用 TOTP 且没有有效提权时另需 totpCode |
+| username | 已登录；username、currentPassword | 更新登录名称 |
+| questions | 已登录；currentPassword、questions 数组，每项 question/answer，共 3 项 | 保存问题和答案哈希，答案不回显；启用 TOTP 且没有有效提权时另需 totpCode |
+| recovery-policy | 已登录且已提权；policy | 保存在线找回策略并吊销其他会话 |
+| totp-start | 已登录且已提权 | 返回 secret 和标准 otpauthUrl，10 分钟内确认；只供本人设置界面展示 |
+| totp-confirm | 原绑定会话且仍有提权；totpCode | 确认 TOTP，吊销其他会话 |
+| totp-disable | 已登录且已提权；策略不得依赖 TOTP | 关闭 TOTP，移除密文秘密，吊销其他会话 |
+| recovery-challenge | username；在线找回已开启 | 5 分钟 challengeId、3 个问题及必须提供的因素，不回显答案 |
+| recover | challengeId、answers 三项、password、confirmPassword，按策略另加 recoveryCode/totpCode | 重设口令，吊销所有旧会话；登录并授 15 分钟提权，可重新绑定丢失的因素 |
+| disable | 已登录且已提权 | 只移除访问保护账户及相关密文秘密，不删除业务资料 |
+
+默认找回策略为 `offline`，不开在线找回；忘记口令且无可用找回途径时，只能由本机用户
+删除账户文件后重新初始化。其余完整级位为 `questions`、`questions-recovery-code`、
+`questions-totp`、`questions-totp-recovery-code`：全部需要三题，后缀中的因素必须同时满足。
+依赖 TOTP 的策略只在已经绑定时可选，关闭 TOTP 前须先调整该策略。
+恢复码只保存高熵码的摘要，同一枚码的并发消费只允许成功一次。
+
+账户文件固定为 `<dataDir>/access-protection/account.json`，仅保存 PBKDF2-SHA256
+600,000 次迭代、独立随机盐的口令/答案哈希，以及恢复码摘要和策略状态。
+答案校验先去首尾空格并转小写。账户目录或文件为链接、文件损坏或版本不支持时拒绝授权。
+会话仅在内存，Cookie 为 HttpOnly、SameSite=Strict、Path=/，12 小时固定过期，重启失效；
+HTTPS 时额外设置 Secure，本机 HTTP 不伪称具有 TLS。TOTP 秘密与未确认秘密只进入
+`keychain` 的 `workspace.access.totp.*` 键；桥缺失或故障返回 503，不回退到明文。
+TOTP 按 RFC 6238 的 SHA-1、6 位、30 秒实现，容忍相邻一个时间步，已接受的计数器不能重放。
+因此刚用过的动态码不能立即再次验证，需等下一个时间步。
+
+所有访问保护文件、哈希、会话和 TOTP 秘密均排除在业务备份外，备份恢复不得更换当前访问凭据。
+网关从已挂载的 `authorize` exact handler 直接传入原业务 Request（不回环 HTTP、不消费正文），
+敏感业务由网关强制追加 `x-juscite-step-up:1`；正常操作不得绕过该门禁。
+插件缺席且账户文件存在时，宿主必须拒绝业务访问，不能当作未开启。
+账户页匿名可读取状态、初始化、登录和按策略找回；其他保存动作由拥有者验证会话。
+POST 拒绝异源请求，凭据连续失败 5 次后暂停 30 秒。401 表示需登录或凭据失败，
+403 表示需提权/异源/离线找回，409 表示状态或因素前置不满足，429 表示需等待，
+503 表示账户、存储或密文桥不可用；`access_rollback_failed` 必须保留现场处理。
+
+定向检查：`node probes/probe-136-access.mjs` 使用完全隔离的合成数据根、内存密文桥替身和
+RFC 6238 官方测试向量，另挂真实 DshPluginHost 检验同实例鉴权。壳 Cookie 存取、OS 密文桥、
+设置界面、全体业务 API 门禁及成品集成验收须在宿主接线后另跑，不以本探针代替。
+机制参考：[RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.txt)、
+[OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)、
+[OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)。
+
 ## Third-party notices（批5-01 登记，2026-11-21）
 
 本包源码 vendor 了 unpdf（github.com/unjs/unpdf，vendor/unpdf/：index.mjs 14,947 B + pdfjs.mjs 1,676,063 B），
