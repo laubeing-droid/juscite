@@ -54,6 +54,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 export { NamedApiError } from './index.js'
 import { NamedApiError } from './index.js'
+import { CASE_COLUMNS, requireCalendarDate } from './workbench.js'
 
 // ===========================================================================
 // 利冲判定核（原 runtime cases-conflict-model.ts 语义移植；纯函数零依赖零时钟，
@@ -501,6 +502,7 @@ function rowToCase(r) {
     id: r.id, title: r.title, caseNo: r.case_no, party: r.party, owner: r.owner,
     stage: r.stage, summary: r.summary, strategies: r.strategies, risk: r.risk,
     revision: r.revision, createdAt: r.created_at, updatedAt: r.updated_at,
+    ...Object.fromEntries(Object.keys(CASE_COLUMNS).map((key) => [key, r[key]])),
   }
 }
 function rowToParty(r) {
@@ -723,6 +725,10 @@ export class CasesRegistryStore {
     }
     if (!this.db.prepare('PRAGMA table_info(cases)').all().some((c) => c.name === 'revision')) {
       this.db.exec('ALTER TABLE cases ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+    }
+    const caseColumns = new Set(this.db.prepare('PRAGMA table_info(cases)').all().map((c) => c.name))
+    for (const [column, type] of Object.entries(CASE_COLUMNS)) {
+      if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${type}`)
     }
     this.caseRoot = caseRoot ?? null
   }
@@ -1315,6 +1321,10 @@ export class ClientsBookStore {
     return rows.map(rowToClient)
   }
 
+  names() {
+    return this.db.prepare('SELECT name FROM client ORDER BY id').all().map(row => row.name)
+  }
+
   update(id, patch) {
     const cur = this.get(id)
     if (!cur) return undefined
@@ -1668,6 +1678,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     }
     const caseId = requireCase(b.caseId)
     if (b.materialsManifestRef !== undefined) cases.verifyManifestRef(caseId, b.materialsManifestRef)
+    if (cases.getStage(b.stageId)?.caseId !== caseId) throw new NamedApiError('not_found', '工作节点不属于当前案件', 404)
     const res = cases.completeStage(b.stageId)
     if ('notFound' in res) throw new NamedApiError('not_found', `stage not found: ${b.stageId}`, 404)
     if ('conflict' in res) throw new NamedApiError('conflict', `stage already done: ${b.stageId}`, 409)
@@ -1679,9 +1690,8 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     if (!b || typeof b !== 'object' || typeof b.stageId !== 'string') {
       throw new NamedApiError('validation_error', 'stage date needs a string stageId')
     }
-    if (!b.dueDate || typeof b.dueDate !== 'string') {
-      throw new NamedApiError('validation_error', 'stage date needs a string dueDate')
-    }
+    if (b.dueDate !== null) requireCalendarDate(b.dueDate, '节点日期')
+    if (b.caseId !== undefined && cases.getStage(b.stageId)?.caseId !== b.caseId) throw new NamedApiError('not_found', '工作节点不属于当前案件', 404)
     const stage = cases.setStageDate(b.stageId, b.dueDate)
     if (!stage) throw new NamedApiError('not_found', `stage not found: ${b.stageId}`, 404)
     return stage

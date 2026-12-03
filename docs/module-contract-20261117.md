@@ -659,3 +659,12 @@ HTTP统一投影位于server/router.ts的projectApiError，由core sendJson与�
 
 定向探针：probe-134-hub-capabilities.mjs、probe-162-error-contract.mjs。
 定向结果不替代整包和界面验收，完整门禁沿当前交付流程。
+
+### 应用页面作用域（#143/#167）
+
+既有 `sidebar.pages` 声明可带 `scope: 'application'` 与八域之一的 `category`。
+缺省仍为 session；application 仅允许页面插槽，不改变其他插槽生命周期。
+切会话只清 session 项，卸载插件仍清其全部注册。壳抽屉和侧栏通过同一个页面key打开
+主区 SlotOutlet，返回按钮回现有工作台；业务数据与表单仍由插件提供。
+非法分类回既有知识分组，不创造第九域；没有打开回调的入口保持禁用。
+检查为 slot-registry.test.ts 与 probe-167-case-ui.mjs。

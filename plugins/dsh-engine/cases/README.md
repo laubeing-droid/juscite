@@ -6,6 +6,20 @@ juscite.clients.book/cases-conflict-model 案件域三件随主-5 小木作搬�
 模块与 51 条 runtime 路由行已退役——承接=本包 /api/juscite-cases/* 39 条
 G2 exact 路由；判定核=registry.js 纯函数单源；审计=插件域 audit_events 账）。
 
+## 案件工作台（#143 / #167）
+
+应用抽屉「案件与项目」及左侧「案件」入口打开同一插件页面。支持案件查询、主档编辑、
+13 类程序工作清单、节点完成与日期、当事人、证据原件登记及办案笔记；保存复用既有
+registry、parties、stages、notes 与 evidence 数据面。金额按整数分存储，界面按元填写。
+编辑携带服务器版本，冲突返回 409 并保留当前版本；程序变更保留旧节点和完成记录。
+清单是办案工作提示，节点日期由律师确认，不自动声称法定期限。收案命中既有冲突线索
+时须显式专业复核并记理由；系统匹配结果不能代替律师判断。
+
+新增四条 G2 exact 路由位于 `/api/juscite-cases/workbench/{meta,cases,case,save}`。
+`client/cases-client.js` 通过现有 sidebar.pages 插槽注册 application 范围页面，切换会话
+保留应用入口。检查：`node probes/probe-167-case-workbench.mjs` 与
+`node probes/probe-167-case-ui.mjs`。源码页面检查不能代替最终安装包验收。
+
 ## #124 批1b 案件承接面（2026-11-25）
 
 - 31 条 G2 exact 路由（registry.js）：cases CRUD/search/get/detail/三域

@@ -1,0 +1,146 @@
+/** #143/#167: case workbench on the existing registry DB and stage table. */
+import { randomUUID } from 'node:crypto'
+import { NamedApiError } from './index.js'
+
+export const CASE_COLUMNS = {
+  case_type: "TEXT NOT NULL DEFAULT ''", cause: "TEXT NOT NULL DEFAULT ''",
+  court: "TEXT NOT NULL DEFAULT ''", our_role: "TEXT NOT NULL DEFAULT ''",
+  opponent: "TEXT NOT NULL DEFAULT ''", amount_cents: 'INTEGER NOT NULL DEFAULT 0',
+  opened_on: "TEXT NOT NULL DEFAULT ''", closed_on: "TEXT NOT NULL DEFAULT ''",
+  case_status: "TEXT NOT NULL DEFAULT 'draft'",
+}
+export const PROCEDURES = {
+  civil_first: '民事一审', civil_second: '民事二审', civil_retrial: '民事再审',
+  criminal_investigation: '刑事侦查', criminal_prosecution: '刑事审查起诉',
+  criminal_first: '刑事一审', criminal_second: '刑事二审',
+  administrative_first: '行政一审', administrative_second: '行政二审',
+  labour_arbitration: '劳动仲裁', commercial_arbitration: '商事仲裁',
+  enforcement: '强制执行', nonlitigation: '非诉专项',
+}
+const COMMON_NODES = ['收案核对', '利益冲突复核', '委托手续', '建立案卷目录', '事实整理', '证据登记',
+  '受理机关核对', '费用核对', '工作计划', '文书初稿', '独立复核', '材料提交', '办理回执',
+  '送达记录', '程序期限确认', '材料补充', '沟通记录', '办理准备', '办理记录',
+  '结果接收', '救济或后续方案评估', '履行跟进', '结案归档']
+const PROCEDURE_NODES = {
+  civil_first: { 12: '立案回执', 17: '开庭准备', 18: '庭审记录', 19: '裁判接收' },
+  civil_second: { 9: '上诉或答辩文书', 12: '二审受理回执', 17: '二审准备', 18: '二审办理记录' },
+  civil_retrial: { 9: '再审申请或答辩', 12: '再审审查记录', 18: '再审办理记录' },
+  criminal_investigation: { 5: '线索与材料登记', 9: '会见及法律意见', 17: '会见准备', 18: '会见记录' },
+  criminal_prosecution: { 5: '阅卷材料登记', 9: '审查起诉法律意见', 18: '阅卷与沟通记录' },
+  criminal_first: { 9: '辩护或代理意见', 17: '刑事庭审准备', 18: '刑事庭审记录' },
+  criminal_second: { 9: '刑事二审意见', 17: '二审办理准备', 18: '二审办理记录' },
+  administrative_first: { 9: '行政起诉或答辩', 17: '行政庭审准备', 18: '行政庭审记录' },
+  administrative_second: { 9: '行政上诉或答辩', 17: '行政二审准备', 18: '行政二审记录' },
+  labour_arbitration: { 9: '仲裁申请或答辩', 17: '仲裁开庭准备', 18: '仲裁庭审记录' },
+  commercial_arbitration: { 6: '仲裁条款与机构核对', 9: '商事仲裁文书', 18: '商事仲裁记录' },
+  enforcement: { 5: '执行依据与财产线索', 9: '执行申请或异议', 18: '执行进展记录' },
+  nonlitigation: { 6: '项目范围核对', 9: '服务成果初稿', 18: '服务交付记录', 19: '委托人反馈' },
+}
+const invalid = (message) => new NamedApiError('invalid_request', message, 400)
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
+export function requireCalendarDate(value, label) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw invalid(`${label} 不是有效日期`)
+  const date = new Date(`${value}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw invalid(`${label} 不是有效日期`)
+  return value
+}
+function validate(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('请填写案件信息')
+  for (const key of ['title', 'party', 'case_type', 'our_role']) {
+    if (typeof input[key] !== 'string' || !input[key].trim()) throw invalid(`案件字段 ${key} 必须填写`)
+  }
+  if (!Object.hasOwn(PROCEDURES, input.case_type)) throw invalid('案件程序类型不在清单内')
+  if (!['draft', 'active', 'closed', 'archived'].includes(input.case_status)) throw invalid('案件状态无效')
+  if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents < 0) throw invalid('标的额必须按非负整数分提交')
+  for (const key of ['caseNo', 'owner', ...Object.keys(CASE_COLUMNS).filter((k) => k !== 'amount_cents')]) {
+    if (input[key] !== undefined && typeof input[key] !== 'string') throw invalid(`案件字段 ${key} 必须是文本`)
+  }
+  for (const key of ['opened_on', 'closed_on']) {
+    if (!input[key]) continue
+    requireCalendarDate(input[key], key === 'opened_on' ? '收案日期' : '结案日期')
+  }
+  if (input.case_status === 'closed' && !input.closed_on) throw invalid('结案请填写结案日期')
+}
+
+export function createCaseWorkbench(cases, clients) {
+  const db = cases.db
+  const detail = (id) => {
+    const row = cases.get(id)
+    if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
+    return { case: row, nodes: cases.listStages(id), parties: cases.listParties(id), notes: cases.listNotes(id) }
+  }
+  function gate(input) {
+    if (input.case_status !== 'active') return null
+    if (!input.opponent?.trim()) throw invalid('收案前请填写对方主体并完成冲突检查；信息未齐可先存草稿')
+    const check = cases.checkConflict(input.opponent.trim(), clients.names())
+    if ((check.hitParty || check.hitSource) && !(input.conflictReviewed === true && typeof input.conflictReason === 'string' && input.conflictReason.trim())) {
+      throw new NamedApiError('conflict', '命中冲突线索，请进行专业复核并记录理由后再收案', 409, { check })
+    }
+    return check
+  }
+  return {
+    detail,
+    list({ query = '', status = '' } = {}) {
+      const needle = query.trim().toLowerCase()
+      const rows = db.prepare('SELECT id FROM cases ORDER BY updated_at DESC, id').all().map((r) => cases.get(r.id))
+      return rows.filter((r) => (!status || r.case_status === status) && (!needle || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v ?? '').toLowerCase().includes(needle))))
+    },
+    save(input) {
+      validate(input)
+      if (input.id && (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)) throw invalid('编辑案件必须携带读取时的版本号')
+      const isNew = !input.id
+      const write = () => {
+        const current = isNew ? undefined : cases.get(input.id)
+        if (!isNew && !current) throw new NamedApiError('not_found', '案件不存在', 404)
+        const sameIntake = current?.case_status === 'active' && current.party === input.party.trim() && current.opponent === (input.opponent || '')
+        const check = sameIntake ? null : gate(input)
+        const row = isNew ? cases.create({ title: input.title.trim(), party: input.party.trim(), caseNo: input.caseNo || null, owner: input.owner || null }) : current
+        if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
+        db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')},updated_at=?,revision=revision+? WHERE id=?`)
+          .run(input.title.trim(), input.party.trim(), input.caseNo || null, input.owner || null,
+            ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'amount_cents' ? 0 : '')), Date.now(), isNew ? 0 : 1, row.id)
+        if (isNew || current.case_type !== input.case_type) {
+          const insert = db.prepare("INSERT INTO case_stage_events(id,case_id,name,status,due_date,completed_at,created_at) VALUES(?,?,?,'open',NULL,NULL,?)")
+          const createdAt = Date.now()
+          COMMON_NODES.forEach((name, index) => insert.run(`stage_${row.id}_${String(index).padStart(2, '0')}_${randomUUID()}`, row.id, `${isNew ? '' : PROCEDURES[input.case_type] + '：'}${PROCEDURE_NODES[input.case_type][index] || name}`, createdAt))
+        }
+        const party = db.prepare(`INSERT INTO case_parties(id,case_id,name,role,client_name,created_at) VALUES(?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET name=excluded.name,client_name=excluded.client_name`)
+        party.run(`party_primary_${row.id}`, row.id, input.party.trim(), 'CLIENT', input.party.trim(), Date.now())
+        if (input.opponent?.trim()) party.run(`party_opponent_${row.id}`, row.id, input.opponent.trim(), 'OPPOSING_PARTY', null, Date.now())
+        else db.prepare('DELETE FROM case_parties WHERE id=? AND case_id=?').run(`party_opponent_${row.id}`, row.id)
+        cases.appendAudit(isNew ? 'case.workbench.create' : 'case.workbench.update', row.id, {
+          procedure: input.case_type, conflictCheck: check?.id ?? null, professionalReview: input.conflictReviewed === true,
+          reviewReason: input.conflictReason || '', deadlineRulesApplied: false,
+          ...(current && (current.party !== input.party.trim() || current.opponent !== (input.opponent || ''))
+            ? { previousParties: { party: current.party, opponent: current.opponent } } : {}),
+        })
+        return detail(row.id)
+      }
+      if (!isNew) return cases.mutateCase(input.id, input.expectedRevision, write)
+      db.exec('BEGIN IMMEDIATE')
+      try { const result = write(); db.exec('COMMIT'); return result } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
+  }
+}
+
+export function mountCaseWorkbench(ctx, { cases, clients }) {
+  const service = createCaseWorkbench(cases, clients)
+  const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases/workbench${path}`, methods, requestBody: 'buffered',
+    async fetch(request) {
+      try { return json(await handler(request)) } catch (error) {
+        return json({ code: error.code || 'internal_error', message: error.message, ...(error.extra || {}) }, error.status || 500)
+      }
+    },
+  }))
+  route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
+  route('/cases', ['GET', 'HEAD'], (request) => {
+    const q = new URL(request.url).searchParams
+    const rows = service.list({ query: q.get('q') || '', status: q.get('status') || '' })
+    return { cases: rows, count: rows.length }
+  })
+  route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
+  route('/save', ['POST'], async (request) => service.save(await request.json()))
+  return service
+}

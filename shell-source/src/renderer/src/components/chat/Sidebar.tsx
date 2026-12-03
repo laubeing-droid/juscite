@@ -86,9 +86,11 @@ type Props = {
   onClearLegalResearchHistory: () => void
   onStopLegalResearch: () => void
   onToggleSidebar: () => void
+  onApplicationPageOpen?: (key: string) => void
 }
 
 export function Sidebar({
+  onApplicationPageOpen,
   threads,
   activeThreadId,
   activeView,
@@ -260,7 +262,11 @@ export function Sidebar({
                   key={entry.entryId}
                   icon={<Puzzle className="h-4 w-4" strokeWidth={1.75} />}
                   label={label}
-                  onClick={() => setPluginPageId(entry.decl.key ?? entry.decl.id)}
+                  onClick={() => {
+                    const key = entry.decl.key ?? entry.decl.id
+                    if (entry.decl.scope === 'application' && onApplicationPageOpen) onApplicationPageOpen(key)
+                    else setPluginPageId(key)
+                  }}
                   active={pluginPageId === (entry.decl.key ?? entry.decl.id)}
                 />
               )
