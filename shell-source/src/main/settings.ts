@@ -28,6 +28,13 @@ export const LEGACY_SETTINGS_FILE_NAME = 'deepseek-gui-settings.json';
 
 /** At-rest format for credential fields: `enc:` + base64(safeStorage blob). */
 export const ENC_PREFIX = 'enc:';
+/** Reserved renderer placeholder, never a credential or a persisted setting. */
+export const SECRET_MASK = '__JUSCITE_SECRET_REDACTED__';
+const SECRET_MASK_PREFIX = '__JUSCITE_SECRET_';
+export interface RendererSettingsSnapshot extends ShellSettings {
+  credentialsRedacted: boolean;
+  credentialStatus: Record<string, { configured: boolean; redacted: boolean }>;
+}
 /** Probe seam: force the plaintext-at-rest fallback branch (named, never silent). */
 export const KEYCHAIN_OFF_ENV = 'JUSCITE_KEYCHAIN_OFF';
 
@@ -476,6 +483,18 @@ export class SettingsStore {
     return this.value;
   }
 
+  /** Public renderer copy. Only the existing secretFieldsOf closed set is masked. */
+  rendererSnapshot(revealSecrets = false): RendererSettingsSnapshot {
+    const snapshot = structuredClone(this.value) as RendererSettingsSnapshot;
+    snapshot.credentialsRedacted = !revealSecrets;
+    snapshot.credentialStatus = {};
+    for (const field of secretFieldsOf(snapshot)) {
+      snapshot.credentialStatus[field.name] = { configured: !!field.read(), redacted: !revealSecrets };
+      if (!revealSecrets) field.write(SECRET_MASK);
+    }
+    return snapshot;
+  }
+
   /** The runtime row (`settings.agents.juscite`). */
   runtime(): Readonly<JusciteRuntimeSettings> {
     return this.value.agents.juscite;
@@ -501,8 +520,14 @@ export class SettingsStore {
    *  - bare scalar keys (locale/theme/workspaceRoot/...) replace as before.
    */
   patch(partial: Record<string, unknown>): ShellSettings {
-    const next: ShellSettings = { ...this.value };
-    for (const [key, value] of Object.entries(partial)) {
+    const next = structuredClone(this.value);
+    // Projection metadata is read-only, including on a whole-snapshot round trip.
+    delete next.credentialsRedacted;
+    delete next.credentialStatus;
+    const incomingPatch = structuredClone(partial);
+    delete incomingPatch.credentialsRedacted;
+    delete incomingPatch.credentialStatus;
+    for (const [key, value] of Object.entries(incomingPatch)) {
       if (key === 'agents' && value && typeof value === 'object') {
         const incoming = (value as { juscite?: Partial<JusciteRuntimeSettings> }).juscite ?? {};
         next.agents = { juscite: { ...next.agents.juscite, ...incoming } };
@@ -529,6 +554,32 @@ export class SettingsStore {
         (next as Record<string, unknown>)[key] = value;
       }
     }
+    const previous = new Map(secretFieldsOf(this.value).map(field => [field.name, field.read()]));
+    const oldRows = this.value.provider.providers;
+    const nextRows = next.provider.providers;
+    for (const field of secretFieldsOf(next)) {
+      if (field.read() !== SECRET_MASK) continue;
+      const providerIndex = /^provider\.providers\[(\d+)\]\.apiKey$/.exec(field.name);
+      if (providerIndex) {
+        const row = Array.isArray(nextRows) ? nextRows[Number(providerIndex[1])] as Record<string, unknown> | undefined : undefined;
+        const id = row?.id;
+        const matches = typeof id === 'string' && id.length > 0 && Array.isArray(oldRows)
+          ? oldRows.filter(candidate => candidate && typeof candidate === 'object' && (candidate as Record<string, unknown>).id === id)
+          : [];
+        if (matches.length !== 1 || !Array.isArray(nextRows)
+          || nextRows.filter(candidate => candidate && typeof candidate === 'object' && (candidate as Record<string, unknown>).id === id).length !== 1) {
+          throw new Error('settings_secret_mask_source_missing');
+        }
+        const value = (matches[0] as Record<string, unknown>).apiKey;
+        field.write(typeof value === 'string' ? value : '');
+      } else {
+        if (!previous.has(field.name)) throw new Error('settings_secret_mask_source_missing');
+        field.write(previous.get(field.name)!);
+      }
+    }
+    // Reject unknown/unconsumed placeholders, including outside the secret set.
+    // This reserves one explicit sentinel namespace; it does not guess new secrets.
+    if (JSON.stringify(next).includes(SECRET_MASK_PREFIX)) throw new Error('settings_secret_mask_invalid');
     next.agents.juscite.dataDir = upgradeLegacyDataDir(next.agents.juscite.dataDir);
     next.agents.juscite.port = upgradeLegacyPort(next.agents.juscite.port);
     this.value = next;
