@@ -106,7 +106,7 @@ async function loopbackRead(base, path, requestHeaders = {}) {
     throw providerError('runtime 回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）', 503)
   }
   const target = new URL(base + path)
-  if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+  if (target.protocol !== 'http:' || target.username || target.password || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
     throw providerError('runtime 回环只允许本机 HTTP，未发送账户凭据', 403)
   }
   const token = str(process.env.JUSCITE_RUNTIME_TOKEN)
@@ -152,6 +152,24 @@ function limitParam(url) {
 /** Events whose start falls on `date` (YYYY-MM-DD, local prefix match on ISO). */
 function filterEventsByDate(events, date) {
   return events.filter((event) => str(event?.start).slice(0, 10) === date)
+}
+
+/** Home is a read model of the existing owners, never a statistics snapshot ledger. */
+export async function dashboardProjection(readOwner,now=new Date()) {
+  const asOf=now.toLocaleDateString('sv-SE'),fromMonth=new Date(Date.UTC(now.getFullYear(),now.getMonth()-5,1)).toISOString().slice(0,7)
+  const paths={caseMeta:'/v1/dsh/plugin-api/api/juscite-cases/workbench/meta',cases:'/v1/dsh/plugin-api/api/juscite-cases/dashboard-summary?'+new URLSearchParams({asOf,fromMonth}),tasks:'/v1/dsh/plugin-api/api/juscite-butler/tasks/dashboard',schedule:'/v1/dsh/plugin-api/api/juscite-schedule-links/dashboard',finance:'/v1/dsh/plugin-api/api/juscite-calc/revenue',rates:'/v1/dsh/plugin-api/api/juscite-calc/rates',profile:'/v1/dsh/plugin-api/api/juscite-workspace/profile'}
+  const results=await Promise.allSettled(Object.entries(paths).map(async([key,path])=>[key,await readOwner(path)])),sources={}
+  for(let index=0;index<results.length;index++){
+    const outcome=results[index],key=Object.keys(paths)[index]
+    if(outcome.status==='fulfilled'&&outcome.value[1]?.ok!==false&&outcome.value[1]&&typeof outcome.value[1]==='object'){
+      const value=outcome.value[1]
+      sources[key]={state:'available',path:paths[key],data:key==='profile'?{name:value.profile?.name??'',firm:value.profile?.firm??''}:key==='rates'?{latest:value.latest??null,checked_on:value.checked_on,last_checked_on:value.last_checked_on,issuer_verification:value.issuer_verification}:value}
+    }else{
+      const status=outcome.status==='rejected'?outcome.reason?.dataProviderStatus:503
+      sources[key]={state:status===401||status===403?'authorization_required':'unavailable',path:paths[key],data:null,reason:status===401||status===403?'请登录后刷新此来源':'此业务来源暂不可读取；未用零值替代'}
+    }
+  }
+  return{ok:true,asOf,fromMonth,calculation:'live-owning-sources',sources,complete:Object.values(sources).every(row=>row.state==='available')}
 }
 
 /**
@@ -246,5 +264,9 @@ export function apply(ctx, config) {
     if (wjbs === '' || asOf === '') throw providerError('law 需要 wjbs 与 as_of（YYYYMMDD）', 400)
     const effectivity = await loopbackRead(base(), `${LAW_SOURCE}?wjbs=${encodeURIComponent(wjbs)}&as_of=${encodeURIComponent(asOf)}`, ctx.connection.requestHeaders?.() ?? {})
     return json({ ok: true, source: LAW_SOURCE, effectivity })
+  })
+  apiRoute('/dashboard',async request=>{
+    const requestHeaders={...(ctx.connection.requestHeaders?.()??{}),...(request.headers.get('cookie')?{cookie:request.headers.get('cookie')}:{})}
+    return json(await dashboardProjection(path=>loopbackRead(base(),path,requestHeaders)))
   })
 }

@@ -366,6 +366,16 @@ export function createTasksBoardService(db, deps = {}) {
       return { ok: true, tasks, total, page, pageSize, asOf: today, counts: Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, Number(value || 0)])) }
     },
 
+    dashboard() {
+      const today=todayKey(),end=new Date(Date.parse(today+'T00:00:00Z')+7*86400000).toISOString().slice(0,10)
+      const counts=db.prepare("SELECT count(*) total,SUM(status='queued') queued,SUM(status='done') done,SUM(status='cancelled') cancelled,SUM(status='queued' AND date(due)=due AND due<?) overdue,SUM(status='queued' AND due=?) today,SUM(status='queued' AND (due IS NULL OR due='' OR date(due) IS NULL OR date(due)!=due)) undated FROM tasks").get(today,today)
+      const totals=Object.fromEntries(Object.entries(counts).map(([key,value])=>[key,Number(value||0)]))
+      const urgentWhere="status='queued' AND date(due)=due AND due<=?"
+      const urgentTotal=Number(db.prepare('SELECT count(*) n FROM tasks WHERE '+urgentWhere).get(end).n)
+      const items=db.prepare(`SELECT * FROM tasks WHERE ${urgentWhere} ORDER BY due,CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,created_at,id LIMIT 8`).all(end).map(rowToTask)
+      const week=db.prepare("SELECT id,title,due date,case_id caseId,priority FROM tasks WHERE status='queued' AND date(due)=due AND due>=? AND due<=? ORDER BY due,id").all(today,end)
+      return{ok:true,as_of:today,totals,completion:{done:totals.done,total:totals.queued+totals.done},urgent:{items,total:urgentTotal,limit:8,window:'overdue+today+next7',ordering:'date_then_priority'},week}
+    },
     changeStatus(id, status, { automatic = false } = {}) {
       db.exec('BEGIN IMMEDIATE')
       try {
@@ -704,5 +714,6 @@ export function mountTasksFace(ctx, config, deps = {}) {
     const tasks=db.prepare("SELECT id,title,due date,case_id caseId,status FROM tasks WHERE status='queued' AND due>=? AND due<=? ORDER BY due,id").all(from,to)
     return{ok:true,tasks,total:tasks.length,from,to}
   })
+  tasksRoute('/tasks/dashboard',['GET','HEAD'],()=>svc.dashboard())
   return { svc, db }
 }

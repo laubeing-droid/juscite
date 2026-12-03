@@ -681,6 +681,14 @@ export function mountBoardFace(ctx, config, deps = {}) {
   boardRoute('/hearings/item',['GET','HEAD'],request=>{const hearing=hearings.get(q(request,'id'));if(!hearing||q(request,'caseId')&&q(request,'caseId')!==hearing.caseId)throw deadlineError('not_found','所选案件中没有此庭期',404);return{ok:true,hearing,history:hearings.history(hearing.id)}})
   boardRoute('/hearings/save',['POST'],async request=>hearings.save(await readBody(request),request))
   boardRoute('/hearings/state',['POST'],async request=>hearings.state(await readBody(request)))
+  boardRoute('/dashboard',['GET','HEAD'],()=>{
+    const now=deps.now?deps.now():new Date(),today=dayKey(now),end=new Date(Date.parse(today+'T00:00:00Z')+7*86400000).toISOString().slice(0,10)
+    const count=sql=>Number(db.prepare(sql).get()?.n||0)
+    const deadlineCounts=db.prepare("SELECT count(*) total,SUM(status='queued') queued,SUM(status='done') done,SUM(status='cancelled') cancelled,SUM(status='queued' AND due_date<?) overdue,SUM(status='queued' AND due_date=?) today,SUM(status='queued' AND due_date>=? AND due_date<=?) near7 FROM schedule_event WHERE kind='deadline'").get(today,today,today,end)
+    const next=days=>db.prepare("SELECT id FROM schedule_event WHERE kind='hearing' AND status IN ('planned','confirmed') AND julianday(start)>=julianday(?) AND julianday(start)<=julianday(?,'+'||?||' days') ORDER BY start,id").all(now.toISOString(),now.toISOString(),days).map(row=>hearings.get(row.id))
+    const week=db.prepare("SELECT id,title,due_date date,case_id caseId FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=? ORDER BY due_date,id").all(today,end)
+    return{ok:true,as_of:today,deadlines:Object.fromEntries(Object.entries(deadlineCounts).map(([key,value])=>[key,Number(value||0)])),hearing:{total:count("SELECT count(*) n FROM schedule_event WHERE kind='hearing'"),near7:next(7).length,near14:next(14)},week,excludedLegacyScheduleDates:count("SELECT count(*) n FROM schedule_event WHERE kind='event'"),boundary:'期限仅计已登记或复核的期限；未分类历史日程不自动认定为法律期限。近期开庭按当前时刻至未来7/14天，状态须为计划中或已确认。'}
+  })
   mountCalendarFace(ctx,{db,hearings,deadlines,boardRoute,readBody,ownerRead,config,...deps})
 
   /* ---- interval 模式：插件内定时器扫描到期事件并记账（runtime 同缺省 off）。
