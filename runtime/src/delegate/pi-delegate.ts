@@ -60,7 +60,7 @@ import type { SkillResolver, SkillResolution } from '../server/skills-bridge.js'
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
 import type { QuotedRef } from '../shared/quoted-ref.js';
-import { attachmentPromptBlocks, clampAttachmentContext } from '../attachments/attachment-turn.js';
+import { attachmentPromptBlocks, clampAttachmentContext, modelImageInput } from '../attachments/attachment-turn.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 import { routeAutoModel, resolveSelectionModel, clampProviderModel, providerIdentityForBaseUrl, type ModelCatalog } from '../server/model-face.js';
 
@@ -153,7 +153,7 @@ export function piCatalogModels(settings: PiModelSettings, catalog: ModelCatalog
       provider,
       baseUrl: settings.baseUrl,
       reasoning: false,
-      input: ['text'],
+      input: modelImageInput(id) ? ['text', 'image'] : ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 200_000,
       maxTokens: 32_768,
@@ -893,12 +893,12 @@ export class PiDelegate implements TurnDelegate {
       return changed ? ({ context: nextContext } as typeof context) : undefined;
     };
 
-    // C4: image attachments ride the request as data-URL image parts（视觉
-    // 模型；文本模型早已被解析器路由到 textFallback 通道）
+    // Pi ImageContent takes raw base64; the protocol adapter adds its data URL.
+    // Text-only input remains routed through the attachment fallback owner.
     const images = (input.attachments?.imageAttachments ?? []).map((image) => ({
       type: 'image' as const,
       mimeType: image.mimeType,
-      data: `data:${image.mimeType};base64,${image.dataBase64}`,
+      data: image.dataBase64,
     }));
 
     const abortSettle = new Promise<void>((resolve) => {
