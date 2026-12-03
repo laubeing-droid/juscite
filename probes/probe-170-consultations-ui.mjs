@@ -31,7 +31,7 @@ const server=createServer(async(request,response)=>{try{
  if(url.pathname==='/theme.css'){response.setHeader('content-type','text/css');return response.end(theme)}
  response.setHeader('content-type','text/html; charset=utf-8');response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,textarea,select{font:inherit}</style><div id="root"></div><script src="/entry.js"></script></html>')
 }catch(error){sendJson(response,error.status||500,{message:error.message})}})
-const renderer=join(shell,'src/renderer/src').replaceAll('\\','/')
+const renderer=join(repo,'..','juscite/shell-source/src/renderer/src').replaceAll('\\','/')
 try{
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/cases')))[0].status,'started')
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/calc')))[0].status,'started')

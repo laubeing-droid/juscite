@@ -53,7 +53,7 @@ const server = createServer(async (req, res) => {
 });
 const cssDir = join(installedShell, 'out/renderer/assets');
 const theme = readdirSync(cssDir).filter((name) => name.endsWith('.css')).map((name) => readFileSync(join(cssDir, name), 'utf8')).join('\n');
-const renderer = join(shell, 'src/renderer/src').replaceAll('\\', '/');
+const renderer = join(repo, '..', 'juscite/shell-source/src/renderer/src').replaceAll('\\', '/');
 try {
   const mounted = await host.mountPackage(join(repo, 'plugins/dsh-engine/cases'));
   assert.equal(mounted[0].status, 'started', mounted[0].reason);
