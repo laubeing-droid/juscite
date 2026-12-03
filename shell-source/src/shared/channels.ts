@@ -65,6 +65,8 @@ export const INVOKE_CHANNELS = [
   // （原在 skill:import 与 skill:open-root 之间）。
   'skill:open-root',
   'deepseek:config:read',
+  'anonymizer:configuration:get',
+  'anonymizer:configuration:set',
   'deepseek:config:write',
   'mcp:install-optional-package',
   'deepseek:config:open-dir',
