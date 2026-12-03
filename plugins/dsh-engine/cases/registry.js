@@ -506,7 +506,7 @@ function rowToCase(r) {
   }
 }
 function rowToParty(r) {
-  return { id: r.id, caseId: r.case_id, name: r.name, role: r.role, clientName: r.client_name, createdAt: r.created_at }
+  return { id: r.id, caseId: r.case_id, name: r.name, role: r.role, clientName: r.client_name, clientId: r.client_id || '', createdAt: r.created_at }
 }
 function rowToStage(r) {
   return {
@@ -536,7 +536,28 @@ function rowToAiRequest(r) {
   }
 }
 function rowToClient(r) {
-  return { id: r.id, name: r.name, contact: r.contact, note: r.note, createdAt: r.created_at, updatedAt: r.updated_at }
+  return { id: r.id, name: r.name, contact: r.contact, note: r.note, profile: JSON.parse(r.profile_json || '{}'), revision: r.revision ?? 1, createdAt: r.created_at, updatedAt: r.updated_at }
+}
+
+export const CLIENT_PROFILE_FIELDS = [
+  {key:'entityType',label:'主体类型',options:{unknown:'未登记',person:'自然人',company:'公司',sole_trader:'个体工商户',organization:'其他组织'}},
+  {key:'category',label:'档案类别',options:{unknown:'未分类',litigation:'诉讼主体',nonlit:'非诉客户',institution:'机关与单位',other:'其他联系人'}},
+  {key:'nationality',label:'国籍类别',options:{unknown:'未登记',china:'中国',foreign:'其他国家或地区'}},
+  ...[['nationalityName','国家或地区名称'],['idType','证件类型'],['idNumber','证件号码'],['creditCode','统一社会信用代码'],
+    ['representativeName','代表人姓名'],['representativeIdNumber','代表人证件号码'],['phone','联系电话'],['email','电子邮箱'],['address','住所或联系地址'],['registeredAddress','注册地'],
+    ['contactPerson','联系人员'],['contactPhone','联系人员电话'],['organization','工作单位'],['department','部门'],['position','职务']].map(([key,label])=>({key,label})),
+  {key:'representativeRole',label:'代表人身份',options:{unknown:'未登记',legal_representative:'法定代表人',operator:'经营者',person_in_charge:'负责人'}},
+]
+export function validateClientProfile(input) {
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new NamedApiError('validation_error','当事人档案须为资料对象')
+  const result={}
+  for(const [key,value]of Object.entries(input)){
+    const field=CLIENT_PROFILE_FIELDS.find(item=>item.key===key)
+    if(!field||typeof value!=='string')throw new NamedApiError('validation_error',`档案字段${key}无效`)
+    if(field.options&&!Object.hasOwn(field.options,value))throw new NamedApiError('validation_error',`${field.label}无效`)
+    result[key]=value.trim()
+  }
+  return result
 }
 
 /** 原 importKindFor：扩展名 → 证据 kind。 */
@@ -727,6 +748,7 @@ export class CasesRegistryStore {
       this.db.exec('ALTER TABLE cases ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
     }
     const caseColumns = new Set(this.db.prepare('PRAGMA table_info(cases)').all().map((c) => c.name))
+    if(!this.db.prepare('PRAGMA table_info(case_parties)').all().some(column=>column.name==='client_id'))this.db.exec("ALTER TABLE case_parties ADD COLUMN client_id TEXT NOT NULL DEFAULT ''")
     for (const [column, type] of Object.entries(CASE_COLUMNS)) {
       if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${type}`)
     }
@@ -866,8 +888,8 @@ export class CasesRegistryStore {
     const now = Date.now()
     const id = `party_${randomUUID()}`
     this.db
-      .prepare('INSERT INTO case_parties (id, case_id, name, role, client_name, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, input.caseId, input.name, input.role, input.clientName ?? null, now)
+      .prepare('INSERT INTO case_parties (id, case_id, name, role, client_name, client_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, input.caseId, input.name, input.role, input.clientName ?? null, input.clientId || '', now)
     return this.getParty(id)
   }
 
@@ -1299,14 +1321,17 @@ export class ClientsBookStore {
         updated_at INTEGER NOT NULL
       );
     `)
+    const columns=new Set(this.db.prepare('PRAGMA table_info(client)').all().map(row=>row.name))
+    if(!columns.has('profile_json'))this.db.exec("ALTER TABLE client ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
+    if(!columns.has('revision'))this.db.exec('ALTER TABLE client ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
   }
 
   create(input) {
     const now = Date.now()
     const id = `client_${randomUUID()}`
     this.db
-      .prepare('INSERT INTO client (id, name, contact, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, input.name, input.contact ?? null, input.note ?? null, now, now)
+      .prepare('INSERT INTO client (id, name, contact, note, profile_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, input.name, input.contact ?? null, input.note ?? null, JSON.stringify(input.profile || {}), now, now)
     return this.get(id)
   }
 
@@ -1325,12 +1350,14 @@ export class ClientsBookStore {
     return this.db.prepare('SELECT name FROM client ORDER BY id').all().map(row => row.name)
   }
 
-  update(id, patch) {
+  update(id, patch, expectedRevision) {
     const cur = this.get(id)
     if (!cur) return undefined
+    if(expectedRevision!==undefined&&(!Number.isSafeInteger(expectedRevision)||expectedRevision<1))throw new NamedApiError('validation_error','修改档案版本号无效')
+    if(expectedRevision!==undefined&&cur.revision!==expectedRevision)throw new NamedApiError('revision_conflict','当事人档案已被另一窗口修改，请刷新核对',409)
     this.db
-      .prepare('UPDATE client SET name = ?, contact = ?, note = ?, updated_at = ? WHERE id = ?')
-      .run(patch.name ?? cur.name, patch.contact !== undefined ? patch.contact : cur.contact, patch.note !== undefined ? patch.note : cur.note, Date.now(), id)
+      .prepare('UPDATE client SET name = ?, contact = ?, note = ?, profile_json = ?, revision=revision+1, updated_at = ? WHERE id = ?')
+      .run(patch.name ?? cur.name, patch.contact !== undefined ? patch.contact : cur.contact, patch.note !== undefined ? patch.note : cur.note, JSON.stringify({...cur.profile,...patch.profile}), Date.now(), id)
     return this.get(id)
   }
 
@@ -1859,6 +1886,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       }
       return clients.create({
         name: b.name,
+        ...(b.profile!==undefined?{profile:validateClientProfile(b.profile)}:{}),
         ...(typeof b.contact === 'string' ? { contact: b.contact } : {}),
         ...(typeof b.note === 'string' ? { note: b.note } : {}),
       })
@@ -1876,16 +1904,18 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     if (b.name !== undefined && (typeof b.name !== 'string' || !b.name.trim())) {
       throw new NamedApiError('validation_error', 'client name must be a non-empty string')
     }
+    if(b.profile!==undefined&&b.expectedRevision===undefined)throw new NamedApiError('validation_error','修改完整档案须携带expectedRevision版本号')
     for (const key of ['contact', 'note']) {
       if (b[key] !== undefined && b[key] !== null && typeof b[key] !== 'string') {
         throw new NamedApiError('validation_error', `client ${key} must be a string`)
       }
     }
     const updated = clients.update(b.id, {
+      ...(b.profile!==undefined?{profile:validateClientProfile(b.profile)}:{}),
       ...(typeof b.name === 'string' ? { name: b.name } : {}),
       ...(b.contact !== undefined ? { contact: b.contact === null ? null : String(b.contact) } : {}),
       ...(b.note !== undefined ? { note: b.note === null ? null : String(b.note) } : {}),
-    })
+    }, b.expectedRevision)
     if (!updated) throw new NamedApiError('not_found', `client not found: ${b.id}`, 404)
     return updated
   })
@@ -1897,6 +1927,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     }
     const cur = clients.get(b.id)
     if (!cur) throw new NamedApiError('not_found', `client not found: ${b.id}`, 404)
+    if(cases.db.prepare('SELECT id FROM case_parties WHERE client_id=? LIMIT 1').get(cur.id))throw new NamedApiError('conflict','当事人仍被案件以主体ID关联，请先复核关联，不能删除。',409)
     for (const table of ['leads', 'consultations', 'nonlit_projects']) {
       if (cases.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && cases.db.prepare(`SELECT id FROM ${table} WHERE client_id=? LIMIT 1`).get(cur.id)) {
         throw new NamedApiError('conflict', '当事人仍被案源、咨询或非诉项目引用，删除不会级联移除业务记录，请先复核关联。', 409)

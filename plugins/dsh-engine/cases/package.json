@@ -19,6 +19,7 @@
     "consultations.js",
     "nonlit.js",
     "contract-reviews.js",
+    "contacts.js",
     "client/",
     "cordis.patch.yml",
     "README.md",

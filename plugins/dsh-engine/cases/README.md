@@ -141,3 +141,11 @@ mountFromManifest 全链 + 挂载工具面逐规则对表（10 finding 码逐位
 每条意见保留原文引用、全篇字符范围、阶段/分段、真实thread/turn/step和跨段关联。法律依据与审查质量一律UNKNOWN、需人工专业核验。仅勾选且互不重叠的建议进入既有docs的Word插入/删除修订；署名由用户提供，未提供实际审阅时间时元数据固定2000-01-01，不伪装人工审阅日。导出文本合同副本保留正文换行，不继承来源Word版式，不改读取的原始文件。
 
 验证：node probes/probe-171-contract-review-ui.mjs 使用真实Pi SDK + 原生TurnManager/HTTP + 127.0.0.1合成chat.completion.chunk SSE + 真实cases/docs正常页面，含失败重试、独立/联动、工具禁用及恶意工具拒绝、取消恢复、实际插件重开、无模型、Word XML和现有Office reader重开、所选修订确定性。该证据不是商业模型法律意见质量、Word/WPS实际桌面打开或同候选安装/准入全量验收；这些保持UNKNOWN/NOT_RUN。
+
+## 当事人档案与稳定案件身份（#172）
+
+正常应用页case-parties，沿既有client表增加profile_json与revision、既有case_parties增加client_id；不新建名册/DB。十九项扩展档案覆盖主体/类别/国籍、证件/信用码、代表人、联系地址/注册地、联系人与工作单位信息；空白未知保留，不默认国籍/主体类型，不验证为法律身份事实。同名档案各持独立ID，创建不自动归并。原clients POST和clients/update扩充profile，完整档案编辑带expectedRevision，原仅name/contact/note调用继续兼容。
+
+新增五条G2均在/api/juscite-cases/clients：meta、profiles（查询/类别/主体类型/分页）、profile?id=（详情/稳定ID关联/历史名称候选/真实业务往来）、link POST、export（当前全部筛选范围CSV或无损JSON）。cases从66至71条，工具不变。案件关联只扩原case_parties，重复同主体/案件/身份幂等；旧名称关联单列UNKNOWN候选，不自动当作同一主体或已确认案件。同一主体的案源/咨询/非诉历史直接取既有实体，缺日期不以登记时间猜补。档案引用仍受删除保护。
+
+32项正常UI/HTTP合成探针：node probes/probe-172-contacts-ui.mjs。覆盖全字段、同名分立、版本冲突、关联/删除取消、真实source导航、CSV/JSON、55条分页与全范围导出、公式文本边界、原版名册原地升级及实际插件DB重开。本笔为档案客户链；直接/历史/身份未知冲突分类与专业处置仍在172内部施工，既有收案冲突闸保留。安装/保护下全候选与真实身份法律核验NOT_RUN/UNKNOWN。
