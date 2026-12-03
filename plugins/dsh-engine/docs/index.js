@@ -432,7 +432,7 @@ function documentXml(content) {
  * @param {string} content - rendered document body.
  * @returns {Buffer} `.docx` bytes.
  */
-function buildDocx(content) {
+function buildDocx(content, bodyXml) {
   return buildZip([
     {
       name: '[Content_Types].xml',
@@ -450,8 +450,36 @@ function buildDocx(content) {
         + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
         + '</Relationships>',
     },
-    { name: 'word/document.xml', data: documentXml(content) },
+    { name: 'word/document.xml', data: bodyXml || documentXml(content) },
   ])
+}
+
+/** Text-contract export shares the ordinary DOCX package writer; original text is immutable. */
+export function buildTrackedDocx(input={}) {
+  if(!input||typeof input!=='object')throw docsError('请提供合同修订对象',400)
+  const {text,edits,author,date='2000-01-01T00:00:00Z'}=input
+  if(typeof text!=='string'||!text.trim()||text.length>500_000)throw docsError('合同全文须为1至500000字符',400)
+  if(!Array.isArray(edits)||edits.some(edit=>!edit||typeof edit!=='object')||typeof author!=='string'||!author.trim())throw docsError('请提供所选修订及审阅署名',400)
+  if(!author.isWellFormed()||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(author))throw docsError('修订署名含Word XML不支持的字符',400)
+  if(typeof date!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(date)||Number.isNaN(Date.parse(date)))throw docsError('修订时间须为UTC ISO时间',400)
+  const sorted=[...edits].sort((a,b)=>a.start-b.start),parts=[]
+  let cursor=0,revision=0
+  const run=(value,deleted=false)=>{
+    if(!value.isWellFormed()||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value))throw docsError('合同含Word XML不支持的字符，请核对文本',400)
+    return `<w:r><w:${deleted?'delText':'t'} xml:space="preserve">${xmlEscape(value).replace(/\r/g,'&#13;')}</w:${deleted?'delText':'t'}></w:r>`
+  }
+  for(const edit of sorted){
+    if(!Number.isSafeInteger(edit.start)||!Number.isSafeInteger(edit.end)||edit.start<cursor||edit.end<=edit.start||edit.end>text.length||typeof edit.before!=='string'||text.slice(edit.start,edit.end)!==edit.before||typeof edit.after!=='string')throw docsError('修订定位失效或重叠，请核对原文与所选建议',400)
+    if(/[\r\n]/.test(edit.before)||/[\r\n]/.test(edit.after))throw docsError('一条修订须位于同一原文段落，请按段拆分跨段替换',400)
+    parts.push(run(text.slice(cursor,edit.start)),`<w:del w:id="${revision++}" w:author="${xmlEscape(author.trim())}" w:date="${date}">${run(edit.before,true)}</w:del>`)
+    if(edit.after)parts.push(`<w:ins w:id="${revision++}" w:author="${xmlEscape(author.trim())}" w:date="${date}">${run(edit.after)}</w:ins>`)
+    cursor=edit.end
+  }
+  parts.push(run(text.slice(cursor)))
+  // Unchanged line breaks become paragraph boundaries; selected ranges never cross them.
+  const body=parts.join('').split('\n').map((line,index,array)=>(index?'<w:r><w:t xml:space="preserve">':'')+line+(index<array.length-1?'</w:t></w:r>':'')).map(line=>`<w:p>${line}</w:p>`).join('')
+  const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>'
+  return buildDocx(text,xml)
 }
 
 /* ------------------------------------------- DOCX 结构抽取（#116/#102 learn）-- */
@@ -2316,6 +2344,14 @@ export function apply(ctx, config) {
 
   apiRoute('/review/comments', ['POST'], async (request) => json(await docs.docxComments(await request.json(), { signal: request.signal })))
   apiRoute('/review/compare', ['POST'], async (request) => json(await docs.contractCompare(await request.json(), { signal: request.signal })))
+  apiRoute('/review/revisions', ['POST'], async (request) => {
+    const input=await request.json(),payload=buildTrackedDocx(input),filename=safeExportName(input.filename,'合同所选修订','docx')
+    if(request.signal.aborted)throw docsError('导出已取消',400)
+    mkdirSync(docs.exportRoot(),{recursive:true})
+    const path=join(docs.exportRoot(),filename)
+    writeFileSync(path,payload,{flag:'wx'})
+    return json({ok:true,path,filename,bytes:payload.length,base64:payload.toString('base64'),applied_ids:input.edits.map(edit=>edit.id)})
+  })
   apiRoute('/review/judgment', ['POST'], async (request) => json(extractJudgment(await request.json())))
   apiRoute('/review/evidence', ['POST'], async (request) => {
     const body = await request.json()

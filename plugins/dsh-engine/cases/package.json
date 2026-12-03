@@ -18,6 +18,7 @@
     "leads.js",
     "consultations.js",
     "nonlit.js",
+    "contract-reviews.js",
     "client/",
     "cordis.patch.yml",
     "README.md",

@@ -40,7 +40,7 @@ export function mountNonlit(ctx, {cases,clients}) {
         try { input=await request.json() } catch(error) { if(error instanceof SyntaxError)throw invalid('JSON请求格式错误');throw error }
         if(!input || typeof input!=='object' || Array.isArray(input))throw invalid('请提供资料对象')
       }
-      return Response.json({ok:true,...await handler(request,input)},{headers:{'cache-control':'no-store'}})
+      return Response.json({ok:true,...await handler(request,input,{...(ctx.connection.requestHeaders?.()??{})})},{headers:{'cache-control':'no-store'}})
     } catch(error) {return Response.json({ok:false,code:error.code||'internal_error',message:error.message},{status:error.status||500})}
   }}))
   route('',['GET','HEAD'],request=>{
