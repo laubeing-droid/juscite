@@ -2,6 +2,7 @@
 import json
 import re
 import sys
+import os
 import urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -26,7 +27,7 @@ def state(task='task001'):
     return json.load(urllib.request.urlopen(origin + '/__fixture/state?id=' + task))
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', args=['--disable-background-networking'])
+    browser = p.chromium.launch(headless=True, executable_path=os.environ.get('JUSCITE_PROBE_BROWSER_PATH', r'C:\Program Files\Google\Chrome\Application\chrome.exe'), args=['--disable-background-networking'])
     try:
         page = browser.new_page(viewport={'width': 1280, 'height': 900})
         errors, external = [], []

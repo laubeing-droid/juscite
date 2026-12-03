@@ -1,0 +1,122 @@
+"""Synthetic fresh Chrome profile; no production app or credentials."""
+import json
+import re
+import sys
+import os
+import urllib.request
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+origin, artifacts = sys.argv[1], Path(sys.argv[2])
+checks = 0
+def state():
+    return json.load(urllib.request.urlopen(origin + '/__fixture/state'))
+def control(value):
+    req = urllib.request.Request(origin + '/__fixture/control', json.dumps(value).encode(), {'content-type': 'application/json'})
+    json.load(urllib.request.urlopen(req))
+def check(name, yes):
+    global checks
+    assert yes, name
+    checks += 1
+    print('PASS ' + name, flush=True)
+
+with sync_playwright() as p:
+    profile = Path(os.environ['USERPROFILE']) / 'fresh-chrome-profile'
+    candidates = list(Path(os.environ['PLAYWRIGHT_BROWSERS_PATH']).glob('chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'))
+    executable = max(candidates, key=lambda item: int(item.parents[1].name.rsplit('-', 1)[1]))
+    browser = p.chromium.launch_persistent_context(user_data_dir=str(profile), executable_path=str(executable), headless=True, viewport={'width': 1360, 'height': 1000}, args=['--disable-background-networking'], env=dict(os.environ), timeout=15000)
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        page.goto(origin)
+        expect(page.get_by_role('heading', name='待办事项', exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='合成委托手续', exact=True)).to_be_visible()
+        check('normal-cases-application-entry-and-derived-source', '委托派生' in page.locator('.juscite-task-table').inner_text())
+        page.get_by_role('button', name='新增待办', exact=True).click()
+        form = page.locator('form')
+        form.get_by_label('待办标题').fill('取消编辑的合成待办')
+        form.get_by_role('button', name='取消编辑').click()
+        check('cancel-edit-does-not-write', not any(t['title'] == '取消编辑的合成待办' for t in state()['tasks']))
+        page.get_by_role('button', name='新增待办', exact=True).click()
+        form.get_by_label('待办标题').fill('浏览器新增合成待办')
+        form.get_by_label('优先级', exact=True).select_option('high')
+        form.get_by_label('关联案件', exact=True).select_option('case-b')
+        today = state()['today']
+        form.get_by_label('到期日（可留空）').fill(today)
+        form.get_by_role('button', name='保存待办').click()
+        expect(page.get_by_role('status')).to_contain_text('待办已新增')
+        row = page.locator('tr').filter(has=page.get_by_role('button', name='浏览器新增合成待办', exact=True))
+        expect(row).to_contain_text('高')
+        check('save-real-priority-case-due', any(t['title'] == '浏览器新增合成待办' and t['priority'] == 'high' and t['case_id'] == 'case-b' and t['due'] == today for t in state()['tasks']))
+        bell = page.locator('.juscite-notice-bell')
+        expect(bell).to_have_attribute('aria-label', re.compile('2 条未读'))
+        check('task-save-refreshes-existing-bell-facts', True)
+        page.get_by_label('案件筛选', exact=True).select_option('case-a')
+        expect(page.get_by_role('button', name='浏览器新增合成待办', exact=True)).to_have_count(0)
+        check('case-filter-no-other-case-row', '合成委托手续' in page.locator('.juscite-task-table').inner_text())
+        page.get_by_label('案件筛选', exact=True).select_option('')
+        row.get_by_role('button', name='完成', exact=True).click()
+        expect(page.get_by_role('status')).to_contain_text('待办已完成')
+        page.get_by_role('button', name=re.compile('^已完成 ')).click()
+        expect(row).to_contain_text('已完成')
+        check('complete-persists-and-stops-countdown', any(t['title'] == '浏览器新增合成待办' and t['status'] == 'done' for t in state()['tasks']))
+        expect(bell).to_have_attribute('aria-label', re.compile('1 条未读'))
+        check('task-complete-refreshes-bell-without-marking-read', True)
+        row.get_by_role('button', name='恢复', exact=True).click()
+        expect(page.get_by_role('status')).to_contain_text('待办已恢复')
+        expect(bell).to_have_attribute('aria-label', re.compile('2 条未读'))
+        check('task-restore-reenters-same-reminder-facts', True)
+        page.get_by_role('button', name=re.compile('^待办 ')).click()
+        row.get_by_role('button', name='编辑', exact=True).click()
+        form.get_by_label('待办标题').fill('浏览器人工改题')
+        control({'denyWrite': True})
+        form.get_by_role('button', name='保存待办').click()
+        expect(page.get_by_role('alert')).to_contain_text('合成权限拒绝')
+        check('permission-denial-visible-and-no-write', any(t['title'] == '浏览器新增合成待办' for t in state()['tasks']))
+        control({'denyWrite': False})
+        form.get_by_role('button', name='保存待办').click()
+        expect(page.get_by_role('status')).to_contain_text('待办已保存')
+        page.reload()
+        expect(page.get_by_role('button', name='浏览器人工改题', exact=True)).to_be_visible()
+        check('reopen-persists-edits', True)
+        page.get_by_role('button', name='定位派生任务', exact=True).click()
+        detail = page.get_by_role('article', name='待办详情')
+        expect(detail).to_contain_text('合成委托手续')
+        check('navigation-target-selects-real-task', True)
+        detail.get_by_role('button', name='查看来源').click()
+        expect(page.locator('#source-target')).to_have_text('case-leads:lead-a:case-a')
+        check('source-navigation-only-stable-ids', True)
+        page.get_by_role('button', name='待办事项', exact=True).click()
+        page.get_by_label('案件筛选', exact=True).select_option('')
+        page.get_by_role('button', name=re.compile('^待办 ')).click()
+        row2 = page.locator('tr').filter(has=page.get_by_role('button', name='浏览器人工改题', exact=True))
+        row2.get_by_role('button', name='删除', exact=True).click()
+        confirm = page.get_by_role('alertdialog', name='删除待办确认')
+        confirm.get_by_role('button', name='保留待办').click()
+        check('delete-cancel-retains-source-row', any(t['title'] == '浏览器人工改题' for t in state()['tasks']))
+        row2.get_by_role('button', name='删除', exact=True).click()
+        confirm.get_by_role('button', name='确认删除').click()
+        expect(page.get_by_role('status')).to_contain_text('待办已删除')
+        check('confirmed-manual-delete-persists', not any(t['title'] == '浏览器人工改题' for t in state()['tasks']))
+        control({'failRead': True})
+        page.get_by_label('案件筛选', exact=True).select_option('case-b')
+        expect(page.get_by_role('alert')).to_contain_text('合成列表读取暂不可用')
+        check('failed-new-case-filter-never-shows-old-case-or-fake-zero', '合成委托手续' not in page.locator('.juscite-task-table-wrap').inner_text() and '汇总暂不可用' in page.locator('.juscite-task-heading').inner_text() and '未能读取列表' in page.locator('.juscite-task-footer').inner_text())
+        control({'failRead': False})
+        page.get_by_role('button', name='刷新', exact=True).click()
+        expect(page.locator('.juscite-task-empty')).to_contain_text('当前没有符合条件')
+        check('successful-empty-filter-distinguished-from-read-failure', True)
+        page.get_by_label('案件筛选', exact=True).select_option('')
+        expect(page.get_by_role('button', name='合成委托手续', exact=True)).to_be_visible()
+        page.get_by_role('button', name=re.compile('^待办 ')).click()
+        expect(page.get_by_role('button', name='合成委托手续', exact=True)).to_be_visible()
+        check('repeated-active-filter-does-not-stick-loading', True)
+        page.screenshot(path=str(artifacts / 'probe169-tasks-wide.png'), full_page=True)
+        page.set_viewport_size({'width': 390, 'height': 860})
+        page.screenshot(path=str(artifacts / 'probe169-tasks-narrow.png'), full_page=True)
+        check('narrow-page-has-no-horizontal-document-overflow', page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+        check('no-client-runtime-errors', not errors)
+        print(f'RESULT {checks}/{checks} PASS; native candidate/real IPC NOT_RUN', flush=True)
+    finally:
+        browser.close()
