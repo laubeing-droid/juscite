@@ -847,7 +847,7 @@ export class CasesRegistryStore {
       this.db.prepare('DELETE FROM case_parties WHERE case_id = ?').run(id)
       this.db.prepare('DELETE FROM case_stage_events WHERE case_id = ?').run(id)
       this.db.prepare('DELETE FROM case_notes WHERE case_id = ?').run(id)
-      this.db.prepare('DELETE FROM conflict_checks WHERE hit_case_id = ?').run(id)
+      for(const row of this.db.prepare('SELECT id,hit_detail FROM conflict_checks WHERE hit_case_id=?').all(id))if(!row.hit_detail||JSON.parse(row.hit_detail).detailed!==true)this.db.prepare('DELETE FROM conflict_checks WHERE id=?').run(row.id)
       this.db.prepare('DELETE FROM case_material_manifests WHERE case_id = ?').run(id)
       this.db.exec('COMMIT')
     } catch (err) {
@@ -873,12 +873,12 @@ export class CasesRegistryStore {
   }
 
   /** 客户名软引用：party 或任一 case_party.client_name 命中该名的案件 id。 */
-  caseRefsByClientName(clientName) {
+  caseRefsByClientName(clientName, clientId) {
     const rows = this.db
       .prepare(`SELECT DISTINCT c.id FROM cases c
                 LEFT JOIN case_parties p ON p.case_id = c.id
-                WHERE c.party = ? OR p.client_name = ?`)
-      .all(clientName, clientName)
+                WHERE c.party = ? OR (p.client_name = ? AND (? IS NULL OR p.client_id='' OR p.client_id=?))`)
+      .all(clientName, clientName, clientId??null, clientId??null)
     return rows.map((r) => r.id)
   }
 
@@ -1048,45 +1048,53 @@ export class CasesRegistryStore {
   }
 
   /** 名称比对（判定核四级匹配）：本库 case_party + 名册。命中与否都写 conflict_checks。 */
-  checkConflict(queryName, rosterNames) {
-    const queryRole = CasesRegistryStore.CONFLICT_QUERY_ROLE
+  checkConflict(queryName, rosterNames, options = {}) {
+    const detailed=options.detailed===true,queryRole=options.queryRole||CasesRegistryStore.CONFLICT_QUERY_ROLE
+    const subjects=rosterNames.map(value=>typeof value==='string'?{name:value}:value)
+    const subjectsById=new Map(subjects.filter(subject=>subject.id).map(subject=>[subject.id,subject]))
+    const identifier=subject=>{const profile=subject?.profile||{},credit=profile.entityType!=='person'&&profile.creditCode;return {value:normalizeIdNumber(credit||profile.idNumber||''),type:credit?'credit_code':profile.idType||''}}
+    const queryId=normalizeIdNumber(options.idNumber||''),queryType=options.idType||''
+    const match=(name,clientId,subject,storedRole,caseRow,sourceId)=>{
+      const known=identifier(subject),differentTypes=!!(queryType&&known.type&&queryType!==known.type),idMatch=!!(detailed&&queryId&&known.value===queryId&&!differentTypes)
+      const m=nameMatchLevel(queryName,name)||(idMatch?{level:'EXACT',ratio:1}:null)
+      if(!m)return null
+      const severity=idMatch?bumpForIdMatch(pickSeverity(queryRole,storedRole)):severityOfNameHit(m.level,queryRole,storedRole)
+      const identity=options.clientId&&clientId&&options.clientId===clientId?{status:'same',basis:'registered_client_id'}:idMatch?{status:'same',basis:'identifier_text'}:queryId&&known.value&&!differentTypes?{status:'different',basis:'different_identifier_text'}:{status:'unknown',basis:differentTypes?'different_document_types':'name_only'}
+      const classification=caseRow&&['closed','archived'].includes(caseRow.case_status)?'historical':caseRow?.case_status==='active'&&identity.status==='same'&&SEVERITY_RANK[severity]>=SEVERITY_RANK.HIGH?'direct':'unknown'
+      return {matchLevel:m.level,matchedRatio:m.ratio,severity,reason:reasonOfHit({matchedField:idMatch?'idNumber':'name',matchLevel:m.level,matchedRatio:m.ratio,storedRole}),
+        ...(detailed?{sourceId,clientId:clientId||'',matchedField:idMatch?'idNumber':'name',identity,classification,caseStatus:caseRow?.case_status||'',caseTitle:caseRow?.title||'',authority_status:'UNKNOWN'}:{})}
+    }
     const hits = []
     // 腿①：本库 case_party 全行过判定核
     const partyRows = this.db
-      .prepare('SELECT name, case_id, role, client_name FROM case_parties ORDER BY created_at ASC, id')
+      .prepare('SELECT id,name,case_id,role,client_name,client_id FROM case_parties ORDER BY created_at ASC, id')
       .all()
     for (const row of partyRows) {
-      const m = nameMatchLevel(queryName, row.name)
-      if (!m) continue
       const { storedRole, roleRaw } = CasesRegistryStore.toStoredPartyRole(row.role)
+      const matched=match(row.name,row.client_id,subjectsById.get(row.client_id),storedRole,detailed?this.get(row.case_id):null,row.id)
+      if(!matched)continue
       hits.push({
         source: 'case_party',
         caseId: row.case_id,
         name: row.name,
-        matchLevel: m.level,
-        matchedRatio: m.ratio,
-        severity: severityOfNameHit(m.level, queryRole, storedRole),
-        reason: reasonOfHit({ matchedField: 'name', matchLevel: m.level, matchedRatio: m.ratio, storedRole }),
+        ...matched,
         storedRole,
         roleRaw,
         clientName: row.client_name,
       })
     }
     // 腿②：客户名册（存档身份恒 CLIENT——对手×委托客户 = 矩阵 BLOCKING 格）
-    for (const raw of rosterNames) {
-      const name = String(raw ?? '').trim()
+    for (const raw of subjects) {
+      const name = String(raw.name ?? '').trim()
       if (!name) continue
-      const m = nameMatchLevel(queryName, name)
-      if (!m) continue
+      const storedRole=detailed?'OTHER':'CLIENT',matched=match(name,raw.id,raw,storedRole,null,raw.id)
+      if(!matched)continue
       hits.push({
         source: 'client_roster',
         caseId: null,
         name,
-        matchLevel: m.level,
-        matchedRatio: m.ratio,
-        severity: severityOfNameHit(m.level, queryRole, 'CLIENT'),
-        reason: reasonOfHit({ matchedField: 'name', matchLevel: m.level, matchedRatio: m.ratio, storedRole: 'CLIENT' }),
-        storedRole: 'CLIENT',
+        ...matched,
+        storedRole,
         roleRaw: null,
         clientName: null,
       })
@@ -1094,7 +1102,7 @@ export class CasesRegistryStore {
     // 同源同名去重留最高严重度，按严重度降序（稳定）
     const byKey = new Map()
     for (const h of hits) {
-      const key = `${h.source}\u0000${h.caseId ?? ''}\u0000${h.name}`
+      const key = `${h.source}\u0000${h.caseId ?? ''}\u0000${h.name}${detailed?'\u0000'+h.sourceId:''}`
       const prev = byKey.get(key)
       if (!prev || SEVERITY_RANK[h.severity] > SEVERITY_RANK[prev.severity]) byKey.set(key, h)
     }
@@ -1105,7 +1113,7 @@ export class CasesRegistryStore {
     const hitParty = partyHits[0]?.name ?? null
     const hitCaseId = partyHits[0]?.caseId ?? null
     const hitSource = partyHits.length ? 'case_party' : rosterHits.length ? 'client_roster' : null
-    const hitDetailJson = JSON.stringify({ queryRole, hits: ranked })
+    const hitDetailJson = JSON.stringify({ queryRole, hits: ranked,...(detailed?{detailed:true,revision:1,query:{name:queryName,role:queryRole,idNumber:queryId,idType:queryType,clientId:options.clientId||''},authority_status:'UNKNOWN'}:{}) })
     const id = `conflict_${randomUUID()}`
     const now = Date.now()
     this.db
@@ -1127,9 +1135,21 @@ export class CasesRegistryStore {
     return rows.map(rowToConflict)
   }
 
-  resolveConflict(id) {
-    const cur = this.getConflict(id)
+  resolveConflict(id, decision) {
+    const record=this.db.prepare('SELECT * FROM conflict_checks WHERE id=?').get(id),cur=record?rowToConflict(record):undefined
     if (!cur) return undefined
+    if(cur.hitDetail?.detailed&&!decision)throw new NamedApiError('validation_error','完整冲突检索须填写专业处置结论、理由和署名')
+    if(decision){
+      const detail=cur.hitDetail||{queryRole:CasesRegistryStore.CONFLICT_QUERY_ROLE,hits:[]},expected=detail.revision||1
+      if(!['SAME_SUBJECT','DIFFERENT','NEED_INFO'].includes(decision.conclusion)||typeof decision.note!=='string'||!decision.note.trim()||typeof decision.reviewer!=='string'||!decision.reviewer.trim())throw new NamedApiError('validation_error','专业处置须选择结论并填写核对理由与审阅署名')
+      if(!Number.isSafeInteger(decision.expectedRevision)||decision.expectedRevision<1)throw new NamedApiError('validation_error','专业处置须携带expectedRevision版本号')
+      if(decision.expectedRevision!==expected)throw new NamedApiError('revision_conflict','冲突处置已被另一窗口修改，请刷新核对',409)
+      const raw=record.hit_detail,now=Date.now()
+      const result=this.db.prepare('UPDATE conflict_checks SET status=?,resolved_at=?,hit_detail=? WHERE id=? AND hit_detail IS ?').run(decision.conclusion==='NEED_INFO'?'open':'resolved',decision.conclusion==='NEED_INFO'?null:now,JSON.stringify({...detail,revision:expected+1,review:{conclusion:decision.conclusion,note:decision.note.trim(),reviewer:decision.reviewer.trim(),reviewedAt:now},authority_status:'UNKNOWN'}),id,raw)
+      if(!result.changes)throw new NamedApiError('revision_conflict','冲突处置已被另一窗口修改，请刷新核对',409)
+      this.appendAudit('conflict.professional-review',id,{conclusion:decision.conclusion,note:decision.note.trim(),reviewer:decision.reviewer.trim()})
+      return this.getConflict(id)
+    }
     // status 只承载 open|resolved 两态（harness 单向推进口径）；dismissed/confirmed
     // 落 resolved_at 语义由审计/调用方记录。
     this.db.prepare("UPDATE conflict_checks SET status = 'resolved', resolved_at = ? WHERE id = ?").run(Date.now(), id)
@@ -1748,10 +1768,20 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   regRoute('/conflicts', ['GET', 'HEAD', 'POST'], async (request) => {
     if (request.method === 'POST') {
       const b = await readBody(request)
-      if (!b || typeof b !== 'object' || typeof b.queryName !== 'string' || !b.queryName.trim()) {
+      if (!b || typeof b !== 'object' || typeof b.queryName !== 'string' || (!b.queryName.trim() && !(b.detailed===true&&typeof b.idNumber==='string'&&b.idNumber.trim()))) {
         throw new NamedApiError('validation_error', 'conflict check needs a non-empty string queryName')
       }
-      const row = cases.checkConflict(b.queryName, clients.list({ limit: 500 }).map((c) => c.name))
+      let row
+      if(b.detailed===true){
+        for(const key of ['idNumber','idType','clientId','queryRole'])if(b[key]!==undefined&&typeof b[key]!=='string')throw new NamedApiError('validation_error',`冲突检索${key}须为文本`)
+        const role=b.queryRole||'OPPOSING_PARTY'
+        if(!ROLES.includes(role))throw new NamedApiError('validation_error','冲突检索角色无效')
+        const client=b.clientId?clients.get(b.clientId):null
+        if(b.clientId&&!client)throw new NamedApiError('not_found','检索主体档案不存在',404)
+        const profile=client?.profile||{},credit=profile.entityType!=='person'&&profile.creditCode
+        const roster=clients.db.prepare('SELECT id FROM client ORDER BY id').all().map(row=>clients.get(row.id))
+        row=cases.checkConflict(client?.name||b.queryName.trim(),roster,{detailed:true,queryRole:role,clientId:client?.id||'',idNumber:client?credit||profile.idNumber||'':b.idNumber||'',idType:client?credit?'credit_code':profile.idType||'':b.idType||''})
+      }else row=cases.checkConflict(b.queryName, clients.list({ limit: 500 }).map((c) => c.name))
       return { check: row, hit: row.hitParty !== null || row.hitSource !== null }
     }
     const status = q(request, 'status') ?? undefined
@@ -1763,6 +1793,18 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     return { checks, count: checks.length }
   })
 
+  regRoute('/conflicts/item',['GET','HEAD'],request=>{
+    const check=cases.getConflict(q(request,'id')||'')
+    if(!check)throw new NamedApiError('not_found','冲突检索记录不存在',404)
+    return {check}
+  })
+  regRoute('/conflicts/records',['GET','HEAD'],request=>{
+    const needle=(q(request,'q')||'').toLocaleLowerCase(),classification=q(request,'classification')||'',page=Number(q(request,'page')||1),pageSize=Number(q(request,'pageSize')||50)
+    if(classification&&!['direct','historical','unknown'].includes(classification)||!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>200)throw new NamedApiError('validation_error','冲突历史筛选或页码无效')
+    const records=cases.db.prepare('SELECT * FROM conflict_checks ORDER BY created_at DESC,id').all().map(rowToConflict).filter(row=>(!needle||[row.queryName,row.id,row.hitDetail?.query?.idNumber,row.hitDetail?.review?.note].some(value=>String(value||'').toLocaleLowerCase().includes(needle)))&&(!classification||row.hitDetail?.hits.some(hit=>(hit.classification||'unknown')===classification)))
+    return {records:records.slice((page-1)*pageSize,page*pageSize),total:records.length,page,pageSize}
+  })
+
   regRoute('/conflicts/resolve', ['POST'], async (request) => {
     const b = await readBody(request)
     if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
@@ -1771,7 +1813,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     if (b.outcome !== undefined && b.outcome !== 'dismissed' && b.outcome !== 'confirmed') {
       throw new NamedApiError('validation_error', "conflict resolve outcome must be 'dismissed' | 'confirmed'")
     }
-    const row = cases.resolveConflict(b.id)
+    const row = cases.resolveConflict(b.id,b.conclusion===undefined?undefined:{conclusion:b.conclusion,note:b.note,reviewer:b.reviewer,expectedRevision:b.expectedRevision})
     if (!row) throw new NamedApiError('not_found', `conflict check not found: ${b.id}`, 404)
     return row
   })
@@ -1934,7 +1976,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       }
     }
     // 删除保护（原两段式回接回调→包内直查）：有案件软引用 → 409 具名拒绝（不级联删）
-    const refs = cases.caseRefsByClientName(cur.name)
+    const refs = cases.caseRefsByClientName(cur.name,cur.id)
     if (refs.length > 0) {
       throw new NamedApiError('conflict', `client ${cur.name} is referenced by ${refs.length} case(s); delete refused (no cascade)`, 409, { caseIds: refs })
     }
