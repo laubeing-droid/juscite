@@ -135,6 +135,112 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-butler/client', factory: functi
           h('footer', { className: 'juscite-notice-footer' }, h('span', null, reading ? '正在读取本页…' : `共 ${listing?.total ?? 0} 条 · 第 ${number} / ${pages} 页`),
             h('div', null, button('上一页', () => setPage(number - 1), { disabled: reading || number <= 1 }), button('下一页', () => setPage(number + 1), { disabled: reading || number >= pages }))))))
   }
+  async function taskRequest(path, body, external = false) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+      external ? path : '/v1/dsh/plugin-api/api/juscite-butler/tasks' + path,
+      body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    let value
+    try { value = JSON.parse(response.body || '{}') } catch { throw new Error('服务响应暂不可读，请刷新重试') }
+    if (!response.ok) throw new Error(response.status === 401 ? '请先登录账户与安全，然后重试' : value.message || (typeof value.error === 'string' ? value.error : value.error?.message) || '待办操作未完成，请重试')
+    return value
+  }
+  const priorityNames = { high: '高', normal: '普通', low: '低' }, taskStates = { queued: '待办', done: '已完成', cancelled: '已取消' }
+  function TasksPage({ navigationTarget, onNavigateApplication } = {}) {
+    const [data, setData] = useState(null), [cases, setCases] = useState([]), [caseError, setCaseError] = useState('')
+    const [status, setStatus] = useState('queued'), [priority, setPriority] = useState(''), [due, setDue] = useState(''), [query, setQuery] = useState('')
+    const [caseId, setCaseId] = useState(navigationTarget?.caseId || ''), [page, setPage] = useState(1), [sort, setSort] = useState('due')
+    const [form, setForm] = useState(null), [selected, setSelected] = useState(null), [deleting, setDeleting] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true)
+    const sequence = useRef(0), formHeading = useId()
+    async function load() {
+      const current = ++sequence.current; setLoading(true)
+      try {
+        const value = await taskRequest('/board?' + new URLSearchParams({ status, priority, due, q: query, caseId, page, pageSize: 20, sort }))
+        if (sequence.current === current) { setData(value); setError('') }
+      } catch (failure) { if (sequence.current === current) setError(failure.message) }
+      finally { if (sequence.current === current) setLoading(false) }
+    }
+    useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 30000); return () => { clearInterval(timer); sequence.current++ } }, [status, priority, due, query, caseId, page, sort])
+    useEffect(() => {
+      let active = true
+      taskRequest('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases', undefined, true).then(value => { if (active) setCases(value.cases || []) }, failure => { if (active) setCaseError(failure.message) })
+      return () => { active = false }
+    }, [])
+    useEffect(() => {
+      let active = true
+      if (navigationTarget?.sourceId) {
+        const target = navigationTarget
+        taskRequest('/item?' + new URLSearchParams({ id: target.sourceId, ...(target.caseId ? { caseId: target.caseId } : {}) })).then(value => {
+          if (active) { setSelected(value.task); if (status !== 'all' || caseId !== (target.caseId || '') || page !== 1) { setData(null); setLoading(true) }; setStatus('all'); setCaseId(target.caseId || ''); setPage(1) }
+        }, failure => { if (active) setError(failure.message) })
+      } else if (navigationTarget?.caseId) { if (caseId !== navigationTarget.caseId || page !== 1) { setData(null); setLoading(true) }; setCaseId(navigationTarget.caseId); setPage(1) }
+      return () => { active = false }
+    }, [navigationTarget?.sourceId, navigationTarget?.caseId])
+    const caseName = id => cases.find(row => row.id === id)?.title || (id ? '关联案件 · ' + id.slice(-6) : '未关联案件')
+    const edit = task => { setForm(task ? { ...task, due: task.due || '', caseId: task.caseId || '' } : { title: '', due: '', caseId, priority: 'normal' }); setError(''); setNotice('') }
+    const sourceName = task => !task.origin ? '手动' : task.origin.kind === 'lead-action' ? '委托派生' : '节点派生'
+    async function run(action, message) {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        await action(); setForm(null); setDeleting(null); await load(); setNotice(message); void refresh()
+        if (selected) { try { setSelected((await taskRequest('/item?id=' + encodeURIComponent(selected.id))).task) } catch { setSelected(null) } }
+      } catch (failure) { setError(failure.message) }
+      finally { setBusy(false) }
+    }
+    const change = (task, action) => run(() => taskRequest('/' + action, { id: task.id }), action === 'complete' ? '待办已完成，提醒已同步' : action === 'restore' ? '待办已恢复' : '待办已取消')
+    const navigate = task => {
+      const source = task.origin
+      const id = source?.kind === 'lead-action' ? 'case-leads' : 'juscite-cases-workbench'
+      if (!onNavigateApplication || onNavigateApplication(id, { ...(source ? { sourceId: source.id } : {}), ...(task.caseId ? { caseId: task.caseId } : {}) }) === false) setError('来源入口暂未就绪，已保存的待办不变，请稍后重试')
+    }
+    const rowActions = task => h('div', { className: 'juscite-task-actions' },
+      task.status === 'queued' ? button('完成', () => change(task, 'complete'), { disabled: busy }) : button('恢复', () => change(task, 'restore'), { disabled: busy }),
+      button('编辑', () => edit(task), { disabled: busy }),
+      (task.origin || task.caseId) && button(task.origin ? '查看来源' : '关联案件', () => navigate(task), { disabled: busy }),
+      task.status === 'queued' && button('取消待办', () => change(task, 'cancel'), { disabled: busy }),
+      button('删除', () => setDeleting(task), { disabled: busy }))
+    const pick = (setter, value, previous) => { if (value === previous && page === 1) return; setData(null); setLoading(true); setter(value); setPage(1); setSelected(null) }
+    const turnPage = value => { setData(null); setLoading(true); setPage(value) }
+    const pages = Math.max(1, Math.ceil((data?.total || 0) / 20)), counts = data?.counts || {}
+    return h('section', { className: 'juscite-tasks-page', 'aria-label': '待办事项' },
+      h('header', { className: 'juscite-task-heading' }, h('div', null, h('h1', null, '待办事项'), h('p', null, data ? `${counts.queued || 0} 项待办 · ${counts.overdue || 0} 项逾期 · ${counts.today || 0} 项今天到期` : loading ? '正在读取待办汇总…' : '待办汇总暂不可用')),
+        button('新增待办', () => edit(), { className: 'juscite-notice-button juscite-task-primary', disabled: busy })),
+      notice && h('p', { role: 'status', className: 'juscite-task-notice' }, notice),
+      error && h('p', { role: 'alert', className: 'juscite-task-error' }, error),
+      caseError && h('p', { className: 'juscite-task-hint' }, '案件选择暂不可用：' + caseError + '；仍可登记未关联待办。'),
+      form && h('form', { className: 'juscite-task-editor', 'aria-labelledby': formHeading, onKeyDown: event => { if (event.key === 'Escape' && !busy) setForm(null) }, onSubmit: event => {
+        event.preventDefault(); void run(() => taskRequest(form.id ? '/update' : '', { ...(form.id ? { id: form.id } : {}), title: form.title, due: form.due || null, caseId: form.caseId || '', priority: form.priority }), form.id ? '待办已保存' : '待办已新增')
+      } }, h('h2', { id: formHeading }, form.id ? '编辑待办' : '新增待办'),
+        h('div', { className: 'juscite-task-form-grid' },
+          h('label', { className: 'juscite-task-wide' }, '待办标题', h('input', { required: true, autoFocus: true, value: form.title, onChange: event => setForm({ ...form, title: event.target.value }) })),
+          h('label', null, '到期日（可留空）', h('input', { type: 'date', value: form.due, onChange: event => setForm({ ...form, due: event.target.value }) })),
+          h('label', null, '优先级', h('select', { 'aria-label': '优先级', value: form.priority, onChange: event => setForm({ ...form, priority: event.target.value }) }, Object.entries(priorityNames).map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('label', { className: 'juscite-task-wide' }, '关联案件', h('select', { 'aria-label': '关联案件', value: form.caseId, disabled: !!form.origin, onChange: event => setForm({ ...form, caseId: event.target.value }) }, h('option', { value: '' }, '未关联案件'), cases.map(row => h('option', { key: row.id, value: row.id }, [row.title, row.caseNo].filter(Boolean).join(' · ')))))),
+        h('p', { className: 'juscite-task-hint' }, form.origin ? '来源案件保持关联；标题、优先级和日期可人工调整。来源重试不会覆盖这些调整。' : '日期由你登记；未指定时保持为空，不自动推算期限。'),
+        h('div', { className: 'juscite-task-actions' }, h('button', { type: 'submit', disabled: busy, className: 'juscite-notice-button juscite-task-primary' }, busy ? '保存中…' : '保存待办'), button('取消编辑', () => setForm(null), { disabled: busy }))),
+      deleting && h('section', { className: 'juscite-task-confirm', role: 'alertdialog', 'aria-label': '删除待办确认' }, h('h2', null, '删除“' + deleting.title + '”？'),
+        h('p', null, deleting.origin ? '此派生待办会保留来源记录并取消，来源重试不会重新生成。' : '删除后将从待办列表移除。'),
+        h('div', { className: 'juscite-task-actions' }, button('确认删除', () => run(() => taskRequest('/delete', { id: deleting.id }), '待办已删除'), { disabled: busy }), button('保留待办', () => setDeleting(null), { disabled: busy }))),
+      selected && h('article', { className: 'juscite-task-detail', 'aria-label': '待办详情' }, h('div', { className: 'juscite-task-heading' }, h('h2', null, selected.title), button('收起详情', () => setSelected(null))),
+        h('p', null, `${sourceName(selected)} · ${caseName(selected.caseId)} · ${taskStates[selected.status]} · ${selected.due || '未定日期'}`), rowActions(selected)),
+      h('div', { className: 'juscite-task-tabs', role: 'group', 'aria-label': '待办状态筛选' }, [['queued','待办'],['done','已完成'],['cancelled','已取消'],['all','全部']].map(([value, label]) => button(label + ' ' + (!data ? '—' : value === 'all' ? (counts.queued || 0) + (counts.done || 0) + (counts.cancelled || 0) : counts[value] || 0), () => pick(setStatus, value, status), { key: value, 'aria-pressed': status === value }))),
+      h('div', { className: 'juscite-task-filters' },
+        h('label', null, '搜索待办', h('input', { value: query, placeholder: '标题或任务标识', onChange: event => pick(setQuery, event.target.value, query) })),
+        h('label', null, '案件筛选', h('select', { 'aria-label': '案件筛选', value: caseId, onChange: event => pick(setCaseId, event.target.value, caseId) }, h('option', { value: '' }, '全部案件'), cases.map(row => h('option', { key: row.id, value: row.id }, row.title)))),
+        h('label', null, '日期筛选', h('select', { 'aria-label': '日期筛选', value: due, onChange: event => pick(setDue, event.target.value, due) }, [['','全部日期'],['overdue','已逾期'],['today','今天到期'],['upcoming','未来到期'],['undated','未定日期']].map(([value,label]) => h('option',{key:value,value},label)))),
+        h('label', null, '优先级筛选', h('select', { 'aria-label': '优先级筛选', value: priority, onChange: event => pick(setPriority, event.target.value, priority) }, h('option', { value: '' }, '全部优先级'), Object.entries(priorityNames).map(([value,label]) => h('option',{key:value,value},label)))),
+        h('label', null, '排序', h('select', { 'aria-label': '排序', value: sort, onChange: event => pick(setSort, event.target.value, sort) }, [['due','到期日'],['priority','优先级'],['updatedAt','最近更新']].map(([value,label]) => h('option',{key:value,value},label)))),
+        button('刷新', () => { void load() }, { disabled: loading || busy })),
+      h('div', { className: 'juscite-task-table-wrap', 'aria-busy': loading || busy }, loading ? h('p', { className: 'juscite-task-empty', role: 'status' }, '正在读取待办…')
+        : data?.tasks.length ? h('table', { className: 'juscite-task-table' }, h('thead', null, h('tr', null, ['待办 / 来源','优先级','到期 / 剩余','关联案件','状态','操作'].map(label => h('th',{key:label},label)))),
+          h('tbody', null, data.tasks.map(task => h('tr', { key: task.id, 'data-task-id': task.id },
+            h('td', { 'data-label': '待办 / 来源' }, button(task.title, () => setSelected(task), { className: 'juscite-task-title' }), h('small', null, sourceName(task))),
+            h('td', { 'data-label': '优先级' }, h('span', { className: task.priority === 'high' ? 'juscite-task-high' : '' }, priorityNames[task.priority])),
+            h('td', { 'data-label': '到期 / 剩余', className: task.remainingDays < 0 ? 'juscite-task-error' : '' }, task.due || '未定日期', h('small', null, task.remainingDays === null ? '—' : task.remainingDays < 0 ? `逾期 ${-task.remainingDays} 天` : task.remainingDays === 0 ? '今天到期' : `剩余 ${task.remainingDays} 天`)),
+            h('td', { 'data-label': '关联案件' }, caseName(task.caseId)), h('td', { 'data-label': '状态' }, taskStates[task.status]), h('td', { 'data-label': '操作' }, rowActions(task))))))
+          : h('p', { className: 'juscite-task-empty' }, error ? '列表暂不可读取，请刷新重试。' : '当前没有符合条件的待办；可新增待办或调整筛选。')),
+      h('footer', { className: 'juscite-task-footer' }, h('span', null, loading ? '正在读取本页…' : data ? `共 ${data.total} 项 · 第 ${page} / ${pages} 页` : '未能读取列表'), h('div', { className: 'juscite-task-actions' }, button('上一页', () => turnPage(page - 1), { disabled: loading || page <= 1 }), button('下一页', () => turnPage(page + 1), { disabled: loading || page >= pages }))))
+  }
   const css = `
     .juscite-notice-button,.juscite-notice-tab,.juscite-notice-bell{font:inherit;color:var(--ds-text);border:1px solid var(--ds-border);background:var(--ds-surface-card);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:32px}
     .juscite-notice-button:disabled{opacity:.5;cursor:default}.juscite-notice-button:hover:not(:disabled),.juscite-notice-tab:hover{background:var(--ds-surface-hover)}
@@ -153,10 +259,16 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-butler/client', factory: functi
     .juscite-notice-empty{padding:28px 18px;color:var(--ds-text-muted);font-size:13px;text-align:center}.juscite-notice-explanation{padding:11px 18px;margin:0;color:var(--ds-text-muted);font-size:12px;line-height:1.6;border-top:1px solid var(--ds-border)}.juscite-notice-footer{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 18px 14px;font-size:12px;color:var(--ds-text-muted)}.juscite-notice-footer>div{display:flex;gap:6px}
     .juscite-notice-entry{padding:24px;max-width:740px;color:var(--ds-text)}.juscite-notice-entry h1{font-size:20px;margin:0 0 12px}.juscite-notice-entry p{color:var(--ds-text-muted);line-height:1.7}
     @media(max-width:540px){.juscite-notice-dialog{inset:12px 12px auto 12px;max-height:calc(100vh - 24px)}.juscite-notice-panel{max-height:calc(100vh - 28px)}.juscite-notice-row{flex-wrap:wrap;padding:12px}.juscite-notice-row-actions{margin-left:39px}.juscite-notice-content{flex-basis:calc(100% - 40px)}}
+    .juscite-tasks-page{max-width:1240px;padding:24px;color:var(--ds-text)}.juscite-task-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}.juscite-task-heading h1{font-size:22px;margin:0}.juscite-task-heading h2{font-size:16px;margin:0}.juscite-task-heading p,.juscite-task-hint{color:var(--ds-text-muted);font-size:12px;line-height:1.7}.juscite-task-primary{background:var(--ds-accent);border-color:var(--ds-accent);color:var(--ds-accent-foreground,#fff)}
+    .juscite-task-actions,.juscite-task-tabs{display:flex;flex-wrap:wrap;gap:6px}.juscite-task-tabs{margin:18px 0 12px}.juscite-task-tabs [aria-pressed=true]{background:var(--ds-accent-soft);color:var(--ds-accent);border-color:var(--ds-accent)}.juscite-task-filters{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:12px 0 18px}.juscite-task-filters label,.juscite-task-form-grid label{display:flex;flex-direction:column;gap:6px;font-size:12px;min-width:130px}.juscite-task-filters input,.juscite-task-filters select,.juscite-task-editor input,.juscite-task-editor select{font:inherit;padding:8px 10px;color:var(--ds-text);background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:6px;min-height:36px;max-width:100%}
+    .juscite-task-editor,.juscite-task-detail,.juscite-task-confirm{padding:18px;margin:16px 0;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:8px}.juscite-task-editor h2,.juscite-task-confirm h2{margin:0 0 14px;font-size:16px}.juscite-task-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px}.juscite-task-wide{grid-column:1/-1}.juscite-task-notice{color:var(--ds-accent);font-size:13px}.juscite-task-error{color:var(--ds-danger);font-size:13px}.juscite-task-high{color:var(--ds-danger);font-weight:600}
+    .juscite-task-table-wrap{border:1px solid var(--ds-border);border-radius:8px;overflow:auto;background:var(--ds-surface-card)}.juscite-task-table{border-collapse:collapse;width:100%;font-size:13px;min-width:800px}.juscite-task-table th,.juscite-task-table td{padding:13px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--ds-border-muted)}.juscite-task-table th{font-weight:500;color:var(--ds-text-muted);white-space:nowrap}.juscite-task-table tr:last-child td{border-bottom:0}.juscite-task-table small{display:block;margin-top:5px;color:var(--ds-text-muted);font-size:11px}.juscite-task-title{font:inherit;cursor:pointer;color:var(--ds-text);padding:0;background:none;border:0;text-align:left;max-width:300px;overflow-wrap:anywhere}.juscite-task-title:hover{text-decoration:underline}.juscite-task-table .juscite-task-actions{min-width:190px}.juscite-task-table .juscite-task-actions button{font-size:11px;padding:4px 7px;min-height:29px}.juscite-task-empty{text-align:center;padding:28px 16px;color:var(--ds-text-muted);font-size:13px}.juscite-task-footer{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px;color:var(--ds-text-muted);padding:14px 0}
+    .juscite-tasks-page input:focus-visible,.juscite-tasks-page select:focus-visible,.juscite-task-title:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}@media(max-width:640px){.juscite-tasks-page{padding:16px}.juscite-task-heading{align-items:flex-start}.juscite-task-filters{display:grid;grid-template-columns:1fr 1fr}.juscite-task-filters label{min-width:0}.juscite-task-table{min-width:0}.juscite-task-table thead{display:none}.juscite-task-table tr{display:block;padding:10px 12px;border-bottom:1px solid var(--ds-border)}.juscite-task-table td{display:block;border:0;padding:5px 0}.juscite-task-table td:before{content:attr(data-label);display:inline-block;min-width:85px;color:var(--ds-text-muted);font-size:11px}.juscite-task-table small{display:inline-block;margin:0 0 0 8px}.juscite-task-table .juscite-task-actions{margin-top:6px;min-width:0}.juscite-task-form-grid{grid-template-columns:1fr}.juscite-task-wide{grid-column:auto}.juscite-task-heading h1{font-size:20px}}
   `
   return { name: 'juscite-butler-client', inject: ['slots'], apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style); return () => { style.remove(); stop() } })
     ctx.slots.register({ name: 'application.toolbar', id: 'butler-notification-bell', scope: 'application', order: 10 }, props => h(Notifications, props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'butler-notifications', id: 'butler-notifications', scope: 'application', category: 'proactive', label: '提醒中心', order: 10 }, props => h(Notifications, { ...props, page: true }))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'butler-tasks', id: 'butler-tasks', scope: 'application', category: 'cases', label: '待办事项', order: 30 }, props => h(TasksPage, props))
   } }
 } })

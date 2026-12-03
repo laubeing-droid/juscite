@@ -80,6 +80,7 @@ try {
   const reports = await host.mountPackage(fixture, { config: { tasksDbPath: dbPath, baseUrl: origin } })
   check('actual-G2-owner-mount', reports[0]?.status === 'started')
   check('derive-exact-route-registered', host.connectionFetchRoutesList().some(row => row.path === '/api/juscite-butler/tasks/derive'))
+  check('original-six-exact-routes-retain-prefix-order', host.connectionFetchRoutesList().length === 12 && host.connectionFetchRoutesList().slice(0, 6).map(row => row.path.split('/').slice(3).join('/')).join(',') === 'tasks,tasks/complete,tasks/update,tasks/due,tasks/delete,tasks/audit-events')
   db = openTasksBoardDatabase(dbPath)
   const svc = createTasksBoardService(db)
   check('old-table-row-and-priority-migrate-without-copy', svc.get('legacy-task').title === 'legacy-kept' && svc.get('legacy-task').priority === 'normal' && svc.get('legacy-task').origin === null)

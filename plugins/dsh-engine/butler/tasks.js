@@ -496,7 +496,7 @@ export function createTasksBoardService(db, deps = {}) {
 /* --------------------------------------------------------------- 路由面 ---- */
 
 /**
- * Register the tasks face (7 G2 exact routes).
+ * Register the tasks face (12 G2 exact routes; existing six stay first).
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  * @param {{ tasksDbPath?: string, baseUrl?: string }} [config] - 存储定位与
  *   提供方回环地址（与 butler 主件同款 per-request 解析）。
@@ -535,49 +535,6 @@ export function mountTasksFace(ctx, config, deps = {}) {
   }
   const q = (request, key) => new URL(request.url).searchParams.get(key)
   const bodyId = (body, request) => String(body?.id ?? q(request, 'id') ?? '')
-
-  tasksRoute('/tasks/derive', ['POST'], async request => {
-    const input = await readBody(request), origin = input?.origin
-    const source = await readTaskOrigin(config, origin, input?.caseId, request), caseId = source.caseId, title = input.title ?? source.title
-    if (typeof title !== 'string' || !title.trim()) throw new TasksApiError('validation_error', '待办标题不能为空')
-    if (input.due !== undefined && input.due !== null && (typeof input.due !== 'string' || input.due && !validDate(input.due))) throw new TasksApiError('validation_error', '截止日期必须是有效的 YYYY-MM-DD')
-    if (input.priority !== undefined && !PRIORITIES.includes(input.priority)) throw new TasksApiError('validation_error', '待办优先级无效')
-    await svc.requireCaseRef(caseId, request)
-    const result = svc.derive({ origin: { kind: origin.kind, id: origin.id, action: origin.action }, title: title.trim(), caseId,
-      due: input.due || null, priority: input.priority ?? 'normal' })
-    if (result.created) await svc.syncTodos(caseId, request)
-    return { ok: true, ...result }
-  })
-
-  tasksRoute('/tasks/derive-state', ['POST'], async request => {
-    const input = await readBody(request), origin = input?.origin
-    if (!['queued', 'done', 'cancelled'].includes(input?.status)) throw new TasksApiError('validation_error', '派生任务状态无效')
-    const source = await readTaskOrigin(config, origin, input.caseId, request)
-    if (origin.kind !== 'case-node') throw new TasksApiError('task_origin_state_unavailable', '该来源当前没有实际完成或撤销事实', 409)
-    const consistent = input.status === 'done' ? source.node.status === 'done' : input.status === 'queued' ? source.node.status === 'open'
-      : ['closed', 'archived'].includes(source.case.case_status)
-    if (!consistent) throw new TasksApiError('conflict', '请求状态与来源节点事实不一致', 409)
-    const current = svc.getByOrigin(origin)
-    if (!current || current.caseId !== source.caseId) throw new TasksApiError('not_found', '未找到同案派生待办', 404)
-    const result = svc.changeStatus(current.id, input.status, { automatic: true })
-    if (result.applied) await svc.syncTodos(current.caseId, request)
-    return { ok: true, ...result }
-  })
-
-  tasksRoute('/tasks/board', ['GET', 'HEAD'], request => {
-    const query = new URL(request.url).searchParams, options = Object.fromEntries(query)
-    if (options.status && !['all', 'queued', 'done', 'cancelled'].includes(options.status)) throw new TasksApiError('validation_error', '待办状态筛选无效')
-    if (options.priority && !PRIORITIES.includes(options.priority)) throw new TasksApiError('validation_error', '待办优先级无效')
-    if (options.due && !['overdue', 'today', 'upcoming', 'undated'].includes(options.due)) throw new TasksApiError('validation_error', '待办日期筛选无效')
-    if (options.sort && !['due', 'priority', 'updatedAt'].includes(options.sort)) throw new TasksApiError('validation_error', '待办排序无效')
-    for (const key of ['page', 'pageSize']) if (options[key] && (!Number.isSafeInteger(Number(options[key])) || Number(options[key]) <= 0)) throw new TasksApiError('validation_error', '分页参数无效')
-    return svc.board(options)
-  })
-  tasksRoute('/tasks/item', ['GET', 'HEAD'], request => {
-    const task = svc.get(q(request, 'id'))
-    if (!task || q(request, 'caseId') && task.caseId !== q(request, 'caseId')) throw new TasksApiError('not_found', '待办不存在于所选案件', 404)
-    return { ok: true, task }
-  })
 
   // POST /tasks 建待办 + GET /tasks 列表（双面合一条注册；caseId 在场 = #108
   // caseList 语义，原版缺案返空数组不校验存在性，同款）。
@@ -636,14 +593,6 @@ export function mountTasksFace(ctx, config, deps = {}) {
     await svc.syncTodos(res.task.caseId, request)
     return res.task
   })
-  for (const [action, status] of [['restore', 'queued'], ['cancel', 'cancelled']]) tasksRoute('/tasks/' + action, ['POST'], async request => {
-    const body = await readBody(request), result = svc.changeStatus(bodyId(body, request), status)
-    if (result.notFound) throw new TasksApiError('not_found', '待办不存在', 404)
-    if (result.conflict) throw new TasksApiError('conflict', '当前待办状态不允许该操作', 409)
-    if (result.applied) await svc.syncTodos(result.task.caseId, request)
-    return { ok: true, ...result }
-  })
-
   // POST /tasks/update —— #110（title 必填 / due / caseId ''→null；原版触发序：
   // 旧案先同步，换案再同步新案）。
   tasksRoute('/tasks/update', ['POST'], async (request) => {
@@ -696,6 +645,58 @@ export function mountTasksFace(ctx, config, deps = {}) {
     const events = svc.listAudit({ ...(kind ? { kind } : {}), limit: q(request, 'limit') ?? undefined })
     return { events, count: events.length }
   })
+
+  tasksRoute('/tasks/derive', ['POST'], async request => {
+    const input = await readBody(request), origin = input?.origin
+    const source = await readTaskOrigin(config, origin, input?.caseId, request), caseId = source.caseId, title = input.title ?? source.title
+    if (typeof title !== 'string' || !title.trim()) throw new TasksApiError('validation_error', '待办标题不能为空')
+    if (input.due !== undefined && input.due !== null && (typeof input.due !== 'string' || input.due && !validDate(input.due))) throw new TasksApiError('validation_error', '截止日期必须是有效的 YYYY-MM-DD')
+    if (input.priority !== undefined && !PRIORITIES.includes(input.priority)) throw new TasksApiError('validation_error', '待办优先级无效')
+    await svc.requireCaseRef(caseId, request)
+    const result = svc.derive({ origin: { kind: origin.kind, id: origin.id, action: origin.action }, title: title.trim(), caseId,
+      due: input.due || null, priority: input.priority ?? 'normal' })
+    if (result.created) await svc.syncTodos(caseId, request)
+    return { ok: true, ...result }
+  })
+
+  tasksRoute('/tasks/derive-state', ['POST'], async request => {
+    const input = await readBody(request), origin = input?.origin
+    if (!['queued', 'done', 'cancelled'].includes(input?.status)) throw new TasksApiError('validation_error', '派生任务状态无效')
+    const source = await readTaskOrigin(config, origin, input.caseId, request)
+    if (origin.kind !== 'case-node') throw new TasksApiError('task_origin_state_unavailable', '该来源当前没有实际完成或撤销事实', 409)
+    const consistent = input.status === 'done' ? source.node.status === 'done' : input.status === 'queued' ? source.node.status === 'open'
+      : ['closed', 'archived'].includes(source.case.case_status)
+    if (!consistent) throw new TasksApiError('conflict', '请求状态与来源节点事实不一致', 409)
+    const current = svc.getByOrigin(origin)
+    if (!current || current.caseId !== source.caseId) throw new TasksApiError('not_found', '未找到同案派生待办', 404)
+    const result = svc.changeStatus(current.id, input.status, { automatic: true })
+    if (result.applied) await svc.syncTodos(current.caseId, request)
+    return { ok: true, ...result }
+  })
+
+  tasksRoute('/tasks/board', ['GET', 'HEAD'], request => {
+    const query = new URL(request.url).searchParams, options = Object.fromEntries(query)
+    if (options.status && !['all', 'queued', 'done', 'cancelled'].includes(options.status)) throw new TasksApiError('validation_error', '待办状态筛选无效')
+    if (options.priority && !PRIORITIES.includes(options.priority)) throw new TasksApiError('validation_error', '待办优先级无效')
+    if (options.due && !['overdue', 'today', 'upcoming', 'undated'].includes(options.due)) throw new TasksApiError('validation_error', '待办日期筛选无效')
+    if (options.sort && !['due', 'priority', 'updatedAt'].includes(options.sort)) throw new TasksApiError('validation_error', '待办排序无效')
+    for (const key of ['page', 'pageSize']) if (options[key] && (!Number.isSafeInteger(Number(options[key])) || Number(options[key]) <= 0)) throw new TasksApiError('validation_error', '分页参数无效')
+    return svc.board(options)
+  })
+  tasksRoute('/tasks/item', ['GET', 'HEAD'], request => {
+    const task = svc.get(q(request, 'id'))
+    if (!task || q(request, 'caseId') && task.caseId !== q(request, 'caseId')) throw new TasksApiError('not_found', '待办不存在于所选案件', 404)
+    return { ok: true, task }
+  })
+
+  for (const [action, status] of [['restore', 'queued'], ['cancel', 'cancelled']]) tasksRoute('/tasks/' + action, ['POST'], async request => {
+    const body = await readBody(request), result = svc.changeStatus(bodyId(body, request), status)
+    if (result.notFound) throw new TasksApiError('not_found', '待办不存在', 404)
+    if (result.conflict) throw new TasksApiError('conflict', '当前待办状态不允许该操作', 409)
+    if (result.applied) await svc.syncTodos(result.task.caseId, request)
+    return { ok: true, ...result }
+  })
+
 
   return { svc, db }
 }
