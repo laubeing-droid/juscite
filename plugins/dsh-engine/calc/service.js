@@ -92,7 +92,7 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     if (!row) throw calcError('计算历史不存在', 404)
     return { ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) }
   }
-  const calculate = async (input, signal, requestHeaders) => {
+  const calculate = async (input, signal, requestHeaders, persist = true) => {
     if (!input || typeof input !== 'object' || !input.params || typeof input.params !== 'object' || Array.isArray(input.params)) throw calcError('请求须提供 method 与 params 对象')
     const { method, params } = input
     let result
@@ -153,6 +153,7 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     } else throw calcError(`未知计算方法：${method}`)
     result = { ...result, law_references: calculationCitations(method) }
     if (signal?.aborted) throw calcError('计算已取消')
+    if (!persist) return { ok: true, result }
     const id = randomUUID(), created_at = new Date().toISOString()
     db.prepare('INSERT INTO calculations VALUES (?,?,?,?,?,?)').run(id, String(input.case_id ?? ''), method, JSON.stringify(params), JSON.stringify(result), created_at)
     return { ok: true, result, history_id: id, created_at }
@@ -215,4 +216,5 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
     return new Response(buffer, { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"` } })
   })
   mountFinanceFace(db, route, runtimeJson)
+  return calculate
 }
