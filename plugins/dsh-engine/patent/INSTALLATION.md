@@ -6,6 +6,6 @@
 
 唯一拥有路径按优先级：`config.dbPath` → `JUSCITE_PATENT_DB` → `<DSH_HOME或~/.dsh>/data/juscite-patent/patent.db`。备份由统一备份拥有者登记 `patent-db`，使用现有 SQLite 一致性备份机制，不在运行中只复制主文件而遗漏 WAL。无独立附件或导出文件根；导出为同源响应。
 
-案件关联只读标准数据面 `/api/juscite-data-provider/cases?id=`。著录来源由本包唯一库提供 `/api/juscite-patent/search`，标准数据提供层可原样转发为 `/api/juscite-data-provider/patents`；不创建第二索引。未装配/401/不可读须明确失败，不借内部 bearer 绕过账户保护。
+案件关联只读标准数据面 `/api/juscite-data-provider/cases?id=`。著录来源由本包唯一库提供 `/api/juscite-patent/search`，标准数据提供层原样转发为 `/api/juscite-data-provider/patents`；正常客户端经该标准读面检索，不创建第二索引。未装配/401/不可读须明确失败，不借内部 bearer 绕过账户保护。
 
 卸载 effect 返回 Promise：先拒绝新请求，中止并等待正在执行的本机请求，再关闭 DB。fixture 使用全临时路径及 `JUSCITE_SKIP_LOCAL_ENV=1`；禁止真实材料与凭据。
