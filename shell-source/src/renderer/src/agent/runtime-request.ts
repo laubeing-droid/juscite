@@ -29,5 +29,5 @@ export async function requestRuntime(path: string, method?: string, body?: strin
   return await ensureStepUp() ? send() : response
 }
 
-declare global { interface Window { jusciteRuntimeRequest?: typeof requestRuntime } }
-export function installRuntimeAccess(): void { window.jusciteRuntimeRequest = requestRuntime }
+declare global { interface Window { jusciteRuntimeRequest?: typeof requestRuntime; jusciteEnsureStepUp?: typeof ensureStepUp } }
+export function installRuntimeAccess(): void { window.jusciteRuntimeRequest = requestRuntime; window.jusciteEnsureStepUp = ensureStepUp }

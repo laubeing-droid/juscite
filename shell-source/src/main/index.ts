@@ -28,6 +28,7 @@ import { SettingsStore } from './settings.js';
 import { RuntimeSupervisor } from './runtime-client.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
+import { backupRecoveryPath, createBackupBridge } from './backup-bridge.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
@@ -149,6 +150,7 @@ const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
 const runtime = new RuntimeSupervisor({
   appRoot,
   pluginsManifestPath: () => pluginConfiguration.ensure(),
+  maintenanceBlocked: () => existsSync(backupRecoveryPath(runtimeDataDir)),
   nodeExecutable: app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe'),
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
   // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
@@ -176,6 +178,24 @@ const runtime = new RuntimeSupervisor({
       ? handleRuntimeKeychainRequest(msg, secrets)
       : Promise.resolve(null),
   onLog: (line) => logs.append({ category: 'runtime', message: line })
+});
+
+const maintenance = createBackupBridge({
+  dataDir: runtimeDataDir, runtime, manifest: pluginConfiguration,
+  pluginRoot: app.isPackaged ? join(appRoot, 'juscite/plugins/dsh-engine/workspace') : join(appRoot, '../plugins/dsh-engine/workspace'),
+  python: app.isPackaged ? join(process.resourcesPath, 'office-runtime/python/python.exe') : process.env.JUSCITE_OFFICE_PYTHON || 'py',
+  getSettings: () => settings.get() as unknown as Record<string, unknown>,
+  applySettings: value => { settings.patch(value); },
+  chooseOutputDirectory: async () => {
+    const choice = await dialog.showOpenDialog(mainWindow!, { title: '选择备份保存目录', properties: ['openDirectory', 'createDirectory'] });
+    return choice.canceled ? null : choice.filePaths[0] || null;
+  },
+  // Exact existing host namespace (DshContext keychain + runtime bridge prefix).
+  keychain: {
+    get: async name => secrets.get('runtime.plugins.juscite.bridge.juscite-workspace.' + name) ?? null,
+    set: async (name, value) => { secrets.set('runtime.plugins.juscite.bridge.juscite-workspace.' + name, value); },
+    delete: async name => { secrets.delete('runtime.plugins.juscite.bridge.juscite-workspace.' + name); },
+  },
 });
 
 function gateSession(target: Session): void {
@@ -526,6 +546,7 @@ async function bootstrap(): Promise<void> {
     secrets,
     logs,
     runtime,
+    maintenance,
     files,
     updater,
     templates,
@@ -643,15 +664,28 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  app.on('before-quit', () => {
-    isQuitting = true;
+  let quitReady = false, quitPending = false;
+  app.on('before-quit', event => {
+    if (quitReady) return;
+    event.preventDefault();
+    if (quitPending) return;
+    quitPending = true; isQuitting = true;
+    void (async () => {
+      try { await maintenance.close(); }
+      catch (error) { logs.append({ category: 'backup', message: error instanceof Error ? error.message : 'backup_operation_failed' }); }
+      await runtimeBoot; await runtime.stop();
+      quitReady = true; app.quit();
+    })().catch(error => {
+      quitPending = false; isQuitting = false;
+      logs.append({ category: 'runtime', message: error instanceof Error ? error.message : 'runtime_stop_failed' });
+      dialog.showErrorBox('暂未退出', '本机服务尚未安全结束，请稍后重试退出。');
+    });
   });
 
   app.on('will-quit', () => {
     tray?.destroy();
     tray = null;
     files.disposeAll();
-    void runtime.stop();
   });
 
   app.on('window-all-closed', () => {

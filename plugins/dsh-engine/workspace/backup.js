@@ -233,10 +233,11 @@ function pythonCommand(python) {
 
 export function runBackupWorker(request, { python, onChild } = {}) {
   const interpreter = pythonCommand(python)
+  const inherited = new Set(['systemroot', 'windir', 'temp', 'tmp', 'path', 'pathext', 'localappdata', 'programfiles', 'programfiles(x86)', 'comspec'])
   return new Promise((resolveResult, reject) => {
     const child = spawn(interpreter.command, [...interpreter.prefix, WORKER], {
       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => inherited.has(key.toLowerCase()))), PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
     })
     onChild?.(child)
     let stdout = ''

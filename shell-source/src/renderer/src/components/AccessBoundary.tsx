@@ -7,11 +7,14 @@ type AccessState = { enabled: boolean; authenticated: boolean; stepUp: boolean }
 
 /** Shell controls visibility; account policy and UI remain in the owning plugin. */
 export function AccessBoundary({ children }: { children: ReactNode }): ReactElement {
-  const gates = useSlotEntries('sidebar.pages').filter(entry => entry.decl.accessGate)
+  const pages = useSlotEntries('sidebar.pages')
+  const gates = pages.filter(entry => entry.decl.accessGate)
+  const recovery = pages.find(entry => entry.decl.key === 'workspace-backup')
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [state, setState] = useState<AccessState | null>(null)
   const [problem, setProblem] = useState('')
   const [prompt, setPrompt] = useState<StepUpPrompt | null>(null)
+  const [maintenance, setMaintenance] = useState<Awaited<ReturnType<Window['dsGui']['getMaintenanceState']>> | null>(null)
   const previous = useRef<AccessState | null>(null)
   const promptPanel = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -34,12 +37,18 @@ export function AccessBoundary({ children }: { children: ReactNode }): ReactElem
     let bootstrapped = false
     const refresh = async (): Promise<void> => {
       try {
+        const nativeState = await window.dsGui.getMaintenanceState?.()
+        if (!live) return
+        setMaintenance(nativeState || null)
         if (!bootstrapped) {
           const settings = await window.dsGui.getSettings()
           if (!live) return
           setConfigured(settings.accessProtectionConfigured === true)
           bootstrapped = true
         }
+        // Native maintenance has already checked identity. Keep only its
+        // progress visible while the account owner is intentionally stopped.
+        if (nativeState?.blocked && nativeState.busy) return
         const response = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/status', 'GET')
         const value = JSON.parse(response.body) as AccessState & { ok?: boolean }
         if (!response.ok || value.ok !== true) throw new Error('访问保护服务尚未就绪，请稍后重试。')
@@ -62,12 +71,17 @@ export function AccessBoundary({ children }: { children: ReactNode }): ReactElem
     const timer = window.setInterval(() => { void refresh() }, 5000)
     const changed = (): void => { void refresh() }
     window.addEventListener('juscite:access-changed', changed)
+    window.addEventListener('juscite:maintenance-changed', changed)
     window.addEventListener('focus', changed)
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener('juscite:access-changed', changed); window.removeEventListener('focus', changed) }
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener('juscite:access-changed', changed); window.removeEventListener('juscite:maintenance-changed', changed); window.removeEventListener('focus', changed) }
   }, [])
   const locked = configured === null || (configured === true && Boolean(problem)) || (state?.enabled === true ? !state.authenticated : configured === true)
   return <div className="relative min-h-0 flex-1">
-    <div inert={locked || Boolean(prompt)} aria-hidden={locked || Boolean(prompt) || undefined} className="h-full" style={{ display: locked ? 'none' : undefined }}>{children}</div>
+    <div inert={locked || Boolean(prompt) || Boolean(maintenance?.blocked)} aria-hidden={locked || Boolean(prompt) || Boolean(maintenance?.blocked) || undefined} className="h-full" style={{ display: locked || maintenance?.blocked ? 'none' : undefined }}>{children}</div>
+    {!locked && maintenance?.blocked ? <main className="h-full overflow-y-auto bg-ds-main text-ds-ink">
+      {recovery?.decl.key ? <SlotOutlet slot="sidebar.pages" keyedValue={recovery.decl.key} ownerProps={{ mode: 'recovery' }} />
+        : <p role="status" className="p-8">本机数据恢复尚未结束，正在加载维护入口。业务服务保持停止。</p>}
+    </main> : null}
     {locked ? <main className="h-full overflow-y-auto bg-ds-main p-8 text-ds-ink">
       <div className="mx-auto max-w-xl">
         <h1 className="text-2xl font-semibold">Juscite 访问保护</h1>
