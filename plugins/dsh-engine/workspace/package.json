@@ -29,7 +29,7 @@
   ],
   "license": "MIT",
   "dsh": {
-    "client": { "web": "./client/workspace-client.js" },
+    "client": { "platform": "web" },
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"
