@@ -514,6 +514,7 @@ function rowToStage(r) {
     id: r.id, caseId: r.case_id, name: r.name,
     status: r.status === 'done' ? 'done' : 'open',
     dueDate: r.due_date, completedAt: r.completed_at, createdAt: r.created_at,
+    position:r.position??0,templateKey:r.template_key||null,
   }
 }
 function rowToConflict(r) {
@@ -754,6 +755,10 @@ export class CasesRegistryStore {
       if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${type}`)
     }
     for(const column of ['closure_fee_id','closure_fee_sync','closure_fee_error'])if(!caseColumns.has(column))this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`)
+    const stageColumns=new Set(this.db.prepare('PRAGMA table_info(case_stage_events)').all().map(column=>column.name))
+    if(!stageColumns.has('position'))this.db.exec('ALTER TABLE case_stage_events ADD COLUMN position INTEGER NOT NULL DEFAULT 0')
+    if(!stageColumns.has('template_key'))this.db.exec("ALTER TABLE case_stage_events ADD COLUMN template_key TEXT NOT NULL DEFAULT ''")
+    this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS case_stage_template_unique ON case_stage_events(case_id,template_key) WHERE template_key<>''")
     this.caseRoot = caseRoot ?? null
   }
 
@@ -918,8 +923,8 @@ export class CasesRegistryStore {
     const now = Date.now()
     const id = `stage_${randomUUID()}`
     this.db
-      .prepare('INSERT INTO case_stage_events (id, case_id, name, status, due_date, completed_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)')
-      .run(id, input.caseId, input.name, 'open', input.dueDate ?? null, now)
+      .prepare('INSERT INTO case_stage_events (id, case_id, name, status, due_date, completed_at, created_at,position) VALUES (?, ?, ?, ?, ?, NULL, ?,?)')
+      .run(id, input.caseId, input.name, 'open', input.dueDate ?? null, now,Number(this.db.prepare('SELECT COALESCE(MAX(position),0)+1 n FROM case_stage_events WHERE case_id=?').get(input.caseId).n))
     return this.getStage(id)
   }
 
@@ -929,7 +934,7 @@ export class CasesRegistryStore {
   }
 
   listStages(caseId) {
-    const rows = this.db.prepare('SELECT * FROM case_stage_events WHERE case_id = ? ORDER BY created_at ASC, id').all(caseId)
+    const rows = this.db.prepare('SELECT * FROM case_stage_events WHERE case_id = ? ORDER BY position ASC,created_at ASC,id').all(caseId)
     return rows.map(rowToStage)
   }
 

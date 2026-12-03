@@ -221,3 +221,15 @@ node probes/probe-142-intake.mjs为34项真实三拥有者HTTP，覆盖人审前
 案件正常页有独立结案费用回执、补记与精确跳营收台账的真实来源ID入口；重开从原台账读取实际到账日及收付状态，墓碑已确认后不显示自动复活入口。刷新读取当前选中详情，编辑草稿中不丢弃未保存表单。退出会中止本次本机回环并等待处理完再关库；只透传当前准入cookie到127.0.0.1，禁止重定向，无全局凭据回退。
 
 node probes/probe-167-case-fees.mjs为15项真实cases/calc HTTP，node probes/probe-167-case-fees-ui.mjs为10项正常案件/营收页链。两者仅结案代理费及程序代字链，不把通过这些探针当作#167模板/节点/期限/庭期全票已完成；其余接线另行验证。完整安装与保护准入同候选NOT_RUN。
+
+### 流程节点与真实拥有者关联（#167）
+
+原case_stage_events补position/template_key；每案/程序/序号唯一，十三类默认23节点。切换程序保留原ID、日期和完成事实，切回已应用程序不再追加23；历史应用事实取原case.workbench审计，不建立新快照账。存量完整23节点仅精确全组匹配恢复template_key，历史自定义节点不猜逐节点流程来源；已有原应用审计仍防止重复添加。手动新增节点仍在原表，可改名、明确工作日期、上下调整、完成和恢复，均不代表法律程序/期限已自动认定。
+
+新增四组G2均在workbench：GET/HEAD links?caseId；POST node{caseId,nodeId,expectedRevision,name?,dueDate?,move?:up|down}；node-task{caseId,nodeId,priority?}；node-state{caseId,nodeId,expectedRevision,status:open|done}。cases从107至111，工具不变。修改与案件同一个writer锁/版本检查，相同版本并发一成功；节点状态相同的补同步可幂等重试。新案件标的额表单默认为空，需人审明确金额，非财产填0，不把默认0充当未知事实。
+
+links逐页读真实Butler tasks/board及schedule deadlines/hearings，均status=all保留取消历史，超过100也读全。空源返回可用空列表；不可读/坏分页返回null+available=false+partial，不冒充空库。节点待办仅按实际origin case-node/execute，期限按真实nodeId，庭期只按caseId（没有节点字段，不伪造节点关联）；没有第二任务/期限/庭期表。普通case读面保留原单案合同，不强制嵌套跨域依赖供来源校验。
+
+正常案件页有工作节点/关联待办/法律期限/庭期/当事人/证据/笔记七页签；节点调整明确保存/取消与反馈，可生成真实幂等待办、精确跳待办、期限或已登记庭期。节点完成/恢复先提交本身事实，再只同步已存在的来源管理事项；人工修改状态保持，失败保留节点事实+partial并有“同步待办状态”重试，不通过反向切换节点来假作补同步。节点完成不更改法律期限/庭期状态，工作日期不传作法定到期日。新期限只传同案节点上下文进入原期限页复核，庭期只传案ID或真实庭期ID到hearing-calendar。
+
+probes/probe-167-node-links.mjs为28项真实cases/Butler/schedule跨域HTTP（同修订并发、103事项分页、人工覆盖/失败复跑、实际旧结构DROP新增列后重开迁移、完整及自定义旧模板）；probes/probe-167-node-links-ui.mjs为23项正常三客户端与真实R年度/阴历接口，含精确跳转和工作/法律日期独立、取消调整、可恢复状态、幂等程序切换、重开及主题。使用根已编译runtime/dist与当前renderer源，不构建发行链。工程与源记录关联可验；法律规则适用/专业程序正确性不据此认证，历史自定义逐节点来源UNKNOWN，完整安装/账户保护同候选NOT_RUN。
