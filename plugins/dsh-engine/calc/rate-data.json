@@ -1,0 +1,2195 @@
+{
+  "schema": "juscite-rates/1",
+  "checked_on": "2026-12-04",
+  "source_scope": "LPR88行逐日两档与全国银行间同业拆借中心原始接口核对；基准25行已核官方银行表，发行方原始公告仍UNKNOWN，不当作已验有效库。",
+  "coverage_policy": "仅覆盖已获取的公布日范围；超出最后公布日不外推。",
+  "intake": {
+    "candidate_rows": 63,
+    "matched_values": 63,
+    "date_corrections": [
+      {
+        "candidate_date": "2026-02-20",
+        "published_on": "2026-02-24",
+        "reason": "两家官方银行历史表均载明02-24；原底稿日期保留为对照，不当有效公布日。"
+      }
+    ],
+    "rows": [
+      {
+        "candidate_date": "2006-08-19",
+        "published_on": "2006-08-19",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2404.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2007-03-18",
+        "published_on": "2007-03-18",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2403.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2007-05-19",
+        "published_on": "2007-05-19",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2402.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2007-07-21",
+        "published_on": "2007-07-21",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2401.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2007-08-22",
+        "published_on": "2007-08-22",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2400.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2007-09-15",
+        "published_on": "2007-09-15",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2399.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2007-12-21",
+        "published_on": "2007-12-21",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2398.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2008-09-16",
+        "published_on": "2008-09-16",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2397.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2008-10-09",
+        "published_on": "2008-10-09",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200810/t20081009_7203.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2008-10-30",
+        "published_on": "2008-10-30",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200810/t20081030_9105.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2008-11-27",
+        "published_on": "2008-11-27",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200811/t20081127_14372.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2008-12-23",
+        "published_on": "2008-12-23",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200812/t20081222_508226.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2010-10-20",
+        "published_on": "2010-10-20",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201010/t20101020_1170161.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2010-12-26",
+        "published_on": "2010-12-26",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201012/t20101225_1247524.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2011-02-09",
+        "published_on": "2011-02-09",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201102/t20110208_1291782.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2011-04-06",
+        "published_on": "2011-04-06",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201104/t20110405_1347156.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2011-07-07",
+        "published_on": "2011-07-07",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201107/t20110706_1444099.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2012-06-08",
+        "published_on": "2012-06-08",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201206/t20120608_1846663.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2012-07-06",
+        "published_on": "2012-07-06",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201207/t20120705_1887041.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2014-11-22",
+        "published_on": "2014-11-22",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201411/t20141121_4184540.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2015-03-01",
+        "published_on": "2015-03-01",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201502/t20150228_4678961.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2015-05-11",
+        "published_on": "2015-05-11",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201505/t20150510_5002199.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2015-06-28",
+        "published_on": "2015-06-28",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201506/t20150627_5216868.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2015-08-26",
+        "published_on": "2015-08-26",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201508/t20150825_5512290.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2015-10-24",
+        "published_on": "2015-10-24",
+        "era": "BENCHMARK",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201510/t20151023_5824975.html",
+        "values_matched": true,
+        "issuer_original_check": "UNKNOWN"
+      },
+      {
+        "candidate_date": "2019-08-20",
+        "published_on": "2019-08-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2019-09-20",
+        "published_on": "2019-09-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2019-10-21",
+        "published_on": "2019-10-21",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2019-11-20",
+        "published_on": "2019-11-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2019-12-20",
+        "published_on": "2019-12-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2020-01-20",
+        "published_on": "2020-01-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2020-02-20",
+        "published_on": "2020-02-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2020-03-20",
+        "published_on": "2020-03-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2020-04-20",
+        "published_on": "2020-04-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2021-12-20",
+        "published_on": "2021-12-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2022-01-20",
+        "published_on": "2022-01-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2022-05-20",
+        "published_on": "2022-05-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2022-08-22",
+        "published_on": "2022-08-22",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2023-06-20",
+        "published_on": "2023-06-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2023-08-21",
+        "published_on": "2023-08-21",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2024-02-20",
+        "published_on": "2024-02-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2024-07-22",
+        "published_on": "2024-07-22",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2024-10-21",
+        "published_on": "2024-10-21",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2024-11-20",
+        "published_on": "2024-11-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2024-12-20",
+        "published_on": "2024-12-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-01-20",
+        "published_on": "2025-01-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-02-20",
+        "published_on": "2025-02-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-03-20",
+        "published_on": "2025-03-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-04-21",
+        "published_on": "2025-04-21",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-05-20",
+        "published_on": "2025-05-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-06-20",
+        "published_on": "2025-06-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-07-21",
+        "published_on": "2025-07-21",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-08-20",
+        "published_on": "2025-08-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-09-22",
+        "published_on": "2025-09-22",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-10-20",
+        "published_on": "2025-10-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-11-20",
+        "published_on": "2025-11-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2025-12-22",
+        "published_on": "2025-12-22",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2026-01-20",
+        "published_on": "2026-01-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2026-02-20",
+        "published_on": "2026-02-24",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2026-03-20",
+        "published_on": "2026-03-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2026-04-20",
+        "published_on": "2026-04-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2026-05-20",
+        "published_on": "2026-05-20",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+        "issuer_checked_on": "2026-12-04"
+      },
+      {
+        "candidate_date": "2026-06-22",
+        "published_on": "2026-06-22",
+        "era": "LPR",
+        "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+        "values_matched": true,
+        "issuer_original_check": "VERIFIED",
+        "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+        "issuer_checked_on": "2026-12-04"
+      }
+    ]
+  },
+  "records": [
+    {
+      "era": "BENCHMARK",
+      "published_on": "2006-08-19",
+      "rates_percent": {
+        "within_6m": "5.58",
+        "6m_to_1y": "6.12",
+        "1_to_3y": "6.30",
+        "3_to_5y": "6.48",
+        "over_5y": "6.84"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2404.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2007-03-18",
+      "rates_percent": {
+        "within_6m": "5.67",
+        "6m_to_1y": "6.39",
+        "1_to_3y": "6.57",
+        "3_to_5y": "6.75",
+        "over_5y": "7.11"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2403.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2007-05-19",
+      "rates_percent": {
+        "within_6m": "5.85",
+        "6m_to_1y": "6.57",
+        "1_to_3y": "6.75",
+        "3_to_5y": "6.93",
+        "over_5y": "7.20"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2402.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2007-07-21",
+      "rates_percent": {
+        "within_6m": "6.03",
+        "6m_to_1y": "6.84",
+        "1_to_3y": "7.02",
+        "3_to_5y": "7.20",
+        "over_5y": "7.38"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2401.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2007-08-22",
+      "rates_percent": {
+        "within_6m": "6.21",
+        "6m_to_1y": "7.02",
+        "1_to_3y": "7.20",
+        "3_to_5y": "7.38",
+        "over_5y": "7.56"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2400.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2007-09-15",
+      "rates_percent": {
+        "within_6m": "6.48",
+        "6m_to_1y": "7.29",
+        "1_to_3y": "7.47",
+        "3_to_5y": "7.65",
+        "over_5y": "7.83"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2399.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2007-12-21",
+      "rates_percent": {
+        "within_6m": "6.57",
+        "6m_to_1y": "7.47",
+        "1_to_3y": "7.56",
+        "3_to_5y": "7.74",
+        "over_5y": "7.83"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2398.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2008-09-16",
+      "rates_percent": {
+        "within_6m": "6.21",
+        "6m_to_1y": "7.20",
+        "1_to_3y": "7.29",
+        "3_to_5y": "7.56",
+        "over_5y": "7.74"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200809/t20080918_2397.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2008-10-09",
+      "rates_percent": {
+        "within_6m": "6.12",
+        "6m_to_1y": "6.93",
+        "1_to_3y": "7.02",
+        "3_to_5y": "7.29",
+        "over_5y": "7.47"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200810/t20081009_7203.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2008-10-30",
+      "rates_percent": {
+        "within_6m": "6.03",
+        "6m_to_1y": "6.66",
+        "1_to_3y": "6.75",
+        "3_to_5y": "7.02",
+        "over_5y": "7.20"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200810/t20081030_9105.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2008-11-27",
+      "rates_percent": {
+        "within_6m": "5.04",
+        "6m_to_1y": "5.58",
+        "1_to_3y": "5.67",
+        "3_to_5y": "5.94",
+        "over_5y": "6.12"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200811/t20081127_14372.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2008-12-23",
+      "rates_percent": {
+        "within_6m": "4.86",
+        "6m_to_1y": "5.31",
+        "1_to_3y": "5.40",
+        "3_to_5y": "5.76",
+        "over_5y": "5.94"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/200812/t20081222_508226.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2010-10-20",
+      "rates_percent": {
+        "within_6m": "5.10",
+        "6m_to_1y": "5.56",
+        "1_to_3y": "5.60",
+        "3_to_5y": "5.96",
+        "over_5y": "6.14"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201010/t20101020_1170161.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2010-12-26",
+      "rates_percent": {
+        "within_6m": "5.35",
+        "6m_to_1y": "5.81",
+        "1_to_3y": "5.85",
+        "3_to_5y": "6.22",
+        "over_5y": "6.40"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201012/t20101225_1247524.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2011-02-09",
+      "rates_percent": {
+        "within_6m": "5.60",
+        "6m_to_1y": "6.06",
+        "1_to_3y": "6.10",
+        "3_to_5y": "6.45",
+        "over_5y": "6.60"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201102/t20110208_1291782.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2011-04-06",
+      "rates_percent": {
+        "within_6m": "5.85",
+        "6m_to_1y": "6.31",
+        "1_to_3y": "6.40",
+        "3_to_5y": "6.65",
+        "over_5y": "6.80"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201104/t20110405_1347156.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2011-07-07",
+      "rates_percent": {
+        "within_6m": "6.10",
+        "6m_to_1y": "6.56",
+        "1_to_3y": "6.65",
+        "3_to_5y": "6.90",
+        "over_5y": "7.05"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201107/t20110706_1444099.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2012-06-08",
+      "rates_percent": {
+        "within_6m": "5.85",
+        "6m_to_1y": "6.31",
+        "1_to_3y": "6.40",
+        "3_to_5y": "6.65",
+        "over_5y": "6.80"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201206/t20120608_1846663.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2012-07-06",
+      "rates_percent": {
+        "within_6m": "5.60",
+        "6m_to_1y": "6.00",
+        "1_to_3y": "6.15",
+        "3_to_5y": "6.40",
+        "over_5y": "6.55"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201207/t20120705_1887041.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2014-11-22",
+      "rates_percent": {
+        "within_1y": "5.60",
+        "1_to_5y": "6.00",
+        "over_5y": "6.15"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201411/t20141121_4184540.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2015-03-01",
+      "rates_percent": {
+        "within_1y": "5.35",
+        "1_to_5y": "5.75",
+        "over_5y": "5.90"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201502/t20150228_4678961.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2015-05-11",
+      "rates_percent": {
+        "within_1y": "5.10",
+        "1_to_5y": "5.50",
+        "over_5y": "5.65"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201505/t20150510_5002199.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2015-06-28",
+      "rates_percent": {
+        "within_1y": "4.85",
+        "1_to_5y": "5.25",
+        "over_5y": "5.40"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201506/t20150627_5216868.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2015-08-26",
+      "rates_percent": {
+        "within_1y": "4.60",
+        "1_to_5y": "5.00",
+        "over_5y": "5.15"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201508/t20150825_5512290.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "BENCHMARK",
+      "published_on": "2015-10-24",
+      "rates_percent": {
+        "within_1y": "4.35",
+        "1_to_5y": "4.75",
+        "over_5y": "4.90"
+      },
+      "source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201510/t20151023_5824975.html",
+      "verification": "OFFICIAL_BANK_TABLE_MATCHED",
+      "issuer_original_check": "UNKNOWN"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2019-08-20",
+      "rates_percent": {
+        "1y": "4.25",
+        "over_5y": "4.85"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2019-09-20",
+      "rates_percent": {
+        "1y": "4.20",
+        "over_5y": "4.85"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2019-10-21",
+      "rates_percent": {
+        "1y": "4.20",
+        "over_5y": "4.85"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2019-11-20",
+      "rates_percent": {
+        "1y": "4.15",
+        "over_5y": "4.80"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2019-12-20",
+      "rates_percent": {
+        "1y": "4.15",
+        "over_5y": "4.80"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2019-08-20&strEndDate=2019-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-01-20",
+      "rates_percent": {
+        "1y": "4.15",
+        "over_5y": "4.80"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-02-20",
+      "rates_percent": {
+        "1y": "4.05",
+        "over_5y": "4.75"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-03-20",
+      "rates_percent": {
+        "1y": "4.05",
+        "over_5y": "4.75"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-04-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-05-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-06-22",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-07-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-08-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-09-21",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-10-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-11-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2020-12-21",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2020-01-01&strEndDate=2020-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-01-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-02-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_table_date": "2021-02-22",
+      "date_correction_source": "https://www.chinamoney.com.cn/chinese/rdgz/20210220/1894573.html",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-03-22",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-04-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-05-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-06-21",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-07-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-08-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-09-22",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-10-20",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-11-22",
+      "rates_percent": {
+        "1y": "3.85",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2021-12-20",
+      "rates_percent": {
+        "1y": "3.80",
+        "over_5y": "4.65"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2021-01-01&strEndDate=2021-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-01-20",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-02-21",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-03-21",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-04-20",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-05-20",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.45"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-06-20",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.45"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-07-20",
+      "rates_percent": {
+        "1y": "3.70",
+        "over_5y": "4.45"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-08-22",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-09-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-10-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-11-21",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2022-12-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2022-01-01&strEndDate=2022-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-01-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-02-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-03-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-04-20",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-05-22",
+      "rates_percent": {
+        "1y": "3.65",
+        "over_5y": "4.30"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-06-20",
+      "rates_percent": {
+        "1y": "3.55",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-07-20",
+      "rates_percent": {
+        "1y": "3.55",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-08-21",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-09-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-10-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-11-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2023-12-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2023-01-01&strEndDate=2023-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-01-22",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "4.20"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-02-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "3.95"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-03-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "3.95"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-04-22",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "3.95"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-05-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "3.95"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-06-20",
+      "rates_percent": {
+        "1y": "3.45",
+        "over_5y": "3.95"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-07-22",
+      "rates_percent": {
+        "1y": "3.35",
+        "over_5y": "3.85"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-08-20",
+      "rates_percent": {
+        "1y": "3.35",
+        "over_5y": "3.85"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-09-20",
+      "rates_percent": {
+        "1y": "3.35",
+        "over_5y": "3.85"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-10-21",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-11-20",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2024-12-20",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2024-01-01&strEndDate=2024-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-01-20",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-02-20",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-03-20",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-04-21",
+      "rates_percent": {
+        "1y": "3.10",
+        "over_5y": "3.60"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-05-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-06-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-07-21",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-08-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-09-22",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-10-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-11-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2025-12-22",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2025-01-01&strEndDate=2025-12-31",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-01-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-02-24",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-03-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-04-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-05-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-06-22",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-07-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-08-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-09-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-10-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    },
+    {
+      "era": "LPR",
+      "published_on": "2026-11-20",
+      "rates_percent": {
+        "1y": "3.00",
+        "over_5y": "3.50"
+      },
+      "source_url": "https://www.chinamoney.com.cn/chinese/bklpr/",
+      "verification": "ISSUER_ORIGINAL_MATCHED",
+      "issuer_original_check": "VERIFIED",
+      "bank_source_url": "https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html",
+      "issuer_source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/LprHis?lang=CN&strStartDate=2026-01-01&strEndDate=2026-11-20",
+      "issuer_checked_on": "2026-12-04"
+    }
+  ],
+  "issuer_verification": {
+    "checked_on": "2026-12-04",
+    "LPR": {
+      "matched": 88,
+      "rows": 88,
+      "status": "VERIFIED",
+      "method": "公开网页实际脚本指向的官方历史POST接口，分年度窗口逐日两档比对"
+    },
+    "BENCHMARK": {
+      "matched": 0,
+      "rows": 25,
+      "status": "UNKNOWN"
+    }
+  },
+  "bank_table_corrections": [
+    {
+      "bank_table_date": "2021-02-22",
+      "published_on": "2021-02-20",
+      "source_url": "https://www.chinamoney.com.cn/chinese/rdgz/20210220/1894573.html",
+      "reason": "发行方历史接口与当月原始公告一致；银行汇总页日期有误。"
+    }
+  ]
+}

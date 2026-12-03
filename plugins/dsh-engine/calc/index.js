@@ -1,189 +1,18 @@
-/**
- * Juscite calc — Host half（#113 calc 计算插件建包）。
- *
- * 「算钱/算期」功能点的模型工具面（跨业务域汇集，插件整合矩阵 v3 calc 行）。
- * **本体不在本包**：计算规则本体 = Q03 九族十件计算器（runtime
- * `juscite.legal.calc` 模块，存量不动）与 JC 规则包经桥（juris-calculus，
- * `juscite.mcp.jc`）；#104 移交底稿就绪后 JC 侧流程入包——本包只做工具面
- * （速查查询 / 对拍 runner / 换算），零 HTTP 面（inject 仅 tools）。
- *
- * 三工具（全部 ctx.tools.register → EXACT-NAME → tool-allowlist → 审批门
- * 既有链；缺省 policy=on-request 过 I-3）：
- *
- *   formula_lookup  公式速查——闭集公式/期限/费用条目簿（每条带法条锚与
- *                    口径性质标注 + 指回本体计算器的 q03_method 指针）。
- *                    法条锚已逐字核验的条目标「法源仓逐字核验」；沿承 Q03
- *                    SOURCES 转述口径的条目标「转述口径（Q03 同源）」；
- *                    利率数值不内置（#104 底稿就绪前=UNKNOWN fail-closed）。
- *   calc_crosscheck 对拍 runner——对拍基准用例（inputs+expected）过本包
- *                    确定性算术核（BigInt 整型分，零浮点）逐例比对出
- *                    pass/fail 判决；规则闭集 target 五件（补偿/加班/利息/
- *                    加天数/加月数）。#104 对拍基准底稿（≥20 条）就绪后
- *                    经本 runner 逐例复验。
- *   calc_convert    换算——利率年/月/日比例换算（精确分数+定点串）与
- *                    金额元/分/万/亿单位换算（BigInt，零浮点）。
- *
- * Decimal 铁律（工作区 LegalTech 约束）：金额一律整型分（BigInt），输入
- * 输出均为元字符串（两位小数）；比率用分数（num/den）传递；单次舍入
- * 四舍五入到分；同一输入两次调用逐字节同产出（无时间戳/随机数/时钟）。
- *
- * 诚实边界：本包不代判（是否构成违法解除/违约金酌减/起算日确定等属法律
- * 判断，条目 notes 具名不代判，与 Q03 同纪律）；日期核全部纯日历算术，
- * 节假日顺延需法定节假日历（#99 管家底座范围，本包不内置，条目具名）。
- *
- * @module @juscite/dsh-calc
+/** Juscite calculator plugin. Existing Q03/JC contracts remain authoritative;
+ * #126/#144 add parameterized calculators, verified-source rate references,
+ * local worksheets and an HTTP face in this existing plugin.
+ * Money uses BigInt cents and rational rates. Legal applicability is caller-reviewed.
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { registerCalculatorFace } from './service.js'
+import { calculatePure, PURE_METHODS } from './calculators.js'
+import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, gcd, reduce, fractionToDecimalString, fractionToRoundedString, parseDateStrict, isoOf, addDays, addMonths, servicePeriod } from './arithmetic.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-calc'
 
-/** The tool registry is the only service this row needs (无 HTTP 面). */
-export const inject = ['tools']
-
-/** Build an Error carrying the HTTP status the route wrapper should answer with. */
-function calcError(message, status = 400) {
-  const error = new Error(message)
-  error.calcStatus = status
-  return error
-}
-
-/* --------------------------------------------------------------- 数值核 ---- */
-// Decimal 铁律：金额=整型分（BigInt）；比率=分数（num/den）；单次舍入到分。
-
-const YUAN_RE = /^-?\d+(\.\d{1,2})?$/
-
-/** 元字符串 → 整型分 BigInt（拒绝浮点；两位小数域）。 */
-function parseYuanToCents(value, label) {
-  const raw = String(value ?? '').trim().replace(/[,_\s￥¥元]/g, '')
-  if (!YUAN_RE.test(raw)) throw calcError(`${label}格式非法：${String(value)}（元字符串，最多两位小数，零浮点）`)
-  const negative = raw.startsWith('-')
-  const body = negative ? raw.slice(1) : raw
-  const [intPart, decPart = ''] = body.split('.')
-  const cents = BigInt(intPart) * 100n + BigInt((decPart + '00').slice(0, 2))
-  return negative ? -cents : cents
-}
-
-/** 整型分 BigInt → 元字符串（恒两位小数）。 */
-function centsToYuanString(cents) {
-  const negative = cents < 0n
-  const abs = negative ? -cents : cents
-  const yuan = abs / 100n
-  const fen = abs % 100n
-  return `${negative ? '-' : ''}${yuan}.${fen.toString().padStart(2, '0')}`
-}
-
-/** 非负 BigInt 除法单次四舍五入（半进；仅非负域使用）。 */
-function roundHalfUp(num, den) {
-  return (num * 2n + den) / (den * 2n)
-}
-
-/** 百分比字符串（十进制串，如 3.85 = 3.85%）→ 真实比率分数 { num, den }
- * （除以 100 归一，与 Q03 percentToRational 同语义；零浮点；小数位 ≤8）。 */
-function percentToRational(value, label) {
-  const raw = String(value ?? '').trim().replace(/%\s*$/, '')
-  if (!/^\d+(\.\d+)?$/.test(raw)) throw calcError(`${label}格式非法：${String(value)}（十进制百分比串，如 3.85）`)
-  const [intPart, decPart = ''] = raw.split('.')
-  if (decPart.length > 8) throw calcError(`${label}小数位超界（>8 位）：${raw}`)
-  const num = BigInt(intPart + decPart)
-  const den = (10n ** BigInt(decPart.length)) * 100n
-  return reduce({ num, den })
-}
-
-/** 最大公约数（非负）。 */
-function gcd(a, b) {
-  while (b !== 0n) { const t = a % b; a = b; b = t }
-  return a
-}
-
-/** 分数约分到最简。 */
-function reduce({ num, den }) {
-  const sign = den < 0n ? -1n : 1n
-  const n = num * sign
-  const d = den * sign
-  const g = gcd(n < 0n ? -n : n, d) || 1n
-  return { num: n / g, den: d / g }
-}
-
-/** 分数 → 定点十进制串（places 位以内精确；不能精确表示返回 null）。 */
-function fractionToDecimalString({ num, den }, places) {
-  const negative = num < 0n
-  const n = negative ? -num : num
-  const scale = 10n ** BigInt(places)
-  const scaled = n * scale
-  const q = scaled / den
-  if (q * den !== scaled) return null // 不能在 places 位内精确表示
-  const intPart = q / scale
-  const frac = (q % scale).toString().padStart(places, '0').replace(/0+$/, '')
-  const body = frac === '' ? String(intPart) : `${intPart}.${frac}`
-  return negative ? `-${body}` : body
-}
-
-/** 分数 → 定点十进制串（places 位，四舍五入；必出串）。 */
-function fractionToRoundedString({ num, den }, places) {
-  const negative = num < 0n
-  const n = negative ? -num : num
-  const scale = 10n ** BigInt(places)
-  const q = (n * scale * 2n + den) / (den * 2n) // 非负半进
-  const intPart = q / scale
-  const frac = (q % scale).toString().padStart(places, '0')
-  const body = `${intPart}.${frac}`
-  return negative ? `-${body}` : body
-}
-
-/* --------------------------------------------------------------- 日历核 ---- */
-// 纯日历算术（UTC，无时钟无时区）；期间规则条目在 formula_lookup，本包核
-// 只做日历加法——起算日调整（民法典 201 当日不计入）由调用方按规则先行。
-
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/** 'YYYY-MM-DD' → { y, m, d }（严格真实日历，非法具名 400）。 */
-function parseDateStrict(value, label) {
-  const match = DATE_RE.exec(String(value ?? '').trim())
-  if (match === null) throw calcError(`${label}格式非法：${String(value)}（应为 YYYY-MM-DD）`)
-  const y = Number(match[1]); const m = Number(match[2]); const d = Number(match[3])
-  const roundtrip = new Date(Date.UTC(y, m - 1, d))
-  if (roundtrip.getUTCFullYear() !== y || roundtrip.getUTCMonth() !== m - 1 || roundtrip.getUTCDate() !== d) {
-    throw calcError(`${label}不是真实日历日：${String(value)}`)
-  }
-  return { y, m, d }
-}
-
-/** 日历日 → 'YYYY-MM-DD'。 */
-function isoOf({ y, m, d }) {
-  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-}
-
-/** 起算日 + days 天 → 届满日（纯日历加法）。 */
-function addDays(date, days) {
-  const { y, m, d } = parseDateStrict(date, 'start_date')
-  const due = new Date(Date.UTC(y, m - 1, d + Number(days)))
-  return isoOf({ y: due.getUTCFullYear(), m: due.getUTCMonth() + 1, d: due.getUTCDate() })
-}
-
-/** 起算日 + months 月 → 届满日（到期月对应日；无对应日=月末日，民法典 202 口径）。 */
-function addMonths(date, months) {
-  const { y, m, d } = parseDateStrict(date, 'start_date')
-  const total = (y * 12 + (m - 1)) + Number(months)
-  const ny = Math.floor(total / 12)
-  const nm = total % 12
-  const lastDay = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate()
-  return isoOf({ y: ny, m: nm + 1, d: Math.min(d, lastDay) })
-}
-
-/** 服务期折算：入职→解除整月差（日敏感；解除日早于入职日具名 400）。
- * 折算口径与 Q03 labor.severance 同式：整年数 + 余月数（0-11）。 */
-function servicePeriod(hire, end) {
-  const h = parseDateStrict(hire, 'hire_date')
-  const e = parseDateStrict(end, 'end_date')
-  const days = (Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(h.y, h.m - 1, h.d)) / 86_400_000
-  if (days < 0) throw calcError('解除日早于入职日（hire_date/end_date 倒置）')
-  let months = (e.y - h.y) * 12 + (e.m - h.m)
-  if (e.d < h.d) months -= 1
-  months = Math.max(months, 0)
-  return { full: Math.floor(months / 12), rem: months % 12 }
-}
+export const inject = ['tools', 'connection']
 
 /* ------------------------------------------------------------- 公式条目簿 -- */
 //
@@ -192,9 +21,7 @@ function servicePeriod(hire, end) {
 //     有效版本逐字检索核对条号与规则文字；
 //   转述口径（Q03 同源）= 沿承 runtime juscite.legal.calc SOURCES 的既有
 //     转述口径与其自身核验注记（本包未另做逐字核验，如实标注）。
-// 利率数值不内置：LPR/基准利率数值库 = #104 移交底稿（JC 侧流程）就绪后
-// 进包——数值缺位=UNKNOWN fail-closed，利息类条目一律「利率由调用方提供
-// 并注明来源（rate_source）」。
+// 原公式锚保留其核验档；新增参数方法/数值来源经 catalog/rate_lookup 单列。
 
 const CATEGORY_LABELS = ['补偿赔偿', '加班工资', '利息', '期限时效', '诉讼费用', '收费与大写']
 
@@ -282,7 +109,7 @@ const FORMULAS = [
       { source: '365 日年化·单利算法口径（复利/日数约定须具名政策）', nature: '转述口径（Q03 legal_calc interest.segmented 同式；数学仓附录 J J.6.5 裁决沿承）' },
     ],
     params: ['principal_yuan', 'annual_rate_percent', 'days', 'rate_source（必填）'],
-    calc: { runner_target: 'interest.simple', q03_method: 'interest.segmented', note: '利率数值库（2006-2026 基准→LPR）=#104 移交底稿就绪后进包，当前 UNKNOWN 不内置（fail-closed）；LPR 四倍上限/砍头息/复利等借贷域规则=JC 完整档，不代判。' },
+    calc: { runner_target: 'interest.simple', q03_method: 'interest.segmented', note: '利率参照库见 rate_lookup：逐行官方银行对照，原发行方核验状态单列；超范围 fail-closed；LPR 四倍上限/砍头息/复利等借贷域规则=JC 完整档，不代判。' },
   },
   {
     id: 'interest.delay',
@@ -464,6 +291,61 @@ const EXPECTED_KEY_BY_TARGET = {
   'period.add_months': 'due_date',
 }
 
+export function calculateArithmetic(target, input) {
+  let computed
+  if (target === 'interest.simple') {
+    const principal = parseYuanToCents(input.principal_yuan, 'principal_yuan')
+    if (principal < 0n) throw calcError('principal_yuan 应为非负金额')
+    const rate = percentToRational(input.annual_rate_percent, 'annual_rate_percent')
+    const days = Number(input.days)
+    if (!Number.isInteger(days) || days <= 0) throw calcError('days 应为正整数')
+    const source = String(input.rate_source ?? '').trim()
+    if (source === '') throw calcError('rate_source 必填（利率数值不内置，来源须具名——fail-closed）')
+    const interest = roundHalfUp(principal * rate.num * BigInt(days), rate.den * 365n)
+    computed = { interest_yuan: centsToYuanString(interest), principal_yuan: centsToYuanString(principal), days, rate: `${input.annual_rate_percent}%`, rate_source: source, basis: '本金×年利率×天数÷365（单利，单次四舍五入到分）' }
+  } else if (target === 'labor.severance_n') {
+    const wage = parseYuanToCents(input.monthly_wage_yuan, 'monthly_wage_yuan')
+    if (wage < 0n) throw calcError('monthly_wage_yuan 应为非负金额')
+    const { full, rem } = servicePeriod(input.hire_date, input.end_date)
+    const nMonths = full + (rem >= 6 ? 1 : 0)
+    const halfMonth = rem >= 1 && rem <= 5
+    const nCents = wage * BigInt(nMonths) + (halfMonth ? roundHalfUp(wage, 2n) : 0n)
+    computed = {
+      n_yuan: centsToYuanString(nCents),
+      full_years: full,
+      rem_months: rem,
+      n_months_label: rem === 0 ? `${full} 年整` : rem >= 6 ? `${full} 年 ${rem} 个月（满六个月按一年）` : `${full} 年 ${rem} 个月（加计半个月）`,
+      basis: '劳动合同法 47 条年限折算（未做三倍封顶判断——社平工资口径在 Q03 本体）',
+    }
+  } else if (target === 'labor.overtime_tier') {
+    const wage = parseYuanToCents(input.monthly_wage_yuan, 'monthly_wage_yuan')
+    if (wage < 0n) throw calcError('monthly_wage_yuan 应为非负金额')
+    const tierKey = String(input.tier ?? '')
+    const tier = OVERTIME_TIERS[tierKey]
+    if (tier === undefined) throw calcError(`未知 tier：${tierKey}（闭集：${Object.keys(OVERTIME_TIERS).join('/')}）`)
+    const hours = Number(input.hours)
+    if (!Number.isInteger(hours) || hours <= 0) throw calcError('hours 应为正整数')
+    // 小时工资=月工资/21.75/8 → 每小时分=wage/174；加班费=wage×hours×倍率/174/100
+    const fee = roundHalfUp(wage * BigInt(hours) * tier.num, 174n * 100n)
+    computed = { overtime_yuan: centsToYuanString(fee), tier: tierKey, tier_label: tier.label, hours, basis: '月工资÷21.75÷8×小时×档位倍率（劳动法 44 条口径，单次四舍五入到分）' }
+  } else if (target === 'period.add_days') {
+    const days = Number(input.days)
+    if (!Number.isInteger(days) || days <= 0 || days > 3650) throw calcError('days 应为正整数（≤3650）')
+    const due = addDays(input.start_date, days)
+    computed = { due_date: due, start_date: isoOf(parseDateStrict(input.start_date, 'start_date')), days, basis: '纯日历加法（民法典 201 当日不计入由调用方先行调整起算日）' }
+  } else if (target === 'period.add_months') {
+    const months = Number(input.months)
+    if (!Number.isInteger(months) || months <= 0 || months > 600) throw calcError('months 应为正整数（≤600）')
+    const src = parseDateStrict(input.start_date, 'start_date')
+    const due = addMonths(input.start_date, months)
+    const dueDate = parseDateStrict(due, 'due_date')
+    computed = { due_date: due, start_date: isoOf(src), months, clamped: dueDate.d !== src.d, basis: '到期月对应日为最后一日，无对应日=月末日（民法典 202 口径）' }
+  } else {
+    throw calcError(`未知 target：${target}（闭集：${CROSSCHECK_TARGETS.join('/')}）`)
+  }
+  return computed
+}
+
 /** 单条对拍用例执行：成功=计算判决，输入错=具名 error 判决（不中断整批）。 */
 function runCrosscheckCase(entry, index) {
   const base = { id: String(entry?.id ?? `case-${index + 1}`), target: String(entry?.target ?? '') }
@@ -474,60 +356,11 @@ function runCrosscheckCase(entry, index) {
   const target = base.target
   const input = entry.input
   try {
-    let computed
-    if (target === 'interest.simple') {
-      const principal = parseYuanToCents(input.principal_yuan, 'principal_yuan')
-      if (principal < 0n) throw calcError('principal_yuan 应为非负金额')
-      const rate = percentToRational(input.annual_rate_percent, 'annual_rate_percent')
-      const days = Number(input.days)
-      if (!Number.isInteger(days) || days <= 0) throw calcError('days 应为正整数')
-      const source = String(input.rate_source ?? '').trim()
-      if (source === '') throw calcError('rate_source 必填（利率数值不内置，来源须具名——fail-closed）')
-      const interest = roundHalfUp(principal * rate.num * BigInt(days), rate.den * 365n)
-      computed = { interest_yuan: centsToYuanString(interest), principal_yuan: centsToYuanString(principal), days, rate: `${input.annual_rate_percent}%`, rate_source: source, basis: '本金×年利率×天数÷365（单利，单次四舍五入到分）' }
-    } else if (target === 'labor.severance_n') {
-      const wage = parseYuanToCents(input.monthly_wage_yuan, 'monthly_wage_yuan')
-      if (wage < 0n) throw calcError('monthly_wage_yuan 应为非负金额')
-      const { full, rem } = servicePeriod(input.hire_date, input.end_date)
-      const nMonths = full + (rem >= 6 ? 1 : 0)
-      const halfMonth = rem >= 1 && rem <= 5
-      const nCents = wage * BigInt(nMonths) + (halfMonth ? roundHalfUp(wage, 2n) : 0n)
-      computed = {
-        n_yuan: centsToYuanString(nCents),
-        full_years: full,
-        rem_months: rem,
-        n_months_label: rem === 0 ? `${full} 年整` : rem >= 6 ? `${full} 年 ${rem} 个月（满六个月按一年）` : `${full} 年 ${rem} 个月（加计半个月）`,
-        basis: '劳动合同法 47 条年限折算（未做三倍封顶判断——社平工资口径在 Q03 本体）',
-      }
-    } else if (target === 'labor.overtime_tier') {
-      const wage = parseYuanToCents(input.monthly_wage_yuan, 'monthly_wage_yuan')
-      if (wage < 0n) throw calcError('monthly_wage_yuan 应为非负金额')
-      const tierKey = String(input.tier ?? '')
-      const tier = OVERTIME_TIERS[tierKey]
-      if (tier === undefined) throw calcError(`未知 tier：${tierKey}（闭集：${Object.keys(OVERTIME_TIERS).join('/')}）`)
-      const hours = Number(input.hours)
-      if (!Number.isInteger(hours) || hours <= 0) throw calcError('hours 应为正整数')
-      // 小时工资=月工资/21.75/8 → 每小时分=wage/174；加班费=wage×hours×倍率/174/100
-      const fee = roundHalfUp(wage * BigInt(hours) * tier.num, 174n * 100n)
-      computed = { overtime_yuan: centsToYuanString(fee), tier: tierKey, tier_label: tier.label, hours, basis: '月工资÷21.75÷8×小时×档位倍率（劳动法 44 条口径，单次四舍五入到分）' }
-    } else if (target === 'period.add_days') {
-      const days = Number(input.days)
-      if (!Number.isInteger(days) || days <= 0 || days > 3650) throw calcError('days 应为正整数（≤3650）')
-      const due = addDays(input.start_date, days)
-      computed = { due_date: due, start_date: isoOf(parseDateStrict(input.start_date, 'start_date')), days, basis: '纯日历加法（民法典 201 当日不计入由调用方先行调整起算日）' }
-    } else if (target === 'period.add_months') {
-      const months = Number(input.months)
-      if (!Number.isInteger(months) || months <= 0 || months > 600) throw calcError('months 应为正整数（≤600）')
-      const src = parseDateStrict(input.start_date, 'start_date')
-      const due = addMonths(input.start_date, months)
-      const dueDate = parseDateStrict(due, 'due_date')
-      computed = { due_date: due, start_date: isoOf(src), months, clamped: dueDate.d !== src.d, basis: '到期月对应日为最后一日，无对应日=月末日（民法典 202 口径）' }
-    } else {
-      throw calcError(`未知 target：${target}（闭集：${CROSSCHECK_TARGETS.join('/')}）`)
-    }
+    const computed = PURE_METHODS.includes(target) ? calculatePure(target, input) : calculateArithmetic(target, input)
     const expected = entry.expected
     const key = EXPECTED_KEY_BY_TARGET[target]
     const expectedKeys = Object.keys(expected)
+    if (!expectedKeys.length) return { ...base, pass: false, error: 'CASE_EXPECTED_EMPTY: expected 必须至少指定一个实际计算字段' }
     const unknownKeys = expectedKeys.filter((k) => !(k in computed))
     if (unknownKeys.length > 0) {
       return { ...base, pass: false, computed, expected, error: `CASE_EXPECTED_KEY_UNKNOWN: expected 含计算面未知字段 ${unknownKeys.join(',')}（本 target 计算字段：${key}）` }
@@ -554,7 +387,7 @@ function runCrosscheck(args = {}) {
   const passed = results.filter((r) => r.pass).length
   return {
     mode: 'deterministic',
-    targets: CROSSCHECK_TARGETS,
+    targets: [...CROSSCHECK_TARGETS, ...PURE_METHODS],
     total: results.length,
     passed,
     failed: results.length - passed,
@@ -625,10 +458,11 @@ function runConvert(args = {}) {
 /* ------------------------------------------------------------- 模块四件套 -- */
 
 /**
- * Register the calc plugin tool face (模型工具三件；零 HTTP 面).
+ * Register calculator tools and the existing-plugin HTTP face.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
-export function apply(ctx) {
+export function apply(ctx, config) {
+  registerCalculatorFace(ctx, config, calculateArithmetic)
   ctx.tools.register(defineTool({
     name: 'formula_lookup',
     description:
@@ -668,10 +502,9 @@ export function apply(ctx) {
     name: 'calc_crosscheck',
     description:
       '计算对拍 runner：把对拍基准用例（{id,target,input,expected}）逐例过确定性算术核（BigInt 整型分，零浮点）并比对期望值，'
-      + '输出逐例 pass/fail 判决与汇总。规则闭集 target 五件：interest.simple（单利计息）/labor.severance_n（经济补偿年限折算）/'
-      + 'labor.overtime_tier（加班费单档）/period.add_days（加天数）/period.add_months（加月数，对应日/月末日）。'
+      + '输出逐例 pass/fail 判决与汇总。支持原五个算术 target 和 catalog 中新增插件纯计算 target；target 闭集随输出返回。'
       + '对拍基准底稿（#104 ≥20 条）复验、计算器族回归核对、两实现结果对账时使用；'
-      + '期望值侧来自基准底稿或本体（Q03/JC）既有输出，本工具是独立第二实现侧。同输入两次运行逐字节同产出。',
+      + '期望值必须由调用方从独立底稿提供，不可回填本 runner 输出制造通过。同输入两次运行逐字节同产出。',
     parameters: {
       cases: {
         type: 'array',
@@ -709,7 +542,7 @@ export function apply(ctx) {
     description:
       '计算换算（零浮点）：kind=rate 利率年/月/日比例换算（month=年/12、day=年/365；精确分数+定点串，不能精确表示时给 12 位四舍五入）；'
       + 'kind=money 金额元→分/万/亿精确换算（整型分域，Decimal 铁律）。多档利率表述换算、金额单位换算、对拍用例准备时使用。'
-      + '利率数值库（LPR 历史值）不内置——数值本身须经 formula_lookup 条目锚或调用方提供 rate_source。',
+      + '换算不判断利率真实性；历史参照值与核验状态见 rate_lookup。',
     parameters: {
       kind: { type: 'string', required: true, description: '换算种类（闭集：rate/money）。' },
       value_percent: { type: 'string', description: 'rate 面：百分比十进制串（如 3.85）。' },

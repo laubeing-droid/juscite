@@ -1,10 +1,4 @@
-# Juscite calc bundle layer.
-#
-# Host half of the calc plugin (#113 插件整合矩阵 v3 calc 行建包票): the model
-# tool face for 算钱/算期 — formula_lookup / calc_crosscheck / calc_convert.
-# Pure deterministic functions (BigInt integer cents, zero float); the
-# computation substance stays with the Q03 legal-calc calculators and the JC
-# bridge (本体不动，本包只做工具面). Zero HTTP face (inject 仅 tools).
+# Existing calc plugin: Q03 adapters + parameterized calculation/worksheet face.
 - insert:
     - id: juscite-calc
       name: '@juscite/dsh-calc'

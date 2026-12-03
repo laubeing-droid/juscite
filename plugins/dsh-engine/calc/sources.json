@@ -1,0 +1,58 @@
+{
+  "checked_on": "2026-12-04",
+  "labor_double": {
+    "name": "劳动争议司法解释（二）",
+    "articles": "第六、七、九条",
+    "url": "https://www.ssf.gov.cn/portal/rootfiles/2025/09/01/1758444945387751-1758444945395746.pdf",
+    "nature": "官方公开文本；按月/不足月实际工作日；适用与例外由律师确认"
+  },
+  "non_compete": {
+    "name": "企业实施竞业限制合规指引",
+    "articles": "第十三条",
+    "url": "https://app.www.gov.cn/govdata/gov/202509/13/536638/article.html",
+    "nature": "行政合规指引；30%及最低工资参考，具体协议与司法规则由律师确认"
+  },
+  "annual_leave": {
+    "name": "职工带薪年休假条例",
+    "articles": "第三、五条；企业职工带薪年休假实施办法第五、十二条",
+    "url": "https://xzfg.moj.gov.cn/front/law/detail?LawID=208&Query=",
+    "implementation_url": "https://www.mohrss.gov.cn/xxgk2020/gzk/gz/202112/P020211229590352867273.pdf",
+    "nature": "官方公开文本；资格与排除条件由调用方确认"
+  },
+  "work_injury": {
+    "name": "工伤保险条例（2010修订）",
+    "articles": "第三十三至三十九条、第六十四条",
+    "url": "https://rsj.sh.gov.cn/tgwyxzfgwj_17255/20200617/t0035_1388264.html",
+    "nature": "官方公开文本；认定、等级和属地数据由调用方确认"
+  },
+  "personal_injury": {
+    "name": "人身损害赔偿司法解释（2022修正）",
+    "articles": "第十二、十五、十七、十八条",
+    "url": "https://www.court.gov.cn/fabu/xiangqing/357071.html",
+    "nature": "官方公开文本；实际责任、等级及统计标准由调用方确认"
+  },
+  "traffic": {
+    "name": "调整交强险责任限额公告",
+    "articles": "2020-09-19零时起事故限额",
+    "url": "https://www.nfra.gov.cn/cn/view/pages/ItemDetail.html?docId=928013&itemId=915",
+    "nature": "监管机关公告；适用事故时点与责任状态由调用方确认"
+  },
+  "tax": {
+    "name": "中华人民共和国个人所得税法",
+    "articles": "第六条及税率表一；居民综合所得年度应纳税所得额",
+    "url": "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_901ca8faba104739bbf54e22483e6079.html",
+    "nature": "官方公开文本；以调用方已核税基进行算术，不判断税收居民或扣除资格"
+  },
+  "arithmetic": {
+    "name": "调用方提供的数值和计息约定",
+    "articles": "精确分数/整数分；舍入规则随结果展开",
+    "url": "",
+    "nature": "纯算术，不作法律适用认定"
+  },
+  "court_fee": {
+    "name": "诉讼费用交纳办法",
+    "articles": "第十三、十四、二十条",
+    "url": "https://xzfg.moj.gov.cn/front/law/detail?LawID=1555&Query=",
+    "nature": "国家行政法规库现行公开文本；适用程序和法院核定另行确认"
+  }
+}
