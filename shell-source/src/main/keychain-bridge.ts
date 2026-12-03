@@ -30,6 +30,8 @@ export const KEYCHAIN_WIRE_TAG = 1;
 export const KEYCHAIN_KEY_PREFIX = 'runtime.';
 
 const OPS = new Set(['get', 'set', 'delete']);
+const PRIVACY_PLUGIN_KEY = 'runtime.plugins.juscite.bridge.juscite-workspace.redaction.dataKey.v1';
+const PRIVACY_LEGACY_KEY = 'runtime.redaction.dataKey.v1';
 
 export interface RuntimeKeychainRequest {
   jusciteKeychain: number;
@@ -61,7 +63,17 @@ export async function handleRuntimeKeychainRequest(msg: RuntimeKeychainRequest, 
   const name = msg.name;
   try {
     if (msg.op === 'get') {
-      const value = secrets.get(name);
+      let value = secrets.get(name);
+      // #175 exact credential migration only; plugins gain no global key lookup.
+      if (name === PRIVACY_PLUGIN_KEY) {
+        const legacy = secrets.get(PRIVACY_LEGACY_KEY);
+        if (value !== undefined && legacy !== undefined && value !== legacy) throw new Error('privacy_data_key_conflict');
+        if (value === undefined && legacy !== undefined) {
+          secrets.set(name, legacy);
+          if (secrets.get(name) !== legacy) throw new Error('privacy_data_key_migration_failed');
+          value = legacy;
+        }
+      }
       return { jusciteKeychain: KEYCHAIN_WIRE_TAG, id: msg.id, ok: true, value: value ?? null };
     }
     if (msg.op === 'set') {
