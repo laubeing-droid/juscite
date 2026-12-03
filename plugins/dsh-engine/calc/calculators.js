@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, parseDateStrict, isoOf, addDays, addMonths, fractionToDecimalString, fractionToRoundedString } from './arithmetic.js'
-import { lookupRate, rateData } from './rates.js'
+import { lookupRate, rateData, rateDate } from './rates.js'
 
 export const sources = JSON.parse(readFileSync(new URL('./sources.json', import.meta.url), 'utf8'))
 const money = (value, label) => { const cents = parseYuanToCents(value, label); if (cents < 0n) throw calcError(`${label} 必须非负`); return cents }
@@ -321,7 +321,7 @@ const calculators = {
     if (end <= start) throw calcError('end_date 必须晚于 start_date（计息区间含首不含尾）')
     const principal = money(p.principal_yuan, 'principal_yuan'), era = p.era ?? 'LPR'
     lookupRate({ era, date: start, tenor: p.tenor }, rates); lookupRate({ era, date: end, tenor: p.tenor }, rates)
-    const points = [start, ...rates.filter((row) => row.era === era && row.published_on > start && row.published_on < end).map((row) => row.published_on), end].sort()
+    const points = [start, ...rates.filter((row) => row.era === era && rateDate(row) > start && rateDate(row) < end).map(rateDate), end].sort()
     const intervals = []
     for (let index = 1; index < points.length; index++) {
       const quoted = lookupRate({ era, date: points[index - 1], tenor: p.tenor }, rates)

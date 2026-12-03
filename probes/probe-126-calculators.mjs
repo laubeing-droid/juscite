@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServer } from 'node:http'
 import { spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { calculatePure, PURE_METHODS, CALCULATOR_GROUPS } from '../plugins/dsh-engine/calc/calculators.js'
 import { lookupRate, rateData, fetchOfficialLpr, LPR_SOURCE_URL } from '../plugins/dsh-engine/calc/rates.js'
 import { computeGenericRule } from '../plugins/dsh-engine/schedule-links/period.js'
@@ -56,7 +57,10 @@ await check('all-ten-injury-grades-official-months', () => { for (const [index, 
 await check('old-traffic-failclosed', () => assert.throws(() => calculated('traffic.allocate', { accident_date: '2020-09-18', at_fault: true, responsibility_percent: '100' }), /旧事故/))
 await check('special-no-guessed-multiplier', () => assert.throws(() => calculated('labor.special_overtime', { system: 'irregular' }), /rule_source/))
 await check('table-intake-63', () => { assert.equal(rateData.intake.rows.length, 63); assert.equal(rateData.intake.matched_values, 63); assert.ok(rateData.intake.rows.every((row) => row.values_matched && row.source_url.startsWith('https://www.boc.cn/'))) })
-await check('pending-benchmark-not-promoted', () => assert.throws(() => lookupRate({ era: 'BENCHMARK', date: '2015-10-24' }), /SOURCE_UNVERIFIED/))
+// The real benchmark now has issuer primary evidence. Retain this negative
+// contract with an explicitly synthetic UNKNOWN source, never alter rate facts.
+const pendingRates = [{ era: 'BENCHMARK', effective_on: '2015-10-24', published_on: null, rates_percent: { within_1y: '4.35' }, issuer_primary_check: 'UNKNOWN', issuer_original_check: 'UNKNOWN', verification: 'SYNTHETIC_UNVERIFIED' }]
+await check('pending-benchmark-not-promoted', () => assert.throws(() => lookupRate({ era: 'BENCHMARK', date: '2015-10-24' }, pendingRates), /SOURCE_UNVERIFIED/))
 await check('future-no-extrapolation', () => assert.throws(() => lookupRate({ date: '2026-12-20', candidate: true }), /COVERAGE_MISSING/))
 await check('lpr-two-tenors', () => assert.throws(() => lookupRate({ date: '2026-06-22', tenor: '6m', candidate: true }), /无期限档/))
 await check('issuer-88-rows-verified', () => { assert.equal(rateData.records.filter((row) => row.era === 'LPR' && row.issuer_original_check === 'VERIFIED').length, 88); assert.equal(lookupRate({ date: '2026-06-22' }).rate_percent, '3.00'); assert.equal(lookupRate({ date: '2021-02-20' }).published_on, '2021-02-20') })
@@ -134,8 +138,13 @@ try {
   await check('cancel-does-not-save', async () => { const controller = new AbortController(); controller.abort(); const response = await api('calculate', { method: 'POST', body: JSON.stringify({ method: 'tax.annual', params: { taxable_income_yuan: '100000' }, case_id: 'cancelled' }), signal: controller.signal }); assert.equal(response.status, 400); assert.equal((await (await api('history?case_id=cancelled')).json()).records.length, 0) })
   await check('rate-refresh-fixed-URL-no-case-data', async () => { globalThis.fetch = async (url, options) => { if (String(url) === LPR_SOURCE_URL) { assert.equal(options.body, undefined); assert.equal(options.method, 'POST'); return Response.json({ head: { rep_code: '200' }, records: [{ showDateCN: '2026-11-20', '1Y': '3.00', '5Y': '3.50' }] }) } return fetchOriginal(url, options) }; const response = await post('rates-refresh', {}); assert.equal(response.status, 200); const result = await response.json(); assert.equal(result.latest.published_on, '2026-11-20'); assert.equal(result.latest.issuer_original_check, 'VERIFIED') })
   await check('rate-refresh-failure-retains-snapshot', async () => { globalThis.fetch = async (url, options) => String(url) === LPR_SOURCE_URL ? new Response('changed-page') : fetchOriginal(url, options); assert.equal((await post('rates-refresh', {})).status, 502); assert.equal((await (await api('rates')).json()).latest.published_on, '2026-11-20') })
-  await check('pending-source-refused-by-HTTP-calculation', async () => { const response = await post('calculate', { method: 'interest.reference', params: { principal_yuan: '100000', start_date: '2015-05-11', end_date: '2015-10-24', era: 'BENCHMARK', tenor: '1y' } }); assert.equal(response.status, 400); assert.match((await response.json()).error, /SOURCE_UNVERIFIED/) })
-  await check('candidate-rate-HTTP-explicit', async () => { const response = await api('rates?date=2015-10-24&era=BENCHMARK&candidate=true'); const result = await response.json(); assert.equal(result.quote.rate_percent, '4.35'); assert.equal(result.quote.effective, false) })
+  await check('pending-source-refused-by-HTTP-calculation', async () => {
+    const fixture = ['2026-10-20', '2026-11-20'].map((published_on) => ({ era: 'LPR', published_on, rates_percent: { '1y': '3.00', over_5y: '3.50' }, issuer_primary_check: 'UNKNOWN', issuer_original_check: 'UNKNOWN', verification: 'SYNTHETIC_UNVERIFIED' }))
+    const isolated = new DatabaseSync(env.JUSCITE_CALC_DB)
+    try { isolated.prepare("UPDATE rate_cache SET records=? WHERE id='lpr'").run(JSON.stringify(fixture)) } finally { isolated.close() }
+    const response = await post('calculate', { method: 'interest.reference', params: { principal_yuan: '100000', start_date: '2026-10-20', end_date: '2026-11-20', era: 'LPR', tenor: '1y' } }); assert.equal(response.status, 400); assert.match((await response.json()).error, /SOURCE_UNVERIFIED/)
+  })
+  await check('candidate-rate-HTTP-explicit', async () => { const response = await api('rates?date=2026-11-20&era=LPR&candidate=true'); const result = await response.json(); assert.equal(result.quote.rate_percent, '3.00'); assert.equal(result.quote.effective, false) })
 } finally {
   globalThis.fetch = fetchOriginal
   await host.disposeAll(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve))

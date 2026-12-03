@@ -84,7 +84,9 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 
 ## 来源与覆盖
 
-`rate-data.json` 保留原63行逐行银行对照、原日期与纠正注记。LPR补齐2019-08-20至2026-11-20全部88次公布值，逐日两档与[全国银行间同业拆借中心](https://www.chinamoney.com.cn/chinese/bklpr/)公开历史接口（POST，按一年窗口）匹配。原63行中的38条LPR已核发行方；25条历史基准虽与银行官方表逐值一致，发行方原始公告仍为 UNKNOWN，默认拒绝自动计算，不能称有效库全验。
+`rate-data.json` 保留原63行逐行银行对照、原日期与纠正注记。LPR补齐2019-08-20至2026-11-20全部88次公布值，逐日两档与[全国银行间同业拆借中心](https://www.chinamoney.com.cn/chinese/bklpr/)公开历史接口（POST，按一年窗口）匹配。25条历史基准的实际113档（19×5＋6×3）逐值匹配[人民银行货币政策司官方历史表](https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125440/125838/125888/2968985/index.html)，并与[发行方自编读本](https://guiyang.pbc.gov.cn/guiyang/113337/114084/3540759/2018051811593716305.pdf)PDF第44/45页（印刷37/38页）互证，`issuer_primary_check:VERIFIED`，可用于所选参考序列算术。原63条的发行方数值现为63/63，扩展LPR后总计113行。
+
+官方历史表不是25条各自的当日公告。`issuer_source_kind:ISSUER_OFFICIAL_HISTORY_TABLE`明确来源；原始当日公告仅2007-09-15另获原件，其余24条`issuer_original_check:UNKNOWN`。25条首次公布日期均UNKNOWN：基准记录`published_on:null`、`effective_on`为官表调整日，查询另回`reference_on/date_basis`；LPR仍按`published_on`。历史表网页日期2015-10-24不充当各次公布日。未知来源的合成负例仍验证默认拒算、显式候选`effective:false`；不把数值核验称为个案法律适用验收。
 
 两项日期纠正均留字段与原来源：原候选2026-02-20应为2026-02-24；银行汇总页2021-02-22应为2021-02-20，后者同时核[发行方原始公告](https://www.chinamoney.com.cn/chinese/rdgz/20210220/1894573.html)。公布日之后超过最后已获取节点拒绝外推；不以“上月不变”填未来行。刷新只取公开发行方接口，再与已存历史按公布日合并，保留历史。
 
