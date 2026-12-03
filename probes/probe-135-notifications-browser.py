@@ -59,7 +59,7 @@ with sync_playwright() as p:
         expect(dialog.locator('article')).to_have_count(1)
         dialog.get_by_role('button', name='标为已读：合成期限', exact=True).click()
         expect(dialog.locator('article')).to_have_count(0)
-        check('unread filter stacks with category and row read updates list', lambda: verify('当前没有符合筛选条件' in dialog.inner_text()))
+        check('unread filter stacks with category and row read updates list', lambda: expect(dialog).to_contain_text('当前没有符合筛选条件'))
         dialog.get_by_role('tab', name=re.compile('^待办')).click()
         expect(dialog.locator('article')).to_have_count(20)
         row = dialog.locator('article').first
