@@ -432,8 +432,8 @@ const RESEARCH_SCHEMA = {
  * Register the workspace plugin: the tools and the HTTP API.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
-export function apply(ctx) {
-  mountBackupRoutes(ctx)
+export function apply(ctx, config = {}) {
+  mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:

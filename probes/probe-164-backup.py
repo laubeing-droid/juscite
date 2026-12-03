@@ -135,8 +135,8 @@ def main():
             db.commit()
         before = worker.digest_file(db_file)
         original_merge = worker.merge_database
-        def failing_merge(local, incoming, report, key):
-            original_merge(local, incoming, report, key)
+        def failing_merge(local, incoming, report, key, excluded=()):
+            original_merge(local, incoming, report, key, excluded)
             if key == "cases-db":
                 raise RuntimeError("synthetic merge failure")
         worker.merge_database = failing_merge
@@ -225,6 +225,7 @@ def main():
         with closing(sqlite3.connect(fts_local)) as db:
             check("FTS merge preserves existing rows and rebuilds virtual indexes", list(db.execute("SELECT rowid,body FROM search ORDER BY rowid")) == [(1, "local retained"), (2, "new searchable")]
                   and db.execute("SELECT count(*) FROM search WHERE search MATCH 'searchable'").fetchone()[0] == 1)
+        asset_scope_tests(root, child.pid)
         if "--large" in sys.argv:
             large_export(root)
         print(f"probe-164-backup PASS {checks}/{checks}", flush=True)
@@ -277,6 +278,82 @@ def large_export(root):
         print("MEASURE largePeakWorkingSetBytes=" + str(memory.PeakWorkingSetSize), flush=True)
     print("MEASURE largeBytes=" + str(size) + " elapsedSeconds=" + str(round(time.monotonic() - started, 3))
           + " archiveBytes=" + str(Path(result["archive"]).stat().st_size) + " snapshotLockMs=" + str(result["snapshotLockMs"]), flush=True)
+
+
+def asset_scope_tests(root, stopped_pid):
+    knowledge = root / "custom-knowledge-data"
+    wiki = knowledge / "svc" / "team" / "one"
+    wiki.mkdir(parents=True)
+    private = knowledge / "ssh-keys"
+    private.mkdir()
+    (private / "id_ed25519").write_text("SYNTHETIC-PRIVATE-KEY-NOT-FOR-EXPORT", encoding="utf-8")
+    (wiki / "source.md").write_text("合成知识原件", encoding="utf-8")
+    metadata = root / "custom-knowledge-metadata.db"
+    secret = "SYNTHETIC-DB-CREDENTIAL-NOT-FOR-EXPORT"
+    with closing(sqlite3.connect(metadata)) as db:
+        db.executescript("PRAGMA journal_mode=WAL; CREATE TABLE knowledge_wiki(wiki_id TEXT PRIMARY KEY,service_id TEXT,team_id TEXT,title TEXT);"
+                         "CREATE TABLE knowledge_source_credential(id TEXT PRIMARY KEY,cred_secret TEXT);"
+                         "CREATE TABLE llm_binding(id TEXT PRIMARY KEY,api_key TEXT);")
+        db.execute("INSERT INTO knowledge_wiki VALUES('one','svc','team','backup title')")
+        db.execute("INSERT INTO knowledge_source_credential VALUES('one',?)", (secret,))
+        db.execute("INSERT INTO llm_binding VALUES('one',?)", (secret,))
+        db.commit()
+    with closing(sqlite3.connect(wiki / "index.db")) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE VIRTUAL TABLE wiki_fts USING fts5(body)")
+        db.execute("INSERT INTO wiki_fts(rowid,body) VALUES(1,'synthetic searchable')")
+        db.commit()
+    stores = {
+        "knowledge-db": {"kind": "database", "path": str(metadata), "credentialTables": ["knowledge_source_credential", "llm_binding"]},
+        "knowledge-files": {"kind": "directory", "path": str(knowledge), "exclude": ["ssh-keys"], "nestedDatabaseNames": ["index.db"], "knowledgeWikiFiles": True},
+        "plugin-configuration": {"kind": "configuration", "restoreKey": "plugins", "value": {"version": 1, "plugins": [{"source": "knowledge"}]}},
+        "shell-settings": {"kind": "configuration", "restoreKey": "shell-settings", "value": {"theme": "dark"}},
+    }
+    exported = worker.export_backup(stores, root / "knowledge-export")
+    with zipfile.ZipFile(exported["archive"]) as archive:
+        rows = list(worker.entries(archive, stores))
+        check("knowledge private-key directory is never archived", not any("ssh-keys" in name for name in archive.namelist()))
+        db_bytes = archive.read("stores/knowledge-db/data.db")
+        check("knowledge exported SQLite bytes contain no credential values", secret.encode() not in db_bytes)
+        image = root / "clean-knowledge.db"
+        image.write_bytes(db_bytes)
+        with closing(sqlite3.connect(image)) as db:
+            check("credential tables retain schema but export no rows", all(db.execute("SELECT count(*) FROM " + table).fetchone()[0] == 0 for table in ["knowledge_source_credential", "llm_binding"]))
+        nested = next(row for row in rows if row["relative"].endswith("index.db"))
+        check("nested KS index is a SQLite snapshot, not a plain WAL-torn file", nested["kind"] == "database" and nested["counts"]["wiki_fts"] == 1)
+        check("public plugin and shell configuration snapshots are included", sum(row["kind"] == "configuration" for row in rows) == 2)
+    local_secret = "SYNTHETIC-LOCAL-CREDENTIAL-RETAINED"
+    with closing(sqlite3.connect(metadata)) as db:
+        db.execute("UPDATE knowledge_wiki SET title='local later title'")
+        db.execute("UPDATE llm_binding SET api_key=?", (local_secret,))
+        db.execute("UPDATE knowledge_source_credential SET cred_secret=?", (local_secret,))
+        db.commit()
+    missing_original = wiki / "source.md"
+    missing_original.unlink()
+    skipped_archive = root / "knowledge-skipped-originals.zip"
+    rewrite_zip(exported["archive"], skipped_archive,
+                lambda name, content: b"synthetic corrupt skipped original" if name.endswith(("/source.md", "/index.db")) else content)
+    skipped_plan = worker.prepare_restore(stores, skipped_archive, root / "knowledge-skipped-plan", "merge")
+    worker.apply_restore(stores, skipped_plan["plan"], root / "knowledge-rollbacks", stopped_pid)
+    check("same-wiki merge does not read skipped raw originals or FTS images", not missing_original.exists())
+    with closing(sqlite3.connect(metadata)) as db:
+        check("same-wiki merge keeps current metadata and credentials", db.execute("SELECT title FROM knowledge_wiki").fetchone()[0] == "local later title"
+              and db.execute("SELECT api_key FROM llm_binding").fetchone()[0] == local_secret)
+    protected_stores = {**stores, "knowledge-db": {**stores["knowledge-db"], "ownerPid": os.getpid()}}
+    live_plan = worker.prepare_restore(protected_stores, exported["archive"], root / "knowledge-live-plan", "replace")
+    rejects("backup_runtime_active", lambda: worker.apply_restore(protected_stores, live_plan["plan"], root / "knowledge-rollbacks", stopped_pid))
+    prepared = worker.prepare_restore(stores, exported["archive"], root / "knowledge-plan", "replace")
+    result = worker.apply_restore(stores, prepared["plan"], root / "knowledge-rollbacks", stopped_pid)
+    with closing(sqlite3.connect(metadata)) as db:
+        check("KS business rows restore while current credentials stay local", db.execute("SELECT title FROM knowledge_wiki").fetchone()[0] == "backup title"
+              and db.execute("SELECT api_key FROM llm_binding").fetchone()[0] == local_secret
+              and db.execute("SELECT cred_secret FROM knowledge_source_credential").fetchone()[0] == local_secret)
+    with closing(sqlite3.connect(wiki / "index.db")) as db:
+        check("restored KS nested FTS index remains queryable", db.execute("SELECT count(*) FROM wiki_fts WHERE wiki_fts MATCH 'searchable'").fetchone()[0] == 1)
+    check("configuration restore is handed to its owners before restart", result["configurationPending"] is True
+          and {item["restoreKey"] for item in result["configuration"]} == {"plugins", "shell-settings"})
+    unsafe = worker.export_backup({"knowledge-db": {"kind": "database", "path": str(metadata)}}, root / "unsafe-old-style-knowledge")
+    rejects("backup_credentials_present", lambda: worker.prepare_restore(stores, unsafe["archive"], root / "unsafe-knowledge-plan", "replace"))
 
 
 if __name__ == "__main__":

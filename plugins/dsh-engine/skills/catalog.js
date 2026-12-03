@@ -1443,6 +1443,16 @@ export function mountCatalogFace(ctx, service, json) {
 
   // GET /state（原 capabilities.skills 块；非阻塞——永不等待首载）。
   route('/state', ['GET', 'HEAD'], async () => capabilityStateOf(service))
+  // #148/#164: storage owners publish resolved locations, never model settings.
+  route('/backup-scope', ['GET', 'HEAD'], async () => ({
+    ok: true,
+    directories: {
+      ...(service.ownedSkillDirectories ?? {}),
+      user: service.locations.userSkillRoot,
+      custom: service.locations.customRoot,
+      trash: service.locations.trashRoot,
+    },
+  }))
 
   // GET /diagnostics（原 /v1/runtime/tools skills 块；await 首载）。
   route('/diagnostics', ['GET', 'HEAD'], async () => {
