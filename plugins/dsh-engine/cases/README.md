@@ -211,3 +211,13 @@ node probes/probe-174-couriers.mjs为33项真实cases/data-provider/Butler合成
 names只读cases.party/opponent、case_parties.name及clients.names全量集合，去空/去重/按Unicode字符数至少3字，返回scope=registered-case-and-client-names、minimumLength=3及sourceCounts；不读联系方式、证件/电话、地址或画像列，不返回脱敏映射。它只是有限辅助姓名替换的登记名称来源，不等同于完整脱敏。
 
 node probes/probe-142-intake.mjs为34项真实三拥有者HTTP，覆盖人审前不建案、未知金额、来源元数据/日期、取消恢复/归档、原冲突闸、真实主体关联、待办部分失败重试、双HTTP并发幂等、人工状态不覆盖、原库重开与105名册全量辅助姓名源排除其他字段。识别器/模型/视觉/OCR/正常录入页及整包准入由对应拥有者另行联验，本来源探针不冒充整票完成。
+
+### 案件结案来源费用（#167）
+
+主档补procedure_code（程序代字，未知可空）及closure_fee_id/closure_fee_sync/closure_fee_error引用与传输回执三列。金额/实际收付仍仅在原calc.db fees，标的额amount_cents与约定代理费agency_fee_cents分别登记，引用/回执字段不由主档编辑请求写入。原workbench/save在真实结案状态/日期提交后才调用现fees/source-close，来源键case:<id>:closed；日期或约定费用未知不猜，不把标的额或未知自动变0，明确无偿填0可登记。
+
+新增一组GET/HEAD/POST /workbench/closure-fee：GET?id读唯一费用拥有者实际记录，POST{id}补记来源。cases从106至107，工具不变。失败已结案事实保留并显示pending；并发重试复用同一来源费，不覆盖人工到账、金额变更或删除墓碑。主档约定与实际台账金额不同仅提示复核，不猜哪一方发生变更。默认应收，不把结案日当实际到账日。已归档但无明确结案日期不提前入账。
+
+案件正常页有独立结案费用回执、补记与精确跳营收台账的真实来源ID入口；重开从原台账读取实际到账日及收付状态，墓碑已确认后不显示自动复活入口。刷新读取当前选中详情，编辑草稿中不丢弃未保存表单。退出会中止本次本机回环并等待处理完再关库；只透传当前准入cookie到127.0.0.1，禁止重定向，无全局凭据回退。
+
+node probes/probe-167-case-fees.mjs为15项真实cases/calc HTTP，node probes/probe-167-case-fees-ui.mjs为10项正常案件/营收页链。两者仅结案代理费及程序代字链，不把通过这些探针当作#167模板/节点/期限/庭期全票已完成；其余接线另行验证。完整安装与保护准入同候选NOT_RUN。
