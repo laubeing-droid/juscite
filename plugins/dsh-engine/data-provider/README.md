@@ -22,6 +22,10 @@ Juscite 案件/日程读面的**提供方插件**（#122 步6，验收⑤；来�
 
 ## 数据源 = 回环，不开 runtime 后门
 
+专利工作台的 `GET /patents?q=&field=&page=&pageSize=` 原样回环
+`/api/juscite-patent/search`，沿当前会话与拒绝跳转的同一读面。范围只为用户明确导入的
+本地著录记录，来源、分页覆盖及 `legalIdentity: UNVERIFIED` 均保留；不冒充官方全库。
+
 插件进程内发 HTTP 到本 runtime（`127.0.0.1:<port>`），走标准 Bearer 鉴权面
 （`--insecure` 态免凭据）。地址/凭据由 serve-entry 挂载前注入进程环境：
 

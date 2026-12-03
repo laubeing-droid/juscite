@@ -12,6 +12,7 @@
     { "source": "knowledge" },
     { "source": "calc" },
     { "source": "butler" },
-    { "source": "viz" }
+    { "source": "viz" },
+    { "source": "patent" }
   ]
 }

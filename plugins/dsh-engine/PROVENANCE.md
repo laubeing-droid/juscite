@@ -848,3 +848,9 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - 净室做法参照：容量先算、原文子序列、语义泳道、同一 SVG 母版导出。只读当前 capacity.py 前100行，Git blob `8237e71831f45b530242c8bda13de664425a9dc2`，无源文件、函数表达、示例原文或外部模板转入产品。Juscite 自写1060px几何、来源合同及序列化，不链接/打包该仓源码。
 - 合法已有依赖：随包 Office Python 的 python-pptx 1.0.2（MIT），按原依赖与许可链使用；没有引入第三方 pptx skill 或新的二进制渲染器。
 - Visio 坐标和字体元数据依 [Microsoft 公开格式](https://learn.microsoft.com/en-us/office/client-developer/visio/ellipse-row-geometry-section)、[字体表](https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-vsdx/96277f82-5231-4f46-bd64-e0e5a496df19) 独立实现。XML/OPC结构及随包 Python 回读是格式证据，外部 Office 桌面打开另记 NOT_RUN。
+
+## #131 专利工作台
+
+- 按111底稿与131归家裁决，净室实现现有案件域P包 `@juscite/dsh-patent`，交底、申请、审查答复均为需人工核对的草稿；未复制竞品源码、模板或既成文本。
+- 著录检索仅消费用户明确导入的记录及来源元数据，数据读面为 `data-provider/patents` → 同一个P专利库。没有自行接入CNIPA或商业抓取通道，也未把有限本地库标成官方全量。
+- 收费表核对来源为[国家知识产权局服务指南](https://www.cnipa.gov.cn/module/download/down.jsp?colID=1518&i_ID=205552)，适用性与法律结论另待人工核对。五维估值是自设启发式，不是法定估值。
