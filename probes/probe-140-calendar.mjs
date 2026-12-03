@@ -2,15 +2,16 @@
 /** Actual owning SQL/G2/R calendar/M21 + real RFC libraries; all accounts/traffic are synthetic 127 fixtures. */
 import {spawnSync}from'node:child_process'
 import{createServer}from'node:http'
+import{createServer as createSecureServer}from'node:https'
 import{createRequire}from'node:module'
-import{mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync,copyFileSync}from'node:fs'
+import{mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync,copyFileSync,existsSync}from'node:fs'
 import{join,dirname,resolve,basename}from'node:path'
 import{tmpdir}from'node:os'
 import{fileURLToPath,pathToFileURL}from'node:url'
 const REPO=fileURLToPath(new URL('..',import.meta.url)),SELF=fileURLToPath(import.meta.url)
 if(process.argv[2]!=='--worker'){
   const root=mkdtempSync(join(tmpdir(),'juscite-140-'));let status=1
-  try{const env=Object.fromEntries(['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','COMSPEC','PATHEXT'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]));Object.assign(env,{HOME:root,USERPROFILE:root,APPDATA:join(root,'roaming'),LOCALAPPDATA:join(root,'local'),JUSCITE_SKIP_LOCAL_ENV:'1'});status=spawnSync(process.execPath,[SELF,'--worker',root],{env,windowsHide:true,stdio:'inherit',timeout:240000}).status??1}
+  try{const env=Object.fromEntries(['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','COMSPEC','PATHEXT'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]));const generated=spawnSync('py',['-3',join(REPO,'probes/probe-140-tls.py'),root],{env,windowsHide:true,stdio:'inherit'});if(generated.status!==0)throw Error('synthetic_certificate_generation_failed');Object.assign(env,{HOME:root,USERPROFILE:root,APPDATA:join(root,'roaming'),LOCALAPPDATA:join(root,'local'),JUSCITE_SKIP_LOCAL_ENV:'1',NODE_EXTRA_CA_CERTS:join(root,'synthetic-calendar-cert.pem')});status=spawnSync(process.execPath,[SELF,'--worker',root],{env,windowsHide:true,stdio:'inherit',timeout:240000}).status??1}
   finally{if(dirname(resolve(root))!==resolve(tmpdir())||!basename(root).startsWith('juscite-140-'))throw Error('probe_root_invalid');rmSync(root,{recursive:true,force:true,maxRetries:15,retryDelay:100})}process.exit(status)
 }
 const root=process.argv[3],build=join(REPO,'runtime','.probe-build-140-'+process.pid)
@@ -23,7 +24,7 @@ const {openTasksBoardDatabase,createTasksBoardService}=await import('../plugins/
 const require=createRequire(join(REPO,'runtime/package.json')),ICAL=(await import(pathToFileURL(require.resolve('ical.js')).href)).default,{Solar}=require('lunar-javascript')
 const router=new Router(),annual=mountDeadlineLawModule(router),store=openStore(join(root,'host')),bus=new EventBus(store),gate=new AirplaneGateStore(join(root,'gate.db'))
 const secrets=new Map(),keychain={get:async key=>secrets.get(key)||null,set:async(key,value)=>{secrets.set(key,value)},delete:async key=>{secrets.delete(key)}}
-let now=Date.parse('2026-11-26T01:00:00Z'),networkCalls=0,trapCalls=0,origin,reportIncomplete=false,force412=false,sequence=0
+let now=Date.parse('2026-11-26T01:00:00Z'),networkCalls=0,trapCalls=0,origin,davOrigin,reportIncomplete=false,force412=false,sequence=0,credentialCalls=0
 const auth=createAccessService({dataDir:join(root,'access'),keychain,now:()=>now}),setup=await auth.handle(new Request('http://127.0.0.1/api/juscite-workspace/access/setup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'synthetic140',password:'Synthetic-only-password-140',confirmPassword:'Synthetic-only-password-140'})}))
 const cookie=setup.headers.get('set-cookie')?.split(';')[0]
 const elevated=await auth.handle(new Request('http://127.0.0.1/api/juscite-workspace/access/step-up',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({currentPassword:'Synthetic-only-password-140'})}));check('real-synthetic-owner-stepup',elevated.status===200)
@@ -35,12 +36,13 @@ const remote=new Map(),escape=value=>String(value).replace(/&/g,'&amp;').replace
 const eventText=(uid='external-1',summary='合成外部日程')=>'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Synthetic//Calendar//ZH\r\nBEGIN:VEVENT\r\nUID:'+uid+'\r\nDTSTAMP:20261126T010000Z\r\nDTSTART:20261127T020000Z\r\nSUMMARY:'+summary+'\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
 remote.set('/calendars/test/work/foreign.ics',{text:eventText(),etag:'"external-1"'})
 const multistatus=rows=>'<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'+rows.map(row=>'<d:response><d:href>'+escape(row.href)+'</d:href><d:propstat><d:prop>'+row.props+'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').join('')+'</d:multistatus>'
-const server=createServer(async(req,res)=>{
+const handler=async(req,res)=>{
   const send=(value,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value))},xml=rows=>{res.writeHead(207,{'content-type':'application/xml'});res.end(multistatus(rows))}
   try{const url=new URL(req.url,origin);let raw='';for await(const chunk of req)raw+=chunk
     if(url.pathname==='/trap'){trapCalls++;res.end('not allowed');return}
     if(url.pathname.startsWith('/dav')||url.pathname.startsWith('/principals')||url.pathname.startsWith('/calendars')||url.pathname.endsWith('.ics')){
       networkCalls++;if(req.headers.cookie)throw Error('calendar-network-received-session-cookie')
+      if(req.headers.authorization===('Basic '+Buffer.from('synthetic-user:synthetic-password').toString('base64')))credentialCalls++
       if(url.pathname==='/redirect.ics'){res.writeHead(302,{location:origin+'/trap'});res.end();return}
       if(url.pathname==='/subscribe.ics'){res.end(eventText('subscription-1'));return}
       if(req.method==='PROPFIND'){
@@ -58,7 +60,8 @@ const server=createServer(async(req,res)=>{
     if(url.pathname.endsWith('/juscite-cases/workbench/case')){const id=url.searchParams.get('id');return send({case:{id,title:id==='case-a'?'合成甲案':'合成乙案',caseNo:id==='case-a'?'合成A号':'合成B号',party:id==='case-a'?'合成甲方':'合成乙方'},nodes:[]})}
     const route=host.connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''));if(!route)return send({error:'not_found'},404);const reply=await route.fetch(new Request(origin+req.url,{method:req.method,headers:req.headers,...(raw?{body:raw}:{})}));return send(await reply.json(),reply.status)
   }catch(error){send({error:error.message},error.status||500)}
-})
+}
+const server=createServer(handler),davServer=createSecureServer({cert:readFileSync(join(root,'synthetic-calendar-cert.pem')),key:readFileSync(join(root,'synthetic-calendar-key.pem'))},handler)
 const api=async(path,body,withCookie=true)=>{const result=await fetch(origin+'/v1/dsh/plugin-api/api/juscite-schedule-links'+path,{method:body===undefined?'GET':'POST',headers:{...(withCookie?{cookie}:{}),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});return{status:result.status,data:await result.json()}}
 const fixture=join(root,'fixture');mkdirSync(fixture)
 const production=JSON.parse(readFileSync(join(REPO,'plugins/dsh-engine/schedule-links/package.json'),'utf8'))
@@ -68,6 +71,7 @@ for(const file of ['board.js','calendar.js','period.js'])copyFileSync(join(REPO,
 writeFileSync(join(fixture,'index.js'),`import{mountBoardFace}from'./board.js';import{mountTasksFace}from${JSON.stringify(pathToFileURL(join(REPO,'plugins/dsh-engine/butler/tasks.js')).href)};export const name='calendar-probe';export const inject=['connection','keychain'];export function apply(ctx,config){mountBoardFace(ctx,config,{now:()=>new Date('2026-11-26T01:00:00Z')});mountTasksFace(ctx,config)}`)
 try{
   await new Promise(done=>server.listen(0,'127.0.0.1',done));origin='http://127.0.0.1:'+server.address().port;process.env.JUSCITE_RUNTIME_URL=origin;process.env.JUSCITE_RUNTIME_TOKEN='synthetic-only'
+  await new Promise(done=>davServer.listen(0,'127.0.0.1',done));davOrigin='https://127.0.0.1:'+davServer.address().port
   const mounted=await host.mountPackage(fixture,{config:{boardDbPath:dbPath,tasksDbPath:taskDbPath,baseUrl:origin}});check('actual-G2-calendar-owner-mounted',mounted[0]?.status==='started')
   check('original-eleven-board-deadline-routes-retain-order',host.connectionFetchRoutesList().slice(0,11).at(-1)?.path.endsWith('/deadlines/state'))
   let result=await api('/hearings/save',{type:'谈话',date:'2026-11-27',time:'10:30',caseId:'case-a',court:'合成法院',courtroom:'合成法庭一',chiefJudge:'合成审判长',judge:'合成法官',clerk:'合成书记员',notes:'合成备注'}),hearing=result.data.hearing
@@ -100,7 +104,7 @@ try{
   const recurring=eventText('recurring','折叠长标题').replace('DTSTART:20261127T020000Z','DTSTART:20261127T020000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20261128T020000Z');await api('/ics/import',{text:recurring});const occurrences=calendar.external('2026-11-26','2026-11-30');check('RFC-library-recurrence-and-exdate',occurrences.events.filter(row=>row.uid==='recurring').length===2&&occurrences.issues.length===0)
   check('invalid-ICS-atomic-no-empty-success',(await api('/ics/import',{text:'not a calendar'})).status===400)
   result=await api('/calendars/connect',{kind:'caldav',name:'合成账户',url:origin+'/dav/',username:'synthetic-user',password:'synthetic-password'});check('password-requires-HTTPS-no-network',result.status===400&&networkCalls===0);if(result.status!==400)console.log('public-error='+JSON.stringify(result))
-  result=await api('/calendars/connect',{kind:'caldav',name:'合成账户',url:origin+'/dav/'});const connection=result.data.connection;check('actual-tsdav-RFC-discovery-two-calendars',connection?.calendars.length===2);if(!connection)console.log('public-error='+JSON.stringify(result))
+  result=await api('/calendars/connect',{kind:'caldav',name:'合成账户',url:davOrigin+'/dav/',username:'synthetic-user',password:'synthetic-password'});const connection=result.data.connection;check('actual-tsdav-RFC-discovery-two-calendars-over-TLS',connection?.calendars.length===2&&credentialCalls===3);if(!connection)console.log('public-error='+JSON.stringify(result))
   check('normal-state-never-returns-private-address-or-credentials',!JSON.stringify(result.data).includes(origin)&&!JSON.stringify(result.data).includes('password')&&!JSON.stringify(result.data).includes('username'))
   const selected=connection.calendars.find(row=>row.name==='合成work');await api('/calendars/select',{id:connection.id,selectedIds:[selected.id],defaultId:selected.id})
   result=await api('/calendars/sync',{id:connection.id});check('real-REPORT-pull-plus-conditional-PUT-default-calendar',result.data.complete&&result.data.imported===1&&result.data.pushed===2&&remote.size===3)
@@ -118,14 +122,16 @@ try{
   result=await api('/calendars/sync',{id:connection.id});const otherPath=[...remote].find(([,item])=>item.text.includes(other.uid))[0];remote.delete(otherPath);result=await api('/calendars/sync',{id:connection.id});check('remote-delete-only-cancels-known-unmodified-hearing',hearings.get(other.id).status==='cancelled'&&result.data.pulled===1)
   const source=(await api('/notification-sources')).data;check('hearing-source-is-real-and-closed-states-do-not-remind',source.available.hearing===true&&source.hearing.length===2&&aggregateNotifications(source,'2026-11-26').filter(row=>row.kind==='hearing').length===0)
   result=await api('/calendars/connect',{kind:'ics',name:'合成重定向',url:origin+'/redirect.ics'});const redirectId=result.data.connection.id;result=await api('/calendars/sync',{id:redirectId});check('redirect-refused-session-and-calendar-secrets-stay-local',result.status===503&&trapCalls===0)
-  result=await api('/calendars/connect',{kind:'ics',name:'合成订阅',url:origin+'/subscribe.ics'});const subscription=result.data.connection;result=await api('/calendars/sync',{id:subscription.id});check('public-ICS-subscription-imports-only-external',result.data.created===1)
+  result=await api('/calendars/connect',{kind:'ics',name:'合成订阅',url:davOrigin+'/subscribe.ics?private=synthetic-calendar-secret-140'});const subscription=result.data.connection;result=await api('/calendars/sync',{id:subscription.id});check('private-ICS-subscription-imports-only-external',result.data.created===1)
   check('ICS-subscription-cannot-be-write-default',(await api('/calendars/select',{id:subscription.id,selectedIds:subscription.calendars.map(row=>row.id),defaultId:subscription.calendars[0].id})).status===400)
   const serialized=db.prepare('SELECT group_concat(calendar_json) text FROM schedule_event').get().text||'';check('SQL-and-normal-status-exclude-connection-secrets',!serialized.includes(origin)&&!(await api('/calendars/status')).data.connections.some(row=>row.url||row.password||row.username)&&[...secrets.values()].some(value=>value.includes(origin)))
+  const sensitive=['synthetic-user','synthetic-password','synthetic-calendar-secret-140'],sqlFiles=[dbPath,dbPath+'-wal'].filter(existsSync).map(path=>readFileSync(path)),audit=JSON.stringify(host.auditLogList()),publicState=JSON.stringify((await api('/calendars/status')).data)
+  check('real-credentials-and-private-link-absent-SQL-WAL-status-audit',sensitive.every(value=>sqlFiles.every(bytes=>!bytes.includes(Buffer.from(value)))&&!audit.includes(value)&&!publicState.includes(value))&&[...secrets.values()].some(value=>sensitive.every(secret=>value.includes(secret))||value.includes('synthetic-calendar-secret-140')))
   check('disconnect-erases-private-connection-and-owned-external-projection',(await api('/calendars/disconnect',{id:subscription.id})).data.disconnected&&(await api('/calendars/status')).data.connections.every(row=>row.id!==subscription.id)&&Number(db.prepare("SELECT count(*) n FROM schedule_event WHERE source_id=?").get(subscription.calendars[0].id).n)===0)
   now+=16*60000;const beforeExpiry=networkCalls;check('owner-stepup-expiry-refuses-sensitive-calendar-operation',(await api('/calendars/sync',{id:redirectId})).status===403&&networkCalls===beforeExpiry)
   check('owner-no-cookie-refused',(await api('/calendars/status',undefined,false)).status===401)
   const reopened=openScheduleBoardDatabase(dbPath),again=createHearingService(reopened);check('same-SQL-reopen-keeps-facts-and-history',again.get(hearing.id).notes==='双改本机保留'&&again.history(hearing.id).length>=5);reopened.close()
 }catch(error){check('unexpected-error',false);console.log('exception='+error.name+':'+error.message.slice(0,220))}
-finally{server.closeAllConnections();await new Promise(done=>server.close(done));await host.disposeAllAsync();annual.host.disposeAll();gate.close();db.close();taskDb.close();await auth.close();if(dirname(resolve(build))!==resolve(join(REPO,'runtime'))||!basename(build).startsWith('.probe-build-140-'))throw Error('build_root_invalid');rmSync(build,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
+finally{for(const service of[server,davServer]){service.closeAllConnections();await new Promise(done=>service.close(done))}await host.disposeAllAsync();annual.host.disposeAll();gate.close();db.close();taskDb.close();await auth.close();if(dirname(resolve(build))!==resolve(join(REPO,'runtime'))||!basename(build).startsWith('.probe-build-140-'))throw Error('build_root_invalid');rmSync(build,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
 console.log('SCOPE synthetic 127 CalDAV/ICS accounts and actual owning G2/M21/SQL. Native UI, real iCloud accounts and legal-rule applicability NOT_RUN')
 console.log(`RESULT ${pass}/${pass+fail} PASS; ${fail} FAIL`);process.exitCode=fail?1:0
