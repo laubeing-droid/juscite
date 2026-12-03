@@ -96,6 +96,7 @@ import { mountNonlit } from './nonlit.js'
 import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
+import { mountCouriers } from './couriers.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -218,6 +219,7 @@ export function apply(ctx, config) {
   mountConsultations(ctx, registry)
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
   mountContacts(ctx, registry)
+  mountCouriers(ctx,registry,evidenceStore)
 }
 
 // ---------------------------------------------------------------------------

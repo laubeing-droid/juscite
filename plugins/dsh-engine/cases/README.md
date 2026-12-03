@@ -185,3 +185,15 @@ GET/HEAD /api/juscite-cases/dashboard-summary?asOf=YYYY-MM-DD&fromMonth=YYYY-MM�
 nodes.total/done/open来自真实工作清单，attention.overdue/today/next7/total只取全部案件中open且有效due_date，next7为(asOf,asOf+7]。案件关闭不自动改变节点状态，工作清单不能当法定期限。partial分列缺收案/结案日期、无效日期、缺法院/角色/类型/未知状态、节点缺失/无效工作日期及活跃线索缺跟进日期；不猜日期。response标realtime=true、cache-control=no-store。
 
 原GET workbench/cases增加court、our_role精确交集筛选；案件正常页面接navigationTarget.filters={court?,ourRole?}，清旧搜索/状态/详情后显示精确列表，输入可修改并一键清除。不增加导航状态或新props。新增1G2，cases从91至92，无新增模型工具。node probes/probe-139-case-summary.mjs为18项，原案件UI增至14项；覆盖空库、日期边界、六个月/单点、原始案源真实转换及任务pending、未知值、当前源修改、实际DB重开与Top5到列表筛选。
+
+## 快递寄收（#174）
+
+正常应用页key/id=case-couriers，沿registry新增case_couriers与case_courier_events，关联同包原案件/证据库，不复制材料文件或另建律师待办账。寄收主题、方向、承运人/单号、寄收双方、材料说明/实际证据ID、明确寄出/签收日、状态和备注保存；无日期保持空。所有来源服务器强制manual/UNVERIFIED，无实时物流源，不接账号或付费服务，不伪造轨迹。登记签收只是用户陈述，不能当外部物流核验。
+
+八组G2均在/api/juscite-cases/couriers：GET/HEAD根列表、item、export；POST save、events/add、archive、reminder、import。cases从92至100，工具不变。列表q/caseId/status/archive/sort筛选搜索排序，JSON/CSV导出当前全部筛选，JSON版本1导入只建新人工记录，不覆盖原ID/审计；整包原子接纳，重复或异案材料拒绝并回滚。相同承运人/单号按NFKC、去空格、大小写归一拒重复并提供原记录ID；不推定承运人别名相同。修改带expectedRevision与change_reason，历史保留前后值/理由。日期校验/事件明确发生日/签收不早于寄出；备注事件无发生日可以如实留空，数据库created_at仅表示登记时刻。
+
+跟进、寄出、签收、异常和撤销事件独立留痕，归档可恢复并保留原件引用。实际材料必须同案；正常按钮带caseId+真实evidenceId跳原案件证据页并定位该材料，另一案件或已移除的材料不伪造来源。案件删除受关联保护；证据如被用户从原库删除，寄收记录明确显示引用不可读取。
+
+用户明确跟进日后，reminder先在同库事务建立/复用一个真实case_stage_events工作节点并保存node_id，再调用现Butler tasks/derive的case-node/execute。courier只存node_id/task_id引用与跨域失败信息，不存独立律师任务实体或复制任务状态。重试沿同node/origin，不新增节点/事项、不覆盖人工改题/改期/优先级/完成/取消；已有node不能跨案挪移。签收、归档、撤销快递均不推定律师事项完成或取消；已签收/撤销不自动建立新提醒。工作节点和待办都有真实定位按钮。跨域失败保留真实节点与partial，可同记录重试；退出中止本次回环并等待处理结束后才关闭DB。
+
+node probes/probe-174-couriers.mjs为33项真实cases/data-provider/Butler合成HTTP；node probes/probe-174-couriers-ui.mjs为23项正常AppDrawer/SlotOutlet与上述真实拥有者。包括取消/失败重试、修改及事件历史、重复/导入原子性、材料精确定位、保存重开/跨案隔离、归档恢复、JSON浏览器导入导出、真实任务人工状态保留。页面探针只读借主集成树当前renderer源与主题（需要application.toolbar族），不把它说成整包同候选安装验收；实际承运人源、付费账号与真实签收核验NOT_RUN/UNVERIFIED，安装准入全链NOT_RUN。

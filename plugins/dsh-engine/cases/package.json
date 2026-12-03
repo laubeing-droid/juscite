@@ -23,6 +23,7 @@
     "mail.js",
     "mail-transport.js",
     "mail-worker.py",
+    "couriers.js",
     "client/",
     "cordis.patch.yml",
     "README.md",
