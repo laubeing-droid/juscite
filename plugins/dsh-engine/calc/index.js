@@ -282,6 +282,7 @@ function lookupFormulas(args = {}) {
 
 const OVERTIME_TIERS = { weekday: { num: 150n, label: '工作日延时 150%' }, rest: { num: 200n, label: '休息日（不能补休）200%' }, holiday: { num: 300n, label: '法定休假日 300%' } }
 const CROSSCHECK_TARGETS = ['interest.simple', 'labor.severance_n', 'labor.overtime_tier', 'period.add_days', 'period.add_months']
+const ALL_CROSSCHECK_TARGETS = [...new Set([...CROSSCHECK_TARGETS, ...PURE_METHODS, ...LEGACY_METHODS, ...CALCULATOR_GROUPS.flatMap((group) => group.methods)])]
 /** 每 target 的期望比对主字段（expected 键须落在本 target 计算字段集内）。 */
 const EXPECTED_KEY_BY_TARGET = {
   'interest.simple': 'interest_yuan',
@@ -356,6 +357,7 @@ async function runCrosscheckCase(entry, index, calculate) {
   const target = base.target
   const input = entry.input
   try {
+    if (!ALL_CROSSCHECK_TARGETS.includes(target)) throw calcError(`未知 target：${target}（闭集：${ALL_CROSSCHECK_TARGETS.join('/')}）`)
     const computed = PURE_METHODS.includes(target) ? calculatePure(target, input) : CROSSCHECK_TARGETS.includes(target) ? calculateArithmetic(target, input) : await calculate(target, input)
     const expected = entry.expected
     const key = EXPECTED_KEY_BY_TARGET[target]
@@ -388,7 +390,7 @@ async function runCrosscheck(args = {}, calculate) {
   const passed = results.filter((r) => r.pass).length
   return {
     mode: 'deterministic',
-    targets: [...new Set([...CROSSCHECK_TARGETS, ...PURE_METHODS, ...LEGACY_METHODS, ...CALCULATOR_GROUPS.flatMap((group) => group.methods)])],
+    targets: ALL_CROSSCHECK_TARGETS,
     total: results.length,
     passed,
     failed: results.length - passed,
