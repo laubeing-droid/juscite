@@ -503,6 +503,7 @@ function rowToCase(r) {
     stage: r.stage, summary: r.summary, strategies: r.strategies, risk: r.risk,
     revision: r.revision, createdAt: r.created_at, updatedAt: r.updated_at,
     ...Object.fromEntries(Object.keys(CASE_COLUMNS).map((key) => [key, r[key]])),
+    closureFee:{id:r.closure_fee_id||'',sync:r.closure_fee_sync||'',error:r.closure_fee_error||''},
   }
 }
 function rowToParty(r) {
@@ -752,6 +753,7 @@ export class CasesRegistryStore {
     for (const [column, type] of Object.entries(CASE_COLUMNS)) {
       if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${type}`)
     }
+    for(const column of ['closure_fee_id','closure_fee_sync','closure_fee_error'])if(!caseColumns.has(column))this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`)
     this.caseRoot = caseRoot ?? null
   }
 

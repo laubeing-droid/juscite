@@ -1,10 +1,12 @@
 /** #143/#167: case workbench on the existing registry DB and stage table. */
 import { randomUUID } from 'node:crypto'
 import { NamedApiError } from './index.js'
+import { businessRequest } from './leads.js'
 
 export const CASE_COLUMNS = {
   case_type: "TEXT NOT NULL DEFAULT ''", cause: "TEXT NOT NULL DEFAULT ''",
   court: "TEXT NOT NULL DEFAULT ''", our_role: "TEXT NOT NULL DEFAULT ''",
+  procedure_code: "TEXT NOT NULL DEFAULT ''",
   opponent: "TEXT NOT NULL DEFAULT ''", amount_cents: 'INTEGER NOT NULL DEFAULT 0',
   agency_fee_cents: "TEXT NOT NULL DEFAULT ''",
   opened_on: "TEXT NOT NULL DEFAULT ''", closed_on: "TEXT NOT NULL DEFAULT ''",
@@ -114,6 +116,8 @@ export function createCaseWorkbench(cases, clients) {
         cases.appendAudit(isNew ? 'case.workbench.create' : 'case.workbench.update', row.id, {
           procedure: input.case_type, conflictCheck: check?.id ?? null, professionalReview: input.conflictReviewed === true,
           reviewReason: input.conflictReason || '', deadlineRulesApplied: false,
+          caseStatus:input.case_status,openedOn:input.opened_on||'',closedOn:input.closed_on||'',
+          ...(current?{previousCaseStatus:current.case_status,previousClosedOn:current.closed_on}:{}),
           ...(current && (current.party !== input.party.trim() || current.opponent !== (input.opponent || ''))
             ? { previousParties: { party: current.party, opponent: current.opponent } } : {}),
         })
@@ -129,12 +133,29 @@ export function createCaseWorkbench(cases, clients) {
 
 export function mountCaseWorkbench(ctx, { cases, clients }) {
   const service = createCaseWorkbench(cases, clients)
+  const requests=new Set(),controllers=new Set();let closing=false
+  const headers=()=>({...ctx.connection.requestHeaders?.()??{}})
+  const syncFee=async(id,requestHeaders,signal)=>{
+    const row=service.detail(id).case
+    if(!['closed','archived'].includes(row.case_status)||!row.closed_on)throw invalid('案件须先持久保存实际结案状态及结案日期，不提前入账')
+    let record,created=false,deleted=false,error=''
+    if(row.agency_fee_cents==='')error='约定代理费尚未确认，未以标的额代替；请先在案件主档确认代理费，无偿须明确填0。'
+    else try{
+      const result=await businessRequest('/v1/dsh/plugin-api/api/juscite-calc/fees/source-close',{source_type:'case',source_id:row.id,name:'案件代理费：'+row.title,amount_cents:row.agency_fee_cents,closed_on:row.closed_on,case_id:row.id,notes:'案件真实结案来源；默认应收，实际到账在唯一费用台账登记。'},requestHeaders,signal)
+      if(typeof result.record?.id!=='string'||!result.record.id)throw new NamedApiError('dependency_invalid','费用拥有者未返回真实记录',502)
+      record=result.record;created=!!result.created;deleted=!!result.deleted
+    }catch(failure){error='案件已保存结案，代理费尚待入账：'+failure.message+'；可重试，不重复登记来源费用。'}
+    const sync=error?'pending':deleted?'deleted':'ready'
+    cases.db.prepare('UPDATE cases SET closure_fee_id=COALESCE(NULLIF(?,\'\'),closure_fee_id),closure_fee_sync=?,closure_fee_error=? WHERE id=?').run(record?.id||'',sync,error,row.id)
+    if(row.closureFee.id!==(record?.id||row.closureFee.id)||row.closureFee.sync!==sync||row.closureFee.error!==error)cases.appendAudit('case.closure-fee.link',row.id,{feeId:record?.id||row.closureFee.id,sync,created,deleted})
+    return{...service.detail(row.id),fee:deleted?null:record||null,fee_created:created,fee_deleted:deleted,...(error||deleted||record&&BigInt(record.amount_cents)!==BigInt(row.agency_fee_cents)?{partial:{fee:error||(deleted?'来源费用已由用户删除，重试不复活；请在费用台账复核。':'实际台账金额与当前约定不同，本次保留原费用，变更请在唯一台账复核。')}}:{})}
+  }
   const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
     path: `/api/juscite-cases/workbench${path}`, methods, requestBody: 'buffered',
-    async fetch(request) {
-      try { return json(await handler(request)) } catch (error) {
-        return json({ code: error.code || 'internal_error', message: error.message, ...(error.extra || {}) }, error.status || 500)
-      }
+    fetch(request) {
+      const controller=new AbortController();controllers.add(controller)
+      const action=(async()=>{try{if(closing)throw new NamedApiError('case_closing','案件服务正在退出',503);return json(await handler(request,AbortSignal.any([request.signal,controller.signal])))}catch(error){return json({code:error.code||'internal_error',message:error.message,...(error.extra||{})},error instanceof SyntaxError?400:error.status||500)}})()
+      requests.add(action);action.finally(()=>{requests.delete(action);controllers.delete(controller)});return action
     },
   }))
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
@@ -144,7 +165,15 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     return { cases: rows, count: rows.length }
   })
   route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
-  route('/save', ['POST'], async (request) => service.save(await request.json()))
+  route('/save', ['POST'], async(request,signal)=>{const requestHeaders=headers(),result=service.save(await request.json());return['closed','archived'].includes(result.case.case_status)&&result.case.closed_on?syncFee(result.case.id,requestHeaders,signal):result})
+  route('/closure-fee',['GET','HEAD','POST'],async(request,signal)=>{
+    const requestHeaders=headers()
+    if(request.method==='POST'){const input=await request.json();if(typeof input?.id!=='string'||!input.id)throw invalid('请指定真实案件');return syncFee(input.id,requestHeaders,signal)}
+    const result=service.detail(new URL(request.url).searchParams.get('id')),row=result.case
+    try{const records=(await businessRequest('/v1/dsh/plugin-api/api/juscite-calc/fees',undefined,requestHeaders,signal)).records,fee=records.find(value=>value.source_key===`case:${row.id}:closed`);return{fee:fee||null,fee_deleted:row.closureFee.sync==='deleted',...(fee&&row.agency_fee_cents!==''&&BigInt(fee.amount_cents)!==BigInt(row.agency_fee_cents)?{partial:{fee:'实际台账金额与当前约定不同，本次保留原费用，变更请在唯一台账复核。'}}:!fee&&['closed','archived'].includes(row.case_status)?{partial:{fee:row.closureFee.sync==='deleted'?'来源费用已删除，重复结案不会恢复。':row.closureFee.error||'结案来源费用尚未补记或已移出台账，请复核或重试。'}}:{})}}
+    catch(error){return{fee:null,partial:{fee:'案件可读取，实际费用读面暂不可用：'+error.message}}}
+  })
+  ctx.effect(()=>async()=>{closing=true;for(const controller of controllers)controller.abort();await Promise.all([...requests])})
   return service
 }
 
