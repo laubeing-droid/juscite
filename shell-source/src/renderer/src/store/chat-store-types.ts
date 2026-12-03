@@ -147,11 +147,17 @@ export type SidePanelState = {
   carryContext: boolean
 }
 
+export type ApplicationNavigationTarget = {
+  sourceId?: string
+  caseId?: string
+  filters?: { court?: string; ourRole?: string }
+  section?: 'history'
+}
 export type ChatState = {
   route: AppRoute
   applicationPage: string | null
-  navigationTarget: { sourceId?: string; caseId?: string } | undefined
-  openApplicationPage: (pageId: string | null, target?: { sourceId?: string; caseId?: string }) => boolean
+  navigationTarget: ApplicationNavigationTarget | undefined
+  openApplicationPage: (pageId: string | null, target?: ApplicationNavigationTarget) => boolean
   settingsReturnRoute: Exclude<AppRoute, 'settings'>
   pluginHostRoute: PluginHostRoute
   settingsSection: SettingsRouteSection
