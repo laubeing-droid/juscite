@@ -4,7 +4,8 @@
 # {{placeholder}} renderer with missing-variable tracking, safe Markdown export
 # under `$DSH_HOME/data/juscite-docs/exports/`, registers the model-facing
 # template_list / template_render / doc_export / learn_template / contract_review /
-# evidence_list / document_* tools, and serves the same-origin
+# evidence_list / document_* / docx_comments / contract_compare /
+# judgment_extract tools, and serves the same-origin
 # HTTP API read by the Client docs panel.
 - insert:
     - id: juscite-docs

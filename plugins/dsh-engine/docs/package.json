@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite docs Host half: document templates with {{placeholder}} extraction, render + missing-variable tracking, safe Markdown export, the template_* / doc_export / learn_template / contract_review / evidence_list / document_* model tools, and the same-origin HTTP API used by the Client docs panel.",
+  "description": "Juscite docs Host half: document templates, document shelf, deterministic OOXML comments, contract comparison, judgment extraction and evidence catalogs, exposed through model tools and the authenticated same-origin docs API.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -12,6 +12,11 @@
   },
   "files": [
     "index.js",
+    "shelf.js",
+    "tools.js",
+    "review.js",
+    "review-worker.py",
+    "judgment-patterns.json",
     "cordis.patch.yml",
     "README.md"
   ],
