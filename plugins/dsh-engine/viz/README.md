@@ -1,42 +1,46 @@
-# @juscite/dsh-viz（#115 viz 渲染插件 · 建包首提）
+# @juscite/dsh-viz
 
-「时间线/关系图/流程图导出」功能点的模型工具面（#108 可视化面施工落点；插件整合矩阵 v3 viz 行，同 calc #113 / butler #114 建包形态）。**本体=确定性布局+写出核**：零时间戳、零随机数、同输入两次调用产出逐字节相同的工件与返回 JSON。
+本机案件可视化插件。正常应用抽屉「案件作业 → 案件可视化」提供结构化输入、实际图件预览、缩放、保存重开、取消和下载。界面沿用产品字体与色调；材料、原文、输入和图件保存在本机，不请求模型或外网。
 
-## 工具面（3，ctx.tools.register → EXACT-NAME → tool-allowlist → 审批门既有链；缺省 policy=on-request）
+## 时间线与期间图
 
-| 工具 | 图型 | 入参核 | 布局核 |
-|---|---|---|---|
-| `render_timeline` | 时间线 | events 1..100（date=真实日历日 YYYY-MM-DD；title ≤60；note ≤200） | 事件按（日期,标题,原序）升序，中轴左右交替 |
-| `render_relation_graph` | 关系图 | entities 1..60（id 唯一 ≤40；label ≤40；kind 闭集 person/org/property/event/place/other）；relations 0..200（须引在册实体；自环拒绝） | 实体按 id 排序圆环均匀角距（自顶顺时针），关系=带标签连线 |
-| `render_flowchart` | 流程图 | steps 1..60（id 唯一；kind 闭集 start/process/decision/end，缺省 process；branches ≤4 条/步） | 数组序纵向主链（形状随 kind），decision 带命名侧支盒（右侧车道） |
+- 有期间时使用日期比例条形图；精确日期齐全时使用日期比例轴；日期不完整时自动改为编号图，不补造日期。
+- 时点与期间合计1至100项；期间明示含末日或不含末日，仅计算输入日期的算术长度，不判定法律期间。
+- 支持1至2个经用户确认身份的语义泳道；同一泳道内的几何横带自动错开。编号卡片、期间说明与时点卡片保持独立完整位置。
+- `protocol: capacity-v1` 使用 `action: plan` 先计算骨架与逐项容量，不生成文件；之后填入原文摘录，以 `action: render` 交付。每项标题最多26字、附注最多56字，几何保持一致；允许少写，不凑字数或增加事实。
+- 来源为 `{sid,document,locator,quote,medium}`，事项通过 `src_sids` 引用。标题与附注必须是所指原文按顺序组成的子序列；换词、调序和添字拒绝。交付主轴只收声明为 `occurred` 的事项，该声明仍须人工核对。
+- 来源索引导出五列：图上编号、卡片文字、出自材料、定位、原文摘录。`medium: image` 明示读图转写和逐字核对提示，不声称完成 OCR 或事实认证。
 
-导出格式闭集 `formats`：`svg` / `html` / `drawio` / `vsdx` / `mmd`（缺省全出；重复/闭集外具名 400）。
+旧调用不传容量协议时保留真实日期必填、标题60字、附注200字及缺省五格式合同。旧同日排序仍按标题、原序；容量协议保留同日输入顺序。
 
-## 渲染引擎对照结论（票面落点列 1「生态有现成件=装/用不自养」对账）
+## 三个原工具与导出
 
-| 件 | 对照结论 |
-|---|---|
-| mermaid（生态件，**已在用**） | 壳内消息内嵌渲染面在役（`shell-source/src/renderer/src/components/chat/MermaidDiagram.tsx`，@streamdown/mermaid）。mermaid 需浏览器 DOM；Node 无头渲染的生态现成件只有 @mermaid-js/mermaid-cli（puppeteer+Chromium 下载）——重依赖+装机拉网+打包 ABI 纠缠，不引入。**用其语言面**：三图型均出 `.mmd`（timeline / flowchart TD 两指令词，均在壳指令词闭集内），同一图可回投壳内在役面渲染（probe-115 有回投核验）。 |
-| drawio | 盘查件导出形态=公开 mxGraphModel XML；包内确定性写出，与 SVG **共用同一布局几何**（坐标 1:1）；时间线=每事件一文本节点（装饰轴/连接线不移植，具名口径）。 |
-| vsdx | Visio OPC 最小件（stored ZIP 固定时间戳=字节确定性；[Content_Types].xml 首件）。**真 Visio/LibreOffice 打开验证=具名残项**（探针验 OPC 结构+part 清单+XML well-formed+形状计数）。 |
-| SVG/HTML | 包内确定性布局+序列化；文本测宽=估宽（无字体测量引擎：CJK≈1.0×fontSize、其余≈0.62×fontSize，只影响盒子尺寸不影响语义，具名口径）；HTML=自包含内嵌 SVG+mermaid 源码块，零 CDN 零网络（M21 离线纪律）。 |
+`render_timeline`、`render_relation_graph`、`render_flowchart` 均沿已有 EXACT-NAME 和审批链，不新增模型工具名。关系图保留实体类型、关系文字和确定性圆环；流程图保留按数组顺序的主链及每步最多4条命名终点侧支。
 
-无头三图型全格式渲染引擎的生态现成件（mermaid-cli 等）不满足装机/离线/ABI 约束 → 对照列②的第二支：**包内确定性封装**；mermaid 生态价值以 DSL 语言面+壳内在役渲染面回收。
+导出闭集为 `svg/html/drawio/vsdx/mmd/pptx/trace`。工具缺省仍为前五种，正常时间线页面请求全部七种；另外两图型请求六种（无虚构来源表）。SVG、HTML、Mermaid 与既有消息渲染面兼容。时间线的 draw.io 保留全部母版文字、轴线和图形；Visio 与 PPTX 逐元素读取同一 SVG 母版，包含文字、线、圆、矩形及多边形。
 
-## 工件落盘
+PPTX 使用已有随包 Office Python 与 python-pptx 1.0.2，无新下载依赖。密集纵向图按完整事项行分页，重复页头，保持字号和坐标比例，跨页连线裁切；不把长图整体缩成小字。Visio 使用公开2012/main命名空间，96px=1英寸、Y轴翻转、中心定位，并保留完整 OPC 关系和 MiSans 字体声明。
 
-`JUSCITE_VIZ_DIR` env > `$DSH_HOME/data/juscite-viz/artifacts`（池内 workspace 既有 env>DSH_HOME 目录解析惯例，无新机制）。文件名=内容寻址：`<type>-<sha256(canonical input) 前 8 hex>.<ext>`——同图复渲染=同路径同字节（幂等覆盖）。
+内容寻址路径为 `<type>-<hash8>.<ext>`，相同输入导出与返回 JSON 逐字节相同，ZIP 元数据固定。目录为 `JUSCITE_VIZ_DIR`，否则 `$DSH_HOME/data/juscite-viz/artifacts`。同名 `.input.json` 保存可编辑输入和结果，无第二数据库。已启用插件的真实目录通过原备份 owner 收入恢复范围。
 
-票面「输出落工件目录经 ctx hub」对账：工具面本身经 ctx.tools.register（hub 唯一入口，铁律③ EXACT-NAME 既有链）；落盘不走 G5 storageDomain（JSON KvTable，不承载二进制 vsdx）也不走 G8 workingDirectory（生产态=serve-entry 进程 cwd，非工件目录语义）——两者具名，选池内既有目录惯例。
+## P 接口
 
-## 诚实边界（具名残项/口径）
+| 路径前缀 `/api/juscite-viz` | 方法 | 用途 |
+|---|---|---|
+| `/render` | POST | 图型与结构化输入，包含容量计划 |
+| `/cancel` | POST | 取消请求并等待自有导出进程退出 |
+| `/artifacts` | GET/HEAD | 已保存图件 |
+| `/artifact` | GET/HEAD | 有限文件名读取；二进制以 base64 信封穿过原生文字传输 |
+| `/backup-scope` | GET/HEAD | 提供实际 owner 目录 |
 
-- **vsdx**：最小 OPC 件（无 masters/stylesheet/connects 粘贴面）；探针只验结构与计数；真 Visio/LibreOffice 打开验证待业主环境验收。
-- **无任意 DAG 布局**：流程图侧支=命名终点盒，不回接主链；富布局（泳道/回环/并行）=#108 渲染做法底稿具名残项。
-- **圆环无碰撞避让**：长标签实体多时可能重叠（估宽已知口径）。
-- **壳内预览/浏览面**：工件以文件路径回带，壳侧打开/预览 UI=壳侧残项（本包零壳改动）。
-- **#108 底稿依赖**：渲染做法四类底稿未就绪（同 #113 对 #104 的姿势），本包先行落地确定性首提三图型；底稿就绪后按功能点扩容进包，不另开新面。
+原 runtime 分派行不新增业务路由。子进程不继承供应商密钥；生产缺少随包 Office 环境时具名报错，保留已有矢量工件。
 
-## 探针
+## 验证与范围
 
-`probes/probe-115-viz-export.mjs`：挂载段（12 包/3 工具 EXACT-NAME 出线/策略面/零 HTTP 面）+ 三图型合成数据渲染导出段（五格式结构断言+确定性 ×2+mermaid 回投核验）+ 负向段（空输入/假日期/未知引用/自环/闭集外 kind 与 format/超限）+ 退役段。
+`probe-128-viz-expansion.mjs`：真实 DSH 挂载、两趟几何、日期与期间比例、泳道、密集避让、来源拒绝、七格式、实际随包 Python 回读、密集分页、确定性、恢复输入、路径边界和取消。
+
+`probe-128-viz-ui.mjs`：真实浏览器正常抽屉入口、结构表单、实际 P 后端和随包导出、下载回读、重开、缩放和窄屏。原生传输在该 UI 探针中是声明的夹具，不能替代安装候选验收。
+
+`probe-115-viz-export.mjs` 保留旧三图型五格式兼容回归，按母版全部元素核对可编辑导出；Visio 格式链依据 [Microsoft 官方 XML 说明](https://learn.microsoft.com/en-us/office/client-developer/visio/facename-element-facenames_type-complextypevisio-xml)。
+
+真实 Visio、LibreOffice、PowerPoint 桌面打开及最终安装候选：`NOT_RUN`。来源忠实检查不能认证输入事实的真实性、完整性或法律效力。关系圆环长标签的碰撞避让、任意 DAG/回环流程图仍是旧范围中的明确残项，不能把当前主链与侧支称为任意图布局。

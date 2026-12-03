@@ -155,6 +155,11 @@ export async function collectBackupAssets({ dataDir, manifestPath = process.env.
   }
   const readOwner = requestOwner || (path => backupRequestOwner()(path))
   const enabled = new Set((manifest.plugins || []).filter(row => row.disabled !== true).map(row => basename(row.source.replaceAll('\\', '/'))))
+  if (enabled.has('viz')) {
+    const scope = await readOwner('/api/juscite-viz/backup-scope')
+    if (scope.ok !== true || typeof scope.artifactsDir !== 'string' || !isAbsolute(scope.artifactsDir)) throw errorOf('backup_owner_unavailable', '图件存储位置尚未完整解析。', 503)
+    stores['viz-artifacts'] = { kind: 'directory', path: scope.artifactsDir }
+  }
   if (enabled.has('skills')) {
     const scope = await readOwner('/api/juscite-skills-catalog/backup-scope')
     if (scope.ok !== true || !scope.directories || !['user', 'custom', 'trash'].every(key => typeof scope.directories[key] === 'string')) {

@@ -31,36 +31,42 @@
  * 三工具（全部 ctx.tools.register → EXACT-NAME → tool-allowlist → 审批门
  * 既有链；缺省 policy=on-request 过 I-3）：
  *
- *   render_timeline      时间线——事件按日期升序（同日按标题/原序）排布中轴
- *                        两侧；date 必须真实日历日。
+ *   render_timeline      时间线/期间——日期比例、缺日期编号、语义泳道；
+ *                        capacity-v1先算容量，再按来源子序列写出。
  *   render_relation_graph 关系图——实体圆环均匀角距排布（按 id 排序），
  *                        关系带标签连线；实体 kind 闭集着色。
  *   render_flowchart     流程图——步骤按数组序纵向主链（start/process/
  *                        decision/end 闭集形状），decision 可带 ≤4 条命名
  *                        侧支；无任意 DAG 布局（#108 底稿具名残项）。
  *
- * 导出格式闭集：svg/html/drawio/vsdx/mmd（缺省全出）。
+ * 导出闭集：svg/html/drawio/vsdx/mmd/pptx/trace（缺省保留前五种）。
  *
  * 诚实边界：vsdx=Visio OPC 最小件（探针验 ZIP/OPC 结构+XML well-formed+
  * 形状计数；真 Visio/LibreOffice 打开验证=具名残项）；SVG 文本测宽=估宽
  * （无字体测量引擎，CJK≈1.0×fontSize、其余≈0.62×fontSize，具名口径）；
- * 关系图圆环不做碰撞避让；流程图不做任意 DAG 布局；壳内工件预览/浏览面
- * =壳侧残项（本包零壳改动）。
+ * 关系图圆环不做碰撞避让；流程图不做任意 DAG 布局。#128正常P页面接
+ * 本机预览/下载/重开/取消；同一SVG母版转可编辑文件，详见本包README。
  *
  * @module @juscite/dsh-viz
  */
 
 import { createHash } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
+import { sceneSvg, sceneDrawio, traceMarkdown } from './scene.js'
+import { visioParts } from './visio.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-viz'
 
-/** The tool registry is the only service this row needs（零 HTTP 面）. */
-export const inject = ['tools']
+/** Existing tool registry plus the five local P HTTP routes. */
+export const inject = ['tools', 'connection']
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
 function vizError(message, status = 400) {
@@ -85,8 +91,9 @@ const LIMITS = {
   branches: 4, // 单步分支上限
 }
 
-const FORMATS = ['svg', 'html', 'drawio', 'vsdx', 'mmd']
-const FORMAT_EXT = { svg: '.svg', html: '.html', drawio: '.drawio', vsdx: '.vsdx', mmd: '.mmd' }
+const DEFAULT_FORMATS = ['svg', 'html', 'drawio', 'vsdx', 'mmd']
+const FORMATS = [...DEFAULT_FORMATS, 'pptx', 'trace']
+const FORMAT_EXT = { svg: '.svg', html: '.html', drawio: '.drawio', vsdx: '.vsdx', mmd: '.mmd', pptx: '.pptx', trace: '.trace.md' }
 
 /** 实体 kind 闭集（着色与标签；闭集外具名 400，不猜）。 */
 const ENTITY_KINDS = {
@@ -117,21 +124,6 @@ function optionalBounded(value, cap, label) {
   const raw = str(value)
   if (raw === '') return ''
   if (raw.length > cap) throw vizError(`${label}超长（>${cap} 字符）：${raw.length}`)
-  return raw
-}
-
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/** 'YYYY-MM-DD' → 规范串（严格真实日历，非法具名 400）。 */
-function parseDateStrict(value, label) {
-  const raw = str(value)
-  const match = DATE_RE.exec(raw)
-  if (match === null) throw vizError(`${label}格式非法：${raw}（应为 YYYY-MM-DD）`)
-  const y = Number(match[1]); const m = Number(match[2]); const d = Number(match[3])
-  const roundtrip = new Date(Date.UTC(y, m - 1, d))
-  if (roundtrip.getUTCFullYear() !== y || roundtrip.getUTCMonth() !== m - 1 || roundtrip.getUTCDate() !== d) {
-    throw vizError(`${label}不是真实日历日：${raw}`)
-  }
   return raw
 }
 
@@ -207,33 +199,7 @@ const PALETTE = {
 
 /** 时间线布局：事件按 (date,title,index) 升序；中轴左右交替。 */
 export function layoutTimeline(input) {
-  const events = input.events
-    .map((e, i) => ({ ...e, index: i }))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.title < b.title ? -1 : a.title > b.title ? 1 : a.index - b.index))
-  const noteFs = 13; const dateFs = 14; const titleFs = 16; const bigFs = 22
-  const rowHOf = (e) => (e.note !== '' ? 78 : 56)
-  const totalRowH = events.reduce((sum, e) => sum + rowHOf(e), 0)
-  const cardW = Math.min(520, Math.max(320,
-    Math.max(...events.map((e) => Math.max(estWidth(e.title, titleFs), estWidth(e.note, noteFs), estWidth(e.date, dateFs)))) + 28))
-  const width = cardW * 2 + 120
-  const height = 120 + totalRowH + 40
-  const title = input.title
-  const spineX = width / 2
-  let y = 120
-  const nodes = events.map((e, i) => {
-    const cardH = rowHOf(e)
-    const cy = y + cardH / 2
-    const side = i % 2 === 0 ? 'right' : 'left'
-    const cardX = side === 'right' ? spineX + 24 : spineX - 24 - cardW
-    const node = {
-      id: `t${e.index}`, x: cardX, y, w: cardW, h: cardH,
-      date: e.date, title: e.title, note: e.note, cy, side,
-      spineX, spineY: cy,
-    }
-    y += cardH
-    return node
-  })
-  return { kind: 'timeline', title, width, height, titleFontSize: bigFs, nodes, counts: { events: nodes.length } }
+  return layoutTimelineScene(input)
 }
 
 /** 关系图布局：实体按 id 升序圆环均匀角距（自顶起顺时针）；无碰撞避让（具名）。 */
@@ -308,8 +274,9 @@ function svgText(x, y, text, fontSize, fill, weight = 400, anchor = 'start') {
 }
 
 function renderSvg(layout) {
+  if (layout.scene) return sceneSvg(layout)
   const parts = []
-  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">`)
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" font-family="MiSans,'Microsoft YaHei','PingFang SC',sans-serif">`)
   parts.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" fill="#FFFFFF"/>`)
   parts.push(svgText(layout.width / 2, 56, layout.title, layout.titleFontSize, PALETTE.ink, 600, 'middle'))
 
@@ -451,6 +418,7 @@ function drawioDocument(layout, cells) {
 }
 
 function renderDrawio(layout) {
+  if (layout.scene) return sceneDrawio(layout)
   const cells = [drawioVertex('dvi-title', layout.title, layout.width / 2 - 200, 10, 400, 40, DRAWIO_TEXT_STYLE)]
   if (layout.kind === 'timeline') {
     for (const node of layout.nodes) {
@@ -488,11 +456,6 @@ function renderDrawio(layout) {
 // page1.xml(+rels)。形状=几何+Text（in 坐标=Y 向上取反）。真 Visio/LibreOffice
 // 打开验证=具名残项（探针只验 OPC 结构+XML well-formed+形状计数）。
 
-const VSDX_NS = 'http://schemas.microsoft.com/office/visio/2012/main+xml'
-const RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
-const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types'
-const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
-
 /** CRC32（ZIP 规范多项式 0xEDB88320）。 */
 function crc32(buf) {
   let table = crc32.table
@@ -523,7 +486,7 @@ export function zipStore(entries) {
     local.writeUInt16LE(20, 4) // version needed
     local.writeUInt16LE(0x0800, 6) // UTF-8 flag
     local.writeUInt16LE(0, 8) // stored
-    local.writeUInt16LE(0, 10); local.writeUInt16LE(0, 12) // 1980-01-01
+    local.writeUInt16LE(0, 10); local.writeUInt16LE(0x21, 12) // 1980-01-01
     local.writeUInt32LE(crc, 14)
     local.writeUInt32LE(data.length, 18)
     local.writeUInt32LE(data.length, 22)
@@ -536,7 +499,7 @@ export function zipStore(entries) {
     cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6)
     cen.writeUInt16LE(0x0800, 8)
     cen.writeUInt16LE(0, 10)
-    cen.writeUInt16LE(0, 12); cen.writeUInt16LE(0, 14)
+    cen.writeUInt16LE(0, 12); cen.writeUInt16LE(0x21, 14)
     cen.writeUInt32LE(crc, 16)
     cen.writeUInt32LE(data.length, 20)
     cen.writeUInt32LE(data.length, 24)
@@ -555,144 +518,8 @@ export function zipStore(entries) {
   return Buffer.concat([...chunks, ...central, eocd])
 }
 
-/** px（SVG 画布坐标）→ in（Visio 坐标，Y 向上）。 */
-function inchY(y, pageHeightIn) {
-  return pageHeightIn - y / 96
-}
-
-function rectGeomCells(x, y, w, h, pageH) {
-  const pinX = x / 96 + w / 96 / 2
-  const pinY = inchY(y, pageH) - h / 96 / 2
-  return `<Cell N="PinX" V="${num1(pinX)}"/><Cell N="PinY" V="${num1(pinY)}"/>` +
-    `<Cell N="Width" V="${num1(w / 96)}"/><Cell N="Height" V="${num1(h / 96)}"/>` +
-    `<Cell N="LocPinX" V="${num1(w / 96 / 2)}" F="Width*0.5"/><Cell N="LocPinY" V="${num1(h / 96 / 2)}" F="Height*0.5"/>` +
-    '<Cell N="Angle" V="0"/>'
-}
-
-function vsdxPartsWith(layout) {
-  const pageWIn = Math.ceil(layout.width / 96 / 0.5) * 0.5 + 0.5
-  const pageHIn = Math.ceil(layout.height / 96 / 0.5) * 0.5 + 0.5
-  const shapes = []
-  // 节点（矩形/菱形几何）先于连线；ID 从 1 顺序分配。
-  const rectOf = (node) => ({ x: node.x, y: node.y, w: node.w, h: node.h })
-  if (layout.kind === 'timeline') {
-    for (const node of layout.nodes) {
-      shapes.push({ geom: rectOf(node), text: `${node.date} — ${node.title}${node.note !== '' ? `：${node.note}` : ''}`, diamond: false })
-    }
-  } else if (layout.kind === 'relation_graph') {
-    for (const node of layout.nodes) shapes.push({ geom: rectOf(node), text: node.label, diamond: false })
-  } else {
-    for (const node of layout.nodes) shapes.push({ geom: rectOf(node), text: node.title, diamond: node.kind === 'decision' })
-    for (const b of layout.branches) shapes.push({ geom: { x: b.x, y: b.y, w: b.w, h: b.h }, text: `${b.label}：${b.title}`, diamond: false })
-  }
-  const lines = []
-  if (layout.kind === 'relation_graph') {
-    for (const edge of layout.edges) {
-      lines.push({
-        x1: edge.a.cx, y1: edge.a.cy, x2: edge.b.cx, y2: edge.b.cy,
-        text: edge.label,
-      })
-    }
-  } else if (layout.kind === 'flowchart') {
-    for (let i = 0; i < layout.nodes.length - 1; i++) {
-      const a = layout.nodes[i]; const b = layout.nodes[i + 1]
-      lines.push({ x1: a.cx, y1: a.y + a.h, x2: b.cx, y2: b.y, text: '' })
-    }
-    for (const br of layout.branches) {
-      const step = layout.nodes[br.stepIndex]
-      lines.push({ x1: step.x + step.w, y1: step.cy, x2: br.x, y2: br.y + 22, text: br.label })
-    }
-  }
-  const shapeXml = []
-  let sid = 1
-  for (const s of shapes) {
-    const cells = rectGeomCells(s.geom.x, s.geom.y, s.geom.w, s.geom.h, pageHIn)
-    let geomSection
-    if (s.diamond) {
-      geomSection = '<Section N="Geometry" IX="0"><Cell N="NoFill" V="0"/><Cell N="NoLine" V="0"/>' +
-        '<Row T="RelMoveTo" IX="1"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row>' +
-        '<Row T="RelLineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0.5"/></Row>' +
-        '<Row T="RelLineTo" IX="3"><Cell N="X" V="0.5"/><Cell N="Y" V="1"/></Row>' +
-        '<Row T="RelLineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0.5"/></Row>' +
-        '<Row T="RelLineTo" IX="5"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row></Section>'
-    } else {
-      geomSection = '<Section N="Geometry" IX="0"><Cell N="NoFill" V="0"/><Cell N="NoLine" V="0"/>' +
-        '<Row T="RelMoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>' +
-        '<Row T="RelLineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row>' +
-        '<Row T="RelLineTo" IX="3"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row>' +
-        '<Row T="RelLineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="1"/></Row>' +
-        '<Row T="RelLineTo" IX="5"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section>'
-    }
-    shapeXml.push(`<Shape ID="${sid}" Type="Shape" LineStyle="0" FillStyle="0" TextStyle="0">${cells}${geomSection}<Text>${xmlEsc(s.text)}</Text></Shape>`)
-    sid += 1
-  }
-  for (const line of lines) {
-    // 1-D 连线形状：BeginX/EndX 锚点 + MoveTo/LineTo 几何（局部坐标）。
-    // EndY = inchY(y2) = beginY + (y1−y2)/96（inchY 随 SVG y 递减）。
-    const len = Math.max(Math.abs(line.x2 - line.x1), 0.01) / 96
-    const hIn = Math.max(Math.abs(line.y2 - line.y1), 0.01) / 96
-    const beginX = Math.min(line.x1, line.x2) / 96
-    const beginY = inchY(Math.max(line.y1, line.y2), pageHIn)
-    const endY = beginY + (line.y1 - line.y2) / 96
-    const cells = `<Cell N="BeginX" V="${num1(beginX)}"/><Cell N="BeginY" V="${num1(beginY)}"/>` +
-      `<Cell N="EndX" V="${num1(beginX + len)}"/><Cell N="EndY" V="${num1(endY)}"/>` +
-      `<Cell N="PinX" V="${num1(beginX + len / 2)}"/><Cell N="PinY" V="${num1(beginY + (endY - beginY) / 2)}"/>` +
-      `<Cell N="Width" V="${num1(len)}"/><Cell N="Height" V="${num1(hIn)}"/>` +
-      `<Cell N="LocPinX" V="${num1(len / 2)}" F="Width*0.5"/><Cell N="LocPinY" V="${num1(hIn / 2)}" F="Height*0.5"/>` +
-      '<Cell N="Angle" V="0"/>'
-    const flip = line.y1 < line.y2 ? '<Cell N="FlipY" V="1"/>' : ''
-    shapeXml.push(`<Shape ID="${sid}" Type="Shape" LineStyle="0" FillStyle="0" TextStyle="0">${cells}${flip}` +
-      '<Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Cell N="NoLine" V="0"/>' +
-      '<Row T="RelMoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>' +
-      '<Row T="RelLineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row></Section>' +
-      (line.text !== '' ? `<Text>${xmlEsc(line.text)}</Text>` : '') +
-      '</Shape>')
-    sid += 1
-  }
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n` +
-    `<Types xmlns="${CT_NS}">` +
-    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-    '<Default Extension="xml" ContentType="application/xml"/>' +
-    '<Override PartName="/visio/document.xml" ContentType="application/vnd.ms-visio.drawing.main+xml"/>' +
-    '<Override PartName="/visio/pages/pages.xml" ContentType="application/vnd.ms-visio.pages+xml"/>' +
-    '<Override PartName="/visio/pages/page1.xml" ContentType="application/vnd.ms-visio.page+xml"/>' +
-    '</Types>'
-  const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n` +
-    `<Relationships xmlns="${RELS_NS}">` +
-    '<Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/document" Target="visio/document.xml"/>' +
-    '</Relationships>'
-  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n` +
-    `<VisioDocument xmlns="${VSDX_NS}" xmlns:r="${R_NS}" xml:space="preserve">` +
-    '<DocumentSettings TopPage="0"/>' +
-    '</VisioDocument>'
-  const pagesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n` +
-    `<Pages xmlns="${VSDX_NS}" xmlns:r="${R_NS}" xml:space="preserve">` +
-    `<Page ID="0" NameU="Page-1" Name="${xmlEsc(layout.title)}">` +
-    '<PageSheet LineStyle="0" FillStyle="0" TextStyle="0">' +
-    `<Cell N="PageWidth" V="${num1(pageWIn)}"/><Cell N="PageHeight" V="${num1(pageHIn)}"/>` +
-    '</PageSheet>' +
-    '<Rel r:id="rId1"/>' +
-    '</Page></Pages>'
-  const pagesRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n` +
-    `<Relationships xmlns="${RELS_NS}">` +
-    '<Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="page1.xml"/>' +
-    '</Relationships>'
-  const page1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n` +
-    `<PageContents xmlns="${VSDX_NS}" xmlns:r="${R_NS}" xml:space="preserve">` +
-    `<Shapes>${shapeXml.join('')}</Shapes>` +
-    '</PageContents>'
-  return [
-    ['[Content_Types].xml', Buffer.from(contentTypes, 'utf8')],
-    ['_rels/.rels', Buffer.from(rootRels, 'utf8')],
-    ['visio/document.xml', Buffer.from(documentXml, 'utf8')],
-    ['visio/pages/_rels/pages.xml.rels', Buffer.from(pagesRels, 'utf8')],
-    ['visio/pages/pages.xml', Buffer.from(pagesXml, 'utf8')],
-    ['visio/pages/page1.xml', Buffer.from(page1Xml, 'utf8')],
-  ]
-}
-
-function renderVsdx(layout) {
-  return zipStore(vsdxPartsWith(layout))
+function renderVsdx(layout, svg) {
+  return zipStore(visioParts(layout, svg))
 }
 
 /* --------------------------------------------------------------- HTML 面 --- */
@@ -710,7 +537,7 @@ function renderHtml(layout, svg, mmd) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${htmlEsc(layout.title)}</title>
 <style>
-  body { font-family: 'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif; margin: 24px auto; max-width: 1200px; background: #F5F6F7; color: #1F2933; }
+  body { font-family: MiSans,'Microsoft YaHei','PingFang SC',sans-serif; margin: 24px auto; max-width: 1200px; background: #F5F6F7; color: #1F2933; }
   h1 { font-size: 22px; } h2 { font-size: 16px; color: #64707D; }
   .card { background: #FFFFFF; border: 1px solid #DDE2E7; border-radius: 8px; padding: 16px; overflow-x: auto; }
   pre { background: #F2F5F8; border-radius: 6px; padding: 12px; font-size: 13px; white-space: pre-wrap; }
@@ -734,7 +561,7 @@ ${svg.trim()}
 
 function normalizeFormats(args) {
   const raw = args?.formats
-  if (raw === undefined || raw === null) return [...FORMATS]
+  if (raw === undefined || raw === null) return [...DEFAULT_FORMATS]
   if (!Array.isArray(raw) || raw.length === 0) throw vizError('formats 必须是非空数组（闭集：' + FORMATS.join('/') + '）')
   const seen = new Set()
   for (const f of raw) {
@@ -746,16 +573,7 @@ function normalizeFormats(args) {
 }
 
 function normalizeTimeline(args) {
-  const title = optionalBounded(args?.title, LIMITS.title, 'title')
-  const events = args?.events
-  if (!Array.isArray(events) || events.length === 0) throw vizError('events 必须是非空数组（{date,title,note?}）')
-  if (events.length > LIMITS.events) throw vizError(`时间线一次最多 ${LIMITS.events} 个事件（收到 ${events.length}）`)
-  const normalized = events.map((e, i) => ({
-    date: parseDateStrict(e?.date, `events[${i}].date`),
-    title: bounded(e?.title, LIMITS.eventTitle, `events[${i}].title`),
-    note: optionalBounded(e?.note, LIMITS.note, `events[${i}].note`),
-  }))
-  return { title: title === '' ? '时间线' : title, events: normalized }
+  return normalizeTimelineInput(args)
 }
 
 function normalizeRelationGraph(args) {
@@ -819,31 +637,78 @@ const RENDERERS = {
   flowchart: { normalize: normalizeFlowchart, layout: layoutFlowchart, mermaid: true },
 }
 
+function editablePptx(svg, signal, layout) {
+  let command = process.env.JUSCITE_OFFICE_PYTHON
+  if (!command) for (const root of (process.env.JUSCITE_SKILL_ROOTS || '').split(delimiter).filter(Boolean)) {
+    const bundled = join(root, '..', 'office-runtime', 'python', 'python.exe')
+    if (existsSync(bundled)) { command = bundled; break }
+  }
+  if (!command && process.argv[1]?.includes('app.asar.unpacked')) throw vizError('随包Office Python缺失，请修复安装', 503)
+  command ||= process.platform === 'win32' ? 'py' : 'python3'
+  const inherited = new Set(['path', 'systemroot', 'windir', 'temp', 'tmp', 'pathext', 'localappdata', 'programfiles', 'programfiles(x86)'])
+  return new Promise((resolveResult, reject) => {
+    const child = spawn(command, [...(/(?:^|[\\/])py(?:\.exe)?$/i.test(command) ? ['-3'] : []), '-I', '-B', '-X', 'utf8', fileURLToPath(new URL('./editable-worker.py', import.meta.url))], {
+      windowsHide: true, signal, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => inherited.has(key.toLowerCase()))), PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
+    })
+    let stdout = '', failure
+    child.stdout.on('data', chunk => { stdout += chunk })
+    child.stderr.on('data', () => {})
+    child.on('error', error => { failure = error })
+    child.stdin.on('error', error => { failure = error })
+    child.on('close', code => {
+      if (signal?.aborted) { reject(vizError('图件生成已取消', 409)); return }
+      if (failure || code !== 0) { reject(vizError('本机可编辑导出引擎不可用，请检查Office运行环境', 503)); return }
+      try {
+        const result = JSON.parse(stdout)
+        if (result.ok !== true) throw new Error('editable_export_failed')
+        resolveResult(Buffer.from(result.contentBase64, 'base64'))
+      } catch { reject(vizError('本机可编辑导出未返回有效文件', 503)) }
+    })
+    // Page cuts preserve complete rows and the SVG geometry/font size.
+    const pages = [], header = layout.kind === 'timeline' ? 148 : 100
+    if (layout.kind !== 'relation_graph' && layout.height > 1000) {
+      let top = header
+      const rows = [...new Set(layout.nodes.map(node => node.y))].sort((a, b) => a - b)
+      for (const y of rows) {
+        const bottom = Math.max(...layout.nodes.filter(node => node.y === y).map(node => node.y + node.h))
+        if (bottom - top > 740 && y > top) { pages.push({ top, bottom: y }); top = y }
+      }
+      pages.push({ top, bottom: layout.height })
+    }
+    child.stdin.end(JSON.stringify({ svg, pages, header }))
+  })
+}
+
 /** 共用渲染/落盘核：校验 → 布局 → 五面写出 → 内容寻址文件名。 */
-async function renderAndExport(type, args) {
+export async function renderAndExport(type, args, signal) {
   const spec = RENDERERS[type]
-  if (spec === undefined) throw vizError(`未知图型：${type}（闭集：${Object.keys(RENDERERS).join('/')}）`, 404)
+  if (!Object.hasOwn(RENDERERS, type)) throw vizError(`未知图型：${type}（闭集：${Object.keys(RENDERERS).join('/')}）`, 404)
   const formats = normalizeFormats(args)
   const normalized = spec.normalize(args)
   const hash = diagramHash(canonicalJson({ type, ...normalized }))
+  if (type === 'timeline' && args?.action === 'plan') return { diagram: type, title: normalized.title, hash, dir: resolveArtifactsDir(),
+    counts: { events: normalized.events.length, periods: normalized.spans.length }, formats: [], files: [], mermaid: '', plan: timelinePlan(normalized) }
   const layout = spec.layout(normalized)
   const mmd = renderMmd(layout, normalized)
   const svg = renderSvg(layout)
   const html = renderHtml(layout, svg, mmd)
   const drawio = renderDrawio(layout)
-  const vsdx = renderVsdx(layout)
-  const contents = { svg, html, drawio, mmd, vsdx }
+  const vsdx = renderVsdx(layout, svg)
+  const pptx = formats.includes('pptx') ? await editablePptx(svg, signal, layout) : undefined
+  const contents = { svg, html, drawio, mmd, vsdx, pptx, trace: traceMarkdown(layout) }
   const dir = resolveArtifactsDir()
   await mkdir(dir, { recursive: true })
   const files = []
   for (const format of formats) {
+    if (signal?.aborted) throw vizError('图件生成已取消', 409)
     const path = join(dir, `${type}-${hash}${FORMAT_EXT[format]}`)
     const content = contents[format]
     const buf = typeof content === 'string' ? Buffer.from(content, 'utf8') : content
     await writeFile(path, buf)
     files.push({ format, path, bytes: buf.length })
   }
-  return {
+  const result = {
     diagram: type,
     title: layout.title,
     hash,
@@ -852,6 +717,25 @@ async function renderAndExport(type, args) {
     formats,
     files,
     mermaid: mmd,
+  }
+  if (layout.capacities) Object.assign(result, { mode: layout.mode, capacities: layout.capacities, warnings: layout.warnings })
+  await writeFile(join(dir, `${type}-${hash}.input.json`), canonicalJson({ type, input: args, result }) + '\n', 'utf8')
+  return result
+}
+
+export function createVizService() {
+  const pending = new Map(); let sequence = 0, closed = false
+  const run = (type, args, requestId = 'tool-' + ++sequence) => {
+    if (closed) throw vizError('图件服务已关闭', 503)
+    if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(requestId)) throw vizError('图件请求编号无效')
+    if (pending.has(requestId)) throw vizError('同一图件请求仍在处理', 409)
+    const controller = new AbortController()
+    const operation = renderAndExport(type, args, controller.signal).finally(() => pending.delete(requestId))
+    pending.set(requestId, { controller, operation }); return operation
+  }
+  return { run,
+    cancel(id) { const current = pending.get(id); if (!current) throw vizError('图件请求已结束或不存在', 404); current.controller.abort(); return current.operation.catch(() => ({ ok: true, cancelled: true })) },
+    async close() { closed = true; const current = [...pending.values()]; current.forEach(row => row.controller.abort()); await Promise.allSettled(current.map(row => row.operation)) },
   }
 }
 
@@ -862,19 +746,51 @@ async function renderAndExport(type, args) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
 export function apply(ctx) {
+  const service = createVizService()
+  ctx.effect(() => () => service.close())
+  const mime = { svg: 'image/svg+xml', html: 'text/html;charset=utf-8', drawio: 'application/xml', vsdx: 'application/vnd.ms-visio.drawing', mmd: 'text/plain;charset=utf-8', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', md: 'text/markdown;charset=utf-8', json: 'application/json;charset=utf-8' }
+  const route = (suffix, methods, handle) => ctx.effect(() => ctx.connection.fetch.register({ path: '/api/juscite-viz/' + suffix, methods, requestBody: 'buffered', async fetch(request) {
+    try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
+    catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
+  } }))
+  route('render', ['POST'], async request => { const value = await request.json(); return service.run(value.type, value.args, value.requestId) })
+  route('cancel', ['POST'], async request => service.cancel((await request.json()).requestId))
+  route('backup-scope', ['GET', 'HEAD'], () => ({ ok: true, artifactsDir: resolveArtifactsDir() }))
+  route('artifacts', ['GET', 'HEAD'], async () => {
+    const directory = resolveArtifactsDir()
+    if (!existsSync(directory)) return { ok: true, items: [] }
+    const files = (await readdir(directory)).filter(name => /^(timeline|relation_graph|flowchart)-[a-f0-9]{8}\.input\.json$/.test(name)).sort()
+    const items = []
+    for (const file of files) { const saved = JSON.parse(await readFile(join(directory, file), 'utf8')); items.push({ file, type: saved.type, title: saved.result.title, hash: saved.result.hash, formats: saved.result.formats }) }
+    return { ok: true, items }
+  })
+  route('artifact', ['GET', 'HEAD'], async request => {
+    const file = new URL(request.url).searchParams.get('file')
+    if (!/^(timeline|relation_graph|flowchart)-[a-f0-9]{8}\.(svg|html|drawio|vsdx|mmd|pptx|trace\.md|input\.json)$/.test(file || '')) throw vizError('图件文件名无效')
+    const path = join(resolveArtifactsDir(), file)
+    if (!existsSync(path)) throw vizError('未找到图件文件', 404)
+    if (new URL(request.url).searchParams.get('encoding') === 'base64') return { ok: true, filename: file, contentBase64: (await readFile(path)).toString('base64'), mime: mime[file.split('.').at(-1)] || 'application/octet-stream' }
+    return new Response(await readFile(path), { headers: { 'content-type': mime[file.split('.').at(-1)] || 'application/octet-stream',
+      'content-disposition': 'attachment; filename="' + basename(file) + '"', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" } })
+  })
   ctx.tools.register(defineTool({
     name: 'render_timeline',
     description:
-      '时间线渲染与导出（确定性）：事件按日期升序排布中轴两侧，导出 svg（矢量图）/html（自包含离线页）/drawio（mxGraph XML，draw.io 可开）/vsdx（Visio OPC）/mmd（mermaid DSL，可回投会话内 mermaid 渲染面）。'
-      + '合同签订-履行-违约-催告-起诉-开庭-判决等办案时间线、程序经过梳理时使用。date 必须真实日历日（YYYY-MM-DD）；'
+      '本机时间线与期间图（确定性）：按数据选择日期比例轴、缺日期编号轴或比例期间条；支持已核身份泳道、来源五列表及七格式可编辑导出。'
+      + '新材料用capacity-v1先plan计算容量，再从sources摘录原文render；标题与附注只许按原顺序删减，交付主轴只收声明为occurred的事项，事实与法律仍须人工复核。旧调用保留精确日期必填与缺省五格式；'
       + '同输入两次调用产出逐字节相同工件；工件落工件目录（JUSCITE_VIZ_DIR 或 DSH_HOME/data/juscite-viz/artifacts）。',
     parameters: {
       title: { type: 'string', description: `图题（可选，≤${LIMITS.title} 字符；缺省「时间线」）。` },
+      action: { type: 'string', description: 'plan=先算几何和容量，不写文件；render=按容量写出。默认render。' },
+      protocol: { type: 'string', description: 'capacity-v1启用先算后写、来源子序列与已发生事实守卫；原日期事件调用保持兼容。' },
+      spans: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '期间数组{id,start,end,endConvention:inclusive|exclusive,title,note?,lane?,src_sids?,factualState}，与events共计不超过100项。有期间自动选比例条。' },
+      lanes: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '1至2条语义泳道{id,label,confirmed:true}。身份必须核实；横带只作自动几何错开。' },
+      sources: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '原文来源{sid,document,locator,quote,medium:text|image}。capacity-v1交付事项以src_sids引用；标题与附注只能删减原文、不可换字或重排。' },
       events: {
-        type: 'array', required: true, description: `事件数组（1..${LIMITS.events}）：{ date: 'YYYY-MM-DD', title: ≤${LIMITS.eventTitle} 字符, note?: ≤${LIMITS.note} 字符 }。输出按日期升序（同日按标题、原序）。`,
+        type: 'array', description: `时点数组{ id?,date:'YYYY-MM-DD',title,note?,lane?,src_sids?,factualState:occurred|alleged|planned|unreviewed }。capacity-v1允许缺日期并自动改编号轴；日期完整自动比例轴。`,
         items: { type: 'object', additionalProperties: true },
       },
-      formats: { type: 'array', description: `导出格式闭集子集（缺省全出：${FORMATS.join('/')}）。` },
+      formats: { type: 'array', description: `导出格式闭集${FORMATS.join('/')}；缺省${DEFAULT_FORMATS.join('/')}。` },
     },
     output: {
       schema: {
@@ -889,15 +805,19 @@ export function apply(ctx) {
           formats: { type: 'array', required: true, items: { type: 'string' }, description: '实际导出格式。' },
           files: { type: 'array', required: true, items: { type: 'object', additionalProperties: true }, description: '工件清单 {format,path,bytes}。' },
           mermaid: { type: 'string', required: true, description: 'mermaid DSL 全文（回投壳内在役 mermaid 渲染面）。' },
+          plan: { type: 'object', additionalProperties: true, description: 'plan阶段的几何与容量回执，此时没有工件。' },
+          mode: { type: 'string', description: '数据决定的dated/numbered/periods形态。' },
+          capacities: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '逐项几何和容量。' },
+          warnings: { type: 'array', items: { type: 'string' }, description: '未核事实/缺来源/读图转写等明确提示。' },
         },
       },
       render: (_args, value) => [{
         type: 'text',
-        text: `时间线「${value.title}」已生成：${value.counts.events} 个事件，${value.formats.join('/')} →\n${value.files.map((f) => `- ${f.path} (${f.bytes} B)`).join('\n')}`,
+        text: value.plan ? `时间线「${value.title}」版面已计算，按逐项容量选取原文后再render。此时未写出图件。` : `时间线「${value.title}」已生成：${value.counts.events} 个时点、${value.counts.periods || 0} 个期间，${value.formats.join('/')} →\n${value.files.map((f) => `- ${f.path} (${f.bytes} B)`).join('\n')}`,
       }],
     },
     execute(args) {
-      return renderAndExport('timeline', args)
+      return service.run('timeline', args)
     },
     presentCall: () => ({ card: 'generic', title: '时间线渲染', kind: 'write' }),
   }))
@@ -918,7 +838,7 @@ export function apply(ctx) {
         type: 'array', description: `关系数组（0..${LIMITS.relations}）：{ source, target, label?: ≤${LIMITS.label} 字符 }；source/target 须为在册实体 id，自环拒绝。`,
         items: { type: 'object', additionalProperties: true },
       },
-      formats: { type: 'array', description: `导出格式闭集子集（缺省全出：${FORMATS.join('/')}）。` },
+      formats: { type: 'array', description: `导出格式闭集${FORMATS.join('/')}；缺省${DEFAULT_FORMATS.join('/')}。` },
     },
     output: {
       schema: {
@@ -941,7 +861,7 @@ export function apply(ctx) {
       }],
     },
     execute(args) {
-      return renderAndExport('relation_graph', args)
+      return service.run('relation_graph', args)
     },
     presentCall: () => ({ card: 'generic', title: '关系图渲染', kind: 'write' }),
   }))
@@ -958,7 +878,7 @@ export function apply(ctx) {
         type: 'array', required: true, description: `步骤数组（1..${LIMITS.steps}，按数组序连箭头）：{ id: ≤${LIMITS.id} 字符且唯一, title: ≤${LIMITS.eventTitle} 字符, note?: ≤${LIMITS.note} 字符, kind?: start|process|decision|end（缺省 process）, branches?: [{label: ≤${LIMITS.branchLabel} 字符, title, note?}]（≤${LIMITS.branches} 条）}。`,
         items: { type: 'object', additionalProperties: true },
       },
-      formats: { type: 'array', description: `导出格式闭集子集（缺省全出：${FORMATS.join('/')}）。` },
+      formats: { type: 'array', description: `导出格式闭集${FORMATS.join('/')}；缺省${DEFAULT_FORMATS.join('/')}。` },
     },
     output: {
       schema: {
@@ -981,7 +901,7 @@ export function apply(ctx) {
       }],
     },
     execute(args) {
-      return renderAndExport('flowchart', args)
+      return service.run('flowchart', args)
     },
     presentCall: () => ({ card: 'generic', title: '流程图渲染', kind: 'write' }),
   }))

@@ -48,6 +48,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { sceneFromSvg } from '../plugins/dsh-engine/viz/scene.js';
 
 ensureAbiCompatibleNode();
 
@@ -148,7 +149,7 @@ const toolErr = async (module, name, args) => {
     await toolRun(module, name, args);
     return { __err: undefined };
   } catch (err) {
-    return { __err: String((err)?.message ?? err) };
+    return { __err: String((err)?.message ?? err), status: err?.vizStatus };
   }
 };
 const fileOf = (result, format) => result.files.find((f) => f.format === format).path;
@@ -200,18 +201,19 @@ console.log('[p115] M 挂载段');
     report.started.map((r) => r.module).join(','));
 
   const vizTools = host.moduleHost().toolsOf(VIZ_MODULE).map((t) => t.name);
+  console.log('POOL_OWNER_COUNTS=' + JSON.stringify({ tools: Object.fromEntries(report.started.map(row => [row.module, host.moduleHost().toolsOf(row.module).length])), routes: host.connectionFetchRoutesList().reduce((counts, route) => { const key = route.path.split('/')[2]; counts[key] = (counts[key] || 0) + 1; return counts }, {}) }));
   check('M3/viz三工具', 'viz 3 工具（render_timeline/render_relation_graph/render_flowchart）落 ToolDecl（name 逐一对表，恰 3 无多无少）',
     VIZ_TOOLS.every((n) => vizTools.includes(n)) && vizTools.length === 3, vizTools.sort().join(','));
 
-  check('M4/出线面', '#115 三新工具名经 registerToolNames EXACT-NAME 出线（全池 65 名在列=61+技能域搬迁 skills 四工具 4[2026-11-25]）',
-    VIZ_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 65,
+  check('M4/出线面', 'viz 三工具 EXACT-NAME；当前12包共70工具（65+docs三工具+calc两工具）',
+    VIZ_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 70 && new Set(externalNames).size === 70,
     `pool=${externalNames.length} viz=${VIZ_TOOLS.filter((n) => externalNames.includes(n)).join(',')}`);
   check('M5/策略面', '#115 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/零HTTP面', '零 HTTP 面：G2 柜台无 /api/juscite-viz/* 路由（全池 141 条=130+日程待办域搬迁 sl board 承接面 5+bt tasks 承接面 6【runtime M09/M10 对应 12 行退役，2026-11-25】；此前 117+技能域搬迁 skills catalog 承接面 13 exact【list/refresh/install/detail/state/diagnostics/resolve-turn/资源三面/custombin 三面=动词路由形状，runtime M13+D2 对应 8 通道退役，2026-11-25】；此前 98+文书域搬迁 docs shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面，runtime M04 对应 21 通道退役】，viz 本身零 HTTP；inject 仅 tools）',
-    host.connectionFetchRoutesList().every((r) => !r.path.startsWith('/api/juscite-viz/'))
-    && host.connectionFetchRoutesList().length === 141,
+  check('M6/vizHTTP面', '#128 五条exact P路由；当前12包299条（逐owner清单随日志登记）',
+    JSON.stringify(host.connectionFetchRoutesList().filter(r => r.path.startsWith('/api/juscite-viz/')).map(r => r.path.split('/').at(-1)).sort()) === JSON.stringify(['artifact', 'artifacts', 'backup-scope', 'cancel', 'render'])
+    && host.connectionFetchRoutesList().length === 299,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 
@@ -251,13 +253,13 @@ console.log('[p115] T 时间线段（render_timeline）');
     (svg.match(/<circle /g) ?? []).length === 7 && svg.includes('viewBox=') && svg.includes('xmlns="http://www.w3.org/2000/svg"'),
     `circles=${(svg.match(/<circle /g) ?? []).length}`);
   const drawio = bytesOf(tl1, 'drawio').toString('utf8');
-  check('T5/drawio面', 'drawio：mxGraphModel 在位；顶点恰 8（7 事件+1 图题）',
-    drawio.includes('<mxGraphModel') && drawio.includes('</mxfile>') && (drawio.match(/vertex="1"/g) ?? []).length === 8,
+  check('T5/drawio面', 'drawio：所有SVG文字/卡片/轴点均为可编辑顶点，连接线完整保留',
+    drawio.includes('<mxGraphModel') && drawio.includes('</mxfile>') && (drawio.match(/vertex="1"/g) ?? []).length === sceneFromSvg(svg).filter(item => item.tag !== 'line').length - 1 && (drawio.match(/edge="1"/g) ?? []).length === sceneFromSvg(svg).filter(item => item.tag === 'line').length,
     `v=${(drawio.match(/vertex="1"/g) ?? []).length}`);
   const vsdx = bytesOf(tl1, 'vsdx');
   const page1 = vsdxEntry(vsdx, 'visio/pages/page1.xml');
-  check('T6/vsdx形状', 'vsdx：page1.xml 形状恰 7（每事件一形状）',
-    (page1.match(/<Shape ID=/g) ?? []).length === 7,
+  check('T6/vsdx形状', 'vsdx：每个SVG母版元素对应一个可编辑形状，包含文字和轴线',
+    (page1.match(/<Shape ID=/g) ?? []).length === sceneFromSvg(svg).length,
     `shapes=${(page1.match(/<Shape ID=/g) ?? []).length}`);
   const mmd = bytesOf(tl1, 'mmd').toString('utf8');
   check('T7/mmd面', 'mmd=timeline 指令词起 + 事件序与 svg 同序 + 分节冒号保留而正文半角冒号转义全角（timeline : 分节不破：承办法官:王五→承办法官：王五）',
@@ -335,8 +337,8 @@ console.log('[p115] G 关系段（render_relation_graph）');
     `v=${(drawio.match(/vertex="1"/g) ?? []).length} e=${(drawio.match(/edge="1"/g) ?? []).length}`);
   const vsdx = bytesOf(g1, 'vsdx');
   const page1 = vsdxEntry(vsdx, 'visio/pages/page1.xml');
-  check('G4/vsdx形状', 'vsdx：形状恰 18（8 节点+10 连线）',
-    (page1.match(/<Shape ID=/g) ?? []).length === 18,
+  check('G4/vsdx形状', 'vsdx：关系图全部SVG元素均有可编辑形状，包含关系文字',
+    (page1.match(/<Shape ID=/g) ?? []).length === sceneFromSvg(bytesOf(g1, 'svg').toString('utf8')).length,
     `shapes=${(page1.match(/<Shape ID=/g) ?? []).length}`);
   const mmd = bytesOf(g1, 'mmd').toString('utf8');
   check('G5/mmd回投形', 'mmd=flowchart TD + 实体带 kind 后缀（张三（当事人），N7=id 升序位次）+带标签连线（---|"购销合同"|---）',
@@ -383,8 +385,8 @@ console.log('[p115] F 流程段（render_flowchart）');
     `v=${(drawio.match(/vertex="1"/g) ?? []).length} e=${(drawio.match(/edge="1"/g) ?? []).length}`);
   const vsdx = bytesOf(f1, 'vsdx');
   const page1 = vsdxEntry(vsdx, 'visio/pages/page1.xml');
-  check('F4/vsdx形状', 'vsdx：形状恰 13（5 步+2 侧支+4 主链线+2 分支线）',
-    (page1.match(/<Shape ID=/g) ?? []).length === 13,
+  check('F4/vsdx形状', 'vsdx：流程图全部SVG元素均有可编辑形状，包含箭头和文字',
+    (page1.match(/<Shape ID=/g) ?? []).length === sceneFromSvg(bytesOf(f1, 'svg').toString('utf8')).length,
     `shapes=${(page1.match(/<Shape ID=/g) ?? []).length}`);
   check('F5/counts确定性', 'counts={steps:5,branches:2} 恰等；同输入两次五工件逐字节一致',
     f1?.counts?.steps === 5 && f1?.counts?.branches === 2
@@ -399,10 +401,10 @@ console.log('[p115] V vsdx OPC 结构段');
 {
   const vsdx = bytesOf(tl1, 'vsdx');
   const names = vsdxCentralNames(vsdx);
-  check('V1/首件+part集', 'OPC：首件=[Content_Types].xml；part 集恰六件（content-types/.rels/document.xml/pages.xml/page1.xml/pages rels）',
+  check('V1/首件+part集', 'OPC：首件=[Content_Types].xml；七件包含document→pages必要关系',
     names[0] === '[Content_Types].xml'
     && JSON.stringify([...names].sort()) === JSON.stringify([
-      '[Content_Types].xml', '_rels/.rels', 'visio/document.xml',
+      '[Content_Types].xml', '_rels/.rels', 'visio/document.xml', 'visio/_rels/document.xml.rels',
       'visio/pages/_rels/pages.xml.rels', 'visio/pages/page1.xml', 'visio/pages/pages.xml',
     ].sort()),
     names.join(','));
@@ -418,11 +420,14 @@ console.log('[p115] V vsdx OPC 结构段');
   const pagesXml = vsdxEntry(vsdx, 'visio/pages/pages.xml');
   const rootRels = vsdxEntry(vsdx, '_rels/.rels');
   const pagesRels = vsdxEntry(vsdx, 'visio/pages/_rels/pages.xml.rels');
-  check('V3/rels链', 'rels 链：.rels→document（visio/2010/relationships/document）；pages rels→page1（relationships/page）；document.xml 根=VisioDocument（2012/main+xml 命名空间）',
+  check('V3/rels链', 'rels 链：root→document→pages→page1，公开2012/main命名空间',
     rootRels.includes('http://schemas.microsoft.com/visio/2010/relationships/document')
     && rootRels.includes('Target="visio/document.xml"')
     && pagesRels.includes('Target="page1.xml"') && pagesRels.includes('relationships/page')
-    && documentXml.includes('http://schemas.microsoft.com/office/visio/2012/main+xml')
+    && vsdxEntry(vsdx, 'visio/_rels/document.xml.rels').includes('Target="pages/pages.xml"')
+    && documentXml.includes('http://schemas.microsoft.com/office/visio/2012/main"')
+    && documentXml.includes('<FaceName NameU="MiSans"/>')
+    && vsdxEntry(vsdx, 'visio/pages/page1.xml').includes('<Cell N="AsianFont" V="MiSans"/>')
     && documentXml.includes('<VisioDocument') && documentXml.includes('<DocumentSettings TopPage="0"/>'),
     'rId1 两级链+根命名空间');
   check('V4/页参数', 'pages.xml：Page ID=0 + PageWidth/PageHeight in 单位在位（画布 px/96 折算向上取整到 0.5in）',
@@ -453,11 +458,11 @@ console.log('[p115] X 负向段');
   const dupFormat = await toolErr(VIZ_MODULE, 'render_timeline', { events: [{ date: '2024-01-01', title: 'A' }], formats: ['svg', 'svg'] });
   check('X2/格式重复', "formats=['svg','svg']（重复）→ 具名 400「formats 重复」", String(dupFormat.__err).includes('formats 重复'), dupFormat.__err);
   const emptyEvents = await toolErr(VIZ_MODULE, 'render_timeline', { events: [] });
-  check('X3/空events', '空 events → 具名 400「非空数组」', String(emptyEvents.__err).includes('非空数组'), emptyEvents.__err);
+  check('X3/空events', '空时间线→400，时点与期间合计至少1项', emptyEvents.status === 400 && String(emptyEvents.__err).includes('1至100个事项'), emptyEvents.__err);
   const badDate = await toolErr(VIZ_MODULE, 'render_timeline', { events: [{ date: '2024-02-30', title: '假日期' }] });
   check('X4/假日期', 'date=2024-02-30（不存在日历日）→ 具名 400「不是真实日历日」', String(badDate.__err).includes('不是真实日历日'), badDate.__err);
   const overflowEvents = await toolErr(VIZ_MODULE, 'render_timeline', { events: Array.from({ length: 101 }, (_, i) => ({ date: '2024-01-01', title: `e${i}` })) });
-  check('X5/事件超限', '101 事件（>100 上限）→ 具名 400「最多 100 个事件」', String(overflowEvents.__err).includes('最多 100 个事件'), overflowEvents.__err);
+  check('X5/事件超限', '101事项→400，时点与期间合计上限100', overflowEvents.status === 400 && String(overflowEvents.__err).includes('1至100个事项'), overflowEvents.__err);
   const unknownRef = await toolErr(VIZ_MODULE, 'render_relation_graph', {
     entities: [{ id: 'a', label: '甲' }],
     relations: [{ source: 'a', target: 'ghost', label: '幽灵引用' }],

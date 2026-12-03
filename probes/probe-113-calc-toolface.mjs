@@ -135,15 +135,15 @@ console.log('[p113] M 挂载段');
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
   check('M3/calc五工具', '#126/#144 既有三工具加 calc_calculate/rate_lookup，恰五件',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 5, calcTools.sort().join(','));
-  check('M4/出线面', 'calc 五工具 EXACT-NAME 出线；全池计数由集成人按当前manifest串行核验',
-    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1),
+  check('M4/出线面', 'calc五工具EXACT-NAME；12包共70工具（65+docs三工具+calc两工具）',
+    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 70 && new Set(externalNames).size === 70,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '#126/#144 十五条calc插件API（原七条+费用/营收统计七条+垫付提醒源）精确对表；全池增量由集成人串行核验',
-    calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '#126/#144 十五条calc插件API精确对表；当前12包299条（逐owner清单见probe115）',
+    host.connectionFetchRoutesList().length === 299 && calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }
