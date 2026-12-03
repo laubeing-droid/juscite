@@ -481,6 +481,10 @@ export type GuiUpdateConfigV1 = {
 }
 
 export type AppSettingsV1 = {
+  /** Read-only shell projections; never persisted as user configuration. */
+  credentialsRedacted?: boolean
+  credentialStatus?: Record<string, { configured: boolean; redacted: boolean }>
+  accessProtectionConfigured?: boolean
   version: 1
   locale: 'en' | 'zh'
   theme: 'system' | 'light' | 'dark'

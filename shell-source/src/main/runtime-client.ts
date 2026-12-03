@@ -28,7 +28,7 @@
  */
 import { app } from 'electron';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -102,6 +102,8 @@ interface SupervisorOptions {
    * resolves it (`app.getAppPath()` when packaged, repo root in dev).
    */
   appRoot: string;
+  /** Packaged private Node channel; absent only for legacy/dev callers. */
+  nodeExecutable?: string;
   dataDir: string;
   preferredPort: number;
   /**
@@ -153,6 +155,7 @@ function httpRequest(options: {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs: number;
+  onSetCookie?: (cookies: string[]) => void;
 }): Promise<{ ok: boolean; status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -164,6 +167,7 @@ function httpRequest(options: {
         headers: options.headers ?? {}
       },
       (res) => {
+        if (res.headers['set-cookie']) options.onSetCookie?.(res.headers['set-cookie']);
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => {
@@ -187,9 +191,27 @@ function httpRequest(options: {
  * must therefore never spawn a second instance for the same data dir.
  */
 export class RuntimeSupervisor {
+  protectionConfigured(): boolean {
+    try { lstatSync(join(this.options.dataDir, 'access-protection', 'account.json')); return true; }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
+  }
+
+  processId(): number | undefined { return this.child?.pid; }
+
+  async checkAccess(stepUp = false): Promise<{ ok: boolean; error?: string }> {
+    if (!this.protectionConfigured()) return { ok: true };
+    if (!this.ready) return { ok: false, error: 'access_protection_unavailable' };
+    try {
+      const response = await httpRequest({ port: this.port, path: '/v1/dsh/plugin-api/api/juscite-workspace/access/authorize', method: 'GET', timeoutMs: 15000,
+        headers: { ...(this.token ? { authorization: `Bearer ${this.token}` } : {}), ...(this.accessCookie ? { cookie: this.accessCookie } : {}), ...(stepUp ? { 'x-juscite-step-up': '1' } : {}) } });
+      const result = JSON.parse(response.body) as { ok?: boolean; error?: string };
+      return response.ok && result.ok === true ? { ok: true } : { ok: false, error: result.error || 'access_protection_unavailable' };
+    } catch { return { ok: false, error: 'access_protection_unavailable' }; }
+  }
   private child: RuntimeChild | null = null;
   private port = 0;
   private token = '';
+  private accessCookie = '';
   private ready = false;
   private watchdogTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
@@ -258,6 +280,9 @@ export class RuntimeSupervisor {
    * without walking a port range.
    */
   private async bootOnce(): Promise<void> {
+    if (this.options.nodeExecutable && !existsSync(this.options.nodeExecutable)) {
+      throw new RuntimeError('runtime_not_found', 'private Node runtime not found; repair the application package');
+    }
     const entry = this.resolveEntry();
     if (!entry) {
       this.lastError = 'runtime entry not found';
@@ -359,7 +384,7 @@ export class RuntimeSupervisor {
       if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
       let child: RuntimeChild;
       try {
-        child = spawn(process.execPath, args, {
+        child = spawn(this.options.nodeExecutable || process.execPath, args, {
           cwd: this.options.appRoot,
           // 批2-03: the 4th 'ipc' channel exists only when a bridge handler is
           // wired - standalone/dev spawns without one keep the exact 3-channel
@@ -369,7 +394,9 @@ export class RuntimeSupervisor {
           env: {
             ...process.env,
             // Electron-as-Node so a packaged Electron binary can run a plain script.
-            ELECTRON_RUN_AS_NODE: '1',
+            ELECTRON_RUN_AS_NODE: this.options.nodeExecutable ? undefined : '1',
+            // Shell settings are the authority; never read a neighboring development .env.
+            JUSCITE_SKIP_LOCAL_ENV: '1',
             ...providerEnv
           }
         }) as RuntimeChild;
@@ -586,15 +613,16 @@ export class RuntimeSupervisor {
   private async killChild(): Promise<void> {
     const child = this.child;
     this.child = null;
-    if (!child || child.killed) return;
-    await new Promise<void>((resolve) => {
-      const done = (): void => resolve();
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise<void>((resolve, reject) => {
+      const done = (): void => { clearTimeout(timer); resolve(); };
       child.once('exit', done);
-      child.kill('SIGTERM');
-      setTimeout(() => {
-        if (!child.killed) child.kill('SIGKILL');
-        done();
-      }, 3_000).unref?.();
+      if (child.connected) child.send({ type: 'juscite-runtime-shutdown' });
+      else child.kill('SIGTERM');
+      const timer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null && !child.kill('SIGKILL')) reject(new Error('runtime_stop_failed: owned child did not exit'));
+      }, 3_000);
+      timer.unref?.();
     });
   }
 
@@ -627,6 +655,7 @@ export class RuntimeSupervisor {
     const verb = (method || 'GET').toUpperCase();
     const headers: Record<string, string> = { accept: 'application/json' };
     if (this.token) headers['authorization'] = `Bearer ${this.token}`;
+    if (this.accessCookie) headers['cookie'] = this.accessCookie;
     const hasBody = body !== undefined && body !== null && body !== '';
     if (hasBody) headers['content-type'] = 'application/json';
 
@@ -637,7 +666,13 @@ export class RuntimeSupervisor {
         method: verb,
         headers,
         ...(hasBody ? { body: body as string } : {}),
-        timeoutMs: verb === 'POST' ? 60_000 : 15_000
+        timeoutMs: verb === 'POST' ? 60_000 : 15_000,
+        onSetCookie: cookies => {
+          for (const cookie of cookies) {
+            const pair = cookie.split(';')[0] || '';
+            if (pair.startsWith('juscite_access=')) this.accessCookie = pair === 'juscite_access=' ? '' : pair;
+          }
+        }
       });
 
     try {
@@ -670,6 +705,7 @@ export class RuntimeSupervisor {
     const path = `/v1/threads/${encodeURIComponent(threadId)}/events${query}`;
     const headers: Record<string, string> = { accept: 'text/event-stream' };
     if (this.token) headers['authorization'] = `Bearer ${this.token}`;
+    if (this.accessCookie) headers['cookie'] = this.accessCookie;
 
     let closedByUs = false;
     // PIT #82 (RV-35): per-connection cleanup, guarded by instance identity -

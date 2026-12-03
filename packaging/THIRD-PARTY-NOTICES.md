@@ -1,6 +1,6 @@
 # THIRD-PARTY-NOTICES
 
-生成：2026-11-29T22:23:15.558Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
+生成：2026-12-03T20:28:43.657Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
 
 ## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 61 个）
 
@@ -93,4 +93,17 @@ Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apa
 - 上游仓库：https://github.com/TencentCloud/TencentDB-Agent-Memory
 - 版本：**2.0.4** @ commit `083c64b11a6748b49278c15f3f0dc77dfd5a99fa`（2026-11-19，PROVENANCE 钉版；升级=换包票）
 - 分发面：plugins/dsh-engine 插件池 @juscite/dsh-knowledge 包内 vendored KS（MemoryKnowledge 知识服务：tsdown 打包 dist + 外置件闭包 node_modules + win-start.mjs 直启垫片；插件托管子进程形态，DSH 宿主挂载面，#121 批2 引入）；vendor 副本含本仓具名构建偏差（打包口径/better-sqlite3 pin/win-start 垫片，逐条见 plugins/dsh-engine/PROVENANCE.md knowledge 节）；打包轮随包分发时本节随生成器重出
+
+## 5. Node.js private runtime
+
+- Version: **26.13.1**, official Windows x64 distribution, pinned in `tools/stack-lock.json`.
+- Source: https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip
+- Node.js license: **MIT**, Copyright Node.js contributors. The complete upstream license and bundled component notices ship at `resources/node-runtime/LICENSE`.
+- The Electron main process keeps the existing Electron version; its single Pi runtime child and local workers use this private Node channel.
+
+## 6. MiSans interface fonts
+
+- This application uses Xiaomi MiSans VF and MiSans L3, with the original font bytes and metadata retained without modification or subsetting.
+- Official source: https://hyperos.mi.com/font/download
+- License: MiSans Font Intellectual Property License Agreement; complete official agreement is retained at `resources/font-licenses/MiSans-LICENSE.pdf`. The fonts are embedded only in this application and are not offered as standalone font downloads.
 

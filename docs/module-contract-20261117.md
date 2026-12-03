@@ -663,7 +663,7 @@ HTTP统一投影位于server/router.ts的projectApiError，由core sendJson与�
 ### 应用页面作用域（#143/#167）
 
 既有 `sidebar.pages` 声明可带 `scope: 'application'` 与八域之一的 `category`。
-缺省仍为 session；application 仅允许页面与 sidebar.identity，不改变其他插槽生命周期。
+缺省仍为 session；application 允许页面、sidebar.identity 与 application.toolbar，不改变其他插槽生命周期。
 切会话只清 session 项，卸载插件仍清其全部注册。壳抽屉和侧栏通过同一个页面key打开
 主区 SlotOutlet，返回按钮回现有工作台；业务数据与表单仍由插件提供。
 非法分类回既有知识分组，不创造第九域；没有打开回调的入口保持禁用。
@@ -673,3 +673,27 @@ HTTP统一投影位于server/router.ts的projectApiError，由core sendJson与�
 承接侧栏身份呈现，不是新能力域，也不赋予壳写业务数据的权限。sidebar.pages 可带
 settingsTab:true，在现有设置页顶部呈现，抽屉与侧栏不重复列入应用菜单。检查为
 probe-138-profile-ui.mjs；账户与安全、其余设置能力按各自工单继续完成。
+
+#134 异步退役：DSH 宿主提供 `await disposeAllAsync()`，逐插件/逐effect逆序等待真实
+关闭完成，再回收staging与柜台；清理失败继续收余下资源，最终具名bridge_cleanup_failed。
+挂载失败回滚也等待异步effect，并在报告notes保留清理失败。旧disposeAll同步接口保留给
+既有同步消费者，不能把其返回当作异步服务已关闭的证明。SIGINT/SIGTERM走等待路径，
+清理失败退出1。进程exit最后同步兜底仍不能等待Promise；异常硬终止不宣称优雅退役。
+
+本轮新增 `application.toolbar`（非 keyed 列表，第七族）承接插件的常驻控件，设置、
+Workbench 与业务页头使用同一挂点。ownerProps 提供
+`onNavigateApplication(pageId,{sourceId?,caseId?}):boolean` 与 `navigationTarget`。
+导航仅接受当前已注册的 application 页面，安全/设置标签不作业务跳转；页面选择和
+定位编号归现有 chat-store 的纯UI态，业务对象和通知事实仍归各P插件。
+
+workspace隐私客户面复用M21唯一出站开关，文本由独立脱敏器公开DSH面人审签署后领取；
+原格式文件复用该产品公开CLI并等待真实人工签署，插件仅管理自有进程与暂存目录。
+未签不得领取，视觉烧录不可逆，Office回复文本还原不等于原格式二进制逆变换。
+原文与身份映射不得成为工具返回、日志或自动回填模型的内容。
+
+`connection.assertOutbound(domain):void` 是 Juscite 宿主扩展（并非上游 DSH API
+声明），使托管子进程和非 fetch socket 在每次出站前直接询问同一个 M21 权威。
+缺装配与拒绝均抛错；不返回凭据、不保存第二份开关。知识库 KS 的自有启动垫片
+经私有父子 IPC 执行此检查，未修改 vendored 上游算法。壳保持现有 Electron；
+唯一 Pi runtime 子进程使用随包官方 Node 26 通道，供脱敏器公开接口与本机 worker
+复用，不新增第二运行时或独立产品。

@@ -16,6 +16,9 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
+// Synthetic probes never load the developer's adjacent runtime/.env.
+process.env.JUSCITE_SKIP_LOCAL_ENV = '1';
+
 export const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url)); // probes/ -> repo root
 export const ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'cli', 'serve-entry.js');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

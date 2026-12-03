@@ -15,7 +15,7 @@
  *   - six desktop capabilities as addressable primitives (host.* in the runtime
  *     capability registry calls back into these)
  */
-import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage } from 'electron';
+import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session } from 'electron';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -26,6 +26,7 @@ import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keycha
 import { SecretStore } from './secure-store.js';
 import { SettingsStore } from './settings.js';
 import { RuntimeSupervisor } from './runtime-client.js';
+import { installSessionOutboundGate } from './outbound-policy.js';
 import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
@@ -143,6 +144,7 @@ const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked'
 const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
 const runtime = new RuntimeSupervisor({
   appRoot,
+  nodeExecutable: app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe'),
   // C5 第一层：退役默认（~/.juscite/juscite 及更早）一律落到 0.3.0 唯一根的
   // runtime\；用户显式自定义的其他值仍被尊重（escape hatch）。
   dataDir: runtimeDataDir,
@@ -170,6 +172,13 @@ const runtime = new RuntimeSupervisor({
       : Promise.resolve(null),
   onLog: (line) => logs.append({ category: 'runtime', message: line })
 });
+
+function gateSession(target: Session): void {
+  installSessionOutboundGate(target, runtime, error => {
+    logs.append({ category: 'privacy', message: error instanceof Error ? error.message : '联网许可不可用，请求已取消。' });
+  });
+}
+app.on('session-created', gateSession);
 
 // A04 登录面砍除（2026-11-24 #100，票面 DoD2 旧凭据清理路径）：K3 登录曾把
 // juscite 源凭据落在 <dataDir>/codex-auth（CODEX_HOME：auth.json/config.toml）。
@@ -505,6 +514,7 @@ async function bootstrap(): Promise<void> {
 
   // Network hardening: no permission prompts this shell never needs.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  gateSession(session.defaultSession);
 
   const { restored, stubbed } = registerIpc({
     settings,

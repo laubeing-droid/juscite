@@ -105,6 +105,8 @@ let composerModelLoadPromise: Promise<void> | null = null
 
 export const useChatStore = create<ChatState>((set, get) => ({
   route: 'chat',
+  applicationPage: null,
+  navigationTarget: undefined,
   settingsReturnRoute: 'chat',
   pluginHostRoute: 'chat',
   settingsSection: 'general',

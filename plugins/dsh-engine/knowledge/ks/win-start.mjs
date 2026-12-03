@@ -18,6 +18,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
+import "./outbound-gate.mjs";
 
 const { createApp } = await import("./dist/server.mjs");
 

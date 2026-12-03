@@ -1,4 +1,5 @@
 import type { AppSettingsPatch, AppSettingsV1 } from '@shared/app-settings'
+import { requestRuntime } from './runtime-request'
 import type {
   RuntimeReconnectResult,
   RuntimeRequestResult,
@@ -55,11 +56,7 @@ class RendererRuntimeClient {
   }
 
   runtimeRequest(path: string, method?: string, body?: string): Promise<RuntimeRequestResult> {
-    if (body === undefined) {
-      if (method === undefined) return window.dsGui.runtimeRequest(path)
-      return window.dsGui.runtimeRequest(path, method)
-    }
-    return window.dsGui.runtimeRequest(path, method, body)
+    return requestRuntime(path, method, body)
   }
 
   async reconnectRuntime(options?: { forceRestart?: boolean }): Promise<RuntimeReconnectResult> {

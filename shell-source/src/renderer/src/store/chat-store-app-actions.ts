@@ -3,6 +3,7 @@ import { DEFAULT_JUSCITE_MODEL } from '@shared/app-settings'
 import type { AppSettingsV1 } from '@shared/app-settings'
 import type { ModelProviderModelGroup } from '@shared/ds-gui-api'
 import { rendererRuntimeClient } from '../agent/runtime-client'
+import { listFamilyEntries } from '../slots/slot-registry'
 import type { ChatState, ChatStoreGet, ChatStoreSet, InitialSetupMode, PluginHostRoute, SettingsRouteSection } from './chat-store-types'
 
 type CreateAppActionsOptions = {
@@ -27,6 +28,7 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
   | 'setComposerModel'
   | 'loadComposerModels'
   | 'setRoute'
+  | 'openApplicationPage'
   | 'openSettings'
   | 'openPlugins'
   | 'openIm'
@@ -57,6 +59,19 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
   let modelSwitchSequence = 0
 
   return {
+    openApplicationPage: (pageId, target) => {
+      if (pageId === null) {
+        set({ applicationPage: null, navigationTarget: undefined })
+        return true
+      }
+      if (!listFamilyEntries('sidebar.pages').some(({ decl }) => decl.key === pageId
+        && decl.scope === 'application' && !decl.settingsTab && !decl.accessGate)) return false
+      set({ route: 'chat', applicationPage: pageId, navigationTarget: target ? {
+        ...(typeof target.sourceId === 'string' ? { sourceId: target.sourceId } : {}),
+        ...(typeof target.caseId === 'string' ? { caseId: target.caseId } : {})
+      } : undefined })
+      return true
+    },
     setError: (message) => set({ error: message, runtimeErrorDetail: null }),
 
     setComposerModel: (modelId, requestedProviderId) => {

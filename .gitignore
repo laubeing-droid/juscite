@@ -6,6 +6,9 @@ runtime/dist/
 *.tsbuildinfo
 packaging/out/
 packaging/.eb-cache/
+vendor/node-runtime/node.exe
+vendor/node-runtime/LICENSE
+shell-source/src/renderer/src/assets/fonts/*.ttf
 
 # vendored shell artifacts (assembled locally, not reviewed as source)
 vendor/shell/

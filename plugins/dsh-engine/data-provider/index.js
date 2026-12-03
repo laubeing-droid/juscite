@@ -101,19 +101,25 @@ function resolveRuntimeBase(config) {
  * @param {string} path - route path with query string.
  * @returns {Promise<unknown>}
  */
-async function loopbackRead(base, path) {
+async function loopbackRead(base, path, requestHeaders = {}) {
   if (base === '') {
     throw providerError('runtime 回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）', 503)
+  }
+  const target = new URL(base + path)
+  if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+    throw providerError('runtime 回环只允许本机 HTTP，未发送账户凭据', 403)
   }
   const token = str(process.env.JUSCITE_RUNTIME_TOKEN)
   let res
   try {
-    res = await fetch(`${base}${path}`, {
+    res = await fetch(target, {
       headers: {
         accept: 'application/json',
+        ...(requestHeaders.cookie ? { cookie: requestHeaders.cookie } : {}),
         ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
       },
       signal: AbortSignal.timeout(20_000),
+      redirect: 'error',
     })
   } catch (error) {
     throw providerError(`runtime 回环读失败 ${path}: ${error instanceof Error ? error.message : String(error)}`, 502)
@@ -194,15 +200,15 @@ export function apply(ctx, config) {
     const q = str(url.searchParams.get('q'))
     const limit = limitParam(url)
     if (id !== '') {
-      const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/get?id=${encodeURIComponent(id)}`)
+      const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/get?id=${encodeURIComponent(id)}`, ctx.connection.requestHeaders?.() ?? {})
       return json({ ok: true, source: `${CASES_SOURCE}/cases/get?id=`, case: single })
     }
     if (q !== '') {
-      const search = await loopbackRead(base(), `${CASES_SOURCE}/cases/search?q=${encodeURIComponent(q)}`)
+      const search = await loopbackRead(base(), `${CASES_SOURCE}/cases/search?q=${encodeURIComponent(q)}`, ctx.connection.requestHeaders?.() ?? {})
       return json({ ok: true, source: `${CASES_SOURCE}/cases/search`, ...search })
     }
     const query = limit === undefined ? '' : `?limit=${limit}`
-    const list = await loopbackRead(base(), `${CASES_SOURCE}/cases${query}`)
+    const list = await loopbackRead(base(), `${CASES_SOURCE}/cases${query}`, ctx.connection.requestHeaders?.() ?? {})
     return json({ ok: true, source: `${CASES_SOURCE}/cases`, ...list })
   })
 
@@ -211,7 +217,7 @@ export function apply(ctx, config) {
     const limit = limitParam(url)
     const date = str(url.searchParams.get('date'))
     const query = limit === undefined ? '' : `?limit=${limit}`
-    const list = await loopbackRead(base(), `${SCHEDULE_SOURCE}/events${query}`)
+    const list = await loopbackRead(base(), `${SCHEDULE_SOURCE}/events${query}`, ctx.connection.requestHeaders?.() ?? {})
     const events = Array.isArray(list?.events) ? list.events : []
     const filtered = date === '' ? events : filterEventsByDate(events, date)
     return json({
@@ -227,7 +233,7 @@ export function apply(ctx, config) {
   apiRoute('/manifest', async (request) => {
     const caseId = str(new URL(request.url).searchParams.get('caseId'))
     if (caseId === '') throw providerError('manifest 需要 caseId', 400)
-    const manifest = await loopbackRead(base(), `${CASES_SOURCE}/manifest?caseId=${encodeURIComponent(caseId)}`)
+    const manifest = await loopbackRead(base(), `${CASES_SOURCE}/manifest?caseId=${encodeURIComponent(caseId)}`, ctx.connection.requestHeaders?.() ?? {})
     return json({ ok: true, source: `${CASES_SOURCE}/manifest?caseId=`, manifest })
   })
 
@@ -238,7 +244,7 @@ export function apply(ctx, config) {
     const wjbs = str(url.searchParams.get('wjbs'))
     const asOf = str(url.searchParams.get('as_of'))
     if (wjbs === '' || asOf === '') throw providerError('law 需要 wjbs 与 as_of（YYYYMMDD）', 400)
-    const effectivity = await loopbackRead(base(), `${LAW_SOURCE}?wjbs=${encodeURIComponent(wjbs)}&as_of=${encodeURIComponent(asOf)}`)
+    const effectivity = await loopbackRead(base(), `${LAW_SOURCE}?wjbs=${encodeURIComponent(wjbs)}&as_of=${encodeURIComponent(asOf)}`, ctx.connection.requestHeaders?.() ?? {})
     return json({ ok: true, source: LAW_SOURCE, effectivity })
   })
 }

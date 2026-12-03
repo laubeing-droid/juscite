@@ -1018,7 +1018,8 @@ def run_review_pipeline(task_id: str, input_path: Path, document_name: str, is_t
         llm_enhanced_report = work_dir / '07_report_llm_enhanced.json'
         api_key = os.environ.get('JUSCITE_API_KEY', '').strip() or os.environ.get('DEEPSEEK_API_KEY', '').strip()
         key_file = BASE_DIR / '.deepseek_key'
-        if not api_key and key_file.exists():
+        from scripts.juscite_agent_client import runtime_model_available
+        if not api_key and not runtime_model_available() and key_file.exists():
             api_key = key_file.read_text(encoding='utf-8').strip()
         llm_result = subprocess.run([
             sys.executable, str(SCRIPTS_DIR / 'enhance_suggestions_with_llm.py'),

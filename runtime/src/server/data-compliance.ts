@@ -34,6 +34,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { Readable as ReadableStream } from 'node:stream';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { resolveUnderAnyRoot, resolveUnderRoot } from './path-guard.js';
+import { requestCredentials } from './request-context.js';
 
 const BUNDLE_RELATIVE = join('vendor', 'data-compliance-review-codex', 'data-compliance-web');
 const VENV_DIR_NAME = 'python-venv';
@@ -851,7 +852,7 @@ export class DataComplianceTaskService {
       },
     };
     this.writeTaskState(task);
-    void this.runWorker(taskId, mode);
+    void this.runWorker(taskId, mode).catch(error => this.failTask(taskId, error instanceof Error ? error.message : '合规处理未完成'));
     return { taskId };
   }
 
@@ -895,15 +896,16 @@ export class DataComplianceTaskService {
     await mkdir(dirname(logPath), { recursive: true });
     const logOut = createWriteStream(logPath, { flags: 'a' });
     const logErr = createWriteStream(logPath, { flags: 'a' });
+    const workerEnv = this.pythonEnvironment(python);
+    for (const key of ['JUSCITE_API_KEY', 'DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) delete workerEnv[key];
     const child = spawn(python, [workerScript, mode, '--payload', payloadPath, '--output', this.taskDir(taskId)], {
       cwd: this.webRoot,
       env: {
-        ...this.pythonEnvironment(python),
+        ...workerEnv,
         COMPLIANCEAI_PYTHON: python,
         COMPLIANCEAI_LOG_PATH: logPath,
-        JUSCITE_API_KEY: process.env.JUSCITE_API_KEY ?? '',
-        DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY ?? '',
-        JUSCITE_BASE_URL: process.env.JUSCITE_BASE_URL ?? '',
+        JUSCITE_RUNTIME_BASE_URL: process.env.JUSCITE_RUNTIME_URL ?? '',
+        JUSCITE_RUNTIME_COOKIE: requestCredentials.getStore()?.cookie ?? '',
         JUSCITE_MODEL: process.env.JUSCITE_MODEL ?? '',
       },
       windowsHide: true,

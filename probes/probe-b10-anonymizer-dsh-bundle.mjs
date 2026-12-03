@@ -211,8 +211,8 @@ async function exercise(label, bundle, engine, synthetic) {
       c('G2-restore', 'G2 restore also emits URL/counts with no original keys', httpBack.ok === true && localUrl(httpBack.restoreUrl) && safeResult(httpBack));
     }
   } finally {
-    // Eventual closure does not prove the host awaited its async disposers.
-    await host.disposeAll();
+    // The awaitable host path keeps staged plugin code until its services close.
+    await host.disposeAllAsync();
     c('routes-disposed', 'plugin G2 routes removed on host disposal', host.connectionFetchRoutesList().length === 0);
     let alive = true;
     for (let n = 0; n < 30; n++) {

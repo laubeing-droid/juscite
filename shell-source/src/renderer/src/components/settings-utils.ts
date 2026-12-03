@@ -184,6 +184,9 @@ export function coerceRendererSettings(settings: AppSettingsV1): AppSettingsV1 {
       ? raw.uiFontScale
       : DEFAULT_UI_FONT_SCALE
   return {
+    credentialsRedacted: raw.credentialsRedacted,
+    credentialStatus: raw.credentialStatus,
+    accessProtectionConfigured: raw.accessProtectionConfigured,
     version: 1,
     locale: raw.locale === 'zh' ? 'zh' : 'en',
     theme,

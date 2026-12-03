@@ -32,4 +32,13 @@ describe('application pages across conversation changes', () => {
     clearSessionScope()
     expect(listFamilyEntries('sidebar.identity')).toHaveLength(1)
   })
+
+  it('retains global toolbar controls and removes them with their plugin', () => {
+    const remove = registerSlot('application.toolbar', 'fixture-notices', { name: 'application.toolbar', id: 'bell', scope: 'application' }, () => null as never)
+    dispose.push(remove)
+    clearSessionScope()
+    expect(listFamilyEntries('application.toolbar')).toHaveLength(1)
+    remove()
+    expect(listFamilyEntries('application.toolbar')).toHaveLength(0)
+  })
 })

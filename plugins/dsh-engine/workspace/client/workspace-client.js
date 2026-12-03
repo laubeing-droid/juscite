@@ -1,16 +1,127 @@
 /* Business settings remain in the existing workspace plugin. */
 window.__ModuleLoader__.load({ id: '@juscite/dsh-workspace/client', factory: function (require) {
   const React = require('react'), h = React.createElement
-  const { useState, useEffect } = React
+  const { useState, useEffect, useRef } = React
+  const { QRCodeSVG } = require('qrcode.react')
   const url = '/v1/dsh/plugin-api/api/juscite-workspace/profile'
   const eventName = 'juscite:professional-profile-changed'
   const labels = { name: '姓名', role: '身份', firm: '律师事务所或单位', license: '证号', phone: '联系电话', city: '所在城市', email: '电子邮箱', wechat: '微信号' }
   const control = { font: 'inherit', color: 'var(--ds-text)', background: 'var(--ds-surface-card)', border: '1px solid var(--ds-border)', borderRadius: 6, padding: '8px 12px' }
   async function request(body) {
-    const r = await window.dsGui.runtimeRequest(url, body ? 'POST' : 'GET', body ? JSON.stringify(body) : undefined)
+    const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(url, body ? 'POST' : 'GET', body ? JSON.stringify(body) : undefined)
     const value = JSON.parse(r.body)
     if (!r.ok || value.ok === false) throw new Error(value.message || value.error?.message || '资料操作未完成')
     return value
+  }
+  const accessPrefix = '/v1/dsh/plugin-api/api/juscite-workspace/access/'
+  const accessErrors = {
+    access_credentials_invalid: '用户名、密码或验证资料不正确。', access_login_required: '未登录或会话已过期，请重新登录。',
+    access_step_up_required: '此操作需要重新验证身份。', access_totp_required: '请输入有效动态验证码；刚使用过的码须等下一时段。',
+    access_totp_invalid: '动态验证码不正确或已使用，请核对时间后重试。', access_keychain_unavailable: '系统凭据保管不可用，请先修复本机密文存储。',
+    access_password_invalid: '密码至少8位，两次输入须一致。', access_questions_required: '请先设置三组密保问题。',
+    access_recovery_disabled: '未开启在线找回。请使用已保存的账户维护方案。', access_recovery_challenge_invalid: '找回请求已失效，请重新获取问题。',
+    access_totp_not_enabled: '请先绑定动态验证码再选择此策略。', access_rate_limited: '验证失败次数过多，请稍后重试。',
+    access_state_invalid: '访问保护资料不可用，已拒绝访问。请从有效备份或账户维护记录排查。',
+  }
+  async function access(action, body) {
+    const r = await window.dsGui.runtimeRequest(accessPrefix + action, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(r.body)
+    if (!r.ok || value.ok === false) throw Object.assign(new Error(accessErrors[value.error] || value.message || '操作未完成（' + (value.error || r.status) + '），请核对输入或稍后重试。'), { code: value.error, status: r.status })
+    return value
+  }
+  function AccessPanel({ initialStepUp = false, onVerified } = {}) {
+    const [state, setState] = useState(null), [view, setView] = useState(initialStepUp ? 'stepup' : 'summary'), [tab, setTab] = useState('password')
+    const [form, setForm] = useState({}), [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [codes, setCodes] = useState(null)
+    const [binding, setBinding] = useState(null), [challenge, setChallenge] = useState(null), [showPassword, setShowPassword] = useState(false)
+    const [failed, setFailed] = useState(false), dialogRef = useRef(null)
+    const reload = async () => { const value = await access('status'); setState(value); return value }
+    useEffect(() => { let live = true; access('status').then(value => { if (live) setState(value) }).catch(error => { if (live) setNotice(error.message) }); return () => { live = false } }, [])
+    useEffect(() => {
+      if (view !== 'account') return
+      const previous = document.activeElement
+      dialogRef.current?.querySelector('button')?.focus()
+      return () => { if (previous?.isConnected) previous.focus(); else document.querySelector('[data-access-panel] button')?.focus() }
+    }, [view])
+    const change = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
+    const field = (key, label, type = 'text', required = false) => h('label', { key, style: { display: 'flex', flexDirection: 'column', gap: 5, marginTop: 12 } }, label,
+      h('input', { 'aria-label': label, type: type === 'password' && showPassword ? 'text' : type, value: form[key] || '', required, autoFocus: view === 'stepup' && key === 'currentPassword', autoComplete: type === 'password' ? 'off' : undefined, style: control, onChange: event => change(key, event.target.value) }))
+    const button = (label, onClick, more = {}) => h('button', { type: 'button', style: { ...control, marginRight: 8, marginTop: 14 }, disabled: busy, onClick, ...more }, label)
+    async function run(action, body, { elevate = false, done = true } = {}) {
+      setBusy(true); setNotice(''); setFailed(false)
+      try {
+        if (elevate && !state?.stepUp) await access('step-up', { currentPassword: form.currentPassword || '', totpCode: form.totpCode || '' })
+        const value = await access(action, body)
+        if (action === 'setup') setCodes(value.recoveryCodes)
+        if (action === 'totp-start') setBinding(value)
+        if (action === 'recovery-challenge') setChallenge(value)
+        if (['totp-confirm', 'totp-disable'].includes(action)) setBinding(null)
+        await reload(); window.dispatchEvent(new Event('juscite:access-changed'))
+        if (done) { setForm({}); setView('summary'); setChallenge(null); setNotice('操作已完成') }
+        if (action === 'step-up') onVerified?.(true)
+        return value
+      } catch (error) {
+        setNotice(error.message); setFailed(true)
+        if (error.code === 'access_login_required') { setState(previous => ({ ...previous, authenticated: false, stepUp: false })); setView('summary'); setForm({}) }
+      } finally { setBusy(false) }
+    }
+    const submit = (handler, contents) => h('form', { onSubmit: event => { event.preventDefault(); handler() }, style: { maxWidth: 540 } }, contents,
+      h('button', { type: 'submit', style: { ...control, marginTop: 16 }, disabled: busy }, busy ? '正在处理…' : '提交'))
+    const credentials = (always = false) => h(React.Fragment, null, field('currentPassword', '当前密码（重新验证）', 'password', always || !state?.stepUp), state?.totpEnabled && field('totpCode', '动态验证码', 'text', !state?.stepUp))
+    const policies = { offline: '仅离线维护', questions: '三组密保问题', 'questions-recovery-code': '密保问题和一次性恢复码', 'questions-totp': '密保问题和动态验证码', 'questions-totp-recovery-code': '密保问题、动态验证码及恢复码' }
+    let body = null
+    if (view === 'stepup' && state?.authenticated) body = submit(() => run('step-up', { currentPassword: form.currentPassword || '', totpCode: form.totpCode || '' }), credentials(true))
+    else if (view === 'setup') body = submit(() => run('setup', form), h(React.Fragment, null,
+      field('username', '用户名（3–32位字母、数字或 . _ -）', 'text', true), field('password', '密码（至少8位）', 'password', true), field('confirmPassword', '再次输入密码', 'password', true)))
+    else if (view === 'recover') body = challenge ? submit(() => run('recover', { ...form, challengeId: challenge.challengeId, answers: challenge.questions.map((_, i) => form['answer' + i] || '') }), h(React.Fragment, null,
+      h('p', null, '找回要求：' + policies[challenge.policy]), challenge.questions.map((question, index) => field('answer' + index, question, 'password', true)),
+      challenge.requiresRecoveryCode && field('recoveryCode', '一次性恢复码', 'password', true), challenge.requiresTotp && field('totpCode', '动态验证码', 'text', true),
+      field('password', '新密码（至少8位）', 'password', true), field('confirmPassword', '确认新密码', 'password', true)))
+      : submit(() => run('recovery-challenge', { username: form.username || '' }, { done: false }), field('username', '找回账户的用户名', 'text', true))
+    else if (state?.enabled && !state.authenticated) body = h(React.Fragment, null,
+      submit(() => run('login', form), h(React.Fragment, null, field('username', '登录用户名', 'text', true), field('password', '登录密码', 'password', true), field('totpCode', '动态验证码（未开启可留空）'))),
+      button('忘记口令', () => { setForm({}); setView('recover') }))
+    else if (view === 'account' && state?.authenticated) body = h('div', { style: { position: 'fixed', inset: 0, zIndex: 80, padding: 24, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,.28)' }, onClick: event => { if (event.target === event.currentTarget) { setView('summary'); setForm({}); setBinding(null) } } }, h('div', { ref: dialogRef, role: 'dialog', 'aria-modal': true, 'aria-label': '账户与安全', onKeyDown: event => {
+      if (event.key === 'Escape') { setView('summary'); setForm({}); setBinding(null) }
+      if (event.key === 'Tab') {
+        const items = [...event.currentTarget.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')]
+        const target = event.shiftKey && document.activeElement === items[0] ? items.at(-1) : !event.shiftKey && document.activeElement === items.at(-1) ? items[0] : null
+        if (target) { event.preventDefault(); target.focus() }
+      }
+    }, style: { width: 'min(760px,100%)', maxHeight: '100%', overflowY: 'auto', padding: 24, background: 'var(--ds-surface-card)', boxShadow: 'var(--ds-shadow-panel)', border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h3', { style: { fontSize: 18, fontWeight: 600 } }, '账户与安全'),
+      notice && h('p', { role: failed ? 'alert' : 'status', style: { marginTop: 12, color: failed ? 'var(--ds-danger)' : 'var(--ds-text)' } }, notice),
+      h('label', { style: { display: 'block', marginTop: 12 } }, h('input', { type: 'checkbox', checked: showPassword, onChange: e => setShowPassword(e.target.checked) }), ' 显示本次输入的口令'),
+      h('div', { role: 'tablist', 'aria-label': '账户安全分类', style: { display: 'flex', flexWrap: 'wrap' } }, [['password', '登录口令'], ['username', '用户名'], ['questions', '密保找回'], ['totp', '二次验证'], ['policy', '找回策略']].map(([key, label]) => button(label, () => { setTab(key); setForm({}); setNotice('') }, { key, role: 'tab', 'aria-selected': key === tab }))),
+      tab === 'password' && submit(() => run('password', form), h(React.Fragment, null, h('p', { style: { marginTop: 12 } }, '口令以随机盐和60万次PBKDF2-SHA256保存。修改后其他会话失效。'), credentials(true), field('password', '新密码（至少8位）', 'password', true), field('confirmPassword', '确认新密码', 'password', true))),
+      tab === 'username' && submit(() => run('username', form), h(React.Fragment, null, field('username', '新用户名', 'text', true), field('currentPassword', '当前密码（重新验证）', 'password', true))),
+      tab === 'questions' && submit(() => run('questions', { ...form, questions: [0, 1, 2].map(i => ({ question: form['question' + i] || '', answer: form['answer' + i] || '' })) }), h(React.Fragment, null,
+        h('p', { style: { marginTop: 12 } }, '三组答案只存哈希，不回显；忽略答案首尾空格与大小写。问题须不同。'),
+        [0, 1, 2].map(i => h(React.Fragment, { key: i }, field('question' + i, '密保问题' + (i + 1), 'text', true), field('answer' + i, '密保答案' + (i + 1), 'password', true))), credentials(true))),
+      tab === 'policy' && h('div', null, submit(() => run('recovery-policy', { policy: form.policy || state.recoveryPolicy }, { elevate: true }), h(React.Fragment, null,
+        h('p', { style: { marginTop: 12 } }, '策略变更需要重新验证，并使其他会话失效；在线找回严格要求所选的全部因子。'),
+        h('label', null, '找回要求', h('select', { 'aria-label': '找回要求', style: { ...control, display: 'block', marginTop: 12 }, value: form.policy || state.recoveryPolicy, onChange: event => change('policy', event.target.value) }, Object.entries(policies).map(([key, label]) => h('option', { value: key, key }, label)))), credentials())),
+        button('关闭访问保护', () => { if (window.confirm('关闭后本机业务接口将不再要求登录。此操作只取消访问保护，不删除业务资料。')) void run('disable', {}, { elevate: true }) })),
+      tab === 'totp' && h('div', null, h('p', { style: { marginTop: 12 } }, state.totpEnabled ? '已开启动态验证码。关闭后登录只验证口令，敏感操作仍须提权。' : '尚未开启。支持Google Authenticator、Bitwarden及1Password等标准验证器；增加保护也会增加登录步骤。'),
+        credentials(),
+        state.totpEnabled ? button('关闭二次验证', () => run('totp-disable', {}, { elevate: true }))
+          : binding ? h(React.Fragment, null, h('div', { style: { background: '#fff', color: '#000', width: 216, padding: 12, marginTop: 16 } }, h(QRCodeSVG, { value: binding.otpauthUrl, size: 192, marginSize: 1 })),
+            h('p', { style: { overflowWrap: 'anywhere', marginTop: 12 } }, '手工绑定密钥：' + binding.secret), h('p', null, '请勿将此密钥或二维码发给他人；过期后须重新绑定。'),
+            field('totpCode', '绑定验证码', 'text', true), button('确认绑定', () => run('totp-confirm', { totpCode: form.totpCode || '' }, { elevate: true })))
+          : button('开启二次验证', () => run('totp-start', {}, { elevate: true, done: false }))),
+      button('关闭弹窗', () => { setView('summary'); setForm({}); setBinding(null) })))
+    return h('section', { 'data-access-panel': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '安全与访问'),
+      h('p', { style: { marginTop: 8, color: 'var(--ds-text-muted)' } }, state ? (state.enabled ? '已开启' : '未开启') : '正在读取访问保护状态…'),
+      h('p', { style: { marginTop: 8 } }, '统一管理本机口令、动态验证码、一次性恢复码和三组密保问题。开启后未登录无法访问案件接口；敏感操作需要重新验证。请妥善保管恢复资料并定期备份。'),
+      notice && view !== 'account' && h('p', { role: failed ? 'alert' : 'status', style: { marginTop: 12, color: failed ? 'var(--ds-danger)' : 'var(--ds-text)' } }, notice),
+      codes && h('div', { role: 'alert', style: { marginTop: 16 } }, h('strong', null, '恢复码仅本次显示，请立即另行妥善保存。每个只能用一次。'), h('textarea', { readOnly: true, 'aria-label': '一次性恢复码', value: codes.join('\n'), rows: 8, style: { ...control, display: 'block', marginTop: 10, width: '100%' } }), button('已保存恢复码', () => setCodes(null))),
+      body,
+      !state?.enabled && state && view === 'summary' && button('设置访问保护', () => { setForm({}); setView('setup') }),
+      state?.authenticated && view === 'summary' && h(React.Fragment, null,
+        h('p', { style: { marginTop: 12 } }, '当前账户：' + state.username + ' · ' + (state.stepUp ? '提权有效' : '敏感操作须重新验证')),
+        button('账户与安全', () => { setView('account'); setForm({}) }), button('重新验证敏感操作', () => { setView('stepup'); setForm({}) }), button('退出登录', () => run('logout', {}))),
+      view === 'setup' || view === 'recover' ? button('返回', () => { setView('summary'); setForm({}); setChallenge(null) }) : null,
+      view !== 'summary' && view !== 'account' && h('label', { style: { display: 'block', marginTop: 12 } }, h('input', { type: 'checkbox', checked: showPassword, onChange: e => setShowPassword(e.target.checked) }), ' 显示本次输入的口令'))
   }
   function Profile() {
     const [saved, setSaved] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true), [notice, setNotice] = useState('')
@@ -40,7 +151,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-workspace/client', factory: fun
                 : h('input', { 'aria-label': key === 'license' ? (draft.role === '执业律师' ? '执业证号' : draft.role === '实习律师' ? '实习证号' : '工作证号') : labels[key], value: draft[key], style: control, type: key === 'email' ? 'email' : 'text', onChange: e => setDraft({ ...draft, [key]: e.target.value }) })))),
           h('p', { style: { marginTop: 16, color: 'var(--ds-text-muted)' } }, '身份决定称谓与证号标签。资料保存在本机；文书生成使用最新资料，可在具体文书中明确覆盖。'),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
-            h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))))
+            h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))), h(AccessPanel))
   }
   function Identity() {
     const [profile, setProfile] = useState(null)
@@ -51,8 +162,201 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-workspace/client', factory: fun
     }, [])
     return profile?.name ? h('div', { style: { fontSize: 12, color: 'var(--ds-text-muted)', maxWidth: 220 }, title: profile.firm }, [profile.name, profile.firm, profile.city].filter(Boolean).join(' · ')) : null
   }
+  const privacyUrl = '/v1/dsh/plugin-api/api/juscite-workspace/privacy/'
+  const privacyMessages = {
+    privacy_mode_required: '请先开启隐私保护，再在本机处理材料。', privacy_gate_unavailable: '联网保护状态无法确认，请刷新状态后重试。',
+    privacy_engine_unavailable: '本机脱敏引擎暂不可用，材料未改交其他服务。', model_unavailable: '本机识别模型不可用，请检查已接入引擎的模型配置。',
+    ner_disabled: '本机识别未启用，任务未创建。', anonymizer_root_not_configured: '尚未接入本机脱敏引擎。', anonymizer_engine_dist_missing: '本机脱敏引擎安装不完整。',
+    text_required: '请输入需要处理的文字。', text_too_long: '文字超过此本机入口的长度上限。',
+    privacy_file_format_unsupported: '此入口只接收列出的文本格式，不能处理 PDF、Office 或图片。', privacy_file_too_large: '文件超过此本机入口的大小上限。',
+    privacy_file_encoding_invalid: '文件不是有效 UTF-8 文本，请使用正确编码的文本副本。', privacy_file_base64_invalid: '文件传输未完成，请重新选择文件。',
+    job_not_found: '未找到本机任务，请核对任务是否仍在当前引擎中。', job_not_ready: '任务尚未完成复核与签署。', delivery_blocked: '尚不能领取，请在本机复核页完成全部必需项并签署。',
+    signed_plan_required: '请先在本机复核页签署，再领取脱敏稿。', map_unavailable: '当前任务的本机还原映射不可用。',
+    access_login_required: '请先登录本机账户。', access_step_up_required: '此操作需要重新验证身份。'
+    , privacy_document_not_configured: '尚未接入原格式文件的本机复核入口。', privacy_document_node26_required: '原格式复核需要已核实的 Node 26 运行器，当前任务未启动。',
+    privacy_document_cli_unavailable: '本机脱敏器的公开复核入口不可用。', privacy_document_not_found: '此任务已随本机服务结束，请重新选择材料。',
+    privacy_document_not_signed: '复核尚未签署，没有可领取的原格式文件。', privacy_document_restore_irreversible: 'PDF 与图片采用不可逆烧录，不能还原原值。',
+    privacy_document_format_unsupported: '请选择支持的 Word、表格、PDF 或图片文件。'
+  }
+  const privacyScopeLabels = { 'pi-model-provider': '对话与摘要模型', 'runtime-mcp-provider': '远程工具连接与调用', 'model-provider': '对话与摘要模型', 'runtime-mcp': '远程工具连接与调用', 'runtime-gated-law-updates': '法库在线更新', 'runtime-gated-model-probes': '模型连接测试', 'runtime-gated-support': '诊断上传', 'runtime-plugin-fetch': '插件联网读取', 'desktop-network': '桌面联网请求', 'knowledge-model-provider': '知识库模型处理', 'compliance-model-provider': '合规模型处理' }
+  let privacyState = { value: null, error: '' }, privacyPending = null, privacyTimer = null, privacyChanging = false
+  const privacyListeners = new Set()
+  const publishPrivacy = patch => { privacyState = { ...privacyState, ...patch }; for (const listener of privacyListeners) listener() }
+  async function privacyRequest(action, body) {
+    const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(privacyUrl + action, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(r.body)
+    if (!r.ok || value.ok === false) throw new Error(privacyMessages[value.error] || '本机隐私操作未完成，请刷新状态或重试。')
+    return value
+  }
+  function refreshPrivacy() {
+    if (privacyPending) return privacyPending
+    if (privacyChanging) return Promise.resolve()
+    privacyPending = privacyRequest('state').then(value => publishPrivacy({ value, error: '' }), () => publishPrivacy({ error: '未能读取隐私状态，保护开关尚未确认。' })).finally(() => { privacyPending = null })
+    return privacyPending
+  }
+  function usePrivacy() {
+    const [state, setState] = useState(privacyState)
+    useEffect(() => {
+      const listener = () => setState(privacyState); privacyListeners.add(listener); listener()
+      if (privacyListeners.size === 1) { void refreshPrivacy(); privacyTimer = setInterval(() => { if (!document.hidden) void refreshPrivacy() }, 15000) }
+      return () => { privacyListeners.delete(listener); if (!privacyListeners.size) { clearInterval(privacyTimer); privacyTimer = null } }
+    }, [])
+    return state
+  }
+  async function changePrivacy(enabled) {
+    privacyChanging = true
+    try {
+      if (privacyPending) await privacyPending
+      await privacyRequest('mode', { enabled })
+    } finally { privacyChanging = false; await refreshPrivacy() }
+  }
+  function localPrivacyUrl(value) {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || parsed.username || parsed.password) throw new Error('复核与还原只允许打开本机地址')
+    return parsed.href
+  }
+  async function openPrivacyUrl(value) { await window.dsGui.openExternal(localPrivacyUrl(value)) }
+  function PrivacyBadge({ onNavigateApplication }) {
+    const { value, error } = usePrivacy(), [busy, setBusy] = useState(false), [failure, setFailure] = useState('')
+    const known = !error && value?.gateAvailable && typeof value.enabled === 'boolean'
+    return h('div', { className: 'juscite-privacy-badge', 'data-privacy-enabled': known ? String(value.enabled) : 'unknown' },
+      h('button', { type: 'button', role: 'switch', 'aria-checked': known ? value.enabled : false, 'aria-label': '本机隐私保护', disabled: busy || !known,
+        title: error || failure || '开启后暂停已接线的模型、检索和远程工具。本机查看与脱敏仍可使用。', onClick: async () => {
+          setBusy(true); setFailure(''); try { await changePrivacy(!value.enabled) } catch (error) { setFailure(error.message) } finally { setBusy(false) }
+        } },
+        h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true }, h('path', { d: 'M12 3 4 6v6c0 4 4 7 8 9 4-2 8-5 8-9V6l-8-3Z' }), known && value.enabled && h('path', { d: 'm8 12 3 3 5-6' })),
+        busy ? '正在切换…' : !known ? '隐私状态待确认' : value.enabled ? '隐私保护已开启' : '开启隐私保护'),
+      h('button', { type: 'button', className: 'juscite-privacy-open', onClick: () => { if (!onNavigateApplication?.('workspace-privacy')) setFailure('本机脱敏页面尚未就绪，请重试') }, 'aria-label': '打开本机脱敏', title: '本机脱敏、复核与还原' }, '本机脱敏'),
+      failure && h('span', { role: 'alert', className: 'juscite-privacy-inline-error' }, failure))
+  }
+  function DocumentReview({ state, enabled }) {
+    const configuration = state?.documents, tasks = configuration?.tasks || []
+    const fileInput = useRef(null)
+    const [file, setFile] = useState(null), [current, setCurrent] = useState(null), [savedId, setSavedId] = useState(() => localStorage.getItem('juscite.privacy.documentId') || '')
+    const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [responseText, setResponseText] = useState('')
+    const active = current && ['preparing', 'review_required'].includes(current.status)
+    const labels = { preparing: '正在准备', review_required: '等待人工复核与签署', done: '已签署，可领取', failed: '未完成', cancelled: '已取消' }
+    const phases = { starting: '准备任务', 'loading-engine': '加载本机引擎', 'securing-vault': '准备私有存储', 'reading-file': '读取所选文件', 'opening-review': '打开本机复核', reviewing: '等待逐项复核与签署' }
+    useEffect(() => {
+      if (current || !configuration) return
+      const previous = tasks.find(task => task.documentId === savedId) || tasks.at(-1)
+      if (previous) setCurrent(previous)
+      else if (savedId) { localStorage.removeItem('juscite.privacy.documentId'); setSavedId(''); setNotice('上一轮任务已随本机服务结束，可重新选择材料。') }
+    }, [configuration, current?.documentId, savedId])
+    useEffect(() => {
+      if (!active) return
+      let live = true
+      const refresh = async () => {
+        try { const value = await privacyRequest('document-status', { documentId: current.documentId }); if (live) setCurrent(value) }
+        catch (error) { if (live) setError(error.message) }
+      }
+      const timer = setInterval(() => { void refresh() }, 1500)
+      return () => { live = false; clearInterval(timer) }
+    }, [current?.documentId, Boolean(active)])
+    const remember = value => { setCurrent(value); setSavedId(value.documentId); localStorage.setItem('juscite.privacy.documentId', value.documentId) }
+    const run = async action => { setBusy(true); setError(''); setNotice(''); try { await action() } catch (error) { setError(error.message) } finally { setBusy(false) } }
+    const button = (label, onClick, extra = {}) => h('button', { type: 'button', className: 'juscite-privacy-button', disabled: busy, onClick, ...extra }, label)
+    async function submit() {
+      if (active) throw new Error('请先完成或取消当前复核任务，再提交下一份文件。')
+      if (!file) throw new Error('请选择需要在本机复核的文件。')
+      if (file.size > configuration.maxFileBytes) throw new Error('文件超过 20 MB 上限。')
+      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''
+      for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
+      remember(await privacyRequest('document-submit', { fileName: file.name, contentBase64: btoa(binary) })); setFile(null); if (fileInput.current) fileInput.current.value = ''; await refreshPrivacy()
+      setNotice('任务已在本机启动。请逐项复核并签署，未签署时不能领取文件。')
+    }
+    return h('div', { 'data-document-privacy': '' },
+      error && h('p', { role: 'alert', className: 'juscite-privacy-error' }, error), notice && h('p', { role: 'status', className: 'juscite-privacy-feedback' }, notice),
+      h('div', { className: 'juscite-privacy-columns' },
+        h('section', { className: 'juscite-privacy-section' }, h('h2', null, '原格式文件'),
+          h('div', { className: 'juscite-privacy-upload' }, 'Word、表格、PDF 或图片',
+            h('input', { ref: fileInput, hidden: true, type: 'file', accept: configuration?.supportedExtensions.join(','), disabled: busy || !configuration?.configured, 'aria-label': '选择原格式脱敏文件', onChange: event => setFile(event.target.files[0] || null) }),
+            button('选择原格式文件', () => fileInput.current?.click(), { disabled: busy || !configuration?.configured }),
+            h('span', null, file?.name || '文件留在本机，先复核再领取')),
+          h('p', { className: 'juscite-privacy-help' }, configuration?.configured ? '支持 ' + configuration.supportedExtensions.join('、') + '，每份最多 20 MB。Word 与表格按原格式写回；PDF 和图片为不可逆烧录。' : '原格式复核尚未接入。粘贴文字与文本文件仍按各自已接入状态显示。'),
+          button(busy ? '正在提交…' : '开始本机文件复核', () => run(submit), { className: 'juscite-privacy-button primary', disabled: busy || !enabled || !configuration?.configured || !file || Boolean(active) }),
+          active && h('p', { className: 'juscite-privacy-help' }, '当前复核尚在进行。可切换页面后回来处理；请先完成或取消，再提交下一份文件。'),
+          h('p', { className: 'juscite-privacy-help' }, '关闭本机服务会结束未完成任务。源文件不会被覆盖，复核与映射仍由本机脱敏器保管。')),
+        h('section', { className: 'juscite-privacy-section' }, h('h2', null, '复核与原格式交付'),
+          tasks.length > 1 && h('label', null, '本次已创建任务', h('select', { value: current?.documentId || '', 'aria-label': '切换本机复核任务', style: control, onChange: event => run(async () => remember(await privacyRequest('document-status', { documentId: event.target.value }))) }, tasks.map(task => h('option', { key: task.documentId, value: task.documentId }, (task.sourceName || task.documentId.slice(-8)) + ' · ' + labels[task.documentId === current?.documentId ? current.status : task.status])))),
+          !current ? h('p', { className: 'juscite-privacy-empty' }, '选择文件并开启隐私保护后，在本机逐项复核。签署前没有可领取的交付文件。')
+            : h(React.Fragment, null, h('h3', { 'aria-live': 'polite' }, labels[current.status]), h('p', { className: 'juscite-privacy-job' }, current.sourceName || current.documentId),
+              current.status === 'preparing' && h('p', { className: 'juscite-privacy-help' }, phases[current.phase] || '正在准备本机复核'),
+              current.status === 'failed' && h('p', { role: 'alert', className: 'juscite-privacy-error' }, privacyMessages[current.error] || '本机复核未完成，未提供交付文件。请核对引擎与材料后重新提交。'),
+              current.reviewUrl && button('打开原格式本机复核', () => run(() => openPrivacyUrl(current.reviewUrl)), { className: 'juscite-privacy-button primary' }),
+              active && button('取消当前文件任务', () => run(async () => { remember(await privacyRequest('document-cancel', { documentId: current.documentId })); await refreshPrivacy(); setNotice('任务已取消，本机复核进程已退出。') })),
+              button('刷新文件任务', () => run(async () => remember(await privacyRequest('document-status', { documentId: current.documentId })))),
+              current.status !== 'cancelled' && button(current.deliveryAvailable ? '领取已签署原格式文件' : '检查签署并领取文件', () => run(async () => {
+                const value = await privacyRequest('document-collect', { documentId: current.documentId }); remember(value)
+                if (value.downloadUrl) { await openPrivacyUrl(value.downloadUrl); setNotice('已打开本机下载，交付文件保持其支持的原格式。') }
+                else setNotice('尚无签署后的交付文件，请在本机复核页完成必需项并签署。')
+              }), { className: current.deliveryAvailable ? 'juscite-privacy-button primary' : 'juscite-privacy-button', disabled: busy || !enabled }),
+              current.restoration === 'irreversible-visual-burn' ? h('p', { className: 'juscite-privacy-help' }, '此 PDF 或图片以不可逆方式烧录，不提供原值还原。')
+                : current.deliveryAvailable && h('details', null, h('summary', null, '在本机还原回复中的代号'), h('p', null, '只还原所选任务对应的回复文字，打开本机 TXT；不修改交付文档，也不把原值回填模型。'),
+                  h('textarea', { value: responseText, rows: 5, 'aria-label': '原格式任务的待还原回复', onChange: event => setResponseText(event.target.value) }),
+                  button('打开回复的本机还原稿', () => run(async () => { const value = await privacyRequest('document-restore', { documentId: current.documentId, text: responseText }); await openPrivacyUrl(value.restoreUrl); setNotice(`已在本机还原 ${value.restoredTokens} 个代号，仍有 ${value.leftoverCount} 个未还原。`) }), { disabled: busy || !enabled || !responseText.trim() }))))))
+  }
+  function PrivacyPage() {
+    const { value: state, error: stateError } = usePrivacy()
+    const [mode, setMode] = useState('document'), [text, setText] = useState(''), [file, setFile] = useState(null), [job, setJob] = useState(null)
+    const [restoration, setRestoration] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
+    const [recentJobId, setRecentJobId] = useState(() => localStorage.getItem('juscite.privacy.jobId') || '')
+    const enabled = !stateError && state?.gateAvailable && state.enabled === true
+    const perform = async action => { setBusy(true); setError(''); setNotice(''); try { await action() } catch (error) { setError(error.message) } finally { setBusy(false) } }
+    const consume = result => {
+      setJob(result)
+      setRecentJobId(result.jobId); localStorage.setItem('juscite.privacy.jobId', result.jobId)
+      if (result.status === 'review_required') { setText(''); setFile(null); setNotice('任务已留在本机，请逐项复核并签署后领取脱敏稿。') }
+      else if (result.status === 'done') setNotice('已领取签署后的脱敏稿。下载和还原均由你主动操作。')
+    }
+    async function submit() {
+      if (mode === 'text') return consume(await privacyRequest('scrub', { text }))
+      if (!file) throw new Error('请选择文本文件')
+      if (file.size > state.maxFileBytes) throw new Error('文件超过本机文本入口的大小上限')
+      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''
+      for (let index = 0; index < bytes.length; index += 16384) binary += String.fromCharCode(...bytes.subarray(index, index + 16384))
+      consume(await privacyRequest('file', { fileName: file.name, contentBase64: btoa(binary) }))
+    }
+    function download() {
+      const href = URL.createObjectURL(new Blob([job.sanitizedText], { type: 'text/plain;charset=utf-8' })), link = document.createElement('a')
+      link.href = href; link.download = 'sanitized-' + job.jobId + '.txt'; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000)
+    }
+    const action = (label, onClick, extra = {}) => h('button', { type: 'button', className: 'juscite-privacy-button', disabled: busy, onClick, ...extra }, label)
+    return h('main', { className: 'juscite-privacy-page', 'data-local-privacy': '' },
+      h('header', { className: 'juscite-privacy-heading' }, h('div', null, h('h1', null, '本机隐私保护'), h('p', null, '先在本机处理敏感材料，再决定交付哪份内容。')),
+        action(busy ? '正在处理…' : enabled ? '关闭隐私保护' : '一键开启隐私保护', () => perform(() => changePrivacy(!enabled)), { className: 'juscite-privacy-button primary', disabled: busy || !state?.gateAvailable || Boolean(stateError) })),
+      h('section', { className: 'juscite-privacy-status', role: 'status' }, h('strong', null, stateError ? '状态未确认' : enabled ? '已开启，以下联网服务已暂停' : '尚未开启隐私保护'),
+        h('p', null, stateError || ('开启后暂停已接线的' + (state?.scope || []).map(key => privacyScopeLabels[key] || '其他受控通道').join('、') + '。')),
+        h('p', null, state?.engine.configured || state?.documents.configured ? '本机复核入口已接入，模型可用性以实际提交结果为准。所有结果仍须人工复核与签署。' : '本机脱敏引擎尚未接入；当前不会以其他服务替代处理。'),
+        h('p', null, '保护作用于 Juscite 后续发起的受控请求。已发出的请求、外部浏览器和其他程序由各自管理。'),
+        action('刷新状态', () => perform(refreshPrivacy))),
+      error && h('p', { role: 'alert', className: 'juscite-privacy-error' }, error), notice && h('p', { role: 'status', className: 'juscite-privacy-feedback' }, notice),
+      h('div', { className: 'juscite-privacy-source' }, [['document', 'Word / 表格 / PDF / 图片'], ['text', '粘贴文字'], ['file', '文本文件']].map(([key, label]) => action(label, () => setMode(key), { key, 'aria-pressed': mode === key }))),
+      mode === 'document' ? h(DocumentReview, { state, enabled }) : h('div', { className: 'juscite-privacy-columns' },
+        h('section', { className: 'juscite-privacy-section' }, h('h2', null, '提交本机复核'),
+          mode === 'text' ? h('label', null, '待脱敏文字', h('textarea', { value: text, rows: 11, maxLength: state?.maxChars, onChange: event => setText(event.target.value), placeholder: '粘贴需要在本机复核的材料', 'aria-label': '待脱敏文字' }))
+            : h('label', { className: 'juscite-privacy-upload' }, 'UTF-8 文本文件', h('input', { type: 'file', accept: state?.supportedExtensions.join(','), onChange: event => setFile(event.target.files[0] || null), 'aria-label': '选择本机文本文件' }), h('span', null, file?.name || '选择文件后在本机创建复核任务')),
+          h('p', { className: 'juscite-privacy-help' }, '支持 ' + (state?.supportedExtensions || []).join('、') + '。输出为 TXT，不保留原文档版式；此入口不接收 PDF、Office 或图片。'),
+          action(busy ? '正在创建任务…' : '创建本机复核任务', () => perform(submit), { className: 'juscite-privacy-button primary', disabled: busy || !enabled || !state?.engine.configured || (mode === 'text' ? !text.trim() : !file) })),
+        h('section', { className: 'juscite-privacy-section' }, h('h2', null, '复核与交付'),
+          !job ? h(React.Fragment, null, h('p', { className: 'juscite-privacy-empty' }, '提交后在这里打开本机复核，签署后领取脱敏稿。原文和身份映射不会通过此页面交给模型。'),
+            recentJobId && action('恢复最近本机任务', () => perform(async () => consume(await privacyRequest('collect', { jobId: recentJobId }))), { disabled: busy || !enabled }))
+            : h(React.Fragment, null, h('p', { className: 'juscite-privacy-job' }, '本机任务：', job.jobId),
+              job.status === 'review_required' ? h(React.Fragment, null, h('h3', null, '等待复核与签署'), h('p', null, '在本机复核页逐项确认。未签署时不能领取脱敏稿。'),
+                action('打开本机复核', () => perform(() => openPrivacyUrl(job.reviewUrl)), { className: 'juscite-privacy-button primary' }),
+                action('领取已签署脱敏稿', () => perform(async () => consume(await privacyRequest('collect', { jobId: job.jobId }))))) : null,
+              job.status === 'done' ? h(React.Fragment, null, h('label', null, '已签署脱敏稿', h('textarea', { readOnly: true, value: job.sanitizedText, rows: 9, 'aria-label': '已签署脱敏稿' })),
+                action('下载脱敏 TXT', download, { className: 'juscite-privacy-button primary' }),
+                h('details', null, h('summary', null, '在本机还原代号'), h('p', null, '还原内容只在本机页面显示。此操作不把原值回填给模型。'),
+                  h('textarea', { value: restoration, rows: 5, onChange: event => setRestoration(event.target.value), 'aria-label': '需要本机还原的代号文本' }),
+                  action('打开本机还原稿', () => perform(async () => { const result = await privacyRequest('rehydrate', { text: restoration, mapHandle: job.mapHandle }); await openPrivacyUrl(result.restoreUrl); setNotice(`本机还原 ${result.restoredChars} 字，仍有 ${result.leftoverCount} 个代号未还原。`) }), { disabled: busy || !enabled || !restoration.trim() }))) : null))))
+  }
+  const privacyCss = `.juscite-privacy-badge{display:flex;align-items:center;border:1px solid var(--ds-border);border-radius:8px;position:relative;flex-shrink:0}.juscite-privacy-badge button{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 10px;background:transparent;color:var(--ds-text);font:inherit;font-size:12px;border:0;cursor:pointer}.juscite-privacy-badge[data-privacy-enabled=true]{background:var(--ds-success-surface);color:var(--ds-on-success-surface)}.juscite-privacy-badge[data-privacy-enabled=true] button{color:inherit}.juscite-privacy-badge .juscite-privacy-open{border-left:1px solid var(--ds-border)}.juscite-privacy-badge button:disabled{opacity:.55;cursor:default}.juscite-privacy-inline-error{position:absolute;top:100%;right:0;min-width:220px;padding:8px;background:var(--ds-surface-card);border:1px solid var(--ds-border);color:var(--ds-danger);z-index:30}.juscite-privacy-page{height:100%;overflow:auto;color:var(--ds-text);font:inherit;padding:24px;max-width:1360px;margin:auto}.juscite-privacy-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}.juscite-privacy-page h1{font-size:24px;font-weight:600}.juscite-privacy-page h2{font-size:17px;font-weight:600;margin-bottom:16px}.juscite-privacy-page h3{font-weight:600;margin:16px 0 8px}.juscite-privacy-heading p,.juscite-privacy-help{color:var(--ds-text-muted);margin-top:8px;font-size:13px;line-height:1.65}.juscite-privacy-status{padding:16px 0;border-top:1px solid var(--ds-border);border-bottom:1px solid var(--ds-border);margin-bottom:24px}.juscite-privacy-status p{font-size:13px;color:var(--ds-text-muted);margin-top:6px}.juscite-privacy-columns{display:grid;grid-template-columns:1fr 1fr;gap:32px}.juscite-privacy-section{min-width:0}.juscite-privacy-page label{display:flex;flex-direction:column;gap:8px;font-size:13px}.juscite-privacy-page textarea{width:100%;resize:vertical;min-height:100px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:8px;padding:12px;font:inherit;line-height:1.6;box-sizing:border-box}.juscite-privacy-button{min-height:32px;padding:6px 12px;border:1px solid var(--ds-border);border-radius:6px;background:var(--ds-surface-card);color:var(--ds-text);font:inherit;font-size:13px;cursor:pointer;margin:12px 8px 0 0}.juscite-privacy-button.primary{background:var(--ds-accent);color:var(--ds-accent-foreground)}.juscite-privacy-button:disabled{opacity:.45;cursor:default}.juscite-privacy-source{display:flex;gap:4px;margin-bottom:16px}.juscite-privacy-source button{margin-top:0}.juscite-privacy-source [aria-pressed=true]{background:var(--ds-surface-subtle);border-color:var(--ds-text-muted)}.juscite-privacy-upload{min-height:220px;justify-content:center;border:1px dashed var(--ds-border);border-radius:8px;padding:16px}.juscite-privacy-empty{padding:32px 20px;border:1px dashed var(--ds-border);color:var(--ds-text-muted);line-height:1.7}.juscite-privacy-job{font-size:12px;color:var(--ds-text-muted);overflow-wrap:anywhere}.juscite-privacy-error,.juscite-privacy-feedback{padding:12px 16px;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);margin-bottom:16px}.juscite-privacy-feedback{border-color:var(--ds-success)}.juscite-privacy-page details{border-top:1px solid var(--ds-border);margin-top:24px;padding-top:16px}.juscite-privacy-page summary{cursor:pointer;font-size:13px}.juscite-privacy-page details p{font-size:13px;color:var(--ds-text-muted);margin:12px 0}.juscite-privacy-page button:focus-visible,.juscite-privacy-page textarea:focus-visible,.juscite-privacy-badge button:focus-visible{outline:2px solid var(--ds-text);outline-offset:2px}@media(max-width:900px){.juscite-privacy-columns{grid-template-columns:1fr}.juscite-privacy-heading{align-items:flex-start;flex-direction:column}.juscite-privacy-page{padding:20px}}`
   return { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
-    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, label: '我的资料', order: 0 }, () => h(Profile))
+    ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss; document.head.append(style); return () => style.remove() })
+    ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, () => h(PrivacyPage))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '我的资料', order: 0 }, props => props.mode === 'stepup' ? h(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === 'access' ? h(AccessPanel) : h(Profile))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }
 } })

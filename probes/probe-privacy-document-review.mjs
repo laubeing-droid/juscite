@@ -85,6 +85,10 @@ try {
   result = await submit(none, '.docx', 'synthetic')
   check('missing-native-config-refuses-no-guessing-root', result.status === 503 && result.data.error === 'privacy_document_not_configured')
   await none.close()
+  const nonNode = create({ anonymizerRoot: fixture, vaultDir: vault, nodeExecutable: join(fixture, 'packages/engine/dist/cli/lca.js') })
+  result = await submit(nonNode, '.docx', original)
+  check('non-node-runner-refused-without-launching', result.status === 503 && result.data.error === 'privacy_document_node26_required')
+  await nonNode.close()
   enabled = false; result = await submit(service, '.docx', original)
   check('native-original-refused-before-gate', result.data.error === 'privacy_mode_required'); enabled = true
   result = await submit(service, '.exe', original)

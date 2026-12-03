@@ -1,6 +1,6 @@
 /** Local customer face only. M21 owns policy; the independent engine owns jobs/maps/review. */
-import { extname, isAbsolute, join, resolve, dirname } from 'node:path'
-import { spawn } from 'node:child_process'
+import { basename, extname, isAbsolute, join, resolve, dirname } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync, createReadStream, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -123,11 +123,22 @@ async function runDocumentWorker(c) {
 /** Ephemeral registry of OUR child processes, not an independent job/mapping database. */
 function createDocumentReviews(configuration) {
   const jobs = new Map()
+  let verifiedNode
   const runtime = () => {
     const c = configuration
     if (!c || !isAbsolute(c.anonymizerRoot || '') || !isAbsolute(c.vaultDir || '')) fail('privacy_document_not_configured', 503)
     const executable = c.nodeExecutable || (Number(process.versions.node.split('.')[0]) >= 26 ? process.execPath : '')
     if (!executable || !isAbsolute(executable) || !existsSync(executable)) fail('privacy_document_node26_required', 503)
+    const currentExecutable = resolve(executable) === resolve(process.execPath)
+    if (currentExecutable && Number(process.versions.node.split('.')[0]) < 26) fail('privacy_document_node26_required', 503)
+    if (!currentExecutable && !/^node(?:\.exe)?$/i.test(basename(executable))) fail('privacy_document_node26_required', 503)
+    if (currentExecutable && process.versions.electron && process.env.ELECTRON_RUN_AS_NODE !== '1') fail('privacy_document_node26_required', 503)
+    if (!currentExecutable && verifiedNode !== executable) {
+      const environment = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP'].filter(key => process.env[key]).map(key => [key, process.env[key]]))
+      const version = spawnSync(executable, ['-p', 'process.versions.node'], { env: environment, windowsHide: true, encoding: 'utf8', timeout: 5000 })
+      if (version.status !== 0 || Number(version.stdout.trim().split('.')[0]) < 26 || !/^\d+\.\d+\.\d+$/.test(version.stdout.trim())) fail('privacy_document_node26_required', 503)
+      verifiedNode = executable
+    }
     if (!existsSync(join(c.anonymizerRoot, 'packages/engine/dist/cli/lca.js'))) fail('privacy_document_cli_unavailable', 503)
     return { root: resolve(c.anonymizerRoot), vault: resolve(c.vaultDir), executable }
   }
@@ -138,7 +149,7 @@ function createDocumentReviews(configuration) {
   }
   const snapshot = task => {
     const ready = task.exitCode === 0 && existsSync(task.output) && !task.cancelled
-    return { documentId: task.id, phase: task.url ? 'reviewing' : task.phase, status: task.cancelled ? 'cancelled' : ready ? 'done'
+    return { documentId: task.id, sourceName: task.sourceName, phase: task.url ? 'reviewing' : task.phase, status: task.cancelled ? 'cancelled' : ready ? 'done'
       : task.exited ? 'failed' : task.url ? 'review_required' : 'preparing', deliveryAvailable: ready,
       ...(!task.exited && task.url ? { reviewUrl: task.url } : {}),
       ...(task.exited && !ready && !task.cancelled ? { error: task.reason || 'privacy_document_not_signed' } : {}),
@@ -204,8 +215,9 @@ function createDocumentReviews(configuration) {
   }
   return {
     state() {
-      try { runtime(); return { configured: true, readiness: 'unverified_until_submit', supportedExtensions: [...PRIVACY_DOCUMENT_EXTENSIONS], maxFileBytes: MAX_DOCUMENT_BYTES } }
-      catch (error) { return { configured: false, reason: error instanceof PrivacyError ? error.code : 'privacy_document_unavailable', supportedExtensions: [], maxFileBytes: MAX_DOCUMENT_BYTES } }
+      const tasks = [...jobs.values()].map(snapshot)
+      try { runtime(); return { configured: true, readiness: 'unverified_until_submit', supportedExtensions: [...PRIVACY_DOCUMENT_EXTENSIONS], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
+      catch (error) { return { configured: false, reason: error instanceof PrivacyError ? error.code : 'privacy_document_unavailable', supportedExtensions: [], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
     },
     submit(input) {
       const c = runtime(), extension = typeof input.fileName === 'string' ? extname(input.fileName).toLowerCase() : ''
@@ -220,9 +232,12 @@ function createDocumentReviews(configuration) {
       const id = 'privacy-' + randomUUID(), visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
       const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
-      const task = { id, phase: 'starting', visual, outputExtension, work, runtime: c, views: [], restores: new Set(),
+      const task = { id, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, work, runtime: c, views: [], restores: new Set(),
         output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
       const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
+      // Reuse Electron only when this very process already proves its Node mode.
+      // Never launch a bare application executable after stripping this mode flag.
+      if (process.versions.electron && resolve(c.executable) === resolve(process.execPath)) env.ELECTRON_RUN_AS_NODE = '1'
       env.LCA_VAULT_ROOT = c.vault
       task.environment = env
       const child = spawn(c.executable, [fileURLToPath(import.meta.url), '--privacy-document-worker',
@@ -336,8 +351,8 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
       supportedExtensions: [...PRIVACY_TEXT_EXTENSIONS], maxFileBytes: PRIVACY_MAX_FILE_BYTES, maxChars: MAX_CHARS,
       outputFormat: 'txt', preservesDocumentLayout: false,
       documents: documents.state(),
-      scope: ['pi-model-provider', 'runtime-mcp-provider', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support'],
-      excludes: ['arbitrary-process-network', 'renderer-network', 'os-network', 'office-pdf-image-redaction', 'automatic-human-signature', 'automatic-original-chat-backfill'] }
+      scope: ['pi-model-provider', 'runtime-mcp-provider', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support', 'runtime-plugin-fetch', 'desktop-network', 'knowledge-model-provider', 'compliance-model-provider'],
+      excludes: ['arbitrary-process-network', 'os-network', 'already-dispatched-requests', 'automatic-human-signature', 'automatic-original-chat-backfill'] }
   }
   const requireOffline = async owner => { if (!(await gateState(owner)).enabled) fail('privacy_mode_required', 409) }
   const scrub = async (owner, input, collecting) => {
@@ -378,7 +393,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
             if ((await gateState(owner)).enabled !== input.enabled) fail('privacy_gate_change_unconfirmed', 503)
             value = await state(owner)
           } else if (action.startsWith('document-')) {
-            await requireOffline(owner)
+            if (!['document-status', 'document-cancel'].includes(action)) await requireOffline(owner)
             if (action === 'document-submit') value = documents.submit(input)
             else if (action === 'document-status') value = documents.status(input.documentId)
             else if (action === 'document-collect') value = await documents.collect(input.documentId)

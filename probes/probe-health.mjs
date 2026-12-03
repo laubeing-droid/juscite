@@ -14,10 +14,10 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const argOf = (name, def) => {
@@ -37,14 +37,21 @@ if (!existsSync(entry)) {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), 'juscite-probe-'));
-const child = spawn(process.execPath, [entry, '--host', '127.0.0.1', '--port', String(port), '--data-dir', dataDir, '--model', 'probe-model', '--base-url', 'http://127.0.0.1:1/v1', '--endpoint-format', 'chat_completions'], {
-  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub', JUSCITE_API_KEY: 'synthetic-health-only', JUSCITE_MODEL: 'different-env-model', JUSCITE_BASE_URL: 'http://127.0.0.1:2/v1' },
+let launchEntry = entry;
+if (args.includes('--trace-startup')) {
+  launchEntry = join(dataDir, 'startup-trace.mjs');
+  writeFileSync(launchEntry, `import {registerHooks} from 'node:module';\nconst started=Date.now();\nregisterHooks({load(url,context,next){process.stderr.write('STARTUP_LOAD '+(Date.now()-started)+' '+url+'\\n');return next(url,context)}});\nawait import(${JSON.stringify(pathToFileURL(entry).href)});\nprocess.stderr.write('STARTUP_IMPORT_DONE '+(Date.now()-started)+'\\n');\n`);
+}
+const child = spawn(process.execPath, [launchEntry, '--host', '127.0.0.1', '--port', String(port), '--data-dir', dataDir, '--model', 'probe-model', '--base-url', 'http://127.0.0.1:1/v1', '--endpoint-format', 'chat_completions'], {
+  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub', JUSCITE_API_KEY: 'synthetic-health-only', JUSCITE_MODEL: 'different-env-model', JUSCITE_BASE_URL: 'http://127.0.0.1:2/v1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
 let readyLine = null;
 let stderr = '';
+let stdout = '';
 child.stdout.on('data', (d) => {
+  stdout = (stdout + String(d)).slice(-4000);
   for (const line of String(d).split('\n')) {
     if (line.startsWith('JUSCITE_READY ')) readyLine = line.slice('JUSCITE_READY '.length).trim();
   }
@@ -60,6 +67,7 @@ const get = async (path, withToken = true) => {
 const fail = async (msg) => {
   console.error('FAIL:', msg);
   console.error('stderr:', stderr.slice(-2000));
+  console.error('stdout:', stdout.slice(-2000), 'child:', { exitCode: child.exitCode, signalCode: child.signalCode });
   const exited = child.exitCode === null && child.signalCode === null ? once(child, 'exit') : Promise.resolve();
   child.kill('SIGKILL');
   await exited;
@@ -72,6 +80,7 @@ const t0 = Date.now();
 while (!readyLine && Date.now() - t0 < 12000) await new Promise((r) => setTimeout(r, 200));
 if (!readyLine) await fail('no JUSCITE_READY line within 12s');
 const ready = JSON.parse(readyLine);
+console.log('READY elapsed ms:', Date.now() - t0);
 if (ready.service !== 'juscite' || ready.mode !== 'serve' || ready.port !== port)
   await fail(`ready line shape wrong: ${readyLine}`);
 

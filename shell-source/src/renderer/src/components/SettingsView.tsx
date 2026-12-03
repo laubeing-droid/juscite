@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import type { ReactElement, SetStateAction } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -12,6 +12,7 @@ import {
   type AppSettingsV1,
 } from '@shared/app-settings'
 import { rendererRuntimeClient } from '../agent/runtime-client'
+import { ensureStepUp } from '../agent/runtime-request'
 import { getProvider } from '../agent/registry'
 import type {
   CoreMemoryRecordJson,
@@ -29,6 +30,7 @@ import {
 import { normalizeWorkspaceRoot } from '../lib/workspace-path'
 import { useChatStore, type SettingsRouteSection } from '../store/chat-store'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
+import { ApplicationToolbar } from '../slots/ApplicationToolbar'
 import { useSettingsGuiUpdate } from './use-settings-gui-update'
 import {
   DEFAULT_WORKSPACE_ROOT,
@@ -162,6 +164,38 @@ export function SettingsView(): ReactElement {
     applyTheme(formTheme)
     applyUiFontScale(formUiFontScale)
   }, [formTheme, formUiFontScale])
+
+  useEffect(() => {
+    const refreshed = (): void => {
+      const version = draftVersion.current
+      void rendererRuntimeClient.getSettings({ forceRefresh: true }).then(value => {
+        if (version !== draftVersion.current) return
+        const next = coerceRendererSettings(value)
+        setForm(next)
+        if (next.credentialsRedacted) { setShowApiKey(false); setShowRuntimeToken(false) }
+      }).catch(error => setSaveError(error instanceof Error ? error.message : '无法刷新访问状态'))
+    }
+    window.addEventListener('juscite:access-state-refreshed', refreshed)
+    window.addEventListener('juscite:access-changed', refreshed)
+    return () => { window.removeEventListener('juscite:access-state-refreshed', refreshed); window.removeEventListener('juscite:access-changed', refreshed) }
+  }, [])
+
+  const revealSecret = (kind: 'apiKey' | 'runtimeToken', next: SetStateAction<boolean>): void => {
+    const value = typeof next === 'function' ? next(kind === 'apiKey' ? showApiKey : showRuntimeToken) : next
+    if (value && form?.credentialsRedacted) {
+      void ensureStepUp().then(async allowed => {
+        if (!allowed) return
+        const next = coerceRendererSettings(await rendererRuntimeClient.getSettings({ forceRefresh: true }))
+        if (next.credentialsRedacted) throw new Error('未能取得有效提权，凭据保持隐藏。')
+        setForm(next)
+        if (kind === 'apiKey') setShowApiKey(true)
+        else setShowRuntimeToken(true)
+      }).catch(error => setSaveError(error instanceof Error ? error.message : '无法重新验证身份'))
+      return
+    }
+    if (kind === 'apiKey') setShowApiKey(value)
+    else setShowRuntimeToken(value)
+  }
 
   useEffect(() => {
     if (typeof window.dsGui?.getLogPath !== 'function') return
@@ -632,9 +666,9 @@ export function SettingsView(): ReactElement {
     sharedApiKey,
     sharedBaseUrl,
     showApiKey,
-    setShowApiKey,
+    setShowApiKey: (next: SetStateAction<boolean>) => revealSecret('apiKey', next),
     showRuntimeToken,
-    setShowRuntimeToken,
+    setShowRuntimeToken: (next: SetStateAction<boolean>) => revealSecret('runtimeToken', next),
     portError,
     selectControlClass,
     openOnboardingPreview,
@@ -694,15 +728,24 @@ export function SettingsView(): ReactElement {
 
   return (
     <div className="ds-drag flex h-full min-h-0 w-full min-w-0 flex-col bg-ds-main">
-      <nav aria-label="设置分类" className="ds-no-drag flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ds-border px-4 py-3">
-        <button type="button" onClick={goBack} className="shrink-0 rounded-md px-3 py-2 text-ds-muted hover:bg-ds-hover">← {t('back')}</button>
-        {pluginSettings.map(entry => <button key={entry.entryId} type="button" role="tab" aria-selected={pluginSettingsKey === entry.decl.key} onClick={() => setPluginSettingsKey(entry.decl.key!)} className={`shrink-0 rounded-md px-3 py-2 ${pluginSettingsKey === entry.decl.key ? 'bg-ds-subtle font-semibold text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{typeof entry.decl.label === 'function' ? entry.decl.label() : entry.decl.label}</button>)}
-        {([['general', 'general'], ['model', 'modelConfig'], ['agents', 'agents'], ['memory', 'memory'], ['shortcuts', 'keyboardShortcuts'], ['claw', 'claw'], ['guiUpdate', 'guiUpdate']] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={!pluginSettingsKey && category === key} onClick={() => { setPluginSettingsKey(null); setCategory(key) }} className={`shrink-0 rounded-md px-3 py-2 ${!pluginSettingsKey && category === key ? 'bg-ds-subtle font-semibold text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{t(label)}</button>)}
+      <header className="ds-no-drag flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-ds-border px-5 py-3">
+        <div className="flex items-center gap-4"><button type="button" onClick={goBack} className="rounded-md px-2 py-1.5 text-[13px] text-ds-muted hover:bg-ds-hover">← {t('back')}</button><span className="font-medium text-ds-ink">{t('title')}</span></div>
+        <div className="flex items-center gap-3"><ApplicationToolbar /></div>
+      </header>
+      <nav role="tablist" aria-label="设置分类" className="ds-no-drag flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ds-border px-5 py-2" onKeyDown={event => {
+        if ((event.target as HTMLElement).getAttribute('role') !== 'tab') return
+        const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+        const current = buttons.indexOf(event.target as HTMLButtonElement)
+        const target = event.key === 'ArrowRight' ? (current + 1) % buttons.length : event.key === 'ArrowLeft' ? (current + buttons.length - 1) % buttons.length : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : -1
+        if (target >= 0) { event.preventDefault(); buttons[target].focus(); buttons[target].scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
+      }}>
+        {pluginSettings.map(entry => <button key={entry.entryId} id={`settings-tab-${entry.decl.key}`} aria-controls="settings-panel" type="button" role="tab" tabIndex={pluginSettingsKey === entry.decl.key ? 0 : -1} aria-selected={pluginSettingsKey === entry.decl.key} onClick={() => setPluginSettingsKey(entry.decl.key!)} className={`shrink-0 rounded-md px-3 py-2 text-[13px] ${pluginSettingsKey === entry.decl.key ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{typeof entry.decl.label === 'function' ? entry.decl.label() : entry.decl.label}</button>)}
+        {([['general', 'general'], ['model', 'modelConfig'], ['agents', 'agents'], ['memory', 'memory'], ['shortcuts', 'keyboardShortcuts'], ['claw', 'claw'], ['guiUpdate', 'guiUpdate']] as const).map(([key, label]) => <button key={key} id={`settings-tab-${key}`} aria-controls="settings-panel" type="button" role="tab" tabIndex={!pluginSettingsKey && category === key ? 0 : -1} aria-selected={!pluginSettingsKey && category === key} onClick={() => { setPluginSettingsKey(null); setCategory(key) }} className={`shrink-0 rounded-md px-3 py-2 text-[13px] ${!pluginSettingsKey && category === key ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{t(label)}</button>)}
       </nav>
 
-      <div className="ds-no-drag min-h-0 min-w-0 flex-1 overflow-y-auto px-10 py-10">
+      <div id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${pluginSettingsKey || category}`} className="ds-no-drag min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto w-full min-w-0 max-w-3xl">
-          {!modelAuthConfigured ? (
+          {!modelAuthConfigured && !pluginSettingsKey && category === 'model' ? (
             <div className="mb-6 rounded-2xl border border-amber-300/80 bg-amber-50/95 px-5 py-4 text-amber-950 shadow-sm dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-100">
               <div className="text-[15px] font-semibold">{t('apiKeyRequiredTitle')}</div>
               <p className="mt-1 text-[13px] leading-6 text-amber-900/90 dark:text-amber-100/90">
@@ -711,7 +754,7 @@ export function SettingsView(): ReactElement {
             </div>
           ) : null}
 
-          <div className="mb-8 flex items-start justify-between gap-4">
+          {!pluginSettingsKey ? <div className="mb-8 flex items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-ds-ink">{t('title')}</h1>
               <p className="mt-1 text-[14px] text-ds-muted">{t('subtitle')}</p>
@@ -738,10 +781,10 @@ export function SettingsView(): ReactElement {
                       ? t('applyFailed')
                       : t('autoApplyHint')}
             </span>
-          </div>
+          </div> : null}
 
           {pluginSettingsKey ? <SlotOutlet slot="sidebar.pages" keyedValue={pluginSettingsKey} /> : <>
-          {category === 'general' ? <GeneralSettingsSection ctx={settingsSectionContext} /> : null}
+          {category === 'general' ? <><GeneralSettingsSection ctx={settingsSectionContext} /><p className="mt-8 text-xs leading-6 text-ds-muted">本软件界面使用小米提供的 MiSans 与 MiSans L3 字体，保留原字体及其许可协议。</p></> : null}
           {category === 'model' ? <ModelSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'agents' ? <AgentsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'memory' ? (

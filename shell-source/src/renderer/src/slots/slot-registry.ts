@@ -19,6 +19,7 @@ export const SLOT_KEYS = [
   'tool.call.toolview',
   'sidebar.pages',
   'sidebar.identity',
+  'application.toolbar',
   'conversation.input.activity',
   'approval.detail'
 ] as const
@@ -35,6 +36,7 @@ export interface DshSlotDeclaration {
   scope?: 'session' | 'application'
   category?: string
   settingsTab?: boolean
+  accessGate?: boolean
   /** keyed 族必填（tool.call.toolview=wire 工具名；sidebar.pages=页面 id）。 */
   key?: string
   id: string
