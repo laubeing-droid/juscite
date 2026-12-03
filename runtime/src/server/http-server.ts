@@ -74,6 +74,7 @@ import {
 } from './data-compliance.js';
 import { estimateInputTokenCost } from './model-pricing.js';
 import { resolveModelCatalog, resolveSelectionModel, threadModelFace, type ModelCatalog } from './model-face.js';
+import { modelImageInput } from '../attachments/attachment-turn.js';
 import {
   createMemoryFace,
   deleteMemoryFace,
@@ -1641,11 +1642,12 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const catalog = ctx.modelCatalog!;
     const base = {
       servedModel: ctx.servedModel,
+      imageInput: modelImageInput(ctx.servedModel),
       catalog: { primary: catalog.primary, pro: catalog.pro, flash: catalog.flash, entries: catalog.entries },
       selection: { auto: 'per-turn route', pro: catalog.pro, flash: catalog.flash },
     };
     if (!ctx.modelsProviders) {
-      return { ...base, delegate: 'stub' as const, source: 'unavailable' as const, providers: [] };
+      return { ...base, configured: false, delegate: 'stub' as const, source: 'unavailable' as const, providers: [] };
     }
     try {
       const body = (await ctx.modelsProviders()) as { configured?: boolean; providers?: Array<Record<string, any>> };
@@ -1656,10 +1658,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
             models: Array.isArray(p?.models) ? p.models.map((m: unknown) => String(m)) : Object.keys(p?.models ?? {}),
           }))
         : [];
-      return { ...base, delegate: 'pi' as const, source: 'pi-models' as const, providers };
+      return { ...base, configured: body?.configured === true, delegate: 'pi' as const, source: 'pi-models' as const, providers };
     } catch (err: any) {
       return {
         ...base,
+        configured: false,
         delegate: 'pi' as const,
         source: 'unavailable' as const,
         providers: [],
