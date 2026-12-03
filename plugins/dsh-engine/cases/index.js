@@ -77,10 +77,12 @@ export class NamedApiError extends Error {
   }
 }
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
-  copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { dirname, extname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -254,6 +256,7 @@ function rowToEvidence(r) {
     sourcePath: r.source_path,
     tag: r.tag,
     size: Number(r.size),
+    sha256: r.sha256 ?? null,
     hasText: false, // enrich() 统一补齐
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -298,15 +301,18 @@ export class EvidenceStore {
         created_at INTEGER NOT NULL
       );
     `)
+    if (!this.db.prepare('PRAGMA table_info(evidence)').all().some((c) => c.name === 'sha256')) {
+      this.db.exec('ALTER TABLE evidence ADD COLUMN sha256 TEXT')
+    }
   }
 
   insert(row) {
     this.db
       .prepare(
-        `INSERT INTO evidence (id, case_id, name, file_name, source_path, tag, size, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO evidence (id, case_id, name, file_name, source_path, tag, size, created_at, updated_at, sha256)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(row.id, row.caseId, row.name, row.fileName, row.sourcePath, row.tag, row.size, row.createdAt, row.updatedAt)
+      .run(row.id, row.caseId, row.name, row.fileName, row.sourcePath, row.tag, row.size, row.createdAt, row.updatedAt, row.sha256 ?? null)
   }
 
   get(id) {
@@ -532,9 +538,20 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
-    copyFileSync(src, join(dir, row.fileName))
-    store.insert(row)
-    store.appendAudit('evidence_registered', row.id, { caseId, name: row.name, size: row.size })
+    const target = join(dir, row.fileName)
+    const copied = await copyEvidenceFile(src, target, b.expectedSha256)
+    row.size = copied.bytes
+    row.sha256 = copied.sha256
+    store.db.exec('BEGIN IMMEDIATE')
+    try {
+      store.insert(row)
+      store.appendAudit('evidence_registered', row.id, { caseId, name: row.name, size: row.size, sha256: row.sha256 })
+      store.db.exec('COMMIT')
+    } catch (error) {
+      store.db.exec('ROLLBACK')
+      rmSync(target, { force: true })
+      throw error
+    }
     return row
   }
   const evidenceList = async (request) => {
@@ -661,6 +678,33 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
 
   // GET /audit-events 只读面 = registry.js 统一出口（#124 批1b：cases 库+证据库
   // 两账合并倒序；本面不再单独注册，避免 G2 duplicate 路由拒挂）
+}
+
+/** #161: hash precisely the chunks written; mismatches never publish a partial original. */
+export async function copyEvidenceFile(source, target, expectedSha256) {
+  if (expectedSha256 !== undefined && (typeof expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expectedSha256))) {
+    throw new NamedApiError('invalid_request', 'expectedSha256 必须是 64 位小写十六进制摘要')
+  }
+  const temporary = `${target}.${randomUUID()}.part`
+  const hash = createHash('sha256')
+  let bytes = 0
+  const digest = new Transform({ transform(chunk, _encoding, done) {
+    hash.update(chunk)
+    bytes += chunk.length
+    done(null, chunk)
+  } })
+  try {
+    await pipeline(createReadStream(source, { highWaterMark: 64 * 1024 }), digest,
+      createWriteStream(temporary, { flags: 'wx', highWaterMark: 64 * 1024, flush: true }))
+    const sha256 = hash.digest('hex')
+    if (expectedSha256 !== undefined && sha256 !== expectedSha256) {
+      throw new NamedApiError('attachment_hash_mismatch', '原件摘要不匹配，未导入。', 400)
+    }
+    renameSync(temporary, target)
+    return { sha256, bytes }
+  } finally {
+    rmSync(temporary, { force: true })
+  }
 }
 
 /** 上游 `str()` 同款（宿主半内两处使用；上游未导出）。 */

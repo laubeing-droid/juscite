@@ -500,7 +500,7 @@ function rowToCase(r) {
   return {
     id: r.id, title: r.title, caseNo: r.case_no, party: r.party, owner: r.owner,
     stage: r.stage, summary: r.summary, strategies: r.strategies, risk: r.risk,
-    createdAt: r.created_at, updatedAt: r.updated_at,
+    revision: r.revision, createdAt: r.created_at, updatedAt: r.updated_at,
   }
 }
 function rowToParty(r) {
@@ -639,6 +639,7 @@ export class CasesRegistryStore {
     mkdirSync(dirname(dbPath), { recursive: true })
     this.db = new DatabaseSync(dbPath)
     this.db.exec('PRAGMA journal_mode = WAL')
+    this.db.exec('PRAGMA busy_timeout = 4000')
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS cases (
         id TEXT PRIMARY KEY,
@@ -720,6 +721,9 @@ export class CasesRegistryStore {
         this.db.exec('ALTER TABLE conflict_checks ADD COLUMN hit_detail TEXT')
       }
     }
+    if (!this.db.prepare('PRAGMA table_info(cases)').all().some((c) => c.name === 'revision')) {
+      this.db.exec('ALTER TABLE cases ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+    }
     this.caseRoot = caseRoot ?? null
   }
 
@@ -763,21 +767,45 @@ export class CasesRegistryStore {
     return rows.map(rowToCase)
   }
 
-  update(id, patch) {
-    const cur = this.get(id)
-    if (!cur) return undefined
-    this.db
-      .prepare('UPDATE cases SET title = ?, case_no = ?, party = ?, owner = ?, stage = ?, updated_at = ? WHERE id = ?')
-      .run(
-        patch.title ?? cur.title,
-        patch.caseNo !== undefined ? patch.caseNo : cur.caseNo,
-        patch.party !== undefined ? patch.party : cur.party,
-        patch.owner !== undefined ? patch.owner : cur.owner,
-        patch.stage ?? cur.stage,
-        Date.now(),
-        id,
-      )
-    return this.get(id)
+  update(id, patch, expectedRevision) {
+    return this.mutateCase(id, expectedRevision, () => {
+      const cur = this.get(id)
+      if (!cur) return undefined
+      this.db
+        .prepare('UPDATE cases SET title = ?, case_no = ?, party = ?, owner = ?, stage = ?, updated_at = ?, revision = revision + 1 WHERE id = ?')
+        .run(
+          patch.title ?? cur.title,
+          patch.caseNo !== undefined ? patch.caseNo : cur.caseNo,
+          patch.party !== undefined ? patch.party : cur.party,
+          patch.owner !== undefined ? patch.owner : cur.owner,
+          patch.stage ?? cur.stage,
+          Date.now(),
+          id,
+        )
+      return this.get(id)
+    })
+  }
+
+  /** #161: compare and write share the SQLite writer lock; stale writes change nothing. */
+  mutateCase(id, expectedRevision, write) {
+    if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
+      throw new NamedApiError('invalid_request', 'expectedRevision 必须是正整数')
+    }
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const current = this.get(id)
+      if (current && expectedRevision !== undefined && current.revision !== expectedRevision) {
+        throw new NamedApiError('revision_conflict', '案件已被另一窗口修改，请刷新后核对再保存。', 409, {
+          ok: false, error: '案件版本冲突', conflict: { current: current.revision, submitted: expectedRevision },
+        })
+      }
+      const result = write()
+      this.db.exec('COMMIT')
+      return result
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   /** 删除案件 + 联动删子表 + 删案件文件区（路径守卫先行；事务=node:sqlite exec
@@ -803,11 +831,13 @@ export class CasesRegistryStore {
   }
 
   /** cases:setSummary / setStrategies / setRisk。 */
-  setField(id, field, value) {
-    const cur = this.get(id)
-    if (!cur) return undefined
-    this.db.prepare(`UPDATE cases SET ${field} = ?, updated_at = ? WHERE id = ?`).run(value, Date.now(), id)
-    return this.get(id)
+  setField(id, field, value, expectedRevision) {
+    return this.mutateCase(id, expectedRevision, () => {
+      const cur = this.get(id)
+      if (!cur) return undefined
+      this.db.prepare(`UPDATE cases SET ${field} = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`).run(value, Date.now(), id)
+      return this.get(id)
+    })
   }
 
   count() {
@@ -1516,7 +1546,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       ...(b.party !== undefined ? { party: b.party === null ? null : String(b.party) } : {}),
       ...(b.owner !== undefined ? { owner: b.owner === null ? null : String(b.owner) } : {}),
       ...(typeof b.stage === 'string' ? { stage: b.stage } : {}),
-    })
+    }, b.expectedRevision)
     if (!updated) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
     return updated
   })
@@ -1556,7 +1586,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     if (!b[what] || typeof b[what] !== 'string') {
       throw new NamedApiError('validation_error', `case ${what} needs a string ${what}`)
     }
-    const updated = cases.setField(assertSafeCaseId(b.id), field, b[what])
+    const updated = cases.setField(assertSafeCaseId(b.id), field, b[what], b.expectedRevision)
     if (!updated) throw new NamedApiError('not_found', `case not found: ${b.id}`, 404)
     return updated
   })
