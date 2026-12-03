@@ -6,6 +6,7 @@ export const CASE_COLUMNS = {
   case_type: "TEXT NOT NULL DEFAULT ''", cause: "TEXT NOT NULL DEFAULT ''",
   court: "TEXT NOT NULL DEFAULT ''", our_role: "TEXT NOT NULL DEFAULT ''",
   opponent: "TEXT NOT NULL DEFAULT ''", amount_cents: 'INTEGER NOT NULL DEFAULT 0',
+  agency_fee_cents: "TEXT NOT NULL DEFAULT ''",
   opened_on: "TEXT NOT NULL DEFAULT ''", closed_on: "TEXT NOT NULL DEFAULT ''",
   case_status: "TEXT NOT NULL DEFAULT 'draft'",
 }
@@ -52,6 +53,7 @@ function validate(input) {
   if (!Object.hasOwn(PROCEDURES, input.case_type)) throw invalid('案件程序类型不在清单内')
   if (!['draft', 'active', 'closed', 'archived'].includes(input.case_status)) throw invalid('案件状态无效')
   if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents < 0) throw invalid('标的额必须按非负整数分提交')
+  if (input.agency_fee_cents !== undefined && input.agency_fee_cents !== '' && (typeof input.agency_fee_cents !== 'string' || !/^\d+$/.test(input.agency_fee_cents))) throw invalid('约定代理费须为整数分字符串，与标的额分别登记')
   for (const key of ['caseNo', 'owner', ...Object.keys(CASE_COLUMNS).filter((k) => k !== 'amount_cents')]) {
     if (input[key] !== undefined && typeof input[key] !== 'string') throw invalid(`案件字段 ${key} 必须是文本`)
   }
@@ -98,7 +100,7 @@ export function createCaseWorkbench(cases, clients) {
         if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
         db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')},updated_at=?,revision=revision+? WHERE id=?`)
           .run(input.title.trim(), input.party.trim(), input.caseNo || null, input.owner || null,
-            ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'amount_cents' ? 0 : '')), Date.now(), isNew ? 0 : 1, row.id)
+            ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'agency_fee_cents' ? current?.agency_fee_cents ?? '' : k === 'amount_cents' ? 0 : '')), Date.now(), isNew ? 0 : 1, row.id)
         if (isNew || current.case_type !== input.case_type) {
           const insert = db.prepare("INSERT INTO case_stage_events(id,case_id,name,status,due_date,completed_at,created_at) VALUES(?,?,?,'open',NULL,NULL,?)")
           const createdAt = Date.now()
@@ -118,6 +120,7 @@ export function createCaseWorkbench(cases, clients) {
         return detail(row.id)
       }
       if (!isNew) return cases.mutateCase(input.id, input.expectedRevision, write)
+      if (db.isTransaction) return write()
       db.exec('BEGIN IMMEDIATE')
       try { const result = write(); db.exec('COMMIT'); return result } catch (error) { db.exec('ROLLBACK'); throw error }
     },
