@@ -81,6 +81,8 @@ export class TasksApiError extends Error {
 }
 
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/
+const validDate = value => DUE_RE.test(value) && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
+const PRIORITIES = ['low', 'normal', 'high']
 
 /** Resolve the tasks database path (config > env > JUSCITE_DATA_DIR). */
 export function resolveTasksDbPath(config) {
@@ -108,6 +110,7 @@ export function openTasksBoardDatabase(dbPath) {
   mkdirSync(dirname(dbPath), { recursive: true })
   const db = new DatabaseSync(dbPath)
   db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA busy_timeout = 5000')
   db.exec(`
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
@@ -136,6 +139,10 @@ function migrateColumns(db) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name)
   if (!cols.includes('case_id')) db.exec('ALTER TABLE tasks ADD COLUMN case_id TEXT')
   if (!cols.includes('source')) db.exec("ALTER TABLE tasks ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+  for (const [name, type] of Object.entries({ priority: "TEXT NOT NULL DEFAULT 'normal'", origin_kind: 'TEXT', origin_id: 'TEXT', origin_action: 'TEXT' })) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${type}`)
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_origin_unique ON tasks(origin_kind,origin_id,origin_action) WHERE origin_kind IS NOT NULL')
 }
 
 function clampLimit(raw) {
@@ -148,11 +155,13 @@ function rowToTask(r) {
   return r === undefined ? undefined : {
     id: r.id,
     title: r.title,
-    status: r.status === 'done' ? 'done' : 'queued',
+    status: ['done', 'cancelled'].includes(r.status) ? r.status : 'queued',
     due: r.due,
     threadId: r.thread_id,
     caseId: r.case_id,
     source: r.source ?? 'manual',
+    priority: r.priority ?? 'normal',
+    origin: r.origin_kind ? { kind: r.origin_kind, id: r.origin_id, action: r.origin_action } : null,
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }
@@ -206,17 +215,22 @@ function resolveBaseUrl(config) {
 }
 
 /** 提供方单案读（/cases?id=；返回 {status, body}；不抛）。 */
-async function providerCaseRead(config, caseId) {
+async function providerRead(config, path, request) {
   const base = resolveBaseUrl(config)
   if (base === '') return { status: 0, body: null }
+  let url
+  try { url = new URL(path, base) } catch { return { status: 0, body: null } }
+  if (url.protocol !== 'http:' || url.username || url.password || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return { status: 0, body: null }
   const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
   try {
-    const res = await fetch(`${base}${PROVIDER_BASE}/cases?id=${encodeURIComponent(caseId)}`, {
+    const res = await fetch(url, {
       method: 'GET',
       headers: {
         accept: 'application/json',
         ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
+        ...(request?.headers.get('cookie') ? { cookie: request.headers.get('cookie') } : {}),
       },
+      redirect: 'error',
       signal: AbortSignal.timeout(20_000),
     })
     const body = await res.json().catch(() => null)
@@ -225,10 +239,11 @@ async function providerCaseRead(config, caseId) {
     return { status: 0, body: null }
   }
 }
+const providerCaseRead = (config, caseId, request) => providerRead(config, `${PROVIDER_BASE}/cases?id=${encodeURIComponent(caseId)}`, request)
 
 /** 在案性三态：true=在案 / false=缺案(404) / null=查找不可用（503 fail-closed）。 */
-async function caseExistsOf(config, caseId) {
-  const r = await providerCaseRead(config, caseId)
+async function caseExistsOf(config, caseId, request) {
+  const r = await providerCaseRead(config, caseId, request)
   if (r.status === 200) return true
   if (r.status === 404) return false
   return null
@@ -236,10 +251,10 @@ async function caseExistsOf(config, caseId) {
 
 /** 案件文件区定位：dir=案件文件区根/<id>（JUSCITE_DATA_DIR 同式推导），title
  * 经提供方同面取回；任一不着落 = null（同步 fail-silent 照原版）。 */
-async function caseWorkspaceOf(config, caseId) {
+async function caseWorkspaceOf(config, caseId, request) {
   const dataDir = typeof process.env.JUSCITE_DATA_DIR === 'string' ? process.env.JUSCITE_DATA_DIR.trim() : ''
   if (dataDir === '') return null
-  const r = await providerCaseRead(config, caseId)
+  const r = await providerCaseRead(config, caseId, request)
   if (r.status !== 200 || !r.body || typeof r.body !== 'object') return null
   const title = typeof r.body.case?.title === 'string' && r.body.case.title.trim() !== '' ? r.body.case.title : '未命名案件'
   return { dir: join(dataDir, ...CASES_AREA_SEGMENTS, caseId), title }
@@ -264,10 +279,28 @@ export function createTasksBoardService(db, deps = {}) {
       const now = Date.now()
       const id = `task_${randomUUID()}`
       db.prepare(
-        `INSERT INTO tasks (id, title, status, due, thread_id, case_id, source, created_at, updated_at)
-         VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
-      ).run(id, input.title, input.due ?? null, input.threadId ?? null, input.caseId ?? null, input.source ?? 'manual', now, now)
+        `INSERT INTO tasks (id, title, status, due, thread_id, case_id, source, priority, created_at, updated_at)
+         VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, input.title, input.due ?? null, input.threadId ?? null, input.caseId ?? null, input.source ?? 'manual', input.priority ?? 'normal', now, now)
       return this.get(id)
+    },
+
+    /** One origin in this SAME table. Retrying never writes the existing row. */
+    derive(input) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const { kind, id: originId, action } = input.origin
+        const previous = db.prepare('SELECT * FROM tasks WHERE origin_kind=? AND origin_id=? AND origin_action=?').get(kind, originId, action)
+        if (previous) { db.exec('COMMIT'); return { task: rowToTask(previous), created: false } }
+        const now = Date.now(), id = `task_${randomUUID()}`
+        db.prepare(`INSERT INTO tasks(id,title,status,due,case_id,source,priority,origin_kind,origin_id,origin_action,created_at,updated_at)
+          VALUES(?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(id, input.title, input.due ?? null, input.caseId,
+          'derived', input.priority ?? 'normal', kind, originId, action, now, now)
+        auditAppend({ kind: 'task.derive', subject: id, payload: { origin: input.origin, caseId: input.caseId } })
+        const task = this.get(id)
+        db.exec('COMMIT')
+        return { task, created: true }
+      } catch (error) { db.exec('ROLLBACK'); throw error }
     },
 
     get(id) {
@@ -278,7 +311,7 @@ export function createTasksBoardService(db, deps = {}) {
       const limit = clampLimit(opts.limit)
       const rows = opts.status
         ? db.prepare('SELECT * FROM tasks WHERE status = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.status, limit)
-        : db.prepare('SELECT * FROM tasks ORDER BY created_at DESC, id LIMIT ?').all(limit)
+        : db.prepare("SELECT * FROM tasks WHERE status!='cancelled' ORDER BY created_at DESC, id LIMIT ?").all(limit)
       return rows.map(rowToTask)
     },
 
@@ -286,7 +319,7 @@ export function createTasksBoardService(db, deps = {}) {
      * ASC, rowid 同款——done 未完成排前；rowid 对齐 created_at, id 插入序）。 */
     listByCase(caseId, limit = 500) {
       return db.prepare(
-        `SELECT * FROM tasks WHERE case_id = ?
+        `SELECT * FROM tasks WHERE case_id = ? AND status!='cancelled'
          ORDER BY (status = 'done') ASC, (due IS NULL OR due = '') ASC, due ASC, created_at ASC, id ASC
          LIMIT ?`,
       ).all(caseId, clampLimit(limit)).map(rowToTask)
@@ -307,8 +340,8 @@ export function createTasksBoardService(db, deps = {}) {
     update(id, input) {
       const cur = this.get(id)
       if (!cur) return { notFound: true }
-      db.prepare('UPDATE tasks SET title = ?, due = ?, case_id = ?, updated_at = ? WHERE id = ?')
-        .run(input.title, input.due, input.caseId, Date.now(), id)
+      db.prepare('UPDATE tasks SET title = ?, due = ?, case_id = ?, priority=?, updated_at = ? WHERE id = ?')
+        .run(input.title, input.due, input.caseId, input.priority ?? cur.priority, Date.now(), id)
       return { task: this.get(id) }
     },
 
@@ -324,7 +357,8 @@ export function createTasksBoardService(db, deps = {}) {
     remove(id) {
       const cur = this.get(id)
       if (!cur) return { notFound: true }
-      db.prepare('DELETE FROM tasks WHERE id = ?').run(id)
+      if (cur.origin) db.prepare("UPDATE tasks SET status='cancelled',updated_at=? WHERE id=?").run(Date.now(), id)
+      else db.prepare('DELETE FROM tasks WHERE id = ?').run(id)
       return { removed: cur }
     },
 
@@ -354,10 +388,10 @@ export function createTasksBoardService(db, deps = {}) {
   }
 
   /** 原版 syncCaseTodos 收敛语义：附属面失败不阻断主操作（fail-silent）。 */
-  svc.syncTodos = async (caseId) => {
+  svc.syncTodos = async (caseId, request) => {
     if (!caseId) return
     try {
-      const ws = deps.caseWorkspace ? await deps.caseWorkspace(caseId) : await caseWorkspaceOf(deps.config, caseId)
+      const ws = deps.caseWorkspace ? await deps.caseWorkspace(caseId) : await caseWorkspaceOf(deps.config, caseId, request)
       if (!ws) return
       const todos = svc
         .listByCase(caseId)
@@ -369,9 +403,9 @@ export function createTasksBoardService(db, deps = {}) {
   }
 
   /** 关联案件校验：缺案 400「关联案件不存在」原文；查找不可用 503 具名拒写。 */
-  svc.requireCaseRef = async (caseId) => {
+  svc.requireCaseRef = async (caseId, request) => {
     if (!caseId) return
-    const exists = deps.caseExists ? await deps.caseExists(caseId) : await caseExistsOf(deps.config, caseId)
+    const exists = deps.caseExists ? await deps.caseExists(caseId) : await caseExistsOf(deps.config, caseId, request)
     if (exists === null) {
       throw new TasksApiError('capability_unavailable', 'case registry lookup is unavailable (data-provider loopback not reachable)', 503)
     }
@@ -396,7 +430,7 @@ export function createTasksBoardService(db, deps = {}) {
  */
 export function mountTasksFace(ctx, config, deps = {}) {
   const db = openTasksBoardDatabase(resolveTasksDbPath(config))
-  const svc = createTasksBoardService(db, deps)
+  const svc = createTasksBoardService(db, { ...deps, config })
   ctx.effect(() => () => { try { db.close() } catch {} })
 
   const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -427,6 +461,42 @@ export function mountTasksFace(ctx, config, deps = {}) {
   const q = (request, key) => new URL(request.url).searchParams.get(key)
   const bodyId = (body, request) => String(body?.id ?? q(request, 'id') ?? '')
 
+  tasksRoute('/tasks/derive', ['POST'], async request => {
+    const input = await readBody(request), origin = input?.origin
+    if (!origin || typeof origin.id !== 'string' || !origin.id.trim()) throw new TasksApiError('validation_error', '派生待办需要稳定来源标识')
+    if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute')) {
+      throw new TasksApiError('task_origin_action_unavailable', '来源尚无实际已接通的待办动作', 409)
+    }
+    let caseId = input.caseId, title = input.title
+    if (origin.kind === 'case-node' && (typeof caseId !== 'string' || !caseId.trim())) throw new TasksApiError('validation_error', '程序节点派生待办必须指定所属案件')
+    const path = origin.kind === 'lead-action'
+      ? '/v1/dsh/plugin-api/api/juscite-cases/leads/item?id=' + encodeURIComponent(origin.id)
+      : '/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(typeof caseId === 'string' ? caseId : '')
+    const source = await providerRead(config, path, request)
+    if (source.status === 401 || source.status === 403) throw new TasksApiError('access_login_required', '请先登录再核对来源', source.status)
+    if (source.status === 404) throw new TasksApiError('not_found', '派生来源不存在', 404)
+    if (source.status !== 200 || source.body?.ok === false) throw new TasksApiError('capability_unavailable', '派生来源暂不可读取', 503)
+    if (origin.kind === 'lead-action') {
+      const lead = source.body?.lead
+      if (lead?.id !== origin.id || lead.status !== 'converted' || typeof lead.case_id !== 'string' || !lead.case_id) throw new TasksApiError('conflict', '只有已真实建案的委托线索可以生成手续待办', 409)
+      if (caseId && caseId !== lead.case_id) throw new TasksApiError('validation_error', '来源与关联案件不一致')
+      caseId = lead.case_id
+      title ??= `委托手续核对：${lead.title}`
+    } else {
+      const node = Array.isArray(source.body?.nodes) ? source.body.nodes.find(node => node.id === origin.id && node.caseId === caseId) : undefined
+      if (source.body?.case?.id !== caseId || !node) throw new TasksApiError('not_found', '该案件中不存在来源程序节点', 404)
+      title ??= `完成节点：${node.name}`
+    }
+    if (typeof title !== 'string' || !title.trim()) throw new TasksApiError('validation_error', '待办标题不能为空')
+    if (input.due !== undefined && input.due !== null && (typeof input.due !== 'string' || input.due && !validDate(input.due))) throw new TasksApiError('validation_error', '截止日期必须是有效的 YYYY-MM-DD')
+    if (input.priority !== undefined && !PRIORITIES.includes(input.priority)) throw new TasksApiError('validation_error', '待办优先级无效')
+    await svc.requireCaseRef(caseId, request)
+    const result = svc.derive({ origin: { kind: origin.kind, id: origin.id, action: origin.action }, title: title.trim(), caseId,
+      due: input.due || null, priority: input.priority ?? 'normal' })
+    if (result.created) await svc.syncTodos(caseId, request)
+    return { ok: true, ...result }
+  })
+
   // POST /tasks 建待办 + GET /tasks 列表（双面合一条注册；caseId 在场 = #108
   // caseList 语义，原版缺案返空数组不校验存在性，同款）。
   tasksRoute('/tasks', ['GET', 'HEAD', 'POST'], async (request) => {
@@ -445,7 +515,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
         throw new TasksApiError('validation_error', 'task threadId must be a string', 400)
       }
       const caseId = typeof b.caseId === 'string' && b.caseId.trim() ? b.caseId.trim() : undefined
-      await svc.requireCaseRef(caseId ?? null)
+      await svc.requireCaseRef(caseId ?? null, request)
       const task = svc.create({
         title: b.title,
         ...(typeof b.due === 'string' && b.due.trim() ? { due: b.due.trim() } : {}),
@@ -454,7 +524,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
         ...(typeof b.source === 'string' && b.source.trim() ? { source: b.source.trim() } : {}),
       })
       svc.audit('task.add', task.id, { title: task.title, caseId: task.caseId })
-      await svc.syncTodos(task.caseId)
+      await svc.syncTodos(task.caseId, request)
       return task
     }
     const caseId = q(request, 'caseId')
@@ -480,7 +550,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
     if ('notFound' in res) throw new TasksApiError('not_found', `task not found: ${bodyId(body, request)}`, 404)
     if ('conflict' in res) throw new TasksApiError('conflict', `task already done: ${bodyId(body, request)}`, 409)
     svc.audit('task.toggle', res.task.id, { done: true })
-    await svc.syncTodos(res.task.caseId)
+    await svc.syncTodos(res.task.caseId, request)
     return res.task
   })
 
@@ -495,14 +565,15 @@ export function mountTasksFace(ctx, config, deps = {}) {
     if (due && !DUE_RE.test(due)) throw new TasksApiError('validation_error', '截止日期格式应为 YYYY-MM-DD', 400)
     const rawCaseId = typeof b.caseId === 'string' ? b.caseId.trim() : ''
     const caseId = rawCaseId || null
-    await svc.requireCaseRef(caseId)
+    await svc.requireCaseRef(caseId, request)
     const prev = svc.get(bodyId(b, request))
     if (!prev) throw new TasksApiError('not_found', `task not found: ${bodyId(b, request)}`, 404)
+    if (prev.origin && caseId !== prev.caseId) throw new TasksApiError('validation_error', '派生待办保持来源案件关联')
     const res = svc.update(bodyId(b, request), { title, due, caseId })
     if ('notFound' in res) throw new TasksApiError('not_found', `task not found: ${bodyId(b, request)}`, 404)
     svc.audit('task.update', res.task.id, { title, due, caseId })
-    if (prev.caseId) await svc.syncTodos(prev.caseId)
-    if (caseId && caseId !== prev.caseId) await svc.syncTodos(caseId)
+    if (prev.caseId) await svc.syncTodos(prev.caseId, request)
+    if (caseId && caseId !== prev.caseId) await svc.syncTodos(caseId, request)
     return res.task
   })
 
@@ -514,7 +585,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
     const res = svc.setDue(bodyId(b, request), due)
     if ('notFound' in res) throw new TasksApiError('not_found', `task not found: ${bodyId(b, request)}`, 404)
     svc.audit('task.due', res.task.id, { due: due ?? '未设置' })
-    await svc.syncTodos(res.task.caseId)
+    await svc.syncTodos(res.task.caseId, request)
     return res.task
   })
 
@@ -524,7 +595,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
     const res = svc.remove(bodyId(body, request))
     if ('notFound' in res) throw new TasksApiError('not_found', `task not found: ${bodyId(body, request)}`, 404)
     svc.audit('task.remove', res.removed.id)
-    await svc.syncTodos(res.removed.caseId)
+    await svc.syncTodos(res.removed.caseId, request)
     return { removed: true, task: res.removed }
   })
 
