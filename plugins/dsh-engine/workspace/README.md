@@ -277,3 +277,13 @@ RFC 6238 官方测试向量，另挂真实 DshPluginHost 检验同实例鉴权�
   状态更新（批8-05，主仓 issue #44）：业主已挂小票，生成器以 `PACKAGE_VENDORED_SOURCES` 手工披露节把
   unpdf 并入根 THIRD_PARTY_NOTICES.md（「Package-vendored third-party source」节，版本仍记 UNKNOWN），
   --check/spec 字节全等保持闭合；npm 依赖声明化仍未做，如需仍属独立工作项。
+
+## 智能录入（#142）
+
+正常工作台首页的「智能录入」进入同一 workspace 插件页。支持智能、模型和纯离线三种识别；识别结果一律先供人工逐项复核，只有显式登记才进入既有 cases 录入账，确认后按原案件/节点/Butler owner 转案。未知金额与日期保持空值，不推算法定期间；在办冲突、任务派生部分失败与幂等重试沿原 owner 合同。
+
+图片由用户选择或粘贴后本机预览，须确认发送，且当前运行模型确实已显式开启图像能力；纯离线模式拒绝图片，不伪称有公开 OCR API。图像模型必须返回可供人工对照原图的转写文本。可选姓名辅助仅替换已登记的至少3字姓名，不处理电话、证号、地址、金额、证据或图像；出站仍经现有隐私闸。截图读取质量和法律事实正确性不由合成协议探针证明。
+
+4条新增 exact P 路由：`/api/juscite-workspace/intake/state`（GET/HEAD）、`/recognize`（POST）、`/jobs?id=`（GET/HEAD）、`/cancel`（POST）。任务只持内存状态及私有会话闭包；重启后旧任务明确404并提示重新识别。没有新增R业务路由或第二存储账。实际持久人审记录由 cases 的 `/intake/*` 管理。
+
+专项 `probe-142-recognition.mjs` 使用实际 Pi SDK/HTTP/附件与 P owner，供应商和原生 UI 传输为明确合成夹具；包含真实图请求体、同源人审建案、任务重试和浏览器流程。另由 `probe-136-native-http.mjs` 验证已声明文件可在正常 workspace 真挂载并经原生私有Node桥到达。安装候选、真实模型/OCR识别质量、OS手工剪贴板验证仍 NOT_RUN。

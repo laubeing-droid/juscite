@@ -38,6 +38,7 @@ import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes } from './profile.js'
 import { mountAccessRoutes } from './access.js'
 import { mountPrivacyRoutes } from './privacy.js'
+import { mountIntakeRoutes } from './intake.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -438,6 +439,7 @@ const RESEARCH_SCHEMA = {
 export function apply(ctx, config = {}) {
   mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   mountProfileRoutes(ctx)
+  mountIntakeRoutes(ctx, config)
   mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain })
   mountPrivacyRoutes(ctx, { documentReview: config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined) })
   ctx.tools.register(defineTool({
