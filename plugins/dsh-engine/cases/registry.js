@@ -1385,15 +1385,18 @@ function resolveRegistryPaths(config) {
  * 承接面 /api/juscite-butler/tasks?caseId=，经 plugin-api 分派行——原 runtime
  * /v1/juscite.tasks.board/tasks 行随搬迁退役；响应形状零变 {tasks,count}）。
  * 缺省/失败 = null（调用方转 tasks:[] + pending 具名，不冒充）。 */
-async function tasksByCaseLoopback(caseId) {
+async function tasksByCaseLoopback(caseId, requestHeaders = {}) {
   const base = typeof process.env.JUSCITE_RUNTIME_URL === 'string' ? process.env.JUSCITE_RUNTIME_URL.trim() : ''
   if (base === '') return null
+  const target = new URL(base)
+  if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) return null
   try {
     const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
     const res = await fetch(`${base}/v1/dsh/plugin-api/api/juscite-butler/tasks?caseId=${encodeURIComponent(caseId)}`, {
       method: 'GET',
-      headers: token ? { authorization: `Bearer ${token}` } : {},
+      headers: { ...(requestHeaders.cookie ? { cookie: requestHeaders.cookie } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       signal: AbortSignal.timeout(5_000),
+      redirect: 'error',
     })
     if (!res.ok) return null
     const body = await res.json()
@@ -1577,7 +1580,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     //（env 缺省/失败=空数组+pending 具名）；evidence=本包证据面（原 pending 域转正）。
     const clientName = cases.get(id)?.party ?? null
     const client = clientName ? clients.list({ limit: 500 }).find((cl) => cl.name === clientName) ?? null : null
-    const tasks = await tasksByCaseLoopback(id)
+    const tasks = await tasksByCaseLoopback(id, ctx.connection.requestHeaders?.() ?? {})
     return cases.detail(id, {
       clientOfCase: () => client,
       roster: () => clients.list({ limit: 500 }).map((c) => c.name),
