@@ -554,7 +554,7 @@ function main(): void {
     return undefined;
   })();
   const pluginsManifestPath =
-    process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || bundledPluginsManifest || defaultPluginsManifestPath(dataDir);
+    process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || (existsSync(defaultPluginsManifestPath(dataDir)) ? defaultPluginsManifestPath(dataDir) : bundledPluginsManifest || defaultPluginsManifestPath(dataDir));
   // Backup consumes this resolved authority; it must not guess another path.
   process.env.JUSCITE_PLUGINS_MANIFEST = pluginsManifestPath;
   // Consume the installed owner's public paths from this same manifest authority.

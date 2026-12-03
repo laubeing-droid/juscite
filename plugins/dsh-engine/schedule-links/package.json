@@ -17,6 +17,7 @@
     "index.js",
     "board.js",
     "period.js",
+    "calendar.js",
     "client",
     "cordis.patch.yml",
     "README.md"

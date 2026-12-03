@@ -104,6 +104,7 @@ interface SupervisorOptions {
   appRoot: string;
   /** Packaged private Node channel; absent only for legacy/dev callers. */
   nodeExecutable?: string;
+  pluginsManifestPath?: () => string;
   dataDir: string;
   preferredPort: number;
   /**
@@ -382,6 +383,8 @@ export class RuntimeSupervisor {
       if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;
       if (prov.model) providerEnv.JUSCITE_MODEL = prov.model;
       if (prov.endpointFormat) providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat;
+      const manifestPath = this.options.pluginsManifestPath?.();
+      if (manifestPath) providerEnv.JUSCITE_PLUGINS_MANIFEST = manifestPath;
       let child: RuntimeChild;
       try {
         child = spawn(this.options.nodeExecutable || process.execPath, args, {
