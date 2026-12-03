@@ -42,6 +42,7 @@ export interface DshPackageManifestLite {
   version?: string;
   main?: string;
   exports?: Record<string, unknown>;
+  dependencies?: Record<string, string>;
   dsh?: { bundle?: DshBundleManifest; client?: DshClientManifest; channel?: string };
 }
 

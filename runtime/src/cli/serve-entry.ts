@@ -652,6 +652,10 @@ function main(): void {
           '/v1/dsh/plugin-api/api/juscite-cases/cases/delete',
           '/v1/dsh/plugin-api/api/juscite-docs/documents/purge',
           '/v1/dsh/plugin-api/api/juscite-docs/documents/ai-turns/clear',
+          '/v1/dsh/plugin-api/api/juscite-schedule-links/calendars/connect',
+          '/v1/dsh/plugin-api/api/juscite-schedule-links/calendars/select',
+          '/v1/dsh/plugin-api/api/juscite-schedule-links/calendars/disconnect',
+          '/v1/dsh/plugin-api/api/juscite-schedule-links/calendars/sync',
         ].includes(path) ? { 'x-juscite-step-up': '1' } : {}) },
       }));
       if (!(response instanceof Response)) return unavailable();
