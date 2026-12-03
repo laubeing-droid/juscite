@@ -161,3 +161,19 @@ mountFromManifest 全链 + 挂载工具面逐规则对表（10 finding 码逐位
 旧收案闸仍当场重新检查，既有记录已处置也不直接放行；正常案件表单显示本次命中，律师明确勾选并填本次理由后才保存，检查ID/理由沿原审计落账。更换对方、取消或新建草稿会清掉旧命中展示。同名但被不同稳定主体ID明确关联的案件不会误作当前主体的删除引用，未确认旧名称引用仍保守保护。
 
 node probes/probe-172-conflicts-ui.mjs 为33项真实宿主/正常页面与合成HTTP，包括三类风险、来源读取、同名分立、识别码及证件类型区分、人工处置/取消/版本冲突/审计、旧合同、收案真闸/人工理由、原库重开及来源删除快照保留。另档案32项、案件核心24/页面10项、案源27项通过。所有法律与真实身份判断UNKNOWN，保护下安装候选/真实案件验收NOT_RUN。
+
+## 办案邮件（#173）
+
+正常应用页key/id=case-mail，使用原registry DB内case_mail_accounts、case_mail_threads、case_mail_messages及case_mail_jobs。最后一表仅SMTP发送/IMAP同步作业与回执，不存律师待办，律师任务仍由Butler拥有。备份沿原cases-registry归属，无新增DB；邮件原件/附件保留在同库。账号密码/授权码仅通过宿主keychain写读，DB只存引用；停用或更换密码清理旧引用，清理失败明确保留pending并可重试，不回退到文件/环境变量存密。
+
+新增18组G2位于/api/juscite-cases/mail：GET/HEAD accounts、threads、thread、message、export、attachment、jobs；POST accounts/save、accounts/clean-credentials、accounts/disable、accounts/verify、receive、threads/update、messages/read、import、drafts/save、send、jobs/cancel。cases从73至91条，无新增模型工具，插件inject增加keychain。编辑和发送携带expectedRevision，send还必须confirm_send=true；先保存草稿不联网。发送/收取返回持久job并轮询实际结果，不把已排队当已完成。
+
+传输复用随附Office Python及标准库smtplib/imaplib/email，无新依赖或模型客户端。开发环境可使用已有py -3；安装资源声明存在而Office Python缺失时具名拒绝，不静默安装依赖。凭据仅stdin内存，工作进程环境不继承provider keys/cookie/transport token。原生DNS/连接、每次SMTP/IMAP协议写入及8192字节SMTP正文分块均询问现ctx.connection.assertOutbound，缺装配、未知、保护开启一律不外发；已连接后开启保护也阻断下一协议写入。依赖宿主真实异步disposeAllAsync等待退出后再退役文件/DB。
+
+SMTP真实认证后提交保存的MIME原件，Bcc仅在信封中，部分拒收逐地址记录；重试只给原被拒地址，再次拒收不丢失已有接纳事实。明确拒绝可重试；DATA发送后回执丢失为unknown，拒绝自动重发。sent仅表示服务器接纳，送达/阅读UNKNOWN。用户可核对后另存新草稿；不会改写未知原件。IMAP采用只读EXAMINE与BODY.PEEK[]，按账号源版本/文件夹/UIDVALIDITY/UID幂等导入，后续失败保留先前实际导入并可重试；不把标题相同当同线程，线程只取邮件声明Message-ID/References关系。
+
+完整EML原件可导入导出，附件由标准MIME解析器读取，HTML只抽纯文字且不加载远端内容。手工EML源未核，不进入认证邮箱提醒；邮件认证、UID与收取记录是协议事实，不代表发件人法律身份。业务已读仅显式操作，不随打开或通知已读修改。线程可归档及关联真实案件，案件筛选/源ID定位保留，关联案件删除受保护。
+
+notification-sources中的mail只取实际认证IMAP导入、业务未读、未归档且账号启用的稳定邮件ID，route=case-mail，identityBasis=authenticated_mailbox_import、senderIdentity=UNVERIFIED；缺认证源保持available=false与partial。不得以手工导入、草稿、SMTP成功或账号配置冒充已认证收件源。
+
+验证：node probes/probe-173-mail.mjs为32项真实Python/本机SMTP-IMAP/M21/宿主异步退出；node probes/probe-173-mail-ui.mjs为20项正常AppDrawer/SlotOutlet页面。包括动态保护切换、回执丢失/部分拒收、取消、字节级MIME/附件、凭据DB/WAL排除、真实库重开、精确通知定位、案件隔离与明暗主题。真实邮箱账号/TLS发行方/实际送达、安装候选准入全链保持NOT_RUN，不使用真实账户或凭据补验。

@@ -95,12 +95,13 @@ import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
 import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
+import { mountMail } from './mail.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
 
 /** 工具面 + 同源 HTTP 读面（G2 柜台 connection.fetch）。 */
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'keychain']
 
 /** Risk picture of one case (G-⑧)。上游 index.js:270 `CASE_RISK_SCHEMA`
  * 原样重述（上游未导出该常量；宿主 translate 面 output.schema/render
@@ -211,7 +212,8 @@ export function apply(ctx, config) {
   mountEvidenceBoard(ctx, config, { store: evidenceStore })
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
   const workbench = mountCaseWorkbench(ctx, registry)
-  mountLeadWorkspace(ctx, registry, workbench)
+  const mail=mountMail(ctx,registry,config)
+  mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources})
   mountConsultations(ctx, registry)
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
   mountContacts(ctx, registry)
