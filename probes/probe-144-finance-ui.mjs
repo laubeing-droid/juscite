@@ -120,7 +120,7 @@ try {
   await page.getByRole('tab', { name: '工作负荷', exact: true }).click(); await page.getByText('合成承办律师', { exact: true }).waitFor()
   check('workload', 'active cases are grouped by recorded owner', true)
   await page.getByRole('tab', { name: '案源转化', exact: true }).click()
-  check('conversion-unknown', 'absent source denominator is honestly not fabricated', await page.getByText('尚无完整案源数据', { exact: false }).count() === 1)
+  check('conversion-zero-denominator', 'actual source is available but zero denominator never invents a rate', await page.getByText('当前范围尚无线索记录，不计算转化率', { exact: false }).count() === 1 && await page.getByText('—', { exact: true }).count() >= 1)
   await page.getByRole('tab', { name: '历年趋势', exact: true }).click(); await page.screenshot({ path: join(root,'statistics-light.png'), fullPage: true })
   await page.evaluate(() => { document.documentElement.classList.add('dark'); document.documentElement.dataset.theme='dark'; document.documentElement.style.colorScheme='dark' }); await page.screenshot({ path: join(root,'statistics-dark.png'), fullPage: true }); await page.setViewportSize({width:860,height:720}); await page.screenshot({ path: join(root,'statistics-narrow.png'), fullPage: true })
   await open('juscite-revenue'); await page.getByLabel('营收案件范围', { exact: true }).selectOption(caseA); await page.getByRole('tab', { name: '费用台账', exact: true }).click(); const expense=page.getByRole('row').filter({hasText:'合成支出100'}); await expense.getByRole('button',{name:'删除',exact:true}).click(); await page.getByRole('dialog',{name:'确认删除费用'}).getByRole('button',{name:'取消',exact:true}).click()

@@ -20,7 +20,19 @@ registry、parties、stages、notes 与 evidence 数据面。金额按整数分�
 保留应用入口。检查：`node probes/probe-167-case-workbench.mjs` 与
 `node probes/probe-167-case-ui.mjs`。源码页面检查不能代替最终安装包验收。
 
-## #124 批1b 案件承接面（2026-11-25）
+## 案源空间（#166，#143获客环）
+
+同一client注册“案源空间”应用页（key/id `case-leads`），四阶段计数与筛选、姓名/电话搜索、下次跟进及逾期数量、完整跟进历史、委托转换。页面沿既定字体与`--ds-*`色调，紧凑表格和直接表单提供保存/取消/失败反馈。案件关联使用既有应用导航，`navigationTarget.sourceId`打开具体线索、案件页按`caseId`定位；通知源给route=`case-leads`。
+
+同一registry DB新增`leads`、`lead_followups`，不建第二案件库；沿既有registry备份归属。标的额按安全整数分保存，代理费另存整数分字符串，二者不混用。办理委托在同一事务内调用既有案件写入、生成23工作节点并保存线索关联；冲突闸保持有效。失败回滚保留原线索；已转换重试不重建案件或节点。
+
+七条G2：GET/HEAD `leads`、`leads/item?id=`、`leads/statistics`、`notification-sources`；POST `leads/save`、`leads/follow`、`leads/convert`。均在`/api/juscite-cases/`。编辑携带`expectedRevision`；跟进日期仅采用登记值。真实案源分母由`leads/statistics?year=&case_id=`提供，按线索登记年与关联案件筛选，零分母不编转化率；calc统计已消费该源，分母不再从案件数猜测。
+
+转换后才调用butler `tasks/derive`，origin固定`{kind:'lead-action',id:leadId,action:'retainer'}`。依赖失败会返回已建案件和`partial.task`，保留稳定来源供重试，不冒充已派生。当前该butler接口由其负责人施工；本包合成HTTP验证了失败/恢复/幂等，真实同候选联验仍待接通，不能据此关闭#166或#143。通知源当前仅lead可用，intake/mail明确未完成，后续分票逐一接入。
+
+检查：`node probes/probe-166-leads.mjs`、`node probes/probe-166-leads-ui.mjs`；原案件主档24项仅既有基础，不代表#167全票或九模块全验。
+
+## #124 批1b 案件承接面（2026-11-25，历史）
 
 - 31 条 G2 exact 路由（registry.js）：cases CRUD/search/get/detail/三域
   （summary·strategies·risk-update）/parties×3/stages×3/notes/conflicts×2

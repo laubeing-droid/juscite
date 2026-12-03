@@ -90,6 +90,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openCaseDatabase, createCaseService } from './upstream/index.js'
 import { mountRegistryFace } from './registry.js'
 import { mountCaseWorkbench } from './workbench.js'
+import { mountLeadWorkspace } from './leads.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -205,7 +206,8 @@ export function apply(ctx, config) {
   ctx.effect(() => () => evidenceStore.close())
   mountEvidenceBoard(ctx, config, { store: evidenceStore })
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
-  mountCaseWorkbench(ctx, registry)
+  const workbench = mountCaseWorkbench(ctx, registry)
+  mountLeadWorkspace(ctx, registry, workbench)
 }
 
 // ---------------------------------------------------------------------------

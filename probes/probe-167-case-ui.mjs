@@ -18,7 +18,8 @@ import { sendDshPluginResponse, sendJson } from '../runtime/dist/server/http-ser
 import { makeChecks } from './rig.mjs';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shell = join(repo, 'shell-source');
-const shellRequire = createRequire(join(shell, 'package.json'));
+const installedShell = existsSync(join(shell, 'node_modules')) ? shell : join(repo, '..', 'juscite', 'shell-source');
+const shellRequire = createRequire(join(installedShell, 'package.json'));
 const toolsRequire = createRequire(join(repo, '..', '.tools', 'package.json'));
 const { build } = shellRequire('esbuild');
 const { chromium } = toolsRequire('playwright-core');
@@ -26,6 +27,7 @@ const root = mkdtempSync(join(tmpdir(), 'juscite-167-ui-'));
 const artifacts = mkdtempSync(join(repo, 'probes/out/p167-ui-'));
 console.log('ARTIFACTS=' + artifacts);
 process.env.JUSCITE_DATA_DIR = root; process.env.JUSCITE_CASES_DIR = join(root, 'engine');
+Object.assign(process.env, { JUSCITE_CASES_REGISTRY_DB: join(root,'registry.db'), JUSCITE_CASES_REGISTRY_ROOT: join(root,'files'), JUSCITE_CLIENTS_BOOK_DB: join(root,'clients.db'), JUSCITE_EVIDENCE_DB: join(root,'evidence.db'), JUSCITE_EVIDENCE_ROOT: join(root,'evidence') });
 const store = {}, bus = new EventBus(store);
 const host = new DshPluginHost({ dataDir: root, store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto' });
 const { check, finish } = makeChecks();
@@ -49,13 +51,13 @@ const server = createServer(async (req, res) => {
     res.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,select,textarea{font:inherit}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style><div id="root"></div><script src="/entry.js"></script></html>');
   } catch (error) { sendJson(res, 502, { message: error.message }); }
 });
-const cssDir = join(shell, 'out/renderer/assets');
+const cssDir = join(installedShell, 'out/renderer/assets');
 const theme = readdirSync(cssDir).filter((name) => name.endsWith('.css')).map((name) => readFileSync(join(cssDir, name), 'utf8')).join('\n');
 const renderer = join(shell, 'src/renderer/src').replaceAll('\\', '/');
 try {
   const mounted = await host.mountPackage(join(repo, 'plugins/dsh-engine/cases'));
   assert.equal(mounted[0].status, 'started', mounted[0].reason);
-  await build({ stdin: { resolveDir: shell, loader: 'tsx', contents: `
+  await build({ stdin: { resolveDir: installedShell, loader: 'tsx', contents: `
     import React, {useState} from 'react'; import {createRoot} from 'react-dom/client';
     import '${renderer}/i18n.ts';
     import {AppDrawer} from '${renderer}/components/AppDrawer.tsx';
@@ -68,7 +70,7 @@ try {
       <AppDrawer open={drawer} entries={[]} onClose={()=>setDrawer(false)} onOpenPluginPage={setPage}/>
       <main style={{flex:1,minHeight:0}}>{page&&<SlotOutlet slot="sidebar.pages" keyedValue={page}/>}</main></div>}
     const script=document.createElement('script');script.src='/cases-client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
-  ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', nodePaths: [join(shell, 'node_modules')], logLevel: 'warning' });
+  ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', nodePaths: [join(installedShell, 'node_modules')], logLevel: 'warning' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
   const installedBrowser = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache)

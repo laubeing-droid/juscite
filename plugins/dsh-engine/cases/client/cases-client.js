@@ -2,10 +2,12 @@
 window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: function (require) {
   const React = require('react')
   const h = React.createElement
-  const { useState, useEffect } = React
+  const { useState, useEffect, useRef } = React
   const API = '/v1/dsh/plugin-api/api/juscite-cases'
   const color = { text: 'var(--ds-text)', muted: 'var(--ds-text-muted)', border: 'var(--ds-border)', card: 'var(--ds-panel)', background: 'var(--ds-background)', danger: 'var(--ds-danger)' }
   const control = { font: 'inherit', color: color.text, background: color.card, border: `1px solid ${color.border}`, borderRadius: 6, padding: '7px 10px', minHeight: 34 }
+  const primaryControl = { ...control, background: 'var(--ds-accent)', color: 'var(--ds-accent-foreground)', borderColor: 'var(--ds-accent)' }
+  const leadCell = { padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--ds-border)', verticalAlign: 'top' }
   const button = (label, onClick, disabled = false, more = {}) => h('button', { type: 'button', onClick, disabled, style: { ...control, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? .55 : 1 }, ...more }, label)
   async function api(path, body) {
     const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(API + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
@@ -17,7 +19,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
     }
     return result
   }
-  const money = (cents) => `${Math.trunc(Number(cents || 0) / 100)}.${String(Math.abs(Number(cents || 0) % 100)).padStart(2, '0')}`
+  const money = (cents) => { const value = BigInt(cents || 0), abs = value < 0n ? -value : value; return `${value < 0n ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}` }
   const centsOf = (value) => {
     if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error('标的额请填写非负金额，最多两位小数')
     const [whole, fraction = ''] = value.split('.')
@@ -26,9 +28,9 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
     return cents
   }
   const statusNames = { draft: '草稿', active: '在办', closed: '已结案', archived: '已归档' }
-  const fresh = () => ({ title: '', party: '', caseNo: '', owner: '', case_type: 'civil_first', cause: '', court: '', our_role: '', opponent: '', amount: '0.00', opened_on: new Date().toLocaleDateString('sv-SE'), closed_on: '', case_status: 'draft', conflictReviewed: false, conflictReason: '' })
+  const fresh = () => ({ title: '', party: '', caseNo: '', owner: '', case_type: 'civil_first', cause: '', court: '', our_role: '', opponent: '', amount: '0.00', agency_fee: '', opened_on: new Date().toLocaleDateString('sv-SE'), closed_on: '', case_status: 'draft', conflictReviewed: false, conflictReason: '' })
 
-  function CaseApplication() {
+  function CaseApplication({ navigationTarget } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
     const [selected, setSelected] = useState(null), [form, setForm] = useState(null)
@@ -54,8 +56,9 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
       const [detail, files] = await Promise.all([api('/workbench/case?id=' + encodeURIComponent(id)), api('/evidence?caseId=' + encodeURIComponent(id))])
       setSelected(detail); setParties(detail.parties); setEvidence(files.items || files.evidence || []); setForm(null)
     }
+    useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id) run(() => open(id)) }, [navigationTarget])
     const save = () => run(async () => {
-      const result = await api('/workbench/save', { ...form, amount_cents: centsOf(form.amount), ...(form.id ? { expectedRevision: form.revision } : {}) })
+      const result = await api('/workbench/save', { ...form, amount_cents: centsOf(form.amount), agency_fee_cents: form.agency_fee === '' ? '' : String(centsOf(form.agency_fee)), ...(form.id ? { expectedRevision: form.revision } : {}) })
       await refresh(); await open(result.case.id); setNotice('案件已保存')
     })
     const field = (label, key, type = 'text', required = false) => h('label', { style: { display: 'grid', gap: 5 } },
@@ -76,7 +79,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 14 } },
           field('案名', 'title', 'text', true), field('委托人', 'party', 'text', true), field('案号', 'caseNo'), field('承办人', 'owner'),
           selectField('程序', 'case_type', procedures), field('案由', 'cause'), field('受理机关', 'court'), field('我方角色', 'our_role', 'text', true),
-          field('对方主体', 'opponent'), field('标的额（元）', 'amount', 'text', true), field('收案日期', 'opened_on', 'date'),
+          field('对方主体', 'opponent'), field('标的额（元）', 'amount', 'text', true), field('约定案件代理费（元，可留空）', 'agency_fee'), field('收案日期', 'opened_on', 'date'),
           selectField('状态', 'case_status', statusNames), field('结案日期', 'closed_on', 'date')),
         h('p', { style: { color: color.muted, lineHeight: 1.7 } }, '草稿可保留未齐信息。标记在办前进行冲突检查；23个工作节点用于安排工作，期限须结合具体材料和适用规则另行确认。'),
         h('label', { style: { display: 'block', margin: '12px 0' } }, h('input', { type: 'checkbox', checked: form.conflictReviewed, onChange: (e) => setForm({ ...form, conflictReviewed: e.target.checked }) }), ' 我已对命中线索完成专业复核，允许收案'),
@@ -91,7 +94,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
           h('tbody', null, visible.map((r) => h('tr', { key: r.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, r.title), h('div', { style: { color: color.muted, marginTop: 4 } }, r.caseNo || '尚无案号'))), td(r.party || '待补充'), td(h('div', null, procedures[r.case_type] || '待确认程序', h('div', { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(statusNames[r.case_status] || '待确认'), td(button('打开', () => run(() => open(r.id)), busy))))))),
         visible.length === 0 && h('p', { style: { padding: '28px 0', color: color.muted } }, rows.length ? '没有符合条件的案件，调整搜索或状态后重试。' : '还没有案件。点击“新建案件”建立第一份案卷。'),
         selected && h('article', { style: { marginTop: 24, borderTop: `1px solid ${color.border}`, paddingTop: 18 } },
-          h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 12 } }, h('h2', { style: { margin: 0, fontSize: 18 } }, selected.case.title), button('编辑', () => setForm({ ...selected.case, amount: money(selected.case.amount_cents), conflictReviewed: false, conflictReason: '' }), busy)),
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 12 } }, h('h2', { style: { margin: 0, fontSize: 18 } }, selected.case.title), button('编辑', () => setForm({ ...selected.case, amount: money(selected.case.amount_cents), agency_fee: selected.case.agency_fee_cents ? money(selected.case.agency_fee_cents) : '', conflictReviewed: false, conflictReason: '' }), busy)),
           h('p', { style: { color: color.muted } }, `${selected.case.caseNo || '尚无案号'} · ${selected.case.party || '委托人待补充'} · ${selected.case.court || '受理机关待确认'}`),
           h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['parties','当事人'],['evidence','证据材料'],['notes','办案笔记']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
@@ -104,7 +107,56 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-cases/client', factory: functio
           tab === 'evidence' && h('div', null, h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await api('/evidence', { caseId: selected.case.id, fromPath: source, name: source.split(/[\\/]/).at(-1) }); setSource(''); await open(selected.case.id) }) }, style: { display: 'flex', gap: 8 } }, h('input', { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: '本机原件的完整路径', 'aria-label': '证据原件路径', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '登记原件')), evidence.map((item) => h('p', { key: item.id }, `${item.name || item.fileName} · ${item.size} 字节${item.sha256 ? ' · 完整性已记录' : ''}`))),
           tab === 'notes' && h('div', null, selected.notes.map((n) => h('p', { key: n.id, style: { whiteSpace: 'pre-wrap' } }, n.body)), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await api('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))))
   }
+  const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
+  const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }
+  const freshLead = () => ({ title:'',contact_name:'',phone:'',source:'',owner:'',party:'',caseNo:'',case_type:'civil_first',cause:'',court:'',our_role:'',opponent:'',note:'',client_id:'',amount:'0.00',agency_fee:'',status:'lead',registered_on:new Date().toLocaleDateString('sv-SE'),next_follow_up:'',opened_on:'' })
+  function LeadApplication({ navigationTarget, onNavigateApplication } = {}) {
+    const [data,setData]=useState(null),[query,setQuery]=useState(''),[stage,setStage]=useState(''),[selected,setSelected]=useState(null),[form,setForm]=useState(null)
+    const [procedures,setProcedures]=useState({}),[clients,setClients]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
+    const [follow,setFollow]=useState(null),[review,setReview]=useState(false),[reason,setReason]=useState('')
+    const listRequest=useRef(0),detailRequest=useRef(0)
+    const refresh=async()=>{const seq=++listRequest.current;const value=await api('/leads?'+new URLSearchParams({q:query,status:stage}));if(seq===listRequest.current)setData(value)}
+    const open=async(id)=>{const seq=++detailRequest.current;setSelected(null);setForm(null);setFollow(null);setError('');setNotice('');setReview(false);setReason('');const value=await api('/leads/item?id='+encodeURIComponent(id));if(seq===detailRequest.current)setSelected(value)}
+    const run=async(action)=>{setBusy(true);setError('');try{await action()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    useEffect(()=>{refresh().catch(e=>setError(e.message))},[query,stage])
+    useEffect(()=>{Promise.all([api('/workbench/meta'),api('/clients?limit=500')]).then(([meta,roster])=>{setProcedures(meta.procedures);setClients(roster.clients)}).catch(e=>setError(e.message))},[])
+    useEffect(()=>{if(navigationTarget?.sourceId)run(()=>open(navigationTarget.sourceId))},[navigationTarget])
+    const reset=()=>{detailRequest.current++;setSelected(null);setForm(null);setFollow(null);setError('');setNotice('')}
+    const edit=(row)=>{setForm({...row,amount:money(row.amount_cents),agency_fee:row.agency_fee_cents===''?'':money(row.agency_fee_cents)});setFollow(null);setError('')}
+    const save=()=>run(async()=>{const value=await api('/leads/save',{...form,amount_cents:centsOf(form.amount),agency_fee_cents:form.agency_fee===''?'':String(centsOf(form.agency_fee)),...(form.id?{expectedRevision:form.revision}:{})});setForm(null);setSelected(value);await refresh();setNotice('线索已保存到本机')})
+    const convert=()=>run(async()=>{const value=await api('/leads/convert',{id:selected.lead.id,expectedRevision:selected.lead.revision,conflictReviewed:review,conflictReason:reason});setSelected(value);await refresh();setNotice(value.partial?.task||'办理委托完成，案件与待办已关联')})
+    const field=(label,key,type='text',required=false,disabled=false)=>h('label',null,label,h('input',{'aria-label':label,type,required,disabled,value:form[key]??'',onChange:e=>setForm({...form,[key]:e.target.value})}))
+    const row=selected?.lead,stats=data?.statistics
+    return h('section',{className:'jc-leads','data-leads-workbench':true},h('style',null,leadStyles),h('header',{className:'actions',style:{justifyContent:'space-between'}},h('div',null,h('h1',null,'案源空间'),h('p',{className:'muted'},'从初次联系到正式委托，跟进与转换记录保存在本机。')),h('div',{className:'actions'},button('刷新线索',()=>run(refresh),busy),button('新建线索',()=>{reset();setForm(freshLead())},busy,{style:primaryControl}))),
+      error&&h('p',{role:'alert',className:'danger'},error),notice&&h('p',{role:'status'},notice),
+      form?h('form',{onSubmit:e=>{e.preventDefault();save()},style:{maxWidth:960}},h('h2',null,form.id?'编辑线索':'登记线索'),h('div',{className:'fields'},
+        field('线索标题','title','text',true),field('联系人姓名','contact_name','text',true),field('联系电话','phone'),field('线索来源','source'),field('线索承办人','owner'),field('线索登记日','registered_on','date',true),field('下次跟进日','next_follow_up','date'),
+        h('label',null,'线索阶段',h('select',{'aria-label':'线索阶段',value:form.status,disabled:!!form.case_id,onChange:e=>setForm({...form,status:e.target.value})},Object.entries(leadStages).filter(([key])=>key!=='converted'||form.case_id).map(([key,label])=>h('option',{key,value:key},label)))),
+        h('label',null,'关联既有当事人',h('select',{'aria-label':'关联既有当事人',value:form.client_id,onChange:e=>setForm({...form,client_id:e.target.value})},h('option',{value:''},'暂不关联'),clients.map(client=>h('option',{key:client.id,value:client.id},client.name+' · '+client.id.slice(-6))))),
+        field('拟委托人','party','text',false,!!form.case_id),field('拟案件案号','caseNo','text',false,!!form.case_id),h('label',null,'拟案件程序',h('select',{'aria-label':'拟案件程序',disabled:!!form.case_id,value:form.case_type,onChange:e=>setForm({...form,case_type:e.target.value})},Object.entries(procedures).map(([key,label])=>h('option',{key,value:key},label)))),field('拟案件案由','cause','text',false,!!form.case_id),field('拟受理机关','court','text',false,!!form.case_id),field('拟我方角色','our_role','text',false,!!form.case_id),field('拟对方主体','opponent','text',false,!!form.case_id),field('标的额（元）','amount','text',true,!!form.case_id),field('约定代理费（元，可留空）','agency_fee','text',false,!!form.case_id),field('拟收案日期','opened_on','date'),h('label',{style:{gridColumn:'1/-1'}},'线索备注',h('textarea',{'aria-label':'线索备注',rows:3,value:form.note,onChange:e=>setForm({...form,note:e.target.value})}))),
+        h('p',{className:'muted'},'案件字段可在初次联系后补齐，办理委托时按既有收案要求核对。标的额与代理费分别记录；此处代理费尚未入收入账。'),h('div',{className:'actions'},h('button',{type:'submit',disabled:busy,style:primaryControl},'保存线索'),button('取消线索编辑',()=>{setForm(null);setError('');setNotice('已取消，本次编辑未保存')},busy))):
+      selected?h('div',null,h('div',{className:'actions'},button('返回线索列表',reset,busy),button('编辑线索',()=>edit(row),busy),button('登记跟进',()=>{setFollow({body:'',followed_on:new Date().toLocaleDateString('sv-SE'),next_follow_up:row.next_follow_up});setError('')},busy)),h('h2',null,row.title),h('p',null,`${row.contact_name} · ${row.phone||'未登记电话'} · ${leadStages[row.status]}`),h('p',{className:'muted'},`${row.source||'来源待补'} · ${row.owner||'承办人待补'} · 下次跟进 ${row.next_follow_up||'未约定日期'}`),h('p',null,`${row.party||'拟委托人待补'} · ${row.court||'受理机关待补'} · ${row.our_role||'我方角色待补'} · 标的额${money(row.amount_cents)}元`),row.note&&h('p',{style:{whiteSpace:'pre-wrap'}},row.note),
+        row.case_id&&h('div',{className:'actions'},h('span',null,'已关联案件 '+row.case_id),button('打开关联案件',()=>{if(!onNavigateApplication||onNavigateApplication('juscite-cases-workbench',{caseId:row.case_id})===false)setError('关联案件入口未就绪，请稍后重试；已保存的关联不变。')},busy)),
+        (!row.case_id&&['lead','prospect'].includes(row.status)||row.task_status==='pending')&&h('section',{style:{borderTop:'1px solid var(--ds-border)',paddingTop:14,marginTop:16}},h('h2',null,row.case_id?'补齐委托待办':'办理委托'),h('p',{className:'muted'},'沿既有案件主档建案，并生成23个工作清单节点；工作清单不等于法定期限。'),!row.case_id&&h('div',null,h('label',{className:'actions'},h('input',{type:'checkbox',checked:review,onChange:e=>setReview(e.target.checked),'aria-label':'已完成人工冲突复核'}),'命中冲突线索时，已进行专业复核'),review&&h('label',null,'人工复核理由',h('input',{'aria-label':'人工复核理由',value:reason,onChange:e=>setReason(e.target.value)}))),row.task_error&&h('p',{className:'danger'},row.task_error),button(row.case_id?'重试委托待办':'确认办理委托',convert,busy)),
+        follow&&h('form',{onSubmit:e=>{e.preventDefault();run(async()=>{const value=await api('/leads/follow',{...follow,id:row.id,expectedRevision:row.revision});setSelected(value);setFollow(null);await refresh();setNotice('跟进记录已保存')})},style:{marginTop:22,maxWidth:700}},h('h2',null,'登记本次跟进'),h('label',null,'本次跟进内容',h('textarea',{'aria-label':'本次跟进内容',required:true,rows:3,value:follow.body,onChange:e=>setFollow({...follow,body:e.target.value})})),h('div',{className:'fields'},h('label',null,'本次跟进日期',h('input',{'aria-label':'本次跟进日期',type:'date',required:true,value:follow.followed_on,onChange:e=>setFollow({...follow,followed_on:e.target.value})})),h('label',null,'约定下次跟进日',h('input',{'aria-label':'约定下次跟进日',type:'date',value:follow.next_follow_up,onChange:e=>setFollow({...follow,next_follow_up:e.target.value})}))),h('div',{className:'actions',style:{marginTop:12}},h('button',{type:'submit',disabled:busy,style:control},'保存跟进'),button('取消跟进',()=>setFollow(null),busy))),
+        h('h2',null,'跟进历史'),selected.follows.length?selected.follows.map(item=>h('article',{key:item.id,style:{borderBottom:'1px solid var(--ds-border)',padding:'12px 0'}},h('strong',null,item.followed_on),h('p',{style:{whiteSpace:'pre-wrap'}},item.body),h('p',{className:'muted'},'当时约定下次跟进：'+(item.next_follow_up||'无日期')))):h('p',{className:'muted'},'暂无跟进记录。')):
+      h('div',null,h('label',{style:{maxWidth:500}},'搜索姓名、电话或线索',h('input',{'aria-label':'搜索姓名、电话或线索',placeholder:'姓名 / 电话 / 委托人 / 来源',value:query,onChange:e=>setQuery(e.target.value)})),stats&&h('p',{className:'muted','aria-label':'案源转化口径'},`实际线索${stats.denominator}条 · 已委托${stats.converted}条 · 转化率${stats.conversion_percent===null?'暂无分母':stats.conversion_percent+'%'} · 逾期跟进${stats.overdue}条`),h('div',{className:'actions',style:{marginTop:12}},button('全部阶段',()=>setStage(''),busy),...Object.entries(leadStages).map(([key,label])=>button(`${label} ${stats?.stages[key]??0}`,()=>setStage(key),busy,{'aria-pressed':stage===key}))),
+        !data&&!error&&h('p',{className:'muted'},'正在读取本机线索…'),data&&!data.records.length&&h('p',{className:'muted'},'当前范围还没有线索，可登记新的联系。'),data&&data.records.length>0&&h('div',{style:{overflowX:'auto',marginTop:20}},
+          h('table',{'aria-label':'案源线索表',style:{width:'100%',borderCollapse:'collapse'}},
+            h('thead',null,h('tr',null,['线索与联系人','阶段','下次跟进','来源 / 承办'].map(label=>h('th',{key:label,style:{...leadCell,color:color.muted,fontWeight:500}},label)))),
+            h('tbody',null,data.records.map(item=>h('tr',{key:item.id},
+              h('td',{style:leadCell},button(item.title,()=>run(()=>open(item.id)),busy),h('div',{className:'muted'},item.contact_name+' · '+(item.phone||'未留电话'))),
+              h('td',{style:leadCell},leadStages[item.status]),
+              h('td',{style:leadCell,className:item.next_follow_up&&item.next_follow_up<new Date().toLocaleDateString('sv-SE')&&['lead','prospect'].includes(item.status)?'danger':'muted'},item.next_follow_up||'未约定'),
+              h('td',{style:leadCell},item.source||'来源待补',h('div',{className:'muted'},item.owner||'承办人待补'))
+            )))
+          )
+        )
+      )
+    )
+  }
   return { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, () => h(CaseApplication)))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-leads', id: 'case-leads', scope: 'application', category: 'cases', order: 5, label: '案源空间' }, (ownerProps) => h(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
   } }
 } })

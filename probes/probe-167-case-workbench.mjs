@@ -14,6 +14,7 @@ const { check, finish } = makeChecks();
 const root = mkdtempSync(join(tmpdir(), 'juscite-167-'));
 process.env.JUSCITE_DATA_DIR = root;
 process.env.JUSCITE_CASES_DIR = join(root, 'engine');
+Object.assign(process.env, { JUSCITE_CASES_REGISTRY_DB: join(root,'modules/juscite.cases.registry.db'), JUSCITE_CASES_REGISTRY_ROOT: join(root,'files'), JUSCITE_CLIENTS_BOOK_DB: join(root,'modules/juscite.clients.book.db'), JUSCITE_EVIDENCE_DB: join(root,'modules/juscite.evidence.board.db'), JUSCITE_EVIDENCE_ROOT: join(root,'evidence') });
 const store = {}, bus = new EventBus(store);
 const host = new DshPluginHost({ dataDir: root, store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto' });
 const call = async (path, body) => {

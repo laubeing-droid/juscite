@@ -41,10 +41,10 @@ export function revenueSummary(records, { asOf, year = '', caseId = '' } = {}) {
   paid_basis: '累计已付费用与实际垫付款，按付款日；垫付收回不作为律师费收入。' }
 }
 
-export function businessStatistics(records, cases, { asOf, year = '', caseId = '' } = {}) {
+export function businessStatistics(records, cases, { asOf, year = '', caseId = '', sourceConversion } = {}) {
   const fees = records.filter((row) => !row.deleted_on && (!caseId || row.case_id === caseId))
   const caseRows = cases.filter((row) => !caseId || row.id === caseId)
-  const years = [...new Set([...caseRows.flatMap((row) => [row.opened_on, row.closed_on]), ...fees.flatMap((row) => [row.occurred_on, row.received_on, row.paid_on])].filter((value) => value && value <= asOf).map((value) => value.slice(0, 4)))].sort()
+  const years = [...new Set([...caseRows.flatMap((row) => [row.opened_on, row.closed_on]), ...fees.flatMap((row) => [row.occurred_on, row.received_on, row.paid_on])].filter((value) => value && value <= asOf).map((value) => value.slice(0, 4)).concat(sourceConversion?.years || []))].sort()
   const annual = years.map((key) => {
     const waiting = fees.filter((row) => row.kind !== 'expense' && row.status === 'pending' && row.occurred_on?.startsWith(key) && isOccurred(row, asOf))
     const received = fees.filter((row) => row.kind === 'income' && row.status === 'received' && row.received_on?.startsWith(key) && dated(row.received_on, asOf))
@@ -66,7 +66,7 @@ export function businessStatistics(records, cases, { asOf, year = '', caseId = '
     overview: { cases: filteredCases.length, active: filteredCases.filter((row) => row.case_status === 'active').length, closed: filteredCases.filter((row) => ['closed', 'archived'].includes(row.case_status)).length },
     structure: { procedure: buckets(filteredCases, 'case_type'), cause: buckets(filteredCases, 'cause'), court: buckets(filteredCases, 'court'), client: buckets(filteredCases, 'party') },
     workload: buckets(filteredCases.filter((row) => row.case_status === 'active'), 'owner'),
-    source_conversion: { status: 'UNKNOWN', reason: '当前案件域尚无已接入的案源记录分母，不能从费用或案件数量推定转化率。' },
+    source_conversion: sourceConversion || { status: 'UNKNOWN', reason: '尚未取得真实案源分母，不能从费用或案件数量推定转化率。' },
     undated: { cases: caseRows.filter((row) => !row.opened_on).length, fees: fees.filter((row) => !row.occurred_on).length },
     boundary: FINANCE_BOUNDARY, annual_undated_policy: '无发生日期的费用不分配到猜测年份，不纳入年度四卡和年度表；总营收待收卡仍保留已登记余额。' }
 }
@@ -171,6 +171,9 @@ export function mountFinanceFace(db, route, runtimeJson) {
   route('statistics', ['GET', 'HEAD'], async (request, requestHeaders) => {
     const q = new URL(request.url).searchParams
     const year = q.get('year') || ''; if (year && !/^\d{4}$/.test(year)) throw calcError('统计年份须为四位数字')
-    return json({ ok: true, ...businessStatistics(all(), await cases(request.signal, requestHeaders), { asOf: today(), caseId: q.get('case_id') || '', year }) })
+    let sourceConversion
+    try { sourceConversion = await runtimeJson('/v1/dsh/plugin-api/api/juscite-cases/leads/statistics?' + new URLSearchParams({ year, case_id: q.get('case_id') || '' }), undefined, request.signal, requestHeaders) }
+    catch (error) { sourceConversion = { status: 'UNKNOWN', reason: `案源统计暂不可用：${error.message}；不以收案数代替分母。` } }
+    return json({ ok: true, ...businessStatistics(all(), await cases(request.signal, requestHeaders), { asOf: today(), caseId: q.get('case_id') || '', year, sourceConversion }) })
   })
 }
