@@ -12,6 +12,8 @@
  * 惰性读取对 stdio 执行进程零变化（env 在 spawn 前已置，调用期=导入期同值）。
  */
 
+import { requestCredentials } from '../server/request-context.js';
+
 /** 实际 runtime 回环基址（请求期读 env；serve-entry listen 回调注入）。 */
 export function runtimeUrl(): string {
   return process.env.JUSCITE_RUNTIME_URL ?? '';
@@ -32,11 +34,24 @@ export interface RuntimeFetchInit {
 
 function authHeaders(): Record<string, string> {
   const token = runtimeToken();
-  return token ? { authorization: `Bearer ${token}` } : {};
+  const cookie = requestCredentials.getStore()?.cookie;
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (cookie) headers.cookie = cookie;
+  return headers;
+}
+
+function runtimeTarget(path: string): URL {
+  const target = new URL(`${runtimeUrl()}${path}`);
+  if (target.protocol !== 'http:' || target.username || target.password || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+    throw new Error('runtime_loopback_required: credentials can only be sent to the local runtime');
+  }
+  return target;
 }
 
 export async function runtimeFetch(path: string, init: RuntimeFetchInit = {}): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${runtimeUrl()}${path}`, {
+  const res = await fetch(runtimeTarget(path), {
+    redirect: 'error',
     method: init.method ?? 'GET',
     headers: {
       ...authHeaders(),
@@ -54,7 +69,8 @@ export const USER_INPUT_ASK_TIMEOUT_MS = (Number(process.env.JUSCITE_TURN_HARD_C
 
 /** Park a structured question on the runtime user-input gate. */
 export async function runtimeUserInputAsk(body: Record<string, unknown>): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${runtimeUrl()}/v1/runtime/user-inputs/ask`, {
+  const res = await fetch(runtimeTarget('/v1/runtime/user-inputs/ask'), {
+    redirect: 'error',
     method: 'POST',
     headers: {
       ...authHeaders(),

@@ -36,12 +36,14 @@ import { extractFile } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes } from './profile.js'
+import { mountAccessRoutes } from './access.js'
+import { mountPrivacyRoutes } from './privacy.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
 
 /** The tool registry and the authenticated API channel are the two services this row needs. */
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'keychain']
 
 /** Directory entries skipped by both listing and search. */
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea', '.vscode'])
@@ -436,6 +438,8 @@ const RESEARCH_SCHEMA = {
 export function apply(ctx, config = {}) {
   mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   mountProfileRoutes(ctx)
+  mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain })
+  mountPrivacyRoutes(ctx, { documentReview: config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined) })
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:

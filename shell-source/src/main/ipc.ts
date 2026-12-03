@@ -23,6 +23,8 @@ import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../share
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
 import { describeDataComplianceUnreachable, shapeDataComplianceStatus } from '../shared/ds-gui-api.js';
 import type { SettingsStore } from './settings.js';
+import { SECRET_MASK } from './settings.js';
+import { assertRuntimeOutbound } from './outbound-policy.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
@@ -64,6 +66,15 @@ export interface ShellContext {
 
 type Handler = (payload: unknown) => Promise<unknown> | unknown;
 
+function changesConnectionSecrets(current: unknown, incoming: unknown, key = ''): boolean {
+  if (incoming === SECRET_MASK) return false;
+  if (Array.isArray(incoming)) return incoming.some(row => changesConnectionSecrets(
+    Array.isArray(current) ? current.find(item => item?.id === row?.id) : undefined, row));
+  if (incoming && typeof incoming === 'object') return Object.entries(incoming).some(([name, value]) => changesConnectionSecrets(
+    current && typeof current === 'object' ? (current as Record<string, unknown>)[name] : undefined, value, name));
+  return ['apiKey', 'runtimeToken', 'baseUrl', 'endpointFormat', 'dataDir'].includes(key) && incoming !== current;
+}
+
 /** Desktop command whitelist. Anything else is rejected loudly. */
 const DESKTOP_COMMANDS = new Set(['minimize', 'toggle-maximize', 'close', 'reload', 'toggle-devtools']);
 
@@ -78,8 +89,19 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   };
 
   // ---- settings ----------------------------------------------------------
-  put('settings:get', () => {
-    const value = ctx.settings.get();
+  const settingsSnapshot = async () => {
+    const configured = ctx.runtime.protectionConfigured();
+    const permission = configured ? await ctx.runtime.checkAccess(true) : { ok: true };
+    const value = ctx.settings.rendererSnapshot(permission.ok);
+    if (!permission.ok) {
+      const configuredToken = Boolean(value.agents.juscite.runtimeToken);
+      value.agents.juscite.runtimeToken = SECRET_MASK;
+      value.credentialStatus['agents.juscite.runtimeToken'] = { configured: configuredToken, redacted: true };
+    }
+    return { ...value, accessProtectionConfigured: configured };
+  };
+  put('settings:get', async () => {
+    const value = await settingsSnapshot();
     const hasAgents = Boolean(value && typeof value === 'object' && (value as { agents?: unknown }).agents);
     const runtimeRow = hasAgents ? (value as unknown as { agents: { juscite?: Record<string, unknown> } }).agents.juscite : undefined;
     ctx.logs.append({
@@ -90,7 +112,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     });
     return value;
   });
-  put('settings:set', (payload) => ctx.settings.patch((payload ?? {}) as Record<string, unknown>));
+  put('settings:set', async (payload) => {
+    const partial = structuredClone((payload ?? {}) as Record<string, unknown>);
+    delete partial.accessProtectionConfigured;
+    const permission = await ctx.runtime.checkAccess(changesConnectionSecrets(ctx.settings.get(), partial));
+    if (!permission.ok) throw new Error(permission.error || 'access_login_required');
+    const runtime = (partial.agents as { juscite?: Record<string, unknown> } | undefined)?.juscite;
+    if (runtime?.runtimeToken === SECRET_MASK) delete runtime.runtimeToken;
+    ctx.settings.patch(partial);
+    return settingsSnapshot();
+  });
 
   // ---- runtime plumbing --------------------------------------------------
   put('runtime:request', async (payload) => {
@@ -518,7 +549,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // gets a pick list (defect CD-5 discipline: an empty list disables the
   // composer).
   put('upstream:models', async () => {
-    const fromSettings = await fetchUpstreamModelIds(ctx.settings.get() as Record<string, unknown>);
+    const fromSettings = await fetchUpstreamModelIds(ctx.settings.get() as Record<string, unknown>, url => assertRuntimeOutbound(ctx.runtime, url));
     if (fromSettings.ok) {
       ctx.logs.append({
         category: 'models',
@@ -760,24 +791,27 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // K1 endpoint model probe: a direct HTTP call to a user-supplied base URL.
   // The API key never leaves this call and is never logged.
   put('upstream:models-for-endpoint', async (payload) => {
-    const p = (payload ?? {}) as { baseUrl?: unknown; apiKey?: unknown; headers?: unknown };
+    const p = (payload ?? {}) as { baseUrl?: unknown; apiKey?: unknown; headers?: unknown; providerId?: unknown; endpointFormat?: unknown };
     const baseUrl = requireString(p.baseUrl, 'baseUrl').replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(baseUrl)) throw new Error('baseUrl must be http(s)');
-    const headers: Record<string, string> = { accept: 'application/json' };
+    let apiKey = typeof p.apiKey === 'string' ? p.apiKey : '';
+    if (apiKey === SECRET_MASK) {
+      const bound = getModelProviderSettings(ctx.settings.get() as Record<string, unknown>).providers.find(row => row.id === p.providerId);
+      if (!bound || bound.baseUrl.replace(/\/+$/, '') !== baseUrl || (p.endpointFormat && bound.endpointFormat !== p.endpointFormat)) {
+        throw new Error('被遮罩的凭据只能用于其已保存的服务地址与协议。');
+      }
+      apiKey = bound.apiKey;
+    }
+    const headers: Record<string, string> = {};
     const provided = (p.headers ?? {}) as Record<string, unknown>;
     for (const [key, value] of Object.entries(provided)) {
+      if (value === SECRET_MASK) throw new Error('请求头不能使用凭据占位符。');
       if (typeof value === 'string') headers[key] = value;
     }
-    if (typeof p.apiKey === 'string' && p.apiKey) headers['authorization'] = `Bearer ${p.apiKey}`;
-    const res = await fetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(20_000) });
-    const text = await res.text();
-    let parsed: unknown = text;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
-    }
-    return { status: res.status, body: parsed };
+    return fetchModelsForEndpoint(baseUrl, apiKey, { headers,
+      providerId: typeof p.providerId === 'string' ? p.providerId : undefined,
+      endpointFormat: typeof p.endpointFormat === 'string' ? p.endpointFormat : undefined,
+    }, url => assertRuntimeOutbound(ctx.runtime, url));
   });
 
   // ---- diagnostics（批6-02 issue #16 白名单诊断包）------------------------
@@ -829,6 +863,10 @@ export function registerIpc(ctx: ShellContext): {
 
     ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, payload: unknown) => {
       if (!handler) throw new NotImplementedError(channel);
+      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'desktop:command', 'app:version', 'log:error'].includes(channel)) {
+        const permission = await ctx.runtime.checkAccess(false);
+        if (!permission.ok) throw new Error(permission.error || 'access_login_required');
+      }
       return handler(payload);
     });
   }
@@ -1181,21 +1219,23 @@ function isSelectableConversationModel(modelId: string): boolean {
 async function fetchModelsForEndpoint(
   baseUrl: string,
   apiKey: string,
-  options: { providerId?: string; endpointFormat?: string }
+  options: { providerId?: string; endpointFormat?: string; headers?: Record<string, string> },
+  assertOutbound: (url: string) => Promise<void>
 ): Promise<{ ok: boolean; modelIds?: string[]; message?: string }> {
   const key = apiKey.trim();
   if (!key) return { ok: false, message: 'Missing API key; cannot query upstream /v1/models.' };
   const base = baseUrl.trim();
   if (!base) return { ok: false, message: 'Missing base URL; cannot query upstream /v1/models.' };
-  const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${key}` };
+  const headers: Record<string, string> = { accept: 'application/json', ...options.headers, authorization: `Bearer ${key}` };
   if (options.endpointFormat?.trim() === 'messages' || options.providerId?.trim() === 'claude') {
     headers['x-api-key'] = key;
     headers['anthropic-version'] = '2023-06-01';
   }
   try {
+    await assertOutbound(base);
     const res = await fetch(upstreamOpenAiModelsUrl(base), { method: 'GET', headers, signal: AbortSignal.timeout(UPSTREAM_MODELS_TIMEOUT_MS) });
     const text = await res.text();
-    if (!res.ok) return { ok: false, message: `Models request failed (${res.status}): ${text.slice(0, 400)}` };
+    if (!res.ok) return { ok: false, message: `Models request failed (${res.status}): ${text.replaceAll(key, '[REDACTED]').slice(0, 400)}` };
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -1221,7 +1261,8 @@ async function fetchModelsForEndpoint(
 
 /** Packaged-main `fetchUpstreamModelIds` (settings slots -> live groups). */
 async function fetchUpstreamModelIds(
-  settings: Record<string, unknown>
+  settings: Record<string, unknown>,
+  assertOutbound: (url: string) => Promise<void>
 ): Promise<{ ok: boolean; modelIds: string[]; modelGroups: ModelGroup[] }> {
   const configured = getModelProviderSettings(settings).providers.filter(
     (provider) => provider.apiKey.trim() && provider.baseUrl.trim()
@@ -1233,7 +1274,7 @@ async function fetchUpstreamModelIds(
       result: await fetchModelsForEndpoint(provider.baseUrl, provider.apiKey, {
         providerId: provider.id,
         endpointFormat: provider.endpointFormat
-      })
+      }, assertOutbound)
     }))
   );
   const modelGroups: ModelGroup[] = [];

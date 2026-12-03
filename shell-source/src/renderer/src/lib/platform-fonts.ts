@@ -12,14 +12,12 @@ export function isWindowsPlatform(): boolean {
 
 export function uiFontStack(): string {
   return isWindowsPlatform()
-    ? '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif'
-    : '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", "Helvetica Neue", Arial, sans-serif'
+    ? 'MiSans, "MiSans L3", "Microsoft YaHei UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif'
+    : 'MiSans, "MiSans L3", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", ui-sans-serif, system-ui, sans-serif'
 }
 
 export function displayFontStack(): string {
-  return isWindowsPlatform()
-    ? '"Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif'
-    : '"SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", "Helvetica Neue", Arial, sans-serif'
+  return uiFontStack()
 }
 
 export function monoFontStack(): string {

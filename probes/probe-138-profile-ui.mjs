@@ -57,6 +57,7 @@ try {
   assert.equal(mounted[0].status, 'started', mounted[0].reason);
   await build({ stdin: { resolveDir: shell, loader: 'tsx', contents: `
     import React from 'react'; import {createRoot} from 'react-dom/client';
+    import {QRCodeSVG} from 'qrcode.react';
     import '${renderer}/i18n.ts';
     import {SettingsView} from '${renderer}/components/SettingsView.tsx';
     import {coerceRendererSettings} from '${renderer}/components/settings-utils.ts';
@@ -65,7 +66,7 @@ try {
     let settings=coerceRendererSettings({locale:'zh',theme:'light'});
     window.dsGui={getSettings:async()=>settings,setSettings:async(patch)=>settings={...settings,...patch},getLogPath:async()=>'',
       runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:r.ok,status:r.status,body:await r.text()}}};
-    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'profile-fixture',decl,component)},effect:(fn)=>fn()})};
+    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='qrcode.react')return{QRCodeSVG};throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'profile-fixture',decl,component)},effect:(fn)=>fn()})};
     function Harness(){return <div style={{height:'100%',display:'flex',flexDirection:'column'}}><aside data-profile-identity><SlotOutlet slot="sidebar.identity"/></aside><SettingsView/></div>}
     const script=document.createElement('script');script.src='/workspace-client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, nodePaths: [join(shell, 'node_modules')], logLevel: 'warning' });
@@ -113,7 +114,7 @@ try {
   if (page) { await page.screenshot({ path: join(artifacts, 'failure.png'), fullPage: true }); writeFileSync(join(artifacts, 'failure.html'), await page.content()); }
   throw error;
 } finally {
-  await browser?.close(); server.closeAllConnections(); if (server.listening) await new Promise((r) => server.close(r)); host.disposeAll();
+  await browser?.close(); server.closeAllConnections(); if (server.listening) await new Promise((r) => server.close(r)); await host.disposeAllAsync();
   assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep + 'juscite-138-ui-')); rmSync(root, { recursive: true, force: true });
 }
 process.exitCode = finish('PROBE-138-UI');

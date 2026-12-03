@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import { ensureAbiCompatibleNode, makeChecks, REPO_ROOT } from './rig.mjs';
@@ -18,6 +18,7 @@ const { ApprovalGate } = await imp('server/approval-gate.js');
 const { UserInputGate } = await imp('server/user-input-gate.js');
 const { DshPluginHost } = await imp('host/dsh/host.js');
 const { sendDshPluginResponse } = await imp('server/http-server.js');
+const { requestCredentials } = await imp('server/request-context.js');
 const { check, finish } = makeChecks();
 const root = mkdtempSync(join(tmpdir(), 'juscite-134-'));
 // This probe owns hub semantics, not SQLite. Keep the event-store fixture in
@@ -31,7 +32,9 @@ const store = {
 };
 const bus = new EventBus(store);
 const secrets = new Map();
+let outboundAllowed = true, outboundChecks = 0;
 const host = new DshPluginHost({
+  assertOutbound: () => { outboundChecks++; if (!outboundAllowed) throw new Error('synthetic_outbound_blocked'); },
   dataDir: join(root, 'data'), store, bus, gate: new ApprovalGate(store, bus),
   userInputGate: new UserInputGate(), approvalPolicy: 'auto',
   keychain: { async get(k) { return secrets.get(k) ?? null; }, async set(k, v) { secrets.set(k, v); }, async delete(k) { secrets.delete(k); } },
@@ -57,7 +60,7 @@ try {
     writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${name}\n      name: '${name}'\n`);
     writeFileSync(join(dir, 'index.js'), `
       export const name = '${name}';
-      export const inject = ['emit', 'keychain'];
+      export const inject = ['emit', 'keychain', 'connection'];
       export function apply(ctx) { (globalThis.__juscite134 ??= {})['${name}'] = ctx; }
     `);
     const reports = await host.mountPackage(dir);
@@ -65,6 +68,14 @@ try {
   }
   const a = globalThis.__juscite134['fixture-a'];
   const b = globalThis.__juscite134['fixture-b'];
+  a.connection.assertOutbound('synthetic.invalid'); outboundAllowed = false;
+  assert.throws(() => a.connection.assertOutbound('synthetic.invalid'), /synthetic_outbound_blocked/);
+  check('outbound-authority', 'the same plugin face reads the current host policy on every call', outboundChecks === 2);
+  check('credential-no-ambient', 'outside an admitted request no account cookie is projected', Object.keys(a.connection.requestHeaders()).length === 0);
+  const projected = await Promise.all(['A', 'B'].map((name, index) => requestCredentials.run({ cookie: 'synthetic-cookie-134-' + name }, async () => {
+    await new Promise(resolve => setTimeout(resolve, index ? 5 : 15)); return a.connection.requestHeaders().cookie;
+  })));
+  check('credential-isolation', 'concurrent requests retain distinct cookies in the same plugin face', projected[0] === 'synthetic-cookie-134-A' && projected[1] === 'synthetic-cookie-134-B');
   const secret = 'synthetic-bearer-value-134';
   await a.keychain.set('mapping-key', secret);
   check('keychain-roundtrip', 'same plugin reads its secret through the bridge', await a.keychain.get('mapping-key') === secret);
@@ -86,12 +97,14 @@ try {
   check('unknown-key', 'unknown service remains fail-closed', true);
   const audit = host.auditLogList();
   check('audit-keys', 'successful and refused new key calls are audited', ['emit', 'keychain'].every((k) => audit.some((r) => r.key === k && r.outcome === 'ok') && audit.some((r) => r.key === k && r.outcome === 'error')));
-  check('audit-secret', 'key/value never enter the audit', !JSON.stringify(audit).includes(secret) && !JSON.stringify(audit).includes('mapping-key'));
+  check('audit-secret', 'keychain values and request cookies never enter the audit', !JSON.stringify(audit).includes(secret) && !JSON.stringify(audit).includes('mapping-key') && !JSON.stringify(audit).includes('synthetic-cookie-134-'));
   const unavailable = new DshPluginHost({ dataDir: join(root, 'unavailable'), store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto' });
   try {
     await unavailable.mountPackage(join(root, 'fixture-a'));
     await assert.rejects(globalThis.__juscite134['fixture-a'].keychain.get('local'), /bridge unavailable/);
     check('keychain-unavailable', 'missing shell bridge refuses access', true);
+    assert.throws(() => globalThis.__juscite134['fixture-a'].connection.assertOutbound('synthetic.invalid'), /outbound policy unavailable/);
+    check('outbound-unavailable', 'missing host outbound authority refuses access', true);
   } finally { unavailable.disposeAll(); }
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -115,9 +128,33 @@ try {
   while ((!cancelled || !streamAudits.includes('error')) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
   check('stream-cancel', 'client disconnect cancels producer and audits failure', cancelled && streamAudits.includes('error'));
   check('stream-audit', 'completed streams audited successfully', streamAudits.filter((x) => x === 'ok').length === 2);
+  globalThis.__juscite134Close = [];
+  for (const mode of ['ordered', 'failed-mount', 'failed-close']) {
+    const name = 'fixture-close-' + mode, dir = join(root, name); mkdirSync(dir);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, type: 'module', main: 'index.js', dsh: { channel: 'public', bundle: { patch: './cordis.patch.yml' } } }));
+    writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${name}\n      name: '${name}'\n`);
+    writeFileSync(join(dir, 'index.js'), `export const name='${name}';export function apply(ctx){
+      ctx.effect(()=>async()=>{await new Promise(r=>setTimeout(r,20));globalThis.__juscite134Close.push('${mode}-first')});
+      ctx.effect(()=>async()=>{await new Promise(r=>setTimeout(r,10));globalThis.__juscite134Close.push('${mode}-last');${mode === 'failed-close' ? "throw Error('synthetic close failure')" : ''}});
+      ${mode === 'failed-mount' ? "throw Error('synthetic apply failure')" : ''}}
+    `);
+    const closer = new DshPluginHost({ dataDir: join(root, name + '-data'), store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto' });
+    const report = await closer.mountPackage(dir);
+    if (mode === 'failed-mount') {
+      check('async-mount-rollback', 'failed mount waits for all reverse-order async cleanup before reporting', report[0].status === 'failed' && globalThis.__juscite134Close.slice(-2).join(',') === mode + '-last,' + mode + '-first');
+      await closer.disposeAllAsync();
+    } else if (mode === 'failed-close') {
+      await assert.rejects(closer.disposeAllAsync(), /bridge_cleanup_failed/);
+      check('async-close-error', 'close failure is surfaced after remaining cleanup completes', globalThis.__juscite134Close.at(-1) === mode + '-first');
+    } else {
+      await closer.disposeAllAsync();
+      check('async-close-order', 'shutdown waits for asynchronous resources in reverse registration order', globalThis.__juscite134Close.slice(-2).join(',') === mode + '-last,' + mode + '-first');
+    }
+  }
 } finally {
   server.closeAllConnections(); if (server.listening) { server.close(); await once(server, 'close'); }
-  host.disposeAll(); delete globalThis.__juscite134;
+  await host.disposeAllAsync(); delete globalThis.__juscite134; delete globalThis.__juscite134Close;
+  assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep + 'juscite-134-'));
   rmSync(root, { recursive: true, force: true });
 }
 process.exitCode = finish('PROBE-134');

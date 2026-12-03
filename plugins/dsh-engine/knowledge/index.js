@@ -56,7 +56,7 @@ export const inject = ['tools', 'connection']
  *   logLevel/llm{baseUrl,apiKey,model,protocol}）。
  */
 export async function apply(ctx, config) {
-  const ks = new KsHost(normalizeKsConfig(config));
+  const ks = new KsHost(normalizeKsConfig(config), domain => ctx.connection.assertOutbound(domain));
   await ks.start();
   for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/

@@ -4,9 +4,9 @@
  */
 import { parseArgs } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
@@ -34,13 +34,16 @@ import { createAttachmentTurnResolver } from '../attachments/attachment-turn.js'
 import { DelegationRuntime, delegationConfigFromEnv } from '../delegation/delegation-runtime.js';
 import { compactThread, estimateItems } from '../server/thread-ops.js';
 import type { TurnItem } from '../contract/types.js';
-import { DshPluginHost, defaultPluginsManifestPath } from '../host/dsh/host.js';
+import { DshPluginHost, defaultPluginsManifestPath, loadPluginsManifest } from '../host/dsh/host.js';
+import { readBundleManifest } from '../host/dsh/wire/manifest.js';
+import { installOutboundFetchGate } from '../server/outbound-fetch.js';
 import { createPiToolCatalog } from '../tools/pi-tool-catalog.js';
 import { delimiter } from 'node:path';
 import { LCCC_MARKER } from '../modules/law-library.js';
 
 /** Load runtime/.env without overriding existing env (credentials stay local). */
 function loadLocalEnv(): void {
+  if (process.env.JUSCITE_SKIP_LOCAL_ENV === '1') return;
   // dist/cli -> runtime root is two levels up
   const envPath = join(import.meta.dirname ?? '.', '..', '..', '.env');
   if (!existsSync(envPath)) return;
@@ -554,6 +557,30 @@ function main(): void {
     process.env.JUSCITE_PLUGINS_MANIFEST?.trim() || bundledPluginsManifest || defaultPluginsManifestPath(dataDir);
   // Backup consumes this resolved authority; it must not guess another path.
   process.env.JUSCITE_PLUGINS_MANIFEST = pluginsManifestPath;
+  // Consume the installed owner's public paths from this same manifest authority.
+  // Never infer a second engine, inspect its vault, or write the bundle manifest.
+  delete process.env.JUSCITE_ANONYMIZER_OWNER;
+  try {
+    const owners: Array<Record<string, string>> = [];
+    for (const entry of loadPluginsManifest(pluginsManifestPath).plugins) {
+      if (entry.disabled) continue;
+      const source = resolve(dirname(pluginsManifestPath), entry.source);
+      let packageName: string;
+      try { packageName = readBundleManifest(source).manifest.name; }
+      catch { process.stderr.write('[juscite runtime] local document review: one source has no valid bundle metadata\n'); continue; }
+      if (packageName !== '@legal-cn-anonymizer/dsh-bundle') continue;
+      const row = entry.config ?? {};
+      const root = row.anonymizerRoot ?? process.env.JUSCITE_ANONYMIZER_ROOT;
+      const vault = row.vaultDir ?? process.env.JUSCITE_ANONYMIZER_VAULT ?? join(homedir(), '.legal-cn-anonymizer', 'dsh-vault');
+      if (typeof root !== 'string' || !isAbsolute(root) || typeof vault !== 'string' || !isAbsolute(vault)) continue;
+      owners.push({ anonymizerRoot: root, vaultDir: vault,
+        ...(typeof row.nodeExecutable === 'string' ? { nodeExecutable: row.nodeExecutable } : {}) });
+    }
+    if (owners.length === 1) process.env.JUSCITE_ANONYMIZER_OWNER = JSON.stringify(owners[0]);
+    else if (owners.length > 1) process.stderr.write('[juscite runtime] local document review: ambiguous installed owner; not configured\n');
+  } catch {
+    process.stderr.write('[juscite runtime] local document review: manifest metadata unavailable; not configured\n');
+  }
   // #124 案件域搬迁（2026-11-25）：插件侧承接面（cases 包证据/案件路由）复用
   // runtime 既有模块库文件（<dataDir>/modules/*.db，零数据迁移）——serve-entry
   // 是 dataDir 的唯一权威，装配前注入本进程 env 供插件读取；插件侧全链无着落
@@ -568,7 +595,9 @@ function main(): void {
     const skillRoots = resourceSkillRoots();
     if (skillRoots.length > 0) process.env.JUSCITE_SKILL_ROOTS = skillRoots.join(delimiter);
   }
+  let assertPluginOutbound = (_domain: string): void => { throw new Error('outbound policy unavailable'); };
   const dshHost = new DshPluginHost({
+    assertOutbound: (domain) => assertPluginOutbound(domain),
     ...(hostKeychain ? { keychain: hostKeychain } : {}),
     // 技能域搬迁（2026-11-25）：宿主装配后立即回填惰性引用 dshHostRef（上方
     // 委托解析器/工具目录 skills 段经 skills-bridge 消费插件承接面）。
@@ -606,6 +635,30 @@ function main(): void {
   const dshClientBundlesPhase = (): 'mounting' | 'final' => dshMountPhase;
 
   const server = createHttpServer({
+    authorizeRequest: async request => {
+      const path = new URL(request.url || '/', 'http://127.0.0.1').pathname;
+      if (!path.startsWith('/v1/') || path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/access/')) return;
+      // Static plugin code is needed to display the owner-provided login page.
+      if (path === '/v1/dsh/client-bundles') return;
+      const unavailable = () => Response.json({ ok: false, code: 'access_protection_unavailable', message: '访问保护尚未就绪，请稍后重试。' }, { status: 503 });
+      const route = dshHost.connectionFetchResolve('/api/juscite-workspace/access/authorize');
+      if (!route) {
+        try { lstatSync(join(dataDir, 'access-protection', 'account.json')); return unavailable(); }
+        catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : unavailable(); }
+      }
+      const response = await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/authorize', {
+        headers: { cookie: request.headers.cookie || '', ...(request.method === 'POST' && [
+          '/v1/dsh/plugin-api/api/juscite-calc/history-clear',
+          '/v1/dsh/plugin-api/api/juscite-cases/cases/delete',
+          '/v1/dsh/plugin-api/api/juscite-docs/documents/purge',
+          '/v1/dsh/plugin-api/api/juscite-docs/documents/ai-turns/clear',
+        ].includes(path) ? { 'x-juscite-step-up': '1' } : {}) },
+      }));
+      if (!(response instanceof Response)) return unavailable();
+      if (!response.ok) return response;
+      const state = await response.json() as { ok?: boolean };
+      return state.ok === true ? undefined : unavailable();
+    },
     config,
     store,
     bus,
@@ -662,7 +715,11 @@ function main(): void {
     },
     // #165 S2：Pi 模型出站的飞行模式闸回接缝（http-server 宿主装配 airplane
     // 模块后回调注入；mcpProvider.setAssertOutbound 同款两段式惯例）。
-    setPiOutboundGate: (gate) => piDelegate?.setOutboundGate(gate),
+    setPiOutboundGate: (gate) => {
+      assertPluginOutbound = gate;
+      piDelegate?.setOutboundGate(gate);
+      installOutboundFetchGate(gate);
+    },
   });
 
   // #122 步6（验收⑤，2026-11-24）：DSH 插件回环读面通道——提供方插件（data-provider）
@@ -766,11 +823,22 @@ function main(): void {
     // #165 S2：codex 执行器随旧核退役，无子进程需要 reap（Pi 进程内自持）。
   };
   process.on('exit', closeRuntimeHandles);
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => {
-      closeRuntimeHandles();
-      process.exit(0);
+  let shutdown: Promise<void> | undefined;
+  const requestShutdown = () => {
+    shutdown ??= (async () => {
+      server.closeAllConnections(); server.close();
+      await dshHost.disposeAllAsync();
+    })();
+    void shutdown.then(() => process.exit(0), (error) => {
+      process.stderr.write(`[juscite shutdown] ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exit(1);
     });
+  };
+  process.on('message', (message) => {
+    if (message && typeof message === 'object' && 'type' in message && message.type === 'juscite-runtime-shutdown') requestShutdown();
+  });
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, requestShutdown);
   }
 }
 

@@ -12,6 +12,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc -p tsconfig.node.json && node scripts/build-preload.mjs",
+    "prebuild:renderer": "node ../packaging/scripts/stage-misans-fonts.mjs",
     "build:renderer": "electron-vite build",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "dev": "npm run build && electron .",

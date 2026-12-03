@@ -120,6 +120,8 @@ export interface DshContextServices {
   /** G2（批7-03）：connection 柜台（fetch exact 路由 + Host 栅栏）。 */
   connectionFetchRegister: (route: unknown) => () => void;
   connectionRequestRejection: (headers: unknown) => 403 | 401 | undefined;
+  connectionRequestHeaders?: () => Record<string, string>;
+  connectionAssertOutbound?: (domain: string) => void;
   /** G5（批7-03）：storageDomain 柜台（域存储单例注册表）。 */
   storageDomainOpen: (def: unknown) => Promise<DshDomainHandle>;
   /** G8（批7-03）：workingDirectory 柜台（threadId 由 hub callScope 解析后传入）。 */
@@ -464,6 +466,14 @@ export class DshPluginContext {
         },
         requestRejection: (headers: unknown) =>
           this.auditSync('connection', 'requestRejection', () => o.services.connectionRequestRejection(headers), (r) => String(r ?? 'admitted')),
+        requestHeaders: () => this.auditSync('connection', 'requestHeaders', () => {
+          this.currentCall();
+          return o.services.connectionRequestHeaders?.() ?? {};
+        }),
+        assertOutbound: (domain: string) => this.auditSync('connection', 'assertOutbound', () => {
+          if (!o.services.connectionAssertOutbound) throw new DshBridgeError('bridge_unsupported_service', 'outbound policy unavailable');
+          o.services.connectionAssertOutbound(domain);
+        }),
       };
     }
     if (injected.has('storageDomain')) {
@@ -518,6 +528,9 @@ interface DshServiceHolder {
   connection?: {
     fetch: { register: (route: unknown) => () => void };
     requestRejection: (headers: unknown) => 403 | 401 | undefined;
+    requestHeaders: () => Record<string, string>;
+    /** Juscite host extension: consult the same M21 authority for a managed child/socket. */
+    assertOutbound: (domain: string) => void;
   };
   /** G5（批7-03）：storageDomain 柜台（open 异步；domain 句柄调用方持有，须 close）。 */
   storageDomain?: { open: (def: unknown) => Promise<DshDomainHandle> };

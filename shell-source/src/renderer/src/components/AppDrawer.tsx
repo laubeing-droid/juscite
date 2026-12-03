@@ -10,7 +10,7 @@ import { readBrowserStorageItem, removeBrowserStorageItem, writeBrowserStorageIt
  *   Esc 关闭；中文输入法组字（isComposing）期间回车/Esc 交还输入法。
  * - 常用项：固定（≤6，用户排序持久）+ 最近（≤6，按打开时间倒序），重复项
  *   优先保留在固定组，空组省去标题。
- * - 分类九域：仅显示有可用入口的组；插件页经既有 sidebar.pages 槽（不新立
+ * - 分类八域：仅显示有可用入口的组；插件页经既有 sidebar.pages 槽（不新立
  *   注册面，DSH 铁律 1）。
  */
 
@@ -36,17 +36,17 @@ export type AppCategory =
   | 'deadlines'
   | 'materials'
   | 'knowledge'
-  | 'deliverables'
+  | 'desktop'
   | 'proactive'
 
 export const CATEGORY_LABELS: Record<AppCategory, string> = {
-  cases: '案件与项目',
-  documents: '文书与合同',
-  research: '法规与研究',
-  deadlines: '期限与金额',
-  materials: '材料与脱敏',
-  knowledge: '知识与资料',
-  deliverables: '交付物',
+  documents: '文书作业',
+  cases: '案件作业',
+  research: '法规作业',
+  deadlines: '期限与费用',
+  materials: '脱敏合规',
+  knowledge: '对话资产',
+  desktop: '桌面体验与入口',
   proactive: '主动服务'
 }
 
@@ -57,7 +57,7 @@ const CATEGORY_ICONS: Record<AppCategory, typeof Briefcase> = {
   deadlines: Clock3,
   materials: ShieldCheck,
   knowledge: Sparkles,
-  deliverables: Puzzle,
+  desktop: Puzzle,
   proactive: Sparkles
 }
 
@@ -171,7 +171,7 @@ export function AppDrawer({ open, entries, onClose, onOpenPluginPage }: Props): 
       list.push(entry)
       groups.set(entry.category, list)
     }
-    return [...groups.entries()]
+    return (Object.keys(CATEGORY_LABELS) as AppCategory[]).filter(category => groups.has(category)).map(category => [category, groups.get(category)!] as const)
   }, [categorizedKey(filtered, pinnedEntries, recentEntries), filtered, pinnedEntries, recentEntries])
 
   const flatList = useMemo(

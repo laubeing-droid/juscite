@@ -1,6 +1,20 @@
+@font-face {
+  font-family: MiSans;
+  src: url('../assets/fonts/MiSansVF.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MiSans L3';
+  src: url('../assets/fonts/MiSans L3.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
 :root {
-  --font-apple-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-  --font-apple-display: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-apple-ui: MiSans, 'MiSans L3', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', ui-sans-serif, system-ui, sans-serif;
+  --font-apple-display: var(--font-apple-ui);
   --font-apple-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', 'JetBrains Mono', 'IBM Plex Mono', Menlo, Consolas, monospace;
 
   /* 批4-01 令牌收敛（issue #4 第 0 步）：caption 12px / label 13px 两档退役
@@ -28,8 +42,8 @@
    code. Segoe UI is already optically tight, so drop the Apple negative
    tracking and keep font smoothing on to avoid thin, aliased glyphs. */
 html[data-platform='win32'] {
-  --font-apple-ui: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
-  --font-apple-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-apple-ui: MiSans, 'MiSans L3', 'Microsoft YaHei UI', 'Microsoft YaHei', ui-sans-serif, system-ui, sans-serif;
+  --font-apple-display: var(--font-apple-ui);
   --font-apple-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
 }
 

@@ -24,6 +24,7 @@ import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import * as ReactJsx from 'react/jsx-runtime'
+import { QRCodeSVG } from 'qrcode.react'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { SlotOutlet } from './SlotOutlet'
 import {
@@ -112,6 +113,7 @@ interface Registration {
   scope?: 'session' | 'application'
   category?: string
   settingsTab?: boolean
+  accessGate?: boolean
   key?: string
   id?: string
   order?: number
@@ -135,14 +137,15 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<
           throw new Error('bridge_bad_slot_registration: register requires a component factory (props => element)')
         }
         if (decl.scope !== undefined && (decl.scope !== 'session' && decl.scope !== 'application'
-          || decl.scope === 'application' && !['sidebar.pages', 'sidebar.identity'].includes(decl.name))) {
-          throw new Error('bridge_bad_slot_registration: application scope is only available to application pages and sidebar identity')
+          || decl.scope === 'application' && !['sidebar.pages', 'sidebar.identity', 'application.toolbar'].includes(decl.name))) {
+          throw new Error('bridge_bad_slot_registration: application scope is only available to application pages, sidebar identity and application toolbar')
         }
         const normalized: DshSlotDeclaration = {
           name: decl.name,
           ...(decl.scope !== undefined ? { scope: decl.scope } : {}),
           ...(typeof decl.category === 'string' ? { category: decl.category } : {}),
           ...(decl.settingsTab === true ? { settingsTab: true } : {}),
+          ...(decl.accessGate === true ? { accessGate: true } : {}),
           id: typeof decl.id === 'string' && decl.id ? decl.id : pluginId,
           ...(decl.key !== undefined ? { key: decl.key } : {}),
           ...(decl.order !== undefined ? { order: decl.order } : {}),
@@ -253,7 +256,8 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
     installModuleLoader({
       react: React,
       'react/jsx-runtime': ReactJsx,
-      'react-dom': ReactDOM
+      'react-dom': ReactDOM,
+      'qrcode.react': { QRCodeSVG }
     })
   }
 

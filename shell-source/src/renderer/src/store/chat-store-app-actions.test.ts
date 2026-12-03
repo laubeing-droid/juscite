@@ -10,7 +10,8 @@ import {
 } from '@shared/app-settings'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { createAppActions } from './chat-store-app-actions'
-import type { ChatState } from './chat-store-types'
+import type { ChatState, ChatStoreSet } from './chat-store-types'
+import { registerSlot } from '../slots/slot-registry'
 
 function settings(): AppSettingsV1 {
   const provider = defaultModelProviderSettings()
@@ -104,5 +105,35 @@ describe('composer model provider switching', () => {
       agents: { juscite: { providerId: 'openai', model: 'gpt-5.2' } }
     })
     expect(state.runtimeConnection).toBe('ready')
+  })
+})
+
+describe('registered business page navigation', () => {
+  it('opens an application page from settings with an entity target and preserves the current thread', () => {
+    let state = { route: 'settings', activeThreadId: 'case-thread', applicationPage: null } as ChatState
+    const actions = createAppActions({ set: (partial: Parameters<ChatStoreSet>[0]) => { state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) } }, get: () => state } as never)
+    const remove = registerSlot('sidebar.pages', 'fixture-case', { name: 'sidebar.pages', id: 'case-page', key: 'case-page', scope: 'application' }, () => null as never)
+    try {
+      expect(actions.openApplicationPage('case-page', { caseId: 'synthetic-case', sourceId: 'reminder-1' })).toBe(true)
+      expect(state).toMatchObject({ route: 'chat', applicationPage: 'case-page', activeThreadId: 'case-thread', navigationTarget: { caseId: 'synthetic-case', sourceId: 'reminder-1' } })
+      expect(actions.openApplicationPage(null)).toBe(true)
+      expect(state.applicationPage).toBe(null)
+      expect(state.navigationTarget).toBeUndefined()
+      remove()
+      expect(actions.openApplicationPage('case-page')).toBe(false)
+    } finally { remove() }
+  })
+
+  it('rejects unknown, session-only and security settings destinations', () => {
+    let state = { route: 'chat', applicationPage: null } as ChatState
+    const actions = createAppActions({ set: (partial: Parameters<ChatStoreSet>[0]) => { state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) } }, get: () => state } as never)
+    const removals = [
+      registerSlot('sidebar.pages', 'fixture', { name: 'sidebar.pages', id: 'session', key: 'session' }, () => null as never),
+      registerSlot('sidebar.pages', 'fixture', { name: 'sidebar.pages', id: 'security', key: 'security', scope: 'application', settingsTab: true, accessGate: true }, () => null as never)
+    ]
+    try {
+      for (const key of ['missing', 'session', 'security']) expect(actions.openApplicationPage(key, { sourceId: 'synthetic' })).toBe(false)
+      expect(state.applicationPage).toBeNull()
+    } finally { removals.forEach(remove => remove()) }
   })
 })

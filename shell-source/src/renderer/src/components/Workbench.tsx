@@ -52,6 +52,7 @@ import { RightPanelDock } from './RightPanelDock'
 import { ActivityRail } from './ActivityRail'
 import { AppDrawer, type AppDrawerEntry } from './AppDrawer'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
+import { ApplicationToolbar } from '../slots/ApplicationToolbar'
 import { useWorkbenchLayout } from './workbench-layout'
 import { useWorkbenchPlanController } from './workbench-plan-controller'
 import type { DataComplianceSection, DesensitizeSection } from './data-compliance/DataCompliancePanel'
@@ -335,9 +336,15 @@ export function Workbench(): ReactElement {
   const [connectPhoneSidebarOpen, setConnectPhoneSidebarOpen] = useState(false)
   // #155 U6 应用抽屉 + 窄窗覆盖态（覆盖判定在布局钩子之后结合 rightPanelVisible）
   const [appsDrawerOpen, setAppsDrawerOpen] = useState(false)
-  const [applicationPage, setApplicationPage] = useState<string | null>(null)
+  const applicationPage = useChatStore(state => state.applicationPage)
+  const navigationTarget = useChatStore(state => state.navigationTarget)
+  const setApplicationPage = useChatStore(state => state.openApplicationPage)
   const applicationPages = useSlotEntries('sidebar.pages')
-  useEffect(() => { setApplicationPage(null) }, [route, activeThreadId])
+  const applicationThread = useRef(activeThreadId)
+  useEffect(() => {
+    if (route !== 'chat' || applicationThread.current !== activeThreadId) setApplicationPage(null)
+    applicationThread.current = activeThreadId
+  }, [route, activeThreadId, setApplicationPage])
   const [containerWidth, setContainerWidth] = useState(() => window.innerWidth)
   const [runtimeLogPath, setRuntimeLogPath] = useState('')
   const [conversationFilePreviewAttachment, setConversationFilePreviewAttachment] = useState<ConversationFile | null>(null)
@@ -1224,13 +1231,13 @@ export function Workbench(): ReactElement {
     setConnectPhoneSidebarOpen((open) => !open)
   }
 
-  // #155 U6 应用抽屉清单（九域映射：仅显示有可用入口的组；空组省去标题）。
+  // #155 U6 应用抽屉清单（八域映射：仅显示有可用入口的组；空组省去标题）。
   // 置于处理器定义之后（闭包引用 const 函数，避免 TDZ）。
   const appDrawerEntries = useMemo<AppDrawerEntry[]>(() => [
     {
       id: 'new-chat',
       label: t('newAgent'),
-      category: 'cases',
+      category: 'knowledge',
       enabled: runtimeConnection === 'ready',
       ...(runtimeConnection === 'ready' ? {} : { disabledHint: t('runtimeActionNeedsConnection') }),
       open: () => startNewChat()
@@ -1273,12 +1280,14 @@ export function Workbench(): ReactElement {
     {
       id: 'artifacts',
       label: t('rightPanelTabArtifacts'),
-      category: 'deliverables',
+      category: 'knowledge',
       enabled: route === 'chat',
       open: () => openTabOfType('artifacts')
-    }
+    },
+    { id: 'settings', label: '设置', category: 'desktop', enabled: true, open: () => openSettings('general') },
+    { id: 'plugins', label: '插件', category: 'desktop', enabled: true, open: () => openPlugins('chat') }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [openTabOfType, openDataComplianceProject, openDesensitizeProject, openDocumentWritingView, openLegalResearchView, openScheduleView, route, runtimeConnection, startNewChat, t])
+  ], [openTabOfType, openDataComplianceProject, openDesensitizeProject, openDocumentWritingView, openLegalResearchView, openScheduleView, openSettings, openPlugins, route, runtimeConnection, startNewChat, t])
 
   const sidebarView: 'chat' | 'dataCompliance' | 'desensitize' | 'claw' | 'schedule' | 'documentWriting' | 'legalResearch' =
     route === 'claw' || (route === 'plugins' && pluginHostRoute === 'claw')
@@ -1496,6 +1505,7 @@ export function Workbench(): ReactElement {
         phoneActive={connectPhoneSidebarOpen}
         onOpenWorkbench={() => {
           setAppsDrawerOpen(false)
+          setApplicationPage(null)
           startNewChat()
         }}
         onToggleAppsDrawer={() => setAppsDrawerOpen((open) => !open)}
@@ -1584,11 +1594,12 @@ export function Workbench(): ReactElement {
       >
         {applicationPage && applicationPages.some((entry) => entry.decl.key === applicationPage) ? (
           <div className="ds-no-drag flex min-h-0 flex-1 flex-col" data-application-page={applicationPage}>
-            <div className="shrink-0 border-b border-ds-border px-4 py-2">
+            <div className="flex shrink-0 items-center justify-between border-b border-ds-border px-4 py-2">
               <button type="button" onClick={() => setApplicationPage(null)} className="rounded px-2 py-1 text-[13px] hover:bg-ds-hover">返回工作台</button>
+              <ApplicationToolbar />
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
-              <SlotOutlet slot="sidebar.pages" keyedValue={applicationPage} ownerProps={{ activeThreadId }} />
+              <SlotOutlet slot="sidebar.pages" keyedValue={applicationPage} ownerProps={{ activeThreadId, navigationTarget, onNavigateApplication: setApplicationPage }} />
             </div>
           </div>
         ) : route === 'plugins' ? (

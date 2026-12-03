@@ -98,8 +98,9 @@ function ksExecPath() {
 }
 
 export class KsHost {
-  constructor(cfg) {
+  constructor(cfg, assertOutbound) {
     this.cfg = cfg;
+    this.assertOutbound = assertOutbound;
     this.child = undefined;
     this.port = cfg.port; // 临时端口态由就绪握手回填实际绑定值
     this.ready = false;
@@ -130,10 +131,21 @@ export class KsHost {
     const child = spawn(ksExecPath(), [KS_ENTRY], {
       cwd: KS_DIR, // ks/node_modules 外置闭包相对解析（better-sqlite3/@hono/node-server）
       env,
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       windowsHide: true,
     });
     this.child = child;
+    this.closed = new Promise(resolve => child.once('close', resolve));
+    child.once('error', error => { this.ready = false; this.deadReason = `ks sidecar spawn failed (${error.code || 'unknown'})`; });
+    child.on('message', message => {
+      if (message?.type !== 'juscite-outbound-check' || typeof message.id !== 'string' || typeof message.domain !== 'string') return;
+      let allowed = false;
+      try {
+        if (!this.assertOutbound) throw unreachable('outbound policy unavailable');
+        this.assertOutbound(message.domain); allowed = true;
+      } catch { allowed = false; }
+      if (child.connected) child.send({ type: 'juscite-outbound-result', id: message.id, allowed }, () => {});
+    });
     child.stderr?.on('data', () => { /* 排水防背压；KS 自身日志落 LOG_LEVEL 面 */ });
     child.on('exit', (code) => {
       this.ready = false;
@@ -192,6 +204,7 @@ export class KsHost {
         headers: { 'content-type': 'application/json', 'x-tdai-service-id': KS_SERVICE_ID },
         body: JSON.stringify(body ?? {}),
         signal: AbortSignal.timeout(120_000),
+        redirect: 'error',
       });
     } catch (err) {
       this.ready = false;
@@ -217,16 +230,16 @@ export class KsHost {
   }
 
   /** 退役：kill 子进程 + 清就绪文件（幂等；插件 ctx.effect disposer 消费）。 */
-  stop() {
+  async stop() {
     const child = this.child;
     this.ready = false;
     this.child = undefined;
     if (this.deadReason === undefined) this.deadReason = 'stopped by plugin disposer';
     rmSync(this.readyFile, { force: true });
-    if (!child || child.killed || child.exitCode !== null) return;
-    child.kill();
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } }, STOP_GRACE_MS);
-    timer.unref?.();
+    if (!child || child.exitCode !== null) return;
+    if (!child.killed) child.kill();
+    const timer = setTimeout(() => { child.kill('SIGKILL'); }, STOP_GRACE_MS);
+    try { await this.closed; } finally { clearTimeout(timer); }
   }
 }
 

@@ -7,6 +7,7 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client/schedule-client.js",
     "./board.js": "./board.js",
     "./period.js": "./period.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
@@ -16,11 +17,13 @@
     "index.js",
     "board.js",
     "period.js",
+    "client",
     "cordis.patch.yml",
     "README.md"
   ],
   "license": "MIT",
   "dsh": {
+    "client": { "platform": "web" },
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"

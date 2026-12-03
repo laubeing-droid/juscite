@@ -83,7 +83,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}`); await page.waitForLoadState('networkidle');
   await page.screenshot({ path: join(artifacts, 'drawer.png') });
   const entry = page.locator('[data-app-drawer-row="plugin:juscite-cases-workbench"]').first();
-  check('drawer-category', 'actual drawer classifies case page under cases', (await entry.innerText()).includes('案件与项目'));
+  check('drawer-category', 'actual drawer classifies case page in the authorized eight-domain map', (await entry.innerText()).includes('案件作业'));
   await entry.click(); await page.getByRole('button', { name: '新建案件', exact: true }).waitFor();
   check('open', 'actual drawer opens the real plugin component', await page.locator('[data-cases-workbench]').count() === 1);
   await page.getByRole('button', { name: '新建案件', exact: true }).click();

@@ -31,4 +31,4 @@ try {
     result = await call(query); check(query, 'invalid or duplicated year parameters are rejected', result.status === 400);
   }
 } finally { server.closeAllConnections(); await new Promise(done => server.close(done)); host.disposeAll(); }
-finish('CALENDAR-YEAR');
+process.exitCode = finish('CALENDAR-YEAR');

@@ -42,6 +42,7 @@ import { askToolApproval } from '../../server/approval-gate.js';
 import type { UserInputGate } from '../../server/user-input-gate.js';
 import { askUserInput } from '../../server/user-input-gate.js';
 import { Router } from '../../server/router.js';
+import { requestCredentials } from '../../server/request-context.js';
 import { ModuleHost, ServiceRegistry } from '../registry.js';
 import type { ModuleContext, RuntimeModule, ServiceKey } from '../module.js';
 import { DshBridgeError, bridgeCodeOf } from './errors.js';
@@ -163,6 +164,7 @@ export function loadPluginsManifest(manifestPath: string): DshPluginsManifest {
 // ---------------------------------------------------------------------------
 
 export interface DshPluginHostOptions {
+  assertOutbound?: (domain: string) => void;
   keychain?: import('../../server/keychain-bridge.js').HostKeychainFace;
   dataDir: string;
   store: Store;
@@ -434,6 +436,17 @@ export class DshPluginHost {
   }
 
   /** 退役：ModuleHost 逆序 dispose + shim 级 disposer + staging 清理 + 柜台表清空。 */
+  async disposeAllAsync(): Promise<string[]> {
+    const failures: unknown[] = [];
+    // Keep staged code available until foreign services have actually closed.
+    for (const id of [...this.shimDisposers.keys()].reverse()) {
+      failures.push(...await this.runShimDisposersAsync(id));
+    }
+    const order = this.disposeAll();
+    if (failures.length) throw new AggregateError(failures, 'bridge_cleanup_failed: plugin shutdown did not complete cleanly');
+    return order;
+  }
+
   disposeAll(): string[] {
     const order = this.host.disposeAll();
     // PIT #90（RV-43）：shim 级 disposer 跨插件按挂载逆序退役（与 ModuleHost
@@ -589,7 +602,8 @@ export class DshPluginHost {
       // 失败回滚：ModuleHost 已回滚自己的簿记；shim 级资源（bus tap 等）补刀；
       // 批7-03 柜台面（路由/连接/guards/domain）按插件回收
       this.host.disposeModule(pluginId);
-      this.runShimDisposers(pluginId);
+      const cleanupFailures = await this.runShimDisposersAsync(pluginId);
+      if (cleanupFailures.length) notes.push(`bridge_cleanup_failed: ${cleanupFailures.length} disposer(s) failed during mount rollback`);
       this.activeCtx.delete(pluginId);
       this.releasePluginCounters(pluginId);
       report.reason = `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${String((err as Error)?.message ?? err)}`;
@@ -670,6 +684,14 @@ export class DshPluginHost {
       // G2：connection exact Fetch 路由 + Host 栅栏（认证面=serve-entry 接线残项）
       connectionFetchRegister: (route) => this.connectionFetchTable.register(pluginId, route),
       connectionRequestRejection: (headers) => this.connectionFetchTable.requestRejection(headers),
+      connectionAssertOutbound: (domain) => {
+        if (!this.opts.assertOutbound) throw new DshBridgeError('bridge_unsupported_service', 'outbound policy unavailable');
+        this.opts.assertOutbound(domain);
+      },
+      connectionRequestHeaders: (): Record<string, string> => {
+        const cookie = requestCredentials.getStore()?.cookie;
+        return cookie ? { cookie } : {};
+      },
       // G5：storageDomain 域存储（单例注册表；落盘 <dataDir>/dsh-plugins/storages/）
       storageDomainOpen: (def) => this.storageDomains.open(pluginId, def),
       // G8：workingDirectory（threadId 由 hub callScope 解析后传入）
@@ -834,17 +856,17 @@ export class DshPluginHost {
     this.shimDisposers.set(pluginId, list);
   }
 
-  private runShimDisposers(pluginId: string): void {
-    const list = this.shimDisposers.get(pluginId);
-    if (!list) return;
+  private async runShimDisposersAsync(pluginId: string): Promise<unknown[]> {
+    const list = this.shimDisposers.get(pluginId) ?? [];
+    this.shimDisposers.delete(pluginId);
+    const failures: unknown[] = [];
     for (let i = list.length - 1; i >= 0; i--) {
-      try {
-        list[i]!();
-      } catch (err) {
-        this.opts.logger?.warn?.(`[dsh-host] shim disposer of ${pluginId} threw: ${String((err as Error)?.message ?? err)}`);
+      try { await list[i]!(); } catch (error) {
+        failures.push(error);
+        this.opts.logger?.warn?.(`[dsh-host] async disposer of ${pluginId} failed: ${String((error as Error)?.message ?? error)}`);
       }
     }
-    this.shimDisposers.delete(pluginId);
+    return failures;
   }
 
   private recordReport(report: DshPluginReport): DshPluginReport {

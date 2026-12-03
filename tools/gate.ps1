@@ -57,7 +57,7 @@ $sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.4.0-x64.exe', 'Juscite-0.4.0-win-x64.zip')
 
-$order  = @('mirror', 'deps', 'elayer', 'shellbuild', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract', 'stacklock')
+$order  = @('mirror', 'deps', 'elayer', 'node', 'shellbuild', 'renderer', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract', 'stacklock')
 $script:FreshSha = $null
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
@@ -65,7 +65,7 @@ function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
 
 if ($ListSteps) {
   Write-Output ("steps: " + ($order -join ', ') + " | 'all' = full chain")
-  Write-Output "default chain: mirror -> deps -> elayer -> repack -> eb -> zip -> sha -> reanchor -> manifest -> contract -> stacklock"
+  Write-Output ("default chain: " + ($order -join ' -> '))
   exit 0
 }
 
@@ -79,6 +79,11 @@ else {
   $selected = @($order | Where-Object { $sel -contains $_ })
 }
 Write-Output ("[gate] steps: " + ($selected -join ' -> '))
+
+function Step-Node {
+  & node (Join-Path $repoRoot 'packaging\scripts\stage-node-runtime.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'private Node runtime staging failed' }
+}
 
 function Step-Mirror {
   Write-Output '=== [mirror] robocopy /MIR runtime\dist -> asar-src\juscite\dist ==='
@@ -221,6 +226,14 @@ function Step-ShellBuild {
   Write-Pass 'shellbuild ok (out/main/*.js CJS + out/preload inlined 112+7 channels)'
 }
 
+function Step-Renderer {
+  Push-Location (Join-Path $repoRoot 'shell-source')
+  try {
+    & npm.cmd run build:renderer
+    if ($LASTEXITCODE -ne 0) { Write-Fail 'renderer source build failed' }
+  } finally { Pop-Location }
+}
+
 function Step-ShellMain {
   Write-Output '=== [shellmain] replace asar-src shell main with rebuilt sources (B0-R shell-source join-in) ==='
   $shellRoot = Join-Path $repoRoot 'shell-source'
@@ -241,7 +254,7 @@ function Step-ShellMain {
   }
   # 2) rebuilt main + preload + shared replace vendored ones in asar-src (mirror = exact copy)
   #    shared/channels.js is required by BOTH main and preload compile output - missing it kills the shell at module load.
-  foreach ($pair in @(@('out\main', 'main'), @('out\preload', 'preload'), @('out\shared', 'shared'))) {
+  foreach ($pair in @(@('out\main', 'main'), @('out\preload', 'preload'), @('out\shared', 'shared'), @('out\renderer', 'renderer'))) {
     $src = Join-Path $shellRoot $pair[0]
     $dst = Join-Path $asarSrc ("out\" + $pair[1])
     if (-not (Test-Path -LiteralPath $src)) { Write-Fail "shell build output missing: $src" }
@@ -359,7 +372,9 @@ foreach ($step in $selected) {
     'mirror'      { Step-Mirror }
     'deps'        { Step-Deps }
     'elayer'      { Step-ELayer }
+    'node'        { Step-Node }
     'shellbuild'  { Step-ShellBuild }
+    'renderer'    { Step-Renderer }
     'shellmain'   { Step-ShellMain }
     'repack'      { Step-Repack }
     'wheels'   { Step-Wheels }

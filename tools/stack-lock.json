@@ -1,5 +1,21 @@
 {
   "_comment": "D1-1 版本唯一真源（2026-11-17 线D）。升级只改这里；probe-d1-stack-lock 机检各处一致。#165 S6（2026-11-30）执行器终锁：Electron 45.5.0 正式接替 packagedVersion（S0 起候选，装机先验全绿后终锁）；better-sqlite3 delivered 随候选闭包换 13.2.0 Node-API prebuilds 口径（face 树=运行时真实解析位）；deliveredPackage 对齐 0.4.0 现行交付。旧内核 opencode/SDK 锁块已随 S4R 全仓清退退役（历史哈希记录仅存 packaging/hashes/opencode.exe.sha256 与本锁 historyDelivered 字段）。",
+  "uiFonts": {
+    "licenseUrl": "https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf",
+    "licenseSha256": "4a93a27cd2bd81b3b5ecfd0a853144a876fa26938a93a68443c67d74172fcb86",
+    "assets": [
+      { "file": "MiSansVF.ttf", "archive": "MiSans.zip", "source": "https://hyperos.mi.com/font-download/MiSans.zip", "archiveSha256": "b6aa1fc827035922612df8edf36e5609bca1c5441e25cd57572204569b7b81d9", "sha256": "0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79" },
+      { "file": "MiSans L3.ttf", "archive": "MiSans_L3.zip", "source": "https://hyperos.mi.com/font-download/MiSans_L3.zip", "archiveSha256": "467fe0171ec9ea21d925aba9c032b1a775a3e756c458f075e7a2ee57568b0c79", "sha256": "710bc52d40d01d8846254a095780bec95e2f39382500939e4536e4a999bdd844" }
+    ]
+  },
+  "nodeRuntime": {
+    "version": "26.13.1",
+    "platform": "win-x64",
+    "source": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip",
+    "archiveSha256": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7",
+    "executableSha256": "f5109dc868ec38703ad8f305e0aceece717cb60d4889873f434017af4e96cccb",
+    "purpose": "Single Pi runtime child and its managed local workers; Electron main remains 45.5.0/Node 24.22.3. Local anonymizer requires Node >=26."
+  },
   "electron": {
     "packagedVersion": "45.5.0",
     "node": "24.22.3",

@@ -149,6 +149,9 @@ export type SidePanelState = {
 
 export type ChatState = {
   route: AppRoute
+  applicationPage: string | null
+  navigationTarget: { sourceId?: string; caseId?: string } | undefined
+  openApplicationPage: (pageId: string | null, target?: { sourceId?: string; caseId?: string }) => boolean
   settingsReturnRoute: Exclude<AppRoute, 'settings'>
   pluginHostRoute: PluginHostRoute
   settingsSection: SettingsRouteSection

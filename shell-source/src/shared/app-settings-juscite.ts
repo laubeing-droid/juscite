@@ -436,6 +436,7 @@ export function getActiveAgentApiKey(settings: AppSettingsV1): string {
 }
 
 export function isJusciteModelAuthConfigured(settings: AppSettingsV1): boolean {
+  if (settings.credentialsRedacted) return settings.credentialStatus?.['agents.juscite.apiKey']?.configured === true
   const runtime = resolveJusciteRuntimeSettings(settings)
   const apiKey = runtime.apiKey?.trim() ?? ''
   // B0-R7 业主批 2026-11-19:首配判定加固——密文形态（`enc:` 前缀；落盘真源 =
