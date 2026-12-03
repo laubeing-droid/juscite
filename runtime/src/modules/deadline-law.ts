@@ -51,7 +51,7 @@ export const DEADLINE_LAW_MODULE_NAME = 'juscite.deadline.law';
 export const DEADLINE_BINDING_VERSION = 'jc-deadline-preset-binding/1';
 export const DEADLINE_OWNER_TRANSITION = 'product';
 /** 日历版本化随引擎带：年度包来源注记逐包内携，此常量 = 包集快照版（旧仓实拉核对日）。 */
-export const CALENDAR_PACKS_VERSION = 'legal_calendar/2026-11-08';
+export const CALENDAR_PACKS_VERSION = 'legal_calendar/2026-12-04';
 
 export const HOLIDAY_UNKNOWN_CODE = 'HOLIDAY_YEAR_UNKNOWN';
 
@@ -148,6 +148,12 @@ export const legalCalendar = {
       }),
       missing_policy: `${HOLIDAY_UNKNOWN_CODE} 拒算（不外推不猜调休）；年度包随国办通知逐年供给`,
     };
+  },
+  year(year: number) {
+    const pack = loadYearPack(year);
+    return { calendar_version: CALENDAR_PACKS_VERSION, year, available: true, source: { ...pack.source },
+      holidays: [...pack.holidays].sort().map(date => ({ date, name: pack.holidayName.get(date) ?? '' })),
+      makeup: [...pack.adjustedWorkdays].sort(([a], [b]) => a.localeCompare(b)).map(([date, name]) => ({ date, name })) };
   },
   /** 该日是否休（rest = 周末/法定假日，且非调休上班日）。缺年度包 → 具名错。 */
   isRestDay(dateStr: string): { rest: boolean; reason: string } {
@@ -702,7 +708,12 @@ export function createDeadlineLawModule(): RuntimeModule {
       ctx.routes.register({
         method: 'GET',
         path: '/v1/juscite.deadline.law/calendar',
-        handler: () => legalCalendar.availability(),
+        handler: (_req, match) => {
+          const values = match.query.getAll('year');
+          if (!values.length) return legalCalendar.availability();
+          if (values.length !== 1 || !/^\d{4}$/.test(values[0]!)) throw new RuntimeApiError('validation_error', 'year must be a single YYYY value', 400);
+          return guarded(() => legalCalendar.year(Number(values[0])));
+        },
       });
       // POST /evaluate —— 起算事件字段化评估（第二层引擎入口；回执同形即 JC 换后端插拔位）
       ctx.routes.register({
