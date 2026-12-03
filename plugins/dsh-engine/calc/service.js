@@ -55,6 +55,27 @@ METHOD_FIELDS['work_injury.disability'].push(field('minimum_wage_yuan', '一至�
 METHOD_FIELDS['personal_injury.compensation'].push(field('death', '已确认采用死亡赔偿口径', false, 'boolean'), field('regional_avg_wage_yuan', '丧葬费社平月工资（元）', ''), field('regional_avg_wage_yuan_source', '社平月工资依据', ''), field('annual_living_expense_yuan', '被扶养人生活费年度标准（元）', ''), field('annual_living_expense_yuan_source', '生活费标准依据', ''), field('dependents', '已核被扶养人（age年龄/providers扶养义务人数）', '', 'json'))
 for (const [key, label] of [['nursing_yuan', '护理费'], ['food_yuan', '住院伙食补助'], ['transport_yuan', '交通费'], ['nutrition_yuan', '营养费'], ['accommodation_yuan', '住宿费'], ['assistive_devices_yuan', '残疾辅助器具费'], ['rehabilitation_yuan', '康复费'], ['mental_yuan', '精神损害抚慰金']]) METHOD_FIELDS['personal_injury.compensation'].push(field(key, `${label}（元，已核金额）`, '0.00'))
 
+/** Citation pointers only. The laws domain owns the actual local texts. */
+function calculationCitations(method) {
+  let refs = []
+  if (method.startsWith('court_fee.')) refs = [{ title: '诉讼费用交纳办法', articles: method === 'court_fee.court_fee' ? '第十三条' : '第十三、十四条', url: sources.court_fee.url }]
+  else if (method.startsWith('work_injury.')) refs = [{ title: '工伤保险条例', articles: sources.work_injury.articles, url: sources.work_injury.url }]
+  else if (method === 'annual_leave') refs = [{ title: '职工带薪年休假条例', articles: '第三、五条', url: sources.annual_leave.url }, { title: '企业职工带薪年休假实施办法', articles: '第五、十、十一、十二条', url: sources.annual_leave.implementation_url }]
+  else if (method === 'personal_injury.compensation') refs = [{ title: '最高人民法院关于审理人身损害赔偿案件适用法律若干问题的解释', articles: sources.personal_injury.articles, url: sources.personal_injury.url }]
+  else if (method === 'labor.double_wage') refs = [{ title: '最高人民法院关于审理劳动争议案件适用法律问题的解释（二）', articles: sources.labor_double.articles, url: sources.labor_double.url }]
+  else if (method === 'labor.non_compete') refs = [{ title: sources.non_compete.name, articles: sources.non_compete.articles, url: sources.non_compete.url }]
+  else if (method === 'tax.annual') refs = [{ title: sources.tax.name, articles: sources.tax.articles, url: sources.tax.url }]
+  else if (method === 'loan.lpr_four_times') refs = [{ title: '最高人民法院关于审理民间借贷案件适用法律若干问题的规定', articles: '第二十五、二十八、三十一条；仅作四倍算术，新旧法及适用范围须另核', url: 'https://cicc.court.gov.cn/html/1/380/385/12844.html' }]
+  else if (method === 'interest.delay') refs = [{ title: '最高人民法院关于执行程序中计算迟延履行期间的债务利息适用法律若干问题的解释', articles: '第一至四条', url: 'https://www.court.gov.cn/zixun/xiangqing/6628.html' }]
+  else if (method === 'lawyer.contingency_fee' || method === 'lawyer.quote') refs = [{ title: '关于进一步规范律师服务收费的意见', articles: '风险代理收费条款；限额/禁止案型与属地收费适用另核', url: 'https://www.moj.gov.cn/pub/sfbgw/zwxxgk/fdzdgknr/fdzdgknrtzwj/202203/t20220324_451428.html' }]
+  else if (method.startsWith('labor.severance')) refs = [{ title: '中华人民共和国劳动合同法', articles: '第四十、四十七、八十七条' }]
+  else if (['labor.overtime', 'labor.overtime_tier', 'labor.overtime_parameters', 'labor.piece_rate'].includes(method)) refs = [{ title: '中华人民共和国劳动法', articles: '第四十四条' }]
+  else if (method === 'civil.penalty') refs = [{ title: '中华人民共和国民法典', articles: '第五百八十五条' }]
+  else if (method === 'period.generic') refs = [{ title: '中华人民共和国民事诉讼法', articles: '第八十五条；具体期间规则由调用方确认' }]
+  else if (method === 'period.add_months') refs = [{ title: '中华人民共和国民法典', articles: '第二百零二条；法律适用另核' }]
+  return refs.map((ref) => ({ ...ref, local_path: `/v1/juscite.law.library/documents/${encodeURIComponent(ref.title)}/articles?limit=50`, legal_applicability_verified: false }))
+}
+
 export async function runtimePost(path, body, signal) {
   const base = process.env.JUSCITE_RUNTIME_URL
   if (!base) throw calcError('JUSCITE_RUNTIME_URL 缺失，既有计算器/期限接口未接线', 503)
@@ -113,6 +134,7 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
       result = { calculator: method, total_yuan: centsToYuanString(total), breakdown: shares, court_fee: fee, preservation_fee: preservation ?? null,
         notes: ['只分摊受理费与保全申请费；执行、支付令、公示催告申请费不纳入分摊。实际承担须依法院认定。'] }
     } else throw calcError(`未知计算方法：${method}`)
+    result = { ...result, law_references: calculationCitations(method) }
     if (signal?.aborted) throw calcError('计算已取消')
     const id = randomUUID(), created_at = new Date().toISOString()
     db.prepare('INSERT INTO calculations VALUES (?,?,?,?,?,?)').run(id, String(input.case_id ?? ''), method, JSON.stringify(params), JSON.stringify(result), created_at)
@@ -162,8 +184,17 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
       : db.prepare('SELECT * FROM calculations WHERE case_id=? ORDER BY created_at DESC LIMIT 100').all(caseId)
     return json({ ok: true, records: rows.map((row) => ({ ...row, params: JSON.parse(row.params), result: JSON.parse(row.result) })) })
   })
+  route('history-clear', ['POST'], async (request) => {
+    const input = await request.json()
+    if (!input || input.confirm !== true) throw calcError('清空历史必须明确 confirm=true')
+    const count = input.case_id === undefined ? db.prepare('DELETE FROM calculations').run().changes
+      : db.prepare('DELETE FROM calculations WHERE case_id=?').run(String(input.case_id)).changes
+    return json({ ok: true, deleted: count })
+  })
   route('export', ['GET', 'HEAD'], async (request) => {
-    const record = getHistory(new URL(request.url).searchParams.get('id'))
-    return new Response(calculationWorkbook(record), { headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="calculation-${record.id}.xlsx"` } })
+    const url = new URL(request.url), record = getHistory(url.searchParams.get('id'))
+    const buffer = calculationWorkbook(record), filename = `calculation-${record.id}.xlsx`, mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    if (url.searchParams.get('format') === 'base64') return json({ ok: true, filename, mime, base64: buffer.toString('base64') })
+    return new Response(buffer, { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"` } })
   })
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Calc package acceptance: real DSH mounting, five EXACT tools/default approval,
- * six plugin G2 APIs, original arithmetic/conversion/negative cases and disposal.
+ * seven plugin G2 APIs, original arithmetic/conversion/negative cases and disposal.
  * #126/#144 changed the original three-tool/zero-HTTP contract explicitly.
  * Root integrator owns the changing whole-pool cardinality and provenance anchor.
  * All fixture data and DSH stores are isolated; no model or credential is used.
@@ -40,7 +40,15 @@ const { DshPluginHost } = await imp('host/dsh/host.js');
 
 const ROOT = mkdtempSync(join(tmpdir(), 'juscite-p113-probe-'));
 const DSH_HOME = join(ROOT, 'dsh-home');
-const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH'];
+const STORAGE_OVERRIDES = {
+  JUSCITE_CALC_DB: join(ROOT, 'calc.db'), JUSCITE_CASES_DIR: join(ROOT, 'case-engine'),
+  JUSCITE_CASES_REGISTRY_DB: join(ROOT, 'registry.db'), JUSCITE_CASES_REGISTRY_ROOT: join(ROOT, 'case-files'),
+  JUSCITE_CLIENTS_BOOK_DB: join(ROOT, 'clients.db'), JUSCITE_EVIDENCE_DB: join(ROOT, 'evidence.db'),
+  JUSCITE_EVIDENCE_ROOT: join(ROOT, 'evidence-files'), JUSCITE_SCHEDULE_LINKS_DB: join(ROOT, 'schedule-links.db'),
+  JUSCITE_SCHEDULE_BOARD_DB: join(ROOT, 'schedule-board.db'), JUSCITE_TASKS_BOARD_DB: join(ROOT, 'tasks.db'),
+  JUSCITE_VIZ_DIR: join(ROOT, 'viz'),
+};
+const ENV_KEYS = ['DSH_HOME', 'JUSCITE_DATA_DIR', 'JUSCITE_DOCS_DB', 'JUSCITE_CASES_DB', 'JUSCITE_REDACTION_DB', 'JUSCITE_RESEARCH_DIR', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH', ...Object.keys(STORAGE_OVERRIDES)];
   // #124 案件域搬迁批1a（2026-11-25）：cases 插件证据面按 JUSCITE_DATA_DIR 定位存储（serve-entry 生产注入；进程内宿主探针同款种子通道，probe-122 env 种子先例）——缺省 fail-closed 具名拒开第二份数据面。
 
 const ENV_SAVED = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -55,6 +63,7 @@ for (const [key, value] of [
   ['JUSCITE_SKILL_MARKET', join(DSH_HOME, 'skill-market')],
   ['JUSCITE_SKILL_TRASH', join(DSH_HOME, 'skill-trash')],
 ]) process.env[key] = value;
+Object.assign(process.env, STORAGE_OVERRIDES);
 
 const cleanup = () => {
   for (const [key, value] of ENV_SAVED) {
@@ -133,8 +142,8 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '#126/#144 六条calc插件API精确对表；全池增量由集成人串行核验',
-    calcRoutes.length === 6 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'export'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '#126/#144 七条calc插件API（#144增加history-clear）精确对表；全池增量由集成人串行核验',
+    calcRoutes.length === 7 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }
