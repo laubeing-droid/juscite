@@ -107,6 +107,7 @@ interface SupervisorOptions {
   appRoot: string;
   /** Packaged private Node channel; absent only for legacy/dev callers. */
   nodeExecutable?: string;
+  officePython?: string;
   pluginsManifestPath?: () => string;
   /** Native recovery marker is an execution lock, never a second runtime state. */
   maintenanceBlocked?: () => boolean;
@@ -393,6 +394,7 @@ export class RuntimeSupervisor {
       // contract. Empty values are omitted (the runtime then reports the named
       // unconfigured face honestly). NEVER logged.
       const providerEnv: Record<string, string> = {};
+      if (this.options.officePython) providerEnv.JUSCITE_OFFICE_PYTHON = this.options.officePython;
       const prov = this.options.provider();
       if (prov.apiKey) providerEnv.JUSCITE_API_KEY = prov.apiKey;
       if (prov.baseUrl) providerEnv.JUSCITE_BASE_URL = prov.baseUrl;

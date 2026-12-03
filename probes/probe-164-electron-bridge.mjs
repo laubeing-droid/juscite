@@ -34,9 +34,10 @@ async function runFixture(config) {
     const secrets = new SecretStore(join(config.root, 'profile'));
     const manifest = new PluginManifestOwner({ dataDir: config.dataDir, bundledPath: config.manifest });
     native = new RuntimeSupervisor({ appRoot: config.appRoot, nodeExecutable: config.nodeExecutable, dataDir: config.dataDir,
+      officePython: config.officePython,
       pluginsManifestPath: () => manifest.ensure(), maintenanceBlocked: () => fs.existsSync(backupRecoveryPath(config.dataDir)),
       preferredPort: 0, approvalPolicy: 'auto', provider: () => ({}), onChildMessage: async () => null, onLog() {} });
-    bridge = createBackupBridge({ dataDir: config.dataDir, pluginRoot: config.pluginRoot, python: 'py', runtime: native, manifest,
+    bridge = createBackupBridge({ dataDir: config.dataDir, pluginRoot: config.pluginRoot, python: config.officePython, runtime: native, manifest,
       getSettings: () => settings.get(), applySettings: value => { settings.patch(value); }, chooseOutputDirectory: async () => null,
       keychain: { get: async name => secrets.get('runtime.plugins.juscite.bridge.juscite-workspace.' + name) ?? null,
         set: async (name, value) => { secrets.set('runtime.plugins.juscite.bridge.juscite-workspace.' + name, value); },
@@ -92,10 +93,10 @@ try {
   writeFileSync(join(appRoot, 'juscite/dist/cli/serve-entry.js'), `await import(${JSON.stringify(pathToFileURL(join(repo, 'runtime/dist/cli/serve-entry.js')).href)});`);
   const manifest = join(root, 'plugins.json'); writeFileSync(manifest, JSON.stringify({ version: 1, plugins: [{ source: join(repo, 'plugins/dsh-engine/workspace') }] }));
   const html = join(root, 'fixture.html'); writeFileSync(html, '<!doctype html><meta charset="utf-8"><title>Synthetic maintenance probe</title><p>Synthetic local backup</p>');
-  const config = { root, compiled, dataDir, appRoot, manifest, html, nodeExecutable: join(repo, 'vendor/node-runtime/node.exe'), pluginRoot: join(repo, 'plugins/dsh-engine/workspace'), electronVersion: JSON.parse(readFileSync(join(shell, 'node_modules/electron/package.json'), 'utf8')).version };
+  const config = { root, compiled, dataDir, appRoot, manifest, html, nodeExecutable: join(repo, 'vendor/node-runtime/node.exe'), officePython: join(repo, 'packaging/assets-src/office-runtime/python/python.exe'), pluginRoot: join(repo, 'plugins/dsh-engine/workspace'), electronVersion: JSON.parse(readFileSync(join(shell, 'node_modules/electron/package.json'), 'utf8')).version };
   const script = join(root, 'probe.cjs'); writeFileSync(script, '(' + runFixture.toString() + ')(' + JSON.stringify(config) + ');');
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'ProgramFiles(x86)'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
-  Object.assign(env, { HOME: root, USERPROFILE: root, APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local'), JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_DELEGATE: 'stub', JUSCITE_OFFICE_PYTHON: 'py', DSH_HOME: join(root, 'dsh'),
+  Object.assign(env, { HOME: root, USERPROFILE: root, APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local'), JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_DELEGATE: 'stub', DSH_HOME: join(root, 'dsh'),
     JUSCITE_DATA_DIR: dataDir, JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_DOCS_DB: join(root, 'docs.db'), JUSCITE_CASES_DB: join(root, 'cases.db'), JUSCITE_CASES_DIR: join(root, 'cases'), JUSCITE_CASES_REGISTRY_DB: join(dataDir, 'modules/cases.db'), JUSCITE_CASES_REGISTRY_ROOT: join(root, 'case-files'), JUSCITE_CLIENTS_BOOK_DB: join(dataDir, 'modules/clients.db'), JUSCITE_EVIDENCE_DB: join(dataDir, 'modules/evidence.db'), JUSCITE_EVIDENCE_ROOT: join(root, 'evidence') });
   const result = spawnSync(executable, [script, '--user-data-dir=' + join(root, 'profile')], { env, cwd: root, windowsHide: true, encoding: 'utf8', timeout: 120000 });
   console.log(result.stdout);
