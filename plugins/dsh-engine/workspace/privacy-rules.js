@@ -1,0 +1,74 @@
+/** #175: the independent public rules CLI owns validation and the one configured store. */
+import {spawn,spawnSync} from 'node:child_process'
+import {existsSync,mkdirSync} from 'node:fs'
+import {isAbsolute,join,basename,dirname,resolve} from 'node:path'
+
+const failures=new Set(['rules_bad_rule','rules_bad_document','rules_revision_conflict','rules_add_exists','rules_update_missing','rules_remove_missing','rules_enable_missing','rules_list_conflict','rules_bad_store','rules_schema_unsupported','rules_bad_pattern'])
+export class PrivacyRulesError extends Error {
+ constructor(code,status=400){super(code);this.code=code;this.status=status}
+}
+
+/** Whitelisted child environment: no provider/account credentials, .env loading or logs. */
+export function privacyCliRuntime(configuration) {
+ if(!configuration||!isAbsolute(configuration.anonymizerRoot||'')||!isAbsolute(configuration.vaultDir||''))throw new PrivacyRulesError('privacy_document_not_configured',503)
+ const entry=join(configuration.anonymizerRoot,'packages/engine/dist/cli/lca.js')
+ if(!existsSync(entry))throw new PrivacyRulesError('privacy_document_cli_unavailable',503)
+ const executable=configuration.nodeExecutable||(Number(process.versions.node.split('.')[0])>=26?process.execPath:'')
+ if(!isAbsolute(executable)||!existsSync(executable)||resolve(executable)!==resolve(process.execPath)&&!/^node(?:\.exe)?$/i.test(basename(executable)))throw new PrivacyRulesError('privacy_document_node26_required',503)
+ const env=Object.fromEntries(['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','COMSPEC','PATHEXT','HOME','USERPROFILE','APPDATA','LOCALAPPDATA'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]))
+ if(resolve(executable)===resolve(process.execPath)&&process.versions.electron){if(process.env.ELECTRON_RUN_AS_NODE!=='1')throw new PrivacyRulesError('privacy_document_node26_required',503);env.ELECTRON_RUN_AS_NODE='1'}
+ if(resolve(executable)===resolve(process.execPath)){if(Number(process.versions.node.split('.')[0])<26)throw new PrivacyRulesError('privacy_document_node26_required',503)}else{const version=spawnSync(executable,['-p','process.versions.node'],{env,windowsHide:true,encoding:'utf8',timeout:5000});if(version.status!==0||!/^\d+\.\d+\.\d+$/.test(version.stdout.trim())||Number(version.stdout.trim().split('.')[0])<26)throw new PrivacyRulesError('privacy_document_node26_required',503)}
+ env.LCA_VAULT_ROOT=configuration.vaultDir
+ return{entry,executable,env}
+}
+
+/** This runner is internal to P. Original values go over stdin, never argv or diagnostics. */
+export async function runPrivacyRulesCli(configuration,rulesFile,command,input,{signal,timeoutMs=30000}={}) {
+ if(!isAbsolute(rulesFile||''))throw new PrivacyRulesError('privacy_rules_not_configured',503)
+ if(!['list','apply'].includes(command))throw new PrivacyRulesError('privacy_rules_command_invalid')
+ const runtime=privacyCliRuntime(configuration)
+ mkdirSync(dirname(rulesFile),{recursive:true});mkdirSync(configuration.vaultDir,{recursive:true})
+ const child=spawn(runtime.executable,[runtime.entry,'rules',command,'--rules',rulesFile],{env:runtime.env,cwd:configuration.vaultDir,stdio:['pipe','pipe','pipe'],windowsHide:true})
+ let output='',errorCode='',stopped='',killTimer,oversized=false
+ const stop=reason=>{if(!stopped){stopped=reason;child.kill();killTimer=setTimeout(()=>child.kill('SIGKILL'),1000)}}
+ const abort=()=>stop('privacy_rules_cancelled'),timeout=setTimeout(()=>stop('privacy_rules_timeout'),timeoutMs)
+ signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort()
+ child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8')
+ child.stdout.on('data',chunk=>{if(output.length+chunk.length>8*1024*1024){oversized=true;stop('privacy_rules_output_too_large')}else output+=chunk})
+ child.stderr.on('data',chunk=>{const candidate=chunk.match(/\brules_[a-z_]+\b/)?.[0];if(failures.has(candidate))errorCode=candidate})
+ // EPIPE is an owned-child early exit; the close result remains authoritative.
+ child.stdin.on('error',error=>{if(error.code!=='EPIPE')stop('privacy_rules_input_failed')})
+ child.stdin.end(input===undefined?'':JSON.stringify(input))
+ let code
+ try{code=await new Promise((done,reject)=>{child.once('error',()=>reject(new PrivacyRulesError('privacy_rules_process_unavailable',503)));child.once('close',done)})}
+ finally{clearTimeout(timeout);clearTimeout(killTimer);signal?.removeEventListener('abort',abort)}
+ if(stopped||oversized)throw new PrivacyRulesError(stopped||'privacy_rules_output_too_large',409)
+ if(code!==0)throw new PrivacyRulesError(errorCode||'privacy_rules_operation_failed',errorCode==='rules_revision_conflict'?409:400)
+ let result;try{result=JSON.parse(output)}catch{throw new PrivacyRulesError('privacy_rules_contract_invalid',503)}
+ if(command==='list'&&(result.schemaVersion!=='custom-rules-v1'||!Number.isSafeInteger(result.revision)||!Array.isArray(result.rules)||!Array.isArray(result.blacklist)||!Array.isArray(result.whitelist)))throw new PrivacyRulesError('privacy_rules_contract_invalid',503)
+ return result
+}
+
+export function createPrivacyRulesOwner(configuration,{runCli=runPrivacyRulesCli}={}) {
+ const file=configuration?.rulesFile
+ let tail=Promise.resolve(),closed=false,lastErrorCode=null
+ const serial=operation=>{if(closed)throw new PrivacyRulesError('privacy_rules_closed',503);const current=tail.then(operation);tail=current.then(()=>{lastErrorCode=null},error=>{lastErrorCode=error.code||'privacy_rules_operation_failed'});return current}
+ return{
+  state(){return{configured:isAbsolute(file||''),storage:'independent-public-cli',scope:'explicit-rules-file',rulesFile:isAbsolute(file||'')?file:null,cliReview:true,dshTextRules:false,lastErrorCode}},
+  list:options=>serial(()=>runCli(configuration,file,'list',undefined,options)),
+  apply(change,options){if(!change||typeof change!=='object'||Array.isArray(change)||!Number.isSafeInteger(change.revision)||change.revision<0)throw new PrivacyRulesError('rules_revision_required');return serial(()=>runCli(configuration,file,'apply',change,options))},
+  async close(){closed=true;await tail},
+ }
+}
+
+/** Public doctor is the owner of model-file availability; no private manifest or mapping is read by P. */
+export async function privacyEngineReadiness(configuration){
+ const runtime=privacyCliRuntime(configuration),child=spawn(runtime.executable,[runtime.entry,'doctor'],{env:runtime.env,cwd:configuration.anonymizerRoot,windowsHide:true,stdio:['ignore','pipe','ignore']})
+ let output='',exceeded=false;child.stdout.on('data',chunk=>{if(output.length+chunk.length>1024*1024){exceeded=true;child.kill()}else output+=chunk.toString('utf8')})
+ const timer=setTimeout(()=>child.kill(),30000);let code
+ try{code=await new Promise((done,reject)=>{child.once('error',()=>reject(new PrivacyRulesError('privacy_engine_probe_unavailable',503)));child.once('close',done)})}finally{clearTimeout(timer)}
+ let report;try{report=JSON.parse(output)}catch{throw new PrivacyRulesError('privacy_engine_probe_unavailable',503)}
+ if(exceeded||report.schemaVersion!=='doctor-report-v0')throw new PrivacyRulesError('privacy_engine_probe_unavailable',503)
+ const nerAvailable=code===0&&report.nerModel?.integrity==='ok',runtimeAvailable=report.ep?.onnxruntimeNode==='present'
+ return{configured:true,nerAvailable,runtimeAvailable,deliveryPrerequisitesAvailable:nerAvailable&&runtimeAvailable,reason:!nerAvailable?'model_unavailable':!runtimeAvailable?'runtime_dependency_absent':null,modelOrigin:['master','vault','none'].includes(report.nerModel?.origin)?report.nerModel.origin:'unknown',readiness:'owner-doctor-only; actual-review-and-signature-still-required',manualReviewRequired:true}
+}

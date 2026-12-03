@@ -261,6 +261,66 @@ RFC 6238 官方测试向量，另挂真实 DshPluginHost 检验同实例鉴权�
 [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)、
 [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)。
 
+## #175 脱敏过渡件收编（2026-12-04，P 叶实现）
+
+接线使用现 `mountPrivacyRoutes(ctx,{documentReview})` 返回的同一服务：
+
+```js
+const privacyService = mountPrivacyRoutes(ctx, {documentReview: config.documentReview})
+const {sources} = mountPrivacyControlRoutes(ctx, {dataDir, documentReview: config.documentReview, privacyService})
+const complianceService = mountComplianceRoutes(ctx, {dataDir, compliance: config.compliance, sources})
+registerComplianceTool(ctx, complianceService, {dataDir, defineTool}) // index 已有 defineTool
+```
+
+`documentReview={anonymizerRoot,vaultDir,rulesFile,nodeExecutable}` 均由现清单拥有者注入明确绝对路径。
+`rulesFile` 是公开 CLI `rules list/apply --rules` 与 `review --rules` 使用的同一个文件。
+原格式与新来源 CLI 不再猜默认规则文件。`compliance={webRoot,pythonExecutable}` 指向已安装的
+既有合规资源与私有 Python；不找 cwd、不建 venv、不联网 pip。此节接线示例由集成者在原 index 串行接入。
+
+`/api/juscite-workspace/privacy/` 现精确路径 37 条：原 11 条，加 `POST review-submit`；
+来源 `GET/HEAD sources,source,history,history-item`、`POST source-register,source-document,source-review,job-review,job-collect,job-cancel`；
+控制 `GET/HEAD control-state,rules,contexts,pending,audit`、`POST engine-readiness,rules-apply,rules-export,rules-import,legacy-rules-export,preflight,pending-save,pending-review,pending-resume,pending-delete`。
+原 R 的 42 条是独立退役分母；不以新 P 路由数量代替逐项消费迁移验收。
+
+- source-register 收 `{fileName,contentBase64,caseId?}`，20 MiB；文书来源须经 source-document `{documentId,caseId?}`
+  从真实 docs owner 读取，禁止声明 documentId 冒充文书来源。存储仍为旧 redaction DB 与 sources 目录，
+  仅增加 `engine_ref_kind/snapshot_leaf` 引用列；同案件/文书同内容重试同来源，异案不共享来源。
+  source-review `{id,restart?:true}` 保存真实独立任务引用，不复制签署状态；取消等待自有进程退出，
+  重启后记录明确 interrupted，须重新复核。旧 source 可核验保留快照后显式重新处理成新来源，旧行保持原样。
+- 旧 privacy DB 的 contexts/rules/pending 与 LVRD1/LVRULE1/AAD 保留。
+  精确 `redaction.dataKey.v1` 由宿主 namespacing 和原生精确旧键兼容处理；旧密文无钥匙不生成替代钥匙。
+  旧规则、上下文只读且 `engineApplied:false`，不会静默变成全局规则；旧 pending 不解封返回原文。
+  新 pending-save `{scope:'chat'|'document',prompt,sourceIds?,sessionId?,modelId?}` 加密写原表，
+  更新须 `{id,expectedRevision,...}`；pending-review `{id}` 进入当前人工复核；pending-resume `{id}`
+  只在提示稿及全部附件真实签署后给本机领取 URL，绝不自动发模型或返回原始 prompt。
+  pending-delete `{id,expectedRevision}` 等待本轮实际复核取消；旧记录只保留历史/重新复核路径。
+- rules-apply 直接收公开规则 CLI 的 revision/change 合同；无 revision 拒绝，冲突整笔无副作用。
+  rules-export `{password}` / rules-import `{password,contentBase64,revision,confirmReplace:true}` 是
+  加密公开规则包；旧版 .lvrules 可导出，导入到新全局 owner 必须另做显式迁移，不静默抹掉 context/source scope。
+  独立 DSH 文本两工具尚无 rules 参数，明确 `dshTextRules:false`；CLI 文本来源走 review-submit 使用同一规则文件。
+- `engine.configured` 仅代表软件接入。`deliveryReady:false` 直到真实当前签署交付；
+  `documents.readiness` / engine-readiness 使用公开 doctor 的 NER/ORT 状态，不读取私有模型或映射实现。
+  无可分发 NER 模型时明确 model_unavailable：可打开人工复核，但当前公开 owner 拒绝签署交付。
+  `--no-ner` 不能绕过，适配器不使用该参数。原 repo 母树模型上的 CLI 证据不作为离线 stage 就绪证明。
+
+`/api/juscite-workspace/compliance/` 9 个精确路径：GET/HEAD environment；GET/HEAD/POST tasks；
+GET/HEAD task,task-state,file,input,progress；POST task-delete,collect。query id/key 与 POST id 按名取值。
+tasks POST 收 `{mode:'review'|'desensitize',inputText?|file?:{name,dataBase64}|files?:[],documentName?,reviewType?,outputFormat?,caseId?}`。
+外部 HTTP 不接受任意 filePath/outputDir。模型 `data_compliance` 的 file_path 经当前会话 workspace/dataDir
+真实路径和 symlink 边界读取后转字节；模型只得到安全状态、计数与本机复核 URL，不得得到原文、映射或报告正文。
+审查复用既有 worker；脱敏进入同一 signed source review，不再用旧 worker 的未签“完成”作交付。
+原任务目录继续使用，旧产物只读历史且禁当新签署领取；报告下载仅本机人工入口。
+worker 子进程白名单环境，当前请求 cookie 仅闭包/子进程内存传递，不入任务或 payload JSON。
+stdout/stderr 丢弃，异常日志与状态仅固定码；Python `-I -B`，不污染资源树缓存。
+Windows 取消仅终止记录中的自有 PID 进程树并等真实退出；停止/删除均先等退出。
+真实 vendor 兜底明确 `executionMode:'local-fallback',partial:true`；`modelApplied:'UNKNOWN'`，不冒充完整审查质量。
+
+验证入口：`probe-175-privacy-rules`（真实公开 CLI 16 项）、`probe-175-privacy-vault`（真实 Dsh/原生旧钥匙密文兼容 12 项）、
+`probe-175-privacy-control`（来源/并发/取消/中断/待发密文 31 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 21 项）、
+`probe-175-model-boundary <root> --staged`（无母树模型拒交付 7 项）；原格式回归 `probe-privacy-document-review`。
+其中预置签署交付协议夹具与真实未签任务分开；不调用 decision/apply/sign 伪造人审。
+真手工签字、专业质量、生产数据/OS 安装迁移及统一候选门禁仍 NOT_RUN；R 42 行退役与全部 S/IPC 消费者由主集成后另验。
+
 ## Third-party notices（批5-01 登记，2026-11-21）
 
 本包源码 vendor 了 unpdf（github.com/unjs/unpdf，vendor/unpdf/：index.mjs 14,947 B + pdfjs.mjs 1,676,063 B），

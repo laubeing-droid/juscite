@@ -58,7 +58,7 @@ const owner = () => async (path, body) => {
 process.env.OPENAI_API_KEY = 'synthetic-do-not-pass'
 process.env.JUSCITE_API_KEY = 'synthetic-do-not-pass'
 process.env.JUSCITE_RUNTIME_TOKEN = 'synthetic-do-not-pass'
-const create = options => createPrivacyService({ requestOwner: owner, documentReview: options })
+const create = options => createPrivacyService({ requestOwner: owner, documentReview: options ? {rulesFile:join(root,'explicit-rules.json'),...options} : options })
 const service = create({ anonymizerRoot: fixture, vaultDir: vault })
 const call = async (svc, action, body) => {
   const result = await svc.handle(new Request('http://127.0.0.1' + PRIVACY_PREFIX + action, { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))

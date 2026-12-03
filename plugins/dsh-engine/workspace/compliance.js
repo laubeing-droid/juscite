@@ -1,0 +1,121 @@
+/** #175: existing compliance task directory and worker, now owned by P.
+ * Desensitization delegates to the independent signed-review owner. No provider secret or raw worker log is retained.
+ */
+import {spawn} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
+import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync,readdirSync,lstatSync,realpathSync,createReadStream,statSync} from 'node:fs'
+import {rm} from 'node:fs/promises'
+import {join,dirname,resolve,relative,isAbsolute,basename,extname,sep} from 'node:path'
+import {Readable} from 'node:stream'
+import {fileURLToPath} from 'node:url'
+
+export const COMPLIANCE_PREFIX='/api/juscite-workspace/compliance/'
+const reviewKeys=['report','report_md','remediation','evidence','sdk_pack','cross_border_pack','privacy_pack','code_suggestions']
+const idPattern=/^[a-f0-9]{10}$/,maxBytes=20*1024*1024
+class ComplianceError extends Error{constructor(code,status=400){super(code);this.code=code;this.status=status}}
+const fail=(code,status)=>{throw new ComplianceError(code,status)}
+const localBase=request=>{const url=new URL(process.env.JUSCITE_RUNTIME_URL||request.url);if(url.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.username||url.password)fail('compliance_owner_unavailable',503);return url.origin}
+const inside=(root,path)=>{const rel=relative(root,resolve(path));if(rel==='..'||rel.startsWith('..'+sep)||isAbsolute(rel))fail('compliance_path_invalid',403);if(existsSync(path)){for(let current=resolve(path);current!==root;current=dirname(current))if(lstatSync(current).isSymbolicLink())fail('compliance_path_invalid',403);const normal=value=>process.platform==='win32'?resolve(value).toLowerCase():resolve(value);if(normal(realpathSync.native(path))!==normal(path))fail('compliance_path_invalid',403)}return resolve(path)}
+const contentType=file=>({'.json':'application/json','.md':'text/markdown; charset=utf-8','.txt':'text/plain; charset=utf-8','.pdf':'application/pdf','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}[extname(file)]||'application/octet-stream')
+
+export function createComplianceService({dataDir,compliance,sources}){
+ if(!isAbsolute(dataDir||''))fail('compliance_storage_unavailable',503)
+ const tasksDir=join(dataDir,'data-compliance','tasks'),active=new Map(),listeners=new Map();let closed=false
+ mkdirSync(tasksDir,{recursive:true})
+ const directory=id=>{if(!idPattern.test(id||''))fail('compliance_task_id_invalid');return inside(tasksDir,join(tasksDir,id))}
+ const read=id=>{const path=join(directory(id),'task_state.json');if(!existsSync(path))fail('compliance_task_not_found',404);try{return JSON.parse(readFileSync(inside(tasksDir,path),'utf8'))}catch(failure){if(failure instanceof ComplianceError)throw failure;fail('compliance_task_corrupt',409)}}
+ const write=task=>{const path=join(directory(task.id),'task_state.json');writeFileSync(path+'.tmp',JSON.stringify(task),{mode:0o600});renameSync(path+'.tmp',path);for(const notify of listeners.get(task.id)||[])notify()}
+ const dto=task=>({task_id:task.id,id:task.id,document_name:task.document_name,product_type:task.product_type,review_type:task.review_type,status:task.owner==='juscite-workspace-v1'?task.status:'historical',historicalStatus:task.owner==='juscite-workspace-v1'?undefined:task.status,legacy:task.owner!=='juscite-workspace-v1',created_at:task.created_at,completed_at:task.completed_at,progress:{step:Number(task.progress?.step)||0,total_steps:Number(task.progress?.total_steps)||1,status:task.status,percent:task.status==='completed'?100:Math.max(0,Math.min(99,Number(task.progress?.percent)||0))},...(task.error_code?{error:task.error_code}:{}),downloadable_file_keys:task.owner==='juscite-workspace-v1'&&task.product_type==='review'&&task.status==='completed'?reviewKeys.filter(key=>typeof task.result?.[key]==='string'):[],...(task.product_type==='desensitize'?{manualReviewRequired:true,deliveryAvailable:false,requiresCurrentReview:task.owner!=='juscite-workspace-v1'}:{reviewScope:'local-worker-analysis; professional verification required',executionMode:task.execution_mode||'worker-pipeline',modelApplied:'UNKNOWN',partial:task.execution_mode==='local-fallback'})})
+ const environment=()=>{
+  if(!compliance||!isAbsolute(compliance.webRoot||'')||!isAbsolute(compliance.pythonExecutable||''))return{ok:false,configured:false,error:'compliance_not_configured',installing:false}
+  if(!existsSync(join(compliance.webRoot,'compliance_worker.py'))||!existsSync(compliance.pythonExecutable))return{ok:false,configured:false,error:'compliance_runtime_missing',installing:false}
+  return{ok:true,configured:true,readiness:'checked-on-job-start',installing:false,provisioning:'explicit-offline-runtime',modelAccess:'same-runtime-M21-and-session',secretsReturned:false}
+ }
+ const stop=async id=>{
+  const operation=active.get(id);if(!operation)return;operation.cancelled=true
+  if(!operation.exited&&process.platform==='win32'){
+   const executable=join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe')
+   await new Promise(done=>{const killer=spawn(executable,['/PID',String(operation.child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});killer.once('error',done);killer.once('close',done)})
+  }
+  if(!operation.exited)operation.child.kill('SIGTERM')
+  const timer=setTimeout(()=>{if(!operation.exited)operation.child.kill('SIGKILL')},3000);try{await operation.closed}finally{clearTimeout(timer)}
+ }
+ const run=async(task,request)=>{
+  const env=Object.fromEntries(['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','COMSPEC','PATHEXT','HOME','USERPROFILE','APPDATA','LOCALAPPDATA'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]))
+  Object.assign(env,{PYTHONDONTWRITEBYTECODE:'1',PYTHONNOUSERSITE:'1',PYTHONIOENCODING:'utf-8',COMPLIANCEAI_PYTHON:compliance.pythonExecutable,JUSCITE_RUNTIME_BASE_URL:localBase(request),JUSCITE_RUNTIME_TOKEN:process.env.JUSCITE_RUNTIME_TOKEN||'',JUSCITE_RUNTIME_COOKIE:request.headers.get('cookie')||''})
+  const payload={task_id:task.id,document_name:task.document_name,input_path:task.input_path,input_manifest_path:task.input_manifest_path,input_files:task.input_files||[],input_type:task.input_type,review_type:task.review_type,output_format:task.output_format}
+  const path=join(directory(task.id),'worker_input.json');writeFileSync(path,JSON.stringify(payload),{mode:0o600});task.status='running';write(task)
+  const child=spawn(compliance.pythonExecutable,['-I','-B',fileURLToPath(new URL('./compliance-worker.py',import.meta.url)),compliance.webRoot,directory(task.id)],{cwd:compliance.webRoot,env,windowsHide:true,stdio:['ignore','ignore','ignore']}),operation={child,exited:false,cancelled:false,closed:null}
+  let processError=false
+  operation.closed=new Promise(done=>{child.once('error',()=>{processError=true});child.once('close',code=>{operation.exited=true;let latest;try{latest=read(task.id)}catch(failure){active.delete(task.id);done();return}if(operation.cancelled||closed){latest.status='cancelled';latest.error_code='compliance_cancelled'}else if(processError||code!==0||latest.status!=='completed'){latest.status='failed';latest.error_code='compliance_worker_failed'}latest.completed_at=new Date().toISOString();delete latest.error;write(latest);active.delete(task.id);done()})})
+  active.set(task.id,operation);const timer=setTimeout(()=>{void stop(task.id)},30*60*1000);operation.closed.finally(()=>clearTimeout(timer))
+ }
+ // Historical records are kept; a previously running task is explicitly interrupted, never completed by file presence.
+ for(const entry of readdirSync(tasksDir,{withFileTypes:true})){if(!entry.isDirectory()||!idPattern.test(entry.name))continue;const task=read(entry.name);if(['pending','running'].includes(task.status)){task.status='failed';task.error_code='compliance_interrupted';task.completed_at=new Date().toISOString();write(task)}}
+ const service={
+  environment,
+  async create(input,request){
+   if(closed)fail('compliance_closed',503)
+   if(!input||!['review','desensitize'].includes(input.mode))fail('compliance_mode_invalid')
+   if(input.file?.filePath||input.files?.some(file=>file.filePath)||input.outputDir||input.output_dir)fail('compliance_external_path_not_allowed')
+   const files=[...(Array.isArray(input.files)?input.files:[]),...(input.file?[input.file]:[])];if(files.length>50)fail('compliance_too_many_files')
+   if(typeof input.inputText==='string'&&input.inputText.length){if(files.length)fail('compliance_input_ambiguous');files.push({name:'input.txt',dataBase64:Buffer.from(input.inputText).toString('base64')})}
+   if(!files.length)fail('compliance_input_required')
+   const prepared=files.map((file,index)=>{if(typeof file.dataBase64!=='string'||file.dataBase64.length>Math.ceil(maxBytes/3)*4)fail('compliance_file_invalid');const bytes=Buffer.from(file.dataBase64,'base64');if(!bytes.length||bytes.length>maxBytes||bytes.toString('base64')!==file.dataBase64)fail('compliance_file_invalid');return{bytes,name:typeof file.name==='string'?basename(file.name.replaceAll('\\','/')):'input-'+index+'.txt'}})
+   if(input.mode==='review'&&!environment().ok)fail(environment().error,503)
+   localBase(request)
+   const id=randomBytes(5).toString('hex'),dir=directory(id);mkdirSync(dir)
+   const task={id,owner:'juscite-workspace-v1',document_name:typeof input.documentName==='string'?input.documentName:'本机合规任务',product_type:input.mode,review_type:input.reviewType==='code'?'code':'document',status:'pending',created_at:new Date().toISOString(),progress:{step:0,total_steps:input.mode==='review'?11:1,percent:0}}
+   try{
+    if(input.mode==='desensitize'){
+     task.source_ids=[];for(const file of prepared){const value=await sources.register({fileName:file.name,contentBase64:file.bytes.toString('base64'),caseId:input.caseId},request);task.source_ids.push(value.source.id)}write(task)
+     const reviews=[];for(const sourceId of task.source_ids)reviews.push(await sources.review({id:sourceId},request));task.status='review_required';write(task);return{task_id:id,task:dto(task),reviews}
+    }
+    task.input_files=prepared.map((file,index)=>{const path=join(dir,'input-'+index+extname(file.name));writeFileSync(path,file.bytes,{mode:0o600});return{name:file.name,path,stored_filename:basename(path)}})
+    task.input_type=prepared.length>1?'batch':typeof input.inputText==='string'?'text':'file';task.input_path=task.input_files[0].path
+    if(prepared.length>1){task.input_manifest_path=join(dir,'input_manifest.json');writeFileSync(task.input_manifest_path,JSON.stringify({files:task.input_files}),{mode:0o600});task.input_path=task.input_manifest_path}
+    if(input.outputFormat!==undefined&&!['md','docx','pdf','txt'].includes(input.outputFormat))fail('compliance_output_format_invalid');task.output_format=input.outputFormat;write(task);await run(task,request);return{task_id:id,task:dto(task)}
+   }catch(failure){if(!existsSync(join(dir,'task_state.json')))await rm(inside(tasksDir,dir),{recursive:true,force:true});else{task.status='failed';task.error_code=failure.code||'compliance_create_failed';write(task)}throw failure}
+  },
+  async task(id,request){const task=read(id);if(task.owner==='juscite-workspace-v1'&&task.product_type==='desensitize'){const reviews=[];for(const sourceId of task.source_ids||[])reviews.push(await sources.status({id:sourceId},request));return{task:dto(task),reviews}}return{task:dto(task)}},
+  list:()=>({tasks:readdirSync(tasksDir,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&idPattern.test(entry.name)).map(entry=>dto(read(entry.name))).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,500)}),
+  async collect(id,request){const task=read(id);if(task.owner!=='juscite-workspace-v1'||task.product_type!=='desensitize')fail('compliance_current_review_required',409);const deliveries=[];for(const sourceId of task.source_ids||[])deliveries.push(await sources.collect({id:sourceId},request));const ready=deliveries.length>0&&deliveries.every(item=>item.delivery.deliveryAvailable===true&&item.delivery.status==='done');if(ready){task.status='completed';task.completed_at=new Date().toISOString();write(task)}return{task:{...dto(task),deliveryAvailable:ready},deliveries}},
+  async delete(id,request){const task=read(id);await stop(id);if(task.owner==='juscite-workspace-v1'&&task.product_type==='desensitize')for(const sourceId of task.source_ids||[])await sources.cancel({id:sourceId},request);await rm(inside(tasksDir,directory(id)),{recursive:true,force:true});return{deleted:true}},
+  file(id,key,input=false){const task=read(id);if(task.owner!=='juscite-workspace-v1')fail('compliance_legacy_delivery_readonly',409);if(task.product_type!=='review')fail('compliance_use_signed_collect',409);if(!input&&(!reviewKeys.includes(key)||task.status!=='completed'))fail('compliance_file_unavailable',404);const target=input?task.input_path:task.result?.[key];if(typeof target!=='string')fail('compliance_file_unavailable',404);const path=inside(directory(id),resolve(directory(id),target));if(!existsSync(path))fail('compliance_file_unavailable',404);return{path,fileName:input?'input'+extname(path):key+extname(path),contentType:contentType(path)}},
+  progress(id){read(id);let timer,unsubscribe;const encoder=new TextEncoder(),stream=new ReadableStream({start(controller){let ended=false;const send=()=>{if(ended)return;try{const task=dto(read(id));controller.enqueue(encoder.encode('data: '+JSON.stringify({task_id:task.id,status:task.status,progress:task.progress})+'\n\n'));if(!['pending','running'].includes(task.status)){ended=true;clearInterval(timer);unsubscribe();controller.close()}}catch{ended=true;clearInterval(timer);unsubscribe();controller.close()}};const group=listeners.get(id)||new Set();listeners.set(id,group);group.add(send);unsubscribe=()=>{group.delete(send);if(!group.size)listeners.delete(id)};timer=setInterval(send,500);send()},cancel(){clearInterval(timer);unsubscribe?.()}});return stream},
+  async close(){closed=true;await Promise.all([...active.keys()].map(stop));listeners.clear()},
+ };return service
+}
+
+export function mountComplianceRoutes(ctx,options){
+ const service=createComplianceService(options)
+ for(const[action,methods,handler]of[
+  ['environment',['GET','HEAD'],()=>service.environment()],['tasks',['GET','HEAD','POST'],async request=>({ok:true,...(request.method==='POST'?await service.create(await request.json(),request):service.list())})],['task',['GET','HEAD'],async request=>({ok:true,...await service.task(new URL(request.url).searchParams.get('id'),request)})],['task-state',['GET','HEAD'],async request=>({ok:true,...await service.task(new URL(request.url).searchParams.get('id'),request)})],['task-delete',['POST'],async request=>({ok:true,...await service.delete((await request.json()).id,request)})],['collect',['POST'],async request=>({ok:true,...await service.collect((await request.json()).id,request)})],
+ ])ctx.effect(()=>ctx.connection.fetch.register({path:COMPLIANCE_PREFIX+action,methods,requestBody:'buffered',fetch:async request=>{try{if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)fail('compliance_origin_rejected',403);const value=await handler(request);return Response.json(value,{status:value.ok===false?503:200,headers:{'cache-control':'no-store'}})}catch(failure){return Response.json({ok:false,error:failure.code||'compliance_operation_failed'},{status:failure.status||400,headers:{'cache-control':'no-store'}})}}}))
+ for(const action of['file','input','progress'])ctx.effect(()=>ctx.connection.fetch.register({path:COMPLIANCE_PREFIX+action,methods:['GET','HEAD'],requestBody:'buffered',fetch:request=>{try{const url=new URL(request.url),id=url.searchParams.get('id');if(action==='progress')return new Response(service.progress(id),{headers:{'content-type':'text/event-stream','cache-control':'no-store'}});const file=service.file(id,url.searchParams.get('key'),action==='input');return new Response(Readable.toWeb(createReadStream(file.path)),{headers:{'content-type':file.contentType,'content-disposition':'attachment; filename="'+file.fileName+'"','cache-control':'no-store','x-content-type-options':'nosniff'}})}catch(failure){return Response.json({ok:false,error:failure.code||'compliance_operation_failed'},{status:failure.status||400})}}}))
+ ctx.effect(()=>()=>service.close());return service
+}
+
+/** Exact former model-facing name; only metadata reaches the model, never an input, map or report body. */
+export function registerComplianceTool(ctx,service,{dataDir,defineTool}){
+ return ctx.tools.register(defineTool({
+  name:'data_compliance',description:'在本机提交数据合规审查，或打开需人工复核签署的脱敏任务；poll查询真实状态。工具不返回原文、身份映射或审查报告正文。',policy:'on-request',
+  parameters:{action:{type:'string',required:true,enum:['review','desensitize','poll']},mode:{type:'string',enum:['text','file']},text:{type:'string'},file_path:{type:'string'},task_id:{type:'string'},document_name:{type:'string'},review_type:{type:'string',enum:['document','code']}},
+  output:{schema:{type:'object',additionalProperties:true,properties:{task_id:{type:'string'},status:{type:'string'}}},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
+  async execute(args,exec){
+   const headers=ctx.connection.requestHeaders?.()||{},request=new Request(process.env.JUSCITE_RUNTIME_URL||'http://127.0.0.1',{headers})
+   if(args.action==='poll'){const value=await service.task(args.task_id,request);return{...value.task,...(value.reviews?{reviews:value.reviews.map(item=>({sourceId:item.source.id,review:item.review}))}:{})}}
+   if(!['review','desensitize'].includes(args.action))fail('compliance_action_invalid')
+   let file,inputText
+   if(args.mode==='file'){
+    if(typeof args.file_path!=='string'||!args.file_path.trim())fail('compliance_file_required')
+    const roots=[exec?.workspace,dataDir].filter(value=>isAbsolute(value||'')),candidate=resolve(exec?.workspace||dataDir,args.file_path);let path
+    for(const root of roots){try{path=inside(root,candidate);break}catch(failure){if(failure.code!=='compliance_path_invalid')throw failure}}
+    if(!path)fail('compliance_path_invalid',403);const stat=statSync(path);if(!stat.isFile()||stat.size>maxBytes)fail('compliance_file_invalid');file={name:basename(path),dataBase64:readFileSync(path).toString('base64')}
+   }else{if(typeof args.text!=='string'||!args.text.trim())fail('compliance_input_required');inputText=args.text}
+   const value=await service.create({mode:args.action,documentName:args.document_name,reviewType:args.review_type,...(file?{file}:{inputText})},request)
+   return{...value.task,...(value.reviews?{reviews:value.reviews.map(item=>({sourceId:item.source.id,review:item.review}))}:{}),message:args.action==='desensitize'?'必须由人在本机复核签署后领取；不会自动向模型发送材料。':'已提交本机审查，可用poll查询；报告仅供本机人工核对。'}
+  },
+  presentCall:()=>({card:'generic',title:'本机数据合规',kind:'other'}),
+ }))
+}
