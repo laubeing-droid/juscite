@@ -55,21 +55,23 @@ try{
  const doctorStarts=()=>existsSync(doctorLog)?readFileSync(doctorLog,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[]
  const mode=value=>{rmSync(doctorRelease,{force:true});writeFileSync(doctorMode,JSON.stringify(value))}
  const started=async(count,finished=()=>false)=>{const deadline=Date.now()+12000;while(doctorStarts().length<count&&!finished()){if(Date.now()>deadline)throw Error('synthetic doctor did not start');await new Promise(done=>setTimeout(done,10))}}
- mode({fail:true,available:false});const automatic=call('state');await started(1)
- const manual=call('engine-readiness',{});await new Promise(setImmediate);writeFileSync(doctorRelease,'release')
- const [unverified,failedDoctor]=await Promise.all([automatic,manual])
- check('doctor-concurrent-auto-manual-shares-one-child',doctorStarts().length===1)
- check('doctor-failure-remains-unverified',unverified.documents?.readiness?.readiness==='unverified'&&failedDoctor.status===503)
- mode({fail:false,available:false});const beforeRetry=doctorStarts().length;let retryDone=false;const retry=call('state').then(value=>{retryDone=true;return value});await started(beforeRetry+1,()=>retryDone);writeFileSync(doctorRelease,'release');const unavailable=await retry
- check('doctor-failure-retries-next-automatic-state',doctorStarts().length===beforeRetry+1&&unavailable.documents?.readiness?.reason==='model_unavailable')
+ mode({fail:true,available:false});const manual=call('engine-readiness',{});await started(1)
+ const automatic=call('state'),modeState=call('mode',{enabled:true});let observationTimer
+ const beforeRelease=await Promise.race([Promise.all([automatic,modeState]),new Promise(done=>{observationTimer=setTimeout(()=>done(null),12000)})]);clearTimeout(observationTimer)
+ console.log('READONLY_BLOCKED_DOCTOR='+JSON.stringify({returnedBeforeRelease:beforeRelease!==null,doctorChildren:doctorStarts().length,releaseExists:existsSync(doctorRelease)}))
+ writeFileSync(doctorRelease,'release');const [unverified,changed,failedDoctor]=await Promise.all([automatic,modeState,manual])
+ check('doctor-state-and-mode-return-while-explicit-child-blocked',beforeRelease!==null&&beforeRelease.every(value=>value.ok&&value.enabled===true&&value.documents?.readiness?.readiness==='unverified'&&value.documents.readiness.reason==='privacy_engine_not_checked'&&value.documents.readiness.nerAvailable===null&&!value.documents.readiness.deliveryPrerequisitesAvailable)&&changed.ok&&doctorStarts().length===1)
+ check('doctor-failure-remains-unverified',unverified.documents?.readiness?.readiness==='unverified'&&failedDoctor.status===503&&(await call('state')).documents?.readiness?.nerAvailable===null&&doctorStarts().length===1)
+ mode({fail:false,available:false});const beforeRetry=doctorStarts().length;const retry=call('engine-readiness',{});await started(beforeRetry+1);writeFileSync(doctorRelease,'release');const unavailable=await retry
+ check('doctor-failure-retries-next-explicit-check',doctorStarts().length===beforeRetry+1&&unavailable.reason==='model_unavailable')
  const count=doctorStarts().length,cached=await call('state')
- check('doctor-automatic-reuses-valid-owner-report',doctorStarts().length===count&&cached.documents?.readiness?.reason==='model_unavailable')
+ check('doctor-state-reuses-valid-owner-report-without-new-child',doctorStarts().length===count&&cached.documents?.readiness?.reason==='model_unavailable'&&cached.engine.deliveryReady===false)
  mode({fail:false,available:true});const refreshed=call('engine-readiness',{});await started(count+1)
  const sharedManual=call('engine-readiness',{}),sharedState=call('state');await new Promise(setImmediate);writeFileSync(doctorRelease,'release')
  const fresh=await Promise.all([refreshed,sharedManual,sharedState])
  check('doctor-manual-refresh-shares-inflight-child',doctorStarts().length===count+1&&fresh[0].deliveryPrerequisitesAvailable&&fresh[1].deliveryPrerequisitesAvailable)
  const current=await call('state')
- check('doctor-manual-success-updates-automatic-state',fresh[2].documents?.readiness?.deliveryPrerequisitesAvailable&&current.documents?.readiness?.deliveryPrerequisitesAvailable&&doctorStarts().length===count+1)
+ check('doctor-manual-success-updates-state-without-inferring-signature',current.documents?.readiness?.deliveryPrerequisitesAvailable&&current.engine.deliveryReady===false&&current.manualReviewRequired===true&&doctorStarts().length===count+1)
  console.log('SYNTHETIC_DOCTOR_CHILDREN='+JSON.stringify(doctorStarts()))
  const registered=await upload(original,{caseId:'case-A'}),id=registered.source.id
  check('source-fact-stored-in-existing-DB',registered.ok&&existsSync(join(dataDir,'modules/juscite.redaction.anonymizer.db')))

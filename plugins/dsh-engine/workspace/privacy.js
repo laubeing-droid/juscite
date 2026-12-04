@@ -405,7 +405,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
       manualReviewRequired: true, localRestoreOnly: true,
       supportedExtensions: [...PRIVACY_TEXT_EXTENSIONS], maxFileBytes: PRIVACY_MAX_FILE_BYTES, maxChars: MAX_CHARS,
       outputFormat: 'txt', preservesDocumentLayout: false,
-      documents: { ...documents.state(), readiness: await readiness().catch(error => ({ deliveryPrerequisitesAvailable: false, nerAvailable: null, reason: error.code || 'privacy_engine_probe_unavailable', readiness: 'unverified' })) },
+      documents: { ...documents.state(), readiness: readinessResult ?? { deliveryPrerequisitesAvailable: false, nerAvailable: null, reason: 'privacy_engine_not_checked', readiness: 'unverified' } },
       scope: ['pi-model-provider', 'runtime-mcp-provider', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support', 'runtime-plugin-fetch', 'desktop-network', 'knowledge-model-provider', 'compliance-model-provider'],
       excludes: ['arbitrary-process-network', 'os-network', 'already-dispatched-requests', 'automatic-human-signature', 'automatic-original-chat-backfill'] }
   }
