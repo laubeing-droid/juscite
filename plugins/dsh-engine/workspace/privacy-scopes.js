@@ -5,6 +5,7 @@ import {encryptRulePackage,decryptRulePackage,PRIVACY_HIGH_RISK_TYPES} from './p
 
 const fail=(code,status=400)=>{throw new PrivacyRulesError(code,status)}
 const modernKind='public-scoped-v1',migrationKind='public-migration-reference-v1'
+const persistenceUnavailable=new Set(['privacy_document_not_configured','privacy_document_cli_unavailable','privacy_document_node26_required','privacy_rules_not_configured','privacy_rules_process_unavailable','privacy_rules_closed','privacy_rules_timeout'])
 const empty=()=>({schemaVersion:'custom-rules-v1',revision:0,rules:[],blacklist:[],whitelist:[]})
 const literalPattern=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
 // Existing F5g fifteen-type contract; current public canon keys map only where explicit.
@@ -59,8 +60,9 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
  const candidateDto=span=>({index:span.index,start:span.start,end:span.end,type:span.type,entityType:PRIVACY_REVIEW_TYPE_MAP[span.type]||null,status:span.status,action:span.action})
  const service={
   async reviewCandidates(input,request,owner){
-   const source=await reviewSource(input,request),state=await owner.reviewState(source.reviewRef,request),global=await rules.list()
-   return{sourceId:source.id,reviewRef:source.reviewRef,eventCount:state.eventCount,candidates:state.spans.map(candidateDto),revisions:{global:global.revision,source:revision(bucket({scope:'source',sourceId:source.id})),context:source.ruleContextId?revision(bucket({scope:'context',contextId:source.ruleContextId})):null},contextId:source.ruleContextId}
+   const source=await reviewSource(input,request),state=await owner.reviewState(source.reviewRef,request),availability=rules.state();let global,persistenceError=availability.closed?'privacy_rules_closed':!availability.configured?'privacy_rules_not_configured':null
+   if(!persistenceError)try{global=await rules.list()}catch(failure){if(!persistenceUnavailable.has(failure.code))throw failure;persistenceError=failure.code}
+   return{sourceId:source.id,reviewRef:source.reviewRef,eventCount:state.eventCount,candidates:state.spans.map(candidateDto),revisions:{global:global?.revision??null,source:revision(bucket({scope:'source',sourceId:source.id})),context:source.ruleContextId?revision(bucket({scope:'context',contextId:source.ruleContextId})):null},contextId:source.ruleContextId,persistenceAvailable:!persistenceError,...(persistenceError?{persistenceError}:{})}
   },
   reviewDecision:(input,request,owner)=>serial(async()=>{
    if(input.confirmReviewed!==true||!Number.isSafeInteger(input.index)||input.index<0||!['occurrence','source','context','global'].includes(input.ruleScope))fail('privacy_review_decision_invalid')
@@ -69,6 +71,7 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
    const state=await owner.reviewState(source.reviewRef,request),span=state.spans.find(row=>row.index===input.index)
    if(!span||span.status!=='active'||typeof span.surface!=='string'||!span.surface.length)fail('privacy_review_candidate_unavailable',409)
    const entityType=PRIVACY_REVIEW_TYPE_MAP[span.type]||null,scope=input.ruleScope
+   if(scope!=='occurrence'&&(!rules.state().configured||rules.state().closed))fail('privacy_rule_persistence_unavailable',503)
    if(scope!=='occurrence'&&!entityType)fail('privacy_review_type_occurrence_only',409)
    if(scope!=='occurrence'&&PRIVACY_HIGH_RISK_TYPES.includes(entityType))fail('privacy_review_high_risk_whitelist_forbidden',409)
    if(scope!=='occurrence'&&state.spans.some(row=>row.surface===span.surface&&PRIVACY_HIGH_RISK_TYPES.includes(PRIVACY_REVIEW_TYPE_MAP[row.type])))fail('privacy_review_high_risk_whitelist_forbidden',409)
@@ -76,8 +79,8 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
    const value=span.surface,payload={type:'whitelist',value,entityType},hash=scope==='occurrence'?null:await cipher.digest(JSON.stringify(payload),'public-scoped:'+scope+':'+(group?.id||'global'))
    const prior=hash?db.prepare('SELECT * FROM privacy_rule WHERE kind=? AND scope=? AND COALESCE(context_id,\'\')=? AND value_hash=?').get(modernKind,scope,group?.id||'',hash):null
    if(input.expectedEventCount!==state.eventCount&&!(prior&&span.action==='keep'))fail('privacy_review_revision_conflict',409)
-   const global=scope==='global'?await rules.list():null
-   if(scope!=='occurrence'&&!prior){if(input.expectedRevision!==(global?.revision??revision(group)))fail('privacy_scope_revision_conflict',409);validatePayload(payload);if(group){const records=[];for(const row of rows(group))records.push({...row,payload:await decode(row)});records.push({id:'review-validation',enabled:1,payload});await validateCollection(records)}}
+   let global=null
+   try{if(scope==='global')global=await rules.list();else if(prior&&persistenceUnavailable.has(rules.state().lastErrorCode))await rules.list();if(scope!=='occurrence'&&!prior){if(input.expectedRevision!==(global?.revision??revision(group)))fail('privacy_scope_revision_conflict',409);validatePayload(payload);if(group){const records=[];for(const row of rows(group))records.push({...row,payload:await decode(row)});records.push({id:'review-validation',enabled:1,payload});await validateCollection(records)}}}catch(failure){if(persistenceUnavailable.has(failure.code))fail('privacy_rule_persistence_unavailable',503);throw failure}
    // Validation may await public CLI processes. Re-read after it, before any human decision.
    if(sources.item(source.id).source.reviewRef!==source.reviewRef)fail('privacy_review_reference_conflict',409)
    const currentState=await owner.reviewState(source.reviewRef,request),currentSpan=currentState.spans.find(row=>row.index===span.index)

@@ -19,6 +19,7 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='migration_source_id'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN migration_source_id TEXT')
  store.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS pending_migration_once ON pending_ai_request(migration_source_id) WHERE migration_source_id IS NOT NULL')
  const scopes=createPrivacyScopes({vault,rules,configuration:documentReview,sources,readCase:(id,request)=>{const path='/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(id);return privacyRequestOwner(request,[path])(path)}})
+ const reviewOwner=()=>{if(!privacyService)fail('privacy_review_owner_unavailable',503);return privacyService}
  // This column is an optimistic revision on the existing pending row, not another task ledger.
  const row=id=>{const value=store.db.prepare('SELECT * FROM pending_ai_request WHERE id=?').get(String(id||''));if(!value)fail('privacy_pending_not_found',404);return value}
  const current=row=>row.policy_version==='public-review-v1'
@@ -27,8 +28,8 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
  const savePayload=async(value,payload,kind)=>{const encrypted=(await cipher.encrypt(Buffer.from(JSON.stringify(payload)),'pending-ai:'+value.id)).toString('base64');store.db.exec('BEGIN IMMEDIATE');try{const changed=store.db.prepare('UPDATE pending_ai_request SET prompt_cipher=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(encrypted,Date.now(),value.id,value.revision);if(!changed.changes)fail('privacy_pending_revision_conflict',409);audit(kind,value.id,{attachmentCount:payload.attachments.length});store.db.exec('COMMIT')}catch(failure){store.db.exec('ROLLBACK');throw failure}return dto(row(value.id))}
  const service={
   rules,vault,scopes,
-  reviewCandidates:(input,request)=>scopes.reviewCandidates(input,request,privacyService),
-  reviewDecision:(input,request)=>scopes.reviewDecision(input,request,privacyService),
+  reviewCandidates:(input,request)=>scopes.reviewCandidates(input,request,reviewOwner()),
+  reviewDecision:(input,request)=>scopes.reviewDecision(input,request,reviewOwner()),
   backupScope:()=>({owner:'juscite-workspace',version:1,
    databases:{'privacy-sources':{kind:'database',path:join(dataDir,'modules/juscite.redaction.anonymizer.db')},'privacy-vault':{kind:'database',path:join(dataDir,'modules/juscite.privacy.vault.db')}},
    directories:{'privacy-source-files':{kind:'directory',path:join(dataDir,'modules/juscite.redaction.anonymizer/sources')},'compliance-tasks':{kind:'directory',path:join(dataDir,'data-compliance/tasks')}},
