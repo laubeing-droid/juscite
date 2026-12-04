@@ -6,6 +6,7 @@ import { useChatStore } from '../../store/chat-store'
 import { MessageTimeline, summarizeToolBlock } from './MessageTimeline'
 import { MessageBubble } from './message-timeline-bubbles'
 import { ProcessSectionRow } from './message-timeline-process'
+import i18n from '../../i18n'
 
 const labels: Record<string, string> = {
   toolActionCommand: 'Ran command',
@@ -138,6 +139,25 @@ describe('MessageTimeline Juscite runtime metadata smoke', () => {
       clawChannels: [],
       activeClawChannelId: ''
     })
+  })
+
+  it('shows a real completed compaction in the collapsed work label and keeps its details available', () => {
+    const compaction: ChatBlock = { kind: 'compaction', id: 'compact_1', summary: 'synthetic compaction summary', detail: 'synthetic retained constraints', status: 'success' }
+    const blocks: ChatBlock[] = [
+      { kind: 'user', id: 'user_compact', text: 'synthetic conversation' },
+      { kind: 'assistant', id: 'answer_compact', text: 'synthetic answer' },
+      compaction
+    ]
+    const html = renderToStaticMarkup(createElement(MessageTimeline, {
+      blocks, liveReasoning: '', live: '', activeThreadId: 'thr_1', runtimeConnection: 'ready', onRetryConnection: () => undefined, onOpenSettings: () => undefined
+    }))
+    expect(html).toContain(i18n.t('common:compactionManualCompleted'))
+    expect(html).not.toContain(i18n.t('common:compactionAutoCompleted'))
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).not.toContain('synthetic retained constraints')
+    const details = renderToStaticMarkup(createElement(ProcessSectionRow, { section: { id: 'execution-compact', kind: 'execution', blocks: [compaction] }, processing: false, singleReasoningSection: false, viewportRef: { current: null } }))
+    expect(details).toContain(i18n.t('common:compactionManualCompleted'))
+    expect(details).toContain('aria-expanded="false"')
   })
 
   it('renders user image attachments as thumbnails instead of attachment chips', () => {
