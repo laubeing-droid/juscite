@@ -1,0 +1,476 @@
+#!/usr/bin/env node
+/** Real candidate EXE -> AppShell/AppDrawer -> real preload/IPC -> actual R/P.
+ * Synthetic local records/provider/SMTP only. No injected window facade, route
+ * interception, source-component renderer or business-response mock.
+ * Start only in the root coordinator's exclusive candidate acceptance window.
+ */
+// @cat: 守卫
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { withCandidatePage, createCandidateModelFixture, waitForCandidateClients } from './candidate-product-rig.mjs'
+import { mailFixture } from './mail-synthetic-fixture.mjs'
+import { makeChecks } from './rig.mjs'
+
+const repo = fileURLToPath(new URL('..', import.meta.url)), appDir = resolve(process.argv[2] || '')
+assert.ok(process.argv[2], 'usage: node probes/probe-candidate-business-ui.mjs <app-dir>')
+const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip')
+const { check, finish } = makeChecks(), observed = []
+const plannedBusinessChecks = 76
+const plannedS165Checks = 6
+console.log('PLANNED_BUSINESS_CHECKS=' + plannedBusinessChecks + '\nPLANNED_S165_CHECKS=' + plannedS165Checks)
+let assertionFailed = false
+function verify(id, description, success, detail) {
+  observed.push(id); check(id, description, success, detail); assertionFailed ||= !success; assert.ok(success, description)
+}
+let provider, mail, artifactRoot
+try {
+  provider = await createCandidateModelFixture()
+  const { model, hits: modelHits, state } = provider
+  mail = await mailFixture()
+  await withCandidatePage(appDir, async ({ page, root }) => {
+    artifactRoot = root
+    const errors = []; page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(15000)
+    const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+    const label = (name, scope = page) => scope.getByLabel(name, { exact: true })
+    const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
+    // Real native bridge captures the current owner cookie; never extract a
+    // cookie/token or make a direct bearer request around the access boundary.
+    const request = (path, body, method = body === undefined ? 'GET' : 'POST') => page.evaluate(async input => {
+      const result = await window.dsGui.runtimeRequest(input.path, input.method, input.body === undefined ? undefined : JSON.stringify(input.body))
+      return { status: result.status, body: JSON.parse(result.body || '{}') }
+    }, { path, body, method })
+    const api = async (path, body, domain = 'cases') => {
+      const result = await request('/v1/dsh/plugin-api/api/juscite-' + domain + path, body)
+      assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body
+    }
+    const open = async id => {
+      await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '应用', exact: true }).click()
+      await page.locator('[data-app-drawer-row="plugin:' + id + '"]').click()
+    }
+    const shot = name => page.screenshot({ path: join(root, name + '.png'), fullPage: true })
+    const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }))
+    const password = 'SYNTHETIC-BUSINESS-ONLY-20261204'
+
+    // Configure the real product through normal settings before enabling access:
+    // reconnect intentionally invalidates old sessions, so setup follows it.
+    const initial = page.getByRole('dialog')
+    if (await initial.count()) await initial.getByRole('button', { name: '关闭', exact: true }).first().click()
+    await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('tab', { name: '模型网关', exact: true }).click()
+    await page.getByRole('button', { name: /^自定义/ }).click()
+    await page.locator('[data-model-gateway-models] input[type=password]').fill('synthetic-business-provider-key')
+    await label('接口地址').fill(provider.origin + '/v1')
+    await button('测试连接并拉取清单').click()
+    await page.getByText('已读取实际模型清单；选择模型并应用后生效。', { exact: true }).waitFor()
+    await label('默认对话模型').selectOption(model)
+    await button('使用此模型并重新连接').click(); await page.getByText(/模型设置已应用/).waitFor()
+    const reconnectClients = await waitForCandidateClients(page)
+    writeFileSync(join(root, 'model-reconnect-clients.json'), JSON.stringify(reconnectClients, null, 2))
+    verify('native-model', 'real settings/preload/reconnect select the synthetic local provider in the actual Pi runtime', (await request('/v1/runtime/models')).body.configured === true && await label('默认对话模型').inputValue() === model)
+    await page.getByRole('tab', { name: '我的资料', exact: true }).click()
+    await button('设置访问保护').click()
+    await label('用户名（3–32位字母、数字或 . _ -）').fill('synthetic.business')
+    await label('密码（至少8位）').fill(password); await label('再次输入密码').fill(password)
+    await button('提交').click()
+    await status('操作已完成')
+    const access = await api('/access/status', undefined, 'workspace')
+    verify('real-access', 'business chain runs under the real enabled authenticated owner, not a renderer-only gate', access.enabled === true && access.authenticated === true)
+    await button('已保存恢复码').click(); await button('重新验证敏感操作').click()
+    await label('当前密码（重新验证）').fill(password); await button('提交').click()
+    await page.getByText('当前账户：synthetic.business · 提权有效', { exact: true }).waitFor()
+    verify('real-step-up', 'normal security panel establishes actual owner step-up before sensitive business operations', (await api('/access/status', undefined, 'workspace')).stepUp === true)
+    await page.getByRole('button', { name: /^← / }).click()
+    verify('real-app-shell', 'actual candidate shows the real rail and native runtime bridge', await page.locator('[data-u6-activity-rail]').count() === 1 && await page.evaluate(() => typeof window.dsGui.runtimeRequest === 'function'))
+
+    await open('case-leads'); await page.locator('[data-leads-workbench]').waitFor()
+    await button('新建线索').click(); await label('线索标题').fill('不保存的候选草稿'); await button('取消线索编辑').click()
+    verify('lead-cancel', 'normal cancellation leaves the authoritative lead store empty', (await api('/leads')).records.length === 0)
+    await button('新建线索').click()
+    for (const [name, value] of [['线索标题', '合成候选委托50万'], ['联系人姓名', '合成候选联系人'], ['联系电话', '000-261204'], ['线索来源', '隔离合成材料'], ['线索承办人', '合成律师'], ['拟委托人', '合成候选委托甲'], ['拟案件案号', '(2026)示民初166号'], ['拟案件案由', '合成服务合同争议'], ['拟受理机关', '合成候选法院甲'], ['拟我方角色', '原告代理人'], ['拟对方主体', '合成候选对方乙'], ['标的额（元）', '500000.00'], ['约定代理费（元，可留空）', '2000.00'], ['下次跟进日', today]]) await label(name).fill(value)
+    await button('保存线索').click(); await status('线索已保存')
+    const lead = (await api('/leads')).records[0]
+    verify('lead-fields', '50万元 principal and 2000元 agency fee remain separate on the real source', lead.amount_cents === 50000000 && lead.agency_fee_cents === '200000')
+    await button('登记跟进').click(); await label('本次跟进内容').fill('合成材料已核对，准备办理委托'); await label('约定下次跟进日').fill(today)
+    await button('保存跟进').click(); await page.getByText('合成材料已核对，准备办理委托', { exact: true }).waitFor()
+    await button('确认办理委托').click(); await status('办理委托完成')
+    const converted = (await api('/leads/item?id=' + lead.id)).lead
+    let caseDetail = await api('/workbench/case?id=' + converted.case_id), caseA = caseDetail.case
+    verify('lead-conversion', 'actual lead conversion creates one case with all monetary/court/role facts and 23 nodes', caseDetail.nodes.length === 23 && caseA.amount_cents === 50000000 && caseA.agency_fee_cents === '200000' && caseA.court === lead.court && caseA.our_role === lead.our_role)
+    const retainer = (await api('/tasks?caseId=' + caseA.id, undefined, 'butler')).tasks.find(row => row.origin?.kind === 'lead-action')
+    verify('lead-task', 'conversion derives one real Butler retainer with stable origin', retainer?.origin.id === lead.id && retainer.origin.action === 'retainer')
+    await button('打开关联案件').click(); await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
+    verify('normal-case-target', 'real AppShell navigation opens the converted case and its 23 checklist nodes', await page.locator('[data-case-node-id]').count() === 23)
+
+    let node = caseDetail.nodes[0]
+    await label('调整节点 ' + node.name).click(); await label('节点名称').fill('合成候选材料核对'); await label('节点工作日期').fill(today)
+    await button('保存节点调整').click(); await status('节点名称和工作日期已保存')
+    node = (await api('/workbench/case?id=' + caseA.id)).nodes.find(row => row.id === node.id)
+    await label('生成节点待办 ' + node.name).click(); await status('真实待办已关联')
+    let task = (await api('/tasks?caseId=' + caseA.id, undefined, 'butler')).tasks.find(row => row.origin?.id === node.id)
+    verify('node-task', 'normal node adjustment and derive keep the real node/date/task identity', task?.due === today && node.dueDate === today)
+    const nodeBox = () => page.locator('[data-case-node-id="' + node.id + '"] input[type=checkbox]')
+    await nodeBox().click(); await status('节点状态已保存')
+    await page.waitForFunction(id => { const input = document.querySelector('[data-case-node-id="' + id + '"] input[type=checkbox]'); return input?.checked && !input.disabled }, node.id)
+    verify('node-complete', 'checkbox completes the actual source-managed task', (await api('/tasks/item?id=' + task.id, undefined, 'butler')).task.status === 'done')
+    await nodeBox().click(); await status('节点状态已保存')
+    await page.waitForFunction(id => { const input = document.querySelector('[data-case-node-id="' + id + '"] input[type=checkbox]'); return input && !input.checked && !input.disabled }, node.id)
+    verify('node-restore', 'restoring the source checkbox restores its real automatic task', (await api('/tasks/item?id=' + task.id, undefined, 'butler')).task.status === 'queued')
+    await page.getByRole('tab', { name: '证据材料', exact: true }).click()
+    const materialFile = join(root, '合成候选材料.txt'); writeFileSync(materialFile, '合成候选案件材料，仅用于隔离验收。')
+    await label('证据原件路径').fill(materialFile); await button('登记原件').click(); await page.getByText(/合成候选材料.txt.*完整性已记录/).waitFor()
+    const material = (await api('/evidence?caseId=' + caseA.id)).evidence.find(row => row.name === '合成候选材料.txt')
+    verify('case-material', 'normal form registers an actual case-owned original with integrity metadata', !!material?.id && material.caseId === caseA.id && typeof material.sha256 === 'string' && material.sha256.length === 64)
+    await page.getByRole('tab', { name: '办案笔记', exact: true }).click(); await label('新增办案笔记').fill('合成候选案件独有笔记')
+    await button('保存笔记').click(); await page.getByText('合成候选案件独有笔记', { exact: true }).waitFor()
+    verify('case-note', 'normal case note is durably associated with this case', (await api('/workbench/case?id=' + caseA.id)).notes.some(row => row.body === '合成候选案件独有笔记'))
+
+    // The only concurrent mutation below is a declared real-API fixture actor;
+    // the user operation remains the stale normal UI save, with no mocked 409.
+    await button('编辑').click(); await label('案名').fill('不应覆盖并发写的草稿')
+    const concurrent = (await api('/workbench/case?id=' + caseA.id)).case
+    await api('/workbench/save', { ...concurrent, expectedRevision: concurrent.revision, title: caseA.title })
+    await button('保存案件').click(); await page.getByRole('alert').filter({ hasText: /冲突|修订|更新|版本/ }).waitFor()
+    verify('case-CAS', 'real stale UI write is refused without replacing the concurrent owner value', (await api('/workbench/case?id=' + caseA.id)).case.title === caseA.title)
+    await button('取消').click(); await button('刷新').click()
+
+    await open('butler-deadlines'); await page.getByRole('heading', { name: '期限管理', exact: true }).waitFor()
+    await button('登记期限').click()
+    const deadlineForm = page.locator('form').filter({ has: label('期限标题') })
+    await label('期限标题', deadlineForm).fill('合成候选节点复核期限'); await label('关联案件', deadlineForm).selectOption(caseA.id)
+    await label('程序节点', deadlineForm).selectOption(node.id); await label('登记方式', deadlineForm).selectOption('computed')
+    verify('deadline-review-required', 'computed normal form refuses save before preview and human review', await button('确认保存期限', deadlineForm).isDisabled())
+    await label('起算日', deadlineForm).fill('2026-03-02'); await label('规则复核适用时点', deadlineForm).fill('2026-03-02')
+    await label('规则名称', deadlineForm).fill('合成15自然日规则'); await label('期间数值', deadlineForm).fill('15')
+    await label('具体期间依据（条文或通知）', deadlineForm).fill('仅合成验收用明确规则，不是法律适用结论')
+    await button('预览期间计算', deadlineForm).click(); await page.getByRole('heading', { name: '推算到期日：2026-03-17', exact: true }).waitFor()
+    verify('deadline-real-calendar', 'real candidate annual owner supplies source/version and trace', await page.getByRole('region', { name: '期间计算与来源', exact: true }).getByRole('link', { name: '查看年度来源', exact: true }).count() === 1)
+    await label('我已核对规则、起算事实、适用时点和日历来源，确认用于本案。', deadlineForm).check()
+    await button('确认保存期限', deadlineForm).click(); await page.getByRole('article', { name: '期限详情', exact: true }).waitFor()
+    const deadline = (await api('/deadlines?caseId=' + caseA.id, undefined, 'schedule-links')).deadlines[0]
+    verify('deadline-saved', 'real reviewed deadline belongs to the same node and does not copy its work date', deadline.nodeId === node.id && deadline.dueDate === '2026-03-17' && (await api('/workbench/case?id=' + caseA.id)).nodes.find(row => row.id === node.id).dueDate === today)
+
+    await open('juscite-calculators'); await label('诉讼标的额（元）').waitFor()
+    verify('calculator-groups', 'real candidate calculator exposes all thirteen normal groups', await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count() === 13)
+    await label('关联案件').selectOption(caseA.id); await label('诉讼标的额（元）').fill('100000.00')
+    await button('试算并保存').click(); await status('试算已保存')
+    verify('calculator-result', 'actual candidate form returns 2300.00 from the existing calculation owner', await page.getByText('2300.00', { exact: true }).count() === 1)
+    await button('本机法条 · 诉讼费用交纳办法').click(); await label('本机法条原文').waitFor()
+    const lawText = await label('本机法条原文').innerText()
+    verify('real-law-backlink', 'normal UI opens the real default statute through its complete final fee tier', lawText.includes('超过2000万元的部分') && lawText.includes('省、自治区、直辖市人民政府') && !lawText.includes('合成镜像'))
+    const xlsxEvent = page.waitForEvent('download'); await button('导出 XLSX 底稿').click(); const xlsx = await xlsxEvent
+    await xlsx.saveAs(join(root, 'candidate-calculation.xlsx'))
+    const workbook = await JSZip.loadAsync(readFileSync(join(root, 'candidate-calculation.xlsx')))
+    verify('real-xlsx', 'actual native candidate download is a readable worksheet containing the calculation', (await workbook.file('xl/worksheets/sheet1.xml').async('string')).includes('2300.00'))
+    await button('本机历史').click(); await button('查看底稿').first().click()
+    verify('calculation-history', 'real local history reopens the saved associated worksheet', await label('诉讼标的额（元）').inputValue() === '100000.00')
+
+    await open('case-consultations'); await button('新建咨询').click()
+    for (const [name, value] of [['咨询标题', '合成候选咨询500'], ['咨询当事人', '合成候选委托甲'], ['咨询日期（未登记可留空）', today], ['约定咨询费（元，免费请填0）', '500'], ['咨询费实际到账日', today], ['咨询记录', '完整候选咨询500元合成记录']]) await label(name).fill(value)
+    await label('关联案件').selectOption(caseA.id); await label('结案前收付登记').selectOption('received')
+    await button('保存咨询').click(); await status('咨询记录已保存')
+    const consultation = (await api('/consultations')).records[0]
+    await button('结案并登记费用').click(); await button('取消咨询结案').click()
+    verify('consultation-cancel', 'cancelled normal closure leaves consultation open and no source fee', (await api('/consultations/item?id=' + consultation.id)).consultation.status === 'open')
+    await button('结案并登记费用').click(); await label('实际咨询结案日').fill(today); await button('确认结案入账').click()
+    await label('咨询实际费用').filter({ hasText: '500.00元 · 已收' }).waitFor()
+    verify('consultation-fee', 'real closure books a single 500元 received source fee', (await api('/consultations/item?id=' + consultation.id)).fee.amount_cents === '50000')
+    await button('打开咨询费用台账').click(); await page.getByRole('row', { name: '定位费用', exact: true }).waitFor()
+    verify('exact-fee-navigation', 'actual AppShell targets the real consultation fee row', (await page.getByRole('row', { name: '定位费用', exact: true }).innerText()).includes('合成候选咨询500'))
+    await page.getByRole('row', { name: '定位费用', exact: true }).getByRole('button', { name: '查看咨询', exact: true }).click()
+    await button('改为咨询费待收').click(); await status('收付已更新')
+    verify('consultation-reversal', 'normal source edit reverses actual ledger status without another fee', (await api('/consultations/item?id=' + consultation.id)).fee.status === 'pending')
+    await button('登记咨询费到账').click(); await label('确认咨询费到账日').fill(today); await button('确认咨询费到账').click(); await status('收付已更新')
+
+    await open('workspace-home'); const home = page.getByRole('main', { name: '工作台首页', exact: true })
+    await button('刷新全部来源', home).click()
+    await page.waitForFunction(() => [...document.querySelectorAll('.juscite-home-stat')].some(row => row.textContent.includes('本月实收') && row.querySelector('strong')?.textContent === '500.00'))
+    verify('home-500', 'complete candidate homepage reconciles the actual consultation receipt', (await home.getByRole('button', { name: /本月实收/ }).innerText()).includes('500.00'))
+    verify('home-conversion', 'same homepage reads the actual one-of-one converted lead denominator', (await home.innerText()).includes('登记分母 1 · 转化率 100%'))
+    await home.getByRole('button', { name: '合成候选法院甲', exact: true }).click()
+    await label('按受诉法院精确筛选').waitFor()
+    verify('home-court-route', 'actual homepage Top5 navigation supplies the exact registered court filter', await label('按受诉法院精确筛选').inputValue() === '合成候选法院甲')
+    await open('juscite-statistics'); await page.getByRole('tab', { name: '历年趋势', exact: true }).click()
+    verify('real-statistics', 'normal statistics shows all five dimensions and current registered annual rows', await page.getByRole('tablist', { name: '统计维度' }).getByRole('tab').count() === 5 && await page.getByRole('table', { name: '年度业务明细' }).count() === 1)
+
+    await open('hearing-calendar'); await button('新增开庭').click()
+    const hearingForm = page.getByRole('dialog', { name: '新增开庭（传票录入）', exact: true })
+    await label('关联案件', hearingForm).selectOption(caseA.id); await label('庭期类型', hearingForm).selectOption('谈话')
+    await label('日期', hearingForm).fill(today); await label('时间（北京时间）', hearingForm).fill('23:30')
+    await label('承办法院', hearingForm).fill('合成候选法院甲'); await label('法庭 / 房间', hearingForm).fill('合成第一法庭')
+    await label('审判长', hearingForm).fill('合成审判长'); await label('备注', hearingForm).fill('合成通知人工录入；不代表真实法院通知')
+    await button('保存庭期', hearingForm).click(); await page.getByRole('article', { name: '庭期详情', exact: true }).waitFor()
+    const hearing = (await api('/hearings?caseId=' + caseA.id + '&status=all', undefined, 'schedule-links')).hearings[0]
+    verify('real-hearing', 'normal form persists one same-case hearing and real monthly grid', hearing.caseId === caseA.id && hearing.type === '谈话' && await page.getByRole('grid', { name: '开庭月历' }).count() === 1)
+    await button('排期列表').click(); await label('搜索案号 / 当事人 / 法庭 / 审判长').fill('合成第一法庭')
+    verify('hearing-search', 'actual schedule list filters by persisted courtroom', await page.locator('tr[data-hearing-id="' + hearing.id + '"]').count() === 1)
+    await shot('candidate-hearing')
+
+    // Real bell in the complete shell, not an injected standalone toolbar.
+    await page.locator('.juscite-notice-bell').click(); const notices = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '消息与提醒', exact: true }) })
+    await button('刷新', notices).click(); const noticeRow = page.locator('[data-notification-id="deadline:' + deadline.id + '"]')
+    await noticeRow.waitFor(); await label('标为已读：' + deadline.title, noticeRow).click()
+    await page.waitForFunction(id => document.querySelector('[data-notification-id="' + id + '"] .juscite-notice-state')?.textContent.includes('已查看'), 'deadline:' + deadline.id)
+    verify('notification-read-decoupled', 'actual bell read action leaves the source legal deadline queued', (await api('/deadlines/item?id=' + deadline.id, undefined, 'schedule-links')).deadline.status === 'queued')
+    await label('查看' + deadline.title, noticeRow).click(); await page.getByRole('article', { name: '期限详情', exact: true }).waitFor()
+    verify('notification-source-target', 'real shell bell closes and navigates to the exact real owner entity', (await page.getByRole('article', { name: '期限详情', exact: true }).innerText()).includes(deadline.title) && !(await notices.isVisible()))
+
+    await open('case-intake'); const intakePage = page.getByRole('main', { name: '智能录入建档', exact: true })
+    await intakePage.getByRole('radio', { name: '纯离线规则', exact: true }).check(); await button('收到判决书', intakePage).click(); await button('识别并生成待核草稿', intakePage).click()
+    const draft = label('人审草稿', intakePage); await draft.waitFor()
+    verify('intake-review-required', 'normal offline recognition creates only a human draft, never an unreviewed case', await button('保存人审并建档', draft).isDisabled())
+    await label('来件标题', draft).fill('合成候选离线来件'); await button('登记为待复核来件', draft).click(); await page.getByText('已登记到原案件库，保留待复核状态；尚未建案。', { exact: true }).waitFor()
+    const intake = (await api('/intake')).records.find(row => row.title === '合成候选离线来件')
+    for (const [name, value] of [['拟建案件名称', '合成候选隔离案件乙'], ['委托人', '合成隔离委托丙'], ['对方主体', '合成隔离对方丁'], ['标的额（元；未知留空）', '0'], ['我方地位', '原告代理人']]) await label(name, draft).fill(value)
+    await label('案件程序类型', draft).selectOption('civil_first')
+    await draft.getByRole('checkbox', { name: '我已逐项核对原文、身份、日期、标的额与待办，确认按此草稿建档', exact: true }).check()
+    await button('保存人审并建档', draft).click(); await button('打开关联案件', intakePage).waitFor()
+    const savedIntake = (await api('/intake/item?id=' + intake.id)).intake, caseB = savedIntake.case_id
+    verify('intake-conversion', 'normal reviewed intake writes the sole source caseId and actual extra task origins', !!caseB && savedIntake.status === 'converted' && (await api('/workbench/case?id=' + caseB)).nodes.length >= 23)
+    await button('打开关联案件', intakePage).click(); await page.getByRole('heading', { name: '合成候选隔离案件乙', exact: true }).waitFor()
+    await page.getByRole('tab', { name: '证据材料', exact: true }).click()
+    verify('cross-case-material-isolation', 'second real case cannot display first-case evidence', await page.locator('[data-case-evidence-id="' + material.id + '"]').count() === 0)
+    await button('编辑').click(); await label('状态').selectOption('active'); await label('对方主体').fill(caseA.party)
+    await button('保存案件').click(); await page.locator('[data-conflict-findings]').waitFor()
+    verify('real-conflict-gate', 'normal admission rejects a live existing-party conflict and preserves the editable source draft', (await api('/workbench/case?id=' + caseB)).case.case_status === 'draft' && await label('对方主体').inputValue() === caseA.party)
+    await page.getByRole('checkbox', { name: '我已对命中线索完成专业复核，允许收案', exact: true }).check()
+    await label('专业复核理由').fill('仅合成验收：核对既有登记来源后记录人工承接处置，不是法律结论。')
+    await button('保存案件').click(); await status('案件已保存')
+    verify('real-conflict-human-review', 'explicit normal professional review admits the same case without a duplicate', (await api('/workbench/case?id=' + caseB)).case.case_status === 'active' && (await api('/workbench/cases')).cases.filter(row => row.id === caseB).length === 1)
+
+    // Three normal forms retain active sources for the later seven-source bell.
+    await open('case-leads'); await button('新建线索').click(); await label('线索标题').fill('合成候选待跟进线索')
+    await label('联系人姓名').fill('合成待访人'); await label('下次跟进日').fill(today); await button('保存线索').click(); await status('线索已保存')
+    const activeLead = (await api('/leads')).records.find(row => row.title === '合成候选待跟进线索')
+    verify('active-lead-source', 'normal follow-up source retains an explicit real date for notifications', activeLead.next_follow_up === today)
+    await open('case-intake'); await button('新建来件').click(); await intakePage.getByRole('radio', { name: '纯离线规则', exact: true }).check()
+    await button('收到判决书', intakePage).click(); await button('识别并生成待核草稿', intakePage).click(); await draft.waitFor()
+    await label('来件标题', draft).fill('合成候选待处理材料'); await label('来件处理日（明确日期，可留空）', draft).fill(today)
+    await button('登记为待复核来件', draft).click(); await page.getByText('已登记到原案件库，保留待复核状态；尚未建案。', { exact: true }).waitFor()
+    const pendingIntake = (await api('/intake')).records.find(row => row.title === '合成候选待处理材料')
+    verify('pending-intake-source', 'normal material registration remains pending, with a user-entered handling date', pendingIntake.status === 'pending' && pendingIntake.due === today)
+    await open('juscite-revenue'); await button('登记费用').click(); await label('费用名目').fill('合成候选垫付款200')
+    await label('费用金额（元）').fill('200'); await label('费用类别').selectOption('advance'); await label('费用发生日').fill(today)
+    await label('约定垫付回收日（可留空）').fill(today); await label('费用关联案件').selectOption(caseA.id)
+    await button('保存费用').click(); await status('费用已保存')
+    const advance = (await api('/notification-sources', undefined, 'calc')).advance.find(row => row.title.includes('合成候选垫付款200'))
+    verify('advance-real-source', 'normal advance registration feeds notifications from the sole finance ledger', advance?.caseId === caseA.id && advance.due === today && advance.paid && !advance.recovered)
+
+    await open('case-parties'); await button('新建当事人').click(); await label('姓名或名称').fill('合成候选主体档案')
+    await label('当事人备注').fill('候选隔离主体，专业身份未经法律认证'); await button('保存当事人档案').click(); await status('当事人档案已保存')
+    const client = (await api('/clients/profiles')).records.find(row => row.name === '合成候选主体档案')
+    await button('关联既有案件').click(); await label('关联已有案件').selectOption(caseA.id); await label('本案当事人身份').selectOption('CLIENT')
+    await button('保存案件身份关联').click(); await status('案件身份关联已保存')
+    verify('party-case-link', 'normal party form uses the existing stable client/case-party identity', (await api('/clients/profile?id=' + client.id)).links.some(row => row.case.id === caseA.id))
+    await button('返回当事人列表').click(); const partyCsvEvent = page.waitForEvent('download'); await button('导出当事人CSV').click(); const partyCsv = await partyCsvEvent
+    await partyCsv.saveAs(join(root, 'candidate-parties.csv'))
+    verify('party-real-export', 'actual candidate exports the registered stable party identity', readFileSync(join(root, 'candidate-parties.csv'), 'utf8').includes(client.id))
+
+    await open('case-nonlit'); await button('新建非诉项目').click()
+    await label('项目名称').fill('合成候选顾问项目'); await label('服务对象').fill('合成候选主体档案'); await label('项目类别').selectOption('advisory')
+    await label('项目关联当事人').selectOption(client.id); await label('项目关联案件').selectOption(caseA.id); await label('服务范围').fill('合成合同审查')
+    await button('保存非诉项目').click(); await status('非诉项目已保存')
+    const project = (await api('/nonlit')).records.find(row => row.title === '合成候选顾问项目')
+    verify('nonlit-real-links', 'normal advisory project belongs to actual existing case and party', project.case_id === caseA.id && project.client_id === client.id)
+    await button('登记服务').click(); await label('服务事项').fill('合成候选条款讨论'); await label('服务内容').fill('仅合成服务记录')
+    await label('实际服务日').fill(today); await label('服务时长（分钟）').fill('30'); await button('保存服务记录').click(); await status('服务记录已保存')
+    verify('nonlit-service', 'normal advisory service records retain actual project ownership and entered date/duration', (await api('/nonlit/item?id=' + project.id)).services.some(row => row.title === '合成候选条款讨论' && row.service_on === today && row.minutes === 30))
+    const original = '第一条 付款须在验收后三日内完成。\n' + '合成履行记录仅用于测试。\n'.repeat(500) + '末条 责任按约定承担。'
+    await button('新建合同审查').click(); await label('审查标题').fill('合成候选长合同审查'); await label('审查立场').fill('合成服务接受方'); await label('合同全文').fill(original)
+    await button('保存审查任务').click(); await status('审查任务已保存')
+    const review = (await api('/nonlit/reviews?project_id=' + project.id)).reviews[0]
+    state.mode = 'fail-second'; await button('开始审查').click(); await label('合同审查状态').filter({ hasText: '部分完成' }).waitFor({ timeout: 30000 })
+    const partial = await api('/nonlit/reviews/item?id=' + review.id)
+    verify('real-Pi-partial', 'real SDK/provider 400 preserves completed segment/independent opinions and recoverable status', partial.issues.length === 2 && partial.steps.some(row => row.status === 'failed'))
+    state.mode = 'success'; await button('重试未完成审查').click(); await label('合同审查状态').filter({ hasText: '已完成' }).waitFor({ timeout: 30000 })
+    let reviewed = await api('/nonlit/reviews/item?id=' + review.id)
+    verify('real-Pi-resume', 'normal retry preserves prior opinions and completes five distinct real Pi phase threads', reviewed.steps.every(row => row.status === 'completed') && new Set(reviewed.steps.map(row => row.thread_id)).size === 5 && partial.issues.every(row => reviewed.issues.some(item => item.id === row.id)) && reviewed.issues.some(row => row.source.phase === 'cross' && row.links.length === 2))
+    verify('review-tool-policy', 'actual Pi review wire has no tools or forwarded owner cookie', modelHits.filter(row => row.phase !== 'other').length === 6 && modelHits.filter(row => row.phase !== 'other').every(row => row.tools.length === 0 && row.cookie === ''))
+    await label('选用修改 1').check(); await button('保存所选修订').click(); await status('所选修订已保存')
+    await label('修订署名').fill('合成候选审阅者'); const wordEvent = page.waitForEvent('download'); await button('导出所选Word修订').click(); const word = await wordEvent
+    await word.saveAs(join(root, 'candidate-selected-review.docx')); await status('所选1条修订已导出')
+    reviewed = await api('/nonlit/reviews/item?id=' + review.id)
+    const wordZip = await JSZip.loadAsync(readFileSync(join(root, 'candidate-selected-review.docx'))), wordXml = await wordZip.file('word/document.xml').async('string')
+    verify('selected-real-docx', 'real Word download contains only the selected tracked edit and preserves original source', reviewed.review.selected_ids.length === 1 && reviewed.review.original_text === original && wordXml.includes('付款【合成初审】') && !wordXml.includes('合成独立') && reviewed.review.last_export.applied_ids.length === 1)
+    const reread = await api('/review/compare', { before_text: original, after_path: reviewed.review.last_export.path }, 'docs')
+    verify('docx-readable', 'actual candidate docs reader reopens the exported revision artifact', reread.count === 1 && reread.changes[0].after.join('\n').includes('付款【合成初审】'))
+    await shot('candidate-contract-review')
+    await page.reload(); await open('case-nonlit'); await button(project.title).click(); await button(review.title).click(); await label('选用修改 1').waitFor()
+    verify('review-reopen', 'full built renderer reload reopens the actual review selection and last exported document', await label('选用修改 1').isChecked() && await label('上次合同修订导出').count() === 1)
+    await button('返回审查列表').click(); await button('新建合同审查').click(); await label('审查标题').fill('合成候选取消审查')
+    await label('审查立场').fill('合成方'); await label('合同全文').fill('付款责任需核对。'); await button('保存审查任务').click(); await status('审查任务已保存')
+    const cancelReview = (await api('/nonlit/reviews?project_id=' + project.id)).reviews.find(row => row.title === '合成候选取消审查')
+    state.mode = 'hold'; await button('开始审查').click(); await button('取消正在进行的审查').waitFor()
+    await page.waitForFunction(async id => { const reply = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-cases/nonlit/reviews/item?id=' + id, 'GET'); return JSON.parse(reply.body).steps.some(row => row.turn_id) }, cancelReview.id)
+    await button('取消正在进行的审查').click(); await label('合同审查状态').filter({ hasText: '已取消' }).waitFor()
+    verify('review-real-cancel', 'normal cancel interrupts owned Pi work while retaining the immutable source', (await api('/nonlit/reviews/item?id=' + cancelReview.id)).review.original_text === '付款责任需核对。')
+    state.mode = 'success'; await button('重试未完成审查').click(); await label('合同审查状态').filter({ hasText: '已完成' }).waitFor({ timeout: 30000 })
+    verify('review-cancel-resume', 'normal retry resumes the same cancelled review identity and completes actual phases', (await api('/nonlit/reviews/item?id=' + cancelReview.id)).review.status === 'completed')
+
+    await open('case-mail'); await button('配置第一个邮箱').click(); await button('取消邮箱编辑').click()
+    await button('新建邮箱账号').click()
+    for (const [name, key] of [['邮箱名称', 'label'], ['邮箱地址', 'address'], ['SMTP服务器', 'smtp_host'], ['SMTP端口', 'smtp_port'], ['SMTP登录账号', 'smtp_username'], ['SMTP密码或授权码', 'smtp_password'], ['IMAP服务器', 'imap_host'], ['IMAP端口', 'imap_port'], ['IMAP登录账号', 'imap_username'], ['IMAP密码或授权码', 'imap_password']]) await label(name).fill(String(mail.config[key]))
+    for (const channel of ['SMTP', 'IMAP']) await label(channel + '加密方式').selectOption('plain')
+    await button('保存邮箱账号').click(); await status('邮箱账号已保存')
+    await button('写邮件').click(); await label('收件人').fill('recipient@example.test'); await label('邮件主题').fill('合成候选案件邮件'); await label('邮件正文').fill('仅合成候选案件材料，不向外部邮箱发送。')
+    await label('草稿关联案件').selectOption(caseA.id); await button('保存邮件草稿').click(); await status('草稿已保存')
+    const mailDraft = (await api('/mail/threads')).threads[0].last
+    verify('mail-draft-only', 'real native keychain-backed account and normal draft create no SMTP connection', mail.wire.connections === 0 && mailDraft.status === 'draft')
+    await button('核对并发送').click(); await button('取消发送邮件').click()
+    verify('mail-send-cancel', 'normal explicit cancellation preserves draft and never opens a socket', mail.wire.connections === 0 && (await api('/mail/message?id=' + mailDraft.id)).message.status === 'draft')
+    await button('核对并发送').click(); await button('确认发送邮件').click(); await page.getByText('状态：服务器已接纳', { exact: false }).waitFor()
+    verify('mail-real-local-send', 'real candidate Python/socket sends only to the owned synthetic authenticated SMTP server', mail.wire.dataMessages.length === 1 && (await api('/mail/message?id=' + mailDraft.id)).thread.case_id === caseA.id)
+    mail.state.messages.set('501', Buffer.from('From: sender@example.test\r\nTo: synthetic@example.test\r\nSubject: Synthetic candidate inbound\r\nMessage-ID: <synthetic-candidate-501@example.test>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nSynthetic candidate inbound body\r\n'))
+    await button('返回邮件列表').click(); await button('收取邮件').click(); await button('Synthetic candidate inbound').click()
+    const inbound = (await api('/notification-sources')).mail.find(row => row.title.includes('Synthetic candidate inbound'))
+    verify('mail-real-local-receive', 'real IMAP import supplies a stable notification source without claiming legal identity', !!inbound?.id && mail.wire.imapCommands.includes('UID FETCH'))
+    await button('关联邮件案件').click(); await label('线程关联案件').selectOption(caseA.id); await button('保存邮件案件关联').click(); await status('邮件案件关联已保存')
+    verify('mail-case-link', 'normal imported thread association uses the existing exact case', (await api('/mail/message?id=' + inbound.id)).thread.case_id === caseA.id)
+
+    await open('case-couriers'); await button('登记寄收').click(); await label('寄收关联案件').selectOption(caseA.id)
+    for (const [name, value] of [['寄收主题', '合成候选寄送材料'], ['承运人', '合成承运人'], ['快递单号', 'SYNTHETIC-CANDIDATE-174'], ['材料说明', '候选合成材料'], ['寄件人', '合成律师'], ['收件人', '合成收件处']]) await label(name).fill(value)
+    await label('选择材料 ' + material.name).check(); await button('保存寄收记录').click(); await status('寄收记录已保存')
+    const courier = (await api('/couriers')).records.find(row => row.title === '合成候选寄送材料')
+    verify('courier-real-material', 'normal courier source retains actual case/material identities and honest manual verification', courier.case_id === caseA.id && courier.material_ids.includes(material.id) && courier.verification === 'UNVERIFIED')
+    await button('生成跟进待办').click(); await label('快递跟进日').fill(today); await button('确认生成跟进待办').click(); await status('真实待办已关联')
+    const courierDetail = await api('/couriers/item?id=' + courier.id)
+    verify('courier-task', 'normal explicit follow-up derives the actual Butler task through one stable case node', !!courierDetail.record.node_id && !!courierDetail.record.task_id && (await api('/tasks/item?id=' + courierDetail.record.task_id, undefined, 'butler')).task.caseId === caseA.id)
+    await button('记录跟进事件').click(); await label('跟进类型').selectOption('delivered'); await label('事件发生日期').fill(today); await label('跟进内容').fill('合成人工签收，未外部核验')
+    await button('保存跟进事件').click(); await status('跟进事件已保存')
+    verify('courier-not-task-completion', 'manual parcel receipt does not falsely complete legal work', (await api('/tasks/item?id=' + courierDetail.record.task_id, undefined, 'butler')).task.status === 'queued')
+    await button('定位案件材料 ' + material.name).click(); await page.locator('[data-case-evidence-id="' + material.id + '"]').waitFor()
+    verify('courier-material-target', 'actual courier navigation opens exact existing case evidence in the complete shell', await page.getByRole('tab', { name: '证据材料', exact: true }).getAttribute('aria-selected') === 'true')
+    await shot('candidate-case-material')
+
+    // Real API creates only declared pagination fixtures; all read/filter/page/
+    // source actions below run through the actual normal bell UI and owners.
+    for (let index = 0; index < 21; index++) await api('/tasks', { title: '合成候选分页事项 ' + (index + 1), due: today, caseId: caseA.id }, 'butler')
+    await page.locator('.juscite-notice-bell').click(); await button('刷新', notices).click()
+    const seven = await api('/notifications?pageSize=100', undefined, 'butler')
+    verify('seven-real-notification-sources', 'complete candidate bell aggregates all seven actual P source kinds', ['todo', 'deadline', 'hearing', 'intake', 'lead', 'advance', 'mail'].every(kind => seven.items.some(row => row.kind === kind)))
+    await notices.locator('[data-notification-id]').nth(19).waitFor()
+    verify('notification-twenty-per-page', 'actual complete-shell bell shows twenty real records on the first page', await notices.locator('[data-notification-id]').count() === 20 && await button('上一页', notices).isDisabled())
+    await button('下一页', notices).click(); await button('上一页', notices).waitFor({ state: 'visible' })
+    await page.waitForFunction(() => document.querySelector('.juscite-notice-footer')?.textContent.includes('第 2 /'))
+    verify('notification-page-boundary', 'normal next page and previous boundary use the persisted real listing', !(await button('上一页', notices).isDisabled()) && await notices.locator('[data-notification-id]').count() > 0)
+    await notices.getByRole('tab', { name: /^邮件/ }).click(); const mailNotice = notices.locator('[data-notification-id="mail:' + inbound.id + '"]')
+    await mailNotice.waitFor(); await label('标为已读：' + inbound.title, mailNotice).click()
+    await page.waitForFunction(id => document.querySelector('[data-notification-id="' + id + '"] .juscite-notice-state')?.textContent.includes('已查看'), 'mail:' + inbound.id)
+    verify('notification-mail-read-decoupled', 'marking the actual mail reminder read does not mark the business message read', (await api('/mail/message?id=' + inbound.id)).message.business_read === 0)
+    await label('查看' + inbound.title, mailNotice).click(); await page.locator('[data-mail-message="' + inbound.id + '"]').waitFor()
+    verify('notification-mail-target', 'real bell source navigation opens the exact imported same-case email', (await api('/mail/message?id=' + inbound.id)).thread.case_id === caseA.id)
+    await button('标为业务已读').click(); await button('标为业务未读').waitFor()
+    verify('mail-business-read', 'only the explicit business read changes the authoritative mail read state', (await api('/mail/message?id=' + inbound.id)).message.business_read === 1)
+    await page.locator('.juscite-notice-bell').click(); await button('全部已读', notices).click()
+    await page.waitForFunction(() => document.querySelector('.juscite-notice-bell')?.getAttribute('aria-label')?.includes('0 条未读'))
+    verify('notification-all-read', 'actual all-read clears unread without completing the queued legal deadline or work task', (await api('/notifications', undefined, 'butler')).unread === 0 && (await api('/deadlines/item?id=' + deadline.id, undefined, 'schedule-links')).deadline.status === 'queued' && (await api('/tasks/item?id=' + courierDetail.record.task_id, undefined, 'butler')).task.status === 'queued')
+    await button('关闭消息与提醒', notices).click()
+
+    await page.reload(); await open('case-leads'); await button(lead.title).click(); await button('打开关联案件').click()
+    await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
+    verify('full-reopen-case', 'actual renderer reload preserves the converted source and case', (await api('/workbench/case?id=' + caseA.id)).nodes.some(row => row.id === node.id && row.name === node.name))
+    await page.getByRole('tab', { name: '办案笔记', exact: true }).click(); await page.getByText('合成候选案件独有笔记', { exact: true }).waitFor()
+    verify('full-reopen-note', 'same normal case reopens its persisted independent work note', true)
+    await button('编辑').click(); await label('状态').selectOption('closed'); await label('结案日期').fill(today)
+    await button('保存案件').click(); await status('案件已保存'); await label('实际案件代理费').filter({ hasText: '2000.00元 · 待收' }).waitFor()
+    const caseFees = (await api('/fees', undefined, 'calc')).records.filter(row => row.source_type === 'case' && row.source_id === caseA.id)
+    verify('closed-case-agency-fee', 'real persistent normal closure books the separate 2000元 agency fee, never the 50万元 principal', caseFees.length === 1 && caseFees[0].amount_cents === '200000')
+    await button('编辑').click(); await button('保存案件').click(); await status('案件已保存')
+    verify('closed-case-fee-idempotent', 'normal repeated save of the same closed source never creates another fee', (await api('/fees', undefined, 'calc')).records.filter(row => row.source_type === 'case' && row.source_id === caseA.id).length === 1)
+    verify('renderer-errors', 'complete built candidate has no unhandled renderer error during business chain', errors.length === 0, errors.join('; '))
+
+    // #165 adds six explicit scenarios, separate from the original76. Native
+    // window resizing/collapse/overlay recovery belongs to root's independent
+    // computer-use round; never emulate a viewport to reach those breakpoints.
+    await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '工作台', exact: true }).click()
+    state.mode = 'chat-compact'; state.chatRequests = []
+    const fact = 'S165-FACT 合成约定日2030-01-02，仅供隔离测试。'
+    const composer = page.locator('.ds-chat-stage textarea').last()
+    const chat = async prompt => {
+      const replyNumber = state.chatRequests.filter(row => !row.summary).length + 1
+      await composer.fill(prompt); await button('发送').click()
+      await page.getByText('S165合成聊天' + replyNumber, { exact: true }).last().waitFor({ timeout: 60000 })
+      await button('发送').waitFor()
+    }
+    for (let i = 0; i < 6; i++) await chat('S165-TURN-' + i + '\n' + (i === 0 ? fact : '') + '\nS165-ARCHIVE-' + i + '\n' + '合成聊天材料仅用于隔离验收。'.repeat(120))
+    verify('s165-real-chat', 'normal composer sends six real Pi SDK rounds through the same native product and loopback provider', state.chatRequests.filter(row => !row.summary).length >= 6 && (await request('/v1/runtime/models')).body.delegate === 'pi')
+    const beforeCompact = state.chatRequests.filter(row => !row.summary).at(-1)
+    await composer.fill('/compact'); await button('应用命令').click()
+    const compactReceipt = page.getByText(/^已压缩上下文/).last()
+    await compactReceipt.waitFor({ timeout: 60000 })
+    verify('s165-compact-receipt', 'the normal compact command visibly completes using the actual Pi summary request', state.chatRequests.filter(row => row.summary).length === 1 && (await compactReceipt.innerText()).includes('已压缩上下文'))
+    await chat('S165-CURRENT-ONCE：请继续依据已压缩会话。')
+    const afterCompact = state.chatRequests.filter(row => !row.summary).at(-1)
+    const compactProof = { beforeBytes: beforeCompact.bytes, afterBytes: afterCompact.bytes, summaries: state.chatRequests.filter(row => row.summary).length, summaryVisible: afterCompact.text.includes('S165-COMPACT-SUMMARY'), factVisible: afterCompact.text.includes(fact), oldPrefixVisible: afterCompact.text.includes('S165-ARCHIVE-0'), currentOccurrences: afterCompact.text.split('S165-CURRENT-ONCE').length - 1 }
+    verify('s165-compact-next-request', 'the next actual model request is shorter and contains summary/fact/current input once while the folded prefix is absent', compactProof.afterBytes < compactProof.beforeBytes && compactProof.summaryVisible && compactProof.factVisible && !compactProof.oldPrefixVisible && compactProof.currentOccurrences === 1)
+    writeFileSync(join(root, 's165-compaction-proof.json'), JSON.stringify(compactProof, null, 2))
+    await shot('s165-normal-chat-compact')
+    state.mode = 'success'
+
+    const filesButton = button('对话文件')
+    if (await filesButton.getAttribute('aria-pressed') !== 'true') await filesButton.click()
+    const splitterProof = []
+    for (const [name, increase] of [['项目与会话栏宽度', 'ArrowRight'], ['右侧标签栏宽度', 'ArrowLeft']]) {
+      const splitter = page.getByRole('separator', { name, exact: true })
+      await splitter.waitFor(); await splitter.focus(); await page.keyboard.press('Tab')
+      const tabLeaves = !(await splitter.evaluate(node => node === document.activeElement))
+      await page.keyboard.press('Shift+Tab')
+      const tabReturns = await splitter.evaluate(node => node === document.activeElement)
+      const min = Number(await splitter.getAttribute('aria-valuemin')), max = Number(await splitter.getAttribute('aria-valuemax'))
+      await splitter.press('Home'); await page.waitForFunction(({ name, value }) => Number(document.querySelector('[role="separator"][aria-label="' + name + '"]')?.getAttribute('aria-valuenow')) === value, { name, value: min })
+      await splitter.press(increase)
+      await page.waitForFunction(({ name, value }) => Number(document.querySelector('[role="separator"][aria-label="' + name + '"]')?.getAttribute('aria-valuenow')) === value, { name, value: Math.min(min + 16, max) })
+      await splitter.press('End'); await page.waitForFunction(({ name, value }) => Number(document.querySelector('[role="separator"][aria-label="' + name + '"]')?.getAttribute('aria-valuenow')) === value, { name, value: max })
+      splitterProof.push(await splitter.evaluate((node, facts) => ({ ...facts, value: Number(node.getAttribute('aria-valuenow')), controlsExists: Boolean(document.getElementById(node.getAttribute('aria-controls'))), focused: node === document.activeElement, focusOutline: getComputedStyle(node).outlineStyle !== 'none' && parseFloat(getComputedStyle(node).outlineWidth) > 0 }), { name, tabLeaves, tabReturns, min, max }))
+    }
+    verify('s165-keyboard-splitters', 'both actual separators accept Tab/Shift-Tab, arrows and Home/End with real range, pane linkage and visible focus', splitterProof.every(row => row.tabLeaves && row.tabReturns && row.max > row.min && row.value === row.max && row.controlsExists && row.focused && row.focusOutline))
+    writeFileSync(join(root, 's165-splitters.json'), JSON.stringify({ viewport: await page.evaluate(() => ({ innerWidth, innerHeight, devicePixelRatio })), splitters: splitterProof }, null, 2))
+    await shot('s165-wide-keyboard-splitters'); await button('收起右侧栏').click()
+
+    await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('tab', { name: '外观', exact: true }).click()
+    const appearance = await page.evaluate(async () => { const saved = await window.dsGui.getSettings(); return { theme: saved.theme, scale: saved.uiFontScale, cssScale: getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') } })
+    const themes = []
+    for (const theme of ['light', 'dark', 'system']) {
+      await label('界面配色').selectOption(theme)
+      await page.waitForFunction(expected => document.documentElement.dataset.theme === (expected === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : expected), theme)
+      await page.waitForFunction(async expected => (await window.dsGui.getSettings()).theme === expected, theme)
+      themes.push(await page.evaluate(async () => ({ theme: (await window.dsGui.getSettings()).theme, rendered: document.documentElement.dataset.theme })))
+      await shot('s165-theme-' + theme)
+    }
+    await page.waitForFunction(async () => (await window.dsGui.getSettings()).theme === 'system')
+    verify('s165-themes', 'normal native settings render and persist light/dark/system themes', themes[0].theme === 'light' && themes[0].rendered === 'light' && themes[1].theme === 'dark' && themes[1].rendered === 'dark' && themes[2].theme === 'system' && ['light', 'dark'].includes(themes[2].rendered))
+    await label('界面配色').selectOption(appearance.theme)
+    const font = label('界面字号'), nextScale = await font.locator('option').evaluateAll((options, original) => options.map(option => option.value).find(value => value !== original), appearance.scale)
+    assert.ok(nextScale, 'normal appearance page has another actual font scale')
+    await font.selectOption(nextScale)
+    await page.waitForFunction(async ({ scale, css }) => (await window.dsGui.getSettings()).uiFontScale === scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') !== css, { scale: nextScale, css: appearance.cssScale })
+    await font.focus(); await page.keyboard.press('Tab')
+    const fontFocus = await page.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'HTML')
+    await font.selectOption(appearance.scale)
+    await page.waitForFunction(async original => (await window.dsGui.getSettings()).uiFontScale === original.scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') === original.cssScale && (await window.dsGui.getSettings()).theme === original.theme, appearance)
+    await page.getByRole('button', { name: /^← / }).click()
+    const zoomBefore = await page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }))
+    await page.keyboard.press('Control+-')
+    await page.waitForFunction(before => devicePixelRatio < before.ratio && innerWidth > before.width, zoomBefore)
+    const zoomed = await page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }))
+    await page.keyboard.press('Control+0'); await page.waitForFunction(ratio => Math.abs(devicePixelRatio - ratio) < 0.001, zoomBefore.ratio)
+    verify('s165-scale-focus', 'actual font scaling preserves keyboard focus and normal native zoom changes then restores scale without renderer errors', fontFocus && zoomed.ratio < zoomBefore.ratio && zoomed.width > zoomBefore.width && errors.length === 0, errors.join('; '))
+    writeFileSync(join(root, 's165-appearance.json'), JSON.stringify({ themes, original: appearance, testedScale: nextScale, fontFocus, zoomBefore, zoomed }, null, 2))
+
+    writeFileSync(join(root, 'business-source-ids.json'), JSON.stringify({ caseA: caseA.id, caseB, lead: lead.id, node: node.id, task: task.id, material: material.id, deadline: deadline.id, consultation: consultation.id, hearing: hearing.id, project: project.id, review: review.id, mail: inbound.id, courier: courier.id }, null, 2))
+    writeFileSync(join(root, 'synthetic-provider-wire.json'), JSON.stringify(modelHits, null, 2))
+  })
+} catch (error) {
+  if (!assertionFailed) check('fatal', 'actual candidate business chain completed without a fixture or product exception', false, error.stack || String(error))
+  else console.error(error.stack || String(error))
+} finally {
+  await provider?.close()
+  await mail?.close()
+  const coreObserved = observed.filter(id => !id.startsWith('s165-')), s165Observed = observed.filter(id => id.startsWith('s165-'))
+  console.log('REACHED_BUSINESS_CHECKS=' + coreObserved.length + '\nNOT_RUN_BUSINESS_CHECKS=' + (plannedBusinessChecks - coreObserved.length) + '\nREACHED_S165_CHECKS=' + s165Observed.length + '\nNOT_RUN_S165_CHECKS=' + (plannedS165Checks - s165Observed.length) + '\nARTIFACTS=' + (artifactRoot || 'launch-not-reached'))
+  if (artifactRoot) writeFileSync(join(artifactRoot, 'business-checks.json'), JSON.stringify({ plannedBusinessChecks, plannedS165Checks, coreObserved, s165Observed, observed, notRunBusinessChecks: plannedBusinessChecks - coreObserved.length, notRunS165Checks: plannedS165Checks - s165Observed.length }, null, 2))
+  process.exitCode = finish('PROBE-CANDIDATE-BUSINESS-UI')
+}
