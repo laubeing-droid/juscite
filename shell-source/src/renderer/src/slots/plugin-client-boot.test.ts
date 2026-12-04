@@ -81,18 +81,22 @@ describe('real client boot resource lifetimes', () => {
       ctx.slots.register({name:'sidebar.pages',scope:'application',key:'profile',id:'profile'},component);
       ctx.slots.register({name:'sidebar.identity',scope:'application',id:'identity'},component);
       ctx.slots.register({name:'application.toolbar',scope:'application',id:'toolbar'},component);
+      ctx.effect(()=>ctx.slots.register({name:'sidebar.pages',scope:'application',key:'wrapped-profile',id:'wrapped-profile'},component));
+      ctx.effect(()=>ctx.slots.register({name:'sidebar.identity',scope:'application',id:'wrapped-identity'},component));
+      ctx.effect(()=>ctx.slots.register({name:'application.toolbar',scope:'application',id:'wrapped-toolbar'},component));
       ctx.slots.register({name:'sidebar.pages',scope:'session',key:'session-page',id:'session-page'},component);
       ctx.slots.register({name:'conversation.session.header.actions',id:'session-action'},component);
       ctx.effect(()=>()=>window.effects.push('first'));
       ctx.effect(()=>()=>window.effects.push('last'));
+      ctx.effect(()=>()=>window.effects.push('application'), 'application-style', 'application');
     `)
     expect(result).toMatchObject({ applied: ['lifetime-success'], failed: [] })
-    expect(entries().sort()).toEqual(['identity','profile','session-action','session-page','toolbar'])
+    expect(entries().sort()).toEqual(['identity','profile','session-action','session-page','toolbar','wrapped-identity','wrapped-profile','wrapped-toolbar'])
     resetClientSession()
-    expect(entries().sort()).toEqual(['identity','profile','toolbar'])
+    expect(entries().sort()).toEqual(['identity','profile','toolbar','wrapped-identity','wrapped-profile','wrapped-toolbar'])
     expect(effects).toEqual(['last','first'])
     resetClientSession()
-    expect(entries().sort()).toEqual(['identity','profile','toolbar'])
+    expect(entries().sort()).toEqual(['identity','profile','toolbar','wrapped-identity','wrapped-profile','wrapped-toolbar'])
     expect(effects).toEqual(['last','first'])
   })
 
@@ -101,7 +105,7 @@ describe('real client boot resource lifetimes', () => {
     Object.assign(window, { capture: (label: string) => effects.push({ label, slots: entries().sort() }) })
     const result = await loadBundle('lifetime-failure', `
       ctx.slots.register({name:'sidebar.pages',scope:'application',key:'failed-page',id:'failed-page'},component);
-      ctx.effect(()=>()=>window.capture('first'));
+      ctx.effect(()=>()=>window.capture('first'), 'application-effect', 'application');
       ctx.slots.register({name:'sidebar.identity',scope:'application',id:'failed-identity'},component);
       ctx.slots.register({name:'conversation.session.header.actions',id:'failed-session'},component);
       ctx.slots.register({name:'application.toolbar',scope:'application',id:'failed-toolbar'},component);
