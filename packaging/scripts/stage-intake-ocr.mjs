@@ -93,6 +93,8 @@ mkdirSync(join(target,'tessdata'),{recursive:true})
 for(const model of lock.models){const file=join(cache,model.name);download(model.source,file,model.sha256);copyFileSync(file,join(target,'tessdata',model.name))}
 const modelLicense=join(cache,'tessdata-LICENSE');download('https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/LICENSE',modelLicense);copyFileSync(modelLicense,join(target,'tessdata','LICENSE'))
 // LGPL library source + distributor recipe/patches accompany the independent replaceable DLL.
-for(const source of lock.sourceArchives)if(used.has('libiconv'))download(source.source,join(target,source.target),source.sha256)
+for(const source of lock.sourceArchives)if(used.has('libiconv')){
+ const file=join(cache,source.name);download(source.source,file,source.sha256);copyFileSync(file,join(target,source.target))
+}
 writeFileSync(join(target,'SOURCE.json'),JSON.stringify({version:lock.version,source:lock.source,archiveVariant:lock.archiveVariant,packages:metadata.filter(row=>used.has(row.name)),models:lock.models,sourceArchives:lock.sourceArchives,dependencies},null,2)+'\n')
 console.log('STAGED '+selected.size+' actual PE binaries, '+used.size+' package license/source sets, two public language models; no installer or global installation')

@@ -48,6 +48,7 @@ export async function extractIntakeDocument(input,{signal}={}) {
    const child=spawn(runtime.python,['-I','-B','-X','utf8',worker],{stdio:['pipe','pipe','ignore'],windowsHide:true,env:environment,cwd:directory})
    let stdout='',startError,stopping,timedOut=false
    const stop=()=>{
+    if(child.exitCode!==null||child.signalCode!==null)return
     if(stopping)return
     if(process.platform==='win32'&&child.pid)stopping=new Promise(done=>{
      const killer=spawn(join(process.env.SystemRoot||'C:/Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
