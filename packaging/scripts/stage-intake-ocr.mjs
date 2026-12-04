@@ -2,7 +2,7 @@
 /** #142: reproduce the local Office OCR closure without a system installation. */
 import {createHash} from 'node:crypto'
 import {spawn,spawnSync} from 'node:child_process'
-import {copyFileSync,existsSync,mkdirSync,openSync,closeSync,readSync,readFileSync,readdirSync,statSync,writeFileSync,cpSync} from 'node:fs'
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,openSync,closeSync,readSync,readFileSync,readdirSync,statSync,writeFileSync,cpSync} from 'node:fs'
 import {basename,dirname,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
@@ -103,6 +103,9 @@ const modelLicense=join(cache,'tessdata-LICENSE');download('https://raw.githubus
 for(const source of lock.sourceArchives)if(used.has('libiconv')){
  const file=join(cache,source.name);download(source.source,file,source.sha256);copyFileSync(file,join(target,source.target))
 }
-run(python,['-I','-B','-m','pip','--isolated','install','--no-index','--no-deps','--no-compile','--upgrade','--target',site,...wheels])
+// These exact pure-Python wheels need only their modules and upstream metadata, never console scripts.
+const wheelTarget=mkdtempSync(join(cache,'python-wheels-'))
+for(const file of wheels)run(python,['-I','-B','-m','zipfile','-e',file,wheelTarget])
+for(const wheel of lock.wheels)for(const name of [wheel.module,wheel.metadataDir])cpSync(join(wheelTarget,name),join(site,name),{recursive:true})
 writeFileSync(join(target,'SOURCE.json'),JSON.stringify({version:lock.version,source:lock.source,archiveVariant:lock.archiveVariant,packages:metadata.filter(row=>used.has(row.name)),models:lock.models,sourceArchives:lock.sourceArchives,wheels:lock.wheels,dependencies},null,2)+'\n')
 console.log('STAGED '+selected.size+' actual PE binaries, '+used.size+' package license/source sets, two public language models and '+wheels.length+' exact offline Python wheels; no installer or global installation')
