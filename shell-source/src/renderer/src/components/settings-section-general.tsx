@@ -54,8 +54,9 @@ export function AirplaneModeCard({ t }: { t: SettingsT }): ReactElement {
         const res = await window.dsGui.getAirplaneState()
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const state = JSON.parse(res.body) as { enabled: boolean }
+        if (typeof state.enabled !== 'boolean') throw new Error('隐私保护状态回执缺少 enabled，状态未知。')
         if (!cancelled) {
-          setEnabled(state.enabled === true)
+          setEnabled(state.enabled)
           setError(null)
         }
       } catch (e) {
@@ -78,13 +79,14 @@ export function AirplaneModeCard({ t }: { t: SettingsT }): ReactElement {
       try {
         state = JSON.parse(res.body) as { enabled: boolean }
       } catch {
-        state = { enabled: next }
+        throw new Error('隐私保护回执无法读取，未确认切换成功。')
       }
       if (!res.ok) {
         // 具名拒绝透传（runtime policy_blocked 等错误信封），不静默假成功。
         throw new Error(String((state as { message?: string }).message ?? `HTTP ${res.status}`))
       }
-      setEnabled(state.enabled === true)
+      if (typeof state.enabled !== 'boolean') throw new Error('隐私保护状态未知，未确认切换成功。')
+      setEnabled(state.enabled)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -93,10 +95,10 @@ export function AirplaneModeCard({ t }: { t: SettingsT }): ReactElement {
   }
 
   return (
-    <SettingsCard title={t('airplaneMode')}>
+    <SettingsCard title="联网隐私保护">
       <SettingRow
-        title={t('airplaneMode')}
-        description={t('airplaneModeDesc')}
+        title="联网隐私保护"
+        description="开启后暂停当前已接线的联网模型、MCP 和工具出站。第三方独立进程与系统其他软件不在此开关的全物理断网承诺内；状态无法读取时请勿认为已经允许联网。"
         control={
           <span data-97-airplane-toggle>
             <Toggle
@@ -109,7 +111,7 @@ export function AirplaneModeCard({ t }: { t: SettingsT }): ReactElement {
       />
       <div className="mt-1 flex min-w-0 flex-col gap-1 px-1">
         {enabled !== null && !error ? (
-          <p className="text-[12.5px] text-ds-muted">{enabled ? t('airplaneModeOn') : t('airplaneModeOff')}</p>
+          <p className="text-[12.5px] text-ds-muted">{enabled ? '已开启：当前接线出站暂停' : '已关闭：当前接线允许按需出站'}</p>
         ) : null}
         {error ? <p className="text-[12px] text-red-700 dark:text-red-300">{error}</p> : null}
       </div>
@@ -238,7 +240,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
             <>
               {/* #97 全局离线开关：设置首屏第一卡（跑路版 A26「面板第一页的专门
                   离线开关」位置口径），票面 DoD2「设置页首屏可见」。 */}
-              <AirplaneModeCard t={t} />
+              {!ctx.hideAppearance && <AirplaneModeCard t={t} />}
 
               <SettingsCard title={t('sectionGeneral')} className="mt-6">
                 <SettingRow
@@ -255,6 +257,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                     </select>
                   }
                 />
+                {!ctx.hideAppearance && <>
                 <SettingRow
                   title={t('theme')}
                   description={t('themeDesc')}
@@ -270,6 +273,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                     </select>
                   }
                 />
+                </>}
                 <SettingRow
                   title={t('onboardingPreview')}
                   description={t('onboardingPreviewDesc')}
@@ -283,6 +287,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                     </button>
                   }
                 />
+                {!ctx.hideAppearance && <>
                 <SettingRow
                   title={t('fontScale')}
                   description={t('fontScaleDesc')}
@@ -302,6 +307,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                     </select>
                   }
                 />
+                </>}
                 <SettingRow
                   title={t('turnCompleteNotification')}
                   description={t('turnCompleteNotificationDesc')}

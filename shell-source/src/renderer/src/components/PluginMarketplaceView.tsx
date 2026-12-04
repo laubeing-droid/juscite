@@ -1746,13 +1746,13 @@ export function PluginMarketplaceView({
     [runtimeInfo, toolDiagnostics]
   )
 
-  const persistMcpDocument = async (content: string): Promise<{ path: string; content: string }> => {
+  const persistMcpDocument = async (content: string): Promise<{ path: string; content: string; nativeAudit?: { recorded: boolean; code?: string } }> => {
     if (!await ensureStepUp()) throw new Error('请完成身份验证后保存连接配置。')
     const saved = await window.dsGui.setDeepseekConfigFile(content)
     const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
     if (!connected.ready) throw new Error('配置已保存在本机，运行时尚未重新连接。')
     const current = await window.dsGui.getDeepseekConfigFile()
-    return { path: saved.path, content: current.content }
+    return { path: saved.path, content: current.content, nativeAudit: saved.nativeAudit }
   }
 
   const appendMcpConfig = async (id: string, config: JsonRecord): Promise<void> => {
@@ -1767,7 +1767,7 @@ export function PluginMarketplaceView({
     setMcpConfigText(result.content)
     setMcpLoaded(true)
     markInstalled(storageKey('mcp', id))
-    setNotice({ tone: 'success', message: t('pluginMcpAdded', { path: result.path }) })
+    setNotice({ tone: result.nativeAudit?.recorded === false ? 'info' : 'success', message: t('pluginMcpAdded', { path: result.path }) + (result.nativeAudit?.recorded === false ? ' 配置已保存并重连，但审计未记录：' + (result.nativeAudit.code || '审计不可达') : '') })
   }
 
   const upsertMcpConfig = async (
@@ -1781,7 +1781,7 @@ export function PluginMarketplaceView({
     setMcpConfigText(result.content)
     setMcpLoaded(true)
     markInstalled(storageKey('mcp', id))
-    setNotice({ tone: 'success', message: t('pluginMcpTokenUpdated', { path: result.path }) })
+    setNotice({ tone: result.nativeAudit?.recorded === false ? 'info' : 'success', message: t('pluginMcpTokenUpdated', { path: result.path }) + (result.nativeAudit?.recorded === false ? ' 配置已保存并重连，但审计未记录：' + (result.nativeAudit.code || '审计不可达') : '') })
   }
 
   const applyPrimaryLegalSource = async (source: 'pkulaw' | 'yuandian' | 'wk'): Promise<void> => {
@@ -1801,6 +1801,7 @@ export function PluginMarketplaceView({
       setMcpConfigText(saved.content)
       setMcpLoaded(true)
       setPrimaryLegalSource(source)
+      if (saved.nativeAudit?.recorded === false) { setNotice({ tone: 'info', message: '配置已保存并重连，但审计未记录：' + (saved.nativeAudit.code || '审计不可达') }); return }
       setNotice({
         tone: 'success',
         message: t(source === 'pkulaw' ? 'pluginMcpPrimarySetPkulaw' : source === 'yuandian' ? 'pluginMcpPrimarySetYuandian' : 'pluginMcpPrimarySetWk')

@@ -18,6 +18,7 @@ if(process.argv[2]!=='--worker'){
  try{const r=spawnSync(process.execPath,[self,'--worker',root],{env,windowsHide:true,stdio:'inherit',timeout:180000});if(r.error)throw r.error;process.exitCode=r.status??1}
  finally{assert.equal(dirname(resolve(root)),resolve(tmpdir()));rmSync(root,{recursive:true,force:true,maxRetries:10})}
 }else{
+ mkdirSync(join(repo,'probes/out'),{recursive:true});
  const root=process.argv[3],shell=join(repo,'shell-source'),data=join(root,'data'),artifacts=mkdtempSync(join(repo,'probes/out/p137-gateway-'));
  console.log('ARTIFACTS='+artifacts);
  const require=createRequire(join(shell,'package.json')),{buildSync,build}=require('esbuild'),{chromium}=createRequire(join(repo,'..','.tools/package.json'))('playwright-core');
@@ -62,7 +63,7 @@ if(process.argv[2]!=='--worker'){
   const renderer=join(shell,'src/renderer/src').replaceAll('\\','/');
   await build({stdin:{resolveDir:shell,loader:'tsx',contents:`import React from 'react';import {createRoot} from 'react-dom/client';import '${renderer}/i18n.ts';import {SettingsView} from '${renderer}/components/SettingsView.tsx';import {registerSlot} from '${renderer}/slots/slot-registry.ts';
    const invoke=async(channel,payload)=>{const r=await(await fetch('/ipc',{method:'POST',body:JSON.stringify({channel,payload})})).json();if(r.error)throw Error(r.error);return r.value};
-   window.dsGui={getSettings:()=>invoke('settings:get'),setSettings:p=>invoke('settings:set',p),getLogPath:()=>invoke('log:get-path'),runtimeRequest:(path,method,body)=>invoke('runtime:request',{path,method,body}),reconnectRuntime:p=>invoke('runtime:reconnect',p),fetchUpstreamModels:()=>invoke('upstream:models'),fetchEndpointModels:(baseUrl,apiKey,options)=>invoke('upstream:models-for-endpoint',{baseUrl,apiKey,...options}),getDeepseekConfigFile:()=>invoke('deepseek:config:read'),setDeepseekConfigFile:content=>invoke('deepseek:config:write',content)};
+   window.dsGui={getSettings:()=>invoke('settings:get'),recordSensitiveAction:action=>invoke('app:audit-action',action),getCacheState:()=>invoke('app:cache:state'),clearHttpCache:()=>invoke('app:cache:clear'),getBundledNotices:()=>invoke('app:bundled-notices'),setSettings:p=>invoke('settings:set',p),getLogPath:()=>invoke('log:get-path'),runtimeRequest:(path,method,body)=>invoke('runtime:request',{path,method,body}),reconnectRuntime:p=>invoke('runtime:reconnect',p),fetchUpstreamModels:()=>invoke('upstream:models'),fetchEndpointModels:(baseUrl,apiKey,options)=>invoke('upstream:models-for-endpoint',{baseUrl,apiKey,...options}),getDeepseekConfigFile:()=>invoke('deepseek:config:read'),setDeepseekConfigFile:content=>invoke('deepseek:config:write',content)};
    window.__ModuleLoader__={load:({factory})=>factory(id=>{if(id==='react')return React;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'skills-fixture',decl,component)},effect:fn=>fn()})};
    const script=document.createElement('script');script.src='/skills.js';script.onload=()=>createRoot(document.getElementById('root')).render(<SettingsView/>);document.head.append(script);`},bundle:true,outfile:join(artifacts,'entry.js'),platform:'browser',format:'iife',jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},nodePaths:[join(shell,'node_modules')],logLevel:'warning'});
   await native.start();assert.ok(native.isReady(),logs.slice(-8).join('\n'));

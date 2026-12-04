@@ -8,8 +8,15 @@ export {
   type ApprovalPolicy,
   type SandboxMode
 } from './contracts/policy.js'
-export type UiFontScale = 'small' | 'medium' | 'large'
-export const DEFAULT_UI_FONT_SCALE: UiFontScale = 'medium'
+export const UI_FONT_SCALES = ['94', '100', '108', '116', '125', '140'] as const
+export type UiFontScale = 'small' | 'medium' | 'large' | typeof UI_FONT_SCALES[number]
+export type DocumentLayoutEngine = 'modern' | 'classic'
+export type LegalConsent = { version: string; acceptedAt: string; kind: 'draft-read' | 'accepted' }
+export const DEFAULT_UI_FONT_SCALE: UiFontScale = '100'
+export function normalizeUiFontScale(value: unknown): UiFontScale {
+  if (value === 'small' || value === 'medium' || value === 'large') return value
+  return UI_FONT_SCALES.find(scale => scale === value) ?? DEFAULT_UI_FONT_SCALE
+}
 export type ScheduleRunMode = 'agent' | 'plan'
 export type ScheduleKind = 'manual' | 'interval' | 'daily' | 'at'
 export type ScheduleTaskStatus = 'idle' | 'running' | 'success' | 'error'
@@ -483,6 +490,7 @@ export type GuiUpdateConfigV1 = {
 
 export type AppSettingsV1 = {
   /** Read-only shell projections; never persisted as user configuration. */
+  nativeAudit?: { recorded: boolean; code?: string }
   credentialsRedacted?: boolean
   credentialStatus?: Record<string, { configured: boolean; redacted: boolean }>
   accessProtectionConfigured?: boolean
@@ -490,6 +498,8 @@ export type AppSettingsV1 = {
   locale: 'en' | 'zh'
   theme: 'system' | 'light' | 'dark'
   uiFontScale: UiFontScale
+  documentLayoutEngine?: DocumentLayoutEngine
+  legalConsent?: LegalConsent | null
   provider: ModelProviderSettingsV1
   agents: JusciteSettingsEnvelopeV1
   workspaceRoot: string

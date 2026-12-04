@@ -179,13 +179,13 @@ describe('app behavior settings', () => {
 })
 
 describe('font scale settings', () => {
-  it('defaults missing font scale settings to medium', () => {
+  it('defaults missing font scale settings to the specified 100 percent', () => {
     const raw = {
       ...settings(),
       uiFontScale: undefined
     } as unknown as AppSettingsV1
 
-    expect(normalizeAppSettings(raw).uiFontScale).toBe('medium')
+    expect(normalizeAppSettings(raw).uiFontScale).toBe('100')
   })
 
   it('preserves an explicitly selected font scale', () => {

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { File, Loader2 } from 'lucide-react'
+import type { DocumentLayoutEngine } from '@shared/app-settings'
 
 type DocxPreviewProps = {
   base64Content: string
@@ -17,6 +18,40 @@ function decodeBase64(base64Content: string): Uint8Array {
   return bytes
 }
 
+/** Separate text layout fallback. It never loads document relationships or external resources. */
+async function renderClassic(bytes: Uint8Array, body: HTMLElement): Promise<void> {
+  const { default: JSZip } = await import('jszip')
+  const archive = await JSZip.loadAsync(bytes)
+  const part = archive.file('word/document.xml')
+  if (!part) throw new Error('Word 文件缺少正文部件。')
+  const xml = new DOMParser().parseFromString(await part.async('string'), 'application/xml')
+  if (xml.getElementsByTagName('parsererror').length) throw new Error('Word 正文 XML 无法读取。')
+  const namespace = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  let page: HTMLElement, lines = 0
+  const nextPage = (): void => {
+    page = document.createElement('section')
+    page.setAttribute('data-classic-page', '')
+    page.className = 'mx-auto mb-5 min-h-[700px] max-w-[800px] border border-ds-border bg-ds-card p-8 text-ds-ink'
+    body.append(page); lines = 0
+  }
+  nextPage()
+  for (const paragraph of Array.from(xml.getElementsByTagNameNS(namespace, 'p'))) {
+    const chunks: string[] = []
+    for (const node of Array.from(paragraph.getElementsByTagNameNS(namespace, '*'))) {
+      if (node.localName === 't') chunks.push(node.textContent || '')
+      else if (node.localName === 'tab') chunks.push('\t')
+      else if (node.localName === 'br') chunks.push('\n')
+    }
+    const text = chunks.join(''), count = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(Array.from(line).length / 45)), 0)
+    if (lines && (lines + count > 34 || paragraph.getElementsByTagNameNS(namespace, 'pageBreakBefore').length)) nextPage()
+    const block = document.createElement('p')
+    block.className = 'mb-3 whitespace-pre-wrap break-words text-[14px] leading-7'
+    block.textContent = text || '\u00a0'
+    page!.append(block); lines += count
+    if (Array.from(paragraph.getElementsByTagNameNS(namespace, 'br')).some(node => node.getAttributeNS(namespace, 'type') === 'page')) nextPage()
+  }
+}
+
 export function DocxPreview({
   base64Content,
   fileName,
@@ -26,6 +61,7 @@ export function DocxPreview({
   const renderVersionRef = useRef(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [engine, setEngine] = useState<DocumentLayoutEngine>('modern')
 
   useEffect(() => {
     const container = containerRef.current
@@ -44,8 +80,14 @@ export function DocxPreview({
         const stagedBody = document.createElement('div')
         const stagedStyles = document.createElement('div')
         const bytes = decodeBase64(base64Content)
-        const { renderAsync } = await import('docx-preview')
-        await renderAsync(bytes, stagedBody, stagedStyles, {
+        const settings = await window.dsGui.getSettings()
+        const selected = settings.documentLayoutEngine === 'classic' ? 'classic' : 'modern'
+        if (cancelled) return
+        setEngine(selected)
+        if (selected === 'classic') await renderClassic(bytes, stagedBody)
+        else {
+          const { renderAsync } = await import('docx-preview')
+          await renderAsync(bytes, stagedBody, stagedStyles, {
           className: 'juscite-docx',
           inWrapper: true,
           ignoreWidth: false,
@@ -62,7 +104,8 @@ export function DocxPreview({
           renderChanges: false,
           renderComments: false,
           renderAltChunks: false
-        })
+          })
+        }
 
         if (cancelled || renderVersionRef.current !== renderVersion) return
         previewContainer.replaceChildren(
@@ -103,10 +146,11 @@ export function DocxPreview({
         renderVersionRef.current += 1
       }
     }
-  }, [base64Content])
+  }, [base64Content, fileName])
 
   return (
-    <div className="docx-layout-preview relative min-h-full">
+    <div className="docx-layout-preview relative min-h-full" data-document-engine={engine}>
+      {!loading && <p className="px-4 py-2 text-[12px] leading-5 text-ds-muted">{engine === 'classic' ? '经典排版 · 文字分页回退：不保留图片、批注、表格线或原样式，页数不代表原文页码，请用原文件复核。' : '新版排版 · Word 版式预览，请与原文件核对。'}</p>}
       <div ref={containerRef} className="docx-layout-preview__content min-h-full" />
 
       {loading ? (

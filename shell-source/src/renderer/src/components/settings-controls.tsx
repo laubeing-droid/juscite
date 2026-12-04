@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
+import { ensureStepUp } from '../agent/runtime-request'
 import { Eye, EyeOff } from 'lucide-react'
 import { AstryxButton } from './astryx/AstryxButton'
 import { AstryxInput } from './astryx/AstryxInput'
@@ -32,7 +33,23 @@ export function SecretInput({
   hideLabel: string
   className?: string
 }): ReactElement {
+  const [revealBusy, setRevealBusy] = useState(false), [revealNotice, setRevealNotice] = useState('')
+  const toggle = async (): Promise<void> => {
+    if (visible) { onToggleVisibility(); return }
+    setRevealBusy(true); setRevealNotice('')
+    try {
+      if (!await ensureStepUp()) throw new Error('请先完成身份验证，密钥保持隐藏。')
+      const native = window.dsGui as unknown as { recordSensitiveAction?: (action: 'credential-reveal') => Promise<{ recorded: boolean; code?: string }> }
+      if (!native.recordSensitiveAction) throw new Error('显示凭据的原生审计通道尚未装配，密钥保持隐藏。')
+      const receipt = await native.recordSensitiveAction('credential-reveal')
+      if (receipt.code?.startsWith('access_')) throw new Error('身份验证已失效，密钥保持隐藏。')
+      if (!receipt.recorded) setRevealNotice('此次显示操作未写入审计：' + (receipt.code || '审计通道不可用'))
+      onToggleVisibility()
+    } catch (error) { setRevealNotice(error instanceof Error ? error.message : '显示凭据操作未完成。') }
+    finally { setRevealBusy(false) }
+  }
   return (
+    <>
     <AstryxInput
       type={visible ? 'text' : 'password'}
       value={value}
@@ -49,7 +66,8 @@ export function SecretInput({
           className="h-7 w-7"
           aria-label={visible ? hideLabel : showLabel}
           title={visible ? hideLabel : showLabel}
-          onClick={onToggleVisibility}
+          disabled={revealBusy}
+          onClick={() => void toggle()}
         >
           {visible ? (
             <EyeOff className="h-4 w-4" strokeWidth={1.75} />
@@ -59,6 +77,8 @@ export function SecretInput({
         </AstryxButton>
       }
     />
+    {revealNotice && <p role="alert" className="mt-1 text-[12px] leading-5 text-ds-muted">{revealNotice}</p>}
+    </>
   )
 }
 
