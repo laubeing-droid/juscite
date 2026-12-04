@@ -139,6 +139,59 @@
           "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
         }
       ]
+    },
+    "probe-privacy-compliance-pi.mjs": {
+      "oldNormalChecks": 8,
+      "assertions": [
+        {
+          "id": "worker-provider-keys-removed",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "worker-provider-keys-removed"
+        },
+        {
+          "id": "worker-only-local-request-identity",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "worker-only-local-request-identity"
+        },
+        {
+          "id": "model-capability-live-no-keys",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "model-capability-live-no-keys"
+        },
+        {
+          "id": "Python-actual-Pi-SSE",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "Python-actual-Pi-SSE"
+        },
+        {
+          "id": "Python-no-tools-or-provider-cookie",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "Python-no-tools-or-provider-cookie"
+        },
+        {
+          "id": "Python-account-required",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "Python-account-required"
+        },
+        {
+          "id": "Python-live-M21-refusal",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "Python-live-M21-refusal"
+        },
+        {
+          "id": "Python-no-owner-redirect",
+          "status": "active",
+          "contract": "same provider-key stripping, request-local cookie, Pi/SSE, account/M21/redirect assertion; worker ownership moved to P createComplianceService",
+          "replacedBy": "Python-no-owner-redirect"
+        }
+      ]
     }
   }
 }
