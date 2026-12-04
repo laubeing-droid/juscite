@@ -102,7 +102,8 @@ function fileText(input) {
 async function runDocumentWorker(c) {
   if (Number(process.versions.node.split('.')[0]) < 26) throw new Error('privacy_document_node26_required')
   console.log('PRIVACY_DOCUMENT_PHASE=loading-engine')
-  const { createLocalAnonymizerService } = await import(pathToFileURL(join(c.root, 'packages/engine/dist/index.js')).href)
+  const entry = realpathSync(join(c.root, 'packages/engine/dist/cli/lca.js'))
+  const { createLocalAnonymizerService } = await import(pathToFileURL(realpathSync(join(c.root, 'packages/engine/dist/index.js'))).href)
   console.log('PRIVACY_DOCUMENT_PHASE=securing-vault')
   const initializer = createLocalAnonymizerService({ vaultDir: c.vault })
   await initializer.close()
@@ -120,14 +121,14 @@ async function runDocumentWorker(c) {
   if(c.scopedRules){
     const framed=JSON.parse(bytes.toString('utf8'));bytes=Buffer.from(framed.contentBase64,'base64');rulesFile=join(work,'effective-rules.json')
     const document=framed.rules,change={revision:0,add:document.rules,blacklist:{add:document.blacklist},whitelist:{add:document.whitelist},...(document.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:document.spreadsheetHeaderSearchRows}:{})}
-    const child=spawn(process.execPath,[join(c.root,'packages/engine/dist/cli/lca.js'),'rules','apply','--rules',rulesFile],{env:process.env,windowsHide:true,stdio:['pipe','ignore','ignore']})
+    const child=spawn(process.execPath,[entry,'rules','apply','--rules',rulesFile],{env:process.env,windowsHide:true,stdio:['pipe','ignore','ignore']})
     child.stdin.on('error',error=>{if(error.code!=='EPIPE')child.kill()});child.stdin.end(JSON.stringify(change))
     const code=await new Promise((done,reject)=>{child.once('error',()=>reject(new Error('privacy_rules_snapshot_invalid')));child.once('close',done)})
     if(code!==0)throw new Error('privacy_rules_snapshot_invalid')
   }
   writeFileSync(join(work, 'original' + c.extension), bytes, { flag: 'wx', mode: 0o600 })
   console.log('PRIVACY_DOCUMENT_PHASE=opening-review')
-  process.argv = [process.execPath, join(c.root, 'packages/engine/dist/cli/lca.js'), 'review', '--matter', c.id,
+  process.argv = [process.execPath, entry, 'review', '--matter', c.id,
     '--in', join(work, 'original' + c.extension), '--out', join(work, 'sanitized' + c.outputExtension), '--mode', 'alias', '--rules', rulesFile]
   await import(pathToFileURL(process.argv[1]).href)
 }
@@ -327,7 +328,7 @@ function createDocumentReviews(configuration) {
       const round = randomUUID(), input = join(task.work, 'response-' + round + '.txt'), output = join(task.work, 'restored-' + round + '.txt')
       writeFileSync(input, textOf(text), { flag: 'wx', mode: 0o600 })
       const operation = { child: null, closed: null, exited: false, code: null }
-      const child = spawn(task.runtime.executable, [join(task.runtime.root, 'packages/engine/dist/cli/lca.js'),
+      const child = spawn(task.runtime.executable, [realpathSync(join(task.runtime.root, 'packages/engine/dist/cli/lca.js')),
         'restore', '--matter', task.id, '--in', input, '--out', output],
       { env: task.environment, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
       operation.child = child
