@@ -567,7 +567,7 @@ export class PiDelegate implements TurnDelegate {
    */
   projectThreadMessages(threadId: string, excludeTurnId?: string): AgentMessage[] {
     const systemMessages: AgentMessage[] = this.opts.systemGuidance?.length
-      ? [{ role: 'system', content: this.opts.systemGuidance.join('\\n'), timestamp: 0 }]
+      ? [{ role: 'system', content: this.opts.systemGuidance.join('\n'), timestamp: 0 }]
       : [];
     const store = this.store;
     if (!store) return systemMessages;
