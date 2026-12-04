@@ -102,15 +102,20 @@ if (process.argv[2] !== '--worker') {
     const response = await service.handle(new Request('http://127.0.0.1' + PRIVACY_PREFIX + action, { method: input === undefined ? 'GET' : 'POST', ...(input === undefined ? {} : { body: JSON.stringify(input) }) }));
     return { http: response.status, ...await response.json() };
   };
+  const workerConsoleHosts = [], processIdentity = row => JSON.stringify([row.ProcessId, row.ExecutablePath, row.CreationDate]);
   const directChildren = () => {
     // Read only our live worker's direct children. Never seed a walk/kill with an old PID.
     if (process.platform !== 'win32') throw Error('this Windows public-stage receipt requires Win32 process metadata');
     const script = `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding; @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${process.pid}' | Where-Object ProcessId -ne $PID | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CreationDate) | ConvertTo-Json -Compress`;
     const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { env: process.env, cwd: root, windowsHide: true, encoding: 'utf8', timeout: 10000 });
     if (result.error) throw result.error; assert.equal(result.status, 0, result.stderr);
-    const value = JSON.parse(result.stdout.trim() || '[]'); return Array.isArray(value) ? value : [value];
+    const value = JSON.parse(result.stdout.trim() || '[]'); return (Array.isArray(value) ? value : [value]).filter(row => !workerConsoleHosts.some(host => processIdentity(host) === processIdentity(row)));
   };
   try {
+    // Windows gives this hidden test worker its own console host before any job.
+    // Ignore only that pre-existing exact identity, never job-created children.
+    workerConsoleHosts.push(...directChildren().filter(row => row.Name.toLowerCase() === 'conhost.exe'
+      && resolve(row.ExecutablePath).toLowerCase() === resolve(join(process.env.SystemRoot, 'System32/conhost.exe')).toLowerCase()));
     if (localMode) {
       const normalized = path => resolve(path).toLowerCase(), inside = path => !isAbsolute(relative(root, path)) && !relative(root, path).startsWith('..');
       check('local-native-connection', nativeEvidence.selected.configured && normalized(configuration.engineRoot) === normalized(localEngineRoot)
@@ -207,7 +212,7 @@ if (process.argv[2] !== '--worker') {
     const checks = planned.map(id => results.get(id) || { id, status: 'NOT_RUN' });
     writeFileSync(join(root, 'result.json'), JSON.stringify({ stage, localEngineRoot: localEngineRoot || undefined, mode: localMode ? 'local-package-connection' : 'default-public-stage', nativeEvidence: localMode ? nativeEvidence : undefined, node: process.execPath, nodeVersion: process.versions.node, fixtureManifest: corpusPath, actualStage: true,
       scope: 'P lifecycle safety of real binary submissions; M21 is an explicit fixture. No fake NER, signing, decision, model copy, parse/recognition accuracy or delivered binary certification.',
-      readiness, formats: matrix, checks, planned: planned.length, error: failure?.message }, null, 2));
+      readiness, workerConsoleHosts, formats: matrix, checks, planned: planned.length, error: failure?.message }, null, 2));
     const counts = status => checks.filter(row => row.status === status).length;
     console.log(`RESULT PASS=${counts('PASS')} FAIL=${counts('FAIL')} NOT_RUN=${counts('NOT_RUN')}/${planned.length}; actual format parsing/de-identification/human signature remain separately qualified`);
     process.exitCode = failure || counts('FAIL') || counts('NOT_RUN') ? 1 : 0;
