@@ -86,6 +86,14 @@ const PORT = await pickPort(18948);
 const MCP_ENTRY = join(REPO_ROOT, 'runtime', 'dist', 'tools', 'mcp-server.js');
 const { check, finish } = makeChecks();
 
+async function waitForFixture(label, ready) {
+  const deadline = Date.now() + 8000;
+  while (!ready()) {
+    if (Date.now() >= deadline) throw new Error(`fixture not ready: ${label}`);
+    await sleep(10);
+  }
+}
+
 if (!existsSync(MCP_ENTRY)) {
   console.error(`FAIL: ${MCP_ENTRY} not found; build first`);
   process.exit(1);
@@ -293,24 +301,27 @@ try {
     const faux = piAi.fauxProvider({ models: [{ id: MODEL_ID, name: 'ProbeA4' }] });
     const fauxModels = piAi.createModels();
     fauxModels.setProvider(faux.provider);
-    const pendingScript = { steps: [] };
+    const pendingScript = { steps: [], held: new Set() };
     // 自续 factory（每次请求 re-append 自身=队列永不枯竭）：有脚本步则出该步
     // （toolCall 消息），否则停流（回合保持 RUNNING；abort 竞速收敛——
     // interruptTurn → 委托 agent.abort → streamFn signal abort）。
     const scriptedOrStall = async (context, options) => {
       faux.appendResponses([scriptedOrStall]);
       if (pendingScript.steps.length > 0) return pendingScript.steps.shift();
+      pendingScript.held.add(options.sessionId);
       const gateP = new Promise((resolve) => { pendingScript.release = resolve; });
       const abortedP = new Promise((resolve) => {
         const abortedMsg = () => piAi.fauxAssistantMessage('cut', { stopReason: 'aborted', errorMessage: 'aborted' });
         if (options?.signal?.aborted) resolve(abortedMsg());
         else options?.signal?.addEventListener('abort', () => resolve(abortedMsg()), { once: true });
       });
-      return Promise.race([gateP, abortedP]);
+      try { return await Promise.race([gateP, abortedP]); }
+      finally { pendingScript.held.delete(options.sessionId); }
     };
     faux.setResponses([scriptedOrStall]);
     const bundle = {
-      models: fauxModels,
+      catalogModels: fauxModels.getModels(),
+      ensureModels: async () => fauxModels,
       streamFn: (model, context, options) => fauxModels.streamSimple(model, context, options),
       providerId: 'faux',
       setOutboundGate: () => {},
@@ -337,6 +348,7 @@ try {
       env: { ...process.env, JUSCITE_RUNTIME_URL: localRt.base, JUSCITE_RUNTIME_TOKEN: '' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    const mcpClosed = new Promise((resolve) => mcp.once('close', resolve));
     let mcpErr = '';
     mcp.stderr.on('data', (d) => (mcpErr += String(d)));
     const pending = new Map();
@@ -382,7 +394,14 @@ try {
     const startTurnOn = async (threadId, prompt, tools) => {
       if (tools && tools.length > 0) scriptToolCalls(tools);
       const t = turns.startTurn(threadId, { prompt });
-      await sleep(320); // delegate wires the agent + 全链 toolCall sighting 落记录
+      await waitForFixture(`held turn ${t.turnId}`, () => {
+        const status = store.getTurn(t.turnId)?.status;
+        if (status !== 'running' && status !== 'queued') throw new Error(`fixture turn ended before hold: ${status}`);
+        return status === 'running' && pendingScript.held.has(threadId) && (tools ?? []).every((tool) => {
+          const recorded = guiTools.resolve(tool, store);
+          return recorded?.turnId === t.turnId && typeof recorded.callId === 'string';
+        });
+      }); // 真实 Pi 已消费工具链并停流，不能用 sleep 推定归因前提。
       return t;
     };
 
@@ -416,7 +435,8 @@ try {
       // 理委派 delegate_task（B7-2，cefb918，probe-b7-delegation.mjs 守卫）同
       // server 入册。census 随批同步改版（同 fix-queue 探针翻
       // 转纪律；2026-11-16 B7 门禁轮补 B7-2 漏更档）。
-      const B3_LEGAL = ['data_compliance', 'fact_verification_finalize', 'compress_context'];
+      // #175 data_compliance 由 workspace P 广告；此 R-only fixture 不挂 P。
+      const B3_LEGAL = ['fact_verification_finalize', 'compress_context'];
       const C2_KNOWLEDGE = ['knowledge_legal_external_sources', 'knowledge_writing_style'];
       const C1_MEMORY = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'];
       // F2 学习迭代六工具 2026-11-24 随学习迭代整体清退出册（业主「直接砍了」）；
@@ -440,13 +460,14 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 三 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（F2 学习六、C2 存库 12+1、K3 账号三 2026-11-24 清退出册；B3-3 文书三+技能四 2026-11-25 文书域/技能域搬迁迁插件出册）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 留 R 两项 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（data_compliance 按175迁 P 不在 R-only 面；其余既有退役工具不回流）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
           && C4_ATTACHMENTS.every((n) => names.includes(n))
           && A8_DELEGATION.every((n) => names.includes(n))
           && B3_FIRST_PARTY.every((n) => names.includes(n))
+          && !names.includes('data_compliance')
           && !names.includes('request_office_fallback')
           && !F2_RETIRED.some((n) => names.includes(n))
           && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + B3_FIRST_PARTY.length,
@@ -494,14 +515,14 @@ try {
 
       // ---- ATTR-AMBIG (V6): two concurrent running turns + no own record →
       // attribution is ambiguous → fail closed (never guess a thread) ----
-      const tB2 = turns.startTurn(tidB, { prompt: '并发 turn 归因歧义档' });
-      await sleep(150);
+      const tB2 = await startTurnOn(tidB, '并发 turn 归因歧义档');
       const ambig = await callTool('todo_list', {});
       check('ATTR-AMBIG-1', '两个 run 中 turn 并存且无 exact 记录 → 归因歧义 fail-closed（具名拒绝，不猜线程）',
-        ambig.isError && /no active thread context/i.test(String(ambig.parsed?.error ?? ambig.raw)),
-        String(ambig.parsed?.error ?? ambig.raw).slice(0, 140));
+        store.getTurn(tA.turnId)?.status === 'running' && store.getTurn(tB2.turnId)?.status === 'running'
+          && ambig.isError && /no active thread context/i.test(String(ambig.parsed?.error ?? ambig.raw)),
+        `A=${store.getTurn(tA.turnId)?.status} B=${store.getTurn(tB2.turnId)?.status} ${String(ambig.parsed?.error ?? ambig.raw).slice(0, 140)}`);
       turns.interruptTurn(tidB, tB2.turnId, false);
-      await sleep(150);
+      await waitForFixture('B aborted', () => !pendingScript.held.has(tidB));
 
       // ---- ATTR-LATEST: B bumped to most-recent, todo_write record on A → A ----
       await localReq(`/v1/threads/${tidB}`, { method: 'PATCH', body: { title: 'MCP 干扰线程（最新）' } });
@@ -528,7 +549,7 @@ try {
       const goalAfter = await localReq(`/v1/threads/${tidA}/goal`);
       check('MCP-10', 'update_goal 效果经端点可见', goalAfter.json.goal?.status === 'complete', goalAfter.text.slice(0, 120));
       turns.interruptTurn(tidA, tA.turnId, false);
-      await sleep(120);
+      await waitForFixture('A aborted', () => !pendingScript.held.has(tidA));
 
       // ---- create_plan on the plan thread (exact attribution, no bump tricks) ----
       const tP = await startTurnOn(tidP, '出一个计划', ['create_plan']);
@@ -540,16 +561,18 @@ try {
       const planAgain = await callTool('create_plan', { markdown: '# 第二版', operation: 'refine', title: '探针计划 Feature' });
       check('MCP-13', '二次 create_plan 不撞名（-2 后缀新文件）', planAgain.parsed?.relative_path !== plan.parsed?.relative_path && existsSync(join(wsDir, String(planAgain.parsed?.relative_path))), `${plan.parsed?.relative_path} vs ${planAgain.parsed?.relative_path}`);
       turns.interruptTurn(tidP, tP.turnId, false);
-      await sleep(120);
+      await waitForFixture('P aborted', () => !pendingScript.held.has(tidP));
 
       // ---- agent thread create_plan → Plan mode gate refusal ----
       const tA2 = await startTurnOn(tidA, 'agent 不许出计划', ['create_plan']);
       const planDeny = await callTool('create_plan', { markdown: '# 不该写', operation: 'draft' });
       check('MCP-14', 'agent 线程 create_plan → isError（Plan mode 门）', planDeny.isError && /Plan mode/.test(String(planDeny.parsed?.error)), String(planDeny.parsed?.error).slice(0, 120));
       turns.interruptTurn(tidA, tA2.turnId, false);
-      await sleep(120);
+      await waitForFixture('A2 aborted', () => !pendingScript.held.has(tidA));
     } finally {
       mcp.kill('SIGKILL');
+      await mcpClosed;
+      console.log(`[fixture] MCP child closed pid=${mcp.pid} code=${mcp.exitCode} signal=${mcp.signalCode}`);
       await new Promise((r) => server.close(r));
       try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* sqlite handle */ }
       try { rmSync(wsDir, { recursive: true, force: true }); } catch { /* Windows handle lag */ }
@@ -581,6 +604,7 @@ try {
   const { PiDelegate } = await imp('delegate/pi-delegate.js');
   const { forkThread, compactThread } = await imp('server/thread-ops.js');
   const { GuiToolContext, guiToolNameOf } = await imp('server/gui-tools.js');
+  const { registerExternalToolNames } = await imp('server/tool-allowlist.js');
   const piAi2 = await import(pathToFileURL(join(REPO_ROOT, 'runtime', 'node_modules', '@earendil-works', 'pi-ai', 'dist', 'index.js')).href);
 
   const dataDir = mkdtempSync(join(tmpdir(), 'juscite-a4-rig-'));
@@ -590,26 +614,31 @@ try {
   const faux2 = piAi2.fauxProvider({ models: [{ id: MODEL2, name: 'ProbeKrn' }] });
   const fauxModels2 = piAi2.createModels();
   fauxModels2.setProvider(faux2.provider);
-  const krnScript = { steps: [] };
+  const krnScript = { steps: [], held: new Set() };
   const krnFactory = async (context, options) => {
     faux2.appendResponses([krnFactory]);
     if (krnScript.steps.length > 0) return krnScript.steps.shift();
+    krnScript.held.add(options.sessionId);
     const gateP = new Promise((resolve) => { krnScript.release = resolve; });
     const abortedP = new Promise((resolve) => {
       const abortedMsg = () => piAi2.fauxAssistantMessage('cut', { stopReason: 'aborted', errorMessage: 'aborted' });
       if (options?.signal?.aborted) resolve(abortedMsg());
       else options?.signal?.addEventListener('abort', () => resolve(abortedMsg()), { once: true });
     });
-    return Promise.race([gateP, abortedP]);
+    try { return await Promise.race([gateP, abortedP]); }
+    finally { krnScript.held.delete(options.sessionId); }
   };
   faux2.setResponses([krnFactory]);
   const bundle2 = {
-    models: fauxModels2,
+    catalogModels: fauxModels2.getModels(),
+    ensureModels: async () => fauxModels2,
     streamFn: (model, context, options) => fauxModels2.streamSimple(model, context, options),
     providerId: 'faux',
     setOutboundGate: () => {},
   };
   const gui = new GuiToolContext();
+  // #175 P 工具经宿主同款 EXACT-NAME 登记；不恢复 R 静态白名单。
+  registerExternalToolNames(['data_compliance']);
   // 声明缝：混入放行名（GUI 前缀/裸名/具名法律工具）与未放行名（bash/pkulaw）
   // ——KRN-3 断言声明集收窄语义。
   const delegate = new PiDelegate(bundle2, {
@@ -649,9 +678,15 @@ try {
   // whitelist declaration face + gui record through a real TurnManager round
   krnScript.steps = [piAi2.fauxAssistantMessage([piAi2.fauxToolCall('juscite-gui_create_goal', { objective: 'x' })], { stopReason: 'toolUse' })];
   const t2 = turns.startTurn('thread_k', { prompt: '白名单轮' });
-  await sleep(400); // delegate wires the agent + toolCall sighting lands the record
+  await waitForFixture('kernel tool sighting and hold', () => {
+    const status = store.getTurn(t2.turnId)?.status;
+    if (status !== 'running' && status !== 'queued') throw new Error(`fixture turn ended before hold: ${status}`);
+    const recorded = gui.resolve('create_goal', store);
+    return status === 'running' && krnScript.held.has('thread_k')
+      && recorded?.turnId === t2.turnId && typeof recorded.callId === 'string';
+  });
   turns.interruptTurn('thread_k', t2.turnId, false);
-  await sleep(200);
+  await waitForFixture('kernel turn aborted', () => !krnScript.held.has('thread_k'));
   const declared = delegate.declaredToolNames();
   check('KRN-3', '白名单声明面：GUI 工具（前缀名+裸名）与具名法律工具在声明集，未放行名（bash/pkulaw-search/webfetch）恒不在（deny-by-default 收窄；S2 声明缝=旧 per-request 映射通道的等价面）',
     declared.includes('juscite-gui_create_goal') && declared.includes('create_goal') && declared.includes('todo_write') && declared.includes('juscite-gui_create_plan') && declared.includes('data_compliance')
