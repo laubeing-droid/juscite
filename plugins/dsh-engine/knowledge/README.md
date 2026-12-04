@@ -39,6 +39,10 @@ KS 的 LLM 供给 = `LLM_MODE=custom`，**沿用用户在壳设置自填的既�
 OpenAI 兼容 stub 全链首验（蒸馏 ready 实证）；壳设置真实凭据→行 config 的
 生产写面=批6/生产化范围。
 
+托管子进程只继承必要 OS 环境，模型供给仅使用上述显式 `config.llm`。
+父进程其他厂商密钥、遥测配置和 `NODE_OPTIONS` 不透传；上游 dotenv 的读取路径
+固定为平台空设备，不读取相邻 `.env` 或父进程指定的 dotenv 文件。
+
 ## KS 不挂载面（装而不用，具名记账）
 
 - code-graph 引擎：面向 git 代码仓库，法律文书零价值；`@colbymchenry/*` 平台
