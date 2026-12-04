@@ -158,14 +158,15 @@ try {
     await skills.getByLabel('搜索技能',{exact:true}).fill(packagedSkill.id);
     await skills.getByText(packagedSkill.description,{exact:true}).waitFor();
     const skillToggle = skills.getByRole('checkbox',{name:'启用'+packagedSkill.name,exact:true});
-    await skillToggle.uncheck(); await skills.getByText('已关闭',{exact:true}).waitFor();
+    assert.equal(await skillToggle.isChecked(),true);
+    await skillToggle.click(); await skills.getByText('已关闭',{exact:true}).waitFor();
     const disabled = await request(skillPath+'resolve-turn',{prompt:'/contractreview',filePaths:[]});
     assert.ok(disabled.ok && !disabled.value.activeSkillIds.includes(packagedSkill.id));
     await leaveSettings(); await settings('模型网关');
     await gatewayTabs.getByRole('tab',{name:'技能',exact:true}).click(); await skillToggle.waitFor();
     assert.equal(await skillToggle.isChecked(),false,'normal settings reopen reads persisted disabled state');
     assert.equal((await request(skillPath+'list')).value.skills.find(skill => skill.id === packagedSkill.id).enabled,false);
-    await skillToggle.check(); await skills.getByLabel('搜索技能',{exact:true}).fill(packagedSkill.id);
+    await skillToggle.click(); await skills.getByLabel('搜索技能',{exact:true}).fill(packagedSkill.id);
     await skills.getByText('已启用',{exact:true}).waitFor();
     const enabled = await request(skillPath+'resolve-turn',{prompt:'/contractreview',filePaths:[]});
     check('normal-skills-management',enabled.ok && enabled.value.activeSkillIds.includes(packagedSkill.id) && enabled.value.injectionText?.includes('# 合同审查助手'));
