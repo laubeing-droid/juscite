@@ -38,10 +38,9 @@
  */
 import { createHash } from 'node:crypto';
 import { delimiter } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import type { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { McpCapabilityConfig, McpServerConfig } from './config.js';
 import {
   createPkulawConnectionCandidates,
@@ -236,36 +235,76 @@ function fetchWithHeaders(headers: Record<string, string>): typeof fetch {
   }) as typeof fetch;
 }
 
-function createTransport(server: McpServerConfig): StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport {
+async function createTransport(server: McpServerConfig): Promise<StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> {
   switch (server.transport) {
-    case 'stdio':
+    case 'stdio': {
+      const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
       return new StdioClientTransport({
         command: server.command ?? '',
         args: server.args,
         env: stdioMcpEnv(server.env),
         stderr: 'pipe',
       });
-    case 'sse':
+    }
+    case 'sse': {
+      const { SSEClientTransport } = await import('@modelcontextprotocol/sdk/client/sse.js');
       return new SSEClientTransport(new URL(server.url ?? ''), {
         requestInit: { headers: server.headers },
         eventSourceInit: { fetch: fetchWithHeaders(server.headers) },
       });
-    case 'streamable-http':
+    }
+    case 'streamable-http': {
+      const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
       return new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
         requestInit: { headers: server.headers },
       });
+    }
   }
 }
 
 /** Default factory: official SDK Client over the configured transport. */
-export async function createSdkMcpClient(serverId: string, server: McpServerConfig): Promise<McpClientLike> {
-  const client = new Client({ name: `juscite-${serverId}`, version: '0.1.0' });
-  await client.connect(createTransport(server), { timeout: server.timeoutMs });
-  return {
-    listTools: (params, options) => client.listTools(params, options),
-    callTool: (params, options) => client.callTool(params, undefined, options),
-    close: () => client.close(),
-  } as McpClientLike;
+export async function createSdkMcpClient(serverId: string, server: McpServerConfig, beforeConnect?: (client: McpClientLike) => void, signal?: AbortSignal): Promise<McpClientLike> {
+  signal?.throwIfAborted();
+  const deadline = Date.now() + server.timeoutMs;
+  const timeoutError = () => new Error(`MCP server ${serverId}: startup timed out after ${server.timeoutMs}ms`);
+  const checkDeadline = () => { signal?.throwIfAborted(); if (Date.now() >= deadline) throw timeoutError(); };
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(timeoutError()), server.timeoutMs); });
+  let onAbort: (() => void) | undefined;
+  const aborted = signal ? new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+  }) : undefined;
+  const wait = <T>(operation: Promise<T>): Promise<T> => Promise.race(aborted ? [operation, aborted, timedOut] : [operation, timedOut]);
+  let bridge: McpClientLike | undefined;
+  try {
+    const { Client } = await wait(import('@modelcontextprotocol/sdk/client/index.js'));
+    checkDeadline();
+    const transport = await wait(createTransport(server));
+    checkDeadline();
+    const client = new Client({ name: `juscite-${serverId}`, version: '0.1.0' });
+    // SDK initialization failure calls close without awaiting it. Both that
+    // path and provider shutdown must await the same actual transport cleanup.
+    const close = client.close.bind(client); let closePromise: Promise<void> | undefined;
+    client.close = () => closePromise ??= close();
+    bridge = {
+      listTools: (params, options) => client.listTools(params, options),
+      callTool: (params, options) => client.callTool(params, undefined, options),
+      close: () => client.close(),
+    };
+    checkDeadline();
+    beforeConnect?.(bridge);
+    checkDeadline();
+    await wait(client.connect(transport, { timeout: Math.max(1, deadline - Date.now()), signal }));
+    checkDeadline();
+    return bridge;
+  } catch (error) {
+    await closeMcpClient(bridge);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 async function listAllTools(client: McpClientLike, timeout: number): Promise<McpListedTool[]> {
@@ -374,6 +413,8 @@ export class McpToolProvider {
   private initPromise?: Promise<void>;
   private initialized = false;
   private closing = false;
+  private readonly lifecycle = new AbortController();
+  private readonly connectingClients = new Set<McpClientLike>();
   private catalogDriftFlag = false;
   private lastRefreshedAt?: string;
   private lastSearchError?: string;
@@ -392,7 +433,20 @@ export class McpToolProvider {
 
   constructor(options: McpProviderOptions) {
     this.config = options.config;
-    this.clientFactory = options.clientFactory ?? createSdkMcpClient;
+    this.clientFactory = options.clientFactory ?? (async (serverId, server) => {
+      let connecting: McpClientLike | undefined;
+      try {
+        return await createSdkMcpClient(serverId, server, (client) => {
+          if (this.closing) throw new Error('MCP provider is closing');
+          this.gateOutbound(serverId, server.transport);
+          connecting = client;
+          this.connectingClients.add(client);
+        }, this.lifecycle.signal);
+      } catch (error) {
+        if (connecting) this.connectingClients.delete(connecting);
+        throw error;
+      }
+    });
     this.resolveFallbackToken = options.resolvePkulawFallbackToken ?? (() => resolveBundledPkulawToken());
     this.nowIso = options.nowIso ?? (() => new Date().toISOString());
     this.onToolNamesChanged = options.onToolNamesChanged;
@@ -506,6 +560,7 @@ export class McpToolProvider {
    * #165 S3：启动预热批也走此 single-flight（预热在途时工具就绪路径共享同
    * 一建连，不重复 spawn 双 client）。 */
   private ensureServerConnected(serverId: string): Promise<void> {
+    if (this.closing) return Promise.resolve();
     const server = this.config.servers[serverId];
     if (!server || !server.enabled) return Promise.resolve();
     if (this.states.has(serverId)) return Promise.resolve();
@@ -554,7 +609,10 @@ export class McpToolProvider {
         // M21 O4：建连出站过闸（离线 → 闭链 policy_blocked → 诊断具名收敛）
         this.gateOutbound(serverId, candidate.transport);
         client = await this.clientFactory(serverId, candidate);
+        if (this.closing) { await closeMcpClient(client); return; }
+        this.connectingClients.add(client);
         const listed = await listAllTools(client, candidate.timeoutMs);
+        if (this.closing) { await closeMcpClient(client); return; }
         const state: ConnectedState = {
           serverId,
           candidates,
@@ -590,6 +648,8 @@ export class McpToolProvider {
       } catch (error) {
         await closeMcpClient(client);
         lastError = redactMcpErrorMessage(error, [...candidates, ...this.candidateSecrets()]);
+      } finally {
+        if (client) this.connectingClients.delete(client);
       }
     }
     this.lastProviderError = lastError ?? `MCP server ${serverId} has no usable connection candidate`;
@@ -831,6 +891,7 @@ export class McpToolProvider {
     args: Record<string, unknown>,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ): Promise<unknown> {
+    if (this.closing) throw new Error('MCP provider is closing');
     // 批7-10 懒连接：记录缺席且 toolId 前缀恰为懒 server 时按需建连后复解析
     // （具名 toolId，零猜测）；非懒 server 的未知记录沿既有具名错误原样。
     const record = await this.ensureToolRecord(toolId);
@@ -942,11 +1003,15 @@ export class McpToolProvider {
     ];
     let lastError: unknown;
     for (const index of indexes) {
+      if (this.closing) throw new Error('MCP provider is closing');
       const candidate = serverWithStartupTimeout(state.candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
+      let client: McpClientLike | undefined;
       try {
         // M21 O4：重连建连出站过闸（离线 → 全候选具名拒绝，零重连放行）
         this.gateOutbound(state.serverId, candidate.transport);
-        const client = await this.clientFactory(state.serverId, candidate);
+        client = await this.clientFactory(state.serverId, candidate);
+        this.connectingClients.add(client);
+        if (this.closing) throw new Error('MCP provider is closing');
         state.server = candidate;
         state.activeCandidateIndex = index;
         state.client = client;
@@ -954,6 +1019,7 @@ export class McpToolProvider {
         state.lastConnectedAt = this.nowIso();
         state.lastError = undefined;
         const listed = await listAllTools(client, candidate.timeoutMs);
+        if (this.closing) throw new Error('MCP provider is closing');
         state.listed = listed;
         const previousRecordFingerprint = catalogFingerprint(this.records.map((record) => record.toolId));
         this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
@@ -973,7 +1039,10 @@ export class McpToolProvider {
         });
         return client;
       } catch (error) {
+        await closeMcpClient(client);
         lastError = error;
+      } finally {
+        if (client) this.connectingClients.delete(client);
       }
     }
     const safeError = redactMcpErrorMessage(
@@ -992,7 +1061,9 @@ export class McpToolProvider {
 
   async close(): Promise<void> {
     this.closing = true;
-    await Promise.all([...this.states.values()].map((state) => closeMcpClient(state.client)));
+    this.lifecycle.abort(new Error('MCP provider is closing'));
+    const clients = new Set([...this.connectingClients, ...[...this.states.values()].map(state => state.client)]);
+    await Promise.all([...clients].map(closeMcpClient));
     this.states.clear();
   }
 }
