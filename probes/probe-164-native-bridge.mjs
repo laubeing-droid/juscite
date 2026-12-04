@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import Module, { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
@@ -12,12 +13,17 @@ import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import { makeChecks, REPO_ROOT as repo } from './rig.mjs';
 const root = mkdtempSync(join(tmpdir(), 'juscite-164-native-'));
+const build = join(repo, 'runtime', '.probe-build-164-native-' + process.pid);
+const compiled = spawnSync(process.execPath,
+  [join(repo, 'runtime/node_modules/typescript/bin/tsc'), '-p', join(repo, 'runtime/tsconfig.json'), '--outDir', build],
+  { encoding: 'utf8', windowsHide: true, timeout: 90000 });
+assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
 const require = createRequire(join(repo, 'shell-source/package.json')), { buildSync } = require('esbuild');
 const { check, finish } = makeChecks(), handlers = new Map(), logs = [];
 const dataDir = join(root, 'runtime'), profileDir = join(root, 'profile'), appRoot = join(root, 'app');
 mkdirSync(join(appRoot, 'juscite/dist/cli'), { recursive: true });
 writeFileSync(join(appRoot, 'juscite/package.json'), '{"type":"module"}');
-writeFileSync(join(appRoot, 'juscite/dist/cli/serve-entry.js'), `await import(${JSON.stringify(pathToFileURL(join(repo, 'runtime/dist/cli/serve-entry.js')).href)});`);
+writeFileSync(join(appRoot, 'juscite/dist/cli/serve-entry.js'), `await import(${JSON.stringify(pathToFileURL(join(build, 'cli/serve-entry.js')).href)});`);
 const env = {
   JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_DELEGATE: 'stub', JUSCITE_OFFICE_PYTHON: 'py',
   DSH_HOME: join(root, 'dsh'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_DOCS_DB: join(root, 'docs.db'),
@@ -31,15 +37,16 @@ const load = Module._load, electron = {
   app: { getPath: () => profileDir, getVersion: () => 'synthetic-164' }, ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
   safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from('synthetic:' + value), decryptString: value => value.toString().slice(10) },
 };
-let RuntimeSupervisor, PluginManifestOwner, SettingsStore, createBackupBridge, registerIpc, backupRecoveryPath;
+let RuntimeSupervisor, PluginManifestOwner, McpConfigurationOwner, SettingsStore, createBackupBridge, registerIpc, backupRecoveryPath;
 try {
-  for (const name of ['runtime-client', 'plugin-manifest', 'settings', 'backup-bridge', 'ipc']) buildSync({
+  for (const name of ['runtime-client', 'plugin-manifest', 'mcp-configuration', 'settings', 'backup-bridge', 'ipc']) buildSync({
     entryPoints: [join(repo, 'shell-source/src/main', name + '.ts')], platform: 'node', format: 'cjs', bundle: true,
     external: ['electron'], outfile: join(root, name + '.cjs'), logLevel: 'error',
   });
   Module._load = function (name, parent, isMain) { return name === 'electron' ? electron : load.call(this, name, parent, isMain); };
   ({ RuntimeSupervisor } = require(join(root, 'runtime-client.cjs')));
   ({ PluginManifestOwner } = require(join(root, 'plugin-manifest.cjs')));
+  ({ McpConfigurationOwner } = require(join(root, 'mcp-configuration.cjs')));
   ({ SettingsStore } = require(join(root, 'settings.cjs')));
   ({ createBackupBridge, backupRecoveryPath } = require(join(root, 'backup-bridge.cjs')));
   ({ registerIpc } = require(join(root, 'ipc.cjs')));
@@ -49,14 +56,21 @@ writeFileSync(bundled, JSON.stringify({ version: 1, plugins: [{ source: join(rep
 const manifest = new PluginManifestOwner({ dataDir, bundledPath: bundled });
 const settings = new SettingsStore(profileDir); settings.prepareSecrets();
 const KEY = 'SYNTHETIC-164-PRIVATE-KEY', PASSWORD = 'Synthetic-164-password';
+const MCP_KEY = 'SYNTHETIC-164-MCP-PRIVATE', CURRENT_MCP_KEY = 'SYNTHETIC-164-CURRENT-MCP';
+const mcp = new McpConfigurationOwner(join(root, 'private', 'mcp.json'));
+const mcpDocument = (key, timeoutMs, port, enabled = true) => ({ enabled: false, search: { mode: 'search', topKMax: 9 }, primaryLegalSource: 'wk', servers: {
+  synthetic: { enabled, transport: 'streamable-http', url: `http://127.0.0.1:${port}/mcp?token=${key}`, headers: { Authorization: 'Bearer ' + key }, env: { SYNTHETIC_CREDENTIAL: key }, timeoutMs, prewarm: false, trustedWorkspaceRoots: [join(root, 'trusted')] },
+  stdio: { enabled: false, command: process.execPath, args: ['--token', key], env: { SYNTHETIC_CREDENTIAL: key }, timeoutMs },
+} });
+mcp.set(JSON.stringify(mcpDocument(MCP_KEY, 1200, 1)));
 settings.patch({ theme: 'light', agents: { juscite: { dataDir, apiKey: KEY } } });
 let native, bridge, setterFailure = false, pickerCancelled = false;
 const keychain = new Map();
 const mount = () => {
   native = new RuntimeSupervisor({ appRoot, nodeExecutable: join(repo, 'vendor/node-runtime/node.exe'), dataDir, preferredPort: 0, approvalPolicy: 'auto',
     pluginsManifestPath: () => manifest.ensure(), maintenanceBlocked: () => existsSync(backupRecoveryPath(dataDir)),
-    provider: () => ({}), onChildMessage: async () => null, onLog: line => logs.push(line) });
-  bridge = createBackupBridge({ dataDir, pluginRoot: join(repo, 'plugins/dsh-engine/workspace'), python: 'py', runtime: native, manifest,
+    provider: () => ({ apiKey: '', baseUrl: '', model: '', endpointFormat: 'chat_completions' }), onChildMessage: async () => null, onLog: line => logs.push(line) });
+  bridge = createBackupBridge({ dataDir, pluginRoot: join(repo, 'plugins/dsh-engine/workspace'), python: 'py', runtime: native, manifest, mcpConfiguration: mcp,
     getSettings: () => settings.get(), applySettings: value => { settings.patch(value); if (setterFailure) throw new Error('synthetic setter refusal'); },
     chooseOutputDirectory: async () => pickerCancelled ? null : join(root, 'exports'),
     keychain: { get: async name => keychain.get(name) ?? null, set: async (name, value) => { keychain.set(name, value); }, delete: async name => { keychain.delete(name); } } });
@@ -108,6 +122,9 @@ try {
   check('ipc-export', 'actual IPC export traverses P async job and real Python ZIP', existsSync(exportedJob.result.archive));
   const zip = require('node:child_process').spawnSync('py', ['-3', '-c', 'import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); b=[z.read(n) for n in z.namelist()]; assert not any(sys.argv[2].encode() in x for x in b); assert any(b"light" in x for x in b)', exportedJob.result.archive, KEY], { windowsHide: true });
   check('native-settings-export', 'native owner includes shell preferences and excludes current credential bytes', zip.status === 0);
+  const mcpZip = require('node:child_process').spawnSync('py', ['-3', '-c', 'import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); b=[z.read(n) for n in z.namelist()]; assert not any(sys.argv[2].encode() in x for x in b); p=json.loads(z.read("stores/mcp-settings/snapshot.json")); assert p["servers"]["synthetic"]["timeoutMs"]==1200; assert "url" not in p["servers"]["synthetic"]; assert "args" not in p["servers"]["stdio"]', exportedJob.result.archive, MCP_KEY], { windowsHide: true, encoding: 'utf8' });
+  check('MCP-public-export', 'actual ZIP contains MCP preferences without header/env/URL/query/command arguments', mcpZip.status === 0);
+  mcp.set(JSON.stringify(mcpDocument(CURRENT_MCP_KEY, 8800, 2, false)));
   await request(profilePath, profile('SYNTHETIC-LOCAL-PROFILE')); settings.patch({ theme: 'dark' });
   const localManifest = manifest.get(); localManifest.plugins[0].config.appearance = 'local'; manifest.set(localManifest);
   const job = await prepare(exportedJob.result.archive), originalPid = native.processId();
@@ -125,14 +142,19 @@ try {
   await login();
   check('data-and-public-config', 'profile, shell appearance and plugin preferences use their actual owners', (await request(profilePath)).data.profile.name === 'SYNTHETIC-ARCHIVED-PROFILE' && settings.get().theme === 'light' && manifest.get().plugins[0].config.appearance === 'archive');
   check('credentials-stay-current', 'restore preserves private credentials and installed source identity', settings.runtime().apiKey === KEY && manifest.get().plugins[0].source === join(repo, 'plugins/dsh-engine/workspace'));
+  const restoredMcp = JSON.parse(mcp.get(true).content);
+  check('MCP-owner-restore', 'MCP preferences restore through their actual native file owner', restoredMcp.servers.synthetic.timeoutMs === 1200 && restoredMcp.servers.stdio.timeoutMs === 1200);
+  check('MCP-authorities-stay-current', 'restoring preferences preserves current credentials, URL, argv, workspace authority and disabled state', restoredMcp.servers.synthetic.headers.Authorization === 'Bearer ' + CURRENT_MCP_KEY && restoredMcp.servers.synthetic.url.includes(':2/') && restoredMcp.servers.stdio.args[1] === CURRENT_MCP_KEY && restoredMcp.servers.synthetic.enabled === false && restoredMcp.enabled === false);
   await stepUp(); await action({ action: 'rollback', path: restored.rollback }); await ready(); await login();
   check('native-manual-rollback', 'manual rollback follows the same native stop/write/configuration/audit/restart path', (await request(profilePath)).data.profile.name === 'SYNTHETIC-LOCAL-PROFILE' && settings.get().theme === 'dark');
+  check('MCP-manual-rollback', 'the same rollback point restores prior MCP public preferences', JSON.parse(mcp.get(true).content).servers.synthetic.timeoutMs === 8800);
 
   const brokenJob = await prepare(exportedJob.result.archive); await stepUp(); setterFailure = true;
   const failed = await invoke('backup:action', { action: 'apply', job: brokenJob });
   check('failure-blocks', 'failed configuration recovery persists a restart lock and leaves owned runtime stopped', !failed.ok && failed.code === 'backup_rollback_failed' && bridge.blocked() && !native.isReady());
   const journal = readFileSync(backupRecoveryPath(dataDir), 'utf8');
   check('journal-no-secrets', 'durable recovery context contains no password, session cookie or API key', !journal.includes(KEY) && !journal.includes(PASSWORD) && !journal.includes('juscite_access'));
+  check('MCP-recovery-projection', 'durable recovery keeps MCP public preferences without any old or current credential', !journal.includes(MCP_KEY) && !journal.includes(CURRENT_MCP_KEY) && JSON.parse(journal).mcp.servers.synthetic.timeoutMs === 8800);
   await bridge.close(); await native.stop(); setterFailure = false;
   mount();
   await assert.rejects(native.start(), /备份恢复/);
@@ -147,6 +169,7 @@ try {
   await stepUp();
   const recovered = await action({ action: 'recover' }); await ready(); await login();
   check('offline-real-recovery', 'new controller restores the verified pre-operation point through actual worker and owners', recovered.restarted && !bridge.blocked() && (await request(profilePath)).data.profile.name === 'SYNTHETIC-LOCAL-PROFILE' && settings.get().theme === 'dark');
+  check('MCP-offline-recovery', 'persisted recovery restores public MCP preferences while keeping current credentials', JSON.parse(mcp.get(true).content).servers.synthetic.timeoutMs === 8800 && mcp.get(true).content.includes(CURRENT_MCP_KEY));
   const verified = await request('/v1/juscite.audit.ledger/verify');
   check('audit-chain', 'actual restored audit chain verifies after native completion and offline repair', verified.ok && verified.data.ok === true);
   check('private-manifest-not-bundle', 'public configuration writes keep the shipped default manifest immutable', JSON.parse(readFileSync(bundled, 'utf8')).plugins[0].config.appearance === 'archive' && manifest.path !== bundled);
@@ -160,5 +183,7 @@ try {
   await bridge?.close(); await native?.stop();
   assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep + 'juscite-164-native-'));
   rmSync(root, { recursive: true, force: true, maxRetries: 8 });
+  assert.equal(resolve(build, '..'), resolve(repo, 'runtime'));
+  rmSync(build, { recursive: true, force: true, maxRetries: 8 });
 }
 process.exitCode = finish('PROBE-164-NATIVE-BRIDGE');

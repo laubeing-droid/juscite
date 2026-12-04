@@ -16,7 +16,7 @@ const credentialField = name => /(?:apikey|password|passwd|secret|token|authoriz
 export function sanitizeBackupConfiguration(value) {
   if (Array.isArray(value)) return value.map(sanitizeBackupConfiguration)
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
-    .filter(([key]) => !credentialField(key)).map(([key, item]) => [key, sanitizeBackupConfiguration(item)]))
+    .filter(([key]) => !credentialField(key) && !projectionFields.has(key)).map(([key, item]) => [key, sanitizeBackupConfiguration(item)]))
   if (typeof value === 'string' && /^https?:\/\//i.test(value)) {
     try {
       const url = new URL(value)
@@ -26,6 +26,30 @@ export function sanitizeBackupConfiguration(value) {
     } catch { return value }
   }
   return value
+}
+
+/** Closed MCP preferences: no credentials, executable arguments, addresses,
+ * workspace authority or activation state may enter an archive. */
+export function sanitizeMcpPreferences(value = {}) {
+  const search = {}, input = value.search || {}
+  if (typeof input.enabled === 'boolean') search.enabled = input.enabled
+  if (['direct', 'search', 'auto'].includes(input.mode)) search.mode = input.mode
+  for (const key of ['autoThresholdToolCount', 'topKDefault', 'topKMax', 'minScore']) {
+    if (typeof input[key] === 'number' && Number.isFinite(input[key]) && input[key] >= 0) search[key] = input[key]
+  }
+  if (input.bm25 && typeof input.bm25 === 'object') {
+    search.bm25 = Object.fromEntries(['k1', 'b'].filter(key => typeof input.bm25[key] === 'number'
+      && Number.isFinite(input.bm25[key]) && input.bm25[key] >= 0).map(key => [key, input.bm25[key]]))
+  }
+  const servers = {}
+  for (const [id, server] of Object.entries(value.servers || {})) {
+    if (!server || typeof server !== 'object' || Array.isArray(server)) continue
+    const row = {}
+    if (typeof server.timeoutMs === 'number' && Number.isFinite(server.timeoutMs) && server.timeoutMs > 0) row.timeoutMs = server.timeoutMs
+    if (typeof server.prewarm === 'boolean') row.prewarm = server.prewarm
+    Object.defineProperty(servers, id, { value: row, enumerable: true, configurable: true, writable: true })
+  }
+  return { search, servers, ...(['pkulaw', 'wk'].includes(value.primaryLegalSource) ? { primaryLegalSource: value.primaryLegalSource } : {}) }
 }
 
 /** Called by the shell before applying returned public configuration through its owners. */
@@ -59,13 +83,31 @@ export function backupRequestOwner(request) {
 const pinnedConfigurationFields = new Set(['source', 'dataDir', 'dbPath', 'sqlitePath', 'binaryPath', 'codexBinaryPath',
   'pythonLauncher', 'packageRoot', 'repoRoot', 'anonymizerRoot', 'vaultDir', 'customRoot', 'trashRoot', 'mirrorRoot',
   'workspaceRoot', 'defaultWorkspaceRoot', 'activeWorkspaceRoot', 'workspaces', 'baseUrl', 'endpoint', 'providerId', 'bundledSource', 'installedSource'])
-const projectionFields = new Set(['credentialsRedacted', 'credentialStatus', 'accessProtectionConfigured'])
+const projectionFields = new Set(['credentialsRedacted', 'credentialStatus', 'accessProtectionConfigured', 'nativeAudit'])
 /** Merge public preferences while keeping current credentials and installed identities. */
 export function mergeRestoredConfiguration(current, incoming, { restoreKey, mode }) {
-  if (!['plugins', 'shell-settings'].includes(restoreKey) || !['merge', 'replace'].includes(mode)) {
+  if (!['plugins', 'shell-settings', 'mcp-settings'].includes(restoreKey) || !['merge', 'replace'].includes(mode)) {
     throw errorOf('backup_configuration_invalid', '公共配置恢复类型或模式不受支持。')
   }
   const skipped = []
+  if (restoreKey === 'mcp-settings') {
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) || !incoming.servers
+      || typeof incoming.servers !== 'object' || Array.isArray(incoming.servers)) throw errorOf('backup_configuration_invalid', 'MCP 公共偏好形态不受支持。')
+    const saved = sanitizeMcpPreferences(incoming), value = structuredClone(current)
+    const preferences = (local, restored) => {
+      const output = { ...local }
+      for (const [key, item] of Object.entries(restored)) if (mode === 'replace' || output[key] === undefined) output[key] = structuredClone(item)
+      return output
+    }
+    value.search = preferences(value.search || {}, saved.search)
+    if (saved.search.bm25) value.search.bm25 = preferences(current.search?.bm25 || {}, saved.search.bm25)
+    for (const [id, row] of Object.entries(saved.servers)) {
+      if (!Object.hasOwn(value.servers || {}, id)) skipped.push('mcp.servers:' + id)
+      else value.servers[id] = preferences(value.servers[id], row)
+    }
+    if (saved.primaryLegalSource && (mode === 'replace' || value.primaryLegalSource === undefined)) value.primaryLegalSource = saved.primaryLegalSource
+    return { value, skipped }
+  }
   const protectedContent = value => value && typeof value === 'object'
     && Object.entries(value).some(([key, item]) => credentialField(key) || pinnedConfigurationFields.has(key) || protectedContent(item))
   const merge = (local, saved, path = '') => {
@@ -143,7 +185,7 @@ export async function prepareBackupRollback({ stores, path, rollbackDirectory, s
 
 /** Read active owner projections; manifest location is injected by the assembly owner. */
 export async function collectBackupAssets({ dataDir, manifestPath = process.env.JUSCITE_PLUGINS_MANIFEST,
-  shellSettingsSnapshot, requestOwner, baseStores = backupStores(dataDir) }) {
+  shellSettingsSnapshot, mcpSettingsSnapshot, requestOwner, baseStores = backupStores(dataDir) }) {
   if (!manifestPath || !isAbsolute(manifestPath) || !existsSync(manifestPath)) {
     throw errorOf('backup_manifest_authority_missing', '未取得当前插件清单位置，不能完整备份用户资产。', 503)
   }
@@ -152,6 +194,9 @@ export async function collectBackupAssets({ dataDir, manifestPath = process.env.
     'plugin-configuration': { kind: 'configuration', restoreKey: 'plugins', value: sanitizeBackupConfiguration(manifest) } }
   if (shellSettingsSnapshot !== undefined) stores['shell-settings'] = {
     kind: 'configuration', restoreKey: 'shell-settings', value: sanitizeBackupConfiguration(shellSettingsSnapshot),
+  }
+  if (mcpSettingsSnapshot !== undefined) stores['mcp-settings'] = {
+    kind: 'configuration', restoreKey: 'mcp-settings', value: sanitizeMcpPreferences(mcpSettingsSnapshot),
   }
   const readOwner = requestOwner || (path => backupRequestOwner()(path))
   const enabled = new Set((manifest.plugins || []).filter(row => row.disabled !== true).map(row => basename(row.source.replaceAll('\\', '/'))))
@@ -183,6 +228,34 @@ export async function collectBackupAssets({ dataDir, manifestPath = process.env.
       credentialTables: scope.credentialTables }
     stores['knowledge-files'] = { kind: 'directory', path: scope.dataDir, ownerPid: scope.pid,
       exclude, excludePrefixes: ['.ks-ready-'], nestedDatabaseNames: scope.nestedDatabaseNames, knowledgeWikiFiles: true }
+  }
+  if (enabled.has('workspace')) {
+    const scope = await readOwner('/api/juscite-workspace/privacy/backup-scope')
+    if (scope.ok !== true || scope.owner !== 'juscite-workspace' || scope.version !== 1) throw errorOf('backup_owner_unavailable', '脱敏自有资产的存储权威尚未就绪。', 503)
+    for (const [group, kind, names] of [
+      ['databases', 'database', ['privacy-sources', 'privacy-vault']],
+      ['directories', 'directory', ['privacy-source-files', 'compliance-tasks']],
+    ]) for (const name of names) {
+      const spec = scope[group]?.[name]
+      if (spec?.kind !== kind || typeof spec.path !== 'string' || !isAbsolute(spec.path)) throw errorOf('backup_owner_unavailable', '脱敏自有资产的位置未完整解析。', 503)
+      stores[name] = { kind, path: spec.path }
+    }
+    const rules = scope.files?.['privacy-global-rules']
+    if (rules) {
+      if (rules.kind !== 'file' || typeof rules.path !== 'string' || !isAbsolute(rules.path)) throw errorOf('backup_owner_unavailable', '脱敏全局规则位置未完整解析。', 503)
+      stores['privacy-global-rules'] = { kind: 'file', path: rules.path }
+    }
+    // Only the P-owned stores above are collected. Never traverse the independent
+    // vault, including when a user located it underneath another backed-up tree.
+    const workspace = manifest.plugins.find(row => basename(row.source.replaceAll('\\', '/')) === 'workspace' && row.disabled !== true)
+    const privateVault = workspace?.config?.documentReview?.vaultDir
+    const excluded = [scope.derivedRules?.path, privateVault, ...(scope.excluded || []).map(row => row.path)]
+      .filter(path => typeof path === 'string' && isAbsolute(path))
+    for (const spec of Object.values(stores).filter(row => row.kind === 'directory')) for (const path of excluded) {
+      const part = relative(spec.path, path)
+      if (!part) throw errorOf('backup_scope_conflict', '业务目录与独立脱敏缓存目录重合，请分别设置存储位置。', 409)
+      if (!part.startsWith('..') && !isAbsolute(part)) spec.exclude = [...new Set([...(spec.exclude || []), part.replaceAll('\\', '/')])]
+    }
   }
   return stores
 }
@@ -270,8 +343,8 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   const stateDir = join(dataDir, 'backup-jobs')
   const rollbackDirectory = join(dataDir, 'rollback-points')
   const live = new Map()
-  const captureStores = (shellSettingsSnapshot, owner = requestOwner) => (manifestPath || process.env.JUSCITE_PLUGINS_MANIFEST)
-    ? collectBackupAssets({ dataDir, manifestPath, shellSettingsSnapshot, requestOwner: owner, baseStores: stores })
+  const captureStores = (shellSettingsSnapshot, owner = requestOwner, mcpSettingsSnapshot) => (manifestPath || process.env.JUSCITE_PLUGINS_MANIFEST)
+    ? collectBackupAssets({ dataDir, manifestPath, shellSettingsSnapshot, mcpSettingsSnapshot, requestOwner: owner, baseStores: stores })
     : Promise.resolve(stores)
   const pathOf = id => {
     if (!/^backup_[a-f0-9-]{36}$/.test(id)) throw errorOf('invalid_request', '备份作业编号无效。')
@@ -295,7 +368,7 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
       ? { operation, stores, target }
       : { operation: 'prepare', stores, staging: target, archive: params.archivePath, mode: params.mode }
     holder.done = Promise.resolve().then(async () => {
-      request.stores = await captureStores(params.shellSettingsSnapshot, owner)
+      request.stores = await captureStores(params.shellSettingsSnapshot, owner, params.mcpSettingsSnapshot)
       // A prepare request may not carry shell preferences. Register its fixed
       // configuration kind for validation only; maintenance captures the actual
       // current shell snapshot before creating any rollback point or writing.

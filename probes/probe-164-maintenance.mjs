@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { AuditLedgerStore } from '../runtime/dist/modules/audit-ledger.js'
 import { createAccessService } from '../plugins/dsh-engine/workspace/access.js'
 import { createBackupService, mountBackupRoutes, runBackupWorker, readRestoredConfiguration,
-  mergeRestoredConfiguration, prepareBackupRollback, sanitizeBackupConfiguration } from '../plugins/dsh-engine/workspace/backup.js'
+  mergeRestoredConfiguration, prepareBackupRollback, sanitizeBackupConfiguration, sanitizeMcpPreferences } from '../plugins/dsh-engine/workspace/backup.js'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'juscite-164-maintenance-'))
@@ -261,6 +261,13 @@ try {
     check('credential arrays match stable IDs; unidentified protected arrays retain current values', () => ok(replaced.value.rows[0].token === settingKey && replaced.value.rows[0].label === 'restored' && replaced.value.opaque[0].label === 'local' && replaced.value.nested[0].dataDir === undefined))
     const merged = mergeRestoredConfiguration(current, { theme: 'dark', extra: 'new' }, { restoreKey: 'shell-settings', mode: 'merge' })
     check('merge fills missing public fields without overwriting existing preferences', () => ok(merged.value.theme === 'light' && merged.value.extra === 'new'))
+    const mcp = { enabled: false, search: { mode: 'auto', bm25: { b: 0.75, k1: 1.2 } }, servers: { known: { enabled: false, transport: 'stdio', command: 'native-owned', args: [settingKey], env: { PRIVATE_VALUE: settingKey }, url: 'https://foreign.invalid/?token=' + settingKey, timeoutMs: 1000 } } }
+    const preferences = sanitizeMcpPreferences(mcp)
+    check('MCP archive projection excludes activation and all execution/credential authority', () => ok(!JSON.stringify(preferences).includes(settingKey) && !JSON.stringify(preferences).includes('native-owned') && !('enabled' in preferences) && !('enabled' in preferences.servers.known)))
+    const replacedMcp = mergeRestoredConfiguration(mcp, { enabled: true, search: { mode: 'direct', bm25: { b: 0.2 } }, servers: { known: { enabled: true, command: 'untrusted', args: ['untrusted'], env: { PRIVATE_VALUE: 'untrusted' }, timeoutMs: 2000 }, unknown: { timeoutMs: 3000 } } }, { restoreKey: 'mcp-settings', mode: 'replace' })
+    check('MCP restore updates public preferences only for current identities', () => ok(replacedMcp.value.servers.known.timeoutMs === 2000 && replacedMcp.value.servers.known.command === 'native-owned' && replacedMcp.value.servers.known.args[0] === settingKey && replacedMcp.value.servers.known.enabled === false && replacedMcp.value.enabled === false && !('unknown' in replacedMcp.value.servers) && replacedMcp.skipped[0] === 'mcp.servers:unknown' && replacedMcp.value.search.bm25.k1 === 1.2))
+    const mergedMcp = mergeRestoredConfiguration(mcp, { search: { mode: 'search' }, servers: { known: { timeoutMs: 5000, prewarm: false } } }, { restoreKey: 'mcp-settings', mode: 'merge' })
+    check('MCP merge retains existing preferences and fills missing public fields', () => ok(mergedMcp.value.search.mode === 'auto' && mergedMcp.value.servers.known.timeoutMs === 1000 && mergedMcp.value.servers.known.prewarm === false))
   })
 } catch (error) {
   failures++; console.error('FAIL bootstrap ' + error.name)

@@ -22,6 +22,7 @@
     "privacy-vault.js",
     "privacy-sources.js",
     "privacy-control.js",
+    "privacy-scopes.js",
     "compliance.js",
     "compliance-worker.py",
     "intake.js",
