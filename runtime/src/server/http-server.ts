@@ -635,6 +635,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 快照，渲染端不得据此停止等候）| 'final'（挂载完成/装配失败，空集也是终
   // 结；face 缺省='final' 保兼容）。单插件故障照实落 error 行，其余插件继续。
   router.get('/v1/dsh/client-bundles', async () => {
+    // Capture phase with the directory, before asynchronous file reads. A late
+    // mount must not label this earlier partial directory as final.
+    const phase = effectiveCtx.dshClientBundlesPhase?.() ?? 'final';
     const entries = effectiveCtx.dshClientBundles?.() ?? [];
     const bundles = await Promise.all(
       entries.map(async (entry) => {
@@ -651,7 +654,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         }
       }),
     );
-    return { bundles, phase: effectiveCtx.dshClientBundlesPhase?.() ?? 'final' };
+    return { bundles, phase };
   });
 
   // #122 步3（验收②，2026-11-24）：DSH 插件路由真实 HTTP 分派——I-1 表尾追加
