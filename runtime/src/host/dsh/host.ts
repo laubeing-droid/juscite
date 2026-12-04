@@ -509,7 +509,9 @@ export class DshPluginHost {
   private async mountRow(pkgDir: string, manifest: DshPackageManifestLite, row: PatchRow, manifestConfig?: Record<string, unknown>): Promise<DshPluginReport> {
     const notes: string[] = [];
     // 1) staging（拷贝 + junction shim）
+    this.opts.logger?.info?.(`[dsh-host-phase] stage-before plugin=${manifest.name} at_ms=${Date.now()}`);
     const stageDir = await this.stage(pkgDir, manifest.name, manifest.dependencies);
+    this.opts.logger?.info?.(`[dsh-host-phase] stage-after plugin=${manifest.name} at_ms=${Date.now()}`);
     // 2) 入口解析（main/exports['.']；index.js 兜底）
     const entryRel = entryOf(manifest, stageDir);
     const entryAbs = join(stageDir, entryRel);
@@ -517,6 +519,7 @@ export class DshPluginHost {
     let mod: Record<string, unknown>;
     try {
       mod = (await import(pathToFileURL(entryAbs).href)) as Record<string, unknown>;
+      this.opts.logger?.info?.(`[dsh-host-phase] import-after plugin=${manifest.name} at_ms=${Date.now()}`);
     } catch (err) {
       throw new DshBridgeError('bridge_plugin_failed', `import of ${manifest.name} (entry ${entryRel}) failed: ${String((err as Error)?.message ?? err)}`);
     }
@@ -595,6 +598,7 @@ export class DshPluginHost {
     this.host.register(runtimeModule);
     const report: DshPluginReport = { module: pluginId, plugin: dshName, rowId: row.id, sourceDir: pkgDir, status: 'failed', tools: [], commands: [], notes };
     try {
+      this.opts.logger?.info?.(`[dsh-host-phase] start-before plugin=${manifest.name} at_ms=${Date.now()}`);
       const started = await this.host.start({});
       const fail = started.failed.find((f) => f.id === pluginId);
       if (fail) {
