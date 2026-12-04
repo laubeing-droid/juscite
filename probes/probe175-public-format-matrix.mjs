@@ -69,7 +69,7 @@ if (process.argv[2] !== '--worker') {
   const directChildren = () => {
     // Read only our live worker's direct children. Never seed a walk/kill with an old PID.
     if (process.platform !== 'win32') throw Error('this Windows public-stage receipt requires Win32 process metadata');
-    const script = `$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${process.pid}' | Where-Object ProcessId -ne $PID | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CreationDate) | ConvertTo-Json -Compress`;
+    const script = `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding; @(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${process.pid}' | Where-Object ProcessId -ne $PID | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CreationDate) | ConvertTo-Json -Compress`;
     const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { env: process.env, cwd: root, windowsHide: true, encoding: 'utf8', timeout: 10000 });
     if (result.error) throw result.error; assert.equal(result.status, 0, result.stderr);
     const value = JSON.parse(result.stdout.trim() || '[]'); return Array.isArray(value) ? value : [value];
