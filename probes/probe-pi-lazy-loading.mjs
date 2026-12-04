@@ -39,9 +39,9 @@ if(!args.includes('--worker')){
  const check=(id,work)=>{work();results.push({id,status:'PASS'});console.log('PASS '+id)}
  const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return{promise,resolve}}
  const entered=deferred(),release=deferred(),key=Symbol.for('juscite.synthetic.pi.lazy.hold')
- let aiLoads=0,coreLoads=0,aiRootLoads=0,fetchCalls=0,held=false,server,origin
+ let aiLoads=0,coreLoads=0,aiRootLoads=0,fetchCalls=0,held=false,holdEnabled=false,server,origin
  const nativeFetch=globalThis.fetch
- globalThis[key]=()=>{held=true;entered.resolve();return release.promise}
+ globalThis[key]=()=>{if(!holdEnabled)return;held=true;entered.resolve();return release.promise}
  const hook=registerHooks({load(url,context,next){
   const result=next(url,context),path=url.replaceAll('\\','/')
   if(path.includes('/@earendil-works/pi-ai/'))aiLoads++
@@ -81,6 +81,7 @@ if(!args.includes('--worker')){
   }
   const bundle=createPiModels(settings,catalog),delegate=new PiDelegate(bundle,{settings,modelCatalog:catalog,tools:[]});delegates.push(delegate)
   if(mode==='cancel')check(plans.cancel[2],()=>{assert.deepEqual(bundle.catalogModels.map(x=>x.id),[model]);assert.deepEqual(delegate.providersFace(),{configured:true,providers:[{id:'juscite-pi',name:'Juscite (Pi)',models:[model]}]});assert.equal(aiLoads+coreLoads,0)})
+  holdEnabled=true
   const a=collect('A','PI-LAZY-A-CANCEL'),b=collect('B','PI-LAZY-B1'),c=collect('C','PI-LAZY-C1')
   if(mode==='cancel')pending.push(delegate.execute(a.input))
   else pending.push(delegate.execute(b.input),delegate.execute(c.input))
@@ -101,7 +102,8 @@ if(!args.includes('--worker')){
    release.resolve();await Promise.all(pending)
    check(plans.concurrent[2],()=>{assert.equal(hits.length,2);assert.deepEqual(hits.map(x=>x.marker).sort(),['PI-LAZY-B1','PI-LAZY-C1']);assert.ok(hits.every(x=>x.path==='/v1/chat/completions'&&x.body.model===model&&x.authorizationPresent))})
    check(plans.concurrent[3],()=>{assert.equal(delegate.agents.size,2);assert.notEqual(delegate.agents.get('B').agent,delegate.agents.get('C').agent);for(const col of[b,c]){assert.ok(col.items.size>0);assert.ok([...col.items.values()].every(x=>x.threadId===col.input.threadId));assert.ok([...col.items.values()].some(x=>x.kind==='assistant_text'&&x.text==='reply-'+col.input.prompt));assert.ok(col.events.some(x=>x.kind==='assistant_text_delta'))}})
-   check(plans.concurrent[4],()=>{assert.equal(aiRootLoads,1);assert.equal(settled,true);assert.deepEqual(bundle.catalogModels.map(x=>x.id),[model])})
+   const sdkModels=await first,sdkModelsAgain=await bundle.ensureModels()
+   check(plans.concurrent[4],()=>{assert.equal(sdkModels,sdkModelsAgain);assert.equal(aiRootLoads,1);assert.equal(settled,true);assert.deepEqual(sdkModels.getModels().map(x=>x.id),bundle.catalogModels.map(x=>x.id))})
    const next=collect('B','PI-LAZY-B2');await delegate.execute(next.input)
    check(plans.concurrent[5],()=>{assert.equal(hits.length,3);const body=text(hits[2].body);assert.ok(body.includes('PI-LAZY-B1')&&body.includes('reply-PI-LAZY-B1')&&body.includes('PI-LAZY-B2'));assert.ok(!body.includes('PI-LAZY-C1'));assert.ok([...next.items.values()].some(x=>x.kind==='assistant_text'&&x.text==='reply-PI-LAZY-B2'))})
   }
