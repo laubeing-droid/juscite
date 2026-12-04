@@ -332,12 +332,13 @@ function main(): void {
     summarizer: (head: TurnItem[], signal?: AbortSignal) => piDelegate!.summarizeItems(head, signal),
     pendingIntent: (threadId: string): boolean => pendingCompactions.has(threadId) || compactionBusy.has(threadId),
     runPending: async (threadId: string): Promise<boolean> => {
-      if (!pendingCompactions.delete(threadId)) return false;
+      const scheduled = pendingCompactions.delete(threadId);
+      if (!scheduled && !compactionHooks.overBudget(threadId)) return false;
       if (compactionBusy.has(threadId)) return false;
       compactionBusy.add(threadId);
       try {
         await compactThread(store, bus, threadId, {
-          reason: 'scheduled compaction (accepted while busy)',
+          reason: scheduled ? 'scheduled compaction (accepted while busy)' : 'automatic context budget exceeded',
           summarizer: piDelegate ? piDelegate.summarizeItems.bind(piDelegate) : undefined,
         });
         return true;
@@ -346,10 +347,14 @@ function main(): void {
       }
     },
     overBudget: (threadId: string): boolean => {
-      const committed = store.listTurnsOfThread(threadId).filter((t) => t.status !== 'queued' && t.status !== 'running');
+      // Count the current input, while compactThread itself folds only committed turns.
+      const contextTurns = store.listTurnsOfThread(threadId).filter((t) => t.status !== 'queued');
       const items: TurnItem[] = [];
-      for (const t of committed) items.push(...store.listItemsOfTurn(t.id));
-      return estimateItems(items) > COMPACT_AUTO_THRESHOLD_TOKENS;
+      for (const t of contextTurns) items.push(...store.listItemsOfTurn(t.id));
+      let latest: TurnItem | undefined;
+      for (const item of items) if (item.kind === 'compaction') latest = item;
+      const covered = new Set<string>(latest ? (((latest as unknown as Record<string, unknown>).sourceItemIds as string[] | undefined) ?? []) : []);
+      return estimateItems(items.filter((item) => !covered.has(item.id) && item.kind !== 'error' && (item.kind !== 'compaction' || item === latest))) > COMPACT_AUTO_THRESHOLD_TOKENS;
     },
   };
   // B5 ①②: external MCP provider (pkulaw etc.). Config failures are named
