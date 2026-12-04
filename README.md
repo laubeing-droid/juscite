@@ -11,7 +11,7 @@ electron-builder 打包（NSIS + 便携 zip，现行交付=0.4.0，见 docs/inte
 ## 目录
 
 ```
-runtime/       shim runtime（TS，Node ESM）——被壳以 Electron+RUN_AS_NODE spawn
+runtime/       shim runtime（TS，Node ESM）——由壳以随包私有 Node 26 托管
 shell-source/  壳重建源码工程（renderer/main/preload；gate shellbuild+shellmain 接管交付面）
 packaging/     electron-builder 配置与脚本（资产正本 assets-src/ 哈希基线/组装链）
 probes/        验收探针（对应 docs/feature-checklist.md）
