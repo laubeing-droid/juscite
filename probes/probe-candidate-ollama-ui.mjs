@@ -30,7 +30,7 @@ for (const [key, part] of Object.entries({ HOME: 'home', USERPROFILE: 'home', AP
 }
 const ps = command => {
   const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from("$ErrorActionPreference='Stop';" + command, 'utf16le').toString('base64')],
+    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from("$ErrorActionPreference='Stop';[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;" + command, 'utf16le').toString('base64')],
     { env, cwd: root, windowsHide: true, encoding: 'utf8', timeout: 15000 });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
