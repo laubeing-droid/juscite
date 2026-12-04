@@ -50,14 +50,16 @@ try {
       return { status: reply.status, value: await reply.json(), setCookie: reply.headers.get('set-cookie') || '' };
     };
     const peerLogin = async password => { const reply = await peer(prefix + 'login', { username: renamed, password }); assert.equal(reply.status, 200); return reply.setCookie.split(';')[0]; };
-    const dismissSetup = async () => { const dialog = page.getByRole('dialog').filter({ has: page.locator('#initial-setup-title') }); if (await dialog.isVisible()) await button('关闭', dialog).first().click(); };
+    const dismissSetup = async () => { const dialog = page.getByRole('dialog').filter({ has: page.locator('#initial-setup-title') }); if (await dialog.isVisible()) { await button('关闭', dialog).first().click(); await dialog.waitFor({ state: 'hidden' }); } };
     const profile = async () => { await dismissSetup(); const tabs = page.getByRole('tablist', { name: '设置分类', exact: true }); if (!await tabs.isVisible()) await button('设置', page.locator('[data-u6-activity-rail]')).click(); await tabs.getByRole('tab', { name: '我的资料', exact: true }).click(); await page.locator('[data-access-panel]').waitFor(); };
     const account = async tab => { await button('账户与安全').click(); const dialog = page.getByRole('dialog', { name: '账户与安全', exact: true }); await dialog.getByRole('tab', { name: tab, exact: true }).click(); return dialog; };
     const logout = async () => { await Promise.all([page.waitForEvent('domcontentloaded'), button('退出登录').click()]); await page.getByRole('heading', { name: 'Juscite 访问保护', exact: true }).waitFor(); await label('登录用户名').waitFor(); };
     const loginAttempt = async (user, password, code = '', succeeds = false) => { await label('登录用户名').fill(user); await label('登录密码').fill(password); await label('动态验证码（未开启可留空）').fill(code); if (succeeds) await Promise.all([page.waitForEvent('domcontentloaded'), button('提交').click()]); else await button('提交').click(); };
-    const loggedIn = async () => { await page.getByRole('heading', { name: 'Juscite 访问保护', exact: true }).waitFor({ state: 'hidden' }); await waitForCandidateClients(page); await profile(); };
+    // This fixture never configures a model: each real renderer reload must finish
+    // its asynchronous first-setup UI before we close it and navigate to settings.
+    const loggedIn = async () => { await page.getByRole('heading', { name: 'Juscite 访问保护', exact: true }).waitFor({ state: 'hidden' }); await waitForCandidateClients(page); await page.locator('#initial-setup-title').waitFor(); await profile(); };
     const saved = async dialog => { await button('提交', dialog).click(); await dialog.waitFor({ state: 'hidden' }); await button('账户与安全').waitFor(); };
-    await profile();
+    await page.locator('#initial-setup-title').waitFor(); await profile();
     check('initial-default-off', !(await state()).enabled && !existsSync(accountPath));
     await button('设置访问保护').click();
     const setup = async (user, password, confirmation = password) => { await label('用户名（3–32位字母、数字或 . _ -）').fill(user); await label('密码（至少8位）').fill(password); await label('再次输入密码').fill(confirmation); await button('提交').click(); };
