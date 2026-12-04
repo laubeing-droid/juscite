@@ -1,6 +1,6 @@
 # THIRD-PARTY-NOTICES
 
-生成：2026-12-04T02:08:57.396Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
+生成：2026-12-04T10:17:12.218Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
 
 ## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 61 个）
 
@@ -118,11 +118,24 @@ Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apa
 - Independent public package `@legal-cn-anonymizer/dsh-bundle` 0.2.0 and engine 0.0.0 (private packages, not claimed published to npm), Apache-2.0. Source: https://github.com/laubeing-droid/legal-cn-anonymizer. Juscite uses their public interface without modifying the independent source.
 - `resources/anonymizer-runtime` retains the complete root LICENSE/NOTICE/THIRD_PARTY_NOTICES.md, engine notices/licenses, and the original locked runtime packages. The Windows closure and original declared license expressions are recorded in `packaging/anonymizer-runtime-lock.json`; LGPL and other component terms remain applicable.
 - `buffers` 0.1.1: original author James Halliday declared MIT/X11 in upstream commit 1b745ee35d33eb166e15ef1866073a07c6d7de87; index.js byte identity was independently checked. The full attribution and license are retained in the engine notices.
-- The original ner-cn-v3 model is a private third-party asset with pending redistribution authorization. It is excluded, together with every OCR/detector model weight. No NER availability, automatic recognition accuracy, or signed delivery readiness is certified by this software staging. The separately declared unmodified Noto font retains its OFL notices.
+- The original ner-cn-v3 model is a private third-party asset with pending redistribution authorization. It is excluded, together with its private OCR/detector model weights. No NER availability, automatic recognition accuracy, or signed delivery readiness is certified by this software staging. The separately declared unmodified Noto font retains its OFL notices.
 - The upstream native-runtime notice set records unverified exact-build completeness for ONNX Runtime npm binaries. Staging is not legal or production release certification.
 
 ## 9. Directed graph layout
 
 - `@dagrejs/dagre` **3.1.4** and `@dagrejs/graphlib` **4.0.8**, **MIT**, unmodified npm dependencies of the existing visualization plugin. Source: https://github.com/dagrejs/dagre and https://github.com/dagrejs/graphlib. Their complete upstream LICENSE files remain in the distributed runtime package closure.
 - Only the graph layout core is used; the local SVG remains the common editable export source.
+
+## 10. Local intake OCR
+
+- Tesseract **5.5.5**, Apache-2.0, from the conda-forge Windows x64 build `h02c1b1d_0`: https://github.com/conda-forge/tesseract-feedstock/tree/80444c4ceb646a6160d4420997be7a523f1d061e. Upstream: https://github.com/tesseract-ocr/tesseract/tree/5.5.5.
+- Public `tessdata_fast` **4.1.0** Simplified Chinese (`chi_sim`) and English (`eng`) models, Apache-2.0: https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0. These belong to intake OCR; they do not enable the separately unbundled private anonymizer NER models.
+- This is a mixed-license dependency closure, not an Apache-only bundle. `resources/office-runtime/tesseract/SOURCE.json` records the actual PE-import closure, original package versions, URLs, hashes, and licenses. Full upstream component licenses and distributor recipes remain in its `licenses/` directory.
+- The independent, replaceable `libiconv` **1.18** DLL retains LGPL-2.1-only terms, complete upstream source and distributor recipe/patches at `licenses/libiconv/`. The official `libarchive` **3.8.11** `lgpl_heeb689f_2` variant is used; GPL LZO/JBIG libraries and installers are not included. Microsoft VC runtime components retain their complete original redistribution license.
+- OCR uses the existing local Office Python/document OCR router and PDFium rendering. It does not upload documents or download models at runtime; output requires human review and does not certify recognition accuracy.
+
+## 11. Local legal reference subset
+
+- Source: https://github.com/laubeing-droid/legal-cn-core-codices, `dataset-latest`; the exact accepted release commit, source checksums and selection are retained in `packaging/laws-subset/law-data-subset-manifest.json`.
+- Dataset license: **CC BY 4.0**. The complete unmodified upstream license and attribution ship at `resources/law-data-subset/LCCC-LICENSE`. The subset retains original encoded records; selection does not certify current legal effect or applicability to an individual matter.
 
