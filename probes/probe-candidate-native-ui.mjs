@@ -68,6 +68,10 @@ try {
       if (!await tabs.isVisible()) await page.locator('[data-u6-activity-rail]').getByRole('button', { name:'设置',exact:true }).click();
       await tabs.getByRole('tab', { name:tab,exact:true }).click();
     };
+    const leaveSettings = async () => {
+      await page.getByRole('button',{name:/^← /}).click();
+      await page.getByRole('tablist',{name:'设置分类',exact:true}).waitFor({state:'hidden'});
+    };
     const saveProfile = async name => {
       await settings('我的资料'); await page.getByRole('button',{name:'编辑资料',exact:true}).click();
       for (const [label,value] of Object.entries({'姓名':name,'律师事务所或单位':'合成测试律师事务所','执业证号':'SYNTHETIC-ONLY','联系电话':'13800138000','所在城市':'合成测试市','电子邮箱':'synthetic@example.invalid'})) await page.getByLabel(label,{exact:true}).fill(value);
@@ -139,7 +143,7 @@ try {
     assert.ok(mcpCatalog.ok && mcpCatalog.value.servers.some(server => server.id === 'synthetic-native-137' && server.status === 'connected'));
     assert.ok(mcpCatalog.value.tools.some(tool => tool.toolId === 'synthetic-native-137/source_quote'));
     assert.ok(mcpFixture.hits.some(hit => hit.rpc === 'initialize' && hit.authenticated) && mcpFixture.hits.some(hit => hit.rpc === 'tools/list' && hit.authenticated));
-    await page.getByRole('button',{name:/^← /}).click(); await settings('模型网关');
+    await leaveSettings(); await settings('模型网关');
     await gatewayTabs.getByRole('tab',{name:'法律数据 MCP',exact:true}).click(); await mcpCard.waitFor();
     const savedMcp = await page.evaluate(async () => JSON.parse((await window.dsGui.getDeepseekConfigFile()).content));
     check('normal-mcp-center',await mcpCard.getByRole('checkbox',{name:'启用synthetic-native-137',exact:true}).isChecked() && savedMcp.servers['synthetic-native-137'].url === mcpFixture.url && savedMcp.servers['synthetic-native-137'].enabled === true);
@@ -157,7 +161,7 @@ try {
     await skillToggle.uncheck(); await skills.getByText('已关闭',{exact:true}).waitFor();
     const disabled = await request(skillPath+'resolve-turn',{prompt:'/contractreview',filePaths:[]});
     assert.ok(disabled.ok && !disabled.value.activeSkillIds.includes(packagedSkill.id));
-    await page.getByRole('button',{name:/^← /}).click(); await settings('模型网关');
+    await leaveSettings(); await settings('模型网关');
     await gatewayTabs.getByRole('tab',{name:'技能',exact:true}).click(); await skillToggle.waitFor();
     assert.equal(await skillToggle.isChecked(),false,'normal settings reopen reads persisted disabled state');
     assert.equal((await request(skillPath+'list')).value.skills.find(skill => skill.id === packagedSkill.id).enabled,false);
