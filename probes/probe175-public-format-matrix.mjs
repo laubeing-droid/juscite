@@ -1,21 +1,25 @@
 #!/usr/bin/env node
 /** Actual public stage, nine real synthetic formats, unsigned lifecycle only.
- * Never calls a decision/sign API, supplies a model, or disables NER.
+ * Optional local package uses its own models in place; never copies models,
+ * calls a decision/sign API, reuses a signature, or disables NER.
  */
 // @cat: 守卫
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const self = fileURLToPath(import.meta.url), repo = fileURLToPath(new URL('..', import.meta.url));
 const formats = ['txt', 'docx', 'doc', 'xlsx', 'xls', 'pdf', 'png', 'jpg', 'jpeg'];
 if (process.argv[2] !== '--worker') {
-  const [stage, node, corpusManifest] = process.argv.slice(2);
+  const [stage, node, corpusManifest, ...extra] = process.argv.slice(2);
+  assert.ok(!extra.length || extra.length === 2 && extra[0] === '--local-engine-root' && isAbsolute(extra[1]), 'optional --local-engine-root requires an absolute existing local package');
+  const localEngineRoot = extra[1] || '';
   assert.ok([stage, node, corpusManifest].every(path => path && isAbsolute(path)),
-    'usage: node probes/probe175-public-format-matrix.mjs <absolute-public-stage> <absolute-node26> <absolute-synthetic-corpus-manifest>');
+    'usage: node probes/probe175-public-format-matrix.mjs <absolute-public-stage> <absolute-node26> <absolute-synthetic-corpus-manifest> [--local-engine-root <absolute-local-package>]');
   assert.ok(existsSync(join(stage, 'juscite-public-anonymizer-runtime.json')), 'supplied legal public stage receipt required');
   const out = join(repo, 'probes/out'); mkdirSync(out, { recursive: true });
   const root = mkdtempSync(join(out, 'p175-public-formats-'));
@@ -25,7 +29,7 @@ if (process.argv[2] !== '--worker') {
   }
   Object.assign(env, { JUSCITE_SKIP_LOCAL_ENV: '1', PYTHONDONTWRITEBYTECODE: '1' });
   console.log('ARTIFACTS=' + root);
-  const child = spawn(node, [self, '--worker', root, stage, corpusManifest], { env, cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(node, [self, '--worker', root, stage, corpusManifest, localEngineRoot], { env, cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', chunk => { stdout += chunk; process.stdout.write(chunk); });
   child.stderr.on('data', chunk => { stderr += chunk; process.stderr.write(chunk); });
@@ -35,7 +39,7 @@ if (process.argv[2] !== '--worker') {
   writeFileSync(join(root, 'worker-exit.json'), JSON.stringify({ pid: child.pid, ...exit }, null, 2));
   process.exitCode = exit.code ?? 1;
 } else {
-  const [root, stage, corpusPath] = process.argv.slice(3);
+  const [root, stage, corpusPath, localEngineRoot] = process.argv.slice(3), localMode = Boolean(localEngineRoot);
   assert.ok(Number(process.versions.node.split('.')[0]) >= 26 && !process.versions.electron, 'actual Node26 worker required');
   const corpus = JSON.parse(readFileSync(corpusPath, 'utf8'));
   assert.ok(corpus.schema === 'production-multiformat-corpus-v1' && corpus.syntheticOnly === true, 'explicit synthetic source provenance required');
@@ -54,12 +58,44 @@ if (process.argv[2] !== '--worker') {
   });
   assert.equal(new Set(fixtures.map(row => row.sourceId)).size, 9, 'nine distinct synthetic source files');
   writeFileSync(join(root, 'fixture-provenance.json'), JSON.stringify({ corpusPath, syntheticOnly: corpus.syntheticOnly, generatorSha256: corpus.generatorSha256, fixtures }, null, 2));
+  const configuration = { anonymizerRoot: stage, vaultDir: join(root, 'vault'), rulesFile: join(root, 'explicit-rules.json'), nodeExecutable: process.execPath };
+  const nativeEvidence = {};
+  if (localMode) {
+    // Bundle only the two actual pure-fs native owners, never Electron/SDK substitutes.
+    const require = createRequire(import.meta.url), esbuild = createRequire(join(repo, 'shell-source/package.json'))('esbuild'), output = join(root, 'native-owners.cjs');
+    try { await esbuild.build({ stdin: { contents: `export {AnonymizerConfigurationOwner} from ${JSON.stringify(join(repo, 'shell-source/src/main/anonymizer-configuration.ts'))};export {PluginManifestOwner} from ${JSON.stringify(join(repo, 'shell-source/src/main/plugin-manifest.ts'))};`, resolveDir: repo, loader: 'ts' }, outfile: output, bundle: true, packages: 'external', platform: 'node', format: 'cjs', logLevel: 'silent' }); }
+    finally { esbuild.stop(); }
+    const { AnonymizerConfigurationOwner, PluginManifestOwner } = require(output);
+    const bundledPath = join(root, 'native-bundled-plugins.json'), dataDir = join(root, 'native-data');
+    writeFileSync(bundledPath, JSON.stringify({ version: 1, plugins: [{ source: join(repo, 'plugins/dsh-engine/workspace') }] }));
+    const manifest = new PluginManifestOwner({ dataDir, bundledPath });
+    const owner = new AnonymizerConfigurationOwner({ manifest, root: stage, nodeExecutable: process.execPath, dataDir, connectionsDir: join(root, 'connections'), compliance: { webRoot: join(repo, 'packaging/assets-src/vendor/data-compliance-review-codex/data-compliance-web'), pythonExecutable: join(repo, 'packaging/assets-src/office-runtime/python/python.exe') } });
+    owner.ensure();
+    const selected = owner.set({ engineRoot: localEngineRoot, vaultDir: configuration.vaultDir, rulesFile: configuration.rulesFile, policy: 'balanced' });
+    Object.assign(configuration, selected.documentReview);
+    Object.assign(nativeEvidence, { selected, reloaded: owner.get(), manifest: new PluginManifestOwner({ dataDir, bundledPath }).get(), manifestPath: manifest.path,
+      nativeSources: ['anonymizer-configuration.ts', 'plugin-manifest.ts'], canonicalEngine: realpathSync(join(configuration.anonymizerRoot, 'packages/engine/dist')) });
+    writeFileSync(join(root, 'native-connection.json'), JSON.stringify(nativeEvidence, null, 2));
+  }
+  const processRecords = new Map(), cp = createRequire(import.meta.url)('node:child_process'), originalSpawn = cp.spawn;
+  if (localMode) {
+    // Observe actual owned handles; return the unchanged real ChildProcess and arguments.
+    cp.spawn = (executable, args, options) => {
+      const child = originalSpawn(executable, args, options);
+      if (args?.[1] === '--privacy-document-worker') {
+        const input = JSON.parse(args[2]);
+        if (input.vault === configuration.vaultDir) { const record = { pid: child.pid, executable, closed: false }; processRecords.set(input.id, record); child.once('close', (code, signal) => Object.assign(record, { closed: true, code, signal })); }
+      }
+      return child;
+    };
+    syncBuiltinESMExports();
+  }
   const { createPrivacyService, PRIVACY_PREFIX } = await import('../plugins/dsh-engine/workspace/privacy.js');
   const { privacyEngineReadiness, createPrivacyRulesOwner } = await import('../plugins/dsh-engine/workspace/privacy-rules.js');
-  const configuration = { anonymizerRoot: stage, vaultDir: join(root, 'vault'), rulesFile: join(root, 'explicit-rules.json'), nodeExecutable: process.execPath };
   const rules = createPrivacyRulesOwner(configuration);
   const service = createPrivacyService({ documentReview: configuration, requestOwner: () => async path => path.includes('airplane.gate') ? { enabled: true } : { configured: true, engine: 'local' } });
-  const planned = ['public-stage-no-private-NER', ...formats.flatMap(format => ['start', 'actual-outcome', 'unsigned-denied', 'cancel', 'process-cleanup'].map(step => format + '/' + step)), 'owned-work-disposed'];
+  const planned = [ ...(localMode ? ['local-native-connection', 'local-native-manifest-readback', 'local-native-private-data-roots', 'local-engine-NER-ORT-ready'] : ['public-stage-no-private-NER']),
+    ...formats.flatMap(format => ['start', 'actual-outcome', 'unsigned-denied', ...(localMode ? ['unsigned-close-no-output', 'original-preserved'] : []), 'cancel', 'process-cleanup'].map(step => format + '/' + step)), 'owned-work-disposed'];
   const results = new Map(), matrix = []; let readiness, failure;
   const check = (id, ok, detail) => { results.set(id, { id, status: ok ? 'PASS' : 'FAIL', detail }); console.log((ok ? 'PASS ' : 'FAIL ') + id); assert.ok(ok, id); };
   const call = async (action, input) => {
@@ -75,8 +111,20 @@ if (process.argv[2] !== '--worker') {
     const value = JSON.parse(result.stdout.trim() || '[]'); return Array.isArray(value) ? value : [value];
   };
   try {
+    if (localMode) {
+      const normalized = path => resolve(path).toLowerCase(), inside = path => !isAbsolute(relative(root, path)) && !relative(root, path).startsWith('..');
+      check('local-native-connection', nativeEvidence.selected.configured && normalized(configuration.engineRoot) === normalized(localEngineRoot)
+        && inside(configuration.anonymizerRoot) && normalized(nativeEvidence.canonicalEngine) === normalized(join(localEngineRoot, 'app/dist')), nativeEvidence.selected);
+      const workspace = nativeEvidence.manifest.plugins.find(row => row.source === join(repo, 'plugins/dsh-engine/workspace'));
+      const bundle = nativeEvidence.manifest.plugins.find(row => normalized(row.source) === normalized(join(stage, 'dsh-bundle')));
+      check('local-native-manifest-readback', nativeEvidence.reloaded.configured && workspace.config.documentReview.anonymizerRoot === configuration.anonymizerRoot
+        && bundle.config.anonymizerRoot === configuration.anonymizerRoot && bundle.config.vaultDir === configuration.vaultDir, nativeEvidence.manifest);
+      check('local-native-private-data-roots', inside(configuration.vaultDir) && inside(configuration.rulesFile) && configuration.nodeExecutable === process.execPath
+        && normalized(configuration.releaseChannel) === normalized(join(localEngineRoot, 'models')), configuration);
+    }
     readiness = await privacyEngineReadiness(configuration);
-    check('public-stage-no-private-NER', readiness.configured && readiness.modelOrigin === 'none' && readiness.reason === 'model_unavailable' && readiness.deliveryPrerequisitesAvailable === false, readiness);
+    if (localMode) check('local-engine-NER-ORT-ready', readiness.configured && readiness.nerAvailable && readiness.runtimeAvailable && readiness.deliveryPrerequisitesAvailable && readiness.modelOrigin === 'master', readiness);
+    else check('public-stage-no-private-NER', readiness.configured && readiness.modelOrigin === 'none' && readiness.reason === 'model_unavailable' && readiness.deliveryPrerequisitesAvailable === false, readiness);
     await rules.apply({ revision: 0, blacklist: { add: ['SYNTHETIC-PUBLIC-FORMAT-MATRIX-175'] } });
     for (const fixture of fixtures) {
       const format = fixture.format, input = { fileName: 'synthetic.' + format, contentBase64: readFileSync(fixture.input).toString('base64') };
@@ -96,11 +144,37 @@ if (process.argv[2] !== '--worker') {
         if (row.outcome.status === 'review_required') {
           const panel = await fetch(row.outcome.reviewUrl, { redirect: 'error', signal: AbortSignal.timeout(3000) });
           row.panelHttp = panel.status; await panel.arrayBuffer();
+          if (localMode) {
+            const stateResponse = await fetch(new URL('api/state', row.outcome.reviewUrl), { redirect: 'error', signal: AbortSignal.timeout(3000) }), state = await stateResponse.json();
+            row.reviewState = { http: stateResponse.status, schemaVersion: state.schemaVersion, matterId: state.matterId, chars: state.text?.length, spans: state.spans?.length, perceptionReady: state.perceptionReady, pages: state.pages?.length };
+            row.actualReviewReady = stateResponse.status === 200 && (['pdf', 'png', 'jpg', 'jpeg'].includes(format)
+              ? state.schemaVersion === 'visual-review-state-v1' && state.perceptionReady === true && state.pages?.length > 0
+              : state.schemaVersion === 'review-state-v0' && state.matterId === id && typeof state.text === 'string' && state.text.length > 0 && Array.isArray(state.spans));
+          }
         }
-        check(format + '/actual-outcome', row.outcome.http === 200 && (row.outcome.status === 'review_required' && row.panelHttp === 200 || row.outcome.status === 'failed' && typeof row.outcome.error === 'string'), row.outcome);
-        row.interpretation = row.outcome.status === 'review_required' ? 'actual unsigned review is served; NER/delivery unavailable; this is not a successful de-identification claim' : 'actual named failure at reported P phase; no format-parsing success inferred from missing NER';
+        check(format + '/actual-outcome', row.outcome.http === 200 && (localMode ? row.outcome.status === 'review_required' && row.panelHttp === 200 && row.actualReviewReady
+          : row.outcome.status === 'review_required' && row.panelHttp === 200 || row.outcome.status === 'failed' && typeof row.outcome.error === 'string'), row.outcome);
+        if (localMode) row.formatParsing = 'PASS: actual nonempty text review or perceived visual pages; no recognition-quality certification';
+        row.interpretation = localMode ? 'actual format-aware unsigned local review; not human signature, output delivery or recognition-quality certification'
+          : row.outcome.status === 'review_required' ? 'actual unsigned review is served; NER/delivery unavailable; this is not a successful de-identification claim' : 'actual named failure at reported P phase; no format-parsing success inferred from missing NER';
         row.collected = await call('document-collect', { documentId: id });
         check(format + '/unsigned-denied', row.collected.deliveryAvailable === false && !row.collected.downloadUrl && !row.collected.sanitizedText, row.collected);
+        if (localMode) {
+          // Visual shutdown is signed-only; its public cancel closes unsigned review.
+          const shutdown = await fetch(new URL(['pdf', 'png', 'jpg', 'jpeg'].includes(format) ? 'api/cancel' : 'api/shutdown', row.outcome.reviewUrl), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { origin: new URL(row.outcome.reviewUrl).origin, 'x-lca-review': '1' } });
+          row.unsignedShutdownHttp = shutdown.status; await shutdown.arrayBuffer();
+          const closedDeadline = Date.now() + 15000;
+          do { row.afterUnsignedClose = await call('document-status', { documentId: id }); if (processRecords.get(id)?.closed) break; await new Promise(done => setTimeout(done, 100)); } while (Date.now() < closedDeadline);
+          row.processClose = processRecords.get(id);
+          const work = join(configuration.vaultDir, 'gateway/juscite-document-review', id), output = join(work, 'sanitized' + row.outcome.outputExtension);
+          row.unsignedOutputExists = existsSync(output);
+          row.afterUnsignedCollect = await call('document-collect', { documentId: id });
+          check(format + '/unsigned-close-no-output', shutdown.status === 200 && row.processClose?.closed && row.processClose.code === 0
+            && !row.unsignedOutputExists && row.afterUnsignedCollect.deliveryAvailable === false && !row.afterUnsignedCollect.downloadUrl, { process: row.processClose, status: row.afterUnsignedClose, outputExists: row.unsignedOutputExists });
+          const kept = join(work, 'original.' + format);
+          check(format + '/original-preserved', createHash('sha256').update(readFileSync(fixture.input)).digest('hex') === fixture.sourceHash
+            && createHash('sha256').update(readFileSync(kept)).digest('hex') === fixture.sourceHash, { originalFixture: fixture.input, ownedOriginal: kept });
+        }
         row.cancelled = await call('document-cancel', { documentId: id });
         check(format + '/cancel', row.cancelled.http === 200 && row.cancelled.status === 'cancelled' && row.cancelled.deliveryAvailable === false, row.cancelled);
         row.childrenAfterCancel = directChildren();
@@ -128,8 +202,9 @@ if (process.argv[2] !== '--worker') {
       const residue = matrix.filter(row => row.started?.documentId && existsSync(join(configuration.vaultDir, 'gateway/juscite-document-review', row.started.documentId)));
       check('owned-work-disposed', residue.length === 0 && directChildren().length === 0, { remainingWork: residue.map(row => row.format) });
     } catch (error) { failure ||= error; console.error(error.stack); }
+    finally { if (localMode) { cp.spawn = originalSpawn; syncBuiltinESMExports(); } }
     const checks = planned.map(id => results.get(id) || { id, status: 'NOT_RUN' });
-    writeFileSync(join(root, 'result.json'), JSON.stringify({ stage, node: process.execPath, nodeVersion: process.versions.node, fixtureManifest: corpusPath, actualStage: true,
+    writeFileSync(join(root, 'result.json'), JSON.stringify({ stage, localEngineRoot: localEngineRoot || undefined, mode: localMode ? 'local-package-connection' : 'default-public-stage', nativeEvidence: localMode ? nativeEvidence : undefined, node: process.execPath, nodeVersion: process.versions.node, fixtureManifest: corpusPath, actualStage: true,
       scope: 'P lifecycle safety of real binary submissions; M21 is an explicit fixture. No fake NER, signing, decision, model copy, parse/recognition accuracy or delivered binary certification.',
       readiness, formats: matrix, checks, planned: planned.length, error: failure?.message }, null, 2));
     const counts = status => checks.filter(row => row.status === status).length;
