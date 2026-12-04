@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** #142: reproduce the local Office OCR closure without installing software. */
+/** #142: reproduce the local Office OCR closure without a system installation. */
 import {createHash} from 'node:crypto'
 import {spawn,spawnSync} from 'node:child_process'
 import {copyFileSync,existsSync,mkdirSync,openSync,closeSync,readSync,readFileSync,readdirSync,statSync,writeFileSync,cpSync} from 'node:fs'
@@ -10,9 +10,16 @@ const repo=fileURLToPath(new URL('../..',import.meta.url))
 const lock=JSON.parse(readFileSync(join(repo,'packaging/intake-ocr-lock.json'),'utf8'))
 const cache=resolve(process.argv[2]||join(repo,'probes/out/ocr142-assets'))
 const target=resolve(process.argv[3]||join(repo,'packaging/assets-src/office-runtime/tesseract'))
+const python=join(dirname(target),'python','python.exe'),site=join(dirname(python),'Lib','site-packages')
+if(!existsSync(python)||!existsSync(site))throw Error('OCR target has no adjacent Office Python: '+python)
 const sevenZip='C:/Program Files/7-Zip/7z.exe'
 const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex')
 function run(command,args){const result=spawnSync(command,args,{windowsHide:true,encoding:'utf8'});if(result.error)throw result.error;if(result.status!==0)throw Error(command+' exited '+result.status+': '+result.stderr)}
+const wheels=lock.wheels.map(wheel=>{
+ const file=join(repo,'packaging/pip-wheels',wheel.filename)
+ if(sha(file)!==wheel.sha256)throw Error('wheel digest mismatch: '+wheel.filename)
+ return file
+})
 function download(source,file,digest){
  mkdirSync(dirname(file),{recursive:true})
  if(!existsSync(file))run('curl.exe',['--location','--proxy','http://127.0.0.1:10808','--fail','--silent','--show-error','--max-time','180','--output',file,source])
@@ -96,5 +103,6 @@ const modelLicense=join(cache,'tessdata-LICENSE');download('https://raw.githubus
 for(const source of lock.sourceArchives)if(used.has('libiconv')){
  const file=join(cache,source.name);download(source.source,file,source.sha256);copyFileSync(file,join(target,source.target))
 }
-writeFileSync(join(target,'SOURCE.json'),JSON.stringify({version:lock.version,source:lock.source,archiveVariant:lock.archiveVariant,packages:metadata.filter(row=>used.has(row.name)),models:lock.models,sourceArchives:lock.sourceArchives,dependencies},null,2)+'\n')
-console.log('STAGED '+selected.size+' actual PE binaries, '+used.size+' package license/source sets, two public language models; no installer or global installation')
+run(python,['-I','-B','-m','pip','--isolated','install','--no-index','--no-deps','--no-compile','--upgrade','--target',site,...wheels])
+writeFileSync(join(target,'SOURCE.json'),JSON.stringify({version:lock.version,source:lock.source,archiveVariant:lock.archiveVariant,packages:metadata.filter(row=>used.has(row.name)),models:lock.models,sourceArchives:lock.sourceArchives,wheels:lock.wheels,dependencies},null,2)+'\n')
+console.log('STAGED '+selected.size+' actual PE binaries, '+used.size+' package license/source sets, two public language models and '+wheels.length+' exact offline Python wheels; no installer or global installation')
