@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto'
 import {join,isAbsolute} from 'node:path'
 import {existsSync} from 'node:fs'
-import {createPrivacyRulesOwner,PrivacyRulesError,privacyEngineReadiness} from './privacy-rules.js'
+import {createPrivacyRulesOwner,PrivacyRulesError} from './privacy-rules.js'
 import {createPrivacyVaultCompatibility,encryptRulePackage,decryptRulePackage,PRIVACY_PENDING_PROMPT_MAX,PRIVACY_MAX_SOURCES} from './privacy-vault.js'
 import {mountPrivacySourceRoutes} from './privacy-sources.js'
 import {PRIVACY_PREFIX,privacyRequestOwner} from './privacy.js'
@@ -38,7 +38,7 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    excluded:[{domain:'OS-keychain',reason:'never-archive-data-key; old ciphertext without its key stays unavailable'},{domain:'independent-engine-vault',...(isAbsolute(documentReview?.vaultDir||'')?{path:documentReview.vaultDir}:{}),reason:'no-public-backup-contract; no private vault scan or whole-root copy'}],
    restoredReferences:{status:'requires-owner-validation',unavailable:'interrupted/current-review-required',automaticOriginalRecovery:false}}),
   state:()=>({rules:rules.state(),vault:vault.state(),legacyRulesApplied:false,contexts:'encrypted-scoped-rules',ruleScopes:['global','context','source'],pendingResume:'signed-local-deliveries-only',automaticCloudSend:false}),
-  readiness:()=>privacyEngineReadiness(documentReview),
+  readiness:()=>reviewOwner().readiness(true),
   async listRules(){return{...await rules.list(),scope:'global',legacy:await vault.legacyRules(),dshTextRules:false,entityTypes:PRIVACY_REVIEW_RULE_TYPES}},
   async applyRules(input){const{whitelistEntityType,...change}=input;if(change.whitelist?.add?.length)assertPrivacyWhitelistType(whitelistEntityType);const result=await rules.apply(change);audit('privacy.rules.apply','public-cli',{revision:result.revision});return result},
   async preflight(input,request){const ids=parseIds(input.sourceIds||[]),items=[];for(const id of ids){const item=await sources.collect({id},request);items.push(item)}return{ready:items.length>0&&items.every(item=>item.delivery.status==='done'&&item.delivery.deliveryAvailable===true),items,manualReviewRequired:true,automaticCloudSend:false}},

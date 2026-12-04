@@ -379,8 +379,15 @@ function createDocumentReviews(configuration) {
 /** No business state is duplicated here; every request reads the authoritative gate and engine. */
 export function createPrivacyService({ requestOwner = privacyRequestOwner, documentReview } = {}) {
   const documents = createDocumentReviews(documentReview)
-  let readinessPromise
-  const readiness = () => readinessPromise ||= privacyEngineReadiness(documentReview).catch(error => ({ deliveryPrerequisitesAvailable: false, nerAvailable: null, reason: error.code || 'privacy_engine_probe_unavailable', readiness: 'unverified' }))
+  let readinessPromise, readinessResult
+  const readiness = (refresh = false) => {
+    if (readinessPromise) return readinessPromise
+    if (!refresh && readinessResult) return Promise.resolve(readinessResult)
+    readinessPromise = privacyEngineReadiness(documentReview).then(value => {
+      readinessResult = value; return value
+    }, error => { readinessResult = undefined; throw error }).finally(() => { readinessPromise = undefined })
+    return readinessPromise
+  }
   const gateState = async owner => {
     const state = await owner(GATE)
     if (typeof state?.enabled !== 'boolean') fail('privacy_gate_contract_invalid', 503)
@@ -398,7 +405,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
       manualReviewRequired: true, localRestoreOnly: true,
       supportedExtensions: [...PRIVACY_TEXT_EXTENSIONS], maxFileBytes: PRIVACY_MAX_FILE_BYTES, maxChars: MAX_CHARS,
       outputFormat: 'txt', preservesDocumentLayout: false,
-      documents: { ...documents.state(), readiness: await readiness() },
+      documents: { ...documents.state(), readiness: await readiness().catch(error => ({ deliveryPrerequisitesAvailable: false, nerAvailable: null, reason: error.code || 'privacy_engine_probe_unavailable', readiness: 'unverified' })) },
       scope: ['pi-model-provider', 'runtime-mcp-provider', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support', 'runtime-plugin-fetch', 'desktop-network', 'knowledge-model-provider', 'compliance-model-provider'],
       excludes: ['arbitrary-process-network', 'os-network', 'already-dispatched-requests', 'automatic-human-signature', 'automatic-original-chat-backfill'] }
   }
@@ -421,6 +428,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
     fail('privacy_review_contract_invalid', 503)
   }
   return {
+    readiness,
     async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot)},
     async reviewState(id,request){await requireOffline(requestOwner(request));return documents.reviewState(id)},
     async keepReviewSpan(id,index,request){await requireOffline(requestOwner(request));return documents.keep(id,index)},
