@@ -175,7 +175,7 @@ export async function withCandidatePage(appDirectory, task) {
 /** One loopback provider fixture reused by the two actual-candidate consumers. */
 export async function createCandidateModelFixture() {
   const model = 'synthetic-business-20261204', hits = [], sockets = new Set();
-  const state = { mode:'success',failedSecond:false,modelsRequests:0,cacheRequests:0,templateId:'',renderCalls:0,toolResultReads:0 };
+  const state = { mode:'success',failedSecond:false,modelsRequests:0,cacheRequests:0,templateId:'',renderCalls:0,toolResultReads:0,chatRequests:[] };
   const server = createServer(async (request, response) => {
     try {
       response.setHeader('access-control-allow-origin','*'); response.setHeader('access-control-allow-headers','*');
@@ -183,7 +183,8 @@ export async function createCandidateModelFixture() {
       if (request.method === 'GET' && request.url === '/synthetic-cache') { state.cacheRequests++; response.setHeader('cache-control','public,max-age=3600'); response.setHeader('content-type','text/plain'); return response.end('synthetic-cache-only '.repeat(8192)); }
       if (request.method === 'GET' && request.url === '/v1/models') { state.modelsRequests++; response.setHeader('content-type','application/json'); return response.end(JSON.stringify({object:'list',data:[{id:model,object:'model',context_window:32768}]})); }
       assert.equal(request.method,'POST'); assert.equal(request.url,'/v1/chat/completions');
-      let raw=''; for await (const chunk of request) raw+=chunk;
+      const chunks=[]; for await (const chunk of request) chunks.push(chunk);
+      const raw=Buffer.concat(chunks).toString('utf8');
       const body=JSON.parse(raw), userIndex=body.messages.findLastIndex(row=>row.role==='user'), user=body.messages[userIndex];
       const prompt=typeof user.content==='string'?user.content:user.content.map(row=>row.text||'').join('');
       const phase=prompt.startsWith('逐项审查')?'segment':prompt.startsWith('独立复核')?'independent':prompt.startsWith('联动核查')?'cross':'other';
@@ -194,6 +195,13 @@ export async function createCandidateModelFixture() {
       const frame=(delta,finish_reason=null)=>response.write('data: '+JSON.stringify({id:'synthetic-business-'+hits.length,object:'chat.completion.chunk',created:1,model:body.model,choices:[{index:0,delta,finish_reason}]})+'\n\n');
       frame({role:'assistant'});
       if(state.mode==='hold'&&phase!=='other')return;
+      if(state.mode==='chat-compact'){
+        const text=body.messages.map(row=>typeof row.content==='string'?row.content:(row.content||[]).map(part=>part.text||'').join('\n')).join('\n');
+        const summary=text.includes('会话压缩助手');
+        const reply=summary?'S165-COMPACT-SUMMARY：S165-FACT 合成约定日2030-01-02，仅供隔离测试。':'S165合成聊天'+(state.chatRequests.filter(row=>!row.summary).length+1);
+        state.chatRequests.push({summary,bytes:Buffer.byteLength(raw),text,reply});
+        frame({content:reply});frame({},'stop');return response.end('data: [DONE]\n\n');
+      }
       if(state.mode==='profile-template'){
         const output=body.messages.slice(userIndex+1).findLast(row=>row.role==='tool');
         if(!output){
