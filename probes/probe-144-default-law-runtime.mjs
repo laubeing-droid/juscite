@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { makeChecks } from './rig.mjs'
 const repo = fileURLToPath(new URL('..', import.meta.url)), appDir = resolve(process.argv[2] ?? '')
@@ -33,8 +34,14 @@ function packageSnapshot(path, name = '.') {
 const before = packageSnapshot(packages)
 writeFileSync(join(root, 'packages.before.json'), JSON.stringify(before, null, 2))
 console.log('RESOURCE_METADATA_PREREAD=' + before.length + ' entries; outside startup timer')
+// Parent-only arrival timing: no child hooks, content, credentials or changed budgets.
+const startupEvents = [], startupClock = performance.now()
+const startupMark = (type, detail = {}) => startupEvents.push({ type, elapsedMs: performance.now() - startupClock, wallMs: Date.now(), ...detail })
 let stdout = '', stderr = '', ready, ended = false
+startupMark('spawn-call')
 const child = spawn(node, [entry, '--host', '127.0.0.1', '--port', '0', '--data-dir', env.JUSCITE_DATA_DIR], { cwd: dirname(entry), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+startupMark('spawn-return', { pid: child.pid })
+child.once('spawn', () => startupMark('spawn-event'))
 const syntheticSecrets = new Map()
 child.on('message', message => {
   if (message?.jusciteKeychain !== 1) return
@@ -42,11 +49,12 @@ child.on('message', message => {
   if (message.op === 'delete') syntheticSecrets.delete(message.name)
   child.send({ jusciteKeychain: 1, id: message.id, ok: true, ...(message.op === 'get' ? { value: syntheticSecrets.get(message.name) ?? null } : {}) })
 })
-child.stdout.on('data', chunk => { stdout += chunk; const line = stdout.split('\n').find(line => line.startsWith('JUSCITE_READY ')); if (line) ready = JSON.parse(line.slice('JUSCITE_READY '.length)) })
-child.stderr.on('data', chunk => { stderr += chunk }); child.once('exit', () => { ended = true })
-const closed = once(child, 'close'), pause = ms => new Promise(done => setTimeout(done, ms))
+child.stdout.on('data', chunk => { startupMark('stdout-chunk', { bytes: chunk.length }); stdout += chunk; const line = stdout.split('\n').find(line => line.startsWith('JUSCITE_READY ')); if (line) { const first = !ready; ready = JSON.parse(line.slice('JUSCITE_READY '.length)); if (first) startupMark('ready-parsed') } })
+child.stderr.on('data', chunk => { startupMark('stderr-chunk', { bytes: chunk.length }); stderr += chunk }); child.once('exit', (code, signal) => { ended = true; startupMark('exit', { code, signal }) })
+const closed = once(child, 'close').then(([code, signal]) => startupMark('close', { code, signal })), pause = ms => new Promise(done => setTimeout(done, ms))
 try {
-  const start = Date.now(); while (!ready && !ended && Date.now() - start < 10000) await pause(50)
+  const start = Date.now(), startMonotonic = performance.now(); startupMark('ready-window-start'); while (!ready && !ended && Date.now() - start < 10000) await pause(50)
+  startupMark('ready-window-verdict', { pass: Boolean(ready), elapsedWallMs: Date.now() - start, elapsedMonotonicMs: performance.now() - startMonotonic })
   check('normal-ready', 'actual packaged CLI becomes ready within the unchanged ten-second window', Boolean(ready), 'elapsedMs=' + (Date.now() - start))
   assert.ok(ready, stderr)
   const base = 'http://127.0.0.1:' + ready.port
@@ -55,7 +63,8 @@ try {
   check('real-default-path', 'default assembly selects this candidate resources/law-data-subset', resolve(snapshot.root).toLowerCase() === resolve(mirror).toLowerCase() && snapshot.complete === true)
   const title = '诉讼费用交纳办法', id = '1.2.156.3005.6-0400000000300020061219048100000', doc = await api('/v1/juscite.law.library/documents/' + encodeURIComponent(title))
   check('default-law', 'default real mirror locates the actual statute and its effective date', doc.WJBS === id && doc.SXRQ === '20070401')
-  let bundles; const startedMount = Date.now(); do { bundles = await api('/v1/dsh/client-bundles'); if (bundles.phase === 'final') break; await pause(100) } while (Date.now() - startedMount < 20000)
+  let bundles; const startedMount = Date.now(); startupMark('mount-window-start'); do { bundles = await api('/v1/dsh/client-bundles'); if (bundles.phase === 'final') break; await pause(100) } while (Date.now() - startedMount < 20000)
+  startupMark('mount-window-verdict', { phase: bundles.phase, elapsedWallMs: Date.now() - startedMount })
   check('real-calc-plugin', 'normal bundled manifest mounts the existing calculator client', bundles.phase === 'final' && bundles.bundles.some(row => row.plugin === '@juscite/dsh-calc' && typeof row.code === 'string'), 'elapsedMs=' + (Date.now() - startedMount))
   const knowledge = await api('/v1/dsh/plugin-api/api/juscite-knowledge/status', {})
   writeFileSync(join(root, 'knowledge-status.json'), JSON.stringify(knowledge, null, 2))
@@ -66,8 +75,8 @@ try {
   const preservation = await calculate('court_fee.preservation', { amount_yuan: '1000000.00' }), article14 = await api(preservation.result.law_references[0].local_path)
   check('real-application-backlink', 'packaged application-fee citation reaches the real 5000-yuan ceiling and payment-order clause', !article14.capped && article14.articles.some(row => row.text.includes('最多不超过5000元')) && article14.articles.some(row => row.text.includes('标准的1/3交纳')))
 } finally {
-  if (!ended && child.connected) child.send({ type: 'juscite-runtime-shutdown' })
-  let timer; try { await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('packaged runtime did not dispose within ten seconds')), 10000) })]) } catch (error) { child.kill(); await closed; throw error } finally { clearTimeout(timer); writeFileSync(join(root, 'runtime.stdout.log'), stdout); writeFileSync(join(root, 'runtime.stderr.log'), stderr) }
+  if (!ended && child.connected) { startupMark('shutdown-send'); child.send({ type: 'juscite-runtime-shutdown' }) }
+  let timer; try { await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('packaged runtime did not dispose within ten seconds')), 10000) })]) } catch (error) { startupMark('owned-kill'); child.kill(); await closed; throw error } finally { clearTimeout(timer); writeFileSync(join(root, 'runtime.stdout.log'), stdout); writeFileSync(join(root, 'runtime.stderr.log'), stderr); writeFileSync(join(root, 'startup-events.json'), JSON.stringify({ childPid: child.pid, events: startupEvents }, null, 2)) }
   const reports = [...stderr.matchAll(/dsh plugins: (\d+) started, (\d+) failed, (\d+) skipped/g)]
   check('normal-plugin-counts', 'complete stderr after close records all 13 plugins started with zero failures or skips', reports.length === 1 && reports[0][1] === '13' && reports[0][2] === '0' && reports[0][3] === '0', reports.map(row => row[0]).join('; '))
   const after = packageSnapshot(packages)
