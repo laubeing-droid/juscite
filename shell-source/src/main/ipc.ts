@@ -631,7 +631,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // 错误必具名分级文案，禁空横幅；environment 语义照 runtime checkEnvironment 原样）。
   put('data-compliance:status', async () => {
     try {
-      const res = await ctx.runtime.request('/data-compliance/environment', 'GET');
+      const res = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-workspace/compliance/environment', 'GET');
       return shapeDataComplianceStatus(res);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
@@ -641,19 +641,25 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('data-compliance:request', async (payload) => {
     const p = (payload ?? {}) as { path?: unknown; method?: unknown; body?: unknown };
     const path = requireString(p.path, 'path');
+    const suffix = path.replace(/^\/?(?:data-compliance\/)?/, '');
+    if (!['environment', 'tasks', 'task', 'task-delete', 'progress', 'file', 'input', 'task-state', 'collect'].includes(suffix.split('?')[0]!)) throw new Error('compliance_route_retired_use_workspace');
     // Reuse the runtime:request discipline without letting the renderer reach
     // outside the compliance subtree.
     return ctx.runtime.request(
-      path.startsWith('/data-compliance/') ? path : `/data-compliance/${path.replace(/^\/+/, '')}`,
+      '/v1/dsh/plugin-api/api/juscite-workspace/compliance/' + suffix,
       typeof p.method === 'string' && p.method ? p.method.toUpperCase() : 'GET',
       typeof p.body === 'string' ? p.body : p.body === undefined ? undefined : JSON.stringify(p.body)
     );
   });
-  put('data-compliance:submit', proxy('POST', '/data-compliance/tasks'));
-  put('data-compliance:download-file', proxy('GET', (p) => {
+  put('data-compliance:submit', proxy('POST', '/v1/dsh/plugin-api/api/juscite-workspace/compliance/tasks'));
+  put('data-compliance:download-file', async p => {
     const payload = (p ?? {}) as { taskId?: unknown; fileKey?: unknown };
-    return `/data-compliance/tasks/${encodeURIComponent(requireString(payload.taskId, 'taskId'))}/files/${encodeURIComponent(requireString(payload.fileKey, 'fileKey'))}`;
-  }));
+    const id = requireString(payload.taskId, 'taskId'), key = requireString(payload.fileKey, 'fileKey');
+    if (!['report', 'report_md', 'remediation', 'evidence', 'sdk_pack', 'cross_border_pack', 'privacy_pack', 'code_suggestions'].includes(key)) throw new Error('compliance_file_unavailable');
+    const response = await ctx.runtime.requestBinary('/v1/dsh/plugin-api/api/juscite-workspace/compliance/file?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(key));
+    if (!response.ok) return { ok: false, message: `报告读取失败（HTTP ${response.status}），请确认登录及作业状态。` };
+    return { ok: true, dataBase64: response.body, contentType: response.contentType || 'application/octet-stream', filename: basename(response.filename || id + '-' + key) };
+  });
 
   // D2 skills list (PIT #48 / RV-01): the marketplace skill face is SHELL-LOCAL.
   // The renderer picks its own roots (literal `~` forms + workspace roots) and

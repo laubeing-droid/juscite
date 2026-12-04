@@ -211,3 +211,5 @@
 - #128（2026-12-04）新增 `probe-128-viz-expansion.mjs`（25项：比例/编号/期间、语义泳道与密集避让、容量/来源拒绝、同SVG可编辑导出、实际Office Python中文回读及30项10页、确定性/取消/路径边界）；`probe-128-viz-ui.mjs`（15项：正常抽屉/真实P、输入与重开、实际PPTX下载、缩放和窄屏，原生传输为显式夹具）。`probe-115-viz-export.mjs` 保留原47项，合法更新为完整SVG元素对应、7件OPC及公开Visio命名空间/字体；恢复115/113整池精确断言=12包70工具299条P路由，按owner输出分母而非只打印数量。`probe-148-backup-assets.mjs` 仍10项并扩展真实viz owner路径/归档输入断言。外部Office打开、安装候选和事实/法律效力不在这些专项证明范围内。
 
 - **#137 模型网关本地增量（2026-12-04）**：设置三面板与P技能启停已接线；新增MCP原生配置权威、默认关闭和真重连。`probe-137-gateway-ui.mjs` = 正常源码设置页＋真实IPC注册器/私有Node运行时/Pi/DSH/SDK＋合成本机服务；Electron传输及safeStorage明确替身，真实Ollama、真实法律源、安装候选未由此验收。`probe-137-mcp-owner.mjs`检查登录/提权/绑定遮罩/重开；`probe-137-skills-activation.mjs`检查同目录持久状态/D3/工具/资源。逐源Token交互及streamable-HTTP页面链仍继续施工，#137未关闭。
+
+- **#175 过渡路由退役与原生下载（2026-12-04）**：R源码移除redaction17/privacy16/compliance9共42路由，鲜源实录162→120（core52/append68）。workspace现有P包承接隐私37＋合规9与唯一`data_compliance`工具，原DB/任务目录位置保留。旧壳入口为同P页面薄适配，二进制报告以同登录会话真实读取，禁止mapping/input keys。独立NER许可未解决，未签不能交付；三scope/正常P页面及全量候选余项继续施工，不据源码搬迁关票。

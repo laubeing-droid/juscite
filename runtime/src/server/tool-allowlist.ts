@@ -43,7 +43,6 @@ import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
  * registerExternalToolNames 动态并表，挂载前缺位=fail-closed；文书域三件出册
  * 同款）。复建保障=git 历史。 */
 export const LEGAL_TOOL_NAMES = [
-  'data_compliance',
   'request_office_fallback',
   'fact_verification_finalize',
   'compress_context',
