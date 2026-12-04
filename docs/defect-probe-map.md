@@ -2,6 +2,8 @@
 
 2026-12-04增量施工：#134流透传/目录进度/keychain隔离→`probes/probe-134-hub-capabilities.mjs`；#161既有案件revision与证据SHA→`probes/probe-161-data-safety.mjs`（回滚与备份另验，非整票通过）；#162 core/plugin-api错误合同→`probes/probe-162-error-contract.mjs`。本条只登记实现与专项探针，整包终验另记。
 
+2026-12-04压缩接线：#165实际CLI自动路径无pending不执行、预算漏本轮输入/重复计原件→`probes/probe-165-cli-compaction.mjs`（真实Pi供应商回环，13项；不冒充整包UI）；health正常入口的环境继承与退出清理→现有`probes/probe-health.mjs`（全合成home/DSH、私有IPC关闭并等待，原业务断言保留）。
+
 - 日期：2026-11-15 · 固化员：探针固化员（深挖专项）
 - 输入：`docs/improvement-log.md`（全部修复/事故条目）+ `docs/bug-hunt/00-ledger.md`（BH-01…BH-23）
 - 探针底座：`probes/rig.mjs`（spawn 姿势照抄 probe-health；进程内 rig 复刻 repromats/recheck/harness.mjs；假内核承接 sidecar spawn，零模型额度——JUSCITE_DELEGATE=stub 或 node 假内核）
