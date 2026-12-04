@@ -20,13 +20,22 @@ import { writeFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import "./outbound-gate.mjs";
 
+const startupPhase = phase => {
+  // Best-effort metadata; the existing disconnect handler owns shutdown.
+  if (process.connected) process.send({ type: 'juscite-knowledge-phase', phase, at: Date.now(), pid: process.pid }, () => {});
+};
+startupPhase('import-before');
 const { createApp } = await import("./dist/server.mjs");
+startupPhase('import-after');
 
 const { app, config, knowledgeTelemetry } = createApp();
+startupPhase('create-app-after');
 await knowledgeTelemetry.initialize();
+startupPhase('telemetry-after');
 
 console.log(`[win-start] knowledge service on port ${config.port} (data: ${config.dataDir})`);
 const server = serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
+  startupPhase('listen');
   console.log(`[win-start] listening on http://127.0.0.1:${info.port}`);
   const readyFile = process.env.KS_READY_FILE;
   if (readyFile) {

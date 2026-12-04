@@ -149,6 +149,13 @@ export class KsHost {
     ]);
     child.once('error', error => { this.ready = false; this.deadReason = `ks sidecar spawn failed (${error.code || 'unknown'})`; });
     child.on('message', message => {
+      if (message?.type === 'juscite-knowledge-phase') {
+        if (message.pid === child.pid && Number.isSafeInteger(message.at)
+          && ['import-before', 'import-after', 'create-app-after', 'telemetry-after', 'listen'].includes(message.phase)) {
+          console.error(`[juscite-knowledge-phase] child-${message.phase} at=${message.at} pid=${process.pid} childPid=${child.pid}`);
+        }
+        return;
+      }
       if (message?.type !== 'juscite-outbound-check' || typeof message.id !== 'string' || typeof message.domain !== 'string') return;
       let allowed = false;
       try {
