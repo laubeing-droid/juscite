@@ -221,7 +221,12 @@ export class TurnManager {
       // （多窗口/tab/SSE 侧排队输入即时可见），turn_started 留给 FIFO 领取时刻。
       this.bus.emit(threadId, 'item_created', { item: userItem }, { turnId: turn.id, itemId: userItem.id });
       if (busy) {
-        this.queuedCookies.set(turn.id, requestCredentials.getStore()?.cookie || '');
+        const cookie = requestCredentials.getStore()?.cookie || '';
+        this.queuedCookies.set(turn.id, cookie);
+        // Explicit continuation may also authorize the restored FIFO prefix;
+        // unrelated recovered queues remain dormant until their owner acts.
+        if (!running) for (const queued of pending) if (!this.queuedCookies.has(queued.id)) this.queuedCookies.set(queued.id, cookie);
+        queueMicrotask(() => this.dispatchNextQueued());
         return { threadId, turnId: turn.id, userMessageItemId: userItem.id, queued: true };
       }
       this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
@@ -236,7 +241,7 @@ export class TurnManager {
       // never leave a zombie 'running' row behind: a throw between createTurn
       // and runTurn would block the thread forever (owner-visible 2026-11-15)
       this.finishTurn(turn.id, 'failed', err?.message ?? String(err));
-      this.dispatchNextQueued(threadId);
+      this.dispatchNextQueued();
       throw err;
     }
   }
@@ -244,14 +249,19 @@ export class TurnManager {
   /** #165 S4.1 ②④：FIFO 派发——前轮 run 的订阅/工具/终态已收尾（runTurn 返回）
    * 才领取下一条 queued；取出时再验有权（线程在、附件/引用随解析收敛具名失败）；
    * queued→running 原子领取，turn_started 只在领取成功时发出。 */
-  private dispatchNextQueued(threadId: string): void {
-    if (this.dispatching.has(threadId)) return;
-    this.dispatching.add(threadId);
-    try {
-      for (;;) {
-        if (this.activeRuns.size >= MODEL_STREAM_CONCURRENCY) return;
-        const next = this.store.pendingTurnsOfThread(threadId)[0];
-        if (!next) return;
+  private dispatchNextQueued(): void {
+    // The existing credential map contains only this process's accepted work.
+    // Wake every eligible thread when a global slot frees; never auto-run a
+    // recovered queue just because a different thread completed.
+    for (const turnId of this.queuedCookies.keys()) {
+      if (this.activeRuns.size >= MODEL_STREAM_CONCURRENCY) return;
+      const next = this.store.getTurn(turnId);
+      if (!next || next.status !== 'queued') { this.queuedCookies.delete(turnId); continue; }
+      const threadId = next.thread_id;
+      if (this.dispatching.has(threadId) || [...this.activeRuns].some(id => this.store.getTurn(id)?.thread_id === threadId)) continue;
+      if (this.store.pendingTurnsOfThread(threadId)[0]?.id !== next.id) continue;
+      this.dispatching.add(threadId);
+      try {
         // 取出再验：线程仍在（有权案件/工作区校验——线程被删则该条目具名收敛）
         if (!this.store.getThread(threadId)) {
           this.finishTurn(next.id, 'aborted', 'thread deleted while turn was queued');
@@ -281,10 +291,10 @@ export class TurnManager {
         const cookie = this.queuedCookies.get(next.id) || '';
         this.queuedCookies.delete(next.id);
         void requestCredentials.run({ cookie }, () => this.runTurn(next, params, ac, userItem.quoted)).finally(() => this.aborts.delete(next.id));
-        return; // 一线程一次派发一条；其余在前轮收尾后继续
+        // runTurn reserves the slot synchronously; continue across threads.
+      } finally {
+        this.dispatching.delete(threadId);
       }
-    } finally {
-      this.dispatching.delete(threadId);
     }
   }
 
@@ -523,7 +533,7 @@ export class TurnManager {
       // （runTurn 返回 = delegate.execute 已 resolve）——此后才按 FIFO 派发下
       // 一条 queued（「前轮结束且 Pi 上一 run 收尾才发 Pi」的结构性落点）。
       this.activeRuns.delete(turn.id);
-      this.dispatchNextQueued(turn.thread_id);
+      this.dispatchNextQueued();
     }
   }
 
@@ -586,6 +596,7 @@ export class TurnManager {
     this.store.updateTurn(turnId, { status: 'aborted' });
     this.bus.emit(threadId, 'turn_aborted', { status: 'aborted' }, { turnId });
     this.steerDigests.delete(turnId);
+    this.queuedCookies.delete(turnId);
     if (discard && !wasQueued) this.discardTurnItems(threadId, turnId);
     // converge open items here: the runTurn-side finishTurn no-ops on this path
     // (turn row already terminal) - the original interruptTurn also finalizes
