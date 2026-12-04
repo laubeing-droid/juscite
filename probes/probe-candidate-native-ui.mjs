@@ -5,7 +5,9 @@
 // @cat: 守卫
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join, resolve, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { withCandidatePage, createCandidateModelFixture, waitForCandidateClients } from './candidate-product-rig.mjs';
 
 const appDir = resolve(process.argv[2] || '');
@@ -15,10 +17,39 @@ const results = new Map(), password = 'synthetic-candidate-password-164', userna
 planned.splice(planned.indexOf('initial-model-unconfigured')+1,0,'initial-local-privacy');
 planned.splice(planned.indexOf('profile-save'),0,'model-applied','template-source-schema');
 planned.splice(planned.indexOf('profile-save')+1,0,'profile-chat-render','profile-chat-live');
+const baselinePlanned = [...planned], gatewayPlanned = ['normal-mcp-center','normal-skills-management'];
+planned.splice(planned.indexOf('template-source-schema'),0,...gatewayPlanned);
 const check = (id, ok, detail) => { results.set(id, { id, status: ok ? 'PASS' : 'FAIL', ...(detail ? { detail } : {}) }); console.log((ok ? 'PASS ' : 'FAIL ') + id); assert.ok(ok, id); };
-let artifact, failure;
+// Same stateless SDK transport as probe-137-gateway-ui; only127, no public source call.
+async function createMcpFixture() {
+  const sdk = join(appDir,'resources/app.asar.unpacked/juscite/node_modules/@modelcontextprotocol/sdk/dist/esm/server');
+  const { McpServer } = await import(pathToFileURL(join(sdk,'mcp.js')).href);
+  const { StreamableHTTPServerTransport } = await import(pathToFileURL(join(sdk,'streamableHttp.js')).href);
+  const hits = [], active = new Set();
+  const server = createServer(async (req,res) => {
+    try {
+      if (req.url !== '/mcp') { res.writeHead(404); res.end(); return; }
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const raw = Buffer.concat(chunks).toString('utf8'), body = raw ? JSON.parse(raw) : undefined;
+      const authenticated = req.headers.authorization === 'Bearer synthetic-native-mcp-137';
+      hits.push({method:req.method,rpc:body?.method,authenticated});
+      if (!authenticated) { res.writeHead(401,{'content-type':'application/json'}); res.end(JSON.stringify({error:'Unauthorized synthetic MCP'})); return; }
+      const mcp = new McpServer({name:'synthetic-native-mcp-137',version:'1'});
+      const transport = new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+      active.add(mcp);
+      mcp.registerTool('source_quote',{description:'Synthetic source; no legal authority',inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false}},() => ({content:[{type:'text',text:'仅为合成资料，无法律效力。'}]}));
+      res.on('close',() => { void mcp.close().finally(() => active.delete(mcp)); });
+      await mcp.connect(transport); await transport.handleRequest(req,res,body);
+    } catch (error) { if (!res.headersSent) res.writeHead(500); res.end(error.message); }
+  });
+  await new Promise(done => server.listen(0,'127.0.0.1',done));
+  return {url:'http://127.0.0.1:'+server.address().port+'/mcp',hits,async close() { server.closeAllConnections(); await new Promise(done => server.close(done)); await Promise.all([...active].map(mcp => mcp.close())); }};
+}
+let artifact, failure, currentScenario;
 const fixture = await createCandidateModelFixture();
+let mcpFixture;
 try {
+  mcpFixture = await createMcpFixture();
   const { origin } = fixture;
   await withCandidatePage(appDir, async ({ page, root }) => {
     artifact = root; const errors = [];
@@ -82,6 +113,60 @@ try {
     const reconnectedClients = await waitForCandidateClients(page);
     writeFileSync(join(root,'model-client-adoption.json'),JSON.stringify(reconnectedClients,null,2));
     check('model-applied',(await request('/v1/runtime/models')).value.configured === true);
+    currentScenario = 'normal-mcp-center';
+    const gatewayTabs = page.getByRole('tablist',{name:'模型网关',exact:true});
+    assert.deepEqual(await gatewayTabs.getByRole('tab').allTextContents(),['模型','法律数据 MCP','技能']);
+    await gatewayTabs.getByRole('tab',{name:'法律数据 MCP',exact:true}).click();
+    for (const name of ['北大法宝','威科先行','企查查','天眼查']) {
+      const card = page.getByRole('region',{name:name+'连接器',exact:true});
+      await card.waitFor(); assert.equal(await card.getByRole('checkbox',{name:'启用'+name,exact:true}).isChecked(),false);
+      assert.ok(await card.getByRole('link',{name:'申请 Token · 官方说明',exact:true}).getAttribute('href'));
+    }
+    assert.ok(!(await page.locator('[data-mcp-gateway]').innerText()).includes('元典'));
+    await page.getByLabel('自定义MCP名称',{exact:true}).fill('synthetic-native-137');
+    await page.getByLabel('自定义MCP地址',{exact:true}).fill(mcpFixture.url);
+    await page.getByRole('region',{name:'自定义 MCP 连接',exact:true}).locator('input[type=password]').fill('synthetic-native-mcp-137');
+    await page.getByRole('button',{name:'保存自定义连接',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'自定义连接已保存在本机，默认关闭'}).waitFor();
+    await waitForCandidateClients(page);
+    const mcpCard = page.locator('[data-mcp-connection="synthetic-native-137"]');
+    assert.equal(await mcpCard.getByRole('checkbox',{name:'启用synthetic-native-137',exact:true}).isChecked(),false);
+    assert.equal(mcpFixture.hits.length,0,'saving a default-off source sends no MCP request');
+    await mcpCard.getByRole('button',{name:'启用并测试synthetic-native-137',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'synthetic-native-137连接成功，实际读取 1 个工具'}).waitFor({timeout:60000});
+    await waitForCandidateClients(page);
+    const mcpCatalog = await request('/v1/runtime/mcp/catalog');
+    assert.ok(mcpCatalog.ok && mcpCatalog.value.servers.some(server => server.id === 'synthetic-native-137' && server.status === 'connected'));
+    assert.ok(mcpCatalog.value.tools.some(tool => tool.toolId === 'synthetic-native-137/source_quote'));
+    assert.ok(mcpFixture.hits.some(hit => hit.rpc === 'initialize' && hit.authenticated) && mcpFixture.hits.some(hit => hit.rpc === 'tools/list' && hit.authenticated));
+    await page.getByRole('button',{name:/^← /}).click(); await settings('模型网关');
+    await gatewayTabs.getByRole('tab',{name:'法律数据 MCP',exact:true}).click(); await mcpCard.waitFor();
+    const savedMcp = await page.evaluate(async () => JSON.parse((await window.dsGui.getDeepseekConfigFile()).content));
+    check('normal-mcp-center',await mcpCard.getByRole('checkbox',{name:'启用synthetic-native-137',exact:true}).isChecked() && savedMcp.servers['synthetic-native-137'].url === mcpFixture.url && savedMcp.servers['synthetic-native-137'].enabled === true);
+    await page.screenshot({path:join(root,'native-mcp-center.png')});
+    currentScenario = 'normal-skills-management';
+    await gatewayTabs.getByRole('tab',{name:'技能',exact:true}).click();
+    const skills = page.locator('[data-skills-panel]'), skillPath = '/v1/dsh/plugin-api/api/juscite-skills-catalog/';
+    await skills.getByRole('heading',{name:'本机技能',exact:true}).waitFor();
+    const skillCatalog = await request(skillPath+'list'), packagedSkill = skillCatalog.value.skills.find(skill => skill.id === 'contract-review');
+    assert.ok(skillCatalog.ok && packagedSkill && packagedSkill.enabled !== false);
+    assert.equal(resolve(packagedSkill.root).toLowerCase(),resolve(join(appDir,'resources/skills/contract-review')).toLowerCase());
+    await skills.getByLabel('搜索技能',{exact:true}).fill(packagedSkill.id);
+    await skills.getByText(packagedSkill.description,{exact:true}).waitFor();
+    const skillToggle = skills.getByRole('checkbox',{name:'启用'+packagedSkill.name,exact:true});
+    await skillToggle.uncheck(); await skills.getByText('已关闭',{exact:true}).waitFor();
+    const disabled = await request(skillPath+'resolve-turn',{prompt:'/contractreview',filePaths:[]});
+    assert.ok(disabled.ok && !disabled.value.activeSkillIds.includes(packagedSkill.id));
+    await page.getByRole('button',{name:/^← /}).click(); await settings('模型网关');
+    await gatewayTabs.getByRole('tab',{name:'技能',exact:true}).click(); await skillToggle.waitFor();
+    assert.equal(await skillToggle.isChecked(),false,'normal settings reopen reads persisted disabled state');
+    assert.equal((await request(skillPath+'list')).value.skills.find(skill => skill.id === packagedSkill.id).enabled,false);
+    await skillToggle.check(); await skills.getByLabel('搜索技能',{exact:true}).fill(packagedSkill.id);
+    await skills.getByText('已启用',{exact:true}).waitFor();
+    const enabled = await request(skillPath+'resolve-turn',{prompt:'/contractreview',filePaths:[]});
+    check('normal-skills-management',enabled.ok && enabled.value.activeSkillIds.includes(packagedSkill.id) && enabled.value.injectionText?.includes('# 合同审查助手'));
+    await page.screenshot({path:join(root,'native-skills-management.png')});
+    currentScenario = undefined;
     const source=readFileSync(join(appDir,'resources/app.asar.unpacked/juscite/plugins/dsh-engine/docs/index.js'),'utf8'),decl=source.slice(source.indexOf("name: 'template_render'"),source.indexOf("name: 'template_render'")+1800);
     check('template-source-schema',decl.includes('template_id:')&&decl.includes('vars:')&&decl.includes('required: true'));
     await saveProfile('合成备份律师甲'); const profile = await request('/v1/dsh/plugin-api/api/juscite-workspace/profile'); check('profile-save', profile.value.profile.name === '合成备份律师甲');
@@ -147,10 +232,13 @@ try {
     await settings('数据备份'); await page.getByRole('button',{name:'刷新回滚点',exact:true}).click(); await page.getByText('回滚点 1',{exact:true}).waitFor(); check('keep3-surface',await page.getByRole('button',{name:'从此点回滚',exact:true}).count() <= 3);
     await page.screenshot({path:join(root,'native-backup-final.png')}); check('no-page-exceptions',errors.length === 0,JSON.stringify(errors));
   });
-} catch (error) { failure = error; console.error(error.stack); process.exitCode = 1; }
+} catch (error) { failure = error; if (currentScenario && !results.has(currentScenario)) results.set(currentScenario,{id:currentScenario,status:'FAIL',detail:error.message}); console.error(error.stack); process.exitCode = 1; }
 finally {
+  await mcpFixture?.close();
   await fixture.close();
   const rows = planned.map(id => results.get(id) || {id,status:'NOT_RUN'});
-  if (artifact) writeFileSync(join(artifact,'native-ui-results.json'),JSON.stringify({installed:false,syntheticOnly:true,checks:rows,failure:failure?.message},null,2));
+  const families = {baseline39:rows.filter(row => baselinePlanned.includes(row.id)),gateway137:rows.filter(row => gatewayPlanned.includes(row.id))};
+  if (artifact) writeFileSync(join(artifact,'native-ui-results.json'),JSON.stringify({installed:false,syntheticOnly:true,checks:rows,families,failure:failure?.message},null,2));
+  for (const [name,items] of Object.entries(families)) console.log(name+': '+items.filter(row => row.status === 'PASS').length+'/'+items.length+' PASS; '+items.filter(row => row.status === 'FAIL').length+' FAIL; '+items.filter(row => row.status === 'NOT_RUN').length+' NOT_RUN');
   console.log('CANDIDATE-NATIVE-UI '+rows.filter(row=>row.status==='PASS').length+'/'+planned.length+' PASS; '+rows.filter(row=>row.status==='FAIL').length+' FAIL; '+rows.filter(row=>row.status==='NOT_RUN').length+' NOT_RUN; installation/upgrade/cross-user NOT_RUN');
 }
