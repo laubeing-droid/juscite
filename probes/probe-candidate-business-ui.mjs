@@ -563,8 +563,10 @@ try {
       const splitter = page.getByRole('separator', { name, exact: true })
       await splitter.waitFor(); await splitter.focus(); await page.keyboard.press('Tab')
       const tabLeaves = !(await splitter.evaluate(node => node === document.activeElement))
+      const afterTab = await page.evaluate(() => ({ label: document.activeElement?.getAttribute('aria-label') ?? null, tag: document.activeElement?.tagName ?? null, type: document.activeElement?.getAttribute('type') ?? null, documentHasFocus: document.hasFocus() }))
       await page.keyboard.press('Shift+Tab')
       const tabReturns = await splitter.evaluate(node => node === document.activeElement)
+      const afterShiftTab = await page.evaluate(() => ({ label: document.activeElement?.getAttribute('aria-label') ?? null, tag: document.activeElement?.tagName ?? null, type: document.activeElement?.getAttribute('type') ?? null, documentHasFocus: document.hasFocus() }))
       const min = Number(await splitter.getAttribute('aria-valuemin')), max = Number(await splitter.getAttribute('aria-valuemax'))
       await splitter.press('Home'); await page.waitForFunction(({ name, value }) => Number(document.querySelector('[role="separator"][aria-label="' + name + '"]')?.getAttribute('aria-valuenow')) === value, { name, value: min })
       await splitter.press(increase)
@@ -576,7 +578,7 @@ try {
           focusOutline: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
           outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focusVisible: node.matches(':focus-visible'),
           ariaControls: node.getAttribute('aria-controls'), activeElementLabel: document.activeElement?.getAttribute('aria-label') ?? null }
-      }, { name, tabLeaves, tabReturns, min, max }))
+      }, { name, tabLeaves, tabReturns, afterTab, afterShiftTab, min, max }))
     }
     writeFileSync(join(root, 's165-splitters.json'), JSON.stringify({ viewport: await page.evaluate(() => ({ innerWidth, innerHeight, devicePixelRatio })), splitters: splitterProof }, null, 2))
     verify('s165-keyboard-splitters', 'both actual separators accept Tab/Shift-Tab, arrows and Home/End with real range, pane linkage and visible focus', splitterProof.every(row => row.tabLeaves && row.tabReturns && row.max > row.min && row.value === row.max && row.controlsExists && row.focused && row.focusOutline))
