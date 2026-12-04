@@ -14,6 +14,9 @@ const appDir = resolve(process.argv[2] || '');
 assert.ok(process.argv[2], 'usage: node probes/probe-candidate-native-ui.mjs <final-app-dir>');
 const planned = ['actual-preload','initial-model-unconfigured','normal-settings','model-probe-baseline','profile-save','account-setup','recovery-codes','logout-boundary','logout-owner-denied','wrong-login','normal-login','account-tabs','draft-only','draft-record','bundled-notices','privacy-normal-entry','privacy-one-click','privacy-model-egress-denied','privacy-no-NER','normal-text-review','unsigned-no-delivery','cancel-real-review','cache-real-priming','cache-normal-clear','operation-log-page','backup-normal-entry','backup-export','backup-prepare','backup-confirmation','backup-restore','restore-relogin','restored-profile','keep3-surface','no-page-exceptions'];
 const results = new Map(), password = 'synthetic-candidate-password-164', username = 'synthetic-candidate';
+// Product file CSP intentionally denies renderer HTTP, even to loopback. The
+// filled-cache -> zero case belongs to the real Electron mini probe, not a CSP bypass.
+planned[planned.indexOf('cache-real-priming')] = 'renderer-csp-blocks-direct-network';
 planned.splice(planned.indexOf('initial-model-unconfigured')+1,0,'initial-local-privacy');
 planned.splice(planned.indexOf('profile-save'),0,'model-applied','template-source-schema');
 planned.splice(planned.indexOf('profile-save')+1,0,'profile-chat-render','profile-chat-live');
@@ -213,11 +216,31 @@ try {
     await page.getByRole('button',{name:'粘贴文字',exact:true}).click(); await page.getByLabel('待脱敏文字',{exact:true}).fill('合成律师测试甲，合成电话13800138000，仅供本机复核。');
     await page.getByRole('button',{name:'创建本机复核任务',exact:true}).click(); await page.getByRole('heading',{name:'等待人工复核与签署',exact:true}).waitFor({timeout:40000}); check('normal-text-review',true);
     // Do not openExternal: that would launch the user's default browser profile.
-    await page.getByRole('button',{name:'检查签署并领取文件',exact:true}).click(); check('unsigned-no-delivery',await page.getByLabel('已签署脱敏稿',{exact:true}).count() === 0);
+    await page.getByRole('button',{name:'检查签署并领取文件',exact:true}).click();
+    await page.getByText('尚无签署后的交付文件，请在本机复核页完成必需项并签署。',{exact:true}).waitFor();
+    check('unsigned-no-delivery',await page.getByLabel('已签署脱敏稿',{exact:true}).count() === 0);
     await page.getByRole('button',{name:'取消当前正文任务',exact:true}).click(); await page.getByRole('heading',{name:'已取消',exact:true}).waitFor(); check('cancel-real-review',true);
     await page.getByRole('button',{name:'关闭隐私保护',exact:true}).click(); await stepUp(); await page.getByRole('button',{name:'一键开启隐私保护',exact:true}).waitFor();
-    await page.evaluate(url => fetch(url).then(response => response.text()), origin+'/synthetic-cache');
-    await page.waitForFunction(async () => (await window.dsGui.getCacheState()).bytes > 0); check('cache-real-priming',fixture.state.cacheRequests > 0);
+    const beforeDirect = fixture.state.cacheRequests;
+    const csp = await page.evaluate(async url => {
+      const origin = new URL(url).origin;
+      let onViolation, timer;
+      const violation = new Promise(done => {
+        onViolation = event => {
+          if (event.effectiveDirective === 'connect-src' && (event.blockedURI === origin || event.blockedURI === url)) {
+            done({directive:event.effectiveDirective,disposition:event.disposition});
+          }
+        };
+        document.addEventListener('securitypolicyviolation',onViolation);
+        timer = setTimeout(() => done(null),5000);
+      });
+      try {
+        let rejected = false;
+        try { await fetch(url); } catch (error) { rejected = error instanceof TypeError; }
+        return {rejected,violation:await violation};
+      } finally { clearTimeout(timer); document.removeEventListener('securitypolicyviolation',onViolation); }
+    },origin+'/synthetic-cache');
+    check('renderer-csp-blocks-direct-network',csp.rejected && csp.violation?.directive === 'connect-src' && csp.violation.disposition === 'enforce' && fixture.state.cacheRequests === beforeDirect);
     await settings('数据与缓存'); await page.getByRole('button',{name:'清理 HTTP 缓存',exact:true}).click();
     await page.getByRole('dialog',{name:'确认清理缓存',exact:true}).getByRole('button',{name:'确认清理 HTTP 缓存',exact:true}).click();
     await page.getByRole('status').filter({hasText:'HTTP 缓存已清理'}).waitFor(); check('cache-normal-clear',(await page.evaluate(() => window.dsGui.getCacheState())).bytes === 0);
