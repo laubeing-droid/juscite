@@ -171,6 +171,19 @@ function createDocumentReviews(configuration) {
       ...(task.ruleLineage?{ruleLineage:task.ruleLineage}:{}),
       manualReviewRequired: true }
   }
+  const reviewRequest = async (id, body) => {
+    const task=get(id)
+    if(task.visual)fail('privacy_visual_review_scope_unavailable',409)
+    if(snapshot(task).status!=='review_required')fail('privacy_review_not_editable',409)
+    const response=await fetch(new URL(body?'api/decision':'api/state',task.url),{
+      method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(10000),
+      headers:{origin:new URL(task.url).origin,'x-lca-review':'1',...(body?{'content-type':'application/json'}:{})},
+      ...(body?{body:JSON.stringify(body)}:{})})
+    if(!response.ok)fail('privacy_review_decision_unavailable',409)
+    const value=await response.json()
+    if(value.schemaVersion!=='review-state-v0'||value.matterId!==id||typeof value.text!=='string'||!Array.isArray(value.spans)||!Number.isSafeInteger(value.eventCount))fail('privacy_review_contract_invalid',503)
+    return value
+  }
   const localView = async (task, file, fileName, plainText = false) => {
     owned(file)
     const token = randomUUID(), path = '/' + token + '/'
@@ -295,6 +308,8 @@ function createDocumentReviews(configuration) {
       return snapshot(task)
     },
     status(id) { return snapshot(get(id)) },
+    reviewState:id=>reviewRequest(id),
+    keep:(id,index)=>reviewRequest(id,{op:'annotate',index,action:'keep'}),
     async collect(id) {
       const task = get(id), value = snapshot(task)
       if (!value.deliveryAvailable) return value
@@ -405,6 +420,8 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
   }
   return {
     async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot)},
+    async reviewState(id,request){await requireOffline(requestOwner(request));return documents.reviewState(id)},
+    async keepReviewSpan(id,index,request){await requireOffline(requestOwner(request));return documents.keep(id,index)},
     async handle(request) {
       try {
         const origin = request.headers.get('origin')

@@ -1,12 +1,15 @@
 /** Scoped rule facts stay in the existing encrypted privacy tables. Public CLI primitives own rule validation. */
 import {randomUUID} from 'node:crypto'
 import {PrivacyRulesError,validatePrivacyRules} from './privacy-rules.js'
-import {encryptRulePackage,decryptRulePackage} from './privacy-vault.js'
+import {encryptRulePackage,decryptRulePackage,PRIVACY_HIGH_RISK_TYPES} from './privacy-vault.js'
 
 const fail=(code,status=400)=>{throw new PrivacyRulesError(code,status)}
 const modernKind='public-scoped-v1',migrationKind='public-migration-reference-v1'
 const empty=()=>({schemaVersion:'custom-rules-v1',revision:0,rules:[],blacklist:[],whitelist:[]})
 const literalPattern=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+// Existing F5g fifteen-type contract; current public canon keys map only where explicit.
+export const PRIVACY_REVIEW_RULE_TYPES=['person_name','organization','case_number','id_card','mobile','landline','bank_card','email','address','passport','credit_code','vehicle_plate','secret','face','seal']
+export const PRIVACY_REVIEW_TYPE_MAP={name:'person_name',org_suffix:'organization',case_no:'case_number',id_card:'id_card',phone:'mobile',landline:'landline',bank_card:'bank_card',email:'email',address_label:'address',passport:'passport',uscc:'credit_code',plate:'vehicle_plate',face_detect:'face',seal:'seal'}
 
 export function createPrivacyScopes({vault,rules,configuration,sources,readCase}){
  const{store,cipher,audit}=vault,db=store.db
@@ -32,12 +35,53 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
  const contribution=(document,row,payload)=>{if(row.enabled!==1)return;if(payload.type==='regex')document.rules.push({id:row.id,pattern:payload.pattern,label:payload.label||'',track:payload.track,enabled:true});else if(payload.type==='blacklist'||payload.type==='whitelist')document[payload.type].push(payload.value);else fail('privacy_rule_type_unsupported',409)}
  const validatePayload=async payload=>{
   if(!payload||!['regex','blacklist','whitelist'].includes(payload.type))fail('privacy_rule_type_unsupported')
+  if(payload.entityType!==undefined&&!PRIVACY_REVIEW_RULE_TYPES.includes(payload.entityType))fail('privacy_rule_entity_type_invalid')
+  if(payload.type==='whitelist'&&PRIVACY_HIGH_RISK_TYPES.includes(payload.entityType))fail('privacy_review_high_risk_whitelist_forbidden',409)
   const document=empty();contribution(document,{id:'scope-validation',enabled:1},payload);await validatePrivacyRules(configuration,document)
  }
  const validateCollection=async records=>{const document=await rules.list();for(const record of records)contribution(document,record,record.payload);document.blacklist=[...new Set(document.blacklist)];document.whitelist=[...new Set(document.whitelist)];await validatePrivacyRules(configuration,document)}
  const password=input=>{if(typeof input.password!=='string'||input.password.length<8||input.password.length>128)fail('privacy_rule_password_invalid');return input.password}
  const missingLegacy=(where,args)=>db.prepare(`SELECT id FROM privacy_rule r WHERE enabled=1 AND kind NOT IN (?,?) AND ${where} AND NOT EXISTS(SELECT 1 FROM privacy_rule migrated WHERE migrated.migration_source_id=r.id)`).all(modernKind,migrationKind,...args)
+ const reviewSource=async(input,request)=>{
+  const source=sources.item(input.id,input).source
+  if(source.legacy||source.reviewKind!=='document'||!source.reviewRef)fail('privacy_review_required',409)
+  if(source.caseId){const owner=await readCase(source.caseId,request);if(owner.case?.id!==source.caseId)fail('privacy_context_case_not_found',404)}
+  return source
+ }
+ const candidateDto=span=>({index:span.index,start:span.start,end:span.end,type:span.type,entityType:PRIVACY_REVIEW_TYPE_MAP[span.type]||null,status:span.status,action:span.action})
  const service={
+  async reviewCandidates(input,request,owner){
+   const source=await reviewSource(input,request),state=await owner.reviewState(source.reviewRef,request),global=await rules.list()
+   return{sourceId:source.id,reviewRef:source.reviewRef,eventCount:state.eventCount,candidates:state.spans.map(candidateDto),revisions:{global:global.revision,source:revision(bucket({scope:'source',sourceId:source.id})),context:source.ruleContextId?revision(bucket({scope:'context',contextId:source.ruleContextId})):null},contextId:source.ruleContextId}
+  },
+  reviewDecision:(input,request,owner)=>serial(async()=>{
+   if(input.confirmReviewed!==true||!Number.isSafeInteger(input.index)||input.index<0||!['occurrence','source','context','global'].includes(input.ruleScope))fail('privacy_review_decision_invalid')
+   const source=await reviewSource(input,request),state=await owner.reviewState(source.reviewRef,request),span=state.spans.find(row=>row.index===input.index)
+   if(!span||span.status!=='active'||typeof span.surface!=='string'||!span.surface.length)fail('privacy_review_candidate_unavailable',409)
+   const entityType=PRIVACY_REVIEW_TYPE_MAP[span.type]||null,scope=input.ruleScope
+   if(scope!=='occurrence'&&!entityType)fail('privacy_review_type_occurrence_only',409)
+   if(scope!=='occurrence'&&PRIVACY_HIGH_RISK_TYPES.includes(entityType))fail('privacy_review_high_risk_whitelist_forbidden',409)
+   if(scope!=='occurrence'&&state.spans.some(row=>row.surface===span.surface&&PRIVACY_HIGH_RISK_TYPES.includes(PRIVACY_REVIEW_TYPE_MAP[row.type])))fail('privacy_review_high_risk_whitelist_forbidden',409)
+   const group=scope==='source'?bucket({scope,sourceId:source.id}):scope==='context'?bucket({scope,contextId:source.ruleContextId}):null
+   const value=span.surface,payload={type:'whitelist',value,entityType},hash=scope==='occurrence'?null:await cipher.digest(JSON.stringify(payload),'public-scoped:'+scope+':'+(group?.id||'global'))
+   const prior=hash?db.prepare('SELECT * FROM privacy_rule WHERE kind=? AND scope=? AND COALESCE(context_id,\'\')=? AND value_hash=?').get(modernKind,scope,group?.id||'',hash):null
+   const global=scope==='global'?await rules.list():null
+   if(scope!=='occurrence'&&!prior){if(input.expectedRevision!==(global?.revision??revision(group)))fail('privacy_scope_revision_conflict',409);await validatePayload(payload);if(group){const records=[];for(const row of rows(group))records.push({...row,payload:await decode(row)});records.push({id:'review-validation',enabled:1,payload});await validateCollection(records)}else await validatePrivacyRules(configuration,{...global,whitelist:[...new Set([...global.whitelist,value])]})}
+   if(input.expectedEventCount!==state.eventCount&&!(prior&&span.action==='keep'))fail('privacy_review_revision_conflict',409)
+   if(span.action!=='keep'){
+    const changed=await owner.keepReviewSpan(source.reviewRef,span.index,request),kept=changed.spans.find(row=>row.index===span.index)
+    if(!kept||kept.start!==span.start||kept.end!==span.end||kept.type!==span.type||kept.surface!==value||kept.action!=='keep')fail('privacy_review_decision_unconfirmed',409)
+   }
+   if(scope==='occurrence'){audit('privacy.review.occurrence',source.id,{reviewRef:source.reviewRef,index:span.index});return{decisionApplied:true,ruleSaved:false,scope,deliveryAvailable:false}}
+   if(prior){audit('privacy.rule.review_sink',prior.id,{scope,sourceId:source.id,reviewRef:source.reviewRef,index:span.index,entityType,valueHash:hash,deduped:true});return{decisionApplied:true,ruleSaved:true,scope,privacyRuleId:prior.id,deduped:true,ruleActive:global?global.whitelist.includes(value):prior.enabled===1,revision:global?.revision??revision(group),deliveryAvailable:false}}
+   try{
+    const id='rsc_'+randomUUID(),encrypted=(await cipher.encrypt(Buffer.from(JSON.stringify(payload)),'privacy-rule:'+id)).toString('base64')
+    let globalRevision=global?.revision
+    if(global&&!global.whitelist.includes(value))globalRevision=(await rules.apply({revision:global.revision,whitelist:{add:[value]}})).revision
+    transact(()=>{if(group){const current=bucket(scope==='source'?{scope,sourceId:source.id}:{scope,contextId:source.ruleContextId});assertRevision(current,input);ensureBucket(current)}db.prepare('INSERT INTO privacy_rule(id,context_id,source_id,scope,kind,entity_type,value_hash,value_cipher,note,treatment,enabled,version,created_at,updated_at)VALUES(?,?,?,?,?,?,?,?,?,?,1,1,?,?)').run(id,group?.id||null,scope==='source'?source.id:null,scope,modernKind,'public-whitelist',hash,encrypted,'public review decision','keep',Date.now(),Date.now());if(group)changeRevision(group);audit('privacy.rule.review_sink',id,{scope,sourceId:source.id,reviewRef:source.reviewRef,index:span.index,entityType,valueHash:hash,deduped:false})})
+    return{decisionApplied:true,ruleSaved:true,scope,privacyRuleId:id,deduped:false,revision:globalRevision??revision(bucket(scope==='source'?{scope,sourceId:source.id}:{scope,contextId:source.ruleContextId})),deliveryAvailable:false}
+   }catch(failure){return{decisionApplied:true,ruleSaved:false,scope,partial:true,error:failure.code||'privacy_review_rule_save_failed',deliveryAvailable:false}}
+  }),
   contexts:()=>({contexts:db.prepare("SELECT * FROM privacy_context WHERE kind<>'source' ORDER BY updated_at DESC,id").all().map(contextDto),readonly:false}),
   saveContext:(input,request)=>serial(async()=>{
    if(typeof input.name!=='string'||!input.name.trim()||input.name.length>160)fail('privacy_context_name_invalid')
@@ -52,9 +96,9 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
   async list(input){const group=bucket(input),result=[];for(const row of rows(group)){const payload=await decode(row);result.push({id:row.id,version:row.version,...payload,enabled:row.enabled===1,migratedFrom:row.migration_source_id})}return{scope:group.scope,contextId:group.scope==='context'?group.contextId:null,sourceId:group.sourceId,revision:revision(group),rules:result}},
   save:input=>serial(async()=>{
    let group=bucket(input);assertRevision(group,input)
-   const payload={type:input.type,...(input.type==='regex'?{pattern:input.pattern,label:input.label||'',track:input.track||'mask'}:{value:input.value})};await validatePayload(payload)
    const previous=input.id?db.prepare('SELECT * FROM privacy_rule WHERE id=? AND kind=?').get(input.id,modernKind):null
    if(input.id&&!previous)fail('privacy_scoped_rule_not_found',404);if(previous&&(previous.context_id!==group.id||previous.scope!==group.scope))fail('privacy_rule_scope_mismatch',403)
+   const entityType=input.entityType??(previous?(await decode(previous)).entityType:undefined),payload={type:input.type,...(input.type==='regex'?{pattern:input.pattern,label:input.label||'',track:input.track||'mask'}:{value:input.value}),...(entityType?{entityType}:{})};await validatePayload(payload)
    const id=previous?.id||'rsc_'+randomUUID(),records=[];for(const row of rows(group))if(row.id!==previous?.id)records.push({...row,payload:await decode(row)});records.push({id,enabled:input.enabled===false?0:1,payload});await validateCollection(records)
    const hash=await cipher.digest(JSON.stringify(payload),'public-scoped:'+group.scope+':'+group.id),duplicate=db.prepare('SELECT id FROM privacy_rule WHERE kind=? AND context_id=? AND scope=? AND entity_type=? AND value_hash=?').get(modernKind,group.id,group.scope,'public-'+payload.type,hash)
    if(duplicate&&duplicate.id!==id){if(!input.id)return{...await service.list(input),created:false};fail('privacy_scope_rule_duplicate',409)}
@@ -71,7 +115,7 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
    if(pack.schema!=='juscite-scoped-rules-v1'||!Array.isArray(pack.records))fail('privacy_scope_package_invalid')
    let group=bucket(input);assertRevision(group,input);const existing=rows(group),prepared=[],seen=new Set();let ignored=0
    if(input.mode==='merge')for(const row of existing)seen.add(JSON.stringify(await decode(row)))
-   for(const record of pack.records){if(!record||Object.keys(record).some(key=>!['id','version','migratedFrom','type','pattern','label','track','value','enabled'].includes(key)))fail('privacy_scope_package_invalid');const payload={type:record.type,...(record.type==='regex'?{pattern:record.pattern,label:record.label||'',track:record.track||'mask'}:{value:record.value})};await validatePayload(payload);const identity=JSON.stringify(payload);if(seen.has(identity)){ignored++;continue}seen.add(identity);const id='rsc_'+randomUUID();prepared.push({id,payload,enabled:record.enabled===false?0:1,cipher:(await cipher.encrypt(Buffer.from(identity),'privacy-rule:'+id)).toString('base64'),hash:await cipher.digest(identity,'public-scoped:'+group.scope+':'+group.id)})}
+   for(const record of pack.records){if(!record||Object.keys(record).some(key=>!['id','version','migratedFrom','type','pattern','label','track','value','enabled','entityType'].includes(key)))fail('privacy_scope_package_invalid');const payload={type:record.type,...(record.type==='regex'?{pattern:record.pattern,label:record.label||'',track:record.track||'mask'}:{value:record.value}),...(record.entityType?{entityType:record.entityType}:{})};await validatePayload(payload);const identity=JSON.stringify(payload);if(seen.has(identity)){ignored++;continue}seen.add(identity);const id='rsc_'+randomUUID();prepared.push({id,payload,enabled:record.enabled===false?0:1,cipher:(await cipher.encrypt(Buffer.from(identity),'privacy-rule:'+id)).toString('base64'),hash:await cipher.digest(identity,'public-scoped:'+group.scope+':'+group.id)})}
    const effective=input.mode==='merge'?await Promise.all(existing.map(async row=>({...row,payload:await decode(row)}))):[];await validateCollection([...effective,...prepared])
    transact(()=>{group=bucket(input);assertRevision(group,input);ensureBucket(group);if(input.mode==='replace')for(const row of existing){if(row.migration_source_id)db.prepare('UPDATE privacy_rule SET kind=?,enabled=0,value_hash=NULL,updated_at=? WHERE id=?').run(migrationKind,Date.now(),row.id);else db.prepare('DELETE FROM privacy_rule WHERE id=?').run(row.id)}for(const record of prepared)db.prepare('INSERT INTO privacy_rule(id,context_id,source_id,scope,kind,entity_type,value_hash,value_cipher,note,treatment,enabled,version,created_at,updated_at)VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?)').run(record.id,group.contextId,group.sourceId,group.scope,modernKind,'public-'+record.payload.type,record.hash,record.cipher,'explicit scoped import',record.payload.track||'mask',record.enabled,Date.now(),Date.now());if(prepared.length||input.mode==='replace'){changeRevision(group);audit('privacy.scope.rule.import',group.id,{scope:group.scope,mode:input.mode,count:prepared.length,ignored})}})
    return{...await service.list(input),imported:prepared.length,ignored}
@@ -95,6 +139,7 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
   migrate: (input,request)=>serial(async()=>{
    if(input.confirmMigration!==true||!['blacklist','whitelist','regex'].includes(input.targetType))fail('privacy_legacy_migration_confirmation_required')
    const row=db.prepare('SELECT * FROM privacy_rule WHERE id=?').get(String(input.id||''));if(!row||[modernKind,migrationKind].includes(row.kind))fail('privacy_legacy_rule_not_found',404)
+   if(input.targetType==='whitelist'&&PRIVACY_HIGH_RISK_TYPES.includes(row.entity_type))fail('privacy_review_high_risk_whitelist_forbidden',409)
    const existing=db.prepare('SELECT id FROM privacy_rule WHERE migration_source_id=?').get(row.id);if(existing)return{migrated:true,id:existing.id,created:false}
    if(!['global','context','source'].includes(row.scope))fail('privacy_legacy_rule_scope_invalid',409)
    const value=(await cipher.decrypt(Buffer.from(row.value_cipher,'base64'),'privacy-rule:'+row.id)).toString('utf8'),payload=input.targetType==='regex'?{type:'regex',pattern:literalPattern(value),label:'已确认迁入的旧规则',track:input.track||'replace'}:{type:input.targetType,value};await validatePayload(payload)
