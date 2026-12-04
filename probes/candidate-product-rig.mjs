@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
@@ -15,6 +15,18 @@ const repo = fileURLToPath(new URL('..', import.meta.url));
 const { chromium } = createRequire(join(repo, '..', '.tools', 'package.json'))('playwright-core');
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; } };
+
+/** CDP allowAndName writes to this Session's owned directory, not PW artifacts. */
+export async function saveCandidateDownload(root, download, target) {
+  const destination = resolve(target), local = relative(resolve(root), destination);
+  assert.ok(local && local !== '..' && !local.startsWith('..' + sep) && !isAbsolute(local), 'download target stays inside the owned candidate root');
+  // Public path() awaits completion and propagates failed/cancelled downloads.
+  // Its basename is the browser GUID; the PW parent path is stale after CDP setup.
+  const source = join(root, 'downloads', basename(await download.path()));
+  mkdirSync(dirname(destination), { recursive: true });
+  copyFileSync(source, destination);
+  return destination;
+}
 
 // Both initial native boot and the real model-settings reconnect adopt this pool.
 export async function waitForCandidateClients(page, observe = () => {}) {
@@ -154,7 +166,7 @@ export async function withCandidatePage(appDirectory, task) {
     const settings = await page.evaluate(() => window.dsGui.getSettings());
     assert.ok(resolve(settings.workspaceRoot).toLowerCase().startsWith(join(root, 'home').toLowerCase()), 'default workspace is synthetic home');
     mark('callback-start');
-    await task({ page, root, appDir });
+    await task({ page, root, appDir, saveDownload: (download, target) => saveCandidateDownload(root, download, target) });
     mark('callback-complete');
   } catch (error) {
     failure ||= error;

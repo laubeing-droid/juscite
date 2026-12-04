@@ -31,7 +31,7 @@ try {
   provider = await createCandidateModelFixture()
   const { model, hits: modelHits, state } = provider
   mail = await mailFixture()
-  await withCandidatePage(appDir, async ({ page, root }) => {
+  await withCandidatePage(appDir, async ({ page, root, saveDownload }) => {
     artifactRoot = root
     const errors = []; page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(15000)
     const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
@@ -201,7 +201,7 @@ try {
     const lawText = await label('本机法条原文').innerText()
     verify('real-law-backlink', 'normal UI opens the real default statute through its complete final fee tier', lawText.includes('超过2000万元的部分') && lawText.includes('省、自治区、直辖市人民政府') && !lawText.includes('合成镜像') && officialLawHrefs.length > 0 && officialLawHrefs.every(href => typeof href === 'string' && href.length > 0))
     const xlsxEvent = page.waitForEvent('download'); await button('导出 XLSX 底稿').click(); const xlsx = await xlsxEvent
-    await xlsx.saveAs(join(root, 'candidate-calculation.xlsx'))
+    await saveDownload(xlsx, join(root, 'candidate-calculation.xlsx'))
     const workbook = await JSZip.loadAsync(readFileSync(join(root, 'candidate-calculation.xlsx')))
     verify('real-xlsx', 'actual native candidate download is a readable worksheet containing the calculation', (await workbook.file('xl/worksheets/sheet1.xml').async('string')).includes('2300.00'))
     await button('本机历史').click(); await button('查看底稿').first().click()
@@ -318,7 +318,7 @@ try {
     await button('保存案件身份关联').click(); await status('案件身份关联已保存')
     verify('party-case-link', 'normal party form uses the existing stable client/case-party identity', (await api('/clients/profile?id=' + client.id)).links.some(row => row.case.id === caseA.id))
     await button('返回当事人列表').click(); const partyCsvEvent = page.waitForEvent('download'); await button('导出当事人CSV').click(); const partyCsv = await partyCsvEvent
-    await partyCsv.saveAs(join(root, 'candidate-parties.csv'))
+    await saveDownload(partyCsv, join(root, 'candidate-parties.csv'))
     verify('party-real-export', 'actual candidate exports the registered stable party identity', readFileSync(join(root, 'candidate-parties.csv'), 'utf8').includes(client.id))
 
     await open('case-nonlit'); await button('新建非诉项目').click()
@@ -343,7 +343,7 @@ try {
     verify('review-tool-policy', 'actual Pi review wire has no tools or forwarded owner cookie', modelHits.filter(row => row.phase !== 'other').length === 6 && modelHits.filter(row => row.phase !== 'other').every(row => row.tools.length === 0 && row.cookie === ''))
     await label('选用修改 1').check(); await button('保存所选修订').click(); await status('所选修订已保存')
     await label('修订署名').fill('合成候选审阅者'); const wordEvent = page.waitForEvent('download'); await button('导出所选Word修订').click(); const word = await wordEvent
-    await word.saveAs(join(root, 'candidate-selected-review.docx')); await status('所选1条修订已导出')
+    await saveDownload(word, join(root, 'candidate-selected-review.docx')); await status('所选1条修订已导出')
     reviewed = await api('/nonlit/reviews/item?id=' + review.id)
     const wordZip = await JSZip.loadAsync(readFileSync(join(root, 'candidate-selected-review.docx'))), wordXml = await wordZip.file('word/document.xml').async('string')
     verify('selected-real-docx', 'real Word download contains only the selected tracked edit and preserves original source', reviewed.review.selected_ids.length === 1 && reviewed.review.original_text === original && wordXml.includes('付款【合成初审】') && !wordXml.includes('合成独立') && reviewed.review.last_export.applied_ids.length === 1)
