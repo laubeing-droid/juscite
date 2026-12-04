@@ -38,6 +38,15 @@ if(process.argv[2]!=='--worker'){
   check('P-write-in-same-M19',ledger.ok&&ledger.value.entries.some(row=>row.kind==='plugin.http.operation'&&row.payload?.path==='/api/juscite-workspace/access/setup'&&row.payload.method==='POST'&&row.payload.status===200));
   check('native-write-in-same-M19',ledger.value.entries.some(row=>row.kind==='shell.settings.changed'&&row.subject==='settings'));
   check('audit-metadata-no-private-values',!JSON.stringify(ledger.value).includes('synthetic175-password')&&!JSON.stringify(ledger.value).includes('合成二进制报告'));
+  const toolThread=await api('/v1/threads',{title:'合成插件审计'}),toolInput={case_id:'synthetic-audit-175',topic:'SYNTHETIC-PRIVATE-TOOL-PAYLOAD-175'};
+  await api('/v1/threads/'+toolThread.value.id+'/turns',{prompt:'合成运行中回合，只供现有工具审批归属',mode:'agent',clientRequestId:'synthetic-audit-175'});
+  const toolSaved=await api('/v1/runtime/mcp/call',{toolId:'juscite-dsh/case_research_save',threadId:toolThread.value.id,arguments:toolInput});
+  const toolRead=await api('/v1/runtime/mcp/call',{toolId:'juscite-dsh/case_research_get',threadId:toolThread.value.id,arguments:{case_id:toolInput.case_id}});
+  if(!toolSaved.ok||!toolRead.ok)console.error('SYNTHETIC TOOL DIAGNOSTIC',JSON.stringify({thread:toolThread.value,saved:toolSaved.value,read:toolRead.value}));
+  check('actual-P-tool-write-read',toolSaved.ok&&!toolSaved.value.isError&&toolRead.ok&&JSON.stringify(toolRead.value.result).includes(toolInput.topic));
+  const failedTool=await api('/v1/runtime/mcp/call',{toolId:'juscite-dsh/case_research_save',threadId:toolThread.value.id,arguments:{}}),toolLedger=await api('/v1/juscite.audit.ledger/entries?limit=200');
+  check('common-tool-M19-return-and-throw',!failedTool.ok&&toolLedger.value.entries.some(row=>row.kind==='plugin.tool.operation'&&row.threadId===toolThread.value.id&&row.payload?.tool==='case_research_save'&&row.payload.phase==='returned')&&toolLedger.value.entries.some(row=>row.kind==='plugin.tool.operation'&&row.payload?.tool==='case_research_save'&&row.payload.phase==='threw'));
+  check('tool-audit-no-input-or-result',!JSON.stringify(toolLedger.value).includes(toolInput.topic)&&!JSON.stringify(toolLedger.value).includes(toolInput.case_id));
   const direct=await fetch(native.baseUrl()+'/v1/dsh/plugin-api/api/juscite-workspace/compliance/file?id='+id+'&key=report');await direct.arrayBuffer();check('HTTP-download-needs-same-login',direct.status===401);
   await assert.rejects(invoke('data-compliance:request',{path:'../threads',method:'GET'}),/compliance_route_retired_use_workspace/);check('native-compliance-subtree-boundary',true);
   const downloaded=await invoke('data-compliance:download-file',{taskId:id,fileKey:'report'});check('native-real-binary-contract',downloaded.ok&&downloaded.filename==='report.pdf'&&downloaded.contentType==='application/pdf'&&Buffer.from(downloaded.dataBase64,'base64').equals(bytes));

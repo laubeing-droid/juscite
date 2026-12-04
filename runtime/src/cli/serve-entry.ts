@@ -710,6 +710,7 @@ function main(): void {
     // 并段记录 + mcp/call juscite-dsh 分支→toolsOf(...).run 生产消费，U-02
     // 收口证据）。全为 DshPluginHost 窄投影（柜台/工具面既有，零新机制）。
     dshPluginApi: {
+      setToolAudit: append => dshHost.setToolAudit(append),
       auditResponse: (pluginId, outcome) => dshHost.auditResponse(pluginId, outcome),
       connectionResolve: (pathname) => dshHost.connectionFetchResolve(pathname),
       requestRejection: (headers) => dshHost.connectionRequestRejection(headers),

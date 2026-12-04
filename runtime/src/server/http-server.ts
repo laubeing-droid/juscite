@@ -223,6 +223,7 @@ export interface RuntimeContext {
  * 类型上不 import 宿主内部——server↔host 互相只认结构，同 DshClientBundleEntry
  * 既有姿态）。 */
 export interface DshPluginApiFace {
+  setToolAudit?(append: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw' } }) => void): void;
   auditResponse?(pluginId: string, outcome: 'ok' | 'error'): void;
   /** G2 connection 柜台 exact Fetch 路由分派查询。 */
   connectionResolve(pathname: string):
@@ -410,6 +411,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 进程退出由 SQLite 崩溃安全语义兜底，与 store.db 同底座）。
   const c3ModuleDb = (id: string): string => join(effectiveCtx.config.dataDir, 'modules', `${id}.db`);
   const auditMounted = mountAuditLedgerModule(router, { dbPath: c3ModuleDb(AUDIT_MODULE_NAME) });
+  effectiveCtx.dshPluginApi?.setToolAudit?.(event => { auditMounted.store.append(event); });
   const lawMounted = mountLawLibraryModule(router, {
     dbPath: c3ModuleDb(LAW_MODULE_NAME),
     mirrorRoot: effectiveCtx.config.lawMirrorRoot,

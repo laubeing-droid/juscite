@@ -191,6 +191,7 @@ const TIMED_PENDING_NOTICE =
   'No answer batch arrived before the timeout. This is pending, not a skipped answer. Continue useful independent work. The user can still answer; their reply will arrive as a normal user-input resolution on this thread (Juscite A7 face, no answer_to_pending_question channel). Do not treat this as permission.';
 
 export class DshPluginHost {
+  private toolAudit?: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw' } }) => void;
   private readonly opts: DshPluginHostOptions;
   private readonly services: ServiceRegistry;
   private readonly host: ModuleHost;
@@ -308,6 +309,9 @@ export class DshPluginHost {
     this.opts.logger?.info?.(`[dsh-counter] ${pluginId} connection.response.stream -> ${outcome}`);
   }
 
+  /** The assembled M19 owner supplies this callback; the host owns no second log. */
+  setToolAudit(append: NonNullable<DshPluginHost['toolAudit']>): void { this.toolAudit = append; }
+
   /** #122 步4（验收③=U-02 收口）：插件工具目录记录——activeCtx 在册模块的
    * ToolDecl 投影（serverId='juscite-dsh'，toolId=`juscite-dsh/<工具名>`，
    * normalizedName=工具名=EXACT-NAME 已登记名精确一致）。GET
@@ -337,10 +341,17 @@ export class DshPluginHost {
     for (const [pluginId] of this.activeCtx) {
       const decl = this.host.toolsOf(pluginId).find((t) => t.name === toolName);
       if (decl) {
-        const result = await decl.run(args, jctx);
-        if (typeof result !== 'object' || result === null) {
-          throw new DshBridgeError('bridge_plugin_failed', `tool ${toolName} (${pluginId}) returned a non-object result`);
+        let result: unknown;
+        try {
+          result = await decl.run(args, jctx);
+          if (typeof result !== 'object' || result === null) {
+            throw new DshBridgeError('bridge_plugin_failed', `tool ${toolName} (${pluginId}) returned a non-object result`);
+          }
+        } catch (error) {
+          this.toolAudit?.({ kind: 'plugin.tool.operation', threadId: jctx.threadId, subject: pluginId, payload: { tool: decl.name, phase: 'threw' } });
+          throw error;
         }
+        this.toolAudit?.({ kind: 'plugin.tool.operation', threadId: jctx.threadId, subject: pluginId, payload: { tool: decl.name, phase: 'returned' } });
         return { module: pluginId, result: result as Record<string, unknown> };
       }
     }
