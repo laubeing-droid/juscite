@@ -90,6 +90,7 @@ try {
     await page.getByText('当前账户：synthetic.business · 提权有效', { exact: true }).waitFor()
     verify('real-step-up', 'normal security panel establishes actual owner step-up before sensitive business operations', (await api('/access/status', undefined, 'workspace')).stepUp === true)
     await page.getByRole('button', { name: /^← / }).click()
+    await page.locator('[data-u6-activity-rail]').waitFor()
     verify('real-app-shell', 'actual candidate shows the real rail and native runtime bridge', await page.locator('[data-u6-activity-rail]').count() === 1 && await page.evaluate(() => typeof window.dsGui.runtimeRequest === 'function'))
 
     await open('case-leads'); await page.locator('[data-leads-workbench]').waitFor()
