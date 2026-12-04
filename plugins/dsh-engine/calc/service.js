@@ -61,23 +61,33 @@ for (const [key, label] of [['nursing_yuan', '护理费'], ['food_yuan', '住院
 function calculationCitations(method) {
   let refs = []
   if (method.startsWith('court_fee.')) refs = [{ title: '诉讼费用交纳办法', articles: method === 'court_fee.court_fee' ? '第十三条' : '第十三、十四条', article_codes: method === 'court_fee.court_fee' ? sources.court_fee.local_article_codes['13'] : [...sources.court_fee.local_article_codes['13'], ...sources.court_fee.local_article_codes['14']], url: sources.court_fee.url }]
-  else if (method.startsWith('work_injury.')) refs = [{ title: '工伤保险条例', articles: sources.work_injury.articles, url: sources.work_injury.url }]
-  else if (method === 'annual_leave') refs = [{ title: '职工带薪年休假条例', articles: '第三、五条', url: sources.annual_leave.url }, { title: '企业职工带薪年休假实施办法', articles: '第五、十、十一、十二条', url: sources.annual_leave.implementation_url }]
-  else if (method === 'personal_injury.compensation') refs = [{ title: '最高人民法院关于审理人身损害赔偿案件适用法律若干问题的解释', articles: sources.personal_injury.articles, url: sources.personal_injury.url }]
-  else if (method === 'labor.double_wage') refs = [{ title: '最高人民法院关于审理劳动争议案件适用法律问题的解释（二）', articles: sources.labor_double.articles, url: sources.labor_double.url }]
-  else if (method === 'labor.non_compete') refs = [{ title: sources.non_compete.name, articles: sources.non_compete.articles, url: sources.non_compete.url }]
-  else if (method === 'tax.annual') refs = [{ title: sources.tax.name, articles: sources.tax.articles, url: sources.tax.url }]
-  else if (method === 'loan.lpr_four_times') refs = [{ title: '最高人民法院关于审理民间借贷案件适用法律若干问题的规定', articles: '第二十五、二十八、三十一条；仅作四倍算术，新旧法及适用范围须另核', url: 'https://cicc.court.gov.cn/html/1/380/385/12844.html' }]
-  else if (method === 'interest.delay') refs = [{ title: '最高人民法院关于执行程序中计算迟延履行期间的债务利息适用法律若干问题的解释', articles: '第一至四条', url: 'https://www.court.gov.cn/zixun/xiangqing/6628.html' }]
+  else if (method.startsWith('work_injury.')) refs = [{ title: '工伤保险条例', articles: sources.work_injury.articles, article_targets: ['第三十三条', '第三十四条', '第三十五条', '第三十六条', '第三十七条', '第三十八条', '第三十九条', '第六十四条'], url: sources.work_injury.url }]
+  else if (method === 'annual_leave') refs = [{ title: '职工带薪年休假条例', articles: '第三、五条', article_targets: ['第三条', '第五条'], url: sources.annual_leave.url }, { title: '企业职工带薪年休假实施办法', articles: '第五、十、十一、十二条', article_targets: ['第五条', '第十条', '第十一条', '第十二条'], url: sources.annual_leave.implementation_url }]
+  else if (method === 'personal_injury.compensation') refs = [{ title: '最高人民法院关于审理人身损害赔偿案件适用法律若干问题的解释', articles: sources.personal_injury.articles, article_targets: ['第十二条', '第十五条', '第十七条', '第十八条'], url: sources.personal_injury.url }]
+  else if (method === 'labor.double_wage') refs = [{ title: '最高人民法院关于审理劳动争议案件适用法律问题的解释（二）', articles: sources.labor_double.articles, article_targets: ['第六条', '第七条', '第九条'], url: sources.labor_double.url }]
+  else if (method === 'labor.non_compete') refs = [{ title: sources.non_compete.name, articles: sources.non_compete.articles, article_targets: ['第十三条'], url: sources.non_compete.url }]
+  else if (method === 'tax.annual') refs = [{ title: sources.tax.name, articles: sources.tax.articles, article_targets: ['第六条', '税率表一'], url: sources.tax.url }]
+  else if (method === 'loan.lpr_four_times') refs = [{ title: '最高人民法院关于审理民间借贷案件适用法律若干问题的规定', articles: '第二十五、二十八、三十一条；仅作四倍算术，新旧法及适用范围须另核', article_targets: ['第二十五条', '第二十八条', '第三十一条'], url: 'https://cicc.court.gov.cn/html/1/380/385/12844.html' }]
+  else if (method === 'interest.delay') refs = [{ title: '最高人民法院关于执行程序中计算迟延履行期间的债务利息适用法律若干问题的解释', articles: '第一至四条', article_targets: ['第一条', '第二条', '第三条', '第四条'], url: 'https://www.court.gov.cn/zixun/xiangqing/6628.html' }]
   else if (method === 'lawyer.contingency_fee' || method === 'lawyer.quote') refs = [{ title: '关于进一步规范律师服务收费的意见', articles: '风险代理收费条款；限额/禁止案型与属地收费适用另核', url: 'https://www.moj.gov.cn/pub/sfbgw/zwxxgk/fdzdgknr/fdzdgknrtzwj/202203/t20220324_451428.html' }]
-  else if (method.startsWith('labor.severance')) refs = [{ title: '中华人民共和国劳动合同法', articles: '第四十、四十七、八十七条', url: sources.labor_severance.url }, { title: '中华人民共和国劳动合同法实施条例', articles: '第二十、二十五、二十七条', url: sources.labor_severance.implementation_url }]
-  else if (['labor.overtime', 'labor.overtime_tier', 'labor.overtime_parameters', 'labor.piece_rate'].includes(method)) refs = [{ title: '中华人民共和国劳动法', articles: '第四十四条' }]
-  else if (method === 'civil.penalty') refs = [{ title: '中华人民共和国民法典', articles: '第五百八十五条' }]
-  else if (method === 'period.generic') refs = [{ title: '中华人民共和国民事诉讼法', articles: '第八十五条；具体期间规则由调用方确认' }]
-  else if (method === 'period.add_months') refs = [{ title: '中华人民共和国民法典', articles: '第二百零二条；法律适用另核' }]
+  else if (method.startsWith('labor.severance')) refs = [{ title: '中华人民共和国劳动合同法', articles: '第四十、四十七、八十七条', article_targets: ['第四十条', '第四十七条', '第八十七条'], url: sources.labor_severance.url }, { title: '中华人民共和国劳动合同法实施条例', articles: '第二十、二十五、二十七条', article_targets: ['第二十条', '第二十五条', '第二十七条'], url: sources.labor_severance.implementation_url }]
+  else if (['labor.overtime', 'labor.overtime_tier', 'labor.overtime_parameters', 'labor.piece_rate'].includes(method)) refs = [{ title: '中华人民共和国劳动法', articles: '第四十四条', article_targets: ['第四十四条'] }]
+  else if (method === 'civil.penalty') refs = [{ title: '中华人民共和国民法典', articles: '第五百八十五条', article_targets: ['第五百八十五条'] }]
+  else if (method === 'period.generic') refs = [{ title: '中华人民共和国民事诉讼法', articles: '第八十五条；具体期间规则由调用方确认', article_targets: ['第八十五条'] }]
+  else if (method === 'period.add_months') refs = [{ title: '中华人民共和国民法典', articles: '第二百零二条；法律适用另核', article_targets: ['第二百零二条'] }]
   // The distributed mirror stores individual paragraphs, not whole articles.
-  // A first-50 query truncates article 13 and never reaches article 14 (#144 D7).
-  return refs.map((ref) => ({ ...ref, local_path: `/v1/juscite.law.library/documents/${encodeURIComponent(ref.title)}/articles?${ref.article_codes ? `codes=${encodeURIComponent(ref.article_codes.join(','))}&` : ''}limit=50`, legal_applicability_verified: false }))
+  // Every code below was read from the distributed mirror, including each
+  // paragraph. Never substitute the first50 rows for an unresolved citation.
+  return refs.map((ref) => {
+    const document = sources.local_articles[ref.title]
+    const targets = ref.article_targets || [ref.articles]
+    const codes = ref.article_codes || [...new Set(targets.flatMap((target) => document?.articles[target] || []))]
+    const missing = ref.article_codes ? [] : targets.filter((target) => !document?.articles[target]?.length)
+    const available = document?.document_code && codes.length > 0 && codes.length <= 50 && missing.length === 0
+    return { ...ref, article_codes: codes, local_document: document ? { code: document.document_code, promulgated_on: document.promulgated_on, effective_on: document.effective_on } : null,
+      local_missing: available ? null : `本机缺少《${ref.title}》所引条文：${missing.join('、') || ref.articles}。请核对官方原文及适用版本。`,
+      local_path: available ? `/v1/juscite.law.library/documents/${encodeURIComponent(document.document_code)}/articles?codes=${encodeURIComponent(codes.join(','))}&limit=50` : null, legal_applicability_verified: false }
+  })
 }
 
 export function registerCalculatorFace(ctx, config, calculateArithmetic) {
