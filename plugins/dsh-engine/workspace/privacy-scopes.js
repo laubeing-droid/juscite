@@ -61,7 +61,9 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
   },
   reviewDecision:(input,request,owner)=>serial(async()=>{
    if(input.confirmReviewed!==true||!Number.isSafeInteger(input.index)||input.index<0||!['occurrence','source','context','global'].includes(input.ruleScope))fail('privacy_review_decision_invalid')
-   const source=await reviewSource(input,request),state=await owner.reviewState(source.reviewRef,request),span=state.spans.find(row=>row.index===input.index)
+   const source=await reviewSource(input,request)
+   if(input.expectedReviewRef!==source.reviewRef)fail('privacy_review_reference_conflict',409)
+   const state=await owner.reviewState(source.reviewRef,request),span=state.spans.find(row=>row.index===input.index)
    if(!span||span.status!=='active'||typeof span.surface!=='string'||!span.surface.length)fail('privacy_review_candidate_unavailable',409)
    const entityType=PRIVACY_REVIEW_TYPE_MAP[span.type]||null,scope=input.ruleScope
    if(scope!=='occurrence'&&!entityType)fail('privacy_review_type_occurrence_only',409)
@@ -70,11 +72,18 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
    const group=scope==='source'?bucket({scope,sourceId:source.id}):scope==='context'?bucket({scope,contextId:source.ruleContextId}):null
    const value=span.surface,payload={type:'whitelist',value,entityType},hash=scope==='occurrence'?null:await cipher.digest(JSON.stringify(payload),'public-scoped:'+scope+':'+(group?.id||'global'))
    const prior=hash?db.prepare('SELECT * FROM privacy_rule WHERE kind=? AND scope=? AND COALESCE(context_id,\'\')=? AND value_hash=?').get(modernKind,scope,group?.id||'',hash):null
+   if(input.expectedEventCount!==state.eventCount&&!(prior&&span.action==='keep'))fail('privacy_review_revision_conflict',409)
    const global=scope==='global'?await rules.list():null
    if(scope!=='occurrence'&&!prior){if(input.expectedRevision!==(global?.revision??revision(group)))fail('privacy_scope_revision_conflict',409);await validatePayload(payload);if(group){const records=[];for(const row of rows(group))records.push({...row,payload:await decode(row)});records.push({id:'review-validation',enabled:1,payload});await validateCollection(records)}else await validatePrivacyRules(configuration,{...global,whitelist:[...new Set([...global.whitelist,value])]})}
-   if(input.expectedEventCount!==state.eventCount&&!(prior&&span.action==='keep'))fail('privacy_review_revision_conflict',409)
-   if(span.action!=='keep'){
+   // Validation may await public CLI processes. Re-read after it, before any human decision.
+   if(sources.item(source.id).source.reviewRef!==source.reviewRef)fail('privacy_review_reference_conflict',409)
+   const currentState=await owner.reviewState(source.reviewRef,request),currentSpan=currentState.spans.find(row=>row.index===span.index)
+   if(!currentSpan||currentSpan.start!==span.start||currentSpan.end!==span.end||currentSpan.type!==span.type||currentSpan.surface!==value||currentSpan.status!=='active')fail('privacy_review_candidate_unavailable',409)
+   if(input.expectedEventCount!==currentState.eventCount&&!(prior&&currentSpan.action==='keep'))fail('privacy_review_revision_conflict',409)
+   if(currentSpan.action!=='keep'){
     const changed=await owner.keepReviewSpan(source.reviewRef,span.index,request),kept=changed.spans.find(row=>row.index===span.index)
+    // The public endpoint has no atomic CAS. Report an interleaving honestly; never persist a rule from it.
+    if(changed.eventCount!==currentState.eventCount+1){await owner.cancelReview(source.reviewRef);audit('privacy.review.concurrent.pause',source.id,{reviewRef:source.reviewRef,index:span.index});return{decisionApplied:true,ruleSaved:false,scope,partial:true,reviewPaused:true,restartReviewRequired:true,error:'privacy_review_concurrent_decision',deliveryAvailable:false}}
     if(!kept||kept.start!==span.start||kept.end!==span.end||kept.type!==span.type||kept.surface!==value||kept.action!=='keep')fail('privacy_review_decision_unconfirmed',409)
    }
    if(scope==='occurrence'){audit('privacy.review.occurrence',source.id,{reviewRef:source.reviewRef,index:span.index});return{decisionApplied:true,ruleSaved:false,scope,deliveryAvailable:false}}

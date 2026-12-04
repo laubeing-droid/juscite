@@ -422,6 +422,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
     async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot)},
     async reviewState(id,request){await requireOffline(requestOwner(request));return documents.reviewState(id)},
     async keepReviewSpan(id,index,request){await requireOffline(requestOwner(request));return documents.keep(id,index)},
+    cancelReview:id=>documents.cancel(id),
     async handle(request) {
       try {
         const origin = request.headers.get('origin')
