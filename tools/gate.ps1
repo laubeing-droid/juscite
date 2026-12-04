@@ -85,6 +85,8 @@ function Step-Node {
   if ($LASTEXITCODE -ne 0) { Write-Fail 'private Node runtime staging failed' }
   & node (Join-Path $repoRoot 'packaging\scripts\stage-anonymizer-runtime.mjs')
   if ($LASTEXITCODE -ne 0) { Write-Fail 'public anonymizer runtime staging failed' }
+  & node (Join-Path $repoRoot 'packaging\scripts\stage-laws-subset.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'immutable law subset staging failed' }
 }
 
 function Step-Mirror {
