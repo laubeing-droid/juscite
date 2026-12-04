@@ -26,6 +26,17 @@ let assertionFailed = false
 function verify(id, description, success, detail) {
   observed.push(id); check(id, description, success, detail); assertionFailed ||= !success; assert.ok(success, description)
 }
+async function waitForAsync(page, predicate, arg) {
+  let stopped = false, timer
+  try {
+    await Promise.race([(async () => {
+      while (!stopped) {
+        if (await page.evaluate(predicate, arg)) return
+        if (!stopped) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+      }
+    })(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('async UI condition exceeded original 12s operation budget')), 12000) })])
+  } finally { stopped = true; clearTimeout(timer) }
+}
 let provider, mail, artifactRoot, mailBackupProof
 try {
   provider = await createCandidateModelFixture()
@@ -364,7 +375,7 @@ try {
     await label('审查立场').fill('合成方'); await label('合同全文').fill('付款责任需核对。'); await button('保存审查任务').click(); await status('审查任务已保存')
     const cancelReview = (await api('/nonlit/reviews?project_id=' + project.id)).reviews.find(row => row.title === '合成候选取消审查')
     state.mode = 'hold'; await button('开始审查').click(); await button('取消正在进行的审查').waitFor()
-    await page.waitForFunction(async id => { const reply = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-cases/nonlit/reviews/item?id=' + id, 'GET'); return JSON.parse(reply.body).steps.some(row => row.turn_id) }, cancelReview.id)
+    await waitForAsync(page, async id => { const reply = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-cases/nonlit/reviews/item?id=' + id, 'GET'); return JSON.parse(reply.body).steps.some(row => row.turn_id) }, cancelReview.id)
     await button('取消正在进行的审查').click(); await label('合同审查状态').filter({ hasText: '已取消' }).waitFor()
     verify('review-real-cancel', 'normal cancel interrupts owned Pi work while retaining the immutable source', (await api('/nonlit/reviews/item?id=' + cancelReview.id)).review.original_text === '付款责任需核对。')
     state.mode = 'success'; await button('重试未完成审查').click(); await label('合同审查状态').filter({ hasText: '已完成' }).waitFor({ timeout: 30000 })
@@ -591,23 +602,23 @@ try {
     for (const theme of ['light', 'dark', 'system']) {
       await label('界面配色').selectOption(theme)
       await page.waitForFunction(expected => document.documentElement.dataset.theme === (expected === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : expected), theme)
-      await page.waitForFunction(async expected => (await window.dsGui.getSettings()).theme === expected, theme)
+      await waitForAsync(page, async expected => (await window.dsGui.getSettings()).theme === expected, theme)
       themes.push(await page.evaluate(async () => ({ theme: (await window.dsGui.getSettings()).theme, rendered: document.documentElement.dataset.theme })))
       await shot('s165-theme-' + theme)
     }
-    await page.waitForFunction(async () => (await window.dsGui.getSettings()).theme === 'system')
+    await waitForAsync(page, async () => (await window.dsGui.getSettings()).theme === 'system')
     writeFileSync(join(root, 's165-themes.json'), JSON.stringify({ original: appearance, themes }, null, 2))
     verify('s165-themes', 'normal native settings render and persist light/dark/system themes', themes[0].theme === 'light' && themes[0].rendered === 'light' && themes[1].theme === 'dark' && themes[1].rendered === 'dark' && themes[2].theme === 'system' && ['light', 'dark'].includes(themes[2].rendered))
     await label('界面配色').selectOption(appearance.theme)
     const font = label('界面字号'), nextScale = await font.locator('option').evaluateAll((options, original) => options.map(option => option.value).find(value => value !== original), appearance.scale)
     assert.ok(nextScale, 'normal appearance page has another actual font scale')
     await font.selectOption(nextScale)
-    await page.waitForFunction(async ({ scale, css }) => (await window.dsGui.getSettings()).uiFontScale === scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') !== css, { scale: nextScale, css: appearance.cssScale })
+    await waitForAsync(page, async ({ scale, css }) => (await window.dsGui.getSettings()).uiFontScale === scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') !== css, { scale: nextScale, css: appearance.cssScale })
     const fontState = await page.evaluate(async () => ({ selected: document.querySelector('select[aria-label="界面字号"]')?.value, persisted: (await window.dsGui.getSettings()).uiFontScale, cssScale: getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') }))
     await font.focus(); await page.keyboard.press('Tab')
     const fontFocus = await page.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'HTML')
     await font.selectOption(appearance.scale)
-    await page.waitForFunction(async original => (await window.dsGui.getSettings()).uiFontScale === original.scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') === original.cssScale && (await window.dsGui.getSettings()).theme === original.theme, appearance)
+    await waitForAsync(page, async original => (await window.dsGui.getSettings()).uiFontScale === original.scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') === original.cssScale && (await window.dsGui.getSettings()).theme === original.theme, appearance)
     await page.getByRole('button', { name: /^← / }).click()
     const zoomBefore = await page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }))
     await page.keyboard.press('Control+-')
