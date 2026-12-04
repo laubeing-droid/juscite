@@ -844,6 +844,7 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 
 ## #128 可视化扩容来源复核
 
+- 当前图布局复用官方纯布局依赖 `@dagrejs/dagre` 3.1.4 与 `@dagrejs/graphlib` 4.0.8（均 MIT），来源 https://github.com/dagrejs/dagre / https://github.com/dagrejs/graphlib；精确闭包由 runtime/package-lock.json 固定，完整原 LICENSE 随包。不复制其它可视化仓源码，也不增加独立渲染服务；P 的同一 SVG 母版继续承接导出。
 - 参照元数据：[new-litigation-visualization](https://github.com/MiaoQichuan/new-litigation-visualization)。2026-12-04读取当前 LICENSE，Git blob `0ad25db4bd1d86c452db3f9602ccdbe172438f52`；当前 README 声明 v3 起 AGPL-3.0，历史 v2.5 及以前 MIT。历史做法底稿的 MIT 注记不代表当前源码许可。
 - 净室做法参照：容量先算、原文子序列、语义泳道、同一 SVG 母版导出。只读当前 capacity.py 前100行，Git blob `8237e71831f45b530242c8bda13de664425a9dc2`，无源文件、函数表达、示例原文或外部模板转入产品。Juscite 自写1060px几何、来源合同及序列化，不链接/打包该仓源码。
 - 合法已有依赖：随包 Office Python 的 python-pptx 1.0.2（MIT），按原依赖与许可链使用；没有引入第三方 pptx skill 或新的二进制渲染器。

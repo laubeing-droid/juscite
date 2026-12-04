@@ -176,6 +176,11 @@ md.push('- `buffers` 0.1.1: original author James Halliday declared MIT/X11 in u
 md.push('- The original ner-cn-v3 model is a private third-party asset with pending redistribution authorization. It is excluded, together with every OCR/detector model weight. No NER availability, automatic recognition accuracy, or signed delivery readiness is certified by this software staging. The separately declared unmodified Noto font retains its OFL notices.');
 md.push('- The upstream native-runtime notice set records unverified exact-build completeness for ONNX Runtime npm binaries. Staging is not legal or production release certification.');
 md.push('');
+md.push('## 9. Directed graph layout');
+md.push('');
+md.push('- `@dagrejs/dagre` **3.1.4** and `@dagrejs/graphlib` **4.0.8**, **MIT**, unmodified npm dependencies of the existing visualization plugin. Source: https://github.com/dagrejs/dagre and https://github.com/dagrejs/graphlib. Their complete upstream LICENSE files remain in the distributed runtime package closure.');
+md.push('- Only the graph layout core is used; the local SVG remains the common editable export source.');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 // The same generated declaration is the settings reader's shipped source.
 const documentAssets = p('packaging', 'assets-src', 'document');
