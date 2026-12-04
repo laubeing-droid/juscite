@@ -128,6 +128,26 @@ export async function withCandidatePage(appDirectory, task) {
     assert.ok(runtimeStartupMs >= 0 && runtimeStartupMs <= 10000, 'original native R preferred+fallback10s budget');
     mark('runtime-ready', { nativeSupervisorElapsedMs: runtimeStartupMs });
     await waitForCandidateClients(page, mark);
+    const manifest = JSON.parse(readFileSync(join(root, 'runtime/dsh-plugins/plugins.json'), 'utf8'));
+    const enabledPlugins = manifest.plugins.filter(row => row.disabled !== true).length;
+    let poolReport;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const lines = readLog().split('\n').slice(0,-1).map(line => JSON.parse(line));
+      const generationStart = lines.findLastIndex(row => row.category === 'runtime' && row.message.startsWith('spawn: about to spawn'));
+      const current = lines.slice(generationStart);
+      const report = current.flatMap(row => row.category === 'runtime' ? [...row.message.matchAll(/dsh plugins ready: phase=final elapsed=(\d+)ms \(started=(\d+), failed=(\d+), skipped=(\d+)\)/g)] : []).at(-1);
+      if (report) {
+        const ready = current.findLast(row => row.category === 'runtime' && row.message.startsWith('runtime ready (generation'));
+        poolReport = { generation: Number(ready?.message.match(/generation (\d+)/)?.[1]), enabledPlugins, elapsedMs: Number(report[1]), started: Number(report[2]), failed: Number(report[3]), skipped: Number(report[4]) };
+        break;
+      }
+      await pause(50);
+    }
+    assert.ok(poolReport, 'current native runtime generation reports final pool counts');
+    mark('native-plugin-pool', poolReport);
+    assert.equal(poolReport.started, enabledPlugins, 'every actually enabled native manifest plugin started');
+    assert.equal(poolReport.failed, 0, 'normal native pool has no failed plugins');
+    assert.equal(poolReport.skipped, 0, 'normal native pool has no skipped plugins');
     const knowledge = await request('/v1/dsh/plugin-api/api/juscite-knowledge/status', 'POST', {});
     assert.ok(knowledge.ok && knowledge.value.ok && knowledge.value.ks?.ok, 'normal candidate retains real KS health');
     owned.add(knowledge.value.ks.pid); collectRuntimePids();
