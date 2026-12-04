@@ -71,7 +71,7 @@ export function createComplianceService({dataDir,compliance,sources}){
    try{
     if(input.mode==='desensitize'){
      task.source_ids=[];for(const file of prepared){const value=await sources.register({fileName:file.name,contentBase64:file.bytes.toString('base64'),caseId:input.caseId},request);task.source_ids.push(value.source.id)}write(task)
-     const reviews=[];for(const sourceId of task.source_ids)reviews.push(await sources.review({id:sourceId},request));task.status='review_required';write(task);return{task_id:id,task:dto(task),reviews}
+     const reviews=[];for(const sourceId of task.source_ids)reviews.push(await sources.review({id:sourceId,...(input.ruleContextId?{ruleContextId:input.ruleContextId}:{})},request));task.status='review_required';write(task);return{task_id:id,task:dto(task),reviews}
     }
     task.input_files=prepared.map((file,index)=>{const path=join(dir,'input-'+index+extname(file.name));writeFileSync(path,file.bytes,{mode:0o600});return{name:file.name,path,stored_filename:basename(path)}})
     task.input_type=prepared.length>1?'batch':typeof input.inputText==='string'?'text':'file';task.input_path=task.input_files[0].path
@@ -101,7 +101,7 @@ export function mountComplianceRoutes(ctx,options){
 /** Exact former model-facing name; only metadata reaches the model, never an input, map or report body. */
 export function registerComplianceTool(ctx,service,{dataDir,defineTool}){
  const toolTask=task=>Object.fromEntries(['task_id','id','status','product_type','review_type','progress','error','legacy','manualReviewRequired','requiresCurrentReview','executionMode','modelApplied','partial','downloadable_file_keys'].filter(key=>task[key]!==undefined).map(key=>[key,task[key]]))
- const toolReviews=items=>items?.map(item=>({sourceId:item.source.id,review:Object.fromEntries(['documentId','jobId','status','phase','manualReviewRequired','deliveryAvailable','reviewUrl','error'].filter(key=>item.review?.[key]!==undefined).map(key=>[key,item.review[key]]))}))
+ const toolReviews=items=>items?.map(item=>({sourceId:item.source.id,review:Object.fromEntries(['documentId','jobId','status','phase','manualReviewRequired','deliveryAvailable','reviewUrl','ruleLineage','error'].filter(key=>item.review?.[key]!==undefined).map(key=>[key,item.review[key]]))}))
  return ctx.tools.register(defineTool({
   name:'data_compliance',description:'在本机提交数据合规审查，或打开需人工复核签署的脱敏任务；poll查询真实状态。工具不返回原文、身份映射或审查报告正文。',policy:'on-request',
   parameters:{action:{type:'string',required:true,enum:['review','desensitize','poll']},mode:{type:'string',enum:['text','file']},text:{type:'string'},file_path:{type:'string'},task_id:{type:'string'},document_name:{type:'string'},review_type:{type:'string',enum:['document','code']}},
@@ -110,16 +110,19 @@ export function registerComplianceTool(ctx,service,{dataDir,defineTool}){
    const headers=ctx.connection.requestHeaders?.()||{},request=new Request(process.env.JUSCITE_RUNTIME_URL||'http://127.0.0.1',{headers})
    if(args.action==='poll'){const value=await service.task(args.task_id,request);return{...toolTask(value.task),...(value.reviews?{reviews:toolReviews(value.reviews)}:{})}}
    if(!['review','desensitize'].includes(args.action))fail('compliance_action_invalid')
-   let file,inputText
+   let file,inputText,thread
+   if(args.mode==='file'||args.action==='desensitize'){
+    if(typeof exec?.threadId!=='string')fail('compliance_thread_workspace_unavailable',409)
+    const threadPath='/v1/threads/'+encodeURIComponent(exec.threadId);thread=await privacyRequestOwner(request,[threadPath])(threadPath)
+    if(thread.id!==exec.threadId)fail('compliance_thread_context_invalid',403)
+   }
    if(args.mode==='file'){
     if(typeof args.file_path!=='string'||!args.file_path.trim())fail('compliance_file_required')
-    if(typeof exec?.threadId!=='string')fail('compliance_thread_workspace_unavailable',409)
-    const threadPath='/v1/threads/'+encodeURIComponent(exec.threadId),thread=await privacyRequestOwner(request,[threadPath])(threadPath)
-    if(thread.id!==exec.threadId||!isAbsolute(thread.workspace||''))fail('compliance_thread_workspace_unavailable',409)
+    if(!isAbsolute(thread.workspace||''))fail('compliance_thread_workspace_unavailable',409)
     if(exec.workspace&&resolve(exec.workspace)!==resolve(thread.workspace))fail('compliance_workspace_context_mismatch',403)
     const path=inside(resolve(thread.workspace),resolve(thread.workspace,args.file_path)),stat=statSync(path);if(!stat.isFile()||stat.size>maxBytes)fail('compliance_file_invalid');file={name:basename(path),dataBase64:readFileSync(path).toString('base64')}
    }else{if(typeof args.text!=='string'||!args.text.trim())fail('compliance_input_required');inputText=args.text}
-   const value=await service.create({mode:args.action,documentName:args.document_name,reviewType:args.review_type,...(file?{file}:{inputText})},request)
+   const value=await service.create({mode:args.action,documentName:args.document_name,reviewType:args.review_type,...(typeof thread?.caseId==='string'?{caseId:thread.caseId}:{}),...(file?{file}:{inputText})},request)
    return{...toolTask(value.task),...(value.reviews?{reviews:toolReviews(value.reviews)}:{}),message:args.action==='desensitize'?'必须由人在本机复核签署后领取；不会自动向模型发送材料。':'已提交本机审查，可用poll查询；报告仅供本机人工核对。'}
   },
   presentCall:()=>({card:'generic',title:'本机数据合规',kind:'other'}),

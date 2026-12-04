@@ -10,14 +10,14 @@ class SourceError extends Error{constructor(code,status=400){super(code);this.co
 const error=(code,status)=>{throw new SourceError(code,status)}
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const owned=(root,path)=>{const pathRelative=relative(root,path);if(pathRelative==='..'||pathRelative.startsWith('..'+sep)||isAbsolute(pathRelative))error('privacy_source_path_invalid',403);for(let current=path;current!==root;current=dirname(current)){if(lstatSync(current).isSymbolicLink())error('privacy_source_path_invalid',403)}if(resolve(realpathSync.native(path))!==resolve(path))error('privacy_source_path_invalid',403);return path}
-const sourceDto=row=>({id:row.id,caseId:row.case_id,documentId:row.document_id,displayName:row.display_name,mime:row.mime,sizeBytes:row.size_bytes,sha256:row.source_sha256,createdAt:row.created_at,updatedAt:row.updated_at,...(row.origin.startsWith('workspace-')?{legacy:false,reviewRef:row.latest_job_id,reviewKind:row.engine_ref_kind,deliveryAuthority:'independent-public-review'}:{legacy:true,historicalStatus:row.status,deliveryAvailable:false,requiresCurrentReview:true})})
+const sourceDto=row=>({id:row.id,caseId:row.case_id,documentId:row.document_id,displayName:row.display_name,mime:row.mime,sizeBytes:row.size_bytes,sha256:row.source_sha256,createdAt:row.created_at,updatedAt:row.updated_at,ruleContextId:row.rule_context_id||null,...(row.rules_revision_json?{ruleLineage:JSON.parse(row.rules_revision_json)}:{}),...(row.origin.startsWith('workspace-')?{legacy:false,reviewRef:row.latest_job_id,reviewKind:row.engine_ref_kind,deliveryAuthority:'independent-public-review'}:{legacy:true,historicalStatus:row.status,deliveryAvailable:false,requiresCurrentReview:true})})
 
-export function createPrivacySourceService({dataDir,invokePrivacy,readOwner}) {
+export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getRuleSnapshot}) {
  if(!isAbsolute(dataDir||''))error('privacy_storage_unavailable',503)
  const dbPath=join(dataDir,'modules','juscite.redaction.anonymizer.db'),root=join(dataDir,'modules','juscite.redaction.anonymizer'),sourcesRoot=join(root,'sources')
  mkdirSync(dirname(dbPath),{recursive:true});mkdirSync(sourcesRoot,{recursive:true})
  const db=new DatabaseSync(dbPath);db.exec(`PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS redaction_source(id TEXT PRIMARY KEY,origin TEXT NOT NULL,case_id TEXT,document_id TEXT,display_name TEXT NOT NULL,mime TEXT NOT NULL,size_bytes INTEGER NOT NULL,source_sha256 TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'none',latest_job_id TEXT,latest_derivative_id TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL)`)
- const columns=new Set(db.prepare('PRAGMA table_info(redaction_source)').all().map(row=>row.name));for(const[name,type]of[['engine_ref_kind','TEXT'],['snapshot_leaf','TEXT']])if(!columns.has(name))db.exec('ALTER TABLE redaction_source ADD COLUMN '+name+' '+type)
+ const columns=new Set(db.prepare('PRAGMA table_info(redaction_source)').all().map(row=>row.name));for(const[name,type]of[['engine_ref_kind','TEXT'],['snapshot_leaf','TEXT'],['rule_context_id','TEXT'],['rules_revision_json','TEXT']])if(!columns.has(name))db.exec('ALTER TABLE redaction_source ADD COLUMN '+name+' '+type)
  const audit=(kind,id,payload={})=>db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at)VALUES(?,?,?,?,?)').run(randomUUID(),kind,id,JSON.stringify(payload),Date.now())
  const get=(id,scope={})=>{const row=db.prepare('SELECT * FROM redaction_source WHERE id=?').get(String(id||''));if(!row)error('privacy_source_not_found',404);if(scope.caseId&&scope.caseId!==row.case_id||scope.documentId&&scope.documentId!==row.document_id)error('privacy_source_scope_mismatch',403);return row}
  const assertCase=async(caseId,request)=>{if(!caseId)return;const value=await readOwner(prefix+'juscite-cases/workbench/case?id='+encodeURIComponent(caseId),request);if(value.case?.id!==caseId)error('privacy_source_case_not_found',404)}
@@ -53,20 +53,20 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner}) {
   list(options={}){const page=Math.max(1,Number(options.page)||1),pageSize=Math.min(500,Math.max(1,Number(options.pageSize)||50)),where=options.caseId?' WHERE case_id=?':'',args=options.caseId?[options.caseId]:[],total=Number(db.prepare('SELECT count(*) n FROM redaction_source'+where).get(...args).n);return{sources:db.prepare('SELECT * FROM redaction_source'+where+' ORDER BY updated_at DESC,id LIMIT ? OFFSET ?').all(...args,pageSize,(page-1)*pageSize).map(sourceDto),total,page,pageSize}},
   item:(id,scope)=>({source:sourceDto(get(id,scope))}),
   async review(input,request){
-   if(pendingReviews.has(input.id))return pendingReviews.get(input.id)
-   const operation=this.startReview(input,request);pendingReviews.set(input.id,operation)
+   if(pendingReviews.has(input.id)){const pending=pendingReviews.get(input.id);if(pending.contextId!==input.ruleContextId)error('privacy_review_scope_conflict',409);return pending.operation}
+   const operation=this.startReview(input,request);pendingReviews.set(input.id,{operation,contextId:input.ruleContextId})
    try{return await operation}finally{pendingReviews.delete(input.id)}
   },
   async startReview(input,request){
    const row=get(input.id,input);await assertCase(row.case_id,request)
-   if(input.ruleContextId)error('privacy_context_rules_owner_unavailable',409)
    if(!row.origin.startsWith('workspace-')){const bytes=snapshot(row),replacement=await store({fileName:row.display_name,contentBase64:bytes.toString('base64'),caseId:row.case_id,documentId:row.document_id},request);return{...await this.review({...input,id:replacement.source.id},request),legacySourceId:row.id}}
-   if(row.latest_job_id&&!input.restart)return this.status(input,request)
+   if(row.latest_job_id&&!input.restart){if(input.ruleContextId!==undefined&&input.ruleContextId!==row.rule_context_id)error('privacy_review_cancel_required',409);return this.status(input,request)}
    if(input.restart&&row.latest_job_id){const previous=await this.status(input,request);if(['preparing','review_required','reviewing'].includes(previous.review?.status))error('privacy_review_cancel_required',409)}
    const bytes=snapshot(row),extension=extname(row.display_name).toLowerCase(),action=PRIVACY_DOCUMENT_EXTENSIONS.includes(extension)?'document-submit':'review-submit'
-   const result=await invokePrivacy(action,{fileName:row.display_name,contentBase64:bytes.toString('base64')},request),reference=result.documentId
+   const rulesSnapshot=getRuleSnapshot?await getRuleSnapshot(sourceDto(row),input,request):undefined
+   const result=await invokePrivacy(action,{fileName:row.display_name,contentBase64:bytes.toString('base64')},request,{rulesSnapshot}),reference=result.documentId
    if(typeof reference!=='string'||!reference)error('privacy_review_contract_invalid',503)
-   db.exec('BEGIN IMMEDIATE');try{db.prepare('UPDATE redaction_source SET latest_job_id=?,engine_ref_kind=?,updated_at=? WHERE id=?').run(reference,'document',Date.now(),row.id);audit('privacy.source.review',row.id,{kind:'document',reviewRef:reference});db.exec('COMMIT')}catch(failure){db.exec('ROLLBACK');throw failure}
+   db.exec('BEGIN IMMEDIATE');try{db.prepare('UPDATE redaction_source SET latest_job_id=?,engine_ref_kind=?,rule_context_id=?,rules_revision_json=?,updated_at=? WHERE id=?').run(reference,'document',rulesSnapshot?.lineage.contextId||null,rulesSnapshot?JSON.stringify(rulesSnapshot.lineage):null,Date.now(),row.id);audit('privacy.source.review',row.id,{kind:'document',reviewRef:reference,...(rulesSnapshot?{ruleLineage:rulesSnapshot.lineage}:{})});db.exec('COMMIT')}catch(failure){db.exec('ROLLBACK');throw failure}
    return{source:sourceDto(get(row.id)),review:result}
   },
   async status(input,request){const row=get(input.id,input);if(!row.engine_ref_kind||!row.latest_job_id)return{source:sourceDto(row),review:null};let review;try{review=await invokePrivacy(row.engine_ref_kind==='document'?'document-status':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request)}catch(failure){if(row.engine_ref_kind==='document'&&failure.code==='privacy_document_not_found')return{source:sourceDto(row),review:{status:'interrupted',deliveryAvailable:false,restartReviewRequired:true}};throw failure}return{source:sourceDto(row),review}},
@@ -78,14 +78,15 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner}) {
    const rows=id?db.prepare('SELECT * FROM '+table+' WHERE id=?').all(id):db.prepare('SELECT * FROM '+table+' ORDER BY created_at DESC LIMIT 500').all()
    return{items:rows.map(row=>({id:row.id,sourceId:row.source_id||null,jobId:row.job_id||null,historicalStatus:row.status,createdAt:row.created_at,updatedAt:row.updated_at||null,legacy:true,deliveryAvailable:false,requiresCurrentReview:true})),count:rows.length}
   },
-  close:()=>db.close(),
+  drain:()=>Promise.allSettled([...pendingReviews.values()].map(item=>item.operation)),
+  async close(){await this.drain();db.close()},
  };return service
 }
 
-export function mountPrivacySourceRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_DIR,privacyService}={}) {
+export function mountPrivacySourceRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_DIR,privacyService,getRuleSnapshot}={}) {
  const readOwner=(path,request)=>privacyRequestOwner(request,[path])(path)
- const invokePrivacy=async(action,input,request)=>{if(!privacyService)error('privacy_engine_unavailable',503);const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)error(value.error||'privacy_operation_failed',response.status);return value}
- const service=createPrivacySourceService({dataDir,readOwner,invokePrivacy})
+ const invokePrivacy=async(action,input,request,options)=>{if(!privacyService)error('privacy_engine_unavailable',503);if(options?.rulesSnapshot)return privacyService.submitReview(input,request,{textReview:action==='review-submit',rulesSnapshot:options.rulesSnapshot});const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)error(value.error||'privacy_operation_failed',response.status);return value}
+ const service=createPrivacySourceService({dataDir,readOwner,invokePrivacy,getRuleSnapshot})
  for(const[action,methods,handler]of[
   ['sources',['GET','HEAD'],request=>service.list(Object.fromEntries(new URL(request.url).searchParams))],['source',['GET','HEAD'],request=>service.item(new URL(request.url).searchParams.get('id'),Object.fromEntries(new URL(request.url).searchParams))],
   ['source-register',['POST'],async request=>service.register(await request.json(),request)],['source-document',['POST'],async request=>service.document(await request.json(),request)],['source-review',['POST'],async request=>service.review(await request.json(),request)],['job-review',['POST'],async request=>service.status(await request.json(),request)],['job-collect',['POST'],async request=>service.collect(await request.json(),request)],['job-cancel',['POST'],async request=>service.cancel(await request.json(),request)],

@@ -381,8 +381,9 @@ export function createPrivacyVaultCompatibility({dataDir,keychain}) {
   state:()=>({legacyPresent:present,ruleCount:store.ruleCount(),pendingCount:store.pendingCount(),legacyReadOnly:true,newRuleOwner:'independent-public-cli',keychainConfigured:!!keychain}),
   async legacyRules(){
    const result=[]
-   for(const row of store.listRuleRows()){
-    const metadata={id:row.id,scope:row.scope,contextId:row.context_id,contextName:row.context_name,kind:row.kind,entityType:row.entity_type,treatment:row.treatment,enabled:row.enabled===1,version:row.version,legacy:true,readonly:true,engineApplied:false}
+   for(const row of store.listRuleRows().filter(row=>!row.kind.startsWith('public-'))){
+    const migration=store.db.prepare('PRAGMA table_info(privacy_rule)').all().some(column=>column.name==='migration_source_id')?store.db.prepare('SELECT id FROM privacy_rule WHERE migration_source_id=?').get(row.id):null
+    const metadata={id:row.id,scope:row.scope,contextId:row.context_id,contextName:row.context_name,sourceId:row.source_id,kind:row.kind,entityType:row.entity_type,treatment:row.treatment,enabled:row.enabled===1,version:row.version,legacy:true,readonly:true,engineApplied:false,migratedTo:migration?.id||null}
     try{const value=(await cipher.decrypt(Buffer.from(String(row.value_cipher||''),'base64'),'privacy-rule:'+row.id)).toString('utf8');result.push({...metadata,valueAvailable:true,valueChars:[...value].length,valuePreview:'已保存的加密匹配值（'+[...value].length+'字）'})}
     catch(error){result.push({...metadata,valueAvailable:false,valuePreview:'旧密文暂不可读取',code:error.code||'privacy_cipher_unavailable'})}
    }
@@ -399,7 +400,7 @@ export function createPrivacyVaultCompatibility({dataDir,keychain}) {
   },
   async exportLegacyRules(ids,password){
    if(typeof password!=='string'||password.length<8||password.length>128)throw new RuntimeApiError('validation_error','规则包密码需为8至128个字符')
-   const rows=ids?.length?store.listRulesByIds(ids):store.listAllRuleRows(),rules=[]
+   const selected=ids?.length?store.listRulesByIds(ids):store.listAllRuleRows();if(ids?.length&&selected.some(row=>row.kind.startsWith('public-')))throw new RuntimeApiError('privacy_legacy_export_kind_invalid','此入口只导出旧格式规则');const rows=selected.filter(row=>!row.kind.startsWith('public-')),rules=[]
    for(const row of rows){const value=(await cipher.decrypt(Buffer.from(row.value_cipher,'base64'),'privacy-rule:'+row.id)).toString('utf8');rules.push({scope:row.scope,kind:row.kind,entityType:row.entity_type,value,note:row.note||'',treatment:row.treatment,enabled:row.enabled===1})}
    const contentBase64=encryptRulePackage({version:1,createdAt:new Date().toISOString(),rules},password).toString('base64');audit('privacy.legacy.rule.export','encrypted-package',{count:rules.length})
    return{format:'lvrules',contentBase64,count:rules.length}

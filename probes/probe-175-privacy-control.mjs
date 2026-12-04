@@ -17,13 +17,14 @@ if(process.argv[2]!=='--worker'){
 const root=process.argv[3],dataDir=join(root,'data'),engine=join(root,'synthetic-public-protocol'),vaultDir=join(root,'vault'),rulesFile=join(root,'one-rules-file.json'),original='SYNTHETIC-PRIVATE-NAME-175',cookies=[]
 mkdirSync(join(engine,'packages/engine/dist/cli'),{recursive:true});mkdirSync(join(dataDir,'modules'),{recursive:true})
 writeFileSync(join(engine,'package.json'),'{"type":"module"}')
-writeFileSync(join(engine,'packages/engine/dist/index.js'),`import{mkdirSync}from'node:fs';export function createLocalAnonymizerService({vaultDir}){mkdirSync(vaultDir,{recursive:true});return{async close(){}}}`)
+writeFileSync(join(engine,'packages/engine/dist/index.js'),`import{mkdirSync}from'node:fs';export function createLocalAnonymizerService({vaultDir}){mkdirSync(vaultDir,{recursive:true});return{async close(){}}}export const applyRulesChange=(store,change)=>({store:{...store,revision:1,rules:change.add||[],blacklist:change.blacklist?.add||[],whitelist:change.whitelist?.add||[]}});export const compileCustomRules=()=>({});`)
 writeFileSync(rulesFile,JSON.stringify({schemaVersion:'custom-rules-v1',revision:3,rules:[],blacklist:[],whitelist:[]}))
 writeFileSync(join(engine,'packages/engine/dist/cli/lca.js'),String.raw`
 import{createServer}from'node:http';import{readFileSync,writeFileSync}from'node:fs';
 const args=process.argv.slice(2),arg=key=>args[args.indexOf(key)+1];
 if(process.env.OPENAI_API_KEY||process.env.JUSCITE_RUNTIME_TOKEN)throw Error('synthetic-env-leak');
-if(args[0]!=='review'||!arg('--rules')||JSON.parse(readFileSync(arg('--rules'))).revision!==3)throw Error('same-rules-file-required');
+if(args[0]==='rules'){if(args[1]==='list'){console.log(readFileSync(arg('--rules'),'utf8'));process.exit(0)}let text='';for await(const chunk of process.stdin)text+=chunk;const change=JSON.parse(text);writeFileSync(arg('--rules'),JSON.stringify({schemaVersion:'custom-rules-v1',revision:1,rules:change.add||[],blacklist:change.blacklist?.add||[],whitelist:change.whitelist?.add||[]}));console.log('{"revision":1}');process.exit(0)}
+if(args[0]!=='review'||!arg('--rules')||JSON.parse(readFileSync(arg('--rules'))).revision!==1)throw Error('same-effective-rules-file-required');
 const input=readFileSync(arg('--in'),'utf8');
 if(input.startsWith('PREARRANGED-SYNTHETIC-DELIVERY')){writeFileSync(arg('--out'),'SYNTHETIC-REDACTED-OUTPUT');console.log('prearranged fixture; not human signing evidence');}
 else{const server=createServer((req,res)=>{res.end('synthetic unsigned review');if(req.url==='/api/shutdown')server.close()});server.listen(0,'127.0.0.1',()=>console.log('review panel: http://127.0.0.1:'+server.address().port+'/'));}
@@ -39,7 +40,7 @@ const upload=(text,extra={})=>call('source-register',{fileName:'合成.txt',cont
 const poll=async(id,wanted='review_required')=>{const deadline=Date.now()+12000;let state;while(Date.now()<deadline){state=await call('job-review',{id});if(state.review?.status===wanted)return state;await new Promise(done=>setTimeout(done,40))}throw Error('synthetic-poll-timeout:'+state?.review?.status)}
 try{
  host=makeHost();check('normal-P-owner-mount',(await host.mountPackage(fixture))[0].status==='started')
- check('actual-privacy-exact-route-denominator-37',host.connectionFetchRoutesList().length===37)
+ check('actual-privacy-exact-route-denominator-45',host.connectionFetchRoutesList().length===45)
  const registered=await upload(original,{caseId:'case-A'}),id=registered.source.id
  check('source-fact-stored-in-existing-DB',registered.ok&&existsSync(join(dataDir,'modules/juscite.redaction.anonymizer.db')))
  check('same-case-content-dedupes',(await upload(original,{caseId:'case-A'})).source.id===id)
@@ -72,7 +73,8 @@ try{
  value=await call('pending-review',{id:recoveryId,restart:true});check('encrypted-pending-explicitly-restarts-current-human-review',value.review.documentId&&value.review.documentId!==previousReview);await call('pending-delete',{id:recoveryId,expectedRevision:3})
  await call('source-review',{id,restart:true});await poll(id);check('interrupted-source-can-start-real-new-review',true)
  const path=join(dataDir,'modules/juscite.redaction.anonymizer/sources',id,'input.txt');writeFileSync(path,'synthetic tamper');check('tampered-source-cannot-collect',(await call('job-collect',{id})).error==='privacy_source_changed')
- check('all-rules-CLI-reviews-used-explicit-same-file',state.review.status==='review_required')
+ check('all-reviews-pin-global-revision-to-effective-file',state.review.status==='review_required'&&state.source.ruleLineage.globalRevision===3)
+ const backup=await call('backup-scope');check('backup-scope-excludes-private-vault-and-derived-job-cache',backup.ok&&Object.keys(backup.databases).length===2&&backup.derivedRules.include===false&&backup.excluded.some(item=>item.domain==='independent-engine-vault'))
 }catch(failure){check('completed-without-unexpected-error',false);console.log('exception='+failure.message)}
 finally{if(host)await host.disposeAllAsync();await new Promise(done=>api.close(done))}
 console.log('NOT_RUN real-human-signature, NER accuracy, OS safeStorage and installed candidate; fixture delivery is separately prearranged')
