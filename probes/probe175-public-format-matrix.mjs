@@ -200,7 +200,8 @@ if (process.argv[2] !== '--worker') {
     try {
       await service.close(); await rules.close();
       const residue = matrix.filter(row => row.started?.documentId && existsSync(join(configuration.vaultDir, 'gateway/juscite-document-review', row.started.documentId)));
-      check('owned-work-disposed', residue.length === 0 && directChildren().length === 0, { remainingWork: residue.map(row => row.format) });
+      const children = directChildren();
+      check('owned-work-disposed', residue.length === 0 && children.length === 0, { remainingWork: residue.map(row => row.format), directChildren: children });
     } catch (error) { failure ||= error; console.error(error.stack); }
     finally { if (localMode) { cp.spawn = originalSpawn; syncBuiltinESMExports(); } }
     const checks = planned.map(id => results.get(id) || { id, status: 'NOT_RUN' });
