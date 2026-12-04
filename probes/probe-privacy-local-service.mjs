@@ -43,6 +43,7 @@ const { ApprovalGate } = await imp('server/approval-gate')
 const { UserInputGate } = await imp('server/user-input-gate')
 const { DshPluginHost } = await imp('host/dsh/host')
 const original = 'synthetic-private@example.invalid'
+const nativeFetch = globalThis.fetch
 const cookie = 'juscite_access=synthetic-local-session'
 const json = (res, data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(data)) }
 const router = new Router()
@@ -108,7 +109,11 @@ const safe = data => !JSON.stringify(data).includes(original) && !['restoredText
 try {
   const mounted = await host.mountPackage(fixture)
   check('actual-DSH-privacy-mount', mounted[0]?.status === 'started')
-  check('eleven-exact-customer-routes-no-tools', host.connectionFetchRoutesList().length === 11 && host.moduleHost().toolsOf('juscite.bridge.privacy-probe-wrapper').length === 0)
+  const routes = host.connectionFetchRoutesList().map(row => ({ path: row.path, methods: [...row.methods].sort() })).sort((a, b) => a.path.localeCompare(b.path))
+  const expectedRoutes = ['state', 'mode', 'scrub', 'collect', 'file', 'rehydrate', 'review-submit', 'document-submit', 'document-status', 'document-collect', 'document-cancel', 'document-restore']
+    .map(action => ({ path: PRIVACY_PREFIX + action, methods: action === 'state' ? ['GET', 'HEAD'] : ['POST'] })).sort((a, b) => a.path.localeCompare(b.path))
+  console.log('PRIVACY_ROUTES ' + JSON.stringify(routes))
+  check('twelve-exact-customer-routes-no-tools', JSON.stringify(routes) === JSON.stringify(expectedRoutes) && host.moduleHost().toolsOf('juscite.bridge.privacy-probe-wrapper').length === 0)
   let result = await request('state')
   check('honest-scope-and-formats', result.data.enabled === false && result.data.gateAvailable && result.data.engine.configured && result.data.engine.readiness === 'unverified_until_submit'
     && result.data.scope.includes('pi-model-provider') && result.data.excludes.includes('os-network') && JSON.stringify(result.data.supportedExtensions) === JSON.stringify(PRIVACY_TEXT_EXTENSIONS))
@@ -167,26 +172,45 @@ try {
   result = await request('scrub', { text: original })
   check('remote-owner-rejected-before-original', result.status === 503 && result.data.error === 'privacy_owner_unavailable')
   process.env.JUSCITE_RUNTIME_URL = origin
+  let foreignFetches = 0
+  // Synthetic scheduling only: the real SDK sees a foreign URL and M21 must reject
+  // before fetch. With M21 off, translate only this declared synthetic target to
+  // the owned HTTP fixture; no DNS or actual external request is permitted.
+  globalThis.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.origin === origin) return nativeFetch(input, init)
+    if (url.origin !== 'https://foreign.invalid' || !url.pathname.startsWith('/model/')) throw new Error('synthetic_fetch_external_target_refused')
+    foreignFetches++
+    const local = new URL(url.pathname + url.search, origin)
+    return nativeFetch(input instanceof Request ? new Request(local, input) : local, init)
+  }
+  console.log('SYNTHETIC_TRANSPORT foreign.invalid/model is translated to owned loopback only after production M21 permits fetch; not real external transport proof')
   for (const format of ['chat_completions', 'responses', 'messages']) {
-    const bundle = createPiModels({ baseUrl: origin + '/model', apiKey: 'synthetic-key', model: 'synthetic-model', endpointFormat: format },
-      { primary: 'synthetic-model', pro: 'synthetic-model', flash: 'synthetic-model', entries: ['synthetic-model'] })
-    bundle.setOutboundGate(domain => airplane.store.assertOutboundAllowed(domain))
-    const run = async () => {
-      let blocked = false
+    const make = baseUrl => {
+      const bundle = createPiModels({ baseUrl, apiKey: 'synthetic-key', model: 'synthetic-model', endpointFormat: format },
+        { primary: 'synthetic-model', pro: 'synthetic-model', flash: 'synthetic-model', entries: ['synthetic-model'] })
+      bundle.setOutboundGate(domain => airplane.store.assertOutboundAllowed(domain))
+      return bundle
+    }
+    const bundle = make('https://foreign.invalid/model')
+    const run = async bundle => {
+      let blocked = false, errorMessage = ''
       const models = await bundle.ensureModels()
       const model = models.getModels().find(item => item.id === 'synthetic-model' && item.provider === bundle.providerId)
       for await (const event of await bundle.streamFn(model, { messages: [{ role: 'user', content: 'synthetic-probe', timestamp: Date.now() }] }, { maxRetries: 0, signal: AbortSignal.timeout(5000) })) {
         if (event.type === 'error' && /policy_blocked|airplane mode: outbound blocked/.test(String(event.error.errorMessage))) blocked = true
-        if (event.type === 'error') console.log('SYNTHETIC_PROVIDER_RESULT ' + format + ' ' + String(event.error.errorMessage).slice(0, 160))
+        if (event.type === 'error') { errorMessage = String(event.error.errorMessage); console.log('SYNTHETIC_PROVIDER_RESULT ' + format + ' ' + errorMessage.slice(0, 160)) }
       }
-      return blocked
+      return { blocked, errorMessage }
     }
-    const before = modelCalls
-    check('actual-Pi-' + format + '-blocks-before-HTTP', await run() && modelCalls === before)
+    const before = modelCalls, beforeForeign = foreignFetches
+    check('actual-Pi-' + format + '-blocks-before-HTTP', (await run(bundle)).blocked && modelCalls === before && foreignFetches === beforeForeign)
     await request('mode', { enabled: false })
-    await run()
-    check('actual-Pi-' + format + '-explicit-disable-releases-HTTP', modelCalls > before)
+    const released = await run(bundle)
+    check('actual-Pi-' + format + '-explicit-disable-releases-HTTP', modelCalls === before + 1 && foreignFetches === beforeForeign + 1 && !released.blocked && released.errorMessage.includes('synthetic-provider-stop'))
     await request('mode', { enabled: true })
+    const beforeLocal = modelCalls, beforeLocalForeign = foreignFetches, local = await run(make(origin + '/model'))
+    check('actual-Pi-' + format + '-local-on-reaches-HTTP', airplane.store.isOffline() && modelCalls === beforeLocal + 1 && foreignFetches === beforeLocalForeign && !local.blocked && local.errorMessage.includes('synthetic-provider-stop'))
   }
   let factories = 0, calls = 0
   const servers = Object.fromEntries(['streamable-http', 'sse', 'stdio'].map((transport, i) => ['privacy-' + i,
@@ -222,6 +246,7 @@ try {
   } else console.log('NOT_RUN actual-external-engine: set JUSCITE_PROBE_ANONYMIZER_ROOT explicitly')
 } catch (error) { check('completed-without-unexpected-error', false); console.error('exception_name=' + error.name + ' code=' + error.code) }
 finally {
+  globalThis.fetch = nativeFetch
   if (typeof host.disposeAllAsync === 'function') await host.disposeAllAsync()
   else await host.disposeAll()
   // openStore has no close API on this committed baseline; the isolated worker
