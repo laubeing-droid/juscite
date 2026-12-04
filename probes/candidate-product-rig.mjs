@@ -251,7 +251,7 @@ export async function createCandidateModelFixture() {
       let result='仅供隔离验收的合成模型响应。';
       if(context){const initial=context.issues?.filter(row=>row.source.phase==='segment')||[],at=phase==='cross'?initial[0].start:context.text.includes('付款')?context.text.indexOf('付款'):context.text.indexOf('责任');assert.ok(at>=0);const start=phase==='cross'?at:context.start+at,quote=phase==='cross'?initial[0].quote:context.text.slice(at,at+2);result=JSON.stringify({issues:[{start,end:start+quote.length,quote,replacement:quote+(phase==='segment'?'【合成初审】':phase==='independent'?'【合成独立】':'【合成联动】'),reason:'合成修改意见，不是法律结论',severity:'medium',sources:['合成原文；法律依据待人工核对'],links:phase==='cross'?initial.map(row=>row.id):(context.initial||[]).map(row=>row.id)}]});}
       frame({content:result});frame({},'stop');response.end('data: [DONE]\n\n');
-    }catch(error){response.destroy(error);}
+    }catch(error){console.error('SYNTHETIC_MODEL_FIXTURE_ERROR',error.stack||String(error));response.destroy(error);}
   });
   server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
