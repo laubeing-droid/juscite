@@ -192,6 +192,337 @@
           "replacedBy": "Python-no-owner-redirect"
         }
       ]
+    },
+    "probe-m06-privacy-rule-wiring.mjs": {
+      "kind": "canonical-alias",
+      "oldStaticAssertionSlots": 26,
+      "currentSuites": [
+        "probe-175-privacy-rules.mjs",
+        "probe-175-privacy-scopes.mjs"
+      ],
+      "independentNewCoverage": 0,
+      "assertions": [
+        {
+          "id": "build/fresh",
+          "description": "HEAD 源码临时 tsc 构建成功（exit 0）",
+          "sourceLine": 92,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "mount/count",
+          "description": "路由表 == 104（core 65 + C2 2 + audit 4【含批5-02 export】+ redaction 17 + privacy 16；T08 退役 −3，#103）",
+          "sourceLine": 216,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "mount/first99-sha",
+          "description": "前 92 条 sha == 基线（I-1 逐位不变）",
+          "sourceLine": 217,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "vocab/types-align",
+          "description": "contract PRIVACY_RULE_TYPES（15 类单一定义源）与 privacy-vault re-export 逐位对账",
+          "sourceLine": 236,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "vocab/forward-table",
+          "description": "M07 15 类 → M06 token 前缀全表逐位（secret/face/seal = null 具名不映射）",
+          "sourceLine": 240,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "vocab/reverse-table",
+          "description": "M06 token 前缀 → M07 15 类全表逐位（ROLE/PROJ/DATE/X/URL/HANDLE/CONTACT/R = null 不硬凑）",
+          "sourceLine": 243,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "vocab/engine-cover",
+          "description": "TOKEN_PREFIXES 键集对账引擎 TOKEN_PATTERN（14 前缀逐个在引擎词表有分支）",
+          "sourceLine": 252,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "reason": "Retired R fresh-build/global-route-hash/private vocabulary mechanism; P uses public owner CLI and scoped rules, no restored R module.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "w/pick",
+          "description": "源登记（合成材料）",
+          "sourceLine": 266,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "w/needs-review",
+          "description": "任务收敛 needs_review（桩产物 7 token 候选）",
+          "sourceLine": 273,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "w/global-ok",
+          "description": "scope=global（EMAIL_1）→ ok + privacyRuleId + deduped:false",
+          "sourceLine": 279,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/global-row",
+          "description": "global 行在案（scope=global / kind=whitelist / entityType=email / valuePreview 掩面 EMAIL_1）",
+          "sourceLine": 283,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/context-ok",
+          "description": "scope=context（PHONE_1）→ ok + privacyRuleId",
+          "sourceLine": 292,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/context-row",
+          "description": "context 行在案（scope=context / entityType=mobile / contextId=privacy-standalone-{源}）",
+          "sourceLine": 295,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/source-ok",
+          "description": "scope=source（P-n1）→ ok + privacyRuleId",
+          "sourceLine": 303,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/source-not-in-list",
+          "description": "source 行 #87 面不投影（原版 list 口径 WHERE scope IN (global,context)；具名不冒充，DB 直查见下行）",
+          "sourceLine": 306,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/dedup",
+          "description": "同 (context, mobile, PHONE_1) 再沉淀 → ok + deduped:true（幂等，非 409）",
+          "sourceLine": 313,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Current scoped import retry and CAS are checked; old implicit decision deduplication is not the same operation.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:scoped-merge-retry-does-not-duplicate-or-overwrite",
+            "probe-175-privacy-rules.mjs:two-P-writes-one-revision-one-winner"
+          ]
+        },
+        {
+          "id": "w/dedup-no-bump",
+          "description": "幂等命中不 bump version（version 保持首插值）",
+          "sourceLine": 317,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Current scoped import retry and CAS are checked; old implicit decision deduplication is not the same operation.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:scoped-merge-retry-does-not-duplicate-or-overwrite",
+            "probe-175-privacy-rules.mjs:two-P-writes-one-revision-one-winner"
+          ]
+        },
+        {
+          "id": "w/highrisk-named",
+          "description": "高风险类（ID_1→id_card）禁入白名单 → 400 具名（该候选请用 occurrence）",
+          "sourceLine": 324,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "w/nomap-named",
+          "description": "词表无对应（DATE_1）→ 400 具名（该候选仅可用 occurrence；不硬凑）",
+          "sourceLine": 332,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "w/db-three-rows",
+          "description": "DB 直查 privacy_rule == 3 行（global/context/source 各一）",
+          "sourceLine": 342,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/db-row-shapes",
+          "description": "三行形状：global(context_id=null)/context(privacy-standalone-{源})/source(source_id={源}, context_id=null)；kind 均 whitelist；treatment 均 pseudonym",
+          "sourceLine": 346,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Explicit current global/context/source editing, encryption and review snapshot are verified; the old automatic review-decision-to-rule insertion is not equivalent and is not claimed.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:context-and-source-rules-have-authoritative-revisions",
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes",
+            "probe-175-privacy-scopes.mjs:foreign-context-and-source-values-do-not-leak",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "w/audit-sink",
+          "description": "回接审计 privacy.rule.review_sink 在案且 payload 无 token 明文（只带 scope/sourceId/entityType/valueHash）",
+          "sourceLine": 357,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Current scoped audit ownership exists; this canonical selection does not independently assert all old automatic decision event names.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ]
+        },
+        {
+          "id": "nosink/503-named",
+          "description": "sink 未接线 → decision scope=global 具名 503 capability_unavailable（fail-closed，不静默丢弃）",
+          "sourceLine": 407,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "nosink/occurrence-intact",
+          "description": "未接线机器上 occurrence 全功能零回归（ok + 无 privacyRuleId）",
+          "sourceLine": 413,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "occurrence/ok-no-rule",
+          "description": "scope=occurrence → ok + 响应无 privacyRuleId（不回接）",
+          "sourceLine": 426,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        },
+        {
+          "id": "occurrence/no-new-rule",
+          "description": "occurrence 决定不落 privacy_rule（#87 面行数不变）",
+          "sourceLine": 429,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "reason": "Old automatic persistence/high-risk decision/occurrence API belongs to retired R review workflow; no safe equivalence to manual public-owner rules is asserted.",
+          "currentAssertions": [
+            "probe-175-privacy-rules.mjs:real-owner-rejects-malformed-regex",
+            "probe-175-privacy-scopes.mjs:renderer-cannot-supply-private-rule-snapshot-or-path"
+          ]
+        }
+      ]
     }
   }
 }
