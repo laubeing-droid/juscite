@@ -1,0 +1,22 @@
+{
+  "channels": [
+    "https://conda.anaconda.org/conda-forge/"
+  ],
+  "dev_url": "https://github.com/unicode-org/icu",
+  "doc_url": "https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/",
+  "extra": {
+    "flow_run_id": "github_39826250571",
+    "recipe-maintainers": [
+      "ccordoba12",
+      "jakirkham",
+      "msarahan",
+      "ocefpaf",
+      "xhochy"
+    ],
+    "remote_url": "https://github.com/conda-forge/icu-feedstock",
+    "sha": "c865f27f4d96287ffbeb33671bcdfeb18ae693e6"
+  },
+  "home": "https://icu.unicode.org/",
+  "license": "MIT",
+  "summary": "International Components for Unicode."
+}

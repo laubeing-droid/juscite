@@ -1,0 +1,21 @@
+{
+  "channels": [
+    "https://conda.anaconda.org/conda-forge/"
+  ],
+  "extra": {
+    "flow_run_id": "github_34338766093",
+    "recipe-maintainers": [
+      "ocefpaf",
+      "183amir",
+      "msarahan",
+      "isuruf",
+      "wolfv",
+      "katietz"
+    ],
+    "remote_url": "https://github.com/conda-forge/giflib-feedstock",
+    "sha": "00b90daa45b74b49a9fc221dca24778d680997e0"
+  },
+  "home": "https://giflib.sourceforge.net/",
+  "license": "MIT",
+  "summary": "Library for reading and writing gif images"
+}

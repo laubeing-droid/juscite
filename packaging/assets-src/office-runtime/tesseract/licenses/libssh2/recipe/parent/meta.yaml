@@ -1,0 +1,124 @@
+{% set version = "1.11.1" %}
+
+package:
+  name: libssh2-split
+  version: {{ version }}
+
+source:
+  url: https://www.libssh2.org/download/libssh2-{{ version }}.tar.gz
+  sha256: d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7
+  patches:
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/cve-2026-7598.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/256d04b60d80bf1190e96b0ad1e91b2174d744b1
+    - cve-2026-7598.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2025-15661.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/2dae3024897e1898d389835151f4e9606227721d
+    - CVE-2025-15661.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-55199.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/17626857d20b3c9a1addfa45979dadcee1cd84a4
+    - CVE-2026-55199.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-55200.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/97acf3dfda80c91c3a8c9f2372546301d4a1a7a8
+    - CVE-2026-55200.patch
+    # Prerequisite for CVE-2025-15661
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/libssh-unconst-backport.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/606c102e52f8447de2b745dd6c5ddf418defc519
+    - libssh-unconst-backport.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-66032.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/5e4776146552d898b9c0e1b313cd093fa8dc92d0
+    - CVE-2026-66032.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-66033.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/a2ed82d40964bbc0d64cd717aa0a5a892117d2e6
+    - CVE-2026-66033.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-66034.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/a13bb6c773f0d55ad1628cede57e99803cd898d9
+    - CVE-2026-66034.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-66035.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/42e33d81577ed4b95d4b4f6f845e5ee8efe5eeb4
+    - CVE-2026-66035.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-58050.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/34497525929b9a47f03dfb81887ac896202b7e12
+    - CVE-2026-58050.patch
+    # https://sources.debian.org/data/main/libs/libssh2/1.11.1-6/debian/patches/CVE-2026-58051.patch
+    # Upstream: https://github.com/libssh2/libssh2/commit/a9758da45a52bc8c630ec9493804d0c6ea30b24a
+    - CVE-2026-58051.patch
+
+build:
+  number: 2
+
+outputs:
+  - name: libssh2
+    script: build_shared.sh  # [unix]
+    script: bld_shared.bat  # [win]
+    build:
+      run_exports:
+        - {{ pin_subpackage('libssh2') }}
+    requirements:
+      build:
+        # This breals a dependency cycle on unix
+        # curl->libssh2->cmake->curl
+        - cmake-no-system
+        - {{ compiler('c') }}   # [not (osx and arm64)]
+        - {{ stdlib("c") }}     # [not (osx and arm64)]
+        - {{ compiler('clang_bootstrap') }} 11.*  # [osx and arm64]
+        - cctools_{{ target_platform }}  # [osx and arm64]
+        - ninja  # [win]
+        - make   # [unix]
+      host:
+        - openssl
+        - zlib
+    test:
+      commands:
+        - test -f $PREFIX/include/libssh2.h              # [not win]
+        - test -f $PREFIX/include/libssh2_publickey.h    # [not win]
+        - test -f $PREFIX/include/libssh2_sftp.h         # [not win]
+
+        - test ! -f $PREFIX/lib/libssh2.a          # [not win]
+        - test -f $PREFIX/lib/libssh2${SHLIB_EXT}  # [not win]
+
+        - if not exist %LIBRARY_INC%\\libssh2.h           exit 1  # [win]
+        - if not exist %LIBRARY_INC%\\libssh2_publickey.h exit 1  # [win]
+        - if not exist %LIBRARY_INC%\\libssh2_sftp.h      exit 1  # [win]
+        - if not exist %LIBRARY_LIB%\\libssh2.lib         exit 1  # [win]
+
+  - name: libssh2-static
+    script: build_static.sh  # [unix]
+    script: bld_static.bat  # [win]
+    requirements:
+      build:
+        # This breals a dependency cycle on unix
+        # curl->libssh2->cmake->curl
+        - cmake-no-system
+        - {{ compiler('c') }}
+        - {{ stdlib("c") }}
+        - ninja  # [win]
+        - make   # [unix]
+      host:
+        - {{ pin_subpackage("libssh2", exact=True) }}
+        - openssl
+        - zlib
+      run:
+        - {{ pin_subpackage("libssh2", exact=True) }}
+    test:
+      commands:
+        - test -f $PREFIX/lib/libssh2.a                         # [not win]
+        - if not exist %LIBRARY_LIB%\libssh2_static.lib exit 1  # [win]
+
+about:
+  home: https://www.libssh2.org/
+  license: BSD-3-Clause
+  license_family: BSD
+  license_file: COPYING
+  summary: the SSH library
+
+  description: |
+    libssh2 is a library implementing the SSH2 protocol, available under the revised BSD license.
+  dev_url: https://github.com/libssh2/libssh2
+
+extra:
+  feedstock-name: libssh2
+  recipe-maintainers:
+    - shadowwalkersb
+    - nehaljwani
+    - ocefpaf
+    - xhochy

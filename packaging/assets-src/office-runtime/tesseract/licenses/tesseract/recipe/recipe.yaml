@@ -1,0 +1,115 @@
+schema_version: 1
+
+context:
+  name: tesseract
+  version: "5.5.5"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  - url: https://github.com/tesseract-ocr/${{ name }}/archive/${{ version }}.tar.gz
+    sha256: b02cf6f37cfc95be5bf7e4b2d39e51997b1ac41f7beb4e2bd16777bb67561c79
+    target_directory: tesseract
+    patches:
+      - patches/0001-msvc-arm64-neon-guard.patch
+  - url: https://github.com/tesseract-ocr/tessdata_fast/archive/4.1.0.tar.gz
+    sha256: d0e3bb6f3b4e75748680524a1d116f2bfb145618f8ceed55b279d15098a530f9
+    target_directory: tessdata_fast
+
+build:
+  number: 0
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib("c") }}
+    - ${{ compiler('cxx') }}
+    - pkgconf
+    - if: not win
+      then:
+        - autoconf
+        - automake
+        - libtool
+        - make
+    - if: win
+      then:
+        - cmake
+        - ninja
+  host:
+    - leptonica
+    - libarchive
+    - libcurl
+    - libtiff
+    # provides zlib.pc, needed by the Requires.private of libcurl.pc
+    - zlib
+    - if: osx
+      then:
+        - llvm-openmp
+  run_exports:
+    - ${{ pin_subpackage(name, upper_bound='x.x.x') }}
+
+tests:
+  - files:
+      recipe:
+        - eurotext.tif
+    script:
+      - tesseract --help
+      - tesseract --list-langs
+      - tesseract eurotext.tif outputbase
+      - tesseract eurotext.tif outputpdf pdf
+      - tesseract --version
+      - if: osx
+        then:
+          - tesseract --version 2>&1 | grep -q 'Found OpenMP'
+      - if: win
+        then:
+          - tesseract --version 2>&1 | findstr /C:"Found libarchive" >nul
+          - tesseract --version 2>&1 | findstr /C:"Found libcurl" >nul
+          - tesseract eurotext.tif stdout | findstr /C:"brown" >nul
+          - if not exist outputpdf.pdf exit 1
+        else:
+          - tesseract --version 2>&1 | grep -q 'Found libarchive'
+          - tesseract --version 2>&1 | grep -q 'Found libcurl'
+          - tesseract eurotext.tif stdout | grep -q brown
+          - test -f outputpdf.pdf
+  - package_contents:
+      include:
+        - tesseract/baseapi.h
+      bin:
+        - tesseract
+      lib:
+        - if: unix
+          then:
+            - tesseract
+      files:
+        - share/tessdata/eng.traineddata
+        - share/tessdata/pdf.ttf
+        - share/tessdata/configs/pdf
+        - share/tessdata/tessconfigs/batch
+        - etc/conda/env_vars.d/tesseract.json
+        - if: win
+          then:
+            - Library/lib/tesseract.lib
+            - Library/bin/tesseract*.dll
+
+about:
+  license: Apache-2.0
+  license_file: tesseract/LICENSE
+  summary: An optical character recognition (OCR) engine
+  description: |
+    Tesseract is an OCR engine with support for unicode and the ability
+    to recognize more than 100 languages out of the box. It can be
+    trained to recognize other languages.
+  homepage: https://github.com/tesseract-ocr/tesseract
+  repository: https://github.com/tesseract-ocr/tesseract
+  documentation: https://github.com/tesseract-ocr/tesseract
+
+extra:
+  recipe-maintainers:
+    - mxr-conda
+    - CurtLH
+    - carlodri
+    - oblute
+    - izahn

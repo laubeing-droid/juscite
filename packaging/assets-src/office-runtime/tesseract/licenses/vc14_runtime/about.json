@@ -1,0 +1,23 @@
+{
+  "channels": [
+    "https://conda.anaconda.org/conda-forge/"
+  ],
+  "extra": {
+    "feedstock-name": "vc",
+    "flow_run_id": "github_45560652670",
+    "recipe-maintainers": [
+      "jakirkham",
+      "183amir",
+      "pelson",
+      "patricksnape",
+      "msarahan",
+      "isuruf",
+      "h-vetinari"
+    ],
+    "remote_url": "https://github.com/conda-forge/vc-feedstock",
+    "sha": "9782acaee4bf0d9e9f5d4044f1ca2b844b1a4202"
+  },
+  "home": "https://visualstudio.microsoft.com/downloads/",
+  "license": "LicenseRef-MicrosoftVisualCpp2015-2022Runtime",
+  "summary": "MSVC runtimes associated with cl.exe version 19.52.37029 (VS 2026 update 2)"
+}
