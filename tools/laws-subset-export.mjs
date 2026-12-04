@@ -19,13 +19,15 @@
  * 输出：<out>/law-data-subset/{4 CSV + SHA256SUMS}（主仓 law-library 镜像布局）
  *      + <out>/law-data-subset.zip + <out>/law-data-subset-manifest.json
  *
- * 用法：node tools/laws-subset-export.mjs --release-dir <lccc Release 11-11 资产目录> --out <输出目录>
+ * 用法：node tools/laws-subset-export.mjs --release-dir <lccc Release 资产目录> --out <新输出目录>
+ * 可选 --extra-wjbs <JSON {ids:[真实WJBS],basis:具名理由}>：只额外选同一发布件
+ * 实际存在的精确文件，不扩大分类闭集；manifest登记ID/来源，发布许可在位时保留。
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, createWriteStream as wfs } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInflateRaw } from 'node:zlib';
 
 // ---- 参数 ----
@@ -35,8 +37,9 @@ const argOf = (name) => {
 };
 const RELEASE_DIR = argOf('--release-dir');
 const OUT_DIR = argOf('--out') ?? join(process.cwd(), 'law-subset-out');
+const EXTRA_WJBS_FILE = argOf('--extra-wjbs');
 if (!RELEASE_DIR) {
-  console.error('usage: node tools/laws-subset-export.mjs --release-dir <dir> [--out <dir>]');
+  console.error('usage: node tools/laws-subset-export.mjs --release-dir <dir> [--out <dir>] [--extra-wjbs <json: {ids,basis}>]');
   process.exit(2);
 }
 
@@ -53,6 +56,10 @@ const sha256File = (path) => new Promise((resolve, reject) => {
 });
 
 const fail = (msg) => { console.error('FAIL: ' + msg); process.exit(1); };
+const extras = EXTRA_WJBS_FILE ? JSON.parse(readFileSync(EXTRA_WJBS_FILE, 'utf8')) : { ids: [] };
+if (!Array.isArray(extras.ids) || extras.ids.some(id => typeof id !== 'string' || !/^1\.2\.156\.3005\.6-\d{31}$/.test(id))
+  || EXTRA_WJBS_FILE && (typeof extras.basis !== 'string' || !extras.basis.trim())) fail('额外白名单须为真实 WJBS ids 数组与具名 basis');
+const extraWjbs = new Set(extras.ids), foundExtras = new Set();
 
 // ---- 1) 资产在位 + 第一层（release-SHA256SUMS）核对 ----
 for (const name of REQUIRED_ASSETS) {
@@ -87,6 +94,15 @@ for (const f of manifest.files ?? []) {
   }
 }
 console.log(`layer2 dataset-manifest: OK (tag=${manifest.release?.tag} commit=${manifest.release?.commit_sha} tree=${manifest.dataset?.tree_sha256})`);
+const sourceEntries = new Map(readFileSync(join(RELEASE_DIR, 'SHA256SUMS'), 'utf8').split(/\r?\n/).flatMap(line => {
+  const match = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(line.trim());
+  return match ? [[match[2].replace(/^\.\//, ''), match[1]]] : [];
+}));
+for (const file of manifest.files ?? []) {
+  if (['legal_documents.csv', 'legal_contents.csv', 'legal_relations.csv', 'legal_sources.csv'].includes(file.source_name)
+    && sourceEntries.get(file.source_name) !== file.raw_sha256) fail(`第三层 source SHA256SUMS 与 raw_sha256 不一致：${file.source_name}`);
+}
+console.log('layer3 source SHA256SUMS: OK (four CSV raw hashes)');
 
 // ---- 3) CSV 逻辑行字节切分（状态机：引号内逗号/换行不分行；逐字节保真） ----
 /** 把 Buffer 切成逻辑行（含行尾字节；返回 Buffer[]；BOM 归首行前缀）。 */
@@ -192,7 +208,9 @@ for (let i = 1; i < docsRows.length; i++) {
   const row = docsRows[i];
   if (row.length === 0 || (row.length === 1 && (row[0] === 0x0d || row[0] === 0x0a))) continue;
   const code = nthField(row, FL_COL).replace(/^\uFEFF/, '');
-  if (CORE_CODES.has(code)) {
+  const rowWjbs = firstField(row);
+  if (CORE_CODES.has(code) || extraWjbs.has(rowWjbs)) {
+    if (extraWjbs.has(rowWjbs)) foundExtras.add(rowWjbs);
     docsOut.push(row);
     const wjbs = firstField(row);
     if (wjbs) {
@@ -205,6 +223,7 @@ for (let i = 1; i < docsRows.length; i++) {
     docsSkipped++;
   }
 }
+for (const id of extraWjbs) if (!foundExtras.has(id)) fail(`额外白名单未在同一发布件命中：${id}`);
 const docsSubset = Buffer.concat([header, ...docsOut]);
 writeFileSync(join(subsetDir, 'legal_documents.csv'), docsSubset);
 console.log(`documents: ${docsOut.length} rows kept, ${docsSkipped} skipped (codes=[${[...CORE_CODES].join(',')}])`);
@@ -251,13 +270,23 @@ const subsetManifest = {
     source_sha256sums_sha256: manifest.dataset?.source_sha256sums_sha256,
     schema_version: manifest.dataset?.schema_version,
   },
-  filter: { FLFGDZWJFLDM: [...CORE_CODES], basis: 'lccc 私库 tools/delivery_paths.mjs legalDirectory 权威映射（01宪法+02法律+03行政法规+04监察法规+07司法解释）' },
+  filter: { FLFGDZWJFLDM: [...CORE_CODES], basis: 'lccc 私库 tools/delivery_paths.mjs legalDirectory 权威映射（01宪法+02法律+03行政法规+04监察法规+07司法解释）',
+    ...(EXTRA_WJBS_FILE ? { extra_wjbs: [...extraWjbs], extra_wjbs_source: { list: basename(EXTRA_WJBS_FILE), basis: extras.basis,
+      asset: docsManifest.asset_name, raw_sha256: docsManifest.raw_sha256 } } : {}),
+  },
   files: Object.fromEntries(await Promise.all(subsetFiles.map(async (name) => [name, {
     sha256: await sha256File(join(subsetDir, name)),
     bytes: statSync(join(subsetDir, name)).size,
   }]))),
   rows: { legal_documents: docsOut.length, legal_contents: contentsOut.length },
 };
+if (statSync(join(RELEASE_DIR, 'LICENSE'), { throwIfNoEntry: false })) {
+  const hash = await sha256File(join(RELEASE_DIR, 'LICENSE'));
+  if (releaseEntries.get('LICENSE') !== hash) fail('LICENSE 与 release-SHA256SUMS 不一致');
+  const { copyFileSync } = await import('node:fs');
+  copyFileSync(join(RELEASE_DIR, 'LICENSE'), join(OUT_DIR, 'LCCC-LICENSE'));
+  subsetManifest.source_release.license = { file: 'LCCC-LICENSE', sha256: hash, source_asset: 'LICENSE' };
+}
 writeFileSync(join(OUT_DIR, 'law-data-subset-manifest.json'), JSON.stringify(subsetManifest, null, 2) + '\n');
 
 // ---- 8) zip（deflate） ----
