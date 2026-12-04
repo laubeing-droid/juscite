@@ -28,12 +28,12 @@ try {
     }, { path, body });
     const dismissSetup = async () => {
       const dialog = page.getByRole('dialog').filter({ has: page.locator('#initial-setup-title') });
-      if (await dialog.isVisible()) await dialog.getByRole('button', { name:'关闭',exact:true }).click();
+      if (await dialog.isVisible()) await dialog.getByRole('button', { name:'关闭',exact:true }).first().click();
     };
     const settings = async tab => {
       await dismissSetup();
       const tabs = page.getByRole('tablist', { name:'设置分类',exact:true });
-      if (!await tabs.isVisible()) await page.getByRole('button', { name:'设置',exact:true }).click();
+      if (!await tabs.isVisible()) await page.locator('[data-u6-activity-rail]').getByRole('button', { name:'设置',exact:true }).click();
       await tabs.getByRole('tab', { name:tab,exact:true }).click();
     };
     const saveProfile = async name => {
@@ -52,10 +52,10 @@ try {
       await dialog.getByLabel('当前密码（重新验证）',{exact:true}).fill(password); await dialog.getByRole('button',{name:'提交',exact:true}).click();
       await dialog.waitFor({state:'hidden'});
     };
-    const probeModel = async () => {
+    const probeModel = async (baseUrl = origin+'/v1') => {
       await settings('模型网关'); await page.getByRole('button',{name:/^自定义/}).click();
       await page.locator('[data-model-gateway-models] input[type=password]').fill('synthetic-loopback-model-key');
-      await page.getByLabel('接口地址',{exact:true}).fill(origin+'/v1');
+      await page.getByLabel('接口地址',{exact:true}).fill(baseUrl);
       await page.getByRole('button',{name:'测试连接并拉取清单',exact:true}).click();
     };
     const renderProfileInChat = async expected => {
@@ -63,7 +63,8 @@ try {
       await page.locator('[data-u6-activity-rail]').getByRole('button',{name:'工作台',exact:true}).click();
       await page.locator('textarea').last().fill('请调用已提供的合成落款模板，使用当前已保存资料生成并展示文书落款，不得自行编造身份。');
       await page.getByRole('button',{name:'发送',exact:true}).click();
-      await page.getByText(expected,{exact:false}).last().waitFor({timeout:60000});
+      await page.locator('[data-message-anchor] .ds-chat-answer').filter({hasText:'本机模板实际返回：'}).filter({hasText:expected}).last().waitFor({timeout:60000});
+      await page.getByRole('button',{name:'停止',exact:true}).waitFor({state:'hidden'});
     };
     await dismissSetup();
     check('actual-preload', await page.evaluate(() => window.dsGui.platform === 'win32' && typeof window.dsGui.backupAction === 'function' && typeof window.dsGui.getMaintenanceState === 'function'));
@@ -108,9 +109,9 @@ try {
     check('bundled-notices', notices === readFileSync(join(appDir,'resources/document/THIRD-PARTY-NOTICES.md'),'utf8'));
     await page.getByRole('button',{name:'打开本机脱敏',exact:true}).first().click(); await page.getByRole('heading',{name:'本机隐私保护',exact:true}).waitFor(); check('privacy-normal-entry',true);
     await page.getByRole('button',{name:'一键开启隐私保护',exact:true}).click(); await stepUp(); await page.getByRole('button',{name:'关闭隐私保护',exact:true}).waitFor();
-    check('privacy-one-click', (await page.evaluate(() => window.dsGui.getAirplaneState())).enabled === true);
+    check('privacy-one-click', (await request('/v1/juscite.airplane.gate/state')).value.enabled === true);
     await page.screenshot({path:join(root,'native-privacy-main.png')});
-    const before = fixture.state.modelsRequests; await probeModel();
+    const before = fixture.state.modelsRequests; await probeModel('https://synthetic-egress.invalid/v1');
     await page.locator('[data-model-gateway-models]').getByText(/隐私|离线|联网.*拒绝/).first().waitFor(); check('privacy-model-egress-denied',fixture.state.modelsRequests === before);
     await page.getByRole('button',{name:'打开本机脱敏',exact:true}).first().click(); await page.getByRole('heading',{name:'本机隐私保护',exact:true}).waitFor();
     check('privacy-no-NER', await page.getByRole('alert').filter({hasText:'缺少可分发 NER 模型'}).isVisible());
