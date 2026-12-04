@@ -442,6 +442,7 @@ function ProcessEntryRow({
     <div className="flex flex-col">
       <div
         role={canToggle ? 'button' : undefined}
+        aria-expanded={canToggle ? open : undefined}
         tabIndex={canToggle ? 0 : undefined}
         onClick={handleToggle}
         onKeyDown={handleKeyDown}
