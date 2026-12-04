@@ -26,7 +26,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { devNull, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -115,7 +115,10 @@ export class KsHost {
     mkdirSync(this.cfg.dataDir, { recursive: true });
     rmSync(this.readyFile, { force: true });
     const env = {
-      ...process.env,
+      ...Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'ProgramFiles(x86)', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'].filter(name => process.env[name]).map(name => [name, process.env[name]])),
+      // KS bundles dotenv/config. The owning config below is its only source;
+      // neither the parent environment nor a source-adjacent .env may supply it.
+      DOTENV_CONFIG_PATH: devNull,
       PORT: String(this.cfg.port),
       KNOWLEDGE_DATA_DIR: this.cfg.dataDir,
       KNOWLEDGE_DB_PATH: this.cfg.dbPath,
