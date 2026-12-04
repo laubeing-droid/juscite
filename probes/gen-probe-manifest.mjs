@@ -36,6 +36,7 @@ const OUT = join(PROBES, 'manifest.json');
 const CATEGORIES = ['门禁', '复现', '守卫', '一次性', '视觉'];
 
 const LIBS = {
+  'current-contract-alias.mjs': '历史探针兼容别名底座（只传播当前正典探针退出码，不作为独立覆盖）',
   'rig.mjs': '探针底座（spawn 姿势/进程内 rig/makeChecks，defect-probe-map §七「rig.mjs（底座）」）',
   'vis030-lib.mjs': '视觉探针公共库（CDP attach/截图工具）',
 };
