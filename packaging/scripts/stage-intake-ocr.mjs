@@ -60,7 +60,7 @@ for(const pkg of lock.packages){
   for(const member of readdirSync(container).filter(name=>name.endsWith('.tar.zst')))await untar(join(container,member),folder,member.startsWith('info-')?['info/*']:['Library/bin/*'])
  }
  const about=JSON.parse(readFileSync(join(folder,'info/about.json'),'utf8')),index=JSON.parse(readFileSync(join(folder,'info/index.json'),'utf8'))
- if(index.name!==pkg.name||index.version!==pkg.version)throw Error('package metadata mismatch: '+pkg.name)
+ if(index.name!==pkg.name||index.version!==pkg.version||index.build!==pkg.build)throw Error('package metadata mismatch: '+pkg.name)
  metadata.push({...pkg,about,index})
  const bin=join(folder,'Library/bin')
  if(existsSync(bin))for(const name of readdirSync(bin).filter(name=>/\.dll$/i.test(name)||pkg.name==='tesseract'&&name==='tesseract.exe')){
