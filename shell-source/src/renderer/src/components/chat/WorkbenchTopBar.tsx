@@ -17,7 +17,6 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SlotOutlet } from '../../slots/SlotOutlet'
-import { ApplicationToolbar } from '../../slots/ApplicationToolbar'
 
 /** #150 U1 tab 化后=活动 tab 的类型（'side'/'artifacts' 为 U1/U3 新增面）。 */
 export type RightPanelMode =
@@ -192,7 +191,6 @@ export function WorkbenchTopBar({
       data-liquid-reactive
       className="chat-workbench-topbar ds-no-drag flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1"
     >
-      <ApplicationToolbar />
       {guiUpdateAction ? (
         <button
           type="button"

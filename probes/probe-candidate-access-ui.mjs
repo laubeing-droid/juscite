@@ -164,7 +164,7 @@ try {
     await page.getByRole('heading', { name: 'Juscite 访问保护', exact: true }).waitFor();
     check('stale-form-write-denied', JSON.parse(readFileSync(accountPath, 'utf8')).username === renamed && (await request(cases)).status === 401 && !(await state()).authenticated);
     const blockedFields = await Promise.all(['新用户名', '密保问题1', '绑定验证码', '找回要求'].map(async name => !await label(name).isVisible()));
-    check('logged-out-account-disabled', !await page.getByRole('dialog', { name: '账户与安全', exact: true }).isVisible() && blockedFields.every(Boolean) && !await page.locator('[data-u6-activity-rail]').isVisible());
+    check('logged-out-account-disabled', !await page.getByRole('dialog', { name: '账户与安全', exact: true }).isVisible() && blockedFields.every(Boolean) && !await page.locator('[data-u6-activity-rail]').isVisible() && !await page.getByRole('switch', { name: '本机隐私保护', exact: true }).isVisible() && !await page.getByRole('button', { name: '打开本机脱敏', exact: true }).isVisible());
     await loginAttempt(renamed, passwordD, '', true); await loggedIn(); await page.screenshot({ path: join(root, 'access-final-authenticated.png') });
     check('no-page-exceptions', errors.length === 0, { count: errors.length });
   });

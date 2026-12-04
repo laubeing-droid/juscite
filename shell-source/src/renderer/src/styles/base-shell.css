@@ -341,6 +341,21 @@ html {
   user-select: none;
 }
 
+.ds-application-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ds-application-toolbar.is-native-titlebar {
+  position: fixed;
+  top: 0;
+  right: 138px;
+  z-index: 81;
+  height: var(--ds-windows-titlebar-height, 40px);
+  padding-inline: 8px;
+}
+
 .ds-windows-titlebar-content {
   display: flex;
   min-width: 0;

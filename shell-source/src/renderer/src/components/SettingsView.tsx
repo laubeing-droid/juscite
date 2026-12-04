@@ -30,7 +30,6 @@ import {
 import { normalizeWorkspaceRoot } from '../lib/workspace-path'
 import { useChatStore, type SettingsRouteSection } from '../store/chat-store'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
-import { ApplicationToolbar } from '../slots/ApplicationToolbar'
 import { useSettingsGuiUpdate } from './use-settings-gui-update'
 import {
   DEFAULT_WORKSPACE_ROOT,
@@ -759,7 +758,6 @@ export function SettingsView(): ReactElement {
     <div className="ds-drag flex h-full min-h-0 w-full min-w-0 flex-col bg-ds-main">
       <header className="ds-no-drag flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-ds-border px-5 py-3">
         <div className="flex items-center gap-4"><button type="button" onClick={goBack} className="rounded-md px-2 py-1.5 text-[13px] text-ds-muted hover:bg-ds-hover">← {t('back')}</button><span className="font-medium text-ds-ink">{t('title')}</span></div>
-        <div className="flex items-center gap-3"><ApplicationToolbar /></div>
       </header>
       <nav role="tablist" aria-label="设置分类" className="ds-no-drag flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ds-border px-5 py-2" onKeyDown={event => {
         if ((event.target as HTMLElement).getAttribute('role') !== 'tab') return
