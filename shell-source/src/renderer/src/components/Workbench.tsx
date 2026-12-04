@@ -548,6 +548,8 @@ export function Workbench(): ReactElement {
         keyboardEventToShortcut(event)
       )
       if (!commandId) return
+      if (commandId === 'toggle-plan-mode' && event.key === 'Tab' &&
+        !(event.target instanceof HTMLTextAreaElement && event.target.closest('.ds-floating-composer'))) return
       event.preventDefault()
 
       if (commandId === 'toggle-plan-mode') {
