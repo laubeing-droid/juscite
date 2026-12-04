@@ -9,6 +9,7 @@ import { supportsDesktopTitleBar, WindowsTitleBar } from './components/WindowsTi
 import { bootPluginClientBundles, resetClientSession } from './slots/plugin-client-boot'
 import { AccessBoundary } from './components/AccessBoundary'
 import { installRuntimeAccess } from './agent/runtime-request'
+import { LegalConsentBoundary } from './components/settings-section-legal'
 
 const Workbench = lazy(() =>
   import('./components/Workbench').then((module) => ({ default: module.Workbench }))
@@ -73,6 +74,7 @@ export default function AppShell(): React.ReactElement {
     >
       {hasDesktopTitleBar ? <WindowsTitleBar platform={platform} /> : null}
       <AccessBoundary>
+      <LegalConsentBoundary>
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<RouteFallback />}>
           {route === 'settings' ? <SettingsView /> : <Workbench />}
@@ -83,6 +85,7 @@ export default function AppShell(): React.ReactElement {
           <InitialSetupDialog />
         </Suspense>
       ) : null}
+      </LegalConsentBoundary>
       </AccessBoundary>
     </div>
   )
