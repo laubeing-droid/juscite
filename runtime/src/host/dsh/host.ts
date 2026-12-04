@@ -37,6 +37,7 @@ import { copyFile as copyFileAsync, readdir as readdirAsync } from 'node:fs/prom
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { setImmediate } from 'node:timers/promises';
 import type { EventBus } from '../../server/events.js';
 import type { Store } from '../../store/db.js';
 import { RuntimeApiError } from '../../contract/types.js';
@@ -427,11 +428,14 @@ export class DshPluginHost {
    */
   async mountFromManifest(
     manifestPath: string,
-    opts?: { configForSource?: (source: string) => Record<string, unknown> | undefined },
+    opts?: { configForSource?: (source: string) => Record<string, unknown> | undefined; signal?: AbortSignal },
   ): Promise<DshMountReport> {
     const manifest = loadPluginsManifest(manifestPath);
     const report: DshMountReport = { started: [], failed: [], skipped: [] };
     for (const entry of manifest.plugins) {
+      // Keep HTTP and shutdown messages serviceable between serial package starts.
+      await setImmediate();
+      if (opts?.signal?.aborted) break;
       if (entry.disabled === true) {
         report.skipped.push({ module: '', plugin: entry.source, sourceDir: entry.source, status: 'skipped', reason: 'manifest entry disabled:true', tools: [], commands: [], notes: [] });
         continue;
