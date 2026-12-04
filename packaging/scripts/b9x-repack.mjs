@@ -69,6 +69,10 @@ if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found: ${ASAR_CLI}`);
 // #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
 mirror(p('plugins', 'dsh-engine'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine'));
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
+// Resolve our bundled plugins' compatibility imports without copying their
+// immutable payloads into the user profile on every launch. External plugins
+// retain the existing staged junctions; shipped shims here are ordinary files.
+mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine', 'node_modules'));
 
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
