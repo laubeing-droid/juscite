@@ -4,7 +4,7 @@
   "private": true,
   "author": "laubeing-droid",
   "type": "module",
-  "description": "Juscite shim runtime - shell contract HTTP/SSE + SQLite store + opencode delegate",
+  "description": "Juscite shim runtime - shell contract HTTP/SSE + SQLite store + Pi delegate",
   "engines": {
     "node": ">=22.19.0"
   },

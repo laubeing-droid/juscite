@@ -94,6 +94,9 @@ function Step-Mirror {
   & robocopy.exe $src $asarSrcDist /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
   $rc = $LASTEXITCODE
   if ($rc -ge 8) { Write-Fail "robocopy /MIR failed: exit $rc (0-7 = ok)" }
+  # A clean assembly has no historical face manifest. Keep Node ESM resolution
+  # and dependency declarations tied to the actual runtime source package.
+  Copy-Item -LiteralPath (Join-Path $repoRoot 'runtime\package.json') -Destination (Join-Path $asarSrc 'juscite\package.json') -Force
   Write-Pass "mirror ok (robocopy exit $rc)"
 }
 
