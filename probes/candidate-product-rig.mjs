@@ -1,6 +1,7 @@
 /** Two consumers only: actual candidate native/UI and candidate business/UI.
  * No replacement main, injected bridge, installation, real credentials or profile.
  */
+// @cat: 底座
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
