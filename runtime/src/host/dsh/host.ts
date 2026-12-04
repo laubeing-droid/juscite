@@ -22,7 +22,9 @@
  *   - 清单缺失 = 不挂任何插件（面休眠，与 MCP config 同姿态）；清单坏 = 具名
  *     失败；单插件失败 = 具名报告该插件 failed，其余继续（module-contract §2.2
  *     同构）；
- *   - 插件 staging：拷贝包目录 + junction 进驻 vendor-name shim 包
+ *   - 随包插件：装配时预置普通 shim 文件，本 runtime 资源根的直接子包就地加载；
+ *     声明依赖仍验当前锁闭包。代码资源不进入退役时删除的 stagedDirs。
+ *   - 外部插件 staging：拷贝包目录 + junction 进驻 vendor-name shim 包
  *     （@deepseek-ai/dsh-tools / schemastery / dsh-user-questions）→ 裸名 import
  *     可解析（宿主不携带 DeepSeek 私有包；P1-HOST-API §5.4 路线 A「复制」同构）；
  *   - 行 config 校验：插件自带 schemastery Config（本仓 shim 构建图）→
