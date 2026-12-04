@@ -60,7 +60,7 @@ for (const [key, label] of [['nursing_yuan', '护理费'], ['food_yuan', '住院
 /** Citation pointers only. The laws domain owns the actual local texts. */
 function calculationCitations(method) {
   let refs = []
-  if (method.startsWith('court_fee.')) refs = [{ title: '诉讼费用交纳办法', articles: method === 'court_fee.court_fee' ? '第十三条' : '第十三、十四条', url: sources.court_fee.url }]
+  if (method.startsWith('court_fee.')) refs = [{ title: '诉讼费用交纳办法', articles: method === 'court_fee.court_fee' ? '第十三条' : '第十三、十四条', article_codes: method === 'court_fee.court_fee' ? sources.court_fee.local_article_codes['13'] : [...sources.court_fee.local_article_codes['13'], ...sources.court_fee.local_article_codes['14']], url: sources.court_fee.url }]
   else if (method.startsWith('work_injury.')) refs = [{ title: '工伤保险条例', articles: sources.work_injury.articles, url: sources.work_injury.url }]
   else if (method === 'annual_leave') refs = [{ title: '职工带薪年休假条例', articles: '第三、五条', url: sources.annual_leave.url }, { title: '企业职工带薪年休假实施办法', articles: '第五、十、十一、十二条', url: sources.annual_leave.implementation_url }]
   else if (method === 'personal_injury.compensation') refs = [{ title: '最高人民法院关于审理人身损害赔偿案件适用法律若干问题的解释', articles: sources.personal_injury.articles, url: sources.personal_injury.url }]
@@ -75,7 +75,9 @@ function calculationCitations(method) {
   else if (method === 'civil.penalty') refs = [{ title: '中华人民共和国民法典', articles: '第五百八十五条' }]
   else if (method === 'period.generic') refs = [{ title: '中华人民共和国民事诉讼法', articles: '第八十五条；具体期间规则由调用方确认' }]
   else if (method === 'period.add_months') refs = [{ title: '中华人民共和国民法典', articles: '第二百零二条；法律适用另核' }]
-  return refs.map((ref) => ({ ...ref, local_path: `/v1/juscite.law.library/documents/${encodeURIComponent(ref.title)}/articles?limit=50`, legal_applicability_verified: false }))
+  // The distributed mirror stores individual paragraphs, not whole articles.
+  // A first-50 query truncates article 13 and never reaches article 14 (#144 D7).
+  return refs.map((ref) => ({ ...ref, local_path: `/v1/juscite.law.library/documents/${encodeURIComponent(ref.title)}/articles?${ref.article_codes ? `codes=${encodeURIComponent(ref.article_codes.join(','))}&` : ''}limit=50`, legal_applicability_verified: false }))
 }
 
 export function registerCalculatorFace(ctx, config, calculateArithmetic) {

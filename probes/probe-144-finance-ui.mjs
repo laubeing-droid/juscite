@@ -33,7 +33,7 @@ const store = {}, bus = new EventBus(store), host = new DshPluginHost({ dataDir:
 const { check, finish } = makeChecks()
 const mirror = join(root, 'synthetic-law-mirror'); mkdirSync(mirror)
 writeFileSync(join(mirror, 'legal_documents.csv'), 'WJBS,BT\nsynthetic-fee,诉讼费用交纳办法\n')
-writeFileSync(join(mirror, 'legal_contents.csv'), 'DE_01001,DE_02001,DE_02002\nsynthetic-fee,第十三条,第十三条 合成镜像管道验收记录，不是实际法律条文。\nsynthetic-fee,第十四条,第十四条 合成镜像管道验收记录，不是实际法律条文。\n')
+writeFileSync(join(mirror, 'legal_contents.csv'), 'DE_01001,DE_02001,DE_02002\nsynthetic-fee,000003000013010000,第十三条 合成镜像管道验收记录，不是实际法律条文。\nsynthetic-fee,000003000014010000,第十四条 合成镜像管道验收记录，不是实际法律条文。\n')
 const router = new Router(), lawModule = mountLawLibraryModule(router, { dbPath: join(root, 'laws.db'), mirrorRoot: mirror })
 const nativeFetch = globalThis.fetch
 globalThis.fetch = async (url, options) => String(url) === LPR_SOURCE_URL ? Response.json({ head: { rep_code: '200' }, records: rateData.records.filter((row) => row.era === 'LPR').slice(-12).map((row) => ({ showDateCN: row.published_on, '1Y': row.rates_percent['1y'], '5Y': row.rates_percent.over_5y })) }) : nativeFetch(url, options)
