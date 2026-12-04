@@ -28,25 +28,18 @@
  *    语义与常量原样保留）。
  */
 import { randomUUID } from 'node:crypto';
-import { Agent, type AgentEvent, type AgentMessage, type StreamFn } from '@earendil-works/pi-agent-core';
-import {
-  createModels,
-  createProvider,
-  createAssistantMessageEventStream,
-  normalizeContext,
-  type Api,
-  type AssistantMessage,
-  type AssistantMessageEventStream,
-  type AuthResult,
-  type Model,
-  type MutableModels,
-  type SimpleStreamOptions,
-  type ToolResultMessage,
-  type TranscriptContext,
+import type { Agent, AgentEvent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEventStream,
+  AuthResult,
+  Model,
+  MutableModels,
+  SimpleStreamOptions,
+  ToolResultMessage,
+  TranscriptContext,
 } from '@earendil-works/pi-ai';
-import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
-import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
-import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import type { TurnDelegate, DelegateTurnInput } from './types.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
@@ -162,7 +155,9 @@ export function piCatalogModels(settings: PiModelSettings, catalog: ModelCatalog
 }
 
 export interface PiModelsBundle {
-  models: MutableModels;
+  /** Same configured catalog passed to the SDK when execution first needs it. */
+  catalogModels: readonly Model<Api>[];
+  ensureModels(): Promise<MutableModels>;
   /** 供应商流入口（StreamFn）：飞行模式闸在此接（捕获后放行 models.streamSimple）。 */
   streamFn: StreamFn;
   providerId: string;
@@ -182,77 +177,87 @@ export type PiOutboundGate = (domain: string) => void;
 export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog): PiModelsBundle {
   const providerId = 'juscite-pi';
   const chatModels = piCatalogModels(settings, catalog);
-  const impl = (() => {
-    switch (settings.endpointFormat) {
-      case 'chat_completions':
-        return openAICompletionsApi();
-      case 'responses':
-        return openAIResponsesApi();
-      case 'messages':
-        return anthropicMessagesApi();
-    }
-  })();
   let outboundGate: PiOutboundGate | undefined;
-  const isLoopbackEndpoint = (value: string): boolean => {
-    const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', '[::1]'].includes(url.hostname);
-  };
-  const gatedStream = (model: Model<Api>, call: (fetch: typeof globalThis.fetch) => AssistantMessageEventStream): AssistantMessageEventStream => {
-    try {
-      if (!isLoopbackEndpoint(model.baseUrl)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
-    } catch (err) {
-      // StreamFn 合同：不得 throw——闸拒绝收敛为具名错误流（stopReason error，
-      // errorMessage=policy_blocked 消息），agent-loop 正常落 error 结算。
-      const message = err instanceof Error ? err.message : String(err);
-      const stream = createAssistantMessageEventStream();
-      const blocked: AssistantMessage = {
-        role: 'assistant',
-        content: [{ type: 'text', text: '' }],
-        api: piApiForEndpointFormat(settings.endpointFormat),
-        provider: providerId,
-        model: settings.model,
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-        stopReason: 'error',
-        errorMessage: message,
-        timestamp: Date.now(),
-      };
-      stream.push({ type: 'error', reason: 'error', error: blocked });
-      stream.end(blocked);
-      return stream;
-    }
-    return call(async (input, init) => {
-      const url = input instanceof Request ? input.url : String(input);
-      if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
-      // Recheck the actual SDK request (including retries); a local endpoint may
-      // never redirect a prompt or credential to another destination.
-      return globalThis.fetch(input, { ...init, redirect: 'error' });
-    });
-  };
-  const provider = createProvider({
-    id: providerId,
-    name: 'Juscite (Pi)',
-    baseUrl: settings.baseUrl,
-    auth: {
-      apiKey: {
-        name: 'Juscite model API key',
-        resolve: async (): Promise<AuthResult | undefined> => {
-          if (!settings.apiKey) return undefined;
-          return { auth: { apiKey: settings.apiKey } };
+  let modelsPromise: Promise<MutableModels> | undefined;
+  const ensureModels = (): Promise<MutableModels> => modelsPromise ??= (async () => {
+    const { createModels, createProvider, createAssistantMessageEventStream } = await import('@earendil-works/pi-ai');
+    const impl = await (async () => {
+      switch (settings.endpointFormat) {
+        case 'chat_completions':
+          return (await import('@earendil-works/pi-ai/api/openai-completions.lazy')).openAICompletionsApi();
+        case 'responses':
+          return (await import('@earendil-works/pi-ai/api/openai-responses.lazy')).openAIResponsesApi();
+        case 'messages':
+          return (await import('@earendil-works/pi-ai/api/anthropic-messages.lazy')).anthropicMessagesApi();
+      }
+    })();
+    const isLoopbackEndpoint = (value: string): boolean => {
+      const url = new URL(value);
+      return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', '[::1]'].includes(url.hostname);
+    };
+    const gatedStream = (model: Model<Api>, call: (fetch: typeof globalThis.fetch) => AssistantMessageEventStream): AssistantMessageEventStream => {
+      try {
+        if (!isLoopbackEndpoint(model.baseUrl)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+      } catch (err) {
+        // StreamFn 合同：不得 throw——闸拒绝收敛为具名错误流（stopReason error，
+        // errorMessage=policy_blocked 消息），agent-loop 正常落 error 结算。
+        const message = err instanceof Error ? err.message : String(err);
+        const stream = createAssistantMessageEventStream();
+        const blocked: AssistantMessage = {
+          role: 'assistant',
+          content: [{ type: 'text', text: '' }],
+          api: piApiForEndpointFormat(settings.endpointFormat),
+          provider: providerId,
+          model: settings.model,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          stopReason: 'error',
+          errorMessage: message,
+          timestamp: Date.now(),
+        };
+        stream.push({ type: 'error', reason: 'error', error: blocked });
+        stream.end(blocked);
+        return stream;
+      }
+      return call(async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+        // Recheck the actual SDK request (including retries); a local endpoint may
+        // never redirect a prompt or credential to another destination.
+        return globalThis.fetch(input, { ...init, redirect: 'error' });
+      });
+    };
+    const provider = createProvider({
+      id: providerId,
+      name: 'Juscite (Pi)',
+      baseUrl: settings.baseUrl,
+      auth: {
+        apiKey: {
+          name: 'Juscite model API key',
+          resolve: async (): Promise<AuthResult | undefined> => {
+            if (!settings.apiKey) return undefined;
+            return { auth: { apiKey: settings.apiKey } };
+          },
         },
       },
-    },
-    models: chatModels,
-    api: {
-      stream: (model, context, options) => gatedStream(model, fetch => impl.stream(model, context, { ...options, fetch })),
-      streamSimple: (model, context, options) => gatedStream(model, fetch => impl.streamSimple(model, context, { ...options, fetch })),
-    },
-  });
-  const models = createModels();
-  models.setProvider(provider);
-  const streamFn: StreamFn = (model, context: TranscriptContext, options?: SimpleStreamOptions) =>
-    models.streamSimple(model, context, options);
+      models: chatModels,
+      api: {
+        stream: (model, context, options) => gatedStream(model, fetch => impl.stream(model, context, { ...options, fetch })),
+        streamSimple: (model, context, options) => gatedStream(model, fetch => impl.streamSimple(model, context, { ...options, fetch })),
+      },
+    });
+    const models = createModels();
+    models.setProvider(provider);
+    return models;
+  })();
+  const streamFn: StreamFn = async (model, context: TranscriptContext, options?: SimpleStreamOptions) => {
+    options?.signal?.throwIfAborted();
+    const models = await ensureModels();
+    options?.signal?.throwIfAborted();
+    return models.streamSimple(model, context, options);
+  };
   return {
-    models,
+    catalogModels: chatModels,
+    ensureModels,
     streamFn,
     providerId,
     setOutboundGate(gate: PiOutboundGate | undefined): void {
@@ -491,11 +496,7 @@ export class PiDelegate implements TurnDelegate {
     if (!this.bundle || this.opts.unconfiguredReason) return undefined;
     return {
       configured: true,
-      providers: this.bundle.models.getProviders().map((p) => ({
-        id: p.id,
-        name: p.name,
-        models: p.getModels().map((m) => m.id),
-      })),
+      providers: [{ id: this.bundle.providerId, name: 'Juscite (Pi)', models: this.bundle.catalogModels.map((m) => m.id) }],
     };
   }
 
@@ -511,14 +512,16 @@ export class PiDelegate implements TurnDelegate {
     return this.toolDecls.filter((decl) => isAllowedToolId(decl.name)).map((decl) => decl.name);
   }
 
-  private agentFor(threadId: string): Agent {
+  private async agentFor(threadId: string, models: MutableModels, signal: AbortSignal): Promise<Agent | undefined> {
     let entry = this.agents.get(threadId);
     if (!entry) {
       if (!this.bundle) throw new Error(this.opts.unconfiguredReason ?? 'model not configured');
+      const { Agent } = await import('@earendil-works/pi-agent-core');
+      if (signal.aborted) return undefined;
       const settings = this.opts.settings!;
       const catalog = this.opts.modelCatalog!;
       const primary = catalog.entries.includes(settings.model) ? settings.model : catalog.primary;
-      const model = this.bundle.models.getModel(this.bundle.providerId, primary) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
+      const model = models.getModel(this.bundle.providerId, primary) ?? models.getModels(this.bundle.providerId)[0]!;
       const agent = new Agent({
         streamFn: this.bundle.streamFn,
         toolExecution: 'sequential',
@@ -660,10 +663,15 @@ export class PiDelegate implements TurnDelegate {
     signal?: AbortSignal,
   ): Promise<{ summary: string; usage?: { input: number; output: number } }> {
     if (!this.bundle) throw new Error('compaction summarizer requires a configured Pi provider (model not configured)');
+    signal?.throwIfAborted();
+    const models = await this.bundle.ensureModels();
+    signal?.throwIfAborted();
+    const { normalizeContext } = await import('@earendil-works/pi-ai');
+    signal?.throwIfAborted();
     const settings = this.opts.settings!;
     const catalog = this.opts.modelCatalog!;
     const primary = catalog.entries.includes(settings.model) ? settings.model : catalog.primary;
-    const model = this.bundle.models.getModel(this.bundle.providerId, primary) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
+    const model = models.getModel(this.bundle.providerId, primary) ?? models.getModels(this.bundle.providerId)[0]!;
     const transcript = head
       .map((item, index) => `[${index + 1}] (${item.kind}) ${itemText(item).slice(0, 4_000)}`)
       .join('\n');
@@ -772,7 +780,10 @@ export class PiDelegate implements TurnDelegate {
       void this.opts.mcp.prepareForPrompt(input.prompt).catch(() => {});
     }
 
-    const agent = this.agentFor(input.threadId);
+    const models = await this.bundle.ensureModels();
+    if (aborted()) return;
+    const agent = await this.agentFor(input.threadId, models, input.signal);
+    if (aborted() || !agent) return;
 
     // A3+K1: per-turn model resolution（选择 token → 目录条目；"auto" 按
     // 用户原文路由——B7-1/A3+K1 校准：路由输入=用户 prompt 非注入后文本）
@@ -782,7 +793,7 @@ export class PiDelegate implements TurnDelegate {
       input.model?.trim().toLowerCase() === 'auto'
         ? routeAutoModel(input.prompt, catalog)
         : resolveSelectionModel(input.model, catalog);
-    const model = this.bundle.models.getModel(this.bundle.providerId, modelId) ?? this.bundle.models.getModels(this.bundle.providerId)[0]!;
+    const model = models.getModel(this.bundle.providerId, modelId) ?? models.getModels(this.bundle.providerId)[0]!;
     agent.state.model = model;
 
     const live: LiveTurn = {

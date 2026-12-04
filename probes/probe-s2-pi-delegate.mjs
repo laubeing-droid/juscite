@@ -327,12 +327,13 @@ async function sectionProtocols() {
   for (const c of cases) {
     const settings = { baseUrl: base, apiKey: key, model: 'synthetic-model', endpointFormat: c.endpointFormat };
     const bundle = createPiModels(settings, catalogOf('synthetic-model'));
-    const model = bundle.models.getModels()[0];
+    const models = await bundle.ensureModels();
+    const model = models.getModels()[0];
     check(`${c.label}-api-mapping`, model?.api === apiOf[c.endpointFormat], `model.api=${model?.api} piApiFor=${piApiForEndpointFormat(c.endpointFormat)}`);
     const capturedBefore = captured.length;
     let streamErr = null;
     try {
-      const stream = bundle.models.streamSimple(
+      const stream = models.streamSimple(
         model,
         {
           messages: [
@@ -398,10 +399,11 @@ async function sectionAirplane() {
     err.code = 'policy_blocked';
     throw err;
   });
-  const model = bundle.models.getModels()[0];
+  const models = await bundle.ensureModels();
+  const model = models.getModels()[0];
   let gateMessage = null;
   let stopReason = null;
-  const stream = bundle.models.streamSimple(model, { messages: [{ role: 'user', content: '离线', timestamp: Date.now() }] }, {});
+  const stream = models.streamSimple(model, { messages: [{ role: 'user', content: '离线', timestamp: Date.now() }] }, {});
   for await (const ev of stream) {
     if (ev.type === 'error') {
       gateMessage = ev.error.errorMessage;
