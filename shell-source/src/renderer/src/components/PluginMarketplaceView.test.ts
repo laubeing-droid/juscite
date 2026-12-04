@@ -142,7 +142,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     }
 
     expect(config.servers['flint-chart']).toMatchObject({
-      enabled: true,
+      enabled: false,
       transport: 'stdio',
       command: 'npx',
       args: [
@@ -175,13 +175,21 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     expect(parsed.timeouts).toEqual({ read_timeout: 120 })
     expect(parsed.servers.juscite_schedule).toEqual({ command: '/Applications/juscite.app' })
     expect(parsed.servers.playwright).toMatchObject({
-      enabled: true,
+      enabled: false,
       transport: 'stdio',
       command: 'npx',
       args: ['-y', '@playwright/mcp@latest'],
       trustScope: 'user'
     })
     expect(mcpConfigHasServer(merged.text, 'playwright')).toBe(true)
+  })
+
+  it('defaults a new raw server off while preserving explicit user enable flags and existing entries', () => {
+    const result = JSON.parse(mergeMcpJsonConfig('{\"servers\":{\"existing\":{\"command\":\"node\"}}}', { servers: { fresh: { command: 'node' }, intentional: { command: 'node', enabled: true }, legacyIntent: { command: 'node', disabled: false } } }).text)
+    expect(result.servers.fresh.enabled).toBe(false)
+    expect(result.servers.intentional.enabled).toBe(true)
+    expect(result.servers.legacyIntent.enabled).toBe(true)
+    expect(result.servers.existing).toEqual({ command: 'node' })
   })
 
   it('treats PKULaw endpoint servers as the single PKULaw install', () => {
@@ -197,12 +205,12 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     expect(mcpConfigHasServer(content, 'pkulaw')).toBe(true)
   })
 
-  it('enables every PKULaw endpoint in the token config', () => {
+  it('keeps every newly generated PKULaw endpoint disabled in the token config', () => {
     const config = buildPkulawMcpConfig('token')
     const servers = config.servers as Record<string, any>
 
     expect(Object.keys(servers)).toHaveLength(9)
-    expect(Object.values(servers).every((server) => server.enabled === true)).toBe(true)
+    expect(Object.values(servers).every((server) => server.enabled === false)).toBe(true)
   })
 
   it('can install every PKULaw endpoint without persisting an Authorization header', () => {
@@ -213,6 +221,14 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     expect(Object.values(servers).every((server) =>
       Object.keys(server.headers).length === 0
     )).toBe(true)
+  })
+
+  it('preserves each existing user enabled or disabled state while replacing its token', () => {
+    const server = { enabled: true, transport: 'streamable-http', url: 'https://mcp.wkinfo.com.cn/mcp-servers/integrated/' }
+    const current = (enabled: boolean): string => JSON.stringify({ enabled: true, servers: { 'wk-integrated': { ...server, enabled } } })
+    expect(JSON.parse(upsertMcpJsonConfig(current(true), buildWkMcpConfig('new'))).servers['wk-integrated'].enabled).toBe(true)
+    expect(JSON.parse(upsertMcpJsonConfig(current(false), buildWkMcpConfig('new'))).servers['wk-integrated'].enabled).toBe(false)
+    expect(JSON.parse(upsertMcpJsonConfig('{\"servers\":{}}', buildWkMcpConfig('new'))).servers['wk-integrated'].enabled).toBe(false)
   })
 
   it('can re-enable previously disabled PKULaw endpoints when refreshing the token config', () => {
@@ -227,7 +243,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     })
 
     const next = JSON.parse(
-      upsertMcpJsonConfig(existing, buildPkulawMcpConfig('new-token'), { preserveDisabled: false })
+      upsertMcpJsonConfig(existing, { servers: Object.fromEntries(Object.entries(buildPkulawMcpConfig('new-token').servers as Record<string, any>).map(([id, server]) => [id, { ...server, enabled: true }])) }, { preserveDisabled: false })
     ) as Record<string, any>
 
     expect(next.servers['pkulaw-law-search'].enabled).toBe(true)
@@ -264,7 +280,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     const server = (config.servers as Record<string, any>)['wk-integrated']
 
     expect(server).toMatchObject({
-      enabled: true,
+      enabled: false,
       transport: 'streamable-http',
       url: 'https://mcp.wkinfo.com.cn/mcp-servers/integrated/',
       headers: { Authorization: 'Bearer secret' },
@@ -297,7 +313,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
       'qcc-tender'
     ])
     expect(servers['qcc-risk']).toMatchObject({
-      enabled: true,
+      enabled: false,
       transport: 'streamable-http',
       url: 'https://agent.qcc.com/mcp/risk/stream',
       headers: { Authorization: 'Bearer secret' },
@@ -323,7 +339,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     const server = (config.servers as Record<string, any>)['tyc-mcp']
 
     expect(server).toMatchObject({
-      enabled: true,
+      enabled: false,
       transport: 'streamable-http',
       url: 'https://mcp.tianyancha.com/mcp',
       headers: { Authorization: 'tyc_secret' },

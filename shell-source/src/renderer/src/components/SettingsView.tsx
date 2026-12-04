@@ -353,28 +353,32 @@ export function SettingsView(): ReactElement {
     }
   }
 
-  const saveMcpConfig = async (): Promise<void> => {
-    if (typeof window.dsGui?.setDeepseekConfigFile !== 'function') return
+  const saveMcpConfig = async (content = mcpConfigText): Promise<boolean> => {
+    if (typeof window.dsGui?.setDeepseekConfigFile !== 'function') { setMcpNotice({ tone: 'error', message: '本机连接配置通道尚未装配。' }); return false }
     setMcpBusy(true)
     setMcpNotice(null)
     try {
       if (!await ensureStepUp()) throw new Error('请完成身份验证后保存连接配置。')
-      const result = await window.dsGui.setDeepseekConfigFile(mcpConfigText)
+      const result = await window.dsGui.setDeepseekConfigFile(content)
       setMcpConfigPath(result.path)
       setMcpConfigExists(true)
+      setMcpConfigText(content)
       setMcpConfigDirty(false)
       const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
       if (!connected.ready) throw new Error('配置已保存，运行时尚未连接；请在连接状态中重试。')
       void refreshJusciteDiagnostics()
+      await loadMcpConfig()
       setMcpNotice({
         tone: 'success',
-        message: t('mcpSaved', { path: result.path })
+        message: t('mcpSaved', { path: result.path }) + ' 访问保护开启时，请重新登录后测试。'
       })
+      return true
     } catch (e) {
       setMcpNotice({
         tone: 'error',
         message: e instanceof Error ? e.message : String(e)
       })
+      return false
     } finally {
       setMcpBusy(false)
     }

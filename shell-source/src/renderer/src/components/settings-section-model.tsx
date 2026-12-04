@@ -6,9 +6,10 @@ import {
 } from '@shared/app-settings'
 import { modelProviderProfilePatch } from './settings-utils'
 import { SecretInput } from './settings-controls'
-import { AgentsSettingsSection } from './settings-section-agents'
+import { McpSettingsSection } from './settings-section-mcp'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
 
+const providerHelp: Record<string, string> = { deepseek: 'https://api-docs.deepseek.com/', minimax: 'https://platform.minimax.cn/docs/guides/quickstart-preparation', qwen: 'https://help.aliyun.com/zh/model-studio/get-api-key', glm: 'https://docs.bigmodel.cn/', kimi: 'https://platform.kimi.com/docs/get-api-key', siliconflow: 'https://docs.siliconflow.cn/', ollama: 'https://docs.ollama.com/' }
 const primaryProviders = ['deepseek', 'minimax', 'qwen', 'glm', 'kimi', 'siliconflow', 'ollama', 'custom']
 
 export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
@@ -18,7 +19,7 @@ export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> 
     if (panel === 'mcp') void ctx.loadMcpConfig()
     if (panel === 'mcp') void ctx.refreshJusciteDiagnostics()
   }, [panel])
-  return <div data-model-gateway><div role="tablist" aria-label="模型网关" className="mb-6 flex gap-2 border-b border-ds-border pb-3">{[['models', '模型'], ['mcp', '法律数据 MCP'], ['skills', '技能']].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={panel === id} onClick={() => setPanel(id)} className={`rounded-md px-3 py-2 text-[13px] ${panel === id ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{label}</button>)}</div>{panel === 'models' ? <ModelSettingsSection ctx={ctx} /> : panel === 'skills' ? skillsLoaded ? <SlotOutlet slot="sidebar.pages" keyedValue="skills-catalog" /> : <p role="status" className="text-[13px] text-ds-muted">本机技能插件尚未加载。请检查插件挂载状态。</p> : <AgentsSettingsSection ctx={{ ...ctx, gatewayPanel: panel }} />}</div>
+  return <div data-model-gateway><div role="tablist" aria-label="模型网关" className="mb-6 flex gap-2 border-b border-ds-border pb-3">{[['models', '模型'], ['mcp', '法律数据 MCP'], ['skills', '技能']].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={panel === id} onClick={() => setPanel(id)} className={`rounded-md px-3 py-2 text-[13px] ${panel === id ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{label}</button>)}</div>{panel === 'models' ? <ModelSettingsSection ctx={ctx} /> : panel === 'skills' ? skillsLoaded ? <SlotOutlet slot="sidebar.pages" keyedValue="skills-catalog" /> : <p role="status" className="text-[13px] text-ds-muted">本机技能插件尚未加载。请检查插件挂载状态。</p> : <McpSettingsSection ctx={ctx} />}</div>
 }
 
 /** Native credentials and endpoint controls; business connectors keep their P owners. */
@@ -100,7 +101,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{primaryProviders.map(card)}</div>
       <details className="mt-3 text-[13px] text-ds-muted"><summary className="cursor-pointer">其他已支持厂商</summary><div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">{BUILTIN_MODEL_PROVIDER_PRESETS.filter(item => !primaryProviders.includes(item.id)).map(item => card(item.id))}</div></details>
     </section>
-    <section aria-label="连接配置"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">2 · 配置连接</h2>
+    <section aria-label="连接配置"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">2 · 配置连接</h2>{providerHelp[selected] && <a className="mb-3 inline-block text-[13px] underline text-ds-muted" href={providerHelp[selected]} target="_blank" rel="noreferrer">{local ? 'Ollama 官方使用文档' : '官方密钥申请与接入文档'}</a>}
       {local ? <p className="mb-3 text-[13px] leading-6 text-ds-muted">连接你已启动的本机 Ollama；本地兼容接口忽略密钥，使用固定占位值。模型从本机服务拉取，不提供或自动下载模型。</p> : <label className="mb-4 block text-[13px] text-ds-ink">API Key<SecretInput value={draft.apiKey} visible={showApiKey} onToggleVisibility={() => setShowApiKey((value: boolean) => !value)} onChange={apiKey => change({ apiKey })} placeholder={preset?.apiKeyPlaceholder || '填写服务密钥'} autoComplete="off" showLabel="显示密钥" hideLabel="隐藏密钥" /></label>}
       <label className="mb-4 block text-[13px] text-ds-ink">接口地址<input aria-label="接口地址" className={'mt-2 ' + inputClass} value={draft.baseUrl} placeholder={selected === 'custom' ? 'https://你的服务地址/v1' : preset?.baseUrl} onChange={event => change({ baseUrl: event.target.value })} /></label>
       <details className="mb-4 text-[13px] text-ds-muted"><summary className="cursor-pointer">协议与图像能力</summary><label className="mt-3 block">接口协议<select aria-label="接口协议" className={'mt-2 ' + inputClass} value={draft.endpointFormat || 'chat_completions'} onChange={event => change({ endpointFormat: event.target.value })}><option value="chat_completions">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="messages">Anthropic Messages</option></select></label><label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={draft.imageInput === true} onChange={event => change({ imageInput: event.target.checked })} />此厂商所选模型支持图像输入</label><p className="mt-2 leading-6">默认关闭；仅在实际支持时开启。图片仍须单独确认，远程发送仍受隐私保护约束。</p></details>

@@ -486,7 +486,8 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
     const servers = { ...mcpParsed.servers }
     for (const server of WK_MCP_SERVERS) {
       servers[server.id] = {
-        enabled: false,
+        ...(isJsonRecord(servers[server.id]) ? servers[server.id] as JsonRecord : {}),
+        enabled: Object.hasOwn(servers, server.id) ? (servers[server.id] as JsonRecord).enabled !== false && (servers[server.id] as JsonRecord).disabled !== true : false,
         transport: 'streamable-http',
         url: server.url,
         headers: { Authorization: authorization },
@@ -508,7 +509,8 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
     const servers = { ...mcpParsed.servers }
     for (const server of QCC_MCP_SERVERS) {
       servers[server.id] = {
-        enabled: false,
+        ...(isJsonRecord(servers[server.id]) ? servers[server.id] as JsonRecord : {}),
+        enabled: Object.hasOwn(servers, server.id) ? (servers[server.id] as JsonRecord).enabled !== false && (servers[server.id] as JsonRecord).disabled !== true : false,
         transport: 'streamable-http',
         url: server.url,
         headers: { Authorization: authorization },
@@ -530,7 +532,8 @@ export function AgentsSettingsSection({ ctx }: { ctx: Record<string, any> }): Re
     const servers = { ...mcpParsed.servers }
     for (const server of TYC_MCP_SERVERS) {
       servers[server.id] = {
-        enabled: false,
+        ...(isJsonRecord(servers[server.id]) ? servers[server.id] as JsonRecord : {}),
+        enabled: Object.hasOwn(servers, server.id) ? (servers[server.id] as JsonRecord).enabled !== false && (servers[server.id] as JsonRecord).disabled !== true : false,
         transport: 'streamable-http',
         url: server.url,
         headers: { Authorization: apiKey },
