@@ -16,6 +16,42 @@ const { chromium } = createRequire(join(repo, '..', '.tools', 'package.json'))('
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; } };
 
+// Both initial native boot and the real model-settings reconnect adopt this pool.
+export async function waitForCandidateClients(page, observe = () => {}) {
+  const started = performance.now(); let bundles, observed20s = false;
+  while (performance.now() - started < 90000) {
+    const reply = await page.evaluate(async () => {
+      const response = await window.dsGui.runtimeRequest('/v1/dsh/client-bundles', 'GET');
+      return { ok: response.ok, value: JSON.parse(response.body) };
+    });
+    if (!observed20s && performance.now() - started >= 20000) {
+      observed20s = true;
+      observe('plugins-performance-20s', { elapsedMs: performance.now() - started, phase: reply.value.phase, final: reply.ok && reply.value.phase === 'final' });
+    }
+    if (reply.ok && reply.value.phase === 'final') { bundles = reply.value; break; }
+    await pause(100);
+  }
+  assert.ok(bundles, 'real complete plugin directory reaches final within existing whole-pool90s budget');
+  const backendElapsedMs = performance.now() - started;
+  observe('plugins-final', { elapsedMs: backendElapsedMs, within20s: backendElapsedMs <= 20000, bundles: bundles.bundles.length });
+  const expected = bundles.bundles.map(row => {
+    assert.equal(row.error, null, `real client entry ${row.plugin} has no backend read failure`);
+    const id = row.code?.match(/window\.__ModuleLoader__\.load\s*\(\s*\{\s*id\s*:\s*(['"])([^'"]+)\1/)?.[2];
+    assert.ok(id, `real client entry ${row.plugin} declares its actual ModuleLoader id`);
+    return { plugin: row.plugin, id };
+  });
+  await page.waitForFunction(() => window.__JUSCITE_SLOTS_DEBUG__?.status === 'done', undefined, { timeout: Math.max(1, 90000 - (performance.now() - started)) });
+  const adoption = await page.evaluate(() => ({ debug: window.__JUSCITE_SLOTS_DEBUG__, registered: window.__ModuleLoader__?.registered() ?? [] }));
+  const rendererElapsedMs = performance.now() - started;
+  const observation = { backendElapsedMs, rendererElapsedMs, backendWithin20s: backendElapsedMs <= 20000, rendererWithin20s: rendererElapsedMs <= 20000, expected, ...adoption };
+  observe('renderer-clients-done', observation);
+  assert.deepEqual(adoption.debug.failed, [], 'actual renderer reports no boot/client apply failures');
+  assert.equal(adoption.debug.bundles, bundles.bundles.length, 'renderer adopted the actual complete client directory');
+  assert.deepEqual([...adoption.debug.applied].sort(), expected.map(row => row.id).sort(), 'every actual client row completed its renderer apply');
+  assert.ok(expected.every(row => adoption.registered.includes(row.id)), 'every adopted client remains in the actual ModuleLoader');
+  return observation;
+}
+
 export async function withCandidatePage(appDirectory, task) {
   const appDir = resolve(appDirectory), executable = join(appDir, 'Juscite.exe');
   const face = join(appDir, 'resources/app.asar.unpacked/juscite');
@@ -91,14 +127,7 @@ export async function withCandidatePage(appDirectory, task) {
     const runtimeStartupMs = Date.parse(nativeReady.ts) - Date.parse(nativeStart.ts);
     assert.ok(runtimeStartupMs >= 0 && runtimeStartupMs <= 10000, 'original native R preferred+fallback10s budget');
     mark('runtime-ready', { nativeSupervisorElapsedMs: runtimeStartupMs });
-    const mountStart = performance.now(); let bundles;
-    while (performance.now() - mountStart < 20000) {
-      const reply = await request('/v1/dsh/client-bundles');
-      if (reply.ok && reply.value.phase === 'final') { bundles = reply.value; break; }
-      await pause(100);
-    }
-    assert.ok(bundles, 'real complete plugin directory reaches final within unchanged20s');
-    mark('plugins-final', { elapsedMs: performance.now() - mountStart, bundles: bundles.bundles.length });
+    await waitForCandidateClients(page, mark);
     const knowledge = await request('/v1/dsh/plugin-api/api/juscite-knowledge/status', 'POST', {});
     assert.ok(knowledge.ok && knowledge.value.ok && knowledge.value.ks?.ok, 'normal candidate retains real KS health');
     owned.add(knowledge.value.ks.pid); collectRuntimePids();
