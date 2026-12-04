@@ -250,9 +250,8 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
     return models;
   })();
   const streamFn: StreamFn = async (model, context: TranscriptContext, options?: SimpleStreamOptions) => {
-    options?.signal?.throwIfAborted();
     const models = await ensureModels();
-    options?.signal?.throwIfAborted();
+    // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
     return models.streamSimple(model, context, options);
   };
   return {
