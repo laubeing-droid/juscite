@@ -38,8 +38,6 @@ import { LAW_MODULE_NAME, mountLawLibraryModule } from '../modules/law-library.j
 // cases detail tasks 域回环）重锚插件分派行；support 诊断 tasks 计数经
 // cases-bridge-read 缝（node:sqlite 直读同路径库）。复建保障=git 历史。
 import { ONBOARDING_MODULE_NAME, mountOnboardingChecklistModule } from '../modules/onboarding-checklist.js';
-import { REDACTION_MODULE_NAME, mountRedactionAnonymizerModule } from '../modules/redaction-anonymizer.js';
-import { PRIVACY_MODULE_NAME, mountPrivacyVaultModule } from '../modules/privacy-vault.js';
 import { JC_MODULE_NAME, mountMcpJcModule } from '../modules/mcp-jc.js';
 import { AIRPLANE_MODULE_NAME, mountAirplaneGateModule } from '../modules/airplane-gate.js';
 import { CASES_MODULE_NAME, CLIENTS_MODULE_NAME, TASKS_MODULE_NAME, openCasesBridgeRead, type CasesBridgeRead } from './cases-bridge-read.js';
@@ -67,11 +65,6 @@ import type { DelegationRuntime } from '../delegation/delegation-runtime.js';
 import { delegationCapabilityFace } from '../delegation/delegation-runtime.js';
 import { skillsCapabilityFace, skillsCatalogRecords, skillsCatalogRescan, skillsToolDiagnosticsFace } from './skills-bridge.js';
 import { oneShotToolCatalogFace, TOOL_CATALOG_TRIGGERS, type ToolCatalogMonitor, type ToolCatalogTrigger } from './tool-catalog.js';
-import {
-  DataComplianceTaskService,
-  complianceDownloadContentType,
-  parseCreateTaskRequest,
-} from './data-compliance.js';
 import { estimateInputTokenCost } from './model-pricing.js';
 import { resolveModelCatalog, resolveSelectionModel, threadModelFace, type ModelCatalog } from './model-face.js';
 import { modelImageInput } from '../attachments/attachment-turn.js';
@@ -165,7 +158,6 @@ export interface RuntimeContext {
   /** I1: /data-compliance/* task service (worker lifecycle, downloads,
    * progress SSE). Optional for in-process callers; createHttpServer builds
    * one from config.dataDir + the current resource tree. */
-  dataCompliance?: DataComplianceTaskService;
   /** C1 (ROADMAP B5): the FileMemoryStore lives in THIS process (one JSON
    * file per record under <dataDir>/memory); the juscite-gui MCP memory tools
    * reach it through the /v1/memory/* routes. Absent/disabled
@@ -395,7 +387,6 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   const effectiveCtx: RuntimeContext = {
     ...ctx,
     officeFallback: ctx.officeFallback ?? new OfficeFallbackRegistry(),
-    dataCompliance: ctx.dataCompliance ?? new DataComplianceTaskService({ dataDir: ctx.config.dataDir }),
     // A3+K1: pre-B7 in-process rigs build createHttpServer without a catalog -
     // default it from the served model so the routes never see undefined
     modelCatalog: ctx.modelCatalog ?? resolveModelCatalog(ctx.servedModel),
@@ -443,7 +434,6 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   //   通道调用，原件与身份映射不出 anonymizer 侧。缺仓根 = 面不可用（模块照
   // 常启动，fail-closed）；装配失败即启动失败（§2.2 fail loud）。
   const pythonLauncher = effectiveCtx.config.pythonLauncher ?? defaultPythonLauncher();
-  const vaultDir = join(effectiveCtx.config.dataDir, 'modules', 'juscite.vault');
   // 【日程待办域搬迁退役注记（2026-11-25）：schedule 6 条（M09
   // juscite.schedule.board：events POST/GET + PATCH/DELETE/:id + remind +
   // deadline）随主-5 小木作搬迁退役——模块文件撤除，承接面=schedule-links DSH
@@ -451,70 +441,8 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // /events/delete + /events/remind + /deadline（G2 exact 动词路由；库文件
   // <dataDir>/modules/juscite.schedule.board.db 不变=零数据迁移；提醒去重账与
   // reminder interval 定时器[缺省 off]随迁包内）。复建保障=git 历史。】
-  // B5 批4（2026-11-19）：M06 重资产 14 通道落在 redaction 模块段尾（I-1 追加；
-  // probe-host-route-table [121..134] 逐位钉住）。进程治理面：引擎入口预检 +
-  // 来源快照 sha256 逐任务复核 + AbortSignal 取消（kill 子进程）+ 超时注入 +
-  // 临时件清理；审计经 auditMounted.store.append 落 M19 哈希链；pipeline_stage
-  // 进度经 emitPipelineStage → 真实 bus（threadId 由调用方随任务传入）；
-  // documents 内容钩子两段式回接（documents 后挂，clients.setCaseRefsLookup 同款）。
-  const redactionMounted = mountRedactionAnonymizerModule(router, {
-    dbPath: c3ModuleDb(REDACTION_MODULE_NAME),
-    vaultDir,
-    packageRoot: effectiveCtx.config.anonymizerRoot,
-    pythonLauncher,
-    controlledRoot: join(effectiveCtx.config.dataDir, 'modules', REDACTION_MODULE_NAME),
-    auditAppend: (input) => auditMounted.store.append(input),
-    emitPipelineStage: (input) => {
-      if (!input.threadId) return;
-      effectiveCtx.bus.emit(input.threadId, 'pipeline_stage', {
-        stage: input.stage,
-        label: `redaction:${input.stage}`,
-        details: {
-          jobId: input.jobId,
-          status: input.status,
-          current: input.current,
-          total: input.total,
-          message: input.message,
-        },
-      });
-    },
-  });
-  // B5 批4b（2026-11-19）：M07 规则/密文投递 12 通道落在 privacy 模块段尾
-  // （I-1 追加；probe-host-route-table [139..150] 逐位钉住）。密文域：数据密钥
-  // 经 host.keychain 既有 capability 注册面（六能力之 keychain），宿主装配
-  // setKeychain 两段式注入（settings-book 同款）；缺省不可达 = 密文写面 503
-  // fail-closed 不留明文退路（「读 DB 无明文」由 probe-b4b-privacy-vault
-  // 字节级负向断言钉住）。审计经 auditMounted.store.append 落 M19 哈希链；
-  // redaction 先挂 → setRedactionLookup 回接 preflight/pending 的源状态与
-  // 派生完整性只读投影（模块不 import 模块，§5.4.2）。
-  const privacyMounted = mountPrivacyVaultModule(router, {
-    vaultDir,
-    dbPath: c3ModuleDb(PRIVACY_MODULE_NAME),
-    packageRoot: effectiveCtx.config.anonymizerRoot,
-    pythonLauncher,
-    auditAppend: (input) => auditMounted.store.append(input),
-  });
-  privacyMounted.setRedactionLookup((sourceId) => {
-    const src = redactionMounted.store.getSource(sourceId);
-    if (!src) return null;
-    const derivative = src.latestDerivativeId ? redactionMounted.store.getDerivative(src.latestDerivativeId) : undefined;
-    return {
-      id: src.id,
-      displayName: src.displayName,
-      status: src.status,
-      caseId: src.caseId,
-      documentId: src.documentId,
-      sourceSha256: src.sha256,
-      latestDerivativeId: src.latestDerivativeId,
-      derivative: derivative
-        ? { status: derivative.status, sourceSha256: derivative.sourceSha256, sha256: derivative.sha256, path: derivative.path }
-        : null,
-    };
-  });
-  // 批1-04（#12）：M06 review:decision 规则沉淀回接（scope=source|context|global
-  // → privacy_rule；setRedactionLookup 反向同款两段式注入，模块不 import 模块
-  // §5.4.2；词表换算经 contract/redaction-vocabulary，零新增路由）。
-  redactionMounted.setReviewRuleSink((input) => privacyMounted.appendReviewRule(input));
+  // #175: the 17 redaction and 16 privacy routes moved to workspace P.
+  // Existing databases remain at their original paths; signed delivery belongs to the public owner.
   mountMcpJcModule(router, { repoRoot: effectiveCtx.config.jcRoot, pythonLauncher });
 
   // C3 剩余·甲批（第三批 5 模块，2026-11-18；B4 后续 2026-11-19 cases +8）：
@@ -639,7 +567,6 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     }
     return documentsBridge;
   };
-  redactionMounted.setDocumentContent((documentId) => documentsBridgeNow()?.documentContent(documentId) ?? null);
   mountChatsBridgeModule(router);
   // 【批6-04（issue #18）E5 退役：mountWeixinLinkModule（M15 juscite.weixin.link，
   // 原挂本位 chats 与 settings 之间）已撤——业主圈定砍（issue #7 评论
@@ -680,7 +607,6 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 兼容：M16 get/set、M07 get/set、M14 get/set/delete）。
   if (effectiveCtx.hostKeychain) {
     settingsMounted.setKeychain(effectiveCtx.hostKeychain);
-    privacyMounted.setKeychain(effectiveCtx.hostKeychain);
     mcpCenterMounted.setKeychain(effectiveCtx.hostKeychain);
   }
 
@@ -869,10 +795,6 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     } catch (err) {
       // original createDataComplianceTask answers 400 {error} for a bad body;
       // the original skills install route answers 400 {error:'Invalid JSON body'}
-      if (url.pathname.startsWith('/data-compliance/')) {
-        sendJson(res, 400, { error: String((err as Error)?.message ?? err) });
-        return;
-      }
       if (url.pathname === '/v1/skills/install') {
         sendJson(res, 400, { error: 'Invalid JSON body' });
         return;
@@ -1755,7 +1677,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     if (toolId.startsWith('juscite-dsh/')) {
       const dshApi = ctx.dshPluginApi;
       if (!dshApi) throw new RuntimeApiError('not_found', `unknown MCP tool: ${toolId}`, 404);
-      if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+      const owningThread = store.getThread(threadId);
+      if (!owningThread) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
       const toolName = toolId.slice('juscite-dsh/'.length);
       // 文书域搬迁（2026-11-25）：turnId/workspace/callId 随体透传（stdio 链
       // proxyExternalCall 从 gui-tool-context 解析的完整上下文不再在 dsh 分支
@@ -1763,7 +1686,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       // 资格键——经 shimExecPipeline 进 exec）。缺省 undefined=无上下文，工具
       // 自身具名报错。
       const bodyTurnId = typeof body?.turnId === 'string' && body.turnId.trim() ? body.turnId.trim() : undefined;
-      const bodyWorkspace = typeof body?.workspace === 'string' && body.workspace.trim() ? body.workspace.trim() : undefined;
+      const bodyWorkspace = typeof owningThread.workspace === 'string' && owningThread.workspace.trim() ? owningThread.workspace.trim() : undefined;
       const bodyCallId = typeof body?.callId === 'string' && body.callId.trim() ? body.callId.trim() : undefined;
       const { module: dshModule, result } = await dshApi.runTool(toolName, args, {
         threadId,
@@ -1933,119 +1856,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // 位）。承接=无（review 职能由独立评审代理承担；壳侧 /review 命令链同批
   // 清退=同票落点列 1「通道清理」；POST /v1/model/generate 桩非本票范围原样
   // 保留）。capabilities.review 键同撤（键集 9→8）。
-  // ---- I1 合规任务 (9-endpoint family, original routes/data-compliance.js) ----
-  // All REAL implementations - the old wildcard 501 stubs (which also left
-  // 4/5-segment paths as bare 404 and DELETE as 400) are gone. Task state and
-  // worker lifecycle live in server/data-compliance.ts; the route shapes are
-  // the original ones (201 create, snake_case list, SSE progress, streamed
-  // download/input, Chinese 404 bodies).
-  const compliance = () => ctx.dataCompliance!;
-
-  router.get('/data-compliance/environment', async (_req, _m, _body, res) => {
-    const check = await compliance().checkEnvironment();
-    if (check.ok) return { ok: true, python: check.python };
-    sendJson(res, 503, {
-      ok: false,
-      error: check.reason,
-      ...(check.fix ? { fix: check.fix } : {}),
-      installing: check.installing === true,
-    });
-    return undefined;
-  });
-
-  router.post('/data-compliance/tasks', async (req, _m, body, res) => {
-    try {
-      const input = await parseCreateTaskRequest(body, String(req.headers['content-type'] ?? ''));
-      const created = await compliance().createTask(input);
-      sendJson(res, 201, { task_id: created.taskId });
-    } catch (err) {
-      // original createDataComplianceTask: any refusal is 400 {error}
-      sendJson(res, 400, { error: String((err as Error)?.message ?? err) });
-    }
-    return undefined;
-  });
-
-  router.get('/data-compliance/tasks', async () => {
-    const tasks = await compliance().listTasks();
-    return {
-      items: tasks.map((task) => ({
-        id: task.id,
-        task_id: task.id,
-        document_name: task.document_name,
-        status: task.status,
-        product_type: task.product_type,
-        review_type: task.review_type,
-        created_at: task.created_at,
-        completed_at: task.completed_at,
-        message: task.progress?.message || '',
-      })),
-    };
-  });
-
-  router.get('/data-compliance/tasks/:id', async (_req, m, _body, res) => {
-    const task = await compliance().getTask(m.params.id!);
-    if (!task) {
-      sendJson(res, 404, { error: '任务不存在' });
-      return undefined;
-    }
-    return compliance().createResultResponse(task);
-  });
-
-  router.delete('/data-compliance/tasks/:id', async (_req, m, _body, res) => {
-    const ok = await compliance().deleteTask(m.params.id!);
-    if (!ok) {
-      sendJson(res, 404, { error: '任务不存在或无法删除' });
-      return undefined;
-    }
-    return { ok: true };
-  });
-
-  router.get('/data-compliance/tasks/:id/progress', (req, m, _body, res) => {
-    // SSE takeover: original streamProgress sends {status,progress} frames
-    // every 500ms and closes on completed/failed (missing task -> one error
-    // frame, then close - never a hanging connection).
-    initSseResponse(res);
-    const stream = compliance().streamProgress(m.params.id!);
-    res.on('close', () => stream.destroy());
-    stream.pipe(res);
-    return undefined;
-  });
-
-  router.get('/data-compliance/tasks/:id/files/:fileKey', (_req, m, _body, res) => {
-    const mapping = compliance().resolveFilePath(m.params.id!, m.params.fileKey!);
-    if (!mapping) {
-      sendJson(res, 404, { error: '文件不存在' });
-      return undefined;
-    }
-    res.writeHead(200, {
-      'content-type': complianceDownloadContentType(mapping.path),
-      'content-disposition': `attachment; filename="${encodeURIComponent(mapping.filename)}"`,
-    });
-    createReadStream(mapping.path).on('error', () => res.destroy()).pipe(res);
-    return undefined;
-  });
-
-  router.get('/data-compliance/tasks/:id/input', (_req, m, _body, res) => {
-    const info = compliance().getInputFileReadStream(m.params.id!);
-    if (!info) {
-      sendJson(res, 404, { error: '文件不存在' });
-      return undefined;
-    }
-    res.writeHead(200, {
-      'content-type': info.contentType,
-      'content-disposition': `inline; filename="${encodeURIComponent(info.filename)}"`,
-    });
-    info.stream.on('error', () => res.destroy()).pipe(res);
-    return undefined;
-  });
-
-  // Internal raw task-state face for tools/data-compliance-tool.ts (the public
-  // GET above intentionally returns the original createResultResponse shape,
-  // which does not carry result file paths; the MCP executor needs them to
-  // report downloadable artifacts exactly like the original in-process tool).
-  router.get('/v1/runtime/data-compliance/tasks/:id', async (_req, m) => ({
-    task: await compliance().getTask(m.params.id!),
-  }));
+  // #175: the nine compliance routes and data_compliance executor now belong to workspace P.
 
   // B3-4 compress_context (internal, called by tools/mcp-server.ts): the
   // model-facing tool's carrier. #165 S4.2 ⑪：共用同一应用压缩原语

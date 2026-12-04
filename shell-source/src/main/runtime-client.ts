@@ -163,8 +163,9 @@ function httpRequest(options: {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs: number;
+  bodyEncoding?: 'base64';
   onSetCookie?: (cookies: string[]) => void;
-}): Promise<{ ok: boolean; status: number; body: string }> {
+}): Promise<{ ok: boolean; status: number; body: string; contentType?: string; filename?: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
@@ -180,7 +181,9 @@ function httpRequest(options: {
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => {
           const status = res.statusCode ?? 0;
-          resolve({ ok: status >= 200 && status < 300, status, body: Buffer.concat(chunks).toString('utf8') });
+          const bytes = Buffer.concat(chunks);
+          resolve({ ok: status >= 200 && status < 300, status, body: bytes.toString(options.bodyEncoding || 'utf8'),
+            ...(options.bodyEncoding ? { contentType: res.headers['content-type'] || 'application/octet-stream', filename: /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '')?.[1] } : {}) });
         });
         res.on('error', reject);
       }
@@ -719,6 +722,13 @@ export class RuntimeSupervisor {
       // One retry, same discipline as the artifact.
       return send();
     }
+  }
+
+  /** Same private loopback credentials, binary bytes encoded only at the renderer boundary. */
+  async requestBinary(path: string) {
+    if (!this.ready) throw new RuntimeError('runtime_offline', 'runtime is not running');
+    return httpRequest({ port: this.port, path, method: 'GET', timeoutMs: 60_000, bodyEncoding: 'base64',
+      headers: { ...(this.token ? { authorization: `Bearer ${this.token}` } : {}), ...(this.accessCookie ? { cookie: this.accessCookie } : {}) } });
   }
 
   /**

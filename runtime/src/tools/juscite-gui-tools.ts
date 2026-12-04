@@ -34,7 +34,6 @@ import { runtimeFetch, runtimeToken, runtimeUrl, runtimeUserInputAsk } from './r
 import { requestOfficeFallback } from './office-fallback-client.js';
 import { FIRST_PARTY_TOOL_DEFS } from './firstparty-tools.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';
-import { dataComplianceTool } from './data-compliance-tool.js';
 import { factVerificationFinalize } from './fact-verification.js';
 import { compressContextTool } from './compress-context-tool.js';
 import {
@@ -998,45 +997,7 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
   },
   // ---- B3-4 合规与上下文三工具 (original builtin-data-compliance-tool.js /
   // builtin-fact-verification-tool.js / builtin-compress-context-tool.js) ----
-  {
-    name: 'data_compliance',
-    description:
-      'Submit a data compliance review or desensitization task. ' +
-      'Use action="review" for compliance checks on documents or code. ' +
-      'Use action="desensitize" to remove personal/sensitive information. ' +
-      'Use action="poll" with task_id to check an existing task. ' +
-      'When the user mentions sensitive personal information or asks to desensitize, use action="desensitize". ' +
-      'When the user asks to review a contract, privacy policy, or code for compliance risks, use action="review".',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: {
-          type: 'string',
-          enum: ['review', 'desensitize', 'poll'],
-          description: 'review=合规审查, desensitize=脱敏, poll=查询已有任务状态',
-        },
-        mode: { type: 'string', enum: ['text', 'file'], description: '输入方式：text 直接传文本，file 通过文件路径读取' },
-        text: { type: 'string', description: '待审查/脱敏的文本，mode=text 时必填' },
-        file_path: {
-          type: 'string',
-          description: '待审查/脱敏的文件路径，可使用绝对路径或当前案件工作区的相对路径，mode=file 时必填',
-        },
-        document_name: { type: 'string', description: '任务名称，可选' },
-        review_type: { type: 'string', enum: ['document', 'code'], description: '审查类型，仅 action=review 时有效，默认 document' },
-        output_dir: { type: 'string', description: '脱敏输出目录，仅 action=desensitize 且 mode=file 时可选' },
-        output_format: { type: 'string', enum: ['md', 'docx', 'txt'], description: '脱敏输出格式，仅 action=desensitize 且 mode=file 时可选' },
-        task_id: { type: 'string', description: '已有任务编号，仅 action=poll 时必填' },
-      },
-      required: ['action'],
-      additionalProperties: false,
-    },
-    policy: 'on-request',
-    // B6: long-running compliance tasks stream their per-poll progress as
-    // accumulated snapshots (pollTaskUntilDone -> onUpdate) - the shell's
-    // tool block grows while the worker runs; the final shape stays exactly
-    // the audit §B1 per-tool table row.
-    run: (args, ctx, onUpdate) => dataComplianceTool(args, ctx, onUpdate),
-  },
+  // #175 data_compliance now belongs to the existing workspace P package.
   {
     name: 'fact_verification_finalize',
     description:

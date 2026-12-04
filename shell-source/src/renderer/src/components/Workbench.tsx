@@ -1257,20 +1257,6 @@ export function Workbench(): ReactElement {
       open: () => openLegalResearchView()
     },
     {
-      id: 'data-compliance',
-      label: t('dataCompliance'),
-      category: 'materials',
-      enabled: true,
-      open: () => openDataComplianceProject()
-    },
-    {
-      id: 'desensitize',
-      label: t('desensitize'),
-      category: 'materials',
-      enabled: true,
-      open: () => openDesensitizeProject()
-    },
-    {
       id: 'automations',
       label: t('schedule'),
       category: 'proactive',

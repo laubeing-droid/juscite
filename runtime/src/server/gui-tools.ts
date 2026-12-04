@@ -61,7 +61,7 @@ export type DocToolName = (typeof DOC_TOOL_NAMES)[number];
  * relative file paths / default desensitize output; fact_verification_finalize
  * and compress_context need the owning thread for the approval gate and the
  * internal compress chain. Same exact-tool record ladder. */
-export const LEGAL_CONTEXT_TOOL_NAMES = ['data_compliance', 'fact_verification_finalize', 'compress_context'] as const;
+export const LEGAL_CONTEXT_TOOL_NAMES = ['fact_verification_finalize', 'compress_context'] as const;
 export type LegalContextToolName = (typeof LEGAL_CONTEXT_TOOL_NAMES)[number];
 
 /** C2 knowledge survivor pair (after the 2026-11-24 #120 knowledge-base

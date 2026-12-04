@@ -38,6 +38,8 @@ import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes } from './profile.js'
 import { mountAccessRoutes } from './access.js'
 import { mountPrivacyRoutes } from './privacy.js'
+import { mountPrivacyControlRoutes } from './privacy-control.js'
+import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes } from './intake.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
@@ -441,7 +443,12 @@ export function apply(ctx, config = {}) {
   mountProfileRoutes(ctx)
   mountIntakeRoutes(ctx, config)
   mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain })
-  mountPrivacyRoutes(ctx, { documentReview: config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined) })
+  const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
+  const dataDir = process.env.JUSCITE_DATA_DIR
+  const privacyService = mountPrivacyRoutes(ctx, { documentReview })
+  const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
+  const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
+  registerComplianceTool(ctx, complianceService, { dataDir, defineTool })
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:
