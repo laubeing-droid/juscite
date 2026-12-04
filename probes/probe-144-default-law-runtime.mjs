@@ -2,6 +2,7 @@
 /** #144/D7 packaged private Node -> normal CLI default mirror -> calc backlink.
  * Read-only app-dir; every writable home/database is synthetic and temporary.
  * No mirror override, plugin-manifest override, source CLI or fake laws endpoint.
+ * IPC keychain is an empty, process-local synthetic double (not DPAPI evidence).
  */
 // @cat: 守卫
 import assert from 'node:assert/strict'
@@ -24,6 +25,13 @@ Object.assign(env, { HOME: root, USERPROFILE: root, APPDATA: join(root, 'roaming
 check('no-overrides', 'child has no law-root/provider credentials or plugin-manifest override', !Object.keys(env).some(key => /MIRROR|API_KEY|PLUGINS_MANIFEST|PROVIDER/.test(key)))
 let stdout = '', stderr = '', ready, ended = false
 const child = spawn(node, [entry, '--host', '127.0.0.1', '--port', '0', '--data-dir', env.JUSCITE_DATA_DIR], { cwd: dirname(entry), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+const syntheticSecrets = new Map()
+child.on('message', message => {
+  if (message?.jusciteKeychain !== 1) return
+  if (message.op === 'set') syntheticSecrets.set(message.name, message.value)
+  if (message.op === 'delete') syntheticSecrets.delete(message.name)
+  child.send({ jusciteKeychain: 1, id: message.id, ok: true, ...(message.op === 'get' ? { value: syntheticSecrets.get(message.name) ?? null } : {}) })
+})
 child.stdout.on('data', chunk => { stdout += chunk; const line = stdout.split('\n').find(line => line.startsWith('JUSCITE_READY ')); if (line) ready = JSON.parse(line.slice('JUSCITE_READY '.length)) })
 child.stderr.on('data', chunk => { stderr += chunk }); child.once('exit', () => { ended = true })
 const closed = once(child, 'close'), pause = ms => new Promise(done => setTimeout(done, ms))
