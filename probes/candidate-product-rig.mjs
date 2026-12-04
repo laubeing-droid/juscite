@@ -220,8 +220,8 @@ export async function createCandidateModelFixture() {
       const body=JSON.parse(raw), userIndex=body.messages.findLastIndex(row=>row.role==='user'), user=body.messages[userIndex];
       const prompt=typeof user.content==='string'?user.content:user.content.map(row=>row.text||'').join('');
       const phase=prompt.startsWith('逐项审查')?'segment':prompt.startsWith('独立复核')?'independent':prompt.startsWith('联动核查')?'cross':'other';
-      const context=phase==='other'?null:JSON.parse(prompt.split('\n').at(-1));
-      hits.push({phase,start:context?.start,model:body.model,cookie:request.headers.cookie||'',tools:(body.tools||[]).map(row=>row.function?.name||row.name)});
+      const context=phase==='other'?null:JSON.parse(prompt.trimEnd().split('\n').at(-1));
+      hits.push({phase,start:context?.start,trailingWhitespace:prompt!==prompt.trimEnd(),model:body.model,cookie:request.headers.cookie||'',tools:(body.tools||[]).map(row=>row.function?.name||row.name)});
       if(state.mode==='fail-second'&&phase==='segment'&&context.start>0&&!state.failedSecond){state.failedSecond=true;response.writeHead(400,{'content-type':'application/json'});return response.end(JSON.stringify({error:{message:'synthetic second segment unavailable'}}));}
       response.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});
       const frame=(delta,finish_reason=null)=>response.write('data: '+JSON.stringify({id:'synthetic-business-'+hits.length,object:'chat.completion.chunk',created:1,model:body.model,choices:[{index:0,delta,finish_reason}]})+'\n\n');
