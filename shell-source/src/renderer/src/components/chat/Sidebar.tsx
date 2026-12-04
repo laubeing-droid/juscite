@@ -220,6 +220,10 @@ export function Sidebar({
                 <span className="min-w-0">{t('sidebarAgentRetrying')}</span>
               </div>
             ) : null}
+            <details className="mt-1">
+              <summary className="cursor-pointer select-none rounded-md px-3 py-2 text-ds-muted hover:bg-ds-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+                全部应用
+              </summary>
             <SidebarCommandRow
               icon={<FileText className="h-4 w-4" strokeWidth={1.75} />}
               label={t('documentWriting')}
@@ -272,6 +276,7 @@ export function Sidebar({
                 />
               )
             })}
+            </details>
           </>
         ) : null}
       </div>
