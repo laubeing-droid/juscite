@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createBackupCoordinator, BackupMaintenanceError, type BackupMaintenanceBackend } from './backup.js';
 import type { RuntimeSupervisor, RuntimeRequestResult } from './runtime-client.js';
 import type { PluginManifestOwner } from './plugin-manifest.js';
+import type { McpConfigurationOwner } from './mcp-configuration.js';
 
 type Document = Record<string, unknown>;
 type Stores = Awaited<ReturnType<BackupMaintenanceBackend['captureStores']>>;
@@ -16,12 +17,13 @@ type AccessOwner = {
 };
 interface RecoveryRecord {
   version: 1; dataDir: string; phase: 'applying' | 'ready'; stores: Stores;
-  settings: Document; plugins: Document; pids: number[]; pointsBefore: string[];
+  settings: Document; plugins: Document; mcp?: Document; pids: number[]; pointsBefore: string[];
 }
 interface BackupPlugin {
   backupStores(dataDir: string): Stores;
   collectBackupAssets(input: Document): Promise<Stores>;
   sanitizeBackupConfiguration(value: unknown): Document;
+  sanitizeMcpPreferences(value: unknown): Document;
   runBackupWorker(request: Document, options?: { python: string }): ReturnType<BackupMaintenanceBackend['runBackupWorker']>;
   readRestoredConfiguration: BackupMaintenanceBackend['readRestoredConfiguration'];
   mergeRestoredConfiguration: BackupMaintenanceBackend['mergeRestoredConfiguration'];
@@ -34,6 +36,7 @@ export interface BackupBridgeOptions {
   python: string;
   runtime: RuntimeSupervisor;
   manifest: PluginManifestOwner;
+  mcpConfiguration?: McpConfigurationOwner;
   getSettings(): Document;
   applySettings(value: Document): void;
   chooseOutputDirectory?(): Promise<string | null>;
@@ -47,6 +50,12 @@ export function createBackupBridge(options: BackupBridgeOptions) {
   const plugin = require(join(options.pluginRoot, 'backup.js')) as BackupPlugin;
   const { createAccessService } = require(join(options.pluginRoot, 'access.js')) as { createAccessService(input: Document): AccessOwner };
   const list = plugin.createBackupService({ dataDir: options.dataDir });
+  const getMcpConfig = options.mcpConfiguration ? () => plugin.sanitizeMcpPreferences(JSON.parse(options.mcpConfiguration!.get(true).content)) : undefined;
+  const applyMcpConfig = options.mcpConfiguration ? (value: Document) => {
+    const current = JSON.parse(options.mcpConfiguration!.get(true).content) as Document;
+    const merged = plugin.mergeRestoredConfiguration(current, value, { restoreKey: 'mcp-settings', mode: 'replace' });
+    options.mcpConfiguration!.set(JSON.stringify(merged.value));
+  } : undefined;
   const worker = (request: Document) => plugin.runBackupWorker(request, { python: options.python });
   let scope: Stores | undefined, originalSettings: Document | undefined, record: RecoveryRecord | undefined;
   let offline: AccessOwner | undefined, cookie = '', active: Promise<unknown> | undefined;
@@ -97,9 +106,9 @@ export function createBackupBridge(options: BackupBridgeOptions) {
   const coordinator = createBackupCoordinator({
     dataDir: options.dataDir,
     backend: {
-      captureStores: async (snapshot, owner) => {
+      captureStores: async (snapshot, owner, mcpSnapshot) => {
         originalSettings = snapshot;
-        scope = await plugin.collectBackupAssets({ dataDir: options.dataDir, manifestPath: options.manifest.ensure(), shellSettingsSnapshot: snapshot, requestOwner: owner });
+        scope = await plugin.collectBackupAssets({ dataDir: options.dataDir, manifestPath: options.manifest.ensure(), shellSettingsSnapshot: snapshot, mcpSettingsSnapshot: mcpSnapshot, requestOwner: owner });
         return scope;
       },
       runBackupWorker: worker,
@@ -110,12 +119,14 @@ export function createBackupBridge(options: BackupBridgeOptions) {
     },
     checkAccess, processId: () => options.runtime.processId(), requestOwner,
     getSettings: options.getSettings, applySettings: options.applySettings,
+    getMcpConfig, applyMcpConfig,
     getPluginConfig: () => options.manifest.get() as unknown as Document,
     applyPluginConfig: value => options.manifest.set(value), audit,
     stop: async () => {
       const pid = options.runtime.processId();
       save({ version: 1, dataDir: resolve(options.dataDir), phase: 'applying', stores: scope!,
         settings: plugin.sanitizeBackupConfiguration(originalSettings), plugins: plugin.sanitizeBackupConfiguration(options.manifest.get()),
+        ...(getMcpConfig ? { mcp: getMcpConfig() } : {}),
         pids: [...new Set([pid!, ...Object.values(scope!).map(row => row.ownerPid).filter((id): id is number => Number.isInteger(id) && !!id)])],
         pointsBefore: list.rollbacks().items });
       phase = 'restoring'; await options.runtime.pauseForMaintenance();
@@ -162,6 +173,11 @@ export function createBackupBridge(options: BackupBridgeOptions) {
           const settings = plugin.mergeRestoredConfiguration(options.getSettings(), record.settings, { restoreKey: 'shell-settings', mode: 'replace' });
           const plugins = plugin.mergeRestoredConfiguration(options.manifest.get() as unknown as Document, record.plugins, { restoreKey: 'plugins', mode: 'replace' });
           options.manifest.set(plugins.value); options.applySettings(settings.value);
+          if (record.mcp) {
+            if (!getMcpConfig || !applyMcpConfig) throw new BackupMaintenanceError('backup_configuration_owner_missing');
+            const mcp = plugin.mergeRestoredConfiguration(getMcpConfig(), record.mcp, { restoreKey: 'mcp-settings', mode: 'replace' });
+            applyMcpConfig(mcp.value);
+          }
           await audit({ kind: 'backup.recovery.complete', rollback: points[0] || null });
         }
         await resume(); return { ok: true, restarted: true };
@@ -181,7 +197,11 @@ export function createBackupBridge(options: BackupBridgeOptions) {
       if (action === 'rollback') return perform(() => coordinator.rollback(String(payload.path || '')));
       if (!['export', 'prepare', 'status', 'cancel', 'rollback-list'].includes(String(action))) throw new BackupMaintenanceError('backup_action_invalid');
       const params = { ...payload }; delete params.action;
-      if (action === 'export') params.shellSettingsSnapshot = plugin.sanitizeBackupConfiguration(options.getSettings());
+      if (action === 'export' || action === 'prepare') {
+        params.shellSettingsSnapshot = plugin.sanitizeBackupConfiguration(options.getSettings());
+        if (getMcpConfig) params.mcpSettingsSnapshot = getMcpConfig();
+        else delete params.mcpSettingsSnapshot;
+      }
       const get = action === 'status' || action === 'rollback-list';
       const suffix = action === 'status' ? 'status?job=' + encodeURIComponent(String(payload.job || '')) : action === 'rollback-list' ? 'rollback' : action;
       const result = await options.runtime.request('/v1/dsh/plugin-api/api/juscite-workspace/backup/' + suffix, get ? 'GET' : 'POST', get ? undefined : JSON.stringify(params));

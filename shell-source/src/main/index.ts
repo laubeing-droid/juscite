@@ -196,7 +196,7 @@ const runtime = new RuntimeSupervisor({
 });
 
 const maintenance = createBackupBridge({
-  dataDir: runtimeDataDir, runtime, manifest: pluginConfiguration,
+  dataDir: runtimeDataDir, runtime, manifest: pluginConfiguration, mcpConfiguration,
   pluginRoot: app.isPackaged ? join(appRoot, 'juscite/plugins/dsh-engine/workspace') : join(appRoot, '../plugins/dsh-engine/workspace'),
   python: officePython,
   getSettings: () => settings.get() as unknown as Record<string, unknown>,

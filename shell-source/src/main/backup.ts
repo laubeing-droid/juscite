@@ -19,7 +19,7 @@ interface WorkerResult extends Document {
   configurationPending?: boolean;
 }
 export interface BackupMaintenanceBackend {
-  captureStores(snapshot: Document, requestOwner: BackupOwnerRequest): Promise<Stores>;
+  captureStores(snapshot: Document, requestOwner: BackupOwnerRequest, mcpSnapshot?: Document): Promise<Stores>;
   runBackupWorker(request: Document): Promise<WorkerResult>;
   readRestoredConfiguration(item: ConfigurationItem): { restoreKey: string; mode: 'merge' | 'replace'; value: unknown };
   mergeRestoredConfiguration(current: Document, incoming: unknown, options: { restoreKey: string; mode: string }): { value: Document; skipped: string[] };
@@ -38,6 +38,8 @@ export interface BackupMaintenanceOptions {
   applySettings(value: Document): void | Promise<void>;
   getPluginConfig(): Document | Promise<Document>;
   applyPluginConfig(value: Document): void | Promise<void>;
+  getMcpConfig?(): Document | Promise<Document>;
+  applyMcpConfig?(value: Document): void | Promise<void>;
   /** Append through the existing audit owner while runtime is stopped; close its DB handle before returning. */
   audit(event: Document): void | Promise<void>;
   stopTimeoutMs?: number;
@@ -89,7 +91,7 @@ export function createBackupCoordinator(options: BackupMaintenanceOptions) {
     if (busy) throw new BackupMaintenanceError('backup_busy');
     busy = true;
     let preparation: BackupPreparation | undefined;
-    let settings: Document | undefined, plugins: Document | undefined, stores: Stores | undefined;
+    let settings: Document | undefined, plugins: Document | undefined, mcp: Document | undefined, stores: Stores | undefined;
     let runtimePid: number | undefined;
     let ownerPids: number[] = [], allPids: number[] = [], pointsBefore: string[] = [];
     let stopAttempted = false, stopped = false, applyAttempted = false, committed = false;
@@ -104,7 +106,8 @@ export function createBackupCoordinator(options: BackupMaintenanceOptions) {
       }
       settings = structuredClone(await options.getSettings());
       plugins = structuredClone(await options.getPluginConfig());
-      stores = await backend.captureStores(settings, options.requestOwner);
+      if (options.getMcpConfig && options.applyMcpConfig) mcp = structuredClone(await options.getMcpConfig());
+      stores = await backend.captureStores(settings, options.requestOwner, mcp);
       runtimePid = options.processId();
       if (!Number.isInteger(runtimePid) || !runtimePid || runtimePid <= 0 || runtimePid === process.pid) throw new BackupMaintenanceError('backup_owned_runtime_missing');
       ownerPids = [...new Set(Object.values(stores).map(spec => spec.ownerPid).filter((pid): pid is number => Number.isInteger(pid) && !!pid && pid > 0))];
@@ -128,11 +131,13 @@ export function createBackupCoordinator(options: BackupMaintenanceOptions) {
         const restored = backend.readRestoredConfiguration(item);
         if (restoredKeys.has(restored.restoreKey)) throw new BackupMaintenanceError('backup_configuration_invalid');
         restoredKeys.add(restored.restoreKey);
-        if (!['plugins', 'shell-settings'].includes(restored.restoreKey)) throw new BackupMaintenanceError('backup_configuration_invalid');
-        const current = restored.restoreKey === 'plugins' ? plugins : settings;
+        if (!['plugins', 'shell-settings', 'mcp-settings'].includes(restored.restoreKey)) throw new BackupMaintenanceError('backup_configuration_invalid');
+        if (restored.restoreKey === 'mcp-settings' && (!mcp || !options.applyMcpConfig)) throw new BackupMaintenanceError('backup_configuration_owner_missing');
+        const current = restored.restoreKey === 'plugins' ? plugins : restored.restoreKey === 'mcp-settings' ? mcp! : settings;
         const merged = backend.mergeRestoredConfiguration(current, restored.value, restored);
         skipped.push(...merged.skipped);
         if (restored.restoreKey === 'plugins') await options.applyPluginConfig(merged.value);
+        else if (restored.restoreKey === 'mcp-settings') await options.applyMcpConfig!(merged.value);
         else await options.applySettings(merged.value);
       }
       await options.audit({ kind: manual ? 'backup.rollback.complete' : 'backup.restore.complete', runtimePid, ownerPids,
@@ -164,7 +169,7 @@ export function createBackupCoordinator(options: BackupMaintenanceOptions) {
           catch { recoveryFailed = true; }
         }
       }
-      try { await options.applyPluginConfig(plugins!); await options.applySettings(settings!); }
+      try { await options.applyPluginConfig(plugins!); await options.applySettings(settings!); if (mcp) await options.applyMcpConfig!(mcp); }
       catch { recoveryFailed = true; }
       if (recoveryFailed) {
         retained = true;

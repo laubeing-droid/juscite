@@ -26,7 +26,9 @@ const customData = join(root, 'explicit-KS-data');
 const customDb = join(root, 'explicit-KS-metadata.db');
 const syntheticSecret = 'SYNTHETIC-CONFIG-CREDENTIAL-NEVER-EXPORTED';
 const manifestPath = join(root, 'active-plugins.json');
+const privateVault = join(root, 'attachments', 'synthetic-private-vault'), rulesFile = join(privateVault, 'rules.json');
 writeFileSync(manifestPath, JSON.stringify({ version: 1, plugins: [
+  { source: join(repo, 'plugins/dsh-engine/workspace'), config: { documentReview: { vaultDir: privateVault, rulesFile } } },
   { source: join(repo, 'plugins/dsh-engine/viz') },
   { source: join(repo, 'plugins/dsh-engine/skills'), config: { customRoot: join(root, 'row-custom-root'), trashRoot: join(root, 'row-trash-root') } },
   { source: join(repo, 'plugins/dsh-engine/knowledge'), config: { dataDir: customData, dbPath: customDb,
@@ -49,7 +51,7 @@ const requestOwner = async path => {
 try {
   const mounted = await host.mountFromManifest(manifestPath);
   check('real skills and knowledge owners mount', () => {
-    assert.equal(mounted.failed.length, 0, JSON.stringify(mounted.failed)); assert.equal(mounted.started.length, 3);
+    assert.equal(mounted.failed.length, 0, JSON.stringify(mounted.failed)); assert.equal(mounted.started.length, 4);
   });
   const skillScope = await requestOwner('/api/juscite-skills-catalog/backup-scope');
   const vizScope = await requestOwner('/api/juscite-viz/backup-scope');
@@ -61,6 +63,14 @@ try {
     assert.equal(skillScope.directories.installed, process.env.JUSCITE_SKILLS_DIR);
   });
   const knowledgeScope = await requestOwner('/api/juscite-knowledge/backup-scope');
+  const privacyScope = await requestOwner('/api/juscite-workspace/privacy/backup-scope');
+  mkdirSync(privateVault, { recursive: true });
+  writeFileSync(rulesFile, '{"syntheticRuleBackup":true}');
+  writeFileSync(join(privateVault, 'private-engine-marker.txt'), 'SYNTHETIC-INDEPENDENT-VAULT-NEVER-ARCHIVE');
+  mkdirSync(privacyScope.directories['privacy-source-files'].path, { recursive: true });
+  writeFileSync(join(privacyScope.directories['privacy-source-files'].path, 'synthetic-owned-source.txt'), '合成归属源文件');
+  mkdirSync(privacyScope.directories['compliance-tasks'].path, { recursive: true });
+  writeFileSync(join(privacyScope.directories['compliance-tasks'].path, 'synthetic-owned-task.json'), '{"syntheticTask":true}');
   check('KS scope reports explicit active dataDir and dbPath', () => {
     assert.equal(knowledgeScope.dataDir, customData); assert.equal(knowledgeScope.dbPath, customDb);
     assert.ok(Number.isInteger(knowledgeScope.pid));
@@ -78,6 +88,12 @@ try {
     assert.equal(stores['knowledge-db'].path, customDb); assert.equal(stores['skills-custom'].path, join(root, 'row-custom-root'));
     assert.equal(stores['viz-artifacts'].path, process.env.JUSCITE_VIZ_DIR);
   });
+  check('privacy asset map consumes the actual owner scope and excludes the nested independent vault', () => {
+    assert.equal(stores['privacy-vault'].path, privacyScope.databases['privacy-vault'].path);
+    assert.equal(stores['privacy-sources'].path, privacyScope.databases['privacy-sources'].path);
+    assert.equal(stores['privacy-global-rules'].path, rulesFile);
+    assert.ok(stores.attachments.exclude.includes('synthetic-private-vault'));
+  });
   check('plugin and shell snapshots exclude credential fields and URL secrets', () => {
     const serialized = JSON.stringify([stores['plugin-configuration'], stores['shell-settings']]);
     assert.ok(!serialized.includes(syntheticSecret)); assert.ok(!serialized.includes('synthetic-password'));
@@ -93,6 +109,10 @@ try {
   check('no synthetic configuration credential appears in any archived plaintext member', () => {
     assert.ok(entries.every(entry => !entry.data.includes(Buffer.from(syntheticSecret))));
   });
+  check('actual ZIP includes owned privacy state, source files, compliance tasks and only the explicit global rule file', () => {
+    for (const name of ['privacy-vault/data.db', 'privacy-sources/data.db', 'privacy-global-rules/rules.json', 'privacy-source-files/synthetic-owned-source.txt', 'compliance-tasks/synthetic-owned-task.json']) assert.ok(entries.some(entry => entry.name === 'stores/' + name), name);
+    assert.ok(entries.every(entry => !entry.data.includes(Buffer.from('SYNTHETIC-INDEPENDENT-VAULT-NEVER-ARCHIVE'))));
+  });
   const publicConfig = join(root, 'restored-public.json');
   writeFileSync(publicConfig, JSON.stringify({ theme: 'light', provider: { apiKey: syntheticSecret } }));
   check('restored public configuration is sanitized again before owner setters', () =>
@@ -102,7 +122,7 @@ try {
     assert.deepEqual(sanitizeBackupConfiguration({ tokenEconomyMode: false, authorization: 'synthetic' }), { tokenEconomyMode: false }));
   console.log(`probe-148-backup-assets PASS ${checks}/${checks}`);
 } finally {
-  await host.disposeAll();
+  await host.disposeAllAsync();
   // KS may need its existing stop grace to release native Windows DB handles.
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }
