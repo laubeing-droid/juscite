@@ -10,6 +10,7 @@ import { bootPluginClientBundles, resetClientSession } from './slots/plugin-clie
 import { AccessBoundary } from './components/AccessBoundary'
 import { installRuntimeAccess } from './agent/runtime-request'
 import { LegalConsentBoundary } from './components/settings-section-legal'
+import { ApplicationToolbar } from './slots/ApplicationToolbar'
 
 const Workbench = lazy(() =>
   import('./components/Workbench').then((module) => ({ default: module.Workbench }))
@@ -75,6 +76,9 @@ export default function AppShell(): React.ReactElement {
       {hasDesktopTitleBar ? <WindowsTitleBar platform={platform} /> : null}
       <AccessBoundary>
       <LegalConsentBoundary>
+      <div className={`ds-application-toolbar ds-no-drag${hasDesktopTitleBar ? ' is-native-titlebar' : ''}`}>
+        <ApplicationToolbar />
+      </div>
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<RouteFallback />}>
           {route === 'settings' ? <SettingsView /> : <Workbench />}
