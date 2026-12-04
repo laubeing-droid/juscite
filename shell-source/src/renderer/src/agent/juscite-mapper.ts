@@ -641,8 +641,7 @@ function compactionBlockFromItem(item: CoreTurnItemJson): ChatBlock {
     summary: item.summary?.trim() || 'Context compacted',
     status: item.status === 'failed' ? 'error' : 'success',
     messagesBefore: item.replacedTokens,
-    detail: item.pinnedConstraints?.join('\n'),
-    auto: true
+    detail: item.pinnedConstraints?.join('\n')
   }
 }
 
@@ -863,8 +862,7 @@ function compactionFromItem(item: CoreTurnItemJson): CompactionEventPayload {
     status: item.status === 'failed' ? 'error' : item.status === 'running' ? 'running' : 'success',
     createdAt: itemCreatedAt(item),
     messagesBefore: item.replacedTokens,
-    detail: item.pinnedConstraints?.length ? item.pinnedConstraints.join('\n') : undefined,
-    auto: true
+    detail: item.pinnedConstraints?.length ? item.pinnedConstraints.join('\n') : undefined
   }
 }
 
@@ -950,8 +948,7 @@ function compactionFromEvent(
     status,
     createdAt: event.timestamp,
     messagesBefore: event.replacedTokens,
-    detail: event.pinnedConstraints?.join('\n'),
-    auto: true
+    detail: event.pinnedConstraints?.join('\n')
   }
 }
 

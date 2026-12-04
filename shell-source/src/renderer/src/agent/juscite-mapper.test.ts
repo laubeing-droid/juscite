@@ -21,6 +21,16 @@ function makeSink(): ThreadEventSink {
 }
 
 describe('assistant stream mapping', () => {
+  it('does not invent an automatic origin for stored or streamed compaction', async () => {
+    const item = { id: 'compact_1', kind: 'compaction', threadId: 'thr_1', turnId: 'turn_1', role: 'system', status: 'completed', summary: 'synthetic summary', replacedTokens: 100 } as CoreTurnItemJson
+    expect(chatBlockFromItem(item)).not.toHaveProperty('auto')
+    const onCompaction = vi.fn(), sink = { ...makeSink(), onCompaction }
+    await dispatchJusciteRuntimeEvent({ kind: 'item_created', seq: 1, item }, sink, async () => undefined)
+    await dispatchJusciteRuntimeEvent({ kind: 'compaction_completed', seq: 2, summary: item.summary }, sink, async () => undefined)
+    expect(onCompaction).toHaveBeenCalledTimes(2)
+    for (const [event] of onCompaction.mock.calls) expect(event).not.toHaveProperty('auto')
+  })
+
   it('keeps completed and aborted terminal events distinct', async () => {
     const terminal = vi.fn()
     const sink = { ...makeSink(), onTurnComplete: terminal }

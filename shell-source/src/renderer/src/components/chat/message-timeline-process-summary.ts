@@ -35,8 +35,12 @@ export function summarizeProcessBlocks(
   let inputCount = 0
   let errorCount = 0
   let warningCount = 0
+  let compactionStatus = ''
 
   for (const block of blocks) {
+    if (block.kind === 'compaction') {
+      compactionStatus = t(block.status === 'running' ? 'compactionRunning' : block.status === 'error' ? 'compactionFailed' : block.auto === true ? 'compactionAutoCompleted' : 'compactionManualCompleted')
+    }
     const attention = getProcessAttentionLevel(block)
     if (attention === 'error') errorCount += 1
     if (attention === 'warning') warningCount += 1
@@ -61,6 +65,7 @@ export function summarizeProcessBlocks(
   }
 
   const parts: string[] = []
+  if (compactionStatus) parts.push(compactionStatus)
   if (blocks.length > 0) parts.push(t('processStepCount', { count: blocks.length }))
   if (fileCount > 0) {
     parts.push(fileCount === 1 ? t('groupEditedFile') : t('groupEditedFiles', { count: fileCount }))
