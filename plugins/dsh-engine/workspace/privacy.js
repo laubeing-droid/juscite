@@ -116,10 +116,19 @@ async function runDocumentWorker(c) {
   }
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
-  writeFileSync(join(work, 'original' + c.extension), Buffer.concat(chunks), { flag: 'wx', mode: 0o600 })
+  let bytes=Buffer.concat(chunks),rulesFile=c.rulesFile
+  if(c.scopedRules){
+    const framed=JSON.parse(bytes.toString('utf8'));bytes=Buffer.from(framed.contentBase64,'base64');rulesFile=join(work,'effective-rules.json')
+    const document=framed.rules,change={revision:0,add:document.rules,blacklist:{add:document.blacklist},whitelist:{add:document.whitelist},...(document.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:document.spreadsheetHeaderSearchRows}:{})}
+    const child=spawn(process.execPath,[join(c.root,'packages/engine/dist/cli/lca.js'),'rules','apply','--rules',rulesFile],{env:process.env,windowsHide:true,stdio:['pipe','ignore','ignore']})
+    child.stdin.on('error',error=>{if(error.code!=='EPIPE')child.kill()});child.stdin.end(JSON.stringify(change))
+    const code=await new Promise((done,reject)=>{child.once('error',()=>reject(new Error('privacy_rules_snapshot_invalid')));child.once('close',done)})
+    if(code!==0)throw new Error('privacy_rules_snapshot_invalid')
+  }
+  writeFileSync(join(work, 'original' + c.extension), bytes, { flag: 'wx', mode: 0o600 })
   console.log('PRIVACY_DOCUMENT_PHASE=opening-review')
   process.argv = [process.execPath, join(c.root, 'packages/engine/dist/cli/lca.js'), 'review', '--matter', c.id,
-    '--in', join(work, 'original' + c.extension), '--out', join(work, 'sanitized' + c.outputExtension), '--mode', 'alias', '--rules', c.rulesFile]
+    '--in', join(work, 'original' + c.extension), '--out', join(work, 'sanitized' + c.outputExtension), '--mode', 'alias', '--rules', rulesFile]
   await import(pathToFileURL(process.argv[1]).href)
 }
 
@@ -159,6 +168,7 @@ function createDocumentReviews(configuration) {
       ...(task.exited && !ready && !task.cancelled ? { error: task.reason || 'privacy_document_not_signed' } : {}),
       outputExtension: task.outputExtension, outputMode: task.visual ? 'irreversible-visual-burn' : 'native-document-writeback',
       restoration: task.visual ? 'irreversible-visual-burn' : 'text-response-only-via-owner-cli',
+      ...(task.ruleLineage?{ruleLineage:task.ruleLineage}:{}),
       manualReviewRequired: true }
   }
   const localView = async (task, file, fileName, plainText = false) => {
@@ -212,6 +222,7 @@ function createDocumentReviews(configuration) {
           finally { clearTimeout(timer) }
         }
       }
+      if (!task.exited&&process.platform==='win32')await new Promise(done=>{const killer=spawn(join(process.env.SystemRoot||'C:\\Windows','System32','taskkill.exe'),['/PID',String(task.child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});killer.once('error',done);killer.once('close',done)})
       if (!task.exited) task.child.kill('SIGTERM')
       const timer = setTimeout(() => { if (!task.exited) task.child.kill('SIGKILL') }, 3000)
       try { await task.closed } finally { clearTimeout(timer) }
@@ -223,7 +234,7 @@ function createDocumentReviews(configuration) {
       try { runtime(); return { configured: true, readiness: 'unverified_until_submit', supportedExtensions: [...PRIVACY_DOCUMENT_EXTENSIONS], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
       catch (error) { return { configured: false, reason: error instanceof PrivacyError ? error.code : 'privacy_document_unavailable', supportedExtensions: [], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
     },
-    submit(input, textReview = false) {
+    submit(input, textReview = false, rulesSnapshot) {
       const c = runtime(), requestedExtension = typeof input.fileName === 'string' ? extname(input.fileName).toLowerCase() : ''
       if (!(textReview ? PRIVACY_TEXT_EXTENSIONS : PRIVACY_DOCUMENT_EXTENSIONS).includes(requestedExtension)) fail('privacy_document_format_unsupported', 415)
       const extension = textReview ? '.txt' : requestedExtension
@@ -243,6 +254,7 @@ function createDocumentReviews(configuration) {
       const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
       const task = { id, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, work, runtime: c, views: [], restores: new Set(),
+        ruleLineage:rulesSnapshot?.lineage,
         output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
       const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
       // Reuse Electron only when this very process already proves its Node mode.
@@ -251,7 +263,7 @@ function createDocumentReviews(configuration) {
       env.LCA_VAULT_ROOT = c.vault
       task.environment = env
       const child = spawn(c.executable, [fileURLToPath(import.meta.url), '--privacy-document-worker',
-        JSON.stringify({ root: c.root, vault: c.vault, rulesFile: c.rulesFile, id, extension, outputExtension })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+        JSON.stringify({ root: c.root, vault: c.vault, rulesFile: c.rulesFile, scopedRules:!!rulesSnapshot, id, extension, outputExtension })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
       task.child = child
       task.closed = new Promise(resolve => {
         child.once('error', () => { task.reason = 'privacy_document_process_unavailable' })
@@ -265,14 +277,14 @@ function createDocumentReviews(configuration) {
       })
       child.stderr.on('data', data => {
         const message = data.toString('utf8')
-        for (const reason of ['privacy_document_node26_required', 'model_unavailable', 'ner_disabled', 'runtime_dependency_absent', 'vault_security_initialization_failed', 'vault_root_not_exclusive']) {
+        for (const reason of ['privacy_document_node26_required', 'privacy_rules_snapshot_invalid', 'model_unavailable', 'ner_disabled', 'runtime_dependency_absent', 'vault_security_initialization_failed', 'vault_root_not_exclusive']) {
           if (message.includes(reason)) task.reason = reason
         }
       })
       // EPIPE means the owned child failed before consuming input; close reports it.
       child.stdin.on('error', error => { if (error.code !== 'EPIPE') task.reason = 'privacy_document_input_failed' })
       jobs.set(id, task)
-      child.stdin.end(bytes)
+      child.stdin.end(rulesSnapshot?JSON.stringify({contentBase64:bytes.toString('base64'),rules:rulesSnapshot.document}):bytes)
       return snapshot(task)
     },
     status(id) { return snapshot(get(id)) },
@@ -383,6 +395,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
     fail('privacy_review_contract_invalid', 503)
   }
   return {
+    async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot)},
     async handle(request) {
       try {
         const origin = request.headers.get('origin')
@@ -397,6 +410,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
           let input
           try { input = await request.json() } catch { fail('privacy_request_invalid') }
           if (!input || typeof input !== 'object' || Array.isArray(input)) fail('privacy_request_invalid')
+          if((action==='review-submit'||action.startsWith('document-'))&&['rulesFile','rulesSnapshot','ruleSnapshot'].some(key=>key in input))fail('privacy_rule_snapshot_external_rejected')
           if (action === 'mode') {
             if (typeof input.enabled !== 'boolean') fail('privacy_enabled_required')
             await owner(GATE, { enabled: input.enabled, reason: 'local-privacy-customer-action' })
@@ -449,7 +463,7 @@ export function mountPrivacyRoutes(ctx, options) {
 if (process.argv[2] === '--privacy-document-worker' && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { await runDocumentWorker(JSON.parse(process.argv[3])) }
   catch (error) {
-    const code = ['privacy_document_node26_required', 'privacy_document_path_invalid', 'model_unavailable', 'vault_security_initialization_failed', 'vault_root_not_exclusive'].find(code => error.message.includes(code))
+    const code = ['privacy_document_node26_required', 'privacy_document_path_invalid', 'privacy_rules_snapshot_invalid', 'model_unavailable', 'vault_security_initialization_failed', 'vault_root_not_exclusive'].find(code => error.message.includes(code))
     process.stderr.write((code || 'privacy_document_worker_failed') + '\n')
     process.exitCode = 1
   }

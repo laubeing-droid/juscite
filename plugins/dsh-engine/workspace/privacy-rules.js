@@ -2,6 +2,7 @@
 import {spawn,spawnSync} from 'node:child_process'
 import {existsSync,mkdirSync} from 'node:fs'
 import {isAbsolute,join,basename,dirname,resolve} from 'node:path'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 
 const failures=new Set(['rules_bad_rule','rules_bad_document','rules_revision_conflict','rules_add_exists','rules_update_missing','rules_remove_missing','rules_enable_missing','rules_list_conflict','rules_bad_store','rules_schema_unsupported','rules_bad_pattern'])
 export class PrivacyRulesError extends Error {
@@ -71,4 +72,18 @@ export async function privacyEngineReadiness(configuration){
  if(exceeded||report.schemaVersion!=='doctor-report-v0')throw new PrivacyRulesError('privacy_engine_probe_unavailable',503)
  const nerAvailable=code===0&&report.nerModel?.integrity==='ok',runtimeAvailable=report.ep?.onnxruntimeNode==='present'
  return{configured:true,nerAvailable,runtimeAvailable,deliveryPrerequisitesAvailable:nerAvailable&&runtimeAvailable,reason:!nerAvailable?'model_unavailable':!runtimeAvailable?'runtime_dependency_absent':null,modelOrigin:['master','vault','none'].includes(report.nerModel?.origin)?report.nerModel.origin:'unknown',readiness:'owner-doctor-only; actual-review-and-signature-still-required',manualReviewRequired:true}
+}
+
+/** Exact public CLI validation primitives, isolated with stdin; no rule value is written to a validation cache. */
+export async function validatePrivacyRules(configuration,document){
+ const runtime=privacyCliRuntime(configuration),child=spawn(runtime.executable,[fileURLToPath(import.meta.url),'--privacy-rules-validate',configuration.anonymizerRoot],{env:runtime.env,cwd:configuration.anonymizerRoot,windowsHide:true,stdio:['pipe','ignore','pipe']})
+ let codeName='privacy_rules_invalid';child.stderr.on('data',chunk=>{const code=chunk.toString().match(/\brules_[a-z_]+\b/)?.[0];if(failures.has(code))codeName=code});child.stdin.on('error',error=>{if(error.code!=='EPIPE')child.kill()});child.stdin.end(JSON.stringify(document))
+ const timer=setTimeout(()=>child.kill(),30000);let code
+ try{code=await new Promise((done,reject)=>{child.once('error',()=>reject(new PrivacyRulesError('privacy_rules_process_unavailable',503)));child.once('close',done)})}finally{clearTimeout(timer)}
+ if(code!==0)throw new PrivacyRulesError(codeName)
+}
+
+if(process.argv[2]==='--privacy-rules-validate'&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ try{const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);const document=JSON.parse(Buffer.concat(chunks).toString('utf8')),{applyRulesChange,compileCustomRules}=await import(pathToFileURL(join(process.argv[3],'packages/engine/dist/index.js')).href),empty={schemaVersion:'custom-rules-v1',revision:0,rules:[],blacklist:[],whitelist:[]};const{store}=applyRulesChange(empty,{revision:0,add:document.rules,blacklist:{add:document.blacklist},whitelist:{add:document.whitelist},...(document.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:document.spreadsheetHeaderSearchRows}:{})});compileCustomRules(store)}
+ catch(error){const code=String(error?.message||'').split(':',1)[0];process.stderr.write((failures.has(code)?code:'privacy_rules_invalid')+'\n');process.exitCode=1}
 }

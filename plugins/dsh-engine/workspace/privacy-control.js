@@ -1,9 +1,12 @@
 /** Existing vault facts plus one public CLI rules owner; no review/signature is invented here. */
 import {randomUUID} from 'node:crypto'
+import {join,isAbsolute} from 'node:path'
+import {existsSync} from 'node:fs'
 import {createPrivacyRulesOwner,PrivacyRulesError,privacyEngineReadiness} from './privacy-rules.js'
 import {createPrivacyVaultCompatibility,encryptRulePackage,decryptRulePackage,PRIVACY_PENDING_PROMPT_MAX,PRIVACY_MAX_SOURCES} from './privacy-vault.js'
 import {mountPrivacySourceRoutes} from './privacy-sources.js'
-import {PRIVACY_PREFIX} from './privacy.js'
+import {PRIVACY_PREFIX,privacyRequestOwner} from './privacy.js'
+import {createPrivacyScopes} from './privacy-scopes.js'
 
 const fail=(code,status=400)=>{throw new PrivacyRulesError(code,status)}
 const parseIds=value=>{if(!Array.isArray(value)||value.length>PRIVACY_MAX_SOURCES||value.some(id=>typeof id!=='string'||!id))fail('privacy_sources_invalid');return[...new Set(value)]}
@@ -13,6 +16,7 @@ const safeFailure=failure=>failure.code||(['privacy_data_key_conflict'].includes
 export function createPrivacyControl({dataDir,keychain,documentReview,invokePrivacy,sources}){
  const rules=createPrivacyRulesOwner(documentReview),vault=createPrivacyVaultCompatibility({dataDir,keychain}),{store,cipher,audit}=vault,pendingReview=new Map()
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='revision'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+ const scopes=createPrivacyScopes({vault,rules,configuration:documentReview,sources,readCase:(id,request)=>{const path='/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(id);return privacyRequestOwner(request,[path])(path)}})
  // This column is an optimistic revision on the existing pending row, not another task ledger.
  const row=id=>{const value=store.db.prepare('SELECT * FROM pending_ai_request WHERE id=?').get(String(id||''));if(!value)fail('privacy_pending_not_found',404);return value}
  const current=row=>row.policy_version==='public-review-v1'
@@ -20,8 +24,15 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
  const dto=value=>({id:value.id,scope:value.scope,sessionId:value.session_id,modelId:value.model_id,revision:value.revision,createdAt:value.created_at,updatedAt:value.updated_at,legacy:!current(value),deliveryAvailable:false,requiresCurrentReview:true})
  const savePayload=async(value,payload,kind)=>{const encrypted=(await cipher.encrypt(Buffer.from(JSON.stringify(payload)),'pending-ai:'+value.id)).toString('base64');store.db.exec('BEGIN IMMEDIATE');try{const changed=store.db.prepare('UPDATE pending_ai_request SET prompt_cipher=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(encrypted,Date.now(),value.id,value.revision);if(!changed.changes)fail('privacy_pending_revision_conflict',409);audit(kind,value.id,{attachmentCount:payload.attachments.length});store.db.exec('COMMIT')}catch(failure){store.db.exec('ROLLBACK');throw failure}return dto(row(value.id))}
  const service={
-  rules,vault,
-  state:()=>({rules:rules.state(),vault:vault.state(),legacyRulesApplied:false,contexts:'legacy-readonly',pendingResume:'signed-local-deliveries-only',automaticCloudSend:false}),
+  rules,vault,scopes,
+  backupScope:()=>({owner:'juscite-workspace',version:1,
+   databases:{'privacy-sources':{kind:'database',path:join(dataDir,'modules/juscite.redaction.anonymizer.db')},'privacy-vault':{kind:'database',path:join(dataDir,'modules/juscite.privacy.vault.db')}},
+   directories:{'privacy-source-files':{kind:'directory',path:join(dataDir,'modules/juscite.redaction.anonymizer/sources')},'compliance-tasks':{kind:'directory',path:join(dataDir,'data-compliance/tasks')}},
+   files:isAbsolute(documentReview?.rulesFile||'')?{'privacy-global-rules':{kind:'file',path:documentReview.rulesFile,optional:true,exists:existsSync(documentReview.rulesFile)}}:{},
+   derivedRules:isAbsolute(documentReview?.vaultDir||'')?{path:join(documentReview.vaultDir,'gateway/juscite-document-review'),include:false,rebuildable:true,contains:'per-owned-job effective-rules.json and transient input/output'}:{include:false,rebuildable:true},
+   excluded:[{domain:'OS-keychain',reason:'never-archive-data-key; old ciphertext without its key stays unavailable'},{domain:'independent-engine-vault',reason:'no-public-backup-contract; no private vault scan or whole-root copy'}],
+   restoredReferences:{status:'requires-owner-validation',unavailable:'interrupted/current-review-required',automaticOriginalRecovery:false}}),
+  state:()=>({rules:rules.state(),vault:vault.state(),legacyRulesApplied:false,contexts:'encrypted-scoped-rules',ruleScopes:['global','context','source'],pendingResume:'signed-local-deliveries-only',automaticCloudSend:false}),
   readiness:()=>privacyEngineReadiness(documentReview),
   async listRules(){return{...await rules.list(),scope:'global',legacy:await vault.legacyRules(),dshTextRules:false}},
   async applyRules(input){const result=await rules.apply(input);audit('privacy.rules.apply','public-cli',{revision:result.revision});return result},
@@ -37,26 +48,28 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    const remove=previous.rules.filter(old=>!next.rules.some(item=>item.id===old.id)).map(item=>item.id),add=next.rules.filter(item=>!previous.rules.some(old=>old.id===item.id)),update=next.rules.filter(item=>previous.rules.some(old=>old.id===item.id))
    return service.applyRules({revision:input.revision,remove,add,update,blacklist:{add:next.blacklist.filter(item=>!previous.blacklist.includes(item)),remove:previous.blacklist.filter(item=>!next.blacklist.includes(item))},whitelist:{add:next.whitelist.filter(item=>!previous.whitelist.includes(item)),remove:previous.whitelist.filter(item=>!next.whitelist.includes(item))},...(next.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:next.spreadsheetHeaderSearchRows}:{})})
   },
-  contexts:()=>({contexts:store.db.prepare('SELECT id,kind,case_id AS caseId,name,rule_version AS ruleVersion,mapping_version AS mappingVersion FROM privacy_context ORDER BY updated_at DESC').all(),readonly:true,engineScope:'global-public-rules-file'}),
+  contexts:()=>scopes.contexts(),
   pending:()=>({items:store.db.prepare('SELECT * FROM pending_ai_request ORDER BY created_at DESC').all().map(dto),count:store.pendingCount()}),
   async savePending(input){
    if(typeof input.prompt!=='string'||!input.prompt.length||input.prompt.length>PRIVACY_PENDING_PROMPT_MAX)fail('privacy_pending_prompt_invalid')
    if(!['chat','document'].includes(input.scope))fail('privacy_pending_scope_invalid')
-   const attachments=parseIds(input.sourceIds||[]);for(const id of attachments)sources.item(id)
-   const payload={prompt:input.prompt,attachments:attachments.map(sourceId=>({sourceId})),review:null}
+   const attachments=parseIds(input.sourceIds||[]),sourceRows=attachments.map(id=>sources.item(id).source),caseIds=[...new Set(sourceRows.map(row=>row.caseId).filter(Boolean))],caseId=input.caseId||(caseIds.length===1?caseIds[0]:null)
+   if(caseId&&sourceRows.some(row=>row.caseId&&row.caseId!==caseId))fail('privacy_pending_case_mismatch',403)
+   const payload={prompt:input.prompt,attachments:attachments.map(sourceId=>({sourceId})),caseId,ruleContextId:input.ruleContextId||null,review:null}
    if(input.id){const value=row(input.id);if(!current(value))fail('privacy_legacy_pending_readonly',409);if(input.expectedRevision!==value.revision)fail('privacy_pending_revision_conflict',409);if(pendingReview.has(value.id)||(await decode(value)).review)fail('privacy_pending_review_locked',409);return{pending:await savePayload(value,payload,'privacy.pending.update')}}
    const id='pending_'+randomUUID(),promptCipher=(await cipher.encrypt(Buffer.from(JSON.stringify(payload)),'pending-ai:'+id)).toString('base64'),now=Date.now();store.insertPending({id,scope:input.scope,sessionId:typeof input.sessionId==='string'?input.sessionId:null,modelId:typeof input.modelId==='string'?input.modelId:null,promptCipher,selectionsJson:JSON.stringify(attachments),policyVersion:'public-review-v1',createdAt:now,updatedAt:now});audit('privacy.pending.save',id,{attachmentCount:attachments.length});return{pending:dto(row(id))}
   },
   async reviewPending(input,request){
    if(pendingReview.has(input.id))return pendingReview.get(input.id)
-   const operation=(async()=>{const value=row(input.id),payload=await decode(value);if(!current(value))return vault.startLegacyPendingReview(input.id,async old=>({requiresAttachmentReview:old.attachments.length>0,...await invokePrivacy('review-submit',{fileName:'pending.txt',contentBase64:Buffer.from(old.text).toString('base64')},request)}))
+   const operation=(async()=>{const value=row(input.id),payload=await decode(value);if(!current(value))return vault.startLegacyPendingReview(input.id,async old=>({requiresAttachmentReview:old.attachments.length>0,...await invokePrivacy('review-submit',{fileName:'pending.txt',contentBase64:Buffer.from(old.text).toString('base64')},request,{rulesSnapshot:await scopes.snapshot(null,{},request)})}))
+    if(input.ruleContextId!==undefined&&input.ruleContextId!==payload.ruleContextId)fail('privacy_pending_context_locked',409)
     if(payload.review){
      let review
      try{review=await invokePrivacy('document-status',{documentId:payload.review.documentId},request)}catch(failure){if(failure.code!=='privacy_document_not_found')throw failure;review={status:'interrupted',deliveryAvailable:false,restartReviewRequired:true}}
      if(!input.restart)return{pending:dto(value),review}
      if(['preparing','review_required','reviewing'].includes(review.status))fail('privacy_review_cancel_required',409)
     }
-    const review=await invokePrivacy('review-submit',{fileName:'pending.txt',contentBase64:Buffer.from(payload.prompt).toString('base64')},request);if(!review.documentId)fail('privacy_review_contract_invalid',503)
+    const rulesSnapshot=await scopes.snapshot(null,{ruleContextId:payload.ruleContextId,caseId:payload.caseId},request),review=await invokePrivacy('review-submit',{fileName:'pending.txt',contentBase64:Buffer.from(payload.prompt).toString('base64')},request,{rulesSnapshot});if(!review.documentId)fail('privacy_review_contract_invalid',503)
     payload.review={documentId:review.documentId};await savePayload(value,payload,'privacy.pending.review');return{pending:dto(row(value.id)),review}
    })();pendingReview.set(input.id,operation);try{return await operation}finally{pendingReview.delete(input.id)}
   },
@@ -69,15 +82,17 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
   },
   async deletePending(input,request){const value=row(input.id);if(current(value)){if(input.expectedRevision!==value.revision)fail('privacy_pending_revision_conflict',409);const payload=await decode(value);if(payload.review?.documentId){try{await invokePrivacy('document-cancel',{documentId:payload.review.documentId},request)}catch(failure){if(failure.code!=='privacy_document_not_found')throw failure}}}if(pendingReview.has(input.id))fail('privacy_pending_review_busy',409);store.deletePending(value.id);audit('privacy.pending.delete',value.id);return{deleted:true}},
   audits:()=>({items:store.db.prepare('SELECT id,kind,subject,created_at AS createdAt,payload_json AS counts FROM audit_events ORDER BY created_at DESC LIMIT 500').all()}),
-  async close(){await Promise.allSettled([...pendingReview.values()]);await rules.close();vault.close()},
+  async close(){await Promise.allSettled([...pendingReview.values()]);await sources.drain?.();await scopes.close();await rules.close();vault.close()},
  };return service
 }
 
 /** Root mounts this next to the existing privacy service; every operation reuses the same owner. */
 export function mountPrivacyControlRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_DIR,documentReview,privacyService}={}){
- const invokePrivacy=async(action,input,request)=>{const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)fail(value.error||'privacy_operation_failed',response.status);return value}
- const sources=mountPrivacySourceRoutes(ctx,{dataDir,privacyService}),service=createPrivacyControl({dataDir,keychain:ctx.keychain,documentReview,invokePrivacy,sources})
+ const invokePrivacy=async(action,input,request,options)=>{if(options?.rulesSnapshot)return privacyService.submitReview(input,request,{textReview:action==='review-submit',rulesSnapshot:options.rulesSnapshot});const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)fail(value.error||'privacy_operation_failed',response.status);return value}
+ let service
+ const sources=mountPrivacySourceRoutes(ctx,{dataDir,privacyService,getRuleSnapshot:(source,input,request)=>service.scopes.snapshot(source,input,request)});service=createPrivacyControl({dataDir,keychain:ctx.keychain,documentReview,invokePrivacy,sources})
  const routes=[['control-state','GET',()=>service.state()],['engine-readiness','POST',()=>service.readiness()],['rules','GET',()=>service.listRules()],['rules-apply','POST',input=>service.applyRules(input)],['rules-export','POST',input=>service.exportRules(input)],['rules-import','POST',input=>service.importRules(input)],['legacy-rules-export','POST',input=>service.vault.exportLegacyRules(input.ids,input.password)],['contexts','GET',()=>service.contexts()],['preflight','POST',(input,request)=>service.preflight(input,request)],['pending','GET',()=>service.pending()],['pending-save','POST',input=>service.savePending(input)],['pending-review','POST',(input,request)=>service.reviewPending(input,request)],['pending-resume','POST',(input,request)=>service.resumePending(input,request)],['pending-delete','POST',(input,request)=>service.deletePending(input,request)],['audit','GET',()=>service.audits()]]
+ routes.push(['backup-scope','GET',()=>service.backupScope()],['context-save','POST',(input,request)=>service.scopes.saveContext(input,request)],['scope-rules','GET',input=>service.scopes.list(input)],['scope-rule-save','POST',input=>service.scopes.save(input)],['scope-rule-delete','POST',input=>service.scopes.delete(input)],['scope-rule-migrate','POST',(input,request)=>service.scopes.migrate(input,request)],['scope-rules-export','POST',input=>service.scopes.export(input)],['scope-rules-import','POST',input=>service.scopes.import(input)])
  for(const[action,method,handler]of routes)ctx.effect(()=>ctx.connection.fetch.register({path:PRIVACY_PREFIX+action,methods:method==='GET'?['GET','HEAD']:['POST'],requestBody:'buffered',fetch:async request=>{try{if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)fail('privacy_origin_rejected',403);const input=method==='GET'?Object.fromEntries(new URL(request.url).searchParams):await request.json();if(!input||typeof input!=='object'||Array.isArray(input))fail('privacy_request_invalid');return Response.json({ok:true,...await handler(input,request)},{headers:{'cache-control':'no-store'}})}catch(failure){return Response.json({ok:false,error:safeFailure(failure)},{status:failure.status||400,headers:{'cache-control':'no-store'}})}}}))
  ctx.effect(()=>()=>service.close());return{service,sources}
 }

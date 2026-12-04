@@ -273,31 +273,50 @@ registerComplianceTool(ctx, complianceService, {dataDir, defineTool}) // index �
 ```
 
 `documentReview={anonymizerRoot,vaultDir,rulesFile,nodeExecutable}` 均由现清单拥有者注入明确绝对路径。
-`rulesFile` 是公开 CLI `rules list/apply --rules` 与 `review --rules` 使用的同一个文件。
-原格式与新来源 CLI 不再猜默认规则文件。`compliance={webRoot,pythonExecutable}` 指向已安装的
+`rulesFile` 是公开 CLI `rules list/apply --rules` 拥有的唯一全局事实文件。每次复核读取其版本，
+合入当前 context/source 规则，冻结成该次自有 worker 的 `effective-rules.json`，再传 `review --rules`；
+这是可重建快照，不是第二全局规则账。原格式与新来源 CLI 不再猜默认规则文件。`compliance={webRoot,pythonExecutable}` 指向已安装的
 既有合规资源与私有 Python；不找 cwd、不建 venv、不联网 pip。此节接线示例由集成者在原 index 串行接入。
 
-`/api/juscite-workspace/privacy/` 现精确路径 37 条：原 11 条，加 `POST review-submit`；
+`/api/juscite-workspace/privacy/` 现精确路径 45 条：原 11 条，加 `POST review-submit`；
 来源 `GET/HEAD sources,source,history,history-item`、`POST source-register,source-document,source-review,job-review,job-collect,job-cancel`；
 控制 `GET/HEAD control-state,rules,contexts,pending,audit`、`POST engine-readiness,rules-apply,rules-export,rules-import,legacy-rules-export,preflight,pending-save,pending-review,pending-resume,pending-delete`。
+作用域与备份新增 `GET/HEAD scope-rules,backup-scope`、`POST context-save,scope-rule-save,scope-rule-delete,scope-rule-migrate,scope-rules-export,scope-rules-import`。
 原 R 的 42 条是独立退役分母；不以新 P 路由数量代替逐项消费迁移验收。
 
 - source-register 收 `{fileName,contentBase64,caseId?}`，20 MiB；文书来源须经 source-document `{documentId,caseId?}`
   从真实 docs owner 读取，禁止声明 documentId 冒充文书来源。存储仍为旧 redaction DB 与 sources 目录，
-  仅增加 `engine_ref_kind/snapshot_leaf` 引用列；同案件/文书同内容重试同来源，异案不共享来源。
-  source-review `{id,restart?:true}` 保存真实独立任务引用，不复制签署状态；取消等待自有进程退出，
+  仅增加 `engine_ref_kind/snapshot_leaf/rule_context_id/rules_revision_json` 引用与版本列；同案件/文书同内容重试同来源，异案不共享来源。
+  source-review `{id,ruleContextId?,restart?:true}` 保存真实独立任务引用及生效版本，不复制签署状态；取消等待自有进程退出，
   重启后记录明确 interrupted，须重新复核。旧 source 可核验保留快照后显式重新处理成新来源，旧行保持原样。
 - 旧 privacy DB 的 contexts/rules/pending 与 LVRD1/LVRULE1/AAD 保留。
   精确 `redaction.dataKey.v1` 由宿主 namespacing 和原生精确旧键兼容处理；旧密文无钥匙不生成替代钥匙。
-  旧规则、上下文只读且 `engineApplied:false`，不会静默变成全局规则；旧 pending 不解封返回原文。
-  新 pending-save `{scope:'chat'|'document',prompt,sourceIds?,sessionId?,modelId?}` 加密写原表，
+  旧规则原行只读且 `engineApplied:false`，不会静默变成全局规则；可显式确认迁入原作用域。
+  上下文沿原表按 revision 改名/归档，case 类型核真实案件引用，身份绑定不悄悄更换；旧 pending 不解封返回原文。
+  新 pending-save `{scope:'chat'|'document',prompt,sourceIds?,ruleContextId?,caseId?,sessionId?,modelId?}` 加密写原表，
   更新须 `{id,expectedRevision,...}`；pending-review `{id}` 进入当前人工复核；pending-resume `{id}`
-  只在提示稿及全部附件真实签署后给本机领取 URL，绝不自动发模型或返回原始 prompt。
+  只在提示稿及全部附件真实签署后给本机领取 URL，绝不自动发模型或返回原始 prompt；提示稿也冻结全局/所选上下文规则。
   pending-delete `{id,expectedRevision}` 等待本轮实际复核取消；旧记录只保留历史/重新复核路径。
 - rules-apply 直接收公开规则 CLI 的 revision/change 合同；无 revision 拒绝，冲突整笔无副作用。
   rules-export `{password}` / rules-import `{password,contentBase64,revision,confirmReplace:true}` 是
-  加密公开规则包；旧版 .lvrules 可导出，导入到新全局 owner 必须另做显式迁移，不静默抹掉 context/source scope。
-  独立 DSH 文本两工具尚无 rules 参数，明确 `dshTextRules:false`；CLI 文本来源走 review-submit 使用同一规则文件。
+  加密公开全局规则包；旧版 .lvrules 可导出，旧记录迁入须显式确认，不静默抹掉 context/source scope。
+  独立 DSH 文本两工具尚无 rules 参数，明确 `dshTextRules:false`；CLI 文本来源走 review-submit，使用同一全局拥有者及本次作用域快照。
+- scope-rules `?scope=context&contextId=` 或 `?scope=source&sourceId=` 读 `{revision,rules}`。
+  scope-rule-save `{scope,contextId?|sourceId?,expectedRevision,id?,type:'regex'|'blacklist'|'whitelist',pattern?,label?,track?,value?,enabled?}`
+  使用独立公开 `applyRulesChange/compileCustomRules` 原语隔离验证；原表 LVRD1 加密，失败不落无效行。
+  scope-rule-delete 收同一作用域、id、expectedRevision；并发同 revision 只准一笔，已迁入旧规则的删除保留确认引用，防旧规则复活。
+  source-review 默认使用已指定上下文，或真实案件唯一活动上下文；多域不猜，异案/归档域具名拒绝。
+  生效 lineage 明列 global/context/source 版本；在审任务不偷换规则，新复核才采用新版本。
+- scope-rule-migrate `{id,targetType,track?,expectedRevision,confirmMigration:true}` 只显式迁入旧规则原作用域，
+  保留原行与迁入引用，重试幂等。尚未确认的适用旧规则返回 `privacy_legacy_rule_migration_required`；
+  不支持类型具名拒绝；全局 disabled 列表迁入需 `enable:true` 明确启用。
+  若公共全局文件已更新但原 DB 记录失败，返回 `privacy_migration_record_pending`，应按同一选择重试，不假称全事务完成。
+- scope-rules-export `{scope,contextId?|sourceId?,password}`；scope-rules-import
+  `{scope,contextId?|sourceId?,expectedRevision,password,contentBase64,mode:'merge'|'replace',confirmTarget:true}`。
+  包内 ID/来源不自动决定落点；merge 只补，replace 明确替换，跨名单冲突由公开 owner 整笔拒绝。
+- backup-scope 仅列 P 拥有的两个原 SQLite DB、受控 sources、data-compliance/tasks 与清单明确的全局规则文件。
+  `derivedRules.include:false,rebuildable:true`；不备份 OS key 或整棵独立引擎 private vault。
+  无公开映射/签署备份契约时，恢复引用保持 unavailable/interrupted 并要求当前复核，不能伪造可还原。
 - `engine.configured` 仅代表软件接入。`deliveryReady:false` 直到真实当前签署交付；
   `documents.readiness` / engine-readiness 使用公开 doctor 的 NER/ORT 状态，不读取私有模型或映射实现。
   无可分发 NER 模型时明确 model_unavailable：可打开人工复核，但当前公开 owner 拒绝签署交付。
@@ -318,7 +337,7 @@ Windows 取消仅终止记录中的自有 PID 进程树并等真实退出；停�
 真实 vendor 兜底明确 `executionMode:'local-fallback',partial:true`；`modelApplied:'UNKNOWN'`，不冒充完整审查质量。
 
 验证入口：`probe-175-privacy-rules`（真实公开 CLI 16 项）、`probe-175-privacy-vault`（真实 Dsh/原生旧钥匙密文兼容 12 项）、
-`probe-175-privacy-control`（来源/并发/取消/中断/待发密文 31 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 27 项）、
+`probe-175-privacy-control`（来源/并发/取消/中断/待发密文/backup scope 32 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 27 项）、
 `probe-175-model-boundary <root> --staged`（无母树模型拒交付 7 项）；原格式回归 `probe-privacy-document-review`。
 其中预置签署交付协议夹具与真实未签任务分开；不调用 decision/apply/sign 伪造人审。
 真手工签字、专业质量、生产数据/OS 安装迁移及统一候选门禁仍 NOT_RUN；R 42 行退役与全部 S/IPC 消费者由主集成后另验。
@@ -330,10 +349,12 @@ Windows 取消仅终止记录中的自有 PID 进程树并等真实退出；停�
 `{ok,dataBase64,contentType,filename}` 四字段原生二进制回执，失败不冒充已保存。
 原生配置沿 `getAnonymizerConfiguration()/setAnonymizerConfiguration()` 同一 PluginManifestOwner，
 保存需提权和明确重启确认，且 `reconnectRuntime({forceRestart:true}).ready===true` 后才提示服务就绪。
-正常浏览器 `probe-175-privacy-ui <legalStage>` 26 项：P/client/G2/SQLite、实际无模型 CLI 与 Python 进程均真实，
+正常浏览器 `probe-175-privacy-ui <legalStage>` 28 项：P/client/G2/SQLite、实际无模型 CLI 与 Python 进程均真实，
 原生配置及二进制 IPC 在该浏览器探针中为合成服务桥；与主集成实际 native IPC 证据区分。
 vault 探针使用已冻结旧格式规范的标准 crypto/SQLite oracle（出处 b092a42ac96add0eecd35e87615f570bf60c08fb），
 不再 import 已退役 R 的源码或 dist，12 项旧格式兼容断言保留。
+三作用域 `probe-175-privacy-scopes <legalStage>` 当前27项，真实公开CLI/原DB加密与复核面板，未执行人审签字。
+原生配置回执 nativeAudit.recorded=false 显示“设置已保存，操作日志未落账”partial，不冒充全成功。
 
 ## Third-party notices（批5-01 登记，2026-11-21）
 
