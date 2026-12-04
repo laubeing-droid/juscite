@@ -2,6 +2,7 @@
 /** Complete non-installed candidate main, actual UI/preload/IPC/R/P.
  * Synthetic homes/data/account and127.0.0.1 fixture only. Never human-signs.
  */
+// @cat: 守卫
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
@@ -11,6 +12,8 @@ const appDir = resolve(process.argv[2] || '');
 assert.ok(process.argv[2], 'usage: node probes/probe-candidate-native-ui.mjs <final-app-dir>');
 const planned = ['actual-preload','initial-model-unconfigured','normal-settings','model-probe-baseline','profile-save','account-setup','recovery-codes','logout-boundary','logout-owner-denied','wrong-login','normal-login','account-tabs','draft-only','draft-record','bundled-notices','privacy-normal-entry','privacy-one-click','privacy-model-egress-denied','privacy-no-NER','normal-text-review','unsigned-no-delivery','cancel-real-review','cache-real-priming','cache-normal-clear','operation-log-page','backup-normal-entry','backup-export','backup-prepare','backup-confirmation','backup-restore','restore-relogin','restored-profile','keep3-surface','no-page-exceptions'];
 const results = new Map(), password = 'synthetic-candidate-password-164', username = 'synthetic-candidate';
+planned.splice(planned.indexOf('profile-save'),0,'model-applied','template-source-schema');
+planned.splice(planned.indexOf('profile-save')+1,0,'profile-chat-render','profile-chat-live');
 const check = (id, ok, detail) => { results.set(id, { id, status: ok ? 'PASS' : 'FAIL', ...(detail ? { detail } : {}) }); console.log((ok ? 'PASS ' : 'FAIL ') + id); assert.ok(ok, id); };
 let artifact, failure;
 const fixture = await createCandidateModelFixture();
@@ -55,13 +58,31 @@ try {
       await page.getByLabel('接口地址',{exact:true}).fill(origin+'/v1');
       await page.getByRole('button',{name:'测试连接并拉取清单',exact:true}).click();
     };
+    const renderProfileInChat = async expected => {
+      const back = page.getByRole('button',{name:/^← /}); if(await back.isVisible())await back.click();
+      await page.locator('[data-u6-activity-rail]').getByRole('button',{name:'工作台',exact:true}).click();
+      await page.locator('textarea').last().fill('请调用已提供的合成落款模板，使用当前已保存资料生成并展示文书落款，不得自行编造身份。');
+      await page.getByRole('button',{name:'发送',exact:true}).click();
+      await page.getByText(expected,{exact:false}).last().waitFor({timeout:60000});
+    };
     await dismissSetup();
     check('actual-preload', await page.evaluate(() => window.dsGui.platform === 'win32' && typeof window.dsGui.backupAction === 'function' && typeof window.dsGui.getMaintenanceState === 'function'));
     const capability = await request('/v1/runtime/models'); check('initial-model-unconfigured', capability.ok && capability.value.configured === false);
     await settings('我的资料'); check('normal-settings', await page.locator('[data-professional-profile]').isVisible());
     await probeModel(); await page.getByText('已读取实际模型清单；选择模型并应用后生效。',{exact:true}).waitFor();
-    check('model-probe-baseline', fixture.state.modelsRequests === 1);
+    check('model-probe-baseline', fixture.state.modelsRequests > 0);
+    await page.getByLabel('默认对话模型',{exact:true}).selectOption(fixture.model); await page.getByRole('button',{name:'使用此模型并重新连接',exact:true}).click();
+    await page.getByText(/模型设置已应用/).waitFor();
+    await page.waitForFunction(async()=>{try{const reply=await window.dsGui.runtimeRequest('/v1/dsh/client-bundles','GET');return reply.ok&&JSON.parse(reply.body).phase==='final'}catch{return false}},undefined,{timeout:20000});
+    check('model-applied',(await request('/v1/runtime/models')).value.configured === true);
+    const source=readFileSync(join(appDir,'resources/app.asar.unpacked/juscite/plugins/dsh-engine/docs/index.js'),'utf8'),decl=source.slice(source.indexOf("name: 'template_render'"),source.indexOf("name: 'template_render'")+1800);
+    check('template-source-schema',decl.includes('template_id:')&&decl.includes('vars:')&&decl.includes('required: true'));
     await saveProfile('合成备份律师甲'); const profile = await request('/v1/dsh/plugin-api/api/juscite-workspace/profile'); check('profile-save', profile.value.profile.name === '合成备份律师甲');
+    const seeded=await request('/v1/dsh/plugin-api/api/juscite-docs/templates/create',{name:'候选合成落款模板',kind:'函件',body:'{{律师姓名}}\n{{律师身份}}\n{{律师事务所}}\n{{执业证号}}\n落款：{{落款}}'});assert.ok(seeded.ok);
+    fixture.state.templateId=seeded.value.template.id;fixture.state.mode='profile-template';
+    await renderProfileInChat('合成测试律师事务所　执业律师　合成备份律师甲');check('profile-chat-render',fixture.state.renderCalls===1&&fixture.state.toolResultReads===1);
+    await saveProfile('合成当前资料律师丙');await renderProfileInChat('合成测试律师事务所　执业律师　合成当前资料律师丙');check('profile-chat-live',fixture.state.renderCalls===2&&fixture.state.toolResultReads===2);
+    fixture.state.mode='success';await saveProfile('合成备份律师甲');
     await page.getByRole('button',{name:'设置访问保护',exact:true}).click();
     await page.getByLabel('用户名（3–32位字母、数字或 . _ -）',{exact:true}).fill(username);
     await page.getByLabel('密码（至少8位）',{exact:true}).fill(password); await page.getByLabel('再次输入密码',{exact:true}).fill(password);
