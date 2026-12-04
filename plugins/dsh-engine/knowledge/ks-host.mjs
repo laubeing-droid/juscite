@@ -131,12 +131,14 @@ export class KsHost {
       LLM_API_KEY: this.cfg.llm.apiKey,
       LLM_MODEL: this.cfg.llm.model,
     };
+    console.error(`[juscite-knowledge-phase] spawn-before at=${Date.now()} pid=${process.pid}`);
     const child = spawn(ksExecPath(), [KS_ENTRY], {
       cwd: KS_DIR, // ks/node_modules 外置闭包相对解析（better-sqlite3/@hono/node-server）
       env,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       windowsHide: true,
     });
+    console.error(`[juscite-knowledge-phase] spawn-returned at=${Date.now()} pid=${process.pid} childPid=${child.pid ?? 0}`);
     this.child = child;
     // In the pinned Windows Node build, explicit IPC disconnect can leave the
     // aggregate 'close' event pending after exit=0 and stderr.closed=true.
@@ -161,14 +163,20 @@ export class KsHost {
       this.deadReason = `ks sidecar exited (pid=${child.pid} code=${code})`;
     });
     const t0 = Date.now();
+    let readyFileSeen = false;
     for (;;) {
       if (this.deadReason) throw unreachable(`start failed: ${this.deadReason}`);
       if (existsSync(this.readyFile)) {
+        if (!readyFileSeen) {
+          readyFileSeen = true;
+          console.error(`[juscite-knowledge-phase] ready-file-first-seen at=${Date.now()} pid=${process.pid}`);
+        }
         const bound = Number(readFileSync(this.readyFile, 'utf8').trim());
         if (Number.isInteger(bound) && bound > 0) this.port = bound;
       }
       if (this.port > 0 && await this.health()) {
         this.ready = true;
+        console.error(`[juscite-knowledge-phase] health-passed at=${Date.now()} pid=${process.pid}`);
         return { pid: child.pid, port: this.port };
       }
       if (Date.now() - t0 > READY_TIMEOUT_MS) {

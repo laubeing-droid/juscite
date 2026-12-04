@@ -56,7 +56,9 @@ export const inject = ['tools', 'connection']
  *   logLevel/llm{baseUrl,apiKey,model,protocol}）。
  */
 export async function apply(ctx, config) {
+  console.error(`[juscite-knowledge-phase] apply-enter at=${Date.now()} pid=${process.pid}`);
   const ks = new KsHost(normalizeKsConfig(config), domain => ctx.connection.assertOutbound(domain));
+  console.error(`[juscite-knowledge-phase] start-before at=${Date.now()} pid=${process.pid}`);
   await ks.start();
   for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
