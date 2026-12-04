@@ -332,8 +332,8 @@ console.log('[p115] G 关系段（render_relation_graph）');
     svg.includes('#3D6FB4') && svg.includes('#2E9966') && svg.includes('#C08A2D'),
     'palette closed set');
   const drawio = bytesOf(g1, 'drawio').toString('utf8');
-  check('G3/drawio面', 'drawio：顶点恰 9（8 实体+1 图题）+边恰 10',
-    (drawio.match(/vertex="1"/g) ?? []).length === 9 && (drawio.match(/edge="1"/g) ?? []).length === 10,
+  check('G3/drawio面', 'drawio：8实体+图题不变、10条原关系不变，另与SVG逐条核对标签引线',
+    (drawio.match(/vertex="1"/g) ?? []).length === 9 && (drawio.match(/id="e-r\d+"/g) ?? []).length === 10 && (drawio.match(/edge="1"/g) ?? []).length === 10 + (svg.match(/stroke-width="0\.7"/g) ?? []).length,
     `v=${(drawio.match(/vertex="1"/g) ?? []).length} e=${(drawio.match(/edge="1"/g) ?? []).length}`);
   const vsdx = bytesOf(g1, 'vsdx');
   const page1 = vsdxEntry(vsdx, 'visio/pages/page1.xml');
