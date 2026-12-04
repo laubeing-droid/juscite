@@ -16,10 +16,17 @@ const self = fileURLToPath(import.meta.url), repo = fileURLToPath(new URL('..', 
 const formats = ['txt', 'docx', 'doc', 'xlsx', 'xls', 'pdf', 'png', 'jpg', 'jpeg'];
 if (process.argv[2] !== '--worker') {
   const [stage, node, corpusManifest, ...extra] = process.argv.slice(2);
-  assert.ok(!extra.length || extra.length === 2 && extra[0] === '--local-engine-root' && isAbsolute(extra[1]), 'optional --local-engine-root requires an absolute existing local package');
-  const localEngineRoot = extra[1] || '';
+  const options = {};
+  for (let i = 0; i < extra.length; i += 2) {
+    assert.ok(['--local-engine-root', '--observe-ms', '--only-format'].includes(extra[i]) && extra[i + 1] && options[extra[i]] === undefined, 'expected unique option/value pairs');
+    options[extra[i]] = extra[i + 1];
+  }
+  const localEngineRoot = options['--local-engine-root'] || '', observeMs = Number(options['--observe-ms'] || 45000), onlyFormat = options['--only-format'] || '';
+  assert.ok(!localEngineRoot || isAbsolute(localEngineRoot), '--local-engine-root requires an absolute existing local package');
+  assert.ok(Number.isSafeInteger(observeMs) && observeMs > 0, '--observe-ms requires positive integer milliseconds');
+  assert.ok(!onlyFormat || formats.includes(onlyFormat), '--only-format must name one declared extension');
   assert.ok([stage, node, corpusManifest].every(path => path && isAbsolute(path)),
-    'usage: node probes/probe175-public-format-matrix.mjs <absolute-public-stage> <absolute-node26> <absolute-synthetic-corpus-manifest> [--local-engine-root <absolute-local-package>]');
+    'usage: node probes/probe175-public-format-matrix.mjs <absolute-public-stage> <absolute-node26> <absolute-synthetic-corpus-manifest> [--local-engine-root <absolute-local-package>] [--observe-ms <milliseconds>] [--only-format <extension>]');
   assert.ok(existsSync(join(stage, 'juscite-public-anonymizer-runtime.json')), 'supplied legal public stage receipt required');
   const out = join(repo, 'probes/out'); mkdirSync(out, { recursive: true });
   const root = mkdtempSync(join(out, 'p175-public-formats-'));
@@ -29,7 +36,7 @@ if (process.argv[2] !== '--worker') {
   }
   Object.assign(env, { JUSCITE_SKIP_LOCAL_ENV: '1', PYTHONDONTWRITEBYTECODE: '1' });
   console.log('ARTIFACTS=' + root);
-  const child = spawn(node, [self, '--worker', root, stage, corpusManifest, localEngineRoot], { env, cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(node, [self, '--worker', root, stage, corpusManifest, localEngineRoot, String(observeMs), onlyFormat], { env, cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', chunk => { stdout += chunk; process.stdout.write(chunk); });
   child.stderr.on('data', chunk => { stderr += chunk; process.stderr.write(chunk); });
@@ -39,7 +46,8 @@ if (process.argv[2] !== '--worker') {
   writeFileSync(join(root, 'worker-exit.json'), JSON.stringify({ pid: child.pid, ...exit }, null, 2));
   process.exitCode = exit.code ?? 1;
 } else {
-  const [root, stage, corpusPath, localEngineRoot] = process.argv.slice(3), localMode = Boolean(localEngineRoot);
+  const [root, stage, corpusPath, localEngineRoot, observation, onlyFormat] = process.argv.slice(3), localMode = Boolean(localEngineRoot), observeMs = Number(observation);
+  const selectedFormats = onlyFormat ? [onlyFormat] : formats;
   assert.ok(Number(process.versions.node.split('.')[0]) >= 26 && !process.versions.electron, 'actual Node26 worker required');
   const corpus = JSON.parse(readFileSync(corpusPath, 'utf8'));
   assert.ok(corpus.schema === 'production-multiformat-corpus-v1' && corpus.syntheticOnly === true, 'explicit synthetic source provenance required');
@@ -95,7 +103,7 @@ if (process.argv[2] !== '--worker') {
   const rules = createPrivacyRulesOwner(configuration);
   const service = createPrivacyService({ documentReview: configuration, requestOwner: () => async path => path.includes('airplane.gate') ? { enabled: true } : { configured: true, engine: 'local' } });
   const planned = [ ...(localMode ? ['local-native-connection', 'local-native-manifest-readback', 'local-native-private-data-roots', 'local-engine-NER-ORT-ready'] : ['public-stage-no-private-NER']),
-    ...formats.flatMap(format => ['start', 'actual-outcome', 'unsigned-denied', ...(localMode ? ['unsigned-close-no-output', 'original-preserved'] : []), 'cancel', 'process-cleanup'].map(step => format + '/' + step)), 'owned-work-disposed'];
+    ...selectedFormats.flatMap(format => ['start', 'actual-outcome', 'unsigned-denied', ...(localMode ? ['unsigned-close-no-output', 'original-preserved'] : []), 'cancel', 'process-cleanup'].map(step => format + '/' + step)), 'owned-work-disposed'];
   const results = new Map(), matrix = []; let readiness, failure;
   const check = (id, ok, detail) => { results.set(id, { id, status: ok ? 'PASS' : 'FAIL', detail }); console.log((ok ? 'PASS ' : 'FAIL ') + id); assert.ok(ok, id); };
   const call = async (action, input) => {
@@ -131,22 +139,25 @@ if (process.argv[2] !== '--worker') {
     if (localMode) check('local-engine-NER-ORT-ready', readiness.configured && readiness.nerAvailable && readiness.runtimeAvailable && readiness.deliveryPrerequisitesAvailable && readiness.modelOrigin === 'master', readiness);
     else check('public-stage-no-private-NER', readiness.configured && readiness.modelOrigin === 'none' && readiness.reason === 'model_unavailable' && readiness.deliveryPrerequisitesAvailable === false, readiness);
     await rules.apply({ revision: 0, blacklist: { add: ['SYNTHETIC-PUBLIC-FORMAT-MATRIX-175'] } });
-    for (const fixture of fixtures) {
+    for (const fixture of fixtures.filter(row => selectedFormats.includes(row.format))) {
       const format = fixture.format, input = { fileName: 'synthetic.' + format, contentBase64: readFileSync(fixture.input).toString('base64') };
       const row = { format, fixture, startedAt: new Date().toISOString(), observations: [], modelAvailability: readiness, formatParsing: 'UNVERIFIED', sanitization: 'NOT_RUN', humanSignature: 'NOT_RUN', restoration: 'NOT_RUN', processScope: 'observed direct children of this synthetic worker; no whole-machine scan or historical PID termination' };
       matrix.push(row);
       try {
+        const submittedAt = performance.now();
         row.started = await call(format === 'txt' ? 'review-submit' : 'document-submit', input);
         check(format + '/start', row.started.http === 200 && typeof row.started.documentId === 'string' && row.started.deliveryAvailable === false, row.started);
         const id = row.started.documentId; row.childrenAfterStart = directChildren();
-        const deadline = Date.now() + 45000;
+        const deadline = Date.now() + observeMs;
         do {
           row.outcome = await call('document-status', { documentId: id });
           if (!row.observations.length || JSON.stringify(row.observations.at(-1).state) !== JSON.stringify(row.outcome)) row.observations.push({ at: new Date().toISOString(), state: row.outcome });
           if (['review_required', 'failed'].includes(row.outcome.status)) break;
           await new Promise(done => setTimeout(done, 100));
         } while (Date.now() < deadline);
+        row.outcomeAfterSubmitMs = Math.round(performance.now() - submittedAt);
         if (row.outcome.status === 'review_required') {
+          row.reviewUrlObservedAfterSubmitMs = row.outcomeAfterSubmitMs;
           const panel = await fetch(row.outcome.reviewUrl, { redirect: 'error', signal: AbortSignal.timeout(3000) });
           row.panelHttp = panel.status; await panel.arrayBuffer();
           if (localMode) {
@@ -212,7 +223,8 @@ if (process.argv[2] !== '--worker') {
     const checks = planned.map(id => results.get(id) || { id, status: 'NOT_RUN' });
     writeFileSync(join(root, 'result.json'), JSON.stringify({ stage, localEngineRoot: localEngineRoot || undefined, mode: localMode ? 'local-package-connection' : 'default-public-stage', nativeEvidence: localMode ? nativeEvidence : undefined, node: process.execPath, nodeVersion: process.versions.node, fixtureManifest: corpusPath, actualStage: true,
       scope: 'P lifecycle safety of real binary submissions; M21 is an explicit fixture. No fake NER, signing, decision, model copy, parse/recognition accuracy or delivered binary certification.',
-      readiness, workerConsoleHosts, formats: matrix, checks, planned: planned.length, error: failure?.message }, null, 2));
+      readiness, workerConsoleHosts, observeMs, selectedFormats, ownedProcesses: [...processRecords].map(([documentId, process]) => ({ documentId, ...process })),
+      formats: matrix, checks, planned: planned.length, error: failure?.message }, null, 2));
     const counts = status => checks.filter(row => row.status === status).length;
     console.log(`RESULT PASS=${counts('PASS')} FAIL=${counts('FAIL')} NOT_RUN=${counts('NOT_RUN')}/${planned.length}; actual format parsing/de-identification/human signature remain separately qualified`);
     process.exitCode = failure || counts('FAIL') || counts('NOT_RUN') ? 1 : 0;
