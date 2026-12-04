@@ -2,7 +2,7 @@
 /** Current P crypto/package/pending regressions missing from canonical scope coverage.
  * Old 66 static slots remain individually mapped in retired-contracts.json; no full old endpoint equivalence.
  * Explicit approved engine code only; all rule files/vaults/keychain/account material are synthetic and temporary.
- * @cat: 机制
+ * @cat: 守卫
  */
 import assert from'node:assert/strict';import{spawnSync}from'node:child_process';import{mkdtempSync,readFileSync,existsSync,rmSync}from'node:fs';import{join,dirname,resolve}from'node:path';import{tmpdir}from'node:os';import{fileURLToPath}from'node:url';
 const self=fileURLToPath(import.meta.url),repo=fileURLToPath(new URL('..',import.meta.url));

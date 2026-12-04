@@ -2,7 +2,7 @@
 /** Current P explicit offline runtime. Old 18 normal pip assertions plus crash guard are retained
  * individually in retired-contracts.json at sourceCommit 2e6bb5af, never counted PASS here.
  * No package installation or public network requests.
- * @cat: 机制
+ * @cat: 守卫
  */
 import assert from 'node:assert/strict';import{spawnSync}from'node:child_process';import{mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,readdirSync}from'node:fs';import{tmpdir}from'node:os';import{join,dirname,resolve}from'node:path';import{fileURLToPath,pathToFileURL}from'node:url';
 const self=fileURLToPath(import.meta.url),repo=fileURLToPath(new URL('..',import.meta.url));
