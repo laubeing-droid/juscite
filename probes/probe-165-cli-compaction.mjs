@@ -9,6 +9,7 @@ import {mkdirSync,mkdtempSync,writeFileSync} from 'node:fs'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 const repo=fileURLToPath(new URL('..',import.meta.url)),app=resolve(process.argv[2]||''),dist=resolve(process.argv[3]||join(app,'resources/app.asar.unpacked/juscite/dist'))
+const hotAgent=process.argv.includes('--hot-agent'),hotChecks=[]
 assert.ok(process.argv[2],'usage: probe-165-cli-compaction.mjs <app-dir> [runtime-dist]')
 mkdirSync(join(repo,'probes/out'),{recursive:true});const root=mkdtempSync(join(repo,'probes/out/p165-cli-'))
 console.log('ARTIFACTS='+root)
@@ -16,9 +17,10 @@ const {openStore}=await import(pathToFileURL(join(dist,'store/db.js')).href),sto
 const requests=[],pending=new Map(),summaryText='FACT-165-PRESERVE：原件可回查，不删除原始记录。'
 let passed=0,failed=0,sequence=0
 const check=(name,ok,detail='')=>{ok?passed++:failed++;console.log((ok?'PASS ':'FAIL ')+name+(detail?' :: '+detail:''))}
+const checkHot=(name,ok,detail='')=>{hotChecks.push({name,ok});console.log((ok?'PASS ':'FAIL ')+name+(detail?' :: '+detail:''))}
 const text=body=>body.messages.map(m=>typeof m.content==='string'?m.content:JSON.stringify(m.content)).join('\n')
 const wait=async(fn,label,ms=12000)=>{const deadline=Date.now()+ms;while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,25))}throw Error('timeout '+label)}
-for(const id of ['auto','manual','busy','model','input']){
+for(const id of ['auto','manual','busy','model','input',...(hotAgent?['hot']:[])]){
  store.createThread({id,title:'合成压缩 '+id,status:'idle',mode:'agent'})
  for(let i=0;i<6;i++){
   const turn=id+'-h'+i;store.createTurn({id:turn,thread_id:id,status:'completed',created_at:i+1})
@@ -28,7 +30,7 @@ for(const id of ['auto','manual','busy','model','input']){
 const provider=createServer(async(req,res)=>{
  try{
   assert.equal(req.url,'/chat/completions');const chunks=[];for await(const chunk of req)chunks.push(chunk)
-  const bytes=Buffer.concat(chunks),body=JSON.parse(bytes),content=text(body),id=[...content.matchAll(/THREAD=(auto|manual|busy|model|input)/g)].at(-1)?.[1],summary=content.includes('会话压缩助手'),record={id,summary,bytes:bytes.length,body};requests.push(record)
+  const bytes=Buffer.concat(chunks),body=JSON.parse(bytes),content=text(body),id=[...content.matchAll(/THREAD=(auto|manual|busy|model|input|hot)/g)].at(-1)?.[1],summary=content.includes('会话压缩助手'),record={id,summary,bytes:bytes.length,body};requests.push(record)
   const reply=()=>{
    if(res.destroyed)return
    const tool=!summary&&id==='model'&&body.messages.at(-1)?.role!=='tool'&&!requests.slice(0,-1).some(r=>r.id==='model'&&!r.summary)
@@ -70,6 +72,21 @@ try{
  check('covered-originals-do-not-retrigger-auto-summary',summaryRows('auto').length===1&&store.getItem('auto-h0-user')?.text.includes('HISTORY=0'))
  turn=await start('input','large-current');await terminal(turn)
  check('current-input-counts-without-being-folded',comps('input').length===1&&summaryRows('input').length===1&&text(rows('input').at(-1).body).includes('入'.repeat(40000))&&!comps('input')[0].sourceItemIds.includes(store.listItemsOfTurn(turn).find(i=>i.kind==='user_message')?.id))
+ if(hotAgent){
+  // SQL-seeded cold Agents cannot reveal a stale in-memory view. Keep two
+  // actual Agents alive before both idle HTTP compaction paths.
+  turn=await start('manual','warm');await terminal(turn)
+  turn=await start('hot','warm');await terminal(turn)
+  const beforeHot=rows('hot').at(-1)
+  const hot=await api('/v1/threads/hot/compact',{reason:'synthetic hot Agent compact'})
+  checkHot('idle-hot-thread-route-persists-Pi-summary',hot.status===200&&hot.json.replacedTokens>0&&comps('hot')[0]?.summarySource==='pi-stream'&&summaryRows('hot').length===1)
+  turn=await start('hot','after');await terminal(turn)
+  const afterHot=rows('hot').at(-1),afterText=text(afterHot.body)
+  checkHot('idle-hot-next-wire-replaces-folded-prefix',afterHot.bytes<beforeHot.bytes&&afterText.includes(summaryText)&&!afterText.includes('HISTORY=0')&&afterText.includes('HISTORY=5'),JSON.stringify({beforeBytes:beforeHot.bytes,afterBytes:afterHot.bytes,summary:afterText.includes(summaryText),oldPrefix:afterText.includes('HISTORY=0')}))
+  checkHot('idle-hot-current-once-originals-retained',afterText.split('CURRENT=after').length-1===1&&store.getItem('hot-h0-user')?.text.includes('HISTORY=0'))
+  turn=await start('manual','unaffected');await terminal(turn)
+  checkHot('other-hot-thread-remains-uncompacted',text(rows('manual').at(-1).body).includes('HISTORY=0')&&!text(rows('manual').at(-1).body).includes(summaryText)&&summaryRows('manual').length===0)
+ }
  const manual=await api('/v1/runtime/compress-context',{threadId:'manual',mode:'aggressive',keep_recent:2})
  turn=await start('manual','after');await terminal(turn)
  check('idle-manual-uses-real-CLI-Pi-summary',manual.status===200&&manual.json.replaced_tokens>0&&comps('manual')[0]?.summarySource==='pi-stream'&&summaryRows('manual').length===1&&text(rows('manual').at(-1).body).includes(summaryText))
@@ -91,4 +108,6 @@ try{
  let timer;try{await Promise.race([closed,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('owned CLI shutdown exceeded 10s')),10000)})])}catch(error){child.kill();await closed;throw error}finally{clearTimeout(timer);provider.closeAllConnections();await new Promise(done=>provider.close(done));writeFileSync(join(root,'runtime.stdout.log'),stdout);writeFileSync(join(root,'runtime.stderr.log'),stderr);writeFileSync(join(root,'requests.json'),JSON.stringify(requests.map(({body,...row})=>row),null,2))}
 }
 check('normal-async-shutdown',child.exitCode===0)
-console.log(`PROBE-165-CLI-COMPACTION: ${passed}/${passed+failed} PASS`);process.exitCode=failed?1:0
+console.log(`PROBE-165-CLI-COMPACTION: ${passed}/${passed+failed} PASS`)
+if(hotAgent)console.log(`PROBE-165-HOT-AGENT: ${hotChecks.filter(row=>row.ok).length}/${hotChecks.length} PASS`)
+process.exitCode=failed||hotChecks.some(row=>!row.ok)?1:0

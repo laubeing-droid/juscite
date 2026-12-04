@@ -405,7 +405,7 @@ export class PiDelegate implements TurnDelegate {
   /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。
    * #165 S4.2 ⑧：空闲 Pi 对象定期退掉（JUSCITE_PI_IDLE_EVICT_MS，缺省 10 分钟，
    * 活跃回合线程豁免），重开以已提交投影恢复。 */
-  private readonly agents = new Map<string, { agent: Agent; lastUsed: number }>();
+  private readonly agents = new Map<string, { agent: Agent; lastUsed: number; compactionId?: string }>();
   private readonly live = new Map<string, LiveTurn>(); // by runtime turn id
   /** Agent 空闲前到达的 steer（execute 装配窗） */
   private readonly steerBuffer = new Map<string, AgentMessage[]>();
@@ -513,6 +513,7 @@ export class PiDelegate implements TurnDelegate {
 
   private async agentFor(threadId: string, models: MutableModels, signal: AbortSignal): Promise<Agent | undefined> {
     let entry = this.agents.get(threadId);
+    const created = !entry;
     if (!entry) {
       if (!this.bundle) throw new Error(this.opts.unconfiguredReason ?? 'model not configured');
       const { Agent } = await import('@earendil-works/pi-agent-core');
@@ -534,14 +535,23 @@ export class PiDelegate implements TurnDelegate {
       });
       entry = { agent, lastUsed: Date.now() };
       this.agents.set(threadId, entry);
-      // #165 S4.2 ⑧：重开以已提交投影恢复——Juscite SQLite 是唯一持久业务账，
-      // Agent 只持当前活跃模型上下文投影（已提交用户/助理消息、结构化工具对、
-      // 生效压缩摘要、附件定位；不复制引擎专有推理签名到不匹配的模型）。
-      const projected = this.projectThreadMessages(threadId);
-      if (projected.length > 0) agent.state.messages = projected;
+    }
+    // Idle HTTP compaction commits outside this Agent's request hooks. A warm
+    // Agent must adopt that same committed boundary before its next prompt.
+    const compactionId = this.committedThreadItems(threadId).filter((item) => item.kind === 'compaction').at(-1)?.id;
+    if (created || entry.compactionId !== compactionId) {
+      entry.agent.state.messages = this.projectThreadMessages(threadId);
+      entry.compactionId = compactionId;
     }
     entry.lastUsed = Date.now();
     return entry.agent;
+  }
+
+  private committedThreadItems(threadId: string, excludeTurnId?: string): TurnItem[] {
+    if (!this.store) return [];
+    return this.store.listTurnsOfThread(threadId)
+      .filter((turn) => turn.status !== 'queued' && turn.status !== 'running' && turn.id !== excludeTurnId)
+      .flatMap((turn) => this.store!.listItemsOfTurn(turn.id));
   }
 
   /**
@@ -562,11 +572,7 @@ export class PiDelegate implements TurnDelegate {
     const api = piApiForEndpointFormat(settings?.endpointFormat ?? 'chat_completions');
     const provider = this.bundle?.providerId ?? 'juscite-pi';
     const modelId = settings?.model ?? 'unknown';
-    const committedTurns = store
-      .listTurnsOfThread(threadId)
-      .filter((t) => t.status !== 'queued' && t.status !== 'running' && t.id !== excludeTurnId);
-    const items: TurnItem[] = [];
-    for (const t of committedTurns) items.push(...store.listItemsOfTurn(t.id));
+    const items = this.committedThreadItems(threadId, excludeTurnId);
     let lastCompIdx = -1;
     for (let i = items.length - 1; i >= 0; i -= 1) {
       if (items[i]!.kind === 'compaction') {
