@@ -2367,6 +2367,7 @@ img.ds-model-brand-dot {
 
   .chat-topbar-actions {
     width: 100%;
+    justify-content: flex-start;
     overflow-x: auto;
   }
 }
