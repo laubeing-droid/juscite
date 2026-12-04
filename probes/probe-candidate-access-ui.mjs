@@ -90,11 +90,12 @@ try {
     dialog = await account('登录口令'); await label('当前密码（重新验证）', dialog).fill('not-the-current-synthetic-password'); await label('新密码（至少8位）', dialog).fill(passwordB); await label('确认新密码', dialog).fill(passwordB); await button('提交', dialog).click();
     await dialog.getByRole('alert').filter({ hasText: '用户名、密码或验证资料不正确' }).waitFor();
     check('password-current-required', JSON.parse(readFileSync(accountPath, 'utf8')).password.digest === firstAccount.password.digest);
+    peerCookie = await peerLogin(passwordA); const passwordPeerBefore = await peer(cases, undefined, peerCookie);
     await label('当前密码（重新验证）', dialog).fill(passwordA); await saved(dialog);
     const changed = JSON.parse(readFileSync(accountPath, 'utf8'));
     check('password-form', (await state()).authenticated && changed.password.salt !== firstAccount.password.salt && !readFileSync(accountPath, 'utf8').includes(passwordB));
-    check('password-revokes-peer', (await peer(cases, undefined, peerCookie)).status === 401 && (await peer(prefix + 'login', { username: renamed, password: passwordA })).status === 401);
-    peerCookie = await peerLogin(passwordB);
+    const passwordPeerAfter = await peer(cases, undefined, peerCookie), oldPasswordLogin = await peer(prefix + 'login', { username: renamed, password: passwordA });
+    check('password-revokes-peer', passwordPeerBefore.status === 200 && passwordPeerAfter.status === 401 && oldPasswordLogin.status === 401, { beforeStatus: passwordPeerBefore.status, afterStatus: passwordPeerAfter.status, oldPasswordStatus: oldPasswordLogin.status });
     dialog = await account('密保找回');
     for (let i = 1; i <= 3; i++) { await label('密保问题' + i, dialog).fill('合成问题' + i); await label('密保答案' + i, dialog).fill('Synthetic Answer ' + i); }
     await label('当前密码（重新验证）', dialog).fill(passwordB); await saved(dialog);
@@ -104,10 +105,12 @@ try {
     await dialog.getByRole('tab', { name: '找回策略', exact: true }).click();
     const deniedPolicy = await request(prefix + 'recovery-policy', { policy: 'questions-recovery-code' });
     check('policy-requires-stepup', deniedPolicy.status === 403 && deniedPolicy.value.error === 'access_step_up_required' && (await state()).recoveryPolicy === 'offline');
+    peerCookie = await peerLogin(passwordB); const policyPeerBefore = await peer(cases, undefined, peerCookie);
     await label('找回要求', dialog).selectOption('questions-recovery-code'); await label('当前密码（重新验证）', dialog).fill(passwordB); const policyBefore = Date.now(); await saved(dialog);
     const policy = await state();
     check('policy-form-stepup', policy.recoveryPolicy === 'questions-recovery-code' && policy.stepUp && policy.stepUpExpiresAt >= policyBefore + 900000 && policy.stepUpExpiresAt <= Date.now() + 900000);
-    check('policy-revokes-peer', (await peer(cases, undefined, peerCookie)).status === 401);
+    const policyPeerAfter = await peer(cases, undefined, peerCookie);
+    check('policy-revokes-peer', policyPeerBefore.status === 200 && policyPeerAfter.status === 401, { beforeStatus: policyPeerBefore.status, afterStatus: policyPeerAfter.status });
     await logout(); await loginAttempt(renamed, passwordB, '', true); await loggedIn();
     await button('应用', page.locator('[data-u6-activity-rail]')).click(); await page.locator('[data-app-drawer-row="plugin:juscite-calculators"]').click();
     const calculate = async () => { await label('诉讼标的额（元）').fill('100000.00'); await button('试算并保存').click(); await page.getByText('试算已保存到本机', { exact: true }).waitFor(); await button('本机历史').click(); };
