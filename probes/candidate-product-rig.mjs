@@ -3,6 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,6 +30,7 @@ export async function withCandidatePage(appDirectory, task) {
   let stdout = '', stderr = '', browser, page, cdp, childClosed = false, failure;
   const child = spawn(executable, ['--user-data-dir=' + join(root, 'shell'), '--remote-debugging-port=0'], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   mark('spawn', { pid: child.pid });
+  console.log('CANDIDATE_PID=' + child.pid);
   const closed = new Promise(done => child.once('close', (code, signal) => { childClosed = true; mark('close', { code, signal }); done(); }));
   child.once('error', error => { failure ||= error; mark('spawn-error', { message: error.message }); });
   child.stdout.on('data', chunk => { stdout += chunk; });
@@ -106,7 +108,7 @@ export async function withCandidatePage(appDirectory, task) {
       catch (error) {
         failure ||= error;
         // Emergency cleanup of this exact spawned tree only; never image-name kill.
-        if (!childClosed && child.pid) { const result = spawnSync(join(env.SystemRoot || env.WINDIR, 'System32/taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { env, windowsHide: true, encoding: 'utf8', timeout: 10000 }); mark('owned-emergency-kill', { status: result.status }); }
+        if (!childClosed && child.exitCode === null && child.signalCode === null && child.pid) { const result = spawnSync(join(env.SystemRoot || env.WINDIR, 'System32/taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { env, windowsHide: true, encoding: 'utf8', timeout: 10000 }); mark('owned-emergency-kill', { status: result.status }); }
         await closed;
       } finally { clearTimeout(timer); }
     }
@@ -121,4 +123,50 @@ export async function withCandidatePage(appDirectory, task) {
   }
   if (failure) throw failure;
   return { root };
+}
+
+/** One loopback provider fixture reused by the two actual-candidate consumers. */
+export async function createCandidateModelFixture() {
+  const model = 'synthetic-business-20261204', hits = [], sockets = new Set();
+  const state = { mode:'success',failedSecond:false,modelsRequests:0,cacheRequests:0,templateId:'',renderCalls:0,toolResultReads:0 };
+  const server = createServer(async (request, response) => {
+    try {
+      response.setHeader('access-control-allow-origin','*'); response.setHeader('access-control-allow-headers','*');
+      if (request.method === 'OPTIONS') { response.writeHead(204); return response.end(); }
+      if (request.method === 'GET' && request.url === '/synthetic-cache') { state.cacheRequests++; response.setHeader('cache-control','public,max-age=3600'); response.setHeader('content-type','text/plain'); return response.end('synthetic-cache-only '.repeat(8192)); }
+      if (request.method === 'GET' && request.url === '/v1/models') { state.modelsRequests++; response.setHeader('content-type','application/json'); return response.end(JSON.stringify({object:'list',data:[{id:model,object:'model',context_window:32768}]})); }
+      assert.equal(request.method,'POST'); assert.equal(request.url,'/v1/chat/completions');
+      let raw=''; for await (const chunk of request) raw+=chunk;
+      const body=JSON.parse(raw), userIndex=body.messages.findLastIndex(row=>row.role==='user'), user=body.messages[userIndex];
+      const prompt=typeof user.content==='string'?user.content:user.content.map(row=>row.text||'').join('');
+      const phase=prompt.startsWith('逐项审查')?'segment':prompt.startsWith('独立复核')?'independent':prompt.startsWith('联动核查')?'cross':'other';
+      const context=phase==='other'?null:JSON.parse(prompt.split('\n').at(-1));
+      hits.push({phase,start:context?.start,model:body.model,cookie:request.headers.cookie||'',tools:(body.tools||[]).map(row=>row.function?.name||row.name)});
+      if(state.mode==='fail-second'&&phase==='segment'&&context.start>0&&!state.failedSecond){state.failedSecond=true;response.writeHead(400,{'content-type':'application/json'});return response.end(JSON.stringify({error:{message:'synthetic second segment unavailable'}}));}
+      response.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});
+      const frame=(delta,finish_reason=null)=>response.write('data: '+JSON.stringify({id:'synthetic-business-'+hits.length,object:'chat.completion.chunk',created:1,model:body.model,choices:[{index:0,delta,finish_reason}]})+'\n\n');
+      frame({role:'assistant'});
+      if(state.mode==='hold'&&phase!=='other')return;
+      if(state.mode==='profile-template'){
+        const output=body.messages.slice(userIndex+1).findLast(row=>row.role==='tool');
+        if(!output){
+          const tool=body.tools.find(row=>row.function?.name==='template_render');
+          assert.ok(tool?.function.parameters.properties.template_id&&tool.function.parameters.properties.vars,'actual Pi tool catalog must expose template_render schema');
+          assert.ok(state.templateId);state.renderCalls++;
+          frame({tool_calls:[{index:0,id:'synthetic-profile-'+state.renderCalls,type:'function',function:{name:tool.function.name,arguments:JSON.stringify({template_id:state.templateId,vars:{}})}}]});frame({},'tool_calls');
+        }else{
+          state.toolResultReads++;
+          const actual=typeof output.content==='string'?output.content:output.content.map(part=>part.text||'').join('\n');
+          frame({content:'本机模板实际返回：\n'+actual});frame({},'stop');
+        }
+        return response.end('data: [DONE]\n\n');
+      }
+      let result='仅供隔离验收的合成模型响应。';
+      if(context){const initial=context.issues?.filter(row=>row.source.phase==='segment')||[],at=phase==='cross'?initial[0].start:context.text.includes('付款')?context.text.indexOf('付款'):context.text.indexOf('责任');assert.ok(at>=0);const start=phase==='cross'?at:context.start+at,quote=phase==='cross'?initial[0].quote:context.text.slice(at,at+2);result=JSON.stringify({issues:[{start,end:start+quote.length,quote,replacement:quote+(phase==='segment'?'【合成初审】':phase==='independent'?'【合成独立】':'【合成联动】'),reason:'合成修改意见，不是法律结论',severity:'medium',sources:['合成原文；法律依据待人工核对'],links:phase==='cross'?initial.map(row=>row.id):(context.initial||[]).map(row=>row.id)}]});}
+      frame({content:result});frame({},'stop');response.end('data: [DONE]\n\n');
+    }catch(error){response.destroy(error);}
+  });
+  server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  return {origin:'http://127.0.0.1:'+server.address().port,model,hits,state,close:async()=>{for(const socket of sockets)socket.destroy();server.closeAllConnections();await new Promise(done=>server.close(done));}};
 }
