@@ -265,6 +265,7 @@ try {
     const hearing = (await api('/hearings?caseId=' + caseA.id + '&status=all', undefined, 'schedule-links')).hearings[0]
     verify('real-hearing', 'normal form persists one same-case hearing and real monthly grid', hearing.caseId === caseA.id && hearing.type === '谈话' && await page.getByRole('grid', { name: '开庭月历' }).count() === 1)
     await button('排期列表').click(); await label('搜索案号 / 当事人 / 法庭 / 审判长').fill('合成第一法庭')
+    await page.locator('tr[data-hearing-id="' + hearing.id + '"]').waitFor()
     verify('hearing-search', 'actual schedule list filters by persisted courtroom', await page.locator('tr[data-hearing-id="' + hearing.id + '"]').count() === 1)
     await shot('candidate-hearing')
 
