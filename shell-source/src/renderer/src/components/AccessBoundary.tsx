@@ -16,6 +16,7 @@ export function AccessBoundary({ children }: { children: ReactNode }): ReactElem
   const [prompt, setPrompt] = useState<StepUpPrompt | null>(null)
   const [maintenance, setMaintenance] = useState<Awaited<ReturnType<Window['dsGui']['getMaintenanceState']>> | null>(null)
   const previous = useRef<AccessState | null>(null)
+  const firstSetupPending = useRef(false)
   const promptPanel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!prompt) return
@@ -54,15 +55,19 @@ export function AccessBoundary({ children }: { children: ReactNode }): ReactElem
         if (!response.ok || value.ok !== true) throw new Error('访问保护服务尚未就绪，请稍后重试。')
         if (!live) return
         const last = previous.current
+        if (last?.enabled === false && value.enabled) firstSetupPending.current = true
+        const completingFirstSetup = firstSetupPending.current && value.authenticated
+        if (completingFirstSetup) firstSetupPending.current = false
         previous.current = value
         setState(value); setConfigured(value.enabled); setProblem('')
         if (!last || last.enabled !== value.enabled || last.authenticated !== value.authenticated || last.stepUp !== value.stepUp) {
           rendererRuntimeClient.invalidateSettings()
           window.dispatchEvent(new Event('juscite:access-state-refreshed'))
         }
-        // Clear renderer-held business data and credential snapshots on login/logout.
-        // The native session cookie stays in the main process across this reload.
-        if (last?.enabled && last.authenticated !== value.authenticated) window.location.reload()
+        // First setup can race an old-cookie poll; keep its one-time recovery
+        // codes in the mounted page. Existing-account login/logout still clears
+        // renderer snapshots; the native cookie stays in the main process.
+        if (last?.enabled && last.authenticated !== value.authenticated && !completingFirstSetup) window.location.reload()
       } catch (error) {
         if (live) setProblem(error instanceof Error ? error.message : '访问保护服务暂不可用。')
       }
