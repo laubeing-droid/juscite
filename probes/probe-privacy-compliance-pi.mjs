@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Actual Python public helper -> production bootstrap -> Pi SDK -> synthetic SSE; no credentials. */
+/** Current P worker request capture + actual Python public helper -> production bootstrap -> Pi SDK -> synthetic SSE; no credentials. */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -25,18 +25,20 @@ if (process.argv[2] !== '--worker') {
   const root = process.argv[3], hits = [];
   let passed = 0;
   const check = (label, condition) => { assert.ok(condition, label); passed++; console.log('PASS ' + label); };
-  const { DataComplianceTaskService } = await import('../runtime/dist/server/data-compliance.js');
-  const { requestCredentials } = await import('../runtime/dist/server/request-context.js');
+  const { createComplianceService } = await import('../plugins/dsh-engine/workspace/compliance.js');
   const interpreter = spawnSync('py', ['-3', '-c', 'import sys;print(sys.executable)'], { encoding: 'utf8', windowsHide: true });
   assert.equal(interpreter.status, 0);
   const web = join(root, 'compliance-web'); mkdirSync(web);
-  writeFileSync(join(web, 'compliance_worker.py'), `import argparse,json,os,sys\nfrom pathlib import Path\np=argparse.ArgumentParser();p.add_argument('mode');p.add_argument('--payload');p.add_argument('--output');a=p.parse_args();td=Path(a.output)\nproof={'keys_absent':not any(os.environ.get(k) for k in ['JUSCITE_API_KEY','DEEPSEEK_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY']),'cookie':os.environ.get('JUSCITE_RUNTIME_COOKIE')=='synthetic-worker-cookie','loopback':os.environ.get('JUSCITE_RUNTIME_BASE_URL')=='http://127.0.0.1:12345','no_secret_argv':'synthetic-secret' not in ' '.join(sys.argv)}\n(td/'environment-proof.json').write_text(json.dumps(proof))\ns=json.loads((td/'task_state.json').read_text(encoding='utf-8'));s['status']='completed';(td/'task_state.json').write_text(json.dumps(s),encoding='utf-8')\n`);
+  writeFileSync(join(web, 'compliance_worker.py'), "import argparse,json,os,sys\nfrom pathlib import Path\nclass Core:\n tasks={}\n def save_task_state(self,task_id):\n  Path(self.tasks[task_id]['task_path']).write_text(json.dumps(self.tasks[task_id]),encoding='utf-8')\n def set_worker_paths(self,**paths):pass\ncore=Core()\ndef log(message):pass\ndef write_worker_error(out,message,detail):pass\ndef main():\n p=argparse.ArgumentParser();p.add_argument('mode');p.add_argument('--payload');p.add_argument('--output');a=p.parse_args();td=Path(a.output)\n proof={'keys_absent':not any(os.environ.get(k) for k in ['JUSCITE_API_KEY','DEEPSEEK_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY']),'cookie':os.environ.get('JUSCITE_RUNTIME_COOKIE')=='synthetic-worker-cookie','loopback':os.environ.get('JUSCITE_RUNTIME_BASE_URL')=='http://127.0.0.1:12345','no_secret_argv':'synthetic-secret' not in ' '.join(sys.argv)}\n (td/'environment-proof.json').write_text(json.dumps(proof))\n s=json.loads((td/'task_state.json').read_text(encoding='utf-8'));s['task_path']=str(td/'task_state.json');core.tasks[s['id']]=s;s['status']='completed';core.save_task_state(s['id']);return 0\n");
   Object.assign(process.env, { COMPLIANCEAI_PYTHON: interpreter.stdout.trim(), JUSCITE_BUNDLED_COMPLIANCE_RUNTIME: '1', JUSCITE_RUNTIME_URL: 'http://127.0.0.1:12345', JUSCITE_RUNTIME_TOKEN: 'synthetic-local-transport', JUSCITE_API_KEY: 'synthetic-secret', DEEPSEEK_API_KEY: 'synthetic-secret', OPENAI_API_KEY: 'synthetic-secret', ANTHROPIC_API_KEY: 'synthetic-secret' });
-  const compliance = new DataComplianceTaskService({ dataDir: join(root, 'compliance'), webRoot: web });
-  const created = await requestCredentials.run({ cookie: 'synthetic-worker-cookie' }, () => compliance.createTask({ mode: 'review', inputText: 'Synthetic worker input.' }));
-  let task;
-  for (let i = 0; i < 100; i++) { task = await compliance.readTaskState(created.taskId); if (['completed', 'failed'].includes(task.status)) break; await new Promise(done => setTimeout(done, 50)); }
-  const proof = JSON.parse(readFileSync(join(root, 'compliance/data-compliance/tasks', created.taskId, 'environment-proof.json'), 'utf8'));
+  const compliance = createComplianceService({ dataDir: join(root, 'compliance'), compliance: { webRoot: web, pythonExecutable: interpreter.stdout.trim() } });
+  const workerRequest = new Request('http://127.0.0.1:12345/api/juscite-workspace/compliance/tasks', { headers: { cookie: 'synthetic-worker-cookie' } });
+  let task, proof;
+  try {
+    const created = await compliance.create({ mode: 'review', inputText: 'Synthetic worker input.' }, workerRequest);
+    for (let i = 0; i < 100; i++) { task = (await compliance.task(created.task_id, workerRequest)).task; if (['completed', 'failed'].includes(task.status)) break; await new Promise(done => setTimeout(done, 50)); }
+    proof = JSON.parse(readFileSync(join(root, 'compliance/data-compliance/tasks', created.task_id, 'environment-proof.json'), 'utf8'));
+  } finally { await compliance.close(); }
   console.log('SYNTHETIC_WORKER_PROOF=' + JSON.stringify({ status: task.status, ...proof }));
   check('worker-provider-keys-removed', task.status === 'completed' && proof.keys_absent && proof.no_secret_argv);
   check('worker-only-local-request-identity', proof.cookie && proof.loopback);
