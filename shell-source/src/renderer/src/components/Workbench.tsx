@@ -345,7 +345,6 @@ export function Workbench(): ReactElement {
     if (route !== 'chat' || applicationThread.current !== activeThreadId) setApplicationPage(null)
     applicationThread.current = activeThreadId
   }, [route, activeThreadId, setApplicationPage])
-  const [containerWidth, setContainerWidth] = useState(() => window.innerWidth)
   const [runtimeLogPath, setRuntimeLogPath] = useState('')
   const [conversationFilePreviewAttachment, setConversationFilePreviewAttachment] = useState<ConversationFile | null>(null)
   const hiddenAtRef = useRef<number | null>(document.hidden ? Date.now() : null)
@@ -482,6 +481,13 @@ export function Workbench(): ReactElement {
   const {
     beginLeftResize,
     beginRightResize,
+    resizeLeftWithKeyboard,
+    resizeRightWithKeyboard,
+    leftResizeMin,
+    leftResizeMax,
+    rightResizeMin,
+    rightResizeMax,
+    containerWidth,
     closeRightPanel,
     closeRightPanelTab,
     filePreviewTarget,
@@ -492,6 +498,7 @@ export function Workbench(): ReactElement {
     rightPanelMode,
     rightPanelTabs,
     rightPanelVisible,
+    rightPanelOverlay,
     rightSidebarWidth,
     selectRightPanelTab,
     setFilePreviewTarget,
@@ -507,8 +514,6 @@ export function Workbench(): ReactElement {
     route,
     workspaceRoot
   })
-  // v3 断点：桌面宽 64rem 起默认四列；<48rem 主区与右栏无法并排→右栏覆盖式显示。
-  const rightPanelOverlay = containerWidth < 48 * 16 && rightPanelVisible
 
   const {
     activeGuiPlan,
@@ -599,19 +604,6 @@ export function Workbench(): ReactElement {
       cancelled = true
     }
   }, [])
-
-  // #155 U6 窄窗判定：容器实际宽度（扣除功能栏/分隔条前的 shell 宽）观测。
-  useEffect(() => {
-    const shell = shellRef.current
-    if (!shell || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setContainerWidth(Math.round(entry.contentRect.width))
-      }
-    })
-    observer.observe(shell)
-    return () => observer.disconnect()
-  }, [shellRef])
 
   useEffect(() => {
     const previousThreadId = prevThreadId.current
@@ -1370,12 +1362,13 @@ export function Workbench(): ReactElement {
   }
 
   const renderRightPanel = (): ReactElement | null => {
-    if (!rightPanelVisible) return null
-    // #155 U6 窄窗：先收项目列（fitWorkbenchWidths 收缩），右栏仍放不下时进入
+    if (!rightPanelVisible || (rightPanelOverlay && appsDrawerOpen)) return null
+    // #155 U6 窄窗：先收项目列，再在 1024px 以下进入原生可达的
     // 覆盖式显示（绝对定位浮层；关闭后回原触发点，放宽恢复偏好宽度）。
     if (rightPanelOverlay) {
       return (
         <div
+          id="workbench-inspector-pane"
           className="absolute inset-y-0 right-0 z-30 flex min-h-0 flex-col border-l border-ds-border bg-ds-main shadow-[0_10px_15px_-3px_rgb(0_0_0/10%),0_4px_6px_-4px_rgb(0_0_0/10%)]"
           style={{ width: Math.min(rightSidebarWidth, Math.max(320, containerWidth - 320)) }}
           data-u1-right-overlay="true"
@@ -1424,11 +1417,19 @@ export function Workbench(): ReactElement {
       <>
         <div
           role="separator"
+          tabIndex={0}
           aria-orientation="vertical"
-          className="ds-workbench-divider ds-no-drag relative z-20 shrink-0 cursor-col-resize"
+          aria-label="右侧标签栏宽度"
+          aria-controls="workbench-inspector-pane"
+          aria-valuemin={rightResizeMin}
+          aria-valuemax={rightResizeMax}
+          aria-valuenow={rightSidebarWidth}
+          aria-valuetext={`${rightSidebarWidth} 像素`}
+          className="ds-workbench-divider ds-no-drag relative z-20 shrink-0 cursor-col-resize focus-visible:outline focus-visible:outline-2 focus-visible:outline-ds-ink"
           onPointerDown={beginRightResize}
+          onKeyDown={resizeRightWithKeyboard}
         />
-        <div className="h-full min-h-0 shrink-0" style={{ width: rightSidebarWidth }}>
+        <div id="workbench-inspector-pane" className="h-full min-h-0 shrink-0" style={{ width: rightSidebarWidth }}>
           <Suspense fallback={<div className="h-full w-full bg-ds-sidebar" />}>
             <RightPanelDock
               tabs={rightPanelTabs.tabs}
@@ -1521,7 +1522,7 @@ export function Workbench(): ReactElement {
 
       {!leftSidebarCollapsed ? (
         <>
-          <div className="min-h-0 shrink-0" style={{ width: leftSidebarWidth }}>
+          <div id="workbench-projects-pane" className="min-h-0 shrink-0" style={{ width: leftSidebarWidth }}>
             <Sidebar
               onApplicationPageOpen={setApplicationPage}
               threads={codeThreads}
@@ -1566,9 +1567,17 @@ export function Workbench(): ReactElement {
           </div>
           <div
             role="separator"
+            tabIndex={0}
             aria-orientation="vertical"
-            className="ds-workbench-divider ds-no-drag relative z-20 shrink-0 cursor-col-resize"
+            aria-label="项目与会话栏宽度"
+            aria-controls="workbench-projects-pane"
+            aria-valuemin={leftResizeMin}
+            aria-valuemax={leftResizeMax}
+            aria-valuenow={leftSidebarWidth}
+            aria-valuetext={`${leftSidebarWidth} 像素`}
+            className="ds-workbench-divider ds-no-drag relative z-20 shrink-0 cursor-col-resize focus-visible:outline focus-visible:outline-2 focus-visible:outline-ds-ink"
             onPointerDown={beginLeftResize}
+            onKeyDown={resizeLeftWithKeyboard}
           />
         </>
       ) : null}
