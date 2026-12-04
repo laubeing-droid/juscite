@@ -2,7 +2,7 @@
 import { basename, extname, isAbsolute, join, resolve, dirname } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, realpathSync, createReadStream, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync, createReadStream, writeFileSync,readFileSync,copyFileSync,constants } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -161,7 +161,7 @@ function createDocumentReviews(configuration) {
     if (normal(realpathSync.native(path)) !== normal(path) || lstatSync(path).isSymbolicLink()) fail('privacy_document_path_invalid', 503)
   }
   const snapshot = task => {
-    const ready = task.exitCode === 0 && existsSync(task.output) && !task.cancelled
+    const ready = task.exitCode === 0 && task.outputPinned===true && existsSync(task.output) && !task.cancelled
     return { documentId: task.id, sourceName: task.sourceName, phase: task.url ? 'reviewing' : task.phase, status: task.cancelled ? 'cancelled' : ready ? 'done'
       : task.exited ? 'failed' : task.url ? 'review_required' : 'preparing', deliveryAvailable: ready,
       ...(!task.exited && task.url ? { reviewUrl: task.url } : {}),
@@ -253,7 +253,7 @@ function createDocumentReviews(configuration) {
       const id = 'privacy-' + randomUUID(), visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
       const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
-      const task = { id, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, work, runtime: c, views: [], restores: new Set(),
+      const task = { id, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
         ruleLineage:rulesSnapshot?.lineage,
         output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
       const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
@@ -267,7 +267,14 @@ function createDocumentReviews(configuration) {
       task.child = child
       task.closed = new Promise(resolve => {
         child.once('error', () => { task.reason = 'privacy_document_process_unavailable' })
-        child.once('close', code => { task.exited = true; task.exitCode = code; task.pendingLine = ''; resolve() })
+        child.once('close', code => {
+          task.exitCode=code
+          if(code===0&&!task.cancelled&&existsSync(task.output)){
+            try{owned(task.output);const pinned=join(task.work,'delivered'+task.outputExtension);copyFileSync(task.output,pinned,constants.COPYFILE_EXCL);task.output=pinned;task.outputPinned=true}
+            catch{task.reason='privacy_document_delivery_unavailable'}
+          }
+          task.exited=true;task.pendingLine='';resolve()
+        })
       })
       child.stdout.on('data', data => {
         task.pendingLine = (task.pendingLine + data.toString('utf8')).slice(-8192)
@@ -293,7 +300,9 @@ function createDocumentReviews(configuration) {
       if (!value.deliveryAvailable) return value
       owned(task.output)
       task.download ||= await localView(task, task.output, 'sanitized' + task.outputExtension)
-      return { ...value, fileName: 'sanitized' + task.outputExtension, downloadUrl: task.download.url }
+      let preview={}
+      if(task.textReview){let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(task.output))}catch{fail('privacy_document_output_invalid',503)}preview=text.length<=MAX_CHARS?{sanitizedText:text,textPreviewAvailable:true}:{textPreviewAvailable:false}}
+      return { ...value,...preview,fileName: 'sanitized' + task.outputExtension, downloadUrl: task.download.url }
     },
     async restore(id, text) {
       const task = get(id)

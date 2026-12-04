@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Actual public CLI validation/review, encrypted original DB and synthetic scope identities. No human decision/sign endpoint. */
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync,mkdirSync,readFileSync,existsSync,rmSync} from 'node:fs'
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,existsSync,rmSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {join,dirname,resolve,basename} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
@@ -62,6 +63,13 @@ try{
  check('multiple-case-contexts-never-guessed',await refused(()=>sources.review({id:newA.id},request),'privacy_rule_context_selection_required'))
  const archived=await control.scopes.saveContext({...secondA,expectedRevision:secondA.revision,archived:true},request);check('archived-context-is-not-silently-dropped',archived.context.archived&&await refused(()=>sources.review({id:newA.id,ruleContextId:secondA.id},request),'privacy_context_archived'))
  const backup=control.backupScope();check('backup-scope-is-only-owned-path-metadata',Object.keys(backup.databases).length===2&&Object.keys(backup.directories).length===2&&backup.files['privacy-global-rules'].path===configuration.rulesFile&&backup.derivedRules.include===false&&backup.derivedRules.rebuildable&&!JSON.stringify(backup).includes(legacyValue))
+ check('backup-exclusion-declares-exact-publicly-configured-vault-path',backup.excluded.find(item=>item.domain==='independent-engine-vault').path===configuration.vaultDir)
+ const oldSourceId='src_legacy_scope_175',oldRuleId='legacy-source-synthetic',oldSourceValue='旧来源特定癸卯庚词',oldBytes=Buffer.from(text+'；'+oldSourceValue),oldDirectory=join(dataDir,'modules/juscite.redaction.anonymizer/sources',oldSourceId);mkdirSync(oldDirectory);writeFileSync(join(oldDirectory,'旧来源.txt'),oldBytes);sources.db.prepare('INSERT INTO redaction_source(id,origin,case_id,display_name,mime,size_bytes,source_sha256,status,created_at,updated_at)VALUES(?,?,?,?,?,?,?,?,?,?)').run(oldSourceId,'file','case-A','旧来源.txt','text/plain',oldBytes.length,createHash('sha256').update(oldBytes).digest('hex'),'needs_review',1,1)
+ control.vault.store.db.prepare('INSERT INTO privacy_rule(id,source_id,scope,kind,entity_type,value_cipher,treatment,enabled,version,created_at,updated_at)VALUES(?,?,?,?,?,?,?,1,1,1,1)').run(oldRuleId,oldSourceId,'source','blacklist','person_name',(await control.vault.cipher.encrypt(Buffer.from(oldSourceValue),'privacy-rule:'+oldRuleId)).toString('base64'),'pseudonym')
+ check('old-source-reprocess-cannot-drop-unmigrated-source-rules',await refused(()=>sources.review({id:oldSourceId,ruleContextId:contextA.id},request),'privacy_legacy_rule_migration_required'))
+ const oldMigration=await control.scopes.migrate({id:oldRuleId,targetType:'blacklist',expectedRevision:0,confirmMigration:true},request),oldReprocessed=await sources.review({id:oldSourceId,ruleContextId:contextA.id},request)
+ check('old-source-reprocess-retains-immutable-origin-and-rule-lineage',oldReprocessed.source.legacySourceId===oldSourceId&&oldReprocessed.review.ruleLineage.inheritedSourceId===oldSourceId&&oldReprocessed.review.ruleLineage.inheritedSourceRevision===oldMigration.revision&&sources.item(oldSourceId).source.historicalStatus==='needs_review')
+ state=await poll(oldReprocessed.source.id);check('actual-CLI-applies-inherited-old-source-rule-after-confirmation',(await spans(state)).includes(oldSourceValue))
  const denied=await privacy.handle(new Request('http://127.0.0.1'+PRIVACY_PREFIX+'review-submit',{method:'POST',body:JSON.stringify({fileName:'unsafe.txt',contentBase64:'WA==',rulesFile:'C:/untrusted/rules.json',rulesSnapshot:{document:{}}})}));check('renderer-cannot-supply-private-rule-snapshot-or-path',denied.status===400&&(await denied.json()).error==='privacy_rule_snapshot_external_rejected')
 }catch(failure){check('completed-without-unexpected-error',false);console.log('error_code='+(failure.code||failure.message))}
 finally{await control.close();await sources.close();await privacy.close();globalThis.fetch=fetchOriginal}
