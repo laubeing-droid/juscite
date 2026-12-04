@@ -224,6 +224,12 @@ try {
     const before = fixture.state.modelsRequests; await probeModel('https://synthetic-egress.invalid/v1');
     await page.locator('[data-model-gateway-models]').getByText(/隐私|离线|联网.*拒绝/).first().waitFor(); check('privacy-model-egress-denied',fixture.state.modelsRequests === before);
     await page.getByRole('button',{name:'打开本机脱敏',exact:true}).first().click(); await page.getByRole('heading',{name:'本机隐私保护',exact:true}).waitFor();
+    // State polling is unverified; the explicit UI action runs the public doctor.
+    await page.getByRole('button',{name:'引擎与资料管理',exact:true}).click();
+    await page.getByRole('button',{name:'检查引擎就绪',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'当前缺少可分发 NER 模型，能复核但不能签署交付。'}).waitFor({timeout:30000});
+    await page.getByRole('button',{name:'刷新状态',exact:true}).click();
+    await page.getByRole('alert').filter({hasText:'缺少可分发 NER 模型'}).waitFor();
     check('privacy-no-NER', await page.getByRole('alert').filter({hasText:'缺少可分发 NER 模型'}).isVisible());
     await page.getByRole('button',{name:'粘贴文字',exact:true}).click(); await page.getByLabel('待脱敏文字',{exact:true}).fill('合成律师测试甲，合成电话13800138000，仅供本机复核。');
     await page.getByRole('button',{name:'创建本机复核任务',exact:true}).click(); await page.getByRole('heading',{name:'等待人工复核与签署',exact:true}).waitFor({timeout:40000}); check('normal-text-review',true);
