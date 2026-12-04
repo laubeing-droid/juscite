@@ -427,30 +427,28 @@ async function verifyBridge(window: BrowserWindow): Promise<void> {
   // React mounts asynchronously and the composer only exists once the shell
   // considers the runtime reachable, so poll for up to ~12s instead of reading
   // the DOM once at did-finish-load (which is always too early).
-  let lastText = '';
   for (let attempt = 0; attempt < 24; attempt += 1) {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
     const snapshot = (await window.webContents.executeJavaScript(
       `(() => {
          const nodes = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]'));
          const primary = nodes[0] || null;
-         const attr = (el) => el ? { tag: el.tagName.toLowerCase(), disabled: Boolean(el.disabled), ariaDisabled: el.getAttribute('aria-disabled'), placeholder: el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '', editable: el.getAttribute('contenteditable'), text: (el.innerText || el.value || '').slice(0, 40) } : null;
+         const attr = (el) => el ? { tag: el.tagName.toLowerCase(), disabled: Boolean(el.disabled), ariaDisabled: el.getAttribute('aria-disabled'), editable: el.getAttribute('contenteditable') } : null;
          const text = (document.body && document.body.innerText) || '';
          return {
            ready: document.readyState,
            composerCount: nodes.length,
            composer: attr(primary),
-           disconnectedHint: text.includes('请先连接运行时'),
-           textSample: text.replace(/\\s+/g, ' ').slice(0, 1200)
+           disconnectedHint: text.includes('请先连接运行时')
          };
        })()`
-    )) as {
+    ).catch((error) => { if (window.isDestroyed() || window.webContents.isDestroyed()) return null; throw error; })) as {
       ready: string;
       composerCount: number;
-      composer: { tag: string; disabled: boolean; ariaDisabled: string | null; placeholder: string; editable: string | null; text: string } | null;
+      composer: { tag: string; disabled: boolean; ariaDisabled: string | null; editable: string | null } | null;
       disconnectedHint: boolean;
-      textSample: string;
-    };
-    lastText = snapshot.textSample;
+    } | null;
+    if (!snapshot) return;
     const editable =
       snapshot.composer !== null &&
       snapshot.composerCount > 0 &&
@@ -470,7 +468,7 @@ async function verifyBridge(window: BrowserWindow): Promise<void> {
         category: 'bridge',
         message:
           `COMPOSER STILL DISABLED after 12s; nodes=${snapshot.composerCount}; ` +
-          `composer=${JSON.stringify(snapshot.composer)}; disconnectedHint=${snapshot.disconnectedHint}; text=${lastText}`
+          `composer=${JSON.stringify(snapshot.composer)}; disconnectedHint=${snapshot.disconnectedHint}`
       });
       return;
     }
