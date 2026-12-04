@@ -20,7 +20,8 @@
  * Usage: node probes/probe-s2-pi-delegate.mjs [--runtime-dist runtime/dist]
  */
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { channel } from 'node:diagnostics_channel';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 
@@ -32,8 +33,18 @@ const argOf = (name, def) => {
 };
 const runtimeDist = argOf('--runtime-dist', 'runtime/dist');
 const onlyProtocol = argOf('--only-protocol');
-const distUrl = pathToFileURL(join(REPO_ROOT, runtimeDist)).href;
+const compiledDist = resolve(REPO_ROOT, runtimeDist);
+const distUrl = pathToFileURL(compiledDist).href;
 const imp = (rel) => import(`${distUrl}/${rel}.js`);
+// Official Undici diagnostics are synchronous observers: collect only metadata,
+// never headers/body/auth, mutate a request, or replace fetch/default HTTP errors.
+const transport = [], requestPhases = new WeakMap(), protocolSocketClosures = [];
+let transportPhase = 'A/B';
+const requestMetadata = request => ({ phase: requestPhases.get(request), method: request.method, origin: String(request.origin), path: request.path });
+const onRequest = ({ request }) => { requestPhases.set(request, transportPhase); transport.push({ event: 'undici-request-create', at: Date.now(), ...requestMetadata(request) }); };
+const onRequestError = ({ request, error }) => transport.push({ event: 'undici-request-error', at: Date.now(), ...requestMetadata(request), code: error.code ?? null });
+channel('undici:request:create').subscribe(onRequest);
+channel('undici:request:error').subscribe(onRequestError);
 
 let pass = 0;
 let fail = 0;
@@ -49,7 +60,7 @@ const check = (name, ok, detail = '') => {
 
 const { PiDelegate, createPiModels, resolvePiModelSettings, piApiForEndpointFormat } = await imp('delegate/pi-delegate');
 const { registerExternalToolNames } = await imp('server/tool-allowlist');
-const piAi = await import(pathToFileURL(join(REPO_ROOT, runtimeDist, '..', 'node_modules', '@earendil-works', 'pi-ai', 'dist', 'index.js')).href);
+const piAi = await import(pathToFileURL(join(compiledDist, '..', 'node_modules', '@earendil-works', 'pi-ai', 'dist', 'index.js')).href);
 const { fauxProvider, fauxAssistantMessage, fauxToolCall, createModels } = piAi;
 // A2/B5 合成工具经 EXACT-NAME 注册面入白名单（DSH 插件挂载同款登记通道——
 // 白名单纪律=安全天花板，探针不绕行）。
@@ -265,7 +276,9 @@ async function sectionEvents() {
 
 function syntheticRouteServer(captured) {
   return new Promise((resolve) => {
+    const socketIds = new WeakMap(); let socketSequence = 0;
     const server = createServer((req, res) => {
+      transport.push({ event: 'server-request-headers', at: Date.now(), phase: transportPhase, socketId: socketIds.get(req.socket), method: req.method, path: req.url, bytesRead: req.socket.bytesRead, bytesWritten: req.socket.bytesWritten });
       let body = '';
       req.on('data', (d) => (body += d));
       req.on('end', () => {
@@ -286,6 +299,13 @@ function syntheticRouteServer(captured) {
         res.writeHead(400, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: { message: 'synthetic-route-capture-stop' } }));
       });
+    });
+    server.on('connection', socket => {
+      const socketId = ++socketSequence; socketIds.set(socket, socketId);
+      transport.push({ event: 'server-socket-open', at: Date.now(), socketId });
+      protocolSocketClosures.push(new Promise(done => socket.once('close', hadError => {
+        transport.push({ event: 'server-socket-close', at: Date.now(), socketId, hadError, bytesRead: socket.bytesRead, bytesWritten: socket.bytesWritten }); done();
+      })));
     });
     server.listen(0, '127.0.0.1', () => resolve(server));
   });
@@ -329,6 +349,7 @@ async function sectionProtocols() {
   const selected = onlyProtocol ? cases.filter(c => c.endpointFormat === onlyProtocol) : cases;
   if (!selected.length) throw new Error(`unknown synthetic protocol: ${onlyProtocol}`);
   for (const c of selected) {
+    transportPhase = c.label;
     const settings = { baseUrl: base, apiKey: key, model: 'synthetic-model', endpointFormat: c.endpointFormat };
     const bundle = createPiModels(settings, catalogOf('synthetic-model'));
     const models = await bundle.ensureModels();
@@ -366,7 +387,7 @@ async function sectionProtocols() {
     check(`${c.label}-tool-schema`, names.includes('synthetic_tool') && (hit.toolShape ?? []).length > 0, `tools=${JSON.stringify(names)} shape=${JSON.stringify(hit?.toolShape)}`);
     check(`${c.label}-error-encoded`, Boolean(streamErr), `stream terminated with error face (synthetic 400)`);
   }
-  if (onlyProtocol) { server.close(); return; }
+  if (onlyProtocol) { await new Promise(done => server.close(done)); await Promise.all(protocolSocketClosures); return; }
   // 设置权威解析（纯函数断言，零出网）：#132 口径=带真 key 的配置原值信任
   // （deepseek 地址是真实配置不误过滤）；空 key=具名未配置；DEEPSEEK_API_KEY
   // 裸键通道缺省对齐 DeepSeek 自身端点。
@@ -388,7 +409,8 @@ async function sectionProtocols() {
   check('C4-deepseek-bare-key-channel', bareDeepseek?.baseUrl === 'https://api.deepseek.com' && bareDeepseek?.model === 'deepseek-flash', `baseUrl=${bareDeepseek?.baseUrl} model=${bareDeepseek?.model}`);
   const unauth = resolvePiModelSettings({ JUSCITE_API_KEY: '', DEEPSEEK_API_KEY: '' });
   check('C4-empty-config-named-unconfigured', unauth === undefined, '壳推送遗留默认但零凭据 → undefined（具名未配置态，绝不静默换端点）');
-  server.close();
+  await new Promise(done => server.close(done));
+  await Promise.all(protocolSocketClosures); // Drain observed close callbacks before the original process.exit.
 }
 
 // ---------------------------------------------------------------------------
@@ -434,5 +456,8 @@ try {
   fail += 1;
   console.log(`FAIL probe-crashed :: ${err?.stack ?? err}`);
 }
+channel('undici:request:create').unsubscribe(onRequest);
+channel('undici:request:error').unsubscribe(onRequestError);
+console.log('TRANSPORT_METADATA ' + JSON.stringify({ node: process.versions.node, undici: process.versions.undici, events: transport }));
 console.log(`\nRESULT: ${pass} PASS, ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);
