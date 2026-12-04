@@ -619,12 +619,32 @@ try {
     const fontFocus = await page.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'HTML')
     await font.selectOption(appearance.scale)
     await waitForAsync(page, async original => (await window.dsGui.getSettings()).uiFontScale === original.scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') === original.cssScale && (await window.dsGui.getSettings()).theme === original.theme, appearance)
+    const appearanceProgress = { themes, original: appearance, testedScale: nextScale, fontState, fontFocus, keyEvents: [] }
+    const saveAppearanceProgress = () => writeFileSync(join(root, 's165-appearance-progress.json'), JSON.stringify(appearanceProgress, null, 2))
+    saveAppearanceProgress()
     await page.getByRole('button', { name: /^← / }).click()
-    const zoomBefore = await page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }))
-    await page.keyboard.press('Control+-')
-    await page.waitForFunction(before => devicePixelRatio < before.ratio && innerWidth > before.width, zoomBefore)
-    const zoomed = await page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }))
-    await page.keyboard.press('Control+0'); await page.waitForFunction(ratio => Math.abs(devicePixelRatio - ratio) < 0.001, zoomBefore.ratio)
+    await page.getByRole('tablist', { name: '设置分类', exact: true }).waitFor({ state: 'hidden' })
+    await page.locator('[data-u6-activity-rail]').waitFor()
+    await page.locator('.ds-floating-composer textarea').waitFor({ state: 'visible' })
+    const zoomSnapshot = () => page.evaluate(() => {
+      const active = document.activeElement, visible = selector => Boolean(document.querySelector(selector)?.getClientRects().length)
+      return { at: Date.now(), ratio: devicePixelRatio, width: innerWidth, hasFocus: document.hasFocus(), settingsVisible: visible('[role="tablist"][aria-label="设置分类"]'), railVisible: visible('[data-u6-activity-rail]'), composerVisible: visible('.ds-floating-composer textarea'), activeElement: { tag: active?.tagName, role: active?.getAttribute('role'), label: active?.getAttribute('aria-label'), id: active?.id, type: active?.getAttribute('type') } }
+    })
+    const onZoomKey = message => { if (message.text().startsWith('__S165_ZOOM_KEY__')) { appearanceProgress.keyEvents.push(JSON.parse(message.text().slice('__S165_ZOOM_KEY__'.length))); saveAppearanceProgress() } }
+    page.on('console', onZoomKey)
+    await page.evaluate(() => document.addEventListener('keydown', function onKey(event) {
+      if (!event.ctrlKey || !['-', '0'].includes(event.key)) return
+      console.info('__S165_ZOOM_KEY__' + JSON.stringify({ at: Date.now(), key: event.key, code: event.code, ctrlKey: event.ctrlKey, isTrusted: event.isTrusted, defaultPrevented: event.defaultPrevented }))
+      if (event.key === '0') document.removeEventListener('keydown', onKey)
+    }))
+    const zoomBefore = await zoomSnapshot(); appearanceProgress.beforeKey = zoomBefore; saveAppearanceProgress()
+    let zoomed
+    try {
+      await page.keyboard.press('Control+-')
+      await page.waitForFunction(before => devicePixelRatio < before.ratio && innerWidth > before.width, zoomBefore)
+      zoomed = await zoomSnapshot(); appearanceProgress.zoomed = zoomed; saveAppearanceProgress()
+      await page.keyboard.press('Control+0'); await page.waitForFunction(ratio => Math.abs(devicePixelRatio - ratio) < 0.001, zoomBefore.ratio)
+    } finally { appearanceProgress.afterWait = await zoomSnapshot(); saveAppearanceProgress(); page.off('console', onZoomKey) }
     writeFileSync(join(root, 's165-appearance.json'), JSON.stringify({ themes, original: appearance, testedScale: nextScale, fontState, fontFocus, zoomBefore, zoomed, errors }, null, 2))
     verify('s165-scale-focus', 'actual font scaling preserves keyboard focus and normal native zoom changes then restores scale without renderer errors', fontFocus && zoomed.ratio < zoomBefore.ratio && zoomed.width > zoomBefore.width && errors.length === 0, errors.join('; '))
 
