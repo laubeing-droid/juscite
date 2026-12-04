@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @cat: 守卫
-/** Twelve bounded follow-ups to the existing normal-candidate UI probes.
+/** Fifteen bounded follow-ups: original twelve plus three #144 local sources.
  * Actual EXE/AppShell/preload/R/P only. API calls seed synthetic owner facts or
  * read them back; every asserted user action uses the product's real UI.
  * Run only in the coordinator's exclusive window, after the law-link payload
@@ -15,7 +15,8 @@ const appDir = resolve(process.argv[2] || '')
 assert.ok(process.argv[2], 'usage: node probes/probe-candidate-followup-ui.mjs <actual-app-dir>')
 const planned = ['empty-home-eight', 'home-three-shortcuts', 'home-task-complete', 'butler-restore-home-bell',
   'case-deadline-target', 'case-hearing-target', 'calendar-today-panel', 'calendar-ics-uid',
-  'lpr-two-rows', 'local-history-step-up-clear', 'year-trend-readings', 'civil-585-local-version']
+  'lpr-two-rows', 'local-history-step-up-clear', 'year-trend-readings', 'civil-585-local-version',
+  'annual-implementation-local-source', 'noncompete-local-policy-source', 'lawyer-fees-local-policy-source']
 const results = new Map(planned.map(id => [id, { id, status: 'NOT_RUN' }]))
 let rootPath, provider, fatal
 console.log('PLANNED_FOLLOWUP_CHECKS=' + planned.length)
@@ -32,7 +33,7 @@ try {
     const label = (name, scope = page) => scope.getByLabel(name, { exact: true })
     const api = async (domain, path, body) => {
       const response = await page.evaluate(async input => {
-        const result = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-' + input.domain + input.path,
+        const result = await window.dsGui.runtimeRequest(input.path.startsWith('/v1/') ? input.path : '/v1/dsh/plugin-api/api/juscite-' + input.domain + input.path,
           input.body === undefined ? 'GET' : 'POST', input.body === undefined ? undefined : JSON.stringify(input.body))
         return { status: result.status, data: JSON.parse(result.body || '{}') }
       }, { domain, path, body })
@@ -257,6 +258,74 @@ try {
       assert.ok(texts.every(text => !/^第一条\s/.test(text)))
       await page.screenshot({ path: join(root, 'candidate-civil-585-local-version.png'), fullPage: true })
       return { article: '第五百八十五条', paragraphs: texts.length, promulgated: '20200528', effective: '20210101', externalLinkClicked: false, legalApplicabilityVerified: false }
+    })
+    await scene('annual-implementation-local-source', async () => {
+      await open('juscite-calculators'); await button('工伤与劳动报酬', page.getByRole('navigation', { name: '计算器分类' })).click()
+      await label('计算项目').selectOption('annual_leave')
+      for (const [name, value] of [['累计工作年数', '8'], ['全年/新入职/离职：full/new/termination', 'full'], ['已安排天数', '2'], ['月工资（元，可留空）', '8700.00'], ['月计薪天数', '21.75']]) await label(name).fill(value)
+      await button('试算并保存').click(); await page.getByRole('status').filter({ hasText: '试算已保存到本机' }).waitFor()
+      const result = page.getByRole('region', { name: '试算结果', exact: true })
+      assert.ok((await result.innerText()).includes('3600.00'))
+      const record = (await api('calc', '/history')).records.find(row => row.method === 'annual_leave')
+      assert.equal(record.result.remaining_days, 3)
+      const ref = record.result.law_references.find(row => row.title === '企业职工带薪年休假实施办法')
+      const codes = ['000000000005000000', '000000000010000000', '000000000011000000', '000000000012000000']
+      assert.deepEqual(ref.article_codes, codes); assert.equal(ref.local_document.code, '1.2.156.3005.6-1300000000356120080918000000000')
+      assert.equal(ref.legal_applicability_verified, false)
+      await page.getByText('镜像版本：公布 20080918；施行 20080918。适用版本请另核。', { exact: true }).waitFor()
+      await button('本机法条 · 企业职工带薪年休假实施办法', result).click()
+      const panel = page.getByRole('region', { name: '本机法条原文', exact: true }); await panel.waitFor()
+      const actual = await api('legal', ref.local_path)
+      assert.deepEqual(actual.articles.map(row => row.contentCode), codes); assert.deepEqual(actual.missing, []); assert.equal(actual.capped, false)
+      assert.equal(await panel.locator('p').count(), 4)
+      for (const article of actual.articles) await panel.getByText(article.text, { exact: true }).waitFor()
+      const officialHrefs = await result.getByRole('link', { name: '官方原文', exact: true }).evaluateAll(links => links.map(link => link.getAttribute('href')))
+      assert.equal(officialHrefs.length, 2); assert.ok(officialHrefs.includes(ref.url))
+      await page.screenshot({ path: join(root, 'candidate-annual-implementation-source.png'), fullPage: true })
+      return { historyId: record.id, document: ref.local_document.code, codes, promulgated: '20080918', effective: '20080918', legalApplicabilityVerified: false, externalLinkClicked: false }
+    })
+    await scene('noncompete-local-policy-source', async () => {
+      await open('juscite-calculators'); await button('工伤与劳动报酬', page.getByRole('navigation', { name: '计算器分类' })).click()
+      await label('计算项目').selectOption('labor.non_compete')
+      for (const [name, value] of [['离职前月平均工资（元）', '8000.00'], ['当地最低工资（元）', '2500.00'], ['最低工资依据', '合成地区' + year + '公告（仅隔离测试）'], ['已选补偿比例（%）', '30'], ['已核月数', '12']]) await label(name).fill(value)
+      await button('试算并保存').click(); await page.getByRole('status').filter({ hasText: '试算已保存到本机' }).waitFor()
+      const result = page.getByRole('region', { name: '试算结果', exact: true }); assert.ok((await result.innerText()).includes('30000.00'))
+      const record = (await api('calc', '/history')).records.find(row => row.method === 'labor.non_compete'), ref = record.result.law_references[0]
+      assert.equal(record.result.monthly_yuan, '2500.00'); assert.equal(ref.local_reference.id, 'mohrss-non-compete-2025-40')
+      assert.deepEqual(ref.local_reference.paragraphs, ['p023', 'p024']); assert.equal(ref.local_document, null); assert.equal(ref.legal_applicability_verified, false)
+      await button('本机政策原文 · 企业实施竞业限制合规指引', result).click()
+      const panel = page.getByRole('region', { name: '本机政策原文', exact: true }); await panel.waitFor()
+      const actual = await api('legal', ref.local_path); assert.equal(actual.lcccEncoded, false); assert.equal(actual.WJBS, undefined)
+      assert.deepEqual(actual.articles.map(row => row.contentCode), ['p023', 'p024'])
+      for (const article of actual.articles) await panel.getByText(article.text, { exact: true }).waitFor()
+      const text = await panel.innerText(); assert.match(text, /政策参考资料，未入 LCCC/); assert.match(text, /第十三条/); assert.match(text, /30%/); assert.match(text, /50%/)
+      assert.ok(text.includes('人社厅发〔2025〕40号 · 落款 2025-09-04；官方转载 2025-09-13。'))
+      assert.ok(text.includes('来源：中国政府网客户端（页面注明来源：人力资源社会保障部网站）'))
+      assert.equal(await panel.getByRole('link', { name: '已存正文的官方转载页面', exact: true }).getAttribute('href'), 'https://app.www.gov.cn/govdata/gov/202509/13/536638/article.html')
+      assert.equal(await result.getByRole('link', { name: '官方原文', exact: true }).getAttribute('href'), ref.url)
+      await page.screenshot({ path: join(root, 'candidate-noncompete-policy-source.png'), fullPage: true })
+      return { historyId: record.id, policyId: actual.id, paragraphs: ref.local_reference.paragraphs, issuedOn: actual.source.issuedOn, publishedOn: actual.source.publishedOn, lcccEncoded: false, externalLinkClicked: false }
+    })
+    await scene('lawyer-fees-local-policy-source', async () => {
+      await open('juscite-calculators'); await button('律师费', page.getByRole('navigation', { name: '计算器分类' })).click()
+      await label('计算项目').selectOption('lawyer.contingency_fee')
+      await label('标的额（元）').fill('1000000.00'); await label('已核案型（须核是否禁用风险代理）').fill('财产争议')
+      await button('试算并保存').click(); await page.getByRole('status').filter({ hasText: '试算已保存到本机' }).waitFor()
+      const result = page.getByRole('region', { name: '试算结果', exact: true }); assert.ok((await result.innerText()).includes('180000.00'))
+      const record = (await api('calc', '/history')).records.find(row => row.method === 'lawyer.contingency_fee'), ref = record.result.law_references[0]
+      assert.equal(ref.local_reference.id, 'moj-lawyer-fees-2021-87'); assert.deepEqual(ref.local_reference.paragraphs, ['p011'])
+      assert.equal(ref.local_document, null); assert.equal(ref.legal_applicability_verified, false)
+      await button('本机政策原文 · 关于进一步规范律师服务收费的意见', result).click()
+      const panel = page.getByRole('region', { name: '本机政策原文', exact: true }); await panel.waitFor()
+      const actual = await api('legal', ref.local_path); assert.equal(actual.lcccEncoded, false); assert.equal(actual.WJBS, undefined)
+      assert.deepEqual(actual.articles.map(row => row.contentCode), ['p011']); await panel.getByText(actual.articles[0].text, { exact: true }).waitFor()
+      const text = await panel.innerText(); assert.match(text, /政策参考资料，未入 LCCC/); assert.match(text, /（六）严格限制风险代理收费金额/)
+      for (const percent of [18, 15, 12, 9, 6]) assert.ok(text.includes(percent + '%'))
+      assert.ok(text.includes('司发通〔2021〕87号 · 落款 2021-12-28；官方转载 2022-04-05。')); assert.ok(text.includes('来源：会宁县人民政府（页面注明来源：司法部官网）'))
+      assert.equal(await panel.getByRole('link', { name: '已存正文的官方转载页面', exact: true }).getAttribute('href'), 'https://www.huining.gov.cn/xxgk/bmxxgk/sfj/fdzdgknr/ggflfw/art/2023/art_5cf50fe642b742a0a9c44dc2cca25826.html')
+      assert.equal(await result.getByRole('link', { name: '官方原文', exact: true }).getAttribute('href'), 'https://www.moj.gov.cn/pub/sfbgw/zwxxgk/fdzdgknr/fdzdgknrtzwj/202203/t20220324_451428.html')
+      await page.screenshot({ path: join(root, 'candidate-lawyer-fees-policy-source.png'), fullPage: true })
+      return { historyId: record.id, policyId: actual.id, paragraphs: ref.local_reference.paragraphs, issuedOn: actual.source.issuedOn, publishedOn: actual.source.publishedOn, lcccEncoded: false, externalLinkClicked: false }
     })
   })
 } catch (error) { fatal = error; console.error(error.stack || String(error)) }
