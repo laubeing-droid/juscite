@@ -8,7 +8,7 @@ missing，不补造身份。既有模板及渲染快照不被改写。退出时�
 
 1. **模板域**：模板 CRUD（`{{占位符}}` 自动提取）、单遍渲染 + 缺失变量跟踪、渲染结果持久化；
 2. **文书库**：把渲染结果或手写正文归档成"文书"，可检索（标题/正文）、看正文、读附件预览；
-3. **导出**：Markdown 或**最小 OOXML 的 `.docx`**（手写 ZIP，无第三方依赖，Word/WPS 可直接打开）；
+3. **导出**：Markdown 或**最小 OOXML 的 `.docx`**（手写 ZIP，无第三方依赖，面向 Word/WPS，实际互操作范围见文末）；
 4. **#116 扩容**（施工票 #116，需求源 #102/#105/#108）：
    - `learn_template` 模板学习（D08 救活）：`.docx` 旧文书 → 确定性 OOXML 结构抽取（ZIP
      中央目录 + `word/document.xml` 段落/样式/编号状态机；「标签：值」短标签行 → `{{占位符}}`，
@@ -176,3 +176,5 @@ POST /api/juscite-docs/documents/purge              { id }
 POST /api/juscite-docs/review/revisions 接收text全文、edits（id/start/end/before/after）、author及可选date/filename；精确原文、单段、无重叠整批校验后，用既有DOCX ZIP构建器输出w:del/w:delText/w:ins，另存既有exports根并返回path/filename/bytes/base64/applied_ids。无新增工具或DB；导出目录沿现有docs备份归属。默认日期固定2000-01-01，仅作为确定性元数据，不表示实际人工审阅时间。同名文件不覆盖；原始文本/来源文件不改。
 
 OOXML依据：[Microsoft InsertedRun](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.insertedrun)、[Microsoft DeletedText](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.deletedtext)。复用普通DOCX包结构，不另建Office执行器；42项定向审查链同时以Python XML与既有Office review reader重开修订文件。商业法律正确性UNKNOWN，Word/WPS桌面及安装候选验收NOT_RUN。
+
+2026-12-04 以 LibreOffice 26.8.1.1 独立临时配置实际导入了普通合成原件和批注件，均保存为PDF，正文去空白回读一致；批注件另存ODT后3条原批注数目及原文均保留。替代XML前缀的合成原件和批注件在同版本均被拒绝，具体原因UNKNOWN，不能据此宣称所有DOCX均已互操作通过，也未据此归咎批注写回。上述检查不替代Word/WPS桌面的定位与编辑呈现验收。

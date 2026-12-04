@@ -47,4 +47,6 @@ PPTX 使用已有随包 Office Python 与 python-pptx 1.0.2，无新下载依赖
 
 `probe-115-viz-export.mjs` 保留旧三图型五格式兼容回归，按母版全部元素核对可编辑导出；Visio 格式链依据 [Microsoft 官方 XML 说明](https://learn.microsoft.com/en-us/office/client-developer/visio/facename-element-facenames_type-complextypevisio-xml)。
 
-真实 Visio、LibreOffice、PowerPoint 桌面打开及最终安装候选：`NOT_RUN`。来源忠实检查不能认证输入事实的真实性、完整性或法律效力。关系图避让承诺针对节点和文字框，不将非平面关系网包装成无连线交叉；流程支持范围仍是上述已有有界输入，不声称无限图或最优布局。
+2026-12-04 使用 LibreOffice 26.8.1.1、独立临时配置实际导入了本轮合成导出的5个PPTX与3个VSDX，全部保存为PDF；25页的页数和原生文字回读均与输入文件一致，并已逐页渲染作缩略检查。这是该批文件的真实解析/渲染证据，未认证全部输入、往返编辑或MiSans像素一致；本机查看器存在字体替换。
+
+真实 Visio、PowerPoint 桌面操作及最终安装候选：`NOT_RUN`。来源忠实检查不能认证输入事实的真实性、完整性或法律效力。关系图避让承诺针对节点和文字框，不将非平面关系网包装成无连线交叉；流程支持范围仍是上述已有有界输入，不声称无限图或最优布局。
