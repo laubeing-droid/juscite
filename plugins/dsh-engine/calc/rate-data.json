@@ -2833,9 +2833,15 @@
       "method": "公开网页实际脚本指向的官方历史POST接口，分年度窗口逐日两档比对"
     },
     "BENCHMARK": {
-      "matched": 0,
+      "matched": 25,
       "rows": 25,
-      "status": "UNKNOWN"
+      "actual_term_cells": 113,
+      "status": "VERIFIED",
+      "official_history_matched": 25,
+      "original_announcements_matched": 1,
+      "original_announcements_unknown": 24,
+      "announcement_published_on_unknown": 25,
+      "method": "人民银行货币政策司官方历史表25行、113个实际期限档数值核验；原始当日公告仅1份核得，另24份UNKNOWN；首次公布日期25条仍UNKNOWN，不以生效日代替公布日。"
     }
   },
   "bank_table_corrections": [
