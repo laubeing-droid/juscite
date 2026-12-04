@@ -81,8 +81,8 @@ export function AccessBoundary({ children }: { children: ReactNode }): ReactElem
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('juscite:access-changed', changed); window.removeEventListener('juscite:maintenance-changed', changed); window.removeEventListener('focus', changed) }
   }, [])
   const locked = configured === null || (configured === true && Boolean(problem)) || (state?.enabled === true ? !state.authenticated : configured === true)
-  return <div className="relative min-h-0 flex-1">
-    <div inert={locked || Boolean(prompt) || Boolean(maintenance?.blocked)} aria-hidden={locked || Boolean(prompt) || Boolean(maintenance?.blocked) || undefined} className="h-full" style={{ display: locked || maintenance?.blocked ? 'none' : undefined }}>{children}</div>
+  return <div className="relative flex min-h-0 flex-1 flex-col">
+    <div inert={locked || Boolean(prompt) || Boolean(maintenance?.blocked)} aria-hidden={locked || Boolean(prompt) || Boolean(maintenance?.blocked) || undefined} className="flex min-h-0 flex-1 flex-col" style={{ display: locked || maintenance?.blocked ? 'none' : undefined }}>{children}</div>
     {!locked && maintenance?.blocked ? <main className="h-full overflow-y-auto bg-ds-main text-ds-ink">
       {recovery?.decl.key ? <SlotOutlet slot="sidebar.pages" keyedValue={recovery.decl.key} ownerProps={{ mode: 'recovery' }} />
         : <p role="status" className="p-8">本机数据恢复尚未结束，正在加载维护入口。业务服务保持停止。</p>}
