@@ -1,5 +1,6 @@
 export type ThemePreference = 'system' | 'light' | 'dark'
-export type UiFontScale = 'small' | 'medium' | 'large'
+import type { UiFontScale } from '@shared/app-settings'
+export type { UiFontScale }
 
 let removeSystemListener: (() => void) | null = null
 
@@ -43,7 +44,7 @@ export function applyUiFontScale(scale: UiFontScale): void {
       ? '0.82'
       : scale === 'large'
         ? '1'
-        : '0.88'
+        : scale === 'medium' ? '0.88' : String(0.88 * Number(scale) / 100)
   root.style.setProperty('--ds-ui-scale', factor)
 }
 

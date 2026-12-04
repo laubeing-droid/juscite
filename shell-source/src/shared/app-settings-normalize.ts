@@ -1,6 +1,6 @@
 import {
   DEFAULT_GUI_UPDATE_CHANNEL,
-  DEFAULT_UI_FONT_SCALE,
+  normalizeUiFontScale,
   normalizeGuiUpdateChannel,
   type AppBehaviorConfigV1,
   type AppSettingsV1,
@@ -29,6 +29,7 @@ export function normalizeAppSettings(settings: AppSettingsV1): AppSettingsV1 {
   const migrated = shouldMigrateLegacySettings(settings)
     ? migrateLegacyAppSettings(settings as Parameters<typeof migrateLegacyAppSettings>[0])
     : settings
+  const { nativeAudit: _nativeAuditProjection, ...persisted } = migrated
   const maybeSettings = migrated as AppSettingsV1 & {
     appBehavior?: Partial<AppBehaviorConfigV1>
     keyboardShortcuts?: Partial<KeyboardShortcutsConfigV1>
@@ -41,19 +42,16 @@ export function normalizeAppSettings(settings: AppSettingsV1): AppSettingsV1 {
   }
   const runtime = getJusciteRuntimeSettings(maybeSettings)
   return {
-    ...migrated,
+    ...persisted,
     version: 1,
     locale: maybeSettings.locale === 'en' ? 'en' : 'zh',
     theme:
       maybeSettings.theme === 'light' || maybeSettings.theme === 'dark' || maybeSettings.theme === 'system'
         ? maybeSettings.theme
         : 'system',
-    uiFontScale:
-      maybeSettings.uiFontScale === 'small' ||
-      maybeSettings.uiFontScale === 'medium' ||
-      maybeSettings.uiFontScale === 'large'
-        ? maybeSettings.uiFontScale
-        : DEFAULT_UI_FONT_SCALE,
+    uiFontScale: normalizeUiFontScale(maybeSettings.uiFontScale),
+    documentLayoutEngine: maybeSettings.documentLayoutEngine === 'classic' ? 'classic' : 'modern',
+    legalConsent: maybeSettings.legalConsent && typeof maybeSettings.legalConsent.version === 'string' && typeof maybeSettings.legalConsent.acceptedAt === 'string' && Number.isFinite(Date.parse(maybeSettings.legalConsent.acceptedAt)) && ['draft-read', 'accepted'].includes(maybeSettings.legalConsent.kind) ? maybeSettings.legalConsent : null,
     provider: normalizeModelProviderSettings(maybeSettings.provider),
     agents: jusciteSettingsEnvelope(mergeJusciteRuntimeSettings(defaultJusciteRuntimeSettings(), {
       ...runtime,

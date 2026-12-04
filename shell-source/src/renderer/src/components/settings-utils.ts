@@ -1,7 +1,7 @@
 import {
   DEFAULT_MODEL_PROVIDER_ID,
   DEFAULT_GUI_UPDATE_CHANNEL,
-  DEFAULT_UI_FONT_SCALE,
+  normalizeUiFontScale,
   getBuiltinModelProviderPreset,
   getModelProviderProfile,
   getModelProviderSettings,
@@ -179,11 +179,9 @@ export function coerceRendererSettings(settings: AppSettingsV1): AppSettingsV1 {
     raw.theme === 'system' || raw.theme === 'light' || raw.theme === 'dark'
       ? raw.theme
       : 'system'
-  const uiFontScale =
-    raw.uiFontScale === 'small' || raw.uiFontScale === 'medium' || raw.uiFontScale === 'large'
-      ? raw.uiFontScale
-      : DEFAULT_UI_FONT_SCALE
+  const uiFontScale = normalizeUiFontScale(raw.uiFontScale)
   return {
+    nativeAudit: raw.nativeAudit,
     credentialsRedacted: raw.credentialsRedacted,
     credentialStatus: raw.credentialStatus,
     accessProtectionConfigured: raw.accessProtectionConfigured,
@@ -191,6 +189,8 @@ export function coerceRendererSettings(settings: AppSettingsV1): AppSettingsV1 {
     locale: raw.locale === 'zh' ? 'zh' : 'en',
     theme,
     uiFontScale,
+    documentLayoutEngine: raw.documentLayoutEngine === 'classic' ? 'classic' : 'modern',
+    legalConsent: raw.legalConsent ?? null,
     provider: normalizeModelProviderSettings(raw.provider),
     agents: jusciteSettingsEnvelope(mergeJusciteRuntimeSettings(defaultJusciteRuntimeSettings(), getJusciteRuntimeSettings(settings))),
     workspaceRoot: typeof raw.workspaceRoot === 'string' ? raw.workspaceRoot : DEFAULT_WORKSPACE_ROOT,

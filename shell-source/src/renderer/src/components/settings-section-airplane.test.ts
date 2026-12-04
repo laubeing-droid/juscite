@@ -23,15 +23,15 @@ const t = ((key: string) => labels[key] ?? key) as (key: string, values?: Record
 describe('AirplaneModeCard (#97 全局离线开关)', () => {
   it('renders the dedicated settings-first-screen switch (跑路版 A26 文案锚)', () => {
     const html = renderToStaticMarkup(createElement(AirplaneModeCard, { t }))
-    expect(html).toContain('Offline mode')
-    expect(html).toContain('Enable offline mode to stop Juscite from reaching the network.')
+    expect(html).toContain('联网隐私保护')
+    expect(html).toContain('开启后暂停当前已接线的联网模型、MCP 和工具出站。')
     // 探针锚点：开关可被 DOM 定位（真壳验收同款纪律）
     expect(html).toContain('data-97-airplane-toggle')
   })
 
-  it('states the kernel-channel boundary honestly (不冒充全断网)', () => {
+  it('states the current connected-channel boundary honestly (不冒充全物理断网)', () => {
     const html = renderToStaticMarkup(createElement(AirplaneModeCard, { t }))
-    expect(html).toContain('not gated here')
+    expect(html).toContain('第三方独立进程与系统其他软件不在此开关的全物理断网承诺内')
   })
 
   it('starts undisabled-state-free while loading (闸状态未回读前开关不可点)', () => {

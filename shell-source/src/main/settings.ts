@@ -188,7 +188,7 @@ export const DEFAULT_WRITE_WORKSPACE_ROOT = '~/.juscite/write_workspace';
 const DEFAULT_SCHEDULE_INTERNAL_PORT = 8788;
 const DEFAULT_WEIXIN_BRIDGE_RPC_URL = 'http://127.0.0.1:18790/api/v1/admin/rpc';
 const DEFAULT_GUI_UPDATE_CHANNEL = 'stable';
-const DEFAULT_UI_FONT_SCALE = 'medium';
+const DEFAULT_UI_FONT_SCALE = '100';
 
 /**
  * Reversed from the artifact's `defaultClawSettings`. `channels` MUST be an
@@ -313,6 +313,8 @@ export function defaultSettings(): ShellSettings {
     locale: 'zh',
     theme: 'system',
     uiFontScale: DEFAULT_UI_FONT_SCALE,
+    documentLayoutEngine: 'modern',
+    legalConsent: null,
     provider: {},
     agents: { juscite: defaultJusciteRuntimeSettings() },
     workspaceRoot: join(homedir(), 'Desktop'),
@@ -442,7 +444,7 @@ export class SettingsStore {
       try {
         const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as Record<string, unknown>;
         // 学习迭代已砍（2026-11-24）：旧设置文件里残留的 learningIteration 键读入即丢弃，不再回写
-        const { learningIteration: _droppedLearningIteration, ...parsedRest } = parsed;
+        const { learningIteration: _droppedLearningIteration, nativeAudit: _droppedNativeAudit, ...parsedRest } = parsed;
         const runtimeRawRaw = ((parsed['agents'] as Record<string, unknown> | undefined)?.['juscite'] ?? {}) as Record<string, unknown>;
         // A04 登录面已砍（2026-11-24 #100）：旧设置里残留的 authMode 键（含
         // 'chatgpt'）读入即丢弃，不再回写（壳 UI/IPC/工具三通道同步退役）。
@@ -522,9 +524,11 @@ export class SettingsStore {
   patch(partial: Record<string, unknown>): ShellSettings {
     const next = structuredClone(this.value);
     // Projection metadata is read-only, including on a whole-snapshot round trip.
+    delete next.nativeAudit;
     delete next.credentialsRedacted;
     delete next.credentialStatus;
     const incomingPatch = structuredClone(partial);
+    delete incomingPatch.nativeAudit;
     delete incomingPatch.credentialsRedacted;
     delete incomingPatch.credentialStatus;
     for (const [key, value] of Object.entries(incomingPatch)) {

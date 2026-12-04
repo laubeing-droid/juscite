@@ -52,8 +52,12 @@ import {
   ModelGatewaySettingsSection
 } from './settings-sections'
 
-type SettingsCategory = 'general' | 'model' | 'agents' | 'memory' | 'claw' | 'shortcuts' | 'guiUpdate'
-type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+type SettingsCategory = 'license' | 'cache' | 'logs' | 'legal' | 'general' | 'model' | 'agents' | 'memory' | 'claw' | 'shortcuts' | 'guiUpdate'
+import { AppearanceSettingsSection } from './settings-section-appearance'
+import { LegalSettingsSection } from './settings-section-legal'
+import { CacheSettingsSection, OperationLogsSettingsSection } from './settings-section-maintenance'
+
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'partial' | 'error'
 type SettingsPatch = AppSettingsPatch
 type SkillRootOption = {
   id: SkillRootId
@@ -108,8 +112,8 @@ export function SettingsView(): ReactElement {
   const [runtimeDiagnosticsBusy, setRuntimeDiagnosticsBusy] = useState(false)
   const [runtimeDiagnosticsNotice, setRuntimeDiagnosticsNotice] = useState<InlineNotice | null>(null)
   const initializedCategory = useRef(false)
-  const saveTimer = useRef<ReturnType<typeof window.setTimeout> | null>(null)
-  const statusTimer = useRef<ReturnType<typeof window.setTimeout> | null>(null)
+  const saveTimer = useRef<number | null>(null)
+  const statusTimer = useRef<number | null>(null)
   const draftVersion = useRef(0)
   const agentsSectionRef = useRef<HTMLDivElement | null>(null)
   const skillSectionRef = useRef<HTMLDivElement | null>(null)
@@ -134,7 +138,7 @@ export function SettingsView(): ReactElement {
     installGuiUpdate,
     resetGuiUpdateState
   } = useSettingsGuiUpdate({
-    category,
+    category: ['legal', 'cache', 'logs', 'license'].includes(category) ? 'general' : category as Exclude<SettingsCategory, 'legal' | 'cache' | 'logs' | 'license'>,
     channel: formGuiUpdateChannel,
     form,
     t
@@ -369,8 +373,8 @@ export function SettingsView(): ReactElement {
       void refreshJusciteDiagnostics()
       await loadMcpConfig()
       setMcpNotice({
-        tone: 'success',
-        message: t('mcpSaved', { path: result.path }) + ' 访问保护开启时，请重新登录后测试。'
+        tone: result.nativeAudit?.recorded === false ? 'info' : 'success',
+        message: t('mcpSaved', { path: result.path }) + (result.nativeAudit?.recorded === false ? ' 部分完成：配置已保存，但操作审计未写入（' + (result.nativeAudit.code || '审计不可达') + '）。' : '') + ' 访问保护开启时，请重新登录后测试。'
       })
       return true
     } catch (e) {
@@ -488,10 +492,11 @@ export function SettingsView(): ReactElement {
       void probeRuntime('background')
       if (version !== draftVersion.current) return
 
-      setSaveStatus('saved')
+      if (next.nativeAudit?.recorded === false) setSaveError('设置已保存在本机，但操作审计未写入：' + (next.nativeAudit.code || '审计通道不可用'))
+      setSaveStatus(next.nativeAudit?.recorded === false ? 'partial' : 'saved')
       if (statusTimer.current) window.clearTimeout(statusTimer.current)
       statusTimer.current = window.setTimeout(() => {
-        if (version === draftVersion.current) setSaveStatus('idle')
+        if (version === draftVersion.current && next.nativeAudit?.recorded !== false) setSaveStatus('idle')
         statusTimer.current = null
       }, 1500)
     } catch (e) {
@@ -611,7 +616,8 @@ export function SettingsView(): ReactElement {
     const version = ++draftVersion.current
     const next = coerceRendererSettings(await rendererRuntimeClient.setSettings(mergeSettings(form, partial)))
     if (version !== draftVersion.current) throw new Error('设置已再次修改，请保存当前内容后应用模型。')
-    setForm(next); emitRendererSettingsChanged(next); setSaveStatus('saved')
+    setForm(next); emitRendererSettingsChanged(next); setSaveStatus(next.nativeAudit?.recorded === false ? 'partial' : 'saved')
+    setSaveError(next.nativeAudit?.recorded === false ? '设置已保存在本机，但操作审计未写入：' + (next.nativeAudit.code || '审计通道不可用') : null)
     if (reconnect) {
       const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
       if (!connected.ready) throw new Error('设置已保存，运行时尚未连接；请在连接状态中重试。')
@@ -757,13 +763,24 @@ export function SettingsView(): ReactElement {
       </header>
       <nav role="tablist" aria-label="设置分类" className="ds-no-drag flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ds-border px-5 py-2" onKeyDown={event => {
         if ((event.target as HTMLElement).getAttribute('role') !== 'tab') return
-        const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+        const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')].filter(button => button.offsetParent !== null)
         const current = buttons.indexOf(event.target as HTMLButtonElement)
         const target = event.key === 'ArrowRight' ? (current + 1) % buttons.length : event.key === 'ArrowLeft' ? (current + buttons.length - 1) % buttons.length : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : -1
         if (target >= 0) { event.preventDefault(); buttons[target].focus(); buttons[target].scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
       }}>
-        {pluginSettings.map(entry => <button key={entry.entryId} id={`settings-tab-${entry.decl.key}`} aria-controls="settings-panel" type="button" role="tab" tabIndex={pluginSettingsKey === entry.decl.key ? 0 : -1} aria-selected={pluginSettingsKey === entry.decl.key} onClick={() => setPluginSettingsKey(entry.decl.key!)} className={`shrink-0 rounded-md px-3 py-2 text-[13px] ${pluginSettingsKey === entry.decl.key ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{typeof entry.decl.label === 'function' ? entry.decl.label() : entry.decl.label}</button>)}
-        {([['general', 'general'], ['model', 'modelConfig'], ['agents', 'agents'], ['memory', 'memory'], ['shortcuts', 'keyboardShortcuts'], ['claw', 'claw'], ['guiUpdate', 'guiUpdate']] as const).map(([key, label]) => <button key={key} id={`settings-tab-${key}`} aria-controls="settings-panel" type="button" role="tab" tabIndex={!pluginSettingsKey && category === key ? 0 : -1} aria-selected={!pluginSettingsKey && category === key} onClick={() => { setPluginSettingsKey(null); setCategory(key) }} className={`shrink-0 rounded-md px-3 py-2 text-[13px] ${!pluginSettingsKey && category === key ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{t(label)}</button>)}
+        {(() => {
+          const entries = pluginSettings.map(entry => ({ key: entry.decl.key!, label: typeof entry.decl.label === 'function' ? entry.decl.label() : entry.decl.label, plugin: true }))
+          const native = [
+            ['model', '模型网关'], ['license', '授权激活'], ['general', '外观'], ['cache', '数据与缓存'], ['logs', '操作日志'], ['legal', '用户协议与免责'],
+            ['agents', t('agents')], ['memory', t('memory')], ['shortcuts', t('keyboardShortcuts')], ['claw', t('claw')], ['guiUpdate', t('guiUpdate')]
+          ].map(([key, label]) => ({ key, label, plugin: false }))
+          const all = [...entries, ...native], order = ['juscite-workspace-profile', 'model', 'license', 'general', 'workspace-backup', 'cache', 'logs', 'legal']
+          const renderTab = (item: typeof all[number]): ReactElement => {
+            const active = item.plugin ? pluginSettingsKey === item.key : !pluginSettingsKey && category === item.key
+            return <button key={item.key} id={`settings-tab-${item.key}`} aria-controls="settings-panel" type="button" role="tab" tabIndex={active ? 0 : -1} aria-selected={active} onClick={() => { setPluginSettingsKey(item.plugin ? item.key : null); if (!item.plugin) setCategory(item.key as SettingsCategory) }} className={`shrink-0 rounded-md px-3 py-2 text-[13px] ${active ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{item.key === 'workspace-backup' ? '数据备份' : item.label}</button>
+          }
+          return <>{order.map(key => all.find(item => item.key === key)).filter(item => !!item).map(renderTab)}<details className="shrink-0"><summary className="cursor-pointer rounded-md px-3 py-2 text-[13px] text-ds-muted">更多设置</summary><div className="flex flex-wrap gap-1">{all.filter(item => !order.includes(item.key)).map(renderTab)}</div></details></>
+        })()}
       </nav>
 
       <div id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${pluginSettingsKey || category}`} className="ds-no-drag min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-8">
@@ -800,14 +817,19 @@ export function SettingsView(): ReactElement {
                   ? t('applying')
                   : saveStatus === 'saved'
                     ? t('applied')
-                    : saveStatus === 'error'
+                    : saveStatus === 'partial' ? '已保存，审计未记录' : saveStatus === 'error'
                       ? t('applyFailed')
                       : t('autoApplyHint')}
             </span>
           </div> : null}
 
+          {saveError && <p role="alert" className="mb-4 rounded-md border border-ds-border p-3 text-[13px] text-ds-ink">{saveStatus === 'partial' ? '部分完成：' : '设置操作未完成：'}{saveError}</p>}
           {pluginSettingsKey ? <SlotOutlet slot="sidebar.pages" keyedValue={pluginSettingsKey} /> : <>
-          {category === 'general' ? <><GeneralSettingsSection ctx={settingsSectionContext} /><p className="mt-8 text-xs leading-6 text-ds-muted">本软件界面使用小米提供的 MiSans 与 MiSans L3 字体，保留原字体及其许可协议。</p></> : null}
+          {category === 'general' ? <AppearanceSettingsSection ctx={settingsSectionContext} /> : null}
+          {category === 'legal' ? <LegalSettingsSection ctx={settingsSectionContext} /> : null}
+          {category === 'license' ? <div className="space-y-4"><h2 className="text-lg font-semibold text-ds-ink">授权激活</h2><p className="text-[13px] leading-6 text-ds-muted">当前没有装配商业机器码或激活码通道。产品开源许可证待业主定稿，第三方组件各按其随附许可证使用。草案阅读记录不代表产品授权。</p><button className="rounded-md border border-ds-border px-3 py-2 text-[13px]" onClick={() => setCategory('legal')}>查看协议草案与随附许可</button></div> : null}
+          {category === 'cache' ? <CacheSettingsSection /> : null}
+          {category === 'logs' ? <OperationLogsSettingsSection /> : null}
           {category === 'model' ? <ModelGatewaySettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'agents' ? <AgentsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'memory' ? (
