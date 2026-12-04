@@ -26,6 +26,8 @@
     "compliance.js",
     "compliance-worker.py",
     "intake.js",
+    "intake-document.js",
+    "intake-document-worker.py",
     "client",
     "backup.js",
     "backup-worker.py",

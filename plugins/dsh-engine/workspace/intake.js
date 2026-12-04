@@ -1,6 +1,7 @@
 /** #142 recognition only. Durable intake/cases/nodes remain in the cases owner. */
 import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
+import {INTAKE_DOCUMENT_EXTENSIONS,extractIntakeDocument} from './intake-document.js'
 
 const prefix='/api/juscite-workspace/intake',owner='/v1/dsh/plugin-api/api/juscite-cases'
 const procedures=new Set(['civil_first','civil_second','civil_retrial','criminal_investigation','criminal_prosecution','criminal_first','criminal_second','administrative_first','administrative_second','labour_arbitration','commercial_arbitration','enforcement','nonlitigation'])
@@ -72,7 +73,7 @@ export function replaceRegisteredNames(text,names) {
  return{text,count:mapping.length,restore:value=>{let result=JSON.stringify(value);for(const[token,name]of mapping)result=result.split(token).join(JSON.stringify(name).slice(1,-1));return JSON.parse(result)}}
 }
 
-export function createIntakeRecognitionService({requestOwner,now=()=>Date.now()}={}) {
+export function createIntakeRecognitionService({requestOwner,now=()=>Date.now(),documentText=extractIntakeDocument}={}) {
  const jobs=new Map()
  const capabilities=async read=>{try{const value=await read('/v1/runtime/models');return{configured:value.configured===true,imageInput:value.configured===true&&value.imageInput===true,servedModel:typeof value.servedModel==='string'?value.servedModel:'',reason:value.configured===true?'':'model_not_configured'}}catch{return{configured:false,imageInput:false,servedModel:'',reason:'model_capability_unavailable'}}}
  const visible=job=>({id:job.id,status:job.status,mode:job.mode,...(job.result?{result:job.result}:{}),...(job.error?{error:job.error}:{}),...(job.threadId?{threadId:job.threadId}:{}),...(job.turnId?{turnId:job.turnId}:{}),...(job.cancelUnconfirmed?{cancelUnconfirmed:true}:{})})
@@ -116,6 +117,16 @@ export function createIntakeRecognitionService({requestOwner,now=()=>Date.now()}
  }
  return{
   state:read=>capabilities(read),
+  document(input,cookie){
+   for(const[id,previous]of jobs)if(previous.status!=='running'&&jobs.size>=20)jobs.delete(id)
+   if([...jobs.values()].filter(value=>value.status==='running').length>=3)throw fail('intake_busy','当前识别作业尚未结束，请先等待或取消',429)
+   const job={id:'intake_'+randomUUID(),cookie,mode:'document',status:'running',cancelled:false,abort:new AbortController()};jobs.set(job.id,job)
+   job.promise=(async()=>{try{
+    const result=await documentText(input,{signal:job.abort.signal})
+    if(!job.cancelled)job.result={...result,note:result.document.method==='local-ocr'?'已完成本机OCR；请对照原件逐字核对，再识别案件要素。尚未登记或建案。':'已读取文档文字层；请对照原件核对，再识别案件要素。尚未登记或建案。'}
+   }catch(error){if(!job.cancelled)job.error={code:error.code||'intake_document_failed',message:error.code?error.message:'本机文档解析失败，原文未替换'}}finally{job.status=job.cancelled?'cancelled':job.error?'failed':'completed'}})()
+   return visible(job)
+  },
   start(input,cookie,read=requestOwner){
    if(!input||!['smart','model','offline'].includes(input.mode)||typeof input.text!=='string'||input.text.length>100000)throw fail('intake_input_invalid','请提供识别模式与10万字以内原文')
    const images=input.images===undefined?[]:input.images;if(!Array.isArray(images)||images.length>3)throw fail('intake_input_invalid','一次最多3张图片')
@@ -128,7 +139,7 @@ export function createIntakeRecognitionService({requestOwner,now=()=>Date.now()}
    const job={id:'intake_'+randomUUID(),cookie,read,mode:input.mode,status:'running',cancelled:false};jobs.set(job.id,job);job.promise=execute(job,{...input,images,auxiliaryNames:input.auxiliaryNames!==false});return visible(job)
   },
   status:(id,cookie)=>visible(get(id,cookie)),
-  async cancel(id,cookie){const job=get(id,cookie);if(job.status==='running'){job.cancelled=true;if(job.turnId)try{await interrupt(job)}catch{job.cancelUnconfirmed=true}await job.promise}return visible(job)},
+  async cancel(id,cookie){const job=get(id,cookie);if(job.status==='running'){job.cancelled=true;job.abort?.abort();if(job.turnId)try{await interrupt(job)}catch{job.cancelUnconfirmed=true}await job.promise}return visible(job)},
   async dispose(){await Promise.allSettled([...jobs.values()].filter(job=>job.status==='running').map(job=>this.cancel(job.id,job.cookie)));jobs.clear()},
  }
 }
@@ -145,7 +156,8 @@ export function mountIntakeRoutes(ctx,config={}) {
  }
  const service=createIntakeRecognitionService()
  for(const [path,methods,handler]of [
-  ['/state',['GET','HEAD'],async request=>({ok:true,...await service.state(readFor(request).read),modes:['smart','model','offline'],imageMimeTypes:['image/png','image/jpeg','image/webp'],manualReviewRequired:true,storageOwner:'juscite-cases',auxiliaryScope:'仅已登记的至少3字姓名；不含电话、证号、地址、金额、证据和图像'})],
+  ['/state',['GET','HEAD'],async request=>({ok:true,...await service.state(readFor(request).read),modes:['smart','model','offline'],imageMimeTypes:['image/png','image/jpeg','image/webp'],documentExtensions:INTAKE_DOCUMENT_EXTENSIONS,manualReviewRequired:true,storageOwner:'juscite-cases',auxiliaryScope:'仅已登记的至少3字姓名；不含电话、证号、地址、金额、证据和图像'})],
+  ['/document-text',['POST'],async request=>({ok:true,job:service.document(await request.json(),readFor(request).cookie)})],
   ['/recognize',['POST'],async request=>{const{cookie,read}=readFor(request);return{ok:true,job:service.start(await request.json(),cookie,read)}}],
   ['/jobs',['GET','HEAD'],request=>({ok:true,job:service.status(new URL(request.url).searchParams.get('id'),readFor(request).cookie)})],
   ['/cancel',['POST'],async request=>({ok:true,job:await service.cancel((await request.json()).id,readFor(request).cookie)})],
