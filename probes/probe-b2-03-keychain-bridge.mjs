@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+// @cat:一次性
+// OLD_UNSAFE_NOT_RUN: historical Electron35/product-main startup and retired R
+// secret routes. Its claimed profile isolation is insufficient under the current
+// user boundary. Do not execute; current partial coverage is in native key-compat,
+// native configuration and isolated miniature Electron probes. No equivalence or
+// old ciphertext/installed upgrade acceptance is claimed by this classification.
+throw new Error('old_unsafe_probe_retired: Electron35/product-main and retired R secret routes; installed migration NOT_RUN');
 /**
  * probe-b2-03-keychain-bridge — 批2-03（issue #14）keychain 密文桥生产装配探针。
  *
