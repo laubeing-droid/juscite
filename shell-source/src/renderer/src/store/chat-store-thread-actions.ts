@@ -125,8 +125,10 @@ export function createThreadActions(
   { set, get, sseAbortRef }: StoreActionContext
 ): Pick<ChatState, 'createThread' | 'recoverActiveTurn' | 'selectThread' | 'drainQueuedMessages' | 'removeQueuedMessage' | 'sendMessage'> {
   let activeTurnRecovery: { threadId: string; promise: Promise<boolean> } | null = null
+  let pendingThreadCreation: Promise<void> | null = null
   return {
-  createThread: async (options = {}) => {
+  createThread: (options = {}) => {
+    const task = (async () => {
     // Leave the current conversation synchronously so the New conversation
     // command never waits on settings, thread discovery, or runtime I/O before
     // showing a blank composer. A running turn continues in the runtime and is
@@ -210,6 +212,13 @@ export function createThreadActions(
           : {})
       })
     }
+    })()
+    pendingThreadCreation = task
+    const clearPending = (): void => {
+      if (pendingThreadCreation === task) pendingThreadCreation = null
+    }
+    void task.then(clearPending, clearPending)
+    return task
   },
 
   recoverActiveTurn: () => {
@@ -409,6 +418,12 @@ export function createThreadActions(
     if (!trimmedText) return false
     if (!(await ensureRuntimeReadyForAction(set, get))) {
       return false
+    }
+    // A New conversation command can still be resolving settings or selecting
+    // its empty thread. Adopt that selection before any optimistic send state.
+    if (pendingThreadCreation) {
+      do { await pendingThreadCreation } while (pendingThreadCreation)
+      if (!get().activeThreadId) return false
     }
     const p = getProvider()
     // #165 S4.1 ④：忙线程普通发送显式申请服务端排队（queue:true + 稳定
