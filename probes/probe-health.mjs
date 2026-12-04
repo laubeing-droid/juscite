@@ -10,11 +10,11 @@
  *     (message must match /bearer token required/i - shell detection depends on it)
  *  4. GET /v1/threads with token -> 200 list
  *  5. GET /v1/runtime/info with token -> model/port/dataDir echo
- *  6. SIGTERM exits cleanly
+ *  6. private shutdown IPC exits cleanly and awaits owned plugin disposal
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,15 +37,41 @@ if (!existsSync(entry)) {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), 'juscite-probe-'));
+for (const name of ['tmp', 'roaming', 'local', 'dsh']) mkdirSync(join(dataDir, name));
+const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT'].filter(name => process.env[name]).map(name => [name, process.env[name]]));
+Object.assign(env, { HOME: dataDir, USERPROFILE: dataDir, APPDATA: join(dataDir, 'roaming'), LOCALAPPDATA: join(dataDir, 'local'), DSH_HOME: join(dataDir, 'dsh'), TEMP: join(dataDir, 'tmp'), TMP: join(dataDir, 'tmp'), JUSCITE_DATA_DIR: dataDir, ELECTRON_RUN_AS_NODE: '1', JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub', JUSCITE_API_KEY: 'synthetic-health-only', JUSCITE_MODEL: 'different-env-model', JUSCITE_BASE_URL: 'http://127.0.0.1:2/v1' });
 let launchEntry = entry;
 if (args.includes('--trace-startup')) {
+  // Explicit diagnostic only: synchronous loader hooks are not the normal CLI path.
   launchEntry = join(dataDir, 'startup-trace.mjs');
   writeFileSync(launchEntry, `import {registerHooks} from 'node:module';\nconst started=Date.now();\nregisterHooks({load(url,context,next){process.stderr.write('STARTUP_LOAD '+(Date.now()-started)+' '+url+'\\n');return next(url,context)}});\nawait import(${JSON.stringify(pathToFileURL(entry).href)});\nprocess.stderr.write('STARTUP_IMPORT_DONE '+(Date.now()-started)+'\\n');\n`);
 }
 const child = spawn(process.execPath, [launchEntry, '--host', '127.0.0.1', '--port', String(port), '--data-dir', dataDir, '--model', 'probe-model', '--base-url', 'http://127.0.0.1:1/v1', '--endpoint-format', 'chat_completions'], {
-  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_RUNTIME_TOKEN: TOKEN, JUSCITE_DELEGATE: 'stub', JUSCITE_API_KEY: 'synthetic-health-only', JUSCITE_MODEL: 'different-env-model', JUSCITE_BASE_URL: 'http://127.0.0.1:2/v1' },
-  stdio: ['ignore', 'pipe', 'pipe'],
+  env,
+  windowsHide: true,
+  stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
 });
+const syntheticSecrets = new Map();
+child.on('message', message => {
+  if (message?.jusciteKeychain !== 1) return;
+  if (message.op === 'set') syntheticSecrets.set(message.name, message.value);
+  if (message.op === 'delete') syntheticSecrets.delete(message.name);
+  child.send({ jusciteKeychain: 1, id: message.id, ok: true, ...(message.op === 'get' ? { value: syntheticSecrets.get(message.name) ?? null } : {}) });
+});
+const closed = once(child, 'close');
+let shutdown;
+const stop = () => shutdown ??= (async () => {
+  if (child.exitCode === null && child.signalCode === null && child.connected) child.send({ type: 'juscite-runtime-shutdown' });
+  let timer;
+  try {
+    await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('owned runtime shutdown exceeded 10s')), 10000); })]);
+    if (child.exitCode !== 0) throw Error(`owned runtime exited ${child.exitCode} (${child.signalCode})`);
+  } catch (error) {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
+    throw error;
+  } finally { clearTimeout(timer); }
+})();
 
 let readyLine = null;
 let stderr = '';
@@ -68,13 +94,12 @@ const fail = async (msg) => {
   console.error('FAIL:', msg);
   console.error('stderr:', stderr.slice(-2000));
   console.error('stdout:', stdout.slice(-2000), 'child:', { exitCode: child.exitCode, signalCode: child.signalCode });
-  const exited = child.exitCode === null && child.signalCode === null ? once(child, 'exit') : Promise.resolve();
-  child.kill('SIGKILL');
-  await exited;
-  rmSync(dataDir, { recursive: true, force: true });
+  try { await stop(); } catch (error) { console.error('FAIL: owned cleanup:', error.message); }
+  finally { rmSync(dataDir, { recursive: true, force: true }); }
   process.exit(1);
 };
 
+try {
 // 1. ready line within 12s (shell timeout)
 const t0 = Date.now();
 while (!readyLine && Date.now() - t0 < 12000) await new Promise((r) => setTimeout(r, 200));
@@ -160,9 +185,10 @@ for (const expected of ['turn_started', 'item_created', 'assistant_text_delta', 
   if (!kinds.includes(expected)) await fail(`SSE missing event kind ${expected}; got: ${kinds.join(',')}`);
 }
 
-const exited = child.exitCode === null && child.signalCode === null ? once(child, 'exit') : Promise.resolve();
-child.kill('SIGTERM');
-await exited;
+await stop();
 rmSync(dataDir, { recursive: true, force: true });
 console.log('PASS: probe-health (ready/health/401/list/info/turn-lifecycle/sse-replay)');
+} catch (error) {
+  await fail(error.stack ?? String(error));
+}
 process.exit(0);
