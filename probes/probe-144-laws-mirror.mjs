@@ -24,7 +24,10 @@ if (process.argv[2] !== '--worker') {
   process.exitCode = result.status ?? 1
 } else {
   const root = process.argv[3], appIndex = process.argv.indexOf('--app-dir'), appDir = appIndex < 0 ? null : resolve(process.argv[appIndex + 1])
-  const imp = rel => import(pathToFileURL(join(repo, 'runtime/dist', rel)).href)
+  const runtimeRoot = appDir ? join(appDir, 'resources/app.asar.unpacked/juscite/dist') : join(repo, 'runtime/dist')
+  const packageRoot = appDir ? join(appDir, 'resources/app.asar.unpacked/juscite/plugins/dsh-engine') : join(repo, 'plugins/dsh-engine')
+  console.log('RUNTIME=' + runtimeRoot + '\nPACKAGES=' + packageRoot)
+  const imp = rel => import(pathToFileURL(join(runtimeRoot, rel)).href)
   const [{ EventBus }, { ApprovalGate }, { UserInputGate }, { DshPluginHost }, { sendDshPluginResponse, sendJson }, { calcRpc }, { Router }, { mountLawLibraryModule }, { makeChecks }] = await Promise.all(['server/events.js', 'server/approval-gate.js', 'server/user-input-gate.js', 'host/dsh/host.js', 'server/http-server.js', 'modules/legal-calc.js', 'server/router.js', 'modules/law-library.js'].map(imp).concat(import('./rig.mjs')))
   const { check, finish } = makeChecks(), title = '诉讼费用交纳办法', id = '1.2.156.3005.6-0400000000300020061219048100000'
   const archive = join(repo, 'packaging/laws-subset/law-data-subset.zip'), manifest = JSON.parse(readFileSync(join(repo, 'packaging/laws-subset/law-data-subset-manifest.json'), 'utf8'))
@@ -65,7 +68,7 @@ if (process.argv[2] !== '--worker') {
     } catch (error) { sendJson(response, error.status || 400, { message: error.message }) }
   })
   try {
-    for (const name of ['cases', 'calc']) assert.equal((await host.mountPackage(join(repo, 'plugins/dsh-engine', name)))[0].status, 'started')
+    for (const name of ['cases', 'calc']) assert.equal((await host.mountPackage(join(packageRoot, name)))[0].status, 'started')
     await new Promise(done => server.listen(0, '127.0.0.1', done)); process.env.JUSCITE_RUNTIME_URL = 'http://127.0.0.1:' + server.address().port
     const calculate = async (method, params) => { const response = await nativeFetch(process.env.JUSCITE_RUNTIME_URL + '/v1/dsh/plugin-api/api/juscite-calc/calculate', { method: 'POST', body: JSON.stringify({ method, params }) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value }
     const fee = await calculate('court_fee.court_fee', { amount_yuan: '100000.00' }), ref = fee.result.law_references[0]
