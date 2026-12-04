@@ -300,6 +300,18 @@ body,
   -webkit-app-region: drag;
 }
 
+/* Windows native dragging belongs only to the titlebar, not the workbench. */
+:root[data-platform='win32'],
+:root[data-platform='win32'] body,
+:root[data-platform='win32'] #root,
+:root[data-platform='win32'] .ds-drag {
+  -webkit-app-region: no-drag;
+}
+
+:root[data-platform='win32'] .ds-windows-titlebar {
+  -webkit-app-region: drag;
+}
+
 html {
   color-scheme: light;
 }
