@@ -53,6 +53,9 @@ const secrets=new Map();child.on('message',m=>{if(m?.jusciteKeychain!==1)return;
 const closed=once(child,'close')
 try{
  await wait(()=>ready,'normal CLI ready',10000)
+ const health=await fetch('http://127.0.0.1:'+ready.port+'/health',{redirect:'error',signal:AbortSignal.timeout(2000)})
+ assert.equal(health.status,200);await health.arrayBuffer()
+ await new Promise((resolve,reject)=>child.send({type:'juscite-runtime-started'},error=>error?reject(error):resolve()))
  const api=async(path,body)=>{const r=await fetch('http://127.0.0.1:'+ready.port+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+env.JUSCITE_RUNTIME_TOKEN,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(12000)});return{status:r.status,json:await r.json()}}
  const start=async(id,suffix)=>{const response=await api('/v1/threads/'+id+'/turns',{prompt:`THREAD=${id} CURRENT=${suffix}`+(id==='input'?'入'.repeat(40000):''),clientRequestId:id+'-'+suffix});assert.equal(response.status,200,JSON.stringify(response.json));return response.json.turnId}
  const terminal=async turn=>await wait(()=>!['queued','running'].includes(store.getTurn(turn)?.status),'turn '+turn)

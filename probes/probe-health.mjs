@@ -113,6 +113,7 @@ if (ready.service !== 'juscite' || ready.mode !== 'serve' || ready.port !== port
 const health = await get('/health', false);
 if (health.status !== 200 || health.body?.status !== 'ok' || health.body?.service !== 'juscite' || health.body?.mode !== 'serve')
   await fail(`health body wrong: ${JSON.stringify(health.body)}`);
+await new Promise((resolve, reject) => child.send({ type: 'juscite-runtime-started' }, error => error ? reject(error) : resolve()));
 
 // 3. 401 semantics (message must contain "bearer token required")
 const noAuth = await get('/v1/threads', false);

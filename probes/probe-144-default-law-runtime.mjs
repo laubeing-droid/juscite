@@ -58,6 +58,10 @@ try {
   check('normal-ready', 'actual packaged CLI becomes ready within the unchanged ten-second window', Boolean(ready), 'elapsedMs=' + (Date.now() - start))
   assert.ok(ready, stderr)
   const base = 'http://127.0.0.1:' + ready.port
+  const health = await fetch(base + '/health', { redirect: 'error', signal: AbortSignal.timeout(2000) })
+  assert.equal(health.status, 200); await health.arrayBuffer(); startupMark('health200')
+  await new Promise((resolve, reject) => child.send({ type: 'juscite-runtime-started' }, error => error ? reject(error) : resolve()))
+  startupMark('started-ack-sent')
   const api = async (path, body) => { const response = await fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: 'Bearer ' + env.JUSCITE_RUNTIME_TOKEN, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(20000) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value }
   const snapshot = await api('/v1/juscite.law.library/mirror')
   check('real-default-path', 'default assembly selects this candidate resources/law-data-subset', resolve(snapshot.root).toLowerCase() === resolve(mirror).toLowerCase() && snapshot.complete === true)
