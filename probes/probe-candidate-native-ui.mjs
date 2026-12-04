@@ -248,7 +248,16 @@ try {
     await settings('数据备份'); await page.getByRole('heading',{name:'备份与恢复',exact:true}).waitFor(); check('backup-normal-entry',true);
     await page.getByRole('button',{name:'开始导出',exact:true}).click(); await page.getByLabel('归档位置',{exact:true}).waitFor({timeout:60000}); const archive = await page.getByLabel('归档位置',{exact:true}).inputValue();
     check('backup-export', existsSync(archive) && !relative(root,archive).startsWith('..'));
-    await saveProfile('合成恢复前律师乙'); await settings('数据备份'); await page.getByLabel('选择本机备份ZIP',{exact:true}).setInputFiles(archive);
+    await saveProfile('合成恢复前律师乙'); await settings('数据备份');
+    // Playwright's remote CDP upload uses in-memory File payloads. Electron's
+    // real webUtils requires a disk-backed File, so use Chromium's local-path API.
+    const filePicker = await page.context().newCDPSession(page);
+    try {
+      const {root:document} = await filePicker.send('DOM.getDocument');
+      const {nodeId} = await filePicker.send('DOM.querySelector',{nodeId:document.nodeId,selector:'input[aria-label="选择本机备份ZIP"]'});
+      assert.ok(nodeId,'actual normal backup file input exists');
+      await filePicker.send('DOM.setFileInputFiles',{nodeId,files:[archive]});
+    } finally { await filePicker.detach(); }
     await page.getByLabel('恢复方式',{exact:true}).selectOption('replace'); await page.getByRole('button',{name:'校验并预览',exact:true}).click();
     await page.getByRole('region',{name:'恢复预览',exact:true}).waitFor({timeout:60000}); check('backup-prepare',true);
     await page.getByRole('button',{name:'核对并准备恢复',exact:true}).click(); const confirm = page.getByRole('alertdialog',{name:'确认本机恢复',exact:true});
