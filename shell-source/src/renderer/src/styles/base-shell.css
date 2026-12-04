@@ -2461,6 +2461,7 @@ img.ds-model-brand-dot {
 
   .chat-workbench-topbar {
     flex: 1 1 auto;
+    justify-content: flex-start;
   }
 
   .chat-agent-switcher-label,
