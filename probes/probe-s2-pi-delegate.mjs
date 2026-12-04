@@ -390,7 +390,8 @@ async function sectionProtocols() {
 
 async function sectionAirplane() {
   console.log('== D. 飞行模式闸（供应商流入口 policy_blocked 具名拒绝） ==');
-  const settings = { baseUrl: 'http://127.0.0.1:9', apiKey: 'synthetic', model: 'synthetic-model', endpointFormat: 'chat_completions' };
+  // M21 excludes numeric loopback; this negative case must name a remote endpoint.
+  const settings = { baseUrl: 'https://synthetic.invalid', apiKey: 'synthetic', model: 'synthetic-model', endpointFormat: 'chat_completions' };
   const bundle = createPiModels(settings, catalogOf('synthetic-model'));
   bundle.setOutboundGate((domain) => {
     const err = new Error(`airplane mode: outbound blocked (${domain})`);
