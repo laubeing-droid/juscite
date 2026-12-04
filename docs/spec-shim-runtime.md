@@ -1,5 +1,14 @@
 # shim runtime 施工规格（单一真相）
 
+> 2026-12-04 启动构建件：打包态由私有 Node26 执行 `juscite/boot/serve-entry.js`，
+> 由原始 tsc `dist` 的可达模块合并生成，外部依赖继续使用原闭包；原 `dist` 全树保留，
+> 两个旧 CLI 入口仍为开发/兼容候选。四类 `import.meta` 资源锚保持原模块逻辑路径，
+> 参数、READY/health、Pi 单核和原 10 秒首选/单次回退总预算不变。
+> 打包镜像生成 boot；`bundle-runtime-cli.mjs <juscite-dir> --check` 只读重算拒绝陈旧，
+> B9 同时核对源码导出与便携 ZIP 中的实际启动件，不以重算哈希代替新鲜度。
+> 客户端 `ctx.effect(fn, name?, scope?)` 默认仍属会话域；应用 CSS/全局监听显式使用
+> `application`，注册返回的已有槽位移除柄沿原声明分类、不重复收纳。apply 失败仍全量逆序回滚。
+
 > 2026-12-04 装配补充：随包自有插件在打包时预置本仓三个兼容 shim 的普通文件，
 > 从当前 runtime 的 `plugins/dsh-engine` 资源根直接加载，避免每次启动把知识库等
 > 大型代码载荷再复制进用户目录。入口必须是该资源根的真实路径直接子目录，

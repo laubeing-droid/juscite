@@ -4,7 +4,7 @@
  * Reversed behavior from the 0.2.0 artifact:
  *   - the shell spawns the runtime as a child (`process.execPath` + a JS entry,
  *     i.e. Electron-as-Node) and supervises it
- *   - entry candidates, in order: `juscite/dist/cli/serve-entry.js`,
+ *   - entry candidates start with packaged `juscite/boot/serve-entry.js`, then `juscite/dist/cli/serve-entry.js`,
  *     `juscite/dist/cli/serve.js`
  *   - default port 8899, retired port 7878 upgraded away
  *   - watchdog tick 15s; three consecutive unhealthy probes restart the child
@@ -36,7 +36,7 @@ import type { Readable } from 'node:stream';
 /** Child with piped stdout/stderr and an ignored stdin (matches `spawn` opts). */
 type RuntimeChild = ChildProcessByStdio<null, Readable, Readable>;
 
-/** Entry candidates, verified from the artifact's DIST_ENTRY_CANDIDATES. */
+/** Packaged boot first; the two original compiler entries remain compatibility fallbacks. */
 export const DIST_ENTRY_CANDIDATES = ['juscite/boot/serve-entry.js', 'juscite/dist/cli/serve-entry.js', 'juscite/dist/cli/serve.js'] as const;
 
 /** Watchdog cadence, verified from the artifact (CHILD_WATCHDOG_INTERVAL_MS). */

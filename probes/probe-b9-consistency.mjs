@@ -346,6 +346,19 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
   }
 }
 
+// Boot is additional to the original tsc tree, so verify its derivation separately.
+if (B9_DELIVERY_SKIP) {
+  skip('I6c', '启动构建件源码新鲜度（独立 write:false 重算）——交付面');
+} else {
+  for (const face of ['packaging/out/asar-src/juscite', 'packaging/out/app-dir/resources/app.asar.unpacked/juscite']) {
+    const result = spawnSync(process.execPath, [join(ROOT, 'packaging/scripts/bundle-runtime-cli.mjs'), join(ROOT, face), '--check'], {
+      cwd: ROOT, encoding: 'utf8', timeout: 300_000,
+    });
+    check('I6c/boot新鲜度', `${face}/boot 与当前编译树独立重算逐字节同源`, result.status === 0,
+      String(result.stderr || result.stdout).slice(-600));
+  }
+}
+
 // ---------------------------------------------------------------- I7 分发产物内嵌同源（B9-2 复核轮增补）
 console.log('I7) 分发产物（NSIS/zip）内嵌 app.asar 与盘上同源');
 if (B9_DELIVERY_SKIP) {
@@ -426,8 +439,15 @@ if (B9_DELIVERY_SKIP) {
         `仅zip=${zipKeys.filter((k) => !sdist.has(k)).slice(0, 6)} 仅src=${srcKeys2.filter((k) => !zipDist.has(k)).slice(0, 6)}`);
       if (JSON.stringify(zipKeys) === JSON.stringify(srcKeys2)) {
         const diff2 = srcKeys2.filter((k) => Buffer.compare(zipDist.get(k), sdist.get(k)) !== 0);
-        check('I7b/zip字节', `zip 内解包 dist 逐文件字节 == runtime/dist（${srcKeys2.length} 文件，运行时实际加载面）`,
+        check('I7b/zip字节', `zip 内解包 dist 逐文件字节 == runtime/dist（${srcKeys2.length} 文件，原编译树与兼容入口）`,
           diff2.length === 0, diff2.slice(0, 6).join(', '));
+      }
+      const bootEntry = dir.files.find(f => f.path === 'resources/app.asar.unpacked/juscite/boot/serve-entry.js');
+      check('I7c/zip启动件', 'zip 含独立 boot 启动件', Boolean(bootEntry));
+      if (bootEntry) {
+        const bootBytes = await bootEntry.buffer();
+        const installedBoot = readFileSync(join(ROOT, 'packaging/out/app-dir/resources/app.asar.unpacked/juscite/boot/serve-entry.js'));
+        check('I7c/zip启动字节', 'zip 内实际 boot 启动件与已核源码新鲜度的盘上构建件逐字节全等', bootBytes.equals(installedBoot));
       }
     }
   } catch (err) {
@@ -479,9 +499,9 @@ console.log('I8) Pi 单核交付面（包路径/版本/依赖闭包/旧件缺位
   ].filter((d) => existsSync(d));
   check('I8/sdkAbsent', '打包树 face/根树 @opencode-ai 子树缺位（SDK 零在位）', sdkDirs.length === 0,
     sdkDirs.length ? sdkDirs.join(', ') : 'absent ×2');
-  // 单核静态（照跑）：runtime dist serve-entry 无旧内核 spawn 符号（生产启动仅接 Pi）。
+  // 单核静态：实际 boot serve-entry 无旧内核 spawn 符号（生产启动仅接 Pi）。
   // 注释行过滤——S2 退役注记（// 行）保留旧键字样属诊断通道记档，非活代码。
-  const sePath = join(ROOT, 'packaging/out/asar-src/juscite/dist/cli/serve-entry.js');
+  const sePath = join(ROOT, 'packaging/out/asar-src/juscite/boot/serve-entry.js');
   if (existsSync(sePath)) {
     const seBody = readFileSync(sePath, 'utf8').split(/\r?\n/).filter((l) => !/^\s*\/\//.test(l)).join('\n');
     const legacySyms = ['OpencodeSidecar', 'JUSCITE_OPENCODE_BIN', 'OPENCODE_PROVIDER_', 'opencode-runtime'];

@@ -41,6 +41,7 @@ function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
 $fixedManifest = @(
   'Juscite.exe',
   'resources\app.asar',
+  'resources\app.asar.unpacked\juscite\boot\serve-entry.js',
   'resources\app-update.yml',
   # 2026-11-21 批6-02：旧 error-report.config.json 作废移除（#16 白名单诊断包替代 GitHub 自动上报，
   # assets-src 正本与分发面残件已删——本清单行随之退役，基线 204→201 项=6 fixed+116 dist+79 sdk）

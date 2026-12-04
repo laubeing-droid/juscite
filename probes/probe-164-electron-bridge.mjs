@@ -9,6 +9,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundleRuntimeCli } from '../packaging/scripts/bundle-runtime-cli.mjs';
 const repo = fileURLToPath(new URL('..', import.meta.url)), root = mkdtempSync(join(tmpdir(), 'juscite-164-electron-'));
 const runtimeBuild = join(repo, 'runtime', '.probe-build-164-electron-' + process.pid);
 const shell = join(repo, 'shell-source'), executable = join(shell, 'node_modules/electron/dist/electron.exe');
@@ -100,6 +101,8 @@ async function runFixture(config) {
 try {
   const runtimeCompile = spawnSync(process.execPath, [join(repo, 'runtime/node_modules/typescript/bin/tsc'), '-p', join(repo, 'runtime/tsconfig.json'), '--outDir', runtimeBuild], { encoding: 'utf8', windowsHide: true, timeout: 120000 });
   assert.equal(runtimeCompile.status, 0, runtimeCompile.stdout + runtimeCompile.stderr);
+  const runtimeEntry = join(runtimeBuild, 'cli/serve-entry.bundle.js');
+  await bundleRuntimeCli({ entryPoint: join(runtimeBuild, 'cli/serve-entry.js'), outfile: runtimeEntry });
   const buildRoot = join(root, 'shell'), compiled = join(buildRoot, 'out');
   mkdirSync(join(buildRoot, 'scripts'), { recursive: true });
   const compile = spawnSync(process.execPath, [join(shell, 'node_modules/typescript/bin/tsc'), '-p', join(shell, 'tsconfig.node.json'), '--outDir', compiled], { encoding: 'utf8', windowsHide: true, timeout: 120000 });
@@ -110,7 +113,7 @@ try {
   const dataDir = join(root, 'runtime'), appRoot = join(root, 'app');
   mkdirSync(join(appRoot, 'juscite/dist/cli'), { recursive: true }); mkdirSync(join(root, 'crashes'));
   writeFileSync(join(appRoot, 'juscite/package.json'), '{"type":"module"}');
-  writeFileSync(join(appRoot, 'juscite/dist/cli/serve-entry.js'), `await import(${JSON.stringify(pathToFileURL(join(runtimeBuild, 'cli/serve-entry.js')).href)});`);
+  writeFileSync(join(appRoot, 'juscite/dist/cli/serve-entry.js'), `await import(${JSON.stringify(pathToFileURL(runtimeEntry).href)});`);
   const manifest = join(root, 'plugins.json'); writeFileSync(manifest, JSON.stringify({ version: 1, plugins: [{ source: join(repo, 'plugins/dsh-engine/workspace') }] }));
   const html = join(root, 'fixture.html'); writeFileSync(html, '<!doctype html><meta charset="utf-8"><title>Synthetic maintenance probe</title><p>Synthetic local backup</p>');
   const config = { root, compiled, dataDir, appRoot, manifest, html, noticesPath: join(repo, 'packaging/THIRD-PARTY-NOTICES.md'), nodeExecutable: join(repo, 'vendor/node-runtime/node.exe'), officePython: join(repo, 'packaging/assets-src/office-runtime/python/python.exe'), pluginRoot: join(repo, 'plugins/dsh-engine/workspace'), electronVersion: JSON.parse(readFileSync(join(shell, 'node_modules/electron/package.json'), 'utf8')).version };
