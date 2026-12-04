@@ -162,9 +162,15 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>, pluginSe
       inject: (_slotName: string, registrar: () => unknown) => registrar()
     },
     locale,
-    effect: (fn: () => (() => void) | void, _name?: string) => {
+    // Application styles/listeners opt into the same lifetime as application slots.
+    effect: (fn: () => (() => void) | void, _name?: string, scope: 'session' | 'application' = 'session') => {
       const disposer = fn()
-      if (typeof disposer === 'function') { disposers.push(disposer); pluginSessionDisposers.push(disposer) }
+      // register already classified a returned slot remover. Do not reclassify
+      // application slots when a client uses effect(() => slots.register(...)).
+      if (typeof disposer === 'function' && !disposers.includes(disposer)) {
+        disposers.push(disposer)
+        if (scope !== 'application') pluginSessionDisposers.push(disposer)
+      }
     },
     inject: (_names: string[], cb: (face: Record<string, unknown>) => void) => {
       cb({})

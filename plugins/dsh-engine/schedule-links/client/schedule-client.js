@@ -247,7 +247,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-schedule-links/client', factory
     @media(max-width:1120px){.juscite-calendar-layout{grid-template-columns:minmax(0,1fr)}.juscite-calendar-daypanel{max-height:370px}.juscite-calendar-bottom{grid-template-columns:1fr}}@media(max-width:640px){.juscite-calendar-clock{font-size:18px}.juscite-calendar-day{padding:7px 3px;min-height:84px}.juscite-calendar-day small{font-size:9px}.juscite-calendar-badges i{font-size:8px;padding:0 1px}.juscite-calendar-monthnav{gap:8px}.juscite-calendar-monthnav h2{font-size:16px}.juscite-calendar-page table{min-width:0}.juscite-calendar-page td .juscite-schedule-actions{min-width:0}.juscite-calendar-overlay{padding:10px}.juscite-calendar-modal{padding:16px;max-height:calc(100vh - 20px)}.juscite-calendar-modal .juscite-schedule-heading{align-items:flex-start}}
   `
   return { name: 'juscite-schedule-client', inject: ['slots'], apply(ctx) {
-    ctx.effect(() => { const style = document.createElement('style'); style.textContent = css+calendarCss; document.head.appendChild(style); return () => style.remove() })
+    ctx.effect(() => { const style = document.createElement('style'); style.textContent = css+calendarCss; document.head.appendChild(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'butler-deadlines', id: 'butler-deadlines', scope: 'application', category: 'deadlines', order: 5, label: '期限管理' }, props => h(DeadlinesPage, props))
     ctx.slots.register({name:'sidebar.pages',key:'hearing-calendar',id:'hearing-calendar',scope:'application',category:'deadlines',order:0,label:'开庭日历'},props=>h(HearingCalendarPage,props))
   } }
