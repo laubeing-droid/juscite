@@ -55,7 +55,7 @@ export function createPrivacyRulesOwner(configuration,{runCli=runPrivacyRulesCli
  let tail=Promise.resolve(),closed=false,lastErrorCode=null
  const serial=operation=>{if(closed)throw new PrivacyRulesError('privacy_rules_closed',503);const current=tail.then(operation);tail=current.then(()=>{lastErrorCode=null},error=>{lastErrorCode=error.code||'privacy_rules_operation_failed'});return current}
  return{
-  state(){return{configured:isAbsolute(file||''),storage:'independent-public-cli',scope:'explicit-rules-file',rulesFile:isAbsolute(file||'')?file:null,cliReview:true,dshTextRules:false,lastErrorCode}},
+  state(){return{configured:isAbsolute(file||''),closed,storage:'independent-public-cli',scope:'explicit-rules-file',rulesFile:isAbsolute(file||'')?file:null,cliReview:true,dshTextRules:false,lastErrorCode}},
   list:options=>serial(()=>runCli(configuration,file,'list',undefined,options)),
   apply(change,options){if(!change||typeof change!=='object'||Array.isArray(change)||!Number.isSafeInteger(change.revision)||change.revision<0)throw new PrivacyRulesError('rules_revision_required');return serial(()=>runCli(configuration,file,'apply',change,options))},
   async close(){closed=true;await tail},
