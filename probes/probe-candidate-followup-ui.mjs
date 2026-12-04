@@ -103,7 +103,7 @@ try {
       await readHome(); await page.getByRole('checkbox', { name: '完成 ' + task.title, exact: true }).waitFor()
       assert.equal(await homeCard('待办任务').innerText(), '1')
       await refreshBell(); await notices.locator('[data-notification-id="todo:' + task.id + '"]').waitFor(); await closeBell()
-      await page.getByRole('checkbox', { name: '完成 ' + task.title, exact: true }).check()
+      await page.getByRole('checkbox', { name: '完成 ' + task.title, exact: true }).click()
       await page.getByRole('status').filter({ hasText: '待办已完成。' }).waitFor()
       assert.equal((await api('butler', '/tasks/item?id=' + task.id)).task.status, 'done')
       await page.waitForFunction(() => [...document.querySelectorAll('.juscite-home-stat')].find(node => node.querySelector('span')?.textContent === '待办任务')?.querySelector('strong')?.textContent === '0')
