@@ -1,6 +1,6 @@
 # THIRD-PARTY-NOTICES
 
-生成：2026-12-03T23:48:28.383Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
+生成：2026-12-04T00:51:39.954Z　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）
 
 ## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 61 个）
 

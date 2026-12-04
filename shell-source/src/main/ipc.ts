@@ -13,7 +13,7 @@
  * which is acceptable but harder to triage; we register all 112 so the failure
  * names the channel and the batch.
  */
-import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent, type Session } from 'electron';
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -59,6 +59,8 @@ export interface ShellContext {
   maintenance?: BackupBridge;
   mcpConfiguration?: McpConfigurationOwner;
   anonymizerConfiguration?: AnonymizerConfigurationOwner;
+  httpCache?: Pick<Session, 'getCacheSize' | 'clearCache'>;
+  noticesPath?: string;
   files: WorkspaceFiles;
   updater: Updater;
   /** Shell-owned authoring collections (see local-store.ts for placement note). */
@@ -94,6 +96,37 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const put = (channel: InvokeChannel, handler: Handler): void => {
     handlers.set(channel, handler);
   };
+  // M19 is the sole audit owner. An unavailable ledger must remain visible in
+  // the result, without preventing an offline user from repairing configuration.
+  const recordNative = async (kind: string, subject: string) => {
+    try {
+      const result = await ctx.runtime.request('/v1/juscite.audit.ledger/entries', 'POST', JSON.stringify({ kind, subject }));
+      return result.ok ? { recorded: true } : { recorded: false, code: 'native_audit_unavailable' };
+    } catch { return { recorded: false, code: 'native_audit_unavailable' }; }
+  };
+  let lastClearedAt: string | undefined;
+  put('app:cache:state', async () => {
+    if (!ctx.httpCache) throw new Error('http_cache_unavailable');
+    return { bytes: await ctx.httpCache.getCacheSize(), scope: 'electron-http-cache', lastClearedAt };
+  });
+  put('app:cache:clear', async () => {
+    if (!ctx.httpCache) throw new Error('http_cache_unavailable');
+    const bytesBefore = await ctx.httpCache.getCacheSize();
+    await ctx.httpCache.clearCache();
+    lastClearedAt = new Date().toISOString();
+    return { bytesBefore, bytesAfter: await ctx.httpCache.getCacheSize(), clearedAt: lastClearedAt,
+      audit: await recordNative('shell.http-cache.cleared', 'electron-http-cache') };
+  });
+  put('app:bundled-notices', () => {
+    if (!ctx.noticesPath) throw new Error('bundled_notices_unavailable');
+    return { text: readFileSync(ctx.noticesPath, 'utf8'), source: 'bundled-third-party-notices' };
+  });
+  put('app:audit-action', async payload => {
+    if (payload !== 'credential-reveal') throw new Error('sensitive_action_invalid');
+    const permission = await ctx.runtime.checkAccess(true);
+    if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
+    return recordNative('shell.credential-reveal.requested', 'settings');
+  });
 
   // ---- settings ----------------------------------------------------------
   const settingsSnapshot = async () => {
@@ -122,12 +155,13 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('settings:set', async (payload) => {
     const partial = structuredClone((payload ?? {}) as Record<string, unknown>);
     delete partial.accessProtectionConfigured;
+    delete partial.nativeAudit;
     const permission = await ctx.runtime.checkAccess(changesConnectionSecrets(ctx.settings.get(), partial));
     if (!permission.ok) throw new Error(permission.error || 'access_login_required');
     const runtime = (partial.agents as { juscite?: Record<string, unknown> } | undefined)?.juscite;
     if (runtime?.runtimeToken === SECRET_MASK) delete runtime.runtimeToken;
     ctx.settings.patch(partial);
-    return settingsSnapshot();
+    return { ...await settingsSnapshot(), nativeAudit: await recordNative('shell.settings.changed', 'settings') };
   });
   put('deepseek:config:read', async () => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
@@ -141,14 +175,14 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (!ctx.anonymizerConfiguration) throw new Error('anonymizer_configuration_owner_unavailable');
     const permission = await ctx.runtime.checkAccess(true);
     if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
-    return ctx.anonymizerConfiguration.set(payload);
+    return { ...ctx.anonymizerConfiguration.set(payload), nativeAudit: await recordNative('shell.anonymizer-configuration.changed', 'anonymizer') };
   });
   put('deepseek:config:write', async payload => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     const permission = await ctx.runtime.checkAccess(true);
     if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
     ctx.mcpConfiguration.set(requireString(payload, 'content'));
-    return { ok: true, path: ctx.mcpConfiguration.path };
+    return { ok: true, path: ctx.mcpConfiguration.path, nativeAudit: await recordNative('shell.mcp-configuration.changed', 'mcp') };
   });
   put('deepseek:config:open-dir', async () => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
@@ -914,7 +948,7 @@ export function registerIpc(ctx: ShellContext): {
 
     ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, payload: unknown) => {
       if (!handler) throw new NotImplementedError(channel);
-      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'app:version', 'log:error'].includes(channel)) {
+      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);
         if (!permission.ok) throw new Error(permission.error || 'access_login_required');
       }

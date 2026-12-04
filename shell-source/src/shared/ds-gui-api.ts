@@ -217,7 +217,8 @@ export type SkillListResult =
   | { ok: true; skills: SkillListItem[]; validationErrors: Array<{ root: string; message: string }> }
   | { ok: false; message: string }
 export type JusciteConfigFileResult = { path: string; content: string; exists: boolean }
-export type JusciteConfigSaveResult = { ok: true; path: string }
+export type NativeAuditResult = { recorded: boolean; code?: string }
+export type JusciteConfigSaveResult = { ok: true; path: string; nativeAudit?: NativeAuditResult }
 export type OptionalMcpInstallResult =
   | { ok: true; packageId: 'flint-chart'; version: string }
   | { ok: false; message: string }
@@ -285,6 +286,10 @@ export type DsGuiApi = {
   platform: string
   getSettings: () => Promise<AppSettingsV1>
   setSettings: (partial: AppSettingsPatch) => Promise<AppSettingsV1>
+  getCacheState: () => Promise<{ bytes: number; scope: 'electron-http-cache'; lastClearedAt?: string }>
+  clearHttpCache: () => Promise<{ bytesBefore: number; bytesAfter: number; clearedAt: string; audit: NativeAuditResult }>
+  getBundledNotices: () => Promise<{ text: string; source: string }>
+  recordSensitiveAction: (action: 'credential-reveal') => Promise<NativeAuditResult>
   getLocalFilePath: (file: File) => string
   runtimeRequest: (path: string, method?: string, body?: string) => Promise<RuntimeRequestResult>
   /** #165 S1：缺省健康优先（不杀健康进程）；{forceRestart:true}=设置变更后
@@ -335,7 +340,7 @@ export type DsGuiApi = {
   importSkill: () => Promise<SkillImportResult>
   openSkillRoot: (rootPath: string) => Promise<PathOpenResult>
   getDeepseekConfigFile: () => Promise<JusciteConfigFileResult>
-  getAnonymizerConfiguration: () => Promise<{ readonly: boolean; configured: boolean; documentReview: { anonymizerRoot: string; vaultDir: string; rulesFile: string; nodeExecutable: string }; policy: 'light' | 'balanced' | 'max'; restartRequired: boolean; reason?: string }>
+  getAnonymizerConfiguration: () => Promise<{ readonly: boolean; configured: boolean; documentReview: { anonymizerRoot: string; vaultDir: string; rulesFile: string; nodeExecutable: string }; policy: 'light' | 'balanced' | 'max'; restartRequired: boolean; reason?: string; nativeAudit?: NativeAuditResult }>
   setAnonymizerConfiguration: (patch: { vaultDir?: string; rulesFile?: string; policy?: 'light' | 'balanced' | 'max' }) => ReturnType<DsGuiApi['getAnonymizerConfiguration']>
   setDeepseekConfigFile: (content: string) => Promise<JusciteConfigSaveResult>
   installOptionalMcpPackage: (packageId: 'flint-chart') => Promise<OptionalMcpInstallResult>
