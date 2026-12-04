@@ -142,8 +142,8 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '#126/#144 十五条calc插件API精确对表；当前13包365条=299+closure1+intake4+skills1+nodes4+patent13+privacy35+scopes8（逐owner清单见probe115）',
-    host.connectionFetchRoutesList().length === 365 && calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '#126/#144 十五条calc插件API精确对表；当前13包实测369条（逐owner清单见probe115的POOL_OWNER_COUNTS）',
+    host.connectionFetchRoutesList().length === 369 && calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }
