@@ -14,8 +14,9 @@ assert.ok(process.argv[2],'usage: probe-165-cli-compaction.mjs <app-dir> [runtim
 mkdirSync(join(repo,'probes/out'),{recursive:true});const root=mkdtempSync(join(repo,'probes/out/p165-cli-'))
 console.log('ARTIFACTS='+root)
 const {openStore}=await import(pathToFileURL(join(dist,'store/db.js')).href),store=openStore(join(root,'data'))
+const {LEGAL_RESEARCH_WORKFLOW_GUIDANCE:guidance}=await import(pathToFileURL(join(dist,'mcp/research-workflow.js')).href)
 const requests=[],pending=new Map(),summaryText='FACT-165-PRESERVE：原件可回查，不删除原始记录。'
-let passed=0,failed=0,sequence=0
+let passed=0,failed=0,sequence=0,guidancePassed=false
 const check=(name,ok,detail='')=>{ok?passed++:failed++;console.log((ok?'PASS ':'FAIL ')+name+(detail?' :: '+detail:''))}
 const checkHot=(name,ok,detail='')=>{hotChecks.push({name,ok});console.log((ok?'PASS ':'FAIL ')+name+(detail?' :: '+detail:''))}
 const text=body=>body.messages.map(m=>typeof m.content==='string'?m.content:JSON.stringify(m.content)).join('\n')
@@ -30,7 +31,7 @@ for(const id of ['auto','manual','busy','model','input',...(hotAgent?['hot']:[])
 const provider=createServer(async(req,res)=>{
  try{
   assert.equal(req.url,'/chat/completions');const chunks=[];for await(const chunk of req)chunks.push(chunk)
-  const bytes=Buffer.concat(chunks),body=JSON.parse(bytes),content=text(body),id=[...content.matchAll(/THREAD=(auto|manual|busy|model|input|hot)/g)].at(-1)?.[1],summary=content.includes('会话压缩助手'),record={id,summary,bytes:bytes.length,body};requests.push(record)
+  const bytes=Buffer.concat(chunks),body=JSON.parse(bytes),content=text(body),id=[...content.matchAll(/THREAD=(auto|manual|busy|model|input|hot)/g)].at(-1)?.[1],summary=content.includes('会话压缩助手'),record={id,summary,bytes:bytes.length,body,guidanceOccurrences:content.split(guidance).length-1,guidanceLeading:['system','developer'].includes(body.messages[0]?.role)&&body.messages[0]?.content===guidance};requests.push(record)
   const reply=()=>{
    if(res.destroyed)return
    const tool=!summary&&id==='model'&&body.messages.at(-1)?.role!=='tool'&&!requests.slice(0,-1).some(r=>r.id==='model'&&!r.summary)
@@ -102,6 +103,8 @@ try{
  check('model-tool-real-dispatch-and-same-turn-boundary',Boolean(call&&result)&&comps('model').length===1&&summaryRows('model').length===1&&rows('model').filter(r=>!r.summary).length===2&&text(rows('model').at(-1).body).includes(summaryText))
  check('all-summaries-use-same-provider-without-tools',requests.filter(r=>r.summary).every(r=>r.body.model==='synthetic-cli-compaction'&&!(r.body.tools||[]).length))
  check('all-turns-are-complete',store.listThreads(20).every(t=>store.listTurnsOfThread(t.id).every(r=>r.status==='completed')))
+ guidancePassed=guidance.length>0&&requests.some(r=>!r.summary)&&requests.filter(r=>!r.summary).every(r=>r.guidanceLeading&&r.guidanceOccurrences===1)
+ console.log((guidancePassed?'PASS ':'FAIL ')+'system-guidance-leads-each-real-wire-once')
 }finally{
  pending.set('released',true);pending.get('reply')?.()
  if(child.connected)child.send({type:'juscite-runtime-shutdown'})
@@ -110,4 +113,5 @@ try{
 check('normal-async-shutdown',child.exitCode===0)
 console.log(`PROBE-165-CLI-COMPACTION: ${passed}/${passed+failed} PASS`)
 if(hotAgent)console.log(`PROBE-165-HOT-AGENT: ${hotChecks.filter(row=>row.ok).length}/${hotChecks.length} PASS`)
-process.exitCode=failed||hotChecks.some(row=>!row.ok)?1:0
+console.log(`PROBE-165-SYSTEM-GUIDANCE: ${guidancePassed?1:0}/1 PASS`)
+process.exitCode=failed||hotChecks.some(row=>!row.ok)||!guidancePassed?1:0

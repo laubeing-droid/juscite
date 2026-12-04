@@ -566,8 +566,11 @@ export class PiDelegate implements TurnDelegate {
    *  - error/approval/user_input 等非会话内容与 reasoning（引擎专有签名）不入。
    */
   projectThreadMessages(threadId: string, excludeTurnId?: string): AgentMessage[] {
+    const systemMessages: AgentMessage[] = this.opts.systemGuidance?.length
+      ? [{ role: 'system', content: this.opts.systemGuidance.join('\\n'), timestamp: 0 }]
+      : [];
     const store = this.store;
-    if (!store) return [];
+    if (!store) return systemMessages;
     const settings = this.opts.settings;
     const api = piApiForEndpointFormat(settings?.endpointFormat ?? 'chat_completions');
     const provider = this.bundle?.providerId ?? 'juscite-pi';
@@ -654,7 +657,9 @@ export class PiDelegate implements TurnDelegate {
           break; // error/approval/user_input/tool_result(已配对)/assistant_reasoning 不入投影
       }
     }
-    return out;
+    // Compaction prepends its summary to out; the authoritative system message
+    // still leads every restored view, including a warm Agent's next request.
+    return [...systemMessages, ...out];
   }
 
   /**
