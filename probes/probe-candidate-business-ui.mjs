@@ -484,10 +484,18 @@ try {
     // source actions below run through the actual normal bell UI and owners.
     for (let index = 0; index < 21; index++) await api('/tasks', { title: '合成候选分页事项 ' + (index + 1), due: today, caseId: caseA.id }, 'butler')
     await page.locator('.juscite-notice-bell').click(); await button('刷新', notices).click()
+    await button('刷新', notices).waitFor()
     const seven = await api('/notifications?pageSize=100', undefined, 'butler')
     verify('seven-real-notification-sources', 'complete candidate bell aggregates all seven actual P source kinds', ['todo', 'deadline', 'hearing', 'intake', 'lead', 'advance', 'mail'].every(kind => seven.items.some(row => row.kind === kind)))
-    await notices.locator('[data-notification-id]').nth(19).waitFor()
-    verify('notification-twenty-per-page', 'actual complete-shell bell shows twenty real records on the first page', await notices.locator('[data-notification-id]').count() === 20 && await button('上一页', notices).isDisabled())
+    await notices.locator('[role="tabpanel"][aria-busy="false"] [data-notification-id]').nth(19).waitFor()
+    const firstPage = await notices.evaluate(node => ({
+      ids: [...node.querySelectorAll('[data-notification-id]')].map(row => row.dataset.notificationId),
+      previousDisabled: [...node.querySelectorAll('button')].find(row => row.textContent === '上一页')?.disabled,
+      busy: node.querySelector('[role="tabpanel"]')?.getAttribute('aria-busy'),
+      footer: node.querySelector('.juscite-notice-footer')?.textContent
+    }))
+    writeFileSync(join(root, 'notification-first-page.json'), JSON.stringify(firstPage, null, 2))
+    verify('notification-twenty-per-page', 'actual complete-shell bell shows twenty real records on the first page', firstPage.ids.length === 20 && firstPage.previousDisabled, JSON.stringify(firstPage))
     await button('下一页', notices).click(); await button('上一页', notices).waitFor({ state: 'visible' })
     await page.waitForFunction(() => document.querySelector('.juscite-notice-footer')?.textContent.includes('第 2 /'))
     verify('notification-page-boundary', 'normal next page and previous boundary use the persisted real listing', !(await button('上一页', notices).isDisabled()) && await notices.locator('[data-notification-id]').count() > 0)
