@@ -67,7 +67,7 @@ if (process.argv[2] !== '--worker') {
     };
     return { f, run, child, closed, stop };
   };
-  const final = async c => { let state; await until(async () => { state = await http(c.run.ready.port, '/v1/dsh/client-bundles'); return state.value.phase === 'final'; }); return state.value; };
+  const final = async c => { let state; await until(async () => { state = await http(c.run.ready.port, '/v1/dsh/client-bundles', 15000); return state.value.phase === 'final'; }); return state.value; };
   try {
     check('private-node26', Number(process.versions.node.split('.')[0]) >= 26 && !process.versions.electron, { executable: process.execPath, version: process.versions.node });
     const c = raw('ipc', true);
