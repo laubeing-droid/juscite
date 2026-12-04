@@ -37,6 +37,11 @@ try {
     const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
     const label = (name, scope = page) => scope.getByLabel(name, { exact: true })
     const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
+    const refreshHome = async view => {
+      const sources = view.locator('details.juscite-home-sources')
+      if (!await sources.evaluate(node => node.open)) await sources.locator('summary').click()
+      await button('刷新全部来源', view).click()
+    }
     // Real native bridge captures the current owner cookie; never extract a
     // cookie/token or make a direct bearer request around the access boundary.
     const request = (path, body, method = body === undefined ? 'GET' : 'POST') => page.evaluate(async input => {
@@ -229,7 +234,7 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('[data-revenue-workbench] .jc-metrics > div')].some(row => row.querySelector('span')?.textContent === '本月已收（元）' && row.querySelector('strong')?.textContent === '0.00'))
     assert.equal(await metric('待收（元）').innerText(), '500.00')
     await open('workspace-home'); const pendingHome = page.getByRole('main', { name: '工作台首页', exact: true })
-    await button('刷新全部来源', pendingHome).click()
+    await refreshHome(pendingHome)
     await page.waitForFunction(() => [...document.querySelectorAll('.juscite-home-stat')].some(row => row.textContent.includes('本月实收') && row.querySelector('strong')?.textContent === '0.00'))
     verify('consultation-pending-reconciliation', 'normal pending transition removes the same500 from revenue/home received totals and retains500 pending', (await pendingHome.getByRole('button', { name: /本月实收/ }).innerText()).includes('0.00') && (await api('/revenue?case_id=' + caseA.id, undefined, 'calc')).cards.pending_yuan === '500.00')
     await open('case-consultations'); await button(consultation.title).click()
@@ -239,7 +244,7 @@ try {
     verify('consultation-received-reconciliation', 'normal explicit receipt restores500 actual revenue with one source fee and zero pending', await metric('待收（元）').innerText() === '0.00' && (await api('/fees?case_id=' + caseA.id, undefined, 'calc')).records.filter(row => row.source_type === 'consultation' && row.source_id === consultation.id).length === 1)
 
     await open('workspace-home'); const home = page.getByRole('main', { name: '工作台首页', exact: true })
-    await button('刷新全部来源', home).click()
+    await refreshHome(home)
     await page.waitForFunction(() => [...document.querySelectorAll('.juscite-home-stat')].some(row => row.textContent.includes('本月实收') && row.querySelector('strong')?.textContent === '500.00'))
     verify('home-500', 'complete candidate homepage reconciles the actual consultation receipt', (await home.getByRole('button', { name: /本月实收/ }).innerText()).includes('500.00'))
     verify('home-conversion', 'same homepage reads the actual one-of-one converted lead denominator', (await home.innerText()).includes('登记分母 1 · 转化率 100%'))
