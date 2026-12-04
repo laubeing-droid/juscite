@@ -43,7 +43,7 @@
  * 导出闭集：svg/html/drawio/vsdx/mmd/pptx/trace（缺省保留前五种）。
  *
  * 诚实边界：vsdx=Visio OPC 最小件（探针验 ZIP/OPC 结构+XML well-formed+
- * 形状计数；真 Visio/LibreOffice 打开验证=具名残项）；SVG 文本测宽=估宽
+ * 形状计数；本轮合成件已验 LibreOffice 实际导入/渲染，Visio 桌面仍待验）；SVG 文本测宽=估宽
  * （无字体测量引擎，采用保守字宽；正常浏览器另验真实字形边界）；
  * 圆环节点/标签避让不等于任意关系网无边交叉。有界DAG/回环沿Dagre。
  * #128正常P页面接
@@ -584,8 +584,8 @@ function renderDrawio(layout) {
 /* --------------------------------------------------------------- vsdx 面 --- */
 // Visio OPC 最小件（stored ZIP，固定时间戳=字节确定性）：[Content_Types].xml
 // （首件）/ _rels/.rels / visio/document.xml / visio/pages/pages.xml +
-// page1.xml(+rels)。形状=几何+Text（in 坐标=Y 向上取反）。真 Visio/LibreOffice
-// 打开验证=具名残项（探针只验 OPC 结构+XML well-formed+形状计数）。
+// page1.xml(+rels)。形状=几何+Text（in 坐标=Y 向上取反）。探针验 OPC/XML/形状；
+// 本轮合成件另经 LibreOffice 实际导入/渲染，范围见 README，未认证 Visio 桌面。
 
 /** CRC32（ZIP 规范多项式 0xEDB88320）。 */
 function crc32(buf) {
