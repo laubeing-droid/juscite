@@ -20,9 +20,16 @@ writeFileSync(join(engine,'package.json'),'{"type":"module"}')
 writeFileSync(join(engine,'packages/engine/dist/index.js'),`import{mkdirSync}from'node:fs';export function createLocalAnonymizerService({vaultDir}){mkdirSync(vaultDir,{recursive:true});return{async close(){}}}export const applyRulesChange=(store,change)=>({store:{...store,revision:1,rules:change.add||[],blacklist:change.blacklist?.add||[],whitelist:change.whitelist?.add||[]}});export const compileCustomRules=()=>({});`)
 writeFileSync(rulesFile,JSON.stringify({schemaVersion:'custom-rules-v1',revision:3,rules:[],blacklist:[],whitelist:[]}))
 writeFileSync(join(engine,'packages/engine/dist/cli/lca.js'),String.raw`
-import{createServer}from'node:http';import{readFileSync,writeFileSync}from'node:fs';
+import{createServer}from'node:http';import{readFileSync,writeFileSync,appendFileSync,mkdirSync,existsSync}from'node:fs';import{join}from'node:path';
 const args=process.argv.slice(2),arg=key=>args[args.indexOf(key)+1];
 if(process.env.OPENAI_API_KEY||process.env.JUSCITE_RUNTIME_TOKEN)throw Error('synthetic-env-leak');
+if(args[0]==='doctor'){
+ const root=process.env.LCA_VAULT_ROOT;mkdirSync(root,{recursive:true});const mode=JSON.parse(readFileSync(join(root,'doctor-mode.json'),'utf8'));
+ appendFileSync(join(root,'doctor-starts.jsonl'),JSON.stringify({pid:process.pid,fail:mode.fail,available:mode.available})+'\n');
+ while(!existsSync(join(root,'doctor-release')))await new Promise(done=>setTimeout(done,10));
+ if(mode.fail){console.log('synthetic invalid doctor report');process.exit(2)}
+ console.log(JSON.stringify({schemaVersion:'doctor-report-v0',nerModel:{integrity:mode.available?'ok':'absent',origin:mode.available?'master':'none'},ep:{onnxruntimeNode:'present'}}));process.exit(0)
+}
 if(args[0]==='rules'){if(args[1]==='list'){console.log(readFileSync(arg('--rules'),'utf8'));process.exit(0)}let text='';for await(const chunk of process.stdin)text+=chunk;const change=JSON.parse(text);writeFileSync(arg('--rules'),JSON.stringify({schemaVersion:'custom-rules-v1',revision:1,rules:change.add||[],blacklist:change.blacklist?.add||[],whitelist:change.whitelist?.add||[]}));console.log('{"revision":1}');process.exit(0)}
 if(args[0]!=='review'||!arg('--rules')||JSON.parse(readFileSync(arg('--rules'))).revision!==1)throw Error('same-effective-rules-file-required');
 const input=readFileSync(arg('--in'),'utf8');
@@ -41,6 +48,29 @@ const poll=async(id,wanted='review_required')=>{const deadline=Date.now()+12000;
 try{
  host=makeHost();check('normal-P-owner-mount',(await host.mountPackage(fixture))[0].status==='started')
  check('actual-privacy-exact-route-denominator-47',host.connectionFetchRoutesList().length===47)
+ // Real private-Node CLI children with controlled protocol-only metadata. No
+ // model, original vault, human signature or inference is used by this fixture.
+ mkdirSync(vaultDir,{recursive:true})
+ const doctorMode=join(vaultDir,'doctor-mode.json'),doctorRelease=join(vaultDir,'doctor-release'),doctorLog=join(vaultDir,'doctor-starts.jsonl')
+ const doctorStarts=()=>existsSync(doctorLog)?readFileSync(doctorLog,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[]
+ const mode=value=>{rmSync(doctorRelease,{force:true});writeFileSync(doctorMode,JSON.stringify(value))}
+ const started=async(count,finished=()=>false)=>{const deadline=Date.now()+12000;while(doctorStarts().length<count&&!finished()){if(Date.now()>deadline)throw Error('synthetic doctor did not start');await new Promise(done=>setTimeout(done,10))}}
+ mode({fail:true,available:false});const automatic=call('state');await started(1)
+ const manual=call('engine-readiness',{});await new Promise(setImmediate);writeFileSync(doctorRelease,'release')
+ const [unverified,failedDoctor]=await Promise.all([automatic,manual])
+ check('doctor-concurrent-auto-manual-shares-one-child',doctorStarts().length===1)
+ check('doctor-failure-remains-unverified',unverified.documents?.readiness?.readiness==='unverified'&&failedDoctor.status===503)
+ mode({fail:false,available:false});const beforeRetry=doctorStarts().length;let retryDone=false;const retry=call('state').then(value=>{retryDone=true;return value});await started(beforeRetry+1,()=>retryDone);writeFileSync(doctorRelease,'release');const unavailable=await retry
+ check('doctor-failure-retries-next-automatic-state',doctorStarts().length===beforeRetry+1&&unavailable.documents?.readiness?.reason==='model_unavailable')
+ const count=doctorStarts().length,cached=await call('state')
+ check('doctor-automatic-reuses-valid-owner-report',doctorStarts().length===count&&cached.documents?.readiness?.reason==='model_unavailable')
+ mode({fail:false,available:true});const refreshed=call('engine-readiness',{});await started(count+1)
+ const sharedManual=call('engine-readiness',{}),sharedState=call('state');await new Promise(setImmediate);writeFileSync(doctorRelease,'release')
+ const fresh=await Promise.all([refreshed,sharedManual,sharedState])
+ check('doctor-manual-refresh-shares-inflight-child',doctorStarts().length===count+1&&fresh[0].deliveryPrerequisitesAvailable&&fresh[1].deliveryPrerequisitesAvailable)
+ const current=await call('state')
+ check('doctor-manual-success-updates-automatic-state',fresh[2].documents?.readiness?.deliveryPrerequisitesAvailable&&current.documents?.readiness?.deliveryPrerequisitesAvailable&&doctorStarts().length===count+1)
+ console.log('SYNTHETIC_DOCTOR_CHILDREN='+JSON.stringify(doctorStarts()))
  const registered=await upload(original,{caseId:'case-A'}),id=registered.source.id
  check('source-fact-stored-in-existing-DB',registered.ok&&existsSync(join(dataDir,'modules/juscite.redaction.anonymizer.db')))
  check('same-case-content-dedupes',(await upload(original,{caseId:'case-A'})).source.id===id)
