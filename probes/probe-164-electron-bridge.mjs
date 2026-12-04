@@ -82,6 +82,13 @@ async function runFixture(config) {
     check('actual-secret-at-rest', !fs.readFileSync(join(config.root, 'profile/juscite-settings.json'), 'utf8').includes('SYNTHETIC-ELECTRON-164-KEY'));
     check('actual-maintenance-settled', !rendererResult.maintenance.blocked && !rendererResult.maintenance.busy);
     check('isolated-source-profile', app.getPath('userData') === join(config.root, 'profile'));
+    await window.webContents.executeJavaScript("window.dsGui.runDesktopCommand('zoomOut')");
+    check('actual-preload-zoom-out', window.webContents.getZoomLevel() === -0.5);
+    await window.webContents.executeJavaScript("window.dsGui.runDesktopCommand('zoomIn')");
+    check('actual-preload-zoom-in', window.webContents.getZoomLevel() === 0);
+    window.webContents.setZoomLevel(1);
+    await window.webContents.executeJavaScript("window.dsGui.runDesktopCommand('resetZoom')");
+    check('actual-preload-reset-zoom', window.webContents.getZoomLevel() === 0);
     console.log('PROBE-164-ELECTRON-BRIDGE: ALL PASS (' + passed + ' checks)');
   } catch (error) { console.error(error.stack); process.exitCode = 1; }
   finally {
