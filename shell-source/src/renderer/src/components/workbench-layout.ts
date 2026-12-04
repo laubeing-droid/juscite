@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkspaceFileTarget } from '@shared/workspace-file'
 import type { AppRoute } from '../store/chat-store-types'
@@ -34,6 +34,17 @@ const MAIN_MIN_WIDTH = 480
 const SIDEBAR_HARD_MIN = 180
 const LEFT_RESIZE_HANDLE_WIDTH = 4
 const RIGHT_RESIZE_HANDLE_WIDTH = 3
+const ACTIVITY_RAIL_WIDTH = 48
+// 先收项目列（四列最小宽 1079px），再在原生可达的 1024px 以下覆盖右栏。
+const FOUR_COLUMN_MIN_WIDTH = ACTIVITY_RAIL_WIDTH + LEFT_PANEL_MIN + LEFT_RESIZE_HANDLE_WIDTH + MAIN_MIN_WIDTH + RIGHT_RESIZE_HANDLE_WIDTH + RIGHT_PANEL_MIN
+const RIGHT_PANEL_OVERLAY_WIDTH = 1024
+
+export function workbenchPanelMode(containerWidth: number, rightPanelVisible: boolean) {
+  return {
+    autoCollapseLeft: rightPanelVisible && containerWidth < FOUR_COLUMN_MIN_WIDTH,
+    rightPanelOverlay: rightPanelVisible && containerWidth < RIGHT_PANEL_OVERLAY_WIDTH
+  }
+}
 
 function clampWidth(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -62,7 +73,7 @@ function persistBoolean(key: string, value: boolean): void {
   writeBrowserStorageItem(key, value ? '1' : '0')
 }
 
-function fitWorkbenchWidths(
+export function fitWorkbenchWidths(
   containerWidth: number,
   leftWidth: number,
   rightWidth: number,
@@ -71,7 +82,7 @@ function fitWorkbenchWidths(
   const handleWidth =
     (panels.leftPanelVisible ? LEFT_RESIZE_HANDLE_WIDTH : 0) +
     (panels.rightPanelVisible ? RIGHT_RESIZE_HANDLE_WIDTH : 0)
-  const usableWidth = Math.max(0, containerWidth - handleWidth)
+  const usableWidth = Math.max(0, containerWidth - ACTIVITY_RAIL_WIDTH - handleWidth)
 
   if (!panels.leftPanelVisible) {
     if (!panels.rightPanelVisible) {
@@ -140,6 +151,21 @@ function fitWorkbenchWidths(
   return { left: nextLeft, right: nextRight }
 }
 
+export function resizeWorkbenchPane(
+  containerWidth: number,
+  leftWidth: number,
+  rightWidth: number,
+  panels: { leftPanelVisible: boolean; rightPanelVisible: boolean },
+  pane: 'left' | 'right',
+  key: string
+): { left: number; right: number } | null {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return null
+  const current = pane === 'left' ? leftWidth : rightWidth
+  const delta = (key === 'ArrowRight' ? 16 : -16) * (pane === 'left' ? 1 : -1)
+  const target = key === 'Home' ? 0 : key === 'End' ? Number.MAX_SAFE_INTEGER : current + delta
+  return fitWorkbenchWidths(containerWidth, pane === 'left' ? target : leftWidth, pane === 'right' ? target : rightWidth, panels)
+}
+
 export function useWorkbenchLayout({
   activeThreadId,
   latestAutoOpenDevPreviewUrl,
@@ -156,46 +182,63 @@ export function useWorkbenchLayout({
   const workspaceKey = normalizeWorkspaceKey(workspaceRoot)
   const [rightPanelTabs, setRightPanelTabs] = useState<RightPanelTabsState>({ tabs: [], activeTabId: null })
   const [filePreviewTarget, setFilePreviewTarget] = useState<WorkspaceFileTarget | null>(null)
-  const [leftSidebarWidth, setLeftSidebarWidth] = useState(() =>
+  const [preferredLeftWidth, setLeftSidebarWidth] = useState(() =>
     readStoredWidth(LEFT_PANEL_WIDTH_KEY, LEFT_PANEL_DEFAULT)
   )
-  const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(() =>
+  const [userLeftSidebarCollapsed, setLeftSidebarCollapsed] = useState(() =>
     readStoredBoolean(LEFT_PANEL_COLLAPSED_KEY, false)
   )
   // v3：宽度偏好持久（用户拖动优先）；无偏好时首开按 45% 现算。
-  const [hasStoredRightWidth] = useState(() => Boolean(readBrowserStorageItem(RIGHT_PANEL_WIDTH_KEY)))
-  const [rightSidebarWidth, setRightSidebarWidth] = useState(() =>
+  const hasStoredRightWidth = useRef(Boolean(readBrowserStorageItem(RIGHT_PANEL_WIDTH_KEY)))
+  const [preferredRightWidth, setPreferredRightWidth] = useState(() =>
     readStoredWidth(RIGHT_PANEL_WIDTH_KEY, RIGHT_PANEL_MIN)
   )
+  const setRightSidebarWidth = (width: number | ((current: number) => number)): void => {
+    hasStoredRightWidth.current = true
+    setPreferredRightWidth(width)
+  }
   const shellRef = useRef<HTMLDivElement | null>(null)
   const previewThreadId = useRef<string | null>(activeThreadId)
   const autoOpenedPreviewUrlRef = useRef<string | null>(null)
   const activeTab = rightPanelTabs.tabs.find((tab) => tab.id === rightPanelTabs.activeTabId) ?? null
   const rightPanelMode: RightPanelMode | null = (activeTab?.type as RightPanelMode | null) ?? null
   const rightPanelVisible = activeTab !== null
+  const [containerWidth, setContainerWidth] = useState(() => window.innerWidth)
+  const [showNarrowSidebar, setShowNarrowSidebar] = useState(false)
+  const { autoCollapseLeft, rightPanelOverlay } = workbenchPanelMode(containerWidth, rightPanelVisible)
+  const leftSidebarCollapsed = userLeftSidebarCollapsed || (autoCollapseLeft && !showNarrowSidebar)
+  const resizePanels = { leftPanelVisible: !leftSidebarCollapsed, rightPanelVisible: rightPanelVisible && !rightPanelOverlay }
+  const { left: leftSidebarWidth, right: rightSidebarWidth } = fitWorkbenchWidths(containerWidth, preferredLeftWidth, preferredRightWidth, resizePanels)
+  const leftResizeMin = fitWorkbenchWidths(containerWidth, 0, rightSidebarWidth, resizePanels).left
+  const leftResizeMax = fitWorkbenchWidths(containerWidth, LEFT_PANEL_MAX, rightSidebarWidth, resizePanels).left
+  const rightResizeMin = fitWorkbenchWidths(containerWidth, leftSidebarWidth, 0, resizePanels).right
+  const rightResizeMax = fitWorkbenchWidths(containerWidth, leftSidebarWidth, RIGHT_PANEL_MAX, resizePanels).right
+
+  useLayoutEffect(() => setShowNarrowSidebar(false), [autoCollapseLeft])
 
   useEffect(() => {
-    persistWidth(LEFT_PANEL_WIDTH_KEY, leftSidebarWidth)
-  }, [leftSidebarWidth])
+    persistWidth(LEFT_PANEL_WIDTH_KEY, preferredLeftWidth)
+  }, [preferredLeftWidth])
 
   useEffect(() => {
-    persistBoolean(LEFT_PANEL_COLLAPSED_KEY, leftSidebarCollapsed)
-  }, [leftSidebarCollapsed])
+    persistBoolean(LEFT_PANEL_COLLAPSED_KEY, userLeftSidebarCollapsed)
+  }, [userLeftSidebarCollapsed])
 
   useEffect(() => {
-    persistWidth(RIGHT_PANEL_WIDTH_KEY, rightSidebarWidth)
-  }, [rightSidebarWidth])
+    persistWidth(RIGHT_PANEL_WIDTH_KEY, preferredRightWidth)
+  }, [preferredRightWidth])
 
   // 从关闭态打开首个 tab：v3 首开比率 45%（无持久偏好时），夹在 [320, 760]。
   useEffect(() => {
-    if (!rightPanelVisible || hasStoredRightWidth) return
+    if (!rightPanelVisible || hasStoredRightWidth.current) return
+    hasStoredRightWidth.current = true
     const containerWidth = shellRef.current?.clientWidth ?? window.innerWidth
     const desired = clampWidth(
       Math.round(containerWidth * RIGHT_PANEL_FIRST_OPEN_RATIO),
       RIGHT_PANEL_MIN,
       RIGHT_PANEL_MAX
     )
-    setRightSidebarWidth((current) => (current === desired ? current : desired))
+    setPreferredRightWidth((current) => (current === desired ? current : desired))
     // 只在首开动作时计算一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rightPanelVisible])
@@ -240,23 +283,14 @@ export function useWorkbenchLayout({
 
   useLayoutEffect(() => {
     const sync = (): void => {
-      const containerWidth = shellRef.current?.clientWidth ?? window.innerWidth
-      const next = fitWorkbenchWidths(
-        containerWidth,
-        leftSidebarWidth,
-        rightSidebarWidth,
-        {
-          leftPanelVisible: !leftSidebarCollapsed,
-          rightPanelVisible
-        }
-      )
-      if (next.left !== leftSidebarWidth) setLeftSidebarWidth(next.left)
-      if (next.right !== rightSidebarWidth) setRightSidebarWidth(next.right)
+      setContainerWidth(shellRef.current?.clientWidth ?? window.innerWidth)
     }
     sync()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
+    if (shellRef.current) observer?.observe(shellRef.current)
     window.addEventListener('resize', sync)
-    return () => window.removeEventListener('resize', sync)
-  }, [leftSidebarCollapsed, leftSidebarWidth, rightPanelVisible, rightSidebarWidth])
+    return () => { observer?.disconnect(); window.removeEventListener('resize', sync) }
+  }, [])
 
   /** #150 U1：按类型开 tab（同型已开→激活不重复；file 型同路径去重）。 */
   const openTabOfType = (type: RightPanelTabType, extras?: { filePath?: string; threadId?: string }): void => {
@@ -294,7 +328,20 @@ export function useWorkbenchLayout({
   }
 
   const toggleLeftSidebar = (): void => {
-    setLeftSidebarCollapsed((current) => !current)
+    if (autoCollapseLeft) {
+      setLeftSidebarCollapsed(false)
+      setShowNarrowSidebar(leftSidebarCollapsed)
+    } else setLeftSidebarCollapsed((current) => !current)
+  }
+
+  const resizeWithKeyboard = (pane: 'left' | 'right', event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+    const next = resizeWorkbenchPane(containerWidth, leftSidebarWidth, rightSidebarWidth, resizePanels, pane, event.key)
+    if (!next) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (pane === 'left' || next.left !== leftSidebarWidth) setLeftSidebarWidth(next.left)
+    if (pane === 'right' || next.right !== rightSidebarWidth) setRightSidebarWidth(next.right)
   }
 
   const openDevPreview = (): void => {
@@ -324,7 +371,7 @@ export function useWorkbenchLayout({
         startRight,
         {
           leftPanelVisible: true,
-          rightPanelVisible
+          rightPanelVisible: rightPanelVisible && !rightPanelOverlay
         }
       )
       setLeftSidebarWidth(next.left)
@@ -343,7 +390,7 @@ export function useWorkbenchLayout({
   }
 
   const beginRightResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0 || !rightPanelVisible) return
+    if (event.button !== 0 || !rightPanelVisible || rightPanelOverlay) return
     event.preventDefault()
     const startX = event.clientX
     const startLeft = leftSidebarWidth
@@ -383,6 +430,13 @@ export function useWorkbenchLayout({
   return {
     beginLeftResize,
     beginRightResize,
+    resizeLeftWithKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('left', event),
+    resizeRightWithKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('right', event),
+    leftResizeMin,
+    leftResizeMax,
+    rightResizeMin,
+    rightResizeMax,
+    containerWidth,
     closeRightPanel,
     closeRightPanelTab,
     filePreviewTarget,
@@ -394,6 +448,7 @@ export function useWorkbenchLayout({
     rightPanelTab: activeTab as RightPanelTab | null,
     rightPanelTabs,
     rightPanelVisible,
+    rightPanelOverlay,
     rightSidebarWidth,
     selectRightPanelTab,
     setFilePreviewTarget,
