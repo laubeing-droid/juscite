@@ -23,6 +23,17 @@ planned.splice(planned.indexOf('profile-save')+1,0,'profile-chat-render','profil
 const baselinePlanned = [...planned], gatewayPlanned = ['normal-mcp-center','normal-skills-management'];
 planned.splice(planned.indexOf('template-source-schema'),0,...gatewayPlanned);
 const check = (id, ok, detail) => { results.set(id, { id, status: ok ? 'PASS' : 'FAIL', ...(detail ? { detail } : {}) }); console.log((ok ? 'PASS ' : 'FAIL ') + id); assert.ok(ok, id); };
+async function waitForAsync(page, predicate, arg, timeout = 12000) {
+  let stopped = false, timer;
+  try {
+    await Promise.race([(async () => {
+      while (!stopped) {
+        if (await page.evaluate(predicate, arg)) return;
+        if (!stopped) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+      }
+    })(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('async UI condition exceeded ' + timeout + 'ms operation budget')), timeout); })]);
+  } finally { stopped = true; clearTimeout(timer); }
+}
 // Same stateless SDK transport as probe-137-gateway-ui; only127, no public source call.
 async function createMcpFixture() {
   const sdk = join(appDir,'resources/app.asar.unpacked/juscite/node_modules/@modelcontextprotocol/sdk/dist/esm/server');
@@ -191,7 +202,8 @@ try {
     check('account-setup', (await request('/v1/dsh/plugin-api/api/juscite-workspace/access/status')).value.enabled === true);
     check('recovery-codes', (await codes.inputValue()).trim().split(/\s+/).length === 8);
     await page.getByRole('button',{name:'已保存恢复码',exact:true}).click(); await page.getByRole('button',{name:'退出登录',exact:true}).click();
-    await page.getByRole('heading',{name:'Juscite 访问保护',exact:true}).waitFor(); check('logout-boundary', await page.getByLabel('登录用户名',{exact:true}).isVisible());
+    await page.getByRole('heading',{name:'Juscite 访问保护',exact:true}).waitFor();
+    await page.getByLabel('登录用户名',{exact:true}).waitFor({timeout:12000}); check('logout-boundary', await page.getByLabel('登录用户名',{exact:true}).isVisible());
     check('logout-owner-denied', (await request('/v1/dsh/plugin-api/api/juscite-workspace/profile')).status === 401);
     await login('synthetic-wrong-password'); await page.getByRole('alert').waitFor();
     check('wrong-login', (await request('/v1/dsh/plugin-api/api/juscite-workspace/access/status')).value.authenticated === false);
@@ -202,7 +214,7 @@ try {
     await settings('用户协议与免责'); await page.getByRole('tab',{name:'用户协议草案',exact:true}).waitFor();
     check('draft-only', await page.getByText('草案，待业主与法务定稿。',{exact:false}).isVisible());
     await page.getByLabel('确认已阅读草案',{exact:true}).check(); await page.getByRole('button',{name:'记录已阅读草案',exact:true}).click();
-    await page.waitForFunction(async () => (await window.dsGui.getSettings()).legalConsent?.kind === 'draft-read'); check('draft-record',true);
+    await waitForAsync(page, async () => (await window.dsGui.getSettings()).legalConsent?.kind === 'draft-read'); check('draft-record',true);
     await page.getByRole('button',{name:'查看随附第三方许可声明',exact:true}).click(); const notices = await page.getByLabel('随附第三方许可声明全文',{exact:true}).innerText();
     check('bundled-notices', notices === readFileSync(join(appDir,'resources/document/THIRD-PARTY-NOTICES.md'),'utf8'));
     await page.getByRole('button',{name:'打开本机脱敏',exact:true}).first().click(); await page.getByRole('heading',{name:'本机隐私保护',exact:true}).waitFor(); check('privacy-normal-entry',true);
@@ -263,7 +275,7 @@ try {
     await page.getByRole('button',{name:'核对并准备恢复',exact:true}).click(); const confirm = page.getByRole('alertdialog',{name:'确认本机恢复',exact:true});
     check('backup-confirmation',await confirm.getByRole('button',{name:'验证身份并执行',exact:true}).isDisabled());
     await confirm.getByRole('checkbox').check(); await confirm.getByRole('button',{name:'验证身份并执行',exact:true}).click(); await stepUp();
-    await page.waitForFunction(async () => { const value=await window.dsGui.getMaintenanceState(); return value.phase === 'completed' && !value.busy && !value.blocked; },undefined,{timeout:60000}); check('backup-restore',true);
+    await waitForAsync(page, async () => { const value=await window.dsGui.getMaintenanceState(); return value.phase === 'completed' && !value.busy && !value.blocked; },undefined,60000); check('backup-restore',true);
     await page.getByLabel('登录用户名',{exact:true}).waitFor(); check('restore-relogin',true); await login(); await page.getByRole('heading',{name:'Juscite 访问保护',exact:true}).waitFor({state:'hidden'}); await dismissSetup();
     await settings('我的资料'); await page.getByText('合成备份律师甲',{exact:true}).first().waitFor(); check('restored-profile',(await request('/v1/dsh/plugin-api/api/juscite-workspace/profile')).value.profile.name === '合成备份律师甲');
     await settings('数据备份'); await page.getByRole('button',{name:'刷新回滚点',exact:true}).click(); await page.getByText('回滚点 1',{exact:true}).waitFor(); check('keep3-surface',await page.getByRole('button',{name:'从此点回滚',exact:true}).count() <= 3);
