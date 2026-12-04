@@ -65,7 +65,8 @@ function makeFauxBundle(modelId = 'synthetic-model') {
   return {
     faux,
     bundle: {
-      models,
+      catalogModels: models.getModels(),
+      ensureModels: async () => models,
       streamFn: (model, context, options) => models.streamSimple(model, context, options),
       providerId: 'faux',
       setOutboundGate: () => {},
