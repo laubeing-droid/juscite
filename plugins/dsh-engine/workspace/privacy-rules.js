@@ -1,6 +1,6 @@
 /** #175: the independent public rules CLI owns validation and the one configured store. */
 import {spawn,spawnSync} from 'node:child_process'
-import {existsSync,mkdirSync} from 'node:fs'
+import {existsSync,mkdirSync,realpathSync} from 'node:fs'
 import {isAbsolute,join,basename,dirname,resolve} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 
@@ -20,7 +20,7 @@ export function privacyCliRuntime(configuration) {
  if(resolve(executable)===resolve(process.execPath)&&process.versions.electron){if(process.env.ELECTRON_RUN_AS_NODE!=='1')throw new PrivacyRulesError('privacy_document_node26_required',503);env.ELECTRON_RUN_AS_NODE='1'}
  if(resolve(executable)===resolve(process.execPath)){if(Number(process.versions.node.split('.')[0])<26)throw new PrivacyRulesError('privacy_document_node26_required',503)}else{const version=spawnSync(executable,['-p','process.versions.node'],{env,windowsHide:true,encoding:'utf8',timeout:5000});if(version.status!==0||!/^\d+\.\d+\.\d+$/.test(version.stdout.trim())||Number(version.stdout.trim().split('.')[0])<26)throw new PrivacyRulesError('privacy_document_node26_required',503)}
  env.LCA_VAULT_ROOT=configuration.vaultDir
- return{entry,executable,env}
+ return{entry:realpathSync(entry),executable,env}
 }
 
 /** This runner is internal to P. Original values go over stdin, never argv or diagnostics. */
@@ -84,6 +84,6 @@ export async function validatePrivacyRules(configuration,document){
 }
 
 if(process.argv[2]==='--privacy-rules-validate'&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- try{const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);const input=JSON.parse(Buffer.concat(chunks).toString('utf8')),{applyRulesChange,compileCustomRules}=await import(pathToFileURL(join(process.argv[3],'packages/engine/dist/index.js')).href),empty={schemaVersion:'custom-rules-v1',revision:0,rules:[],blacklist:[],whitelist:[]};for(const document of Array.isArray(input)?input:[input]){const{store}=applyRulesChange(empty,{revision:0,add:document.rules,blacklist:{add:document.blacklist},whitelist:{add:document.whitelist},...(document.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:document.spreadsheetHeaderSearchRows}:{})});compileCustomRules(store)}}
+ try{const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);const input=JSON.parse(Buffer.concat(chunks).toString('utf8')),{applyRulesChange,compileCustomRules}=await import(pathToFileURL(realpathSync(join(process.argv[3],'packages/engine/dist/index.js'))).href),empty={schemaVersion:'custom-rules-v1',revision:0,rules:[],blacklist:[],whitelist:[]};for(const document of Array.isArray(input)?input:[input]){const{store}=applyRulesChange(empty,{revision:0,add:document.rules,blacklist:{add:document.blacklist},whitelist:{add:document.whitelist},...(document.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:document.spreadsheetHeaderSearchRows}:{})});compileCustomRules(store)}}
  catch(error){const code=String(error?.message||'').split(':',1)[0];process.stderr.write((failures.has(code)?code:'privacy_rules_invalid')+'\n');process.exitCode=1}
 }
