@@ -1,0 +1,23 @@
+{
+  "channels": [
+    "https://conda.anaconda.org/conda-forge/"
+  ],
+  "description": "Tesseract is an OCR engine with support for unicode and the ability\nto recognize more than 100 languages out of the box. It can be\ntrained to recognize other languages.",
+  "dev_url": "https://github.com/tesseract-ocr/tesseract",
+  "doc_url": "https://github.com/tesseract-ocr/tesseract",
+  "extra": {
+    "flow_run_id": "github_46194911537",
+    "recipe-maintainers": [
+      "mxr-conda",
+      "CurtLH",
+      "carlodri",
+      "oblute",
+      "izahn"
+    ],
+    "remote_url": "https://github.com/conda-forge/tesseract-feedstock",
+    "sha": "80444c4ceb646a6160d4420997be7a523f1d061e"
+  },
+  "home": "https://github.com/tesseract-ocr/tesseract",
+  "license": "Apache-2.0",
+  "summary": "An optical character recognition (OCR) engine"
+}

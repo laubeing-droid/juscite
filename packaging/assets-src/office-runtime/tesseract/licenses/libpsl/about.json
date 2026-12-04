@@ -1,0 +1,19 @@
+{
+  "channels": [
+    "https://conda.anaconda.org/conda-forge/"
+  ],
+  "dev_url": "https://github.com/rockdaboot/libpsl",
+  "extra": {
+    "flow_run_id": "github_40769845547",
+    "recipe-maintainers": [
+      "tschoonj",
+      "JohanMabille"
+    ],
+    "remote_url": "https://github.com/conda-forge/libpsl-feedstock",
+    "sha": "a150793e39cc4c465a603a589196f93629c14a56"
+  },
+  "home": "https://github.com/rockdaboot/libpsl",
+  "license": "MIT",
+  "license_family": "MIT",
+  "summary": "A C library to handle the Public Suffix List"
+}

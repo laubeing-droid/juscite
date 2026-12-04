@@ -1,0 +1,2210 @@
+recipe:
+  schema_version: 1
+  context:
+    version: '79.1'
+  package:
+    name: icu
+    version: '79.1'
+  source:
+  - url: https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz
+    sha256: 06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99
+    patches:
+    - icu4c-4_9_1-mingw-w64-mkdir-compatibility.patch
+    - icu-config.patch
+    - no-libm-pkgconfig-win.patch
+  - url: https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-data.zip
+    sha256: b3a430009bb5fab77b1a4b98fab85cc8f887e26d4e4166121724298ae14d7224
+    target_directory: icu-data-src
+  build:
+    number: 0
+    string: h5112557_0
+  requirements:
+    build:
+    - vs2022_win-64
+    - vs_win-64
+    - vs2022_win-64
+    - python 3.11.*
+    - m2-base
+    - m2-make
+    - m2-sed
+    - m2-coreutils
+    run_exports:
+      weak:
+      - pin_subpackage:
+          name: icu
+          lower_bound: x.x.x.x.x.x
+          upper_bound: x
+  tests:
+  - script:
+      file: run_test
+    requirements:
+      run:
+      - vs2022_win-64
+      - pkg-config
+    files:
+      recipe:
+      - gb-18030-2000.ucm
+      - de.txt
+      - test.c
+  about:
+    homepage: https://icu.unicode.org/
+    repository: https://github.com/unicode-org/icu
+    documentation: https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/
+    license: MIT
+    license_file:
+    - LICENSE
+    summary: International Components for Unicode.
+  extra:
+    recipe-maintainers:
+    - ccordoba12
+    - jakirkham
+    - msarahan
+    - ocefpaf
+    - xhochy
+build_configuration:
+  target_platform: win-64
+  host_platform:
+    platform: win-64
+    virtual_packages:
+    - __win=10.0.20348=0
+    - __archspec=1=x86_64_v4
+  build_platform:
+    platform: win-64
+    virtual_packages:
+    - __win=10.0.20348=0
+    - __archspec=1=x86_64_v4
+  variant:
+    c_compiler: vs2022
+    c_stdlib: vs
+    channel_sources: conda-forge
+    channel_targets: conda-forge main
+    cxx_compiler: vs2022
+    target_platform: win-64
+  hash:
+    hash: '5112557'
+  directories:
+    host_prefix: D:\bld\bld\rattler-build_icu_1792691544\h_env
+    build_prefix: D:\bld\bld\rattler-build_icu_1792691544\build_env
+    work_dir: D:\bld\bld\rattler-build_icu_1792691544\work
+    build_dir: D:\bld\bld\rattler-build_icu_1792691544
+  channels:
+  - https://conda.anaconda.org/conda-forge
+  channel_priority: strict
+  solve_strategy: highest
+  timestamp: 2026-10-22T17:52:24.9824906Z
+  subpackages:
+    icu:
+      name: icu
+      version: '79.1'
+      build_string: h5112557_0
+  packaging_settings:
+    archive_type: conda
+    compression_level: 15
+finalized_dependencies:
+  build:
+    specs:
+    - source: vs2022_win-64
+    - source: vs_win-64
+    - source: vs2022_win-64
+    - source: python 3.11.*
+    - source: m2-base
+    - source: m2-make
+    - source: m2-sed
+    - source: m2-coreutils
+    resolved:
+    - build: ha74f236_41
+      build_number: 41
+      constrains:
+      - vs_win-64 2022.14
+      depends:
+      - vswhere
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 04190e0ebd886433300ce9343ee98942
+      name: vs2022_win-64
+      run_exports:
+        strong:
+        - vc >=14.3,<15
+        - vc14_runtime >=14.44.35208
+        - ucrt >=10.0.20348.0
+      sha256: 9d7d1b43cf4af5a8e8b1646175c9f899ffbcab189a33ac41127a96e7bcf41af0
+      size: 25462
+      subdir: win-64
+      timestamp: 1785358620723
+      track_features: vc14
+      version: 19.44.35207
+      fn: vs2022_win-64-19.44.35207-ha74f236_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vs2022_win-64-19.44.35207-ha74f236_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: ha74f236_41
+      build_number: 41
+      depends:
+      - vs2022_win-64 19.44.35207.*
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 88be1d0bd96a08d3d8da83f87066192d
+      name: vs_win-64
+      run_exports:
+        strong:
+        - vc >=14.3,<15
+        - vc14_runtime >=14.44.35208
+        - ucrt >=10.0.20348.0
+      sha256: 8fea9100a176185ae74f82593084835e68811e53d12ef7f4d5534e259b0e72ff
+      size: 21612
+      subdir: win-64
+      timestamp: 1785358636481
+      track_features: vc14
+      version: '2022.14'
+      fn: vs_win-64-2022.14-ha74f236_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vs_win-64-2022.14-ha74f236_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hb12b558_2_cpython
+      build_number: 2
+      constrains:
+      - python_abi 3.11.* *_cp311
+      depends:
+      - bzip2 >=1.0.8,<2.0a0
+      - libexpat >=2.8.5,<3.0a0
+      - libffi >=3.7.0,<3.8.0a0
+      - liblzma >=5.8.3,<6.0a0
+      - libpython 3.11.17 hfb4101e_2_cpython
+      - libsqlite >=3.54.0,<4.0a0
+      - libzlib >=1.3.2,<2.0a0
+      - openssl >=3.5.9,<4.0a0
+      - tk >=8.6.13,<8.7.0a0
+      - tzdata
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: Python-2.0
+      md5: e97dc78f6496617a8beb8f12372868dd
+      name: python
+      run_exports:
+        weak:
+        - python_abi 3.11.* *_cp311
+        noarch:
+        - python
+      sha256: 851934f6dd0731870c07e9d925a73496fb11e8ca792b1eb55e4e668461c4bbe6
+      size: 18442883
+      subdir: win-64
+      timestamp: 1791909556298
+      version: 3.11.17
+      fn: python-3.11.17-hb12b558_2_cpython.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/python-3.11.17-hb12b558_2_cpython.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hfb4101e_2_cpython
+      build_number: 2
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: Python-2.0
+      md5: cdd2f18d36fd3ded01fc4aa10fe2068f
+      name: libpython
+      run_exports: {}
+      sha256: 8919d44607e245a7c33f1f8952d9227ae52154edc9eb81b23b6b2298ca69d8d0
+      size: 49185
+      subdir: win-64
+      timestamp: 1791909479222
+      version: 3.11.17
+      fn: libpython-3.11.17-hfb4101e_2_cpython.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/libpython-3.11.17-hfb4101e_2_cpython.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hac47afa_0
+      build_number: 0
+      constrains:
+      - expat 2.8.5.*
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: MIT
+      license_family: MIT
+      md5: 4969128c45f9e71adbb6a1696679ce7f
+      name: libexpat
+      run_exports: {}
+      sha256: 70c73d9fd24ad996f2821d1501adae2ca70984b4e2d8faed76227f348ce86078
+      size: 72107
+      subdir: win-64
+      timestamp: 1790346254561
+      version: 2.8.5
+      fn: libexpat-2.8.5-hac47afa_0.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/libexpat-2.8.5-hac47afa_0.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-bash-completion
+      - m2-bsdtar
+      - m2-bzip2
+      - m2-coreutils
+      - m2-curl
+      - m2-dash
+      - m2-file
+      - m2-filesystem
+      - m2-findutils
+      - m2-gawk
+      - m2-getent
+      - m2-grep
+      - m2-gzip
+      - m2-inetutils
+      - m2-info
+      - m2-less
+      - m2-mintty
+      - m2-msys2-keyring
+      - m2-msys2-launcher
+      - m2-msys2-runtime
+      - m2-nano
+      - m2-rebase
+      - m2-sed
+      - m2-tar
+      - m2-time
+      - m2-tzcode
+      - m2-util-linux
+      - m2-wget
+      - m2-which
+      - m2-zstd
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 6b4eec660319df5902523220b5e07127
+      name: m2-base
+      noarch: generic
+      run_exports: {}
+      sha256: 07c2a63ecbda6fdd702bb0c598cf4659a79bd2ff374467816dfb56b0e7aed5a1
+      size: 38267
+      subdir: noarch
+      timestamp: 1748281166748
+      version: 2022.06.1
+      fn: m2-base-2022.06.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-base-2022.06.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: 0_x86_64
+      build_number: 0
+      constrains:
+      - msys2-conda-epoch <0.0a0
+      depends: []
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 7d60fb16df2cd07fbc3dbff1c9df4244
+      name: m2-conda-epoch
+      run_exports:
+        weak:
+        - m2-conda-epoch 20250515 *_x86_64
+        noarch:
+        - m2-conda-epoch 20250515 *_x86_64
+      sha256: 51e9214548f177db9c3fe70424e3774c95bf19cd69e0e56e83abe2e393228ba1
+      size: 7539
+      subdir: win-64
+      timestamp: 1747330852019
+      version: '20250515'
+      fn: m2-conda-epoch-20250515-0_x86_64.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/m2-conda-epoch-20250515-0_x86_64.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libzstd
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: a224c536fe28cd384cc5cd964aed8f06
+      name: m2-zstd
+      noarch: generic
+      run_exports: {}
+      sha256: 4bca64dd9a6955bb30ca82660e21abc209944491c5033f92509c0d4a0556a3f4
+      size: 126011
+      subdir: noarch
+      timestamp: 1748281166723
+      version: 1.5.7.1
+      fn: m2-zstd-1.5.7.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-zstd-1.5.7.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: db01e2f5ead11c95694b3379364d9e82
+      name: m2-which
+      noarch: generic
+      run_exports: {}
+      sha256: 6abec7cad7091d9d0dee43c465a2f3fe72361bedf8d004316f9753cd542d6c07
+      size: 47257
+      subdir: noarch
+      timestamp: 1748281166711
+      version: 2.23.4
+      fn: m2-which-2.23.4-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-which-2.23.4-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libiconv
+      - m2-libidn2
+      - m2-libintl
+      - m2-libpcre2_8
+      - m2-libpsl
+      - m2-libutil-linux
+      - m2-libgnutls
+      - m2-zlib
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 53d37022a37ff8ef1a5b1343bb821af2
+      name: m2-wget
+      noarch: generic
+      run_exports: {}
+      sha256: 60f0b07ffa2d3ea899d0fc9efef9436812ba602e5ea425fa19e375eb0b7cb7af
+      size: 882755
+      subdir: noarch
+      timestamp: 1748281166743
+      version: 1.25.0.1
+      fn: m2-wget-1.25.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-wget-1.25.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-coreutils
+      - m2-libutil-linux
+      - m2-libiconv
+      - m2-libreadline
+      - m2-libsqlite
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-2.0-or-later
+      license_family: GPL
+      md5: a157442a502f537b0edfc570c3a07657
+      name: m2-util-linux
+      noarch: generic
+      run_exports: {}
+      sha256: c5662cff3fb402dd8fdf2d9d6de7db40b658f029813c10eb0cc1c8697d1e6a9e
+      size: 2559105
+      subdir: noarch
+      timestamp: 1748281166748
+      version: 2.40.2.2
+      fn: m2-util-linux-2.40.2.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-util-linux-2.40.2.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-coreutils
+      - m2-gawk
+      - m2-sed
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 35fe820bde88f6c4a2d060bb1286438e
+      name: m2-tzcode
+      noarch: generic
+      run_exports: {}
+      sha256: 0f267fa5892a6ad6a00bf58b0d4054bcc0d807ff187d4e8f780cfeadbff07d1c
+      size: 287008
+      subdir: noarch
+      timestamp: 1748281166748
+      version: 2025b.1
+      fn: m2-tzcode-2025b.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-tzcode-2025b.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 06aae9d5b3e066cd7831e27cbfba2b88
+      name: m2-time
+      noarch: generic
+      run_exports: {}
+      sha256: 8f52d1d7b0e0a77e07121ebbaa179c29cecbb7dc3c415c0cbe462d1070df8033
+      size: 51735
+      subdir: noarch
+      timestamp: 1748281166710
+      version: 1.9.3
+      fn: m2-time-1.9.3-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-time-1.9.3-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libiconv
+      - m2-libintl
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 5c53de53357541a79dbd48413fcb629c
+      name: m2-tar
+      noarch: generic
+      run_exports: {}
+      sha256: 663b304ab5a9ff0525941189c499082819fb233f7b34f61591c6df9eb6cc79b1
+      size: 906973
+      subdir: noarch
+      timestamp: 1748281166744
+      version: 1.35.2
+      fn: m2-tar-1.35.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-tar-1.35.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-dash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-CustomLicense
+      md5: ecacff8187ebc4d85e1e8a96101712ea
+      name: m2-rebase
+      noarch: generic
+      run_exports: {}
+      sha256: ad01b4b03a2a4f0bac5e20162dc8fc544ea2f3065635386507a0cf8e34e7262a
+      size: 331346
+      subdir: noarch
+      timestamp: 1748281166739
+      version: 4.5.0.4
+      fn: m2-rebase-4.5.0.4-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-rebase-4.5.0.4-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-file
+      - m2-libintl
+      - m2-ncurses
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: ee083a6255416d7525b4e24683bd4bc6
+      name: m2-nano
+      noarch: generic
+      run_exports: {}
+      sha256: 7fa7127739f8e6165ed348e31249281ea848ddc18fd87aa150ea5bec46ce3503
+      size: 743033
+      subdir: noarch
+      timestamp: 1748281166741
+      version: 8.4.1
+      fn: m2-nano-8.4.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-nano-8.4.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: fb7de65144b11c4c7284a00e3170c797
+      name: m2-msys2-runtime
+      noarch: generic
+      run_exports: {}
+      sha256: 1f797d055ad856def2399d5c1c21d7a479fa68159ce5448f07b7c6cf4b9641d7
+      size: 2156552
+      subdir: noarch
+      timestamp: 1748281166706
+      version: 3.6.1.4
+      fn: m2-msys2-runtime-3.6.1.4-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-msys2-runtime-3.6.1.4-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-mintty >=1!2.2.1
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 3f359353c7062d339ebaa4c2c531078d
+      name: m2-msys2-launcher
+      noarch: generic
+      run_exports: {}
+      sha256: c4c478d9d894cdea411a50fb4faba49eeba9edc47bd41cde311cbf2b30d2f766
+      size: 131956
+      subdir: noarch
+      timestamp: 1748281166710
+      version: 1.5.3
+      fn: m2-msys2-launcher-1.5.3-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-msys2-launcher-1.5.3-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 3b3b04bf498d182d9d4c6be32acad729
+      name: m2-msys2-keyring
+      noarch: generic
+      run_exports: {}
+      sha256: 9615f81b1f63b319427597b44d3aceb101646fd1efb79e9952eb0b1976ed6bfc
+      size: 69147
+      subdir: noarch
+      timestamp: 1748281166710
+      version: 1!20250214.1
+      fn: m2-msys2-keyring-1!20250214.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-msys2-keyring-1!20250214.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 1538ead8007d5700a9ff3b34cdb24118
+      name: m2-mintty
+      noarch: generic
+      run_exports: {}
+      sha256: 29630ca9021041f71caaf4c2993d0be3fd7948383e50cd9189cd397309f8fb3f
+      size: 971502
+      subdir: noarch
+      timestamp: 1748281166710
+      version: 1!3.7.8.1
+      fn: m2-mintty-1!3.7.8.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-mintty-1!3.7.8.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-ncurses
+      - m2-libpcre2_8
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: f338f8e9163f9dd6571abf70ddbc6448
+      name: m2-less
+      noarch: generic
+      run_exports: {}
+      sha256: c7cc658de59006e1f0785400d77fff768e0f552b60ffcd07724e713178c297ad
+      size: 174680
+      subdir: noarch
+      timestamp: 1748281166729
+      version: '668.1'
+      fn: m2-less-668.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-less-668.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gzip
+      - m2-libxcrypt
+      - m2-libintl
+      - m2-ncurses
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 10e487b563a960401214847def750c37
+      name: m2-info
+      noarch: generic
+      run_exports: {}
+      sha256: 95264c799ba1e06dd66d63f8d81cb98073dc32007ccceef4500d5503cffe27e4
+      size: 231466
+      subdir: noarch
+      timestamp: 1748281166740
+      version: 7.2.1
+      fn: m2-info-7.2.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-info-7.2.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libintl
+      - m2-libreadline
+      - m2-ncurses
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 3ba3cbbfc7b8b58dbe088c098f2369ca
+      name: m2-inetutils
+      noarch: generic
+      run_exports: {}
+      sha256: bb8f303fd0125e1b699ca13d8ae6188ed57a80a39aa69f81eea1d2fbc9d1fae9
+      size: 232227
+      subdir: noarch
+      timestamp: 1748281166740
+      version: 2.5.2
+      fn: m2-inetutils-2.5.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-inetutils-2.5.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-less
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 24c7b457be4617bd02050ff9827affa3
+      name: m2-gzip
+      noarch: generic
+      run_exports: {}
+      sha256: 9c33bb370a7dafbc9a5d6a4429c89d258527d3841aa1a4226a0413058e3f922d
+      size: 132758
+      subdir: noarch
+      timestamp: 1748281166729
+      version: 1.14.1
+      fn: m2-gzip-1.14.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-gzip-1.14.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libiconv
+      - m2-libintl
+      - m2-libpcre
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 0390cd2953bc28715a04ac2c76efc56f
+      name: m2-grep
+      noarch: generic
+      run_exports: {}
+      sha256: 59c75fe6a11c31fde0be34e9f829d25a1958d66d80810a3000fab26625a1f238
+      size: 293845
+      subdir: noarch
+      timestamp: 1748281166739
+      version: 1!3.0.7
+      fn: m2-grep-1!3.0.7-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-grep-1!3.0.7-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libargp
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later
+      license_family: LGPL
+      md5: a51b1694154ac3e225808469e383cb36
+      name: m2-getent
+      noarch: generic
+      run_exports: {}
+      sha256: 9eda3126924eef1fbf434b67703e0802c7e28eef72b64ed475b4e435a25ff8c8
+      size: 39140
+      subdir: noarch
+      timestamp: 1748281166709
+      version: 2.18.90.5
+      fn: m2-getent-2.18.90.5-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-getent-2.18.90.5-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-mpfr
+      - m2-libintl
+      - m2-libreadline
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: e8672a52a76a089db3dba652d83260db
+      name: m2-gawk
+      noarch: generic
+      run_exports: {}
+      sha256: ab10ddd31d98d4e542fac9a4016a82c6ac7567f06d06a0c6226de6b04b00cf21
+      size: 1566264
+      subdir: noarch
+      timestamp: 1748281166744
+      version: 5.3.2.1
+      fn: m2-gawk-5.3.2.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-gawk-5.3.2.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libiconv
+      - m2-libintl
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 959e892bad9fa3740424a77ee7af75a8
+      name: m2-findutils
+      noarch: generic
+      run_exports: {}
+      sha256: a80400fd8028465c14623cb67a472bcaa13e6d4782fc3d18f1911ed64343acb9
+      size: 553696
+      subdir: noarch
+      timestamp: 1748281166739
+      version: 4.9.0.3
+      fn: m2-findutils-4.9.0.3-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-findutils-4.9.0.3-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-zlib
+      - m2-libbz2
+      - m2-liblzma
+      - m2-libzstd
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-CustomLicense
+      md5: 3173cec7b3579d04abf8479eccf4c599
+      name: m2-file
+      noarch: generic
+      run_exports: {}
+      sha256: 1be9407ff87b399c116debfb14f4d9c9d6053f44313b5a5d52e8ddfc6174b6ed
+      size: 511576
+      subdir: noarch
+      timestamp: 1748281166725
+      version: 5.46.2
+      fn: m2-file-5.46.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-file-5.46.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-grep
+      - m2-sed
+      - m2-filesystem
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 3a0e8739abb821318443f01b8c981d13
+      name: m2-dash
+      noarch: generic
+      run_exports: {}
+      sha256: 3eb87eb6635418edadbb10a693825a93cba38c3b54c2af11c476a521ca083540
+      size: 111776
+      subdir: noarch
+      timestamp: 1748281166739
+      version: 0.5.12.1
+      fn: m2-dash-0.5.12.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-dash-0.5.12.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-ca-certificates
+      - m2-libcurl
+      - m2-libunistring
+      - m2-libnghttp2
+      - m2-libpsl
+      - m2-openssl
+      - m2-zlib
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: dad831e001b5fe296ffedef45c3f776f
+      name: m2-curl
+      noarch: generic
+      run_exports: {}
+      sha256: cb9bb9fbf4007052cb93e81b2f94e6aa27b16960425f13df54f5b1f5f4b84b21
+      size: 857188
+      subdir: noarch
+      timestamp: 1748281166747
+      version: 8.9.1.1
+      fn: m2-curl-8.9.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-curl-8.9.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libbz2
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-CustomLicense
+      md5: c84cee09c5d7903c889d7aca0dd41cfb
+      name: m2-bzip2
+      noarch: generic
+      run_exports: {}
+      sha256: 4fa9802730f9f18644d1df8ab4e58921b84ec3702c18cce2849adaac205bc292
+      size: 90395
+      subdir: noarch
+      timestamp: 1748281166724
+      version: 1.0.8.4
+      fn: m2-bzip2-1.0.8.4-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-bzip2-1.0.8.4-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libbz2
+      - m2-libiconv
+      - m2-libexpat
+      - m2-liblzma
+      - m2-liblz4
+      - m2-libopenssl
+      - m2-libzstd
+      - m2-zlib
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 9a58d914240cb2134e51492ae7a4e8fd
+      name: m2-bsdtar
+      noarch: generic
+      run_exports: {}
+      sha256: 8c03adc7d8d15c320ab2136636e254b2931f1d1954a13309921d59cb994bc7e5
+      size: 405748
+      subdir: noarch
+      timestamp: 1748281166736
+      version: 3.7.9.1
+      fn: m2-bsdtar-3.7.9.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-bsdtar-3.7.9.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 9a12c97f611147466b3c4cce5775b855
+      name: m2-bash-completion
+      noarch: generic
+      run_exports: {}
+      sha256: 6cd4d8b6d18b638f32482b0eb57e43039c9278c262f13b563f9e849d38b16f16
+      size: 259365
+      subdir: noarch
+      timestamp: 1748281166709
+      version: 2.16.0.1
+      fn: m2-bash-completion-2.16.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-bash-completion-2.16.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-filesystem
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 804c029d36d971e8de1e56016f8054a5
+      name: m2-bash
+      noarch: generic
+      run_exports: {}
+      sha256: b2b243cd336e58d0c241bb9eb799e30713b8a40806b14d242fadd96804ff8cd6
+      size: 2710840
+      subdir: noarch
+      timestamp: 1748281166709
+      version: 5.2.037.2
+      fn: m2-bash-5.2.037.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-bash-5.2.037.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gmp
+      - m2-libiconv
+      - m2-libintl
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: faac63967a21cbbdb1d29681e6b98ef5
+      name: m2-coreutils
+      noarch: generic
+      run_exports: {}
+      sha256: 05626edabfe076bd3b1f7f83cd830ed2acc043c48a15450d88a79091f5b718eb
+      size: 3155019
+      subdir: noarch
+      timestamp: 1748281166745
+      version: 8.32.5
+      fn: m2-coreutils-8.32.5-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-coreutils-8.32.5-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libintl
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: a54c656117c664ce64d70a3853f5f9eb
+      name: m2-sed
+      noarch: generic
+      run_exports: {}
+      sha256: 5c3ca07ba6bd47e56484f6a1a37bf143c5759340a425fee3043c214d8c5fd322
+      size: 291823
+      subdir: noarch
+      timestamp: 1748281166738
+      version: 4.9.1
+      fn: m2-sed-4.9.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-sed-4.9.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libintl
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 9f94643fc107c0ea4a91c4c3cfa4f7ed
+      name: m2-make
+      noarch: generic
+      run_exports: {}
+      sha256: 9acf08daba34ec8a9cc6e6f4400aaa54a74bc1162c8cef843acbe56225ca9119
+      size: 576744
+      subdir: noarch
+      timestamp: 1748281166737
+      version: 4.4.1.2
+      fn: m2-make-4.4.1.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-make-4.4.1.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 28a31bc6df801fd77f765d053271cae5
+      name: m2-libzstd
+      noarch: generic
+      run_exports: {}
+      sha256: 3dc33acb9d0c484fc58c27c83b1368d966e8cce682337959909a0f2445148a73
+      size: 467936
+      subdir: noarch
+      timestamp: 1748281166723
+      version: 1.5.7.1
+      fn: m2-libzstd-1.5.7.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libzstd-1.5.7.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later
+      md5: 5226906155606df581aa2d00b3ee3cbe
+      name: m2-gcc-libs
+      noarch: generic
+      run_exports: {}
+      sha256: 9d86cd1a0953bfe103375513f6ad4f82ad6392c9a78e12f0d5dc332be10d0569
+      size: 1137568
+      subdir: noarch
+      timestamp: 1748281166721
+      version: 13.3.0.1
+      fn: m2-gcc-libs-13.3.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-gcc-libs-13.3.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-CustomLicense
+      md5: 78960b91257c0f9e8696e8016892e8d9
+      name: m2-zlib
+      noarch: generic
+      run_exports: {}
+      sha256: a0bca113400c9c1b856a3cb65abb4b824cddfc88644803cde4da293e5da52fc4
+      size: 77667
+      subdir: noarch
+      timestamp: 1748281166725
+      version: 1.3.1.1
+      fn: m2-zlib-1.3.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-zlib-1.3.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libidn2
+      - m2-libiconv
+      - m2-libintl
+      - m2-gmp
+      - m2-libnettle
+      - m2-libp11-kit
+      - m2-libtasn1
+      - m2-zlib
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 33de400761d000aaf596450ddcbac4d1
+      name: m2-libgnutls
+      noarch: generic
+      run_exports: {}
+      sha256: 7e567a306ecbd39fd8850cd82aed45682c36392b625af963de4f5e0c9a1025c1
+      size: 1554736
+      subdir: noarch
+      timestamp: 1748281166743
+      version: 3.8.9.1
+      fn: m2-libgnutls-3.8.9.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libgnutls-3.8.9.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libintl
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-2.0-or-later
+      license_family: GPL
+      md5: 79a849268da42109deb7cf54f83da906
+      name: m2-libutil-linux
+      noarch: generic
+      run_exports: {}
+      sha256: b592344476de6f8b2f1220eb1237f9b5f69c4c2a9040bdeb888a654c3bcfaf77
+      size: 369244
+      subdir: noarch
+      timestamp: 1748281166742
+      version: 2.40.2.2
+      fn: m2-libutil-linux-2.40.2.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libutil-linux-2.40.2.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libidn2
+      - m2-libunistring
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: d18ed778dea8c323c50419a70ae31ff9
+      name: m2-libpsl
+      noarch: generic
+      run_exports: {}
+      sha256: 4bccf2f17d6c6060fa2b84bf0f119911cb1e94db8fbad9f564bbfd9977d9fcc8
+      size: 99475
+      subdir: noarch
+      timestamp: 1748281166741
+      version: 0.21.5.2
+      fn: m2-libpsl-0.21.5.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libpsl-0.21.5.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 6865232e5e6fed00f24ce3619988db27
+      name: m2-libpcre2_8
+      noarch: generic
+      run_exports: {}
+      sha256: 5cbaa07cf910cffaab1e0a54c56db67ae0774d04af2ac4408bf10698927d40bf
+      size: 186424
+      subdir: noarch
+      timestamp: 1748281166725
+      version: 10.45.1
+      fn: m2-libpcre2_8-10.45.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libpcre2_8-10.45.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-libiconv
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 880d8433f0b4843abe292ee648e6a2b3
+      name: m2-libintl
+      noarch: generic
+      run_exports: {}
+      sha256: 02de0f1a8cb63a12e445bb32cd16e7b804953c670889aff857ca7e618088abfb
+      size: 78711
+      subdir: noarch
+      timestamp: 1748281166737
+      version: 0.22.5.1
+      fn: m2-libintl-0.22.5.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libintl-0.22.5.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libunistring
+      - m2-libintl
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 979e82fec3fe85f671661a5a3a38318c
+      name: m2-libidn2
+      noarch: generic
+      run_exports: {}
+      sha256: b4ea0e94a2ebdf5ef3f07b0f0d162619fa01a9d2229fd4a087bc69da90a994f1
+      size: 200384
+      subdir: noarch
+      timestamp: 1748281166741
+      version: 2.3.8.1
+      fn: m2-libidn2-2.3.8.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libidn2-2.3.8.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later
+      license_family: LGPL
+      md5: 4492469742acad4b4d0b25eb84d3091f
+      name: m2-libiconv
+      noarch: generic
+      run_exports: {}
+      sha256: 5eca3afbd2bf2e5253dac18b3880197f7084081571a1e92b20477fdec5a93757
+      size: 804476
+      subdir: noarch
+      timestamp: 1748281166730
+      version: 1.18.1
+      fn: m2-libiconv-1.18.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libiconv-1.18.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-Public-Domain
+      md5: 407953fc0e2e9879de9eabdf9c6d9a90
+      name: m2-libsqlite
+      noarch: generic
+      run_exports: {}
+      sha256: 92bca185f0c6b3e011c162f2c132219fb3fda4f52210193a244fe39db601e7f3
+      size: 796264
+      subdir: noarch
+      timestamp: 1748281166710
+      version: 3.49.1.2
+      fn: m2-libsqlite-3.49.1.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libsqlite-3.49.1.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-ncurses
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 85b2e12b5b2a51fdbc02e34e40aac99e
+      name: m2-libreadline
+      noarch: generic
+      run_exports: {}
+      sha256: f6882fac00b0b132752fa21cc85d0dcbaf384269761dbd92d22cd8cb293e5c87
+      size: 343691
+      subdir: noarch
+      timestamp: 1748281166729
+      version: 8.2.013.1
+      fn: m2-libreadline-8.2.013.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libreadline-8.2.013.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 21a6ca4de15e2fa7de4ce075411b9e7b
+      name: m2-ncurses
+      noarch: generic
+      run_exports: {}
+      sha256: d794dc2cdebc7a6a3e4628afd48492c7fb968cc0a507156e0a7eda270f7b346a
+      size: 1428776
+      subdir: noarch
+      timestamp: 1748281166727
+      version: 6.5.20240831.2
+      fn: m2-ncurses-6.5.20240831.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-ncurses-6.5.20240831.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-2.1-or-later
+      md5: c30978e9f80e814eba7295b15e5bb772
+      name: m2-libxcrypt
+      noarch: generic
+      run_exports: {}
+      sha256: ed74c3679d61cf0547f667064f9d9a59f620009ca42caa82d1ac89cbd5770168
+      size: 106335
+      subdir: noarch
+      timestamp: 1748281166718
+      version: 4.4.38.1
+      fn: m2-libxcrypt-4.4.38.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libxcrypt-4.4.38.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: b4b1e2dfa33826e4df04157dcc423335
+      name: m2-libpcre
+      noarch: generic
+      run_exports: {}
+      sha256: de95b1071deac8f425faada0c258c5f8a18d3bdc035026cce0991acc62d2b660
+      size: 132304
+      subdir: noarch
+      timestamp: 1748281166723
+      version: 8.45.5
+      fn: m2-libpcre-8.45.5-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libpcre-8.45.5-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later
+      license_family: LGPL
+      md5: 19520817f8d03b81051b61243d06510b
+      name: m2-libargp
+      noarch: generic
+      run_exports: {}
+      sha256: d8a2c6e2742d8f3167744b13d055d64b1537e7120a142bb58a5e9b20a8d56c8f
+      size: 64463
+      subdir: noarch
+      timestamp: 1748281166709
+      version: '20241207.1'
+      fn: m2-libargp-20241207.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libargp-20241207.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gmp >=5.0
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later
+      license_family: LGPL
+      md5: e6b26882df6962e0ddf64a37e6533ea2
+      name: m2-mpfr
+      noarch: generic
+      run_exports: {}
+      sha256: 33dbcf68de50a8eced0569fc56052351b13775c8ce14a7222d26c06efed3d1b0
+      size: 451302
+      subdir: noarch
+      timestamp: 1748281166721
+      version: 4.2.2.1
+      fn: m2-mpfr-4.2.2.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-mpfr-4.2.2.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: 9fa0832cef2762ea18c140c1c1c14b6d
+      name: m2-liblzma
+      noarch: generic
+      run_exports: {}
+      sha256: 420d865c1b77d5e4c6c5834d49fa2e3b0c674354eb243cd93d46f1822e089230
+      size: 116129
+      subdir: noarch
+      timestamp: 1748281166708
+      version: 5.8.1.1
+      fn: m2-liblzma-5.8.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-liblzma-5.8.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-CustomLicense
+      md5: 17747e6f570515ea7b1ba811592d50c9
+      name: m2-libbz2
+      noarch: generic
+      run_exports: {}
+      sha256: 9ab80c267ab97e6ffa483204589c27715fbcb3a1047ba43390aa9810e0e55491
+      size: 57775
+      subdir: noarch
+      timestamp: 1748281166724
+      version: 1.0.8.4
+      fn: m2-libbz2-1.0.8.4-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libbz2-1.0.8.4-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libopenssl
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: Apache-2.0
+      license_family: APACHE
+      md5: a545c58ad898b1059db08c29166f8c8d
+      name: m2-openssl
+      noarch: generic
+      run_exports: {}
+      sha256: 55f037f1147904415235951ac13d9cdf7caeb3bf11fb2556c88709fb9b7e3df2
+      size: 735288
+      subdir: noarch
+      timestamp: 1748281166708
+      version: 3.5.0.1
+      fn: m2-openssl-3.5.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-openssl-3.5.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 797f85015a1e9bff8483180672ece38d
+      name: m2-libnghttp2
+      noarch: generic
+      run_exports: {}
+      sha256: a9c046f63f61f34058d3bbd9ef8c80e328442d9289d6abbb2b7654c85604af86
+      size: 92432
+      subdir: noarch
+      timestamp: 1748281166722
+      version: 1.65.0.1
+      fn: m2-libnghttp2-1.65.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libnghttp2-1.65.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libiconv
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later OR GPL-2.0-or-later
+      md5: 13532742e750caf3aeaf6d04784e8c77
+      name: m2-libunistring
+      noarch: generic
+      run_exports: {}
+      sha256: 25f150ca39a1cb120d1911ec1319bdd1794866cc30e4be809535ca96d063157a
+      size: 844373
+      subdir: noarch
+      timestamp: 1748281166736
+      version: 1.3.1
+      fn: m2-libunistring-1.3.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libunistring-1.3.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-brotli
+      - m2-ca-certificates
+      - m2-heimdal-libs
+      - m2-libidn2
+      - m2-libunistring
+      - m2-libnghttp2
+      - m2-libpsl
+      - m2-libssh2
+      - m2-openssl
+      - m2-zlib
+      - m2-libzstd
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 504eb978ccfdbd30782e27df0250d18e
+      name: m2-libcurl
+      noarch: generic
+      run_exports: {}
+      sha256: 73a303d640e23f8251ce9e479b784713cd369ba36ea16b53cce3a1cbfa702ba1
+      size: 367792
+      subdir: noarch
+      timestamp: 1748281166747
+      version: 8.9.1.1
+      fn: m2-libcurl-8.9.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libcurl-8.9.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-bash
+      - m2-openssl
+      - m2-findutils
+      - m2-coreutils
+      - m2-sed
+      - m2-p11-kit
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MPL-2.0
+      license_family: MOZILLA
+      md5: 4f46ccf090a96741661d553d45df37eb
+      name: m2-ca-certificates
+      noarch: generic
+      run_exports: {}
+      sha256: e5c6636cff5675f0a10870c223117ef3fe4b6fa663af8f453c390779e51b3ae6
+      size: 436821
+      subdir: noarch
+      timestamp: 1748281166745
+      version: '20241223.1'
+      fn: m2-ca-certificates-20241223.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-ca-certificates-20241223.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: Apache-2.0
+      license_family: APACHE
+      md5: 5648ff1aaefdf0c4378e4e0104896d53
+      name: m2-libopenssl
+      noarch: generic
+      run_exports: {}
+      sha256: fe7c9a1617056474fbac35a354efdce366a9b7f8447f5a6b714a0406c2601219
+      size: 2313113
+      subdir: noarch
+      timestamp: 1748281166708
+      version: 3.5.0.1
+      fn: m2-libopenssl-3.5.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libopenssl-3.5.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later
+      license_family: LGPL
+      md5: 8d91d495e3aefca9de206cff37be229e
+      name: m2-liblz4
+      noarch: generic
+      run_exports: {}
+      sha256: a436524ec8f89fea48b3a105efe10bfb7140aa2406041b01ae03e595de017b6d
+      size: 87885
+      subdir: noarch
+      timestamp: 1748281166722
+      version: 1.9.4.1
+      fn: m2-liblz4-1.9.4.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-liblz4-1.9.4.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 13e8f8f9ff7cdea6d899d6de011137ab
+      name: m2-libexpat
+      noarch: generic
+      run_exports: {}
+      sha256: 41486991d5fdfc0f608627d78417a6ed1ef13a5d6f1ef55a8f6be81a648c1940
+      size: 87027
+      subdir: noarch
+      timestamp: 1748281166722
+      version: 2.7.1.1
+      fn: m2-libexpat-2.7.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libexpat-2.7.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LGPL-3.0-or-later
+      license_family: LGPL
+      md5: 157445c0b38287742d43e3a09fcfaf78
+      name: m2-gmp
+      noarch: generic
+      run_exports: {}
+      sha256: 87cd2260241dde076ec802b423a70a4a10d883e753044c3237ca2dc951271069
+      size: 445326
+      subdir: noarch
+      timestamp: 1748281166720
+      version: 6.3.0.1
+      fn: m2-gmp-6.3.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-gmp-6.3.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-info
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-3.0-or-later
+      license_family: GPL
+      md5: a0201db30179a5a1c73b973ecf83e071
+      name: m2-libtasn1
+      noarch: generic
+      run_exports: {}
+      sha256: 175aa1043a91ab1b784307e50f9796f145dba4dd1484c8955207610709a213df
+      size: 128275
+      subdir: noarch
+      timestamp: 1748281166741
+      version: 4.20.0.1
+      fn: m2-libtasn1-4.20.0.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libtasn1-4.20.0.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libffi
+      - m2-libintl
+      - m2-libtasn1
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: b0e2413afe10118569e1d2316dfb1bbb
+      name: m2-libp11-kit
+      noarch: generic
+      run_exports: {}
+      sha256: 03d0b5f1f85a934fc18ec4d33bc81c0a8593d90801f9813c663ceb7546b62187
+      size: 323289
+      subdir: noarch
+      timestamp: 1748281166742
+      version: 0.25.5.2
+      fn: m2-libp11-kit-0.25.5.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libp11-kit-0.25.5.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libhogweed
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-2.0-or-later OR LGPL-3.0-or-later
+      md5: 62881e8ed886e2d46f0dd9c99c42e2c5
+      name: m2-libnettle
+      noarch: generic
+      run_exports: {}
+      sha256: fdfac65127e131b5fc86d0259c00c05b31dc50e1c438c190159ab8c4b397b04e
+      size: 187114
+      subdir: noarch
+      timestamp: 1748281166721
+      version: 3.9.1.1
+      fn: m2-libnettle-3.9.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libnettle-3.9.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-ca-certificates
+      - m2-openssl
+      - m2-zlib
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: f9d000f485ed1ad10f8575db7956e240
+      name: m2-libssh2
+      noarch: generic
+      run_exports: {}
+      sha256: abc9a001a4b5fae3c60e36059677d8013d7ebd9c3a665e18fa3979f1f8d2cf07
+      size: 272344
+      subdir: noarch
+      timestamp: 1748281166746
+      version: 1.11.1.1
+      fn: m2-libssh2-1.11.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libssh2-1.11.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libdb
+      - m2-libxcrypt
+      - m2-libedit
+      - m2-libsqlite
+      - m2-libopenssl
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: LicenseRef-CustomLicense
+      md5: 51d3ba9f812c2942dc09dc1d37c0608d
+      name: m2-heimdal-libs
+      noarch: generic
+      run_exports: {}
+      sha256: 805ca9f957a3c7d15de58c257921184f3a2c9d99e7cc1f3ab0d52dca6ec77f11
+      size: 977923
+      subdir: noarch
+      timestamp: 1748281166728
+      version: 7.8.0.5
+      fn: m2-heimdal-libs-7.8.0.5-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-heimdal-libs-7.8.0.5-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 726aca6ec7f36f1d49994ceae28388f9
+      name: m2-brotli
+      noarch: generic
+      run_exports: {}
+      sha256: 05060931602ab730640f343c425671a1474ed150cbc52e1d11691ea5916504d6
+      size: 427278
+      subdir: noarch
+      timestamp: 1748281166722
+      version: 1.1.0.2
+      fn: m2-brotli-1.1.0.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-brotli-1.1.0.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-libp11-kit
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: d1f3b5d9d23f8b00dde871554d371691
+      name: m2-p11-kit
+      noarch: generic
+      run_exports: {}
+      sha256: 469ac7a680c9923338706025159fb88417c005f31a00ae9ee7a0c087afa04434
+      size: 569269
+      subdir: noarch
+      timestamp: 1748281166743
+      version: 0.25.5.2
+      fn: m2-p11-kit-0.25.5.2-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-p11-kit-0.25.5.2-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: MIT
+      license_family: MIT
+      md5: 888c940d61aaa4030f54c1985303f62d
+      name: m2-libffi
+      noarch: generic
+      run_exports: {}
+      sha256: 55ba85ce234efd94e4d934479b624c21ca365545a35093b7e50beaaf544729fd
+      size: 58686
+      subdir: noarch
+      timestamp: 1748281166711
+      version: 3.4.8.1
+      fn: m2-libffi-3.4.8.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libffi-3.4.8.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gmp
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: GPL-2.0-or-later OR LGPL-3.0-or-later
+      md5: 770b18efde0e68477c2327834e40ae92
+      name: m2-libhogweed
+      noarch: generic
+      run_exports: {}
+      sha256: 00af5594d469215123a2e9dbefc88ba5a885dd42eccad66e7cd796e353b43089
+      size: 220143
+      subdir: noarch
+      timestamp: 1748281166720
+      version: 3.9.1.1
+      fn: m2-libhogweed-3.9.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libhogweed-3.9.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-ncurses
+      - m2-bash
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: 871448b935fc9c2123fce686d5c03daa
+      name: m2-libedit
+      noarch: generic
+      run_exports: {}
+      sha256: dc03626274c22505811796442c7d8ffb39fced9c32e4a73c6c7c9a7ae2075176
+      size: 131379
+      subdir: noarch
+      timestamp: 1748281166727
+      version: 20240808_3.1.1
+      fn: m2-libedit-20240808_3.1.1-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libedit-20240808_3.1.1-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_6
+      build_number: 6
+      depends:
+      - m2-gcc-libs
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: AGPL-3.0-or-later
+      license_family: AGPL
+      md5: d9dfca769a49d11520af1d7aa296c811
+      name: m2-libdb
+      noarch: generic
+      run_exports: {}
+      sha256: e9e6c3924e232373b7dca0176a13f4aa8113efa4fd38f57c86e963adc93874d0
+      size: 923606
+      subdir: noarch
+      timestamp: 1748281166726
+      version: 6.2.32.5
+      fn: m2-libdb-6.2.32.5-hc364b38_6.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-libdb-6.2.32.5-hc364b38_6.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h40126e0_1
+      build_number: 1
+      depends:
+      - __win
+      license: MIT
+      license_family: MIT
+      md5: f622897afff347b715d046178ad745a5
+      name: vswhere
+      noarch: generic
+      run_exports: {}
+      sha256: b72270395326dc56de9bd6ca82f63791b3c8c9e2b98e25242a9869a4ca821895
+      size: 238764
+      subdir: noarch
+      timestamp: 1745560912727
+      version: 3.1.7
+      fn: vswhere-3.1.7-h40126e0_1.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/vswhere-3.1.7-h40126e0_1.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h0ad9c76_10
+      build_number: 10
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: bzip2-1.0.6
+      license_family: BSD
+      md5: c3301c058362f340100d91cd8be0393f
+      name: bzip2
+      run_exports:
+        weak:
+        - bzip2 >=1.0.8,<2.0a0
+      sha256: 04767466ee9227c9c57ab2c6503e0149177d34111c7418d2f420297acb1eb229
+      size: 55919
+      subdir: win-64
+      timestamp: 1785906343696
+      version: 1.0.8
+      fn: bzip2-1.0.8-h0ad9c76_10.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/bzip2-1.0.8-h0ad9c76_10.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h3d046cb_1
+      build_number: 1
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: MIT
+      license_family: MIT
+      md5: ceb38b0ba900847d8da4289c3c8e5708
+      name: libffi
+      run_exports:
+        weak:
+        - libffi >=3.7.0,<3.8.0a0
+      sha256: 613e8077c5cca5df7fe84ade7d5050301bee3c6c4c450ffe61d34a349ab4f11c
+      size: 49992
+      subdir: win-64
+      timestamp: 1787753517346
+      version: 3.7.0
+      fn: libffi-3.7.0-h3d046cb_1.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/libffi-3.7.0-h3d046cb_1.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hfd05255_1
+      build_number: 1
+      constrains:
+      - xz 5.8.3.*
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: 0BSD
+      md5: 880a0c8549479b198af21ba5dc49b109
+      name: liblzma
+      run_exports:
+        weak:
+        - liblzma >=5.8.3,<6.0a0
+      sha256: d36c4a1e1f80fd08e18a407e03622ff2f34dfdd022da6488ad19603dea19e6d5
+      size: 105809
+      subdir: win-64
+      timestamp: 1786348717883
+      version: 5.8.3
+      fn: liblzma-5.8.3-hfd05255_1.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/liblzma-5.8.3-hfd05255_1.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hf5d6505_100
+      build_number: 100
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: blessing
+      md5: 758d0e38ebd246c9eec68a91d86064cf
+      name: libsqlite
+      run_exports:
+        weak:
+        - libsqlite >=3.54.1,<4.0a0
+      sha256: 046f8c344ecca3b1e6367a4304c6c15b4ca084789fe890c2f26740ff6012f6b2
+      size: 1333763
+      subdir: win-64
+      timestamp: 1792175621892
+      version: 3.54.1
+      fn: libsqlite-3.54.1-hf5d6505_100.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/libsqlite-3.54.1-hf5d6505_100.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hfd05255_3
+      build_number: 3
+      constrains:
+      - zlib 1.3.2 *_3
+      depends:
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: Zlib
+      license_family: Other
+      md5: 5d2ff29d465097458cc3ff6569151991
+      name: libzlib
+      run_exports:
+        weak:
+        - libzlib >=1.3.2,<2.0a0
+      sha256: 0629c2cc0404d3bb29d6baa7b4ba62da80797015e86de050db81ea5a07050527
+      size: 58529
+      subdir: win-64
+      timestamp: 1785276664143
+      version: 1.3.2
+      fn: libzlib-1.3.2-hfd05255_3.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/libzlib-1.3.2-hfd05255_3.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hf411b9b_0
+      build_number: 0
+      depends:
+      - ca-certificates
+      - ucrt >=10.0.20348.0
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      license: Apache-2.0
+      license_family: Apache
+      md5: f002ec2237836867bfd3d1299a6005da
+      name: openssl
+      run_exports:
+        weak:
+        - openssl >=3.6.5,<4.0a0
+      sha256: bc44625e0c6d83f3e02b5f6adc01e0e3ca7001d3d94e24959591a57f5a011b9a
+      size: 9402647
+      subdir: win-64
+      timestamp: 1791099870810
+      version: 3.6.5
+      fn: openssl-3.6.5-hf411b9b_0.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/openssl-3.6.5-hf411b9b_0.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h967ab96_4
+      build_number: 4
+      depends:
+      - vc >=14.3,<15
+      - vc14_runtime >=14.44.35208
+      - ucrt >=10.0.20348.0
+      license: TCL
+      md5: dd9eb33c99d352b6356f86964d6040f7
+      name: tk
+      run_exports:
+        weak:
+        - tk >=8.6.13,<8.7.0a0
+      sha256: f19618a3a82cc483dacf1c70a30367ee7b0c7e71b90f1f80e14feff44fbd3688
+      size: 3782376
+      subdir: win-64
+      timestamp: 1787272860855
+      version: 8.6.13
+      fn: tk-8.6.13-h967ab96_4.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/tk-8.6.13-h967ab96_4.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h151e31d_0
+      build_number: 0
+      depends: []
+      license: LicenseRef-Public-Domain
+      md5: fcb489df604d100968b737f2cb6076c6
+      name: tzdata
+      noarch: generic
+      run_exports: {}
+      sha256: b928c30ddcb0e3f544c6eade8352737e6e610e263276b90232db6a578ef899d8
+      size: 118849
+      subdir: noarch
+      timestamp: 1784250406640
+      version: 2026c
+      fn: tzdata-2026c-h151e31d_0.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026c-h151e31d_0.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h57928b3_0
+      build_number: 0
+      constrains:
+      - vc14_runtime >=14.29.30037
+      - vs2015_runtime >=14.29.30037
+      depends: []
+      license: LicenseRef-MicrosoftWindowsSDK10
+      md5: 71b24316859acd00bdb8b38f5e2ce328
+      name: ucrt
+      run_exports: {}
+      sha256: 3005729dce6f3d3f5ec91dfc49fc75a0095f9cd23bab49efb899657297ac91a5
+      size: 694692
+      subdir: win-64
+      timestamp: 1756385147981
+      version: 10.0.26100.0
+      fn: ucrt-10.0.26100.0-h57928b3_0.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/ucrt-10.0.26100.0-h57928b3_0.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: ha367084_41
+      build_number: 41
+      depends:
+      - vc14_runtime >=14.51.36247
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: aa805b5522c2a98fa286e551a1f48546
+      name: vc
+      run_exports: {}
+      sha256: 35444c55a92e2f7f7ba26bc70f81e56e52344f7d064c0fd4b40a46a58517b79c
+      size: 21383
+      subdir: win-64
+      timestamp: 1785359368566
+      track_features: vc14
+      version: '14.5'
+      fn: vc-14.5-ha367084_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vc-14.5-ha367084_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: habf1de7_41
+      build_number: 41
+      constrains:
+      - vs2015_runtime 14.51.36247.* *_41
+      depends:
+      - ucrt >=10.0.20348.0
+      - vcomp14 14.51.36247 habf1de7_41
+      license: LicenseRef-MicrosoftVisualCpp2015-2022Runtime
+      license_family: Proprietary
+      md5: ac5333bb3d429361f23adf704cc49a78
+      name: vc14_runtime
+      run_exports: {}
+      sha256: 4e4cb599cdc41bf2109d1464c127b5bcbddf548ce3e322e612afb691338b48f8
+      size: 767955
+      subdir: win-64
+      timestamp: 1785359364369
+      version: 14.51.36247
+      fn: vc14_runtime-14.51.36247-habf1de7_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vc14_runtime-14.51.36247-habf1de7_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: habf1de7_41
+      build_number: 41
+      constrains:
+      - vs2015_runtime 14.51.36247.* *_41
+      depends:
+      - ucrt >=10.0.20348.0
+      license: LicenseRef-MicrosoftVisualCpp2015-2022Runtime
+      license_family: Proprietary
+      md5: 350bb67a5c8e5f1c53347ac544ab6600
+      name: vcomp14
+      run_exports:
+        strong:
+        - vcomp14 >=14.51.36247
+      sha256: 731e043390c9457299484d39e427221fc868a9249540a498a5a4f6456c7744d1
+      size: 155910
+      subdir: win-64
+      timestamp: 1785359349999
+      version: 14.51.36247
+      fn: vcomp14-14.51.36247-habf1de7_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vcomp14-14.51.36247-habf1de7_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: hc364b38_10
+      build_number: 10
+      depends:
+      - m2-msys2-runtime
+      - m2-conda-epoch ==20250515 *_x86_64
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: ddfb3ce6fae1278431bf949e15c90ca6
+      name: m2-filesystem
+      noarch: generic
+      run_exports: {}
+      sha256: 762dd93e1d21ce3d8e5350f167aaeb0c7109edb74b8d972bdb8dbc62b7677488
+      size: 124912
+      subdir: noarch
+      timestamp: 1757096404180
+      version: 2025.02.23.1
+      fn: m2-filesystem-2025.02.23.1-hc364b38_10.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/m2-filesystem-2025.02.23.1-hc364b38_10.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h4c7d964_0
+      build_number: 0
+      depends:
+      - __win
+      license: ISC
+      md5: 7d455c7ee6e34a4f429fd6f3a0215781
+      name: ca-certificates
+      noarch: generic
+      run_exports: {}
+      sha256: 44a799ed27b3764416f8f26f56592e0ecfc67c161d79470e986e771cb2e0bf70
+      size: 131658
+      subdir: noarch
+      timestamp: 1792483578001
+      version: 2026.10.19
+      fn: ca-certificates-2026.10.19-h4c7d964_0.conda
+      url: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.10.19-h4c7d964_0.conda
+      channel: https://conda.anaconda.org/conda-forge/
+  host:
+    specs:
+    - spec: vc >=14.3,<15
+      from: build
+      run_export: vs2022_win-64
+    - spec: vc14_runtime >=14.44.35208
+      from: build
+      run_export: vs2022_win-64
+    - spec: ucrt >=10.0.20348.0
+      from: build
+      run_export: vs2022_win-64
+    - spec: vc >=14.3,<15
+      from: build
+      run_export: vs_win-64
+    - spec: vc14_runtime >=14.44.35208
+      from: build
+      run_export: vs_win-64
+    - spec: ucrt >=10.0.20348.0
+      from: build
+      run_export: vs_win-64
+    resolved:
+    - build: ha367084_41
+      build_number: 41
+      depends:
+      - vc14_runtime >=14.51.36247
+      license: BSD-3-Clause
+      license_family: BSD
+      md5: aa805b5522c2a98fa286e551a1f48546
+      name: vc
+      run_exports: {}
+      sha256: 35444c55a92e2f7f7ba26bc70f81e56e52344f7d064c0fd4b40a46a58517b79c
+      size: 21383
+      subdir: win-64
+      timestamp: 1785359368566
+      track_features: vc14
+      version: '14.5'
+      fn: vc-14.5-ha367084_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vc-14.5-ha367084_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: habf1de7_41
+      build_number: 41
+      constrains:
+      - vs2015_runtime 14.51.36247.* *_41
+      depends:
+      - ucrt >=10.0.20348.0
+      - vcomp14 14.51.36247 habf1de7_41
+      license: LicenseRef-MicrosoftVisualCpp2015-2022Runtime
+      license_family: Proprietary
+      md5: ac5333bb3d429361f23adf704cc49a78
+      name: vc14_runtime
+      run_exports: {}
+      sha256: 4e4cb599cdc41bf2109d1464c127b5bcbddf548ce3e322e612afb691338b48f8
+      size: 767955
+      subdir: win-64
+      timestamp: 1785359364369
+      version: 14.51.36247
+      fn: vc14_runtime-14.51.36247-habf1de7_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vc14_runtime-14.51.36247-habf1de7_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: habf1de7_41
+      build_number: 41
+      constrains:
+      - vs2015_runtime 14.51.36247.* *_41
+      depends:
+      - ucrt >=10.0.20348.0
+      license: LicenseRef-MicrosoftVisualCpp2015-2022Runtime
+      license_family: Proprietary
+      md5: 350bb67a5c8e5f1c53347ac544ab6600
+      name: vcomp14
+      run_exports:
+        strong:
+        - vcomp14 >=14.51.36247
+      sha256: 731e043390c9457299484d39e427221fc868a9249540a498a5a4f6456c7744d1
+      size: 155910
+      subdir: win-64
+      timestamp: 1785359349999
+      version: 14.51.36247
+      fn: vcomp14-14.51.36247-habf1de7_41.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/vcomp14-14.51.36247-habf1de7_41.conda
+      channel: https://conda.anaconda.org/conda-forge/
+    - build: h57928b3_0
+      build_number: 0
+      constrains:
+      - vc14_runtime >=14.29.30037
+      - vs2015_runtime >=14.29.30037
+      depends: []
+      license: LicenseRef-MicrosoftWindowsSDK10
+      md5: 71b24316859acd00bdb8b38f5e2ce328
+      name: ucrt
+      run_exports: {}
+      sha256: 3005729dce6f3d3f5ec91dfc49fc75a0095f9cd23bab49efb899657297ac91a5
+      size: 694692
+      subdir: win-64
+      timestamp: 1756385147981
+      version: 10.0.26100.0
+      fn: ucrt-10.0.26100.0-h57928b3_0.conda
+      url: https://conda.anaconda.org/conda-forge/win-64/ucrt-10.0.26100.0-h57928b3_0.conda
+      channel: https://conda.anaconda.org/conda-forge/
+  run:
+    depends:
+    - spec: vc >=14.3,<15
+      from: build
+      run_export: vs2022_win-64
+    - spec: vc14_runtime >=14.44.35208
+      from: build
+      run_export: vs2022_win-64
+    - spec: ucrt >=10.0.20348.0
+      from: build
+      run_export: vs2022_win-64
+    - spec: vc >=14.3,<15
+      from: build
+      run_export: vs_win-64
+    - spec: vc14_runtime >=14.44.35208
+      from: build
+      run_export: vs_win-64
+    - spec: ucrt >=10.0.20348.0
+      from: build
+      run_export: vs_win-64
+    constraints: []
+    run_exports:
+      weak:
+      - icu >=79.1,<80.0a0
+finalized_sources:
+- url: https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz
+  sha256: 06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99
+  patches:
+  - icu4c-4_9_1-mingw-w64-mkdir-compatibility.patch
+  - icu-config.patch
+  - no-libm-pkgconfig-win.patch
+- url: https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-data.zip
+  sha256: b3a430009bb5fab77b1a4b98fab85cc8f887e26d4e4166121724298ae14d7224
+  target_directory: icu-data-src
+system_tools:
+  rattler-build: 0.77.0
+extra_meta:
+  flow_run_id: github_39826250571
+  remote_url: https://github.com/conda-forge/icu-feedstock
+  sha: c865f27f4d96287ffbeb33671bcdfeb18ae693e6

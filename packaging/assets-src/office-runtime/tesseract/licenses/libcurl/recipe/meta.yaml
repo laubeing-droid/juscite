@@ -1,0 +1,73 @@
+# This file created by conda-build 26.9.1
+# ------------------------------------------------
+
+package:
+  name: libcurl
+  version: 8.23.0
+source:
+  url: http://curl.haxx.se/download/curl-8.23.0.tar.bz2
+  sha256: 95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
+build:
+  run_exports:
+    - libcurl >=8.23.0,<9.0a0
+  number: 1
+  string: hbbc124c_1
+requirements:
+  build:
+    - vs2022_win-64 19.44.35207 h549d598_45
+    - vs_win-64 2022.14 h549d598_45
+    - vswhere 3.1.7 h40126e0_1
+  host:
+    - ca-certificates 2026.11.20 h4c7d964_0
+    - icu 75.1 he0c23c2_0
+    - krb5 1.22.2 h719d79b_2
+    - libpsl 0.23.1 h68b289e_3
+    - libssh2 1.11.1 h734d217_2
+    - libzlib 1.3.2 hfd05255_3
+    - openssl 3.6.5 hf411b9b_0
+    - ucrt 10.0.26100.0 h57928b3_0
+    - vc 14.5 h17caf24_45
+    - vc14_runtime 14.52.37029 hfcedb63_45
+    - vcomp14 14.52.37029 h54d7a3b_45
+    - zlib 1.3.2 hfd05255_3
+  run:
+    - krb5 >=1.22.2,<1.23.0a0
+    - libpsl >=0.23.1,<0.24.0a0
+    - libssh2 >=1.11.1,<2.0a0
+    - libzlib >=1.3.2,<2.0a0
+    - ucrt >=10.0.20348.0
+    - vc >=14.3,<15
+    - vc14_runtime >=14.44.35211
+test:
+  commands:
+    - if exist %LIBRARY_BIN%\curl.exe exit 1
+    - if exist %LIBRARY_LIB%\libcurl_a.lib exit 1
+    - if not exist %LIBRARY_BIN%\libcurl.dll exit 1
+    - if not exist %LIBRARY_LIB%\pkgconfig\libcurl.pc exit 1
+about:
+  home: http://curl.haxx.se/
+  license: curl
+  license_family: MIT
+  license_file: COPYING
+  summary: tool and library for transferring data with URL syntax
+  description: 'Curl is an open source command line tool and library for transferring
+    data
+
+    with URL syntax. It is used in command lines or scripts to transfer data.
+
+    '
+  doc_url: https://curl.haxx.se/docs/
+  dev_url: https://github.com/curl/curl
+  doc_source_url: https://github.com/curl/curl/tree/master/docs
+extra:
+  recipe-maintainers:
+    - h-vetinari
+    - jakirkham
+    - mingwandroid
+    - msarahan
+    - ocefpaf
+  final: true
+  copy_test_source_files: true
+  flow_run_id: github_45729628033
+  remote_url: https://github.com/conda-forge/curl-feedstock
+  sha: 44548f948c4be8c834d49e7f7612f082b4281ce3

@@ -1,0 +1,22 @@
+{
+  "channels": [
+    "https://conda.anaconda.org/conda-forge/"
+  ],
+  "description": "Leptonica is a pedagogically-oriented open source site containing\nsoftware that is broadly useful for image processing and image\nanalysis applications.",
+  "dev_url": "https://github.com/DanBloomberg/leptonica",
+  "doc_url": "http://www.leptonica.org/",
+  "extra": {
+    "flow_run_id": "github_42851807535",
+    "recipe-maintainers": [
+      "CurtLH",
+      "izahn",
+      "chrisdeutsch",
+      "carlodri"
+    ],
+    "remote_url": "https://github.com/conda-forge/leptonica-feedstock",
+    "sha": "ff59613d9798103998354beeeb85718b823bf5fc"
+  },
+  "home": "https://github.com/DanBloomberg/leptonica",
+  "license": "BSD-2-Clause",
+  "summary": "Useful for image processing and image analysis applications"
+}

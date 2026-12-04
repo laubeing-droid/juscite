@@ -1,0 +1,18 @@
+{
+  "arch": "x86_64",
+  "build": "h4dcadd6_2",
+  "build_number": 2,
+  "depends": [
+    "vc >=14.3,<15",
+    "vc14_runtime >=14.44.35208",
+    "ucrt >=10.0.20348.0",
+    "icu >=79.1,<80.0a0"
+  ],
+  "license": "MIT",
+  "license_family": "MIT",
+  "name": "libpsl",
+  "platform": "win",
+  "subdir": "win-64",
+  "timestamp": 1793221954228,
+  "version": "0.23.1"
+}

@@ -1,0 +1,21 @@
+{
+  "arch": "x86_64",
+  "build": "h02c1b1d_0",
+  "build_number": 0,
+  "depends": [
+    "vc >=14.3,<15",
+    "vc14_runtime >=14.44.35211",
+    "ucrt >=10.0.20348.0",
+    "libcurl >=8.23.0,<9.0a0",
+    "leptonica >=1.87.0,<1.88.0a0",
+    "libzlib >=1.3.2,<2.0a0",
+    "libarchive >=3.8.11,<3.9.0a0",
+    "libtiff >=4.7.2,<4.8.0a0"
+  ],
+  "license": "Apache-2.0",
+  "name": "tesseract",
+  "platform": "win",
+  "subdir": "win-64",
+  "timestamp": 1795903607839,
+  "version": "5.5.5"
+}

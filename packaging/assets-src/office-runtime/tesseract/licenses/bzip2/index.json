@@ -1,0 +1,17 @@
+{
+  "arch": "x86_64",
+  "build": "h0ad9c76_10",
+  "build_number": 10,
+  "depends": [
+    "ucrt >=10.0.20348.0",
+    "vc >=14.3,<15",
+    "vc14_runtime >=14.44.35208"
+  ],
+  "license": "bzip2-1.0.6",
+  "license_family": "BSD",
+  "name": "bzip2",
+  "platform": "win",
+  "subdir": "win-64",
+  "timestamp": 1785906343696,
+  "version": "1.0.8"
+}
