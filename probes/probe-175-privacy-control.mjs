@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
-import {createHash} from 'node:crypto'
+import {createHash,createCipheriv,randomBytes} from 'node:crypto'
 const self=fileURLToPath(import.meta.url),repo=fileURLToPath(new URL('..',import.meta.url))
 if(process.argv[2]!=='--worker'){
  const root=mkdtempSync(join(tmpdir(),'juscite-175-control-'));let status=1
@@ -64,6 +64,15 @@ try{
  check('pending-edit-after-review-is-refused',(await call('pending-save',{id:pendingId,expectedRevision:2,scope:'chat',prompt:'changed',sourceIds:[]})).error==='privacy_pending_review_locked')
  check('pending-delete-cancels-owned-review',(await call('pending-delete',{id:pendingId,expectedRevision:2})).deleted===true)
  const recoverable=await call('pending-save',{scope:'chat',prompt:original,sourceIds:[]}),recoveryId=recoverable.pending.id,previousReview=(await call('pending-review',{id:recoveryId})).review.documentId
+ const legacyId='pending-legacy-175',legacyPrompt='合成旧待发原文，迁入时不经前端回传',legacyDb=new DatabaseSync(join(dataDir,'modules/juscite.privacy.vault.db')),key=Buffer.from([...keys.values()][0],'base64'),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from('pending-ai:'+legacyId));const ciphertext=Buffer.concat([cipher.update(JSON.stringify({prompt:legacyPrompt,attachments:[{sourceId:'historical-unavailable-source',name:'historical.txt'}]}),'utf8'),cipher.final()]),legacyCipher=Buffer.concat([Buffer.from('LVRD1'),iv,cipher.getAuthTag(),ciphertext]).toString('base64');legacyDb.prepare('INSERT INTO pending_ai_request(id,scope,prompt_cipher,selections_json,policy_version,created_at,updated_at)VALUES(?,?,?,?,?,?,?)').run(legacyId,'chat',legacyCipher,'["historical-unavailable-source"]','document-redaction-v1',1,1)
+ check('legacy-pending-migration-needs-attachment-reselection-confirmation',(await call('pending-save',{scope:'chat',legacyId,confirmMigration:true,sourceIds:[]})).error==='privacy_pending_attachment_reselection_required')
+ const migrated=await call('pending-save',{scope:'chat',legacyId,confirmMigration:true,confirmAttachmentReplacement:true,sourceIds:[]});check('legacy-pending-migrates-inside-same-cipher-owner-without-original-return',migrated.created&&migrated.pending.migratedFrom===legacyId&&!JSON.stringify(migrated).includes(legacyPrompt))
+ const repeated=await call('pending-save',{scope:'chat',legacyId,confirmMigration:true,confirmAttachmentReplacement:true,sourceIds:[id]});check('legacy-migration-retry-does-not-duplicate-or-overwrite-human-selection',repeated.created===false&&repeated.pending.id===migrated.pending.id&&legacyDb.prepare('SELECT selections_json FROM pending_ai_request WHERE id=?').get(migrated.pending.id).selections_json==='[]')
+ check('legacy-pending-source-row-and-cipher-remain-unchanged',legacyDb.prepare('SELECT prompt_cipher,policy_version FROM pending_ai_request WHERE id=?').get(legacyId).prompt_cipher===legacyCipher)
+ const oldReview=await call('pending-review',{id:legacyId}),oldAgain=await call('pending-review',{id:legacyId});check('legacy-review-projection-reuses-one-current-owned-process',oldReview.review.documentId===oldAgain.review.documentId&&oldReview.requiresAttachmentReview===true&&!JSON.stringify(oldReview).includes(legacyPrompt))
+ await call('pending-delete',{id:legacyId});check('legacy-delete-cancels-its-current-owned-review',(await call('document-status',{documentId:oldReview.review.documentId})).status==='cancelled')
+ const migratedReview=await call('pending-review',{id:migrated.pending.id});check('migrated-pending-can-enter-current-signed-review-contract',!!migratedReview.review.documentId&&!migratedReview.review.deliveryAvailable);await call('pending-delete',{id:migrated.pending.id,expectedRevision:2});legacyDb.close()
+ check('legacy-prompt-not-in-raw-SQL-WAL-after-migration',!readFileSync(join(dataDir,'modules/juscite.privacy.vault.db')+'-wal').includes(Buffer.from(legacyPrompt)))
  const pendingBytes=readFileSync(join(dataDir,'modules/juscite.privacy.vault.db')+'-wal');check('pending-SQL-WAL-does-not-contain-original',!pendingBytes.includes(Buffer.from(original)))
  const signedFixture=await upload('PREARRANGED-SYNTHETIC-DELIVERY '+original);await call('source-review',{id:signedFixture.source.id});await poll(signedFixture.source.id,'done');value=await call('job-collect',{id:signedFixture.source.id});check('separately-prearranged-delivery-uses-local-download-not-raw',value.delivery.downloadUrl?.startsWith('http://127.0.0.1:')&&!JSON.stringify(value).includes(original))
  const sql=new DatabaseSync(join(dataDir,'modules/juscite.redaction.anonymizer.db'));const audit=sql.prepare('SELECT * FROM audit_events').all();check('source-audit-has-no-original-or-cookie',!JSON.stringify(audit).includes(original)&&!JSON.stringify(audit).includes('synthetic=owner'));sql.close()

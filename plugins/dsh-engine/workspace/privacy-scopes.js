@@ -84,12 +84,13 @@ export function createPrivacyScopes({vault,rules,configuration,sources,readCase}
    const selectedContext=selected?context(selected):null
    if(selectedContext?.archived)fail('privacy_context_archived',409)
    if(selectedContext?.case_id&&selectedContext.case_id!==caseId)fail('privacy_rule_context_case_mismatch',403)
-   const global=await rules.list(),document={...global,rules:global.rules.map(row=>({...row})),blacklist:[...global.blacklist],whitelist:[...global.whitelist]},groups=[...(source?[bucket({scope:'source',sourceId:source.id})]:[]),...(selectedContext?[bucket({scope:'context',contextId:selectedContext.id})]:[])]
-   const legacy=missingLegacy("r.scope='global'",[]);for(const group of groups)legacy.push(...missingLegacy(group.scope==='source'?"r.scope='source' AND r.source_id=?":"r.scope='context' AND r.context_id=?",[group.scope==='source'?source.id:group.id]))
+   const inherited=source?.legacySourceId?sources.item(source.legacySourceId).source:null;if(inherited&&inherited.caseId!==source.caseId)fail('privacy_rule_source_case_mismatch',403)
+   const global=await rules.list(),document={...global,rules:global.rules.map(row=>({...row})),blacklist:[...global.blacklist],whitelist:[...global.whitelist]},groups=[...(source?[bucket({scope:'source',sourceId:source.id})]:[]),...(inherited?[bucket({scope:'source',sourceId:inherited.id})]:[]),...(selectedContext?[bucket({scope:'context',contextId:selectedContext.id})]:[])]
+   const legacy=missingLegacy("r.scope='global'",[]);for(const group of groups)legacy.push(...missingLegacy(group.scope==='source'?"r.scope='source' AND r.source_id=?":"r.scope='context' AND r.context_id=?",[group.scope==='source'?group.sourceId:group.id]))
    if(legacy.length)fail('privacy_legacy_rule_migration_required',409)
    for(const group of groups)for(const row of rows(group))contribution(document,row,await decode(row))
    document.blacklist=[...new Set(document.blacklist)];document.whitelist=[...new Set(document.whitelist)];await validatePrivacyRules(configuration,document)
-   return{document,lineage:{globalRevision:global.revision,contextId:selectedContext?.id||null,contextRevision:selectedContext?.rule_version||0,sourceRevision:source?revision(groups[0]):0,ruleCount:document.rules.length,blacklistCount:document.blacklist.length,whitelistCount:document.whitelist.length}}
+   return{document,lineage:{globalRevision:global.revision,contextId:selectedContext?.id||null,contextRevision:selectedContext?.rule_version||0,sourceRevision:source?revision(groups[0]):0,...(inherited?{inheritedSourceId:inherited.id,inheritedSourceRevision:revision(groups[1])}:{}),ruleCount:document.rules.length,blacklistCount:document.blacklist.length,whitelistCount:document.whitelist.length}}
   }),
   migrate: (input,request)=>serial(async()=>{
    if(input.confirmMigration!==true||!['blacklist','whitelist','regex'].includes(input.targetType))fail('privacy_legacy_migration_confirmation_required')

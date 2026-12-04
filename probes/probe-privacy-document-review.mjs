@@ -119,6 +119,8 @@ try {
   check('native-collect-local-download-only', /^http:\/\/127\.0\.0\.1:\d+\//.test(downloadUrl) && !result.data.contentBase64 && safe(result.data))
   const file = await fetch(downloadUrl)
   check('real-stream-sanitized-fixture-and-no-cache', await file.text() === 'SYNTHETIC-SIGNED-OUTPUT-CONTRACT-FIXTURE' && file.headers.get('cache-control') === 'no-store')
+  writeFileSync(join(vault,'gateway/juscite-document-review',doneId,'sanitized.docx'),'SYNTHETIC-LATER-OWNER-PATH-REPLACEMENT')
+  check('delivery-is-pinned-at-owned-child-exit',await(await fetch(downloadUrl)).text()==='SYNTHETIC-SIGNED-OUTPUT-CONTRACT-FIXTURE')
   check('download-foreign-origin-refused', (await fetch(downloadUrl, { headers: { origin: 'https://foreign.invalid' } })).status === 403)
   check('download-wrong-token-refused', (await fetch(downloadUrl + 'wrong')).status === 403)
   result = await call(service, 'document-restore', { documentId: doneId, text: 'CODE_1' })
@@ -130,6 +132,11 @@ try {
   result = await call(service, 'document-cancel', { documentId: doneId })
   let closed = false; try { await fetch(downloadUrl, { signal: AbortSignal.timeout(1000) }) } catch { closed = true }
   check('cancel-revokes-existing-local-download', closed && result.data.status === 'cancelled')
+  result=await call(service,'review-submit',{fileName:'synthetic.md',contentBase64:Buffer.from('PREARRANGED-FIXTURE-DELIVERY').toString('base64')})
+  const textId=result.data.documentId;await terminal(service,textId,['done','failed'])
+  result=await call(service,'document-collect',{documentId:textId})
+  check('prearranged-text-fixture-preview-is-signed-only-NOT-human-proof',result.data.textPreviewAvailable===true&&result.data.sanitizedText==='SYNTHETIC-SIGNED-OUTPUT-CONTRACT-FIXTURE'&&result.data.fileName==='sanitized.txt')
+  await call(service,'document-cancel',{documentId:textId})
   // Public CLI REAL unsigned Office flow, with a wholly synthetic generated DOCX.
   const external = process.env.JUSCITE_PROBE_ANONYMIZER_ROOT
   if (external) {

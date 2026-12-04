@@ -307,6 +307,7 @@ registerComplianceTool(ctx, complianceService, {dataDir, defineTool}) // index �
   scope-rule-delete 收同一作用域、id、expectedRevision；并发同 revision 只准一笔，已迁入旧规则的删除保留确认引用，防旧规则复活。
   source-review 默认使用已指定上下文，或真实案件唯一活动上下文；多域不猜，异案/归档域具名拒绝。
   生效 lineage 明列 global/context/source 版本；在审任务不偷换规则，新复核才采用新版本。
+  旧来源重新处理时保留不可由 renderer 冒认的 legacySourceId，继续冻结其原来源规则；未迁入的适用旧规则仍拒绝复核。
 - scope-rule-migrate `{id,targetType,track?,expectedRevision,confirmMigration:true}` 只显式迁入旧规则原作用域，
   保留原行与迁入引用，重试幂等。尚未确认的适用旧规则返回 `privacy_legacy_rule_migration_required`；
   不支持类型具名拒绝；全局 disabled 列表迁入需 `enable:true` 明确启用。
@@ -316,6 +317,7 @@ registerComplianceTool(ctx, complianceService, {dataDir, defineTool}) // index �
   包内 ID/来源不自动决定落点；merge 只补，replace 明确替换，跨名单冲突由公开 owner 整笔拒绝。
 - backup-scope 仅列 P 拥有的两个原 SQLite DB、受控 sources、data-compliance/tasks 与清单明确的全局规则文件。
   `derivedRules.include:false,rebuildable:true`；不备份 OS key 或整棵独立引擎 private vault。
+  excluded 中 independent-engine-vault.path 只投影显式绝对 vaultDir，供备份拥有者排除嵌在其他归档根中的整棵独立库；不扫描其内容。
   无公开映射/签署备份契约时，恢复引用保持 unavailable/interrupted 并要求当前复核，不能伪造可还原。
 - `engine.configured` 仅代表软件接入。`deliveryReady:false` 直到真实当前签署交付；
   `documents.readiness` / engine-readiness 使用公开 doctor 的 NER/ORT 状态，不读取私有模型或映射实现。
@@ -337,8 +339,8 @@ Windows 取消仅终止记录中的自有 PID 进程树并等真实退出；停�
 真实 vendor 兜底明确 `executionMode:'local-fallback',partial:true`；`modelApplied:'UNKNOWN'`，不冒充完整审查质量。
 
 验证入口：`probe-175-privacy-rules`（真实公开 CLI 16 项）、`probe-175-privacy-vault`（真实 Dsh/原生旧钥匙密文兼容 12 项）、
-`probe-175-privacy-control`（来源/并发/取消/中断/待发密文/backup scope 32 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 27 项）、
-`probe-175-model-boundary <root> --staged`（无母树模型拒交付 7 项）；原格式回归 `probe-privacy-document-review`。
+`probe-175-privacy-control`（来源/并发/取消/中断/待发密文/backup scope 40 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 27 项）、
+`probe-175-model-boundary <root> --staged`（无母树模型拒交付 7 项）；原格式回归 `probe-privacy-document-review`（59 项协议夹具，不是手工签署证明）。
 其中预置签署交付协议夹具与真实未签任务分开；不调用 decision/apply/sign 伪造人审。
 真手工签字、专业质量、生产数据/OS 安装迁移及统一候选门禁仍 NOT_RUN；R 42 行退役与全部 S/IPC 消费者由主集成后另验。
 
@@ -349,12 +351,19 @@ Windows 取消仅终止记录中的自有 PID 进程树并等真实退出；停�
 `{ok,dataBase64,contentType,filename}` 四字段原生二进制回执，失败不冒充已保存。
 原生配置沿 `getAnonymizerConfiguration()/setAnonymizerConfiguration()` 同一 PluginManifestOwner，
 保存需提权和明确重启确认，且 `reconnectRuntime({forceRestart:true}).ready===true` 后才提示服务就绪。
-正常浏览器 `probe-175-privacy-ui <legalStage>` 28 项：P/client/G2/SQLite、实际无模型 CLI 与 Python 进程均真实，
+正常浏览器 `probe-175-privacy-ui <legalStage>` 44 项：P/client/G2/SQLite、实际无模型 CLI 与 Python 进程均真实，
 原生配置及二进制 IPC 在该浏览器探针中为合成服务桥；与主集成实际 native IPC 证据区分。
 vault 探针使用已冻结旧格式规范的标准 crypto/SQLite oracle（出处 b092a42ac96add0eecd35e87615f570bf60c08fb），
 不再 import 已退役 R 的源码或 dist，12 项旧格式兼容断言保留。
-三作用域 `probe-175-privacy-scopes <legalStage>` 当前27项，真实公开CLI/原DB加密与复核面板，未执行人审签字。
+三作用域 `probe-175-privacy-scopes <legalStage>` 当前31项，真实公开CLI/原DB加密与复核面板，未执行人审签字。
 原生配置回执 nativeAudit.recorded=false 显示“设置已保存，操作日志未落账”partial，不冒充全成功。
+正常规则页含上下文创建/改名/归档/恢复、专用规则编辑启停删除、加密包明确落点导入和旧规则显式迁入。
+粘贴正文及 UTF-8 文本文件与原格式均走 source-register → source-review 的同一当前 CLI，不再从正常新建入口调用无专用规则的旧 DSH 文本工具。
+每份材料可绑定真实案件和本次上下文；在审时禁换材料，取消等自有进程退出。领取后仅预览不超过20万字的已签 TXT，可明确复制/本机下载；回复还原仍只打开本机稿，不回填模型。
+公开 owner 退出成功时固定本次交付文件，后续原输出路径变化不改变领取版本。旧 DSH 文本任务保留明确的历史查询/领取/本机还原入口，其没有公开取消接口的限制直接显示。
+旧待发材料迁入收 pending-save `{legacyId,scope,sourceIds:[],confirmMigration:true,confirmAttachmentReplacement:true,caseId?,ruleContextId?}`；旧原文在密文拥有者内部重新加密，不回传表单，原行保留。
+原附件不猜测继承，用户明确确认当前替代集合（可为空）；migration_source_id 保证同旧 ID 重试不覆盖后续人工选择，DTO 仅 migratedFrom/migratedTo。
+新迁入记录仍须提示稿与附件分别复核签署，不能以迁入或 pendingTasks 数量冒充已交付。
 
 ## Third-party notices（批5-01 登记，2026-11-21）
 
