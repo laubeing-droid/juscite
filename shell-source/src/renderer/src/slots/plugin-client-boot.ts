@@ -203,14 +203,17 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
   debugState({ status: 'running' })
   let rows: ClientBundleRow[] = []
   // runtime 冷启动竞争：壳渲染端先于 runtime 监听就绪是常态（spawn+装配秒级），
-  // 有界重试（12×1.5s）等面就绪；超窗 = 具名失败不拦壳（§2.2 同构）。
+  // 整池沿既有 bundled-mount 验收等待90s：知识库自身允许60s起服，前序包
+  // 还须串行完成。不能在约18s停止采纳合法的迟到目录；超窗仍具名、不拦壳。
   // #165 S1 就绪语义：face 响应带 phase——'mounting'=清单装配仍在进行，空/部分
   // 集只是中间快照，继续等（不采纳）；'final'=终结（挂载完成或装配失败，空集
   // 也是终结）才采纳。旧形状无 phase（如探针 stub）按 'final' 兼容。
   let lastError: string | null = null
   let mounting = false
-  for (let attempt = 0; attempt < 12; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 1500))
+  const deadline = Date.now() + 90_000
+  for (let attempt = 0; Date.now() < deadline; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, Math.min(1500, deadline - Date.now())))
+    if (Date.now() >= deadline) break
     try {
       const result = await rendererRuntimeClient.runtimeRequest('/v1/dsh/client-bundles')
       if (result.ok) {
