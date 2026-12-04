@@ -40,6 +40,10 @@ export interface DsGuiApi {
   // ---- settings -----------------------------------------------------------
   getSettings(): Promise<unknown>;
   setSettings(partial: unknown): Promise<unknown>;
+  getCacheState(): Promise<unknown>;
+  clearHttpCache(): Promise<unknown>;
+  getBundledNotices(): Promise<unknown>;
+  recordSensitiveAction(action: 'credential-reveal'): Promise<unknown>;
 
   // ---- runtime plumbing ---------------------------------------------------
   getLocalFilePath(file: File): string;
@@ -194,6 +198,10 @@ const api: DsGuiApi = {
 
   getSettings: () => invoke('settings:get'),
   setSettings: (partial) => invoke('settings:set', partial),
+  getCacheState: () => invoke('app:cache:state'),
+  clearHttpCache: () => invoke('app:cache:clear'),
+  getBundledNotices: () => invoke('app:bundled-notices'),
+  recordSensitiveAction: (action) => invoke('app:audit-action', action),
   getLocalFilePath: (file) => webUtils.getPathForFile(file),
   runtimeRequest: (path, method, body) => invoke('runtime:request', { path, method, body }),
   reconnectRuntime: (options) => invoke('runtime:reconnect', options),

@@ -564,6 +564,8 @@ async function bootstrap(): Promise<void> {
     maintenance,
     mcpConfiguration,
     anonymizerConfiguration,
+    httpCache: session.defaultSession,
+    noticesPath: app.isPackaged ? join(process.resourcesPath, 'document', 'THIRD-PARTY-NOTICES.md') : join(appRoot, '..', 'packaging', 'THIRD-PARTY-NOTICES.md'),
     files,
     updater,
     templates,

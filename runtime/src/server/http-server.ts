@@ -670,6 +670,11 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     const url = new URL(req.url ?? '/', 'http://juscite.invalid');
     const suffix = url.pathname.slice('/v1/dsh/plugin-api'.length) || '/';
     const method = (req.method ?? 'GET').toUpperCase();
+    const auditOperation = (pluginId: string, path: string, status: number) => {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) auditMounted.store.append({
+        kind: 'plugin.http.operation', subject: pluginId, payload: { method, path, status },
+      });
+    };
     const rejection = dshApi.requestRejection(req.headers);
     if (rejection) {
       sendJson(res, rejection, { code: rejection === 403 ? 'forbidden' : 'unauthorized', message: 'dsh plugin api: host rejected (loopback-only face)' });
@@ -686,6 +691,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         headers: Object.fromEntries(Object.entries(req.headers as Record<string, string | string[] | undefined>).filter(([k]) => k !== 'host' && k !== 'connection' && k !== 'content-length').map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])),
         ...(method === 'GET' || method === 'HEAD' || body === undefined ? {} : { body: JSON.stringify(body) }),
       }));
+      auditOperation(g2.pluginId, g2.path, response instanceof Response ? response.status : 502);
       await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g2.pluginId, outcome));
       return;
     }
@@ -697,6 +703,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     if (g1?.kind === 'match') {
       if (g1.route.resource) {
         const response = await g1.route.resource(new Request(new URL(`${url.pathname}${url.search}`, `http://${String(req.headers.host ?? '127.0.0.1')}`).href, { method, headers: {} }));
+        auditOperation(g1.route.pluginId, g1.route.path, response instanceof Response ? response.status : 502);
         await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g1.route.pluginId, outcome));
         return;
       }
@@ -706,6 +713,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         const reqLike = Object.create(req) as IncomingMessage;
         reqLike.url = suffix;
         await g1.route.handler(reqLike, res);
+        auditOperation(g1.route.pluginId, g1.route.path, res.statusCode);
         if (!res.headersSent) sendJson(res, 200, {});
         return;
       }

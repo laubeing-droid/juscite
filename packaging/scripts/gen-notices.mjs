@@ -16,7 +16,7 @@
  *
  * 口径：hermes node22 直跑；输出 LF/UTF-8（原 opencode 快照拉取的 HTTPS_PROXY 需求随退役移除）。
  */
-import { createReadStream, readdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -177,6 +177,10 @@ md.push('- The original ner-cn-v3 model is a private third-party asset with pend
 md.push('- The upstream native-runtime notice set records unverified exact-build completeness for ONNX Runtime npm binaries. Staging is not legal or production release certification.');
 md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
+// The same generated declaration is the settings reader's shipped source.
+const documentAssets = p('packaging', 'assets-src', 'document');
+mkdirSync(documentAssets, { recursive: true });
+writeFileSync(join(documentAssets, 'THIRD-PARTY-NOTICES.md'), md.join('\n') + '\n', 'utf8');
 
 console.log(`[gen-notices] wheel ${rows.length} 个（UNKNOWN ${unknown.length}）→ THIRD-PARTY-NOTICES.md`);
 console.log('[gen-notices] opencode 快照/NOTICES 节已退役（#165 S4R）：vendor-licenses/opencode-LICENSE.txt 历史记录保全，生成器不再改写');

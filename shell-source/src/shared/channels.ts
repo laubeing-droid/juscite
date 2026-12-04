@@ -37,6 +37,10 @@
 export const INVOKE_CHANNELS = [
   'settings:get',
   'settings:set',
+  'app:cache:state',
+  'app:cache:clear',
+  'app:bundled-notices',
+  'app:audit-action',
   'runtime:request',
   'runtime:reconnect',
   // #97 全局离线开关（2026-11-24）：跑路版 A26 交互正本通道名，代理 runtime
