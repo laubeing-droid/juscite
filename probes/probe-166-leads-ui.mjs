@@ -12,7 +12,7 @@ import { UserInputGate } from '../runtime/dist/server/user-input-gate.js'
 import { DshPluginHost } from '../runtime/dist/host/dsh/host.js'
 import { sendDshPluginResponse, sendJson } from '../runtime/dist/server/http-server.js'
 import { makeChecks } from './rig.mjs'
-const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),shell=join(repo,'shell-source'),installedShell=existsSync(join(shell,'node_modules'))?shell:join(repo,'..','juscite','shell-source')
+const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),shell=join(repo,'shell-source'),installedShell=shell
 const shellRequire=createRequire(join(installedShell,'package.json')),toolsRequire=createRequire(join(repo,'..','.tools','package.json')),{build}=shellRequire('esbuild'),{chromium}=toolsRequire('playwright-core')
 const root=mkdtempSync(join(repo,'probes/out/p166-ui-'));console.log('ARTIFACTS='+root)
 const environment={DSH_HOME:join(root,'dsh'),JUSCITE_DATA_DIR:join(root,'data'),JUSCITE_CASES_DIR:join(root,'engine'),JUSCITE_CASES_REGISTRY_DB:join(root,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(root,'files'),JUSCITE_CLIENTS_BOOK_DB:join(root,'clients.db'),JUSCITE_EVIDENCE_DB:join(root,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(root,'evidence'),JUSCITE_CALC_DB:join(root,'calc.db'),JUSCITE_RUNTIME_TOKEN:'synthetic-ui166'}
@@ -31,12 +31,12 @@ const server=createServer(async(request,response)=>{try{
  if(url.pathname==='/theme.css'){response.setHeader('content-type','text/css');return response.end(theme)}
  response.setHeader('content-type','text/html; charset=utf-8');response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,textarea,select{font:inherit}</style><div id="root"></div><script src="/entry.js"></script></html>')
 }catch(error){sendJson(response,error.status||500,{message:error.message})}})
-const renderer=join(repo,'..','juscite/shell-source/src/renderer/src').replaceAll('\\','/')
+const renderer=join(shell,'src/renderer/src').replaceAll('\\','/')
 try{
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/cases')))[0].status,'started')
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/calc')))[0].status,'started')
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/data-provider')))[0].status,'started')
- assert.equal((await host.mountPackage(process.env.JUSCITE_TEST_BUTLER_PACKAGE||join(repo,'..','juscite/plugins/dsh-engine/butler'),{config:{tasksDbPath:join(root,'tasks.db')}}))[0].status,'started')
+ assert.equal((await host.mountPackage(process.env.JUSCITE_TEST_BUTLER_PACKAGE||join(repo,'plugins/dsh-engine/butler'),{config:{tasksDbPath:join(root,'tasks.db')}}))[0].status,'started')
  await build({stdin:{resolveDir:installedShell,loader:'tsx',contents:`
  import React,{useState}from'react';import{createRoot}from'react-dom/client';import'${renderer}/i18n.ts';import{AppDrawer}from'${renderer}/components/AppDrawer.tsx';import{SlotOutlet}from'${renderer}/slots/SlotOutlet.tsx';import{registerSlot,clearSessionScope}from'${renderer}/slots/slot-registry.ts';
  window.dsGui={runtimeRequest:async(path,method,body)=>{const response=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:response.ok,status:response.status,body:await response.text()}}};

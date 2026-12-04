@@ -17,7 +17,7 @@ import {PiDelegate,createPiModels} from '../runtime/dist/delegate/pi-delegate.js
 import {TurnManager} from '../runtime/dist/delegate/turn-manager.js'
 import {registerExternalToolNames} from '../runtime/dist/server/tool-allowlist.js'
 import {spawnSync} from 'node:child_process'
-const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),shell=join(repo,'shell-source'),installedShell=existsSync(join(shell,'node_modules'))?shell:join(repo,'..','juscite','shell-source')
+const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),shell=join(repo,'shell-source'),installedShell=shell
 const shellRequire=createRequire(join(installedShell,'package.json')),toolsRequire=createRequire(join(repo,'..','.tools','package.json')),{build}=shellRequire('esbuild'),{chromium}=toolsRequire('playwright-core')
 const root=mkdtempSync(join(repo,'probes/out/p171-review-'));console.log('ARTIFACTS='+root)
 const environment={JUSCITE_SKIP_LOCAL_ENV:'1',JUSCITE_SKILL_ROOTS:join(repo,'packaging/assets-src/skills'),JUSCITE_USER_SKILL_ROOT:join(root,'user-skills'),DSH_HOME:join(root,'dsh'),JUSCITE_DATA_DIR:join(root,'data'),JUSCITE_CASES_DIR:join(root,'engine'),JUSCITE_CASES_REGISTRY_DB:join(root,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(root,'files'),JUSCITE_CLIENTS_BOOK_DB:join(root,'clients.db'),JUSCITE_EVIDENCE_DB:join(root,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(root,'evidence'),JUSCITE_CALC_DB:join(root,'calc.db'),JUSCITE_RUNTIME_TOKEN:'synthetic-ui171'}
@@ -51,7 +51,7 @@ const server=createServer(async(request,response)=>{try{
  if(url.pathname==='/theme.css'){response.setHeader('content-type','text/css');return response.end(theme)}
  response.setHeader('content-type','text/html; charset=utf-8');response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,textarea,select{font:inherit}</style><div id="root"></div><script src="/entry.js"></script></html>')
 }catch(error){sendJson(response,error.status||500,{message:error.message})}})
-const renderer=join(repo,'..','juscite/shell-source/src/renderer/src').replaceAll('\\','/')
+const renderer=join(shell,'src/renderer/src').replaceAll('\\','/')
 try{
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/cases')))[0].status,'started')
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/docs'),{config:{dbPath:join(root,'docs/docs.db')}}))[0].status,'started')
