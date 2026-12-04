@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withCandidatePage, createCandidateModelFixture, waitForCandidateClients } from './candidate-product-rig.mjs'
 import { mailFixture } from './mail-synthetic-fixture.mjs'
@@ -20,12 +20,13 @@ const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip')
 const { check, finish } = makeChecks(), observed = []
 const plannedBusinessChecks = 76
 const plannedS165Checks = 6
-console.log('PLANNED_BUSINESS_CHECKS=' + plannedBusinessChecks + '\nPLANNED_S165_CHECKS=' + plannedS165Checks)
+const addedChecks = ['task-ui-create-edit','task-ui-state-reopen','task-ui-source-delete','consultation-pending-reconciliation','consultation-received-reconciliation','mail-protocol-failure','mail-protocol-retry','mail-privacy-send-denied','mail-no-credential-leak','courier-duplicate-recovery','courier-history-reopen','courier-case-isolation']
+console.log('PLANNED_BUSINESS_CHECKS=' + plannedBusinessChecks + '\nPLANNED_S165_CHECKS=' + plannedS165Checks + '\nPLANNED_ADDED_CHECKS=' + addedChecks.length + '\nPLANNED_TOTAL_CHECKS=' + (plannedBusinessChecks + plannedS165Checks + addedChecks.length))
 let assertionFailed = false
 function verify(id, description, success, detail) {
   observed.push(id); check(id, description, success, detail); assertionFailed ||= !success; assert.ok(success, description)
 }
-let provider, mail, artifactRoot
+let provider, mail, artifactRoot, mailBackupProof
 try {
   provider = await createCandidateModelFixture()
   const { model, hits: modelHits, state } = provider
@@ -53,6 +54,12 @@ try {
     const shot = name => page.screenshot({ path: join(root, name + '.png'), fullPage: true })
     const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }))
     const password = 'SYNTHETIC-BUSINESS-ONLY-20261204'
+    const throughStepUp = async ready => {
+      const dialog = page.getByRole('dialog', { name: '重新验证身份', exact: true })
+      await Promise.race([dialog.waitFor(), ready.waitFor({ timeout: 60000 })])
+      if (await dialog.isVisible()) { await label('当前密码（重新验证）', dialog).fill(password); await button('提交', dialog).click(); await dialog.waitFor({ state: 'hidden' }) }
+      await ready.waitFor({ timeout: 60000 })
+    }
 
     // Configure the real product through normal settings before enabling access:
     // reconnect intentionally invalidates old sessions, so setup follows it.
@@ -98,7 +105,7 @@ try {
     await button('确认办理委托').click(); await status('办理委托完成')
     const converted = (await api('/leads/item?id=' + lead.id)).lead
     let caseDetail = await api('/workbench/case?id=' + converted.case_id), caseA = caseDetail.case
-    verify('lead-conversion', 'actual lead conversion creates one case with all monetary/court/role facts and 23 nodes', caseDetail.nodes.length === 23 && caseA.amount_cents === 50000000 && caseA.agency_fee_cents === '200000' && caseA.court === lead.court && caseA.our_role === lead.our_role)
+    verify('lead-conversion', 'actual lead conversion preserves all registered party/procedure/court/role/cause/amount facts and 23 nodes', caseDetail.nodes.length === 23 && caseA.amount_cents === 50000000 && caseA.agency_fee_cents === '200000' && ['title','owner','party','opponent','caseNo','case_type','cause','court','our_role'].every(key => caseA[key] === lead[key]))
     const retainer = (await api('/tasks?caseId=' + caseA.id, undefined, 'butler')).tasks.find(row => row.origin?.kind === 'lead-action')
     verify('lead-task', 'conversion derives one real Butler retainer with stable origin', retainer?.origin.id === lead.id && retainer.origin.action === 'retainer')
     await button('打开关联案件').click(); await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
@@ -118,6 +125,32 @@ try {
     await nodeBox().click(); await status('节点状态已保存')
     await page.waitForFunction(id => { const input = document.querySelector('[data-case-node-id="' + id + '"] input[type=checkbox]'); return input && !input.checked && !input.disabled }, node.id)
     verify('node-restore', 'restoring the source checkbox restores its real automatic task', (await api('/tasks/item?id=' + task.id, undefined, 'butler')).task.status === 'queued')
+
+    await open('butler-tasks'); const tasksPage = page.getByRole('region', { name: '待办事项', exact: true })
+    await button('新增待办', tasksPage).click(); await label('待办标题', tasksPage).fill('合成候选取消的手工待办'); await button('取消编辑', tasksPage).click()
+    await button('新增待办', tasksPage).click(); await label('待办标题', tasksPage).fill('合成候选手工事项')
+    await label('到期日（可留空）', tasksPage).fill(today); await label('优先级', tasksPage).selectOption('high'); await label('关联案件', tasksPage).selectOption(caseA.id)
+    await button('保存待办', tasksPage).click(); await status('待办已新增')
+    const manualTask = (await api('/tasks?caseId=' + caseA.id, undefined, 'butler')).tasks.find(row => row.title === '合成候选手工事项')
+    const manualRow = () => tasksPage.locator('[data-task-id="' + manualTask.id + '"]')
+    assert.ok(manualTask && !manualTask.origin && manualTask.priority === 'high')
+    await button('编辑', manualRow()).click(); await label('待办标题', tasksPage).fill('合成候选手工事项已改')
+    await label('优先级', tasksPage).selectOption('low'); await button('保存待办', tasksPage).click(); await status('待办已保存')
+    const manualEdited = (await api('/tasks/item?id=' + manualTask.id, undefined, 'butler')).task
+    verify('task-ui-create-edit', 'normal task form cancels, creates and edits the same manual task with entered case/date/priority', manualEdited.title === '合成候选手工事项已改' && manualEdited.priority === 'low' && manualEdited.due === today && manualEdited.caseId === caseA.id && !(await api('/tasks', undefined, 'butler')).tasks.some(row => row.title === '合成候选取消的手工待办'))
+    await button('完成', manualRow()).click(); await status('待办已完成')
+    await tasksPage.getByRole('group', { name: '待办状态筛选' }).getByRole('button', { name: /^已完成 / }).click(); await manualRow().waitFor()
+    await button('恢复', manualRow()).click(); await status('待办已恢复')
+    await page.reload(); await open('butler-tasks'); await manualRow().waitFor()
+    verify('task-ui-state-reopen', 'normal completion/restore and full renderer reopening preserve manual title/priority/source/date', (await manualRow().innerText()).includes('合成候选手工事项已改') && (await manualRow().innerText()).includes('低') && (await api('/tasks/item?id=' + manualTask.id, undefined, 'butler')).task.status === 'queued')
+    const derivedRow = tasksPage.locator('[data-task-id="' + task.id + '"]')
+    await button('查看来源', derivedRow).click(); await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
+    assert.equal(await page.locator('[data-case-node-id="' + node.id + '"]').count(), 1)
+    await open('butler-tasks'); await button('删除', manualRow()).click(); await button('保留待办').click()
+    assert.equal((await api('/tasks/item?id=' + manualTask.id, undefined, 'butler')).task.id, manualTask.id)
+    await button('删除', manualRow()).click(); await button('确认删除').click(); await status('待办已删除')
+    verify('task-ui-source-delete', 'normal source navigation locates the actual node and deletion requires explicit confirmation', (await request('/v1/dsh/plugin-api/api/juscite-butler/tasks/item?id=' + manualTask.id)).status === 404)
+    await button('查看来源', tasksPage.locator('[data-task-id="' + task.id + '"]')).click(); await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
     await page.getByRole('tab', { name: '证据材料', exact: true }).click()
     const materialFile = join(root, '合成候选材料.txt'); writeFileSync(materialFile, '合成候选案件材料，仅用于隔离验收。')
     await label('证据原件路径').fill(materialFile); await button('登记原件').click(); await page.getByText(/合成候选材料.txt.*完整性已记录/).waitFor()
@@ -146,10 +179,14 @@ try {
     await label('规则名称', deadlineForm).fill('合成15自然日规则'); await label('期间数值', deadlineForm).fill('15')
     await label('具体期间依据（条文或通知）', deadlineForm).fill('仅合成验收用明确规则，不是法律适用结论')
     await button('预览期间计算', deadlineForm).click(); await page.getByRole('heading', { name: '推算到期日：2026-03-17', exact: true }).waitFor()
-    verify('deadline-real-calendar', 'real candidate annual owner supplies source/version and trace', await page.getByRole('region', { name: '期间计算与来源', exact: true }).getByRole('link', { name: '查看年度来源', exact: true }).count() === 1)
+    const calculationRegion = page.getByRole('region', { name: '期间计算与来源', exact: true }), annual = (await request('/v1/juscite.deadline.law/calendar?year=2026')).body
+    const sourceHref = await calculationRegion.getByRole('link', { name: '查看年度来源', exact: true }).getAttribute('href'), visibleTrace = await calculationRegion.locator('ol li').allTextContents()
+    verify('deadline-real-calendar', 'real annual source/version/applicable date and full calculation trace are visible without opening an external browser', annual.available === true && sourceHref === annual.source.url && (await calculationRegion.innerText()).includes(annual.calendar_version) && (await calculationRegion.innerText()).includes(annual.source.notice) && (await calculationRegion.innerText()).includes('2026-03-02') && visibleTrace.length >= 3)
     await label('我已核对规则、起算事实、适用时点和日历来源，确认用于本案。', deadlineForm).check()
     await button('确认保存期限', deadlineForm).click(); await page.getByRole('article', { name: '期限详情', exact: true }).waitFor()
     const deadline = (await api('/deadlines?caseId=' + caseA.id, undefined, 'schedule-links')).deadlines[0]
+    assert.deepEqual(deadline.calculation.result.trace, visibleTrace)
+    assert.ok(deadline.calculation.input.applicableOn === '2026-03-02' && deadline.calculation.calendars.some(pack => pack.year === 2026 && pack.version === annual.calendar_version && pack.source.url === sourceHref))
     verify('deadline-saved', 'real reviewed deadline belongs to the same node and does not copy its work date', deadline.nodeId === node.id && deadline.dueDate === '2026-03-17' && (await api('/workbench/case?id=' + caseA.id)).nodes.find(row => row.id === node.id).dueDate === today)
 
     await open('juscite-calculators'); await label('诉讼标的额（元）').waitFor()
@@ -158,8 +195,10 @@ try {
     await button('试算并保存').click(); await status('试算已保存')
     verify('calculator-result', 'actual candidate form returns 2300.00 from the existing calculation owner', await page.getByText('2300.00', { exact: true }).count() === 1)
     await button('本机法条 · 诉讼费用交纳办法').click(); await label('本机法条原文').waitFor()
+    const officialLawHrefs = await page.getByRole('link', { name: '官方原文', exact: true }).evaluateAll(links => links.map(link => link.getAttribute('href')))
+    writeFileSync(join(root, 'business-source-links.json'), JSON.stringify({ calendar: { year: 2026, version: annual.calendar_version, source: annual.source, href: sourceHref, trace: visibleTrace }, law: { title: '诉讼费用交纳办法', officialHrefs: officialLawHrefs } }, null, 2))
     const lawText = await label('本机法条原文').innerText()
-    verify('real-law-backlink', 'normal UI opens the real default statute through its complete final fee tier', lawText.includes('超过2000万元的部分') && lawText.includes('省、自治区、直辖市人民政府') && !lawText.includes('合成镜像'))
+    verify('real-law-backlink', 'normal UI opens the real default statute through its complete final fee tier', lawText.includes('超过2000万元的部分') && lawText.includes('省、自治区、直辖市人民政府') && !lawText.includes('合成镜像') && officialLawHrefs.length > 0 && officialLawHrefs.every(href => typeof href === 'string' && href.length > 0))
     const xlsxEvent = page.waitForEvent('download'); await button('导出 XLSX 底稿').click(); const xlsx = await xlsxEvent
     await xlsx.saveAs(join(root, 'candidate-calculation.xlsx'))
     const workbook = await JSZip.loadAsync(readFileSync(join(root, 'candidate-calculation.xlsx')))
@@ -182,7 +221,20 @@ try {
     await page.getByRole('row', { name: '定位费用', exact: true }).getByRole('button', { name: '查看咨询', exact: true }).click()
     await button('改为咨询费待收').click(); await status('收付已更新')
     verify('consultation-reversal', 'normal source edit reverses actual ledger status without another fee', (await api('/consultations/item?id=' + consultation.id)).fee.status === 'pending')
+    await open('juscite-revenue'); const revenue = page.locator('[data-revenue-workbench]')
+    await label('营收案件范围', revenue).selectOption(caseA.id)
+    const metric = (name, scope = revenue) => scope.locator('.jc-metrics > div').filter({ has: page.getByText(name, { exact: true }) }).locator('strong')
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-revenue-workbench] .jc-metrics > div')].some(row => row.querySelector('span')?.textContent === '本月已收（元）' && row.querySelector('strong')?.textContent === '0.00'))
+    assert.equal(await metric('待收（元）').innerText(), '500.00')
+    await open('workspace-home'); const pendingHome = page.getByRole('main', { name: '工作台首页', exact: true })
+    await button('刷新全部来源', pendingHome).click()
+    await page.waitForFunction(() => [...document.querySelectorAll('.juscite-home-stat')].some(row => row.textContent.includes('本月实收') && row.querySelector('strong')?.textContent === '0.00'))
+    verify('consultation-pending-reconciliation', 'normal pending transition removes the same500 from revenue/home received totals and retains500 pending', (await pendingHome.getByRole('button', { name: /本月实收/ }).innerText()).includes('0.00') && (await api('/revenue?case_id=' + caseA.id, undefined, 'calc')).cards.pending_yuan === '500.00')
+    await open('case-consultations'); await button(consultation.title).click()
     await button('登记咨询费到账').click(); await label('确认咨询费到账日').fill(today); await button('确认咨询费到账').click(); await status('收付已更新')
+    await open('juscite-revenue'); await label('营收案件范围', revenue).selectOption(caseA.id)
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-revenue-workbench] .jc-metrics > div')].some(row => row.querySelector('span')?.textContent === '本月已收（元）' && row.querySelector('strong')?.textContent === '500.00'))
+    verify('consultation-received-reconciliation', 'normal explicit receipt restores500 actual revenue with one source fee and zero pending', await metric('待收（元）').innerText() === '0.00' && (await api('/fees?case_id=' + caseA.id, undefined, 'calc')).records.filter(row => row.source_type === 'consultation' && row.source_id === consultation.id).length === 1)
 
     await open('workspace-home'); const home = page.getByRole('main', { name: '工作台首页', exact: true })
     await button('刷新全部来源', home).click()
@@ -329,7 +381,41 @@ try {
     await button('关联邮件案件').click(); await label('线程关联案件').selectOption(caseA.id); await button('保存邮件案件关联').click(); await status('邮件案件关联已保存')
     verify('mail-case-link', 'normal imported thread association uses the existing exact case', (await api('/mail/message?id=' + inbound.id)).thread.case_id === caseA.id)
 
+    // Failure controls change only the owned SMTP fixture, never a business API.
+    await button('写邮件').click(); await label('收件人').fill('retry@example.test'); await label('邮件主题').fill('合成候选拒收后重试')
+    await label('邮件正文').fill('合成本机协议拒收与重试。'); await label('草稿关联案件').selectOption(caseA.id)
+    await button('保存邮件草稿').click(); await status('草稿已保存')
+    const retryMail = (await api('/mail/threads')).threads.find(row => row.subject === '合成候选拒收后重试').last, beforeRetryData = mail.wire.dataMessages.length
+    mail.state.reject.add('retry@example.test')
+    await button('核对并发送').click(); await button('确认发送邮件').click(); await page.getByText('状态：未完成', { exact: false }).waitFor()
+    verify('mail-protocol-failure', 'normal SMTP refusal is visible, retains the same draft identity and submits no payload', (await api('/mail/message?id=' + retryMail.id)).message.status === 'failed' && (await api('/mail/jobs')).jobs.some(row => row.message_id === retryMail.id && row.error_code === 'recipients_refused') && mail.wire.dataMessages.length === beforeRetryData)
+    mail.state.reject.delete('retry@example.test')
+    await button('核对并发送').click(); await button('确认发送邮件').click(); await page.getByText('状态：服务器已接纳', { exact: false }).waitFor()
+    const retried = (await api('/mail/message?id=' + retryMail.id)).message
+    assert.ok(retried.id === retryMail.id && retried.status === 'sent' && mail.wire.dataMessages.length === beforeRetryData + 1)
+    await button('归档邮件线程').click(); await status('邮件归档状态已保存'); await button('返回邮件列表').click()
+    await label('邮件归档范围').selectOption('archived'); await label('搜索邮件').fill('合成候选拒收后重试'); await button('合成候选拒收后重试').click()
+    await button('恢复未归档').click(); await status('邮件归档状态已保存')
+    verify('mail-protocol-retry', 'normal explicit retry sends the original failed source once, and archive/search/restore retain that message', (await api('/mail/message?id=' + retryMail.id)).message.status === 'sent' && (await api('/mail/message?id=' + retryMail.id)).thread.archived === 0)
+
+    await open('workspace-privacy'); await page.getByRole('heading', { name: '本机隐私保护', exact: true }).waitFor()
+    await button('一键开启隐私保护').click(); await throughStepUp(button('关闭隐私保护'))
+    assert.equal((await request('/v1/juscite.airplane.gate/state')).body.enabled, true)
+    await open('case-mail'); await button('写邮件').click(); await label('收件人').fill('blocked@example.test')
+    await label('邮件主题').fill('合成候选保护拒绝'); await label('邮件正文').fill('保护开启时不得连接本机合成邮箱服务器。')
+    await label('草稿关联案件').selectOption(caseA.id); await button('保存邮件草稿').click(); await status('草稿已保存')
+    const blockedMail = (await api('/mail/threads?archive=all')).threads.find(row => row.subject === '合成候选保护拒绝').last, beforeBlockedConnections = mail.wire.connections
+    await button('核对并发送').click(); await button('确认发送邮件').click(); await page.getByText('状态：未完成', { exact: false }).waitFor()
+    const blockedJob = (await api('/mail/jobs')).jobs.find(row => row.message_id === blockedMail.id)
+    const receipts = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: '收发任务与回执' }) })
+    if (await receipts.getAttribute('open') === null) await receipts.locator('summary').click()
+    await page.getByText('当前出站许可未允许联网，邮件操作未继续', { exact: true }).waitFor()
+    verify('mail-privacy-send-denied', 'normal privacy enable refuses the actual native mail worker before any SMTP connection and preserves the failed source', blockedJob?.error_code === 'policy_blocked' && blockedJob.status === 'failed' && (await api('/mail/message?id=' + blockedMail.id)).message.status === 'failed' && mail.wire.connections === beforeBlockedConnections)
+    await open('workspace-privacy'); await button('关闭隐私保护').click(); await throughStepUp(button('一键开启隐私保护'))
+    assert.equal((await request('/v1/juscite.airplane.gate/state')).body.enabled, false)
+
     await open('case-couriers'); await button('登记寄收').click(); await label('寄收关联案件').selectOption(caseA.id)
+    await page.waitForFunction(id => document.querySelector('select[aria-label="寄收关联案件"]')?.value === id && document.querySelector('form[aria-label="寄收登记表单"] button[type="submit"]')?.disabled === false, caseA.id)
     for (const [name, value] of [['寄收主题', '合成候选寄送材料'], ['承运人', '合成承运人'], ['快递单号', 'SYNTHETIC-CANDIDATE-174'], ['材料说明', '候选合成材料'], ['寄件人', '合成律师'], ['收件人', '合成收件处']]) await label(name).fill(value)
     await label('选择材料 ' + material.name).check(); await button('保存寄收记录').click(); await status('寄收记录已保存')
     const courier = (await api('/couriers')).records.find(row => row.title === '合成候选寄送材料')
@@ -343,6 +429,47 @@ try {
     await button('定位案件材料 ' + material.name).click(); await page.locator('[data-case-evidence-id="' + material.id + '"]').waitFor()
     verify('courier-material-target', 'actual courier navigation opens exact existing case evidence in the complete shell', await page.getByRole('tab', { name: '证据材料', exact: true }).getAttribute('aria-selected') === 'true')
     await shot('candidate-case-material')
+
+    await open('case-couriers'); await button('登记寄收').click(); await label('寄收关联案件').selectOption(caseA.id)
+    await label('寄收主题').fill('合成候选重复单号草稿'); await label('承运人').fill(courier.carrier); await label('快递单号').fill(courier.tracking_no)
+    await button('保存寄收记录').click(); await page.getByRole('alert').filter({ hasText: '单号已有记录' }).waitFor()
+    await button('打开已有单号记录').click(); await page.locator('[data-courier-record="' + courier.id + '"]').waitFor()
+    verify('courier-duplicate-recovery', 'normal duplicate refusal preserves one source and opens that original record', (await api('/couriers')).records.filter(row => row.carrier === courier.carrier && row.tracking_no === courier.tracking_no).length === 1)
+    await button('修改寄收记录').click(); await label('寄收备注').fill('合成候选单号核对已留痕'); await label('修改留痕理由').fill('合成核对承运人原登记信息')
+    await button('保存寄收记录').click(); await status('寄收记录已保存')
+    await page.getByText('合成核对承运人原登记信息', { exact: true }).waitFor()
+    const courierHistory = await api('/couriers/item?id=' + courier.id)
+    assert.ok(courierHistory.events.some(row => row.kind === 'edit' && row.detail.reason === '合成核对承运人原登记信息' && row.detail.before.note !== row.detail.after.note))
+    await button('返回寄收列表').click(); await label('搜索寄收记录').fill(courier.tracking_no); await label('寄收排序').selectOption('title')
+    await button(courier.title).waitFor(); await page.reload(); await open('case-couriers')
+    await label('搜索寄收记录').fill(courier.tracking_no); await button(courier.title).click()
+    verify('courier-history-reopen', 'normal search/sort and full renderer reopening preserve the corrected note and its actual edit history', (await page.locator('[data-courier-record="' + courier.id + '"]').innerText()).includes('合成候选单号核对已留痕') && (await page.locator('[data-courier-record="' + courier.id + '"]').innerText()).includes('合成核对承运人原登记信息'))
+    await button('登记寄收').click(); await label('寄收关联案件').selectOption(caseB)
+    await page.waitForFunction(id => document.querySelector('select[aria-label="寄收关联案件"]')?.value === id && document.querySelector('form[aria-label="寄收登记表单"] button[type="submit"]')?.disabled === false, caseB)
+    assert.equal(await label('选择材料 ' + material.name).count(), 0, 'caseB material picker cannot select caseA originals')
+    await label('寄收主题').fill('合成候选隔离案件乙寄收'); await label('承运人').fill('合成承运人乙'); await label('快递单号').fill('SYNTHETIC-CANDIDATE-CASE-B')
+    await button('保存寄收记录').click(); await status('寄收记录已保存'); await button('返回寄收列表').click()
+    await label('搜索寄收记录').fill(''); await label('筛选寄收案件').selectOption(caseB); await button('合成候选隔离案件乙寄收').waitFor()
+    verify('courier-case-isolation', 'normal second-case material/list filters exclude the first source and owner rejects a foreign-case item read', await button(courier.title).count() === 0 && (await request('/v1/dsh/plugin-api/api/juscite-cases/couriers/item?id=' + courier.id + '&caseId=' + caseB)).status === 404)
+
+    // Export through the normal native owner after mail credentials exist. Never
+    // inspect the host vault itself or invoke an external viewer/browser.
+    await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('tab', { name: '我的资料', exact: true }).click(); await button('重新验证敏感操作').click()
+    await label('当前密码（重新验证）').fill(password); await button('提交').click()
+    await page.getByText('当前账户：synthetic.business · 提权有效', { exact: true }).waitFor()
+    await page.getByRole('tab', { name: '数据备份', exact: true }).click(); await page.getByRole('heading', { name: '备份与恢复', exact: true }).waitFor()
+    await button('开始导出').click(); await label('归档位置').waitFor({ timeout: 60000 })
+    const mailArchivePath = await label('归档位置').inputValue()
+    const archiveRelative = relative(root, mailArchivePath)
+    assert.ok(!archiveRelative.startsWith('..') && !isAbsolute(archiveRelative), 'actual export remains inside the synthetic profile')
+    const mailArchive = await JSZip.loadAsync(readFileSync(mailArchivePath)), members = Object.values(mailArchive.files).filter(entry => !entry.dir)
+    const secretNeedles = [Buffer.from(mail.password), Buffer.from(Buffer.from(mail.password).toString('base64'))]
+    assert.ok(members.some(entry => entry.name === 'stores/cases-db/data.db'), 'archive includes the actual mail/cases owner')
+    for (const entry of members) { const bytes = await entry.async('nodebuffer'); assert.ok(secretNeedles.every(needle => !bytes.includes(needle)), 'mail credential absent from archive member ' + entry.name) }
+    mailBackupProof = { archiveMembers: members.length, actualCasesStore: true, secretStoreAbsent: members.every(entry => !/(^|\/)secrets\.json$/.test(entry.name)), plaintextOrBase64MailPasswordAbsent: true }
+    assert.ok(mailBackupProof.secretStoreAbsent)
+    await page.getByRole('button', { name: /^← / }).click()
 
     // Real API creates only declared pagination fixtures; all read/filter/page/
     // source actions below run through the actual normal bell UI and owners.
@@ -463,14 +590,20 @@ try {
     writeFileSync(join(root, 'business-source-ids.json'), JSON.stringify({ caseA: caseA.id, caseB, lead: lead.id, node: node.id, task: task.id, material: material.id, deadline: deadline.id, consultation: consultation.id, hearing: hearing.id, project: project.id, review: review.id, mail: inbound.id, courier: courier.id }, null, 2))
     writeFileSync(join(root, 'synthetic-provider-wire.json'), JSON.stringify(modelHits, null, 2))
   })
+  // The helper has now normally closed the owned application and flushed both
+  // native/runtime output streams. Inspect only these synthetic-profile logs.
+  const logNames = ['shell/shell.log','candidate.stdout.log','candidate.stderr.log'], logBytes = logNames.map(name => readFileSync(join(artifactRoot, name)))
+  const logNeedles = [Buffer.from(mail.password), Buffer.from(Buffer.from(mail.password).toString('base64'))]
+  verify('mail-no-credential-leak', 'actual normal backup and flushed native/runtime logs omit the synthetic mailbox credential and native secrets store', mailBackupProof?.actualCasesStore && mailBackupProof.archiveMembers > 0 && mailBackupProof.secretStoreAbsent && logBytes.some(bytes => bytes.length > 0) && logBytes.every(bytes => logNeedles.every(needle => !bytes.includes(needle))))
+  writeFileSync(join(artifactRoot, 'mail-credential-proof.json'), JSON.stringify({ ...mailBackupProof, logs: logNames, logsCheckedAfterNativeQuit: true, logBytes: logBytes.map(bytes => bytes.length), passwordWrittenToReceipt: false }, null, 2))
 } catch (error) {
   if (!assertionFailed) check('fatal', 'actual candidate business chain completed without a fixture or product exception', false, error.stack || String(error))
   else console.error(error.stack || String(error))
 } finally {
   await provider?.close()
   await mail?.close()
-  const coreObserved = observed.filter(id => !id.startsWith('s165-')), s165Observed = observed.filter(id => id.startsWith('s165-'))
-  console.log('REACHED_BUSINESS_CHECKS=' + coreObserved.length + '\nNOT_RUN_BUSINESS_CHECKS=' + (plannedBusinessChecks - coreObserved.length) + '\nREACHED_S165_CHECKS=' + s165Observed.length + '\nNOT_RUN_S165_CHECKS=' + (plannedS165Checks - s165Observed.length) + '\nARTIFACTS=' + (artifactRoot || 'launch-not-reached'))
-  if (artifactRoot) writeFileSync(join(artifactRoot, 'business-checks.json'), JSON.stringify({ plannedBusinessChecks, plannedS165Checks, coreObserved, s165Observed, observed, notRunBusinessChecks: plannedBusinessChecks - coreObserved.length, notRunS165Checks: plannedS165Checks - s165Observed.length }, null, 2))
+  const coreObserved = observed.filter(id => !id.startsWith('s165-') && !addedChecks.includes(id)), s165Observed = observed.filter(id => id.startsWith('s165-')), addedObserved = observed.filter(id => addedChecks.includes(id))
+  console.log('REACHED_BUSINESS_CHECKS=' + coreObserved.length + '\nNOT_RUN_BUSINESS_CHECKS=' + (plannedBusinessChecks - coreObserved.length) + '\nREACHED_S165_CHECKS=' + s165Observed.length + '\nNOT_RUN_S165_CHECKS=' + (plannedS165Checks - s165Observed.length) + '\nREACHED_ADDED_CHECKS=' + addedObserved.length + '\nNOT_RUN_ADDED_CHECKS=' + (addedChecks.length - addedObserved.length) + '\nARTIFACTS=' + (artifactRoot || 'launch-not-reached'))
+  if (artifactRoot) writeFileSync(join(artifactRoot, 'business-checks.json'), JSON.stringify({ plannedBusinessChecks, plannedS165Checks, plannedAddedChecks: addedChecks, coreObserved, s165Observed, addedObserved, observed, notRunBusinessChecks: plannedBusinessChecks - coreObserved.length, notRunS165Checks: plannedS165Checks - s165Observed.length, notRunAddedChecks: addedChecks.length - addedObserved.length }, null, 2))
   process.exitCode = finish('PROBE-CANDIDATE-BUSINESS-UI')
 }
