@@ -606,6 +606,7 @@ try {
   verify('mail-no-credential-leak', 'actual normal backup and flushed native/runtime logs omit the synthetic mailbox credential and native secrets store', mailBackupProof?.actualCasesStore && mailBackupProof.archiveMembers > 0 && mailBackupProof.secretStoreAbsent && logBytes.some(bytes => bytes.length > 0) && logBytes.every(bytes => logNeedles.every(needle => !bytes.includes(needle))))
   writeFileSync(join(artifactRoot, 'mail-credential-proof.json'), JSON.stringify({ ...mailBackupProof, logs: logNames, logsCheckedAfterNativeQuit: true, logBytes: logBytes.map(bytes => bytes.length), passwordWrittenToReceipt: false }, null, 2))
 } catch (error) {
+  if (artifactRoot && provider) writeFileSync(join(artifactRoot, 'synthetic-provider-wire.json'), JSON.stringify(provider.hits, null, 2))
   if (!assertionFailed) check('fatal', 'actual candidate business chain completed without a fixture or product exception', false, error.stack || String(error))
   else console.error(error.stack || String(error))
 } finally {
