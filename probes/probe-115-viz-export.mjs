@@ -211,9 +211,9 @@ console.log('[p115] M 挂载段');
   check('M5/策略面', '#115 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/vizHTTP面', '#128 五条exact P路由；当前13包365条=299+closure1+intake4+skills1+nodes4+patent13+privacy35+scopes8（逐owner清单随日志登记）',
+  check('M6/vizHTTP面', '#128 五条exact P路由；当前13包实测369条（逐owner清单随POOL_OWNER_COUNTS日志登记）',
     JSON.stringify(host.connectionFetchRoutesList().filter(r => r.path.startsWith('/api/juscite-viz/')).map(r => r.path.split('/').at(-1)).sort()) === JSON.stringify(['artifact', 'artifacts', 'backup-scope', 'cancel', 'render'])
-    && host.connectionFetchRoutesList().length === 365,
+    && host.connectionFetchRoutesList().length === 369,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 
