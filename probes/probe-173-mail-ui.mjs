@@ -14,7 +14,7 @@ import { sendDshPluginResponse, sendJson } from '../runtime/dist/server/http-ser
 import {AirplaneGateStore} from '../runtime/dist/modules/airplane-gate.js'
 import {mailFixture} from './mail-synthetic-fixture.mjs'
 import { makeChecks } from './rig.mjs'
-const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),shell=join(repo,'shell-source'),installedShell=existsSync(join(shell,'node_modules'))?shell:join(repo,'..','juscite','shell-source')
+const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),shell=join(repo,'shell-source'),installedShell=shell
 const shellRequire=createRequire(join(installedShell,'package.json')),toolsRequire=createRequire(join(repo,'..','.tools','package.json')),{build}=shellRequire('esbuild'),{chromium}=toolsRequire('playwright-core')
 const root=mkdtempSync(join(repo,'probes/out/p173-ui-'));console.log('ARTIFACTS='+root)
 const environment={DSH_HOME:join(root,'dsh'),JUSCITE_DATA_DIR:join(root,'data'),JUSCITE_CASES_DIR:join(root,'engine'),JUSCITE_CASES_REGISTRY_DB:join(root,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(root,'files'),JUSCITE_CLIENTS_BOOK_DB:join(root,'clients.db'),JUSCITE_EVIDENCE_DB:join(root,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(root,'evidence'),JUSCITE_CALC_DB:join(root,'calc.db'),JUSCITE_RUNTIME_TOKEN:'synthetic-ui173',JUSCITE_SKIP_LOCAL_ENV:'1'}
@@ -32,7 +32,7 @@ const server=createServer(async(request,response)=>{try{
  if(url.pathname==='/theme.css'){response.setHeader('content-type','text/css');return response.end(theme)}
  response.setHeader('content-type','text/html; charset=utf-8');response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,textarea,select{font:inherit}</style><div id="root"></div><script src="/entry.js"></script></html>')
 }catch(error){sendJson(response,error.status||500,{message:error.message})}})
-const renderer=join(repo,'..','juscite/shell-source/src/renderer/src').replaceAll('\\','/')
+const renderer=join(shell,'src/renderer/src').replaceAll('\\','/')
 try{
  assert.equal((await host.mountPackage(join(repo,'plugins/dsh-engine/cases')))[0].status,'started')
  await build({stdin:{resolveDir:installedShell,loader:'tsx',contents:`
