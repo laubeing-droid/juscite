@@ -99,6 +99,8 @@ function Step-Mirror {
   # A clean assembly has no historical face manifest. Keep Node ESM resolution
   # and dependency declarations tied to the actual runtime source package.
   Copy-Item -LiteralPath (Join-Path $repoRoot 'runtime\package.json') -Destination (Join-Path $asarSrc 'juscite\package.json') -Force
+  & node (Join-Path $repoRoot 'packaging\scripts\bundle-runtime-cli.mjs') (Join-Path $asarSrc 'juscite')
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'runtime boot bundle build failed' }
   Write-Pass "mirror ok (robocopy exit $rc)"
 }
 
