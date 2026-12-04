@@ -570,10 +570,16 @@ try {
       await splitter.press(increase)
       await page.waitForFunction(({ name, value }) => Number(document.querySelector('[role="separator"][aria-label="' + name + '"]')?.getAttribute('aria-valuenow')) === value, { name, value: Math.min(min + 16, max) })
       await splitter.press('End'); await page.waitForFunction(({ name, value }) => Number(document.querySelector('[role="separator"][aria-label="' + name + '"]')?.getAttribute('aria-valuenow')) === value, { name, value: max })
-      splitterProof.push(await splitter.evaluate((node, facts) => ({ ...facts, value: Number(node.getAttribute('aria-valuenow')), controlsExists: Boolean(document.getElementById(node.getAttribute('aria-controls'))), focused: node === document.activeElement, focusOutline: getComputedStyle(node).outlineStyle !== 'none' && parseFloat(getComputedStyle(node).outlineWidth) > 0 }), { name, tabLeaves, tabReturns, min, max }))
+      splitterProof.push(await splitter.evaluate((node, facts) => {
+        const style = getComputedStyle(node)
+        return { ...facts, value: Number(node.getAttribute('aria-valuenow')), controlsExists: Boolean(document.getElementById(node.getAttribute('aria-controls'))), focused: node === document.activeElement,
+          focusOutline: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+          outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focusVisible: node.matches(':focus-visible'),
+          ariaControls: node.getAttribute('aria-controls'), activeElementLabel: document.activeElement?.getAttribute('aria-label') ?? null }
+      }, { name, tabLeaves, tabReturns, min, max }))
     }
-    verify('s165-keyboard-splitters', 'both actual separators accept Tab/Shift-Tab, arrows and Home/End with real range, pane linkage and visible focus', splitterProof.every(row => row.tabLeaves && row.tabReturns && row.max > row.min && row.value === row.max && row.controlsExists && row.focused && row.focusOutline))
     writeFileSync(join(root, 's165-splitters.json'), JSON.stringify({ viewport: await page.evaluate(() => ({ innerWidth, innerHeight, devicePixelRatio })), splitters: splitterProof }, null, 2))
+    verify('s165-keyboard-splitters', 'both actual separators accept Tab/Shift-Tab, arrows and Home/End with real range, pane linkage and visible focus', splitterProof.every(row => row.tabLeaves && row.tabReturns && row.max > row.min && row.value === row.max && row.controlsExists && row.focused && row.focusOutline))
     await shot('s165-wide-keyboard-splitters'); await button('收起右侧栏').click()
 
     await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
