@@ -2,11 +2,16 @@
   "generator": "tools/laws-subset-export.mjs (juscite issue #10 Part B)",
   "source_release": {
     "tag": "dataset-latest",
-    "commit_sha": "12c0ef55cc2a8dad8b6c53497f61e42c640c23c4",
-    "run_id": "42930576140.1",
-    "tree_sha256": "f1bf825a4fa9a31f9fceb8dfba9801515fb03baa713d814bebc6143eb9ff2f39",
-    "source_sha256sums_sha256": "144add55bfeb5c9f8a72bca481411ca271e2116e3f16b51fc7aa7bf201a030ac",
-    "schema_version": "2.3.0"
+    "commit_sha": "698ac12cf1b1b9947430c8ad281ca5904db15133",
+    "run_id": "46947365127.1",
+    "tree_sha256": "4e12c03ed9fba9d8622ce5417d5799221b0e5b8a08910a5c12adb9eef9cda750",
+    "source_sha256sums_sha256": "eca602b17a7af42651f967cb237df757a78dba6a7e0cdb7c2f680a492972f8dc",
+    "schema_version": "2.3.0",
+    "license": {
+      "file": "LCCC-LICENSE",
+      "sha256": "d07988f4be47912f75a73b44da8a9c0b602bf6c8ced69de858b848f379ecd973",
+      "source_asset": "LICENSE"
+    }
   },
   "filter": {
     "FLFGDZWJFLDM": [
@@ -18,20 +23,29 @@
       "0600",
       "1100"
     ],
-    "basis": "lccc 私库 tools/delivery_paths.mjs legalDirectory 权威映射（01宪法+02法律+03行政法规+04监察法规+07司法解释）"
+    "basis": "lccc 私库 tools/delivery_paths.mjs legalDirectory 权威映射（01宪法+02法律+03行政法规+04监察法规+07司法解释）",
+    "extra_wjbs": [
+      "1.2.156.3005.6-1300000000356120080918000000000"
+    ],
+    "extra_wjbs_source": {
+      "list": "extra-wjbs.json",
+      "basis": "Juscite #144 A5 年休假计算器已引用的企业职工带薪年休假实施办法；同一 dataset-latest/tree4e12c03e 已核真实WJBS与全文，仅本件额外纳入，不扩大1300分类。",
+      "asset": "legal_documents.csv.zip",
+      "raw_sha256": "48249a4fbfe4d115a4239702ba3bdf517fb2e48f2d20c3f38b92270bb3a9ad09"
+    }
   },
   "files": {
     "legal_documents.csv": {
-      "sha256": "8e53681058635f565b42f107fa8628fbc51f4b458737cce683743bf4f4c1a4cb",
-      "bytes": 36670225
+      "sha256": "db0fa6cada97e5be78e485c6f766d433c9fb44cb00ba1e10e2e6d816d9190678",
+      "bytes": 36659246
     },
     "legal_contents.csv": {
-      "sha256": "b8410b8355c27df62a0b877566db8e79a5c210a788af55e6d7edf81c8e66d194",
-      "bytes": 42492213
+      "sha256": "4bbd1fd2f4a9354a39da11b202e687df38213c7282b1a01f52752c447ff76b2f",
+      "bytes": 42487229
     },
     "legal_relations.csv": {
-      "sha256": "4e8f18a8e8a7090eb4a0ebcd58a5b9d666e1338d280fa478af4aaea9d94042bc",
-      "bytes": 40
+      "sha256": "379dc03796feb395c0311c641fca4ad6449493fa97168512720fe6dfb6fd8ba8",
+      "bytes": 177330
     },
     "legal_sources.csv": {
       "sha256": "ebb0fa202dcf47e6c4135b27a70e784e7212fc388543453cc50bcc471a06f31e",
@@ -39,11 +53,11 @@
     }
   },
   "rows": {
-    "legal_documents": 2360,
-    "legal_contents": 184646
+    "legal_documents": 2358,
+    "legal_contents": 184577
   },
   "subset_zip": {
-    "sha256": "8392a49f751bab0af544d2f7e551eda900a6f0e32110cd78a2253f24aa93374d",
-    "bytes": 16820321
+    "sha256": "d68ace1469406f6f55c5b39775009fa2e7d74e2a1c9accd81e87c8a2647ae982",
+    "bytes": 16864158
   }
 }

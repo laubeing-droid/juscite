@@ -189,6 +189,11 @@ md.push('- This is a mixed-license dependency closure, not an Apache-only bundle
 md.push('- The independent, replaceable `libiconv` **1.18** DLL retains LGPL-2.1-only terms, complete upstream source and distributor recipe/patches at `licenses/libiconv/`. The official `libarchive` **3.8.11** `lgpl_heeb689f_2` variant is used; GPL LZO/JBIG libraries and installers are not included. Microsoft VC runtime components retain their complete original redistribution license.');
 md.push('- OCR uses the existing local Office Python/document OCR router and PDFium rendering. It does not upload documents or download models at runtime; output requires human review and does not certify recognition accuracy.');
 md.push('');
+md.push('## 11. Local legal reference subset');
+md.push('');
+md.push('- Source: https://github.com/laubeing-droid/legal-cn-core-codices, `dataset-latest`; the exact accepted release commit, source checksums and selection are retained in `packaging/laws-subset/law-data-subset-manifest.json`.');
+md.push('- Dataset license: **CC BY 4.0**. The complete unmodified upstream license and attribution ship at `resources/law-data-subset/LCCC-LICENSE`. The subset retains original encoded records; selection does not certify current legal effect or applicability to an individual matter.');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 // The same generated declaration is the settings reader's shipped source.
 const documentAssets = p('packaging', 'assets-src', 'document');

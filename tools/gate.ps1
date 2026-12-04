@@ -87,6 +87,8 @@ function Step-Node {
   if ($LASTEXITCODE -ne 0) { Write-Fail 'public anonymizer runtime staging failed' }
   & node (Join-Path $repoRoot 'packaging\scripts\stage-laws-subset.mjs')
   if ($LASTEXITCODE -ne 0) { Write-Fail 'immutable law subset staging failed' }
+  & node (Join-Path $repoRoot 'packaging\scripts\stage-intake-ocr.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'local intake OCR runtime staging failed' }
 }
 
 function Step-Mirror {
