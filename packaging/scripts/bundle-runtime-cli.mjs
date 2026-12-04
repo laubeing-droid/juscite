@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+/** Additional boot artifact; original tsc dist and external dependencies stay intact.
+ * node packaging/scripts/bundle-runtime-cli.mjs <staged-juscite> [--check]
+ */
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const esbuild = createRequire(new URL('../../shell-source/package.json', import.meta.url))('esbuild');
+const META_MODULES = new Set(['cli/serve-entry.js', 'host/dsh/host.js', 'knowledge/text-extractor.js', 'mcp/pkulaw-fallback-auth.js']);
+
+/** Also accepts a temporary runtimeBuild/cli input and sibling bundle outfile.
+ * write:false computes the exact same bytes without refreshing an installed artifact.
+ */
+export async function bundleRuntimeCli({ entryPoint, outfile, write = true }) {
+  entryPoint = resolve(entryPoint); outfile = resolve(outfile);
+  const compiledRoot = resolve(dirname(entryPoint), '..'), logicalMetaAnchors = [];
+  const result = await esbuild.build({
+    absWorkingDir: dirname(entryPoint), entryPoints: [entryPoint], outfile,
+    bundle: true, packages: 'external', platform: 'node', target: 'node26',
+    format: 'esm', treeShaking: false, metafile: true, sourcemap: false, write, logLevel: 'silent',
+    plugins: [{ name: 'runtime-logical-meta', setup(build) {
+      build.onLoad({ filter: /\.js$/ }, ({ path }) => {
+        const module = relative(compiledRoot, path).replaceAll('\\', '/');
+        if (module.startsWith('../')) throw new Error(`runtime boot input outside compiled root: ${module}`);
+        let contents = readFileSync(path, 'utf8');
+        if (contents.includes('import.meta.url') || contents.includes('import.meta.dirname')) {
+          if (!META_MODULES.has(module)) throw new Error(`unreviewed runtime boot import.meta anchor: ${module}`);
+          if (contents.includes('import.meta.dirname') && module !== 'cli/serve-entry.js') throw new Error(`unreviewed runtime boot dirname: ${module}`);
+          const logical = './' + relative(dirname(outfile), path).replaceAll('\\', '/');
+          // The CLI already imports dirname/fileURLToPath. Resolve every meta anchor from
+          // its original dist module, even when this bundle lives beside dist.
+          contents = contents.replaceAll('import.meta.dirname', 'dirname(fileURLToPath(import.meta.url))')
+            .replaceAll('import.meta.url', `new URL(${JSON.stringify(logical)}, import.meta.url).href`);
+          logicalMetaAnchors.push({ module, logical });
+        }
+        return { contents, loader: 'js', resolveDir: dirname(path) };
+      });
+    } }],
+  });
+  return { ...result, logicalMetaAnchors };
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const [runtimeDir, mode, ...extra] = process.argv.slice(2);
+  if (!runtimeDir || (mode && mode !== '--check') || extra.length) throw new Error('usage: bundle-runtime-cli.mjs <staged-juscite> [--check]');
+  const entryPoint = resolve(runtimeDir, 'dist/cli/serve-entry.js'), outfile = resolve(runtimeDir, 'boot/serve-entry.js');
+  try {
+    const result = await bundleRuntimeCli({ entryPoint, outfile, write: mode !== '--check' });
+    if (mode === '--check' && !Buffer.from(result.outputFiles[0].contents).equals(readFileSync(outfile))) {
+      throw new Error(`runtime_boot_stale: ${outfile}`);
+    }
+    console.log(`[runtime-boot] ${mode === '--check' ? 'fresh' : 'built'} ${outfile}; ${Object.keys(result.metafile.inputs).length} internal modules; ${result.logicalMetaAnchors.length} logical meta anchors`);
+  } finally { esbuild.stop(); }
+}
