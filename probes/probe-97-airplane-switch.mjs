@@ -103,8 +103,8 @@ console.log('== 2) W static wiring ==');
   const invokeChannels = channelMod.INVOKE_CHANNELS ?? channelMod.default?.INVOKE_CHANNELS ?? [];
   // 既存漂移归位（2026-11-26 #123 轮具名）：#133 并发 commit 退役 skillhub:list/install
   // 双桩通道 93→91（铁律 2「技能市场不建」），本锚随批重锚；断言面零弱化。
-  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 91（#133 skillhub 双桩通道退役 93→91，2026-11-26 归位；此前 #103 D04 95→93、#116 D08 98→95）',
-    invokeChannels.length === 91, `len=${invokeChannels.length}`);
+  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 100（现行99+本机脱敏目录选择器1；旧93→91退役记录保留于上方历史注）',
+    invokeChannels.length === 100, `len=${invokeChannels.length}`);
   check('W2-preload-methods', 'preload getAirplaneState/setAirplaneState 两方法 invoke 两通道（源+产物）',
     srcPreload.includes("invoke('airplane:get')") && srcPreload.includes("invoke('airplane:set'") &&
     srcPreload.includes('getAirplaneState') && srcPreload.includes('setAirplaneState') &&
