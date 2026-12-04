@@ -21,7 +21,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
-import { describeDataComplianceUnreachable, shapeDataComplianceStatus } from '../shared/ds-gui-api.js';
+import { DESKTOP_COMMANDS as GUI_DESKTOP_COMMANDS, describeDataComplianceUnreachable, shapeDataComplianceStatus } from '../shared/ds-gui-api.js';
 import type { SettingsStore } from './settings.js';
 import { SECRET_MASK } from './settings.js';
 import { BUILTIN_MODEL_PROVIDER_PRESETS as MODEL_PROVIDER_PRESETS } from '../shared/model-providers.js';
@@ -85,7 +85,7 @@ function changesConnectionSecrets(current: unknown, incoming: unknown, key = '')
 }
 
 /** Desktop command whitelist. Anything else is rejected loudly. */
-const DESKTOP_COMMANDS = new Set(['minimize', 'toggle-maximize', 'close', 'reload', 'toggle-devtools']);
+const DESKTOP_COMMANDS = new Set<string>([...GUI_DESKTOP_COMMANDS, 'toggle-maximize', 'toggle-devtools']);
 
 /**
  * Restored handlers. Keyed by channel so the reverse log can assert that the
@@ -557,10 +557,11 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   });
   put('notification:turn-complete', (payload) => ({ shown: showTurnComplete(payload) }));
   put('desktop:command', (payload) => {
-    const command = requireString(payload, 'command');
+    const command = typeof payload === 'string' ? payload : requireString(payload, 'command');
     if (!DESKTOP_COMMANDS.has(command)) {
       throw new Error(`unsupported desktop command: ${command}`);
     }
+    if (command === 'quit') { app.quit(); return { ok: true }; }
     const win = ctx.getMainWindow();
     if (!win) return { ok: false, reason: 'no window' };
     switch (command) {
@@ -568,16 +569,33 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
         win.minimize();
         break;
       case 'toggle-maximize':
+      case 'toggleMaximize':
         win.isMaximized() ? win.unmaximize() : win.maximize();
         break;
       case 'close':
         win.close();
         break;
       case 'reload':
-        win.webContents.send('desktop:command', { command: 'reload' });
+        win.webContents.reload();
         break;
       case 'toggle-devtools':
-        win.webContents.openDevTools({ mode: 'detach' });
+      case 'toggleDevTools':
+        win.webContents.toggleDevTools();
+        break;
+      case 'zoomIn':
+      case 'zoomOut':
+        win.webContents.setZoomLevel(win.webContents.getZoomLevel() + (command === 'zoomIn' ? 0.5 : -0.5));
+        break;
+      case 'resetZoom':
+        win.webContents.setZoomLevel(0);
+        break;
+      case 'undo':
+      case 'redo':
+      case 'cut':
+      case 'copy':
+      case 'paste':
+      case 'selectAll':
+        win.webContents[command]();
         break;
       default:
         break;
