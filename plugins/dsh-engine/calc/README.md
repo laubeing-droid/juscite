@@ -140,4 +140,4 @@ SQLite 路径依次为插件 `dbPath`、`JUSCITE_CALC_DB`、`DSH_HOME/data/jusci
 - `node probes/probe-144-calc-transport.mjs`：合成账户 cookie 白名单、并发上下文隔离、无上下文不取 cookie、外部目标/重定向拒绝；不代证平台实际账户准入。
 - `node probes/probe-144-article-links.mjs --runtime-dir <已编译dist绝对路径> --mirror-root <实际默认五文件镜像>`：真实Calc HTTP、同一laws reader、非诉费585高条号与13份文件的实际段码/版本，及三类具名缺文；不启动产品/浏览器、不修改镜像或公式。
 
-法律适用、地区数据真实性、最终候选正常UI/Office打开、整包门禁与清洁系统安装不是这些专项探针的通过结论。当前仍保留基准25行发行方核验的精确余项。
+法律适用、地区数据真实性、最终候选正常UI/Office打开、整包门禁与清洁系统安装不是这些专项探针的通过结论。原63行官方数值及选率日期已逐行核验，历史核验工序到当前P的对应见[来源核验档](../../../docs/absorption/104-calc-domain/rate-source-review-20261204.md)；24份同时代原公告和25个首次公布日期仍UNKNOWN，不代证个案法律适用。
