@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { withCandidatePage, waitForCandidateClients } from 'file:///D:/Codex/1.法律工作区/juscite工作区/juscite-candidate-20261204/probes/candidate-product-rig.mjs';
+import { withCandidatePage, waitForCandidateClients } from './candidate-product-rig.mjs';
 
 const appDir = process.argv[2];
 assert.ok(appDir && isAbsolute(appDir), 'usage: probe-candidate-access-ui.mjs <absolute-extracted-portable-appDir>');
