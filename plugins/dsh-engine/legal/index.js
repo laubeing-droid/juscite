@@ -18,7 +18,7 @@
  * 冗余面不挂载即治理（业主 2026-11-21 器官移植禁令更正口径；PROVENANCE.md
  * 具名清单）：同包 kernel 其余 18 件（bridgeHttpBase/caseGraphModel/…/
  * subscriptionUiModel）与 src/panels 全部渲染面（CaseBoardPanel.tsx 等
- * client 半）不进池。无 HTTP 面（inject 仅 tools）、无 client 半端、无 vendor
+ * client 半）不进池。原工具无 client 半端、无 vendor
  * 依赖（零新增披露面）。落点列 = #15 导出面（富文本/表格导出）——守卫能力
  * 本票经宿主挂载落位；导出面消费接线（renderer 经工具通道调用）属后续票
  * （#22 document_anchor 消费接线先例同款）。
@@ -28,18 +28,20 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
+import { mountReferenceMaterials } from './reference-materials.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-legal'
 
-/** The tool registry is the only service this row needs (无 HTTP 面). */
-export const inject = ['tools']
+/** Existing tool plus the #144 read-only official policy reference face. */
+export const inject = ['tools', 'connection']
 
 /**
  * Register the CSV export guard tool.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
 export function apply(ctx) {
+  mountReferenceMaterials(ctx)
   ctx.tools.register(defineTool({
     name: 'csv_export_guard',
     description:

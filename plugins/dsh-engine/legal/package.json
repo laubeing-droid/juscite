@@ -12,6 +12,8 @@
   },
   "files": [
     "index.js",
+    "reference-materials.js",
+    "reference-materials.json",
     "tabular-export-guard.mjs",
     "cordis.patch.yml",
     "README.md"

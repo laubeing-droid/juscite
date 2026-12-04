@@ -108,6 +108,10 @@
     "url": "https://xzfg.moj.gov.cn/front/law/detail?LawID=1555&Query=",
     "nature": "国家行政法规库现行公开文本；适用程序和法院核定另行确认"
   },
+  "local_policy_references": {
+    "企业实施竞业限制合规指引": { "id": "mohrss-non-compete-2025-40", "paragraphs": ["p023", "p024"] },
+    "关于进一步规范律师服务收费的意见": { "id": "moj-lawyer-fees-2021-87", "paragraphs": ["p011"] }
+  },
   "local_articles": {
     "诉讼费用交纳办法": {
       "document_code": "1.2.156.3005.6-0400000000300020061219048100000",

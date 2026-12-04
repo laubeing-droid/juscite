@@ -79,6 +79,10 @@ function calculationCitations(method) {
   // Every code below was read from the distributed mirror, including each
   // paragraph. Never substitute the first50 rows for an unresolved citation.
   return refs.map((ref) => {
+    const policy = sources.local_policy_references[ref.title]
+    if (policy) return { ...ref, local_reference: policy, article_codes: [], local_document: null, local_missing: null,
+      local_path: '/v1/dsh/plugin-api/api/juscite-legal/reference-materials?' + new URLSearchParams({ id: policy.id, paragraphs: policy.paragraphs.join(',') }),
+      lccc_encoded: false, legal_applicability_verified: false }
     const document = sources.local_articles[ref.title]
     const targets = ref.article_targets || [ref.articles]
     const codes = ref.article_codes || [...new Set(targets.flatMap((target) => document?.articles[target] || []))]
