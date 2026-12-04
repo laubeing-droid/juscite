@@ -863,3 +863,7 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - buffers 0.1.1的作者声明为MIT/X11，原提交1b745ee35d33eb166e15ef1866073a07c6d7de87的index.js与现装包逐字节相同，SHA256 `97801e296ba5f3c32242f647e1daac5917e300367fed7935ab1e62f40adb1b8a`；当前engine第三方声明已含完整原作者归属及MIT文本，原样保留，不把该独立仓文本变动归作Juscite源码修改。
 - `models/ner-cn-v3/manifest.json`明确为第三方商用工具自训资产、授权待定/local-only。该权重与所有OCR/检测模型均排除，不扩大#125料件裁决。只携明确OFL的未修改Noto字体资产及完整许可。缺可分发NER时真实公共引擎可开复核，签署交付仍拒绝；不能把软件configured当可交付。
 - 现软件stage 13,923文件/279,974,385字节；私有Node26下公共engine/bundle实际import、ORT NAPI加载、Canvas与Sharp真实PNG输出10/10，仅软件依赖与格式实载证明。原engine声明ORT npm精确构建第三方声明完整性尚未核实，随原事实保留；本地候选不冒称法律/生产发布认证。
+
+## #126 后续来源核验收据（2026-12-04）
+
+原63行（25基准+38LPR）的官方数值及实际选率日期逐行核验、历史JC侧来源核验工序到当前P calc的承接，见[来源核验档](../../docs/absorption/104-calc-domain/rate-source-review-20261204.md)及[63行记录](../../docs/absorption/104-calc-domain/rate-source-review-63.csv)。原#113建包状态保留为历史；本档为数值事实与来源/覆盖注记，不声称执行JC正式RuleV4打包或新增签名。`legal_applicability_verified:false`维持；同时代原公告及首次公布日期的独立UNKNOWN不抹去。
