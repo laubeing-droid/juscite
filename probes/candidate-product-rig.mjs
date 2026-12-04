@@ -1,0 +1,124 @@
+/** Two consumers only: actual candidate native/UI and candidate business/UI.
+ * No replacement main, injected bridge, installation, real credentials or profile.
+ */
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const { chromium } = createRequire(join(repo, '..', '.tools', 'package.json'))('playwright-core');
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; } };
+
+export async function withCandidatePage(appDirectory, task) {
+  const appDir = resolve(appDirectory), executable = join(appDir, 'Juscite.exe');
+  const face = join(appDir, 'resources/app.asar.unpacked/juscite');
+  assert.ok(existsSync(executable) && existsSync(join(face, 'dist/cli/serve-entry.js')), 'actual candidate executable and runtime required');
+  const out = join(repo, 'probes/out'); mkdirSync(out, { recursive: true });
+  const root = mkdtempSync(join(out, 'candidate-product-'));
+  for (const part of ['home', 'home/Desktop', 'home/Documents', 'roaming', 'local', 'tmp', 'dsh', 'shell', 'runtime', 'exports', 'downloads']) mkdirSync(join(root, part), { recursive: true });
+  const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
+  Object.assign(env, { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local'), TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_DATA_ROOT: root, JUSCITE_SKIP_LOCAL_ENV: '1' });
+  console.log('ARTIFACTS=' + root);
+  const started = performance.now(), events = [], owned = new Set();
+  const mark = (type, detail = {}) => events.push({ type, ms: performance.now() - started, ...detail });
+  let stdout = '', stderr = '', browser, page, cdp, childClosed = false, failure;
+  const child = spawn(executable, ['--user-data-dir=' + join(root, 'shell'), '--remote-debugging-port=0'], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  mark('spawn', { pid: child.pid });
+  const closed = new Promise(done => child.once('close', (code, signal) => { childClosed = true; mark('close', { code, signal }); done(); }));
+  child.once('error', error => { failure ||= error; mark('spawn-error', { message: error.message }); });
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const readLog = () => existsSync(join(root, 'shell/shell.log')) ? readFileSync(join(root, 'shell/shell.log'), 'utf8') : '';
+  const collectRuntimePids = () => { for (const match of readLog().matchAll(/spawn: pid=(\d+)/g)) owned.add(Number(match[1])); };
+  const request = async (path, method = 'GET', body) => page.evaluate(async ({ path, method, body }) => {
+    const reply = await window.dsGui.runtimeRequest(path, method, body === undefined ? undefined : JSON.stringify(body));
+    return { ok: reply.ok, status: reply.status, value: JSON.parse(reply.body) };
+  }, { path, method, body });
+  try {
+    // Electron45.5 writes this into DIR_SESSION_DATA, which defaults to the exact
+    // --user-data-dir already pinned before product JS. Keep the original10s window.
+    const deadline = started + 10000; let endpoint;
+    while (performance.now() < deadline && !childClosed && !failure) {
+      const active = join(root, 'shell/DevToolsActivePort');
+      if (existsSync(active)) {
+        const [port, path] = readFileSync(active, 'utf8').trim().split(/\r?\n/);
+        if (/^\d+$/.test(port) && path?.startsWith('/devtools/browser/')) { endpoint = 'ws://127.0.0.1:' + port + path; break; }
+      }
+      await pause(50);
+    }
+    assert.ok(endpoint, 'actual candidate exposes its owned loopback CDP within10s');
+    browser = await chromium.connectOverCDP(endpoint, { timeout: Math.max(1, deadline - performance.now()) });
+    cdp = await browser.newBrowserCDPSession();
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: join(root, 'downloads'), eventsEnabled: true });
+    while (performance.now() < deadline) {
+      page = browser.contexts().flatMap(context => context.pages()).find(value => value.url().startsWith('file:'));
+      if (page) break;
+      await pause(50);
+    }
+    assert.ok(page, 'actual packaged renderer page within10s');
+    page.setDefaultTimeout(12000);
+    await page.waitForFunction(() => typeof window.dsGui?.runtimeRequest === 'function', undefined, { timeout: Math.max(1, deadline - performance.now()) });
+    let info;
+    while (performance.now() < deadline) {
+      try { const reply = await request('/v1/runtime/info'); if (reply.ok) { info = reply.value; break; } }
+      catch (error) { if (childClosed) throw error; }
+      await pause(50);
+    }
+    assert.ok(info, 'normal candidate runtime becomes available within unchanged10s');
+    assert.equal(resolve(info.dataDir).toLowerCase(), join(root, 'runtime').toLowerCase(), 'actual runtime has owned data root');
+    mark('runtime-ready');
+    const mountStart = performance.now(); let bundles;
+    while (performance.now() - mountStart < 20000) {
+      const reply = await request('/v1/dsh/client-bundles');
+      if (reply.ok && reply.value.phase === 'final') { bundles = reply.value; break; }
+      await pause(100);
+    }
+    assert.ok(bundles, 'real complete plugin directory reaches final within unchanged20s');
+    mark('plugins-final', { elapsedMs: performance.now() - mountStart, bundles: bundles.bundles.length });
+    const knowledge = await request('/v1/dsh/plugin-api/api/juscite-knowledge/status', 'POST', {});
+    assert.ok(knowledge.ok && knowledge.value.ok && knowledge.value.ks?.ok, 'normal candidate retains real KS health');
+    owned.add(knowledge.value.ks.pid); collectRuntimePids();
+    const settings = await page.evaluate(() => window.dsGui.getSettings());
+    assert.ok(resolve(settings.workspaceRoot).toLowerCase().startsWith(join(root, 'home').toLowerCase()), 'default workspace is synthetic home');
+    mark('callback-start');
+    await task({ page, root, appDir });
+    mark('callback-complete');
+  } catch (error) {
+    failure ||= error;
+    if (page && !page.isClosed()) await page.screenshot({ path: join(root, 'failure.png') }).catch(screenshotError => { mark('screenshot-failed', { message: screenshotError.message }); });
+  } finally {
+    collectRuntimePids();
+    if (page && !page.isClosed()) {
+      try { const reply = await request('/v1/dsh/plugin-api/api/juscite-knowledge/status', 'POST', {}); if (reply.ok && reply.value.ks?.pid) owned.add(reply.value.ks.pid); }
+      catch (error) { mark('last-KS-observation-unavailable', { message: error.message }); }
+    }
+    if (!childClosed) {
+      // Native Electron45.5 DevToolsManagerDelegate handles Browser.close by
+      // Browser::Quit(), so real before-quit awaits maintenance/runtime disposal.
+      if (cdp) void cdp.send('Browser.close').catch(error => { mark('quit-channel-closed', { message: error.message }); });
+      let timer;
+      try { await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('owned candidate did not quit within existing15s shutdown grace')), 15000); })]); }
+      catch (error) {
+        failure ||= error;
+        // Emergency cleanup of this exact spawned tree only; never image-name kill.
+        if (!childClosed && child.pid) { const result = spawnSync(join(env.SystemRoot || env.WINDIR, 'System32/taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { env, windowsHide: true, encoding: 'utf8', timeout: 10000 }); mark('owned-emergency-kill', { status: result.status }); }
+        await closed;
+      } finally { clearTimeout(timer); }
+    }
+    for (const pid of owned) {
+      // Historical PIDs may have been reused during a long UI run. Never kill
+      // a PID from a log; emergency termination above uses only the live owned tree.
+      if (alive(pid)) failure ||= Error('recorded runtime/KS PID remains present after app close; ownership must be checked: ' + pid);
+    }
+    if (child.exitCode !== 0) failure ||= Error('candidate exited ' + child.exitCode + ' (' + child.signalCode + ')');
+    writeFileSync(join(root, 'candidate.stdout.log'), stdout); writeFileSync(join(root, 'candidate.stderr.log'), stderr);
+    writeFileSync(join(root, 'lifecycle.json'), JSON.stringify({ appDir, pid: child.pid, ownedPids: [...owned], exitCode: child.exitCode, failure: failure?.message, events }, null, 2));
+  }
+  if (failure) throw failure;
+  return { root };
+}
