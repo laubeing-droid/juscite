@@ -293,6 +293,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-workspace/client', factory: fun
               current.ruleLineage&&h('p',{className:'juscite-privacy-help'},'本轮已冻结全局、上下文及来源规则版本；更改规则不会改动在审材料。'),
               current.status === 'failed' && h('p', { role: 'alert', className: 'juscite-privacy-error' }, privacyMessages[current.error] || '本机复核未完成，未提供交付文件。请核对引擎与材料后重新提交。'),
               current.reviewUrl && button(textMode?'打开正文本机复核':'打开原格式本机复核', () => run(() => openPrivacyUrl(current.reviewUrl)), { className: 'juscite-privacy-button primary' }),
+              sourceId&&current.status==='review_required'&&current.outputMode!=='irreversible-visual-burn'&&h(PrivacyReviewDecisions,{source:{id:sourceId,reviewRef:current.documentId},enabled,onPaused:setNotice}),
               active && button(textMode?'取消当前正文任务':'取消当前文件任务', () => run(async () => { await sourceAction('job-cancel','document-cancel');await refreshPrivacy(); setNotice('任务已取消，本机复核进程已退出。') })),
               button('刷新文件任务', () => run(()=>sourceAction('job-review','document-status'))),
               sourceId&&['interrupted','cancelled','failed','done'].includes(current.status)&&button('重新打开本机复核',()=>run(async()=>consumeSource(await privacyRequest('source-review',{id:sourceId,restart:true,ruleContextId:contextId||null}))),{disabled:busy||!enabled}),
