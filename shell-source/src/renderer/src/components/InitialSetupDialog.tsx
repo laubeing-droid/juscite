@@ -38,6 +38,7 @@ export function InitialSetupDialog(): ReactElement {
   const { t } = useTranslation('settings')
   const initialSetupMode = useChatStore((s) => s.initialSetupMode)
   const closeInitialSetup = useChatStore((s) => s.closeInitialSetup)
+  const setRoute = useChatStore((s) => s.setRoute)
   const applyI18n = useChatStore((s) => s.applyI18nFromSettings)
   const reloadUiSettings = useChatStore((s) => s.reloadUiSettings)
   const probeRuntime = useChatStore((s) => s.probeRuntime)
@@ -146,11 +147,18 @@ export function InitialSetupDialog(): ReactElement {
     }
   }
 
+  const localPrivacyEntry = (
+    <button type="button" onClick={() => { handleClose(); setRoute('desensitize') }} className="mt-4 w-full rounded-lg bg-ds-ink px-4 py-3 text-sm font-semibold text-ds-main transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ds-ink">
+      {t('firstRunLocalPrivacy')}
+    </button>
+  )
+
   if (!form) {
     return (
       <div className="ds-no-drag fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4 backdrop-blur-md dark:bg-black/70">
         <div className="rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] px-5 py-4 text-sm text-ds-muted shadow-panel backdrop-blur-xl">
           {t('loading')}
+          {localPrivacyEntry}
         </div>
       </div>
     )
@@ -201,6 +209,7 @@ export function InitialSetupDialog(): ReactElement {
           <p className="mt-2.5 text-sm leading-6 text-slate-500 dark:text-slate-400 sm:text-[15px]">
             {t('firstRunSubtitle')}
           </p>
+          {localPrivacyEntry}
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:space-y-5 sm:px-7 sm:py-6">
