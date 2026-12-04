@@ -76,8 +76,8 @@ process.on('exit', () => { try { rmSync(SHELL_BUILD, { recursive: true, force: t
   check('W1-no-raw-proxy', 'skill:list 不再是 runtime proxy 裸代理（源+产物双读：put(\'skill:list\', proxy(…) 接线形状零命中）',
     !srcIpc.includes("put('skill:list', proxy(") && !outIpc.includes("'skill:list', runtimeProxy") && !outIpc.includes("put('skill:list', proxy("),
     `src=${!srcIpc.includes("put('skill:list', proxy(")}`);
-  check('W2-channels-unchanged', 'skill:list/read-file/save-file 三通道白名单原位且总数不变（#103 后基线 93）',
-    invokeChannels.includes('skill:list') && invokeChannels.includes('skill:read-file') && invokeChannels.includes('skill:save-file') && invokeChannels.length === 93,
+  check('W2-channels-unchanged', 'skill:list/read-file/save-file 三通道原位；现行全表100=本轮前99+本机脱敏目录选择器1',
+    invokeChannels.includes('skill:list') && invokeChannels.includes('skill:read-file') && invokeChannels.includes('skill:save-file') && invokeChannels.length === 100,
     `len=${invokeChannels.length}`);
   // 字段对齐 W3：main 内联 SkillListItem 声明与 shared/ds-gui-api.ts SkillListItem 键集一致。
   const sharedSrc = read(join(SHELL, 'src', 'shared', 'ds-gui-api.ts'));

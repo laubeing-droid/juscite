@@ -86,7 +86,7 @@ shell-source/                         # 新建，未另开仓
 
 <!-- LEDGER:START -->
 
-总计 **91** 个 invoke 通道：**R 61** / **S 21** / **D 9**；事件通道 **7** 个。
+总计 **100** 个 invoke 通道：**R 73** / **S 21** / **D 6**；事件通道 **7** 个。
 
 R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧禁直连，总纲 1 无例外）；D = 响亮桩，按 2026-11-17 裁定顺延到指定批次（不计入 R1a 收口）。
 
@@ -96,6 +96,16 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 |---|---|---|
 | `settings:get` | R | main/ipc.ts |
 | `settings:set` | R | main/ipc.ts |
+
+#### 族 app（5/5 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `app:cache:state` | R | main/ipc.ts |
+| `app:cache:clear` | R | main/ipc.ts |
+| `app:bundled-notices` | R | main/ipc.ts |
+| `app:audit-action` | R | main/ipc.ts |
+| `app:version` | R | main/ipc.ts |
 
 #### 族 runtime（4/4 已恢复）
 
@@ -166,13 +176,21 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `skill:import` | D | 顺延：B4 技能 |
 | `skill:open-root` | R | main/ipc.ts |
 
-#### 族 deepseek（0/3 已恢复）
+#### 族 deepseek（3/3 已恢复）
 
 | 通道 | 态 | 落点 |
 |---|---|---|
-| `deepseek:config:read` | D | 顺延：C3 文档族 |
-| `deepseek:config:write` | D | 顺延：C3 文档族 |
-| `deepseek:config:open-dir` | D | 顺延：C3 文档族 |
+| `deepseek:config:read` | R | main/ipc.ts |
+| `deepseek:config:write` | R | main/ipc.ts |
+| `deepseek:config:open-dir` | R | main/ipc.ts |
+
+#### 族 anonymizer（3/3 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `anonymizer:configuration:get` | R | main/ipc.ts |
+| `anonymizer:configuration:set` | R | main/ipc.ts |
+| `anonymizer:configuration:pick-directory` | R | main/ipc.ts |
 
 #### 族 mcp（0/1 已恢复）
 
@@ -187,7 +205,7 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `editor:list` | R | main/ipc.ts |
 | `editor:open-path` | R | main/ipc.ts |
 
-#### 族 file（13/13 已恢复）
+#### 族 file（14/14 已恢复）
 
 | 通道 | 态 | 落点 |
 |---|---|---|
@@ -200,6 +218,7 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `file:create-workspace` | R | main/ipc.ts |
 | `file:create-workspace-directory` | R | main/ipc.ts |
 | `file:save-workspace-clipboard-image` | R | main/ipc.ts |
+| `file:save-workspace-file-as` | R | main/ipc.ts |
 | `file:rename-workspace-entry` | R | main/ipc.ts |
 | `file:delete-workspace-entry` | R | main/ipc.ts |
 | `file:watch-workspace` | R | main/ipc.ts |
@@ -221,13 +240,12 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | `write:inline-completion-debug:list` | R | main/ipc.ts |
 | `write:inline-completion-debug:clear` | R | main/ipc.ts |
 
-#### 族 templates（4/4 已恢复）
+#### 族 templates（3/3 已恢复）
 
 | 通道 | 态 | 落点 |
 |---|---|---|
 | `templates:list` | R | main/ipc.ts |
 | `templates:save` | R | main/ipc.ts |
-| `templates:save-source` | R | main/ipc.ts |
 | `templates:delete` | R | main/ipc.ts |
 
 #### 族 document（0/1 已恢复）
@@ -264,12 +282,6 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 | 通道 | 态 | 落点 |
 |---|---|---|
 | `notification:turn-complete` | R | main/ipc.ts |
-
-#### 族 app（1/1 已恢复）
-
-| 通道 | 态 | 落点 |
-|---|---|---|
-| `app:version` | R | main/ipc.ts |
 
 #### 族 gui（4/4 已恢复）
 
@@ -315,6 +327,18 @@ R = 已恢复（真实实现）；S = 响亮桩，等 runtime 建路由（壳侧
 |---|---|---|
 | `diagnostics:collect` | R | main/ipc.ts |
 | `diagnostics:export` | R | main/ipc.ts |
+
+#### 族 maintenance（1/1 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `maintenance:state` | R | main/ipc.ts |
+
+#### 族 backup（1/1 已恢复）
+
+| 通道 | 态 | 落点 |
+|---|---|---|
+| `backup:action` | R | main/ipc.ts |
 
 #### 事件通道（7，全部在 B0-R1a 恢复）
 
