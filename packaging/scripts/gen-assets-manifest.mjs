@@ -31,6 +31,7 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const p = (...seg) => join(REPO, ...seg);
 const ASSETS_SRC = p('packaging', 'assets-src');
 const ANONYMIZER_SRC = p('vendor', 'anonymizer-runtime');
+const LAWS_SRC = p('vendor', 'law-data-subset');
 const APP_DIR = p('packaging', 'out', 'app-dir');
 const APP_RES = join(APP_DIR, 'resources');
 const HASHES = p('packaging', 'hashes');
@@ -67,6 +68,7 @@ const isCache = (full) => full.split(sep).includes('__pycache__') || full.toLowe
 /** assets-src 仓库相对路径 → app-dir 分发面路径（映射规则见头注） */
 function appDirFaceOf(assetsRepoRel) {
   if (assetsRepoRel.startsWith('vendor/anonymizer-runtime/')) return join(APP_RES, assetsRepoRel.slice('vendor/'.length));
+  if (assetsRepoRel.startsWith('vendor/law-data-subset/')) return join(APP_RES, assetsRepoRel.slice('vendor/'.length));
   const rel = assetsRepoRel.slice('packaging/assets-src/'.length);
   if (rel.startsWith('vendor/')) return join(APP_RES, 'app.asar.unpacked', rel);
   return join(APP_RES, rel);
@@ -76,6 +78,7 @@ function appDirFaceOf(assetsRepoRel) {
 // 【批6-02（issue #16）：error-report.config.json 正本已作废移除（opencode 时代
 // GitHub 自动上报残留，token 空不救不配），盘点根与分发面残件同批撤。】
 const EXTRA_WALK_ROOTS = [
+  join(APP_RES, 'law-data-subset'),
   join(APP_RES, 'anonymizer-runtime'),
   join(APP_RES, 'skills'),
   join(APP_RES, 'document'),
@@ -91,7 +94,7 @@ const EXTRA_WALK_ROOTS = [
 
 function gen() {
   if (!existsSync(ASSETS_SRC)) die('packaging/assets-src 缺失（先完成资产正本拷贝）');
-  const files = [...walkFiles(ASSETS_SRC), ...walkFiles(ANONYMIZER_SRC)].map(toRepoRel).sort();
+  const files = [...walkFiles(ASSETS_SRC), ...walkFiles(ANONYMIZER_SRC), ...walkFiles(LAWS_SRC)].map(toRepoRel).sort();
   if (files.length === 0) die('packaging/assets-src 为空');
   // >50MB 守门：先全量盘点再写册，超限拒收并具名
   const oversize = [];

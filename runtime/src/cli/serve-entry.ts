@@ -180,6 +180,10 @@ function main(): void {
   if (!config.lawMirrorRoot) {
     const here = dirname(fileURLToPath(import.meta.url));
     const candidates = [
+      // The private Node lives in vendor/node-runtime in source and in
+      // resources/node-runtime when packaged. Both share this resource sibling.
+      join(dirname(process.execPath), '..', 'law-data-subset'),
+      join(here, '..', '..', '..', 'vendor', 'law-data-subset'),
       join(here, '..', '..', '..', 'packaging', 'laws-subset', 'law-data-subset'),
       join(here, '..', '..', 'law-data-subset'),
     ];
