@@ -193,9 +193,13 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
     }
   })();
   let outboundGate: PiOutboundGate | undefined;
-  const gatedStream = (call: () => AssistantMessageEventStream): AssistantMessageEventStream => {
+  const isLoopbackEndpoint = (value: string): boolean => {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', '[::1]'].includes(url.hostname);
+  };
+  const gatedStream = (model: Model<Api>, call: (fetch: typeof globalThis.fetch) => AssistantMessageEventStream): AssistantMessageEventStream => {
     try {
-      outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+      if (!isLoopbackEndpoint(model.baseUrl)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
     } catch (err) {
       // StreamFn 合同：不得 throw——闸拒绝收敛为具名错误流（stopReason error，
       // errorMessage=policy_blocked 消息），agent-loop 正常落 error 结算。
@@ -216,7 +220,13 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
       stream.end(blocked);
       return stream;
     }
-    return call();
+    return call(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
+      // Recheck the actual SDK request (including retries); a local endpoint may
+      // never redirect a prompt or credential to another destination.
+      return globalThis.fetch(input, { ...init, redirect: 'error' });
+    });
   };
   const provider = createProvider({
     id: providerId,
@@ -233,8 +243,8 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
     },
     models: chatModels,
     api: {
-      stream: (model, context, options) => gatedStream(() => impl.stream(model, context, options)),
-      streamSimple: (model, context, options) => gatedStream(() => impl.streamSimple(model, context, options)),
+      stream: (model, context, options) => gatedStream(model, fetch => impl.stream(model, context, { ...options, fetch })),
+      streamSimple: (model, context, options) => gatedStream(model, fetch => impl.streamSimple(model, context, { ...options, fetch })),
     },
   });
   const models = createModels();
