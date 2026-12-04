@@ -146,7 +146,11 @@ export function WorkspaceFileTreePanel({
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
       >
         {rows.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[12px] text-ds-faint">正在读取目录…</div>
+          error ? null : (
+            <div className="px-4 py-8 text-center text-[12px] text-ds-faint">
+              {childrenByDir.has(workspaceRoot) ? '文件夹为空' : '正在读取目录…'}
+            </div>
+          )
         ) : (
           <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
             <div style={{ transform: `translateY(${firstIndex * ROW_HEIGHT}px)` }}>
