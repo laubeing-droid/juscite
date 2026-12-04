@@ -350,6 +350,7 @@ async function sectionProtocols() {
     } catch (err) {
       streamErr = err;
     }
+    console.log(`PROTOCOL_RESULT ${c.endpointFormat} ${String(streamErr?.errorMessage ?? streamErr?.message ?? '').slice(0, 500)}`);
     const hit = captured[captured.length - 1];
     check(`${c.label}-request-issued`, captured.length > capturedBefore, `captures=${capturedBefore}->${captured.length}`);
     check(`${c.label}-path`, hit?.url === c.expectPath, `captured=${hit?.url} expect=${c.expectPath}`);
