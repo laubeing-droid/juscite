@@ -7,8 +7,8 @@
  * {slots, locale, effect, inject, get} → apply。单插件失败具名入
  * window.__JUSCITE_SLOTS_DEBUG__，不拦其余（§2.2 同构）。
  * 生命周期（PIT #84）：slot 移除句柄与 effect disposer 按插件收集——apply
- * 失败逆序回滚本插件已创建资源；成功句柄上交会话域（sessionDisposers），
- * thread 切换经 resetClientSession 逆序清理并清空 slot 注册表。
+ * 失败逆序回滚本插件已创建资源；成功后仅 session slot 与默认 effect 句柄
+ * 上交会话域，thread 切换保留 application slot。
  *
  * ctx.slots 两段式与生态形状逐位一致（dsh-context@0.86.0 实录）：
  *   ctx.slots.inject(key, () => ctx.slots.register({name, id, order, ...}, factory))
@@ -55,13 +55,13 @@ export interface SlotsBootDebug {
 
 const injectedPlugins = new Set<string>()
 
-/** 成功插件的生命周期句柄（slot 移除 + effect disposer；会话域卸载时逆序消费
+/** 成功插件的会话生命周期句柄（session slot 移除 + 默认 effect disposer；逆序消费
  * ——PIT #84：原实现 effect 清理函数只收集从不执行、slot 移除句柄不收集，
  * 失败插件的页面/动作与定时器等 effect 残留）。 */
 const sessionDisposers: Array<() => void> = []
 
 /** 会话域卸载（AppShell thread 切换调用）：effect/slot 句柄逆序清理 + slot
- * 注册表清空。单个 disposer 异常不拦卸载（与宿主 disposer 语义同构）。 */
+ * 会话域注册清空。单个 disposer 异常不拦卸载（与宿主 disposer 语义同构）。 */
 export function resetClientSession(): void {
   for (let i = sessionDisposers.length - 1; i >= 0; i--) {
     try {
@@ -122,7 +122,7 @@ interface Registration {
 }
 
 /** 组装 client ctx（inject 白名单外 = 空脸；get = undefined，生态插件自守卫）。 */
-function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<string, unknown> {
+function buildClientCtx(pluginId: string, disposers: Array<() => void>, pluginSessionDisposers: Array<() => void>): Record<string, unknown> {
   const locale = buildLocaleFace()
   return {
     slots: {
@@ -156,6 +156,7 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<
         // PIT #84：slot 移除句柄自动入生命周期句柄集（原实现只交插件自持、
         // 失败回滚找不到它，已注册 slot 在失败后仍可见）。
         disposers.push(remove)
+        if (decl.scope !== 'application') pluginSessionDisposers.push(remove)
         return remove
       },
       inject: (_slotName: string, registrar: () => unknown) => registrar()
@@ -163,7 +164,7 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>): Record<
     locale,
     effect: (fn: () => (() => void) | void, _name?: string) => {
       const disposer = fn()
-      if (typeof disposer === 'function') disposers.push(disposer)
+      if (typeof disposer === 'function') { disposers.push(disposer); pluginSessionDisposers.push(disposer) }
     },
     inject: (_names: string[], cb: (face: Record<string, unknown>) => void) => {
       cb({})
@@ -271,8 +272,9 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
     }
     if (typeof row.code !== 'string' || !row.code) continue
     // PIT #84：按插件独立生命周期句柄——apply 失败逆序清理已创建资源
-    // （slot 移除 + effect disposer），成功句柄上交会话域（sessionDisposers）。
+    // （全部 slot 移除 + effect disposer），成功仅上交会话域句柄。
     const pluginDisposers: Array<() => void> = []
+    const pluginSessionDisposers: Array<() => void> = []
     try {
       const before = loaderRegisteredIds()
       await injectBundleScript(row.plugin, row.code)
@@ -283,8 +285,8 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
         throw new Error(`bridge_plugin_failed: module '${moduleId}' exports no apply`)
       }
       const pluginId = typeof mod.name === 'string' && mod.name ? mod.name : moduleId
-      mod.apply(buildClientCtx(pluginId, pluginDisposers))
-      sessionDisposers.push(...pluginDisposers)
+      mod.apply(buildClientCtx(pluginId, pluginDisposers, pluginSessionDisposers))
+      sessionDisposers.push(...pluginSessionDisposers)
       applied.push(moduleId)
     } catch (err) {
       for (let i = pluginDisposers.length - 1; i >= 0; i--) {
