@@ -31,6 +31,7 @@ const argOf = (name, def) => {
   return i >= 0 ? args[i + 1] : def;
 };
 const runtimeDist = argOf('--runtime-dist', 'runtime/dist');
+const onlyProtocol = argOf('--only-protocol');
 const distUrl = pathToFileURL(join(REPO_ROOT, runtimeDist)).href;
 const imp = (rel) => import(`${distUrl}/${rel}.js`);
 
@@ -325,7 +326,9 @@ async function sectionProtocols() {
     { label: 'C3-messages', endpointFormat: 'messages', expectPath: '/v1/messages?beta=true', expectAuth: null, expectXKey: key, expectAnthropicVersion: true, toolNamesOf: (hit) => (hit?.toolsRaw ?? []).map((t) => t?.name) },
   ];
   const apiOf = { chat_completions: 'openai-completions', responses: 'openai-responses', messages: 'anthropic-messages' };
-  for (const c of cases) {
+  const selected = onlyProtocol ? cases.filter(c => c.endpointFormat === onlyProtocol) : cases;
+  if (!selected.length) throw new Error(`unknown synthetic protocol: ${onlyProtocol}`);
+  for (const c of selected) {
     const settings = { baseUrl: base, apiKey: key, model: 'synthetic-model', endpointFormat: c.endpointFormat };
     const bundle = createPiModels(settings, catalogOf('synthetic-model'));
     const models = await bundle.ensureModels();
@@ -350,7 +353,7 @@ async function sectionProtocols() {
     } catch (err) {
       streamErr = err;
     }
-    console.log(`PROTOCOL_RESULT ${c.endpointFormat} ${String(streamErr?.errorMessage ?? streamErr?.message ?? '').slice(0, 500)}`);
+    console.log(`PROTOCOL_RESULT ${c.endpointFormat} stopReason=${streamErr?.stopReason ?? 'unknown'} ${String(streamErr?.errorMessage ?? streamErr?.message ?? '').slice(0, 500)}`);
     const hit = captured[captured.length - 1];
     check(`${c.label}-request-issued`, captured.length > capturedBefore, `captures=${capturedBefore}->${captured.length}`);
     check(`${c.label}-path`, hit?.url === c.expectPath, `captured=${hit?.url} expect=${c.expectPath}`);
@@ -363,6 +366,7 @@ async function sectionProtocols() {
     check(`${c.label}-tool-schema`, names.includes('synthetic_tool') && (hit.toolShape ?? []).length > 0, `tools=${JSON.stringify(names)} shape=${JSON.stringify(hit?.toolShape)}`);
     check(`${c.label}-error-encoded`, Boolean(streamErr), `stream terminated with error face (synthetic 400)`);
   }
+  if (onlyProtocol) { server.close(); return; }
   // 设置权威解析（纯函数断言，零出网）：#132 口径=带真 key 的配置原值信任
   // （deepseek 地址是真实配置不误过滤）；空 key=具名未配置；DEEPSEEK_API_KEY
   // 裸键通道缺省对齐 DeepSeek 自身端点。
@@ -419,10 +423,13 @@ async function sectionAirplane() {
 // ---------------------------------------------------------------------------
 
 try {
-  await sectionEvents();
-  await sectionProtocols();
-  await sectionAirplane();
-  await sectionNoTools();
+  if (onlyProtocol) await sectionProtocols();
+  else {
+    await sectionEvents();
+    await sectionProtocols();
+    await sectionAirplane();
+    await sectionNoTools();
+  }
 } catch (err) {
   fail += 1;
   console.log(`FAIL probe-crashed :: ${err?.stack ?? err}`);
