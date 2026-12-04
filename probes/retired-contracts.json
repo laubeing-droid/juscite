@@ -826,11 +826,11 @@
           "description": "#81 密文投递：prompt+cipher 落库、grant 一次性消费、view 状态投影（fileCount=1）",
           "sourceLine": 374,
           "notCountedAsLegacyPass": true,
-          "status": "active",
+          "status": "partial",
           "currentAssertions": [
             "probe-b4b-privacy-vault.mjs:P-pending-new-row"
           ],
-          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+          "reason": "Named current encryption/delivery invariant is measured, but old grant/source/rule payload semantics are not fully equivalent. Current global rules are in the explicit independent file; no all-file encryption claim."
         },
         {
           "id": "pending/grant-once",
@@ -1018,11 +1018,11 @@
           "description": "#91 export → ok（.lvrules 自动补扩展名 + 计数在案）",
           "sourceLine": 464,
           "notCountedAsLegacyPass": true,
-          "status": "active",
+          "status": "partial",
           "currentAssertions": [
             "probe-b4b-privacy-vault.mjs:P-package-encrypted"
           ],
-          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+          "reason": "Named current encryption/delivery invariant is measured, but old grant/source/rule payload semantics are not fully equivalent. Current global rules are in the explicit independent file; no all-file encryption claim."
         },
         {
           "id": "export/frame",
@@ -1156,11 +1156,11 @@
           "description": "密文库（db/-wal/-shm 拼接）字节级扫描：规则值与 prompt 明文零残留",
           "sourceLine": 558,
           "notCountedAsLegacyPass": true,
-          "status": "active",
+          "status": "partial",
           "currentAssertions": [
             "probe-b4b-privacy-vault.mjs:P-pending-no-original-in-SQL-WAL"
           ],
-          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+          "reason": "Named current encryption/delivery invariant is measured, but old grant/source/rule payload semantics are not fully equivalent. Current global rules are in the explicit independent file; no all-file encryption claim."
         },
         {
           "id": "db/cipher-present",
@@ -1861,6 +1861,930 @@
             "probe-c3-redaction.mjs:P-initial-review-not-delivery",
             "probe-c3-redaction.mjs:P-no-original-extra-fields",
             "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        }
+      ]
+    },
+    "probe-m06-redaction.mjs": {
+      "oldStaticAssertionSlots": 74,
+      "kind": "real-public-CLI-lifecycle-delta",
+      "assertions": [
+        {
+          "id": "build/fresh",
+          "sourceLine": 123,
+          "notCountedAsLegacyPass": true,
+          "description": "HEAD 源码临时 tsc 构建成功（exit 0）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "mount/count",
+          "sourceLine": 227,
+          "notCountedAsLegacyPass": true,
+          "description": "路由表 == 88（core 65 + C2 2 + audit 4【批5-02 export】+ redaction 17；T08 退役 −3，#103）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "mount/first99-sha",
+          "sourceLine": 228,
+          "notCountedAsLegacyPass": true,
+          "description": "前 92 条 sha == 基线（I-1 逐位不变）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "mount/tail-pos",
+          "sourceLine": 233,
+          "notCountedAsLegacyPass": true,
+          "description": "redaction 17 条逐位追加在 audit 段之后：[71..87]（audit 4 行=[67..70]，含批5-02 export）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "pick/register",
+          "sourceLine": 246,
+          "notCountedAsLegacyPass": true,
+          "description": "#62 pick 登记：文本源入库、sha256 与盘上一致",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "pick/pdf-named-unsupported",
+          "sourceLine": 250,
+          "notCountedAsLegacyPass": true,
+          "description": "页面域源（.pdf）具名 unsupported 拒收（redaction-ocr.exe 未接线，不静默）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "pick/missing-blocked",
+          "sourceLine": 252,
+          "notCountedAsLegacyPass": true,
+          "description": "路径不存在 → blocked 具名",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "pick/idempotent",
+          "sourceLine": 256,
+          "notCountedAsLegacyPass": true,
+          "description": "同哈希重复 pick 幂等（复用已登记源）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "sources/list-metadata",
+          "sourceLine": 260,
+          "notCountedAsLegacyPass": true,
+          "description": "#63 源台账：元数据面（无 content/无内部路径字段）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "pick/bad-input",
+          "sourceLine": 265,
+          "notCountedAsLegacyPass": true,
+          "description": "缺 paths → validation_error",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "startsource/notfound",
+          "sourceLine": 267,
+          "notCountedAsLegacyPass": true,
+          "description": "未知源 startSource → not_found(404)",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "start/accepted",
+          "sourceLine": 270,
+          "notCountedAsLegacyPass": true,
+          "description": "#66 startSource → 任务入队（source processing + job queued/processing）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "job/needs-review",
+          "sourceLine": 278,
+          "notCountedAsLegacyPass": true,
+          "description": "任务收敛 needs_review（phase review_required + 3 页介质 + blockmask 策略在案）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "review/get",
+          "sourceLine": 285,
+          "notCountedAsLegacyPass": true,
+          "description": "#71 review：页数 + 候选草案（EMAIL_1/PHONE_1 在案，enabled 初值 true）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/page-draft",
+          "sourceLine": 290,
+          "notCountedAsLegacyPass": true,
+          "description": "#72 页面评审介质（draft）：第 1 页含假名 token",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/page-bad",
+          "sourceLine": 294,
+          "notCountedAsLegacyPass": true,
+          "description": "页码越界/0 → validation_error",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/page-final-early",
+          "sourceLine": 297,
+          "notCountedAsLegacyPass": true,
+          "description": "finalize 前取最终页 → conflict 具名",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/thumbnail",
+          "sourceLine": 300,
+          "notCountedAsLegacyPass": true,
+          "description": "#73 缩略：文本介质缩略（具名非视觉，preview ≤160 + contentChars）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/save",
+          "sourceLine": 308,
+          "notCountedAsLegacyPass": true,
+          "description": "#74 复核草案保存（全量替换语义，原版同构）：7 项在案、显式禁用不计 newlyDisabled",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/save-persisted",
+          "sourceLine": 313,
+          "notCountedAsLegacyPass": true,
+          "description": "草案持久化（EMAIL_1 enabled=false；DATE_1 replacement=[日期]）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/save-omit-disable",
+          "sourceLine": 316,
+          "notCountedAsLegacyPass": true,
+          "description": "未提交的既有 enabled 候选 → 置 disabled + 记 delete_false_positive（原版 newlyDisabled 同构）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/save-restore",
+          "sourceLine": 319,
+          "notCountedAsLegacyPass": true,
+          "description": "重新提交恢复 ORG_1 enabled（后续烧录面确定性）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/save-bad",
+          "sourceLine": 321,
+          "notCountedAsLegacyPass": true,
+          "description": "未知候选 id → validation_error 具名",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/decision",
+          "sourceLine": 326,
+          "notCountedAsLegacyPass": true,
+          "description": "#75 误报决定（occurrence 全功能）→ ok",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/decision-bad-reason",
+          "sourceLine": 333,
+          "notCountedAsLegacyPass": true,
+          "description": "非法 reason → validation_error",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/decision-rule-scope-unwired-503",
+          "sourceLine": 334,
+          "notCountedAsLegacyPass": true,
+          "description": "规则作用域（global）sink 未接线（本探针 redaction 单挂不接 privacy）→ 具名 503 capability_unavailable（宿主装配缺失 fail-closed；三作用域回接全链见 probe-m06-privacy-rule-wiring）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "finalize/final-preview",
+          "sourceLine": 338,
+          "notCountedAsLegacyPass": true,
+          "description": "#69 finalize：最终预览生成（phase final_preview + 派生 sha256 在案）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/residual-handle",
+          "sourceLine": 343,
+          "notCountedAsLegacyPass": true,
+          "description": "残留说明 = 句柄级（evaluated:false + reportHandle；红线不读 report 内容，具名不冒充已复检）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "return-to-review/back",
+          "sourceLine": 348,
+          "notCountedAsLegacyPass": true,
+          "description": "#76 returnToReview：phase 退回 review_required（preview 派生弃置，源 latest 清空）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "finalize/re-finalize",
+          "sourceLine": 351,
+          "notCountedAsLegacyPass": true,
+          "description": "退回后可重新 finalize（phase final_preview 再次在案）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "review/page-final-burn",
+          "sourceLine": 357,
+          "notCountedAsLegacyPass": true,
+          "description": "最终页装配：enabled 候选烧录（PHONE_1→█、DATE_1→[日期]）、disabled 保留（EMAIL_1 可回填）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "confirm/ready",
+          "sourceLine": 362,
+          "notCountedAsLegacyPass": true,
+          "description": "#70 confirm：任务 ready + 派生 final + 源 ready",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "confirm/source-ready",
+          "sourceLine": 365,
+          "notCountedAsLegacyPass": true,
+          "description": "源状态随确认收敛 ready（latestDerivativeId 在案）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "confirm/temp-cleaned",
+          "sourceLine": 368,
+          "notCountedAsLegacyPass": true,
+          "description": "确认后临时件清理（评审页目录已删，原版 cleanTemporaryArtifacts 同构）",
+          "status": "historical",
+          "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
+          "currentAssertions": [
+            "probe-175-privacy-scopes.mjs:actual-public-CLI-applies-all-three-scopes"
+          ]
+        },
+        {
+          "id": "export/ok",
+          "sourceLine": 372,
+          "notCountedAsLegacyPass": true,
+          "description": "#78 派生导出：无扩展名自动补 .txt + 逐字节 sha256 复核通过",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "export/precheck-tamper",
+          "sourceLine": 376,
+          "notCountedAsLegacyPass": true,
+          "description": "导出前派生完整性复核（此处尚未篡改 → 第二次导出同样 ok）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "integrity/export-tamper-named",
+          "sourceLine": 383,
+          "notCountedAsLegacyPass": true,
+          "description": "完整性失败具名拒绝：派生被篡改 → 导出 409 具名（不静默放行）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "integrity/confirm-after-ready",
+          "sourceLine": 386,
+          "notCountedAsLegacyPass": true,
+          "description": "已确认任务重复 confirm → conflict（状态机门）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "integrity/restore",
+          "sourceLine": 388,
+          "notCountedAsLegacyPass": true,
+          "description": "篡改还原（探针材料自清理）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "cancel/terminal-409",
+          "sourceLine": 391,
+          "notCountedAsLegacyPass": true,
+          "description": "终态任务取消 → conflict 具名（不可取消状态）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "scrub/c3-face-intact",
+          "sourceLine": 395,
+          "notCountedAsLegacyPass": true,
+          "description": "C3 文本 scrub 面零回归：POST jobs → done（桩引擎输出含 token）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "integrity/source-changed-named",
+          "sourceLine": 408,
+          "notCountedAsLegacyPass": true,
+          "description": "完整性失败具名拒绝启动任务：来源快照哈希不一致 → failed source_changed（不静默跳过校验）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "integrity/snapshot-restore",
+          "sourceLine": 411,
+          "notCountedAsLegacyPass": true,
+          "description": "来源快照还原（sha 与登记一致）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "events/stage-sequence",
+          "sourceLine": 422,
+          "notCountedAsLegacyPass": true,
+          "description": "pipeline_stage 承载全阶段进度（queued→verify_source→scrub→review_required→final_preview→ready）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "events/progress-fields",
+          "sourceLine": 425,
+          "notCountedAsLegacyPass": true,
+          "description": "进度字段在案（current/total/message/status）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "document/notfound",
+          "sourceLine": 452,
+          "notCountedAsLegacyPass": true,
+          "description": "未知文书 → not_found（钩子已接，查无此件）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "document/start",
+          "sourceLine": 456,
+          "notCountedAsLegacyPass": true,
+          "description": "#67 document:start → 文书源入账 + 任务入队（经桥接缝读插件侧同路径库）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "document/job-converges",
+          "sourceLine": 463,
+          "notCountedAsLegacyPass": true,
+          "description": "文书源任务收敛 needs_review",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "document/dedupe",
+          "sourceLine": 466,
+          "notCountedAsLegacyPass": true,
+          "description": "同内容再启动幂等（sha 去重复用同源）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "document/new-version-new-source",
+          "sourceLine": 471,
+          "notCountedAsLegacyPass": true,
+          "description": "内容变更 → 新源（原版语义），同源不误复用",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "document/old-stale",
+          "sourceLine": 474,
+          "notCountedAsLegacyPass": true,
+          "description": "旧源标记 stale（原版 stale-marking 同构）",
+          "status": "partial",
+          "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:source-fact-stored-in-existing-DB",
+            "probe-175-privacy-control.mjs:tampered-source-cannot-collect",
+            "probe-m06-redaction.mjs:P-input-copy-is-owned"
+          ]
+        },
+        {
+          "id": "dispose/restore",
+          "sourceLine": 489,
+          "notCountedAsLegacyPass": true,
+          "description": "disposeModule 后还原（dispose 快照=mount 88−redaction 17=71；audit/entries 在 [67]）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "timeout/named-failed",
+          "sourceLine": 514,
+          "notCountedAsLegacyPass": true,
+          "description": "超时可注入短值：timeoutMs=900 + 慢桩 → failed 具名 \"timed out after 900ms\"（缺省 30min 语义可测）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "timeout/audited",
+          "sourceLine": 517,
+          "notCountedAsLegacyPass": true,
+          "description": "失败落 M19 哈希链（redaction.job.failed）",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "cancel/running",
+          "sourceLine": 540,
+          "notCountedAsLegacyPass": true,
+          "description": "中途态在案（phase=scrub，慢桩引擎运行中）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "cancel/accepted",
+          "sourceLine": 542,
+          "notCountedAsLegacyPass": true,
+          "description": "#68 cancel 受理（受理响应为任务行，非错误）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "cancel/converged",
+          "sourceLine": 548,
+          "notCountedAsLegacyPass": true,
+          "description": "取消后状态收敛 cancelled（phase/cancelledAt/cancelRequested，子进程已被 kill）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "cancel/source-recomputed",
+          "sourceLine": 551,
+          "notCountedAsLegacyPass": true,
+          "description": "源状态回算（无派生 → none；原版 cancelled 语义同构）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "cancel/terminal-409",
+          "sourceLine": 554,
+          "notCountedAsLegacyPass": true,
+          "description": "已取消任务再取消 → conflict",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "failclosed/scrub-503",
+          "sourceLine": 570,
+          "notCountedAsLegacyPass": true,
+          "description": "无 packageRoot → C3 面 503 capability_unavailable（fail-closed）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "failclosed/pick-still-works",
+          "sourceLine": 573,
+          "notCountedAsLegacyPass": true,
+          "description": "pick 登记面不依赖引擎（检查登记照常）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "failclosed/startsource-503",
+          "sourceLine": 575,
+          "notCountedAsLegacyPass": true,
+          "description": "无 packageRoot → startSource 503 具名",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "failclosed/no-ledger-row",
+          "sourceLine": 577,
+          "notCountedAsLegacyPass": true,
+          "description": "fail-closed 不产生半截任务台账（任务数不增）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "failclosed/review-404",
+          "sourceLine": 579,
+          "notCountedAsLegacyPass": true,
+          "description": "未知任务复核 → not_found(404)",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "audit/chain-ok",
+          "sourceLine": 593,
+          "notCountedAsLegacyPass": true,
+          "description": "审计链完好（hash chain verify ok:true）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "audit/kinds-present",
+          "sourceLine": 594,
+          "notCountedAsLegacyPass": true,
+          "description": ", `全链审计 kind 在案（${wanted.join(' / ')}）`,",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/ready",
+          "sourceLine": 630,
+          "notCountedAsLegacyPass": true,
+          "description": "stub runtime 起服就绪（JUSCITE_READY）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/pick-200",
+          "sourceLine": 635,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP pick → 200 登记",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/start-200",
+          "sourceLine": 637,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP startSource（带 threadId）→ 200 入队",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/review-200",
+          "sourceLine": 643,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP review → 200（页 + 候选）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/finalize-confirm",
+          "sourceLine": 646,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP finalize+confirm → phase ready",
+          "status": "partial",
+          "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-unsigned-never-delivered",
+            "probe-m06-redaction.mjs:P-fake-file-not-attestation",
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit"
+          ]
+        },
+        {
+          "id": "spawn/export-200",
+          "sourceLine": 648,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP export → 200 + sha256 复核",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/sse-pipeline-stage",
+          "sourceLine": 658,
+          "notCountedAsLegacyPass": true,
+          "description": "SSE 事件面 pipeline_stage 承载任务进度（真 bus；details.jobId 对账）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
+          ]
+        },
+        {
+          "id": "spawn/audit-kinds",
+          "sourceLine": 661,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP 全链审计落账（preview/confirm/export 在案）",
+          "status": "partial",
+          "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
+          "currentAssertions": [
+            "probe-m06-redaction.mjs:P-local-cancel-waits-exit",
+            "probe-m06-redaction.mjs:P-close-owned-gateway-only"
           ]
         }
       ]
