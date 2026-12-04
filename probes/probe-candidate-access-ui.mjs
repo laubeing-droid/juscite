@@ -114,6 +114,9 @@ try {
     const policyPeerAfter = await peer(cases, undefined, peerCookie);
     check('policy-revokes-peer', policyPeerBefore.status === 200 && policyPeerAfter.status === 401, { beforeStatus: policyPeerBefore.status, afterStatus: policyPeerAfter.status });
     await logout(); await loginAttempt(renamed, passwordB, '', true); await loggedIn();
+    await button('← 返回').click();
+    await page.getByRole('tablist', { name: '设置分类', exact: true }).waitFor({ state: 'hidden' });
+    await page.locator('[data-u6-activity-rail]').waitFor();
     await button('应用', page.locator('[data-u6-activity-rail]')).click(); await page.locator('[data-app-drawer-row="plugin:juscite-calculators"]').click();
     const calculate = async () => { await label('诉讼标的额（元）').fill('100000.00'); await button('试算并保存').click(); await page.getByText('试算已保存到本机', { exact: true }).waitFor(); await button('本机历史').click(); };
     const history = async () => (await request('/v1/dsh/plugin-api/api/juscite-calc/history')).value.records;
