@@ -250,6 +250,7 @@ try {
     verify('home-conversion', 'same homepage reads the actual one-of-one converted lead denominator', (await home.innerText()).includes('登记分母 1 · 转化率 100%'))
     await home.getByRole('button', { name: '合成候选法院甲', exact: true }).click()
     await label('按受诉法院精确筛选').waitFor()
+    await page.waitForFunction(() => document.querySelector('input[aria-label="按受诉法院精确筛选"]')?.value === '合成候选法院甲')
     verify('home-court-route', 'actual homepage Top5 navigation supplies the exact registered court filter', await label('按受诉法院精确筛选').inputValue() === '合成候选法院甲')
     await open('juscite-statistics'); await page.getByRole('tab', { name: '历年趋势', exact: true }).click()
     verify('real-statistics', 'normal statistics shows all five dimensions and current registered annual rows', await page.getByRole('tablist', { name: '统计维度' }).getByRole('tab').count() === 5 && await page.getByRole('table', { name: '年度业务明细' }).count() === 1)
