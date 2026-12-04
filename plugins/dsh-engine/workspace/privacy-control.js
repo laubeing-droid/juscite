@@ -6,7 +6,7 @@ import {createPrivacyRulesOwner,PrivacyRulesError,privacyEngineReadiness} from '
 import {createPrivacyVaultCompatibility,encryptRulePackage,decryptRulePackage,PRIVACY_PENDING_PROMPT_MAX,PRIVACY_MAX_SOURCES} from './privacy-vault.js'
 import {mountPrivacySourceRoutes} from './privacy-sources.js'
 import {PRIVACY_PREFIX,privacyRequestOwner} from './privacy.js'
-import {createPrivacyScopes} from './privacy-scopes.js'
+import {createPrivacyScopes,PRIVACY_REVIEW_RULE_TYPES,assertPrivacyWhitelistType} from './privacy-scopes.js'
 
 const fail=(code,status=400)=>{throw new PrivacyRulesError(code,status)}
 const parseIds=value=>{if(!Array.isArray(value)||value.length>PRIVACY_MAX_SOURCES||value.some(id=>typeof id!=='string'||!id))fail('privacy_sources_invalid');return[...new Set(value)]}
@@ -38,8 +38,8 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    restoredReferences:{status:'requires-owner-validation',unavailable:'interrupted/current-review-required',automaticOriginalRecovery:false}}),
   state:()=>({rules:rules.state(),vault:vault.state(),legacyRulesApplied:false,contexts:'encrypted-scoped-rules',ruleScopes:['global','context','source'],pendingResume:'signed-local-deliveries-only',automaticCloudSend:false}),
   readiness:()=>privacyEngineReadiness(documentReview),
-  async listRules(){return{...await rules.list(),scope:'global',legacy:await vault.legacyRules(),dshTextRules:false}},
-  async applyRules(input){const result=await rules.apply(input);audit('privacy.rules.apply','public-cli',{revision:result.revision});return result},
+  async listRules(){return{...await rules.list(),scope:'global',legacy:await vault.legacyRules(),dshTextRules:false,entityTypes:PRIVACY_REVIEW_RULE_TYPES}},
+  async applyRules(input){const{whitelistEntityType,...change}=input;if(change.whitelist?.add?.length)assertPrivacyWhitelistType(whitelistEntityType);const result=await rules.apply(change);audit('privacy.rules.apply','public-cli',{revision:result.revision});return result},
   async preflight(input,request){const ids=parseIds(input.sourceIds||[]),items=[];for(const id of ids){const item=await sources.collect({id},request);items.push(item)}return{ready:items.length>0&&items.every(item=>item.delivery.status==='done'&&item.delivery.deliveryAvailable===true),items,manualReviewRequired:true,automaticCloudSend:false}},
   async exportRules(input){const document=await rules.list();passwordOf(input);audit('privacy.rules.export','encrypted-package',{revision:document.revision});return{format:'lvrules',contentBase64:encryptRulePackage({schema:'juscite-public-rules-v1',document},input.password).toString('base64'),revision:document.revision}},
   async importRules(input){
@@ -50,7 +50,7 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    const previous=await rules.list(),next=document.document
    if(!next||next.schemaVersion!=='custom-rules-v1'||!Array.isArray(next.rules)||!Array.isArray(next.blacklist)||!Array.isArray(next.whitelist))fail('privacy_rule_package_invalid')
    const remove=previous.rules.filter(old=>!next.rules.some(item=>item.id===old.id)).map(item=>item.id),add=next.rules.filter(item=>!previous.rules.some(old=>old.id===item.id)),update=next.rules.filter(item=>previous.rules.some(old=>old.id===item.id))
-   return service.applyRules({revision:input.revision,remove,add,update,blacklist:{add:next.blacklist.filter(item=>!previous.blacklist.includes(item)),remove:previous.blacklist.filter(item=>!next.blacklist.includes(item))},whitelist:{add:next.whitelist.filter(item=>!previous.whitelist.includes(item)),remove:previous.whitelist.filter(item=>!next.whitelist.includes(item))},...(next.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:next.spreadsheetHeaderSearchRows}:{})})
+   return service.applyRules({revision:input.revision,whitelistEntityType:input.whitelistEntityType,remove,add,update,blacklist:{add:next.blacklist.filter(item=>!previous.blacklist.includes(item)),remove:previous.blacklist.filter(item=>!next.blacklist.includes(item))},whitelist:{add:next.whitelist.filter(item=>!previous.whitelist.includes(item)),remove:previous.whitelist.filter(item=>!next.whitelist.includes(item))},...(next.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:next.spreadsheetHeaderSearchRows}:{})})
   },
   contexts:()=>scopes.contexts(),
   pending:()=>({items:store.db.prepare('SELECT * FROM pending_ai_request ORDER BY created_at DESC').all().map(dto),count:store.pendingCount()}),

@@ -40,7 +40,7 @@ const upload=(text,extra={})=>call('source-register',{fileName:'合成.txt',cont
 const poll=async(id,wanted='review_required')=>{const deadline=Date.now()+12000;let state;while(Date.now()<deadline){state=await call('job-review',{id});if(state.review?.status===wanted)return state;await new Promise(done=>setTimeout(done,40))}throw Error('synthetic-poll-timeout:'+state?.review?.status)}
 try{
  host=makeHost();check('normal-P-owner-mount',(await host.mountPackage(fixture))[0].status==='started')
- check('actual-privacy-exact-route-denominator-45',host.connectionFetchRoutesList().length===45)
+ check('actual-privacy-exact-route-denominator-47',host.connectionFetchRoutesList().length===47)
  const registered=await upload(original,{caseId:'case-A'}),id=registered.source.id
  check('source-fact-stored-in-existing-DB',registered.ok&&existsSync(join(dataDir,'modules/juscite.redaction.anonymizer.db')))
  check('same-case-content-dedupes',(await upload(original,{caseId:'case-A'})).source.id===id)
