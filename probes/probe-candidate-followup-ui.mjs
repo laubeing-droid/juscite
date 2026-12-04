@@ -44,7 +44,12 @@ try {
     }
     const home = page.getByRole('main', { name: '工作台首页', exact: true })
     const homeCard = name => home.locator('.juscite-home-stat').filter({ has: page.getByText(name, { exact: true }) }).locator('strong')
-    const readHome = async () => { await open('workspace-home'); await button('刷新全部来源', home).click(); await home.locator('time[aria-label="当前本机时间"]').waitFor() }
+    const readHome = async () => {
+      await open('workspace-home')
+      const sources = home.locator('details.juscite-home-sources')
+      if (!await sources.evaluate(node => node.open)) await sources.locator('summary').click()
+      await button('刷新全部来源', home).click(); await home.locator('time[aria-label="当前本机时间"]').waitFor()
+    }
     const bell = page.locator('.juscite-notice-bell')
     const notices = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '消息与提醒', exact: true }) })
     const refreshBell = async () => { await bell.click(); await button('刷新', notices).click() }
