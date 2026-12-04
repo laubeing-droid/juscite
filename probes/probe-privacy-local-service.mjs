@@ -173,8 +173,9 @@ try {
     bundle.setOutboundGate(domain => airplane.store.assertOutboundAllowed(domain))
     const run = async () => {
       let blocked = false
-      const model = bundle.models.getModels().find(item => item.id === 'synthetic-model' && item.provider === bundle.providerId)
-      for await (const event of bundle.streamFn(model, { messages: [{ role: 'user', content: 'synthetic-probe', timestamp: Date.now() }] }, { maxRetries: 0, signal: AbortSignal.timeout(5000) })) {
+      const models = await bundle.ensureModels()
+      const model = models.getModels().find(item => item.id === 'synthetic-model' && item.provider === bundle.providerId)
+      for await (const event of await bundle.streamFn(model, { messages: [{ role: 'user', content: 'synthetic-probe', timestamp: Date.now() }] }, { maxRetries: 0, signal: AbortSignal.timeout(5000) })) {
         if (event.type === 'error' && /policy_blocked|airplane mode: outbound blocked/.test(String(event.error.errorMessage))) blocked = true
         if (event.type === 'error') console.log('SYNTHETIC_PROVIDER_RESULT ' + format + ' ' + String(event.error.errorMessage).slice(0, 160))
       }

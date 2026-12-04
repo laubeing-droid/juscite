@@ -32,7 +32,7 @@ if(args[0]!=='--worker'){
   bundle.setOutboundGate(()=>{gate.calls++;if(gate.enabled){gate.blocked++;throw Object.assign(Error('policy_blocked: synthetic outbound disabled'),{code:'policy_blocked'})}})
   return{...bundle,gate}
  }
- const invoke=(bundle,entry='streamSimple',options={})=>bundle.models[entry](bundle.models.getModels()[0],{messages:[{role:'user',content:prompt,timestamp:1}]},{maxRetries:0,timeoutMs:3000,signal:AbortSignal.timeout(4000),headers:{'x-synthetic-header':'retained'},fetch:async()=>{callerFetch++;return new Response('caller fetch must not run')},...options}).result()
+ const invoke=async(bundle,entry='streamSimple',options={})=>{const models=await bundle.ensureModels();return models[entry](models.getModels()[0],{messages:[{role:'user',content:prompt,timestamp:1}]},{maxRetries:0,timeoutMs:3000,signal:AbortSignal.timeout(4000),headers:{'x-synthetic-header':'retained'},fetch:async()=>{callerFetch++;return new Response('caller fetch must not run')},...options}).result()}
  const text=message=>message.content.filter(row=>row.type==='text').map(row=>row.text).join('')
  const handler=async(req,res)=>{
   try{
