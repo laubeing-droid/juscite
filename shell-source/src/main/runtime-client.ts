@@ -37,7 +37,7 @@ import type { Readable } from 'node:stream';
 type RuntimeChild = ChildProcessByStdio<null, Readable, Readable>;
 
 /** Entry candidates, verified from the artifact's DIST_ENTRY_CANDIDATES. */
-export const DIST_ENTRY_CANDIDATES = ['juscite/dist/cli/serve-entry.js', 'juscite/dist/cli/serve.js'] as const;
+export const DIST_ENTRY_CANDIDATES = ['juscite/boot/serve-entry.js', 'juscite/dist/cli/serve-entry.js', 'juscite/dist/cli/serve.js'] as const;
 
 /** Watchdog cadence, verified from the artifact (CHILD_WATCHDOG_INTERVAL_MS). */
 export const WATCHDOG_INTERVAL_MS = 15_000;
