@@ -797,9 +797,11 @@ function main(): void {
   // #165 S1：挂载块（listen 绑定完成后发起；phase 翻面 + 就绪耗时行）。装配报
   // 告行（dsh plugins: N started, ...）被探针正则钉住，保持原样；耗时时间点
   // 另起一行（插件目录就绪 elapsed，壳侧 LogSink 经 onLog 收录）。
+  const dshMountAbort = new AbortController();
+  let dshMount: Promise<void> = Promise.resolve();
   const startDshMount = (): void => {
     const dshMountStartedAt = Date.now();
-    void dshHost.mountFromManifest(pluginsManifestPath, { configForSource: knowledgeLlmRowConfig }).then((report) => {
+    dshMount = dshHost.mountFromManifest(pluginsManifestPath, { configForSource: knowledgeLlmRowConfig, signal: dshMountAbort.signal }).then((report) => {
       dshMountPhase = 'final';
       if (report.started.length > 0 || report.failed.length > 0 || report.skipped.length > 0) {
         process.stderr.write(
@@ -841,6 +843,8 @@ function main(): void {
   const requestShutdown = () => {
     shutdown ??= (async () => {
       server.closeAllConnections(); server.close();
+      dshMountAbort.abort();
+      await dshMount;
       await dshHost.disposeAllAsync();
     })();
     void shutdown.then(() => process.exit(0), (error) => {
