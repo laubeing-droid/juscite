@@ -55,7 +55,7 @@ try {
 
     // Same real model-settings bootstrap as Business94; reconnect before login.
     const initial = page.getByRole('dialog').filter({ has: page.locator('#initial-setup-title') })
-    if (await initial.count()) await button('关闭', initial).click()
+    if (await initial.count()) await initial.getByRole('button', { name: '关闭', exact: true }).first().click()
     await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
     await page.getByRole('tab', { name: '模型网关', exact: true }).click()
     await page.getByRole('button', { name: /^自定义/ }).click()
