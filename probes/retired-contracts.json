@@ -523,6 +523,764 @@
           ]
         }
       ]
+    },
+    "probe-b4b-privacy-vault.mjs": {
+      "oldStaticAssertionSlots": 66,
+      "kind": "current-P-security-delta",
+      "assertions": [
+        {
+          "id": "build/fresh",
+          "description": "HEAD 源码临时 tsc 构建成功（exit 0）",
+          "sourceLine": 122,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "mount/count",
+          "description": "路由表 == 104（core 65 + C2 2 + audit 4【批5-02 export】+ redaction 17 + privacy 16；T08 退役 −3，#103）",
+          "sourceLine": 240,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "mount/first99-sha",
+          "description": "前 92 条 sha == 基线（I-1 逐位不变）",
+          "sourceLine": 241,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "mount/c3-pos",
+          "description": "privacy C3 4 条逐位在 [88..91]（redaction 段 [71..87] 之后；T08 退役 −3 归位，#123）",
+          "sourceLine": 247,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "mount/b4b-pos",
+          "description": "B5 批4b 12 条逐位追加在 privacy 模块段尾 [92..103]（I-1；T08 退役 −3 归位，#123）",
+          "sourceLine": 249,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "caps/registered",
+          "description": "模块能力簿记 = 3（restore/rules/delivery，host.keychain 依赖具名在 title）",
+          "sourceLine": 252,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "kc/create-503",
+          "description": "keychain 不可达：rule create → 503 具名 capability_unavailable（不留明文退路）",
+          "sourceLine": 266,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "kc/export-503",
+          "description": "keychain 不可达：export → 503 具名（密文读面同样 fail-closed）",
+          "sourceLine": 270,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "kc/preflight-ok",
+          "description": "preflight 不依赖 keychain：源状态投影 200（none→面可用）",
+          "sourceLine": 275,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "kc/preflight-grant",
+          "description": "#79 preflight → preflightId + items[0] 状态投影（none/selected=false/canRedact=true）",
+          "sourceLine": 279,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "kc/pending-503",
+          "description": "keychain 不可达：pending 密文投递 → 503 具名（grant 未消费，可重试）",
+          "sourceLine": 283,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-pending-keychain-unavailable"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "kc/pending-list-named",
+          "description": "pending list 不抛 → {items:[], keychain:unavailable} 具名空表",
+          "sourceLine": 286,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "kc/store-zero",
+          "description": "fail-closed 后 DB 零规则零投递行（无明文退路的台账面）",
+          "sourceLine": 288,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/create",
+          "description": "#88 create → ok + id（密文落库）",
+          "sourceLine": 307,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/dup-409",
+          "description": "同 scope/kind/type/value 重复 → 409 conflict 具名（原版 UNIQUE 同构）",
+          "sourceLine": 309,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/opposite-kind",
+          "description": "反类（whitelist）同值可建（person_name 非高风险）",
+          "sourceLine": 313,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/highrisk-400",
+          "description": "高风险七类禁入白名单 → 400 具名（原版同构）",
+          "sourceLine": 315,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/bad-inputs",
+          "description": "负向：非法 scope/kind/type/值长（<2 或 >200）→ 全部 400 具名",
+          "sourceLine": 322,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/context-create",
+          "description": "scope=context + preflight 联动 context → ok（privacy-standalone-<srcId>）",
+          "sourceLine": 328,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/bad-context",
+          "description": "未知 context → 400 具名（请选择有效项目）",
+          "sourceLine": 331,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/list-preview",
+          "description": "#87 list：值只出 valuePreview 掩面（首字符+•*min(6,len-2)+尾字符），无明文 value 字段",
+          "sourceLine": 337,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/list-conflict",
+          "description": "同哈希反类双 enabled → conflict flag 双真（原版 EXISTS 子查询同构）",
+          "sourceLine": 340,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/toggle",
+          "description": "#89 toggle enabled=false → ok；list enabled=false 且 version=2（原版 version+1 同构）",
+          "sourceLine": 346,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/toggle-negative",
+          "description": "toggle 未知 id → 404；非布尔 enabled → 400",
+          "sourceLine": 350,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "rule/delete",
+          "description": "#90 delete → ok + 台账落账；重复删 → 404 具名",
+          "sourceLine": 358,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "delivery/start",
+          "description": "前置：M06 startSource → 任务入队（source processing）",
+          "sourceLine": 368,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/create",
+          "description": "#81 密文投递：prompt+cipher 落库、grant 一次性消费、view 状态投影（fileCount=1）",
+          "sourceLine": 374,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-pending-new-row"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "pending/grant-once",
+          "description": "同一 grant 二次投递 → 400 具名（发送前检查已失效，一次性消费）",
+          "sourceLine": 378,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/resume-early-409",
+          "description": "未就绪 resume → 409 具名（附件尚未全部完成脱敏与复核）",
+          "sourceLine": 381,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-pending-resume-unsigned-denied"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "pending/list-bad-scope",
+          "description": "#82 list 非法 scope → 400 具名",
+          "sourceLine": 384,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "delivery/needs-review",
+          "description": "前置：任务收敛 needs_review（引擎桩全链）",
+          "sourceLine": 391,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "preflight/needs-review-projection",
+          "description": "#79 状态机投影：needs_review 项 selected=false/canRedact=true",
+          "sourceLine": 394,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "unlock/password-501",
+          "description": "#80 PDF 密码域（redaction-ocr.exe 裁定不接）→ 具名 501 not_implemented",
+          "sourceLine": 398,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "unlock/refresh",
+          "description": "#80 文本引擎形态 = granted 项逐项复核（重新校验状态与派生完整性）→ needs_review 项回投影",
+          "sourceLine": 402,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "unlock/negative",
+          "description": "unlock 未知 key → 404；失效 grant → 400 具名",
+          "sourceLine": 406,
+          "notCountedAsLegacyPass": true,
+          "status": "historical",
+          "currentAssertions": [],
+          "reason": "Retired R module assembly/fingerprint/capability or password-unlock mechanism is not restored."
+        },
+        {
+          "id": "preflight/negative",
+          "description": "preflight >30 → 400；空表 → 400；未知源 → items[0] failed + blockedReason 具名（不静默）",
+          "sourceLine": 412,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "delivery/source-ready",
+          "description": "前置：finalize+confirm → 源 ready（派生 final + sha 复核在 M06 面）",
+          "sourceLine": 423,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/resume",
+          "description": "#83 就绪取回：prompt 明文只在响应内存（attachments[0].sourceId == 源 id + sessionId/modelId 透传）",
+          "sourceLine": 425,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/resume-negative",
+          "description": "resume 非法 uuid → 400；未知 uuid → 404 具名",
+          "sourceLine": 431,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "preflight/ready-derivative-verified",
+          "description": "#79 ready 项派生完整性复核通过（final + sha256 逐字节）→ selected=true",
+          "sourceLine": 435,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/ready-reject",
+          "description": "全部就绪再投递 → 409 具名（附件已全部就绪，可直接确认发送；原版同构）",
+          "sourceLine": 438,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/discard-idempotent",
+          "description": "#84 discard 未知 uuid → ok（幂等，不改账）；非法格式 → 400 具名",
+          "sourceLine": 446,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "pending/discard",
+          "description": "#84 discard 已投递 → ok + 台账清行（count=0）",
+          "sourceLine": 451,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-pending-delete"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "export/ok",
+          "description": "#91 export → ok（.lvrules 自动补扩展名 + 计数在案）",
+          "sourceLine": 464,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-package-encrypted"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "export/frame",
+          "description": "#91 包 framing：LVRULE1 头 + 三条规则明文零残留（scrypt+AES-256-GCM 域）",
+          "sourceLine": 469,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-package-frame",
+            "probe-b4b-privacy-vault.mjs:P-package-compatible-codec"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "export/negative",
+          "description": "export 负向：密码 <8 → 400；相对路径 → 400 具名（dialog 属壳侧）；目录不存在 → 400",
+          "sourceLine": 474,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-package-password-bounds"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "export/ids-subset",
+          "description": "ids 子集导出 → count=1（updated_at 升序口径）",
+          "sourceLine": 479,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "import/wrong-password",
+          "description": "#92 错密码 → 400 具名（规则包密码不正确或文件已损坏）",
+          "sourceLine": 482,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-import-wrong-password"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "import/bad-magic",
+          "description": "非规则包字节 → 400 具名（不是有效的 Juscite 加密规则包）",
+          "sourceLine": 487,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-import-bad-magic"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "import/relative-path",
+          "description": "导入相对路径 → 400 具名（dialog 属壳侧 host.file-dialog）",
+          "sourceLine": 490,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "import/cross-instance",
+          "description": "#92 跨实例导入：context 规则的 context 缺失 skip、global 2 条 imported",
+          "sourceLine": 513,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-import-cross-instance"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "import/preview-equal",
+          "description": "跨实例掩面投影一致（明文不同密文、同值同掩面）",
+          "sourceLine": 519,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "import/skip-highrisk",
+          "description": "构造包导入：高风险白名单 skip + 既有值 OR IGNORE skip = 2、新值 imported=1",
+          "sourceLine": 536,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "import/or-ignore",
+          "description": "重复导入（INSERT OR IGNORE）：imported=0 skipped=3（同哈希去重全 skip）",
+          "sourceLine": 539,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "import/bad-version",
+          "description": "包 version≠1 → 400 具名（规则包版本或内容无效）",
+          "sourceLine": 544,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-import-schema"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "db/no-plaintext",
+          "description": "密文库（db/-wal/-shm 拼接）字节级扫描：规则值与 prompt 明文零残留",
+          "sourceLine": 558,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-pending-no-original-in-SQL-WAL"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "db/cipher-present",
+          "description": "库内密文在证：LVRD1 密文包络 base64 稳定前缀 TFZSRD 落库 = 存的是密文不是明文",
+          "sourceLine": 562,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "db/pending-cipher-in-db",
+          "description": "pending prompt_cipher 密文在库（行在账 + LVRD1 前缀）+ prompt 明文零残留",
+          "sourceLine": 575,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-pending-cipher-framing"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "audit/kinds",
+          "description": "审计链：privacy/redaction.ai 八类具名 kind 全在案（M19 哈希链）",
+          "sourceLine": 584,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "audit/no-plaintext",
+          "description": "审计 payload 字节级扫描：明文零残留（create 带 valueHash、delete 带 valueHash）",
+          "sourceLine": 588,
+          "notCountedAsLegacyPass": true,
+          "status": "active",
+          "currentAssertions": [
+            "probe-b4b-privacy-vault.mjs:P-audit-no-original"
+          ],
+          "reason": "Preserved security invariant exercised against current P owner; this does not certify the retired endpoint or all former semantics."
+        },
+        {
+          "id": "spawn/ready",
+          "description": "stub runtime 起服就绪（JUSCITE_READY）",
+          "sourceLine": 621,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "spawn/preflight-200",
+          "description": "HTTP preflight（宿主装配 lookup 回接）→ 200 + items 投影",
+          "sourceLine": 625,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "spawn/rule-create-503",
+          "description": "HTTP rule create（keychain 缺省不可达）→ 503 具名 fail-closed",
+          "sourceLine": 628,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "spawn/rules-list-200",
+          "description": "HTTP rules list → 200（keychain 缺省不拦 list；空表）",
+          "sourceLine": 631,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "spawn/pending-list",
+          "description": "HTTP pending list → 200 + keychain:unavailable 具名",
+          "sourceLine": 634,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        },
+        {
+          "id": "spawn/pending-503",
+          "description": "HTTP pending 密文投递（keychain 缺省）→ 503 具名",
+          "sourceLine": 637,
+          "notCountedAsLegacyPass": true,
+          "status": "partial",
+          "currentAssertions": [
+            "probe-175-privacy-control.mjs:pending-resume-never-unlocks-unsigned-original",
+            "probe-175-privacy-scopes.mjs:scoped-rule-values-are-not-plaintext-in-SQL-or-WAL"
+          ],
+          "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
+        }
+      ]
     }
   }
 }
