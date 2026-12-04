@@ -48,6 +48,8 @@ worker.core.set_worker_paths = set_owned_paths
 sys.argv = [str(web_root / "compliance_worker.py"), "review", "--payload", str(payload), "--output", str(task_dir)]
 try:
     raise SystemExit(worker.main())
-except Exception:
-    (task_dir / "worker_error.json").write_text(json.dumps({"error": "compliance_worker_failed"}), encoding="utf-8")
+except Exception as error:
+    known = {"ImportError", "ModuleNotFoundError", "UnicodeDecodeError", "JSONDecodeError", "KeyError", "AttributeError", "ValueError", "TypeError", "FileNotFoundError", "PermissionError", "SyntaxError"}
+    category = type(error).__name__ if type(error).__name__ in known else "worker_error"
+    (task_dir / "worker_error.json").write_text(json.dumps({"error": "compliance_worker_failed", "category": category}), encoding="utf-8")
     raise SystemExit(1)

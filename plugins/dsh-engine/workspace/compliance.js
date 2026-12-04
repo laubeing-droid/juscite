@@ -8,6 +8,7 @@ import {rm} from 'node:fs/promises'
 import {join,dirname,resolve,relative,isAbsolute,basename,extname,sep} from 'node:path'
 import {Readable} from 'node:stream'
 import {fileURLToPath} from 'node:url'
+import {privacyRequestOwner} from './privacy.js'
 
 export const COMPLIANCE_PREFIX='/api/juscite-workspace/compliance/'
 const reviewKeys=['report','report_md','remediation','evidence','sdk_pack','cross_border_pack','privacy_pack','code_suggestions']
@@ -24,8 +25,9 @@ export function createComplianceService({dataDir,compliance,sources}){
  mkdirSync(tasksDir,{recursive:true})
  const directory=id=>{if(!idPattern.test(id||''))fail('compliance_task_id_invalid');return inside(tasksDir,join(tasksDir,id))}
  const read=id=>{const path=join(directory(id),'task_state.json');if(!existsSync(path))fail('compliance_task_not_found',404);try{return JSON.parse(readFileSync(inside(tasksDir,path),'utf8'))}catch(failure){if(failure instanceof ComplianceError)throw failure;fail('compliance_task_corrupt',409)}}
+ const resultPath=(task,key)=>task.result?.[key]??(key==='report_md'?task.result?.report_markdown:undefined)
  const write=task=>{const path=join(directory(task.id),'task_state.json');writeFileSync(path+'.tmp',JSON.stringify(task),{mode:0o600});renameSync(path+'.tmp',path);for(const notify of listeners.get(task.id)||[])notify()}
- const dto=task=>({task_id:task.id,id:task.id,document_name:task.document_name,product_type:task.product_type,review_type:task.review_type,status:task.owner==='juscite-workspace-v1'?task.status:'historical',historicalStatus:task.owner==='juscite-workspace-v1'?undefined:task.status,legacy:task.owner!=='juscite-workspace-v1',created_at:task.created_at,completed_at:task.completed_at,progress:{step:Number(task.progress?.step)||0,total_steps:Number(task.progress?.total_steps)||1,status:task.status,percent:task.status==='completed'?100:Math.max(0,Math.min(99,Number(task.progress?.percent)||0))},...(task.error_code?{error:task.error_code}:{}),downloadable_file_keys:task.owner==='juscite-workspace-v1'&&task.product_type==='review'&&task.status==='completed'?reviewKeys.filter(key=>typeof task.result?.[key]==='string'):[],...(task.product_type==='desensitize'?{manualReviewRequired:true,deliveryAvailable:false,requiresCurrentReview:task.owner!=='juscite-workspace-v1'}:{reviewScope:'local-worker-analysis; professional verification required',executionMode:task.execution_mode||'worker-pipeline',modelApplied:'UNKNOWN',partial:task.execution_mode==='local-fallback'})})
+ const dto=task=>({task_id:task.id,id:task.id,document_name:task.document_name,product_type:task.product_type,review_type:task.review_type,status:task.owner==='juscite-workspace-v1'?task.status:'historical',historicalStatus:task.owner==='juscite-workspace-v1'?undefined:task.status,legacy:task.owner!=='juscite-workspace-v1',created_at:task.created_at,completed_at:task.completed_at,progress:{step:Number(task.progress?.step)||0,total_steps:Number(task.progress?.total_steps)||1,status:task.status,percent:task.status==='completed'?100:Math.max(0,Math.min(99,Number(task.progress?.percent)||0))},...(task.error_code?{error:task.error_code}:{}),downloadable_file_keys:task.owner==='juscite-workspace-v1'&&task.product_type==='review'&&task.status==='completed'?reviewKeys.filter(key=>typeof resultPath(task,key)==='string'):[],...(task.product_type==='desensitize'?{manualReviewRequired:true,deliveryAvailable:false,requiresCurrentReview:task.owner!=='juscite-workspace-v1'}:{reviewScope:'local-worker-analysis; professional verification required',executionMode:task.execution_mode||'worker-pipeline',modelApplied:'UNKNOWN',partial:task.execution_mode==='local-fallback'})})
  const environment=()=>{
   if(!compliance||!isAbsolute(compliance.webRoot||'')||!isAbsolute(compliance.pythonExecutable||''))return{ok:false,configured:false,error:'compliance_not_configured',installing:false}
   if(!existsSync(join(compliance.webRoot,'compliance_worker.py'))||!existsSync(compliance.pythonExecutable))return{ok:false,configured:false,error:'compliance_runtime_missing',installing:false}
@@ -42,10 +44,10 @@ export function createComplianceService({dataDir,compliance,sources}){
  }
  const run=async(task,request)=>{
   const env=Object.fromEntries(['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','COMSPEC','PATHEXT','HOME','USERPROFILE','APPDATA','LOCALAPPDATA'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]))
-  Object.assign(env,{PYTHONDONTWRITEBYTECODE:'1',PYTHONNOUSERSITE:'1',PYTHONIOENCODING:'utf-8',COMPLIANCEAI_PYTHON:compliance.pythonExecutable,JUSCITE_RUNTIME_BASE_URL:localBase(request),JUSCITE_RUNTIME_TOKEN:process.env.JUSCITE_RUNTIME_TOKEN||'',JUSCITE_RUNTIME_COOKIE:request.headers.get('cookie')||''})
+  Object.assign(env,{PYTHONDONTWRITEBYTECODE:'1',PYTHONNOUSERSITE:'1',PYTHONIOENCODING:'utf-8',PYTHONUTF8:'1',COMPLIANCEAI_PYTHON:compliance.pythonExecutable,JUSCITE_RUNTIME_BASE_URL:localBase(request),JUSCITE_RUNTIME_TOKEN:process.env.JUSCITE_RUNTIME_TOKEN||'',JUSCITE_RUNTIME_COOKIE:request.headers.get('cookie')||''})
   const payload={task_id:task.id,document_name:task.document_name,input_path:task.input_path,input_manifest_path:task.input_manifest_path,input_files:task.input_files||[],input_type:task.input_type,review_type:task.review_type,output_format:task.output_format}
   const path=join(directory(task.id),'worker_input.json');writeFileSync(path,JSON.stringify(payload),{mode:0o600});task.status='running';write(task)
-  const child=spawn(compliance.pythonExecutable,['-I','-B',fileURLToPath(new URL('./compliance-worker.py',import.meta.url)),compliance.webRoot,directory(task.id)],{cwd:compliance.webRoot,env,windowsHide:true,stdio:['ignore','ignore','ignore']}),operation={child,exited:false,cancelled:false,closed:null}
+  const child=spawn(compliance.pythonExecutable,['-I','-B','-X','utf8',fileURLToPath(new URL('./compliance-worker.py',import.meta.url)),compliance.webRoot,directory(task.id)],{cwd:compliance.webRoot,env,windowsHide:true,stdio:['ignore','ignore','ignore']}),operation={child,exited:false,cancelled:false,closed:null}
   let processError=false
   operation.closed=new Promise(done=>{child.once('error',()=>{processError=true});child.once('close',code=>{operation.exited=true;let latest;try{latest=read(task.id)}catch(failure){active.delete(task.id);done();return}if(operation.cancelled||closed){latest.status='cancelled';latest.error_code='compliance_cancelled'}else if(processError||code!==0||latest.status!=='completed'){latest.status='failed';latest.error_code='compliance_worker_failed'}latest.completed_at=new Date().toISOString();delete latest.error;write(latest);active.delete(task.id);done()})})
   active.set(task.id,operation);const timer=setTimeout(()=>{void stop(task.id)},30*60*1000);operation.closed.finally(()=>clearTimeout(timer))
@@ -81,7 +83,7 @@ export function createComplianceService({dataDir,compliance,sources}){
   list:()=>({tasks:readdirSync(tasksDir,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&idPattern.test(entry.name)).map(entry=>dto(read(entry.name))).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,500)}),
   async collect(id,request){const task=read(id);if(task.owner!=='juscite-workspace-v1'||task.product_type!=='desensitize')fail('compliance_current_review_required',409);const deliveries=[];for(const sourceId of task.source_ids||[])deliveries.push(await sources.collect({id:sourceId},request));const ready=deliveries.length>0&&deliveries.every(item=>item.delivery.deliveryAvailable===true&&item.delivery.status==='done');if(ready){task.status='completed';task.completed_at=new Date().toISOString();write(task)}return{task:{...dto(task),deliveryAvailable:ready},deliveries}},
   async delete(id,request){const task=read(id);await stop(id);if(task.owner==='juscite-workspace-v1'&&task.product_type==='desensitize')for(const sourceId of task.source_ids||[])await sources.cancel({id:sourceId},request);await rm(inside(tasksDir,directory(id)),{recursive:true,force:true});return{deleted:true}},
-  file(id,key,input=false){const task=read(id);if(task.owner!=='juscite-workspace-v1')fail('compliance_legacy_delivery_readonly',409);if(task.product_type!=='review')fail('compliance_use_signed_collect',409);if(!input&&(!reviewKeys.includes(key)||task.status!=='completed'))fail('compliance_file_unavailable',404);const target=input?task.input_path:task.result?.[key];if(typeof target!=='string')fail('compliance_file_unavailable',404);const path=inside(directory(id),resolve(directory(id),target));if(!existsSync(path))fail('compliance_file_unavailable',404);return{path,fileName:input?'input'+extname(path):key+extname(path),contentType:contentType(path)}},
+  file(id,key,input=false){const task=read(id);if(task.owner!=='juscite-workspace-v1')fail('compliance_legacy_delivery_readonly',409);if(task.product_type!=='review')fail('compliance_use_signed_collect',409);if(!input&&(!reviewKeys.includes(key)||task.status!=='completed'))fail('compliance_file_unavailable',404);const target=input?task.input_path:resultPath(task,key);if(typeof target!=='string')fail('compliance_file_unavailable',404);const path=inside(directory(id),resolve(directory(id),target));if(!existsSync(path))fail('compliance_file_unavailable',404);return{path,fileName:input?'input'+extname(path):key+extname(path),contentType:contentType(path)}},
   progress(id){read(id);let timer,unsubscribe;const encoder=new TextEncoder(),stream=new ReadableStream({start(controller){let ended=false;const send=()=>{if(ended)return;try{const task=dto(read(id));controller.enqueue(encoder.encode('data: '+JSON.stringify({task_id:task.id,status:task.status,progress:task.progress})+'\n\n'));if(!['pending','running'].includes(task.status)){ended=true;clearInterval(timer);unsubscribe();controller.close()}}catch{ended=true;clearInterval(timer);unsubscribe();controller.close()}};const group=listeners.get(id)||new Set();listeners.set(id,group);group.add(send);unsubscribe=()=>{group.delete(send);if(!group.size)listeners.delete(id)};timer=setInterval(send,500);send()},cancel(){clearInterval(timer);unsubscribe?.()}});return stream},
   async close(){closed=true;await Promise.all([...active.keys()].map(stop));listeners.clear()},
  };return service
@@ -98,23 +100,27 @@ export function mountComplianceRoutes(ctx,options){
 
 /** Exact former model-facing name; only metadata reaches the model, never an input, map or report body. */
 export function registerComplianceTool(ctx,service,{dataDir,defineTool}){
+ const toolTask=task=>Object.fromEntries(['task_id','id','status','product_type','review_type','progress','error','legacy','manualReviewRequired','requiresCurrentReview','executionMode','modelApplied','partial','downloadable_file_keys'].filter(key=>task[key]!==undefined).map(key=>[key,task[key]]))
+ const toolReviews=items=>items?.map(item=>({sourceId:item.source.id,review:Object.fromEntries(['documentId','jobId','status','phase','manualReviewRequired','deliveryAvailable','reviewUrl','error'].filter(key=>item.review?.[key]!==undefined).map(key=>[key,item.review[key]]))}))
  return ctx.tools.register(defineTool({
   name:'data_compliance',description:'在本机提交数据合规审查，或打开需人工复核签署的脱敏任务；poll查询真实状态。工具不返回原文、身份映射或审查报告正文。',policy:'on-request',
   parameters:{action:{type:'string',required:true,enum:['review','desensitize','poll']},mode:{type:'string',enum:['text','file']},text:{type:'string'},file_path:{type:'string'},task_id:{type:'string'},document_name:{type:'string'},review_type:{type:'string',enum:['document','code']}},
   output:{schema:{type:'object',additionalProperties:true,properties:{task_id:{type:'string'},status:{type:'string'}}},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
   async execute(args,exec){
    const headers=ctx.connection.requestHeaders?.()||{},request=new Request(process.env.JUSCITE_RUNTIME_URL||'http://127.0.0.1',{headers})
-   if(args.action==='poll'){const value=await service.task(args.task_id,request);return{...value.task,...(value.reviews?{reviews:value.reviews.map(item=>({sourceId:item.source.id,review:item.review}))}:{})}}
+   if(args.action==='poll'){const value=await service.task(args.task_id,request);return{...toolTask(value.task),...(value.reviews?{reviews:toolReviews(value.reviews)}:{})}}
    if(!['review','desensitize'].includes(args.action))fail('compliance_action_invalid')
    let file,inputText
    if(args.mode==='file'){
     if(typeof args.file_path!=='string'||!args.file_path.trim())fail('compliance_file_required')
-    const roots=[exec?.workspace,dataDir].filter(value=>isAbsolute(value||'')),candidate=resolve(exec?.workspace||dataDir,args.file_path);let path
-    for(const root of roots){try{path=inside(root,candidate);break}catch(failure){if(failure.code!=='compliance_path_invalid')throw failure}}
-    if(!path)fail('compliance_path_invalid',403);const stat=statSync(path);if(!stat.isFile()||stat.size>maxBytes)fail('compliance_file_invalid');file={name:basename(path),dataBase64:readFileSync(path).toString('base64')}
+    if(typeof exec?.threadId!=='string')fail('compliance_thread_workspace_unavailable',409)
+    const threadPath='/v1/threads/'+encodeURIComponent(exec.threadId),thread=await privacyRequestOwner(request,[threadPath])(threadPath)
+    if(thread.id!==exec.threadId||!isAbsolute(thread.workspace||''))fail('compliance_thread_workspace_unavailable',409)
+    if(exec.workspace&&resolve(exec.workspace)!==resolve(thread.workspace))fail('compliance_workspace_context_mismatch',403)
+    const path=inside(resolve(thread.workspace),resolve(thread.workspace,args.file_path)),stat=statSync(path);if(!stat.isFile()||stat.size>maxBytes)fail('compliance_file_invalid');file={name:basename(path),dataBase64:readFileSync(path).toString('base64')}
    }else{if(typeof args.text!=='string'||!args.text.trim())fail('compliance_input_required');inputText=args.text}
    const value=await service.create({mode:args.action,documentName:args.document_name,reviewType:args.review_type,...(file?{file}:{inputText})},request)
-   return{...value.task,...(value.reviews?{reviews:value.reviews.map(item=>({sourceId:item.source.id,review:item.review}))}:{}),message:args.action==='desensitize'?'必须由人在本机复核签署后领取；不会自动向模型发送材料。':'已提交本机审查，可用poll查询；报告仅供本机人工核对。'}
+   return{...toolTask(value.task),...(value.reviews?{reviews:toolReviews(value.reviews)}:{}),message:args.action==='desensitize'?'必须由人在本机复核签署后领取；不会自动向模型发送材料。':'已提交本机审查，可用poll查询；报告仅供本机人工核对。'}
   },
   presentCall:()=>({card:'generic',title:'本机数据合规',kind:'other'}),
  }))

@@ -306,20 +306,34 @@ registerComplianceTool(ctx, complianceService, {dataDir, defineTool}) // index �
 `/api/juscite-workspace/compliance/` 9 个精确路径：GET/HEAD environment；GET/HEAD/POST tasks；
 GET/HEAD task,task-state,file,input,progress；POST task-delete,collect。query id/key 与 POST id 按名取值。
 tasks POST 收 `{mode:'review'|'desensitize',inputText?|file?:{name,dataBase64}|files?:[],documentName?,reviewType?,outputFormat?,caseId?}`。
-外部 HTTP 不接受任意 filePath/outputDir。模型 `data_compliance` 的 file_path 经当前会话 workspace/dataDir
-真实路径和 symlink 边界读取后转字节；模型只得到安全状态、计数与本机复核 URL，不得得到原文、映射或报告正文。
+外部 HTTP 不接受任意 filePath/outputDir。模型 `data_compliance` 的 file_path 经当前会话持久 workspace
+真实路径和 symlink 边界读取后转字节；该 workspace 须经当前 cookie 读取真实持久 thread.workspace，
+不信任 MCP body/exec 声明扩大许可，无持久目录具名拒绝，不以整个数据根兜底。
+模型只得到安全状态、计数与本机复核 URL，不得得到原文、映射或报告正文；不回传可能含身份的标题与原文件名。
 审查复用既有 worker；脱敏进入同一 signed source review，不再用旧 worker 的未签“完成”作交付。
 原任务目录继续使用，旧产物只读历史且禁当新签署领取；报告下载仅本机人工入口。
 worker 子进程白名单环境，当前请求 cookie 仅闭包/子进程内存传递，不入任务或 payload JSON。
-stdout/stderr 丢弃，异常日志与状态仅固定码；Python `-I -B`，不污染资源树缓存。
+stdout/stderr 丢弃，异常日志与状态仅固定码；Python `-I -B -X utf8`，不污染资源树缓存或按系统码页误读中文。
 Windows 取消仅终止记录中的自有 PID 进程树并等真实退出；停止/删除均先等退出。
 真实 vendor 兜底明确 `executionMode:'local-fallback',partial:true`；`modelApplied:'UNKNOWN'`，不冒充完整审查质量。
 
 验证入口：`probe-175-privacy-rules`（真实公开 CLI 16 项）、`probe-175-privacy-vault`（真实 Dsh/原生旧钥匙密文兼容 12 项）、
-`probe-175-privacy-control`（来源/并发/取消/中断/待发密文 31 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 21 项）、
+`probe-175-privacy-control`（来源/并发/取消/中断/待发密文 31 项）、`probe-175-compliance`（真实 Python/G2/tool 与实际 vendor 27 项）、
 `probe-175-model-boundary <root> --staged`（无母树模型拒交付 7 项）；原格式回归 `probe-privacy-document-review`。
 其中预置签署交付协议夹具与真实未签任务分开；不调用 decision/apply/sign 伪造人审。
 真手工签字、专业质量、生产数据/OS 安装迁移及统一候选门禁仍 NOT_RUN；R 42 行退役与全部 S/IPC 消费者由主集成后另验。
+
+正常客户页 key `workspace-privacy` 增加“引擎与资料管理”，仅在 React 内存持有待发正文、规则包密码与配置表单；
+原格式来源引用可跨页保留，未完成状态轮询当前 owner，重启后明确重新复核。
+`workspace-compliance` 属 materials 八域，props `navigationTarget.sourceId` 仅定位真实合规任务 ID，`caseId` 仅关联新脱敏来源。
+创建/查询都经正常 P G2，审查报告本机下载沿原 `downloadDataComplianceFile` 的
+`{ok,dataBase64,contentType,filename}` 四字段原生二进制回执，失败不冒充已保存。
+原生配置沿 `getAnonymizerConfiguration()/setAnonymizerConfiguration()` 同一 PluginManifestOwner，
+保存需提权和明确重启确认，且 `reconnectRuntime({forceRestart:true}).ready===true` 后才提示服务就绪。
+正常浏览器 `probe-175-privacy-ui <legalStage>` 26 项：P/client/G2/SQLite、实际无模型 CLI 与 Python 进程均真实，
+原生配置及二进制 IPC 在该浏览器探针中为合成服务桥；与主集成实际 native IPC 证据区分。
+vault 探针使用已冻结旧格式规范的标准 crypto/SQLite oracle（出处 b092a42ac96add0eecd35e87615f570bf60c08fb），
+不再 import 已退役 R 的源码或 dist，12 项旧格式兼容断言保留。
 
 ## Third-party notices（批5-01 登记，2026-11-21）
 
