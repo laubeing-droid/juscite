@@ -96,6 +96,23 @@ export async function apply(ctx,config){state.sequence.push(name+':start');await
   check('disposal-keeps-registered-reverse-order',state.disposed.join(',')===expectedDispose.join(','))
   check('dispose-never-deletes-bundled-or-external-sources',sources.every(dir=>existsSync(join(dir,'index.js')))&&sdk.every(name=>existsSync(join(packaged,'node_modules/@deepseek-ai',name,'package.json'))))
   check('dispose-removes-only-temporary-stage-copies',stages.length>0&&stages.every(dir=>isStage(dir)&&!existsSync(dir)))
+  const cancelHost=new DshPluginHost({dataDir,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto',registerToolNames:registerExternalToolNames})
+  try{
+   const pre=bundle(join(root,'cancel-external'),'pre-aborted'),preManifest=join(root,'pre-aborted.json'),preAbort=new AbortController();put(preManifest,JSON.stringify({version:1,plugins:[{source:pre.dir}]}));preAbort.abort()
+   const preReport=await cancelHost.mountFromManifest(preManifest,{signal:preAbort.signal})
+   check('pre-aborted-manifest-runs-no-package-code',preReport.started.length===0&&preReport.failed.length===0&&!state.imported.includes(pre.name)&&cancelHost.stagedDirs.length===0)
+   let finishApply,beginApply,finishDispose,beginDispose
+   state.cancelApplyGate=new Promise(done=>{finishApply=done});const applying=new Promise(done=>{beginApply=done});state.cancelApplyEntered=beginApply
+   state.cancelDisposeGate=new Promise(done=>{finishDispose=done});const disposingEntered=new Promise(done=>{beginDispose=done});state.cancelDisposeEntered=beginDispose
+   const current=bundle(join(root,'cancel-external'),'cancel-current'),later=bundle(join(root,'cancel-external'),'cancel-later'),cancelManifest=join(root,'cancel-mid-apply.json'),abort=new AbortController()
+   put(join(current.dir,'index.js'),`const state=globalThis.__bundledLoadingProbe;state.imported.push('cancel-current');export const name='cancel-current';export async function apply(ctx){state.cancelActive=1;state.sequence.push('cancel-current:start');state.cancelApplyEntered();await state.cancelApplyGate;ctx.effect(()=>async()=>{state.cancelDisposeEntered();await state.cancelDisposeGate;state.cancelActive=0;state.disposed.push('cancel-current')});state.sequence.push('cancel-current:end')}`)
+   put(cancelManifest,JSON.stringify({version:1,plugins:[{source:current.dir},{source:later.dir}]}));const sequenceAt=state.sequence.length,mounting=cancelHost.mountFromManifest(cancelManifest,{signal:abort.signal})
+   await Promise.race([applying,mounting.then(()=>{throw Error('controlled package never entered apply')})]);abort.abort();finishApply();const cancelled=await mounting
+   check('mid-apply-abort-settles-current-package-without-starting-next',cancelled.started.length===1&&cancelled.failed.length===0&&!state.imported.includes(later.name)&&state.sequence.slice(sequenceAt).join(',')==='cancel-current:start,cancel-current:end')
+   const cancelStages=[...cancelHost.stagedDirs];let disposalFinished=false;const disposing=cancelHost.disposeAllAsync().then(()=>{disposalFinished=true})
+   await Promise.race([disposingEntered,disposing.then(()=>{throw Error('async disposer was not awaited')})]);const waited=!disposalFinished&&state.cancelActive===1;finishDispose();await disposing
+   check('cancelled-mount-awaits-async-disposal-with-no-owned-stage-residue',waited&&state.cancelActive===0&&cancelStages.length===1&&cancelStages.every(dir=>isStage(dir)&&!existsSync(dir))&&existsSync(join(current.dir,'index.js'))&&existsSync(join(later.dir,'index.js')))
+  }finally{await cancelHost.disposeAllAsync()}
  }finally{await host.disposeAllAsync();delete globalThis.__bundledLoadingProbe}
  console.log('PROBE-BUNDLED-CODE-LOADING: '+passed+'/'+(passed+failed)+' PASS');process.exitCode=failed?1:0
 }
