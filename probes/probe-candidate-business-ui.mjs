@@ -596,12 +596,14 @@ try {
       await shot('s165-theme-' + theme)
     }
     await page.waitForFunction(async () => (await window.dsGui.getSettings()).theme === 'system')
+    writeFileSync(join(root, 's165-themes.json'), JSON.stringify({ original: appearance, themes }, null, 2))
     verify('s165-themes', 'normal native settings render and persist light/dark/system themes', themes[0].theme === 'light' && themes[0].rendered === 'light' && themes[1].theme === 'dark' && themes[1].rendered === 'dark' && themes[2].theme === 'system' && ['light', 'dark'].includes(themes[2].rendered))
     await label('界面配色').selectOption(appearance.theme)
     const font = label('界面字号'), nextScale = await font.locator('option').evaluateAll((options, original) => options.map(option => option.value).find(value => value !== original), appearance.scale)
     assert.ok(nextScale, 'normal appearance page has another actual font scale')
     await font.selectOption(nextScale)
     await page.waitForFunction(async ({ scale, css }) => (await window.dsGui.getSettings()).uiFontScale === scale && getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') !== css, { scale: nextScale, css: appearance.cssScale })
+    const fontState = await page.evaluate(async () => ({ selected: document.querySelector('select[aria-label="界面字号"]')?.value, persisted: (await window.dsGui.getSettings()).uiFontScale, cssScale: getComputedStyle(document.documentElement).getPropertyValue('--ds-ui-scale') }))
     await font.focus(); await page.keyboard.press('Tab')
     const fontFocus = await page.evaluate(() => document.activeElement !== document.body && document.activeElement?.tagName !== 'HTML')
     await font.selectOption(appearance.scale)
@@ -612,8 +614,8 @@ try {
     await page.waitForFunction(before => devicePixelRatio < before.ratio && innerWidth > before.width, zoomBefore)
     const zoomed = await page.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth }))
     await page.keyboard.press('Control+0'); await page.waitForFunction(ratio => Math.abs(devicePixelRatio - ratio) < 0.001, zoomBefore.ratio)
+    writeFileSync(join(root, 's165-appearance.json'), JSON.stringify({ themes, original: appearance, testedScale: nextScale, fontState, fontFocus, zoomBefore, zoomed, errors }, null, 2))
     verify('s165-scale-focus', 'actual font scaling preserves keyboard focus and normal native zoom changes then restores scale without renderer errors', fontFocus && zoomed.ratio < zoomBefore.ratio && zoomed.width > zoomBefore.width && errors.length === 0, errors.join('; '))
-    writeFileSync(join(root, 's165-appearance.json'), JSON.stringify({ themes, original: appearance, testedScale: nextScale, fontFocus, zoomBefore, zoomed }, null, 2))
 
     writeFileSync(join(root, 'business-source-ids.json'), JSON.stringify({ caseA: caseA.id, caseB, lead: lead.id, node: node.id, task: task.id, material: material.id, deadline: deadline.id, consultation: consultation.id, hearing: hearing.id, project: project.id, review: review.id, mail: inbound.id, courier: courier.id }, null, 2))
     writeFileSync(join(root, 'synthetic-provider-wire.json'), JSON.stringify(modelHits, null, 2))
@@ -622,8 +624,8 @@ try {
   // native/runtime output streams. Inspect only these synthetic-profile logs.
   const logNames = ['shell/shell.log','candidate.stdout.log','candidate.stderr.log'], logBytes = logNames.map(name => readFileSync(join(artifactRoot, name)))
   const logNeedles = [Buffer.from(mail.password), Buffer.from(Buffer.from(mail.password).toString('base64'))]
+  writeFileSync(join(artifactRoot, 'mail-credential-proof.json'), JSON.stringify({ ...mailBackupProof, logs: logNames, logsCheckedAfterNativeQuit: true, logBytes: logBytes.map(bytes => bytes.length), logFindings: logBytes.map((bytes, index) => ({ name: logNames[index], literalPresent: bytes.includes(logNeedles[0]), base64Present: bytes.includes(logNeedles[1]) })), passwordWrittenToReceipt: false }, null, 2))
   verify('mail-no-credential-leak', 'actual normal backup and flushed native/runtime logs omit the synthetic mailbox credential and native secrets store', mailBackupProof?.actualCasesStore && mailBackupProof.archiveMembers > 0 && mailBackupProof.secretStoreAbsent && logBytes.some(bytes => bytes.length > 0) && logBytes.every(bytes => logNeedles.every(needle => !bytes.includes(needle))))
-  writeFileSync(join(artifactRoot, 'mail-credential-proof.json'), JSON.stringify({ ...mailBackupProof, logs: logNames, logsCheckedAfterNativeQuit: true, logBytes: logBytes.map(bytes => bytes.length), passwordWrittenToReceipt: false }, null, 2))
 } catch (error) {
   if (artifactRoot && provider) writeFileSync(join(artifactRoot, 'synthetic-provider-wire.json'), JSON.stringify(provider.hits, null, 2))
   if (!assertionFailed) check('fatal', 'actual candidate business chain completed without a fixture or product exception', false, error.stack || String(error))
