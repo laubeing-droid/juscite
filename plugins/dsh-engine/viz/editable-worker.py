@@ -4,6 +4,7 @@ import copy
 import datetime
 import io
 import json
+import math
 import sys
 import traceback
 import xml.etree.ElementTree as ET
@@ -60,10 +61,83 @@ def page_scenes(root, pages, header):
     return scenes, height
 
 
-def export(svg, pages=None, header=148):
+def tiled_scenes(root, header):
+    # Fixed viewports of the same master. Atomic node/label groups belong to one page;
+    # only connectors are clipped across pages, never re-laid out or scaled down.
+    # 600px gutters keep the largest bounded decision (60 title/200 note chars)
+    # whole even when its center falls on a viewport boundary; total stays <5376px.
+    span, margin = 4000, 600
+    width, height = span + margin * 2, span + margin * 2 + header
+    groups, records, headings = {}, [], []
+    for index, element in enumerate(root):
+        tag = element.tag.rsplit("}", 1)[-1]
+        if tag == "rect" and element.get("width") == root.get("width") and element.get("height") == root.get("height"):
+            continue
+        group = element.get("data-viz-group")
+        if tag == "text" and not group and float(element.get("y", 0)) < header:
+            headings.append(element)
+            continue
+        if tag != "line":
+            group = group or "primitive-" + str(index)
+            points = [tuple(map(float, point.split(","))) for point in element.get("points", "").split()]
+            x, y = float(element.get("x", 0)), float(element.get("y", 0))
+            if points:
+                xs, ys = zip(*points)
+                box = [min(xs), min(ys), max(xs), max(ys)]
+            elif tag == "text":
+                size = float(element.get("font-size", 14))
+                text_width = sum(size * (1 if ord(char) > 127 or char in "MW@#%&" else .72) for char in "".join(element.itertext()))
+                x -= text_width / 2 if element.get("text-anchor") == "middle" else text_width if element.get("text-anchor") == "end" else 0
+                box = [x, y - size, x + text_width, y + size * .4]
+            else:
+                box = [x, y, x + float(element.get("width", 0)), y + float(element.get("height", 0))]
+            prior = groups.get(group, box)
+            groups[group] = [min(prior[0], box[0]), min(prior[1], box[1]), max(prior[2], box[2]), max(prior[3], box[3])]
+        records.append((tag, group, element))
+    owners = {group: (math.floor((box[0] + box[2]) / 2 / span), math.floor(max(0, (box[1] + box[3]) / 2 - header) / span)) for group, box in groups.items()}
+    scenes = []
+    for row in range(max(1, math.ceil((float(root.get("height")) - header) / span))):
+      for column in range(max(1, math.ceil(float(root.get("width")) / span))):
+        left, top = column * span, header + row * span
+        elements = []
+        for tag, group, element in records:
+            part = copy.deepcopy(element)
+            if tag == "line":
+                x1, y1, x2, y2 = [float(element.get(key)) for key in ("x1", "y1", "x2", "y2")]
+                dx, dy, start, end = x2 - x1, y2 - y1, 0, 1
+                for p, q in [(-dx, x1 - left + margin), (dx, left + span + margin - x1), (-dy, y1 - top + margin), (dy, top + span + margin - y1)]:
+                    if not p:
+                        if q < 0: end = -1; break
+                    elif p < 0: start = max(start, q / p)
+                    else: end = min(end, q / p)
+                if start > end: continue
+                for key, value in zip(("x1", "y1", "x2", "y2"), (x1 + dx * start - left + margin, y1 + dy * start - top + header + margin, x1 + dx * end - left + margin, y1 + dy * end - top + header + margin)):
+                    part.set(key, str(value))
+            else:
+                if owners[group] != (column, row): continue
+                if tag == "polygon":
+                    part.set("points", " ".join(f"{float(x) - left + margin},{float(y) - top + header + margin}" for x, y in (point.split(",") for point in element.get("points").split())))
+                else:
+                    part.set("x", str(float(element.get("x", 0)) - left + margin))
+                    part.set("y", str(float(element.get("y", 0)) - top + header + margin))
+            elements.append(part)
+        if not elements: continue
+        background = ET.Element("rect", {"x": "0", "y": "0", "width": str(width), "height": str(height), "fill": "#FFFFFF"})
+        titles = [copy.deepcopy(element) for element in headings]
+        for title in titles: title.set("x", str(width / 2))
+        label = ET.Element("text", {"x": "24", "y": str(height - 24), "font-size": "13", "fill": "#52525B"})
+        label.text = f"局部区域 {row + 1} / {column + 1} · 完整关系请对照同份 SVG"
+        scenes.append([background, *titles, *elements, label])
+    return scenes, width, height
+
+
+def export(svg, pages=None, header=148, tiled=False):
     root = ET.fromstring(svg)
-    scenes, height = page_scenes(root, pages, header)
-    width = float(root.get("width"))
+    if tiled:
+        scenes, width, height = tiled_scenes(root, header)
+    else:
+        scenes, height = page_scenes(root, pages, header)
+        width = float(root.get("width"))
     scale = min(1, 5376 / max(width, height))
     px = lambda value: round(float(value) * 9525 * scale)
     presentation = Presentation()
@@ -153,7 +227,7 @@ def export(svg, pages=None, header=148):
 if __name__ == "__main__":
     try:
         request = json.load(sys.stdin)
-        print(json.dumps(export(request["svg"], request.get("pages"), request.get("header", 148)), ensure_ascii=False))
+        print(json.dumps(export(request["svg"], request.get("pages"), request.get("header", 148), request.get("tiled", False)), ensure_ascii=False))
     except Exception:
         traceback.print_exc(file=sys.stderr)
         print(json.dumps({"ok": False, "code": "viz_editable_export_failed", "message": "可编辑文件生成失败，原有矢量图仍可保留。"}, ensure_ascii=False))

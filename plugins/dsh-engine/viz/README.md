@@ -15,11 +15,15 @@
 
 ## 三个原工具与导出
 
-`render_timeline`、`render_relation_graph`、`render_flowchart` 均沿已有 EXACT-NAME 和审批链，不新增模型工具名。关系图保留实体类型、关系文字和确定性圆环；流程图保留按数组顺序的主链及每步最多4条命名终点侧支。
+`render_timeline`、`render_relation_graph`、`render_flowchart` 均沿已有 EXACT-NAME 和审批链，不新增模型工具名。关系图保留实体类型、关系文字和确定性圆环；实体名称与关系说明换行保全，按实际文字框扩展圆环和避让，放不下的关系说明沿引线放在本机画布侧栏，不截断文字。
+
+流程图不传 `edges` 时保留按数组顺序的主链及每步最多4条命名终点侧支；传 `edges:[{source,target,label?}]` 时只绘制明确登记的连接，支持分叉、汇合、返回边、自环和平行连接，空数组表示没有连接。端点必须是登记的步骤 ID；原有1至60步、每步4侧支仍有效，显式连接最多200条。原说明文字、节点类型与备注均保留，连接不推定法律程序。尖括号等原文字面值在可编辑文件中按文字保留，不解释为 HTML 标签。
+
+显式流程布局复用官方 MIT [`@dagrejs/dagre` 3.1.4](https://github.com/dagrejs/dagre) 及其 `@dagrejs/graphlib` 4.0.8，使用正常声明依赖和宿主 staging；不引入 D3/DOM 渲染器、外部服务或第二份布局。节点尺寸先按保守字宽和完整换行计算，Dagre 只产生位置/路径；SVG、draw.io 连接、Visio 和 PPTX 消费同一份坐标。普通页面可编辑连接、下载并重开原拓扑；旧输入不补造显式连接。
 
 导出闭集为 `svg/html/drawio/vsdx/mmd/pptx/trace`。工具缺省仍为前五种，正常时间线页面请求全部七种；另外两图型请求六种（无虚构来源表）。SVG、HTML、Mermaid 与既有消息渲染面兼容。时间线的 draw.io 保留全部母版文字、轴线和图形；Visio 与 PPTX 逐元素读取同一 SVG 母版，包含文字、线、圆、矩形及多边形。
 
-PPTX 使用已有随包 Office Python 与 python-pptx 1.0.2，无新下载依赖。密集纵向图按完整事项行分页，重复页头，保持字号和坐标比例，跨页连线裁切；不把长图整体缩成小字。Visio 使用公开2012/main命名空间，96px=1英寸、Y轴翻转、中心定位，并保留完整 OPC 关系和 MiSans 字体声明。
+PPTX 使用已有随包 Office Python 与 python-pptx 1.0.2，无新下载依赖。密集纵向图按完整事项行分页，重复页头，保持字号和坐标比例，跨页连线裁切；不把长图整体缩成小字。超出 PowerPoint 尺寸上限的大圆环/显式流程按同一 SVG 母版分块：完整节点和说明只归属一页，连线按视窗裁切，页上标局部区域并提示对照完整 SVG，不重新排图。Visio 使用公开2012/main命名空间，96px=1英寸、Y轴翻转、中心定位，并保留完整 OPC 关系和 MiSans 字体声明。
 
 内容寻址路径为 `<type>-<hash8>.<ext>`，相同输入导出与返回 JSON 逐字节相同，ZIP 元数据固定。目录为 `JUSCITE_VIZ_DIR`，否则 `$DSH_HOME/data/juscite-viz/artifacts`。同名 `.input.json` 保存可编辑输入和结果，无第二数据库。已启用插件的真实目录通过原备份 owner 收入恢复范围。
 
@@ -37,10 +41,10 @@ PPTX 使用已有随包 Office Python 与 python-pptx 1.0.2，无新下载依赖
 
 ## 验证与范围
 
-`probe-128-viz-expansion.mjs`：真实 DSH 挂载、两趟几何、日期与期间比例、泳道、密集避让、来源拒绝、七格式、实际随包 Python 回读、密集分页、确定性、恢复输入、路径边界和取消。
+`probe-128-viz-expansion.mjs` 当前46项：真实 DSH 挂载、两趟几何、日期与期间比例、泳道、密集避让、来源拒绝、七格式、实际随包 Python 回读、密集分页、确定性、恢复输入、路径边界和取消；另验60实体/200长关系、60步/200连接含回环、完整文字、DAG/自环/平行边/空连接、同母版可编辑回读和大图原字号分页。
 
-`probe-128-viz-ui.mjs`：真实浏览器正常抽屉入口、结构表单、实际 P 后端和随包导出、下载回读、重开、缩放和窄屏。原生传输在该 UI 探针中是声明的夹具，不能替代安装候选验收。
+`probe-128-viz-ui.mjs` 当前21项：真实浏览器正常抽屉入口、结构表单、实际 P 后端和随包导出、下载回读、重开、缩放和窄屏；新增明确返回连接的正常表单/下载/持久重开与40字实体/关系全量文字，直接量浏览器字形边界不越框。独立worktree可用 `JUSCITE_PROBE_RENDERER_ASSETS` 显式只读借用已构建 CSS/字体。原生传输在该 UI 探针中是声明的夹具，不能替代安装候选验收。
 
 `probe-115-viz-export.mjs` 保留旧三图型五格式兼容回归，按母版全部元素核对可编辑导出；Visio 格式链依据 [Microsoft 官方 XML 说明](https://learn.microsoft.com/en-us/office/client-developer/visio/facename-element-facenames_type-complextypevisio-xml)。
 
-真实 Visio、LibreOffice、PowerPoint 桌面打开及最终安装候选：`NOT_RUN`。来源忠实检查不能认证输入事实的真实性、完整性或法律效力。关系圆环长标签的碰撞避让、任意 DAG/回环流程图仍是旧范围中的明确残项，不能把当前主链与侧支称为任意图布局。
+真实 Visio、LibreOffice、PowerPoint 桌面打开及最终安装候选：`NOT_RUN`。来源忠实检查不能认证输入事实的真实性、完整性或法律效力。关系图避让承诺针对节点和文字框，不将非平面关系网包装成无连线交叉；流程支持范围仍是上述已有有界输入，不声称无限图或最优布局。

@@ -15,7 +15,8 @@
  *   - drawio/vsdx：盘查件导出形态=公开 XML 格式（mxGraphModel / Visio OPC），
  *     包内确定性写出，无渲染引擎。
  *   - SVG/HTML：包内确定性布局+序列化（布局三核：时间线中轴、关系图圆环、
- *     流程图主链+侧支）；HTML 自包含内嵌 SVG（零 CDN，M21 离线纪律）。
+ *     流程图旧主链+侧支）；显式流程拓扑使用已声明的 MIT Dagre 纯布局核心，
+ *     SVG仍为唯一导出母版。HTML自包含内嵌SVG（零CDN，M21离线纪律）。
  *
  * 确定性纪律（与 calc 同款）：零时间戳/零随机数/零浮点格式化抖动——同一输入
  * 两次调用产出逐字节相同的工件与返回 JSON；工件文件名=内容寻址
@@ -37,14 +38,15 @@
  *                        关系带标签连线；实体 kind 闭集着色。
  *   render_flowchart     流程图——步骤按数组序纵向主链（start/process/
  *                        decision/end 闭集形状），decision 可带 ≤4 条命名
- *                        侧支；无任意 DAG 布局（#108 底稿具名残项）。
+ *                        侧支；显式edges支持有界DAG、汇合、返回与自环。
  *
  * 导出闭集：svg/html/drawio/vsdx/mmd/pptx/trace（缺省保留前五种）。
  *
  * 诚实边界：vsdx=Visio OPC 最小件（探针验 ZIP/OPC 结构+XML well-formed+
  * 形状计数；真 Visio/LibreOffice 打开验证=具名残项）；SVG 文本测宽=估宽
- * （无字体测量引擎，CJK≈1.0×fontSize、其余≈0.62×fontSize，具名口径）；
- * 关系图圆环不做碰撞避让；流程图不做任意 DAG 布局。#128正常P页面接
+ * （无字体测量引擎，采用保守字宽；正常浏览器另验真实字形边界）；
+ * 圆环节点/标签避让不等于任意关系网无边交叉。有界DAG/回环沿Dagre。
+ * #128正常P页面接
  * 本机预览/下载/重开/取消；同一SVG母版转可编辑文件，详见本包README。
  *
  * @module @juscite/dsh-viz
@@ -58,6 +60,7 @@ import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { Graph, layout as dagreLayout } from '@dagrejs/dagre'
 import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
 import { sceneSvg, sceneDrawio, traceMarkdown } from './scene.js'
 import { visioParts } from './visio.js'
@@ -161,11 +164,11 @@ export function resolveArtifactsDir() {
 }
 
 /* ------------------------------------------------------------- 文本测宽 ---- */
-// 无字体测量引擎：CJK（>0x2E7F，含全角标点）≈1.0×fontSize，其余≈0.62×fontSize。
+// 无字体测量引擎：非ASCII/宽拉丁符号按1em，其余按保守0.72em。
 // 估宽只影响画布/盒子尺寸的美观，不影响语义；同输入恒同值=确定性。
 
 function charWidth(ch, fontSize) {
-  return ch.charCodeAt(0) > 0x2e7f ? fontSize : fontSize * 0.62
+  return ch.codePointAt(0) > 127 || /[MW@#%&]/.test(ch) ? fontSize : fontSize * 0.72
 }
 
 function estWidth(text, fontSize) {
@@ -173,6 +176,17 @@ function estWidth(text, fontSize) {
   for (const ch of text) w += charWidth(ch, fontSize)
   return Math.ceil(w)
 }
+
+function wrapText(text, size, width) {
+  const lines = []; let line = ''
+  for (const char of text) {
+    if (char === '\n' || (line && estWidth(line + char, size) > width)) { lines.push(line); line = '' }
+    if (char !== '\n') line += char
+  }
+  if (line || !lines.length) lines.push(line)
+  return lines
+}
+const overlap = (a, b, gap = 10) => a.x + a.w + gap > b.x && b.x + b.w + gap > a.x && a.y + a.h + gap > b.y && b.y + b.h + gap > a.y
 
 /* --------------------------------------------------------------- XML 面 ---- */
 
@@ -202,37 +216,55 @@ export function layoutTimeline(input) {
   return layoutTimelineScene(input)
 }
 
-/** 关系图布局：实体按 id 升序圆环均匀角距（自顶起顺时针）；无碰撞避让（具名）。 */
+/** Bounded circular nodes and deterministic label placement; no text is truncated. */
 export function layoutRelationGraph(input) {
   const entities = [...input.entities].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-  const idToNode = new Map()
   const labelFs = 15; const bigFs = 22
   const nodes = entities.map((e, i) => {
     const w = Math.min(320, Math.max(96, estWidth(e.label, labelFs) + 24))
-    return { id: e.id, label: e.label, kind: e.kind, w, h: 44, i }
+    const lines = wrapText(e.label, labelFs, w - 24)
+    return { ...e, w, h: Math.max(44, lines.length * 20 + 20), lines, i }
   })
-  const maxW = Math.max(...nodes.map((n) => n.w))
-  const width = 1040; const height = 780
-  const cx = width / 2; const cy = (height + 60) / 2 // 60=标题带
-  const radius = Math.min((width - maxW) / 2 - 40, (height - 120) / 2 - 40, Math.min(width, height) / 2 - 80)
-  const n = nodes.length
-  for (const node of nodes) {
-    const angle = -Math.PI / 2 + (node.i * 2 * Math.PI) / n
-    node.cx = cx + radius * Math.cos(angle)
-    node.cy = cy + radius * Math.sin(angle)
-    node.x = node.cx - node.w / 2
-    node.y = node.cy - node.h / 2
-    idToNode.set(node.id, node)
-  }
+  const maxW = Math.max(...nodes.map(n => n.w)), maxH = Math.max(...nodes.map(n => n.h))
+  let radius = Math.max(180, nodes.length * 14)
+  const position = () => nodes.forEach(node => {
+    const angle = -Math.PI / 2 + node.i * 2 * Math.PI / nodes.length
+    node.cx = radius * Math.cos(angle); node.cy = radius * Math.sin(angle)
+    node.x = node.cx - node.w / 2; node.y = node.cy - node.h / 2
+  })
+  position()
+  while (nodes.some((node, i) => nodes.slice(i + 1).some(other => overlap(node, other, 24)))) { radius *= 1.08; position() }
+  let width = Math.max(1040, radius * 2 + maxW + 120)
+  const height = Math.max(780, radius * 2 + maxH + 180), cx = width / 2, cy = (height + 60) / 2
+  for (const node of nodes) { node.cx += cx; node.cy += cy; node.x += cx; node.y += cy }
+  const idToNode = new Map(nodes.map(node => [node.id, node])), occupied = [...nodes], baseWidth = width
+  let railX = baseWidth + 24, railY = 110, railWidth = 0
   const edges = input.relations.map((r, i) => {
     const a = idToNode.get(r.source); const b = idToNode.get(r.target)
-    return { id: `r${i}`, label: r.label, kind: r.kind ?? '', a, b, mx: (a.cx + b.cx) / 2, my: (a.cy + b.cy) / 2 }
+    const dx = b.cx - a.cx, dy = b.cy - a.cy, length = Math.hypot(dx, dy), lines = wrapText(r.label, 13, 200)
+    const w = Math.max(24, ...lines.map(line => estWidth(line, 13) + 12)), h = lines.length * 18 + 8
+    let box, anchorX = (a.cx + b.cx) / 2, anchorY = (a.cy + b.cy) / 2, leader = false
+    if (r.label) search: for (const offset of [0, 24, -24, 48, -48, 80, -80, 120, -120, 180, -180, 260, -260]) for (const part of [.5, .35, .65, .2, .8]) {
+      const px = a.cx + dx * part, py = a.cy + dy * part
+      const candidate = { x: px - dy / length * offset - w / 2, y: py + dx / length * offset - h / 2, w, h }
+      if (candidate.x < 20 || candidate.y < 94 || candidate.x + w > baseWidth - 20 || candidate.y + h > height - 20 || occupied.some(item => overlap(candidate, item))) continue
+      box = candidate; anchorX = px; anchorY = py; leader = offset !== 0; break search
+    }
+    // At most 200 relations: labels that cannot fit near an edge get a local callout rail.
+    if (r.label && !box) {
+      if (railY + h > height - 30) { railX += railWidth + 24; railY = 110; railWidth = 0 }
+      box = { x: railX, y: railY, w, h }; railY += h + 14; railWidth = Math.max(railWidth, w)
+      width = Math.max(width, railX + w + 30); leader = true
+    }
+    if (box) occupied.push(box)
+    return { id: `r${i}`, ...r, a, b, lines, labelBox: box, mx: box ? box.x + w / 2 : anchorX, my: box ? box.y + h / 2 : anchorY, anchorX, anchorY, leader }
   })
-  return { kind: 'relation_graph', title: input.title, width, height, titleFontSize: bigFs, nodes, edges, counts: { entities: nodes.length, relations: edges.length } }
+  return { kind: 'relation_graph', title: input.title, width, height, titleFontSize: bigFs, titleLines: wrapText(input.title, bigFs, width - 120), nodes, edges, counts: { entities: nodes.length, relations: edges.length } }
 }
 
-/** 流程图布局：数组序纵向主链；分支=该步右侧命名侧支盒（≤4），无任意 DAG（具名）。 */
+/** Legacy array chain stays compatible; explicit graph edges use the licensed pure layout core. */
 export function layoutFlowchart(input) {
+  if (input.edges) return layoutDirectedFlow(input)
   const titleFs = 16; const noteFs = 13; const branchFs = 13; const bigFs = 22
   const rowHOf = (s) => (s.kind === 'decision' ? 88 : s.note !== '' ? 88 : 64)
   const shapeW = Math.min(420, Math.max(220, Math.max(...input.steps.map((s) => Math.max(estWidth(s.title, titleFs), estWidth(s.note, noteFs)))) + 56))
@@ -267,10 +299,79 @@ export function layoutFlowchart(input) {
   return { kind: 'flowchart', title, width, height, titleFontSize: bigFs, nodes, branches, laneCount, counts: { steps: nodes.length, branches: branches.length } }
 }
 
+function layoutDirectedFlow(input) {
+  const graph = new Graph({ multigraph: true }).setGraph({ rankdir: 'TB', nodesep: 64, edgesep: 26, ranksep: 84, marginx: 60, marginy: 40 })
+  const nodes = input.steps.map((step, i) => ({ ...step, i, graphId: 'step-' + i }))
+  const byId = new Map(nodes.map(node => [node.id, node])), edges = input.edges.map(edge => ({ ...edge, a: byId.get(edge.source), b: byId.get(edge.target) }))
+  for (const step of [...nodes]) for (const [k, branch] of step.branches.entries()) {
+    const node = { ...branch, id: 'branch-' + step.i + '-' + k, graphId: 'branch-' + step.i + '-' + k, kind: 'process', i: nodes.length, isBranch: true }
+    nodes.push(node); edges.push({ a: step, b: node, label: branch.label })
+  }
+  for (const node of nodes) {
+    node.w = Math.min(380, Math.max(220, estWidth(node.title, 16) + 48))
+    if (node.kind === 'decision') node.w *= 1.5
+    const textWidth = node.kind === 'decision' ? node.w / 2 - 28 : node.w - 40
+    node.titleLines = wrapText(node.title, 16, textWidth); node.noteLines = node.note ? wrapText(node.note, 13, textWidth) : []
+    const contentHeight = node.titleLines.length * 22 + node.noteLines.length * 18
+    node.h = Math.max(node.kind === 'decision' ? 120 : 64, (contentHeight + 30) * (node.kind === 'decision' ? 2 : 1))
+    graph.setNode(node.graphId, { width: node.w, height: node.h })
+  }
+  edges.forEach((edge, i) => {
+    edge.id = 'fe' + i; edge.lines = edge.label ? wrapText(edge.label, 13, 180) : []
+    edge.labelWidth = edge.lines.length ? Math.max(...edge.lines.map(line => estWidth(line, 13))) + 16 : 0
+    edge.labelHeight = edge.lines.length ? edge.lines.length * 18 + 8 : 0
+    graph.setEdge(edge.a.graphId, edge.b.graphId, { width: edge.labelWidth, height: edge.labelHeight, labelpos: 'c' }, edge.id)
+  })
+  dagreLayout(graph)
+  const width = Math.max(1040, graph.graph().width), height = Math.max(500, graph.graph().height + 110), offsetX = (width - graph.graph().width) / 2
+  for (const node of nodes) {
+    const point = graph.node(node.graphId); node.cx = point.x + offsetX; node.cy = point.y + 90
+    node.x = node.cx - node.w / 2; node.y = node.cy - node.h / 2
+  }
+  const boundary = (node, toward) => {
+    const dx = toward.x - node.cx, dy = toward.y - node.cy
+    const factor = node.kind === 'decision' ? 1 / (Math.abs(dx) / (node.w / 2) + Math.abs(dy) / (node.h / 2)) : Math.min(dx ? node.w / 2 / Math.abs(dx) : Infinity, dy ? node.h / 2 / Math.abs(dy) : Infinity)
+    return { x: node.cx + dx * factor, y: node.cy + dy * factor }
+  }
+  for (const edge of edges) {
+    const output = graph.edge({ v: edge.a.graphId, w: edge.b.graphId, name: edge.id })
+    edge.points = output.points.map(point => ({ x: point.x + offsetX, y: point.y + 90 }))
+    edge.points[0] = boundary(edge.a, edge.points[1]); edge.points[edge.points.length - 1] = boundary(edge.b, edge.points.at(-2))
+    if (edge.label) edge.labelBox = { x: output.x + offsetX - edge.labelWidth / 2, y: output.y + 90 - edge.labelHeight / 2, w: edge.labelWidth, h: edge.labelHeight }
+  }
+  return { kind: 'flowchart', title: input.title, titleLines: wrapText(input.title, 22, width - 120), titleFontSize: 22, width, height, nodes, branches: [], graphEdges: edges, counts: { steps: input.steps.length, branches: nodes.length - input.steps.length, edges: edges.length } }
+}
+
 /* ------------------------------------------------------------- SVG 渲染 ---- */
 
-function svgText(x, y, text, fontSize, fill, weight = 400, anchor = 'start') {
-  return `<text x="${num1(x)}" y="${num1(y)}" font-size="${fontSize}" fill="${fill}" font-weight="${weight}" text-anchor="${anchor}">${xmlEsc(text)}</text>`
+function svgText(x, y, text, fontSize, fill, weight = 400, anchor = 'start', group) {
+  return `<text${group ? ` data-viz-group="${group}"` : ''} x="${num1(x)}" y="${num1(y)}" font-size="${fontSize}" fill="${fill}" font-weight="${weight}" text-anchor="${anchor}">${xmlEsc(text)}</text>`
+}
+
+function directedFlowSvg(layout) {
+  const parts = []
+  for (const edge of layout.graphEdges) {
+    for (let i = 1; i < edge.points.length; i++) {
+      const a = edge.points[i - 1], b = edge.points[i]
+      parts.push(`<line data-edge-id="${edge.id}" x1="${num1(a.x)}" y1="${num1(a.y)}" x2="${num1(b.x)}" y2="${num1(b.y)}" stroke="${PALETTE.line}" stroke-width="1.8"/>`)
+    }
+    const tip = edge.points.at(-1), prior = edge.points.at(-2), length = Math.hypot(tip.x - prior.x, tip.y - prior.y), dx = (tip.x - prior.x) / length, dy = (tip.y - prior.y) / length
+    parts.push(`<polygon data-arrow-id="${edge.id}" data-viz-group="fa-${edge.id}" points="${num1(tip.x)},${num1(tip.y)} ${num1(tip.x - dx * 10 - dy * 5)},${num1(tip.y - dy * 10 + dx * 5)} ${num1(tip.x - dx * 10 + dy * 5)},${num1(tip.y - dy * 10 - dx * 5)}" fill="${PALETTE.line}"/>`)
+    if (edge.label) {
+      const box = edge.labelBox
+      parts.push(`<rect data-viz-group="fl-${edge.id}" x="${num1(box.x)}" y="${num1(box.y)}" width="${num1(box.w)}" height="${num1(box.h)}" fill="#FFFFFF"/>`)
+      edge.lines.forEach((line, i) => parts.push(svgText(box.x + box.w / 2, box.y + 17 + i * 18, line, 13, PALETTE.ink, 400, 'middle', 'fl-' + edge.id)))
+    }
+  }
+  for (const node of layout.nodes) {
+    const [fill, stroke] = node.isBranch ? [PALETTE.branchBg, PALETTE.line] : node.kind === 'start' || node.kind === 'end' ? PALETTE.org : node.kind === 'decision' ? PALETTE.property : PALETTE.person
+    if (node.kind === 'decision') parts.push(`<polygon data-node-id="${node.graphId}" data-viz-group="fn-${node.graphId}" points="${num1(node.cx)},${num1(node.y)} ${num1(node.x + node.w)},${num1(node.cy)} ${num1(node.cx)},${num1(node.y + node.h)} ${num1(node.x)},${num1(node.cy)}" fill="${fill}" stroke="${stroke}"/>`)
+    else parts.push(`<rect data-node-id="${node.graphId}" data-viz-group="fn-${node.graphId}" x="${num1(node.x)}" y="${num1(node.y)}" width="${num1(node.w)}" height="${num1(node.h)}" rx="${node.kind === 'start' || node.kind === 'end' ? 24 : 6}" fill="${fill}" stroke="${stroke}"/>`)
+    let y = node.cy - (node.titleLines.length * 22 + node.noteLines.length * 18) / 2 + 17
+    for (const line of node.titleLines) { parts.push(svgText(node.cx, y, line, 16, node.isBranch ? PALETTE.ink : '#FFFFFF', 600, 'middle', 'fn-' + node.graphId)); y += 22 }
+    for (const line of node.noteLines) { parts.push(svgText(node.cx, y, line, 13, node.isBranch ? PALETTE.ink : '#FFFFFF', 400, 'middle', 'fn-' + node.graphId)); y += 18 }
+  }
+  return parts
 }
 
 function renderSvg(layout) {
@@ -278,7 +379,8 @@ function renderSvg(layout) {
   const parts = []
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" font-family="MiSans,'Microsoft YaHei','PingFang SC',sans-serif">`)
   parts.push(`<rect x="0" y="0" width="${layout.width}" height="${layout.height}" fill="#FFFFFF"/>`)
-  parts.push(svgText(layout.width / 2, 56, layout.title, layout.titleFontSize, PALETTE.ink, 600, 'middle'))
+  for (const [index, line] of (layout.titleLines || [layout.title]).entries()) parts.push(svgText(layout.width / 2, 56 + index * 26, line, layout.titleFontSize, PALETTE.ink, 600, 'middle'))
+  if (layout.graphEdges) return parts.concat(directedFlowSvg(layout), '</svg>', '').join('\n')
 
   if (layout.kind === 'timeline') {
     parts.push(`<line x1="${num1(layout.width / 2)}" y1="120" x2="${num1(layout.width / 2)}" y2="${num1(layout.height - 30)}" stroke="${PALETTE.line}" stroke-width="3"/>`)
@@ -295,15 +397,16 @@ function renderSvg(layout) {
     for (const edge of layout.edges) {
       parts.push(`<line x1="${num1(edge.a.cx)}" y1="${num1(edge.a.cy)}" x2="${num1(edge.b.cx)}" y2="${num1(edge.b.cy)}" stroke="${PALETTE.line}" stroke-width="1.6"/>`)
       if (edge.label !== '') {
-        const lw = estWidth(edge.label, 13) + 10
-        parts.push(`<rect x="${num1(edge.mx - lw / 2)}" y="${num1(edge.my - 10)}" width="${lw}" height="19" fill="#FFFFFF" opacity="0.92"/>`)
-        parts.push(svgText(edge.mx, edge.my + 4, edge.label, 13, PALETTE.muted, 400, 'middle'))
+        if (edge.leader) parts.push(`<line x1="${num1(edge.anchorX)}" y1="${num1(edge.anchorY)}" x2="${num1(edge.mx)}" y2="${num1(edge.my)}" stroke="${PALETTE.line}" stroke-width="0.7" stroke-dasharray="3 3"/>`)
+        const box = edge.labelBox
+        parts.push(`<rect data-label-id="${edge.id}" data-viz-group="rl-${edge.id}" x="${num1(box.x)}" y="${num1(box.y)}" width="${num1(box.w)}" height="${num1(box.h)}" fill="#FFFFFF" opacity="0.96"/>`)
+        edge.lines.forEach((line, index) => parts.push(svgText(edge.mx, box.y + 17 + index * 18, line, 13, PALETTE.muted, 400, 'middle', 'rl-' + edge.id)))
       }
     }
     for (const node of layout.nodes) {
       const [fill, stroke] = PALETTE[node.kind]
-      parts.push(`<rect x="${num1(node.x)}" y="${num1(node.y)}" width="${node.w}" height="${node.h}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>`)
-      parts.push(svgText(node.cx, node.cy + 5, node.label, 15, '#FFFFFF', 600, 'middle'))
+      parts.push(`<rect data-node-id="${xmlEsc(node.id)}" data-viz-group="rn-${node.i}" x="${num1(node.x)}" y="${num1(node.y)}" width="${node.w}" height="${node.h}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>`)
+      node.lines.forEach((line, index) => parts.push(svgText(node.cx, node.cy - (node.lines.length - 1) * 10 + 5 + index * 20, line, 15, '#FFFFFF', 600, 'middle', 'rn-' + node.i)))
     }
   } else {
     // flowchart：主链形状 + 步进箭头 + 分支侧支盒
@@ -374,7 +477,9 @@ export function renderMmd(layout, input) {
       return `S${node.i}["${mmdText(node.title)}"]`
     }
     for (const node of layout.nodes) lines.push(`    ${decl(node)}`)
-    for (let i = 0; i < layout.nodes.length - 1; i++) lines.push(`    S${i} --> S${i + 1}`)
+    if (layout.graphEdges) {
+      for (const edge of layout.graphEdges) lines.push(`    S${edge.a.i} -->${edge.label ? `|"${mmdText(edge.label)}"|` : ''} S${edge.b.i}`)
+    } else for (let i = 0; i < layout.nodes.length - 1; i++) lines.push(`    S${i} --> S${i + 1}`)
     for (const b of layout.branches) {
       const bid = `B${b.stepIndex}_${b.lane}`
       lines.push(`    ${bid}["${mmdText(b.title)}"]`)
@@ -392,19 +497,33 @@ const DRAWIO_NODE_STYLE = 'rounded=1;whiteSpace=wrap;html=1;'
 const DRAWIO_TEXT_STYLE = 'text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=22;fontStyle=1'
 const DRAWIO_EDGE_STYLE = 'edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;'
 
-function drawioVertex(id, value, x, y, w, h, style) {
-  return `<mxCell id="${xmlEsc(id)}" value="${xmlEsc(value)}" style="${xmlEsc(style)}" vertex="1" parent="1"><mxGeometry x="${num1(x)}" y="${num1(y)}" width="${num1(w)}" height="${num1(h)}" as="geometry"/></mxCell>`
+function drawioVertex(id, value, x, y, w, h, style, wrapped = false) {
+  return `<mxCell id="${xmlEsc(id)}" value="${xmlEsc(wrapped ? value : xmlEsc(value))}" style="${xmlEsc(style)}" vertex="1" parent="1"><mxGeometry x="${num1(x)}" y="${num1(y)}" width="${num1(w)}" height="${num1(h)}" as="geometry"/></mxCell>`
 }
 
 function drawioEdge(id, value, source, target) {
-  return `<mxCell id="${xmlEsc(id)}" value="${xmlEsc(value)}" style="${xmlEsc(DRAWIO_EDGE_STYLE)}" edge="1" parent="1" source="${xmlEsc(source)}" target="${xmlEsc(target)}"><mxGeometry relative="1" as="geometry"/></mxCell>`
+  return `<mxCell id="${xmlEsc(id)}" value="${xmlEsc(xmlEsc(value))}" style="${xmlEsc(DRAWIO_EDGE_STYLE)}" edge="1" parent="1" source="${xmlEsc(source)}" target="${xmlEsc(target)}"><mxGeometry relative="1" as="geometry"/></mxCell>`
+}
+
+function routedDrawioEdge(id, edge, source, target, directed) {
+  const points = edge.points || [{ x: edge.a.cx, y: edge.a.cy }, { x: edge.b.cx, y: edge.b.cy }]
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y))
+  let distance = lengths.reduce((a, b) => a + b, 0) / 2, middle = points[0]
+  for (const [i, length] of lengths.entries()) {
+    if (distance > length) { distance -= length; continue }
+    const ratio = length ? distance / length : 0
+    middle = { x: points[i].x + (points[i + 1].x - points[i].x) * ratio, y: points[i].y + (points[i + 1].y - points[i].y) * ratio }; break
+  }
+  const box = edge.labelBox, first = points[0], last = points.at(-1)
+  const style = `edgeStyle=none;html=1;whiteSpace=wrap;fontFamily=MiSans;fontSize=13;labelBackgroundColor=#FFFFFF;labelWidth=${box?.w || 200};endArrow=${directed ? 'block' : 'none'};exitPerimeter=0;entryPerimeter=0;exitX=${(first.x - edge.a.x) / edge.a.w};exitY=${(first.y - edge.a.y) / edge.a.h};entryX=${(last.x - edge.b.x) / edge.b.w};entryY=${(last.y - edge.b.y) / edge.b.h};`
+  return `<mxCell id="${id}" value="${xmlEsc(edge.lines.map(xmlEsc).join('<br>'))}" style="${style}" edge="1" parent="1" source="${xmlEsc(source)}" target="${xmlEsc(target)}"><mxGeometry relative="1" as="geometry"><Array as="points">${points.slice(1, -1).map(point => `<mxPoint x="${num1(point.x)}" y="${num1(point.y)}"/>`).join('')}</Array>${box ? `<mxPoint x="${num1(box.x + box.w / 2 - middle.x)}" y="${num1(box.y + box.h / 2 - middle.y)}" as="offset"/>` : ''}</mxGeometry></mxCell>`
 }
 
 function drawioDocument(layout, cells) {
   return [
     '<mxfile host="juscite-viz">',
     `<diagram id="D1" name="${xmlEsc(layout.title)}">`,
-    '<mxGraphModel dx="800" dy="600" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">',
+    `<mxGraphModel dx="800" dy="600" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${layout.width}" pageHeight="${layout.height}" math="0" shadow="0">`,
     '<root>',
     '<mxCell id="0"/>',
     '<mxCell id="1" parent="0"/>',
@@ -428,10 +547,22 @@ function renderDrawio(layout) {
   } else if (layout.kind === 'relation_graph') {
     for (const node of layout.nodes) {
       const [fill, stroke] = PALETTE[node.kind]
-      cells.push(drawioVertex(`n-${node.id}`, node.label, node.x, node.y, node.w, node.h, `${DRAWIO_NODE_STYLE}fillColor=${fill};strokeColor=${stroke};fontColor=#FFFFFF;`))
+      cells.push(drawioVertex(`n-${node.id}`, node.lines.map(xmlEsc).join('<br>'), node.x, node.y, node.w, node.h, `${DRAWIO_NODE_STYLE}fillColor=${fill};strokeColor=${stroke};fontColor=#FFFFFF;fontSize=15;fontFamily=MiSans;`, true))
     }
-    for (const edge of layout.edges) cells.push(drawioEdge(`e-${edge.id}`, edge.label, `n-${edge.a.id}`, `n-${edge.b.id}`))
+    for (const edge of layout.edges) {
+      cells.push(routedDrawioEdge(`e-${edge.id}`, edge, `n-${edge.a.id}`, `n-${edge.b.id}`, false))
+      if (edge.leader) cells.push(`<mxCell id="callout-${edge.id}" edge="1" parent="1" style="endArrow=none;dashed=1;strokeWidth=0.7;"><mxGeometry relative="1" as="geometry"><mxPoint x="${num1(edge.anchorX)}" y="${num1(edge.anchorY)}" as="sourcePoint"/><mxPoint x="${num1(edge.mx)}" y="${num1(edge.my)}" as="targetPoint"/></mxGeometry></mxCell>`)
+    }
   } else {
+    if (layout.graphEdges) {
+      for (const node of layout.nodes) {
+        const [fill, stroke] = node.isBranch ? [PALETTE.branchBg, PALETTE.line] : node.kind === 'start' || node.kind === 'end' ? PALETTE.org : node.kind === 'decision' ? PALETTE.property : PALETTE.person
+        const shape = node.kind === 'decision' ? 'rhombus;' : `rounded=1;arcSize=${node.kind === 'start' || node.kind === 'end' ? 50 : 10};`
+        cells.push(drawioVertex('s-' + node.graphId, [...node.titleLines, ...node.noteLines].map(xmlEsc).join('<br>'), node.x, node.y, node.w, node.h, `${shape}html=1;whiteSpace=wrap;fontFamily=MiSans;fontSize=16;fillColor=${fill};strokeColor=${stroke};fontColor=${node.isBranch ? PALETTE.ink : '#FFFFFF'};`, true))
+      }
+      for (const edge of layout.graphEdges) cells.push(routedDrawioEdge(edge.id, edge, 's-' + edge.a.graphId, 's-' + edge.b.graphId, true))
+      return drawioDocument(layout, cells)
+    }
     for (const node of layout.nodes) {
       const [fill, stroke] = node.kind === 'start' || node.kind === 'end' ? PALETTE.org : node.kind === 'decision' ? PALETTE.property : PALETTE.person
       const style = node.kind === 'decision'
@@ -628,7 +759,17 @@ function normalizeFlowchart(args) {
       branches,
     }
   })
-  return { title: title === '' ? '流程图' : title, steps: normalized }
+  let edges
+  if (args?.edges !== undefined) {
+    if (!Array.isArray(args.edges)) throw vizError('edges 必须是数组（{source,target,label?}）')
+    if (args.edges.length > LIMITS.relations) throw vizError(`流程连接一次最多 ${LIMITS.relations} 条`)
+    edges = args.edges.map((edge, i) => {
+      const source = bounded(edge?.source, LIMITS.id, `edges[${i}].source`), target = bounded(edge?.target, LIMITS.id, `edges[${i}].target`)
+      if (!seen.has(source) || !seen.has(target)) throw vizError(`edges[${i}] 引用未知步骤`)
+      return { source, target, label: optionalBounded(edge?.label, LIMITS.label, `edges[${i}].label`) }
+    })
+  }
+  return { title: title === '' ? '流程图' : title, steps: normalized, ...(edges ? { edges } : {}) }
 }
 
 const RENDERERS = {
@@ -667,7 +808,8 @@ function editablePptx(svg, signal, layout) {
     })
     // Page cuts preserve complete rows and the SVG geometry/font size.
     const pages = [], header = layout.kind === 'timeline' ? 148 : 100
-    if (layout.kind !== 'relation_graph' && layout.height > 1000) {
+    const tiled = Boolean((layout.graphEdges || layout.kind === 'relation_graph') && Math.max(layout.width, layout.height) > 5376)
+    if (!tiled && layout.kind !== 'relation_graph' && layout.height > 1000) {
       let top = header
       const rows = [...new Set(layout.nodes.map(node => node.y))].sort((a, b) => a - b)
       for (const y of rows) {
@@ -676,7 +818,7 @@ function editablePptx(svg, signal, layout) {
       }
       pages.push({ top, bottom: layout.height })
     }
-    child.stdin.end(JSON.stringify({ svg, pages, header }))
+    child.stdin.end(JSON.stringify({ svg, pages, header, tiled }))
   })
 }
 
@@ -871,13 +1013,14 @@ export function apply(ctx) {
     description:
       '流程图渲染与导出（确定性）：步骤按数组序纵向主链（kind 闭集 start起点/process过程/decision判断/end终点，形状随 kind），decision 可带 ≤4 条命名侧支（label+title），'
       + '导出 svg/html/drawio/vsdx/mmd 五格式（mmd=mermaid flowchart TD DSL，可回投会话内 mermaid 渲染面）。诉讼流程（起诉→受理→举证→判决→上诉/执行）、合同履行流程等梳理时使用。'
-      + '任意 DAG 布局未施工（侧支为命名终点，不回接主链——具名边界）。同输入两次调用产出逐字节相同工件。',
+      + '可用 edges 显式连接在册步骤，支持分叉、汇合、返回边和自环；不传 edges 时保留数组主链与命名终点侧支。最多60步、200条显式连接。同输入两次调用产出逐字节相同工件。',
     parameters: {
       title: { type: 'string', description: `图题（可选，≤${LIMITS.title} 字符；缺省「流程图」）。` },
       steps: {
-        type: 'array', required: true, description: `步骤数组（1..${LIMITS.steps}，按数组序连箭头）：{ id: ≤${LIMITS.id} 字符且唯一, title: ≤${LIMITS.eventTitle} 字符, note?: ≤${LIMITS.note} 字符, kind?: start|process|decision|end（缺省 process）, branches?: [{label: ≤${LIMITS.branchLabel} 字符, title, note?}]（≤${LIMITS.branches} 条）}。`,
+        type: 'array', required: true, description: `步骤数组（1..${LIMITS.steps}；不传edges时按数组序连箭头）：{ id: ≤${LIMITS.id} 字符且唯一, title: ≤${LIMITS.eventTitle} 字符, note?: ≤${LIMITS.note} 字符, kind?: start|process|decision|end（缺省 process）, branches?: [{label: ≤${LIMITS.branchLabel} 字符, title, note?}]（≤${LIMITS.branches} 条）}。`,
         items: { type: 'object', additionalProperties: true },
       },
+      edges: { type: 'array', description: '可选显式连接（0..200）：{source,target,label?}；端点须为在册步骤id，支持DAG、返回边、自环与平行连接。提供后不自动增加数组主链；旧branches仍为命名终点。', items: { type: 'object', additionalProperties: true } },
       formats: { type: 'array', description: `导出格式闭集${FORMATS.join('/')}；缺省${DEFAULT_FORMATS.join('/')}。` },
     },
     output: {

@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-viz/client', factory: function 
     const [laneLabels, setLaneLabels] = useState(['', '']), [laneConfirmed, setLaneConfirmed] = useState(false), [plan, setPlan] = useState(null)
     const [entities, setEntities] = useState([{ id: 'n1', label: '', kind: 'person' }]), [relations, setRelations] = useState([])
     const [steps, setSteps] = useState([{ id: 'step1', title: '', note: '', kind: 'start', branches: [] }])
+    const [explicitEdges, setExplicitEdges] = useState(false), [edges, setEdges] = useState([])
     const [result, setResult] = useState(null), [preview, setPreview] = useState(''), [saved, setSaved] = useState([]), [selected, setSelected] = useState('')
     const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [zoom, setZoom] = useState(1)
     const sequence = useRef(0), currentRequest = useRef(''), cancelled = useRef(false), live = useRef(true)
@@ -31,7 +32,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-viz/client', factory: function 
     const changeStep = (index, key, value) => setSteps(previous => previous.map((row, n) => n === index ? { ...row, [key]: value } : row))
     function argumentsFor(planning = false) {
       if (type === 'relation_graph') return { title, entities, relations, formats: Object.keys(formats).filter(key => key !== 'trace') }
-      if (type === 'flowchart') return { title, steps, formats: Object.keys(formats).filter(key => key !== 'trace') }
+      if (type === 'flowchart') return { title, steps, ...(explicitEdges ? { edges } : {}), formats: Object.keys(formats).filter(key => key !== 'trace') }
       const validSources = planning ? sources.filter(row => row.document.trim() && row.locator.trim() && row.quote.trim()) : sources
       const ids = new Set(validSources.map(row => row.sid))
       const rows = items.map(({ kind, ...row }) => ({ ...row, lane: dual ? row.lane : 'a', ...(planning ? { src_sids: row.src_sids.filter(id => ids.has(id)) } : {}) }))
@@ -66,7 +67,7 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-viz/client', factory: function 
         setItems([...(input.spans || []).map((row, n) => ({ ...emptyItem(row.id || 'p' + (n + 1)), ...row, kind: 'period' })), ...(input.events || []).map((row, n) => ({ ...emptyItem(row.id || 'e' + (n + 1)), ...row, kind: 'event' }))])
         setDual(input.lanes?.length === 2); setLaneLabels(input.lanes?.map(row => row.label) || ['', '']); setLaneConfirmed(input.lanes?.every(row => row.confirmed) || false)
       } else if (value.type === 'relation_graph') { setEntities(input.entities.map(row => ({ kind: 'other', ...row }))); setRelations(input.relations || []) }
-      else setSteps(input.steps.map(row => ({ note: '', kind: 'process', branches: [], ...row })))
+      else { setSteps(input.steps.map(row => ({ note: '', kind: 'process', branches: [], ...row }))); setExplicitEdges(Array.isArray(input.edges)); setEdges(input.edges || []) }
       await show(value.result); setNotice('已打开本机保存的图件与输入。修改时间或结构后请重新计算版面。')
     }
     return h('main', { className: 'jv-page' }, h('header', { className: 'jv-header' }, h('div', null, h('h1', null, '案件可视化'), h('p', null, '本机排图、原文溯源、可编辑交付。')), h('span', null, '本机保存')),
@@ -98,10 +99,24 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-viz/client', factory: function 
             select(`实体${index + 1}类型`, row.kind, [['person', '当事人'], ['org', '机构'], ['property', '财产'], ['event', '事件'], ['place', '场所'], ['other', '其他']], value => setEntities(entities.map((item, n) => n === index ? { ...item, kind: value } : item))))),
           button('添加实体', () => setEntities([...entities, { id: nextId('n', entities), label: '', kind: 'other' }])), h('h2', null, '关系'), relations.map((row, index) => h('fieldset', { key: index },
             select(`关系${index + 1}起点`, row.source, entities.map(item => [item.id, item.label || item.id]), value => setRelations(relations.map((item, n) => n === index ? { ...item, source: value } : item))), select(`关系${index + 1}终点`, row.target, entities.map(item => [item.id, item.label || item.id]), value => setRelations(relations.map((item, n) => n === index ? { ...item, target: value } : item))), field(`关系${index + 1}说明`, row.label, value => setRelations(relations.map((item, n) => n === index ? { ...item, label: value } : item)), { maxLength: 40 }), button(`移除关系 ${index + 1}`, () => setRelations(relations.filter((_, n) => n !== index))))), button('添加关系', () => setRelations([...relations, { source: entities[0].id, target: entities[1]?.id || '', label: '' }]), { disabled: busy || entities.length < 2 }))
-        : h(React.Fragment, null, h('h2', null, '流程步骤'), steps.map((row, index) => h('fieldset', { key: row.id }, h('legend', null, `步骤 ${index + 1}`),
+        : h(React.Fragment, null,
+          h('label', { className: 'jv-check' }, h('input', { type: 'checkbox', checked: explicitEdges, 'aria-label': '明确连接流程步骤', onChange: event => {
+            setExplicitEdges(event.target.checked)
+            if (event.target.checked && !edges.length) setEdges(steps.slice(1).map((row, i) => ({ source: steps[i].id, target: row.id, label: '' })))
+          } }), ' 明确连接步骤：分叉、汇合与返回'),
+          h('p', { className: 'jv-muted' }, explicitEdges ? '只绘制下方登记的连接，支持回到前一步或本步重试；不自动增加数组主链。命名侧支仍是终点。' : '按步骤顺序绘制主链，分支是命名终点。需要回接或并行汇合时开启明确连接。'),
+          h('h2', null, '流程步骤'), steps.map((row, index) => h('fieldset', { key: row.id }, h('legend', null, `步骤 ${index + 1}`),
             select(`步骤${index + 1}类型`, row.kind, [['start', '起点'], ['process', '过程'], ['decision', '判断'], ['end', '终点']], value => changeStep(index, 'kind', value)), field(`步骤${index + 1}标题`, row.title, value => changeStep(index, 'title', value), { maxLength: 60 }), area(`步骤${index + 1}附注`, row.note, value => changeStep(index, 'note', value), { maxLength: 200 }),
             row.branches.map((branch, n) => h('div', { key: n, className: 'jv-branch' }, field(`步骤${index + 1}分支${n + 1}条件`, branch.label, value => changeStep(index, 'branches', row.branches.map((item, k) => k === n ? { ...item, label: value } : item)), { maxLength: 20 }), field(`步骤${index + 1}分支${n + 1}事项`, branch.title, value => changeStep(index, 'branches', row.branches.map((item, k) => k === n ? { ...item, title: value } : item)), { maxLength: 60 }), button(`移除分支 ${n + 1}`, () => changeStep(index, 'branches', row.branches.filter((_, k) => k !== n))))),
-            button('添加本步分支', () => changeStep(index, 'branches', [...row.branches, { label: '', title: '', note: '' }]), { disabled: busy || row.branches.length >= 4 }), steps.length > 1 && button(`移除步骤 ${index + 1}`, () => setSteps(steps.filter((_, n) => n !== index))))), button('添加步骤', () => setSteps([...steps, { id: nextId('step', steps), title: '', note: '', kind: 'process', branches: [] }]))),
+            button('添加本步分支', () => changeStep(index, 'branches', [...row.branches, { label: '', title: '', note: '' }]), { disabled: busy || row.branches.length >= 4 }), steps.length > 1 && button(`移除步骤 ${index + 1}`, () => {
+              if (edges.some(edge => edge.source === row.id || edge.target === row.id) && !confirm('移除此步骤及其已登记连接？')) return
+              setSteps(steps.filter((_, n) => n !== index)); setEdges(edges.filter(edge => edge.source !== row.id && edge.target !== row.id))
+            }))), button('添加步骤', () => setSteps([...steps, { id: nextId('step', steps), title: '', note: '', kind: 'process', branches: [] }]), { disabled: busy || steps.length >= 60 }),
+          explicitEdges && h('section', { 'aria-label': '流程连接' }, h('h2', null, '明确连接'), edges.map((row, index) => h('fieldset', { key: index }, h('legend', null, `连接 ${index + 1}`),
+            select(`连接${index + 1}起点`, row.source, steps.map(step => [step.id, step.title || step.id]), value => setEdges(edges.map((edge, n) => n === index ? { ...edge, source: value } : edge))),
+            select(`连接${index + 1}终点`, row.target, steps.map(step => [step.id, step.title || step.id]), value => setEdges(edges.map((edge, n) => n === index ? { ...edge, target: value } : edge))),
+            field(`连接${index + 1}说明`, row.label, value => setEdges(edges.map((edge, n) => n === index ? { ...edge, label: value } : edge)), { maxLength: 40 }),
+            button(`移除连接 ${index + 1}`, () => setEdges(edges.filter((_, n) => n !== index))))), button('添加流程连接', () => setEdges([...edges, { source: steps[0].id, target: steps[1]?.id || steps[0].id, label: '' }]), { disabled: busy || edges.length >= 200 }))),
         h('div', { className: 'jv-actions' }, button(busy ? '正在本机生成…' : '生成本机图件', () => act(() => render(false)), { className: 'jv-primary', disabled: busy || type === 'timeline' && !plan }), busy && currentRequest.current && button('取消生成', async () => {
           try { const value = await api('cancel', { requestId: currentRequest.current }); if (value.cancelled) { cancelled.current = true; setNotice('已取消，自有导出进程已结束。') } }
           catch (error) { setError(error.message) }
