@@ -179,7 +179,7 @@ function Step-ELayer {
 
   # Never assume RUN_AS_NODE is honoured: inspect the exact placed binary before
   # executing it, otherwise a version probe could launch the product main.
-  $fuseCheck = 'const fs=require("node:fs"),b=fs.readFileSync(process.argv[1]),s=Buffer.from("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"),p=b.indexOf(s);if(p<0||b[p+s.length]!==1||b[p+s.length+2]!==49)throw Error("placed RunAsNode fuse is not enabled");console.log("placed RunAsNode fuse enabled")'
+  $fuseCheck = "const fs=require('node:fs'),b=fs.readFileSync(process.argv[1]),s=Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'),p=b.indexOf(s);if(p<0||b[p+s.length]!==1||b[p+s.length+2]!==49)throw Error('placed RunAsNode fuse is not enabled');console.log('placed RunAsNode fuse enabled')"
   & node -e $fuseCheck $exePath
   if ($LASTEXITCODE -ne 0) { Write-Fail 'placed Electron RunAsNode fuse verification failed; executable was not launched' }
 
