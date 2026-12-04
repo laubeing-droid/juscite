@@ -193,8 +193,8 @@ function vsdxEntry(buf, name) {
 console.log('[p115] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → 12 包在树全 started / failed=0 / skipped=0（11=批7 终态 7+data-provider #122+knowledge #121 批2+calc #113+butler #114，+viz=#115；失败具名不静默）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '当前13个源码包=原12+patent；全部started/failed0/skipped0',
+    report.started.length === 13 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/viz模块名', 'viz 模块 = juscite.bridge.juscite-viz 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === VIZ_MODULE),
@@ -205,15 +205,15 @@ console.log('[p115] M 挂载段');
   check('M3/viz三工具', 'viz 3 工具（render_timeline/render_relation_graph/render_flowchart）落 ToolDecl（name 逐一对表，恰 3 无多无少）',
     VIZ_TOOLS.every((n) => vizTools.includes(n)) && vizTools.length === 3, vizTools.sort().join(','));
 
-  check('M4/出线面', 'viz 三工具 EXACT-NAME；当前12包共70工具（65+docs三工具+calc两工具）',
-    VIZ_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 70 && new Set(externalNames).size === 70,
+  check('M4/出线面', 'viz 三工具 EXACT-NAME；当前13包77工具（70+patent6+P compliance1）',
+    VIZ_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 77 && new Set(externalNames).size === 77,
     `pool=${externalNames.length} viz=${VIZ_TOOLS.filter((n) => externalNames.includes(n)).join(',')}`);
   check('M5/策略面', '#115 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
-  check('M6/vizHTTP面', '#128 五条exact P路由；当前12包299条（逐owner清单随日志登记）',
+  check('M6/vizHTTP面', '#128 五条exact P路由；当前13包365条=299+closure1+intake4+skills1+nodes4+patent13+privacy35+scopes8（逐owner清单随日志登记）',
     JSON.stringify(host.connectionFetchRoutesList().filter(r => r.path.startsWith('/api/juscite-viz/')).map(r => r.path.split('/').at(-1)).sort()) === JSON.stringify(['artifact', 'artifacts', 'backup-scope', 'cancel', 'render'])
-    && host.connectionFetchRoutesList().length === 299,
+    && host.connectionFetchRoutesList().length === 365,
     `total=${host.connectionFetchRoutesList().length}`);
 }
 
@@ -497,7 +497,7 @@ console.log('[p115] X 负向段');
 
 console.log('[p115] D2 退役段');
 {
-  const order = await host.disposeAll();
+  const order = await host.disposeAllAsync();
   check('D2/工具摘除', '退役后 ToolDecl 摘除（viz toolsOf 空；staged 清理）',
     host.moduleHost().toolsOf(VIZ_MODULE).length === 0,
     `order=${JSON.stringify(order)} toolsOf empty`);

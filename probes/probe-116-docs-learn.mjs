@@ -265,8 +265,8 @@ const toolRun = async (module, name, args) => {
 console.log('[p116] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → 12 包在树全 started / failed=0 / skipped=0（7=批7 终态 + data-provider #122 + knowledge #121 批2 + calc #113 + butler #114【既存漂移归位：#114 池增后本探针 10 未随批重锚，本批归位】+ viz #115；失败具名不静默）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '当前13个源码包=原12+patent；全部started/failed0/skipped0',
+    report.started.length === 13 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/docs模块名', 'docs 模块 = juscite.bridge.juscite-docs 在 started',
     report.started.some((r) => r.module === DOCS_MODULE),
@@ -536,7 +536,7 @@ console.log('[p116] F 负向段');
 
 console.log('[p116] D2 退役段');
 {
-  await host.disposeAll();
+  await host.disposeAllAsync();
   check('D2/工具摘除', '退役后 ToolDecl 摘除（docs toolsOf 空）', host.moduleHost().toolsOf(DOCS_MODULE).length === 0, 'toolsOf empty');
 }
 

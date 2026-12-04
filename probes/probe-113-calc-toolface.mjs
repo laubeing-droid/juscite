@@ -125,8 +125,8 @@ const toolErr = async (module, name, args) => {
 console.log('[p113] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → 12 包在树全 started / failed=0 / skipped=0（11=批7 终态 7+data-provider #122+knowledge #121 批2+calc #113+butler #114，+viz=#115；失败具名不静默）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '当前13个源码包=原12+patent；全部started/failed0/skipped0',
+    report.started.length === 13 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/calc模块名', 'calc 模块 = juscite.bridge.juscite-calc 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === CALC_MODULE),
@@ -135,15 +135,15 @@ console.log('[p113] M 挂载段');
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
   check('M3/calc五工具', '#126/#144 既有三工具加 calc_calculate/rate_lookup，恰五件',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 5, calcTools.sort().join(','));
-  check('M4/出线面', 'calc五工具EXACT-NAME；12包共70工具（65+docs三工具+calc两工具）',
-    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 70 && new Set(externalNames).size === 70,
+  check('M4/出线面', 'calc五工具EXACT-NAME；13包77工具（70+patent6+P compliance1）',
+    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 77 && new Set(externalNames).size === 77,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '#126/#144 十五条calc插件API精确对表；当前12包299条（逐owner清单见probe115）',
-    host.connectionFetchRoutesList().length === 299 && calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '#126/#144 十五条calc插件API精确对表；当前13包365条=299+closure1+intake4+skills1+nodes4+patent13+privacy35+scopes8（逐owner清单见probe115）',
+    host.connectionFetchRoutesList().length === 365 && calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }
@@ -304,7 +304,7 @@ console.log('[p113] F 负向段');
 
 console.log('[p113] D2 退役段');
 {
-  const order = await host.disposeAll();
+  const order = await host.disposeAllAsync();
   check('D2/工具摘除', '退役后 ToolDecl 摘除（calc toolsOf 空；staged 清理）',
     host.moduleHost().toolsOf(CALC_MODULE).length === 0,
     `order=${JSON.stringify(order)} toolsOf empty`);
