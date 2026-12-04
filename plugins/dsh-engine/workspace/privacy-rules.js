@@ -20,6 +20,7 @@ export function privacyCliRuntime(configuration) {
  if(resolve(executable)===resolve(process.execPath)&&process.versions.electron){if(process.env.ELECTRON_RUN_AS_NODE!=='1')throw new PrivacyRulesError('privacy_document_node26_required',503);env.ELECTRON_RUN_AS_NODE='1'}
  if(resolve(executable)===resolve(process.execPath)){if(Number(process.versions.node.split('.')[0])<26)throw new PrivacyRulesError('privacy_document_node26_required',503)}else{const version=spawnSync(executable,['-p','process.versions.node'],{env,windowsHide:true,encoding:'utf8',timeout:5000});if(version.status!==0||!/^\d+\.\d+\.\d+$/.test(version.stdout.trim())||Number(version.stdout.trim().split('.')[0])<26)throw new PrivacyRulesError('privacy_document_node26_required',503)}
  env.LCA_VAULT_ROOT=configuration.vaultDir
+ if(configuration.releaseChannel)env.LCA_RELEASE_CHANNEL=configuration.releaseChannel
  return{entry:realpathSync(entry),executable,env}
 }
 

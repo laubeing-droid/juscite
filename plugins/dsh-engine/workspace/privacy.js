@@ -154,7 +154,7 @@ function createDocumentReviews(configuration) {
       verifiedNode = executable
     }
     if (!existsSync(join(c.anonymizerRoot, 'packages/engine/dist/cli/lca.js'))) fail('privacy_document_cli_unavailable', 503)
-    return { root: resolve(c.anonymizerRoot), vault: resolve(c.vaultDir), rulesFile: resolve(c.rulesFile), executable }
+    return { root: resolve(c.anonymizerRoot), vault: resolve(c.vaultDir), rulesFile: resolve(c.rulesFile), executable, releaseChannel: c.releaseChannel }
   }
   const get = id => { const task = jobs.get(id); if (!task) fail('privacy_document_not_found', 404); return task }
   const owned = path => {
@@ -275,6 +275,7 @@ function createDocumentReviews(configuration) {
       // Never launch a bare application executable after stripping this mode flag.
       if (process.versions.electron && resolve(c.executable) === resolve(process.execPath)) env.ELECTRON_RUN_AS_NODE = '1'
       env.LCA_VAULT_ROOT = c.vault
+      if (c.releaseChannel) env.LCA_RELEASE_CHANNEL = c.releaseChannel
       task.environment = env
       const child = spawn(c.executable, [fileURLToPath(import.meta.url), '--privacy-document-worker',
         JSON.stringify({ root: c.root, vault: c.vault, rulesFile: c.rulesFile, scopedRules:!!rulesSnapshot, id, extension, outputExtension })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
