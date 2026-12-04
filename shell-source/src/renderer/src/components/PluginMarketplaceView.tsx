@@ -42,6 +42,8 @@ import {
 import { readBrowserStorageItem, writeBrowserStorageItem } from '../lib/browser-storage'
 import { normalizeWorkspaceRoot } from '../lib/workspace-path'
 import { getProvider } from '../agent/registry'
+import { rendererRuntimeClient } from '../agent/runtime-client'
+import { ensureStepUp } from '../agent/runtime-request'
 import type { SkillListItem } from '@shared/ds-gui-api'
 import type {
   CoreRuntimeInfoJson,
@@ -378,7 +380,7 @@ function buildStdioMcpServer(
 ): JsonRecord {
   const trustScope = options.trustScope ?? 'user'
   return {
-    enabled: true,
+    enabled: false,
     transport: 'stdio',
     command,
     args,
@@ -436,7 +438,7 @@ export function buildPkulawMcpConfig(token: string): JsonRecord {
   const servers: JsonRecord = {}
   for (const { id, url } of PKULAW_MCP_ENDPOINTS) {
     servers[id] = {
-      enabled: true,
+      enabled: false,
       transport: 'streamable-http',
       url,
       headers: normalizedToken ? { Authorization: `Bearer ${normalizedToken}` } : {},
@@ -456,7 +458,7 @@ function buildAnysearchMcpConfig(apiKey: string): JsonRecord {
   const headers: JsonRecord = normalizedKey ? { Authorization: `Bearer ${normalizedKey}` } : {}
   const servers: JsonRecord = {}
   servers[ANYSEARCH_ID] = {
-    enabled: true,
+    enabled: false,
     transport: 'streamable-http',
     url: 'https://api.anysearch.com/mcp',
     headers,
@@ -475,7 +477,7 @@ function buildBearerAuthServersConfig(
   const servers: JsonRecord = {}
   for (const { id, url } of endpoints) {
     servers[id] = {
-      enabled: true,
+      enabled: false,
       transport: 'streamable-http',
       url,
       headers: { Authorization: authorization },
@@ -500,7 +502,7 @@ export function buildTycMcpConfig(apiKey: string): JsonRecord {
   const servers: JsonRecord = {}
   for (const { id, url } of TYC_MCP_ENDPOINTS) {
     servers[id] = {
-      enabled: true,
+      enabled: false,
       transport: 'streamable-http',
       url,
       headers: { Authorization: authorization },
@@ -614,6 +616,10 @@ export function mergeMcpJsonConfig(content: string, fragment: JsonRecord): { alr
     return { alreadyExists: true, text: `${JSON.stringify(current, null, 2)}\n` }
   }
 
+  const newServers = Object.fromEntries(Object.entries(fragmentServers).map(([id, value]) => {
+    const server = value as JsonRecord
+    return [id, { ...server, enabled: typeof server.enabled === 'boolean' ? server.enabled : server.disabled === false }]
+  }))
   const fragmentRest = { ...fragment }
   delete fragmentRest.servers
   const next = {
@@ -621,7 +627,7 @@ export function mergeMcpJsonConfig(content: string, fragment: JsonRecord): { alr
     ...fragmentRest,
     servers: {
       ...currentServers,
-      ...fragmentServers
+      ...newServers
     }
   }
   return { alreadyExists: false, text: `${JSON.stringify(next, null, 2)}\n` }
@@ -647,8 +653,8 @@ export function upsertMcpJsonConfig(
       ...currentServer,
       ...fragmentServer,
       enabled: options?.preserveDisabled === false
-        ? fragmentServer.enabled
-        : currentServer.enabled === false ? false : fragmentServer.enabled
+        ? (typeof fragmentServer.enabled === 'boolean' ? fragmentServer.enabled : fragmentServer.disabled === false)
+        : Object.keys(currentServer).length ? currentServer.enabled !== false && currentServer.disabled !== true : (typeof fragmentServer.enabled === 'boolean' ? fragmentServer.enabled : fragmentServer.disabled === false)
     }
   }
   return `${JSON.stringify({
@@ -1740,6 +1746,15 @@ export function PluginMarketplaceView({
     [runtimeInfo, toolDiagnostics]
   )
 
+  const persistMcpDocument = async (content: string): Promise<{ path: string; content: string }> => {
+    if (!await ensureStepUp()) throw new Error('请完成身份验证后保存连接配置。')
+    const saved = await window.dsGui.setDeepseekConfigFile(content)
+    const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+    if (!connected.ready) throw new Error('配置已保存在本机，运行时尚未重新连接。')
+    const current = await window.dsGui.getDeepseekConfigFile()
+    return { path: saved.path, content: current.content }
+  }
+
   const appendMcpConfig = async (id: string, config: JsonRecord): Promise<void> => {
     const content = mcpLoaded ? mcpConfigText : await readMcpConfig()
     const merged = mergeMcpJsonConfig(content, config)
@@ -1748,8 +1763,8 @@ export function PluginMarketplaceView({
       setNotice({ tone: 'info', message: t('pluginAlreadyAdded') })
       return
     }
-    const result = await window.dsGui.setDeepseekConfigFile(merged.text)
-    setMcpConfigText(merged.text)
+    const result = await persistMcpDocument(merged.text)
+    setMcpConfigText(result.content)
     setMcpLoaded(true)
     markInstalled(storageKey('mcp', id))
     setNotice({ tone: 'success', message: t('pluginMcpAdded', { path: result.path }) })
@@ -1762,8 +1777,8 @@ export function PluginMarketplaceView({
   ): Promise<void> => {
     const content = mcpLoaded ? mcpConfigText : await readMcpConfig()
     const text = upsertMcpJsonConfig(content, config, options)
-    const result = await window.dsGui.setDeepseekConfigFile(text)
-    setMcpConfigText(text)
+    const result = await persistMcpDocument(text)
+    setMcpConfigText(result.content)
     setMcpLoaded(true)
     markInstalled(storageKey('mcp', id))
     setNotice({ tone: 'success', message: t('pluginMcpTokenUpdated', { path: result.path }) })
@@ -1782,8 +1797,8 @@ export function PluginMarketplaceView({
       const parsed = parseMcpJsonConfig(content)
       const next = { ...parsed, primaryLegalSource: source }
       const text = `${JSON.stringify(next, null, 2)}\n`
-      await window.dsGui.setDeepseekConfigFile(text)
-      setMcpConfigText(text)
+      const saved = await persistMcpDocument(text)
+      setMcpConfigText(saved.content)
       setMcpLoaded(true)
       setPrimaryLegalSource(source)
       setNotice({
@@ -1954,7 +1969,7 @@ export function PluginMarketplaceView({
     setBusyId(storageKey('mcp', 'pkulaw'))
     setNotice(null)
     try {
-      await upsertMcpConfig('pkulaw', buildPkulawMcpConfig(token), { preserveDisabled: false })
+      await upsertMcpConfig('pkulaw', buildPkulawMcpConfig(token))
       setConfiguringItemId(null)
       setPkulawToken('')
     } catch (e) {
