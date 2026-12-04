@@ -208,8 +208,9 @@ try {
     verify('calculation-history', 'real local history reopens the saved associated worksheet', await label('诉讼标的额（元）').inputValue() === '100000.00')
 
     await open('case-consultations'); await button('新建咨询').click()
-    for (const [name, value] of [['咨询标题', '合成候选咨询500'], ['咨询当事人', '合成候选委托甲'], ['咨询日期（未登记可留空）', today], ['约定咨询费（元，免费请填0）', '500'], ['咨询费实际到账日', today], ['咨询记录', '完整候选咨询500元合成记录']]) await label(name).fill(value)
+    for (const [name, value] of [['咨询标题', '合成候选咨询500'], ['咨询当事人', '合成候选委托甲'], ['咨询日期（未登记可留空）', today], ['约定咨询费（元，免费请填0）', '500'], ['咨询记录', '完整候选咨询500元合成记录']]) await label(name).fill(value)
     await label('关联案件').selectOption(caseA.id); await label('结案前收付登记').selectOption('received')
+    await label('咨询费实际到账日').fill(today)
     await button('保存咨询').click(); await status('咨询记录已保存')
     const consultation = (await api('/consultations')).records[0]
     await button('结案并登记费用').click(); await button('取消咨询结案').click()
