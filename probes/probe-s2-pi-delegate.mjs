@@ -354,7 +354,7 @@ async function sectionProtocols() {
       streamErr = err;
     }
     console.log(`PROTOCOL_RESULT ${c.endpointFormat} stopReason=${streamErr?.stopReason ?? 'unknown'} ${String(streamErr?.errorMessage ?? streamErr?.message ?? '').slice(0, 500)}`);
-    const hit = captured[captured.length - 1];
+    const hit = captured.length > capturedBefore ? captured[captured.length - 1] : undefined;
     check(`${c.label}-request-issued`, captured.length > capturedBefore, `captures=${capturedBefore}->${captured.length}`);
     check(`${c.label}-path`, hit?.url === c.expectPath, `captured=${hit?.url} expect=${c.expectPath}`);
     check(`${c.label}-auth-header`, (hit?.authorization ?? null) === c.expectAuth && (hit?.xApiKey ?? null) === c.expectXKey, `authorization=${hit?.authorization ? 'Bearer ***(redacted-shape)' : 'null'} x-api-key=${hit?.xApiKey ? 'present' : 'null'}`);
