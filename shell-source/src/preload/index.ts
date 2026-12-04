@@ -115,6 +115,7 @@ export interface DsGuiApi {
   getDeepseekConfigFile(): Promise<unknown>;
   getAnonymizerConfiguration(): Promise<unknown>;
   setAnonymizerConfiguration(patch: unknown): Promise<unknown>;
+  pickAnonymizerDirectory(defaultPath?: string): Promise<unknown>;
   setDeepseekConfigFile(content: string): Promise<unknown>;
   openDeepseekConfigDir(): Promise<unknown>;
   installOptionalMcpPackage(packageId: string): Promise<unknown>;
@@ -269,6 +270,7 @@ const api: DsGuiApi = {
   getDeepseekConfigFile: () => invoke('deepseek:config:read'),
   getAnonymizerConfiguration: () => invoke('anonymizer:configuration:get'),
   setAnonymizerConfiguration: (patch) => invoke('anonymizer:configuration:set', patch),
+  pickAnonymizerDirectory: (defaultPath) => invoke('anonymizer:configuration:pick-directory', defaultPath),
   setDeepseekConfigFile: (content) => invoke('deepseek:config:write', content),
   openDeepseekConfigDir: () => invoke('deepseek:config:open-dir'),
   installOptionalMcpPackage: (packageId) => invoke('mcp:install-optional-package', packageId),
