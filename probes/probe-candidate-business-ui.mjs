@@ -163,7 +163,7 @@ try {
 
     // The only concurrent mutation below is a declared real-API fixture actor;
     // the user operation remains the stale normal UI save, with no mocked 409.
-    await button('编辑').click(); await label('案名').fill('不应覆盖并发写的草稿')
+    await button('编辑').click(); await label('案名 *').fill('不应覆盖并发写的草稿')
     const concurrent = (await api('/workbench/case?id=' + caseA.id)).case
     await api('/workbench/save', { ...concurrent, expectedRevision: concurrent.revision, title: caseA.title })
     await button('保存案件').click(); await page.getByRole('alert').filter({ hasText: /冲突|修订|更新|版本/ }).waitFor()
