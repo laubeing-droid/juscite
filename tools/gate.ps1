@@ -83,6 +83,8 @@ Write-Output ("[gate] steps: " + ($selected -join ' -> '))
 function Step-Node {
   & node (Join-Path $repoRoot 'packaging\scripts\stage-node-runtime.mjs')
   if ($LASTEXITCODE -ne 0) { Write-Fail 'private Node runtime staging failed' }
+  & node (Join-Path $repoRoot 'packaging\scripts\stage-anonymizer-runtime.mjs')
+  if ($LASTEXITCODE -ne 0) { Write-Fail 'public anonymizer runtime staging failed' }
 }
 
 function Step-Mirror {

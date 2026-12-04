@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const p = (...seg) => join(REPO, ...seg);
 const ASSETS_SRC = p('packaging', 'assets-src');
+const ANONYMIZER_SRC = p('vendor', 'anonymizer-runtime');
 const APP_DIR = p('packaging', 'out', 'app-dir');
 const APP_RES = join(APP_DIR, 'resources');
 const HASHES = p('packaging', 'hashes');
@@ -65,6 +66,7 @@ const isCache = (full) => full.split(sep).includes('__pycache__') || full.toLowe
 
 /** assets-src 仓库相对路径 → app-dir 分发面路径（映射规则见头注） */
 function appDirFaceOf(assetsRepoRel) {
+  if (assetsRepoRel.startsWith('vendor/anonymizer-runtime/')) return join(APP_RES, assetsRepoRel.slice('vendor/'.length));
   const rel = assetsRepoRel.slice('packaging/assets-src/'.length);
   if (rel.startsWith('vendor/')) return join(APP_RES, 'app.asar.unpacked', rel);
   return join(APP_RES, rel);
@@ -74,6 +76,7 @@ function appDirFaceOf(assetsRepoRel) {
 // 【批6-02（issue #16）：error-report.config.json 正本已作废移除（opencode 时代
 // GitHub 自动上报残留，token 空不救不配），盘点根与分发面残件同批撤。】
 const EXTRA_WALK_ROOTS = [
+  join(APP_RES, 'anonymizer-runtime'),
   join(APP_RES, 'skills'),
   join(APP_RES, 'document'),
   join(APP_RES, 'office-fonts'),
@@ -88,7 +91,7 @@ const EXTRA_WALK_ROOTS = [
 
 function gen() {
   if (!existsSync(ASSETS_SRC)) die('packaging/assets-src 缺失（先完成资产正本拷贝）');
-  const files = walkFiles(ASSETS_SRC).map(toRepoRel).sort();
+  const files = [...walkFiles(ASSETS_SRC), ...walkFiles(ANONYMIZER_SRC)].map(toRepoRel).sort();
   if (files.length === 0) die('packaging/assets-src 为空');
   // >50MB 守门：先全量盘点再写册，超限拒收并具名
   const oversize = [];
@@ -103,6 +106,7 @@ function gen() {
   const lines = [
     '# assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）',
     `# 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>${MAX_FILE_BYTES}B 拒收）`,
+    '# 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包',
     `# ${files.length} files, ${totalBytes} bytes`,
   ];
   for (const rel of files) lines.push(`${sha256File(p(rel))}  ${rel}`);

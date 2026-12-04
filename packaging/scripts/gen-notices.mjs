@@ -168,6 +168,14 @@ md.push('- `ical.js` **2.2.1**, **MPL-2.0**, unmodified independent dependency. 
 md.push('- `lunar-javascript` **1.7.8**, **MIT**; source: https://github.com/6tail/lunar-javascript. Its dates and traditional almanac fields are calendar/folk data, not legal deadline or professional advice.');
 md.push('- `tsdav` **2.5.2**, **MIT**; source: https://github.com/natelindev/tsdav. Its original license remains in the distributed npm closure.');
 md.push('');
+md.push('## 8. Public local anonymizer interface');
+md.push('');
+md.push('- Independent public package `@legal-cn-anonymizer/dsh-bundle` 0.2.0 and engine 0.0.0 (private packages, not claimed published to npm), Apache-2.0. Source: https://github.com/laubeing-droid/legal-cn-anonymizer. Juscite uses their public interface without modifying the independent source.');
+md.push('- `resources/anonymizer-runtime` retains the complete root LICENSE/NOTICE/THIRD_PARTY_NOTICES.md, engine notices/licenses, and the original locked runtime packages. The Windows closure and original declared license expressions are recorded in `packaging/anonymizer-runtime-lock.json`; LGPL and other component terms remain applicable.');
+md.push('- `buffers` 0.1.1: original author James Halliday declared MIT/X11 in upstream commit 1b745ee35d33eb166e15ef1866073a07c6d7de87; index.js byte identity was independently checked. The full attribution and license are retained in the engine notices.');
+md.push('- The original ner-cn-v3 model is a private third-party asset with pending redistribution authorization. It is excluded, together with every OCR/detector model weight. No NER availability, automatic recognition accuracy, or signed delivery readiness is certified by this software staging. The separately declared unmodified Noto font retains its OFL notices.');
+md.push('- The upstream native-runtime notice set records unverified exact-build completeness for ONNX Runtime npm binaries. Staging is not legal or production release certification.');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 
 console.log(`[gen-notices] wheel ${rows.length} 个（UNKNOWN ${unknown.length}）→ THIRD-PARTY-NOTICES.md`);

@@ -854,3 +854,11 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - 按111底稿与131归家裁决，净室实现现有案件域P包 `@juscite/dsh-patent`，交底、申请、审查答复均为需人工核对的草稿；未复制竞品源码、模板或既成文本。
 - 著录检索仅消费用户明确导入的记录及来源元数据，数据读面为 `data-provider/patents` → 同一个P专利库。没有自行接入CNIPA或商业抓取通道，也未把有限本地库标成官方全量。
 - 收费表核对来源为[国家知识产权局服务指南](https://www.cnipa.gov.cn/module/download/down.jsp?colID=1518&i_ID=205552)，适用性与法律结论另待人工核对。五维估值是自设启发式，不是法定估值。
+
+## #175 独立脱敏公共依赖分发
+
+- 按原有效接口使用自有独立工程[legal-cn-anonymizer](https://github.com/laubeing-droid/legal-cn-anonymizer)的公开编译接口，未修改其源工程。读取时Git HEAD为c2599010facf0623c05cc68f32ead4dec517500c；编译产物和当前NOTICE按实际字节独立取用，不以HEAD冒充清洁树/可复现构建证明。DSH bundle 0.2.0、engine 0.0.0均private包，没有声明已发布npm。
+- 归类为合法依赖：完整Apache-2.0 LICENSE/NOTICE、根和engine第三方声明、原依赖许可随 `resources/anonymizer-runtime` 保留。Windows x64生产闭包296包详 `packaging/anonymizer-runtime-lock.json`，保留原许可表达，不改为MIT；不运行源仓install或build。ORT只带已装Windows x64原生件。源树vault、用户规则/数据和dist/release安装器不复制。
+- buffers 0.1.1的作者声明为MIT/X11，原提交1b745ee35d33eb166e15ef1866073a07c6d7de87的index.js与现装包逐字节相同，SHA256 `97801e296ba5f3c32242f647e1daac5917e300367fed7935ab1e62f40adb1b8a`；当前engine第三方声明已含完整原作者归属及MIT文本，原样保留，不把该独立仓文本变动归作Juscite源码修改。
+- `models/ner-cn-v3/manifest.json`明确为第三方商用工具自训资产、授权待定/local-only。该权重与所有OCR/检测模型均排除，不扩大#125料件裁决。只携明确OFL的未修改Noto字体资产及完整许可。缺可分发NER时真实公共引擎可开复核，签署交付仍拒绝；不能把软件configured当可交付。
+- 现软件stage 13,923文件/279,974,385字节；私有Node26下公共engine/bundle实际import、ORT NAPI加载、Canvas与Sharp真实PNG输出10/10，仅软件依赖与格式实载证明。原engine声明ORT npm精确构建第三方声明完整性尚未核实，随原事实保留；本地候选不冒称法律/生产发布认证。
