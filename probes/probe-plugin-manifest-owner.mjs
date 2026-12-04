@@ -31,7 +31,15 @@ try {
   check('restore-across-portable-location', restored.plugins[0].source === currentInstall.plugins[0].source && restored.plugins[0].config.theme === 'changed');
   check('restore-keeps-activation-authority', restored.plugins[0].disabled === false && restored.plugins[0].installedSource === currentInstall.plugins[0].installedSource);
   const custom = moved.get(); custom.plugins[0].source = join(root, 'custom-workspace'); moved.set(custom);
-  check('explicit-custom-source-preserved', moved.get().plugins[0].source === custom.plugins[0].source && !moved.get().plugins[0].bundledSource);
+  check('explicit-custom-source-preserved', moved.get().plugins[0].source === custom.plugins[0].source && !moved.get().plugins[0].installedSource);
+  const expanded = { version: 1, plugins: [{ source: './workspace' }, { source: './patent', config: { current: true } }] };
+  writeFileSync(relocated, JSON.stringify(expanded));
+  const withNewDefault = moved.get();
+  check('new-default-appended', withNewDefault.plugins.length === 2 && withNewDefault.plugins[1].bundledSource === './patent' && withNewDefault.plugins[1].config.current === true);
+  check('new-default-keeps-custom-source', moved.get().plugins[0].source === custom.plugins[0].source && moved.get().plugins.filter(row => row.bundledSource === './workspace').length === 1);
+  withNewDefault.plugins[1].disabled = true; moved.set(withNewDefault);
+  const reopened = new PluginManifestOwner({ ...options, bundledPath: relocated }).get();
+  check('disabled-default-stays-disabled', reopened.plugins.length === 2 && reopened.plugins[1].disabled === true && reopened.plugins[0].source === custom.plugins[0].source);
   assert.throws(() => moved.set({ version: 2, plugins: [] }), /plugins_manifest_invalid/);
   assert.throws(() => moved.set({ version: 1, plugins: [{ source: 'synthetic', disabled: 'yes' }] }), /plugins_manifest_invalid/);
   check('invalid-config-refused', moved.get().plugins[0].source === custom.plugins[0].source);

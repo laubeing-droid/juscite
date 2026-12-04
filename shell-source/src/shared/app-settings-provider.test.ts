@@ -52,6 +52,13 @@ function settings(): AppSettingsV1 {
   }
 }
 
+it('keeps a saved legacy MiniMax endpoint and key on its vendor when new defaults change', () => {
+  const provider = normalizeModelProviderSettings({ apiKey: 'synthetic-legacy-minimax', baseUrl: 'https://api.minimax.chat/v1', providers: [] })
+  expect(provider.providers.find(row => row.id === 'minimax')).toMatchObject({ apiKey: 'synthetic-legacy-minimax', baseUrl: 'https://api.minimax.chat/v1' })
+  expect(provider.providers.find(row => row.id === 'deepseek')?.apiKey).toBe('')
+  expect(defaultModelProviderSettings().providers.find(row => row.id === 'minimax')?.baseUrl).toBe('https://api.minimax.cn/v1')
+})
+
 describe('model provider settings', () => {
   it('migrates legacy DeepSeek flash aliases out of the normal provider model list', () => {
     const provider = normalizeModelProviderSettings({

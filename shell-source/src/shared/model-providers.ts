@@ -79,7 +79,7 @@ export const BUILTIN_MODEL_PROVIDER_PRESETS: BuiltinModelProviderPreset[] = [
     id: 'minimax',
     name: 'MiniMax',
     region: 'cn',
-    baseUrl: 'https://api.minimax.chat/v1',
+    baseUrl: 'https://api.minimax.cn/v1',
     models: ['MiniMax-Text-01', 'abab6.5s-chat', 'abab6.5g-chat'],
     apiKeyPlaceholder: '...',
     endpointFormat: 'chat_completions'
