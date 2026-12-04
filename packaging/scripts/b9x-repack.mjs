@@ -21,7 +21,7 @@ const OUT_UNPACKED = p('packaging', 'out', 'b9x-app.asar.unpacked');
 const ASAR_CLI = 'D:/Codex/1.法律工作区/juscite工作区/.tools/node_modules/@electron/asar/bin/asar.mjs';
 // repack-lite 基线九项 unpack glob（construction-log §⑧）
 const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
-const BASELINE_ASAR_BYTES = 171_467_378; // 缺省=VERIFICATION §7 现行口径（同量级参照）
+const BASELINE_ASAR_BYTES = 78_557_839; // 2026-12-04 source candidate: original MiSans fonts embedded, unused root deps removed; measured header/content comparison in current VERIFICATION.
 // baseline override（issue #6 批1-01）：批1收尾首包因 CVE 裁树大幅缩容，±15% drift guard
 // 必须能对准新基线——优先读 packaging/out/repack-baseline.json 的 baselineAsarBytes，
 // 缺省回落现常数。基线文件由打包轮在换基线时显式落盘（packaging/out 已 gitignore）。

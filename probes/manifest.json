@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-03",
+  "generated": "2026-12-04",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -11,13 +11,13 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 215,
+  "total": 295,
   "counts": {
     "门禁": 7,
     "复现": 2,
-    "守卫": 163,
+    "守卫": 235,
     "一次性": 38,
-    "视觉": 3
+    "视觉": 10
   },
   "probes": [
     {
@@ -32,6 +32,28 @@
       "basis": "R4 门禁：交付/账实/审计/快照/对表机检（GATES 表具名）"
     },
     {
+      "file": "courier-rig.mjs",
+      "name": "courier-rig.mjs",
+      "title": "Actual cases/Butler packages over an isolated loopback HTTP server.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "current-contract-alias.mjs",
+      "name": "current-contract-alias.mjs",
+      "title": "Compatibility entrypoints reuse canonical assertions without claiming the old contract passed.",
+      "category": null,
+      "role": "底座",
+      "defectMap": null,
+      "runSemantics": null,
+      "usage": null,
+      "basis": "R0 底座：历史探针兼容别名底座（只传播当前正典探针退出码，不作为独立覆盖）"
+    },
+    {
       "file": "gen-probe-manifest.mjs",
       "name": "gen-probe-manifest.mjs",
       "title": "D1-3 探针 manifest 生成器（gate.ps1 `manifest` 步的本体）。",
@@ -41,6 +63,28 @@
       "runSemantics": "跑绿（exit 0；破线 exit 1）",
       "usage": null,
       "basis": "R4 门禁：交付/账实/审计/快照/对表机检（GATES 表具名）"
+    },
+    {
+      "file": "mail-synthetic-fixture.mjs",
+      "name": "mail-synthetic-fixture.mjs",
+      "title": "Local protocol fixtures only. Never contacts or credentials from outside this file.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "patent-rig.mjs",
+      "name": "patent-rig.mjs",
+      "title": "Real mounted patent/cases/data-provider owners; synthetic local HTTP and SQLite only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
       "file": "probe-101-quote-annotation.mjs",
@@ -67,13 +111,13 @@
     {
       "file": "probe-113-calc-toolface.mjs",
       "name": "probe-113-calc-toolface.mjs",
-      "title": "#113 calc 计算插件建包验收探针（速查/对拍 runner/",
+      "title": "Calc package acceptance: real DSH mounting, five EXACT tools/default approval,",
       "category": "守卫",
       "role": "探针",
-      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "defectMap": null,
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
-      "basis": "R6 默认守卫：批次/功能回归探针"
+      "basis": "R1 显式标签 @cat:守卫"
     },
     {
       "file": "probe-114-butler-patrol.mjs",
@@ -164,9 +208,75 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-126-benchmark-issuer.mjs",
+      "name": "probe-126-benchmark-issuer.mjs",
+      "title": "check: PBC Financial Literacy (2nd ed.), PDF44/45, printed37/38.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-126-calculators.mjs",
+      "name": "probe-126-calculators.mjs",
+      "title": "#126/#144 synthetic calculator acceptance. No live account/model/network data.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
       "file": "probe-127-130-docs-review.mjs",
       "name": "probe-127-130-docs-review.mjs",
       "title": "#127/#130: real DSH mount + synthetic OOXML and plugin API workflow. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-128-viz-expansion.mjs",
+      "name": "probe-128-viz-expansion.mjs",
+      "title": "Real isolated DSH/P/Office-Python checks for #128. No competitor code or real material.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-128-viz-ui.mjs",
+      "name": "probe-128-viz-ui.mjs",
+      "title": "Normal AppDrawer/SlotOutlet + actual P routes and bundled Office exporter. Synthetic materials only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-131-patent-ui.mjs",
+      "name": "probe-131-patent-ui.mjs",
+      "title": "Normal AppDrawer/SlotOutlet + real patent owner; synthetic persistent local data only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-131-patent.mjs",
+      "name": "probe-131-patent.mjs",
+      "title": "#131 exact bundle + persistent drafts + actual owner relations + primary fact fee vectors.",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -184,6 +294,270 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-135-notifications-ui.mjs",
+      "name": "probe-135-notifications-ui.mjs",
+      "title": "Actual P client + SQLite backend in an isolated browser fixture; no native IPC claim.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-136-access-ui.mjs",
+      "name": "probe-136-access-ui.mjs",
+      "title": "#136 browser integration: actual SettingsView/SlotOutlet/workspace client + mounted plugin.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
+    },
+    {
+      "file": "probe-136-access.mjs",
+      "name": "probe-136-access.mjs",
+      "title": "All data/credentials below are synthetic. No production paths or OS secrets are used.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-136-native-http.mjs",
+      "name": "probe-136-native-http.mjs",
+      "title": "#136: real runtime HTTP gate + actual native supervisor cookie bridge; synthetic roots only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-136-native-ipc.mjs",
+      "name": "probe-136-native-ipc.mjs",
+      "title": "Real IPC registry + SettingsStore, synthetic credentials and isolated files.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-136-queued-credentials.mjs",
+      "name": "probe-136-queued-credentials.mjs",
+      "title": "#136 queued turns retain their own ephemeral HTTP context, without storing cookies. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-136-settings-secrets.mjs",
+      "name": "probe-136-settings-secrets.mjs",
+      "title": "Fresh shell node compilation, synthetic userData, mock safeStorage. No real profile/keyring.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-137-gateway-ui.mjs",
+      "name": "probe-137-gateway-ui.mjs",
+      "title": "Actual SettingsView + native IPC + RuntimeSupervisor + P skills + Pi SDK, synthetic local providers.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
+    },
+    {
+      "file": "probe-137-mcp-owner.mjs",
+      "name": "probe-137-mcp-owner.mjs",
+      "title": "Native MCP owner + actual IPC registry and runtime parser; synthetic credentials only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-137-skills-activation.mjs",
+      "name": "probe-137-skills-activation.mjs",
+      "title": "Actual P skill activation, resolver, model tool and durable configuration; synthetic roots.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-138-profile-ui.mjs",
+      "name": "probe-138-profile-ui.mjs",
+      "title": "#138 browser integration: actual SettingsView/SlotOutlet/workspace client + mounted plugin.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
+    },
+    {
+      "file": "probe-138-profile.mjs",
+      "name": "probe-138-profile.mjs",
+      "title": "#138 professional profile through real plugin APIs and document rendering. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-139-case-summary.mjs",
+      "name": "probe-139-case-summary.mjs",
+      "title": "Real owning cases DB and endpoints; no snapshot or guessed dates.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-139-home.mjs",
+      "name": "probe-139-home.mjs",
+      "title": "Real owner SQL/G2/HTTP, synthetic SMTP, actual P clients and isolated Chromium.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-140-calendar-ui.mjs",
+      "name": "probe-140-calendar-ui.mjs",
+      "title": "Actual schedule/Butler clients, real G2 SQL/M21/annual owner, isolated browser/IPC/case fixture.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-140-calendar.mjs",
+      "name": "probe-140-calendar.mjs",
+      "title": "Actual owning SQL/G2/R calendar/M21 + real RFC libraries; all accounts/traffic are synthetic 127 fixtures.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-142-intake.mjs",
+      "name": "probe-142-intake.mjs",
+      "title": "probe-142-intake.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-142-recognition.mjs",
+      "name": "probe-142-recognition.mjs",
+      "title": "Fresh runtime/Pi/attachments + actual owning cases/Butler + real client. Synthetic only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-144-calc-transport.mjs",
+      "name": "probe-144-calc-transport.mjs",
+      "title": "Synthetic admitted-cookie relay; no actual credential or external request.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-144-calculator-ui.mjs",
+      "name": "probe-144-calculator-ui.mjs",
+      "title": "Real AppDrawer/SlotOutlet/DSH/Q03/laws integration, synthetic data only.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
+    },
+    {
+      "file": "probe-144-finance-ui.mjs",
+      "name": "probe-144-finance-ui.mjs",
+      "title": "Real fee ledger/revenue/statistics browser integration, synthetic data only.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
+    },
+    {
+      "file": "probe-144-finance.mjs",
+      "name": "probe-144-finance.mjs",
+      "title": "Synthetic fee dates, integer-cents reconciliation and state transitions.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-145-native-controls.mjs",
+      "name": "probe-145-native-controls.mjs",
+      "title": "Native settings IPC with synthetic Electron HTTP cache and audit transport.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-145-settings-ui.mjs",
+      "name": "probe-145-settings-ui.mjs",
+      "title": "Actual SettingsView/DocxPreview + native SettingsStore persistence. Other desktop APIs are explicit UI-contract doubles.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
     },
     {
       "file": "probe-148-backup-assets.mjs",
@@ -241,9 +615,108 @@
       "basis": "R1 显式标签 @cat:守卫"
     },
     {
+      "file": "probe-163-notifications.mjs",
+      "name": "probe-163-notifications.mjs",
+      "title": "#163: synthetic SQLite facts, actual owning plugins and protected loopback, never external send.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-164-backup-jobs.mjs",
       "name": "probe-164-backup-jobs.mjs",
       "title": "#164: actual workspace plugin routes, isolated owned stores, async jobs. @cat:守卫",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-164-backup-ui.mjs",
+      "name": "probe-164-backup-ui.mjs",
+      "title": "Real workspace customer factory; the native bridge is an explicit synthetic protocol double.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-164-electron-bridge.mjs",
+      "name": "probe-164-electron-bridge.mjs",
+      "title": "Actual source Electron/preload/IPC/safeStorage and private Node/P/Python backup.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-164-maintenance.mjs",
+      "name": "probe-164-maintenance.mjs",
+      "title": "Real synthetic processes/SQLite/ZIP and fresh shell leaf compilation; zero production data.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-164-native-bridge.mjs",
+      "name": "probe-164-native-bridge.mjs",
+      "title": "Real native IPC registry, private Node supervisor, P jobs, Python restore and persisted recovery.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-166-leads-ui.mjs",
+      "name": "probe-166-leads-ui.mjs",
+      "title": "Actual source application, case/client stores and Butler; synthetic isolated records only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-166-leads.mjs",
+      "name": "probe-166-leads.mjs",
+      "title": "Synthetic source-to-retainer lifecycle through the actual cases plugin.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-167-case-fees-ui.mjs",
+      "name": "probe-167-case-fees-ui.mjs",
+      "title": "probe-167-case-fees-ui.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-167-case-fees.mjs",
+      "name": "probe-167-case-fees.mjs",
+      "title": "probe-167-case-fees.mjs",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -272,6 +745,314 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-167-node-links-ui.mjs",
+      "name": "probe-167-node-links-ui.mjs",
+      "title": "probe-167-node-links-ui.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-167-node-links.mjs",
+      "name": "probe-167-node-links.mjs",
+      "title": "probe-167-node-links.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-168-calendar-year.mjs",
+      "name": "probe-168-calendar-year.mjs",
+      "title": "Same registered calendar route, over real isolated HTTP; no second annual dataset.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-168-deadlines-ui.mjs",
+      "name": "probe-168-deadlines-ui.mjs",
+      "title": "Actual P bundle/SQL + actual annual-calendar HTTP owner; synthetic browser/IPC/cases only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-168-deadlines.mjs",
+      "name": "probe-168-deadlines.mjs",
+      "title": "Actual owning plugin + real annual-calendar HTTP route, synthetic cases and isolated SQL.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-169-task-derive.mjs",
+      "name": "probe-169-task-derive.mjs",
+      "title": "Same-store origin dedup with actual G2 routes and protected 127-only source fixtures.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-169-tasks-ui.mjs",
+      "name": "probe-169-tasks-ui.mjs",
+      "title": "Actual task P client and owning task SQL routes; synthetic browser/IPC fixture only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-170-consultations-ui.mjs",
+      "name": "probe-170-consultations-ui.mjs",
+      "title": "Real consultation, ledger, navigation and state reversal with synthetic HTTP failure.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-170-consultations.mjs",
+      "name": "probe-170-consultations.mjs",
+      "title": "Synthetic consultations -> real calc fee ledger, without a second receipt table.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-171-contract-review-ui.mjs",
+      "name": "probe-171-contract-review-ui.mjs",
+      "title": "True Pi SDK + native turns + synthetic localhost SSE + actual cases/docs UI.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-171-nonlit-ui.mjs",
+      "name": "probe-171-nonlit-ui.mjs",
+      "title": "Real consultation, ledger, navigation and state reversal with synthetic HTTP failure.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-172-conflicts-ui.mjs",
+      "name": "probe-172-conflicts-ui.mjs",
+      "title": "Real consultation, ledger, navigation and state reversal with synthetic HTTP failure.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-172-contacts-ui.mjs",
+      "name": "probe-172-contacts-ui.mjs",
+      "title": "Real consultation, ledger, navigation and state reversal with synthetic HTTP failure.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-173-mail-ui.mjs",
+      "name": "probe-173-mail-ui.mjs",
+      "title": "Normal cases mail page with real local SMTP/IMAP and M21 owner.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-173-mail.mjs",
+      "name": "probe-173-mail.mjs",
+      "title": "probe-173-mail.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-174-couriers-ui.mjs",
+      "name": "probe-174-couriers-ui.mjs",
+      "title": "probe-174-couriers-ui.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-174-couriers.mjs",
+      "name": "probe-174-couriers.mjs",
+      "title": "probe-174-couriers.mjs",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-compliance.mjs",
+      "name": "probe-175-compliance.mjs",
+      "title": "Real Python worker lifecycle + P/G2/tool protocol; all inputs and accounts are synthetic.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-key-compat.mjs",
+      "name": "probe-175-key-compat.mjs",
+      "title": "#175 exact native key alias, synthetic old AES-GCM ciphertext only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-model-boundary.mjs",
+      "name": "probe-175-model-boundary.mjs",
+      "title": "No mother-tree models: public compiled files copied to a synthetic root; runtime deps only are linked.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-native-configuration.mjs",
+      "name": "probe-175-native-configuration.mjs",
+      "title": "Native anonymizer configuration + existing manifest owner + real IPC registry, synthetic paths only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-175-native-owner.mjs",
+      "name": "probe-175-native-owner.mjs",
+      "title": "Current-source R + actual native IPC/Supervisor + mounted workspace P. Synthetic roots and report bytes.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-175-privacy-control.mjs",
+      "name": "probe-175-privacy-control.mjs",
+      "title": "Real P/Dsh/SQLite/owned CLI lifecycle; synthetic unsigned and separately prearranged delivery fixtures.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-privacy-rules.mjs",
+      "name": "probe-175-privacy-rules.mjs",
+      "title": "Real public CLI list/apply, isolated rules/vault and synthetic literals only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-privacy-scopes.mjs",
+      "name": "probe-175-privacy-scopes.mjs",
+      "title": "Actual public CLI validation/review, encrypted original DB and synthetic scope identities. No human decision/sign endpoint.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-privacy-ui.mjs",
+      "name": "probe-175-privacy-ui.mjs",
+      "title": "Normal P client + actual G2/SQL/public no-model CLI/Python. Native configuration/binary IPC are isolated bridge fixtures.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-privacy-vault.mjs",
+      "name": "probe-175-privacy-vault.mjs",
+      "title": "Frozen old-format specification oracle -> actual native alias -> actual P keychain/DTO.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-175-staged-runtime.mjs",
+      "name": "probe-175-staged-runtime.mjs",
+      "title": "Actual private Node + staged public package/native addons; isolated synthetic home only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
     },
     {
       "file": "probe-48-skill-ipc-envelope.mjs",
@@ -804,7 +1585,7 @@
     {
       "file": "probe-b0r6-pip-chain.mjs",
       "name": "probe-b0r6-pip-chain.mjs",
-      "title": "B0-R6 脱敏依赖链探针（ISSUES-01 闭环机检，零接触业主仓）。",
+      "title": "Current P explicit offline runtime. Old 18 normal pip assertions plus crash guard are retained",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -826,7 +1607,7 @@
     {
       "file": "probe-b10-anonymizer-dsh-bundle.mjs",
       "name": "probe-b10-anonymizer-dsh-bundle.mjs",
-      "title": "issue #10 Part A：anonymizer DSH bundle",
+      "title": "#134/#159: current review_required contract on the REAL DshPluginHost.",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -1891,6 +2672,17 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-env-isolation.mjs",
+      "name": "probe-env-isolation.mjs",
+      "title": "Actual CLI bootstrap, synthetic .env interception. The real .env is never opened.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-g1-pipeline.mjs",
       "name": "probe-g1-pipeline.mjs",
       "title": "G1 文档流水线五步全链回归守卫（ROADMAP 条目级 DoD）。",
@@ -1981,7 +2773,7 @@
     {
       "file": "probe-m06-privacy-rule-wiring.mjs",
       "name": "probe-m06-privacy-rule-wiring.mjs",
-      "title": "批1-04（#12）M06 review:decision 规则沉淀",
+      "title": "Current explicit public-owner rules and encrypted global/context/source snapshots.",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -2032,6 +2824,94 @@
       "runSemantics": "手动取证档（不在常跑门禁集）",
       "usage": null,
       "basis": "R1 显式标签 @cat:一次性"
+    },
+    {
+      "file": "probe-plugin-manifest-owner.mjs",
+      "name": "probe-plugin-manifest-owner.mjs",
+      "title": "Actual native manifest owner on synthetic files; bundled defaults are never modified.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-compliance-pi.mjs",
+      "name": "probe-privacy-compliance-pi.mjs",
+      "title": "Current P worker request capture + actual Python public helper -> production bootstrap -> Pi SDK -> synthetic SSE; no credentials.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-document-review.mjs",
+      "name": "probe-privacy-document-review.mjs",
+      "title": "Real owned CLI processes with a protocol fixture; optional real independent CLI unsigned review.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-electron-network.mjs",
+      "name": "probe-privacy-electron-network.mjs",
+      "title": "Source Electron primitive only: isolated miniature app, never the product entry/install.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-knowledge.mjs",
+      "name": "probe-privacy-knowledge.mjs",
+      "title": "Actual vendored KS child + parent M21 authority, using synthetic local model traffic.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-local-service.mjs",
+      "name": "probe-privacy-local-service.mjs",
+      "title": "Synthetic isolated HTTP + actual M21/DSH/Pi. No sign endpoint, signature fabrication or real outbound.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-outbound.mjs",
+      "name": "probe-privacy-outbound.mjs",
+      "title": "Actual generic fetch/native adapters + the existing M21 store; synthetic traffic only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-privacy-ui.mjs",
+      "name": "probe-privacy-ui.mjs",
+      "title": "Actual shared toolbar/navigation + P UI/owner + M21; synthetic engine protocol only.",
+      "category": "视觉",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "装机 CDP 视觉验收（真模型额度，超记账轮零额度口径）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:视觉"
     },
     {
       "file": "probe-r1b-contract-full.mjs",
