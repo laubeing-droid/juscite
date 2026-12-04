@@ -113,6 +113,7 @@ export function normalizeModelProviderSettings(
  */
 function legacyProviderAttribution(baseUrl: string): string {
   const normalized = normalizeDeepseekBaseUrl(baseUrl)
+  if (normalized === 'https://api.minimax.chat/v1') return 'minimax'
   if (normalized === presetBaseUrlOf(DEFAULT_MODEL_PROVIDER_ID)) return DEFAULT_MODEL_PROVIDER_ID
   for (const preset of BUILTIN_MODEL_PROVIDER_PRESETS) {
     if (preset.id === DEFAULT_MODEL_PROVIDER_ID) continue

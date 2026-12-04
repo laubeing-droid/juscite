@@ -43,14 +43,21 @@ export class PluginManifestOwner {
     }
     const value = read(this.path);
     if (!this.explicit && existsSync(this.options.bundledPath)) {
-      const known = new Set(read(this.options.bundledPath).plugins.map(row => row.source));
+      const bundled = read(this.options.bundledPath).plugins;
+      const known = new Set(bundled.map(row => row.source));
       let changed = false;
       for (const row of value.plugins) {
         if (!row.bundledSource || !row.installedSource) continue;
-        if (row.source !== row.installedSource) { delete row.bundledSource; delete row.installedSource; changed = true; continue; }
+        if (row.source !== row.installedSource) { delete row.installedSource; changed = true; continue; }
         if (!known.has(row.bundledSource)) continue;
         const current = resolve(dirname(this.options.bundledPath), row.bundledSource);
         if (row.source !== current) { row.source = current; row.installedSource = current; changed = true; }
+      }
+      for (const row of bundled) {
+        const source = resolve(dirname(this.options.bundledPath), row.source);
+        if (value.plugins.some(existing => existing.bundledSource === row.source || resolve(existing.source).toLowerCase() === source.toLowerCase())) continue;
+        value.plugins.push({ ...row, source, bundledSource: row.source, installedSource: source });
+        changed = true;
       }
       if (changed) this.write(value);
     }
