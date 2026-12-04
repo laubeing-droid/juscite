@@ -1,0 +1,144 @@
+{
+  "sourceCommit": "2e6bb5af257ce480fcd4eeb2ff0b2b8f176cdcab",
+  "probes": {
+    "probe-b0r6-pip-chain.mjs": {
+      "oldNormalChecks": 18,
+      "oldCrashGuardSlots": 1,
+      "assertions": [
+        {
+          "id": "U1-override-first",
+          "description": "JUSCITE_PIP_INDEX_URL 覆盖居首且 trusted-host",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "U2-user-config-position",
+          "description": "用户自有 pip 配置参与候选（无覆盖时列于镜像之前——0.2.0 同序）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "U3-dedupe",
+          "description": "覆盖与默认镜像重复时去重",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "U4-trusted-host-args",
+          "description": "覆盖源带 --trusted-host（自签/内网源可用）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "U5-split-core",
+          "description": "拆分：core 半含 Flask/python-docx、不含 paddle 与注释行",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "U5-split-heavy",
+          "description": "拆分：heavy 半恰含 paddlepaddle+paddleocr 两行",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C1-offline-ok",
+          "description": "断网 + 预置 wheel → environment ok=true",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C1-core-marker",
+          "description": "core marker 落盘",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C1-six-importable",
+          "description": "venv 内可 import six（wheel 真装上了）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C1-offline-first-attempt",
+          "description": "安装日志首个尝试 = 离线 wheel 包（offline-first 序）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C2-online-ok",
+          "description": "在线链（用户 pip 配置=aliyun 镜像）收敛 ok=true",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C2-config-attempted",
+          "description": "安装日志出现「pip 自身配置」尝试位",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C3a-fail-named",
+          "description": "全源失败 → environment 给出失败原因（不静默、不挂起）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C3b-fail-banner-parity",
+          "description": "失败文案含「已依次尝试/均未成功/JUSCITE_PIP_INDEX_URL」（0.2.0 横幅语义对齐）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C4a-core-ok-despite-heavy",
+          "description": "重型包在场时 core 先收敛：ok=true（页面可用）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C4b-core-marker",
+          "description": "core marker 在",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C4c-heavy-marker-absent",
+          "description": "断网下 heavy marker 不在（best-effort 未装 paddle）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "C4d-heavy-named-degradation",
+          "description": "heavy 失败具名落日志（OCR 兜底降级，不静默）",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        },
+        {
+          "id": "fatal",
+          "description": "probe crashed",
+          "status": "historical",
+          "reason": "Automatic pip provisioning retired; current P uses explicit offline runtime with job-start dependency checks. This legacy assertion is not counted PASS.",
+          "replacedBy": "probe-b0r6-pip-chain.mjs:P-offline-*"
+        }
+      ]
+    }
+  }
+}
