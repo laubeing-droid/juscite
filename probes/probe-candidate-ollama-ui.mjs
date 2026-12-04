@@ -140,7 +140,7 @@ try {
 finally {
   try {
     if (child && child.exitCode === null && child.signalCode === null) {
-      if (identity) ps(`$p=[Diagnostics.Process]::GetProcessById(${identity.pid}); if($p.StartTime.ToUniversalTime().Ticks.ToString() -ne ${quote(identity.startTicks)} -or $p.MainModule.FileName -ne ${quote(identity.exe)}){throw 'owned process identity changed'}; $p.Kill($true); $p.WaitForExit()`);
+      if (identity) ps(`$p=[Diagnostics.Process]::GetProcessById(${identity.pid}); if($p.StartTime.ToUniversalTime().Ticks.ToString() -ne ${quote(identity.startTicks)} -or $p.MainModule.FileName -ne ${quote(identity.exe)}){throw 'owned process identity changed'}; if(!$p.HasExited){& (Join-Path $env:SystemRoot 'System32/taskkill.exe') /PID $p.Id /T /F; if($LASTEXITCODE -ne 0 -and !$p.HasExited){throw 'owned taskkill failed'}}; $p.WaitForExit()`);
       else child.kill(); // Retained launch handle only; never an unverified historical PID.
     }
     if (child) {
@@ -149,7 +149,7 @@ finally {
       finally { clearTimeout(closeTimer); }
       assert.ok(child.exitCode !== null || child.signalCode !== null, 'owned Ollama exit was observed');
       const listeners = JSON.parse(ps(`@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Select-Object OwningProcess) | ConvertTo-Json -Compress`) || '[]');
-      check('owned-ollama-closed', (Array.isArray(listeners) ? listeners : [listeners]).length === 0, { code: child.exitCode, signal: child.signalCode, termination: 'identity-checked owned Process.Kill(tree); not graceful0' });
+      check('owned-ollama-closed', (Array.isArray(listeners) ? listeners : [listeners]).length === 0, { code: child.exitCode, signal: child.signalCode, termination: 'identity-checked owned taskkill /PID /T /F + WaitForExit; not graceful0' });
     }
   } catch (error) { failure ||= error; console.error(error.stack); }
   writeFileSync(join(root, 'ollama.stdout.log'), stdout); writeFileSync(join(root, 'ollama.stderr.log'), stderr);
