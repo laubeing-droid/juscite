@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
-import { withCandidatePage, createCandidateModelFixture } from './candidate-product-rig.mjs';
+import { withCandidatePage, createCandidateModelFixture, waitForCandidateClients } from './candidate-product-rig.mjs';
 
 const appDir = resolve(process.argv[2] || '');
 assert.ok(process.argv[2], 'usage: node probes/probe-candidate-native-ui.mjs <final-app-dir>');
@@ -73,7 +73,8 @@ try {
     check('model-probe-baseline', fixture.state.modelsRequests > 0);
     await page.getByLabel('默认对话模型',{exact:true}).selectOption(fixture.model); await page.getByRole('button',{name:'使用此模型并重新连接',exact:true}).click();
     await page.getByText(/模型设置已应用/).waitFor();
-    await page.waitForFunction(async()=>{try{const reply=await window.dsGui.runtimeRequest('/v1/dsh/client-bundles','GET');return reply.ok&&JSON.parse(reply.body).phase==='final'}catch{return false}},undefined,{timeout:20000});
+    const reconnectedClients = await waitForCandidateClients(page);
+    writeFileSync(join(root,'model-client-adoption.json'),JSON.stringify(reconnectedClients,null,2));
     check('model-applied',(await request('/v1/runtime/models')).value.configured === true);
     const source=readFileSync(join(appDir,'resources/app.asar.unpacked/juscite/plugins/dsh-engine/docs/index.js'),'utf8'),decl=source.slice(source.indexOf("name: 'template_render'"),source.indexOf("name: 'template_render'")+1800);
     check('template-source-schema',decl.includes('template_id:')&&decl.includes('vars:')&&decl.includes('required: true'));
