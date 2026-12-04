@@ -71,6 +71,7 @@ export const INVOKE_CHANNELS = [
   'deepseek:config:read',
   'anonymizer:configuration:get',
   'anonymizer:configuration:set',
+  'anonymizer:configuration:pick-directory',
   'deepseek:config:write',
   'mcp:install-optional-package',
   'deepseek:config:open-dir',

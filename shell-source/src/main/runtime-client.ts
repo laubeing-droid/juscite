@@ -109,6 +109,8 @@ interface SupervisorOptions {
   nodeExecutable?: string;
   officePython?: string;
   pluginsManifestPath?: () => string;
+  /** The public engine uses this channel only for its bundled PDF font. */
+  anonymizerReleaseChannel?: () => string | undefined;
   mcpConfigurationPath?: () => string;
   /** Native recovery marker is an execution lock, never a second runtime state. */
   maintenanceBlocked?: () => boolean;
@@ -408,6 +410,7 @@ export class RuntimeSupervisor {
       providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat || '';
       const manifestPath = this.options.pluginsManifestPath?.();
       if (manifestPath) providerEnv.JUSCITE_PLUGINS_MANIFEST = manifestPath;
+      providerEnv.LCA_RELEASE_CHANNEL = this.options.anonymizerReleaseChannel?.() || '';
       if (this.options.mcpConfigurationPath) providerEnv.JUSCITE_MCP_CONFIG = this.options.mcpConfigurationPath();
       let child: RuntimeChild;
       try {

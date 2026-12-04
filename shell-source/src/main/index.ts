@@ -153,6 +153,7 @@ const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
   overridePath: process.env.JUSCITE_PLUGINS_MANIFEST });
 const privateNodeExecutable = app.isPackaged ? join(process.resourcesPath, 'node-runtime', 'node.exe') : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe');
 const anonymizerConfiguration = new AnonymizerConfigurationOwner({ manifest: pluginConfiguration, dataDir: runtimeDataDir,
+  connectionsDir: join(app.getPath('userData'), 'anonymizer-connections'),
   root: app.isPackaged ? join(process.resourcesPath, 'anonymizer-runtime') : join(appRoot, '..', 'vendor', 'anonymizer-runtime'), nodeExecutable: privateNodeExecutable,
   compliance: { webRoot: app.isPackaged ? join(appRoot, 'vendor', 'data-compliance-review-codex', 'data-compliance-web') : join(appRoot, '..', 'packaging', 'assets-src', 'vendor', 'data-compliance-review-codex', 'data-compliance-web'),
     pythonExecutable: app.isPackaged ? join(process.resourcesPath, 'office-runtime', 'python', 'python.exe') : join(appRoot, '..', 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe') } });
@@ -160,6 +161,7 @@ const runtime = new RuntimeSupervisor({
   mcpConfigurationPath: () => mcpConfiguration.ensure(),
   appRoot,
   pluginsManifestPath: () => { anonymizerConfiguration.ensure(); return pluginConfiguration.ensure(); },
+  anonymizerReleaseChannel: () => anonymizerConfiguration.get().documentReview.releaseChannel,
   maintenanceBlocked: () => existsSync(backupRecoveryPath(runtimeDataDir)),
   officePython,
   nodeExecutable: privateNodeExecutable,

@@ -177,6 +177,14 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
     return { ...ctx.anonymizerConfiguration.set(payload), nativeAudit: await recordNative('shell.anonymizer-configuration.changed', 'anonymizer') };
   });
+  put('anonymizer:configuration:pick-directory', async payload => {
+    const result = await dialog.showOpenDialog(ctx.getMainWindow()!, {
+      title: '选择已有的本机脱敏包',
+      ...(typeof payload === 'string' && payload ? { defaultPath: payload } : {}),
+      properties: ['openDirectory']
+    });
+    return result.canceled || !result.filePaths.length ? { canceled: true, path: null } : { canceled: false, path: result.filePaths[0]! };
+  });
   put('deepseek:config:write', async payload => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     const permission = await ctx.runtime.checkAccess(true);
