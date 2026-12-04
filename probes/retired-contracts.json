@@ -1281,6 +1281,589 @@
           "reason": "Current P rules/sources/pending and signed local delivery differ from old automatic decisions/grants/raw prompt. Named canonical evidence is limited; no full legacy equivalence is asserted. Global literal rules are owned by the independent explicit rules file; DSH DB ciphertext does not certify that external file as encrypted."
         }
       ]
+    },
+    "probe-c3-privacy.mjs": {
+      "oldStaticAssertionSlots": 23,
+      "kind": "current-P-boundary-delta",
+      "assertions": [
+        {
+          "id": "build/fresh",
+          "sourceLine": 85,
+          "notCountedAsLegacyPass": true,
+          "description": "HEAD 源码临时 tsc 构建成功（exit 0）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "failclosed/restore-503",
+          "sourceLine": 127,
+          "notCountedAsLegacyPass": true,
+          "description": "无 packageRoot → restore 面 503 capability_unavailable",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "failclosed/profiles-503",
+          "sourceLine": 129,
+          "notCountedAsLegacyPass": true,
+          "description": "无 packageRoot → profiles 面 503",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "mount/count",
+          "sourceLine": 149,
+          "notCountedAsLegacyPass": true,
+          "description": "路由表 == 100（core 65 + C2 2 + privacy 16：C3 4 + B5 批4b 12 + redaction 17；T08 退役 −3，#103）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "mount/first99-sha",
+          "sourceLine": 150,
+          "notCountedAsLegacyPass": true,
+          "description": "前 92 条 sha == 基线（I-1 逐位不变）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "mount/tail-pos",
+          "sourceLine": 151,
+          "notCountedAsLegacyPass": true,
+          "description": "privacy C3 4 条逐位在 [101..104]、B5 批4b 12 条在 [105..116]（redaction 17 条在 [117..133]）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "roundtrip/scrub-done",
+          "sourceLine": 164,
+          "notCountedAsLegacyPass": true,
+          "description": "前置：M06 面 scrub → done + 句柄（台账摘要）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "roundtrip/token",
+          "sourceLine": 167,
+          "notCountedAsLegacyPass": true,
+          "description": "脱敏产物含 EMAIL_N 假名（GET 详情面取产物）",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "roundtrip/restore",
+          "sourceLine": 170,
+          "notCountedAsLegacyPass": true,
+          "description": "POST restore-text → status=restored，原值回填两处（同假名同真身，Vault 口径）",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "roundtrip/no-hallucination",
+          "sourceLine": 177,
+          "notCountedAsLegacyPass": true,
+          "description": "不在映射内的假名原样保留、不被幻觉回填（legacy --map 公开面行为）",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "boundary/traversal",
+          "sourceLine": 188,
+          "notCountedAsLegacyPass": true,
+          "description": "mapHandle 路径穿越/绝对路径 → validation_error（白名单形状）",
+          "status": "active",
+          "reason": "Current opaque map validation rejects both relative traversal and absolute map paths before any owner call.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-map-shape-../escape.map.json",
+            "probe-c3-privacy.mjs:P-map-shape-C:/evil.map.json"
+          ]
+        },
+        {
+          "id": "boundary/unknown-map",
+          "sourceLine": 191,
+          "notCountedAsLegacyPass": true,
+          "description": "unknown 句柄 → not_found(404)",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "boundary/no-db",
+          "sourceLine": 196,
+          "notCountedAsLegacyPass": true,
+          "description": "回填产物零落仓：模块 DB 字节级不含回填文本（产物只在响应内存；DB 属规则/投递面）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "maps/list-meta",
+          "sourceLine": 206,
+          "notCountedAsLegacyPass": true,
+          "description": "GET maps → 元数据清单（handle/bytes/modifiedAt，无内容字段）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "maps/one",
+          "sourceLine": 210,
+          "notCountedAsLegacyPass": true,
+          "description": "GET maps/:id → 单句柄元数据",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "maps/notfound",
+          "sourceLine": 212,
+          "notCountedAsLegacyPass": true,
+          "description": "unknown 句柄 → not_found(404)",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "maps/bad-name",
+          "sourceLine": 214,
+          "notCountedAsLegacyPass": true,
+          "description": "URL 编码穿越句柄 → 400/404（白名单形状拒绝）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "profiles/list",
+          "sourceLine": 216,
+          "notCountedAsLegacyPass": true,
+          "description": "GET profiles → anonymizer profiles/ 引用清单（含 cn/recognizers.yaml 锚）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-raw-map-list-retired"
+          ]
+        },
+        {
+          "id": "dispose/restore",
+          "sourceLine": 227,
+          "notCountedAsLegacyPass": true,
+          "description": "disposeModule(privacy) 后路由表 84（privacy 16 条整段移除，redaction 段保留上移，只移除自己）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "dispose/status",
+          "sourceLine": 229,
+          "notCountedAsLegacyPass": true,
+          "description": "模块状态 = disposed",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "spawn/ready",
+          "sourceLine": 261,
+          "notCountedAsLegacyPass": true,
+          "description": "stub runtime 起服就绪（JUSCITE_READY）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "spawn/roundtrip",
+          "sourceLine": 266,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP scrub → restore 往返：原值回填（env 聚合 + 共享 vault）",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        },
+        {
+          "id": "spawn/maps-200",
+          "sourceLine": 270,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP GET maps 元数据可见",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-privacy.mjs:P-projected-fields",
+            "probe-c3-privacy.mjs:P-restore-consistent-partial",
+            "probe-c3-privacy.mjs:P-remote-owner-before-request"
+          ]
+        }
+      ]
+    },
+    "probe-c3-redaction.mjs": {
+      "oldStaticAssertionSlots": 23,
+      "kind": "current-P-boundary-delta",
+      "assertions": [
+        {
+          "id": "build/fresh",
+          "sourceLine": 91,
+          "notCountedAsLegacyPass": true,
+          "description": "HEAD 源码临时 tsc 构建成功（exit 0）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-owned-route-boundary"
+          ]
+        },
+        {
+          "id": "failclosed/503",
+          "sourceLine": 132,
+          "notCountedAsLegacyPass": true,
+          "description": "无 packageRoot → 面 503 capability_unavailable（模块照常启动，fail-closed）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "mount/count",
+          "sourceLine": 151,
+          "notCountedAsLegacyPass": true,
+          "description": "路由表 == 84（core 65 + C2 2 + redaction 17：C3 3 + B5 批4 14；T08 退役 −3，#103）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-owned-route-boundary"
+          ]
+        },
+        {
+          "id": "mount/first99-sha",
+          "sourceLine": 152,
+          "notCountedAsLegacyPass": true,
+          "description": "前 92 条 sha == 基线（I-1 逐位不变）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-owned-route-boundary"
+          ]
+        },
+        {
+          "id": "mount/tail-pos",
+          "sourceLine": 153,
+          "notCountedAsLegacyPass": true,
+          "description": "redaction 3 条逐位追加在 C2 之后：[91..93]（T08 退役 −3，#103）",
+          "status": "historical",
+          "reason": "Retired R assembly/hash/raw map/profile browsing surface is not restored. Current P owns only exact customer routes and independent owner metadata.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-owned-route-boundary"
+          ]
+        },
+        {
+          "id": "scrub/done",
+          "sourceLine": 167,
+          "notCountedAsLegacyPass": true,
+          "description": "POST jobs → status=done（regex 离线层；台账摘要返回句柄）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "scrub/tokenized",
+          "sourceLine": 169,
+          "notCountedAsLegacyPass": true,
+          "description": "GET jobs/:id 产物：sanitizedText 含假名 token（EMAIL_）且不含原值",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "scrub/map-handle",
+          "sourceLine": 170,
+          "notCountedAsLegacyPass": true,
+          "description": "mapHandle = <jobId>.map.json 且 vault 内文件在位（anonymizer 进程直写）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "scrub/report-handle",
+          "sourceLine": 172,
+          "notCountedAsLegacyPass": true,
+          "description": "reportHandle = <jobId>.report.md 且 vault 内文件在位",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "scrub/no-original-in-db",
+          "sourceLine": 175,
+          "notCountedAsLegacyPass": true,
+          "description": "原文零落仓（模块 DB 字节级扫描无原值）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "scrub/map-holds-surface",
+          "sourceLine": 177,
+          "notCountedAsLegacyPass": true,
+          "description": "身份映射留 anonymizer 侧（map 文件含 surface——本仓代码零读取，仅进程内回填用）",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "scrub/bad-inputs",
+          "sourceLine": 183,
+          "notCountedAsLegacyPass": true,
+          "description": "非法 policy / 空 text / 缺 text → validation_error",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "ledger/list-no-text",
+          "sourceLine": 194,
+          "notCountedAsLegacyPass": true,
+          "description": "GET jobs 台账不含 sanitizedText 字段（句柄与状态即可）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "ledger/detail",
+          "sourceLine": 197,
+          "notCountedAsLegacyPass": true,
+          "description": "GET jobs/:id 含产物与句柄",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "ledger/notfound",
+          "sourceLine": 199,
+          "notCountedAsLegacyPass": true,
+          "description": "unknown job → not_found(404)",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "dispose/restore",
+          "sourceLine": 210,
+          "notCountedAsLegacyPass": true,
+          "description": "disposeModule 后路由表还原 67（C2 保留，只移除自己）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "dispose/status",
+          "sourceLine": 213,
+          "notCountedAsLegacyPass": true,
+          "description": "模块状态 = disposed",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "spawn/ready",
+          "sourceLine": 246,
+          "notCountedAsLegacyPass": true,
+          "description": "stub runtime 起服就绪（JUSCITE_READY）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "spawn/scrub-200",
+          "sourceLine": 248,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP POST jobs → 200 done（env 聚合 JUSCITE_ANONYMIZER_ROOT 生效）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "spawn/scrub-tokenized",
+          "sourceLine": 251,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP GET jobs/:id 产物含 EMAIL_ 假名、不含原值",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "spawn/list-200",
+          "sourceLine": 255,
+          "notCountedAsLegacyPass": true,
+          "description": "HTTP GET jobs 台账可见",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "spawn/map-landing",
+          "sourceLine": 257,
+          "notCountedAsLegacyPass": true,
+          "description": "真实装配态 map 落 <dataDir>/modules/juscite.vault/",
+          "status": "partial",
+          "reason": "Automatic token detection/raw restored text and direct map inspection are independent signed-owner behavior, not equivalent to a P metadata fixture. No NER or human-sign proof is claimed.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        },
+        {
+          "id": "spawn/no-original-in-db",
+          "sourceLine": 259,
+          "notCountedAsLegacyPass": true,
+          "description": "真实装配态原文零落仓（DB 字节级扫描无原值）",
+          "status": "partial",
+          "reason": "Preserved local boundary/projection/disposal invariants are tested at the current P contract; retired auto-scrub/whole-runtime/old ledger semantics are not silently certified.",
+          "currentAssertions": [
+            "probe-c3-redaction.mjs:P-initial-review-not-delivery",
+            "probe-c3-redaction.mjs:P-no-original-extra-fields",
+            "probe-c3-redaction.mjs:P-malformed-json"
+          ]
+        }
+      ]
     }
   }
 }
