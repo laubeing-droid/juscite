@@ -49,8 +49,11 @@ export async function withCandidatePage(appDirectory, task) {
     const deadline = started + 60000; let endpoint;
     while (performance.now() < deadline && !childClosed && !failure) {
       const active = join(root, 'shell/DevToolsActivePort');
-      if (existsSync(active)) {
-        const [port, path] = readFileSync(active, 'utf8').trim().split(/\r?\n/);
+      let activePort;
+      try { activePort = readFileSync(active, 'utf8'); }
+      catch (error) { if (error.code !== 'ENOENT' && error.code !== 'EBUSY') throw error; }
+      if (activePort) {
+        const [port, path] = activePort.trim().split(/\r?\n/);
         if (/^\d+$/.test(port) && path?.startsWith('/devtools/browser/')) { endpoint = 'ws://127.0.0.1:' + port + path; break; }
       }
       await pause(50);
@@ -126,6 +129,7 @@ export async function withCandidatePage(appDirectory, task) {
         await closed;
       } finally { clearTimeout(timer); }
     }
+    collectRuntimePids();
     for (const pid of owned) {
       // Historical PIDs may have been reused during a long UI run. Never kill
       // a PID from a log; emergency termination above uses only the live owned tree.
