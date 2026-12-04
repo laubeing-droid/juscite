@@ -1,12 +1,12 @@
 /**
- * CLI entry - spawned by the Electron shell with ELECTRON_RUN_AS_NODE=1.
+ * CLI entry - spawned by the Electron shell with the packaged private Node.
  * Contract: docs/spec-shim-runtime.md §1 (args/env/readiness/health).
  */
 import { parseArgs } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
@@ -58,12 +58,15 @@ const DEFAULT_PORT = 8899;
 
 // 技能域搬迁（2026-11-25）：资源根解析出线——原 tools/skill-catalog.ts
 // resourceSkillRoots() 随过渡件退役，本函数（serve-entry 装配期唯一消费点）
-// 原地随迁（语义逐函数移植）：打包态=<exe>/resources/skills、开发态=向上走查
+// 打包态：私有 Node 位于 resources/node-runtime，技能为其同级 skills；
+// 兼容 Electron-as-Node 的 <exe>/resources/skills。开发态=向上走查
 // 仓根 packaging/out/app-dir/resources/skills（只读；构建产物树零改动）。
 // runtime 是资源根权威装配方：JUSCITE_SKILL_ROOTS 注入缝（文书域搬迁先例）
 // 是插件侧唯一可靠 Skill 定位面（skills 包 catalog.js 同名 env 同义=单一真源）。
 function packagedResourceSkillRoot(): string | undefined {
-  const candidate = join(dirname(process.execPath), 'resources', 'skills');
+  const executableDir = dirname(process.execPath);
+  const resources = basename(executableDir) === 'node-runtime' ? dirname(executableDir) : join(executableDir, 'resources');
+  const candidate = join(resources, 'skills');
   return existsSync(candidate) ? candidate : undefined;
 }
 
@@ -597,7 +600,7 @@ function main(): void {
   process.env.JUSCITE_DATA_DIR = dataDir;
   // 文书域搬迁（2026-11-25）：skills 资源根注入缝（docs 包 tools.js 定位
   // legal-document-formatting 用；SkillCatalog 同名 env 同义=单一真源）。
-  // runtime 是资源根权威装配方：打包态=<exe>/resources/skills、开发态=仓根
+  // runtime 是资源根权威装配方：打包态 resources/skills（私有 Node 的同级目录）、开发态=仓根
   // packaging/out/app-dir/resources/skills——插件经 staged 副本运行其相对推导
   // 失效，本缝为插件侧唯一可靠定位面。缺省不覆盖既有 env（探针/用户自配优先）。
   if (!process.env.JUSCITE_SKILL_ROOTS?.trim()) {
