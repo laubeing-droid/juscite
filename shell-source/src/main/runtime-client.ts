@@ -528,9 +528,15 @@ export class RuntimeSupervisor {
         if (settled || readyPort === null) return;
         try {
           const res = await httpRequest({ port: readyPort, path: '/health', method: 'GET', timeoutMs: 2_000 });
+          if (settled) return;
           if (res.ok) {
-            this.port = readyPort;
-            finish();
+            if (child.connected) {
+              child.send({ type: 'juscite-runtime-started' }, (error) => {
+                if (settled) return;
+                if (error) finish(new RuntimeError('runtime_child_exit', `runtime startup acknowledgement failed: ${error.message}`));
+                else { this.port = readyPort!; finish(); }
+              });
+            } else { this.port = readyPort; finish(); }
             return;
           }
           lastHealthNote = `HTTP ${res.status}`;

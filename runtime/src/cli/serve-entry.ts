@@ -802,7 +802,10 @@ function main(): void {
   // 另起一行（插件目录就绪 elapsed，壳侧 LogSink 经 onLog 收录）。
   const dshMountAbort = new AbortController();
   let dshMount: Promise<void> = Promise.resolve();
+  let dshMountStarted = false;
   const startDshMount = (): void => {
+    if (dshMountStarted || dshMountAbort.signal.aborted) return;
+    dshMountStarted = true;
     const dshMountStartedAt = Date.now();
     dshMount = dshHost.mountFromManifest(pluginsManifestPath, { configForSource: knowledgeLlmRowConfig, signal: dshMountAbort.signal }).then((report) => {
       dshMountPhase = 'final';
@@ -828,7 +831,10 @@ function main(): void {
     process.stdout.write(
       `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port })}\n`,
     );
-    startDshMount();
+    // The desktop acknowledges its attributed /health before potentially
+    // synchronous plugin setup can occupy the runtime event loop.
+    // A standalone CLI has no parent handshake and retains automatic mounting.
+    if (typeof process.send !== 'function') startDshMount();
   });
 
   // release plugin/kernel-adjacent handles on shutdown
@@ -857,6 +863,7 @@ function main(): void {
   };
   process.on('message', (message) => {
     if (message && typeof message === 'object' && 'type' in message && message.type === 'juscite-runtime-shutdown') requestShutdown();
+    else if (message && typeof message === 'object' && 'type' in message && message.type === 'juscite-runtime-started') startDshMount();
   });
   // A private Node child must drain its owned workers when the desktop parent exits.
   if (typeof process.send === 'function') process.once('disconnect', requestShutdown);
