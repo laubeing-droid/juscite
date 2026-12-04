@@ -81,7 +81,7 @@ export function backupRequestOwner(request) {
 
 // Existing owners' storage/execution/connection authorities must not be rebound by an archive.
 const pinnedConfigurationFields = new Set(['source', 'dataDir', 'dbPath', 'sqlitePath', 'binaryPath', 'codexBinaryPath',
-  'pythonLauncher', 'packageRoot', 'repoRoot', 'anonymizerRoot', 'vaultDir', 'customRoot', 'trashRoot', 'mirrorRoot',
+  'pythonLauncher', 'nodeExecutable', 'pythonExecutable', 'webRoot', 'packageRoot', 'repoRoot', 'anonymizerRoot', 'vaultDir', 'rulesFile', 'customRoot', 'trashRoot', 'mirrorRoot',
   'workspaceRoot', 'defaultWorkspaceRoot', 'activeWorkspaceRoot', 'workspaces', 'baseUrl', 'endpoint', 'providerId', 'bundledSource', 'installedSource'])
 const projectionFields = new Set(['credentialsRedacted', 'credentialStatus', 'accessProtectionConfigured', 'nativeAudit'])
 /** Merge public preferences while keeping current credentials and installed identities. */

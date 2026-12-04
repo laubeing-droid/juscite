@@ -268,6 +268,11 @@ try {
     check('MCP restore updates public preferences only for current identities', () => ok(replacedMcp.value.servers.known.timeoutMs === 2000 && replacedMcp.value.servers.known.command === 'native-owned' && replacedMcp.value.servers.known.args[0] === settingKey && replacedMcp.value.servers.known.enabled === false && replacedMcp.value.enabled === false && !('unknown' in replacedMcp.value.servers) && replacedMcp.skipped[0] === 'mcp.servers:unknown' && replacedMcp.value.search.bm25.k1 === 1.2))
     const mergedMcp = mergeRestoredConfiguration(mcp, { search: { mode: 'search' }, servers: { known: { timeoutMs: 5000, prewarm: false } } }, { restoreKey: 'mcp-settings', mode: 'merge' })
     check('MCP merge retains existing preferences and fills missing public fields', () => ok(mergedMcp.value.search.mode === 'auto' && mergedMcp.value.servers.known.timeoutMs === 1000 && mergedMcp.value.servers.known.prewarm === false))
+    const nativePaths = { nodeExecutable: 'owned-node', pythonExecutable: 'owned-python', webRoot: 'owned-web', rulesFile: 'owned-rules' }
+    const nativeManifest = { version: 1, plugins: [{ source: 'workspace', config: { documentReview: nativePaths, compliance: nativePaths } }] }
+    const foreignManifest = { version: 1, plugins: [{ source: 'workspace', config: { documentReview: Object.fromEntries(Object.keys(nativePaths).map(key => [key, 'untrusted'])), compliance: Object.fromEntries(Object.keys(nativePaths).map(key => [key, 'untrusted'])) } }] }
+    const nativeRestored = mergeRestoredConfiguration(nativeManifest, foreignManifest, { restoreKey: 'plugins', mode: 'replace' })
+    check('archive cannot rebind native executables, compliance resources or the public rules authority', () => ok(JSON.stringify(nativeRestored.value.plugins[0].config.documentReview) === JSON.stringify(nativePaths) && JSON.stringify(nativeRestored.value.plugins[0].config.compliance) === JSON.stringify(nativePaths)))
   })
 } catch (error) {
   failures++; console.error('FAIL bootstrap ' + error.name)
