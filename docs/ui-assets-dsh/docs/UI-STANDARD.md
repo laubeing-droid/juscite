@@ -17,8 +17,8 @@
 > 配套文件：
 > - [`DESIGN.md`](../DESIGN.md) —— 设计系统档案（token/组件/Do's & Don'ts，机器可读、
 >   通过 `designmd lint` 0 error 0 warning）。
-> - [`UI-REVAMP.md`](UI-REVAMP.md) —— v4 设计方向、视觉稿、落地记录与遗留。
-> - [`REGRESSION.md`](REGRESSION.md) —— 功能与视觉验收矩阵。
+> - `UI-REVAMP.md` —— 原仓v4设计方向、视觉稿、落地记录与遗留，未随本档案入库；现行设计见[主仓设计规范](../../design.md)。
+> - `REGRESSION.md` —— 原仓功能与视觉验收矩阵，未随本档案入库；当前验证入口见[开发指南](../../development.md)。
 
 ## 0. 文件地位与适用范围
 
@@ -197,7 +197,7 @@ node tools\probe-schedule-ui.mjs
 | `client-redaction` | 0 | 合规 | 合规（2026-11-11 补齐 focus-visible） | Button/Input/SegmentedTabs/Switch/StateDot | ✅ |
 | `client-docs` | 0 | 合规 | 合规（同上） | Button/Input/SegmentedTabs | ✅ |
 
-**已知遗留**（不阻塞，记录在 [UI-REVAMP.md](UI-REVAMP.md) §6）：
+**已知遗留**（以下保留2026-11-11原仓 `UI-REVAMP.md` §6记录，原页未随本档案入库；当前验证范围见[验证说明](../../verification.md)）：
 
 1. 案件列表 1024 宽下元信息省略偏早（标题完整）；
 2. 法规工具卡只截了亮色截图；

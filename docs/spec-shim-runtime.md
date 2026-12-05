@@ -1,257 +1,130 @@
-# shim runtime 施工规格（单一真相）
+# Runtime 运行契约
 
-> 2026-12-04 启动构建件：打包态由私有 Node26 执行 `juscite/boot/serve-entry.js`，
-> 由原始 tsc `dist` 的可达模块合并生成，外部依赖继续使用原闭包；原 `dist` 全树保留，
-> 两个旧 CLI 入口仍为开发/兼容候选。四类 `import.meta` 资源锚保持原模块逻辑路径，
-> 参数、READY/health、Pi 单核和原 10 秒首选/单次回退总预算不变。
-> 打包镜像生成 boot；`bundle-runtime-cli.mjs <juscite-dir> --check` 只读重算拒绝陈旧，
-> B9 同时核对源码导出与便携 ZIP 中的实际启动件，不以重算哈希代替新鲜度。
-> 客户端 `ctx.effect(fn, name?, scope?)` 默认仍属会话域；应用 CSS/全局监听显式使用
-> `application`，注册返回的已有槽位移除柄沿原声明分类、不重复收纳。apply 失败仍全量逆序回滚。
+本文面向维护桌面接线、运行时和插件的开发者，说明当前进程、HTTP、事件、回合与数据边界。产品使用入口见[用户指南](user-guide.md)，整体结构见[架构](architecture.md)。
 
-> 2026-12-04 装配补充：随包自有插件在打包时预置本仓三个兼容 shim 的普通文件，
-> 从当前 runtime 的 `plugins/dsh-engine` 资源根直接加载，避免每次启动把知识库等
-> 大型代码载荷再复制进用户目录。入口必须是该资源根的真实路径直接子目录，
-> 且没有插件自己的根级 `node_modules`；声明依赖仍按现锁闭包校验。
-> 外部插件、源码布局、路径前缀近似或自带根依赖树继续走原 staging、根依赖过滤、
-> 特殊项具名拒绝与 shim 注入。随包资源不加入退役清理列表，业务数据仍按既有
-> owner 落用户数据根。清单装载、工具/钩子登记及逆序退役顺序保持原合同。
-> 验证入口为 `probe-bundled-code-loading.mjs`；正常候选还须按原启动/目录预算验证。
+当前运行契约以代码和探针为依据。历史考古说明用于解释兼容字段，不能覆盖当前实现。产品版本、运行时包版本和执行器版本分别读取[栈锁](../tools/stack-lock.json)、[运行时清单](../runtime/package.json)与[壳清单](../shell-source/package.json)。
 
-> 2026-12-04 Pi 压缩接线：自动预算默认 140,000 估算 token（沿既有
-> `JUSCITE_COMPACT_AUTO_TOKENS` 配置），计最新摘要、未覆盖历史及本轮输入；
-> 已被摘要覆盖的原件不重复计入，queued 输入不计入当前请求。自动超预算可直接
-> 执行同一压缩原语；只有已提交回合被折叠，原件保留可回查。忙时手动或模型工具
-> 仍先回 scheduled/零已实现节省，在下一模型请求边界执行；摘要使用同一 Pi 流。
-> `probe-165-cli-compaction.mjs` 验实际 CLI 的自动/手动/忙时/模型工具接线，
-> 合成回环模型及空插件清单只隔离平台机制，不替代完整插件池或界面任务链验收。
+## 1. 启动与就绪
 
-> 编码依据。事实来源 = docs/archaeology/01（壳与 runtime 考古）、03（opencode SDK 对接）。
-> 本文只写"做什么+验收什么"，实现细节看代码。所有契约数值来自实测考古，**不得擅自更改**。
+桌面由 Electron 主进程监督独立的私有 Node 运行时。执行器来自随包 `resources/node-runtime/node.exe`；入口依次为 `juscite/boot/serve-entry.js`、`juscite/dist/cli/serve-entry.js`、`juscite/dist/cli/serve.js`。boot 为原始 tsc 可达模块的 ESM 构建件，外部依赖与原 dist 保留。
 
-> **【2026-11-30 #165 换核勘误总注记】生产执行核已从 OpenCode sidecar 换为 Pi Agent Core
-> 单核（S2 `a68c8ab9`，终验收 S6）**：现实现 = `runtime/src/delegate/pi-delegate.ts`
-> （每活跃线程独立 `Agent`，事件直映射进既有 SSE 合同；供应商三协议 chat_completions/
-> responses/messages 经 pi-ai 官方流实现；工具目录三真源=静态族/DSH/外部 MCP，
-> `runtime/src/tools/pi-tool-catalog.ts`）。下文 §3.4-§4 委托流、§5 opencode 事件映射表、
-> §6 审批 permission 配置、§8 opencode 注入、§10 旧内核版本锁中所有 opencode sidecar /
-> `@opencode-ai/sdk` 现在时表述均**转为历史口径**（0.2.0–0.4.0 旧核时代，勘误不删原文，
-> 以注记为准）；合同行（SSE kind 集合/路由面/错误码/存储 schema）不变。
+一次启动的共同 deadline 为10秒。只有具名端口占用错误才在同一 deadline 内回退一次到自动分配端口；不会给每条路径重新分配10秒。单次 health 请求预算2秒。桌面在确认 health 后发送 `juscite-runtime-started`，插件随后挂载；窗口可交互、R就绪、插件目录就绪和模型可用是不同状态。
 
-## 1. 进程契约（壳 spawn 本 runtime 的方式——必须完全一致）
-
-壳以 `Electron 二进制 + ELECTRON_RUN_AS_NODE=1` spawn：
-
-```
-<node> dist/cli/serve-entry.js \
-  --host 127.0.0.1 --port <port> --data-dir <dataDir> \
-  --auth-mode <api_key|chatgpt> [--codex-binary <path>] \
-  [--base-url <url>] [--endpoint-format <chat_completions|responses|messages>] \
-  --model <model> --approval-policy <policy> --sandbox-mode <mode> \
-  --token-economy-mode true|false [--insecure]
-```
-
-- 默认端口 **8899**；参数与 env（`JUSCITE_HOST/PORT/DATA_DIR/RUNTIME_TOKEN/AUTH_MODE/MODEL/API_KEY/BASE_URL/ENDPOINT_FORMAT` 等）均须接受（arch01 §1.1）
-- **stdout 就绪握手**：启动完成后向 stdout 打一行
-  `JUSCITE_READY {"service":"juscite","mode":"serve","port":<port>}`（单行 JSON，前缀精确 `JUSCITE_READY `）
-- **GET /health**：无鉴权；响应体精确形状 `{"status":"ok","service":"juscite","mode":"serve"}`
-- 壳侧 watchdog：15s 间隔探 /health，连 3 失败（4s 超时）杀进程重启——本进程须无内存泄漏地长期响应
-- auth：除 /health 外全部要求 `Authorization: Bearer <token>`；`--insecure` 或 token 为空时放行；401 时 body 必须含 `"bearer token required"`（壳据此报 `runtime_auth_required`）
-- 401 body 示例：`{"code":"unauthorized","message":"bearer token required"}`
-
-## 2. HTTP 路由面（P0 = 壳与 IM 依赖，P1 = 渲染器核心，P2 = 可后置）
-
-### P0（步 3 必须实现）
-
-| 方法+路径 | 功能 | 验收 |
-|---|---|---|
-| GET /health | 就绪体（上节） | 壳报在线 |
-| GET /v1/runtime/info | RuntimeInfoResponse.strict：{host,port,dataDir,model?,approvalPolicy?,sandboxMode?,insecure?,startedAt,capabilities} | 壳 identity 探测通过（model 与期望一致，否则报 config_mismatch） |
-| GET /v1/threads | 列表（支持 ?limit=） | 壳探测 + IM 列表 |
-| POST /v1/threads | 创建 {workspace?,model?,mode?} → ThreadSchema | IM/GUI/Schedule 入口 |
-| GET /v1/threads/{id} | 详情（含轮询取结果字段：最近 assistant 文本/状态） | IM waitForAssistantResult 轮询 |
-| PATCH /v1/threads/{id} | 改名/状态 | IM title |
-| POST /v1/threads/{id}/turns | StartTurnRequest{prompt,displayText?,model?,mode?,attachments?} → {threadId,turnId,userMessageItemId}，同步返回+异步执行 | 全通道 |
-| POST /v1/threads/{id}/turns/{turn}/interrupt | 中断（可选 discard 语义） | IM 打断 |
-| POST /v1/threads/{id}/turns/{turn}/steer | 转向队列 | steer 命令 |
-| GET /v1/threads/{id}/events (SSE) | 见 §3 | 渲染器事件流 |
-
-### P1（步 4-5 实现或映射）
-
-| 方法+路径 | 功能 |
+| 观察 | 合同 |
 |---|---|
-| DELETE /v1/threads/{id}；POST /v1/threads/{id}/fork、/goal、/todos、/compact | 会话管理（渲染器） |
-| GET /v1/threads/{id}/turns/{turn}；POST …/turns（无嵌套冲突） | turn 详情 |
-| POST /v1/approvals/{id}；POST /v1/user-inputs/{id}（兼容 /v1/user-input/{id}） | 审批/用户输入裁决 |
-| GET/POST /v1/attachments、/v1/attachments/from-file、GET …/diagnostics、/{id}、/{id}/content | 附件 |
-| GET/POST /v1/memory、GET /v1/memory/diagnostics、PATCH/DELETE /v1/memory/{id} | 记忆 |
-| /v1/knowledge/*（sync/search/agent-sources/retrieve/diagnostics/tree/folder/file/extract-text/absolute-path/move/classify） | 知识库 |
-| GET /v1/skills、POST /v1/skills/refresh、POST /v1/skills/install | 技能 |
-| GET /v1/usage | 用量 |
-| POST /v1/sessions/{id}/resume-thread | 会话恢复 |
-| GET /v1/runtime/tools、POST /v1/model/generate | 工具诊断/内部模型直调 |
-| GET /v1/workspace/status | git 状态 |
+| stdout | 单行 `JUSCITE_READY ` 前缀加 JSON，供监督器确认本次子进程 |
+| HTTP health | Host 检查通过后，`GET /health` 提供免认证的存活响应 |
+| 插件目录 | `GET /v1/dsh/client-bundles` 区分挂载中与 final；final 不代表客户端零失败 |
+| 渲染采纳 | 客户端安装完成后分别记录 applied / failed，不能拿空的首个目录当完成 |
+| 模型 | 未配置或服务不可用给具名错误，显式测试替身不作生产回退 |
 
-### P2（stub 返回 501 not_implemented 或最小实现，具名记录）
+桌面以明确的数据根、进程句柄和启动参数监督运行时。独立 CLI 的参数以 [serve-entry.ts](../runtime/src/cli/serve-entry.ts) 为准；不要通过裸运行桌面 EXE 的版本开关探测环境。
 
-/data-compliance/*（合规任务：映射 opencode 生态前的 stub）、/v1/threads/{id}/review。
+依据：[运行时监督](../shell-source/src/main/runtime-client.ts)、[桌面装配](../shell-source/src/main/index.ts)、[CLI](../runtime/src/cli/serve-entry.ts)、[boot 生成与只读校验](../packaging/scripts/bundle-runtime-cli.mjs)。
 
-**2026-11-16 B9 勘误入档**：data-compliance 九端点族已随 B3-4 `0ce3364` 转真（I1 路由族，probe-b3-tools-compliance 35 checks 守卫），上行对 data-compliance 的 stub 口径作废。现行具名 501 stub 面 = probe-deferred-stubs 清单：`GET /v1/attachments`（列表面，原契约所无）、`/v1/knowledge/<未知action>`、`POST /v1/model/generate`、`GET|POST /v1/threads/{id}/review`。
+## 2. HTTP 与访问保护
 
-**错误体统一**：`{"code":"<稳定码>","message":"...","details"?}`；稳定码 17 个
-（2026-12-04 #162增补：现行闭集以contract/types.ts为准，新增invalid_request；400补
-ok/error/retryable/action，502用error.message保留脱敏原因，404含方法路径，401/409独立。
-兼容顶层code/message保留；详细合同见module-contract-20261117.md §10。下列17码为历史基线。）
-（validation_error/unauthorized/forbidden/not_found/conflict/rate_limited/turn_in_progress/
-turn_not_running/approval_not_pending/capability_unavailable/provider_unavailable/
-policy_blocked/model_modality_unsupported/attachment_validation_failed/internal_error/
-not_implemented/aborted）。
+HTTP 是桌面到运行时、运行时到插件的公共边界。处理顺序为 Host 约束、health 特例、业务访问 owner 授权，再分派 SSE 或普通请求。
 
-## 3. SSE 契约
+独立 CLI 默认生成临时 Bearer；显式 insecure 模式是单独条件。桌面当前显式使用 `--insecure` 的传输方式，案件等业务保护由 P 访问 owner、登录 cookie 和操作级验证承接。因此“桌面所有请求都要求 Bearer”不是当前合同。访问保护是否启用、是否登录以及 step-up 是否有效，须分别判断。
 
-- 格式：`id: <seq>\nevent: <kind>\ndata: <JSON>\n\n`；**per-thread 单调 seq（从 1 起）**
-- 断线重放：`?since_seq=N` 优先，`Last-Event-ID` 头兜底——重放 store 中 seq>N 的事件后接 live 流
-- heartbeat：每 15s 一帧（kind `heartbeat`；占一个 seq——原版 routes/events.js 即用 allocateSeq，勘误 2026-11-15，事实标准=原版实现）
-- 事件基座：`{seq, timestamp, threadId, turnId?, itemId?}`（child 字段暂不实现，具名记录——**2026-11-16 B9 勘误入档：child 通道已随 B7-2 `cefb918` 实现**，delegation/delegation-runtime.ts childThreadId/childTurnId + 事件 meta.child，probe-b7-delegation 33 checks 守卫，"暂不实现"注记作废）
-- kind 集合（P0 必须发出）：`turn_started / turn_completed / turn_failed / turn_aborted / turn_steered / item_created / item_updated / item_completed / assistant_text_delta / assistant_reasoning_delta / tool_call_started / tool_call_finished / approval_requested / approval_resolved / usage / error / heartbeat`
-- P1：`user_input_requested/resolved、tool_call_ready、compaction_*、goal_*/todos_*、thread_created/updated、tool_catalog_changed、tool_storm_suppressed、pipeline_stage`（**2026-11-15 B2 注记：全族在位**——此前缺失四件 pipeline_stage/tool_call_ready/tool_result_upload_wait/tool_storm_suppressed 由 B2-4 `b99b4a1` 补齐，其余随 A4/A6/A7 同批施工；守卫=probe-b2-p1-events 17 checks 记账轮复核绿）
-- item 结构（10 种 discriminated union）：user_message / assistant_text / assistant_reasoning / tool_call{toolKind} / tool_result{output,isError} / approval / user_input / compaction / review / error
+常用平台入口如下；完整路由必须查询实际注册面。
 
-## 4. turn 状态机
-
-`POST /v1/threads/:id/turns` 可显式传 `toolPolicy:"none"`，用于只生成文字的
-合规分析等现有客户链。该回合的 Pi 工具目录及每步刷新均为空；即使模型请求工具，
-也无执行器可调。策略保存在原 `user_message` JSON，随排队恢复，不另建状态库；
-普通后续回合不继承它。该参数要求 `mode:"agent"` 且无 `guiPlan`，避免计划模式的
-保存计划指令与结构化正文相冲突；缺省行为不变，未知值或冲突组合返回400。
-
-> **【#165 S4 勘误 2026-11-30】同 thread 忙时普通发送仍 409；桌面忙时发送带 `queue:true` 显式排队**
-> （`turns.status='queued'` SQLite 持久队列，FIFO，重启恢复；clientRequestId 幂等）——下行
-> 「同 thread 二次 start 返回错误码 turn_in_progress」的单一口径自此扩展为 running/queued/
-> 并发额度三忙因具名。steer 绑定运行中同一 turn（Agent.steer 安全步边界纳入）。
-
-- POST turns → 建 turn（status=running）+ item_user（id=`item_<turnId>_user`）→ 事件 `turn_started`+`item_created` → **同步返回** {threadId,turnId,userMessageItemId} → 后台委托 opencode（**历史口径；#165 S2 起后台委托=PiDelegate，见文头总注记**）
-- 委托流（delegate/opencode）：映射到 opencode `session.prompt_async`，消费全局 SSE（GET /event），按 §5 映射表产出 runtime 事件
-- 结束：open item 收敛（approval→expired、user_input→cancelled）→ `turn_completed|turn_failed|turn_aborted`
-- 同一 thread 已有 running turn 时：新 turns 请求返回 `409 turn_in_progress`？——**否**：实测壳侧 IM 逻辑会先 interrupt 再建新线程；但渲染器依赖并发被拒 → 按 original：同 thread 二次 start 返回错误码 `turn_in_progress`
-- steer：入队，下一节拍注入 prompt_async 追加消息（映射 opencode session 内新消息或 command，实现时具名选择）
-- interrupt：调 opencode `session.abort` → 事件 turn_aborted（discard 时 user_message 之外的 items 删除）
-
-## 5. opencode 委托映射表（delegate 层唯一职责）
-
-> **【#165 S2 勘误 2026-11-30】本表与 sidecar/provider 配置两段 = 历史口径（旧内核）**。
-> 现实现：PiDelegate 事件直映射——pi-ai 流事件（text/thinking delta、toolCall 各态、
-> usage）逐项映射进既有 SSE kind（合同不变）；审批走 runtime ApprovalGate（S3 显式回合
-> 归属）；供应商流函数由 Juscite 设置快照构造（chat_completions/responses/messages ↔
-> pi-ai openai-completions/openai-responses/anthropic-messages）；缺配置=具名
-> model_not_configured（绝不静默 stub 回落，`JUSCITE_DELEGATE=stub` 为唯一显式探针门）。
-
-| opencode 事件（GET /event SSE） | → runtime SSE 事件 |
+| 入口 | 用途 |
 |---|---|
-| session.status(idle) / session.idle | turn_completed（收敛） |
-| session.error | turn_failed + error item |
-| message.updated(finish=stop) | 结束判定之一（与 idle 合流） |
-| message.part.updated{type:text} | assistant_text item（item_created/item_completed） |
-| message.part.updated{part 全文, delta?} | assistant_text_delta（1.19.5 起增量并入 part.updated 携带全文，独立 part.delta 事件已不存在——勘误 2026-11-15；条目按 partID 隔离，回显种子守卫见 improvement-log。**线材 delta=增量语义**：delegate 按 emittedLength 差分发增量、收尾只补剩余——SE-01 勘误 2026-11-15 入档，FIX-02 已落地，回归探针翻转守卫在案） |
-| message.part.updated{type:reasoning} | assistant_reasoning item |
-| message.part.updated{type:reasoning, part 全文, delta?} | assistant_reasoning_delta（同 text 行勘误：1.19.5 增量并入 part.updated 携带全文，独立 message.part.delta 事件已不存在——勘误 2026-11-15；**线材 delta=增量语义，同 SE-01 勘误**） |
-| message.part.updated{type:tool,state:pending→} | tool_call item + tool_call_started |
-| message.part.updated{type:tool,state:completed} | tool_result item + tool_call_finished |
-| message.part.updated{type:tool,StructuredOutput,completed} | （结构化输出，P2） |
-| permission 请求（若 1.19.5 交互式启用） | approval_requested → POST /v1/approvals/{id} → SDK permission 应答（默认路径：config 白名单免审批，见 §6） |
-| tool 白名单 | 每请求 restrictedTools：tool.ids() 枚举全关 + 放行 legalwork 白名单（经 MCP 暴露的工具名前缀——**2026-11-16 B9 勘误入档：B3-1 `9354e0a` 起 = 具名精确表 EXACT-NAME**（`runtime/src/server/tool-allowlist.ts` LEGAL_TOOL_NAMES 11 名），"工具名前缀"口径作废（前缀正则在具名系统必 miss，audit §B1）；外部源名走 EXTERNAL_TOOL_NAMES catalog 结算动态注册，永不猜测） |
+| `GET /health` | 就绪/存活 |
+| `GET /v1/runtime/info` | 运行时身份与配置摘要 |
+| `GET,POST /v1/threads` | 会话列表与创建 |
+| `GET,PATCH /v1/threads/{id}` | 会话读取与更新 |
+| `POST /v1/threads/{id}/turns` | 提交回合 |
+| `GET /v1/threads/{id}/events` | SSE 与重放 |
+| `POST /v1/threads/{id}/turns/{turn}/interrupt` | 中断所属回合 |
+| `POST /v1/threads/{id}/turns/{turn}/steer` | 运行中转向 |
+| `GET /v1/runtime/tool-catalog` | 当前工具目录 |
+| `GET /v1/dsh/client-bundles` | 插件客户端目录与阶段 |
 
-**sidecar 管理**：`opencode serve --hostname 127.0.0.1 --port <allocate>` + env `OPENCODE_SERVER_PASSWORD`(random 16B base64url) + XDG 四目录 → `<dataDir>/opencode-runtime/{config,data,cache,state}` + `OPENCODE_CONFIG=<dataDir>/opencode/opencode.json`；Basic 用户名固定 `opencode`；就绪探测 GET /global/health → 回退 /config/providers；exit → 置 unhealthy + 尾部日志脱敏；凭证轮换 lease 化重启。
-**provider 配置**：`@ai-sdk/openai-compatible` + `headerTimeout:false` + `chunkTimeout:false` + models.limit{context,output}（1.18.31 300s 定时器问题，1.19.5 待实测复核）。
+R 路由由 core 和存续模块按序注册；P 通过唯一 plugin-api 接口按声明的方法和路径分派。G2 未声明的方法返回405，无匹配路由返回404。客户新业务进入现有 P 插件，R 维护装配、会话平台、认证与公共管道。
 
-## 6. 审批映射（默认路径）
+请求级错误、引擎级错误与未知路径的合同由 [HTTP 实现](../runtime/src/server/http-server.ts) 和[错误探针](../probes/probe-162-error-contract.mjs)共同约束。拒绝请求不得悄写业务数据。
 
-- opencode config `permission` 配置策略化：A6 验收要求"审批卡片出现→裁决→继续"→ **1.19.5 若支持交互 permission 则走 §5 映射；若不支持/不稳，则 config 侧 `tools` 白名单 + 无交互放行，并在 feature-checklist A6 记"映射降级：白名单模式"（具名，不静默）**
-- 危险工具（bash/edit/write）默认白名单外，触发 approval_requested 的路径必须在探针里验证
-- **2026-11-16 B9 注记（B2-2 `714b71f` 落位后补，audit §A6 架构钉点的施工答案）**：审批拦截落位 = runtime 侧 `approval-gate.ts`——in-memory gate 挂起（kernel permission 与 juscite MCP 工具执行器两入口），`POST /v1/approvals/{id}` 404/409/400 语义照原版；TTL（JUSCITE_APPROVAL_TIMEOUT_MS 默认 120s）与 turn 终态双路径过期 fail-closed；denied/expired 落 kind:'approval' item + approval_resolved 事件供 SSE 重放；白名单模式保留为"未配置审批时"兜底（feature-checklist A6 注记口径）；守卫=probe-b2-a6-approval
+依据：[路由器](../runtime/src/server/router.ts)、[HTTP 入口](../runtime/src/server/http-server.ts)、[P 注册表](../runtime/src/host/dsh/counter.ts)、[宿主](../runtime/src/host/dsh/host.ts)。
 
-## 7. 存储设计（SQLite，全新 schema；%APPDATA% 旧数据不迁移不读取）
+## 3. SSE 与重放
 
-`<dataDir>/juscite.db`（better-sqlite3，WAL）：
+SSE 帧包含 id、event、data。事件使用线程内单调 seq；`since_seq` 优先于 `Last-Event-ID`。服务先重放存储事件，再接 live 流，并按 seq 去重；连接关闭时退订。heartbeat 周期15秒。
 
-```sql
-threads(id TEXT PK, title TEXT, status TEXT, mode TEXT, workspace TEXT,
-        model TEXT, created_at INTEGER, updated_at INTEGER)
-turns(id TEXT PK, thread_id TEXT REFERENCES threads, status TEXT,
-      error TEXT, created_at INTEGER, updated_at INTEGER)
-items(id TEXT PK, thread_id TEXT, turn_id TEXT, type TEXT, payload TEXT/*JSON*/,
-      created_at INTEGER, seq_in_turn INTEGER)
-events(thread_id TEXT, seq INTEGER, kind TEXT, payload TEXT/*JSON*/,
-       created_at INTEGER, PRIMARY KEY(thread_id, seq))
-attachments(id TEXT PK, meta TEXT/*JSON*/, created_at INTEGER)
-memories(id TEXT PK, scope TEXT, category TEXT, payload TEXT, created_at INTEGER, updated_at INTEGER)
-```
+主要事件族包括回合起止、中断、item 生命周期、文本/推理增量、工具起止、审批、用户补充输入、usage、压缩和错误。具体 payload 由 [事件类型](../runtime/src/server/events.ts)与产生事件的 owner 共同维护。
 
-- SSE 重放直接查 events；线程详情轮询字段从 turns/items 取
-- JSONL 兼容层不做（旧数据不迁移已拍板）；存储层接口化（store/），便于换实现
-- **具名扩展（评审#5 起，2026-11-16 B9 注记）**：threads 实表多一列 `opencode_session TEXT`（thread→opencode session 复用，A1 多轮上下文；store/db.ts 建表含列 + ALTER 兼容旧库）——上 SQL 为 v1 schema 原文，实表以 store/db.ts 为准
+`assistant_text_delta` 表示新增片段，不能把已收到的全文重复拼接。终态、usage 和流关闭须分别处理；收到文本不等于回合完成。模型输出也不等于已取得工具执行授权。
 
-## 8. 工具 MCP 暴露（tools/ 模块）
+## 4. 回合、并发与取消
 
-> **【#165 S3 勘误 2026-11-30】现实现工具面 = Pi 请求级目录三真源**（静态族提炼层
-> `tools/juscite-gui-tools.ts` + DSH `dshToolCatalogRecords` + 外部 MCP provider catalog，
-> 生成见 `tools/pi-tool-catalog.ts`；工具名冲突具名拒绝；`prepareNextTurnWithContext`
-> 逐请求刷新）。下文「经 MCP local server 暴露给 opencode / 注入 opencode config」各行为
-> 历史口径（旧内核注入面退役；mcp-server.ts 保留为 stdio 协议面供非引擎访问与探针夹具）。
+生产模型委托为 Pi 单核；每个活跃线程维护自己的 Agent，工具目录在请求边界刷新。供应商协议由 pi-ai 适配，旧 OpenCode sidecar 不再参与生产执行。
 
-- legalwork 工具（18 内置）经 **MCP local server** 暴露给 opencode（配置注入 `mcp.<name>={type:"local",command:[node,dist/tools/mcp-server.js],...}`）
-- 工具实现形态：`defineTool({name,description,inputSchema,policy,execute(args,ctx,onUpdate)})`——照抄逻辑重写（来源：arch01 §5 协议事实）
-- read/bash/edit/write/grep/find/ls 等通用工具：**优先直接用 opencode 生态自带**（白名单放行），legalwork 特有工具（data_compliance/document_skill/office_fallback/fact_verification_finalize/compress_context/skills 组）经 MCP 暴露——映射表在实现时具名
-- skills：SKILL.md 目录（resources-extras/skills）→ 技能清单 API（/v1/skills）+ 注入 opencode（agent prompt 或 MCP 工具 load_skill，实现时具名选择）
-
-## 9. 探针映射（probes/ ↔ feature-checklist.md）
-
-> **2026-11-16 B9 注记**：下表为 0.2.0 期首批探针口径；权威探针映射正本 = `docs/defect-probe-map.md`（深挖 36 探针 + B2..B9 批次探针族、翻转状态与覆盖关系）。probe-shell / probe-im / probe-package 三件仍属打包期后置（具名记录在 improvement-log）；B3 起的 MCP 工具面探针（probe-b3-*）承接 probe-tools-mcp 职能。
-
-| 探针 | 验收 |
+| 行为 | 当前约束 |
 |---|---|
-| probe-health | /health 体 + JUSCITE_READY + Bearer 401 语义 |
-| probe-threads | P0 端点全绿（CRUD/turns/interrupt/steer） |
-| probe-sse | seq 单调、since_seq 重放、heartbeat、delta 合并兼容 |
-| probe-opencode | serve 起 + session/prompt roundtrip（直连） |
-| probe-turn-delegate | 壳契约 turns → opencode → 事件序列同构 → end_turn |
-| probe-approvals | A6 审批卡（或具名降级记录） |
-| probe-tools-mcp | opencode 会话内调用 ≥1 个 MCP 工具 |
-| probe-shell | 真壳 spawn 本 runtime → 壳报在线 → 壳内对话 end_turn |
-| probe-im | IM 四端点行为（模拟 webhook 消息流） |
-| probe-package | electron-builder 两目标产物可装/可跑 |
+| 并发 | 默认最多4个实际模型流 |
+| 忙时提交 | 显式 `queue:true` 才持久排队；否则返回具名409 |
+| 幂等 | 按 thread 与 clientRequestId 识别重复提交 |
+| 排队 | 线程内 FIFO；创建 queued item 不伪发模型已开始 |
+| 重启 | 恢复队列不携带旧授权 cookie 自动执行 |
+| 取消 | 校验 thread/turn 归属；先置 aborted，再停止委托 |
+| queued 取消 | 不启动委托；已有终态再次操作返回409 |
 
-## 10. 版本与锁
+默认事件流静默保护150秒、回合硬上限30分钟、事件上限10000。它们是不同保护条件。模型探针的60秒观察点不等于产品首字 SLO。
 
-> **【#165 S6 终锁勘误 2026-11-30】生产栈唯一真源 = `tools/stack-lock.json`（probe-d1
-> SL-1..SL-6 机检）；下述旧内核锁行转历史分发记录。**
+`toolPolicy:"none"` 只作用于当前合法组合的回合，不给 Pi 暴露可执行工具；普通后续回合不继承。未知参数或冲突模式在入口拒绝。
 
-- opencode 二进制（**历史分发记录，随 S4R/S6 全仓清退退役出包**）：v1.19.5，SHA-256 基线 `packaging/hashes/opencode.exe.sha256`（实测 `d7b47338…a3fa`，--version 通过；旧包档案与隔离迁移取证留存）
-- `@opencode-ai/sdk`（**历史**）：`1.19.5` 精确——S2 出锁出树，全仓禁装（负向断言=probe-b10 A3/check-import-boundary）
-- **Pi 单核（现行）**：`@earendil-works/pi-agent-core@1.7.0` + `@earendil-works/pi-ai@1.7.0` 精确直接依赖（engines node>=22.19.0，runtime/package.json 同步）；better-sqlite3 `13.2.0` 精确（Node-API prebuilds/win32-x64.node，sha256 `2442992c…` = stack-lock delivered）
-- **执行器终锁（现行）**：Electron `45.5.0`（Node 24.22.3 / ABI 150 / napi 10）——shell-source dependencies.electron + electron-builder.yml electronVersion + stack-lock packagedVersion 三处一致（SL-6）；旧交付执行器 35.7.5（Node 22.16.0/ABI 133）低于 Pi engines 要求，退役
-- import 门禁：`probes/check-import-boundary.mjs`——`src/` 全域出现 `@opencode-ai` 即失败（S4R 撤 delegate/ 豁免）
-- 模型 provider：智谱 Coding Plan（`runtime/.env`，gitignored；baseURL `https://open.bigmodel.cn/api/coding/paas/v4`，model `glm-5.3-flash`）
+依据：[TurnManager](../runtime/src/delegate/turn-manager.ts)、[Pi 委托](../runtime/src/delegate/pi-delegate.ts)、[工具目录](../runtime/src/tools/pi-tool-catalog.ts)。
 
-## 11. 质量与成本护栏（来自 improvement-backlog 173 线程实证，arch05 §3）
+## 5. 审批和工具
 
-原产品实测翻车点（单任务 485 万 token/¥4.26、2 线程 1068 万 token 空转失败、
-search_skills 1.7MB 灌爆上下文）——新 runtime 必须内建以下护栏：
+runtime ApprovalGate 是工具执行的检查点。审批必须归属当前回合，拒绝、过期和回合终止均收敛；不能把模型请求、界面展示或重放事件当作批准。
 
-| 护栏 | 规则 | 落点 |
-|---|---|---|
-| 工具输出截断 | MCP/工具文本输出 >8000 字符截断（头 4000+尾 1000+省略标注）；目录/清单类 >100KB 降级为计数摘要 | tools/mcp-server.ts + delegate |
-| 检索注入限流 | knowledge/auto-retrieve 结果 ≤2000 token、top-N 精要、原文引用化 | C 类端点实现时 |
-| turn 静默收尾 | 事件流静默 150s → 主动收尾（completed 附注或 failed，不永久 running） | delegate/delegate 层 |
-| turn 硬上限 | 单 turn 时长上限（默认 30 分钟，env 可调）与事件数异常熔断 | turn-manager.ts |
-| usage 必发 | 每轮 usage 事件（token/成本）可观测——成本护栏的前提 | delegate 映射 |
-| 工具白名单硬失败 | 未配置的外部来源（如法宝 MCP）→ 结果标注"不可核验"，禁 raw-curl gov.cn 类绕行（提示词层约束，白名单在 opencode config） | delegate 配置 |
-| 危险路径防护 | 附件/知识库/合规任务的路径逃逸校验（原产品 v0.2.5 踩过） | store/与端点实现 |
+工具目录来自现有平台工具、DSH 插件与外部 MCP provider。名称按精确声明登记，冲突具名拒绝；不要猜前缀放行。技能启停、工具策略和外部源变化须在后续请求边界采纳。
 
-**2026-11-15 B2-5 盘点注记（记账轮）**：上表七项全实现且逐项**真触发实测**（probe-b2-guardrails11.mjs S1-S7，20 checks 复核绿）——①截断=output-guard.ts 双面收口；②限流=retrieval-limit.ts 模块就位（载体 C 类端点现 501，端点实装时强制接入）；③静默收尾加 env 旋钮 JUSCITE_TURN_SILENCE_MS（默认 150s 不变，400ms 档真触发+150s 真值 150,810ms 复验）；④硬上限/熔断既有+400ms 档复测；⑤usage 必发=FIX-11 口径复测；⑥结构层+提示词层 AGENTS.md 落盘（内核采信未 in-vivo 取证，与 EV-02 同类口径如实标注）；⑦=path-guard.ts 共享守卫+C 类端点 501 fail-closed。逐项证据明细见 improvement-log「B2 · SPEC §11 七项护栏逐项盘点与补齐」条。
+M21 是应用出站闸，允许受支持的本机处理路径；它不替代操作系统防火墙或物理断网。隐私开关、引擎是否配置、模型是否可用和人工复核是否完成分别显示。本机脱敏交付沿公开 review/collect/restore 约束，签署前拒领。
 
-**2026-11-16 B9 注记**：②限流器已随 B5-1 `67c5090` 真接线（mcp-server 检索源经 limitRetrievalInjection 预算 2000，probe-b5-c2-knowledge 断言在位）——上注"载体 C 类端点现 501、待接入"口径作废；⑥内核采信 in-vivo 取证仍挂账（EV-02 口径不变）。
+依据：[审批 gate](../runtime/src/server/approval-gate.ts)、[工具目录](../runtime/src/tools/pi-tool-catalog.ts)、[隐私 owner](../plugins/dsh-engine/workspace/privacy.js)、[隐私控制](../plugins/dsh-engine/workspace/privacy-control.js)。
 
-继承项（非护栏，属功能保留）：officecli MCP server 直连注入（opencode.json mcp 段挂
-vendor/officecli 二进制 `mcp` 子命令，arch01 §7——office 文档能力零改写接入 opencode）、
-filesystem MCP（壳已带 node-entry）。
+## 6. 数据所有权
+
+S 负责数据根、原生配置和凭据桥；R 的 `juscite.db` 保存会话、回合、items 与事件。案件、待办、庭期、资料与其他业务数据由各 P owner 保有原库。data-provider 提供跨 owner 的只读投影，不建立第二份业务账。
+
+显式 `JUSCITE_DATA_ROOT` 下使用 shell、runtime 与 owner 记录；默认治理目录和兼容归一由数据根实现决定。不要因为路径段包含旧版本号，就新建另一份用户库。
+
+| 数据面 | 实现来源 |
+|---|---|
+| 根与原生装配 | [data-root.ts](../shell-source/src/main/data-root.ts) |
+| 可写插件清单、保留 disabled/manual source | [plugin-manifest.ts](../shell-source/src/main/plugin-manifest.ts) |
+| 会话与事件 | [store/db.ts](../runtime/src/store/db.ts) |
+| 案件、当事人 | [cases/registry.js](../plugins/dsh-engine/cases/registry.js) |
+| 待办 | [butler/tasks.js](../plugins/dsh-engine/butler/tasks.js) |
+| 庭期 | [schedule-links/board.js](../plugins/dsh-engine/schedule-links/board.js) |
+| 本机资料 | [workspace/profile.js](../plugins/dsh-engine/workspace/profile.js) |
+| 备份与恢复 | [workspace/backup.js](../plugins/dsh-engine/workspace/backup.js) |
+
+恢复、merge、replace 与回滚有独立合同。新版本不得复活整库 snapshot/meta 写通道；版本检查、输入拒绝和数量来自实际 owner。跨账户密文恢复及真人签署未由合成工程测试证明。
+
+## 7. 构建与验证
+
+完整生产栈由 [stack-lock.json](../tools/stack-lock.json) 锁定。产品、运行时包和 Electron 内置 Node 版本不能混用。私有 Node 负责 R 和相应原生依赖，Electron 内置 Node 负责桌面进程。
+
+boot 由 tsc 产物生成；`bundle-runtime-cli.mjs <staged-juscite> --check` 只读比较，不以重生掩盖陈旧。完整打包、哈希与普通成品核验见[发布维护](construction-playbook.md)。功能基线与缺陷覆盖分别见[功能清单](feature-checklist.md)、[探针映射](defect-probe-map.md)。
+
+`verify.ps1 -TestRun` 已退役且禁止使用，包括间接调用。测试只用合成材料、隔离数据根和明确拥有的进程。旧探针数字、单轮绿或协议夹具不得冒完整成品、法律正确性或真实识别质量。
+
+## 8. 契约勘误与历史依据
+
+以下勘误保留兼容事实；完整旧文可从 Git 历史和[考古目录](archaeology/)追溯。
+
+| 日期 / 标识 | 勘误与当前处理 |
+|---|---|
+| 2026-11-15 SE-01 勘误 | delta 为增量；历史全文 part 不得重复追加，现 Pi 流继续保持增量语义。 |
+| 2026-11-16 B9 勘误 | 工具按 EXACT-NAME，审批落 runtime gate；历史前缀猜测和未接线描述作废。 |
+| 2026-11-30 #165 勘误 | 生产委托改 Pi；OpenCode SDK/sidecar 退役，历史兼容字段不代表第二内核。 |
+| 2026-12-05 #175 勘误 | 脱敏合规业务归入 P；旧 R 注册退役，旧记录仅按明确兼容/拒绝合同读取。 |
+
+旧 OpenCode 1.19.5 的分发指纹仅作历史核对，前缀 `d7b47338`，原基线见 [opencode.exe.sha256](../packaging/hashes/opencode.exe.sha256)。它不是当前安装前提。
+
+下一步：[架构](architecture.md)解释组件关系；[开发](development.md)给出实际构建与定向验证；[验证范围](verification.md)区分已测、未测及保留事项。
