@@ -3,3 +3,4 @@
 packaging/assets-src/** -text
 packaging/vendor-licenses/** -text
 packaging/hashes/*.sha256 -text
+probes/fixtures/preview-regression-zh.pdf binary

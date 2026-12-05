@@ -36,15 +36,15 @@ mirror → deps → elayer → node → shellbuild → renderer → shellmain
 → manifest → contract → stacklock
 ```
 
-完整链：
+已核实资产正本来源、登记哈希及本轮差异后，在独立候选树执行完整组装：
 
 ```powershell
-pwsh -NoProfile -File tools/gate.ps1 -Steps all -AssetsMode verify
+pwsh -NoProfile -File tools/gate.ps1 -Steps all -AssetsMode repair
 ```
 
 这是写入构建与成品的命令，不是只读检查。它会同步资源、构建壳与 renderer、组装 asar、生成分发件和更新锚点；应在候选树串行执行。部分步骤选择使用逗号分隔字符串，脚本仍按上述顺序执行。
 
-`-AssetsMode repair` 只适用于已核实的合法资产变更；不能用 repair 或重算基线掩盖来源不明的差异。插件目录会整树进入成品，包 README 也属于交付载荷；其改动需要相应重封装及哈希同步。
+`repack` 的镜像可能清退 ASAR 外的已登记资产；新装配使用 `repair` 从已准入正本恢复，并逐件核对现有哈希。`-AssetsMode repair` 只适用于已核实正本来源和目标差异的装配恢复或合法资产变更；不能用 repair 或重算基线掩盖来源不明的差异。已装配树的只读核验使用 `-Steps assets -AssetsMode verify`，脚本默认模式也是 verify。插件目录会整树进入成品，包 README 也属于交付载荷；其改动需要相应重封装及哈希同步。
 
 只有输入与原产物明确未变时才复用步骤。记录每轮状态、复用依据、实际执行步骤与合成逻辑；“未变前7＋实际后10”不能写成一次新17步全跑。
 
