@@ -43,7 +43,7 @@
     "@streamdown/mermaid": "1.0.2",
     "docx-preview": "^0.4.0",
     "electron": "45.5.0",
-    "i18next": "^25.4.2",
+    "i18next": "26.3.4",
     "lucide-react": "^0.544.0",
     "pdfjs-dist": "5.4.296",
     "qrcode.react": "^4.2.0",
@@ -58,5 +58,10 @@
     "thinking-orbs": "^0.1.1",
     "zod": "^4.4.3",
     "zustand": "^5.0.3"
+  },
+  "overrides": {
+    "mermaid": {
+      "katex": "0.18.2"
+    }
   }
 }
