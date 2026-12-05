@@ -1,36 +1,48 @@
-# juscite
+# Juscite
 
-Juscite 法律工作台 —— 运行时内核工程（新写）。
+Juscite 是面向法律工作的 Windows 桌面工作台。它把案件材料、文书、法条、期限、费用和本机复核放在同一工作空间，让一份材料能够接着用于建案、审查、计算和归档。
 
-**架构**：壳重建源码（`shell-source/`，0.4.0 前端源码接管——重建渲染层+main/preload
-替换 vendored 产物，行为等价+业主批源码级改造逐项入账）+ 本仓新写的 shim runtime
-（壳契约 HTTP/SSE + SQLite 存储 + Pi 单核委托（@earendil-works/pi-agent-core 1.7.0，
-#165 换核；旧 opencode v1.19.5 委托随 #165 §6.1 全仓清退退役）+ 工具 MCP 暴露）+
-electron-builder 打包（NSIS + 便携 zip，现行交付=0.4.0，见 docs/internal/VERIFICATION §16）。
+法律工作常常要在聊天窗口、案件表格、日历和文书工具之间反复转录。Juscite通过应用抽屉组织八类任务，并让案件、待办、费用等数据各有一个拥有者，减少重复登记。需要模型的任务交给同一个Pi对话内核；本机文件、案件登记和已具备条件的本机处理可独立使用。
 
-## 目录
+## 开始使用
 
-```
-runtime/       shim runtime（TS，Node ESM）——由壳以随包私有 Node 26 托管
-shell-source/  壳重建源码工程（renderer/main/preload；gate shellbuild+shellmain 接管交付面）
-packaging/     electron-builder 配置与脚本（资产正本 assets-src/ 哈希基线/组装链）
-probes/        验收探针（对应 docs/feature-checklist.md）
-docs/          考古报告 / 施工规格 / 功能清单（internal/ 本地账不入库）
-```
+当前产品版本为 **0.4.0**，提供Windows x64安装包和便携ZIP。本仓库尚未确认公开下载Release，请从维护者取得对应完整分发件。便携版应完整解压后运行 `Juscite.exe`，保留随包资源。
 
-## 文档索引
+首次配置页可选择“先使用本机脱敏”，不必先购买或填写模型Key。正文、PDF和图片复核需要相应本机引擎能力；缺模型会明确提示，不能领取未签署的交付文件。
 
-- [docs/spec-shim-runtime.md](docs/spec-shim-runtime.md) —— shim runtime 施工规格（单一真相）
-- [docs/feature-checklist.md](docs/feature-checklist.md) —— 62 行功能验收清单（机检计数）
-- [docs/defect-probe-map.md](docs/defect-probe-map.md) —— 缺陷↔探针映射权威正本
-- [docs/archaeology/](docs/archaeology/) —— 四份只读考古报告（对接事实来源）
+此前0.4.0分发快照的94项正常桌面业务链已通过。本轮文档与依赖更新候选另行验证，具体条件和未完成范围集中记录在验证页。
 
-## 施工规则（红线）
+- [快速开始](docs/quickstart.md)：打开应用、完成第一项本机任务和配置模型。
+- [用户指南](docs/user-guide.md)：按八域查找实际入口、输入、保存和恢复步骤。
+- [验证范围](docs/verification.md)：区分已验收快照、当前更新候选和仍未完成的条件。
 
-1. 所有外部代码（原产品仓/上游仓/历史现场）**只读借鉴：可照抄逻辑、可优化重写、禁止直接复制文件**
-2. 壳施工面 = `shell-source/` 重建源码（0.4.0 前端源码接管后 vendored bundle 退场；
-   源码级改进须业主逐项批准入账）；换内核只动 `runtime/`
-3. Pi 单核钉版 `@earendil-works/pi-agent-core@1.7.0` + `@earendil-works/pi-ai@1.7.0`（#165 S0 精确直接依赖；#165 S4R 起旧内核钉版行退役）；`@opencode-ai/*` 全 runtime 禁装（旧内核 SDK 随 §6.1 清退出树；probes/check-import-boundary.mjs 机检防回装；旧 EXE 历史 SHA-256 记录=packaging/hashes/opencode.exe.sha256 保全）
-4. 功能零削减（docs/feature-checklist.md 62 行逐项验收）；异常具名记录，不静默降级
-5. 品牌物料唯一来源 = 工作区 `juscite-trademark-2026-11-06-wordmark-oneline/`；交付物零旧名
-6. 不自动 push（push 须业主明示开工令，单 commit 直推 origin/master）
+## 能完成哪些工作
+
+| 应用分类 | 主要任务 |
+|---|---|
+| 文书作业 | 文书写作、合同审查、批注修订、比对与要素抽取 |
+| 案件作业 | 案源、案件、咨询、非诉项目、当事人、邮件快递、可视化和专利工作台 |
+| 法规作业 | 法律调研、本机法条阅读和计算结果来源回链 |
+| 期限与费用 | 人工确认的期限、开庭日历、法律计算器和营收分析 |
+| 脱敏合规 | 本机文字与视觉复核、规则管理和数据合规审查 |
+| 对话资产 | 多轮对话、附件、知识库和可回查的上下文压缩 |
+| 桌面体验与入口 | 模型、MCP、技能、资料、访问保护和备份恢复 |
+| 主动服务 | 提醒汇总、事项定位和既有任务入口 |
+
+日期、金额、身份、原文引证和法律适用仍需人工核对。外部邮件、商业法源及远期主动机器人有各自的配置或未完成范围，详见[能力边界](docs/user-guide.md#能力边界)。
+
+## 工作原理
+
+Electron界面负责交互和桌面能力，私有Node托管本机HTTP/SSE服务，Pi负责模型回合，业务插件负责各自的数据。界面通过受限的preload桥调用服务，不直接打开业务数据库。M21控制已接线的应用出站；它不等于系统防火墙或物理断网。
+
+源码按职责分布在 `shell-source/`、`runtime/` 和 `plugins/dsh-engine/`；版本与执行器以 [stack-lock](tools/stack-lock.json)和各包清单为准。详见[架构](docs/architecture.md)。
+
+## 开发与维护
+
+- [开发指南](docs/development.md)：依赖、编译、扩展、合成测试及发布入口。
+- [文档索引](docs/INDEX.md)：当前规格、设计规范、包级参考和历史材料。
+- [第三方声明](packaging/THIRD-PARTY-NOTICES.md)：随包组件及其许可。
+
+测试只使用合成材料。禁止运行 `verify.ps1 -TestRun`；源码变更、候选装配和正常入口验收应按各自范围记录。推送必须取得明确授权，并按单提交fast-forward推送 `origin/master`，不自动push。
+
+根目录目前没有统一LICENSE文件；不要从某个子包的许可推导全仓授权。第三方代码、字体、模型和参考资料继续适用各自许可与来源限制。
