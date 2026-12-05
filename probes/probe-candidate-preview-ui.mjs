@@ -13,7 +13,7 @@ import { withCandidatePage, waitForCandidateClients } from './candidate-product-
 assert.ok(process.argv[2], 'usage: node probes/probe-candidate-preview-ui.mjs <final-app-dir>');
 const appDir = resolve(process.argv[2]);
 const checks = [], sockets = new Set(); let artifactRoot, hits = 0;
-const reply = 'SYNTHETIC PREVIEW REGRESSION\n\n```mermaid\nflowchart LR\n A[合成材料] --> B[人工复核]\n```\n\n**仅用于合成验证**';
+const reply = 'SYNTHETIC PREVIEW REGRESSION\n\n```mermaid\nflowchart LR\n A[合成材料] --> B[人工复核]\n B --> C["$$x^2 + \\frac{1}{2}$$"]\n```\n\n**仅用于合成验证**';
 const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/v1/models') { res.setHeader('content-type','application/json'); return res.end(JSON.stringify({object:'list',data:[{id:'synthetic-preview-only',object:'model'}]})); }
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') { res.writeHead(404); return res.end(); }
@@ -52,6 +52,8 @@ try {
     const answer=page.locator('[data-message-anchor] .ds-chat-answer').filter({hasText:'SYNTHETIC PREVIEW REGRESSION'}).last();
     await answer.waitFor({timeout:60000});await answer.locator('.ds-mermaid-canvas > svg').waitFor({timeout:60000});
     check('normal-mermaid-svg',await answer.locator('.ds-mermaid-canvas').getByText('人工复核',{exact:true}).isVisible());
+    const math=answer.locator('.ds-mermaid-canvas math').first();await math.waitFor();
+    check('normal-mermaid-math',await math.evaluate(n=>{const r=n.getBoundingClientRect();return r.width>10&&r.height>10&&n.textContent.includes('x')&&n.textContent.includes('2');}));
     check('svg-no-active-handlers',await answer.locator('svg [onload],svg [onerror],svg script,svg a[href^="javascript:"]').count()===0);
     await page.screenshot({path:join(root,'mermaid.png'),fullPage:true});
     // Observe the normal files control before selecting its attachment preview.
@@ -68,5 +70,5 @@ try {
   });
 } finally {
   for(const socket of sockets)socket.destroy();server.closeAllConnections();await new Promise(done=>server.close(done));
-  if(artifactRoot)writeFileSync(join(artifactRoot,'preview-regression.json'),JSON.stringify({appDir,planned:7,checks,hits},null,2));
+  if(artifactRoot)writeFileSync(join(artifactRoot,'preview-regression.json'),JSON.stringify({appDir,planned:8,checks,hits},null,2));
 }
