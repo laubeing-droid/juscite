@@ -28,8 +28,8 @@ $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
 # NSIS + zip(7z app-dir 顶层扁平)。哈希由 gate.ps1 reanchor 步以 fresh readings 重锚
 #（下方占位零值在链跑后被覆盖；链跑前按设计 fail-closed）。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '65394d83c76ff4c09325a9bcc553c79c297ddb52e4051c1e344d645746bbd1b9' },
-  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = '861e8b535bf4113465c2001e4c20e825c116ddce404d16e881b276cf6a93c56b' }
+  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = '6230877e14c5213e9b38695831ada1c83d12a3cb671eff3b37632974595b09a8' },
+  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = '743909fdee8c0bcc9f5107359f5fea015b5de718a5a87aa56436b01e32dbccde' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }

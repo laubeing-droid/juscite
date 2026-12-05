@@ -2,7 +2,39 @@
 
 本页集中说明Juscite0.4.0的证据适用范围。功能可用、合成测试、法律正确性和生产验收是不同结论，各套分母独立，不合成一个总通过数。
 
-## 本次更新候选
+## 本次更新候选：剩余依赖修复 R8
+
+R8已将i18next精确升级到26.3.4，并仅在Mermaid子依赖范围override KaTeX为0.18.2；本次实际只变更2个包。react-i18next15.7.4、Mermaid11.17.2及设计字体色调源码保持不变。历史R7记录的1中危、3低危传递告警已修复，本轮成品、正常入口及独立验证副本FULL已完成下列实测；全仓审计状态仍为 **PARTIAL**。
+
+| R8项目 | 当前实际结果与适用范围 |
+|---|---|
+| 最小依赖修复 | [桌面清单](../shell-source/package.json)：i18next `26.3.4` exact；`overrides.mermaid.katex` 为 `0.18.2`，未同步升级React适配层或Mermaid |
+| npm依赖审计 | runtime、shell-source、packaging/repack三个工作区最新一轮按low门槛均exit0，报告中各级告警及total均0；初轮报告另行保留。只覆盖这三个npm依赖面，不代表Python/原生二进制CVE全验 |
+| 源码类型检查 | S node及web typecheck均PASS |
+| 现有Markdown回归 | 原两份Streamdown测试共20/20 PASS；不替代新包GUI或安全回归 |
+| 源码与锁文件提交 | [7d757f04](https://github.com/laubeing-droid/juscite/commit/7d757f04fca8f486463e35af21e785b10e7b47fb)；后续仅同步测试根配置、文档和交付锚 |
+| NSIS | 532572105 B；SHA-256 `6230877e14c5213e9b38695831ada1c83d12a3cb671eff3b37632974595b09a8` |
+| 便携ZIP | 650533004 B；SHA-256 `743909fdee8c0bcc9f5107359f5fea015b5de718a5a87aa56436b01e32dbccde` |
+| ASAR | 78342094 B；SHA-256 `9b49bb7263c14d37efe57623f593c9856162995e98d7c68f0bc33d97e94b6c69`；三件持久副本的SHA-256均与本轮构建输出一致 |
+| 装配 | 复用R7前5步未变输入＋本轮renderer/shellmain前2步＋恢复后repack至stacklock后10步，合成17步PASS；后10步全部PASS、exit0，分段组成及此前失败保留 |
+| 探针库存 | 本轮manifest登记328，增加R7已提交的preview探针；仅为库存数量，不代表328项已执行 |
+| 实解与原生ABI | ZIP实解exit0，46265文件/1655790416 B，文件名与大小和装配树完全一致，4个关键件SHA及7个P README同源；实际实解EXE的原生ABI通过、exit0 |
+| 正常EXE受影响GUI | [preview](../probes/probe-candidate-preview-ui.mjs)原7项加MathML，8/8、exit0；C合成资料根，正常退出0、紧急清理0、自有残留0。数学式x²＋1/2及中文PDF图像、文字层已实际呈现 |
+| 正常EXE设置与隐私 | [native](../probes/probe-candidate-native-ui.mjs)第二轮41/41、exit0；首轮25通过/1失败/15未运行保留，两轮均正常退出0、紧急清理0、自有残留0，详见下述doctor条件 |
+| 安全与语言回归 | [dependency-security](../shell-source/src/renderer/src/lib/dependency-security.test.ts)：旧版同3条安全断言3/3失败，新版3/3通过；实际应用语言/namespace/插值/fallback新增1项通过，与原Markdown20项合计24/24；每个原型污染样例在独立子进程运行。它不证明全部XSS安全 |
+| 基线重算与普通核验 | 合法重算与后继普通核验各3/3、exit0，均7818文件；相对R7仅 `resources/app.asar` 的1条散列变化，两套分母独立 |
+| FULL | 首轮4通过/1失败、exit1，B9两条I6c检查遇AccessDenied；第二轮在独立C用户验证副本按原检查完整5/5、exit0、无skip。原路径AccessDenied未修，5/5仅适用于该副本 |
+
+
+本轮D目录ASAR封装因读入缓慢被按精确自有PID中断，原输出保留；恢复树从已核R7产物和本轮重建壳输出组装。首轮恢复因未带齐托盘素材而失败，补回原素材和原repack基线后复跑；不删除旧失败，不降低字节核验。旧R7包另一次D合成资料根对照停在R启动前置，8项均未进入，正常退出未收敛后仅清理自有树、残留0；无模块/文件缺件证据，根因UNKNOWN。本轮R8的8/8来自新ZIP实解后的独立C合成资料根与原预算，不将旧包对照计入通过数。
+
+Native首轮显式doctor请求约30171毫秒返回503；raw输出25通过/0失败/16未运行，按原计划记为25通过/1失败/15未运行，原日志保留。第二轮使用新C合成资料根，期间未插入独立doctor，真实请求200、9614毫秒，完整41项通过。R7与R8已核4个引擎入口的SHA相同；首轮超时原因UNKNOWN，不归因于新依赖、缓存或盘符。
+
+FULL首轮的两条I6c失败发生于esbuild读取Windows临时目录父路径。原候选通向Windows临时目录的联接仍保留，迁移及联接重设方案被自动审核拒绝、未执行，原路径AccessDenied未修。第二轮独立C用户验证副本的423个源码及检查文件与原候选逐字相同，NSIS、ZIP、ASAR三件SHA-256也一致；原检查零修改，完整5/5通过。运行时、壳、文档和插件仍引用原候选内容，该副本不是新干净Git checkout；5/5只属于上述环境范围，不表示原路径通过。
+
+KaTeX override跨出Mermaid原声明范围，当前默认MathML与公共API已完成上述验证；不外推legacy HTML、额外KaTeX字体路径或全部XSS安全。R7冷态doctor超时原因仍UNKNOWN；两技能8个资源/脚本、73张参考图及2项许可交叉引用缺件均未因此修复。文末五张保留票、R6b既有60样本和本机模型条件不变，不将它们换名为R8实测。
+
+## 历史 R7：首轮文档与依赖更新候选
 
 本轮除公开文档外，还固定PDF.js为5.4.296，并将DOMPurify更新为3.5.1，移除本轮已确认的高危告警。此前R6b的60样本和模型测试只属于原已测快照，不能宣称当前依赖与产品字节未变，也不能自动成为新候选实测。
 

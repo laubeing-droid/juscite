@@ -68,7 +68,7 @@ export async function withCandidatePage(appDirectory, task) {
   const appDir = resolve(appDirectory), executable = join(appDir, 'Juscite.exe');
   const face = join(appDir, 'resources/app.asar.unpacked/juscite');
   assert.ok(existsSync(executable) && existsSync(join(face, 'dist/cli/serve-entry.js')), 'actual candidate executable and runtime required');
-  const out = join(repo, 'probes/out'); mkdirSync(out, { recursive: true });
+  const out = resolve(process.env.JUSCITE_CANDIDATE_OUTPUT_ROOT || join(repo, 'probes/out')); mkdirSync(out, { recursive: true });
   const root = mkdtempSync(join(out, 'candidate-product-'));
   for (const part of ['home', 'home/Desktop', 'home/Documents', 'home/AppData/Roaming', 'home/AppData/Local', 'tmp', 'dsh', 'shell', 'runtime', 'exports', 'downloads']) mkdirSync(join(root, part), { recursive: true });
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
