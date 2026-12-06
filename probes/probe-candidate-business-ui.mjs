@@ -79,8 +79,10 @@ try {
 
     // Configure the real product through normal settings before enabling access:
     // reconnect intentionally invalidates old sessions, so setup follows it.
-    const initial = page.getByRole('dialog')
-    if (await initial.count()) await initial.getByRole('button', { name: '关闭', exact: true }).first().click()
+    const initial = page.getByRole('dialog').filter({ has: page.locator('#initial-setup-title') })
+    await initial.waitFor({ state: 'visible' })
+    await initial.getByRole('button', { name: '关闭', exact: true }).first().click()
+    await initial.waitFor({ state: 'hidden' })
     await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
     await page.getByRole('tab', { name: '模型网关', exact: true }).click()
     await page.getByRole('button', { name: /^自定义/ }).click()
