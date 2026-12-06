@@ -73,6 +73,9 @@ mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
 // immutable payloads into the user profile on every launch. External plugins
 // retain the existing staged junctions; shipped shims here are ordinary files.
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine', 'node_modules'));
+// Canonical vendor assets must be in the ASAR input before its unpacked tree
+// replaces app-dir; otherwise a rebuild removes these shipped resources.
+mirror(p('packaging', 'assets-src', 'vendor'), join(ASAR_SRC, 'vendor'));
 
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
