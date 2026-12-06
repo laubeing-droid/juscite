@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -72,6 +72,8 @@ export async function withCandidatePage(appDirectory, task, reuseRoot) {
   const root = reuseRoot ? resolve(reuseRoot) : mkdtempSync(join(out, 'candidate-product-'));
   assert.ok(dirname(root) === out && basename(root).startsWith('candidate-product-'), 'candidate profiles stay in the owned synthetic output directory');
   for (const part of ['home', 'home/Desktop', 'home/Documents', 'home/AppData/Roaming', 'home/AppData/Local', 'tmp', 'dsh', 'shell', 'runtime', 'exports', 'downloads']) mkdirSync(join(root, part), { recursive: true });
+  // A native restart publishes a new endpoint asynchronously in this same profile.
+  rmSync(join(root, 'shell/DevToolsActivePort'), { force: true });
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
   Object.assign(env, { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), APPDATA: join(root, 'home/AppData/Roaming'), LOCALAPPDATA: join(root, 'home/AppData/Local'), TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_DATA_ROOT: root, JUSCITE_SKIP_LOCAL_ENV: '1' });
   console.log('ARTIFACTS=' + root);

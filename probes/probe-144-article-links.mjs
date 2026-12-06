@@ -14,7 +14,7 @@ const repo = fileURLToPath(new URL('..', import.meta.url)), args = process.argv.
 const option = (name, fallback) => args.includes(name) ? resolve(args[args.indexOf(name) + 1]) : fallback
 const dist = option('--runtime-dir', join(repo, '../juscite/runtime/dist')), calc = option('--calc-root', join(repo, 'plugins/dsh-engine/calc'))
 const legal = option('--legal-root', join(repo, 'plugins/dsh-engine/legal'))
-const mirror = option('--mirror-root', join(repo, '../juscite-candidate-20261204/packaging/out/app-dir/resources/law-data-subset'))
+const mirror = option('--mirror-root', join(repo, 'packaging/out/app-dir/resources/law-data-subset'))
 if (!args.includes('--worker')) {
   mkdirSync(join(repo, 'probes/out'), { recursive: true }); const root = mkdtempSync(join(repo, 'probes/out/p144-article-links-'))
   for (const sub of ['home/AppData/Roaming', 'home/AppData/Local', 'tmp', 'dsh']) mkdirSync(join(root, sub), { recursive: true })
