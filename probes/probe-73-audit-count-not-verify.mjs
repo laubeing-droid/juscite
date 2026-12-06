@@ -29,12 +29,8 @@
  * 运行：node probes/probe-73-audit-count-not-verify.mjs（全绿 exit 0；破线 exit 1）
  */
 //
-// #165 S6 刷新判定（2026-11-30）：本探针 = 合成旧协议夹具 / 旧委托断链既存红（S2 a68c8ab9
-// 删档，断链为 HEAD 既存红，非本步引入；跑红 = 预期历史形态，非产品缺陷）。等价回归面 =
-// probe-s2-pi-delegate / probe-s3-serialized-tools / probe-s4-queue-legacy /
-// probe-b2-a4-threadops / probe-approvals 已承接（方案 §6.1 行6「保留夹具+等效回归断言」）；
-// 档位改一次性 = 手动取证档，不入现役门禁集。本批 27 件判定经实跑逐件定性（红点全为
-// ERR_MODULE_NOT_FOUND 旧委托 import / 旧 banner / kernel_folded 旧协议断言，零产品缺陷）。
+// 2026-12-06：诊断计数不依赖模型回合；用既有 StubDelegate 连接当前 HTTP
+// 装配，恢复 #73 独有的审计计数/显式验链回归。仍为一次性手动取证档。
 // @cat:一次性
 
 import { spawnSync } from 'node:child_process';
@@ -153,7 +149,7 @@ console.log('== 3) real server boot + diagnostics/verify routes ==');
 const { openStore } = await import(BUILD_URL('store/db.js'));
 const { EventBus } = await import(BUILD_URL('server/events.js'));
 const { TurnManager } = await import(BUILD_URL('delegate/turn-manager.js'));
-const { OpenCodeDelegate } = await import(BUILD_URL('delegate/opencode-delegate.js'));
+const { StubDelegate } = await import(BUILD_URL('delegate/types.js'));
 const { ApprovalGate } = await import(BUILD_URL('server/approval-gate.js'));
 const { GuiToolContext } = await import(BUILD_URL('server/gui-tools.js'));
 const { UserInputGate } = await import(BUILD_URL('server/user-input-gate.js'));
@@ -165,22 +161,7 @@ const bus = new EventBus(coreStore);
 const gate = new ApprovalGate(coreStore, bus, { timeoutMs: 10000 });
 const uigate = new UserInputGate();
 const guiTools = new GuiToolContext();
-const fakeClient = {
-  ensurePump: async () => {},
-  onEvent: () => () => {},
-  sessionCreate: async () => 'ses_73',
-  sessionPromptAsync: async () => {},
-  sessionAbort: async () => {},
-  sessionPermissionReply: async () => {},
-  toolIds: async () => [],
-  health: async () => ({ healthy: true }),
-  providers: async () => ({}),
-};
-const sidecar = {
-  ensureReady: async () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }),
-  getEndpoint: () => ({ baseUrl: 'http://fake', password: 'x', port: 1 }),
-};
-const delegate = new OpenCodeDelegate(sidecar, fakeClient, { guiTools, approvalGate: gate, userInputGate: uigate }, coreStore);
+const delegate = new StubDelegate();
 const turns = new TurnManager(coreStore, bus, delegate, 'auto', uigate);
 const server = createHttpServer({
   config: { host: '127.0.0.1', port: 0, dataDir: dataRoot, insecure: true, token: '', approvalPolicy: 'auto', startedAt: new Date() },
@@ -208,7 +189,7 @@ const diagMs = performance.now() - tDiag0;
 console.log(`   GET diagnostics status=${diagRes.status} elapsed=${diagMs.toFixed(1)}ms tableCounts=${JSON.stringify(diagJson.tableCounts)}`);
 check('73/diag-200', 'GET diagnostics 200（真 HTTP 面）', diagRes.status === 200);
 check('73/diag-audit-count', '诊断 tableCounts.audit === N（取值面与 verify().count 逐字同值）', diagJson.tableCounts?.audit === N, `audit=${diagJson.tableCounts?.audit} N=${N}`);
-check('73/diag-shape', '其余计数键形状不变（tasks/clients/cases=0）', diagJson.tableCounts?.tasks === 0 && diagJson.tableCounts?.clients === 0 && diagJson.tableCounts?.cases === 0, JSON.stringify(diagJson.tableCounts));
+check('73/diag-shape', '未装配插件时仅报告已知 audit 计数，不把未知 tasks/clients/cases 冒充零', JSON.stringify(Object.keys(diagJson.tableCounts ?? {})) === JSON.stringify(['audit']), JSON.stringify(diagJson.tableCounts));
 check('73/diag-fast', '诊断耗时 < verifyMed（接线行为锚：旧接线 audit 走 verify 全链≈verifyMed，必红）', diagMs < verifyMed, `diagMs=${diagMs.toFixed(1)} verifyMed=${verifyMed.toFixed(1)}`);
 
 const verifyRes = await fetch(`${base}/v1/juscite.audit.ledger/verify`);

@@ -239,7 +239,8 @@ console.log('== §2. steer 幂等 / Pi 消费记录 / queued steer 拒绝 ==');
   };
   faux.setResponses([factory]);
   const bundle = {
-    models: fauxModels,
+    catalogModels: fauxModels.getModels(),
+    ensureModels: async () => fauxModels,
     streamFn: (model, context, options) => fauxModels.streamSimple(model, context, options),
     providerId: 'faux',
     setOutboundGate: () => {},
@@ -303,7 +304,8 @@ console.log('== §3. 真实压缩原语 / 回合边界不拆工具对 / 投影�
   const capturedRequests = [];
   faux.setResponses([piAi.fauxAssistantMessage('压缩摘要正文：用户在核对合同条款与证据清单（硬性约束保留）。', { stopReason: 'stop' })]);
   const bundle = {
-    models: fauxModels,
+    catalogModels: fauxModels.getModels(),
+    ensureModels: async () => fauxModels,
     streamFn: (model, context, options) => {
       capturedRequests.push({
         messages: (context.messages ?? []).map((m) => ({ role: m.role, text: typeof m.content === 'string' ? m.content.slice(0, 200) : '[blocks]' })),
@@ -430,7 +432,8 @@ console.log('== §4. 旧库导入（固定格式 1.19.5；integrity 先行；幂
   const fauxModels = piAi.createModels();
   fauxModels.setProvider(faux.provider);
   const delegate = new PiDelegate({
-    models: fauxModels,
+    catalogModels: fauxModels.getModels(),
+    ensureModels: async () => fauxModels,
     streamFn: (m, c, o) => fauxModels.streamSimple(m, c, o),
     providerId: 'faux',
     setOutboundGate: () => {},

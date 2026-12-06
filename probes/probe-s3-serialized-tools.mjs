@@ -568,7 +568,8 @@ console.log('== §7 请求级目录逐请求刷新 ==');
   fauxModels.setProvider(faux.provider);
   const capturedRequests = [];
   const bundle = {
-    models: fauxModels,
+    catalogModels: fauxModels.getModels(),
+    ensureModels: async () => fauxModels,
     streamFn: (model, context, options) => {
       capturedRequests.push(context);
       return fauxModels.streamSimple(model, context, options);

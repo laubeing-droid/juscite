@@ -140,7 +140,7 @@ async function mountWith(launcher) {
 // ---------------------------------------------------------------------------
 console.log('== 3) scenario A: lazy stub vs 1000ms timeout (ticket anchor) ==');
 {
-  const m = await mountWith(`${process.execPath} ${lazyStub}`);
+  const m = await mountWith(`"${process.execPath}" "${lazyStub}"`);
   process.env.STUB_PID_FILE = join(work, 'pid-a.txt');
   const t0 = Date.now();
   const r = await m.call('POST', '/v1/juscite.mcp.jc/tools/synth_tool_72/invoke', { arguments: {} });
@@ -158,7 +158,7 @@ console.log('== 3) scenario A: lazy stub vs 1000ms timeout (ticket anchor) ==');
 // ---------------------------------------------------------------------------
 console.log('== 4) scenario B: repeated timeouts leave no orphans ==');
 {
-  const m = await mountWith(`${process.execPath} ${lazyStub}`);
+  const m = await mountWith(`"${process.execPath}" "${lazyStub}"`);
   process.env.STUB_PID_FILE = join(work, 'pid-b1.txt');
   await m.call('POST', '/v1/juscite.mcp.jc/tools/synth_tool_72/invoke', { arguments: {} });
   const pid1 = Number(readFileSync(process.env.STUB_PID_FILE, 'utf8').trim());
@@ -177,7 +177,7 @@ console.log('== 4) scenario B: repeated timeouts leave no orphans ==');
 // ---------------------------------------------------------------------------
 console.log('== 5) scenario C: responsive stub - registry/invoke faces intact ==');
 {
-  const m = await mountWith(`${process.execPath} ${echoStub}`);
+  const m = await mountWith(`"${process.execPath}" "${echoStub}"`);
   process.env.STUB_PID_FILE = join(work, 'pid-c-reg.txt');
   const reg = await m.call('GET', '/v1/juscite.mcp.jc/registry', undefined);
   check('C1/registry-live', '回归：活登记面照常（serverInfo + tools + manifest 锚）', !reg?.thrown && reg?.serverInfo?.name === 'synth-jc-72' && Array.isArray(reg?.tools) && reg?.manifest?.toolNames?.[0] === 'synth_tool_72', JSON.stringify({ serverInfo: reg?.serverInfo, tools: reg?.tools?.length, manifest: reg?.manifest?.toolNames }));

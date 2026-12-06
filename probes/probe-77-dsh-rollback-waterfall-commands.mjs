@@ -80,7 +80,7 @@ console.log('== 2) W pins on host.ts ==');
   check('W/wf收集', "registerWaterfall 闭包内 collectShimDisposer(pluginId, dispose)（入回滚集）", wfBlock.includes('this.collectShimDisposer(pluginId, dispose)'));
   check('W/cmd收集', "registerCommand 闭包内 collectShimDisposer(pluginId, dispose)（入回滚集）", cmdBlock.includes('this.collectShimDisposer(pluginId, dispose)'));
   check('W/wf幂等', 'waterfall 删除闭包幂等（indexOf >= 0 守卫原样）', wfBlock.includes('if (i >= 0) this.waterfall.splice(i, 1);'));
-  check('W/失败catch在位', '失败 catch 的 runShimDisposers(pluginId) 补刀通路原样', src.includes('this.runShimDisposers(pluginId);'));
+  check('W/失败catch在位', '失败 catch 等待插件 disposer 收束后记账', src.includes('const cleanupFailures = await this.runShimDisposersAsync(pluginId);'));
 }
 
 // ---------------------------------------------------------------------------
