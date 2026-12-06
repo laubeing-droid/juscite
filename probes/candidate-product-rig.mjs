@@ -64,12 +64,13 @@ export async function waitForCandidateClients(page, observe = () => {}) {
   return observation;
 }
 
-export async function withCandidatePage(appDirectory, task) {
+export async function withCandidatePage(appDirectory, task, reuseRoot) {
   const appDir = resolve(appDirectory), executable = join(appDir, 'Juscite.exe');
   const face = join(appDir, 'resources/app.asar.unpacked/juscite');
   assert.ok(existsSync(executable) && existsSync(join(face, 'dist/cli/serve-entry.js')), 'actual candidate executable and runtime required');
   const out = resolve(process.env.JUSCITE_CANDIDATE_OUTPUT_ROOT || join(repo, 'probes/out')); mkdirSync(out, { recursive: true });
-  const root = mkdtempSync(join(out, 'candidate-product-'));
+  const root = reuseRoot ? resolve(reuseRoot) : mkdtempSync(join(out, 'candidate-product-'));
+  assert.ok(dirname(root) === out && basename(root).startsWith('candidate-product-'), 'candidate profiles stay in the owned synthetic output directory');
   for (const part of ['home', 'home/Desktop', 'home/Documents', 'home/AppData/Roaming', 'home/AppData/Local', 'tmp', 'dsh', 'shell', 'runtime', 'exports', 'downloads']) mkdirSync(join(root, part), { recursive: true });
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
   Object.assign(env, { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), APPDATA: join(root, 'home/AppData/Roaming'), LOCALAPPDATA: join(root, 'home/AppData/Local'), TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_DATA_ROOT: root, JUSCITE_SKIP_LOCAL_ENV: '1' });
@@ -140,6 +141,21 @@ export async function withCandidatePage(appDirectory, task) {
     assert.ok(runtimeStartupMs >= 0 && runtimeStartupMs <= 10000, 'original native R preferred+fallback10s budget');
     mark('runtime-ready', { nativeSupervisorElapsedMs: runtimeStartupMs });
     await waitForCandidateClients(page, mark);
+    const legalDialog = page.getByRole('dialog', { name: '当前版本用户协议与免责', exact: true });
+    if (await legalDialog.count()) {
+      await legalDialog.waitFor();
+      const version = (await legalDialog.locator('h2').innerText()).split(' · ').at(-1);
+      const before = await page.evaluate(() => window.dsGui.getSettings());
+      assert.equal(await legalDialog.getByLabel('同意当前版本协议', { exact: true }).isChecked(), false, 'owned test profile must explicitly choose acceptance');
+      await legalDialog.screenshot({ path: join(root, 'legal-confirmation.png') });
+      await legalDialog.getByLabel('同意当前版本协议', { exact: true }).check();
+      await legalDialog.getByRole('button', { name: '同意并保存', exact: true }).click();
+      await legalDialog.waitFor({ state: 'hidden' });
+      const accepted = await page.evaluate(() => window.dsGui.getSettings());
+      assert.equal(accepted.legalConsent?.kind, 'accepted');
+      assert.equal(accepted.legalConsent.version, version);
+      mark('legal-explicit-acceptance', { version, previousVersion: before.legalConsent?.version ?? null, acceptedAt: accepted.legalConsent.acceptedAt });
+    }
     const manifest = JSON.parse(readFileSync(join(root, 'runtime/dsh-plugins/plugins.json'), 'utf8'));
     const enabledPlugins = manifest.plugins.filter(row => row.disabled !== true).length;
     let poolReport;

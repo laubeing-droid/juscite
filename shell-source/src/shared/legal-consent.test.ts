@@ -5,9 +5,9 @@ import type { LegalConsent } from './app-settings-types'
 const approved: LegalPublication = { status: 'approved', version: 'synthetic-approved-1', sections: [{ title: '合成协议', body: '仅用于机制测试，不是经批准的法律文本。', kind: 'normal' }], disclaimerSections: [{ title: '合成免责', body: '仅为机制测试文字。', kind: 'normal' }], privacyText: '合成隐私文字' }
 const accepted: LegalConsent = { version: approved.version, acceptedAt: '2026-12-04T00:00:00.000Z', kind: 'accepted' }
 describe('conditional formal consent', () => {
-  it('keeps the actual publication a draft without formal consent prompting', () => {
-    expect(LEGAL_PUBLICATION.status).toBe('draft')
-    expect(needsLegalConsent(LEGAL_PUBLICATION, null)).toBe(false)
+  it('requires explicit consent for the approved product publication', () => {
+    expect(LEGAL_PUBLICATION.status).toBe('approved')
+    expect(needsLegalConsent(LEGAL_PUBLICATION, null)).toBe(true)
     expect(hasCurrentLegalConsent(LEGAL_PUBLICATION, accepted)).toBe(false)
   })
   it('requests consent for a synthetic approved first start', () => expect(needsLegalConsent(approved, null)).toBe(true))

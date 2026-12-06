@@ -12,7 +12,7 @@ import { withCandidatePage, createCandidateModelFixture, waitForCandidateClients
 
 const appDir = resolve(process.argv[2] || '');
 assert.ok(process.argv[2], 'usage: node probes/probe-candidate-native-ui.mjs <final-app-dir>');
-const planned = ['actual-preload','initial-model-unconfigured','normal-settings','model-probe-baseline','profile-save','account-setup','recovery-codes','logout-boundary','logout-owner-denied','wrong-login','normal-login','account-tabs','draft-only','draft-record','bundled-notices','privacy-normal-entry','privacy-one-click','privacy-model-egress-denied','privacy-no-NER','normal-text-review','unsigned-no-delivery','cancel-real-review','cache-real-priming','cache-normal-clear','operation-log-page','backup-normal-entry','backup-export','backup-prepare','backup-confirmation','backup-restore','restore-relogin','restored-profile','keep3-surface','no-page-exceptions'];
+const planned = ['actual-preload','initial-model-unconfigured','normal-settings','model-probe-baseline','profile-save','account-setup','recovery-codes','logout-boundary','logout-owner-denied','wrong-login','normal-login','account-tabs','approved-publication','formal-consent-record','bundled-notices','privacy-normal-entry','privacy-one-click','privacy-model-egress-denied','privacy-no-NER','normal-text-review','unsigned-no-delivery','cancel-real-review','cache-real-priming','cache-normal-clear','operation-log-page','backup-normal-entry','backup-export','backup-prepare','backup-confirmation','backup-restore','restore-relogin','restored-profile','keep3-surface','no-page-exceptions'];
 const results = new Map(), password = 'synthetic-candidate-password-164', username = 'synthetic-candidate';
 // Product file CSP intentionally denies renderer HTTP, even to loopback. The
 // filled-cache -> zero case belongs to the real Electron mini probe, not a CSP bypass.
@@ -211,10 +211,10 @@ try {
     check('normal-login', (await request('/v1/dsh/plugin-api/api/juscite-workspace/access/status')).value.authenticated === true);
     await page.getByRole('button',{name:'账户与安全',exact:true}).click(); const account = page.getByRole('dialog',{name:'账户与安全',exact:true});
     check('account-tabs', await account.getByRole('tab').count() === 5); await account.getByRole('button',{name:'关闭弹窗',exact:true}).click();
-    await settings('用户协议与免责'); await page.getByRole('tab',{name:'用户协议草案',exact:true}).waitFor();
-    check('draft-only', await page.getByText('草案，待业主与法务定稿。',{exact:false}).isVisible());
-    await page.getByLabel('确认已阅读草案',{exact:true}).check(); await page.getByRole('button',{name:'记录已阅读草案',exact:true}).click();
-    await waitForAsync(page, async () => (await window.dsGui.getSettings()).legalConsent?.kind === 'draft-read'); check('draft-record',true);
+    await settings('用户协议与免责'); await page.getByRole('tab',{name:'用户协议',exact:true}).waitFor();
+    check('approved-publication', await page.getByText('当前版本正式文本。',{exact:false}).isVisible());
+    await page.getByText('已同意此版本协议',{exact:false}).waitFor();
+    await waitForAsync(page, async () => { const consent=(await window.dsGui.getSettings()).legalConsent; return consent?.kind === 'accepted' && consent.version === '2026-12-06.1'; }); check('formal-consent-record',true);
     await page.getByRole('button',{name:'查看随附第三方许可声明',exact:true}).click(); const notices = await page.getByLabel('随附第三方许可声明全文',{exact:true}).innerText();
     check('bundled-notices', notices === readFileSync(join(appDir,'resources/document/THIRD-PARTY-NOTICES.md'),'utf8'));
     await page.getByRole('button',{name:'打开本机脱敏',exact:true}).first().click(); await page.getByRole('heading',{name:'本机隐私保护',exact:true}).waitFor(); check('privacy-normal-entry',true);
