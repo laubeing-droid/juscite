@@ -21,7 +21,7 @@ describe('settings center persisted choices', () => {
   })
   it('does not manufacture legal consent for an existing profile', () => {
     expect(normalizeAppSettings({} as AppSettingsV1).legalConsent).toBe(null)
-    expect(LEGAL_DOCUMENT_STATUS).toBe('draft')
+    expect(LEGAL_DOCUMENT_STATUS).toBe('approved')
   })
   it('keeps the actual version/time/kind of a manual draft reading', () => {
     const legalConsent = { version: LEGAL_DOCUMENT_VERSION, acceptedAt: '2026-12-04T00:00:00.000Z', kind: 'draft-read' as const }

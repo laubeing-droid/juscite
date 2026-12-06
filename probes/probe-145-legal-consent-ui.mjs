@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Real startup consent boundary + permanent legal page + native SettingsStore.
  * Approved publications and all desktop/IPC transport are explicit synthetic fixtures.
- * Production publication remains draft; no formal legal approval is inferred.
+ * The product publication was explicitly approved; browser profiles remain synthetic.
  */
 // @cat: 视觉
 import assert from 'node:assert/strict'
@@ -53,8 +53,15 @@ if (process.argv[2] !== '--worker') {
     browser = await chromium.launch({ headless: true, executablePath: process.env.JUSCITE_TEST_BROWSER }); const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } }), errors = []; page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(10000)
     const dialog = () => page.getByRole('dialog', { name: '当前版本用户协议与免责' }), approved = version => origin + '/?approved=1&version=' + version
     const accept = async () => { await page.getByLabel('同意当前版本协议', { exact: true }).check(); await page.getByRole('button', { name: '同意并保存', exact: true }).click() }
-    await page.goto(origin); await page.locator('[data-business]').waitFor()
-    check('production-draft', 'actual unapproved publication does not prompt or manufacture acceptance', await dialog().count() === 0 && store.get().legalConsent === null && writes === 0)
+    await page.goto(origin); await dialog().waitFor()
+    check('production-approved', 'approved product texts require explicit first-start acceptance without manufacturing a record', store.get().legalConsent === null && writes === 0 && (await dialog().innerText()).includes('2026-12-06.1') && (await dialog().innerText()).includes('本机数据与联网处理'))
+    await accept(); await page.locator('[data-business]').waitFor()
+    const actualConsent = new SettingsStore(root).get().legalConsent
+    check('production-persistence', 'the product version persists only after explicit acceptance', actualConsent?.kind === 'accepted' && actualConsent.version === '2026-12-06.1' && Number.isFinite(Date.parse(actualConsent.acceptedAt)))
+    store = new SettingsStore(root); await page.reload(); await page.locator('[data-business]').waitFor()
+    check('production-restart', 'actual approved same-version acceptance survives native reopening without another prompt', await dialog().count() === 0 && store.get().legalConsent.acceptedAt === actualConsent.acceptedAt)
+    // Independent synthetic publications below retain the original zero-write baseline.
+    store.patch({ legalConsent: null }); writes = 0
     await page.goto(approved('synthetic-approved-1')); await dialog().waitFor()
     check('first-start', 'synthetic approved first start shows full texts and an unchecked explicit choice', !(await page.getByLabel('同意当前版本协议').isChecked()) && (await dialog().innerText()).includes('合成免责声明全文') && await page.getByRole('button', { name: '同意并保存' }).isDisabled())
     await page.waitForFunction(() => document.activeElement?.tagName === 'H2'); await page.keyboard.press('Shift+Tab'); const lastFocused = await page.getByRole('button', { name: '暂不确认', exact: true }).evaluate(node => node === document.activeElement); await page.keyboard.press('Tab')
