@@ -23,6 +23,8 @@ npm.cmd --prefix runtime run build
 npm.cmd --prefix shell-source run typecheck
 ```
 
+删除或更名源码后，旧 `runtime/dist` 可能仍留下已退役的JS；TypeScript编译不会自动清掉它们。发行构建使用干净输出，原FULL检查会比对当前源码新构建、装配树和ZIP的文件集及字节。保留同一候选的源码表示和产物，避免拼接不同工作树的编译缓存。
+
 需要重出桌面源码产物时，使用现有门禁的选择步骤：
 
 ```powershell
