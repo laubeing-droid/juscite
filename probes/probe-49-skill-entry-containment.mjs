@@ -160,7 +160,7 @@ writeFileSync(join(INSTALL_SRC_PARENT, 'outside-canary.txt'), CANARY, 'utf8');
 // ---------------------------------------------------------------------------
 console.log('== 3) load face: escaping entries are refused by name ==');
 {
-  const catalog = new SkillsCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
+  const catalog = new SkillsCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, customRoot: USER_ROOT, legacySkillMd: true });
   const diag = await catalog.refresh();
   const loadedIds = diag.skills.map((s) => s.id);
   const errors = diag.validationErrors.map((e) => `${e.root}: ${e.message}`).join(' | ');
@@ -190,7 +190,7 @@ console.log('== 3) load face: escaping entries are refused by name ==');
 // ---------------------------------------------------------------------------
 console.log('== 4) install face: escaping source refused before copy ==');
 {
-  const catalog = new SkillsCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
+  const catalog = new SkillsCatalog({ roots: [ROOT], nativeRoots: [ROOT], userSkillRoot: USER_ROOT, customRoot: USER_ROOT, legacySkillMd: true });
   await catalog.refresh();
   let refused = null;
   try {

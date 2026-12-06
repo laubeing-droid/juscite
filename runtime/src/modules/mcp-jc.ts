@@ -39,6 +39,7 @@ import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHost, ModuleHostError, ServiceRegistry } from '../host/registry.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
 import type { Router } from '../server/router.js';
+import { parseCommandLine } from './mcp-center.js';
 
 export const JC_MODULE_NAME = 'juscite.mcp.jc';
 
@@ -96,7 +97,7 @@ interface JcRpcResponse {
  * （JC 无状态只算）。服务器错误（JSON-RPC error）→ 具名 503。 */
 async function jcStdioCall(deps: JcStdioDeps, calls: { id: number; method: string; params: Record<string, unknown> }[]): Promise<Map<number, Record<string, unknown>>> {
   const serverScript = join(deps.repoRoot!, 'mcp_server.py');
-  const launcher = deps.pythonLauncher.trim().split(/\s+/).filter((s) => s.length > 0);
+  const launcher = parseCommandLine(deps.pythonLauncher);
   const child = spawn(launcher[0]!, [...launcher.slice(1), serverScript], {
     cwd: deps.repoRoot,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -198,7 +199,7 @@ export function createMcpJcModule(deps: { repoRoot?: string; pythonLauncher?: st
       type: 'object',
       properties: {
         repoRoot: { type: 'string', description: 'juris-calculus 仓根（含 mcp_server.py 与 mcp_manifest.json）；缺省 = capability unavailable、面 503 fail-closed' },
-        pythonLauncher: { type: 'string', description: 'Python 启动器命令行（空格分段，如 "py -3"）；改变 stdio 会话的拉起方式' },
+        pythonLauncher: { type: 'string', description: 'Python 启动器命令行（支持引号中的空格路径，如 py -3 或 "C:/Program Files/Python/python.exe"）；改变 stdio 会话的拉起方式' },
         protocolVersion: { type: 'string', default: '2024-11-05', description: 'MCP initialize 的 protocolVersion；改变握手声明' },
         timeoutMs: { type: 'number', minimum: 1000, maximum: 120000, default: 30000, description: '单次 stdio 会话超时；超时 → 503 具名' },
       },

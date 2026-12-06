@@ -75,6 +75,8 @@ function makeFixtures({ hangRelease }) {
   const store = {
     getThread: (id) => threads.get(id),
     runningTurnOfThread: () => undefined,
+    pendingTurnsOfThread: () => [],
+    listTurnsOfThread: (threadId) => [...turns.values()].filter((turn) => turn.thread_id === threadId),
     createTurn: (row) => { turns.set(row.id, { ...row }); return turns.get(row.id); },
     updateTurn: (id, patch) => { turns.set(id, { ...turns.get(id), ...patch }); return turns.get(id); },
     getTurn: (id) => turns.get(id),

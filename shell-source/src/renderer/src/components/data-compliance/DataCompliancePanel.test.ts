@@ -2,41 +2,48 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { describeDataComplianceUnreachable, shapeDataComplianceStatus } from '@shared/ds-gui-api'
+import { registerSlot } from '../../slots/slot-registry'
 import {
   DataCompliancePanel,
   DataComplianceSidebarNav,
+  DesensitizationPanel,
   DesensitizeSidebarNav
 } from './DataCompliancePanel'
 
-describe('data compliance history navigation', () => {
-  it('renders compliance history as an expandable sidebar group', () => {
-    const html = renderToStaticMarkup(
-      createElement(DataComplianceSidebarNav, {
-        activeSection: 'history',
-        onSectionChange: vi.fn()
-      })
-    )
+// #175 moved submission and history to the owning P pages; compatibility routes
+// must render those pages rather than recreate the retired runtime UI.
+describe('data compliance plugin navigation', () => {
+  it('routes compliance history to the owning plugin page', () => {
+    const remove = registerSlot('sidebar.pages', 'synthetic-compliance', { name: 'sidebar.pages', id: 'synthetic-compliance', key: 'workspace-compliance', scope: 'application' }, () => createElement('p', null, '合成合规任务页'))
+    try {
+      const html = renderToStaticMarkup(
+        createElement(DataComplianceSidebarNav, {
+          activeSection: 'history',
+          onSectionChange: vi.fn()
+        })
+      )
 
-    expect(html).toContain('历史任务')
-    expect(html).toContain('0 项任务')
-    expect(html).toContain('暂无历史任务')
+      expect(html).toContain('本机合规审查')
+      expect(renderToStaticMarkup(createElement(DataCompliancePanel, { activeSection: 'history', onSectionChange: vi.fn() }))).toContain('合成合规任务页')
+    } finally { remove() }
   })
 
-  it('uses the same expandable history hierarchy for desensitization', () => {
-    const html = renderToStaticMarkup(
-      createElement(DesensitizeSidebarNav, {
-        activeSection: 'results',
-        onSectionChange: vi.fn()
-      })
-    )
+  it('routes desensitization history to the owning plugin page', () => {
+    const remove = registerSlot('sidebar.pages', 'synthetic-privacy', { name: 'sidebar.pages', id: 'synthetic-privacy', key: 'workspace-privacy', scope: 'application' }, () => createElement('p', null, '合成脱敏复核页'))
+    try {
+      const html = renderToStaticMarkup(
+        createElement(DesensitizeSidebarNav, {
+          activeSection: 'results',
+          onSectionChange: vi.fn()
+        })
+      )
 
-    expect(html).toContain('材料脱敏')
-    expect(html).toContain('脱敏记录')
-    expect(html).toContain('0 项任务')
-    expect(html).toContain('暂无历史任务')
+      expect(html).toContain('本机脱敏')
+      expect(renderToStaticMarkup(createElement(DesensitizationPanel, { activeSection: 'results', onSectionChange: vi.fn() }))).toContain('合成脱敏复核页')
+    } finally { remove() }
   })
 
-  it('shows privacy-aware standard and Agent-enhanced choices before submission', () => {
+  it('names an unavailable plugin instead of advertising the retired submission UI', () => {
     const html = renderToStaticMarkup(
       createElement(DataCompliancePanel, {
         activeSection: 'review',
@@ -46,12 +53,8 @@ describe('data compliance history navigation', () => {
       })
     )
 
-    expect(html).toContain('标准脱敏')
-    expect(html).toContain('Agent 增强')
-    expect(html).toContain('不读取完整原文')
-    expect(html).toContain('PDF 文档 (.pdf)')
-    expect(html).toContain('选择文件夹')
-    expect(html).toContain('一次导入整批材料')
+    expect(html).toContain('role="status"')
+    expect(html).toContain('本机处理插件尚未就绪')
   })
 })
 

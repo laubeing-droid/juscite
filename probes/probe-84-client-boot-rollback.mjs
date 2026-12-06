@@ -60,7 +60,7 @@ console.log('== 1) W pins on real sources ==');
   check('W/按插件句柄', 'boot 循环按插件建 pluginDisposers（原=全 boot 一只共享数组）', boot.includes('const pluginDisposers: Array<() => void> = []'));
   check('W/slot句柄入集', 'slots.register 移除句柄自动 disposers.push(remove)', boot.includes('disposers.push(remove)'));
   check('W/失败逆序回滚', 'apply 失败 catch 逆序执行 pluginDisposers', boot.includes('for (let i = pluginDisposers.length - 1; i >= 0; i--)'));
-  check('W/成功上交会话域', '成功插件句柄上交 sessionDisposers', boot.includes('sessionDisposers.push(...pluginDisposers)'));
+  check('W/成功上交会话域', '成功插件的会话域句柄上交 sessionDisposers', boot.includes('sessionDisposers.push(...pluginSessionDisposers)'));
   check('W/会话卸载逆序', 'resetClientSession 逆序消费 + clearSessionScope 在位', boot.includes('sessionDisposers.length = 0') && boot.includes('clearSessionScope()'));
   check('W/AppShell换装', 'AppShell thread 切换改调 resetClientSession（原=clearSessionScope）', shell.includes('resetClientSession()') && !shell.includes('clearSessionScope'));
 }
@@ -99,6 +99,7 @@ const STUBS = {
   'react-dom': {},
   'react-dom/client': { createRoot: () => ({ render: () => undefined }) },
   'react/jsx-runtime': {},
+  'qrcode.react': { QRCodeSVG: () => null },
   // 网络面 stub：runtimeRequest 返回合成 bundles（真实 face 形状 {plugin, platform, code, error}）
   '../agent/runtime-client': {
     rendererRuntimeClient: {

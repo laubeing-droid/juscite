@@ -165,7 +165,7 @@ console.log('== 3) defect-shape contrast: reference cp-merge reproduces the tick
   check('D1-merge-residue', '参考实现（旧码同款合并）→ 目标残留旧文件（skill.json+old.md 与新 SKILL.md 混装）',
     dListing.includes('skill.json') && dListing.includes('old.md') && dListing.includes('SKILL.md'), JSON.stringify(dListing));
   // 同一真加载器：残留旧 manifest 继续控制加载（票面锚 loadedAfterUpgrade=OLD_INSTRUCTIONS）
-  const dCatalog = new SkillsCatalog({ roots: [D_ROOT], nativeRoots: [D_ROOT], userSkillRoot: D_ROOT, legacySkillMd: true });
+  const dCatalog = new SkillsCatalog({ roots: [D_ROOT], nativeRoots: [D_ROOT], userSkillRoot: D_ROOT, customRoot: D_ROOT, legacySkillMd: true });
   await dCatalog.refresh();
   const dLoaded = dCatalog.load('merge-anchor');
   check('D2-loaded-old', '真加载器读到旧正文（票面锚 loadedAfterUpgrade=OLD_INSTRUCTIONS 复现）',
@@ -176,7 +176,7 @@ console.log('== 3) defect-shape contrast: reference cp-merge reproduces the tick
 // 4) R 段：真实现 stage-verify-replace（票面验收主体）
 // ---------------------------------------------------------------------------
 console.log('== 4) repair face: stage-verify-replace install ==');
-const catalog = new SkillsCatalog({ roots: [NATIVE_ROOT], nativeRoots: [NATIVE_ROOT], userSkillRoot: USER_ROOT, legacySkillMd: true });
+const catalog = new SkillsCatalog({ roots: [NATIVE_ROOT], nativeRoots: [NATIVE_ROOT], userSkillRoot: USER_ROOT, customRoot: USER_ROOT, legacySkillMd: true });
 await catalog.refresh();
 const targetDir = join(USER_ROOT, 'overwrite-target');
 

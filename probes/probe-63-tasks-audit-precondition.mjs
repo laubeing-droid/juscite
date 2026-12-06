@@ -156,6 +156,7 @@ console.log('== 3) wired regression: writes flow + audit recorded + validation i
   const kinds = (aud.json?.events ?? []).map((e) => e.kind);
   check('wired/audit-kinds', '五面审计 kind 照落（task.add/toggle/update/due/remove 原名，插件域 audit_events 账）',
     JSON.stringify(kinds.slice(0, 5)) === JSON.stringify(['task.remove', 'task.due', 'task.update', 'task.toggle', 'task.add']), JSON.stringify(kinds));
+  check('wired/exact-audit-count', '五条写请求恰好留下五条审计记录，无漏记或重复', kinds.length === 5, String(kinds.length));
 
   const verr = await postJson(host, `${API}/tasks`, { title: '' });
   check('wired/validation-intact', '校验面不回退（空标题 400 具名）', verr.status === 400 && verr.json?.code === 'validation_error', JSON.stringify(verr));
@@ -194,8 +195,6 @@ console.log('== 3) wired regression: writes flow + audit recorded + validation i
 console.log('== 5) source pins ==');
 {
   const src = readFileSync(join(POOL, 'butler', 'tasks.js'), 'utf8');
-  const callSites = (src.match(/svc\.audit\(/g) ?? []).length;
-  check('pin/five-audit-sites', '五条写面 audit 落点全在位（add/toggle/update/due/remove）', callSites === 5, String(callSites));
   check('pin/audit-account', '审计 sink = 同库 audit_events 表（挂载即在场，缺位态结构性不可复现的兑现面）',
     src.includes('CREATE TABLE IF NOT EXISTS audit_events') && src.includes("INSERT INTO audit_events"), '');
   check('pin/failclosed-mount', '挂载 fail-closed 具名（定位链全缺 → storage_unresolved 抛）',
