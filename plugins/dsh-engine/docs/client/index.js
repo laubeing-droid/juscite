@@ -34,6 +34,35 @@ async function api(action, body) {
   if (!response.ok || value.ok === false) throw new Error(value.message || value.error || "\u6587\u4E66\u64CD\u4F5C\u672A\u5B8C\u6210");
   return value;
 }
+var docxBytesCache = /* @__PURE__ */ new Map();
+var docxBytesInFlight = /* @__PURE__ */ new Map();
+var docxCacheKey = (documentId, revision) => `${documentId}:${revision ?? "latest"}`;
+function invalidateDocxBytesCache(documentId) {
+  if (documentId == null) {
+    docxBytesCache.clear();
+    docxBytesInFlight.clear();
+    return;
+  }
+  const prefix = documentId + ":";
+  for (const key of [...docxBytesCache.keys()]) if (key.startsWith(prefix)) docxBytesCache.delete(key);
+  for (const key of [...docxBytesInFlight.keys()]) if (key.startsWith(prefix)) docxBytesInFlight.delete(key);
+}
+function fetchDocxOpen(documentId, revision, fetcher = api) {
+  const hasRevision = revision !== void 0 && revision !== null;
+  const key = docxCacheKey(documentId, hasRevision ? revision : "latest");
+  if (hasRevision && docxBytesCache.has(key)) return Promise.resolve(docxBytesCache.get(key));
+  if (docxBytesInFlight.has(key)) return docxBytesInFlight.get(key);
+  const query = "docx/open?documentId=" + encodeURIComponent(documentId) + (hasRevision ? "&revision=" + encodeURIComponent(revision) : "");
+  const pending = Promise.resolve().then(() => fetcher(query)).then((result) => {
+    const resolvedRev = result?.revision ?? result?.document?.revision;
+    if (resolvedRev !== void 0 && resolvedRev !== null) docxBytesCache.set(docxCacheKey(documentId, resolvedRev), result);
+    return result;
+  }).finally(() => {
+    docxBytesInFlight.delete(key);
+  });
+  docxBytesInFlight.set(key, pending);
+  return pending;
+}
 var fromBase64 = (text) => Uint8Array.from(atob(text), (value) => value.charCodeAt(0));
 function toBase64(bytes) {
   let text = "";
@@ -65,7 +94,8 @@ function groupAgentChanges(native, proposals) {
     if (!candidates.length || candidates.length > 1 && candidates[0].distance === candidates[1].distance) continue;
     const nativeIds = [...candidates[0].rows].sort((a, b) => (a.type === "deletion" ? 0 : 1) - (b.type === "deletion" ? 0 : 1)).map((row) => row.id);
     nativeIds.forEach((id) => paired.add(id));
-    grouped.push({ id: "agent-" + proposal.id, proposalId: proposal.id, nativeIds, author: proposal.author, deletedText: proposal.before, insertedText: proposal.after });
+    const firstRow = candidates[0].rows[0];
+    grouped.push({ id: "agent-" + proposal.id, proposalId: proposal.id, nativeIds, author: proposal.author, deletedText: proposal.before, insertedText: proposal.after, paragraphIndex: proposal.paragraphIndex ?? firstRow?.paragraphIndex, baseRevision: proposal.base_revision ?? proposal.revision });
   }
   return [...grouped, ...native.filter((row) => !paired.has(row.id))];
 }
@@ -224,7 +254,7 @@ function DocsPage({ onAskAgent } = {}) {
   const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(""), [current, setCurrent] = useState(null);
   const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([]);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [mode, setMode] = useState("editing"), [externalRevision, setExternalRevision] = useState(null);
-  const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef("0");
+  const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef("0"), openSequence = useRef(0);
   const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null);
   const stageInput = useRef();
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
@@ -283,10 +313,13 @@ function DocsPage({ onAskAgent } = {}) {
       savePromise.current = void 0;
     }
   }
-  async function open(id, discard = false) {
+  async function open(id, discard = false, revision) {
     if (dirtyRef.current && !discard) await save();
-    const result = await api("docx/open?documentId=" + encodeURIComponent(id));
-    if (!alive.current) return;
+    const previousId = documentRef.current?.id;
+    if (previousId && previousId !== id) invalidateDocxBytesCache(previousId);
+    const seq = ++openSequence.current;
+    const result = await fetchDocxOpen(id, revision);
+    if (!alive.current || openSequence.current !== seq) return;
     editor.current?.destroy();
     editor.current = null;
     if (documentRef.current?.id !== id) {
@@ -318,6 +351,15 @@ function DocsPage({ onAskAgent } = {}) {
     setMode("editing");
     setNotice("\u5DF2\u6253\u5F00\u539F DOCX");
   }
+  async function saveAsCopy() {
+    if (!editor.current || !documentRef.current) return;
+    const bytes = await editor.current.save();
+    const baseTitle = (documentRef.current.title || "\u6587\u4E66").replace(/\.docx$/i, "");
+    const result = await api("docx/import", { filename: baseTitle + "\uFF08\u672C\u5730\u526F\u672C\uFF09.docx", contentBase64: toBase64(bytes) });
+    await refresh();
+    await open(result.document.id, true);
+    if (alive.current) setNotice("\u5DF2\u53E6\u5B58\u4E3A\u672C\u5730\u526F\u672C \xB7 \u7248\u672C " + result.document.revision);
+  }
   async function receive() {
     if (!editor.current || !documentRef.current || operation.current || savePromise.current) return;
     operation.current = true;
@@ -327,7 +369,7 @@ function DocsPage({ onAskAgent } = {}) {
       if (incomingRevision > documentRef.current.revision) {
         if (dirtyRef.current) {
           setExternalRevision(incomingRevision);
-          setError("Agent \u5DF2\u4FDD\u5B58\u66F4\u65B0\u7248\u672C\u3002\u672C\u5730\u8FD8\u6709\u672A\u4FDD\u5B58\u7F16\u8F91\uFF0C\u8BF7\u5148\u4E0B\u8F7D\u4FDD\u7559\u672C\u5730\u526F\u672C\uFF0C\u518D\u8F7D\u5165\u6700\u65B0\u7248\u672C\u3002");
+          setError("Agent \u5DF2\u4FDD\u5B58\u66F4\u65B0\u7248\u672C\u3002\u672C\u5730\u8FD8\u6709\u672A\u4FDD\u5B58\u7F16\u8F91\uFF0C\u53EF\u300C\u53E6\u5B58\u4E3A\u526F\u672C\u300D\u4FDD\u7559\u672C\u5730\u5185\u5BB9\uFF0C\u6216\u8F7D\u5165\u6700\u65B0\u7248\u672C\u3002");
         } else await open(documentRef.current.id);
       }
       for (const row of result.items || []) {
@@ -385,6 +427,7 @@ function DocsPage({ onAskAgent } = {}) {
       clearInterval(autosave);
       window.removeEventListener("blur", blur);
       window.removeEventListener("beforeunload", beforeUnload);
+      invalidateDocxBytesCache(documentRef.current?.id);
       editor.current?.destroy();
     };
   }, []);
@@ -433,11 +476,19 @@ function DocsPage({ onAskAgent } = {}) {
   const before = (row) => row.deletedText ?? row.replacement?.deleted?.excerpt ?? "";
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
   const reviewRows = groupAgentChanges(native, proposals);
-  const resolvedRows = [...history, ...proposals.filter((row) => ["accepted", "rejected"].includes(row.status) && !history.some((item) => item.proposalId === row.id)).map((row) => ({ id: "resolved-" + row.id, author: row.author, deletedText: row.before, insertedText: row.after, decision: row.status === "accepted" ? "accept" : "reject" }))];
+  const resolvedRows = [...history, ...proposals.filter((row) => ["accepted", "rejected"].includes(row.status) && !history.some((item) => item.proposalId === row.id)).map((row) => ({ id: "resolved-" + row.id, author: row.author, deletedText: row.before, insertedText: row.after, paragraphIndex: row.paragraphIndex, baseRevision: row.base_revision ?? row.revision, decision: row.status === "accepted" ? "accept" : "reject" }))];
+  const cardLocation = (row) => {
+    const parts = [];
+    if (row.paragraphIndex != null && row.paragraphIndex >= 0) parts.push("\u7B2C " + (row.paragraphIndex + 1) + " \u6BB5");
+    const rev = row.baseRevision ?? current?.revision;
+    if (rev != null) parts.push("\u57FA\u4E8E\u7248\u672C " + rev);
+    return parts.join(" \xB7 ");
+  };
   const card = (row, resolved) => h(
     "article",
-    { className: "jd-change", key: row.id, "data-change-id": row.id },
+    { className: "jd-change", key: row.id, "data-change-id": row.id, "data-paragraph-index": row.paragraphIndex ?? "", "data-base-revision": row.baseRevision ?? current?.revision ?? "" },
     h("div", { className: "jd-change-meta" }, h("strong", null, row.author || "\u539F\u6587\u4FEE\u8BA2"), h("span", null, resolved ? row.decision === "accept" ? "\u5DF2\u63A5\u53D7" : "\u5DF2\u62D2\u7EDD" : "\u5F85\u5BA1\u9605")),
+    cardLocation(row) && h("div", { className: "jd-change-loc" }, cardLocation(row)),
     h("div", { className: "jd-before" }, h("small", null, "\u4FEE\u6539\u524D"), h("p", null, before(row) || (row.type === "insert" ? "\uFF08\u63D2\u5165\uFF09" : "\uFF08\u683C\u5F0F\u6216\u7ED3\u6784\u4FEE\u8BA2\uFF09"))),
     h("div", { className: "jd-after" }, h("small", null, "\u4FEE\u6539\u540E"), h("p", null, after(row) || (row.type === "delete" ? "\uFF08\u5220\u9664\uFF09" : row.excerpt || "\uFF08\u683C\u5F0F\u6216\u7ED3\u6784\u4FEE\u8BA2\uFF09"))),
     !resolved && h("div", { className: "jd-actions" }, button("\u5B9A\u4F4D", () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button("\u63A5\u53D7", () => act(() => decide(row, "accept"))), button("\u62D2\u7EDD", () => act(() => decide(row, "reject"))))
@@ -478,9 +529,9 @@ function DocsPage({ onAskAgent } = {}) {
       } }, h("option", { value: "editing" }, "\u76F4\u63A5\u7F16\u8F91"), h("option", { value: "suggesting" }, "\u4FEE\u8BA2\u6A21\u5F0F")))
     ),
     error && h("p", { className: "jd-error", role: "alert" }, error),
-    externalRevision && button("\u8F7D\u5165\u6700\u65B0\u7248\u672C " + externalRevision, () => {
+    externalRevision && h("div", { className: "jd-actions" }, button("\u53E6\u5B58\u4E3A\u526F\u672C", () => act(saveAsCopy)), button("\u8F7D\u5165\u6700\u65B0\u7248\u672C " + externalRevision, () => {
       if (!dirtyRef.current || confirm("\u8F7D\u5165\u6700\u65B0\u7248\u672C\u4F1A\u653E\u5F03\u5C1A\u672A\u4FDD\u5B58\u7684\u672C\u5730\u7F16\u8F91\u3002\u8BF7\u5148\u4E0B\u8F7D DOCX \u4FDD\u7559\u526F\u672C\u3002\u786E\u8BA4\u8F7D\u5165\uFF1F")) act(() => open(documentRef.current.id, true));
-    }),
+    })),
     notice && h("p", { className: "jd-notice", role: "status" }, notice),
     h(
       "section",
@@ -553,8 +604,8 @@ function DocsPage({ onAskAgent } = {}) {
     )
   );
 }
-var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small{color:var(--ds-text-muted);font-size:12px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, apply(ctx) {
+var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`;
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

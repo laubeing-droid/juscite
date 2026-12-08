@@ -7,6 +7,29 @@
     if (!response.ok || value.ok === false) throw new Error(value.message || value.error || '文书操作未完成')
     return value
   }
+  // A0056：按 documentId:revision 做模块级字节缓存并共享在途请求（来源：review-anchor frontend/src/app/hooks/useFetchDocxBytes.ts:14 逻辑适配）。
+  const docxBytesCache = new Map(), docxBytesInFlight = new Map()
+  const docxCacheKey = (documentId, revision) => `${documentId}:${revision ?? 'latest'}`
+  function invalidateDocxBytesCache(documentId) {
+    if (documentId == null) { docxBytesCache.clear(); docxBytesInFlight.clear(); return }
+    const prefix = documentId + ':'
+    for (const key of [...docxBytesCache.keys()]) if (key.startsWith(prefix)) docxBytesCache.delete(key)
+    for (const key of [...docxBytesInFlight.keys()]) if (key.startsWith(prefix)) docxBytesInFlight.delete(key)
+  }
+  function fetchDocxOpen(documentId, revision, fetcher = api) {
+    const hasRevision = revision !== undefined && revision !== null
+    const key = docxCacheKey(documentId, hasRevision ? revision : 'latest')
+    if (hasRevision && docxBytesCache.has(key)) return Promise.resolve(docxBytesCache.get(key))
+    if (docxBytesInFlight.has(key)) return docxBytesInFlight.get(key)
+    const query = 'docx/open?documentId=' + encodeURIComponent(documentId) + (hasRevision ? '&revision=' + encodeURIComponent(revision) : '')
+    const pending = Promise.resolve().then(() => fetcher(query)).then(result => {
+      const resolvedRev = result?.revision ?? result?.document?.revision
+      if (resolvedRev !== undefined && resolvedRev !== null) docxBytesCache.set(docxCacheKey(documentId, resolvedRev), result)
+      return result
+    }).finally(() => { docxBytesInFlight.delete(key) })
+    docxBytesInFlight.set(key, pending)
+    return pending
+  }
   const fromBase64 = text => Uint8Array.from(atob(text), value => value.charCodeAt(0))
   function toBase64(bytes) {
     let text = ''
@@ -32,7 +55,8 @@
       if (!candidates.length || candidates.length > 1 && candidates[0].distance === candidates[1].distance) continue
       const nativeIds = [...candidates[0].rows].sort((a, b) => (a.type === 'deletion' ? 0 : 1) - (b.type === 'deletion' ? 0 : 1)).map(row => row.id)
       nativeIds.forEach(id => paired.add(id))
-      grouped.push({ id: 'agent-' + proposal.id, proposalId: proposal.id, nativeIds, author: proposal.author, deletedText: proposal.before, insertedText: proposal.after })
+      const firstRow = candidates[0].rows[0]
+      grouped.push({ id: 'agent-' + proposal.id, proposalId: proposal.id, nativeIds, author: proposal.author, deletedText: proposal.before, insertedText: proposal.after, paragraphIndex: proposal.paragraphIndex ?? firstRow?.paragraphIndex, baseRevision: proposal.base_revision ?? proposal.revision })
     }
     return [...grouped, ...native.filter(row => !paired.has(row.id))]
   }
@@ -135,7 +159,7 @@
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
     const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [mode, setMode] = useState('editing'), [externalRevision, setExternalRevision] = useState(null)
-    const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef('0')
+    const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef('0'), openSequence = useRef(0)
     // P01-W11：模板 stage 准入区 + LibreOffice 缺件引导状态。
     const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null)
     const stageInput = useRef()
@@ -158,10 +182,13 @@
       })()
       try { return await savePromise.current } finally { savePromise.current = undefined }
     }
-    async function open(id, discard = false) {
+    async function open(id, discard = false, revision) {
       if (dirtyRef.current && !discard) await save()
-      const result = await api('docx/open?documentId=' + encodeURIComponent(id))
-      if (!alive.current) return
+      const previousId = documentRef.current?.id
+      if (previousId && previousId !== id) invalidateDocxBytesCache(previousId)
+      const seq = ++openSequence.current
+      const result = await fetchDocxOpen(id, revision)
+      if (!alive.current || openSequence.current !== seq) return
       editor.current?.destroy(); editor.current = null
       if (documentRef.current?.id !== id) { cursor.current = '0'; setProposals([]); setHistory([]) }
       setNative([]); setExternalRevision(null)
@@ -169,6 +196,15 @@
       editor.current = await createDocxEditor({ element: mount.current, toolbar: toolbar.current, bytes: fromBase64(result.contentBase64), filename: result.document.title,
         assetBase, onChange: changed, onChanges: value => { if (alive.current) setNative([...value.items]) }, onError: failure => { if (alive.current) setError(failure.message) } })
       dirtyRef.current = false; setDirty(false); setMode('editing'); setNotice('已打开原 DOCX')
+    }
+    async function saveAsCopy() {
+      if (!editor.current || !documentRef.current) return
+      const bytes = await editor.current.save()
+      const baseTitle = (documentRef.current.title || '文书').replace(/\.docx$/i, '')
+      const result = await api('docx/import', { filename: baseTitle + '（本地副本）.docx', contentBase64: toBase64(bytes) })
+      await refresh()
+      await open(result.document.id, true)
+      if (alive.current) setNotice('已另存为本地副本 · 版本 ' + result.document.revision)
     }
     async function receive() {
       if (!editor.current || !documentRef.current || operation.current || savePromise.current) return
@@ -179,7 +215,7 @@
         if (incomingRevision > documentRef.current.revision) {
           if (dirtyRef.current) {
             setExternalRevision(incomingRevision)
-            setError('Agent 已保存更新版本。本地还有未保存编辑，请先下载保留本地副本，再载入最新版本。')
+            setError('Agent 已保存更新版本。本地还有未保存编辑，可「另存为副本」保留本地内容，或载入最新版本。')
           } else await open(documentRef.current.id)
         }
         for (const row of result.items || []) {
@@ -201,7 +237,7 @@
       const blur = () => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }
       const beforeUnload = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = '' } }
       window.addEventListener('blur', blur); window.addEventListener('beforeunload', beforeUnload)
-      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); editor.current?.destroy() }
+      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
     }, [])
     async function decide(row, decision) {
       operation.current = true
@@ -229,8 +265,16 @@
     const before = row => row.deletedText ?? row.replacement?.deleted?.excerpt ?? ''
     const after = row => row.insertedText ?? row.replacement?.inserted?.excerpt ?? ''
     const reviewRows = groupAgentChanges(native, proposals)
-    const resolvedRows = [...history, ...proposals.filter(row => ['accepted', 'rejected'].includes(row.status) && !history.some(item => item.proposalId === row.id)).map(row => ({ id: 'resolved-' + row.id, author: row.author, deletedText: row.before, insertedText: row.after, decision: row.status === 'accepted' ? 'accept' : 'reject' }))]
-    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅')),
+    const resolvedRows = [...history, ...proposals.filter(row => ['accepted', 'rejected'].includes(row.status) && !history.some(item => item.proposalId === row.id)).map(row => ({ id: 'resolved-' + row.id, author: row.author, deletedText: row.before, insertedText: row.after, paragraphIndex: row.paragraphIndex, baseRevision: row.base_revision ?? row.revision, decision: row.status === 'accepted' ? 'accept' : 'reject' }))]
+    const cardLocation = row => {
+      const parts = []
+      if (row.paragraphIndex != null && row.paragraphIndex >= 0) parts.push('第 ' + (row.paragraphIndex + 1) + ' 段')
+      const rev = row.baseRevision ?? current?.revision
+      if (rev != null) parts.push('基于版本 ' + rev)
+      return parts.join(' · ')
+    }
+    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅')),
+      cardLocation(row) && h('div', { className: 'jd-change-loc' }, cardLocation(row)),
       h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, before(row) || (row.type === 'insert' ? '（插入）' : '（格式或结构修订）'))), h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, after(row) || (row.type === 'delete' ? '（删除）' : row.excerpt || '（格式或结构修订）'))),
       !resolved && h('div', { className: 'jd-actions' }, button('定位', () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button('接受', () => act(() => decide(row, 'accept'))), button('拒绝', () => act(() => decide(row, 'reject')))))
     return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
@@ -240,9 +284,9 @@
       h('input', { type: 'file', accept: '.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => { if (dirtyRef.current) await save(); const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) }); await refresh(); await open(result.document.id) }); event.target.value = '' } }),
       h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => /\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id }, item.title)))), button('打开', () => act(() => open(selected)), { disabled: busy || !selected }),
         current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { setMode(event.target.value); editor.current.setMode(event.target.value) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
-      error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && button('载入最新版本 ' + externalRevision, () => {
+      error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
         if (!dirtyRef.current || confirm('载入最新版本会放弃尚未保存的本地编辑。请先下载 DOCX 保留副本。确认载入？')) act(() => open(documentRef.current.id, true))
-      }), notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      })), notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
       h('section', { className: 'jd-stage', 'aria-label': '模板暂存' },
         office && !(office.candidates || []).some(row => row.status === 'available') && h('div', { className: 'jd-office', role: 'status' },
           h('span', null, office.reason || '未检测到可用的 LibreOffice'),
@@ -277,8 +321,8 @@
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
-  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small{color:var(--ds-text-muted);font-size:12px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, apply(ctx) {
+  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

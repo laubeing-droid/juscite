@@ -143,6 +143,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
       if (input.edits.some(value => !value || typeof value.find !== 'string' || typeof value.replace !== 'string')) fail('每条修改都需要find/replace文本')
       const result = await applyTrackedEdits(readBytes(document), input.edits, { author: input.author || 'Juscite Agent' })
+      if (exec.signal?.aborted) return { ok: true, document, revision: document.revision, status: 'cancelled', changes: [], errors: [] }
       if (!result.changes.length) return { ok: true, document, revision: document.revision, status: 'not_applied', changes: [], errors: result.errors }
       const saved = save({ documentId: document.id, expectedRevision: input.expected_revision, contentBase64: result.bytes.toString('base64'),
         note: 'Agent定向修订', changes: result.changes.map(change => ({ before: change.deletedText, after: change.insertedText,

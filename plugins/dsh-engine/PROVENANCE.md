@@ -941,3 +941,15 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   正式列表、重启一致性、DROP TABLE 具名 DB 失败）+ 直驱状态机（受控解析延迟
   复现「解析完成前替换」晚回过滤+中断自愈+retry 换代次）+ convert 真链不回归。
 
+## docs 包 P03-W01（原 DOCX 完整编辑与 Agent 实时修改侧栏，2026-12-09）
+
+- 主体为产品仓现有在制品 `plugins/dsh-engine/docs/client/docs-client.js`（由 PREP-01 从 `client/index.js` 迁移，不重写编辑器，OnlyOffice 7.4.1 原件整包见 `docs/client/vendor/onlyoffice/SOURCE.json`）与 `plugins/dsh-engine/docs/docx.js`（Mike tracked-changes 引擎）。
+- 本包三处补齐与来源登记（成员原账来源线索逐条保留）：
+  - A0053：`review-anchor frontend/src/app/components/assistant/EditCard.tsx:65`（保留当前原生决定，不取 DOM 突变算法）。
+  - A0056：`review-anchor frontend/src/app/hooks/useFetchDocxBytes.ts:14`（逻辑适配：`docs-client.js` 补模块级 `documentId:revision` 字节缓存 `fetchDocxOpen`/`invalidateDocxBytesCache`，共享在途请求、失败清在途可重试、换文书/卸载释放旧缓存、编辑器内未保存字节不被旧响应覆盖）。
+  - A0071：`response-schema lib/response-schema_doc_web/router.ex:365`（沿用当前 `docx/import|open|save`，不移植有损转换）。
+  - A0077：`doc-worker out-tests/main/services/onlyoffice-local-server.js:1-40 + resources/onlyoffice/`（按 `DOCS-ONLYOFFICE-PRESERVE-01` 保留现 OnlyOffice 编辑器与 `docs-writing` 插槽，更新 `docs/README.md`）。
+  - A0122：`review-anchor backend/src/lib/docxTrackedChanges.ts:787`（沿用当前 Mike 完整库，不并列第二修改器）。
+- 具体改动：`docs/docx.js` `edit()` 在 `await applyTrackedEdits` 之后、`save` 之前检查 `exec.signal?.aborted`，已取消则返回 `{ ok: true, document, revision, status: 'cancelled', changes: [], errors: [] }` 不写库不升版；`docs/client/docs-client.js` 补冲突「另存为副本」按钮、修改卡段落序号与所基于版本显示、A0056 模块级字节缓存；`docs/README.md` 更新为反映 OnlyOffice 原件编辑与 Agent 侧栏入口及复杂对象边界；`docs/client/index.js` 由 `build-dsh-client.mjs` 重新构建。
+
+
