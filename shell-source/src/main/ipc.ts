@@ -13,7 +13,7 @@
  * which is acceptable but harder to triage; we register all 112 so the failure
  * names the channel and the batch.
  */
-import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent, type Session } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type Session } from 'electron';
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -71,6 +71,7 @@ export interface ShellContext {
   /** 批6-02（issue #16）：白名单诊断包采集器（ring 闭集，见 diagnostics.ts）。 */
   diagnostics: DiagnosticsHub;
   getMainWindow(): BrowserWindow | null;
+  mainWindowId?: number;
   broadcast(channel: EventChannel, payload: unknown): void;
 }
 
@@ -973,7 +974,11 @@ export function registerIpc(ctx: ShellContext): {
     if (handler) restored.push(channel);
     else stubbed.push(channel);
 
-    ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, payload: unknown) => {
+    ipcMain.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {
+      const host = BrowserWindow.fromWebContents(event.sender);
+      if (!host || host.id !== ctx.mainWindowId || event.senderFrame !== event.sender.mainFrame) {
+        throw new Error('ipc_sender_rejected: ' + channel);
+      }
       if (!handler) throw new NotImplementedError(channel);
       if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);

@@ -14,11 +14,19 @@
  *   - file/git/editor/log/updater IPC families
  *   - six desktop capabilities as addressable primitives (host.* in the runtime
  *     capability registry calls back into these)
+ *
+ * 来源登记（P07-W09 / K0039）：
+ *   - 来源仓库与版本：juscite-channel-261205-v0.4.2（无许可文件／未授予复制权，按业主 2026-12-08 照搬决定；不标宽许可）
+ *   - 原文件路径：source/dist-electron/navGuard.js（isAllowedNavigationUrl）
+ *   - 改动说明：内联为本文件单处函数 isAllowedNavigation(url, rendererRoot, devServerUrl?)，
+ *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
+ *     并接入 createMainWindow 的 will-navigate 守卫；同时维护 ShellContext.mainWindowId 供 ipc.ts 发送方校验使用。
  */
 import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session } from 'electron';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import type { EventChannel } from '../shared/channels.js';
 import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
 import { LogSink } from './logs.js';
@@ -35,7 +43,7 @@ import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
-import { registerIpc, registerShellLog } from './ipc.js';
+import { registerIpc, registerShellLog, type ShellContext } from './ipc.js';
 import { bindTrayInstance, disposeTrayStatus } from './tray-status.js';
 import { importTemplatesOnce } from './template-library.js';
 import {
@@ -56,6 +64,7 @@ const WINDOW_MIN_WIDTH = 900;
 const WINDOW_MIN_HEIGHT = 640;
 
 let mainWindow: BrowserWindow | null = null;
+let ctx: ShellContext | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 
@@ -324,6 +333,44 @@ function resolveRendererIndex(): string {
   return candidates[1]!;
 }
 
+/**
+ * Renderer navigation guard (P07-W09 / K0039).
+ * Inlined from juscite-channel-261205-v0.4.2 `source/dist-electron/navGuard.js` (`isAllowedNavigationUrl`):
+ * normalizes `file://` URLs via `fileURLToPath` + `resolve` and requires path containment inside
+ * `rendererRoot` with a `sep` boundary (blocks sibling-prefix bypasses and encoded traversal).
+ * Non-file URLs return false unless an explicit http(s) `devServerUrl` matches origin.
+ */
+export function isAllowedNavigation(url: string, rendererRoot: string, devServerUrl?: string): boolean {
+  if (devServerUrl) {
+    try {
+      const target = new URL(url);
+      const dev = new URL(devServerUrl);
+      if ((dev.protocol === 'http:' || dev.protocol === 'https:') && target.origin === dev.origin) return true;
+    } catch {
+      return false;
+    }
+  }
+  if (!url.startsWith('file://') || !rendererRoot) return false;
+  let targetPath: string;
+  let rootPath: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'file:') return false;
+    targetPath = resolve(fileURLToPath(parsed));
+    rootPath = resolve(rendererRoot);
+  } catch {
+    return false;
+  }
+  if (process.platform === 'win32') {
+    const normalizedTarget = targetPath.toLowerCase();
+    const normalizedRoot = rootPath.toLowerCase();
+    const prefix = normalizedRoot.endsWith(sep) ? normalizedRoot : normalizedRoot + sep;
+    return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(prefix);
+  }
+  const prefix = rootPath.endsWith(sep) ? rootPath : rootPath + sep;
+  return targetPath === rootPath || targetPath.startsWith(prefix);
+}
+
 function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow {
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
@@ -349,6 +396,7 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
       webSecurity: true
     }
   });
+  if (ctx) ctx.mainWindowId = window.id;
 
   // Navigation guards: the renderer may not navigate away or spawn windows.
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -357,8 +405,8 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
   });
   window.webContents.on('will-navigate', (event, url) => {
     const target = resolveRendererIndex();
-    const allowed = url.startsWith('file://') && target !== '';
-    if (!allowed) event.preventDefault();
+    const root = target ? dirname(target) : '';
+    if (!root || !isAllowedNavigation(url, root)) event.preventDefault();
   });
   window.webContents.on('did-fail-load', (...args: unknown[]) => {
     logs.append({ category: 'window', message: 'renderer failed to load', detail: args });
@@ -403,6 +451,7 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
     }
   });
   window.on('closed', () => {
+    if (ctx && ctx.mainWindowId === window.id) ctx.mainWindowId = undefined;
     mainWindow = null;
   });
 
@@ -562,7 +611,7 @@ async function bootstrap(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   gateSession(session.defaultSession);
 
-  const { restored, stubbed } = registerIpc({
+  ctx = {
     settings,
     secrets,
     logs,
@@ -580,7 +629,8 @@ async function bootstrap(): Promise<void> {
     diagnostics,
     getMainWindow: () => mainWindow,
     broadcast
-  });
+  };
+  const { restored, stubbed } = registerIpc(ctx);
   logs.append({
     category: 'boot',
     message: `IPC bound: restored=${restored.length} stubbed=${stubbed.length}`

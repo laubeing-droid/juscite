@@ -963,4 +963,14 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   - A0122：`review-anchor backend/src/lib/docxTrackedChanges.ts:787`（沿用当前 Mike 完整库，不并列第二修改器）。
 - 具体改动：`docs/docx.js` `edit()` 在 `await applyTrackedEdits` 之后、`save` 之前检查 `exec.signal?.aborted`，已取消则返回 `{ ok: true, document, revision, status: 'cancelled', changes: [], errors: [] }` 不写库不升版；`docs/client/docs-client.js` 补冲突「另存为副本」按钮、修改卡段落序号与所基于版本显示、A0056 模块级字节缓存；`docs/README.md` 更新为反映 OnlyOffice 原件编辑与 Agent 侧栏入口及复杂对象边界；`docs/client/index.js` 由 `build-dsh-client.mjs` 重新构建。
 
+## P07-W09 壳系统面 A（IPC 白名单闸、导航守卫、工具审批与失败诊断，2026-12-09）
+
+- **导航守卫（K0039）**：
+  - 来源仓库与版本：`juscite-channel-261205-v0.4.2`（无许可文件／未授予复制权，NONE；仓库根与被复制目录均无 LICENSE/NOTICE/AUTHOR 原件可迁，不设 LICENSE.txt、不标任何宽许可；按业主 2026-12-08「单一来源原件照搬」决定取材）。
+  - 原文件路径：`source/dist-electron/navGuard.js`（`isAllowedNavigationUrl`）。
+  - 目标文件与改动：`shell-source/src/main/index.ts` 内联为单处函数 `isAllowedNavigation(url, rendererRoot, devServerUrl?)`（不另拆 Helper 文件），`file://` 路径改经 `node:url` `fileURLToPath` + `path.resolve` 归一化后按 `path.sep` 边界（Windows 大小写归一）做 `rendererRoot` 目录 containment 校验，防止同名前缀绕过与 `%2e%2e`/`%2f`/`%5c` 编码越界；未传 `devServerUrl` 时非 `file://` 协议返回 `false`；并接入 `createMainWindow` 的 `will-navigate` 回调（保留既有 `setWindowOpenHandler` `shell.openExternal` 外开）。
+- **IPC 发送方校验（K0037）**：本仓新写，`shell-source/src/main/ipc.ts` `ShellContext.mainWindowId` + `registerIpc` 入口在 `checkAccess` 之前校 `BrowserWindow.fromWebContents(event.sender)`、`host.id === ctx.mainWindowId`、`event.senderFrame === event.sender.mainFrame`，不符即抛 `ipc_sender_rejected: <channel>`；`shell-source/src/main/index.ts` 在 `createMainWindow` 赋 `ctx.mainWindowId = window.id`、`closed` 时清空。
+- **随包验收无改动件**：`shell-source/src/main/diagnostics.ts`（K0337/K0536）、`shell-source/src/main/logs.ts`（K0419）、`runtime/src/tools/pi-tool-catalog.ts`（K0200）、`runtime/src/server/approval-gate.ts`（K0200/K0009）、`shell-source/src/preload/index.ts`（K0013）与 DSH 宿主面（K0529/U0093）均未改动，随本包在 `probes/absorb-P07.suite.mjs` `P07-W09` 段统一验收。
+
+
 
