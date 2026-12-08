@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite schedule-links Host half: case ↔ native automation-task link store (idempotent), the native ctx.schedule task list mapping, the case_schedule_list / schedule_link / schedule_unlink model tools, the same-origin HTTP API used by the Client case schedule tab, and (日程待办域搬迁 2026-11-25) the schedule-board face taken over from the retired runtime juscite.schedule.board module (events CRUD + reminder dedup ledger + deadline arithmetic; zero data migration over the runtime module DB).",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/schedule-links/client/schedule-client-source.js @juscite/dsh-schedule-links/client plugins/dsh-engine/schedule-links/client/schedule-client.js" },
   "exports": {
     ".": "./index.js",
     "./client": "./client/schedule-client.js",

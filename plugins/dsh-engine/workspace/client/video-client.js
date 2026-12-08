@@ -1,5 +1,4 @@
 /* Independent page, composed by the existing workspace client entry. No native IPC is added. */
-window.__ModuleLoader__.load({ id: '@juscite/dsh-workspace/video-client', factory: function (require) {
   const React = require('react'), h = React.createElement
   const { useState, useEffect, useRef } = React
   const localSources = new Map()
@@ -82,5 +81,4 @@ window.__ModuleLoader__.load({ id: '@juscite/dsh-workspace/video-client', factor
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-video', id: 'workspace-video', scope: 'application', category: 'materials', label: '视频提取', order: 7 }, props => h(VideoPage, props))
   }
-  return { registerVideoPage }
-} })
+export { registerVideoPage }

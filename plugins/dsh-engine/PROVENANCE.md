@@ -867,3 +867,10 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 ## #126 后续来源核验收据（2026-12-04）
 
 原63行（25基准+38LPR）的官方数值及实际选率日期逐行核验、历史JC侧来源核验工序到当前P calc的承接，见[来源核验档](../../docs/absorption/104-calc-domain/rate-source-review-20261204.md)及[63行记录](../../docs/absorption/104-calc-domain/rate-source-review-63.csv)。原#113建包状态保留为历史；本档为数值事实与来源/覆盖注记，不声称执行JC正式RuleV4打包或新增签名。`legal_applicability_verified:false`维持；同时代原公告及首次公布日期的独立UNKNOWN不抹去。
+
+## 公共准备 PREP-01：legal/client channel 法规库视图提取件（2026-12-09）
+
+- `legal/client/law-library-view.js` = 本机安装 channel 桌面客户端 renderer bundle 的 AST 闭包提取件**逐字节照搬**（54,825 字节，`diff` 逐字节等值实测）。根符号 `mk` 导出为 `LawLibraryView`，28 个 binding 闭包整体，业务零改写。
+- 提取登记：`legal/client/law-library-view.js.source.json`（originalFormatted=补读源码/channel-renderer-readable.js，external=react/react-jsx-runtime，bindings 明细在档）；提取工具=方案目录 `.work/extract_channel_view.cjs`；提取后真 React SSR 等值探针 `补读源码/channel-law-view-probe.json` passed=true。
+- 来源为闭源桌面应用观察件：无 LICENSE/NOTICE/AUTHOR 原件可迁，`legal/client/` 不设 LICENSE.txt，不标任何宽许可；来源与后续接线（K0074 lawApi / P05-W05 CSS 作用域 / A1092 控制台工具栏）逐条见 `legal/client/SOURCE.md`。
+- `legal/client/legal-client.js` 本仓新写（PREP-01 源入口）；产物 `legal/client/index.js` 只由 `packaging/scripts/build-dsh-client.mjs` 生成（模块 ID `@juscite/dsh-legal/client`），不手改。

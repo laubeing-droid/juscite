@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite knowledge Host half: hosts the vendored TencentDB-Agent-Memory MemoryKnowledge (KS) sidecar as a self-owned child process; model tools knowledge_ingest/search/read_page/list_pages/status/migrate via ctx.tools.register. Batch 3 = KS lifecycle (spawn/probe/dispose) + tool face + row-config LLM env injection (U5). Batch 6 = shell UI client half (exports ./client, sidebar.pages slot) + six G2 routes under /api/juscite-knowledge/* as the client bundle's backend channel.",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/knowledge/client/knowledge-client-source.js juscite-knowledge-client plugins/dsh-engine/knowledge/client/knowledge-client.js" },
   "exports": {
     ".": "./index.js",
     "./client": "./client/knowledge-client.js",

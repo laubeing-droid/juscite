@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite skills Host half: install/uninstall/import/custom-edit legal SKILL.md packages into $DSH_HOME/skills (the directory DSH's native skill tool scans), with a trash/restore path and the same-origin HTTP API used by the Client panel; plus the runtime skill-catalog takeover face (discovery/search/load/install quartet + D3 injection + custom skills trash, 2026-11-25 domain migration).",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/skills/client-source.js @juscite/dsh-skills/client plugins/dsh-engine/skills/client.js" },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -14,6 +15,7 @@
   "files": [
     "index.js",
     "client.js",
+    "client-source.js",
     "catalog.js",
     "zip.mjs",
     "cordis.patch.yml",

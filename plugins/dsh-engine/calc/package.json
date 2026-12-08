@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite calculators, local fee ledger and business statistics: existing Q03/JC adapters, integer-cents arithmetic, issuer-verified LPR, worksheets and application pages.",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/calc/client/calc-client-source.js @juscite/dsh-calc/client plugins/dsh-engine/calc/client/calc-client.js" },
   "exports": {
     ".": "./index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",

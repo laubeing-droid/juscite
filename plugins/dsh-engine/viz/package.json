@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite local timeline, period, relation and flow diagrams. Three existing tools, five plugin HTTP routes, structured customer UI, capacity-first source fidelity and seven deterministic export formats including editable PPTX/VSDX.",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/viz/client-source.js @juscite/dsh-viz/client plugins/dsh-engine/viz/client.js" },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -18,6 +19,7 @@
     "visio.js",
     "editable-worker.py",
     "client.js",
+    "client-source.js",
     "cordis.patch.yml",
     "README.md"
   ],

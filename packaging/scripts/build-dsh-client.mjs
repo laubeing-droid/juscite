@@ -1,0 +1,33 @@
+/** Reuse esbuild already used by the shell; build-only, no runtime loader. */
+import { createRequire } from 'node:module'
+import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+// In product: packaging/scripts/build-dsh-client.mjs -> existing shell toolchain.
+const repositoryRoot = process.env.JUSCITE_BUILD_REPO || resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const { build } = createRequire(resolve(repositoryRoot, 'shell-source/package.json'))('esbuild')
+export async function buildPluginClient(entry, id, destination) {
+  const result = await build({
+    entryPoints: [resolve(entry)], outfile: resolve(destination), bundle: true, write: false,
+    format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic', splitting: false,
+    external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react'],
+    define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
+    loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
+    minify: false, metafile: true,
+  })
+  const js = result.outputFiles.find(f => f.path.endsWith('.js')).text
+  const css = result.outputFiles.filter(f => f.path.endsWith('.css')).map(f => f.text).join('\n')
+  const cssLifecycle = css ? `const __apply=__plugin.apply;__plugin.apply=function(ctx){ctx.effect(()=>{const style=document.createElement('style');style.dataset.plugin=${JSON.stringify(id)};style.textContent=${JSON.stringify(css)};document.head.appendChild(style);return()=>style.remove()},undefined,'application');return __apply?.call(this,ctx)};` : ''
+  const script = `window.__ModuleLoader__.load({id:${JSON.stringify(id)},factory:(require)=>{var module={exports:{}},exports=module.exports;
+${js}
+const __plugin=module.exports.default??module.exports;${cssLifecycle}return __plugin;}});
+`
+  await mkdir(dirname(resolve(destination)), { recursive: true })
+  await writeFile(destination, script)
+  return { inputs: Object.keys(result.metafile.inputs), output: resolve(destination), cssInlined: Boolean(css), external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react'] }
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [entry,id,destination] = process.argv.slice(2)
+  if (!entry || !id || !destination) throw new Error('node build-dsh-client.mjs <entry> <module-id> <output>')
+  console.log(JSON.stringify(await buildPluginClient(entry,id,destination)))
+}

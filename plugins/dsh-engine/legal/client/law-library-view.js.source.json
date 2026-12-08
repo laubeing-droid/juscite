@@ -1,0 +1,245 @@
+{
+  "originalFormatted": "<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/channel-renderer-readable.js",
+  "root": "mk",
+  "exports": "LawLibraryView",
+  "external": [
+    "o",
+    "t"
+  ],
+  "bindings": [
+    {
+      "name": "mk",
+      "begin": 11403,
+      "end": 11539
+    },
+    {
+      "name": "dk",
+      "begin": 11357,
+      "end": 11364
+    },
+    {
+      "name": "mt",
+      "begin": 5562,
+      "end": 5564
+    },
+    {
+      "name": "ev",
+      "begin": 11356,
+      "end": 11356
+    },
+    {
+      "name": "hk",
+      "begin": 11397,
+      "end": 11399
+    },
+    {
+      "name": "oi",
+      "begin": 11365,
+      "end": 11367
+    },
+    {
+      "name": "Os",
+      "begin": 7514,
+      "end": 7564
+    },
+    {
+      "name": "w",
+      "begin": 5524,
+      "end": 5527
+    },
+    {
+      "name": "ck",
+      "begin": 11356,
+      "end": 11356
+    },
+    {
+      "name": "Bm",
+      "begin": 11394,
+      "end": 11396
+    },
+    {
+      "name": "Sr",
+      "begin": 11356,
+      "end": 11356
+    },
+    {
+      "name": "tv",
+      "begin": 11356,
+      "end": 11356
+    },
+    {
+      "name": "Cr",
+      "begin": 11400,
+      "end": 11402
+    },
+    {
+      "name": "nv",
+      "begin": 11372,
+      "end": 11385
+    },
+    {
+      "name": "Yj",
+      "begin": 5686,
+      "end": 5688
+    },
+    {
+      "name": "Nm",
+      "begin": 7510,
+      "end": 7513
+    },
+    {
+      "name": "sm",
+      "begin": 5523,
+      "end": 5523
+    },
+    {
+      "name": "sv",
+      "begin": 11386,
+      "end": 11393
+    },
+    {
+      "name": "uk",
+      "begin": 11368,
+      "end": 11371
+    },
+    {
+      "name": "Vj",
+      "begin": 5681,
+      "end": 5685
+    },
+    {
+      "name": "Ad",
+      "begin": 5663,
+      "end": 5663
+    },
+    {
+      "name": "ol",
+      "begin": 5664,
+      "end": 5664
+    },
+    {
+      "name": "rm",
+      "begin": 5678,
+      "end": 5680
+    },
+    {
+      "name": "xl",
+      "begin": 5666,
+      "end": 5677
+    },
+    {
+      "name": "lm",
+      "begin": 5665,
+      "end": 5665
+    },
+    {
+      "name": "qj",
+      "begin": 5651,
+      "end": 5662
+    },
+    {
+      "name": "ci",
+      "begin": 5645,
+      "end": 5647
+    },
+    {
+      "name": "$d",
+      "begin": 5644,
+      "end": 5644
+    }
+  ],
+  "edges": {
+    "mk": [
+      "o",
+      "dk",
+      "mt",
+      "ev",
+      "hk",
+      "oi",
+      "t",
+      "Os",
+      "w",
+      "ck",
+      "Bm",
+      "Sr",
+      "tv",
+      "Cr"
+    ],
+    "dk": [
+      "ev",
+      "tv"
+    ],
+    "mt": [],
+    "ev": [],
+    "hk": [
+      "nv"
+    ],
+    "oi": [],
+    "Os": [
+      "Yj",
+      "o",
+      "t",
+      "Nm"
+    ],
+    "w": [
+      "sm",
+      "t"
+    ],
+    "ck": [],
+    "Bm": [
+      "t",
+      "sv"
+    ],
+    "Sr": [],
+    "tv": [],
+    "Cr": [
+      "t",
+      "sv"
+    ],
+    "nv": [
+      "uk"
+    ],
+    "Yj": [
+      "o",
+      "Vj",
+      "Ad"
+    ],
+    "Nm": [
+      "o",
+      "t",
+      "w"
+    ],
+    "sm": [],
+    "sv": [
+      "nv",
+      "t"
+    ],
+    "uk": [],
+    "Vj": [
+      "ol",
+      "rm",
+      "xl"
+    ],
+    "Ad": [],
+    "ol": [],
+    "rm": [
+      "xl"
+    ],
+    "xl": [
+      "lm",
+      "qj",
+      "Ad",
+      "ol"
+    ],
+    "lm": [],
+    "qj": [
+      "ci"
+    ],
+    "ci": [
+      "$d"
+    ],
+    "$d": []
+  },
+  "bodyCopiedWithoutBusinessEdits": true,
+  "productCodeChanged": false
+}

@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite案件域插件：案件、案源、咨询、非诉、当事人与利冲突、邮件、快递及人审来件。复用原案件/客户/证据库，任务、期限、庭期与费用由各既有拥有者保存。",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/cases/client/cases-client-source.js @juscite/dsh-cases/client plugins/dsh-engine/cases/client/cases-client.js" },
   "exports": {
     ".": "./index.js",
     "./client": "./client/cases-client.js",

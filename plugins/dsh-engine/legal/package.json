@@ -5,8 +5,10 @@
   "type": "module",
   "description": "Juscite legal Host half: CSV export formula-injection guard (tabularExportGuard) as a model tool — any line lead (after zero-width/leading-whitespace strip, fullwidth-to-ASCII fold) in the = + - @ \\t \\r closed set gets a leading apostrophe escape; own numeric amounts pass through untouched (ledger rule: amounts never float); zero rewriting beyond the apostrophe.",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/legal/client/legal-client.js @juscite/dsh-legal/client plugins/dsh-engine/legal/client/index.js" },
   "exports": {
     ".": "./index.js",
+    "./client": "./client/index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -15,6 +17,7 @@
     "reference-materials.js",
     "reference-materials.json",
     "tabular-export-guard.mjs",
+    "client",
     "cordis.patch.yml",
     "README.md"
   ],

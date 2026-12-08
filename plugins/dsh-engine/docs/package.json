@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite docs Host half: document templates, document shelf, deterministic OOXML comments, contract comparison, judgment extraction and evidence catalogs, exposed through model tools and the authenticated same-origin docs API.",
   "main": "index.js",
+  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/docs/client/docs-client.js @juscite/dsh-docs/client plugins/dsh-engine/docs/client/index.js" },
   "exports": {
     ".": "./index.js",
     "./client": "./client/index.js",
@@ -21,6 +22,7 @@
     "upstream",
     "judgment-patterns.json",
     "client/index.js",
+    "client/docs-client.js",
     "client/vendor",
     "cordis.patch.yml",
     "README.md"
