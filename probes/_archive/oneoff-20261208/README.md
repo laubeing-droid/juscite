@@ -68,17 +68,18 @@
 | A3 模型选择 | probe-b7-models | probe-regress-servedmodel、probe-a1-model-face、probe-bug-bh15 | 未发现 |
 | A6 审批流 | probe-b2-a6-approval | probe-approvals、probe-s3-serialized-tools、probe-b2-dsh-plugin-host、probe-52-approval-finalize-converge | 未发现 |
 | A7 用户输入追问 | probe-b2-a7-questions | probe-approvals、probe-b2-dsh-plugin-host、probe-s3-serialized-tools | 未发现 |
-| A8 子代理委派 | probe-b7-delegation | probe-s3-serialized-tools、probe-b2-a4-threadops | child 事件→子会话可见 |
+| A8 子代理委派 | probe-b7-delegation | probe-s3-serialized-tools、probe-b2-a4-threadops、probe-faces-b6-a8-c1-c4（§B） | 原缺「child 事件→子会话可见」，已由新守卫接住 |
 | A9 计划模式 | probe-b7-plan | probe-b2-a4-threadops、probe-r1b-contract-full | 未发现 |
 | B1 内置工具 | probe-b3-mcp、probe-b3-tools-doc、probe-b3-tools-compliance（同行的技能探针现役） | probe-b3-tools-skills、probe-bug-bh06、probe-s3-serialized-tools、probe-b2-a4-threadops | 未发现 |
 | B5 MCP 工具 | probe-b3-pkulaw、probe-b3-tools-firstparty | probe-c3-mcp-center、probe-b7-10-mcp-lazy、probe-mcp-sdk-lazy-loading、probe-b2-a4-threadops、probe-71-law-batch-limit、probe-b7-06-conflict-kernel | 未发现 |
-| B6 工具结果流式 | probe-b6-stream | probe-host-route-table（仅路由在册） | 工具结果部分输出的行为面（实现仍在 `runtime/src/server/tool-stream.ts`） |
-| C1 记忆 | probe-b5-c1-memory | probe-deferred-stubs、probe-host-route-table、probe-b2-a4-threadops | 增删改与 Scope／Category 行为 |
-| C4 附件 | probe-b6-c4-attachments | probe-bug-bh21、probe-b10-security、probe-60-attachment-hardcap-converge、probe-deferred-stubs | 图片尺寸、textFallback、内容读取 |
+| B6 工具结果流式 | probe-b6-stream | probe-host-route-table（路由在册）、probe-faces-b6-a8-c1-c4（§A 行为面） | 原缺工具结果部分输出的行为面，已由新守卫接住（实现仍在 `runtime/src/server/tool-stream.ts`） |
+| C1 记忆 | probe-b5-c1-memory | probe-deferred-stubs、probe-host-route-table、probe-b2-a4-threadops、probe-faces-b6-a8-c1-c4（§C） | 原缺增删改与 Scope／Category 行为，已由新守卫接住 |
+| C4 附件 | probe-b6-c4-attachments | probe-bug-bh21、probe-b10-security、probe-60-attachment-hardcap-converge、probe-deferred-stubs、probe-faces-b6-a8-c1-c4（§D） | 原缺图片尺寸、textFallback、内容读取，已由新守卫接住 |
 | K1 上游模型列表 | probe-b7-models | probe-a1-model-face、probe-136-native-ipc | 未发现 |
 
 「未见现役断言」是 2026-12-08 按关键词检索现役探针源码得出的，没有逐支通读，也没有逐条比对原取证探针的 18~56 条断言。
-要补这些面的守卫属于新写探针，另行安排。影响列的标记（✔）与统计行没有改。
+其中四个面（A8 子会话可见、B6 工具结果部分输出、C1 增删改与 Scope／Category、C4 图片尺寸／textFallback／内容读取）同日由新写的 `probes/probe-faces-b6-a8-c1-c4.mjs` 接住：一支探针四段共 60 项断言，按现行实现重写，不是把原取证探针搬回来（原探针起停的是旧后端）。跑法：`node probes/probe-faces-b6-a8-c1-c4.mjs`，全绿 exit 0。
+它没接的原断言：起停旧后端子进程的面（stdio MCP 进程、spawned runtime 的 env 开关）、审批卡片与工具执行的联门（现役 probe-approvals／probe-s3-serialized-tools 在守）、内核侧 prompt 实参与 file parts（要真 Pi 委托）。影响列的标记（✔）与统计行没有改。
 
 ## 没挪的一次性探针（仍在 `probes/` 顶层）
 

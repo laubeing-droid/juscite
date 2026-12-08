@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 292,
+  "total": 293,
   "counts": {
     "门禁": 7,
     "复现": 2,
-    "守卫": 262,
+    "守卫": 263,
     "一次性": 2,
     "视觉": 12
   },
@@ -2713,6 +2713,17 @@
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-faces-b6-a8-c1-c4.mjs",
+      "name": "probe-faces-b6-a8-c1-c4.mjs",
+      "title": "换核后失守四面的回归守卫（2026-12-08 探针存量清理补位）。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": "node probes/probe-faces-b6-a8-c1-c4.mjs（全绿 exit 0；破线 exit 1）",
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
