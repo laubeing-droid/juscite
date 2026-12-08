@@ -51,7 +51,7 @@ try {
   check('M1', '真实 DSH 挂载 docs 插件', report.length === 1 && report[0].module === moduleId && report[0].status === 'started')
   check('M2', '三个新工具 EXACT-NAME 出线', ['docx_comments', 'contract_compare', 'judgment_extract'].every((name) => names.includes(name)))
   check('M3', '新增工具均保持 on-request 审批合同', ['docx_comments', 'contract_compare', 'judgment_extract'].every((name) => policies.some(([key, value]) => key === name && value === 'on-request')))
-  check('M4', 'docs 工具全集 24 件', host.moduleHost().toolsOf(moduleId).length === 24)
+  check('M4', 'docs 工具全集 26 件（含原件读写）', host.moduleHost().toolsOf(moduleId).length === 26)
   const fixture = join(root, '合同原件.docx')
   const createFixture = spawnSync('py', ['-3', '-c', `
 import sys

@@ -339,6 +339,36 @@ export function Workbench(): ReactElement {
   const navigationTarget = useChatStore(state => state.navigationTarget)
   const setApplicationPage = useChatStore(state => state.openApplicationPage)
   const applicationPages = useSlotEntries('sidebar.pages')
+  const [openedApplicationEditors, setOpenedApplicationEditors] = useState<string[]>([])
+  const currentApplicationEntry = applicationPages.find(entry => entry.decl.key === applicationPage)
+  if (applicationPage && currentApplicationEntry?.decl.keepAlive && !openedApplicationEditors.includes(applicationPage)) {
+    setOpenedApplicationEditors([...openedApplicationEditors, applicationPage])
+  }
+  const retainedApplicationEditors = openedApplicationEditors.filter(key => applicationPages.some(entry => entry.decl.key === key && entry.decl.keepAlive))
+  const renderApplicationPage = (key: string, retained = false) => (
+    <div key={key} className="ds-no-drag flex min-h-0 flex-1 flex-col" data-application-page={key}
+      hidden={retained && applicationPage !== key} style={retained && applicationPage !== key ? { display: 'none' } : undefined}>
+      <div className="flex shrink-0 items-center justify-between border-b border-ds-border px-4 py-2">
+        <button type="button" onClick={() => setApplicationPage(null)} className="rounded px-2 py-1 text-[13px] hover:bg-ds-hover">返回工作台</button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <SlotOutlet slot="sidebar.pages" keyedValue={key} ownerProps={{ activeThreadId, navigationTarget: applicationPage === key ? navigationTarget : undefined, onNavigateApplication: setApplicationPage,
+          onAskAgent: async (text: string) => {
+            if (!useChatStore.getState().activeThreadId) {
+              await useChatStore.getState().createThread()
+              applicationThread.current = useChatStore.getState().activeThreadId
+            }
+            const store = useChatStore.getState()
+            if (!store.activeThreadId) throw new Error('尚未建立工作对话，请检查工作文件夹与连接')
+            store.openApplicationPage(key)
+            const sideId = await store.spawnSideConversation(text, { carryContext: false })
+            if (!sideId) throw new Error(useChatStore.getState().error || '未能启动文书对话')
+            return sideId
+          },
+        }} />
+      </div>
+    </div>
+  )
   const applicationThread = useRef(activeThreadId)
   useEffect(() => {
     if (route !== 'chat' || applicationThread.current !== activeThreadId) setApplicationPage(null)
@@ -1588,15 +1618,9 @@ export function Workbench(): ReactElement {
           route === 'plugins' ? 'px-0' : ''
         }`}
       >
-        {applicationPage && applicationPages.some((entry) => entry.decl.key === applicationPage) ? (
-          <div className="ds-no-drag flex min-h-0 flex-1 flex-col" data-application-page={applicationPage}>
-            <div className="flex shrink-0 items-center justify-between border-b border-ds-border px-4 py-2">
-              <button type="button" onClick={() => setApplicationPage(null)} className="rounded px-2 py-1 text-[13px] hover:bg-ds-hover">返回工作台</button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <SlotOutlet slot="sidebar.pages" keyedValue={applicationPage} ownerProps={{ activeThreadId, navigationTarget, onNavigateApplication: setApplicationPage }} />
-            </div>
-          </div>
+        {retainedApplicationEditors.map(key => renderApplicationPage(key, true))}
+        {applicationPage && currentApplicationEntry ? (
+          currentApplicationEntry.decl.keepAlive ? null : renderApplicationPage(applicationPage)
         ) : route === 'plugins' ? (
           <>
             <div className="ds-no-drag shrink-0 px-4 pt-4">

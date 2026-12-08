@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "packageName": "@superdoc/docx-engine",
+  "distPrefix": "dist-cdn",
+  "moduleRelativePath": "docx-engine.es.js",
+  "styleRelativePath": "style.css",
+  "documentEngine": "typed",
+  "domWorkerRelativePath": "assets/dom-worker-entry-jmCbtxwg.js",
+  "reviewWorkerRelativePath": "assets/review-index-worker-entry-OnpoOWC_.js",
+  "generatedAt": "2026-12-04T16:54:03.000Z",
+  "protection": {
+    "schema": "sd-docx-engine-obfuscation/v1",
+    "tool": "javascript-obfuscator@5.4.7",
+    "optionsSha256": "77f2ed0d0f456936e9c3a02c8abe61aa1b653874439d0dfc3269467665e69d37",
+    "obfuscatedSetSha256": "3a99145f61fd0d256fc964a9a9c06b4cb1b3187330bed277a40c14b3b21e126f",
+    "entryCount": 4
+  },
+  "files": [
+    {
+      "path": "DOCX-ENGINE-LICENSE.md",
+      "sha256": "cb750acaec9e1fa7b106d326d0a7db0f3811c022048b09affc73842258419172",
+      "sizeBytes": 23717,
+      "contentType": "application/octet-stream"
+    },
+    {
+      "path": "NOTICE.md",
+      "sha256": "06cf72094a4114548a78d37c9e14d5ebbd3594347db3b05d97878a5ca6a1139a",
+      "sizeBytes": 1207,
+      "contentType": "application/octet-stream"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES",
+      "sha256": "15083bc3c086bd8a848b4ea3282555d21a422a6c48ccfc8396b66f383040214e",
+      "sizeBytes": 153036,
+      "contentType": "application/octet-stream"
+    },
+    {
+      "path": "assets/docx-zip-worker-BvT4cp6H.js",
+      "sha256": "29f8577daba4d9dfec1f9e7a60a6cc5adfe0330c9c2099216ab544e9dfa95be7",
+      "sizeBytes": 681437,
+      "contentType": "application/javascript; charset=utf-8"
+    },
+    {
+      "path": "assets/dom-worker-entry-jmCbtxwg.js",
+      "sha256": "0e54153b4e8d961b6d5672bb7b8a05f83306b79807cf26fca54c75ad47837518",
+      "sizeBytes": 374,
+      "contentType": "application/javascript; charset=utf-8"
+    },
+    {
+      "path": "assets/review-index-worker-entry-OnpoOWC_.js",
+      "sha256": "f06bc936fc06967776eab53223c777b35a1d6e7cadbc991ef47b75f6cd719039",
+      "sizeBytes": 926219,
+      "contentType": "application/javascript; charset=utf-8"
+    },
+    {
+      "path": "docx-engine.es.js",
+      "sha256": "dc94dd7d70b0b0bd2cf611c2f3705b4b045486ca98bf791cb3582bfa0d68ee6c",
+      "sizeBytes": 22336827,
+      "contentType": "application/javascript; charset=utf-8"
+    },
+    {
+      "path": "style.css",
+      "sha256": "18ab4c95bff4b4adc55aaca643c88291d0cc0e22b4e91446730fa07fd40a3486",
+      "sizeBytes": 41279,
+      "contentType": "text/css; charset=utf-8"
+    }
+  ]
+}

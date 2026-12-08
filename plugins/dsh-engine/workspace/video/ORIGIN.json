@@ -1,0 +1,301 @@
+{
+  "sourceProduct": "圆周律 doc-worker",
+  "sourceVersion": "1.3.7",
+  "sourceRoot": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\doc-worker\\juscite-doc-worker-261205-v1.3.7\\source\\out-tests",
+  "originalVideoDigestServiceLines": 1274,
+  "copiedOriginalFiles": 56,
+  "ownership": "workspace video subdomain; no runtime business module",
+  "upstreamReuse": [
+    "2fps extraction and media processing",
+    "96px pixel diff and stability grouping",
+    "OCR lane pool and failed-frame handling",
+    "chat/document alignment and ordered cross-screen deduplication",
+    "chat time anchors and coverage-gap merge",
+    "per-frame content cache and resource budget",
+    "archive Markdown and ledger projection",
+    "Aliyun Fun-ASR and Xfyun LFASR provider kernels and original tests"
+  ],
+  "localAdapters": [
+    "Electron data/config/logger paths -> workspace job context",
+    "Existing D:\\文档处理 GPU OCREngine via JSON-lines worker",
+    "Local faster-whisper installed package and pre-existing model directory; no recognition engine authored",
+    "Existing native canvas dependency; no LangChain or Electron framework dependency",
+    "File selection -> existing dsGui.getLocalFilePath; local File blob playback",
+    "runtimeRequest-authenticated text artifacts and single-JPEG JSON preview",
+    "Successful stages retained; audio segments persisted and resume after last completed segment",
+    "External providers require explicit per-job consent and existing host outbound owner callbacks"
+  ],
+  "optionalNotRun": [
+    "local experimental shadow layout model",
+    "live local visual model (no model configured)",
+    "real cloud transcription (synthetic tests only)",
+    "interactive desktop-shell File picker/playback verification"
+  ],
+  "modules": [
+    {
+      "path": "main/ai/llm.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/knowledge/scanning/hashPool.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/knowledge-engine/index.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/knowledge-engine/parsing/imageSize.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/knowledge-engine/parsing/index.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/knowledge-engine/worker/onnxWorkerClient.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/knowledge-engine/worker/onnxWorkerProtocol.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/services/cacheKeyed.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/diskUsage.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/logger.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/services/systemProbes.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/aliyunFunAsr.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/aliyunFunAsr.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/transcriptionCache.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/transcriptionCache.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/transcriptionProvider.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/transcriptionProvider.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/transcriptionService.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/services/transcription/transcriptionService.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/transcriptionService.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/xfyunLfasr.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/transcription/xfyunLfasr.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoBinary.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoDigest.shared.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoDigest.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoDigestBudget.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoDigestBudget.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoDigestCache.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoDigestCache.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoDigestCache.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoDigestService.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoFfmpeg.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoFfmpeg.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoFrameSampler.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoMacNative.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoMedia.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/video/videoOcr.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoOcr.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoOcrPool.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoOcrPool.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoSilence.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/video/videoSilence.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/chatMessages.shared.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/vision/chatMessages.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/chatTimeAnchor.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/chatTimeAnchor.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/coverage.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/coverage.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/docBlocks.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/docBlocks.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameOcrGuard.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameOcrGuard.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameResize.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameResize.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameSceneParse.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameSceneParse.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameScenePrompt.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameScenePrompt.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/frameVision.js",
+      "mode": "ported-with-local-adaptation"
+    },
+    {
+      "path": "main/services/vision/localChatShadow.js",
+      "mode": "local-adapter"
+    },
+    {
+      "path": "main/services/vision/visionGate.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "main/services/vision/visionGate.shared.test.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "shared/admissionLimits.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "shared/videoContainer.shared.js",
+      "mode": "unchanged"
+    },
+    {
+      "path": "shared/videoTimecode.shared.js",
+      "mode": "unchanged"
+    }
+  ],
+  "ffmpeg": {
+    "source": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\doc-worker\\juscite-doc-worker-261205-v1.3.7\\source\\resources\\ffmpeg\\win32-x64",
+    "destination": "video/vendor/ffmpeg/win32-x64",
+    "reuse": "original executable, LICENSE.txt and SOURCE.txt; application assets, not a runtime module"
+  }
+}

@@ -34,6 +34,8 @@ export interface DshSlotDeclaration {
   name: string
   /** Business application pages survive conversation changes; default remains session. */
   scope?: 'session' | 'application'
+  /** An open editor can remain mounted when navigating to another page. */
+  keepAlive?: boolean
   category?: string
   settingsTab?: boolean
   accessGate?: boolean

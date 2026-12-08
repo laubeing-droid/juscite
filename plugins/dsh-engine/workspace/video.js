@@ -1,0 +1,170 @@
+/** Video is a workspace business plugin. Runtime supplies only the existing HTTP/tool host. */
+import { randomBytes } from 'node:crypto'
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { basename, extname, isAbsolute, join } from 'node:path'
+import { Readable } from 'node:stream'
+import { withVideoContext, resolveVideoEnvironment } from './video/context.js'
+import { digestVideo } from './video/main/services/video/videoDigestService.js'
+import { extractFrameAt } from './video/main/services/video/videoMedia.js'
+import { isSupportedVideoExt, videoMimeTypeOf, MAX_VIDEO_FILE_SIZE_BYTES, formatTimecode } from './video/main/services/video/videoDigest.shared.js'
+import { VIDEO_FRAME_SPAN_MS } from './video/shared/videoTimecode.shared.js'
+
+export const VIDEO_PREFIX = '/api/juscite-workspace/video/'
+const idPattern = /^[a-f0-9]{12}$/
+class VideoError extends Error { constructor(code, message, status = 400) { super(message); this.code = code; this.status = status } }
+const fail = (code, message, status) => { throw new VideoError(code, message, status) }
+const now = () => new Date().toISOString()
+const json = value => JSON.stringify(value, (_key, item) => item instanceof Map ? Object.fromEntries(item) : item, 2)
+const activeStates = new Set(['running', 'cancelling'])
+
+export function createVideoService({ dataDir, video = {}, authorizeExternal, fetchExternal } = {}) {
+  if (!isAbsolute(dataDir || '')) fail('video_storage_unavailable', '视频存储目录尚未配置', 503)
+  const root = join(dataDir, 'video'), jobsDir = join(root, 'jobs'), cacheDir = join(root, 'cache'), active = new Map()
+  mkdirSync(jobsDir, { recursive: true }); mkdirSync(cacheDir, { recursive: true })
+  let closed = false
+  const directory = id => { if (!idPattern.test(id || '')) fail('video_job_id_invalid', '视频任务编号无效'); return join(jobsDir, id) }
+  const write = task => { const path = join(directory(task.id), 'job.json'); writeFileSync(path + '.tmp', json(task), { mode: 0o600 }); renameSync(path + '.tmp', path) }
+  const read = id => { const path = join(directory(id), 'job.json'); if (!existsSync(path)) fail('video_job_not_found', '找不到视频任务', 404); return JSON.parse(readFileSync(path, 'utf8')) }
+  const artifactUrl = (id, key) => '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'artifact?id=' + id + '&key=' + key
+  const dto = task => ({ id: task.id, fileName: task.fileName, status: task.status, createdAt: task.createdAt, updatedAt: task.updatedAt, attempts: task.attempts, progress: task.progress, stages: task.stages, options: task.options, counts: task.counts, error: task.error, message: task.message, candidatesAreLegalFacts: false, sourceUrl: '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'source?id=' + task.id, artifacts: Object.keys(task.artifacts || {}).map(key => ({ key, href: artifactUrl(task.id, key) })) })
+  const environment = () => {
+    const value = resolveVideoEnvironment(video)
+    return { ok: true, ffmpeg: value.ffmpeg, ocr: value.ocr, asr: value.asr, vision: value.vision, network: value.network, cloud: { status: authorizeExternal && fetchExternal ? 'owner-connected' : 'unavailable', providers: ['aliyun-funasr', 'xfyun-lfasr'], message: '原阿里百炼与讯飞适配已保留；须配置自有凭证并通过现有出站授权，默认不外发' }, shadowLayout: { status: 'not_run', message: '原版影子布局对拍模型未安装；不影响OCR、视觉结构或语音转写产物' } }
+  }
+  const checkSource = task => { const info = statSync(task.sourcePath); if (!info.isFile() || info.size !== task.sourceSize || info.mtimeMs !== task.sourceMtimeMs) fail('video_source_changed', '源视频已修改或替换，请手动重新选择文件建立新任务', 409); return info }
+  const addArtifact = (task, key, name, value) => { writeFileSync(join(directory(task.id), name), typeof value === 'string' ? value : json(value), { mode: 0o600 }); task.artifacts[key] = name }
+  const contextFor = task => ({ dataDir, config: video, jobId: task.id, allowExternal: task.options.allowExternal, asrProvider: task.options.asrProvider, authorizeExternal, fetchExternal })
+  async function run(task) {
+    const controller = new AbortController(), operation = { controller, promise: null }
+    active.set(task.id, operation)
+    task.status = 'running'; task.error = undefined; task.message = undefined; task.updatedAt = now()
+    const attempt = { number: task.attempts.length + 1, startedAt: task.updatedAt, status: 'running' }
+    task.attempts.push(attempt); write(task)
+    const workDir = join(directory(task.id), 'work'); mkdirSync(workDir, { recursive: true })
+    const audioPath = join(directory(task.id), 'audio-progress.json')
+    const audioCache = existsSync(audioPath) ? JSON.parse(readFileSync(audioPath, 'utf8')) : { completed: false, segments: [] }
+    const writeAudio = () => { writeFileSync(audioPath + '.tmp', json(audioCache), { mode: 0o600 }); renameSync(audioPath + '.tmp', audioPath) }
+    // A new run replaces only failed outputs; source, completed extraction and per-frame cache remain.
+    operation.promise = withVideoContext({ ...contextFor(task), signal: controller.signal, audioCache,
+      onAudioSegment(segment) { audioCache.segments.push(segment); writeAudio() },
+      onAudioComplete(segments) { audioCache.completed = true; audioCache.segments = segments; writeAudio() },
+      log(level, items) { if (level === 'error') task.diagnostic = String(items.at(-1)?.message || items.at(-1)).slice(0, 1200) },
+    }, async () => {
+      try {
+        checkSource(task)
+        const result = await digestVideo({ filePath: task.sourcePath, fileName: task.fileName, fileSizeBytes: task.sourceSize, signal: controller.signal, visualJudge: task.options.visualJudge, audioTranscription: task.options.asrProvider !== 'none', workDir, retainWorkDir: true, tempRootDir: workDir, cacheRootDir: cacheDir, ocrLanes: 1,
+          privacyNotice: task.options.allowExternal ? '> Juscite 视频提取候选。仅已明确授权且通过出站策略的步骤可使用外部服务；识别结果须对照原件核验。' : '> Juscite 本机视频提取候选：源视频、画面和音轨不外发。识别文字与结构不是法律事实认定，采用前须人工核验。',
+          onProgress(progress) {
+            task.progress = progress; task.updatedAt = now()
+            const order = ['probing', 'extracting', 'grouping', 'ocr', 'transcribing'], index = order.indexOf(progress.phase)
+            for (const phase of order.slice(0, index)) if (task.stages[phase] === 'running' || !task.stages[phase]) task.stages[phase] = 'completed'
+            task.stages[progress.phase] = 'running'; write(task)
+          },
+        })
+        if (result.digest) {
+          const digest = result.digest
+          addArtifact(task, 'digest', 'digest.json', digest)
+          addArtifact(task, 'report', 'report.md', digest.archiveMarkdown)
+          const candidates = [
+            ...digest.mergedLines.map((line, index) => ({ id: 'screen-' + (index + 1), kind: 'screen_text', text: line.text, timeMs: line.timeMs, frameIndex: line.frameIndex, source: { jobId: task.id, fileName: task.fileName, timeMs: line.timeMs, representativeTimeMs: line.frameIndex * VIDEO_FRAME_SPAN_MS }, reviewStatus: 'unverified', legalFactStatus: 'not_determined' })),
+            ...(digest.audio.segments || []).map((segment, index) => ({ id: 'audio-' + (index + 1), kind: 'audio_text', ...segment, timeMs: segment.startMs, source: { jobId: task.id, fileName: task.fileName, timeMs: segment.startMs }, reviewStatus: 'unverified', legalFactStatus: 'not_determined' })),
+          ]
+          addArtifact(task, 'candidates', 'candidates.json', { candidates, legalFactsDetermined: false })
+          task.counts = { frames: digest.frameCount, groups: digest.groupCount, stableScreens: digest.stableScreenCount, ocrFailures: digest.ocrFailureCount, ocrCacheHits: digest.ocrCacheHitCount, screenLines: digest.mergedLines.length, audioSegments: digest.audio.segments?.length || 0, gaps: digest.ledger.gaps.length }
+          task.stages = { probing: 'completed', extracting: 'completed', grouping: 'completed', ocr: digest.ocrFailureCount ? 'partial' : 'completed', vision: task.options.visualJudge ? (digest.ledger.gaps.some(gap => ['vlm_disabled', 'blur_guard', 'vlm_budget'].includes(gap.reason)) ? 'partial' : 'completed') : 'disabled', transcribing: digest.audio.status }
+          task.status = digest.ocrFailureCount || digest.ledger.gaps.length || ['error', 'not_configured'].includes(digest.audio.status) || !candidates.length ? 'partial' : 'completed'
+          task.message = task.status === 'partial' ? '已保留可用产物；未识别或未覆盖部分已列明，请回看原视频或重试。' : '提取已完成；候选须由人对照原视频核验。'
+          if (digest.ocrUnavailableReason) task.message = '文字识别未就绪：' + digest.ocrUnavailableReason + '。其他成功阶段已保留，可修复环境后重试。'
+          task.progress = { phase: 'done', percent: 100, title: task.status === 'partial' ? '部分完成' : '提取完成', detail: task.message }
+        } else if (result.status === 'cancelled' || controller.signal.aborted) {
+          task.status = 'cancelled'; task.message = '任务已停止，已成功抽帧、识别缓存和语音片段保留，可重试未完成部分。'
+          if (result.partial) addArtifact(task, 'partial', 'partial.json', result.partial)
+        } else { task.status = 'failed'; task.error = result.code || 'video_digest_failed'; task.message = result.message || '视频处理失败，请检查环境后重试' }
+      } catch (error) {
+        task.status = controller.signal.aborted ? 'cancelled' : 'failed'; task.error = error.code || 'video_worker_failed'; task.message = error.message
+      } finally {
+        if (existsSync(join(workDir, 'frames-complete.json'))) { task.stages.extracting = 'completed'; task.artifacts.frames = 'work/frames-complete.json' }
+        if (existsSync(audioPath)) task.artifacts.audioProgress = 'audio-progress.json'
+        task.updatedAt = now(); attempt.finishedAt = task.updatedAt; attempt.status = task.status; attempt.error = task.error
+        write(task); active.delete(task.id)
+      }
+    })
+  }
+  for (const entry of readdirSync(jobsDir, { withFileTypes: true })) if (entry.isDirectory() && idPattern.test(entry.name)) {
+    const task = read(entry.name)
+    if (activeStates.has(task.status)) { task.status = 'interrupted'; task.message = '上次进程已中断；已有产物保留，可重试'; task.updatedAt = now(); const attempt = task.attempts.at(-1); if (attempt?.status === 'running') { attempt.status = 'interrupted'; attempt.finishedAt = task.updatedAt } write(task) }
+  }
+  const service = {
+    environment,
+    list: () => ({ jobs: readdirSync(jobsDir).filter(id => idPattern.test(id)).map(id => dto(read(id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }),
+    status: id => ({ job: dto(read(id)) }),
+    async start(input) {
+      if (closed) fail('video_closed', '视频服务已关闭', 503)
+      if (active.size) fail('video_worker_busy', '另一个视频正在处理，请先等待完成或停止该任务', 409)
+      if (typeof input?.filePath !== 'string' || !isAbsolute(input.filePath) || !isSupportedVideoExt(extname(input.filePath))) fail('video_file_required', '请手动选择本机支持的视频文件')
+      const sourcePath = realpathSync(input.filePath), info = statSync(sourcePath)
+      if (!info.isFile() || info.size > MAX_VIDEO_FILE_SIZE_BYTES) fail('video_file_invalid', '视频不可读取或超过2GB上限')
+      const asrProvider = input.asrProvider || 'local-whisper'
+      if (!['local-whisper', 'none', 'aliyun-funasr', 'xfyun-lfasr'].includes(asrProvider)) fail('video_provider_invalid', '语音服务无效')
+      if (!['local-whisper', 'none'].includes(asrProvider) && (!input.allowExternal || !authorizeExternal || !fetchExternal)) fail('video_external_not_authorized', '外部转写尚未获得现有出站策略授权；请使用本机转写', 403)
+      const id = randomBytes(6).toString('hex'), task = { id, owner: 'juscite-workspace-video-v1', sourcePath, sourceSize: info.size, sourceMtimeMs: info.mtimeMs, fileName: basename(sourcePath), createdAt: now(), updatedAt: now(), status: 'pending', progress: { phase: 'probing', percent: 0 }, stages: {}, artifacts: {}, attempts: [], options: { asrProvider, visualJudge: input.visualJudge === true, allowExternal: input.allowExternal === true } }
+      mkdirSync(directory(id)); write(task); await run(task); return service.status(id)
+    },
+    async retry(id) {
+      if (closed) fail('video_closed', '视频服务已关闭', 503)
+      if (active.size) fail('video_worker_busy', '请先等待当前视频处理完成或停止', 409)
+      const task = read(id); checkSource(task); await run(task); return service.status(id)
+    },
+    async cancel(id) { const operation = active.get(id); if (operation) { operation.controller.abort(); await operation.promise } return service.status(id) },
+    artifacts(id) { const task = read(id); return { job: dto(task), artifacts: dto(task).artifacts } },
+    artifact(id, key) { const task = read(id), name = task.artifacts[key]; if (!name) fail('video_artifact_not_found', '该产物尚未生成', 404); return { path: join(directory(id), name), fileName: basename(name), type: extname(name) === '.md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' } },
+    source(id) { const task = read(id), info = checkSource(task); return { path: task.sourcePath, fileName: task.fileName, type: videoMimeTypeOf(extname(task.fileName)), size: info.size } },
+    bindSource(input) { const task = read(input.id); if (typeof input.filePath !== 'string' || !isAbsolute(input.filePath)) fail('video_source_required', '请手动重新选择原视频'); const path = realpathSync(input.filePath), normalize = value => process.platform === 'win32' ? value.toLowerCase() : value; if (normalize(path) !== normalize(task.sourcePath)) fail('video_source_mismatch', '所选文件不是该任务的原视频；请选择同一路径下的原件', 409); checkSource(task); return { job: dto(task) } },
+    async frame(id, timeMs) { const task = read(id); checkSource(task); if (!Number.isFinite(timeMs) || timeMs < 0) fail('video_time_invalid', '视频时间无效'); const path = join(directory(id), 'preview-' + Math.round(timeMs) + '.jpg'); if (!existsSync(path)) await withVideoContext(contextFor(task), () => extractFrameAt({ filePath: task.sourcePath, outputPath: path, timeMs })); return { path, type: 'image/jpeg', fileName: 'frame-' + formatTimecode(timeMs).replaceAll(':', '-') + '.jpg' } },
+    async close() { closed = true; for (const operation of active.values()) operation.controller.abort(); await Promise.all([...active.values()].map(operation => operation.promise)) },
+  }
+  return service
+}
+
+export function registerVideo(ctx, options) {
+  const service = createVideoService(options)
+  const routes = [
+    ['environment', ['GET', 'HEAD'], () => service.environment()], ['jobs', ['GET', 'HEAD'], () => service.list()],
+    ['start', ['POST'], async request => service.start(await request.json())], ['status', ['GET', 'HEAD'], request => service.status(new URL(request.url).searchParams.get('id'))],
+    ['cancel', ['POST'], async request => service.cancel((await request.json()).id)], ['retry', ['POST'], async request => service.retry((await request.json()).id)],
+    ['bind-source', ['POST'], async request => service.bindSource(await request.json())],
+    ['frame-data', ['GET', 'HEAD'], async request => { const url = new URL(request.url), file = await service.frame(url.searchParams.get('id'), Number(url.searchParams.get('timeMs'))); return { contentBase64: readFileSync(file.path).toString('base64'), mimeType: file.type, fileName: file.fileName } }],
+    ['artifacts', ['GET', 'HEAD'], request => service.artifacts(new URL(request.url).searchParams.get('id'))],
+  ]
+  for (const [path, methods, handler] of routes) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods, requestBody: 'buffered', async fetch(request) {
+    try { if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) fail('video_origin_rejected', '请求来源无效', 403); return Response.json({ ok: true, ...await handler(request) }, { headers: { 'cache-control': 'no-store' } }) }
+    catch (error) { return Response.json({ ok: false, error: error.code || 'video_operation_failed', message: error.message }, { status: error.status || 400 }) }
+  } }))
+  for (const path of ['artifact', 'source', 'frame']) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods: ['GET', 'HEAD'], requestBody: 'buffered', async fetch(request) {
+    try {
+      const url = new URL(request.url), id = url.searchParams.get('id'), file = path === 'source' ? service.source(id) : path === 'frame' ? await service.frame(id, Number(url.searchParams.get('timeMs'))) : service.artifact(id, url.searchParams.get('key'))
+      const headers = { 'content-type': file.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, size = file.size ?? statSync(file.path).size
+      if (path === 'source') {
+        headers['accept-ranges'] = 'bytes'
+        const range = request.headers.get('range')
+        if (range) {
+          const match = /^bytes=(\d+)-(\d*)$/.exec(range)
+          if (!match) return new Response(null, { status: 416, headers: { 'content-range': 'bytes */' + size } })
+          const start = Number(match[1]), end = match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
+          if (start >= size || end < start) return new Response(null, { status: 416, headers: { 'content-range': 'bytes */' + size } })
+          return new Response(request.method === 'HEAD' ? null : Readable.toWeb(createReadStream(file.path, { start, end })), { status: 206, headers: { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) } })
+        }
+      }
+      return new Response(request.method === 'HEAD' ? null : Readable.toWeb(createReadStream(file.path)), { headers: { ...headers, 'content-length': String(size), ...(path === 'artifact' ? { 'content-disposition': `attachment; filename="${file.fileName}"` } : {}) } })
+    } catch (error) { return Response.json({ ok: false, error: error.code || 'video_artifact_failed', message: error.message }, { status: error.status || 400 }) }
+  } }))
+  if (options.defineTool) for (const action of ['jobs', 'status', 'cancel']) ctx.tools.register(options.defineTool({
+    name: 'workspace_video_' + action, description: '查询或停止用户已手动创建的本机视频提取任务。仅返回进度和产物编号；提取候选不构成法律事实。', policy: 'on-request',
+    parameters: action === 'jobs' ? {} : { id: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+    async execute(args) { const result = action === 'jobs' ? service.list() : action === 'cancel' ? await service.cancel(args.id) : service.status(args.id); const project = job => ({ id: job.id, status: job.status, progress: job.progress, stages: job.stages, counts: job.counts, artifacts: job.artifacts.map(item => item.key), candidatesAreLegalFacts: false }); return result.jobs ? { jobs: result.jobs.map(project) } : { job: project(result.job) } },
+    presentCall: () => ({ card: 'generic', title: '本机视频提取', kind: 'other' }),
+  }))
+  ctx.effect(() => () => service.close())
+  return service
+}

@@ -5,9 +5,10 @@
   "type": "module",
   "description": "Juscite workspace Host half: bounded case-workspace file listing / text reading / content search plus per-case research records, as model tools and same-origin HTTP routes.",
   "main": "index.js",
+  "scripts": { "build:client": "node ./client/build.mjs" },
   "exports": {
     ".": "./index.js",
-    "./client": "./client/workspace-client.js",
+    "./client": "./client/index.js",
     "./backup": "./backup.js",
     "./access": "./access.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
@@ -28,6 +29,8 @@
     "intake.js",
     "intake-document.js",
     "intake-document-worker.py",
+    "video.js",
+    "video",
     "client",
     "backup.js",
     "backup-worker.py",
@@ -38,6 +41,7 @@
     "README.md"
   ],
   "license": "MIT",
+  "dependencies": { "@napi-rs/canvas": "0.1.80" },
   "dsh": {
     "client": { "platform": "web" },
     "channel": "public",

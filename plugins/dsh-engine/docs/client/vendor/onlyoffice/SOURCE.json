@@ -1,0 +1,16 @@
+{
+  "product_source": "πLex 1.3.7 resources/onlyoffice",
+  "upstream": "https://github.com/ranuts/document",
+  "upstream_commit": "UNKNOWN: the shipped πLex assets do not record a ranuts commit",
+  "editor_version": "DocsAPI.DocEditor.version() = 7.4.1",
+  "original_source_root": "D:/Codex/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/πLex/juscite-πLex-261205-v1.3.7/source/resources/onlyoffice",
+  "integration_patches": [
+    { "file": "assets/index-BY2xLzO6.js", "original_line": 3393, "change": "Resolve conversion and font assets relative to this shipped index.html instead of requiring / or /document/." },
+    { "file": "assets/index-BY2xLzO6.js", "original_line": 4256, "change": "Forward the existing onDocumentReady callback as document:editor-ready to the containing Juscite page." },
+    { "file": "assets/index-BY2xLzO6.js", "original_line": 8176, "change": "Do not register the PWA service worker in a file: or embedded editor." },
+    { "file": "web-apps/apps/api/documents/api.js", "original_line": 350, "change": "Remember the already-created inner editor window for file-origin message validation." },
+    { "file": "web-apps/apps/api/documents/api.js", "original_line": 493, "change": "Accept null-origin events only when the expected editor origin is file:// and event.source is that inner editor window; retain original HTTP origin rule." }
+  ],
+  "agent_revisions": "The original onlyoffice-v7-iframe-patch.js document:apply-revision paints formatted HTML and is not used by Juscite. Juscite Agent edits are native OOXML revisions saved by the docs Host and reloaded in this single editor.",
+  "notices": "Original bundled source comments, third-party metadata and assets are retained. This source record does not change upstream licensing."
+}

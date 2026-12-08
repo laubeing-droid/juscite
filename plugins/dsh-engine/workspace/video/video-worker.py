@@ -1,0 +1,76 @@
+"""Transport adapter only: reuse D:\\文档处理 PaddleOCR and the installed faster-whisper package."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import sys
+
+
+def emit(value):
+    print(json.dumps(value, ensure_ascii=False), flush=True)
+
+
+def ocr_worker(root):
+    sys.path.insert(0, root)
+    with contextlib.redirect_stdout(sys.stderr):
+        import yaml
+        import numpy as np
+        from PIL import Image
+        from pdf2md_core.ocr_engine import OCREngine
+        model_root = Path.home() / '.paddleocr' / 'whl'
+        model_dirs = ['det/ch/ch_PP-OCRv4_det_infer', 'rec/ch/ch_PP-OCRv4_rec_infer', 'cls/ch_ppocr_mobile_v2.0_cls_infer']
+        missing = [str(model_root / name) for name in model_dirs if not all((model_root / name / part).is_file() for part in ['inference.pdmodel', 'inference.pdiparams'])]
+        if missing:
+            raise RuntimeError('本机 OCR 模型缺失；请预置现有 PaddleOCR 模型后重试，任务期间不自动下载：' + ', '.join(missing))
+        config = yaml.safe_load((Path(root) / 'config.yaml').read_text(encoding='utf-8'))['ocr']
+        # Upstream video invariant: do not rotate a screen recording based on blank-frame orientation.
+        config = {**config, 'use_angle_cls': False, 'table_recognition': {'enabled': False}}
+        engine = OCREngine(config)
+    for line in sys.stdin:
+        request = json.loads(line)
+        try:
+            with contextlib.redirect_stdout(sys.stderr):
+                engine._init_ocr()
+                if request['action'] == 'warmup':
+                    result = {'ready': True, 'engine': 'pdf2md_core.OCREngine', 'requireGpu': engine.require_gpu}
+                else:
+                    with Image.open(request['path']) as opened:
+                        image = opened.convert('RGB')
+                        raw = engine._ocr.ocr(np.array(image), cls=False)
+                        lines = []
+                        for page in raw or []:
+                            for item in page or []:
+                                points, (text, score) = item
+                                if not text.strip() or float(score) < engine.text_score:
+                                    continue
+                                xs, ys = zip(*points)
+                                lines.append({'text': text.strip(), 'confidence': float(score), 'box': {'x': float(min(xs)), 'y': float(min(ys)), 'width': float(max(xs) - min(xs)), 'height': float(max(ys) - min(ys))}})
+                        result = {'ocrStatus': 'completed', 'contentBlocks': [{'content': '\n'.join(row['text'] for row in lines)}], 'positionedLines': lines, 'frameSize': {'width': image.width, 'height': image.height}}
+            emit({'id': request['id'], 'ok': True, 'result': result})
+        except Exception as error:
+            emit({'id': request['id'], 'ok': False, 'message': f'{type(error).__name__}: {error}'})
+
+
+def asr_worker(model_path, audio_path, start_ms=0):
+    os.environ['HF_HUB_OFFLINE'] = '1'
+    with contextlib.redirect_stdout(sys.stderr):
+        from faster_whisper import WhisperModel
+        # CPU int8 is explicit for local ASR; this does not change the OCR GPU-only policy.
+        model = WhisperModel(model_path, device='cpu', compute_type='int8', local_files_only=True, cpu_threads=max(1, min(4, (os.cpu_count() or 2) // 2)))
+        segments, _ = model.transcribe(audio_path, beam_size=5, vad_filter=True, word_timestamps=True, clip_timestamps=str(start_ms / 1000) if start_ms else '0')
+    for segment in segments:
+        text = segment.text.strip()
+        if text:
+            emit({'segment': {'startMs': round(segment.start * 1000), 'endMs': round(segment.end * 1000), 'text': text}})
+    emit({'done': True})
+
+
+if __name__ == '__main__':
+    try:
+        if sys.argv[1] == 'ocr':
+            ocr_worker(sys.argv[2])
+        else:
+            asr_worker(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 0)
+    except Exception as error:
+        emit({'error': f'{type(error).__name__}: {error}'})
+        raise SystemExit(1)

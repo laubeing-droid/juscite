@@ -111,6 +111,7 @@ function buildLocaleFace(): {
 interface Registration {
   name: string
   scope?: 'session' | 'application'
+  keepAlive?: boolean
   category?: string
   settingsTab?: boolean
   accessGate?: boolean
@@ -143,6 +144,7 @@ function buildClientCtx(pluginId: string, disposers: Array<() => void>, pluginSe
         const normalized: DshSlotDeclaration = {
           name: decl.name,
           ...(decl.scope !== undefined ? { scope: decl.scope } : {}),
+          ...(decl.scope === 'application' && decl.keepAlive === true ? { keepAlive: true } : {}),
           ...(typeof decl.category === 'string' ? { category: decl.category } : {}),
           ...(decl.settingsTab === true ? { settingsTab: true } : {}),
           ...(decl.accessGate === true ? { accessGate: true } : {}),

@@ -1,0 +1,18 @@
+﻿FFmpeg —— LGPL 构建（本项目只使用解码相关功能）
+
+二进制来源：https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-13-12-43
+上游产物：ffmpeg-n9.0.2-57-gd838f9f9ae-win64-lgpl-9.0.zip
+SHA256：004617cfb3f450958c334a77e3fdb68ccba70d79b04ac0deccdad92349ee3afc
+FFmpeg 版本系列：9.0（ffmpeg-n9.0.2-57-gd838f9f9ae）
+
+许可证：LGPL-3.0-or-later（上游以 --disable-gpl --disable-nonfree --enable-version3 构建，
+不含 libx264/libx265 等 GPL 组件；可执行 ffmpeg -L 自行核验）。
+完整许可证文本见同目录 LICENSE.txt；应用内「关于 → 第三方组件」页亦已列出。
+
+源码获取方式（LGPL 要求）：
+  FFmpeg 源码：https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz
+  构建脚本：https://github.com/BtbN/FFmpeg-Builds
+  如需与所分发二进制完全对应的源码，可访问上述构建脚本仓库获取其拉取与编译参数。
+
+本项目对 FFmpeg 的调用方式：以独立子进程方式调用 ffmpeg 命令行，
+不链接 libav* 库，不修改 FFmpeg 源码，不使用任何编码器（仅解码）。

@@ -64,6 +64,7 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
 import { registerDocTools } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
+import { mountDocx } from './docx.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -941,6 +942,8 @@ function migrateDocumentsSchema(db) {
   const columns = new Set(db.prepare('PRAGMA table_info(documents)').all().map((column) => column.name))
   if (!columns.has('revision')) db.exec('ALTER TABLE documents ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
   if (!columns.has('deleted_at')) db.exec("ALTER TABLE documents ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''")
+  const versions = new Set(db.prepare('PRAGMA table_info(doc_versions)').all().map((column) => column.name))
+  if (!versions.has('attachment_path')) db.exec("ALTER TABLE doc_versions ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''")
 }
 
 /**
@@ -993,7 +996,7 @@ export function createDocsService(db, dbPath) {
       FROM documents
   `
   const versionSelect = `
-    SELECT id, document_id, revision, title, kind, content, note, created_at
+    SELECT id, document_id, revision, title, kind, content, attachment_path, note, created_at
       FROM doc_versions
   `
   const toTemplate = (row) => row === undefined ? undefined : {
@@ -1020,6 +1023,8 @@ export function createDocsService(db, dbPath) {
     title: row.title ?? '',
     kind: row.kind ?? '',
     content: row.content ?? '',
+    attachment_path: row.attachment_path ?? '',
+    source_mode: row.attachment_path ? 'preserved_original' : 'text_only',
     note: row.note ?? '',
     created_at: row.created_at,
   }
@@ -1043,10 +1048,10 @@ export function createDocsService(db, dbPath) {
   /** Copy the current state of one document into `doc_versions` before overwriting it. */
   const snapshotDocument = (document, note = '') => {
     const id = newId('version')
-    db.prepare(`INSERT INTO doc_versions (id, document_id, revision, title, kind, content, note, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    db.prepare(`INSERT INTO doc_versions (id, document_id, revision, title, kind, content, attachment_path, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       id, document.id, document.revision, document.title, document.kind,
-      document.content, str(note), nowIso(),
+      document.content, document.attachment_path ?? '', str(note), nowIso(),
     )
     return id
   }
@@ -1336,6 +1341,13 @@ export function createDocsService(db, dbPath) {
       if (existing === undefined) throw docsError(`文书不存在: ${documentId}`, 404)
       if (existing.deleted_at !== '') throw docsError(`文书在回收站，不能编辑: ${documentId}`, 400)
       const patch = patchIn ?? {}
+      if (patch.expected_revision !== undefined && patch.expected_revision !== existing.revision) {
+        throw docsError('文书已有新版本，请重新读取后再修改', 409)
+      }
+      if (/\.docx$/i.test(existing.attachment_path) && patch.content !== undefined
+        && bodyText(patch.content) !== existing.content && patch.attachment_path === undefined && patch.attachmentPath === undefined) {
+        throw docsError('原DOCX的正文须通过docx_edit或应用编辑器保存，不能只改文字副本', 409)
+      }
       const fields = []
       const params = []
       if (patch.title !== undefined) {
@@ -1363,7 +1375,9 @@ export function createDocsService(db, dbPath) {
       const contentChanged = patch.content !== undefined && bodyText(patch.content) !== existing.content
       const titleChanged = patch.title !== undefined && str(patch.title) !== existing.title
       const kindChanged = patch.kind !== undefined && str(patch.kind) !== existing.kind
-      if (contentChanged || titleChanged || kindChanged) {
+      const attachmentChanged = (patch.attachment_path !== undefined || patch.attachmentPath !== undefined)
+        && str(patch.attachment_path ?? patch.attachmentPath) !== existing.attachment_path
+      if (contentChanged || titleChanged || kindChanged || attachmentChanged) {
         snapshotDocument(existing, str(patch.note) || 'update')
         fields.push('revision = ?')
         params.push(existing.revision + 1)
@@ -1447,9 +1461,9 @@ export function createDocsService(db, dbPath) {
       const version = toVersion(db.prepare(`${versionSelect} WHERE id = ? AND document_id = ?`).get(versionKey, documentId))
       if (version === undefined || version === null) throw docsError(`版本不存在: ${versionKey}`, 404)
       snapshotDocument(existing, `restore r${version.revision}`)
-      db.prepare(`UPDATE documents SET title = ?, kind = ?, content = ?, revision = ?, updated_at = ?
+      db.prepare(`UPDATE documents SET title = ?, kind = ?, content = ?, attachment_path = ?, revision = ?, updated_at = ?
         WHERE id = ?`).run(
-        version.title || existing.title, version.kind, version.content,
+        version.title || existing.title, version.kind, version.content, version.attachment_path || '',
         existing.revision + 1, nowIso(), documentId,
       )
       return getDocumentRow(documentId)
@@ -2341,6 +2355,7 @@ export function apply(ctx, config) {
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
+  mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
 
   apiRoute('/review/comments', ['POST'], async (request) => json(await docs.docxComments(await request.json(), { signal: request.signal })))
   apiRoute('/review/compare', ['POST'], async (request) => json(await docs.contractCompare(await request.json(), { signal: request.signal })))

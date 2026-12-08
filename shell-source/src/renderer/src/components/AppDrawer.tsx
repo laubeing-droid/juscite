@@ -44,7 +44,7 @@ export const CATEGORY_LABELS: Record<AppCategory, string> = {
   cases: '案件作业',
   research: '法规作业',
   deadlines: '期限与费用',
-  materials: '脱敏合规',
+  materials: '材料与合规',
   knowledge: '对话资产',
   desktop: '桌面体验与入口',
   proactive: '主动服务'

@@ -37,3 +37,4 @@ docs/internal/
 !plugins/dsh-engine/knowledge/ks/node_modules/
 !plugins/dsh-engine/knowledge/ks/node_modules/**
 .zcode/
+shell-source/public/dsh/docs/

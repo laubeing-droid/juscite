@@ -1,0 +1,15 @@
+{
+  "superdoc": {
+    "version": "2.38.0",
+    "package": "https://registry.npmjs.org/superdoc/-/superdoc-2.38.0.tgz",
+    "source": "https://github.com/superdoc/docx-editor",
+    "files": ["dist-cdn/superdoc.min.js", "dist-cdn/superdoc.min.css"],
+    "notices": ["superdoc/LICENSE", "superdoc/NOTICE"]
+  },
+  "docx-engine": {
+    "version": "0.37.0",
+    "package": "https://registry.npmjs.org/@superdoc/docx-engine/-/docx-engine-0.37.0.tgz",
+    "files": ["dist-cdn/**"],
+    "notices": ["docx-engine/dist-cdn/DOCX-ENGINE-LICENSE.md", "docx-engine/dist-cdn/NOTICE.md", "docx-engine/dist-cdn/THIRD_PARTY_NOTICES"]
+  }
+}

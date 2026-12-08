@@ -41,6 +41,7 @@ import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes } from './intake.js'
+import { registerVideo } from './video.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -449,6 +450,13 @@ export function apply(ctx, config = {}) {
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
   registerComplianceTool(ctx, complianceService, { dataDir, defineTool })
+  registerVideo(ctx, { dataDir, defineTool, video: config.video,
+    authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
+    async fetchExternal(url, init) {
+      ctx.connection.assertOutbound(new URL(url).hostname)
+      return fetch(url, { ...init, redirect: 'error' })
+    },
+  })
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:

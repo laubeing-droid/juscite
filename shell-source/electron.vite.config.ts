@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -30,8 +30,22 @@ function copyPdfJsAssetsPlugin() {
   }
 }
 
+function docsEditorAssetsPlugin() {
+  const source = resolve('../plugins/dsh-engine/docs/client/vendor')
+  const copy = (root: string): void => {
+    if (!existsSync(source)) throw new Error('DOCX editor vendor assets are missing: ' + source)
+    mkdirSync(root, { recursive: true })
+    cpSync(source, root, { recursive: true, force: true })
+  }
+  return {
+    name: 'docs-editor-assets',
+    buildStart(): void { copy(resolve('public/dsh/docs')) }
+  }
+}
+
 export default defineConfig({
   renderer: {
+    publicDir: resolve('public'),
     server: {
       proxy: {
         '/api': 'http://127.0.0.1:5100',
@@ -44,6 +58,6 @@ export default defineConfig({
         '@shared': resolve('src/shared')
       }
     },
-    plugins: [react(), copyPdfJsAssetsPlugin()]
+    plugins: [react(), copyPdfJsAssetsPlugin(), docsEditorAssetsPlugin()]
   }
 })
