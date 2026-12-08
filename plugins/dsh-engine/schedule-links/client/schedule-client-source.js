@@ -15,6 +15,20 @@ import React from 'react'
     return value
   }
   const button = (label, onClick, options = {}) => h('button', { type: 'button', className: 'juscite-schedule-button', onClick, ...options }, label)
+  const TRAY_ENABLED_STORAGE_KEY = 'juscite.schedule.trayEnabled'
+  function readTrayEnabled() {
+    try { return window.localStorage?.getItem(TRAY_ENABLED_STORAGE_KEY) !== 'false' } catch { return true }
+  }
+  function reportReminderTrayStatus(count, enabled) {
+    const safeCount = Number.isInteger(count) && count > 0 ? count : 0
+    const safeEnabled = Boolean(enabled)
+    const sender = window.dsGui?.setReminderTrayStatus ?? window.juscite?.setReminderTrayStatus
+    if (typeof sender === 'function') sender(safeCount, safeEnabled)
+  }
+  async function markSingleReminderDone(deliveryId) {
+    if (!deliveryId) return null
+    return await request('/reminders/done', { id: deliveryId })
+  }
   const states = { queued: '未完成', done: '已完成', cancelled: '已取消' }
   const newDeadline = (values = {}) => ({ title: '', mode: 'manual', caseId: '', nodeId: '', dueDate: '', description: '',
     computation: { start: '', applicableOn: '', rule: { name: '', cat: 'custom', unit: 'day', n: '', from: 'next', skip: true, law: '', desc: '' } }, ...values })
@@ -41,13 +55,34 @@ import React from 'react'
     const [form, setForm] = useState(null), [preview, setPreview] = useState(null), [confirmed, setConfirmed] = useState(false)
     const [detail, setDetail] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('')
     const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [conflict, setConflict] = useState(false)
+    const [trayEnabled, setTrayEnabled] = useState(() => readTrayEnabled())
     const serial = useRef(0), nodeSerial = useRef(0), heading = useId()
     const nameOfCase = id => cases.find(row => row.id === id)?.title || (id ? '关联案件 · ' + id.slice(-6) : '未关联案件')
     async function load() {
       const sequence = ++serial.current; setLoading(true)
-      try { const value = await request('/deadlines?' + new URLSearchParams({ status, window: windowMode, caseId, q: query, page, pageSize: 20 })); if (serial.current === sequence) { setData(value); setError('') } }
-      catch (failure) { if (serial.current === sequence) setError(failure.message) }
+      try {
+        const value = await request('/deadlines?' + new URLSearchParams({ status, window: windowMode, caseId, q: query, page, pageSize: 20 }))
+        if (serial.current === sequence) {
+          setData(value); setError('')
+          // P08-W02 (A0423) 为唯一未查看投递计数来源；未就绪时上报 0 且不闪
+          const unviewed = Number.isInteger(value?.unviewedCount) ? value.unviewedCount : 0
+          reportReminderTrayStatus(unviewed, trayEnabled)
+        }
+      }
+      catch (failure) {
+        if (serial.current === sequence) {
+          setError(failure.message)
+          if (failure.status === 401) reportReminderTrayStatus(0, false)
+        }
+      }
       finally { if (serial.current === sequence) setLoading(false) }
+    }
+    const toggleTrayEnabled = next => {
+      const enabled = Boolean(next)
+      setTrayEnabled(enabled)
+      try { window.localStorage?.setItem(TRAY_ENABLED_STORAGE_KEY, enabled ? 'true' : 'false') } catch {}
+      const unviewed = Number.isInteger(data?.unviewedCount) ? data.unviewedCount : 0
+      reportReminderTrayStatus(unviewed, enabled)
     }
     const open = async id => { const value = await request('/deadlines/item?id=' + encodeURIComponent(id)); setDetail(value); return value }
     useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 30000); return () => { clearInterval(timer); serial.current++ } }, [status, windowMode, caseId, query, page])
@@ -111,7 +146,7 @@ import React from 'react'
     const pick = (setter, value, previous) => { if (value === previous && page === 1) return; setData(null); setLoading(true); setter(value); setPage(1) }
     const pages = Math.max(1, Math.ceil((data?.total || 0) / 20))
     return h('section', { className: 'juscite-schedule-page', 'aria-label': '期限管理' },
-      h('header', { className: 'juscite-schedule-heading' }, h('div', null, h('h1', null, '期限管理'), h('p', { className: 'muted' }, data ? `当前筛选 ${data.total} 项 · 日期由人工登记或复核确认` : loading ? '正在读取期限…' : '期限汇总暂不可用')), button('登记期限', () => edit(), { className: 'juscite-schedule-button primary', disabled: busy })),
+      h('header', { className: 'juscite-schedule-heading' }, h('div', null, h('h1', null, '期限管理'), h('p', { className: 'muted' }, data ? `当前筛选 ${data.total} 项 · 日期由人工登记或复核确认` : loading ? '正在读取期限…' : '期限汇总暂不可用')), h('div', { className: 'juscite-schedule-actions' }, h('label', { className: 'juscite-schedule-tray-toggle' }, h('input', { type: 'checkbox', checked: trayEnabled, onChange: event => toggleTrayEnabled(event.target.checked) }), ' 托盘未读提示'), button('登记期限', () => edit(), { className: 'juscite-schedule-button primary', disabled: busy }))),
       error && h('p', { role: 'alert', className: 'error' }, error), notice && h('p', { role: 'status', className: 'notice' }, notice),
       caseError && h('p', { className: 'muted' }, '案件或节点清单暂不可读取：' + caseError),
       form && h('form', { className: 'juscite-schedule-editor', 'aria-labelledby': heading, onSubmit: save, onKeyDown: event => { if (event.key === 'Escape' && !busy) setForm(null) } },

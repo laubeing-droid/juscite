@@ -227,15 +227,127 @@ function stdioMcpEnv(extra: Record<string, string>): Record<string, string> {
   };
 }
 
-function fetchWithHeaders(headers: Record<string, string>): typeof fetch {
-  return ((input: any, init?: RequestInit) => {
+export const DEFAULT_MCP_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+export class McpResponseTooLargeError extends Error {
+  readonly code = 'mcp_response_too_large';
+  constructor(readonly actualBytes: number, readonly limitBytes: number, scope: 'body' | 'sse_event' = 'body') {
+    super(`mcp_response_too_large: ${scope} exceeded limit (${actualBytes} > ${limitBytes} bytes)`);
+    this.name = 'McpResponseTooLargeError';
+  }
+}
+
+/**
+ * Bounded response reader for MCP HTTP/SSE transports.
+ * - JSON / regular body: abort as soon as cumulative bytes exceed `limit`.
+ * - text/event-stream: count bytes per SSE event (delimited by an empty line,
+ *   handling LF/CRLF split across arbitrary chunk boundaries); total stream
+ *   length is unbounded so long-lived SSE streams are never falsely killed.
+ */
+export function boundedMcpFetch(limitBytes: number, baseFetch: typeof fetch = fetch): typeof fetch {
+  const limit = Number.isInteger(limitBytes) && limitBytes > 0 ? limitBytes : DEFAULT_MCP_MAX_RESPONSE_BYTES;
+  return (async (input: any, init?: RequestInit) => {
+    const controller = new AbortController();
+    const upstreamSignal = init?.signal;
+    const onUpstreamAbort = () => controller.abort(upstreamSignal?.reason);
+    if (upstreamSignal) {
+      if (upstreamSignal.aborted) {
+        controller.abort(upstreamSignal.reason);
+      } else {
+        upstreamSignal.addEventListener('abort', onUpstreamAbort, { once: true });
+      }
+    }
+    try {
+      const response = await baseFetch(input, { ...init, signal: controller.signal });
+      if (!response.body) return response;
+
+      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      const isEventStream = contentType.includes('text/event-stream');
+      const reader = response.body.getReader();
+
+      let totalBytes = 0;
+      let eventBytes = 0;
+      // State for detecting an empty line across chunk boundaries (LF or CRLF):
+      // 0 = normal, 1 = saw \r, 2 = saw line ending (\n or \r\n), 3 = saw line ending + \r
+      let nlState = 0;
+
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(streamController) {
+          try {
+            const { done, value } = await reader.read();
+            if (done) {
+              streamController.close();
+              return;
+            }
+            if (!isEventStream) {
+              totalBytes += value.byteLength;
+              if (totalBytes > limit) {
+                const err = new McpResponseTooLargeError(totalBytes, limit, 'body');
+                controller.abort(err);
+                await reader.cancel(err).catch(() => {});
+                streamController.error(err);
+                return;
+              }
+            } else {
+              for (let i = 0; i < value.byteLength; i++) {
+                const b = value[i];
+                eventBytes += 1;
+                if (eventBytes > limit) {
+                  const err = new McpResponseTooLargeError(eventBytes, limit, 'sse_event');
+                  controller.abort(err);
+                  await reader.cancel(err).catch(() => {});
+                  streamController.error(err);
+                  return;
+                }
+                if (b === 0x0d /* \r */) {
+                  nlState = nlState === 2 ? 3 : 1;
+                } else if (b === 0x0a /* \n */) {
+                  if (nlState === 2 || nlState === 3) {
+                    // Empty line terminates current SSE event; reset per-event counter.
+                    eventBytes = 0;
+                    nlState = 0;
+                  } else {
+                    nlState = 2;
+                  }
+                } else {
+                  nlState = 0;
+                }
+              }
+            }
+            streamController.enqueue(value);
+          } catch (err) {
+            streamController.error(err);
+          }
+        },
+        async cancel(reason) {
+          controller.abort(reason);
+          await reader.cancel(reason).catch(() => {});
+        },
+      });
+
+      return new Response(stream, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+    } finally {
+      if (upstreamSignal) upstreamSignal.removeEventListener('abort', onUpstreamAbort);
+    }
+  }) as typeof fetch;
+}
+
+function fetchWithHeaders(headers: Record<string, string>, maxResponseBytes?: number): typeof fetch {
+  const limit = maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
+  const headerFetch = ((input: any, init?: RequestInit) => {
     const merged = new Headers(init?.headers);
     for (const [key, value] of Object.entries(headers)) merged.set(key, value);
     return fetch(input, { ...init, headers: merged });
   }) as typeof fetch;
+  return boundedMcpFetch(limit, headerFetch);
 }
 
 async function createTransport(server: McpServerConfig): Promise<StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> {
+  const limit = server.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
   switch (server.transport) {
     case 'stdio': {
       const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
@@ -248,15 +360,19 @@ async function createTransport(server: McpServerConfig): Promise<StdioClientTran
     }
     case 'sse': {
       const { SSEClientTransport } = await import('@modelcontextprotocol/sdk/client/sse.js');
+      const boundedFetch = fetchWithHeaders(server.headers, limit);
       return new SSEClientTransport(new URL(server.url ?? ''), {
         requestInit: { headers: server.headers },
-        eventSourceInit: { fetch: fetchWithHeaders(server.headers) },
+        eventSourceInit: { fetch: boundedFetch },
+        fetch: boundedFetch,
       });
     }
     case 'streamable-http': {
       const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+      const boundedFetch = fetchWithHeaders(server.headers, limit);
       return new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
         requestInit: { headers: server.headers },
+        fetch: boundedFetch,
       });
     }
   }

@@ -277,6 +277,17 @@
   ≈182MB/7,564 文件（对照：全量外置口径=618MB/17,871 文件，不可接受面
   已具名缩除）。.gitignore 负向规则两行（node_modules/ 全局规则下本包
   vendor 树放行）= 必要配套。
+
+## P04-W51 系统级小口来源登记（2026-12-09）
+
+- **托盘常驻未读计数与闪烁（A0586）**：
+  - `shell-source/src/main/tray-status.ts`：取自 `juscite-doc-worker-261205-v1.3.7`（无许可文件，按业主 2026-12-08 照搬并综合优化决定）`source/out-tests/main/trayService.js` 与 `trayService.shared.js` 的 `buildTrayTooltip`/`stopFlash`/`toggleFlash`/`syncTrayState`，移除 db/提醒服务/SQL 依赖，仅收 `{count, enabled}` 与单 Tray 实例，macOS 不闪烁仅更新 tooltip，新增 `disposeTrayStatus()`。
+  - `shell-source/src/main/index.ts` `showMainWindow` 恢复逻辑参照 `juscite-channel-261205-v0.4.2`（无许可文件）`source/dist-electron/main.js:194390-194418`（`isDestroyed` 判空、`isMinimized` 先 `restore` 再 `show`/`focus`）。
+- **MCP HTTP 传输体积防护（A0888）**：
+  - `runtime/src/mcp/provider.ts` 与 `runtime/src/mcp/config.ts`：参照 `legal-reasoning`（无许可文件）`backend/app/services/legal_research/providers/mcp_transport.py` 的超时/大小/Retry-After 分类，落地为 `boundedMcpFetch` 薄包装与 `McpServerConfig.maxResponseBytes`。
+- **多栏并答对照视图（A1030）**：
+  - `shell-source/src/renderer/src/store/chat-store-side-actions.ts` / `chat-store-types.ts` / `SideConversationPanel.tsx`：沿现侧会话实现扩展，参照 `element-templatesHybridSystem`（MIT）`multi.py` 的 `laneId` 分流、各栏独立终态、上限 `MAX_ANSWERS=5` 与取消保留半截语义。
+
 - **烟测（批1 断言口径，2026-11-24 实测留证）**：vendored 布局 + hermes
   node v26.13.1 起 KS → `/health` 200 `{"status":"ok"}`；PDF worker 本地
   解析成功（离线可用）；telemetry 无 key=no-op；auto-sync `disabled by

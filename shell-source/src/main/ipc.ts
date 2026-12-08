@@ -40,6 +40,7 @@ import type { JsonCollection } from './local-store.js';
 import type { Updater } from './updater.js';
 import { buildDiagnosticExport, type DiagnosticsHub } from './diagnostics.js';
 import { deleteDocsTemplate, listDocsLibrary, saveDocsTemplate } from './template-library.js';
+import { syncTrayState } from './tray-status.js';
 
 export const NOT_IMPLEMENTED_CODE = 'not_implemented';
 
@@ -981,6 +982,24 @@ export function registerIpc(ctx: ShellContext): {
       return handler(payload);
     });
   }
+
+  // Narrow one-way channel for schedule reminder tray status (count + enabled only).
+  ipcMain.removeAllListeners('schedule:tray-status');
+  ipcMain.on('schedule:tray-status', (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      ctx.logs.append({ category: 'tray', message: 'debug: ignored invalid schedule:tray-status payload (not object)' });
+      return;
+    }
+    const raw = payload as Record<string, unknown>;
+    const count = raw.count;
+    const enabled = raw.enabled;
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || typeof enabled !== 'boolean') {
+      ctx.logs.append({ category: 'tray', message: 'debug: ignored invalid schedule:tray-status fields' });
+      return;
+    }
+    syncTrayState({ count, enabled });
+  });
+
   return { restored, stubbed };
 }
 

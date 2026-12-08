@@ -41,6 +41,8 @@ export interface McpServerConfig {
    * 启动不建连（诊断 deferred），连接时机延后到首次调用
    * （mcp_call 按具名 toolId / mcp_refresh 显式重列 / pkulaw 研究提示等待）。 */
   prewarm?: boolean;
+  /** HTTP/SSE 响应体积上限（字节）；未配置或非法值回退默认 2MiB。 */
+  maxResponseBytes?: number;
 }
 
 export interface McpSearchConfig {
@@ -149,6 +151,9 @@ export function normalizeMcpServer(serverId: string, raw: unknown): McpServerCon
     timeoutMs: positiveInt(raw.timeoutMs, DEFAULT_MCP_SERVER_TIMEOUT_MS),
     // 只有显式 false 才入懒连接；缺省/其他值一律沿既有预热行为（fail toward current）
     ...(raw.prewarm === false ? { prewarm: false } : {}),
+    ...(typeof raw.maxResponseBytes === 'number' && Number.isInteger(raw.maxResponseBytes) && raw.maxResponseBytes > 0
+      ? { maxResponseBytes: raw.maxResponseBytes }
+      : {}),
   };
 }
 

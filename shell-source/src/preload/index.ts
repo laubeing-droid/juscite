@@ -83,6 +83,7 @@ export interface DsGuiApi {
   mirrorClawChannelMessageToFeishu(threadId: string, text: string, direction: string): Promise<unknown>;
   createClawTaskFromText(text: string, options?: unknown): Promise<unknown>;
   createScheduleTaskFromText(text: string, options?: unknown): Promise<unknown>;
+  setReminderTrayStatus(count: number, enabled: boolean): void;
   onClawChannelActivity(handler: (payload: unknown) => void): () => void;
 
   // ---- workspace + files --------------------------------------------------
@@ -347,6 +348,9 @@ const api: DsGuiApi = {
   claimPkulawToken: () => invoke('pkulaw:claim-token'),
   getPkulawAutoClaim: () => invoke('pkulaw:auto-claim-state'),
   setPkulawAutoClaim: (enabled) => invoke('pkulaw:auto-claim-set', enabled),
+  setReminderTrayStatus: (count, enabled) => {
+    ipcRenderer.send('schedule:tray-status', { count, enabled });
+  },
   // 【批6-04（issue #18）J3 退役：openYuandianConsole / openWkConsole /
   // openTycConsole / openQccConsole 四方法已撤（死桩无 handler；业主圈定砍，
   // issue #7 评论 7046232837，2026-11-21）；数据源走官方 MCP。pkulaw 4 方法

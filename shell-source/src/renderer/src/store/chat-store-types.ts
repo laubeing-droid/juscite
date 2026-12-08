@@ -139,12 +139,29 @@ export type SideConversation = {
   error: string | null
 }
 
+export type ComparisonLaneStatus = 'streaming' | 'done' | 'error' | 'cancelled'
+
+export type ComparisonLane = {
+  threadId: string
+  runId?: string
+  modelId: string
+  status: ComparisonLaneStatus
+  usage?: unknown
+}
+
+export type ComparisonState = {
+  parentThreadId: string
+  lanes: ComparisonLane[]
+}
+
 export type SidePanelState = {
   open: boolean
   activeSideId: string | null
   /** #98 业主边界①：侧会话默认空白独立；true=下一条侧会话带上主会话上下文。
    * 每次 spawn/打开草稿后归位 false（默认空白）。 */
   carryContext: boolean
+  /** P04-W51 (A1030)：多栏并答对照视图状态（只存谱系与列状态，不存正文主档）。 */
+  comparison?: ComparisonState
 }
 
 export type ApplicationNavigationTarget = {
@@ -302,6 +319,9 @@ export type ChatState = {
   closeSideConversation: (sideId: string) => Promise<void>
   discardSideConversation: (sideId: string) => Promise<void>
   promoteSideConversation: (sideId: string) => Promise<void>
+  spawnComparisonPanel: (seedText: string, models: string[]) => Promise<ComparisonState | null>
+  stopComparisonLane: (laneThreadId: string) => Promise<void>
+  adoptComparisonLane: (laneThreadId: string, targetPath?: string) => Promise<{ ok: boolean; error?: string }>
   resumeSessionIntoThread: (
     sessionId: string,
     options?: { model?: string; mode?: string }

@@ -57,6 +57,20 @@ async function request(path, body, external = false) {
   return value;
 }
 var button = (label, onClick, options = {}) => h("button", { type: "button", className: "juscite-schedule-button", onClick, ...options }, label);
+var TRAY_ENABLED_STORAGE_KEY = "juscite.schedule.trayEnabled";
+function readTrayEnabled() {
+  try {
+    return window.localStorage?.getItem(TRAY_ENABLED_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+function reportReminderTrayStatus(count, enabled) {
+  const safeCount = Number.isInteger(count) && count > 0 ? count : 0;
+  const safeEnabled = Boolean(enabled);
+  const sender = window.dsGui?.setReminderTrayStatus ?? window.juscite?.setReminderTrayStatus;
+  if (typeof sender === "function") sender(safeCount, safeEnabled);
+}
 var states = { queued: "\u672A\u5B8C\u6210", done: "\u5DF2\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" };
 var newDeadline = (values = {}) => ({
   title: "",
@@ -96,6 +110,7 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
   const [form, setForm] = useState(null), [preview, setPreview] = useState(null), [confirmed, setConfirmed] = useState(false);
   const [detail, setDetail] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [conflict, setConflict] = useState(false);
+  const [trayEnabled, setTrayEnabled] = useState(() => readTrayEnabled());
   const serial = useRef(0), nodeSerial = useRef(0), heading = useId();
   const nameOfCase = (id) => cases.find((row) => row.id === id)?.title || (id ? "\u5173\u8054\u6848\u4EF6 \xB7 " + id.slice(-6) : "\u672A\u5173\u8054\u6848\u4EF6");
   async function load() {
@@ -106,13 +121,28 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
       if (serial.current === sequence) {
         setData(value);
         setError("");
+        const unviewed = Number.isInteger(value?.unviewedCount) ? value.unviewedCount : 0;
+        reportReminderTrayStatus(unviewed, trayEnabled);
       }
     } catch (failure) {
-      if (serial.current === sequence) setError(failure.message);
+      if (serial.current === sequence) {
+        setError(failure.message);
+        if (failure.status === 401) reportReminderTrayStatus(0, false);
+      }
     } finally {
       if (serial.current === sequence) setLoading(false);
     }
   }
+  const toggleTrayEnabled = (next) => {
+    const enabled = Boolean(next);
+    setTrayEnabled(enabled);
+    try {
+      window.localStorage?.setItem(TRAY_ENABLED_STORAGE_KEY, enabled ? "true" : "false");
+    } catch {
+    }
+    const unviewed = Number.isInteger(data?.unviewedCount) ? data.unviewedCount : 0;
+    reportReminderTrayStatus(unviewed, enabled);
+  };
   const open = async (id) => {
     const value = await request("/deadlines/item?id=" + encodeURIComponent(id));
     setDetail(value);
@@ -307,7 +337,7 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
   return h(
     "section",
     { className: "juscite-schedule-page", "aria-label": "\u671F\u9650\u7BA1\u7406" },
-    h("header", { className: "juscite-schedule-heading" }, h("div", null, h("h1", null, "\u671F\u9650\u7BA1\u7406"), h("p", { className: "muted" }, data ? `\u5F53\u524D\u7B5B\u9009 ${data.total} \u9879 \xB7 \u65E5\u671F\u7531\u4EBA\u5DE5\u767B\u8BB0\u6216\u590D\u6838\u786E\u8BA4` : loading ? "\u6B63\u5728\u8BFB\u53D6\u671F\u9650\u2026" : "\u671F\u9650\u6C47\u603B\u6682\u4E0D\u53EF\u7528")), button("\u767B\u8BB0\u671F\u9650", () => edit(), { className: "juscite-schedule-button primary", disabled: busy })),
+    h("header", { className: "juscite-schedule-heading" }, h("div", null, h("h1", null, "\u671F\u9650\u7BA1\u7406"), h("p", { className: "muted" }, data ? `\u5F53\u524D\u7B5B\u9009 ${data.total} \u9879 \xB7 \u65E5\u671F\u7531\u4EBA\u5DE5\u767B\u8BB0\u6216\u590D\u6838\u786E\u8BA4` : loading ? "\u6B63\u5728\u8BFB\u53D6\u671F\u9650\u2026" : "\u671F\u9650\u6C47\u603B\u6682\u4E0D\u53EF\u7528")), h("div", { className: "juscite-schedule-actions" }, h("label", { className: "juscite-schedule-tray-toggle" }, h("input", { type: "checkbox", checked: trayEnabled, onChange: (event) => toggleTrayEnabled(event.target.checked) }), " \u6258\u76D8\u672A\u8BFB\u63D0\u793A"), button("\u767B\u8BB0\u671F\u9650", () => edit(), { className: "juscite-schedule-button primary", disabled: busy }))),
     error && h("p", { role: "alert", className: "error" }, error),
     notice && h("p", { role: "status", className: "notice" }, notice),
     caseError && h("p", { className: "muted" }, "\u6848\u4EF6\u6216\u8282\u70B9\u6E05\u5355\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF1A" + caseError),

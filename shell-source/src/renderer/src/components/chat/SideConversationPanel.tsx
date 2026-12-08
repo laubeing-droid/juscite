@@ -231,7 +231,9 @@ export function SideConversationPanel({
       setSideCarryContext: s.setSideCarryContext,
       openSideConversationDraft: s.openSideConversationDraft,
       discardSideConversation: s.discardSideConversation,
-      promoteSideConversation: s.promoteSideConversation
+      promoteSideConversation: s.promoteSideConversation,
+      stopComparisonLane: s.stopComparisonLane,
+      adoptComparisonLane: s.adoptComparisonLane
     }))
   )
 
@@ -364,6 +366,89 @@ export function SideConversationPanel({
   // 运行时分配会话 ID=threadId，renderer 不自造 sessionId）。序号源=sideOrdinalMap
   // （createdAt 序，与 dock 的 tab openedAt 序同向）。
   const ordinalByThreadId = sideOrdinalMap(currentSides, sideData.parentThreadId)
+  const comparison = sideData.panel.comparison
+  const comparisonLanes = useMemo(() => {
+    if (!comparison) return []
+    const laneSides = comparison.lanes
+      .map((lane) => sideData.sides[lane.threadId])
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+    const laneOrdinals = sideOrdinalMap(laneSides, comparison.parentThreadId)
+    return [...comparison.lanes].sort(
+      (a, b) => (laneOrdinals.get(a.threadId) ?? 999) - (laneOrdinals.get(b.threadId) ?? 999)
+    )
+  }, [comparison, sideData.sides])
+
+  if (comparison && comparisonLanes.length > 0) {
+    return (
+      <aside
+        data-comparison-panel="true"
+        className={`ds-side-chat ds-no-drag flex h-full min-h-0 w-full flex-col overflow-hidden bg-ds-main text-ds-ink ${className ?? ''}`}
+        aria-label="多栏并答对照视图"
+      >
+        <header className="flex shrink-0 items-center justify-between border-b border-ds-border-muted px-3 py-2">
+          <span className="text-[13px] font-semibold">多栏并答对照（{comparisonLanes.length} 栏）</span>
+          <button
+            type="button"
+            onClick={() => sideData.setSidePanelOpen(false)}
+            className="rounded p-1 text-ds-faint hover:text-ds-ink"
+            aria-label="关闭对照视图"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </header>
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto p-2 md:grid-cols-2">
+          {comparisonLanes.map((lane) => {
+            const laneSide = sideData.sides[lane.threadId]
+            const bodyText =
+              laneSide?.liveAssistant ||
+              laneSide?.blocks
+                .filter((b) => b.kind === 'assistant')
+                .map((b) => ('text' in b ? String(b.text ?? '') : ''))
+                .join('\n') ||
+              ''
+            return (
+              <section
+                key={lane.threadId}
+                data-comparison-lane={lane.threadId}
+                className="flex flex-col rounded-lg border border-ds-border-muted bg-ds-card p-2.5"
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-ds-border-muted pb-1">
+                  <span className="truncate text-[12px] font-semibold">{lane.modelId}</span>
+                  <span className="text-[11px] text-ds-faint">{lane.status}</span>
+                </div>
+                <div className="min-h-[80px] flex-1 overflow-auto text-[12.5px] leading-5">
+                  {bodyText ? (
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{bodyText}</ReactMarkdown>
+                  ) : (
+                    <span className="text-ds-faint">{lane.status === 'streaming' ? '生成中…' : '暂无内容'}</span>
+                  )}
+                </div>
+                <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-ds-border-muted pt-1.5">
+                  {lane.status === 'streaming' ? (
+                    <button
+                      type="button"
+                      onClick={() => void sideData.stopComparisonLane(lane.threadId)}
+                      className="rounded border border-ds-border px-2 py-0.5 text-[11px] text-ds-muted hover:text-ds-ink"
+                    >
+                      停止
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={!bodyText}
+                    onClick={() => void sideData.adoptComparisonLane(lane.threadId)}
+                    className="rounded bg-accent px-2 py-0.5 text-[11px] text-white disabled:opacity-50"
+                  >
+                    采纳
+                  </button>
+                </div>
+              </section>
+            )
+          })}
+        </div>
+      </aside>
+    )
+  }
 
   return (
     <aside

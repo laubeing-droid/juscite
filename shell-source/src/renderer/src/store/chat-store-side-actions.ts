@@ -296,6 +296,8 @@ function startSideSubscription(sideId: string, sinceSeq: number, ctx: SideContex
   void provider.subscribeThreadEvents(sideId, sinceSeq, sink, ac.signal)
 }
 
+export const MAX_ANSWERS = 5
+
 export function createSideActions(ctx: SideContext): Pick<
   ChatState,
   | 'spawnSideConversation'
@@ -311,6 +313,9 @@ export function createSideActions(ctx: SideContext): Pick<
   | 'closeSideConversation'
   | 'discardSideConversation'
   | 'promoteSideConversation'
+  | 'spawnComparisonPanel'
+  | 'stopComparisonLane'
+  | 'adoptComparisonLane'
 > {
   const actions: Pick<
     ChatState,
@@ -327,6 +332,9 @@ export function createSideActions(ctx: SideContext): Pick<
     | 'closeSideConversation'
     | 'discardSideConversation'
     | 'promoteSideConversation'
+    | 'spawnComparisonPanel'
+    | 'stopComparisonLane'
+    | 'adoptComparisonLane'
   > = {
     setSideCarryContext: (on) => {
       ctx.set((s) => ({ sidePanel: setSidePanel(s.sidePanel, { carryContext: on }) }))
@@ -598,6 +606,157 @@ export function createSideActions(ctx: SideContext): Pick<
       // Closing is a structural teardown; call directly so a stubbed
       // `state.closeSideConversation` (e.g. in tests) cannot swallow it.
       await actions.closeSideConversation(sideId)
+    },
+
+    spawnComparisonPanel: async (seedText, models) => {
+      const trimmed = seedText.trim()
+      if (!trimmed) {
+        ctx.set({ error: 'comparison_empty_prompt: 对照问题不能为空' })
+        return null
+      }
+      if (!Array.isArray(models) || models.length === 0) {
+        ctx.set({ error: 'comparison_models_required: 请至少选择一个已配置模型' })
+        return null
+      }
+      if (models.length > MAX_ANSWERS) {
+        ctx.set({ error: `comparison_max_answers_exceeded: 最多同时对照 ${MAX_ANSWERS} 个模型` })
+        return null
+      }
+      const state = ctx.get()
+      const configuredModels = new Set<string>()
+      for (const group of state.composerModelGroups ?? []) {
+        for (const id of group.modelIds ?? []) configuredModels.add(id)
+      }
+      if (state.composerModel) configuredModels.add(state.composerModel)
+      if (configuredModels.size > 0) {
+        const unknown = models.filter((m) => !configuredModels.has(m))
+        if (unknown.length > 0) {
+          ctx.set({ error: `comparison_unknown_model: 未配置模型 ${unknown.join(', ')}` })
+          return null
+        }
+      }
+      // 建对照父线程（空白独立，不污染主线程 busy/输入）
+      const parentSideId = await actions.spawnSideConversation(undefined, { carryContext: false })
+      if (!parentSideId) return null
+
+      const provider = ctx.getProvider()
+      const lanes: Array<{ threadId: string; runId?: string; modelId: string; status: 'streaming' | 'done' | 'error' | 'cancelled'; usage?: unknown }> = []
+
+      for (let i = 0; i < models.length; i++) {
+        const modelId = models[i]
+        try {
+          const forked = typeof provider.forkThread === 'function'
+            ? await provider.forkThread(parentSideId, { relation: 'side', title: `${modelId} · 对照 ${i + 1}` })
+            : await provider.createThread({ title: `${modelId} · 对照 ${i + 1}` })
+          const laneThreadId = forked.id
+          const createdAt = new Date(Date.now() + i).toISOString()
+          ctx.set((s) => ({
+            sideConversations: {
+              ...s.sideConversations,
+              [laneThreadId]: {
+                threadId: laneThreadId,
+                parentThreadId: parentSideId,
+                title: forked.title ?? `${modelId} · 对照 ${i + 1}`,
+                createdAt,
+                inheritedAt: createdAt,
+                inherited: false,
+                blocks: [],
+                liveReasoning: '',
+                liveAssistant: '',
+                lastSeq: 0,
+                input: '',
+                model: modelId,
+                reasoningEffort: '',
+                busy: true,
+                turnId: null,
+                userItemId: null,
+                error: null
+              }
+            }
+          }))
+          startSideSubscription(laneThreadId, 0, ctx)
+          lanes.push({ threadId: laneThreadId, modelId, status: 'streaming' })
+          // 各栏独立发送，单栏失败不取消他栏；对照运行仅候选不落库（toolPolicy: none）
+          void actions.sendSideMessage(laneThreadId, trimmed).then(
+            () => {
+              ctx.set((s) => {
+                const cmp = s.sidePanel.comparison
+                if (!cmp || cmp.parentThreadId !== parentSideId) return {}
+                const side = s.sideConversations[laneThreadId]
+                const nextStatus = side?.error ? 'error' : cmp.lanes.find((l) => l.threadId === laneThreadId)?.status === 'cancelled' ? 'cancelled' : 'done'
+                return {
+                  sidePanel: {
+                    ...s.sidePanel,
+                    comparison: {
+                      ...cmp,
+                      lanes: cmp.lanes.map((l) => (l.threadId === laneThreadId ? { ...l, status: nextStatus } : l))
+                    }
+                  }
+                }
+              })
+            },
+            () => {
+              ctx.set((s) => {
+                const cmp = s.sidePanel.comparison
+                if (!cmp || cmp.parentThreadId !== parentSideId) return {}
+                return {
+                  sidePanel: {
+                    ...s.sidePanel,
+                    comparison: {
+                      ...cmp,
+                      lanes: cmp.lanes.map((l) => (l.threadId === laneThreadId ? { ...l, status: 'error' } : l))
+                    }
+                  }
+                }
+              })
+            }
+          )
+        } catch {
+          lanes.push({ threadId: `error-${parentSideId}-${i}`, modelId, status: 'error' })
+        }
+      }
+
+      const comparison = { parentThreadId: parentSideId, lanes }
+      ctx.set((s) => ({
+        sidePanel: {
+          ...s.sidePanel,
+          open: true,
+          activeSideId: parentSideId,
+          comparison
+        }
+      }))
+      return comparison
+    },
+
+    stopComparisonLane: async (laneThreadId) => {
+      await actions.interruptSide(laneThreadId)
+      ctx.set((s) => {
+        const cmp = s.sidePanel.comparison
+        if (!cmp) return {}
+        return {
+          sidePanel: {
+            ...s.sidePanel,
+            comparison: {
+              ...cmp,
+              lanes: cmp.lanes.map((l) => (l.threadId === laneThreadId ? { ...l, status: 'cancelled' } : l))
+            }
+          }
+        }
+      })
+    },
+
+    adoptComparisonLane: async (laneThreadId, targetPath) => {
+      const state = ctx.get()
+      const side = state.sideConversations[laneThreadId]
+      if (!side) return { ok: false, error: 'comparison_lane_not_found' }
+      const content = side.liveAssistant || side.blocks.filter((b) => b.kind === 'assistant').map((b) => ('text' in b ? String(b.text ?? '') : '')).join('\n').trim()
+      if (!content) return { ok: false, error: 'comparison_lane_empty' }
+      const res = await window.dsGui.runtimeRequest(
+        '/v1/dsh/plugin-api/api/juscite-docs/adopt-candidate',
+        'POST',
+        JSON.stringify({ threadId: laneThreadId, content, targetPath })
+      )
+      return res.ok ? { ok: true } : { ok: false, error: res.body || 'adopt_failed' }
     }
   }
   return actions

@@ -36,6 +36,7 @@ import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
 import { registerIpc, registerShellLog } from './ipc.js';
+import { bindTrayInstance, disposeTrayStatus } from './tray-status.js';
 import { importTemplatesOnce } from './template-library.js';
 import {
   resolveDataRoot,
@@ -478,6 +479,17 @@ async function verifyBridge(window: BrowserWindow): Promise<void> {
   }
 }
 
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow();
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
 /** Tray is created on demand (the artifact did the same). */function ensureTray(): void {
   if (tray) return;
   const icon = trayIconPath();
@@ -485,26 +497,20 @@ async function verifyBridge(window: BrowserWindow): Promise<void> {
     logs.append({ category: 'tray', message: 'tray icon not found; tray skipped' });
     return;
   }
-  tray = new Tray(nativeImage.createFromPath(icon));
-  tray.setToolTip('Juscite');
+  const trayIcon = nativeImage.createFromPath(icon);
+  tray = new Tray(trayIcon);
+  bindTrayInstance(tray, trayIcon);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
         label: '打开 Juscite',
-        click: () => {
-          if (!mainWindow) mainWindow = createMainWindow();
-          mainWindow.show();
-          mainWindow.focus();
-        }
+        click: () => showMainWindow()
       },
       { label: '退出 Juscite', click: () => quitApplication() }
     ])
   );
   if (process.platform !== 'darwin') {
-    tray.on('click', () => {
-      mainWindow?.show();
-      mainWindow?.focus();
-    });
+    tray.on('click', () => showMainWindow());
   }
 }
 
@@ -707,6 +713,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('will-quit', () => {
+    disposeTrayStatus();
     tray?.destroy();
     tray = null;
     files.disposeAll();
