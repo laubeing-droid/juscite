@@ -854,6 +854,58 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return failure ? { ok: false, message: failure } : { ok: true, path: root };
   });
 
+  // D008/U0032（P12-W01）：「导入技能」薄 handler——原生对话框选 ZIP/目录后转
+  // 现有插件安装面（POST /api/juscite-skills/import 或 /install），安装业务逻辑
+  // 全部留在插件侧（壳零复制安装代码）；无新增常驻监听（U0032 首启发现沿用
+  // 上方 skillScanRoots 链验收）。同名先 GET /state 弹确认，确认才带
+  // overwrite:true；取消对话框/取消覆盖都不改盘（返回 {cancelled:true}）。
+  put('skill:import', async () => {
+    const win = ctx.getMainWindow();
+    const result = await dialog.showOpenDialog(win!, {
+      title: '导入技能包',
+      filters: [
+        { name: '技能包', extensions: ['zip'] },
+        { name: '技能目录', extensions: ['*'] }
+      ],
+      properties: ['openFile', 'openDirectory']
+    });
+    if (result.canceled || result.filePaths.length === 0) return { cancelled: true };
+    const chosen = result.filePaths[0]!;
+    const route = chosen.toLowerCase().endsWith('.zip')
+      ? '/v1/dsh/plugin-api/api/juscite-skills/import'
+      : '/v1/dsh/plugin-api/api/juscite-skills/install';
+    // 先检视（只读）拿包名，再对已装清单做同名确认——确认文案按施工单原文。
+    let packageName = '';
+    try {
+      const inspect = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-skills/inspect', 'POST', JSON.stringify({ path: chosen }));
+      if (inspect.ok) {
+        const parsed = JSON.parse(inspect.body) as { inspect?: { name?: unknown } };
+        if (typeof parsed.inspect?.name === 'string') packageName = parsed.inspect.name;
+      }
+    } catch { packageName = ''; }
+    const body: { path: string; overwrite?: boolean } = { path: chosen };
+    if (packageName) {
+      const state = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-skills/state', 'GET');
+      let names: string[] = [];
+      try {
+        const parsed = JSON.parse(state.body) as { skills?: Array<{ name?: unknown }> };
+        names = (parsed.skills ?? []).map(skill => String(skill.name ?? ''));
+      } catch { names = []; }
+      if (names.includes(packageName)) {
+        const confirm = await dialog.showMessageBox(win!, {
+          type: 'question',
+          buttons: ['覆盖安装', '取消'],
+          defaultId: 0,
+          cancelId: 1,
+          message: '同名技能已安装，覆盖将先移入回收站，是否继续？'
+        });
+        if (confirm.response !== 0) return { cancelled: true };
+        body.overwrite = true;
+      }
+    }
+    return ctx.runtime.request(route, 'POST', JSON.stringify(body));
+  });
+
   // G5 templates — #122 步7（验收⑥）模板库归一：list/save/delete 改道 docs 插件
   // 同源 API（/v1/dsh/plugin-api/api/juscite-docs/* = 步3 分派行上的真实 HTTP；
   // 模板库只留 docs 一份）。

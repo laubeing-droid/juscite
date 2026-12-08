@@ -17,9 +17,26 @@
  * 工具：skill_catalog / skill_get / skill_install / skill_uninstall / skill_restore /
  *       skill_import_zip / skill_save_custom
  * HTTP（同源，供 Client 面板）：GET /state、GET /skill、GET /trash、
- *       POST /install、/uninstall、/restore、/save-custom、/import
+ *       POST /install、/uninstall、/restore、/save-custom、/import、
+ *       P12-W01 增：/inspect、/rename、/export、/disable、/hidden、/authorize
  *
  * @module @juscite/dsh-skills
+ *
+ * P12-W01（2026-12-09）改动登记：
+ * - 来源：juscite-engine fork（MIT，本仓基线 `juscite/rc5`@2eeefb3c50 + compat
+ *   补丁，见 PROVENANCE.md）原文件 skills/index.js 之上修改；A0609 检视面
+ *   （inspectPackage/inspect DTO/scriptsAuthorized 字段形状）按
+ *   juscite-doc-heuristics-261205-v0.3.24 source/out/main/index.js:2034（inspectSkillFiles/
+ *   inspectSkillZip/scriptsAuthorized 符号）语义转写——该来源无许可文件，
+ *   只取语义不复制实现；A1085 allowlist/schema/结构检查语义来自 diligence
+ *   （Apache-2.0）skill-installer，落地为 riskHints/授权门。
+ * - 改了什么：新增 inspectPackage（ZIP/目录检视，只读）与 /inspect /rename
+ *   /export /disable /hidden /authorize 六路由（K0085/A0704/A0044/A0609）；
+ *   installFromZip/installFromDir 覆盖改原子（K0202：先暂存后回收、rename 失败
+ *   自动 restore）；installFromZip 加脚本授权门并把 {scriptsAuthorized,scripts,
+ *   contentHash,version} 写入 manifest（A0609/A1085）；skillView/installedEntries
+ *   暴露 scripts/scriptsAuthorized/riskHints；ZIP 解包前段抽为 unzipSkillPackage
+ *   单一真源。
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -30,6 +47,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readZipEntries } from './zip.mjs'
+// P12-W01（K0085）：store-only ZIP 写出器，导出技能包用；零新依赖。
+import { writeZipEntries } from './zipWrite.mjs'
 // 技能域搬迁承接面（2026-11-25，主-5 小木作搬迁）：原 runtime 过渡件四件
 // （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
@@ -53,6 +72,9 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024
 const MAX_FILES = 500
 const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const NOISE = new Set(['.DS_Store', 'manifest.json'])
+// A0609/A1085（P12-W01）：脚本/可执行判定后缀闭集（与施工单字面一致）。
+const SCRIPT_SUFFIXES = ['.py', '.ps1', '.bat', '.cmd', '.sh', '.mjs', '.js']
+const EXECUTABLE_SUFFIXES = ['.exe', '.dll', '.bin']
 
 const SKILL_VIEW_SCHEMA = {
   type: 'object',
@@ -70,6 +92,10 @@ const SKILL_VIEW_SCHEMA = {
     installedAt: { type: 'string', required: true, description: '安装时间（ISO）；未装为空串.' },
     fileCount: { type: 'integer', required: true, description: '包内文件数.' },
     sizeBytes: { type: 'integer', required: true, description: '包内文件总字节数.' },
+    // P12-W01（A0609）：脚本授权三面（可选——老包无 manifest 登记时照旧缺省）。
+    scripts: { type: 'object', description: '包内脚本清单 {count, relative[]}.' },
+    scriptsAuthorized: { type: 'boolean', description: '脚本授权；绑定 contentHash，包内容变过即失效.' },
+    riskHints: { type: 'object', description: '风险提示计数 {hooks, executables, externalUrls}.' },
   },
 }
 
@@ -195,6 +221,136 @@ function packageView(root, source) {
   }
 }
 
+/** A0609/A1085（P12-W01）：包风险面统计——脚本清单、hooks/ 目录条目、可执行
+ * 附件、SKILL.md 全文外链命中数。files 是 {relative,…}（或 {relative,data}），
+ * 统一只看 relative 与 SKILL.md 正文。 */
+function packageRiskFacts(files, skillContent) {
+  const scripts = files.filter((file) => SCRIPT_SUFFIXES.some((suffix) => file.relative.endsWith(suffix)))
+  const hooks = files.filter((file) => file.relative.startsWith('hooks/'))
+  const executables = files.filter((file) => EXECUTABLE_SUFFIXES.some((suffix) => file.relative.endsWith(suffix)))
+  const externalUrls = (String(skillContent ?? '').match(/https?:\/\//g) ?? []).length
+  return { scripts, hooks, executables, externalUrls }
+}
+
+/** 把 ZIP 限额/单包定位/frontmatter 解析/hash 计算的公共前段抽为一个真源
+ * （P12-W01：installFromZip 与 inspectPackage 共用，不再各写一份）。
+ * 返回 {files:[{relative,data}], meta, content, contentHash, sizeBytes}。 */
+function unzipSkillPackage(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('技能 ZIP 包为空')
+  if (buffer.length > MAX_ZIP_BYTES) throw new Error('技能 ZIP 包不能超过 25MB')
+  const entries = readZipEntries(buffer)
+    .map((entry) => ({ ...entry, relative: normalizeZipPath(entry.name) }))
+    .filter((entry) => !(entry.relative === '.DS_Store' || entry.relative.startsWith('__MACOSX/') || entry.relative.split('/').includes('.DS_Store')))
+  if (entries.length === 0) throw new Error('技能 ZIP 包中没有文件')
+  if (entries.length > MAX_FILES) throw new Error(`技能包文件数不能超过 ${MAX_FILES} 个`)
+  const skillEntries = entries.filter((entry) => entry.relative.split('/').at(-1) === 'SKILL.md')
+    .sort((left, right) => left.relative.split('/').length - right.relative.split('/').length)
+  if (skillEntries.length === 0) throw new Error('技能 ZIP 包中未找到 SKILL.md')
+  const shallowest = skillEntries[0].relative.split('/').length
+  if (skillEntries.filter((entry) => entry.relative.split('/').length === shallowest).length > 1) {
+    throw new Error('ZIP 中包含多个技能，请分别打包后导入')
+  }
+  const prefix = skillEntries[0].relative.includes('/')
+    ? `${skillEntries[0].relative.split('/').slice(0, -1).join('/')}/`
+    : ''
+  const files = []
+  let totalBytes = 0
+  const seen = new Set()
+  for (const entry of entries) {
+    if (prefix !== '' && !entry.relative.startsWith(prefix)) throw new Error('ZIP 中包含多个技能，请分别打包后导入')
+    if ((entry.unixMode & 0o170000) === 0o120000) throw new Error('技能包不能包含符号链接')
+    if (entry.data.length > MAX_FILE_BYTES) throw new Error(`技能文件过大：${entry.relative}`)
+    totalBytes += entry.data.length
+    if (totalBytes > MAX_PACKAGE_BYTES) throw new Error('技能解压后不能超过 50MB')
+    const relative = prefix === '' ? entry.relative : entry.relative.slice(prefix.length)
+    if (relative === '') throw new Error('技能包文件路径无效')
+    const key = relative.toLocaleLowerCase('en-US')
+    if (seen.has(key)) throw new Error('技能包包含重复的文件路径')
+    seen.add(key)
+    files.push({ relative, data: entry.data })
+  }
+  const skillFile = files.find((file) => file.relative === 'SKILL.md')
+  const content = skillFile.data.toString('utf8')
+  const meta = parseFrontmatter(content)
+  const hash = createHash('sha256')
+  for (const file of [...files].sort((left, right) => left.relative.localeCompare(right.relative))) {
+    hash.update(file.relative).update('\0').update(file.data)
+  }
+  return { files, meta, content, contentHash: hash.digest('hex'), sizeBytes: totalBytes }
+}
+
+/** A0609 检视报告统一形状（ZIP 与目录两条路共用）；检视只读，不落任何盘。 */
+function inspectReport(view) {
+  const facts = packageRiskFacts(view.files, view.skillContent)
+  const sizeOf = (file) => file.data?.length ?? file.sizeBytes ?? 0
+  return {
+    name: view.name,
+    title: view.title,
+    description: view.description,
+    category: view.category,
+    version: view.version,
+    contentHash: view.contentHash,
+    fileCount: view.files.length,
+    sizeBytes: view.files.reduce((total, file) => total + sizeOf(file), 0),
+    files: view.files.map((file) => ({
+      relative: file.relative,
+      sizeBytes: sizeOf(file),
+      isScript: SCRIPT_SUFFIXES.some((suffix) => file.relative.endsWith(suffix)),
+    })),
+    scripts: { count: facts.scripts.length, relative: facts.scripts.map((file) => file.relative) },
+    riskHints: { hooks: facts.hooks.length, executables: facts.executables.length, externalUrls: facts.externalUrls },
+    scriptsAuthorized: false,
+    // A0609 同名遮盖显示：检视结果带「同名已装」提示（装上即遮盖/覆盖现有技能）。
+    shadowsInstalled: existsSync(join(SKILLS_DIR, view.name)),
+  }
+}
+
+/** 检视一个 ZIP 技能包（buffer）——复用现 readZipEntries+normalizeZipPath+
+ * MAX_ZIP_BYTES/MAX_FILES/MAX_PACKAGE_BYTES 限额（unzipSkillPackage 同一真源）。 */
+function inspectZip(buffer) {
+  const { files, meta, content, contentHash } = unzipSkillPackage(buffer)
+  return inspectReport({ files, name: meta.name, title: meta.name, description: meta.description, category: meta.category, version: meta.version, contentHash, skillContent: content })
+}
+
+/** 检视一个目录技能包——复用现 packageView/walkFiles；只读不写 SKILLS_DIR。 */
+function inspectDir(dirPath) {
+  const source = resolve(dirPath)
+  if (!existsSync(source)) throw new Error(`技能包路径不存在：${source}`)
+  const view = packageView(source, 'manual')
+  const files = walkFiles(view.root).map((file) => ({ relative: file.relative, data: readFileSync(file.path) }))
+  return inspectReport({
+    files,
+    name: view.name,
+    title: str(readManifest(view.root)?.title) || view.name,
+    description: view.description,
+    category: view.category,
+    version: view.version,
+    contentHash: view.contentHash,
+    skillContent: view.content,
+  })
+}
+
+/** A0609 主项（P12-W01）：技能包检视——input 是 {zipBuffer} 或 {dirPath}，
+ * 返回脚本清单/riskHints/授权缺省值，绝不写安装目录。 */
+export function inspectPackage(input) {
+  if (Buffer.isBuffer(input?.zipBuffer)) return inspectZip(input.zipBuffer)
+  const dirPath = str(input?.dirPath)
+  if (dirPath !== '') return inspectDir(dirPath)
+  throw new Error('检视需要 zipBuffer（ZIP 字节）或 dirPath（目录绝对路径）')
+}
+
+/** 已装技能的脚本授权三面（skillView / installedEntries 共用）：manifest 登记
+ * 的授权绑定 contentHash——包内容变过（任意字节）即视为失效。 */
+function skillScriptFacts(dir, view) {
+  const manifest = readManifest(dir) ?? {}
+  const facts = packageRiskFacts(walkFiles(view.root), view.content)
+  return {
+    scripts: { count: facts.scripts.length, relative: facts.scripts.map((file) => file.relative) },
+    riskHints: { hooks: facts.hooks.length, executables: facts.executables.length, externalUrls: facts.externalUrls },
+    scriptsAuthorized: manifest.scriptsAuthorized === true && str(manifest.contentHash) === view.contentHash,
+  }
+}
+
 function readManifest(dir) {
   try {
     return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))
@@ -223,6 +379,7 @@ function installedEntries() {
         installedAt: str(manifest.installedAt),
         fileCount: view.fileCount,
         sizeBytes: view.sizeBytes,
+        ...skillScriptFacts(dir, view),
       })
     } catch {
       // 手写坏包不该让整个面板崩：跳过并在市场列表里也不显示它。
@@ -301,14 +458,14 @@ function writePackageFiles(target, files) {
   }
 }
 
-/** 把一个包（目录）安装到 $DSH_HOME/skills，覆盖前先入回收站。 */
+/** 把一个包（目录）安装到 $DSH_HOME/skills，覆盖前先入回收站。
+ * K0202（P12-W01）覆盖原子性：先写完暂存并落 manifest，再回收旧包；rename
+ * 失败立即 restore 回旧包——修复「写暂存前就 moveToTrash」的失败窗口（旧包
+ * 不再因半路失败而暂时消失）。 */
 function installFromDir(sourceDir, options = {}) {
   const view = packageView(sourceDir, 'market')
   const target = join(SKILLS_DIR, view.name)
-  if (existsSync(target)) {
-    if (options.overwrite !== true) throw new Error(`技能已安装：${view.name}（overwrite=true 可覆盖）`)
-    moveToTrash(view.name)
-  }
+  if (existsSync(target) && options.overwrite !== true) throw new Error(`技能已安装：${view.name}（overwrite=true 可覆盖）`)
   const staging = join(SKILLS_DIR, `.${view.name}.${randomUUID()}.installing`)
   ensureDir(staging)
   try {
@@ -328,7 +485,14 @@ function installFromDir(sourceDir, options = {}) {
       fileCount: view.fileCount,
       sizeBytes: view.sizeBytes,
     }, null, 2)}\n`, 'utf8')
-    renameSync(staging, target)
+    let trashToken = null
+    if (existsSync(target)) trashToken = moveToTrash(view.name)
+    try {
+      renameSync(staging, target)
+    } catch (renameError) {
+      if (trashToken !== null) restore(trashToken)
+      throw renameError
+    }
   } catch (error) {
     rmSync(staging, { recursive: true, force: true })
     throw error
@@ -353,6 +517,8 @@ function skillView(skillName) {
     installedAt: str(manifest.installedAt),
     fileCount: view.fileCount,
     sizeBytes: view.sizeBytes,
+    // P12-W01（A0609）：面板授权开关与 riskHints 计数的数据面。
+    ...skillScriptFacts(dir, view),
   }
 }
 
@@ -445,66 +611,44 @@ function normalizeZipPath(rawName) {
 }
 
 function installFromZip(buffer, options = {}) {
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('技能 ZIP 包为空')
-  if (buffer.length > MAX_ZIP_BYTES) throw new Error('技能 ZIP 包不能超过 25MB')
-  const entries = readZipEntries(buffer)
-    .map((entry) => ({ ...entry, relative: normalizeZipPath(entry.name) }))
-    .filter((entry) => !(entry.relative === '.DS_Store' || entry.relative.startsWith('__MACOSX/') || entry.relative.split('/').includes('.DS_Store')))
-  if (entries.length === 0) throw new Error('技能 ZIP 包中没有文件')
-  if (entries.length > MAX_FILES) throw new Error(`技能包文件数不能超过 ${MAX_FILES} 个`)
-  const skillEntries = entries.filter((entry) => entry.relative.split('/').at(-1) === 'SKILL.md')
-    .sort((left, right) => left.relative.split('/').length - right.relative.split('/').length)
-  if (skillEntries.length === 0) throw new Error('技能 ZIP 包中未找到 SKILL.md')
-  const shallowest = skillEntries[0].relative.split('/').length
-  if (skillEntries.filter((entry) => entry.relative.split('/').length === shallowest).length > 1) {
-    throw new Error('ZIP 中包含多个技能，请分别打包后导入')
+  // P12-W01：限额/定位/前段抽为 unzipSkillPackage 单一真源（inspectPackage 同用）。
+  const { files, meta, content, contentHash, sizeBytes } = unzipSkillPackage(buffer)
+  // A0609/A1085 授权门：含脚本/hooks 的包必须先检视并显式授权（HTTP 头
+  // x-scripts-authorized:'1' 或 body scriptsAuthorized:true）或显式 overwrite=true
+  // 才放行；未授权得具名拒绝，不落任何半安装目录。
+  const facts = packageRiskFacts(files, content)
+  if ((facts.hooks.length > 0 || facts.scripts.length > 0) && options.scriptsAuthorized !== true && options.overwrite !== true) {
+    throw new Error('该技能包含脚本/hooks，请先在技能页检视并授权后安装')
   }
-  const prefix = skillEntries[0].relative.includes('/')
-    ? `${skillEntries[0].relative.split('/').slice(0, -1).join('/')}/`
-    : ''
-  const files = []
-  let totalBytes = 0
-  const seen = new Set()
-  for (const entry of entries) {
-    if (prefix !== '' && !entry.relative.startsWith(prefix)) throw new Error('ZIP 中包含多个技能，请分别打包后导入')
-    if ((entry.unixMode & 0o170000) === 0o120000) throw new Error('技能包不能包含符号链接')
-    if (entry.data.length > MAX_FILE_BYTES) throw new Error(`技能文件过大：${entry.relative}`)
-    totalBytes += entry.data.length
-    if (totalBytes > MAX_PACKAGE_BYTES) throw new Error('技能解压后不能超过 50MB')
-    const relative = prefix === '' ? entry.relative : entry.relative.slice(prefix.length)
-    if (relative === '') throw new Error('技能包文件路径无效')
-    const key = relative.toLocaleLowerCase('en-US')
-    if (seen.has(key)) throw new Error('技能包包含重复的文件路径')
-    seen.add(key)
-    files.push({ relative, data: entry.data })
-  }
-  const skillFile = files.find((file) => file.relative === 'SKILL.md')
-  const content = skillFile.data.toString('utf8')
-  const meta = parseFrontmatter(content)
   const target = join(SKILLS_DIR, meta.name)
-  if (existsSync(target)) {
-    if (options.overwrite !== true) throw new Error(`技能已安装：${meta.name}（overwrite=true 可覆盖）`)
-    moveToTrash(meta.name)
-  }
+  if (existsSync(target) && options.overwrite !== true) throw new Error(`技能已安装：${meta.name}（overwrite=true 可覆盖）`)
   const staging = join(SKILLS_DIR, `.${meta.name}.${randomUUID()}.installing`)
   ensureDir(staging)
   try {
     writePackageFiles(staging, files)
-    const hash = createHash('sha256')
-    for (const file of [...files].sort((left, right) => left.relative.localeCompare(right.relative))) {
-      hash.update(file.relative).update('\0').update(file.data)
-    }
     writeFileSync(join(staging, 'manifest.json'), `${JSON.stringify({
       name: meta.name,
       source: 'import',
       category: meta.category,
       version: meta.version,
-      contentHash: hash.digest('hex'),
+      contentHash,
+      // A0609：授权与脚本清单随 manifest 落盘，绑定 contentHash+version。
+      scriptsAuthorized: options.scriptsAuthorized === true,
+      scripts: facts.scripts.map((file) => file.relative),
       installedAt: nowIso(),
       fileCount: files.length,
-      sizeBytes: totalBytes,
+      sizeBytes,
     }, null, 2)}\n`, 'utf8')
-    renameSync(staging, target)
+    // K0202 覆盖原子性：暂存写完且 manifest 落盘后才回收旧包；rename 失败
+    // 立即 restore(trashToken) 回滚并重抛原错误——失败窗口旧包不再「暂时消失」。
+    let trashToken = null
+    if (existsSync(target)) trashToken = moveToTrash(meta.name)
+    try {
+      renameSync(staging, target)
+    } catch (renameError) {
+      if (trashToken !== null) restore(trashToken)
+      throw renameError
+    }
   } catch (error) {
     rmSync(staging, { recursive: true, force: true })
     throw error
@@ -767,13 +911,106 @@ export function apply(ctx, config = {}) {
     const type = request.headers.get('content-type') ?? ''
     if (type.includes('application/zip') || type.includes('application/octet-stream')) {
       const buffer = Buffer.from(await request.arrayBuffer())
-      return json({ ok: true, skill: installFromZip(buffer, { overwrite: request.headers.get('x-overwrite') === '1' }) })
+      return json({ ok: true, skill: installFromZip(buffer, {
+        overwrite: request.headers.get('x-overwrite') === '1',
+        // A0609/A1085：授权走显式头（面板「脚本授权」开关确认后随导入发送）。
+        scriptsAuthorized: request.headers.get('x-scripts-authorized') === '1',
+      }) })
     }
     const body = (await request.json()) ?? {}
     const file = resolve(str(body.path))
     if (!existsSync(file)) return json({ ok: false, error: `技能包不存在：${file}` }, 400)
     if (!file.toLowerCase().endsWith('.zip')) return json({ ok: false, error: '请选择 .zip 技能包' }, 400)
-    return json({ ok: true, skill: installFromZip(readFileSync(file), { overwrite: body.overwrite === true }) })
+    return json({ ok: true, skill: installFromZip(readFileSync(file), {
+      overwrite: body.overwrite === true,
+      scriptsAuthorized: body.scriptsAuthorized === true,
+    }) })
   })
   apiRoute('/trash', ['GET', 'HEAD'], async () => json({ ok: true, trash: listTrash() }))
+  // ---- P12-W01 六条具名路由（照现 apiRoute 写法）----
+  // A0609 主项：检视（只读不落盘）——path 是 ZIP 或目录绝对路径。
+  apiRoute('/inspect', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const file = resolve(str(body.path))
+    if (!existsSync(file)) return json({ ok: false, error: `技能包路径不存在：${file}` }, 400)
+    if (file.toLowerCase().endsWith('.zip')) return json({ ok: true, inspect: inspectZip(readFileSync(file)) })
+    return json({ ok: true, inspect: inspectDir(file) })
+  })
+  // K0085：改显示标题——只动 manifest.json 的 title 字段，name/slug/目录名不动。
+  apiRoute('/rename', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const skillName = str(body.name)
+    const title = str(body.title)
+    if (skillName === '' || title === '') throw new Error('请提供技能名与新标题')
+    validateName(skillName)
+    const dir = join(SKILLS_DIR, skillName)
+    if (!existsSync(dir)) throw new Error(`技能未安装：${skillName}`)
+    const manifest = readManifest(dir) ?? {}
+    writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify({ ...manifest, title }, null, 2)}\n`, 'utf8')
+    return json({ ok: true, skill: skillView(skillName) })
+  })
+  // K0085：ZIP 导出——zipWrite store-only 写出包内全部文件（沿用 walkFiles 排除）。
+  apiRoute('/export', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const skillName = str(body.name)
+    if (skillName === '') throw new Error('请提供技能名')
+    validateName(skillName)
+    const dir = join(SKILLS_DIR, skillName)
+    if (!existsSync(dir)) throw new Error(`技能未安装：${skillName}`)
+    const view = packageView(dir, 'manual')
+    const files = walkFiles(view.root).map((file) => ({ relative: file.relative, data: readFileSync(file.path) }))
+    const zip = writeZipEntries(files)
+    return json({ ok: true, zip: zip.toString('base64'), fileCount: files.length, contentHash: view.contentHash })
+  })
+  // A0704：管理面停用桥接——catalog setEnabled（停用后发现/计划都不注入，恢复保原 ID）。
+  // A0044/A0704 共用：目录发现是异步的，挂载期预热只扫一次——本管理面刚装好的
+  // 包可能落在「已装但 catalog 未扫」窗口，桥接前 ensureLoaded，找不到就 refresh
+  // 一次再操作（不改变 setEnabled/setHidden 本身语义）。
+  const catalogIdOf = async (skillName) => {
+    await skillsCatalog.catalog.ensureLoaded()
+    const id = skillView(skillName).name
+    if (!skillsCatalog.catalog.skills.some((skill) => skill.id === id)) await skillsCatalog.catalog.refresh()
+    return id
+  }
+  apiRoute('/disable', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const skillName = str(body.name)
+    if (skillName === '') throw new Error('请提供技能名')
+    validateName(skillName)
+    if (!existsSync(join(SKILLS_DIR, skillName))) throw new Error(`技能未安装：${skillName}`)
+    const id = await catalogIdOf(skillName)
+    skillsCatalog.catalog.setEnabled(id, body.enabled === true)
+    return json({ ok: true, skill: skillView(skillName), enabled: body.enabled === true })
+  })
+  // A0044：隐藏/恢复——catalog setHidden（隐藏不删文件、不改变启停；显式 ID 仍可 load）。
+  apiRoute('/hidden', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const skillName = str(body.name)
+    if (skillName === '') throw new Error('请提供技能名')
+    validateName(skillName)
+    if (!existsSync(join(SKILLS_DIR, skillName))) throw new Error(`技能未安装：${skillName}`)
+    const id = await catalogIdOf(skillName)
+    skillsCatalog.catalog.setHidden(id, body.hidden === true)
+    return json({ ok: true, skill: skillView(skillName), hidden: body.hidden === true })
+  })
+  // A0609：脚本授权标记写入 manifest（contentHash+version 绑定）。
+  apiRoute('/authorize', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const skillName = str(body.name)
+    if (skillName === '') throw new Error('请提供技能名')
+    validateName(skillName)
+    const dir = join(SKILLS_DIR, skillName)
+    if (!existsSync(dir)) throw new Error(`技能未安装：${skillName}`)
+    const view = packageView(dir, 'manual')
+    const manifest = readManifest(dir) ?? {}
+    const facts = packageRiskFacts(walkFiles(view.root), view.content)
+    writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify({
+      ...manifest,
+      scriptsAuthorized: body.scriptsAuthorized === true,
+      scripts: facts.scripts.map((file) => file.relative),
+      contentHash: view.contentHash,
+      version: Number(manifest.version) || view.version,
+    }, null, 2)}\n`, 'utf8')
+    return json({ ok: true, skill: skillView(skillName) })
+  })
 }

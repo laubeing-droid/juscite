@@ -972,5 +972,60 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - **IPC 发送方校验（K0037）**：本仓新写，`shell-source/src/main/ipc.ts` `ShellContext.mainWindowId` + `registerIpc` 入口在 `checkAccess` 之前校 `BrowserWindow.fromWebContents(event.sender)`、`host.id === ctx.mainWindowId`、`event.senderFrame === event.sender.mainFrame`，不符即抛 `ipc_sender_rejected: <channel>`；`shell-source/src/main/index.ts` 在 `createMainWindow` 赋 `ctx.mainWindowId = window.id`、`closed` 时清空。
 - **随包验收无改动件**：`shell-source/src/main/diagnostics.ts`（K0337/K0536）、`shell-source/src/main/logs.ts`（K0419）、`runtime/src/tools/pi-tool-catalog.ts`（K0200）、`runtime/src/server/approval-gate.ts`（K0200/K0009）、`shell-source/src/preload/index.ts`（K0013）与 DSH 宿主面（K0529/U0093）均未改动，随本包在 `probes/absorb-P07.suite.mjs` `P07-W09` 段统一验收。
 
+## P12-W01 本机技能库生命周期（ZIP 检视/授权门、覆盖原子性、隐藏/注入三态、壳导入接线，2026-12-09）
+
+- **skills/index.js**（基线=juscite-engine fork `juscite/rc5`@2eeefb3c50 + compat 补丁
+  （MIT，见上方「skills 包 compat 补丁」节）之上修改）：A0609 检视面
+  （inspectPackage/inspectZip/inspectDir，inspect DTO/scriptsAuthorized/riskHints
+  字段形状）按 `juscite-doc-heuristics-261205-v0.3.24` `source/out/main/index.js:2034`
+  （inspectSkillFiles/inspectSkillZip/scriptsAuthorized 符号，grep 实证）**语义转写，
+  零实现复制**——该来源**无许可文件（未授予复制权，NONE）**，不设 LICENSE.txt、
+  不标任何宽许可（2026-12-09 实查，同 P01-W11 登记）；A1085 allowlist/schema/
+  结构检查语义来自 diligence（Apache-2.0）skill-installer，落地为
+  riskHints（hooks/executables/externalUrls）与脚本授权门。改动：新增
+  inspectPackage + /inspect /rename /export /disable /hidden /authorize 六路由
+  （K0085/A0704/A0044/A0609）；installFromZip/installFromDir 覆盖改原子（K0202：
+  先写完暂存再 moveToTrash，rename 失败 restore(trashToken) 回滚）；installFromZip
+  脚本授权门（x-scripts-authorized 头/body scriptsAuthorized/overwrite 显式放行）
+  与 manifest 写出 {scriptsAuthorized,scripts,contentHash,version}（A0609/A1085）；
+  skillView/installedEntries 暴露 scripts/scriptsAuthorized/riskHints（授权绑定
+  contentHash，包变字节即失效）；ZIP 解包前段抽为 unzipSkillPackage 单一真源。
+- **skills/zipWrite.mjs**（new，本包独占）：store-only ZIP 写出器 + crc32 表驱动
+  （标准多项式 0xEDB88320），零新依赖（本仓 node_modules 无 fflate/jszip）；
+  固定 DOS 时间戳保同输入逐字节同产出。K0085 导出 ZIP 用，导出后由现
+  zip.mjs readZipEntries 回读校验。
+- **skills/catalog.js**（基线=技能域搬迁承接面 2026-11-25，语义逐函数移植自
+  runtime 过渡件，本仓自有）：A0044 隐藏集（.hidden.json {version:1,hidden:[]}
+  独立存、setHidden tmp+renameSync 原子写、search/matchSkills 滤隐藏、load 不看
+  hidden、diagnostics/summaryOf 透传 hidden 标记）；K0183 注入模式三态
+  （injectionMode 读 JUSCITE_SKILL_INJECTION：on|dry|off，非法值具名抛错不静默
+  回 on；resolveTurn 前置分流 dry 只记 diagnostics 不拼 instructions；
+  /activation 面增 {mode} 字段）；K0279 legacy 包（只有 SKILL.md）安装时在暂存
+  目录生成显式 triggers 的 skill.json（保 frontmatter id/task_id；已带清单的包
+  一字节不改）；K0202 呼应（installFromPath rename 失败回滚失败时具名报错并注明
+  备份路径）。
+- **skills/client-source.js → skills/client.js**（产物由 build-dsh-client.mjs 生成，
+  @juscite/dsh-skills/client，React 宿主 external）：面板追加隐藏 checkbox/
+  查看隐藏开关/已隐藏灰条（A0044）、重命名与导出 ZIP（K0085）、脚本授权开关与
+  riskHints 计数（A0609/A1085）、注入模式下拉（K0183）、「外部候选技能只作参考，
+  安装一律走本机导入」说明行（A0943）；slot key 'skills-catalog' 与注册参数不动。
+- **shell-source/src/main/ipc.ts**（D008/U0032）：`skill:import` 薄 handler——
+  原生对话框选 ZIP/目录→先 /inspect 检视（只读）取包名→GET /state 同名先弹
+  dialog.showMessageBox 确认→转现有 POST /api/juscite-skills/import（zip）或
+  /install（目录）；安装业务零复制进壳；无新增常驻热装载服务（U0032 首启发现
+  沿现 skillScanRoots 链验收）。
+- **packaging/assets-src/skills/cfl-work-methods/**（new 资产目录）：diligence
+  （Apache-2.0）skill-installer/SKILL.md（1–505 行）与 CLAUDE.md（1–270 行）、
+  skill-manager/SKILL.md（1–132 行）三份参考资产完整复制（正文零改动，仅头部
+  来源注记），仓库根 Apache-2.0 LICENSE 复制为该目录 LICENSE.txt；来源登记见
+  该目录 SOURCE.md（许可证义务第 4 条两处落点之一）。
+- **packaging/assets-src/skills/find-skills/SKILL.md**（A0943 改写）：删除全部
+  npx/bash unzip 远端安装段；流程首步改「先调 search_skills 本机已安装目录找，
+  再列外部候选」；外部候选固定 {来源,版本,依赖,当前可运行性} 四字段、下载量/
+  星数不作律师适用性证明；安装动作固定写「由用户在技能页显式导入，走
+  POST /api/juscite-skills/install 或 /import 边界」。
+- 探针：`probes/absorb-P12.suite.mjs` 末尾 `P12-W01` 段（隔离
+  JUSCITE_SKILLS_DIR/JUSCITE_USER_SKILL_ROOT/JUSCITE_SKILL_ROOTS + 合成包）。
+
 
 

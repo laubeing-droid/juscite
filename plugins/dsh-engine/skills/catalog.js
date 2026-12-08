@@ -42,6 +42,15 @@
  *   JUSCITE_DATA_DIR              自定义箱根派生（serve-entry 注入缝）
  *
  * @module juscite-skills-catalog
+ *
+ * P12-W01（2026-12-09）改动登记：基线=技能域搬迁承接面（2026-11-25，语义逐函数
+ * 移植自 runtime 过渡件，本仓自有）。本包改了什么：A0044 隐藏集（.hidden.json
+ * 独立存 + setHidden 原子写 + search/matchSkills 滤隐藏 + load 不受限 +
+ * summaryOf 透传 hidden 标记）；K0183 注入模式三态（injectionMode 读
+ * JUSCITE_SKILL_INJECTION，resolveTurn/matchSkills 前置分流，/activation 面
+ * 增 {mode} 字段，非法值具名报错）；K0279 legacy 包（只有 SKILL.md）安装时
+ * 在暂存目录生成显式 triggers 的 skill.json（已带清单的包一字节不改）；
+ * K0202 呼应（installFromPath rename 失败回滚失败时具名报错，注明备份路径）。
  */
 
 import {
@@ -143,6 +152,18 @@ function splitRoots(value) {
 export function skillsDisabledByConfig(env = process.env) {
   const value = (env.JUSCITE_SKILLS ?? '').trim().toLowerCase()
   return value === 'off' || value === '0' || value === 'false'
+}
+
+/** K0183（P12-W01）：注入模式三态——读 JUSCITE_SKILL_INJECTION：
+ * 'dry'→'dry'（目录与显式点名可读、自动匹配不注入）；'off'/'0'/'false'→'off'
+ * （全停）；''/未设/'on'→'on'；其余具名抛错，绝不静默回 on。 */
+export function injectionMode(env = process.env) {
+  const raw = env.JUSCITE_SKILL_INJECTION
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  if (value === 'dry') return 'dry'
+  if (value === 'off' || value === '0' || value === 'false') return 'off'
+  if (value === '' || value === 'on') return 'on'
+  throw new Error(`非法注入模式：${raw}（on|dry|off）`)
 }
 
 /** 定位链解析。技能根缺省=env（serve-entry 注入缝；无着落=空根=面降级，不抛
@@ -743,6 +764,19 @@ export class SkillsCatalog {
     const activation = existsSync(this.activationPath) ? JSON.parse(readFileSync(this.activationPath, 'utf8')) : { version: 1, disabled: [] }
     if (activation.version !== 1 || !Array.isArray(activation.disabled) || activation.disabled.some(id => typeof id !== 'string')) throw new NamedApiError('skills_activation_invalid', '技能启用设置不可用，请从有效备份恢复', 503)
     this.disabled = new Set(activation.disabled)
+    // A0044（P12-W01）：隐藏集与 disabled 同目录同原子写法独立存（.hidden.json，
+    // {version:1,hidden:[]}；解析失败具名 fail-closed，与 activation 同款）。
+    this.hiddenPath = join(config.customRoot, '.hidden.json')
+    let hiddenState = { version: 1, hidden: [] }
+    if (existsSync(this.hiddenPath)) {
+      try {
+        hiddenState = JSON.parse(readFileSync(this.hiddenPath, 'utf8'))
+      } catch {
+        throw new NamedApiError('skills_hidden_invalid', '技能隐藏设置不可用，请从有效备份恢复', 503)
+      }
+    }
+    if (hiddenState.version !== 1 || !Array.isArray(hiddenState.hidden) || hiddenState.hidden.some(id => typeof id !== 'string')) throw new NamedApiError('skills_hidden_invalid', '技能隐藏设置不可用，请从有效备份恢复', 503)
+    this.hidden = new Set(hiddenState.hidden)
     this.skills = []
     this.validationErrors = []
     this.loaded
@@ -766,7 +800,10 @@ export class SkillsCatalog {
       ...this.config,
       roots: this.roots(),
     })
-    this.skills = loaded.skills.map(skill => this.disabled.has(skill.id) ? { ...skill, enabled: false } : skill)
+    this.skills = loaded.skills.map(skill => ({
+      ...(this.hidden.has(skill.id) ? { ...skill, hidden: true } : skill),
+      ...(this.disabled.has(skill.id) ? { enabled: false } : {}),
+    }))
     this.validationErrors = loaded.validationErrors
     this.loaded = Promise.resolve()
     return this.diagnostics()
@@ -784,6 +821,24 @@ export class SkillsCatalog {
     if (enabled) delete skill.enabled; else skill.enabled = false
   }
 
+  /** A0044（P12-W01）：隐藏/恢复——写法照抄 setEnabled 的 tmp+renameSync 原子
+   * 替换。隐藏不删除技能文件、不改变启停；两次隐藏 Set 去重只一条 ID；恢复
+   * 不在隐藏集的 ID 幂等（状态不变）。 */
+  setHidden(id, hidden) {
+    const skill = this.skills.find(skill => skill.id === id)
+    if (!skill && !this.hidden.has(id)) throw new NamedApiError('not_found', '未找到该技能', 404)
+    const next = new Set(this.hidden)
+    if (hidden) next.add(id); else next.delete(id)
+    mkdirSync(this.config.customRoot, { recursive: true })
+    writeFileSync(this.hiddenPath + '.tmp', JSON.stringify({ version: 1, hidden: [...next].sort() }) + '\n', { encoding: 'utf8', mode: 0o600 })
+    renameSync(this.hiddenPath + '.tmp', this.hiddenPath)
+    this.hidden = next
+    const current = this.skills.find(skill => skill.id === id)
+    if (current) {
+      if (hidden) current.hidden = true; else delete current.hidden
+    }
+  }
+
   diagnostics() {
     const roots = this.roots()
     return {
@@ -799,7 +854,9 @@ export class SkillsCatalog {
     const limit = clampLimit(input.limit)
     const lowerQuery = query.toLowerCase()
     const queryTerms = tokenizeForSkillMatch(query)
-    const matches = this.skills.filter(skill => skill.enabled !== false)
+    // A0044（P12-W01）：隐藏技能不进 search 结果（load() 不看 hidden——显式
+    // ID 仍可加载；本过滤只影响列表/检索面）。
+    const matches = this.skills.filter(skill => skill.enabled !== false && !this.hidden.has(skill.id))
       .map((skill) => {
         const explicit = query ? explicitSkillMention(skill, query) : undefined
         if (explicit) return skillSearchResult(skill, 1_000 + skill.priority, explicit)
@@ -890,6 +947,25 @@ export class SkillsCatalog {
         assertInsideSkillRoot(stagedPath, stagedManifest.entry, 'entry')
         for (const asset of stagedManifest.assets) assertInsideSkillRoot(stagedPath, asset, 'asset')
       }
+      // K0279（P12-W01）：legacy 包（只有 SKILL.md 无 skill.json）在暂存目录
+      // 生成非空显式命令 triggers 的 skill.json（保 frontmatter id/task_id）；
+      // stagedPath 已带 skill.json 的包一个字节不改。
+      if (!existsSync(join(stagedPath, 'skill.json')) && existsSync(join(stagedPath, 'SKILL.md'))) {
+        const entry = readFileSync(join(stagedPath, 'SKILL.md'), 'utf8')
+        const frontmatter = readFrontmatter(entry)
+        const folderName = basename(stagedPath)
+        const legacyId = frontmatter.id || frontmatter.taskId || folderName
+        writeFileSync(join(stagedPath, 'skill.json'), `${JSON.stringify({
+          name: frontmatter.name || folderName,
+          id: legacyId,
+          entry: 'SKILL.md',
+          version: 'legacy',
+          triggers: { commands: ['/' + legacyId], promptPatterns: [], fileTypes: [] },
+          allowedTools: [],
+          assets: [],
+          priority: 0,
+        }, null, 2)}\n`, 'utf8')
+      }
     } catch (error) {
       // 换装前失败（暂存拷贝或暂存验证）：staging 无珍贵物——清场不掩具名错误
       // （maxRetries：新拷文件被 Windows 索引器/AV 瞬态锁——本机实测，一次
@@ -916,9 +992,15 @@ export class SkillsCatalog {
       try {
         await rename(stagedPath, targetPath)
         replaced = true
-      } finally {
-        // 回滚恢复旧目录：失败的 replace 绝不留下技能缺失
-        if (!replaced) await rename(backupPath, targetPath)
+      } catch (replaceError) {
+        // K0202 呼应（P12-W01）：rename 失败保持现回滚逻辑（backup 复制回
+        // targetPath）；回滚本身也失败时具名报错，注明旧包备份仍在 backup 路径。
+        try {
+          await rename(backupPath, targetPath)
+        } catch (rollbackError) {
+          throw new Error(`${errorMessage(replaceError)}（回滚失败，旧包备份保留在 ${backupPath}：${errorMessage(rollbackError)}）`)
+        }
+        throw replaceError
       }
     } else {
       await rename(stagedPath, targetPath)
@@ -932,12 +1014,14 @@ export class SkillsCatalog {
 }
 
 /** 每 skill 摘要形状（原 summaryOf：诊断逐技能摘要 + priority——D2 工单点名的
- * 列表面 manifest 元数据）。 */
+ * 列表面 manifest 元数据）。A0044（P12-W01）：hidden 标记随摘要透传（面板
+ * 「查看隐藏」开关消费；列表过滤在 search()/matchSkills() 侧，diagnostics 不滤）。 */
 export function summaryOf(skill) {
   return {
     id: skill.id,
     name: skill.name,
     ...(skill.enabled === false ? { enabled: false } : {}),
+    ...(skill.hidden === true ? { hidden: true } : {}),
     ...(skill.description ? { description: skill.description } : {}),
     version: skill.version,
     root: skill.root,
@@ -1055,7 +1139,18 @@ export class SkillsInjector {
 
   resolveTurn(input) {
     if (skillsDisabledByConfig()) return { ...EMPTY_RESOLUTION }
+    // K0183（P12-W01）：注入模式三态前置分流——off 全停；dry 只记 diagnostics
+    // 不拼 instructions（activeSkillIds/instructions 保持空、lastActivations 照记，
+    // 显式 load_skill 点名照常可读）；on 走原语义。非法 env 值具名抛错不静默回 on。
+    const mode = injectionMode()
+    if (mode === 'off') return { ...EMPTY_RESOLUTION }
     const matches = this.matchSkills(input.prompt, input.filePaths ?? [])
+    if (mode === 'dry') {
+      const activations = matches.slice(0, ACTIVE_SKILL_LIMIT).map(({ skill, reason, score }) => ({ skillId: skill.id, reason, score }))
+      this.lastActivations = activations
+      this.lastInjection = { activeSkillIds: [], injectedBytes: 0, budgetBytes: INSTRUCTION_BUDGET_BYTES, blockedToolNames: [] }
+      return { ...EMPTY_RESOLUTION, activations }
+    }
     // ② 活动上限 3：priority 序前 3 注入；其余记截断（下文标注，绝不静默丢）。
     const active = matches.slice(0, ACTIVE_SKILL_LIMIT)
     const truncated = matches.slice(ACTIVE_SKILL_LIMIT).map((m) => ({ skillId: m.skill.id, reason: 'active-limit', score: m.score }))
@@ -1116,7 +1211,9 @@ export class SkillsInjector {
    * 抢占内建执行器；泛关键词注入防线保持原闭位），死关键词分支不随迁。 */
   matchSkills(prompt, filePaths) {
     if (!prompt) return []
-    const skills = this.catalog.diagnostics().skills.filter(skill => skill.enabled !== false)
+    // A0044（P12-W01）：隐藏技能不参与自动匹配（显式点名 load_skill 不受限——
+    // load() 不看 hidden）。
+    const skills = this.catalog.diagnostics().skills.filter(skill => skill.enabled !== false && skill.hidden !== true)
     if (skills.length === 0) return []
     const lowerPrompt = prompt.toLowerCase()
     const fileTypes = fileTypesFrom(filePaths, prompt)
@@ -1462,7 +1559,19 @@ export function mountCatalogFace(ctx, service, json) {
   route('/state', ['GET', 'HEAD'], async () => capabilityStateOf(service))
   route('/activation', ['POST'], async request => {
     const input = await request.json()
-    if (typeof input?.id !== 'string' || typeof input?.enabled !== 'boolean') throw new NamedApiError('validation_error', '请提供技能编号与启用状态', 400)
+    // K0183（P12-W01）：同一面新增 {mode} 字段——on|dry|off 注入模式（面板
+    // 「注入模式」下拉消费）；非法值经 injectionMode 具名报错，不静默回 on
+    // （injectionMode 读 env 对象，这里把请求值包成同名 env 键传入同一解析）。
+    if (input !== null && typeof input === 'object' && typeof input.mode === 'string') {
+      process.env.JUSCITE_SKILL_INJECTION = injectionMode({ JUSCITE_SKILL_INJECTION: input.mode })
+    }
+    if (typeof input?.id !== 'string' || typeof input?.enabled !== 'boolean') {
+      if (input !== null && typeof input === 'object' && input.mode !== undefined) {
+        await service.catalog.ensureLoaded()
+        return listBody(service.catalog.diagnostics())
+      }
+      throw new NamedApiError('validation_error', '请提供技能编号与启用状态', 400)
+    }
     await service.catalog.ensureLoaded()
     service.catalog.setEnabled(input.id, input.enabled)
     await notifyCatalogChanged('refresh_skills')

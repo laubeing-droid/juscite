@@ -1,146 +1,66 @@
 ---
 name: 查找技能
-description: Helps users discover and install agent skills when they ask questions like "how do I do X", "find a skill for X", "is there a skill that can...", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable skill.
+description: Helps users discover skills when they ask questions like "how do I do X", "find a skill for X", "is there a skill that can...", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable skill.
 ---
 
-# Find Skills
+# 查找技能（本机优先）
 
-This skill helps you discover and install skills from the open agent skills ecosystem.
+为用户找技能时，**先本机已安装搜索、外部候选只列来源信息，安装一律走本机导入边界**。全程离线，无远程市场。
 
-## When to Use This Skill
+## 第 1 步：先调 search_skills 在本机已安装目录找
 
-Use this skill when the user:
+流程首步固定口径：**「先调 search_skills 在本机已安装目录找，再列外部候选」**。用户描述任务后，第一动作是调用 `search_skills` 在本机已安装技能目录中检索；本机没有命中，再列外部候选作参考。不要跳过本机检索直接推荐外部来源。
 
-- Asks "how do I do X" where X might be a common task with an existing skill
-- Says "find a skill for X" or "is there a skill for X"
-- Asks "can you do X" where X is a specialized capability
-- Expresses interest in extending agent capabilities
-- Wants to search for tools, templates, or workflows
-- Mentions they wish they had help with a specific domain (design, testing, deployment, etc.)
+- 命中本机技能：用 `load_skill` 显式读取该技能全文后按其流程执行。
+- 本机无命中：进入第 2 步列外部候选。
 
-## What is the Skills CLI?
+## 第 2 步：列外部候选（只作参考）
 
-The Skills CLI (`npx skills`) is the package manager for the open agent skills ecosystem. Skills are modular packages that extend agent capabilities with specialized knowledge, workflows, and tools.
+外部候选技能只作参考，安装一律走本机导入。候选条目**固定列以下四字段**，缺一个字段的候选不要列：
 
-**Key commands:**
+| 字段 | 说明 |
+| --- | --- |
+| 来源 | 来源仓库/出处（具名到仓库与路径，不写「网上找到的」） |
+| 版本 | 版本号或提交锚，未标版本的候选注明「版本不明」 |
+| 依赖 | 该技能声明需要的外部工具/运行时/权限 |
+| 当前可运行性 | 在本机当前环境能否实际运行（能/不能/未知，说明判断依据） |
 
-- `npx skills find [query]` - Search for skills interactively or by keyword
-- `npx skills add <package>` - Install a skill from GitHub or other sources
-- `npx skills check` - Check for skill updates
-- `npx skills update` - Update all installed skills
+下载量、星数、热度**不作为律师适用性证明**；适用性只看它与当前任务、本机环境与执业边界的匹配。
 
-**Browse skills at:** https://skills.sh/
+## 第 3 步：安装由用户在技能页显式导入
 
-## How to Help Users Find Skills
+安装动作**固定写**：由用户在技能页显式导入，走 `POST /api/juscite-skills/install`（目录包）或 `POST /api/juscite-skills/import`（ZIP 包）边界。不写任何远端拉取命令（没有 `npx`、`curl | bash`、`git clone`、`unzip` 远端包之类的指令）。
 
-### Step 1: Understand What They Need
+含脚本或 hooks 的包必须先在技能页检视（`POST /api/juscite-skills/inspect`）看脚本清单与风险提示，用户显式授权后才能安装。
 
-When a user asks for help with something, identify:
+## 常见技能类别
 
-1. The domain (e.g., React, testing, design, deployment)
-2. The specific task (e.g., writing tests, creating animations, reviewing PRs)
-3. Whether this is a common enough task that a skill likely exists
+| 类别 | 示例检索词 |
+| --- | --- |
+| 合同 | contract, agreement, clause, 违约, 履行 |
+| 并购 | merger, acquisition, closing, 交割 |
+| 劳动 | employment, labor, 竞业, 裁员 |
+| 诉讼 | litigation, dispute, arbitration, 庭审 |
+| 尽调 | due diligence, diligence, 清单 |
+| 合规 | compliance, 数据, 隐私, 备案 |
 
-### Step 2: Search for Skills
+## 没有找到技能时
 
-Run the find command with a relevant query:
-
-```bash
-npx skills find [query]
-```
-
-For example:
-
-- User asks "how do I make my React app faster?" → `npx skills find react performance`
-- User asks "can you help me with PR reviews?" → `npx skills find pr review`
-- User asks "I need to create a changelog" → `npx skills find changelog`
-
-The command will return results like:
-
-```
-Install with npx skills add <owner/repo@skill>
-
-vercel-labs/agent-skills@vercel-react-best-practices
-└ https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices
-```
-
-### Step 3: Present Options to the User
-
-When you find relevant skills, present them to the user with:
-
-1. The skill name and what it does
-2. The install command they can run
-3. A link to learn more at skills.sh
-
-Example response:
-
-```
-I found a skill that might help! The "vercel-react-best-practices" skill provides
-React and Next.js performance optimization guidelines from Vercel Engineering.
-
-To install it:
-npx skills add vercel-labs/agent-skills@vercel-react-best-practices
-
-Learn more: https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices
-```
-
-### Step 4: Offer to Install
-
-If the user wants to proceed, you can install the skill for them:
-
-```bash
-npx skills add <owner/repo@skill> -g -y
-```
-
-The `-g` flag installs globally (user-level) and `-y` skips confirmation prompts.
-
-## Common Skill Categories
-
-When searching, consider these common categories:
-
-| Category        | Example Queries                          |
-| --------------- | ---------------------------------------- |
-| Web Development | react, nextjs, typescript, css, tailwind |
-| Testing         | testing, jest, playwright, e2e           |
-| DevOps          | deploy, docker, kubernetes, ci-cd        |
-| Documentation   | docs, readme, changelog, api-docs        |
-| Code Quality    | review, lint, refactor, best-practices   |
-| Design          | ui, ux, design-system, accessibility     |
-| Productivity    | workflow, automation, git                |
-
-## Tips for Effective Searches
-
-1. **Use specific keywords**: "react testing" is better than just "testing"
-2. **Try alternative terms**: If "deploy" doesn't work, try "deployment" or "ci-cd"
-3. **Check popular sources**: Many skills come from `vercel-labs/agent-skills` or `ComposioHQ/awesome-claude-skills`
-
-## When No Skills Are Found
-
-If no relevant skills exist:
-
-1. Acknowledge that no existing skill was found
-2. Offer to help with the task directly using your general capabilities
-3. Suggest the user could create their own skill with `npx skills init`
-
-Example:
-
-```
-I searched for skills related to "xyz" but didn't find any matches.
-I can still help you with this task directly! Would you like me to proceed?
-
-If this is something you do often, you could create your own skill:
-npx skills init my-xyz-skill
-```
+1. 明确告知本机与外部候选都没有命中。
+2. 直接用现有能力帮用户完成任务。
+3. 如果这类任务反复出现，建议用户用 `skill_save_custom` 把流程固化为自己的技能。
 
 ## Juscite 交付与质量检查
 
 ### 交付物
 
-在 Juscite 中使用本 Skill 时，输出不只是搜索结果，而应包含：候选 skill 名称、来源仓库、适用场景、安装方式、是否适合当前软件工作流、潜在安全/维护风险、推荐优先级。如果用户要求集成，应同时说明应该放入项目 skill 根、全局 skill 根还是内置资源目录。
+在 Juscite 中使用本 Skill 时，输出不只是搜索结果，而应包含：本机命中技能名称与加载方式、外部候选（按上述四字段）、适用场景、是否适合当前软件工作流、潜在安全/维护风险、推荐优先级。如果用户要求集成，应说明放入本机技能目录后经技能页管理（启停/隐藏/授权）。
 
 ### 质量检查
 
+- 是否先调用了 `search_skills` 做本机检索，而不是直接列外部来源？
 - 是否把用户真实任务拆成领域、动作、输入文件、期望输出？
 - 是否比较了多个候选，而不是只返回第一个结果？
-- 是否说明安装后如何被 Juscite 自动发现和触发？
+- 外部候选是否每个都带全四字段，且没有把下载量/星数当适用性证明？
+- 是否把安装动作写成了「用户在技能页显式导入」，而没有出现任何远端拉取命令？
 - 是否标注第三方 skill 的来源、维护状态、权限/脚本风险？

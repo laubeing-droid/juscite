@@ -1,0 +1,32 @@
+# SOURCE — cfl-work-methods 资产目录来源登记（P12-W01，2026-12-09）
+
+本目录是 diligence（Apache-2.0）两份信任链原文的**参考资产**复制
+（施工单第二节「来源许可与声明义务」：来源仓库 diligence 取复制原件；
+产品内实际授权与安装链由 plugins/dsh-engine/skills 的 /inspect、/authorize
+路由承担，不由本参考文本代替执行）。
+
+## references/skill-installer-source.md（A1085）
+
+- 来源仓库：diligence，子目录 legal-builder-hub。
+- 原文件：`skills/skill-installer/SKILL.md`（1–505 行全文复制，正文零改动）。
+- 改了什么：仅文件头新增 HTML 注释来源注记（仓库、原文件行数、allowlist/
+  schema/结构检查章节定位、用途边界）。
+- 许可义务：Apache-2.0 原样保留；本文件不得标为 MIT 或其他宽许可。
+
+## references/builder-practice-CLAUDE.md（A1085）
+
+- 来源仓库：diligence，子目录 legal-builder-hub。
+- 原文件：`CLAUDE.md`（1–270 行全文复制，正文零改动）。
+- 改了什么：仅文件头新增同款来源注记。
+
+## references/skill-manager-source.md（A0704）
+
+- 来源仓库：diligence，子目录 legal-builder-hub。
+- 原文件：`skills/skill-manager/SKILL.md`（1–132 行全文复制，正文零改动）。
+- 改了什么：仅文件头新增来源注记（停用/启用提示语义来源；产品内实际停用走
+  plugins/dsh-engine/skills/index.js 的 /disable 路由）。
+
+## 同目录其他文件（非本包复制件）
+
+- `SKILL.md`（find-skills 改写属 packaging/assets-src/skills/find-skills/，
+  不在本目录）。
