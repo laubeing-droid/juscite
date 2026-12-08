@@ -1,5 +1,7 @@
 # 缺陷 → 探针映射表（defect-probe-map）
 
+2026-12-08存量清理：37件「一次性」手动取证档挪入`probes/_archive/oneoff-20261208/`（只挪未删，清单与改指明细见该目录README）；本文各节写作时点记的`probes/<文件名>`凡属这37件的，现按该归档目录解析，历史记录原文不改。其中11件原是功能清单✔行的证据文件，对应11行（A3/A6/A7/A8/A9/B1/B5/B6/C1/C4/K1）的证据已同日改指现役守卫并注明未见现役断言的面。仍在顶层的2件一次性未动：`probe-regress-event-shape`（契约对表记为回归守卫，另一本账）、`probe-73-audit-count-not-verify`（2026-12-06修复后可跑，#73独有回归）。
+
 2026-12-04增量施工：#134流透传/目录进度/keychain隔离→`probes/probe-134-hub-capabilities.mjs`；#161既有案件revision与证据SHA→`probes/probe-161-data-safety.mjs`（回滚与备份另验，非整票通过）；#162 core/plugin-api错误合同→`probes/probe-162-error-contract.mjs`。本条只登记实现与专项探针，整包终验另记。
 
 2026-12-04压缩接线：#165实际CLI自动路径无pending不执行、预算漏本轮输入/重复计原件→`probes/probe-165-cli-compaction.mjs`（真实Pi供应商回环，13项；不冒充整包UI）；health正常入口的环境继承与退出清理→现有`probes/probe-health.mjs`（全合成home/DSH、私有IPC关闭并等待，原业务断言保留）。
