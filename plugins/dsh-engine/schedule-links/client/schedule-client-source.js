@@ -145,7 +145,9 @@ import React from 'react'
       deadline.status === 'queued' && button('取消期限', () => changeState(deadline)('cancelled'), { disabled: busy }), deadline.caseId && button('关联案件', () => navigateCase(deadline), { disabled: busy }))
     const pick = (setter, value, previous) => { if (value === previous && page === 1) return; setData(null); setLoading(true); setter(value); setPage(1) }
     const pages = Math.max(1, Math.ceil((data?.total || 0) / 20))
-    return h('section', { className: 'juscite-schedule-page', 'aria-label': '期限管理' },
+    // P08-W01：期限页内子页签（期限管理 / 定时任务）；两个 slot key 不变
+    const [tab, setTab] = useState('deadlines')
+    const deadlinesPanel = h('section', { className: 'juscite-schedule-page', 'aria-label': '期限管理' },
       h('header', { className: 'juscite-schedule-heading' }, h('div', null, h('h1', null, '期限管理'), h('p', { className: 'muted' }, data ? `当前筛选 ${data.total} 项 · 日期由人工登记或复核确认` : loading ? '正在读取期限…' : '期限汇总暂不可用')), h('div', { className: 'juscite-schedule-actions' }, h('label', { className: 'juscite-schedule-tray-toggle' }, h('input', { type: 'checkbox', checked: trayEnabled, onChange: event => toggleTrayEnabled(event.target.checked) }), ' 托盘未读提示'), button('登记期限', () => edit(), { className: 'juscite-schedule-button primary', disabled: busy }))),
       error && h('p', { role: 'alert', className: 'error' }, error), notice && h('p', { role: 'status', className: 'notice' }, notice),
       caseError && h('p', { className: 'muted' }, '案件或节点清单暂不可读取：' + caseError),
@@ -187,6 +189,11 @@ import React from 'react'
           h('td',{'data-label':'到期 / 剩余',className:deadline.remainingDays<0?'error':''},deadline.dueDate,h('small',null,deadline.remainingDays===null?'—':deadline.remainingDays<0?`逾期 ${-deadline.remainingDays} 天`:deadline.remainingDays===0?'今天到期':`剩余 ${deadline.remainingDays} 天`)),
           h('td',{'data-label':'关联案件'},nameOfCase(deadline.caseId)),h('td',{'data-label':'状态'},states[deadline.status]),h('td',{'data-label':'操作'},actions(deadline)))))) : h('p',{className:'juscite-schedule-empty'},error?'列表暂不可读取，请刷新重试。':'当前没有符合条件的期限；可登记期限或调整筛选。')),
       h('footer',{className:'juscite-schedule-footer'},h('span',null,loading?'正在读取本页…':data?`共 ${data.total} 项 · 第 ${page} / ${pages} 页`:'未能读取列表'),h('div',{className:'juscite-schedule-actions'},button('上一页',()=>{setData(null);setLoading(true);setPage(page-1)},{disabled:loading||page<=1}),button('下一页',()=>{setData(null);setLoading(true);setPage(page+1)},{disabled:loading||page>=pages}))))
+    return h(React.Fragment, null,
+      h('div', { className: 'juscite-calendar-tabs', role: 'tablist', 'aria-label': '期限与定时任务' },
+        button('期限管理', () => setTab('deadlines'), { role: 'tab', 'aria-selected': tab === 'deadlines' }),
+        button('定时任务', () => setTab('jobs'), { role: 'tab', 'aria-selected': tab === 'jobs' })),
+      tab === 'jobs' ? h(ScheduledJobsTab, {}) : deadlinesPanel)
   }
   const hearingStates={planned:'计划中',confirmed:'已确认',held:'已开庭',rescheduled:'已改期',cancelled:'已取消'}
   const transitions={planned:['confirmed','rescheduled','cancelled'],confirmed:['held','rescheduled','cancelled'],held:['confirmed'],rescheduled:['planned','confirmed','cancelled'],cancelled:['planned']}
@@ -270,6 +277,137 @@ import React from 'react'
       detail&&h('article',{'aria-label':'庭期详情',className:'juscite-schedule-detail'},h('header',{className:'juscite-schedule-heading'},h('h2',null,detail.hearing?.title||detail.legacyEvent.title),button('收起详情',()=>setDetail(null))),detail.hearing?h(React.Fragment,null,h('p',null,`${detail.hearing.date} ${detail.hearing.time}（北京时间） · ${hearingStates[detail.hearing.status]} · ${countdown(detail.hearing)}`),h('p',null,`${detail.hearing.court} ${detail.hearing.courtroom} · 审判长 ${detail.hearing.chiefJudge||'未登记'} · 承办法官 ${detail.hearing.judge||'未登记'} · 书记员 ${detail.hearing.clerk||'未登记'}`),h('p',null,detail.hearing.notes),actions(detail.hearing),h('details',null,h('summary',null,'修改与状态历史（'+detail.history.length+'）'),detail.history.map((entry,index)=>h('p',{key:index},new Date(entry.at).toLocaleString()+' · '+entry.kind+' · '+(entry.before?.date||'未登记')+' → '+entry.after.date+' '+hearingStates[entry.after.status])))):h('p',null,detail.note+' 原日程时间：'+detail.legacyEvent.start)),bottom,
       form&&h(HearingEditor,{initial:form,cases,busy,error,save,close:()=>setForm(null)}),connections&&h(CalendarConnections,{close:()=>setConnections(false)}))
   }
+  // P08-W01（SCHEDULE-JOBS-SQL-01）：用户级定时 LLM 任务子页签。表单五种节奏
+  // （manual/at/interval/daily/cron，daily/cron 带 IANA timeZone）；列表列显示
+  // nextRunAt/lastStatus/lastMessage/revision；结果列只显示真实
+  // result_summary/error_message；不发 reasoningEffort（现 turn 入口未接）。
+  const jobKinds = [['manual', '手动运行'], ['at', '一次性'], ['interval', '固定间隔'], ['daily', '每天'], ['cron', 'Cron 表达式']]
+  const jobStatusLabels = { idle: '未运行', queued: '排队中', running: '运行中', cancelling: '取消中', completed: '已完成', failed: '失败', cancelled: '已取消', error: '错误' }
+  const newClientRunId = () => 'ui-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+  const blankJob = values => ({ id: '', revision: 0, title: '', prompt: '', workspaceRoot: '', modelId: '', mode: 'agent', kind: 'manual',
+    at: '', everyMinutes: 60, anchorAt: '', hour: 9, minute: 0, timeZone: 'Asia/Shanghai', expression: '0 9 * * *', enabled: true, ...values })
+  function jobScheduleFromForm(form) {
+    if (form.kind === 'manual') return { kind: 'manual' }
+    if (form.kind === 'at') return { kind: 'at', at: new Date(form.at).toISOString() }
+    if (form.kind === 'interval') return { kind: 'interval', everyMinutes: Number(form.everyMinutes), anchorAt: form.anchorAt ? new Date(form.anchorAt).toISOString() : new Date().toISOString() }
+    if (form.kind === 'daily') return { kind: 'daily', hour: Number(form.hour), minute: Number(form.minute), timeZone: form.timeZone }
+    return { kind: 'cron', expression: form.expression, timeZone: form.timeZone }
+  }
+  function jobToForm(job) {
+    return blankJob({ id: job.id, revision: job.revision, title: job.title, prompt: job.prompt, workspaceRoot: job.workspaceRoot, modelId: job.modelId,
+      mode: job.mode || 'agent', kind: job.schedule?.kind || 'manual',
+      ...(job.schedule?.kind === 'at' ? { at: job.schedule.at ? job.schedule.at.slice(0, 16) : '' } : {}),
+      ...(job.schedule?.kind === 'interval' ? { everyMinutes: job.schedule.everyMinutes || 60 } : {}),
+      ...(job.schedule?.kind === 'daily' ? { hour: job.schedule.hour ?? 9, minute: job.schedule.minute ?? 0, timeZone: job.schedule.timeZone || 'Asia/Shanghai' } : {}),
+      ...(job.schedule?.kind === 'cron' ? { expression: job.schedule.expression || '0 9 * * *', timeZone: job.schedule.timeZone || 'Asia/Shanghai' } : {}) })
+  }
+  function ScheduledJobsTab() {
+    const [data, setData] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true)
+    const [form, setForm] = useState(null), [models, setModels] = useState([]), [modelError, setModelError] = useState('')
+    const [detail, setDetail] = useState(null)
+    const serial = useRef(0)
+    const load = async () => {
+      const sequence = ++serial.current
+      try { const value = await request('/scheduled-jobs/list'); if (sequence === serial.current) { setData(value); setError('') } }
+      catch (failure) { if (sequence === serial.current) { setData(null); setError(failure.message) } }
+      finally { if (sequence === serial.current) setLoading(false) }
+    }
+    const run = async (work, message) => { setBusy(true); setError(''); setNotice(''); try { const value = await work(); if (message) setNotice(message); return value } catch (failure) { setError(failure.message); return null } finally { setBusy(false) } }
+    // D004：5 秒刷新读真实 runningTaskIds/lastRun；不重开任务；禁用调度仍能看历史
+    useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 5000); return () => { clearInterval(timer); serial.current++ } }, [])
+    // admit application effect 的非 401/403 错误经本页现有 error 面显示
+    useEffect(() => {
+      const onAdmitError = event => { if (event?.detail) setError('定时任务会话接通失败：' + event.detail) }
+      window.addEventListener('juscite-schedule-jobs-admit-error', onAdmitError)
+      return () => window.removeEventListener('juscite-schedule-jobs-admit-error', onAdmitError)
+    }, [])
+    useEffect(() => { let live = true; request('/v1/runtime/models', undefined, true).then(value => { if (live) setModels(Array.isArray(value?.catalog?.entries) ? value.catalog.entries : []) }, failure => { if (live) setModelError(failure.message) }); return () => { live = false } }, [])
+    const save = async event => {
+      event.preventDefault()
+      const value = await run(() => request(form.id ? '/scheduled-jobs/update' : '/scheduled-jobs/create', {
+        ...(form.id ? { id: form.id, expectedRevision: form.revision } : {}),
+        title: form.title, prompt: form.prompt, workspaceRoot: form.workspaceRoot, modelId: form.modelId, mode: form.mode,
+        schedule: jobScheduleFromForm(form), enabled: form.enabled !== false,
+      }), form.id ? '定时任务已保存，新节奏从现在起算' : '定时任务已创建')
+      if (value) { setForm(null); await load() }
+    }
+    const edit = job => { setForm(job ? jobToForm(job) : blankJob()); setError(''); setNotice('') }
+    const pauseJob = job => run(async () => { await request('/scheduled-jobs/pause', { id: job.id, expectedRevision: job.revision }); await load() }, '已暂停：到点不再开新轮，进行中的一轮不中断')
+    const enableJob = job => run(async () => { await request('/scheduled-jobs/update', { id: job.id, expectedRevision: job.revision, enabled: true }); await load() }, '已启用，下次运行时间已重算')
+    const runNow = job => run(async () => { await request('/scheduled-jobs/run', { id: job.id, expectedRevision: job.revision, clientRunId: newClientRunId() }); await load() }, '已发起本轮运行；真实结果回填后显示')
+    const cancelInFlight = async job => {
+      const target = await run(() => request('/scheduled-jobs/get?id=' + encodeURIComponent(job.id)), '')
+      if (!target) return
+      const inFlight = (target.runs || []).find(row => ['queued', 'running', 'cancelling'].includes(row.status))
+      if (!inFlight) { setNotice('该任务没有在途回合'); return }
+      await run(() => request('/scheduled-jobs/cancel-run', { runId: inFlight.id }), '已请求中断当前回合；等待真实终态后标记')
+      await load()
+    }
+    const openDetail = async job => {
+      const value = await run(() => request('/scheduled-jobs/get?id=' + encodeURIComponent(job.id)), '')
+      if (value) { setDetail(current => current?.job?.id === job.id ? null : value); await load() }
+    }
+    const copyThreadId = job => run(async () => { await navigator.clipboard.writeText(job.lastThreadId); }, '会话 ID 已复制；可在对话列表中查找该会话')
+    const jobs = data?.items || []
+    const formField = (label, input, wide) => h('label', { className: wide ? 'wide' : undefined }, label, input)
+    const jobRows = jobs.map(job => h('tr', { key: job.id, 'data-job-id': job.id },
+      h('td', { 'data-label': '任务 / 节奏' }, h('strong', null, job.title), h('small', null, (jobKinds.find(([key]) => key === job.schedule?.kind)?.[1] || job.schedule?.kind || '?') + (job.enabled ? ' · 启用中' : ' · 已暂停'))),
+      h('td', { 'data-label': '下次运行' }, job.nextRunAt || '—', h('small', null, job.nextRunAt ? new Date(job.nextRunAt).toLocaleString('zh-CN') : job.schedule?.kind === 'manual' ? '手动触发' : job.enabled ? '待计算' : '已暂停')),
+      h('td', { 'data-label': '最近状态 / 结果' }, h('small', null, jobStatusLabels[job.lastStatus] || job.lastStatus), job.lastMessage ? h('div', { className: 'muted' }, job.lastMessage) : null),
+      h('td', { 'data-label': '版本' }, job.revision),
+      h('td', { 'data-label': '操作' }, h('div', { className: 'juscite-schedule-actions' },
+        button('详情', () => openDetail(job), { disabled: busy }), button('编辑', () => edit(job), { disabled: busy }),
+        job.enabled ? button('暂停', () => pauseJob(job), { disabled: busy }) : button('启用', () => enableJob(job), { disabled: busy }),
+        button('立即运行', () => runNow(job), { disabled: busy }),
+        ['queued', 'running', 'cancelling'].includes(job.lastStatus) ? button('取消在途', () => cancelInFlight(job), { disabled: busy }) : null,
+        job.lastThreadId ? button('复制会话 ID', () => copyThreadId(job), { disabled: busy }) : null))))
+    return h('section', { className: 'juscite-schedule-page', 'aria-label': '定时任务' },
+      h('header', { className: 'juscite-schedule-heading' }, h('div', null,
+        h('h1', null, '定时任务'),
+        h('p', { className: 'muted' }, data
+          ? `共 ${data.total} 项 · 执行需要 Juscite 正在运行且已登录；关程序不执行${data.runtimeStatus === 'auth_paused' ? ' · 登录已暂停，重新登录后自动恢复' : ''}`
+          : loading ? '正在读取定时任务…' : '定时任务汇总暂不可用')),
+        h('div', { className: 'juscite-schedule-actions' }, button('新建定时任务', () => edit(), { className: 'juscite-schedule-button primary', disabled: busy }))),
+      data?.runtimeStatus === 'auth_paused' && h('p', { role: 'status', className: 'notice' }, '后台登录已暂停（401/403）：已停发新任务；重新进入应用登录后将自动补最近一轮。'),
+      error && h('p', { role: 'alert', className: 'error' }, error), notice && h('p', { role: 'status', className: 'notice' }, notice),
+      modelError && h('p', { className: 'muted' }, '模型目录暂不可读取：' + modelError),
+      form && h('form', { className: 'juscite-schedule-editor', onSubmit: save, onKeyDown: event => { if (event.key === 'Escape' && !busy) setForm(null) } },
+        h('h2', null, form.id ? '修改定时任务' : '新建定时任务'), h('div', { className: 'juscite-schedule-grid' },
+          formField('任务标题', h('input', { required: true, autoFocus: true, value: form.title, onChange: event => setForm(current => ({ ...current, title: event.target.value })) })),
+          formField('模型', h('select', { 'aria-label': '模型', required: true, value: form.modelId, onChange: event => setForm(current => ({ ...current, modelId: event.target.value })) },
+            h('option', { value: '' }, models.length ? '请选择模型目录中的模型' : '模型目录读取中…'), models.map(id => h('option', { key: id, value: id }, id)))),
+          formField('工作区目录', h('input', { required: true, value: form.workspaceRoot, onChange: event => setForm(current => ({ ...current, workspaceRoot: event.target.value })), placeholder: '本机工作区绝对路径' })),
+          formField('对话方式', h('select', { 'aria-label': '对话方式', value: form.mode, onChange: event => setForm(current => ({ ...current, mode: event.target.value })) }, h('option', { value: 'agent' }, '智能体'), h('option', { value: 'plan' }, '计划'))),
+          formField('每轮提示词', h('textarea', { required: true, rows: 3, value: form.prompt, onChange: event => setForm(current => ({ ...current, prompt: event.target.value })) }), true),
+          formField('运行节奏', h('select', { 'aria-label': '运行节奏', value: form.kind, onChange: event => setForm(current => ({ ...current, kind: event.target.value })) }, jobKinds.map(([value, label]) => h('option', { key: value, value }, label)))),
+          form.kind === 'at' && formField('一次性时间', h('input', { required: true, type: 'datetime-local', value: form.at, onChange: event => setForm(current => ({ ...current, at: event.target.value })) })),
+          form.kind === 'interval' && formField('间隔分钟', h('input', { required: true, type: 'number', min: 1, step: 1, value: form.everyMinutes, onChange: event => setForm(current => ({ ...current, everyMinutes: event.target.value })) })),
+          form.kind === 'daily' && h(React.Fragment, null,
+            formField('每天点（0-23）', h('input', { required: true, type: 'number', min: 0, max: 23, step: 1, value: form.hour, onChange: event => setForm(current => ({ ...current, hour: event.target.value })) })),
+            formField('每天分（0-59）', h('input', { required: true, type: 'number', min: 0, max: 59, step: 1, value: form.minute, onChange: event => setForm(current => ({ ...current, minute: event.target.value })) })),
+            formField('时区（IANA，存定后不随系统区漂移）', h('input', { required: true, value: form.timeZone, onChange: event => setForm(current => ({ ...current, timeZone: event.target.value })), placeholder: 'Asia/Shanghai' }), true)),
+          form.kind === 'cron' && h(React.Fragment, null,
+            formField('Cron 表达式（五个数字字段）', h('input', { required: true, value: form.expression, onChange: event => setForm(current => ({ ...current, expression: event.target.value })), placeholder: '0 9 * * *' })),
+            formField('时区（IANA，存定后不随系统区漂移）', h('input', { required: true, value: form.timeZone, onChange: event => setForm(current => ({ ...current, timeZone: event.target.value })), placeholder: 'Asia/Shanghai' }), true))),
+        h('div', { className: 'juscite-schedule-actions' }, h('button', { type: 'submit', className: 'juscite-schedule-button primary', disabled: busy }, busy ? '保存中…' : '保存定时任务'), button('取消编辑', () => setForm(null), { disabled: busy }))),
+      h('div', { className: 'juscite-schedule-table-wrap', 'aria-busy': loading || busy },
+        loading ? h('p', { className: 'juscite-schedule-empty', role: 'status' }, '正在读取定时任务…')
+          : jobs.length ? h('table', null,
+            h('thead', null, h('tr', null, ['任务 / 节奏', '下次运行', '最近状态 / 结果', '版本', '操作'].map(label => h('th', { key: label }, label)))),
+            h('tbody', null, jobRows))
+          : h('p', { className: 'juscite-schedule-empty' }, error ? '列表暂不可读取，请刷新重试。' : '还没有定时任务；点击右上角「新建定时任务」创建。')),
+      detail && h('article', { className: 'juscite-schedule-detail', 'aria-label': '任务详情' },
+        h('header', { className: 'juscite-schedule-heading' }, h('h2', null, detail.job?.title), button('收起详情', () => setDetail(null))),
+        h('p', { className: 'muted' }, `模型 ${detail.job?.modelId || '未登记'} · ${detail.job?.workspaceRoot || ''} · 会话状态 ${detail.runtimeStatus || '—'}`),
+        (detail.runs || []).length === 0 ? h('p', { className: 'muted' }, '还没有运行记录。')
+          : h('table', null, h('thead', null, h('tr', null, ['开始时间', '触发', '状态', '真实结果 / 错误', '会话'].map(label => h('th', { key: label }, label)))),
+            h('tbody', null, detail.runs.map(row => h('tr', { key: row.id },
+              h('td', { 'data-label': '开始时间' }, row.startedAt ? new Date(row.startedAt).toLocaleString('zh-CN') : '—'),
+              h('td', { 'data-label': '触发' }, row.triggerKind === 'manual' ? '手动' : '到点'),
+              h('td', { 'data-label': '状态' }, jobStatusLabels[row.status] || row.status),
+              h('td', { 'data-label': '真实结果 / 错误' }, row.errorMessage ? h('span', { className: 'error' }, row.errorMessage) : row.resultSummary || '—'),
+              h('td', { 'data-label': '会话' }, row.threadId || '—')))))))
+  }
   const css = `
     .juscite-schedule-page{max-width:1260px;padding:24px;color:var(--ds-text)}.juscite-schedule-heading{display:flex;justify-content:space-between;align-items:center;gap:14px}.juscite-schedule-heading h1{font-size:22px;margin:0}.juscite-schedule-heading h2{font-size:17px;margin:0}.juscite-schedule-page .muted{color:var(--ds-text-muted);font-size:12px;line-height:1.7}.juscite-schedule-page .error{color:var(--ds-danger);font-size:13px}.juscite-schedule-page .notice{color:var(--ds-accent);font-size:13px}.juscite-schedule-button{font:inherit;cursor:pointer;padding:7px 10px;min-height:34px;border:1px solid var(--ds-border);border-radius:6px;color:var(--ds-text);background:var(--ds-surface-card)}.juscite-schedule-button:disabled{opacity:.5;cursor:default}.juscite-schedule-button.primary{color:var(--ds-accent-foreground,#fff);background:var(--ds-accent);border-color:var(--ds-accent)}.juscite-schedule-button:hover:not(:disabled){background:var(--ds-surface-hover)}.juscite-schedule-button.primary:hover:not(:disabled){filter:brightness(.95);background:var(--ds-accent)}
     .juscite-schedule-editor,.juscite-schedule-detail{border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface-card);padding:18px;margin:18px 0}.juscite-schedule-editor h2{font-size:17px;margin:0 0 16px}.juscite-schedule-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:880px}.juscite-schedule-grid label,.juscite-schedule-filters label{display:flex;flex-direction:column;gap:6px;font-size:12px;min-width:0}.juscite-schedule-grid .wide{grid-column:1/-1}.juscite-schedule-grid label.inline{flex-direction:row;align-items:center}.juscite-schedule-page input,.juscite-schedule-page select,.juscite-schedule-page textarea{font:inherit;padding:8px 10px;min-height:36px;border:1px solid var(--ds-border);border-radius:6px;background:var(--ds-surface-card);color:var(--ds-text);max-width:100%}.juscite-schedule-page input[type=checkbox]{min-height:0}.juscite-schedule-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.juscite-schedule-confirm{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px}.juscite-schedule-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:20px 0 14px}.juscite-schedule-filters label{min-width:135px}.juscite-schedule-calculation{margin:16px 0;padding:14px;background:var(--ds-accent-soft);border-radius:6px;font-size:13px;line-height:1.7}.juscite-schedule-calculation h3{margin:0 0 10px;font-size:16px}.juscite-schedule-calculation p{margin:7px 0}.juscite-schedule-calculation small{display:block;color:var(--ds-text-muted)}.juscite-schedule-calculation a{color:var(--ds-accent)}.juscite-schedule-history{padding:10px 0;border-top:1px solid var(--ds-border)}.juscite-schedule-page summary{cursor:pointer;line-height:1.8;font-size:13px}
@@ -283,6 +421,19 @@ import React from 'react'
   `
   export default { name: 'juscite-schedule-client', inject: ['slots'], apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css+calendarCss; document.head.appendChild(style); return () => style.remove() }, undefined, 'application')
+    // P08-W01 admit application effect（SCHEDULE-JOBS-SQL-01 client_effect_snippet）：
+    // 启动即 POST /scheduled-jobs/session/admit，并监听 juscite:access-changed 重发；
+    // 401/403 静默（调度端随后清凭据并暂停），其余错误走现有 error 面显示。
+    ctx.effect(() => {
+      const admit = () => request('/scheduled-jobs/session/admit', {}).catch(error => {
+        if (error.status !== 401 && error.status !== 403) window.dispatchEvent(new CustomEvent('juscite-schedule-jobs-admit-error', { detail: String(error.message || error) }))
+      })
+      void admit()
+      const onAdmitError = event => { if (event?.detail) console.warn('[juscite-schedule-links] 定时会话接通失败：', event.detail) }
+      window.addEventListener('juscite:access-changed', admit)
+      window.addEventListener('juscite-schedule-jobs-admit-error', onAdmitError)
+      return () => { window.removeEventListener('juscite:access-changed', admit); window.removeEventListener('juscite-schedule-jobs-admit-error', onAdmitError) }
+    }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'butler-deadlines', id: 'butler-deadlines', scope: 'application', category: 'deadlines', order: 5, label: '期限管理' }, props => h(DeadlinesPage, props))
     ctx.slots.register({name:'sidebar.pages',key:'hearing-calendar',id:'hearing-calendar',scope:'application',category:'deadlines',order:0,label:'开庭日历'},props=>h(HearingCalendarPage,props))
   } }

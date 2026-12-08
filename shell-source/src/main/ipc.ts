@@ -566,6 +566,23 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return failure ? { ok: false, message: failure } : { ok: true };
   });
   put('notification:turn-complete', (payload) => ({ shown: showTurnComplete(payload) }));
+  // P08-W01 D004/D005：schedule:status / schedule:task:run 薄转发——此前
+  // INVOKE_CHANNELS 已声明而主进程无 handler；只做 HTTP 转发与返回形状透传，
+  // 不加业务逻辑（固定合同 9 条路由见 schedule-links 插件 scheduled-jobs.js）。
+  put('schedule:status', (payload) => {
+    const taskId = typeof payload === 'string' ? payload
+      : typeof (payload as { id?: unknown } | null)?.id === 'string' ? (payload as { id: string }).id
+        : typeof (payload as { taskId?: unknown } | null)?.taskId === 'string' ? (payload as { taskId: string }).taskId : '';
+    const target = `/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/get?id=${encodeURIComponent(taskId)}`;
+    return proxy('GET', target)(undefined);
+  });
+  put('schedule:task:run', (payload) => {
+    const input = (typeof payload === 'object' && payload !== null ? payload : {}) as { taskId?: unknown; id?: unknown; expectedRevision?: unknown };
+    const taskId = typeof input.taskId === 'string' ? input.taskId : typeof input.id === 'string' ? input.id : '';
+    return proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/run')({
+      id: taskId, expectedRevision: input.expectedRevision, clientRunId: `shell-${Date.now()}`,
+    });
+  });
   put('desktop:command', (payload) => {
     const command = typeof payload === 'string' ? payload : requireString(payload, 'command');
     if (!DESKTOP_COMMANDS.has(command)) {

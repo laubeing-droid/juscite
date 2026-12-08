@@ -1029,3 +1029,61 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 
 
 
+
+## P08-W01 schedule-links 用户级定时 LLM 任务 cron（2026-12-09；来源=upstream-doc-tools copy_adapt）
+
+- **schedule-links/scheduled-jobs.js**（new，本包独占，**复制后适配**）：upstream-doc-tools
+  （PolyForm-Noncommercial-1.0.0；许可全文随包复制为该目录 LICENSE-upstream-doc-tools.txt，
+  Required Notice: Copyright (c) 2026 upstream-doc-tools Contributors；不得标成 MIT 或其他宽许可）
+  `apps/desktop-upstream-doc-tools/src/main/schedule-runtime.ts`（55–694 行）＋
+  `schedule-runtime-helpers.ts`（73–172 行）转写为 ESM 工厂
+  `createScheduledJobsService({db,clock,transport})`（SCHEDULE-JOBS-SQL-01 fixed contract）。
+  改动：持久层 AppSettings JSON→现 links.db 两表（scheduled_jobs/scheduled_job_runs，DDL 在
+  index.js openScheduleLinksDatabase）；每日/cron 由母本本机 Date 算法→本机原 DSH
+  @deepseek-ai/dsh-util-time 0.2.2-rc.5 Cron（IANA、resolve 只补最近一轮）；传输由 Electron
+  内部私服→JUSCITE_RUNTIME_URL loopback（cases/leads.js businessRequest 纯运输段，凭据来自
+  admitSession 进程闭包，只收 cookie/authorization 两头）；移除 createServer/listen、
+  AppSettings、powerSaveBlocker、Electron app paths、旧全局模型 resolver 回退、reasoningEffort
+  （现 turn 入口 http-server.ts 未接，不发）。30 秒 ticker＋tick 重入布尔＋per-job 在途 Set＋
+  SAVEPOINT scheduled_claim 短事务（changes=1 才推进游标）＋30 分钟超时 interrupt(discard:false)
+  再等真实终态；重启按 recovery 四态回查，不重发已完成结果。
+- **schedule-links/vendor/@deepseek-ai/dsh-util-time/**（new 资产目录，0.2.2-rc.5 完整 package
+  含 MIT LICENSE；npm 同版本已核对）：来源与传递闭包（@js-temporal/polyfill 0.5.1 ISC、
+  rrule 2.8.1 BSD-3-Clause、jsbi 4.3.2 Apache-2.0、tslib 2.9.1 0BSD）逐件登记见该目录
+  SOURCE.md（许可证义务第 4 条两处落点之二）。不走 dependencies 声明（宿主 stage 校验
+  runtime/node_modules 闭包，runtime/package.json 不在本包点名清单；版本 pin 登记在
+  package.json `dsh.vendored`）。
+- **schedule-links/index.js**（modify）：openScheduleLinksDatabase 追加同库 DDL 两表两索引；
+  apply 内 loopbackTransport（leads.js businessRequest 纯运输段）＋createScheduledJobsService
+  实例化＋resolveSchedule 注入 scheduler 同形 list 面（GET /tasks 结构不变）＋9 条
+  /scheduled-jobs/* 具名路由＋scheduled_job_list/create/update/run/cancel 五工具
+  （写操作 policy:'on-request'）＋ctx.effect close（先 scheduler.close 再 db.close）。
+  案件关联/提醒既有面零触碰。
+- **schedule-links/client/schedule-client-source.js → client/schedule-client.js**（构建产物由
+  packaging/scripts/build-dsh-client.mjs 生成，@juscite/dsh-schedule-links/client，React 宿主
+  external）：PREP-01 迁源基础上追加 admit application effect（fixed contract
+  client_effect_snippet：启动即 POST /scheduled-jobs/session/admit，juscite:access-changed
+  重发；401/403 静默）＋ScheduledJobsTab 组件（表单 title/prompt/workspaceRoot/modelId
+  （取 /v1/runtime/models catalog.entries）/mode/五种节奏，daily/cron 带 IANA timeZone 输入；
+  列表列 nextRunAt/lastStatus/lastMessage/revision；行按钮暂停/启用/立即运行
+  （expectedRevision+随机 clientRunId）/取消在途/复制会话 ID；结果列只显示真实
+  result_summary/error_message）＋期限页顶部「期限管理/定时任务」子页签（两现页 slot key
+  不动）。UI 不出现 reasoningEffort。
+- **schedule-links/package.json**（modify）：files 加 scheduled-jobs.js 与 vendor；
+  dsh.vendored 登记 pin 版本；依赖声明保持 ical.js/lunar-javascript/tsdav 不变。
+- **shell-source/src/main/ipc.ts**（D004/D005）：put('schedule:status') / put('schedule:task:run')
+  两条薄转发（现有 proxy helper，GET /scheduled-jobs/get、POST /scheduled-jobs/run，
+  clientRunId='shell-'+Date.now()；返回体原样透传，不加业务逻辑）。
+- **shell-source/src/shared/channels.ts**（D016）：删 'schedule:task:create-from-text' 死通道。
+- **shell-source/src/preload/index.ts**（D016）：删「从文本创建定时任务」零调用包装与类型声明；
+  getScheduleStatus/runScheduleTask 保留指向真实通道。
+- **shell-source/src/shared/ds-gui-api.ts**（D016）：删「从文本创建定时任务」旧类型声明与
+  import。
+- 探针：`probes/probe-scheduled-jobs.mjs`（new，13 项：daily 漏跑只补最近一轮落 12/08、并发
+  tick 100 恰 1 次 POST turn、同 clientRunId 同 run、旧 revision 409、pause 不取消在途、
+  cancel-run 显式 interrupt 等真实终态、未 admit 无 run 无出站、401 清凭据 auth_paused、
+  重启已完成不重发/queued 续投、failed 落真实终态、close 不谎写 cancelled、interval 锚定、
+  at 一次、update 新节奏从 now 起算）；`probes/absorb-P08.suite.mjs` 末尾 P08-W01 段
+  （absorbRig 真实挂载＋fake /v1/threads 端点：9 条路由、admit 形状、真实投递落
+  threadId/turnId、cancel-run、软删、/tasks 注入面、links.db 同库 DDL、构建产物两页共存、
+  壳四文件断言）。

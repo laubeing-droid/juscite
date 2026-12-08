@@ -33,6 +33,11 @@
  *   POST /api/juscite-schedule-links/link             → { ok, link, created }
  *   POST /api/juscite-schedule-links/unlink           → { ok, id }
  *
+ * P08-W01 用户级定时 LLM 任务（SCHEDULE-JOBS-SQL-01）：同库新增
+ * scheduled_jobs/scheduled_job_runs 两表，调度器见 scheduled-jobs.js；具名路由
+ * /scheduled-jobs/list|get|create|update|pause|delete|run|cancel-run|session/admit
+ * 九条与 scheduled_job_* 五个模型工具同服务（写操作 on-request）。
+ *
  * 日程待办域搬迁（2026-11-25）：runtime 过渡件 juscite.schedule.board（M09
  * 日程事件/提醒状态机/期间算术）随主-5 小木作搬迁并入本包——board.js 新件
  * 6 条 G2 exact 路由（/events 双面 + /events/update + /events/delete +
@@ -49,6 +54,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountBoardFace } from './board.js'
+import { createScheduledJobsService } from './scheduled-jobs.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-schedule-links'
@@ -108,6 +114,37 @@ const REMINDER_SCHEMA = {
   },
 }
 
+const SCHEDULED_JOB_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    id: { type: 'string', required: true, description: '任务 id，`job_` 前缀.' },
+    title: { type: 'string', required: true, description: '任务标题.' },
+    enabled: { type: 'boolean', required: true, description: '是否启用.' },
+    next_run_at: { type: 'string', required: true, description: '下次运行时间（ISO）；manual/at 消费后为空.' },
+    last_status: { type: 'string', required: true, description: '最近一轮状态.' },
+    last_message: { type: 'string', required: true, description: '最近一轮摘要或错误.' },
+    revision: { type: 'integer', required: true, description: '乐观锁版本号.' },
+    schedule: { type: 'object', required: true, description: 'manual/at/interval/daily/cron 节奏对象.' },
+  },
+}
+
+const SCHEDULED_RUN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    id: { type: 'string', required: true, description: '运行记录 id，`run_` 前缀.' },
+    job_id: { type: 'string', required: true, description: '所属任务 id.' },
+    status: { type: 'string', required: true, description: 'queued/running/cancelling/completed/failed/cancelled.' },
+    thread_id: { type: 'string', required: true, description: '真实会话 id; 未投递为空.' },
+    turn_id: { type: 'string', required: true, description: '真实回合 id; 未投递为空.' },
+    result_summary: { type: 'string', required: true, description: '真实结果摘要（最后一条助手文本截断）.' },
+    error_message: { type: 'string', required: true, description: '真实错误信息.' },
+    started_at: { type: 'string', required: true, description: '开始时间.' },
+    finished_at: { type: 'string', required: true, description: '结束时间; 在途为空.' },
+  },
+}
+
 function str(value, fallback = '') {
   return typeof value === 'string' ? value.trim() : fallback
 }
@@ -118,6 +155,35 @@ function nowIso() {
 
 function newId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** camel job → snake（工具输出面，与 schema 对齐）。 */
+function toSnakeJob(job) {
+  return {
+    id: job.id,
+    title: job.title,
+    enabled: job.enabled,
+    next_run_at: job.nextRunAt ?? '',
+    last_status: job.lastStatus,
+    last_message: job.lastMessage ?? '',
+    revision: job.revision,
+    schedule: job.schedule,
+  }
+}
+
+/** camel run → snake（工具输出面）。 */
+function toSnakeRun(run) {
+  return {
+    id: run.id,
+    job_id: run.jobId,
+    status: run.status,
+    thread_id: run.threadId ?? '',
+    turn_id: run.turnId ?? '',
+    result_summary: run.resultSummary ?? '',
+    error_message: run.errorMessage ?? '',
+    started_at: run.startedAt,
+    finished_at: run.finishedAt ?? '',
+  }
 }
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
@@ -192,6 +258,21 @@ export function openScheduleLinksDatabase(dbPath) {
       ON case_reminders(case_id, done);
     CREATE INDEX IF NOT EXISTS idx_case_reminders_due
       ON case_reminders(due_at);
+
+    CREATE TABLE IF NOT EXISTS scheduled_jobs(
+ id TEXT PRIMARY KEY,title TEXT NOT NULL,prompt TEXT NOT NULL,workspace_root TEXT NOT NULL,
+ model_id TEXT NOT NULL,mode TEXT NOT NULL DEFAULT 'chat',schedule_json TEXT NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1,next_run_at TEXT,
+ last_status TEXT NOT NULL DEFAULT 'idle',last_message TEXT NOT NULL DEFAULT '',
+ last_thread_id TEXT,last_turn_id TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS scheduled_jobs_due ON scheduled_jobs(enabled,deleted_at,next_run_at);
+CREATE TABLE IF NOT EXISTS scheduled_job_runs(
+ id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES scheduled_jobs(id),occurrence_key TEXT NOT NULL,
+ trigger_kind TEXT NOT NULL,scheduled_at TEXT,job_revision INTEGER NOT NULL,config_json TEXT NOT NULL,
+ status TEXT NOT NULL,thread_id TEXT,turn_id TEXT,client_request_id TEXT NOT NULL,
+ started_at TEXT NOT NULL,finished_at TEXT,result_summary TEXT NOT NULL DEFAULT '',error_code TEXT,error_message TEXT,
+ UNIQUE(job_id,occurrence_key));
+CREATE INDEX IF NOT EXISTS scheduled_job_runs_status ON scheduled_job_runs(status,job_id);
   `)
   return db
 }
@@ -502,25 +583,58 @@ export function apply(ctx, config) {
   const dbPath = resolveDbPath(config)
   const db = openScheduleLinksDatabase(dbPath)
 
-  /** Resolve the native schedule service; never throws when it is absent. */
-  const resolveSchedule = () => {
-    try {
-      if (typeof ctx.get === 'function') {
-        const service = ctx.get('schedule')
-        if (typeof service?.list === 'function') return service
-      }
-    } catch {}
-    try {
-      const service = ctx.schedule
-      if (typeof service?.list === 'function') return service
-    } catch {}
-    return null
+  // P08-W01（SCHEDULE-JOBS-SQL-01）：用户级定时 LLM 任务调度器与案件关联同库
+  // （links.db）；不新增 ctx.schedule 服务，原生 'schedule' 词典键保持摘除
+  // （批7-08 注记不变），原 listScheduleTasks 的 resolveSchedule 改注入本调度器
+  // 同形 list 面，GET /tasks 返回结构不变。
+  const loopbackTransport = async ({ path, method = 'GET', body, signal, headers = null }) => {
+    // cases/leads.js businessRequest 纯运输段复制：本机 127.0.0.1 限定＋
+    // JUSCITE_RUNTIME_TOKEN；admit 闭包的 cookie/authorization 由调用方传入。
+    if (!process.env.JUSCITE_RUNTIME_URL) throw scheduleLinksError('本机业务接口未接通', 503)
+    const url = new URL(path, process.env.JUSCITE_RUNTIME_URL)
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw scheduleLinksError('业务请求仅允许本机127.0.0.1', 503)
+    const requestHeaders = { 'content-type': 'application/json' }
+    if (headers?.cookie) requestHeaders.cookie = headers.cookie
+    if (headers?.authorization) requestHeaders.authorization = headers.authorization
+    else if (process.env.JUSCITE_RUNTIME_TOKEN) requestHeaders.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+    const response = await fetch(url, {
+      method,
+      headers: requestHeaders,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal,
+      redirect: 'error',
+    })
+    let json = null
+    try { json = await response.json() } catch { json = null }
+    return { ok: response.ok, status: response.status, json }
   }
+
+  const scheduler = createScheduledJobsService({ db, clock: Date.now, transport: loopbackTransport })
+
+  /** Injected schedule list face for listScheduleTasks（GET /tasks 结构不变）。 */
+  const resolveSchedule = () => ({
+    list: (input = {}) => {
+      const page = scheduler.list(input)
+      return {
+        items: page.items.map((job) => ({
+          id: job.id,
+          title: job.title,
+          prompt: job.prompt,
+          status: job.enabled ? 'active' : 'paused',
+        })),
+        total: page.total,
+      }
+    },
+  })
 
   const links = createScheduleLinksService(db, resolveSchedule)
 
-  // Engine-owned resources are released with this plugin fiber.
-  ctx.effect(() => () => { try { db.close() } catch {} })
+  // Engine-owned resources are released with this plugin fiber（调度器先于库关闭：
+  // 清 ticker、abort 轮询、擦除已收凭据，不把未结束回合谎写为已取消）。
+  ctx.effect(() => () => {
+    scheduler.close()
+    try { db.close() } catch {}
+  })
 
   ctx.tools.register(defineTool({
     name: 'case_schedule_list',
@@ -751,6 +865,197 @@ export function apply(ctx, config) {
     presentCall: () => ({ card: 'generic', title: '完成提醒', kind: 'other' }),
   }))
 
+  /* -------------------------------------- scheduled LLM jobs（定时任务工具） -- */
+  //
+  // P08-W01（SCHEDULE-JOBS-SQL-01 tool_registration）：与 HTTP 路由同服务；
+  // 写操作 on-request；不据此启用任何自动立案/寄信工具。
+
+  ctx.tools.register(defineTool({
+    name: 'scheduled_job_list',
+    description:
+      '列出用户级定时 LLM 任务（manual/at/interval/daily/cron 五种节奏，可显示下次运行时间与最近状态）。'
+      + '用户问「我有哪些定时任务」「定时任务下次什么时候跑」时使用。',
+    parameters: {
+      limit: { type: 'integer', description: '默认 100，最大 500.' },
+      active: { type: 'boolean', description: '只看启用中的任务.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          count: { type: 'integer', required: true },
+          total: { type: 'integer', required: true },
+          jobs: { type: 'array', required: true, items: SCHEDULED_JOB_SCHEMA },
+          runtime_status: { type: 'string', required: true, description: '调度器会话状态 ok/auth_paused/unauthenticated.' },
+        },
+      },
+      render: (_args, value) => {
+        const lines = [`${value.count}/${value.total} 个定时任务 · 会话 ${value.runtime_status}`]
+        if (value.count === 0) lines.push('- （暂无定时任务）')
+        else for (const job of value.jobs) {
+          lines.push(`- ${job.title} · ${job.enabled ? '启用' : '已暂停'} · ${job.schedule?.kind ?? '?'}`
+            + `${job.next_run_at ? ` · 下次 ${job.next_run_at}` : ''}`
+            + ` · ${job.last_status}${job.last_message ? `：${job.last_message}` : ''}（id=${job.id}）`)
+        }
+        return [{ type: 'text', text: lines.join('\n') }]
+      },
+    },
+    execute(args) {
+      const page = scheduler.list({ limit: args?.limit, active: args?.active === true ? true : undefined })
+      return Promise.resolve({
+        count: page.items.length,
+        total: page.total,
+        jobs: page.items.map(toSnakeJob),
+        runtime_status: page.runtimeStatus,
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '定时任务列表', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'scheduled_job_create',
+    description:
+      '创建一个用户级定时 LLM 任务：到点后用当前登录会话投递真实模型回合并保留真实结果。'
+      + 'schedule.kind 必填：manual（只手动运行）/ at（一次性）/ interval（每 N 分钟）/ daily（每天 HH:mm）/ cron（五字段表达式）；'
+      + 'daily 与 cron 的 timeZone 用 IANA 名称（如 Asia/Shanghai）。执行需要 Juscite 运行且用户已登录；关程序不执行。',
+    parameters: {
+      title: { type: 'string', required: true, description: '任务标题.' },
+      prompt: { type: 'string', required: true, description: '每轮投递的提示词.' },
+      workspace_root: { type: 'string', required: true, description: '工作区目录.' },
+      model_id: { type: 'string', required: true, description: '模型目录中的显式模型 ID.' },
+      mode: { type: 'string', description: 'agent 或 plan，默认 agent.' },
+      schedule: { type: 'object', required: true, additionalProperties: true, description: 'manual/at/interval/daily/cron 五选一的节奏对象.' },
+      enabled: { type: 'boolean', description: '默认启用.' },
+    },
+    policy: 'on-request',
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { job: SCHEDULED_JOB_SCHEMA },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已建定时任务：${value.job.title} · ${value.job.schedule?.kind ?? '?'} · ${value.job.enabled ? '启用' : '已暂停'}（id=${value.job.id}）`,
+      }],
+    },
+    execute(args) {
+      return Promise.resolve(scheduler.create({
+        title: args?.title,
+        prompt: args?.prompt,
+        workspaceRoot: args?.workspace_root ?? args?.workspaceRoot,
+        modelId: args?.model_id ?? args?.modelId,
+        mode: args?.mode,
+        schedule: args?.schedule,
+        enabled: args?.enabled,
+      }))
+    },
+    presentCall: () => ({ card: 'generic', title: '新建定时任务', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'scheduled_job_update',
+    description:
+      '修改一个定时任务（须带 expectedRevision 乐观锁；被另一窗口改过会得到 409）。'
+      + '改节奏后从现在重算下次运行时间；正在投递的回合按提交时冻结的配置完成。',
+    parameters: {
+      id: { type: 'string', required: true, description: '任务 id.' },
+      expected_revision: { type: 'integer', required: true, description: '乐观锁版本号.' },
+      title: { type: 'string', description: '新标题.' },
+      prompt: { type: 'string', description: '新提示词.' },
+      workspace_root: { type: 'string', description: '新工作区.' },
+      model_id: { type: 'string', description: '新模型 ID.' },
+      mode: { type: 'string', description: 'agent 或 plan.' },
+      schedule: { type: 'object', additionalProperties: true, description: '新节奏对象（从现在起算）.' },
+      enabled: { type: 'boolean', description: '启用或暂停.' },
+    },
+    policy: 'on-request',
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { job: SCHEDULED_JOB_SCHEMA },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已更新定时任务：${value.job.title} · 版本 ${value.job.revision}（id=${value.job.id}）`,
+      }],
+    },
+    execute(args) {
+      return Promise.resolve(scheduler.update({
+        id: args?.id,
+        expectedRevision: args?.expected_revision ?? args?.expectedRevision,
+        title: args?.title,
+        prompt: args?.prompt,
+        workspaceRoot: args?.workspace_root ?? args?.workspaceRoot,
+        modelId: args?.model_id ?? args?.modelId,
+        mode: args?.mode,
+        schedule: args?.schedule,
+        enabled: args?.enabled,
+      }))
+    },
+    presentCall: () => ({ card: 'generic', title: '修改定时任务', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'scheduled_job_run',
+    description:
+      '立即手动运行一个定时任务（须带 expectedRevision 与 clientRunId 幂等键；同一 clientRunId 重复请求返回同一条运行记录，不重复投递）。'
+      + '执行需要当前已登录；结果在任务详情的运行记录里看真实摘要。',
+    parameters: {
+      id: { type: 'string', required: true, description: '任务 id.' },
+      expected_revision: { type: 'integer', required: true, description: '乐观锁版本号.' },
+      client_run_id: { type: 'string', required: true, description: '幂等键（换新键才重投）.' },
+    },
+    policy: 'on-request',
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { run: SCHEDULED_RUN_SCHEMA },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `已发起运行：${value.run.status}（run=${value.run.id}${value.run.thread_id ? ` · thread=${value.run.thread_id}` : ''}）`,
+      }],
+    },
+    execute(args) {
+      return Promise.resolve(scheduler.run({
+        id: args?.id,
+        expectedRevision: args?.expected_revision ?? args?.expectedRevision,
+        clientRunId: args?.client_run_id ?? args?.clientRunId,
+      }))
+    },
+    presentCall: () => ({ card: 'generic', title: '立即运行定时任务', kind: 'other' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'scheduled_job_cancel',
+    description:
+      '取消一条在途运行（run_id 来自任务详情的运行记录；已完成的记录不能取消）。'
+      + '已有真实回合的会显式中断当前回合并等待真实终态；只投递未发生的直接取消。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '运行记录 id.' },
+    },
+    policy: 'on-request',
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { run: SCHEDULED_RUN_SCHEMA },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `运行 ${value.run.id} 当前状态：${value.run.status}`,
+      }],
+    },
+    execute(args) {
+      return Promise.resolve(scheduler.cancelRun({ runId: args?.run_id ?? args?.runId }))
+    },
+    presentCall: () => ({ card: 'generic', title: '取消定时任务运行', kind: 'other' }),
+  }))
+
   /* ------------------------------------------------------------------ HTTP ---- */
   //
   // Exact Fetch routes under `/api`: the shared Connection channel authenticates
@@ -839,5 +1144,56 @@ export function apply(ctx, config) {
   apiRoute('/reminders/delete', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     return json(links.deleteReminder(body.id))
+  })
+
+  /* ------------------------------------------ scheduled-jobs（9 条具名路由） -- */
+  //
+  // P08-W01（SCHEDULE-JOBS-SQL-01 routes）：固定合同 9 条，全部走现有
+  // apiRoute 具名注册面（同前缀 /api/juscite-schedule-links，已认证通道）。
+
+  const readBody = async (request) => (await request.json()) ?? {}
+
+  apiRoute('/scheduled-jobs/list', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const active = url.searchParams.get('active')
+    return json({
+      ok: true,
+      ...scheduler.list({
+        limit: url.searchParams.get('limit') ?? undefined,
+        ...(active === null ? {} : { active }),
+      }),
+    })
+  })
+  apiRoute('/scheduled-jobs/get', ['GET', 'HEAD'], async (request) => {
+    const id = new URL(request.url).searchParams.get('id') ?? ''
+    return json({ ok: true, ...scheduler.get({ id }) })
+  })
+  apiRoute('/scheduled-jobs/create', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, ...scheduler.create(body) })
+  })
+  apiRoute('/scheduled-jobs/update', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, ...scheduler.update(body) })
+  })
+  apiRoute('/scheduled-jobs/pause', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, ...scheduler.pause(body) })
+  })
+  apiRoute('/scheduled-jobs/delete', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, ...scheduler.delete(body) })
+  })
+  apiRoute('/scheduled-jobs/run', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, ...await scheduler.run(body) })
+  })
+  apiRoute('/scheduled-jobs/cancel-run', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return json({ ok: true, ...await scheduler.cancelRun(body) })
+  })
+  apiRoute('/scheduled-jobs/session/admit', ['POST'], async (request) => {
+    // admit：只收当次已认证 Request 的 cookie/authorization 两头存调度器进程闭包
+    return json(scheduler.admitSession(request))
   })
 }

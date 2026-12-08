@@ -334,7 +334,8 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
     setPage(1);
   };
   const pages = Math.max(1, Math.ceil((data?.total || 0) / 20));
-  return h(
+  const [tab, setTab] = useState("deadlines");
+  const deadlinesPanel = h(
     "section",
     { className: "juscite-schedule-page", "aria-label": "\u671F\u9650\u7BA1\u7406" },
     h("header", { className: "juscite-schedule-heading" }, h("div", null, h("h1", null, "\u671F\u9650\u7BA1\u7406"), h("p", { className: "muted" }, data ? `\u5F53\u524D\u7B5B\u9009 ${data.total} \u9879 \xB7 \u65E5\u671F\u7531\u4EBA\u5DE5\u767B\u8BB0\u6216\u590D\u6838\u786E\u8BA4` : loading ? "\u6B63\u5728\u8BFB\u53D6\u671F\u9650\u2026" : "\u671F\u9650\u6C47\u603B\u6682\u4E0D\u53EF\u7528")), h("div", { className: "juscite-schedule-actions" }, h("label", { className: "juscite-schedule-tray-toggle" }, h("input", { type: "checkbox", checked: trayEnabled, onChange: (event) => toggleTrayEnabled(event.target.checked) }), " \u6258\u76D8\u672A\u8BFB\u63D0\u793A"), button("\u767B\u8BB0\u671F\u9650", () => edit(), { className: "juscite-schedule-button primary", disabled: busy }))),
@@ -434,6 +435,17 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
       setLoading(true);
       setPage(page + 1);
     }, { disabled: loading || page >= pages })))
+  );
+  return h(
+    import_react.default.Fragment,
+    null,
+    h(
+      "div",
+      { className: "juscite-calendar-tabs", role: "tablist", "aria-label": "\u671F\u9650\u4E0E\u5B9A\u65F6\u4EFB\u52A1" },
+      button("\u671F\u9650\u7BA1\u7406", () => setTab("deadlines"), { role: "tab", "aria-selected": tab === "deadlines" }),
+      button("\u5B9A\u65F6\u4EFB\u52A1", () => setTab("jobs"), { role: "tab", "aria-selected": tab === "jobs" })
+    ),
+    tab === "jobs" ? h(ScheduledJobsTab, {}) : deadlinesPanel
   );
 }
 var hearingStates = { planned: "\u8BA1\u5212\u4E2D", confirmed: "\u5DF2\u786E\u8BA4", held: "\u5DF2\u5F00\u5EAD", rescheduled: "\u5DF2\u6539\u671F", cancelled: "\u5DF2\u53D6\u6D88" };
@@ -845,6 +857,279 @@ function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {
     connections && h(CalendarConnections, { close: () => setConnections(false) })
   );
 }
+var jobKinds = [["manual", "\u624B\u52A8\u8FD0\u884C"], ["at", "\u4E00\u6B21\u6027"], ["interval", "\u56FA\u5B9A\u95F4\u9694"], ["daily", "\u6BCF\u5929"], ["cron", "Cron \u8868\u8FBE\u5F0F"]];
+var jobStatusLabels = { idle: "\u672A\u8FD0\u884C", queued: "\u6392\u961F\u4E2D", running: "\u8FD0\u884C\u4E2D", cancelling: "\u53D6\u6D88\u4E2D", completed: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", error: "\u9519\u8BEF" };
+var newClientRunId = () => "ui-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+var blankJob = (values) => ({
+  id: "",
+  revision: 0,
+  title: "",
+  prompt: "",
+  workspaceRoot: "",
+  modelId: "",
+  mode: "agent",
+  kind: "manual",
+  at: "",
+  everyMinutes: 60,
+  anchorAt: "",
+  hour: 9,
+  minute: 0,
+  timeZone: "Asia/Shanghai",
+  expression: "0 9 * * *",
+  enabled: true,
+  ...values
+});
+function jobScheduleFromForm(form) {
+  if (form.kind === "manual") return { kind: "manual" };
+  if (form.kind === "at") return { kind: "at", at: new Date(form.at).toISOString() };
+  if (form.kind === "interval") return { kind: "interval", everyMinutes: Number(form.everyMinutes), anchorAt: form.anchorAt ? new Date(form.anchorAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString() };
+  if (form.kind === "daily") return { kind: "daily", hour: Number(form.hour), minute: Number(form.minute), timeZone: form.timeZone };
+  return { kind: "cron", expression: form.expression, timeZone: form.timeZone };
+}
+function jobToForm(job) {
+  return blankJob({
+    id: job.id,
+    revision: job.revision,
+    title: job.title,
+    prompt: job.prompt,
+    workspaceRoot: job.workspaceRoot,
+    modelId: job.modelId,
+    mode: job.mode || "agent",
+    kind: job.schedule?.kind || "manual",
+    ...job.schedule?.kind === "at" ? { at: job.schedule.at ? job.schedule.at.slice(0, 16) : "" } : {},
+    ...job.schedule?.kind === "interval" ? { everyMinutes: job.schedule.everyMinutes || 60 } : {},
+    ...job.schedule?.kind === "daily" ? { hour: job.schedule.hour ?? 9, minute: job.schedule.minute ?? 0, timeZone: job.schedule.timeZone || "Asia/Shanghai" } : {},
+    ...job.schedule?.kind === "cron" ? { expression: job.schedule.expression || "0 9 * * *", timeZone: job.schedule.timeZone || "Asia/Shanghai" } : {}
+  });
+}
+function ScheduledJobsTab() {
+  const [data, setData] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+  const [form, setForm] = useState(null), [models, setModels] = useState([]), [modelError, setModelError] = useState("");
+  const [detail, setDetail] = useState(null);
+  const serial = useRef(0);
+  const load = async () => {
+    const sequence = ++serial.current;
+    try {
+      const value = await request("/scheduled-jobs/list");
+      if (sequence === serial.current) {
+        setData(value);
+        setError("");
+      }
+    } catch (failure) {
+      if (sequence === serial.current) {
+        setData(null);
+        setError(failure.message);
+      }
+    } finally {
+      if (sequence === serial.current) setLoading(false);
+    }
+  };
+  const run = async (work, message) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const value = await work();
+      if (message) setNotice(message);
+      return value;
+    } catch (failure) {
+      setError(failure.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") void load();
+    }, 5e3);
+    return () => {
+      clearInterval(timer);
+      serial.current++;
+    };
+  }, []);
+  useEffect(() => {
+    const onAdmitError = (event) => {
+      if (event?.detail) setError("\u5B9A\u65F6\u4EFB\u52A1\u4F1A\u8BDD\u63A5\u901A\u5931\u8D25\uFF1A" + event.detail);
+    };
+    window.addEventListener("juscite-schedule-jobs-admit-error", onAdmitError);
+    return () => window.removeEventListener("juscite-schedule-jobs-admit-error", onAdmitError);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    request("/v1/runtime/models", void 0, true).then((value) => {
+      if (live) setModels(Array.isArray(value?.catalog?.entries) ? value.catalog.entries : []);
+    }, (failure) => {
+      if (live) setModelError(failure.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const save = async (event) => {
+    event.preventDefault();
+    const value = await run(() => request(form.id ? "/scheduled-jobs/update" : "/scheduled-jobs/create", {
+      ...form.id ? { id: form.id, expectedRevision: form.revision } : {},
+      title: form.title,
+      prompt: form.prompt,
+      workspaceRoot: form.workspaceRoot,
+      modelId: form.modelId,
+      mode: form.mode,
+      schedule: jobScheduleFromForm(form),
+      enabled: form.enabled !== false
+    }), form.id ? "\u5B9A\u65F6\u4EFB\u52A1\u5DF2\u4FDD\u5B58\uFF0C\u65B0\u8282\u594F\u4ECE\u73B0\u5728\u8D77\u7B97" : "\u5B9A\u65F6\u4EFB\u52A1\u5DF2\u521B\u5EFA");
+    if (value) {
+      setForm(null);
+      await load();
+    }
+  };
+  const edit = (job) => {
+    setForm(job ? jobToForm(job) : blankJob());
+    setError("");
+    setNotice("");
+  };
+  const pauseJob = (job) => run(async () => {
+    await request("/scheduled-jobs/pause", { id: job.id, expectedRevision: job.revision });
+    await load();
+  }, "\u5DF2\u6682\u505C\uFF1A\u5230\u70B9\u4E0D\u518D\u5F00\u65B0\u8F6E\uFF0C\u8FDB\u884C\u4E2D\u7684\u4E00\u8F6E\u4E0D\u4E2D\u65AD");
+  const enableJob = (job) => run(async () => {
+    await request("/scheduled-jobs/update", { id: job.id, expectedRevision: job.revision, enabled: true });
+    await load();
+  }, "\u5DF2\u542F\u7528\uFF0C\u4E0B\u6B21\u8FD0\u884C\u65F6\u95F4\u5DF2\u91CD\u7B97");
+  const runNow = (job) => run(async () => {
+    await request("/scheduled-jobs/run", { id: job.id, expectedRevision: job.revision, clientRunId: newClientRunId() });
+    await load();
+  }, "\u5DF2\u53D1\u8D77\u672C\u8F6E\u8FD0\u884C\uFF1B\u771F\u5B9E\u7ED3\u679C\u56DE\u586B\u540E\u663E\u793A");
+  const cancelInFlight = async (job) => {
+    const target = await run(() => request("/scheduled-jobs/get?id=" + encodeURIComponent(job.id)), "");
+    if (!target) return;
+    const inFlight = (target.runs || []).find((row) => ["queued", "running", "cancelling"].includes(row.status));
+    if (!inFlight) {
+      setNotice("\u8BE5\u4EFB\u52A1\u6CA1\u6709\u5728\u9014\u56DE\u5408");
+      return;
+    }
+    await run(() => request("/scheduled-jobs/cancel-run", { runId: inFlight.id }), "\u5DF2\u8BF7\u6C42\u4E2D\u65AD\u5F53\u524D\u56DE\u5408\uFF1B\u7B49\u5F85\u771F\u5B9E\u7EC8\u6001\u540E\u6807\u8BB0");
+    await load();
+  };
+  const openDetail = async (job) => {
+    const value = await run(() => request("/scheduled-jobs/get?id=" + encodeURIComponent(job.id)), "");
+    if (value) {
+      setDetail((current) => current?.job?.id === job.id ? null : value);
+      await load();
+    }
+  };
+  const copyThreadId = (job) => run(async () => {
+    await navigator.clipboard.writeText(job.lastThreadId);
+  }, "\u4F1A\u8BDD ID \u5DF2\u590D\u5236\uFF1B\u53EF\u5728\u5BF9\u8BDD\u5217\u8868\u4E2D\u67E5\u627E\u8BE5\u4F1A\u8BDD");
+  const jobs = data?.items || [];
+  const formField = (label, input, wide) => h("label", { className: wide ? "wide" : void 0 }, label, input);
+  const jobRows = jobs.map((job) => h(
+    "tr",
+    { key: job.id, "data-job-id": job.id },
+    h("td", { "data-label": "\u4EFB\u52A1 / \u8282\u594F" }, h("strong", null, job.title), h("small", null, (jobKinds.find(([key]) => key === job.schedule?.kind)?.[1] || job.schedule?.kind || "?") + (job.enabled ? " \xB7 \u542F\u7528\u4E2D" : " \xB7 \u5DF2\u6682\u505C"))),
+    h("td", { "data-label": "\u4E0B\u6B21\u8FD0\u884C" }, job.nextRunAt || "\u2014", h("small", null, job.nextRunAt ? new Date(job.nextRunAt).toLocaleString("zh-CN") : job.schedule?.kind === "manual" ? "\u624B\u52A8\u89E6\u53D1" : job.enabled ? "\u5F85\u8BA1\u7B97" : "\u5DF2\u6682\u505C")),
+    h("td", { "data-label": "\u6700\u8FD1\u72B6\u6001 / \u7ED3\u679C" }, h("small", null, jobStatusLabels[job.lastStatus] || job.lastStatus), job.lastMessage ? h("div", { className: "muted" }, job.lastMessage) : null),
+    h("td", { "data-label": "\u7248\u672C" }, job.revision),
+    h("td", { "data-label": "\u64CD\u4F5C" }, h(
+      "div",
+      { className: "juscite-schedule-actions" },
+      button("\u8BE6\u60C5", () => openDetail(job), { disabled: busy }),
+      button("\u7F16\u8F91", () => edit(job), { disabled: busy }),
+      job.enabled ? button("\u6682\u505C", () => pauseJob(job), { disabled: busy }) : button("\u542F\u7528", () => enableJob(job), { disabled: busy }),
+      button("\u7ACB\u5373\u8FD0\u884C", () => runNow(job), { disabled: busy }),
+      ["queued", "running", "cancelling"].includes(job.lastStatus) ? button("\u53D6\u6D88\u5728\u9014", () => cancelInFlight(job), { disabled: busy }) : null,
+      job.lastThreadId ? button("\u590D\u5236\u4F1A\u8BDD ID", () => copyThreadId(job), { disabled: busy }) : null
+    ))
+  ));
+  return h(
+    "section",
+    { className: "juscite-schedule-page", "aria-label": "\u5B9A\u65F6\u4EFB\u52A1" },
+    h(
+      "header",
+      { className: "juscite-schedule-heading" },
+      h(
+        "div",
+        null,
+        h("h1", null, "\u5B9A\u65F6\u4EFB\u52A1"),
+        h("p", { className: "muted" }, data ? `\u5171 ${data.total} \u9879 \xB7 \u6267\u884C\u9700\u8981 Juscite \u6B63\u5728\u8FD0\u884C\u4E14\u5DF2\u767B\u5F55\uFF1B\u5173\u7A0B\u5E8F\u4E0D\u6267\u884C${data.runtimeStatus === "auth_paused" ? " \xB7 \u767B\u5F55\u5DF2\u6682\u505C\uFF0C\u91CD\u65B0\u767B\u5F55\u540E\u81EA\u52A8\u6062\u590D" : ""}` : loading ? "\u6B63\u5728\u8BFB\u53D6\u5B9A\u65F6\u4EFB\u52A1\u2026" : "\u5B9A\u65F6\u4EFB\u52A1\u6C47\u603B\u6682\u4E0D\u53EF\u7528")
+      ),
+      h("div", { className: "juscite-schedule-actions" }, button("\u65B0\u5EFA\u5B9A\u65F6\u4EFB\u52A1", () => edit(), { className: "juscite-schedule-button primary", disabled: busy }))
+    ),
+    data?.runtimeStatus === "auth_paused" && h("p", { role: "status", className: "notice" }, "\u540E\u53F0\u767B\u5F55\u5DF2\u6682\u505C\uFF08401/403\uFF09\uFF1A\u5DF2\u505C\u53D1\u65B0\u4EFB\u52A1\uFF1B\u91CD\u65B0\u8FDB\u5165\u5E94\u7528\u767B\u5F55\u540E\u5C06\u81EA\u52A8\u8865\u6700\u8FD1\u4E00\u8F6E\u3002"),
+    error && h("p", { role: "alert", className: "error" }, error),
+    notice && h("p", { role: "status", className: "notice" }, notice),
+    modelError && h("p", { className: "muted" }, "\u6A21\u578B\u76EE\u5F55\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF1A" + modelError),
+    form && h(
+      "form",
+      { className: "juscite-schedule-editor", onSubmit: save, onKeyDown: (event) => {
+        if (event.key === "Escape" && !busy) setForm(null);
+      } },
+      h("h2", null, form.id ? "\u4FEE\u6539\u5B9A\u65F6\u4EFB\u52A1" : "\u65B0\u5EFA\u5B9A\u65F6\u4EFB\u52A1"),
+      h(
+        "div",
+        { className: "juscite-schedule-grid" },
+        formField("\u4EFB\u52A1\u6807\u9898", h("input", { required: true, autoFocus: true, value: form.title, onChange: (event) => setForm((current) => ({ ...current, title: event.target.value })) })),
+        formField("\u6A21\u578B", h(
+          "select",
+          { "aria-label": "\u6A21\u578B", required: true, value: form.modelId, onChange: (event) => setForm((current) => ({ ...current, modelId: event.target.value })) },
+          h("option", { value: "" }, models.length ? "\u8BF7\u9009\u62E9\u6A21\u578B\u76EE\u5F55\u4E2D\u7684\u6A21\u578B" : "\u6A21\u578B\u76EE\u5F55\u8BFB\u53D6\u4E2D\u2026"),
+          models.map((id) => h("option", { key: id, value: id }, id))
+        )),
+        formField("\u5DE5\u4F5C\u533A\u76EE\u5F55", h("input", { required: true, value: form.workspaceRoot, onChange: (event) => setForm((current) => ({ ...current, workspaceRoot: event.target.value })), placeholder: "\u672C\u673A\u5DE5\u4F5C\u533A\u7EDD\u5BF9\u8DEF\u5F84" })),
+        formField("\u5BF9\u8BDD\u65B9\u5F0F", h("select", { "aria-label": "\u5BF9\u8BDD\u65B9\u5F0F", value: form.mode, onChange: (event) => setForm((current) => ({ ...current, mode: event.target.value })) }, h("option", { value: "agent" }, "\u667A\u80FD\u4F53"), h("option", { value: "plan" }, "\u8BA1\u5212"))),
+        formField("\u6BCF\u8F6E\u63D0\u793A\u8BCD", h("textarea", { required: true, rows: 3, value: form.prompt, onChange: (event) => setForm((current) => ({ ...current, prompt: event.target.value })) }), true),
+        formField("\u8FD0\u884C\u8282\u594F", h("select", { "aria-label": "\u8FD0\u884C\u8282\u594F", value: form.kind, onChange: (event) => setForm((current) => ({ ...current, kind: event.target.value })) }, jobKinds.map(([value, label]) => h("option", { key: value, value }, label)))),
+        form.kind === "at" && formField("\u4E00\u6B21\u6027\u65F6\u95F4", h("input", { required: true, type: "datetime-local", value: form.at, onChange: (event) => setForm((current) => ({ ...current, at: event.target.value })) })),
+        form.kind === "interval" && formField("\u95F4\u9694\u5206\u949F", h("input", { required: true, type: "number", min: 1, step: 1, value: form.everyMinutes, onChange: (event) => setForm((current) => ({ ...current, everyMinutes: event.target.value })) })),
+        form.kind === "daily" && h(
+          import_react.default.Fragment,
+          null,
+          formField("\u6BCF\u5929\u70B9\uFF080-23\uFF09", h("input", { required: true, type: "number", min: 0, max: 23, step: 1, value: form.hour, onChange: (event) => setForm((current) => ({ ...current, hour: event.target.value })) })),
+          formField("\u6BCF\u5929\u5206\uFF080-59\uFF09", h("input", { required: true, type: "number", min: 0, max: 59, step: 1, value: form.minute, onChange: (event) => setForm((current) => ({ ...current, minute: event.target.value })) })),
+          formField("\u65F6\u533A\uFF08IANA\uFF0C\u5B58\u5B9A\u540E\u4E0D\u968F\u7CFB\u7EDF\u533A\u6F02\u79FB\uFF09", h("input", { required: true, value: form.timeZone, onChange: (event) => setForm((current) => ({ ...current, timeZone: event.target.value })), placeholder: "Asia/Shanghai" }), true)
+        ),
+        form.kind === "cron" && h(
+          import_react.default.Fragment,
+          null,
+          formField("Cron \u8868\u8FBE\u5F0F\uFF08\u4E94\u4E2A\u6570\u5B57\u5B57\u6BB5\uFF09", h("input", { required: true, value: form.expression, onChange: (event) => setForm((current) => ({ ...current, expression: event.target.value })), placeholder: "0 9 * * *" })),
+          formField("\u65F6\u533A\uFF08IANA\uFF0C\u5B58\u5B9A\u540E\u4E0D\u968F\u7CFB\u7EDF\u533A\u6F02\u79FB\uFF09", h("input", { required: true, value: form.timeZone, onChange: (event) => setForm((current) => ({ ...current, timeZone: event.target.value })), placeholder: "Asia/Shanghai" }), true)
+        )
+      ),
+      h("div", { className: "juscite-schedule-actions" }, h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58\u5B9A\u65F6\u4EFB\u52A1"), button("\u53D6\u6D88\u7F16\u8F91", () => setForm(null), { disabled: busy }))
+    ),
+    h(
+      "div",
+      { className: "juscite-schedule-table-wrap", "aria-busy": loading || busy },
+      loading ? h("p", { className: "juscite-schedule-empty", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5B9A\u65F6\u4EFB\u52A1\u2026") : jobs.length ? h(
+        "table",
+        null,
+        h("thead", null, h("tr", null, ["\u4EFB\u52A1 / \u8282\u594F", "\u4E0B\u6B21\u8FD0\u884C", "\u6700\u8FD1\u72B6\u6001 / \u7ED3\u679C", "\u7248\u672C", "\u64CD\u4F5C"].map((label) => h("th", { key: label }, label)))),
+        h("tbody", null, jobRows)
+      ) : h("p", { className: "juscite-schedule-empty" }, error ? "\u5217\u8868\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF0C\u8BF7\u5237\u65B0\u91CD\u8BD5\u3002" : "\u8FD8\u6CA1\u6709\u5B9A\u65F6\u4EFB\u52A1\uFF1B\u70B9\u51FB\u53F3\u4E0A\u89D2\u300C\u65B0\u5EFA\u5B9A\u65F6\u4EFB\u52A1\u300D\u521B\u5EFA\u3002")
+    ),
+    detail && h(
+      "article",
+      { className: "juscite-schedule-detail", "aria-label": "\u4EFB\u52A1\u8BE6\u60C5" },
+      h("header", { className: "juscite-schedule-heading" }, h("h2", null, detail.job?.title), button("\u6536\u8D77\u8BE6\u60C5", () => setDetail(null))),
+      h("p", { className: "muted" }, `\u6A21\u578B ${detail.job?.modelId || "\u672A\u767B\u8BB0"} \xB7 ${detail.job?.workspaceRoot || ""} \xB7 \u4F1A\u8BDD\u72B6\u6001 ${detail.runtimeStatus || "\u2014"}`),
+      (detail.runs || []).length === 0 ? h("p", { className: "muted" }, "\u8FD8\u6CA1\u6709\u8FD0\u884C\u8BB0\u5F55\u3002") : h(
+        "table",
+        null,
+        h("thead", null, h("tr", null, ["\u5F00\u59CB\u65F6\u95F4", "\u89E6\u53D1", "\u72B6\u6001", "\u771F\u5B9E\u7ED3\u679C / \u9519\u8BEF", "\u4F1A\u8BDD"].map((label) => h("th", { key: label }, label)))),
+        h("tbody", null, detail.runs.map((row) => h(
+          "tr",
+          { key: row.id },
+          h("td", { "data-label": "\u5F00\u59CB\u65F6\u95F4" }, row.startedAt ? new Date(row.startedAt).toLocaleString("zh-CN") : "\u2014"),
+          h("td", { "data-label": "\u89E6\u53D1" }, row.triggerKind === "manual" ? "\u624B\u52A8" : "\u5230\u70B9"),
+          h("td", { "data-label": "\u72B6\u6001" }, jobStatusLabels[row.status] || row.status),
+          h("td", { "data-label": "\u771F\u5B9E\u7ED3\u679C / \u9519\u8BEF" }, row.errorMessage ? h("span", { className: "error" }, row.errorMessage) : row.resultSummary || "\u2014"),
+          h("td", { "data-label": "\u4F1A\u8BDD" }, row.threadId || "\u2014")
+        )))
+      )
+    )
+  );
+}
 var css = `
     .juscite-schedule-page{max-width:1260px;padding:24px;color:var(--ds-text)}.juscite-schedule-heading{display:flex;justify-content:space-between;align-items:center;gap:14px}.juscite-schedule-heading h1{font-size:22px;margin:0}.juscite-schedule-heading h2{font-size:17px;margin:0}.juscite-schedule-page .muted{color:var(--ds-text-muted);font-size:12px;line-height:1.7}.juscite-schedule-page .error{color:var(--ds-danger);font-size:13px}.juscite-schedule-page .notice{color:var(--ds-accent);font-size:13px}.juscite-schedule-button{font:inherit;cursor:pointer;padding:7px 10px;min-height:34px;border:1px solid var(--ds-border);border-radius:6px;color:var(--ds-text);background:var(--ds-surface-card)}.juscite-schedule-button:disabled{opacity:.5;cursor:default}.juscite-schedule-button.primary{color:var(--ds-accent-foreground,#fff);background:var(--ds-accent);border-color:var(--ds-accent)}.juscite-schedule-button:hover:not(:disabled){background:var(--ds-surface-hover)}.juscite-schedule-button.primary:hover:not(:disabled){filter:brightness(.95);background:var(--ds-accent)}
     .juscite-schedule-editor,.juscite-schedule-detail{border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface-card);padding:18px;margin:18px 0}.juscite-schedule-editor h2{font-size:17px;margin:0 0 16px}.juscite-schedule-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:880px}.juscite-schedule-grid label,.juscite-schedule-filters label{display:flex;flex-direction:column;gap:6px;font-size:12px;min-width:0}.juscite-schedule-grid .wide{grid-column:1/-1}.juscite-schedule-grid label.inline{flex-direction:row;align-items:center}.juscite-schedule-page input,.juscite-schedule-page select,.juscite-schedule-page textarea{font:inherit;padding:8px 10px;min-height:36px;border:1px solid var(--ds-border);border-radius:6px;background:var(--ds-surface-card);color:var(--ds-text);max-width:100%}.juscite-schedule-page input[type=checkbox]{min-height:0}.juscite-schedule-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.juscite-schedule-confirm{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px}.juscite-schedule-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:20px 0 14px}.juscite-schedule-filters label{min-width:135px}.juscite-schedule-calculation{margin:16px 0;padding:14px;background:var(--ds-accent-soft);border-radius:6px;font-size:13px;line-height:1.7}.juscite-schedule-calculation h3{margin:0 0 10px;font-size:16px}.juscite-schedule-calculation p{margin:7px 0}.juscite-schedule-calculation small{display:block;color:var(--ds-text-muted)}.juscite-schedule-calculation a{color:var(--ds-accent)}.juscite-schedule-history{padding:10px 0;border-top:1px solid var(--ds-border)}.juscite-schedule-page summary{cursor:pointer;line-height:1.8;font-size:13px}
@@ -862,6 +1147,21 @@ var schedule_client_source_default = { name: "juscite-schedule-client", inject: 
     style.textContent = css + calendarCss;
     document.head.appendChild(style);
     return () => style.remove();
+  }, void 0, "application");
+  ctx.effect(() => {
+    const admit = () => request("/scheduled-jobs/session/admit", {}).catch((error) => {
+      if (error.status !== 401 && error.status !== 403) window.dispatchEvent(new CustomEvent("juscite-schedule-jobs-admit-error", { detail: String(error.message || error) }));
+    });
+    void admit();
+    const onAdmitError = (event) => {
+      if (event?.detail) console.warn("[juscite-schedule-links] \u5B9A\u65F6\u4F1A\u8BDD\u63A5\u901A\u5931\u8D25\uFF1A", event.detail);
+    };
+    window.addEventListener("juscite:access-changed", admit);
+    window.addEventListener("juscite-schedule-jobs-admit-error", onAdmitError);
+    return () => {
+      window.removeEventListener("juscite:access-changed", admit);
+      window.removeEventListener("juscite-schedule-jobs-admit-error", onAdmitError);
+    };
   }, void 0, "application");
   ctx.slots.register({ name: "sidebar.pages", key: "butler-deadlines", id: "butler-deadlines", scope: "application", category: "deadlines", order: 5, label: "\u671F\u9650\u7BA1\u7406" }, (props) => h(DeadlinesPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "hearing-calendar", id: "hearing-calendar", scope: "application", category: "deadlines", order: 0, label: "\u5F00\u5EAD\u65E5\u5386" }, (props) => h(HearingCalendarPage, props));

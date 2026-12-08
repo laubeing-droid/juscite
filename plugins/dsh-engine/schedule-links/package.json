@@ -16,10 +16,12 @@
   },
   "files": [
     "index.js",
+    "scheduled-jobs.js",
     "board.js",
     "period.js",
     "calendar.js",
     "client",
+    "vendor",
     "cordis.patch.yml",
     "README.md"
   ],
@@ -34,6 +36,14 @@
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "vendored": {
+      "@deepseek-ai/dsh-util-time": {
+        "version": "0.2.2-rc.5",
+        "source": "vendor/@deepseek-ai/dsh-util-time（本机 DSH 原件完整 package，含 MIT LICENSE；npm 同版本 0.2.2-rc.5 已核对）",
+        "license": "MIT",
+        "note": "P08-W01 SCHEDULE-JOBS-SQL-01：不走 dependencies 声明——宿主 stage 对 dependencies 逐条校验 runtime/node_modules 闭包（host.ts stage()），而 runtime/package.json 不在本包点名清单；随包 vendor 保 LICENSE（vendor/@deepseek-ai/dsh-util-time/LICENSE），传递闭包 @js-temporal/polyfill 0.5.1（ISC）、rrule 2.8.1（BSD-3-Clause）、jsbi 4.3.2（Apache-2.0）、tslib 2.9.1（0BSD）在该 vendor 包自身 node_modules 内随包。"
+      }
     }
   }
 }

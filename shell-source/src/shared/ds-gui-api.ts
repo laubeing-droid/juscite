@@ -5,8 +5,7 @@ import type {
   ClawTaskFromTextResult,
   ClawRuntimeStatus,
   ScheduleRunResult,
-  ScheduleRuntimeStatus,
-  ScheduleTaskFromTextResult
+  ScheduleRuntimeStatus
 } from './app-settings'
 import type { EditorListResult, EditorOpenResult, OpenEditorPathOptions } from './editor'
 // 批6-02（issue #16）白名单诊断包：闭集契约（共享，renderer 清单页同用）。
@@ -429,10 +428,7 @@ export type DsGuiApi = {
     text: string,
     options?: { channelId?: string; modelHint?: string; mode?: 'agent' | 'plan' }
   ) => Promise<ClawTaskFromTextResult>
-  createScheduleTaskFromText: (
-    text: string,
-    options?: { workspaceRoot?: string; modelHint?: string; mode?: 'agent' | 'plan' }
-  ) => Promise<ScheduleTaskFromTextResult>
+  // P08-W01 D016：「从文本创建定时任务」类型声明随零调用死通道删除。
   runDesktopCommand: (command: DesktopCommand) => Promise<void>
   openExternal: (url: string) => Promise<void>
   openLocalPath: (path: string) => Promise<PathOpenResult>

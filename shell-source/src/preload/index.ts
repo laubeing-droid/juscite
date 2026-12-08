@@ -82,7 +82,6 @@ export interface DsGuiApi {
   mirrorClawChannelMessage(threadId: string, text: string, direction: string): Promise<unknown>;
   mirrorClawChannelMessageToFeishu(threadId: string, text: string, direction: string): Promise<unknown>;
   createClawTaskFromText(text: string, options?: unknown): Promise<unknown>;
-  createScheduleTaskFromText(text: string, options?: unknown): Promise<unknown>;
   setReminderTrayStatus(count: number, enabled: boolean): void;
   onClawChannelActivity(handler: (payload: unknown) => void): () => void;
 
@@ -237,11 +236,9 @@ const api: DsGuiApi = {
     invoke('claw:channel:mirror-to-feishu', { threadId, text, direction }),
   createClawTaskFromText: (text, options) =>
     invoke('claw:task:create-from-text', { text, ...(options as Record<string, unknown> | undefined) }),
-  createScheduleTaskFromText: (text, options) =>
-    invoke('schedule:task:create-from-text', {
-      text,
-      ...(options as Record<string, unknown> | undefined)
-    }),
+  // P08-W01 D016：「从文本创建定时任务」零调用包装已删（通道声明同步移除）；
+  // getScheduleStatus/runScheduleTask 保留并指向本包真实通道（schedule:status /
+  // schedule:task:run 薄转发，见 main/ipc.ts）。
   onClawChannelActivity: (handler) => subscribe('claw:channel-activity', handler),
 
   pickWorkspaceDirectory: (defaultPath) => invoke('workspace:pick-directory', defaultPath),

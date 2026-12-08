@@ -119,7 +119,8 @@ export const INVOKE_CHANNELS = [
   'claw:channel:mirror',
   'claw:channel:mirror-to-feishu',
   'claw:task:create-from-text',
-  'schedule:task:create-from-text',
+  // P08-W01 D016：「从文本创建定时任务」零调用死通道已删；能力由
+  // schedule-links 定时任务页签/工具（scheduled-jobs/create）真实提供。
   'desktop:command',
   'shell:open-external',
   'shell:open-path',
