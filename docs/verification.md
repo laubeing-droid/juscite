@@ -31,6 +31,30 @@ EXE同意专项首轮2通过、1调试连接失败、4未运行；探针复用�
 
 本机已有Hyper-V管理器且服务运行；本账户CIM登记查询仅返回宿主机，未找到可用独立Windows虚拟机，也未找到VMware/VirtualBox登记或常见虚拟机文件。按业主“没有就保持”的指示，#165继续待独立NSIS安装和同用户升级验收，未创建环境或覆盖生产账户。远端Actions查询为0条运行记录，本页结果为本机实测。
 
+## PS05 施工登记：安装、升级与故障恢复验收账（2026-12-09）
+
+施工副本 PS05 包按「已有实现先验，验收暴露真实缺陷才转修复单」口径登记。六项端到端验收全部未运行（not_run），缺的是隔离环境与执行，不是安装器或引擎缺陷；引擎级先验 14 断言全部通过，未发现真实缺陷，未转修复单。
+
+| 验收账六项（施工单第五节） | 状态 | 原因与后续 |
+|---|---|---|
+| 1 独立 Windows 新装 | not_run | 本机无可用独立 Windows 虚拟机（上文 R9 节已记：CIM 查询仅返回宿主机，WindowsSandbox 不存在）；#165 按业主「没有就保持」指示保持未验，不据此判安装器故障 |
+| 2 同用户升级 | not_run | 同上，须与第 1 项在同一隔离环境（旧版写入合成数据后关进程再升级）实跑 |
+| 3 备份导出→升级后还原 | not_run（端到端） | 依赖第 2 项的升级环境；引擎级先验已覆盖备份/还原一致性与合并语义（见下） |
+| 4 模拟升级失败并回滚 | not_run（端到端） | 依赖旧包安装环境；引擎级先验已覆盖回滚点准备与摘要完整性校验（见下） |
+| 5 禁用网卡后本地功能 | not_run | 物理断网须禁用网卡且真实运行桌面应用；R6b 节已记「真实物理断网仍未做」（#137 保留票） |
+| 6 任务进行中结束进程后重启 | not_run（端到端） | 须真实桌面进程；引擎级先验已覆盖服务重启后的中断任务保留语义（见下） |
+
+引擎级先验（全部合成材料、系统临时目录隔离，未触真实用户数据，未启动桌面应用）：`probes` 隔离底座之外的一次性脚本，14/14 断言通过、exit 0，日志与脚本在施工记录 `分包施工/施工记录/PS05/verify-prior.log`、`verify-prior.mjs`（2026-12-09 运行）：
+
+- 备份导出→整库还原一致：`createBackupService`（plugins/dsh-engine/workspace/backup.js:342）export 作业完成、归档落盘；prepare(replace) 后 staging 内容与备份时逐字节一致；merge 只补缺失、不覆盖本机已有文件；restore-plan.json 落盘且 `restartRequired=true`。
+- 失败回滚准备：`prepareBackupRollback`（backup.js:166）在 staging 还原回滚点全部内容；回滚点 `.zip.sha256` 被篡改时具名拒绝 `rollback_integrity_failed`。
+- 配置还原合并：`mergeRestoredConfiguration`（backup.js:88）merge 保留本机已有值并补缺失键、replace 取备份值、plugins 合并保留本机安装路径（bundledSource 匹配），非法 restoreKey/mode 具名拒绝。
+- 登录保护：`createAccessService`（plugins/dsh-engine/workspace/access.js:82）setup 建户返回 8 个恢复码；带会话 cookie 的 authorize 为 authenticated、无会话 401；错口令 5 次后 429 锁定且锁定期内正确口令也被拒；close 后服务拒绝请求。
+- 任务中断保留：`createVideoService`（plugins/dsh-engine/workspace/video.js:93-96）重启后 running 任务转 interrupted、消息「上次进程已中断；已有产物保留，可重试」、attempt 同步 interrupted、已完成产物 digest.json 保留可读。
+- 回合僵尸清理为静态核实：runtime/src/delegate/turn-manager.ts:241-244（createTurn 与 runTurn 之间抛错时 `finishTurn(turn.id,'failed',…)`，注释 never leave a zombie 'running' row behind）；未动态复跑（需完整 runtime boot），不在 14 断言之列。
+
+以上先验只证明引擎层既有实现行为符合其自身契约，不等于新装、升级、备份还原、失败回滚、物理断网、进程中断恢复六件事在候选成品上的产品功能通过；后者仍须按上表在隔离环境实跑后方可改记通过。
+
 ## 历史 R8：剩余依赖修复
 
 R8已将i18next精确升级到26.3.4，并仅在Mermaid子依赖范围override KaTeX为0.18.2；本次实际只变更2个包。react-i18next15.7.4、Mermaid11.17.2及设计字体色调源码保持不变。历史R7记录的1中危、3低危传递告警已修复，本轮成品、正常入口及独立验证副本FULL已完成下列实测；全仓审计状态仍为 **PARTIAL**。
