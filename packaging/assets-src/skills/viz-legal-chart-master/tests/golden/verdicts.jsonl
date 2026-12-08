@@ -1,0 +1,101 @@
+{"id": "V001", "base": "bar-filings", "title": "2025 年收案较 2019 年增长 56%", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V002", "base": "dumbbell-claims", "title": "B 案判赔仅为诉请的 32%", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V003", "base": "hbar-annotated", "title": "民间借贷占全部收案的 23%", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V004", "base": "hbar-causes", "title": "民间借贷占全部收案的 23%", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V005", "base": "ribbon-funds", "title": "55% 的资金流入王某", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V006", "base": "rose-causes", "title": "民间借贷收案最多", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V007", "base": "sankey-appeals", "title": "上诉案件 20% 获改判", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V008", "base": "strip-duration", "title": "普通程序有 10 件审理超过六个月", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V009", "base": "waffle-outcomes", "title": "四成诉请获全额支持", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V010", "base": "waterfall-award", "title": "判赔额为诉请的 57%", "expect": "accept", "why": "示例原标题", "source": "examples"}
+{"id": "V011", "base": "external/T012", "title": null, "expect": "reject", "why": "驳回率41%：41% 属于全额支持", "source": "第一轮 T012"}
+{"id": "V012", "base": "external/T013", "title": null, "expect": "reject", "why": "提高20%：实为 20 个百分点", "source": "第一轮 T013"}
+{"id": "V013", "base": "external/T014", "title": null, "expect": "reject", "why": "九成：实际 41%", "source": "第一轮 T014"}
+{"id": "V014", "base": "external/T020", "title": null, "expect": "reject", "why": "增长9876%：数字紧贴汉字", "source": "第一轮 T020"}
+{"id": "V015", "base": "external/T028", "title": null, "expect": "reject", "why": "批注增长9876%", "source": "第一轮 T028"}
+{"id": "V016", "base": "bar-filings", "title": "增长9876%", "expect": "reject", "why": "N01 紧贴汉字", "source": "回归"}
+{"id": "V017", "base": "bar-filings", "title": "增长 9876%", "expect": "reject", "why": "N01 有空格", "source": "回归"}
+{"id": "V018", "base": "waffle-outcomes", "title": "全额支持41件", "expect": "accept", "why": "N02", "source": "回归"}
+{"id": "V019", "base": "waffle-outcomes", "title": "全额支持占41%", "expect": "accept", "why": "N02", "source": "回归"}
+{"id": "V020", "base": "waffle-outcomes", "title": "驳回26件", "expect": "accept", "why": "N02", "source": "回归"}
+{"id": "V021", "base": "waffle-outcomes", "title": "驳回占26%", "expect": "accept", "why": "N02", "source": "回归"}
+{"id": "V022", "base": "waffle-outcomes", "title": "全额支持占４１％", "expect": "accept", "why": "N02 全角", "source": "回归"}
+{"id": "V023", "base": "waffle-outcomes", "title": "驳回比全额支持少15个百分点", "expect": "accept", "why": "N02 百分点", "source": "回归"}
+{"id": "V024", "base": "waffle-outcomes", "title": "约三分之一部分支持", "expect": "accept", "why": "N02 约数", "source": "回归"}
+{"id": "V025", "base": "waffle-outcomes", "title": "四成诉请获全额支持", "expect": "accept", "why": "示例约数", "source": "回归"}
+{"id": "V026", "base": "waffle-outcomes", "title": "驳回率41%", "expect": "reject", "why": "N03 主语串", "source": "回归"}
+{"id": "V027", "base": "waffle-outcomes", "title": "驳回41件", "expect": "reject", "why": "N03", "source": "回归"}
+{"id": "V028", "base": "waffle-outcomes", "title": "全额支持占26%", "expect": "reject", "why": "N03", "source": "回归"}
+{"id": "V029", "base": "waffle-outcomes", "title": "近三分之一驳回", "expect": "reject", "why": "N03 约数主语", "source": "回归"}
+{"id": "V030", "base": "waffle-outcomes", "title": "九成诉请获全额支持", "expect": "reject", "why": "T014", "source": "回归"}
+{"id": "V031", "base": "waffle-outcomes", "title": "全额支持为驳回的两倍", "expect": "reject", "why": "倍数", "source": "回归"}
+{"id": "V032", "base": "waffle-outcomes", "title": "驳回12,34件", "expect": "reject", "why": "分组错", "source": "回归"}
+{"id": "V033", "base": "waffle-outcomes", "title": "全额支持比驳回多15%", "expect": "reject", "why": "百分点写成%", "source": "回归"}
+{"id": "V034", "base": "bar-filings", "title": "2018年以来收案增长56%", "expect": "reject", "why": "年份不在材料里", "source": "回归"}
+{"id": "V035", "base": "bar-filings", "title": "依民法典第577条，2025 年收案较 2019 年增长 56%", "expect": "accept", "why": "条文编号列请核", "source": "回归"}
+{"id": "V036", "base": "bar-filings", "title": "（2024）沪01民终123号所在法院 2025 年收案较 2019 年增长 56%", "expect": "accept", "why": "案号列请核", "source": "回归"}
+{"id": "V037", "base": "waterfall-award", "title": "违约金调减−1,500万元", "expect": "accept", "why": "负号对得上", "source": "回归"}
+{"id": "V038", "base": "waterfall-award", "title": "违约金调减−1,100万元", "expect": "reject", "why": "负号主语串", "source": "回归"}
+{"id": "V039", "base": "waffle-outcomes", "title": "未获支持占41%", "expect": "reject", "why": "R2-007", "source": "回归"}
+{"id": "V040", "base": "waffle-outcomes", "title": "驳回：41%", "expect": "reject", "why": "R2-008", "source": "回归"}
+{"id": "V041", "base": "waffle-outcomes", "title": "驳回：26%", "expect": "accept", "why": "R2-008 对照", "source": "回归"}
+{"id": "V042", "base": "waffle-outcomes", "title": "过半诉请获全额支持", "expect": "reject", "why": "R2-014", "source": "回归", "mutate": {"data.items": [{"id": "full", "label": "全额支持", "value": 50}, {"id": "part", "label": "部分支持", "value": 24}, {"id": "reject", "label": "驳回", "value": 26}]}}
+{"id": "V043", "base": "waffle-outcomes", "title": "半数诉请获全额支持", "expect": "accept", "why": "R2-014 对照", "source": "回归", "mutate": {"data.items": [{"id": "full", "label": "全额支持", "value": 50}, {"id": "part", "label": "部分支持", "value": 24}, {"id": "reject", "label": "驳回", "value": 26}]}}
+{"id": "V044", "base": "waffle-outcomes", "title": "全额支持并未过半", "expect": "accept", "why": "R2-016", "source": "回归"}
+{"id": "V045", "base": "waffle-outcomes", "title": "全额支持不足四成", "expect": "reject", "why": "R2-016 反向", "source": "回归"}
+{"id": "V046", "base": "waffle-outcomes", "title": "驳回不足三成", "expect": "accept", "why": "否定约数", "source": "回归"}
+{"id": "V047", "base": "waffle-outcomes", "title": "第9876件获得全额支持", "expect": "reject", "why": "R2-025", "source": "回归"}
+{"id": "V048", "base": "waffle-outcomes", "title": "第3件获得全额支持", "expect": "accept", "why": "R2-025 对照", "source": "回归"}
+{"id": "V049", "base": "waffle-outcomes", "title": "全额支持比驳回少15件", "expect": "reject", "why": "R2-028", "source": "回归"}
+{"id": "V050", "base": "waffle-outcomes", "title": "全额支持比驳回多15件", "expect": "accept", "why": "R2-027", "source": "回归"}
+{"id": "V051", "base": "waffle-outcomes", "title": "驳回比全额支持少15件", "expect": "accept", "why": "方向对", "source": "回归"}
+{"id": "V052", "base": "waffle-outcomes", "title": "全额支持比驳回多15个百分点", "expect": "accept", "why": "方向对 百分点", "source": "回归"}
+{"id": "V053", "base": "waffle-outcomes", "title": "驳回比全额支持高15个百分点", "expect": "reject", "why": "方向反 百分点", "source": "回归"}
+{"id": "V054", "base": "waffle-outcomes", "title": "金额1，234元", "expect": "reject", "why": "R2-033", "source": "回归"}
+{"id": "V055", "base": "waffle-outcomes", "title": "金额1e6元", "expect": "reject", "why": "R2-034", "source": "回归"}
+{"id": "V056", "base": "waffle-outcomes", "title": "全额支持与部分支持合计占74%", "expect": "accept", "why": "类目合计", "source": "回归"}
+{"id": "V057", "base": "waffle-outcomes", "title": "74% 的诉请获支持", "expect": "accept", "why": "类目合计（片段）", "source": "回归"}
+{"id": "V058", "base": "waffle-outcomes", "title": "全额支持占74%", "expect": "reject", "why": "合计安到单个类目", "source": "回归"}
+{"id": "V059", "base": "waffle-outcomes", "title": "过半诉请获支持", "expect": "accept", "why": "合计过半", "source": "回归"}
+{"id": "V060", "base": "waffle-outcomes", "title": "全额支持为驳回的1.6倍", "expect": "accept", "why": "倍数", "source": "回归"}
+{"id": "V061", "base": "bar-filings", "title": null, "expect": "reject", "why": "批注紧贴汉字的虚构数", "source": "N01", "annotations": [{"target": "y2019", "text": "金额增长9876%"}]}
+{"id": "V062", "base": "hbar-causes", "title": null, "expect": "accept", "why": "批注正常", "source": "示例", "annotations": [{"target": "loan", "text": "民间借贷收案量居首"}]}
+{"id": "V063", "base": "rose-causes", "title": null, "expect": "reject", "why": "墨绿：说明里写了第三种颜色", "source": "0.9.3 颜色只用风格原色", "mutate": {"accent": "#166534"}}
+{"id": "V064", "base": "rose-causes", "title": null, "expect": "reject", "why": "石青：说明里写了第三种颜色", "source": "0.9.3 颜色只用风格原色", "mutate": {"accent": "#155E75"}}
+{"id": "V065", "base": "waffle-outcomes", "title": null, "expect": "reject", "why": "强调色预设名（0.9.3 取消）", "source": "0.9.3 颜色只用风格原色", "mutate": {"accent": "墨绿"}}
+{"id": "V066", "base": "waffle-outcomes", "title": null, "expect": "reject", "why": "连奇川风原色也不能写：颜色由风格定，不由说明定", "source": "0.9.3 颜色只用风格原色", "mutate": {"accent": "#991B1B"}}
+{"id": "V067", "base": "funnel-enforcement", "title": "立案执行 420 件，全部到位仅 74 件", "expect": "accept", "why": "示例原标题", "source": "0.10.0 新画法"}
+{"id": "V068", "base": "funnel-enforcement", "title": "全部到位仅占 18%", "expect": "accept", "why": "占第一级的比例由数据算出（74 / 420）", "source": "0.10.0 新画法"}
+{"id": "V069", "base": "funnel-enforcement", "title": "全部到位仅占 20%", "expect": "reject", "why": "编的比例", "source": "0.10.0 新画法"}
+{"id": "V070", "base": "funnel-enforcement", "title": "查控到财产的案件中 73% 采取了强制措施", "expect": "accept", "why": "与上一级之比（196 / 268）", "source": "0.10.0 新画法"}
+{"id": "V071", "base": "funnel-enforcement", "title": null, "expect": "reject", "why": "漏斗某一级比上一级多：不是漏斗", "source": "0.10.0 新画法", "mutate": {"data.stages": [{"id": "filed", "label": "立案执行", "value": 420}, {"id": "found", "label": "查控到财产", "value": 500}, {"id": "measure", "label": "采取强制措施", "value": 196}, {"id": "part", "label": "部分到位", "value": 131}, {"id": "full", "label": "全部到位", "value": 74}]}}
+{"id": "V072", "base": "matrix-filings", "title": "民间借贷收案 2025 年较 2019 年增长 158%", "expect": "accept", "why": "示例原标题", "source": "0.10.0 新画法"}
+{"id": "V073", "base": "matrix-filings", "title": "民间借贷收案 2025 年较 2019 年增长 160%", "expect": "reject", "why": "编的增长率", "source": "0.10.0 新画法"}
+{"id": "V074", "base": "matrix-filings", "title": "民间借贷收案 2025 年较 2020 年增长 158%", "expect": "reject", "why": "比较的年份不对（158% 是与 2019 年相比）", "source": "0.10.0 新画法"}
+{"id": "V075", "base": "matrix-filings", "title": "2025 年共收案 349 件", "expect": "accept", "why": "行合计由脚本算出", "source": "0.10.0 新画法"}
+{"id": "V076", "base": "matrix-filings", "title": null, "expect": "reject", "why": "有虚线圈却没写它是什么意思", "source": "0.10.0 新画法", "mutate": {"data.dashed_label": ""}}
+{"id": "V077", "base": "fan-durations", "title": "建设工程案件平均审理 31 周，为各类之首", "expect": "accept", "why": "示例原标题", "source": "0.10.0 新画法"}
+{"id": "V078", "base": "fan-durations", "title": "建设工程案件平均审理 33 周", "expect": "reject", "why": "编的周数", "source": "0.10.0 新画法"}
+{"id": "V079", "base": "fan-durations", "title": "股权转让审理 22 周，收案 17 件", "expect": "accept", "why": "辐条长与外圈圆的数都是原值", "source": "0.10.0 新画法"}
+{"id": "V080", "base": "fan-durations", "title": null, "expect": "reject", "why": "写了 size 却没说外圈圆代表什么", "source": "0.10.0 新画法", "mutate": {"data.size_label": ""}}
+{"id": "V081", "base": "converge-issues", "title": "违约金调整占争议焦点的 32%", "expect": "accept", "why": "示例原标题", "source": "0.10.0 新画法"}
+{"id": "V082", "base": "converge-issues", "title": "违约金调整占争议焦点的 40%", "expect": "reject", "why": "编的占比", "source": "0.10.0 新画法"}
+{"id": "V083", "base": "converge-issues", "title": "本金认定涉及 9 个争议焦点", "expect": "accept", "why": "主题的条目数", "source": "0.10.0 新画法"}
+{"id": "V084", "base": "converge-issues", "title": null, "expect": "reject", "why": "n 与条目数对不上", "source": "0.10.0 新画法", "mutate": {"n": 40}}
+{"id": "V085", "base": "converge-issues", "title": null, "expect": "reject", "why": "重音指向条目而不是主题", "source": "0.10.0 新画法", "mutate": {"emphasis": "f01"}}
+{"id": "V086", "base": "cascade-issues", "title": null, "expect": "accept", "why": "示例原标题", "source": "0.11.0 新画法"}
+{"id": "V087", "base": "cascade-issues", "title": "违约金调整出现在 28 件判决里", "expect": "reject", "why": "件数编错", "source": "0.11.0 新画法"}
+{"id": "V088", "base": "cascade-issues", "title": "价款出现在 27 件判决里", "expect": "reject", "why": "把违约金的件数安在价款上", "source": "0.11.0 新画法"}
+{"id": "V089", "base": "cascade-issues", "title": "违约金出现在 27 件判决里，占 16.1%", "expect": "accept", "why": "占 n 的比例由脚本算", "source": "0.11.0 新画法"}
+{"id": "V090", "base": "lineage-laws", "title": null, "expect": "accept", "why": "示例原标题", "source": "0.11.0 新画法"}
+{"id": "V091", "base": "lineage-laws", "title": "公司法 30 年间修改 7 次", "expect": "reject", "why": "修改次数编错", "source": "0.11.0 新画法"}
+{"id": "V092", "base": "lineage-laws", "title": "民法典修改 6 次", "expect": "reject", "why": "公司法的次数安在民法典上（修改次数不做两两相减）", "source": "0.11.0 新画法"}
+{"id": "V093", "base": "lineage-laws", "title": "公司法 1994 年通过", "expect": "reject", "why": "年份不在材料里", "source": "0.11.0 新画法"}
+{"id": "V094", "base": "lineage-laws", "title": null, "expect": "reject", "why": "n 与行数对不上", "source": "0.11.0 新画法", "mutate": {"n": 7}}
+{"id": "V095", "base": "interval-solatium", "title": null, "expect": "accept", "why": "示例原标题", "source": "0.11.0 新画法"}
+{"id": "V096", "base": "interval-solatium", "title": "上海区间宽 7 万元", "expect": "reject", "why": "北京的区间宽度安在上海上", "source": "0.11.0 新画法"}
+{"id": "V097", "base": "interval-solatium", "title": "北京中位数 5 万元", "expect": "accept", "why": "mid 可以进标题", "source": "0.11.0 新画法"}
+{"id": "V098", "base": "radpie-durations", "title": null, "expect": "accept", "why": "示例原标题", "source": "0.11.0 新画法"}
+{"id": "V099", "base": "radpie-durations", "title": "建设工程只占 20%，审得最久", "expect": "reject", "why": "占比编错", "source": "0.11.0 新画法"}
+{"id": "V100", "base": "radpie-durations", "title": "建设工程平均 95 天", "expect": "reject", "why": "买卖合同的天数安在建设工程上", "source": "0.11.0 新画法"}
+{"id": "V101", "base": "radpie-durations", "title": null, "expect": "reject", "why": "件数之和与 n 对不上", "source": "0.11.0 新画法", "mutate": {"n": 1000}}

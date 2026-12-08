@@ -1,0 +1,420 @@
+{
+  "_note": "脱敏示例。甲学院为原告（采购方），乙公司为被告（供货方），丙公司为设备生产商，证人A为受托参与验收的第三方人员。统一社会信用代码、联系电话、法定代表人姓名、案号、地址已删除或替换。乙公司的两份材料为纯扫描件，无文字层，事件由模型读图取得，标记 source.medium=image，不参与逐字核验与离群检测基准。",
+  "schema_version": 2,
+  "diagram_type": "timeline",
+  "title_text": "设备买卖合同纠纷 · 双方主张对读时间轴",
+  "layout": "numbered_point_timeline",
+  "medium": "a4_portrait",
+  "axis": {
+    "mode": "equidistant",
+    "unit": "month"
+  },
+  "frame": {
+    "stage": "auto",
+    "audience": "internal",
+    "stage_inferred_from": "有起诉状与反诉状，无裁判文书，推定为双方材料已交换"
+  },
+  "lanes": [
+    {
+      "id": "P",
+      "label_text": "原告主张"
+    },
+    {
+      "id": "D",
+      "label_text": "被告主张"
+    }
+  ],
+  "documents": [
+    {
+      "file": "起诉状.pdf",
+      "kind": "起诉状",
+      "unit_kind": "page",
+      "units": 3,
+      "events_found": 6
+    },
+    {
+      "file": "原告证据目录.pdf",
+      "kind": "证据目录",
+      "unit_kind": "page",
+      "units": 4,
+      "events_found": 4
+    },
+    {
+      "file": "民事反诉状.pdf",
+      "kind": "反诉状",
+      "unit_kind": "page",
+      "units": 2,
+      "events_found": 5
+    },
+    {
+      "file": "被告证据目录.pdf",
+      "kind": "证据目录",
+      "unit_kind": "page",
+      "units": 2,
+      "events_found": 0
+    }
+  ],
+  "scope": {
+    "mode": "full",
+    "selection_source": "default",
+    "events_from_image": 5,
+    "documents_unreadable": [
+      {
+        "file": "民事反诉状.pdf",
+        "reason": "纯扫描件，文字层仅 2 字节",
+        "read_as_image": true
+      },
+      {
+        "file": "被告证据目录.pdf",
+        "reason": "纯扫描件，文字层仅 2 字节，且印章覆盖正文",
+        "read_as_image": true
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "1",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "range",
+        "origin": "extracted",
+        "kind": "occur",
+        "raw": "2025年1月",
+        "from": "2025/1/1",
+        "to": "2025/1/31",
+        "date_text": "2025年1月"
+      },
+      "head": "甲学院就案涉设备公开招标",
+      "source": {
+        "file": "原告证据目录.pdf",
+        "at": "page:2",
+        "medium": "text_layer",
+        "quote": "2025 年 1 月，原告因案涉设备购置项目公开招标"
+      },
+      "head_short": "公开招标"
+    },
+    {
+      "id": "2",
+      "lane": "D",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "range",
+        "origin": "extracted",
+        "kind": "occur",
+        "raw": "2025年2月",
+        "from": "2025/2/1",
+        "to": "2025/2/28",
+        "date_text": "2025年2月"
+      },
+      "head": "乙公司获悉招标并与生产商核对技术参数",
+      "source": {
+        "file": "民事反诉状.pdf",
+        "at": "page:2",
+        "medium": "image"
+      },
+      "head_short": "获悉招标"
+    },
+    {
+      "id": "5",
+      "lane": "D",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "range",
+        "origin": "extracted",
+        "kind": "occur",
+        "raw": "顺利以65.5万元的价格中标",
+        "from": "2025/2/1",
+        "to": "2025/2/28",
+        "date_text": "2025年2月"
+      },
+      "head": "乙公司以65.5万元中标",
+      "source": {
+        "file": "民事反诉状.pdf",
+        "at": "page:2",
+        "medium": "image"
+      },
+      "head_short": "以65.5万元中标"
+    },
+    {
+      "id": "4",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "arrive",
+        "raw": "2025年2月12日",
+        "date": "2025/2/12",
+        "date_text": "2025.02.12"
+      },
+      "head": "甲学院通知乙公司中标",
+      "source": {
+        "file": "原告证据目录.pdf",
+        "at": "page:3",
+        "medium": "text_layer",
+        "quote": "2025 年 2 月 12 日，原告就案涉货物采购通知被告中标。"
+      },
+      "index_note": "同日另有乙公司作出的澄清说明，已并入本事件正文。",
+      "head_short": "通知中标"
+    },
+    {
+      "id": "3",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "record",
+        "raw": "2025年2月25日",
+        "date": "2025/2/25",
+        "date_text": "2025.02.25"
+      },
+      "head": "乙公司提交政府采购投标文件",
+      "source": {
+        "file": "原告证据目录.pdf",
+        "at": "page:2",
+        "medium": "text_layer",
+        "quote": "2025 年 2 月 25 日，被告响应原告对货物采购的招标，向原告提交了《政府采购投标文件》"
+      },
+      "index_note": "原告证据目录载投标文件提交日为2025年2月25日，而中标通知日为2025年2月12日，先中标后投标，时序矛盾。原文日期照录，未作更改，请核实。",
+      "head_short": "提交投标文件"
+    },
+    {
+      "id": "6",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "sign",
+        "raw": "2025年3月13日",
+        "date": "2025/3/13",
+        "date_text": "2025.03.13"
+      },
+      "head": "双方签订货物设备买卖合同",
+      "emphasis": true,
+      "source": {
+        "file": "起诉状.pdf",
+        "at": "page:2",
+        "medium": "text_layer",
+        "quote": "2025 年 3 月 13 日，原告甲学院与被告乙公司签订《甲学院货物（设备）买卖合同》"
+      },
+      "head_short": "签订买卖合同"
+    },
+    {
+      "id": "7",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "arrive",
+        "raw": "2025年4月1日",
+        "date": "2025/4/1",
+        "date_text": "2025.04.01"
+      },
+      "head": "首次交付并当日首次验收，结果未通过",
+      "source": {
+        "file": "起诉状.pdf",
+        "at": "page:2",
+        "medium": "text_layer",
+        "quote": "被告于 2025 年 4 月 1 日交付设备，原告于当日对货物进行首次验收"
+      },
+      "head_short": "首次验收未通过"
+    },
+    {
+      "id": "8",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "arrive",
+        "raw": "2025年4月11日",
+        "date": "2025/4/11",
+        "date_text": "2025.04.11"
+      },
+      "head": "再次交付并第二次验收，仍未通过",
+      "source": {
+        "file": "原告证据目录.pdf",
+        "at": "page:3",
+        "medium": "text_layer",
+        "quote": "2025 年 4 月 11 日，原告第二次对货物进行验收，但仍因设备质量不符合约定，不能通过验收。"
+      },
+      "head_short": "二次验收未通过"
+    },
+    {
+      "id": "10",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "arrive",
+        "raw": "2025年4月25日",
+        "date": "2025/4/25",
+        "date_text": "2025.04.25"
+      },
+      "head": "甲学院发函行使解除权并主张违约金",
+      "source": {
+        "file": "原告证据目录.pdf",
+        "at": "page:4",
+        "medium": "text_layer",
+        "quote": "2025 年 4 月 25 日，原告基于被告两次交付设备均严重不符合合同约定的事实"
+      },
+      "head_short": "发函行使解除权"
+    },
+    {
+      "id": "11",
+      "lane": "D",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "send",
+        "raw": "2025年4月28日",
+        "date": "2025/4/28",
+        "date_text": "2025.04.28"
+      },
+      "head": "乙公司书面投诉至甲学院纪检部门",
+      "source": {
+        "file": "民事反诉状.pdf",
+        "at": "page:2",
+        "medium": "image"
+      },
+      "head_short": "书面投诉纪检"
+    },
+    {
+      "id": "12",
+      "lane": "P",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "range",
+        "origin": "extracted",
+        "kind": "sign",
+        "raw": "2025年5月　日",
+        "from": "2025/5/1",
+        "to": "2025/5/31",
+        "date_text": "2025年5月"
+      },
+      "head": "甲学院提起本诉",
+      "index_note": "起诉状落款日期原文为2025年5月，日期栏空缺未填，故确定度为区间。",
+      "source": {
+        "file": "起诉状.pdf",
+        "at": "page:3",
+        "medium": "text_layer",
+        "quote": "2025 年 5 月"
+      },
+      "head_short": "提起本诉"
+    },
+    {
+      "id": "13",
+      "lane": "D",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "exact",
+        "origin": "extracted",
+        "kind": "sign",
+        "raw": "2025年6月26日",
+        "date": "2025/6/26",
+        "date_text": "2025.06.26"
+      },
+      "head": "乙公司提起反诉",
+      "source": {
+        "file": "民事反诉状.pdf",
+        "at": "page:1",
+        "medium": "image"
+      },
+      "head_short": "提起反诉"
+    },
+    {
+      "id": "9",
+      "lane": "D",
+      "unit_type": "event",
+      "quote_depth": 0,
+      "time": {
+        "certainty": "order",
+        "origin": "derived",
+        "kind": "occur",
+        "raw": "在之后的两次验收中",
+        "anchor": "6",
+        "relation": "after",
+        "date_text": ""
+      },
+      "head": "乙公司主张两次验收系被无理拒收",
+      "source": {
+        "file": "民事反诉状.pdf",
+        "at": "page:2",
+        "medium": "image"
+      },
+      "head_short": "主张被无理拒收"
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "c1",
+      "kind": "characterization",
+      "fact_text": "两次验收未通过的原因",
+      "members": [
+        "7",
+        "8",
+        "9"
+      ]
+    },
+    {
+      "id": "c2",
+      "kind": "characterization",
+      "fact_text": "乙公司是否就验收结果提出异议",
+      "members": [
+        "8",
+        "11"
+      ]
+    }
+  ],
+  "residuals": [
+    {
+      "file": "原告证据目录.pdf",
+      "at": "page:3",
+      "raw": "2025年4月1",
+      "reason": "原文漏字，与事件7同指，未另立事件"
+    },
+    {
+      "file": "原告证据目录.pdf",
+      "at": "page:2",
+      "raw": "2025年2月12日",
+      "reason": "同日的澄清说明已并入事件4的正文，未另立事件"
+    }
+  ],
+  "stipulated": [
+    {
+      "raw": "七日内",
+      "text": "对验收结果提出书面异议的期限（合同第三条第七款）"
+    },
+    {
+      "raw": "合同总价款百分之二十",
+      "text": "违约金比例（合同第九条），非时间数据，仅供对照"
+    }
+  ],
+  "provenance": {
+    "text_policy": "verbatim-condensed",
+    "note": "四份材料合并。乙公司两份为纯扫描件，无文字层，相关事件由读图取得，未经逐字核验，不参与离群检测基准。"
+  },
+  "checkpoint": {
+    "confirmed": false,
+    "extraction_confirmed": false,
+    "emphasis_source": "user"
+  }
+}
