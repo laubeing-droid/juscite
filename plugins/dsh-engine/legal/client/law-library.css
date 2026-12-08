@@ -1,0 +1,195 @@
+/* 法律页样式（P05-W61）。channel 提取件只含组件闭包、无样式表原件可迁——
+ * 本文件按组件实际类名新写，全部规则作用域在 .juscite-law-library 下；
+ * 字体/主题色沿现壳 CSS 变量（不搬整包 CSS）。经构建器内联并随插件卸载清理。 */
+.juscite-law-library {
+  --jll-border: var(--ds-border, #d8d4cc);
+  --jll-text: var(--ds-text, #2f2a24);
+  --jll-muted: var(--ds-text-muted, #7d766c);
+  --jll-panel: var(--ds-panel, #fbfaf7);
+  --jll-accent: var(--ds-accent, #2f6f5e);
+  --jll-danger: var(--ds-danger, #b4372f);
+  color: var(--jll-text);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px;
+  font-size: 14px;
+}
+.juscite-law-library button { font: inherit; cursor: pointer; }
+.juscite-law-library input, .juscite-law-library select {
+  font: inherit; color: inherit; background: var(--jll-panel);
+  border: 1px solid var(--jll-border); border-radius: 6px; padding: 7px 10px;
+}
+
+/* 页头 */
+.juscite-law-library .legal-data-head { display: flex; flex-direction: column; gap: 4px; }
+.juscite-law-library .legal-data-head h1 { margin: 0; font-size: 20px; }
+.juscite-law-library .legal-data-head .legal-data-description { color: var(--jll-muted); margin: 0; }
+
+/* 版本卡（镜像状态 / 更新入口） */
+.juscite-law-library .legal-version-card {
+  display: flex; align-items: center; gap: 8px; align-self: flex-end;
+  border: 1px solid var(--jll-border); background: var(--jll-panel);
+  border-radius: 8px; padding: 6px 12px; text-align: left;
+}
+.juscite-law-library .legal-version-card:disabled { opacity: .6; cursor: default; }
+.juscite-law-library .legal-version-card.is-available { border-color: var(--jll-accent); }
+.juscite-law-library .legal-version-card.is-error { border-color: var(--jll-danger); }
+.juscite-law-library .legal-version-card strong { display: block; font-size: 13px; }
+.juscite-law-library .legal-version-card small { color: var(--jll-muted); }
+.juscite-law-library .legal-version-progress { display: block; height: 3px; background: var(--jll-border); border-radius: 2px; overflow: hidden; }
+.juscite-law-library .legal-version-progress b { display: block; height: 100%; background: var(--jll-accent); }
+
+/* 数据覆盖范围 */
+.juscite-law-library .legal-coverage { border: 1px solid var(--jll-border); border-radius: 8px; padding: 8px 12px; }
+.juscite-law-library .legal-coverage summary { cursor: pointer; color: var(--jll-muted); }
+.juscite-law-library .legal-coverage-panel header { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; }
+.juscite-law-library .legal-coverage-panel footer { color: var(--jll-muted); font-size: 12px; padding-top: 8px; }
+.juscite-law-library .legal-coverage-list section { border-top: 1px dashed var(--jll-border); padding: 8px 0; }
+.juscite-law-library .legal-coverage-list p { color: var(--jll-muted); margin: 4px 0 0; }
+
+/* 搜索面板 */
+.juscite-law-library .legal-search-panel { display: flex; flex-direction: column; gap: 10px; }
+.juscite-law-library .legal-search-box {
+  display: flex; align-items: center; gap: 8px; background: var(--jll-panel);
+  border: 1px solid var(--jll-border); border-radius: 8px; padding: 6px 12px;
+}
+.juscite-law-library .legal-search-box input { flex: 1; border: none; background: transparent; padding: 4px 0; outline: none; }
+.juscite-law-library .legal-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.juscite-law-library .legal-filters label { display: flex; align-items: center; gap: 6px; color: var(--jll-muted); }
+.juscite-law-library .legal-status-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.juscite-law-library .legal-status-tabs button {
+  border: 1px solid transparent; background: transparent; border-radius: 999px;
+  padding: 4px 12px; color: var(--jll-muted);
+}
+.juscite-law-library .legal-status-tabs button.active { background: var(--jll-accent); color: #fff; border-color: var(--jll-accent); }
+
+/* 错误与空态 */
+.juscite-law-library .legal-data-error {
+  display: flex; gap: 8px; align-items: center; color: var(--jll-danger);
+  border: 1px solid var(--jll-danger); border-radius: 8px; padding: 8px 12px;
+}
+
+/* 结果区 */
+.juscite-law-library .legal-data-workspace { display: flex; gap: 16px; min-height: 0; flex: 1; }
+.juscite-law-library .legal-result-column { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.juscite-law-library .legal-result-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.juscite-law-library .legal-result-summary strong { font-size: 18px; margin-right: 4px; }
+.juscite-law-library .legal-result-summary em { color: var(--jll-muted); font-style: normal; font-size: 12px; margin-left: 8px; }
+.juscite-law-library .legal-result-list { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; }
+.juscite-law-library .legal-result-card {
+  display: block; width: 100%; text-align: left; border: 1px solid var(--jll-border);
+  background: var(--jll-panel); border-radius: 8px; padding: 10px 12px;
+}
+.juscite-law-library .legal-result-card.active, .juscite-law-library .legal-result-card:hover { border-color: var(--jll-accent); }
+.juscite-law-library .legal-result-title { display: flex; align-items: center; gap: 8px; }
+.juscite-law-library .legal-result-title strong { font-size: 15px; }
+.juscite-law-library .legal-result-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--jll-muted); font-size: 12px; margin-top: 4px; }
+.juscite-law-library .legal-result-meta i { width: 1px; align-self: stretch; background: var(--jll-border); }
+.juscite-law-library .legal-result-card p { margin: 6px 0 0; color: var(--jll-muted); font-size: 13px; }
+.juscite-law-library .legal-result-card footer { display: flex; justify-content: space-between; color: var(--jll-muted); font-size: 12px; margin-top: 6px; }
+.juscite-law-library .legal-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 0; color: var(--jll-muted); }
+.juscite-law-library .legal-pagination { display: flex; align-items: center; gap: 10px; justify-content: center; padding: 8px 0; }
+.juscite-law-library .legal-pagination button { border: 1px solid var(--jll-border); background: var(--jll-panel); border-radius: 6px; padding: 4px 12px; }
+.juscite-law-library .legal-pagination button:disabled { opacity: .5; cursor: default; }
+
+/* 效力状态徽标 */
+.juscite-law-library .legal-status { flex-shrink: 0; border-radius: 999px; padding: 1px 10px; font-size: 12px; border: 1px solid var(--jll-border); color: var(--jll-muted); }
+.juscite-law-library .legal-status.s-01 { color: var(--jll-accent); border-color: var(--jll-accent); }
+.juscite-law-library .legal-status.s-04, .juscite-law-library .legal-status.s-05 { color: var(--jll-danger); border-color: var(--jll-danger); }
+
+/* 详情面板 */
+.juscite-law-library .legal-detail-panel {
+  width: min(560px, 46%); flex-shrink: 0; border: 1px solid var(--jll-border); border-radius: 10px;
+  background: var(--jll-panel); display: flex; flex-direction: column; min-height: 0;
+}
+.juscite-law-library .legal-detail-panel > header { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--jll-border); }
+.juscite-law-library .legal-detail-close { align-self: flex-end; border: none; background: transparent; font-size: 18px; color: var(--jll-muted); }
+.juscite-law-library .legal-detail-title-row { display: flex; align-items: center; gap: 8px; }
+.juscite-law-library .legal-detail-title-row h2 { margin: 0; font-size: 17px; }
+.juscite-law-library .legal-detail-info-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.juscite-law-library .legal-detail-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+.juscite-law-library .legal-detail-meta b { color: var(--jll-muted); font-weight: normal; margin-right: 4px; }
+.juscite-law-library .legal-source-button {
+  display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--jll-border);
+  background: transparent; border-radius: 6px; padding: 4px 10px; color: var(--jll-accent); white-space: nowrap;
+}
+
+/* 阅读器工具栏（字号 / 正文搜索） */
+.juscite-law-library .legal-reader-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; border-bottom: 1px dashed var(--jll-border); }
+.juscite-law-library .legal-reader-font-menu summary {
+  list-style: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  border: 1px solid var(--jll-border); border-radius: 6px; padding: 3px 10px; color: var(--jll-muted);
+}
+.juscite-law-library .legal-reader-font-menu summary::-webkit-details-marker { display: none; }
+.juscite-law-library .legal-reader-font-popover {
+  position: absolute; z-index: 20; margin-top: 6px; background: var(--jll-panel);
+  border: 1px solid var(--jll-border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,.12);
+}
+.juscite-law-library .legal-reader-font-popover header { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.juscite-law-library .legal-reader-font-popover div { display: flex; gap: 6px; }
+.juscite-law-library .legal-reader-font-popover button { border: 1px solid var(--jll-border); background: transparent; border-radius: 6px; padding: 3px 10px; }
+.juscite-law-library .legal-reader-font-popover button.active { background: var(--jll-accent); color: #fff; border-color: var(--jll-accent); }
+.juscite-law-library .legal-reader-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--jll-border); border-radius: 6px; padding: 3px 8px; }
+.juscite-law-library .legal-reader-search input { border: none; background: transparent; outline: none; width: 170px; }
+.juscite-law-library .legal-reader-search-count { color: var(--jll-muted); font-size: 12px; white-space: nowrap; }
+.juscite-law-library .legal-reader-search button { border: none; background: transparent; color: var(--jll-muted); padding: 2px; }
+.juscite-law-library .legal-reader-search button:disabled { opacity: .4; cursor: default; }
+
+/* 正文 */
+.juscite-law-library .legal-detail-body { overflow: auto; min-height: 0; padding: 12px 14px; font-size: var(--legal-reader-font-size, 18px); line-height: 1.8; }
+.juscite-law-library .legal-detail-loading { color: var(--jll-muted); }
+.juscite-law-library .legal-validity-warning, .juscite-law-library .legal-content-warning {
+  display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--jll-danger);
+  color: var(--jll-danger); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; line-height: 1.6;
+}
+.juscite-law-library .legal-history { margin-bottom: 12px; }
+.juscite-law-library .legal-history h3 { margin: 0 0 6px; font-size: 13px; color: var(--jll-muted); }
+.juscite-law-library .legal-history button {
+  display: inline-flex; gap: 8px; align-items: center; margin: 0 6px 6px 0;
+  border: 1px solid var(--jll-border); background: transparent; border-radius: 6px; padding: 3px 10px; font-size: 12px;
+}
+.juscite-law-library .legal-history button.current { border-color: var(--jll-accent); color: var(--jll-accent); }
+.juscite-law-library .legal-history button:disabled { cursor: default; }
+.juscite-law-library .legal-preamble { margin-bottom: 12px; }
+.juscite-law-library .legal-articles article { margin-bottom: 14px; }
+.juscite-law-library .legal-article-context { color: var(--jll-muted); font-size: .82em; }
+
+/* 关键词高亮（mark：列表普通高亮；.legal-reader-match：正文可逐个定位） */
+.juscite-law-library mark { background: #f5dfa0; color: inherit; padding: 0 1px; }
+.juscite-law-library mark.legal-reader-match.is-current { background: var(--jll-accent); color: #fff; }
+
+/* 首装 / 安装态 */
+.juscite-law-library .legal-setup { display: flex; align-items: center; justify-content: center; padding: 48px 0; }
+.juscite-law-library .legal-setup-card { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; max-width: 420px; }
+.juscite-law-library .legal-setup-card h2 { margin: 0; font-size: 18px; }
+.juscite-law-library .legal-setup-card > p { margin: 0; color: var(--jll-muted); }
+.juscite-law-library .legal-setup-benefits { display: flex; gap: 14px; color: var(--jll-muted); font-size: 12px; }
+.juscite-law-library .legal-setup-download { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.juscite-law-library .legal-setup-status strong { display: block; }
+.juscite-law-library .legal-setup-status span { color: var(--jll-muted); font-size: 12px; }
+.juscite-law-library .legal-setup-progress { height: 5px; background: var(--jll-border); border-radius: 3px; overflow: hidden; }
+.juscite-law-library .legal-setup-progress span { display: block; height: 100%; background: var(--jll-accent); }
+.juscite-law-library .legal-setup-error { display: flex; gap: 8px; align-items: center; color: var(--jll-danger); font-size: 13px; }
+.juscite-law-library .legal-setup-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--jll-accent); color: #fff; border: none; border-radius: 8px; padding: 8px 18px;
+}
+.juscite-law-library .legal-setup-action:disabled { opacity: .6; cursor: default; }
+
+/* 法规核验（research-library 引用单） */
+.juscite-law-library .legal-research-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.juscite-law-library .legal-research-form input[name='asOf'] { width: 120px; }
+.juscite-law-library .legal-research-gate { border-radius: 8px; padding: 8px 12px; margin-top: 10px; font-size: 13px; border: 1px solid var(--jll-border); }
+.juscite-law-library .legal-research-gate.is-allowed { border-color: var(--jll-accent); color: var(--jll-accent); }
+.juscite-law-library .legal-research-gate.is-blocked { border-color: var(--jll-danger); color: var(--jll-danger); }
+.juscite-law-library .legal-research-gate.is-unknown { border-color: var(--jll-muted); color: var(--jll-muted); }
+.juscite-law-library .legal-research-copy {
+  margin-top: 10px; border: 1px solid var(--jll-accent); color: var(--jll-accent);
+  background: transparent; border-radius: 8px; padding: 6px 16px;
+}
+.juscite-law-library .legal-research-copy:disabled { border-color: var(--jll-border); color: var(--jll-muted); cursor: default; }
+.juscite-law-library .legal-research-link-note { color: var(--jll-muted); font-size: 12px; margin-top: 8px; }

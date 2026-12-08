@@ -1,7 +1,31 @@
+/**
+ * 法律法规页视图（P05-W61）。
+ *
+ * 来源（SOURCE.md / PROVENANCE.md 为正本）：channel 桌面客户端 renderer 提取件
+ * `补读源码/channel-law-view-original.mjs`（竞品观察件，无 LICENSE/NOTICE，闭源
+ * 应用提取件不标任何宽许可）。PREP-01 曾逐字节照搬本文件；本包按施工单做
+ * lawApi 适配，改动点全部列名如下（其余逻辑/结构保持原提取件）：
+ *   1. 原 mk() → LawLibraryView({ lawApi })；全部 window.cn-ref.invoke/on
+ *      通道改为局部 lawApi 调用（status/facets/search/get/updateCheck/
+ *      updateInstall/openSource，见 ./law-api.js）。
+ *   2. 删除 channel 壳耦合段（provider 清单 $d 与 AI 徽章 store ci/qj/Ad/ol/lm/
+ *      xl/rm/Vj/Yj、页头框架 Nm/Os 的 titlebar 拖锚逻辑）——juscite 壳无这些
+ *      DOM/通道；页头换本文件内 PageHeader（保标题/描述/操作插槽）。
+ *   3. 效力状态组吸收 K0059 差异：ck 删母本 'effective' 重复组、增 'expired'
+ *      （05 已失效）；默认组 current 只含官方标注现行（母本默认混入 unknown
+ *      ——此处改为 unknown 独立可筛、不冒现行）。
+ *   4. 文案去 channel 化（「channel 本地法规库」等 → 本机法规镜像口径），不要求
+ *      channel 账号；缺镜像显示真实安装/失败状态。
+ *   5. import './law-library.css'（作用域 .juscite-law-library，构建器经
+ *      ctx.effect 注册并随卸载清理）。
+ * 保原功能：目录检索、关键词高亮（mark/上下匹配定位）、字号（16-24px）、
+ * 版本沿革、翻页、官方来源按钮。
+ */
 import * as o from 'react';
 import * as t from 'react/jsx-runtime';
+import './law-library.css';
 const sm = {
-  drive: ["M5.5 5.5h13l3 9h-19l3-9Z", "M2.5 14.5v4a1 1 0 0 0 1 1h17a1 1 0 0 0 1-1v-4", "M16 17h.01M18.5 17h.01"],
+  drive: ["M5.5 5.5h13l3 9h-19l3-9Z", "M2.5 14.5v4a1 1 0 0 0 1 1h17a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4", "M16 17h.01M18.5 17h.01"],
   cloud: ["M7 18.5h10a4.5 4.5 0 0 0 .6-8.96A5.8 5.8 0 0 0 6.3 8.2 5.2 5.2 0 0 0 7 18.5Z"],
   chip: ["M7 7h10v10H7V7Z", "M10 10h4v4h-4v-4Z", "M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"],
   wechat: ["M8.8 5C5.6 5 3 7 3 9.5c0 1.4.8 2.7 2.1 3.5L4.5 15l2.5-1.1c.6.1 1.2.2 1.8.2 3.2 0 5.8-2 5.8-4.6S12 5 8.8 5Z", "M15.6 9c3 0 5.4 1.9 5.4 4.3 0 1.3-.7 2.4-1.9 3.2l.5 1.8-2.3-1a8 8 0 0 1-1.7.2c-3 0-5.4-1.9-5.4-4.3S12.6 9 15.6 9Z", "M7 8.7h.01", "M10.5 8.7h.01", "M14 12.6h.01", "M17.5 12.6h.01"],
@@ -25,7 +49,7 @@ const sm = {
   file: ["M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z", "M14 3v4h4", "M9.5 12.5h5", "M9.5 16h5"],
   quote: ["M5 11.5A4.5 4.5 0 0 1 9.5 7v2A2.5 2.5 0 0 0 7 11.5h2.5v5H5v-5Z", "M13 11.5A4.5 4.5 0 0 1 17.5 7v2A2.5 2.5 0 0 0 15 11.5h2.5v5H13v-5Z"],
   spark: ["m12 3 1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3Z", "M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z"],
-  skill: ["M5.5 4h3A1.5 1.5 0 0 1 10 5.5v3A1.5 1.5 0 0 1 8.5 10h-3A1.5 1.5 0 0 1 4 8.5v-3A1.5 1.5 0 0 1 5.5 4Z", "M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 14 8.5v-3A1.5 1.5 0 0 1 15.5 4Z", "M5.5 14h3a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3A1.5 1.5 0 0 1 5.5 14Z", "M15.5 14h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-3a1.5 1.5 0 0 1 1.5-1.5Z"],
+  skill: ["M5.5 4h3A1.5 1.5 0 0 1 10 5.5v3A1.5 1.5 0 0 1 8.5 10h-3A1.5 1.5 0 0 1 4 8.5v-3A1.5 1.5 0 0 1 5.5 4Z", "M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 14 8.5v-3A1.5 1.5 0 0 1 15.5 4Z", "M5.5 14h3A1.5 1.5 0 0 1 10 15.5v3A1.5 1.5 0 0 1 8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3A1.5 1.5 0 0 1 5.5 14Z", "M15.5 14h3A1.5 1.5 0 0 1 20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 14 18.5v-3a1.5 1.5 0 0 1 1.5-1.5Z"],
   shield: ["M12 3.5 5 6v5.3c0 4.4 3 7.6 7 9.2 4-1.6 7-4.8 7-9.2V6l-7-2.5Z", "m9.3 11.8 2 2 3.4-3.6"],
   clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M12 7.5V12l3 2"],
   pin: ["M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 12 4.3a6.5 6.5 0 0 1 6.5 6.5C18.5 15.6 12 21 12 21Z", "M12 12.8a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6Z"],
@@ -43,7 +67,7 @@ const sm = {
   ul: ["M9 6h11", "M9 12h11", "M9 18h11", "M4.5 6h.01", "M4.5 12h.01", "M4.5 18h.01"],
   ol: ["M10 6h10", "M10 12h10", "M10 18h10", "M4 5.2 5.5 4.5V8", "M4 11.5h3l-3 3.5h3", "M4 17.5c0-1 3-1 3 0s-3 1.5-3 2.5h3"],
   link: ["M10 14a4.2 4.2 0 0 0 6 0l3-3a4.24 4.24 0 0 0-6-6l-1.5 1.5", "M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.24 4.24 0 0 0 6 6L12.5 17.5"],
-  image: ["M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-11Z", "m5 17 5-5.5 3.5 4 2.5-2.5 3 4", "M9.5 10a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6Z"],
+  image: ["M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1 1 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-11Z", "m5 17 5-5.5 3.5 4 2.5-2.5 3 4", "M9.5 10a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6Z"],
   more: ["M6 12h.01", "M12 12h.01", "M18 12h.01"],
   sort: ["m8 8 4-4 4 4", "m8 16 4 4 4-4", "M12 4v16"],
   target: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z", "M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"],
@@ -58,10 +82,11 @@ const sm = {
   refresh: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 3.5V8h-4.5"],
   download: ["M12 4v11", "m7 10.5 5 5 5-5", "M5 19.5h14"],
   layers: ["m12 3.5 8.5 4.5L12 12.5 3.5 8 12 3.5Z", "m4.5 12.5 7.5 4 7.5-4", "m4.5 16.5 7.5 4 7.5-4"],
-  users: ["M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z", "M3 19.5a6.5 6.5 0 0 1 13 0", "M16 4.6a3.5 3.5 0 0 1 0 6.3", "M17.5 13.6a6.5 6.5 0 0 1 3.5 5.9"],
+  users: ["M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z", "M3 19.5a6.5 6.5 0 0 1 13 0", "M16 4.6a3.5 3.5 0 0 1 0 6.3", "M17.5 13.6a3.5 3.5 0 0 1 3.5 5.9"],
   judge: ["M12 3v3", "M5 6h14", "M7 6l-2.2 5.2a2.6 2.6 0 0 0 4.4 0L7 6Z", "M17 6l-2.2 5.2a2.6 2.6 0 0 0 4.4 0L17 6Z", "M12 6v13", "M8.5 19h7"],
   trash: ["M4.5 6.5h15", "M8.5 6.5V5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v1.5", "m6.5 6.5.9 12.6a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-12.6", "M10 10.5v5.5", "M14 10.5v5.5"],
-  warn: ["M12 4 2.8 19.5h18.4L12 4Z", "M12 10v4.2", "M12 16.8h.01"]
+  warn: ["M12 4 2.8 19.5h18.4L12 4Z", "M12 10v4.2", "M12 16.8h.01"],
+  info: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M12 10.5v5", "M12 8h.01"]
 };
 function w({
   name: e,
@@ -96,426 +121,44 @@ function w({
 function mt(e) {
   return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "");
 }
-const $d = [{
-  id: "cn-ref-cloud",
-  name: "channel 积分",
-  desc: "登录后使用内置积分 · 无需填写 Key",
-  group: "cn",
-  envKey: "cn-ref_AI_SESSION_TOKEN",
-  model: "glm-5.3-flash",
-  models: ["glm-5.3-flash"]
-}, {
-  id: "zhipuai",
-  name: "智谱 GLM",
-  desc: "GLM 系列 · 中文法律场景表现好",
-  group: "cn",
-  envKey: "ZHIPU_API_KEY",
-  model: "glm-4.7-flash",
-  models: ["glm-4.7-flash", "glm-4.7", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5"]
-}, {
-  id: "zhipuai-coding-plan",
-  name: "智谱 Coding Plan",
-  desc: "Coding Plan 订阅专用端点 · GLM-5.3 系列走此通道",
-  group: "cn",
-  envKey: "ZHIPU_API_KEY",
-  model: "glm-5.3-flash",
-  models: ["glm-5.3-flash", "glm-5.3"]
-}, {
-  id: "deepseek",
-  name: "DeepSeek",
-  desc: "DeepSeek V4 系列 · 推理与长文书能力强",
-  group: "cn",
-  envKey: "DEEPSEEK_API_KEY",
-  model: "deepseek-v4-flash",
-  models: ["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-flash", "deepseek-v4-flash-vision-exp"]
-}, {
-  id: "moonshotai-cn",
-  name: "Kimi（月之暗面）",
-  desc: "Kimi 系列 · 超长文本与卷宗阅读",
-  group: "cn",
-  envKey: "MOONSHOT_API_KEY",
-  model: "kimi-k3",
-  models: ["kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"]
-}, {
-  id: "alibaba-cn",
-  name: "通义千问 Qwen",
-  desc: "Qwen 系列 · 阿里云百炼（中国站）",
-  group: "cn",
-  envKey: "DASHSCOPE_API_KEY",
-  model: "qwen3.7-max",
-  models: ["qwen3.7-max", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-plus", "qwen3.7-flash", "qwen3.6-max-preview"]
-}, {
-  id: "volcengine",
-  name: "火山方舟（豆包）",
-  desc: "豆包系列 · 字节跳动",
-  group: "cn",
-  envKey: "ARK_API_KEY",
-  model: "doubao-seed-2-1-pro-260628",
-  models: ["doubao-seed-2-1-pro-260628", "doubao-seed-2-1-turbo-260628", "doubao-seed-2-0-pro-260215", "doubao-seed-2-0-code-preview-260215", "doubao-seed-2-0-lite-260428", "doubao-seed-2-0-mini-260428"]
-}, {
-  id: "minimax-cn",
-  name: "MiniMax",
-  desc: "MiniMax M 系列 · 长上下文",
-  group: "cn",
-  envKey: "MINIMAX_API_KEY",
-  model: "MiniMax-M2.5",
-  models: ["MiniMax-M2.5", "MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5-highspeed", "MiniMax-M2.1", "MiniMax-M2"]
-}, {
-  id: "siliconflow-cn",
-  name: "硅基流动",
-  desc: "聚合推理 · DeepSeek/Qwen 开源模型",
-  group: "cn",
-  envKey: "SILICONFLOW_CN_API_KEY",
-  model: "deepseek-ai/DeepSeek-V4-Flash",
-  models: ["deepseek-ai/DeepSeek-V4-Flash", "deepseek-ai/DeepSeek-V4-Pro", "zai-org/GLM-5.2", "Qwen/Qwen3.6-35B-A3B", "Qwen/Qwen3.5-122B-A10B"]
-}, {
-  id: "stepfun",
-  name: "阶跃星辰",
-  desc: "Step 系列 · 多模态",
-  group: "cn",
-  envKey: "STEPFUN_API_KEY",
-  model: "step-3.7-flash",
-  models: ["step-3.7-flash", "step-3.5-flash", "step-2-16k", "step-1-32k"]
-}, {
-  id: "modelscope",
-  name: "魔搭 ModelScope",
-  desc: "开源模型社区 · 提供免费用量",
-  group: "cn",
-  envKey: "MODELSCOPE_API_KEY",
-  model: "Qwen/Qwen3-235B-A22B-Instruct-2507",
-  models: ["Qwen/Qwen3-235B-A22B-Instruct-2507", "Qwen/Qwen3-235B-A22B-Thinking-2507", "Qwen/Qwen3-Coder-30B-A3B-Instruct", "ZhipuAI/GLM-4.6", "ZhipuAI/GLM-4.5"]
-}, {
-  id: "anthropic",
-  name: "Anthropic（Claude）",
-  desc: "Claude 系列 · 长文书起草与推理",
-  group: "global",
-  envKey: "ANTHROPIC_API_KEY",
-  model: "claude-sonnet-4-6",
-  models: ["claude-sonnet-4-6", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-haiku-4-5"]
-}, {
-  id: "openai",
-  name: "OpenAI（GPT）",
-  desc: "GPT 系列 · 通用能力标杆",
-  group: "global",
-  envKey: "OPENAI_API_KEY",
-  model: "gpt-5.6",
-  models: ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.5-pro", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-chat-latest", "gpt-5.3-codex"]
-}, {
-  id: "google",
-  name: "Google（Gemini）",
-  desc: "Gemini 系列 · 超长上下文与多模态",
-  group: "global",
-  envKey: "GEMINI_API_KEY",
-  model: "gemini-3.5-flash",
-  models: ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite"]
-}, {
-  id: "xai",
-  name: "xAI（Grok）",
-  desc: "Grok 系列",
-  group: "global",
-  envKey: "XAI_API_KEY",
-  model: "grok-4.6",
-  models: ["grok-4.6", "grok-4.5", "grok-4.3", "grok-4.20-0309-reasoning"]
-}, {
-  id: "openrouter",
-  name: "OpenRouter",
-  desc: "聚合网关 · 一个 Key 调数百款模型",
-  group: "global",
-  envKey: "OPENROUTER_API_KEY",
-  models: ["z-ai/glm-5.3-flashx", "deepseek/deepseek-v4.1-flash", "~openai/gpt-terra-latest", "qwen/qwen3.7-max"]
-}, {
-  id: "groq",
-  name: "Groq",
-  desc: "超低延迟推理",
-  group: "global",
-  envKey: "GROQ_API_KEY",
-  model: "llama-3.3-70b-versatile",
-  models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "groq/compound-mini"]
-}, {
-  id: "mistral",
-  name: "Mistral",
-  desc: "Mistral 系列 · 欧洲主流",
-  group: "global",
-  envKey: "MISTRAL_API_KEY",
-  model: "mistral-small-latest",
-  models: ["mistral-medium-latest", "mistral-small-latest", "mistral-medium-2604", "mistral-small-2603", "devstral-2512"]
-}, {
-  id: "togetherai",
-  name: "Together AI",
-  desc: "开源模型托管",
-  group: "global",
-  envKey: "TOGETHER_API_KEY",
-  models: ["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3", "zai-org/GLM-5.3-Flash", "moonshotai/Kimi-K3", "MiniMaxAI/MiniMax-M3", "Qwen/Qwen3.7-Max", "deepseek-ai/DeepSeek-V4-Pro"]
-}, {
-  id: "perplexity",
-  name: "Perplexity",
-  desc: "Sonar 系列 · 联网检索问答",
-  group: "global",
-  envKey: "PERPLEXITY_API_KEY",
-  model: "sonar-pro",
-  models: ["sonar-pro", "sonar-reasoning-pro", "sonar"]
-}, {
-  id: "fireworks-ai",
-  name: "Fireworks AI",
-  desc: "高性能开源模型推理",
-  group: "global",
-  envKey: "FIREWORKS_API_KEY",
-  models: ["accounts/fireworks/routers/glm-fast-latest", "accounts/fireworks/models/glm-5p3", "accounts/fireworks/routers/deepseek-flash-latest", "accounts/fireworks/models/deepseek-v4p1-flash", "accounts/fireworks/models/qwen3p8-2p4t-a95b"]
-}, {
-  id: "cerebras",
-  name: "Cerebras",
-  desc: "晶圆级加速推理",
-  group: "global",
-  envKey: "CEREBRAS_API_KEY",
-  model: "gpt-oss-120b",
-  models: ["gpt-oss-120b", "qwen-3.8-27b"]
-}, {
-  id: "cohere",
-  name: "Cohere",
-  desc: "Command 系列 · 企业检索",
-  group: "global",
-  envKey: "COHERE_API_KEY",
-  model: "command-a-plus-05-2026",
-  models: ["command-a-plus-05-2026", "command-a-reasoning-08-2025", "command-a-03-2025", "command-r-plus-08-2024", "command-r7b-12-2024", "north-mini-code-1-0"]
-}, {
-  id: "nvidia",
-  name: "NVIDIA NIM",
-  desc: "NVIDIA 托管开源模型",
-  group: "global",
-  envKey: "NVIDIA_API_KEY",
-  models: ["z-ai/glm-5.3", "deepseek-ai/deepseek-v4-pro-0813", "moonshotai/kimi-k3", "nvidia/nemotron-3.5-lightning-30b-a3b"]
-}, {
-  id: "huggingface",
-  name: "Hugging Face",
-  desc: "HF Inference · 开源模型",
-  group: "global",
-  envKey: "HF_TOKEN",
-  models: ["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3", "moonshotai/Kimi-K3", "Qwen/Qwen3.8-27B"]
-}, {
-  id: "lmstudio",
-  name: "LM Studio",
-  desc: "本机 127.0.0.1:1234 · 数据不出本机",
-  group: "local",
-  envKey: "LMSTUDIO_API_KEY",
-  compatBaseURL: "http://127.0.0.1:1234/v1",
-  models: ["openai/gpt-oss-20b", "qwen/qwen3-30b-a3b-2507", "qwen/qwen3-coder-30b"]
-}, {
-  id: "ollama",
-  name: "Ollama",
-  desc: "本机 127.0.0.1:11434 · 数据不出本机",
-  group: "local",
-  compatBaseURL: "http://127.0.0.1:11434/v1"
-}];
-function ci(e) {
-  return $d.find(n => n.id === e);
-}
-function qj(e) {
-  var i, l;
-  const n = (i = e.customs) == null ? void 0 : i.find(r => r.id === e.active),
-    s = ci(e.active);
-  let a = (s == null ? void 0 : s.group) === "local";
-  if (n) try {
-    const r = new URL(n.baseUrl);
-    a = ["http:", "https:"].includes(r.protocol) && (r.hostname === "localhost" || r.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(r.hostname));
-  } catch {
-    return {
-      location: "unknown",
-      providerName: n.name,
-      model: ""
-    };
-  }
-  return {
-    location: n || s ? a ? "local" : "cloud" : "unknown",
-    providerName: (n == null ? void 0 : n.name) ?? (s == null ? void 0 : s.name) ?? "",
-    model: ((l = e.models) == null ? void 0 : l[e.active]) ?? (n == null ? void 0 : n.model) ?? (s == null ? void 0 : s.model) ?? ""
-  };
-}
-let Ad = {
-  location: "unknown",
-  providerName: "",
-  model: ""
-};
-const ol = new Set();
-let lm = 0;
-async function xl() {
-  const e = ++lm,
-    n = window.cn-ref;
-  if (!n) return;
-  let s;
-  try {
-    const a = await n.invoke("settings:provider:added:list");
-    s = qj(a);
-  } catch {
-    s = {
-      location: "unknown",
-      providerName: "",
-      model: ""
-    };
-  }
-  e === lm && JSON.stringify(Ad) !== JSON.stringify(s) && (Ad = s, ol.forEach(a => a()));
-}
-const rm = () => {
-  xl();
-};
-function Vj(e) {
-  return ol.size === 0 && (window.addEventListener("focus", rm), xl()), ol.add(e), () => {
-    ol.delete(e), ol.size === 0 && window.removeEventListener("focus", rm);
-  };
-}
-function Yj() {
-  return o.useSyncExternalStore(Vj, () => Ad);
-}
-function Nm({
-  kind: e,
-  icon: n,
-  label: s,
-  detail: a
-}) {
-  const i = o.useId();
-  return t.jsxs("span", {
-    className: `page-header-badge is-${e}`,
-    tabIndex: 0,
-    "aria-describedby": i,
-    children: [t.jsx(w, {
-      name: n,
-      size: 16,
-      strokeWidth: 1.8
-    }), t.jsx("span", {
-      children: s
-    }), t.jsx("span", {
-      className: "page-header-tooltip",
-      id: i,
-      role: "tooltip",
-      children: a
-    })]
-  });
-}
-function Os({
+/** 页头（juscite 侧替代 channel 的 Os 页头框架：仅保标题/描述/操作/子内容插槽，
+ * 无 titlebar 拖锚与 AI 徽章——那些依赖 channel 壳 DOM 与 settings 通道）。 */
+function PageHeader({
   title: e,
   description: n,
-  ai: s = false,
   actions: a,
   children: i,
-  className: l = "",
-  reserveVisualSpace: r = false
+  className: l = ""
 }) {
-  const c = Yj(),
-    h = o.useRef(null),
-    v = o.useRef(false),
-    E = o.useCallback(() => {
-      var H, G;
-      const S = h.current,
-        N = S == null ? void 0 : S.querySelector(".page-header-frame"),
-        M = S == null ? void 0 : S.closest("main.page");
-      if (!S || !N || !M || !S.getClientRects().length) return;
-      const $ = document.querySelector(".titlebar-drag");
-      if (S.closest(".pg-detail")) {
-        $ == null || $.style.removeProperty("height");
-        return;
-      }
-      delete S.dataset.globalAnchor, S.style.removeProperty("height");
-      const m = S.getBoundingClientRect();
-      if (!m.width) return;
-      const g = M.getBoundingClientRect(),
-        f = getComputedStyle(S),
-        x = Number.parseFloat(f.getPropertyValue("--page-header-inset"));
-      S.style.setProperty("--page-header-frame-width", `${Math.max(0, g.width - x * 2)}px`), S.dataset.globalAnchor = "true";
-      const D = S.querySelector(".page-header-title-row").getBoundingClientRect().height,
-        W = document.querySelector(".sidebar .brand-wordmark"),
-        X = W == null ? void 0 : W.getBoundingClientRect(),
-        ne = ((H = W == null ? void 0 : W.closest(".sidebar")) == null ? void 0 : H.scrollTop) ?? 0,
-        re = X != null && X.height ? X.top + ne + X.height / 2 - D / 2 : g.top + Number.parseFloat(f.getPropertyValue("--page-header-top")),
-        de = S.querySelector(".page-header-actions");
-      let ye = D;
-      if (de) {
-        const Q = getComputedStyle(de),
-          fe = de.getBoundingClientRect().height - Number.parseFloat(Q.paddingTop) - Number.parseFloat(Q.paddingBottom);
-        ye = Math.max(0, (D - fe) / 2), S.style.setProperty("--page-header-actions-top", `${ye}px`);
-      }
-      const ce = S.querySelector(".page-header-badges").getBoundingClientRect().height,
-        Te = re + Math.min(ye, (D - ce) / 2);
-      $ && ($.style.height = `${Math.max(0, Math.min(34, Te))}px`);
-      let K = g.right - x;
-      const he = (G = document.querySelector(".window-controls")) == null ? void 0 : G.getBoundingClientRect();
-      he != null && he.width && re < he.bottom && re + D > he.top && (K = Math.min(K, he.left - 16));
-      let P = 0;
-      for (let Q = S.parentElement; Q && (P += Q.scrollTop, Q !== M); Q = Q.parentElement);
-      S.style.setProperty("--page-header-frame-left", `${g.left + x - m.left}px`), S.style.setProperty("--page-header-frame-top", `${re - P - m.top}px`), S.style.setProperty("--page-header-frame-width", `${Math.max(0, K - g.left - x)}px`), S.dataset.globalAnchor = "true";
-      const U = r ? Math.max(m.height, re - P - m.top + N.getBoundingClientRect().height) : m.height;
-      S.style.height = `${U}px`;
-    }, [r]);
-  o.useLayoutEffect(() => {
-    var N;
-    const S = !!((N = h.current) != null && N.getClientRects().length);
-    S && !v.current && E(), v.current = S;
-  }), o.useLayoutEffect(() => {
-    const S = h.current,
-      N = S == null ? void 0 : S.querySelector(".page-header-frame"),
-      M = S == null ? void 0 : S.closest("main.page");
-    if (!S || !N || !M) return;
-    const $ = new ResizeObserver(E);
-    $.observe(S), $.observe(N), $.observe(M);
-    const m = document.querySelector(".sidebar .brand-wordmark");
-    m && $.observe(m);
-    const g = document.querySelector(".window-controls");
-    return g && $.observe(g), window.addEventListener("resize", E), () => {
-      $.disconnect(), window.removeEventListener("resize", E);
-    };
-  }, [E]);
-  const j = c.location === "local" ? "本地 AI" : c.location === "cloud" ? "云端 AI" : "AI 待确认",
-    p = c.location === "unknown" ? "尚未读取到当前 AI 配置，可在设置中查看或选择模型。" : `当前使用${c.providerName}${c.model ? ` · ${c.model}` : ""}。${c.location === "local" ? "AI 请求发送至配置的本机模型接口。" : "使用 AI 功能时按需调用云端模型，相关处理内容会发送至模型服务。"}`;
   return t.jsx("header", {
-    ref: h,
-    className: `page-header page-title ${l}`.trim(),
+    className: `legal-data-head ${l}`.trim(),
     children: t.jsxs("div", {
-      className: "page-header-frame",
-      children: [t.jsxs("div", {
-        className: "page-header-copy",
-        children: [t.jsxs("div", {
-          className: "page-header-title-row",
-          children: [t.jsx("h1", {
-            children: e
-          }), t.jsxs("div", {
-            className: "page-header-badges",
-            "aria-label": "数据存储与 AI 处理方式",
-            children: [t.jsx(Nm, {
-              kind: "storage",
-              icon: "drive",
-              label: "数据存储于本地",
-              detail: "此页面的工作数据与配置保存在本机。AI 或外部服务按功能需要调用，处理位置另行标明。"
-            }), s && t.jsx(Nm, {
-              kind: c.location === "local" ? "local-ai" : c.location === "cloud" ? "cloud-ai" : "unknown-ai",
-              icon: c.location === "local" ? "chip" : "cloud",
-              label: j,
-              detail: p
-            })]
-          })]
-        }), n && t.jsx("p", {
-          className: "page-header-description",
-          children: n
-        }), i]
-      }), a && t.jsx("div", {
-        className: "page-header-actions",
-        children: a
-      })]
+      children: [t.jsx("h1", {
+        children: e
+      }), n && t.jsx("p", {
+        className: "legal-data-description",
+        children: n
+      }), i, a]
     })
   });
 }
+/** 效力状态组（K0059 吸收：current 默认组只含官方标注现行；unknown 独立组
+ * 不冒现行；母本重复的 'effective' 组删除，补 'expired'（05 已失效）可筛）。 */
 const ck = [{
   key: "current",
-  label: "现行 + 未标注"
-}, {
-  key: "effective",
-  label: "仅现行有效"
+  label: "现行有效"
 }, {
   key: "not_yet_effective",
-  label: "待生效"
+  label: "尚未施行"
 }, {
   key: "amended",
   label: "已修改"
 }, {
   key: "repealed",
   label: "已废止"
+}, {
+  key: "expired",
+  label: "已失效"
 }, {
   key: "unknown",
   label: "未标注"
@@ -524,10 +167,15 @@ const ck = [{
   label: "全部"
 }];
 const Sr = {
-  effective: "现行有效",
-  not_yet_effective: "待生效",
+  "01": "现行有效",
+  "02": "尚未施行",
+  "03": "已修改",
+  "04": "已废止",
+  "05": "已失效",
+  not_yet_effective: "尚未施行",
   amended: "已修改",
   repealed: "已废止",
+  expired: "已失效",
   unknown: "官方未标注"
 };
 const ev = "channel.legal-reader.font-size";
@@ -606,7 +254,9 @@ function Cr({
     detail: true
   });
 }
-function mk() {
+function LawLibraryView({
+  lawApi
+}) {
   var ot, gt;
   const [e, n] = o.useState({
       available: false,
@@ -636,13 +286,12 @@ function mk() {
     Ce = o.useRef(null),
     ve = 20;
   o.useEffect(() => {
-    const L = window.cn-ref;
-    if (!L) {
-      a(true), re("请在 channel 客户端中下载法规库。");
+    if (!lawApi) {
+      a(true), re("法规库接口未接入：请确认 legal 插件已启用。");
       return;
     }
     let Se = false;
-    L.invoke("laws:status").then(async Fe => {
+    lawApi.status().then(async Fe => {
       if (Se) return;
       const Qe = Fe;
       if (n(Qe), a(true), !Qe.available && ["idle", "current"].includes(Qe.updatePhase)) {
@@ -650,22 +299,19 @@ function mk() {
           ...Qe,
           updatePhase: "checking"
         });
-        const De = await L.invoke("laws:update:check");
+        const De = await lawApi.updateCheck();
         Se || n(De);
       }
     }).catch(Fe => {
       Se || (a(true), re(mt(Fe)));
     });
-    const st = L.on("laws:event", Fe => {
-      Se || n(Fe);
-    });
     return () => {
-      Se = true, st();
+      Se = true;
     };
   }, []), o.useEffect(() => {
-    if (!e.available || !window.cn-ref) return;
+    if (!e.available || !lawApi) return;
     let L = false;
-    return window.cn-ref.invoke("laws:facets").then(Se => {
+    return lawApi.facets().then(Se => {
       L || h((Se == null ? void 0 : Se.categories) || []);
     }).catch(Se => {
       L || re(mt(Se));
@@ -674,13 +320,13 @@ function mk() {
     };
   }, [e.available, e.dataVersion]);
   const Oe = o.useCallback(async () => {
-    if (!(!e.available || !window.cn-ref)) {
+    if (!(!e.available || !lawApi)) {
       X(true), re("");
       try {
-        const L = await window.cn-ref.invoke("laws:search", {
-          query: v,
-          statuses: j === "all" ? [] : j === "current" ? ["effective", "unknown"] : [j],
-          catalogGroup: S || void 0,
+        const L = await lawApi.search({
+          q: v,
+          status: j,
+          fieldCode: S || void 0,
           authority: M.trim() || void 0,
           page: k,
           pageSize: ve
@@ -704,10 +350,10 @@ function mk() {
     } catch {}
   }, [P]);
   const Je = o.useCallback(async L => {
-      if (window.cn-ref) {
+      if (lawApi) {
         ye(L), G(""), fe(0), he(true);
         try {
-          Te(await window.cn-ref.invoke("laws:get", {
+          Te(await lawApi.get({
             id: L
           }));
         } catch (Se) {
@@ -751,14 +397,14 @@ function mk() {
     };
     return document.addEventListener("pointerdown", L), () => document.removeEventListener("pointerdown", L);
   }, []);
-  const qe = o.useMemo(() => e.updatePhase === "available" ? `发现 ${e.latestVersion} · ${oi(e.updateBytes)}` : e.updatePhase === "downloading" ? `正在下载法规更新 ${e.updatePercent ?? 0}%` : e.updatePhase === "installing" ? "正在安全安装" : e.updatePhase === "checking" ? "正在检查更新" : e.updatePhase === "error" ? e.error || "更新检查失败" : `法规库 ${e.dataVersion} · ${e.documentCount || 0} 份`, [e]),
-    xt = o.useMemo(() => e.updatePhase === "available" ? "点击下载并安全安装" : e.updatePhase === "downloading" ? `${oi(e.updateDownloadedBytes) || "0 KB"} / ${oi(e.updateBytes) || "未知大小"}` : e.updatePhase === "installing" ? "正在校验并原子替换，请保持应用开启" : e.updatePhase === "checking" ? "正在连接更新服务" : e.updatePhase === "error" ? "点击重新检查" : "点击检查最新版本", [e]),
+  const qe = o.useMemo(() => e.updatePhase === "available" ? `发现镜像更新 ${e.latestVersion || ""} · ${oi(e.updateBytes)}` : e.updatePhase === "downloading" ? `正在下载镜像更新 ${e.updatePercent ?? 0}%` : e.updatePhase === "installing" ? "正在安全安装" : e.updatePhase === "checking" ? "正在检查镜像更新" : e.updatePhase === "error" ? e.error || "镜像更新检查失败" : `本机法规镜像${e.complete === false ? "不完整" : "就绪"} · 指纹 ${e.dataVersion || "—"}`, [e]),
+    xt = o.useMemo(() => e.updatePhase === "available" ? "点击经官方哈希链核对后安装" : e.updatePhase === "downloading" ? `${oi(e.updateDownloadedBytes) || "0 KB"} / ${oi(e.updateBytes) || "未知大小"}` : e.updatePhase === "installing" ? "正在校验并原子替换，请保持应用开启" : e.updatePhase === "checking" ? "正在连接更新服务" : e.updatePhase === "error" ? "点击重新检查" : "点击检查最新版本", [e]),
     rt = async () => {
-      if (!(!window.cn-ref || r.current || ["checking", "downloading", "installing"].includes(e.updatePhase))) {
+      if (!(!lawApi || r.current || ["checking", "downloading", "installing"].includes(e.updatePhase))) {
         r.current = true, l(true), re("");
         try {
           let L = e;
-          L.updatePhase !== "available" && (L = await window.cn-ref.invoke("laws:update:check"), n(L)), (!e.available || e.updatePhase === "available") && L.updatePhase === "available" ? n(await window.cn-ref.invoke("laws:update:install")) : !L.available && L.updatePhase === "current" && re("暂时没有可下载的法规库，请稍后重试。");
+          L.updatePhase !== "available" && (L = await lawApi.updateCheck(), n(L)), (!e.available || e.updatePhase === "available") && L.updatePhase === "available" ? n(await lawApi.updateInstall()) : !L.available && L.updatePhase === "current" && re("本机法规镜像已是可用状态，没有可下载的更新。");
         } catch (L) {
           re(mt(L));
         } finally {
@@ -767,8 +413,8 @@ function mk() {
       }
     },
     Ke = !s || i || ["checking", "downloading", "installing"].includes(e.updatePhase),
-    ct = s ? e.updatePhase === "downloading" ? "正在下载法规库" : e.updatePhase === "installing" ? "正在安装法规库" : "下载本地法规库" : "正在读取法规库状态",
-    pt = s ? e.updatePhase === "checking" ? "正在获取下载信息…" : e.updatePhase === "downloading" ? `正在下载 ${e.updatePercent ?? 0}%` : e.updatePhase === "installing" ? "正在安装…" : i ? "正在准备下载…" : e.updatePhase === "error" || ne ? "重试下载" : "下载并启用法规库" : "正在读取…",
+    ct = s ? e.updatePhase === "downloading" ? "正在下载法规镜像" : e.updatePhase === "installing" ? "正在安装法规镜像" : "获取本机法规镜像" : "正在读取法规镜像状态",
+    pt = s ? e.updatePhase === "checking" ? "正在获取下载信息…" : e.updatePhase === "downloading" ? `正在下载 ${e.updatePercent ?? 0}%` : e.updatePhase === "installing" ? "正在安装…" : i ? "正在准备下载…" : e.updatePhase === "error" || ne ? "重试" : "检查并获取镜像更新" : "正在读取…",
     wt = () => {
       E(""), p("current"), N(""), $("");
     },
@@ -776,15 +422,13 @@ function mk() {
       _e && fe(Se => (Se + L + _e) % _e);
     };
   return t.jsxs("div", {
-    className: "pg-legal-data",
-    children: [t.jsx(Os, {
+    className: "juscite-law-library",
+    children: [t.jsx(PageHeader, {
       title: "法律法规",
-      className: "legal-data-head",
-      reserveVisualSpace: true,
       description: t.jsxs(t.Fragment, {
         children: [t.jsx("span", {
           title: e.sourceName || void 0,
-          children: "channel 本地法规库"
+          children: "本机法规镜像 · lccc 唯一入口"
         }), e.sourceDatasetCount && e.sourceDatasetCount > 1 ? ` · ${e.sourceDatasetCount} 个官方数据集` : ""]
       }),
       actions: e.available && t.jsxs("button", {
@@ -821,7 +465,7 @@ function mk() {
           className: "legal-coverage-panel",
           children: [t.jsxs("header", {
             children: [t.jsx("strong", {
-              children: "当前已安装法规库"
+              children: "当前已安装法规镜像"
             }), t.jsxs("span", {
               children: ["共 ", ((gt = e.documentCount) == null ? void 0 : gt.toLocaleString("zh-CN")) || 0, " 份 · 数据版本 ", e.dataVersion || "未标注"]
             })]
@@ -850,7 +494,7 @@ function mk() {
               }, `${L.dataset}-${Se}`);
             })
           }), t.jsx("footer", {
-            children: "覆盖范围随法规库版本更新；检索与引用以当前已安装版本为准。"
+            children: "覆盖范围随法规镜像更新；检索与引用以当前已安装版本为准。"
           })]
         })]
       })
@@ -865,7 +509,7 @@ function mk() {
           }), t.jsx("input", {
             value: v,
             onChange: L => E(L.target.value),
-            placeholder: "搜索法规名称、法条内容，例如：劳动合同 经济补偿",
+            placeholder: "搜索法规名称、文号，例如：劳动合同 诉讼费用",
             autoFocus: true
           }), v && t.jsx("button", {
             type: "button",
@@ -886,16 +530,16 @@ function mk() {
             }, L.key))
           }), t.jsxs("label", {
             children: [t.jsx("span", {
-              children: "文种"
+              children: "文件类型原码"
             }), t.jsxs("select", {
               value: S,
               onChange: L => N(L.target.value),
               children: [t.jsx("option", {
                 value: "",
-                children: "全部文种"
+                children: "全部（未核字典）"
               }), c.map(L => t.jsxs("option", {
                 value: L.key,
-                children: [L.label, "（", L.count, "）"]
+                children: [L.label, " · ", L.count]
               }, L.key))]
             })]
           }), t.jsxs("label", {
@@ -930,9 +574,9 @@ function mk() {
               }), t.jsx("span", {
                 children: W ? "请稍候…" : "份法规"
               }), j === "current" && t.jsx("em", {
-                children: "含官方未统一标注效力的规章，引用前请核验"
-              }), !["current", "effective"].includes(j) && t.jsx("em", {
-                children: "包含非默认现行依据，请核对适用时间"
+                children: "仅含官方标注现行有效的文件；未标注效力的在「未标注」组单独核对"
+              }), !["current", "all"].includes(j) && t.jsx("em", {
+                children: "包含非现行依据，引用前请核对适用时间"
               })]
             }), me && t.jsx("button", {
               type: "button",
@@ -950,7 +594,7 @@ function mk() {
             }), t.jsx("strong", {
               children: "没有找到匹配法规"
             }), t.jsx("span", {
-              children: "尝试缩短关键词，或调整效力状态和文种。"
+              children: "尝试缩短关键词，或调整效力状态和筛选。"
             }), me && t.jsx("button", {
               type: "button",
               onClick: wt,
@@ -971,7 +615,7 @@ function mk() {
                   })
                 }), t.jsx("span", {
                   className: `legal-status s-${L.status}`,
-                  children: Sr[L.status]
+                  children: Sr[L.status] || "官方未标注"
                 })]
               }), t.jsxs("div", {
                 className: "legal-result-meta",
@@ -987,7 +631,7 @@ function mk() {
                   })]
                 }), L.effectiveDate && t.jsxs(t.Fragment, {
                   children: [t.jsx("i", {}), t.jsxs("span", {
-                    children: [L.effectiveDate, " 生效"]
+                    children: [L.effectiveDate, " 施行"]
                   })]
                 })]
               }), L.snippet && t.jsxs("p", {
@@ -999,7 +643,7 @@ function mk() {
                 })]
               }), t.jsxs("footer", {
                 children: [t.jsx("span", {
-                  children: L.contentAvailability === "metadata_only" ? "仅目录元数据" : L.contentAvailability === "ocr_text" ? "OCR 文本待核验" : L.articleCount ? `${L.articleCount} 条` : "全文文件"
+                  children: L.contentAvailability === "metadata_only" ? "仅目录元数据" : L.articleCount ? `${L.articleCount} 条` : "全文文件"
                 }), t.jsxs("span", {
                   children: [L.contentAvailability === "metadata_only" ? "查看目录信息" : "查看全文", t.jsx(w, {
                     name: "arrowR",
@@ -1041,7 +685,7 @@ function mk() {
               className: "legal-detail-title-row",
               children: [t.jsx("span", {
                 className: `legal-status s-${ce.status}`,
-                children: Sr[ce.status]
+                children: Sr[ce.status] || "官方未标注"
               }), t.jsx("h2", {
                 children: ce.title
               })]
@@ -1066,15 +710,14 @@ function mk() {
                     children: "施行日期"
                   }), ce.effectiveDate]
                 })]
-              }), t.jsxs("button", {
+              }), t.jsx("button", {
                 type: "button",
                 className: "legal-source-button",
-                onClick: () => {
-                  var L;
-                  return void ((L = window.cn-ref) == null ? void 0 : L.invoke("laws:openSource", {
-                    id: ce.id
-                  }));
-                },
+                title: ce.sourceUrl || "镜像未提供原文链接",
+                onClick: () => lawApi.openSource({
+                  id: ce.id,
+                  url: ce.sourceUrl
+                }),
                 children: [t.jsx(w, {
                   name: "link",
                   size: 13
@@ -1171,15 +814,15 @@ function mk() {
               className: "legal-detail-loading",
               children: "正在加载法规全文…"
             }) : t.jsxs(t.Fragment, {
-              children: [ce.status !== "effective" && t.jsxs("div", {
+              children: [ce.status !== "01" && t.jsxs("div", {
                 className: "legal-validity-warning",
                 children: [t.jsx(w, {
                   name: "warn",
                   size: 15
                 }), t.jsxs("span", {
                   children: [t.jsx("strong", {
-                    children: Sr[ce.status]
-                  }), "　本文件不是默认现行依据，引用前请结合行为发生时间和后续沿革核对。"]
+                    children: Sr[ce.status] || "官方未标注"
+                  }), "　本文件不是已核验的现行依据，引用前请结合行为发生时间和后续沿革核对；「法规核验」页可按具体时点走效力闸。"]
                 })]
               }), ce.contentAvailability === "metadata_only" && t.jsxs("div", {
                 className: "legal-content-warning",
@@ -1189,7 +832,7 @@ function mk() {
                 }), t.jsxs("span", {
                   children: [t.jsx("strong", {
                     children: "官方仅提供目录元数据"
-                  }), "　可按标题、文号和制定机关发现本文件，但当前库没有可核验正文，不能据此引用具体条文。请通过“官方来源”另行核验原文。"]
+                  }), "　可按标题、文号和制定机关发现本文件，但当前镜像没有可核验正文，不能据此引用具体条文。请通过「官方来源」另行核验原文。"]
                 })]
               }), ce.contentAvailability === "ocr_text" && t.jsxs("div", {
                 className: "legal-content-warning",
@@ -1199,7 +842,7 @@ function mk() {
                 }), t.jsxs("span", {
                   children: [t.jsx("strong", {
                     children: "图片 OCR 文本，引用前必须核对原图"
-                  }), "　本页文字由 channel 在本机从司法部官方页面图片识别，可用于检索和定位，但不作为已核验条文证据。请点击“官方来源”逐字核对后再引用。"]
+                  }), "　本页文字由本机从官方页面图片识别，可用于检索和定位，但不作为已核验条文证据。请点击「官方来源」逐字核对后再引用。"]
                 })]
               }), ce.history.length > 1 && t.jsxs("section", {
                 className: "legal-history",
@@ -1214,7 +857,7 @@ function mk() {
                     children: [t.jsx("span", {
                       children: L.gbrq || "日期未标注"
                     }), t.jsx("strong", {
-                      children: L.bbbs === ce.id || L.highLight ? "当前查看" : L.status ? Sr[L.status] : "查看版本"
+                      children: L.bbbs === ce.id || L.highLight ? "当前查看" : L.status ? Sr[L.status] || "查看版本" : "查看版本"
                     })]
                   }, `${L.bbbs || L.gbrq || Se}`))
                 })]
@@ -1267,7 +910,7 @@ function mk() {
           id: "legal-setup-title",
           children: ct
         }), t.jsx("p", {
-          children: "下载后可检索法规名称、法条内容，并阅读原文。"
+          children: "安装本机法规镜像后，可检索法规名称、文号，并阅读原文；全程本机读取，不要求任何第三方账号。"
         }), t.jsxs("div", {
           className: "legal-setup-benefits",
           children: [t.jsxs("span", {
@@ -1277,9 +920,9 @@ function mk() {
             }), "本地存储 · 离线查阅"]
           }), t.jsxs("span", {
             children: [t.jsx(w, {
-              name: "refresh",
+              name: "shield",
               size: 14
-            }), "支持断点续传"]
+            }), "安装经官方哈希链核对"]
           })]
         }), t.jsxs("div", {
           className: "legal-setup-download",
@@ -1294,21 +937,21 @@ function mk() {
               })]
             }) : e.updatePhase === "installing" ? t.jsxs(t.Fragment, {
               children: [t.jsx("strong", {
-                children: "正在校验并安装，请保持 channel 开启"
+                children: "正在校验并安装，请保持应用开启"
               }), t.jsx("span", {
                 children: "完成后自动进入检索页面"
               })]
             }) : t.jsxs(t.Fragment, {
               children: [t.jsx("strong", {
-                children: e.updateBytes ? `下载大小 ${oi(e.updateBytes)}` : "首次下载需要联网"
+                children: e.updateBytes ? `下载大小 ${oi(e.updateBytes)}` : "镜像更新需要联网"
               }), t.jsx("span", {
-                children: "建议使用稳定网络，完成后自动启用"
+                children: "更新只经现有镜像更新入口，完成后自动启用"
               })]
             })
           }), e.updatePhase === "downloading" && t.jsx("div", {
             className: "legal-setup-progress",
             role: "progressbar",
-            "aria-label": "法规库下载进度",
+            "aria-label": "法规镜像下载进度",
             "aria-valuemin": 0,
             "aria-valuemax": 100,
             "aria-valuenow": e.updatePercent ?? 0,
@@ -1324,23 +967,23 @@ function mk() {
               name: "warn",
               size: 16
             }), t.jsx("span", {
-              children: ne || e.error || "下载失败，请检查网络后重试。"
+              children: ne || e.error || "镜像不可用或更新检查失败，请检查本机镜像安装状态后重试。"
             })]
           }), t.jsxs("button", {
             type: "button",
-            className: "btn-black legal-setup-action",
+            className: "legal-setup-action",
             onClick: () => void rt(),
-            disabled: Ke || !window.cn-ref,
+            disabled: Ke || !lawApi,
             children: [t.jsx(w, {
               name: Ke ? "refresh" : "download",
               size: 16
             }), pt]
           }), t.jsx("small", {
-            children: "下载期间可使用其他功能，返回此页查看进度。"
+            children: "更新期间可使用其他功能，返回此页查看进度。"
           })]
         })]
       })
     })]
   });
 }
-export {mk as LawLibraryView};
+export { LawLibraryView };

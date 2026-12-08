@@ -15,6 +15,26 @@
 
 下文保留原导出守卫的范围与出处。
 
+## 官方法规目录分发（P05-W61，A1185 口径记录）
+
+镜像更新只走既有 R 模块三入口（本插件不新建更新路由、不移 Runtime 镜像实现）：
+
+| 入口 | 语义 | 口径 |
+|---|---|---|
+| `GET /v1/juscite.law.library/update` | 更新状态面（phase/bundle） | 只读 |
+| `POST /v1/juscite.law.library/update/check` | 检查远端签名清单 | 只有检查后 `phase=available` 才允许 install |
+| `POST /v1/juscite.law.library/update/install` | 下载→哈希链核对→原子换目录 | lccc 只做哈希链核对（release-SHA256SUMS→dataset-manifest→SHA256SUMS→文件四层），公库无签名服务——语义是「哈希链核对」，不冒充「官方签名已验证」 |
+
+`enable/disable/uninstall` 语义明确不取不伪报（R 面无这三入口；法律页不提供伪按钮）。镜像安装位 = `<dataDir>/modules/law-mirror/`（4 CSV + SHA256SUMS）；本插件经受限本机请求 `GET /v1/juscite.law.library/mirror` 取可信 root/shaSelf256 后只读消费，客户端不可传任意本地 root。缺镜像时法律页显示真实安装/失败状态，不要求任何第三方账号。
+
+## 私有法规库边界（P05-W61，A1186 口径记录）
+
+原「私有法规库」是独立私有发行链，其 `add/search/get/verify` 四命令**不移植**；其原七类闭集（自备参考件/公开政策/官方实时/LCCC 编码法条/私有发行件/合成参考件/普通资料原件）此处仅列名，不声称本插件实施该七类。本仓边界：
+
+- LCCC 已编码法条仍只读唯一法源镜像（`lccc 唯一镜像入口`，上文 mirror 面）；本插件全部法律页读取都走该镜像，无第二法库。
+- 普通资料原件走现 knowledge 原件回读，不并入法规镜像；本插件 `reference-materials` 政策资料是只读引用面（`lcccEncoded=false`、`legalApplicabilityVerified=false`），不冒段落级校验。
+- 合成参考件不产生 LCCC WJBS、不出现在官方镜像命中、不签发法规段落回执；KS upload/search/raw read 等通道不改名伪作等价。
+
 Juscite × DSH 插件池第 5 包：CSV/表格导出公式注入 sanitizer（tabularExportGuard）
 的模型工具面。**插件化整合口径**（业主 2026-11-21 器官移植禁令更正评论）：
 能力经 DSH 宿主挂载承接，runtime `src/` 零改动。

@@ -1087,3 +1087,32 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   （absorbRig 真实挂载＋fake /v1/threads 端点：9 条路由、admit 形状、真实投递落
   threadId/turnId、cancel-run、软删、/tasks 注入面、links.db 同库 DDL、构建产物两页共存、
   壳四文件断言）。
+
+## legal 包 P05-W61 法规库阅读页与法源读取（2026-12-09）
+
+- `legal/law-reader.js`（new）：六件原函数 parseCsvLine / CsvLineAssembler（含
+  countOpenQuotes）/ scanCsvRows / hitOf（含 SEARCH_FIELDS）/ cmpHit /
+  readMirrorArticles，及同文件效力核心 EFFECT_CODES / SUPERSEDED_CODES /
+  REPLACEMENT_UNKNOWN_REASON / resolveEffectivityFromRow / citationGateFromRow /
+  findDocumentByKey / splitSearchTerms / shaSumsStats / mirrorFingerprint ——
+  全部复制自本仓产品实现 `runtime/src/modules/law-library.ts`（absorb 副本基线，
+  自家代码非外部来源），仅剥离 TS 类型标注、逻辑/注释逐行同源；R 侧
+  /v1/juscite.law.library/* 接口不动。新补 searchLaws / listFacets /
+  readLawDetailArticles（本包新写：过滤后计数、确定性游标、facets 过滤泛化、
+  详情全量条文）。
+- `legal/client/law-library-view.js`：PREP-01 曾逐字节照搬 channel 提取件；本包
+  lawApi 适配（改动点在文件头注逐条列名：mk→LawLibraryView({lawApi})、删
+  channel 壳耦合段（provider 清单/AI 徽章 store/titlebar 拖锚）、K0059 效力组
+  差异（current 只含官方标注现行、unknown 独立组、增 expired）、文案去
+  channel 化、import './law-library.css'）。channel 来源=本机安装 channel 桌面客户端
+  renderer 提取件（竞品观察件，无 LICENSE/NOTICE，不标宽许可）——同 PREP-01
+  节口径。
+- `legal/client/law-api.js` / `legal/client/research-library.js` /
+  `legal/client/law-library.css` / `legal/client/legal-client.js` 追加段 /
+  `legal/index.js` mountLawLibrary 五路由 / `legal/package.json` files：本包
+  新写（law-library.css 按 channel 组件实际类名新写，channel 提取件无样式表原件，
+  作用域 .juscite-law-library、沿壳 CSS 变量）。
+- `legal/index.js` 的 mirrorRequest：形状取 cases/leads.js businessRequest
+  纯运输段（127.0.0.1 受限 + token/cookie 转发），不复制 leads 业务；镜像
+  root 只经 GET /v1/juscite.law.library/mirror 取可信值，客户端不可传本地 root。
+- 登记同步：`legal/client/SOURCE.md` 更新 law-library-view.js 改动行。
