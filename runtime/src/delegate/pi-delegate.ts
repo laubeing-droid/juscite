@@ -1033,6 +1033,18 @@ export class PiDelegate implements TurnDelegate {
     const { input } = live;
     const nowIso = () => new Date().toISOString();
     switch (ev.type) {
+      case 'message_start': {
+        // PS02 / SYS-MESSAGE-SLOTS-01：完成槽按消息起始清空——一条模型步内的
+        // textItems/reasoningItems 以 contentIndex 为槽位，连续两条助手消息
+        // （先说明再给结论）同槽复用会把第二条当回声吞掉；SDK 对每条助手消息
+        // 恰好发一次 message_start（agent-loop.js 286–338，与 partial 分支互
+        // 斥），此处按 assistant 的消息起始清槽即可，不用 timestamp 当身份。
+        if (ev.message.role === 'assistant') {
+          live.textItems.clear();
+          live.reasoningItems.clear();
+        }
+        break;
+      }
       case 'agent_start': {
         break;
       }
