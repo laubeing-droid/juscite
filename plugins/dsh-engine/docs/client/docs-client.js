@@ -136,8 +136,14 @@
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
     const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [mode, setMode] = useState('editing'), [externalRevision, setExternalRevision] = useState(null)
     const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef('0')
+    // P01-W11：模板 stage 准入区 + LibreOffice 缺件引导状态。
+    const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null)
+    const stageInput = useRef()
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
+    const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
+    const refreshTemplates = async () => { const result = await api('state'); if (alive.current) setTemplates(result.templates || []) }
+    const refreshOffice = async () => { const result = await api('templates/libreoffice'); if (alive.current) setOffice(result) }
     const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true) }
     const act = async work => { const previous = operation.current; operation.current = true; setBusy(true); setError(''); try { await work() } catch (failure) { if (alive.current) setError(failure.message) } finally { operation.current = previous; if (alive.current) setBusy(false) } }
     async function save() {
@@ -186,12 +192,16 @@
     useEffect(() => {
       alive.current = true
       refresh().catch(failure => setError(failure.message))
+      refreshStaged().catch(failure => { if (alive.current) setError(failure.message) })
+      refreshTemplates().catch(failure => { if (alive.current) setError(failure.message) })
+      refreshOffice().catch(() => { if (alive.current) setOffice({ candidates: [], counts: { available: 0, available_unverified: 0, incompatible: 0 }, reason: 'LibreOffice 检测不可用', download_url: 'https://www.libreoffice.org/' }) })
       const poll = setInterval(() => { receive().catch(failure => { if (alive.current) setError(failure.message) }) }, 500)
+      const stagePoll = setInterval(() => { refreshStaged().catch(() => {}) }, 2000)
       const autosave = setInterval(() => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }, 30000)
       const blur = () => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }
       const beforeUnload = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = '' } }
       window.addEventListener('blur', blur); window.addEventListener('beforeunload', beforeUnload)
-      return () => { alive.current = false; clearInterval(poll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); editor.current?.destroy() }
+      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); editor.current?.destroy() }
     }, [])
     async function decide(row, decision) {
       operation.current = true
@@ -208,6 +218,13 @@
         setHistory(rows => [...rows, { ...row, decision }])
       } finally { operation.current = false }
     }
+    // P01-W11：模板暂存动作与 LibreOffice 缺件官方引导（固定官网 URL，不沿 vendor 地址）。
+    const stageStatusText = row => ({ staged: '待解析', ready: '解析完成', error: '解析失败', committed: '已采纳 · 来源 r' + row.material_revision, discarded: '已被新上传替换' }[row.status] || row.status)
+    const stageUpload = file => act(async () => { await api('templates/stage', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) }); await refreshStaged() })
+    const stageRetry = row => act(async () => { await api('templates/stage/retry', { id: row.id }); await refreshStaged() })
+    const stageRemove = row => act(async () => { await api('templates/stage/remove', { id: row.id }); await refreshStaged() })
+    const stageCommit = row => act(async () => { await api('templates/stage/commit', { id: row.id }); await refreshStaged(); await refreshTemplates() })
+    const openOfficeDownload = () => { const url = (office && office.download_url) || 'https://www.libreoffice.org/'; if (window.dsGui && typeof window.dsGui.openExternal === 'function') window.dsGui.openExternal(url); else window.open(url, '_blank', 'noopener') }
     const button = (text, callback, props = {}) => h('button', { type: 'button', disabled: busy, onClick: callback, ...props }, text)
     const before = row => row.deletedText ?? row.replacement?.deleted?.excerpt ?? ''
     const after = row => row.insertedText ?? row.replacement?.inserted?.excerpt ?? ''
@@ -226,6 +243,25 @@
       error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && button('载入最新版本 ' + externalRevision, () => {
         if (!dirtyRef.current || confirm('载入最新版本会放弃尚未保存的本地编辑。请先下载 DOCX 保留副本。确认载入？')) act(() => open(documentRef.current.id, true))
       }), notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      h('section', { className: 'jd-stage', 'aria-label': '模板暂存' },
+        office && !(office.candidates || []).some(row => row.status === 'available') && h('div', { className: 'jd-office', role: 'status' },
+          h('span', null, office.reason || '未检测到可用的 LibreOffice'),
+          button('打开官方下载页', openOfficeDownload),
+          h('small', null, 'DOC/XLS/PPT 旧格式转换需要本机 LibreOffice；PDF 导出优先使用内置 OnlyOffice 导出。')),
+        h('div', { className: 'jd-stage-head' }, h('h2', null, '模板暂存 ', h('span', null, staged.length)),
+          h('p', { className: 'jd-muted' }, '上传 .docx 先暂存解析，确认后才「采纳为模板」；未采纳的不会进入正式模板列表。'),
+          button('上传模板到暂存区', () => stageInput.current.click())),
+        staged.map(row => h('article', { className: 'jd-change', key: row.id },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, row.file_name), h('span', null, stageStatusText(row))),
+          h('p', { className: 'jd-muted' }, (row.error_code ? row.error_code + ' · ' : '') + row.limits),
+          (row.status === 'error' || row.status === 'ready') && h('div', { className: 'jd-actions' },
+            row.status === 'error' && button('重试', () => stageRetry(row)),
+            button('移除', () => stageRemove(row)),
+            row.status === 'ready' && button('采纳为模板', () => stageCommit(row))))),
+        h('h2', null, '正式模板 ', h('span', null, templates.length)),
+        !templates.length && h('p', { className: 'jd-muted' }, '还没有正式模板。'),
+        templates.map(row => h('p', { className: 'jd-muted', key: row.id }, row.name + '（' + (row.kind || '未分类') + ' · 占位符 ' + row.placeholders.length + ' 个）')),
+        h('input', { type: 'file', accept: '.docx', ref: stageInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) stageUpload(file); event.target.value = '' } })),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
@@ -241,7 +277,7 @@
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
-  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small{color:var(--ds-text-muted);font-size:12px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}`
+  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small{color:var(--ds-text-muted);font-size:12px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`
   export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

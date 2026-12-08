@@ -874,3 +874,70 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - 提取登记：`legal/client/law-library-view.js.source.json`（originalFormatted=补读源码/channel-renderer-readable.js，external=react/react-jsx-runtime，bindings 明细在档）；提取工具=方案目录 `.work/extract_channel_view.cjs`；提取后真 React SSR 等值探针 `补读源码/channel-law-view-probe.json` passed=true。
 - 来源为闭源桌面应用观察件：无 LICENSE/NOTICE/AUTHOR 原件可迁，`legal/client/` 不设 LICENSE.txt，不标任何宽许可；来源与后续接线（K0074 lawApi / P05-W05 CSS 作用域 / A1092 控制台工具栏）逐条见 `legal/client/SOURCE.md`。
 - `legal/client/legal-client.js` 本仓新写（PREP-01 源入口）；产物 `legal/client/index.js` 只由 `packaging/scripts/build-dsh-client.mjs` 生成（模块 ID `@juscite/dsh-legal/client`），不手改。
+
+## docs 包 P01-W11（LibreOffice 检测下载引导与模板 stage 准入通道，2026-12-09；来源=doc-heuristics copy_adapt）
+
+- 来源仓库：`juscite-doc-heuristics-261205-v0.3.24`（竞品情报取证副本，只读）——**无许可文件
+  （未授予复制权，NONE）**，仓库根与被复制目录均无 LICENSE/NOTICE/AUTHOR 原件可迁
+  （实查 2026-12-09），不设 LICENSE.txt、不标任何宽许可；取材方式=业主 2026-12-08
+  钉的「来源只有一家：原件照搬，施工完成后主审逐文件 review 并优化」。原文件=
+  `source/out/main/index.js` 两段：LibreOffice 候选枚举与 --version 探测段
+  :25122-25345（A0597 来源逐件锚 :25360=detectLibreOffice）；模板 stage 状态机段
+  （A0603 来源逐件锚 :2050=SKILL_TEMPLATE_STAGE IPC 通道名；实现体 :2671 建表、
+  :30958-31091 stageTemplate/processStagedTemplate/getStagedTemplate/
+  removeStagedTemplate、:37318 commitStagedTemplate）。
+- `packaging/assets-src/skills/legal_document_formatting/scripts/legacy_office_worker.py`
+  （本包独占 modify）：`candidates()` 就地并入doc-heuristics枚举算法（注册表 App Paths /
+  LibreOffice UNO InstallPath ×64/32、ProgramFiles 环境目录、PATH where/which、
+  C..Z 盘 LibreOffice* 扫描、darwin app-dir、linux 固定路径）+ 逐候选真跑
+  `--version`（10 秒预算）记录版本串与耗时；分态 available｜available_unverified｜
+  incompatible——**A0597 纠偏覆盖doc-heuristics兜底**：探测未成功不凭路径含 LibreOffice 称
+  兼容（pathLooksLikeLibreOffice 分支不搬）、超时候选不假报版本。返回 str 子类
+  （cmd_convert/emit 既有 convert 流程零改动）；`main` 追加只读 `candidates`
+  子命令——工单「保留 main 不动」按字面与「status 路由透传 worker 的 candidates
+  结果」不可同时成立，取最小增量（convert 子命令原样 + 新增只读子命令，执行规矩
+  2「清单没写到的小事按最直接的方式补上」，具名记账）。逐文件声明=文件头
+  「来源登记」节 + 资产目录 `SOURCE.md`（同目录新建）。
+- `plugins/dsh-engine/docs/template-staging.js`（new，本包独占）：
+  `mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })`
+  ——node:sqlite 同 docs 库加 `template_stagings`（工单列闭集 + file_name 列，
+  get 只公开文件名/状态/限制/来源版本，不公开正文与路径）；状态机
+  staged→ready｜error→committed（+discarded=被替换态）；异步解析复用
+  learn_template 的 `extractDocxParagraphs` 解析链（只确认结构，正文不落库）；
+  commit 显式采纳经 `docs.learnFromDocx` 写 `doc_templates` 并带 source_revision；
+  remove 删行删临时文件（committed 拒删）；DB 写失败具名
+  「模板暂存数据库写入失败」直抛（doc-heuristics updateCurrentStagedTemplate 空 catch 不搬，
+  工单明定）；generation 过滤=晚回任务按 id+generation+status='staged' 条件回写，
+  同会话替换时旧行标 discarded、临时文件即删，晚回不回写新 slot；重启自愈=无主
+  staged 行标 PARSE_INTERRUPTED 可重试（doc-heuristics getStagedTemplate 同语义）。云
+  contract 规则不搬（docs 模板域无对应概念；格式契约兜底=不等 DOCX 版式验证，
+  由 learnFromDocx 确定性解析承担，工单 A0603 备注）。Electron/AppSettings/
+  session/DAO 层零搬运。工单签名五键中 defineTool 未消费（本包无模型工具面，
+  工坊聊天消费属 P12-W03 下游）；另注入 extractDocxParagraphs 一键（避免与
+  index.js 循环 import，apply 内已在作用域），具名记账。
+- `plugins/dsh-engine/docs/index.js`（共享 modify，只动 apply 内两处）：import+
+  mountDocx 之后 `mountTemplateStaging` 接线，工单点名路由
+  `/api/juscite-docs/templates/stage｜stage/{id}/retry｜stage/{id}/remove｜
+  stage/{id}/commit｜libreoffice` 全部落位；路由形状偏差（具名）：「stage/{id}/…」
+  按平台 G2 exact 路由惯例（闭集无路径参数，#124 批1a 先例）落地为
+  `/templates/stage/retry｜remove｜commit` 动词路由、id 走 body；GET+POST 合一条
+  注册（counter duplicate 判 path 不分方法）。全部新挂于 `/templates/` 前缀下
+  （工单接口串共享前缀读法）。
+- `plugins/dsh-engine/docs/client/docs-client.js`（共享 modify，DocsPage 追加两块）：
+  ①模板 stage 区——上传入口/每行文件名+状态+限制（limits 静态文案，get 契约）/
+  坏件 error_code+重试+移除按钮/ready「采纳为模板」调 commit/committed 显示
+  「来源 rN」/正式模板列表（/state）证明未采纳项不出现；②LibreOffice 引导——
+  /templates/libreoffice 状态驱动，缺件或 available_unverified 时显示真实
+  reason +「打开官方下载页」按钮调现壳 `window.dsGui.openExternal` 固定
+  https://www.libreoffice.org/（不沿 vendor OSS 地址冒官网）+「PDF 导出优先
+  内置 OnlyOffice 导出」提示文案；CSS 追加 .jd-stage/.jd-office 类。构建产物
+  `client/index.js` 由 `build-dsh-client.mjs` 生成（@juscite/dsh-docs/client），
+  React 保持宿主 external。
+- 探针：`probes/absorb-P01.suite.mjs` 末尾 P01-W11 段——合成注册表/PATH/非 C 盘
+  三注入白盒直调枚举函数 + 合成 .cmd 候选真跑 worker CLI 验 available（真实
+  --version 串）/available_unverified（挂起 10s 不假报）/incompatible（OpenOffice
+  具名）+ rig 全链（libreoffice 状态路由透传、①stage→ready→commit→正式模板带
+  来源版本、get 不公开正文、②坏件 error→retry→remove、③快速替换+未采纳不进
+  正式列表、重启一致性、DROP TABLE 具名 DB 失败）+ 直驱状态机（受控解析延迟
+  复现「解析完成前替换」晚回过滤+中断自愈+retry 换代次）+ convert 真链不回归。
+

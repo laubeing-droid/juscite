@@ -225,10 +225,24 @@ function DocsPage({ onAskAgent } = {}) {
   const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([]);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [mode, setMode] = useState("editing"), [externalRevision, setExternalRevision] = useState(null);
   const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef("0");
+  const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null);
+  const stageInput = useRef();
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
     if (alive.current) setDocuments(result.documents || result.items || []);
+  };
+  const refreshStaged = async () => {
+    const result = await api("templates/stage");
+    if (alive.current) setStaged(result.items || []);
+  };
+  const refreshTemplates = async () => {
+    const result = await api("state");
+    if (alive.current) setTemplates(result.templates || []);
+  };
+  const refreshOffice = async () => {
+    const result = await api("templates/libreoffice");
+    if (alive.current) setOffice(result);
   };
   const changed = () => {
     changeSequence.current++;
@@ -328,11 +342,24 @@ function DocsPage({ onAskAgent } = {}) {
   useEffect(() => {
     alive.current = true;
     refresh().catch((failure) => setError(failure.message));
+    refreshStaged().catch((failure) => {
+      if (alive.current) setError(failure.message);
+    });
+    refreshTemplates().catch((failure) => {
+      if (alive.current) setError(failure.message);
+    });
+    refreshOffice().catch(() => {
+      if (alive.current) setOffice({ candidates: [], counts: { available: 0, available_unverified: 0, incompatible: 0 }, reason: "LibreOffice \u68C0\u6D4B\u4E0D\u53EF\u7528", download_url: "https://www.libreoffice.org/" });
+    });
     const poll = setInterval(() => {
       receive().catch((failure) => {
         if (alive.current) setError(failure.message);
       });
     }, 500);
+    const stagePoll = setInterval(() => {
+      refreshStaged().catch(() => {
+      });
+    }, 2e3);
     const autosave = setInterval(() => {
       if (dirtyRef.current && !operation.current) save().catch((failure) => {
         if (alive.current) setError(failure.message);
@@ -354,6 +381,7 @@ function DocsPage({ onAskAgent } = {}) {
     return () => {
       alive.current = false;
       clearInterval(poll);
+      clearInterval(stagePoll);
       clearInterval(autosave);
       window.removeEventListener("blur", blur);
       window.removeEventListener("beforeunload", beforeUnload);
@@ -378,6 +406,29 @@ function DocsPage({ onAskAgent } = {}) {
       operation.current = false;
     }
   }
+  const stageStatusText = (row) => ({ staged: "\u5F85\u89E3\u6790", ready: "\u89E3\u6790\u5B8C\u6210", error: "\u89E3\u6790\u5931\u8D25", committed: "\u5DF2\u91C7\u7EB3 \xB7 \u6765\u6E90 r" + row.material_revision, discarded: "\u5DF2\u88AB\u65B0\u4E0A\u4F20\u66FF\u6362" })[row.status] || row.status;
+  const stageUpload = (file) => act(async () => {
+    await api("templates/stage", { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
+    await refreshStaged();
+  });
+  const stageRetry = (row) => act(async () => {
+    await api("templates/stage/retry", { id: row.id });
+    await refreshStaged();
+  });
+  const stageRemove = (row) => act(async () => {
+    await api("templates/stage/remove", { id: row.id });
+    await refreshStaged();
+  });
+  const stageCommit = (row) => act(async () => {
+    await api("templates/stage/commit", { id: row.id });
+    await refreshStaged();
+    await refreshTemplates();
+  });
+  const openOfficeDownload = () => {
+    const url = office && office.download_url || "https://www.libreoffice.org/";
+    if (window.dsGui && typeof window.dsGui.openExternal === "function") window.dsGui.openExternal(url);
+    else window.open(url, "_blank", "noopener");
+  };
   const button = (text, callback, props = {}) => h("button", { type: "button", disabled: busy, onClick: callback, ...props }, text);
   const before = (row) => row.deletedText ?? row.replacement?.deleted?.excerpt ?? "";
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
@@ -432,6 +483,45 @@ function DocsPage({ onAskAgent } = {}) {
     }),
     notice && h("p", { className: "jd-notice", role: "status" }, notice),
     h(
+      "section",
+      { className: "jd-stage", "aria-label": "\u6A21\u677F\u6682\u5B58" },
+      office && !(office.candidates || []).some((row) => row.status === "available") && h(
+        "div",
+        { className: "jd-office", role: "status" },
+        h("span", null, office.reason || "\u672A\u68C0\u6D4B\u5230\u53EF\u7528\u7684 LibreOffice"),
+        button("\u6253\u5F00\u5B98\u65B9\u4E0B\u8F7D\u9875", openOfficeDownload),
+        h("small", null, "DOC/XLS/PPT \u65E7\u683C\u5F0F\u8F6C\u6362\u9700\u8981\u672C\u673A LibreOffice\uFF1BPDF \u5BFC\u51FA\u4F18\u5148\u4F7F\u7528\u5185\u7F6E OnlyOffice \u5BFC\u51FA\u3002")
+      ),
+      h(
+        "div",
+        { className: "jd-stage-head" },
+        h("h2", null, "\u6A21\u677F\u6682\u5B58 ", h("span", null, staged.length)),
+        h("p", { className: "jd-muted" }, "\u4E0A\u4F20 .docx \u5148\u6682\u5B58\u89E3\u6790\uFF0C\u786E\u8BA4\u540E\u624D\u300C\u91C7\u7EB3\u4E3A\u6A21\u677F\u300D\uFF1B\u672A\u91C7\u7EB3\u7684\u4E0D\u4F1A\u8FDB\u5165\u6B63\u5F0F\u6A21\u677F\u5217\u8868\u3002"),
+        button("\u4E0A\u4F20\u6A21\u677F\u5230\u6682\u5B58\u533A", () => stageInput.current.click())
+      ),
+      staged.map((row) => h(
+        "article",
+        { className: "jd-change", key: row.id },
+        h("div", { className: "jd-change-meta" }, h("strong", null, row.file_name), h("span", null, stageStatusText(row))),
+        h("p", { className: "jd-muted" }, (row.error_code ? row.error_code + " \xB7 " : "") + row.limits),
+        (row.status === "error" || row.status === "ready") && h(
+          "div",
+          { className: "jd-actions" },
+          row.status === "error" && button("\u91CD\u8BD5", () => stageRetry(row)),
+          button("\u79FB\u9664", () => stageRemove(row)),
+          row.status === "ready" && button("\u91C7\u7EB3\u4E3A\u6A21\u677F", () => stageCommit(row))
+        )
+      )),
+      h("h2", null, "\u6B63\u5F0F\u6A21\u677F ", h("span", null, templates.length)),
+      !templates.length && h("p", { className: "jd-muted" }, "\u8FD8\u6CA1\u6709\u6B63\u5F0F\u6A21\u677F\u3002"),
+      templates.map((row) => h("p", { className: "jd-muted", key: row.id }, row.name + "\uFF08" + (row.kind || "\u672A\u5206\u7C7B") + " \xB7 \u5360\u4F4D\u7B26 " + row.placeholders.length + " \u4E2A\uFF09")),
+      h("input", { type: "file", accept: ".docx", ref: stageInput, hidden: true, onChange: (event) => {
+        const file = event.target.files[0];
+        if (file) stageUpload(file);
+        event.target.value = "";
+      } })
+    ),
+    h(
       "div",
       { className: "jd-workspace" },
       h("section", { className: "jd-document", "aria-label": "DOCX \u7F16\u8F91\u5668" }, h("div", { ref: toolbar, className: "jd-toolbar" }), h("div", { ref: mount, className: "jd-editor" })),
@@ -463,7 +553,7 @@ function DocsPage({ onAskAgent } = {}) {
     )
   );
 }
-var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small{color:var(--ds-text-muted);font-size:12px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}`;
+var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small{color:var(--ds-text-muted);font-size:12px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`;
 var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");

@@ -65,6 +65,9 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 import { registerDocTools } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import { mountDocx } from './docx.js'
+// 模板 stage 准入通道（P01-W11）：上传先暂存解析确认，显式采纳才成正式模板；
+// LibreOffice 候选状态面透传 legacy_office_worker 的 candidates 结果。
+import { mountTemplateStaging } from './template-staging.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2356,6 +2359,8 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。
+  mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })
 
   apiRoute('/review/comments', ['POST'], async (request) => json(await docs.docxComments(await request.json(), { signal: request.signal })))
   apiRoute('/review/compare', ['POST'], async (request) => json(await docs.contractCompare(await request.json(), { signal: request.signal })))
