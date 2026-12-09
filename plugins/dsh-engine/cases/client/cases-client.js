@@ -831,6 +831,7 @@ function NonlitApplication({ navigationTarget, onNavigateApplication } = {}) {
         setService(null);
         setNotice("\u670D\u52A1\u7F16\u8F91\u5DF2\u53D6\u6D88");
       }, busy))) : selected.services.length ? h("div", { style: { overflowX: "auto" } }, h("table", { "aria-label": "\u9879\u76EE\u670D\u52A1\u8BB0\u5F55", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u4E8B\u9879\u4E0E\u8BB0\u5F55", "\u65E5\u671F / \u65F6\u957F", "\u72B6\u6001", "\u64CD\u4F5C"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.services.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, h("strong", null, row.title), h("p", { style: { whiteSpace: "pre-wrap" } }, row.body)), h("td", { style: leadCell }, row.service_on || "\u65E5\u671F\u672A\u767B\u8BB0", h("p", null, row.minutes === null ? "\u65F6\u957F\u672A\u767B\u8BB0" : row.minutes + "\u5206\u949F")), h("td", { style: leadCell }, serviceStates[row.status]), h("td", { style: leadCell }, button("\u7F16\u8F91\u670D\u52A1\uFF1A" + row.title, () => setService({ ...row }), busy))))))) : h("p", { className: "nonlit-muted" }, "\u8FD8\u6CA1\u6709\u670D\u52A1\u8BB0\u5F55\uFF0C\u70B9\u51FB\u201C\u767B\u8BB0\u670D\u52A1\u201D\u4FDD\u7559\u529E\u7406\u8FC7\u7A0B\u3002"),
+      h(CompliancePanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "compliance-" + selected.project.id }),
       h(ContractReviewApplication, { projectId: selected.project.id, key: selected.project.id })
     ) : h(
       "div",
@@ -1678,6 +1679,237 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
         setNotice("\u5DF2\u5BFC\u5165 " + result.count + " \u6761\u4EBA\u5DE5\u8BB0\u5F55\uFF0C\u672A\u58F0\u660E\u5916\u90E8\u6838\u9A8C\u3002");
       });
     } }))), rows.length ? h("table", { "aria-label": "\u5BC4\u6536\u8BB0\u5F55\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 16 } }, h("thead", null, h("tr", null, ["\u5BC4\u6536\u4E3B\u9898 / \u6848\u4EF6", "\u627F\u8FD0\u4EBA / \u5355\u53F7", "\u767B\u8BB0\u72B6\u6001 / \u65E5\u671F"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, rows.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, button(row.title, () => run(() => open(row.id)), busy), h("div", { className: "courier-muted" }, cases.find((value) => value.id === row.case_id)?.title || row.case_id)), h("td", { style: leadCell }, row.carrier, h("div", null, row.tracking_no || "\u5355\u53F7\u672A\u767B\u8BB0")), h("td", { style: leadCell }, labels[row.status], h("div", { className: "courier-muted" }, "\u5BC4\u51FA " + (row.sent_on || "\u672A\u767B\u8BB0") + " \xB7 \u7B7E\u6536 " + (row.received_on || "\u672A\u767B\u8BB0"))))))) : h("p", { className: "courier-muted", style: { marginTop: 24 } }, "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u5BC4\u6536\u8BB0\u5F55\u3002\u70B9\u51FB\u201C\u767B\u8BB0\u5BC4\u6536\u201D\u8BB0\u5F55\u6750\u6599\u4E0E\u8DDF\u8FDB\u3002"))
+  );
+}
+var COMPLIANCE_METHOD_FIELDS = {
+  "pipl-cross-border-triage": {
+    group: "PIPL",
+    label: "PIPL \u51FA\u5883\u8DEF\u5F84\u5206\u8BCA\uFF08Art.38\u201340 \u4E0E 2024 \u51FA\u5883\u89C4\u5B9A\uFF09",
+    facts: [["CIIO", "\u662F\u5426\u5173\u57FA\u8FD0\u8425\u8005\uFF08CIIO\uFF09"], ["sensitive", "\u662F\u5426\u542B\u654F\u611F\u4E2A\u4EBA\u4FE1\u606F\uFF08PIPL Art.28\uFF09"], ["important", "\u662F\u5426\u5DF2\u88AB\u8BC6\u522B/\u901A\u77E5\u4E3A\u91CD\u8981\u6570\u636E"], ["annualCount", "\u672C\u81EA\u7136\u5E74\u51FA\u5883\u4EBA\u6570\uFF08\u53BB\u91CD\u81EA\u7136\u4EBA\u6570\uFF09"], ["FTZ", "\u81EA\u8D38\u533A\u8D1F\u9762\u6E05\u5355\u60C5\u5F62\uFF08Art.6\uFF09"], ["exemption", "\u51FA\u5883\u89C4\u5B9A Art.5 \u8C41\u514D\u679D"], ["sourceAsOf", "\u6570\u5B57\u6765\u6E90\u4E0E\u6838\u9A8C\u65F6\u70B9"]],
+    draft: [["path", "\u8DEF\u5F84\u7ED3\u8BBA\uFF08\u5B89\u5168\u8BC4\u4F30/\u6807\u51C6\u5408\u540C/\u8BA4\u8BC1/\u514D\u4E09\u673A\u5236\uFF09"], ["Art39", "Art.39 \u544A\u77E5\u4E0E\u5355\u72EC\u540C\u610F\u5F00\u9879"], ["Art55", "Art.55(4) \u5F71\u54CD\u8BC4\u4F30\u5F85\u529E"]],
+    required: ["CIIO", "annualCount"],
+    citations: "PIPL Art.4/28/38/39/40/55(4)\uFF1B\u51FA\u5883\u89C4\u5B9A Art.3/5/6/7/8/9"
+  },
+  "pipl-impact-assessment": {
+    group: "PIPL",
+    label: "PIPL 55-56 \u6761\u5F71\u54CD\u8BC4\u4F30\uFF08PIPIA\uFF09",
+    facts: [["trigger5", "\u4E94\u5F3A\u5236\u89E6\u53D1\u5668\u9010\u9879\u4E8B\u5B9E\u4E0E\u4F9D\u636E"]],
+    draft: [["purposeNecessity", "\u5904\u7406\u76EE\u7684\u5FC5\u8981\u5408\u6CD5\u8BC4\u4F30"], ["rightsRisk", "\u5BF9\u4E2A\u4EBA\u6743\u76CA\u5F71\u54CD\u4E0E\u5B89\u5168\u98CE\u9669"], ["measures", "\u4FDD\u62A4\u63AA\u65BD\u662F\u5426\u5408\u6CD5\u6709\u6548\u4E0E\u98CE\u9669\u5339\u914D"], ["residualAcceptance", "\u5269\u4F59\u98CE\u9669\u63A5\u53D7"], ["processingRecord", "\u5904\u7406\u8BB0\u5F55"], ["retention", "\u8BB0\u5F55\u4FDD\u5B58\uFF08\u4E0D\u5C11\u4E8E\u4E09\u5E74\uFF09"]],
+    required: ["trigger5"],
+    citations: "PIPL Art.55/56\uFF1BArt.5\uFF08\u8C41\u514D\u51FA\u5883\u4ECD\u8BC4\u4F30\uFF09"
+  },
+  "pipl-incident-notification": {
+    group: "PIPL",
+    label: "PIPL 57 \u6761\u4E8B\u4EF6\u901A\u77E5\u6811",
+    facts: [["occurredOrMay", "\u5DF2\u53D1\u751F\u6216\u53EF\u80FD\u53D1\u751F\u6CC4\u9732"], ["type", "\u6CC4\u9732/\u7BE1\u6539/\u4E22\u5931\u7C7B\u578B\u4E0E\u8BC1\u636E"], ["remedial", "\u5DF2\u91C7\u53D6\u8865\u6551\u63AA\u65BD"], ["authority", "\u4E2A\u4EBA\u4FE1\u606F\u4FDD\u62A4\u90E8\u95E8/\u4E3B\u7BA1\u90E8\u95E8"], ["individualException", "Art.57 \u4F8B\u5916\uFF08\u63AA\u65BD\u6709\u6548\u907F\u514D\u635F\u5BB3\uFF09"], ["overlays", "\u884C\u4E1A\u53E0\u52A0\u671F\u9650"]],
+    draft: [["notices", "\u90E8\u95E8\u901A\u77E5/\u4E2A\u4EBA\u901A\u77E5\u8349\u7A3F"], ["internalRecord", "\u5185\u90E8\u8BB0\u5F55"]],
+    required: ["occurredOrMay", "authority"],
+    citations: "PIPL Art.57 \u53CA\u5176\u4F8B\u5916"
+  },
+  "pipl-individual-rights-requests": {
+    group: "PIPL",
+    label: "PIPL 44-50 \u6761\u6743\u5229\u8BF7\u6C42\u5904\u7406",
+    facts: [["receiptDate", "\u8BF7\u6C42\u6536\u4EF6\u65E5"], ["right", "\u4E3B\u5F20\u6743\u5229\uFF08Art.44\u201350\uFF09"], ["identityEvidence", "\u8EAB\u4EFD\u6838\u9A8C\u6B65\u9AA4\u4E0E\u8BC1\u636E"], ["Article47", "Art.47 \u5220\u9664\u4E8B\u7531\u6838\u5BF9"], ["refusalBasis", "\u62D2\u7EDD\u4F9D\u636E\uFF08Art.50 \u987B\u8BF4\u660E\uFF09"], ["deadlineSource", "\u671F\u9650\u6765\u6E90"]],
+    draft: [["actualAction", "\u5B9E\u9645\u5904\u7406"], ["reply", "\u56DE\u590D\u8349\u7A3F"]],
+    required: ["receiptDate", "right"],
+    citations: "PIPL Art.44\u201350\u3001Art.47\u3001Art.50"
+  },
+  "gdpr-breach-notification": {
+    group: "GDPR",
+    label: "GDPR 33-34 \u6761\u6CC4\u9732\u901A\u77E5\u51B3\u7B56\u6811",
+    facts: [["incident", "\u4E8B\u6545\u4E0E\u7C7B\u578B\uFF08\u4FDD\u5BC6/\u5B8C\u6574/\u53EF\u7528\uFF09"], ["awareness", "controller \u77E5\u6089\u65F6\u523B\uFF08ISO\uFF0C72h \u81EA\u6B64\u8D77\u7B97\uFF09"], ["timezone", "\u65F6\u533A"], ["risk", "\u98CE\u9669\u8BC4\u7EA7\uFF08\u65E0/\u6709/\u9AD8\u98CE\u9669\uFF09"]],
+    draft: [["Article33", "\u76D1\u7BA1\u673A\u6784\u901A\u77E5\u8349\u7A3F\uFF08Art.33\uFF09"], ["Article34", "\u6570\u636E\u4E3B\u4F53\u6C9F\u901A\u5224\u5B9A\uFF08Art.34\uFF09"], ["phases", "\u5206\u9636\u6BB5\u8865\u5145"], ["register", "\u5185\u90E8\u767B\u8BB0\uFF08Art.33(5)\uFF09"], ["actualReceipt", "\u5B9E\u9645\u901A\u77E5/\u63A5\u6536\u8BB0\u5F55"]],
+    required: ["awareness"],
+    citations: "GDPR Art.4(12)/33/34\uFF1BEDPB Guidelines 9/2022"
+  },
+  "gdpr-data-subject-requests": {
+    group: "GDPR",
+    label: "GDPR \u6570\u636E\u4E3B\u4F53\u8BF7\u6C42\u5904\u7406\uFF08Art.12\u300115\u201322\uFF09",
+    facts: [["originalReceipt", "\u539F\u59CB\u6536\u4EF6\u65E5\uFF08\u8865\u4EF6\u4E0D\u91CD\u7F6E\uFF09"], ["identityNeeded", "\u8EAB\u4EFD\u8865\u4EF6\u5FC5\u8981\u6027\uFF08EDPB 01/2022\uFF09"], ["right", "\u4E3B\u5F20\u6743\u5229\uFF08Art.15\u201322\uFF09"], ["exemption", "\u8C41\u514D/\u62D2\u7EDD\u4F9D\u636E"], ["exportSource", "\u5B9E\u9645\u6301\u6709\u7CFB\u7EDF\u5BFC\u51FA\u6765\u6E90"]],
+    draft: [["monthDeadline", "\u4E00\u4E2A\u6708\u671F\u9650\uFF08\u670D\u52A1\u7AEF\u6309\u65E5\u5386\u6708\u8BA1\u7B97\uFF09"], ["extensionNotice", "\u5EF6\u957F\u544A\u77E5\uFF08\u9996\u6708\u5185\uFF09"], ["outcome", "\u5904\u7406\u7ED3\u679C"]],
+    required: ["originalReceipt", "right"],
+    citations: "GDPR Art.12/15\u201322\uFF1BEDPB Guidelines 01/2022\uFF1BReg (EEC) No 1182/71"
+  },
+  "gdpr-dpia": {
+    group: "GDPR",
+    label: "GDPR DPIA \u9608\u503C\u5224\u5B9A\u4E0E\u8D77\u8349\uFF08Art.35\uFF09",
+    facts: [["thresholdRoutes", "WP248/Art.35(3) \u9608\u503C\u679D"], ["nationalList", "\u6210\u5458\u56FD\u76D1\u7BA1\u9ED1\u540D\u5355"], ["criteria9", "\u4E5D\u51C6\u5219\u9010\u9879"]],
+    draft: [["pillars4", "Art.35(7) \u56DB\u6BB5\u8349\u7A3F"], ["DPO", "DPO \u610F\u89C1"], ["consultation", "Art.36 \u4E8B\u524D\u54A8\u8BE2\u5224\u5B9A"], ["residualRisk", "\u5269\u4F59\u98CE\u9669"]],
+    required: ["thresholdRoutes"],
+    citations: "GDPR Art.35(3)/35(7)/36\uFF1BWP248"
+  },
+  "eu-ai-act-triage": {
+    group: "EU AI Act",
+    label: "EU AI Act \u516B\u95EE\u5206\u6D41\uFF08Reg (EU) 2024/1689\uFF09",
+    facts: [["systemPurpose", "\u7CFB\u7EDF\u7528\u9014"], ["definition", "\u662F\u5426 AI \u7CFB\u7EDF\uFF08Art.3(1)\uFF09"], ["prohibitions", "\u7981\u6B62\u884C\u4E3A\u6838\u5BF9\uFF08Art.5\uFF09"], ["highRisk", "\u9AD8\u98CE\u9669\uFF08Annex I/III\uFF09"], ["GPAI", "\u901A\u7528\u76EE\u7684\u6A21\u578B\uFF08Chapter V\uFF09"], ["transparency", "\u900F\u660E\u4E49\u52A1\uFF08Art.50\uFF09"], ["operator", "\u8FD0\u8425\u8005\u89D2\u8272\uFF08provider/deployer \u7B49\uFF09"], ["Article25", "Art.25 \u91CD\u8BA4\u5B9A"], ["FRIA", "\u57FA\u672C\u6743\u5229\u5F71\u54CD\u8BC4\u4F30\uFF08Art.27\uFF09"]],
+    draft: [["dateMap", "\u4E49\u52A1\u56FE\u4E0E\u671F\u9650\uFF08\u6309\u5206\u6790\u65E5\u91CD\u7B97\u4FDD\u5386\u53F2\uFF09"]],
+    required: ["definition"],
+    citations: "Reg (EU) 2024/1689 Art.3(1)/5/6+Annex I/III/Ch.V/50/25/27"
+  },
+  "nis2-compliance-triage": {
+    group: "NIS2",
+    label: "NIS2 \u8303\u56F4\u4E0E\u4E49\u52A1\u5206\u8BCA\uFF08Directive (EU) 2022/2555\uFF09",
+    facts: [["memberState", "\u6210\u5458\u56FD"], ["transposition", "\u8F6C\u7F6E\u72B6\u6001\uFF08\u7F6E\u524D\u5F85\u67E5\uFF09"], ["sector", "\u884C\u4E1A\uFF08Annex I/II\uFF09"], ["size", "\u89C4\u6A21\uFF08\u4EBA\u6570/\u8425\u4E1A\u989D\uFF09"], ["essentialOrImportant", "essential/important"], ["measures10", "Art.21(2) \u5341\u9879\u63AA\u65BD"], ["awareness", "\u4E8B\u4EF6\u77E5\u6089\u65F6\u523B"], ["parallelClocks", "\u5E76\u884C\u65F6\u949F\uFF08NIS2 \u4E0E GDPR \u72EC\u7ACB\uFF09"]],
+    draft: [["management", "\u7BA1\u7406\u5C42\u4E49\u52A1\u4E0E\u7F5A\u5219\uFF08Art.20/34\uFF09"]],
+    required: ["memberState", "sector"],
+    citations: "NIS2 Art.2+Annex I/II\u300121(2)\u300123\u300120\u300134"
+  }
+};
+var complianceGroupOf = (framework) => framework.startsWith("pipl") ? "PIPL" : framework.startsWith("gdpr") ? "GDPR" : framework === "eu-ai-act-triage" ? "EU AI Act" : "NIS2";
+function CompliancePanel({ projectId, caseId }) {
+  const [rows, setRows] = useState([]), [framework, setFramework] = useState(""), [selected, setSelected] = useState(null);
+  const [wizard, setWizard] = useState(null), [editing, setEditing] = useState(null), [confirmSend, setConfirmSend] = useState(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async () => {
+    const q = new URLSearchParams({ caseId: caseId || "" });
+    if (framework) q.set("framework", framework);
+    const value = await api("/compliance/matters?" + q);
+    setRows(value.matters);
+  };
+  const open = async (id) => {
+    const value = await api("/compliance/matters/item?id=" + encodeURIComponent(id));
+    setSelected(value.matter);
+    setEditing(null);
+    setConfirmSend(null);
+  };
+  useEffect(() => {
+    run(refresh);
+  }, [framework]);
+  const groups = ["PIPL", "GDPR", "EU AI Act", "NIS2"];
+  const wizardFields = wizard ? [...COMPLIANCE_METHOD_FIELDS[wizard.framework].facts, ...COMPLIANCE_METHOD_FIELDS[wizard.framework].draft] : [];
+  const wizardStep = wizardFields[wizard?.step];
+  const show = (matter) => setSelected(matter);
+  const saveWizard = () => run(async () => {
+    const value = await api("/compliance/matters", { framework: wizard.framework, title: wizard.title, caseId: caseId || "", facts: wizard.facts, draft: wizard.draft, createdBy: wizard.createdBy || "" });
+    setWizard(null);
+    show(value.matter);
+    await refresh();
+    setNotice("\u5408\u89C4\u4E8B\u9879\u5DF2\u5EFA\u7ACB\uFF1B\u7F3A\u5173\u952E\u4E8B\u5B9E\u5904\u4EE5\u7F3A\u53E3\u5361\u4FDD\u7559\uFF0C\u4E0D\u7ED9\u7ED3\u8BBA\u3002");
+  });
+  const saveEdit = () => run(async () => {
+    try {
+      const value = await api("/compliance/matters/update", { id: editing.id, expectedRevision: editing.revision, facts: editing.facts, draft: editing.draft, decision: editing.decision });
+      show(value.matter);
+      setEditing(null);
+      await refresh();
+      setNotice(value.matter.toVerify ? "\u5DF2\u4FDD\u5B58\uFF1B\u5B58\u5728 [TO VERIFY] \u5F85\u6838\u9879\uFF0C\u4E0D\u80FD\u6807\u8BB0\u5DF2\u51B3\u5B9A/\u5DF2\u5916\u53D1\u3002" : "\u5DF2\u4FDD\u5B58\u3002");
+    } catch (e) {
+      if (e.payload?.code === "revision_conflict") setError(e.message + "\uFF08\u5F53\u524D\u8868\u5355\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u5237\u65B0\u6838\u5BF9\u540E\u518D\u63D0\u4EA4\uFF09");
+      else throw e;
+    }
+  });
+  const mark = (state) => run(async () => {
+    const value = await api("/compliance/matters/update", { id: selected.id, expectedRevision: selected.revision, decision: { state, by: selected.decision?.by || "", note: selected.decision?.note || "" } });
+    show(value.matter);
+    setConfirmSend(null);
+    await refresh();
+    setNotice(state === "sent" ? "\u5DF2\u767B\u8BB0\u4E3A\u4EBA\u5DE5\u5916\u53D1\uFF1B\u53D1\u9001\u6CBF\u73B0\u90AE\u4EF6\u786E\u8BA4\u6D41\uFF0C\u7CFB\u7EDF\u4E0D\u81EA\u52A8\u5916\u53D1\u3002" : "\u5DF2\u767B\u8BB0\u4EBA\u5DE5\u51B3\u5B9A\u3002");
+  });
+  const download = () => run(async () => {
+    const value = await api("/compliance/matters/export?" + new URLSearchParams({ caseId: caseId || "", ...framework ? { framework } : {} })), bytes = Uint8Array.from(atob(value.base64), (c) => c.charCodeAt(0)), url = URL.createObjectURL(new Blob([bytes], { type: value.contentType })), a = document.createElement("a");
+    a.href = url;
+    a.download = value.filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    setNotice(`\u5DF2\u5BFC\u51FA ${value.count} \u6761\u5408\u89C4\u4E8B\u9879\u6570\u636E\uFF08JSON\uFF09\uFF1B\u6587\u4E66\u751F\u6210\u7531 docs \u63D2\u4EF6\u5904\u7406\u3002`);
+  });
+  const fieldRow = (key, [name, tip], value, onChange) => h("label", { key, style: { display: "grid", gap: 4, marginBottom: 10 } }, h("span", null, name, COMPLIANCE_METHOD_FIELDS[framework || wizard?.framework]?.required.includes(key) ? " *" : ""), h("textarea", { "aria-label": name, rows: 2, value: value || "", onChange, style: { ...control, width: "100%", boxSizing: "border-box" } }), h("small", { style: { color: color.muted } }, "\u6CD5\u6E90\uFF1A" + tip, (value || "").includes("[TO VERIFY]") ? " \xB7 \u2691 TO VERIFY \u5F85\u6838" : ""));
+  return h(
+    "section",
+    { "data-compliance-panel": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h("h2", null, "\u5408\u89C4\u4E8B\u9879\uFF08PIPL / GDPR / EU AI Act / NIS2\uFF09"), h("div", { className: "nonlit-actions" }, button("\u5BFC\u51FA\u4E8B\u9879\u6570\u636E", download, busy), wizard && !wizard.hidden ? null : button(wizard ? "\u7EE7\u7EED\u672A\u5B8C\u6210\u7684\u65B0\u5EFA\u5411\u5BFC" : "\u65B0\u5EFA\u5408\u89C4\u4E8B\u9879", () => {
+      if (wizard) {
+        setWizard({ ...wizard, hidden: false });
+        return;
+      }
+      setEditing(null);
+      setWizard({ framework: "pipl-cross-border-triage", title: "", createdBy: "", step: 0, facts: {}, draft: {} });
+    }, busy, { style: primaryControl }))),
+    h("p", { className: "nonlit-muted" }, "\u6309\u539F\u65B9\u6CD5 SKILL \u8D44\u4EA7\u9010\u6B65\u95EE\u4E8B\u5B9E\uFF1B\u6BCF\u5B57\u6BB5\u5E26\u6CD5\u6E90\u5F15\u7528\uFF0C[TO VERIFY] \u5F85\u6838\u4E0D\u95ED\u5408\u7ED3\u8BBA\u3002\u4E0D\u81EA\u52A8\u5916\u53D1\u3001\u4E0D\u81EA\u52A8\u4E0B\u7ED3\u8BBA\uFF1B\u6587\u4E66\u7531 docs \u751F\u6210\u3002"),
+    error && h("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h("p", { role: "status" }, notice),
+    wizard && !wizard.hidden ? h(
+      "form",
+      { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveWizard();
+      } },
+      h("div", { className: "nonlit-fields" }, h("label", null, "\u65B9\u6CD5", h("select", { "aria-label": "\u5408\u89C4\u65B9\u6CD5", value: wizard.framework, onChange: (e) => setWizard({ ...wizard, framework: e.target.value, step: 0, facts: {}, draft: {} }) }, Object.entries(COMPLIANCE_METHOD_FIELDS).map(([key, spec]) => h("option", { key, value: key }, complianceGroupOf(key) + " \xB7 " + spec.label)))), h("label", null, "\u4E8B\u9879\u6807\u9898", h("input", { "aria-label": "\u4E8B\u9879\u6807\u9898", required: true, value: wizard.title, onChange: (e) => setWizard({ ...wizard, title: e.target.value }) })), h("label", null, "\u7ECF\u529E\u4EBA", h("input", { "aria-label": "\u7ECF\u529E\u4EBA", value: wizard.createdBy, onChange: (e) => setWizard({ ...wizard, createdBy: e.target.value }) }))),
+      wizardStep && h(
+        "div",
+        { style: { border: "1px solid var(--ds-border)", padding: 14, margin: "14px 0" } },
+        h("p", { className: "nonlit-muted" }, `\u5411\u5BFC\u7B2C ${wizard.step + 1}/${wizardFields.length} \u6B65\uFF1A${wizard.step < COMPLIANCE_METHOD_FIELDS[wizard.framework].facts.length ? "\u4E8B\u5B9E" : "\u5224\u65AD\u8349\u7A3F"}\u5B57\u6BB5\uFF1B\u7559\u7A7A\u4FDD\u7559\u4E3A\u7F3A\u53E3\uFF0C\u4E0D\u95ED\u5408\u7ED3\u8BBA\u3002`),
+        fieldRow(wizardStep[0], wizardStep, (wizard.step < COMPLIANCE_METHOD_FIELDS[wizard.framework].facts.length ? wizard.facts : wizard.draft)[wizardStep[0]], (e) => {
+          const bucket = wizard.step < COMPLIANCE_METHOD_FIELDS[wizard.framework].facts.length ? "facts" : "draft";
+          setWizard({ ...wizard, [bucket]: { ...wizard[bucket], [wizardStep[0]]: e.target.value } });
+        }),
+        h("div", { className: "nonlit-actions" }, button("\u4E0A\u4E00\u6B65", () => setWizard({ ...wizard, step: Math.max(0, wizard.step - 1) }), busy || wizard.step === 0), wizard.step < wizardFields.length - 1 ? button("\u4E0B\u4E00\u6B65", () => setWizard({ ...wizard, step: wizard.step + 1 }), busy) : null)
+      ),
+      h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u5408\u89C4\u4E8B\u9879"), button("\u6682\u5B58\u5E76\u8FD4\u56DE", () => setWizard({ ...wizard, hidden: true }), busy), button("\u653E\u5F03\u5411\u5BFC", () => {
+        setWizard(null);
+        setNotice("\u5411\u5BFC\u5DF2\u653E\u5F03\uFF0C\u672A\u5EFA\u7ACB\u4E8B\u9879\u3002");
+      }, busy))
+    ) : editing ? h(
+      "form",
+      { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveEdit();
+      } },
+      h("h3", null, "\u7F16\u8F91\uFF1A" + editing.title),
+      [...COMPLIANCE_METHOD_FIELDS[editing.framework].facts, ...COMPLIANCE_METHOD_FIELDS[editing.framework].draft].map((pair) => {
+        const isFact = COMPLIANCE_METHOD_FIELDS[editing.framework].facts.some((f) => f[0] === pair[0]);
+        return fieldRow(pair[0], pair, (isFact ? editing.facts : editing.draft)[pair[0]], (e) => {
+          if (isFact) setEditing({ ...editing, facts: { ...editing.facts, [pair[0]]: e.target.value } });
+          else setEditing({ ...editing, draft: { ...editing.draft, [pair[0]]: e.target.value } });
+        });
+      }),
+      h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u4FEE\u6539\uFF08\u7248\u672C\u6838\u5BF9\uFF09"), button("\u53D6\u6D88\u7F16\u8F91", () => setEditing(null), busy))
+    ) : selected ? h(
+      "div",
+      null,
+      h("div", { className: "nonlit-actions" }, button("\u8FD4\u56DE\u4E8B\u9879\u5217\u8868", () => {
+        setSelected(null);
+        setConfirmSend(null);
+      }, busy), button("\u7F16\u8F91\u4E8B\u9879", () => setEditing({ ...selected, facts: { ...selected.facts }, draft: { ...selected.draft }, decision: { ...selected.decision } }), busy)),
+      h("h3", null, selected.title),
+      h("p", { className: "nonlit-muted" }, `${complianceGroupOf(selected.framework)} \xB7 ${COMPLIANCE_METHOD_FIELDS[selected.framework]?.label || selected.framework} \xB7 \u7248\u672C r${selected.revision} \xB7 ${selected.createdBy || "\u7ECF\u529E\u4EBA\u672A\u767B\u8BB0"}`),
+      selected.computed?.breachDeadline && h("p", null, `72h \u65F6\u949F\uFF1A\u81EA\u77E5\u6089 ${selected.computed.breachDeadline.awareness} \u2192 \u671F\u9650 ${selected.computed.breachDeadline.deadline}\uFF08${selected.computed.breachDeadline.basis}\uFF09`),
+      selected.computed?.monthDeadline && h("p", null, `\u4E00\u4E2A\u6708\u671F\u9650\uFF1A${selected.computed.monthDeadline.deadline}\uFF08${selected.computed.monthDeadline.basis}\uFF09`, selected.computed.extensionDeadline ? `\uFF1B\u6700\u8FDF\u5EF6\u957F\u81F3 ${selected.computed.extensionDeadline.deadline}` : ""),
+      selected.gaps.length ? h("div", { role: "note", "aria-label": "\u7F3A\u53E3\u5361", style: { border: "1px solid var(--ds-danger)", padding: 12, margin: "12px 0" } }, h("strong", null, "\u7F3A\u53E3\uFF08\u4E0D\u95ED\u5408\u7ED3\u8BBA\uFF09\uFF1A"), h("p", null, selected.gaps.join("\u3001") + " \u672A\u6838\u5B9E\uFF1B\u8865\u9F50\u4E8B\u5B9E\u524D\u4E0D\u7ED9\u7ED3\u8BBA\u3001\u4E0D\u542F\u52A8\u65F6\u949F\u3002")) : h("p", { className: "nonlit-muted" }, "\u5173\u952E\u4E8B\u5B9E\u5DF2\u9F50\u3002"),
+      selected.toVerify && h("p", { role: "note", style: { color: color.danger } }, "\u2691 \u5B58\u5728 [TO VERIFY] \u5F85\u6838\u9879\uFF1A\u4E0D\u80FD\u6807\u8BB0\u5DF2\u51B3\u5B9A/\u5DF2\u5916\u53D1\u3002"),
+      [...COMPLIANCE_METHOD_FIELDS[selected.framework].facts, ...COMPLIANCE_METHOD_FIELDS[selected.framework].draft].map((pair) => {
+        const isFact = COMPLIANCE_METHOD_FIELDS[selected.framework].facts.some((f) => f[0] === pair[0]);
+        const value = (isFact ? selected.facts : selected.draft)[pair[0]];
+        return h("div", { key: pair[0], style: { padding: "8px 0", borderBottom: "1px solid var(--ds-border)" } }, h("strong", null, pair[1] + "\uFF1A"), h("span", { style: { whiteSpace: "pre-wrap" } }, value || "\uFF08\u7559\u7A7A\u2014\u2014" + (selected.gaps.includes(pair[0]) ? "\u7F3A\u53E3" : "\u672A\u767B\u8BB0") + "\uFF09"), h("small", { style: { display: "block", color: color.muted } }, "\u6CD5\u6E90\uFF1A" + pair[1].match(/（([^）]+)）|（(.+)）$/)?.slice(1).filter(Boolean).join("") || "\u89C1\u65B9\u6CD5\u5361"), value && value.includes("[TO VERIFY]") && h("span", { style: { color: color.danger } }, " \u2691 TO VERIFY"));
+      }),
+      h("p", { className: "nonlit-muted" }, "\u4EBA\u5DE5\u6838\u9500\uFF1A"),
+      h(
+        "div",
+        { className: "nonlit-actions" },
+        button(selected.decision?.state === "decided" ? "\u5DF2\u51B3\u5B9A\uFF08r" + selected.revision + "\uFF09" : "\u6807\u8BB0\u5DF2\u51B3\u5B9A", () => mark("decided"), busy || selected.toVerify),
+        selected.decision?.state === "sent" ? h("span", null, "\u5DF2\u767B\u8BB0\u4EBA\u5DE5\u5916\u53D1\uFF1Bdraft\u2260\u5DF2\u901A\u77E5\u2260\u5DF2\u9605\uFF0C\u56DE\u6267\u4EE5\u90AE\u4EF6\u4EFB\u52A1\u4E3A\u51C6\u3002") : button("\u6807\u8BB0\u5DF2\u5916\u53D1", () => setConfirmSend(true), busy || selected.toVerify),
+        selected.decision?.note && h("span", { className: "nonlit-muted" }, "\u5907\u6CE8\uFF1A" + selected.decision.note)
+      ),
+      confirmSend && h("div", { role: "dialog", "aria-label": "\u786E\u8BA4\u5DF2\u5916\u53D1", style: { border: "1px solid var(--ds-accent)", padding: 12, marginTop: 10 } }, h("p", null, "\u786E\u8BA4\u8BE5\u4E8B\u9879\u7684\u4EBA\u5DE5\u5916\u53D1\u5DF2\u5B8C\u6210\uFF1F\u53D1\u9001\u6CBF\u73B0\u90AE\u4EF6\u786E\u8BA4/\u961F\u5217\u884C\u4E3A\uFF0C\u7CFB\u7EDF\u4E0D\u4EE3\u53D1\u3002"), h("div", { className: "nonlit-actions" }, button("\u786E\u8BA4\u767B\u8BB0\u5DF2\u5916\u53D1", () => mark("sent"), busy, { style: primaryControl }), button("\u53D6\u6D88", () => setConfirmSend(null), busy))),
+      selected.decision?.state === "decided" && !["sent"].includes(selected.decision.state) && h("p", { className: "nonlit-muted" }, "\u5DF2\u51B3\u5B9A\u4E8B\u9879\u5C1A\u672A\u5916\u53D1\uFF1B\u5916\u53D1\u9700\u53E6\u884C\u4EBA\u5DE5\u786E\u8BA4\u3002")
+    ) : h(
+      "div",
+      null,
+      h("div", { className: "nonlit-actions" }, h("select", { "aria-label": "\u6309\u6846\u67B6\u7B5B\u9009\u5408\u89C4\u4E8B\u9879", value: framework, onChange: (e) => setFramework(e.target.value), style: control }, h("option", { value: "" }, "\u5168\u90E8\u6846\u67B6"), groups.map((g) => h("option", { key: g, value: g }, g)))),
+      rows.length ? h("table", { "aria-label": "\u5408\u89C4\u4E8B\u9879\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 12 } }, h("thead", null, h("tr", null, ["\u4E8B\u9879 / \u65B9\u6CD5", "\u6846\u67B6 / \u7248\u672C", "\u7F3A\u53E3\u4E0E\u5F85\u6838", "\u4EBA\u5DE5\u51B3\u5B9A"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, rows.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, button(row.title, () => run(() => open(row.id)), busy), h("div", { className: "nonlit-muted" }, COMPLIANCE_METHOD_FIELDS[row.framework]?.label || row.framework)), h("td", { style: leadCell }, complianceGroupOf(row.framework), h("div", { className: "nonlit-muted" }, "r" + row.revision)), h("td", { style: leadCell }, row.gaps.length ? "\u7F3A\u53E3\uFF1A" + row.gaps.join("\u3001") : "\u5173\u952E\u4E8B\u5B9E\u5DF2\u9F50", row.toVerify && h("div", { style: { color: color.danger } }, "\u2691 TO VERIFY")), h("td", { style: leadCell }, { decided: "\u5DF2\u51B3\u5B9A", sent: "\u5DF2\u767B\u8BB0\u5916\u53D1" }[row.decision?.state] || "\u672A\u6838\u9500"))))) : h("p", { className: "nonlit-muted" }, "\u5F53\u524D\u8303\u56F4\u8FD8\u6CA1\u6709\u5408\u89C4\u4E8B\u9879\uFF0C\u70B9\u51FB\u201C\u65B0\u5EFA\u5408\u89C4\u4E8B\u9879\u201D\u6309\u65B9\u6CD5\u9010\u6B65\u767B\u8BB0\u3002")
+    )
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {

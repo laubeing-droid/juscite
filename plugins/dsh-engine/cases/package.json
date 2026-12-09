@@ -19,6 +19,7 @@
     "leads.js",
     "consultations.js",
     "nonlit.js",
+    "compliance.js",
     "contract-reviews.js",
     "contacts.js",
     "mail.js",

@@ -93,6 +93,7 @@ import { mountCaseWorkbench, mountCaseDashboard } from './workbench.js'
 import { mountLeadWorkspace } from './leads.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
+import { createComplianceService, mountCompliance } from './compliance.js'
 import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
@@ -219,6 +220,7 @@ export function apply(ctx, config) {
   const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources,intakeSources:intake.notificationSources})
   mountCaseDashboard(ctx,registry,leads)
   mountConsultations(ctx, registry)
+  mountCompliance(ctx, createComplianceService({ cases: registry.cases }))
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)

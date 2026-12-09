@@ -389,3 +389,147 @@ print(json.dumps({'ok': ok['ok']}, ensure_ascii=False))
     if (rig) await rig.close();
   }
 });
+
+// P02-W13 合规分诊与事件应对族（PIPL/GDPR/EU AI Act/NIS2 原方法资产接入案件页）。
+section('P02-W13', '合规分诊与事件应对族（九方法 SKILL 资产 + compliance_matters + CAS + 时钟计算）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' });
+  try {
+    // ① 九类合成事项逐类新建，缺关键事实留空提交 → 全部建成且各出缺口卡（缺口而非结论）
+    const nine = ['pipl-cross-border-triage', 'pipl-impact-assessment', 'pipl-incident-notification',
+      'pipl-individual-rights-requests', 'gdpr-breach-notification', 'gdpr-data-subject-requests',
+      'gdpr-dpia', 'eu-ai-act-triage', 'nis2-compliance-triage'];
+    const created = {};
+    for (const framework of nine) {
+      const res = await rig.request('/compliance/matters', { framework, title: '合成·' + framework, facts: {}, draft: {}, createdBy: '合成律师' });
+      assert.equal(res.status, 200, `新建 ${framework} 成功：${JSON.stringify(res.body).slice(0, 160)}`);
+      created[framework] = res.body.matter;
+    }
+    assert.ok(Object.values(created).every((m) => m.gaps.length >= 1), `缺关键事实留空提交 → 每类出缺口卡（${JSON.stringify(Object.fromEntries(Object.entries(created).map(([k, m]) => [k, m.gaps]))).slice(0, 220)}）`);
+    assert.equal(created['pipl-cross-border-triage'].decision.state, '', '新建默认未核销未外发（人工决定留空）');
+
+    // ② PIPL 出境：缺 CIIO/人数时给 path 结论 → 具名拒绝（缺口卡而非结论；不选路径）
+    const noPath = await rig.request('/compliance/matters', { framework: 'pipl-cross-border-triage', title: '合成·缺事实', facts: {}, draft: { path: '安全评估' } });
+    assert.ok(noPath.status === 400 && noPath.body.code === 'invalid_request' && /CIIO|annualCount/.test(noPath.body.message), `缺 CIIO/人数不许给 path 结论（got ${noPath.status} ${noPath.body.message}）`);
+
+    // ③ PIPL 出境阈值两侧组合逐枝落库：9.99 万/100 万+1、敏感 9,999/10,000 边界
+    const combos = [
+      { title: '合成·非CIIO 9.99万', facts: { CIIO: 'no', sensitive: 'no', important: 'no', annualCount: '99999', sourceAsOf: '合成 2026-12-09 官方文本待核' }, draft: { path: '出境规定 Art.8 标准合同或认证', Art39: '待办：Art.39 告知+单独同意', Art55: '待办：Art.55(4) PIPIA' } },
+      { title: '合成·非CIIO 100万+1', facts: { CIIO: 'no', sensitive: 'no', important: 'no', annualCount: '1000001', sourceAsOf: '合成 2026-12-09' }, draft: { path: 'PIPL Art.40+出境规定 Art.7 安全评估', Art39: '待办：告知+单独同意', Art55: '待办：PIPIA' } },
+      { title: '合成·敏感 9999', facts: { CIIO: 'no', sensitive: 'yes', important: 'no', annualCount: '9999', sourceAsOf: '合成' }, draft: { path: 'Art.8 标准合同（敏感<1万）', Art39: '待办', Art55: '待办' } },
+      { title: '合成·敏感 10000', facts: { CIIO: 'no', sensitive: 'yes', important: 'no', annualCount: '10000', sourceAsOf: '合成' }, draft: { path: 'Art.7 安全评估（敏感≥1万）', Art39: '待办', Art55: '待办' } },
+    ];
+    for (const combo of combos) {
+      const res = await rig.request('/compliance/matters', { framework: 'pipl-cross-border-triage', ...combo });
+      assert.ok(res.status === 200 && res.body.matter.gaps.length === 0 && res.body.matter.draft.Art39 && res.body.matter.draft.Art55, `阈值组合「${combo.title}」逐枝落库且 Art39/55 待办保留（got ${JSON.stringify(res.body).slice(0, 160)}）`);
+    }
+
+    // ④ PIPL 事件仅可能泄露也进树；缺主管部门 → 缺口且 notices 结论被拒；PIPL 无自动时钟（不自动填 72h）
+    const mayOnly = await rig.request('/compliance/matters', { framework: 'pipl-incident-notification', title: '合成·可能泄露', facts: { occurredOrMay: 'may（合成：仅可能发生）', type: '合成：误发邮件' }, draft: {} });
+    assert.ok(mayOnly.status === 200 && mayOnly.body.matter.gaps.includes('authority'), `仅可能泄露进树且缺主管部门出缺口（got ${JSON.stringify(mayOnly.body).slice(0, 160)}）`);
+    const noAuthority = await rig.request('/compliance/matters/update', { id: mayOnly.body.matter.id, expectedRevision: mayOnly.body.matter.revision, draft: { notices: '部门通知草稿' } });
+    assert.ok(noAuthority.status === 400 && /authority/.test(noAuthority.body.message), `缺主管部门不许闭合 notices 草稿（got ${noAuthority.status} ${noAuthority.body.message}）`);
+    assert.equal(mayOnly.body.matter.computed, null, 'PIPL 方法无自动时钟（不自动填 72h）');
+    const withAuthority = await rig.request('/compliance/matters/update', { id: mayOnly.body.matter.id, expectedRevision: mayOnly.body.matter.revision, facts: { authority: '合成：省网信部门' }, draft: { notices: '部门+个人通知草稿', internalRecord: '内部记录' } });
+    assert.equal(withAuthority.status, 200, `补主管部门后两草稿+内部记录落库（${JSON.stringify(withAuthority.body).slice(0, 120)}）`);
+
+    // ⑤ GDPR 泄露：awareness+72h 按 awareness 而非事故日；跨时区同一绝对时刻；超时仍出迟延草稿不静默删
+    const breachA = await rig.request('/compliance/matters', { framework: 'gdpr-breach-notification', title: '合成·跨时区泄露A', facts: { incident: 'confidentiality（合成：事故发生于 awareness 前 24h）', awareness: '2026-12-01T10:00:00+08:00', timezone: '+08:00', risk: 'high' }, draft: { Article33: '迟延通知草稿：超 72h 迟延原因——awareness 后内部升级耗时（合成）', Article34: '高风险沟通草稿', phases: '分阶段：先概述后补充', register: '内部登记：事实/影响/补救' } });
+    assert.ok(breachA.status === 200 && breachA.body.matter.computed?.breachDeadline?.deadline === '2026-12-04T02:00:00.000Z', `awareness+72h 按 awareness 绝对时刻起算（got ${JSON.stringify(breachA.body.matter.computed)}）`);
+    const breachB = await rig.request('/compliance/matters', { framework: 'gdpr-breach-notification', title: '合成·跨时区泄露B', facts: { incident: 'confidentiality', awareness: '2026-12-01T02:00:00Z', timezone: 'UTC', risk: 'high' }, draft: { Article33: '同绝对时刻', Article34: '', phases: '', register: '', actualReceipt: '' } });
+    assert.equal(breachB.body.matter.computed?.breachDeadline?.deadline, breachA.body.matter.computed.breachDeadline.deadline, '跨时区（+08:00 与 Z）同一绝对时刻 deadline');
+    const breachRead = await rig.request('/compliance/matters/item?id=' + encodeURIComponent(breachA.body.matter.id));
+    assert.ok(breachRead.body.matter.draft.Article33.includes('迟延原因') && breachRead.body.matter.draft.register, '超时仍出迟延原因草稿且事件/内部记录不被静默删');
+
+    // ⑥ GDPR 权利：一月期限按日历月（1月31收件→2月末，闰/非闰），双请求两事项期限独立
+    const leap = await rig.request('/compliance/matters', { framework: 'gdpr-data-subject-requests', title: '合成·闰年1月31收件', facts: { originalReceipt: '2024-01-31', right: 'Art.17 删除', identityNeeded: '身份已核', exportSource: '' }, draft: {} });
+    const nonLeap = await rig.request('/compliance/matters', { framework: 'gdpr-data-subject-requests', title: '合成·非闰年1月31收件', facts: { originalReceipt: '2023-01-31', right: 'Art.15 查阅复制', identityNeeded: '', exportSource: '' }, draft: {} });
+    assert.ok(leap.body.matter.computed?.monthDeadline?.deadline === '2024-02-29' && /1182\/71/.test(leap.body.matter.computed.monthDeadline.basis), `闰年 1-31 → 2-29 且留依据（got ${JSON.stringify(leap.body.matter.computed)}）`);
+    assert.ok(nonLeap.body.matter.computed?.monthDeadline?.deadline === '2023-02-28' && leap.body.matter.id !== nonLeap.body.matter.id && leap.body.matter.computed.monthDeadline.deadline !== nonLeap.body.matter.computed.monthDeadline.deadline, '非闰年 1-31 → 2-28；双请求两事项期限独立');
+    const ordinary = await rig.request('/compliance/matters', { framework: 'gdpr-data-subject-requests', title: '合成·普通日收件', facts: { originalReceipt: '2026-04-15', right: 'Art.20 可携' }, draft: {} });
+    assert.equal(ordinary.body.matter.computed?.monthDeadline?.deadline, '2026-05-15', '普通日按日历月对应日（不默认+30）');
+
+    // ⑦ DPIA 阈值边缘：thresholdRoutes 缺 → 缺口保 gap 不闭合；补齐后四段/咨询落库
+    const dpia = await rig.request('/compliance/matters', { framework: 'gdpr-dpia', title: '合成·DPIA边缘', facts: { criteria9: '合成：九准则中 2 项命中待核' }, draft: {} });
+    assert.ok(dpia.status === 200 && dpia.body.matter.gaps.includes('thresholdRoutes'), `DPIA 缺阈值枝出缺口不输出 not required（got ${JSON.stringify(dpia.body).slice(0, 160)}）`);
+    const dpiaFull = await rig.request('/compliance/matters/update', { id: dpia.body.matter.id, expectedRevision: dpia.body.matter.revision, facts: { thresholdRoutes: '合成：Art.35(3) 系统性评估命中', nationalList: '合成：成员国名单待核' }, draft: { pillars4: '四段草稿', DPO: 'DPO 建议：进行 DPIA', consultation: '高剩余风险→Art.36 事前咨询待办', residualRisk: '中' } });
+    assert.ok(dpiaFull.status === 200 && dpiaFull.body.matter.draft.consultation.includes('Art.36'), 'DPIA 补阈值后 36 咨询判定与草稿落库');
+
+    // ⑧ AI Act 八问部分未知：[TO VERIFY] → 待核旗；TO VERIFY 时禁止已决定/已外发终态；消除后可核销
+    const aiact = await rig.request('/compliance/matters', { framework: 'eu-ai-act-triage', title: '合成·AI Act 八问', facts: { systemPurpose: '合成：招聘筛选', definition: '[TO VERIFY] 是否 Art.3(1) AI 系统', prohibitions: '', highRisk: '', GPAI: '', transparency: '', operator: 'deployer（合成）', Article25: '', FRIA: '' }, draft: {} });
+    assert.ok(aiact.status === 200 && aiact.body.matter.toVerify === true, `AI Act 部分未知 → TO VERIFY 旗（got ${JSON.stringify(aiact.body.matter.toVerify)}）`);
+    const bannedSent = await rig.request('/compliance/matters/update', { id: aiact.body.matter.id, expectedRevision: aiact.body.matter.revision, decision: { state: 'sent', by: '合成', note: '' } });
+    const bannedDecided = await rig.request('/compliance/matters/update', { id: aiact.body.matter.id, expectedRevision: aiact.body.matter.revision, decision: { state: 'decided', by: '合成', note: '' } });
+    assert.ok(bannedSent.status === 400 && bannedDecided.status === 400 && /TO VERIFY/.test(bannedSent.body.message), `TO VERIFY 未消除禁标已决定/已外发（sent ${bannedSent.status} / decided ${bannedDecided.status}：${bannedSent.body.message}）`);
+    const cleared = await rig.request('/compliance/matters/update', { id: aiact.body.matter.id, expectedRevision: aiact.body.matter.revision, facts: { definition: 'Art.3(1) 属 AI 系统（合成已核）' }, draft: { dateMap: '义务图：高嫌疑转人工全分析待办' } });
+    assert.ok(cleared.status === 200 && cleared.body.matter.toVerify === false, '消除 TO VERIFY 后旗清空');
+    const decided = await rig.request('/compliance/matters/update', { id: aiact.body.matter.id, expectedRevision: cleared.body.matter.revision, decision: { state: 'decided', by: '合成律师', note: '人工复核后决定' } });
+    assert.ok(decided.status === 200 && decided.body.matter.decision.state === 'decided', '消除待核后人工已决定可登记');
+
+    // ⑨ NIS2 行业范围模糊：sector 缺 → 缺口；补齐后义务草稿落库
+    const nis2 = await rig.request('/compliance/matters', { framework: 'nis2-compliance-triage', title: '合成·NIS2模糊', facts: { memberState: 'DE（合成）', transposition: '待查（未核转置文本，不显示已生效）', size: '250人以上' }, draft: {} });
+    assert.ok(nis2.status === 200 && nis2.body.matter.gaps.includes('sector'), `NIS2 行业模糊出缺口（got ${JSON.stringify(nis2.body.matter.gaps)}）`);
+    const nis2Full = await rig.request('/compliance/matters/update', { id: nis2.body.matter.id, expectedRevision: nis2.body.matter.revision, facts: { sector: 'Annex I 能源（合成）', measures10: '十措施：2 项实施/3 项部分/5 项 unknown（不强制判零）', awareness: '', parallelClocks: '与 GDPR 时钟独立' }, draft: { management: 'Art.20 管理层义务+Art.34 罚则上限待转置核' } });
+    assert.ok(nis2Full.status === 200 && nis2Full.body.matter.draft.management, 'NIS2 补齐后管理层义务草稿落库');
+
+    // ⑩ 工具面：compliance_matter_update 登记 + 实调一次 CAS 更新
+    assert.ok(rig.names.includes('compliance_matter_update'), '工具 compliance_matter_update 已登记');
+    const toolCall = await rig.tool('compliance_matter_update', { id: nis2Full.body.matter.id, expectedRevision: nis2Full.body.matter.revision, draft: { management: '工具路径更新（合成）' } }, 'juscite.bridge.juscite-cases');
+    assert.ok(toolCall && toolCall.matter && toolCall.matter.revision === nis2Full.body.matter.revision + 1, `工具实调成功且版本递增（got r${toolCall?.matter?.revision}）`);
+
+    // ⑪ 导出：只产数据 JSON 不产 DOCX
+    const exported = await rig.request('/compliance/matters/export?caseId=');
+    const decoded = JSON.parse(Buffer.from(exported.body.base64, 'base64').toString('utf8'));
+    assert.ok(exported.status === 200 && exported.body.contentType === 'application/json' && exported.body.count >= 15 && decoded.exportedAt && Array.isArray(decoded.matters), `导出数据 JSON（count=${exported.body.count}，非 DOCX）`);
+
+    // ⑫ 重启恢复：事项/法源/决定与离开前一致
+    const beforeRead = await rig.request('/compliance/matters/item?id=' + encodeURIComponent(breachA.body.matter.id));
+    await rig.reopen();
+    const afterRead = await rig.request('/compliance/matters/item?id=' + encodeURIComponent(breachA.body.matter.id));
+    assert.deepEqual(
+      { f: afterRead.body.matter.facts, d: afterRead.body.matter.draft, c: afterRead.body.matter.citations, dec: afterRead.body.matter.decision, r: afterRead.body.matter.revision, comp: afterRead.body.matter.computed },
+      { f: beforeRead.body.matter.facts, d: beforeRead.body.matter.draft, c: beforeRead.body.matter.citations, dec: beforeRead.body.matter.decision, r: beforeRead.body.matter.revision, comp: beforeRead.body.matter.computed },
+      '重启后事项事实/草稿/法源/决定/版本/时钟与离开前一致');
+
+    // ⑬ 并发更新同一事项：一写成功另一 409 revision_conflict（保稿语义具名）
+    const concurrent = created['pipl-individual-rights-requests'];
+    const w1 = await rig.request('/compliance/matters/update', { id: concurrent.id, expectedRevision: concurrent.revision, facts: { receiptDate: '2026-12-01', right: 'Art.44-45 知悉决定+查阅复制' }, draft: { reply: '回复草稿A' } });
+    const w2 = await rig.request('/compliance/matters/update', { id: concurrent.id, expectedRevision: concurrent.revision, facts: { receiptDate: '2026-12-02', right: 'Art.47 删除' }, draft: { reply: '回复草稿B' } });
+    assert.ok(w1.status === 200 && w2.status === 409 && w2.body.code === 'revision_conflict', `并发更新一写成功一 409 revision_conflict（w1=${w1.status} w2=${w2.status} ${w2.body.code}）`);
+    const piplRights = await rig.request('/compliance/matters', { framework: 'pipl-individual-rights-requests', title: '合成·死者近亲属', facts: { receiptDate: '2026-12-03', right: '死者近亲属权利（关系/目的：合成女儿/查询）', identityEvidence: '关系证明待补 [TO VERIFY]', deadlineSource: '合成：按 PIPL 期限待核' }, draft: { reply: '待身份核验后回复' } });
+    assert.ok(piplRights.status === 200 && piplRights.body.matter.toVerify === true, '死者近亲属请求带关系/目的字段与 TO VERIFY 旗');
+
+    // ⑭ 原九份 SKILL 资产与复制目标逐字 diff 校验（无工具转接段可改 → 全逐字节同）
+    const cloneRoot = '<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/mike-workflows/assistant-workflows';
+    const pairs = [
+      ['china-pipl-pack/pipl-cross-border-triage/SKILL.md', 'pipl-cross-border-triage'],
+      ['china-pipl-pack/pipl-impact-assessment/SKILL.md', 'pipl-impact-assessment'],
+      ['china-pipl-pack/pipl-incident-notification/SKILL.md', 'pipl-incident-notification'],
+      ['china-pipl-pack/pipl-individual-rights-requests/SKILL.md', 'pipl-individual-rights-requests'],
+      ['eu-gdpr-pack/gdpr-breach-notification/SKILL.md', 'gdpr-breach-notification'],
+      ['eu-gdpr-pack/gdpr-data-subject-requests/SKILL.md', 'gdpr-data-subject-requests'],
+      ['eu-gdpr-pack/gdpr-dpia/SKILL.md', 'gdpr-dpia'],
+      ['eu-ai-governance-pack/eu-ai-act-triage/SKILL.md', 'eu-ai-act-triage'],
+      ['eu-ai-governance-pack/nis2-compliance-triage/SKILL.md', 'nis2-compliance-triage'],
+    ];
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const mismatched = pairs.filter(([src, dir]) => !readFileSync(join(repo, 'packaging/assets-src/skills', dir, 'SKILL.md')).equals(readFileSync(join(cloneRoot, src))));
+    assert.deepEqual(mismatched, [], `九份 SKILL.md 复制目标与原件逐字节一致（mismatch: ${JSON.stringify(mismatched)}）`);
+
+    // ⑮ 构建产物：cases-client-source.js 编译通过 + cases-client.js 生成物含合规面板
+    const { build } = createRequire(join(repo, 'shell-source/package.json'))('esbuild');
+    const bundlePath = join(repo, 'probes/out', `p02w13-client-check-${Date.now()}.cjs`);
+    await build({
+      entryPoints: [join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js').replaceAll('\\', '/')],
+      outfile: bundlePath, bundle: true, format: 'cjs', platform: 'node',
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react'],
+      nodePaths: [join(repo, 'shell-source/node_modules')], logLevel: 'warning',
+    });
+    const built = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    const bundled = readFileSync(bundlePath, 'utf8');
+    assert.ok(built.includes('data-compliance-panel') && built.includes('compliance/matters/update') && built.includes('COMPLIANCE_METHOD_FIELDS')
+      && bundled.includes('data-compliance-panel') && bundled.includes('compliance/matters/update'), '构建产物含合规面板挂载/更新路由/方法字段表（源编译通过；中文经 \\u 转义，以 ASCII 标识断言）');
+  } finally { await rig.close(); }
+});

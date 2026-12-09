@@ -1423,3 +1423,32 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   `upstream/doc-worker/main/services/documentFormat` 显式条目（upstream 整目录既有条目保留）；
   doc-bridge reference 资产物理位于 packaging/assets-src（gen-assets-manifest 全树扫描随包分发，
   非 docs npm 包 files 语义可达路径，不在 files 登记——施工单该行按资产面落实）。
+
+## P02-W13 合规分诊与事件应对族（2026-12-09；mike-workflows 取材，MIT）
+
+- **packaging/assets-src/skills/{pipl-cross-border-triage,pipl-impact-assessment,pipl-incident-notification,pipl-individual-rights-requests,gdpr-breach-notification,gdpr-data-subject-requests,gdpr-dpia,eu-ai-act-triage,nis2-compliance-triage}/SKILL.md**（9 件 new，copy_original_asset）：
+  来源仓 mike-workflows（MIT）HEAD `20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1`，原路径
+  `assistant-workflows/china-pipl-pack/*`、`eu-gdpr-pack/*`、`eu-ai-governance-pack/*`（逐件
+  对应见各目录 SOURCE.md）。全文逐字复制（frontmatter/来源/司法辖区/免责声明全保）；
+  原文未点名外部工具/上传平台，无工具转接段可改，故零改动（逐字 diff 实测 SAME）。
+  每目录另置 LICENSE.txt（= mike-workflows 仓库根 LICENSE 全文）与 SOURCE.md（登记非上游内容）。
+  既有 `china-pipl-pack/` 等整包资产目录系 P06-W56 批量导入产物，本包未触碰。
+- **plugins/dsh-engine/cases/compliance.js**（new，本仓新写）：合规事项模块。存现 cases
+  registry 同一 node:sqlite 物理库（`registry.cases.db`），表 compliance_matters（case_id/
+  framework/facts_json/draft_json/citations_json/decision_json/source_revision/created_by/
+  revision(CAS)/created_at/updated_at）；九方法具名字段沿施工单记录卡；更新走 CAS
+  （expectedRevision，冲突 409 revision_conflict）；缺关键事实记 gap、结论字段缺关键事实
+  具名拒绝（缺口卡而非结论）；decision 带 [TO VERIFY] 时禁止终态（已决定/已外发 fail-closed）；
+  GDPR 72h 时钟（自 awareness 起算）与一个月期限（Reg (EEC) No 1182/71 日历月）服务端
+  确定性计算留依据；导出只产数据 JSON 不产 DOCX（文书归 docs）；外发沿现 cases/mail
+  确认/队列行为，本模块不发送（P14-W56 未就绪降级路：只生成草稿不发送）。
+- **plugins/dsh-engine/cases/index.js**（共享 modify，apply）：现挂载面后追加
+  `mountCompliance(ctx, createComplianceService({ cases: registry.cases }))`——HTTP 面
+  GET/POST /api/juscite-cases/compliance/matters、/matters/update、/matters/item、
+  /matters/export、/methods（同现 connection.fetch.register 认证路由面）+ 工具
+  compliance_matter_update（defineTool→ctx.tools.register）；mail.js 未改。
+- **plugins/dsh-engine/cases/client/cases-client-source.js**（共享 modify，CompliancePanel）：
+  非诉页详情区追加合规子面板（按框架 PIPL/GDPR/EU AI Act/NIS2 列事项、新建向导按方法
+  逐步问事实、缺口卡、每字段法源引用与 TO VERIFY 旗、人工核销分已决定/已外发两步确认、
+  导出事项数据 JSON）；React 宿主 external、单 factory 不变；既有组件零改动。
+- **plugins/dsh-engine/cases/package.json**（共享 modify，files）：追加 compliance.js。
