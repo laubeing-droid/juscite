@@ -583,6 +583,66 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       id: taskId, expectedRevision: input.expectedRevision, clientRunId: `shell-${Date.now()}`,
     });
   });
+  // P01-W01 D012：旧占位通道接通——薄转发到 workspace 插件的 intake/document-text
+  // 异步作业（POST 开作业 → 轮询 jobs → completed 后整形为旧 UI 兼容回包），解析
+  // 逻辑全在插件内，壳只做转发与取消传递。渲染端传 timeoutMs 时超时 abort 并调
+  // intake/cancel 真取消（AbortController 控制轮询，插件侧 fetch 随作业取消中断），
+  // 不留后台任务。
+  put('document:material:extract', async (payload) => {
+    const input = (typeof payload === 'object' && payload !== null ? payload : {}) as { name?: unknown; mime?: unknown; dataBase64?: unknown; timeoutMs?: unknown };
+    const name = requireString(input, 'name');
+    const dataBase64 = requireString(input, 'dataBase64');
+    const timeoutMs = typeof input.timeoutMs === 'number' && input.timeoutMs > 0 && input.timeoutMs <= 180_000 ? input.timeoutMs : 100_000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('document_extract_timeout')), timeoutMs);
+    const intakeRoot = '/v1/dsh/plugin-api/api/juscite-workspace/intake';
+    const parseBody = (response: { ok: boolean; body: string }): Record<string, unknown> => {
+      try { return JSON.parse(response.body) as Record<string, unknown>; } catch { return {}; }
+    };
+    let jobId = '';
+    try {
+      const started = await ctx.runtime.request(`${intakeRoot}/document-text`, 'POST', JSON.stringify({ name, dataBase64 }));
+      const startBody = parseBody(started);
+      const startJob = startBody.job as { id?: unknown } | undefined;
+      if (!started.ok || startBody.ok === false || typeof startJob?.id !== 'string') {
+        return { ok: false, code: 'document_extract_start_failed', message: '文档解析作业未能启动，请确认本机服务已运行' };
+      }
+      jobId = startJob.id;
+      while (!controller.signal.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const poll = await ctx.runtime.request(`${intakeRoot}/jobs?id=${encodeURIComponent(jobId)}`, 'GET');
+        const pollBody = parseBody(poll);
+        const job = pollBody.job as { status?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } } | undefined;
+        if (!poll.ok || !job) {
+          return { ok: false, code: 'document_extract_job_lost', message: '解析作业状态不可读取，请重试' };
+        }
+        if (job.status === 'completed') {
+          const result = (job.result ?? {}) as { sourceText?: unknown; document?: unknown };
+          const document = (result.document ?? {}) as { name?: unknown; kind?: unknown; method?: unknown; pages?: unknown; coverage?: unknown };
+          return {
+            ok: true,
+            content: typeof result.sourceText === 'string' ? result.sourceText : '',
+            source: {
+              name: typeof document.name === 'string' ? document.name : name,
+              kind: document.kind, method: document.method, pages: document.pages, coverage: document.coverage,
+            },
+          };
+        }
+        if (job.status === 'failed') {
+          return { ok: false, code: typeof job.error?.code === 'string' ? job.error.code : 'document_extract_failed',
+            message: typeof job.error?.message === 'string' ? job.error.message : '文档解析未完成，原文未替换' };
+        }
+        if (job.status === 'cancelled') {
+          return { ok: false, code: 'document_extract_cancelled', message: '文档解析已取消' };
+        }
+      }
+      // 超时/取消：真取消插件侧作业，不留后台任务
+      await ctx.runtime.request(`${intakeRoot}/cancel`, 'POST', JSON.stringify({ id: jobId }));
+      return { ok: false, code: 'document_extract_timeout', message: '文档解析超时已取消，未产生结果' };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
   put('desktop:command', (payload) => {
     const command = typeof payload === 'string' ? payload : requireString(payload, 'command');
     if (!DESKTOP_COMMANDS.has(command)) {

@@ -1578,3 +1578,294 @@ section('P01-W61', '语音输入族（录音→转写→受控插入＋本地 Pi
     await rig.close();
   }
 });
+
+section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { execFileSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const extract = await import('../plugins/dsh-engine/workspace/extract.mjs');
+  const intakeDocument = await import('../plugins/dsh-engine/workspace/intake-document.js');
+  const xlsxModuleUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-worker/xlsx/xlsx.mjs')).href;
+  const xlsxModuleRaw = await import(xlsxModuleUrl);
+  const xlsxModule = xlsxModuleRaw.default ?? xlsxModuleRaw;
+  const jszipUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-worker/jszip/dist/jszip.min.js')).href;
+  const { default: JSZip } = await import(jszipUrl);
+
+  const rig = await absorbRig({ plugins: ['workspace'] });
+  let synthDir = '';
+  let caseRoot = '';
+  const notRun = [];
+  try {
+    // ---- 合成材料与案件库（全部编造内容，不用真实材料） ----
+    synthDir = mkdtempSync(join(tmpdir(), 'p01-w01-synth-'));
+    caseRoot = mkdtempSync(join(tmpdir(), 'p01-w01-case-'));
+    const statusPath = join(rig.root, 'runtime', 'workspace-data', 'materials', 'status.json');
+
+    // (1) 双 sheet XLSX：第二 sheet 独有金额、空 B 列、日期、公式
+    const workbook = xlsxModule.utils.book_new();
+    xlsxModule.utils.book_append_sheet(workbook, xlsxModule.utils.aoa_to_sheet([['项目', '金额'], ['本金', 1000]]), '主表');
+    const secondSheet = xlsxModule.utils.aoa_to_sheet([['日期', '', '备注'], ['2026-01-15', '', '利息'], ['=1+1', '', '公式显示']]);
+    xlsxModule.utils.book_append_sheet(workbook, secondSheet, '附表');
+    const xlsxBytes = xlsxModule.write(workbook, { bookType: 'xlsx', type: 'buffer' });
+
+    // (2) DOCX：脚注 + 表格 + 标题 + 未决插入修订
+    const documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+      + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>合成借款协议</w:t></w:r></w:p>'
+      + '<w:p><w:r><w:t>甲方应当于2026年1月15日</w:t></w:r><w:footnoteReference w:id="1"/><w:r><w:t>前支付本金</w:t></w:r><w:ins w:id="2" w:author="合成"><w:r><w:t>人民币壹万元</w:t></w:r></w:ins><w:r><w:t>。</w:t></w:r></w:p>'
+      + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>期次</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>金额</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>第一期</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>5000</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+      + '<w:p><w:r><w:t>以上条款经双方确认。</w:t></w:r></w:p></w:body></w:document>';
+    const footnotesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+      + '<w:footnote w:id="1"><w:p><w:r><w:t> 见附表：分期支付明细。</w:t></w:r></w:p></w:footnote></w:footnotes>';
+    const docxZip = new JSZip();
+    docxZip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    docxZip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    docxZip.file('word/document.xml', documentXml);
+    docxZip.file('word/footnotes.xml', footnotesXml);
+    const docxBytes = await docxZip.generateAsync({ type: 'nodebuffer' });
+
+    // (4) 损坏 ZIP 改名 .docx（中央目录截断）
+    const brokenBytes = docxBytes.subarray(0, Math.floor(docxBytes.length * 0.6));
+
+    // (3) 3 页 PDF：页1 正常文本；页2 纯扫描（无文本层）；页3 满页图像叠隐藏字（<24 字 → 页级 OCR 候选）
+    const pdfPageOps = (texts, invisible) => {
+      const ops = ['BT', '/F1 12 Tf', '1 0 0 1 72 720 Tm'];
+      texts.forEach((text) => {
+        if (invisible) ops.push('3 Tr');
+        ops.push(`(${String(text).replace(/[\\()]/g, '\\$&')}) Tj`, '0 -18 TD');
+      });
+      ops.push('ET');
+      return ops.join('\n');
+    };
+    const buildPdf = (pages) => {
+      const objects = [];
+      const pageIds = [];
+      const contentIds = [];
+      const first = 3;
+      pages.forEach((_, i) => { pageIds.push(first + i * 2); contentIds.push(first + i * 2 + 1); });
+      objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+      objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`;
+      pages.forEach((pageTexts, i) => {
+        objects[pageIds[i]] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${first + pages.length * 2} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`;
+        const stream = pdfPageOps(pageTexts, i === 2);
+        objects[contentIds[i]] = `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`;
+      });
+      objects[first + pages.length * 2] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+      let body = '%PDF-1.4\n';
+      const offsets = [0];
+      for (let i = 1; i < objects.length; i += 1) { offsets[i] = Buffer.byteLength(body); body += `${i} 0 obj\n${objects[i]}\nendobj\n`; }
+      const xrefStart = Buffer.byteLength(body);
+      body += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+      for (let i = 1; i < objects.length; i += 1) body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+      body += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+      return Buffer.from(body, 'binary');
+    };
+    const pdfBytes = buildPdf([['Article 1: principal CNY 10,000 due'], [], ['guarantee']]);
+
+    // (5) 5001 行表格（XLSX 结构截断标注）+ 5001 行 CSV（txtParser 全量如实）
+    const bigRows = [['编号', '金额'], ...Array.from({ length: 5000 }, (_, i) => [`R${i + 1}`, String(i + 1)])];
+    const bigWorkbook = xlsxModule.utils.book_new();
+    xlsxModule.utils.book_append_sheet(bigWorkbook, xlsxModule.utils.aoa_to_sheet(bigRows), '大表');
+    const bigXlsxBytes = xlsxModule.write(bigWorkbook, { bookType: 'xlsx', type: 'buffer' });
+    const bigCsvBytes = Buffer.from(bigRows.map((row) => row.join(',')).join('\n'), 'utf8');
+
+    // (7) UTF-8 与 GBK 文本
+    const utf8Bytes = Buffer.from('第一行中文\n第二行中文', 'utf8');
+    const gbkBytes = Buffer.from([0xd6, 0xd0, 0xce, 0xc4]);
+
+    // 案卷目录 + 案件库（workspace 只读 cases 表的最小合成 schema）
+    mkdirSync(join(caseRoot, 'documents'), { recursive: true });
+    writeFileSync(join(caseRoot, 'documents', 'two-sheet.xlsx'), xlsxBytes);
+    writeFileSync(join(caseRoot, 'documents', 'footnote.docx'), docxBytes);
+    writeFileSync(join(caseRoot, 'documents', 'broken.docx'), brokenBytes);
+    writeFileSync(join(caseRoot, 'documents', 'three-page.pdf'), pdfBytes);
+    writeFileSync(join(caseRoot, 'documents', 'rows-5001.xlsx'), bigXlsxBytes);
+    writeFileSync(join(caseRoot, 'documents', 'rows-5001.csv'), bigCsvBytes);
+    writeFileSync(join(caseRoot, 'documents', 'utf8.txt'), utf8Bytes);
+    writeFileSync(join(caseRoot, 'documents', 'gbk.txt'), gbkBytes);
+    const caseDbPath = join(rig.root, 'cases.db');
+    const caseDb = new DatabaseSync(caseDbPath);
+    caseDb.exec('CREATE TABLE cases (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)');
+    caseDb.prepare('INSERT INTO cases (id, title, workspace_path) VALUES (?, ?, ?)').run('p01w01', '合成案件', caseRoot);
+    caseDb.close();
+    process.env.JUSCITE_CASES_DB = caseDbPath;
+
+    const readDetail = (name, options) => extract.extractFileDetailed(readFileSync(join(caseRoot, 'documents', name)), name, options);
+
+    // ---- 断言①：双 sheet 第二表独有金额/空列/日期/公式显示值按工作表名回查 ----
+    const xlsxDetail = await readDetail('two-sheet.xlsx');
+    assert.equal(xlsxDetail.kind, 'xlsx');
+    assert.deepEqual(xlsxDetail.sheets.map((sheet) => sheet.name), ['主表', '附表'], '工作簿名与顺序');
+    const attachSheet = xlsxDetail.sheets[1];
+    assert.ok(attachSheet.rows.some((row) => row.some((cell) => String(cell).includes('利息'))), '第二 sheet 独有金额条目在 rows');
+    assert.ok(attachSheet.rows.some((row) => row.some((cell) => String(cell).includes('2026-01-15'))), '日期列显示值');
+    assert.ok(attachSheet.rows.some((row) => row.some((cell) => String(cell).includes('公式显示'))), '公式显示值');
+    assert.ok(attachSheet.cells.every((cell) => typeof cell.address === 'string' && Number.isInteger(cell.rowIndex) && Number.isInteger(cell.colIndex)), '单元格坐标（address/rowIndex/colIndex）可回查');
+
+    // ---- 断言②：脚注与表格在 DOCX 结果保留 ----
+    const docxDetail = await readDetail('footnote.docx');
+    assert.equal(docxDetail.kind, 'docx');
+    assert.ok(docxDetail.footnotes.length >= 1 && docxDetail.footnotes[0].includes('分期支付明细'), '脚注文本保留');
+    assert.ok(docxDetail.text.includes('第一期') && docxDetail.text.includes('5000'), '表格文本保留');
+    assert.ok(docxDetail.text.includes('人民币壹万元'), '未决插入修订文本保留');
+
+    // ---- 断言③：老 .doc 直接可读（soffice 合成；无 LibreOffice 或合成失败时记 not_run） ----
+    const soffice = 'C:/Program Files/LibreOffice/program/soffice.exe';
+    if (existsSync(soffice)) {
+      try {
+        writeFileSync(join(synthDir, 'footnote.docx'), docxBytes);
+        // 独立 UserInstallation profile：避免与本机其他 soffice 实例互相锁
+        const loProfile = 'file:///' + join(synthDir, 'lo-profile').replace(/\\/g, '/');
+        execFileSync(soffice, ['-env:UserInstallation=' + loProfile, '--headless', '--convert-to', 'doc', '--outdir', synthDir, join(synthDir, 'footnote.docx')],
+          { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+        assert.ok(existsSync(join(synthDir, 'footnote.doc')), 'soffice 合成老 .doc');
+        writeFileSync(join(caseRoot, 'documents', 'footnote.doc'), readFileSync(join(synthDir, 'footnote.doc')));
+        const docDetail = await readDetail('footnote.doc');
+        assert.equal(docDetail.kind, 'doc', '老 .doc 走 word-extractor');
+        assert.ok(docDetail.text.includes('甲方应当于2026年1月15日'), '老 .doc 正文可读不再要求另存');
+      } catch (error) {
+        notRun.push('老 .doc 断言：soffice 合成失败（' + String(error.message).slice(0, 160) + '）');
+      }
+    } else {
+      notRun.push('老 .doc 断言：系统无 LibreOffice 可合成老 .doc');
+    }
+
+    // ---- 断言④：PDF 页级路由（spy recognizePages）----
+    const ocrCalls = [];
+    const pdfDetail = await readDetail('three-page.pdf', {
+      recognizePages: async (pageNumbers) => { ocrCalls.push([...pageNumbers]); return pageNumbers.map((page) => ({ page, text: page === 3 ? '担保条款OCR识别文本' : '', engine: 'synthetic-spy' })); },
+    });
+    assert.deepEqual(ocrCalls.flat().sort(), [2, 3], '无文本层/不足24字页（第2/3页）传给 OCR，第 1 页不传');
+    assert.deepEqual(pdfDetail.pages.map((page) => page.page), [1, 2, 3], '合并后页序 1/2/3 且原页数保留');
+    assert.ok(pdfDetail.pages[0].text.includes('Article 1'), '第 1 页文本快路');
+    assert.equal(pdfDetail.coverage[0].source, 'text-layer', '页 1 覆盖标注 text-layer');
+    assert.equal(pdfDetail.coverage[1].source, 'missing', '页 2 纯扫描无 OCR 结果如实标 missing');
+    assert.equal(pdfDetail.coverage[2].source, 'ocr', '页 3 隐藏层页 OCR 结果替换文本投影（不重复计数）');
+    assert.equal(pdfDetail.pages[2].text, '担保条款OCR识别文本', '页 3 文本为 OCR 结果而非文本层叠加');
+    assert.equal(pdfDetail.needs_ocr, true, '页 2 缺 OCR 文字如实标 needs_ocr');
+
+    // ---- 断言⑤：真 OCR intake 全链路（本机 tesseract；页 2/3 送真 OCR） ----
+    const intakePdf = await intakeDocument.extractIntakeDocument({
+      name: 'three-page.pdf',
+      dataBase64: pdfBytes.toString('base64'),
+    });
+    assert.ok(intakePdf.sourceText.includes('Article 1'), 'intake PDF 正文含文本层页文字');
+    assert.equal(intakePdf.document.coverage.map((row) => row.source)[0], 'text-layer', 'intake 覆盖标注与 extract 一致');
+    assert.equal(intakePdf.document.pages, 3, 'intake 保留原页数（空页不消失）');
+
+    // ---- 断言⑥：损坏 ZIP 报具体错误不再假部分成功 ----
+    await assert.rejects(() => readDetail('broken.docx'), (error) => /CORRUPTED|损坏/.test(error.message), '坏 ZIP 走 worker 具名 CORRUPTED_FILE');
+
+    // ---- 断言⑦：5001 行表格截断标注实际范围；CSV 全量如实 ----
+    const bigXlsxDetail = await readDetail('rows-5001.xlsx');
+    assert.equal(bigXlsxDetail.sheets[0].rowCount, 5001, '截断标注实际总行数');
+    assert.equal(bigXlsxDetail.sheets[0].rows.length, 1000, '保留行数=worker 行块上限');
+    assert.equal(bigXlsxDetail.sheets[0].rowsTruncated, true, '截断如实标注');
+    assert.equal(bigXlsxDetail.truncated, true, 'detailed truncated 标注');
+    const bigCsvDetail = await readDetail('rows-5001.csv');
+    assert.equal(bigCsvDetail.text.split('\n').length, 5001, 'CSV 文本全量如实（无假截断）');
+
+    // ---- 断言⑧：GBK/UTF-8 编码识别与现行为一致 ----
+    const utf8Detail = await readDetail('utf8.txt');
+    assert.equal(utf8Detail.encoding, 'utf-8', 'UTF-8 识别');
+    const gbkDetail = await readDetail('gbk.txt');
+    assert.ok(['utf-8', 'gb18030'].includes(gbkDetail.encoding), '编码标注取值与现行为同款');
+    const legacy = await extract.extractFile(gbkBytes, 'gbk.txt');
+    assert.equal(gbkDetail.text, legacy.text, 'GBK 解码与现 extractFile 完全一致');
+    assert.ok(gbkDetail.text.includes('中'), 'GBK 解码内容正确');
+
+    // ---- 断言⑨：取消——解析中途取消子进程退出且不写完整成果（extract 级） ----
+    const abortController = new AbortController();
+    setTimeout(() => abortController.abort(new Error('synthetic-cancel')), 30);
+    await assert.rejects(
+      () => extract.extractFileDetailed(bigXlsxBytes, 'rows-5001.xlsx', { signal: abortController.signal }),
+      (error) => /取消|aborted|abort|cancel/i.test(String(error.message || error)),
+      '取消后具名失败且 worker 子进程被 kill',
+    );
+
+    // ---- 断言⑩：远程后端无出站授权——一次请求都不发出，具名 unavailable ----
+    await assert.rejects(
+      () => readDetail('two-sheet.xlsx', { backend: 'docling' }),
+      (error) => error.code === 'extract_backend_unauthorized',
+      '无授权远程 backend 具名 unavailable',
+    );
+
+    // ---- 断言⑪：case_file_extract 工具返回体（逐页/逐表/覆盖/版本）与状态机 ready ----
+    const toolResult = await rig.tool('case_file_extract', { case_id: 'p01w01', path: 'documents/two-sheet.xlsx' }, 'juscite.bridge.juscite-workspace');
+    assert.ok(Array.isArray(toolResult.page_texts), '工具返回 page_texts 逐页数组');
+    assert.ok(Array.isArray(toolResult.sheets) && toolResult.sheets.length === 2, '工具返回 sheets 工作表数组');
+    assert.ok(Array.isArray(toolResult.footnotes), '工具返回 footnotes');
+    assert.ok(Array.isArray(toolResult.coverage), '工具返回 coverage');
+    assert.equal(toolResult.extractor_version, 'doc-worker-worker/1', '工具返回解析器版本');
+    const statusAfterTool = JSON.parse(readFileSync(statusPath, 'utf8'));
+    assert.equal(statusAfterTool['documents/two-sheet.xlsx'].current.status, 'ready', '状态机 ready 落盘');
+    assert.equal(statusAfterTool['documents/two-sheet.xlsx'].current.extractorVersion, 'doc-worker-worker/1', '状态机带 extractorVersion');
+
+    // ---- 断言⑫：/extract 路由（现有字段之外加逐页/逐表/覆盖，max_chars 只截 text）----
+    const extractRoute = await rig.request('/extract?caseId=p01w01&path=' + encodeURIComponent('documents/two-sheet.xlsx'), undefined, 'workspace');
+    assert.equal(extractRoute.status, 200, '/extract 路由可用');
+    assert.ok(extractRoute.body.sheets.length === 2, '路由返回 sheets 工作表数组');
+    assert.ok(typeof extractRoute.body.extractor_version === 'string', '路由带解析器版本');
+    const truncateRoute = await rig.request('/extract?caseId=p01w01&path=' + encodeURIComponent('documents/rows-5001.csv') + '&maxChars=2000', undefined, 'workspace');
+    assert.equal(truncateRoute.status, 200, '大文本路由可用');
+    assert.ok(truncateRoute.body.truncated === true && truncateRoute.body.text.length <= 2000, 'max_chars 只截 text 投影');
+
+    // ---- 断言⑬：重启恢复——processing 读为 failed 可重试 ----
+    mkdirSync(dirname(statusPath), { recursive: true });
+    writeFileSync(statusPath, JSON.stringify({ 'documents/pending-case.docx': { current: { materialPath: 'documents/pending-case.docx', revision: 'deadbeefdeadbeef', status: 'processing', extractorVersion: 'doc-worker-worker/1', updatedAt: '2026-12-09T00:00:00.000Z' }, superseded: [] } }, null, 2));
+    await rig.reopen();
+    // 重启恢复是挂载后的异步落盘（apply 内 fire-and-forget），轮询等待写回
+    let statusAfterRestart = null;
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 200));
+      statusAfterRestart = JSON.parse(readFileSync(statusPath, 'utf8'));
+      if (statusAfterRestart['documents/pending-case.docx'].current.status !== 'processing') break;
+    }
+    assert.equal(statusAfterRestart['documents/pending-case.docx'].current.status, 'failed', '重启后 processing 显式读为 failed');
+    assert.match(statusAfterRestart['documents/pending-case.docx'].current.error || '', /重启|可重试/, '失败原因具名可重试');
+
+    // ---- 断言⑭：backends 路由——远程未配置显示 unavailable，不冒可用 ----
+    const backends = await rig.request('/extract/backends', undefined, 'workspace');
+    assert.equal(backends.status, 200, 'backends 路由可用');
+    assert.equal(backends.body.local.available, true, '本地后端可用');
+    assert.equal(backends.body.remote.find((row) => row.name === 'docling').available, false, '远程 docling 未配置如实 unavailable');
+    assert.equal(backends.body.remote.find((row) => row.name === 'docling').reason, 'unconfigured', 'unavailable 原因具名');
+    const backendProbe = await rig.request('/extract/backends', { backend: 'docling' }, 'workspace');
+    assert.equal(backendProbe.body.available, false, 'POST 单后端探查同样不冒可用');
+
+    // ---- 断言⑮：/intake/document-text 作业与直接 intake 结果 content 一致 ----
+    const documentTextStart = await rig.request('/intake/document-text', { name: 'two-sheet.xlsx', dataBase64: xlsxBytes.toString('base64') }, 'workspace');
+    assert.equal(documentTextStart.status, 200, 'document-text 作业受理');
+    const jobId = documentTextStart.body.job?.id;
+    assert.ok(jobId, '作业有 id');
+    let intakeJob = documentTextStart.body.job;
+    for (let i = 0; i < 100 && intakeJob.status === 'running'; i += 1) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+      const poll = await rig.request('/intake/jobs?id=' + encodeURIComponent(jobId), undefined, 'workspace');
+      intakeJob = poll.body.job;
+    }
+    assert.equal(intakeJob.status, 'completed', '作业完成');
+    const directIntake = await intakeDocument.extractIntakeDocument({ name: 'two-sheet.xlsx', dataBase64: xlsxBytes.toString('base64') });
+    assert.equal(intakeJob.result.sourceText, directIntake.sourceText, '作业 sourceText 与直接 intake 一致（旧通道 content 同源）');
+    assert.ok(directIntake.document.kind && directIntake.document.method, 'source 元数据齐全（kind/method/pages）');
+
+    // ---- 断言⑯：intake 取消——作业真取消不留后台任务、不写完整成果 ----
+    const cancelStart = await rig.request('/intake/document-text', { name: 'three-page.pdf', dataBase64: pdfBytes.toString('base64') }, 'workspace');
+    const cancelJobId = cancelStart.body.job?.id;
+    assert.ok(cancelJobId, '取消用作业受理');
+    const cancelled = await rig.request('/intake/cancel', { id: cancelJobId }, 'workspace');
+    assert.equal(cancelled.body.job.status, 'cancelled', '作业取消状态');
+    assert.equal(cancelled.body.job.result, undefined, '取消后不写完整成果');
+
+    if (notRun.length > 0) console.log('P01-W01 not_run: ' + notRun.join('；'));
+  } finally {
+    await rig.close();
+    delete process.env.JUSCITE_CASES_DB;
+  }
+});

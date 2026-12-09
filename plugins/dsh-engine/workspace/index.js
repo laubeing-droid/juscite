@@ -32,7 +32,7 @@ import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { extractFile } from './extract.mjs'
+import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes } from './profile.js'
@@ -400,6 +400,109 @@ async function saveResearch(caseId, input = {}) {
   return { ...record, path }
 }
 
+/* ------------------------------------------------------------------ 材料解析状态机（A0636） ---- */
+
+/**
+ * 每份材料的解析状态：内存 Map + dataDir 下 workspace-data/materials/status.json 落盘。
+ * 一条记录 = { materialPath, revision, status: pending|processing|ready|failed|needs_ocr,
+ * extractorVersion, error, updatedAt }；发布成功前 CAS 比对当前 revision，
+ * 旧 revision 的迟到结果只记 superseded 历史不覆盖当前；重启时把 processing 读为
+ * failed（可人工重试）。
+ */
+
+const REMOTE_BACKEND_NAMES = ['docling', 'warp', 'docxodus', 'llamaparse']
+
+const materialStates = new Map()
+
+function materialStatusPath(dataDir) {
+  return join(dataDir ?? process.env.JUSCITE_DATA_DIR ?? '', 'workspace-data', 'materials', 'status.json')
+}
+
+async function persistMaterialStates(path) {
+  const payload = {}
+  for (const [materialPath, state] of materialStates) {
+    payload[materialPath] = state
+  }
+  try {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+  } catch (error) {
+    console.error('[materials] 状态落盘失败（内存状态保留）：', error.message)
+  }
+}
+
+/** 重启恢复：从磁盘读回；processing 是上次进程的未收尾状态，读为 failed（可重试）. */
+async function loadMaterialStates() {
+  const path = materialStatusPath()
+  let parsed
+  try {
+    parsed = JSON.parse(await readFile(path, 'utf8'))
+  } catch {
+    return 0
+  }
+  let recovered = 0
+  for (const [materialPath, state] of Object.entries(parsed ?? {})) {
+    if (state?.current?.status === 'processing') {
+      state.current = { ...state.current, status: 'failed', error: '进程重启前解析未收尾，可重试', updatedAt: new Date().toISOString() }
+      recovered += 1
+    }
+    materialStates.set(materialPath, state)
+  }
+  if (recovered > 0) await persistMaterialStates(path)
+  return recovered
+}
+
+/**
+ * 记录材料状态。CAS：当前记录还在 processing 且 revision 已变（r1 慢抽取中替换成
+ * r2）时，r1 的迟到结果只记 superseded 历史，不覆盖 r2。
+ * @returns {{ applied: boolean, casConflict: boolean }}
+ */
+async function recordMaterialState(materialPath, revision, status, { extractorVersion, error } = {}) {
+  const key = String(materialPath).split(sep).join('/')
+  const existing = materialStates.get(key)
+  const entry = {
+    materialPath: key,
+    revision,
+    status,
+    extractorVersion: extractorVersion ?? doc-worker_EXTRACTOR_VERSION,
+    ...(error ? { error } : {}),
+    updatedAt: new Date().toISOString(),
+  }
+  let applied = true
+  let casConflict = false
+  if (existing?.current?.status === 'processing' && existing.current.revision !== entry.revision) {
+    existing.superseded = [...(existing.superseded ?? []), { ...entry, superseded: true }]
+    applied = false
+    casConflict = true
+  } else {
+    materialStates.set(key, { current: entry, superseded: existing?.superseded ?? [] })
+  }
+  await persistMaterialStates(materialStatusPath())
+  return { applied, casConflict }
+}
+
+/** 读单份材料状态（重启后人工重试入口也读这里）. */
+function readMaterialState(materialPath) {
+  return materialStates.get(String(materialPath).split(sep).join('/')) ?? null
+}
+
+/** A1320：解析后端清单（远程未配置显示 unavailable，不冒可用）. */
+function describeBackends(remoteBackends) {
+  return {
+    local: { name: 'local', available: true, extractorVersion: doc-worker_EXTRACTOR_VERSION, description: '随包 doc-worker worker（PDF 逐页文本层/OCR、多 sheet、老 .doc）' },
+    remote: REMOTE_BACKEND_NAMES.map((name) => {
+      const settings = remoteBackends?.[name]
+      const serviceUrl = settings?.service_url ?? settings?.serviceUrl ?? ''
+      return {
+        name,
+        available: Boolean(serviceUrl),
+        ...(serviceUrl ? { serviceUrl } : { reason: 'unconfigured' }),
+        apiKey: settings?.api_key || settings?.apiKey ? 'keychain-reference' : undefined,
+      }
+    }),
+  }
+}
+
 /** Presentation schemas shared by the tools. */
 const FILE_SCHEMA = {
   type: 'object',
@@ -442,6 +545,8 @@ const RESEARCH_SCHEMA = {
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
 export function apply(ctx, config = {}) {
+  // 重启恢复：loadMaterialStates 内部已处理读写失败（不 reject），不阻塞插件注册
+  void loadMaterialStates()
   mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   mountProfileRoutes(ctx)
   mountIntakeRoutes(ctx, config)
@@ -637,13 +742,14 @@ export function apply(ctx, config = {}) {
   ctx.tools.register(defineTool({
     name: 'case_file_extract',
     description:
-      '把案卷目录里的一份材料抽成纯文本：支持 PDF / DOCX / XLSX / TXT / MD / CSV 等，自动识别 UTF-8 与 GBK。'
-      + '用户说「读一下这份起诉状 PDF」「看看这份合同写了什么」时使用；扫描件 PDF 没有文本层会返回 needs_ocr=true，'
-      + '此时应告诉用户需要 OCR 或手工录入，**不要编造内容**。',
+      '把案卷目录里的一份材料抽成可回查的原文：支持 PDF / DOCX / XLSX / DOC / TXT / MD / CSV 等，'
+      + '自动识别 UTF-8 与 GBK。返回逐页文本（page 引用真实页号）、工作表（按名/坐标回查）、脚注与解析覆盖标注；'
+      + '用户说「读一下这份起诉状 PDF」「看看这份合同写了什么」「第几页写了什么」时使用；扫描页没有 OCR 引擎时'
+      + 'coverage 会如实标注 missing，此时应告诉用户需要 OCR 或手工录入，**不要编造内容**。',
     parameters: {
       case_id: { type: 'string', required: true, description: '案件 id.' },
       path: { type: 'string', required: true, description: '相对案卷目录的文件路径（来自 case_files_list）.' },
-      max_chars: { type: 'integer', description: '返回正文的字符上限，默认 120000，最大 400000.' },
+      max_chars: { type: 'integer', description: '返回正文 text 投影的字符上限，默认 120000，最大 400000；pages 原样保留.' },
     },
     output: {
       schema: {
@@ -651,26 +757,55 @@ export function apply(ctx, config = {}) {
         additionalProperties: false,
         properties: {
           path: { type: 'string', required: true, description: '相对路径.' },
-          kind: { type: 'string', required: true, description: 'pdf / docx / xlsx / text.' },
+          kind: { type: 'string', required: true, description: 'pdf / docx / doc / xlsx / text.' },
           bytes: { type: 'integer', required: true },
           chars: { type: 'integer', required: true, description: '抽取正文的字符数（截断前）.' },
-          pages: { type: 'integer', required: true, description: 'PDF 页数；非 PDF 为 0.' },
+          page_count: { type: 'integer', required: true, description: 'PDF 页数；非 PDF 为 0.' },
+          page_texts: {
+            type: 'array', required: true, description: '逐页文本（PDF 1..N，含空页页码）.',
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                page: { type: 'integer', required: true },
+                text: { type: 'string', required: true },
+              },
+            },
+          },
+          sheets: {
+            type: 'array', required: true, description: '工作表（工作簿名/行列表/单元格坐标，可回查）.',
+            items: {
+              type: 'object', additionalProperties: true,
+              properties: { name: { type: 'string', required: true } },
+            },
+          },
+          footnotes: { type: 'array', required: true, items: { type: 'string' }, description: 'DOCX 脚注文本.' },
+          coverage: {
+            type: 'array', required: true, description: '逐页来源标注：text-layer / ocr / missing.',
+            items: {
+              type: 'object', additionalProperties: false,
+              properties: {
+                page: { type: 'integer', required: true },
+                source: { type: 'string', required: true },
+              },
+            },
+          },
           encoding: { type: 'string', required: true, description: '文本文件的编码（utf-8 / gb18030）；非文本为空.' },
-          needs_ocr: { type: 'boolean', required: true, description: '扫描件/无文本层为 true.' },
-          truncated: { type: 'boolean', required: true, description: '是否因 max_chars 被截断.' },
-          text: { type: 'string', required: true, description: '抽取到的纯文本.' },
+          needs_ocr: { type: 'boolean', required: true, description: '有无文本层且缺 OCR 引擎的页存在为 true.' },
+          truncated: { type: 'boolean', required: true, description: 'text 投影是否因 max_chars 被截断（pages 不截断）.' },
+          extractor_version: { type: 'string', required: true, description: '解析器版本标注.' },
+          text: { type: 'string', required: true, description: '抽取到的纯文本（可能截断）.' },
         },
       },
       render: (_args, value) => [{
         type: 'text',
         text: value.needs_ocr
-          ? `${value.path}（${value.pages} 页）没有可提取的文本层，属于扫描件；请提示用户需要 OCR 或手工录入，不要编造内容。`
-          : `# ${value.path}（${value.kind}${value.pages > 0 ? ` · ${value.pages} 页` : ''}`
+          ? `${value.path} 有无文本层的页（coverage 标 missing），缺少可用的本机 OCR 引擎；请提示用户需要 OCR 或手工录入，不要编造内容。`
+          : `# ${value.path}（${value.kind}${value.page_count > 0 ? ` · ${value.page_count} 页` : ''}`
             + ` · ${value.chars} 字${value.encoding === '' ? '' : ` · ${value.encoding}`}`
-            + `${value.truncated ? ' · 已截断' : ''}）\n\n${value.text}`,
+            + `${value.truncated ? ' · text 已截断' : ''}）\n\n${value.text}`,
       }],
     },
-    async execute(args) {
+    async execute(args, exec) {
       const caseId = str(args?.case_id)
       const found = readWorkspacePath(caseId)
       const target = resolveInside(found.root, args?.path)
@@ -678,24 +813,40 @@ export function apply(ctx, config = {}) {
       const info = await stat(target)
       if (info.isDirectory()) throw workspaceError('目标是目录，不是文件', 400)
       const buffer = await readFile(target)
+      const materialPath = relative(found.root, target).split(sep).join('/')
+      const bufferRevision = revisionKey(buffer)
+      await recordMaterialState(materialPath, bufferRevision, 'processing')
       let extracted
       try {
-        extracted = await extractFile(buffer, target)
+        extracted = await extractFileDetailed(buffer, target, { signal: exec?.signal })
       } catch (error) {
+        await recordMaterialState(materialPath, bufferRevision, 'failed', {
+          error: error instanceof Error ? error.message : String(error),
+        })
         throw workspaceError(error instanceof Error ? error.message : String(error), 400)
       }
+      const status = extracted.needs_ocr === true ? 'needs_ocr' : 'ready'
+      await recordMaterialState(materialPath, extracted.revision, status, {
+        extractorVersion: extracted.extractorVersion,
+        ...(status === 'needs_ocr' ? { error: '存在无文本层且缺 OCR 引擎的页' } : {}),
+      })
       const limit = Math.min(Math.max(Number(args?.max_chars) || 120000, 1000), 400000)
       const truncated = extracted.text.length > limit
       const text = truncated ? extracted.text.slice(0, limit) : extracted.text
       return {
-        path: relative(found.root, target).split(sep).join('/'),
+        path: materialPath,
         kind: extracted.kind,
         bytes: extracted.bytes,
         chars: extracted.text.length,
-        pages: extracted.pages ?? 0,
+        page_count: extracted.pages?.length ?? 0,
+        page_texts: extracted.pages ?? [],
+        sheets: extracted.sheets ?? [],
+        footnotes: extracted.footnotes ?? [],
+        coverage: extracted.coverage ?? [],
         encoding: extracted.encoding ?? '',
         needs_ocr: extracted.needs_ocr === true,
         truncated,
+        extractor_version: extracted.extractorVersion,
         text,
       }
     },
@@ -881,26 +1032,67 @@ export function apply(ctx, config = {}) {
     const info = await stat(target)
     if (info.isDirectory()) throw workspaceError('目标是目录，不是文件', 400)
     const buffer = await readFile(target)
+    const materialPath = relative(found.root, target).split(sep).join('/')
+    const bufferRevision = revisionKey(buffer)
+    await recordMaterialState(materialPath, bufferRevision, 'processing')
     let extracted
     try {
-      extracted = await extractFile(buffer, target)
+      extracted = await extractFileDetailed(buffer, target, {
+        backend: url.searchParams.get('backend') ?? undefined,
+        fetchExternal: (chosen, init) => {
+          ctx.connection.assertOutbound(new URL(chosen).hostname)
+          return fetch(chosen, { ...init, redirect: 'error' })
+        },
+      })
     } catch (error) {
+      await recordMaterialState(materialPath, bufferRevision, 'failed', {
+        error: error instanceof Error ? error.message : String(error),
+      })
       throw workspaceError(error instanceof Error ? error.message : String(error), 400)
     }
+    const status = extracted.needs_ocr === true ? 'needs_ocr' : 'ready'
+    await recordMaterialState(materialPath, extracted.revision, status, {
+      extractorVersion: extracted.extractorVersion,
+      ...(status === 'needs_ocr' ? { error: '存在无文本层且缺 OCR 引擎的页' } : {}),
+    })
     const limit = Math.min(Math.max(Number(url.searchParams.get('maxChars')) || 120000, 1000), 400000)
     const truncated = extracted.text.length > limit
     return json({
       ok: true,
-      path: relative(found.root, target).split(sep).join('/'),
+      path: materialPath,
       kind: extracted.kind,
       bytes: extracted.bytes,
       chars: extracted.text.length,
-      pages: extracted.pages ?? 0,
+      pages: extracted.pages?.length ?? 0,
+      page_texts: extracted.pages ?? [],
+      sheets: extracted.sheets ?? [],
+      footnotes: extracted.footnotes ?? [],
+      coverage: extracted.coverage ?? [],
       encoding: extracted.encoding ?? '',
       needs_ocr: extracted.needs_ocr === true,
       truncated,
+      extractor_version: extracted.extractorVersion,
+      revision: extracted.revision,
+      ...(extracted.degraded ? { degraded: extracted.degraded } : {}),
       text: truncated ? extracted.text.slice(0, limit) : extracted.text,
     })
+  })
+  // A1320：解析后端与远程任务状态展示；远程未配置显示 unavailable，不冒可用
+  apiRoute('/extract/backends', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = (await request.json()) ?? {}
+      const backend = String(body.backend ?? '')
+      if (backend === 'local') {
+        return json({ ok: true, backend: 'local', available: true, extractorVersion: doc-worker_EXTRACTOR_VERSION })
+      }
+      const settings = config.parsing?.backends?.[backend]
+      const serviceUrl = settings?.service_url ?? settings?.serviceUrl ?? ''
+      if (!serviceUrl) {
+        return json({ ok: true, backend, available: false, reason: 'unconfigured' }, 200)
+      }
+      return json({ ok: true, backend, available: true, serviceUrl, apiKey: settings.api_key || settings.apiKey ? 'keychain-reference' : undefined })
+    }
+    return json({ ok: true, ...describeBackends(config.parsing?.backends) })
   })
   apiRoute('/workspace/init', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}

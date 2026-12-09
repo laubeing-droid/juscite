@@ -36,6 +36,9 @@
     "backup-worker.py",
     "extract.mjs",
     "docx-redact.mjs",
+    "parsing/doc-worker/**",
+    "vendor/doc-worker-worker/**",
+    "upstream/opencontracts/**",
     "vendor",
     "cordis.patch.yml",
     "README.md"

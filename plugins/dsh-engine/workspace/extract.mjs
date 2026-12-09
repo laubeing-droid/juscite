@@ -14,14 +14,365 @@
  * 边界：单文件 ≤ 20 MB；.doc（老二进制）暂不支持，返回明确提示；扫描件 PDF 无文本层时
  * 返回空文本 + `needs_ocr: true`，由调用方提示用户（OCR 属 P2）。
  *
+ * 逐页/逐表回查（P01-W01）：`extractFileDetailed` 在现契约之上提供逐页文本（PDF 页级
+ * 路由：文本层页走本地快路，无文本层页交给注入的本机 OCR，无引擎时如实标 needs_ocr）、
+ * 逐表结构（工作表名/坐标/空列/公式显示值，来自随包 doc-worker worker）、脚注与解析覆盖标注；
+ * 老 .doc 走 worker 的 word-extractor 不再要求另存。远程解析后端（docling/warp/
+ * docxodus/llamaparse，A1320）的所有 fetch 走调用方注入的出站授权通道，默认 local。
+ *
  * @module @juscite/dsh-workspace/extract
  */
 
-import { extname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { fork } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
+import { parseDoclingChunk } from './upstream/opencontracts/parsers/docling_parser_rest.mjs'
+import { parseWarpIngest } from './upstream/opencontracts/parsers/warp_ingest_parser.mjs'
+import { parseDocxodus } from './upstream/opencontracts/parsers/docxodus_parser.mjs'
+import { parseLlamaParse } from './upstream/opencontracts/parsers/llamaparse_parser.mjs'
 
 /** Hard cap for one parsed file. */
 export const MAX_EXTRACT_BYTES = 20 * 1024 * 1024
+
+/** 解析器版本标注（A0636：材料状态机与结果都带这个版本）. */
+export const doc-worker_EXTRACTOR_VERSION = 'doc-worker-worker/1'
+
+/** worker 解析的扩展名（doc-worker 结构化解析：Office/PDF 已单列/B1 的 EPUB/PPTX/HTML）.
+ * 文本类（txt/md/markdown/csv）不进 worker：worker 的 txtParser 硬解 UTF-8，
+ * 会丢掉现 decodeText 的 GBK 回退（编码契约以现 extractFile 为准，K0066 不接受该功能损失）。 */
+const WORKER_EXTENSIONS = new Set([
+  '.xls', '.xlsx', '.doc', '.docx', '.epub', '.pptx', '.html', '.htm',
+])
+
+/** 远程解析后端名（A1320；远程须显式选择且出示站授权）. */
+const REMOTE_BACKENDS = new Set(['docling', 'warp', 'docxodus', 'llamaparse'])
+
+const doc-workerWorkerPath = fileURLToPath(new URL('./parsing/doc-worker/documentWorker.js', import.meta.url))
+const doc-workerVendorPath = fileURLToPath(new URL('./vendor/doc-worker-worker', import.meta.url))
+
+/** A0636 revision 键：同一字节内容同一键（sha256 前 16 hex）. */
+export function revisionKey(buffer) {
+  return createHash('sha256').update(buffer).digest('hex').slice(0, 16)
+}
+
+/**
+ * 隔离子进程运行 doc-worker documentWorker（Node IPC 收发）。
+ * 90 秒超时与 options.signal 取消时 kill 子进程并具名报错。
+ * @param {string} filePath - 已落盘的临时文件路径.
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
+ * @returns {Promise<{ kind: 'document'|'pageText'|'pageItems', payload: object }>}
+ */
+async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000 } = {}) {
+  const workerError = (code, message) => Object.assign(new Error(message), { code })
+  const child = fork(doc-workerWorkerPath, [], {
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    windowsHide: true,
+    env: { ...process.env, NODE_PATH: doc-workerVendorPath },
+  })
+  return await new Promise((resolve, reject) => {
+    let stderr = ''
+    let timedOut = false
+    const kill = () => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      try { child.kill() } catch {}
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      kill()
+    }, timeoutMs)
+    signal?.addEventListener('abort', () => kill(), { once: true })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk) => {
+      stderr += chunk
+      if (stderr.length > 64 * 1024) stderr = stderr.slice(-64 * 1024)
+    })
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(workerError('extract_worker_unavailable', `解析 worker 无法启动：${error.message}`))
+    })
+    child.on('message', (message) => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', kill)
+      if (message?.id !== 1) return
+      kill()
+      if (message.ok) {
+        resolve(message.result)
+        return
+      }
+      reject(workerError(`extract_worker_${message.error?.code ?? 'UNKNOWN_ERROR'}`,
+        `解析 worker 失败（${message.error?.code ?? 'UNKNOWN_ERROR'}）：${message.error?.message ?? '未知原因'}`))
+    })
+    child.on('close', (code, signalName) => {
+      clearTimeout(timer)
+      if (signal?.aborted) {
+        reject(signal.reason ?? workerError('extract_cancelled', '解析已取消，子进程已退出'))
+      } else if (timedOut) {
+        reject(workerError('extract_worker_timeout', `解析 worker 超时（${timeoutMs}ms），子进程已终止`))
+      } else {
+        reject(workerError('extract_worker_died',
+          `解析 worker 提前退出（code=${code}${signalName ? ` signal=${signalName}` : ''}${stderr ? `：${stderr.trim().slice(-400)}` : ''}）`))
+      }
+    })
+    child.send({ id: 1, type: 'parse', params: { filePath } })
+    if (signal?.aborted) kill()
+  })
+}
+
+/**
+ * 逐页/逐表解析：按原格式给出可回查的页号、工作表、脚注、截断与覆盖标注。
+ *
+ * - PDF（K0080/K0443）：同一 getDocumentProxy 会话逐页判文本层；文本页走本地快路，
+ *   无文本层页交给 options.recognizePages 注入的本机 OCR（按原页号合并，顺序 1..N）；
+ *   无 OCR 注入时如实标 needs_ocr 页，不假称识别。空页保留页码与原页数。
+ * - worker 类型（K0066）：docx/doc/xlsx/xls/txt/md/markdown/csv/epub/pptx/html；
+ *   多 sheet（工作表名/坐标/空列/公式显示值）、老 .doc（word-extractor）、坏件报
+ *   具体 entry 错误。worker 失败且现 extractFile 可用时降级并附 degraded 原因。
+ * - 远程后端（A1320）：backend 指定时全部字节交给出站授权通道外发；无授权具名失败，
+ *   一次请求都不发出。默认 local。
+ *
+ * @param {Buffer} buffer - 文件字节.
+ * @param {string} filename - 文件名（扩展名路由）.
+ * @param {{ signal?: AbortSignal, backend?: 'local'|'docling'|'warp'|'docxodus'|'llamaparse',
+ *   remoteSettings?: object, fetchExternal?: (url: string, init: RequestInit) => Promise<Response>,
+ *   recognizePages?: (pageNumbers: number[], signal?: AbortSignal) => Promise<Array<{page: number, text: string, engine: string}>> }} [options]
+ * @returns {Promise<{ kind: string, text: string, encoding?: string, pages: Array<{page: number, text: string}>,
+ *   sheets: Array<object>, footnotes: string[], truncated: boolean,
+ *   coverage: Array<{page: number, source: string}>, needs_ocr?: boolean, bytes: number,
+ *   extractorVersion: string, revision: string, degraded?: string, engine?: string }>}
+ */
+export async function extractFileDetailed(buffer, filename, options = {}) {
+  if (buffer.length > MAX_EXTRACT_BYTES) {
+    throw new Error(`文件过大（${(buffer.length / 1024 / 1024).toFixed(1)} MB，上限 20 MB）`)
+  }
+  options.signal?.throwIfAborted()
+  const extension = extname(String(filename)).toLowerCase()
+  const base = {
+    bytes: buffer.length,
+    extractorVersion: doc-worker_EXTRACTOR_VERSION,
+    revision: revisionKey(buffer),
+  }
+
+  if (options.backend !== undefined && options.backend !== 'local') {
+    if (!REMOTE_BACKENDS.has(options.backend)) {
+      throw new Error(`未知的解析后端：${options.backend}（可用：local / ${[...REMOTE_BACKENDS].join(' / ')}）`)
+    }
+    if (typeof options.fetchExternal !== 'function') {
+      const error = new Error(`解析后端 ${options.backend} 无出站授权，未发出任何请求；请先授权外发域`)
+      error.code = 'extract_backend_unauthorized'
+      throw error
+    }
+    const remote = await remoteBackendParse(options.backend, buffer, String(filename), options)
+    return { ...base, ...remote }
+  }
+
+  if (extension === '.pdf') {
+    const result = await extractPdfDetailed(buffer, options)
+    return { ...base, ...result }
+  }
+  if (WORKER_EXTENSIONS.has(extension)) {
+    return { ...base, ...(await extractWithWorker(buffer, extension, options)) }
+  }
+  // 兜底走现 extractFile（json/xml 等纯文本类型，保持现行为与编码契约）
+  const fallback = await extractFile(buffer, filename)
+  return { ...base, ...fallback, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+}
+
+/** A1320：远程解析后端分派（全部 fetch 走注入的出站授权通道）. */
+async function remoteBackendParse(backend, buffer, filename, options) {
+  const { fetchExternal, remoteSettings, signal } = options
+  try {
+    if (backend === 'docling') {
+      const normalized = await parseDoclingChunk({
+        pdfBytes: buffer, filename, settings: remoteSettings, fetchExternal, signal,
+      })
+      const content = typeof normalized.content === 'string' ? normalized.content : ''
+      return { kind: 'pdf', backend, text: content, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+    }
+    if (backend === 'warp') {
+      const exportData = await parseWarpIngest({
+        pdfBytes: buffer, title: filename, settings: remoteSettings, fetchExternal, signal,
+      })
+      return { kind: 'pdf', backend, text: String(exportData.content ?? ''), pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+    }
+    if (backend === 'docxodus') {
+      const normalized = await parseDocxodus({
+        docxBytes: buffer, title: filename, settings: remoteSettings, fetchExternal, signal,
+      })
+      return { kind: 'docx', backend, text: String(normalized.content ?? ''), pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+    }
+    const result = await parseLlamaParse({
+      fileBytes: buffer, filename, title: filename, settings: remoteSettings, fetchExternal, signal,
+    })
+    return { kind: 'pdf', backend: 'llamaparse', text: String(result.content ?? ''), pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+  } catch (error) {
+    if (error?.name === 'DocumentParsingError') {
+      throw Object.assign(new Error(`${backend} 解析失败：${error.message}`), {
+        code: error.isTransient ? 'extract_backend_transient' : 'extract_backend_failed',
+      })
+    }
+    throw error
+  }
+}
+
+/**
+ * K0080/K0443/K0478：PDF 页级路由。同一 getDocumentProxy 会话逐页取文本层；
+ * 无文本层或文本层不足（<24 字，K0478 语义：每页 <24 字触发 OCR）的页交给注入的
+ * 本机 OCR 并按原页号合并；OCR 结果替换该页文本（隐藏层文字不重复计数）；空页保留页码。
+ */
+const OCR_MIN_PAGE_CHARS = 24
+
+async function extractPdfDetailed(buffer, options) {
+  const pdf = await loadPdf()
+  const doc = await pdf.getDocumentProxy(new Uint8Array(buffer))
+  try {
+    const pageCount = doc.numPages
+    const pages = []
+    const emptyPageNumbers = []
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber)
+      const textContent = await page.getTextContent()
+      let pageText = ''
+      for (const item of textContent.items) {
+        if ('str' in item) {
+          pageText += item.str
+          if ('hasEOL' in item && item.hasEOL) pageText += '\n'
+        }
+      }
+      pageText = pageText.replace(/[ \t]+\n/g, '\n').trim()
+      if (pageText.length < OCR_MIN_PAGE_CHARS) emptyPageNumbers.push(pageNumber)
+      pages.push({ page: pageNumber, text: pageText })
+    }
+    // 页级路由：候选集（无文本层/<24 字）交给本机 OCR（不补造文字），其余为文本层
+    const candidates = new Set(emptyPageNumbers)
+    const coverage = pages.map((page) => ({ page: page.page, source: candidates.has(page.page) ? 'ocr' : 'text-layer' }))
+    let needsOcr = false
+    if (emptyPageNumbers.length > 0 && typeof options.recognizePages === 'function') {
+      let recognized = []
+      try {
+        recognized = await options.recognizePages(emptyPageNumbers, options.signal)
+      } catch (error) {
+        // 取消照常传播；OCR 通道失败（引擎缺失/个别页无字）按 K0080/K0471 逐页如实
+        // 标 missing（明细在 coverage），不中断其余文本页的解析，也不补造文字
+        if (options.signal?.aborted) throw error
+        console.error(`[extract] 页级 OCR 通道失败（页 ${emptyPageNumbers.join('、')} 标 missing）：${error.message}`)
+      }
+      const byPage = new Map(recognized.map((row) => [Number(row.page), row]))
+      for (const pageNumber of emptyPageNumbers) {
+        const row = byPage.get(pageNumber)
+        const page = pages[pageNumber - 1]
+        if (row && typeof row.text === 'string' && row.text.trim() !== '') {
+          // OCR 结果替换文本层投影（隐藏层文字不重复计数）
+          page.text = row.text
+          coverage[pageNumber - 1].source = 'ocr'
+        } else {
+          coverage[pageNumber - 1].source = 'missing'
+          needsOcr = true
+        }
+      }
+    } else if (emptyPageNumbers.length > 0) {
+      for (const pageNumber of emptyPageNumbers) coverage[pageNumber - 1].source = 'missing'
+      needsOcr = true
+    }
+    const text = pages.map((page) => page.text).filter((pageText) => pageText !== '').join('\n\n')
+    return {
+      kind: 'pdf',
+      text,
+      pages,
+      sheets: [],
+      footnotes: [],
+      truncated: false,
+      coverage,
+      needs_ocr: needsOcr,
+    }
+  } finally {
+    try { await doc.destroy() } catch {}
+  }
+}
+
+/**
+ * K0066：worker 路径（多 sheet / 老 .doc / 坏件具体 entry 错误）。
+ * worker 失败且现 extractFile 可处理该类型时降级并附 degraded 原因，不假成功。
+ */
+async function extractWithWorker(buffer, extension, options) {
+  const directory = await mkdtemp(join(tmpdir(), 'juscite-extract-'))
+  let filePath
+  try {
+    filePath = join(directory, `source${extension}`)
+    await writeFile(filePath, buffer, { mode: 0o600 })
+    const { kind: messageKind, payload } = await rundoc-workerWorker(filePath, options)
+    const detailed = workerPayloadToDetailed(payload, extension, buffer)
+    return detailed
+  } catch (workerError) {
+    // .doc 只有 worker 能读（现 extractFile 是拒绝分支），失败就具名上抛，不降级不假成功
+    if (extension === '.doc') throw workerError
+    if (options.signal?.aborted) throw options.signal.reason ?? workerError
+    // 坏件/加密是文件本身的问题，worker 已报具体 entry 错误（K0066），不降级掩盖
+    if (workerError.code === 'extract_worker_CORRUPTED_FILE' || workerError.code === 'extract_worker_PASSWORD_PROTECTED') throw workerError
+    try {
+      const fallback = await extractFile(buffer, `source${extension}`)
+      return { ...fallback, degraded: `worker 路径失败，已降级内置解析：${workerError.message}`, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+    } catch {
+      throw workerError
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+/** worker payload → detailed 返回体（sheets 透传、docx 脚注补抽、b1 类型映射）. */
+function workerPayloadToDetailed(payload, extension, buffer) {
+  const metadata = payload.metadata ?? {}
+  const kind = workerKind(payload, extension)
+  const sheets = Array.isArray(metadata.sheets)
+    ? metadata.sheets.map((sheet) => ({
+      name: sheet.name,
+      rows: Array.isArray(sheet.rows) ? sheet.rows : [],
+      cells: Array.isArray(sheet.cells) ? sheet.cells : undefined,
+      rowCount: sheet.rowCount,
+      colCount: sheet.colCount,
+      range: sheet.range,
+      rowsTruncated: sheet.rowsTruncated === true,
+    }))
+    : []
+  const truncated = metadata.rowsTruncated === true
+  return {
+    kind,
+    text: String(payload.content ?? ''),
+    encoding: extension === '.txt' || extension === '.md' || extension === '.markdown' || extension === '.csv' ? 'utf-8' : undefined,
+    pages: [],
+    sheets,
+    footnotes: extension === '.docx' ? docxFootnotes(buffer) : [],
+    truncated,
+    coverage: [],
+  }
+}
+
+function workerKind(payload, extension) {
+  if (payload.parserType === 'excel') return 'xlsx'
+  if (payload.parserType === 'word') return extension === '.doc' ? 'doc' : 'docx'
+  if (payload.parserType === 'txt') return 'text'
+  return payload.parserType ?? extension.slice(1)
+}
+
+/** 从 OOXML 的 word/footnotes.xml 补抽脚注文本（坏 entry 报具体名字，不吞）. */
+function docxFootnotes(buffer) {
+  const entries = readZip(buffer)
+  const footnotes = entries.get('word/footnotes.xml')
+  if (footnotes === undefined) return []
+  const xml = footnotes.toString('utf8')
+  const footnotesResult = []
+  for (const match of xml.matchAll(/<w:footnote(?:\s[^>]*)?>([\s\S]*?)<\/w:footnote>/g)) {
+    const body = match[1]
+    const runs = [...body.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map((entry) => unescapeXml(entry[1]))
+    const text = runs.join('').trim()
+    if (text !== '') footnotesResult.push(text)
+  }
+  return footnotesResult
+}
 
 /** Extensions this module can turn into text. */
 export const EXTRACTABLE_EXTENSIONS = [

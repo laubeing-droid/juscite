@@ -26,11 +26,47 @@ def main():
     with contextlib.redirect_stdout(sys.stderr):
         from document.ocr.router import OCRRouter
         router = OCRRouter()
-        result = router.process(request['source'], profile_name='browser_local')
+        # K0080 页级路由：request.pages（原页号数组，1-based）给出时只跑所选页——
+        # 用 pypdfium2 把所选页拆成临时 PDF 再走现 OCRRouter（接口按页适配，引擎不动），
+        # 返回体按原页号合并。
+        pages = request.get('pages')
+        source = request['source']
+        selected_pages = None
+        if pages and Path(source).suffix.lower() == '.pdf':
+            numbers = sorted({int(number) for number in pages if int(number) >= 1})
+            if numbers:
+                import pypdfium2 as pdfium
+                document = pdfium.PdfDocument(source)
+                total = len(document)
+                in_range = [number for number in numbers if number <= total]
+                if not in_range:
+                    return {'ok': False, 'code': 'intake_ocr_pages_out_of_range', 'message': '所选页超出 PDF 实际页数；未识别'}
+                reduced = pdfium.PdfDocument.new()
+                reduced.import_pages(document, pages=[number - 1 for number in in_range])
+                temp_source = str(Path(source).with_name('selected-pages.pdf'))
+                reduced.save(temp_source)
+                reduced.close()
+                document.close()
+                source = temp_source
+                selected_pages = in_range
+        result = router.process(source, profile_name='browser_local')
     if not result.text.strip():
         return {'ok': False, 'code': 'intake_ocr_empty', 'message': '本机OCR未识别到可用文字，请核对清晰度、方向和语言后重试；原文未替换'}
     if len(result.text) > 100000:
         return {'ok': False, 'code': 'intake_document_text_too_long', 'message': '提取文字超过10万字，请拆分文档后重试；原文未替换'}
+    if selected_pages is not None:
+        # 页级返回体：router 结果的 page_number 是拆后序号，映射回原页号；
+        # 逐页文本从 blocks 拼（router 的 pages[].blocks 带 text）。
+        page_results = [{'page': selected_pages[index] if index < len(selected_pages) else index + 1,
+                         'text': '\n'.join(str(block.get('text', '')) for block in page.get('blocks', [])).strip(),
+                         'engine': result.engine}
+                        for index, page in enumerate(result.pages or [])]
+        merged_text = '\n\n'.join(page['text'] for page in page_results if page['text'])
+        if not merged_text.strip():
+            return {'ok': False, 'code': 'intake_ocr_empty', 'message': '所选页本机OCR未识别到可用文字，请核对清晰度、方向和语言后重试；原文未替换'}
+        return {'ok': True, 'text': merged_text, 'engine': result.engine,
+                'pages': len(selected_pages), 'pages_detail': page_results,
+                'pages_structure': result.pages, 'parser_version': parserVersion(result)}
     # P01-W13 结构层：OCR 文本主流程不动，仅追加 pages/blocks 坐标原样透传与解析版本标注。
     return {'ok': True, 'text': result.text, 'engine': result.engine, 'pages': len(result.pages) or 1,
             'pages_structure': result.pages, 'parser_version': parserVersion(result)}
