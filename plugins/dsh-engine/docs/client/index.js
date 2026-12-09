@@ -259,6 +259,98 @@ async function updateDocumentFields({ editor: current, save: saveCurrent } = {})
   if (typeof saveCurrent !== "function") throw new Error("\u7F3A\u5C11\u73B0 save\uFF08expectedRevision CAS\uFF09\u901A\u9053\uFF0C\u672A\u4FDD\u5B58\u5237\u65B0\u7ED3\u679C");
   return await saveCurrent();
 }
+function renderCopyTemplateDialog({ documents, busy, form, onForm, onCopy, result }) {
+  const option = (item) => item.title + (item.display_no ? " \xB7 " + item.display_no : "") + (item.artifact_role === "deliverable" ? " \xB7 \u4EA4\u4ED8\u7269" : item.artifact_role === "source" ? " \xB7 \u539F\u6750\u6599" : "");
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u6A21\u677F\u526F\u672C\u8D77\u8349" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u6A21\u677F\u526F\u672C\u8D77\u8349"),
+      h("p", { className: "jd-muted" }, "\u4ECE\u6A21\u677F\u590D\u5236\u51FA\u53EF\u7F16\u8F91\u526F\u672C\uFF1A\u539F\u4EF6\u4E0D\u53EF\u53D8\uFF0C\u586B\u5199\u524D\u5FC5\u987B\u5148\u590D\u5236\uFF1B\u7F3A\u4E8B\u5B9E\u4EE5\u6E05\u6670\u5360\u4F4D\u4FDD\u7559\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h(
+          "select",
+          { value: form.sourceId, disabled: busy, onChange: (event) => onForm({ ...form, sourceId: event.target.value }), "aria-label": "\u6E90\u6A21\u677F" },
+          h("option", { value: "" }, "\u9009\u62E9\u6E90\u6587\u4E66/\u6A21\u677F"),
+          documents.map((item) => h("option", { value: item.id, key: item.id }, option(item)))
+        ),
+        h("input", { type: "number", min: 1, max: 20, value: form.count, disabled: busy, "aria-label": "\u590D\u5236\u4EFD\u6570\uFF081-20\uFF09", style: { width: 72 }, onChange: (event) => onForm({ ...form, count: event.target.value }) }),
+        h("input", { type: "text", value: form.name, disabled: busy, placeholder: "\u65B0\u6587\u4EF6\u540D\uFF08\u53EF\u9009\uFF09", "aria-label": "\u65B0\u6587\u4EF6\u540D", onChange: (event) => onForm({ ...form, name: event.target.value }) }),
+        h("button", { type: "button", disabled: busy || form.sourceId === "", onClick: onCopy }, "\u590D\u5236\u5E76\u6253\u5F00\u526F\u672C")
+      )
+    ),
+    result && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u6E90 " + result.sourceDocId + "@" + result.revision + " \xB7 \u5DF2\u590D\u5236 " + result.copies.length + " \u4EFD" + (result.partial ? " \xB7 \u90E8\u5206\u5931\u8D25\uFF1A" + result.failed.map((row) => row.filename + "\uFF08" + row.error + "\uFF09").join("\u3001") : " \xB7 \u5168\u90E8\u6210\u529F")),
+      result.placeholders.length > 0 ? h(
+        "div",
+        null,
+        h("p", { className: "jd-muted" }, "\u7F3A\u503C\u5360\u4F4D\u6E05\u5355\uFF08" + result.placeholders.length + " \u9879\uFF0C\u586B\u5199\u524D\u8BF7\u9010\u9879\u786E\u8BA4\u6765\u6E90\uFF09\uFF1A"),
+        result.placeholders.map((name) => h("span", { key: name, className: "jd-muted" }, "{{" + name + "}} "))
+      ) : h("p", { className: "jd-muted" }, "\u526F\u672C\u6CA1\u6709\u68C0\u6D4B\u5230\u7F3A\u503C\u5360\u4F4D\u3002")
+    )
+  );
+}
+function renderTranslationPanel({ busy, hasCurrent, trans, onTrans, onTranslate, onConfirm, onExport }) {
+  const segments = trans.draft && trans.draft.segments || [];
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u6309\u6BB5\u7FFB\u8BD1\u8349\u7A3F" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u6309\u6BB5\u7FFB\u8BD1\u8349\u7A3F\uFF08\u8F85\u52A9\uFF09"),
+      h("p", { className: "jd-muted" }, "\u6309\u6BB5\u7F16\u53F7\u8BF7\u6C42\u5DF2\u914D\u7F6E\u7684\u6A21\u578B\u4F1A\u8BDD\uFF0C\u539F\u53E5/\u8BD1\u53E5/\u672F\u8BED\u5E76\u6392\u9010\u6BB5\u4EBA\u5DE5\u786E\u8BA4\uFF1B\u672A\u786E\u8BA4\u7A3F\u53EA\u662F\u8F85\u52A9\uFF0C\u4E0D\u8986\u76D6\u539F\u4EF6\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("input", { type: "text", value: trans.target, disabled: busy || !hasCurrent, placeholder: "\u76EE\u6807\u8BED\u8A00\uFF08\u5982 \u82F1\u6587\uFF09", "aria-label": "\u76EE\u6807\u8BED\u8A00", onChange: (event) => onTrans({ ...trans, target: event.target.value }) }),
+        h("input", { type: "text", value: trans.jurisdiction, disabled: busy || !hasCurrent, placeholder: "\u6CD5\u57DF\uFF08\u53EF\u9009\uFF09", "aria-label": "\u6CD5\u57DF", onChange: (event) => onTrans({ ...trans, jurisdiction: event.target.value }) }),
+        h("input", { type: "text", value: trans.segments, disabled: busy || !hasCurrent, placeholder: "\u6BB5\u53F7\uFF08\u53EF\u9009\uFF0C\u5982 0,3,7\uFF09", "aria-label": "\u6BB5\u53F7", onChange: (event) => onTrans({ ...trans, segments: event.target.value }) }),
+        h("button", { type: "button", disabled: busy || !hasCurrent || trans.target.trim() === "", onClick: onTranslate }, "\u6309\u6BB5\u7FFB\u8BD1")
+      )
+    ),
+    trans.notice && h("p", { className: "jd-muted", role: "status" }, trans.notice),
+    trans.warnings.map((row, index) => h(
+      "p",
+      { className: "jd-error", key: index, role: "alert" },
+      (row.paragraphIndex !== void 0 ? "\u6BB5 " + row.paragraphIndex + "\uFF1A" : "") + row.message
+    )),
+    segments.length > 0 && h("div", null, segments.map((row) => h(
+      "article",
+      { className: "jd-change", key: row.paragraphIndex },
+      h(
+        "div",
+        { className: "jd-change-meta" },
+        h("strong", null, "\u6BB5 " + row.paragraphIndex),
+        h("span", null, row.confirmed ? "\u5DF2\u786E\u8BA4" : "\u8F85\u52A9\uFF08\u672A\u786E\u8BA4\uFF0C\u4E0D\u8986\u76D6\u539F\u4EF6\uFF09")
+      ),
+      h("div", { className: "jd-before" }, h("small", null, "\u539F\u53E5"), h("p", null, row.source)),
+      h("div", { className: "jd-after" }, h("small", null, "\u8BD1\u53E5"), h("p", null, row.translation || "\uFF08\u672A\u8FD4\u56DE\u8BD1\u6587\uFF0C\u4FDD\u7559\u539F\u6587\uFF09")),
+      row.terms.length > 0 && h("p", { className: "jd-muted" }, "\u672F\u8BED\uFF1A" + row.terms.join("\uFF1B")),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: busy || row.confirmed || row.translation === "", onClick: () => onConfirm(row, true) }, "\u786E\u8BA4\u6B64\u6BB5"),
+        row.confirmed && h("button", { type: "button", disabled: busy, onClick: () => onConfirm(row, false) }, "\u64A4\u9500\u786E\u8BA4")
+      )
+    ))),
+    trans.draft && h(
+      "div",
+      { className: "jd-actions" },
+      h(
+        "button",
+        { type: "button", disabled: busy || !trans.draft.confirmed_count, onClick: onExport },
+        "\u5355\u72EC\u5BFC\u51FA\u5DF2\u786E\u8BA4\u6BB5\uFF08" + trans.draft.confirmed_count + "/" + trans.draft.segment_count + "\uFF09"
+      )
+    )
+  );
+}
 function DocsPage({ onAskAgent } = {}) {
   const [agentRequest, setAgentRequest] = useState("");
   const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(""), [current, setCurrent] = useState(null);
@@ -272,6 +364,9 @@ function DocsPage({ onAskAgent } = {}) {
   const ocrInput = useRef(), doclingInput = useRef(), runningOcr = useRef(/* @__PURE__ */ new Set());
   const [renditions, setRenditions] = useState([]), [pdfArchive, setPdfArchive] = useState({ pdfa: false, tagged: false });
   const [ann, setAnn] = useState({ page: 1, pageUrl: "", pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null });
+  const [copyForm, setCopyForm] = useState({ sourceId: "", count: 1, name: "" }), [copyResult, setCopyResult] = useState(null);
+  const [trans, setTrans] = useState({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
+  const [downloadAs, setDownloadAs] = useState("");
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -323,6 +418,40 @@ function DocsPage({ onAskAgent } = {}) {
       if (alive.current) setBusy(false);
     }
   };
+  const copyTemplate = () => act(async () => {
+    const body = { sourceDocId: copyForm.sourceId, count: Number(copyForm.count) || 1 };
+    if (copyForm.name.trim() !== "") body.filename = copyForm.name.trim();
+    const result = await api("documents/copy-template", body);
+    await refresh();
+    const first = (result.documents || [])[0];
+    if (!first) throw new Error(result.failed && result.failed[0] && result.failed[0].error || "\u590D\u5236\u672A\u4EA7\u51FA\u526F\u672C");
+    const placeholders = [...new Set([...(first.content || "").matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}/g)].map((row) => row[1]))];
+    if (alive.current) setCopyResult({ sourceDocId: body.sourceDocId, revision: result.source ? result.source.revision : "", partial: result.partial, failed: result.failed || [], copies: result.documents || [], placeholders });
+    await open(first.id, true);
+    if (alive.current) setNotice("\u5DF2\u590D\u5236 " + result.count + " \u4EFD\u526F\u672C \xB7 \u6E90 " + body.sourceDocId + "@" + (result.source ? result.source.revision : "") + (result.partial ? " \xB7 \u90E8\u5206\u5931\u8D25\uFF1A" + result.failed.map((row) => row.filename).join("\u3001") : "") + "\uFF08\u539F\u4EF6\u4FDD\u6301\u4E0D\u53D8\uFF09");
+  });
+  const translateSegments = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const body = { documentId: documentRef.current.id, revision: documentRef.current.revision, targetLanguage: trans.target.trim() };
+    if (trans.jurisdiction.trim() !== "") body.jurisdiction = trans.jurisdiction.trim();
+    if (trans.segments.trim() !== "") body.segments = trans.segments.split(/[,，\s]+/).map(Number).filter((value) => Number.isSafeInteger(value));
+    const result = await api("translations/translate", body);
+    if (alive.current) setTrans((state) => ({ ...state, draft: result.draft, warnings: result.warnings || [], notice: result.notice || "" }));
+  });
+  const confirmSegment = (row, confirmed) => act(async () => {
+    const result = await api("translations/confirm", { draftId: row.draft_id, paragraphIndex: row.paragraphIndex, confirmed });
+    if (alive.current) setTrans((state) => ({ ...state, draft: result.draft, notice: confirmed ? "\u5DF2\u786E\u8BA4\u6BB5 " + row.paragraphIndex : "\u5DF2\u64A4\u9500\u6BB5 " + row.paragraphIndex + " \u7684\u786E\u8BA4" }));
+  });
+  const exportTranslation = () => act(async () => {
+    if (!trans.draft) throw new Error("\u5148\u6309\u6BB5\u7FFB\u8BD1\u5E76\u9010\u6BB5\u786E\u8BA4");
+    const result = await api("translations/export", { draftId: trans.draft.id });
+    const blob = new Blob([result.content], { type: "text/markdown" }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "\u7FFB\u8BD1\u8349\u7A3F-\u5DF2\u786E\u8BA4" + result.confirmed_count + "\u6BB5-" + trans.draft.id + ".md";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    if (alive.current) setNotice("\u5DF2\u5355\u72EC\u5BFC\u51FA\u5DF2\u786E\u8BA4 " + result.confirmed_count + "/" + result.total + " \u6BB5\uFF08\u8F85\u52A9\u7A3F\uFF0C\u539F DOCX \u672A\u6539\u52A8\uFF09");
+  });
   async function save() {
     if (!editor.current || !documentRef.current) return;
     if (savePromise.current) return savePromise.current;
@@ -673,13 +802,31 @@ function DocsPage({ onAskAgent } = {}) {
       "header",
       { className: "jd-header" },
       h("div", null, h("h1", null, "\u6587\u4E66\u8D77\u8349"), h("p", null, current ? current.title + " \xB7 \u7248\u672C " + current.revision + (dirty ? " \xB7 \u5C1A\u672A\u4FDD\u5B58" : " \xB7 \u5DF2\u4FDD\u5B58") : "\u6253\u5F00 DOCX\uFF0C\u5728\u539F\u6587\u4E2D\u7F16\u8F91\u5E76\u9010\u9879\u5BA1\u9605 Agent \u4FEE\u6539\u3002")),
-      h("div", { className: "jd-actions" }, button("\u5BFC\u5165 DOCX/DOC", () => fileInput.current.click()), button("\u4FDD\u5B58", () => act(save), { disabled: busy || !current }), button("\u4E0B\u8F7D DOCX", () => act(async () => {
-        const bytes = await editor.current.save(), url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = (current.title || "\u6587\u4E66").replace(/\.docx$/i, "") + ".docx";
-        anchor.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1e3);
-      }), { disabled: busy || !current }), button("\u5BFC\u51FA PDF", () => exportPdf(), { disabled: busy || !current }))
+      h(
+        "div",
+        { className: "jd-actions" },
+        button("\u5BFC\u5165 DOCX/DOC", () => fileInput.current.click()),
+        button("\u4FDD\u5B58", () => act(save), { disabled: busy || !current }),
+        h("input", { type: "text", value: downloadAs, disabled: busy || !current, placeholder: "\u672C\u6B21\u4E0B\u8F7D\u540D\uFF08\u53EF\u9009\uFF09", "aria-label": "\u672C\u6B21\u4E0B\u8F7D\u540D", style: { width: 160 }, onChange: (event) => setDownloadAs(event.target.value) }),
+        button("\u4E0B\u8F7D DOCX", () => act(async () => {
+          const bytes = await editor.current.save();
+          const stem = (current.title || "\u6587\u4E66").replace(/\.(docx|doc|pdf|xlsx)$/i, "");
+          const explicit = downloadAs.trim();
+          let name;
+          if (explicit !== "") name = explicit.toLowerCase().endsWith(".docx") ? explicit : explicit + ".docx";
+          else if (dirtyRef.current) name = stem + "\uFF08\u672A\u4FDD\u5B58\uFF09.docx";
+          else {
+            const opened = await fetchDocxOpen(current.id, current.revision).catch(() => null);
+            name = opened && opened.filename || stem + " [Edited V" + current.revision + "].docx";
+          }
+          const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.download = name;
+          anchor.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1e3);
+        }), { disabled: busy || !current }),
+        button("\u5BFC\u51FA PDF", () => exportPdf(), { disabled: busy || !current })
+      )
     ),
     h("input", { type: "file", accept: ".doc,.docx", ref: fileInput, hidden: true, onChange: (event) => {
       const file = event.target.files[0];
@@ -694,7 +841,12 @@ function DocsPage({ onAskAgent } = {}) {
     h(
       "div",
       { className: "jd-document-picker" },
-      h("label", null, "\u6587\u4E66 ", h("select", { value: selected, disabled: busy, onChange: (event) => setSelected(event.target.value) }, h("option", { value: "" }, "\u9009\u62E9\u5DF2\u767B\u8BB0\u7684 DOCX"), documents.filter((item) => /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available).map((item) => h("option", { value: item.id, key: item.id }, item.title)))),
+      h("label", null, "\u6587\u4E66 ", h("select", { value: selected, disabled: busy, onChange: (event) => setSelected(event.target.value) }, h("option", { value: "" }, "\u9009\u62E9\u5DF2\u767B\u8BB0\u7684 DOCX"), documents.filter((item) => /\.docx$/i.test(item.attachment_path || item.title || "") || item.docx_available).map((item) => h(
+        "option",
+        { value: item.id, key: item.id },
+        // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
+        item.title + (item.display_no ? " \xB7 " + item.display_no : "") + (item.artifact_role === "deliverable" ? " \xB7 \u4EA4\u4ED8\u7269" : item.artifact_role === "source" ? " \xB7 \u539F\u6750\u6599" : "") + (item.source_mode === "text_only" ? " \xB7 \u65E0\u539F\u4EF6\uFF08\u6587\u672C\uFF09" : "") + (item.deliverable_batch ? " \xB7 \u6279 " + item.deliverable_batch : "")
+      )))),
       button("\u6253\u5F00", () => act(() => open(selected)), { disabled: busy || !selected }),
       current && h("label", null, "\u7F16\u8F91\u65B9\u5F0F ", h("select", { value: mode, disabled: busy, onChange: (event) => {
         setMode(event.target.value);
@@ -912,6 +1064,9 @@ function DocsPage({ onAskAgent } = {}) {
         group.items.map((row) => h("p", { className: "jd-muted", key: row.id }, "\u7B2C " + row.page + " \u9875 \xB7 " + row.annotation_id + " \xB7 \u9009\u533A [" + (row.bbox || []).join(", ") + "]"))
       ))
     ),
+    // P02-W54：模板副本起草（源只读、占位清单）与按段翻译草稿（辅助、逐段确认）两区块。
+    renderCopyTemplateDialog({ documents, busy, form: copyForm, onForm: setCopyForm, onCopy: () => act(copyTemplate), result: copyResult }),
+    renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: (value) => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
     h(
       "div",
       { className: "jd-workspace" },
@@ -945,7 +1100,7 @@ function DocsPage({ onAskAgent } = {}) {
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

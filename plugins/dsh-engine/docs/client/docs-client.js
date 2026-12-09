@@ -169,6 +169,57 @@
     if (typeof saveCurrent !== 'function') throw new Error('缺少现 save（expectedRevision CAS）通道，未保存刷新结果')
     return await saveCurrent()
   }
+  // P02-W54 A0003/G045：模板副本起草区块（导出面；源只读——先复制再填写，原件不可变；
+  // 副本打开后显示 sourceDocId 与缺值占位清单 {{…}}）。状态/动作在 DocsPage，此处纯渲染。
+  function renderCopyTemplateDialog({ documents, busy, form, onForm, onCopy, result }) {
+    const option = item => item.title + (item.display_no ? ' · ' + item.display_no : '')
+      + (item.artifact_role === 'deliverable' ? ' · 交付物' : item.artifact_role === 'source' ? ' · 原材料' : '')
+    return h('section', { className: 'jd-stage', 'aria-label': '模板副本起草' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '模板副本起草'),
+        h('p', { className: 'jd-muted' }, '从模板复制出可编辑副本：原件不可变，填写前必须先复制；缺事实以清晰占位保留。'),
+        h('div', { className: 'jd-actions' },
+          h('select', { value: form.sourceId, disabled: busy, onChange: event => onForm({ ...form, sourceId: event.target.value }), 'aria-label': '源模板' },
+            h('option', { value: '' }, '选择源文书/模板'),
+            documents.map(item => h('option', { value: item.id, key: item.id }, option(item)))),
+          h('input', { type: 'number', min: 1, max: 20, value: form.count, disabled: busy, 'aria-label': '复制份数（1-20）', style: { width: 72 }, onChange: event => onForm({ ...form, count: event.target.value }) }),
+          h('input', { type: 'text', value: form.name, disabled: busy, placeholder: '新文件名（可选）', 'aria-label': '新文件名', onChange: event => onForm({ ...form, name: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || form.sourceId === '', onClick: onCopy }, '复制并打开副本'))),
+      result && h('div', null,
+        h('p', { className: 'jd-muted' }, '源 ' + result.sourceDocId + '@' + result.revision + ' · 已复制 ' + result.copies.length + ' 份'
+          + (result.partial ? ' · 部分失败：' + result.failed.map(row => row.filename + '（' + row.error + '）').join('、') : ' · 全部成功')),
+        result.placeholders.length > 0
+          ? h('div', null, h('p', { className: 'jd-muted' }, '缺值占位清单（' + result.placeholders.length + ' 项，填写前请逐项确认来源）：'),
+            result.placeholders.map(name => h('span', { key: name, className: 'jd-muted' }, '{{' + name + '}} ')))
+          : h('p', { className: 'jd-muted' }, '副本没有检测到缺值占位。')))
+  }
+  // P02-W54 C046：按段对照翻译草稿侧栏（导出面；原句/译句/术语并排、逐段确认、
+  // 未确认标辅助；模型超时/段号不符时草稿保留原文并提示）。状态/动作在 DocsPage。
+  function renderTranslationPanel({ busy, hasCurrent, trans, onTrans, onTranslate, onConfirm, onExport }) {
+    const segments = (trans.draft && trans.draft.segments) || []
+    return h('section', { className: 'jd-stage', 'aria-label': '按段翻译草稿' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '按段翻译草稿（辅助）'),
+        h('p', { className: 'jd-muted' }, '按段编号请求已配置的模型会话，原句/译句/术语并排逐段人工确认；未确认稿只是辅助，不覆盖原件。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: trans.target, disabled: busy || !hasCurrent, placeholder: '目标语言（如 英文）', 'aria-label': '目标语言', onChange: event => onTrans({ ...trans, target: event.target.value }) }),
+          h('input', { type: 'text', value: trans.jurisdiction, disabled: busy || !hasCurrent, placeholder: '法域（可选）', 'aria-label': '法域', onChange: event => onTrans({ ...trans, jurisdiction: event.target.value }) }),
+          h('input', { type: 'text', value: trans.segments, disabled: busy || !hasCurrent, placeholder: '段号（可选，如 0,3,7）', 'aria-label': '段号', onChange: event => onTrans({ ...trans, segments: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || !hasCurrent || trans.target.trim() === '', onClick: onTranslate }, '按段翻译'))),
+      trans.notice && h('p', { className: 'jd-muted', role: 'status' }, trans.notice),
+      trans.warnings.map((row, index) => h('p', { className: 'jd-error', key: index, role: 'alert' },
+        (row.paragraphIndex !== undefined ? '段 ' + row.paragraphIndex + '：' : '') + row.message)),
+      segments.length > 0 && h('div', null, segments.map(row => h('article', { className: 'jd-change', key: row.paragraphIndex },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '段 ' + row.paragraphIndex),
+          h('span', null, row.confirmed ? '已确认' : '辅助（未确认，不覆盖原件）')),
+        h('div', { className: 'jd-before' }, h('small', null, '原句'), h('p', null, row.source)),
+        h('div', { className: 'jd-after' }, h('small', null, '译句'), h('p', null, row.translation || '（未返回译文，保留原文）')),
+        row.terms.length > 0 && h('p', { className: 'jd-muted' }, '术语：' + row.terms.join('；')),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || row.confirmed || row.translation === '', onClick: () => onConfirm(row, true) }, '确认此段'),
+          row.confirmed && h('button', { type: 'button', disabled: busy, onClick: () => onConfirm(row, false) }, '撤销确认'))))),
+      trans.draft && h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || !trans.draft.confirmed_count, onClick: onExport },
+          '单独导出已确认段（' + trans.draft.confirmed_count + '/' + trans.draft.segment_count + '）')))
+  }
   function DocsPage({ onAskAgent } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
@@ -187,6 +238,10 @@
     const [renditions, setRenditions] = useState([]), [pdfArchive, setPdfArchive] = useState({ pdfa: false, tagged: false })
     // P01-W13：材料标注区——页面图框选保存用户注、区域图查看（来源版本/页/区域）、结构层按解析版本分组。
     const [ann, setAnn] = useState({ page: 1, pageUrl: '', pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null })
+    // P02-W54：模板副本起草（源只读）+ 按段翻译草稿（辅助）状态。
+    const [copyForm, setCopyForm] = useState({ sourceId: '', count: 1, name: '' }), [copyResult, setCopyResult] = useState(null)
+    const [trans, setTrans] = useState({ target: '', jurisdiction: '', segments: '', draft: null, warnings: [], notice: '' })
+    const [downloadAs, setDownloadAs] = useState('')
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -208,6 +263,41 @@
       if (alive.current) setNotice('已下载版本 r' + row.revision + ' 的真实派生 PDF（' + row.kind + '）')
     })
     const act = async work => { const previous = operation.current; operation.current = true; setBusy(true); setError(''); try { await work() } catch (failure) { if (alive.current) setError(failure.message) } finally { operation.current = previous; if (alive.current) setBusy(false) } }
+    // P02-W54 A0003/G045：模板复制起草（/documents/copy-template；源文书任何字段不改；
+    // 打开首份副本并显示 sourceDocId 与缺值占位清单——占位取自副本 content 的 {{…}}）。
+    const copyTemplate = () => act(async () => {
+      const body = { sourceDocId: copyForm.sourceId, count: Number(copyForm.count) || 1 }
+      if (copyForm.name.trim() !== '') body.filename = copyForm.name.trim()
+      const result = await api('documents/copy-template', body)
+      await refresh()
+      const first = (result.documents || [])[0]
+      if (!first) throw new Error((result.failed && result.failed[0] && result.failed[0].error) || '复制未产出副本')
+      const placeholders = [...new Set([...(first.content || '').matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}/g)].map(row => row[1]))]
+      if (alive.current) setCopyResult({ sourceDocId: body.sourceDocId, revision: result.source ? result.source.revision : '', partial: result.partial, failed: result.failed || [], copies: result.documents || [], placeholders })
+      await open(first.id, true)
+      if (alive.current) setNotice('已复制 ' + result.count + ' 份副本 · 源 ' + body.sourceDocId + '@' + (result.source ? result.source.revision : '')
+        + (result.partial ? ' · 部分失败：' + result.failed.map(row => row.filename).join('、') : '') + '（原件保持不变）')
+    })
+    // P02-W54 C046：按段翻译（草稿服务端保留原文；段号不符/超时提示不丢已完成的段）。
+    const translateSegments = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const body = { documentId: documentRef.current.id, revision: documentRef.current.revision, targetLanguage: trans.target.trim() }
+      if (trans.jurisdiction.trim() !== '') body.jurisdiction = trans.jurisdiction.trim()
+      if (trans.segments.trim() !== '') body.segments = trans.segments.split(/[,，\s]+/).map(Number).filter(value => Number.isSafeInteger(value))
+      const result = await api('translations/translate', body)
+      if (alive.current) setTrans(state => ({ ...state, draft: result.draft, warnings: result.warnings || [], notice: result.notice || '' }))
+    })
+    const confirmSegment = (row, confirmed) => act(async () => {
+      const result = await api('translations/confirm', { draftId: row.draft_id, paragraphIndex: row.paragraphIndex, confirmed })
+      if (alive.current) setTrans(state => ({ ...state, draft: result.draft, notice: confirmed ? '已确认段 ' + row.paragraphIndex : '已撤销段 ' + row.paragraphIndex + ' 的确认' }))
+    })
+    const exportTranslation = () => act(async () => {
+      if (!trans.draft) throw new Error('先按段翻译并逐段确认')
+      const result = await api('translations/export', { draftId: trans.draft.id })
+      const blob = new Blob([result.content], { type: 'text/markdown' }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = '翻译草稿-已确认' + result.confirmed_count + '段-' + trans.draft.id + '.md'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setNotice('已单独导出已确认 ' + result.confirmed_count + '/' + result.total + ' 段（辅助稿，原 DOCX 未改动）')
+    })
     async function save() {
       if (!editor.current || !documentRef.current) return
       if (savePromise.current) return savePromise.current
@@ -436,9 +526,24 @@
       h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, before(row) || (row.type === 'insert' ? '（插入）' : '（格式或结构修订）'))), h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, after(row) || (row.type === 'delete' ? '（删除）' : row.excerpt || '（格式或结构修订）'))),
       !resolved && h('div', { className: 'jd-actions' }, button('定位', () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button('接受', () => act(() => decide(row, 'accept'))), button('拒绝', () => act(() => decide(row, 'reject')))))
     return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
-      h('div', { className: 'jd-actions' }, button('导入 DOCX/DOC', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }), button('下载 DOCX', () => act(async () => {
-        const bytes = await editor.current.save(), url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = (current.title || '文书').replace(/\.docx$/i, '') + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }))),
+      h('div', { className: 'jd-actions' }, button('导入 DOCX/DOC', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }),
+        h('input', { type: 'text', value: downloadAs, disabled: busy || !current, placeholder: '本次下载名（可选）', 'aria-label': '本次下载名', style: { width: 160 }, onChange: event => setDownloadAs(event.target.value) }),
+        button('下载 DOCX', () => act(async () => {
+          // P02-W54 A0875：下载名版本化——显式本次下载名最优先（缺后缀补 .docx）；
+          // 已保存稿优先用 open 返回的同 revision 服务端版本化名（原名 [Edited V<rev>].docx）；
+          // 未保存 buffer 显式标「（未保存）」，不冒充已保存 Vn，也不暗建新 revision。
+          const bytes = await editor.current.save()
+          const stem = (current.title || '文书').replace(/\.(docx|doc|pdf|xlsx)$/i, '')
+          const explicit = downloadAs.trim()
+          let name
+          if (explicit !== '') name = explicit.toLowerCase().endsWith('.docx') ? explicit : explicit + '.docx'
+          else if (dirtyRef.current) name = stem + '（未保存）.docx'
+          else {
+            const opened = await fetchDocxOpen(current.id, current.revision).catch(() => null)
+            name = (opened && opened.filename) || stem + ' [Edited V' + current.revision + '].docx'
+          }
+          const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }))),
       h('input', { type: 'file', accept: '.doc,.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
         if (dirtyRef.current) await save()
         const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
@@ -448,7 +553,12 @@
           ? '已打开 .doc 转换的工作副本（原 DOC 来源保留，见 PDF 派生区）'
           : '已打开原 DOCX')
       }); event.target.value = '' } }),
-      h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => /\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id }, item.title)))), button('打开', () => act(() => open(selected)), { disabled: busy || !selected }),
+      h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => /\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id },
+        // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
+        item.title + (item.display_no ? ' · ' + item.display_no : '')
+          + (item.artifact_role === 'deliverable' ? ' · 交付物' : item.artifact_role === 'source' ? ' · 原材料' : '')
+          + (item.source_mode === 'text_only' ? ' · 无原件（文本）' : '')
+          + (item.deliverable_batch ? ' · 批 ' + item.deliverable_batch : ''))))), button('打开', () => act(() => open(selected)), { disabled: busy || !selected }),
         current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { setMode(event.target.value); editor.current.setMode(event.target.value) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
       error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
         if (!dirtyRef.current || confirm('载入最新版本会放弃尚未保存的本地编辑。请先下载 DOCX 保留副本。确认载入？')) act(() => open(documentRef.current.id, true))
@@ -556,6 +666,9 @@
         ann.structural.map(group => h('details', { key: group.parser_version || 'default' },
           h('summary', null, (group.parser_version || '(未标版本)') + (group.shared ? '（跨事项共享）' : '') + ' · ' + group.items.length + ' 项'),
           group.items.map(row => h('p', { className: 'jd-muted', key: row.id }, '第 ' + row.page + ' 页 · ' + row.annotation_id + ' · 选区 [' + (row.bbox || []).join(', ') + ']'))))),
+      // P02-W54：模板副本起草（源只读、占位清单）与按段翻译草稿（辅助、逐段确认）两区块。
+      renderCopyTemplateDialog({ documents, busy, form: copyForm, onForm: setCopyForm, onCopy: () => act(copyTemplate), result: copyResult }),
+      renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: value => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
@@ -572,7 +685,7 @@
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

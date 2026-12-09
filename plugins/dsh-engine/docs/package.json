@@ -25,6 +25,7 @@
     "upstream/contextgem/docling.py",
     "upstream/contextgem/requirements-docling.txt",
     "docx.js",
+    "translation.js",
     "upstream",
     "upstream/doc-worker/main/services/documentFormat",
     "judgment-patterns.json",

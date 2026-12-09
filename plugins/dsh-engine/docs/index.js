@@ -77,6 +77,9 @@ import { mountOcrPipeline } from './ocr-pipeline.js'
 // 材料标注面（P01-W13）：doc_annotations 用户注/结构注分储 + /annotations/
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
 import { mountAnnotations } from './annotations.js'
+// P02-W54 C046：按段对照人工确认翻译草稿（/translations/* 路由；translate 适配器
+// 由挂载方注入——生产未配置模型会话时具名失败，不建离线翻译服务）。
+import { mountTranslation } from './translation.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -302,10 +305,12 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 /**
  * Build a safe Markdown export basename: no path separators, no `..`, no
  * Windows-reserved characters, forced `.md` suffix and a bounded length.
+ * P02-W54 A0875：加 export——docx.js 版本化下载名（resolveDownloadFilename）
+ * 复用同一清洗面（缺后缀补目标扩展、禁路径分隔/保留名、限长），不写第二份。
  * @param {string} filename - caller-supplied name (may be empty).
  * @param {string} fallbackBase - title-derived default base name.
  */
-function safeExportName(filename, fallbackBase, extension = 'md') {
+export function safeExportName(filename, fallbackBase, extension = 'md') {
   const raw = str(filename)
   if (raw.includes('/') || raw.includes('\\')) {
     throw docsError('导出文件名不能包含路径分隔符', 400)
@@ -919,7 +924,19 @@ export function openDocsDatabase(dbPath) {
       revision INTEGER NOT NULL DEFAULT 1,
       deleted_at TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      artifact_role TEXT NOT NULL DEFAULT 'unknown',
+      source_of TEXT NOT NULL DEFAULT '',
+      deliverable_batch TEXT NOT NULL DEFAULT '',
+      display_no TEXT NOT NULL DEFAULT ''
+    );
+
+    -- P02-W54 A0072：per 内容类型展示编号序列（response-schema counter.ex/documents.ex
+    -- prefix+四位补零格式；分配一律走原子 UPSERT ... RETURNING，与文书插入同事务）。
+    CREATE TABLE IF NOT EXISTS doc_type_sequences (
+      kind TEXT PRIMARY KEY,
+      prefix TEXT NOT NULL DEFAULT '',
+      seq INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS doc_versions (
@@ -956,6 +973,17 @@ function migrateDocumentsSchema(db) {
   const columns = new Set(db.prepare('PRAGMA table_info(documents)').all().map((column) => column.name))
   if (!columns.has('revision')) db.exec('ALTER TABLE documents ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
   if (!columns.has('deleted_at')) db.exec("ALTER TABLE documents ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''")
+  // P02-W54 A0036/A0072：角色/生成来源/批关联/展示编号（旧数据保默认值——
+  // artifact_role='unknown' 不自动当原证据，display_no 空串不打乱老引用）。
+  if (!columns.has('artifact_role')) db.exec("ALTER TABLE documents ADD COLUMN artifact_role TEXT NOT NULL DEFAULT 'unknown'")
+  if (!columns.has('source_of')) db.exec("ALTER TABLE documents ADD COLUMN source_of TEXT NOT NULL DEFAULT ''")
+  if (!columns.has('deliverable_batch')) db.exec("ALTER TABLE documents ADD COLUMN deliverable_batch TEXT NOT NULL DEFAULT ''")
+  if (!columns.has('display_no')) db.exec("ALTER TABLE documents ADD COLUMN display_no TEXT NOT NULL DEFAULT ''")
+  db.exec(`CREATE TABLE IF NOT EXISTS doc_type_sequences (
+    kind TEXT PRIMARY KEY,
+    prefix TEXT NOT NULL DEFAULT '',
+    seq INTEGER NOT NULL
+  )`)
   const versions = new Set(db.prepare('PRAGMA table_info(doc_versions)').all().map((column) => column.name))
   if (!versions.has('attachment_path')) db.exec("ALTER TABLE doc_versions ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''")
 }
@@ -1006,7 +1034,8 @@ export function createDocsService(db, dbPath) {
   `
   const documentSelect = `
     SELECT id, title, kind, case_id, content, source, render_id, attachment_path,
-           revision, deleted_at, created_at, updated_at
+           revision, deleted_at, created_at, updated_at,
+           artifact_role, source_of, deliverable_batch, display_no
       FROM documents
   `
   const versionSelect = `
@@ -1055,6 +1084,13 @@ export function createDocsService(db, dbPath) {
     deleted_at: row.deleted_at ?? '',
     created_at: row.created_at,
     updated_at: row.updated_at,
+    // P02-W54 A0036/A0072：角色（unknown 不当证据）、生成/复制来源、同批关联、展示编号；
+    // 生成状态派生面（有原件=preserved_original，无原件文本产物=text_only）。
+    artifact_role: row.artifact_role ?? 'unknown',
+    source_of: row.source_of ?? '',
+    deliverable_batch: row.deliverable_batch ?? '',
+    display_no: row.display_no ?? '',
+    source_mode: (row.attachment_path ?? '') ? 'preserved_original' : 'text_only',
   }
   const getTemplateRow = (id) => toTemplate(db.prepare(`${templateSelect} WHERE id = ?`).get(str(id)))
   const getRenderRow = (id) => toRender(db.prepare(`${renderSelect} WHERE id = ?`).get(str(id)))
@@ -1323,84 +1359,132 @@ export function createDocsService(db, dbPath) {
 
     /**
      * Create one 文书库 document.
+     * P02-W54 A0036：显式登记 artifact_role（source|deliverable|unknown；缺省 unknown，
+     * 未知旧数据不自动当原证据）+ source_of 生成/复制来源 + deliverable_batch 批关联。
+     * P02-W54 A0072：kind 非空时同事务原子取展示编号（doc_type_sequences 原子
+     * UPSERT ... RETURNING，response-schema prefix+四位补零格式；取号与插入同一 SAVEPOINT，
+     * 失败回滚后 seq 一并回滚，再建不碰重号；老 UUID 与引用不变）。
      * @param {{ title: string, content?: string, kind?: string, case_id?: string,
-     *   caseId?: string, attachment_path?: string, attachmentPath?: string }} input
+     *   caseId?: string, attachment_path?: string, attachmentPath?: string,
+     *   artifact_role?: string, artifactRole?: string, source_of?: string, sourceOf?: string,
+     *   deliverable_batch?: string, deliverableBatch?: string, displayPrefix?: string }} input
      */
     createDocument(input = {}) {
       const title = str(input?.title)
       if (title === '') throw docsError('文书标题不能为空', 400)
+      const roleRaw = str(input?.artifact_role ?? input?.artifactRole)
+      if (roleRaw !== '' && !['source', 'deliverable', 'unknown'].includes(roleRaw)) {
+        throw docsError(`artifact_role 只能是 source/deliverable/unknown: ${roleRaw}`, 400)
+      }
+      const artifactRole = roleRaw === '' ? 'unknown' : roleRaw
       const timestamp = nowIso()
       const id = newId('document')
-      db.prepare(`INSERT INTO documents
-        (id, title, kind, case_id, content, source, render_id, attachment_path, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        id, title.slice(0, 200), str(input?.kind), str(input?.case_id ?? input?.caseId),
-        bodyText(input?.content), 'manual', '',
-        str(input?.attachment_path ?? input?.attachmentPath), timestamp, timestamp,
-      )
-      return getDocumentRow(id)
+      const kind = str(input?.kind)
+      db.exec('SAVEPOINT document_create')
+      try {
+        let displayNo = ''
+        if (kind !== '') {
+          const prefix = str(input?.displayPrefix) || kind
+          const row = db.prepare(`INSERT INTO doc_type_sequences (kind, prefix, seq) VALUES (?, ?, 1)
+            ON CONFLICT(kind) DO UPDATE SET seq = seq + 1
+            RETURNING seq`).get(kind, prefix)
+          displayNo = `${prefix}${String(Number(row.seq)).padStart(4, '0')}`
+        }
+        db.prepare(`INSERT INTO documents
+          (id, title, kind, case_id, content, source, render_id, attachment_path,
+           artifact_role, source_of, deliverable_batch, display_no, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          id, title.slice(0, 200), kind, str(input?.case_id ?? input?.caseId),
+          bodyText(input?.content), 'manual', '',
+          str(input?.attachment_path ?? input?.attachmentPath),
+          artifactRole, str(input?.source_of ?? input?.sourceOf),
+          str(input?.deliverable_batch ?? input?.deliverableBatch), displayNo, timestamp, timestamp,
+        )
+        db.exec('RELEASE document_create')
+        return getDocumentRow(id)
+      } catch (error) {
+        try { db.exec('ROLLBACK TO document_create') } catch { /* SAVEPOINT 已不存在时幂等 */ }
+        try { db.exec('RELEASE document_create') } catch { /* 同上 */ }
+        throw error
+      }
     },
 
     /**
      * Update one 文书库 document; only the supplied fields change. Editing the
      * title/kind/content snapshots the previous state into `doc_versions` and
      * bumps `revision`.
+     * P02-W54 U0362（Docs-document-version-write 唯一写者）：同一 SAVEPOINT 内
+     * 读当前文书 → expected_revision 比较 → snapshotDocument → UPDATE ...
+     * WHERE id AND revision，changes!==1 即 409 并回滚快照（失败无孤立快照）；
+     * 失败 ROLLBACK TO 再抛原错。兼容 docx.save 现有 BEGIN IMMEDIATE 外层
+     * （SAVEPOINT 可嵌套）；成功后 doc_versions 快照随同一事务原子可见。
      * @param {string} id - document id.
      * @param {object} [patch]
      */
     updateDocument(id, patchIn = {}) {
       const documentId = str(id)
       if (documentId === '') throw docsError('缺少文书 id', 400)
-      const existing = getDocumentRow(documentId)
-      if (existing === undefined) throw docsError(`文书不存在: ${documentId}`, 404)
-      if (existing.deleted_at !== '') throw docsError(`文书在回收站，不能编辑: ${documentId}`, 400)
       const patch = patchIn ?? {}
-      if (patch.expected_revision !== undefined && patch.expected_revision !== existing.revision) {
-        throw docsError('文书已有新版本，请重新读取后再修改', 409)
+      db.exec('SAVEPOINT document_version_write')
+      try {
+        const existing = getDocumentRow(documentId)
+        if (existing === undefined) throw docsError(`文书不存在: ${documentId}`, 404)
+        if (existing.deleted_at !== '') throw docsError(`文书在回收站，不能编辑: ${documentId}`, 400)
+        if (patch.expected_revision !== undefined && patch.expected_revision !== existing.revision) {
+          throw docsError('文书已有新版本，请重新读取后再修改', 409)
+        }
+        if (/\.docx$/i.test(existing.attachment_path) && patch.content !== undefined
+          && bodyText(patch.content) !== existing.content && patch.attachment_path === undefined && patch.attachmentPath === undefined) {
+          throw docsError('原DOCX的正文须通过docx_edit或应用编辑器保存，不能只改文字副本', 409)
+        }
+        const fields = []
+        const params = []
+        if (patch.title !== undefined) {
+          const title = str(patch.title)
+          if (title === '') throw docsError('文书标题不能为空', 400)
+          fields.push('title = ?')
+          params.push(title.slice(0, 200))
+        }
+        if (patch.kind !== undefined) {
+          fields.push('kind = ?')
+          params.push(str(patch.kind))
+        }
+        if (patch.case_id !== undefined || patch.caseId !== undefined) {
+          fields.push('case_id = ?')
+          params.push(str(patch.case_id ?? patch.caseId))
+        }
+        if (patch.content !== undefined) {
+          fields.push('content = ?')
+          params.push(bodyText(patch.content))
+        }
+        if (patch.attachment_path !== undefined || patch.attachmentPath !== undefined) {
+          fields.push('attachment_path = ?')
+          params.push(str(patch.attachment_path ?? patch.attachmentPath))
+        }
+        const contentChanged = patch.content !== undefined && bodyText(patch.content) !== existing.content
+        const titleChanged = patch.title !== undefined && str(patch.title) !== existing.title
+        const kindChanged = patch.kind !== undefined && str(patch.kind) !== existing.kind
+        const attachmentChanged = (patch.attachment_path !== undefined || patch.attachmentPath !== undefined)
+          && str(patch.attachment_path ?? patch.attachmentPath) !== existing.attachment_path
+        if (contentChanged || titleChanged || kindChanged || attachmentChanged) {
+          snapshotDocument(existing, str(patch.note) || 'update')
+          fields.push('revision = ?')
+          params.push(existing.revision + 1)
+        }
+        if (fields.length > 0) {
+          fields.push('updated_at = ?')
+          params.push(nowIso())
+          const result = db.prepare(`UPDATE documents SET ${fields.join(', ')} WHERE id = ? AND revision = ?`)
+            .run(...params, documentId, patch.expected_revision !== undefined ? Number(patch.expected_revision) : existing.revision)
+          if (result.changes !== 1) throw docsError('文书已有新版本，请重新读取后再修改', 409)
+        }
+        db.exec('RELEASE document_version_write')
+        return getDocumentRow(documentId)
+      } catch (error) {
+        try { db.exec('ROLLBACK TO document_version_write') } catch { /* SAVEPOINT 已不存在时幂等 */ }
+        try { db.exec('RELEASE document_version_write') } catch { /* 同上 */ }
+        throw error
       }
-      if (/\.docx$/i.test(existing.attachment_path) && patch.content !== undefined
-        && bodyText(patch.content) !== existing.content && patch.attachment_path === undefined && patch.attachmentPath === undefined) {
-        throw docsError('原DOCX的正文须通过docx_edit或应用编辑器保存，不能只改文字副本', 409)
-      }
-      const fields = []
-      const params = []
-      if (patch.title !== undefined) {
-        const title = str(patch.title)
-        if (title === '') throw docsError('文书标题不能为空', 400)
-        fields.push('title = ?')
-        params.push(title.slice(0, 200))
-      }
-      if (patch.kind !== undefined) {
-        fields.push('kind = ?')
-        params.push(str(patch.kind))
-      }
-      if (patch.case_id !== undefined || patch.caseId !== undefined) {
-        fields.push('case_id = ?')
-        params.push(str(patch.case_id ?? patch.caseId))
-      }
-      if (patch.content !== undefined) {
-        fields.push('content = ?')
-        params.push(bodyText(patch.content))
-      }
-      if (patch.attachment_path !== undefined || patch.attachmentPath !== undefined) {
-        fields.push('attachment_path = ?')
-        params.push(str(patch.attachment_path ?? patch.attachmentPath))
-      }
-      const contentChanged = patch.content !== undefined && bodyText(patch.content) !== existing.content
-      const titleChanged = patch.title !== undefined && str(patch.title) !== existing.title
-      const kindChanged = patch.kind !== undefined && str(patch.kind) !== existing.kind
-      const attachmentChanged = (patch.attachment_path !== undefined || patch.attachmentPath !== undefined)
-        && str(patch.attachment_path ?? patch.attachmentPath) !== existing.attachment_path
-      if (contentChanged || titleChanged || kindChanged || attachmentChanged) {
-        snapshotDocument(existing, str(patch.note) || 'update')
-        fields.push('revision = ?')
-        params.push(existing.revision + 1)
-      }
-      if (fields.length === 0) return getDocumentRow(documentId)
-      fields.push('updated_at = ?')
-      params.push(nowIso(), documentId)
-      db.prepare(`UPDATE documents SET ${fields.join(', ')} WHERE id = ?`).run(...params)
-      return getDocumentRow(documentId)
     },
 
     /**
@@ -1485,18 +1569,23 @@ export function createDocsService(db, dbPath) {
 
     /**
      * Copy one render into the 文书库, keeping the render id for traceability.
+     * P02-W54 A0036：渲染生成物登记 role='deliverable' + 生成来源 render:<id> +
+     * 可选批关联（修订稿/清洁稿/意见书共享同批 ID、各自独立文书 ID）；无附件
+     * 文本产物保持 text_only（source_mode 派生面），不假称 DOCX。
      * @param {string} renderId - render id from `template_render`.
      * @param {string} [title] - optional title override.
+     * @param {string} [batch] - optional deliverable batch id.
      */
-    documentFromRender(renderId, title = '') {
+    documentFromRender(renderId, title = '', batch = '') {
       const render = this.getRender(renderId)
       const timestamp = nowIso()
       const id = newId('document')
       db.prepare(`INSERT INTO documents
-        (id, title, kind, case_id, content, source, render_id, attachment_path, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (id, title, kind, case_id, content, source, render_id, attachment_path,
+         artifact_role, source_of, deliverable_batch, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, str(title) || render.title || '未命名文书', '', render.case_id, render.content,
-        'render', render.id, '', timestamp, timestamp,
+        'render', render.id, '', 'deliverable', `render:${render.id}`, str(batch), timestamp, timestamp,
       )
       return getDocumentRow(id)
     },
@@ -2386,6 +2475,11 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
+  // translateSegments 具名 503 translation_session_unavailable，fail closed）。
+  mountTranslation(ctx, { db, docx: docxService, apiRoute, json })
+  // P02-W54 A0003/G045：模板复制起草路由（复用 docx import 事务与 copy-template 模式）。
+  apiRoute('/documents/copy-template', ['POST'], async (request) => json(await docxService.import(await request.json())))
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。
   mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })
   // P01-W10：OCR 管线作业面（接线位=mountDocx 之后，沿 P01-W11 同款惯例）。
@@ -2497,7 +2591,7 @@ export function apply(ctx, config) {
     const body = (await request.json()) ?? {}
     const renderId = body.render_id ?? body.renderId ?? body.id ?? ''
     if (str(renderId) === '') return json({ ok: false, error: '缺少渲染记录 id' }, 400)
-    return json({ ok: true, document: docs.documentFromRender(renderId, body.title) })
+    return json({ ok: true, document: docs.documentFromRender(renderId, body.title, body.deliverable_batch ?? body.deliverableBatch) })
   })
   apiRoute('/documents/attachment', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)

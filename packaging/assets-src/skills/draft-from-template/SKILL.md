@@ -22,11 +22,13 @@ metadata:
 
 If the user has not provided a template file, ask them to upload one.
 
-Use an available file-copy tool call to create a copy of the uploaded template,
-then edit that copy directly. Do not recreate the file from its extracted text,
-and never modify the original template. Preserve the copied file's format,
-layout, styles, numbering, section order, clause structure, and other content
-unless the user asks for a change.
+Create a copy of the uploaded template through the docs copy-template entry
+(`POST /api/juscite-docs/documents/copy-template` with `sourceDocId` and
+`revision`, or the same `sourceDocId`+`revision` mode on the docx import
+tool), then edit that copy directly. Do not recreate the file from its
+extracted text, and never modify the original template. Preserve the copied
+file's format, layout, styles, numbering, section order, clause structure,
+and other content unless the user asks for a change.
 
 Replace placeholders and template text using the user's instructions and any
 supporting materials. Keep definitions, cross-references, names, dates,

@@ -1151,3 +1151,306 @@ section('P02-W57', '对话工具件（create_text_card 只读复制卡 + ask_inp
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+// P02-W54 模板副本与文书版本登记：复制起草（源只读）/交付物登记/编号原子/版本化下载名/SAVEPOINT 版本写/按段翻译草稿。
+// 断言共用：合成 DOCX 用 python-docx 生成（含页眉与表格）；翻译全流程用注入式合成 translator（不用任何真实模型）。
+section('P02-W54', '模板副本与文书版本登记（copy-template 源只读/role 登记/编号原子/版本化下载名/SAVEPOINT 版本写/按段翻译草稿）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
+  const { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const sha = value => createHash('sha256').update(value).digest('hex');
+  const python = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(python && existsSync(python), 'py launcher 可用（合成 DOCX 前置）');
+  const synthDocx = (path, paragraphs, tableRows, headerText) => {
+    const script = [
+      'import sys', 'from docx import Document', 'd = Document()',
+      'd.sections[0].header.paragraphs[0].text = ' + JSON.stringify(headerText || '合成页眉 P02-W54'),
+      ...paragraphs.map(text => 'd.add_paragraph(' + JSON.stringify(text) + ')'),
+      ...(tableRows && tableRows.length ? [
+        't = d.add_table(rows=' + tableRows.length + ', cols=' + tableRows[0].length + ')',
+        ...tableRows.flatMap((row, i) => row.map((cell, j) => 't.rows[' + i + '].cells[' + j + '].text = ' + JSON.stringify(cell))),
+      ] : []),
+      'd.save(sys.argv[1])',
+    ].join('\n');
+    const result = spawnSync(python, ['-X', 'utf8', '-c', script, path], { encoding: 'utf8', timeout: 60000 });
+    if (result.status !== 0) throw new Error('合成 DOCX 失败：' + (result.stderr || result.stdout));
+  };
+
+  const work = join(repo, 'probes/out', 'abs-p02w54-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  // 合成输入：含页眉/表格的模板 DOCX（复制为字节级操作，批注/修订不改变字节断言语义）。
+  const templateDocx = join(work, 'template.docx');
+  synthDocx(templateDocx, ['委托代理合同', '甲方：{{甲方名称}}', '代理费：人民币 120,000.00 元，于 2026年3月15日 前支付'], [['条款', '内容'], ['第一条', '甲方委托乙方代理']]);
+  const templateBytes = readFileSync(templateDocx);
+  const generatedDocx = join(work, 'generated.docx');
+  synthDocx(generatedDocx, ['法律意见书（生成稿）', '经核查，方案可行。'], [['结论', '可行'], ['依据', '公司法第X条']], '生成稿页眉');
+  const editedDocx = join(work, 'edited.docx');
+  synthDocx(editedDocx, ['委托代理合同（副本已编辑）'], [['条款', '内容']], '副本页眉');
+
+  let rig;
+  try {
+    rig = await absorbRig({ plugins: ['docs'], domain: 'docs' });
+    const docxDirFiles = () => readdirSync(join(rig.root, 'docx')).length;
+
+    // ── ① A0003/G045 复制面：源字节不变，新 ID 逐字节等同源，编辑副本不改源 ──
+    const imported = await rig.request('/docx/import', { filename: '模板.docx', contentBase64: templateBytes.toString('base64'), caseId: 'case-w54' });
+    assert.equal(imported.status, 200, '模板 import 成功');
+    const sourceDoc = imported.body.document;
+    const sourcePath = sourceDoc.attachment_path;
+    const sourceShaBefore = sha(readFileSync(sourcePath));
+    const filesBeforeCopy = docxDirFiles();
+
+    const overLimit = await rig.request('/documents/copy-template', { sourceDocId: sourceDoc.id, count: 21 });
+    assert.equal(overLimit.status, 400, 'count 超限（21>20）具名失败');
+    assert.ok(/1–20/.test(overLimit.body.error), 'count 超限错误文案带 1–20 上限说明');
+
+    const copied = await rig.request('/documents/copy-template', { sourceDocId: sourceDoc.id, revision: sourceDoc.revision, count: 2, filename: '委托代理合同 工作稿' });
+    assert.equal(copied.status, 200, 'count=2 批量复制成功');
+    assert.equal(copied.body.count, 2, '批量复制产出两份');
+    assert.equal(copied.body.documents.length, 2, '批量复制 documents 数=2');
+    assert.ok(!copied.body.partial, '全部成功时非 partial');
+    assert.deepEqual(copied.body.documents.map(d => d.title), ['委托代理合同 工作稿（1）.docx', '委托代理合同 工作稿（2）.docx'], 'count>1 副本按序编号且扩展名随源');
+    assert.equal(sha(readFileSync(sourcePath)), sourceShaBefore, '复制后源字节不变');
+    const openSource = await rig.request('/docx/open?documentId=' + encodeURIComponent(sourceDoc.id));
+    for (const copyDoc of copied.body.documents) {
+      const openCopy = await rig.request('/docx/open?documentId=' + encodeURIComponent(copyDoc.id));
+      assert.equal(openCopy.body.contentBase64, openSource.body.contentBase64, '新 ID 文件逐字节等同源（' + copyDoc.title + '）');
+      assert.equal(copyDoc.source_of, '复制自 ' + sourceDoc.id + '@' + sourceDoc.revision, '副本登记复制出处 source_of');
+    }
+    assert.equal(docxDirFiles(), filesBeforeCopy + 2, '复制落盘文件数=副本数（无多余 blob）');
+
+    const copy1 = copied.body.documents[0];
+    const saveCopy = await rig.request('/docx/save', { documentId: copy1.id, expectedRevision: copy1.revision, contentBase64: readFileSync(editedDocx).toString('base64'), note: '副本编辑' });
+    assert.equal(saveCopy.status, 200, '副本编辑保存成功');
+    assert.equal(saveCopy.body.revision, copy1.revision + 1, '副本编辑保存为新 revision');
+    assert.equal(sha(readFileSync(sourcePath)), sourceShaBefore, '编辑副本不改源字节');
+    const sourceAfterEdit = await rig.request('/documents/get?id=' + encodeURIComponent(sourceDoc.id));
+    assert.equal(sourceAfterEdit.body.document.revision, sourceDoc.revision, '编辑副本后源 revision 不变');
+
+    // PDF/xlsx 格式复制按原行为（字节照搬，不跑 DOCX 解析）；失败（回收站源）清理无残留。
+    const fakePdf = join(work, 'offer.pdf');
+    writeFileSync(fakePdf, '%PDF-1.4\n% 合成报价函\n');
+    const pdfDoc = await rig.request('/documents/create', { title: '报价函.pdf', kind: '函件', attachment_path: fakePdf, case_id: 'case-w54' });
+    const pdfCopy = await rig.request('/documents/copy-template', { sourceDocId: pdfDoc.body.document.id });
+    assert.equal(pdfCopy.status, 200, 'PDF 源复制成功');
+    assert.equal(pdfCopy.body.count, 1, 'PDF 源复制产出一份');
+    const pdfAtt = await rig.request('/documents/attachment?id=' + encodeURIComponent(pdfCopy.body.documents[0].id));
+    assert.equal(pdfAtt.body.bytes, readFileSync(fakePdf).length, 'PDF 副本字节长度等同源');
+    assert.ok(pdfAtt.body.text.startsWith('%PDF-1.4'), 'PDF 副本内容前缀等同源');
+    await rig.request('/documents/delete', { id: pdfDoc.body.document.id });
+    const filesBeforeTrashCopy = docxDirFiles();
+    const trashCopy = await rig.request('/documents/copy-template', { sourceDocId: pdfDoc.body.document.id });
+    // 现协议：回收站文书 getDocument（不带 includeDeleted）先抛 404 具名（index.js 文书在回收站分支），复制入口拒绝即无落盘；
+    // runtime 通道对 404 把 error 规范化为 {message} 对象（400 保持字符串），断言读 message 兜底。
+    assert.equal(trashCopy.status, 404, '回收站源复制具名拒绝（沿现 getDocument 404 协议）');
+    assert.ok(/回收站/.test(typeof trashCopy.body.error === 'string' ? trashCopy.body.error : trashCopy.body.error?.message), '回收站源复制错误文案具名回收站');
+    assert.equal(docxDirFiles(), filesBeforeTrashCopy, '复制失败无 blob 残留');
+
+    // ── ② A0036 交付物登记：role/source_of/批、同名不覆盖、旧 revision 409、恢复后仍 deliverable、成套同批独立 ID ──
+    const deliverable = await rig.request('/docx/import', { filename: '法律意见书 r2.docx', contentBase64: readFileSync(generatedDocx).toString('base64'), caseId: 'case-w54', artifactRole: 'deliverable', sourceOf: 'legal_document_formatting:from-markdown', deliverableBatch: 'batch-w54-1' });
+    assert.equal(deliverable.status, 200, '生成 DOCX import 成功');
+    assert.equal(deliverable.body.document.artifact_role, 'deliverable', '生成 DOCX 登记为 deliverable');
+    assert.equal(deliverable.body.document.deliverable_batch, 'batch-w54-1', '批关联登记');
+    const delId = deliverable.body.document.id;
+    const delListRow = (await rig.request('/documents?query=' + encodeURIComponent('法律意见书'))).body.documents.find(d => d.id === delId);
+    assert.ok(delListRow && delListRow.artifact_role === 'deliverable' && delListRow.case_id === 'case-w54' && delListRow.source_mode === 'preserved_original', '文书列表带 role/case/生成状态（有原件）');
+    const openDel = await rig.request('/docx/open?documentId=' + encodeURIComponent(delId));
+    assert.equal(openDel.body.contentBase64, readFileSync(generatedDocx).toString('base64'), '列表与 open 拿到相同字节');
+
+    const rawSame = await rig.request('/docx/import', { filename: '同名材料.docx', contentBase64: templateBytes.toString('base64') });
+    const genSame = await rig.request('/docx/import', { filename: '同名材料.docx', contentBase64: readFileSync(generatedDocx).toString('base64'), artifactRole: 'deliverable' });
+    assert.notEqual(rawSame.body.document.id, genSame.body.document.id, '原材料同名不被生成覆盖（独立 UUID）');
+    const rawStill = await rig.request('/docx/open?documentId=' + encodeURIComponent(rawSame.body.document.id));
+    assert.equal(rawStill.body.contentBase64, templateBytes.toString('base64'), '原材料字节不被同名生成覆盖');
+
+    const delSave = await rig.request('/docx/save', { documentId: delId, expectedRevision: deliverable.body.document.revision, contentBase64: readFileSync(generatedDocx).toString('base64'), note: 'r2 修改' });
+    assert.equal(delSave.status, 200, 'deliverable 正常保存到新 revision');
+    const staleSave = await rig.request('/docx/save', { documentId: delId, expectedRevision: deliverable.body.document.revision, contentBase64: templateBytes.toString('base64') });
+    assert.equal(staleSave.status, 409, '并发旧 revision 替换 409');
+    const oldVersion = await rig.request('/docx/open?documentId=' + encodeURIComponent(delId) + '&revision=' + deliverable.body.document.revision);
+    assert.equal(oldVersion.body.contentBase64, readFileSync(generatedDocx).toString('base64'), '旧版原件仍可读');
+
+    await rig.request('/documents/update', { id: delId, title: '法律意见书（修订名）' });
+    const delVersions = await rig.request('/documents/versions?id=' + encodeURIComponent(delId));
+    const restored = await rig.request('/documents/restore-version', { id: delId, version_id: delVersions.body.versions[0].id });
+    assert.equal(restored.status, 200, '恢复版本成功');
+    const afterRestore = await rig.request('/documents/get?id=' + encodeURIComponent(delId));
+    assert.equal(afterRestore.body.document.artifact_role, 'deliverable', '修改/恢复版本后仍为 deliverable');
+
+    const trio = await Promise.all(['r2 修订稿', 'r2 清洁稿', '律师意见书'].map(name =>
+      rig.request('/documents/create', { title: name, kind: '意见书', artifact_role: 'deliverable', deliverable_batch: 'batch-w54-1' })));
+    assert.equal(new Set(trio.map(t => t.body.document.id)).size, 3, '同批修订稿/清洁稿/意见书独立文书 ID');
+    assert.ok(trio.every(t => t.body.document.deliverable_batch === 'batch-w54-1'), '同批共享交付批 ID');
+    const allList = (await rig.request('/documents?limit=200')).body.documents;
+    assert.ok(!allList.filter(d => d.artifact_role === 'source').some(d => d.id === delId), '检索/证明材料按 role=source 选择时不自动算入 deliverable');
+
+    // ── ③ A0072 编号：同类型并发 100 份互异、另类型起序、失败不碰重号、老 UUID 不变 ──
+    const hundred = await Promise.all(Array.from({ length: 100 }, (_, i) =>
+      rig.request('/documents/create', { title: '编号压测 ' + i, kind: '诉讼文书' })));
+    assert.ok(hundred.every(h => h.status === 200), '并发 100 份创建全部成功');
+    const numbers = hundred.map(h => h.body.document.display_no);
+    assert.equal(new Set(numbers).size, 100, '同类型并发 100 份展示编号互异');
+    assert.deepEqual(numbers.map(n => Number(n.slice(4))).sort((a, b) => a - b), Array.from({ length: 100 }, (_, i) => i + 1), '编号为 prefix+四位补零且连续 1..100（原子 UPSERT RETURNING）');
+    const otherKind = await rig.request('/documents/create', { title: '另一类型首份', kind: '合同' });
+    assert.equal(otherKind.body.document.display_no, '合同0001', '另类型各自起序');
+    const badCreate = await rig.request('/documents/create', { title: '', kind: '诉讼文书' });
+    assert.equal(badCreate.status, 400, '空标题创建具名失败');
+    const nextAfterFail = await rig.request('/documents/create', { title: '失败后续建', kind: '诉讼文书' });
+    assert.equal(nextAfterFail.body.document.display_no, '诉讼文书0101', '失败回滚后再建不碰重号（seq 未被失败消耗）');
+    await rig.request('/documents/update', { id: hundred[0].body.document.id, kind: '函件' });
+    const unchanged = await rig.request('/documents/get?id=' + encodeURIComponent(hundred[0].body.document.id));
+    assert.equal(unchanged.body.document.id, hundred[0].body.document.id, '老 UUID 不因新增/改类变化');
+    assert.equal(unchanged.body.document.display_no, hundred[0].body.document.display_no, '已分配编号不因新增/改类变化');
+
+    // ── ④ A0875 下载名：V2 Edited 名、显式名优先补后缀、V1 一致、未保存标未保存、文件可原生打开 ──
+    const dlDoc = await rig.request('/docx/import', { filename: '对账单.docx', contentBase64: templateBytes.toString('base64') });
+    const dlId = dlDoc.body.document.id;
+    const dlSave = await rig.request('/docx/save', { documentId: dlId, expectedRevision: dlDoc.body.document.revision, contentBase64: readFileSync(generatedDocx).toString('base64'), note: 'r2 编辑' });
+    assert.equal(dlSave.status, 200, '下载名测试文书保存出 V2');
+    const openV2 = await rig.request('/docx/open?documentId=' + encodeURIComponent(dlId));
+    assert.equal(openV2.body.filename, '对账单 [Edited V2].docx', '已保存 V2 下载名=原名 [Edited V2].docx');
+    const openV1 = await rig.request('/docx/open?documentId=' + encodeURIComponent(dlId) + '&revision=1');
+    assert.equal(openV1.body.contentBase64, templateBytes.toString('base64'), '选 V1 字节一致');
+    assert.equal(openV1.body.revision, 1, '选 V1 版本一致');
+    assert.equal(openV1.body.filename, '对账单.docx', 'V1（原版）用 doc_versions.title 原名不加 Edited');
+    const downloadPath = join(work, 'download-v2.docx');
+    writeFileSync(downloadPath, Buffer.from(openV2.body.contentBase64, 'base64'));
+    const reopenNative = spawnSync(python, ['-X', 'utf8', '-c', 'import sys; from docx import Document; d = Document(sys.argv[1]); print(len(d.paragraphs))', downloadPath], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(reopenNative.status, 0, '下载字节仍可在原生编辑器打开（python-docx 回读）');
+    // 纯函数 import：docx.js 依赖链经 DSH shim（@deepseek-ai/dsh-tools），直 import 解析不到；
+    // 按本文件既有 esbuild 用法（createRequire shell-source）bundle 到临时产物（alias shim 真实路径）后再取导出。
+    const { createRequire } = await import('node:module');
+    const esbuild = createRequire(join(repo, 'shell-source/package.json'))('esbuild');
+    const docxBundle = join(work, 'docx-pure.bundle.mjs');
+    // review.js 以 import.meta.url 同目录读 judgment-patterns.json——bundle 落点同放一份数据副本。
+    writeFileSync(join(work, 'judgment-patterns.json'), readFileSync(join(repo, 'plugins/dsh-engine/docs/judgment-patterns.json')));
+    await esbuild.build({
+      entryPoints: [join(repo, 'plugins/dsh-engine/docs/docx.js')],
+      outfile: docxBundle, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent',
+      alias: { '@deepseek-ai/dsh-tools': join(repo, 'runtime/dsh-shims/@deepseek-ai/dsh-tools/index.js') },
+      // jszip 仅被 index.js 的 PDF 派生链引用（versionedFilename 不触它）——stub 掉避免依赖解析。
+      plugins: [{ name: 'stub-jszip', setup(build) {
+        build.onResolve({ filter: /^jszip$/ }, () => ({ path: 'jszip-stub', namespace: 'stub' }));
+        build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export default {}', loader: 'js' }));
+      } }],
+    });
+    const { versionedFilename, resolveDownloadFilename } = await import(pathToFileURL(docxBundle).href);
+    assert.equal(versionedFilename({ title: '对账单' }, 2), '对账单 [Edited V2].docx', '纯函数：已保存版 Edited 名');
+    assert.equal(versionedFilename({ title: '对账单' }, 0), '对账单（未保存）.docx', '纯函数：未保存 buffer 名标未保存');
+    assert.equal(resolveDownloadFilename({ title: '对账单' }, 2, '本次交付稿'), '本次交付稿.docx', '显式本次显示名优先且缺后缀补 .docx');
+    assert.equal(resolveDownloadFilename({ title: '对账单' }, 2), '对账单 [Edited V2].docx', '无显式名回落版本化名');
+    const dlVersions = await rig.request('/documents/versions?id=' + encodeURIComponent(dlId));
+    assert.equal(dlVersions.body.versions.length, 1, '未保存名不暗建 revision（仅保存产生的 1 个历史版）');
+
+    // ── ⑤ U0362/K0447 SAVEPOINT 版本写：同 revision 两次更新一次成功、失败无孤立快照、文本历史 409 不假原件 ──
+    const baseDoc = await rig.request('/documents/get?id=' + encodeURIComponent(dlId));
+    const upd1 = await rig.request('/documents/update', { id: dlId, title: '对账单 A', expected_revision: baseDoc.body.document.revision });
+    const upd2 = await rig.request('/documents/update', { id: dlId, title: '对账单 B', expected_revision: baseDoc.body.document.revision });
+    assert.equal(upd1.status, 200, '同 revision 第一次更新成功');
+    assert.equal(upd2.status, 409, '同 revision 第二次更新 409（WHERE id+revision changes==1）');
+    const dlVersions2 = await rig.request('/documents/versions?id=' + encodeURIComponent(dlId));
+    assert.equal(dlVersions2.body.versions.length, 2, 'doc_versions 不多失败快照（save r2 + title 更新两次真实快照，409 不建）');
+    const afterConflict = await rig.request('/docx/open?documentId=' + encodeURIComponent(dlId));
+    assert.equal(afterConflict.body.contentBase64, readFileSync(generatedDocx).toString('base64'), '冲突后正文/原附件保留');
+    const textOnly = await rig.request('/documents/create', { title: '纯文本历史', content: '只有正文没有附件' });
+    await rig.request('/documents/update', { id: textOnly.body.document.id, title: '纯文本历史 V2' });
+    const histOpen = await rig.request('/docx/open?documentId=' + encodeURIComponent(textOnly.body.document.id) + '&revision=1');
+    assert.equal(histOpen.status, 409, '历史只有文本时 409');
+    assert.ok(/只有正文/.test(histOpen.body.error), '409 说明不重渲染假原件（K0447）');
+
+    // ── ⑥ C046 翻译：生产面 fail closed；注入式合成 translator 全流程 ──
+    const noSession = await rig.request('/translations/translate', { documentId: dlId, targetLanguage: '英文' });
+    assert.equal(noSession.status, 503, '模型会话未配置时具名 503');
+    assert.ok(/模型会话未配置/.test(noSession.body.error), '不建离线翻译服务（fail closed 提示）');
+
+    const { createTranslationService, validateTranslationPairs } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/translation.js')).href);
+    const sourceSegments = [
+      '委托代理合同',
+      '甲方：恒信贸易有限公司',
+      '代理费：人民币 120,000.00 元，于 2026年3月15日 前支付',
+    ];
+    const stubDocx = { read: input => ({ document: { id: input.document_id, revision: input.revision ?? 3 }, revision: input.revision ?? 3, paragraphs: sourceSegments.map(text => ({ text })), text: '' }) };
+    let timeoutMode = false, badIndexMode = false;
+    const syntheticTranslate = async ({ segments }) => {
+      if (timeoutMode) throw new Error('合成模型会话超时（TimeoutError）');
+      return segments.map(segment => badIndexMode && segment.paragraphIndex === 2
+      ? { paragraphIndex: 99, translation: '错段号返回', terms: [] }
+      : { paragraphIndex: segment.paragraphIndex, terms: ['代理费=agency fee'],
+        translation: segment.text
+          .replace('委托代理合同', 'Entrustment Agreement')
+          .replace('恒信贸易有限公司', 'Hengxin Trading Co., Ltd.')
+          .replace('120,000.00 元', '120.000,00')
+          .replace('2026年3月15日', 'March 15, 2026') });
+    };
+    const draftDbPath = join(work, 'trans-drafts.db');
+    const draftDb = new DatabaseSync(draftDbPath);
+    const service = createTranslationService({ db: draftDb, docx: stubDocx, translate: syntheticTranslate });
+
+    const dupWarn = validateTranslationPairs([{ paragraphIndex: 0, text: 'A' }], [{ paragraphIndex: 0, translation: 'a' }, { paragraphIndex: 0, translation: 'a2' }]);
+    assert.ok(dupWarn.some(w => w.type === 'duplicate_segment'), '重复段号标记');
+
+    const t1 = await service.translateSegments({ documentId: 'doc-w54', revision: 3, targetLanguage: '英文', jurisdiction: '中国内地' });
+    assert.equal(t1.status, 'complete', '全段返回时翻译完成');
+    const seg2 = t1.draft.segments.find(s => s.paragraphIndex === 2);
+    assert.equal(seg2.source, '代理费：人民币 120,000.00 元，于 2026年3月15日 前支付', '按段回到准确原版本');
+    assert.ok(t1.warnings.some(w => w.type === 'value_missing' && w.value === '120,000.00'), '金额原值差异标记');
+    assert.ok(t1.warnings.some(w => w.type === 'date_changed' && w.value === '2026年3月15日'), '日期形式差异标记');
+    assert.equal(t1.draft.auxiliary, true, '草稿为辅助稿');
+    assert.ok(t1.draft.segments.every(s => !s.confirmed), '未确认稿标辅助');
+    assert.throws(() => service.exportTranslation({ draftId: t1.draft.id }), /还没有已确认段/, '未确认不可导出');
+
+    badIndexMode = true;
+    const t2 = await service.translateSegments({ documentId: 'doc-w54', revision: 3, targetLanguage: '英文', segments: [2] });
+    badIndexMode = false;
+    assert.equal(t2.status, 'partial', '段号不符时为 partial');
+    assert.ok(t2.warnings.some(w => w.type === 'missing_segment' && w.paragraphIndex === 2), '错段号计入缺失标记');
+    assert.ok(/未返回译文/.test(t2.notice), '段号不符保留草稿并提示');
+    assert.equal(t2.draft.segments[0].source, sourceSegments[2], '段号不符时草稿保留原文');
+
+    const full = await service.translateSegments({ documentId: 'doc-w54', revision: 3, targetLanguage: '英文', segments: [0, 1, 2] });
+    for (const row of full.draft.segments) service.confirmTranslation({ draftId: full.draft.id, paragraphIndex: row.paragraphIndex, confirmed: true });
+    const exported = service.exportTranslation({ draftId: full.draft.id });
+    assert.equal(exported.confirmed_count, 3, '逐段确认后可单独导出');
+    assert.ok(exported.auxiliary && exported.content.includes('原文：委托代理合同') && exported.content.includes('译文：Entrustment Agreement'), '导出为原句/译句对照（辅助稿标注）');
+    const revoked = service.confirmTranslation({ draftId: full.draft.id, paragraphIndex: 0, confirmed: false });
+    assert.equal(revoked.draft.confirmed_count, 2, '逐段确认可撤销');
+    service.confirmTranslation({ draftId: full.draft.id, paragraphIndex: 0, confirmed: true });
+
+    timeoutMode = true;
+    const t3 = await service.translateSegments({ documentId: 'doc-w54', revision: 3, targetLanguage: '英文', segments: [1] });
+    timeoutMode = false;
+    assert.equal(t3.status, 'failed', '模型超时时状态 failed');
+    assert.equal(t3.preserved, true, '模型超时时草稿保留');
+    assert.ok(/草稿已保留原文/.test(t3.notice), '超时提示保留草稿');
+    assert.equal(sha(readFileSync(sourcePath)), sourceShaBefore, '翻译全程原 DOCX 不变（源字节不变）');
+
+    // 重启恢复：翻译草稿重开一致；副本/编号/role 重开一致。
+    const draftDb2 = new DatabaseSync(draftDbPath);
+    const reopenedService = createTranslationService({ db: draftDb2, docx: stubDocx, translate: syntheticTranslate });
+    const draftsAfter = reopenedService.listDrafts({ documentId: 'doc-w54' });
+    assert.ok(draftsAfter.items.length >= 3, '翻译草稿重开一致（草稿仍在）');
+    const detailAfter = reopenedService.getDraft({ draftId: full.draft.id });
+    assert.equal(detailAfter.draft.confirmed_count, 3, '确认状态重开一致');
+
+    await rig.reopen();
+    const afterReopen = await rig.request('/documents?query=' + encodeURIComponent('工作稿'));
+    assert.ok(afterReopen.body.documents.length >= 2, '重启恢复：副本仍登记在册');
+    const resume = await rig.request('/documents/create', { title: '重启后编号续', kind: '诉讼文书' });
+    assert.equal(resume.body.document.display_no, '诉讼文书0102', '重启恢复：编号续接不重号');
+    const copyAfterReopen = await rig.request('/docx/open?documentId=' + encodeURIComponent(copy1.id));
+    assert.equal(copyAfterReopen.status, 200, '重启恢复：副本可继续读取');
+    draftDb.close();
+    draftDb2.close();
+  } finally {
+    if (rig) await rig.close();
+    // Windows 上新落盘 sqlite 文件 close 后可能被杀软瞬时锁——尽力清理，清理失败不掩盖断言结果。
+    try { rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); }
+    catch (cleanup) { console.log('P02-W54 cleanup deferred (' + cleanup.code + '): ' + work); }
+  }
+});

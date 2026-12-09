@@ -1,10 +1,24 @@
 /** Original DOCX files, revisions and agent edits belong to the existing docs database. */
+// P02-W54 改动注记（来源义务）：本文件在 docs 原件 CAS 版本库（import/save/
+// readBytes/transaction，见 PROVENANCE.md docs 节）上新增三面——
+// ① A0003/G045 copy-template：mike backend toolSchemas.ts:188-217 replicate_document
+//   （MIT）复制控制流适配现版本库（先存源原字节再公开新文书、源只读、count≤20、
+//   失败清理）；
+// ② A0875 版本化下载名：mike backend/src/lib/documentVersions.ts:122-133
+//   downloadFilenameForVersion（MIT）纯格式函数类型擦除后就近改写为
+//   versionedFilename/resolveDownloadFilename（原名 [Edited V<revision>].docx、
+//   显式显示名优先、缺后缀补 .docx、未保存稿显式标识不暗建 revision）；
+// ③ U0362 版本写 SAVEPOINT 薄改落在本文件 save 的调用面（index.js updateDocument
+//   本体内，见该文件注记）；本文件只保持 expected_revision 传参不变。
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { applyTrackedEdits, resolveTrackedChange } from './upstream/mike/docx-tracked-changes.mjs'
 // P01-W12 导入面：.doc 工作副本走现 legacy/convert 通道（review.js 复用 tools.js 同款出线）。
 import { documentSkillExecute } from './tools.js'
+// P02-W54 A0875：显式下载名清洗复用 index.js 现成 safeExportName（function 声明，
+// ESM 循环引用在运行时调用安全；index.js 顶层 import 本文件，两文件无顶层互调）。
+import { safeExportName } from './index.js'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 const MAX_BYTES = 64 * 1024 * 1024
@@ -67,17 +81,23 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       String(change.contextBefore || ''), String(change.contextAfter || ''), change.paragraphIndex ?? null)
     return String(result.lastInsertRowid)
   }
-  const readBytes = (document, revision) => {
+  // P02-W54：readBytes 拆出无 OOXML 校验的字节读取——copy-template 复制
+  // PDF/xlsx 源按原字节搬运（不跑 DOCX 解析）；readBytes 保持原 DOCX 语义。
+  const readAttachmentBytes = (document, revision) => {
     let filePath = document.attachment_path
     if (revision !== undefined && Number(revision) !== document.revision) {
       const row = db.prepare('SELECT attachment_path FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1').get(document.id, Number(revision))
       if (!row) fail('所选文书版本不存在', 404)
       filePath = row.attachment_path
     }
-    if (!filePath) fail('这个历史版本只有正文，没有对应DOCX原件', 409)
-    if (!existsSync(filePath)) fail('DOCX原文件已不存在', 404)
+    if (!filePath) fail('这个历史版本只有正文，没有对应原件', 409)
+    if (!existsSync(filePath)) fail('原件文件已不存在', 404)
     const bytes = readFileSync(filePath)
-    if (bytes.length > MAX_BYTES) fail('DOCX超过64MiB', 413)
+    if (bytes.length > MAX_BYTES) fail('原件超过64MiB', 413)
+    return bytes
+  }
+  const readBytes = (document, revision) => {
+    const bytes = readAttachmentBytes(document, revision)
     extractDocxParagraphs(bytes)
     return bytes
   }
@@ -178,24 +198,83 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       throw error
     }
   }
+  // P02-W54 A0003/G045：模板复制起草（mike replicate_document 控制流适配现 docs
+  // 版本库）。入参 sourceDocId+revision：先按同请求 revision 读源原字节（PDF/xlsx
+  // 按原行为照字节搬，不跑 DOCX 解析）→ writeBlob 新文件 → createDocument（复制
+  // 出处记 source_of 与 docx_changes.reason「复制自 sourceDocId@revision」）→
+  // 失败 unlink 清理。源 document 任何字段不改；count 1–20，一项失败清理该项、
+  // 已成功的保留并报 partial（mike「失败回滚可见记录并报告部分失败」语义）。
+  const copyTemplate = input => {
+    const sourceId = String(input.sourceDocId ?? input.sourceDocumentId ?? '').trim()
+    if (sourceId === '') fail('缺少源文书 id（sourceDocId）')
+    const source = documentOf(sourceId)
+    const revision = input.revision === undefined || input.revision === null || input.revision === ''
+      ? source.revision : Number(input.revision)
+    if (!Number.isSafeInteger(revision) || revision < 1) fail('复制来源版本无效')
+    const count = input.count === undefined ? 1 : Number(input.count)
+    if (!Number.isSafeInteger(count) || count < 1 || count > 20) fail('复制数量为 1–20 份（count 上限 20）')
+    const sourceBytes = readAttachmentBytes(source, revision)
+    const sourceExt = (source.attachment_path.match(/\.(docx|doc|pdf|xlsx)$/i) || ['.docx'])[0].toLowerCase()
+    const base = String(input.filename ?? input.newFilename ?? '').trim().replace(/\.(docx|doc|pdf|xlsx)$/i, '')
+      || `${(source.title || '文书').replace(/\.(docx|doc|pdf|xlsx)$/i, '')} 副本`
+    const provenance = `复制自 ${sourceId}@${revision}`
+    const isDocxSource = sourceExt === '.docx'
+    const content = isDocxSource ? plainText(sourceBytes) : ''
+    const copyOnce = name => {
+      const path = writeBlob(sourceBytes, sourceExt)
+      try {
+        return transaction(() => {
+          const document = docs.createDocument({ title: name, content, attachment_path: path,
+            case_id: input.caseId || source.case_id || '', kind: input.kind || source.kind || '其他',
+            source_of: provenance })
+          event(document, 0, { status: 'copied', reason: provenance, author: '用户' })
+          return document
+        })
+      } catch (error) { unlinkSync(path); throw error }
+    }
+    const created = [], failed = []
+    for (let index = 1; index <= count; index += 1) {
+      const name = count === 1 ? `${base}${sourceExt}` : `${base}（${index}）${sourceExt}`
+      try { created.push(copyOnce(name)) } catch (error) { failed.push({ filename: name, error: error instanceof Error ? error.message : String(error) }) }
+    }
+    if (!created.length && failed.length) fail(`复制未完成：${failed[0].error}`)
+    return { ok: true, source: { documentId: sourceId, revision }, count: created.length,
+      partial: failed.length > 0, documents: created, failed }
+  }
   return {
     filesDir,
+    copyTemplate,
     async import(input) {
+      // P02-W54：copy-template 复用现 import 事务面——带 sourceDocId 即分流（清单接口
+      // /documents/copy-template 同走这里）。
+      if (input.sourceDocId !== undefined || input.sourceDocumentId !== undefined) return copyTemplate(input)
       if (typeof input.filename !== 'string' || !/\.(docx|doc)$/i.test(input.filename)) fail('请选择 DOCX 或 DOC 文件')
       if (/\.doc$/i.test(input.filename)) return importLegacyDoc(input)
       const bytes = decode(input.contentBase64), path = writeBlob(bytes)
       try {
         return transaction(() => {
+          // P02-W54 A0036：生成 DOCX 产物入库可显式登记 deliverable 角色/生成来源/批关联
+          // （不传时维持原 manual 导入语义，老数据不自动当任何证据角色）。
           const document = docs.createDocument({ title: basename(input.filename.replaceAll('\\', '/')), content: plainText(bytes),
-            attachment_path: path, case_id: input.caseId || '', kind: '其他' })
+            attachment_path: path, case_id: input.caseId || '', kind: '其他',
+            artifact_role: input.artifactRole, source_of: input.sourceOf, deliverable_batch: input.deliverableBatch })
           event(document, 0, { status: 'imported', author: '用户' })
           return { ok: true, document, revision: document.revision }
         })
       } catch (error) { unlinkSync(path); throw error }
     },
     open(input) {
-      const document = documentOf(input.documentId), bytes = readBytes(document, input.revision)
-      return { ok: true, document, revision: input.revision === undefined ? document.revision : Number(input.revision), contentBase64: bytes.toString('base64'), mimeType: MIME }
+      const document = documentOf(input.documentId)
+      const revision = input.revision === undefined ? document.revision : Number(input.revision)
+      const bytes = readBytes(document, input.revision)
+      // P02-W54 A0875：open 带同请求 revision 的版本化下载名——历史版本用
+      // doc_versions.title，不把当前 title 套到旧 bytes；未暗建任何新 revision。
+      const requestedRevision = input.revision === undefined ? document.revision : Number(input.revision)
+      const versionTitle = requestedRevision !== document.revision
+        ? (db.prepare('SELECT title FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1')
+          .get(document.id, requestedRevision)?.title ?? '') : ''
+      return { ok: true, document, revision, contentBase64: bytes.toString('base64'), mimeType: MIME,
+        filename: resolveDownloadFilename({ ...document, title: versionTitle || document.title }, requestedRevision) }
     },
     recordRendition,
     listRenditions,
@@ -255,6 +334,34 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
         changes: [{ status: input.action === 'accept' ? 'accepted' : 'rejected', author: '用户', changeIds: input.change_ids }] })
     },
   }
+}
+
+// P02-W54 A0875：版本化下载文件名（mike documentVersions.ts:122-133
+// downloadFilenameForVersion 纯格式函数类型擦除后就近改写；综合 A0036 显式
+// display_name 优先语义与未保存稿标识，不新增持久 display_name 状态）。
+//   versionedFilename        纯格式：已保存版「原名 [Edited V<revision>].docx」；
+//                            显式本次显示名原样优先；revision 无效（未保存 buffer）
+//                            名标「（未保存）」，不暗建新 revision。
+//   resolveDownloadFilename  在前者之上做落盘名清洗：显式名走现 safeExportName
+//                            （缺后缀补 .docx、禁路径分隔/保留名、限长），派生名同清洗。
+export function versionedFilename(document, revision, displayTitle) {
+  const explicit = typeof displayTitle === 'string' ? displayTitle.trim() : ''
+  if (explicit !== '') return explicit
+  const stem = String(document?.title ?? '').trim().replace(/\.(docx|doc|pdf|xlsx)$/i, '') || '文书'
+  const rev = Number(revision)
+  if (!Number.isSafeInteger(rev) || rev < 1) return `${stem}（未保存）.docx`
+  // 版本 1 恒为导入原版（mike edited=false 语义）：不带 Edited 标记。
+  if (rev === 1) return `${stem}.docx`
+  return `${stem} [Edited V${rev}].docx`
+}
+
+export function resolveDownloadFilename(document, revision, displayTitle) {
+  const explicit = typeof displayTitle === 'string' ? displayTitle.trim() : ''
+  if (explicit !== '') {
+    const cleaned = safeExportName(explicit, String(document?.title ?? '') || '文书', 'docx')
+    return cleaned
+  }
+  return safeExportName(versionedFilename(document, revision), String(document?.title ?? '') || '文书', 'docx')
 }
 
 export function mountDocx(ctx, options) {
