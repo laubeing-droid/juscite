@@ -5,7 +5,10 @@
   "type": "module",
   "description": "Juscite skills Host half: install/uninstall/import/custom-edit legal SKILL.md packages into $DSH_HOME/skills (the directory DSH's native skill tool scans), with a trash/restore path and the same-origin HTTP API used by the Client panel; plus the runtime skill-catalog takeover face (discovery/search/load/install quartet + D3 injection + custom skills trash, 2026-11-25 domain migration).",
   "main": "index.js",
-  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/skills/client-source.js @juscite/dsh-skills/client plugins/dsh-engine/skills/client.js" },
+  "scripts": {
+    "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/skills/client-source.js @juscite/dsh-skills/client plugins/dsh-engine/skills/client.js",
+    "check:workflows": "python -X utf8 upstream/workflow-schema-workflows/workflow-schema/validate-workflows.py --schema-dir upstream/workflow-schema-workflows/workflow-schema"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -17,11 +20,18 @@
     "client.js",
     "client-source.js",
     "catalog.js",
+    "assets.js",
     "zip.mjs",
+    "upstream/",
     "cordis.patch.yml",
     "README.md"
   ],
   "license": "MIT",
+  "devDependencies": {
+    "check-jsonschema": "0.40.0",
+    "PyYAML": "6.0.3",
+    "jsonschema": "4.26.0"
+  },
   "dsh": {
     "client": { "platform": "web" },
     "channel": "public",

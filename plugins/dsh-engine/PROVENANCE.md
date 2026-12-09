@@ -1116,3 +1116,64 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   纯运输段（127.0.0.1 受限 + token/cookie 转发），不复制 leads 业务；镜像
   root 只经 GET /v1/juscite.law.library/mirror 取可信值，客户端不可传本地 root。
 - 登记同步：`legal/client/SOURCE.md` 更新 law-library-view.js 改动行。
+
+## skills 包 P06-W56 方法资产批量导入、workflow schema 构建期校验与 assets 运行面（2026-12-09）
+
+- **skills/upstream/workflow-schema-workflows/workflow-schema/**（new 目录，U0111）：workflow-schema-workflows
+  （Apache-2.0，克隆 HEAD `39a806580fc5dcfd5605e564a62a5dd98855f2ca`，2026-10-27）
+  `workflow-schema/validate-workflows.py` + 三份 schema（pack/table-columns/
+  workflow-metadata.schema.yaml）+ `tabular-review-instructions.md` 零改动逐字节复制
+  （diff 逐位核验）；随件补 `workflow_validation.py`（validate-workflows.py 第 9 行
+  `from workflow_validation import …` 为硬导入依赖，施工单随件清单未点名，按最直接方式补齐）；
+  原目录无 LICENSE/NOTICE → 仓库根 LICENSE 全文复制为 LICENSE.txt、NOTICE.txt 保留；
+  目录登记见该目录 SOURCE.md。**不进 runtime 常驻、不加每次模型调用验证中间件**；
+  `generate-tabular-skills.py` 不复制（会改写原 SKILL，不纳入产品脚本）。
+- **skills/assets.js**（new，U0077）：mike（MIT，**只引用形状不复制**）
+  `backend/src/modules/chat/engine/tools/toolDispatcher.ts:360 runToolCalls` 的
+  run_playbook 分支取 prompt/validator/稳定 ID 形状（模型只回 JSON findings/question/
+  refused 三态、finding 逐条校验回原段、每次尝试稳定 clientRequestId）；调度器本体不搬。
+  Pi 真实回合 = cases/contract-reviews.js execute 样式（thread→turn→轮询
+  assistant_text、500ms 轮询、10 分钟上限）；businessRequest 纯运输段按 DSH-REAL-01
+  「只取 cases/leads.js 的 businessRequest 纯运输段，不复制 leads 业务」在本插件内自带
+  （宿主 stage 只复制插件目录，跨插件目录 import 在 staged 副本不可解析，docs/tools.js
+  runtimePost 同先例）。U0077 改口：原截 150000 一律改「超限显式拆批」（每批带批次号
+  与全量分母、按批合并、失败批可重试，不静默丢尾）；追问无 options 不默认加 Continue
+  （assetQuestion：text/file 种类 options=[]，choice 必须自带 options，批准需显式回复）；
+  两次坏结构明确失败保原稿不产半成品；材料一律不可信数据围栏注入（spotlight 只防围栏
+  混淆不是可信输入授权）；不写文书事实/主档（零 docs/workspace 依赖）；记忆 curator
+  不自研（归 P15 现成库）。本文件为**本仓新写**（形状引用，非逐字复制）→ MIT，
+  无第三方代码复制面。
+- **skills/index.js**：头部 import mountSkillsAssets；apply() 在 skill_* 七工具注册之后
+  加 `mountSkillsAssets(ctx, { catalog })` 一行 + 3 行注释（catalog = 本文件 catalog()
+  同一目录面）；其余不动。
+- **skills/package.json**：files 加 `upstream/`、`assets.js`；scripts 加
+  `check:workflows`（构建/导入前四步：metaschema/frontmatter/columns/pack）；
+  devDependencies 声明 check-jsonschema 0.40.0（PyPI 实时版本）/PyYAML 6.0.3（随产品
+  pip-wheels）/jsonschema 4.26.0（随产品 pip-wheels），经现 Office Python 环境定位，
+  不要求终端用户 pip。插件自身代码仍 MIT；upstream/ 复制件随包自带 Apache-2.0
+  LICENSE.txt/NOTICE.txt/SOURCE.md（workspace/vendor/unpdf「自带 LICENSE 随包保留」
+  同款模式），对外发布披露随 packaging 生成面走。
+- **packaging/assets-src/skills/**（U0098 批量导入，32 顶层目录/141 个 SKILL.md 工作流目录）：
+  mike-workflows（MIT，HEAD `20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1`）26 目录 +
+  workflow-schema-workflows（Apache-2.0）assistant-workflows 5 + tabular-review-workflows 1，
+  整目录逐字节复制（SKILL.md + references/ + templates/ + assets/ 全保，原 frontmatter
+  version/author/license/source-revision 未改）；排除清单（已由其他包各自复制接线）：
+  extract-key-terms、obligation-tracking、cp-checklist-draft、eu-gdpr-pack 内
+  gdpr-records-of-processing；施工单排除清单另两目（due_diligence/references 三件、
+  transaction_workflows/references/entity-compliance.md）在两源仓不存在，无可排除对象；
+  两仓同名目录 compare-documents/draft-from-template/proofread 同名同用途不重复注册，
+  取 workflow-schema 变体（同内容 + source-provenance frontmatter 更全）；六件 pack.yaml 不导入
+  产品资产面，原文入各 pack 目录 SOURCE.md 备案；每目录按许可义务补 LICENSE.txt
+  （workflow-schema 另 NOTICE.txt）与 SOURCE.md 登记文件。资产逐目录登记=各自 SOURCE.md
+  （随包资产口径），上游缺件（german-liquidity-planning-pack 两 SKILL.md 引用
+  references/quellenhygiene.md、references/zitierweise.md 源仓即无）照搬未补造，
+  已在该 pack SOURCE.md 与包回传记录。方法资产本身不触发签章/递交。
+- **packaging/scripts/workflow-sources/**（new 目录，U0102）：workflow-schema-workflows
+  `workflow-schema/validate-workflows.py` + `workflow_validation.py` +
+  `test_workflow_validation.py`（原 7 项 unittest 与非法 XML 内联反例随之保留）零改动
+  逐字节复制 + LICENSE.txt/NOTICE.txt + SOURCE.md；只按本次所用子集开发检查使用；
+  JSON-Schema 实例校验（错 publisher 类型/maxLength）依赖 CI check-jsonschema 四步，
+  本机未安装即未跑，不写已跑。来源登记见该目录 SOURCE.md。
+- 探针：`probes/absorb-P06.suite.mjs` 末尾 P06-W56 段（absorbRig 真实挂载 skills +
+  fake /v1/threads 假 transport：拆批/坏结构两连发/追问种类/缺材料不默认同意/取消可重试/
+  幂等/不重复注册排除清单；schema 四步用合成布局目录实跑原 validator）。

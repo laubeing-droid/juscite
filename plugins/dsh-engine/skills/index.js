@@ -54,6 +54,9 @@ import { writeZipEntries } from './zipWrite.mjs'
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
 // /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型工具 EXACT-NAME 出线）。
 import { createSkillsCatalogService, mountCatalogFace, registerCatalogTools } from './catalog.js'
+// P06-W56（U0077）：方法资产运行面——mike run_playbook 的 prompt/validator/稳定 ID 形状
+// 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
+import { mountSkillsAssets } from './assets.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-skills'
@@ -857,6 +860,10 @@ export function apply(ctx, config = {}) {
       render: (value) => `已保存技能：${value.skill.name}`,
     },
   }))
+
+  // P06-W56（U0077）：方法资产运行面——skill_* 工具注册之后挂载；catalog 即本文件
+  // catalog() 同一目录面（skillsDir 定位不改动），assets 路由 /api/juscite-skills/assets/{run,status}。
+  mountSkillsAssets(ctx, { catalog })
 
   const json = (payload, status = 200) => Response.json(payload, { status })
 
