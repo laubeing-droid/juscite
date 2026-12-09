@@ -205,8 +205,10 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, 
     frame,
     nativeApi,
     refreshChanges,
-    async save() {
-      const result = await send("document:save", { targetExt: "DOCX" });
+    // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
+    // 工作副本，'PDF' 走 OnlyOffice/x2t 原链出普通 PDF（原件保真路径）。
+    async save(targetExt = "DOCX") {
+      const result = await send("document:save", { targetExt });
       return new Uint8Array(await result.file.arrayBuffer());
     },
     async decide(id, decision) {
@@ -260,6 +262,7 @@ function DocsPage({ onAskAgent } = {}) {
   const [ocrEngines, setOcrEngines] = useState(null), [ocrJobs, setOcrJobs] = useState([]), [ocrPaths, setOcrPaths] = useState([]), [ocrMode, setOcrMode] = useState("pipeline");
   const [doclingReport, setDoclingReport] = useState(null);
   const ocrInput = useRef(), doclingInput = useRef(), runningOcr = useRef(/* @__PURE__ */ new Set());
+  const [renditions, setRenditions] = useState([]), [pdfArchive, setPdfArchive] = useState({ pdfa: false, tagged: false });
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -282,6 +285,21 @@ function DocsPage({ onAskAgent } = {}) {
     dirtyRef.current = true;
     if (alive.current) setDirty(true);
   };
+  const refreshRenditions = async () => {
+    if (!documentRef.current) return;
+    const result = await api("documents/renditions?documentId=" + encodeURIComponent(documentRef.current.id));
+    if (alive.current) setRenditions(result.items || []);
+  };
+  const downloadRendition = (row) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const file = await api("documents/renditions?documentId=" + encodeURIComponent(documentRef.current.id) + "&revision=" + row.revision + "&kind=" + encodeURIComponent(row.kind) + "&download=1&format=json");
+    const bytes = fromBase64(file.contentBase64), url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    if (alive.current) setNotice("\u5DF2\u4E0B\u8F7D\u7248\u672C r" + row.revision + " \u7684\u771F\u5B9E\u6D3E\u751F PDF\uFF08" + row.kind + "\uFF09");
+  });
   const act = async (work) => {
     const previous = operation.current;
     operation.current = true;
@@ -316,7 +334,7 @@ function DocsPage({ onAskAgent } = {}) {
       savePromise.current = void 0;
     }
   }
-  async function open(id, discard = false, revision) {
+  async function open(id, discard = false, revision, sourceNote = "\u5DF2\u6253\u5F00\u539F DOCX") {
     if (dirtyRef.current && !discard) await save();
     const previousId = documentRef.current?.id;
     if (previousId && previousId !== id) invalidateDocxBytesCache(previousId);
@@ -352,7 +370,9 @@ function DocsPage({ onAskAgent } = {}) {
     dirtyRef.current = false;
     setDirty(false);
     setMode("editing");
-    setNotice("\u5DF2\u6253\u5F00\u539F DOCX");
+    setNotice(sourceNote);
+    refreshRenditions().catch(() => {
+    });
   }
   async function saveAsCopy() {
     if (!editor.current || !documentRef.current) return;
@@ -374,6 +394,8 @@ function DocsPage({ onAskAgent } = {}) {
           setExternalRevision(incomingRevision);
           setError("Agent \u5DF2\u4FDD\u5B58\u66F4\u65B0\u7248\u672C\u3002\u672C\u5730\u8FD8\u6709\u672A\u4FDD\u5B58\u7F16\u8F91\uFF0C\u53EF\u300C\u53E6\u5B58\u4E3A\u526F\u672C\u300D\u4FDD\u7559\u672C\u5730\u5185\u5BB9\uFF0C\u6216\u8F7D\u5165\u6700\u65B0\u7248\u672C\u3002");
         } else await open(documentRef.current.id);
+        refreshRenditions().catch(() => {
+        });
       }
       for (const row of result.items || []) {
         if (!alive.current) return;
@@ -532,6 +554,40 @@ function DocsPage({ onAskAgent } = {}) {
       setNotice("Docling JSON \u5DF2\u5BFC\u5165 \xB7 \u6BB5\u843D " + report.paragraph_count + " \xB7 \u56FE " + report.image_count);
     }
   });
+  const exportPdf = () => act(async () => {
+    if (!editor.current || !documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (dirtyRef.current) await save();
+    const entry = documentRef.current;
+    const bytes = await editor.current.save("PDF");
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = (entry.title || "\u6587\u4E66").replace(/\.(docx|doc)$/i, "") + "-r" + entry.revision + ".pdf";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    if (alive.current) setNotice("\u5DF2\u5BFC\u51FA PDF\uFF08\u7F16\u8F91\u5668\u539F\u94FE\uFF0C\u6240\u89C1\u5373\u6240\u5F97\uFF09\xB7 \u6765\u6E90\u7248\u672C r" + entry.revision);
+  });
+  const exportPdfArchive = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (!pdfArchive.pdfa && !pdfArchive.tagged) throw new Error("\u5148\u52FE\u9009 PDF/A-2b \u6216 tagged\uFF08\u666E\u901A PDF \u7528\u300C\u5BFC\u51FA PDF\u300D\uFF09");
+    if (dirtyRef.current) await save();
+    const entry = documentRef.current;
+    const result = await api("documents/pdf-export", { documentId: entry.id, expected_revision: entry.revision, pdfa: pdfArchive.pdfa, tagged: pdfArchive.tagged });
+    await downloadRendition({ revision: result.revision, kind: result.kind });
+    await refreshRenditions();
+    if (alive.current) setNotice("\u5DF2\u5BFC\u51FA " + (pdfArchive.pdfa ? "PDF/A-2b" : "") + (pdfArchive.pdfa && pdfArchive.tagged ? "+" : "") + (pdfArchive.tagged ? "tagged" : "") + " PDF \xB7 \u6765\u6E90\u7248\u672C r" + result.revision + " \xB7 \u5F15\u64CE " + (result.engine || "LibreOffice"));
+  });
+  const retryRendition = (row) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const result = await api("documents/pdf-export", {
+      documentId: documentRef.current.id,
+      revision: row.revision,
+      pdfa: String(row.kind).includes("pdf-a"),
+      tagged: String(row.kind).includes("tagged")
+    });
+    await refreshRenditions();
+    if (alive.current) setNotice("PDF \u6D3E\u751F\u91CD\u8BD5\u6210\u529F \xB7 \u7248\u672C r" + result.revision + "\uFF08" + result.kind + "\uFF09");
+  });
+  const renditionLabel = (kind) => ({ "pdf": "\u666E\u901A PDF", "pdf-a": "PDF/A-2b", "pdf-tagged": "tagged PDF", "pdf-a+tagged": "PDF/A-2b+tagged", "doc-source": "\u539F .doc \u6765\u6E90" })[kind] || kind;
   const button = (text, callback, props = {}) => h("button", { type: "button", disabled: busy, onClick: callback, ...props }, text);
   const before = (row) => row.deletedText ?? row.replacement?.deleted?.excerpt ?? "";
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
@@ -560,21 +616,21 @@ function DocsPage({ onAskAgent } = {}) {
       "header",
       { className: "jd-header" },
       h("div", null, h("h1", null, "\u6587\u4E66\u8D77\u8349"), h("p", null, current ? current.title + " \xB7 \u7248\u672C " + current.revision + (dirty ? " \xB7 \u5C1A\u672A\u4FDD\u5B58" : " \xB7 \u5DF2\u4FDD\u5B58") : "\u6253\u5F00 DOCX\uFF0C\u5728\u539F\u6587\u4E2D\u7F16\u8F91\u5E76\u9010\u9879\u5BA1\u9605 Agent \u4FEE\u6539\u3002")),
-      h("div", { className: "jd-actions" }, button("\u5BFC\u5165 DOCX", () => fileInput.current.click()), button("\u4FDD\u5B58", () => act(save), { disabled: busy || !current }), button("\u4E0B\u8F7D DOCX", () => act(async () => {
+      h("div", { className: "jd-actions" }, button("\u5BFC\u5165 DOCX/DOC", () => fileInput.current.click()), button("\u4FDD\u5B58", () => act(save), { disabled: busy || !current }), button("\u4E0B\u8F7D DOCX", () => act(async () => {
         const bytes = await editor.current.save(), url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement("a");
         anchor.href = url;
         anchor.download = (current.title || "\u6587\u4E66").replace(/\.docx$/i, "") + ".docx";
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(url), 1e3);
-      }), { disabled: busy || !current }))
+      }), { disabled: busy || !current }), button("\u5BFC\u51FA PDF", () => exportPdf(), { disabled: busy || !current }))
     ),
-    h("input", { type: "file", accept: ".docx", ref: fileInput, hidden: true, onChange: (event) => {
+    h("input", { type: "file", accept: ".doc,.docx", ref: fileInput, hidden: true, onChange: (event) => {
       const file = event.target.files[0];
       if (file) act(async () => {
         if (dirtyRef.current) await save();
         const result = await api("docx/import", { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
         await refresh();
-        await open(result.document.id);
+        await open(result.document.id, false, void 0, /\.doc$/i.test(file.name) ? "\u5DF2\u6253\u5F00 .doc \u8F6C\u6362\u7684\u5DE5\u4F5C\u526F\u672C\uFF08\u539F DOC \u6765\u6E90\u4FDD\u7559\uFF0C\u89C1 PDF \u6D3E\u751F\u533A\uFF09" : "\u5DF2\u6253\u5F00\u539F DOCX");
       });
       event.target.value = "";
     } }),
@@ -703,6 +759,38 @@ function DocsPage({ onAskAgent } = {}) {
         if (file) importDocling(file);
         event.target.value = "";
       } })
+    ),
+    // P01-W12：PDF 导出区——PDF/A-2b/tagged 走本机 LibreOffice 真分支；rendition
+    // 状态行固定来源版本，失败给重试入口；未装 LibreOffice 时服务端具名 unsupported。
+    h(
+      "section",
+      { className: "jd-stage", "aria-label": "PDF \u5BFC\u51FA" },
+      h(
+        "div",
+        { className: "jd-stage-head" },
+        h("h2", null, "PDF \u5BFC\u51FA"),
+        h("p", { className: "jd-muted" }, "\u666E\u901A PDF \u7528\u300C\u5BFC\u51FA PDF\u300D\uFF08\u7F16\u8F91\u5668\u539F\u94FE\uFF0C\u6240\u89C1\u5373\u6240\u5F97\uFF09\uFF1B\u52FE\u9009\u540E\u8D70\u672C\u673A LibreOffice \u5BFC\u51FA PDF/A-2b / tagged\uFF0C\u4E0D\u56DE\u5B58\u8986\u76D6 DOCX\u3002"),
+        h(
+          "div",
+          { className: "jd-actions" },
+          h("label", null, h("input", { type: "checkbox", checked: pdfArchive.pdfa, disabled: busy || !current, onChange: (event) => setPdfArchive((flags) => ({ ...flags, pdfa: event.target.checked })) }), " PDF/A-2b"),
+          h("label", null, h("input", { type: "checkbox", checked: pdfArchive.tagged, disabled: busy || !current, onChange: (event) => setPdfArchive((flags) => ({ ...flags, tagged: event.target.checked })) }), " tagged"),
+          button("\u5BFC\u51FA\u5F52\u6863 PDF", () => exportPdfArchive(), { disabled: busy || !current || !pdfArchive.pdfa && !pdfArchive.tagged })
+        )
+      ),
+      !renditions.length && h("p", { className: "jd-muted" }, "\u5F53\u524D\u6587\u4E66\u8FD8\u6CA1\u6709 PDF \u6D3E\u751F\u8BB0\u5F55\u3002"),
+      renditions.map((row) => h(
+        "article",
+        { className: "jd-change", key: row.id },
+        h("div", { className: "jd-change-meta" }, h("strong", null, renditionLabel(row.kind)), h("span", null, row.status === "ok" ? "\u6210\u529F" : "\u5931\u8D25")),
+        h("p", { className: "jd-muted" }, "\u7248\u672C r" + row.revision + " \xB7 " + (row.engine || "\u5F15\u64CE\u672A\u77E5") + (row.status === "ok" ? "" : " \xB7 " + (row.error || "\u6D3E\u751F\u5931\u8D25"))),
+        h(
+          "div",
+          { className: "jd-actions" },
+          row.status === "ok" && row.kind !== "doc-source" && button("\u4E0B\u8F7D PDF", () => downloadRendition(row)),
+          row.status !== "ok" && row.kind !== "doc-source" && button("\u91CD\u8BD5", () => retryRendition(row))
+        )
+      ))
     ),
     h(
       "div",

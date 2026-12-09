@@ -32,7 +32,8 @@
     "README.md"
   ],
   "dependencies": {
-    "@earendil-works/pi-schema": "1.7.0"
+    "@earendil-works/pi-schema": "1.7.0",
+    "jszip": "^3.10.2"
   },
   "license": "MIT",
   "dsh": {

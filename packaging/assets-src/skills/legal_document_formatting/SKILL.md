@@ -107,7 +107,22 @@ reference worker 会解析 Word 样式继承；不复制样板正文、案名、
 }
 ```
 
-PDF 转换只使用 Juscite 随应用打包的 Python 排版器和 Noto Serif SC Regular/Bold 字体，不探测、不调用 LibreOffice、Microsoft Office、WPS、Acrobat、Preview，也不读取用户系统字体。worker 按 DOCX 的正文 12pt、1.5 倍行距、页边距、标题层级、列表编号和表格顺序生成 PDF，并强制验证字体程序已经嵌入。返回结果必须同时满足 `converter:"juscite-reportlab-bundled"`、`verification.songti_embedded:true`、`verification.font_program_embedded:true`、`verification.external_office_used:false`；否则不得交付。
+PDF 导出有两条互不替代的真实路径，Skill 指令必须与实际 converter 一致：
+
+- **原件保真 PDF（含页眉/脚注/表格/图表/中文 NotoSansSC/既有修订）**：走应用编辑器的 OnlyOffice/x2t 原链（`document:save` targetExt:'PDF'，文书页「导出 PDF」动作）。这条路径不经本 Skill 的 ReportLab worker；不能用 ReportLab 重排冒充原件保真导出。
+- **正文重排 PDF**：`pdf/from-docx` 用 Juscite 随应用打包的 ReportLab 排版器，只服务明确的新文稿排版任务（按 DOCX 正文 12pt、1.5 倍行距、页边距、标题层级、列表编号和表格顺序重建），不探测、不调用 LibreOffice、Microsoft Office、WPS、Acrobat、Preview，也不读取用户系统字体。返回结果必须同时满足 `converter:"juscite-reportlab-bundled"`、`verification.songti_embedded:true`、`verification.font_program_embedded:true`、`verification.external_office_used:false`；否则不得交付。
+
+需要 PDF/A-2b 或 tagged PDF（归档/无障碍标签）时用 `pdf/native-export` 真分支——它使用本机已安装的 LibreOffice/soffice，是唯一允许接触本机 LibreOffice 的 PDF 路径：
+
+```json
+{
+  "kind": "pdf",
+  "operation": "native-export",
+  "args": ["--input", "研究报告.docx", "--output", "研究报告.pdf", "--pdfa", "--tagged"]
+}
+```
+
+`--pdfa` 产出 PDF/A-2b，`--tagged` 产出标签化 PDF（可同时勾选）。本机未装 LibreOffice 或转换失败时返回具名 `unsupported`，不得静默退回普通 PDF 或 ReportLab 重排冒充归档导出；worker 不做未经组件验证的归档合规宣称，只回报 status/path/engine 与实际产物。
 
 ## 旧 `.doc` / `.xls` / `.ppt`
 

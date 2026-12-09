@@ -591,3 +591,265 @@ section('P01-W10', '双引擎 OCR+LDIR 解析管线与 Docling JSON 全要素导
     await rig.close();
   }
 });
+
+section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { crc32 } = await import('node:zlib');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { spawn } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const SCRIPTS = join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts');
+  const FIXTURES = join(repo, 'probes', 'fixtures', 'w12-lo');
+  const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+  const readJson = (stdout) => {
+    const lines = String(stdout).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      try { const value = JSON.parse(lines[index]); if (value && typeof value === 'object' && !Array.isArray(value)) return value; } catch { /* 向前扫 */ }
+    }
+    return undefined;
+  };
+  const spawnJson = (args, timeoutMs = 150_000) => new Promise((resolveResult) => {
+    const child = spawn('py', ['-X', 'utf8', ...args], { env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { out += chunk; });
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on('error', () => { clearTimeout(timer); resolveResult(out); });
+    child.on('close', () => { clearTimeout(timer); resolveResult(out); });
+  });
+
+  // 合成 DOCX：条目名显式给（含反斜杠名/冲突名）；ZIP 写手与 P01-W11 段同款（STORE 条目）。
+  const TYPES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+  const RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  const docXml = (paragraphs) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    + paragraphs.map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('') + '<w:sectPr/></w:body></w:document>';
+  const buildDocx = (entryNames, paragraphs) => {
+    const entries = [['[Content_Types].xml', TYPES], ['_rels/.rels', RELS]];
+    for (const name of entryNames) entries.push([name, docXml(paragraphs)]);
+    const u16 = (value) => Buffer.from([value & 0xff, (value >> 8) & 0xff]);
+    const u32 = (value) => { const buffer = Buffer.alloc(4); buffer.writeUInt32LE(value >>> 0); return buffer; };
+    const chunks = [], central = [];
+    let offset = 0;
+    for (const [name, content] of entries) {
+      const data = Buffer.from(content, 'utf8'), nameBuf = Buffer.from(name, 'utf8'), crc = crc32(data);
+      const local = Buffer.concat([u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(data.length), u32(data.length), u16(nameBuf.length), u16(0), nameBuf, data]);
+      central.push(Buffer.concat([u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(data.length), u32(data.length), u16(nameBuf.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), nameBuf]));
+      chunks.push(local);
+      offset += local.length;
+    }
+    const centralBuf = Buffer.concat(central);
+    return Buffer.concat([...chunks, centralBuf, u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length), u32(centralBuf.length), u32(offset), u16(0)]);
+  };
+
+  const rig = await absorbRig({ plugins: ['docs'] });
+  const logs = [];
+  try {
+    const request = (path, body) => rig.request(path, body, 'docs');
+    const rawGet = async (path) => fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-docs' + path);
+    const fixtureRoot = mkdtempSync(join(rig.root, 'w12-'));
+    const BS = String.fromCharCode(92);
+
+    /* ① review-anchor 原件闭包（staged harness：与 host stage() 同款 jszip junction 注入） */
+    const convertStage = mkdtempSync(join(rig.root, 'w12-convert-'));
+    mkdirSync(join(convertStage, 'node_modules'), { recursive: true });
+    symlinkSync(join(repo, 'runtime', 'node_modules', 'jszip'), join(convertStage, 'node_modules', 'jszip'), 'junction');
+    copyFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', 'review-anchor', 'convert.js'), join(convertStage, 'convert.js'));
+    const { normalizeDocxZipPaths } = await import(pathToFileURL(join(convertStage, 'convert.js')).href);
+    const JSZip = (await import(pathToFileURL(join(convertStage, 'node_modules', 'jszip', 'dist', 'jszip.min.js')).href)).default;
+    const zipOf = async (names) => { const z = new JSZip(); for (const [n, c] of names) z.file(n, c); return z.generateAsync({ type: 'nodebuffer' }); };
+
+    // 断言1：反斜杠条目归一为正斜杠，中文内容可读
+    const backslashDocx = buildDocx(['word' + BS + 'document.xml'], ['合同编号：2026-001', '甲方应于交货日期前交付。', '结算方式：银行转账。']);
+    const normalized = await normalizeDocxZipPaths(backslashDocx);
+    const normalizedZip = await JSZip.loadAsync(normalized);
+    assert.ok(Object.keys(normalizedZip.files).includes('word/document.xml')
+      && !Object.keys(normalizedZip.files).some((name) => name.includes(BS)), '归一后条目为正斜杠且无反斜杠残留');
+    const documentXmlText = await normalizedZip.file('word/document.xml').async('string');
+    assert.ok(documentXmlText.includes('合同编号：2026-001') && documentXmlText.includes('结算方式：银行转账。'), '转换副本归一后中文可读');
+    // 断言2：无反斜杠样本原字节恒等（不重打包）
+    const plainDocx = buildDocx(['word/document.xml'], ['普通样本。']);
+    assert.ok((await normalizeDocxZipPaths(plainDocx)).equals(plainDocx), '无反斜杠样本归一为原字节恒等');
+    // 断言3：正斜杠目标已存在 → 具名 zip_entry_conflict（不吞条目）
+    const conflictDocx = buildDocx(['word' + BS + 'document.xml', 'word/document.xml'], ['冲突样本。']);
+    await assert.rejects(() => normalizeDocxZipPaths(conflictDocx), (error) => {
+      assert.equal(error.name, 'zip_entry_conflict');
+      assert.equal(error.docsStatus, 400);
+      assert.match(error.message, /word\/document\.xml/);
+      return true;
+    }, '既有正斜杠同名条目 → zip_entry_conflict 拒绝');
+    // 断言4：两个反斜杠条目映射同一目标 → 同名冲突拒绝（不静默覆盖）
+    const dupTargetDocx = await zipOf([['w' + BS + 'a' + BS + 'x.xml', '<a/>'], ['w/a' + BS + 'x.xml', '<b/>']]);
+    await assert.rejects(() => normalizeDocxZipPaths(dupTargetDocx), (error) => error.name === 'zip_entry_conflict', '多反斜杠条目映射同一目标 → zip_entry_conflict');
+
+    /* ② 反斜杠 DOCX 走真实路由：导入原字节保留、阅读、定向修改（docx_edit 工具）、再保存 */
+    const imported = await request('/docx/import', { filename: '反斜杠样本.docx', contentBase64: backslashDocx.toString('base64') });
+    assert.equal(imported.status, 200);
+    assert.equal(imported.body.ok, true, '反斜杠 DOCX 导入成功');
+    const docId = imported.body.document.id;
+    const originalBase64 = backslashDocx.toString('base64');
+    const opened = await request('/docx/open?documentId=' + encodeURIComponent(docId));
+    assert.equal(opened.body.ok, true);
+    assert.equal(opened.body.contentBase64, originalBase64, '导入原字节保留（不重打包）');
+    const readBackBytes = Buffer.from(opened.body.contentBase64, 'base64').toString('utf8');
+    assert.ok(readBackBytes.includes('合同编号：2026-001') && readBackBytes.includes('交货日期前'), '导入后中文段落可读（open 读面）');
+    // 定向修改走 docx_edit 模型工具面（EXACT-NAME；/docx/edit 无 HTTP 路由）
+    const edited = await rig.tool('docx_edit', { document_id: docId, expected_revision: 1, author: '探针',
+      edits: [{ find: '交货日期前', replace: '约定交付日前', reason: '定向修改探针' }] }, 'juscite.bridge.juscite-docs');
+    assert.equal(edited.ok, true);
+    assert.equal(edited.status, 'applied', '定向修改写入原生修订');
+    assert.equal(edited.revision, 2, '定向修改保存后版本递增到 2');
+    const changes = await request('/docx/changes?documentId=' + encodeURIComponent(docId));
+    // mike 引擎按最小 Word 修订跨度记录（共同后缀「前」保留在两端之外）
+    assert.ok(changes.body.items.some((row) => row.before === '交货日期' && row.after === '约定交付日'), '修改记录可查（再保存链路）');
+
+    /* ③ 转换副本路径的冲突具名拒绝：冲突样本导入后 pdf-export 400 zip_entry_conflict */
+    const conflictImport = await request('/docx/import', { filename: '冲突样本.docx', contentBase64: conflictDocx.toString('base64') });
+    assert.equal(conflictImport.body.ok, true, '冲突样本导入成功（原字节保留，冲突在转换副本路径才拒）');
+    const conflictExport = await request('/documents/pdf-export', { documentId: conflictImport.body.document.id });
+    assert.equal(conflictExport.status, 400);
+    assert.match(conflictExport.body.error || '', /zip_entry_conflict/, '归一冲突在 PDF 转换副本路径具名拒绝');
+
+    /* ④ 无 soffice 环境④（worker 级注入 harness；本机有真 LO，candidates 无 env 排他开关，
+     *    注入补丁=直接断言无候选分支代码本身）：candidates→[] → 双 worker 具名 unsupported */
+    // cmd_convert 只吃 .doc/.xls/.ppt 扩展名（无候选分支在读取内容前触发，样本只需存在）
+    const legacySampleDoc = join(fixtureRoot, 'no-office-sample.doc');
+    writeFileSync(legacySampleDoc, 'legacy synthetic doc bytes', 'utf8');
+    const legacyNoOffice = readJson(await spawnJson(['-c', 'import argparse, sys; sys.path.insert(0, ' + JSON.stringify(SCRIPTS) + ');'
+      + 'import legacy_office_worker as lw; lw.candidates = lambda: [];'
+      + 'lw.cmd_convert(argparse.Namespace(input=' + JSON.stringify(legacySampleDoc) + ', output=' + JSON.stringify(join(fixtureRoot, 'no-office.docx')) + '))']));
+    assert.equal(legacyNoOffice?.status, 'unsupported', '无 soffice：legacy convert 具名 unsupported');
+    assert.equal(legacyNoOffice?.detail?.converter_found, false, '无 soffice：converter_found=false（docx.js 据此映射 libreoffice_unavailable）');
+    assert.equal(legacyNoOffice?.marker, 'JUSCITE_DOCUMENT_UNSUPPORTED', '无 soffice：legacy 保留原 unsupported 标记');
+    const nativeNoOffice = readJson(await spawnJson(['-c', 'import argparse, sys; sys.path.insert(0, ' + JSON.stringify(SCRIPTS) + ');'
+      + 'import pdf_worker as pw; pw.candidates = lambda: [];'
+      + 'pw.cmd_native_export(argparse.Namespace(input=' + JSON.stringify(join(FIXTURES, 'rev2-src.docx')) + ', output=' + JSON.stringify(join(fixtureRoot, 'no-office.pdf')) + ', pdfa=True, tagged=False))']));
+    assert.equal(nativeNoOffice?.status, 'unsupported', '无 soffice：native-export 具名 unsupported');
+    assert.equal(nativeNoOffice?.engine, null, '无 soffice：native-export 不报引擎');
+
+    /* ⑤ 有 soffice：真 OLE .doc → route→documentSkillExecute(legacy convert)→ bundled python→
+     *    legacy_office_worker→soffice 真链 → DOCX 工作副本，原 .doc 来源保留 */
+    const docBytes = readFileSync(join(FIXTURES, 'rev2-source.doc'));
+    assert.ok(docBytes.subarray(0, 4).toString('hex') === 'd0cf11e0', '.doc 为真 OLE 复合文档（d0cf11e0 魔数，LibreOffice MS Word 97 filter 反向转换产出）');
+    const docImport = await request('/docx/import', { filename: '样例.doc', contentBase64: docBytes.toString('base64') });
+    assert.equal(docImport.body.ok, true, '.doc 经 legacy/convert 真链导入为工作副本');
+    assert.equal(docImport.body.source_kind, 'doc', '导入响应标注 .doc 来源');
+    const workingOpen = await request('/docx/open?documentId=' + encodeURIComponent(docImport.body.document.id));
+    assert.equal(workingOpen.body.ok, true, '转换出的 DOCX 工作副本可进编辑器读面');
+    assert.ok(Buffer.from(workingOpen.body.contentBase64, 'base64').subarray(0, 2).toString('ascii') === 'PK', '工作副本为 ZIP/OOXML（非改后缀冒充）');
+    assert.notEqual(workingOpen.body.contentBase64, docBytes.toString('base64'), '工作副本是真实转换产物');
+    const docRenditions = await request('/documents/renditions?documentId=' + encodeURIComponent(docImport.body.document.id));
+    const sourceRow = docRenditions.body.items.find((row) => row.kind === 'doc-source');
+    assert.ok(sourceRow && sourceRow.status === 'ok', '原 .doc 来源以 rendition（kind=doc-source）登记');
+    assert.ok(readFileSync(sourceRow.pdf_path).equals(docBytes), '原 .doc 来源字节另存且逐字节保留');
+    logs.push('⑤ .doc 真链：converter=' + (sourceRow.engine || '') + ' 工作副本 revision=' + workingOpen.body.revision);
+
+    /* ⑥ route 级 PDF 导出真链（普通 + PDF/A-2b+tagged 各一次）：原件不回存、版本号不变 */
+    const beforeExport = await request('/docx/open?documentId=' + encodeURIComponent(docId));
+    const exportPlain = await request('/documents/pdf-export', { documentId: docId, expected_revision: 2 });
+    assert.equal(exportPlain.body.ok, true, 'route 级普通 PDF 导出成功（真转换）');
+    assert.equal(exportPlain.body.kind, 'pdf', '普通导出 kind=pdf');
+    assert.ok(/libreoffice/i.test(exportPlain.body.engine || ''), 'engine 记录真实 LibreOffice：' + exportPlain.body.engine);
+    const routePlainPath = exportPlain.body.rendition.pdf_path;
+    assert.ok(existsSync(routePlainPath), '成功行固定真实产物路径');
+    const exportArchive = await request('/documents/pdf-export', { documentId: docId, expected_revision: 2, pdfa: true, tagged: true });
+    assert.equal(exportArchive.body.ok, true, 'route 级 PDF/A-2b+tagged 导出成功（真转换）');
+    assert.equal(exportArchive.body.kind, 'pdf-a+tagged', '归档导出 kind=pdf-a+tagged');
+    const archiveRoutePath = exportArchive.body.rendition.pdf_path;
+    const archiveBytes = readFileSync(archiveRoutePath);
+    assert.ok(archiveBytes.subarray(0, 4).toString('ascii') === '%PDF', '归档 PDF 为真实 %PDF 产物');
+    assert.ok(archiveBytes.includes(Buffer.from('<pdfaid:part>2</pdfaid:part>')) || archiveBytes.includes(Buffer.from('pdfaid#3Apart')),
+      'XMP 标注 PDF/A part=2（--pdfa 经 route 真实生效）');
+    assert.ok(archiveBytes.includes(Buffer.from('<pdfaid:conformance>B</pdfaid:conformance>')) || archiveBytes.includes(Buffer.from('pdfaid#3Aconformance')),
+      'XMP conformance=B（PDF/A-2b）');
+    assert.ok(archiveBytes.includes(Buffer.from('/Marked true')) && archiveBytes.includes(Buffer.from('/StructTreeRoot')), 'tagged 结构树真实存在（--tagged 真实生效）');
+    const plainBytes = readFileSync(routePlainPath);
+    assert.ok(!plainBytes.includes(Buffer.from('<pdfaid:part>')), '普通导出不含 PDF/A 标注（双路径不冒充）');
+    const afterExportOpen = await request('/docx/open?documentId=' + encodeURIComponent(docId));
+    assert.equal(afterExportOpen.body.revision, beforeExport.body.revision, 'PDF 导出不回存覆盖 DOCX（版本号不变）');
+    assert.equal(afterExportOpen.body.contentBase64, beforeExport.body.contentBase64, 'PDF 导出不改 DOCX 原字节');
+
+    /* ⑦ 版本绑定：两个版本各导一次，rendition 不串用；旧 rendition 追到旧原件；下载=真实派生文件 */
+    const edited2 = await rig.tool('docx_edit', { document_id: docId, expected_revision: 2, author: '探针',
+      edits: [{ find: '银行转账', replace: '对公转账', reason: '第二版本探针' }] }, 'juscite.bridge.juscite-docs');
+    assert.equal(edited2.revision, 3, '第二处定向修改版本递增到 3');
+    const exportR1 = await request('/documents/pdf-export', { documentId: docId, revision: 1 });
+    assert.equal(exportR1.body.ok, true, '历史版本 r1 可按 revision 参数导出');
+    assert.equal(exportR1.body.revision, 1, 'r1 rendition 绑定来源版本 1');
+    const exportR3 = await request('/documents/pdf-export', { documentId: docId, expected_revision: 3 });
+    assert.equal(exportR3.body.revision, 3, '当前版本导出绑定来源版本 3');
+    assert.notEqual(exportR1.body.rendition.pdf_path, exportR3.body.rendition.pdf_path, '两版本 rendition 产物路径互异');
+    const r1Bytes = Buffer.from(await (await rawGet('/documents/renditions?documentId=' + encodeURIComponent(docId) + '&revision=1&kind=pdf&download=1')).arrayBuffer());
+    const r3Bytes = Buffer.from(await (await rawGet('/documents/renditions?documentId=' + encodeURIComponent(docId) + '&revision=3&kind=pdf&download=1')).arrayBuffer());
+    assert.ok(r1Bytes.subarray(0, 4).toString('ascii') === '%PDF' && r3Bytes.subarray(0, 4).toString('ascii') === '%PDF', '两版本下载均为真实 PDF');
+    assert.ok(!r1Bytes.equals(r3Bytes), '两版本 PDF 字节不串用');
+    const versionRows = await request('/documents/renditions?documentId=' + encodeURIComponent(docId));
+    const r1Row = versionRows.body.items.find((row) => row.revision === 1 && row.kind === 'pdf');
+    const r3Row = versionRows.body.items.find((row) => row.revision === 3 && row.kind === 'pdf');
+    assert.ok(r1Row && r3Row, 'renditions 列表同时可见 r1/r3 两行');
+    assert.ok(r1Bytes.equals(readFileSync(r1Row.pdf_path)), '下载字节=r1 真实派生文件（回读一致）');
+    assert.ok(r3Bytes.equals(readFileSync(r3Row.pdf_path)), '下载字节=r3 真实派生文件（回读一致）');
+    const pdfReImport = await request('/docx/import', { filename: '回读.pdf', contentBase64: r3Bytes.toString('base64') });
+    assert.equal(pdfReImport.status, 400);
+    assert.match(JSON.stringify(pdfReImport.body), /DOCX 或 DOC/, 'PDF 重新导入被具名拒绝（不冒充可编辑工作副本）');
+
+    /* ⑧ 失败可见可重试（staged 写入被占位目录挡住 → worker unsupported → 502 + 失败行 →
+     *    清除占位重试 → 同一 rendition 行更新为 ok） */
+    const workDir = join(rig.root, 'exports', 'pdf-export');
+    const stagedName = '.反斜杠样本.docx-r3-pdf.pdf.juscite-converting';
+    mkdirSync(join(workDir, stagedName), { recursive: true });
+    const failedExport = await request('/documents/pdf-export', { documentId: docId, expected_revision: 3 });
+    assert.equal(failedExport.status, 502);
+    // 502 响应经 projectApiError 重组（保 code/message）；失败语义由状态码+code 判定
+    assert.equal(failedExport.body.code, 'pdf_export_failed', '转换失败不当成功（code=pdf_export_failed）');
+    const afterFailRows = await request('/documents/renditions?documentId=' + encodeURIComponent(docId));
+    const failedRow = afterFailRows.body.items.find((row) => row.revision === 3 && row.kind === 'pdf');
+    assert.ok(failedRow && failedRow.status === 'error' && failedRow.error, '该 revision 派生失败可见（rendition error 行）');
+    assert.equal(failedRow.id, exportR3.body.rendition.id, '失败行=原成功行（upsert 同一行）');
+    const afterFailOpen = await request('/docx/open?documentId=' + encodeURIComponent(docId));
+    assert.equal(afterFailOpen.body.ok, true, '失败后原件仍可打开');
+    rmSync(join(workDir, stagedName), { recursive: true, force: true });
+    const retryExport = await request('/documents/pdf-export', { documentId: docId, expected_revision: 3 });
+    assert.equal(retryExport.body.ok, true, '重试导出成功');
+    assert.equal(retryExport.body.rendition.id, failedRow.id, '重试后同一 rendition 行更新');
+    assert.equal(retryExport.body.rendition.status, 'ok', 'rendition 状态更新为 ok');
+    const retryOpen = await request('/docx/open?documentId=' + encodeURIComponent(docId));
+    assert.equal(retryOpen.body.revision, 3, '重试导出不动 DOCX 版本（仍为 r3）');
+    assert.equal(retryOpen.body.contentBase64, afterFailOpen.body.contentBase64, '重试导出不改 DOCX 原字节');
+
+    /* ⑨ SKILL.md 与实际 converter 一致（正本树↔分发树逐字节同步 + 关键事实在文） */
+    const skillSrc = join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'SKILL.md');
+    const skillFace = join(repo, 'packaging', 'out', 'app-dir', 'resources', 'skills', 'legal_document_formatting', 'SKILL.md');
+    assert.equal(sha256(skillSrc), sha256(skillFace), 'SKILL.md 正本=分发（指令面与实际 converter 一致）');
+    const skillText = readFileSync(skillSrc, 'utf8');
+    assert.ok(skillText.includes('native-export') && skillText.includes('PDF/A-2b'), 'SKILL.md 载明 native-export 与 PDF/A-2b');
+    assert.ok(skillText.includes('OnlyOffice/x2t'), 'SKILL.md 载明原件保真走编辑器 x2t 原链');
+    assert.ok(skillText.includes('只服务明确的新文稿排版'), 'SKILL.md 载明 ReportLab 只服务新文稿排版');
+    const workerText = readFileSync(join(SCRIPTS, 'pdf_worker.py'), 'utf8');
+    assert.ok(workerText.includes('from legacy_office_worker import candidates'), 'native-export 复用 candidates() 找 soffice');
+    assert.ok(workerText.includes('writer_pdf_Export') && workerText.includes('SelectPdfVersion'), 'PDF/A 参数真实传给 LibreOffice');
+    const appDirWorker = readFileSync(join(repo, 'packaging', 'out', 'app-dir', 'resources', 'skills', 'legal_document_formatting', 'scripts', 'pdf_worker.py'), 'utf8');
+    assert.ok(appDirWorker.includes('native-export'), '分发树 worker 已同步 native-export（实际执行面）');
+
+    /* ⑩ 构建产物断言：编辑器 PDF 动作/复选/rendition 重试/DOC 导入入口全部在产物里 */
+    const bundleRaw = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js'), 'utf8');
+    const bundle = bundleRaw.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    for (const needle of ['导出 PDF', '导出归档 PDF', 'PDF/A-2b', 'documents/pdf-export', 'documents/renditions', '重试', '导入 DOCX/DOC', '.doc,.docx', 'targetExt']) {
+      assert.ok(bundle.includes(needle), '构建产物含：' + needle);
+    }
+    assert.ok(/save\(targetExt\s*=\s*['"]DOCX['"]\)/.test(bundle), '产物 save 通道支持 targetExt（PDF 走原 document:save 面）');
+
+    logs.push('route 真链观察：documentSkillExecute→bundled office python→pdf_worker/legacy worker→soffice 在无控制台进程树下实测可完成转换；')
+    logs.push('注：py 启动器直连链（探针 worker 注入 harness 同款 spawn 形态）LO --convert-to 挂起与本包功能面无关（产品链走 bundled python，实测成功）；')
+    logs.push('not_run：②普通 PDF 逐页与编辑器所见一致（页眉/脚注/表格/中文字体/既有修订）与 K0120 打开/提取/打印——需 OnlyOffice 编辑器桌面端渲染');
+    logs.push('not_run：图表/公式/页眉脚/文本框 DOCX 逐页核对——同上需桌面端人工核对');
+    logs.push('not_run：Electron/EXE 端到端（真实 boot 链装载后文书页操作）——桌面应用人工点击，硬红线不跑');
+    console.log('P01-W12 证据：\n' + logs.join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

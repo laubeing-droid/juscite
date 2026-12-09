@@ -124,7 +124,9 @@
     } catch (error) { clearTimeout(readyTimeout); window.removeEventListener('message', receive); frame.remove(); throw error }
     return {
       frame, nativeApi, refreshChanges,
-      async save() { const result = await send('document:save', { targetExt: 'DOCX' }); return new Uint8Array(await result.file.arrayBuffer()) },
+      // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
+      // 工作副本，'PDF' 走 OnlyOffice/x2t 原链出普通 PDF（原件保真路径）。
+      async save(targetExt = 'DOCX') { const result = await send('document:save', { targetExt }); return new Uint8Array(await result.file.arrayBuffer()) },
       async decide(id, decision) {
         const change = revisions.get(id)
         if (!change) throw new Error('修订已变更，请重新载入后审阅')
@@ -167,12 +169,29 @@
     const [ocrEngines, setOcrEngines] = useState(null), [ocrJobs, setOcrJobs] = useState([]), [ocrPaths, setOcrPaths] = useState([]), [ocrMode, setOcrMode] = useState('pipeline')
     const [doclingReport, setDoclingReport] = useState(null)
     const ocrInput = useRef(), doclingInput = useRef(), runningOcr = useRef(new Set())
+    // P01-W12：PDF 导出动作（普通=编辑器 x2t 原链；PDF/A-2b/tagged=服务端
+    // native-export 本机 LibreOffice 真分支）+ rendition 状态与失败重试。
+    const [renditions, setRenditions] = useState([]), [pdfArchive, setPdfArchive] = useState({ pdfa: false, tagged: false })
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
     const refreshTemplates = async () => { const result = await api('state'); if (alive.current) setTemplates(result.templates || []) }
     const refreshOffice = async () => { const result = await api('templates/libreoffice'); if (alive.current) setOffice(result) }
     const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true) }
+    // P01-W12：rendition 状态（成功行可下载真实派生文件；失败行给重试入口）。
+    const refreshRenditions = async () => {
+      if (!documentRef.current) return
+      const result = await api('documents/renditions?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setRenditions(result.items || [])
+    }
+    const downloadRendition = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const file = await api('documents/renditions?documentId=' + encodeURIComponent(documentRef.current.id)
+        + '&revision=' + row.revision + '&kind=' + encodeURIComponent(row.kind) + '&download=1&format=json')
+      const bytes = fromBase64(file.contentBase64), url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = file.filename; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setNotice('已下载版本 r' + row.revision + ' 的真实派生 PDF（' + row.kind + '）')
+    })
     const act = async work => { const previous = operation.current; operation.current = true; setBusy(true); setError(''); try { await work() } catch (failure) { if (alive.current) setError(failure.message) } finally { operation.current = previous; if (alive.current) setBusy(false) } }
     async function save() {
       if (!editor.current || !documentRef.current) return
@@ -186,7 +205,7 @@
       })()
       try { return await savePromise.current } finally { savePromise.current = undefined }
     }
-    async function open(id, discard = false, revision) {
+    async function open(id, discard = false, revision, sourceNote = '已打开原 DOCX') {
       if (dirtyRef.current && !discard) await save()
       const previousId = documentRef.current?.id
       if (previousId && previousId !== id) invalidateDocxBytesCache(previousId)
@@ -199,7 +218,8 @@
       documentRef.current = result.document; setCurrent(result.document); setSelected(result.document.id)
       editor.current = await createDocxEditor({ element: mount.current, toolbar: toolbar.current, bytes: fromBase64(result.contentBase64), filename: result.document.title,
         assetBase, onChange: changed, onChanges: value => { if (alive.current) setNative([...value.items]) }, onError: failure => { if (alive.current) setError(failure.message) } })
-      dirtyRef.current = false; setDirty(false); setMode('editing'); setNotice('已打开原 DOCX')
+      dirtyRef.current = false; setDirty(false); setMode('editing'); setNotice(sourceNote)
+      refreshRenditions().catch(() => {})
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
@@ -221,6 +241,8 @@
             setExternalRevision(incomingRevision)
             setError('Agent 已保存更新版本。本地还有未保存编辑，可「另存为副本」保留本地内容，或载入最新版本。')
           } else await open(documentRef.current.id)
+          // P01-W12：轮询里版本变化即刷新 rendition 状态——已存失败显示重试入口。
+          refreshRenditions().catch(() => {})
         }
         for (const row of result.items || []) {
           if (!alive.current) return
@@ -298,6 +320,38 @@
       const report = await api('ocr/docling-import', { path: stagedPath.path })
       if (alive.current) { setDoclingReport(report); setNotice('Docling JSON 已导入 · 段落 ' + report.paragraph_count + ' · 图 ' + report.image_count) }
     })
+    // P01-W12：普通 PDF——保存当前稿后用编辑器原链（document:save targetExt:'PDF'）
+    // 出字节，本地下载，不回存覆盖 DOCX；PDF 不落服务端，来源版本记在提示里。
+    const exportPdf = () => act(async () => {
+      if (!editor.current || !documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      const entry = documentRef.current
+      const bytes = await editor.current.save('PDF')
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = (entry.title || '文书').replace(/\.(docx|doc)$/i, '') + '-r' + entry.revision + '.pdf'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setNotice('已导出 PDF（编辑器原链，所见即所得）· 来源版本 r' + entry.revision)
+    })
+    // P01-W12：PDF/A-2b/tagged——同一已保存 DOCX 快照传服务端 pdf-export
+    // （本机 LibreOffice 真分支）；成品下载后记录来源版本；失败保可编辑稿不丢。
+    const exportPdfArchive = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (!pdfArchive.pdfa && !pdfArchive.tagged) throw new Error('先勾选 PDF/A-2b 或 tagged（普通 PDF 用「导出 PDF」）')
+      if (dirtyRef.current) await save()
+      const entry = documentRef.current
+      const result = await api('documents/pdf-export', { documentId: entry.id, expected_revision: entry.revision, pdfa: pdfArchive.pdfa, tagged: pdfArchive.tagged })
+      await downloadRendition({ revision: result.revision, kind: result.kind })
+      await refreshRenditions()
+      if (alive.current) setNotice('已导出 ' + (pdfArchive.pdfa ? 'PDF/A-2b' : '') + (pdfArchive.pdfa && pdfArchive.tagged ? '+' : '') + (pdfArchive.tagged ? 'tagged' : '')
+        + ' PDF · 来源版本 r' + result.revision + ' · 引擎 ' + (result.engine || 'LibreOffice'))
+    })
+    const retryRendition = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('documents/pdf-export', { documentId: documentRef.current.id, revision: row.revision,
+        pdfa: String(row.kind).includes('pdf-a'), tagged: String(row.kind).includes('tagged') })
+      await refreshRenditions()
+      if (alive.current) setNotice('PDF 派生重试成功 · 版本 r' + result.revision + '（' + result.kind + '）')
+    })
+    const renditionLabel = kind => ({ 'pdf': '普通 PDF', 'pdf-a': 'PDF/A-2b', 'pdf-tagged': 'tagged PDF', 'pdf-a+tagged': 'PDF/A-2b+tagged', 'doc-source': '原 .doc 来源' }[kind] || kind)
     const button = (text, callback, props = {}) => h('button', { type: 'button', disabled: busy, onClick: callback, ...props }, text)
     const before = row => row.deletedText ?? row.replacement?.deleted?.excerpt ?? ''
     const after = row => row.insertedText ?? row.replacement?.inserted?.excerpt ?? ''
@@ -315,10 +369,18 @@
       h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, before(row) || (row.type === 'insert' ? '（插入）' : '（格式或结构修订）'))), h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, after(row) || (row.type === 'delete' ? '（删除）' : row.excerpt || '（格式或结构修订）'))),
       !resolved && h('div', { className: 'jd-actions' }, button('定位', () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button('接受', () => act(() => decide(row, 'accept'))), button('拒绝', () => act(() => decide(row, 'reject')))))
     return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
-      h('div', { className: 'jd-actions' }, button('导入 DOCX', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }), button('下载 DOCX', () => act(async () => {
+      h('div', { className: 'jd-actions' }, button('导入 DOCX/DOC', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }), button('下载 DOCX', () => act(async () => {
         const bytes = await editor.current.save(), url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = (current.title || '文书').replace(/\.docx$/i, '') + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }), { disabled: busy || !current }))),
-      h('input', { type: 'file', accept: '.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => { if (dirtyRef.current) await save(); const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) }); await refresh(); await open(result.document.id) }); event.target.value = '' } }),
+      }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }))),
+      h('input', { type: 'file', accept: '.doc,.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
+        if (dirtyRef.current) await save()
+        const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
+        await refresh()
+        // P01-W12：DOC 先展示转换出的工作副本（提示 + rendition 来源行），再进主编辑器。
+        await open(result.document.id, false, undefined, /\.doc$/i.test(file.name)
+          ? '已打开 .doc 转换的工作副本（原 DOC 来源保留，见 PDF 派生区）'
+          : '已打开原 DOCX')
+      }); event.target.value = '' } }),
       h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => /\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id }, item.title)))), button('打开', () => act(() => open(selected)), { disabled: busy || !selected }),
         current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { setMode(event.target.value); editor.current.setMode(event.target.value) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
       error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
@@ -379,6 +441,23 @@
             '[p' + (row.page_numbers || []).join(',') + '] ' + (row.additional_context ? row.additional_context + ' · ' : '')
             + row.raw_text.slice(0, 120) + '　self_ref=' + ((row.custom_data && row.custom_data.docling && row.custom_data.docling.self_ref) || '-')))),
         h('input', { type: 'file', accept: '.json', ref: doclingInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) importDocling(file); event.target.value = '' } })),
+      // P01-W12：PDF 导出区——PDF/A-2b/tagged 走本机 LibreOffice 真分支；rendition
+      // 状态行固定来源版本，失败给重试入口；未装 LibreOffice 时服务端具名 unsupported。
+      h('section', { className: 'jd-stage', 'aria-label': 'PDF 导出' },
+        h('div', { className: 'jd-stage-head' }, h('h2', null, 'PDF 导出'),
+          h('p', { className: 'jd-muted' }, '普通 PDF 用「导出 PDF」（编辑器原链，所见即所得）；勾选后走本机 LibreOffice 导出 PDF/A-2b / tagged，不回存覆盖 DOCX。'),
+          h('div', { className: 'jd-actions' },
+            h('label', null, h('input', { type: 'checkbox', checked: pdfArchive.pdfa, disabled: busy || !current, onChange: event => setPdfArchive(flags => ({ ...flags, pdfa: event.target.checked })) }), ' PDF/A-2b'),
+            h('label', null, h('input', { type: 'checkbox', checked: pdfArchive.tagged, disabled: busy || !current, onChange: event => setPdfArchive(flags => ({ ...flags, tagged: event.target.checked })) }), ' tagged'),
+            button('导出归档 PDF', () => exportPdfArchive(), { disabled: busy || !current || (!pdfArchive.pdfa && !pdfArchive.tagged) }))),
+        !renditions.length && h('p', { className: 'jd-muted' }, '当前文书还没有 PDF 派生记录。'),
+        renditions.map(row => h('article', { className: 'jd-change', key: row.id },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, renditionLabel(row.kind)), h('span', null, row.status === 'ok' ? '成功' : '失败')),
+          h('p', { className: 'jd-muted' }, '版本 r' + row.revision + ' · ' + (row.engine || '引擎未知')
+            + (row.status === 'ok' ? '' : ' · ' + (row.error || '派生失败'))),
+          h('div', { className: 'jd-actions' },
+            row.status === 'ok' && row.kind !== 'doc-source' && button('下载 PDF', () => downloadRendition(row)),
+            row.status !== 'ok' && row.kind !== 'doc-source' && button('重试', () => retryRendition(row)))))),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {

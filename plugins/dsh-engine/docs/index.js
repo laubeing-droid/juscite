@@ -50,7 +50,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
@@ -62,9 +62,12 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // 文书域搬迁（同票）：runtime 执行器 B3-3 三文书工具承接面（EXACT-NAME 出线；
 // resolve_legal_document_template/request_document_preferences/
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
-import { registerDocTools } from './tools.js'
+import { registerDocTools, documentSkillExecute } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import { mountDocx } from './docx.js'
+// P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
+// 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
+import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
 // 模板 stage 准入通道（P01-W11）：上传先暂存解析确认，显式采纳才成正式模板；
 // LibreOffice 候选状态面透传 legacy_office_worker 的 candidates 结果。
 import { mountTemplateStaging } from './template-staging.js'
@@ -518,7 +521,9 @@ function zipFindEntry(buffer, entryName) {
     const commentLength = buffer.readUInt16LE(offset + 32)
     const localOffset = buffer.readUInt32LE(offset + 42)
     const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength)
-    if (name === entryName) {
+    // P01-W12（A0058）：等价原反斜杠回退——老 Windows Word 归档把条目写成
+    // `word\document.xml`，按名查找时对分隔符等价匹配（只改查找，不重写导入字节）。
+    if (name === entryName || name.replace(/\\/g, '/') === entryName.replace(/\\/g, '/')) {
       if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== 0x04034b50) {
         throw docsError(`非有效 docx（条目 ${entryName} 局部头损坏）`, 400)
       }
@@ -2377,7 +2382,7 @@ export function apply(ctx, config) {
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
-  mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。
   mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })
   // P01-W10：OCR 管线作业面（接线位=mountDocx 之后，沿 P01-W11 同款惯例）。
@@ -2494,6 +2499,114 @@ export function apply(ctx, config) {
     const id = url.searchParams.get('id') ?? ''
     if (id.trim() === '') return json({ ok: false, error: '缺少文书 id' }, 400)
     return json({ ok: true, ...docs.documentAttachment(id, { maxBytes: url.searchParams.get('maxBytes') }) })
+  })
+
+  // P01-W12：PDF/A-2b 与 tagged 的本机 LibreOffice 真导出桥（native-export）。
+  // 普通 PDF 主路是编辑器 document:save{targetExt:'PDF'}（client 直连，不经本
+  // 路由）。来源版本固定：revision 或 draftSnapshotId（doc_versions 行 id），
+  // 缺省当前版本；expected_revision 不符即 409。仅 PDF 转换副本路径调用
+  // normalizeDocxZipPaths（导入原字节不重打包）；本次 DOCX 临时件 finally 清理；
+  // status=ok 且无 isError 才登记成功 rendition 并返回下载句柄，失败行保留
+  // error 供重试（原件保存/文书本身不因派生失败回滚）。
+  apiRoute('/documents/pdf-export', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const documentId = str(body.documentId ?? body.document_id ?? body.id)
+    if (documentId === '') return json({ ok: false, error: '缺少文书 id' }, 400)
+    const document = docs.getDocument(documentId)
+    if (body.expected_revision !== undefined && body.expected_revision !== null && body.expected_revision !== ''
+      && Number(body.expected_revision) !== document.revision) {
+      return json({ ok: false, error: '文书已有新版本，请重新读取后再导出' }, 409)
+    }
+    let sourceRevision = body.revision === undefined || body.revision === null || body.revision === ''
+      ? undefined : Number(body.revision)
+    const draftSnapshotId = str(body.draftSnapshotId ?? body.draft_snapshot_id)
+    if (draftSnapshotId !== '') {
+      const snapshot = db.prepare('SELECT document_id, revision FROM doc_versions WHERE id = ?').get(draftSnapshotId)
+      if (!snapshot || snapshot.document_id !== documentId) return json({ ok: false, error: '指定的文书快照不存在' }, 404)
+      sourceRevision = Number(snapshot.revision)
+    }
+    if (sourceRevision !== undefined && (!Number.isSafeInteger(sourceRevision) || sourceRevision < 1)) {
+      return json({ ok: false, error: '来源版本号无效' }, 400)
+    }
+    const opened = docxService.open({ documentId, ...(sourceRevision !== undefined ? { revision: sourceRevision } : {}) })
+    const revision = Number(opened.revision)
+    const pdfa = body.pdfa === true || body.pdfa === '1'
+    const tagged = body.tagged === true || body.tagged === '1'
+    const kind = pdfa && tagged ? 'pdf-a+tagged' : pdfa ? 'pdf-a' : tagged ? 'pdf-tagged' : 'pdf'
+    const workDir = join(dirname(dbPath), 'exports', 'pdf-export')
+    mkdirSync(workDir, { recursive: true })
+    const docxPath = join(workDir, `${newId('pdfx')}.docx`)
+    let conversionBytes
+    try {
+      conversionBytes = await normalizeDocxZipPaths(Buffer.from(opened.contentBase64, 'base64'))
+    } catch (error) {
+      return json({ ok: false, error: error instanceof Error ? error.message : String(error), code: error?.name || 'normalize_failed' }, Number(error?.docsStatus) || 400)
+    }
+    writeFileSync(docxPath, conversionBytes, { flag: 'wx', mode: 0o600 })
+    // 产物文件名带 kind：同版本不同 kind（pdf/pdf-a/tagged）各落各件，不互相覆盖。
+    const pdfName = safeExportName('', `${document.title}-r${revision}-${kind}`, 'pdf')
+    const pdfPath = join(workDir, pdfName)
+    let outcome
+    try {
+      outcome = await documentSkillExecute({ kind: 'pdf', operation: 'native-export',
+        args: ['--input', docxPath, '--output', pdfPath, ...(pdfa ? ['--pdfa'] : []), ...(tagged ? ['--tagged'] : [])] },
+        { workspace: docs.exportRoot() })
+    } finally {
+      try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
+    }
+    const output = outcome?.output ?? {}
+    if (output.status === 'ok' && outcome.isError !== true && existsSync(pdfPath)) {
+      const rendition = docxService.recordRendition({ documentId, revision, kind, status: 'ok', pdfPath,
+        engine: str(output.engine) || 'libreoffice' })
+      return json({ ok: true, document_id: documentId, revision, kind, rendition,
+        filename: pdfName, download_url: `/documents/renditions?documentId=${encodeURIComponent(documentId)}&revision=${revision}&kind=${encodeURIComponent(kind)}&download=1`,
+        bytes: Number(output.bytes) || statSync(pdfPath).size, engine: str(output.engine),
+        pdfa, tagged })
+    }
+    const message = str(output.reason) || str(output.error) || 'PDF 导出未完成'
+    const rendition = docxService.recordRendition({ documentId, revision, kind, status: 'error',
+      error: message, engine: str(output.engine) })
+    return json({ ok: false, code: 'pdf_export_failed', error: message, worker_status: str(output.status) || 'error', rendition }, Number(outcome?.output?.docsStatus) || 502)
+  })
+
+  // P01-W12：rendition 查询（列表）与派生 PDF 下载（download=1 时按
+  // documentId+revision+kind 取最新成功行的真实产物文件，不冒充、不串版本）。
+  apiRoute('/documents/renditions', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const documentId = str(url.searchParams.get('documentId') ?? url.searchParams.get('id'))
+    if (documentId === '') return json({ ok: false, error: '缺少文书 id' }, 400)
+    if (url.searchParams.get('download') === '1') {
+      const document = docs.getDocument(documentId)
+      const revisionParam = url.searchParams.get('revision')
+      const revision = revisionParam === null ? undefined : Number(revisionParam)
+      if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
+        return json({ ok: false, error: '来源版本号无效' }, 400)
+      }
+      const kind = str(url.searchParams.get('kind')) || 'pdf'
+      const rows = db.prepare(`SELECT * FROM doc_renditions WHERE document_id=? AND kind=? AND status='ok'
+        ${revision !== undefined ? 'AND revision=?' : ''} ORDER BY seq DESC LIMIT 1`)
+        .all(...(revision !== undefined ? [documentId, kind, revision] : [documentId, kind]))
+      const row = rows[0]
+      if (!row || !row.pdf_path || !existsSync(row.pdf_path)) {
+        return json({ ok: false, error: '该版本的 PDF 派生文件不存在，请重新导出' }, 404)
+      }
+      const payload = readFileSync(row.pdf_path)
+      const filename = safeExportName('', `${document.title}-r${row.revision}`, 'pdf')
+      const asciiName = filename.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, "'")
+      return new Response(payload, {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+          'cache-control': 'no-store',
+        },
+      })
+    }
+    const result = docxService.listRenditions({ documentId })
+    return json({ ...result, items: result.items.map(row => ({ ...row,
+      download_url: row.status === 'ok' && row.kind !== 'doc-source'
+        ? `/documents/renditions?documentId=${encodeURIComponent(documentId)}&revision=${row.revision}&kind=${encodeURIComponent(row.kind)}&download=1`
+        : undefined })) })
   })
   apiRoute('/export', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)

@@ -5,6 +5,13 @@ The production path deliberately never discovers or launches LibreOffice,
 Microsoft Office, WPS, Acrobat, Preview, or another user-installed PDF app.
 Rendering uses the Python runtime and CJK font shipped inside Juscite so the
 same input and profile produce the same layout on every supported platform.
+
+P01-W12 adds the optional ``native-export`` subcommand for PDF/A-2b and
+tagged PDF on top of that rule: the ordinary ``from-docx`` path above stays
+Juscite-bundled-only, while archival/tagged exports are a real branch that
+locates the machine's own LibreOffice through the same candidates() probe the
+legacy converter uses. It never silently substitutes the bundled renderer for
+an archival export and makes no unverified archival-compliance claims.
 """
 from __future__ import annotations
 
@@ -13,9 +20,16 @@ import html
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
+
+# P01-W12：PDF/A-2b/tagged 真分支复用同目录 legacy_office_worker 的候选探测
+# （candidates() 逐候选真跑 --version，分态口径见该文件）。
+from legacy_office_worker import candidates
 
 
 SONGTI_SOURCE_NAMES = ("宋体", "SimSun", "Songti", "STSong")
@@ -422,6 +436,107 @@ def cmd_from_docx(args: argparse.Namespace) -> None:
     })
 
 
+def cmd_native_export(args: argparse.Namespace) -> None:
+    """P01-W12：PDF/A-2b / tagged PDF 真分支（本机 LibreOffice）。
+
+    --pdfa → writer_pdf_Export SelectPdfVersion=2（成品名 PDF/A-2b；不输出任何
+    未经组件验证的归档合规宣称）；--tagged → UseTaggedPDF。输出落到 --output
+    指定受控路径（staged 原子替换，绝不覆盖输入 DOCX）。LibreOffice 缺失或全部
+    候选转换失败时给可操作的 unsupported，不静默退回普通 PDF 冒充归档导出。
+    """
+    source = Path(args.input).expanduser().resolve()
+    output = Path(args.output).expanduser().resolve()
+    if not source.is_file() or source.suffix.lower() != ".docx":
+        emit({"status": "error", "operation": "native-export", "error": f"input must be an existing .docx: {source}"}, 1)
+    if output.suffix.lower() != ".pdf":
+        emit({"status": "error", "operation": "native-export", "error": "output must end with .pdf"}, 1)
+    if output.resolve() == source.resolve():
+        emit({"status": "error", "operation": "native-export", "error": "output must not overwrite the input DOCX"}, 1)
+
+    options: dict[str, Any] = {}
+    if args.pdfa:
+        options["SelectPdfVersion"] = {"type": "long", "value": 2}
+        options["ExportBookmarks"] = {"type": "boolean", "value": True}
+    if args.tagged:
+        options["UseTaggedPDF"] = {"type": "boolean", "value": True}
+    convert_target = "pdf"
+    if options:
+        convert_target = "pdf:writer_pdf_Export:" + json.dumps(options, ensure_ascii=False)
+
+    office = [row for row in candidates() if row.status == "available"]
+    if not office:
+        emit({
+            "status": "unsupported",
+            "operation": "native-export",
+            "reason": "PDF/A-2b/tagged export needs a local LibreOffice/soffice executable, but none is available. Install LibreOffice and retry.",
+            "engine": None,
+            "detail": {"pdfa": bool(args.pdfa), "tagged": bool(args.tagged), "converter_found": False},
+        })
+
+    last_error = ""
+    for executable in office:
+        try:
+            with tempfile.TemporaryDirectory(prefix="juscite-native-export-") as temp_dir:
+                user_install = (Path(temp_dir) / "lo-profile").as_uri()
+                completed = subprocess.run(
+                    [
+                        str(executable),
+                        "--headless",
+                        f"-env:UserInstallation={user_install}",
+                        "--convert-to",
+                        convert_target,
+                        "--outdir",
+                        temp_dir,
+                        str(source),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                generated = Path(temp_dir) / f"{source.stem}.pdf"
+                if (
+                    completed.returncode == 0
+                    and generated.is_file()
+                    and generated.stat().st_size > 4
+                    and generated.read_bytes()[:4] == b"%PDF"
+                ):
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    staged = output.with_name(f".{output.name}.juscite-converting")
+                    if staged.exists():
+                        staged.unlink()
+                    shutil.copy2(generated, staged)
+                    staged.replace(output)
+                    emit({
+                        "status": "ok",
+                        "operation": "native-export",
+                        "input": str(source),
+                        "path": str(output),
+                        "bytes": output.stat().st_size,
+                        "engine": f"libreoffice ({Path(executable).name})",
+                        "pdfa": bool(args.pdfa),
+                        "tagged": bool(args.tagged),
+                    })
+                last_error = (completed.stderr or completed.stdout or f"exit code {completed.returncode}")[-1600:]
+        except Exception as exc:
+            last_error = str(exc)
+            continue
+
+    emit({
+        "status": "unsupported",
+        "operation": "native-export",
+        "reason": "all available local LibreOffice/soffice PDF export attempts failed; the original DOCX is untouched",
+        "engine": None,
+        "detail": {
+            "pdfa": bool(args.pdfa),
+            "tagged": bool(args.tagged),
+            "converter_found": True,
+            "converter_count": len(office),
+            "last_error": last_error,
+        },
+    })
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -429,6 +544,14 @@ def main() -> None:
     command.add_argument("--input", required=True)
     command.add_argument("--output", required=True)
     command.set_defaults(func=cmd_from_docx)
+    # P01-W12：PDF/A-2b/tagged 本机 LibreOffice 真分支（from-docx 的 bundled
+    # 渲染路径原样保留，两分支互不替代）。
+    native = sub.add_parser("native-export")
+    native.add_argument("--input", required=True)
+    native.add_argument("--output", required=True)
+    native.add_argument("--pdfa", action="store_true")
+    native.add_argument("--tagged", action="store_true")
+    native.set_defaults(func=cmd_native_export)
     args = parser.parse_args()
     args.func(args)
 

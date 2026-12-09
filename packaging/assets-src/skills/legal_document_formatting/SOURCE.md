@@ -31,3 +31,20 @@
   worker 与 references / agents / tests）：P01-W11 零触碰。
 
 插件侧同包登记见 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P01-W11」节。
+
+## scripts/pdf_worker.py（P01-W12 改动段，2026-12-09）
+
+- 本文件为 Juscite 自有 worker（MIT 正本树，无外部复制面）；P01-W12 追加
+  `native-export` 子命令（--input DOCX --output PDF [--pdfa] [--tagged]）：
+  直接复用同目录 `legacy_office_worker.py` 的 `candidates()`（P01-W11 并入的
+  doc-heuristics枚举算法）定位本机 LibreOffice，执行
+  `soffice --headless -env:UserInstallation=<隔离profile> --convert-to
+  pdf:writer_pdf_Export:{...}`；`--pdfa`→SelectPdfVersion=2（PDF/A-2b）、
+  `--tagged`→UseTaggedPDF；staged 原子替换输出到受控路径，绝不覆盖输入 DOCX；
+  结构化返回 status/path/engine；PDF/A 不做未经组件验证的归档宣称；LO 缺失/
+  失败给可操作 unsupported，不静默退普通 PDF 冒归档导出。from-docx bundled
+  渲染路径零改动。
+- 改动依据：P01-W12 施工单第三节（K0120 并入差异）；worker 脚本本体无外部
+  来源复制，候选探测的来源登记见上方 legacy_office_worker.py 节。
+
+插件侧同包登记见 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P01-W12」节。

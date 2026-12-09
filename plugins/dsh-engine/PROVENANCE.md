@@ -1249,3 +1249,79 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   needs_review、report 补 status/parser/downgrade）、`document/ldir/builder.py`
   （text-only 无坐标一页块、bbox 省略而非 []）——改动文件头未加外部来源声明
   （本仓自有在库资产，无外部复制面）。
+
+## docs 包 P01-W12（DOC/DOCX 转换副本与 PDF 导出，2026-12-09；来源=review-anchor 原件照搬 copy_adapt）
+
+- 来源仓库：`review-anchor @ c49b6d09c28b374b915fd0753b74d3d6b6b69caf`（竞品情报取证副本
+  20261206_克隆，只读）——**AGPL-3.0**（仓库根 LICENSE 实读确认）。取材方式=业主
+  2026-12-08 钉的「来源只有一家：原件照搬，施工完成后主审逐文件 review 并优化」。
+  本包只取该仓 `backend/src/lib/convert.ts` 的 `normalizeDocxZipPaths`（:23-45）
+  一个闭包；原目录 backend/src/lib 无 LICENSE/NOTICE（实查），按义务把仓库根
+  LICENSE 全文原样复制为 `plugins/dsh-engine/docs/upstream/review-anchor/LICENSE.txt`。
+  AGPL-3.0 义务照记：对外分发或联网提供服务须以同一许可公开相应源码或另获作者
+  授权；本目录复制件与由其改成的文件不标 MIT 或其他宽许可。
+- **plugins/dsh-engine/docs/upstream/review-anchor/convert.js**（new，本包独占）：原函数
+  转写 ESM（JSZip 逻辑原样保留，剥 TS 标注）；不复制原文件 SaaS 存储键
+  （convertedPdfKey/storageKey）与 docxToPdf 远端转换；补充=归一后若出现同名条目
+  冲突（正斜杠目标已存在或多个反斜杠条目映射同一目标），抛具名
+  `zip_entry_conflict`（error.name + docsStatus 400）拒绝而不是静默覆盖条目。
+  JSZip 依赖经 `docs/package.json` dependencies 声明 `jszip ^3.10.2`
+  （runtime/node_modules 锁定闭包既有版本，host stage() junction 注入，
+  DSH-REAL-01 四件套登记面），不装第二份 node_modules。
+- **plugins/dsh-engine/docs/docx.js**（共享 modify，import/派生面）：同库新表
+  `doc_renditions(document_id,revision,kind,pdf_path,status,error,engine,created_at,
+  seq PK,UNIQUE(document_id,revision,kind))` + `recordRendition`（upsert，重试成功
+  原行更新）/`listRenditions` 挂服务面。导入面：`.doc` 上传走现 legacy/convert
+  通道（`documentSkillExecute({kind:'legacy',operation:'convert'})`，review.js 复用
+  tools.js 同款出线）生成 DOCX 工作副本；.doc 二进制不交 docx.decode/OOXML 解析；
+  原 DOC 来源字节另存 filesDir 并以 rendition（kind=doc-source）挂同一版本；
+  无 soffice 时具名 `libreoffice_unavailable`（503）受限，不改后缀冒充。DOCX 导入
+  原始上传字节不重打包（原行为保持）；仅 PDF 转换副本路径（index.js pdf-export）
+  调 normalizeDocxZipPaths。`writeBlob` 加扩展名参数（默认 .docx 原样）。
+- **packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py**
+  （共享 modify，cmd_native_export/main）：按 cmd_from_docx 样式新增子命令
+  `native-export`（--input DOCX --output PDF [--pdfa] [--tagged]）；直接复用同目录
+  legacy_office_worker 的 candidates() 找 soffice（逐候选真跑）；执行
+  `soffice --headless -env:UserInstallation=<隔离profile> --convert-to
+  pdf:writer_pdf_Export:{...}`，`--pdfa`→SelectPdfVersion=2（成品名 PDF/A-2b，
+  工单「1b/renderpdf」按成员卡 K0120 精确参数读取），`--tagged`→UseTaggedPDF，
+  ExportBookmarks 随 pdfa；staged 原子替换到 --output 受控路径，绝不覆盖输入
+  DOCX；结构化返回 status/path/engine（+bytes/pdfa/tagged）；PDF/A 不做未经组件
+  验证的归档宣称；LO 缺失/失败给可操作 unsupported 不静默退普通 PDF。
+  from-docx 既有 bundled 渲染路径一字未动（W09 子命令尚未入树，共享序
+  W15→W09→W04→P02-W07→W12 中本包之前的都未开工，现状=PREP 基线仅 from-docx）。
+- **plugins/dsh-engine/docs/tools.js**（共享 modify）：`OPERATIONS.pdf` 白名单加
+  `native-export`；`missingDocumentWorkerArgs` 与入口校验要求 --input/--output
+  （--pdfa/--tagged 无值开关）；document_skill_execute 描述与 operation enum 同步
+  （pdf=from-docx|native-export）；原仅 juscite-reportlab-bundled converter 断言
+  （deterministicPdfPayloadError）保持限于 from-docx 分支；native-export 成功按
+  真实 output.status/路径/新 PDF bytes（%PDF 魔数）判断，unsupported 不当成功。
+- **plugins/dsh-engine/docs/index.js**（共享 modify，apply 内三处）：import 加
+  documentSkillExecute + upstream/review-anchor normalizeDocxZipPaths；`mountDocx` 捕获为
+  docxService；新增 `/documents/pdf-export`（POST：revision 或 draftSnapshotId=
+  doc_versions 行 id、expected_revision 409、pdfa/tagged；DOCX bytes 经
+  docx/open 公开读面取，仅转换副本归一反斜杠条目，exports/pdf-export 唯一临时件
+  finally 清理；status=ok 且无 isError 才登记成功 rendition 并返回 download_url，
+  失败行保 error 供重试，原件不因派生失败回滚）与 `/documents/renditions`
+  （GET：列表 + download=1 按真实 pdf_path 取派生文件，另 format=json 供客户端
+  runtimeRequest 通道 base64 回读）。路由形状偏差（具名）：工单
+  「/documents/{id}/pdf-export」按平台 G2 exact 路由惯例（闭集无路径参数，
+  P01-W11 同款）落地为 `/documents/pdf-export` 动词路由、id 走 body/query。
+- **plugins/dsh-engine/docs/client/docs-client.js**（共享 modify）：createDocxEditor
+  `save(targetExt)` 沿 client/index.js:104 原 document:save 通道支持 'PDF'（普通
+  PDF=编辑器 x2t 原链，客户端直下载，不回存覆盖 DOCX）；DocsPage 加「导出 PDF」
+  动作 + PDF/A-2b/tagged 复选项 +「导出归档 PDF」（同一已保存快照传 pdf-export，
+  成品经 renditions format=json base64 下载并记录来源版本）；rendition 状态区
+  （成功行下载真实派生文件/失败行重试入口，receive() 轮询版本变化即刷新）；
+  DOC 导入入口 accept .doc，先展示转换出的工作副本提示再进主编辑器；下载当前
+  选择版本的真实派生文件，失败不换只读冒充编辑。构建产物 client/index.js 由
+  build-dsh-client.mjs 生成（@juscite/dsh-docs/client），React 保持宿主 external。
+- **packaging/assets-src/skills/legal_document_formatting/SKILL.md**（共享
+  modify_content）：PDF 段改写双路径事实——原件保真 PDF 走编辑器 OnlyOffice/x2t
+  原链；正文重排 ReportLab（from-docx）只服务明确的新文稿排版；PDF/A-2b/tagged
+  走 native-export（本机 LibreOffice 唯一放行面）；具名 unsupported 不静默退。
+- 打包面：`node packaging/scripts/gen-assets-manifest.mjs gen`（正本树混入的
+  16 个 `__pycache__` 缓存件按工具口径清除后重生成基线）→ `repair` 回填 247 件
+  （含本包 pdf_worker.py/SKILL.md 与 P01-W11 起失同步的 legacy_office_worker.py、
+  缺失的 review-worker.py 等）到 packaging/out/app-dir/resources/（构建产物，
+  不入 git）。
