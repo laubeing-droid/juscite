@@ -1177,3 +1177,39 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - 探针：`probes/absorb-P06.suite.mjs` 末尾 P06-W56 段（absorbRig 真实挂载 skills +
   fake /v1/threads 假 transport：拆批/坏结构两连发/追问种类/缺材料不默认同意/取消可重试/
   幂等/不重复注册排除清单；schema 四步用合成布局目录实跑原 validator）。
+
+## P12-W02（2026-12-09）Mike 工作流资产工具链登记
+
+- **skills/vendor/js-yaml/**（new）：js-yaml 4.1.0 完整 vendored 包（MIT，自带 LICENSE
+  随包保留；版本真源 vendor/js-yaml/package.json）。取 vendor 相对导入一支（施工单
+  两种取法按打包环境二选一）：bridge 锁定宿主闭包不容「声明未解析」依赖，故
+  package.json 不新增 dependencies 项，index.js 以 `./vendor/js-yaml/dist/js-yaml.mjs`
+  相对导入（该包 exports 的 import 条件入口）。对外发布披露随 packaging 生成面走。
+- **skills/index.js**（A0647/A0649/A0651 之上薄加）：新增模块级 validateMikeMetadata
+  （js-yaml 解析 SKILL.md frontmatter 完整 YAML，按 workflow-metadata.schema.yaml
+  逐条校验：三同/semver/全字符串/mike-type 按目录/availability system 拒导+pack 强制
+  add-on/破坏性改名须显式 alias）；installInput dir 分支 installFromDir 前校验、
+  installFromZip 解包后落盘前校验；通过包把 source_version（semver 原串）与
+  availability 透传 manifest.json；skillView/SKILL_VIEW_SCHEMA 增可选
+  sourceVersion/availability。校验规则来源=mike-workflows（MIT）
+  workflow-metadata.schema.yaml + validate-workflows.py display_slug/身份规则
+  （母本克隆 HEAD `20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1`）；运行时 schema 真源读
+  skills/upstream/workflow-schema-workflows/workflow-schema/workflow-metadata.schema.yaml
+  （P06-W56/U0111 在档副本，与 mike 件校验字段逐字一致，仅品牌措辞异）。
+- **skills/catalog.js**：新增 readInstallManifest（读安装面包根 manifest.json）；
+  loadSkillPackage 两分支透传 sourceVersion/availability/scripts（缺省 undefined
+  不造默认值）；summaryOf 增 sourceVersion/availability。readSupplementalManifest
+  不动；assets 数组继续走现 assertInsideSkillRoot。
+- **skills/package.json**：files 追加 `zipWrite.mjs`（P12-W01 产物）与 `vendor/`
+  （js-yaml vendored 目录）。
+- **packaging/scripts/workflow-schema/**（new 目录，A0646/G028/A0649/A0651/A0652）：
+  mike-workflows（MIT，HEAD `20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1`）
+  workflow-schema 六件复制适配（generate-tabular-skills.py 三处适配/workflow_validation.py
+  补 DEFAULT_ROOT+main 与 ZIP 文案边界/validate-workflow-assets.py 取母本 6 regex/
+  schema+canonical+test 逐字）+ LICENSE.txt（= 仓库根 LICENSE 全文）+ SOURCE.md；
+  登记详见该目录 SOURCE.md。pack 随包：packaging/assets-src/skills/packs/ 下
+  legal-verification-pack 与 china-pipl-pack 整目录复制（成员原件已带
+  mike-availability: add-on，未加第二拼写键），各自 SOURCE.md 登记。
+- 探针：`probes/absorb-P12.suite.mjs` 末尾 P12-W02 段（rig 隔离树合成夹具：再生幂等/
+  坏件具名/Notes 保留/workflow-schema 同脚本/lint 六规则/DOCX 对账/导入边界逐项具名拒绝/
+  manifest 原串透传/破坏性改名守卫；不用真实模型）。

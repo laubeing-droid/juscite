@@ -22,6 +22,8 @@
     "catalog.js",
     "assets.js",
     "zip.mjs",
+    "zipWrite.mjs",
+    "vendor/",
     "upstream/",
     "cordis.patch.yml",
     "README.md"

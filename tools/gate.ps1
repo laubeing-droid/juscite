@@ -296,6 +296,24 @@ function Step-Assets {
   & $nodeExe (Join-Path $repoRoot 'packaging\scripts\gen-assets-manifest.mjs') $AssetsMode.ToLower()
   if ($LASTEXITCODE -ne 0) { Write-Fail "assets $AssetsMode failed: exit $LASTEXITCODE" }
   Write-Pass "assets ok ($AssetsMode; canonical tree vs app-dir full compare)"
+  # P12-W02（A0646/G028/A0651/A0652）assets 步骤后追加三步（任一失败 exit 1 中断）：
+  # canonical tabular 指令再生 → 仅生成资产范围 git diff 漂移检查 → DOCX 双向对账
+  # 与母本中立性 lint。不在产品启动写磁盘；构建期 gate 面专用。
+  Write-Output '=== [assets] workflow-schema: generate-tabular-skills.py (canonical regenerate) ==='
+  & py -X utf8 (Join-Path $repoRoot 'packaging\scripts\workflow-schema\generate-tabular-skills.py')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "generate-tabular-skills failed: exit $LASTEXITCODE" }
+  Write-Output '=== [assets] workflow-schema drift check: git diff --quiet -- packaging/assets-src/skills ==='
+  & git diff --quiet -- packaging/assets-src/skills
+  if ($LASTEXITCODE -ne 0) {
+    $drifted = & git diff --name-only -- packaging/assets-src/skills
+    Write-Fail ("canonical regenerate drift detected in packaging/assets-src/skills: " + (($drifted | Select-Object -First 20) -join ', '))
+  }
+  Write-Output '=== [assets] workflow-schema: workflow_validation.py + validate-workflow-assets.py ==='
+  & py -X utf8 (Join-Path $repoRoot 'packaging\scripts\workflow-schema\workflow_validation.py')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "workflow_validation failed: exit $LASTEXITCODE" }
+  & py -X utf8 (Join-Path $repoRoot 'packaging\scripts\workflow-schema\validate-workflow-assets.py')
+  if ($LASTEXITCODE -ne 0) { Write-Fail "validate-workflow-assets failed: exit $LASTEXITCODE" }
+  Write-Pass 'assets ok (workflow-schema regenerate idempotent + drift clean + docx reconcile + mike lint)'
 }
 
 function Step-Eb {

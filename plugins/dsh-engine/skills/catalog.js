@@ -51,6 +51,15 @@
  * 增 {mode} 字段，非法值具名报错）；K0279 legacy 包（只有 SKILL.md）安装时
  * 在暂存目录生成显式 triggers 的 skill.json（已带清单的包一字节不改）；
  * K0202 呼应（installFromPath rename 失败回滚失败时具名报错，注明备份路径）。
+ *
+ * P12-W02（2026-12-09）改动登记（A0647/A0649/A0651 目录消费面，本文件之上薄加）：
+ * 新增 readInstallManifest（读安装面包根 manifest.json——index.js 安装边界写出的
+ * 来源/授权字段）；loadSkillPackage 两个分支（skill.json 与 legacy SKILL.md）透传
+ * sourceVersion（Mike semver 原串）/availability/scripts 三字段，缺文件/缺字段
+ * undefined 不造默认值；summaryOf 增 sourceVersion/availability 透传。
+ * readSupplementalManifest 不动；assets 数组继续走现 assertInsideSkillRoot
+ * （A0651 的引用↔资产对账在构建期 workflow_validation.py 承担，运行时只保已
+ * 验证 assets 供 load_skill/详情使用）。
  */
 
 import {
@@ -439,6 +448,19 @@ function slug(value) {
   )
 }
 
+/** P12-W02（A0647/A0649/A0651）目录消费面：读安装面写出的包根 manifest.json
+ * （index.js 安装边界落盘的来源/授权字段），透传 source_version（Mike semver
+ * 原串）/availability/scripts 三字段；文件缺、坏 JSON 或字段缺省时相应字段为
+ * undefined，不造默认值（readSupplementalManifest 不动，另路读 skill.json）。 */
+async function readInstallManifest(root) {
+  try {
+    const value = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'))
+    return isPlainObject(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
 async function loadSkillPackage(root, allowLegacy, source) {
   const manifestPath = join(root, 'skill.json')
   if (await pathExists(manifestPath)) {
@@ -455,6 +477,8 @@ async function loadSkillPackage(root, allowLegacy, source) {
       const entryPath = assertInsideSkillRoot(root, manifest.entry, 'entry')
       const assets = manifest.assets.map((asset) => assertInsideSkillRoot(root, asset, 'asset'))
       const entry = await readFile(entryPath, 'utf8')
+      // P12-W02：安装面 manifest.json 来源字段透传（缺文件/缺字段 undefined 不造默认值）。
+      const installManifest = await readInstallManifest(root)
       return {
         id: slug(manifest.id ?? manifest.name),
         name: manifest.name,
@@ -468,6 +492,9 @@ async function loadSkillPackage(root, allowLegacy, source) {
         assets,
         priority: manifest.priority,
         legacy: false,
+        sourceVersion: installManifest?.source_version,
+        availability: installManifest?.availability,
+        scripts: installManifest?.scripts,
         source,
         foreignLawOnly: isForeignLawOnlySkill(entry),
         keywords: skillKeywords({
@@ -488,6 +515,10 @@ async function loadSkillPackage(root, allowLegacy, source) {
   const entry = await readFile(legacyPath, 'utf8')
   const frontmatter = readFrontmatter(entry)
   const supplemental = await readSupplementalManifest(manifestPath)
+  // P12-W02：legacy 分支改读安装面包根 manifest.json（原读 metadata.json 的
+  // 记载与本仓实现不符——本仓 legacy 无 metadata.json 读取；source_version/
+  // availability/scripts 由安装边界写入，此处透传，缺省 undefined 不造默认值）。
+  const installManifest = await readInstallManifest(root)
   const folderName = basename(root)
   const name = frontmatter.name || supplemental.name || folderName
   const taskId = frontmatter.taskId
@@ -506,6 +537,9 @@ async function loadSkillPackage(root, allowLegacy, source) {
     assets: [],
     priority: 0,
     legacy: true,
+    sourceVersion: installManifest?.source_version,
+    availability: installManifest?.availability,
+    scripts: installManifest?.scripts,
     source,
     foreignLawOnly: isForeignLawOnlySkill(entry),
     keywords: skillKeywords({
@@ -1027,6 +1061,9 @@ export function summaryOf(skill) {
     root: skill.root,
     legacy: skill.legacy,
     source: skill.source,
+    // P12-W02（A0649/A0647）：Mike 来源元数据透传（缺省 undefined 不造默认值）。
+    ...(skill.sourceVersion !== undefined ? { sourceVersion: skill.sourceVersion } : {}),
+    ...(skill.availability !== undefined ? { availability: skill.availability } : {}),
     triggers: {
       commands: [...skill.triggers.commands],
       promptPatterns: [...skill.triggers.promptPatterns],

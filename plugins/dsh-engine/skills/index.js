@@ -37,6 +37,26 @@
  *   contentHash,version} 写入 manifest（A0609/A1085）；skillView/installedEntries
  *   暴露 scripts/scriptsAuthorized/riskHints；ZIP 解包前段抽为 unzipSkillPackage
  *   单一真源。
+ *
+ * P12-W02（2026-12-09）改动登记（A0647/A0649/A0651 导入边界，本文件之上薄加）：
+ * - 新增模块级 validateMikeMetadata(pkgView)：用 vendored js-yaml 4.1.0
+ *   （./vendor/js-yaml/ 完整包含 LICENSE，版本真源 vendor/js-yaml/package.json；
+ *   施工单两种取法按打包环境二选一取 vendor 相对导入——bridge 锁定宿主闭包
+ *   不容声明未解析依赖）
+ *   解析 SKILL.md frontmatter 完整 YAML，按 workflow-metadata.schema.yaml 逐条
+ *   校验（schema 读随插件出货的 upstream 副本为运行时唯一真源）：无 metadata
+ *   节点返回 null（普通 DSH 包兼容放行）；身份三同 name=目录名=slug(
+ *   mike-display-name)、version 语义版本原串、metadata 全字段字符串、mike-type
+ *   与目录一致（tabular=目录带 table-columns.yaml，与母本同数据信号）、
+ *   mike-availability system 拒导/pack 成员强制 add-on、同身份破坏性改名须显式
+ *   alias（metadata.alias），任一不符具名 throw。
+ * - installInput dir 分支 installFromDir 前先校验；installFromZip 解包后落盘前
+ *   对 SKILL.md 文本校验；通过的包把 source_version（semver 原串）与
+ *   availability 透传进 manifest.json；skillView/SKILL_VIEW_SCHEMA 增可选
+ *   sourceVersion/availability（详情接口可见，普通包缺省不造默认值）。
+ * - 来源：mike-workflows（MIT）workflow-metadata.schema.yaml 规则 +
+ *   validate-workflows.py display_slug/身份规则（登记见 PROVENANCE.md 与
+ *   packaging/scripts/workflow-schema/SOURCE.md）。
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -44,11 +64,17 @@ import {
   cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readZipEntries } from './zip.mjs'
 // P12-W01（K0085）：store-only ZIP 写出器，导出技能包用；零新依赖。
 import { writeZipEntries } from './zipWrite.mjs'
+// P12-W02（A0647/A0649）：Mike 元数据导入校验——完整 frontmatter YAML 解析
+// （catalog.js 的正则 frontmatter 只取四字段，解析不了嵌套 metadata）。
+// js-yaml 4.1.0 以完整 vendor 包随插件出货（vendor/js-yaml/package.json 为版本
+// 真源）；施工单两种取法按打包环境二选一——bridge 锁定宿主闭包不容声明未解析
+// 依赖，故取 vendor 相对导入一支，包内 ESM 入口按其 exports 的 import 条件直接导入。
+import { load as loadYaml } from './vendor/js-yaml/dist/js-yaml.mjs'
 // 技能域搬迁承接面（2026-11-25，主-5 小木作搬迁）：原 runtime 过渡件四件
 // （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
@@ -79,6 +105,17 @@ const NOISE = new Set(['.DS_Store', 'manifest.json'])
 const SCRIPT_SUFFIXES = ['.py', '.ps1', '.bat', '.cmd', '.sh', '.mjs', '.js']
 const EXECUTABLE_SUFFIXES = ['.exe', '.dll', '.bin']
 
+// P12-W02（A0647/A0649）：Mike 元数据校验的唯一真源 schema。随插件出货的
+// upstream 副本（P06-W56/U0111 登记，Apache-2.0）；构建侧 canonical 在
+// packaging/scripts/workflow-schema/workflow-metadata.schema.yaml——两份仅品牌
+// 措辞不同，校验字段（pattern/enum/required）逐字一致。缺件即具名抛错（fail-fast，
+// 不静默降级为不校验）。
+const MIKE_METADATA_SCHEMA_URL = new URL(
+  './upstream/workflow-schema-workflows/workflow-schema/workflow-metadata.schema.yaml',
+  import.meta.url,
+)
+const MIKE_METADATA_SCHEMA = loadYaml(readFileSync(MIKE_METADATA_SCHEMA_URL, 'utf8'))
+
 const SKILL_VIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -99,6 +136,9 @@ const SKILL_VIEW_SCHEMA = {
     scripts: { type: 'object', description: '包内脚本清单 {count, relative[]}.' },
     scriptsAuthorized: { type: 'boolean', description: '脚本授权；绑定 contentHash，包内容变过即失效.' },
     riskHints: { type: 'object', description: '风险提示计数 {hooks, executables, externalUrls}.' },
+    // P12-W02（A0649/A0647）：Mike 来源元数据（可选——无 Mike metadata 的普通包缺省）。
+    sourceVersion: { type: 'string', description: 'Mike metadata.version 语义版本原串（manifest source_version，不做 Number 化）.' },
+    availability: { type: 'string', description: 'Mike availability（add-on；system 原件拒绝导入）.' },
   },
 }
 
@@ -461,6 +501,157 @@ function writePackageFiles(target, files) {
   }
 }
 
+/* ------------------------------------------------------- Mike 元数据校验 -- */
+
+/** display-name → slug（母本 validate-workflows.py display_slug 同规则：
+ * lowercase、非 [a-z0-9] 连续段转单连字符、去首尾连字符）。 */
+function mikeDisplaySlug(value) {
+  return String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+/** 目录类型信号：母本按 assistant-workflows / tabular-review-workflows 顶层
+ * 目录判 mike-type；本资产树扁平化（与 ZIP 包无目录上下文）后用同一数据信号
+ * ——tabular 成员目录带 table-columns.yaml（母本 validate-workflows.py:136-137
+ * 对 tabular 成员的同款要求），其余为 assistant。 */
+function mikeExpectedType(pkgView) {
+  if (Array.isArray(pkgView?.files)) {
+    return pkgView.files.some((file) => file.relative === 'table-columns.yaml') ? 'tabular' : 'assistant'
+  }
+  return pkgView?.root && existsSync(join(pkgView.root, 'table-columns.yaml')) ? 'tabular' : 'assistant'
+}
+
+/** pack 成员判定（母本 validate-workflows.py:130 同规则：父目录名以 -pack
+ * 结尾；随包资产树另认路径中的 packs/ 段）。 */
+function mikeInPack(pkgView) {
+  const root = pkgView?.root
+  if (!root) return false
+  return String(root).split(/[\\/]/).includes('packs') || basename(dirname(root)).endsWith('-pack')
+}
+
+/** 已装技能的 Mike 身份清单（破坏性改名守卫用）：只有带 Mike metadata 的已装
+ * 技能参与比对，普通/自定义技能无 metadata 不参与——兼容不误伤。 */
+function installedMikeIdentities() {
+  const identities = []
+  for (const dirName of listDirs(SKILLS_DIR)) {
+    try {
+      const content = readFileSync(join(SKILLS_DIR, dirName, 'SKILL.md'), 'utf8')
+      const match = content.match(/^---[\t ]*\r?\n([\s\S]*?)\r?\n---(?:[\t ]*\r?\n|$)/)
+      if (match === null) continue
+      const data = loadYaml(match[1])
+      const displayName = data?.metadata?.['mike-display-name']
+      if (typeof displayName === 'string' && displayName !== '') {
+        identities.push({ installedName: dirName, displayName })
+      }
+    } catch {
+      // 手写坏包不参与比对（面板同款容错：不让一个坏包挡住安装面）。
+    }
+  }
+  return identities
+}
+
+/**
+ * P12-W02（A0647/A0649/A0651）Mike 元数据导入校验——workflow-metadata.schema.yaml
+ * 为唯一校验真源（本插件随包读 upstream 副本；构建侧 canonical 在
+ * packaging/scripts/workflow-schema/，两份校验字段逐字一致）。
+ *
+ * pkgView：{ name, content }（SKILL.md frontmatter name 与全文）+ root（目录包）
+ * 或 files（ZIP 解包清单 [{relative,…}]）之一。
+ * 返回：null＝无 metadata 节点的普通 DSH 包（兼容放行，行为不变）；
+ *       { sourceVersion, availability }＝校验通过，供 manifest 透传。
+ * 任一不符 throw `Mike 元数据校验失败：<字段>（<原因>）`。
+ */
+function validateMikeMetadata(pkgView) {
+  const normalized = String(pkgView?.content ?? '').replace(/^\uFEFF/, '')
+  const match = normalized.match(/^---[\t ]*\r?\n([\s\S]*?)\r?\n---(?:[\t ]*\r?\n|$)/)
+  if (match === null) return null
+  let data
+  try {
+    data = loadYaml(match[1])
+  } catch (error) {
+    throw new Error(`Mike 元数据校验失败：frontmatter（YAML 解析失败：${error instanceof Error ? error.message : String(error)}）`)
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return null
+  const metadata = data.metadata
+  // (a) 无 metadata 节点：普通 DSH 包，兼容放行。
+  if (metadata === undefined || metadata === null) return null
+  if (typeof metadata !== 'object' || Array.isArray(metadata)) {
+    throw new Error('Mike 元数据校验失败：metadata（必须是映射）')
+  }
+
+  const fail = (field, reason) => {
+    // 错误带字段名与来源（目录包给绝对路径；ZIP 给解包 SKILL.md 标记）。
+    const origin = pkgView?.root ? String(pkgView.root) : 'ZIP 解包 SKILL.md'
+    throw new Error(`Mike 元数据校验失败：${field}（${reason}；来源 ${origin}）`)
+  }
+
+  // schema 必填 metadata 键（properties.metadata.required）。
+  const missing = MIKE_METADATA_SCHEMA.properties.metadata.required.filter((key) => !(key in metadata))
+  if (missing.length > 0) fail('metadata', `缺少必填字段：${missing.join(', ')}`)
+
+  // metadata 全字段字符串（schema additionalProperties type:string 同规则）。
+  for (const [key, value] of Object.entries(metadata)) {
+    if (typeof value !== 'string') fail(`metadata.${key}`, `必须为字符串，得到 ${typeof value}`)
+  }
+
+  // 破坏性改名守卫（A0649）：同身份（mike-display-name 相同）已装为另一 slug
+  // 时，不带显式 alias 的改名包拒绝导入——不得静默作为同技能更新。守卫先于
+  // 身份三同检查（改名包天然 slug(display-name)≠name，否则永远被三同错误挡住、
+  // 守卫不可达）；显式 alias 命中已装名 = 身份不变的合法改名，随后跳过 slug 三同。
+  const aliases = typeof metadata.alias === 'string'
+    ? metadata.alias.split(/[,\s]+/).filter(Boolean)
+    : []
+  let aliasedRename = false
+  for (const installed of installedMikeIdentities()) {
+    if (installed.displayName !== metadata['mike-display-name'] || installed.installedName === pkgView.name) continue
+    if (aliases.includes(installed.installedName)) {
+      aliasedRename = true
+      continue
+    }
+    fail('name', `同身份已装为 ${installed.installedName}：破坏性改名必须显式声明 alias（metadata.alias）才可放行`)
+  }
+
+  // 身份三同：name === 目录名 === slug(mike-display-name)（alias 合法改名豁免 slug 段）。
+  const slug = mikeDisplaySlug(metadata['mike-display-name'])
+  if (slug !== pkgView.name && !aliasedRename) fail('mike-display-name', `slug 化后与 name 不一致：${slug} ≠ ${pkgView.name}`)
+  const folder = pkgView.root ? basename(pkgView.root) : null
+  if (folder !== null && folder !== pkgView.name) fail('name', `与目录名不一致：${folder} ≠ ${pkgView.name}`)
+
+  // version：schema 语义版本 pattern（semver 原串保进 manifest，不 Number 化）。
+  const versionPattern = new RegExp(MIKE_METADATA_SCHEMA.properties.metadata.properties.version.pattern)
+  if (!versionPattern.test(metadata.version)) {
+    fail('version', `必须是语义版本字符串，得到 ${JSON.stringify(metadata.version)}`)
+  }
+
+  // mike-type 与目录一致（schema enum + 目录判定）。
+  const typeEnum = MIKE_METADATA_SCHEMA.properties.metadata.properties['mike-type'].enum
+  if (!typeEnum.includes(metadata['mike-type'])) {
+    fail('mike-type', `必须是 ${typeEnum.join(' 或 ')}，得到 ${JSON.stringify(metadata['mike-type'])}`)
+  }
+  const expectedType = mikeExpectedType(pkgView)
+  if (metadata['mike-type'] !== expectedType) {
+    fail('mike-type', `与所在目录类型不一致：目录判定 ${expectedType}，声明 ${metadata['mike-type']}`)
+  }
+
+  // availability：schema enum；system 原件只读（拒绝导入）；pack 成员强制 add-on。
+  const availabilityEnum = MIKE_METADATA_SCHEMA.properties.metadata.properties['mike-availability'].enum
+  if (!availabilityEnum.includes(metadata['mike-availability'])) {
+    fail('mike-availability', `必须是 ${availabilityEnum.join(' 或 ')}，得到 ${JSON.stringify(metadata['mike-availability'])}`)
+  }
+  if (metadata['mike-availability'] === 'system') {
+    fail('mike-availability', 'system 原件只读，拒绝导入；修改请另存自定义副本')
+  }
+  if (mikeInPack(pkgView) && metadata['mike-availability'] !== 'add-on') {
+    fail('mike-availability', `pack 成员必须为 add-on，得到 ${JSON.stringify(metadata['mike-availability'])}`)
+  }
+
+  return { sourceVersion: metadata.version, availability: metadata['mike-availability'] }
+}
+
+/** 校验通过的 Mike 包随 manifest 落盘的来源字段（普通包 {}，不造默认值）。 */
+function mikeManifestFields(mike) {
+  return mike === null ? {} : { source_version: mike.sourceVersion, availability: mike.availability }
+}
+
 /** 把一个包（目录）安装到 $DSH_HOME/skills，覆盖前先入回收站。
  * K0202（P12-W01）覆盖原子性：先写完暂存并落 manifest，再回收旧包；rename
  * 失败立即 restore 回旧包——修复「写暂存前就 moveToTrash」的失败窗口（旧包
@@ -483,6 +674,8 @@ function installFromDir(sourceDir, options = {}) {
       source: options.source ?? 'market',
       category: view.category,
       version: view.version,
+      // P12-W02（A0649/A0647）：Mike 包来源字段随 manifest 落盘（普通包为空）。
+      ...mikeManifestFields(options.mike),
       contentHash: view.contentHash,
       installedAt: nowIso(),
       fileCount: view.fileCount,
@@ -520,6 +713,9 @@ function skillView(skillName) {
     installedAt: str(manifest.installedAt),
     fileCount: view.fileCount,
     sizeBytes: view.sizeBytes,
+    // P12-W02（A0649/A0647）：Mike 来源元数据透传（详情接口可见；普通包 undefined 不造默认值）。
+    sourceVersion: str(manifest.source_version) || undefined,
+    availability: str(manifest.availability) || undefined,
     // P12-W01（A0609）：面板授权开关与 riskHints 计数的数据面。
     ...skillScriptFacts(dir, view),
   }
@@ -616,6 +812,9 @@ function normalizeZipPath(rawName) {
 function installFromZip(buffer, options = {}) {
   // P12-W01：限额/定位/前段抽为 unzipSkillPackage 单一真源（inspectPackage 同用）。
   const { files, meta, content, contentHash, sizeBytes } = unzipSkillPackage(buffer)
+  // P12-W02（A0647/A0649/A0651）ZIP 导入边界：对解出的 SKILL.md 文本先跑 Mike
+  // 元数据校验——发生在任何落盘/暂存之前（无 metadata 的普通包返回 null，行为不变）。
+  const mike = validateMikeMetadata({ name: meta.name, content, root: null, files })
   // A0609/A1085 授权门：含脚本/hooks 的包必须先检视并显式授权（HTTP 头
   // x-scripts-authorized:'1' 或 body scriptsAuthorized:true）或显式 overwrite=true
   // 才放行；未授权得具名拒绝，不落任何半安装目录。
@@ -634,6 +833,8 @@ function installFromZip(buffer, options = {}) {
       source: 'import',
       category: meta.category,
       version: meta.version,
+      // P12-W02（A0649/A0647）：Mike 包来源字段随 manifest 落盘（普通包为空）。
+      ...mikeManifestFields(mike),
       contentHash,
       // A0609：授权与脚本清单随 manifest 落盘，绑定 contentHash+version。
       scriptsAuthorized: options.scriptsAuthorized === true,
@@ -674,14 +875,18 @@ function installInput(input) {
   if (fromPath !== '') {
     const source = resolve(fromPath)
     if (!existsSync(source)) throw new Error(`技能包路径不存在：${source}`)
-    return installFromDir(source, { overwrite: input?.overwrite === true, source: 'local' })
+    // P12-W02（A0647/A0649）：dir 分支在 installFromDir 之前先跑 Mike 元数据
+    // 校验；通过则把来源字段透传给 manifest 写出（普通包 null，行为不变）。
+    const mike = validateMikeMetadata(packageView(source, 'local'))
+    return installFromDir(source, { overwrite: input?.overwrite === true, source: 'local', mike })
   }
   const fromName = str(input?.name)
   if (fromName === '') throw new Error('请提供要安装的技能名或本地包路径')
   validateName(fromName)
   const source = join(MARKET_DIR, fromName)
   if (!existsSync(source)) throw new Error(`市场目录里没有这个技能：${fromName}`)
-  return installFromDir(source, { overwrite: input?.overwrite === true, source: 'market' })
+  const mike = validateMikeMetadata(packageView(source, 'market'))
+  return installFromDir(source, { overwrite: input?.overwrite === true, source: 'market', mike })
 }
 
 /* ------------------------------------------------------------------ tools -- */
