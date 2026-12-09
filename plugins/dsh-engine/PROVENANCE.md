@@ -1606,3 +1606,15 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   - `workspace/package.json`（modify）：files 白名单加 parsing/doc-worker/**、vendor/doc-worker-worker/**、upstream/opencontracts/**；dependencies 零新增（worker 依赖全走 vendor，xlsx 以 vendor 内 0.20.3 为准）。
   - `shell-source/src/main/ipc.ts`（modify，系统壳桥接）：document:material:extract 占位通道补真实 handler——POST /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 开作业→轮询 jobs→completed 后整形为旧 UI 兼容 {content, source:{name,kind,method,pages,coverage}}；failed/cancelled 回具名 code；handler 内建 AbortController + 渲染端 timeoutMs（默认 100s 上限 180s），超时调 intake/cancel 真取消不留后台任务（壳侧 fetch 通道=runtime-client 现有 request，其 http 客户端无 signal 形参——取消经 cancel 通道传达到插件侧 AbortController，实质等价）。
 - 许可义务：OpenContracts MIT 来源保留 LICENSE.txt；doc-worker/实证/docxodus 无许可文件来源的复制件不标任何宽许可（义务 3）；`packaging/THIRD-PARTY-NOTICES.md` 由 gen-notices.mjs 生成不手改。
+
+## skills 包 P01-W57（技能资产引用解析与技能私有材料托管，2026-12-09；来源=mike-workflows 原件照搬＋本仓新写托管面）
+
+- 取材方式=业主 2026-12-08 定的单一来源办：来源只有一家（mike-workflows），原件照搬，主审逐文件 review 并优化。
+- 来源仓：mike-workflows（MIT，HEAD `20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1`，克隆 `<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/mike-workflows`），原路径 `workflow-schema/workflow_validation.py`。
+- 转写落点 `skills/assets.js`（modify，P06-W56 建的文件之上追加，未覆盖未重建）：
+  - `markdownLinkDestinations(text)`＝原 15-64 行 `_markdown_link_destinations` 整段转写 ESM 生成器（括号嵌套计数/反斜线转义/尖括号/未闭合重扫逐分支对照，不用单条 regex 替代）；转写对拍=同 12 组样本（中文空格/嵌套括号/转义/尖括号未闭合/URL 编码/带标题/假 ](/深嵌套/图片套链）跑 Python 原函数与本函数逐项 deepEqual，12/12 全同。
+  - `stripCommentsAndFences(text)`＝原 7-11 行 HTML 注释/围栏/行内码 pattern（JS 无 (?ms) 内联旗标：dotall→[\s\S]、MULTILINE→m 旗标、\Z→$ 等价改写）；剥离后才扫描引用（注释与围栏内路径不当资产引用）。
+  - `resolveAssetReference(link, skillsRoot)`＝原 67-77 行 `_normalize_docx_reference` 的 unquote 同语义解码（合法 %XX 字节收集后 UTF-8 解码，非法序列原样保留）+ `\([\()`])` 转义还原，之上保原调用方安全链：逐段 resolve、is_relative_to（前缀判定）、拒 '..'、拒盘符绝对段、skillsRoot 起逐段 lstat 拒符号链接（含中间目录与最终文件）。只拷归一化不称路径安全。返回显式结果 {ok:true,absolute,reference} | {unresolved:true,reason}。
+  - `assetReferenceReport(markdown, skillsRoot)`＝本仓新写（构建报告段）：解析结果全集 + unresolved「未引用」清单（穿越/symlink/缺失的 DOCX 资产引用显式列出，不静默丢文件）。
+- 本仓新写（非复制）：`skills/index.js`（modify）材料托管四函数与三条路由 `/api/juscite-skills/materials[/download|/remove]`——托管副本存技能数据根（config.dataRoot，缺省 JUSCITE_DATA_DIR）而非包内目录；UNIQUE(skill_id, material_id)+同 ID 跨技能具名拒；移除整目录删除＝同库清衍生附件缓存；上传来源文件不删；G2 柜台 exact 路由无路径参数、方法闭集 GET/HEAD/POST（runtime host/dsh/counter.ts），故施工单接口形状按 client-api.mjs 同款落地：{skillId}/{materialId} 走 query/body、DELETE 语义落 POST /materials/remove；零 defineTool、零 catalog 注入。`skills/client-source.js`（modify，SkillsPanel 增 SkillMaterials 材料区：列出名称/大小/时间、预览原件、下载原件（sha256 校对原始字节）、确认移除（二次确认并提示清衍生件）、分区说明）；`skills/client.js` 为构建生成物（build-dsh-client.mjs 产物不手改）；`skills/test/assets.test.js`（new，五类链接/穿越/围栏断言）；`probes/absorb-P01.suite.mjs` 末尾追加 P01-W57 段。
+- 许可义务：mike-workflows MIT；本次为函数级转写非整文件复制，无新增复制目录（`skills/upstream/workflow-schema-workflows/` 的 LICENSE.txt/NOTICE.txt 为 P06-W56 既存件不动）；转写段来源与改了什么已按义务 2 注入 `skills/assets.js` 文件头；未把来源件标成其他宽许可（义务 3）；`packaging/THIRD-PARTY-NOTICES.md` 由 gen-notices.mjs 生成不手改。

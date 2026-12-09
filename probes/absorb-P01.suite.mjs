@@ -1869,3 +1869,181 @@ section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () =
     delete process.env.JUSCITE_CASES_DB;
   }
 });
+
+section('P01-W57', '技能资产引用解析与技能私有材料托管', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+
+  const rig = await absorbRig({ plugins: ['skills'] });
+  const notRun = [];
+  try {
+    // 合成输入：A/B 两技能各带同一份 SKILL.md（五类链接 + 穿越/注释/围栏/嵌套样本）。
+    const skillsDir = join(rig.root, 'dsh', 'skills');
+    const synthMarkdown = [
+      '[手册](<assets/使用 手册.docx>)',
+      '[括号](assets/(内 括 号).docx)',
+      '[转义](assets/a\\(1\\).docx)',
+      '[尖括号](<assets/尖 括 号.docx>)',
+      '[编码](assets/%E4%BD%BF%E7%94%A8%20%E6%89%8B%E5%86%8C.docx)',
+      '[穿越](assets/%2e%2e/out.docx)',
+      '```markdown',
+      '[围栏内](assets/fenced.docx)',
+      '```',
+      '<!-- [注释内](assets/commented.docx) -->',
+      '[缺席](assets/缺席.docx)',
+      '[嵌套](assets/嵌(套(深)).docx)',
+    ].join('\n');
+    for (const name of ['skill-a', 'skill-b']) {
+      mkdirSync(join(skillsDir, name, 'assets'), { recursive: true });
+      writeFileSync(join(skillsDir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: 合成技能 ${name}\n---\n\n${synthMarkdown}\n`, 'utf8');
+      for (const [relative, content] of Object.entries({
+        'assets/使用 手册.docx': name + ' 中文空格',
+        'assets/(内 括 号).docx': name + ' 嵌套',
+        'assets/a(1).docx': name + ' 转义',
+        'assets/尖 括 号.docx': name + ' 尖括号',
+        'assets/嵌(套(深)).docx': name + ' 深嵌套',
+      })) {
+        writeFileSync(join(skillsDir, name, relative), content, 'utf8');
+      }
+    }
+    const { markdownLinkDestinations, resolveAssetReference, stripCommentsAndFences, assetReferenceReport } = await import('../plugins/dsh-engine/skills/assets.js');
+    const skillARoot = join(skillsDir, 'skill-a');
+
+    // ---- 断言①：五类链接全部正确识别并解析出目标 ----
+    const report = assetReferenceReport(readFileSync(join(skillARoot, 'SKILL.md'), 'utf8'), skillARoot);
+    const byLink = new Map(report.references.map((row) => [row.link, row]));
+    // 五类（中文空格文件名=URL 编码形态 + 尖括号/括号嵌套/反斜线转义/URL 编码各一）。
+    for (const kind of [
+      'assets/使用 手册.docx',
+      'assets/(内 括 号).docx',
+      'assets/a\\(1\\).docx',
+      'assets/尖 括 号.docx',
+      'assets/%E4%BD%BF%E7%94%A8%20%E6%89%8B%E5%86%8C.docx',
+    ]) {
+      assert.equal(byLink.get(kind)?.ok, true, '五类链接识别并解析成功：' + kind);
+    }
+    assert.equal(byLink.get('assets/%E4%BD%BF%E7%94%A8%20%E6%89%8B%E5%86%8C.docx')?.reference, 'assets/使用 手册.docx', 'URL 编码解码到真实中文空格文件名');
+    assert.deepEqual(byLink.get('assets/a\\(1\\).docx')?.reference, 'assets/a(1).docx', '反斜线转义还原到真实文件名');
+
+    // ---- 断言④：嵌套边界样本给出显式结果 ----
+    const nested = resolveAssetReference('assets/嵌(套(深)).docx', skillARoot);
+    assert.equal(nested.ok, true, '多重嵌套括号目的串保持原样并解析为真实文件');
+    assert.deepEqual([...markdownLinkDestinations('[x](<assets/断.docx 之后 [y](assets/带标题.docx)')], ['assets/带标题.docx'], '未闭合尖括号不产出（从 ]( +2 重扫，显式不静默）');
+    assert.deepEqual([...markdownLinkDestinations('[a](assets/使用 手册.docx)')], ['assets/使用'], '裸目标在空格处显式终止（可选标题边界）');
+
+    // ---- 断言②：穿越拒；symlink 拒；未解析 DOCX 进「未引用」清单 ----
+    const traversal = resolveAssetReference('assets/%2e%2e/out.docx', skillARoot);
+    assert.equal(traversal.unresolved, true, 'assets/%2e%2e/out.docx 解码后拒');
+    assert.match(traversal.reason, /路径越界/, '穿越拒因具名');
+    const outside = join(rig.root, 'outside-real.docx');
+    writeFileSync(outside, '包外原件', 'utf8');
+    let symlinkOk = true;
+    try {
+      const { symlinkSync } = await import('node:fs');
+      symlinkSync(outside, join(skillARoot, 'assets', 'link.docx'));
+    } catch (error) {
+      symlinkOk = false;
+      notRun.push('symlink 拒（本机无法创建符号链接：' + error.code + '）');
+    }
+    if (symlinkOk) {
+      const symlinked = resolveAssetReference('assets/link.docx', skillARoot);
+      assert.equal(symlinked.unresolved, true, 'symlink 指向包外拒');
+      assert.match(symlinked.reason, /符号链接拒/, 'symlink 拒因具名');
+    }
+    const missing = assetReferenceReport('[m](assets/缺席.docx)', skillARoot);
+    assert.deepEqual(missing.unresolved, [{ link: 'assets/缺席.docx', reason: missing.unresolved[0]?.reason }], '未解析 DOCX 资产显式进「未引用」清单');
+    assert.match(missing.unresolved[0]?.reason ?? '', /文件不存在/, '「未引用」清单带具名原因，不静默丢');
+
+    // ---- 断言③：注释与围栏路径不当资产引用 ----
+    const links = report.references.map((row) => row.link);
+    assert.equal(links.some((link) => link.includes('fenced.docx')), false, '围栏内路径不进解析结果');
+    assert.equal(links.some((link) => link.includes('commented.docx')), false, '注释内路径不进解析结果');
+    assert.equal(stripCommentsAndFences('```md\n[x](a.docx)\n```<!-- [y](b.docx) -->[z](c.docx)').includes('[z](c.docx)'), true, '剥离后真实链接保留');
+
+    // ---- 断言⑤：A/B 同名材料互不覆盖、字节校对、重启仍在、移除只删 A ----
+    const materialsRoot = join(rig.root, 'runtime', 'skills-materials');
+    const inputA = join(rig.root, 'input-a-案卷附件.docx');
+    const inputB = join(rig.root, 'input-b-案卷附件.docx');
+    const bytesA = Buffer.from('A 案卷原件\r\n第一条 …\r\n' + '甲'.repeat(64), 'utf8');
+    const bytesB = Buffer.from('B 案卷原件\r\n第一条 …\r\n' + '乙'.repeat(64), 'utf8');
+    writeFileSync(inputA, bytesA);
+    writeFileSync(inputB, bytesB);
+    const upload = (skill, name, bytes, id) => rig.request('/materials', { skill, name, dataBase64: bytes.toString('base64'), ...(id ? { id } : {}) }, 'skills');
+    const list = (skill) => rig.request('/materials?skill=' + encodeURIComponent(skill), undefined, 'skills');
+    const upA = await upload('skill-a', '案卷附件.docx', bytesA);
+    assert.equal(upA.status, 200, 'A 上传托管副本受理');
+    const upB = await upload('skill-b', '案卷附件.docx', bytesB);
+    assert.equal(upB.status, 200, 'B 上传同名托管副本受理');
+    const idA = upA.body.material.id;
+    const idB = upB.body.material.id;
+    assert.notEqual(idA, idB, '同名材料各得独立 ID（互不覆盖）');
+    const listA = await list('skill-a');
+    const listB = await list('skill-b');
+    assert.equal(listA.body.materials.length, 1, 'A 列出 1 份');
+    assert.equal(listB.body.materials.length, 1, 'B 列出 1 份');
+    assert.equal(listA.body.materials[0].name, '案卷附件.docx', 'A 材料名');
+    assert.equal(listB.body.materials[0].name, '案卷附件.docx', 'B 同名材料名');
+    assert.notEqual(listA.body.materials[0].sha256, listB.body.materials[0].sha256, '同名不同字节（互不覆盖）');
+    // 打开校对原始字节一致（raw download 经真实 HTTP 分派）。
+    const rawB = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-skills/materials/download?skill=skill-b&id=' + encodeURIComponent(idB));
+    const rawBytesB = Buffer.from(await rawB.arrayBuffer());
+    assert.equal(rawB.status, 200, '下载路由 200');
+    assert.ok(rawBytesB.equals(bytesB), 'B 下载字节与原输入逐字节一致');
+    const rawA = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-skills/materials/download?skill=skill-a&id=' + encodeURIComponent(idA));
+    assert.ok(Buffer.from(await rawA.arrayBuffer()).equals(bytesA), 'A 下载字节与原输入逐字节一致');
+    const b64A = await rig.request('/materials/download?skill=skill-a&id=' + encodeURIComponent(idA) + '&format=base64', undefined, 'skills');
+    assert.ok(Buffer.from(b64A.body.dataBase64, 'base64').equals(bytesA), 'base64 通道同样原字节');
+
+    // 重启仍列出（rig.reopen 重挂载插件，材料在数据根持久）。
+    await rig.reopen();
+    const listAAfter = await list('skill-a');
+    const listBAfter = await list('skill-b');
+    assert.equal(listAAfter.body.materials.length, 1, '重启后 A 仍列出');
+    assert.equal(listBAfter.body.materials.length, 1, '重启后 B 仍列出');
+
+    // ID 约束：同一技能 UNIQUE、同 ID 跨技能拒（上传来源文件不删）。
+    const dupSame = await upload('skill-a', 'again.docx', Buffer.from('x'), idA);
+    assert.equal(dupSame.body.ok, false, '同一技能重复材料 ID 拒（UNIQUE(skill_id, material_id)）');
+    assert.match(dupSame.body.error ?? '', /材料 ID 已存在/, '同技能重复拒因具名');
+    const dupCross = await upload('skill-b', 'cross.docx', Buffer.from('x'), idA);
+    assert.equal(dupCross.body.ok, false, '同材料 ID 跨技能拒');
+    assert.match(dupCross.body.error ?? '', /同一材料 ID 不可跨技能/, '跨技能拒因具名');
+
+    // 移除 A：托管副本+衍生附件缓存同库清，B 与原输入不受影响。
+    writeFileSync(join(materialsRoot, 'skill-a', idA, 'derived', 'preview-cache.txt'), '衍生附件缓存件', 'utf8');
+    const removed = await rig.request('/materials/remove', { skill: 'skill-a', id: idA }, 'skills');
+    assert.equal(removed.status, 200, '移除受理');
+    assert.equal(removed.body.removed.derivedCleared, 1, '移除时同库清衍生附件缓存（计数 1，主动删除非读取替代）');
+    assert.equal(existsSync(join(materialsRoot, 'skill-a', idA)), false, 'A 托管目录（原字节+元数据+衍生件）整体删除');
+    const listAAfterRemove = await list('skill-a');
+    assert.equal(listAAfterRemove.body.materials.length, 0, 'A 列表清空');
+    const listBAfterRemove = await list('skill-b');
+    assert.equal(listBAfterRemove.body.materials.length, 1, 'B 不受影响仍 1 份');
+    const rawBAfter = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-skills/materials/download?skill=skill-b&id=' + encodeURIComponent(idB));
+    assert.ok(Buffer.from(await rawBAfter.arrayBuffer()).equals(bytesB), 'B 下载字节仍与原输入一致');
+    assert.ok(readFileSync(inputA).equals(bytesA), '上传来源文件 A 未删');
+    assert.ok(readFileSync(inputB).equals(bytesB), '上传来源文件 B 未删');
+
+    // ---- 断言：跨技能材料 ID 无效 ----
+    const crossDownload = await rig.request('/materials/download?skill=skill-b&id=' + encodeURIComponent(idA), undefined, 'skills');
+    assert.equal(crossDownload.body.ok, false, '用 A 的材料 ID 访问 B 无效');
+    assert.match(crossDownload.body.error ?? '', /托管材料不存在/, '跨技能访问拒因具名');
+    const crossRemove = await rig.request('/materials/remove', { skill: 'skill-b', id: idA }, 'skills');
+    assert.equal(crossRemove.body.ok, false, '用 A 的材料 ID 移除 B 无效');
+    assert.match(crossRemove.body.error ?? '', /托管材料不存在/, '跨技能移除拒因具名');
+
+    // ---- 断言：模型资源清单/会话上下文无私有材料 ----
+    assert.equal(rig.names.some((name) => /material/i.test(name)), false, '材料面零模型工具（注册工具名无 material）');
+    const state = await rig.request('/state', undefined, 'skills');
+    assert.equal(JSON.stringify(state.body).includes('案卷附件'), false, '管理面 /state 不含私有材料');
+    assert.equal(JSON.stringify(state.body).includes('skills-materials'), false, '管理面 /state 不含材料存储路径');
+    const catalogList = await rig.request('/list', undefined, 'skills-catalog');
+    assert.equal(catalogList.status !== 200 || !JSON.stringify(catalogList.body).includes('案卷附件'), true, '目录资源索引不含私有材料');
+
+    if (notRun.length > 0) console.log('P01-W57 not_run: ' + notRun.join('；'));
+  } finally {
+    await rig.close();
+  }
+});

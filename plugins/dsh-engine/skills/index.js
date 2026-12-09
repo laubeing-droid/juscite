@@ -38,6 +38,21 @@
  *   暴露 scripts/scriptsAuthorized/riskHints；ZIP 解包前段抽为 unzipSkillPackage
  *   单一真源。
  *
+ * P01-W57（2026-12-09）改动登记（K0086/U0112 技能私有材料托管，本文件之上薄加）：
+ * - 新增模块级材料存储四函数（listSkillMaterials/saveSkillMaterial/
+ *   readSkillMaterial/removeSkillMaterial）与 MATERIAL_ID_PATTERN/
+ *   normalizeMaterialName/validateMaterialId：托管副本存技能数据根
+ *   （apply 内解析 config.dataRoot，缺省 JUSCITE_DATA_DIR 同 catalog.js 定位链）
+ *   而非技能包内目录；定位一律 技能 ID+材料 ID（UNIQUE(skill_id, material_id)，
+ *   同 ID 跨技能具名拒）；移除整目录删除＝同库清衍生附件缓存（不能用读取替代）；
+ *   上传来源文件不删。
+ * - apply() 内接三条材料路由 /api/juscite-skills/materials[|/download|/remove]
+ *   （现 apiRoute → ctx.connection.fetch.register 惯例；柜台 exact 路由无路径
+ *   参数、方法闭集 GET/HEAD/POST，故 {skillId}/{materialId} 走 query/body、
+ *   DELETE 语义落 POST /materials/remove，client-api.mjs 同款 route 形状）；
+ *   与全插件同走 /v1/dsh/plugin-api 现认证面；零 defineTool、零 catalog 注入
+ *   ——不入模型工具与资源索引。
+ *
  * P12-W02（2026-12-09）改动登记（A0647/A0649/A0651 导入边界，本文件之上薄加）：
  * - 新增模块级 validateMikeMetadata(pkgView)：用 vendored js-yaml 4.1.0
  *   （./vendor/js-yaml/ 完整包含 LICENSE，版本真源 vendor/js-yaml/package.json；
@@ -809,6 +824,122 @@ function normalizeZipPath(rawName) {
   return parts.join('/')
 }
 
+/* ---------------------------------- 技能私有材料托管（P01-W57，K0086/U0112）-- *
+ * 托管副本存技能数据根（apply 内解析的 skills-materials/<skillId>/），与技能包
+ * 资源分库存放/分清单，不入模型工具与资源索引。每份材料一个目录：
+ *   <materialsRoot>/<skillId>/<materialId>/material.json  {id,name,sizeBytes,sha256,createdAt}
+ *   <materialsRoot>/<skillId>/<materialId>/original       上传原字节（原样交付）
+ *   <materialsRoot>/<skillId>/<materialId>/derived/       衍生附件缓存（消费方写入；
+ *                                                         移除时同库一并清，不能用读取替代）
+ * 定位一律用 技能 ID+材料 ID 二元组（UNIQUE(skill_id, material_id)）；同一材料
+ * ID 不可跨技能（其他技能目录已有同 ID 即具名拒）。上传来源文件不删。 */
+
+/** 材料 ID 闭集：≤64 位字母数字-_，直接作目录名（天然拒 '..'、'/'、'\\' 等路径成分）。 */
+const MATERIAL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+/** 材料名归一：只取 basename（拒路径成分），与 normalizeZipPath 同拒系统不支持字符
+ * 与结尾点/空格（Windows 落盘面一致）。 */
+function normalizeMaterialName(rawName) {
+  const name = String(rawName ?? '').split(/[\\/]/).pop().trim()
+  if (name === '' || name === '.' || name === '..') throw new Error('材料名不能为空')
+  if (name.length > 200) throw new Error('材料名不能超过 200 个字符')
+  if (/[<>:"|?*\u0000-\u001F]/.test(name) || /[. ]$/.test(name)) throw new Error('材料名含系统不支持的字符')
+  return name
+}
+
+function validateMaterialId(materialId) {
+  const id = str(materialId)
+  if (!MATERIAL_ID_PATTERN.test(id)) throw new Error(`材料 ID 不合法：${id}（≤64 位字母、数字、连字符、下划线）`)
+  return id
+}
+
+/** 列出某技能的已托管材料（名称/大小/时间/sha/衍生件数）。坏记录跳过不让面崩
+ * （installedEntries 同款容错）。 */
+function listSkillMaterials(materialsRoot, skillId) {
+  const dir = join(materialsRoot, skillId)
+  if (!existsSync(dir)) return []
+  const materials = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    try {
+      const meta = JSON.parse(readFileSync(join(dir, entry.name, 'material.json'), 'utf8'))
+      let derivedCount = 0
+      try {
+        derivedCount = readdirSync(join(dir, entry.name, 'derived')).length
+      } catch {
+        // 无 derived/ 目录＝尚无衍生附件缓存，计数 0（不是错误）。
+      }
+      materials.push({
+        id: str(meta.id) || entry.name,
+        name: str(meta.name),
+        sizeBytes: Number(meta.sizeBytes) || 0,
+        sha256: str(meta.sha256),
+        createdAt: str(meta.createdAt),
+        derivedCount,
+      })
+    } catch {
+      // 坏记录（缺 material.json/坏 JSON）跳过，不冒充材料。
+    }
+  }
+  return materials.sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+}
+
+/** 上传托管副本：客户端可指定 id（UNIQUE(skill_id, material_id)；同 ID 跨技能具名拒），
+ * 缺省服务端生成。原字节落 original；上传来源文件不删。 */
+function saveSkillMaterial(materialsRoot, skillId, input) {
+  validateName(skillId)
+  const name = normalizeMaterialName(input?.name)
+  const id = str(input?.id) !== '' ? validateMaterialId(input.id) : `mat-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
+  const target = join(materialsRoot, skillId, id)
+  if (existsSync(target)) throw new Error(`材料 ID 已存在：${skillId}/${id}（同一技能内材料 ID 唯一）`)
+  if (existsSync(materialsRoot)) {
+    for (const other of readdirSync(materialsRoot, { withFileTypes: true })) {
+      if (other.isDirectory() && other.name !== skillId && existsSync(join(materialsRoot, other.name, id))) {
+        throw new Error(`材料 ID 已归属其他技能：${other.name}/${id}（同一材料 ID 不可跨技能）`)
+      }
+    }
+  }
+  const data = Buffer.from(str(input?.dataBase64), 'base64')
+  if (data.length === 0) throw new Error('托管材料不能为空')
+  if (data.length > MAX_FILE_BYTES) throw new Error(`托管材料过大：${name}（上限 20MB）`)
+  ensureDir(target)
+  ensureDir(join(target, 'derived'))
+  writeFileSync(join(target, 'original'), data)
+  const meta = { id, name, sizeBytes: data.length, sha256: sha256(data), createdAt: nowIso() }
+  writeFileSync(join(target, 'material.json'), `${JSON.stringify(meta, null, 2)}\n`, 'utf8')
+  return meta
+}
+
+/** 按技能 ID+材料 ID 读托管副本原字节与元数据；不存在具名抛（跨技能同 ID 亦落到
+ * 这里＝无效，不能用另一技能的同名副本替代）。 */
+function readSkillMaterial(materialsRoot, skillId, materialId) {
+  validateName(skillId)
+  const id = validateMaterialId(materialId)
+  const target = join(materialsRoot, skillId, id)
+  if (!existsSync(target)) throw new Error(`托管材料不存在：${skillId}/${id}`)
+  const meta = JSON.parse(readFileSync(join(target, 'material.json'), 'utf8'))
+  const data = readFileSync(join(target, 'original'))
+  return { meta: { id, name: str(meta.name), sizeBytes: data.length, sha256: str(meta.sha256), createdAt: str(meta.createdAt) }, data }
+}
+
+/** 确认移除托管副本：整目录删除＝原字节+material.json+衍生附件缓存同库一并清
+ * （主动删除，不能用读取替代）；技能内不存在该 ID 时具名抛。原输入文件不受影响
+ * （托管副本是上传时的复制件，本函数不回写任何来源）。 */
+function removeSkillMaterial(materialsRoot, skillId, materialId) {
+  validateName(skillId)
+  const id = validateMaterialId(materialId)
+  const target = join(materialsRoot, skillId, id)
+  if (!existsSync(target)) throw new Error(`托管材料不存在：${skillId}/${id}`)
+  let derivedCleared = 0
+  try {
+    derivedCleared = readdirSync(join(target, 'derived')).length
+  } catch {
+    // 无 derived/ 目录＝无衍生附件缓存，清 0。
+  }
+  rmSync(target, { recursive: true, force: true })
+  return { skill: skillId, id, derivedCleared }
+}
+
 function installFromZip(buffer, options = {}) {
   // P12-W01：限额/定位/前段抽为 unzipSkillPackage 单一真源（inspectPackage 同用）。
   const { files, meta, content, contentHash, sizeBytes } = unzipSkillPackage(buffer)
@@ -1224,5 +1355,59 @@ export function apply(ctx, config = {}) {
       version: Number(manifest.version) || view.version,
     }, null, 2)}\n`, 'utf8')
     return json({ ok: true, skill: skillView(skillName) })
+  })
+
+  // ---- P01-W57（K0086/U0112）技能私有材料托管面 ----
+  // 托管副本存技能数据根（config.dataRoot，缺省 JUSCITE_DATA_DIR 同 catalog.js
+  // 定位链；全链无着落具名抛=fail-closed 不开第二份数据面），而非技能包内目录。
+  // G2 柜台只收 exact 路由且方法闭集 GET/HEAD/POST（runtime host/dsh/counter.ts），
+  // 故施工单接口 /api/juscite-skills/{skillId}/materials[/{materialId}][/download]
+  // 按 client-api.mjs 同款 route 形状落地：skillId/materialId 走 query/body，
+  // 「DELETE {materialId} 确认移除」落地为 POST /materials/remove（闭集内等义）。
+  // 列表/下载/移除与全插件同走 /v1/dsh/plugin-api 现认证面；零 defineTool、零
+  // catalog 注入——不入模型工具、资源检索或默认上下文。
+  const dataRoot = typeof config.dataRoot === 'string' && config.dataRoot.trim() !== ''
+    ? config.dataRoot.trim()
+    : (process.env.JUSCITE_DATA_DIR ?? '').trim()
+  if (dataRoot === '') {
+    throw new Error('技能材料存储位置无着落：需要 config.dataRoot 或 JUSCITE_DATA_DIR（fail-closed，不开第二份数据面）')
+  }
+  const materialsRoot = join(resolve(dataRoot), 'skills-materials')
+  const requireInstalledSkill = (skillId) => {
+    validateName(skillId)
+    if (!existsSync(join(SKILLS_DIR, skillId))) throw new Error(`技能未安装：${skillId}`)
+    return skillId
+  }
+  // GET 列表（?skill=）；POST 上传托管副本 {skill,name,dataBase64,id?}。
+  apiRoute('/materials', ['GET', 'POST'], async (request) => {
+    if (request.method === 'GET') {
+      const skillId = requireInstalledSkill(str(new URL(request.url).searchParams.get('skill')))
+      return json({ ok: true, skill: skillId, materials: listSkillMaterials(materialsRoot, skillId) })
+    }
+    const body = (await request.json()) ?? {}
+    const skillId = requireInstalledSkill(str(body.skill))
+    return json({ ok: true, material: saveSkillMaterial(materialsRoot, skillId, body) })
+  })
+  // GET {materialId}/download 原字节（?skill=&id=）；?format=base64 供壳 IPC 文本
+  // 通道校对原始字节（sha256 随行，导出 ZIP 同惯例）。
+  apiRoute('/materials/download', ['GET', 'HEAD'], async (request) => {
+    const params = new URL(request.url).searchParams
+    const skillId = requireInstalledSkill(str(params.get('skill')))
+    const { meta, data } = readSkillMaterial(materialsRoot, skillId, str(params.get('id')))
+    if (params.get('format') === 'base64') {
+      return json({ ok: true, material: meta, dataBase64: data.toString('base64') })
+    }
+    return new Response(data, { headers: {
+      'content-type': 'application/octet-stream',
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
+      'x-juscite-material-sha256': meta.sha256,
+    } })
+  })
+  // 确认移除（施工单 DELETE {materialId} 的闭集等义落地）：{skill,id}——
+  // 二次确认在客户端面做；移除即同库清该材料衍生附件缓存。
+  apiRoute('/materials/remove', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const skillId = requireInstalledSkill(str(body.skill))
+    return json({ ok: true, removed: removeSkillMaterial(materialsRoot, skillId, body.id) })
   })
 }

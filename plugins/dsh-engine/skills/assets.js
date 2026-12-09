@@ -19,12 +19,23 @@
  *   记忆 curator 不自研（归 P15 现成库）；材料一律作不可信数据围栏注入（spotlight 只防
  *   围栏混淆，不是可信输入授权）。
  *
+ * P01-W57（U0112，2026-12-09）追加：技能文档资产引用解析——mike-workflows（MIT）
+ * `workflow-schema/workflow_validation.py:15-64` `_markdown_link_destinations`
+ * 整段转写为 ESM 生成器 `markdownLinkDestinations`（括号嵌套/反斜线转义/尖括号/
+ * URL 解码原逻辑，不用单条 regex 替代）；其 7-11 行注释/围栏 pattern 与
+ * 67-77 行 `_normalize_docx_reference` 的转义还原+URL 解码并入
+ * `stripCommentsAndFences` / `resolveAssetReference`（登记见
+ * plugins/dsh-engine/PROVENANCE.md P01-W57 节）。原调用方安全链保留在调用方：
+ * resolve 后 is_relative_to 校验、拒 '..' 与符号链接；未解析的 DOCX 资产返回
+ * {unresolved:true,reason} 显式结果并计入 assetReferenceReport 的「未引用」清单，
+ * 不静默丢文件；注释与围栏内的路径不当资产引用。
+ *
  * @module assets
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { lstatSync, readFileSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 
 /** 原截断点（mike 卡载 150000）：现作拆批上限，超限不再丢尾。 */
 export const ASSET_BATCH_LIMIT = 150_000
@@ -384,4 +395,158 @@ export function mountSkillsAssets(ctx, { catalog }) {
   }))
 
   return { runs }
+}
+
+/* ------------------------------------------------- 资产引用解析（P01-W57） -- */
+
+// mike workflow_validation.py:7-11 的围栏/HTML 注释 pattern 原样（行内码 pattern
+// 不转写——本面只扫链接引用，不收行内码引用；如实记差异）。
+// JS 无 (?ms) 内联旗标：dotall 以 [\s\S] 等价、MULTILINE 以 m 旗标等价、
+// Python \Z 以 $（m 下行尾/串尾）等价；backreference \1 语义 JS 一致。
+const FENCED_CODE_BLOCK_PATTERN = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[ \t]*(?:\n|$)/gm
+const HTML_COMMENT_PATTERN = /<!--[\s\S]*?-->/g
+
+/** 注释与围栏剥离（mike docx_references 前处理同序：先 HTML 注释后围栏）——
+ * 剥离后的文本才用于链接/引用扫描，注释与围栏内的路径不当资产引用。 */
+export function stripCommentsAndFences(text) {
+  return String(text ?? '')
+    .replace(HTML_COMMENT_PATTERN, '')
+    .replace(FENCED_CODE_BLOCK_PATTERN, '')
+}
+
+/**
+ * mike workflow_validation.py:15-64 `_markdown_link_destinations` 整段转写
+ * （ESM 生成器，逐分支对照原 Python；不用单条 regex 替代）：
+ * - 找 `](`，跳过可选空白；
+ * - `<` 开头：到未转义 `>` 止（找不到则从 `](`+2 重扫）；
+ * - 否则裸目标：括号嵌套计数、反斜线转义、嵌套外空白（空格/制表/换行）即终——
+ *   裸目标在可选标题前结束；扫到文末仍无终界则从 `](`+2 重扫。
+ * 产出的是原始 destination 串（转义与 URL 编码保持原样，由调用方归一）。
+ */
+export function* markdownLinkDestinations(text) {
+  let position = 0
+  while (true) {
+    const opening = text.indexOf('](', position)
+    if (opening === -1) return
+    let cursor = opening + 2
+    while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+    if (cursor < text.length && text[cursor] === '<') {
+      cursor += 1
+      const destinationStart = cursor
+      let closed = false
+      while (cursor < text.length) {
+        if (text[cursor] === '>' && text[cursor - 1] !== '\\') {
+          yield text.slice(destinationStart, cursor)
+          position = cursor + 1
+          closed = true
+          break
+        }
+        cursor += 1
+      }
+      if (!closed) position = opening + 2
+      continue
+    }
+    const destinationStart = cursor
+    let nesting = 0
+    let escaped = false
+    let closed = false
+    while (cursor < text.length) {
+      const character = text[cursor]
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '(') nesting += 1
+      else if (character === ')') {
+        if (nesting === 0) {
+          yield text.slice(destinationStart, cursor)
+          position = cursor + 1
+          closed = true
+          break
+        }
+        nesting -= 1
+      } else if ((character === ' ' || character === '\t' || character === '\n') && nesting === 0) {
+        // 裸链接目标在可选标题前结束（原账同注释）。
+        yield text.slice(destinationStart, cursor)
+        position = cursor + 1
+        closed = true
+        break
+      }
+      cursor += 1
+    }
+    if (!closed) position = opening + 2
+  }
+}
+
+/** mike `_normalize_docx_reference` 的 unquote 同语义解码：合法 %XX 按字节收集
+ * 后整串 UTF-8 解码；非法序列（如 `100%.docx`）原样保留不抛。 */
+function percentDecode(value) {
+  if (!value.includes('%')) return value
+  const bytes = []
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] === '%' && /^[0-9A-Fa-f]{2}$/.test(value.slice(index + 1, index + 3))) {
+      bytes.push(Number.parseInt(value.slice(index + 1, index + 3), 16))
+      index += 2
+    } else {
+      for (const byte of Buffer.from(value[index], 'utf8')) bytes.push(byte)
+    }
+  }
+  return Buffer.from(bytes).toString('utf8')
+}
+
+/**
+ * 资产引用安全解析（U0112）：URL 解码 + 反斜线转义还原（mike
+ * _normalize_docx_reference 原式 `\\([\\()`])` → 本字符）后，保留原调用方安全链
+ * ——逐段 resolve、is_relative_to 校验（前缀判定）、拒 '..'、拒符号链接
+ * （skillsRoot 起逐段 lstat，含中间目录与最终文件）。只拷归一化不称路径安全。
+ *
+ * 返回显式结果，不抛不静默：
+ * - { ok:true, absolute, reference }               落在 skillsRoot 内的真实文件
+ * - { unresolved:true, reason }                    越界/穿越/symlink/不存在/不可解码
+ *                                                  ——未解析的 DOCX 资产由调用方计入
+ *                                                  assetReferenceReport 的「未引用」清单
+ */
+export function resolveAssetReference(link, skillsRoot) {
+  const raw = String(link ?? '')
+  const reference = percentDecode(raw).trim().replace(/\\([\\()`])/g, '$1')
+  if (reference === '') return { unresolved: true, reason: `链接目标为空：${JSON.stringify(raw)}` }
+  // posix 语义（mike PurePosixPath 同）：'/' 分段；空段与 '.' 段折掉；'..' 显式拒。
+  const parts = reference.split('/').filter((part) => part !== '' && part !== '.')
+  if (parts.some((part) => part === '..')) return { unresolved: true, reason: `路径越界（拒 ..）：${reference}` }
+  if (parts.length === 0) return { unresolved: true, reason: `链接目标无效：${reference}` }
+  let cursor
+  try {
+    cursor = resolve(skillsRoot)
+  } catch {
+    return { unresolved: true, reason: `技能根无效：${JSON.stringify(String(skillsRoot))}` }
+  }
+  for (const part of parts) {
+    if (/^[A-Za-z]:$/.test(part)) return { unresolved: true, reason: `路径越界（盘符绝对路径拒）：${reference}` }
+    const next = resolve(cursor, part)
+    if (!next.startsWith(cursor + sep)) return { unresolved: true, reason: `路径越界（技能根外拒）：${reference}` }
+    cursor = next
+    let stats
+    try {
+      stats = lstatSync(cursor)
+    } catch {
+      return { unresolved: true, reason: `文件不存在：${reference}` }
+    }
+    if (stats.isSymbolicLink()) return { unresolved: true, reason: `符号链接拒：${reference}` }
+  }
+  return { ok: true, absolute: cursor, reference }
+}
+
+/**
+ * 技能资产引用报告（构建报告段）：剥注释/围栏 → 抽链接 → 逐条安全解析。
+ * references＝解析结果全集；unresolved＝「未引用」清单（含穿越/symlink/缺失的
+ * DOCX 资产引用），显式具名，不静默丢文件。
+ */
+export function assetReferenceReport(markdown, skillsRoot) {
+  const searchable = stripCommentsAndFences(markdown)
+  const references = []
+  const unresolved = []
+  for (const destination of markdownLinkDestinations(searchable)) {
+    const result = resolveAssetReference(destination, skillsRoot)
+    references.push({ link: destination, ...result })
+    if (result.unresolved === true) unresolved.push({ link: destination, reason: result.reason })
+  }
+  return { references, unresolved }
 }
