@@ -48,6 +48,8 @@ import { createMaterialJobsService } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 import { createResearchService } from './research.js'
+import { createWebResearchTools } from './web-research.mjs'
+import { registerWebSearch, createWebSearchSender } from './web-search.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -1350,4 +1352,82 @@ export function apply(ctx, config = {}) {
     const summary = materialJobs.durationSummary(kind, Number(url.searchParams.get('limit')) || 50)
     return json({ ok: true, kind, ...summary, note: '本机近 N 次有效样本均值；取消/空文/缓存不计入，无样本不显示 0 秒。' })
   })
+  // ── P05-W21 网络检索（A0995 预算+隐私面 / A1247 provider 注册+限流面）：
+  // web_search = provider 面（web-search.js：Brave/Tavily 闭集、keychain 密钥、
+  // 滑窗限流）；web_research/read_webpage = 预算+隐私面（web-research.mjs：回合
+  // 账本 8/12、子代理共享 150/250、同页合并、分页不另扣）。全部外发过出站闸；
+  // 拟送公开词先经 ctx.questions.ask 人确认，拒绝零外发。ctx.effect 清理在途请求。──
+  // 出站封装（video.js 同款双责任形状）：带 init（provider 面）=闸+fetch（redirect
+  // error）；单参（pageReader 面）=纯闸（实际请求由 web-research 的受控 fetch 走
+  // vendored undici dispatcher，每跳复核）。
+  const webFetchExternal = async (url, init) => {
+    ctx.connection.assertOutbound(new URL(url).hostname)
+    if (init) return fetch(url, { ...init, redirect: 'error' })
+  }
+  registerWebSearch(ctx, { defineTool, fetchExternal: webFetchExternal })
+  const webQuestionThread = { current: '' }
+  const webResearch = createWebResearchTools({
+    confirmOutbound: async ({ kind, query }) => {
+      if (!ctx.questions?.ask) return false
+      const resolution = await ctx.questions.ask({
+        threadId: webQuestionThread.current ?? '',
+        prompt: `模型想把下面的${kind === 'web_search' ? '搜索词' : '地址'}发往公开网络服务（查询经第三方，遵守隐私保护；案件信息不会入词）。允许吗？`,
+        questions: [{ id: 'approve', label: '拟送出的公开词', kind: 'choice', options: [{ value: 'approve', label: '允许本次外发' }, { value: 'reject', label: '拒绝（本次不外发）' }], value: query }],
+      })
+      const answer = resolution?.answers?.[0]?.value ?? resolution?.answers?.[0]
+      return answer === 'approve' || answer === 'true' || answer === true
+    },
+    fetchExternal: webFetchExternal,
+    sendSearch: createWebSearchSender({ keychain: ctx.keychain, fetchExternal: webFetchExternal }),
+  })
+  // 回合账本：键 = 可信宿主数据（exec.turnId，宿主管线传入；非 thread 持久键）。
+  // 同一回合内的多次工具调用共享一本账；缺 turnId（不可信宿主上下文）不建账，
+  // 工具具名不可用。子代理账本（createChildWebTurnState）只由宿主显式传入
+  // parent 实例创建，本工具面无伪造路径。
+  const turnStates = new Map()
+  const stateFor = (turnId) => {
+    if (typeof turnId !== 'string' || turnId === '') return null
+    if (!turnStates.has(turnId)) turnStates.set(turnId, webResearch.createWebTurnState(''))
+    if (turnStates.size > 64) {
+      const oldest = turnStates.keys().next().value
+      if (oldest !== undefined && oldest !== turnId) turnStates.delete(oldest)
+    }
+    return turnStates.get(turnId)
+  }
+  const inFlight = new Set()
+  ctx.effect(() => () => { for (const controller of inFlight) controller.abort() })
+  const webToolExecute = (toolName) => async (args, exec) => {
+    const state = stateFor(exec?.turnId)
+    if (!state) {
+      return { error: webResearch.webToolErrorMessage('unavailable'), error_code: 'unavailable' }
+    }
+    const controller = new AbortController()
+    if (exec?.signal) {
+      if (exec.signal.aborted) return { error: '已取消，未外发。', error_code: 'failed' }
+      exec.signal.addEventListener('abort', () => controller.abort(), { once: true })
+    }
+    inFlight.add(controller)
+    webQuestionThread.current = typeof exec?.threadId === 'string' ? exec.threadId : ''
+    try {
+      const result = await webResearch.runWebToolCall(
+        { name: toolName, id: exec?.callId ?? `call_${inFlight.size}`, input: args ?? {} },
+        webResearch.makeContext(state, { signal: controller.signal, write: () => {} }),
+      )
+      return { content: result.content, event: result.event }
+    } finally {
+      inFlight.delete(controller)
+    }
+  }
+  ctx.tools.register(defineTool({
+    name: 'web_research',
+    description: webResearch.webToolsFor()[0].description,
+    parameters: webResearch.webToolsFor()[0].parameters,
+    async execute(args, exec) { return webToolExecute('web_research')(args, exec) },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'read_webpage',
+    description: webResearch.webToolsFor()[1].description,
+    parameters: webResearch.webToolsFor()[1].parameters,
+    async execute(args, exec) { return webToolExecute('read_webpage')(args, exec) },
+  }))
 }

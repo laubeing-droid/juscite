@@ -188,12 +188,15 @@ const runtime = new RuntimeSupervisor({
   // child environment - never logged.
   provider: () => {
     const snapshot = settings.get(), profiles = snapshot.provider.providers;
+    const activeProfile = Array.isArray(profiles) ? profiles.find((profile: { id?: string }) => profile.id === snapshot.agents.juscite.providerId) as { searchMode?: string } | undefined : undefined;
     return {
       apiKey: snapshot.agents.juscite.apiKey ?? '',
       baseUrl: snapshot.agents.juscite.baseUrl ?? '',
       model: snapshot.agents.juscite.model ?? '',
       endpointFormat: snapshot.agents.juscite.endpointFormat ?? '',
-      imageInput: Array.isArray(profiles) && profiles.some((profile: { id?: string; imageInput?: boolean }) => profile.id === snapshot.agents.juscite.providerId && profile.imageInput === true)
+      imageInput: Array.isArray(profiles) && profiles.some((profile: { id?: string; imageInput?: boolean }) => profile.id === snapshot.agents.juscite.providerId && profile.imageInput === true),
+      // P05-W21（A0625）：网络搜索档位沿现 provider profile 快照通道透传。
+      searchMode: typeof activeProfile?.searchMode === 'string' ? activeProfile.searchMode : ''
     };
   },
   // 批2-03 (issue #14): ciphertext bridge - runtime keychain requests arrive on

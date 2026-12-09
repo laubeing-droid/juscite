@@ -63,6 +63,8 @@ export type ModelProviderProfileV1 = {
   baseUrl: string
   endpointFormat?: string
   imageInput?: boolean
+  /** P05-W21（A0625）：网络搜索档位 Off（默认）/provider-native/existing-tool。 */
+  searchMode?: string
   models: string[]
 }
 export type ModelProviderSettingsV1 = {

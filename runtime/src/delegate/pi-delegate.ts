@@ -57,6 +57,9 @@ import type { QuotedRef } from '../shared/quoted-ref.js';
 import { attachmentPromptBlocks, clampAttachmentContext, modelImageInput } from '../attachments/attachment-turn.js';
 import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '../mcp/research-workflow.js';
 import { routeAutoModel, resolveSelectionModel, clampProviderModel, providerIdentityForBaseUrl, type ModelCatalog } from '../server/model-face.js';
+// P05-W21（A0625）provider 原生搜索档位：纯载荷/事件转换（provider-native-search.ts，
+// mike TurnSearch 复制适配），streamFn 只接 SDK 公开 onPayload/onProviderStreamEvent。
+import { createProviderNativeSearch, PROVIDER_MAX_SEARCHES, type NativeTurnToolEvent } from './provider-native-search.js';
 
 // ---------------------------------------------------------------------------
 // 模型设置权威快照（S2：运行时从设置权威读模型配置）
@@ -65,6 +68,27 @@ import { routeAutoModel, resolveSelectionModel, clampProviderModel, providerIden
 /** 三协议（壳设置 endpointFormat 字面域，shared/model-providers.ts 同名）。 */
 export type PiEndpointFormat = 'chat_completions' | 'responses' | 'messages';
 
+/** P05-W21（A0625）：网络搜索档位（Off 默认；沿 provider profile 保存通道）。 */
+export type PiSearchMode = 'off' | 'provider-native' | 'existing-tool';
+
+/** 协议 → provider 原生搜索 kind；不支持的原生搜索端点返回 undefined。 */
+export function nativeSearchKindFor(format: PiEndpointFormat): 'openai' | 'anthropic' | undefined {
+  switch (format) {
+    case 'responses':
+      return 'openai';
+    case 'messages':
+      return 'anthropic';
+    case 'chat_completions':
+      // Chat Completions 无 provider 原生搜索（OpenAI 搜索仅在 Responses API）。
+      return undefined;
+  }
+}
+
+export function normalizeSearchMode(raw: string | undefined): PiSearchMode {
+  const value = raw?.trim().toLowerCase();
+  return value === 'provider-native' || value === 'existing-tool' ? (value as PiSearchMode) : 'off';
+}
+
 /** Juscite 配置的 Pi 供应商快照（serve-entry 从 env 设置权威聚合）。 */
 export interface PiModelSettings {
   baseUrl: string;
@@ -72,6 +96,8 @@ export interface PiModelSettings {
   /** 实际服务的默认模型 id（A1 residue clamp 后的真值）。 */
   model: string;
   endpointFormat: PiEndpointFormat;
+  /** P05-W21（A0625）：provider 原生搜索档位（默认 Off；A0625 档位持久化）。 */
+  searchMode?: PiSearchMode;
 }
 
 /** 协议字面域 → pi-ai api id（请求路由：completions=/chat/completions，
@@ -130,7 +156,7 @@ export function resolvePiModelSettings(env: NodeJS.ProcessEnv): PiModelSettings 
   // 之外的 id 收敛到该厂商已验证默认（具名 stderr 由 serve-entry 打）。
   const identity = providerIdentityForBaseUrl(baseUrl);
   const { model } = clampProviderModel(modelRaw, identity);
-  return { baseUrl, apiKey, model, endpointFormat: normalizeEndpointFormat(env.JUSCITE_ENDPOINT_FORMAT) };
+  return { baseUrl, apiKey, model, endpointFormat: normalizeEndpointFormat(env.JUSCITE_ENDPOINT_FORMAT), searchMode: normalizeSearchMode(env.JUSCITE_SEARCH_MODE) };
 }
 
 /** 服务目录（primary + pro + flash，model-face.resolveModelCatalog 同族）→
@@ -155,6 +181,9 @@ export function piCatalogModels(settings: PiModelSettings, catalog: ModelCatalog
   );
 }
 
+/** P05-W21（A0625）：原生搜索帧（mapNativeEvents 转出的 turn 工具/来源事件）。 */
+export type PiNativeSearchSink = (frame: NativeTurnToolEvent) => void;
+
 export interface PiModelsBundle {
   /** Same configured catalog passed to the SDK when execution first needs it. */
   catalogModels: readonly Model<Api>[];
@@ -165,6 +194,8 @@ export interface PiModelsBundle {
   /** #165 S2：M21 飞行模式闸回接（http-server 宿主装配后注入；对话流与摘要
    * 请求同走供应商流入口=同一闸）。 */
   setOutboundGate(gate: PiOutboundGate | undefined): void;
+  /** P05-W21（A0625）：原生搜索帧回接（宿主装配后注入；Off 档不产帧）。 */
+  setNativeSearchSink(sink: PiNativeSearchSink | undefined): void;
 }
 
 export type PiOutboundGate = (domain: string) => void;
@@ -250,10 +281,44 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
     models.setProvider(provider);
     return models;
   })();
+  // P05-W21（A0625）：provider-native 档位接线（streamFn 定义处）。Off 档完全
+  // 不加 onPayload；provider-native 且协议支持时给 SDK 选项加 onPayload（server
+  // search 工具定义注入 + 下一轮重放）与 onProviderStreamEvent（原始事件观察，
+  // mapNativeEvents 转现 turn 工具/来源事件帧，经 sink 回接）；不支持端点未输出
+  // 时只退一次（declined），已输出失败不重跑。无业务逻辑进 runtime（纯载荷面
+  // 在 provider-native-search.ts）。
+  let nativeSearchSink: PiNativeSearchSink | undefined;
+  const nativeKind = settings.searchMode === 'provider-native' ? nativeSearchKindFor(settings.endpointFormat) : undefined;
   const streamFn: StreamFn = async (model, context: TranscriptContext, options?: SimpleStreamOptions) => {
     const models = await ensureModels();
-    // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
-    return models.streamSimple(model, context, options);
+    if (!nativeKind) {
+      // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
+      return models.streamSimple(model, context, options);
+    }
+    const native = createProviderNativeSearch({ kind: nativeKind, maxSearches: PROVIDER_MAX_SEARCHES, stored: false });
+    const nativeOptions: SimpleStreamOptions = {
+      ...options,
+      onPayload: (payload, streamModel) => native.onPayload(payload) ?? options?.onPayload?.(payload, streamModel),
+      onProviderStreamEvent: (event, streamModel) => {
+        options?.onProviderStreamEvent?.(event, streamModel);
+        for (const frame of native.onProviderStreamEvent(event)) nativeSearchSink?.(frame);
+      },
+    };
+    const stream = await models.streamSimple(model, context, nativeOptions);
+    // Step 结束（result() 是被动 Promise，不消费迭代器）：交付剩余事件帧；
+    // 端点不支持（error 且本步未产生任何搜索）→ markDeclined 只退一次。
+    void stream.result().then(
+      (final) => {
+        try {
+          if (final.stopReason === 'error' && !native.searched) native.markDeclined();
+          for (const frame of native.finishStep(final)) nativeSearchSink?.(frame);
+        } finally {
+          native.release();
+        }
+      },
+      () => native.release(),
+    );
+    return stream;
   };
   return {
     catalogModels: chatModels,
@@ -262,6 +327,9 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
     providerId,
     setOutboundGate(gate: PiOutboundGate | undefined): void {
       outboundGate = gate;
+    },
+    setNativeSearchSink(sink: PiNativeSearchSink | undefined): void {
+      nativeSearchSink = sink;
     },
   };
 }
@@ -488,6 +556,12 @@ export class PiDelegate implements TurnDelegate {
   setOutboundGate(gate: PiOutboundGate | undefined): void {
     this.outboundGate = gate;
     this.bundle?.setOutboundGate(gate);
+  }
+
+  /** P05-W21（A0625）：原生搜索帧回接缝（宿主装配后调用；Off 档不产帧）——
+   * 转发给供应商集合（帧活在供应商流入口）。 */
+  setNativeSearchSink(sink: PiNativeSearchSink | undefined): void {
+    this.bundle?.setNativeSearchSink(sink);
   }
 
   /** /v1/runtime/models 活面真源：Pi 集合的 provider/模型清单（具名未配置态

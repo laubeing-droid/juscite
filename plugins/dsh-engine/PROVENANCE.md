@@ -1815,3 +1815,83 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   inputs，React 宿主 external，cssInlined）。
 - 探针：probes/absorb-P05.suite.mjs 末尾 P05-W16 段（fake turn transport + 合成就绪门 fixture +
   质量门/回退/四开关/记录侧车/record_changed/恢复断言；详见该段内注释）。
+
+## P05-W21 网络检索工具与 provider 原生档位（A0995/A1247/A0625/K0524；2026-12-10）
+
+- 来源与许可：
+  - mike（MIT，Copyright (c) 2026 Open Legal Products, Inc.，仓内 LICENSE 全文随
+    `workspace/vendor/web-reader/SOURCE.md` 登记面保留）：
+    - `webSearchTools.ts` 18–419（createWebTurnState/createChildWebTurnState/
+      runSearch/runRead/runWebToolCall、预算常量、私密禁止提示）→
+      `plugins/dsh-engine/workspace/web-research.mjs` 整体迁移（擦 TS；write 帧
+      字符串→对象；工具名 web_search→web_research；account→注入 sendSearch）。
+    - `brave.ts` 36–61 + `http.ts`/`results.ts` → 搜索分支并入 web-search.js 的
+      provider 面（不自带 key、不切 keyless）。
+    - `pageReader.ts` → web-research.mjs 受控静态读取；按记录卡纠错：不用搜索
+      商代读（readThroughSearchService 不搬），PDF 解码接现 `./extract.mjs`。
+    - `privateIp.ts` + `mcp/client.ts` 的 validateRemoteMcpUrl/guardedAgent/
+      guardedFetch → web-research.mjs 内联闭包（每跳复核并使用标准化 URL）。
+    - `llm/pi/webSearch.ts` TurnSearch 1–467 + `engine/tools/providerWebSearch.ts`
+      tracker → `runtime/src/delegate/provider-native-search.ts`（擦类型；不搬
+      modelLayer；token 前缀改 juscite-provider-search-item:；tracker 预算扣账改
+      注入 hooks；handle 映射改名 mapNativeEvents/turn 工具事件形状）。
+    - A0625 来源声明义务：mike docs/web-search.md:12-24（三档选择表与计费说明）
+      语义保留于 shell 设置页三选说明文字（settings-section-model.tsx）。
+  - OpenContracts（MIT）：`opencontractserver/llms/tools/web_search_tools.py`
+    100–415 + `constants/web_search.py` → `plugins/dsh-engine/workspace/
+    web-search.js` 机械转 Node（SearchResult.format/_RateLimiter/Brave/Tavily
+    请求构造/三 search_type/结果与总字符预算逐函数对应；httpx→fetch、
+    asyncio→async/await、BaseTool/Django 装配丢弃；_RateLimiter 按记录卡纠错
+    =默认滑窗等待可取消，显式 noQueue 才拒绝；密钥改走每插件 namespaced
+    keychain，不复制主模型 Key）。
+- vendored 依赖（`workspace/vendor/web-reader/`，安装 `npm install --ignore-scripts
+  linkedom defuddle undici`，生产依赖闭包整树、剔除测试与 *.md，各包 LICENSE 保留，
+  详见该目录 SOURCE.md）：linkedom（HTML 解析）、defuddle（正文提取）、undici
+  （连接级每跳私网校验，fetch 与 Agent 同源配对防 Node 内建版本 drift）。
+- `plugins/dsh-engine/workspace/web-search.js`（new）：WEB_SEARCH_PROVIDERS 闭集
+  ['brave','tavily']；searchBrave/searchTavily（请求形状原样；15s/5s 超时；
+  redirect:error）；RateLimiter（30/min 滑窗、等待可取消、rateStatus 状态面）；
+  formatResult/formatResults（500/15000 预算截断、不可信标注）；resolveWebSearch
+  Config/createWebSearchSender（keychain get/set/del，key 不回显不落日志）；
+  registerWebSearch(ctx)（web_search 工具 + GET/POST /api/juscite-workspace/
+  websearch/config 拟新增路由）。
+- `plugins/dsh-engine/workspace/web-research.mjs`（new）：预算原样（主回合 8/12、
+  子代理共享 150/250、单子 10/15·25/40·60/100 preset；先扣搜索/新页、同页
+  Promise 合并、缓存分页不另扣、UTF-16 每块 20k、next_offset 无重复）；回合/子
+  回合归属仅可信宿主对象（缺可信父标识无子调用入口，不按 thread 跨回合续预算）；
+  隐私确认（拟送公开词先经 confirmOutbound，拒绝零外发不扣预算）；私密禁止提示
+  原样保留；结果标不可信；日志只记类别/计数。
+- `plugins/dsh-engine/workspace/index.js`（modify，共享文件序 P05-W21 位，只追加）：
+  apply 末尾挂 registerWebSearch + createWebResearchTools（confirmOutbound 经
+  ctx.questions.ask 人确认链路；fetchExternal=ctx.connection.assertOutbound 出站
+  闸；sendSearch=createWebSearchSender）；web_research/read_webpage 工具（exec.
+  turnId 键回合账本 Map，>64 LRU；exec.signal 取消贯通；inFlight AbortController
+  经 ctx.effect 清理在途请求）。
+- `plugins/dsh-engine/workspace/client/workspace-client.js`（modify，共享文件序
+  P05-W21 位，只追加）：WebSearchPanel（两 provider 密钥输入不回显、选用单选、
+  限流等待状态展示）挂现「我的资料」设置面板；POST/GET websearch/config 经现
+  runtimeRequest。
+- `runtime/src/delegate/provider-native-search.ts`（new）：TurnSearch（patch/
+  restore/placeholders/三协议 step 观察）+ createProviderWebSearchTracker +
+  createProviderNativeSearch（onPayload/onProviderStreamEvent/finishStep/
+  markDeclined 只退一次/release）+ mapNativeEvents。
+- `runtime/src/delegate/pi-delegate.ts`（modify，共享文件序 P05-W21 位，只动
+  streamFn 与 bundle 回接缝）：PiModelSettings.searchMode（Off 默认）+
+  normalizeSearchMode/nativeSearchKindFor；streamFn 在 provider-native 且协议
+  支持（responses→openai、messages→anthropic）时给 SDK 选项加 onPayload+
+  onProviderStreamEvent（Off 档零改动），流结束经 result() 被动 Promise
+  finishStep；PiModelsBundle.setNativeSearchSink（setOutboundGate 同款两段式）；
+  delegate 类转发 setNativeSearchSink。
+- `shell-source/src/shared/app-settings-types.ts`（modify）：ModelProviderProfileV1
+  加 searchMode?: string（沿现 provider profile 保存通道）。
+- `shell-source/src/renderer/src/components/settings-section-model.tsx`（modify）：
+  「协议与图像能力」details 内原位加「网络搜索档位」三选（Off 默认/provider-
+  native/existing-tool）+ 能力/费用说明（查询离机、按 API key 计费）+ 协议不
+  支持的不可用原因展示；保存沿现 save(draft)→modelProviderProfilePatch 通道。
+- `shell-source/src/main/index.ts`（modify）：provider() 快照透传 active profile
+  的 searchMode；`shell-source/src/main/runtime-client.ts`（modify）：
+  providerEnv.JUSCITE_SEARCH_MODE 透传（never logged 同契约）。
+- 客户端构建：build-dsh-client.mjs workspace-client.js → client/index.js
+  （cssInlined，React 宿主 external，同批次一次构建）。
+- 探针：probes/absorb-P05.suite.mjs 末尾 P05-W21 段（合成 HTTP 服务 + 虚拟 Key
+  预算/隐私/限流 fixture；provider-native 两轮 fixture；详见段内注释）。

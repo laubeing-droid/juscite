@@ -1720,6 +1720,7 @@ function Profile() {
         )
       )
     ),
+    h3(WebSearchPanel),
     h3(AccessPanel)
   );
 }
@@ -1740,6 +1741,78 @@ function Identity() {
     };
   }, []);
   return profile?.name ? h3("div", { style: { fontSize: 12, color: "var(--ds-text-muted)", maxWidth: 220 }, title: profile.firm }, [profile.name, profile.firm, profile.city].filter(Boolean).join(" \xB7 ")) : null;
+}
+var webSearchUrl = "/v1/dsh/plugin-api/api/juscite-workspace/websearch/config";
+var providerLabels = { brave: "Brave Search", tavily: "Tavily" };
+async function webSearchRequest(body) {
+  const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(webSearchUrl, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+  const value = JSON.parse(r.body);
+  if (!r.ok || value.ok === false) throw new Error(value.message || value.error || "\u7F51\u7EDC\u641C\u7D22\u914D\u7F6E\u672A\u4FDD\u5B58");
+  return value;
+}
+function WebSearchPanel() {
+  const [config, setConfig] = useState6(null), [keys, setKeys] = useState6({}), [busy, setBusy] = useState6(false), [notice, setNotice] = useState6(""), [error, setError] = useState6("");
+  const reload = () => {
+    webSearchRequest().then((value) => {
+      setConfig(value);
+      setKeys({});
+    }).catch((err) => setError(err.message));
+  };
+  useEffect7(() => {
+    reload();
+  }, []);
+  const save = async (provider, select) => {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const value = await webSearchRequest({ provider, ...keys[provider] !== void 0 ? { apiKey: keys[provider] } : {}, select });
+      setConfig(value);
+      setKeys((previous) => ({ ...previous, [provider]: "" }));
+      setNotice(select ? `\u5DF2\u9009\u7528 ${providerLabels[provider] || provider}\u3002` : `${providerLabels[provider] || provider} \u5BC6\u94A5\u5DF2\u4FDD\u5B58\uFF08\u4E0D\u56DE\u663E\uFF09\u3002`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rateText = (row) => row.configured ? `\u672C\u5206\u949F ${row.rate.used}/${row.rate.max} \u6B21${row.rate.waiting > 0 ? `\uFF0C${row.rate.waiting} \u4E2A\u8BF7\u6C42\u5728\u7B49\u5F85\u7A97\u53E3` : ""}` : "\u672A\u914D\u7F6E\u5BC6\u94A5\uFF0C\u5DE5\u5177\u5177\u540D\u4E0D\u53EF\u7528";
+  return h3(
+    "section",
+    { "data-web-search-settings": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h3("h2", { style: { fontSize: 20, fontWeight: 600 } }, "\u7F51\u7EDC\u641C\u7D22"),
+    h3("p", { style: { marginTop: 8, color: "var(--ds-text-muted)" } }, "\u641C\u7D22\u8BCD\u5148\u7ECF\u4F60\u786E\u8BA4\u624D\u53D1\u5F80\u6240\u9009\u670D\u52A1\u5546\uFF1B\u5BC6\u94A5\u4FDD\u5B58\u5728\u672C\u673A\u51ED\u636E\u4FDD\u7BA1\uFF0C\u4E0D\u56DE\u663E\u3001\u4E0D\u843D\u65E5\u5FD7\u3002\u641C\u7D22\u7ED3\u679C\u6765\u81EA\u516C\u5F00\u7F51\u9875\uFF0C\u672A\u7ECF\u6838\u5B9E\u3002"),
+    notice && h3("p", { role: "status", style: { marginTop: 12 } }, notice),
+    error && h3("p", { role: "alert", style: { marginTop: 12, color: "var(--ds-danger)" } }, error),
+    !config ? h3("p", { style: { marginTop: 12, color: "var(--ds-text-muted)" } }, "\u6B63\u5728\u8BFB\u53D6\u7F51\u7EDC\u641C\u7D22\u72B6\u6001\u2026") : h3(
+      React3.Fragment,
+      null,
+      ["brave", "tavily"].map((provider) => {
+        const row = (config.providers || []).find((item) => item.name === provider) || { configured: false, rate: { used: 0, max: 30, waiting: 0 } };
+        return h3(
+          "div",
+          { key: provider, style: { marginTop: 16, display: "flex", flexDirection: "column", gap: 8 } },
+          h3(
+            "label",
+            { style: { display: "flex", alignItems: "center", gap: 8 } },
+            h3("input", { type: "radio", name: "web-search-provider", "aria-label": `\u9009\u7528 ${providerLabels[provider]}`, checked: config.provider === provider, disabled: busy || !row.configured, onChange: () => {
+              void save(provider, true);
+            } }),
+            h3("strong", null, providerLabels[provider]),
+            h3("span", { style: { color: "var(--ds-text-muted)", fontSize: 12 } }, row.configured ? "\u5DF2\u914D\u7F6E \xB7 " + rateText(row) : rateText(row))
+          ),
+          h3(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "center" } },
+            h3("input", { type: "password", "aria-label": `${providerLabels[provider]} API \u5BC6\u94A5`, placeholder: row.configured ? "\u5DF2\u4FDD\u5B58\uFF08\u8F93\u5165\u65B0\u503C\u53EF\u66FF\u6362\uFF09" : "\u8F93\u5165 API \u5BC6\u94A5", value: keys[provider] || "", autoComplete: "off", style: { ...control, flex: 1 }, onChange: (event) => setKeys((previous) => ({ ...previous, [provider]: event.target.value })) }),
+            h3("button", { type: "button", style: control, disabled: busy || !(keys[provider] || "").trim(), onClick: () => {
+              void save(provider, false);
+            } }, "\u4FDD\u5B58\u5BC6\u94A5")
+          )
+        );
+      })
+    )
+  );
 }
 var privacyUrl = "/v1/dsh/plugin-api/api/juscite-workspace/privacy/";
 var privacyMessages = {

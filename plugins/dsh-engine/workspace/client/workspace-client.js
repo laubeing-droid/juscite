@@ -158,7 +158,7 @@ import { Recording } from './voice/audio.ts'
                 : h('input', { 'aria-label': key === 'license' ? (draft.role === '执业律师' ? '执业证号' : draft.role === '实习律师' ? '实习证号' : '工作证号') : labels[key], value: draft[key], style: control, type: key === 'email' ? 'email' : 'text', onChange: e => setDraft({ ...draft, [key]: e.target.value }) })))),
           h('p', { style: { marginTop: 16, color: 'var(--ds-text-muted)' } }, '身份决定称谓与证号标签。资料保存在本机；文书生成使用最新资料，可在具体文书中明确覆盖。'),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
-            h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))), h(AccessPanel))
+            h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))), h(WebSearchPanel), h(AccessPanel))
   }
   function Identity() {
     const [profile, setProfile] = useState(null)
@@ -168,6 +168,47 @@ import { Recording } from './voice/audio.ts'
       return () => { live = false; window.removeEventListener(eventName, changed) }
     }, [])
     return profile?.name ? h('div', { style: { fontSize: 12, color: 'var(--ds-text-muted)', maxWidth: 220 }, title: profile.firm }, [profile.name, profile.firm, profile.city].filter(Boolean).join(' · ')) : null
+  }
+  /* P05-W21：网络搜索配置小区块（A1247）：两 provider 单独密钥（keychain 值不
+     回显）、选用单选、限流等待/真实来源状态展示。放现有设置面板，不新增页面 slot。 */
+  const webSearchUrl = '/v1/dsh/plugin-api/api/juscite-workspace/websearch/config'
+  const providerLabels = { brave: 'Brave Search', tavily: 'Tavily' }
+  async function webSearchRequest(body) {
+    const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(webSearchUrl, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(r.body)
+    if (!r.ok || value.ok === false) throw new Error(value.message || value.error || '网络搜索配置未保存')
+    return value
+  }
+  function WebSearchPanel() {
+    const [config, setConfig] = useState(null), [keys, setKeys] = useState({}), [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState('')
+    const reload = () => { webSearchRequest().then(value => { setConfig(value); setKeys({}) }).catch(err => setError(err.message)) }
+    useEffect(() => { reload() }, [])
+    const save = async (provider, select) => {
+      setBusy(true); setNotice(''); setError('')
+      try {
+        const value = await webSearchRequest({ provider, ...(keys[provider] !== undefined ? { apiKey: keys[provider] } : {}), select })
+        setConfig(value); setKeys(previous => ({ ...previous, [provider]: '' }))
+        setNotice(select ? `已选用 ${providerLabels[provider] || provider}。` : `${providerLabels[provider] || provider} 密钥已保存（不回显）。`)
+      } catch (err) { setError(err.message) } finally { setBusy(false) }
+    }
+    const rateText = row => row.configured ? `本分钟 ${row.rate.used}/${row.rate.max} 次${row.rate.waiting > 0 ? `，${row.rate.waiting} 个请求在等待窗口` : ''}` : '未配置密钥，工具具名不可用'
+    return h('section', { 'data-web-search-settings': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '网络搜索'),
+      h('p', { style: { marginTop: 8, color: 'var(--ds-text-muted)' } }, '搜索词先经你确认才发往所选服务商；密钥保存在本机凭据保管，不回显、不落日志。搜索结果来自公开网页，未经核实。'),
+      notice && h('p', { role: 'status', style: { marginTop: 12 } }, notice),
+      error && h('p', { role: 'alert', style: { marginTop: 12, color: 'var(--ds-danger)' } }, error),
+      !config ? h('p', { style: { marginTop: 12, color: 'var(--ds-text-muted)' } }, '正在读取网络搜索状态…')
+        : h(React.Fragment, null,
+          ['brave', 'tavily'].map(provider => {
+            const row = (config.providers || []).find(item => item.name === provider) || { configured: false, rate: { used: 0, max: 30, waiting: 0 } }
+            return h('div', { key: provider, style: { marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 } },
+              h('label', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                h('input', { type: 'radio', name: 'web-search-provider', 'aria-label': `选用 ${providerLabels[provider]}`, checked: config.provider === provider, disabled: busy || !row.configured, onChange: () => { void save(provider, true) } }),
+                h('strong', null, providerLabels[provider]), h('span', { style: { color: 'var(--ds-text-muted)', fontSize: 12 } }, row.configured ? '已配置 · ' + rateText(row) : rateText(row))),
+              h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                h('input', { type: 'password', 'aria-label': `${providerLabels[provider]} API 密钥`, placeholder: row.configured ? '已保存（输入新值可替换）' : '输入 API 密钥', value: keys[provider] || '', autoComplete: 'off', style: { ...control, flex: 1 }, onChange: event => setKeys(previous => ({ ...previous, [provider]: event.target.value })) }),
+                h('button', { type: 'button', style: control, disabled: busy || !(keys[provider] || '').trim(), onClick: () => { void save(provider, false) } }, '保存密钥')))
+          })))
   }
   const privacyUrl = '/v1/dsh/plugin-api/api/juscite-workspace/privacy/'
   const privacyMessages = {

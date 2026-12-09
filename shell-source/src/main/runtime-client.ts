@@ -137,7 +137,7 @@ interface SupervisorOptions {
    * snapshot would capture ciphertext and fail the provider with 401).
    * Values travel ONLY in the child process environment - never logged.
    */
-  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string; imageInput?: boolean };
+  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string; imageInput?: boolean; searchMode?: string };
   /**
    * 批2-03（issue #14）壳↔runtime 密文桥：父子 IPC 消息 handler。在位时子进程
    * 以第 4 stdio 通道 'ipc' spawn（缺省保持原三通道，spawn 形态不变），本类只
@@ -408,6 +408,8 @@ export class RuntimeSupervisor {
       providerEnv.JUSCITE_BASE_URL = prov.baseUrl || '';
       providerEnv.JUSCITE_MODEL = prov.model || '';
       providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat || '';
+      // P05-W21（A0625）：网络搜索档位（Off 缺省；provider-native/existing-tool）。
+      providerEnv.JUSCITE_SEARCH_MODE = prov.searchMode || '';
       const manifestPath = this.options.pluginsManifestPath?.();
       if (manifestPath) providerEnv.JUSCITE_PLUGINS_MANIFEST = manifestPath;
       providerEnv.LCA_RELEASE_CHANNEL = this.options.anonymizerReleaseChannel?.() || '';
