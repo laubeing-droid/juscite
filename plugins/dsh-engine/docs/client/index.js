@@ -426,6 +426,103 @@ function renderPlainLanguageAction({ busy, hasCurrent, plain, onPlain, onExplain
     plain.result && h("p", { className: "jd-muted" }, "\u6D3E\u751F\u6587\u6863 " + plain.result.derivedId + " \xB7 \u539F\u4EF6 " + plain.result.canonicalId + "@r" + plain.result.canonicalRevision + " \u672A\u6539\u52A8")
   );
 }
+var COMPLIANCE_METHOD_STEPS = {
+  "hiring-review": [["jurisdiction", "Step1 \u6CD5\u57DF"], ["classification", "Step2 \u5206\u7C7B"], ["covenants", "Step3 \u9650\u5236\u6027\u6761\u6B3E"], ["requirements", "Step4 \u6CD5\u57DF\u4E13\u9879"], ["letter", "Step5 \u4FE1\u51FD\u5185\u5BB9"]],
+  "policy-drafting": [["core", "\u6838\u5FC3\u653F\u7B56"], ["supplements", "\u5730\u533A\u8865\u5145\uFF08\u4EC5\u5DEE\u5F02\uFF09"], ["cross-check", "\u4EA4\u53C9\u6838\u5BF9"]],
+  "pia": [["trigger", "Step0 \u662F\u5426\u9700\u8981 PIA"], ["writing", "PIA \u64B0\u5199\uFF08house format/\u98CE\u9669\u8D28\u91CF\uFF09"], ["gate", "\u7ED3\u8BBA\u4E0E DPIA \u95F8"]]
+};
+var COMPLIANCE_METHOD_HINT = {
+  "hiring-review": "\u4E94\u6B65\u5404\u51FA covered/unknown/not_applicable \u5E76\u4FDD\u5206\u6BCD\uFF1B\u4E0D\u56E0\u603B\u90E8\u6216\u6A21\u677F\u81EA\u52A8\u52A0 at-will\uFF0C\u6761\u6B3E\u6CD5\u57DF\u51B2\u7A81\u72EC\u7ACB\u6807\u5F85\u6838\uFF1B\u672A\u63D0\u4F9B\u80CC\u666F\u8C03\u67E5\u8D44\u6599\u4E0D\u5BA3\u79F0\u5408\u89C4\u3002",
+  "policy-drafting": "\u6838\u5FC3\u4E00\u4EFD\u3001\u8865\u5145\u4EC5\u5DEE\u5F02\u3001\u5185\u90E8\u8D77\u8349\u6CE8\u5355\u72EC\u4EA4\u4ED8\uFF1B\u793A\u4F8B\u4E0D\u6784\u6210\u300C\u65E0\u5730\u533A\u5DEE\u5F02\u300D\u7684\u786E\u5B9A\u89C4\u5219\uFF0C\u4E0D\u786C\u642C\u5DDE\u8868\uFF1B\u6838\u5FC3\u4FEE\u6539\u540E\u8865\u5145\u4EA4\u53C9\u5F15\u7528\u987B\u53EF\u56DE\u67E5\u3002",
+  "pia": "\u5185\u90E8 PIA \u4E0D\u542B\u76D1\u7BA1\u6B63\u5F0F DPIA\uFF1B\u8BF7\u6C42\u76D1\u7BA1 DPIA \u65F6\u6307\u51FA\u7F3A\u5177\u4F53\u76D1\u7BA1\u8868/\u5B57\u6BB5\u5E76\u7EE7\u7EED\u6309\u5177\u540D\u8981\u6C42\u751F\u6210\u5B8C\u6574\u8349\u7A3F\uFF0C\u4E0D\u628A\u5185\u90E8\u6A21\u677F\u6807\u6B63\u5F0F\u901A\u8FC7\uFF1B\u4E0A\u6E38\u653F\u7B56\u63A8\u8FDB\u540E\u65E7 PIA \u6807\u8FC7\u65F6\u3002"
+};
+function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest }) {
+  const manifest = form.manifest;
+  const steps = COMPLIANCE_METHOD_STEPS[form.method] || [];
+  const unknownSteps = steps.filter(([id]) => (form.steps[id] || "unknown") === "unknown").map(([, label]) => label);
+  const kindRows = [["pia", "\u5185\u90E8 PIA"], ["policy_core", "\u6838\u5FC3\u653F\u7B56"], ["policy_supplements", "\u5730\u533A\u8865\u5145"]].map(([key, label]) => ({ key, label, rows: manifest ? manifest.manifest[key] : [] }));
+  const statusLabel = { draft: "\u8349\u7A3F", pending_signature: "\u5F85\u7B7E", registered: "\u5DF2\u767B\u8BB0", sent: "\u5DF2\u53D1\u9001" };
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u5408\u89C4\u5BA1\u67E5" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u5408\u89C4\u5BA1\u67E5\u65B9\u6CD5"),
+      h("p", { className: "jd-muted" }, "\u5165\u804C\u5BA1\u67E5\u4E94\u6B65/\u653F\u7B56\u8D77\u8349\u4E09\u5C42/\u5185\u90E8 PIA\uFF1A\u65B9\u6CD5\u6267\u884C\u5728\u6A21\u578B\u4F1A\u8BDD\u5B8C\u6210\uFF0C\u6B64\u5904\u767B\u8BB0\u5BA1\u67E5\u72B6\u6001\u4E0E\u7F3A\u9879\u5E76\u8BFB\u53D6\u6210\u5957\u4EA7\u7269 manifest\uFF08\u540C\u7248\u672C\u5BF9\u8D26\uFF09\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h(
+          "select",
+          { value: form.method, disabled: busy, "aria-label": "\u5408\u89C4\u65B9\u6CD5", onChange: (event) => onForm({ method: event.target.value, steps: {}, unverified_jurisdictions: form.unverified_jurisdictions, manifest: null }) },
+          [["hiring-review", "\u5165\u804C\u5BA1\u67E5\uFF08\u4E94\u6B65\uFF09"], ["policy-drafting", "\u653F\u7B56\u8D77\u8349\uFF08\u4E09\u5C42\uFF09"], ["pia", "\u5185\u90E8 PIA"]].map(([value, label]) => h("option", { value, key: value }, label))
+        ),
+        h("button", { type: "button", disabled: busy || !hasCurrent, onClick: onLoadManifest }, "\u8BFB\u53D6\u6210\u5957\u4EA7\u7269 manifest")
+      )
+    ),
+    !hasCurrent && h("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u6587\u4E66\u518D\u8BFB\u53D6 manifest\uFF08\u6210\u5957\u4EA7\u7269\u6309\u6765\u6E90\u6587\u4E66\u7248\u672C\u5BF9\u8D26\uFF09\u3002"),
+    h("p", { className: "jd-muted" }, COMPLIANCE_METHOD_HINT[form.method] || ""),
+    steps.map(([id, label]) => h(
+      "div",
+      { className: "jd-actions", key: id },
+      h(
+        "label",
+        null,
+        label + " ",
+        h(
+          "select",
+          { value: form.steps[id] || "unknown", disabled: busy, "aria-label": label + " \u72B6\u6001", onChange: (event) => onForm({ ...form, steps: { ...form.steps, [id]: event.target.value } }) },
+          [["covered", "covered"], ["unknown", "unknown"], ["not_applicable", "not_applicable"]].map(([value, text]) => h("option", { value, key: value }, text))
+        )
+      )
+    )),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h("input", { type: "text", value: form.unverified_jurisdictions, disabled: busy, placeholder: "\u672A\u6838\u5730\u533A\uFF08\u9017\u53F7\u5206\u9694\uFF0C\u660E\u5217\u4E0D\u9759\u9ED8\uFF09", "aria-label": "\u672A\u6838\u5730\u533A", style: { width: 260 }, onChange: (event) => onForm({ ...form, unverified_jurisdictions: event.target.value }) })
+    ),
+    unknownSteps.length > 0 && h("p", { className: "jd-muted" }, "\u7F3A\u9879\uFF08unknown\uFF09\uFF1A" + unknownSteps.join("\u3001") + "\u2014\u2014unknown \u4E0D\u5F97\u9759\u9ED8\u53D8 covered\u3002"),
+    manifest && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u6765\u6E90 " + manifest.review_id + " \xB7 \u5F53\u524D r" + manifest.current_revision + " \xB7 \u6210\u5957\u540C\u7248\u672C\uFF1A" + (manifest.same_revision ? "\u662F" : "\u5426\uFF08\u4EA7\u7269\u7248\u672C\u4E0D\u4E00\u81F4\uFF09") + " \xB7 \u5185\u90E8\u610F\u89C1\u5206\u79BB\uFF1A" + (manifest.separation_ok ? "\u901A\u8FC7" : "\u5931\u8D25\uFF08\u89C1\u4E0B\uFF09")),
+      manifest.stale_ids.length > 0 && h("p", { className: "jd-error", role: "alert" }, "\u8FC7\u65F6\u4EA7\u7269\uFF08\u4E0A\u6E38\u5DF2\u63A8\u8FDB\uFF09\uFF1A" + manifest.stale_ids.join("\u3001")),
+      manifest.separation_checks.filter((row) => !row.internal_notes_separated).map((row) => h("p", { className: "jd-error", key: row.delivery_id, role: "alert" }, "\u5185\u90E8\u610F\u89C1\u6DF7\u5165\u5458\u5DE5\u6B63\u6587\uFF1A" + row.delivery_id + " \u2192 " + row.document_id)),
+      kindRows.map((group) => h(
+        "div",
+        { key: group.key },
+        h("h2", null, group.label + " ", h("span", null, group.rows.length)),
+        !group.rows.length && h("p", { className: "jd-muted" }, "\u6682\u65E0\u3002"),
+        group.rows.map((row) => h(
+          "p",
+          { className: "jd-muted", key: row.id },
+          row.id + " \xB7 " + (statusLabel[row.status] || row.status) + " \xB7 \u6765\u6E90 r" + row.review_revision + (row.stale ? "\uFF08\u8FC7\u65F6\uFF1A\u4E0A\u6E38\u5DF2\u63A8\u8FDB r" + manifest.current_revision + "\uFF09" : "") + (row.document_id ? " \xB7 \u6587\u4E66 " + row.document_id : "") + (row.conditions.length > 0 ? " \xB7 \u6761\u4EF6 " + row.conditions.length + " \u9879" : "") + (row.has_internal_notes ? " \xB7 \u542B\u5185\u90E8\u610F\u89C1\uFF08\u4E0D\u5916\u53D1\uFF09" : "")
+        ))
+      )),
+      manifest.manifest.internal_notes.length > 0 && h(
+        "div",
+        null,
+        h("h2", null, "\u5185\u90E8\u610F\u89C1\uFF08\u5355\u72EC\u6210\u5217\uFF0C\u4E0D\u6DF7\u5458\u5DE5\u6B63\u6587\uFF09", h("span", null, manifest.manifest.internal_notes.length)),
+        manifest.manifest.internal_notes.map((row) => h(
+          "p",
+          { className: "jd-muted", key: row.delivery_id },
+          row.delivery_id + "\uFF08" + row.kind + "\uFF09\uFF1A" + row.internal_notes.slice(0, 80)
+        ))
+      ),
+      manifest.manifest.conditions.length > 0 && h(
+        "div",
+        null,
+        h("h2", null, "\u6761\u4EF6\u8868", h("span", null, manifest.manifest.conditions.length)),
+        manifest.manifest.conditions.map((row) => h(
+          "p",
+          { className: "jd-muted", key: row.delivery_id },
+          row.delivery_id + "\uFF1A" + row.items.map((item) => (item.item || "") + " [" + (item.status || "gap") + (item.owner ? " \xB7 " + item.owner : "") + "]").join("\uFF1B")
+        ))
+      )
+    )
+  );
+}
 function DocsPage({ onAskAgent } = {}) {
   const [agentRequest, setAgentRequest] = useState("");
   const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(""), [current, setCurrent] = useState(null);
@@ -443,6 +540,7 @@ function DocsPage({ onAskAgent } = {}) {
   const [trans, setTrans] = useState({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
   const [deliveryForm, setDeliveryForm] = useState({ kind: "stakeholder-summary", audience: "", channel: "email", text: "" }), [deliveries, setDeliveries] = useState([]), [reconcileResult, setReconcileResult] = useState(null);
   const [plain, setPlain] = useState({ audience: "", explanation: "", result: null });
+  const [compliance, setCompliance] = useState({ method: "hiring-review", steps: {}, unverified_jurisdictions: "", manifest: null });
   const [downloadAs, setDownloadAs] = useState("");
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
@@ -569,6 +667,11 @@ function DocsPage({ onAskAgent } = {}) {
     await refresh();
     if (alive.current) setPlain((state) => ({ ...state, result: { derivedId: result.derived.id, canonicalId: result.canonical.id, canonicalRevision: result.canonical.revision } }));
     if (alive.current) setNotice("\u5DF2\u767B\u8BB0\u767D\u8BDD\u89E3\u91CA\u6D3E\u751F\u6587\u6863 \xB7 \u539F\u4EF6 r" + result.canonical.revision + " \u672A\u6539\u52A8 \xB7 " + result.derived.id);
+  });
+  const loadComplianceManifest = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const result = await api("review-deliveries/compliance-manifest?review_id=" + encodeURIComponent(documentRef.current.id));
+    if (alive.current) setCompliance((state) => ({ ...state, manifest: result }));
   });
   async function save() {
     if (!editor.current || !documentRef.current) return;
@@ -1190,6 +1293,8 @@ function DocsPage({ onAskAgent } = {}) {
     // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
     renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode2, row) => act(() => registerDelivery(mode2, row)), onReconcile: (row) => act(() => reconcileDelivery(row)), onSend: (row) => act(() => sendDelivery(row)), deliveries, reconcileResult }),
     renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
+    // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
+    renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
     h(
       "div",
       { className: "jd-workspace" },
@@ -1223,7 +1328,7 @@ function DocsPage({ onAskAgent } = {}) {
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

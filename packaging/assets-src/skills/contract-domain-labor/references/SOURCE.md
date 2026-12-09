@@ -22,3 +22,25 @@
 - 结构化状态落点：`plugins/dsh-engine/cases/investigations.js`（A0332）、
   `plugins/dsh-engine/cases/nonlit.js` mountNonlit 扩张子记录（A0334）；登记另见
   `plugins/dsh-engine/PROVENANCE.md` P02-W14 节。
+
+---
+
+## P02-W59 补记（2026-12-10）
+
+- 复制件追加：
+  - `hiring-review.md` ← 原路径
+    `employment-legal/skills/hiring-review/SKILL.md`（成员 A0329 入职审查）。
+  - `policy-drafting.md` ← 原路径
+    `employment-legal/skills/policy-drafting/SKILL.md`（成员 A0330 政策起草州补丁分层）。
+  两者同上仓锚 `4a6c651889c9`（本包开工时实跑 `git rev-parse HEAD` 复核一致）。
+- 改了什么（两件同法）：
+  1. frontmatter 加 `user-invocable: false`（references 由宿主技能加载，不单独触发）；
+  2. frontmatter 之后、正文之前插 P02-W59 Juscite 适配注记（blockquote）：来源仓库/
+     commit/原路径/改动说明＋名词映射（实践级上下文→本技能目录与主审查技能、出件→docs
+     插件文书、研究连接器→本仓引证核验面）＋待核标注（法域表与各国静态法描述
+     [TO VERIFY / 待核]，未经当前核验不作法律判断）＋五步 covered/unknown/not_applicable
+     保分母（hiring）＋不因总部或模板自动加 at-will（hiring）＋三层纪律/州表示例非规则/
+     免责声明非普适/交叉引用可回查（policy）。**其余正文逐字保留**（本包核验脚本
+     VERBATIM-ALL-PASSED：目标正文与源正文逐字节一致）。
+- `LICENSE.txt`（Apache-2.0，P02-W14 已置）原样保留；产品代码落点与登记另见
+  `plugins/dsh-engine/PROVENANCE.md` P02-W59 节。

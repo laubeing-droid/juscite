@@ -267,6 +267,68 @@
       h('textarea', { value: plain.explanation, rows: 3, disabled: busy || !hasCurrent, 'aria-label': '白话解释文本', placeholder: '解释文本（模型会话产出后粘贴；取不到条文原文时标待核，不凭记忆补内容）', style: { width: '100%', font: 'inherit' }, onChange: event => onPlain({ ...plain, explanation: event.target.value }) }),
       plain.result && h('p', { className: 'jd-muted' }, '派生文档 ' + plain.result.derivedId + ' · 原件 ' + plain.result.canonicalId + '@r' + plain.result.canonicalRevision + ' 未改动'))
   }
+  // P02-W59 A0329/A0330/A0336：合规审查面板（导出面）——方法选择（入职/政策/PIA）→
+  // 审查状态与缺项（五步/三层/gate 各出 covered/unknown/not_applicable，unknown 缺项
+  // 与未核地区明列，DPIA 边界提示）→ 成套产物入口（review-deliveries/compliance-
+  // manifest：PIA/内部意见/条件表分列 + 同版本对账 + 上游推进后 stale 标注）。状态/
+  // 动作在 DocsPage，此处纯渲染（沿 renderReviewDeliveryPanel 同款）。只新增函数。
+  const COMPLIANCE_METHOD_STEPS = {
+    'hiring-review': [['jurisdiction', 'Step1 法域'], ['classification', 'Step2 分类'], ['covenants', 'Step3 限制性条款'], ['requirements', 'Step4 法域专项'], ['letter', 'Step5 信函内容']],
+    'policy-drafting': [['core', '核心政策'], ['supplements', '地区补充（仅差异）'], ['cross-check', '交叉核对']],
+    'pia': [['trigger', 'Step0 是否需要 PIA'], ['writing', 'PIA 撰写（house format/风险质量）'], ['gate', '结论与 DPIA 闸']],
+  }
+  const COMPLIANCE_METHOD_HINT = {
+    'hiring-review': '五步各出 covered/unknown/not_applicable 并保分母；不因总部或模板自动加 at-will，条款法域冲突独立标待核；未提供背景调查资料不宣称合规。',
+    'policy-drafting': '核心一份、补充仅差异、内部起草注单独交付；示例不构成「无地区差异」的确定规则，不硬搬州表；核心修改后补充交叉引用须可回查。',
+    'pia': '内部 PIA 不含监管正式 DPIA；请求监管 DPIA 时指出缺具体监管表/字段并继续按具名要求生成完整草稿，不把内部模板标正式通过；上游政策推进后旧 PIA 标过时。',
+  }
+  function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest }) {
+    const manifest = form.manifest
+    const steps = COMPLIANCE_METHOD_STEPS[form.method] || []
+    const unknownSteps = steps.filter(([id]) => (form.steps[id] || 'unknown') === 'unknown').map(([, label]) => label)
+    const kindRows = [['pia', '内部 PIA'], ['policy_core', '核心政策'], ['policy_supplements', '地区补充']].map(([key, label]) => ({ key, label, rows: manifest ? manifest.manifest[key] : [] }))
+    const statusLabel = { draft: '草稿', pending_signature: '待签', registered: '已登记', sent: '已发送' }
+    return h('section', { className: 'jd-stage', 'aria-label': '合规审查' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '合规审查方法'),
+        h('p', { className: 'jd-muted' }, '入职审查五步/政策起草三层/内部 PIA：方法执行在模型会话完成，此处登记审查状态与缺项并读取成套产物 manifest（同版本对账）。'),
+        h('div', { className: 'jd-actions' },
+          h('select', { value: form.method, disabled: busy, 'aria-label': '合规方法', onChange: event => onForm({ method: event.target.value, steps: {}, unverified_jurisdictions: form.unverified_jurisdictions, manifest: null }) },
+            [['hiring-review', '入职审查（五步）'], ['policy-drafting', '政策起草（三层）'], ['pia', '内部 PIA']].map(([value, label]) => h('option', { value, key: value }, label))),
+          h('button', { type: 'button', disabled: busy || !hasCurrent, onClick: onLoadManifest }, '读取成套产物 manifest'))),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再读取 manifest（成套产物按来源文书版本对账）。'),
+      h('p', { className: 'jd-muted' }, COMPLIANCE_METHOD_HINT[form.method] || ''),
+      steps.map(([id, label]) => h('div', { className: 'jd-actions', key: id },
+        h('label', null, label + ' ',
+          h('select', { value: form.steps[id] || 'unknown', disabled: busy, 'aria-label': label + ' 状态', onChange: event => onForm({ ...form, steps: { ...form.steps, [id]: event.target.value } }) },
+            [['covered', 'covered'], ['unknown', 'unknown'], ['not_applicable', 'not_applicable']].map(([value, text]) => h('option', { value, key: value }, text)))))),
+      h('div', { className: 'jd-actions' },
+        h('input', { type: 'text', value: form.unverified_jurisdictions, disabled: busy, placeholder: '未核地区（逗号分隔，明列不静默）', 'aria-label': '未核地区', style: { width: 260 }, onChange: event => onForm({ ...form, unverified_jurisdictions: event.target.value }) })),
+      unknownSteps.length > 0 && h('p', { className: 'jd-muted' }, '缺项（unknown）：' + unknownSteps.join('、') + '——unknown 不得静默变 covered。'),
+      manifest && h('div', null,
+        h('p', { className: 'jd-muted' }, '来源 ' + manifest.review_id + ' · 当前 r' + manifest.current_revision
+          + ' · 成套同版本：' + (manifest.same_revision ? '是' : '否（产物版本不一致）')
+          + ' · 内部意见分离：' + (manifest.separation_ok ? '通过' : '失败（见下）')),
+        manifest.stale_ids.length > 0 && h('p', { className: 'jd-error', role: 'alert' }, '过时产物（上游已推进）：' + manifest.stale_ids.join('、')),
+        manifest.separation_checks.filter(row => !row.internal_notes_separated).map(row =>
+          h('p', { className: 'jd-error', key: row.delivery_id, role: 'alert' }, '内部意见混入员工正文：' + row.delivery_id + ' → ' + row.document_id)),
+        kindRows.map(group => h('div', { key: group.key },
+          h('h2', null, group.label + ' ', h('span', null, group.rows.length)),
+          !group.rows.length && h('p', { className: 'jd-muted' }, '暂无。'),
+          group.rows.map(row => h('p', { className: 'jd-muted', key: row.id },
+            row.id + ' · ' + (statusLabel[row.status] || row.status) + ' · 来源 r' + row.review_revision
+              + (row.stale ? '（过时：上游已推进 r' + manifest.current_revision + '）' : '')
+              + (row.document_id ? ' · 文书 ' + row.document_id : '')
+              + (row.conditions.length > 0 ? ' · 条件 ' + row.conditions.length + ' 项' : '')
+              + (row.has_internal_notes ? ' · 含内部意见（不外发）' : ''))))),
+        manifest.manifest.internal_notes.length > 0 && h('div', null,
+          h('h2', null, '内部意见（单独成列，不混员工正文）', h('span', null, manifest.manifest.internal_notes.length)),
+          manifest.manifest.internal_notes.map(row => h('p', { className: 'jd-muted', key: row.delivery_id },
+            row.delivery_id + '（' + row.kind + '）：' + row.internal_notes.slice(0, 80)))),
+        manifest.manifest.conditions.length > 0 && h('div', null,
+          h('h2', null, '条件表', h('span', null, manifest.manifest.conditions.length)),
+          manifest.manifest.conditions.map(row => h('p', { className: 'jd-muted', key: row.delivery_id },
+            row.delivery_id + '：' + row.items.map(item => (item.item || '') + ' [' + (item.status || 'gap') + (item.owner ? ' · ' + item.owner : '') + ']').join('；'))))))
+  }
   function DocsPage({ onAskAgent } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
@@ -291,6 +353,8 @@
     // P02-W09：文书交付（快照/待签/登记/核销/已发送）+ 白话解释派生状态。
     const [deliveryForm, setDeliveryForm] = useState({ kind: 'stakeholder-summary', audience: '', channel: 'email', text: '' }), [deliveries, setDeliveries] = useState([]), [reconcileResult, setReconcileResult] = useState(null)
     const [plain, setPlain] = useState({ audience: '', explanation: '', result: null })
+    // P02-W59：合规审查面板（方法/步骤三态/未核地区/成套产物 manifest）状态。
+    const [compliance, setCompliance] = useState({ method: 'hiring-review', steps: {}, unverified_jurisdictions: '', manifest: null })
     const [downloadAs, setDownloadAs] = useState('')
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
@@ -389,6 +453,12 @@
       await refresh()
       if (alive.current) setPlain(state => ({ ...state, result: { derivedId: result.derived.id, canonicalId: result.canonical.id, canonicalRevision: result.canonical.revision } }))
       if (alive.current) setNotice('已登记白话解释派生文档 · 原件 r' + result.canonical.revision + ' 未改动 · ' + result.derived.id)
+    })
+    // P02-W59：合规成套产物 manifest 读取（/review-deliveries/compliance-manifest，GET）。
+    const loadComplianceManifest = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setCompliance(state => ({ ...state, manifest: result }))
     })
     async function save() {
       if (!editor.current || !documentRef.current) return
@@ -765,6 +835,8 @@
       // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
       renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode, row) => act(() => registerDelivery(mode, row)), onReconcile: row => act(() => reconcileDelivery(row)), onSend: row => act(() => sendDelivery(row)), deliveries, reconcileResult }),
       renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
+      // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
+      renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
@@ -781,7 +853,7 @@
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

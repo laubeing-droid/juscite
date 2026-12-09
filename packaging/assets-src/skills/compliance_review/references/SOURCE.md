@@ -18,3 +18,22 @@
 - 结构化状态落点：`plugins/dsh-engine/cases/data-rights.js`（A0337 请求/逐系统
   登记/豁免状态机/三成品函数，草稿走现 mail drafts/save）；登记另见
   `plugins/dsh-engine/PROVENANCE.md` P02-W14 节。
+
+---
+
+## P02-W59 补记（2026-12-10）
+
+- 复制件追加：`pia-generation.md` ← 原路径
+  `privacy-legal/skills/pia-generation/SKILL.md`（成员 A0336 PIA 生成；283 行完整迁入）。
+  同上仓锚 `4a6c651889c9`（本包开工时实跑 `git rev-parse HEAD` 复核一致）。
+- 改了什么：
+  1. frontmatter 加 `user-invocable: false`；
+  2. frontmatter 之后、正文之前插 P02-W59 Juscite 适配注记（blockquote）：来源仓库/
+     commit/原路径/改动说明＋上游版本对账落 review-deliveries 合规 manifest（上游政策
+     推进→旧 PIA 标 stale 不静默保留；severity floor：高风险 triage 不得无解释降为低或
+     approved）＋无 seed 用默认模板并注明、法律缺口保持可见＋「不含监管正式 DPIA」边界
+     原文保留（请求监管 DPIA 时指出缺具体监管表/字段并继续按具名要求生成完整草稿，
+     不把内部模板标正式通过）＋无 triage 时 Step 0 自行完成子检查。**其余正文逐字保留**
+     （本包核验脚本 VERBATIM-ALL-PASSED：目标正文与源正文逐字节一致）。
+- `LICENSE.txt`（Apache-2.0，P02-W14 已置）原样保留；产品代码落点与登记另见
+  `plugins/dsh-engine/PROVENANCE.md` P02-W59 节。

@@ -1662,3 +1662,205 @@ print('SKILL-ASSET-CHECKS-PASSED', sum(len(v) for v in checks.values()))
     catch (cleanup) { console.log('P02-W09 cleanup deferred (' + cleanup.code + '): ' + work); }
   }
 });
+
+
+// P02-W59 合规审查技能（入职审查/政策起草州补丁/PIA 生成）。技能资产关键节用 py -c
+// 读 references 三文件断言（检查入口口径：五步/三层/283 行边界）；assessPiaOutcome 与
+// complianceManifest node 直调确定性核销（severity floor/凭据/默认注明/分列/stale/分离）；
+// E2E 复用 P02-W09 review-deliveries 登记口径（deliverable 角色 + source_of=review:<id>@<rev>）
+// ＋上游推进后旧件 stale＋重启恢复一致；客户端源 esbuild 编译断言合规面板落生成面。
+section('P02-W59', '合规审查技能（五步/三层/PIA 边界关键节/PIA 结论核销/合规 manifest 同版本对账与分离核销/客户端面板编译）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { rmSync: rmTree } = await import('node:fs');
+  const SKILLS = join(repo, 'packaging', 'assets-src', 'skills');
+
+  // 一、技能资产方法关键节（py -c 读 references 三文件 + 域 SKILL 两节链接）。
+  const pyCheck = spawnSync('py', ['-X', 'utf8', '-c', `
+import io, sys
+SKILLS = r'''__SKILLS__'''
+checks = {
+  'contract-domain-labor/references/hiring-review.md': [
+    'Step 1: Jurisdiction', 'Step 2: Classification', 'Step 3: Restrictive covenants',
+    'Step 4: Jurisdiction-specific requirements', 'Step 5: Offer letter content',
+    'Never recommend adding at-will language to a non-US offer letter',
+    'Consequential-action gate', 'user-invocable: false', 'P02-W59',
+    '[TO VERIFY / 待核]', 'covered / unknown /', 'not_applicable',
+    'no compliance assertion without', '4a6c651889c97cc9140580363c73e0eb17379c2b'],
+  'contract-domain-labor/references/policy-drafting.md': [
+    '### Step 4: State supplements', 'Drafting Notes (internal', 'user-invocable: false',
+    'P02-W59', '[TO VERIFY / 待核]', 'not a determinative rule',
+    'does not make a handbook non-contractual', 'Cross-reference discipline',
+    'If the topic has no jurisdictional variance (dress code, say), skip this step.',
+    '| Topic | Variance |',
+    'reported as unknown', '4a6c651889c97cc9140580363c73e0eb17379c2b'],
+  'compliance_review/references/pia-generation.md': [
+    '## Step 0: Is a PIA needed?', '## Gate: submitting a DPIA to a regulator',
+    'Carry severity from upstream as a floor', '## Risk quality standards',
+    '## Privacy policy diff', "doesn't write a DPIA for a supervisory authority",
+    'user-invocable: false', 'P02-W59', 'flagged stale', '4a6c651889c97cc9140580363c73e0eb17379c2b'],
+  'contract-domain-labor/SKILL.md': [
+    'references/hiring-review.md', 'references/policy-drafting.md', '成套内部/正文分交付说明'],
+}
+bad = []
+for name, keys in checks.items():
+    text = io.open(SKILLS + '/' + name, encoding='utf-8').read()
+    for key in keys:
+        if key not in text:
+            bad.append(name + ' :: ' + key)
+if bad:
+    print('MISSING:', '; '.join(bad))
+    sys.exit(1)
+print('SKILL-ASSET-CHECKS-PASSED', sum(len(v) for v in checks.values()))
+`.replace('__SKILLS__', SKILLS)], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(pyCheck.status, 0, 'py -c 技能资产关键节检查失败: ' + (pyCheck.stderr || pyCheck.stdout));
+  assert.ok(pyCheck.stdout.includes('SKILL-ASSET-CHECKS-PASSED'), '关键节检查输出缺标记');
+
+  // 二、assessPiaOutcome 确定性核销（A0336：severity floor/完成凭据/缺 triage 默认注明）。
+  const delivery = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/review-delivery.js')).href);
+  const blocked = delivery.assessPiaOutcome({ triage_risk: 'high', mitigations: [{ item: '审计日志', status: 'planned' }, { item: 'DPA 核对', status: 'gap' }], conclusion: 'approved' });
+  assert.equal(blocked.verdict, 'blocked', '高风险+两未完成措施：PIA 不得无解释 approved');
+  assert.ok(blocked.note.includes('不得无解释'), 'blocked 给具名注记');
+  assert.ok(blocked.unverified.some(m => m.includes('severity floor')), 'unverified 给 severity floor 具名项');
+  const downgraded = delivery.assessPiaOutcome({ triage_risk: 'high', mitigations: [{ item: '审计日志', status: 'planned' }], conclusion: 'low', explanation: '上游 triage 范围已收窄（合成解释）' });
+  assert.equal(downgraded.verdict, 'downgraded-with-explanation', '降级附解释才放行（新版本说明变更）');
+  const noEvidence = delivery.assessPiaOutcome({ triage_risk: 'medium', mitigations: [{ item: '保留期核对', status: 'done' }], conclusion: 'approved' });
+  assert.ok(noEvidence.unverified.some(m => m.includes('缺完成凭据')), 'done 缺凭据具名：不按已完成核销');
+  assert.equal(noEvidence.verdict, 'blocked', '凭据缺失同样拦 approved');
+  const withEvidence = delivery.assessPiaOutcome({ triage_risk: 'medium', mitigations: [{ item: '保留期核对', status: 'done', evidence: '凭据#2026-1201（合成）' }], conclusion: 'approved' });
+  assert.equal(withEvidence.verdict, 'ok', '措施凭据加入后可 approved');
+  const noTriage = delivery.assessPiaOutcome({ mitigations: [], conclusion: 'changes-required' });
+  assert.ok(noTriage.defaults.length > 0 && noTriage.triage_risk.includes('unrated'), '缺 triage 默认并注明');
+  assert.equal(noTriage.verdict, 'ok', '不宣称 resolved 时不拦');
+
+  // 三、complianceManifest node 直调（独立库 + stub docs；分列/条件表/分离/stale/409）。
+  const work = join(repo, 'probes', 'out', 'abs-p02w59-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  let stubRevision = 1;
+  const registered = [];
+  const stubDocs = {
+    getDocument: id => {
+      const row = registered.find(item => item.id === id);
+      if (row) return row;
+      if (id === 'document-x') return { id, revision: stubRevision, title: '合规审查底稿（合成）', artifact_role: 'source', content: '' };
+      const e = new Error('来源审查/文书不存在: ' + id); e.docsStatus = 404; throw e;
+    },
+    createDocument: input => { const row = { id: 'registered-' + (registered.length + 1), revision: 1, ...input }; registered.push(row); return row },
+  };
+  const draftDb = new DatabaseSync(join(work, 'compliance.db'));
+  const service = delivery.attachComplianceManifest(delivery.createReviewDeliveryService({ db: draftDb, docs: stubDocs }), { db: draftDb, docs: stubDocs });
+  assert.throws(() => service.complianceManifest({}), /缺少来源审查/, '缺 id 不出 manifest');
+  assert.throws(() => service.complianceManifest({ review_id: 'document-missing' }), /不存在/, '来源不存在具名');
+  const mk = (kind, audience, patch = {}) => service.createSnapshot({ review_id: 'document-x', kind, audience,
+    clean_copy: '员工正文（合成）' + kind + '：PTO 年假流程仅写差异部分。', ...patch }).delivery;
+  const pia = mk('pia', '隐私评估（合成）', { internal_notes: '内部判断：措施2未完成不得 approved（内部·不外发）',
+    conditions: [{ item: '管理后台审计日志', status: 'planned', owner: '工程' }, { item: '第三方 DPA 核对', status: 'gap', owner: '法务' }] });
+  mk('policy-core', '全体员工（合成）');
+  mk('policy-supplement', '地区A（合成）', { internal_notes: '地区A补充内部核对：法源待核（内部）' });
+  mk('policy-supplement', '地区B（合成）');
+  const reg = service.registerDelivery({ id: pia.id });
+  assert.equal(reg.ok, true, 'PIA 交付登记（直调面）');
+  const manifest = service.complianceManifest({ review_id: 'document-x' });
+  assert.equal(manifest.manifest.pia.length, 1, 'manifest PIA 分列');
+  assert.equal(manifest.manifest.policy_core.length, 1, 'manifest 核心政策分列');
+  assert.equal(manifest.manifest.policy_supplements.length, 2, 'manifest 两地区仅差异补充分列');
+  assert.equal(manifest.same_revision, true, '成套产物同版本对账');
+  assert.deepEqual(manifest.stale_ids, [], '上游未推进时无 stale');
+  assert.equal(manifest.manifest.internal_notes.length, 2, '内部意见单独成列');
+  assert.ok(manifest.manifest.internal_notes.every(row => row.internal_only === true), '内部意见标 internal_only');
+  assert.equal(manifest.manifest.conditions.length, 1, '条件表落 manifest');
+  assert.equal(manifest.manifest.conditions[0].items.length, 2, '条件表两项（planned/gap）');
+  assert.equal(manifest.separation_ok, true, '内部意见不混员工正文（登记文书正文不含内部意见原文）');
+  const leakRow = registered.find(row => row.id === reg.document.id);
+  leakRow.content += ' 内部判断：措施2未完成不得 approved（内部·不外发）';
+  assert.equal(service.complianceManifest({ review_id: 'document-x' }).separation_ok, false, '内部意见混入员工正文被分离核销捕获');
+  leakRow.content = leakRow.content.replace(' 内部判断：措施2未完成不得 approved（内部·不外发）', '');
+  stubRevision = 2;
+  const staleManifest = service.complianceManifest({ review_id: 'document-x' });
+  assert.equal(staleManifest.stale_ids.length, 4, '上游 diff 后全部旧版产物标 stale');
+  assert.ok(staleManifest.manifest.pia[0].stale && staleManifest.manifest.policy_supplements.every(row => row.stale), '旧 PIA/旧补充过时可见');
+  assert.throws(() => service.complianceManifest({ review_id: 'document-x', revision: 1 }), /已有新版本/, 'expected revision 不符 409');
+  stubRevision = 1;
+  draftDb.close();
+
+  // 四、E2E：真插件挂载——登记口径复用 P02-W09 探针（deliverable 角色 + source_of=
+  // review:<id>@<rev>）；核心一次+两地区仅差异补充；上游推进→旧件 stale；重启恢复一致。
+  let rig;
+  try {
+    rig = await absorbRig({ plugins: ['docs'], domain: 'docs' });
+    const python = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+    assert.ok(python && existsSync(python), 'py launcher 可用（合成 DOCX 前置）');
+    const synthDocx = (path, paragraphs) => {
+      const script = ['import sys', 'from docx import Document', 'd = Document()',
+        ...paragraphs.map(text => 'd.add_paragraph(' + JSON.stringify(text) + ')'), 'd.save(sys.argv[1])'].join('\n');
+      const result = spawnSync(python, ['-X', 'utf8', '-c', script, path], { encoding: 'utf8', timeout: 60000 });
+      if (result.status !== 0) throw new Error('合成 DOCX 失败：' + (result.stderr || result.stdout));
+    };
+    const srcDocx = join(work, 'compliance-src.docx');
+    synthDocx(srcDocx, ['合规审查底稿（合成）', 'PTO 政策与 PIA 输入（合成样本）。']);
+    const imported = await rig.request('/docx/import', { filename: '合规审查底稿（合成）.docx', contentBase64: readFileSync(srcDocx).toString('base64') });
+    assert.equal(imported.status, 200, '合成 DOCX import 登记');
+    const doc = imported.body.document;
+    const supSnap = region => rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'policy-supplement', audience: region,
+      clean_copy: region + ' PTO 仅差异补充（合成）：法定假天数差异。', internal_notes: region + ' 补充法源待核（内部）' });
+    const coreSnap = await rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'policy-core', audience: '全体员工（合成）',
+      clean_copy: 'PTO 核心政策（合成）：年假申请流程与审批。', internal_notes: '核心起草注：三法域扫描待核（内部）' });
+    assert.equal(coreSnap.status, 200, '核心政策草稿快照（核心一次）');
+    assert.equal((await supSnap('地区A（合成）')).status, 200, '地区A仅差异补充');
+    assert.equal((await supSnap('地区B（合成）')).status, 200, '地区B仅差异补充');
+    const piaSnap = await rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'pia', audience: '高风险 triage（合成）',
+      clean_copy: '内部 PIA（合成）：含跨境/保留期/第三方处理，两项措施未完成。',
+      internal_notes: '内部：高风险+两未完成措施不得 approved（内部·不外发）',
+      conditions: [{ item: '跨境传输评估', status: 'gap', owner: '法务' }, { item: '保留期表', status: 'planned', owner: '工程' }] });
+    assert.equal(piaSnap.status, 200, 'PIA 草稿快照（triage 高风险+两未完成措施）');
+    const regPia = await rig.request('/review-deliveries/register', { id: piaSnap.body.delivery.id, expected_revision: doc.revision });
+    assert.equal(regPia.status, 200, 'PIA 交付登记');
+    const piaDoc = await rig.request('/documents/get?id=' + encodeURIComponent(regPia.body.document.id));
+    assert.equal(piaDoc.body.document.artifact_role, 'deliverable', '登记走现 documents 库 deliverable 角色（复用 P02-W09 口径）');
+    assert.ok(piaDoc.body.document.source_of.startsWith('review:'), '来源追踪 review:<id>@<rev>');
+    assert.ok(!String(piaDoc.body.document.content).includes('不得 approved'), '员工正文不含内部判断原文（分离检查）');
+    const manifest = await rig.request('/review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(doc.id));
+    assert.equal(manifest.status, 200, '合规 manifest 读取');
+    assert.equal(manifest.body.manifest.policy_core.length, 1, '核心一次');
+    assert.equal(manifest.body.manifest.policy_supplements.length, 2, '补充两地区仅差异');
+    assert.equal(manifest.body.manifest.pia.length, 1, 'PIA 在册');
+    assert.equal(manifest.body.same_revision, true, '成套同版本');
+    assert.deepEqual(manifest.body.stale_ids, [], '上游未推进无 stale');
+    assert.equal(manifest.body.separation_ok, true, '内部意见与员工正文分离（E2E 核销）');
+    assert.ok(manifest.body.manifest.internal_notes.length >= 3, '内部说明单独成列');
+    assert.equal(manifest.body.manifest.conditions[0].items.length, 2, '条件表随行持久化并出 manifest');
+    const saved = await rig.request('/docx/save', { documentId: doc.id, expectedRevision: doc.revision, contentBase64: readFileSync(srcDocx).toString('base64') });
+    assert.equal(saved.status, 200, '上游文书推进新版本');
+    const staleManifest = await rig.request('/review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(doc.id));
+    assert.equal(staleManifest.body.stale_ids.length, 4, '上游推进后旧核心/补充/PIA 标 stale');
+    const oldRev = await rig.request('/review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(doc.id) + '&revision=' + doc.revision);
+    assert.equal(oldRev.status, 409, 'manifest 版本冲突 409');
+    await rig.reopen();
+    const after = await rig.request('/review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(doc.id));
+    assert.equal(after.status, 200, '重启恢复：manifest 可重开');
+    assert.equal(after.body.stale_ids.length, 4, '重启恢复：stale 一致');
+    assert.equal(after.body.manifest.policy_supplements.length, 2, '重启恢复：补充件数一致');
+    assert.equal(after.body.manifest.conditions[0].items.length, 2, '重启恢复：条件表一致');
+    assert.equal(after.body.separation_ok, true, '重启恢复：分离核销一致');
+  } finally {
+    if (rig) await rig.close();
+    try { rmTree(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); }
+    catch (cleanup) { console.log('P02-W59 cleanup deferred (' + cleanup.code + '): ' + work); }
+  }
+
+  // 五、客户端源编译 + 生成物含合规面板（esbuild 直调出临时 bundle；中文经 \u 转义以
+  // ASCII 标识断言，沿 P02-W13 段同款）。
+  const { build } = createRequire(join(repo, 'shell-source/package.json'))('esbuild');
+  const bundlePath = join(repo, 'probes/out', `p02w59-client-check-${Date.now()}.cjs`);
+  await build({
+    entryPoints: [join(repo, 'plugins/dsh-engine/docs/client/docs-client.js').replaceAll('\\', '/')],
+    outfile: bundlePath, bundle: true, format: 'cjs', platform: 'node',
+    external: ['react', 'react/jsx-runtime', 'react-dom/client', 'qrcode'],
+    nodePaths: [join(repo, 'shell-source/node_modules')], logLevel: 'warning',
+  });
+  const bundled = readFileSync(bundlePath, 'utf8');
+  assert.ok(bundled.includes('renderCompliancePanel') && bundled.includes('compliance-manifest')
+    && bundled.includes('COMPLIANCE_METHOD_STEPS'), '客户端源编译通过且产物含合规面板/manifest 路由/步骤表');
+});
