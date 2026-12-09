@@ -55,6 +55,12 @@ import { DatabaseSync } from 'node:sqlite'
 export { NamedApiError } from './index.js'
 import { NamedApiError } from './index.js'
 import { CASE_COLUMNS, requireCalendarDate } from './workbench.js'
+import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
+
+/** P07-W01：旧纯文本正文 → 富文本 doc JSON（迁移/旧入口写路径共用同一转换）。 */
+function noteSpaceLegacyTextToJson(text) {
+  return legacyTextToJson(text)
+}
 
 // ===========================================================================
 // 利冲判定核（原 runtime cases-conflict-model.ts 语义移植；纯函数零依赖零时钟，
@@ -774,6 +780,8 @@ export class CasesRegistryStore {
       )
       .run(id, input.title, input.caseNo ?? null, input.party ?? null, input.owner ?? null, input.stage ?? 'intake', now, now)
     this.ensureCaseDir(id)
+    // P07-W01：notes 主档挂载后随建案生成案件笔记本（nb_<caseId>，kind='case'）
+    if (this.notesStore?.onCaseCreated) this.notesStore.onCaseCreated(id, input.title)
     return this.get(id)
   }
 
@@ -844,16 +852,63 @@ export class CasesRegistryStore {
   }
 
   /** 删除案件 + 联动删子表 + 删案件文件区（路径守卫先行；事务=node:sqlite exec
-   * BEGIN/COMMIT 手工等价，原 better-sqlite3 .transaction 同语义）。 */
-  remove(id) {
+   * BEGIN/COMMIT 手工等价，原 better-sqlite3 .transaction 同语义）。
+   * P07-W01：默认「删除案件与笔记」——同事务清本案 notes 主档（含边表/FTS/KB 台账）
+   * 与旧 case_notes 迁移行；显式保留动作走 keepNotes（先把本案笔记本转自定义本、
+   * notes.case_id 解除后删案，笔记全库保留、失效材料链接诚实置断）。 */
+  remove(id, options = {}) {
     const cur = this.get(id)
     if (!cur) return false
+    const hasNotes = Boolean(this.notesStore) && Boolean(
+      this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='notebooks'").get(),
+    )
+    if (options.keepNotes && hasNotes) {
+      // 显式『保留笔记移除案件』：本案笔记本转自定义本（命名带案名，解除 caseId），
+      // notes.case_id 置 NULL、原材料定位断链保 raw；旧迁移行同步解除案件关联。
+      this.db.exec('BEGIN')
+      try {
+        const notebook = this.db.prepare('SELECT id, name FROM notebooks WHERE case_id = ?').get(id)
+        const keptName = `${cur.title}（笔记）`
+        if (notebook) {
+          this.db.prepare("UPDATE notebooks SET kind = 'custom', case_id = NULL, name = ?, updated_at = ? WHERE id = ?")
+            .run(keptName, Date.now(), notebook.id)
+          this.db.prepare("UPDATE note_links_v2 SET target_note_id = NULL, status = 'broken', resolved_at = NULL WHERE target_note_id IN (SELECT id FROM notes WHERE case_id = ?)").run(id)
+          this.db.prepare('UPDATE notes SET case_id = NULL, source_json = ? WHERE case_id = ?')
+            .run(JSON.stringify({ unavailable: '原案件已删除', removedAt: Date.now() }), id)
+        }
+        this.db.prepare('DELETE FROM cases WHERE id = ?').run(id)
+        this.db.prepare('DELETE FROM case_parties WHERE case_id = ?').run(id)
+        this.db.prepare('DELETE FROM case_stage_events WHERE case_id = ?').run(id)
+        this.db.prepare('DELETE FROM case_notes WHERE case_id = ?').run(id)
+        for(const row of this.db.prepare('SELECT id,hit_detail FROM conflict_checks WHERE hit_case_id=?').all(id))if(!row.hit_detail||JSON.parse(row.hit_detail).detailed!==true)this.db.prepare('DELETE FROM conflict_checks WHERE id=?').run(row.id)
+        this.db.prepare('DELETE FROM case_material_manifests WHERE case_id = ?').run(id)
+        this.db.exec('COMMIT')
+      } catch (err) {
+        try { this.db.exec('ROLLBACK') } catch { /* 已回滚/未开事务 */ }
+        throw err
+      }
+      this.removeCaseDir(id)
+      return true
+    }
     this.db.exec('BEGIN')
     try {
       this.db.prepare('DELETE FROM cases WHERE id = ?').run(id)
       this.db.prepare('DELETE FROM case_parties WHERE case_id = ?').run(id)
       this.db.prepare('DELETE FROM case_stage_events WHERE case_id = ?').run(id)
       this.db.prepare('DELETE FROM case_notes WHERE case_id = ?').run(id)
+      if (hasNotes) {
+        // 默认删除意图：本案笔记主档/边表/FTS/KB 台账与案同事务清空（无孤儿笔记）
+        const noteIds = this.db.prepare('SELECT id FROM notes WHERE case_id = ?').all(id).map((row) => row.id)
+        if (noteIds.length) {
+          const marks = noteIds.map(() => '?').join(',')
+          this.db.prepare(`DELETE FROM note_kb_imports WHERE note_id IN (${marks})`).run(...noteIds)
+          this.db.prepare(`DELETE FROM note_links_v2 WHERE source_note_id IN (${marks})`).run(...noteIds)
+          this.db.prepare(`UPDATE note_links_v2 SET target_note_id = NULL, status = 'broken', resolved_at = NULL WHERE target_note_id IN (${marks})`).run(...noteIds)
+          this.db.prepare(`DELETE FROM note_fts WHERE note_id IN (${marks})`).run(...noteIds)
+          this.db.prepare(`DELETE FROM notes WHERE id IN (${marks})`).run(...noteIds)
+        }
+        this.db.prepare('DELETE FROM notebooks WHERE case_id = ?').run(id)
+      }
       for(const row of this.db.prepare('SELECT id,hit_detail FROM conflict_checks WHERE hit_case_id=?').all(id))if(!row.hit_detail||JSON.parse(row.hit_detail).detailed!==true)this.db.prepare('DELETE FROM conflict_checks WHERE id=?').run(row.id)
       this.db.prepare('DELETE FROM case_material_manifests WHERE case_id = ?').run(id)
       this.db.exec('COMMIT')
@@ -1030,14 +1085,41 @@ export class CasesRegistryStore {
 
   // ---- M02 笔记 ----
 
+  // P07-W01：notes 主档挂载后（registry.cases.notesStore），旧入口读同新主档，
+  // 返回形状不变（{id, caseId, body, createdAt}）；content_json 主稿、body 取投影。
+  // 未挂载（旧库/测试桩）时保持原 case_notes 直写行为。
   addNote(input) {
     const now = Date.now()
+    if (this.notesStore) {
+      const notebookId = this.notesStore.onCaseCreated
+        ? this.notesStore.onCaseCreated(input.caseId, this.get(input.caseId)?.title ?? '')
+        : `nb_${input.caseId}`
+      const created = this.notesStore.createNote({
+        notebookId,
+        title: String(input.body ?? '').split(/\r?\n/)[0].slice(0, 100),
+        contentJson: noteSpaceLegacyTextToJson(input.body ?? ''),
+      })
+      return { id: created.id, caseId: input.caseId, body: created.content, createdAt: created.createdAt }
+    }
     const id = `note_${randomUUID()}`
     this.db.prepare('INSERT INTO case_notes (id, case_id, body, created_at) VALUES (?, ?, ?, ?)').run(id, input.caseId, input.body, now)
     return { id, caseId: input.caseId, body: input.body, createdAt: now }
   }
 
   listNotes(caseId) {
+    if (this.notesStore) {
+      const notebookId = `nb_${caseId}`
+      if (!this.db.prepare('SELECT id FROM notebooks WHERE id = ?').get(notebookId)) {
+        if (!this.db.prepare('SELECT id FROM cases WHERE id = ?').get(caseId)) return []
+        this.notesStore.onCaseCreated?.(caseId, this.get(caseId)?.title ?? '')
+      }
+      // 旧入口形状（{id, caseId, body, createdAt}）按 created_at ASC（原语义），
+      // body 读新主档全文投影（content_json 主稿的 serializer 产物）
+      return this.db
+        .prepare('SELECT id, content, created_at FROM notes WHERE notebook_id = ? ORDER BY created_at ASC, id')
+        .all(notebookId)
+        .map((row) => ({ id: row.id, caseId, body: row.content ?? '', createdAt: row.created_at }))
+    }
     const rows = this.db.prepare('SELECT * FROM case_notes WHERE case_id = ? ORDER BY created_at ASC, id').all(caseId)
     return rows.map((r) => ({ id: r.id, caseId: r.case_id, body: r.body, createdAt: r.created_at }))
   }
@@ -1629,8 +1711,12 @@ export function mountRegistryFace(ctx, config, deps = {}) {
         throw new NamedApiError('conflict', '案件仍有关联来件、案源、咨询、非诉项目、邮件或快递，请保留案件并按业务状态归档，避免来源失去关联。', 409)
       }
     }
-    if (!cases.remove(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
-    return { deleted: true, id }
+    // P07-W01 显式『保留笔记移除案件』：keepNotes=true 时笔记转自定义本后删案；
+    // 缺省 = 默认删除意图「删除案件与笔记」（同事务清本案笔记主档与旧迁移行）。
+    if (!cases.remove(id, b.keepNotes === true ? { keepNotes: true } : {})) {
+      throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    }
+    return { deleted: true, id, ...(b.keepNotes === true ? { notesKept: true } : {}) }
   })
 
   regRoute('/cases/detail', ['GET', 'HEAD'], async (request) => {
@@ -2016,7 +2102,15 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     return { events, count: events.length }
   })
 
-  return { cases, clients }
+  // P07-W01：只读 workspace-root 读面（K0046）——取当前 cases.caseDir（案件文件区），
+  // 不猜 cases.workspace_path；无 caseRoot 配置时返回 null（调用方具名处理）。
+  const workspaceRoot = (caseId) => {
+    const id = assertSafeCaseId(caseId)
+    if (!cases.get(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    return cases.caseDir(id)
+  }
+
+  return { cases, clients, workspaceRoot }
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {

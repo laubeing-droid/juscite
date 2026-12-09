@@ -98,6 +98,7 @@ import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
 import { mountCouriers } from './couriers.js'
+import { mountNotes } from './notes.js'
 import { mountIntake } from './intake.js'
 import { createContractsService, mountContracts } from './contracts.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
@@ -227,6 +228,7 @@ export function apply(ctx, config) {
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
+  mountNotes(ctx, registry)
   // ── P02-W14 非诉项目方法族：交割后整合/披露清单（deals）、内部调查（investigations）、
   //    DSAR（data-requests）三组新路由与工具；扩张子记录组挂 nonlit（mountNonlit 内）。
   mountContracts(ctx, createContractsService({ cases: registry.cases }))

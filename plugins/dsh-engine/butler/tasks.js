@@ -202,12 +202,16 @@ export function syncCaseWorkspaceTodos(caseDir, caseTitle, todos) {
   const next = matched
     ? (() => {
         const bodyStart = matched.index + matched[0].length
-        const nextHeading = /^##\s+/m.exec(current.slice(bodyStart))
+        // 只写本产品『## 待办』标记块：边界=下一个二级标题（###/#### 是用户内容，
+        // 显式 (?!#) 排除，不吞用户小节）
+        const nextHeading = /^##(?!#)\s+/m.exec(current.slice(bodyStart))
         const bodyEnd = nextHeading ? bodyStart + nextHeading.index : current.length
         const suffix = current.slice(bodyEnd).replace(/^\s*/, '\n\n')
         return `${current.slice(0, matched.index)}## 待办\n\n${section}${suffix || '\n'}`
       })()
     : `${current.trimEnd()}\n\n## 待办\n\n${section}\n`
+  // 收紧②：内容无变化不落盘（用户同时段在编辑器里的修改不被无谓 mtime 覆盖）
+  if (next === current) return
   writeFileSync(agentsPath, next, 'utf8')
 }
 

@@ -78,6 +78,63 @@ async function ensureWorkspaceDirs(root) {
   return created
 }
 
+// ---------------------------------------------------------------------------
+// K0046（P07-W01）：案卷便携元数据。四目录就位后首次生成 case.yaml（主档字段，
+// YAML 值正确转义——冒号/多行标题可导出）与 AGENTS.md（含『## 待办』产品标记块
+// 初始内容）。已有文件一律不覆盖；workspace_path 解析保持读 cases 表不变。
+// ---------------------------------------------------------------------------
+
+/** YAML 双引号标量转义（\ " 与控制字符；换行折叠为 YAML 双引号内的 \n 转义）。 */
+function yamlQuote(value) {
+  const escaped = String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r\n/g, '\\n')
+    .replace(/\r/g, '\\n')
+    .replace(/\n/g, '\\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, (ch) => {
+      return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0')
+    })
+  return '"' + escaped + '"'
+}
+
+/** 按 cases 主档行组装 case.yaml 文本（闭集字段；未登记写空串）。 */
+function buildCaseYaml(row) {
+  const fields = [
+    ['title', row.title],
+    ['case_no', row.case_no],
+    ['party', row.party],
+    ['owner', row.owner],
+    ['stage', row.stage],
+    ['case_id', row.id],
+  ]
+  return `${fields.map(([key, value]) => `${key}: ${yamlQuote(value ?? '')}`).join('\n')}\n`
+}
+
+/** AGENTS.md 初始内容（仅本产品『## 待办』标记块；正文留给用户与 butler 同步）。 */
+function buildAgentsMdInitial(caseTitle) {
+  return `# ${caseTitle}\n\n## 待办\n\n- （暂无待办）\n`
+}
+
+/**
+ * 四目录就位后补便携元数据：case.yaml / AGENTS.md 缺失时首次生成，已有文件
+ * 一律不覆盖。返回本次新建的文件名列表。
+ */
+async function ensurePortableMetadata(root, caseRow) {
+  const created = []
+  const yamlPath = join(root, 'case.yaml')
+  if (!existsSync(yamlPath)) {
+    await writeFile(yamlPath, buildCaseYaml(caseRow), 'utf8')
+    created.push('case.yaml')
+  }
+  const agentsPath = join(root, 'AGENTS.md')
+  if (!existsSync(agentsPath)) {
+    await writeFile(agentsPath, buildAgentsMdInitial(caseRow.title ?? ''), 'utf8')
+    created.push('AGENTS.md')
+  }
+  return created
+}
+
 /**
  * Open the cases database read-write (only 自动回填 会写，见 {@link caseAutofill}).
  * @returns {DatabaseSync}
@@ -243,23 +300,51 @@ function resolveInside(root, input = '') {
 
 /** Look up one case's workspace_path through the read-only cases database. */
 function readWorkspacePath(caseId) {
+  const found = readCaseRow(caseId)
+  const root = str(found.workspace_path)
+  if (root === '') {
+    throw workspaceError(`案件「${found.title}」没有案卷目录（workspace_path 为空）`, 400)
+  }
+  if (!existsSync(root)) throw workspaceError(`案卷目录不存在: ${root}`, 404)
+  return { caseId: found.id, title: found.title, root: resolve(root) }
+}
+
+/** Read one case row (K0046：case.yaml 主档字段取数；workspace_path 解析口径不变). */
+function readCaseRow(caseId) {
   const key = str(caseId)
   if (key === '') throw workspaceError('缺少案件 id', 400)
   const dbPath = resolveCasesDbPath()
   if (!existsSync(dbPath)) throw workspaceError(`案件库不存在: ${dbPath}`, 404)
   const db = new DatabaseSync(dbPath, { readOnly: true })
   try {
-    const row = db.prepare('SELECT id, title, workspace_path FROM cases WHERE id = ?').get(key)
+    const row = db.prepare('SELECT * FROM cases WHERE id = ?').get(key)
     if (row === undefined) throw workspaceError(`案件不存在: ${key}`, 404)
-    const root = str(row.workspace_path)
-    if (root === '') {
-      throw workspaceError(`案件「${row.title}」没有案卷目录（workspace_path 为空）`, 400)
-    }
-    if (!existsSync(root)) throw workspaceError(`案卷目录不存在: ${root}`, 404)
-    return { caseId: key, title: row.title, root: resolve(root) }
+    return row
   } finally {
     db.close()
   }
+}
+
+/**
+ * K0046（P07-W01）：case_workspace_init 的案卷目录解析。
+ * cases.workspace_path 已登记且目录存在 → 沿用原口径（读 cases 表，不改公共归属）；
+ * 否则（registry 主档无 workspace_path 列/为空）取当前案件文件区 = registry
+ * caseRoot/<id>（env 布局同 cases 插件 resolveRegistryPaths：JUSCITE_CASES_REGISTRY_ROOT，
+ * 缺省 JUSCITE_DATA_DIR/modules/juscite.cases.registry/cases）——不猜 workspace_path。
+ */
+function resolveWorkspaceTarget(caseId) {
+  const row = readCaseRow(caseId)
+  const registered = str(row.workspace_path)
+  if (registered !== '' && existsSync(registered)) {
+    return { caseId: row.id, title: row.title, root: resolve(registered) }
+  }
+  const envRoot = typeof process.env.JUSCITE_CASES_REGISTRY_ROOT === 'string' ? process.env.JUSCITE_CASES_REGISTRY_ROOT.trim() : ''
+  const base = envRoot !== ''
+    ? envRoot
+    : join(str(process.env.JUSCITE_DATA_DIR) || join(process.env.DSH_HOME ?? homedir(), '.dsh', 'data'), 'modules', 'juscite.cases.registry', 'cases')
+  const root = join(base, row.id)
+  mkdirSync(root, { recursive: true })
+  return { caseId: row.id, title: row.title, root }
 }
 
 /** One directory entry, relative to the workspace root. */
@@ -913,20 +998,27 @@ export function apply(ctx, config = {}) {
           root: { type: 'string', required: true, description: '案卷目录绝对路径.' },
           created: { type: 'array', required: true, items: { type: 'string' }, description: '本次新建的子目录.' },
           existing: { type: 'array', required: true, items: { type: 'string' }, description: '原本已存在的子目录.' },
+          metadataFiles: { type: 'array', required: true, items: { type: 'string' }, description: '本次首次生成的便携元数据文件（case.yaml/AGENTS.md；已有文件不覆盖）.' },
         },
       },
       render: (_args, value) => [{
         type: 'text',
         text: `案卷目录：${value.root}\n`
           + `- 已存在：${value.existing.length === 0 ? '（无）' : value.existing.join('、')}\n`
-          + `- 本次新建：${value.created.length === 0 ? '（无）' : value.created.join('、')}`,
+          + `- 本次新建：${value.created.length === 0 ? '（无）' : value.created.join('、')}`
+          + (Array.isArray(value.metadataFiles) && value.metadataFiles.length
+            ? `\n- 便携元数据：${value.metadataFiles.join('、')}（已存在的不覆盖）`
+            : ''),
       }],
     },
     async execute(args) {
-      const found = readWorkspacePath(args?.case_id)
+      // K0046：案卷目录解析（workspace_path 口径保持；registry 主档缺列时取案件文件区）
+      const found = resolveWorkspaceTarget(args?.case_id)
       const created = await ensureWorkspaceDirs(found.root)
       const existing = WORKSPACE_SUBDIRS.filter((name) => !created.includes(name))
-      return { root: found.root, created, existing }
+      // K0046：四目录就位后首次生成便携元数据（case.yaml + AGENTS.md；已有不覆盖）
+      const metadataFiles = await ensurePortableMetadata(found.root, readCaseRow(args?.case_id))
+      return { root: found.root, created, existing, metadataFiles }
     },
     presentCall: () => ({ card: 'generic', title: '初始化案卷目录', kind: 'other' }),
   }))

@@ -79,10 +79,17 @@ export function createCaseWorkbench(cases, clients) {
       if(matches.length===1){const {type,names,prefix}=matches[0];names.forEach((name,index)=>{const node=group.find(node=>node.name===prefix+name),key=type+':'+index;if(!db.prepare('SELECT id FROM case_stage_events WHERE case_id=? AND template_key=?').get(id,key))db.prepare('UPDATE case_stage_events SET template_key=? WHERE id=?').run(key,node.id)})}
     }
   }
+  // P07-W01 U0144：笔记行可携带原材料定位（{materialId, page, revision}），
+  // 案件详情返回结构追加 notes 定位支持；不改旧形状字段。
+  const noteSourceOf = (noteId) => {
+    const row = cases.db.prepare('SELECT source_json FROM notes WHERE id = ?').get(noteId)
+    return row?.source_json ? JSON.parse(row.source_json) : null
+  }
   const detail = (id) => {
     const row = cases.get(id)
     if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
-    return { case: row, nodes: cases.listStages(id), parties: cases.listParties(id), notes: cases.listNotes(id) }
+    const notes = cases.listNotes(id).map((note) => ({ ...note, sourceRef: noteSourceOf(note.id) }))
+    return { case: row, nodes: cases.listStages(id), parties: cases.listParties(id), notes }
   }
   function gate(input) {
     if (input.case_status !== 'active') return null
@@ -232,6 +239,22 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     }catch(error){return{...service.detail(input.caseId),taskSync:{status:'pending'},partial:{task:'节点状态已保存，待办关联或状态尚待同步：'+error.message+'；可重试同一状态，不重写节点事实。'}}}
   })
   route('/save', ['POST'], async(request,signal)=>{const requestHeaders=headers(),result=service.save(await request.json());return['closed','archived'].includes(result.case.case_status)&&result.case.closed_on?syncFee(result.case.id,requestHeaders,signal):result})
+  // P07-W01 U0144 阅卷定位：本案笔记动作接受可选 sourceRef（{materialId,page,revision}），
+  // 写入笔记元数据供回跳原材料；路由形状新增，不改既有路由。
+  route('/note-source',['POST'],async request=>{
+    const input=await request.json()
+    if(typeof input?.caseId!=='string'||typeof input?.noteId!=='string')throw invalid('请指定案件与笔记')
+    service.detail(input.caseId)
+    const row=cases.db.prepare('SELECT * FROM notes WHERE id=?').get(input.noteId)
+    if(!row)throw new NamedApiError('not_found','笔记不存在',404)
+    if(row.case_id!==input.caseId)throw invalid('笔记不属于当前案件')
+    if(!input.sourceRef||typeof input.sourceRef!=='object'||typeof input.sourceRef.materialId!=='string')throw invalid('原材料定位须为 {materialId, page, revision}')
+    cases.db.prepare('UPDATE notes SET source_json=?, base_revision=? WHERE id=?').run(
+      JSON.stringify(input.sourceRef),
+      Number.isSafeInteger(input.sourceRef.revision)?input.sourceRef.revision:row.base_revision,
+      row.id)
+    return {...service.detail(input.caseId), noteSource:{noteId:row.id, sourceRef:JSON.parse(cases.db.prepare('SELECT source_json FROM notes WHERE id=?').get(row.id).source_json)}}
+  })
   route('/closure-fee',['GET','HEAD','POST'],async(request,signal)=>{
     const requestHeaders=headers()
     if(request.method==='POST'){const input=await request.json();if(typeof input?.id!=='string'||!input.id)throw invalid('请指定真实案件');return syncFee(input.id,requestHeaders,signal)}

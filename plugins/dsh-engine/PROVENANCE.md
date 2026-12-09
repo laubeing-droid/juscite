@@ -1895,3 +1895,45 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   （cssInlined，React 宿主 external，同批次一次构建）。
 - 探针：probes/absorb-P05.suite.mjs 末尾 P05-W21 段（合成 HTTP 服务 + 虚拟 Key
   预算/隐私/限流 fixture；provider-native 两轮 fixture；详见段内注释）。
+
+## cases 包 P07-W01：doc-worker 笔记域吸收（三本+双链+知识库副本；2026-12-10）
+
+- **来源仓**：juscite-doc-worker-261205-v1.3.7（无许可文件＝未授予复制权；业主 2026-12-08
+  已定照搬条款照记，对外发布前由业主掌握授权）。来源路径前缀
+  `source/out-tests/`。
+- **逐件原样复制（12 件，upstream/doc-worker/ 下）**：
+  - `main/services/noteLinks.shared.js`、`noteSearch.shared.js`、
+    `noteApiError.shared.js`、`noteExport.shared.js`、`noteKbImport.shared.js`
+    （唯一改动：原 `import { NOTE_COPY_DOCUMENT_TYPE } from
+    './knowledgeImport.shared.js'` 不在复制清单，按原字面值 'note' 内联，头注注明）、
+    `shared/noteProjection.shared.js`、`shared/noteHtmlProjection.shared.js`、
+    `main/knowledge/retrieval/textSearch.shared.js`、
+    `main/db/schema/{notebooks,notes,noteLinksV2,noteKbImports}.js`
+    （schema 四件为 Drizzle 定义，按施工单「字段名/约束作为 DDL 依据」原样驻留，
+    运行时 DDL 在 notes.js，按施工单闭集列名建表）。
+- **换仓口复制（3 件，Drizzle→注入 node:sqlite，规则/函数结构/错误文案逐字保留，
+  头注注明来源与改动）**：
+  - `main/services/noteSpaceService.js`：export 改 createNoteSpaceService(deps)，
+    deps.db=registry.js CasesRegistryStore.db；query/transaction 换
+    prepare().all/get/run 与 BEGIN IMMEDIATE/COMMIT/ROLLBACK 短事务；乐观锁
+    baseUpdatedAt 换施工单指定的 content_revision CAS；时间列毫秒（同库惯例）。
+  - `main/services/noteKbImportService.js`：export 改 createNoteKbImportService(deps)；
+    台账列按施工单 DDL（note_revision/wiki_id/import_doc_id/status）。
+  - `main/services/noteKbCopyOrchestration.js`：原 doc-worker 生产服务默认实现
+    （getDb/knowledgeScanningService/jobScheduler/knowledgeBaseIds）移除，改纯
+    deps 注入（生产接线在 cases/notes.js，知识库目标走现 knowledge 插件公开接口
+    /api/juscite-knowledge/upload，不直连其库）。
+- **本仓新写**：`cases/notes.js`（DDL+迁移+路由+工具+K0211 信封）、
+  `cases/client/notes/doc-worker-entry.js`（NotesPage/NoteRichEditor/
+  useNoteRichAutosave/noteEditor.shared 移植：React.createElement、API 端口
+  /api/juscite-cases/notes*、baseUpdatedAt→baseRevision、容器宽度断点；
+  CSS 取编译产物 index-tFEOOHh5.css 的 b3-/nre- 全部 192 条规则原样内嵌 +
+  doc-worker token→产品 --ds-* 映射头）。
+- **前端依赖**：@tiptap/* 3.29.2（与源仓库 node_modules 实装版本一致；
+  doc-worker package.json 声明 ^3.27.1、锁定实装 3.29.2；cases/package.json
+  dependencies 精确 3.29.2，--ignore-scripts 安装，esbuild 内联打包，
+  React/qrcode 沿宿主 external）。
+- **旧入口兼容**：registry.js addNote/listNotes 保持旧返回形状
+  （{id, caseId, body, createdAt}），读同新主档；旧 case_notes 表保留为迁移底稿。
+- **许可义务**：来源仓无 LICENSE 文件——upstream/doc-worker/ 目录附 LICENSE.txt
+  （说明未授予复制权、照搬依业主授权），来源清单见该目录 SOURCE.md。

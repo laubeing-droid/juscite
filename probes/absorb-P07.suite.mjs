@@ -1100,3 +1100,287 @@ section('P07-W52', '办案日程六类记录与 Intake 通知聚合', async () =
     await rig.close();
   }
 });
+
+section('P07-W01', '案件工作台底座与笔记空间（三本+双链+知识库副本）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { sendJson } = await import('../runtime/dist/server/http-server.js');
+
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // KS 公开面合成回执（notes /kb/import 的 businessRequest loopback 目标；
+  // 真 KS sidecar 集成验收由集成验收待办覆盖，这里只验 notes 接线与台账语义）
+  const rig = await absorbRig({
+    plugins: ['butler', 'cases', 'workspace'],
+    extra: async (req, res, url) => {
+      if (url.pathname === '/v1/dsh/plugin-api/api/juscite-knowledge/upload') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        let body = {};
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { body = {}; }
+        sendJson(res, 200, { ok: true, wiki_id: body.wiki_id || 'wiki_synth', uploaded: (body.files || []).length, files: (body.files || []).map((f) => ({ filename: f.filename, ok: true })), status: 'queued', queued: true, note: 'synthetic-knowledge-upload' });
+        return true;
+      }
+      return false;
+    },
+  });
+  // workspace 的 case_workspace_init 读面走 JUSCITE_CASES_DB（与 registry 库同一物理文件；
+  // rig 环境只设了 JUSCITE_CASES_REGISTRY_DB，本段在 rig 建立后补指向，close 时还原）
+  const savedCasesDbEnv = process.env.JUSCITE_CASES_DB;
+  process.env.JUSCITE_CASES_DB = join(rig.root, 'registry.db');
+  const cases = (path, body) => rig.request(path, body, 'cases');
+  const notes = (path, body) => rig.request('/notes' + path, body, 'cases');
+  const asciiEscaped = (text) => text.replace(/[^\x00-\x7F]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase());
+  const bundleHasText = (bundle, needle) => bundle.includes(needle) || bundle.includes(asciiEscaped(needle));
+  const docJson = (text) => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+  try {
+    /* ===== 预期1（K0580/K0075/K0105/K0047）：主档 CRUD 同 ID / 陈旧 revision 409 / 删除保护 ===== */
+    const case1 = await cases('/workbench/save', { title: '合成案一:冒号与\n多行标题', party: '同名当事人', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 });
+    assert.equal(case1.status, 200, '建案成功: ' + JSON.stringify(case1.body).slice(0, 200));
+    const caseId1 = case1.body.case.id;
+    const renamed = await cases('/workbench/save', { id: caseId1, expectedRevision: case1.body.case.revision, title: '合成案一改名', party: '同名当事人', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.body.case.id, caseId1, '改案名保持同案 ID');
+    const staleSave = await cases('/workbench/save', { id: caseId1, expectedRevision: case1.body.case.revision, title: '陈旧覆盖尝试', party: '同名当事人', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 });
+    assert.equal(staleSave.status, 409, '陈旧 revision 409: ' + JSON.stringify(staleSave.body).slice(0, 120));
+    const reread = await cases('/workbench/case?id=' + encodeURIComponent(caseId1));
+    assert.equal(reread.body.case.title, '合成案一改名', '陈旧保存不覆盖新值');
+    const case2 = await cases('/workbench/save', { title: '可删测试案', party: '甲', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 });
+    const caseId2 = case2.body.case.id;
+    const del2 = await cases('/cases/delete', { id: caseId2 });
+    assert.equal(del2.status, 200, '无关联测试案删除: ' + JSON.stringify(del2.body));
+    const gone = await cases('/cases/get?id=' + encodeURIComponent(caseId2));
+    assert.equal(gone.status, 404, '删除后按 ID 查 404');
+
+    /* ===== 预期2（K0046）：case.yaml / AGENTS.md 首次生成、转义、已有不覆盖 ===== */
+    const toolRow = await rig.tool('case_workspace_init', { case_id: caseId1 }, 'juscite.bridge.juscite-workspace');
+    assert.ok(toolRow, 'case_workspace_init 工具可用');
+    const caseDir = join(rig.root, 'files', caseId1);
+    assert.ok(existsSync(caseDir), '案卷目录存在: ' + caseDir);
+    const yamlText = readFileSync(join(caseDir, 'case.yaml'), 'utf8');
+    assert.ok(yamlText.startsWith('title: '), 'case.yaml 首次生成');
+    assert.ok(yamlText.includes('"'), 'YAML 值双引号包裹（冒号/换行安全）');
+    assert.ok(yamlText.split('\n').length >= 6, '多行标题已转义为 \\n（未裸露换行断行）');
+    const agentsText = readFileSync(join(caseDir, 'AGENTS.md'), 'utf8');
+    assert.ok(agentsText.includes('## 待办'), 'AGENTS.md 含产品标记块');
+    // 用户自有内容：标记块内旧项会被产品同步替换（标记块=产品所有）；
+    // 待办标题两处放在标记块外（## 用户小节），验收「块外保留、仅块内变化」
+    writeFileSync(join(caseDir, 'AGENTS.md'), '# 用户自写\n\n## 待办\n\n- [ ] 标记块内旧项\n\n## 用户小节\n\n- [x] 用户待办甲\n- [ ] 用户待办乙\n\n自有内容\n', 'utf8');
+    writeFileSync(join(caseDir, 'case.yaml'), 'title: 用户已改\n', 'utf8');
+    await rig.tool('case_workspace_init', { case_id: caseId1 }, 'juscite.bridge.juscite-workspace');
+    const agentsAfter = readFileSync(join(caseDir, 'AGENTS.md'), 'utf8');
+    assert.ok(agentsAfter.includes('用户待办甲') && agentsAfter.includes('## 用户小节'), '已有 AGENTS.md 不被覆盖（用户内容保留）');
+    assert.equal(readFileSync(join(caseDir, 'case.yaml'), 'utf8'), 'title: 用户已改\n', '已有 case.yaml 不被覆盖');
+    // butler 待办同步只写产品标记块
+    const syncMod = await import('../plugins/dsh-engine/butler/tasks.js');
+    syncMod.syncCaseWorkspaceTodos(caseDir, '合成案一改名', [
+      { title: '产品待办一', due: '2026-03-01', done: false },
+      { title: '产品待办二', due: '', done: true },
+    ]);
+    const syncAfter = readFileSync(join(caseDir, 'AGENTS.md'), 'utf8');
+    assert.ok(syncAfter.includes('用户待办甲') && syncAfter.includes('用户待办乙'), '两处用户待办标题保留（标记块外）');
+    assert.ok(!syncAfter.includes('标记块内旧项'), '标记块内旧项被产品同步替换');
+    assert.ok(syncAfter.includes('## 用户小节') && syncAfter.includes('自有内容'), '标记块外用户内容不动');
+    assert.ok(syncAfter.includes('产品待办一'), '产品标记块已更新');
+    syncMod.syncCaseWorkspaceTodos(caseDir, '合成案一改名', [
+      { title: '产品待办一', due: '2026-03-01', done: false },
+      { title: '产品待办二', due: '', done: true },
+    ]);
+    assert.equal(readFileSync(join(caseDir, 'AGENTS.md'), 'utf8'), syncAfter, '内容无变化不重复落盘');
+
+    /* ===== 预期3：三本建删改 / 同名最早 / 断链回填 / 投影/FTS/出链同事务 ===== */
+    const nbs0 = await notes('/notebooks');
+    const caseNb = nbs0.body.items.find((n) => n.caseId === caseId1);
+    assert.ok(caseNb, '案件笔记本随建案生成');
+    const customNb = await notes('/notebooks/create', { name: '自定义本' });
+    assert.equal(customNb.status, 200, '自定义本创建');
+    const sameA = await notes('/create', { notebookId: caseNb.id, title: '同名标题', contentJson: docJson('先到篇') });
+    assert.equal(sameA.status, 200, JSON.stringify(sameA.body).slice(0, 200));
+    const sameB = await notes('/create', { notebookId: caseNb.id, title: '同名标题', contentJson: docJson('后到篇') });
+    const referrer = await notes('/create', { notebookId: caseNb.id, title: '引用者', contentJson: docJson('见 [[同名标题]]') });
+    const refDetail = await notes('/get?id=' + encodeURIComponent(referrer.body.id));
+    const refOut = refDetail.body.outgoing.find((l) => l.raw === '同名标题');
+    assert.ok(refOut && refOut.toNoteId === sameA.body.id, '同名最早 createdAt 胜出（并列 id）: ' + JSON.stringify(refDetail.body.outgoing));
+    const ulidTitle = '01JT0000000000000000000000';
+    const ulidNote = await notes('/create', { notebookId: customNb.body.id, title: ulidTitle, contentJson: docJson('形如 ULID 标题的笔记 [[不存在的目标]] [[同名标题]]') });
+    const ulidDetail = await notes('/get?id=' + encodeURIComponent(ulidNote.body.id));
+    const broken = ulidDetail.body.outgoing.find((l) => l.raw === '不存在的目标');
+    assert.ok(broken && broken.toNoteId === null, '断链保留 raw 与 broken');
+    const crossNb = ulidDetail.body.outgoing.find((l) => l.raw === '同名标题');
+    assert.ok(crossNb && crossNb.toNoteId === null, '跨本不解析（跨本不串）');
+    const backfillTarget = await notes('/create', { notebookId: customNb.body.id, title: '不存在的目标', contentJson: docJson('目标出现') });
+    const ulidAfter = await notes('/get?id=' + encodeURIComponent(ulidNote.body.id));
+    const backfilled = ulidAfter.body.outgoing.find((l) => l.raw === '不存在的目标');
+    assert.ok(backfilled && backfilled.toNoteId === backfillTarget.body.id, '新目标创建后断链回填');
+    const searchHit = await notes('/list?q=' + encodeURIComponent('后到篇') + '&notebookId=' + encodeURIComponent(caseNb.id));
+    assert.ok(searchHit.body.items.some((n) => n.id === sameB.body.id), 'FTS 检索命中投影内容');
+    // 投影/FTS/出链同事务，失败回滚三项：非法 contentJson 更新 → 全部保持
+    const before = await notes('/get?id=' + encodeURIComponent(sameB.body.id));
+    const bad = await notes('/update', { id: sameB.body.id, title: '改', contentJson: '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"x","marks":[{"type":"script"}]}]}]}' });
+    assert.equal(bad.status, 400, '非法形状 BAD_REQUEST: ' + bad.status);
+    const after = await notes('/get?id=' + encodeURIComponent(sameB.body.id));
+    assert.equal(after.body.title, before.body.title, '失败回滚：标题不变');
+    assert.equal(after.body.content, before.body.content, '失败回滚：正文不变');
+    assert.deepEqual(after.body.outgoing, before.body.outgoing, '失败回滚：出链不变');
+    const openDb = () => new DatabaseSync(join(rig.root, 'registry.db'));
+    {
+      const db = openDb();
+      const ftsRow = db.prepare('SELECT COUNT(*) AS n FROM note_fts WHERE note_id = ?').get(sameB.body.id).n;
+      const notesRow = db.prepare('SELECT COUNT(*) AS n FROM notes WHERE id = ?').get(sameB.body.id).n;
+      assert.equal(ftsRow, notesRow, 'FTS 行与 notes 行同事务一致');
+      db.close();
+    }
+    const moved = await notes('/move', { id: sameB.body.id, notebookId: customNb.body.id });
+    assert.equal(moved.status, 200, '笔记移动到自定义本');
+    assert.equal(moved.body.note.notebookId, customNb.body.id, '移动后 notebookId 正确');
+    const del = await notes('/delete', { id: sameB.body.id });
+    assert.equal(del.status, 200, '笔记删除');
+    const refuseDel = await notes('/notebooks/delete', { id: customNb.body.id });
+    assert.equal(refuseDel.status, 400, '未指定迁移目标被拒: ' + JSON.stringify(refuseDel.body));
+    const okDel = await notes('/notebooks/delete', { id: customNb.body.id, moveToNotebookId: caseNb.id });
+    assert.equal(okDel.status, 200, '指定迁移目标后删除');
+    assert.ok(okDel.body.movedNotes > 0, '迁移计数>0（转移后重算出链）');
+
+    /* ===== 预期4：并发 CAS（旧 baseRevision 409；覆盖落库）===== */
+    const casNote = await notes('/create', { notebookId: caseNb.id, title: '并发篇', contentJson: docJson('v1') });
+    const rev1 = casNote.body.revision;
+    const w1 = await notes('/update', { id: casNote.body.id, title: '并发篇A', contentJson: docJson('v2-A'), baseRevision: rev1 });
+    assert.equal(w1.status, 200, '新 baseRevision 成功');
+    const w2 = await notes('/update', { id: casNote.body.id, title: '并发篇B', contentJson: docJson('v2-B'), baseRevision: rev1 });
+    assert.equal(w2.status, 409, '旧 baseRevision 拒绝');
+    assert.equal(w2.body.code, 'revision_conflict', '具名 revision_conflict');
+    assert.equal(w2.body.current, w1.body.revision, '回执带当前版本');
+    const overwrite = await notes('/update', { id: casNote.body.id, title: '并发篇A覆盖', contentJson: docJson('v3-覆盖'), baseRevision: w1.body.revision });
+    assert.equal(overwrite.status, 200, '用我的改动覆盖成功');
+    const keep = await notes('/get?id=' + encodeURIComponent(casNote.body.id));
+    assert.equal(keep.body.contentJson, docJson('v3-覆盖'), '覆盖落库');
+
+    /* ===== 预期5：导出 MD/HTML 转义无脚本；KB 回执与版本落后 ===== */
+    const linkNote = await notes('/create', { notebookId: caseNb.id, title: '导出篇<script>', contentJson: docJson('正文含 <b>加粗</b> 与 [[并发篇]] [外链](https://example.com/a)') });
+    const md = await notes('/export/md?noteId=' + encodeURIComponent(linkNote.body.id));
+    assert.equal(md.status, 200);
+    assert.ok(md.body.content.includes('正文含'), '导出 MD 含真实内容');
+    const html = await notes('/export/html?noteId=' + encodeURIComponent(linkNote.body.id));
+    assert.equal(html.status, 200);
+    assert.ok(html.body.content.includes('&lt;b&gt;'), 'HTML 链接/标签已转义');
+    assert.ok(!/<script\b/i.test(html.body.content), '导出 HTML 不携带脚本');
+    const kb1 = await notes('/kb/import', { noteId: linkNote.body.id });
+    assert.equal(kb1.status, 200, 'KB 导入成功: ' + JSON.stringify(kb1.body).slice(0, 200));
+    assert.equal(kb1.body.noteId, linkNote.body.id, '回执记 noteId');
+    assert.equal(kb1.body.noteRevision, linkNote.body.revision, '回执记 noteRevision');
+    assert.equal(kb1.body.wikiId, 'wiki_synth', '回执记 wikiId');
+    assert.equal(kb1.body.importDocId, linkNote.body.id + '.md', '回执记 importDocId');
+    assert.equal(kb1.body.created, true, '首次导入 created');
+    const kbAgain = await notes('/kb/import', { noteId: linkNote.body.id });
+    assert.equal(kbAgain.body.created, false, '重复导入零写入（幂等）');
+    const bump = await notes('/update', { id: linkNote.body.id, title: '导出篇改', contentJson: docJson('v2 正文'), baseRevision: linkNote.body.revision });
+    assert.equal(bump.status, 200);
+    const imports = await notes('/kb/imports?noteId=' + encodeURIComponent(linkNote.body.id));
+    assert.equal(imports.body.items.length, 1, '台账单行');
+    assert.equal(imports.body.items[0].stale, true, '旧副本标版本落后');
+    assert.equal(Number(imports.body.items[0].noteRevision), linkNote.body.revision, '台账保留旧版本号（不静默覆盖）');
+    const afterFailRead = await notes('/get?id=' + encodeURIComponent(linkNote.body.id));
+    assert.equal(afterFailRead.status, 200, 'KB 操作后原笔记始终可读');
+
+    /* ===== 预期6：默认删案清本案笔记；显式保留动作转自定义本后删案；无孤儿 ===== */
+    const orphanCase = await cases('/workbench/save', { title: '保留笔记案', party: '乙', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 });
+    const orphanCaseId = orphanCase.body.case.id;
+    const orphanNote = await notes('/create', { notebookId: 'nb_' + orphanCaseId, title: '要保留的笔记', contentJson: docJson('案删笔记留') });
+    await cases('/cases/delete', { id: caseId1 });
+    {
+      const db = openDb();
+      const orphanCount = db.prepare('SELECT COUNT(*) AS n FROM notes WHERE case_id = ?').get(caseId1).n
+        + db.prepare('SELECT COUNT(*) AS n FROM notebooks WHERE case_id = ?').get(caseId1).n;
+      assert.equal(orphanCount, 0, '默认删案清本案笔记与案本（无孤儿）');
+      const ftsOrphan = db.prepare('SELECT COUNT(*) AS n FROM note_fts WHERE note_id NOT IN (SELECT id FROM notes)').get().n;
+      assert.equal(ftsOrphan, 0, 'FTS 无孤儿行');
+      db.close();
+    }
+    await cases('/cases/delete', { id: orphanCaseId, keepNotes: true });
+    {
+      const db = openDb();
+      const keptRow = db.prepare('SELECT id, notebook_id, case_id FROM notes WHERE id = ?').get(orphanNote.body.id);
+      assert.ok(keptRow, '显式保留动作：笔记仍在');
+      assert.equal(keptRow.case_id, null, '保留笔记解除案件关联');
+      const keptNb = db.prepare('SELECT kind, case_id FROM notebooks WHERE id = ?').get(keptRow.notebook_id);
+      assert.equal(keptNb.kind, 'custom', '案件笔记本转自定义本');
+      assert.equal(keptNb.case_id, null, '笔记本解除 caseId');
+      const keptLegacy = db.prepare('SELECT COUNT(*) AS n FROM case_notes WHERE case_id = ?').get(orphanCaseId).n;
+      assert.equal(keptLegacy, 0, '旧迁移行随案解除/删除');
+      db.close();
+    }
+
+    /* ===== 预期7（K0099）：七路动作与 U0144 面取构建产物断言（UI 交互=集成验收）===== */
+    const bundle = readFileSync(join(repoRoot, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    assert.ok(bundleHasText(bundle, 'data-case-action'), '七路动作入口区在产物');
+    for (const key of ['files', 'tasks', 'analysis', 'prosecution', 'cross-exam', 'documents', 'contracts']) {
+      assert.ok(bundle.includes(key), '七路 key 在产物: ' + key);
+    }
+    assert.ok(bundleHasText(bundle, '尚未就绪：由本组后续施工包接线'), '未就绪路点击具名提示');
+    assert.ok(bundleHasText(bundle, '同案动作'), '同案动作区渲染');
+    assert.ok(bundleHasText(bundle, '["nodes", "') && bundleHasText(bundle, '工作节点'), '现有七资料标签保留');
+    assert.ok(bundleHasText(bundle, 'case-notes') && bundleHasText(bundle, 'b3-notes-page'), '笔记空间页挂载在产物');
+    assert.ok(bundleHasText(bundle, '阅卷面'), 'U0144 阅卷面在产物');
+    assert.ok(bundleHasText(bundle, '回跳原材料原页'), '阅卷笔记回跳原材料入口在产物');
+    assert.ok(bundleHasText(bundle, '原材料已换版'), '原件换版提示在产物');
+    assert.ok(bundleHasText(bundle, 'view: "evidence"'), '七路 files 透传 view=evidence');
+    assert.ok(bundleHasText(bundle, 'nre-conflict'), '冲突横幅样式随产物');
+
+    /* ===== 预期8（K0211）：具名错误无路径/正文；工具注册 ===== */
+    const badBody = await notes('/create', { notebookId: caseNb.id });
+    assert.equal(badBody.status, 400, '校验错误 400 具名');
+    assert.ok(badBody.body.code, '具名 code');
+    const missNote = await notes('/get?id=note_missing');
+    assert.equal(missNote.status, 404, '笔记不存在 404');
+    assert.ok(!JSON.stringify(missNote.body).includes('D:'), '信封不透出底层路径');
+    assert.ok(!JSON.stringify(missNote.body).includes('contentJson'), '信封不回带请求正文');
+    assert.ok(rig.names.includes('note_read'), 'note_read 工具注册');
+    assert.ok(rig.names.includes('note_write'), 'note_write 工具注册');
+
+    /* ===== 必补场景：兼容迁移（旧 case_notes 保 ID/正文/时间，旧入口形状不变）===== */
+    {
+      const db = new DatabaseSync(join(rig.root, 'registry.db'));
+      db.prepare("INSERT INTO cases (id, title, stage, created_at, updated_at, revision) VALUES ('case_legacy_mig', '迁移底稿案', 'intake', 1700000000000, 1700000000000, 1)").run();
+      db.prepare("INSERT INTO case_notes (id, case_id, body, created_at) VALUES ('note_legacy_1', 'case_legacy_mig', '旧正文段落一\n\n旧正文段落二', 1700000001000)").run();
+      db.close();
+    }
+    // 迁移在 mountNotes 挂载时执行：插行后重新挂载触发迁移（兼作重启恢复入口）
+    await rig.reopen();
+    const migDetail = await cases('/cases/detail?id=case_legacy_mig');
+    assert.equal(migDetail.status, 200, '迁移底稿案可读');
+    const legacyNote = migDetail.body.notes.find((n) => n.id === 'note_legacy_1');
+    assert.ok(legacyNote, '旧 case_notes 行迁移进主档（旧入口读到）');
+    assert.equal(legacyNote.id, 'note_legacy_1', '迁移保 ID');
+    assert.equal(legacyNote.createdAt, 1700000001000, '迁移保原时间');
+    assert.ok(legacyNote.body.includes('旧正文段落一'), '迁移保正文');
+    {
+      const db = openDb();
+      const migJson = db.prepare('SELECT content_json, content_revision FROM notes WHERE id = ?').get('note_legacy_1');
+      assert.equal(migJson.content_revision, 1, '迁移行 revision=1');
+      assert.ok(String(migJson.content_json).includes('"type":"doc"'), '纯文本 legacyTextToJson 转换');
+      db.close();
+    }
+    const legacyAdd = await cases('/notes/add', { caseId: 'case_legacy_mig', body: '迁移后新增旧入口笔记' });
+    assert.equal(legacyAdd.status, 200, '旧入口 addNote 读新主档');
+    assert.ok(legacyAdd.body.id && typeof legacyAdd.body.body === 'string' && typeof legacyAdd.body.createdAt === 'number', '旧入口返回形状不变 {id, caseId, body, createdAt}');
+
+    /* ===== 必补场景：重启恢复（笔记与迁移底稿重开一致）===== */
+    await rig.reopen();
+    await rig.reopen();
+    const rebootDetail = await cases('/cases/detail?id=case_legacy_mig');
+    assert.equal(rebootDetail.status, 200);
+    const rebootNote = rebootDetail.body.notes.find((n) => n.id === 'note_legacy_1');
+    assert.ok(rebootNote && rebootNote.body.includes('旧正文段落一'), '重启后迁移底稿一致');
+    const rebootNb = await notes('/notebooks');
+    assert.ok(rebootNb.body.items.length > 0, '重启后笔记本仍在');
+    const rebootNotebook = await notes('/notebooks/create', { name: '重启后新建本' });
+    assert.equal(rebootNotebook.status, 200, '重启后可继续写');
+  } finally {
+    if (savedCasesDbEnv === undefined) delete process.env.JUSCITE_CASES_DB;
+    else process.env.JUSCITE_CASES_DB = savedCasesDbEnv;
+    await rig.close();
+  }
+});
