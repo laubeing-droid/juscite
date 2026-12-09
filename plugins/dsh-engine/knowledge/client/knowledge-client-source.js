@@ -262,6 +262,155 @@
       }, text);
     }
 
+    // ------------------------------------------------------------------
+    // P12-W19 追加：按需巡检面板（A1315）与搜索反馈按钮（A0859）。
+    // 只追加；不改既有来源/上传/生命周期函数的行为。
+    // ------------------------------------------------------------------
+
+    /** 巡检预算摘要行（{limit, used, truncated} 逐项）。 */
+    function patrolBudgetLine(budgets) {
+      if (!budgets) return '';
+      return ['sources', 'hits', 'chars', 'hops', 'draftSteps'].map(function (key) {
+        var b = budgets[key];
+        if (!b) return '';
+        return key + ' ' + b.used + '/' + b.limit + (b.truncated ? '（截断）' : '');
+      }).filter(Boolean).join(' · ');
+    }
+
+    /**
+     * 巡检面板：结果与预算、待复核关系、缺口、步骤草稿四区。
+     * 草稿区只有「复制」按钮（复制草稿文本），无安装/注册动作。
+     */
+    function renderPatrolPanel(patrol) {
+      var result = patrol && patrol.result;
+      if (!result) return null;
+      var gaps = result.gaps || {};
+      var gapGroups = [
+        { key: 'emptySearch', label: '空检索', items: gaps.emptySearch || [], fmt: function (g) { return '查询「' + g.query + '」无命中'; } },
+        { key: 'missingSources', label: '缺来源页', items: gaps.missingSources || [], fmt: function (g) { return (g.title || g.path) + '（' + g.path + '）'; } },
+        { key: 'unresolvedLinks', label: '未解析链接', items: gaps.unresolvedLinks || [], fmt: function (g) { return '[[' + g.target + ']] ← ' + g.from; } },
+        { key: 'orphanCandidates', label: '孤立候选（报告范围内）', items: gaps.orphanCandidates || [], fmt: function (g) { return (g.title || g.path) + '（' + g.path + '）'; } },
+        { key: 'missingRawFiles', label: '声明的原文缺失', items: gaps.missingRawFiles || [], fmt: function (g) { return g.filename; } }
+      ];
+      var needsReview = (result.conflicts && result.conflicts.needsReview) || [];
+      var draftText = ((result.draftSteps || []).map(function (s) {
+        return '- ' + s.instruction + ' :: ' + s.standard + '  （来源：' + s.source.path + '）';
+      }).join('\n')) || '';
+      return h('div', { 'data-kb-patrol-panel': '', style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 2px' } },
+        h('div', { style: { fontSize: 11, color: C.muted } }, '预算：' + patrolBudgetLine(result.budgets)),
+        (result.degradedPaths || []).length > 0 ? h('div', { 'data-kb-patrol-degraded': '', style: { fontSize: 11, color: C.danger, wordBreak: 'break-all' } },
+          '读取失败：' + result.degradedPaths.map(function (d) { return d.path; }).join('、')) : null,
+        // 区 1：结果与预算
+        h('div', { 'data-kb-patrol-results': '', style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, '结果与预算（' + (result.results || []).length + ' 条）'),
+          (result.results || []).map(function (r, i) {
+            return h('div', { key: 'pr' + i, style: { fontSize: 11.5, color: C.ink, wordBreak: 'break-all' } },
+              (r.truncated ? '【已截断】' : '') + (r.title || r.path) + ' · ' + r.chars + ' 字符 · 来源 ' + ((r.sources || []).length) + ' 个');
+          })
+        ),
+        // 区 2：待复核关系
+        h('div', { 'data-kb-patrol-conflicts': '', style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, '待复核关系（' + needsReview.length + '）'),
+          needsReview.length === 0 ? h('div', { style: { fontSize: 11, color: C.muted } }, '无待复核关系。') : null,
+          needsReview.map(function (c, i) {
+            return h('div', { key: 'pc' + i, 'data-kb-patrol-needs-review': '', style: { fontSize: 11.5, color: C.ink, wordBreak: 'break-all' } },
+              '【needs_review】' + c.relation + '：' + c.source.path + ' ⇄ ' + c.target.path + '（两条证据并列，待人工复核）');
+          })
+        ),
+        // 区 3：缺口
+        h('div', { 'data-kb-patrol-gaps': '', style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, '缺口'),
+          gapGroups.map(function (group) {
+            return group.items.length === 0 ? null : h('div', { key: group.key, 'data-kb-patrol-gap': group.key, style: { fontSize: 11.5, color: C.ink, wordBreak: 'break-all' } },
+              group.label + '（' + group.items.length + '）：' + group.items.map(group.fmt).join('；'));
+          })
+        ),
+        // 区 4：步骤草稿（只有复制按钮）
+        h('div', { 'data-kb-patrol-drafts': '', style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, '步骤草稿（' + (result.draftSteps || []).length + '，仅预览不安装）'),
+          (result.draftSteps || []).length === 0 ? h('div', { style: { fontSize: 11, color: C.muted } }, '未发现显性可核对步骤。') : null,
+          (result.draftSteps || []).map(function (s, i) {
+            return h('div', { key: 'pd' + i, style: { fontSize: 11.5, color: C.ink, wordBreak: 'break-all' } },
+              (i + 1) + '. ' + s.instruction + ' => ' + s.standard + '（' + s.source.path + '）');
+          }),
+          draftText ? h('button', {
+            type: 'button', 'data-kb-patrol-copy': '',
+            onClick: function () {
+              var dsGui = (typeof window !== 'undefined' && window.dsGui) ? window.dsGui : null;
+              if (dsGui && typeof dsGui.clipboardWriteText === 'function') { dsGui.clipboardWriteText(draftText); return; }
+              try { navigator.clipboard.writeText(draftText); } catch (e) { /* 剪贴板不可用时保持静默，草稿仍可见可手动选中 */ }
+            },
+            style: { alignSelf: 'flex-start', fontSize: 11, padding: '3px 10px', borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' }
+          }, '复制') : null
+        )
+      );
+    }
+
+    /**
+     * 搜索反馈按钮（A0859）：绑定当次搜索回执，点击展开六维表单。
+     * 新搜索发出后旧按钮随 feedback 状态清空而禁用；后发搜索不改旧绑定。
+     */
+    function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) {
+      if (!feedback || !feedback.receiptId) return null;
+      var disabled = feedback.busy || feedback.done;
+      var linesValue = function (key) { return fbForm[key] || ''; };
+      var setLines = function (key) {
+        return function (e) { setFbForm(Object.assign({}, fbForm, { [key]: e.target.value })); };
+      };
+      return h('div', { 'data-kb-feedback': '', style: { display: 'flex', flexDirection: 'column', gap: 4, padding: '4px 2px' } },
+        h('button', {
+          type: 'button', 'data-kb-feedback-btn': '', disabled: disabled,
+          onClick: toggling,
+          style: { alignSelf: 'flex-start', fontSize: 11, padding: '3px 10px', borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: disabled ? C.faint : C.ink, cursor: disabled ? 'default' : 'pointer' }
+        }, feedback.done ? '已提交反馈' : '反馈'),
+        feedback.duplicate ? h('div', { 'data-kb-feedback-duplicate': '', style: { fontSize: 11, color: C.muted } }, '该回执已提交过反馈，不会重复记录。') : null,
+        feedback.error ? h('div', { 'data-kb-feedback-error': '', style: { fontSize: 11, color: C.danger, wordBreak: 'break-all' } }, feedback.error) : null,
+        feedback.open && !feedback.done ? h('div', { 'data-kb-feedback-form': '', style: { display: 'flex', flexDirection: 'column', gap: 4, padding: 6, border: '1px solid ' + C.borderSoft, borderRadius: 8 } },
+          h('input', {
+            value: fbForm.outcome, 'data-kb-feedback-outcome': '',
+            onChange: function (e) { setFbForm(Object.assign({}, fbForm, { outcome: e.target.value })); },
+            placeholder: '结果如何（有帮助/无帮助/部分有帮助…）',
+            style: { height: 26, fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '0 6px' }
+          }),
+          h('textarea', {
+            value: linesValue('observation'), 'data-kb-feedback-observation': '',
+            onChange: setLines('observation'),
+            placeholder: '观察（可选，≤2000 字）', rows: 2,
+            style: { fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '4px 6px', resize: 'vertical' }
+          }),
+          h('textarea', {
+            value: linesValue('missing_knowledge'), 'data-kb-feedback-missing-knowledge': '',
+            onChange: setLines('missing_knowledge'),
+            placeholder: '缺的知识（每行一条，可选）', rows: 2,
+            style: { fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '4px 6px', resize: 'vertical' }
+          }),
+          h('textarea', {
+            value: linesValue('missing_sources'), 'data-kb-feedback-missing-sources': '',
+            onChange: setLines('missing_sources'),
+            placeholder: '缺的来源（每行一条，可选）', rows: 2,
+            style: { fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '4px 6px', resize: 'vertical' }
+          }),
+          h('textarea', {
+            value: linesValue('incorrect_relations'), 'data-kb-feedback-incorrect-relations': '',
+            onChange: setLines('incorrect_relations'),
+            placeholder: '不正确的关系（每行一条，可选）', rows: 2,
+            style: { fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '4px 6px', resize: 'vertical' }
+          }),
+          h('textarea', {
+            value: linesValue('budget_failures'), 'data-kb-feedback-budget-failures': '',
+            onChange: setLines('budget_failures'),
+            placeholder: '预算不足（每行一条，可选）', rows: 2,
+            style: { fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '4px 6px', resize: 'vertical' }
+          }),
+          h('button', {
+            type: 'button', 'data-kb-feedback-submit': '', disabled: feedback.busy,
+            onClick: onSubmit,
+            style: { alignSelf: 'flex-start', fontSize: 11, padding: '3px 12px', borderRadius: 8, border: '1px solid ' + C.accent, background: 'color-mix(in srgb, ' + C.accent + ' 12%, transparent)', color: C.accent, cursor: feedback.busy ? 'default' : 'pointer' }
+          }, feedback.busy ? '提交中…' : '提交反馈')
+        ) : null
+      );
+    }
+
     /**
      * 页体主组件（sidebar.pages keyed slot 工厂目标）。owner props =
      * { activeThreadId }（宿主注入；本页不消费会话上下文）。
@@ -307,6 +456,14 @@
       // change 事件不可依赖——probe-b14 S 相实证 setInputFiles 不触发 React
       // onChange；onchange 属性=元素直listeners，单路径无双触发）。
       var onFilesChosenRef = useRef(null);
+      // P12-W19 追加：当前已登记库 id（/status 回填）、按需巡检状态、搜索反馈状态。
+      var wikiIdRef = useRef(null);
+      var patrolState = useState({ busy: false, error: '', result: null });
+      var patrol = patrolState[0], setPatrol = patrolState[1];
+      var feedbackState = useState(null); // {receiptId, wikiId, open, busy, done, duplicate, error}
+      var feedback = feedbackState[0], setFeedback = feedbackState[1];
+      var fbFormState = useState({ outcome: '', observation: '', missing_knowledge: '', missing_sources: '', incorrect_relations: '', budget_failures: '' });
+      var fbForm = fbFormState[0], setFbForm = fbFormState[1];
 
       useEffect(function () {
         liveRef.current = true;
@@ -315,6 +472,8 @@
 
       var refreshStatus = useCallback(function () {
         return api('/status', {}).then(function (data) {
+          // P12-W19 追加：回填当前已登记库 id（巡检/反馈的明确 wiki_id 来源）。
+          if (data && data.wiki && data.wiki.wiki_id) wikiIdRef.current = data.wiki.wiki_id;
           setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
         });
       }, []);
@@ -457,18 +616,74 @@
         });
       }, []);
 
+      // ---- P12-W19 追加：按需巡检（A1315）与搜索反馈（A0859） ----
+      var runPatrol = useCallback(function () {
+        if (!wikiIdRef.current) {
+          setPatrol({ busy: false, error: '当前没有已登记库：先上传材料等整理完成，再对已登记库巡检。', result: null });
+          return;
+        }
+        setPatrol({ busy: true, error: '', result: null });
+        api('/patrol', { wiki_id: wikiIdRef.current }).then(function (data) {
+          setPatrol({ busy: false, error: '', result: data });
+        }).catch(function (err) {
+          // 具名错误原样展示（KS 不可达/未登记库/重复巡检），不用空结果冒充健康。
+          setPatrol({ busy: false, error: String(err && err.message ? err.message : err), result: null });
+        });
+      }, []);
+
+      /** 每轮 /search 成功后签发反馈回执；签发失败＝反馈不可用（不冒充可反馈）。 */
+      var issueFeedbackForResults = useCallback(function (data) {
+        var hits = data && Array.isArray(data.results) ? data.results : [];
+        if (hits.length === 0 || !wikiIdRef.current) { setFeedback(null); return; }
+        api('/feedback/issue', { wiki_id: wikiIdRef.current, results: hits }).then(function (r) {
+          setFeedback({ receiptId: r && r.receiptId, wikiId: wikiIdRef.current, open: false, busy: false, done: false, duplicate: false, error: '' });
+        }).catch(function () { setFeedback(null); });
+      }, []);
+
+      var toggleFeedbackForm = useCallback(function () {
+        setFeedback(function (prev) { return prev ? Object.assign({}, prev, { open: !prev.open }) : prev; });
+      }, []);
+
+      var submitFeedbackAction = useCallback(function () {
+        if (!feedback || !feedback.receiptId || feedback.busy || feedback.done) return;
+        var lines = function (text) { return String(text || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean); };
+        setFeedback(Object.assign({}, feedback, { busy: true, error: '' }));
+        api('/feedback', {
+          receiptId: feedback.receiptId,
+          wiki_id: feedback.wikiId,
+          outcome: fbForm.outcome,
+          observation: fbForm.observation,
+          missing_knowledge: lines(fbForm.missing_knowledge),
+          missing_sources: lines(fbForm.missing_sources),
+          incorrect_relations: lines(fbForm.incorrect_relations),
+          budget_failures: lines(fbForm.budget_failures)
+        }).then(function (res) {
+          if (res && res.code === 'feedback_duplicate') {
+            setFeedback(Object.assign({}, feedback, { busy: false, duplicate: true, open: false }));
+          } else if (res && res.ok) {
+            setFeedback(Object.assign({}, feedback, { busy: false, done: true, open: false }));
+          } else {
+            setFeedback(Object.assign({}, feedback, { busy: false, error: String(res && res.error ? res.error : '提交失败') }));
+          }
+        }).catch(function (err) {
+          setFeedback(Object.assign({}, feedback, { busy: false, error: String(err && err.message ? err.message : err) }));
+        });
+      }, [feedback, fbForm]);
+
       // ---- 检索 ----
       var doSearch = useCallback(function () {
         var q = query.trim();
         if (!q || busy) return;
         setBusy(true); setError(''); setDetail(null);
+        setFeedback(null); // P12-W19 追加：新搜索发出后旧回执按钮立即禁用。
         api('/search', { query: q, limit: 20 }).then(function (data) {
           setResults(data || { count: 0, results: [] });
+          issueFeedbackForResults(data); // P12-W19 追加：对当次结果签发反馈回执。
         }).catch(function (err) {
           setResults({ count: 0, results: [] });
           setError(String(err && err.message ? err.message : err));
         }).finally(function () { if (liveRef.current) setBusy(false); });
-      }, [query, busy]);
+      }, [query, busy, issueFeedbackForResults]);
 
       // ---- AI 对话（cut-120 RAG prompt 骨架 + 侧会话复用） ----
       var pollTurn = function (threadId, turnId) {
@@ -671,7 +886,9 @@
               subtitle: (s.score != null ? '相关度 ' + Math.round(s.score * 100) + '% · ' : '') + String(s.snippet || s.path || '').slice(0, 60),
               onClick: function () { openPage(String(s.path), String(s.title || s.path)); }
             });
-          })
+          }),
+          // P12-W19 追加：绑定当次搜索回执的反馈按钮（结果列表尾部）。
+          renderFeedbackButtons(feedback, fbForm, setFbForm, submitFeedbackAction, toggleFeedbackForm)
         );
       }
 
@@ -685,11 +902,24 @@
         })
       );
 
+      // P12-W19 追加：按需巡检块（库面底部）——「巡检此库」按钮 + 四区巡检面板。
+      var patrolBlock = h('div', { 'data-kb-patrol-block': '', style: { display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8 } },
+        h('button', {
+          type: 'button', 'data-kb-patrol-btn': '', disabled: patrol.busy,
+          onClick: runPatrol,
+          style: { alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '5px 12px', borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: patrol.busy ? C.faint : C.ink, cursor: patrol.busy ? 'default' : 'pointer' }
+        }, svg(I_SEARCH, 13), patrol.busy ? '巡检中…' : '巡检此库'),
+        patrol.error ? h('div', { 'data-kb-patrol-error': '', style: { fontSize: 11, color: C.danger, wordBreak: 'break-all' } }, patrol.error) : null,
+        patrol.busy ? h('div', { style: { fontSize: 11, color: C.muted } }, '单次只读巡检进行中（页面关闭即结束）。') : null,
+        renderPatrolPanel(patrol)
+      );
+
       var libraryView = h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', flex: 1 } },
         uploadBlock,
         searchBlock,
         resultRows,
-        pageRows
+        pageRows,
+        patrolBlock
       );
 
       var detailView = detail ? h('div', { 'data-kb-page-view': '', style: { display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 } },

@@ -20,6 +20,8 @@
  */
 
 import { DEFAULT_WIKI_NAME } from './ks-host.mjs';
+import { runKnowledgePatrol } from './patrol.mjs';
+import { createSearchFeedbackStore } from './search-feedback.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +161,68 @@ export function knowledgeClientRoutes(ks) {
     fetch: handler,
   });
 
+  // ---- P12-W19 追加面（A1315 巡检 / A0859 反馈回执；均沿用同款 route/guard/readBody/json）----
+
+  /** 巡检进行中并发表（单 runtime 进程内）：同库重复提交具名 409，不做队列不做后台。 */
+  const patrolInFlight = new Set();
+  /** 插件私有反馈存储懒建（A0859：dataDir 下 feedback.db 单文件，非第二正文库）。 */
+  let feedbackStore = null;
+  const getFeedbackStore = () => {
+    if (!feedbackStore) feedbackStore = createSearchFeedbackStore(ks.cfg.dataDir);
+    return feedbackStore;
+  };
+
+  /** 按需只读巡检（A1315）：wiki_id 必填且必须已登记——禁用 ensureWiki 兜底建库
+   * （它会 create），先经 /wiki/list 核库存在且可访问，不存在回具名 404。 */
+  const patrol = guard(async (request) => {
+    const body = await readBody(request);
+    const wikiId = typeof body.wiki_id === 'string' ? body.wiki_id : '';
+    if (wikiId.trim() === '') return json({ ok: false, error: 'patrol_wiki_required: wiki_id 必填' }, 400);
+    const list = await ks.call('/wiki/list', { team_id: 'local', limit: 100 });
+    const row = (list.items ?? []).find((w) => w.wiki_id === wikiId);
+    if (!row) return json({ ok: false, error: 'patrol_wiki_not_found' }, 404);
+    if (patrolInFlight.has(wikiId)) return json({ ok: false, error: 'patrol_in_progress: 该库巡检进行中，稍后再试' }, 409);
+    patrolInFlight.add(wikiId);
+    try {
+      const result = await runKnowledgePatrol(ks, { wikiId, budget: body.budget, query: body.query });
+      return json({ ok: true, ...result });
+    } finally {
+      patrolInFlight.delete(wikiId);
+    }
+  });
+
+  /** 搜索回执签发（A0859）：对最近一次 /search 的 results 引用签发有界可过期 opaque
+   * 回执（只存作用域指纹与有序页引用，不存 query/正文）；无结果不签发。 */
+  const feedbackIssue = guard(async (request) => {
+    const body = await readBody(request);
+    const store = getFeedbackStore();
+    const receipt = store.issueReceipt(
+      typeof body.wiki_id === 'string' ? body.wiki_id : '',
+      Array.isArray(body.results) ? body.results : [],
+    );
+    return json({ ok: true, ...receipt });
+  });
+
+  /** 六维反馈提交（A0859）：按回执校验存在/未过期/库一致/字段帽；重复提交返回
+   * feedback_duplicate（幂等，HTTP 200 + ok:false，不重复落库）。反馈只供人审。 */
+  const feedbackSubmit = guard(async (request) => {
+    const body = await readBody(request);
+    const store = getFeedbackStore();
+    const outcome = store.submitFeedback(typeof body.receiptId === 'string' ? body.receiptId : '', {
+      wikiId: typeof body.wiki_id === 'string' ? body.wiki_id : '',
+      outcome: body.outcome,
+      observation: body.observation,
+      missing_knowledge: body.missing_knowledge,
+      missing_sources: body.missing_sources,
+      incorrect_relations: body.incorrect_relations,
+      budget_failures: body.budget_failures,
+    });
+    if (outcome.code === 'feedback_duplicate') {
+      return json({ ok: false, error: 'feedback_duplicate: 该回执已提交过反馈', code: outcome.code }, 200);
+    }
+    return json(outcome);
+  });
+
   return [
     {
       path: `${BASE}/backup-scope`, methods: ['GET', 'HEAD'], requestBody: 'buffered',
@@ -178,5 +242,8 @@ export function knowledgeClientRoutes(ks) {
     route('/pages/list', pagesList),
     route('/raw/read', rawRead),
     route('/status', status),
+    route('/patrol', patrol),
+    route('/feedback/issue', feedbackIssue),
+    route('/feedback', feedbackSubmit),
   ];
 }

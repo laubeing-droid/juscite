@@ -748,3 +748,382 @@ section('P12-W02', 'Mike 工具链：canonical 再生幂等+坏件具名+DOCX �
 
   console.log(`P12-W02 断言通过 ${passed} 组`);
 });
+
+// ---------------------------------------------------------------------------
+// P12-W19 知识按需巡检＋搜索反馈回执＋生命周期边界＋doc-worker 扫描/索引原件落位。
+// 隔离资料根（absorbRig 空挂载）＋合成 KsHost（零真实 KS/零真实模型）：
+// 直接 import patrol.mjs/search-feedback.mjs/client-api.mjs 断言预算/缺口/回执/
+// 负向路由清单；落位三件（jobScheduler/jobRecovery/fileWatcher）以合成依赖注入
+// （临时目录重写 import → stubs 模块）逐项验证；再对候选 dist 跑一次构建核 exports。
+// ---------------------------------------------------------------------------
+section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合成依赖注入＋构建 exports', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { spawnSync } = await import('node:child_process');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const KNOW = join(repo, 'plugins', 'dsh-engine', 'knowledge');
+  const rig = await absorbRig({ plugins: [] });
+  let passed = 0;
+  const ok = (label) => { passed += 1; console.log('  ok ' + label); };
+
+  // ---- 合成 wiki（6 页：两页各 3 条「N. 指令 => 标准」、一对互逆关系、一页无来源、
+  //      一页泛化语句+悬空链接；query/正文各埋哨兵串，feedback.db 不得出现）----
+  const QUERY_SENTINEL = '哨兵查询词XYZQ';
+  const BODY_SENTINEL = '哨兵正文ABCQ';
+  const SYNTH_PAGES = [
+    { path: 'wiki/sources/step-a.md', title: '步骤页甲', sources: ['source-a.md'], content: '---\ntype: source\ntitle: 步骤页甲\nsources: ["source-a.md"]\n---\n\n# 步骤页甲\n\n1. 提交答辩状 => 答辩状须在法定期限内提交并附签章\n2. 核对当事人身份 => 当事人姓名须与身份证件一致\n3. 复核利息计算 => 利息基数须以本金余额为准\n\n普通段落不含显性步骤。\n' },
+    { path: 'wiki/sources/step-b.md', title: '步骤页乙', sources: ['source-b.md'], content: '---\ntype: source\ntitle: 步骤页乙\nsources: ["source-b.md"]\n---\n\n# 步骤页乙\n\n1. 送达传票 => 传票须在开庭十日前送达当事人\n2. 归档卷宗 => 卷宗页码须连续并编目录\n3. 校验文书 => 文书须附核对清单后发出\n\n- 只写指令没有标准的行\n' },
+    { path: 'wiki/concepts/relation-a.md', title: '关系页A', sources: ['source-c.md', 'source-missing.md'], content: '---\ntype: concept\ntitle: 关系页A\nsources: ["source-c.md", "source-missing.md"]\n---\n\n# 关系页A\n\n另见 [[关系页B]]。\n' },
+    { path: 'wiki/concepts/relation-b.md', title: '关系页B', sources: ['source-c.md'], content: '---\ntype: concept\ntitle: 关系页B\nsources: ["source-c.md"]\n---\n\n# 关系页B\n\n参见 [[关系页A]]。\n' },
+    { path: 'wiki/synthesis/no-source.md', title: '无来源页', sources: [], content: '# 无来源页\n\n' + BODY_SENTINEL + '：本页正文无 frontmatter sources。\n' },
+    { path: 'wiki/entities/vague.md', title: '泛化页', sources: ['source-d.md'], content: '---\ntype: entity\ntitle: 泛化页\nsources: ["source-d.md"]\n---\n\n# 泛化页\n\n- 按要求办理相关手续\n- 妥善处理后续事宜\n\n悬空引用 [[幽灵页]]。\n' },
+  ];
+  const SEARCH_LINKS = [
+    { source: 'wiki/concepts/relation-a.md', target: 'wiki/concepts/relation-b.md', relation: 'opposite' },
+    { source: 'wiki/sources/step-a.md', target: 'wiki/sources/step-b.md', weight: 1 },
+  ];
+  // search 命中超 5（maxHits）→ 触发命中预算截断样张；带一条 hop=3 → 跳数截断样张。
+  const SEARCH_RESULTS = [
+    ...SYNTH_PAGES.slice(0, 5).map((p, i) => ({ path: p.path, title: p.title, snippet: 'snippet ' + i, score: 0.5, hop: i === 4 ? 3 : 0 })),
+    { path: SYNTH_PAGES[5].path, title: SYNTH_PAGES[5].title, snippet: 'sixth', score: 0.4, hop: 1 },
+  ];
+
+  /** 合成 KsHost：只应答四个只读端点；未开放 gate 前对 /wiki/search 挂起（测 409 并发）。 */
+  function makeSyntheticKs(dataDir) {
+    const calls = [];
+    const gate = { open: true, waiters: [] };
+    return {
+      cfg: { dataDir, dbPath: join(dataDir, 'knowledge.db') },
+      calls, gate,
+      async call(path, body) {
+        calls.push({ path, body });
+        if (path === '/wiki/search') {
+          if (!gate.open) return new Promise((r) => gate.waiters.push(r));
+          return { results: SEARCH_RESULTS, links: SEARCH_LINKS, count: SEARCH_RESULTS.length };
+        }
+        if (path === '/wiki/list') return { items: [{ wiki_id: 'wiki-registered', name: 'juscite-kb', status: 'ready', page_count: SYNTH_PAGES.length }] };
+        if (path === '/wiki/page/ls') return { items: SYNTH_PAGES.map((p) => ({ path: p.path, title: p.title })) };
+        if (path === '/wiki/page/read') {
+          return { items: body.refs.map((ref) => {
+            const p = SYNTH_PAGES.find((x) => x.path === ref);
+            return p ? { ref, path: p.path, title: p.title, content: p.content } : { ref, not_found: true };
+          }) };
+        }
+        if (path === '/wiki/raw/read') {
+          // source-missing.md 被关系页声明但 KS 原文库无此文件（缺原文样张）。
+          const RAW_PRESENT = new Set(['source-a.md', 'source-b.md', 'source-c.md', 'source-d.md']);
+          return { items: body.filenames.map((name) => RAW_PRESENT.has(name)
+            ? { filename: name, content: 'raw bytes' } : { filename: name, not_found: true }) };
+        }
+        throw new Error('synthetic_ks_unexpected_path: ' + path);
+      },
+      async probe() { return { ok: true, pid: null, port: 0, dead: null }; },
+    };
+  }
+
+  try {
+    const dataDir = join(rig.root, 'ks-data');
+    mkdirSync(dataDir, { recursive: true });
+    const { runKnowledgePatrol, extractCheckableSteps } = await import(pathToFileURL(join(KNOW, 'patrol.mjs')).href);
+    const { createSearchFeedbackStore } = await import(pathToFileURL(join(KNOW, 'search-feedback.mjs')).href);
+    const { knowledgeClientRoutes } = await import(pathToFileURL(join(KNOW, 'client-api.mjs')).href);
+
+    // ---- 预期 1：巡检四区——预算 {limit,used,truncated}、互逆 needs_review、
+    //      缺口带页位置、草稿恰 6 条显性步骤且泛化语句不出现 ----
+    const ks1 = makeSyntheticKs(dataDir);
+    const patrol = await runKnowledgePatrol(ks1, { wikiId: 'wiki-registered', query: QUERY_SENTINEL });
+    assert.deepEqual(
+      [patrol.budgets.hits.limit, patrol.budgets.hits.used, patrol.budgets.hits.truncated,
+       patrol.budgets.sources.limit, patrol.budgets.sources.used, patrol.budgets.sources.truncated,
+       patrol.budgets.chars.limit, patrol.budgets.chars.used > 0, patrol.budgets.chars.truncated,
+       patrol.budgets.hops.limit, patrol.budgets.hops.used, patrol.budgets.hops.truncated],
+      [5, 5, true, 8, 4, false, 5000, true, false, 2, 2, true],
+      '预算逐项 {limit,used,truncated}：命中 6>5 截断、来源 4<8 不截断、字符在 5000 内、跳数 3>2 截断',
+    );
+    assert.equal(patrol.results.length, 5, '可见命中压到 5 条（无全库导出）');
+    assert.equal(patrol.conflicts.needsReview.length, 1, '互逆关系恰一条 needs_review');
+    assert.equal(patrol.conflicts.needsReview[0].needs_review, true, '显式标 needs_review');
+    assert.equal(patrol.conflicts.needsReview[0].evidence.length, 2, '并列两条证据');
+    assert.equal(patrol.draftSteps.length, 6, '步骤草稿恰好 6 条显性步骤（两页各 3 条）');
+    assert.equal(patrol.draftSteps.some((s) => s.instruction.includes('办理相关手续') || s.instruction.includes('妥善处理')), false, '泛化语句不出现在草稿');
+    assert.ok(patrol.draftSteps.every((s) => s.source.path !== ''), '每条草稿带来源页引用');
+    // 缺口四区：放宽预算跑（6 页全读）验证缺口功能；各自带来源位置。
+    const ks1g = makeSyntheticKs(dataDir);
+    const patrolGaps = await runKnowledgePatrol(ks1g, { wikiId: 'wiki-registered', query: QUERY_SENTINEL, budget: { maxHits: 8, maxChars: 20000 } });
+    assert.ok(patrolGaps.gaps.missingSources.some((g) => g.path === 'wiki/synthesis/no-source.md' && g.title === '无来源页'), '无来源页进缺口区并带页位置');
+    assert.ok(patrolGaps.gaps.unresolvedLinks.some((g) => g.from === 'wiki/entities/vague.md' && g.target === '幽灵页'), '悬空链接进缺口区带来源位置');
+    assert.ok(patrolGaps.gaps.orphanCandidates.some((g) => g.path === 'wiki/entities/vague.md'), '孤立候选进缺口区');
+    assert.equal(patrolGaps.gaps.missingRawFiles.some((g) => g.filename === 'source-missing.md'), true, '声明的原文缺失进缺口');
+    assert.equal(patrolGaps.results.length, 6, '放宽预算跑全部候选可读');
+    // 收紧样张：字符预算 300 → 截断显式标注；来源帽 2 → 截断。
+    const ks1b = makeSyntheticKs(dataDir);
+    const tight = await runKnowledgePatrol(ks1b, { wikiId: 'wiki-registered', budget: { maxChars: 300, maxSources: 2, maxDraftSteps: 3 } });
+    assert.equal(tight.budgets.chars.truncated, true, '字符预算收紧样张逐项截断');
+    assert.equal(tight.budgets.sources.truncated, true, '来源预算收紧样张逐项截断');
+    assert.equal(tight.results.some((r) => r.truncated === true), true, '被截断页在结果里显式标注');
+    assert.equal(tight.draftSteps.length, 3, '草稿步数压到 budget.maxDraftSteps');
+    // wikiId 空缺具名抛。
+    await assert.rejects(() => runKnowledgePatrol(ks1, { wikiId: '' }), /patrol_wiki_required/, '空 wikiId 具名抛 patrol_wiki_required');
+    ok('预期1 巡检四区：预算/needs_review/缺口/草稿6条+收紧样张+空wikiId具名抛');
+
+    // ---- 预期 2：未登记 wiki → 404 {error:'patrol_wiki_not_found'} 且不建库；路由清单负向 ----
+    const ks2 = makeSyntheticKs(dataDir);
+    const routes = knowledgeClientRoutes(ks2);
+    const byPath = new Map(routes.map((r) => [r.path, r]));
+    const patrolRoute = byPath.get('/api/juscite-knowledge/patrol');
+    assert.ok(patrolRoute, '/patrol 路由在位');
+    assert.deepEqual(patrolRoute.methods, ['POST'], 'patrol 路由 methods POST');
+    assert.equal(patrolRoute.requestBody, 'buffered', 'patrol 路由 requestBody buffered');
+    const notFoundRes = await patrolRoute.fetch(new Request('http://x/patrol', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wiki_id: 'wiki-unknown' }) }));
+    assert.equal(notFoundRes.status, 404, '未登记 wiki 返回 404');
+    const notFoundBody = await notFoundRes.json();
+    assert.equal(notFoundBody.error, 'patrol_wiki_not_found', '具名 patrol_wiki_not_found');
+    assert.equal(ks2.calls.some((c) => c.path === '/wiki/create'), false, '未建新库（无 /wiki/create 调用）');
+    const listAfter = ks2.calls.filter((c) => c.path === '/wiki/list');
+    assert.equal(listAfter.length, 1, '核库仅一次 /wiki/list，库数量不变');
+    const routePaths = routes.map((r) => r.path).join(',');
+    assert.ok(!/propose|validate|promote|backfill|semantic|synthesis/.test(routePaths), '路由清单不含 propose/validate/promote/backfill/semantic/synthesis 同名路由：' + routePaths);
+    ok('预期2 未登记 wiki 404 不建库＋负向路由清单');
+
+    // ---- 预期 3：巡检进行中重复提交同一 wiki → 具名 409；无 watcher/无写盘/无全库导出 ----
+    const ks3 = makeSyntheticKs(dataDir);
+    const routes3 = knowledgeClientRoutes(ks3);
+    const patrolRoute3 = routes3.find((r) => r.path === '/api/juscite-knowledge/patrol');
+    ks3.gate.open = false; // 挂起第一次巡检（search 未放行）
+    const first = patrolRoute3.fetch(new Request('http://x/patrol', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wiki_id: 'wiki-registered', query: QUERY_SENTINEL }) }));
+    await new Promise((r) => setTimeout(r, 50));
+    const dup = await patrolRoute3.fetch(new Request('http://x/patrol', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wiki_id: 'wiki-registered', query: QUERY_SENTINEL }) }));
+    assert.equal(dup.status, 409, '重复巡检返回 409');
+    assert.match((await dup.json()).error, /patrol_in_progress/, '具名 409 patrol_in_progress');
+    ks3.gate.open = true;
+    for (const w of ks3.gate.waiters) w({ results: SEARCH_RESULTS, links: SEARCH_LINKS, count: SEARCH_RESULTS.length });
+    const firstRes = await first;
+    assert.equal(firstRes.status, 200, '第一次巡检放行后 200');
+    const patrolSource = readFileSync(join(KNOW, 'patrol.mjs'), 'utf8');
+    assert.ok(!/fs\.watch|setInterval|setTimeout\(/.test(patrolSource), '巡检源无 watcher/定时器（页面关闭即结束）');
+    const beforeTree = readdirSync(dataDir).sort().join(',');
+    const patrolWriteProbe = await runKnowledgePatrol(ks3, { wikiId: 'wiki-registered', query: QUERY_SENTINEL });
+    const afterTree = readdirSync(dataDir).sort().join(',');
+    assert.equal(beforeTree, afterTree, '巡检前后资料根无新文件（无写盘）');
+    assert.ok(patrolWriteProbe.results.length <= 5, '结果压在预算内（无全库导出）');
+    ok('预期3 重复巡检具名409＋无watcher/无写盘/无全库导出');
+
+    // ---- 预期 4：同一回执二次提交 duplicate 落库仅一条；query/正文哨兵不落 feedback.db ----
+    const store = createSearchFeedbackStore(dataDir);
+    const receipt = store.issueReceipt('wiki-registered', [{ path: 'wiki/sources/step-a.md' }, { path: 'wiki/sources/step-b.md' }]);
+    assert.match(receipt.receiptId, /^[0-9a-f]{32}$/, '回执 128 位随机 id');
+    assert.ok(receipt.expiresAt > Date.now() + 29 * 60 * 1000, '回执有效期 30 分钟');
+    const sub1 = store.submitFeedback(receipt.receiptId, { wikiId: 'wiki-registered', outcome: '有帮助', observation: '来源可核对', missing_knowledge: ['诉讼时效抗辩'], missing_sources: [], incorrect_relations: [], budget_failures: [] });
+    assert.equal(sub1.ok, true, '首次提交成功');
+    const sub2 = store.submitFeedback(receipt.receiptId, { wikiId: 'wiki-registered', outcome: '有帮助', observation: '再次提交', missing_knowledge: [], missing_sources: [], incorrect_relations: [], budget_failures: [] });
+    assert.deepEqual([sub2.ok, sub2.code], [false, 'feedback_duplicate'], '二次提交返回 feedback_duplicate');
+    assert.equal(store.listFeedback().length, 1, '落库仅一条');
+    const dbRaw = readFileSync(join(dataDir, 'feedback.db'));
+    assert.equal(dbRaw.includes(Buffer.from(QUERY_SENTINEL, 'utf8')), false, 'query 哨兵不出现在 feedback.db');
+    assert.equal(dbRaw.includes(Buffer.from(BODY_SENTINEL, 'utf8')), false, '正文哨兵不出现在 feedback.db');
+    await assert.rejects(async () => store.issueReceipt('wiki-registered', []), /feedback_issue_rejected/, '无结果不签发回执');
+    ok('预期4 幂等反馈落库一条＋哨兵不落盘＋无结果不签发');
+
+    // ---- 预期 5：过期回执具名过期错误；跨库回执被拒；字段帽具名 ----
+    const db = new DatabaseSync(join(dataDir, 'feedback.db'));
+    db.prepare('UPDATE receipt SET expiresAt = ? WHERE id = ?').run(Date.now() - 1000, receipt.receiptId);
+    db.close();
+    await assert.rejects(async () => store.submitFeedback(receipt.receiptId, { wikiId: 'wiki-registered', outcome: '过期' }), /feedback_receipt_expired/, '过期回执具名过期错误');
+    const receiptB = store.issueReceipt('wiki-other', [{ path: 'x.md' }]);
+    await assert.rejects(async () => store.submitFeedback(receiptB.receiptId, { wikiId: 'wiki-registered', outcome: '跨库' }), /feedback_wiki_mismatch/, '跨库回执被拒');
+    await assert.rejects(async () => store.submitFeedback(store.issueReceipt('wiki-registered', [{ path: 'x.md' }]).receiptId, { wikiId: 'wiki-registered', outcome: 'x'.repeat(33) }), /feedback_field_out_of_range/, 'outcome 超 32 帽具名拒绝');
+    await assert.rejects(async () => store.submitFeedback(store.issueReceipt('wiki-registered', [{ path: 'x.md' }]).receiptId, { wikiId: 'wiki-registered', outcome: 'ok', missing_knowledge: Array.from({ length: 21 }, () => 'y') }), /feedback_field_out_of_range/, '数组超 20 条帽具名拒绝');
+    ok('预期5 过期/跨库/字段帽具名拒绝');
+
+    // ---- 预期 6：KS 不可用 → 巡检具名 knowledge_unreachable，不冒健康 ----
+    const ksDead = makeSyntheticKs(dataDir);
+    ksDead.call = async () => { throw new Error('knowledge_unreachable: ks sidecar exited'); };
+    const deadRoutes = knowledgeClientRoutes(ksDead);
+    const deadPatrol = deadRoutes.find((r) => r.path === '/api/juscite-knowledge/patrol');
+    const deadRes = await deadPatrol.fetch(new Request('http://x/patrol', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wiki_id: 'wiki-registered' }) }));
+    assert.equal(deadRes.status, 400, 'KS 不可用巡检返回 400');
+    assert.match((await deadRes.json()).error, /knowledge_unreachable/, '具名 knowledge_unreachable 原文透传');
+    ok('预期6 KS 不可用具名报错不冒健康');
+
+    // ---- 预期 8：README 治理边界/九命令对照两段；feedback 不改检索排序 ----
+    const readme = readFileSync(join(KNOW, 'README.md'), 'utf8');
+    assert.match(readme, /### 治理边界[\s\S]*?无选择性遗忘[\s\S]*?无 purge\/GC 入口/, 'README 治理边界段在位');
+    assert.match(readme, /### 命令动词对照[\s\S]*?init[\s\S]*?recall[\s\S]*?status[\s\S]*?open[\s\S]*?非同义·未暴露/, 'README 九命令对照段在位（四动词标未暴露）');
+    const ks8 = makeSyntheticKs(dataDir);
+    const searchBefore = ks8.calls.filter((c) => c.path === '/wiki/search').length;
+    const store8 = createSearchFeedbackStore(dataDir);
+    const r8 = store8.issueReceipt('wiki-registered', [{ path: 'wiki/sources/step-a.md' }]);
+    store8.submitFeedback(r8.receiptId, { wikiId: 'wiki-registered', outcome: '有帮助' });
+    assert.equal(ks8.calls.filter((c) => c.path === '/wiki/search').length, searchBefore, 'feedback 入口零 /wiki/search 调用（不改检索排序）');
+    assert.equal(ks8.calls.some((c) => c.path.startsWith('/wiki/raw/write') || c.path === '/wiki/ingest'), false, '反馈/巡检链路零写库调用');
+    ok('预期8 README 两段＋feedback 不改检索排序');
+
+    // ---- 预期 7a：落位 jobScheduler 空正文拒绝（合成依赖注入：临时目录重写 import）----
+    const BARE_KEEP = new Set(['fs', 'path', 'os', 'util', 'events', 'url', 'crypto', 'child_process', 'fs/promises']);
+    const injectBox = join(rig.root, 'inject');
+    mkdirSync(injectBox, { recursive: true });
+    const loadWithStubs = async (originalPath, stubName, stubImpl, reexports) => {
+      const src = readFileSync(originalPath, 'utf8');
+      const names = [];
+      const rewritten = src.replace(/^import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/gm, (m, namesSpec, from) => {
+        if (from.startsWith('node:') || BARE_KEEP.has(from)) return m;
+        // 「X as Y」别名导入：stubs 按原始名 X 导出，rewritten 保持 as 绑定。
+        for (const n of namesSpec.split(',')) {
+          const t = n.trim();
+          if (!t || t.startsWith('type ')) continue;
+          const asMatch = t.match(/^(\S+)\s+as\s+(\S+)$/);
+          names.push(asMatch ? asMatch[1] : t);
+        }
+        return `import { ${namesSpec.trim()} } from './${stubName}.stubs.mjs';`;
+      });
+      const lines = ['const __impl = globalThis.__' + stubName + 'Impl;'];
+      const constants = new Set(['MAX_CASE_TEXT_CHARS', 'knowledgeChunks', 'EMBEDDING_BATCH_SIZE', 'MAX_CONCURRENT_JOBS', 'PROGRESS_MESSAGE_MAX_LENGTH', 'VIDEO_STAGE_PROGRESS', 'READING_DOCUMENT_STATUSES', 'DEFAULT_DEBOUNCE_CONFIG', 'MAX_ACTIVE_WATCHERS']);
+      for (const name of names) {
+        if (reexports[name]) continue;
+        if (name in stubImpl) { lines.push(`export const ${name} = __impl[${JSON.stringify(name)}];`); continue; }
+        if (constants.has(name)) { lines.push(`export const ${name} = undefined;`); continue; }
+        lines.push(`export const ${name} = (...a) => { throw new Error('stub_not_configured: ${name}'); };`);
+      }
+      for (const [name, realPath] of Object.entries(reexports || {})) {
+        lines.push(`export { ${name} } from ${JSON.stringify(pathToFileURL(realPath).href)};`);
+      }
+      const stubsPath = join(injectBox, stubName + '.stubs.mjs');
+      writeFileSync(stubsPath, lines.join('\n'), 'utf8');
+      const rewrittenPath = join(injectBox, stubName + '.proxied.mjs');
+      writeFileSync(rewrittenPath, rewritten, 'utf8');
+      return import(pathToFileURL(rewrittenPath).href);
+    };
+
+    {
+      const docUpdates = []; const jobUpdates = [];
+      const boxCase = join(injectBox, 'case-synth');
+      mkdirSync(boxCase, { recursive: true });
+      writeFileSync(join(boxCase, 'synth-empty.txt'), '', 'utf8');
+      globalThis.__jsSchedImpl = {
+        getKnowledgeIndexJob: (id) => (id === 'job-s1' ? { id, documentId: 'doc-s1', caseId: 'case-synth', status: 'pending' } : null),
+        getKnowledgeDocument: (id) => (id === 'doc-s1' ? { id, caseId: 'case-synth', sourceFilePath: 'synth-empty.txt', status: 'pending', currentIndexVersion: null } : null),
+        listPendingIndexJobs: () => [{ id: 'job-s1', documentId: 'doc-s1', caseId: 'case-synth', status: 'pending' }],
+        listRunningIndexJobs: () => [],
+        findActiveIndexJobByDocumentId: () => null,
+        loadPausedStateForCase: () => null,
+        persistPausedState: () => {},
+        updateKnowledgeDocument: (id, patch) => docUpdates.push({ id, patch }),
+        updateKnowledgeIndexJob: (id, patch) => jobUpdates.push({ id, patch }),
+        pickSchedulableJobs: (args) => args.pendingJobs.slice(0, Math.max(0, args.availableSlots)).map((j) => j.id),
+        MAX_CONCURRENT_JOBS: 2,
+        MAX_CASE_TEXT_CHARS: 200000000,
+        READING_DOCUMENT_STATUSES: new Set(['reading']),
+        PROGRESS_MESSAGE_MAX_LENGTH: 200,
+        VIDEO_STAGE_PROGRESS: { hashing: 5, parsing: 15, normalizing: 30 },
+        isVideoReadableFile: () => false,
+        isImageFile: () => false,
+        computeFileHash: async () => 'synth-hash-0',
+        parseAndNormalize: async () => ({ success: true, document: { content: '' } }),
+        updateDocumentMetadataAfterParsing: async () => {},
+        listDocumentsForReindex: () => [],
+        summarizeFailedPages: () => '',
+        mergeProgressMessage: (message) => String(message ?? ''),
+        generateId: () => 'synth-version-1',
+        getOnnxInferenceClient: () => ({ getStatus: () => ({ status: 'stub', degradedCapabilities: [], initializationError: null, availableModels: [] }) }),
+        getGlobalModelManager: () => null,
+        getOrCreateKnowledgeEngine: () => ({ initialize: async () => {} }),
+        evaluateIndexingCompletion: () => 'reset_notified',
+      };
+      const sched = await loadWithStubs(join(KNOW, 'upstream/doc-worker/main/indexing/jobScheduler.js'), 'jsSched', globalThis.__jsSchedImpl, {});
+      sched.registerCaseDirectory('case-synth', boxCase);
+      sched.startIndexingScheduler();
+      const deadline = Date.now() + 8000;
+      let successRow = null;
+      while (Date.now() < deadline) {
+        successRow = jobUpdates.find((u) => u.patch.status === 'success');
+        if (successRow) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      sched.stopIndexingScheduler();
+      assert.ok(successRow, '空正文任务在 8s 内到 success 终态');
+      assert.equal(successRow.patch.stage, 'normalizing', '空正文终态 stage=normalizing（跳过 chunking）');
+      assert.equal(successRow.patch.chunkCount, 0, '空正文 chunkCount=0');
+      assert.match(successRow.patch.progressMessage, /空文档/, '空正文拒绝文案显式');
+      const docDone = docUpdates.find((u) => u.id === 'doc-s1' && u.patch.status === 'indexed');
+      assert.ok(docDone && docDone.patch.chunkCount === 0, '文档标 indexed 且 chunkCount=0（空正文拒绝进索引）');
+      ok('预期7a jobScheduler 空正文拒绝（合成依赖注入）');
+    }
+
+    // ---- 预期 7b：落位 jobRecovery recoverInterruptedIndexJobs（真实 shared + stub service）----
+    {
+      const calls = { failed: [] };
+      globalThis.__jobRecImpl = {
+        listRecoverableIndexJobs: (caseId) => (caseId === 'case-rec'
+          ? [{ id: 'job-r1', documentId: 'doc-r1', caseId: 'case-rec', status: 'running', stage: 'embedding' }] : []),
+        markRecoverableJobsFailed: (jobs, code, message) => { calls.failed.push({ jobs, code, message }); return jobs.length; },
+      };
+      const rec = await loadWithStubs(join(KNOW, 'upstream/doc-worker/main/indexing/jobRecovery.js'), 'jobRec', globalThis.__jobRecImpl, {
+        buildRecoveryMutationPlan: join(KNOW, 'upstream/doc-worker/main/indexing/jobRecovery.shared.js'),
+        buildRecoveryReport: join(KNOW, 'upstream/doc-worker/main/indexing/jobRecovery.shared.js'),
+      });
+      const report = rec.recoverInterruptedIndexJobs('case-rec');
+      assert.equal(report.recoveredCount, 1, '恢复报告 recoveredCount=1');
+      assert.deepEqual(report.caseIds, ['case-rec'], '恢复报告含案件');
+      assert.equal(calls.failed.length, 1, '中断任务被标记');
+      assert.equal(calls.failed[0].code, 'INTERRUPTED', '具名 INTERRUPTED');
+      assert.equal(rec.recoverInterruptedIndexJobs('case-none'), null, '无可恢复任务返回 null');
+      ok('预期7b jobRecovery recoverInterruptedIndexJobs（合成依赖注入）');
+    }
+
+    // ---- 预期 7c：落位 fileWatcher start/stop 配对（停后 getActiveWatcherCount 归零）----
+    {
+      const changes = [];
+      globalThis.__fwImpl = {
+        DEFAULT_DEBOUNCE_CONFIG: { delay: 30, maxWait: 300 },
+        isSupportedFile: () => true,
+        computeFileHash: async () => 'synth-hash-fw',
+        isVideoReadableFile: () => false,
+        findCaseFileDocumentByPath: () => null,
+      };
+      const fw = await loadWithStubs(join(KNOW, 'upstream/doc-worker/main/knowledge/scanning/fileWatcher.js'), 'fw', globalThis.__fwImpl, {
+        isExcludedPath: join(KNOW, 'upstream/doc-worker/main/knowledge/scanning/scanExclusion.shared.js'),
+        computeDebounceDelay: join(KNOW, 'upstream/doc-worker/main/knowledge/scanning/fileWatcherState.shared.js'),
+        mergeWatchEvent: join(KNOW, 'upstream/doc-worker/main/knowledge/scanning/fileWatcherState.shared.js'),
+        selectLruVictim: join(KNOW, 'upstream/doc-worker/main/knowledge/scanning/fileWatcherState.shared.js'),
+      });
+      const watchDir = join(injectBox, 'watch-case');
+      mkdirSync(watchDir, { recursive: true });
+      fw.fileWatcherManager.setChangeHandler(async (batch) => { changes.push(...batch); });
+      assert.equal(fw.startFileWatcher('case-fw', watchDir), true, 'startFileWatcher 成功');
+      assert.equal(fw.getActiveWatcherCount(), 1, '活跃 watcher=1');
+      writeFileSync(join(watchDir, '新建合同草稿.md'), '合成材料正文\n', 'utf8');
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && changes.length === 0) await new Promise((r) => setTimeout(r, 100));
+      assert.ok(changes.length >= 1, 'watch 事件经去抖汇成变更批');
+      assert.ok(changes.some((c) => c.filePath.replace(/\\/g, '/').includes('新建合同草稿.md')), '变更含新写文件（事件/Hash 差分链路）');
+      fw.stopFileWatcher('case-fw');
+      assert.equal(fw.getActiveWatcherCount(), 0, 'stopFileWatcher 后 getActiveWatcherCount 归零');
+      ok('预期7c fileWatcher start/stop 配对归零（合成依赖注入）');
+    }
+
+    // ---- 检查入口收尾：对候选 dist 再跑一次构建命令核 exports ----
+    const distOut = join(rig.root, 'client-dist');
+    mkdirSync(distOut, { recursive: true });
+    const build = spawnSync(process.execPath, ['packaging/scripts/build-dsh-client.mjs',
+      'plugins/dsh-engine/knowledge/client/knowledge-client-source.js', 'juscite-knowledge-client',
+      join(distOut, 'knowledge-client.js')], { cwd: repo, encoding: 'utf8', timeout: 120000 });
+    assert.equal(build.status, 0, '候选 dist 构建退出 0：' + (build.stderr || '').slice(0, 200));
+    const distCode = readFileSync(join(distOut, 'knowledge-client.js'), 'utf8');
+    for (const marker of ['__ModuleLoader__.load', 'juscite-knowledge-client', 'sidebar.pages', 'data-kb-patrol-btn', 'data-kb-feedback-btn', 'u5DE1\\u68C0\\u6B64\\u5E93']) {
+      assert.ok(distCode.includes(marker), '构建产物 exports 含 ' + marker);
+    }
+    ok('构建命令重跑核 exports（巡检/反馈标记在产物）');
+  } finally {
+    await rig.close();
+    delete globalThis.__jsSchedImpl;
+    delete globalThis.__jobRecImpl;
+    delete globalThis.__fwImpl;
+  }
+
+  console.log(`P12-W19 断言通过 ${passed} 组`);
+});

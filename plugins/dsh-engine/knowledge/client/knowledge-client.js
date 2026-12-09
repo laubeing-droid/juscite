@@ -253,6 +253,207 @@ function StatusPill(props) {
     }
   }, text);
 }
+function patrolBudgetLine(budgets) {
+  if (!budgets) return "";
+  return ["sources", "hits", "chars", "hops", "draftSteps"].map(function(key) {
+    var b = budgets[key];
+    if (!b) return "";
+    return key + " " + b.used + "/" + b.limit + (b.truncated ? "\uFF08\u622A\u65AD\uFF09" : "");
+  }).filter(Boolean).join(" \xB7 ");
+}
+function renderPatrolPanel(patrol) {
+  var result = patrol && patrol.result;
+  if (!result) return null;
+  var gaps = result.gaps || {};
+  var gapGroups = [
+    { key: "emptySearch", label: "\u7A7A\u68C0\u7D22", items: gaps.emptySearch || [], fmt: function(g) {
+      return "\u67E5\u8BE2\u300C" + g.query + "\u300D\u65E0\u547D\u4E2D";
+    } },
+    { key: "missingSources", label: "\u7F3A\u6765\u6E90\u9875", items: gaps.missingSources || [], fmt: function(g) {
+      return (g.title || g.path) + "\uFF08" + g.path + "\uFF09";
+    } },
+    { key: "unresolvedLinks", label: "\u672A\u89E3\u6790\u94FE\u63A5", items: gaps.unresolvedLinks || [], fmt: function(g) {
+      return "[[" + g.target + "]] \u2190 " + g.from;
+    } },
+    { key: "orphanCandidates", label: "\u5B64\u7ACB\u5019\u9009\uFF08\u62A5\u544A\u8303\u56F4\u5185\uFF09", items: gaps.orphanCandidates || [], fmt: function(g) {
+      return (g.title || g.path) + "\uFF08" + g.path + "\uFF09";
+    } },
+    { key: "missingRawFiles", label: "\u58F0\u660E\u7684\u539F\u6587\u7F3A\u5931", items: gaps.missingRawFiles || [], fmt: function(g) {
+      return g.filename;
+    } }
+  ];
+  var needsReview = result.conflicts && result.conflicts.needsReview || [];
+  var draftText = (result.draftSteps || []).map(function(s) {
+    return "- " + s.instruction + " :: " + s.standard + "  \uFF08\u6765\u6E90\uFF1A" + s.source.path + "\uFF09";
+  }).join("\n") || "";
+  return h(
+    "div",
+    { "data-kb-patrol-panel": "", style: { display: "flex", flexDirection: "column", gap: 6, padding: "6px 2px" } },
+    h("div", { style: { fontSize: 11, color: C.muted } }, "\u9884\u7B97\uFF1A" + patrolBudgetLine(result.budgets)),
+    (result.degradedPaths || []).length > 0 ? h(
+      "div",
+      { "data-kb-patrol-degraded": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } },
+      "\u8BFB\u53D6\u5931\u8D25\uFF1A" + result.degradedPaths.map(function(d) {
+        return d.path;
+      }).join("\u3001")
+    ) : null,
+    // 区 1：结果与预算
+    h(
+      "div",
+      { "data-kb-patrol-results": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
+      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u7ED3\u679C\u4E0E\u9884\u7B97\uFF08" + (result.results || []).length + " \u6761\uFF09"),
+      (result.results || []).map(function(r, i) {
+        return h(
+          "div",
+          { key: "pr" + i, style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
+          (r.truncated ? "\u3010\u5DF2\u622A\u65AD\u3011" : "") + (r.title || r.path) + " \xB7 " + r.chars + " \u5B57\u7B26 \xB7 \u6765\u6E90 " + (r.sources || []).length + " \u4E2A"
+        );
+      })
+    ),
+    // 区 2：待复核关系
+    h(
+      "div",
+      { "data-kb-patrol-conflicts": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
+      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u5F85\u590D\u6838\u5173\u7CFB\uFF08" + needsReview.length + "\uFF09"),
+      needsReview.length === 0 ? h("div", { style: { fontSize: 11, color: C.muted } }, "\u65E0\u5F85\u590D\u6838\u5173\u7CFB\u3002") : null,
+      needsReview.map(function(c, i) {
+        return h(
+          "div",
+          { key: "pc" + i, "data-kb-patrol-needs-review": "", style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
+          "\u3010needs_review\u3011" + c.relation + "\uFF1A" + c.source.path + " \u21C4 " + c.target.path + "\uFF08\u4E24\u6761\u8BC1\u636E\u5E76\u5217\uFF0C\u5F85\u4EBA\u5DE5\u590D\u6838\uFF09"
+        );
+      })
+    ),
+    // 区 3：缺口
+    h(
+      "div",
+      { "data-kb-patrol-gaps": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
+      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u7F3A\u53E3"),
+      gapGroups.map(function(group) {
+        return group.items.length === 0 ? null : h(
+          "div",
+          { key: group.key, "data-kb-patrol-gap": group.key, style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
+          group.label + "\uFF08" + group.items.length + "\uFF09\uFF1A" + group.items.map(group.fmt).join("\uFF1B")
+        );
+      })
+    ),
+    // 区 4：步骤草稿（只有复制按钮）
+    h(
+      "div",
+      { "data-kb-patrol-drafts": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
+      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u6B65\u9AA4\u8349\u7A3F\uFF08" + (result.draftSteps || []).length + "\uFF0C\u4EC5\u9884\u89C8\u4E0D\u5B89\u88C5\uFF09"),
+      (result.draftSteps || []).length === 0 ? h("div", { style: { fontSize: 11, color: C.muted } }, "\u672A\u53D1\u73B0\u663E\u6027\u53EF\u6838\u5BF9\u6B65\u9AA4\u3002") : null,
+      (result.draftSteps || []).map(function(s, i) {
+        return h(
+          "div",
+          { key: "pd" + i, style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
+          i + 1 + ". " + s.instruction + " => " + s.standard + "\uFF08" + s.source.path + "\uFF09"
+        );
+      }),
+      draftText ? h("button", {
+        type: "button",
+        "data-kb-patrol-copy": "",
+        onClick: function() {
+          var dsGui = typeof window !== "undefined" && window.dsGui ? window.dsGui : null;
+          if (dsGui && typeof dsGui.clipboardWriteText === "function") {
+            dsGui.clipboardWriteText(draftText);
+            return;
+          }
+          try {
+            navigator.clipboard.writeText(draftText);
+          } catch (e) {
+          }
+        },
+        style: { alignSelf: "flex-start", fontSize: 11, padding: "3px 10px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" }
+      }, "\u590D\u5236") : null
+    )
+  );
+}
+function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) {
+  if (!feedback || !feedback.receiptId) return null;
+  var disabled = feedback.busy || feedback.done;
+  var linesValue = function(key) {
+    return fbForm[key] || "";
+  };
+  var setLines = function(key) {
+    return function(e) {
+      setFbForm(Object.assign({}, fbForm, { [key]: e.target.value }));
+    };
+  };
+  return h(
+    "div",
+    { "data-kb-feedback": "", style: { display: "flex", flexDirection: "column", gap: 4, padding: "4px 2px" } },
+    h("button", {
+      type: "button",
+      "data-kb-feedback-btn": "",
+      disabled,
+      onClick: toggling,
+      style: { alignSelf: "flex-start", fontSize: 11, padding: "3px 10px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: disabled ? C.faint : C.ink, cursor: disabled ? "default" : "pointer" }
+    }, feedback.done ? "\u5DF2\u63D0\u4EA4\u53CD\u9988" : "\u53CD\u9988"),
+    feedback.duplicate ? h("div", { "data-kb-feedback-duplicate": "", style: { fontSize: 11, color: C.muted } }, "\u8BE5\u56DE\u6267\u5DF2\u63D0\u4EA4\u8FC7\u53CD\u9988\uFF0C\u4E0D\u4F1A\u91CD\u590D\u8BB0\u5F55\u3002") : null,
+    feedback.error ? h("div", { "data-kb-feedback-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, feedback.error) : null,
+    feedback.open && !feedback.done ? h(
+      "div",
+      { "data-kb-feedback-form": "", style: { display: "flex", flexDirection: "column", gap: 4, padding: 6, border: "1px solid " + C.borderSoft, borderRadius: 8 } },
+      h("input", {
+        value: fbForm.outcome,
+        "data-kb-feedback-outcome": "",
+        onChange: function(e) {
+          setFbForm(Object.assign({}, fbForm, { outcome: e.target.value }));
+        },
+        placeholder: "\u7ED3\u679C\u5982\u4F55\uFF08\u6709\u5E2E\u52A9/\u65E0\u5E2E\u52A9/\u90E8\u5206\u6709\u5E2E\u52A9\u2026\uFF09",
+        style: { height: 26, fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "0 6px" }
+      }),
+      h("textarea", {
+        value: linesValue("observation"),
+        "data-kb-feedback-observation": "",
+        onChange: setLines("observation"),
+        placeholder: "\u89C2\u5BDF\uFF08\u53EF\u9009\uFF0C\u22642000 \u5B57\uFF09",
+        rows: 2,
+        style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
+      }),
+      h("textarea", {
+        value: linesValue("missing_knowledge"),
+        "data-kb-feedback-missing-knowledge": "",
+        onChange: setLines("missing_knowledge"),
+        placeholder: "\u7F3A\u7684\u77E5\u8BC6\uFF08\u6BCF\u884C\u4E00\u6761\uFF0C\u53EF\u9009\uFF09",
+        rows: 2,
+        style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
+      }),
+      h("textarea", {
+        value: linesValue("missing_sources"),
+        "data-kb-feedback-missing-sources": "",
+        onChange: setLines("missing_sources"),
+        placeholder: "\u7F3A\u7684\u6765\u6E90\uFF08\u6BCF\u884C\u4E00\u6761\uFF0C\u53EF\u9009\uFF09",
+        rows: 2,
+        style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
+      }),
+      h("textarea", {
+        value: linesValue("incorrect_relations"),
+        "data-kb-feedback-incorrect-relations": "",
+        onChange: setLines("incorrect_relations"),
+        placeholder: "\u4E0D\u6B63\u786E\u7684\u5173\u7CFB\uFF08\u6BCF\u884C\u4E00\u6761\uFF0C\u53EF\u9009\uFF09",
+        rows: 2,
+        style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
+      }),
+      h("textarea", {
+        value: linesValue("budget_failures"),
+        "data-kb-feedback-budget-failures": "",
+        onChange: setLines("budget_failures"),
+        placeholder: "\u9884\u7B97\u4E0D\u8DB3\uFF08\u6BCF\u884C\u4E00\u6761\uFF0C\u53EF\u9009\uFF09",
+        rows: 2,
+        style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
+      }),
+      h("button", {
+        type: "button",
+        "data-kb-feedback-submit": "",
+        disabled: feedback.busy,
+        onClick: onSubmit,
+        style: { alignSelf: "flex-start", fontSize: 11, padding: "3px 12px", borderRadius: 8, border: "1px solid " + C.accent, background: "color-mix(in srgb, " + C.accent + " 12%, transparent)", color: C.accent, cursor: feedback.busy ? "default" : "pointer" }
+      }, feedback.busy ? "\u63D0\u4EA4\u4E2D\u2026" : "\u63D0\u4EA4\u53CD\u9988")
+    ) : null
+  );
+}
 function KnowledgeApp() {
   var tabState = useState("library");
   var tab = tabState[0], setTab = tabState[1];
@@ -291,6 +492,13 @@ function KnowledgeApp() {
   var folderInputRef = useRef(null);
   var liveRef = useRef(true);
   var onFilesChosenRef = useRef(null);
+  var wikiIdRef = useRef(null);
+  var patrolState = useState({ busy: false, error: "", result: null });
+  var patrol = patrolState[0], setPatrol = patrolState[1];
+  var feedbackState = useState(null);
+  var feedback = feedbackState[0], setFeedback = feedbackState[1];
+  var fbFormState = useState({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
+  var fbForm = fbFormState[0], setFbForm = fbFormState[1];
   useEffect(function() {
     liveRef.current = true;
     return function() {
@@ -299,6 +507,7 @@ function KnowledgeApp() {
   }, []);
   var refreshStatus = useCallback(function() {
     return api("/status", {}).then(function(data) {
+      if (data && data.wiki && data.wiki.wiki_id) wikiIdRef.current = data.wiki.wiki_id;
       setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
     });
   }, []);
@@ -463,21 +672,81 @@ function KnowledgeApp() {
       setError("\u539F\u6587\u8BFB\u53D6\u5931\u8D25\uFF1A" + String(err && err.message ? err.message : err));
     });
   }, []);
+  var runPatrol = useCallback(function() {
+    if (!wikiIdRef.current) {
+      setPatrol({ busy: false, error: "\u5F53\u524D\u6CA1\u6709\u5DF2\u767B\u8BB0\u5E93\uFF1A\u5148\u4E0A\u4F20\u6750\u6599\u7B49\u6574\u7406\u5B8C\u6210\uFF0C\u518D\u5BF9\u5DF2\u767B\u8BB0\u5E93\u5DE1\u68C0\u3002", result: null });
+      return;
+    }
+    setPatrol({ busy: true, error: "", result: null });
+    api("/patrol", { wiki_id: wikiIdRef.current }).then(function(data) {
+      setPatrol({ busy: false, error: "", result: data });
+    }).catch(function(err) {
+      setPatrol({ busy: false, error: String(err && err.message ? err.message : err), result: null });
+    });
+  }, []);
+  var issueFeedbackForResults = useCallback(function(data) {
+    var hits2 = data && Array.isArray(data.results) ? data.results : [];
+    if (hits2.length === 0 || !wikiIdRef.current) {
+      setFeedback(null);
+      return;
+    }
+    api("/feedback/issue", { wiki_id: wikiIdRef.current, results: hits2 }).then(function(r) {
+      setFeedback({ receiptId: r && r.receiptId, wikiId: wikiIdRef.current, open: false, busy: false, done: false, duplicate: false, error: "" });
+    }).catch(function() {
+      setFeedback(null);
+    });
+  }, []);
+  var toggleFeedbackForm = useCallback(function() {
+    setFeedback(function(prev) {
+      return prev ? Object.assign({}, prev, { open: !prev.open }) : prev;
+    });
+  }, []);
+  var submitFeedbackAction = useCallback(function() {
+    if (!feedback || !feedback.receiptId || feedback.busy || feedback.done) return;
+    var lines = function(text) {
+      return String(text || "").split(/\r?\n/).map(function(s) {
+        return s.trim();
+      }).filter(Boolean);
+    };
+    setFeedback(Object.assign({}, feedback, { busy: true, error: "" }));
+    api("/feedback", {
+      receiptId: feedback.receiptId,
+      wiki_id: feedback.wikiId,
+      outcome: fbForm.outcome,
+      observation: fbForm.observation,
+      missing_knowledge: lines(fbForm.missing_knowledge),
+      missing_sources: lines(fbForm.missing_sources),
+      incorrect_relations: lines(fbForm.incorrect_relations),
+      budget_failures: lines(fbForm.budget_failures)
+    }).then(function(res) {
+      if (res && res.code === "feedback_duplicate") {
+        setFeedback(Object.assign({}, feedback, { busy: false, duplicate: true, open: false }));
+      } else if (res && res.ok) {
+        setFeedback(Object.assign({}, feedback, { busy: false, done: true, open: false }));
+      } else {
+        setFeedback(Object.assign({}, feedback, { busy: false, error: String(res && res.error ? res.error : "\u63D0\u4EA4\u5931\u8D25") }));
+      }
+    }).catch(function(err) {
+      setFeedback(Object.assign({}, feedback, { busy: false, error: String(err && err.message ? err.message : err) }));
+    });
+  }, [feedback, fbForm]);
   var doSearch = useCallback(function() {
     var q = query.trim();
     if (!q || busy) return;
     setBusy(true);
     setError("");
     setDetail(null);
+    setFeedback(null);
     api("/search", { query: q, limit: 20 }).then(function(data) {
       setResults(data || { count: 0, results: [] });
+      issueFeedbackForResults(data);
     }).catch(function(err) {
       setResults({ count: 0, results: [] });
       setError(String(err && err.message ? err.message : err));
     }).finally(function() {
       if (liveRef.current) setBusy(false);
     });
-  }, [query, busy]);
+  }, [query, busy, issueFeedbackForResults]);
   var pollTurn = function(threadId, turnId) {
     var deadline = Date.now() + 24e4;
     var loop = function() {
@@ -739,7 +1008,9 @@ function KnowledgeApp() {
             openPage(String(s.path), String(s.title || s.path));
           }
         });
-      })
+      }),
+      // P12-W19 追加：绑定当次搜索回执的反馈按钮（结果列表尾部）。
+      renderFeedbackButtons(feedback, fbForm, setFbForm, submitFeedbackAction, toggleFeedbackForm)
     );
   }
   var pageRows = h(
@@ -755,13 +1026,28 @@ function KnowledgeApp() {
       } });
     })
   );
+  var patrolBlock = h(
+    "div",
+    { "data-kb-patrol-block": "", style: { display: "flex", flexDirection: "column", gap: 4, paddingBottom: 8 } },
+    h("button", {
+      type: "button",
+      "data-kb-patrol-btn": "",
+      disabled: patrol.busy,
+      onClick: runPatrol,
+      style: { alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 4, fontSize: 12, padding: "5px 12px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: patrol.busy ? C.faint : C.ink, cursor: patrol.busy ? "default" : "pointer" }
+    }, svg(I_SEARCH, 13), patrol.busy ? "\u5DE1\u68C0\u4E2D\u2026" : "\u5DE1\u68C0\u6B64\u5E93"),
+    patrol.error ? h("div", { "data-kb-patrol-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, patrol.error) : null,
+    patrol.busy ? h("div", { style: { fontSize: 11, color: C.muted } }, "\u5355\u6B21\u53EA\u8BFB\u5DE1\u68C0\u8FDB\u884C\u4E2D\uFF08\u9875\u9762\u5173\u95ED\u5373\u7ED3\u675F\uFF09\u3002") : null,
+    renderPatrolPanel(patrol)
+  );
   var libraryView = h(
     "div",
     { style: { display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto", flex: 1 } },
     uploadBlock,
     searchBlock,
     resultRows,
-    pageRows
+    pageRows,
+    patrolBlock
   );
   var detailView = detail ? h(
     "div",

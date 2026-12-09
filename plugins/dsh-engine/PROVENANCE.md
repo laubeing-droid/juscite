@@ -1937,3 +1937,44 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   （{id, caseId, body, createdAt}），读同新主档；旧 case_notes 表保留为迁移底稿。
 - **许可义务**：来源仓无 LICENSE 文件——upstream/doc-worker/ 目录附 LICENSE.txt
   （说明未授予复制权、照搬依业主授权），来源清单见该目录 SOURCE.md。
+
+## knowledge 包 P12-W19 知识按需巡检＋搜索反馈回执＋doc-worker 扫描/索引原件落位（2026-12-10）
+
+- **legal-sidecar（Apache-2.0）蓝本改写件 2 件（knowledge/ 下，非逐字节复制；文件头自带来源声明）**：
+  - 来源仓：legal-sidecar（`竞品情报工作区/产品/juscite线/2-观察/legal-sidecar/20261206_克隆/legal-sidecar`，Apache-2.0）。
+  - `knowledge/patrol.mjs`（本包新写）：蓝本=`src/legal-sidecar/knowledge_cli.py` autonomy 命令分派
+    :2947–3156（recall/graph/conflicts/identity/gaps/skill-draft 只读委派与
+    max_sources/limit/max_chars/graph_hops 预算形参）＋`knowledge_autonomy.py`
+    reconcile_workspace:7111–7210（有限只读巡检流程）。改了什么：产品按固定决定不搬
+    版本化知识对象/CAS/grant/审计头/watcher/定时器，重写为同一 KsHost.call 四个只读端点
+    （/wiki/search、/wiki/page/read、/wiki/page/ls、/wiki/raw/read）上的纯投影
+    （runKnowledgePatrol/extractCheckableSteps/parsePageSources/extractWikiLinkTargets）；
+    不写库、不改外部 Markdown、不建第二知识系统。导出 parsePageSources/
+    extractWikiLinkTargets 供探针复用（源=KS vendored extractWikilinks 同款正则）。
+  - `knowledge/search-feedback.mjs`（本包新写）：蓝本=`knowledge_feedback.py`
+    record_structured_feedback:118–179（六维 outcome/observation/missing_knowledge/
+    missing_sources/incorrect_relations/budget_failures）＋`golden_cli.py` feedback
+    解析分派:219–237/1017–1050。改了什么：改为搜索时显式签发有界可过期 opaque 回执
+    （128 位随机 id、30 分钟 TTL；只存作用域指纹与有序页引用，不存 query/正文），
+    存储收敛为本插件 dataDir 下 feedback.db 单文件（node:sqlite，非第二正文库）；
+    字段帽 outcome 32/observation 2000/数组各 20 条每条 500、全库 500 条上限、
+    过期行惰性删除；重复提交幂等返回 feedback_duplicate。反馈只供人审，不自动改 rank。
+- **接线件（本仓既有文件，追加不改既有面）**：`knowledge/client-api.mjs`
+  knowledgeClientRoutes 追加三条 POST 路由 /patrol（/wiki/list 核库，不存在具名 404
+  patrol_wiki_not_found，禁 ensureWiki 兜底；进行中重复提交具名 409
+  patrol_in_progress）、/feedback/issue、/feedback——全部沿用现有 route()/guard/
+  readBody/json；`knowledge/README.md` 追加「按需巡检与反馈」「治理边界」「命令动词对照」
+  三节（A1189/A1190/A1193/A0863 边界说明并入）；`knowledge/client/`
+  `knowledge-client-source.js` 追加 renderPatrolPanel/renderFeedbackButtons 与
+  KnowledgeApp 挂接（巡检面板四区+复制按钮；反馈六维表单绑定当次回执，新搜索后旧按钮
+  禁用）；`client/knowledge-client.js` 由构建生成（不手改）。
+- **juscite-doc-worker-261205-v1.3.7 原件落位 20 件（knowledge/upstream/doc-worker/，逐字节复制零改动）**：
+  scanning 九件（fileWatcher/fileWatcherState.shared/startupScanner/scanExclusion.shared/
+  scanTypes/hashPool/admissionRevive.shared/videoEnrollment.shared/index.js）＋indexing
+  十一件（documentReconciliation/jobScheduler/jobScheduler.shared/jobRecovery/
+  jobRecovery.shared/indexingPausedState/chunkVersioning.shared/embeddingBatch.shared/
+  taskProgress.shared/chunkVectorCleanup/indexingCompletionNotifier）。
+  来源路径前缀 `source/out-tests/main/{knowledge/scanning,indexing}/`；全部相对导入
+  已带 .js 扩展名，零适配改动。**许可：来源仓无 LICENSE 文件（未授予复制权）——
+  该目录附 LICENSE.txt（同 cases/upstream/doc-worker 先例），清单与边界见该目录 SOURCE.md。**
+  跨目录依赖未落位，接线归 P05 材料派生索引包；隔离探针以合成依赖注入验证。
