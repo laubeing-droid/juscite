@@ -38,3 +38,7 @@ docs/internal/
 !plugins/dsh-engine/knowledge/ks/node_modules/**
 .zcode/
 shell-source/public/dsh/docs/
+
+# 探针/构建再生的 Python 缓存件不入库（office-runtime 发行 Python 的 pyc 已跟踪，不受影响）
+__pycache__/
+*.pyc
