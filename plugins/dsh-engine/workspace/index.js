@@ -35,12 +35,13 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
-import { mountProfileRoutes } from './profile.js'
+import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountAccessRoutes } from './access.js'
 import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes } from './intake.js'
+import { officeRuntime } from './intake-document.js'
 import { registerVideo } from './video.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
@@ -643,6 +644,54 @@ export function apply(ctx, config = {}) {
   void loadMaterialStates()
   mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   mountProfileRoutes(ctx)
+  // ── P13-W16（K0072/K0512）引导三态真实就绪检测：只读现状态，不建新状态库。
+  // model＝经本机回环读 settings book 状态（现 /v1/juscite.settings.book/provider，
+  // 施工单写作 /state 的现存在等价路由），探测失败如实 'unknown'；
+  // ocr＝随包 officeRuntime() 判断 python 与 tesseract.exe 在位；
+  // editor＝宿主 client-bundles 挂载清单中 docs 客户端在位并登记 docs-writing 槽
+  //（宿主侧无 slots 注册表，client-bundles 是其现存在等价面）。──
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-workspace/capabilities', methods: ['GET', 'HEAD'],
+    async fetch() {
+      const loopback = async path => {
+        const root = process.env.JUSCITE_RUNTIME_URL
+        if (!root) throw new Error('本机服务地址未接通（JUSCITE_RUNTIME_URL 缺失）')
+        const target = new URL(path, root)
+        if (target.protocol !== 'http:' || target.username || target.password || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) throw new Error('仅允许本机HTTP调用')
+        const response = await fetch(target, { headers: { accept: 'application/json', ...(process.env.JUSCITE_RUNTIME_TOKEN ? { authorization: 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN } : {}) }, redirect: 'error', signal: AbortSignal.timeout(5000) })
+        if (!response.ok) throw new Error('本机业务依赖未完成请求（' + response.status + '）')
+        return response.json()
+      }
+      let model = 'unknown'
+      try { const book = await loopback('/v1/juscite.settings.book/provider'); model = book?.primary?.providerId ? true : false } catch { model = 'unknown' }
+      const office = officeRuntime()
+      const ocr = existsSync(office.python) && existsSync(join(office.office, 'tesseract', 'tesseract.exe'))
+      let editor = false
+      try {
+        const bundles = await loopback('/v1/dsh/client-bundles')
+        editor = (bundles?.bundles || []).some(row => row.plugin === '@juscite/dsh-docs' && typeof row.code === 'string' && row.code.includes('docs-writing'))
+      } catch { editor = false }
+      return Response.json({ ok: true, model, ocr, editor }, { headers: { 'cache-control': 'no-store' } })
+    },
+  }))
+  // ── P13-W16（K0245）旧画像导入：preview=true 只预览不落盘；确认后服务端跑
+  // importLegacyProfile（只补空字段）再经 saveProfessionalProfile 原子落盘；
+  // 导入不改动已有头像。──
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-workspace/profile/import', methods: ['POST'], requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const body = await request.json()
+        const saved = readProfessionalProfile()
+        const { merged, skipped, unrecognized } = importLegacyProfile(body?.legacy, saved.profile)
+        if (body?.preview === true) return Response.json({ ok: true, merged, skipped, unrecognized }, { headers: { 'cache-control': 'no-store' } })
+        const value = saveProfessionalProfile({ ...merged, ...(saved.avatar ? { avatar: saved.avatar } : {}) })
+        return Response.json({ ok: true, ...value, imported: { skipped, unrecognized } }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return Response.json({ ok: false, code: 'invalid_request', message: error.message }, { status: 400 })
+      }
+    },
+  }))
   mountIntakeRoutes(ctx, config)
   mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain })
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)

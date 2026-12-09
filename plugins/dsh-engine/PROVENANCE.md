@@ -2022,3 +2022,38 @@ schedule-client.js 由 build-dsh-client.mjs 生成不手改）、
 `cases/client/cases-client-source.js`（同案动作区「本案日程」按钮；产物
 cases-client.js 同款生成）、`shell-source/src/main/ipc.ts`（put handler +
 showTurnComplete click 回执薄改，与 SYS-01 同文件串行合并）。
+
+## P13-W16（引导与外观：开始使用卡三态、真实就绪检测、头像、旧画像导入、暗色跟随）
+
+来源声明（引用口径与约束，未复制任何外部原件字节）：
+- **K0139 竞品原 parseProfileImageDataUrl 及同约束**：`plugins/dsh-engine/workspace/profile.js`
+  新增本地函数 parseProfileImageDataUrl——按施工单给定约束本地重写
+  （^data:image\/(png|jpeg|webp);base64, 且解码后 ≤524288 字节，否则抛
+  「头像须为 512KiB 内的 PNG/JPEG/WebP」），未复制原码。avatar 为 profile.json 可选字段：
+  readProfessionalProfile 返回对象加 avatar（string 原样回否则 null，complete 四字段判断不变）；
+  saveProfessionalProfile 对 null 删除字段、string 校验后并入、缺省不写入；校验在原子写前，
+  伪 MIME/超限具名拒且旧头像保留。
+- **K0245 旧画像导入（取消/中止场景）**：profile.js 新增 export importLegacyProfile(saved,current)——
+  纯预览不落盘；只补 current 空白字段、已填字段计入 skipped、PROFILE_FIELDS 外键计入
+  unrecognized、占位值（未知/未设置/未填写/待补充/暂无/无/N/A/n/a/null/undefined/-）过滤；
+  旧件只读不当宿主指令，不改数据根定位、不映射 Claude 目录。index.js 新增
+  POST /api/juscite-workspace/profile/import（{legacy,preview:true} 只预览；确认后服务端跑
+  importLegacyProfile 再经 saveProfessionalProfile 原子落盘，导入不改写已有头像）。
+- **K0072/K0512/K0513 引导卡三态与暗色跟随**：index.js apply() 里 mountProfileRoutes 之后新增
+  GET /api/juscite-workspace/capabilities——model=回环读现 settings book 状态路由
+  /v1/juscite.settings.book/provider（施工单写作 /v1/juscite.settings.book/state，该路径全仓
+  不存在，改用现存在等价路由，探测失败如实 'unknown'）；ocr=复用 intake-document.js 的
+  officeRuntime()（本包为其补 export 关键字一字）判随包 tesseract/python 在位；
+  editor=宿主 client-bundles 挂载清单判 docs 客户端在位并登记 docs-writing 槽
+  （宿主侧无 slots 注册表，client-bundles 为其现存在等价面）。workspace-client.js HomePage
+  新增开始使用卡：消费现 /v1/juscite.onboarding.checklist/state 与 /steps/:stepId/complete
+  （幂等保 doneAt、未登记 404 提示并隐藏该行、关闭不自动标全部完成）；跳过＝localStorage
+  （juscite:onboarding-guide）折叠为「开始使用」小链接可再展开、重启不强制弹出；新增控件只用
+  var(--ds-*) 现主题变量与既有 control 样式，不新增颜色常量、不加第二主题开关。
+  U0141/U0166 文案约束照办：引导卡无平台兼容承诺、无「已扫描」类完成提示。
+改动落位：`plugins/dsh-engine/workspace/profile.js`（readProfessionalProfile/saveProfessionalProfile
+按施工单两处改＋新增两函数）、`plugins/dsh-engine/workspace/index.js`（apply 加两路由；profile/
+intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-document.js`
+（officeRuntime 加 export 一字）、`plugins/dsh-engine/workspace/client/workspace-client.js`
+（HomePage 引导卡、Profile 头像、新增 LegacyProfileImport）；`client/index.js` 为构建产物
+（build-dsh-client.mjs 生成，不手改）。无 LICENSE/NOTICE 复制义务（未复制外部原件）。

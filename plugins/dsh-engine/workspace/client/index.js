@@ -1644,6 +1644,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
 }
 function Profile() {
   const [saved, setSaved] = useState6(null), [draft, setDraft] = useState6(null), [busy, setBusy] = useState6(true), [notice, setNotice] = useState6("");
+  const avatarPicker = useRef7(null);
   useEffect7(() => {
     let live = true;
     request2().then((value) => {
@@ -1673,7 +1674,24 @@ function Profile() {
       setBusy(false);
     }
   }
+  const pickAvatar = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 524288) {
+      setNotice("\u5934\u50CF\u987B\u4E3A 512KiB \u5185\u7684 PNG/JPEG/WebP");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDraft((previous) => ({ ...previous || p, avatar: String(reader.result) }));
+      setNotice("");
+    };
+    reader.onerror = () => setNotice("\u5934\u50CF\u6587\u4EF6\u8BFB\u53D6\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5");
+    reader.readAsDataURL(file);
+  };
   const p = saved?.profile;
+  const removeAvatar = () => setDraft((previous) => ({ ...previous || p, avatar: null }));
   return h3(
     "section",
     { "data-professional-profile": "", style: { color: "var(--ds-text)" } },
@@ -1685,7 +1703,7 @@ function Profile() {
       h3(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 16, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
-        h3("span", { "aria-hidden": true, style: { fontSize: 28, padding: 12, background: "var(--ds-surface-subtle)", borderRadius: "50%" } }, p.name.slice(0, 1) || "\u5F8B"),
+        saved.avatar ? h3("img", { src: saved.avatar, alt: "\u5934\u50CF", "data-profile-avatar": "set", style: { width: 52, height: 52, borderRadius: "50%", objectFit: "cover", background: "var(--ds-surface-subtle)", border: "1px solid var(--ds-border)" } }) : h3("span", { "aria-hidden": true, "data-profile-avatar": "initial", style: { fontSize: 28, padding: 12, background: "var(--ds-surface-subtle)", borderRadius: "50%" } }, p.name.slice(0, 1) || "\u5F8B"),
         h3(
           "div",
           { style: { flex: 1 } },
@@ -1695,7 +1713,14 @@ function Profile() {
           !saved.complete && h3("span", { style: { marginLeft: 10, color: "var(--ds-warning)" } }, "\u8D44\u6599\u672A\u8865\u5168"),
           h3("p", { style: { color: "var(--ds-text-muted)", marginTop: 6 } }, [p.firm, p.city, p.license].filter(Boolean).join(" \xB7 ") || "\u586B\u5199\u540E\u7528\u4E8E\u4FA7\u680F\u8EAB\u4EFD\u3001\u6587\u4E66\u843D\u6B3E\u53CA\u6A21\u677F\u5360\u4F4D")
         ),
-        h3("button", { type: "button", style: control, disabled: busy, onClick: () => setDraft({ ...p }) }, "\u7F16\u8F91\u8D44\u6599")
+        h3(
+          "div",
+          { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+          h3("button", { type: "button", style: control, disabled: busy, onClick: () => avatarPicker.current?.click() }, "\u66F4\u6362\u5934\u50CF"),
+          saved.avatar && h3("button", { type: "button", style: control, disabled: busy, onClick: removeAvatar }, "\u5220\u9664\u5934\u50CF"),
+          h3("button", { type: "button", style: control, disabled: busy, onClick: () => setDraft({ ...p, avatar: saved.avatar || null }) }, "\u7F16\u8F91\u8D44\u6599")
+        ),
+        h3("input", { ref: avatarPicker, type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, "aria-label": "\u9009\u62E9\u5934\u50CF\u6587\u4EF6", onChange: pickAvatar })
       ),
       draft && h3(
         "form",
@@ -1711,7 +1736,7 @@ function Profile() {
             key === "role" ? h3("select", { "aria-label": labels2[key], value: draft[key], style: control, onChange: (e) => setDraft({ ...draft, [key]: e.target.value }) }, saved.roles.map((role) => h3("option", { key: role }, role))) : h3("input", { "aria-label": key === "license" ? draft.role === "\u6267\u4E1A\u5F8B\u5E08" ? "\u6267\u4E1A\u8BC1\u53F7" : draft.role === "\u5B9E\u4E60\u5F8B\u5E08" ? "\u5B9E\u4E60\u8BC1\u53F7" : "\u5DE5\u4F5C\u8BC1\u53F7" : labels2[key], value: draft[key], style: control, type: key === "email" ? "email" : "text", onChange: (e) => setDraft({ ...draft, [key]: e.target.value }) })
           ))
         ),
-        h3("p", { style: { marginTop: 16, color: "var(--ds-text-muted)" } }, "\u8EAB\u4EFD\u51B3\u5B9A\u79F0\u8C13\u4E0E\u8BC1\u53F7\u6807\u7B7E\u3002\u8D44\u6599\u4FDD\u5B58\u5728\u672C\u673A\uFF1B\u6587\u4E66\u751F\u6210\u4F7F\u7528\u6700\u65B0\u8D44\u6599\uFF0C\u53EF\u5728\u5177\u4F53\u6587\u4E66\u4E2D\u660E\u786E\u8986\u76D6\u3002"),
+        h3("p", { style: { marginTop: 16, color: "var(--ds-text-muted)" } }, "\u8EAB\u4EFD\u51B3\u5B9A\u79F0\u8C13\u4E0E\u8BC1\u53F7\u6807\u7B7E\u3002\u8D44\u6599\u4FDD\u5B58\u5728\u672C\u673A\uFF1B\u6587\u4E66\u751F\u6210\u4F7F\u7528\u6700\u65B0\u8D44\u6599\uFF0C\u53EF\u5728\u5177\u4F53\u6587\u4E66\u4E2D\u660E\u786E\u8986\u76D6\u3002\u5934\u50CF\u968F\u672C\u6B21\u4FDD\u5B58\u4E00\u5E76\u63D0\u4EA4\uFF1B\u4FDD\u5B58\u672A\u5B8C\u6210\u65F6\u4FDD\u7559\u539F\u5934\u50CF\u3002"),
         h3(
           "div",
           { style: { display: "flex", gap: 8, marginTop: 16 } },
@@ -1720,8 +1745,100 @@ function Profile() {
         )
       )
     ),
+    h3(LegacyProfileImport, { onImported: (value) => {
+      setSaved(value);
+      window.dispatchEvent(new CustomEvent(eventName, { detail: value }));
+    } }),
     h3(WebSearchPanel),
     h3(AccessPanel)
+  );
+}
+var profileImportUrl = "/v1/dsh/plugin-api/api/juscite-workspace/profile/import";
+async function profileImportRequest(body) {
+  const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(profileImportUrl, "POST", JSON.stringify(body));
+  const value = JSON.parse(r.body);
+  if (!r.ok || value.ok === false) throw new Error(value.message || "\u65E7\u753B\u50CF\u5BFC\u5165\u672A\u5B8C\u6210");
+  return value;
+}
+function LegacyProfileImport({ onImported }) {
+  const [raw, setRaw] = useState6(""), [preview, setPreview] = useState6(null), [busy, setBusy] = useState6(false), [error, setError] = useState6(""), [notice, setNotice] = useState6("");
+  const filePicker = useRef7(null);
+  const legacyOf = () => {
+    try {
+      return { legacy: JSON.parse(raw) };
+    } catch {
+      throw new Error("\u65E7\u753B\u50CF\u4E0D\u662F\u6709\u6548 JSON\uFF0C\u8BF7\u68C0\u67E5\u540E\u91CD\u8BD5");
+    }
+  };
+  const read = (run, done) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const parsed = legacyOf();
+      run(parsed).then((value) => done(value)).catch((err) => setError(err.message)).finally(() => setBusy(false));
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  const column = (title, items, empty) => h3(
+    "div",
+    { style: { flex: 1, minWidth: 160 } },
+    h3("strong", null, title + "\uFF08" + items.length + "\uFF09"),
+    items.length ? h3("ul", { style: { margin: "6px 0", paddingLeft: 18 } }, items.map((item, index) => h3("li", { key: item + ":" + index, style: { overflowWrap: "anywhere" } }, typeof item === "string" ? item : JSON.stringify(item)))) : h3("p", { style: { color: "var(--ds-text-muted)", margin: "6px 0" } }, empty)
+  );
+  return h3(
+    "section",
+    { "data-legacy-profile-import": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h3("h3", { style: { fontSize: 18, marginBottom: 8 } }, "\u5BFC\u5165\u65E7\u753B\u50CF"),
+    h3("p", { style: { color: "var(--ds-text-muted)" } }, "\u7C98\u8D34\u6216\u9009\u62E9\u65E7\u7248\u753B\u50CF JSON\uFF0C\u5148\u9884\u89C8\u518D\u786E\u8BA4\uFF1B\u53EA\u8865\u672C\u673A\u7A7A\u767D\u5B57\u6BB5\uFF0C\u5DF2\u586B\u5B57\u6BB5\u4FDD\u7559\uFF0C\u65E0\u6CD5\u8BC6\u522B\u7684\u5217\u4E0D\u5BFC\u5165\u3002\u65E7\u6587\u4EF6\u672C\u8EAB\u53EA\u8BFB\uFF0C\u4E0D\u4F1A\u88AB\u6539\u5199\u3002"),
+    h3(
+      "label",
+      { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 12 } },
+      "\u65E7\u753B\u50CF JSON",
+      h3("textarea", { "aria-label": "\u65E7\u753B\u50CF JSON", rows: 5, value: raw, placeholder: '{"name":"\u2026","firm":"\u2026"}', style: { ...control, width: "100%", boxSizing: "border-box", fontFamily: "monospace" }, onChange: (event) => setRaw(event.target.value) })
+    ),
+    h3(
+      "div",
+      { style: { display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" } },
+      h3("button", { type: "button", style: control, disabled: busy || !raw.trim(), onClick: () => read(async (parsed) => {
+        const value = await profileImportRequest({ ...parsed, preview: true });
+        setPreview(value);
+      }) }, busy ? "\u6B63\u5728\u9884\u89C8\u2026" : "\u9884\u89C8"),
+      h3("button", { type: "button", style: control, disabled: busy, onClick: () => filePicker.current?.click() }, "\u9009\u62E9 JSON \u6587\u4EF6"),
+      preview && !busy && h3("button", { type: "button", style: control, disabled: busy, onClick: () => read(async (parsed) => {
+        const value = await profileImportRequest(parsed);
+        setPreview(null);
+        setRaw("");
+        setNotice("\u5DF2\u5BFC\u5165\u65E7\u753B\u50CF\uFF1B\u53EA\u8865\u4E86\u672C\u673A\u7A7A\u767D\u5B57\u6BB5\u3002");
+        onImported?.(value);
+      }) }, "\u786E\u8BA4\u5BFC\u5165"),
+      (preview || raw) && h3("button", { type: "button", style: control, disabled: busy, onClick: () => {
+        setPreview(null);
+        setRaw("");
+        setError("");
+        setNotice("\u5DF2\u53D6\u6D88\uFF1B\u73B0\u8D44\u6599\u672A\u6539\u52A8\u3002");
+      } }, "\u53D6\u6D88"),
+      h3("input", { ref: filePicker, type: "file", accept: ".json,application/json", hidden: true, "aria-label": "\u9009\u62E9\u65E7\u753B\u50CF JSON \u6587\u4EF6", onChange: (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => setRaw(String(reader.result));
+        reader.onerror = () => setError("\u6587\u4EF6\u8BFB\u53D6\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5");
+        reader.readAsText(file);
+      } })
+    ),
+    error && h3("p", { role: "alert", style: { marginTop: 12, color: "var(--ds-danger)" } }, error),
+    notice && h3("p", { role: "status", style: { marginTop: 12, color: "var(--ds-text-muted)" } }, notice),
+    preview && h3(
+      "div",
+      { style: { display: "flex", gap: 16, flexWrap: "wrap", marginTop: 14, borderTop: "1px solid var(--ds-border)", paddingTop: 12 } },
+      column("\u5C06\u8865\u5165", Object.entries(preview.merged || {}).filter(([key, value]) => typeof value === "string" && value).map(([key, value]) => (labels2[key] || key) + "\uFF1A" + value), "\u6CA1\u6709\u53EF\u8865\u5165\u7684\u7A7A\u767D\u5B57\u6BB5"),
+      column("\u4FDD\u7559\u73B0\u503C\uFF08\u5DF2\u586B\uFF09", preview.skipped || [], "\u672C\u673A\u6CA1\u6709\u5DF2\u586B\u5B57\u6BB5"),
+      column("\u672A\u5BFC\u5165\uFF08\u65E0\u6CD5\u8BC6\u522B\uFF09", preview.unrecognized || [], "\u6CA1\u6709\u65E0\u6CD5\u8BC6\u522B\u7684\u5B57\u6BB5")
+    )
   );
 }
 function Identity() {
@@ -3456,6 +3573,19 @@ function IntakePage({ navigationTarget, onNavigateApplication } = {}) {
   );
 }
 var intakeCss = `.juscite-intake{padding:28px;max-width:1440px;margin:auto;color:var(--ds-text);font:inherit}.juscite-intake h1{font-size:25px;margin:0 0 8px;font-weight:600}.juscite-intake h2{font-size:16px;margin:0 0 14px;font-weight:600}.juscite-intake h3{font-size:14px;margin:20px 0 10px;font-weight:600}.juscite-intake p{font-size:12px;line-height:1.75;color:var(--ds-text-muted);margin:8px 0}.juscite-intake small{font-size:11px;color:var(--ds-text-muted)}.juscite-intake-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;margin-top:24px}.juscite-intake aside{border-right:1px solid var(--ds-border);padding-right:20px;min-width:0}.juscite-intake label{display:flex;flex-direction:column;gap:7px;font-size:12px;margin:13px 0;min-width:0}.juscite-intake input,.juscite-intake textarea,.juscite-intake select{font:inherit;color:inherit;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;padding:8px;min-width:0;width:100%;box-sizing:border-box}.juscite-intake textarea{resize:vertical;line-height:1.7}.juscite-intake :disabled{opacity:.55;cursor:default}.juscite-intake :focus-visible{outline:2px solid var(--ds-text);outline-offset:2px}.juscite-intake fieldset{border:1px solid var(--ds-border);padding:5px 12px;display:flex;flex-wrap:wrap;gap:14px;font-size:12px}.juscite-intake .juscite-intake-inline{display:flex;flex-direction:row;align-items:center;gap:7px;line-height:1.7}.juscite-intake-inline input{width:15px;flex-shrink:0;accent-color:#555}.juscite-intake-samples,.juscite-intake-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.juscite-intake-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.juscite-intake-work>.juscite-home-card{margin-bottom:20px}.juscite-intake-records{list-style:none;padding:0;margin:15px 0}.juscite-intake-records li{padding:12px 0;border-bottom:1px solid var(--ds-border);display:flex;flex-direction:column;gap:6px}.juscite-intake-records button{text-align:left;border:0;padding-left:0;overflow-wrap:anywhere}.juscite-intake-records [aria-pressed=true]{font-weight:600;text-decoration:underline}.juscite-intake-task{display:grid;grid-template-columns:minmax(150px,1fr) 150px 90px auto;gap:9px;align-items:end;padding:8px 0;border-bottom:1px solid var(--ds-border)}.juscite-intake-task label{margin:0}.juscite-intake-task button{margin-bottom:1px}.juscite-intake-notice,.juscite-intake-limitation,.juscite-intake-conflict{padding:12px 15px;border-left:3px solid var(--ds-text-muted);background:var(--ds-surface-subtle)}.juscite-intake .juscite-home-error{color:var(--ds-danger)}.juscite-intake-images{list-style:none;padding:0}.juscite-intake-images li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:12px;gap:10px}.juscite-intake-receipt{margin-top:20px;padding-top:4px;border-top:1px solid var(--ds-border)}.juscite-intake-receipt li{font-size:12px;line-height:1.8;margin:8px 0}.juscite-intake-receipt button{margin-left:8px}@media(max-width:1000px){.juscite-intake-layout{grid-template-columns:210px minmax(0,1fr)}.juscite-intake-task{grid-template-columns:minmax(0,1fr) 120px}.juscite-intake-task>label:first-child{grid-column:1/-1}}@media(max-width:720px){.juscite-intake{padding:18px}.juscite-intake-layout{grid-template-columns:1fr;gap:18px}.juscite-intake aside{border-right:0;padding:0;border-bottom:1px solid var(--ds-border);padding-bottom:16px}.juscite-intake-records{max-height:220px;overflow:auto}.juscite-intake-fields{grid-template-columns:1fr}.juscite-intake-filters{display:grid;grid-template-columns:1fr 1fr;gap:12px}.juscite-intake-task{grid-template-columns:minmax(0,1fr) 100px}.juscite-intake fieldset{gap:6px 14px}}`;
+var onboardingPrefix = "/v1/juscite.onboarding.checklist";
+var guideDismissKey = "juscite:onboarding-guide";
+var guideRows = [
+  { id: "model", title: "\u63A5\u5165\u6A21\u578B", capability: "model", hint: "\u6A21\u578B\u63A5\u5165\u5728\u672C\u673A\u5E94\u7528\u300C\u8BBE\u7F6E\u300D\u5185\uFF08\u5DE6\u4FA7\u6D3B\u52A8\u680F \u2192 \u8BBE\u7F6E\uFF09\uFF1B\u672A\u63A5\u5165\u65F6\u672C\u5730\u6587\u6863\u8BFB\u5199\u7167\u5E38\u3002" },
+  { id: "ocr", title: "\u672C\u673A OCR", capability: "ocr", target: "case-intake", action: "\u53BB\u5F55\u5165\u5EFA\u6863" },
+  { id: "editor", title: "\u6587\u4E66\u7F16\u8F91\u5668", capability: "editor", target: "docs-writing", action: "\u53BB\u6587\u4E66\u8D77\u8349" }
+];
+async function onboardingRequest(tail, body) {
+  const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(onboardingPrefix + tail, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+  const value = JSON.parse(r.body || "{}");
+  if (!r.ok) throw Object.assign(new Error(value.message || "\u5F15\u5BFC\u6E05\u5355\u64CD\u4F5C\u672A\u5B8C\u6210"), { status: r.status, code: value.code });
+  return value;
+}
 function HomePage({ onNavigateApplication, navigationTarget } = {}) {
   const [snapshot, setSnapshot] = useState6(null), [clock, setClock] = useState6(/* @__PURE__ */ new Date()), [error, setError] = useState6(""), [notice, setNotice] = useState6(""), [busy, setBusy] = useState6(false), [editor, setEditor] = useState6(null), [mail, setMail] = useState6(null), [confirmed, setConfirmed] = useState6(false);
   const dialog = useRef7(null), live = useRef7(true);
@@ -3490,6 +3620,58 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
     dialog.current?.querySelector("input,button")?.focus();
     return () => previous?.isConnected && previous.focus();
   }, [!!editor, !!mail]);
+  const [guide, setGuide] = useState6(null), [guideHidden, setGuideHidden] = useState6([]), [guideNotice, setGuideNotice] = useState6(""), [guideDismissed, setGuideDismissed] = useState6(() => {
+    try {
+      return localStorage.getItem(guideDismissKey) === "dismissed";
+    } catch {
+      return false;
+    }
+  });
+  const guideMarked = useRef7(/* @__PURE__ */ new Set());
+  const loadGuide = async () => {
+    try {
+      const [checklist, capabilities] = await Promise.all([onboardingRequest("/state"), homeRequest("juscite-workspace/capabilities")]);
+      if (live.current) setGuide({ steps: checklist.steps || [], capabilities });
+    } catch (error2) {
+      if (live.current) setGuideNotice(error2.message);
+    }
+  };
+  useEffect7(() => {
+    if (guideDismissed) return;
+    void loadGuide();
+  }, [guideDismissed]);
+  useEffect7(() => {
+    if (!guide?.capabilities) return;
+    for (const row of guideRows) {
+      const cap = guide.capabilities[row.capability];
+      if (cap !== true || guideMarked.current.has(row.id) || guideHidden.includes(row.id)) continue;
+      guideMarked.current.add(row.id);
+      onboardingRequest("/steps/" + row.id + "/complete", {}).then(() => loadGuide()).catch((error2) => {
+        if (error2.status === 404) {
+          setGuideHidden((previous) => [...previous, row.id]);
+          setGuideNotice("\u5F15\u5BFC\u6E05\u5355\u672A\u767B\u8BB0\u300C" + row.title + "\u300D\u6B65\u9AA4\uFF0C\u5DF2\u9690\u85CF\u8BE5\u884C\u3002");
+        } else setGuideNotice(error2.message);
+      });
+    }
+  }, [guide?.capabilities]);
+  const dismissGuide = () => {
+    setGuideDismissed(true);
+    try {
+      localStorage.setItem(guideDismissKey, "dismissed");
+    } catch {
+    }
+  };
+  const expandGuide = () => {
+    setGuide(null);
+    setGuideHidden([]);
+    setGuideNotice("");
+    setGuideMarked.current = /* @__PURE__ */ new Set();
+    try {
+      localStorage.removeItem(guideDismissKey);
+    } catch {
+    }
+    setGuideDismissed(false);
+  };
   const sources = snapshot?.sources || {}, data = (key) => sources[key]?.state === "available" ? sources[key].data : null, cases = data("cases"), caseMeta = data("caseMeta"), tasks = data("tasks"), schedule = data("schedule"), finance = data("finance"), rates = data("rates"), profile = data("profile");
   const today = snapshot?.asOf || clock.toLocaleDateString("sv-SE"), navigate = (page, target) => {
     if (onNavigateApplication?.(page, target) !== true) setError("\u76EE\u6807\u9875\u9762\u5C1A\u672A\u6CE8\u518C\uFF0C\u672A\u8DF3\u8F6C\u3002");
@@ -3572,6 +3754,30 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
     h3("header", { className: "juscite-home-header" }, h3("div", null, h3("p", { className: "juscite-home-eyebrow" }, "JUSCITE \xB7 \u5DE5\u4F5C\u53F0"), h3("h1", null, greeting + (profile?.name ? "\uFF0C" + profile.name : "")), h3("p", null, clock.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }), " \xB7 ", h3("time", { "aria-label": "\u5F53\u524D\u672C\u673A\u65F6\u95F4" }, clock.toLocaleTimeString("zh-CN", { hour12: false })))), h3("nav", { "aria-label": "\u9996\u9875\u5FEB\u6377\u5165\u53E3" }, button("\u5386\u5E74\u5206\u6790", () => navigate("juscite-statistics", { section: "history" })), button("\u5F00\u5EAD\u65E5\u5386", () => navigate("hearing-calendar")), button("\u667A\u80FD\u5F55\u5165\u5EFA\u6863", () => navigate("case-intake")))),
     error && h3("p", { role: "alert", className: "juscite-home-error" }, error),
     notice && h3("p", { role: "status" }, notice),
+    !guideDismissed && h3(
+      "section",
+      { className: "juscite-home-card", "data-onboarding-guide": "", style: { marginBottom: 18 } },
+      h3("header", { className: "juscite-home-row" }, h3("h2", null, "\u5F00\u59CB\u4F7F\u7528"), button("\u8DF3\u8FC7\u5F15\u5BFC", dismissGuide)),
+      h3("p", { className: "juscite-home-muted" }, "\u4E09\u9879\u80FD\u529B\u6309\u771F\u5B9E\u5C31\u7EEA\u72B6\u6001\u663E\u793A\uFF1B\u5B9E\u9645\u53EF\u7528\u540E\u81EA\u52A8\u767B\u8BB0\u5F15\u5BFC\u8FDB\u5EA6\uFF0C\u968F\u65F6\u53EF\u8DF3\u8FC7\uFF0C\u4E0D\u518D\u6253\u6270\u3002"),
+      guideNotice && h3("p", { role: "status", className: "juscite-home-muted" }, guideNotice),
+      guide === null ? h3("p", { className: "juscite-home-muted" }, "\u6B63\u5728\u8BFB\u53D6\u5F15\u5BFC\u6E05\u5355\u4E0E\u80FD\u529B\u72B6\u6001\u2026") : guideRows.filter((row) => !guideHidden.includes(row.id)).map((row) => {
+        const cap = guide.capabilities?.[row.capability], done = guide.steps?.find((step) => step.stepId === row.id)?.done === true;
+        const badge = (label, on) => h3("span", { "data-guide-badge": label, style: { fontSize: 11, padding: "2px 8px", borderRadius: 10, border: "1px solid " + (on ? "var(--ds-success)" : "var(--ds-border)"), color: on ? "var(--ds-success)" : "var(--ds-text-muted)" } }, label);
+        return h3(
+          "div",
+          { key: row.id, "data-guide-step": row.id, style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: "1px solid var(--ds-border)" } },
+          h3("strong", { style: { minWidth: 84 } }, row.title),
+          badge("\u5DF2\u52FE\u9009", done),
+          badge("\u5DF2\u914D\u7F6E", cap !== void 0 && cap !== "unknown"),
+          badge("\u5B9E\u9645\u53EF\u7528", cap === true),
+          row.target ? button(row.action, () => navigate(row.target)) : h3("span", { className: "juscite-home-muted", style: { fontSize: 12 } }, row.hint),
+          row.id === "model" && cap === false && h3("small", { className: "juscite-home-muted" }, "\u6A21\u578B\u6B65\u672A\u5C31\u7EEA\u539F\u56E0\uFF1A\u5C1A\u672A\u63A5\u5165\u6A21\u578B\uFF1B\u672C\u5730\u6587\u6863\u8BFB\u5199\u4E0D\u53D7\u5F71\u54CD\u3002"),
+          row.id === "model" && cap === "unknown" && h3("small", { className: "juscite-home-muted" }, "\u6A21\u578B\u72B6\u6001\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002")
+        );
+      }),
+      h3("small", { className: "juscite-home-muted" }, "\u5DF2\u52FE\u9009\uFF1D\u5F15\u5BFC\u6E05\u5355\u767B\u8BB0\uFF1B\u5DF2\u914D\u7F6E\uFF1D\u672C\u673A\u80FD\u529B\u63A2\u6D4B\u975E unknown\uFF1B\u5B9E\u9645\u53EF\u7528\uFF1D\u63A2\u6D4B\u4E3A true\u3002")
+    ),
+    guideDismissed && h3("p", { style: { margin: "0 0 10px" } }, h3("button", { type: "button", className: "juscite-home-button", style: { fontSize: 11, padding: "4px 8px" }, "aria-label": "\u5C55\u5F00\u5F00\u59CB\u4F7F\u7528\u5F15\u5BFC", onClick: expandGuide }, "\u5F00\u59CB\u4F7F\u7528")),
     h3("section", { className: "juscite-home-banner", "aria-label": "\u4ECA\u65E5\u4E1A\u52A1\u6982\u89C8" }, h3("div", null, h3("h2", null, profile?.firm || "\u672C\u673A\u6CD5\u5F8B\u5DE5\u4F5C\u53F0"), h3("p", null, "\u4EE5\u5F53\u524D\u672C\u5730\u4E1A\u52A1\u8BB0\u5F55\u4E3A\u51C6 \xB7 " + today), h3("div", { className: "juscite-home-banner-counts" }, [["\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active], ["\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.open], ["\u767B\u8BB0\u5EAD\u671F", schedule?.hearing.total], ["\u4ECA\u65E5\u5230\u671F", tasks && schedule ? tasks.totals.today + schedule.deadlines.today : null], ["\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7]].map(([label, value]) => h3("span", { key: label }, label + " ", h3("b", null, value ?? "\u2014"))))), h3("div", { className: "juscite-home-lpr" }, h3("strong", null, "\u8D37\u6B3E\u5E02\u573A\u62A5\u4EF7\u5229\u7387 LPR"), rates?.latest ? h3(React3.Fragment, null, h3("p", null, "1\u5E74\u671F " + rates.latest.rates_percent["1y"] + "% \xB7 5\u5E74\u671F\u4EE5\u4E0A " + rates.latest.rates_percent.over_5y + "%"), h3("small", null, "\u6700\u65B0\u5DF2\u7EB3\u5165\u53D1\u5E03\u65E5 " + rates.latest.published_on), h3("a", { href: rates.latest.source_url, target: "_blank", rel: "noreferrer" }, "\u67E5\u770B\u539F\u59CB\u6765\u6E90")) : h3("p", null, rates ? "\u5C1A\u65E0\u5DF2\u7EB3\u5165\u6570\u636E" : "\u6765\u6E90\u6682\u4E0D\u53EF\u8BFB\u53D6"))),
     h3("div", { className: "juscite-home-stats four", "aria-label": "\u4E1A\u52A1\u603B\u91CF" }, stat("\u6848\u4EF6\u603B\u6570", cases?.cases.total, () => navigate("juscite-cases-workbench")), stat("\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active, () => navigate("juscite-cases-workbench")), stat("\u5F85\u529E\u4EFB\u52A1", tasks?.totals.queued, () => navigate("butler-tasks")), stat("\u9700\u5173\u6CE8\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.attention.total, () => navigate("juscite-cases-workbench"))),
     h3("div", { className: "juscite-home-stats eight", "aria-label": "\u516B\u9879\u4E1A\u52A1\u6307\u6807" }, stat("\u5F85\u6536\u6B3E\uFF08\u542B\u57AB\u4ED8\uFF09", finance?.cards.pending_yuan, () => navigate("juscite-revenue"), true), stat("\u903E\u671F\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.overdue, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.near7, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7, () => navigate("hearing-calendar")), stat("\u5DF2\u7ED3\u6848\u4EF6", cases?.cases.byStatus.closed, () => navigate("juscite-cases-workbench")), stat("\u672C\u6708\u5B9E\u6536", finance?.cards.month_received_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u6536\u8D39\u7528", finance?.cards.fee_pending_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u56DE\u6536\u57AB\u4ED8", finance?.cards.advance_pending_yuan, () => navigate("juscite-revenue"), true)),

@@ -12,7 +12,7 @@ export const INTAKE_DOCUMENT_EXTENSIONS=[...EXTRACTABLE_EXTENSIONS,'.doc','.png'
 const worker=fileURLToPath(new URL('./intake-document-worker.py',import.meta.url))
 const failure=(code,message,status=400)=>Object.assign(new Error(message),{code,status})
 
-function officeRuntime() {
+export function officeRuntime() {
  const supplied=process.env.JUSCITE_OFFICE_PYTHON
  if(supplied){const root=dirname(dirname(supplied));return{python:supplied,office:root,document:join(dirname(root),'document')}}
  for(let directory=dirname(worker);;directory=dirname(directory)){

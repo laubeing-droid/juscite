@@ -550,3 +550,127 @@ section('P13-W18', '当事人档案薄补：文本解析预览、删除阻断预
     await rig.close();
   }
 });
+
+section('P13-W16', '引导与外观：开始使用卡三态、真实就绪检测、头像、旧画像导入、暗色跟随', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  // 合成材料：400KiB/600KiB PNG data URL、伪 MIME 文本；settings book 与 client-bundles
+  // 为合成 face（rig extra 钩子），不用真实模型。空合成数据根＝rig 临时目录（无 profile.json）。
+  const png400 = 'data:image/png;base64,' + Buffer.alloc(409600, 7).toString('base64');
+  const png600 = 'data:image/png;base64,' + Buffer.alloc(614400, 9).toString('base64');
+  const fakeMime = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7-not-really';
+  const emptyFields = { name: '', role: '执业律师', firm: '', license: '', phone: '', city: '', email: '', wechat: '' };
+  let settingsFace = 'absent', bundlesFace = 'absent';
+  const rig = await absorbRig({ plugins: ['workspace'], extra: async (req, res, url) => {
+    if (url.pathname === '/v1/juscite.settings.book/provider' && settingsFace !== 'absent') {
+      if (settingsFace === 'error') { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ message: 'synthetic settings face failure' })); return true }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ primary: settingsFace === 'empty' ? null : { providerId: 'synthetic-provider' }, counts: { added: settingsFace === 'empty' ? 0 : 1 } }));
+      return true;
+    }
+    if (url.pathname === '/v1/dsh/client-bundles' && bundlesFace === 'docs') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ bundles: [{ plugin: '@juscite/dsh-docs', platform: null, code: 'ctx.slots.register({ name: "sidebar.pages", key: "docs-writing", id: "docs-writing" })', error: null }], phase: 'final' }));
+      return true;
+    }
+    return false;
+  } });
+  try {
+    const capabilities = async () => (await rig.request('/capabilities', undefined, 'workspace')).body;
+    // ---- 预期：引导卡三态与真实能力一致（同一探针对账 capabilities）----
+    settingsFace = 'absent'; bundlesFace = 'absent';
+    let caps = await capabilities();
+    assert.equal(caps.model, 'unknown', 'settings book 状态探测不可达 → model 如实 unknown');
+    assert.equal(caps.ocr, true, '随包 tesseract/python 在位 → ocr=true');
+    assert.equal(caps.editor, false, 'docs 客户端未挂载 → editor=false');
+    settingsFace = 'primary'; caps = await capabilities();
+    assert.equal(caps.model, true, 'settings book primary 在位 → model=true');
+    bundlesFace = 'docs'; caps = await capabilities();
+    assert.equal(caps.editor, true, 'client-bundles 挂载 docs 且登记 docs-writing → editor=true');
+    settingsFace = 'empty'; caps = await capabilities();
+    assert.equal(caps.model, false, 'primary 为空 → model=false（未接入，模型步显示失败原因）');
+    settingsFace = 'error'; caps = await capabilities();
+    assert.equal(caps.model, 'unknown', 'settings 探测失败 → unknown（模型步显示不可读取）');
+    // ---- 预期：无模型不阻本地文档/资料读写 ----
+    const savedEmpty = await rig.request('/profile', { ...emptyFields }, 'workspace');
+    assert.equal(savedEmpty.status, 200, 'model unknown 下本地资料保存照常（无模型不阻工作）');
+    // ---- checklist 真模块对账：默认3步、幂等保 doneAt、未登记 404（客户端据此隐藏行）----
+    const { Router } = await import('../runtime/dist/server/router.js');
+    const { mountOnboardingChecklistModule } = await import('../runtime/dist/modules/onboarding-checklist.js');
+    const checklistRouter = new Router();
+    const checklist = mountOnboardingChecklistModule(checklistRouter, { dbPath: join(rig.root, 'modules', 'juscite.onboarding.checklist.db') });
+    const callStep = async (method, path) => {
+      const resolved = checklistRouter.resolve(method, path);
+      if (!resolved || resolved === 'method_mismatch') return { noRoute: true };
+      try { return await resolved.handler({}, { params: resolved.params ?? {}, query: new URLSearchParams() }, undefined, undefined) }
+      catch (error) { return { thrown: true, code: error.code, status: error.status, message: error.message } }
+    };
+    const s0 = await callStep('GET', '/v1/juscite.onboarding.checklist/state');
+    assert.deepEqual(s0.steps.map(step => step.stepId), ['workspace', 'first-case', 'law-library'], '清单默认3步与引导卡行用同一探针取数对账');
+    assert.equal(s0.completed, false, '初始清单未完成（completed=false）');
+    const c1 = await callStep('POST', '/v1/juscite.onboarding.checklist/steps/workspace/complete');
+    assert.equal(c1.done, true, '完成一步真实动作 → done');
+    const c2 = await callStep('POST', '/v1/juscite.onboarding.checklist/steps/workspace/complete');
+    assert.equal(c2.doneAt, c1.doneAt, '重复完成保原 doneAt（幂等不刷新时间）');
+    const ghost = await callStep('POST', '/v1/juscite.onboarding.checklist/steps/model/complete');
+    assert.equal(ghost.status, 404, '未登记步骤 complete → 404');
+    assert.equal(ghost.code, 'not_found', '未登记步骤 404 not_found（引导卡收到 404 提示并隐藏该步）');
+    // ---- 头像：400KiB 存成功；600KiB 与伪 MIME 拒且旧头像保留 ----
+    const getAvatar = async () => (await rig.request('/profile', undefined, 'workspace')).body.avatar;
+    const putProfile = async avatar => rig.request('/profile', { ...emptyFields, ...(avatar === undefined ? {} : { avatar }) }, 'workspace');
+    const ok400 = await putProfile(png400);
+    assert.equal(ok400.status, 200, '400KiB PNG data URL 存成功');
+    assert.equal(await getAvatar(), png400, '保存后头像回读一致');
+    const big = await putProfile(png600);
+    assert.equal(big.status, 400, '600KiB 超限拒绝');
+    assert.match(String(big.body.message), /512KiB/, '超限错误文案具名（512KiB 内 PNG/JPEG/WebP）');
+    assert.equal(await getAvatar(), png400, '超限拒绝后旧头像保留');
+    const fake = await putProfile(fakeMime);
+    assert.equal(fake.status, 400, '伪 MIME 拒绝');
+    assert.equal(await getAvatar(), png400, '伪 MIME 拒绝后旧头像保留');
+    // ---- 导入旧画像：预览不落盘 → 只补空字段 → 确认 → 幂等 → 头像不动 ----
+    const legacy = { name: '', firm: '合成旧律所', phone: '未知', city: '合成市', license: 'OLD-123', wechat: 'old-wx', role: '实习律师', nickname: '老王', custom_flag: 1 };
+    const preview = await rig.request('/profile/import', { legacy, preview: true }, 'workspace');
+    assert.equal(preview.status, 200, '服务端预览成功（纯预览不落盘）');
+    assert.deepEqual(preview.body.skipped, ['role'], '已填字段（role 默认值）如实计入 skipped');
+    assert.deepEqual(preview.body.unrecognized, ['nickname', 'custom_flag'], 'PROFILE_FIELDS 外键如实计入 unrecognized');
+    assert.equal(preview.body.merged.firm, '合成旧律所', '空白字段由旧画像补入');
+    assert.equal(preview.body.merged.name, '', '空值不并入（merged.name 保持空白）');
+    assert.equal(preview.body.merged.phone, '', '占位值（未知）过滤不并入');
+    const beforeImport = (await rig.request('/profile', undefined, 'workspace')).body;
+    assert.deepEqual(beforeImport.profile, emptyFields, '预览后现资料未变（取消不动现资料同一事实）');
+    const imported = await rig.request('/profile/import', { legacy }, 'workspace');
+    assert.equal(imported.status, 200, '确认导入成功');
+    const afterImport = (await rig.request('/profile', undefined, 'workspace')).body;
+    assert.equal(afterImport.profile.firm, '合成旧律所', '导入后空白字段已补');
+    assert.equal(afterImport.avatar, png400, '导入不改写已有头像');
+    assert.deepEqual(afterImport.profile, { ...emptyFields, firm: '合成旧律所', license: 'OLD-123', city: '合成市', wechat: 'old-wx' }, '只补空字段：已填字段全部保留');
+    const again = await rig.request('/profile/import', { legacy }, 'workspace');
+    assert.equal(again.status, 200, '重跑导入成功');
+    assert.deepEqual(again.body.imported.skipped, ['firm', 'city', 'license', 'wechat', 'role'], '重跑幂等：原补入字段全部转为 skipped');
+    assert.deepEqual((await rig.request('/profile', undefined, 'workspace')).body.profile, afterImport.profile, '重跑导入后资料与首跑一致');
+    // ---- 删除头像与重启：avatar 删除落盘、profile.json 无残留、重启不回魂 ----
+    const removed = await rig.request('/profile', { ...afterImport.profile, avatar: null }, 'workspace');
+    assert.equal(removed.status, 200, '删除头像（avatar=null）保存成功');
+    assert.equal(await getAvatar(), null, '删除后读回 avatar=null');
+    const profileFile = JSON.parse(readFileSync(join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.profile.json'), 'utf8'));
+    assert.ok(!('avatar' in profileFile), 'profile.json 无 avatar 残留');
+    await rig.reopen();
+    const afterRestart = await rig.request('/profile', undefined, 'workspace');
+    assert.equal(afterRestart.status, 200, '重启后资料读取正常');
+    assert.equal(afterRestart.body.avatar, null, '删除头像重启后仍无头像（saved.avatar 空 → 客户端显示首字样式）');
+    assert.equal(afterRestart.body.profile.firm, '合成旧律所', '重启后其余资料保持');
+    // ---- K0513 主题：新增控件只用 var(--ds-*)，无颜色常量、无第二主题开关 ----
+    const source = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'), 'utf8');
+    const built = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    for (const [marker, window] of [['data-onboarding-guide', 2000], ['data-legacy-profile-import', 2400], ['data-profile-avatar', 700]]) {
+      const at = source.indexOf(marker);
+      assert.ok(at >= 0, '新增控件在源中：' + marker);
+      assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(source.slice(at, at + window)), marker + ' 段不新增颜色常量（只 var(--ds-*) 现主题变量）');
+    }
+    assert.ok(!source.includes('ThemeToggle') && !built.includes('ThemeToggle'), '未移植/未新增第二主题开关');
+    assert.ok(source.includes("localStorage.getItem(guideDismissKey)==='dismissed'") && source.includes("localStorage.setItem(guideDismissKey,'dismissed')"), '跳过引导持久化：重启不强制弹出、可再展开（存储读写俱在）');
+  } finally { await rig.close(); }
+});
