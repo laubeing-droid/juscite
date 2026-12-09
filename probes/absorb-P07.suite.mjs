@@ -856,3 +856,247 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
   }
 });
 
+
+section('P07-W52', '办案日程六类记录与 Intake 通知聚合', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { sendJson } = await import('../runtime/dist/server/http-server.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // fake cases intake 事件面（合成队列；来源领取 claim=把该事项事件从队列删除，
+  // 下轮 refresh 据此失效对应投递行——源队列不等永久未读表）。
+  const intakeQueue = [];
+  const rig = await absorbRig({
+    plugins: ['butler', 'cases', 'schedule-links'],
+    extra: async (req, res, url) => {
+      if (url.pathname === '/v1/dsh/plugin-api/api/juscite-cases/intake/events') {
+        sendJson(res, 200, { ok: true, available: true, events: intakeQueue });
+        return true;
+      }
+      return false;
+    },
+  });
+  const tasksDbPath = join(rig.root, 'runtime', 'modules', 'juscite.tasks.board.db');
+  const sl = (path, body) => rig.request(path, body, 'schedule-links');
+  const butler = (path, body) => rig.request(path, body, 'butler');
+  // 构建产物（esbuild）把非 ASCII 转成 \uXXXX 转义；中文标记按两种形态匹配。
+  const asciiEscaped = (text) => text.replace(/[^\x00-\x7F]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase());
+  const bundleHasText = (bundle, needle) => bundle.includes(needle) || bundle.includes(asciiEscaped(needle));
+  try {
+    // 合成案件 1 个（draft 态免冲突闸；案件面归属 cases 拥有者，本包只取其 id 做关联键）
+    const caseRes = await rig.request('/workbench/save', {
+      title: '合成案件-P07W52', party: '合成委托人', case_type: 'civil_first', our_role: '代理人',
+      case_status: 'draft', amount_cents: 0,
+    }, 'cases');
+    assert.equal(caseRes.status, 200, '合成案件创建成功: ' + JSON.stringify(caseRes.body).slice(0, 200));
+    const caseId = caseRes.body.case.id;
+
+    /* ---- 预期1：六类各建 1 条并逐项回读字段；external 无 due_at 不伪造；明确授权直接生效 ---- */
+    const sixDefs = [
+      { key: 'motion', title: '动议：申请调查令', due_at: '2026-03-10 09:30', due_type: 'due_at', due: '2026-03-10 09:30' },
+      { key: 'evidence', title: '证据：调取银行流水', due_at: '2026-03-11', due_type: 'due_at', due: '2026-03-11' },
+      { key: 'deadline', title: '期限跟踪：举证期限', due_at: '2026-03-15', due_type: 'due_at', due: '2026-03-15', source_ref: '受理通知书.docx v1#p2' },
+      { key: 'external', title: '等待外部：二审立案答复', waiting_on: '二审法院', waiting_since: '2026-03-01', due_type: 'waiting_on', due: '' },
+      { key: 'meeting', title: '会访：当事人会见', due_at: '2026-03-16T10:00:00+08:00', due_type: 'due_at', due: '2026-03-16T10:00:00+08:00' },
+      { key: 'other', title: '其他办案事项：整理案卷', due_type: 'due_at', due: '' },
+    ];
+    const createdIds = {};
+    for (const def of sixDefs) {
+      const res = await sl('/reminders/create', {
+        caseId, title: def.title, kind: def.key,
+        due_at: def.due_at ?? '', waiting_on: def.waiting_on ?? '', waiting_since: def.waiting_since ?? '',
+        source_ref: def.source_ref ?? '', state: 'confirmed',
+      });
+      assert.equal(res.status, 200, `六类建条 ${def.key} 成功: ` + JSON.stringify(res.body).slice(0, 200));
+      const row = res.body.reminder;
+      assert.equal(row.meta.kind, def.key, `六类回读 kind=${def.key}`);
+      assert.equal(row.meta.due_type, def.due_type, `${def.key} due_type 回读`);
+      assert.equal(row.meta.state, 'confirmed', `${def.key} 明确授权登记直接生效（不再重复确认）`);
+      assert.equal(row.meta.source_ref, def.source_ref ?? '', `${def.key} source_ref 回读`);
+      assert.equal(row.meta.waiting_on, def.waiting_on ?? '', `${def.key} waiting_on 回读`);
+      assert.equal(row.meta.waiting_since, def.waiting_since ?? '', `${def.key} waiting_since 回读`);
+      assert.equal(row.due_at, def.due, `${def.key} due_at 回读（原串保时分/时区）`);
+      assert.equal(row.revision, 1, `${def.key} 新建 revision=1`);
+      createdIds[def.key] = row.id;
+    }
+    assert.equal(sixDefs.find(d => d.key === 'external').due, '', 'external 只给 waiting_since/waiting_on 保存且无 due_at');
+    const effectiveList = await sl('/reminders?caseId=' + encodeURIComponent(caseId));
+    assert.equal(effectiveList.status, 200);
+    assert.equal(effectiveList.body.reminders.length, 6, '默认列表=已生效六类各一条（明确授权建条即出现，无需二次确认）');
+
+    /* ---- 预期2：缺 source_ref 候选确认被拒；带锚 proposed→confirm 生效；重复确认同件；过时 409 保原记录 ---- */
+    const noAnchor = await sl('/reminders/create', { caseId, title: '上诉期届满（无依据候选）', kind: 'deadline', due_at: '2026-03-15', state: 'proposed' });
+    assert.equal(noAnchor.status, 200);
+    const noAnchorId = noAnchor.body.reminder.id;
+    const rejectRes = await sl('/reminders/confirm', { id: noAnchorId, expectedRevision: 1 });
+    assert.equal(rejectRes.status, 400, '缺 source_ref 候选确认被拒');
+    assert.ok(String(rejectRes.body.error).includes('source_ref'), '具名拒绝带 source_ref 说明: ' + rejectRes.body.error);
+    const anchored = await sl('/reminders/create', { caseId, title: '期限跟踪：开庭日', kind: 'deadline', due_at: '2026-03-20', source_ref: '开庭传票.pdf v2#p1', state: 'proposed' });
+    assert.equal(anchored.status, 200);
+    assert.equal(anchored.body.reminder.meta.state, 'proposed', '带锚候选先 proposed');
+    const anchoredId = anchored.body.reminder.id;
+    assert.equal((await sl('/reminders?caseId=' + encodeURIComponent(caseId))).body.reminders.some(r => r.id === anchoredId), false, 'proposed 不出现在默认已生效列表');
+    const confirmRes = await sl('/reminders/confirm', { id: anchoredId, expectedRevision: 1 });
+    assert.equal(confirmRes.status, 200, '带锚候选 confirm 生效');
+    assert.equal(confirmRes.body.reminder.meta.state, 'confirmed', 'proposed→confirmed');
+    assert.equal(confirmRes.body.reminder.revision, 2, '确认 revision 恰 +1');
+    const repeatRes = await sl('/reminders/confirm', { id: anchoredId, expectedRevision: 2 });
+    assert.equal(repeatRes.status, 200);
+    assert.equal(repeatRes.body.reminder.id, anchoredId, '重复确认返回同件');
+    assert.equal(repeatRes.body.reminder.revision, 2, '重复确认不再 bump');
+    const allAfterRepeat = (await sl('/reminders?caseId=' + encodeURIComponent(caseId) + '&includeProposed=1&includeDone=1')).body.reminders;
+    assert.equal(allAfterRepeat.filter(r => r.meta.source_ref === '开庭传票.pdf v2#p1').length, 1, '重复确认不新建第二条');
+    const staleRes = await sl('/reminders/confirm', { id: anchoredId, expectedRevision: 1 });
+    assert.equal(staleRes.status, 409, '过时 expectedRevision 确认 409');
+    const afterStale = (await sl('/reminders?caseId=' + encodeURIComponent(caseId) + '&includeProposed=1')).body.reminders.find(r => r.id === anchoredId);
+    assert.equal(afterStale.revision, 2, '409 后原记录不变');
+    assert.equal(afterStale.meta.state, 'confirmed', '409 后状态不变');
+
+    /* ---- 预期3：同标题同日不同时分/不同来源两件均保留；同 origin 重试与并发只得一件 ---- */
+    const sameA = await sl('/reminders/create', { caseId, title: '同题记录', due_at: '2026-03-12 09:00', kind: 'other' });
+    const sameB = await sl('/reminders/create', { caseId, title: '同题记录', due_at: '2026-03-12 14:30', kind: 'other' });
+    assert.notEqual(sameA.body.reminder.id, sameB.body.reminder.id, '同标题同日不同时分两条都建');
+    const sameC = await sl('/reminders/create', { caseId, title: '同题记录', due_at: '2026-03-12 09:00', kind: 'deadline', source_ref: '来源甲.docx#p1' });
+    const sameD = await sl('/reminders/create', { caseId, title: '同题记录', due_at: '2026-03-12 09:00', kind: 'deadline', source_ref: '来源乙.docx#p1' });
+    assert.notEqual(sameC.body.reminder.id, sameD.body.reminder.id, '同标题同日不同来源两条都保留');
+    const originKey = '材料doc9:deadline:anchorhash7f3a';
+    const firstOrigin = await sl('/reminders/create', { caseId, title: '举证期限（同源首建）', kind: 'deadline', due_at: '2026-03-18', source_ref: '材料doc9 v3#p4', state: 'proposed', origin_key: originKey });
+    const retryOrigin = await sl('/reminders/create', { caseId, title: '举证期限（同源重试，标题不同也不新建）', kind: 'deadline', state: 'proposed', origin_key: originKey });
+    assert.equal(retryOrigin.body.reminder.id, firstOrigin.body.reminder.id, '同 origin 重试返回已存在件');
+    const [raceOne, raceTwo] = await Promise.all([
+      sl('/reminders/create', { caseId, title: '并发一', kind: 'deadline', state: 'proposed', origin_key: originKey }),
+      sl('/reminders/create', { caseId, title: '并发二', kind: 'deadline', state: 'proposed', origin_key: originKey }),
+    ]);
+    assert.equal(raceOne.status, 200);
+    assert.equal(raceTwo.status, 200);
+    assert.equal(raceOne.body.reminder.id, firstOrigin.body.reminder.id, '同 origin 并发①得同一件');
+    assert.equal(raceTwo.body.reminder.id, firstOrigin.body.reminder.id, '同 origin 并发②得同一件');
+    const originRows = (await sl('/reminders?caseId=' + encodeURIComponent(caseId) + '&includeProposed=1&includeDone=1'))
+      .body.reminders.filter(r => r.origin_key === originKey);
+    assert.equal(originRows.length, 1, '同 origin 全库只得一件');
+
+    /* ---- 预期4：同事项 3 个 intake 事件聚合一卡；打开该事项才标已读；另一案件清零不了；
+       刷新后未读保持；claim 删除仅已投递不改 read_at ---- */
+    intakeQueue.push(
+      { sourceId: 'M1', caseId, title: '补交立案材料', detail: '法院要求 7 日内补交' },
+      { sourceId: 'M1', caseId, title: '缴费通知', detail: '受理费待缴' },
+      { sourceId: 'M1', caseId, title: '送达回证', detail: '需签收回传' },
+      { sourceId: 'M2', caseId: 'case-p07w52-另一案', title: '另案来件', detail: '仅一条' },
+      { sourceId: 'M3', caseId: 'case-p07w52-第三案', title: '第三案材料', detail: '待领取' },
+    );
+    const refreshRes = await butler('/notifications/refresh', {});
+    assert.equal(refreshRes.status, 200, '通知刷新成功');
+    assert.equal(refreshRes.body.available?.intake, true, 'intake 事件面在场时 available.intake=true');
+    const panelOne = await butler('/notifications?kind=intake&pageSize=50');
+    assert.equal(panelOne.status, 200);
+    const items = panelOne.body.items;
+    assert.equal(items.length, 3, '三事项聚合成三张卡（同事项事件合一卡）');
+    const cardM1 = items.find(row => row.target.sourceId === 'M1');
+    assert.ok(cardM1, 'M1 卡在场');
+    assert.equal(cardM1.detail.split('\n').length, 3, '同事项 3 个事件聚合一卡正文 3 行（可展开逐件）');
+    assert.equal(cardM1.title, '补交立案材料', '卡头=事项标题');
+    assert.equal(cardM1.route, 'cases', 'route=cases 可跳转');
+    assert.equal(cardM1.target.caseId, caseId, 'target.caseId=事项案件');
+    assert.equal(panelOne.body.counts.intake, 3, '未读计数 3（打开面板不自动清未读）');
+    await butler('/notifications/read', { ids: ['intake:M2'] });
+    const panelTwo = await butler('/notifications?kind=intake&pageSize=50');
+    const m1Row = panelTwo.body.items.find(row => row.target.sourceId === 'M1');
+    const m2Row = panelTwo.body.items.find(row => row.target.sourceId === 'M2');
+    assert.equal(m1Row.read_at, null, '对另一案件做已读不清零本事项未读');
+    assert.notEqual(m2Row.read_at, null, '被打开的事项才标已读（单独更新）');
+    const refreshTwo = await butler('/notifications/refresh', {});
+    assert.equal(refreshTwo.status, 200);
+    const panelThree = await butler('/notifications?kind=intake&pageSize=50');
+    const m1After = panelThree.body.items.find(row => row.target.sourceId === 'M1');
+    const m2After = panelThree.body.items.find(row => row.target.sourceId === 'M2');
+    assert.equal(m1After.read_at, null, '刷新后未读保持');
+    assert.equal(m2After.read_at, m2Row.read_at, '刷新后已读保持（同签名不重置）');
+    await butler('/notifications/read', { ids: ['intake:M1'] });
+    const panelFour = await butler('/notifications?kind=intake&pageSize=50');
+    assert.notEqual(panelFour.body.items.find(row => row.target.sourceId === 'M1').read_at, null, '点开该事项后标已读');
+    // claim：M3 事项来源材料被领取（事件从源队列删除）→ 行失效但 read_at 保持 NULL
+    const m3QueueIndex = intakeQueue.findIndex(event => event.sourceId === 'M3');
+    intakeQueue.splice(m3QueueIndex, 1);
+    await butler('/notifications/refresh', {});
+    const panelFive = await butler('/notifications?kind=intake&pageSize=50');
+    assert.equal(panelFive.body.items.some(row => row.target.sourceId === 'M3'), false, 'claim 删除后投递行失效离场');
+    const tasksDb = new DatabaseSync(tasksDbPath);
+    const m3Stored = tasksDb.prepare("SELECT read_at, active FROM notifications WHERE id = 'intake:M3'").get();
+    assert.ok(m3Stored, 'M3 行仍留事实表');
+    assert.equal(m3Stored.active, 0, 'M3 行已失效');
+    assert.equal(m3Stored.read_at, null, 'claim 删除仅标已投递，不改 read_at（不作律师已读）');
+    tasksDb.close();
+    // 客户端聚合卡规则落进构建产物（最多 3 条+另有 N 条+展开逐件+已投递痕迹+打开事项单独标已读）
+    const butlerBundle = readFileSync(join(repoRoot, 'plugins/dsh-engine/butler/client/butler-client.js'), 'utf8');
+    assert.ok(bundleHasText(butlerBundle, '另有 ${lines.length - 3} 条'), '聚合卡构建产物带「另有 N 条」摘要行');
+    assert.ok(bundleHasText(butlerBundle, '展开逐件'), '聚合卡构建产物带逐件展开入口');
+    assert.ok(bundleHasText(butlerBundle, '已投递（来源已领取，不算已读）'), 'claim 删除只出已投递痕迹');
+    assert.ok(bundleHasText(butlerBundle, 'markRead({ ids: [item.id] })'), '打开该事项后单独更新该条已读');
+
+    /* ---- 预期5：proposed 不进已生效提醒/期限统计；2026-02-30 拒；带时区不丢；缺锚点不给估计日期 ---- */
+    const proposedNear = await sl('/reminders/create', { caseId, title: '拟办：可能有举证期限', kind: 'deadline', due_at: '2026-03-09 08:00', source_ref: '', state: 'proposed' });
+    assert.equal(proposedNear.status, 200);
+    const stateRes = await sl('/state');
+    const allRows = (await sl('/reminders?caseId=' + encodeURIComponent(caseId) + '&includeProposed=1&includeDone=1')).body.reminders;
+    const proposedCount = allRows.filter(r => r.meta.state === 'proposed').length;
+    assert.ok(proposedCount >= 2, '存在拟办候选（无依据与带锚各一）');
+    assert.equal(stateRes.body.stats.reminders, allRows.length - proposedCount, '统计（reminders）排除拟办');
+    assert.equal(stateRes.body.stats.reminders_open, allRows.filter(r => !r.done && r.meta.state !== 'proposed').length, '统计（reminders_open）排除拟办');
+    const upcoming = await sl('/reminders/upcoming?withinHours=72');
+    assert.equal(upcoming.body.reminders.some(r => r.meta.state === 'proposed'), false, 'upcoming 窗口不含拟办');
+    const illegal = await sl('/reminders/create', { caseId, title: '非法日期', kind: 'deadline', due_at: '2026-02-30' });
+    assert.equal(illegal.status, 400, '2026-02-30 建条被拒');
+    assert.ok(String(illegal.body.error).includes('真实日历日期'), '非法日期具名拒绝: ' + illegal.body.error);
+    const illegalSince = await sl('/reminders/create', { caseId, title: '非法起等日', kind: 'external', due_type: 'waiting_since', waiting_since: '2026-02-30' });
+    assert.equal(illegalSince.status, 400, 'waiting_since 非法日期同样被拒');
+    const meetingRow = (await sl('/reminders?caseId=' + encodeURIComponent(caseId) + '&includeDone=1')).body.reminders.find(r => r.id === createdIds.meeting);
+    assert.equal(meetingRow.due_at, '2026-03-16T10:00:00+08:00', '带时区已明示时间不丢（原串回读）');
+    const noAnchorCalc = await sl('/deadlines/preview', {
+      start: '2026-03-01', applicableOn: '2026-03-02',
+      rule: { name: '上诉期', cat: 'custom', unit: 'day', n: 15, from: 'next', skip: true, law: '' },
+    });
+    assert.equal(noAnchorCalc.status, 409, '缺规则锚点算期限不给估计日期');
+    assert.ok(String(noAnchorCalc.body.error ?? noAnchorCalc.body.message ?? '').includes('缺少具体规则依据'), '缺锚点具名拒绝: ' + JSON.stringify(noAnchorCalc.body).slice(0, 200));
+
+    /* ---- 预期6：案件页定位办案日程+回查来源（构建产物标记）；拟定 hearing 不混真实庭期；
+       ICS 外部事件与等待类分开标识 ---- */
+    const scheduleBundle = readFileSync(join(repoRoot, 'plugins/dsh-engine/schedule-links/client/schedule-client.js'), 'utf8');
+    assert.ok(scheduleBundle.includes('target?.view === "case-schedule"'), '期限页响应 view=case-schedule 导航');
+    assert.ok(bundleHasText(scheduleBundle, '办案日程'), '期限页带办案日程子面');
+    assert.ok(scheduleBundle.includes('/reminders/confirm') && scheduleBundle.includes('expectedRevision'), '子面确认走 /reminders/confirm 带 expectedRevision');
+    assert.ok(scheduleBundle.includes('sourceRef: row.meta.source_ref'), '子面来源跳转带 source_ref 回查');
+    const casesBundle = readFileSync(join(repoRoot, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    assert.ok(bundleHasText(casesBundle, '["schedule", "办案日程"]'), '案件页页签区有办案日程项');
+    assert.ok(casesBundle.includes('view: "case-schedule"'), '入口跳转传 view=case-schedule 与 caseId');
+    const proposedHearing = await sl('/reminders/create', { caseId, title: '拟定：可能开庭（待核对传票）', kind: 'meeting', due_at: '2026-03-25', state: 'proposed' });
+    assert.equal(proposedHearing.status, 200);
+    const hearings = await sl('/hearings?status=all');
+    assert.equal(hearings.status, 200);
+    assert.equal(hearings.body.hearings.length, 0, '拟定 hearing 记录不混入真实庭期计数');
+    const calendar = await sl('/calendar?from=2026-03-01&to=2026-03-31');
+    assert.equal(calendar.status, 200);
+    const calendarItems = [...(calendar.body.external ?? []), ...(calendar.body.events ?? []), ...(calendar.body.hearings ?? [])];
+    assert.equal(calendarItems.some(item => String(item.title ?? '').includes('等待外部')), false, 'ICS 外部事件面与本仓等待类记录分开标识（calendar 无该事项）');
+
+    /* ---- 必补场景：重启恢复——通知未读与 proposed 状态保持 ---- */
+    await rig.reopen();
+    const afterRebootReminders = (await sl('/reminders?caseId=' + encodeURIComponent(caseId) + '&includeProposed=1&includeDone=1')).body.reminders;
+    assert.equal(afterRebootReminders.find(r => r.id === noAnchorId)?.meta.state, 'proposed', '重启后无依据候选仍 proposed');
+    assert.equal(afterRebootReminders.find(r => r.id === anchoredId)?.meta.state, 'confirmed', '重启后已确认候选仍 confirmed');
+    const afterRebootPanel = await butler('/notifications?kind=intake&pageSize=50');
+    assert.equal(afterRebootPanel.body.items.find(row => row.target.sourceId === 'M1')?.read_at !== null, true, '重启后 M1 已读保持');
+    assert.equal(afterRebootPanel.body.items.find(row => row.target.sourceId === 'M2')?.read_at !== null, true, '重启后 M2 已读保持');
+    assert.equal(afterRebootPanel.body.items.some(row => row.target.sourceId === 'M3'), false, '重启后 M3（已领取）仍离场');
+    const afterRebootDb = new DatabaseSync(tasksDbPath);
+    assert.equal(afterRebootDb.prepare("SELECT read_at FROM notifications WHERE id = 'intake:M3'").get().read_at, null, '重启后 M3 read_at 仍为 NULL（已投递未被改写）');
+    afterRebootDb.close();
+    const afterRebootStats = await sl('/state');
+    assert.equal(afterRebootStats.body.stats.reminders, allRows.length - proposedCount, '重启后统计仍排除拟办');
+  } finally {
+    await rig.close();
+  }
+});

@@ -125,10 +125,21 @@ function SourceState({ sourceStatus = {} }) {
     partial.map((text) => h("p", { key: text }, text))
   );
 }
+function noticeBody(item, expanded, onToggle) {
+  const lines = String(item.detail || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length <= 1) return [h("p", null, [item.detail, item.target.caseId ? "\u5173\u8054\u6848\u4EF6" : "", "\u8BF7\u53CA\u65F6\u529E\u7406"].filter(Boolean).join(" \xB7 "))];
+  const parts = (expanded ? lines : lines.slice(0, 3)).map((line, index) => h("p", { key: index }, line));
+  if (!expanded && lines.length > 3) parts.push(h("p", { key: "more" }, `\u53E6\u6709 ${lines.length - 3} \u6761`));
+  parts.push(h("p", { key: "meta" }, [item.target.caseId ? "\u5173\u8054\u6848\u4EF6" : "", "\u8BF7\u53CA\u65F6\u529E\u7406"].filter(Boolean).join(" \xB7 ")));
+  if (lines.length > 3) parts.push(button(expanded ? "\u6536\u8D77\u9010\u4EF6" : `\u5C55\u5F00\u9010\u4EF6\uFF08\u5171 ${lines.length} \u6761\uFF09`, onToggle, { "aria-expanded": !!expanded }));
+  return parts;
+}
 function Notifications({ page = false, onNavigateApplication }) {
   const state = useSyncExternalStore(subscribe, () => model);
   const [open, setOpen] = useState(page), [kind, setKind] = useState(""), [unreadOnly, setUnreadOnly] = useState(false);
   const [number, setNumber] = useState(1), [listing, setListing] = useState(null), [loading, setLoading] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [expanded, setExpanded] = useState({}), [delivered, setDelivered] = useState([]);
+  const seenIntakeIds = useRef(null);
   const dialog = useRef(null), trigger = useRef(null), filters = useRef(null), identity = useId().replaceAll(":", "");
   const summary = state.summary, unread = summary?.unread ?? 0, counts = summary?.counts ?? {};
   const pages = Math.max(1, Math.ceil((listing?.total ?? 0) / 20));
@@ -148,7 +159,18 @@ function Notifications({ page = false, onNavigateApplication }) {
       if (!current) return;
       const finalPage = Math.max(1, Math.ceil(value.total / 20));
       if (number > finalPage) setNumber(finalPage);
-      else setListing(value);
+      else {
+        const nextTitles = new Map((value.items || []).filter((item) => item.kind === "intake").map((item) => [item.id, item.title]));
+        const previous = seenIntakeIds.current;
+        const viewKey = `${number}|${kind}|${unreadOnly ? "u" : "a"}`;
+        if (previous && previous.key === viewKey) {
+          const deliveredNow = [];
+          for (const [id, title] of previous.titles) if (!nextTitles.has(id)) deliveredNow.push(title);
+          if (deliveredNow.length) setDelivered(deliveredNow);
+        }
+        seenIntakeIds.current = { key: viewKey, titles: nextTitles };
+        setListing(value);
+      }
     }, (failure) => {
       if (current) setError(failure.message);
     }).finally(() => {
@@ -174,6 +196,7 @@ function Notifications({ page = false, onNavigateApplication }) {
       throw new Error("\u6765\u6E90\u9875\u9762\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u4FDD\u7559\u63D0\u9192\u5E76\u7A0D\u540E\u91CD\u8BD5");
     }
     setOpen(false);
+    await markRead({ ids: [item.id] });
   });
   const close = () => {
     setOpen(false);
@@ -276,6 +299,7 @@ function Notifications({ page = false, onNavigateApplication }) {
           }, { disabled: state.refreshing })
         ),
         h(SourceState, { sourceStatus: summary?.sourceStatus }),
+        delivered.length ? h("p", { role: "status", className: "juscite-notice-sources" }, `\u5DF2\u6295\u9012\uFF08\u6765\u6E90\u5DF2\u9886\u53D6\uFF0C\u4E0D\u7B97\u5DF2\u8BFB\uFF09\uFF1A${delivered.join("\u3001")}`) : null,
         error || state.error ? h("p", { role: "alert", className: "juscite-notice-error" }, error || state.error) : null,
         h(
           "div",
@@ -288,7 +312,7 @@ function Notifications({ page = false, onNavigateApplication }) {
               "div",
               { className: "juscite-notice-content" },
               h("h3", null, item.title),
-              h("p", null, [item.detail, item.target.caseId ? "\u5173\u8054\u6848\u4EF6" : "", "\u8BF7\u53CA\u65F6\u529E\u7406"].filter(Boolean).join(" \xB7 ")),
+              ...noticeBody(item, expanded[item.id], () => setExpanded((current) => ({ ...current, [item.id]: !current[item.id] }))),
               h("span", { className: "juscite-notice-state" }, item.read_at === null ? h("i", { className: "juscite-notice-unread-dot", "aria-hidden": true }) : null, `${labels[item.kind]} \xB7 ${item.read_at === null ? "\u5F85\u67E5\u770B" : "\u5DF2\u67E5\u770B"}`)
             ),
             h(

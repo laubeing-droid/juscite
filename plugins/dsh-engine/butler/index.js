@@ -315,6 +315,37 @@ export function lawFindingOf(watchRow, eff) {
   return { code: sc === '02' ? 'law.not_yet' : 'law.changed', wjbs, label, statusLabel, detail: `基线效力状态=${statusLabel}（时点窗口/signs_current 不冒充时点比对）` }
 }
 
+/** K0163（P07-W52）Intake 通知事项聚合核（纯函数，导出仅供探针/复核直调）。
+ *
+ * 复用源队列「同事项聚合、最多 3 条+摘要/跳转」语义：同 sourceId（事项ID）的
+ * 多条 intake 事件合成一行——title=事项标题，detail=逐事件行（\n 分隔，客户端卡
+ * 只展示前 3 条+『另有 N 条』摘要并可展开），route='cases'，target={sourceId,
+ * caseId}；写现通知表时 notifications.js validate/put 原样，id=kind:sourceId
+ * 自动聚合同事项。坏行具名拒绝（缺 sourceId/标题），不编造不吞错。 */
+export function groupIntakeEvents(events) {
+  if (!Array.isArray(events)) throw butlerError('intake 事件源必须是数组', 400)
+  const groups = new Map()
+  for (const event of events) {
+    const sourceId = typeof event?.sourceId === 'string' ? event.sourceId.trim() : ''
+    if (sourceId === '') throw butlerError('intake 事件缺 sourceId（事项ID），已具名拒绝', 400)
+    const title = typeof event?.title === 'string' ? event.title.trim() : ''
+    if (title === '') throw butlerError(`intake 事件缺标题（事项 ${sourceId}），已具名拒绝`, 400)
+    const detail = typeof event?.detail === 'string' ? event.detail : ''
+    const caseId = typeof event?.caseId === 'string' && event.caseId !== '' ? event.caseId : null
+    const group = groups.get(sourceId) ?? { sourceId, caseId, title, lines: [] }
+    if (group.caseId === null && caseId !== null) group.caseId = caseId
+    group.lines.push(detail !== '' ? `${title}：${detail}` : title)
+    groups.set(sourceId, group)
+  }
+  return [...groups.values()].map((group) => ({
+    kind: 'intake',
+    title: group.title,
+    detail: group.lines.join('\n'),
+    route: 'cases',
+    target: { sourceId: group.sourceId, caseId: group.caseId },
+  }))
+}
+
 /* ------------------------------------------------------------ 巡检编排 ---- */
 
 /** 路由装配（apply 内调用；deps=巡检核/账本窄投影）。 */
@@ -418,6 +449,23 @@ export function apply(ctx, config) {
     const sources = { available: { todo: true }, todo: tasks.db.prepare('SELECT id,title,due,case_id caseId,status FROM tasks').all() }
     const sourceStatus = Object.fromEntries(NOTIFICATION_KINDS.map(kind => [kind, { state: kind === 'todo' ? 'available' : 'unavailable' }]))
     const headers = requestHeaders(request)
+    // K0163（P07-W52）：cases intake 事件面优先——每条事件按事项聚合写现通知表
+    // （groupIntakeEvents 聚合核；validate/put 原样，id=kind:sourceId 自动同事项
+    // 聚合一卡）。事件面缺失/未实现（非 200 或非 available）=降级既有
+    // notification-sources intake 巡检源，聚合卡照常；事件行数据无效也降级并
+    // 在 sourceStatus 具名标注，不让坏行打断其余通知类刷新。
+    const intakeEventsPath = '/api/juscite-cases/intake/events'
+    let intakeEventRows = null
+    const eventsRead = await providerRead(resolveBaseUrl(config), intakeEventsPath, headers, '/v1/dsh/plugin-api').catch(() => null)
+    if (eventsRead !== null && eventsRead.status === 200 && eventsRead.body?.available === true && Array.isArray(eventsRead.body.events)) {
+      try {
+        intakeEventRows = groupIntakeEvents(eventsRead.body.events)
+        sourceStatus.intake = { state: 'available', completeness: 'COMPLETE' }
+      } catch (error) {
+        intakeEventRows = null
+        sourceStatus.intake = { state: 'unavailable', note: `intake 事件面数据无效，已降级巡检源：${String(error?.message ?? error)}` }
+      }
+    }
     const owners = [
       { path: '/api/juscite-schedule-links/notification-sources', kinds: ['deadline', 'hearing'] },
       { path: '/api/juscite-cases/notification-sources', kinds: ['intake', 'lead', 'mail'] },
@@ -444,7 +492,19 @@ export function apply(ctx, config) {
         }
       }
     }
-    notifications.refresh(aggregateNotifications(sources, notificationToday()), sources.available)
+    if (intakeEventRows !== null) {
+      // 事件源在场：intake 不再走 notification-sources 巡检源（防同 id 两路重
+      // 复行），聚合核不产 intake 行；事件行直接并入 refresh 集合，
+      // available.intake=true 维持既有失效清理（claim 删除的投递行 active=0，
+      // read_at 原样保留=已投递不冒充已读）。
+      delete sources.intake
+      sources.available.intake = false
+      const aggregated = aggregateNotifications(sources, notificationToday())
+      sources.available.intake = true
+      notifications.refresh([...aggregated, ...intakeEventRows], sources.available)
+    } else {
+      notifications.refresh(aggregateNotifications(sources, notificationToday()), sources.available)
+    }
     return { ...notifications.list(), available: sources.available, sourceStatus }
   }
   const recordMail = async request => {

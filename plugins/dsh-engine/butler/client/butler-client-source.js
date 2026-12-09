@@ -58,10 +58,25 @@ import React from 'react'
       unavailable.length ? h('p', null, `${unavailable.join('、')}暂不可用；已有提醒保留，请在来源就绪后刷新。`) : null,
       partial.map(text => h('p', { key: text }, text)))
   }
+  // P07-W52：同事项聚合卡——正文最多列 3 条 + 『另有 N 条』摘要行，卡内保逐件展开入口；
+  // 单行 detail 保持原渲染不变。
+  function noticeBody(item, expanded, onToggle) {
+    const lines = String(item.detail || '').split('\n').map(line => line.trim()).filter(Boolean)
+    if (lines.length <= 1) return [h('p', null, [item.detail, item.target.caseId ? '关联案件' : '', '请及时办理'].filter(Boolean).join(' · '))]
+    const parts = (expanded ? lines : lines.slice(0, 3)).map((line, index) => h('p', { key: index }, line))
+    if (!expanded && lines.length > 3) parts.push(h('p', { key: 'more' }, `另有 ${lines.length - 3} 条`))
+    parts.push(h('p', { key: 'meta' }, [item.target.caseId ? '关联案件' : '', '请及时办理'].filter(Boolean).join(' · ')))
+    if (lines.length > 3) parts.push(button(expanded ? '收起逐件' : `展开逐件（共 ${lines.length} 条）`, onToggle, { 'aria-expanded': !!expanded }))
+    return parts
+  }
   function Notifications({ page = false, onNavigateApplication }) {
     const state = useSyncExternalStore(subscribe, () => model)
     const [open, setOpen] = useState(page), [kind, setKind] = useState(''), [unreadOnly, setUnreadOnly] = useState(false)
     const [number, setNumber] = useState(1), [listing, setListing] = useState(null), [loading, setLoading] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
+    // P07-W52：逐件展开状态 + 已投递（claim 删除）痕迹。来源材料被领取删除投递行
+    // 只作已投递提示，绝不冒充律师已读（read 只由打开事项后的单独更新写入）。
+    const [expanded, setExpanded] = useState({}), [delivered, setDelivered] = useState([])
+    const seenIntakeIds = useRef(null)
     const dialog = useRef(null), trigger = useRef(null), filters = useRef(null), identity = useId().replaceAll(':', '')
     const summary = state.summary, unread = summary?.unread ?? 0, counts = summary?.counts ?? {}
     const pages = Math.max(1, Math.ceil((listing?.total ?? 0) / 20))
@@ -79,7 +94,20 @@ import React from 'react'
         if (!current) return
         const finalPage = Math.max(1, Math.ceil(value.total / 20))
         if (number > finalPage) setNumber(finalPage)
-        else setListing(value)
+        else {
+          // P07-W52：同页同筛选下对比上一轮与这一轮的 intake 投递行，被来源领取删除的行
+          // 给出「已投递」痕迹（不算已读，read_at 由服务端原样保留）；翻页/切筛选不比较。
+          const nextTitles = new Map((value.items || []).filter(item => item.kind === 'intake').map(item => [item.id, item.title]))
+          const previous = seenIntakeIds.current
+          const viewKey = `${number}|${kind}|${unreadOnly ? 'u' : 'a'}`
+          if (previous && previous.key === viewKey) {
+            const deliveredNow = []
+            for (const [id, title] of previous.titles) if (!nextTitles.has(id)) deliveredNow.push(title)
+            if (deliveredNow.length) setDelivered(deliveredNow)
+          }
+          seenIntakeIds.current = { key: viewKey, titles: nextTitles }
+          setListing(value)
+        }
       }, failure => { if (current) setError(failure.message) }).finally(() => { if (current) setLoading(false) })
       return () => { current = false }
     }, [open, kind, unreadOnly, number, state.revision])
@@ -89,6 +117,9 @@ import React from 'react'
         throw new Error('来源页面暂不可用，请保留提醒并稍后重试')
       }
       setOpen(false)
+      // P07-W52：用户打开该事项之后才单独更新这一条的已读；另一事项/案件不受影响，
+      // 事件写入与来源领取也从不自动清未读。
+      await markRead({ ids: [item.id] })
     })
     const close = () => { setOpen(false); trigger.current?.focus() }
     const setFilter = selected => { if (selected !== kind || number !== 1) { setLoading(true); setListing(null); setKind(selected); setNumber(1) } }
@@ -121,12 +152,13 @@ import React from 'react'
             h('span', { className: 'juscite-notice-tool-spacer' }), button('全部已读', () => run(() => markRead({ all_active: true })), { disabled: busy || !unread }),
             button(state.refreshing ? '刷新中…' : '刷新', () => { void refresh() }, { disabled: state.refreshing })),
           h(SourceState, { sourceStatus: summary?.sourceStatus }),
+          delivered.length ? h('p', { role: 'status', className: 'juscite-notice-sources' }, `已投递（来源已领取，不算已读）：${delivered.join('、')}`) : null,
           error || state.error ? h('p', { role: 'alert', className: 'juscite-notice-error' }, error || state.error) : null,
           h('div', { id: identity + '-list', role: 'tabpanel', 'aria-labelledby': identity + '-tab-' + (kind || 'all'), className: 'juscite-notice-list', 'aria-busy': reading || busy },
             reading ? h('p', { className: 'juscite-notice-empty', role: 'status' }, '正在读取提醒…') : listing?.items.length ? listing.items.map(item =>
               h('article', { key: item.id, className: 'juscite-notice-row', 'data-notification-id': item.id },
                 h('span', { className: 'juscite-notice-kind', 'aria-hidden': true }, symbols[item.kind]),
-                h('div', { className: 'juscite-notice-content' }, h('h3', null, item.title), h('p', null, [item.detail, item.target.caseId ? '关联案件' : '', '请及时办理'].filter(Boolean).join(' · ')),
+                h('div', { className: 'juscite-notice-content' }, h('h3', null, item.title), ...noticeBody(item, expanded[item.id], () => setExpanded(current => ({ ...current, [item.id]: !current[item.id] }))),
                   h('span', { className: 'juscite-notice-state' }, item.read_at === null ? h('i', { className: 'juscite-notice-unread-dot', 'aria-hidden': true }) : null, `${labels[item.kind]} · ${item.read_at === null ? '待查看' : '已查看'}`)),
                 h('div', { className: 'juscite-notice-row-actions' }, button('查看', () => navigate(item), { disabled: busy, 'aria-label': `查看${item.title}` }),
                   button(item.read_at === null ? '标为已读' : '已读', () => run(() => markRead({ ids: [item.id] })), { disabled: busy || item.read_at !== null, 'aria-label': `标为已读：${item.title}` }))))

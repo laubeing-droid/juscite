@@ -59,6 +59,25 @@ import { createScheduledJobsService } from './scheduled-jobs.js'
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-schedule-links'
 
+/** P07-W52（A0432）办案日程六类闭集（施工单口径，表写死在本文件顶部；键=闭集、值为展示名）。
+ * 来源语义：agentor-ref runtime/app/resources/runtime/_internal/tools/case_schedule_tool.py
+ * （add=查重后只落 proposed、deadline 必带 source_ref、external 用 waiting_on/waiting_since）；
+ * 本仓六类按施工单主审口径取名（动议/证据/期限跟踪/等待外部/会访/其他办案事项），Python 外壳不搬。 */
+const CASE_SCHEDULE_KINDS = Object.freeze({
+  motion: '动议',
+  evidence: '证据',
+  deadline: '期限跟踪',
+  external: '等待外部',
+  meeting: '会访',
+  other: '其他办案事项',
+})
+
+/** P07-W52 三 due_type 闭集：有到期时点 / 等谁回复 / 从某日起等。 */
+const CASE_SCHEDULE_DUE_TYPES = Object.freeze(['due_at', 'waiting_on', 'waiting_since'])
+
+/** 候选/生效两态：材料提取的候选先 proposed，律师确认（/reminders/confirm）才生效。 */
+const REMINDER_STATES = Object.freeze(['proposed', 'confirmed'])
+
 /** The tool registry and the authenticated API channel.
  *
  * 批7-08 池内适配（本包唯一偏差，逐字节口径见 PROVENANCE.md）：上游第三键
@@ -111,6 +130,23 @@ const REMINDER_SCHEMA = {
     done: { type: 'boolean', required: true, description: '是否已完成.' },
     legacy_id: { type: 'string', required: true, description: '旧库 schedule_event id; 新建为空.' },
     created_at: { type: 'string', required: true, description: 'ISO 时间戳.' },
+    meta: {
+      type: 'object',
+      required: true,
+      additionalProperties: false,
+      description: '办案日程六类元数据（P07-W52）.',
+      properties: {
+        kind: { type: 'string', required: true, description: '六类之一：motion/evidence/deadline/external/meeting/other.' },
+        due_type: { type: 'string', required: true, description: 'due_at/waiting_on/waiting_since 三值之一.' },
+        source_ref: { type: 'string', required: true, description: '真实文书/版本/段落或会话依据; 确认生效必填.' },
+        waiting_on: { type: 'string', required: true, description: '等谁（external 等待类）.' },
+        waiting_since: { type: 'string', required: true, description: '从哪天起等（external 等待类）.' },
+        state: { type: 'string', required: true, description: 'proposed=候选待确认 / confirmed=已生效.' },
+      },
+    },
+    revision: { type: 'integer', required: true, description: '乐观锁版本号；每次成功写恰 +1.' },
+    origin_key: { type: 'string', required: true, description: '同源幂等锚（材料 docId+类型+锚点哈希）; 无锚为空.' },
+    meta_error: { type: 'string', required: false, description: 'case_meta_json 解析失败时的具名说明; 正常为空.' },
   },
 }
 
@@ -207,6 +243,20 @@ function normalizeActive(value) {
   throw scheduleLinksError('active 只能是 true / false（或 1 / 0）', 400)
 }
 
+/** P07-W52 日期 round-trip 校验（本仓现写法，notifications.js notificationDate 同口径）：
+ * 日期部分必须是真实日历日期（2026-02-30 这类串具名拒绝）；原串原样保存，保时分/时区
+ * 不被改写。空串合法 = 未定日（external 等待类无 due_at 不编截止日）。 */
+function reminderDateValue(value, label) {
+  const text = str(value)
+  if (text === '') return ''
+  const day = /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : ''
+  const parsed = day === '' ? new Date(text) : new Date(`${day}T00:00:00Z`)
+  if (!Number.isFinite(parsed.getTime()) || (day !== '' && parsed.toISOString().slice(0, 10) !== day)) {
+    throw scheduleLinksError(`${label} 不是真实日历日期，已拒绝：${text}`, 400)
+  }
+  return text
+}
+
 /** Resolve the links database path (config > env > DSH home). */
 function resolveDbPath(config) {
   if (typeof config?.dbPath === 'string' && config.dbPath.trim() !== '') return config.dbPath
@@ -252,7 +302,10 @@ export function openScheduleLinksDatabase(dbPath) {
       note TEXT NOT NULL DEFAULT '',
       done INTEGER NOT NULL DEFAULT 0,
       legacy_id TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      case_meta_json TEXT NOT NULL DEFAULT '',
+      revision INTEGER NOT NULL DEFAULT 0,
+      origin_key TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_case_reminders_case
       ON case_reminders(case_id, done);
@@ -274,6 +327,22 @@ CREATE TABLE IF NOT EXISTS scheduled_job_runs(
  UNIQUE(job_id,occurrence_key));
 CREATE INDEX IF NOT EXISTS scheduled_job_runs_status ON scheduled_job_runs(status,job_id);
   `)
+  // P07-W52（A0432）旧库迁移：case_reminders 补 case_meta_json/revision/origin_key
+  // 三列（新库 CREATE TABLE 已含，旧库走 ALTER）；旧行 case_meta_json='' 读取时按既有
+  // confirmed 提醒处理。origin_key 只对有稳定来源锚点的自动重复调用有值，partial
+  // 唯一索引保证同源重试/并发只得一件。
+  const reminderColumns = db.prepare('PRAGMA table_info(case_reminders)').all().map((row) => String(row.name))
+  if (!reminderColumns.includes('case_meta_json')) {
+    db.exec("ALTER TABLE case_reminders ADD COLUMN case_meta_json TEXT NOT NULL DEFAULT ''")
+  }
+  if (!reminderColumns.includes('revision')) {
+    db.exec('ALTER TABLE case_reminders ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!reminderColumns.includes('origin_key')) {
+    db.exec('ALTER TABLE case_reminders ADD COLUMN origin_key TEXT')
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_case_reminders_origin
+    ON case_reminders(origin_key) WHERE origin_key IS NOT NULL`)
   return db
 }
 
@@ -303,20 +372,54 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
   )
 
   const reminderSelect = `
-    SELECT id, case_id, title, due_at, remind_minutes, note, done, legacy_id, created_at
+    SELECT id, case_id, title, due_at, remind_minutes, note, done, legacy_id, created_at,
+           case_meta_json, revision, origin_key
       FROM case_reminders
   `
-  const toReminder = (row) => row === undefined ? undefined : {
-    id: row.id,
-    case_id: row.case_id,
-    title: row.title ?? '',
-    due_at: row.due_at ?? '',
-    remind_minutes: Number(row.remind_minutes ?? 0),
-    note: row.note ?? '',
-    done: Number(row.done ?? 0) === 1,
-    legacy_id: row.legacy_id ?? '',
-    created_at: row.created_at,
+  /** P07-W52（A0432）：case_meta_json → 六类元数据（kind/due_type/source_ref/
+   * waiting_on/waiting_since/state）。空串=旧行，按既有 confirmed 提醒读取；
+   * 解析失败按空对象（state 回落 confirmed）并带 meta_error，不抛不崩。 */
+  const parseReminderMeta = (raw) => {
+    const empty = { kind: '', due_type: '', source_ref: '', waiting_on: '', waiting_since: '', state: 'confirmed' }
+    if (typeof raw !== 'string' || raw.trim() === '') return { meta: empty, metaError: '' }
+    try {
+      const value = JSON.parse(raw)
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return { meta: empty, metaError: 'case_meta_json 不是 JSON 对象' }
+      }
+      return {
+        meta: {
+          kind: str(value.kind),
+          due_type: str(value.due_type),
+          source_ref: str(value.source_ref),
+          waiting_on: str(value.waiting_on),
+          waiting_since: str(value.waiting_since),
+          state: value.state === 'proposed' ? 'proposed' : 'confirmed',
+        },
+        metaError: '',
+      }
+    } catch {
+      return { meta: empty, metaError: 'case_meta_json 解析失败' }
+    }
   }
+  const toReminder = (row) => row === undefined ? undefined : (() => {
+    const { meta, metaError } = parseReminderMeta(row.case_meta_json)
+    return {
+      id: row.id,
+      case_id: row.case_id,
+      title: row.title ?? '',
+      due_at: row.due_at ?? '',
+      remind_minutes: Number(row.remind_minutes ?? 0),
+      note: row.note ?? '',
+      done: Number(row.done ?? 0) === 1,
+      legacy_id: row.legacy_id ?? '',
+      created_at: row.created_at,
+      meta,
+      revision: Number(row.revision ?? 0),
+      origin_key: row.origin_key ?? '',
+      ...(metaError === '' ? {} : { meta_error: metaError }),
+    }
+  })()
   const getReminderRow = (id) => toReminder(db.prepare(`${reminderSelect} WHERE id = ?`).get(str(id)))
 
   return {
@@ -465,12 +568,16 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
 
     /**
      * List case reminders; by default only the open ones, oldest due first.
+     * P07-W52：默认排除 state='proposed'（拟办不进已生效列表/统计）；
+     * includeProposed=1 时把拟办一并取回（办案日程子面待确认列表用）。
      * @param {{ caseId?: string, case_id?: string, includeDone?: boolean,
-     *   include_done?: boolean, limit?: number }} [input]
+     *   include_done?: boolean, includeProposed?: boolean, include_proposed?: boolean,
+     *   limit?: number }} [input]
      */
     listReminders(input = {}) {
       const caseKey = str(input.caseId ?? input.case_id)
       const includeDone = input.includeDone === true || input.include_done === true
+      const includeProposed = input.includeProposed === true || input.include_proposed === true
       const limit = Math.min(Math.max(Number(input.limit) || 100, 1), 500)
       const clauses = []
       const params = []
@@ -479,6 +586,9 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
         params.push(caseKey)
       }
       if (!includeDone) clauses.push('done = 0')
+      if (!includeProposed) {
+        clauses.push("COALESCE(CASE WHEN json_valid(case_meta_json) THEN json_extract(case_meta_json, '$.state') END, '') <> 'proposed'")
+      }
       const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
       return db.prepare(`${reminderSelect} ${where}
         ORDER BY (due_at = '') ASC, due_at ASC, created_at ASC LIMIT ?`)
@@ -486,29 +596,129 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
     },
 
     /**
-     * Create one case reminder. `due_at` is a free-form timestamp string
-     * (`YYYY-MM-DD HH:mm` recommended); reminders are surfaced in the case
-     * 日程 tab and by `reminder_list` — DSH 原生 schedule 仍是真正的定时投递器.
+     * Create one case reminder (P07-W52 起=办案日程六类记录).
+     *
+     * `due_at` 是自由格式时点串（推荐 `YYYY-MM-DD HH:mm`，日期部分过本仓 round-trip
+     * 校验，原串保时分/时区）；六类 kind 闭集校验（缺省 other=其他办案事项）；
+     * due_type ∈ due_at|waiting_on|waiting_since（缺省按已给字段推断）；
+     * external 等待类可只有 waiting_since/waiting_on，无 due_at 不编截止日；
+     * state='proposed' 表示材料提取候选，律师经 /reminders/confirm 确认才生效；
+     * origin_key 只对有稳定来源锚点的自动重复调用生成（材料 docId+类型+锚点哈希），
+     * 撞唯一索引直接返回已存在件不建第二条。每次成功写入 revision 恰为 1（新建）。
      * @param {{ caseId?: string, case_id?: string, title: string, dueAt?: string,
      *   due_at?: string, remindMinutes?: number, remind_minutes?: number,
-     *   note?: string, legacyId?: string, legacy_id?: string }} input
+     *   note?: string, legacyId?: string, legacy_id?: string, kind?: string,
+     *   dueType?: string, due_type?: string, sourceRef?: string, source_ref?: string,
+     *   waitingOn?: string, waiting_on?: string, waitingSince?: string,
+     *   waiting_since?: string, state?: string, originKey?: string, origin_key?: string }} input
      */
     createReminder(input = {}) {
       const caseKey = str(input.caseId ?? input.case_id)
       if (caseKey === '') throw scheduleLinksError('案件 id 不能为空', 400)
       const title = str(input.title)
       if (title === '') throw scheduleLinksError('提醒标题不能为空', 400)
-      const dueAt = str(input.dueAt ?? input.due_at)
+      const dueAt = reminderDateValue(input.dueAt ?? input.due_at, 'due_at')
+      const waitingOn = str(input.waitingOn ?? input.waiting_on)
+      const waitingSince = reminderDateValue(input.waitingSince ?? input.waiting_since, 'waiting_since')
+      const sourceRef = str(input.sourceRef ?? input.source_ref)
+      const kind = str(input.kind)
+      if (kind !== '' && !(kind in CASE_SCHEDULE_KINDS)) {
+        throw scheduleLinksError(
+          `kind 必须是办案日程六类之一（${Object.entries(CASE_SCHEDULE_KINDS).map(([key, label]) => `${key}=${label}`).join('、')}）`, 400,
+        )
+      }
+      const dueTypeExplicit = str(input.dueType ?? input.due_type)
+      if (dueTypeExplicit !== '') {
+        if (!CASE_SCHEDULE_DUE_TYPES.includes(dueTypeExplicit)) {
+          throw scheduleLinksError(`due_type 必须是 ${CASE_SCHEDULE_DUE_TYPES.join('|')} 之一`, 400)
+        }
+        if (dueTypeExplicit === 'due_at' && dueAt === '') {
+          throw scheduleLinksError('due_type=due_at 需要提供 due_at；未定日不得占位', 400)
+        }
+        if (dueTypeExplicit === 'waiting_on' && waitingOn === '') {
+          throw scheduleLinksError('due_type=waiting_on 需要提供 waiting_on（等谁）', 400)
+        }
+        if (dueTypeExplicit === 'waiting_since' && waitingSince === '') {
+          throw scheduleLinksError('due_type=waiting_since 需要提供 waiting_since（从哪天起等）', 400)
+        }
+      }
+      const dueType = dueTypeExplicit !== ''
+        ? dueTypeExplicit
+        : dueAt !== '' ? 'due_at' : waitingOn !== '' ? 'waiting_on' : waitingSince !== '' ? 'waiting_since' : 'due_at'
+      const stateRaw = str(input.state)
+      if (stateRaw !== '' && !REMINDER_STATES.includes(stateRaw)) {
+        throw scheduleLinksError(`state 只能是 ${REMINDER_STATES.join('|')}（proposed=材料提取候选待确认）`, 400)
+      }
+      const state = stateRaw === '' ? 'confirmed' : stateRaw
+      const originKey = str(input.originKey ?? input.origin_key)
+      if (originKey !== '') {
+        const existing = db.prepare(`${reminderSelect} WHERE origin_key = ?`).get(originKey)
+        if (existing !== undefined) return toReminder(existing)
+      }
+      const metaJson = JSON.stringify({ kind: kind === '' ? 'other' : kind, due_type: dueType, source_ref: sourceRef, waiting_on: waitingOn, waiting_since: waitingSince, state })
       const minutesRaw = Number(input.remindMinutes ?? input.remind_minutes ?? 0)
       const remindMinutes = Number.isFinite(minutesRaw) && minutesRaw > 0 ? Math.floor(minutesRaw) : 0
       const id = newId('reminder')
-      db.prepare(`INSERT INTO case_reminders
-        (id, case_id, title, due_at, remind_minutes, note, done, legacy_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`).run(
+      const insert = () => db.prepare(`INSERT INTO case_reminders
+        (id, case_id, title, due_at, remind_minutes, note, done, legacy_id, created_at,
+         case_meta_json, revision, origin_key)
+        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?)`).run(
         id, caseKey, title.slice(0, 200), dueAt, remindMinutes,
         str(input.note).slice(0, 1000), str(input.legacyId ?? input.legacy_id), nowIso(),
+        metaJson, originKey === '' ? null : originKey,
       )
+      if (originKey === '') {
+        insert()
+      } else {
+        try {
+          insert()
+        } catch (error) {
+          // UNIQUE idx_case_reminders_origin：同源并发重试只保留先到一件，返回已存在件。
+          const raced = db.prepare(`${reminderSelect} WHERE origin_key = ?`).get(originKey)
+          if (raced !== undefined) return toReminder(raced)
+          throw error
+        }
+      }
       return getReminderRow(id)
+    },
+
+    /**
+     * Confirm one proposed candidate (P07-W52): POST /reminders/confirm.
+     * 就近核对 expectedRevision（过时确认 409 且保原记录）；重复确认返回同件不新建；
+     * 缺 source_ref 依据的候选具名拒绝（agent deadline 缺依据不落生效）。
+     * @param {{ id?: string, reminder_id?: string, reminderId?: string,
+     *   expectedRevision?: number, expected_revision?: number }} input
+     */
+    confirmReminder(input = {}) {
+      const reminderId = str(input.id ?? input.reminder_id ?? input.reminderId)
+      if (reminderId === '') throw scheduleLinksError('缺少提醒 id', 400)
+      const raw = db.prepare(`${reminderSelect} WHERE id = ?`).get(reminderId)
+      if (raw === undefined) throw scheduleLinksError(`提醒不存在: ${reminderId}`, 404)
+      const current = toReminder(raw)
+      const revision = Number(raw.revision ?? 0)
+      const expected = Number(input.expectedRevision ?? input.expected_revision)
+      if (!Number.isFinite(expected)) {
+        throw scheduleLinksError('确认需要 expectedRevision（当前记录 revision）', 400)
+      }
+      if (revision !== expected) {
+        throw scheduleLinksError(
+          `确认未生效：记录已被其他窗口修改（当前版本 ${revision}，请求版本 ${expected}），请重取后再确认`, 409,
+        )
+      }
+      if (current.meta.state !== 'proposed') return current
+      if (current.meta.source_ref === '') {
+        throw scheduleLinksError(
+          '确认被拒绝：该候选缺少 source_ref 依据（真实文书/版本/段落或会话依据）；请补充依据或按用户明确授权直接登记', 400,
+        )
+      }
+      const changed = db.prepare(`UPDATE case_reminders
+        SET case_meta_json = ?, revision = revision + 1
+        WHERE id = ? AND revision = ?`)
+        .run(JSON.stringify({ ...current.meta, state: 'confirmed' }), reminderId, revision).changes
+      if (changed === 0) {
+        throw scheduleLinksError('确认未生效：并发修改冲突，请重取后再确认', 409)
+      }
+      return getReminderRow(reminderId)
     },
 
     /**
@@ -520,7 +730,8 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       if (reminderId === '') throw scheduleLinksError('缺少提醒 id', 400)
       const existing = getReminderRow(reminderId)
       if (existing === undefined) throw scheduleLinksError(`提醒不存在: ${reminderId}`, 404)
-      if (!existing.done) db.prepare('UPDATE case_reminders SET done = 1 WHERE id = ?').run(reminderId)
+      // P07-W52：每次成功写 revision 恰 +1（幂等重复 done 不再 bump）。
+      if (!existing.done) db.prepare('UPDATE case_reminders SET done = 1, revision = revision + 1 WHERE id = ?').run(reminderId)
       return getReminderRow(reminderId)
     },
 
@@ -545,7 +756,12 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       const hours = Math.min(Math.max(Number(input.withinHours) || 72, 1), 24 * 30)
       const caseKey = str(input.caseId)
       const cutoff = new Date(Date.now() + hours * 3600 * 1000).toISOString()
-      const clauses = ["done = 0", "due_at <> ''"]
+      const clauses = [
+        "done = 0",
+        "due_at <> ''",
+        // P07-W52：拟办（proposed）不出现在已生效提醒/期限统计。
+        "COALESCE(CASE WHEN json_valid(case_meta_json) THEN json_extract(case_meta_json, '$.state') END, '') <> 'proposed'",
+      ]
       const params = []
       if (caseKey !== '') {
         clauses.push('case_id = ?')
@@ -557,14 +773,15 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
         ORDER BY due_at ASC LIMIT 200`).all(...params).map(toReminder)
     },
 
-    /** Aggregate counts for the panel footer and `/state`. */
+    /** Aggregate counts for the panel footer and `/state`（P07-W52：拟办不进统计）. */
     stats() {
+      const notProposed = "COALESCE(CASE WHEN json_valid(case_meta_json) THEN json_extract(case_meta_json, '$.state') END, '') <> 'proposed'"
       const count = (sql) => Number(db.prepare(sql).get().n)
       return {
         links: count('SELECT COUNT(*) AS n FROM case_schedule_links'),
         cases: count('SELECT COUNT(DISTINCT case_id) AS n FROM case_schedule_links'),
-        reminders: count('SELECT COUNT(*) AS n FROM case_reminders'),
-        reminders_open: count('SELECT COUNT(*) AS n FROM case_reminders WHERE done = 0'),
+        reminders: count(`SELECT COUNT(*) AS n FROM case_reminders WHERE ${notProposed}`),
+        reminders_open: count(`SELECT COUNT(*) AS n FROM case_reminders WHERE done = 0 AND ${notProposed}`),
       }
     },
   }
@@ -769,15 +986,24 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'reminder_create',
     description:
-      '给某个案件建一条提醒（开庭、举证期限、缴费、会见等）。due_at 用「YYYY-MM-DD HH:mm」；'
-      + 'remind_minutes 是提前提醒分钟数。提醒会出现在案件详情的「日程」页签与 reminder_list。'
-      + '注意：真正的定时投递仍由 DSH 原生自动化任务负责，本工具只登记案件侧提醒。',
+      '给某个案件建一条办案日程记录（六类：motion 动议 / evidence 证据 / deadline 期限跟踪 / external 等待外部 / meeting 会访 / other 其他办案事项）。'
+      + 'due_type 三选一：due_at（有到期时点）/ waiting_on（等谁回复）/ waiting_since（从哪天起等）；external 等待类可以只给 waiting_on/waiting_since，'
+      + '没有真实截止日就留空 due_at，不要编日期。来源文书/会话提取的候选传 state="proposed" 并带 source_ref（真实文书/版本/段落或会话依据），律师在办案日程页确认后才生效；'
+      + '用户明确授权且日期无推断的登记（如「明天下午三点提醒我」）可直接确认生效（state 缺省即 confirmed）。同 origin_key 重复提交只保留一件。'
+      + '提醒会出现在案件详情的「日程」页签与 reminder_list；真正的定时投递仍由 DSH 原生自动化任务负责，本工具只登记案件侧记录。',
     parameters: {
       case_id: { type: 'string', required: true, description: '案件 id.' },
       title: { type: 'string', required: true, description: '提醒标题，如「一审开庭」.' },
-      due_at: { type: 'string', description: '到期时间，建议「YYYY-MM-DD HH:mm」.' },
+      due_at: { type: 'string', description: '到期时间，建议「YYYY-MM-DD HH:mm」；日期部分须真实日历日期.' },
       remind_minutes: { type: 'integer', description: '提前提醒分钟数，默认 0.' },
       note: { type: 'string', description: '备注（地点、承办法官等）.' },
+      kind: { type: 'string', description: '六类之一：motion/evidence/deadline/external/meeting/other；缺省 other.' },
+      due_type: { type: 'string', description: 'due_at/waiting_on/waiting_since 三选一；缺省按已给字段推断.' },
+      source_ref: { type: 'string', description: '依据：真实文书/版本/段落或会话 id；来源提取的候选必填.' },
+      waiting_on: { type: 'string', description: 'external 等待类：等谁.' },
+      waiting_since: { type: 'string', description: 'external 等待类：从哪天起等（真实日历日期）.' },
+      state: { type: 'string', description: 'proposed=候选待确认；缺省 confirmed=直接生效.' },
+      origin_key: { type: 'string', description: '同源幂等锚（材料 docId+类型+锚点哈希）；仅自动重复调用带.' },
     },
     output: {
       schema: {
@@ -1121,6 +1347,7 @@ export function apply(ctx, config) {
     const reminders = links.listReminders({
       caseId: url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '',
       includeDone: url.searchParams.get('includeDone') === '1' || url.searchParams.get('include_done') === '1',
+      includeProposed: url.searchParams.get('includeProposed') === '1' || url.searchParams.get('include_proposed') === '1',
       limit: url.searchParams.get('limit') ?? undefined,
     })
     return json({ ok: true, count: reminders.length, reminders })
@@ -1136,6 +1363,12 @@ export function apply(ctx, config) {
   apiRoute('/reminders/create', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     return json({ ok: true, reminder: links.createReminder(body) })
+  })
+  // P07-W52（A0432）：候选确认生效面——就近核对 expectedRevision 后事务改 state；
+  // 重复确认返回同件；过时确认 409 且保原记录；缺 source_ref 具名拒绝。
+  apiRoute('/reminders/confirm', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, reminder: links.confirmReminder(body) })
   })
   apiRoute('/reminders/done', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
