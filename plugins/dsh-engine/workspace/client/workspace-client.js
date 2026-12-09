@@ -1,5 +1,7 @@
 /* Business settings remain in the existing workspace plugin. */
 import { registerVideoPage } from './video-client.js'
+/* P05-W16：法规深研页（A0307 界面；四开关/质量门缺口/replace 流式修正就绪）。 */
+import { registerResearchPage } from './research-client.js'
 /* P01-W61：语音输入族（A1045）与电子数据只读查看器（U0366）。组件源见各文件来源头。 */
 import { DataViewer } from './electronic-data-viewer.tsx'
 import { VoiceInput } from './voice/VoiceInput.tsx'
@@ -756,6 +758,7 @@ import { Recording } from './voice/audio.ts'
   }
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
     registerVideoPage(ctx)
+    registerResearchPage(ctx)
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))

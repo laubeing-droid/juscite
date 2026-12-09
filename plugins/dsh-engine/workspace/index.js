@@ -47,6 +47,7 @@ import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobsService } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
+import { createResearchService } from './research.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -596,6 +597,16 @@ export function apply(ctx, config = {}) {
     resolveCaseRoot: (caseId) => readWorkspacePath(caseId),
   })
   ctx.effect(() => () => materialJobs.close())
+  // ── P05-W16 法规深研（A0307 单代理/A0346 严格编排/A0308 记录侧车/A0395 就绪门
+  // A0309 质量门/A0903 一次性回退/A0907 四开关）：run 服务 + 真实 Pi 回合 +
+  // 就绪门/质量门；dispose 中断本插件未完 turn（真实 interrupt，非只停 SSE）。──
+  const researchService = createResearchService({
+    dataDir,
+    readWorkspacePath,
+    readResearch,
+    saveResearch,
+  })
+  ctx.effect(() => () => researchService.dispose())
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:
@@ -1050,6 +1061,59 @@ export function apply(ctx, config = {}) {
     presentCall: () => ({ card: 'generic', title: '材料作业状态', kind: 'read' }),
   }))
 
+  ctx.tools.register(defineTool({
+    name: 'research_run',
+    description:
+      '发起法规深研：在真实模型回合上执行检索/精读/审稿并产出 Markdown 研究报告（写入 docs 文书）。'
+      + 'mode 默认普通单代理；strict 为严格分阶段核验。scope 四开关（本案材料/本地法库/外网/法域）独立生效；'
+      + '案例判例检索能力以 MCP 中心就绪门真实结果为准，判例不可用不补造案号。',
+    parameters: {
+      case_id: { type: 'string', description: '案件 id（研究记录与报告归档跟随该案件）.' },
+      request: { type: 'string', required: true, description: '原始研究问题（不可改写）.' },
+      mode: { type: 'string', description: 'normal（默认，单代理）/ strict（严格分阶段核验）.' },
+      scope: {
+        type: 'object', additionalProperties: true,
+        description: '检索杠杆：{caseMaterials, localKnowledge, web, jurisdiction} 各自独立冻结.',
+      },
+      fallback_model_id: { type: 'string', description: 'A0903 引用契约拒收后的一次性 fallback 模型（served catalog 内 id，可选）.' },
+    },
+    output: { schema: { type: 'object', additionalProperties: true } },
+    async execute(args) {
+      return researchService.startResearchRun({
+        caseId: str(args?.case_id),
+        request: str(args?.request),
+        mode: args?.mode,
+        scope: args?.scope,
+        fallbackModelId: str(args?.fallback_model_id),
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '发起法规深研', kind: 'other' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'research_status',
+    description: '查询法规深研 run 的真实状态（含质量门三态与未核缺口；按 runId 读真状态，不靠内存终态）。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '研究 run id.' },
+    },
+    output: { schema: { type: 'object', additionalProperties: true } },
+    async execute(args) {
+      return researchService.getResearchRun(str(args?.run_id))
+    },
+    presentCall: () => ({ card: 'generic', title: '法规深研状态', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'research_stop',
+    description: '停止法规深研 run：真实终结后台模型回合（interrupt），不是只断开事件流。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '研究 run id.' },
+    },
+    output: { schema: { type: 'object', additionalProperties: true } },
+    async execute(args) {
+      return researchService.stopResearchRun(str(args?.run_id))
+    },
+    presentCall: () => ({ card: 'generic', title: '停止法规深研', kind: 'other' }),
+  }))
+
   /* ------------------------------------------------------------------ HTTP ---- */
 
   const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -1192,6 +1256,51 @@ export function apply(ctx, config = {}) {
     const caseId = body.caseId ?? body.case_id ?? ''
     if (str(caseId) === '') throw workspaceError('缺少案件 id', 400)
     return json({ ok: true, record: await saveResearch(caseId, body) })
+  })
+  // ── P05-W16 法规深研 HTTP 面（照做清单 5：5 条路由，经现 apiRoute 同款注册；
+  // exact 路由与现有 /research GET 不冲突）──
+  apiRoute('/research/run', ['GET', 'HEAD', 'POST'], async (request) => {
+    // exact 路由唯一：GET 读状态 / POST 发起（含 resumeRunId 恢复分支）同 path 分方法。
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const url = new URL(request.url)
+      return json({ ok: true, run: researchService.getResearchRun(url.searchParams.get('id') ?? '') })
+    }
+    const body = (await request.json()) ?? {}
+    // 断流/重启恢复：同 runId 同 rrId 同原始问题续做（不重复已完成查询）。
+    if (str(body.resumeRunId ?? body.resume_run_id) !== '') {
+      const run = await researchService.resumeResearchRun(body.resumeRunId ?? body.resume_run_id)
+      return json({ ok: true, run })
+    }
+    const run = await researchService.startResearchRun({
+      caseId: body.caseId ?? body.case_id ?? '',
+      request: str(body.request),
+      mode: body.mode,
+      scope: body.scope,
+      fallbackModelId: body.fallbackModelId ?? body.fallback_model_id,
+    })
+    return json({ ok: true, run })
+  })
+  apiRoute('/research/stop', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...(researchService.stopResearchRun(body.runId ?? body.run_id)) })
+  })
+  apiRoute('/research/event', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const page = researchService.listResearchEvents(url.searchParams.get('runId') ?? url.searchParams.get('run_id') ?? '', {
+      offset: Number(url.searchParams.get('offset')) || 0,
+      ...(url.searchParams.get('limit') ? { limit: Number(url.searchParams.get('limit')) } : {}),
+    })
+    return json({ ok: true, ...page })
+  })
+  apiRoute('/research/note/update', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const result = await researchService.appendNoteRevision(
+      body.runId ?? body.run_id,
+      { section: body.section, content: body.content },
+      body.expectedRevision ?? body.expected_revision,
+    )
+    if (result?.code === 'record_changed') return json({ ok: false, code: 'record_changed', revision: result.revision }, 409)
+    return json({ ok: true, ...result })
   })
   // ── P01-W03 材料批处理作业叶子（A0810/C005；具名错误带 material-jobs 的 status）──
   const materialRoute = (fn) => async (...args) => {

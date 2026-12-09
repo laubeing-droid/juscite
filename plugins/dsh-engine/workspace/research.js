@@ -1,0 +1,597 @@
+/**
+ * Juscite workspace — 法规深研服务（P05-W16 / A0307 主项 + A0395/K0062/U0045
+ * 就绪门 + A0309 质量门 + A0903 一次性模型回退 + A0907 检索杠杆四开关）。
+ *
+ * 来源登记：
+ * - 来源仓库：juscite-channel-261205-v0.4.2（无许可文件，未授予复制权；照搬须自有授权）
+ *   原文件：source/dist-electron/main.js（原账登记 main.js:184255-184333
+ *   runAgentManagedLegalResearch、main.js:185785-185795/157960-157964 就绪门消费）。
+ * - 改了什么：原 client.chat 薄映射现 Pi 回合链（./research/pi-adapter.js）；
+ *   原 onlySelectedTools → 现回合 toolPolicy {allow:[真实toolId]} 白名单；
+ *   原 recordError 门槛保留（保存失败绝不标 done，保 partial 正文与错误）；
+ *   原 ensureReady/13 分钟凭据预取（M018 裁定不做）不搬——无母本订阅不阻塞；
+ *   记录侧车走 ./research-record.js（同 rrId 同原始问题；恢复不重复已完成查询）；
+ *   报告经现 POST /api/juscite-docs/documents/create 一次建文书（reportDocId），
+ *   不另存可编辑副本；就绪门只消费现 GET /v1/juscite.mcp.center/readiness，
+ *   不新建状态机；判例为空/失败不补造案号（U0045）。
+ *
+ * run 状态（施工单 3-(6)）：{runId, rrId, threadId, turnId, lastSeq, status,
+ * reportDocId, scope, createdAt}，存 <dataDir>/workspace-data/legal-research/runs/。
+ */
+
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import {
+  completeTurn, ResearchTransportError,
+} from './research/pi-adapter.js'
+import {
+  runDeepLegalResearch,
+  buildCaseReadinessNote,
+  LOCAL_LEGAL_DATA_TOOLS,
+  LOCAL_RESEARCH_RECORD_TOOLS,
+  extractLegalSearchCandidates,
+  extractCitableLegalEvidence,
+  legalSearchQueriesFromToolInput,
+  buildMechanicalLegalEvidenceIndex,
+  normalizedLegalTitle,
+  legalEvidenceTitleMatches,
+  minimumLegalDiscoverySearches,
+} from './research/research-runner.js'
+import { createResearchRecordStore } from './research-record.js'
+import {
+  validateResearchMatrix,
+  parseResearchSections,
+} from './research/upstream/legalResearchGraph.mjs'
+
+/** A0907 检索杠杆四开关的默认值（独立可组合，全部显式）。 */
+const DEFAULT_SCOPE = { caseMaterials: true, localKnowledge: true, web: false, jurisdiction: '' }
+
+/** 四开关映射到的真实 toolId 白名单（现一方工具目录 EXACT bare 名；mcp_call
+ * 通用转发不进严格白名单——runtime 侧同规则二次兜底）。 */
+const CASE_MATERIAL_TOOLS = ['case_files_list', 'case_file_read', 'workspace_search']
+const WEB_TOOL_ALLOWLIST = new Set() // 本包不凭 allow 释放任何外网工具；远端第三方来源按当次实际工具执行记录（U0045）
+
+function researchError(message, status = 400) {
+  const error = new Error(message)
+  error.workspaceStatus = status
+  return error
+}
+
+/** cases/leads.js businessRequest 的纯运输段（loopback only + token bearer）。 */
+async function loopback(path, { method = 'GET', body, signal } = {}) {
+  const base = process.env.JUSCITE_RUNTIME_URL
+  if (!base) throw researchError('本机业务接口未接通（JUSCITE_RUNTIME_URL 缺失）', 503)
+  const url = new URL(path, base)
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw researchError('业务请求仅允许本机127.0.0.1', 503)
+  const headers = { 'content-type': 'application/json' }
+  if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+  let response
+  try {
+    response = await fetch(url, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal, redirect: 'error' })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw researchError(`业务接口连接失败：${error instanceof Error ? error.message : String(error)}`, 503)
+  }
+  let payload = null
+  try { payload = await response.json() } catch { /* 非 JSON 按空体 */ }
+  if (!response.ok) throw researchError(String(payload?.message ?? payload?.error?.message ?? `业务接口HTTP ${response.status}`), response.status)
+  return payload
+}
+
+/**
+ * A0907 resolveResearchScope：四开关各自独立冻结进 manifest；关外网（web=false）
+ * 直接不给外网工具（WEB_TOOL_ALLOWLIST 为空集，allow 里不会出现任何远端工具）；
+ * 关本地库不撤已选文件（caseMaterials 与 localKnowledge 互不牵连）；法域无库
+ * 显示 unavailable（law-library/status 探测失败即 unavailable，不冒充）。
+ */
+function resolveResearchScope(input = {}, lawLibraryAvailable = null) {
+  const scope = {
+    caseMaterials: input.caseMaterials !== false,
+    localKnowledge: input.localKnowledge !== false,
+    web: input.web === true,
+    jurisdiction: typeof input.jurisdiction === 'string' ? input.jurisdiction.trim() : '',
+  }
+  if (scope.jurisdiction !== '' && lawLibraryAvailable === false) scope.jurisdictionStatus = 'unavailable'
+  else if (scope.jurisdiction !== '') scope.jurisdictionStatus = 'available'
+  return scope
+}
+
+/** scope → toolPolicy {allow}（A0307 白名单形态）。 */
+function scopeToToolPolicy(scope) {
+  const allow = []
+  if (scope.caseMaterials) allow.push(...CASE_MATERIAL_TOOLS)
+  if (scope.localKnowledge) allow.push(...LOCAL_LEGAL_DATA_TOOLS, ...LOCAL_RESEARCH_RECORD_TOOLS)
+  // web=false 恒不给外网工具；web=true 也不凭开关放行通用转发（mcp_call 不进严格白名单）
+  const filtered = allow.filter((id) => !WEB_TOOL_ALLOWLIST.has(id) && id !== 'mcp_call')
+  return filtered.length > 0 ? { allow: filtered } : 'none'
+}
+
+/**
+ * A0309 applyResearchQualityGate：完成路径质量门。
+ * draft/partial/verified-sources 三种信号分开返回；minimumDiscoverySearches
+ * 只进诊断不设统一门槛；结构 covered 只代表结构/来源规则通过，效力 unknown
+ * 仍待核（gaps 逐条）。
+ */
+function applyResearchQualityGate(input = {}) {
+  const {
+    report = '',
+    matrix = null,
+    sections = [],
+    evidence = [],
+    candidates = [],
+    queries = [],
+    paginationComplete = true,
+    saveFailed = false,
+    contractRejected = false,
+    contractRejections = [],
+  } = input
+  const gaps = []
+  const diagnostics = { minimumDiscoverySearches: minimumLegalDiscoverySearches(typeof report === 'string' ? report : ''), discoveryQueries: queries.length }
+  const reportText = typeof report === 'string' ? report.trim() : ''
+  if (contractRejected) gaps.push(`主回答未通过引用/来源格式契约：${contractRejections.join('；') || '存在脱离实际读取得到的引用'}`)
+  if (saveFailed) gaps.push('研究报告保存失败：不推进成功状态，正文保草稿')
+  if (reportText === '') gaps.push('最终报告为空：不能交付，也不能标已核验完成')
+  if (evidence.length === 0) gaps.push('未取得任何可引用正文（只搜未读不构成已核验）')
+  const noFullText = evidence.filter((item) => !item.hasFullText)
+  if (noFullText.length) gaps.push(`${noFullText.length} 条候选没有真实正文（读了别条/仅元数据），不得计为已核验来源`)
+  if (!paginationComplete) gaps.push('研究记录分页未读完：next_offset 未空时不标全文已读')
+  const duplicateIds = candidates.map((item) => item.id).filter(Boolean)
+  if (new Set(duplicateIds).size !== duplicateIds.length) gaps.push('候选结果存在重复 ID：已按唯一 ID 合并核验口径')
+  let structureCovered = null
+  let matrixIssues = 0
+  let sectionCount = 0
+  if (matrix) {
+    // 严格模式：矩阵级逐条核验（无真实正文/引用 ID 条号不符/缺争点均 gap）
+    matrixIssues = matrix.reduce((sum, issue) => sum + issue.rules.length, 0)
+    sectionCount = sections.length
+    structureCovered = matrixIssues > 0 && sections.length === matrix.length
+    const gapIssues = matrix.filter((issue) => issue.status === 'gap')
+    if (gapIssues.length) gaps.push(`${gapIssues.length} 个争点仍为 gap（未核验缺口，逐条保留）`)
+    if (matrix.some((issue) => issue.rules.some((rule) => !rule.quote || rule.quote.trim() === ''))) {
+      gaps.push('存在引用规则缺少连续原文 quote：不计入已核验')
+    }
+    if (!structureCovered) gaps.push('分节结果与争点矩阵数量不符：分节完整性未通过')
+  } else {
+    // 普通单代理模式：无矩阵级输出 → 如实保 partial（结构核验只到索引层）
+    structureCovered = false
+    gaps.push('普通模式报告未经矩阵级逐条核验：效力状态以附录核验索引为准，unknown 仍待核')
+  }
+  const reportCitedIds = new Set()
+  for (const match of reportText.matchAll(/《([^》]{2,80})》/gu)) {
+    const cited = evidence.find((item) => legalEvidenceTitleMatches(item.title, match[1]))
+    if (cited?.id) reportCitedIds.add(cited.id)
+  }
+  const uncitedEvidence = evidence.filter((item) => item.hasFullText && !reportCitedIds.has(item.id))
+  if (uncitedEvidence.length) gaps.push(`${uncitedEvidence.length} 条已核验正文未被报告引用（来源索引仍完整附录）`)
+  let status
+  if (reportText === '' || saveFailed || contractRejected) status = 'draft'
+  else if (structureCovered === true && evidence.every((item) => item.hasFullText) && paginationComplete && gaps.length === 0) status = 'verified-sources'
+  else status = 'partial'
+  return {
+    status,
+    gaps,
+    diagnostics,
+    coverage: {
+      evidence: evidence.length,
+      queries: queries.length,
+      ...(matrix ? { matrixIssues, sectionCount } : {}),
+      citedEvidence: reportCitedIds.size,
+    },
+  }
+}
+
+/** A0903 引用契约检测：本包无「[资料N]」来源体系；引用《标题》必须能对到
+ * 本轮真实工具返回的法源（实读正文 evidence 或已发现的候选 candidates——只搜
+ * 未读属质量门 partial 口径，不是凭空编造）。拒收理由逐条返回（同 frozen
+ * 验证器在 fallback 后复用）。 */
+function rejectCitationContract(report, evidence, candidates = []) {
+  const rejections = []
+  const knownTitles = [...evidence, ...candidates]
+  for (const match of String(report ?? '').matchAll(/\[资料(\d+)\]/gu)) {
+    rejections.push(`出现不存在的资料引用 [资料${match[1]}]（本任务没有该来源编号体系）`)
+  }
+  for (const match of String(report ?? '').matchAll(/《([^》]{2,80})》/gu)) {
+    const known = knownTitles.some((item) => legalEvidenceTitleMatches(item.title, match[1]))
+    if (!known) rejections.push(`引用《${match[1]}》不在本轮实际读取的法源里`)
+  }
+  return { rejected: rejections.length > 0, rejections }
+}
+
+/**
+ * 法规深研服务工厂。patchResearchNotes/researchDir 由本工厂组装注入记录侧车。
+ */
+export function createResearchService({ dataDir, readWorkspacePath, readResearch, saveResearch } = {}) {
+  if (!dataDir) throw researchError('缺少 dataDir', 400)
+  const runsDir = join(dataDir, 'workspace-data', 'legal-research', 'runs')
+  mkdirSync(runsDir, { recursive: true })
+  const records = createResearchRecordStore({
+    dataDir,
+    // A0308：笔记投影到现 rr 公共面（index.js 注入的 readResearch/saveResearch）。
+    patchResearchNotes: async (caseId, notes) => {
+      if (!caseId) return
+      const current = await readResearch(caseId)
+      await saveResearch(caseId, { notes: `${current.notes ? `${current.notes}\n\n` : ''}${notes}` })
+    },
+  })
+  const runs = new Map()
+  const controllers = new Map()
+
+  const runPath = (runId) => join(runsDir, `${runId}.json`)
+  const persistRun = (run) => {
+    writeFileSync(runPath(run.id), `${JSON.stringify(run, null, 2)}\n`, 'utf8')
+  }
+  const loadRun = (runId) => {
+    const key = String(runId ?? '')
+    if (!/^[0-9a-f-]{36}$/i.test(key)) throw researchError('runId 无效', 400)
+    if (runs.has(key)) return runs.get(key)
+    try {
+      const run = JSON.parse(readFileSync(runPath(key), 'utf8'))
+      runs.set(key, run)
+      return run
+    } catch {
+      throw researchError(`研究任务不存在: ${key}`, 404)
+    }
+  }
+
+  /** A0395/K0062/U0045：就绪门只消费现 readiness 面；六态原样返回，不改状态机。 */
+  async function readCaseReadiness() {
+    try {
+      const payload = await loopback('/v1/juscite.mcp.center/readiness')
+      return { ...payload, fetchedAt: new Date().toISOString() }
+    } catch (error) {
+      return { ready: false, issue: 'readiness_unavailable', title: '暂时无法确认案例检索能力', providers: [], guidance: String(error.message ?? error), fetchedAt: new Date().toISOString() }
+    }
+  }
+
+  async function probeLawLibrary() {
+    try {
+      await loopback('/v1/juscite.law.library/status')
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** 报告成稿写入 docs：POST /api/juscite-docs/documents/create 只建一次。 */
+  async function saveReportToDocs(run, request, report) {
+    const payload = await loopback('/api/juscite-docs/documents/create', {
+      method: 'POST',
+      body: { title: `法规深研：${request.slice(0, 80)}`, caseId: run.caseId ?? '', content: report, artifactRole: 'deliverable' },
+      signal: controllers.get(run.id)?.signal,
+    })
+    return payload?.document?.id ?? ''
+  }
+
+  /** 普通模式（A0307 单代理）：首轮/恢复提示词原样；一次 Pi 回合 + 质量门 +
+   * 一次性 fallback；工具事件实时落研究记录。 */
+  async function startAgentManagedRun(run, { request, resume }) {
+    const controller = new AbortController()
+    controllers.set(run.id, controller)
+    const reopened = resume ? records.reopenResearchRecord(run.rrId, request) : undefined
+    const record = reopened ?? records.createResearchRecord(request, run.caseId ?? '')
+    run.rrId = record.id
+    run.threadId = run.threadId ?? ''
+    const candidates = []
+    const evidence = []
+    const queries = new Set()
+    let recordError = null
+    let lastSeq = run.lastSeq ?? 0
+    if (reopened) {
+      // 同 rrId 同原始问题恢复：已留存事件喂回，不重复已完成查询。
+      for (const event of reopened.events) {
+        lastSeq += 1
+        candidates.push(...extractLegalSearchCandidates(event.tool, event.output, event.input))
+        if (event.tool.includes('search_laws')) legalSearchQueriesFromToolInput(event.input).forEach((query) => queries.add(query))
+        const found = extractCitableLegalEvidence(event.tool, event.output, event.input)
+        if (found.length) evidence.push(...found)
+      }
+    }
+    const firstPrompt = `[channel Agent \u81EA\u4E3B\u7BA1\u7406\u6CD5\u89C4\u7814\u7A76]
+\u539F\u59CB\u8981\u6C42\uFF1A${request}
+
+\u7814\u7A76\u8BB0\u5F55 ID\uFF1A${record.id}\u3002\u4F60\u8D1F\u8D23\u5B8C\u6574\u7814\u7A76\uFF0C\u4E0D\u9700\u8981\u5411\u5BA2\u6237\u7AEF\u63D0\u4EA4\u5019\u9009 JSON\u3001read/defer \u53F0\u8D26\u3001\u4E89\u70B9\u77E9\u9635\u6216\u5BA1\u8BA1\u5BF9\u8C61\u3002\u5BA2\u6237\u7AEF\u53EA\u63D0\u4F9B\u5E76\u8BB0\u5F55 MCP \u5DE5\u5177\u8C03\u7528\u3002
+
+\u6309\u4EE5\u4E0B\u81EA\u7136\u7814\u7A76\u6D41\u7A0B\u6267\u884C\uFF1A
+1. \u5206\u6790\u4E8B\u5B9E\u3001\u5F85\u660E\u6761\u4EF6\u548C\u6CD5\u5F8B\u95EE\u9898\uFF0C\u7528 Markdown \u66F4\u65B0\u7814\u7A76\u8BB0\u5F55\u7684 facts\u3001issues\u3001plan\u3002
+2. \u5F62\u6210\u5FC5\u8981\u4E14\u53BB\u91CD\u7684\u68C0\u7D22\u8BCD\uFF0C\u901A\u8FC7\u4E00\u6B21 search_laws_batch \u5B8C\u6210\u9996\u8F6E\u5168\u5E93\u68C0\u7D22\u3002\u5DE5\u5177\u5DF2\u7ECF\u8FD4\u56DE\u5206\u6570\u3001\u6392\u540D\u3001\u547D\u4E2D\u67E5\u8BE2\u548C\u547D\u4E2D\u6761\u53F7\uFF1B\u5148\u6309\u76F8\u5173\u6027\u5BA1\u9605\u9760\u524D\u5019\u9009\uFF0C\u4E0D\u8981\u628A\u5168\u90E8\u7ED3\u679C\u9010\u6761\u91CD\u8FF0\u3002
+3. \u82E5\u5019\u9009\u4ECD\u8FC7\u591A\u6216\u67D0\u4E2A\u5206\u652F\u4E0D\u6E05\u695A\uFF0C\u8C03\u7528 refine_research_candidates\u3002\u5B83\u53EA\u5728\u672C\u8BB0\u5F55\u5DF2\u7ECF\u4FDD\u5B58\u7684\u7ED3\u679C\u6C60\u5185\u68C0\u7D22\u548C\u91CD\u6392\uFF0C\u4E0D\u4F1A\u8BBF\u95EE\u5168\u5E93\u3002
+4. \u81EA\u5DF1\u9009\u62E9\u9700\u8981\u6838\u9A8C\u7684 LAW_ID\uFF0C\u901A\u8FC7 get_law_articles_batch \u8BFB\u53D6\u76F8\u5173\u6761\u6587\uFF1B\u7ED3\u5408\u547D\u4E2D\u6761\u53F7\u548C\u6CD5\u89C4\u5185\u77ED\u67E5\u8BE2\u6838\u5BF9\u5B9A\u4E49\u3001\u6761\u4EF6\u3001\u4F8B\u5916\u3001\u7A0B\u5E8F\u3001\u6CD5\u5F8B\u6548\u679C\u3001\u6551\u6D4E\u53CA\u7248\u672C\u65F6\u70B9\u3002\u53EA\u6709\u6B63\u6587\u66B4\u9732\u4E86\u9996\u8F6E\u7ED3\u679C\u6C60\u65E0\u6CD5\u89E3\u51B3\u7684\u5B9E\u8D28\u6CD5\u6E90\u7F3A\u53E3\uFF0C\u624D\u8865\u5145\u4E00\u6B21\u5168\u5E93\u68C0\u7D22\uFF0C\u5E76\u5728\u7814\u7A76\u8BB0\u5F55\u8BF4\u660E\u539F\u56E0\u3002
+5. \u5C06\u5019\u9009\u53D6\u820D\u3001\u5DF2\u6838\u9A8C\u6761\u6587\u3001\u9002\u7528\u8FB9\u754C\u548C\u672A\u89E3\u51B3\u7F3A\u53E3\u6301\u7EED\u5199\u5165\u540C\u4E00\u4E2A Markdown \u7814\u7A76\u8BB0\u5F55\u3002\u5019\u9009\u672A\u8BFB\u3001\u6B63\u6587\u4E0D\u652F\u6301\u548C\u786E\u8BA4\u4E0D\u9002\u7528\u5FC5\u987B\u533A\u5206\u3002
+6. \u6700\u7EC8\u76F4\u63A5\u8F93\u51FA\u7528\u6237\u53EF\u8BFB\u7684\u5B8C\u6574 Markdown \u62A5\u544A\uFF0C\u4E0D\u8F93\u51FA JSON\uFF0C\u4E0D\u7B49\u5F85\u5BA2\u6237\u7AEF\u5BF9\u5019\u9009\u4F5C\u6CD5\u5F8B\u5224\u65AD\u3002\u9010\u6761\u5F15\u7528\u53EA\u80FD\u4F7F\u7528 MCP \u8FD4\u56DE\u7684\u8FDE\u7EED\u539F\u6587\uFF1B\u6548\u529B\u3001\u6587\u53F7\u3001\u673A\u5173\u3001\u65E5\u671F\u548C\u6765\u6E90\u4E0D\u5F97\u731C\u6D4B\u3002
+
+\u6574\u4E2A\u4EFB\u52A1\u4F7F\u7528\u5F53\u524D\u4E00\u4E2A Agent \u4F1A\u8BDD\u5B8C\u6210\u3002\u5DE5\u5177\u7ED3\u679C\u9884\u89C8\u88AB\u622A\u65AD\u65F6\uFF0C\u7528 read_research_record \u4ECE\u672C\u8BB0\u5F55\u6062\u590D\uFF1B\u4E0D\u8981\u8BBF\u95EE\u672C\u5730\u6587\u4EF6\u6216\u6570\u636E\u5E93\u3002`
+    const resumePrompt = `[channel \u7EE7\u7EED\u4E2D\u65AD\u4EFB\u52A1]
+\u79EF\u5206\u6216\u901A\u9053\u95EE\u9898\u5DF2\u5904\u7406\u3002\u6CBF\u7528\u672C\u4F1A\u8BDD\u7684\u539F\u59CB\u8981\u6C42\u3001\u5DF2\u5B8C\u6210\u5DE5\u4F5C\u548C\u5DE5\u5177\u7ED3\u679C\uFF0C\u4ECE\u4E2D\u65AD\u5904\u7EE7\u7EED\u3002
+\u7814\u7A76\u8BB0\u5F55 ID\uFF1A${record.id}\u3002\u5148\u7528 read_research_record \u5206\u9875\u6062\u590D\u539F\u59CB\u8981\u6C42\u3001\u7814\u7A76\u7B14\u8BB0\u548C\u771F\u5B9E\u5DE5\u5177\u7D22\u5F15\uFF1B\u9700\u8981\u539F\u6587\u65F6\u6309 event_id \u8BFB\u53D6\u5B8C\u6574\u7ED3\u679C\u3002\u6CBF\u7528\u672C\u8BB0\u5F55\u66F4\u65B0 Markdown\uFF0C\u4E0D\u65B0\u5EFA\u8BB0\u5F55\uFF0C\u4E0D\u91CD\u505A\u5DF2\u6210\u529F\u7684\u9996\u8F6E\u641C\u7D22\uFF1B\u6839\u636E\u5DF2\u4FDD\u5B58\u7684\u53D1\u73B0\u4E0E\u7F3A\u53E3\u7EE7\u7EED\u8865\u8BFB\u3001\u7814\u7A76\u53CA\u6210\u7A3F\u3002\u6700\u7EC8\u76F4\u63A5\u8F93\u51FA\u5B8C\u6574 Markdown \u62A5\u544A\u3002`
+    const turnUsage = (result) => ({ turnId: result.turnId ?? '', threadId: result.threadId ?? '', usage: result.usage ?? null, at: new Date().toISOString() })
+    try {
+      const firstResult = await completeTurn({
+        prompt: reopened ? resumePrompt : firstPrompt,
+        // 空 allow 就是零工具：显式 toolPolicy:'none'，不回退全工具。
+        ...(run.policy === 'none' ? { toolPolicy: 'none' } : { tools: run.policy.allow ?? [] }),
+        ...(run.threadId ? { threadId: run.threadId } : {}),
+        signal: controller.signal,
+        onToolResult: (tool, output, input) => {
+          lastSeq += 1
+          run.lastSeq = lastSeq
+          run.threadId = run.threadId || ''
+          try {
+            records.appendResearchEvent(record.id, { tool, input, output })
+          } catch (error) {
+            recordError = error
+          }
+          candidates.push(...extractLegalSearchCandidates(tool, output, input))
+          if (tool.includes('search_laws')) legalSearchQueriesFromToolInput(input).forEach((query) => queries.add(query))
+          const found = extractCitableLegalEvidence(tool, output, input)
+          if (found.length) evidence.push(...found)
+          persistRun(run)
+        },
+      })
+      run.turns = [...(run.turns ?? []), turnUsage(firstResult)]
+      run.threadId = firstResult.threadId ?? run.threadId
+      run.turnId = firstResult.turnId ?? run.turnId
+      let report = typeof firstResult.text === 'string' ? firstResult.text.trim() : ''
+      // A0903 applyModelFallbackOnce：主回答确因引用/来源格式契约拒收且律师已
+      // 配置 served catalog 内 fallbackModelId → 同 frozen 输入再发一次 turn，
+      // 最多 1 次；传输失败/取消/配置缺失不自动二调。
+      const contract = rejectCitationContract(report, evidence, candidates)
+      let retriedOnce = false
+      let contractRejections = contract.rejections
+      if (contract.rejected && !controller.signal.aborted && typeof run.fallbackModelId === 'string' && run.fallbackModelId.trim() !== '') {
+        retriedOnce = true
+        const fallbackResult = await completeTurn({
+          prompt: `${firstPrompt}\n\n[\u5F15\u7528\u5951\u7EA6\u62D2\u6536\u540E\u7684\u540C\u4EFB\u52A1\u91CD\u53D1]\u4E0A\u4E00\u6B21\u56DE\u7B54\u56E0\u5F15\u7528/\u6765\u6E90\u683C\u5F0F\u5951\u7EA6\u88AB\u62D2\uFF1A${contract.rejections.slice(0, 6).join('；')}。\u4EFB\u52A1\u8303\u56F4\u3001\u5DF2\u8BFB\u53D6\u6765\u6E90\u3001\u5DE5\u5177\u8303\u56F4\u4E0E\u9A8C\u8BC1\u5668\u4E0D\u53D8\uFF0C\u91CD\u65B0\u8F93\u51FA\u5B8C\u6574 Markdown \u62A5\u544A\uFF1B\u4E0D\u5F97\u51ED\u8BB0\u5FC6\u65B0\u589E\u672A\u8BFB\u53D6\u7684\u6CD5\u6E90\u3002`,
+          ...(run.policy === 'none' ? { toolPolicy: 'none' } : { tools: run.policy.allow ?? [] }),
+          modelId: run.fallbackModelId,
+          threadId: run.threadId || undefined,
+          signal: controller.signal,
+          onToolResult: () => { /* 同 frozen 范围：fallback 回合不再扩工具面 */ },
+        })
+        run.turns = [...(run.turns ?? []), turnUsage(fallbackResult)]
+        run.fallback = { retriedOnce, fallbackModelId: run.fallbackModelId }
+        report = typeof fallbackResult.text === 'string' ? fallbackResult.text.trim() : report
+        contractRejections = rejectCitationContract(report, evidence, candidates).rejections
+      } else if (contract.rejected) {
+        run.fallback = { retriedOnce: false, reason: controller.signal.aborted ? 'cancelled' : 'fallback_unavailable' }
+      }
+      // 附录：机械核验索引（来源/条号/效力由程序直接汇总，不依赖模型转述）
+      const appendix = buildMechanicalLegalEvidenceIndex(evidence)
+      const readinessNote = buildCaseReadinessNote(run.caseReadiness, request)
+      const fullReport = [report, appendix, readinessNote].filter((part) => typeof part === 'string' && part.trim() !== '').join('\n\n---\n\n')
+      records.saveResearchReport(record.id, fullReport)
+      // A0309 质量门（普通模式：无矩阵 → partial 上限；保存失败/拒收/空报告 → draft）
+      const gate = applyResearchQualityGate({
+        report: fullReport,
+        evidence,
+        candidates,
+        queries: [...queries],
+        saveFailed: recordError !== null,
+        contractRejected: contractRejections.length > 0,
+        contractRejections,
+        paginationComplete: true,
+      })
+      run.quality = gate
+      if (recordError) {
+        run.error = `研究记录保存失败：${recordError instanceof Error ? recordError.message : String(recordError)}`
+        run.status = 'draft'
+        run.partialReport = fullReport
+        persistRun(run)
+        return run
+      }
+      if (controller.signal.aborted) {
+        run.status = 'cancelled'
+        run.partialReport = fullReport
+        persistRun(run)
+        return run
+      }
+      if (report.trim() === '') {
+        run.error = '法规研究 Agent 未形成最终报告'
+        run.status = 'draft'
+        persistRun(run)
+        return run
+      }
+      // 报告成稿归 docs（一次创建）；保存失败保草稿绝不标 done。
+      try {
+        run.reportDocId = await saveReportToDocs(run, request, fullReport)
+        if (!run.reportDocId) throw researchError('docs 未返回文书 id', 502)
+      } catch (error) {
+        run.error = `研究报告保存失败：${error instanceof Error ? error.message : String(error)}`
+        run.status = 'draft'
+        run.partialReport = fullReport
+        persistRun(run)
+        return run
+      }
+      run.status = gate.status === 'verified-sources' ? 'succeeded' : gate.status === 'partial' ? 'partial' : 'draft'
+      run.completedAt = new Date().toISOString()
+      persistRun(run)
+      return run
+    } catch (error) {
+      if (error instanceof ResearchTransportError && (error.cancelled || controller.signal.aborted)) {
+        run.status = 'cancelled'
+        run.error = error.message
+        persistRun(run)
+        return run
+      }
+      run.error = error instanceof Error ? error.message : String(error)
+      run.status = 'failed'
+      persistRun(run)
+      return run
+    } finally {
+      controllers.delete(run.id)
+    }
+  }
+
+  /** 严格模式（A0346）：runDeep 多阶段；阶段恢复经 resumeRecordId（同 runId 续做）。 */
+  async function startStrictRun(run, { request, resume }) {
+    const controller = new AbortController()
+    controllers.set(run.id, controller)
+    try {
+      const result = await runDeepLegalResearch({
+        request,
+        caseId: run.caseId ?? '',
+        records,
+        ...(resume && run.rrId ? { resumeRecordId: run.rrId } : {}),
+        onRecord: (recordId) => { run.rrId = recordId; persistRun(run) },
+        caseReadiness: run.caseReadiness,
+        signal: controller.signal,
+        tools: run.policy === 'none' ? {} : Object.fromEntries((run.policy.allow ?? []).map((id) => [id, true])),
+        log: (line) => { run.logTail = String(line).slice(0, 400) },
+        onToolResult: () => { run.lastSeq = (run.lastSeq ?? 0) + 1 },
+      })
+      run.rrId = result.recordId
+      run.turns = [...(run.turns ?? []), { turnId: '', threadId: '', usage: null, note: 'strict multi-stage' }]
+      const gate = applyResearchQualityGate({
+        report: result.response,
+        matrix: result.issueMatrix ?? null,
+        sections: result.issueMatrix ?? [],
+        evidence: result.finalLawEvidence ?? [],
+        queries: result.discoverySearchQueries ?? [],
+        paginationComplete: true,
+        contractRejected: false,
+      })
+      run.quality = gate
+      if (controller.signal.aborted) {
+        run.status = 'cancelled'
+        run.partialReport = result.response
+        persistRun(run)
+        return run
+      }
+      try {
+        run.reportDocId = await saveReportToDocs(run, request, result.response)
+        if (!run.reportDocId) throw researchError('docs 未返回文书 id', 502)
+      } catch (error) {
+        run.error = `研究报告保存失败：${error instanceof Error ? error.message : String(error)}`
+        run.status = 'draft'
+        run.partialReport = result.response
+        persistRun(run)
+        return run
+      }
+      run.status = gate.status === 'verified-sources' ? 'succeeded' : gate.status === 'partial' ? 'partial' : 'draft'
+      run.completedAt = new Date().toISOString()
+      persistRun(run)
+      return run
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ChatAbortedError') {
+        run.status = 'cancelled'
+        persistRun(run)
+        return run
+      }
+      run.error = error instanceof Error ? error.message : String(error)
+      run.status = 'failed'
+      persistRun(run)
+      return run
+    } finally {
+      controllers.delete(run.id)
+    }
+  }
+
+  return {
+    /** 发起研究 run。input: {caseId, request, mode?, scope?, fallbackModelId?}。 */
+    async startResearchRun(input = {}) {
+      const caseId = String(input.caseId ?? '').trim()
+      const request = String(input.request ?? '').trim()
+      if (request === '') throw researchError('缺少研究问题（request）', 400)
+      if (caseId !== '' && typeof readWorkspacePath === 'function') readWorkspacePath(caseId)
+      const mode = input.mode === 'strict' ? 'strict' : 'normal'
+      const lawLibraryAvailable = await probeLawLibrary()
+      const scope = resolveResearchScope(input.scope ?? DEFAULT_SCOPE, lawLibraryAvailable)
+      const policy = scopeToToolPolicy(scope)
+      // A0395：案例请求前读就绪门；结果原样记入 run 并进最终报告。
+      const caseReadiness = await readCaseReadiness()
+      const runId = randomUUID()
+      const run = {
+        id: runId,
+        caseId,
+        request,
+        rrId: '',
+        threadId: '',
+        turnId: '',
+        lastSeq: 0,
+        status: 'running',
+        reportDocId: '',
+        scope,
+        policy,
+        mode,
+        caseReadiness,
+        ...(typeof input.fallbackModelId === 'string' && input.fallbackModelId.trim() !== '' ? { fallbackModelId: input.fallbackModelId.trim() } : {}),
+        turns: [],
+        createdAt: new Date().toISOString(),
+      }
+      runs.set(runId, run)
+      persistRun(run)
+      // 异步执行；HTTP 立即返回 runId（状态经 research_status / GET run?id= 轮询）。
+      const job = mode === 'strict' ? startStrictRun(run, { request, resume: false }) : startAgentManagedRun(run, { request, resume: false })
+      job.catch(() => { /* start*Run 内部已收敛 run.status；此处只防未处理 rejection */ })
+      return { ...run }
+    },
+
+    getResearchRun(runId) {
+      const run = loadRun(runId)
+      return {
+        ...run,
+        caseReadinessNote: buildCaseReadinessNote(run.caseReadiness, run.request),
+        sources: [
+          ...(run.caseReadiness ? [{ kind: 'case-readiness', ready: run.caseReadiness.ready === true, issue: run.caseReadiness.issue ?? '', providers: run.caseReadiness.providers ?? [] }] : []),
+          ...(run.reportDocId ? [{ kind: 'report-doc', id: run.reportDocId }] : []),
+          ...(run.scope?.jurisdictionStatus ? [{ kind: 'jurisdiction', status: run.scope.jurisdictionStatus, jurisdiction: run.scope.jurisdiction }] : []),
+        ],
+      }
+    },
+
+    /** 停止：signal → pi-adapter 真实 interrupt 后台 turn（只停 SSE 不算通过）。 */
+    stopResearchRun(runId) {
+      const run = loadRun(runId)
+      const controller = controllers.get(runId)
+      if (!controller) {
+        return { ok: run.status !== 'running', status: run.status }
+      }
+      controller.abort()
+      return { ok: true, status: 'stopping' }
+    },
+
+    /** 恢复：同 runId 同 rrId 同原始问题续做，不重复已完成查询。 */
+    async resumeResearchRun(runId) {
+      const run = loadRun(runId)
+      if (run.status === 'running') throw researchError('研究仍在进行，不能重复恢复', 409)
+      run.status = 'running'
+      run.error = ''
+      run.resumedAt = new Date().toISOString()
+      run.resumeCount = (run.resumeCount ?? 0) + 1
+      persistRun(run)
+      const job = run.mode === 'strict'
+        ? startStrictRun(run, { request: run.request, resume: true })
+        : startAgentManagedRun(run, { request: run.request, resume: Boolean(run.rrId) })
+      job.catch(() => { /* 内部已收敛状态 */ })
+      return { ...run }
+    },
+
+    /** 研究事件分页（A0308 listResearchEvents 直通）。 */
+    listResearchEvents(runId, { offset, limit } = {}) {
+      const run = loadRun(runId)
+      if (!run.rrId) return { items: [], next_offset: null, total_chars: 0, total: 0 }
+      return records.listResearchEvents(run.rrId, { offset, limit })
+    },
+
+    /** 笔记修订（A0308 appendNoteRevision 直通：record_changed 具名返回）。 */
+    async appendNoteRevision(runId, note, expectedRevision) {
+      const run = loadRun(runId)
+      if (!run.rrId) throw researchError('研究记录尚未创建', 409)
+      return records.appendNoteRevision(run.rrId, note, expectedRevision)
+    },
+
+    /** A0909 尾帧断：按 runId 读真实状态（不靠客户端内存终态）。 */
+    readRunTruth(runId) {
+      const run = loadRun(runId)
+      return { runId: run.id, status: run.status, reportDocId: run.reportDocId, error: run.error ?? '', quality: run.quality ?? null, lastSeq: run.lastSeq ?? 0 }
+    },
+
+    async dispose() {
+      for (const controller of controllers.values()) controller.abort()
+      controllers.clear()
+      await records.dispose()
+    },
+  }
+}
+
+export { applyResearchQualityGate, resolveResearchScope, rejectCitationContract, DEFAULT_SCOPE }

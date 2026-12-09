@@ -200,3 +200,297 @@ section('P05-W61', '法规库阅读页与法源读取（CSV 镜像、facets/效�
     try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise(r => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
   }
 });
+
+section('P05-W16', '法规深研：单代理/严格编排、研究记录、质量门、就绪门、四开关、一次性回退', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { resolve, dirname, join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { readFileSync } = await import('node:fs');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { RuntimeApiError } = await import('../runtime/dist/contract/types.js');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const researchClientSource = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/research-client.js'), 'utf8');
+
+  // ---- fake turn transport：/v1/threads* 全部在探针内合成（不调真实模型） ----
+  let threadSeq = 0, turnSeq = 0;
+  const capturedTurns = [];   // {threadId,turnId,prompt,toolPolicy}
+  const interrupts = [];
+  const docsCreates = [];
+  let readinessFixture = { ready: false, issue: 'not_installed', title: '未安装案例 MCP', providers: [], guidance: '合成 fixture' };
+  let lawStatusFails = false;
+  let docsSaveFails = false;
+  let scene = 'normal';
+  const synthCandidates = JSON.stringify({ query: '测试管理条例', items: [
+    { id: 'LAW-001', title: '测试管理条例', document_number: '测试令第1号', rank: 1, match_score: 0.9, status: '01', matched_queries: ['测试管理条例'], article_no: '第一条', source_url: '' },
+  ] });
+  const synthReads = JSON.stringify({ requests: [
+    { law_id: 'LAW-001', title: '测试管理条例', document_number: '测试令第1号', status: '01', content_availability: 'full_text', source_url: '',
+      articles: [{ article_no: '第一条', content: '第一条 为了测试法规深研质量门，特制定本条例。合成长文正文用于连续原文核验，效力状态为现行有效。' }] },
+  ] });
+  const goodReport = '# 法规深研报告\n\n## 一、结论与适用前提\n\n依据《测试管理条例》第一条，合成结论成立。\n\n适用前提：主体为合成主体。';
+  const fakeReport99 = '# 法规深研报告\n\n依据 [资料99] 与《不存在条例》作出结论。';
+  const sseFrame = (turnId, seq, kind, data) => `data: ${JSON.stringify({ seq, kind, data, threadId: 'thread-synth', turnId })}\n\n`;
+  const scenes = {
+    normal: (turnId, attempt = 0) => [
+      { kind: 'item_created', data: { item: { kind: 'tool_call', callId: 'c1', toolName: 'search_laws_batch', arguments: { queries: ['测试管理条例'] } } } },
+      { kind: 'tool_call_finished', data: { toolName: 'search_laws_batch', callId: 'c1', item: { output: synthCandidates, isError: false } } },
+      { kind: 'item_created', data: { item: { kind: 'tool_call', callId: 'c2', toolName: 'get_law_articles_batch', arguments: { requests: [{ law_id: 'LAW-001', article_nos: ['第一条'] }] } } } },
+      { kind: 'tool_call_finished', data: { toolName: 'get_law_articles_batch', callId: 'c2', item: { output: synthReads, isError: false } } },
+      { kind: 'assistant_text_delta', data: { item: { text: goodReport } } },
+      { kind: 'usage', data: { model: 'synthetic/main', usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 } } },
+      { kind: 'turn_completed', data: {} },
+    ],
+    fakeCitationThenGood: (turnId, attempt = 0) => attempt === 0
+      ? [
+        { kind: 'assistant_text_delta', data: { item: { text: fakeReport99 } } },
+        { kind: 'usage', data: { model: 'synthetic/main', usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } } },
+        { kind: 'turn_completed', data: {} },
+      ]
+      : scenes.normal(turnId, 1),
+    searchOnly: (turnId, attempt = 0) => [
+      { kind: 'item_created', data: { item: { kind: 'tool_call', callId: 'c1', toolName: 'search_laws_batch', arguments: { queries: ['测试管理条例'] } } } },
+      { kind: 'tool_call_finished', data: { toolName: 'search_laws_batch', callId: 'c1', item: { output: synthCandidates, isError: false } } },
+      { kind: 'assistant_text_delta', data: { item: { text: goodReport } } },
+      { kind: 'usage', data: { model: 'synthetic/main', usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } } },
+      { kind: 'turn_completed', data: {} },
+    ],
+    emptyReport: (turnId, attempt = 0) => [
+      { kind: 'usage', data: { model: 'synthetic/main', usage: { promptTokens: 1, completionTokens: 0, totalTokens: 1 } } },
+      { kind: 'turn_completed', data: {} },
+    ],
+  };
+  scenes.slowNormal = scenes.normal; // 同 normal 帧序，仅帧间隔放慢（streamScenes 按 scene 取 delay）
+  const streamScenes = (res, turnId) => {
+    const frames = (scenes[scene] ?? scenes.normal)(turnId, 0);
+    const delayMs = scene === 'slowNormal' ? 300 : 5; // 慢场景：停止发生在回合进行中（真实 interrupt）
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    let i = 0;
+    const step = () => {
+      if (i >= frames.length) { res.end(); return }
+      res.write(sseFrame(turnId, i + 1, frames[i].kind, frames[i].data));
+      i += 1;
+      setTimeout(step, delayMs);
+    };
+    step();
+  };
+  const collect = async (req) => { const chunks = []; for await (const c of req) chunks.push(c); return Buffer.concat(chunks).toString('utf8') };
+  const sendJsonRaw = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) };
+  const makeExtra = () => async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/v1/juscite.mcp.center/readiness') { sendJsonRaw(res, 200, readinessFixture); return true }
+    if (p === '/v1/juscite.law.library/status') { if (lawStatusFails) { sendJsonRaw(res, 500, { message: '合成：法库不可用' }) } else { sendJsonRaw(res, 200, { available: true }) } return true }
+    if (p === '/api/juscite-docs/documents/create') {
+      const body = JSON.parse((await collect(req)) || '{}');
+      if (docsSaveFails) { sendJsonRaw(res, 500, { message: '合成：docs 保存失败' }); return true }
+      docsCreates.push(body);
+      sendJsonRaw(res, 200, { ok: true, document: { id: 'document-synth-' + docsCreates.length } });
+      return true;
+    }
+    if (p === '/v1/threads' && req.method === 'POST') { await collect(req); threadSeq += 1; sendJsonRaw(res, 200, { id: 'thread-synth-' + threadSeq, title: '法规深研', mode: 'agent' }); return true }
+    const turnMatch = /^\/v1\/threads\/([^/]+)\/turns$/.exec(p);
+    if (turnMatch && req.method === 'POST') {
+      const body = JSON.parse((await collect(req)) || '{}');
+      turnSeq += 1;
+      const turnId = 'turn-synth-' + turnSeq;
+      capturedTurns.push({ threadId: turnMatch[1], turnId, prompt: body.prompt, toolPolicy: body.toolPolicy });
+      sendJsonRaw(res, 200, { threadId: turnMatch[1], turnId, status: 'running' });
+      return true;
+    }
+    const eventMatch = /^\/v1\/threads\/([^/]+)\/events$/.exec(p);
+    if (eventMatch && req.method === 'GET') {
+      const turn = capturedTurns[capturedTurns.length - 1];
+      streamScenes(res, turn?.turnId ?? 'turn-synth-0');
+      return true;
+    }
+    const interruptMatch = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(p);
+    if (interruptMatch && req.method === 'POST') { await collect(req); interrupts.push({ threadId: interruptMatch[1], turnId: interruptMatch[2] }); sendJsonRaw(res, 200, { ok: true, discard: false }); return true }
+    return false;
+  };
+
+  const rig = await absorbRig({ plugins: ['workspace'], extra: makeExtra(), domain: 'workspace' });
+  const nativeFetch = globalThis.fetch;
+  try {
+    const request = async (path, body) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() };
+    };
+    const pollRun = async (runId, timeoutMs = 20000) => {
+      const deadline = Date.now() + timeoutMs;
+      let run = null;
+      while (Date.now() < deadline) {
+        const value = await request('/research/run?id=' + encodeURIComponent(runId));
+        run = value.body.run;
+        if (!['running', 'stopping'].includes(run.status)) return run;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      return run;
+    };
+
+    // ---- 动作1（普通模式：首轮→读源→报告成稿）＋预期①同 rrId/原始问题/allow 白名单 ----
+    scene = 'normal'; readinessFixture = { ready: false, issue: 'not_installed', title: '未安装案例 MCP', providers: [], guidance: '合成' };
+    const started = await request('/research/run', { caseId: '', request: '合成研究问题：测试管理条例第一条的适用前提？', mode: 'normal', scope: { caseMaterials: true, localKnowledge: true, web: false, jurisdiction: '' } });
+    assert.equal(started.status, 200, '普通研究发起 200');
+    const runId = started.body.run.id;
+    const run1 = await pollRun(runId);
+    assert.equal(run1.status, 'partial', `普通 run 终态 partial（矩阵级核验只到索引层，如实不标 verified；got ${run1.status}，error=${run1.error ?? ''}）`);
+    const firstTurn = capturedTurns[0];
+    assert.ok(firstTurn.prompt.includes('合成研究问题') && firstTurn.prompt.includes(run1.rrId), '首轮提示词含原始问题与研究记录 id（同 rrId 同原始问题）');
+    assert.ok(Array.isArray(firstTurn.toolPolicy?.allow) && firstTurn.toolPolicy.allow.includes('search_laws_batch') && !firstTurn.toolPolicy.allow.includes('mcp_call'), `toolPolicy allow 白名单形态透传且不含通用 mcp_call（allow=${JSON.stringify(firstTurn.toolPolicy)}）`);
+    const events1 = await request('/research/event?runId=' + encodeURIComponent(runId));
+    assert.ok(events1.body.items.length >= 2 && events1.body.items.every(e => typeof e.raw === 'string' || typeof e.tool === 'string'), `工具事件完整留存（含 raw 全 JSON；items=${events1.body.items.length} total_chars=${events1.body.total_chars}）`);
+    assert.ok(!JSON.stringify(events1.body).includes('[object Object]'), '研究记录序列化无 [object Object]');
+    assert.equal(docsCreates.length, 1, '报告经 docs create 只建一次文书');
+    assert.ok((run1.quality?.gaps ?? []).length > 0, '质量门缺口逐条返回');
+    assert.ok(typeof run1.quality?.diagnostics?.minimumDiscoverySearches === 'number' && run1.quality.status !== 'draft', 'minimumDiscoverySearches 仅诊断不设门槛（只搜一轮不因次数被拒）');
+
+    // ---- 停止（真实后台 turn 终结）＋恢复（同 rrId 不重复首轮查询）----
+    // 慢场景发起一个仍在进行中的 run，停止必须真实 interrupt 后台回合。
+    scene = 'slowNormal';
+    const stoppable = await request('/research/run', { request: '合成：可停止的慢速研究', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const stoppableId = stoppable.body.run.id;
+    await new Promise(r => setTimeout(r, 700));
+    const stopRes = await request('/research/stop', { runId: stoppableId });
+    assert.equal(stopRes.body.ok, true, '停止请求受理');
+    const stoppedRun = await pollRun(stoppableId, 8000);
+    assert.ok(interrupts.length >= 1, `停止触发真实后台 turn interrupt（interrupts=${interrupts.length}），不是只停 SSE`);
+    assert.equal(stoppedRun.status, 'cancelled', `停止后 run 如实 cancelled（got ${stoppedRun.status}）`);
+    scene = 'normal';
+    const resumed = await request('/research/run', { resumeRunId: stoppableId });
+    assert.equal(resumed.status, 200, '恢复受理（同 runId）');
+    const run2 = await pollRun(stoppableId);
+    assert.equal(run2.rrId, stoppedRun.rrId, '恢复后同一 rrId（同研究记录续做）');
+    const resumeTurn = capturedTurns[capturedTurns.length - 1];
+    assert.ok(resumeTurn.prompt.includes('继续中断任务') || resumeTurn.prompt.includes('恢复'), '恢复提示词沿中断继续（不重做首轮）');
+
+    // ---- 动作3（就绪门六种 fixture）＋预期③无 Key/401/无结果不凭记忆生成案号 ----
+    const fixtures = [
+      { ready: false, issue: 'not_installed', title: '未安装案例 MCP', providers: [], guidance: '' },
+      { ready: false, issue: 'disabled', title: '案例 MCP 已停用', providers: [{ id: 'yuandian', name: '元典', status: '已停用' }], guidance: '' },
+      { ready: false, issue: 'missing_key', title: '案例 MCP 未配置凭据', providers: [{ id: 'yuandian', name: '元典', status: '缺少凭据' }], guidance: '' },
+      { ready: false, issue: 'connecting', title: '案例 MCP 尚未连接完成', providers: [{ id: 'yuandian', name: '元典', status: '连接中' }], guidance: '' },
+      { ready: false, issue: 'needs_auth', title: '案例 MCP 的 Key 无效或已过期', providers: [{ id: 'yuandian', name: '元典', status: '凭据无效或需要授权' }], guidance: '' },
+      { ready: true, title: '案例 MCP 已连接', providers: [{ id: 'yuandian', name: '元典', status: '已连接' }], guidance: '' },
+    ];
+    for (const fixture of fixtures) {
+      readinessFixture = fixture; scene = 'normal';
+      const value = await request('/research/run', { request: '合成：判例检索问题（类案）？', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+      const run = await pollRun(value.body.run.id);
+      const got = run.caseReadiness?.ready === true ? 'ready' : (run.caseReadiness?.issue ?? 'unknown');
+      assert.equal(got, fixture.ready ? 'ready' : fixture.issue, `就绪门六态原样呈现（fixture=${fixture.issue || 'ready'} → run=${got}）`);
+      assert.equal(run.status === 'running', false, '就绪门不可用不阻塞研究推进（无母本订阅/无案例 MCP 不卡长研究）');
+    }
+
+    // ---- 动作4（伪引用触发一次性 fallback）＋预期④两 turn usage 分账/零替补 ----
+    scene = 'fakeCitationThenGood';
+    const withFallback = await request('/research/run', { request: '合成：fallback 场景（伪引用拒收）', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' }, fallbackModelId: 'synthetic-fallback-model' });
+    const fbRun = await pollRun(withFallback.body.run.id);
+    const fbTurns = capturedTurns.filter(t => t.prompt.includes('fallback 场景'));
+    assert.equal(fbTurns.length, 2, `伪引用拒收后恰好一次 fallback（2 个真实 turn；got ${fbTurns.length}）`);
+    assert.ok(fbRun.turns?.length === 2 && fbRun.turns.every(t => typeof t.usage?.totalTokens === 'number'), `两个 turn 的 usage 分账（turns=${JSON.stringify(fbRun.turns?.map(t => t.usage))}）`);
+    assert.equal(fbRun.fallback?.retriedOnce, true, 'fallback 标记 retriedOnce（至多一次）');
+    scene = 'fakeCitationThenGood';
+    const noFallback = await request('/research/run', { request: '合成：无 fallback 配置场景', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const nfRun = await pollRun(noFallback.body.run.id);
+    assert.equal(nfRun.fallback?.retriedOnce, false, '未配置 fallbackModelId：不自动二调（零替补）');
+    const nfTurns = capturedTurns.filter(t => t.prompt.includes('无 fallback 配置场景'));
+    assert.equal(nfTurns.length, 1, `无 fallback 配置只发一次 turn（got ${nfTurns.length}）`);
+
+    // ---- 动作5（四开关单独与组合）＋预期⑤禁网/禁本地库/法域 unavailable ----
+    scene = 'normal';
+    const scopeRunA = await request('/research/run', { request: '合成：禁本地库开关', mode: 'normal', scope: { caseMaterials: true, localKnowledge: false, web: false, jurisdiction: '' } });
+    const runA = await pollRun(scopeRunA.body.run.id);
+    assert.ok(runA.policy === 'none' || (runA.policy.allow ?? []).every(id => !id.includes('search_laws') && !id.includes('get_law')), `禁本地库：allow 不含法库检索工具（不读库；policy=${JSON.stringify(runA.policy)}）`);
+    const scopeRunB = await request('/research/run', { request: '合成：禁本案材料开关', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const runB = await pollRun(scopeRunB.body.run.id);
+    assert.ok(runB.policy !== 'none' && !(runB.policy.allow ?? []).includes('case_files_list') && (runB.policy.allow ?? []).includes('search_laws_batch'), '禁本案材料：allow 不含案卷工具，本地法库仍可用');
+    lawStatusFails = true;
+    const scopeRunC = await request('/research/run', { request: '合成：法域过滤', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '不存在的法域' } });
+    const runC = await pollRun(scopeRunC.body.run.id);
+    assert.equal(runC.scope.jurisdictionStatus, 'unavailable', '法域无库显示 unavailable（不冒充）');
+    lawStatusFails = false;
+
+    // ---- 动作6（A0909 replace）：P04 A1229 未就位 → 只按普通增量流运行，不假造 replace ----
+    assert.ok(researchClientSource.includes('handleReplaceFrame') && researchClientSource.includes('revision'), 'A0909 replace 处理就绪（清空重流/整体替换 sources/旧 revision 迟到丢弃的代码在位）');
+    assert.equal(run1.replacedFrame, undefined, '未就位时不假造 replace 帧（本轮走普通增量流）');
+
+    // ---- 动作7（异常路径）＋预期⑦保存失败/报告为空保 draft 不标 done ----
+    scene = 'emptyReport';
+    const emptyRun = await request('/research/run', { request: '合成：空报告场景', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const erRun = await pollRun(emptyRun.body.run.id);
+    assert.equal(erRun.status, 'draft', `最终报告为空保 draft 不标 done（got ${erRun.status}）`);
+    scene = 'normal'; docsSaveFails = true;
+    const saveFailRun = await request('/research/run', { request: '合成：保存失败场景', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const sfRun = await pollRun(saveFailRun.body.run.id);
+    docsSaveFails = false;
+    assert.equal(sfRun.status, 'draft', `保存失败不推进 SUCCEEDED，保 draft（got ${sfRun.status}）`);
+    assert.ok((sfRun.error ?? '').includes('保存失败') && typeof sfRun.partialReport === 'string' && sfRun.partialReport.length > 0, '保存失败保错误与 partial 正文');
+    scene = 'searchOnly';
+    const partialRun = await request('/research/run', { request: '合成：只搜未读场景', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const pRun = await pollRun(partialRun.body.run.id);
+    assert.equal(pRun.quality?.status, 'partial', `只搜未读不算已核验完整（status=${pRun.quality?.status}）`);
+    assert.ok((pRun.quality?.gaps ?? []).some(g => g.includes('未取得任何可引用正文')), '只搜未读的缺口逐条显示');
+
+    // ---- 动作2（严格模式：多阶段编排与阶段恢复；同 runId 续做）----
+    // fake transport 只会给 normal 报告（非 scope JSON），编排器的阶段请求会
+    // 如实失败——本组断言对象是「多阶段确实逐阶段发出 + 记录锚回写 + 恢复受理」，
+    // 阶段产出的矩阵级完成度属集成验收（真实模型）范围。
+    scene = 'normal';
+    const strictRun = await request('/research/run', { request: '合成：严格核验场景', mode: 'strict', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const strictId = strictRun.body.run.id;
+    await new Promise(r => setTimeout(r, 2500));
+    const strictTurns = capturedTurns.filter(t => t.prompt.includes('合成：严格核验场景') || t.prompt.includes('范围'));
+    await pollRun(strictId, 30000);
+    const strictRunState = (await request('/research/run?id=' + encodeURIComponent(strictId))).body.run;
+    assert.ok(strictTurns.length >= 2, `严格模式逐阶段发出多个真实 turn（scope 规划等；got ${strictTurns.length}）`);
+    assert.ok(strictRunState.rrId, `严格模式失败路径也回写 rrId（记录锚；rrId=${strictRunState.rrId}）`);
+    const strictResume = await request('/research/run', { resumeRunId: strictId });
+    assert.equal(strictResume.status, 200, '严格模式恢复受理（同 runId 续做）');
+    await pollRun(strictId, 30000);
+    const strictAfter = (await request('/research/run?id=' + encodeURIComponent(strictId))).body.run;
+    assert.equal(strictAfter.rrId, strictRunState.rrId, '严格模式恢复后同一 rrId（同记录续做不重复建）');
+
+    // ---- 并发互斥（必补场景）：同 run 串行单写者，写冲突被拒并提示 record_changed ----
+    scene = 'normal';
+    const noteRun = await request('/research/run', { request: '合成：笔记修订场景', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const nRun = await pollRun(noteRun.body.run.id);
+    const note1 = await request('/research/note/update', { runId: nRun.id, section: 'findings', content: '合成笔记第一版。', expectedRevision: 0 });
+    assert.equal(note1.status, 200, '首次笔记修订提交成功');
+    const note2 = await request('/research/note/update', { runId: nRun.id, section: 'findings', content: '合成笔记过期版本。', expectedRevision: 0 });
+    assert.equal(note2.body.code, 'record_changed', `同 revision 二次提交被拒并提示 record_changed（got status=${note2.status} code=${note2.body.code}）`);
+
+    // ---- 预期①后半：runtime 真实门——空 allow/非法 allow 拒绝；目录恢复 ----
+    const store = openStore(join(rig.root, 'tm.db'));
+    const bus = new EventBus(store);
+    const capturedDelegateInputs = [];
+    const tm = new TurnManager(store, bus, { name: 'probe-stub', async execute(input) { capturedDelegateInputs.push({ toolPolicy: input.toolPolicy }); throw new Error('probe stub stop') }, async abort() {} }, 'never');
+    store.createThread({ id: 'tm-thread', title: 't', status: 'idle', mode: 'agent' });
+    // startTurn 是同步方法：非法 toolPolicy 在门口同步抛（assert.throws，非 rejects）
+    assert.throws(() => tm.startTurn('tm-thread', { prompt: 'p', toolPolicy: { allow: [] } }), (error) => error instanceof RuntimeApiError && error.code === 'validation_error', '空 allow：runtime 门具名拒绝');
+    assert.throws(() => tm.startTurn('tm-thread', { prompt: 'p', toolPolicy: { allow: ['has space'] } }), (error) => error instanceof RuntimeApiError && error.code === 'validation_error', '非法 allow（成员含空白）：具名拒绝');
+    assert.throws(() => tm.startTurn('tm-thread', { prompt: 'p', toolPolicy: { allow: 'search_laws_batch' } }), (error) => error instanceof RuntimeApiError && error.code === 'validation_error', '非法 allow（非数组）：具名拒绝');
+    const okTurn = tm.startTurn('tm-thread', { prompt: 'p1', toolPolicy: { allow: ['search_laws_batch'] } });
+    assert.ok(okTurn.turnId, '合法 allow 正常接纳');
+    store.createThread({ id: 'tm-thread-2', title: 't2', status: 'idle', mode: 'agent' });
+    const plainTurn = tm.startTurn('tm-thread-2', { prompt: 'p2' });
+    assert.ok(plainTurn.turnId || plainTurn.queued, '无 toolPolicy 的普通回合路径不受影响');
+    await new Promise(r => setTimeout(r, 400));
+    assert.deepEqual(capturedDelegateInputs.map(x => x.toolPolicy), [{ allow: ['search_laws_batch'] }, undefined], 'delegate 收到的 toolPolicy 与持久化一致（allow 原样、普通回合 undefined=目录恢复不残留）');
+
+    // ---- M018 负向断言：无 13 分钟凭据预取；长研究不因无母本订阅阻塞 ----
+    const researchSource = readFileSync(join(repo, 'plugins/dsh-engine/workspace/research.js'), 'utf8');
+    const runnerSource = readFileSync(join(repo, 'plugins/dsh-engine/workspace/research/research-runner.js'), 'utf8');
+    // M018 负向：无凭据预取/续期**代码**（来源头注释里的适配说明不算）；匹配调用形状
+    assert.ok(!/ensureReady\s*(\?\.|\()/.test(researchSource) && !/ensureReady\s*(\?\.|\()/.test(runnerSource) && !runnerSource.includes('13 * 6e4') && !runnerSource.includes('13 * 60'), 'M018 负向：无 13 分钟凭据预取/母本订阅常驻代码');
+    readinessFixture = { ready: false, issue: 'readiness_unavailable', title: '就绪门暂不可达', providers: [], guidance: '' };
+    scene = 'normal';
+    const timeoutRun = await request('/research/run', { request: '合成：就绪门不可达也照常研究', mode: 'normal', scope: { caseMaterials: false, localKnowledge: true, web: false, jurisdiction: '' } });
+    const tRun = await pollRun(timeoutRun.body.run.id);
+    assert.ok(tRun.status !== 'running', '长研究不因无母本订阅阻塞（就绪门不可达仍推进到终态）');
+  } finally {
+    globalThis.fetch = nativeFetch;
+    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise(r => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+  }
+});

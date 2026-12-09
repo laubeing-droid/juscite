@@ -24,7 +24,10 @@ import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attac
 
 export interface StartTurnParams {
   prompt: string;
-  toolPolicy?: 'none';
+  /** P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
+   * toolId 白名单；形状在此门校验（非空 string 数组），排队/重开按持久化
+   * JSON 还原同一 allow，不接受扩大。 */
+  toolPolicy?: 'none' | { allow: string[] };
   displayText?: string;
   model?: string;
   /** A9 计划模式: per-turn mode override ('agent' | 'plan') - overrides the
@@ -116,7 +119,17 @@ export class TurnManager {
     if (params.mode !== undefined && params.mode !== 'agent' && params.mode !== 'plan') {
       throw new RuntimeApiError('validation_error', `unsupported turn mode: ${String(params.mode)}`, 400);
     }
-    if (params.toolPolicy !== undefined && params.toolPolicy !== 'none') throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
+    // P05-W16：toolPolicy 扩为 'none' | {allow:[真实toolId]}。none 照旧；
+    // 对象形态校验 allow 为非空 string 数组且成员均为真实 toolId 形状
+    //（非空、无空白），非法同一 RuntimeApiError 400 拒绝，不回退全工具。
+    if (params.toolPolicy !== undefined && params.toolPolicy !== 'none') {
+      const allow = (params.toolPolicy as { allow?: unknown })?.allow;
+      const valid =
+        Array.isArray(allow) &&
+        allow.length > 0 &&
+        allow.every((id) => typeof id === 'string' && id.trim() !== '' && !/\s/.test(id));
+      if (!valid) throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
+    }
     if (params.toolPolicy === 'none' && ((params.mode ?? thread.mode) === 'plan' || params.guiPlan)) throw new RuntimeApiError('validation_error', 'toolPolicy none requires an agent turn without a plan context', 400);
     // A9: the reserved plan context validates at the door (original
     // GuiPlanContextSchema on StartTurnRequest) - an invalid context is a 400,

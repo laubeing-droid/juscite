@@ -20,7 +20,9 @@ export interface DelegateTurnInput {
   model?: string;
   /** A9 计划模式: the turn's effective mode ('agent' | 'plan'). */
   mode?: string;
-  toolPolicy?: 'none';
+  /** P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
+   * toolId 白名单（委托侧与现权限上限/Skill 范围求交后只保留 allow 成员）。 */
+  toolPolicy?: 'none' | { allow: string[] };
   /** A9: the renderer-advertised reserved plan context (turn gui_plan row) -
    * with it, create_plan writes only the reserved path; its presence also
    * activates the plan-mode instruction like the original guiPlan context. */

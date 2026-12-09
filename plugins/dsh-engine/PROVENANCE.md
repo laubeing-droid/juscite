@@ -1743,3 +1743,75 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   ＋假 ocrRunner 免模型；两案取消/单飞/混合 PDF 页级路由重试/加密六态/挂死超时/busy 9 等待者/
   重启 interrupted/51 取 50 重放幂等/移动与歧义/重链/阅卷 5/6 与 compose 不自动跑/真实挂载链回接/
   intake perPage 与 locked 拒绝；加密 PDF 为规范 R2 RC4-40 真实合成件，pdfjs 实测 PasswordException）。
+
+## P05-W16 法规深研（2026-12-10）
+
+- 来源与许可：channel研究原模块（legalResearchGraph.mjs 备件；来源仓库无许可文件＝未授予复制权）、
+  juscite-channel-261205-v0.4.2 `source/dist-electron/main.js`（无许可文件＝未授予复制权）——照搬须自有授权，
+  本仓文件不得标 MIT 或其他宽许可；LICENSE/NOTICE 义务照记。
+- `plugins/dsh-engine/workspace/research/upstream/legalResearchGraph.mjs`（new，整文件复制）：
+  补读源码 channel研究原模块 legalResearchGraph.mjs（1457 行 45 export：researchOutputSchema/
+  validateResearchMatrix/parseResearchSections/expandResearchQuotesToContinuousSource 等）原样复制，
+  不改算法不改字段；无 .js 后缀相对导入修正需求（原文件无相对导入）。
+- `plugins/dsh-engine/workspace/research/research-runner.js`（new，机械提取+施工单点名适配）：
+  原码 main.js 184334–185347 runDeepLegalResearch 执行段 + 183768–184226 支持闭包 +
+  183002–183012/183165–183734 依赖函数。适配五点：①工具名 mcp-legal-data_* → 现一方目录 EXACT
+  bare 名（A0307 映射）；②client.chat 流循环 → research/pi-adapter.js completeTurn（真实 Pi
+  thread/turn + SSE 实读 + 真实终态 + interrupt 真取消）；③原 hedgeScope 并发抢跑删除改
+  「单个规划→超时且取消确认→一次重试」（A0346）；④DirectLegalDataRuntime/私有云直连与
+  ensureReady/13 分钟凭据预取（M018 裁定不做）删除，凭据失效原样上抛；⑤原 185320「无论连接与否
+  追加未连接案例MCP」固定尾注 → 读当次就绪门真实结果（options.caseReadiness）。
+  另按验收必补：resumeRecordId 断流/重启恢复（同 rrId 同原始问题，事件喂回不重复首轮查询）；
+  mapLegalResearchConcurrent 原样保留（signal 贯通受现并发/取消上限）。
+- `plugins/dsh-engine/workspace/research/pi-adapter.js`（new）：completeTurn 薄适配——loopback
+  纯运输段同 leads.js businessRequest 约束；POST /v1/threads + /turns、SSE
+  /v1/threads/:id/events?since_seq= 实读（assistant_text_delta/tool_call_finished/usage/终态）、
+  GET 真实 turn 终态；取消/stopAfterToolResult 走现 interrupt 端点（真实终结后台 turn）；
+  outputSchema 不发送（DSH-SCHEMA-PAYLOAD-02 拟新增，RESPONSE_SCHEMA_TRANSPORT_SUPPORTED=false
+  如实降级，不假称 strict）。
+- `plugins/dsh-engine/workspace/research.js`（new，本包首写者）：createResearchService —
+  startResearchRun（普通/严格分派；四开关冻结 manifest；就绪门消费现
+  GET /v1/juscite.mcp.center/readiness 原样入 run 与报告，不新建状态机）、getResearchRun/
+  stopResearchRun/resumeResearchRun、applyResearchQualityGate（draft/partial/verified-sources
+  三态分开，minimumDiscoverySearches 仅诊断，无真实正文/分页未完/引用不符/缺争点逐条 gap）、
+  applyModelFallbackOnce（A0903：引用契约拒收+fallbackModelId 才二调，同 frozen 输入，两个
+  turn usage 分账，传输失败/取消/缺配置零替补）、resolveResearchScope（A0907 四开关独立冻结，
+  关外网不给外网工具，法域无库 unavailable）；报告经现 POST /api/juscite-docs/documents/create
+  一次建文书；保存失败保 draft+错误绝不标 done；run 状态
+  {runId,rrId,threadId,turnId,lastSeq,status,reportDocId,scope,createdAt} 落
+  workspace-data/legal-research/runs/。原 109 行首轮/恢复提示词照搬（工具名已映射）。
+- `plugins/dsh-engine/workspace/research-record.js`（new，本包首写者）：原 electron/legalResearchRecord.ts
+  （main.js 156502-157957/157967-158094 段）语义原样（request/notes/notes-<n>/event-*/report.json、
+  render/saveMarkdown/原子写/notes.lock 单写者/recordDirectory realpath 护栏）+ A0308 新增：
+  appendResearchEvent 存 raw（完整原 JSON stringify，防 [object Object]）、图片附件只存 ID、
+  listResearchEvents 字符分页（items/next_offset/total_chars）、appendNoteRevision（同 run 串行
+  单写者+pending 落盘+重启回读收尾+record_changed 具名）；manifest 只引用现 rrId/threadId，
+  笔记经注入的 patchResearchNotes 投影现 rr 公共面，不复制事实数据。
+- `plugins/dsh-engine/workspace/index.js`（modify，共享文件序 P05-W16 位，只追加）：
+  import createResearchService；apply 内 materialJobs 段后挂 researchService（ctx.effect dispose
+  中断未完 turn）；3 工具 research_run/research_status/research_stop（defineTool 同款）；5 条
+  HTTP 路由 POST /research/run（含 resumeRunId 分支）、GET /research/run?id=、POST /research/stop、
+  GET /research/event?runId=&offset=、POST /research/note/update（record_changed→409），全走现
+  apiRoute 认证面（exact 路由与现有 /research GET 不冲突）。
+- `plugins/dsh-engine/workspace/client/research-client.js`（new，本包首写者）：channel
+  useLegalResearch.ts 界面逻辑移植（240ms 渲染合并/start/stop/逐点缺口）+ A0907 四开关独立复选
+  与法域、strict/普通模式选择、A0309 缺口与 partial 保正文不报 done、A0909 replace 处理就绪
+  （P04 A1229 未就位时只走普通增量轮询，不假造 replace）；registerResearchPage 照
+  video-client.js 同款（ctx.effect CSS + sidebar.pages scope:'case' order 20）。
+- `plugins/dsh-engine/workspace/client/workspace-client.js`（modify，共享文件序 P05-W16 位，只追加）：
+  顶部 import { registerResearchPage }；apply 内 registerVideoPage(ctx) 后追加 registerResearchPage(ctx)。
+- `runtime/src/contract/types.ts`（modify）：TurnItem.toolPolicy 扩为 'none' | {allow: string[]}
+  （P05-W16 注释：allow=本回合可用真实 toolId 白名单）。
+- `runtime/src/delegate/types.ts`（modify）：DelegateTurnInput.toolPolicy 同形扩展。
+- `runtime/src/delegate/turn-manager.ts`（modify）：StartTurnParams.toolPolicy 同形扩展；startTurn
+  门校验 none 照旧、对象形态校验 allow 非空 string 数组且成员为真实 toolId 形状（无空白），非法
+  同一 RuntimeApiError('validation_error','unsupported toolPolicy',400)；209/281/450 透传点原样
+  （对象带过=重开恢复按持久化 JSON 还原同一 allow，不接受扩大）。
+- `runtime/src/delegate/pi-delegate.ts`（modify）：narrowedAgentTools 补 allow 求交——目录与现
+  isAllowedToolId 静态上限和 skillNarrow 求交后只保留 allow 成员（完整 id 或 own-namespace bare
+  名任一命中）；通用 mcp_call 不进严格白名单；解析失败抛 RuntimeApiError 400 拒绝该回合不回退
+  全工具；普通回合（无 toolPolicy）路径零改动。
+- 客户端构建：build-dsh-client.mjs workspace-client.js → client/index.js（research-client.js 入
+  inputs，React 宿主 external，cssInlined）。
+- 探针：probes/absorb-P05.suite.mjs 末尾 P05-W16 段（fake turn transport + 合成就绪门 fixture +
+  质量门/回退/四开关/记录侧车/record_changed/恢复断言；详见该段内注释）。

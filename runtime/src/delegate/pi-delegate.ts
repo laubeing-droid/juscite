@@ -45,7 +45,8 @@ import type { Store } from '../store/db.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import { itemText } from '../server/thread-ops.js';
 import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
-import { isAllowedToolId } from '../server/tool-allowlist.js';
+import { isAllowedToolId, bareToolName } from '../server/tool-allowlist.js';
+import { RuntimeApiError } from '../contract/types.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
@@ -876,9 +877,29 @@ export class PiDelegate implements TurnDelegate {
       : async () => this.toolDecls;
     const narrowedAgentTools = async (): Promise<{ name: string }[]> => {
       if (input.toolPolicy === 'none') return [];
+      // P05-W16：allow 白名单形态（none | {allow:[真实toolId]}）。形状解析失败
+      // 抛具名错误拒绝该回合，不回退全工具；目录与现静态权限上限（isAllowedToolId）
+      // 和 Skill 范围（skillNarrow）求交后，只保留 id 在 allow 里的工具（完整 id
+      // 或 own-namespace bare 名任一命中即可——调用方传内核目录原 id 或 bare 名
+      // 同义）；通用 mcp_call 不进严格白名单（避免绕过具体工具范围）。
+      // 普通回合（无 toolPolicy）路径完全不动。
+      let allow: Set<string> | undefined;
+      if (input.toolPolicy !== undefined) {
+        const list = input.toolPolicy.allow;
+        if (!Array.isArray(list) || list.length === 0 || !list.every((id) => typeof id === 'string' && id.trim() !== '')) {
+          throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
+        }
+        allow = new Set(list);
+      }
       const decls = await directory();
       return decls
-        .filter((decl) => isAllowedToolId(decl.name) && (!skillNarrow || skillNarrow.has(decl.name)))
+        .filter((decl) => {
+          if (!isAllowedToolId(decl.name)) return false;
+          if (skillNarrow && !skillNarrow.has(decl.name)) return false;
+          if (!allow) return true;
+          if (decl.name === 'mcp_call' || bareToolName(decl.name) === 'mcp_call') return false;
+          return allow.has(decl.name) || allow.has(bareToolName(decl.name));
+        })
         .map((decl) => this.wrapDeclaration(decl, agent));
     };
     agent.state.tools = (await narrowedAgentTools()) as typeof agent.state.tools;
