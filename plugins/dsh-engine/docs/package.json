@@ -26,6 +26,7 @@
     "upstream/contextgem/requirements-docling.txt",
     "docx.js",
     "upstream",
+    "upstream/doc-worker/main/services/documentFormat",
     "judgment-patterns.json",
     "client/index.js",
     "client/docs-client.js",

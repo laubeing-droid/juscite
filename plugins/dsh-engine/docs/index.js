@@ -2613,6 +2613,121 @@ export function apply(ctx, config) {
         ? `/documents/renditions?documentId=${encodeURIComponent(documentId)}&revision=${row.revision}&kind=${encodeURIComponent(row.kind)}&download=1`
         : undefined })) })
   })
+  // P02-W06：格式检查/归一副本（A0992）与 Word→Markdown 派生读面（A0160）。
+  // 三条路由都走 tools.js 同 worker 操作（documentSkillExecute），来源版本固定：
+  // expected_revision 不符即 409；审计只读、归一出新副本原件不覆盖；word→md 的
+  // MD 是派生读面，不覆盖 DOCX。选定版式（--format-profile）与可信署名数据由
+  // 请求体显式传入 worker args（A0400/A0421 导出动作同口径）。
+  const formatWorkDir = (label) => {
+    const workDir = join(dirname(dbPath), 'exports', label)
+    mkdirSync(workDir, { recursive: true })
+    return workDir
+  }
+  const readFormatTarget = (body, document) => {
+    const documentId = str(body.documentId ?? body.document_id ?? body.id)
+    if (documentId === '') return { error: json({ ok: false, error: '缺少文书 id' }, 400) }
+    if (documentId !== document.id) return { error: json({ ok: false, error: '文书 id 不存在' }, 404) }
+    if (body.expected_revision !== undefined && body.expected_revision !== null && body.expected_revision !== ''
+      && Number(body.expected_revision) !== document.revision) {
+      return { error: json({ ok: false, error: '文书已有新版本，请重新读取后再操作' }, 409) }
+    }
+    const revision = body.revision === undefined || body.revision === null || body.revision === ''
+      ? undefined : Number(body.revision)
+    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
+      return { error: json({ ok: false, error: '来源版本号无效' }, 400) }
+    }
+    const opened = docxService.open({ documentId, ...(revision !== undefined ? { revision } : {}) })
+    return { opened, revision: Number(opened.revision) }
+  }
+  const writeFormatSourceDocx = (label, opened) => {
+    const docxPath = join(formatWorkDir(label), `${newId(label.slice(0, 4))}.docx`)
+    writeFileSync(docxPath, Buffer.from(opened.contentBase64, 'base64'), { flag: 'wx', mode: 0o600 })
+    return docxPath
+  }
+
+  apiRoute('/documents/format-audit', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const document = docs.getDocument(str(body.documentId ?? body.document_id ?? body.id))
+    const target = readFormatTarget(body, document)
+    if (target.error) return target.error
+    const formatProfile = str(body.formatProfile ?? body.format_profile ?? 'litigation')
+    const docxPath = writeFormatSourceDocx('format-audit', target.opened)
+    try {
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'format-audit',
+        args: ['--input', docxPath, '--format-profile', formatProfile] },
+        { workspace: docs.exportRoot() })
+      const output = outcome?.output ?? {}
+      if (output.status !== 'ok' || outcome.isError === true) {
+        return json({ ok: false, error: str(output.error) || str(output.reason) || '格式检查未完成',
+          worker_status: str(output.status) || 'error' }, Number(output.docsStatus) || 502)
+      }
+      return json({ ok: true, document_id: document.id, revision: target.revision,
+        format_profile: str(output.format_profile) || formatProfile, report: output.report,
+        readonly: true })
+    } finally {
+      try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
+    }
+  })
+
+  apiRoute('/documents/format-normalize', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const document = docs.getDocument(str(body.documentId ?? body.document_id ?? body.id))
+    const target = readFormatTarget(body, document)
+    if (target.error) return target.error
+    const formatProfile = str(body.formatProfile ?? body.format_profile ?? 'litigation')
+    const scopes = str(body.scopes ?? 'page,styles,body')
+    const cleanup = str(body.cleanup ?? '')
+    const docxPath = writeFormatSourceDocx('format-norm', target.opened)
+    const copyPath = join(formatWorkDir('format-norm'),
+      safeExportName('', `${document.title}-r${target.revision}-归一副本-${formatProfile}`, 'docx'))
+    try {
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'format-normalize',
+        args: ['--input', docxPath, '--output', copyPath, '--format-profile', formatProfile,
+          ...(scopes ? ['--scopes', scopes] : []), ...(cleanup ? ['--cleanup', cleanup] : [])] },
+        { workspace: docs.exportRoot() })
+      const output = outcome?.output ?? {}
+      if (output.status !== 'ok' || outcome.isError === true) {
+        return json({ ok: false, error: str(output.error) || str(output.reason) || '归一化未完成',
+          worker_status: str(output.status) || 'error',
+          zero_change: output.zero_change }, Number(output.docsStatus) || 502)
+      }
+      return json({ ok: true, document_id: document.id, source_revision: target.revision,
+        format_profile: str(output.format_profile) || formatProfile, scopes: output.scopes,
+        output: str(output.output), changes: output.changes ?? {}, applied: output.applied ?? [],
+        skipped: output.skipped ?? [], zero_change: output.zero_change,
+        note: '按文种出的归一副本，原件未覆盖' })
+    } finally {
+      try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
+    }
+  })
+
+  apiRoute('/documents/word-to-markdown', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const document = docs.getDocument(str(body.documentId ?? body.document_id ?? body.id))
+    const target = readFormatTarget(body, document)
+    if (target.error) return target.error
+    const docxPath = writeFormatSourceDocx('word-md', target.opened)
+    const mdPath = join(formatWorkDir('word-md'),
+      safeExportName('', `${document.title}-r${target.revision}-读面`, 'md'))
+    try {
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'word-to-markdown',
+        args: ['--input', docxPath, '--output', mdPath] },
+        { workspace: docs.exportRoot() })
+      const output = outcome?.output ?? {}
+      if (output.status !== 'ok' || outcome.isError === true) {
+        return json({ ok: false, error: str(output.error) || str(output.reason) || 'Word→Markdown 派生未完成',
+          worker_status: str(output.status) || 'error' }, Number(output.docsStatus) || 502)
+      }
+      const markdown = readFileSync(mdPath, 'utf8')
+      return json({ ok: true, document_id: document.id, source_revision: target.revision,
+        markdown, bytes: Number(output.bytes) || markdown.length,
+        pandoc_version: str(output.pandoc_version),
+        note: 'Word→MD 是学习的派生读面，与原件更新分别进行；MD 产物不覆盖 DOCX。' })
+    } finally {
+      try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
+    }
+  })
+
   apiRoute('/export', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
     const renderId = url.searchParams.get('id') ?? ''

@@ -50,7 +50,10 @@ const DOCUMENT_PROFILES = new Set(['legal-default', 'academic', 'litigation'])
 const PATH_ARGUMENTS = new Set(['--input', '--output', '--reference', '--spec', '--structure-spec', '--values'])
 
 const OPERATIONS = {
-  docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill']),
+  // P02-W06：docx 白名单加 legal-opinion / case-ref-filing / format-audit /
+  // format-normalize / word-to-markdown（同 worker 派生操作，仍同唯一工具）。
+  docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill',
+    'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   pdf: new Set(['from-docx', 'native-export']),
   xlsx: new Set(['inspect', 'from-json', 'replace']),
@@ -860,6 +863,10 @@ function missingDocumentWorkerArgs(kind, operation, args) {
   if (kind === 'docx' && (operation === 'normalize' || operation === 'page')) required.push('--input', '--output')
   if (kind === 'docx' && operation === 'replace') required.push('--input', '--output', '--old', '--new')
   if (kind === 'docx' && operation === 'template-fill') required.push('--input', '--output', '--values')
+  // P02-W06：新增派生操作同样必须指明受控输入/输出路径。
+  if (kind === 'docx' && (operation === 'legal-opinion' || operation === 'case-ref-filing')) required.push('--input', '--output')
+  if (kind === 'docx' && operation === 'format-audit') required.push('--input')
+  if (kind === 'docx' && (operation === 'format-normalize' || operation === 'word-to-markdown')) required.push('--input', '--output')
   if (kind === 'xlsx' && operation === 'inspect') required.push('--input')
   if (kind === 'xlsx' && operation === 'from-json') required.push('--spec', '--output')
   if (kind === 'xlsx' && operation === 'replace') required.push('--input', '--output', '--find', '--replace')

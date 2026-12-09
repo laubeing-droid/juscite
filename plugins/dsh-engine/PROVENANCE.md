@@ -1362,3 +1362,64 @@ Django/PG 层、catch-all 200 空假成功。来源许可 MIT；`docs/upstream/o
 - **probes/absorb-P01.suite.mjs**（共享 modify，末段）：P01-W13 段 79 断言（合成旋转/双页尺寸中文
   PDF 与 pypdfium2 直接渲染逐像素全等、授权矩阵、两事项结构共享/用户注隔离、新旧解析层隔离、
   覆盖防护、render_failed/空列表分态、intake worker 注入 harness、产物 needle）。
+
+## docs 包 P02-W06 文书版式与格式 worker（编号纪律/意见书九节/法院公文 profile/类案报告版式/格式归一副本/引用域刷新，2026-12-09）
+
+来源五家综合优化成一套（doc-bridge / case-board / review-anchor / juscite-doc-worker-261205-v1.3.7 / legal-reasoning；
+docassemble 只引用参数语义）。主体落点=现 docx_worker.py 唯一 worker（不新增第二
+OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），逐家取材登记：
+
+- **plugins/dsh-engine/docs/upstream/doc-worker/main/services/documentFormat/**（new，18 件）：
+  doc-worker（无许可文件 NONE，仓库根无 LICENSE 可迁）`out-tests/main/services/documentFormat/`
+  九个 .shared.js 纯核 + 各自原 node:test 测试**逐字节等值复制**（`cmp` 实测，2026-12-09）；
+  不搬 Electron/Drizzle 组合根（documentFormatService/pdfExportService/docConversion/
+  signatureBlock/pdfFontVerification 不复制）。外部依赖面（adm-zip/@xmldom/xmldom/mammoth/docx）
+  原样保引，docs 插件运行面暂不消费（登记见该目录 SOURCE.md；格式检查/归一在 worker 侧
+  按等价规则移植，探针零改动断言直接 import JS 原件）。
+- **packaging/assets-src/skills/legal_research/references/doc-bridge/**（new，4 件）：doc-bridge
+  similar-cases-report-docx.md + similar-cases-report-example.md 逐字节等值复制（原文无
+  强制重复询问段落，「未明确要求不出也不主动询问」纪律落 SKILL.md/worker）；仓库根
+  LICENSE 实读为 **AGPL-3.0**（施工单许可表写 MIT，按记录卡「动工前核实际许可证」以
+  实读为准登记，不得标宽许可）→ LICENSE.txt（仓库根 LICENSE 全文）+ NOTICE 原样随迁；
+  登记见该目录 SOURCE.md。
+- **packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py**（共享
+  modify，PROFILES/apply_profile/build_parser + 六新子命令）：A0059 编号模式（review-anchor
+  chatTools.ts:108-113 纪律移植，AGPL-3.0）/`<!-- pagebreak -->` 真实分页/表格补空具名报告；
+  A0060 legal-opinion profile+子命令（legal-reasoning legal_opinion.py，NONE；九节/缺节具名/不截断/
+  引用字面保护）；A0421 case-ref-filing profile+子命令（case-ref docx_filing.rs，
+  PolyForm-NC：Role 尺寸/A4 四边 2.54cm/HeaderInputs 页眉/PAGE+NUMPAGES 真实域/updateFields/
+  filing 叠加去圆点去分隔；只导出新文稿）；A0400 doc-bridge-report profile（doc-bridge 版式表 1:1，
+  AGPL-3.0：GB/T 版心/固定 28pt 行距/奇偶页码/摘引楷体/表头黑体）；A0992 format-audit/
+  format-normalize（doc-worker 九文件等价移植：六档数值 1:1/审计 findings/归一六步+护栏跳过/
+  四类伪清理+编号挂接/写盘前零改动断言，只证文本检查范围）；A0160 word-to-markdown
+  （docassemble pandoc.py 直转参数 `markdown_phpextra`/60s 超时/缺件具名
+  dependency_unavailable）。逐文件细目见 `packaging/assets-src/skills/legal_document_formatting/SOURCE.md`
+  「P02-W06 改动段」。
+- **packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py**（共享
+  modify，ensure_runtime 邻接段）：`ensure_pandoc()` 打包 Pandoc 探测（office-runtime/pandoc
+  受控目录 > JUSCITE_PANDOC > PATH；缺失/非零退出具名 dependency_unavailable 不产假成功）；
+  `dispatch` 对 `docx word-to-markdown` 注入 JUSCITE_PANDOC。
+- **packaging/assets-src/skills/legal_document_formatting/SKILL.md**（共享 modify）：编号模式/
+  显式签名分页说明（模型不再手写编号前缀；文字编号只是生成时序号，Word 原生编号可用
+  OnlyOffice 工具明确转换）、legal-opinion（质量分不显示为法律结论已核验）、case-ref-filing
+  （仅明示叠加/字体缺失展示替代）、doc-bridge-report（未请求 DOCX 不主动制造产物）、
+  format-audit/normalize（原件不覆盖/未选 cleanup 拒绝输出/零改动断言范围）、word-to-markdown
+  （学习的派生读面，与原件更新分别进行）六节 + 子命令/profile 清单同步。
+- **plugins/dsh-engine/docs/tools.js**（共享 modify，OPERATIONS/missingDocumentWorkerArgs）：
+  docx 白名单与必需参数守卫开放五个新派生操作（legal-opinion/case-ref-filing/format-audit/
+  format-normalize/word-to-markdown；仍同唯一工具名，接线依据=施工单 A0160「走 tools.js 同
+  worker 操作」+ A0160/A0992 记录卡 target_details「开放现 worker 派生转换操作」）。
+- **plugins/dsh-engine/docs/index.js**（共享 modify，apiRoute）：/documents/format-audit、
+  /documents/format-normalize、/documents/word-to-markdown 三条 exact 路由（走
+  documentSkillExecute 同 worker 操作；expected_revision 409；审计只读、归一出新副本原件不
+  覆盖返回改变字段清单；MD 派生读面不覆盖 DOCX；A0400/A0421 选定版式与可信署名数据经
+  args 显式传入）。
+- **plugins/dsh-engine/docs/client/docs-client.js**（共享 modify，模块级单函数）：
+  `updateDocumentFields({editor,save})`——native asc_UpdateFields(false)（asc_* 同
+  nativeApi 调用面，client/index.js decide 同款）成功后走现 save（expectedRevision CAS 由
+  调用方传入的 DocsPage 既有 save 承担）；dirty 按编辑稿快照或成功保存 revision 标记；
+  只新增此函数。
+- **plugins/dsh-engine/docs/package.json**（共享 modify，files）：追加
+  `upstream/doc-worker/main/services/documentFormat` 显式条目（upstream 整目录既有条目保留）；
+  doc-bridge reference 资产物理位于 packaging/assets-src（gen-assets-manifest 全树扫描随包分发，
+  非 docs npm 包 files 语义可达路径，不在 files 登记——施工单该行按资产面落实）。

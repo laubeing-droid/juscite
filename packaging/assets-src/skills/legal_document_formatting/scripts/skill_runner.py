@@ -288,6 +288,65 @@ def ensure_runtime() -> str:
     return str(python)
 
 
+def pandoc_candidates() -> list[Path]:
+    """打包 Pandoc 候选（P02-W06 A0160）：受控目录随包分发
+    ``<resources>/office-runtime/pandoc/pandoc[.exe]`` 优先，开发态退本机 PATH。
+    显式 ``JUSCITE_PANDOC`` 环境变量最优先（tests/上层注入用）。"""
+    candidates: list[Path] = []
+    explicit = os.environ.get("JUSCITE_PANDOC", "").strip()
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    binary = "pandoc.exe" if os.name == "nt" else "pandoc"
+    candidates.append(resources_root() / "office-runtime" / "pandoc" / binary)
+    which = shutil.which("pandoc")
+    if which:
+        candidates.append(Path(which))
+    return candidates
+
+
+def ensure_pandoc() -> str:
+    """Resolve a usable pandoc for derived Word→Markdown conversions.
+
+    Missing binary or non-zero ``--version`` is a named
+    ``dependency_unavailable`` error — the launcher never dispatches a
+    conversion it cannot honestly complete (no fake success files).
+    """
+    for candidate in pandoc_candidates():
+        if not candidate.is_file():
+            continue
+        try:
+            completed = subprocess.run(
+                [str(candidate), "--version"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except Exception:
+            continue
+        if completed.returncode == 0:
+            return str(candidate)
+        emit({
+            "status": "error",
+            "stage": "runtime",
+            "error": (
+                f"dependency_unavailable: pandoc at {candidate} exited {completed.returncode}: "
+                f"{(completed.stderr or completed.stdout)[-MAX_ERROR_CHARS:]}"
+            ),
+            "office_fallback_allowed": False,
+        }, 1)
+    emit({
+        "status": "error",
+        "stage": "runtime",
+        "error": (
+            "dependency_unavailable: pandoc not found (searched JUSCITE_PANDOC, "
+            "office-runtime/pandoc, PATH); Word→Markdown 派生转换不可用，不产假成功文件"
+        ),
+        "office_fallback_allowed": False,
+    }, 1)
+    raise AssertionError("unreachable")
+
+
 def worker_path(kind: str) -> Path:
     filenames = {
         "docx": "docx_worker.py",
@@ -313,6 +372,11 @@ def dispatch(kind: str, worker_args: list[str]) -> None:
     python = choose_bootstrap_python() if kind == "legacy" else ensure_runtime()
     worker = worker_path(kind)
     env = bundled_office_python_env(python) if is_bundled_office_python(python) else None
+    # P02-W06 A0160：Word→Markdown 派生转换依赖随包 Pandoc——分发前先探测
+    # 打包路径并把结果注入 worker 环境；缺失/非零退出具名失败，不派发假成功。
+    if kind == "docx" and worker_args and worker_args[0] == "word-to-markdown":
+        env = dict(env) if env is not None else dict(os.environ)
+        env["JUSCITE_PANDOC"] = ensure_pandoc()
     try:
         completed = subprocess.run(
             [python, str(worker), *worker_args],

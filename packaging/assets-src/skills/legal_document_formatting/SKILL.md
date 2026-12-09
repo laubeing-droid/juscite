@@ -47,7 +47,16 @@ description: Juscite 的 Word/DOCX、PDF 与 Excel/XLSX 确定性执行技能。
 }
 ```
 
-`outputPath` 的相对路径以当前线程工作区为基准。可选 profile 为 `legal-default`、`academic`、`litigation`。只有修改既有文件或高级操作才使用 `args`。
+`outputPath` 的相对路径以当前线程工作区为基准。可选 profile 为 `legal-default`、`academic`、`litigation`、`legal-opinion`、`case-ref-filing`、`doc-bridge-report`。只有修改既有文件或高级操作才使用 `args`。
+
+### 多级编号与签名分页（合同/协议类文稿）
+
+起草合同、协议等需要多级编号的文稿时，`from-markdown` 传 `"numbering": "contract"`（或 args `--numbering contract`）开启显式编号模式；开启后：
+
+- **模型不再手写编号前缀**——标题文本只写标题本身（如 `## 标的与价款`），不写 `## 1. 标的与价款`；首 `#` 题名与序言不编号，合同层级从 `##` 起由程序计数（`1.`、`1.1`、`1.1.1`、`1.1.1.1`，下级自动清零）。带前缀、空标题或跳级输入会被具名拒绝并要求修正，不会产出 `0.`、`0.1` 或 NaN。
+- **签名页独立**：签名栏前在 Markdown 里显式给一行 `<!-- pagebreak -->` 块标记，worker 写真实 Word 分页（`w:br type="page"`）；不靠模糊中文标题猜语义。
+- 文字编号只是生成时序号：Word 打开后新增中间标题不会自动重排；需要随插入重排时，使用者可在 OnlyOffice/Word 的原生编号工具里明确转换，worker 不假称文字编号已是 Word 动态编号。
+- 表格行列不齐时：短行自动补空、超长行保留全部数据并在结果 `table_reports` 里具名报告多出列/表头缺失，不静默截断实质内容。
 
 ## 法律文档语义 profile
 
@@ -136,7 +145,46 @@ worker 会优先使用可用的 LibreOffice/soffice headless 转为 `.docx/.xlsx
 
 ## 通用 DOCX
 
-`kind:"docx"` 支持 `inspect`、`normalize`、`page`、`from-markdown`、`replace`、`template-fill`。
+`kind:"docx"` 支持 `inspect`、`normalize`、`page`、`from-markdown`、`replace`、`template-fill`、`legal-opinion`、`case-ref-filing`、`format-audit`、`format-normalize`、`word-to-markdown`。
+
+### 法律意见书（`legal-opinion`）
+
+```json
+{ "kind": "docx", "operation": "legal-opinion", "args": ["--input", "意见书素材.json", "--output", "法律意见书.docx"] }
+```
+
+素材 JSON 固定九节（一、声明与依据 … 九、保留事项）按序出稿；缺节具名报告；中文标点归一只作用模型叙述，引用 URL/案号/小数/英文合同标识保持原字面；事实/分析条目全量保留不截断。返回的 `quality` 是结构/格式质量分（节序/标点/签发栏检查），**不得向用户显示为「法律结论已核验」**——事实、法源与法律正确性仍需律师核验。
+
+### 法院排版（`case-ref-filing`）
+
+```json
+{ "kind": "docx", "operation": "case-ref-filing",
+  "args": ["--input", "文书.md", "--output", "文书.docx",
+           "--law-firm", "律师事务所名", "--case-name", "案名", "--case-no", "案号"] }
+```
+
+仅用户明确选择该版式时使用（仅明示叠加，不宣称所有法院统一强制格式）。页眉只由可信署名数据组装；页脚「第 PAGE 页 / 共 NUMPAGES 页」为真实域，打开时刷新；只导出新文稿/派生稿，绝不重排覆盖原件 DOCX。方正小标宋简体/仿宋_GB2312 未安装时由查看器以替代字体显示，如实说明替代，不假称小标宋可用。
+
+### 类案检索报告 DOCX（`doc-bridge-report` profile）
+
+仅用户明确要求 DOCX 时用 `from-markdown` + `"profile": "doc-bridge-report"`（版式 reference 见 legal_research 技能 `references/doc-bridge/`）；未请求 DOCX 不主动制造产物。原文摘引用 `>` 段（楷体缩进样式）、缺口栏目保留并写明缺口、案例编号与分析一致、链接保持可点。
+
+### 格式检查与归一副本（`format-audit` / `format-normalize`）
+
+```json
+{ "kind": "docx", "operation": "format-audit", "args": ["--input", "文书.docx", "--format-profile", "contract"] }
+{ "kind": "docx", "operation": "format-normalize", "args": ["--input", "文书.docx", "--output", "文书-归一副本.docx", "--format-profile", "contract", "--scopes", "page,styles,body", "--cleanup", "fakeIndent,trailingSpace"] }
+```
+
+`--format-profile` 为六档规范档：`litigation`/`report`/`contract`/`evidence`/`academic`/`govdoc`。归一副本按文种各出一份、**原件不覆盖**（`--output` 不得等于 `--input`）；返回具体改变字段清单。只选 `--scopes page` 时不动正文与表格。`--cleanup` 只允许清单内清理项；未选 cleanup 而可见文本改变会被拒绝输出（不产半个文件）。零改动断言只证明文本检查范围内零变更，域更新/分页不在断言范围。
+
+### Word→Markdown（`word-to-markdown`）
+
+```json
+{ "kind": "docx", "operation": "word-to-markdown", "args": ["--input", "原件.docx", "--output", "读面.md"] }
+```
+
+**Word→MD 是学习的派生读面，与原件更新分别进行**：只作检索/模板学习文本，原表格/脚注/字段含义不借 MD 反写原件；MD 产物不覆盖 DOCX；结果带来源 DOCX 路径与 pandoc 版本。缺 Pandoc/转换非零退出/超时具名 `dependency_unavailable` 失败，不回空字段、不产假成功文件。
 
 已有 PPTX 的兼容检查/简单替换可以暂时使用 `kind:"pptx"` 的 `inspect`、`replace`；任何新建、重构风格或实质编辑都必须进入 `open-kimi-ppt`，生成可编辑 PPTD 项目并通过统一 runner 导出。
 

@@ -48,3 +48,73 @@
   来源复制，候选探测的来源登记见上方 legacy_office_worker.py 节。
 
 插件侧同包登记见 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P01-W12」节。
+
+## scripts/docx_worker.py、scripts/skill_runner.py、SKILL.md（P02-W06 改动段，2026-12-09）
+
+- docx_worker.py 为 Juscite 自有 worker（MIT 正本树）；本包按施工单第三节五步
+  扩展（全部挂现 build_parser，复用 PROFILES/apply_profile，不新增第二引擎）：
+  1. **A0059 编号模式/显式分页**：移植 review-anchor `backend/src/lib/chatTools.ts`
+     :108-113 编号纪律原句（AGPL-3.0 来源，只取确定性算法与提示纪律、非逐字
+     复制）——`--numbering contract` 显式编号模式：首 H1 题名不编号、H2 起程序
+     4 层计数/子层清零（1、1.1、1.1.1、1.1.1.1），模型不带文字编号前缀（带前
+     缀/跳级/越界/空标题具名拒绝，不产 0 或 NaN）；`<!-- pagebreak -->` 块写真
+     实 `w:br type="page"`；表格短行补空、超长行保全部数据并在
+     `table_reports` 具名报告。中文序号/现模板格式保原配置，不改 Times New Roman。
+  2. **A0060 legal-opinion profile 与子命令**：legal-reasoning
+     `backend/app/services/legal_opinion.py`（无许可文件 NONE，本地取证副本只读）
+     的 REQUIRED_SECTIONS/build_formal_legal_opinion/inspect_legal_opinion 复制
+     适配：九节顺序出稿、缺节具名、`inspect` 改按出现位置校验节序（修原仅标题
+     子串缺陷）、条目**全量保留不截断**（修原 `[:10]` 静默丢项）、
+     `normalize_opinion_narrative` 引用 URL/案号/小数/英文标识/引号段先摘出保护
+     （修原 normalise 破坏字面引用缺陷）；quality 附「不代表法律结论已核验」注明。
+  3. **A0421 case-ref-filing profile 与子命令**：case-ref
+     `src-tauri/src/docx_filing.rs`（PolyForm-Noncommercial-1.0.0，只取排版数据
+     与页眉页脚规则，不搬 Rust 二进制）——Role 尺寸（小标宋 16pt/黑体
+     15/14pt/仿宋_GB2312 14pt）、A4 四边 2.54cm、header/footer 1.25cm、1.5 倍
+     行距、首行缩进 2 字；HeaderInputs.lines 语义组页眉（律所 + 案名·案号），
+     页脚「第 PAGE 页 / 共 NUMPAGES 页」真实域（OxmlElement fldChar）+
+     settings `updateFields`；filing 叠加语义：无序列表去圆点、`---` 丢弃、
+     有序列表编号写进文本；只导出新文稿，绝不重排覆盖原件 DOCX；字体缺失在
+     `fonts.note` 展示具体替代，不假称小标宋可用。
+  4. **A0400 doc-bridge-report profile**：doc-bridge
+     `plugins/legal-research/legal-research/references/similar-cases-report-docx.md`
+     版式表 1:1（仓库 LICENSE 实为 AGPL-3.0，见 references/doc-bridge/SOURCE.md 登
+     记）——A4 上37/下35/左28/右26mm、标题小标宋二号 22pt 居中、一级黑体三号
+     16pt 顶格、二级楷体_GB2312 三号缩进、正文仿宋_GB2312 三号固定行距 28pt
+     （`line_spacing_pt`）、原文摘引楷体缩进样式、表格表头黑体四号、页码
+     「— PAGE —」宋体四号奇右偶左（evenAndOddHeaders + PAGE 真实域）；
+     「未明确要求不出也不主动询问」纪律入 SKILL.md（未请求 DOCX 不主动制造产物）。
+  5. **A0992 format-audit/format-normalize 子命令**：doc-worker
+     `juscite-doc-worker-261205-v1.3.7`（无许可文件 NONE）documentFormat 九文件等价
+     规则就近移植（原件整目录复制在
+     `plugins/dsh-engine/docs/upstream/doc-worker/main/services/documentFormat/`，
+     18 件逐字节等值，登记见该目录 SOURCE.md）——六档规范档数值/白名单/容差
+     1:1（FORMAT_PROFILES），审计 findings/summary/cleanupPreview 同语义；归一
+     六步（docDefaults 重写/全样式/全部件容器归一，修订段/复杂域段/嵌入对象
+     run 跳过并逐项报告）、四类伪清理（fakeIndent/trailingSpace/emptyParagraph/
+     fakeNumbering，手打编号转 Word 原生编号挂接）、写盘前零改动断言
+     （assertTextZeroChange 流式差异对齐移植，断言基准原件=docxZeroChange.shared.js
+     JS 原件）；只选 page 不动正文/表格；未选 cleanup 而可见文本改变拒绝输出
+     （不产半个文件）；断言只证文本检查范围（document.xml w:t 拼接），域更新/
+     分页不在范围（如实标注）。
+  6. **A0160 word-to-markdown 子命令**：docassemble `pandoc.py`（MIT，只引用参
+     数语义）word_to_markdown DOCX 直转参数 `--from=docx --to=markdown_phpextra`、
+     60s 超时、`\[$\]` 反转义；缺 Pandoc/非零退出/超时具名
+     `dependency_unavailable` 并删除半成品，不产假成功文件；MD 产物不覆盖 DOCX。
+- skill_runner.py：`ensure_pandoc()`（P02-W06 A0160）——打包 Pandoc 路径探测
+  （受控目录 `<resources>/office-runtime/pandoc/pandoc[.exe]` 随包分发 >
+  JUSCITE_PANDOC env > 开发态 PATH），缺失/非零退出具名
+  `dependency_unavailable`；`dispatch` 对 `docx word-to-markdown` 分发前注入
+  `JUSCITE_PANDOC`。其余 runtime 逻辑零改动。本机无 office-runtime 打包态时
+  走 PATH（2026-12-09 实测 pandoc 3.13 可用）；随包真实捆绑 pandoc 二进制的
+  stage 步骤不在本包文件清单内（剩余缺项，见施工记录回传）。
+- SKILL.md：新增「多级编号与签名分页」节（模型不再手写编号前缀/传编号模式与
+  显式签名分页参数/文字编号只是生成时序号、Word 原生编号可用 OnlyOffice 工具
+  明确转换）、「法律意见书」（质量分不显示为法律结论已核验）、「法院排版」、
+  「类案检索报告 DOCX」（未请求不主动制造产物）、「格式检查与归一副本」、
+  「Word→Markdown（学习的派生读面，与原件更新分别进行）」节；通用 DOCX 子命
+  令清单与 profile 列表同步补新条目。
+- 本目录其余文件（skill.json / requirements.txt / scripts 其余 worker /
+  references / agents / tests）：P02-W06 零触碰。
+
+插件侧同包登记见 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P02-W06」节。
