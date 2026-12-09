@@ -853,3 +853,375 @@ section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）
     await rig.close();
   }
 });
+
+section('P01-W13', '材料标注（区域图像服务与跨文档结构标注集）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { spawn } = await import('node:child_process');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const WORKER = join(repo, 'plugins', 'dsh-engine', 'docs', 'annotations-worker.py');
+  const INTAKE_WORKER = join(repo, 'plugins', 'dsh-engine', 'workspace', 'intake-document-worker.py');
+  // 随包 Office Python（同 workspace/intake-document.js officeRuntime() 优先级）。
+  const bundledPython = () => {
+    const supplied = process.env.JUSCITE_OFFICE_PYTHON;
+    if (supplied) return supplied;
+    const win = join(repo, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe');
+    if (existsSync(win)) return win;
+    const posix = join(repo, 'packaging', 'assets-src', 'office-runtime', 'python', 'bin', 'python3');
+    if (existsSync(posix)) return posix;
+    return process.platform === 'win32' ? 'py' : 'python3';
+  };
+  const PYTHON = bundledPython();
+  const readJson = (stdout) => {
+    const lines = String(stdout).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      try { const value = JSON.parse(lines[index]); if (value && typeof value === 'object') return value; } catch { /* 向前扫 */ }
+    }
+    return undefined;
+  };
+  const spawnInput = (args, stdinText, timeoutMs = 120_000) => new Promise((resolveResult) => {
+    const child = spawn(PYTHON, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { out += chunk; });
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on('error', () => { clearTimeout(timer); resolveResult(out); });
+    child.on('close', () => { clearTimeout(timer); resolveResult(out); });
+    child.stdin.end(stdinText);
+  });
+  // 合成 PDF：手写 xref（%PDF 头 + 每页 页/JPEG XObject(DCTDecode)/内容流 3 个对象）；
+  // /Rotate 90/270 与两种页尺寸（A4 竖、Letter 竖）。
+  const buildPdf = (pages) => {
+    const bodies = [];
+    const emit = (body) => bodies.push(Buffer.isBuffer(body) ? body : Buffer.from(body, 'binary'));
+    const kids = pages.map((_, index) => 3 + 3 * index);
+    emit('<< /Type /Catalog /Pages 2 0 R >>');
+    emit(`<< /Type /Pages /Kids [${kids.map((n) => `${n} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+    pages.forEach((page, index) => {
+      const imageObj = 3 + 3 * index + 1, contentObj = 3 + 3 * index + 2;
+      emit(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Rotate ${page.rotate}`
+        + ` /Resources << /XObject << /Im0 ${imageObj} 0 R >> >> /Contents ${contentObj} 0 R >>`);
+      emit(Buffer.concat([
+        Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${page.image.width} /Height ${page.image.height}`
+          + ` /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.image.jpeg.length} >>\nstream\n`, 'binary'),
+        page.image.jpeg,
+        Buffer.from('\nendstream', 'binary'),
+      ]));
+      const stream = `q ${page.width} 0 0 ${page.height} 0 0 cm /Im0 Do Q`;
+      emit(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    });
+    const chunks = [Buffer.from('%PDF-1.4\n', 'binary')];
+    const offsets = [];
+    let position = 9;
+    bodies.forEach((body, index) => {
+      offsets.push(position);
+      const head = Buffer.from(`${index + 1} 0 obj\n`, 'binary'), tail = Buffer.from('\nendobj\n', 'binary');
+      chunks.push(head, body, tail);
+      position += head.length + body.length + tail.length;
+    });
+    const xrefPosition = position;
+    chunks.push(Buffer.from(`xref\n0 ${bodies.length + 1}\n0000000000 65535 f \n`
+      + offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
+      + `trailer\n<< /Size ${bodies.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPosition}\n%%EOF\n`, 'binary'));
+    return Buffer.concat(chunks);
+  };
+  // 中文图文 JPEG：PIL 画中文 + 不对称色块（SimHei 缺失时回退系统其他 CJK 字体）。
+  const makeJpegs = (dir) => new Promise((resolveResult) => {
+    const code = [
+      'import json',
+      'from PIL import Image, ImageDraw, ImageFont',
+      'def make(path, title, mark):',
+      "    img = Image.new('RGB', (1180, 835), 'white')",
+      '    d = ImageDraw.Draw(img)',
+      "    d.rectangle([0, 0, 1179, 834], outline=(0, 0, 0), width=8)",
+      '    d.rectangle([24, 24, 150, 150], fill=mark)',
+      '    font = None',
+      "    for candidate in [r'C:\\Windows\\Fonts\\simhei.ttf', r'C:\\Windows\\Fonts\\msyh.ttc', r'C:\\Windows\\Fonts\\simsun.ttc']:",
+      '        try:',
+      '            font = ImageFont.truetype(candidate, 52)',
+      '            break',
+      '        except Exception:',
+      '            pass',
+      '    assert font is not None, "no CJK font"',
+      '    d.text((200, 88), title, fill=(10, 10, 10), font=font)',
+      '    d.line([60, 700, 1100, 700], fill=(0, 0, 0), width=5)',
+      "    img.save(path, 'JPEG', quality=92)",
+      "    return {'path': path, 'size': list(img.size), 'title': title}",
+      'print(json.dumps([make(path, title, mark) for path, title, mark in [(path1, t1, (200, 30, 30)), (path2, t2, (30, 60, 200))]]))',
+    ].join('\n');
+    const path1 = join(dir, 'page1.jpg'), path2 = join(dir, 'page2.jpg');
+    const prelude = `path1 = ${JSON.stringify(path1)}\nt1 = '合同编号：2026-001 第壹页 兹声明'\npath2 = ${JSON.stringify(path2)}\nt2 = '授权委托书 第二页 谨此确认'\n`;
+    const child = spawn(PYTHON, ['-X', 'utf8', '-c', prelude + code], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.on('error', () => resolveResult(undefined));
+    child.on('close', () => resolveResult(readJson(out)));
+  });
+  // 独立基准渲染（不经 worker）：pypdfium2 直渲 + 手写 pt→px 换算裁剪 → PNG base64。
+  const baselineRender = (source, page, bbox, dpi) => spawnInput(['-X', 'utf8', '-c', [
+    'import sys, json, base64, io',
+    'import pypdfium2 as pdfium',
+    'request = json.load(sys.stdin)',
+    'doc = pdfium.PdfDocument(request["source"])',
+    'pdf_page = doc[request["page"]]',
+    'image = pdf_page.render(scale=request["dpi"] / 72).to_pil()',
+    'width, height = pdf_page.get_size()',
+    'box = request.get("bbox")',
+    'if box:',
+    '    px = [int(box[0] * image.width / width), int(box[1] * image.height / height), int(box[2] * image.width / width), int(box[3] * image.height / height)]',
+    '    px = [max(0, min(px[0], image.width - 1)), max(0, min(px[1], image.height - 1)), max(px[0] + 1, min(px[2], image.width)), max(px[1] + 1, min(px[3], image.height))]',
+    '    image = image.crop(px)',
+    'buffer = io.BytesIO()',
+    "image.save(buffer, 'PNG')",
+    `print(json.dumps({'ok': True, 'png': base64.b64encode(buffer.getvalue()).decode('ascii'), 'width': image.width, 'height': image.height, 'page_width': width, 'page_height': height}))`,
+  ].join('\n')], JSON.stringify({ source, page, bbox: bbox ?? null, dpi }));
+
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'] });
+  const logs = [];
+  try {
+    const request = (path, body) => rig.request(path, body, 'docs');
+    const callWorker = (payload) => spawnInput(['-I', '-B', '-X', 'utf8', WORKER], JSON.stringify(payload));
+    const fixtureRoot = mkdtempSync(join(rig.root, 'w13-'));
+
+    /* ① 合成输入：含旋转页（90/270）与两种页尺寸的中文图文 PDF */
+    const jpegs = await makeJpegs(fixtureRoot);
+    assert.ok(Array.isArray(jpegs) && jpegs.length === 2, '合成中文图文 JPEG 生成（SimHei CJK 字体）');
+    assert.ok(jpegs[0].size[0] > 0 && jpegs[1].size[1] > 0, '中文页图像有效');
+    assert.ok(/合同编号：2026-001/.test(jpegs[0].title), '页一中文内容真实绘制');
+    const pageSpecs = [
+      { width: 595, height: 842, rotate: 90, image: { width: jpegs[0].size[0], height: jpegs[0].size[1], jpeg: readFileSync(jpegs[0].path) } },
+      { width: 612, height: 792, rotate: 270, image: { width: jpegs[1].size[0], height: jpegs[1].size[1], jpeg: readFileSync(jpegs[1].path) } },
+    ];
+    const pdfPath = join(fixtureRoot, 'rotated-sample.pdf');
+    writeFileSync(pdfPath, buildPdf(pageSpecs));
+    const pdf2Path = join(fixtureRoot, 'rotated-sample-rev2.pdf');
+    writeFileSync(pdf2Path, buildPdf(pageSpecs));
+    const workerFull = (source, page, dpi = 100) => callWorker({ source, page, dpi });
+    const workerRegion = (source, page, bbox, dpi = 100) => callWorker({ source, page, bbox, dpi });
+
+    /* 预期1：旋转/不同页尺寸下整页与边缘 10% 选区逐像素与 pypdfium2 直接渲染一致；中文页正常 */
+    const full1 = readJson(await workerFull(pdfPath, 1));
+    const base1 = readJson(await baselineRender(pdfPath, 0, null, 100));
+    assert.equal(full1?.ok, true, 'worker 页1（/Rotate 90）整页渲染成功');
+    assert.equal(full1.image_base64, base1.png, '页1（Rotate 90）整页 PNG 与 pypdfium2 直接渲染逐像素一致');
+    assert.equal(full1.source.rotation, 90, '页1 来源信息记录实际 rotation=90');
+    const full2 = readJson(await workerFull(pdfPath, 2));
+    const base2 = readJson(await baselineRender(pdfPath, 1, null, 100));
+    assert.equal(full2?.ok, true, 'worker 页2（/Rotate 270，Letter 尺寸）整页渲染成功');
+    assert.equal(full2.image_base64, base2.png, '页2（Rotate 270，612x792）整页 PNG 与直接渲染逐像素一致');
+    assert.equal(full2.source.rotation, 270, '页2 rotation=270 记录');
+    const round3 = (value) => Math.round(value * 1000) / 1000;
+    const edge1Box = [round3(base1.page_width * 0.9), round3(base1.page_height * 0.9), base1.page_width, base1.page_height];
+    const region1 = readJson(await workerRegion(pdfPath, 1, edge1Box));
+    const baseRegion1 = readJson(await baselineRender(pdfPath, 0, edge1Box, 100));
+    assert.equal(region1?.ok, true, '页1 边缘 10% 选区裁剪成功');
+    assert.equal(region1.image_base64, baseRegion1.png, '页1 边缘选区（Rotate 90 视图坐标）与直接渲染裁剪逐像素一致');
+    const edge2Box = [round3(base2.page_width * 0.9), round3(base2.page_height * 0.9), base2.page_width, base2.page_height];
+    const region2 = readJson(await workerRegion(pdfPath, 2, edge2Box));
+    const baseRegion2 = readJson(await baselineRender(pdfPath, 1, edge2Box, 100));
+    assert.equal(region2?.ok, true, '页2 边缘 10% 选区裁剪成功');
+    assert.equal(region2.image_base64, baseRegion2.png, '页2 边缘选区（Rotate 270 视图坐标）与直接渲染裁剪逐像素一致');
+    // bbox_dpi 通路：结构层 200dpi 像素坐标 → 与 pt 基准同一像素框
+    const px200Box = [680, 450, 842, 595];
+    const regionDpi = readJson(await callWorker({ source: pdfPath, page: 1, bbox: px200Box, bbox_dpi: 200, dpi: 100 }));
+    const baseDpi = readJson(await baselineRender(pdfPath, 0, px200Box.map((value) => value * 72 / 200), 100));
+    assert.equal(regionDpi.image_base64, baseDpi.png, 'bbox_dpi=200 像素坐标换算后与 pt 基准逐像素一致（OCR pages/blocks 坐标通路）');
+
+    /* ② 合成授权表：同一 PDF 加入两个事项（A/B 两行 documents 同 attachment） */
+    const docA = (await request('/documents/create', { title: '旋转样本.pdf（事项A）', caseId: 'case-A', attachmentPath: pdfPath })).body.document;
+    const docB = (await request('/documents/create', { title: '旋转样本.pdf（事项B）', caseId: 'case-B', attachmentPath: pdfPath })).body.document;
+    assert.ok(docA.id && docB.id && docA.revision === 1, '两事项各登记一行同原件文书（r1）');
+
+    /* 预期2：错误 revision/page/bbox 具名失败；无权限 403 不出字节 */
+    const badRevision = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id) + '&revision=99&page=1');
+    assert.equal(badRevision.status, 404);
+    assert.equal(badRevision.body.code, 'annotation_revision_not_found', '错误 revision 具名 annotation_revision_not_found');
+    assert.equal(badRevision.body.image_base64, undefined, '错误 revision 不出图字节');
+    const badPage = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id) + '&page=3');
+    assert.equal(badPage.status, 400);
+    assert.equal(badPage.body.reason, 'region_out_of_range', '页超界具名 region_out_of_range（400 契约码 validation_error）');
+    const badBbox = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id)
+      + '&page=1&bbox=' + encodeURIComponent(JSON.stringify(['x', 'y', 'z', 'w'])));
+    assert.equal(badBbox.status, 400);
+    assert.equal(badBbox.body.reason, 'region_out_of_range', '非数字 bbox 具名 region_out_of_range');
+    const outsideBbox = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id)
+      + '&page=1&bbox=' + encodeURIComponent(JSON.stringify([900, 700, 1000, 800])));
+    assert.equal(outsideBbox.status, 400);
+    assert.equal(outsideBbox.body.reason, 'region_out_of_range', '完全出页选区具名 region_out_of_range');
+    const noAccess = await request('/annotations/region-image?documentId=no-such-document&page=1');
+    assert.equal(noAccess.status, 403);
+    assert.equal(noAccess.body.code, 'annotation_forbidden', '无权限文书具名 403 annotation_forbidden');
+    assert.equal(noAccess.body.image_base64, undefined, '无权限请求不出字节');
+
+    /* 预期2b：无关联图返回空列表（与 render_failed 可区分） */
+    const emptyPage = await request('/annotations/list?documentId=' + encodeURIComponent(docA.id) + '&revision=1&page=2');
+    assert.ok(emptyPage.status === 200, 'emptyPage: ' + JSON.stringify(emptyPage.body));
+    assert.deepEqual(emptyPage.body.items, [], '无图注页关联列表为空（200，非 render_failed）');
+    const noBboxNote = await request('/annotations/create', { documentId: docA.id, page: 1, payload: { label: '无选区标记' } });
+    assert.equal(noBboxNote.body.ok, true, '无 bbox 用户注可登记');
+    const emptyImages = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id)
+      + '&revision=1&annotationId=' + encodeURIComponent(noBboxNote.body.annotation.annotation_id));
+    assert.ok(emptyImages.status === 200, 'emptyImages: ' + JSON.stringify(emptyImages.body));
+    assert.deepEqual(emptyImages.body.images, [], '无选区注 region-image 返回空 images 列表');
+    assert.equal(emptyImages.body.image_base64, undefined, '空列表分支不出字节（与 502 render_failed 分态）');
+
+    /* 预期3：②两事项各建用户注互查互不串；结构层跨事项共用 */
+    const noteA = await request('/annotations/create', { documentId: docA.id, page: 1, bbox: [40, 40, 300, 160], payload: { label: '事项A手注' } });
+    const noteB = await request('/annotations/create', { documentId: docB.id, page: 2, bbox: [50, 50, 260, 150], payload: { label: '事项B手注' } });
+    assert.equal(noteA.body.ok, true, '事项A建用户注成功');
+    assert.equal(noteB.body.ok, true, '事项B建用户注成功');
+    const listA = await request('/annotations/list?documentId=' + encodeURIComponent(docA.id) + '&revision=1');
+    const listB = await request('/annotations/list?documentId=' + encodeURIComponent(docB.id) + '&revision=1');
+    assert.ok(listA.body.items.some((row) => row.annotation_id === noteA.body.annotation.annotation_id), '事项A能读到自己的用户注');
+    assert.ok(!listA.body.items.some((row) => row.annotation_id === noteB.body.annotation.annotation_id), '事项A读不到事项B用户注（互不串）');
+    assert.ok(listB.body.items.some((row) => row.annotation_id === noteB.body.annotation.annotation_id), '事项B能读到自己的用户注');
+    assert.ok(!listB.body.items.some((row) => row.annotation_id === noteA.body.annotation.annotation_id), '事项B读不到事项A用户注');
+    const structRegister = await request('/annotations/create', { documentId: docA.id, revision: 1, kind: 'structure',
+      parserVersion: 'synthetic-parser/1', items: [
+        { annotationId: 'struct-1', page: 1, bbox: [200, 88, 900, 200] },
+        { annotationId: 'struct-2', page: 2, bbox: [60, 400, 500, 480] },
+      ] });
+    assert.equal(structRegister.body.ok, true, '结构层登记成功（解析版本 synthetic-parser/1）');
+    assert.equal(structRegister.body.created, 2, '结构层登记 2 条结构注');
+    const structB = await request('/annotations/list?documentId=' + encodeURIComponent(docB.id) + '&revision=1');
+    const sharedGroup = structB.body.structural.groups.find((group) => group.parser_version === 'synthetic-parser/1');
+    assert.ok(sharedGroup, '事项B看到同解析版本结构层（跨事项共用）');
+    assert.equal(sharedGroup.shared, true, '事项B的结构组标记 shared（只读投影）');
+    assert.ok(sharedGroup.items.some((row) => row.annotation_id === 'struct-1'), '事项B投影含 struct-1（同一解析字节）');
+    const structAReread = (await request('/annotations/list?documentId=' + encodeURIComponent(docA.id) + '&revision=1')).body.structural.groups
+      .find((group) => group.parser_version === 'synthetic-parser/1');
+    assert.equal(structAReread.shared, false, '事项A自己的结构组不标 shared');
+    const regionBShared = await request('/annotations/region-image?documentId=' + encodeURIComponent(docB.id)
+      + '&revision=1&annotationId=struct-1');
+    assert.ok(regionBShared.status === 200, 'regionBShared: ' + JSON.stringify(regionBShared.body));
+    assert.equal(regionBShared.body.source.parser_version, 'synthetic-parser/1', '事项B经共享投影取到 struct-1 区域图（沿当前事项授权）');
+
+    /* 预期3b：撤销事项A授权后不能读（403 不出字节），事项B不受影响 */
+    await request('/documents/delete', { id: docA.id });
+    const revokedA = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id)
+      + '&revision=1&annotationId=struct-1');
+    assert.equal(revokedA.status, 403);
+    assert.equal(revokedA.body.code, 'annotation_forbidden', '撤权后事项A区域图请求 403 annotation_forbidden');
+    assert.equal(revokedA.body.image_base64, undefined, '撤权后不出字节');
+    const stillB = await request('/annotations/region-image?documentId=' + encodeURIComponent(docB.id)
+      + '&revision=1&annotationId=struct-1');
+    assert.ok(stillB.status === 200, 'stillB: ' + JSON.stringify(stillB.body));
+    const restoredA = await request('/documents/restore', { id: docA.id });
+    assert.equal(restoredA.body.ok, true, '事项A恢复供后续断言');
+
+    /* 预期4：③修订版新解析层；旧版批注仍定位旧页；结构层不被普通标签覆盖 */
+    const rev2 = await request('/documents/update', { id: docA.id, attachmentPath: pdf2Path, expected_revision: 1 });
+    assert.equal(rev2.body.ok, true, '事项A替换原件生成新版本');
+    assert.equal(rev2.body.document.revision, 2, '替换后 revision=2');
+    const struct2Register = await request('/annotations/create', { documentId: docA.id, kind: 'structure',
+      parserVersion: 'synthetic-parser/2', items: [{ annotationId: 'struct-new', page: 1, bbox: [100, 100, 700, 300] }] });
+    assert.equal(struct2Register.body.ok, true, '新 revision 登记新解析层（synthetic-parser/2）');
+    const listR1 = await request('/annotations/list?documentId=' + encodeURIComponent(docA.id) + '&revision=1');
+    const oldGroup = listR1.body.structural.groups.find((group) => group.parser_version === 'synthetic-parser/1');
+    const newGroupOnR1 = listR1.body.structural.groups.find((group) => group.parser_version === 'synthetic-parser/2');
+    assert.ok(oldGroup && oldGroup.items.some((row) => row.annotation_id === 'struct-1'), '回旧版本仍见旧解析层 struct-1');
+    assert.ok(!newGroupOnR1, '旧版本不混入新解析层（新旧解析层隔离）');
+    const listR2 = await request('/annotations/list?documentId=' + encodeURIComponent(docA.id));
+    const newGroup = listR2.body.structural.groups.find((group) => group.parser_version === 'synthetic-parser/2');
+    assert.ok(newGroup && newGroup.items.some((row) => row.annotation_id === 'struct-new'), '当前版本见新解析层 struct-new');
+    assert.ok(!listR2.body.structural.groups.some((group) => group.parser_version === 'synthetic-parser/1'), '替换文件后当前版本不复用旧解析层（不共旧页坐标）');
+    const oldRegion = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id)
+      + '&revision=1&annotationId=struct-1');
+    assert.ok(oldRegion.status === 200, 'oldRegion: ' + JSON.stringify(oldRegion.body));
+    assert.equal(oldRegion.body.source.attachment, pdfPath, '旧版批注仍定位旧原件（r1 → 旧 attachment）');
+    const newRegion = await request('/annotations/region-image?documentId=' + encodeURIComponent(docA.id)
+      + '&annotationId=struct-new');
+    assert.equal(newRegion.body.source.attachment, pdf2Path, '新版批注定位新原件');
+    const overrideOld = await request('/annotations/create', { documentId: docA.id, revision: 1, page: 1, bbox: [0, 0, 10, 10],
+      annotationId: 'struct-1', payload: { label: '普通手工标签' } });
+    assert.equal(overrideOld.status, 409, '历史版本用户注只读（覆盖 r1 结构层的尝试被拒）');
+    const override = await request('/annotations/create', { documentId: docA.id, page: 1, bbox: [0, 0, 10, 10],
+      annotationId: 'struct-new', payload: { label: '普通手工标签' } });
+    assert.equal(override.status, 409);
+    assert.equal(override.body.code, 'annotation_structure_conflict', '普通手工标签覆盖当前版本结构层被具名拒绝');
+    const structBeforeOverride = (listR1.body.structural.groups.find((group) => group.parser_version === 'synthetic-parser/1'))
+      .items.find((row) => row.annotation_id === 'struct-1');
+    const r1AfterOverride = await request('/annotations/list?documentId=' + encodeURIComponent(docA.id) + '&revision=1');
+    const oldGroupAfter = r1AfterOverride.body.structural.groups.find((group) => group.parser_version === 'synthetic-parser/1');
+    assert.deepEqual(oldGroupAfter.items.find((row) => row.annotation_id === 'struct-1'), structBeforeOverride,
+      '覆盖尝试后结构行原样（不被普通标签覆盖）');
+
+    /* 预期2c：render_failed 与空列表分态——非 PDF 原件渲染失败具名 502 */
+    const fakePdf = join(fixtureRoot, 'not-a-pdf.pdf');
+    writeFileSync(fakePdf, '这不是 PDF，是合成文本原件。', 'utf8');
+    const fakeDoc = (await request('/documents/create', { title: '假PDF.pdf', attachmentPath: fakePdf })).body.document;
+    const renderFailed = await request('/annotations/region-image?documentId=' + encodeURIComponent(fakeDoc.id) + '&page=1');
+    assert.equal(renderFailed.status, 502);
+    assert.equal(renderFailed.body.code, 'render_failed', '非 PDF 原件渲染失败具名 render_failed（与空列表分态区分）');
+
+    /* agent 同授权入口：annotation_region_image 工具 */
+    const toolImage = await rig.tool('annotation_region_image', { document_id: docB.id, revision: 1, annotation_id: 'struct-1' }, 'juscite.bridge.juscite-docs');
+    assert.equal(toolImage?.ok, true, 'agent 工具 annotation_region_image 走同一授权入口取到区域图');
+    assert.ok(toolImage?.image_base64 && toolImage.source.parser_version === 'synthetic-parser/1', '工具返回来源解析版本（同 route 通路）');
+    let toolForbidden;
+    try { toolForbidden = await rig.tool('annotation_region_image', { document_id: 'no-such-document', page: 1 }, 'juscite.bridge.juscite-docs'); } catch (error) { toolForbidden = { thrown: String(error?.message || error) }; }
+    assert.ok(!toolForbidden.image_base64, 'agent 工具对无权文书拿不到图字节（同授权入口）');
+
+    /* worker 直连分态：页超界具名 + 坏原件 render_failed */
+    const outOfRange = readJson(await callWorker({ source: pdfPath, page: 5 }));
+    assert.equal(outOfRange?.ok, false, 'worker 页超界 ok=false');
+    assert.equal(outOfRange?.code, 'region_out_of_range', 'worker 页超界具名 region_out_of_range');
+    const badSource = readJson(await callWorker({ source: fakePdf, page: 1 }));
+    assert.equal(badSource?.code, 'render_failed', 'worker 对坏原件具名 render_failed');
+
+    /* intake-document-worker：pages/blocks 坐标透传 + parser_version 标注（worker 级注入 harness） */
+    const fakeTessdata = join(fixtureRoot, 'tessdata');
+    mkdirSync(fakeTessdata, { recursive: true });
+    writeFileSync(join(fakeTessdata, 'chi_sim.traineddata'), 'synthetic');
+    writeFileSync(join(fakeTessdata, 'eng.traineddata'), 'synthetic');
+    const intakeHarness = [
+      'import io, json, sys, types, importlib.util',
+      'request = {"source": ' + JSON.stringify(pdfPath) + ', "tessdata": ' + JSON.stringify(fakeTessdata) + ', "documentRoot": ' + JSON.stringify(join(repo, 'packaging', 'assets-src', 'marker')) + ', "executable": "synthetic"}',
+      'sys.stdin = io.StringIO(json.dumps(request))',
+      'router_mod = types.ModuleType("document.ocr.router")',
+      'package_mod = types.ModuleType("document")',
+      'ocr_mod = types.ModuleType("document.ocr")',
+      'class OCROutput:',
+      "    text = '第一页正文 第二页正文'",
+      "    engine = 'fakeeng'",
+      "    engine_version = '9.9'",
+      "    profile = 'browser_local'",
+      "    pages = [{'page_number': 1, 'width': 100, 'height': 200, 'blocks': [{'text': '第一页正文', 'bbox': [1, 2, 3, 4], 'confidence': 0.9}]}]",
+      'class OCRRouter:',
+      '    def process(self, source, profile_name=None):',
+      '        return OCROutput()',
+      'router_mod.OCRRouter = OCRRouter',
+      'sys.modules["document"] = package_mod',
+      'sys.modules["document.ocr"] = ocr_mod',
+      'sys.modules["document.ocr.router"] = router_mod',
+      'spec = importlib.util.spec_from_file_location("intake_worker", ' + JSON.stringify(INTAKE_WORKER) + ')',
+      'worker = importlib.util.module_from_spec(spec)',
+      'spec.loader.exec_module(worker)',
+    ].join('\n');
+    const intakeResult = readJson(await spawnInput(['-X', 'utf8', '-c', intakeHarness], ''));
+    assert.equal(intakeResult?.ok, true, 'intake worker 注入 harness 跑通（OCR 主流程未动）');
+    assert.ok(Array.isArray(intakeResult.pages_structure) && intakeResult.pages_structure[0].blocks[0].bbox[0] === 1, 'pages/blocks 坐标原样透传（结构层登记输入）');
+    assert.equal(intakeResult.parser_version, 'ocr-router/browser_local:fakeeng:9.9', '结果 JSON 追加 parser_version 标注（取现 router 自报版本）');
+    assert.equal(intakeResult.pages, 1, '原 pages 数量字段保持不变（不改 OCR 文本主流程）');
+
+    /* docs-client 页面区域图显示来源版本/页/区域 → 构建产物断言 */
+    const bundleRaw = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js'), 'utf8');
+    const bundle = bundleRaw.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    for (const needle of ['材料标注', 'annotations/list', 'annotations/create', 'annotations/region-image', '保存为用户注', '查看区域图', '来源 r', ' · 第 ', ' 页 · 选区 [', '选区 [', '结构标注集', '跨事项共享']) {
+      assert.ok(bundle.includes(needle), '构建产物含：' + needle);
+    }
+
+    logs.push('像素基准：页1(Rotate 90 A4)/页2(Rotate 270 Letter) 整页与边缘 10% 选区、bbox_dpi=200 通路均与 pypdfium2 直接渲染 PNG base64 全等；');
+    logs.push('授权矩阵：错误 revision 404/错误页与 bbox 400 region_out_of_range/无权与撤权 403 annotation_forbidden 均不出字节；render_failed 502 与空列表 200 分态；');
+    logs.push('版本隔离：替换原件 r2 登记新解析层，r1 仍定位旧原件旧解析层；结构层 409 拒绝普通标签覆盖；');
+    logs.push('not_run：Electron/EXE 端到端（文书页标注区实际点击框选）——桌面应用人工点击，硬红线不跑；docs-client 标注区以构建产物断言覆盖。');
+    console.log('P01-W13 证据：\n' + logs.join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

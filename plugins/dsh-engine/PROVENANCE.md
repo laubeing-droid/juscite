@@ -1325,3 +1325,40 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
   （含本包 pdf_worker.py/SKILL.md 与 P01-W11 起失同步的 legacy_office_worker.py、
   缺失的 review-worker.py 等）到 packaging/out/app-dir/resources/（构建产物，
   不入 git）。
+
+## docs 包 P01-W13 材料标注（区域图像服务与跨文档结构标注集，2026-12-09；来源=OpenContracts copy_adapt）
+
+来源：OpenContracts（MIT，20261206_克隆检出）。主项 A0371 页/region 缩放与 token 关联图规则取
+`opencontractserver/utils/pdf_token_extraction.py`（`_render_pdf_page`/`_crop_region_from_rendered_page`/
+`crop_image_from_pdf`）与 `llms/tools/image_tools.py`、`llms/tools/core_tools/page_images.py`；
+并入差异 A0390 结构分层/解析器版本参照 `annotations/models.py`（676 行 StructuralAnnotationSet、
+930 行 class Annotation）。原卡 Q4 来源线索 `config/urls.py:68`（AnnotationImagesView）未复制原文，
+仅作授权入口形态参照。适配不搬：content_hash/UUID 假 hash、is_public 共享即公开、duplicate 全克隆、
+Django/PG 层、catch-all 200 空假成功。来源许可 MIT；`docs/upstream/opencontracts/` 存仓库根 LICENSE
+全文（LICENSE.txt）与 SOURCE.md 登记表；packaging/THIRD-PARTY-NOTICES.md 为 gen-notices.mjs 生成面不手改。
+
+- **plugins/dsh-engine/docs/annotations-worker.py**（new，独立文件）：JSON stdin/stdout worker
+  （随包 office-runtime python；pypdfium2 按 /Rotate+CropBox 视图渲染、PIL 按 OpenContracts 原
+  pt→px 缩放+边界钳制规则裁剪；bbox 支持 pt 与 bbox_dpi 像素双单位；只渲染请求页）。具名分态：
+  坐标/页超界 region_out_of_range、渲染失败 render_failed；返回 PNG base64+来源页尺寸/rotation/dpi。
+- **plugins/dsh-engine/docs/annotations.js**（new，独立文件）：`mountAnnotations(ctx,{db,apiRoute,json,defineTool,docs})`
+  —— docs 同库新表 doc_annotations（kind user|structure；结构层 UNIQUE(document_id,revision,parser_version,annotation_id)）；
+  授权核验复用 docs.getDocument（撤权/不存在 403 annotation_forbidden 不出字节；错误 revision 404
+  annotation_revision_not_found）；路由 /annotations/{list,create,region-image}（400 具名分态放 reason
+  字段，code 遵 runtime #162 projectApiError 契约投影为 validation_error）；结构行 payload_json.attachment
+  + parser_version 为跨事项只读投影键（共享不可变解析行、访问沿当前文书授权、无 duplicate 克隆）；
+  工具 annotation_region_image 同授权入口。旧 revision 渲染源取 doc_versions 快照 attachment
+  （docx.js readBytes 同款惯例），替换原件新解析层不复用旧页坐标；用户注独立 sidecar 行不写结构层。
+- **plugins/dsh-engine/docs/index.js**（共享 modify，apply）：import mountAnnotations 并在
+  mountOcrPipeline 之后挂载（接线位沿 P01-W10/W11 同款惯例）。
+- **plugins/dsh-engine/docs/package.json**（共享 modify）：files 追加 annotations.js、annotations-worker.py。
+- **plugins/dsh-engine/docs/client/docs-client.js**（共享 modify，DocsPage）：材料标注区——页面图
+  （region-image 整页）框选保存用户注、区域图查看与来源定位（版本/页/区域/解析版本）、结构标注集
+  按 parser_version 分组（共享组标注）；撤权 403 只出具名错误不出字节。构建产物 client/index.js
+  由 build-dsh-client.mjs 生成（@juscite/dsh-docs/client），React 保持宿主 external。
+- **plugins/dsh-engine/workspace/intake-document-worker.py**（共享 modify，main 返回结构）：OCR 文本
+  主流程不动；结果 JSON 追加 pages_structure（OCRRouter pages/blocks 坐标原样透传）与 parser_version
+  （`ocr-router/<profile>:<engine>:<engine_version>`，取现 router 自报版本）。
+- **probes/absorb-P01.suite.mjs**（共享 modify，末段）：P01-W13 段 79 断言（合成旋转/双页尺寸中文
+  PDF 与 pypdfium2 直接渲染逐像素全等、授权矩阵、两事项结构共享/用户注隔离、新旧解析层隔离、
+  覆盖防护、render_failed/空列表分态、intake worker 注入 harness、产物 needle）。

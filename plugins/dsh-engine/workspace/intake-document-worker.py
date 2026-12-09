@@ -6,6 +6,11 @@ from pathlib import Path
 import sys
 
 
+def parserVersion(result):
+    # P01-W13 结构层：解析版本标注取现 OCRRouter 自报版本（profile:engine:engine_version）。
+    return 'ocr-router/%s:%s:%s' % (result.profile or 'default', result.engine or 'unknown', result.engine_version or '0')
+
+
 def main():
     request = json.load(sys.stdin)
     tessdata = Path(request['tessdata'])
@@ -26,7 +31,9 @@ def main():
         return {'ok': False, 'code': 'intake_ocr_empty', 'message': '本机OCR未识别到可用文字，请核对清晰度、方向和语言后重试；原文未替换'}
     if len(result.text) > 100000:
         return {'ok': False, 'code': 'intake_document_text_too_long', 'message': '提取文字超过10万字，请拆分文档后重试；原文未替换'}
-    return {'ok': True, 'text': result.text, 'engine': result.engine, 'pages': len(result.pages) or 1}
+    # P01-W13 结构层：OCR 文本主流程不动，仅追加 pages/blocks 坐标原样透传与解析版本标注。
+    return {'ok': True, 'text': result.text, 'engine': result.engine, 'pages': len(result.pages) or 1,
+            'pages_structure': result.pages, 'parser_version': parserVersion(result)}
 
 
 try:

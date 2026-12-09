@@ -74,6 +74,9 @@ import { mountTemplateStaging } from './template-staging.js'
 // OCR 管线作业面（P01-W10）：ocr_jobs 作业目录/状态表 + owned Python 子进程 +
 // /ocr/{engines,start,status,cancel,artifacts} 路由与 document_ocr_* 模型工具。
 import { mountOcrPipeline } from './ocr-pipeline.js'
+// 材料标注面（P01-W13）：doc_annotations 用户注/结构注分储 + /annotations/
+// {list,create,region-image} 路由与 annotation_region_image 模型工具。
+import { mountAnnotations } from './annotations.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2387,6 +2390,8 @@ export function apply(ctx, config) {
   mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })
   // P01-W10：OCR 管线作业面（接线位=mountDocx 之后，沿 P01-W11 同款惯例）。
   mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
+  // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。
+  mountAnnotations(ctx, { db, apiRoute, json, defineTool, docs })
   // P01-W10：Docling JSON 全要素导入（UI「导入 Docling JSON」入口；path 须先经
   // stage 落在受控 imports 目录内，走 executeDocsReview→review-worker 既有链）。
   apiRoute('/ocr/docling-import', ['POST'], async (request) => json(await docs.doclingImport(await request.json(), { signal: request.signal })))

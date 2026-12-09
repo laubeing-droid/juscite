@@ -172,6 +172,8 @@
     // P01-W12：PDF 导出动作（普通=编辑器 x2t 原链；PDF/A-2b/tagged=服务端
     // native-export 本机 LibreOffice 真分支）+ rendition 状态与失败重试。
     const [renditions, setRenditions] = useState([]), [pdfArchive, setPdfArchive] = useState({ pdfa: false, tagged: false })
+    // P01-W13：材料标注区——页面图框选保存用户注、区域图查看（来源版本/页/区域）、结构层按解析版本分组。
+    const [ann, setAnn] = useState({ page: 1, pageUrl: '', pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null })
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -352,6 +354,58 @@
       if (alive.current) setNotice('PDF 派生重试成功 · 版本 r' + result.revision + '（' + result.kind + '）')
     })
     const renditionLabel = kind => ({ 'pdf': '普通 PDF', 'pdf-a': 'PDF/A-2b', 'pdf-tagged': 'tagged PDF', 'pdf-a+tagged': 'PDF/A-2b+tagged', 'doc-source': '原 .doc 来源' }[kind] || kind)
+    // P01-W13：材料标注动作——整页底图→框选→保存用户注→查看区域图（来源版本/页/区域）；
+    // 结构层按解析版本分组展示；撤权（403）只显示具名错误不出字节。
+    const refreshAnnotations = async () => {
+      if (!documentRef.current) return
+      const result = await api('annotations/list?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setAnn(state => ({ ...state, items: result.items || [], structural: (result.structural && result.structural.groups) || [] }))
+    }
+    const round2 = value => Math.round(value * 100) / 100
+    const loadAnnotationPage = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('annotations/region-image?documentId=' + encodeURIComponent(documentRef.current.id) + '&page=' + ann.page)
+      if (alive.current) setAnn(state => ({ ...state, pageUrl: 'data:image/png;base64,' + result.image_base64, pageSource: result.source, region: null, box: null, boxPt: null }))
+      await refreshAnnotations()
+    })
+    const annotationPoint = (img, event) => {
+      const rect = img.getBoundingClientRect()
+      return { x: Math.min(Math.max(event.clientX - rect.left, 0), rect.width) / rect.width, y: Math.min(Math.max(event.clientY - rect.top, 0), rect.height) / rect.height }
+    }
+    const annotationMove = event => {
+      if (!ann.drawing) return
+      const point = annotationPoint(event.currentTarget, event)
+      const drawing = ann.drawing
+      setAnn(state => ({ ...state, box: { left: Math.min(drawing.x, point.x), top: Math.min(drawing.y, point.y), width: Math.abs(point.x - drawing.x), height: Math.abs(point.y - drawing.y) } }))
+    }
+    const annotationStart = event => {
+      const point = annotationPoint(event.currentTarget, event)
+      setAnn(state => ({ ...state, drawing: point, box: null, boxPt: null }))
+    }
+    const annotationEnd = event => {
+      if (!ann.drawing) return
+      const point = annotationPoint(event.currentTarget, event)
+      const drawing = ann.drawing
+      const source = ann.pageSource
+      const box = { left: Math.min(drawing.x, point.x), top: Math.min(drawing.y, point.y), width: Math.abs(point.x - drawing.x), height: Math.abs(point.y - drawing.y) }
+      const boxPt = source ? [round2(box.left * source.page_width), round2(box.top * source.page_height), round2((box.left + box.width) * source.page_width), round2((box.top + box.height) * source.page_height)] : null
+      setAnn(state => ({ ...state, drawing: null, box, boxPt }))
+    }
+    const saveUserNote = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (!ann.boxPt) throw new Error('先在页面图上框选一个区域')
+      const result = await api('annotations/create', { documentId: documentRef.current.id, page: ann.page, bbox: ann.boxPt })
+      await refreshAnnotations()
+      if (alive.current) setNotice('已保存用户注 ' + result.annotation.annotation_id + ' · 版本 r' + result.annotation.revision + ' · 选区 ' + JSON.stringify(result.annotation.bbox))
+    })
+    const viewRegionImage = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('annotations/region-image?documentId=' + encodeURIComponent(documentRef.current.id)
+        + '&revision=' + row.revision + '&annotationId=' + encodeURIComponent(row.annotation_id))
+      if (alive.current) setAnn(state => ({ ...state, region: result.images ? { empty: true, row } : { url: 'data:image/png;base64,' + result.image_base64, source: result.source } }))
+    })
+    const regionLocator = source => source ? '来源 r' + source.revision + ' · 第 ' + source.page + ' 页 · 选区 [' + (source.bbox || []).join(', ') + ']'
+      + (source.parser_version ? ' · 解析 ' + source.parser_version : ' · 用户注') : ''
     const button = (text, callback, props = {}) => h('button', { type: 'button', disabled: busy, onClick: callback, ...props }, text)
     const before = row => row.deletedText ?? row.replacement?.deleted?.excerpt ?? ''
     const after = row => row.insertedText ?? row.replacement?.inserted?.excerpt ?? ''
@@ -458,6 +512,37 @@
           h('div', { className: 'jd-actions' },
             row.status === 'ok' && row.kind !== 'doc-source' && button('下载 PDF', () => downloadRendition(row)),
             row.status !== 'ok' && row.kind !== 'doc-source' && button('重试', () => retryRendition(row)))))),
+      // P01-W13：材料标注区——页面图框选保存用户注、区域图查看（来源版本/页/区域）、
+      // 结构标注集按解析版本分组；撤权（403）只显示具名错误，不出字节。
+      h('section', { className: 'jd-stage', 'aria-label': '材料标注' },
+        h('div', { className: 'jd-stage-head' }, h('h2', null, '材料标注'),
+          h('p', { className: 'jd-muted' }, '加载页面图后框选区域保存用户注；点开标注查看服务端裁出的区域图与来源定位（版本/页/区域）；结构标注集按解析版本分组展示。'),
+          h('div', { className: 'jd-actions' },
+            h('input', { type: 'number', min: 1, value: ann.page, disabled: busy || !current, 'aria-label': '页码', style: { width: 64 }, onChange: event => setAnn(state => ({ ...state, page: Number(event.target.value) || 1 })) }),
+            button('加载页面图', () => loadAnnotationPage(), { disabled: busy || !current }))),
+        ann.pageUrl && h('div', { className: 'jd-annotation-page' },
+          h('div', { className: 'jd-annotation-canvas' },
+            h('img', { src: ann.pageUrl, alt: '文书页面图', draggable: false,
+              onMouseDown: annotationStart, onMouseMove: annotationMove, onMouseUp: annotationEnd }),
+            ann.box && h('div', { className: 'jd-annotation-box', style: { left: (ann.box.left * 100) + '%', top: (ann.box.top * 100) + '%', width: (ann.box.width * 100) + '%', height: (ann.box.height * 100) + '%' } })),
+          h('div', { className: 'jd-actions' },
+            button('保存为用户注', () => saveUserNote(), { disabled: busy || !ann.boxPt }),
+            ann.boxPt && h('small', { className: 'jd-muted' }, '选区(pt)：[' + ann.boxPt.join(', ') + ']'))),
+        ann.region && h('div', { className: 'jd-annotation-region' },
+          ann.region.empty
+            ? h('p', { className: 'jd-muted' }, '该注没有关联区域图。')
+            : h('div', null, h('img', { src: ann.region.url, alt: '标注区域图' }), h('p', { className: 'jd-muted' }, regionLocator(ann.region.source)))),
+        h('h2', null, '用户注 ', h('span', null, ann.items.length)),
+        !ann.items.length && h('p', { className: 'jd-muted' }, '当前文书还没有用户注。'),
+        ann.items.map(row => h('article', { className: 'jd-change', key: row.id },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, row.annotation_id), h('span', null, 'r' + row.revision + ' · 第 ' + row.page + ' 页')),
+          h('p', { className: 'jd-muted' }, '选区 [' + (row.bbox || []).join(', ') + ']'),
+          h('div', { className: 'jd-actions' }, button('查看区域图', () => viewRegionImage(row))))),
+        h('h2', null, '结构标注集 ', h('span', null, ann.structural.length)),
+        !ann.structural.length && h('p', { className: 'jd-muted' }, '还没有结构标注层（解析登记后按解析版本分组展示）。'),
+        ann.structural.map(group => h('details', { key: group.parser_version || 'default' },
+          h('summary', null, (group.parser_version || '(未标版本)') + (group.shared ? '（跨事项共享）' : '') + ' · ' + group.items.length + ' 项'),
+          group.items.map(row => h('p', { className: 'jd-muted', key: row.id }, '第 ' + row.page + ' 页 · ' + row.annotation_id + ' · 选区 [' + (row.bbox || []).join(', ') + ']'))))),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
@@ -473,7 +558,7 @@
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
-  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}`
+  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
   export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
