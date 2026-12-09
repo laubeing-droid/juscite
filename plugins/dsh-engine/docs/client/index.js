@@ -351,6 +351,81 @@ function renderTranslationPanel({ busy, hasCurrent, trans, onTrans, onTranslate,
     )
   );
 }
+function renderReviewDeliveryPanel({ busy, hasCurrent, form, onForm, onSnapshot, onRegister, onReconcile, onSend, deliveries, reconcileResult }) {
+  const kindLabel = (row) => ({ "stakeholder-summary": "\u53D7\u4F17\u6458\u8981", "written-consent": "\u4E66\u9762\u51B3\u8BAE", "board-minutes": "\u8463\u4E8B\u4F1A\u7EAA\u8981", "plain-language-explanation": "\u767D\u8BDD\u89E3\u91CA" })[row.kind] || row.kind;
+  const statusLabel = (row) => ({ draft: "\u8349\u7A3F", pending_signature: "\u5F85\u7B7E", registered: "\u5DF2\u767B\u8BB0", sent: "\u5DF2\u53D1\u9001" })[row.status] || row.status;
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u6587\u4E66\u4EA4\u4ED8" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u6587\u4E66\u4EA4\u4ED8"),
+      h("p", { className: "jd-muted" }, "\u6458\u8981/\u51B3\u8BAE/\u7EAA\u8981\u6309\u53D7\u4F17\u51FA\u7A3F\uFF0C\u957F\u5EA6\u4E0E\u6536\u4EF6\u4EBA\u6838\u9500\u901A\u8FC7\u540E\u767B\u8BB0\u4EA4\u4ED8\uFF1B\u8349\u7A3F\u4E0D\u663E\u793A\u5DF2\u53D1\u9001\uFF0C\u672A\u771F\u5B9E\u767B\u8BB0\u4E0D\u5199 tracked\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h(
+          "select",
+          { value: form.kind, disabled: busy || !hasCurrent, "aria-label": "\u4EA4\u4ED8\u7C7B\u578B", onChange: (event) => onForm({ ...form, kind: event.target.value }) },
+          [["stakeholder-summary", "\u53D7\u4F17\u6458\u8981"], ["written-consent", "\u4E66\u9762\u51B3\u8BAE"], ["board-minutes", "\u8463\u4E8B\u4F1A\u7EAA\u8981"]].map(([value, label]) => h("option", { value, key: value }, label))
+        ),
+        h("input", { type: "text", value: form.audience, disabled: busy || !hasCurrent, placeholder: "\u53D7\u4F17/\u4F1A\u8BAE/\u51B3\u8BAE\u7F3A\u9879\uFF08\u5FC5\u586B\uFF09", "aria-label": "\u53D7\u4F17", onChange: (event) => onForm({ ...form, audience: event.target.value }) }),
+        h(
+          "select",
+          { value: form.channel, disabled: busy || !hasCurrent, "aria-label": "\u6E20\u9053", onChange: (event) => onForm({ ...form, channel: event.target.value }) },
+          [["email", "email\uFF08<200 \u8BCD\uFF09"], ["slack", "Slack\uFF08<150 \u8BCD\uFF09"]].map(([value, label]) => h("option", { value, key: value }, label))
+        ),
+        h("button", { type: "button", disabled: busy || !hasCurrent || form.audience.trim() === "", onClick: onSnapshot }, "\u4FDD\u5B58\u8349\u7A3F\u5FEB\u7167")
+      )
+    ),
+    !hasCurrent && h("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u6587\u4E66\u518D\u4FDD\u5B58\u4EA4\u4ED8\u5FEB\u7167\uFF08\u5FEB\u7167\u767B\u8BB0\u6765\u6E90\u6587\u4E66\u4E0E\u7248\u672C\uFF09\u3002"),
+    form.text !== void 0 && h("textarea", { value: form.text, rows: 3, disabled: busy || !hasCurrent, "aria-label": "\u6E05\u6D01\u7A3F\u6587\u672C\uFF08\u767B\u8BB0\u524D\u5FC5\u586B\uFF09", placeholder: "\u6E05\u6D01\u7A3F\u6587\u672C\uFF08\u6A21\u578B\u4F1A\u8BDD\u4EA7\u51FA\u540E\u7C98\u8D34\uFF1B\u5185\u90E8\u8BF4\u660E\u53E6\u5B58\u4E0D\u5916\u53D1\uFF09", style: { width: "100%", font: "inherit" }, onChange: (event) => onForm({ ...form, text: event.target.value }) }),
+    reconcileResult && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u957F\u5EA6\u6838\u9500\uFF1A" + reconcileResult.length.words + "/" + reconcileResult.length.cap + "\uFF08" + (reconcileResult.length.pass ? "\u8FC7" : "\u62D2") + "\uFF09 \xB7 \u6536\u4EF6\u4EBA\uFF1A" + (reconcileResult.recipients.complete ? "\u9F50" : "\u7F3A " + reconcileResult.recipients.missing.join("\u3001")) + " \xB7 \u53EF\u5199 tracked\uFF1A" + (reconcileResult.canClaimTracked ? "\u662F" : "\u5426\uFF08\u672A\u771F\u5B9E\u767B\u8BB0\u6216\u6536\u4EF6\u4EBA\u672A\u9F50\uFF09")),
+      reconcileResult.unverified.map((row, index) => h("p", { className: "jd-error", key: index }, row))
+    ),
+    h("h2", null, "\u4EA4\u4ED8\u8BB0\u5F55 ", h("span", null, deliveries.length)),
+    !deliveries.length && h("p", { className: "jd-muted" }, "\u5F53\u524D\u6587\u4E66\u8FD8\u6CA1\u6709\u4EA4\u4ED8\u8BB0\u5F55\u3002"),
+    deliveries.map((row) => h(
+      "article",
+      { className: "jd-change", key: row.id },
+      h("div", { className: "jd-change-meta" }, h("strong", null, kindLabel(row) + " \xB7 " + row.audience), h("span", null, statusLabel(row) + " \xB7 \u957F\u5EA6 " + row.length.words + "/" + row.length.cap + (row.length.pass ? " \u8FC7" : " \u62D2"))),
+      h("p", { className: "jd-muted" }, "\u6765\u6E90 " + row.source_of + (row.gate ? " \xB7 \u95F8 " + row.gate : "") + (row.document_id ? " \xB7 \u4EA4\u4ED8\u6587\u4E66 " + row.document_id : "") + (row.sent_evidence ? " \xB7 \u8BC1\u636E " + row.sent_evidence : "")),
+      h(
+        "div",
+        { className: "jd-actions" },
+        row.status === "draft" && h("button", { type: "button", disabled: busy, onClick: () => onRegister("pending", row) }, "\u8F6C\u5F85\u7B7E"),
+        (row.status === "draft" || row.status === "pending_signature") && h("button", { type: "button", disabled: busy, onClick: () => onRegister("register", row) }, "\u767B\u8BB0\u4EA4\u4ED8"),
+        row.status === "registered" && h("button", { type: "button", disabled: busy, onClick: () => onSend(row) }, "\u6807\u8BB0\u5DF2\u53D1\u9001"),
+        h("button", { type: "button", disabled: busy, onClick: () => onReconcile(row) }, "\u6838\u9500")
+      )
+    ))
+  );
+}
+function renderPlainLanguageAction({ busy, hasCurrent, plain, onPlain, onExplain }) {
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u767D\u8BDD\u89E3\u91CA" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u767D\u8BDD\u89E3\u91CA\uFF08\u6D3E\u751F\uFF09"),
+      h("p", { className: "jd-muted" }, "\u9009\u5B9A\u53D7\u4F17\u4E0E\u6587\u672C\u8D70\u73B0\u65B9\u6CD5\u4FA7\u4F1A\u8BDD\u4EA7\u51FA\u89E3\u91CA\uFF1B\u4FDD\u6301\u4E49\u52A1\u5F3A\u5EA6\u4E0E\u671F\u9650\uFF0C\u4E0D\u56E0\u7B80\u5316\u5220\u4F8B\u5916\uFF1B\u767B\u8BB0\u4E3A\u6D3E\u751F\u6587\u6863\uFF0C\u539F\u4EF6\uFF08canonical\uFF09\u4E0D\u6539\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("input", { type: "text", value: plain.audience, disabled: busy || !hasCurrent, placeholder: "\u53D7\u4F17\uFF08\u53EF\u9009\uFF0C\u5165\u6D3E\u751F\u6587\u6863\u6807\u9898\uFF09", "aria-label": "\u767D\u8BDD\u89E3\u91CA\u53D7\u4F17", onChange: (event) => onPlain({ ...plain, audience: event.target.value }) }),
+        h("button", { type: "button", disabled: busy || !hasCurrent || plain.explanation.trim() === "", onClick: onExplain }, "\u767B\u8BB0\u6D3E\u751F\u6587\u6863")
+      )
+    ),
+    !hasCurrent && h("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u539F\u4EF6\u518D\u767B\u8BB0\u6D3E\u751F\u89E3\u91CA\uFF08\u767B\u8BB0\u65F6\u8BB0\u5F55\u6765\u6E90 revision\uFF09\u3002"),
+    h("textarea", { value: plain.explanation, rows: 3, disabled: busy || !hasCurrent, "aria-label": "\u767D\u8BDD\u89E3\u91CA\u6587\u672C", placeholder: "\u89E3\u91CA\u6587\u672C\uFF08\u6A21\u578B\u4F1A\u8BDD\u4EA7\u51FA\u540E\u7C98\u8D34\uFF1B\u53D6\u4E0D\u5230\u6761\u6587\u539F\u6587\u65F6\u6807\u5F85\u6838\uFF0C\u4E0D\u51ED\u8BB0\u5FC6\u8865\u5185\u5BB9\uFF09", style: { width: "100%", font: "inherit" }, onChange: (event) => onPlain({ ...plain, explanation: event.target.value }) }),
+    plain.result && h("p", { className: "jd-muted" }, "\u6D3E\u751F\u6587\u6863 " + plain.result.derivedId + " \xB7 \u539F\u4EF6 " + plain.result.canonicalId + "@r" + plain.result.canonicalRevision + " \u672A\u6539\u52A8")
+  );
+}
 function DocsPage({ onAskAgent } = {}) {
   const [agentRequest, setAgentRequest] = useState("");
   const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(""), [current, setCurrent] = useState(null);
@@ -366,6 +441,8 @@ function DocsPage({ onAskAgent } = {}) {
   const [ann, setAnn] = useState({ page: 1, pageUrl: "", pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null });
   const [copyForm, setCopyForm] = useState({ sourceId: "", count: 1, name: "" }), [copyResult, setCopyResult] = useState(null);
   const [trans, setTrans] = useState({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
+  const [deliveryForm, setDeliveryForm] = useState({ kind: "stakeholder-summary", audience: "", channel: "email", text: "" }), [deliveries, setDeliveries] = useState([]), [reconcileResult, setReconcileResult] = useState(null);
+  const [plain, setPlain] = useState({ audience: "", explanation: "", result: null });
   const [downloadAs, setDownloadAs] = useState("");
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
@@ -452,6 +529,47 @@ function DocsPage({ onAskAgent } = {}) {
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
     if (alive.current) setNotice("\u5DF2\u5355\u72EC\u5BFC\u51FA\u5DF2\u786E\u8BA4 " + result.confirmed_count + "/" + result.total + " \u6BB5\uFF08\u8F85\u52A9\u7A3F\uFF0C\u539F DOCX \u672A\u6539\u52A8\uFF09");
   });
+  const refreshDeliveries = async () => {
+    if (!documentRef.current) return;
+    const result = await api("review-deliveries?review_id=" + encodeURIComponent(documentRef.current.id));
+    if (alive.current) {
+      setDeliveries(result.items || []);
+      setReconcileResult(null);
+    }
+  };
+  const snapshotDelivery = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const body = { review_id: documentRef.current.id, revision: documentRef.current.revision, kind: deliveryForm.kind, audience: deliveryForm.audience.trim(), channel: deliveryForm.channel };
+    if (deliveryForm.text.trim() !== "") body.clean_copy = deliveryForm.text;
+    const result = await api("review-deliveries/snapshot", body);
+    await refreshDeliveries();
+    if (alive.current) setNotice("\u5DF2\u4FDD\u5B58\u4EA4\u4ED8\u8349\u7A3F\u5FEB\u7167 \xB7 " + result.delivery.id + " \xB7 \u957F\u5EA6 " + result.length.words + "/" + result.length.cap + (result.length.pass ? " \u8FC7" : " \u62D2"));
+  });
+  const registerDelivery = (mode2, row) => act(async () => {
+    const result = mode2 === "pending" ? await api("review-deliveries/sign-pending", { id: row.id }) : await api("review-deliveries/register", { id: row.id, expected_revision: row.review_revision });
+    await refreshDeliveries();
+    if (alive.current) setNotice(mode2 === "pending" ? "\u5DF2\u8F6C\u5F85\u7B7E\uFF08\u672A\u6536\u7B7E\u5B57\u4ECD\u662F\u8349\u7A3F/\u5F85\u7B7E\uFF09\xB7 " + row.id : "\u5DF2\u767B\u8BB0\u4EA4\u4ED8\uFF08artifact_role=deliverable\uFF09\xB7 " + (result.document ? result.document.id : row.id));
+  });
+  const reconcileDelivery = (row) => act(async () => {
+    const result = await api("review-deliveries/reconcile", { id: row.id });
+    if (alive.current) setReconcileResult(result);
+  });
+  const sendDelivery = (row) => act(async () => {
+    const evidence = prompt("\u53D1\u9001\u8BC1\u636E\u6CE8\u8BB0\uFF08\u5982 SMTP message id / \u56DE\u6267\u7F16\u53F7\uFF1B\u65E0\u8BC1\u636E\u4E0D\u5199\u5DF2\u53D1\u9001\uFF09") || "";
+    if (evidence.trim() === "") throw new Error("\u7F3A\u5C11\u53D1\u9001\u8BC1\u636E\u6CE8\u8BB0\uFF1A\u672A\u771F\u5B9E\u53D1\u9001\u4E0D\u5199\u5DF2\u53D1\u9001");
+    const result = await api("review-deliveries/send", { id: row.id, evidence: evidence.trim() });
+    await refreshDeliveries();
+    if (alive.current) setNotice("\u5DF2\u6807\u8BB0\u5DF2\u53D1\u9001\uFF08\u4E0D\u542B\u9001\u8FBE\u8BED\u4E49\uFF09\xB7 " + result.delivery.id);
+  });
+  const registerPlainLanguage = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u539F\u4EF6");
+    const body = { document_id: documentRef.current.id, revision: documentRef.current.revision, explanation: plain.explanation };
+    if (plain.audience.trim() !== "") body.title = (documentRef.current.title || "\u6587\u4E66") + " \u767D\u8BDD\u89E3\u91CA\uFF08" + plain.audience.trim() + "\uFF09";
+    const result = await api("review-deliveries/plain-language", body);
+    await refresh();
+    if (alive.current) setPlain((state) => ({ ...state, result: { derivedId: result.derived.id, canonicalId: result.canonical.id, canonicalRevision: result.canonical.revision } }));
+    if (alive.current) setNotice("\u5DF2\u767B\u8BB0\u767D\u8BDD\u89E3\u91CA\u6D3E\u751F\u6587\u6863 \xB7 \u539F\u4EF6 r" + result.canonical.revision + " \u672A\u6539\u52A8 \xB7 " + result.derived.id);
+  });
   async function save() {
     if (!editor.current || !documentRef.current) return;
     if (savePromise.current) return savePromise.current;
@@ -510,6 +628,8 @@ function DocsPage({ onAskAgent } = {}) {
     setMode("editing");
     setNotice(sourceNote);
     refreshRenditions().catch(() => {
+    });
+    refreshDeliveries().catch(() => {
     });
   }
   async function saveAsCopy() {
@@ -1067,6 +1187,9 @@ function DocsPage({ onAskAgent } = {}) {
     // P02-W54：模板副本起草（源只读、占位清单）与按段翻译草稿（辅助、逐段确认）两区块。
     renderCopyTemplateDialog({ documents, busy, form: copyForm, onForm: setCopyForm, onCopy: () => act(copyTemplate), result: copyResult }),
     renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: (value) => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
+    // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
+    renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode2, row) => act(() => registerDelivery(mode2, row)), onReconcile: (row) => act(() => reconcileDelivery(row)), onSend: (row) => act(() => sendDelivery(row)), deliveries, reconcileResult }),
+    renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
     h(
       "div",
       { className: "jd-workspace" },
@@ -1100,7 +1223,7 @@ function DocsPage({ onAskAgent } = {}) {
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

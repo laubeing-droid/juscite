@@ -1454,3 +1454,211 @@ section('P02-W54', '模板副本与文书版本登记（copy-template 源只读/
     catch (cleanup) { console.log('P02-W54 cleanup deferred (' + cleanup.code + '): ' + work); }
   }
 });
+
+// P02-W09 公司文书起草技能资产 + 同一文书交付面。技能资产关键节用 py -c 读 SKILL.md 断言
+// （检查入口口径）；副本起草复用 P02-W54 copy-template 路由与 deliverable 角色登记（同组
+// 既有段固定回归）；摘要核销 node 直调 review-delivery.js（200/199、149/150 边界）。
+section('P02-W09', '公司文书起草技能资产与同一文书交付面（方法关键节/模板字节只读/长度收件人核销/交付状态机/白话派生不反写 canonical）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createHash } = await import('node:crypto');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { rmSync: rmTree } = await import('node:fs');
+  const SKILLS = join(repo, 'packaging', 'assets-src', 'skills');
+  const sha = value => createHash('sha256').update(value).digest('hex');
+
+  // 一、技能资产方法全文关键节（py -c 读 SKILL.md，检查入口口径；合成材料）。
+  const pyCheck = spawnSync('py', ['-X', 'utf8', '-c', `
+import io, sys
+SKILLS = r'''__SKILLS__'''
+checks = {
+  'msa-draft/SKILL.md': [
+    'Adapt a working copy of', 'Complete-coverage gate', 'complete conditional options',
+    'SaaS-only and no services obligation remains elsewhere',
+    'POST /api/juscite-docs/documents/copy-template', 'docx_edit'],
+  'dpa-draft/SKILL.md': [
+    'Do not add jurisdictions merely because the template offers them',
+    'requires checking all definitions, precedence clauses, liability',
+    'POST /api/juscite-docs/documents/copy-template', 'docx_edit', 'Module 2'],
+  'design-partner-draft/SKILL.md': [
+    'Do not use this skill for a short trial whose primary purpose is a go/no-go evaluation',
+    'Put complete conditional alternatives in the decision',
+    'POST /api/juscite-docs/documents/copy-template', 'docx_edit'],
+  'claude-commercial-stakeholder-summary/SKILL.md': [
+    '**Under 200 words total.**', 'keep it under 150 words', 'Outputs 五分支约定',
+    'Verify tracker entries before asserting them', 'Escalation-fan-out reconciliation',
+    'review-deliveries/get'],
+  'claude-corporate-written-consent/SKILL.md': [
+    'Major action + urgency = stop', 'No-precedent hard stop', 'Consequential-action gate',
+    'Board & Secretary 配置结构', 'ready-to-send'],
+  'claude-corporate-board-minutes/SKILL.md': [
+    '[PLACEHOLDER', 'ask directly', 'Consequential-action gate', 'REVIEW CHECKLIST',
+    'Board & Secretary 配置结构'],
+  'plain-language-explanation/SKILL.md': [
+    'selkeämpi, ei väärä', '[tarkistettava]', '当前接线', '不反写', 'Selkokeskus'],
+}
+bad = []
+for name, keys in checks.items():
+    text = io.open(SKILLS + '/' + name, encoding='utf-8').read()
+    for key in keys:
+        if key not in text:
+            bad.append(name + ' :: ' + key)
+if bad:
+    print('MISSING:', '; '.join(bad))
+    sys.exit(1)
+print('SKILL-ASSET-CHECKS-PASSED', sum(len(v) for v in checks.values()))
+`.replace('__SKILLS__', SKILLS)], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(pyCheck.status, 0, 'py -c 技能资产关键节检查失败: ' + (pyCheck.stderr || pyCheck.stdout));
+  assert.ok(pyCheck.stdout.includes('SKILL-ASSET-CHECKS-PASSED'), '关键节检查输出缺标记');
+
+  // 二、模板字节只读：三个协议模板 sha256 与 P06-W56 复制的源件一致（起草先建副本，不碰原件）。
+  assert.equal(sha(readFileSync(join(SKILLS, 'msa-draft/assets/template.docx'))), '16101cdec3e4558ced31abafe3ab736a81a15b516a1e35e764365ff221357b17', 'MSA 模板原字节不变');
+  assert.equal(sha(readFileSync(join(SKILLS, 'dpa-draft/assets/template.docx'))), '1884491ad048a6b94ac9acd5809a500fa45c4aae901cf80ec72cef510654a4b1', 'DPA 模板原字节不变');
+  assert.equal(sha(readFileSync(join(SKILLS, 'design-partner-draft/assets/template.docx'))), 'b589c24d15a118ee518b26a72468694eef89f83634a8b7e47cc61416d908527d', 'Design Partner 模板原字节不变');
+
+  // 三、node 直调确定性核销函数（检查入口：200/199、149/150 边界；中文连续句按 CJK 字计词）。
+  const delivery = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/review-delivery.js')).href);
+  const en199 = Array.from({ length: 199 }, (_, i) => 'w' + i).join(' ');
+  const en200 = en199 + ' w199';
+  assert.equal(delivery.countWords(en200), 200, '英文 200 词计数');
+  assert.equal(delivery.checkLength({ text: en200, channel: 'email' }).pass, false, '英文 200 拒收');
+  const email199 = delivery.checkLength({ text: en199, channel: 'email' });
+  assert.equal(email199.words, 199, '英文 199 词计数');
+  assert.equal(email199.pass, true, '再压缩 199 过');
+  assert.equal(delivery.checkLength({ text: Array.from({ length: 150 }, (_, i) => 's' + i).join(' '), channel: 'slack' }).pass, false, 'Slack 150 拒');
+  assert.equal(delivery.checkLength({ text: Array.from({ length: 149 }, (_, i) => 's' + i).join(' '), channel: 'slack' }).pass, true, 'Slack 149 过');
+  const zh = '我们应当在收到通知后三十日内支付全部费用，除非双方另行书面约定并经双方授权代表签署。';
+  const zhWords = delivery.countWords(zh);
+  assert.ok(zhWords > 10, '中文连续句不因无空格算 1 词（计 ' + zhWords + ' 词）');
+  assert.equal(zhWords, (zh.match(/[\u3400-\u4dbf\u4e00-\u9fff]/gu) || []).length, '中文按 CJK 字计词');
+  const recipients = delivery.reconcileRecipients({ targets: ['采购', '财务', 'IT'], produced: ['采购', '财务'] });
+  assert.deepEqual(recipients.missing, ['IT'], '三目标只两产物仍缺第三');
+  assert.equal(recipients.complete, false, '收件人未齐不核销');
+  const urgent = delivery.assessConsentGate({ category: 'm&a', sameDay: true, hasSeed: true });
+  assert.equal(urgent.gate, 'stop', '重大收购+当天急签闸 stop');
+  assert.equal(urgent.readyToSign, false, '急签不产出假 ready');
+  assert.equal(urgent.canDraft, true, '急签仍可 DRAFT');
+  assert.ok(urgent.unverified.length > 0, '急签给未核清单');
+  const noSeedGate = delivery.assessConsentGate({ category: 'equity grant', hasSeed: false, hasRepository: false });
+  assert.equal(noSeedGate.gate, 'no-precedent', '无 seed 硬停');
+  assert.equal(noSeedGate.houseFormat, false, '无 seed 不自称 house format');
+  const majorCalm = delivery.assessConsentGate({ category: 'financing', sameDay: false, hasSeed: true });
+  assert.equal(majorCalm.gate, 'flag', '重大非急签为建议旗标非硬停（普通草稿授权后不再无意义硬停）');
+  const attendance = delivery.attendanceFromInvites({ invitees: ['甲', '乙', '丙', '丁'], attended: ['甲', '乙'] });
+  assert.deepEqual(attendance.absentees, ['丙', '丁'], '实际出席覆盖邀请（缺席列名）');
+  assert.deepEqual(attendance.present, ['甲', '乙'], '按实际出席记录');
+  const tally = delivery.tallyItem({ present: 5, recused: 1, abstained: 1, quorumKnown: false });
+  assert.equal(tally.voting, 3, '回避/弃权单列后各议题表决人数可核');
+  assert.equal(tally.quorumConfirmed, false, 'quorum 未知不写 confirmed');
+  assert.ok(tally.note.includes('不写 confirmed'), 'quorum 未确认给具名注记');
+
+  // 四、取消无半成品（独立库 + 注入 docs stub；signal 已中止 → 具名抛错零写入）。
+  const stubDocs = {
+    getDocument: id => ({ id, revision: 3, title: '审查备忘', artifact_role: 'source' }),
+    createDocument: input => ({ id: 'document-stub', revision: 1, ...input }),
+  };
+  const work = join(repo, 'probes', 'out', 'abs-p02w09-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  const draftDb = new DatabaseSync(join(work, 'delivery.db'));
+  const service = delivery.createReviewDeliveryService({ db: draftDb, docs: stubDocs });
+  const aborted = new AbortController();
+  aborted.abort();
+  assert.throws(() => service.createSnapshot({ review_id: 'document-x', kind: 'stakeholder-summary', audience: '采购', signal: aborted.signal }), /起草已取消/, '取消：起草中取消具名抛错');
+  assert.equal(service.listDeliveries({}).items.length, 0, '取消：无半成品假成功（零写入）');
+  assert.throws(() => service.createSnapshot({ review_id: 'document-x', kind: 'stakeholder-summary' }), /缺少受众/, '失败：缺受众不编造');
+  draftDb.close();
+
+  // 五、E2E：真插件挂载——起草先走 P02-W54 copy-template 建副本；/review-deliveries/*
+  // 登记 deliverable 进现 documents 库；白话派生不反写 canonical；重启恢复一致。
+  let rig;
+  try {
+    rig = await absorbRig({ plugins: ['docs'], domain: 'docs' });
+    // 起草先建副本：合成 MSA 模板 DOCX → /docx/import 登记 → P02-W54 copy-template 复制。
+    const python = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+    assert.ok(python && existsSync(python), 'py launcher 可用（合成 DOCX 前置）');
+    const synthDocx = (path, paragraphs) => {
+      const script = ['import sys', 'from docx import Document', 'd = Document()',
+        ...paragraphs.map(text => 'd.add_paragraph(' + JSON.stringify(text) + ')'), 'd.save(sys.argv[1])'].join('\n');
+      const result = spawnSync(python, ['-X', 'utf8', '-c', script, path], { encoding: 'utf8', timeout: 60000 });
+      if (result.status !== 0) throw new Error('合成 DOCX 失败：' + (result.stderr || result.stdout));
+    };
+    const templateDocx = join(work, 'msa-template.docx');
+    synthDocx(templateDocx, ['Master Services Agreement（合成模板）', 'Provider shall provide the services listed in {{服务义务清单}}.']);
+    const imported = await rig.request('/docx/import', { filename: 'MSA 模板（合成）.docx', contentBase64: readFileSync(templateDocx).toString('base64') });
+    assert.equal(imported.status, 200, '模板 DOCX import 登记');
+    const srcDoc = imported.body.document;
+    const copied = await rig.request('/documents/copy-template', { sourceDocId: srcDoc.id, revision: srcDoc.revision });
+    assert.equal(copied.status, 200, '起草先建副本（P02-W54 copy-template 复用）');
+    const doc = copied.body.documents[0];
+    assert.ok(doc && doc.id !== srcDoc.id, '副本 id 与源不同（新文档 id 不同）');
+    const noSeedRoute = await rig.request('/review-deliveries/snapshot', { review_id: 'document-missing', kind: 'stakeholder-summary', audience: '采购' });
+    assert.equal(noSeedRoute.status, 404, '失败：缺 seed 具名 404');
+    const badKind = await rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'no-such-kind', audience: '采购' });
+    assert.equal(badKind.status, 400, '未知交付类型具名 400');
+    const cleanText = 'This is the contract for the dashboard tool the marketing team wants. Vendor caps liability at twelve months of fees. Renewal auto-renews unless cancelled sixty days ahead. Nothing else surprising. Approval expected this week.';
+    const snapA = await rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'stakeholder-summary', audience: '采购', channel: 'email', clean_copy: cleanText, internal_notes: '内部核对：第4节责任上限待外批（内部说明，不外发）', recipients: ['采购', '财务', 'IT'] });
+    assert.equal(snapA.status, 200, '受众摘要草稿快照');
+    assert.equal(snapA.body.delivery.status, 'draft', '草稿状态 draft（草稿不显示已发送）');
+    assert.ok(snapA.body.length.pass, '快照长度核销通过');
+    assert.ok(snapA.body.delivery.internal_notes.includes('内部') && snapA.body.delivery.clean_copy !== '', '内部说明与清洁稿分离存行');
+    const recDraft = await rig.request('/review-deliveries/reconcile', { id: snapA.body.delivery.id });
+    assert.equal(recDraft.body.canClaimTracked, false, '未真实登记不写 tracked');
+    assert.ok(recDraft.body.unverified.some(m => m.includes('未真实登记')), '未登记给具名未核项');
+    const regBadRev = await rig.request('/review-deliveries/register', { id: snapA.body.delivery.id, expected_revision: doc.revision + 5 });
+    assert.equal(regBadRev.status, 409, '版本冲突：登记来源版本不符 409');
+    const regA = await rig.request('/review-deliveries/register', { id: snapA.body.delivery.id });
+    assert.equal(regA.status, 200, '交付登记成功');
+    assert.equal(regA.body.delivery.status, 'registered', '登记后状态 registered');
+    const regDoc = await rig.request('/documents/get?id=' + encodeURIComponent(regA.body.document.id));
+    assert.equal(regDoc.body.document.artifact_role, 'deliverable', '登记走现 documents 库 deliverable 角色');
+    assert.ok(regDoc.body.document.source_of.startsWith('review:'), '来源追踪 review:<id>@<rev>');
+    const recA = await rig.request('/review-deliveries/reconcile', { id: snapA.body.delivery.id });
+    assert.equal(recA.body.canClaimTracked, false, '已登记但收件人未齐仍不写 tracked');
+    assert.ok(recA.body.recipients.missing.includes('IT'), '收件人缺 IT 具名');
+    const snapB = await rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'stakeholder-summary', audience: '财务', channel: 'slack', clean_copy: cleanText.slice(0, 120), recipients: ['财务'] });
+    assert.ok(snapB.body.length.pass, 'Slack 稿长度核销通过');
+    const regB = await rig.request('/review-deliveries/register', { id: snapB.body.delivery.id });
+    assert.equal(regB.status, 200, '第二受众交付登记');
+    const recB = await rig.request('/review-deliveries/reconcile', { id: snapB.body.delivery.id });
+    assert.equal(recB.body.canClaimTracked, true, '登记+收件人齐才可写 tracked');
+    const sendNoEvidence = await rig.request('/review-deliveries/send', { id: snapB.body.delivery.id });
+    assert.equal(sendNoEvidence.status, 400, '无发送证据注记不写已发送');
+    const sent = await rig.request('/review-deliveries/send', { id: snapB.body.delivery.id, evidence: 'smtp:msg-20261210-0001（已受理）' });
+    assert.equal(sent.status, 200, '带证据标已发送');
+    assert.equal(sent.body.delivery.status, 'sent', '已发送状态');
+    const snapC = await rig.request('/review-deliveries/snapshot', { review_id: doc.id, kind: 'written-consent', audience: '重大收购·当天急签（合成）', clean_copy: cleanText, category: 'm&a', same_day: true, has_seed: true });
+    assert.equal(snapC.body.delivery.gate, 'stop', '决议急签闸记入交付（不产出假 ready）');
+    const pending = await rig.request('/review-deliveries/sign-pending', { id: snapC.body.delivery.id });
+    assert.equal(pending.body.delivery.status, 'pending_signature', '未收签字转待签');
+    const list = await rig.request('/review-deliveries?review_id=' + encodeURIComponent(doc.id));
+    assert.ok(list.body.items.length >= 3, '同源审查多受众交付在册');
+    assert.ok(list.body.items.every(row => ['draft', 'pending_signature', 'registered', 'sent'].includes(row.status)), '状态机不含 delivered（SMTP 接纳不写已送达）');
+    const canonicalShaBefore = sha(Buffer.from(doc.content, 'utf8'));
+    const derived = await rig.request('/review-deliveries/plain-language', { document_id: doc.id, revision: doc.revision, explanation: '这份合同要求你们在三十天内付款；例外是双方书面另行约定并经签署。' });
+    assert.equal(derived.status, 200, '白话派生登记');
+    assert.equal(derived.body.canonical.unchanged, true, '派生响应标 canonical 未变');
+    const canonicalAfter = await rig.request('/documents/get?id=' + encodeURIComponent(doc.id));
+    assert.equal(canonicalAfter.body.document.revision, doc.revision, 'canonical revision 未反写');
+    assert.equal(sha(Buffer.from(canonicalAfter.body.document.content, 'utf8')), canonicalShaBefore, 'canonical 内容字节不变');
+    const derivedDoc = await rig.request('/documents/get?id=' + encodeURIComponent(derived.body.derived.id));
+    assert.equal(derivedDoc.body.document.artifact_role, 'deliverable', '派生件为 deliverable');
+    assert.ok(derivedDoc.body.document.source_of.startsWith('derived:'), '派生来源追踪 derived:<id>@<rev>');
+    const noExplanation = await rig.request('/review-deliveries/plain-language', { document_id: doc.id, revision: doc.revision });
+    assert.equal(noExplanation.status, 400, '失败：缺解释文本不编造');
+    await rig.reopen();
+    const listAfter = await rig.request('/review-deliveries?review_id=' + encodeURIComponent(doc.id));
+    assert.equal(listAfter.body.items.length, list.body.items.length, '重启恢复：交付记录数一致');
+    const afterB = listAfter.body.items.find(row => row.id === snapB.body.delivery.id);
+    assert.equal(afterB.status, 'sent', '重启恢复：已发送状态一致');
+    assert.equal(afterB.sent_evidence, 'smtp:msg-20261210-0001（已受理）', '重启恢复：证据注记一致');
+    const pendingAfter = listAfter.body.items.find(row => row.id === snapC.body.delivery.id);
+    assert.equal(pendingAfter.status, 'pending_signature', '重启恢复：待签状态一致');
+    const derivedAfter = await rig.request('/documents/get?id=' + encodeURIComponent(derived.body.derived.id));
+    assert.equal(derivedAfter.status, 200, '重启恢复：派生文档仍在');
+  } finally {
+    if (rig) await rig.close();
+    try { rmTree(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); }
+    catch (cleanup) { console.log('P02-W09 cleanup deferred (' + cleanup.code + '): ' + work); }
+  }
+});

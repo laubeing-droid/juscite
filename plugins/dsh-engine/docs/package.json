@@ -26,6 +26,7 @@
     "upstream/contextgem/requirements-docling.txt",
     "docx.js",
     "translation.js",
+    "review-delivery.js",
     "upstream",
     "upstream/doc-worker/main/services/documentFormat",
     "judgment-patterns.json",

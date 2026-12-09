@@ -80,6 +80,10 @@ import { mountAnnotations } from './annotations.js'
 // P02-W54 C046：按段对照人工确认翻译草稿（/translations/* 路由；translate 适配器
 // 由挂载方注入——生产未配置模型会话时具名失败，不建离线翻译服务）。
 import { mountTranslation } from './translation.js'
+// P02-W09 A0032/A0033/A0034/A0643：同一文书交付面（/review-deliveries/*：快照/登记/
+// 核销/待签/已发送 + 白话解释派生文档路由）；登记走现 documents/doc_versions，
+// 不另起文书主库；确定性长度/收件人核销函数在 review-delivery.js。
+import { mountReviewDelivery } from './review-delivery.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2478,6 +2482,10 @@ export function apply(ctx, config) {
   // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
   // translateSegments 具名 503 translation_session_unavailable，fail closed）。
   mountTranslation(ctx, { db, docx: docxService, apiRoute, json })
+  // P02-W09：同一文书交付面（A0032/A0033/A0034 共用）——/review-deliveries/* 挂现
+  // apiRoute；交付物登记走现 documents/doc_versions（artifact_role='deliverable'）；
+  // 白话解释派生文档路由（A0643）不反写 canonical。W59 合规包串行在本模块加 PIA manifest。
+  mountReviewDelivery(ctx, { db, docs, apiRoute, json })
   // P02-W54 A0003/G045：模板复制起草路由（复用 docx import 事务与 copy-template 模式）。
   apiRoute('/documents/copy-template', ['POST'], async (request) => json(await docxService.import(await request.json())))
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。

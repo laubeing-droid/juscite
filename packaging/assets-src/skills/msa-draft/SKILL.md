@@ -20,6 +20,11 @@ metadata:
   jurisdictions: General
 ---
 
+<!-- 来源：mike-workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1 · assistant-workflows/msa-draft/SKILL.md（MIT）。
+     P02-W09 适配：仅把「复制模板/确定性 DOCX 编辑」改绑现 docs 接口——复制模板走
+     POST /api/juscite-docs/documents/copy-template（sourceDocId+revision），编辑走 docx_edit/
+     应用编辑器；其余方法全文逐字保留。docx 模板字节原样只读。 -->
+
 # MSA Draft
 
 ## Objective
@@ -30,12 +35,15 @@ MSA. The template is a house starting point, not proof of a required position.
 ## Document rules
 
 - Require `assets/template.docx`. Never edit, rename, or overwrite the bundled
-  asset.
-- Copy or replicate the template to a new deal file before making any change.
+  asset; in Juscite it stays a read-only source document in the 文书库.
+- Copy the template to a new deal file before making any change: import the
+  template once, then copy the working file with the current docs interface
+  `POST /api/juscite-docs/documents/copy-template` (`sourceDocId` + `revision`).
   Preserve styles, numbering, tables, headers, footers, exhibits, and fields.
-- Use the host's deterministic DOCX editor when available. Work from stable
-  document anchors or IDs taken from the working copy; do not rely on remembered
-  paragraph numbers.
+- Use the current deterministic DOCX editor — the `docx_edit` tool (native Word
+  revisions) or the application editor — on the working copy. Read the working
+  copy first with `docx_read`; work from stable document anchors or IDs taken
+  from the working copy; do not rely on remembered paragraph numbers.
 - If no deterministic DOCX editor is available, do not reconstruct the
   agreement from Markdown or silently edit OOXML. Deliver the intake and an
   exact-anchor edit plan, and state that the DOCX was not modified.

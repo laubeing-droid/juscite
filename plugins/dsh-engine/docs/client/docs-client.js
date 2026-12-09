@@ -220,6 +220,53 @@
         h('button', { type: 'button', disabled: busy || !trans.draft.confirmed_count, onClick: onExport },
           '单独导出已确认段（' + trans.draft.confirmed_count + '/' + trans.draft.segment_count + '）')))
   }
+  // P02-W09 A0032/A0033/A0034：文书交付面板（导出面）——受众/会议决议缺项、草稿/待签/
+  // 已登记/已发送真实状态（草稿不显示已发送）、长度核销与收件人核对结果。状态/动作在
+  // DocsPage，此处纯渲染（沿 renderCopyTemplateDialog 同款）。只新增函数。
+  function renderReviewDeliveryPanel({ busy, hasCurrent, form, onForm, onSnapshot, onRegister, onReconcile, onSend, deliveries, reconcileResult }) {
+    const kindLabel = row => ({ 'stakeholder-summary': '受众摘要', 'written-consent': '书面决议', 'board-minutes': '董事会纪要', 'plain-language-explanation': '白话解释' }[row.kind] || row.kind)
+    const statusLabel = row => ({ draft: '草稿', pending_signature: '待签', registered: '已登记', sent: '已发送' }[row.status] || row.status)
+    return h('section', { className: 'jd-stage', 'aria-label': '文书交付' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '文书交付'),
+        h('p', { className: 'jd-muted' }, '摘要/决议/纪要按受众出稿，长度与收件人核销通过后登记交付；草稿不显示已发送，未真实登记不写 tracked。'),
+        h('div', { className: 'jd-actions' },
+          h('select', { value: form.kind, disabled: busy || !hasCurrent, 'aria-label': '交付类型', onChange: event => onForm({ ...form, kind: event.target.value }) },
+            [['stakeholder-summary', '受众摘要'], ['written-consent', '书面决议'], ['board-minutes', '董事会纪要']].map(([value, label]) => h('option', { value, key: value }, label))),
+          h('input', { type: 'text', value: form.audience, disabled: busy || !hasCurrent, placeholder: '受众/会议/决议缺项（必填）', 'aria-label': '受众', onChange: event => onForm({ ...form, audience: event.target.value }) }),
+          h('select', { value: form.channel, disabled: busy || !hasCurrent, 'aria-label': '渠道', onChange: event => onForm({ ...form, channel: event.target.value }) },
+            [['email', 'email（<200 词）'], ['slack', 'Slack（<150 词）']].map(([value, label]) => h('option', { value, key: value }, label))),
+          h('button', { type: 'button', disabled: busy || !hasCurrent || form.audience.trim() === '', onClick: onSnapshot }, '保存草稿快照'))),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再保存交付快照（快照登记来源文书与版本）。'),
+      form.text !== undefined && h('textarea', { value: form.text, rows: 3, disabled: busy || !hasCurrent, 'aria-label': '清洁稿文本（登记前必填）', placeholder: '清洁稿文本（模型会话产出后粘贴；内部说明另存不外发）', style: { width: '100%', font: 'inherit' }, onChange: event => onForm({ ...form, text: event.target.value }) }),
+      reconcileResult && h('div', null,
+        h('p', { className: 'jd-muted' }, '长度核销：' + reconcileResult.length.words + '/' + reconcileResult.length.cap + '（' + (reconcileResult.length.pass ? '过' : '拒') + '） · 收件人：'
+          + (reconcileResult.recipients.complete ? '齐' : '缺 ' + reconcileResult.recipients.missing.join('、'))
+          + ' · 可写 tracked：' + (reconcileResult.canClaimTracked ? '是' : '否（未真实登记或收件人未齐）')),
+        reconcileResult.unverified.map((row, index) => h('p', { className: 'jd-error', key: index }, row))),
+      h('h2', null, '交付记录 ', h('span', null, deliveries.length)),
+      !deliveries.length && h('p', { className: 'jd-muted' }, '当前文书还没有交付记录。'),
+      deliveries.map(row => h('article', { className: 'jd-change', key: row.id },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, kindLabel(row) + ' · ' + row.audience), h('span', null, statusLabel(row) + ' · 长度 ' + row.length.words + '/' + row.length.cap + (row.length.pass ? ' 过' : ' 拒'))),
+        h('p', { className: 'jd-muted' }, '来源 ' + row.source_of + (row.gate ? ' · 闸 ' + row.gate : '') + (row.document_id ? ' · 交付文书 ' + row.document_id : '') + (row.sent_evidence ? ' · 证据 ' + row.sent_evidence : '')),
+        h('div', { className: 'jd-actions' },
+          row.status === 'draft' && h('button', { type: 'button', disabled: busy, onClick: () => onRegister('pending', row) }, '转待签'),
+          (row.status === 'draft' || row.status === 'pending_signature') && h('button', { type: 'button', disabled: busy, onClick: () => onRegister('register', row) }, '登记交付'),
+          row.status === 'registered' && h('button', { type: 'button', disabled: busy, onClick: () => onSend(row) }, '标记已发送'),
+          h('button', { type: 'button', disabled: busy, onClick: () => onReconcile(row) }, '核销')))))
+  }
+  // P02-W09 A0643：白话解释入口（导出面）——受众/用途选定后走现方法侧模型会话产出解释
+  // 文本，此处登记派生文档（不反写 canonical，原件不变）。状态/动作在 DocsPage。只新增函数。
+  function renderPlainLanguageAction({ busy, hasCurrent, plain, onPlain, onExplain }) {
+    return h('section', { className: 'jd-stage', 'aria-label': '白话解释' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '白话解释（派生）'),
+        h('p', { className: 'jd-muted' }, '选定受众与文本走现方法侧会话产出解释；保持义务强度与期限，不因简化删例外；登记为派生文档，原件（canonical）不改。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: plain.audience, disabled: busy || !hasCurrent, placeholder: '受众（可选，入派生文档标题）', 'aria-label': '白话解释受众', onChange: event => onPlain({ ...plain, audience: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || !hasCurrent || plain.explanation.trim() === '', onClick: onExplain }, '登记派生文档'))),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开原件再登记派生解释（登记时记录来源 revision）。'),
+      h('textarea', { value: plain.explanation, rows: 3, disabled: busy || !hasCurrent, 'aria-label': '白话解释文本', placeholder: '解释文本（模型会话产出后粘贴；取不到条文原文时标待核，不凭记忆补内容）', style: { width: '100%', font: 'inherit' }, onChange: event => onPlain({ ...plain, explanation: event.target.value }) }),
+      plain.result && h('p', { className: 'jd-muted' }, '派生文档 ' + plain.result.derivedId + ' · 原件 ' + plain.result.canonicalId + '@r' + plain.result.canonicalRevision + ' 未改动'))
+  }
   function DocsPage({ onAskAgent } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
@@ -241,6 +288,9 @@
     // P02-W54：模板副本起草（源只读）+ 按段翻译草稿（辅助）状态。
     const [copyForm, setCopyForm] = useState({ sourceId: '', count: 1, name: '' }), [copyResult, setCopyResult] = useState(null)
     const [trans, setTrans] = useState({ target: '', jurisdiction: '', segments: '', draft: null, warnings: [], notice: '' })
+    // P02-W09：文书交付（快照/待签/登记/核销/已发送）+ 白话解释派生状态。
+    const [deliveryForm, setDeliveryForm] = useState({ kind: 'stakeholder-summary', audience: '', channel: 'email', text: '' }), [deliveries, setDeliveries] = useState([]), [reconcileResult, setReconcileResult] = useState(null)
+    const [plain, setPlain] = useState({ audience: '', explanation: '', result: null })
     const [downloadAs, setDownloadAs] = useState('')
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
@@ -298,6 +348,48 @@
       anchor.href = url; anchor.download = '翻译草稿-已确认' + result.confirmed_count + '段-' + trans.draft.id + '.md'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
       if (alive.current) setNotice('已单独导出已确认 ' + result.confirmed_count + '/' + result.total + ' 段（辅助稿，原 DOCX 未改动）')
     })
+    // P02-W09：文书交付动作（快照带来源文书+版本；转待签/登记走 /review-deliveries/*；
+    // 标记已发送需非空证据注记——SMTP 接纳不写已送达）；白话解释派生登记（不反写原件）。
+    const refreshDeliveries = async () => {
+      if (!documentRef.current) return
+      const result = await api('review-deliveries?review_id=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) { setDeliveries(result.items || []); setReconcileResult(null) }
+    }
+    const snapshotDelivery = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const body = { review_id: documentRef.current.id, revision: documentRef.current.revision, kind: deliveryForm.kind, audience: deliveryForm.audience.trim(), channel: deliveryForm.channel }
+      if (deliveryForm.text.trim() !== '') body.clean_copy = deliveryForm.text
+      const result = await api('review-deliveries/snapshot', body)
+      await refreshDeliveries()
+      if (alive.current) setNotice('已保存交付草稿快照 · ' + result.delivery.id + ' · 长度 ' + result.length.words + '/' + result.length.cap + (result.length.pass ? ' 过' : ' 拒'))
+    })
+    const registerDelivery = (mode, row) => act(async () => {
+      const result = mode === 'pending'
+        ? await api('review-deliveries/sign-pending', { id: row.id })
+        : await api('review-deliveries/register', { id: row.id, expected_revision: row.review_revision })
+      await refreshDeliveries()
+      if (alive.current) setNotice(mode === 'pending' ? '已转待签（未收签字仍是草稿/待签）· ' + row.id : '已登记交付（artifact_role=deliverable）· ' + (result.document ? result.document.id : row.id))
+    })
+    const reconcileDelivery = row => act(async () => {
+      const result = await api('review-deliveries/reconcile', { id: row.id })
+      if (alive.current) setReconcileResult(result)
+    })
+    const sendDelivery = row => act(async () => {
+      const evidence = prompt('发送证据注记（如 SMTP message id / 回执编号；无证据不写已发送）') || ''
+      if (evidence.trim() === '') throw new Error('缺少发送证据注记：未真实发送不写已发送')
+      const result = await api('review-deliveries/send', { id: row.id, evidence: evidence.trim() })
+      await refreshDeliveries()
+      if (alive.current) setNotice('已标记已发送（不含送达语义）· ' + result.delivery.id)
+    })
+    const registerPlainLanguage = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开原件')
+      const body = { document_id: documentRef.current.id, revision: documentRef.current.revision, explanation: plain.explanation }
+      if (plain.audience.trim() !== '') body.title = (documentRef.current.title || '文书') + ' 白话解释（' + plain.audience.trim() + '）'
+      const result = await api('review-deliveries/plain-language', body)
+      await refresh()
+      if (alive.current) setPlain(state => ({ ...state, result: { derivedId: result.derived.id, canonicalId: result.canonical.id, canonicalRevision: result.canonical.revision } }))
+      if (alive.current) setNotice('已登记白话解释派生文档 · 原件 r' + result.canonical.revision + ' 未改动 · ' + result.derived.id)
+    })
     async function save() {
       if (!editor.current || !documentRef.current) return
       if (savePromise.current) return savePromise.current
@@ -325,6 +417,7 @@
         assetBase, onChange: changed, onChanges: value => { if (alive.current) setNative([...value.items]) }, onError: failure => { if (alive.current) setError(failure.message) } })
       dirtyRef.current = false; setDirty(false); setMode('editing'); setNotice(sourceNote)
       refreshRenditions().catch(() => {})
+      refreshDeliveries().catch(() => {})
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
@@ -669,6 +762,9 @@
       // P02-W54：模板副本起草（源只读、占位清单）与按段翻译草稿（辅助、逐段确认）两区块。
       renderCopyTemplateDialog({ documents, busy, form: copyForm, onForm: setCopyForm, onCopy: () => act(copyTemplate), result: copyResult }),
       renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: value => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
+      // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
+      renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode, row) => act(() => registerDelivery(mode, row)), onReconcile: row => act(() => reconcileDelivery(row)), onSend: row => act(() => sendDelivery(row)), deliveries, reconcileResult }),
+      renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
@@ -685,7 +781,7 @@
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

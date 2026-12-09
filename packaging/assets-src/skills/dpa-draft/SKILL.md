@@ -13,6 +13,11 @@ metadata:
   jurisdictions: General
 ---
 
+<!-- 来源：mike-workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1 · assistant-workflows/dpa-draft/SKILL.md（MIT）。
+     P02-W09 适配：仅把「复制模板/确定性 DOCX 编辑」改绑现 docs 接口——复制模板走
+     POST /api/juscite-docs/documents/copy-template（sourceDocId+revision），编辑走 docx_edit
+     （find/context 锚 + expected_revision 乐观锁）；其余方法全文逐字保留。docx 模板字节原样只读。 -->
+
 # DPA Draft
 
 Draft from `assets/template.docx`. Preserve its structure and formatting while tailoring it to the actual processing relationship. Do not recreate the agreement from prose or substitute a public form.
@@ -205,13 +210,17 @@ and every unresolved fact or underlying-agreement assumption.
 
 ## Build the DOCX deterministically
 
-1. Copy `assets/template.docx` to a new working file.
+1. Copy `assets/template.docx` to a new working file through the current docs
+   interface — `POST /api/juscite-docs/documents/copy-template`
+   (`sourceDocId` + `revision`); the template asset stays a read-only source.
 2. Read the entire copy, including cover-page tables, body text, schedules, headers, footers, comments, and existing revisions.
 3. Create an edit plan keyed to exact text and structural anchors. Include the complete replacement text, rationale, dependencies, and any required table-cell edit.
 4. Reconcile the edit plan against the complete-coverage ledger. Every template item must have a disposition, and every removed or changed mechanism must have all dependent references conformed.
 5. Resolve every mutually exclusive option. Remove unused options and all drafting instructions without deleting adjacent substantive text.
-6. Apply edits to the working copy only. If the editor uses block IDs, use current
-   IDs, one operation per block, complete replacement text, and strict
+6. Apply edits to the working copy only — with the current `docx_edit` tool
+   (native Word revisions keyed to `find` plus `context_before`/`context_after`
+   anchors and `expected_revision` optimistic locking) or the application
+   editor. One operation per block, complete replacement text, and strict
    validation. Re-extract after any intervening change; never reuse stale IDs.
 7. If no deterministic DOCX editor is available, or the available editor cannot
    safely modify required content, stop and provide the completed intake and edit

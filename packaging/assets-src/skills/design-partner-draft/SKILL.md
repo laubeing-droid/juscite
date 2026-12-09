@@ -13,6 +13,11 @@ metadata:
   jurisdictions: General
 ---
 
+<!-- 来源：mike-workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1 · assistant-workflows/design-partner-draft/SKILL.md（MIT）。
+     P02-W09 适配：仅把「复制模板/确定性 DOCX 编辑」改绑现 docs 接口——复制模板走
+     POST /api/juscite-docs/documents/copy-template（sourceDocId+revision），编辑走 docx_edit
+     （find/context 锚 + expected_revision 乐观锁）；其余方法全文逐字保留。docx 模板字节原样只读。 -->
+
 # Design Partner Draft
 
 Draft from `assets/template.docx`. Preserve its structure and baseline positions unless the intake requires a change. Treat it as a starting form, not proof of a universal or market-standard position.
@@ -75,10 +80,16 @@ Work through every row. Preserve a template position when it fits the facts; oth
 
 ## Deterministic DOCX workflow
 
-1. Verify that `assets/template.docx` exists and make a working copy. Never overwrite the asset.
+1. Verify that `assets/template.docx` exists and make a working copy through the
+   current docs interface — `POST /api/juscite-docs/documents/copy-template`
+   (`sourceDocId` + `revision`). Never overwrite the asset.
 2. Read the entire working copy, including tables, headers, footers, signature blocks, comments, and tracked changes. Record a source hash if the environment supports hashing.
 3. Build an edit plan against the current copy using exact text and structural anchors. When the selected editor uses stable paragraph or table-cell identifiers, record those identifiers too. For every edit, record the issue, operation, exact anchor, complete replacement or insertion text, and rationale.
-4. Apply each approved change with the available deterministic DOCX editor. If the editor uses blocks, use one operation per block and current identifiers. Use full replacement text; never reconstruct the agreement from extracted text or Markdown.
+4. Apply each approved change with the current deterministic DOCX editor — the
+   `docx_edit` tool (native Word revisions with `find`/context anchors and
+   `expected_revision` optimistic locking) or the application editor. One
+   operation per block and current identifiers. Use full replacement text;
+   never reconstruct the agreement from extracted text or Markdown.
 5. Validate the edit plan against the unchanged working baseline before application. If an anchor is missing or ambiguous, stop and re-extract rather than guessing.
 6. If no deterministic DOCX editor is available, or the editor cannot safely
    reach required content, stop and provide the completed intake and
