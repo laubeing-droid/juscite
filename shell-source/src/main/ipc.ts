@@ -18,6 +18,7 @@ import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
@@ -1089,6 +1090,73 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   return handlers;
 }
 
+// ===========================================================================
+// P10-W06（A0659）：统一 IPC 入口的发送方核验——本机 IPC 面只认真实主窗主
+// frame 的调用（参照desktop-helpers阅卷 pristine-tree-snapshot 的 exactMainWindow /
+// allowedOrigin 原则在本仓现设置上落写，不整搬其代码）。
+// ===========================================================================
+
+/** Renderer 入口候选路径（与 index.ts resolveRendererIndex 同序同值；A0584/
+ * P01-W05 未落地，按现构建输出路径直接比较，不阻塞）。 */
+function rendererEntryPaths(): string[] {
+  const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
+  return [
+    join(__dirname, '..', 'renderer', 'index.html'),
+    join(__dirname, '..', '..', 'renderer-vendored', 'index.html'),
+    join(appRoot, 'renderer', 'index.html')
+  ];
+}
+
+/** 开发模式 devServer 允许列表现值：现实现为构建产物 loadFile（无 http dev
+ * server）→ 空列表；A0584（P01-W05）落地后接同一常量。 */
+const DEV_RENDERER_URLS: readonly string[] = [];
+
+/** senderFrame.url 与实际 renderer 入口同源判定：file: 加载时 Chromium origin
+ * 为 "null"，改比完整规范化路径（fileURLToPath + resolve；win32 大小写不敏感，
+ * 与 index.ts isAllowedNavigation 同一归一化）。 */
+function isRendererEntryUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  for (const dev of DEV_RENDERER_URLS) {
+    try {
+      if (parsed.origin === new URL(dev).origin) return true;
+    } catch {
+      // 允许列表条目非法 = 跳过该条（fail-closed）
+    }
+  }
+  if (parsed.protocol !== 'file:') return false;
+  try {
+    const targetPath = resolve(fileURLToPath(parsed));
+    const samePath = (entry: string): boolean => {
+      const entryPath = resolve(entry);
+      return process.platform === 'win32'
+        ? entryPath.toLowerCase() === targetPath.toLowerCase()
+        : entryPath === targetPath;
+    };
+    return rendererEntryPaths().some(samePath);
+  } catch {
+    return false;
+  }
+}
+
+/** 发送方核验（P10-W06 A0659）：返回具名拒绝原因，null = 通过。
+ * (1) 主窗未开即拒；(2) sender 必须是主窗 webContents；(3) 缺 senderFrame 拒
+ * （不从主 URL 代填）；(4) senderFrame 必须是主窗主 frame（同窗子 iframe 在此
+ * 拒）；(5) 主 frame URL 与 renderer 入口同源（file: 比完整规范化路径）。 */
+export function verifyIpcSender(ctx: ShellContext, event: IpcMainInvokeEvent): string | null {
+  const main = ctx.getMainWindow();
+  if (!main) return 'main_window_unavailable';
+  if (event.sender !== main.webContents) return 'sender_not_main_window';
+  if (!event.senderFrame) return 'sender_frame_missing';
+  if (event.senderFrame !== main.webContents.mainFrame) return 'sender_frame_not_main_frame';
+  if (!isRendererEntryUrl(event.senderFrame.url)) return 'sender_url_not_renderer_entry';
+  return null;
+}
+
 /** Helper: register every channel, routing the unhandled ones to a loud stub. */
 export function registerIpc(ctx: ShellContext): {
   restored: InvokeChannel[];
@@ -1104,6 +1172,11 @@ export function registerIpc(ctx: ShellContext): {
     else stubbed.push(channel);
 
     ipcMain.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {
+      // P10-W06（A0659）：发送方核验最前——主窗未开/伪造 sender/副窗/子 iframe/
+      // file: 另页/缺 senderFrame 一律具名拒绝并经错误通道返回；下方既有
+      // 白名单闸与各分支不变，合法设置/文件/打印调用不受影响。
+      const senderRejection = verifyIpcSender(ctx, event);
+      if (senderRejection) throw new Error(`ipc_sender_rejected: ${channel} (${senderRejection})`);
       const host = BrowserWindow.fromWebContents(event.sender);
       if (!host || host.id !== ctx.mainWindowId || event.senderFrame !== event.sender.mainFrame) {
         throw new Error('ipc_sender_rejected: ' + channel);

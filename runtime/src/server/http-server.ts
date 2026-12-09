@@ -2,12 +2,12 @@
  * HTTP server: router + Bearer auth + P0 routes + SSE endpoint.
  * Contract: docs/spec-shim-runtime.md §1-§3 (facts from docs/archaeology/01).
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { Router, readJsonBody, readRawBody, projectApiError, type RouteMatch } from './router.js';
+import { Router, readBodyWithPolicy, readJsonBody, readRawBody, parseJsonBytes, projectApiError, type BodyReadPolicy, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { Readable } from 'node:stream';
@@ -305,14 +305,33 @@ export async function sendDshPluginResponse(res: ServerResponse, response: unkno
     sendJson(res, response.status, errorBody);
     return;
   }
+  // P10-W06（A0663）：插件业务 JSON 缺安全三头时同投影补默认，已有具体值保留；
+  // SSE/流式（上方流式臂原样透传）与二进制/P HTML 各自 MIME/缓存/CSP 不被套坏。
+  if (/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
+    for (const [key, value] of Object.entries(JSON_SECURITY_HEADERS)) {
+      if (headers[key] === undefined) headers[key] = value;
+    }
+  }
   res.writeHead(response.status, headers);
   res.end(payload);
 }
 
+/** P10-W06（A0663/G036）JSON API 面默认安全三头：已有具体值保留（含插件经
+ * setHeader 预设的更具体头，writeHead 只补缺），不覆盖既有 P 专属头。 */
+const JSON_SECURITY_HEADERS = {
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+} as const;
+
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const projected = projectApiError(status, body);
   const buf = Buffer.from(JSON.stringify(projected.body));
-  res.writeHead(projected.status, { 'content-type': 'application/json; charset=utf-8', 'content-length': buf.length });
+  const headers: OutgoingHttpHeaders = { 'content-type': 'application/json; charset=utf-8', 'content-length': buf.length };
+  for (const [key, value] of Object.entries(JSON_SECURITY_HEADERS)) {
+    if (res.getHeader(key) === undefined) headers[key] = value;
+  }
+  res.writeHead(projected.status, headers);
   res.end(buf);
 }
 
@@ -734,6 +753,24 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   });
 }
 
+// P10-W06（G037）窄入口档位：档位由服务端路由表（G2 connection exact 表）决定，
+// 不由 Content-Type 或客户端自报决定。现池内 P workspace 全部 buffered JSON——
+// 不把它谎称已有 multipart 上传：上传档（文件 100MiB / multipart 信封 101MiB）
+// 在上传入口于主实现落地前绝不启用；普通写入口 JSON 传输体 8MiB（内含编码开销），
+// 原有更小的格式限制继续有效。
+const NARROW_WORKSPACE_API_PREFIX = '/v1/dsh/plugin-api/api/juscite-workspace/';
+const NARROW_JSON_WRITE_POLICY: BodyReadPolicy = { maxBytes: 8 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false };
+
+/** 命中 P workspace 写入口窄档的判定：POST + G2 connection exact 表在该后缀上
+ * 声明了 POST 的 buffered JSON 路由；未命中（含 requestBody 非 buffered 的未来
+ * 上传入口）返回 undefined，走 A0896 原核。 */
+function narrowBodyPolicy(ctx: RuntimeContext, method: string, pathname: string): BodyReadPolicy | undefined {
+  if (method !== 'POST' || !pathname.startsWith(NARROW_WORKSPACE_API_PREFIX)) return undefined;
+  const route = ctx.dshPluginApi?.connectionResolve(pathname.slice('/v1/dsh/plugin-api'.length) || '/');
+  if (!route || !route.methods.includes('POST') || route.requestBody !== 'buffered') return undefined;
+  return NARROW_JSON_WRITE_POLICY;
+}
+
 async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage, res: ServerResponse): Promise<void> {
   // B10 安全审计 - DNS rebinding guard: off-list Host headers are refused
   // before any routing (including /health and SSE). A missing Host (HTTP/1.0
@@ -797,15 +834,34 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     // I1 task creation accepts the original JSON *and* multipart protocols;
     // multipart needs the raw bytes (JSON routes keep the shared parser).
     const contentType = String(req.headers['content-type'] ?? '');
+    // P10-W06（G037）：路由匹配后、body reader 前由服务端路由表选窄档——
+    // P workspace 写入口（G2 connection exact 表声明的 POST buffered JSON 路由）
+    // 走 JSON 传输体 8MiB / 30 秒空闲截止 / 拒任何 Transfer-Encoding 的窄档；
+    // 档位不由 Content-Type 或客户端自报决定，未匹配窄档的路由走 A0896 原核
+    // （64/128MiB 额度不被全局改写，合法 chunked 照常支持）。上传档（文件
+    // 100MiB/信封 101MiB）在上传入口于主实现落地前绝不启用。
+    const narrowPolicy = narrowBodyPolicy(ctx, req.method ?? 'GET', url.pathname);
     let body: unknown;
     try {
-      body =
-        req.method === 'GET' || req.method === 'DELETE'
-          ? undefined
-          : /^multipart\/form-data/i.test(contentType)
-            ? await readRawBody(req)
-            : await readJsonBody(req);
+      if (narrowPolicy) {
+        const raw = await readBodyWithPolicy(req, narrowPolicy);
+        body = raw.length === 0 ? undefined : parseJsonBytes(raw);
+      } else {
+        body =
+          req.method === 'GET' || req.method === 'DELETE'
+            ? undefined
+            : /^multipart\/form-data/i.test(contentType)
+              ? await readRawBody(req)
+              : await readJsonBody(req);
+      }
     } catch (err) {
+      // P10-W06（A0896）：仅 body_too_large 在旧 skills JSON 映射前输出 413，
+      // 其余无效 JSON 保持原 400 契约。
+      if ((err as { httpStatus?: unknown })?.httpStatus === 413 || (err as { code?: unknown })?.code === 'body_too_large') {
+        res.setHeader('connection', 'close');
+        sendJson(res, 413, { code: 'body_too_large', message: String((err as Error)?.message ?? err) });
+        return;
+      }
       // original createDataComplianceTask answers 400 {error} for a bad body;
       // the original skills install route answers 400 {error:'Invalid JSON body'}
       if (url.pathname === '/v1/skills/install') {
@@ -819,6 +875,19 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
   } catch (err: any) {
     if (res.headersSent) {
       res.end();
+      return;
+    }
+    // P10-W06（A0896/G037）：具名 413/408 先于通用 code 映射——超限/窄入口 TE
+    // 绝不落 500 或旧 400 契约，窄入口空闲截止 408；发送响应后终止（connection:
+    // close，连接随响应关闭，未读体不污染下一请求），不继续缓冲。
+    if (err?.httpStatus === 413 || err?.code === 'body_too_large') {
+      res.setHeader('connection', 'close');
+      sendJson(res, 413, { code: 'body_too_large', message: String(err?.message ?? err) });
+      return;
+    }
+    if (err?.httpStatus === 408 || err?.code === 'request_timeout') {
+      res.setHeader('connection', 'close');
+      sendJson(res, 408, { code: 'request_timeout', message: String(err?.message ?? err) });
       return;
     }
     if (err?.code && typeof err.code === 'string' && STATUS_OF_CODE[err.code as keyof typeof STATUS_OF_CODE]) {

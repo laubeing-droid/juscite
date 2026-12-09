@@ -130,6 +130,25 @@ function main(): void {
       '[juscite runtime] JUSCITE_RUNTIME_TOKEN not set - an ephemeral per-boot Bearer token is enforced (pass --insecure explicitly to disable auth)\n',
     );
   }
+  // P10-W06（A0897）：远程绑定弱配置在 listen 前具名拒启（fail-closed）——
+  // 显式 --insecure 仅允许回环绑定；非回环绑定必须提供 ≥32 字符非空 token
+  // （默认双 randomUUID 的 64 字符随机 token 不受影响）。127.0.0.1 显式本地
+  // 测试路径行为不变；Host 白名单仍由 http-server 独立检查，不在此重复；
+  // 两处拒启日志均不输出 token 值。
+  const LOOPBACK_BIND_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+  const loopbackBind = LOOPBACK_BIND_HOSTS.has(host);
+  if (insecure === true && !loopbackBind) {
+    process.stderr.write(
+      '[juscite runtime] insecure_requires_loopback: --insecure is only allowed on a loopback bind (127.0.0.1/[::1]/localhost)\n',
+    );
+    process.exit(1);
+  }
+  if (!loopbackBind && token.length < 32) {
+    process.stderr.write(
+      '[juscite runtime] token_too_short: a non-loopback bind requires a non-empty token of at least 32 characters\n',
+    );
+    process.exit(1);
+  }
   // K3 Codex 账号模式退役注记（#165 S2，OpenCode 清退 §6.1 行1-2）：auth-mode
   // 'chatgpt' 通道与 codex app-server 执行器（CodexDelegate/--codex-binary）
   // 随生产 CLI 只有 Pi 的口径一并退役；旧桌面账号入口早已随 #100 退役。

@@ -159,33 +159,114 @@ export class Router {
   }
 }
 
-export async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024 * 1024): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const c of req) {
-    size += (c as Buffer).length;
-    // BH-16/FIX-16: oversized/malformed bodies are caller errors - 400
-    // validation_error (SPEC §2), never 500 internal_error
-    if (size > maxBytes) throw Object.assign(new Error('body too large'), { code: 'validation_error' });
-    chunks.push(c as Buffer);
-  }
-  if (chunks.length === 0) return undefined;
+// P10-W06（A0896）：body 超限的具名错误——仅 body_too_large 携带 httpStatus=413
+// （http-server.handle 在旧 skills JSON 映射与通用 code 映射之前输出 413）；
+// 其余无效 JSON 保持原 400 validation_error 契约，二者不混写。
+function bodyTooLargeError(): Error {
+  return Object.assign(new Error('body too large'), { code: 'body_too_large', httpStatus: 413 });
+}
+
+/** G037：窄入口 30 秒空闲截止的具名 408。 */
+function requestTimedOutError(): Error {
+  return Object.assign(new Error('request body idle timeout'), { code: 'request_timeout', httpStatus: 408 });
+}
+
+/** 合法十进制 Content-Length 的字节数；缺失或非合法十进制（含虚报以外的非数字
+ * 形态）返回 undefined，交给迭代中的真实字节累计兜底——不只信 header。 */
+function declaredContentLengthBytes(req: IncomingMessage): number | undefined {
+  const raw = req.headers['content-length'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : undefined;
+}
+
+/** 解析失败保持原 400 validation_error 契约（BH-16/FIX-16）。 */
+export function parseJsonBytes(raw: Buffer): unknown {
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(raw.toString('utf8'));
   } catch (err: any) {
     throw Object.assign(err, { code: 'validation_error' });
   }
 }
 
+/**
+ * 共享读取核（P10-W06 A0896/G037）：入口先按合法十进制 Content-Length 预检早拒，
+ * 迭代中累计 chunk 真实 byteLength（覆盖 chunked），超限即停止缓冲并抛同一
+ * body_too_large 具名错误。idleTimeoutMs 仅窄入口档传入：计时段内无任何数据
+ * （含首字节）→ 408 request_timeout；缺省无空闲截止，非窄入口 chunked 照常支持。
+ * 停止缓冲 = 摘除监听并 pause 请求流（不 destroy socket——错误映射方发送 413/408
+ * 响应后再以 connection:close 关闭连接；实测 destroy 先行会让客户端只见
+ * ECONNRESET，413 不可观察）。
+ */
+async function readBodyBytes(req: IncomingMessage, maxBytes: number, idleTimeoutMs?: number): Promise<Buffer> {
+  const declared = declaredContentLengthBytes(req);
+  if (declared !== undefined && declared > maxBytes) throw bodyTooLargeError();
+  return await new Promise<Buffer>((resolvePromise, rejectPromise) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    let idleTimer: NodeJS.Timeout | undefined;
+    const finish = (settle: () => void): void => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      req.removeListener('aborted', onAborted);
+      req.removeListener('close', onClose);
+      req.pause();
+      settle();
+    };
+    const onData = (chunk: Buffer): void => {
+      idleTimer?.refresh();
+      size += chunk.byteLength;
+      if (size > maxBytes) {
+        finish(() => rejectPromise(bodyTooLargeError()));
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => finish(() => resolvePromise(Buffer.concat(chunks)));
+    const onError = (err: Error): void => finish(() => rejectPromise(err));
+    const onAborted = (): void => finish(() => rejectPromise(new Error('aborted')));
+    const onClose = (): void => finish(() => rejectPromise(new Error('request closed before body completed')));
+    if (idleTimeoutMs !== undefined) {
+      idleTimer = setTimeout(() => finish(() => rejectPromise(requestTimedOutError())), idleTimeoutMs);
+    }
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+    req.on('close', onClose);
+  });
+}
+
+export async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024 * 1024): Promise<unknown> {
+  const raw = await readBodyBytes(req, maxBytes);
+  if (raw.length === 0) return undefined;
+  return parseJsonBytes(raw);
+}
+
 /** Raw request bytes for the multipart protocol (I1 task creation). The
  * caller owns decoding; this only enforces the same body cap contract. */
 export async function readRawBody(req: IncomingMessage, maxBytes = 128 * 1024 * 1024): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const c of req) {
-    size += (c as Buffer).length;
-    if (size > maxBytes) throw Object.assign(new Error('body too large'), { code: 'validation_error' });
-    chunks.push(c as Buffer);
+  return readBodyBytes(req, maxBytes);
+}
+
+/** G037 窄入口档位：maxBytes / 30 秒空闲截止 / 是否允许 Transfer-Encoding。
+ * 档位由服务端路由表选档后传入，不由 Content-Type 或客户端自报决定。 */
+export interface BodyReadPolicy {
+  maxBytes: number;
+  idleTimeoutMs: number;
+  allowTransferEncoding: boolean;
+}
+
+/** 窄入口读取（G037）：拒绝任何 Transfer-Encoding（哪怕小体）→ 同一 413 具名
+ * 错误；超限与空闲截止沿共享核。请求流交调用方在发送响应后关闭。 */
+export async function readBodyWithPolicy(req: IncomingMessage, policy: BodyReadPolicy): Promise<Buffer> {
+  if (!policy.allowTransferEncoding && req.headers['transfer-encoding'] !== undefined) {
+    req.pause();
+    throw bodyTooLargeError();
   }
-  return Buffer.concat(chunks);
+  return readBodyBytes(req, policy.maxBytes, policy.idleTimeoutMs);
 }

@@ -1,3 +1,419 @@
 /** P10 组吸收套件：每个施工包一段，按登记顺序跑；整组跑法 node probes/absorb-run.mjs P10。 */
 import { section } from './absorb-suite.mjs';
 // 各施工包在文件末尾追加一段：section('<包号>', '<标题>', async () => { ... });
+
+// P10-W06（2026-12-10）：本机服务面加固。不涉及插件目录，不起 rig：
+// sendJson/sendDshPluginResponse/readJsonBody/readRawBody/readBodyWithPolicy 直接
+// import 自 runtime/dist 被测模块（合成 mini server 提供真实 socket）；serve-entry
+// fail-closed 与真机 413/408/窄入口断言真起 runtime 子进程（合成数据目录，用完即
+// 清）；IPC 发送方核验是 Electron 主进程代码，桌面窗行为无法在本探针起（硬红线
+// 禁 electron），按施工单检查入口写代码评审级断言（源文件静态核）。
+section('P10-W06', '本机服务面加固：IPC 发送方核验、HTTP 安全头、请求体字节上限与 413、短令牌 fail-closed', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawn } = await import('node:child_process');
+  const { createServer } = await import('node:http');
+  const net = (await import('node:net')).default;
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const { sendJson, sendDshPluginResponse } = await import('../runtime/dist/server/http-server.js');
+  const { readBodyWithPolicy, readJsonBody, readRawBody, parseJsonBytes } = await import('../runtime/dist/server/router.js');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const root = mkdtempSync(join(tmpdir(), 'juscite-p10-w06-'));
+  const servers = [];
+  const children = [];
+  try {
+    // ---- 合成 mini server（真实 socket；handler 决定接哪条被测路径）----
+    const startMini = (handler) => new Promise((done) => {
+      const server = createServer((req, res) => { void handler(req, res); });
+      servers.push(server);
+      server.listen(0, '127.0.0.1', () => done(server.address().port));
+    });
+    /** 裸 socket 客户端：返回整个响应（latin1）；服务端关闭连接/超时即回。 */
+    const rawRequest = (port, bytes, timeoutMs = 45000) => new Promise((resolvePromise) => {
+      const chunks = [];
+      let settled = false;
+      const sock = net.connect(port, '127.0.0.1', () => { sock.write(bytes); });
+      const finish = (note) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guard);
+        sock.destroy();
+        resolvePromise({ text: Buffer.concat(chunks).toString('latin1'), note });
+      };
+      const guard = setTimeout(() => finish('timeout'), timeoutMs);
+      sock.on('data', (d) => chunks.push(d));
+      sock.on('close', () => finish('closed'));
+      sock.on('error', (e) => { chunks.push(Buffer.from('\0ERR:' + e.code)); finish('error'); });
+    });
+
+    // ---- A. sendJson 安全三头（A0663/G036）----
+    // 可观察预期①：所有 JSON 成功/错误响应都带 no-store/nosniff/CSP 三头。
+    // 可观察预期②：已有 P 专属头不被覆盖。
+    const fakeRes = (preset = {}) => {
+      const headers = new Map(Object.entries(preset));
+      let captured = null;
+      return {
+        getHeader: (k) => headers.get(String(k).toLowerCase()),
+        setHeader: (k, v) => headers.set(String(k).toLowerCase(), v),
+        writeHead: (status, h) => { captured = { status, headers: h }; },
+        end: () => {},
+        get capturedHeaders() { return captured?.headers ?? {}; },
+      };
+    };
+    const TRIO = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'" };
+    {
+      const sampled = [200, 400, 404, 500].map((status) => {
+        const res = fakeRes();
+        sendJson(res, status, { code: 'x', message: 'synthetic' });
+        return res.capturedHeaders;
+      });
+      const missing = Object.entries(TRIO).filter(([k, v]) => sampled.some((h) => h[k] !== v)).map(([k]) => k);
+      assert.deepEqual(missing, [], 'sendJson 200/400/404/500 未全带三头: ' + JSON.stringify(missing));
+      const preset = fakeRes({ 'cache-control': 'private, max-age=60' });
+      sendJson(preset, 400, { code: 'x', message: 'synthetic' });
+      // 已有具体值保留 = sendJson 不写 cache-control 进 writeHead（Node 合并语义下
+      // setHeader 预设值照发、不被覆盖）；缺的两头照补。
+      assert.ok(
+        preset.capturedHeaders['cache-control'] === undefined
+          && preset.capturedHeaders['x-content-type-options'] === 'nosniff'
+          && preset.capturedHeaders['content-security-policy'] === TRIO['content-security-policy'],
+        'sendJson 未做到「已有具体值保留（不进 writeHead 覆盖）、缺的补默认」: ' + JSON.stringify(preset.capturedHeaders)
+      );
+    }
+
+    // ---- B. 插件 Response 投影（真实 socket 走 sendDshPluginResponse）----
+    // 可观察预期③：插件业务 JSON 缺头补默认、已有更具体头保留；SSE 持续流与
+    // wasm/font/iframe 类资源（二进制臂）各自 MIME/缓存/CSP 不被套坏、流不 buffer。
+    const projPort = await startMini(async (req, res) => {
+      const enc = new TextEncoder();
+      if (req.url === '/json-plain') {
+        await sendDshPluginResponse(res, new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }));
+      } else if (req.url === '/json-own-cache') {
+        await sendDshPluginResponse(res, new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'private, max-age=30' } }));
+      } else if (req.url === '/sse') {
+        // 合成 SSE：一个事件后即 close（流有界收尾；真机长稳非本探针口径）
+        const stream = new ReadableStream({ start(controller) { controller.enqueue(enc.encode('data: hello\n\n')); controller.close(); } });
+        await sendDshPluginResponse(res, new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } }));
+      } else if (req.url === '/binary') {
+        await sendDshPluginResponse(res, new Response(Uint8Array.from([0, 1, 2, 3, 250]), { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': 'max-age=3600' } }));
+      } else {
+        sendJson(res, 404, { code: 'not_found', message: 'mini' });
+      }
+    });
+    {
+      const plain = await fetch(`http://127.0.0.1:${projPort}/json-plain`);
+      assert.deepEqual(
+        [plain.headers.get('cache-control'), plain.headers.get('x-content-type-options'), plain.headers.get('content-security-policy')],
+        [TRIO['cache-control'], TRIO['x-content-type-options'], TRIO['content-security-policy']],
+        '插件业务 JSON 投影未补默认三头'
+      );
+      const own = await fetch(`http://127.0.0.1:${projPort}/json-own-cache`);
+      assert.ok(
+        own.headers.get('cache-control') === 'private, max-age=30'
+          && own.headers.get('content-security-policy') === TRIO['content-security-policy'],
+        '投影未做到「插件已有更具体头保留、缺的补默认」'
+      );
+      const sse = await fetch(`http://127.0.0.1:${projPort}/sse`);
+      assert.ok(
+        sse.headers.get('content-type') === 'text/event-stream'
+          && sse.headers.get('content-security-policy') === null
+          && (await sse.text()) === 'data: hello\n\n',
+        'SSE 持续流被套默认 CSP 或被 buffer 改写'
+      );
+      const bin = await fetch(`http://127.0.0.1:${projPort}/binary`);
+      const binBody = Buffer.from(await bin.arrayBuffer());
+      assert.ok(
+        bin.headers.get('content-security-policy') === null
+          && bin.headers.get('cache-control') === 'max-age=3600'
+          && binBody.equals(Buffer.from([0, 1, 2, 3, 250])),
+        '二进制路径被套默认 CSP/覆盖缓存策略/改写体'
+      );
+    }
+
+    // ---- C. A0896 共享读取核（mini server 真实 socket；合成小体量）----
+    // 可观察预期④：chunked 超限与 header 先超限均 413；header 虚报实际超限仍
+    // 413；合法精确边界与小 JSON 成功；恶 JSON 仍 400；413 后下一请求正常。
+    const readerPort = await startMini(async (req, res) => {
+      try {
+        const parsed = await readJsonBody(req, 2000);
+        sendJson(res, 200, { ok: true, echo: parsed === undefined ? null : parsed });
+      } catch (err) {
+        const status = err?.httpStatus ?? (err?.code === 'validation_error' ? 400 : 500);
+        sendJson(res, status, { code: String(err?.code ?? 'internal_error'), message: String(err?.message ?? err) });
+      }
+    });
+    {
+      const okResp = await fetch(`http://127.0.0.1:${readerPort}/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' });
+      assert.equal((await okResp.json()).echo.a, 1, '合法小 JSON 未被读取解析');
+      const badResp = await fetch(`http://127.0.0.1:${readerPort}/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+      assert.ok(badResp.status === 400 && (await badResp.json()).code === 'validation_error', '恶 JSON 未保持原 400 validation_error 契约');
+      const early = await rawRequest(readerPort, 'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: 3000\r\nconnection: close\r\n\r\n{"pad":"xx"');
+      assert.ok(early.text.includes('HTTP/1.1 413') && early.text.includes('body_too_large'), 'Content-Length 合法十进制先超限未 413: ' + JSON.stringify(early.text.slice(0, 100)));
+      const chunkedOver = await rawRequest(readerPort,
+        'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n'
+        + 'fa0\r\n' + 'x'.repeat(4000) + '\r\n0\r\n\r\n');
+      assert.ok(chunkedOver.text.includes('HTTP/1.1 413'), 'chunked 真实字节超限未 413: ' + JSON.stringify(chunkedOver.text.slice(0, 100)));
+      // 虚报 Content-Length（声明 1000 实发 4000）：线上 Node 解析器在组帧层把
+      // 超出声明长的字节按「下一个管道请求」解析并具名 400 + Connection: close
+      // ——超出字节进不了应用层，虚报体不进业务（fail-closed）。读取核层的
+      // 真实字节双查（同场景 413）用合成 req 直接证明（组帧层不吞的场景只有
+      // chunked——上方 chunkedOver 已证 413）。
+      const liar = await rawRequest(readerPort,
+        'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 1000\r\nconnection: close\r\n\r\n' + 'x'.repeat(4000));
+      assert.ok(
+        (liar.text.includes('HTTP/1.1 400') || liar.text.includes('HTTP/1.1 413')) && liar.text.includes('Connection: close'),
+        '虚报 Content-Length 的体未被拒且连接未关（可能进了业务）: ' + JSON.stringify(liar.text.slice(0, 100))
+      );
+      const { EventEmitter } = await import('node:events');
+      const lyingReq = Object.assign(new EventEmitter(), { headers: { 'content-length': '1000' }, pause() {}, destroy() {} });
+      queueMicrotask(() => { lyingReq.emit('data', Buffer.alloc(4000, 0x78)); lyingReq.emit('end'); });
+      await assert.rejects(
+        readJsonBody(lyingReq, 2000),
+        (err) => err.code === 'body_too_large' && err.httpStatus === 413,
+        '读取核对「声明较小实收超限」未按真实字节 413'
+      );
+      const edgeBody = '{"pad":"' + 'x'.repeat(1990) + '"}';
+      assert.ok(Buffer.byteLength(edgeBody) === 2000, '边界体构造字节数不符');
+      const edge = await rawRequest(readerPort,
+        'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 2000\r\nconnection: close\r\n\r\n' + edgeBody);
+      assert.ok(edge.text.includes('HTTP/1.1 200'), '合法精确边界体被误拒: ' + JSON.stringify(edge.text.slice(0, 100)));
+      const after = await fetch(`http://127.0.0.1:${readerPort}/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"b":2}' });
+      assert.equal((await after.json()).echo.b, 2, '413 停止缓冲后进程处理下一请求失败');
+      const rawPort = await startMini(async (req, res) => {
+        try {
+          const raw = await readRawBody(req);
+          sendJson(res, 200, { bytes: raw.length });
+        } catch (err) {
+          sendJson(res, err?.httpStatus ?? 500, { code: String(err?.code ?? 'internal_error'), message: String(err?.message ?? err) });
+        }
+      });
+      const rawOk = await rawRequest(rawPort, 'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello');
+      assert.ok(rawOk.text.includes('"bytes":5'), 'readRawBody 小体读取失败: ' + JSON.stringify(rawOk.text.slice(0, 400)) + ' note=' + rawOk.note);
+      const routerSource = readFileSync(join(repo, 'runtime', 'src', 'server', 'router.ts'), 'utf8');
+      assert.ok(
+        routerSource.includes('maxBytes = 64 * 1024 * 1024') && routerSource.includes('maxBytes = 128 * 1024 * 1024'),
+        'readJsonBody/readRawBody 原 64/128MiB 默认额度被改'
+      );
+    }
+
+    // ---- D. G037 窄入口档（mini server 真实 socket）----
+    // 可观察预期⑤：窄入口带 TE 即 413 并断连（哪怕小体）；空闲截止 408；窄入口
+    // 超限 413；档位 8MiB/30s/禁 TE 由服务端路由表选档（源码静态核），上传档
+    // 未启用（无上传入口）。
+    const narrowPort = await startMini(async (req, res) => {
+      try {
+        const raw = await readBodyWithPolicy(req, { maxBytes: 2000, idleTimeoutMs: 600, allowTransferEncoding: false });
+        sendJson(res, 200, { bytes: raw.length });
+      } catch (err) {
+        // 与 handle 同一映射序：connection close → 具名 413/408
+        res.setHeader('connection', 'close');
+        sendJson(res, err?.httpStatus ?? 500, { code: String(err?.code ?? 'internal_error'), message: String(err?.message ?? err) });
+      }
+    });
+    {
+      const teSmall = await rawRequest(narrowPort,
+        'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n');
+      assert.ok(
+        teSmall.text.includes('HTTP/1.1 413') && teSmall.text.includes('connection: close') && teSmall.note === 'closed',
+        '窄入口带 TE（小体）未 413 并断连: ' + JSON.stringify(teSmall.text.slice(0, 100))
+      );
+      const idle408 = await rawRequest(narrowPort, 'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 100\r\n\r\n', 15000);
+      assert.ok(idle408.text.includes('HTTP/1.1 408') && idle408.text.includes('request_timeout'), '空闲截止未具名 408 request_timeout: ' + JSON.stringify(idle408.text.slice(0, 100)));
+      const narrowOver = await rawRequest(narrowPort, 'POST / HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 5000\r\n\r\n' + 'x'.repeat(5000));
+      assert.ok(narrowOver.text.includes('HTTP/1.1 413'), '窄入口超限未 413: ' + JSON.stringify(narrowOver.text.slice(0, 100)));
+      const serverSource = readFileSync(join(repo, 'runtime', 'src', 'server', 'http-server.ts'), 'utf8');
+      assert.ok(
+        serverSource.includes('maxBytes: 8 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false'),
+        '窄档 JSON 8MiB/30s/禁TE 常量不在位（30 秒空闲截止由路由表档位给出）'
+      );
+      const policyFn = serverSource.slice(serverSource.indexOf('function narrowBodyPolicy'), serverSource.indexOf('async function handle'));
+      assert.ok(
+        policyFn.includes('NARROW_JSON_WRITE_POLICY') && !policyFn.includes('100 * 1024 * 1024'),
+        'narrowBodyPolicy 选档不纯（上传档在无上传入口时被启用）'
+      );
+      assert.ok(
+        serverSource.indexOf('const narrowPolicy = narrowBodyPolicy(ctx') < serverSource.indexOf('await readBodyWithPolicy(req, narrowPolicy)'),
+        '窄档未在路由匹配后、body reader 前选档'
+      );
+    }
+
+    // ---- E. serve-entry：fail-closed 拒启 + 真机端到端（真起 runtime 子进程，
+    //         合成数据目录；127.0.0.1 显式本地测试路径）----
+    const serveEntry = join(repo, 'runtime', 'dist', 'cli', 'serve-entry.js');
+    const collectChild = (args, envExtra = {}) => {
+      const child = spawn(process.execPath, [serveEntry, ...args], {
+        env: { ...process.env, JUSCITE_SKIP_LOCAL_ENV: '1', ...envExtra },
+        windowsHide: true,
+      });
+      children.push(child);
+      return child;
+    };
+    const runToExit = (args, envExtra) => new Promise((done) => {
+      const child = collectChild(args, envExtra);
+      let out = '', errOut = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { errOut += d; });
+      const guard = setTimeout(() => { try { child.kill(); } catch { /* disposable */ } }, 30000);
+      child.on('close', (code) => { clearTimeout(guard); done({ code, out, errOut }); });
+    });
+    {
+      const insecureRemote = await runToExit(['--host', '0.0.0.0', '--insecure', '--data-dir', join(root, 'e1')]);
+      assert.ok(
+        insecureRemote.code === 1 && insecureRemote.errOut.includes('insecure_requires_loopback') && !insecureRemote.out.includes('JUSCITE_READY'),
+        '--host=0.0.0.0 配 insecure 未在 listen 前具名拒启: code=' + insecureRemote.code + ' stderr尾=' + JSON.stringify(insecureRemote.errOut.slice(-200))
+      );
+      const shortToken = await runToExit(['--host', '0.0.0.0', '--data-dir', join(root, 'e2')], { JUSCITE_RUNTIME_TOKEN: 'shorttok8' });
+      assert.ok(
+        shortToken.code === 1 && shortToken.errOut.includes('token_too_short') && !(shortToken.out + shortToken.errOut).includes('shorttok8'),
+        '--host=0.0.0.0 配 8 字符 token 未在 listen 前具名拒启或日志泄漏 token: code=' + shortToken.code
+      );
+    }
+
+    const waitReady = (args, envExtra, timeoutMs = 180000) => new Promise((done, fail) => {
+      const child = collectChild(args, envExtra);
+      let out = '', errOut = '';
+      const tail = () => 'stdout尾=' + JSON.stringify(out.slice(-300)) + ' stderr尾=' + JSON.stringify(errOut.slice(-400));
+      const guard = setTimeout(() => { try { child.kill(); } catch { /* disposable */ } fail(new Error('serve-entry 未就绪: ' + tail())); }, timeoutMs);
+      child.stdout.on('data', (d) => {
+        out += d;
+        const m = /JUSCITE_READY (\{[^\n]*\})/.exec(out);
+        if (m) {
+          clearTimeout(guard);
+          const base = 'http://127.0.0.1:' + JSON.parse(m[1]).port;
+          done({ child, base, logs: () => out + errOut, tail });
+        }
+      });
+      child.stderr.on('data', (d) => { errOut += d; });
+      child.on('close', (code) => { clearTimeout(guard); fail(new Error('serve-entry 提前退出 code=' + code + ': ' + tail())); });
+    });
+    const stopServe = (handle) => new Promise((done) => {
+      const child = handle.child;
+      child.removeAllListeners('close');
+      child.once('close', done);
+      try { child.kill(); } catch { /* disposable */ }
+      const fallback = setTimeout(done, 8000);
+      fallback.unref?.();
+    });
+
+    // E3：127.0.0.1 + insecure（显式本地测试路径保持）。插件装配完成后，
+    // 在真实 workspace 窄入口上做 TE/超限/边界/截断四连断言。
+    const e3 = await waitReady(['--host', '127.0.0.1', '--insecure', '--port', '0', '--data-dir', join(root, 'e3')], {});
+    try {
+      const health = await fetch(e3.base + '/health');
+      const healthHeaders = Object.fromEntries(health.headers.entries());
+      assert.ok(
+        health.status === 200
+          && healthHeaders['cache-control'] === TRIO['cache-control']
+          && healthHeaders['x-content-type-options'] === 'nosniff'
+          && healthHeaders['content-security-policy'] === TRIO['content-security-policy'],
+        '真机 /health 未带三头: ' + JSON.stringify(healthHeaders)
+      );
+      const evilHost = await rawRequest(new URL(e3.base).port, 'GET /health HTTP/1.1\r\nhost: evil.example\r\nconnection: close\r\n\r\n');
+      assert.ok(evilHost.text.includes('HTTP/1.1 403'), 'Host 白名单（DNS rebinding 防护）不回归失败: ' + JSON.stringify(evilHost.text.slice(0, 100)));
+      // 恶 JSON 仍 400（旧 /v1/skills* 四路已随过渡件退役，现役核心 POST JSON
+      // 路由 /v1/threads 走通用 400 validation_error 契约）
+      const badInstall = await fetch(e3.base + '/v1/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+      const badInstallBody = await badInstall.json().catch(() => ({}));
+      assert.ok(badInstall.status === 400 && badInstallBody.code === 'validation_error', '恶 JSON 未保持原 400 契约: ' + badInstall.status + ' ' + JSON.stringify(badInstallBody));
+
+      // 非窄入口合法 chunked 仍可读（chunked 抵达 400 契约而非 413/读取失败）
+      const chunkedInstall = await rawRequest(new URL(e3.base).port,
+        'POST /v1/threads HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n'
+        + '6\r\n{oops \r\n0\r\n\r\n');
+      assert.ok(chunkedInstall.text.includes('HTTP/1.1 400'), '非窄入口合法 chunked 读取失败: ' + JSON.stringify(chunkedInstall.text.slice(0, 100)));
+
+      // 真机 A0896：核心 POST 路由声明 70000000（>64MiB）→ 先超限 413 + 断连，
+      // 新连接随后正常
+      const early413 = await rawRequest(new URL(e3.base).port,
+        'POST /v1/threads HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: 70000000\r\n\r\n{"pad":"x"');
+      assert.ok(early413.text.includes('HTTP/1.1 413') && early413.text.includes('body_too_large'), '真机 header 先超限未 413: ' + JSON.stringify(early413.text.slice(0, 100)));
+      const nextOk = await fetch(e3.base + '/health');
+      assert.equal(nextOk.status, 200, '413 停止缓冲后新请求失败');
+
+      // 窄入口 E2E 需要 workspace 插件路由已在 G2 表上（挂载在 READY 后异步完成）
+      const waitLog = (handle, re, timeoutMs = 180000) => new Promise((done, fail) => {
+        const startedAt = Date.now();
+        const poll = () => {
+          if (re.test(handle.logs())) return done();
+          if (Date.now() - startedAt > timeoutMs) return fail(new Error('等待日志超时: ' + re + ' ' + handle.tail()));
+          setTimeout(poll, 500);
+        };
+        poll();
+      });
+      await waitLog(e3, /dsh plugins ready: phase=final/);
+
+      // 真机窄入口（workspace POST buffered JSON 路由）：TE 哪怕小体也 413 断连
+      const narrowTe = await rawRequest(new URL(e3.base).port,
+        'POST /v1/dsh/plugin-api/api/juscite-workspace/profile HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n'
+        + '2\r\n{}\r\n0\r\n\r\n', 120000);
+      assert.ok(
+        narrowTe.text.includes('HTTP/1.1 413') && narrowTe.text.includes('connection: close'),
+        '真机窄入口带 TE（小体）未 413 断连: ' + JSON.stringify(narrowTe.text.slice(0, 120)) + (narrowTe.text.includes('404') ? '（workspace 未挂载？' + e3.tail() + '）' : '')
+      );
+      // 真机窄入口：8MiB 合法精确边界（体=8388608B 合法 JSON）不被 413
+      const pad = '{"padding":"' + 'a'.repeat(8388608 - 14) + '"}';
+      assert.ok(Buffer.byteLength(pad) === 8388608, '8MiB 边界体构造字节数不符');
+      const narrowEdge = await rawRequest(new URL(e3.base).port,
+        'POST /v1/dsh/plugin-api/api/juscite-workspace/profile HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: 8388608\r\nconnection: close\r\n\r\n' + pad, 120000);
+      assert.ok(!narrowEdge.text.includes('HTTP/1.1 413'), '真机窄入口 8MiB 精确边界被 413: ' + JSON.stringify(narrowEdge.text.slice(0, 120)));
+      // 真机窄入口：8MiB+1 超限 413
+      const narrowOver = await rawRequest(new URL(e3.base).port,
+        'POST /v1/dsh/plugin-api/api/juscite-workspace/profile HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: 8388609\r\n\r\n' + pad + ' ', 120000);
+      assert.ok(narrowOver.text.includes('HTTP/1.1 413'), '真机窄入口超限未 413: ' + JSON.stringify(narrowOver.text.slice(0, 120)));
+      // 真机窄入口：截断体（声明 1000 实发 200 后停止）30 秒空闲 → 408，截断不进业务
+      const narrowTrunc = await rawRequest(new URL(e3.base).port,
+        'POST /v1/dsh/plugin-api/api/juscite-workspace/profile HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n' + '{"pad":"' + 'a'.repeat(188) + '"', 60000);
+      assert.ok(narrowTrunc.text.includes('HTTP/1.1 408') && narrowTrunc.text.includes('request_timeout'), '真机窄入口截断体空闲未 408（截断进业务或未超时）: ' + JSON.stringify(narrowTrunc.text.slice(0, 120)));
+      const afterIdle = await fetch(e3.base + '/health');
+      assert.equal(afterIdle.status, 200, '挂起连接关闭后新请求失败');
+      assert.ok(!e3.logs().includes('insecure_requires_loopback') && !e3.logs().includes('token_too_short'), '127.0.0.1 显式本地测试路径被 fail-closed 拒启');
+    } finally {
+      await stopServe(e3);
+    }
+
+    // E4：127.0.0.1 + 强 token（非 insecure）——无 Bearer 仍 401，日志无 token 值
+    const strongToken = 'x'.repeat(64);
+    const e4 = await waitReady(['--host', '127.0.0.1', '--port', '0', '--data-dir', join(root, 'e4')], { JUSCITE_RUNTIME_TOKEN: strongToken });
+    try {
+      const noBearer = await fetch(e4.base + '/v1/runtime/models');
+      assert.equal(noBearer.status, 401, '无 Bearer 未被拒绝（401 面不回归失败）: ' + noBearer.status);
+      assert.ok(!e4.logs().includes(strongToken), '启动日志泄漏 token 值');
+    } finally {
+      await stopServe(e4);
+    }
+
+    // ---- F. A0659 IPC 发送方核验（Electron 主进程代码；代码评审级静态核。
+    //         桌面四类发送方行为断言需起 Electron 窗，探针禁跑 electron → not_run，
+    //         记录在施工回传。）----
+    const ipcSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
+    const handleAt = ipcSource.indexOf('ipcMain.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {');
+    assert.ok(handleAt > -1, 'ipc.ts 统一 IPC 入口形状变化（ipcMain.handle 找不到）');
+    const verifyAt = ipcSource.indexOf('verifyIpcSender(ctx, event)', handleAt);
+    const hostGateAt = ipcSource.indexOf('BrowserWindow.fromWebContents(event.sender)', handleAt);
+    assert.ok(verifyAt > -1 && verifyAt < hostGateAt, 'verifyIpcSender 未加在统一处理入口最前（P07-W09 闸之前）');
+    const verifyFn = ipcSource.slice(ipcSource.indexOf('export function verifyIpcSender'), ipcSource.indexOf('/** Helper: register every channel'));
+    assert.ok(
+      verifyFn.includes('if (!main) return') && verifyFn.includes('event.sender !== main.webContents')
+        && verifyFn.includes('if (!event.senderFrame) return') && verifyFn.includes('event.senderFrame !== main.webContents.mainFrame')
+        && verifyFn.includes('isRendererEntryUrl(event.senderFrame.url)'),
+      'verifyIpcSender 未核全五点（主窗未开/sender 主窗/缺 senderFrame/主 frame/入口 URL）'
+    );
+    const entryFn = ipcSource.slice(ipcSource.indexOf('function isRendererEntryUrl'), ipcSource.indexOf('export function verifyIpcSender'));
+    assert.ok(
+      entryFn.includes("parsed.protocol !== 'file:'") && entryFn.includes('fileURLToPath') && entryFn.includes('DEV_RENDERER_URLS') && entryFn.includes('rendererEntryPaths'),
+      '入口 URL 判定未做 file: 完整规范化路径比较或缺 dev 允许列表缝（现值空）'
+    );
+    assert.ok(
+      readFileSync(join(repo, 'shell-source', 'src', 'main', 'index.ts'), 'utf8').includes("getMainWindow: () => mainWindow"),
+      'ShellContext.getMainWindow 缺失（核验主窗句柄来源）'
+    );
+  } finally {
+    for (const child of children) { try { child.kill(); } catch { /* disposable */ } }
+    for (const server of servers) { try { server.closeAllConnections(); server.close(); } catch { /* disposable */ } }
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* disposable */ }
+  }
+});
