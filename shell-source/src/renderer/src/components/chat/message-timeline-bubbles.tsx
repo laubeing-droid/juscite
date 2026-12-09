@@ -735,6 +735,25 @@ function CopyFeedbackButton({
   )
 }
 
+/** P02-W57 A0634：多选题的本地状态（选中 label 集合 + Other 自由文本）。 */
+type UserInputMultiState = { labels: string[]; otherOpen: boolean; otherText: string }
+
+/** P02-W57 A0634：documents 项已上传附件（immutable attachmentID；文件名只展示）。 */
+type UserInputUploadedFile = { attachmentId: string; name: string }
+
+/** 提交后回显：多选/文件答案的 value 是 JSON 数组编码，展开为逗号串展示。 */
+function userInputAnswerDisplayValue(answer: UserInputAnswer): string {
+  if (answer.value.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(answer.value)
+      if (Array.isArray(parsed) && parsed.every((v) => typeof v === 'string')) return parsed.join(', ')
+    } catch {
+      // 非 JSON 编码按原串展示
+    }
+  }
+  return answer.value || answer.label
+}
+
 function UserInputBubble({
   block
 }: {
@@ -742,9 +761,18 @@ function UserInputBubble({
 }): ReactElement {
   const { t } = useTranslation('common')
   const resolveUserInput = useChatStore((s) => s.resolveUserInput)
+  const activeThreadId = useChatStore((s) => s.activeThreadId)
   const [answers, setAnswers] = useState<Record<string, UserInputAnswer>>(() =>
     answersByQuestionId(block.answers)
   )
+  // P02-W57 A0634 四型状态：多选选中集 / 逐题 skip / documents 项已传附件 /
+  // 上传中与上传失败提示；提交防重（一次提交只回一次）。
+  const [multiState, setMultiState] = useState<Record<string, UserInputMultiState>>({})
+  const [skippedIds, setSkippedIds] = useState<Set<string>>(() => new Set())
+  const [uploadsByQuestion, setUploadsByQuestion] = useState<Record<string, UserInputUploadedFile[]>>({})
+  const [uploadingQuestionId, setUploadingQuestionId] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const submittedRef = useRef(false)
   const bubbleRef = useRef<HTMLDivElement>(null)
   const hasRevealedRef = useRef(false)
   const pending = block.status === 'pending'
@@ -770,17 +798,119 @@ function UserInputBubble({
     }))
   }
 
-  const canSubmit = block.questions.every((question) => {
+  const toggleSkipped = (questionId: string): void => {
+    setSkippedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(questionId)) next.delete(questionId)
+      else next.add(questionId)
+      return next
+    })
+  }
+
+  const toggleMultiLabel = (questionId: string, label: string): void => {
+    setMultiState((prev) => {
+      const current = prev[questionId] ?? { labels: [], otherOpen: false, otherText: '' }
+      const labels = current.labels.includes(label)
+        ? current.labels.filter((v) => v !== label)
+        : [...current.labels, label]
+      return { ...prev, [questionId]: { ...current, labels } }
+    })
+  }
+
+  const setMultiOther = (questionId: string, patch: Partial<UserInputMultiState>): void => {
+    setMultiState((prev) => {
+      const current = prev[questionId] ?? { labels: [], otherOpen: false, otherText: '' }
+      return { ...prev, [questionId]: { ...current, ...patch } }
+    })
+  }
+
+  const uploadFiles = async (question: UserInputQuestion, files: FileList): Promise<void> => {
+    if (!pending || files.length === 0) return
+    const provider = getProvider()
+    if (typeof provider.uploadAttachmentFile !== 'function') {
+      setUploadError(t('runtimeUserInputUnsupported'))
+      return
+    }
+    setUploadingQuestionId(question.id)
+    setUploadError(null)
+    const added: UserInputUploadedFile[] = []
+    try {
+      for (const file of Array.from(files)) {
+        try {
+          const attachment = await provider.uploadAttachmentFile(file, {
+            name: file.name,
+            mimeType: file.type || undefined,
+            ...(activeThreadId ? { threadId: activeThreadId } : {})
+          })
+          added.push({ attachmentId: attachment.id, name: file.name })
+        } catch {
+          // 上传失败的文件不进入提交集：凭 filename 不能提交成功（门解析面同校验）
+          setUploadError(`${file.name}`)
+        }
+      }
+    } finally {
+      setUploadingQuestionId(null)
+    }
+    if (added.length > 0) {
+      setUploadsByQuestion((prev) => ({
+        ...prev,
+        [question.id]: [...(prev[question.id] ?? []), ...added]
+      }))
+    }
+  }
+
+  const removeUpload = (questionId: string, attachmentId: string): void => {
+    setUploadsByQuestion((prev) => ({
+      ...prev,
+      [questionId]: (prev[questionId] ?? []).filter((upload) => upload.attachmentId !== attachmentId)
+    }))
+  }
+
+  const questionAnswered = (question: UserInputQuestion): boolean => {
+    if (skippedIds.has(question.id)) return true
+    if (question.kind === 'multi_choice') {
+      const state = multiState[question.id]
+      return (state?.labels.length ?? 0) > 0 || (state?.otherOpen && !!state.otherText.trim())
+    }
+    if (question.kind === 'documents') {
+      return (uploadsByQuestion[question.id]?.length ?? 0) > 0
+    }
     const answer = answers[question.id]
     if (!answer) return false
     if (answer.label === USER_INPUT_OTHER_LABEL) return answer.value.trim().length > 0
     return true
-  })
+  }
+
+  const canSubmit = block.questions.length > 0 && block.questions.every(questionAnswered)
 
   const submit = (): void => {
-    if (!canSubmit || !pending) return
-    const ordered = block.questions.map((question) => answers[question.id]).filter(Boolean)
-    void resolveUserInput(block.id, { kind: 'submit', answers: ordered })
+    if (!canSubmit || !pending || submittedRef.current) return
+    submittedRef.current = true
+    const skipped: string[] = []
+    const ordered = block.questions
+      .map((question) => {
+        if (skippedIds.has(question.id)) {
+          skipped.push(question.id)
+          return null
+        }
+        if (question.kind === 'multi_choice') {
+          const state = multiState[question.id] ?? { labels: [], otherOpen: false, otherText: '' }
+          const values = [...state.labels, ...(state.otherOpen && state.otherText.trim() ? [state.otherText.trim()] : [])]
+          return { id: question.id, label: values.join(', '), value: JSON.stringify(values), values }
+        }
+        if (question.kind === 'documents') {
+          const uploads = uploadsByQuestion[question.id] ?? []
+          return {
+            id: question.id,
+            label: uploads.map((upload) => upload.name).join(', '),
+            value: JSON.stringify(uploads.map((upload) => upload.attachmentId)),
+            attachments: uploads
+          }
+        }
+        return answers[question.id] ?? null
+      })
+      .filter((answer): answer is UserInputAnswer => answer !== null)
+    void resolveUserInput(block.id, { kind: 'submit', answers: ordered, ...(skipped.length > 0 ? { skipped } : {}) })
   }
 
   const cancel = (): void => {
@@ -814,17 +944,25 @@ function UserInputBubble({
         {block.questions.map((question, index) => {
           const answer = answers[question.id]
           const otherSelected = answer?.label === USER_INPUT_OTHER_LABEL
+          const skipped = skippedIds.has(question.id)
+          const multi = question.kind === 'multi_choice' ? (multiState[question.id] ?? { labels: [], otherOpen: false, otherText: '' }) : null
+          const uploads = question.kind === 'documents' ? (uploadsByQuestion[question.id] ?? []) : null
+          const optionSelected = (label: string): boolean =>
+            multi ? multi.labels.includes(label) : answer?.label === label && answer.value === label
           return (
             <div key={question.id} className="rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_60%,transparent)] p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-ds-muted">
                   {question.header}
                 </div>
-                <div className="text-[12px] text-ds-faint">
-                  {t('userInputQuestionProgress', {
-                    current: index + 1,
-                    total: block.questions.length
-                  })}
+                <div className="flex items-center gap-2 text-[12px] text-ds-faint">
+                  {skipped ? <span>{t('userInputSkipped')}</span> : null}
+                  <span>
+                    {t('userInputQuestionProgress', {
+                      current: index + 1,
+                      total: block.questions.length
+                    })}
+                  </span>
                 </div>
               </div>
               <MarkdownBlock
@@ -832,61 +970,135 @@ function UserInputBubble({
                 className="mt-1.5 text-[14px] font-medium text-ds-ink"
               />
               <div className="mt-3 grid gap-2">
+                {/* multi_choice：多选（含 Other）；choice/legacy：单选（原渲染不变） */}
                 {question.options.map((option) => {
-                  const selected = answer?.label === option.label && answer.value === option.label
+                  const selected = optionSelected(option.label)
                   return (
                     <button
                       key={option.label}
                       type="button"
-                      disabled={done}
-                      onClick={() => chooseOption(question, option.label)}
+                      disabled={done || skipped}
+                      onClick={() =>
+                        multi ? toggleMultiLabel(question.id, option.label) : chooseOption(question, option.label)
+                      }
+                      aria-pressed={selected}
                       className={`rounded-lg border px-3 py-2 text-left transition disabled:cursor-default ${
                         selected
                           ? 'border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-ds-ink'
                           : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
                       }`}
                     >
-                      <span className="block text-[13px] font-semibold">{option.label}</span>
+                      <span className="block text-[13px] font-semibold">
+                        {multi && selected ? '✓ ' : ''}
+                        {option.label}
+                      </span>
                       <span className="mt-0.5 block text-[12px] leading-5 text-ds-faint">
                         {option.description}
                       </span>
                     </button>
                   )
                 })}
-                <button
-                  type="button"
-                  disabled={done}
-                  onClick={() =>
-                    chooseOption(
-                      question,
-                      USER_INPUT_OTHER_LABEL,
-                      answer?.label === USER_INPUT_OTHER_LABEL ? answer.value : ''
-                    )
-                  }
-                  className={`rounded-lg border px-3 py-2 text-left transition disabled:cursor-default ${
-                    otherSelected
-                      ? 'border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-ds-ink'
-                      : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
-                  }`}
-                >
-                  <span className="block text-[13px] font-semibold">{t('userInputOther')}</span>
-                  <span className="mt-0.5 block text-[12px] leading-5 text-ds-faint">
-                    {t('userInputOtherDescription')}
-                  </span>
-                </button>
-                {otherSelected ? (
-                  <textarea
-                    rows={2}
-                    disabled={done}
-                    value={answer?.value ?? ''}
-                    onChange={(e) =>
-                      chooseOption(question, USER_INPUT_OTHER_LABEL, e.target.value)
-                    }
-                    placeholder={t('userInputCustomPlaceholder')}
-                    className="min-h-20 resize-y rounded-lg border border-ds-border bg-ds-card px-3 py-2 text-[13px] leading-5 text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] disabled:cursor-default disabled:opacity-80"
-                  />
-                ) : null}
+                {/* documents 项：accept 类别只展示；走现上传器，提交 immutable attachmentID */}
+                {question.kind === 'documents' ? (
+                  <>
+                    {(question.accept ?? []).map((category) => (
+                      <div key={category} className="rounded-lg border border-dashed border-ds-border px-3 py-2 text-[12px] text-ds-muted">
+                        {category}
+                      </div>
+                    ))}
+                    {(uploads ?? []).map((upload) => (
+                      <span
+                        key={upload.attachmentId}
+                        className="inline-flex items-center gap-1 rounded-[10px] bg-ds-card px-2 py-0.5 text-[12px] text-ds-ink"
+                      >
+                        <span className="max-w-[200px] truncate">{upload.name}</span>
+                        {!done && !skipped ? (
+                          <button
+                            type="button"
+                            aria-label={t('userInputRemoveFile')}
+                            onClick={() => removeUpload(question.id, upload.attachmentId)}
+                            className="rounded-full p-0.5 text-ds-faint hover:text-ds-ink"
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </span>
+                    ))}
+                    {!done && !skipped ? (
+                      <label className="cursor-pointer rounded-lg border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-muted hover:bg-ds-hover hover:text-ds-ink">
+                        {uploadingQuestionId === question.id ? t('userInputUploading') : t('userInputAddFiles')}
+                        <input
+                          type="file"
+                          multiple
+                          className="hidden"
+                          disabled={uploadingQuestionId === question.id}
+                          onChange={(e) => {
+                            if (e.target.files) void uploadFiles(question, e.target.files)
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                    {uploadError && question.kind === 'documents' ? (
+                      <p className="text-[12px] text-red-700 dark:text-red-300">{uploadError}</p>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {/* Other：多选=可开文本框的自定义项；单选/文本=原行为 */}
+                    <button
+                      type="button"
+                      disabled={done || skipped}
+                      onClick={() =>
+                        multi
+                          ? setMultiOther(question.id, { otherOpen: !multi.otherOpen })
+                          : chooseOption(
+                              question,
+                              USER_INPUT_OTHER_LABEL,
+                              answer?.label === USER_INPUT_OTHER_LABEL ? answer.value : ''
+                            )
+                      }
+                      aria-pressed={multi ? multi.otherOpen : otherSelected}
+                      className={`rounded-lg border px-3 py-2 text-left transition disabled:cursor-default ${
+                        (multi ? multi.otherOpen : otherSelected)
+                          ? 'border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] text-ds-ink'
+                          : 'border-ds-border bg-ds-card text-ds-muted hover:bg-ds-hover hover:text-ds-ink'
+                      }`}
+                    >
+                      <span className="block text-[13px] font-semibold">{t('userInputOther')}</span>
+                      <span className="mt-0.5 block text-[12px] leading-5 text-ds-faint">
+                        {t('userInputOtherDescription')}
+                      </span>
+                    </button>
+                    {(multi ? multi.otherOpen : otherSelected) && !skipped ? (
+                      <textarea
+                        rows={2}
+                        disabled={done}
+                        value={multi ? multi.otherText : answer?.value ?? ''}
+                        onChange={(e) =>
+                          multi
+                            ? setMultiOther(question.id, { otherText: e.target.value })
+                            : chooseOption(question, USER_INPUT_OTHER_LABEL, e.target.value)
+                        }
+                        placeholder={t('userInputCustomPlaceholder')}
+                        className="min-h-20 resize-y rounded-lg border border-ds-border bg-ds-card px-3 py-2 text-[13px] leading-5 text-ds-ink outline-none transition placeholder:text-ds-faint focus:border-[color-mix(in_srgb,var(--ds-accent)_60%,transparent)] disabled:cursor-default disabled:opacity-80"
+                      />
+                    ) : null}
+                  </>
+                )}
               </div>
+              {/* 逐题 skip：单项跳过保其余题状态；整次取消仍走现取消链 */}
+              {!done ? (
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => toggleSkipped(question.id)}
+                    className="px-1 text-[11px] text-ds-faint transition hover:text-ds-muted"
+                  >
+                    {skipped ? t('userInputUnskip') : t('userInputSkip')}
+                  </button>
+                </div>
+              ) : null}
             </div>
           )
         })}
@@ -901,7 +1113,7 @@ function UserInputBubble({
           {block.answers.map((answer) => (
             <div key={answer.id} className="flex gap-2">
               <span className="font-mono text-ds-faint">{answer.id}</span>
-              <span className="min-w-0 flex-1 break-words">{answer.value || answer.label}</span>
+              <span className="min-w-0 flex-1 break-words">{userInputAnswerDisplayValue(answer)}</span>
             </div>
           ))}
         </div>
@@ -990,6 +1202,11 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
     )
   }
   if (block.kind === 'tool') {
+    // P02-W57 A0626：create_text_card 只读复制卡按纯文本卡渲染（换行原样、
+    // 复制按钮取原始字节；React 文本节点不执行 HTML/Markdown 脚本）。
+    if (metaString(block.meta, 'toolName') === 'create_text_card') {
+      return <TextCardEntry block={block} />
+    }
     return <ToolEntry block={block} nested={nested} />
   }
   if (block.kind === 'user_input') {
@@ -1229,6 +1446,41 @@ function ToolEntry({ block, nested = false }: { block: ToolBlock; nested?: boole
           meta: block.meta ?? null
         }}
       />
+    </div>
+  )
+}
+
+/**
+ * P02-W57 A0626 create_text_card 只读复制卡：纯文本渲染（whitespace-pre-wrap
+ * 保持换行；React 文本节点不执行 HTML/Markdown 脚本），复制按钮取原始字节。
+ * 卡面来自 mapper 的 meta.textCard；正式文书回合的成稿不在卡内重贴——只显示
+ * 文件链接（docs 工具结果照常走通用工具卡/文件面）。
+ */
+function TextCardEntry({ block }: { block: ToolBlock }): ReactElement {
+  const { t } = useTranslation('common')
+  const raw = block.meta?.textCard
+  const card =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as { cardId?: string; title?: string; text: string })
+      : undefined
+  const text = card && typeof card.text === 'string' && card.text ? card.text : (block.detail ?? '')
+  return (
+    <div
+      data-card-id={card?.cardId ?? metaString(block.meta, 'callId') ?? block.id}
+      className="rounded-[22px] border border-ds-border bg-ds-card px-4 py-3 shadow-[0_12px_30px_rgba(86,103,136,0.04)]"
+    >
+      {card?.title ? (
+        <div className="text-[13px] font-semibold text-ds-ink">{card.title}</div>
+      ) : null}
+      <div className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-words text-[13px] leading-6 text-ds-ink">
+        {text}
+      </div>
+      <div className="mt-2 flex items-center justify-end">
+        <CopyFeedbackButton text={text} />
+      </div>
+      {block.status === 'error' ? (
+        <p className="mt-1 text-[12px] text-ds-muted">{t('userInputFailed')}</p>
+      ) : null}
     </div>
   )
 }

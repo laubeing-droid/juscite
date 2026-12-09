@@ -330,7 +330,7 @@ export type ChatState = {
   resolveApproval: (blockId: string, decision: 'allow' | 'deny') => Promise<void>
   resolveUserInput: (
     blockId: string,
-    action: { kind: 'submit'; answers: UserInputAnswer[] } | { kind: 'cancel' }
+    action: { kind: 'submit'; answers: UserInputAnswer[]; skipped?: string[] } | { kind: 'cancel' }
   ) => Promise<void>
   selectInspectorItem: (id: string | null) => void
   applyI18nFromSettings: (locale: 'en' | 'zh') => Promise<void>

@@ -507,11 +507,12 @@ export class JusciteRuntimeProvider implements AgentProvider {
     }
   }
 
-  async submitUserInputResponse(inputId: string, answers: UserInputAnswer[]): Promise<void> {
+  async submitUserInputResponse(inputId: string, answers: UserInputAnswer[], skipped?: string[]): Promise<void> {
     const response = await rendererRuntimeClient.runtimeRequest(
       jusciteUserInputPath(inputId),
       'POST',
-      JSON.stringify({ answers })
+      // P02-W57 A0634：逐题 skip 列表随提交体走（单项 skip 与整次取消区分）
+      JSON.stringify({ answers, ...(skipped && skipped.length > 0 ? { skipped } : {}) })
     )
     if (!response.ok) {
       throw runtimeErrorToError(readRuntimeError(response.body, 'request_user_input response failed'))

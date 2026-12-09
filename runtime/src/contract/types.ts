@@ -206,7 +206,21 @@ export interface TurnItem {
   // renderer builds the follow-up form from these - userInputBlockFromItem)
   inputId?: string;
   prompt?: string;
-  questions?: { header: string; id: string; question: string; options: { label: string; description: string }[] }[];
+  questions?: {
+    header: string;
+    id: string;
+    question: string;
+    options: { label: string; description: string }[];
+    /** P02-W57 A0634 四型（可选；无 kind=legacy 单选/文本）。 */
+    kind?: 'choice' | 'multi_choice' | 'text' | 'documents';
+    /** documents 项的所需文件类别（文件名只展示）。 */
+    accept?: string[];
+  }[];
+  /** A0634 逐项 skip：提交时用户跳过的 question ID（刷新历史后 UI/映射面
+   * 仍可显示哪些字段被跳过）。 */
+  skipped?: string[];
+  /** 提交后的答案（value 对多选/文件是 JSON 数组编码；P02-W57 持久化供刷新回显）。 */
+  answers?: { id: string; label: string; value: string }[];
   // error
   message?: string;
   code?: string;

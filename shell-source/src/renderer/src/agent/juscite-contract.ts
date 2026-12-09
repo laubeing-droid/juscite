@@ -351,6 +351,20 @@ export type CoreTurnItemJson = {
     id: string
     question: string
     options: Array<{ label: string; description: string }>
+    /** P02-W57 A0634 四型（可选；无 kind = legacy 单选/文本渲染不变）。 */
+    kind?: 'choice' | 'multi_choice' | 'text' | 'documents'
+    /** documents 项的所需文件类别（文件名只展示）。 */
+    accept?: string[]
+  }>
+  /** A0634 逐项 skip：提交时用户跳过的 question ID。 */
+  skipped?: string[]
+  /** 提交后的答案（value 对多选/文件是 JSON 数组编码；P02-W57 持久化供刷新回显）。 */
+  answers?: Array<{
+    id: string
+    label: string
+    value: string
+    values?: string[]
+    attachments?: Array<{ attachmentId: string; name?: string }>
   }>
   summary?: string
   replacedTokens?: number
@@ -524,6 +538,10 @@ export type CoreRuntimeEventJson = {
     id: string
     question: string
     options: Array<{ label: string; description: string }>
+    /** P02-W57 A0634 四型（可选；无 kind = legacy 单选/文本渲染不变）。 */
+    kind?: 'choice' | 'multi_choice' | 'text' | 'documents'
+    /** documents 项的所需文件类别（文件名只展示）。 */
+    accept?: string[]
   }>
   replacedTokens?: number
   pinnedConstraints?: string[]

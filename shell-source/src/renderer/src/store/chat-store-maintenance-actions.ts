@@ -685,7 +685,7 @@ export function createMaintenanceActions(
           throw new Error(i18n.t('common:runtimeUserInputUnsupported'))
         }
         try {
-          await p.submitUserInputResponse(block.requestId, action.answers)
+          await p.submitUserInputResponse(block.requestId, action.answers, action.skipped)
         } catch (fallbackErr) {
           const activeThreadId = state.activeThreadId
           const currentTurnId = state.currentTurnId

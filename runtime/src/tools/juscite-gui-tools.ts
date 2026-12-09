@@ -173,6 +173,35 @@ async function userInputAsk(args: Record<string, unknown>, ctx: { threadId: stri
 }
 
 // ---------------------------------------------------------------------------
+// A0626 create_text_card 只读复制卡（原 mike TEXT_CARD_TOOL/textCardEvent 的
+// schema 与边界迁入；mike MIT，来源登记见 plugins/dsh-engine/PROVENANCE.md）。
+// 结果按现工具结果持久化（Pi 面 tool_result item，call_id=toolCallId 即稳定
+// card ID）；不新造 message kind/SSE 协议；正式文书仍走 docs 文件链接。
+// ---------------------------------------------------------------------------
+
+/** 原 textCard.ts 边界：title≤200、text≤100000，首尾去空白；正文内部换行/
+ * 括号/尖括号原样保留（渲染端按纯文本，不执行 HTML/Markdown 脚本）。 */
+const TEXT_CARD_TITLE_MAX = 200;
+const TEXT_CARD_TEXT_MAX = 100_000;
+
+async function createTextCard(args: Record<string, unknown>, ctx: GuiToolRunContext): Promise<Record<string, unknown> | ToolResultIsError> {
+  const title = typeof args.title === 'string' ? args.title.trim() : '';
+  const text = typeof args.text === 'string' ? args.text.trim() : '';
+  const titleInvalid = args.title !== undefined && (!title || title.length > TEXT_CARD_TITLE_MAX);
+  const textInvalid = !text || text.length > TEXT_CARD_TEXT_MAX;
+  if (titleInvalid || textInvalid) {
+    // 原 dispatcher 同文案的具名工具错误（超 100000 字在这里拒绝，不落卡）
+    return new ToolResultIsError({ error: `Provide a non-empty title (up to ${TEXT_CARD_TITLE_MAX} characters) and text (up to ${TEXT_CARD_TEXT_MAX} characters).` });
+  }
+  return {
+    card_id: ctx.callId || `card_${Math.random().toString(36).slice(2, 10)}`,
+    ...(title ? { title } : {}),
+    text,
+    displayed: true,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // goal tools (original adapters/tool/goal-tools.js)
 // ---------------------------------------------------------------------------
 
@@ -908,16 +937,26 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
         message: string('Alias of prompt.'),
         questions: {
           type: 'array',
-          description: 'Optional structured questions; each becomes one form field.',
+          description: 'Optional structured questions; each becomes one form field. The user may skip individual fields; skipped fields arrive as "[skipped]" placeholder answers - never re-ask them.',
           items: {
             type: 'object',
             properties: {
               header: string('Section header (default "Question N").'),
               id: string('Answer key (default "{inputId}_{n}").'),
               question: string('Required. The question text.'),
+              kind: {
+                type: 'string',
+                enum: ['choice', 'multi_choice', 'text', 'documents'],
+                description: 'Optional question type: choice = single select (default when options are present), multi_choice = one or more selections, text = free-form answer, documents = file upload. Omit for the legacy single-select/text behavior.',
+              },
+              accept: {
+                type: 'array',
+                description: 'For kind="documents": readable labels of the document categories needed (at most 8).',
+                items: string('Document category label.'),
+              },
               options: {
                 type: 'array',
-                description: 'Selectable options; empty = free-text field.',
+                description: 'Selectable options; empty = free-text field. With kind="multi_choice" the user may select several (answers arrive as one JSON array in the answer value).',
                 items: {
                   type: 'object',
                   properties: {
@@ -948,16 +987,26 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
         message: string('Alias of prompt.'),
         questions: {
           type: 'array',
-          description: 'Optional structured questions; each becomes one form field.',
+          description: 'Optional structured questions; each becomes one form field. The user may skip individual fields; skipped fields arrive as "[skipped]" placeholder answers - never re-ask them.',
           items: {
             type: 'object',
             properties: {
               header: string('Section header (default "Question N").'),
               id: string('Answer key (default "{inputId}_{n}").'),
               question: string('Required. The question text.'),
+              kind: {
+                type: 'string',
+                enum: ['choice', 'multi_choice', 'text', 'documents'],
+                description: 'Optional question type: choice = single select (default when options are present), multi_choice = one or more selections, text = free-form answer, documents = file upload. Omit for the legacy single-select/text behavior.',
+              },
+              accept: {
+                type: 'array',
+                description: 'For kind="documents": readable labels of the document categories needed (at most 8).',
+                items: string('Document category label.'),
+              },
               options: {
                 type: 'array',
-                description: 'Selectable options; empty = free-text field.',
+                description: 'Selectable options; empty = free-text field. With kind="multi_choice" the user may select several (answers arrive as one JSON array in the answer value).',
                 items: {
                   type: 'object',
                   properties: {
@@ -976,6 +1025,25 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
     },
     policy: 'on-request',
     run: (args, ctx) => userInputAsk(args, ctx),
+  },
+  // ---- A0626 create_text_card 只读复制卡（原 mike TEXT_CARD_TOOL schema 沿
+  // 用；title 可选 + text 必填，边界 title≤200/text≤100000；call_id 为稳定
+  // card ID，结果按现 tool_result 持久化；不新造 message kind/SSE 协议）----
+  {
+    name: 'create_text_card',
+    description:
+      "Display copy-ready text in a read-only card inline at this point in the response. Use for drafted clauses, emails, letters, or other text the user will copy and paste. Supply only the intended text, preserving paragraphs and line breaks; put explanations and citations outside the card. This does not create a file or modify a document. Do not repeat the card's text in the surrounding response.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 200, description: 'Short descriptive card title.' },
+        text: { type: 'string', minLength: 1, maxLength: 100_000, description: 'Complete plain text to copy, without code fences or commentary.' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    policy: 'on-request',
+    run: (args, ctx) => createTextCard(args, ctx),
   },
   // ---- B3 skill quartet 退役注记（技能域搬迁，2026-11-25）：四件 → skills DSH
   // 插件 EXACT-NAME 承接（动态广告面=probe-122-model-outlet 守卫；审批 policy

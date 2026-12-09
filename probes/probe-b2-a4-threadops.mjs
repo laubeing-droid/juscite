@@ -447,6 +447,10 @@ try {
       const F2_RETIRED = ['learning_iteration_status', 'learning_iteration_list', 'learning_iteration_get', 'learning_iteration_queue', 'learning_iteration_cancel', 'learning_iteration_rollback', 'knowledge_search', 'knowledge_list_tree', 'knowledge_read_file', 'knowledge_write_file', 'knowledge_create_folder', 'knowledge_move', 'knowledge_classify', 'knowledge_delete', 'knowledge_sync', 'knowledge_diagnostics', 'knowledge_auto_retrieve', 'knowledge_citation_verify', 'codex_auth_status', 'codex_auth_login', 'codex_auth_logout'];
       const C4_ATTACHMENTS = ['attachment_get', 'attachment_read_content', 'attachment_diagnostics'];
       const A8_DELEGATION = ['delegate_task'];
+      // A0626（P02-W57，2026-12-09）：create_text_card 只读复制卡随
+      // JUSCITE_GUI_TOOL_DEFS 就近加入（runtime/src/tools/juscite-gui-tools.ts；
+      // 结果按现 tool_result 持久化，call_id=稳定 card ID）——census +1。
+      const A0626_CARD = ['create_text_card'];
       // 批3-01（issue #3①，2026-11-20）：一方 24 工具（原版 firstPartyServer.js
       // 六 server/24 工具 EXACT 名，定义 tools/firstparty-tools.ts，守卫
       // probe-b3-tools-firstparty.mjs）同 server 入册——census 49→73（同
@@ -460,17 +464,18 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 留 R 两项 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + 批3-01 一方 24 在册（data_compliance 按175迁 P 不在 R-only 面；其余既有退役工具不回流）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 留 R 两项 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + A0626 卡一 + 批3-01 一方 24 在册（data_compliance 按175迁 P 不在 R-only 面；其余既有退役工具不回流）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
           && C4_ATTACHMENTS.every((n) => names.includes(n))
           && A8_DELEGATION.every((n) => names.includes(n))
+          && A0626_CARD.every((n) => names.includes(n))
           && B3_FIRST_PARTY.every((n) => names.includes(n))
           && !names.includes('data_compliance')
           && !names.includes('request_office_fallback')
           && !F2_RETIRED.some((n) => names.includes(n))
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + B3_FIRST_PARTY.length,
+          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + A0626_CARD.length + B3_FIRST_PARTY.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

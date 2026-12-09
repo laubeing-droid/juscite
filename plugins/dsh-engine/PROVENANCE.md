@@ -1535,3 +1535,38 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   external、单 factory 不变；既有组件零改动；cases-client.js 只由 build-dsh-client.mjs 生成。
 - **plugins/dsh-engine/cases/package.json**（共享 modify，files）：追加 contracts.js、
   investigations.js、data-rights.js。
+
+## P02-W57 对话工具件（create_text_card 只读复制卡 + ask_inputs 四型结构化提问，2026-12-09）
+
+- 来源仓：mike（MIT，识别于包根 package.json license 面认读；本包只引用工具
+  schema/normalizer 与控件行为，不搬其模型核——施工单第二节取材边界）
+- 来源文件（只读参照，未复制任何文件进本仓）：
+  - `mike/backend/src/modules/chat/engine/tools/textCard.ts:4-30`（TEXT_CARD_TOOL
+    schema 边界：title≤200/text≤100000、textCardEvent 归一）→ A0626
+  - `mike/backend/src/modules/chat/engine/tools/toolSchemas.ts:216-298`（ask_inputs
+    四型 schema：choice/multi_choice/text/documents + allow_other/document_types）
+    与 `tools/toolDispatcher.ts:150-259`（ask_inputs 归一：空 options 兜底
+    Continue、document_types trim≤300×8）→ A0634
+  - `mike/frontend/src/app/components/assistant/AskInputPopup.tsx`（逐题 Skip/
+    Confirm、多选含 Other、documents 选择器、一次提交防重的控件行为）→ A0634
+- 本仓落点（modify_existing，未逐字复制，schema/边界与行为对齐上列来源）：
+  - `runtime/src/tools/juscite-gui-tools.ts`：新增 create_text_card 工具
+    （schema 沿原边界、call_id=稳定 card ID、结果走现 tool_result 持久化）；
+    user_input/request_user_input 两别名 schema 加可选 kind/accept（四型）。
+  - `runtime/src/server/user-input-gate.ts`：normalizeUserInputQuestions 按
+    kind 归一四型（缺 kind 归 text/choice 兜 legacy）；parseUserInputResolveBody
+    支持 values 多选数组、attachments（attachmentID 必填，仅 filename 拒绝）、
+    skipped 列表与重复 question ID 入口拒绝；UserInputGate.resolve 为 skip 题
+    补 "[skipped]" 具名占位（门状态/取消/回合归属语义不变）。
+  - `shell-source/src/renderer/src/agent/juscite-mapper.ts`：问题块 questions
+    透传 kind/accept、块 meta 透传 attachments/skipped；create_text_card 卡面
+    （card_id/title/text）上 meta.textCard。
+  - `shell-source/src/renderer/src/components/chat/message-timeline-bubbles.tsx`：
+    TextCardEntry 纯文本卡（换行原样、复制取原始字节、不执行 HTML）；UserInputBubble
+    按 kind 渲染多选（含 Other）/文件选择（现上传器）/文本，逐题 Skip，一次提交防重。
+  - 承载链小补丁（字段通道，非来源件）：runtime/src/contract/types.ts 与
+    shell-side juscite-contract.ts/types.ts（questions 元素 kind/accept、item
+    answers/skipped）、agent/juscite-runtime.ts + store/chat-store-types.ts +
+    store/chat-store-maintenance-actions.ts（submitUserInputResponse 第三参
+    skipped 透传）、locales en/zh common.json（6 个 userInput key）。
+- 无 LICENSE/NOTICE 复制义务（未复制来源文件，copied=false；mike 仓 MIT）。

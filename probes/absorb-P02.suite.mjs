@@ -825,3 +825,329 @@ section('P02-W14', '非诉项目方法族（交割后整合/内部调查/跨国�
       && bundled.includes('mail/drafts/save'), '构建产物含 W14 路由调用与现 mail 草稿保存接线（源编译通过）');
   } finally { await rig.close(); }
 });
+
+// ─── P02-W57：对话工具件（create_text_card 只读复制卡 + ask_inputs 四型/逐项跳过）───
+// 检查入口：候选 runtime 构建后 node probes/absorb-run.mjs P02 P02-W57（无真实模型）。
+section('P02-W57', '对话工具件（create_text_card 只读复制卡 + ask_inputs 四型/逐项跳过 + 流式占位负向断言）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const runtimeGuiTools = await import(pathToFileURL(join(repo, 'runtime/dist/tools/juscite-gui-tools.js')).href);
+  const gate = await import(pathToFileURL(join(repo, 'runtime/dist/server/user-input-gate.js')).href);
+  const esbuild = createRequire(join(repo, 'shell-source/package.json'))('esbuild');
+  const sharedDir = join(repo, 'shell-source/src/shared');
+  const work = mkdtempSync(join(tmpdir(), 'p02w57-'));
+  const sharedAliasPlugin = {
+    name: 'shared-alias',
+    setup(build) {
+      build.onResolve({ filter: /^@shared\// }, (args) => {
+        const base = join(sharedDir, args.path.slice('@shared/'.length));
+        for (const candidate of [base, `${base}.ts`, `${base}.js`, join(base, 'index.ts')]) {
+          if (existsSync(candidate)) return { path: candidate };
+        }
+        return { path: base };
+      });
+    },
+  };
+  // runtime-client stub：A0876 流式断言在现 subscribeThreadEvents 上注入合成 SSE 事件（零源码改动）。
+  // 事件按现 IPC 桥契约包裹 { streamId, data }；streamId 从 startSse 捕获。
+  const sseStub = [
+    'const handlers = { data: [], error: [], end: [] };',
+    'let activeStreamId = null;',
+    'export const __sseTestHarness = {',
+    '  emit(event) { for (const h of [...handlers.data]) h({ streamId: activeStreamId, data: event }); },',
+    '  emitError(payload) { for (const h of [...handlers.error]) h({ streamId: activeStreamId, message: payload.message, status: payload.status }); },',
+    '};',
+    'export const rendererRuntimeClient = {',
+    '  onSseEvent(h) { handlers.data.push(h); return () => { const i = handlers.data.indexOf(h); if (i >= 0) handlers.data.splice(i, 1); }; },',
+    '  onSseError(h) { handlers.error.push(h); return () => { const i = handlers.error.indexOf(h); if (i >= 0) handlers.error.splice(i, 1); }; },',
+    '  onSseEnd(h) { handlers.end.push(h); return () => { const i = handlers.end.indexOf(h); if (i >= 0) handlers.end.splice(i, 1); }; },',
+    '  async startSse(threadId, sinceSeq, streamId) { activeStreamId = streamId; },',
+    '  async stopSse() {}, invalidateSettings() {},',
+    '  async runtimeRequest() { return { ok: false, status: 0, body: {} }; },',
+    '};',
+  ].join('\n');
+  writeFileSync(join(work, 'runtime-client.stub.mjs'), sseStub, 'utf8');
+  const runtimeClientStubPlugin = {
+    name: 'runtime-client-stub',
+    setup(build) {
+      build.onResolve({ filter: /^\.\/runtime-client$/ }, () => ({ path: join(work, 'runtime-client.stub.mjs') }));
+    },
+  };
+  const makeSinkRecorder = () => ({ deltaBatches: [], tools: [], errors: [], turnEnds: [], seqs: [] });
+  const makeSink = (recorder) => ({
+    onDeltas: (deltas) => recorder.deltaBatches.push(deltas),
+    onSeq: (seq) => recorder.seqs.push(seq),
+    onTool: (tool) => recorder.tools.push(tool),
+    onError: (error) => recorder.errors.push(error),
+    onTurnComplete: (status) => recorder.turnEnds.push(status),
+    onUserInput: () => {}, onUserInputStatus: () => {}, onCompaction: () => {}, onGoal: () => {}, onUsage: () => {},
+  });
+  try {
+    const cardTool = runtimeGuiTools.JUSCITE_GUI_TOOL_DEFS.find((def) => def.name === 'create_text_card');
+    const isErrorOutput = (output) => output instanceof runtimeGuiTools.ToolResultIsError;
+    const cardCtx = { threadId: 't1', turnId: 'turn1', mode: 'agent', callId: 'call_card_1' };
+
+    // ── 预期①：复制字节对应纯文本（中文换行/括号/<script> 原样不解读）──
+    const cardText = '第一条 甲方应当（以下称"甲方"）\n自交付之日起三十日内支付价款。\n<script>alert("x")</script>';
+    const cardArgs = { title: '条款草稿', text: cardText };
+    const cardOut = await cardTool.run({ ...cardArgs }, cardCtx);
+    assert.ok(!isErrorOutput(cardOut) && cardOut.card_id === 'call_card_1' && cardOut.text === cardText && cardOut.displayed === true
+      && cardOut.title === '条款草稿' && cardText.includes('\n') && cardText.includes('<script>'),
+      'create_text_card：合成中文换行/括号/<script> 内容原样保留（纯文本不解读），call_id 即稳定 card ID');
+
+    // ── 预期①（续）：同 callId 重放（刷新历史从 tool_result 读回同卡）──
+    const cardOutReplay = await cardTool.run({ ...cardArgs }, cardCtx);
+    assert.ok(cardOutReplay.card_id === cardOut.card_id && JSON.stringify(cardOutReplay) === JSON.stringify(cardOut),
+      'create_text_card：同 callId 两次产出同 card_id 同卡面（刷新历史仍有同 cardID 可复制）');
+
+    // ── 预期①（续）：超 100000 字明确工具错误（title 超 200 同错）──
+    const oversize = await cardTool.run({ text: '甲'.repeat(100001) }, cardCtx);
+    const oversizeTitle = await cardTool.run({ title: '乙'.repeat(201), text: '正文' }, cardCtx);
+    assert.ok(isErrorOutput(oversize) && String(oversize.output.error).includes('100000')
+      && isErrorOutput(oversizeTitle) && String(oversizeTitle.output.error).includes('200'),
+      'create_text_card：超 100000 字 / title 超 200 均为具名工具错误（文案带边界数字）');
+
+    // ── 预期②：正式文书不在卡内重贴整份成稿（工具面约束=原描述原样保留）──
+    assert.ok(String(cardTool.description).includes("Do not repeat the card's text in the surrounding response.")
+      && String(cardTool.description).includes('does not create a file or modify a document'),
+      'create_text_card：description 沿原约束（卡外不重贴正文、不建文件——正式文书走 docs 文件链接）');
+
+    // ── 预期③：四型归一（choice/multi_choice/text/documents + legacy 缺 kind）──
+    const normalized = gate.normalizeUserInputQuestions({
+      questions: [
+        { id: 'q_choice', kind: 'choice', question: '选一个', options: [{ label: 'A' }, { label: 'B' }] },
+        { id: 'q_multi', kind: 'multi_choice', question: '选多个（含 Other）', options: [{ label: '甲' }, { label: '乙' }] },
+        { id: 'q_docs', kind: 'documents', accept: [' 营业执照 ', '', '授权委托书'.padEnd(302, '字'), 42] },
+        { id: 'q_text', question: '写个名字' },
+        { id: 'q_legacy', question: 'legacy 单选', options: [{ label: '旧选项' }] },
+      ],
+    }, 'in_test', '缺省问');
+    const byId = Object.fromEntries(normalized.map((q) => [q.id, q]));
+    assert.ok(byId.q_choice.kind === 'choice' && byId.q_multi.kind === 'multi_choice'
+      && byId.q_text.kind === 'text' && byId.q_legacy.kind === 'choice'
+      && byId.q_multi.options.length === 2 && byId.q_docs.kind === 'documents'
+      && JSON.stringify(byId.q_docs.accept) === JSON.stringify(['营业执照', '授权委托书'.padEnd(302, '字').slice(0, 300)])
+      && byId.q_docs.question.length > 0 && byId.q_text.options.length === 0,
+      'normalizeUserInputQuestions：四型按 kind 归一；缺 kind 归 text、带 options 的 legacy 归单选（原渲染不变）；documents 的 accept 去空/截断 300、题干兜底');
+
+    // ── 预期④：多选空 options 兜底 Continue（原 mike normalizer 行为）──
+    const multiFallback = gate.normalizeUserInputQuestions({ questions: [{ id: 'q_m', kind: 'multi_choice', question: '无选项多选' }] }, 'in_t', 'p');
+    assert.ok(multiFallback[0].kind === 'multi_choice' && multiFallback[0].options.length === 1 && multiFallback[0].options[0].label === 'Continue',
+      'normalizeUserInputQuestions：multi_choice 空 options 兜底 Continue 选项（沿原 mike 归一）');
+
+    // ── 预期⑤：四型一次提交一次解析：多选数组保 Other；两文件同名不同 ID 不混 ──
+    const form = gate.parseUserInputResolveBody({
+      answers: [
+        { id: 'q_choice', label: 'A', value: 'A' },
+        { id: 'q_multi', label: '甲, 乙, 其他写法', value: JSON.stringify(['甲', '乙', '其他写法']), values: ['甲', '乙', '其他写法'] },
+        { id: 'q_docs', label: 'same-name.pdf, same-name.pdf', value: '["att_aaa","att_bbb"]',
+          attachments: [{ attachmentId: 'att_aaa', name: 'same-name.pdf' }, { attachmentId: 'att_bbb', name: 'same-name.pdf' }] },
+        { id: 'q_text', label: '张三', value: '张三' },
+      ],
+    });
+    assert.ok(form.ok && form.resolution.status === 'submitted' && form.resolution.answers.length === 4, '四型一次提交解析通过且只产出一份 resolution');
+    const formById = Object.fromEntries(form.resolution.answers.map((a) => [a.id, a]));
+    assert.ok(JSON.stringify(formById.q_multi.values) === JSON.stringify(['甲', '乙', '其他写法'])
+      && JSON.parse(formById.q_multi.value).includes('其他写法'),
+      'parseUserInputResolveBody：多选答案数组（含 Other 自由文本）整组保存');
+    assert.ok(JSON.parse(formById.q_docs.value)[0] === 'att_aaa' && JSON.parse(formById.q_docs.value)[1] === 'att_bbb'
+      && formById.q_docs.attachments[0].attachmentId !== formById.q_docs.attachments[1].attachmentId
+      && formById.q_docs.attachments[0].name === formById.q_docs.attachments[1].name,
+      'parseUserInputResolveBody：两文件同名不同 attachmentID 各自对应不混淆');
+
+    // ── 预期⑥：上传失败不能凭 filename 提交成功（无 attachmentID 拒绝）──
+    const filenameOnly = gate.parseUserInputResolveBody({
+      answers: [{ id: 'q_docs', label: 'only-name.pdf', value: '', attachments: [{ name: 'only-name.pdf' }] }],
+    });
+    assert.ok(!filenameOnly.ok && JSON.stringify(filenameOnly.issues.map((i) => i.path)).includes('attachmentId'),
+      'parseUserInputResolveBody：attachments 缺 attachmentId（仅 filename）→ 入口拒绝（具名 issue 指到 attachmentId）');
+
+    // ── 预期⑦：skip 列表 + 重复 question ID 入口拒绝 + 同题既答又跳拒绝 ──
+    const withSkip = gate.parseUserInputResolveBody({
+      answers: [{ id: 'q_text', label: '张三', value: '张三' }],
+      skipped: ['q_docs', 'q_docs'],
+    });
+    assert.ok(withSkip.ok && JSON.stringify(withSkip.resolution.skipped) === JSON.stringify(['q_docs']),
+      'parseUserInputResolveBody：skipped 列表去重接受（逐题 skip 与整次取消区分）');
+    const dupAnswer = gate.parseUserInputResolveBody({
+      answers: [{ id: 'q_text', label: '一', value: '一' }, { id: 'q_text', label: '二', value: '二' }],
+    });
+    const answeredAndSkipped = gate.parseUserInputResolveBody({
+      answers: [{ id: 'q_text', label: '一', value: '一' }],
+      skipped: ['q_text'],
+    });
+    assert.ok(!dupAnswer.ok && !answeredAndSkipped.ok,
+      'parseUserInputResolveBody：重复 question ID 作答 / 同题既答又跳 → 入口拒绝');
+
+    // ── 预期⑧：整次 cancel 走现取消链（解析面原样）──
+    const cancelled = gate.parseUserInputResolveBody({ cancelled: true });
+    assert.ok(cancelled.ok && cancelled.resolution.status === 'cancelled',
+      'parseUserInputResolveBody：cancelled=true → 现取消链原样（status: cancelled）');
+
+    // ── 预期⑨：门上单项 skip 保状态、补 [skipped] 占位；一次提交后复用现挂起返回 ──
+    const inputGate = new gate.UserInputGate();
+    const gateQuestions = [
+      { header: 'Q1', id: 'q_docs', question: '附上文件', options: [], kind: 'documents', accept: ['营业执照'] },
+      { header: 'Q2', id: 'q_text', question: '委托人姓名', options: [], kind: 'text' },
+    ];
+    const parked = inputGate.request({
+      id: 'in_skip1', itemId: 'item_in_skip1', threadId: 't1', turnId: 'turn1',
+      prompt: '需要材料', questions: gateQuestions, status: 'pending', createdAt: new Date().toISOString(),
+    });
+    const skipResolution = gate.parseUserInputResolveBody({
+      answers: [{ id: 'q_text', label: '张三', value: '张三' }],
+      skipped: ['q_docs'],
+    });
+    assert.ok(inputGate.resolve('in_skip1', skipResolution.resolution), '门首次 resolve 成功');
+    const gateEntry = inputGate.get('in_skip1');
+    const gateById = Object.fromEntries(gateEntry.answers.map((a) => [a.id, a]));
+    assert.ok(gateEntry.status === 'submitted' && JSON.stringify(gateEntry.skipped) === JSON.stringify(['q_docs'])
+      && gateById.q_docs.value === '[skipped]' && gateById.q_docs.label === '附上文件'
+      && gateById.q_text.value === '张三' && gateEntry.status !== 'pending',
+      'UserInputGate：单项 skip 保门状态继续其余题，跳过题落 "[skipped]" 具名占位（Agent 不循环追问），答案/跳过列表持久在 entry');
+    const settled = await parked;
+    assert.ok(settled.status === 'submitted' && settled.answers.some((a) => a.value === '[skipped]')
+      && inputGate.resolve('in_skip1', { status: 'cancelled' }) === false,
+      'UserInputGate：挂起等待方拿到含 [skipped] 占位的完整答案；二次 resolve=false（一次提交一次回复，409 面不变）');
+
+    // ── 预期⑩：整 turn 取消仍走现取消链 ──
+    const inputGate2 = new gate.UserInputGate();
+    const parked2 = inputGate2.request({
+      id: 'in_cancel1', itemId: 'item_in_cancel1', threadId: 't1', turnId: 'turn2',
+      prompt: '问', questions: gateQuestions, status: 'pending', createdAt: new Date().toISOString(),
+    });
+    inputGate2.cancelTurn('turn2');
+    assert.ok((await parked2).status === 'cancelled' && inputGate2.get('in_cancel1').status === 'cancelled'
+      && inputGate2.pendingOfTurn('turn2') === false,
+      'UserInputGate：cancelTurn 仍把该回合挂起题收敛为 cancelled（原错误/取消链）');
+
+    // ── shell 源编译：mapper（kind/attachments/skipped/卡面透传）──
+    const mapperEntry = join(work, 'mapper-entry.mjs');
+    writeFileSync(mapperEntry, `export { chatBlockFromItem, mergeChatBlocks } from '${join(repo, 'shell-source/src/renderer/src/agent/juscite-mapper.ts').replaceAll('\\', '/')}';\n`, 'utf8');
+    await esbuild.build({
+      entryPoints: [mapperEntry], outfile: join(work, 'mapper.bundle.mjs'), bundle: true, format: 'esm', platform: 'node',
+      plugins: [sharedAliasPlugin], logLevel: 'warning',
+    });
+    const mapper = await import(pathToFileURL(join(work, 'mapper.bundle.mjs')).href);
+
+    // ── 预期⑪：mapper 问题块透传 kind/accept/skipped/attachments ──
+    const itemFourKind = mapper.chatBlockFromItem({
+      id: 'item_ui1', kind: 'user_input', status: 'pending', inputId: 'in_ui1', prompt: '材料',
+      questions: [
+        { header: 'Q1', id: 'q_multi', question: '多选', options: [{ label: '甲', description: '' }], kind: 'multi_choice' },
+        { header: 'Q2', id: 'q_docs', question: '附文件', options: [], kind: 'documents', accept: ['营业执照'] },
+      ],
+      skipped: ['q_docs'],
+      answers: [{ id: 'q_docs', label: 'same-name.pdf', value: '["att_aaa"]' }],
+    });
+    assert.ok(itemFourKind && itemFourKind.kind === 'user_input'
+      && itemFourKind.questions[0].kind === 'multi_choice'
+      && itemFourKind.questions[1].kind === 'documents' && JSON.stringify(itemFourKind.questions[1].accept) === JSON.stringify(['营业执照'])
+      && itemFourKind.meta && JSON.stringify(itemFourKind.meta.skipped) === JSON.stringify(['q_docs'])
+      && itemFourKind.meta.attachments[0].attachmentIds[0] === 'att_aaa',
+      'juscite-mapper：问题块 questions 透传 kind/accept，meta 透传 skipped 与 documents 答案的 attachmentID 映射');
+
+    // ── 预期⑫：legacy 无 kind 的挂起问题不带 kind（原单选/文本渲染不变）──
+    const itemLegacy = mapper.chatBlockFromItem({
+      id: 'item_ui2', kind: 'user_input', status: 'pending', inputId: 'in_ui2', prompt: '问',
+      questions: [{ header: 'Q', id: 'q_l', question: '旧单选', options: [{ label: '旧', description: '' }] }],
+    });
+    assert.ok(itemLegacy.questions[0].kind === undefined && !('kind' in itemLegacy.questions[0]) && !itemLegacy.meta,
+      'juscite-mapper：legacy 无 kind 题不注入 kind/meta（渲染面按原单选/文本）');
+
+    // ── 预期⑬：create_text_card 卡面上 meta.textCard，正文原样（纯文本渲染前提）──
+    const cardBlock = mapper.chatBlockFromItem({
+      id: 'item_card', kind: 'tool_result', status: 'completed', toolName: 'create_text_card', callId: 'call_card_1',
+      output: { card_id: 'call_card_1', title: '条款草稿', text: cardText, displayed: true },
+    });
+    assert.ok(cardBlock && cardBlock.kind === 'tool' && cardBlock.meta.textCard
+      && cardBlock.meta.textCard.cardId === 'call_card_1' && cardBlock.meta.textCard.text === cardText,
+      'juscite-mapper：create_text_card 卡面（card_id/title/text 原样含 <script>）落 meta.textCard 供纯文本渲染');
+
+    // ── 预期⑭：UI 渲染面编译 + 纯文本卡/多选/skip/现上传器接线 marker，无 HTML 执行面 ──
+    const bubblesBundle = join(work, 'bubbles.bundle.mjs');
+    await esbuild.build({
+      entryPoints: [join(repo, 'shell-source/src/renderer/src/components/chat/message-timeline-bubbles.tsx')],
+      outfile: bubblesBundle, bundle: true, format: 'esm', platform: 'browser',
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'react-i18next', 'react-markdown', 'remark-gfm'],
+      plugins: [sharedAliasPlugin, { name: 'asset-loader', setup(build) { build.onLoad({ filter: /\.(svg|png|jpg|gif|woff|woff2)$/ }, () => ({ contents: 'export default ""', loader: 'js' })); } }],
+      logLevel: 'warning',
+    });
+    const bubblesSrc = readFileSync(bubblesBundle, 'utf8');
+    assert.ok(bubblesSrc.includes('create_text_card') && bubblesSrc.includes('userInputSkip')
+      && bubblesSrc.includes('uploadAttachmentFile') && bubblesSrc.includes('whitespace-pre-wrap')
+      && bubblesSrc.includes('userInputAddFiles') && bubblesSrc.includes('multi_choice'),
+      'message-timeline-bubbles：源编译通过，产物含 create_text_card 卡分支 / 逐题 skip / 现上传器 uploadAttachmentFile / 纯文本 pre-wrap / 多选控件');
+    // 页面不执行 HTML 的渲染面证据：卡渲染所在气泡组件与其 Markdown 组件源码
+    // 均无 dangerouslySetInnerHTML（正文走 React 文本节点，bundle 深层依赖不属卡面）。
+    const bubblesSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/chat/message-timeline-bubbles.tsx'), 'utf8');
+    const assistantMarkdownSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/chat/AssistantMarkdown.tsx'), 'utf8');
+    assert.ok(!bubblesSource.includes('dangerouslySetInnerHTML') && !assistantMarkdownSource.includes('dangerouslySetInnerHTML'),
+      'message-timeline-bubbles：气泡/Markdown 渲染源码无 dangerouslySetInnerHTML（页面不执行 HTML/Markdown 脚本）');
+
+    // ── 预期⑮（A0876）：16ms 批量流式不退化——多 delta 合并一批、不串块、终态前不漏尾 ──
+    const runtimeEntry = join(work, 'runtime-entry.mjs');
+    writeFileSync(runtimeEntry, [
+      `export { JusciteRuntimeProvider } from '${join(repo, 'shell-source/src/renderer/src/agent/juscite-runtime.ts').replaceAll('\\', '/')}'`,
+      `export { __sseTestHarness } from './runtime-client.stub.mjs'`,
+    ].join('\n'), 'utf8');
+    await esbuild.build({
+      entryPoints: [runtimeEntry], outfile: join(work, 'runtime.bundle.mjs'), bundle: true, format: 'esm', platform: 'node',
+      plugins: [sharedAliasPlugin, runtimeClientStubPlugin], logLevel: 'warning',
+    });
+    const { JusciteRuntimeProvider, __sseTestHarness } = await import(pathToFileURL(join(work, 'runtime.bundle.mjs')).href);
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const provider = new JusciteRuntimeProvider();
+    const recorder1 = makeSinkRecorder();
+    const controller1 = new AbortController();
+    const sub1 = provider.subscribeThreadEvents('t_probe', 0, makeSink(recorder1), controller1.signal);
+    await sleep(20); // startSse 完成后 streamId 才被 stub 捕获
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'a1', text: '甲' }, seq: 1 });
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'a1', text: '乙' }, seq: 2 });
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'a1', text: '丙' }, seq: 3 });
+    await sleep(50);
+    assert.ok(recorder1.deltaBatches.length === 1
+      && recorder1.deltaBatches[0].map((d) => d.text).join('') === '甲乙丙'
+      && recorder1.deltaBatches[0].every((d) => d.itemId === 'a1'),
+      'A0876：同块多 delta 在 16ms 批量窗口合并为一批且文本不丢（默认 16ms 批量不退化）');
+    __sseTestHarness.emit({ kind: 'tool_call_ready', callId: 'call1', toolName: 'create_text_card', seq: 4 });
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'a2', text: '丁' }, seq: 5 });
+    __sseTestHarness.emit({ kind: 'turn_completed', seq: 6 });
+    await sleep(50);
+    assert.ok(recorder1.tools.length === 1 && recorder1.deltaBatches.length === 2
+      && recorder1.deltaBatches[1][0].itemId === 'a2' && recorder1.turnEnds[0] === 'completed',
+      'A0876：delta→工具→正文→终态顺序不串块（批 1=item a1、工具事件、批 2=item a2、终态 completed），终态前 flush 不漏尾');
+    controller1.abort();
+    await sub1;
+
+    // ── 预期⑯（A0876）：断流先 flush 已收正文再 onError；取消保留已收正文、终态 aborted ──
+    const recorder2 = makeSinkRecorder();
+    const controller2 = new AbortController();
+    const sub2 = provider.subscribeThreadEvents('t_probe2', 0, makeSink(recorder2), controller2.signal);
+    await sleep(20); // startSse 完成后 streamId 才被 stub 捕获
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'b1', text: '已收' }, seq: 1 });
+    __sseTestHarness.emitError({ message: 'sse broken', status: 502 });
+    await sleep(30);
+    assert.ok(recorder2.deltaBatches.length === 1 && recorder2.deltaBatches[0][0].text === '已收'
+      && recorder2.errors.length === 1,
+      'A0876：断流（SSE error）先 flush 已收正文再进 onError（已收正文保留、不静默吞错）');
+    controller2.abort();
+    await sub2;
+    const recorder3 = makeSinkRecorder();
+    const controller3 = new AbortController();
+    const sub3 = provider.subscribeThreadEvents('t_probe3', 0, makeSink(recorder3), controller3.signal);
+    await sleep(20); // startSse 完成后 streamId 才被 stub 捕获
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'c1', text: '取消前已收' }, seq: 1 });
+    await sleep(30);
+    controller3.abort();
+    await sub3;
+    __sseTestHarness.emit({ kind: 'assistant_text_delta', item: { id: 'c1', text: '取消后不应到达' }, seq: 2 });
+    await sleep(30);
+    assert.ok(recorder3.deltaBatches.length === 1 && recorder3.deltaBatches[0][0].text === '取消前已收'
+      && recorder3.errors.length === 0,
+      'A0876：取消（AbortController→stopSse）后已收正文保留、不再收新 delta、无假 onError（终态 aborted 以真实 turn_aborted 事件为准，dispatch 面 sink.onTurnComplete("aborted")）');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

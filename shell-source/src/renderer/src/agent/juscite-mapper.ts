@@ -11,6 +11,7 @@ import type {
   RuntimeStatusEventPayload,
   ThreadGoal,
   ThreadTodoList,
+  UserInputQuestionKind,
   UserInputRequestPayload,
   UserMessageEventPayload,
   ThreadDeltaEvent,
@@ -407,6 +408,25 @@ function toolBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeMetad
     ...(item.callId ? { callId: item.callId } : {}),
     ...(item.toolName ? { toolName: item.toolName } : {})
   }
+  // P02-W57 A0626 create_text_card 只读复制卡：原始卡面（title/text/card_id）
+  // 上 meta.textCard，UI 按纯文本渲染并复制原始字节；工具详情区不重复贴卡面
+  //（卡外不重贴正文）。
+  if (
+    item.kind === 'tool_result' &&
+    item.toolName === 'create_text_card' &&
+    item.output &&
+    typeof item.output === 'object' &&
+    !Array.isArray(item.output)
+  ) {
+    const card = item.output as Record<string, unknown>
+    if (typeof card.text === 'string' && card.text.trim()) {
+      meta.textCard = {
+        ...(typeof card.card_id === 'string' ? { cardId: card.card_id } : {}),
+        ...(typeof card.title === 'string' && card.title.trim() ? { title: card.title.trim() } : {}),
+        text: card.text
+      }
+    }
+  }
   applyRuntimeDisclosureMeta(meta, item, child)
   const sources = extractToolSources(item)
   if (sources) meta.sources = sources
@@ -489,6 +509,8 @@ function questionsFromCore(
   ]
 }
 
+const USER_INPUT_QUESTION_KINDS: readonly UserInputQuestionKind[] = ['choice', 'multi_choice', 'text', 'documents']
+
 function normalizeUserInputQuestion(question: unknown): UserInputQuestion | null {
   if (!question || typeof question !== 'object') return null
   const raw = question as Record<string, unknown>
@@ -497,11 +519,22 @@ function normalizeUserInputQuestion(question: unknown): UserInputQuestion | null
         .map((option) => normalizeUserInputOption(option))
         .filter((option): option is UserInputQuestion['options'][number] => option !== null)
     : []
+  // P02-W57 A0634：kind/accept 透传（缺 kind 的 legacy 题不带该字段，渲染面
+  // 按原单选/文本不变）。
+  const kind =
+    typeof raw.kind === 'string' && USER_INPUT_QUESTION_KINDS.includes(raw.kind as UserInputQuestionKind)
+      ? (raw.kind as UserInputQuestionKind)
+      : undefined
+  const accept = Array.isArray(raw.accept)
+    ? raw.accept.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+    : []
   return {
     header: typeof raw.header === 'string' && raw.header.trim() ? raw.header.trim() : 'Input',
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : 'input',
     question: typeof raw.question === 'string' && raw.question.trim() ? raw.question.trim() : 'Input requested',
-    options
+    options,
+    ...(kind ? { kind } : {}),
+    ...(accept.length > 0 ? { accept } : {})
   }
 }
 
@@ -602,7 +635,44 @@ function approvalBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeM
   }
 }
 
+/**
+ * P02-W57 A0634：documents 项答案的 attachmentID 映射（value 是 runtime
+ * 解析面编码的 JSON attachmentID 数组，文件名只在 label 展示）。legacy 或
+ * 非 documents 答案没有该映射。
+ */
+function userInputAttachmentsFromItem(
+  item: CoreTurnItemJson
+): Array<{ id: string; attachmentIds: string[]; label: string }> | undefined {
+  const documentIds = new Set(
+    (item.questions ?? []).filter((question) => question.kind === 'documents').map((question) => question.id)
+  )
+  if (documentIds.size === 0) return undefined
+  const out: Array<{ id: string; attachmentIds: string[]; label: string }> = []
+  for (const answer of item.answers ?? []) {
+    if (!documentIds.has(answer.id)) continue
+    let attachmentIds: string[] = []
+    try {
+      const parsed: unknown = JSON.parse(answer.value)
+      if (Array.isArray(parsed)) attachmentIds = parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    } catch {
+      // 非 JSON 编码 = legacy 答案，无 attachmentID 映射
+    }
+    if (attachmentIds.length === 0) continue
+    out.push({ id: answer.id, attachmentIds, label: answer.label })
+  }
+  return out.length > 0 ? out : undefined
+}
+
 function userInputBlockFromItem(item: CoreTurnItemJson): ChatBlock {
+  // P02-W57 A0634：问题块 meta 透传 kind 已随 questions 每题带；attachments/
+  // skipped 落块 meta（skipped 是提交时跳过的 question ID 列表）。
+  const attachments = userInputAttachmentsFromItem(item)
+  const skipped = Array.isArray(item.skipped)
+    ? item.skipped.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : []
+  const meta: Record<string, unknown> = {}
+  if (attachments) meta.attachments = attachments
+  if (skipped.length > 0) meta.skipped = skipped
   return {
     kind: 'user_input',
     id: item.id,
@@ -614,7 +684,8 @@ function userInputBlockFromItem(item: CoreTurnItemJson): ChatBlock {
         ? 'error'
         : item.status === 'completed'
           ? 'submitted'
-          : 'pending'
+          : 'pending',
+    ...(Object.keys(meta).length > 0 ? { meta } : {})
   }
 }
 

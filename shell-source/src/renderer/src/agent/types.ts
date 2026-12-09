@@ -66,17 +66,27 @@ export type UserInputOption = {
   description: string
 }
 
+/** A0634 四型（可选；无 kind = legacy 单选/文本渲染不变）。 */
+export type UserInputQuestionKind = 'choice' | 'multi_choice' | 'text' | 'documents'
+
 export type UserInputQuestion = {
   header: string
   id: string
   question: string
   options: UserInputOption[]
+  kind?: UserInputQuestionKind
+  /** kind="documents" 的所需文件类别（文件名只展示）。 */
+  accept?: string[]
 }
 
 export type UserInputAnswer = {
   id: string
   label: string
   value: string
+  /** A0634 多选答案数组（选中 label，含 Other 自由文本）；value=同一数组的 JSON 编码。 */
+  values?: string[]
+  /** documents 项附件引用（immutable attachmentID 必填；文件名只展示）；value=attachmentID 数组的 JSON 编码。 */
+  attachments?: Array<{ attachmentId: string; name?: string }>
 }
 
 export type NormalizedThread = {
@@ -267,6 +277,9 @@ export type ChatBlock =
       status: 'pending' | 'submitted' | 'cancelled' | 'error'
       answers?: UserInputAnswer[]
       errorMessage?: string
+      /** P02-W57 A0634 透传：skipped=跳过的 question ID；attachments=
+       * documents 项答案的 attachmentID 映射（文件名只展示）。 */
+      meta?: Record<string, unknown>
     }
 
 export type ApprovalRequestPayload = {
@@ -553,6 +566,6 @@ export interface AgentProvider {
     remember?: boolean
   ): Promise<void>
   /** Runtime HTTP compatibility path for request_user_input responses. */
-  submitUserInputResponse?(requestId: string, answers: UserInputAnswer[]): Promise<void>
+  submitUserInputResponse?(requestId: string, answers: UserInputAnswer[], skipped?: string[]): Promise<void>
   cancelUserInput?(requestId: string): Promise<void>
 }

@@ -40,22 +40,43 @@ import type { Store } from '../store/db.js';
 import type { TurnItem } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 
-/** Original UserInputAnswerSchema (server/routes/user-inputs.js:5-9). */
+/** Original UserInputAnswerSchema (server/routes/user-inputs.js:5-9).
+ * A0634 value 编码扩充：多选=JSON 数组字符串（保 Other 文本）；documents=
+ * JSON 数组字符串的 immutable attachmentID 列表（label=文件名串，只展示）。
+ * values/attachments 是提交侧原始形状（parse 后 value 始终是 JSON 编码串）。 */
 export interface UserInputAnswer {
   id: string;
   label: string;
   value: string;
+  values?: string[];
+  attachments?: UserInputAnswerAttachment[];
 }
 
-export type UserInputResolution = { status: 'submitted'; answers: UserInputAnswer[] } | { status: 'cancelled' };
+/** A0634 四型（原 mike ask_inputs kind 枚举）。可选：归一层对无 kind 的
+ * legacy 题按 options 有无归 choice/text，渲染面与原单选/文本不变。 */
+export type UserInputQuestionKind = 'choice' | 'multi_choice' | 'text' | 'documents';
+
+/** A0634 documents 项提交的附件引用：attachmentID 必填（immutable），文件名
+ * 只展示不作为凭据（上传失败时仅有 filename 的提交在解析面拒绝）。 */
+export interface UserInputAnswerAttachment {
+  attachmentId: string;
+  name?: string;
+}
+
+export type UserInputResolution =
+  | { status: 'submitted'; answers: UserInputAnswer[]; skipped?: string[] }
+  | { status: 'cancelled' };
 
 /** Original UserInputQuestionSchema (contracts/items.js:23-30) - the shell
- * form renders exactly these fields (renderer questionsFromCore). */
+ * form renders exactly these fields (renderer questionsFromCore).
+ * A0634 扩充：kind 四型 + documents 的 accept 类别（原 mike document_types）。 */
 export interface UserInputQuestion {
   header: string;
   id: string;
   question: string;
   options: { label: string; description: string }[];
+  kind?: UserInputQuestionKind;
+  accept?: string[];
 }
 
 export interface UserInputEntry {
@@ -70,6 +91,9 @@ export interface UserInputEntry {
   createdAt: string;
   resolvedAt?: string;
   answers?: UserInputAnswer[];
+  /** A0634 逐项 skip：提交时用户跳过的 question ID 列表（单项 skip 保门状态
+   * 不变，只在最终提交的答案流里落具名占位）。 */
+  skipped?: string[];
 }
 
 interface PendingRecord {
@@ -92,14 +116,29 @@ export class UserInputGate {
     return this.entries.get(inputId)?.entry;
   }
 
-  /** HTTP adjudication: false = unknown id OR already resolved (409 face). */
+  /** HTTP adjudication: false = unknown id OR already resolved (409 face).
+   * A0634 逐项 skip：提交时 skipped 列表记账到 entry，并为跳过的题补具名
+   * 占位答案（模型读到 "[skipped]" 即不再循环追问该字段）；门状态/取消/回合
+   * 归属语义不变（一次提交仍然一次 resolve）。 */
   resolve(inputId: string, resolution: UserInputResolution): boolean {
     const record = this.entries.get(inputId);
     if (!record || record.entry.status !== 'pending') return false;
     const entry = record.entry;
     entry.status = resolution.status;
     entry.resolvedAt = new Date().toISOString();
-    if (resolution.status === 'submitted') entry.answers = resolution.answers;
+    if (resolution.status === 'submitted') {
+      entry.answers = resolution.answers;
+      const skippedIds = [...new Set(resolution.skipped ?? [])];
+      if (skippedIds.length > 0) {
+        entry.skipped = skippedIds;
+        const answered = new Set(resolution.answers.map((a) => a.id));
+        for (const id of skippedIds) {
+          if (answered.has(id)) continue;
+          const question = entry.questions.find((q) => q.id === id);
+          resolution.answers.push({ id, label: question?.question ?? id, value: '[skipped]' });
+        }
+      }
+    }
     // resolved entries STAY (bounded FIFO - see module note) so a repeat
     // adjudication hits the 409 "already resolved" face, never a fresh 404
     this.resolvedOrder.push(inputId);
@@ -136,6 +175,12 @@ export class UserInputGate {
 // semantics: valid structured questions win, else one default free question)
 // ---------------------------------------------------------------------------
 
+const USER_INPUT_QUESTION_KINDS: readonly UserInputQuestionKind[] = ['choice', 'multi_choice', 'text', 'documents'];
+
+/** documents 项无 question 字段时的题干兜底（原 mike AskInputPopup 的
+ * DocumentPrompt 固定文案语义）。 */
+const DOCUMENTS_QUESTION_FALLBACK = 'Add the following documents if available:';
+
 function normalizeOption(value: unknown): { label: string; description: string } | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
@@ -144,17 +189,44 @@ function normalizeOption(value: unknown): { label: string; description: string }
   return { label, description: typeof raw.description === 'string' ? raw.description : '' };
 }
 
+/** A0634 documents 项 accept 类别归一（原 mike document_types：字符串 trim
+ * 非空、逐条 ≤300 字、至多 8 条）。 */
+function normalizeAccept(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) => (typeof entry === 'string' ? entry.trim().slice(0, 300) : ''))
+    .filter((entry) => entry.length > 0)
+    .slice(0, 8);
+}
+
 function normalizeQuestion(value: unknown, index: number, fallbackId: string): UserInputQuestion | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
-  const question = typeof raw.question === 'string' && raw.question.trim() ? raw.question.trim() : null;
-  if (!question) return null;
   const options = Array.isArray(raw.options) ? raw.options.map(normalizeOption).filter((o): o is { label: string; description: string } => o !== null) : [];
+  const rawKind = typeof raw.kind === 'string' && (USER_INPUT_QUESTION_KINDS as readonly string[]).includes(raw.kind)
+    ? (raw.kind as UserInputQuestionKind)
+    : undefined;
+  // 缺 kind 归 text；带有效 options 的 legacy 题仍归单选（legacy 无 kind 仍原
+  // 单选/文本渲染不变）。
+  const kind: UserInputQuestionKind = rawKind ?? (options.length > 0 ? 'choice' : 'text');
+  // 多选校验 options 数组：空缺时沿原 mike 兜底一个 Continue 选项
+  //（multi_choice 没有可选面就不成立）。
+  const effectiveOptions = kind === 'multi_choice' && options.length === 0 ? [{ label: 'Continue', description: '' }] : options;
+  const question = typeof raw.question === 'string' && raw.question.trim()
+    ? raw.question.trim()
+    : kind === 'documents'
+      ? DOCUMENTS_QUESTION_FALLBACK
+      : null;
+  if (!question) return null;
+  // 文件项记录 accept 类别（所需文件类别，文件名只展示）
+  const accept = kind === 'documents' ? normalizeAccept(raw.accept) : [];
   return {
     header: typeof raw.header === 'string' && raw.header.trim() ? raw.header.trim() : `Question ${index + 1}`,
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `${fallbackId}_${index + 1}`,
     question,
-    options,
+    options: effectiveOptions,
+    kind,
+    ...(accept.length > 0 ? { accept } : {}),
   };
 }
 
@@ -230,7 +302,12 @@ export async function askUserInput(
     status: 'pending',
     createdAt: item.createdAt,
   });
-  store.updateItem(itemId, { status: resolution.status, finishedAt: new Date().toISOString() });
+  store.updateItem(itemId, {
+    status: resolution.status,
+    finishedAt: new Date().toISOString(),
+    // A0634：skipped 列表与提交答案随 item 持久化（刷新历史后映射面仍可透传）
+    ...(resolution.status === 'submitted' ? { answers: resolution.answers, skipped: resolution.skipped } : {}),
+  });
   bus.emit(input.threadId, 'user_input_resolved', { inputId, status: resolution.status, prompt, questions }, { turnId: turn.id, itemId: item.id });
   return { inputId, ...resolution };
 }
@@ -241,11 +318,17 @@ export async function askUserInput(
 // answers with)
 // ---------------------------------------------------------------------------
 
+/**
+ * A0634 扩充后的提交体解析：逐题答案支持 values 数组（多选，保 Other 文本）
+ * 与 attachments（documents 项的 immutable attachmentID+只展示的文件名），
+ * 支持 skipped 列表；同一 question ID 既重复作答、或既作答又跳过，在入口拒绝。
+ * 上传失败的文件只有 filename 没有 attachmentID —— 不得凭 filename 提交成功。
+ */
 export function parseUserInputResolveBody(
   body: unknown,
 ): { ok: true; resolution: UserInputResolution } | { ok: false; issues: { path: (string | number)[]; message: string }[] } {
   if (body === null || body === undefined || typeof body !== 'object' || Array.isArray(body)) {
-    return { ok: false, issues: [{ path: [], message: 'body must be a JSON object {answers?, cancelled?}' }] };
+    return { ok: false, issues: [{ path: [], message: 'body must be a JSON object {answers?, skipped?, cancelled?}' }] };
   }
   const raw = body as Record<string, unknown>;
   const issues: { path: (string | number)[]; message: string }[] = [];
@@ -255,26 +338,98 @@ export function parseUserInputResolveBody(
   let answers: UserInputAnswer[] | undefined;
   if (raw.answers !== undefined) {
     if (!Array.isArray(raw.answers)) {
-      issues.push({ path: ['answers'], message: 'must be an array of {id,label,value}' });
+      issues.push({ path: ['answers'], message: 'must be an array of {id,label,value?}' });
     } else {
       answers = [];
+      const seenIds = new Set<string>();
       raw.answers.forEach((entry, i) => {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-          issues.push({ path: ['answers', i], message: 'must be an object {id,label,value}' });
+          issues.push({ path: ['answers', i], message: 'must be an object {id,label,value?}' });
           return;
         }
         const a = entry as Record<string, unknown>;
-        const idOk = typeof a.id === 'string' && a.id.trim().length > 0;
+        const id = typeof a.id === 'string' ? a.id.trim() : '';
+        const idOk = id.length > 0;
         const labelOk = typeof a.label === 'string' && a.label.trim().length > 0;
         if (!idOk) issues.push({ path: ['answers', i, 'id'], message: 'required non-empty string' });
         if (!labelOk) issues.push({ path: ['answers', i, 'label'], message: 'required non-empty string' });
-        if (idOk && labelOk) {
-          answers!.push({ id: (a.id as string).trim(), label: (a.label as string).trim(), value: typeof a.value === 'string' ? a.value : '' });
+        if (idOk && seenIds.has(id)) {
+          // 重复 question ID 入口拒绝
+          issues.push({ path: ['answers', i, 'id'], message: `duplicate answer for question id "${id}"` });
+          return;
+        }
+        if (!idOk) return;
+        seenIds.add(id);
+        // 多选答案数组（选中 label 列表，含 Other 的自由文本）
+        let values: string[] | undefined;
+        if (a.values !== undefined) {
+          if (!Array.isArray(a.values) || !a.values.every((v) => typeof v === 'string')) {
+            issues.push({ path: ['answers', i, 'values'], message: 'must be an array of strings' });
+          } else if (a.values.length > 0) {
+            values = (a.values as string[]).map((v) => v.trim()).filter((v) => v.length > 0);
+          }
+        }
+        // documents 项附件引用：attachmentID 必填；只有文件名不得提交成功
+        let attachments: UserInputAnswerAttachment[] | undefined;
+        if (a.attachments !== undefined) {
+          if (!Array.isArray(a.attachments)) {
+            issues.push({ path: ['answers', i, 'attachments'], message: 'must be an array of {attachmentId, name?}' });
+          } else {
+            attachments = [];
+            a.attachments.forEach((upload, j) => {
+              if (!upload || typeof upload !== 'object' || Array.isArray(upload)) {
+                issues.push({ path: ['answers', i, 'attachments', j], message: 'must be an object {attachmentId, name?}' });
+                return;
+              }
+              const uploadRecord = upload as Record<string, unknown>;
+              const attachmentId = typeof uploadRecord.attachmentId === 'string' ? uploadRecord.attachmentId.trim() : '';
+              if (!attachmentId) {
+                issues.push({ path: ['answers', i, 'attachments', j, 'attachmentId'], message: 'required non-empty string (a filename alone cannot be submitted; upload the file first)' });
+                return;
+              }
+              attachments!.push({ attachmentId, ...(typeof uploadRecord.name === 'string' && uploadRecord.name.trim() ? { name: uploadRecord.name.trim() } : {}) });
+            });
+          }
+        }
+        if (!labelOk) return;
+        if (attachments && attachments.length > 0) {
+          const names = attachments.map((upload) => upload.name ?? upload.attachmentId);
+          answers!.push({
+            id,
+            label: labelOk ? (a.label as string).trim() : names.join(', '),
+            value: JSON.stringify(attachments.map((upload) => upload.attachmentId)),
+            attachments,
+          });
+        } else if (values && values.length > 0) {
+          answers!.push({
+            id,
+            label: (a.label as string).trim(),
+            value: JSON.stringify(values),
+            values,
+          });
+        } else {
+          answers!.push({ id, label: (a.label as string).trim(), value: typeof a.value === 'string' ? a.value : '' });
         }
       });
     }
   }
+  // 逐题 skip 列表（A0634：单项 skip 与整次取消区分；skip 的题不再出现在
+  // answers 里，同一题既作答又跳过在入口拒绝）
+  let skipped: string[] | undefined;
+  if (raw.skipped !== undefined) {
+    if (!Array.isArray(raw.skipped) || !raw.skipped.every((id) => typeof id === 'string')) {
+      issues.push({ path: ['skipped'], message: 'must be an array of question id strings' });
+    } else {
+      skipped = [...new Set((raw.skipped as string[]).map((id) => id.trim()).filter((id) => id.length > 0))];
+      if (answers) {
+        const answered = new Set(answers.map((a) => a.id));
+        skipped.forEach((id, i) => {
+          if (answered.has(id)) issues.push({ path: ['skipped', i], message: `question "${id}" is both answered and skipped` });
+        });
+      }
+    }
+  }
   if (issues.length > 0) return { ok: false, issues };
   if (raw.cancelled === true) return { ok: true, resolution: { status: 'cancelled' } };
-  return { ok: true, resolution: { status: 'submitted', answers: answers ?? [] } };
+  return { ok: true, resolution: { status: 'submitted', answers: answers ?? [], ...(skipped && skipped.length > 0 ? { skipped } : {}) } };
 }
