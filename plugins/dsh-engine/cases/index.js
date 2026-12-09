@@ -99,6 +99,9 @@ import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
 import { mountCouriers } from './couriers.js'
 import { mountIntake } from './intake.js'
+import { createContractsService, mountContracts } from './contracts.js'
+import { createInvestigationsService, mountInvestigations } from './investigations.js'
+import { createDataRightsService, mountDataRights } from './data-rights.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -224,6 +227,11 @@ export function apply(ctx, config) {
   mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
+  // ── P02-W14 非诉项目方法族：交割后整合/披露清单（deals）、内部调查（investigations）、
+  //    DSAR（data-requests）三组新路由与工具；扩张子记录组挂 nonlit（mountNonlit 内）。
+  mountContracts(ctx, createContractsService({ cases: registry.cases }))
+  mountInvestigations(ctx, createInvestigationsService({ cases: registry.cases }))
+  mountDataRights(ctx, createDataRightsService({ cases: registry.cases }))
 }
 
 // ---------------------------------------------------------------------------

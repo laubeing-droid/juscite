@@ -832,6 +832,11 @@ function NonlitApplication({ navigationTarget, onNavigateApplication } = {}) {
         setNotice("\u670D\u52A1\u7F16\u8F91\u5DF2\u53D6\u6D88");
       }, busy))) : selected.services.length ? h("div", { style: { overflowX: "auto" } }, h("table", { "aria-label": "\u9879\u76EE\u670D\u52A1\u8BB0\u5F55", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u4E8B\u9879\u4E0E\u8BB0\u5F55", "\u65E5\u671F / \u65F6\u957F", "\u72B6\u6001", "\u64CD\u4F5C"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.services.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, h("strong", null, row.title), h("p", { style: { whiteSpace: "pre-wrap" } }, row.body)), h("td", { style: leadCell }, row.service_on || "\u65E5\u671F\u672A\u767B\u8BB0", h("p", null, row.minutes === null ? "\u65F6\u957F\u672A\u767B\u8BB0" : row.minutes + "\u5206\u949F")), h("td", { style: leadCell }, serviceStates[row.status]), h("td", { style: leadCell }, button("\u7F16\u8F91\u670D\u52A1\uFF1A" + row.title, () => setService({ ...row }), busy))))))) : h("p", { className: "nonlit-muted" }, "\u8FD8\u6CA1\u6709\u670D\u52A1\u8BB0\u5F55\uFF0C\u70B9\u51FB\u201C\u767B\u8BB0\u670D\u52A1\u201D\u4FDD\u7559\u529E\u7406\u8FC7\u7A0B\u3002"),
       h(CompliancePanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "compliance-" + selected.project.id }),
+      h(PostClosingPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "postclosing-" + selected.project.id }),
+      h(DisclosureSchedulePanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "disclosure-" + selected.project.id }),
+      h(InvestigationPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "investigation-" + selected.project.id }),
+      h(ExpansionPanel, { projectId: selected.project.id, key: "expansion-" + selected.project.id }),
+      h(DataRequestPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "datarequest-" + selected.project.id }),
       h(ContractReviewApplication, { projectId: selected.project.id, key: selected.project.id })
     ) : h(
       "div",
@@ -1910,6 +1915,460 @@ function CompliancePanel({ projectId, caseId }) {
       h("div", { className: "nonlit-actions" }, h("select", { "aria-label": "\u6309\u6846\u67B6\u7B5B\u9009\u5408\u89C4\u4E8B\u9879", value: framework, onChange: (e) => setFramework(e.target.value), style: control }, h("option", { value: "" }, "\u5168\u90E8\u6846\u67B6"), groups.map((g) => h("option", { key: g, value: g }, g)))),
       rows.length ? h("table", { "aria-label": "\u5408\u89C4\u4E8B\u9879\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 12 } }, h("thead", null, h("tr", null, ["\u4E8B\u9879 / \u65B9\u6CD5", "\u6846\u67B6 / \u7248\u672C", "\u7F3A\u53E3\u4E0E\u5F85\u6838", "\u4EBA\u5DE5\u51B3\u5B9A"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, rows.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, button(row.title, () => run(() => open(row.id)), busy), h("div", { className: "nonlit-muted" }, COMPLIANCE_METHOD_FIELDS[row.framework]?.label || row.framework)), h("td", { style: leadCell }, complianceGroupOf(row.framework), h("div", { className: "nonlit-muted" }, "r" + row.revision)), h("td", { style: leadCell }, row.gaps.length ? "\u7F3A\u53E3\uFF1A" + row.gaps.join("\u3001") : "\u5173\u952E\u4E8B\u5B9E\u5DF2\u9F50", row.toVerify && h("div", { style: { color: color.danger } }, "\u2691 TO VERIFY")), h("td", { style: leadCell }, { decided: "\u5DF2\u51B3\u5B9A", sent: "\u5DF2\u767B\u8BB0\u5916\u53D1" }[row.decision?.state] || "\u672A\u6838\u9500"))))) : h("p", { className: "nonlit-muted" }, "\u5F53\u524D\u8303\u56F4\u8FD8\u6CA1\u6709\u5408\u89C4\u4E8B\u9879\uFF0C\u70B9\u51FB\u201C\u65B0\u5EFA\u5408\u89C4\u4E8B\u9879\u201D\u6309\u65B9\u6CD5\u9010\u6B65\u767B\u8BB0\u3002")
     )
+  );
+}
+function PostClosingPanel({ projectId, caseId }) {
+  const [deals, setDeals] = useState([]), [selected, setSelected] = useState(null), [form, setForm] = useState(null), [itemForm, setItemForm] = useState(null), [consentForm, setConsentForm] = useState(null), [contractForm, setContractForm] = useState(null), [uploadForm, setUploadForm] = useState(null), [candidates, setCandidates] = useState(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async () => setDeals((await api("/deals" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""))).deals);
+  const open = async (id) => setSelected(await api("/deals/item?id=" + encodeURIComponent(id)));
+  useEffect(() => {
+    run(refresh);
+  }, [caseId]);
+  const saveDeal = () => run(async () => {
+    const value = await api("/deals/save", { ...form, caseId: caseId || "", closeDate: form.closeDate || "" });
+    setForm(null);
+    await open(value.deal.id);
+    await refresh();
+    setNotice("\u4EA4\u6613\u4E3B\u6863\u5DF2\u5EFA\u7ACB\uFF1BDay1/30/90/180 \u5EFA\u8BAE\u8BA1\u5212\u65E5\u671F\u7531\u4F60\u663E\u5F0F\u767B\u8BB0\uFF0C\u7CFB\u7EDF\u4E0D\u505A Day1+N \u6697\u6539\u3002");
+  });
+  const saveItem = () => run(async () => {
+    await api("/deals/obligations", { dealId: selected.deal.id, description: itemForm.description, phase: itemForm.phase, owner: itemForm.owner, deadline: itemForm.deadline || "", deadlineBasis: itemForm.deadlineBasis, plannedOn: itemForm.plannedOn || "", status: itemForm.status || "not_started" });
+    setItemForm(null);
+    await open(selected.deal.id);
+    setNotice("\u4EA4\u5272\u540E\u4E8B\u9879\u5DF2\u767B\u8BB0\uFF1A\u786C\u671F\u9650\u4E0E\u5EFA\u8BAE\u8BA1\u5212\u5206\u5F00\u4FDD\u5B58\u3002");
+  });
+  const saveConsent = () => run(async () => {
+    await api("/deals/consents", { dealId: selected.deal.id, counterparty: consentForm.counterparty, contractType: consentForm.contractType || "", required: consentForm.required, paDeadline: consentForm.paDeadline || "", notes: consentForm.notes || "" });
+    setConsentForm(null);
+    await open(selected.deal.id);
+    setNotice("\u540C\u610F\u884C\u5DF2\u767B\u8BB0\uFF1ARequired Consent \u5E26 PA \u786C\u65E5\u671F\uFF0CDesired \u65E0\u786C\u671F\u9650\u3002");
+  });
+  const saveContract = () => run(async () => {
+    const value = await api("/deals/contracts", { dealId: selected.deal.id, name: contractForm.name, counterparty: contractForm.counterparty || "", contractType: contractForm.contractType || "", annualValueCents: contractForm.annualValue === "" ? null : centsOf(contractForm.annualValue), assignmentMechanism: contractForm.assignmentMechanism, mechanismNote: contractForm.mechanismNote || "", requiredConsent: contractForm.requiredConsent === true, documentId: contractForm.documentId || "", notes: contractForm.notes || "" });
+    setContractForm(null);
+    await open(selected.deal.id);
+    setNotice(value.merged ? "\u540C\u952E\u5408\u540C\u5DF2\u5408\u5E76\u5230\u65E2\u6709\u884C\uFF08merged\uFF0C\u4E0D\u91CD\u590D\u63D2\u884C\uFF09\uFF0C\u603B\u6570\u53EF\u590D\u7B97\u3002" : "\u5408\u540C\u884C\u5DF2\u767B\u8BB0\uFF1Bsilent \u673A\u5236\u5F85\u6838\u9002\u7528\u6CD5\uFF0C\u7F3A\u539F\u6587\u6807 not_reviewed\u3002");
+  });
+  const runUpload = () => run(async () => {
+    const updates = uploadForm.text.split("\n").map((row) => row.trim()).filter(Boolean).map((row) => {
+      const [name, counterparty, status] = row.split("|").map((v) => (v || "").trim());
+      return { name, counterparty, status: status || "" };
+    });
+    const value = await api("/deals/post-closing/update", { dealId: selected.deal.id, updates });
+    setCandidates(value);
+    setNotice("\u5019\u9009\u672A\u843D\u5E93\uFF1B\u76F8\u4F3C\u540D\u79F0\u884C\u987B\u56DE\u7A33\u5B9A ID \u6D88\u6B67\u540E\u9010\u6761\u786E\u8BA4\u3002");
+  });
+  const confirmCandidate = (candidate2) => run(async () => {
+    const value = await api("/deals/post-closing/confirm", { dealId: selected.deal.id, confirmations: [{ ref: candidate2.ref, matchId: candidate2.matchId, matchKind: candidate2.matchKind, expectedRevision: candidate2.expectedRevision, status: candidate2.status || "in_progress" }] });
+    const result = value.results[0];
+    if (result.applied) {
+      setCandidates((current) => ({ ...current, candidates: current.candidates.filter((row) => row !== candidate2) }));
+      await open(selected.deal.id);
+      setNotice("\u5019\u9009\u5DF2\u6309\u7A33\u5B9A ID + \u7248\u672C\u6838\u5BF9\u843D\u5E93\u3002");
+    } else setError(result.message || "\u8BE5\u5019\u9009\u672A\u843D\u5E93");
+  });
+  const download = () => run(async () => {
+    const value = await api("/deals/export?dealId=" + encodeURIComponent(selected.deal.id)), bytes = Uint8Array.from(atob(value.base64), (c) => c.charCodeAt(0)), url = URL.createObjectURL(new Blob([bytes], { type: value.contentType })), a = document.createElement("a");
+    a.href = url;
+    a.download = value.filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    setNotice("CSV \u5DF2\u6309\u73B0 csv_export_guard + RFC4180 \u8F6C\u4E49\u5BFC\u51FA\uFF08\u5408\u540C\u540D=HYPERLINK \u4E0E\u5E26\u9017\u53F7\u6362\u884C\u4EE5\u6587\u672C\u6253\u5F00\uFF0C\u91D1\u989D\u6574\u6570\u5206\uFF09\u3002");
+  });
+  const tierNames = { 1: "Tier 1 \xB7 Required Consents\uFF08\u786C\u65E5\u671F\uFF09", 2: "Tier 2 \xB7 Material\uFF08\u987B\u540C\u610F\uFF09", 3: "Tier 3 \xB7 CoC \u89E6\u53D1\u26A0\uFE0F", 4: "Tier 4 \xB7 \u81EA\u52A8\u8F6C\u8BA9", 0: "\u672A\u5BA1/not_reviewed" };
+  return h(
+    "section",
+    { "data-post-closing-panel": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h("h2", null, "\u4EA4\u5272\u540E\u6574\u5408\uFF08\u4E49\u52A1 / \u540C\u610F / \u8F6C\u8BA9\uFF09"), h("div", { className: "nonlit-actions" }, button("\u5237\u65B0\u4EA4\u6613", () => run(refresh), busy), button("\u65B0\u5EFA\u4EA4\u6613\u4E3B\u6863", () => {
+      setForm({ title: "", target: "", closeDate: "", dealLead: "", outsideCounsel: "", requiredConsentsDeadline: "", repSurvivalExpires: "", escrowRelease: "", notes: "" });
+      setSelected(null);
+    }, busy, { style: primaryControl }))),
+    h("p", { className: "nonlit-muted" }, "Required Consent \u786C\u65E5\u671F\u4E0E Desired \u5EFA\u8BAE\u5206\u5F00\uFF1BDay1/30/90/180 \u4E3A\u53EF\u7F16\u8F91\u5EFA\u8BAE\u8BA1\u5212\uFF08\u65E0\u81EA\u52A8 +N\uFF09\uFF1B\u4E0A\u4F20\u66F4\u65B0\u53EA\u63D0\u5019\u9009\u9010\u6761\u786E\u8BA4\uFF1BCSV/XLSX \u5BFC\u51FA\u8D70\u73B0 csv_export_guard\u3002"),
+    error && h("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h("p", { role: "status" }, notice),
+    form ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+      e.preventDefault();
+      saveDeal();
+    } }, h("h3", null, "\u65B0\u5EFA\u4EA4\u6613\u4E3B\u6863"), h("div", { className: "nonlit-fields" }, h("label", null, "\u4EA4\u6613\u540D\u79F0", h("input", { "aria-label": "\u4EA4\u6613\u540D\u79F0", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })), h("label", null, "\u76EE\u6807\u516C\u53F8", h("input", { "aria-label": "\u76EE\u6807\u516C\u53F8", value: form.target, onChange: (e) => setForm({ ...form, target: e.target.value }) })), h("label", null, "\u4EA4\u5272\u65E5", h("input", { "aria-label": "\u4EA4\u5272\u65E5", type: "date", value: form.closeDate, onChange: (e) => setForm({ ...form, closeDate: e.target.value }) })), h("label", null, "Required Consents \u786C\u671F\u9650", h("input", { "aria-label": "Required Consents \u786C\u671F\u9650", type: "date", value: form.requiredConsentsDeadline, onChange: (e) => setForm({ ...form, requiredConsentsDeadline: e.target.value }) }))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u4EA4\u6613\u4E3B\u6863"), button("\u53D6\u6D88", () => setForm(null), busy))) : selected ? h(
+      "div",
+      null,
+      h("div", { className: "nonlit-actions" }, button("\u8FD4\u56DE\u4EA4\u6613\u5217\u8868", () => {
+        setSelected(null);
+        setCandidates(null);
+      }, busy), h("strong", null, selected.deal.title + " \xB7 " + (selected.deal.target || "\u76EE\u6807\u672A\u767B\u8BB0") + " \xB7 \u4EA4\u5272 " + (selected.deal.close_date || "\u672A\u767B\u8BB0")), button("\u5BFC\u51FA CSV\uFF08\u5B88\u536B\u8F6C\u4E49\uFF09", download, busy)),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u5DE5\u4F5C\u8BA1\u5212\u4E0E\u8D2D\u7EA6\u4E49\u52A1"), button("\u767B\u8BB0\u4E8B\u9879", () => setItemForm({ description: "", phase: "day_1", owner: "", deadline: "", deadlineBasis: "best-practice", plannedOn: "", status: "not_started" }), busy)),
+      h("table", { "aria-label": "\u4EA4\u5272\u540E\u4E8B\u9879\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u4E8B\u9879", "\u9636\u6BB5", "\u786C\u671F\u9650 / \u4F9D\u636E", "\u5EFA\u8BAE\u8BA1\u5212", "\u72B6\u6001"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.items.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, h("strong", null, row.description), h("div", { className: "nonlit-muted" }, row.source || "\u6765\u6E90\u672A\u767B\u8BB0")), h("td", { style: leadCell }, row.phase), h("td", { style: leadCell }, row.deadline || "\u65E0\u786C\u671F\u9650", h("div", { className: "nonlit-muted" }, row.deadline_basis), row.depends_on && h("div", { className: "nonlit-muted" }, "\u4F9D\u8D56 " + row.depends_on)), h("td", { style: leadCell }, row.planned_on || "\u672A\u586B\uFF08\u4E0D\u6697\u6539\uFF09"), h("td", { style: leadCell }, row.status, row.blocker && h("div", { style: { color: color.danger } }, "\u963B\u585E\uFF1A" + row.blocker)))))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u540C\u610F\u8DDF\u8E2A"), button("\u767B\u8BB0\u540C\u610F", () => setConsentForm({ counterparty: "", contractType: "", required: true, paDeadline: "", notes: "" }), busy)),
+      h("table", { "aria-label": "\u540C\u610F\u8DDF\u8E2A\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u76F8\u5BF9\u65B9", "Required / Desired", "PA \u786C\u65E5\u671F", "\u72B6\u6001"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.consents.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, row.counterparty), h("td", { style: leadCell }, row.required ? "Required\uFF08PA schedule\uFF09" : "Desired\uFF08\u65E0 PA \u671F\u9650\uFF09"), h("td", { style: leadCell }, row.pa_deadline || "\u2014"), h("td", { style: leadCell }, row.status))))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u5408\u540C\u8F6C\u8BA9\u5206\u5C42"), button("\u767B\u8BB0\u5408\u540C", () => setContractForm({ name: "", counterparty: "", contractType: "", annualValue: "", assignmentMechanism: "not_reviewed", mechanismNote: "", requiredConsent: false, documentId: "", notes: "" }), busy)),
+      h("table", { "aria-label": "\u5408\u540C\u8F6C\u8BA9\u5206\u5C42\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u5408\u540C / \u76F8\u5BF9\u65B9", "\u5C42\u7EA7", "\u8F6C\u8BA9\u673A\u5236\uFF08\u5F85\u6838\u65D7\uFF09", "\u72B6\u6001"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.contracts.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, h("strong", null, row.name), h("div", { className: "nonlit-muted" }, row.counterparty)), h("td", { style: leadCell }, tierNames[row.tier] || "Tier " + row.tier), h("td", { style: leadCell }, row.assignment_mechanism, row.basis_pending && h("span", { style: { color: color.danger } }, " \u2691\u5F85\u6838"), row.annual_value_cents !== null && h("div", { className: "nonlit-muted" }, "\u5E74\u503C " + money(row.annual_value_cents) + "\u5143\uFF08\u6574\u6570\u5206\uFF09")), h("td", { style: leadCell }, row.status, row.coc_triggered && h("div", { style: { color: color.danger } }, "CoC \u53EF\u80FD\u5DF2\u89E6\u53D1\uFF1A\u7ACB\u5373\u8054\u7CFB\u76F8\u5BF9\u65B9")))))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u4E0A\u4F20\u72B6\u6001\u66F4\u65B0"), button("\u7C98\u8D34\u66F4\u65B0\u884C", () => setUploadForm({ text: "" }), busy)),
+      uploadForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        runUpload();
+      } }, h("p", { className: "nonlit-muted" }, "\u6BCF\u884C\u4E00\u6761\uFF1A\u540D\u79F0|\u76F8\u5BF9\u65B9|\u65B0\u72B6\u6001\u3002\u6309\u7A33\u5B9A ID \u7CBE\u786E\u5339\u914D\uFF1B\u76F8\u4F3C\u540D\u79F0\u8FD4\u56DE\u5F85\u6D88\u6B67\u5019\u9009\u3002"), h("textarea", { "aria-label": "\u4E0A\u4F20\u66F4\u65B0\u884C", rows: 4, required: true, value: uploadForm.text, onChange: (e) => setUploadForm({ text: e.target.value }) }), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u751F\u6210\u5019\u9009\uFF08\u4E0D\u843D\u5E93)"), button("\u53D6\u6D88", () => {
+        setUploadForm(null);
+        setCandidates(null);
+      }, busy))) : null,
+      candidates && h(
+        "div",
+        { style: { border: "1px solid var(--ds-border)", padding: 14, marginTop: 12 } },
+        h("h4", null, "\u66F4\u65B0\u5019\u9009\uFF08\u9010\u6761\u786E\u8BA4\uFF09"),
+        candidates.candidates.map((candidate2, index) => h("div", { key: index, style: { padding: "8px 0", borderBottom: "1px solid var(--ds-border)" } }, h("strong", null, candidate2.ref + "\uFF1A" + candidate2.status), " ", candidate2.matchId && h("span", { className: "nonlit-muted" }, "\u7A33\u5B9A ID " + candidate2.matchId), candidate2.status !== "matched" && h("p", { className: "nonlit-muted" }, candidate2.reason), candidate2.suggestions && h("p", { className: "nonlit-muted" }, "\u76F8\u8FD1\uFF1A" + candidate2.suggestions.map((row) => row.id + " " + row.label).join("\uFF1B")), candidate2.status === "matched" && button("\u786E\u8BA4\u843D\u5E93", () => confirmCandidate({ ...candidate2, expectedRevision: 1 }), busy, { style: primaryControl })), candidate.status === "matched" && h("div", { className: "nonlit-actions", style: { marginTop: 6 } }, [...selected.items, ...selected.consents, ...selected.contracts].filter((row) => row.id === candidate.matchId).map((row) => button("\u786E\u8BA4 " + row.id + "\uFF08r" + row.revision + "\uFF09", () => confirmCandidate({ ...candidate, expectedRevision: row.revision }), busy, { style: primaryControl })))),
+        h("p", { className: "nonlit-muted" }, "\u5E94\u7528 " + candidates.applied + " \u6761\uFF1B\u603B\u6570\u4EE5\u660E\u7EC6\u53EF\u590D\u7B97\u3002")
+      )
+    ) : h("div", null, deals.length ? h("table", { "aria-label": "\u4EA4\u6613\u4E3B\u6863\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u4EA4\u6613 / \u76EE\u6807", "\u4EA4\u5272\u65E5", "Required \u786C\u671F\u9650"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, deals.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, button(row.title, () => run(() => open(row.id)), busy), h("div", { className: "nonlit-muted" }, row.target)), h("td", { style: leadCell }, row.close_date || "\u672A\u767B\u8BB0"), h("td", { style: leadCell }, row.required_consents_deadline || "\u672A\u767B\u8BB0"))))) : h("p", { className: "nonlit-muted" }, "\u672C\u9879\u76EE\u8FD8\u6CA1\u6709\u4EA4\u6613\u4E3B\u6863\uFF1B\u65B0\u5EFA\u540E\u6309\u539F tracker \u65B9\u6CD5\u5206\u5C42\u767B\u8BB0\u4E49\u52A1/\u540C\u610F/\u5408\u540C\u3002"))
+  );
+}
+function DisclosureSchedulePanel({ projectId, caseId }) {
+  const [deals, setDeals] = useState([]), [dealId, setDealId] = useState(""), [schedule, setSchedule] = useState(null), [prongForm, setProngForm] = useState(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    run(async () => setDeals((await api("/deals" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""))).deals));
+  }, [caseId]);
+  const load = () => run(async () => setSchedule((await api("/deals/schedule?dealId=" + encodeURIComponent(dealId))).schedule));
+  const download = () => run(async () => {
+    const value = await api("/deals/schedule?dealId=" + encodeURIComponent(dealId) + "&format=csv"), bytes = Uint8Array.from(atob(value.base64), (c) => c.charCodeAt(0)), url = URL.createObjectURL(new Blob([bytes], { type: value.contentType })), a = document.createElement("a");
+    a.href = url;
+    a.download = value.filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    setNotice("\u5916\u53D1 schedule CSV \u5DF2\u6309\u73B0 csv_export_guard \u8F6C\u4E49\u3002");
+  });
+  const saveProng = () => run(async () => {
+    await api("/deals/prongs", { dealId, contractId: prongForm.contractId, prong: prongForm.prong, verdict: prongForm.verdict, reason: prongForm.reason || "", evidence: prongForm.evidence || "", readState: prongForm.readState });
+    setProngForm(null);
+    await load();
+    setNotice("prong \u5224\u5B9A\u5DF2\u767B\u8BB0\uFF1B\u672A\u8BFB/\u53E3\u5934/side letter \u4FDD unknown \u5F85\u6838\u3002");
+  });
+  return h(
+    "section",
+    { "data-disclosure-schedule-panel": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h("h2", null, "\u91CD\u5927\u5408\u540C\u62AB\u9732\u6E05\u5355\uFF08\u9010 prong\uFF09"),
+    h("p", { className: "nonlit-muted" }, "\u6309 PA Material Contract \u5B9A\u4E49\u9010 prong \u673A\u68B0\u5224\u5B9A yes/no/unknown + \u89E6\u53D1\u7406\u7531 + \u8BC1\u636E\uFF1B\u5916\u53D1 schedule \u4E0E\u5185\u90E8 consent overlay \u5206\u6210\u54C1\u540C\u6E90\u540C\u7248\u672C\uFF1B\u6E05\u5355\u4E0D\u662F\u7B2C\u4E8C\u5408\u540C\u5E93\u3002"),
+    error && h("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h("p", { role: "status" }, notice),
+    h("div", { className: "nonlit-actions" }, h("select", { "aria-label": "\u9009\u62E9\u4EA4\u6613", value: dealId, onChange: (e) => {
+      setDealId(e.target.value);
+      setSchedule(null);
+    } }, h("option", { value: "" }, "\u9009\u62E9\u4EA4\u6613"), deals.map((row) => h("option", { key: row.id, value: row.id }, row.title))), button("\u751F\u6210\u6E05\u5355\u9884\u89C8", load, busy || !dealId, { style: primaryControl })),
+    schedule ? h(
+      "div",
+      null,
+      h("p", { className: "nonlit-muted" }, "\u7248\u672C " + schedule.scheduleVersion + " \xB7 \u5408\u540C " + schedule.counts.contracts + " \u6761 \xB7 \u672A\u5BA1 " + schedule.counts.notReviewed + " \u6761" + (schedule.caveat ? " \xB7 " + schedule.caveat : "")),
+      h("h3", null, "\u5916\u53D1 schedule\uFF08\u65E0\u5185\u90E8 consent \u8BC4\u4F30\uFF09"),
+      h("table", { "aria-label": "\u5916\u53D1\u62AB\u9732\u6E05\u5355\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u6E05\u5355\u7F16\u53F7", "\u5408\u540C / \u76F8\u5BF9\u65B9", "\u547D\u4E2D prong", "unknown prong", "\u4EA4\u53C9\u5F15\u7528", "\u6765\u6E90\u884C"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, schedule.external.rows.map((row) => h("tr", { key: row.scheduleNumber }, h("td", { style: leadCell }, row.scheduleNumber), h("td", { style: leadCell }, h("strong", null, row.contractName), h("div", { className: "nonlit-muted" }, row.counterparty)), h("td", { style: leadCell }, row.prongsMet.join("\uFF1B") || "\u2014"), h("td", { style: leadCell }, row.prongsUnknown.length ? h("span", { style: { color: color.danger } }, row.prongsUnknown.join("\uFF1B")) : "\u2014"), h("td", { style: leadCell }, row.crossRefs || "\u2014"), h("td", { style: leadCell }, row.documentId || row.sourceRow || "\u2014"))))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 10 } }, button("\u4E0B\u8F7D\u5916\u53D1 CSV", download, busy), h("pre", { "aria-label": "\u5916\u53D1CSV\u9884\u89C8", style: { whiteSpace: "pre-wrap", font: "inherit", border: "1px solid var(--ds-border)", padding: 10, maxHeight: 160, overflow: "auto", flex: 1 } }, schedule.external.csv)),
+      h("h3", { style: { marginTop: 16 } }, "\u5185\u90E8 consent overlay\uFF08\u4E0D\u5916\u53D1\uFF09"),
+      h("table", { "aria-label": "\u5185\u90E8\u540C\u610F\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u76F8\u5BF9\u65B9", "Required", "\u786C\u65E5\u671F", "\u72B6\u6001", "\u8D1F\u8D23\u4EBA"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, schedule.internal.consentOverlay.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, row.counterparty), h("td", { style: leadCell }, row.required ? "\u662F" : "\u5426"), h("td", { style: leadCell }, row.paDeadline || "\u2014"), h("td", { style: leadCell }, row.status), h("td", { style: leadCell }, row.assignedTo || "\u2014"))))),
+      h("h3", { style: { marginTop: 16 } }, "\u9010 prong \u5224\u5B9A"),
+      h("div", { className: "nonlit-actions" }, button("\u767B\u8BB0 prong \u5224\u5B9A", () => setProngForm({ contractId: schedule.external.rows[0]?.documentId || "", prong: "", verdict: "unknown", reason: "", evidence: "", readState: "unread" }), busy)),
+      prongForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveProng();
+      } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u5408\u540C\u7A33\u5B9A ID", h("input", { "aria-label": "\u5408\u540C\u7A33\u5B9A ID", required: true, value: prongForm.contractId, onChange: (e) => setProngForm({ ...prongForm, contractId: e.target.value }) })), h("label", null, "prong\uFF08PA \u5B9A\u4E49\u5206\u652F\u540D\uFF09", h("input", { "aria-label": "prong", required: true, value: prongForm.prong, onChange: (e) => setProngForm({ ...prongForm, prong: e.target.value }) })), h("label", null, "\u5224\u5B9A", h("select", { "aria-label": "\u5224\u5B9A", value: prongForm.verdict, onChange: (e) => setProngForm({ ...prongForm, verdict: e.target.value }) }, h("option", { value: "yes" }, "yes"), h("option", { value: "no" }, "no"), h("option", { value: "unknown" }, "unknown\uFF08\u4FDD\u5F85\u6838\uFF09"))), h("label", null, "\u8BFB\u53D6\u72B6\u6001", h("select", { "aria-label": "\u8BFB\u53D6\u72B6\u6001", value: prongForm.readState, onChange: (e) => setProngForm({ ...prongForm, readState: e.target.value }) }, h("option", { value: "read" }, "\u5DF2\u8BFB\u539F\u6587"), h("option", { value: "unread" }, "\u672A\u8BFB"), h("option", { value: "oral" }, "\u53E3\u5934\u7EA6\u5B9A"), h("option", { value: "side-letter" }, "side letter"))), h("label", null, "\u89E6\u53D1\u7406\u7531", h("input", { "aria-label": "\u89E6\u53D1\u7406\u7531", value: prongForm.reason, onChange: (e) => setProngForm({ ...prongForm, reason: e.target.value }) })), h("label", null, "\u8BC1\u636E\uFF08\u6765\u6E90\u884C\uFF09", h("input", { "aria-label": "\u8BC1\u636E", value: prongForm.evidence, onChange: (e) => setProngForm({ ...prongForm, evidence: e.target.value }) }))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58 prong \u5224\u5B9A"), button("\u53D6\u6D88", () => setProngForm(null), busy))) : null,
+      h("table", { "aria-label": "prong\u5224\u5B9A\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 12 } }, h("thead", null, h("tr", null, ["\u5408\u540C ID", "prong", "\u5224\u5B9A", "\u5F85\u6838", "\u7406\u7531 / \u8BC1\u636E"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, schedule.internal.consentEvaluation.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, row.name), h("td", { style: leadCell }, row.mechanism, row.basisPending && h("span", { style: { color: color.danger } }, " \u2691"), h("div", { className: "nonlit-muted" }, row.legalBasis || "\u9002\u7528\u6CD5\u5F85\u67E5")), h("td", { style: leadCell }, "tier " + row.tier), h("td", { style: leadCell }, row.cocTriggered ? "CoC\u26A0\uFE0F" : "\u2014"), h("td", { style: leadCell }, row.mechanismNote || "\u2014")))))
+    ) : h("p", { className: "nonlit-muted" }, dealId ? "\u70B9\u51FB\u300C\u751F\u6210\u6E05\u5355\u9884\u89C8\u300D\u6309\u73B0\u884C PA \u5B9A\u4E49\u51FA\u5185\u5916\u4E24\u7248\u3002" : "\u5148\u9009\u62E9\u4EA4\u6613\u4E3B\u6863\u3002")
+  );
+}
+function InvestigationPanel({ projectId, caseId }) {
+  const [rows, setRows] = useState([]), [selected, setSelected] = useState(null), [form, setForm] = useState(null), [batchForm, setBatchForm] = useState(null), [entryForm, setEntryForm] = useState(null), [keywords, setKeywords] = useState(""), [scan, setScan] = useState(null), [memo, setMemo] = useState(null), [audience, setAudience] = useState(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async () => setRows((await api("/investigations")).investigations || []);
+  const open = async (id) => {
+    const value = await api("/investigations/item?id=" + encodeURIComponent(id));
+    setSelected(value);
+    setScan(null);
+    setMemo(null);
+    setAudience(null);
+    setBatchForm(null);
+    setEntryForm(null);
+  };
+  useEffect(() => {
+    run(refresh);
+  }, []);
+  const stateNames = { unread: "\u672A\u8BFB", readable: "\u53EF\u8BFB", failed: "\u65E0\u6CD5\u8BFB\uFF08\u4E0D\u8BA1\u5DF2\u5BA1\uFF09", surfaced: "\u5DF2\u6D6E\u51FA", "reviewed-no-significance": "\u5DF2\u8BFB\xB7\u65E0\u663E\u8457\u9879" };
+  const saveMatter = () => run(async () => {
+    const value = await api("/investigations", { matterName: form.matterName, allegation: form.allegation, complainant: form.complainant || "", respondent: form.respondent || "", investigationType: form.investigationType || "", attorneyDirected: form.attorneyDirected, jurisdiction: form.jurisdiction || "", caseId: caseId || "" });
+    setForm(null);
+    await open(value.investigation.id);
+    await refresh();
+    setNotice("\u8C03\u67E5\u4E8B\u9879\u5DF2\u5EFA\u7ACB\uFF1B\u7279\u6743\u72B6\u6001\u4E00\u5F8B\u5F85\u6838\uFF08\u6807\u8BB0\u4E0D\u521B\u9020\u7279\u6743\uFF09\u3002");
+  });
+  const saveBatch = () => run(async () => {
+    const documents = batchForm.text.split("\n").map((row) => row.trim()).filter(Boolean).map((row) => {
+      const [name, state, ...rest] = row.split("|");
+      return { name: (name || "").trim(), state: (state || "readable").trim(), text: rest.join("|") };
+    });
+    const value = await api("/investigations/documents/batch", { investigationId: selected.investigation.id, documents });
+    setSelected(value);
+    setBatchForm(null);
+    setNotice("\u6279\u6B21\u5DF2\u9010\u4EF6\u767B\u8BB0\uFF1A\u65E0\u6CD5\u8BFB\uFF08failed\uFF09\u4E0D\u8BA1\u5DF2\u5BA1\u5206\u6BCD\u3002");
+  });
+  const runScan = () => run(async () => {
+    const value = await api("/investigations/keywords/scan", { investigationId: selected.investigation.id, keywords: keywords.split(/[，,]/).map((row) => row.trim()).filter(Boolean) });
+    setScan(value);
+    setNotice("\u5173\u952E\u8BCD\u53EA\u4EA7\u5019\u9009\uFF08\u6BCF\u6761\u5E26\u6587\u6863 ID\uFF09\uFF1Bsurfaced \u7531\u4F60\u9010\u6761\u786E\u8BA4\u3002");
+  });
+  const markState = (documentId, state) => run(async () => {
+    const row = selected.coverage.rows.find((item) => item.id === documentId);
+    setSelected(await api("/investigations/documents/state", { id: documentId, expectedRevision: row.revision, state }));
+    setNotice("\u5DF2\u66F4\u65B0 " + documentId + " \u2192 " + state);
+  });
+  const saveEntry = () => run(async () => {
+    await api("/investigations/entries", { investigationId: selected.investigation.id, entryType: entryForm.entryType, summary: entryForm.summary, sourceId: entryForm.sourceId || "", sourceRevision: entryForm.sourceRevision || "", source: entryForm.source || "", sourceType: entryForm.sourceType || "", issues: entryForm.issues.split(/[，,]/).map((row) => row.trim()).filter(Boolean), significance: entryForm.significance, quote: entryForm.quote || "", contradictsEntry: entryForm.contradictsEntry || "", pullCriterion: entryForm.pullCriterion || "" });
+    setEntryForm(null);
+    const value = await api("/investigations/item?id=" + encodeURIComponent(selected.investigation.id));
+    setSelected(value);
+    setNotice("\u65E5\u5FD7\u5DF2\u8FFD\u52A0\uFF1B\u77DB\u76FE\u7528 contradicts_entry \u5E76\u5217\uFF0C\u4E0D\u62B9\u5E73\u3002");
+  });
+  const makeMemo = () => run(async () => setMemo(await api("/investigations/memo", { investigationId: selected.investigation.id, basedOnRevision: memo?.memo.basedOnRevision || 0 })));
+  const makeAudience = (value) => run(async () => {
+    const result = await api("/investigations/audience", { investigationId: selected.investigation.id, audience: value });
+    setAudience(result);
+    setNotice(value === "hr" ? "HR \u7248\u5DF2\u9690\u85CF\u5185\u90E8 entry ID \u4E0E\u6CD5\u5F8B\u5370\u8C61\uFF1B\u53EF\u9006 manifest \u5DF2\u968F\u4EA7\u7269\u4FDD\u5B58\u3002" : value === "leadership" ? "\u7BA1\u7406\u5C42\u7248\u53EA\u542B\u6CBB\u7406\u89C6\u89D2\u3002" : "\u5916\u90E8\u5F8B\u5E08\u7248\u5E26\u5B8C\u6574\u6E90\u94FE\u3002");
+  });
+  return h(
+    "section",
+    { "data-investigation-panel": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h("h2", null, "\u5185\u90E8\u8C03\u67E5\uFF08\u4E94\u6A21\u5F0F\uFF09"), button("\u65B0\u5EFA\u8C03\u67E5", () => setForm({ matterName: "", allegation: "", complainant: "", respondent: "", investigationType: "HR", attorneyDirected: "unknown", jurisdiction: "" }), busy, { style: primaryControl })),
+    h("p", { className: "nonlit-muted" }, "\u6BCF\u6279\u6587\u6863\u9010\u4EF6\u767B\u8BB0\uFF08\u65E0\u6CD5\u8BFB\u4E0D\u8BA1\u5DF2\u5BA1\uFF09\uFF1B\u5173\u952E\u8BCD\u4EC5\u5019\u9009\uFF1Bmemo \u6309\u95EE\u9898\u5F52\u7EB3\u3001\u77DB\u76FE\u5E76\u5217\uFF1BHR/\u7BA1\u7406\u5C42/\u5916\u90E8\u5F8B\u5E08\u4E09\u6863\u4FE1\u606F\u8303\u56F4\uFF1B\u7279\u6743\u4E00\u5F8B\u5F85\u6838\u3002"),
+    error && h("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h("p", { role: "status" }, notice),
+    form ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+      e.preventDefault();
+      saveMatter();
+    } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u4E8B\u9879\u540D", h("input", { "aria-label": "\u8C03\u67E5\u4E8B\u9879\u540D", required: true, value: form.matterName, onChange: (e) => setForm({ ...form, matterName: e.target.value }) })), h("label", null, "\u6307\u63A7\uFF08plain terms\uFF09", h("input", { "aria-label": "\u6307\u63A7", required: true, value: form.allegation, onChange: (e) => setForm({ ...form, allegation: e.target.value }) })), h("label", null, "\u5F8B\u5E08\u4E3B\u5BFC\uFF08\u8BB0\u5F55\u4E8B\u5B9E\uFF09", h("select", { "aria-label": "\u5F8B\u5E08\u4E3B\u5BFC", value: form.attorneyDirected, onChange: (e) => setForm({ ...form, attorneyDirected: e.target.value }) }, h("option", { value: "yes" }, "yes"), h("option", { value: "no" }, "no\uFF08privilege \u98CE\u9669\u5148\u884C\u65D7\uFF09"), h("option", { value: "unknown" }, "unknown"))), h("label", null, "\u6CD5\u57DF", h("input", { "aria-label": "\u6CD5\u57DF", value: form.jurisdiction, onChange: (e) => setForm({ ...form, jurisdiction: e.target.value }) }))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u5EFA\u7ACB\u8C03\u67E5"), button("\u53D6\u6D88", () => setForm(null), busy))) : selected ? h(
+      "div",
+      null,
+      h("div", { className: "nonlit-actions" }, button("\u8FD4\u56DE\u8C03\u67E5\u5217\u8868", () => setSelected(null), busy), h("strong", null, selected.investigation.matter_name), h("span", { className: "nonlit-muted" }, " \xB7 \u6CD5\u57DF " + selected.investigation.jurisdiction + " \xB7 \u7279\u6743 " + selected.investigation.privilege_status)),
+      h("div", { className: "nonlit-actions", style: { marginTop: 14 } }, h("h3", null, "\u6750\u6599\u8986\u76D6"), button("\u6279\u6B21\u767B\u8BB0", () => setBatchForm({ text: "" }), busy)),
+      h("p", { className: "nonlit-muted" }, `\u603B ${selected.coverage.total} \xB7 \u5DF2\u8BFB\u5206\u6BCD ${selected.coverage.readable + selected.coverage.surfaced + selected.coverage.reviewedNoSignificance}\uFF08\u53EF\u8BFB ${selected.coverage.readable} / \u6D6E\u51FA ${selected.coverage.surfaced} / \u65E0\u663E\u8457 ${selected.coverage.reviewedNoSignificance}\uFF09 \xB7 \u65E0\u6CD5\u8BFB ${selected.coverage.failed}\uFF08\u4E0D\u8BA1\u5DF2\u5BA1\uFF09`),
+      batchForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveBatch();
+      } }, h("p", { className: "nonlit-muted" }, "\u6BCF\u884C\u4E00\u6761\uFF1A\u540D\u79F0|\u72B6\u6001(readable/failed)|\u5168\u6587\u6587\u672C\uFF08\u53EF\u7A7A\u4F46 failed \u5916\u987B\u6709\u6765\u6E90\uFF09\u3002"), h("textarea", { "aria-label": "\u6279\u6B21\u767B\u8BB0\u884C", rows: 4, required: true, value: batchForm.text, onChange: (e) => setBatchForm({ text: e.target.value }) }), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u9010\u4EF6\u843D\u8D26"), button("\u53D6\u6D88", () => setBatchForm(null), busy))) : null,
+      h("table", { "aria-label": "\u9010\u4EF6\u8986\u76D6\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 10 } }, h("thead", null, h("tr", null, ["\u6750\u6599", "\u72B6\u6001", "\u64CD\u4F5C"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.coverage.rows.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, h("strong", null, row.name), h("div", { className: "nonlit-muted" }, row.source_id || "\u65E0\u7A33\u5B9A ID")), h("td", { style: leadCell }, stateNames[row.state] || row.state), h("td", { style: leadCell }, ["readable", "surfaced"].includes(row.state) ? button("\u6807\u65E0\u663E\u8457\u9879", () => markState(row.id, "reviewed-no-significance"), busy) : row.state === "unread" ? button("\u6807\u53EF\u8BFB", () => markState(row.id, "readable"), busy) : null))))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u5173\u952E\u8BCD\u7B5B\u9009\uFF08\u4EC5\u5019\u9009\uFF09"), h("input", { "aria-label": "\u5173\u952E\u8BCD", placeholder: "\u9017\u53F7\u5206\u9694", value: keywords, onChange: (e) => setKeywords(e.target.value), style: control }), button("\u8DD1\u626B\u63CF", runScan, busy || !keywords.trim())),
+      scan && h("div", { style: { border: "1px solid var(--ds-border)", padding: 12, marginTop: 10 } }, h("p", { className: "nonlit-muted" }, "\u547D\u4E2D " + scan.hits.length + " \u6761 / \u672A\u547D\u4E2D\u5DF2\u8BFB " + scan.missed.length + " \u6761\uFF1B\u672A\u547D\u4E2D\u2260\u65E0\u9057\u6F0F\u4E8B\u5B9E\u3002"), scan.hits.map((hit) => h("div", { key: hit.documentId, style: { padding: "6px 0" } }, h("strong", null, hit.name), h("span", { className: "nonlit-muted" }, " \xB7 ID " + hit.documentId + " \xB7 \u547D\u4E2D " + hit.matched.join("\u3001")), hit.state !== "surfaced" && button("\u786E\u8BA4\u4E3A\u6D6E\u51FA", () => markState(hit.documentId, "surfaced"), busy)))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u8C03\u67E5\u65E5\u5FD7"), button("\u8FFD\u52A0\u6761\u76EE", () => setEntryForm({ entryType: "document", summary: "", sourceId: "", sourceRevision: "", source: "", sourceType: "", issues: "", significance: "medium", quote: "", contradictsEntry: "", pullCriterion: "" }), busy)),
+      entryForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveEntry();
+      } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u6761\u76EE\u7C7B\u578B", h("select", { "aria-label": "\u6761\u76EE\u7C7B\u578B", value: entryForm.entryType, onChange: (e) => setEntryForm({ ...entryForm, entryType: e.target.value }) }, h("option", { value: "interview" }, "\u8BBF\u8C08"), h("option", { value: "document" }, "\u6750\u6599"), h("option", { value: "attorney-note" }, "\u5F8B\u5E08\u5224\u65AD"), h("option", { value: "gap" }, "\u7F3A\u53E3"))), h("label", null, "\u7A33\u5B9A\u6750\u6599 ID\uFF08\u6750\u6599\u7C7B\u5FC5\u586B\uFF09", h("input", { "aria-label": "\u7A33\u5B9A\u6750\u6599 ID", value: entryForm.sourceId, onChange: (e) => setEntryForm({ ...entryForm, sourceId: e.target.value }) })), h("label", null, "\u6750\u6599\u7248\u672C", h("input", { "aria-label": "\u6750\u6599\u7248\u672C", value: entryForm.sourceRevision, onChange: (e) => setEntryForm({ ...entryForm, sourceRevision: e.target.value }) })), h("label", null, "\u77DB\u76FE\u6761\u76EE ID", h("input", { "aria-label": "\u77DB\u76FE\u6761\u76EE", value: entryForm.contradictsEntry, onChange: (e) => setEntryForm({ ...entryForm, contradictsEntry: e.target.value }) })), h("label", null, "\u663E\u8457\u5EA6", h("select", { "aria-label": "\u663E\u8457\u5EA6", value: entryForm.significance, onChange: (e) => setEntryForm({ ...entryForm, significance: e.target.value }) }, h("option", { value: "high" }, "high"), h("option", { value: "medium" }, "medium"), h("option", { value: "background" }, "background")))), h("label", null, "\u589E\u91CF\u6458\u8981\uFF082\u20135 \u53E5\uFF09", h("textarea", { "aria-label": "\u589E\u91CF\u6458\u8981", required: true, rows: 3, value: entryForm.summary, onChange: (e) => setEntryForm({ ...entryForm, summary: e.target.value }) })), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u843D\u8D26"), button("\u53D6\u6D88", () => setEntryForm(null), busy))) : null,
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u5907\u5FD8\u4E0E\u6458\u8981"), button(memo ? "\u589E\u91CF\u91CD\u51FA memo" : "\u751F\u6210 memo", makeMemo, busy), ["hr", "leadership", "outside-counsel"].map((value) => button(value === "hr" ? "HR \u7248" : value === "leadership" ? "\u7BA1\u7406\u5C42\u7248" : "\u5916\u90E8\u5F8B\u5E08\u7248", () => makeAudience(value), busy, { key: value }))),
+      memo && h("div", { style: { border: "1px solid var(--ds-border)", padding: 12, marginTop: 10 } }, h("p", { className: "nonlit-muted" }, memo.memo.caveat), memo.changedSections.newOrRevisedEntries.length ? h("p", null, "\u81EA\u4E0A\u7248 r" + (memo.memo.basedOnRevision - memo.changedSections.newOrRevisedEntries.length) + " \u4FEE\u8BA2\u6761\u76EE\uFF1A" + memo.changedSections.affectedSections.join("\u3001")) : h("p", { className: "nonlit-muted" }, "\u65E0\u65B0\u589E/\u4FEE\u8BA2\u6761\u76EE\u3002"), memo.memo.sections.map((section) => h("div", { key: section.issue, style: { padding: "8px 0", borderTop: "1px solid var(--ds-border)" } }, h("strong", null, "\u95EE\u9898\uFF1A" + section.issue), section.evidence.map((row) => h("p", { key: "e" + row.entryId }, "\u8BC1\u636E [" + row.entryId + "]\uFF1A" + row.summary)), section.statements.map((row) => h("p", { key: "s" + row.entryId }, "\u9648\u8FF0 [" + row.entryId + "]\uFF1A" + row.summary)), section.conflicts.map((row) => h("p", { key: "c" + row.entryId, style: { color: color.danger } }, "\u77DB\u76FE\u5E76\u5217 [" + row.entryId + " \u2194 " + row.contradicts + "]\uFF1A" + row.sideA + " \u2016 " + (row.sideB || "\u2014") + "\uFF08" + row.note + "\uFF09")), h("p", { className: "nonlit-muted" }, "\u5F8B\u5E08\u5206\u6790\u4EE5 attorney-note \u6761\u76EE\u4FDD\u5B58\uFF1B\u53F8\u6CD5\u8BA4\u5B9A\u5355\u72EC\u5217\u793A\u3002"))), h("p", { className: "nonlit-muted" }, "\u7ED3\u8BBA\u6807\u51C6\uFF1A" + memo.memo.conclusions.standard)),
+      audience && h("div", { style: { border: "1px solid var(--ds-accent)", padding: 12, marginTop: 10 } }, h("strong", null, audience.header), h("pre", { style: { whiteSpace: "pre-wrap", font: "inherit" } }, JSON.stringify(audience.body, null, 1)), h("p", { className: "nonlit-muted" }, audience.excluded + (audience.entryIdsHidden ? " \xB7 \u5185\u90E8 entry ID \u5DF2\u9690\u85CF\uFF1Bmanifest " + audience.manifest.length + " \u6761\u53EF\u9006\u6620\u5C04\u5DF2\u4FDD\u5B58" : " \xB7 \u5B8C\u6574\u6E90\u94FE")))
+    ) : rows.length ? h("table", { "aria-label": "\u8C03\u67E5\u5217\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u4E8B\u9879", "\u6307\u63A7", "\u6CD5\u57DF"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, rows.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, button(row.matter_name, () => run(() => open(row.id)), busy)), h("td", { style: leadCell }, row.allegation), h("td", { style: leadCell }, row.jurisdiction || "\u2014"))))) : h("p", { className: "nonlit-muted" }, "\u672C\u9879\u76EE\u8FD8\u6CA1\u6709\u8C03\u67E5\u4E8B\u9879\u3002")
+  );
+}
+function ExpansionPanel({ projectId }) {
+  const [rows, setRows] = useState([]), [selected, setSelected] = useState(null), [form, setForm] = useState(null), [itemForm, setItemForm] = useState(null), [briefingForm, setBriefingForm] = useState(null), [replyForm, setReplyForm] = useState(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async () => setRows((await api("/nonlit/expansions?project_id=" + encodeURIComponent(projectId))).expansions);
+  const open = async (id) => setSelected(await api("/nonlit/expansions/item?id=" + encodeURIComponent(id)));
+  useEffect(() => {
+    run(refresh);
+  }, [projectId]);
+  const savePlan = () => run(async () => {
+    const value = await api("/nonlit/expansions/save", { project_id: projectId, country: form.country, roles: form.roles || "", headcount_12mo: Number(form.headcount || 0), first_hire_target: form.firstHireTarget || "", structure: form.structure || "undecided", pe_risk_flagged: form.peRisk === true, outside_counsel: form.outsideCounsel || "", notes: form.notes || "" });
+    setForm(null);
+    await open(value.id);
+    await refresh();
+    setNotice("\u6269\u5F20\u8BA1\u5212\u5DF2\u5EFA\uFF1BEOR/\u5B9E\u4F53\u53EA\u5B58\u56E0\u7D20\u4E0E\u95EE\u9898\uFF0C\u4E0D\u505A\u51B3\u5B9A\uFF0C\u4E0D\u7B97 break-even\u3002");
+  });
+  const saveItem = () => run(async () => {
+    const value = itemForm.id ? await api("/nonlit/expansions/items/save", { id: itemForm.id, expectedRevision: itemForm.revision, item: itemForm.item, owner: itemForm.owner, due: itemForm.due || "", depends_on: itemForm.dependsOn || "", notes: itemForm.notes || "", status: itemForm.status }) : await api("/nonlit/expansions/items/add", { expansion_id: selected.id, category: itemForm.category || "", item: itemForm.item, owner: itemForm.owner || "", due: itemForm.due || "", depends_on: itemForm.dependsOn || "", notes: itemForm.notes || "" });
+    setSelected(value);
+    setItemForm(null);
+    setNotice(value === void 0 || itemForm.id ? "\u4E8B\u9879\u5DF2\u6309\u7A33\u5B9A ID \u66F4\u65B0\uFF08\u672A\u6309\u76F8\u4F3C\u540D\u79F0\u547D\u4E2D\uFF09\u3002" : "\u4E8B\u9879\u5DF2\u767B\u8BB0\uFF08\u4E00\u4E8B\u4E00 owner\uFF09\u3002");
+  });
+  const saveBriefing = () => run(async () => {
+    const questions = briefingForm.text.split("\n").map((row) => row.trim()).filter(Boolean);
+    await api("/nonlit/expansions/briefing/save", { id: selected.id, expectedRevision: selected.revision, questions });
+    await open(selected.id);
+    setBriefingForm(null);
+    setNotice("\u7B80\u62A5\u5DF2\u4FDD\u5B58\uFF08" + questions.length + " \u95EE\uFF09\uFF1B\u53D1\u9001\u4ECD\u7531\u5F8B\u5E08\u63A7\u5236\u3002");
+  });
+  const saveReply = () => run(async () => {
+    await api("/nonlit/expansions/items/reply", { id: replyForm.id, expectedRevision: replyForm.revision, reply: replyForm.reply, mark_done: replyForm.markDone === true });
+    await open(selected.id);
+    setReplyForm(null);
+    setNotice("\u7B54\u590D\u5DF2\u6838\u9500\uFF1B\u524D\u7F6E\u5B8C\u6210\u624D\u89E3\u9501\u4E0B\u6E38\uFF0C\u672A\u660E\u793A\u4F9D\u8D56\u4E0D\u5047\u5173\u952E\u8DEF\u5F84\u3002");
+  });
+  return h(
+    "section",
+    { "data-expansion-panel": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h("h2", null, "\u8DE8\u56FD\u7528\u5DE5\u6269\u5F20"), button("\u65B0\u5EFA\u6269\u5F20\u8BA1\u5212", () => setForm({ country: "", roles: "", headcount: "", firstHireTarget: "", structure: "undecided", peRisk: false, outsideCounsel: "", notes: "" }), busy, { style: primaryControl })),
+    h("p", { className: "nonlit-muted" }, "country/roles/headcount/owner/due/depends_on \u7A33\u5B9A ID\uFF08\u4F9D\u8D56\u5B57\u6BB5\u4E3A\u5177\u540D\u8865\u9F50\uFF09\uFF1B\u66F4\u65B0\u5FC5\u987B\u6309\u7A33\u5B9A ID\uFF1B\u56FD\u5BB6\u5207\u6362\u4E0D\u8986\u76D6\u65E7\u9879\u76EE\u8BB0\u5F55\u3002"),
+    error && h("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h("p", { role: "status" }, notice),
+    form ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+      e.preventDefault();
+      savePlan();
+    } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u56FD\u5BB6", h("input", { "aria-label": "\u6269\u5F20\u56FD\u5BB6", required: true, value: form.country, onChange: (e) => setForm({ ...form, country: e.target.value }) })), h("label", null, "\u5C97\u4F4D", h("input", { "aria-label": "\u5C97\u4F4D", value: form.roles, onChange: (e) => setForm({ ...form, roles: e.target.value }) })), h("label", null, "12 \u4E2A\u6708\u4EBA\u6570", h("input", { "aria-label": "12\u4E2A\u6708\u4EBA\u6570", type: "number", min: 0, value: form.headcount, onChange: (e) => setForm({ ...form, headcount: e.target.value }) })), h("label", null, "\u9996\u96C7\u76EE\u6807\u65E5", h("input", { "aria-label": "\u9996\u96C7\u76EE\u6807\u65E5", type: "date", value: form.firstHireTarget, onChange: (e) => setForm({ ...form, firstHireTarget: e.target.value }) })), h("label", null, "\u7ED3\u6784\uFF08\u4E0D\u4EE3\u51B3\u5B9A\uFF09", h("select", { "aria-label": "\u7ED3\u6784", value: form.structure, onChange: (e) => setForm({ ...form, structure: e.target.value }) }, h("option", { value: "undecided" }, "undecided"), h("option", { value: "EOR" }, "EOR"), h("option", { value: "entity" }, "entity")))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u6269\u5F20\u8BA1\u5212"), button("\u53D6\u6D88", () => setForm(null), busy))) : selected ? h(
+      "div",
+      null,
+      h("div", { className: "nonlit-actions" }, button("\u8FD4\u56DE\u6269\u5F20\u5217\u8868", () => setSelected(null), busy), h("strong", null, selected.country + " \xB7 " + (selected.roles || "\u5C97\u4F4D\u672A\u767B\u8BB0") + " \xB7 " + selected.headcount_12mo + " \u4EBA \xB7 \u9996\u96C7 " + (selected.first_hire_target || "\u672A\u767B\u8BB0")), h("span", { className: "nonlit-muted" }, " \xB7 \u7ED3\u6784 " + selected.structure + "\uFF08\u56E0\u7D20\u4E0E\u95EE\u9898\u89C1\u7B80\u62A5\uFF09")),
+      h("div", { className: "nonlit-actions", style: { marginTop: 14 } }, h("h3", null, "\u672C\u5730\u5F8B\u5E08\u7B80\u62A5\uFF0813 \u95EE\uFF09"), button("\u7F16\u8F91\u7B80\u62A5\u95EE\u9898", () => setBriefingForm({ text: selected.briefing.join("\n") }), busy)),
+      briefingForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveBriefing();
+      } }, h("p", { className: "nonlit-muted" }, "\u6BCF\u884C\u4E00\u95EE\uFF1B\u539F\u65B9\u6CD5 13 \u95EE\uFF08\u7ED3\u6784/\u5408\u540C/\u89E3\u96C7/\u798F\u5229/\u7ADE\u9650/\u5458\u5DE5\u4EE3\u8868/\u6570\u636E/\u5DE5\u7B7E/\u884C\u4E1A/\u627F\u5305\u5546/\u80A1\u6743/D1 \u5408\u89C4/\u6613\u9519\u70B9\uFF09\u3002"), h("textarea", { "aria-label": "\u7B80\u62A5\u95EE\u9898", rows: 8, required: true, value: briefingForm.text, onChange: (e) => setBriefingForm({ text: e.target.value }) }), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u7B80\u62A5"), button("\u53D6\u6D88", () => setBriefingForm(null), busy))) : h("p", { className: "nonlit-muted" }, selected.briefing.length ? selected.briefing.length + " \u95EE\u5DF2\u767B\u8BB0\u3002" : "\u7B80\u62A5\u672A\u767B\u8BB0\u3002"),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u5F00\u653E\u4E8B\u9879\uFF08\u4E00\u4E8B\u4E00 owner\uFF09"), button("\u65B0\u589E\u4E8B\u9879", () => setItemForm({ id: "", category: "", item: "", owner: "", due: "", dependsOn: "", notes: "", status: "open" }), busy)),
+      itemForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveItem();
+      } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u4E8B\u9879\uFF08\u66F4\u65B0\u65F6\u987B\u6309\u7A33\u5B9A ID\uFF09", h("input", { "aria-label": "\u4E8B\u9879\u5185\u5BB9", required: true, value: itemForm.item, onChange: (e) => setItemForm({ ...itemForm, item: e.target.value }) })), h("label", null, "owner\uFF08\u4E00\u4E8B\u4E00\u4EBA\uFF09", h("input", { "aria-label": "owner", value: itemForm.owner, onChange: (e) => setItemForm({ ...itemForm, owner: e.target.value }) })), h("label", null, "\u5230\u671F\u65E5", h("input", { "aria-label": "\u5230\u671F\u65E5", type: "date", value: itemForm.due, onChange: (e) => setItemForm({ ...itemForm, due: e.target.value }) })), h("label", null, "\u4F9D\u8D56\u4E8B\u9879 ID\uFF08\u5177\u540D\u8865\u9F50\uFF09", h("input", { "aria-label": "\u4F9D\u8D56\u4E8B\u9879", value: itemForm.dependsOn, onChange: (e) => setItemForm({ ...itemForm, dependsOn: e.target.value }) })), h("label", null, "\u72B6\u6001", h("select", { "aria-label": "\u72B6\u6001", value: itemForm.status, onChange: (e) => setItemForm({ ...itemForm, status: e.target.value }) }, h("option", { value: "open" }, "open"), h("option", { value: "in-progress" }, "in-progress"), h("option", { value: "done" }, "done"), h("option", { value: "blocked" }, "blocked")))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, itemForm.id ? "\u6309\u7A33\u5B9A ID \u66F4\u65B0" : "\u65B0\u589E\u4E8B\u9879"), button("\u53D6\u6D88", () => setItemForm(null), busy))) : null,
+      h("table", { "aria-label": "\u6269\u5F20\u4E8B\u9879\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 10 } }, h("thead", null, h("tr", null, ["\u4E8B\u9879 / owner", "\u4F9D\u8D56 / \u72B6\u6001", "\u64CD\u4F5C"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.items.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, h("strong", null, row.item), h("div", { className: "nonlit-muted" }, row.owner || "owner \u672A\u767B\u8BB0", " \xB7 \u5230\u671F " + (row.due || "\u672A\u767B\u8BB0")), h("div", { className: "nonlit-muted" }, "\u6765\u6E90 " + (row.source || "\u672A\u767B\u8BB0"))), h("td", { style: leadCell }, row.depends_on || "\u65E0\u4F9D\u8D56", h("div", null, row.status), row.blocked && h("div", { style: { color: color.danger } }, "\u26D4 \u4F9D\u8D56\u672A\u5B8C\u6210\uFF1Bunblock-ready=" + (row.unblockReady ? "\u662F" : "\u5426")), row.reply_state && h("div", { className: "nonlit-muted" }, "\u7B54\u590D\u5DF2\u6838\u9500")), h("td", { style: leadCell }, button("\u7F16\u8F91", () => setItemForm({ id: row.id, category: row.category, item: row.item, owner: row.owner, due: row.due, dependsOn: row.depends_on, notes: row.notes, status: row.status, revision: row.revision }), busy), button("\u767B\u8BB0\u7B54\u590D", () => setReplyForm({ id: row.id, revision: row.revision, reply: "", markDone: false }), busy)))))),
+      replyForm && h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveReply();
+      } }, h("p", { className: "nonlit-muted" }, "\u56DE\u6536 " + replyForm.id + " \u7684\u7B54\u590D\uFF1B\u52FE\u9009\u5B8C\u6210\u5219\u6838\u9500\u5E76\u6309 depends_on \u89E3\u9501\u4E0B\u6E38\u3002"), h("textarea", { "aria-label": "\u7B54\u590D\u5185\u5BB9", required: true, rows: 3, value: replyForm.reply, onChange: (e) => setReplyForm({ ...replyForm, reply: e.target.value }) }), h("label", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 8 } }, h("input", { type: "checkbox", "aria-label": "\u6838\u9500\u4E3A\u5B8C\u6210", checked: replyForm.markDone, onChange: (e) => setReplyForm({ ...replyForm, markDone: e.target.checked }) }), " \u6838\u9500\u4E3A\u5B8C\u6210\uFF08done\uFF09"), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u7B54\u590D"), button("\u53D6\u6D88", () => setReplyForm(null), busy)))
+    ) : rows.length ? h("table", { "aria-label": "\u6269\u5F20\u8BA1\u5212\u5217\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u56FD\u5BB6 / \u5C97\u4F4D", "\u4EBA\u6570 / \u9996\u96C7", "\u72B6\u6001"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, rows.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, button(row.country, () => run(() => open(row.id)), busy), h("div", { className: "nonlit-muted" }, row.roles)), h("td", { style: leadCell }, row.headcount_12mo + " \u4EBA \xB7 " + (row.first_hire_target || "\u672A\u767B\u8BB0")), h("td", { style: leadCell }, row.status))))) : h("p", { className: "nonlit-muted" }, "\u672C\u9879\u76EE\u8FD8\u6CA1\u6709\u6269\u5F20\u8BA1\u5212\u3002")
+  );
+}
+function DataRequestPanel({ projectId, caseId }) {
+  const [selected, setSelected] = useState(null), [form, setForm] = useState(null), [systemForm, setSystemForm] = useState(null), [exemptionForm, setExemptionForm] = useState(null), [letters, setLetters] = useState({}), [accounts, setAccounts] = useState([]), [accountId, setAccountId] = useState(""), [mailNotice, setMailNotice] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async (id) => {
+    const value = await api("/data-requests/item?id=" + encodeURIComponent(id));
+    setSelected(value);
+    return value;
+  };
+  useEffect(() => {
+    run(async () => {
+      const value = await api("/mail/accounts");
+      setAccounts(value.accounts || []);
+    });
+  }, []);
+  const rightsLabels = { access: "\u67E5\u9605/\u590D\u5236", deletion: "\u5220\u9664", portability: "\u53EF\u643A", correction: "\u66F4\u6B63", objection: "\u53CD\u5BF9", restriction: "\u9650\u5236", "opt-out": "\u9000\u51FA\u51FA\u552E" };
+  const saveRequest = () => run(async () => {
+    const value = await api("/data-requests", { title: form.title, subjectRef: form.subjectRef || "", receivedAt: form.receivedAt, rights: form.rights, identityStatus: form.identityStatus, identityMethod: form.identityMethod || "", jurisdiction: form.jurisdiction || "", legalDeadlineRule: form.legalDeadlineRule, legalDeadline: form.legalDeadline || "", internalSla: form.internalSla || "", caseId: caseId || "" });
+    setForm(null);
+    await refresh(value.request.id);
+    setNotice("\u8BF7\u6C42\u5DF2\u767B\u8BB0\uFF1B\u65F6\u949F\u81EA\u6536\u5230\u8D77\u7B97\uFF0C\u8EAB\u4EFD\u6838\u9A8C\u4E0D\u9ED8\u8BA4\u505C\u949F\u3002");
+  });
+  const saveSystem = () => run(async () => {
+    await api("/data-requests/systems", { requestId: selected.request.id, systemName: systemForm.systemName, checkState: systemForm.checkState, dataFound: systemForm.dataFound || "", action: systemForm.action || "", receipt: systemForm.receipt || "", receiptState: systemForm.receiptState });
+    await refresh(selected.request.id);
+    setSystemForm(null);
+    setNotice("\u7CFB\u7EDF\u767B\u8BB0\u5DF2\u843D\u8D26\uFF1B\u672A\u63A5\u901A/\u5F85\u67E5\u5728\u7B54\u590D\u4E2D\u5982\u5B9E\u5217\u660E\u3002");
+  });
+  const decideExemption = (exemption) => run(async () => {
+    await api("/data-requests/exemptions", { requestId: selected.request.id, exemptionId: exemption.id, expectedRevision: exemption.revision, state: "decided", decidedBy: exemption.decidedBy || "\uFF08\u5F8B\u5E08\uFF09", decisionNote: exemption.decisionNote || "" });
+    await refresh(selected.request.id);
+    setNotice("\u8C41\u514D\u5DF2\u7531\u5F8B\u5E08\u51B3\u5B9A\uFF1Bproposed \u5386\u53F2\u4FDD\u7559\u3002");
+  });
+  const draft = (letter) => run(async () => {
+    const value = await api("/data-requests/letters/draft", { requestId: selected.request.id, letter });
+    setLetters((current) => ({ ...current, [letter]: value }));
+    setNotice("\u6210\u54C1\u4E3A\u8349\u7A3F\u6570\u636E\uFF08\u96F6\u7F51\u7EDC\uFF09\uFF1B\u5916\u90E8\u4FE1\u4E0D\u542B\u5185\u90E8\u8C41\u514D\u5206\u6790\u4E0E\u98CE\u9669\u6CE8\u3002");
+  });
+  const saveMailDraft = (letter) => run(async () => {
+    const value = letters[letter];
+    if (!value) throw new Error("\u5148\u9884\u89C8\u518D\u4FDD\u5B58");
+    if (!accountId) throw new Error("\u8BF7\u9009\u62E9\u53D1\u4EF6\u90AE\u7BB1\u8D26\u53F7");
+    await api("/mail/drafts/save", { account_id: accountId, to: value.to || "", cc: "", bcc: "", subject: value.subject, text: value.text, case_id: caseId || "" });
+    setMailNotice(letter + " \u8349\u7A3F\u5DF2\u5B58\u5165\u73B0\u90AE\u4EF6\u8349\u7A3F\u7BB1\uFF08\u4FDD\u5B58\u4E0D\u53D1\u9001\uFF1B\u53D1\u9001\u8D70\u73B0\u786E\u8BA4\u6D41\uFF09\u3002");
+  });
+  const checkNames = { pending: "\u5F85\u67E5", queried: "\u5DF2\u67E5", unreachable: "\u672A\u63A5\u901A", "no-data": "\u5DF2\u67E5\xB7\u65E0\u6570\u636E" };
+  return h(
+    "section",
+    { "data-data-request-panel": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h("h2", null, "DSAR \u4E24\u5C01\u4FE1\u54CD\u5E94"), button("\u767B\u8BB0\u8BF7\u6C42", () => setForm({ title: "", subjectRef: "", receivedAt: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE"), rights: ["access"], identityStatus: "pending", identityMethod: "", jurisdiction: "", legalDeadlineRule: "", legalDeadline: "", internalSla: "" }), busy, { style: primaryControl })),
+    h("p", { className: "nonlit-muted" }, "\u53CA\u65F6\u786E\u8BA4\u4FE1\u4E0E\u5B9E\u8D28\u7B54\u590D\u4FE1\u5206\u79BB\uFF08\u4E0D\u5408\u5E76\u5230\u671F\u9650\u65E5\u53D1\uFF09\uFF1B\u8C41\u514D proposed\u2192\u5F8B\u5E08 decided\uFF1B\u9010\u7CFB\u7EDF\u767B\u8BB0\u56DE\u6267\uFF1B\u59D3\u540D\u4E0D\u8FDB\u6587\u4EF6\u540D\uFF1B\u5B9E\u9645\u67E5\u8BE2/\u5220\u9664\u7531\u4EBA\u5DE5\u5728\u73B0\u6709\u5DE5\u5177\u6267\u884C\u3002"),
+    error && h("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h("p", { role: "status" }, notice),
+    mailNotice && h("p", { role: "status" }, mailNotice),
+    form ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+      e.preventDefault();
+      saveRequest();
+    } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u8BF7\u6C42\u6807\u9898\uFF08\u4E0D\u542B\u59D3\u540D\uFF09", h("input", { "aria-label": "\u8BF7\u6C42\u6807\u9898", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })), h("label", null, "\u4E3B\u4F53\u5F15\u7528\u53F7", h("input", { "aria-label": "\u4E3B\u4F53\u5F15\u7528\u53F7", value: form.subjectRef, onChange: (e) => setForm({ ...form, subjectRef: e.target.value }) })), h("label", null, "\u6536\u5230\u65E5\uFF08\u65F6\u949F\u8D77\u70B9\uFF09", h("input", { "aria-label": "\u6536\u5230\u65E5", type: "date", required: true, value: form.receivedAt, onChange: (e) => setForm({ ...form, receivedAt: e.target.value }) })), h("label", null, "\u6CD5\u57DF", h("input", { "aria-label": "\u6CD5\u57DF", value: form.jurisdiction, onChange: (e) => setForm({ ...form, jurisdiction: e.target.value }) })), h("label", null, "\u6CD5\u5B9A\u65F6\u9650\u89C4\u5219\uFF08\u5177\u540D\u6CD5\u6E90\uFF09", h("input", { "aria-label": "\u6CD5\u5B9A\u65F6\u9650\u89C4\u5219", required: true, placeholder: "\u5982\uFF1AGDPR Art.12(3) \u4E00\u4E2A\u6708", value: form.legalDeadlineRule, onChange: (e) => setForm({ ...form, legalDeadlineRule: e.target.value }) })), h("label", null, "\u6CD5\u5B9A\u622A\u6B62\u65E5", h("input", { "aria-label": "\u6CD5\u5B9A\u622A\u6B62\u65E5", type: "date", value: form.legalDeadline, onChange: (e) => setForm({ ...form, legalDeadline: e.target.value }) })), h("label", null, "internal SLA\uFF08\u66F4\u7D27\u5219\u7528\uFF09", h("input", { "aria-label": "internal SLA", type: "date", value: form.internalSla, onChange: (e) => setForm({ ...form, internalSla: e.target.value }) }))), h("label", null, "\u6743\u5229\u7EC4\u5408\uFF08\u7EC4\u5408\u8BF7\u6C42\u62C6 linked subtasks\uFF0C\u526F\u672C\u7C7B\u5148\u884C\uFF09"), h("div", { className: "nonlit-actions" }, Object.entries(rightsLabels).map(([value, label]) => h("label", { key: value, style: { display: "flex", gap: 6, alignItems: "center" } }, h("input", { type: "checkbox", "aria-label": "\u6743\u5229 " + label, checked: form.rights.includes(value), onChange: (e) => setForm({ ...form, rights: e.target.checked ? [...form.rights, value] : form.rights.filter((row) => row !== value) }) }), label))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u8BF7\u6C42"), button("\u53D6\u6D88", () => setForm(null), busy))) : selected ? h(
+      "div",
+      null,
+      h("div", { className: "nonlit-actions" }, h("strong", null, selected.request.title + " \xB7 " + selected.request.subject_ref + " \xB7 \u6536\u5230 " + selected.request.received_at), h("span", { className: "nonlit-muted" }, " \xB7 \u6CD5\u57DF " + selected.request.jurisdiction + " \xB7 \u8EAB\u4EFD " + selected.request.identity_status + "\uFF08" + (selected.request.identity_method || "\u65B9\u6CD5\u672A\u767B\u8BB0") + "\uFF09" + (selected.request.identity_verified_at ? " \xB7 \u6838\u9A8C\u65E5 " + selected.request.identity_verified_at + "\uFF08\u65F6\u949F\u4ECD\u81EA\u6536\u5230\u8D77\u7B97\uFF09" : ""))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 14 } }, h("h3", null, "\u9010\u7CFB\u7EDF\u8986\u76D6"), button("\u767B\u8BB0\u7CFB\u7EDF", () => setSystemForm({ systemName: "", checkState: "pending", dataFound: "", action: "", receipt: "", receiptState: "unknown" }), busy)),
+      h("table", { "aria-label": "\u7CFB\u7EDF\u8986\u76D6\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h("thead", null, h("tr", null, ["\u7CFB\u7EDF", "\u72B6\u6001", "\u6709\u65E0\u6570\u636E", "\u52A8\u4F5C", "\u771F\u5B9E\u56DE\u6267"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.systems.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, row.system_name), h("td", { style: leadCell }, checkNames[row.check_state] || row.check_state), h("td", { style: leadCell }, row.data_found || "\u2014"), h("td", { style: leadCell }, row.action || "\u2014"), h("td", { style: leadCell }, row.receipt_state, row.receipt && h("div", { className: "nonlit-muted" }, row.receipt)))))),
+      systemForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        saveSystem();
+      } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u7CFB\u7EDF\u540D", h("input", { "aria-label": "\u7CFB\u7EDF\u540D", required: true, value: systemForm.systemName, onChange: (e) => setSystemForm({ ...systemForm, systemName: e.target.value }) })), h("label", null, "\u6838\u67E5\u72B6\u6001", h("select", { "aria-label": "\u6838\u67E5\u72B6\u6001", value: systemForm.checkState, onChange: (e) => setSystemForm({ ...systemForm, checkState: e.target.value }) }, Object.entries(checkNames).map(([value, label]) => h("option", { key: value, value }, label)))), h("label", null, "\u6709\u65E0\u6570\u636E", h("input", { "aria-label": "\u6709\u65E0\u6570\u636E", value: systemForm.dataFound, onChange: (e) => setSystemForm({ ...systemForm, dataFound: e.target.value }) })), h("label", null, "\u52A8\u4F5C\uFF08\u4FDD\u7559/\u5220\u9664/\u66F4\u6B63\uFF09", h("input", { "aria-label": "\u52A8\u4F5C", value: systemForm.action, onChange: (e) => setSystemForm({ ...systemForm, action: e.target.value }) })), h("label", null, "\u56DE\u6267\u72B6\u6001\uFF08\u53EA\u6709 SMTP \u4E8B\u5B9E\u624D\u6539\uFF09", h("select", { "aria-label": "\u56DE\u6267\u72B6\u6001", value: systemForm.receiptState, onChange: (e) => setSystemForm({ ...systemForm, receiptState: e.target.value }) }, h("option", { value: "unknown" }, "unknown"), h("option", { value: "confirmed" }, "confirmed\uFF08SMTP \u63A5\u7EB3\uFF09"), h("option", { value: "bounced" }, "bounced\uFF08\u9000\u56DE\uFF09")))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u843D\u8D26"), button("\u53D6\u6D88", () => setSystemForm(null), busy))) : null,
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u8C41\u514D\uFF08proposed\u2192\u5F8B\u5E08 decided\uFF09"), button("\u767B\u8BB0 proposed \u8C41\u514D", () => setExemptionForm({ item: "", basis: "", decisionNote: "" }), busy)),
+      exemptionForm ? h("form", { className: "nonlit-form", onSubmit: (e) => {
+        e.preventDefault();
+        run(async () => {
+          await api("/data-requests/exemptions", { requestId: selected.request.id, item: exemptionForm.item, basis: exemptionForm.basis, decisionNote: exemptionForm.decisionNote || "" });
+          setExemptionForm(null);
+          await refresh(selected.request.id);
+        });
+      } }, h("div", { className: "nonlit-fields" }, h("label", null, "\u8C41\u514D\u5BF9\u8C61\uFF08\u8BB0\u5F55/\u7C7B\u522B\uFF09", h("input", { "aria-label": "\u8C41\u514D\u5BF9\u8C61", required: true, value: exemptionForm.item, onChange: (e) => setExemptionForm({ ...exemptionForm, item: e.target.value }) })), h("label", null, "\u4F9D\u636E\u7EBF\u7D22\uFF08\u5F8B\u5E08\u6536\u7A84\u524D\u5FC5\u586B\uFF09", h("input", { "aria-label": "\u4F9D\u636E", required: true, value: exemptionForm.basis, onChange: (e) => setExemptionForm({ ...exemptionForm, basis: e.target.value }) }))), h("div", { className: "nonlit-actions" }, h("button", { type: "submit", style: primaryControl, disabled: busy }, "\u767B\u8BB0 proposed"), button("\u53D6\u6D88", () => setExemptionForm(null), busy))) : null,
+      h("table", { "aria-label": "\u8C41\u514D\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 10 } }, h("thead", null, h("tr", null, ["\u5BF9\u8C61", "\u4F9D\u636E", "\u72B6\u6001", "\u51B3\u5B9A"].map((label) => h("th", { key: label, style: leadCell }, label)))), h("tbody", null, selected.exemptions.map((row) => h("tr", { key: row.id }, h("td", { style: leadCell }, row.item), h("td", { style: leadCell }, row.basis), h("td", { style: leadCell }, row.state === "proposed" ? "proposed\uFF08\u5F85\u5F8B\u5E08\u6536\u7A84\uFF09" : "decided"), h("td", { style: leadCell }, row.decided_by || "\u2014", row.state === "proposed" && button("\u5F8B\u5E08\u51B3\u5B9A", () => decideExemption(row), busy)))))),
+      h("div", { className: "nonlit-actions", style: { marginTop: 16 } }, h("h3", null, "\u53CC\u4FE1\u4E0E\u5185\u90E8\u5206\u6790"), ["acknowledgment", "substantive", "exemption-analysis"].map((letter) => button({ acknowledgment: "\u53CA\u65F6\u786E\u8BA4\u4FE1\u9884\u89C8", substantive: "\u5B9E\u8D28\u7B54\u590D\u4FE1\u9884\u89C8", "exemption-analysis": "\u5185\u90E8\u8C41\u514D\u5206\u6790\u9884\u89C8" }[letter], () => draft(letter), busy, { key: letter }))),
+      ["acknowledgment", "substantive"].map((letter) => letters[letter] && h("div", { key: letter, style: { border: "1px solid var(--ds-border)", padding: 12, marginTop: 10 } }, h("strong", null, letter + "\uFF08\u5916\u90E8\u4FE1\uFF09"), h("p", { className: "nonlit-muted" }, "\u4E3B\u9898\uFF1A" + letters[letter].subject), h("pre", { style: { whiteSpace: "pre-wrap", font: "inherit" } }, letters[letter].text), h("p", { className: "nonlit-muted" }, letters[letter].caveat), h("div", { className: "nonlit-actions" }, h("select", { "aria-label": "\u53D1\u4EF6\u90AE\u7BB1", value: accountId, onChange: (e) => setAccountId(e.target.value) }, h("option", { value: "" }, "\u9009\u62E9\u53D1\u4EF6\u90AE\u7BB1"), accounts.map((row) => h("option", { key: row.id, value: row.id }, row.label + " <" + row.address + ">"))), button("\u5B58\u5165\u90AE\u4EF6\u8349\u7A3F\u7BB1\uFF08\u4E0D\u53D1\u9001\uFF09", () => saveMailDraft(letter), busy || !accountId)))),
+      letters["exemption-analysis"] && h("div", { style: { border: "1px solid var(--ds-danger)", padding: 12, marginTop: 10 } }, h("strong", null, "\u5185\u90E8\u8C41\u514D\u5206\u6790\uFF08\u4E0D\u5916\u53D1\uFF09"), h("pre", { style: { whiteSpace: "pre-wrap", font: "inherit" } }, letters["exemption-analysis"].text))
+    ) : null
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {

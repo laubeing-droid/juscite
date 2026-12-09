@@ -533,3 +533,295 @@ section('P02-W13', '合规分诊与事件应对族（九方法 SKILL 资产 + co
       && bundled.includes('data-compliance-panel') && bundled.includes('compliance/matters/update'), '构建产物含合规面板挂载/更新路由/方法字段表（源编译通过；中文经 \\u 转义，以 ASCII 标识断言）');
   } finally { await rig.close(); }
 });
+
+section('P02-W14', '非诉项目方法族（交割后整合/内部调查/跨国扩张/DSAR/披露清单：稳定 ID/CAS/覆盖分母/豁免状态机/CSV 转义）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' });
+  try {
+    // ── 执行动作 1：交割后事项导入购约并逐件登记转让/同意 ──
+    const deal = await rig.request('/deals/save', { title: '合成交易·甲收购', target: '合成目标公司', closeDate: '2026-01-15',
+      requiredConsentsDeadline: '2026-04-15', dealLead: '合成律师' });
+    assert.ok(deal.status === 200 && deal.body.deal.id, `交易主档建成（${JSON.stringify(deal.body).slice(0, 120)}）`);
+    const dealId = deal.body.deal.id;
+    // Day1 事项：建议计划日期显式给 close_date 本身——服务端不得 +7 暗改
+    const day1 = await rig.request('/deals/obligations', { dealId, description: 'Day1 银行签字人变更', phase: 'day_1',
+      owner: 'legal-owns', deadlineBasis: 'best-practice', plannedOn: '2026-01-15', deadline: '', status: 'not_started' });
+    assert.ok(day1.status === 200, `Day1 事项登记（${JSON.stringify(day1.body).slice(0, 120)}）`);
+    const day1Read = await rig.request('/deals/item?id=' + encodeURIComponent(dealId));
+    const day1Row = day1Read.body.items.find((row) => row.description === 'Day1 银行签字人变更');
+    assert.equal(day1Row.planned_on, '2026-01-15', `Day1 计划无 +7 暗改（planned_on=${day1Row.planned_on}）`);
+    assert.ok(!JSON.stringify(day1Read.body).includes('2026-01-22'), '服务端任何路径无 close_date+7 输出');
+    // 2 Required（带 PA 硬日期）+ 1 Desired（无硬日期）
+    const con1 = await rig.request('/deals/consents', { dealId, counterparty: '合成客户A公司', contractType: 'customer', required: true, paDeadline: '2026-03-01' });
+    const con2 = await rig.request('/deals/consents', { dealId, counterparty: '合成供应商B公司', contractType: 'vendor', required: true, paDeadline: '2026-04-15' });
+    const con3 = await rig.request('/deals/consents', { dealId, counterparty: '合成房东C', contractType: 'lease', required: false });
+    assert.ok(con1.status === 200 && con2.status === 200 && con3.status === 200, '三行同意登记成功');
+    const consentNoDeadline = await rig.request('/deals/consents', { dealId, counterparty: '合成缺日期', required: true, paDeadline: '' });
+    assert.ok(consentNoDeadline.status === 400 && /硬日期/.test(consentNoDeadline.body.message), `Required Consent 缺 PA 硬日期具名拒绝（${consentNoDeadline.body.message}）`);
+    const desiredWithDeadline = await rig.request('/deals/consents/update', { id: con3.body.consents.find(row => !row.required).id, expectedRevision: 1, paDeadline: '2026-05-01' });
+    assert.ok(desiredWithDeadline.status === 400 && /Desired/.test(desiredWithDeadline.body.message), `Desired 填硬日期具名拒绝（${desiredWithDeadline.body.message}）`);
+    // 4 转让机制 + 1 未读；silent 须查适用法待核；缺原文 not_reviewed
+    const mechs = [
+      { name: '合成客户A主协议', counterparty: '合成客户A公司', mechanism: 'consent-required', tier: 1, requiredConsent: true },
+      { name: '合成商标许可', counterparty: '合成IP方', mechanism: 'coc-provision', tier: 3, cocTriggered: true },
+      { name: '合成办公租赁', counterparty: '合成房东C', mechanism: 'auto-assign', tier: 4 },
+      { name: '合成分销协议', counterparty: '合成分销商', mechanism: 'silent', mechanismNote: '适用法下默示可转让性待查证（合成待核）' },
+      { name: '合成未读合同', counterparty: '合成未读方', mechanism: 'not_reviewed' },
+    ];
+    for (const row of mechs) {
+      const added = await rig.request('/deals/contracts', { dealId, ...row, annualValueCents: row.name === '合成客户A主协议' ? 123456789 : null });
+      assert.ok(added.status === 200, `合同 ${row.name} 登记（${JSON.stringify(added.body).slice(0, 120)}）`);
+      row.id = added.body.contractId;
+    }
+    const silentNoNote = await rig.request('/deals/contracts', { dealId, name: '合成静默无说明', counterparty: '合成方', assignmentMechanism: 'silent' });
+    assert.ok(silentNoNote.status === 400 && /silent/.test(silentNoNote.body.message), `silent 缺适用法查证说明具名拒绝（${silentNoNote.body.message}）`);
+    let view = await rig.request('/deals/item?id=' + encodeURIComponent(dealId));
+    const silentRow = view.body.contracts.find((row) => row.name === '合成分销协议');
+    const unreadRow = view.body.contracts.find((row) => row.name === '合成未读合同');
+    assert.ok(silentRow.basis_pending === true && silentRow.legal_basis === '', 'silent 适用法待核旗保留（basis_pending，未判可自动转让）');
+    assert.equal(unreadRow.status, 'not_reviewed', '缺原文合同标 not_reviewed');
+    assert.equal(view.body.counts.contracts, view.body.contracts.length, `报告总数与明细行数一致（${view.body.counts.contracts}）`);
+    // 重复导入不重复行（merge）
+    const reImport = await rig.request('/deals/contracts', { dealId, name: '合成客户A主协议', counterparty: '合成客户A公司', contractType: 'customer', assignmentMechanism: 'consent-required', annualValueCents: 123456789, requiredConsent: true });
+    assert.ok(reImport.status === 200 && reImport.body.merged === true, '同键合同重复导入合并到既有行（merged=true）');
+    const afterMerge = await rig.request('/deals/item?id=' + encodeURIComponent(dealId));
+    assert.equal(afterMerge.body.counts.contracts, view.body.counts.contracts, '重复导入后合同总数不变（不重复行，可复算）');
+    // 上传相似名称两合同的更新候选：相似名称 → ambiguous 须稳定 ID 消歧；给 ID → matched
+    const ambiguous = await rig.request('/deals/post-closing/update', { dealId, updates: [
+      { name: '合成客户A主协议', counterparty: '合成客户A公司', status: 'consent_obtained' },
+      { name: '合成客户A主', status: 'in_progress' }] });
+    assert.ok(ambiguous.status === 200 && ambiguous.body.applied === 0, `候选不落库（applied=${ambiguous.body.applied}）`);
+    const exactRow = ambiguous.body.candidates[0], fuzzyRow = ambiguous.body.candidates[1];
+    assert.equal(exactRow.status, 'matched', '名称+相对方完全一致 → matched');
+    assert.equal(fuzzyRow.status, 'ambiguous', '相似名称 → ambiguous 须消歧');
+    assert.ok(fuzzyRow.suggestions.length >= 1 && fuzzyRow.suggestions.every((row) => /^[a-z]+_[0-9a-f-]+$/.test(row.id)), `相似行给出稳定 ID 建议（${JSON.stringify(fuzzyRow.suggestions).slice(0, 120)}）`);
+    const byStableId = await rig.request('/deals/post-closing/update', { dealId, updates: [{ id: mechs[0].id, status: 'consent_obtained' }] });
+    assert.equal(byStableId.body.candidates[0].status, 'matched', '按稳定 ID 精确匹配 → matched');
+    const confirmed = await rig.request('/deals/post-closing/confirm', { dealId, confirmations: [
+      { ref: exactRow.ref, matchId: exactRow.matchId, matchKind: 'contract', expectedRevision: afterMerge.body.contracts.find(row => row.id === exactRow.matchId).revision, status: 'consent_obtained' }] });
+    assert.ok(confirmed.status === 200 && confirmed.body.applied === 1, `逐条确认落库（applied=${confirmed.body.applied}，详情=${JSON.stringify(confirmed.body.results)}）`);
+    // ── 执行动作 2：调查批量登记 20 份材料 + 关键词筛选 + 同日修正重出 memo ──
+    const inv = await rig.request('/investigations', { matterName: '合成调查·报销违规', allegation: '合成：报销单据造假',
+      attorneyDirected: 'yes', jurisdiction: 'CN（合成）', investigationType: 'financial' });
+    assert.ok(inv.status === 200 && inv.body.investigation.privilege_status === 'pending_review', `调查建档且特权待核（${inv.body.investigation.privilege_status}）`);
+    assert.ok(!/US/.test(JSON.stringify(inv.body)), '中国法事项不自动生成美国特权结论');
+    const invId = inv.body.investigation.id;
+    const keywordHit = (index) => ([3, 7, 11, 16].includes(index) ? ' 其中包含报销字样（合成正文' + index + '）' : ' 普通经营内容（合成正文' + index + '）');
+    const docs = Array.from({ length: 20 }, (_, index) => ({
+      name: `合成材料${String(index + 1).padStart(2, '0')}`, sourceId: `syn-mat-${index + 1}`,
+      state: index < 2 ? 'failed' : 'readable', text: index < 2 ? '' : `合成文档正文 ${index + 1}${keywordHit(index)}`,
+      note: index < 2 ? '合成：扫描件无法解析' : '' }));
+    const batch = await rig.request('/investigations/documents/batch', { investigationId: invId, documents: docs });
+    assert.ok(batch.status === 200, `20 份材料逐件落账（${JSON.stringify(batch.body.coverage).slice(0, 160)}）`);
+    let coverage = await rig.request('/investigations/coverage?id=' + encodeURIComponent(invId));
+    assert.equal(coverage.body.documents.reviewedTotal, 18, `真实已读分母 18（${JSON.stringify({ total: coverage.body.documents.total, failed: coverage.body.documents.failed, reviewed: coverage.body.documents.reviewedTotal })}）`);
+    assert.equal(coverage.body.documents.failed, 2, '2 份无法读计入失败分母且不计已审');
+    const scan = await rig.request('/investigations/keywords/scan', { investigationId: invId, keywords: ['报销'] });
+    assert.equal(scan.body.hits.length, 4, `关键词候选命中 4 份（${scan.body.hits.length}）`);
+    assert.ok(scan.body.hits.every((hit) => hit.documentId) && scan.body.missed.every((row) => row.documentId), '每条命中/未命中有文档 ID');
+    assert.ok(scan.body.hits.every((hit) => hit.state === 'readable'), '关键词只产候选，不自动改判 surfaced');
+    const surf = await rig.request('/investigations/documents/state', { id: scan.body.hits[0].documentId, expectedRevision: 1, state: 'surfaced' });
+    assert.ok(surf.status === 200, '候选由律师确认浮出');
+    const entryInterview = await rig.request('/investigations/entries', { investigationId: invId, entryType: 'interview',
+      summary: '合成访谈A：报销经合成经理口头同意', source: '合成访谈A（合成证人）', sourceType: 'witness',
+      issues: ['报销流程'], dateOfEvent: '2026-12-01' });
+    const mailEntry = await rig.request('/investigations/entries', { investigationId: invId, entryType: 'document',
+      summary: '合成邮件B：合成经理书面拒绝该笔报销', source: '合成邮件B', sourceType: 'document',
+      sourceId: 'syn-mail-b', sourceRevision: 'r1', issues: ['报销流程'], dateOfEvent: '2026-12-01',
+      contradictsEntry: entryInterview.body.entries.find((row) => row.entry_type === 'interview').id });
+    assert.ok(entryInterview.status === 200 && mailEntry.status === 200, '访谈与邮件条目落账（矛盾用 contradicts_entry）');
+    const memo1 = await rig.request('/investigations/memo', { investigationId: invId });
+    const conflictSection = memo1.body.memo.sections.find((section) => section.conflicts.length);
+    assert.ok(conflictSection && conflictSection.conflicts[0].sideA && conflictSection.conflicts[0].sideB, `矛盾在 memo 并列（${JSON.stringify(conflictSection?.conflicts).slice(0, 160)}）`);
+    assert.ok(conflictSection.evidence.every((row) => row.sourceId !== undefined), 'memo 证据可回原件（sourceId 稳定 ID）');
+    assert.ok(/待律师具名/.test(memo1.body.memo.conclusions.standard) && !/preponderance 已固定|preponderance：已/.test(memo1.body.memo.conclusions.standard), '证明标准具名待核（不固定 preponderance）');
+    // 同日修正（同一 date_of_event，entry revision 更新）→ 增量重出 memo
+    const revised = await rig.request('/investigations/entries/update', { id: mailEntry.body.entries.find((row) => row.source_id === 'syn-mail-b').id,
+      expectedRevision: 1, summary: '合成邮件B（同日修正 r2）：书面拒绝且抄送财务总监' });
+    assert.ok(revised.status === 200, '同日修正按 entry revision 更新');
+    const memo2 = await rig.request('/investigations/memo', { investigationId: invId, basedOnRevision: 1 });
+    assert.ok(memo2.body.changedSections.newOrRevisedEntries.length >= 1
+      && memo2.body.changedSections.affectedSections.includes('报销流程'), `增量 memo 列受影响部分（${JSON.stringify(memo2.body.changedSections).slice(0, 160)}）`);
+    const hrVersion = await rig.request('/investigations/audience', { investigationId: invId, audience: 'hr' });
+    assert.ok(hrVersion.body.entryIdsHidden === true && hrVersion.body.manifest.length >= 1, '外发版隐藏内部 entry ID 且保存可逆 manifest');
+    assert.ok(/法律印象|legal exposure|credibility/.test(hrVersion.body.excluded), `HR 版排除内部法律印象（${hrVersion.body.excluded}）`);
+    const counselVersion = await rig.request('/investigations/audience', { investigationId: invId, audience: 'outside-counsel' });
+    assert.ok(counselVersion.body.entryIdsHidden === false && counselVersion.body.body.fullContext.length >= 1, '外部律师版带完整源链');
+    // ── 执行动作 3：跨国扩张建计划、填简报、回收一类 owner 答复并解锁下游 ──
+    const project = await rig.request('/nonlit/save', { title: '合成跨国扩张事项', party_name: '合成客户', kind: 'nonlit',
+      status: 'active', owner: '合成律师', scope: '', notes: '', started_on: '', ended_on: '' });
+    assert.ok(project.status === 200, '非诉项目建成');
+    const projectId = project.body.project.id;
+    const plan = await rig.request('/nonlit/expansions/save', { project_id: projectId, country: '合成国A', roles: '合成销售/合成工程师/合成财务',
+      headcount_12mo: 10, first_hire_target: '2027-03-01', structure: 'undecided', pe_risk_flagged: true });
+    assert.ok(plan.status === 200, `扩张计划建成（3 岗位/10 人，${JSON.stringify(plan.body.counts).slice(0, 80)}）`);
+    assert.ok(!('breakEven' in plan.body) && !JSON.stringify(plan.body).includes('break-even'), '未填成本不算 break-even（服务端无该结论字段）');
+    const briefingQuestions = ['1 结构与用工方式', '2 合同要求', '3 解雇与通知', '4 法定福利与雇主缴费', '5 竞业限制',
+      '6 员工代表', '7 数据保护', '8 工作许可', '9 行业规则', '10 承包商风险', '11 股权激励', '12 Day1 合规', '13 易错点'];
+    const briefing = await rig.request('/nonlit/expansions/briefing/save', { id: plan.body.id, expectedRevision: 1, questions: briefingQuestions });
+    assert.equal(briefing.body.briefing.length, 13, `13 问简报落账（${briefing.body.briefing.length} 问）`);
+    const taxOwner = await rig.request('/nonlit/expansions/items/add', { expansion_id: plan.body.id, category: 'tax',
+      item: '合成：PE 风险分析（税）', owner: 'tax-counsel', questions: ['合成国A 是否构成 PE？'] });
+    assert.ok(taxOwner.status === 200, '税 owner 事项登记');
+    const taxItemId = taxOwner.body.items.find((row) => row.owner === 'tax-counsel').id;
+    const finOwner = await rig.request('/nonlit/expansions/items/add', { expansion_id: plan.body.id, category: 'finance',
+      item: '合成：雇主缴费预算（财）', owner: 'finance', depends_on: taxItemId, questions: ['缴费率与预算？'] });
+    const finItem = finOwner.body.items.find((row) => row.owner === 'finance');
+    assert.equal(finItem.blocked, true, '依赖未完成 → 下游 blocked');
+    const hrOwner = await rig.request('/nonlit/expansions/items/add', { expansion_id: plan.body.id, category: 'hr',
+      item: '合成：福利基准对比（HR）', owner: 'hr' });
+    const reply = await rig.request('/nonlit/expansions/items/reply', { id: taxItemId, expectedRevision: 1,
+      reply: '合成答复：合成国A 当前人数不构成 PE（待核正式意见）', mark_done: true });
+    assert.ok(reply.status === 200, '税 owner 答复回收并核销');
+    const afterUnblock = await rig.request('/nonlit/expansions/item?id=' + encodeURIComponent(plan.body.id));
+    const finAfter = afterUnblock.body.items.find((row) => row.owner === 'finance');
+    assert.equal(finAfter.blocked, false, '完成前置项后指定下游 unblocked');
+    const hrAfter = afterUnblock.body.items.find((row) => row.owner === 'hr');
+    assert.ok(hrAfter.blocked === false && !hrAfter.depends_on, '无依赖事项不受假关键路径影响');
+    const countrySwitch = await rig.request('/nonlit/expansions/save', { project_id: projectId, id: plan.body.id,
+      expectedRevision: 2, country: '合成国B', roles: '改国' });
+    assert.ok(countrySwitch.status === 400 && /国家不可变/.test(countrySwitch.body.message), `国家切换不覆盖旧项目（${countrySwitch.body.message}）`);
+    const fuzzyUpdate = await rig.request('/nonlit/expansions/items/save', { id: '不存在-相似名称', expectedRevision: 1, item: '合成相似名称' });
+    assert.ok(fuzzyUpdate.status === 404 && /稳定 ID/.test(fuzzyUpdate.body.message), '相似名称更新只命中稳定 ID（无 ID 具名拒绝）');
+    // ── 执行动作 4：DSAR 登记请求 + 逐系统回执 + 豁免 proposed→decided + 三信草稿 ──
+    const dsar = await rig.request('/data-requests', { title: '合成 DSAR 请求（引用号 SUBJ-001）', subjectRef: 'SUBJ-001',
+      receivedAt: '2026-12-01', rights: ['access', 'deletion'], identityStatus: 'pending', identityMethod: '',
+      jurisdiction: 'GDPR（合成）', legalDeadlineRule: 'GDPR Art.12(3)：自收件起一个月（合成具名规则）',
+      legalDeadline: '2027-01-01', internalSla: '2026-12-22' });
+    assert.ok(dsar.status === 200, `DSAR 请求登记（${JSON.stringify(dsar.body).slice(0, 120)}）`);
+    assert.ok(dsar.body.subtasks.length === 2 && dsar.body.subtasks[0].right === 'access' && dsar.body.subtasks[1].right === 'deletion',
+      `双权利拆 linked subtasks 且副本类先行（${JSON.stringify(dsar.body.subtasks.map((row) => row.right))}）`);
+    const dsarId = dsar.body.request.id;
+    const receiptBad = await rig.request('/data-requests/systems', { requestId: dsarId, systemName: '合成系统D', checkState: 'queried', receiptState: 'pending' });
+    assert.ok(receiptBad.status === 400 && /confirmed\/bounced\/unknown/.test(receiptBad.body.message), '回执状态闭集拒非 SMTP 事实');
+    for (const system of [
+      { systemName: '合成系统A', checkState: 'queried', dataFound: '合成：账户资料', action: '提供副本' },
+      { systemName: '合成系统B', checkState: 'unreachable', dataFound: '', action: '' },
+      { systemName: '合成系统C', checkState: 'no-data', dataFound: '无个人数据', action: '' }]) {
+      const row = await rig.request('/data-requests/systems', { requestId: dsarId, ...system, receiptState: 'unknown' });
+      assert.ok(row.status === 200, `系统 ${system.systemName} 登记`);
+    }
+    const exemption1 = await rig.request('/data-requests/exemptions', { requestId: dsarId, item: '合成：安全日志', basis: '合成：安全豁免线索待律师核' });
+    assert.ok(exemption1.status === 200 && exemption1.body.exemptions[0].state === 'proposed', '豁免 proposed 登记带依据');
+    const decidedExemption = await rig.request('/data-requests/exemptions', { requestId: dsarId, exemptionId: exemption1.body.exemptions[0].id,
+      expectedRevision: 1, state: 'decided', decidedBy: '合成律师', decisionNote: '合成：律师收窄确认' });
+    assert.ok(decidedExemption.status === 200 && decidedExemption.body.exemptions[0].state === 'decided', '豁免 proposed→律师 decided');
+    const ackLetter = await rig.request('/data-requests/letters/draft', { requestId: dsarId, letter: 'acknowledgment' });
+    assert.ok(ackLetter.status === 200 && ackLetter.body.draftSaved === false && /2026-12-22/.test(ackLetter.body.text), `确认信草稿（internal SLA 更紧者优先，${ackLetter.body.text.slice(0, 80)}）`);
+    assert.ok(/does not pause our deadline|不默认停钟/.test(ackLetter.body.text), '身份未核验不停钟声明在确认信中');
+    const substantive = await rig.request('/data-requests/letters/draft', { requestId: dsarId, letter: 'substantive' });
+    assert.ok(substantive.status === 200 && substantive.body.aggregates.identityUnconfirmed === true, '身份未确认标记');
+    assert.ok(/cannot enclose|cannot complete/.test(substantive.body.text), '身份未确认不附主体数据并保留暂不能完成理由');
+    assert.ok(/unreachable/.test(substantive.body.text) && !/all systems have been queried|已全部查毕|全部已删除/.test(substantive.body.text), `系统 A 已查 B 未接通 C 无数据 → 不宣称全部已查/已删除（${JSON.stringify(substantive.body.aggregates)}）`);
+    const internal = await rig.request('/data-requests/letters/draft', { requestId: dsarId, letter: 'exemption-analysis' });
+    assert.ok(internal.status === 200 && internal.body.audience === 'internal' && /fabrication-prone|核对/.test(internal.body.text), '内部豁免分析含内部核对注');
+    const dsarAfter = await rig.request('/data-requests/item?id=' + encodeURIComponent(dsarId));
+    assert.equal(dsarAfter.body.request.response_status, 'open', '生成信 ≠ responded（三信草稿后状态仍 open，发送走现邮件确认流）');
+    const sysB = dsarAfter.body.systems.find((row) => row.system_name === '合成系统B');
+    assert.equal(sysB.receipt_state, 'unknown', '合成 SMTP unknown 保 unknown（不自动重发不改状态）');
+    // ── 执行动作 5：披露清单对 6 份合同逐 prong 判定并出内外两版预览 ──
+    const paDef = await rig.request('/deals/pa-definition', { dealId, paRevision: 'r1',
+      materialProngs: ['金额阈值', '期限', 'CoC 条款', 'IP 许可', '关联方协议', '未读合同兜底'] });
+    assert.ok(paDef.status === 200 && paDef.body.definition.id, 'PA 定义落行');
+    const scheduleContracts = [
+      { name: '合成大额供应', counterparty: '合成供方', contractType: 'supplier', annualValueCents: 20000000, assignmentMechanism: 'auto-assign' },
+      { name: '合成五年租赁', counterparty: '合成房东', contractType: 'lease', annualValueCents: 5000000, assignmentMechanism: 'auto-assign' },
+      { name: '合成含CoC协议', counterparty: '合成CoC方', contractType: 'service', annualValueCents: 1000000, assignmentMechanism: 'coc-provision', cocTriggered: false },
+      { name: '合成商标IP许可', counterparty: '合成IP方', contractType: 'ip-license', annualValueCents: 800000, assignmentMechanism: 'auto-assign' },
+      { name: '合成关联服务', counterparty: '合成关联公司', contractType: 'service', annualValueCents: 600000, assignmentMechanism: 'auto-assign' },
+      { name: '=HYPERLINK(合成恶意名,"x")', counterparty: '合成恶意方', contractType: 'other', annualValueCents: null, assignmentMechanism: 'not_reviewed' },
+    ];
+    for (const row of scheduleContracts) {
+      const added = await rig.request('/deals/contracts', { dealId, ...row });
+      assert.ok(added.status === 200, `披露合同 ${row.name.slice(0, 12)} 登记`);
+      row.id = added.body.contractId;
+    }
+    const prongVerdicts = [
+      { name: '合成大额供应', prong: '金额阈值', verdict: 'yes', reason: '合成：年值 2000 万超阈值', evidence: 'syn-src-amount' },
+      { name: '合成五年租赁', prong: '期限', verdict: 'yes', reason: '合成：5 年超 3 年', evidence: 'syn-src-term' },
+      { name: '合成含CoC协议', prong: 'CoC 条款', verdict: 'yes', reason: '合成：§12.2 CoC', evidence: 'syn-src-coc' },
+      { name: '合成商标IP许可', prong: 'IP 许可', verdict: 'yes', reason: '合成：商标独占许可', evidence: 'syn-src-ip' },
+      { name: '合成关联服务', prong: '关联方协议', verdict: 'yes', reason: '合成：关联方', evidence: 'syn-src-rp' },
+      { name: '=HYPERLINK(合成恶意名,"x")', prong: '未读合同兜底', verdict: 'unknown', reason: '合成：原文未读保待核', evidence: '', readState: 'unread' },
+    ];
+    for (const row of prongVerdicts) {
+      const set = await rig.request('/deals/prongs', { dealId, contractId: scheduleContracts.find((c) => c.name === row.name).id,
+        prong: row.prong, verdict: row.verdict, reason: row.reason, evidence: row.evidence, readState: row.readState ?? 'read' });
+      assert.ok(set.status === 200, `prong ${row.prong} 判定落行`);
+    }
+    const schedule = await rig.request('/deals/schedule?dealId=' + encodeURIComponent(dealId));
+    assert.ok(schedule.status === 200, `披露清单生成（${JSON.stringify(schedule.body.schedule.counts).slice(0, 160)}）`);
+    const scheduleBody = schedule.body.schedule;
+    const unknownRow = scheduleBody.external.rows.find((row) => row.contractName.startsWith('=HYPERLINK'));
+    assert.ok(unknownRow.prongsUnknown.length === 1 && unknownRow.prongsMet.length === 0, '未读合同 unknown 且覆盖表完整');
+    const externalKeys = Object.keys(scheduleBody.external.rows[0]);
+    assert.ok(!externalKeys.some((key) => /consent/i.test(key)), `外发 schedule 无内部 consent 评估（键：${externalKeys.join(',')}）`);
+    assert.ok(scheduleBody.internal.consentEvaluation.length >= 1 && scheduleBody.internal.consentOverlay.length >= 1, '内部 consent overlay/评估在同版本内部成品中');
+    assert.equal(scheduleBody.external.rows.length, scheduleBody.counts.contracts, '外发行数=合同总数（同源可复算）');
+    // CSV 恶意名打开为文本、金额保整数分
+    const csv = scheduleBody.external.csv;
+    assert.ok(csv.includes("'=HYPERLINK") || csv.includes('"\'=HYPERLINK'), '公式注入起始形已前置 \' 转义（csv_export_guard）');
+    assert.ok(csv.split('\r\n').some((line) => line.includes('金额阈值')), 'CSV 行完整性（带逗号值经 RFC4180 引号化不破行）');
+    assert.ok(csv.includes('20000000'), '金额保整数分（20000000 分原样，不落浮点）');
+    const scheduleCsv = await rig.request('/deals/schedule?dealId=' + encodeURIComponent(dealId) + '&format=csv');
+    assert.ok(scheduleCsv.status === 200 && scheduleCsv.body.contentType === 'text/csv', 'schedule CSV 附件面可下载');
+    // ── 版本冲突：稳定 ID + CAS ──
+    const casClash = await rig.request('/deals/obligations/update', { id: day1Row.id, expectedRevision: day1Row.revision + 5, description: '并发改' });
+    assert.ok(casClash.status === 409 && casClash.body.code === 'revision_conflict', `CAS 版本冲突具名 409（${casClash.body.code}）`);
+    // ── 取消：草稿保存不外发（letterDraft 纯数据零网络已断言 draftSaved=false，取消登记不改状态）──
+    // ── 重启恢复：事项与候选一致 ──
+    const before = await rig.request('/deals/item?id=' + encodeURIComponent(dealId));
+    await rig.reopen();
+    const after = await rig.request('/deals/item?id=' + encodeURIComponent(dealId));
+    assert.deepEqual(
+      { items: after.body.items.length, consents: after.body.consents.length, contracts: after.body.contracts.length,
+        prongs: after.body.prongRows.length, day1: after.body.items.find((row) => row.description === 'Day1 银行签字人变更').planned_on,
+        counts: after.body.counts },
+      { items: before.body.items.length, consents: before.body.consents.length, contracts: before.body.contracts.length,
+        prongs: before.body.prongRows.length, day1: '2026-01-15', counts: before.body.counts },
+      '重启后事项与候选（行数/Day1 计划日/计数）与离开前一致');
+    const invAfter = await rig.request('/investigations/coverage?id=' + encodeURIComponent(invId));
+    assert.equal(invAfter.body.documents.reviewedTotal, 18, '重启后调查覆盖分母一致');
+    // ── 零自动外发/雇佣/设立实体：工具面闭集检查 + 发送全人工 ──
+    assert.ok(rig.names.includes('deal_post_closing_update') && rig.names.includes('investigation_entry_add')
+      && rig.names.includes('data_request_letter_draft'), `W14 三工具登记（${rig.names.filter((row) => /deal_post|investigation_entry|data_request/.test(row))}）`);
+    assert.ok(!rig.names.some((row) => /auto.?send|hire|entity.?create|estab/i.test(row)), '无自动外发/雇佣/设立实体类工具');
+    // ── 五份资产适配断言（复制件存在且点名适配落位）──
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const asset = (rel) => readFileSync(join(repo, 'packaging/assets-src/skills', rel), 'utf8');
+    const integration = asset('transaction_workflows/references/integration-management.md');
+    assert.ok(!integration.includes('target_date: "[close_date + 7 days]"') && integration.includes('editable suggested plan date'), 'integration-management：Day1+7 模板混淆已纠正（原模板行移除，注释留纠正说明）');
+    assert.ok(integration.includes('csv_export_guard') && integration.includes('RFC 4180'), 'integration-management：CSV 段指向现 csv_export_guard');
+    const investigationDoc = asset('contract-domain-labor/references/internal-investigation.md');
+    assert.ok(investigationDoc.includes('Juscite adaptation note') && investigationDoc.includes('Weingarten') && investigationDoc.includes('## Mode 1: Open a new matter'), 'internal-investigation：适配注记（名词/法域标签）+ 方法全文保留');
+    const expansionDoc = asset('contract-domain-labor/references/international-expansion.md');
+    assert.ok(expansionDoc.includes('depends_on: "[item id or null]"') && expansionDoc.includes('original schema has no dependency field'), 'international-expansion：depends_on 具名补齐');
+    const mcsDoc = asset('due_diligence/references/material-contract-schedule.md');
+    assert.ok(mcsDoc.includes('stable source row') && mcsDoc.includes('### Step 5: Consent tracking overlay'), 'material-contract-schedule：接稳定来源行 + consent overlay 方法保留');
+    const dsarDoc = asset('compliance_review/references/dsar-response.md');
+    assert.ok(!dsarDoc.includes("This pauses the clock (arguably) but don't sit on it") && dsarDoc.includes('not silently paused') && dsarDoc.includes('Clock-start rule'), 'dsar-response：身份核验默认停钟矛盾已修（原句全形移除，适配注记留纠正说明）');
+    for (const lic of ['transaction_workflows/references/LICENSE.txt', 'contract-domain-labor/references/LICENSE.txt',
+      'due_diligence/references/LICENSE.txt', 'compliance_review/references/LICENSE.txt']) {
+      const licText = readFileSync(join(repo, 'packaging/assets-src/skills', lic), 'utf8');
+      assert.ok(licText.includes('Apache License') && licText.includes('Version 2.0') && !licText.includes('GNU Affero'), `LICENSE.txt（Apache-2.0 全文）在位：${lic}`);
+    }
+    // ── 构建产物：源编译通过 + 生成物含五面板挂载与 W14 路由/工具 ──
+    const { build } = createRequire(join(repo, 'shell-source/package.json'))('esbuild');
+    const bundlePath = join(repo, 'probes/out', `p02w14-client-check-${Date.now()}.cjs`);
+    await build({
+      entryPoints: [join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js').replaceAll('\\', '/')],
+      outfile: bundlePath, bundle: true, format: 'cjs', platform: 'node',
+      external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react'],
+      nodePaths: [join(repo, 'shell-source/node_modules')], logLevel: 'warning',
+    });
+    const built = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    const bundled = readFileSync(bundlePath, 'utf8');
+    assert.ok(['data-post-closing-panel', 'data-disclosure-schedule-panel', 'data-investigation-panel', 'data-expansion-panel', 'data-data-request-panel']
+      .every((marker) => built.includes(marker) && bundled.includes(marker)), '构建产物含五个非诉子面板挂载');
+    assert.ok(bundled.includes('deals/post-closing/update') && bundled.includes('investigations/keywords/scan')
+      && bundled.includes('data-requests/letters/draft') && bundled.includes('nonlit/expansions/items/save')
+      && bundled.includes('mail/drafts/save'), '构建产物含 W14 路由调用与现 mail 草稿保存接线（源编译通过）');
+  } finally { await rig.close(); }
+});

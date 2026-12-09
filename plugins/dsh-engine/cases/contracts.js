@@ -1,0 +1,663 @@
+/**
+ * Deals & post-closing integration（P02-W14；A0098 交割后整合计划 + A0375 重大合同披露清单共用模块）。
+ *
+ * 方法资产 = diligence SKILL.md 复制件（Apache-2.0，仓锚 4a6c651889c9）：
+ *   - packaging/assets-src/skills/transaction_workflows/references/integration-management.md（A0098）
+ *   - packaging/assets-src/skills/due_diligence/references/material-contract-schedule.md（A0375）
+ * 来源与逐处适配见各目录 SOURCE.md 与 plugins/dsh-engine/PROVENANCE.md。
+ *
+ * 本模块只保存结构化状态（方法归技能资产，状态归这里）：
+ *   - deal/pa_definition(obligation,consent,transfer_mechanism,material_prong)/
+ *     post_closing_item 行落现 cases registry node:sqlite 物理库；交易主档留
+ *     case_id 引用与 P06 组（A0020/A0022/A0024）联调接续（就绪前先建表结构）。
+ *   - 购约义务 Required Consent 硬日期（pa_deadline）/ Desired 建议分开；
+ *     Day1/30/90/180 为可编辑建议计划日期（planned_on 由输入显式给出，
+ *     服务端任何路径都不做 close_date+N 暗改）。
+ *   - 合同逐件 assignment/CoC 读取结果落行：silent 要查适用法且标待核
+ *     （basis_pending=1，legal_basis 留待核），缺原文标 not_reviewed。
+ *   - 披露清单逐 prong yes/no/unknown + 触发理由 + 证据；未读/口头/side letter
+ *     保待核（pending=1）。外发 schedule 与内部 consent overlay 分成品、
+ *     同源同版本（同一 pa definition id 生成）。
+ *   - 更新走稳定 ID + CAS（expectedRevision）；上传更新只提候选逐条确认
+ *     （postClosingUpdate 只产候选不落库，postClosingConfirm 逐条落）。
+ *   - CSV/XLSX 导出经公式注入守卫（本面内联最小守卫，口径与本插件 contacts.js
+ *     导出先例及现 csv_export_guard 对齐——staged 插件隔离跨插件 import 不可达）
+ *     + RFC4180 转义；金额一律整数分。
+ */
+import { randomUUID } from 'node:crypto'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { NamedApiError } from './index.js'
+
+const invalid = (message) => new NamedApiError('invalid_request', message, 400)
+
+/** 交割后阶段闭集（Phase 名只作分组，不参与任何日期推算）。 */
+const PHASES = ['day_1', 'day_30', 'day_90', 'day_180']
+/** 工作计划状态闭集（原 tracker status 闭集）。 */
+const ITEM_STATUSES = ['not_started', 'in_progress', 'complete', 'blocked', 'deferred']
+/** 同意状态闭集（原 tracker consent 闭集）。 */
+const CONSENT_STATUSES = ['not_started', 'outreach_sent', 'in_negotiation', 'obtained', 'waived', 'refused']
+/** 转让机制闭集（原 Mode 2 五机制；not_reviewed=缺原文/无法读取）。 */
+const MECHANISMS = ['consent-required', 'coc-provision', 'auto-assign', 'silent', 'not_reviewed']
+/** 合同状态闭集（原 tracker contract 闭集）。 */
+const CONTRACT_STATUSES = ['not_reviewed', 'no_action', 'consent_pending', 'outreach_sent', 'in_negotiation',
+  'consent_obtained', 'assignment_complete', 'waived', 'refused', 'coc_triggered']
+/** 逐 prong 判定闭集：未知永远合法（未读/口头/side letter 保待核）。 */
+const VERDICTS = ['yes', 'no', 'unknown']
+
+const day = (value, label) => {
+  const text = String(value ?? '').trim()
+  if (text === '') return ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw invalid(`${label} 须为 YYYY-MM-DD 日历日`)
+  return text
+}
+const text = (input, keys, where) => Object.fromEntries(keys.map((key) => {
+  const value = input?.[key]
+  if (value !== undefined && value !== null && value !== '' && typeof value !== 'string') throw invalid(`${where}.${key} 须为文本`)
+  return [key, (value ?? '').toString().trim()]
+}))
+/** CAS 更新补丁：只取显式给出的字段（未给字段保持原值，不静默清空）。 */
+const patchText = (input, keys, where) => Object.fromEntries(keys.filter((key) => input?.[key] !== undefined).map((key) => {
+  const value = input[key]
+  if (value !== null && value !== '' && typeof value !== 'string') throw invalid(`${where}.${key} 须为文本`)
+  return [key, (value ?? '').toString().trim()]
+}))
+/** 金额整数分：unknown=null；给值必须是非负安全整数（分）。 */
+const cents = (value, where) => {
+  if (value === undefined || value === null || value === '') return null
+  if (!Number.isSafeInteger(value) || value < 0) throw invalid(`${where} 须为非负整数（单位：分）；未知留空`)
+  return value
+}
+const jsonField = (value, where) => {
+  if (value === undefined || value === null || value === '') return []
+  if (!Array.isArray(value)) throw invalid(`${where} 须为数组`)
+  return value
+}
+
+/**
+ * RFC4180 CSV 直出：公式注入起始形（= + - @ 制表 回车 行首，沿本插件 contacts.js
+ * 导出同款口径，机制与现 csv_export_guard（legal 插件工具，OWASP CSV Injection）
+ * 对齐——staged 插件目录互相隔离，跨插件 import 不可达，故本面内联最小守卫，
+ * 不散写第二套判定口径；完整守卫仍以 legal csv_export_guard 为正源）。
+ * 含逗号/引号/换行的值整体双引号包裹、内部引号翻倍。
+ * 合同名=HYPERLINK 与带逗号换行以文本打开；金额整数字符串不落浮点。
+ */
+function csvOf(rows) {
+  return rows.map((cells) => cells.map((cell) => {
+    let text = String(cell ?? '')
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+  }).join(',')).join('\r\n')
+}
+
+/**
+ * 交易/合同服务：落现 cases registry 同一 node:sqlite 物理库。
+ * @param {{ cases: { db: import('node:sqlite').DatabaseSync, get: (id: string) => unknown, appendAudit: (kind: string, subject: string, payload?: unknown) => unknown } }} deps - registry 装配段传入的 cases 服务。
+ */
+export function createContractsService({ cases }) {
+  const db = cases.db
+  db.exec(`CREATE TABLE IF NOT EXISTS contract_deals(
+    id TEXT PRIMARY KEY,case_id TEXT NOT NULL DEFAULT '',title TEXT NOT NULL,target TEXT NOT NULL DEFAULT '',
+    close_date TEXT NOT NULL DEFAULT '',deal_lead TEXT NOT NULL DEFAULT '',outside_counsel TEXT NOT NULL DEFAULT '',
+    pa_document_id TEXT NOT NULL DEFAULT '',pa_revision TEXT NOT NULL DEFAULT '',
+    required_consents_deadline TEXT NOT NULL DEFAULT '',rep_survival_expires TEXT NOT NULL DEFAULT '',escrow_release TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS pa_definitions(
+    id TEXT PRIMARY KEY,deal_id TEXT NOT NULL,pa_document_id TEXT NOT NULL DEFAULT '',pa_revision TEXT NOT NULL DEFAULT '',
+    obligation_json TEXT NOT NULL DEFAULT '[]',consent_json TEXT NOT NULL DEFAULT '[]',
+    transfer_mechanism_json TEXT NOT NULL DEFAULT '[]',material_prong_json TEXT NOT NULL DEFAULT '[]',
+    superseded INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_pa_definitions_deal ON pa_definitions(deal_id,superseded,created_at);
+    CREATE TABLE IF NOT EXISTS post_closing_items(
+    id TEXT PRIMARY KEY,deal_id TEXT NOT NULL,description TEXT NOT NULL,phase TEXT NOT NULL,
+    owner TEXT NOT NULL DEFAULT '',workstream TEXT NOT NULL DEFAULT '',priority TEXT NOT NULL DEFAULT 'medium',
+    deadline TEXT NOT NULL DEFAULT '',deadline_basis TEXT NOT NULL DEFAULT '',
+    planned_on TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'not_started',
+    blocker TEXT NOT NULL DEFAULT '',depends_on TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_post_closing_deal ON post_closing_items(deal_id,phase);
+    CREATE TABLE IF NOT EXISTS deal_consents(
+    id TEXT PRIMARY KEY,deal_id TEXT NOT NULL,counterparty TEXT NOT NULL,contract_type TEXT NOT NULL DEFAULT '',
+    required INTEGER NOT NULL DEFAULT 0,pa_deadline TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'not_started',assigned_to TEXT NOT NULL DEFAULT '',
+    outreach_date TEXT NOT NULL DEFAULT '',obtained_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_deal_consents_deal ON deal_consents(deal_id,required);
+    CREATE TABLE IF NOT EXISTS deal_contracts(
+    id TEXT PRIMARY KEY,deal_id TEXT NOT NULL,name TEXT NOT NULL,counterparty TEXT NOT NULL DEFAULT '',
+    contract_type TEXT NOT NULL DEFAULT '',annual_value_cents INTEGER,
+    assignment_mechanism TEXT NOT NULL DEFAULT 'not_reviewed',mechanism_note TEXT NOT NULL DEFAULT '',
+    tier INTEGER NOT NULL DEFAULT 0,coc_triggered INTEGER NOT NULL DEFAULT 0,
+    legal_basis TEXT NOT NULL DEFAULT '',basis_pending INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'not_reviewed',document_id TEXT NOT NULL DEFAULT '',
+    schedule_number TEXT NOT NULL DEFAULT '',cross_refs TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_deal_contracts_deal ON deal_contracts(deal_id,tier);
+    CREATE TABLE IF NOT EXISTS contract_prongs(
+    id TEXT PRIMARY KEY,deal_id TEXT NOT NULL,contract_id TEXT NOT NULL,prong TEXT NOT NULL,
+    verdict TEXT NOT NULL DEFAULT 'unknown',reason TEXT NOT NULL DEFAULT '',evidence TEXT NOT NULL DEFAULT '',
+    pending INTEGER NOT NULL DEFAULT 1,read_state TEXT NOT NULL DEFAULT 'unread',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,
+    UNIQUE(contract_id,prong));
+    CREATE INDEX IF NOT EXISTS idx_contract_prongs_deal ON contract_prongs(deal_id,contract_id)`)
+
+  const transaction = (write) => {
+    db.exec('BEGIN IMMEDIATE')
+    try { const value = write(); db.exec('COMMIT'); return value } catch (error) { db.exec('ROLLBACK'); throw error }
+  }
+  const rowOf = (row) => row && { ...row, required: !!row.required, coc_triggered: !!row.coc_triggered, basis_pending: !!row.basis_pending,
+    annual_value_cents: row.annual_value_cents === null ? null : Number(row.annual_value_cents) }
+
+  const deal = (id) => {
+    const row = db.prepare('SELECT * FROM contract_deals WHERE id=?').get(String(id ?? ''))
+    if (!row) throw new NamedApiError('not_found', '交易主档不存在', 404)
+    return row
+  }
+  const revision = (row, expected) => {
+    if (!Number.isSafeInteger(expected) || expected < 1) throw invalid('修改须携带 expectedRevision 版本号')
+    if (row.revision !== expected) throw new NamedApiError('revision_conflict', '记录已被另一窗口修改，请刷新核对后保稿', 409)
+  }
+
+  /** 现行（未被新版本取代）的 PA 定义行；无定义返回 null（清单须先读 PA）。 */
+  const activeDefinition = (dealId) => {
+    const row = db.prepare('SELECT * FROM pa_definitions WHERE deal_id=? AND superseded=0 ORDER BY created_at DESC,id LIMIT 1').get(dealId)
+    return row && { ...row, obligation: JSON.parse(row.obligation_json), consent: JSON.parse(row.consent_json),
+      transferMachinery: JSON.parse(row.transfer_mechanism_json), materialProngs: JSON.parse(row.material_prong_json) }
+  }
+
+  const dealAdd = (input) => transaction(() => {
+    const value = text(input, ['title', 'target', 'deal_lead', 'outside_counsel', 'pa_document_id', 'pa_revision', 'notes'], 'deal')
+    if (!value.title) throw invalid('请填写交易名称')
+    const caseId = String(input?.caseId ?? '').trim()
+    if (caseId && !cases.get(caseId)) throw invalid('关联案件不存在')
+    Object.assign(value, { case_id: caseId,
+      close_date: day(input?.closeDate, '交割日'),
+      required_consents_deadline: day(input?.requiredConsentsDeadline, 'Required Consents 硬期限'),
+      rep_survival_expires: day(input?.repSurvivalExpires, '陈述保证存活期届满日'),
+      escrow_release: day(input?.escrowRelease, '托管释放日') })
+    const now = Date.now(), id = `deal_${randomUUID()}`
+    db.prepare(`INSERT INTO contract_deals(id,case_id,title,target,close_date,deal_lead,outside_counsel,pa_document_id,pa_revision,
+      required_consents_deadline,rep_survival_expires,escrow_release,notes,revision,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+      .run(id, value.case_id, value.title, value.target, value.close_date, value.deal_lead, value.outside_counsel,
+        value.pa_document_id, value.pa_revision, value.required_consents_deadline, value.rep_survival_expires,
+        value.escrow_release, value.notes, now, now)
+    cases.appendAudit('deal.create', id, { caseId, title: value.title })
+    return present(id)
+  })
+
+  /** PA 定义落行：PA 变化后新 definition 行插入、旧行 superseded=1——旧清单仍可回旧定义。 */
+  const paDefinitionSet = (input) => transaction(() => {
+    const parent = deal(input?.dealId)
+    const definition = {
+      obligation: jsonField(input?.obligation, 'obligation'),
+      consent: jsonField(input?.consent, 'consent'),
+      transferMachinery: jsonField(input?.transferMechanism, 'transferMechanism'),
+      materialProngs: jsonField(input?.materialProngs, 'materialProngs'),
+    }
+    const now = Date.now(), id = `padef_${randomUUID()}`
+    db.prepare('UPDATE pa_definitions SET superseded=1,updated_at=? WHERE deal_id=? AND superseded=0').run(now, parent.id)
+    db.prepare(`INSERT INTO pa_definitions(id,deal_id,pa_document_id,pa_revision,obligation_json,consent_json,
+      transfer_mechanism_json,material_prong_json,superseded,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,0,?,?)`)
+      .run(id, parent.id, String(input?.paDocumentId ?? parent.pa_document_id ?? '').trim(), String(input?.paRevision ?? '').trim(),
+        JSON.stringify(definition.obligation), JSON.stringify(definition.consent),
+        JSON.stringify(definition.transferMachinery), JSON.stringify(definition.materialProngs), now, now)
+    cases.appendAudit('deal.pa-definition', id, { dealId: parent.id, paRevision: String(input?.paRevision ?? '') })
+    return present(parent.id)
+  })
+
+  const itemAdd = (input) => transaction(() => {
+    const parent = deal(input?.dealId)
+    const value = text(input, ['description', 'owner', 'workstream', 'blocker', 'depends_on', 'notes', 'source'], 'item')
+    if (!value.description) throw invalid('请填写交割后事项描述')
+    const phase = String(input?.phase ?? '')
+    if (!PHASES.includes(phase)) throw invalid(`phase 必须是 ${PHASES.join('/')}；日期推算不在服务端发生`)
+    if (!ITEM_STATUSES.includes(input?.status ?? 'not_started')) throw invalid('status 闭集：' + ITEM_STATUSES.join('/'))
+    const deadlineBasis = String(input?.deadlineBasis ?? '')
+    if (!['pa-obligation', 'regulatory', 'best-practice'].includes(deadlineBasis)) {
+      throw invalid('deadline_basis 必须是 pa-obligation/regulatory/best-practice；硬日期与建议计划分开登记')
+    }
+    const now = Date.now(), id = `pci_${randomUUID()}`
+    db.prepare(`INSERT INTO post_closing_items(id,deal_id,description,phase,owner,workstream,priority,deadline,deadline_basis,
+      planned_on,status,blocker,depends_on,notes,source,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+      .run(id, parent.id, value.description, phase, value.owner, value.workstream, String(input?.priority ?? 'medium'),
+        day(input?.deadline, '硬期限'), deadlineBasis, day(input?.plannedOn, '建议计划日期'), input?.status ?? 'not_started',
+        value.blocker, value.depends_on, value.notes, value.source, now, now)
+    cases.appendAudit('deal.item.create', id, { dealId: parent.id, phase })
+    return present(parent.id)
+  })
+
+  const itemUpdate = (input) => transaction(() => {
+    const row = db.prepare('SELECT * FROM post_closing_items WHERE id=?').get(String(input?.id ?? ''))
+    if (!row) throw new NamedApiError('not_found', '交割后事项不存在', 404)
+    revision(row, input?.expectedRevision)
+    const patch = patchText(input, ['description', 'owner', 'workstream', 'blocker', 'depends_on', 'notes', 'source'], 'item')
+    if (input?.phase !== undefined && !PHASES.includes(input.phase)) throw invalid('phase 闭集：' + PHASES.join('/'))
+    if (input?.status !== undefined && !ITEM_STATUSES.includes(input.status)) throw invalid('status 闭集：' + ITEM_STATUSES.join('/'))
+    if (input?.plannedOn !== undefined) patch.planned_on = day(input.plannedOn, '建议计划日期')
+    if (input?.deadline !== undefined) patch.deadline = day(input.deadline, '硬期限')
+    if (input?.deadlineBasis !== undefined) {
+      if (!['pa-obligation', 'regulatory', 'best-practice'].includes(input.deadlineBasis)) throw invalid('deadline_basis 闭集不符')
+      patch.deadline_basis = input.deadlineBasis
+    }
+    const keys = Object.keys(patch)
+    if (keys.length) {
+      db.prepare(`UPDATE post_closing_items SET ${keys.map((k) => k + '=?').join(',')},revision=revision+1,updated_at=? WHERE id=?`)
+        .run(...Object.values(patch), Date.now(), row.id)
+    }
+    cases.appendAudit('deal.item.update', row.id, { dealId: row.deal_id, patch: keys })
+    return present(row.deal_id)
+  })
+
+  /** 同意行：required=1（PA Required Consents schedule）须带硬日期；Desired 无 PA 期限。 */
+  const consentAdd = (input) => transaction(() => {
+    const parent = deal(input?.dealId)
+    const value = text(input, ['counterparty', 'contract_type', 'assigned_to', 'notes', 'source'], 'consent')
+    if (!value.counterparty) throw invalid('请填写相对方')
+    const required = input?.required === true
+    const paDeadline = day(input?.paDeadline, 'Required Consent 硬日期')
+    if (required && !paDeadline) throw invalid('Required Consent 必须登记 PA 硬日期（从 Required Consents schedule 提取）')
+    if (!CONSENT_STATUSES.includes(input?.status ?? 'not_started')) throw invalid('status 闭集：' + CONSENT_STATUSES.join('/'))
+    const now = Date.now(), id = `con_${randomUUID()}`
+    db.prepare(`INSERT INTO deal_consents(id,deal_id,counterparty,contract_type,required,pa_deadline,status,assigned_to,
+      outreach_date,obtained_date,notes,source,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+      .run(id, parent.id, value.counterparty, value.contract_type, required ? 1 : 0, required ? paDeadline : '',
+        input?.status ?? 'not_started', value.assigned_to, day(input?.outreachDate, '外联日'), day(input?.obtainedDate, '取得日'),
+        value.notes, value.source, now, now)
+    cases.appendAudit('deal.consent.create', id, { dealId: parent.id, required })
+    return present(parent.id)
+  })
+
+  const consentUpdate = (input) => transaction(() => {
+    const row = db.prepare('SELECT * FROM deal_consents WHERE id=?').get(String(input?.id ?? ''))
+    if (!row) throw new NamedApiError('not_found', '同意行不存在', 404)
+    revision(row, input?.expectedRevision)
+    const patch = patchText(input, ['counterparty', 'contract_type', 'assigned_to', 'notes', 'source'], 'consent')
+    if (input?.status !== undefined) {
+      if (!CONSENT_STATUSES.includes(input.status)) throw invalid('status 闭集：' + CONSENT_STATUSES.join('/'))
+      patch.status = input.status
+    }
+    if (input?.outreachDate !== undefined) patch.outreach_date = day(input.outreachDate, '外联日')
+    if (input?.obtainedDate !== undefined) patch.obtained_date = day(input.obtainedDate, '取得日')
+    if (input?.paDeadline !== undefined) {
+      const paDeadline = day(input.paDeadline, 'Required Consent 硬日期')
+      if (!row.required && paDeadline) throw invalid('Desired 同意无 PA 硬期限；如属 Required Consent 请先改登记')
+      patch.pa_deadline = paDeadline
+    }
+    const keys = Object.keys(patch)
+    if (keys.length) {
+      db.prepare(`UPDATE deal_consents SET ${keys.map((k) => k + '=?').join(',')},revision=revision+1,updated_at=? WHERE id=?`)
+        .run(...Object.values(patch), Date.now(), row.id)
+    }
+    cases.appendAudit('deal.consent.update', row.id, { dealId: row.deal_id, patch: keys })
+    return present(row.deal_id)
+  })
+
+  /**
+   * 合同逐件登记/upsert：重复导入同 (deal,name,counterparty) 键 → 合并到已有行
+   * （merged=true，不重复插行，总数可复算）；silent 机制须给适用法查证说明且标待核，
+   * 缺原文（not_reviewed）不判机制。Required Consents schedule 命中 → tier 覆写 1。
+   */
+  const contractAdd = (input) => transaction(() => {
+    const parent = deal(input?.dealId)
+    const value = text(input, ['name', 'counterparty', 'contract_type', 'mechanism_note', 'legal_basis',
+      'document_id', 'schedule_number', 'cross_refs', 'notes', 'source'], 'contract')
+    if (!value.name) throw invalid('请填写合同名或文件名')
+    const mechanism = String(input?.assignmentMechanism ?? 'not_reviewed')
+    if (!MECHANISMS.includes(mechanism)) throw invalid('assignment_mechanism 闭集：' + MECHANISMS.join('/'))
+    if (mechanism === 'silent' && !value.mechanism_note) {
+      throw invalid('silent（无转让条款）必须登记适用法查证说明并保持待核；不得默认判可自动转让')
+    }
+    if (!CONTRACT_STATUSES.includes(input?.status ?? (mechanism === 'not_reviewed' ? 'not_reviewed' : 'consent_pending'))) {
+      throw invalid('status 闭集：' + CONTRACT_STATUSES.join('/'))
+    }
+    const existing = db.prepare('SELECT * FROM deal_contracts WHERE deal_id=? AND name=? AND counterparty=?')
+      .get(parent.id, value.name, value.counterparty)
+    const basisPending = mechanism === 'silent' || mechanism === 'not_reviewed' ? 1 : (input?.basisPending === false ? 0 : 1)
+    const status = input?.status ?? (mechanism === 'not_reviewed' ? 'not_reviewed'
+      : mechanism === 'auto-assign' ? 'no_action' : mechanism === 'coc-provision' ? 'coc_triggered' : 'consent_pending')
+    const now = Date.now()
+    let id
+    if (existing) {
+      id = existing.id
+      revision(existing, input?.expectedRevision ?? existing.revision)
+      db.prepare(`UPDATE deal_contracts SET contract_type=?,annual_value_cents=?,assignment_mechanism=?,mechanism_note=?,
+        coc_triggered=?,legal_basis=?,basis_pending=?,status=?,document_id=?,schedule_number=?,cross_refs=?,notes=?,source=?,
+        revision=revision+1,updated_at=? WHERE id=?`)
+        .run(value.contract_type, cents(input?.annualValueCents, 'annualValueCents'), mechanism, value.mechanism_note,
+          input?.cocTriggered === true ? 1 : 0, value.legal_basis, basisPending, status, value.document_id,
+          value.schedule_number, value.cross_refs, value.notes, value.source, now, id)
+      cases.appendAudit('deal.contract.merge', id, { dealId: parent.id, name: value.name })
+    } else {
+      id = `dctr_${randomUUID()}`
+      db.prepare(`INSERT INTO deal_contracts(id,deal_id,name,counterparty,contract_type,annual_value_cents,assignment_mechanism,
+        mechanism_note,tier,coc_triggered,legal_basis,basis_pending,status,document_id,schedule_number,cross_refs,notes,source,
+        revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+        .run(id, parent.id, value.name, value.counterparty, value.contract_type, cents(input?.annualValueCents, 'annualValueCents'),
+          mechanism, value.mechanism_note, Number(input?.tier ?? 0) || 0, input?.cocTriggered === true ? 1 : 0,
+          value.legal_basis, basisPending, status, value.document_id, value.schedule_number, value.cross_refs,
+          value.notes, value.source, now, now)
+      cases.appendAudit('deal.contract.create', id, { dealId: parent.id, name: value.name })
+    }
+    if (input?.requiredConsent === true) {
+      db.prepare('UPDATE deal_contracts SET tier=1,revision=revision+1,updated_at=? WHERE id=?').run(Date.now(), id)
+    }
+    return { ...present(parent.id), merged: !!existing, contractId: id }
+  })
+
+  const contractUpdate = (input) => transaction(() => {
+    const raw = db.prepare('SELECT * FROM deal_contracts WHERE id=?').get(String(input?.id ?? ''))
+    if (!raw) throw new NamedApiError('not_found', '合同行不存在（更新须按稳定 ID，不按相似名称命中）', 404)
+    const row = rowOf(raw)
+    revision(raw, input?.expectedRevision)
+    const patch = patchText(input, ['name', 'counterparty', 'contract_type', 'mechanism_note', 'legal_basis',
+      'document_id', 'schedule_number', 'cross_refs', 'notes', 'source'], 'contract')
+    if (input?.assignmentMechanism !== undefined) {
+      if (!MECHANISMS.includes(input.assignmentMechanism)) throw invalid('assignment_mechanism 闭集：' + MECHANISMS.join('/'))
+      if (input.assignmentMechanism === 'silent' && !(patch.mechanism_note ?? row.mechanismNote ?? '')) {
+        throw invalid('silent 必须登记适用法查证说明并保持待核')
+      }
+      patch.assignment_mechanism = input.assignmentMechanism
+    }
+    if (input?.status !== undefined) {
+      if (!CONTRACT_STATUSES.includes(input.status)) throw invalid('status 闭集：' + CONTRACT_STATUSES.join('/'))
+      patch.status = input.status
+    }
+    if (input?.annualValueCents !== undefined) patch.annual_value_cents = cents(input.annualValueCents, 'annualValueCents')
+    if (input?.cocTriggered !== undefined) patch.coc_triggered = input.cocTriggered === true ? 1 : 0
+    if (input?.basisPending !== undefined) patch.basis_pending = input.basisPending === true ? 1 : 0
+    if (input?.tier !== undefined) {
+      if (![0, 1, 2, 3, 4].includes(input.tier)) throw invalid('tier 闭集：0=未审 1=Required 2=material 3=CoC 4=auto')
+      patch.tier = input.tier
+    }
+    const keys = Object.keys(patch)
+    if (keys.length) {
+      db.prepare(`UPDATE deal_contracts SET ${keys.map((k) => k + '=?').join(',')},revision=revision+1,updated_at=? WHERE id=?`)
+        .run(...Object.values(patch), Date.now(), row.id)
+    }
+    cases.appendAudit('deal.contract.update', row.id, { dealId: row.deal_id, patch: keys })
+    return present(row.deal_id)
+  })
+
+  /** 逐 prong 判定：yes/no/unknown + 触发理由 + 证据；未读/口头/side letter 一律保待核。 */
+  const prongSet = (input) => transaction(() => {
+    const parent = deal(input?.dealId)
+    const contract = db.prepare('SELECT * FROM deal_contracts WHERE id=? AND deal_id=?').get(String(input?.contractId ?? ''), parent.id)
+    if (!contract) throw new NamedApiError('not_found', '合同行不存在（先按稳定 ID 登记合同）', 404)
+    const prong = String(input?.prong ?? '').trim()
+    if (!prong) throw invalid('请填写 prong（取 PA Material Contract 定义的逐分支名）')
+    const verdict = String(input?.verdict ?? 'unknown')
+    if (!VERDICTS.includes(verdict)) throw invalid('verdict 闭集 yes/no/unknown；未读/口头/side letter 用 unknown 保待核')
+    const readState = String(input?.readState ?? 'unread')
+    if (!['read', 'unread', 'oral', 'side-letter'].includes(readState)) {
+      throw invalid('read_state 闭集 read/unread/oral/side-letter；口头与 side letter 保持待核')
+    }
+    const pending = readState !== 'read' || verdict === 'unknown'
+    const value = text(input, ['reason', 'evidence'], 'prong')
+    if (verdict !== 'unknown' && !value.reason) throw invalid('yes/no 判定必须给触发理由；unknown 留待核说明')
+    const now = Date.now(), id = `prong_${randomUUID()}`
+    db.prepare(`INSERT INTO contract_prongs(id,deal_id,contract_id,prong,verdict,reason,evidence,pending,read_state,
+      revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)
+      ON CONFLICT(contract_id,prong) DO UPDATE SET verdict=excluded.verdict,reason=excluded.reason,evidence=excluded.evidence,
+      pending=excluded.pending,read_state=excluded.read_state,revision=revision+1,updated_at=excluded.updated_at`)
+      .run(id, parent.id, contract.id, prong, verdict, value.reason, value.evidence, pending ? 1 : 0, readState, now, now)
+    cases.appendAudit('deal.prong.set', `${contract.id}:${prong}`, { dealId: parent.id, verdict, pending })
+    return present(parent.id)
+  })
+
+  /**
+   * 上传更新（A0098 Mode 4 上传路径）：只产候选、不落库。逐条按稳定 ID 精确匹配；
+   * 无 ID 时仅名称+相对方完全一致才算 matched，名称相似但非完全一致 → ambiguous
+   * 带相近行建议，须回稳定 ID 消歧后走 confirm；完全无匹配 → unmatched（可能是新事项）。
+   */
+  const postClosingUpdate = (input) => {
+    const parent = deal(input?.dealId)
+    const updates = jsonField(input?.updates, 'updates')
+    if (!updates.length) throw invalid('updates 须为非空数组（上传状态文档的逐条更新）')
+    const items = db.prepare('SELECT * FROM post_closing_items WHERE deal_id=?').all(parent.id)
+      .map((row) => ({ id: row.id, description: row.description, status: row.status }))
+    const contracts = db.prepare('SELECT * FROM deal_contracts WHERE deal_id=?').all(parent.id)
+      .map((row) => ({ id: row.id, name: row.name, counterparty: row.counterparty, status: row.status }))
+    const candidates = updates.map((update, index) => {
+      if (!update || typeof update !== 'object') throw invalid(`updates[${index}] 须为对象`)
+      const statedId = String(update.id ?? '').trim()
+      const name = String(update.name ?? '').trim(), counterparty = String(update.counterparty ?? '').trim()
+      if (statedId) {
+        const hit = items.find((item) => item.id === statedId) || contracts.find((row) => row.id === statedId)
+        if (!hit) return { ref: update.ref ?? `#${index}`, status: 'unmatched', reason: `稳定 ID ${statedId} 在本交易不存在；不按名称猜测命中` }
+        return { ref: update.ref ?? `#${index}`, status: 'matched', matchId: statedId, matchKind: items.some((item) => item.id === statedId) ? 'item' : 'contract' }
+      }
+      if (!name && !counterparty) return { ref: update.ref ?? `#${index}`, status: 'ambiguous', reason: '缺稳定 ID 且缺名称，须人工定位' }
+      const exactItem = items.filter((item) => item.description === name)
+      const exactContract = contracts.filter((row) => row.name === name && (!counterparty || row.counterparty === counterparty))
+      if (exactItem.length === 1 || exactContract.length === 1) {
+        const hit = exactItem[0] ?? exactContract[0]
+        return { ref: update.ref ?? `#${index}`, status: 'matched', matchId: hit.id, matchKind: exactItem.length ? 'item' : 'contract' }
+      }
+      const lower = name.toLocaleLowerCase()
+      const suggestions = [...items.filter((item) => item.description.toLocaleLowerCase().includes(lower) && lower !== ''),
+        ...contracts.filter((row) => row.name.toLocaleLowerCase().includes(lower) && lower !== '')]
+        .slice(0, 5).map((row) => ({ id: row.id, label: row.description ?? row.name, kind: row.description ? 'item' : 'contract' }))
+      return { ref: update.ref ?? `#${index}`, status: 'ambiguous', reason: '名称相似但非完全一致；相似名称更新须回稳定 ID 消歧', suggestions }
+    })
+    cases.appendAudit('deal.post-closing.candidates', parent.id, { total: candidates.length })
+    return { dealId: parent.id, candidates, applied: 0, note: '候选未落库；逐条确认走 postClosingConfirm（稳定 ID + expectedRevision）' }
+  }
+
+  /** 候选逐条确认落库：每条须稳定 ID + expectedRevision（CAS），逐条独立成败。 */
+  const postClosingConfirm = (input) => {
+    // 逐条独立成败：各目标 update 自带 BEGIN IMMEDIATE 事务，本函数不包外层事务（嵌套即 ERR_SQLITE_ERROR）。
+  const run = () => {
+    const parent = deal(input?.dealId)
+    const confirmations = jsonField(input?.confirmations, 'confirmations')
+    if (!confirmations.length) throw invalid('confirmations 须为非空数组（逐条确认）')
+    const results = confirmations.map((entry, index) => {
+      if (!entry || typeof entry !== 'object') throw invalid(`confirmations[${index}] 须为对象`)
+      try {
+        const matchKind = String(entry.matchKind ?? 'item')
+        if (matchKind === 'item') itemUpdate({ id: entry.matchId, expectedRevision: entry.expectedRevision, status: entry.status, notes: entry.notes })
+        else if (matchKind === 'consent') consentUpdate({ id: entry.matchId, expectedRevision: entry.expectedRevision, status: entry.status, notes: entry.notes })
+        else if (matchKind === 'contract') contractUpdate({ id: entry.matchId, expectedRevision: entry.expectedRevision, status: entry.status, notes: entry.notes })
+        else throw invalid(`confirmations[${index}].matchKind 须为 item/consent/contract`)
+        return { ref: entry.ref ?? `#${index}`, matchId: entry.matchId, applied: true }
+      } catch (error) {
+        return { ref: entry.ref ?? `#${index}`, matchId: entry.matchId, applied: false, code: error.code ?? 'internal_error', message: error.message }
+      }
+    })
+    cases.appendAudit('deal.post-closing.confirm', parent.id, { applied: results.filter((row) => row.applied).length })
+    return { dealId: parent.id, results, applied: results.filter((row) => row.applied).length }
+  }
+  return run()
+  }
+
+  /**
+   * 披露清单生成（A0375）：外发 schedule 与内部 consent overlay 分成品、同源同版本
+   * （同一现行 pa definition id + 同一时刻）。外发版无内部 consent 评估；未读/口头/
+   * side letter 的 prong 保 unknown 待核；交叉引用单列。
+   */
+  const scheduleGenerate = (input) => {
+    const parent = deal(input?.dealId)
+    const definition = activeDefinition(parent.id)
+    const contracts = db.prepare('SELECT * FROM deal_contracts WHERE deal_id=? ORDER BY schedule_number,id').all(parent.id)
+      .map(rowOf)
+    const prongs = db.prepare('SELECT * FROM contract_prongs WHERE deal_id=?').all(parent.id)
+    const prongsOf = (contractId) => prongs.filter((row) => row.contract_id === contractId)
+    const generatedAt = new Date().toISOString()
+    const scheduleVersion = `${definition ? definition.id : 'no-definition'}@${generatedAt}`
+    const unknownPending = contracts.some((row) => prongsOf(row.id).some((prong) => !!prong.pending))
+    const external = contracts.map((row) => ({
+      scheduleNumber: row.schedule_number || row.id, contractName: row.name, counterparty: row.counterparty,
+      contractType: row.contract_type, dateOfContract: row.source || '',
+      termOrExpiration: '', annualValueCents: row.annual_value_cents,
+      prongsMet: prongsOf(row.id).filter((prong) => prong.verdict === 'yes').map((prong) => prong.prong),
+      prongsUnknown: prongsOf(row.id).filter((prong) => prong.verdict === 'unknown').map((prong) => prong.prong),
+      crossRefs: row.cross_refs, documentId: row.document_id, sourceRow: row.source,
+    }))
+    const internal = {
+      consentOverlay: db.prepare('SELECT * FROM deal_consents WHERE deal_id=?').all(parent.id).map(rowOf)
+        .map((row) => ({ id: row.id, counterparty: row.counterparty, required: row.required, paDeadline: row.pa_deadline,
+          status: row.status, assignedTo: row.assigned_to, obtainedDate: row.obtained_date, source: row.source })),
+      consentEvaluation: contracts.map((row) => ({ id: row.id, name: row.name, counterparty: row.counterparty,
+        mechanism: row.assignment_mechanism, mechanismNote: row.mechanism_note, legalBasis: row.legal_basis,
+        basisPending: !!row.basis_pending, tier: row.tier, cocTriggered: !!row.coc_triggered })),
+    }
+    const csvHeader = ['schedule_number', 'contract_name', 'counterparty', 'contract_type', 'annual_value_cents', 'prongs_met', 'prongs_unknown', 'cross_refs', 'document_id']
+    const csv = csvOf([
+      csvHeader,
+      ...external.map((row) => [row.scheduleNumber, row.contractName, row.counterparty, row.contractType,
+        row.annualValueCents === null ? 'unknown' : String(row.annualValueCents),
+        row.prongsMet.join(';'), row.prongsUnknown.join(';'), row.crossRefs, row.documentId]),
+    ])
+    return {
+      dealId: parent.id, scheduleVersion, generatedAt, definitionId: definition?.id ?? '',
+      counts: { contracts: contracts.length, prongRows: prongs.length,
+        unknownPending, tiers: [1, 2, 3, 4].map((tier) => ({ tier, count: contracts.filter((row) => row.tier === tier).length })),
+        notReviewed: contracts.filter((row) => row.assignment_mechanism === 'not_reviewed').length },
+      external: { formatBasis: '按 PA 约定清单编号与字段；缺值留空不猜', rows: external, csv },
+      internal,
+      caveat: definition ? '' : '本交易尚无现行 PA 定义行；清单按已登记合同产出，Material prong 判定待 PA 定义登记后复核',
+    }
+  }
+
+  /** 展示面：deal 主档 + 现行 PA 定义 + 分层行与可复算总数。 */
+  const present = (id) => {
+    const row = deal(id)
+    const items = db.prepare('SELECT * FROM post_closing_items WHERE deal_id=? ORDER BY phase,created_at,id').all(id)
+    const consents = db.prepare('SELECT * FROM deal_consents WHERE deal_id=? ORDER BY required DESC,created_at,id').all(id).map(rowOf)
+    const contracts = db.prepare('SELECT * FROM deal_contracts WHERE deal_id=? ORDER BY tier,created_at,id').all(id).map(rowOf)
+    const prongs = db.prepare('SELECT * FROM contract_prongs WHERE deal_id=?').all(id)
+    const definition = activeDefinition(id)
+    return {
+      deal: row, definition,
+      items, consents, contracts,
+      prongRows: prongs,
+      counts: {
+        items: items.length, consents: consents.length,
+        consentsRequired: consents.filter((entry) => entry.required).length,
+        consentsDesired: consents.filter((entry) => !entry.required).length,
+        contracts: contracts.length,
+        contractsNotReviewed: contracts.filter((entry) => entry.assignment_mechanism === 'not_reviewed').length,
+        contractsPendingBasis: contracts.filter((entry) => entry.basis_pending).length,
+        prongRows: prongs.length, prongPending: prongs.filter((entry) => !!entry.pending).length,
+      },
+    }
+  }
+
+  const dealGet = (id) => present(id)
+  const dealsList = (filters = {}) => {
+    const rows = db.prepare('SELECT id,title,target,close_date,case_id,required_consents_deadline,updated_at FROM contract_deals ORDER BY updated_at DESC,id').all()
+      .filter((row) => (!filters.caseId || row.case_id === filters.caseId))
+    return { deals: rows, count: rows.length }
+  }
+  const obligationList = (filters = {}) => {
+    const rows = db.prepare('SELECT * FROM post_closing_items ORDER BY updated_at DESC,id').all()
+      .filter((row) => (!filters.dealId || row.deal_id === filters.dealId) && (!filters.phase || row.phase === filters.phase))
+    return { items: rows, count: rows.length }
+  }
+  const consentList = (filters = {}) => {
+    const rows = db.prepare('SELECT * FROM deal_consents ORDER BY updated_at DESC,id').all().map(rowOf)
+      .filter((row) => (!filters.dealId || row.deal_id === filters.dealId) && (filters.required === undefined || filters.required === '' || !!row.required === (filters.required === 'true' || filters.required === true)))
+    return { consents: rows, count: rows.length }
+  }
+
+  /** CSV 数据附件导出（经守卫 + RFC4180；金额整数分字符串，不落浮点）。 */
+  const dealExport = (input) => {
+    const view = present(input?.dealId)
+    const csv = csvOf([
+      ['section', 'id', 'label', 'counterparty', 'phase_or_tier', 'status', 'deadline_or_mechanism', 'source'],
+      ...view.items.map((row) => ['workplan', row.id, row.description, '', row.phase, row.status, `${row.deadline || row.planned_on} (${row.deadline_basis || 'suggested-plan'})`, row.source]),
+      ...view.consents.map((row) => ['consent', row.id, row.counterparty, row.contract_type, row.required ? 'required' : 'desired', row.status, row.pa_deadline, row.source]),
+      ...view.contracts.map((row) => ['contract', row.id, row.name, row.counterparty, `tier-${row.tier}`, row.status, row.assignment_mechanism, row.source]),
+    ])
+    return { ok: true, contentType: 'text/csv', filename: `deal-${view.deal.id}-post-closing-${new Date().toISOString().slice(0, 10)}.csv`,
+      base64: Buffer.from(csv, 'utf8').toString('base64'), counts: view.counts }
+  }
+
+  return { db, dealAdd, paDefinitionSet, itemAdd, itemUpdate, consentAdd, consentUpdate, contractAdd, contractUpdate,
+    prongSet, postClosingUpdate, postClosingConfirm, scheduleGenerate, dealGet, dealsList, obligationList, consentList, dealExport }
+}
+
+/**
+ * 挂载交易面：/api/juscite-cases/deals*（同现 cases 认证方式 = connection.fetch.register 包装）
+ * + deal_post_closing_update 工具。CSV/XLSX 导出经现 csv_export_guard 纯函数与 RFC4180。
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ */
+export function mountContracts(ctx, service) {
+  const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases/deals${path}`, methods, requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        let input
+        if (request.method === 'POST') {
+          try { input = await request.json() } catch (error) { if (error instanceof SyntaxError) throw invalid('JSON请求格式错误'); throw error }
+          if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('请提供资料对象')
+        }
+        return Response.json({ ok: true, ...await handler(request, input) }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return Response.json({ ok: false, code: error.code || 'internal_error', message: error.message }, { status: error.status || 500 })
+      }
+    },
+  }), `juscite-cases: /api/juscite-cases/deals${path}`)
+
+  route('', ['GET', 'HEAD'], (request) => {
+    const q = new URL(request.url).searchParams
+    return service.dealsList({ caseId: q.get('caseId') ?? '' })
+  })
+  route('/item', ['GET', 'HEAD'], (request) => service.dealGet(new URL(request.url).searchParams.get('id')))
+  route('/save', ['POST'], (_request, input) => service.dealAdd(input))
+  route('/pa-definition', ['POST'], (_request, input) => service.paDefinitionSet(input))
+  route('/obligations', ['GET', 'HEAD', 'POST'], (request, input) => {
+    if (request.method === 'POST') return service.itemAdd(input)
+    const q = new URL(request.url).searchParams
+    return service.obligationList({ dealId: q.get('dealId') ?? '', phase: q.get('phase') ?? '' })
+  })
+  route('/obligations/update', ['POST'], (_request, input) => service.itemUpdate(input))
+  route('/consents', ['GET', 'HEAD', 'POST'], (request, input) => {
+    if (request.method === 'POST') return service.consentAdd(input)
+    const q = new URL(request.url).searchParams
+    return service.consentList({ dealId: q.get('dealId') ?? '', required: q.get('required') ?? '' })
+  })
+  route('/consents/update', ['POST'], (_request, input) => service.consentUpdate(input))
+  route('/contracts', ['POST'], (_request, input) => service.contractAdd(input))
+  route('/contracts/update', ['POST'], (_request, input) => service.contractUpdate(input))
+  route('/prongs', ['POST'], (_request, input) => service.prongSet(input))
+  route('/post-closing/update', ['POST'], (_request, input) => service.postClosingUpdate(input))
+  route('/post-closing/confirm', ['POST'], (_request, input) => service.postClosingConfirm(input))
+  route('/schedule', ['GET', 'HEAD'], (request) => {
+    const q = new URL(request.url).searchParams
+    const schedule = service.scheduleGenerate({ dealId: q.get('dealId') ?? '' })
+    if ((q.get('format') ?? '') === 'csv') {
+      return { ok: true, contentType: 'text/csv', filename: `schedule-${schedule.dealId}.csv`,
+        base64: Buffer.from(schedule.external.csv, 'utf8').toString('base64'), scheduleVersion: schedule.scheduleVersion }
+    }
+    return { schedule }
+  })
+  route('/export', ['GET', 'HEAD'], (request) => service.dealExport({ dealId: new URL(request.url).searchParams.get('dealId') ?? '' }))
+
+  ctx.tools.register(defineTool({
+    name: 'deal_post_closing_update',
+    description: '交割后整合跟踪（A0098）：上传状态更新只产候选（按稳定 ID 精确匹配，相似名称返回待消歧候选），逐条确认走 CAS 落库。不做 Day1+N 日期暗改；silent 合同须查适用法待核；不外发任何信函。',
+    parameters: {
+      dealId: { type: 'string', required: true, description: '交易主档 id.' },
+      updates: {
+        type: 'array', required: true, description: '上传更新候选数组.',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            ref: { type: 'string', required: false, description: '定位串（如行号）.' },
+            id: { type: 'string', required: false, description: '稳定 ID（事项/同意/合同行）；给 ID 即精确匹配.' },
+            name: { type: 'string', required: false, description: '名称（仅在完全一致时命中）.' },
+            counterparty: { type: 'string', required: false, description: '相对方（合同消歧用）.' },
+            status: { type: 'string', required: false, description: '拟更新状态.' },
+            notes: { type: 'string', required: false, description: '备注.' },
+          },
+        },
+      },
+    },
+    async execute(args) { return service.postClosingUpdate(args) },
+    presentCall: () => ({ card: 'generic', title: '交割后更新候选', kind: 'read' }),
+  }))
+}

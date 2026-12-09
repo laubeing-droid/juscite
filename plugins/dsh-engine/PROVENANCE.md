@@ -1452,3 +1452,86 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   逐步问事实、缺口卡、每字段法源引用与 TO VERIFY 旗、人工核销分已决定/已外发两步确认、
   导出事项数据 JSON）；React 宿主 external、单 factory 不变；既有组件零改动。
 - **plugins/dsh-engine/cases/package.json**（共享 modify，files）：追加 compliance.js。
+
+## P02-W14 非诉项目方法族（2026-12-09；diligence 取材，Apache-2.0）
+
+- **packaging/assets-src/skills/transaction_workflows/references/integration-management.md**（new，copy_adapt）：
+  来源仓 diligence（Apache-2.0）仓锚 `4a6c651889c97cc9140580363c73e0eb17379c2b`，原路径
+  `corporate-legal/skills/integration-management/SKILL.md`（A0098）。方法全文保留，仅改两处：
+  ① tracker workplan day_1 原模板 `target_date: "[close_date + 7 days]"` 把 Day1 阶段名与建议
+  偏移混淆，改为 day_1 取 close_date 本身并注明 Day1/30/90/180 均为可编辑建议计划日期
+  （法定/购约硬期限取 PA 原文进 deadline+deadline_basis，不从阶段名自动推算）；② Formula
+  injection defense 节改为指向本产品现成 csv_export_guard 纯函数
+  （plugins/dsh-engine/legal/tabular-export-guard.mjs，OWASP CSV Injection 口径 + RFC4180），
+  原手工规则保留为绕开 guard 的兜底。references/ 目录另置 LICENSE.txt（= 仓库根 LICENSE
+  全文，原 skill 目录无 LICENSE 原件）与 SOURCE.md。
+- **packaging/assets-src/skills/contract-domain-labor/references/{internal-investigation,international-expansion}.md**（2 件 new，copy_adapt）：
+  同仓同锚；internal-investigation ← `employment-legal/skills/internal-investigation/SKILL.md`
+  （A0332，frontmatter 后加 Juscite 适配注记：名词映射 cases registry/证据库稳定来源行/docs
+  出件 + Upjohn/Weingarten/Garrity 仅美国法域研究问题，其余全文逐字保留）；
+  international-expansion ← `employment-legal/skills/international-expansion/SKILL.md`
+  （A0334，Step 5 tracker open_items 补显式 depends_on 字段说明——原 schema 缺依赖字段具名
+  补齐，其余全文逐字保留）。LICENSE.txt/SOURCE.md 同上。
+- **packaging/assets-src/skills/due_diligence/references/material-contract-schedule.md**（new，copy_adapt）：
+  同仓同锚，← `corporate-legal/skills/material-contract-schedule/SKILL.md`（A0375）；Step 3
+  数据表 VDR reference 行加稳定来源行适配注记（documentId+revision 逐条回原件），其余全文
+  逐字保留。LICENSE.txt/SOURCE.md 同上。
+- **packaging/assets-src/skills/compliance_review/references/dsar-response.md**（new，copy_adapt）：
+  同仓同锚，← `privacy-legal/skills/dsar-response/SKILL.md`（A0337）；Step 2 身份核验段原句
+  `This pauses the clock (arguably)`（默认停钟暗示）与 Step 5a Clock-start rule 矛盾，改写为
+  与 Clock-start rule 一致（不默认停钟，例外须具名法源），其余全文逐字保留；本仓不引入
+  默认 US 45 天期限（法定时限按法域规则具名登记）。LICENSE.txt/SOURCE.md 同上。
+- **plugins/dsh-engine/cases/contracts.js**（new，本仓新写；A0098+A0375 共用）：交易/披露模块。
+  存现 cases registry 同一 node:sqlite 物理库（registry.cases.db），表 contract_deals /
+  pa_definitions(obligation,consent,transfer_mechanism,material_prong 四类 JSON，PA 变化新行
+  插入旧行 superseded=1——旧清单可回旧定义) / post_closing_items(phase+硬期限 deadline_basis
+  +建议计划 planned_on 分开；服务端无任何 close_date+N 暗改路径) / deal_consents(Required
+  硬日期必填 / Desired 无 PA 期限) / deal_contracts(assignment_mechanism 五闭集；silent 须
+  mechanism_note 且 basis_pending=1 待核；缺原文 not_reviewed；重复导入同键 merge 不重复行)
+  / contract_prongs(yes/no/unknown+触发理由+证据；unread/oral/side-letter 保 pending 待核；
+  UNIQUE(contract_id,prong))；更新全走稳定 ID+CAS（expectedRevision，409 revision_conflict）；
+  postClosingUpdate 只产候选（稳定 ID 精确匹配，相似名称→ambiguous 带建议须消歧），
+  postClosingConfirm 逐条确认落库；scheduleGenerate 外发 schedule 与内部 consent overlay
+  分成品同源同版本（同 definition id），外发版无内部评估；CSV 导出 import 现纯函数
+  csvFormulaGuard（legal/tabular-export-guard.mjs，单源不散写）+ RFC4180 引号化，金额整数分
+  字符串不落浮点；路由 /api/juscite-cases/deals* + 工具 deal_post_closing_update。
+- **plugins/dsh-engine/cases/investigations.js**（new，本仓新写；A0332）：调查模块。表
+  investigations(attorney_directed 记事实、privilege_status 恒 pending_review) /
+  investigation_entries(entry_type 四闭集、source_id+revision 稳定溯源、contradicts_entry/
+  corroborates_entry、pull_criterion) / investigation_documents(逐件 readable/failed/surfaced/
+  reviewed-no-significance，failed 不计已审分母) / investigation_gaps；关键词扫描只产候选
+  （每条带文档 ID）；memoGenerate 按问题归纳证据/陈述/认定/律师分析（SD02 分型）、矛盾
+  并列、增量按 entry revision（不只日期）列 affectedSections、证明标准具名待核不固定
+  preponderance；audienceVersion HR/管理层/外部律师三档信息范围，外发版隐藏内部 entry ID
+  但 manifest 可逆映射随产物保存；路由 /api/juscite-cases/investigations* + 工具
+  investigation_entry_add；正式答复只起草不自动送出。
+- **plugins/dsh-engine/cases/data-rights.js**（new，本仓新写；A0337）：DSAR 模块。表
+  data_requests(receivedAt 必填时钟起点、rights 组合、identity_status/method（logged-in/
+  email-match 只是线索）、法定时限规则须具名法源（不设默认 US 期限）、internal SLA、姓名
+  不进标题) / data_request_systems(pending/queried/unreachable/no-data + receipt_state
+  confirmed/bounced/unknown——只有真实 SMTP 事实才改) / data_request_exemptions(proposed→
+  decided 状态机、decided 须 decided_by、历史保留)；双权利组合出 linked subtasks（副本类
+  先行）；letterDraft 三成品只产数据零网络：确认信按 clock-start（身份核验不默认停钟）、
+  实质答复按系统登记聚合（未接通/待查如实列明，不宣称全部已查/已删除；身份未确认不附
+  主体数据；proposed 豁免不出外发信）、豁免分析内部成品含内部风险/模型核对注；草稿由
+  客户端复用现 mail /drafts/save，发送走现邮件确认流；路由 /api/juscite-cases/data-requests*
+  + 工具 data_request_letter_draft。
+- **plugins/dsh-engine/cases/nonlit.js**（共享 modify，mountNonlit）：现事项路由后追加扩张
+  子记录组（A0334）：表 nonlit_expansions(country 不可变——换国家新建不覆盖旧项目；structure
+  只存 EOR/entity/undecided 因素，不给 break-even) / nonlit_expansion_items(owner/due/depends_on
+  稳定 ID，depends_on 为源 schema 缺失的具名补齐；blocked 由登记在案的依赖状态推导，未明示
+  依赖不假关键路径)；路由 /api/juscite-cases/nonlit/expansions*（items 更新须按稳定 ID；
+  briefing 逐问登记；items/reply 回收答复并按 mark_done 核销解锁下游）；复用现 mountNonlit
+  认证与 DB 入参，不另建项目核。
+- **plugins/dsh-engine/cases/index.js**（共享 modify，apply）：现挂载面后追加
+  mountContracts/mountInvestigations/mountDataRights（均传 registry.cases 同一 db）——HTTP 面
+  /api/juscite-cases/deals*、/investigations*、/data-requests*（扩张组在 nonlit 挂载内）；
+  工具 deal_post_closing_update / investigation_entry_add / data_request_letter_draft。
+- **plugins/dsh-engine/cases/client/cases-client-source.js**（共享 modify）：非诉页详情区追加
+  五个子面板（PostClosingPanel：计划/同意/转让分层表+上传更新候选逐条确认+CSV 守卫导出；
+  DisclosureSchedulePanel：逐 prong/unknown 与内外两版预览；InvestigationPanel：覆盖分母/
+  关键词候选/memo 矛盾并列/三档受众；ExpansionPanel：一事一 owner 表+简报+答复核销；
+  DataRequestPanel：双信预览+系统覆盖+豁免决定+草稿存现 mail 草稿箱不发送）；React 宿主
+  external、单 factory 不变；既有组件零改动；cases-client.js 只由 build-dsh-client.mjs 生成。
+- **plugins/dsh-engine/cases/package.json**（共享 modify，files）：追加 contracts.js、
+  investigations.js、data-rights.js。

@@ -78,5 +78,105 @@ export function mountNonlit(ctx, {cases,clients}) {
     cases.appendAudit(row?'nonlit.service.update':'nonlit.service.create',id,{projectId:parent.id,caseId:parent.case_id,status:value.status})
     return detail(parent.id)
   }))
-  return {db,project,detail,route,revision,transaction}
+  // ── P02-W14（A0334）跨国用工扩张子记录：挂同一事项/同一 DB/同一认证面，不另建项目核。──
+  // country/roles/headcount/owner/due/source/depends_on 稳定 ID（源 schema 缺依赖字段，具名补齐）；
+  // EOR/实体只存决策因素与问题，不给 break-even/国别法律答案；简报可草拟/导出/回收答复核销，发送人工控制。
+  db.exec(`CREATE TABLE IF NOT EXISTS nonlit_expansions(
+    id TEXT PRIMARY KEY,project_id TEXT NOT NULL,country TEXT NOT NULL,roles TEXT NOT NULL DEFAULT '',
+    headcount_12mo INTEGER NOT NULL DEFAULT 0,first_hire_target TEXT NOT NULL DEFAULT '',
+    structure TEXT NOT NULL DEFAULT '',pe_risk_flagged INTEGER NOT NULL DEFAULT 0,
+    outside_counsel TEXT NOT NULL DEFAULT '',briefing_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'open',notes TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS nonlit_expansion_items(
+    id TEXT PRIMARY KEY,expansion_id TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',item TEXT NOT NULL,
+    owner TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'open',due TEXT NOT NULL DEFAULT '',
+    questions_json TEXT NOT NULL DEFAULT '[]',notes TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',
+    depends_on TEXT NOT NULL DEFAULT '',reply TEXT NOT NULL DEFAULT '',reply_state TEXT NOT NULL DEFAULT '',
+    reply_at TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS nonlit_expansion_items_owner ON nonlit_expansion_items(expansion_id,owner)`)
+  const expansion = id => {
+    const row=db.prepare('SELECT * FROM nonlit_expansions WHERE id=?').get(String(id ?? ''))
+    if (!row) throw new NamedApiError('not_found','扩张计划不存在',404)
+    return row
+  }
+  const expansionRowOf = row => ({...row,pe_risk_flagged:!!row.pe_risk_flagged,briefing:JSON.parse(row.briefing_json)})
+  const expansionItemRowOf = row => ({...row,questions:JSON.parse(row.questions_json)})
+  /** 未明示依赖不假关键路径：blocked 只由 depends_on 里登记在案的既有 item 状态推出。 */
+  const expansionDetail = id => {
+    const parent=expansionRowOf(expansion(id))
+    const items=db.prepare('SELECT * FROM nonlit_expansion_items WHERE expansion_id=? ORDER BY created_at,id').all(id).map(expansionItemRowOf)
+    const statusOf=new Map(items.map(row=>[row.id,row.status]))
+    const blockedOf=row=>String(row.depends_on||'').split(',').map(v=>v.trim()).filter(v=>v&&statusOf.has(v)).some(v=>statusOf.get(v)!=='done')
+    return {...parent,items:items.map(row=>({...row,blocked:blockedOf(row),unblockReady:blockedOf(row)&&String(row.depends_on||'').split(',').map(v=>v.trim()).filter(v=>v&&statusOf.has(v)).every(v=>statusOf.get(v)==='done')})),
+      counts:{items:items.length,open:items.filter(row=>row.status==='open').length,blocked:items.filter(row=>blockedOf(row)).length}}
+  }
+  route('/expansions',['GET','HEAD'],request=>{
+    const projectId=new URL(request.url).searchParams.get('project_id')
+    const rows=db.prepare('SELECT * FROM nonlit_expansions ORDER BY updated_at DESC,id').all().map(expansionRowOf)
+      .filter(row=>!projectId||row.project_id===projectId)
+    return {expansions:rows,count:rows.length}
+  })
+  route('/expansions/item',['GET','HEAD'],request=>expansionDetail(new URL(request.url).searchParams.get('id')))
+  route('/expansions/save',['POST'],(_,input)=>transaction(()=>{
+    const parent=project(input.project_id),value=text(input,['country','roles','first_hire_target','structure','outside_counsel','notes'])
+    if(!value.country)throw invalid('请填写扩张国家')
+    if(!['','EOR','entity','undecided'].includes(value.structure))throw invalid('structure 只登记 EOR/entity/undecided；决定由 CFO/税务顾问作出，本面只存因素与问题')
+    const headcount=input.headcount_12mo??0
+    if(!Number.isSafeInteger(headcount)||headcount<0)throw invalid('12 个月计划人数须为非负整数')
+    let row=input.id?db.prepare('SELECT * FROM nonlit_expansions WHERE id=?').get(input.id):null
+    if(row){if(row.project_id!==parent.id)throw invalid('扩张记录不属于该项目');revision(row,input.expectedRevision)
+      if(value.country!==row.country)throw invalid('国家不可变：换国家请新建扩张计划，不覆盖旧项目记录')}
+    const id=row?.id||`nxp_${randomUUID()}`,now=Date.now(),briefing=JSON.stringify(Array.isArray(input.briefing)?input.briefing:[])
+    if(row)db.prepare(`UPDATE nonlit_expansions SET roles=?,headcount_12mo=?,first_hire_target=?,structure=?,pe_risk_flagged=?,outside_counsel=?,briefing_json=?,status=?,notes=?,revision=revision+1,updated_at=? WHERE id=?`)
+      .run(value.roles,headcount,value.first_hire_target,value.structure,input.pe_risk_flagged===true?1:0,value.outside_counsel,briefing,input.status??row.status,value.notes,now,id)
+    else db.prepare(`INSERT INTO nonlit_expansions(id,project_id,country,roles,headcount_12mo,first_hire_target,structure,pe_risk_flagged,outside_counsel,briefing_json,status,notes,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?, 'open',?,1,?,?)`)
+      .run(id,parent.id,value.country,value.roles,headcount,value.first_hire_target,value.structure,input.pe_risk_flagged===true?1:0,value.outside_counsel,briefing,value.notes,now,now)
+    cases.appendAudit(row?'nonlit.expansion.update':'nonlit.expansion.create',id,{projectId:parent.id,country:value.country,caseId:parent.case_id})
+    return expansionDetail(id)
+  }))
+  route('/expansions/items/add',['POST'],(_,input)=>transaction(()=>{
+    const parent=expansion(input.expansion_id),value=text(input,['category','item','owner','notes','source','depends_on'])
+    if(!value.item)throw invalid('请填写事项内容')
+    if(!['open','in-progress','done','blocked'].includes(input.status??'open'))throw invalid('状态闭集 open/in-progress/done/blocked')
+    const due=day(input.due,'到期日'),id=`nxi_${randomUUID()}`,now=Date.now()
+    db.prepare(`INSERT INTO nonlit_expansion_items(id,expansion_id,category,item,owner,status,due,questions_json,notes,source,depends_on,reply,reply_state,reply_at,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+      .run(id,parent.id,value.category,value.item,value.owner,input.status??'open',due,JSON.stringify(Array.isArray(input.questions)?input.questions.map(String):[]),value.notes,value.source,value.depends_on,'','','',now,now)
+    cases.appendAudit('nonlit.expansion.item.create',id,{expansionId:parent.id,owner:value.owner})
+    return expansionDetail(parent.id)
+  }))
+  route('/expansions/items/save',['POST'],(_,input)=>transaction(()=>{
+    const row=db.prepare('SELECT * FROM nonlit_expansion_items WHERE id=?').get(String(input?.id??''))
+    if(!row)throw new NamedApiError('not_found','扩张事项不存在（更新须按稳定 ID，不按相似名称命中）',404)
+    revision(row,input.expectedRevision)
+    const patch=text(input,['item','owner','notes','source','depends_on','reply'],'item')
+    if(input.due!==undefined)patch.due=day(input.due,'到期日')
+    if(input.status!==undefined){if(!['open','in-progress','done','blocked'].includes(input.status))throw invalid('状态闭集 open/in-progress/done/blocked');patch.status=input.status}
+    const keys=Object.keys(patch)
+    if(keys.length)db.prepare(`UPDATE nonlit_expansion_items SET ${keys.map(k=>k+'=?').join(',')},revision=revision+1,updated_at=? WHERE id=?`).run(...Object.values(patch),Date.now(),row.id)
+    cases.appendAudit('nonlit.expansion.item.update',row.id,{expansionId:row.expansion_id,patch:keys})
+    return expansionDetail(row.expansion_id)
+  }))
+  route('/expansions/briefing/save',['POST'],(_,input)=>transaction(()=>{
+    const row=expansion(input.id);revision(row,input.expectedRevision)
+    if(!Array.isArray(input.questions))throw invalid('简报须为问题数组（questions）；每问一个 action，不合并')
+    if(!input.questions.length)throw invalid('简报问题数组为空；13 问简报逐问登记')
+    db.prepare('UPDATE nonlit_expansions SET briefing_json=?,revision=revision+1,updated_at=? WHERE id=?').run(JSON.stringify(input.questions.map(String)),Date.now(),row.id)
+    cases.appendAudit('nonlit.expansion.briefing',row.id,{questions:input.questions.length})
+    return expansionDetail(row.id)
+  }))
+  route('/expansions/items/reply',['POST'],(_,input)=>transaction(()=>{
+    const row=db.prepare('SELECT * FROM nonlit_expansion_items WHERE id=?').get(String(input?.id??''))
+    if(!row)throw new NamedApiError('not_found','扩张事项不存在（按稳定 ID 回收答复）',404)
+    revision(row,input.expectedRevision)
+    const reply=text(input,['reply'],'reply').reply
+    if(!reply)throw invalid('请填写答复内容（本地律师/owner 答复逐项核销）')
+    const done=input.mark_done===true
+    db.prepare('UPDATE nonlit_expansion_items SET reply=?,reply_state=?,reply_at=?,status=?,revision=revision+1,updated_at=? WHERE id=?')
+      .run(reply,'received',new Date().toISOString(),done?'done':row.status,Date.now(),row.id)
+    cases.appendAudit('nonlit.expansion.item.reply',row.id,{expansionId:row.expansion_id,markDone:done})
+    return expansionDetail(row.expansion_id)
+  }))
+  return {db,project,detail,route,revision,transaction,expansionDetail}
 }
