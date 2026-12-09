@@ -15,6 +15,17 @@
  * `mcp` section. Under the Pi core (#165) nothing spawns it in production -
  * the face stays for probe fixtures and non-engine access (旧路由保留面).
  *
+ * P13-W29 (A1233): optional restricted local launch - `--bound-thread-id
+ * <threadId>` + `--allow-tool-ids <comma-separated exact catalog ids>` (CLI
+ * or JUSCITE_MCP_BOUND_THREAD_ID / JUSCITE_MCP_ALLOW_TOOL_IDS env). Restricted
+ * mode filters tools/list and tools/call by the exact allow-set (dynamic
+ * catalog + search/describe see only the filtered set; generic
+ * mcp_search/describe/call/refresh are never in the closed set), binds the
+ * thread directly (no gui-tool-context ladder; P-side case binding stays with
+ * the workspace package, A1231), refuses launch when either restricted argument
+ * is missing, and answers unknown/out-of-set tools with isError. Default (no
+ * arguments) keeps the existing catalog behavior unchanged.
+ *
  * Architecture translation: an MCP server has no session identity, so each
  * static call first resolves the owning thread through the runtime HTTP face
  * (GET /v1/runtime/gui-tool-context - server/gui-tools.ts resolution ladder).
@@ -65,11 +76,73 @@ if (!runtimeUrl()) {
  * A9: the resolved context also carries the turn's effective mode and its
  * reserved plan context (gui_plan row) for create_plan. */
 async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; guiPlan?: import('../shared/gui-plan.js').GuiPlanContext }> {
+  // A1233: 受限启动显式绑定线程——不走 gui-tool-context 全局活跃梯子（不按
+  // 最后活跃线程误归属）；「已真实选案/选材的线程」核实由 P 侧 workspace 包
+  // 提供（A1231），R 只管目录过滤与线程绑定。绑定面无回合上下文（无
+  // turnId/callId/workspace），mode 沿梯子底座缺省 'agent'。默认（非受限）
+  // 沿既有梯子原样。
+  if (RESTRICTED_LAUNCH.active) return { threadId: RESTRICTED_LAUNCH.boundThreadId!, mode: 'agent' };
   const r = await runtimeFetch(`/v1/runtime/gui-tool-context?tool=${encodeURIComponent(tool)}`);
   if (r.status !== 200 || !r.body?.threadId) {
     throw new ToolError(`no active thread context for ${tool} (start a turn first)`);
   }
   return r.body;
+}
+
+// ---------------------------------------------------------------------------
+// A1233 受限本机启动（optional restricted stdio face）
+// ---------------------------------------------------------------------------
+
+/** A1233: 可选受限启动参数。CLI `--bound-thread-id <threadId>` /
+ * `--allow-tool-ids <逗号分隔精确 catalog ID>`（也接受 --flag=value 形式），
+ * 或等价 env JUSCITE_MCP_BOUND_THREAD_ID / JUSCITE_MCP_ALLOW_TOOL_IDS（CLI
+ * 优先）。任一出现 = 受限启动意图；绑定与闭集必须成对，缺一即具名拒绝启动
+ * （stderr + exit 2，fail-closed——绝不静默降级成半受限态）。默认（无参数）
+ * 保持现目录行为，生产 Pi 不另 spawn。 */
+const RESTRICTED_ENV_THREAD_ID = 'JUSCITE_MCP_BOUND_THREAD_ID';
+const RESTRICTED_ENV_ALLOW_TOOL_IDS = 'JUSCITE_MCP_ALLOW_TOOL_IDS';
+
+function parseRestrictedLaunch(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): { active: boolean; boundThreadId?: string; allowToolIds: Set<string> } {
+  let boundThreadId: string | undefined;
+  let allowToolIds: string[] | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    const takeValue = (): string | undefined => {
+      if (arg.includes('=')) return arg.slice(arg.indexOf('=') + 1);
+      i += 1;
+      return argv[i];
+    };
+    if (arg === '--bound-thread-id' || arg.startsWith('--bound-thread-id=')) {
+      const value = takeValue();
+      if (typeof value === 'string' && value.trim()) boundThreadId = value.trim();
+    } else if (arg === '--allow-tool-ids' || arg.startsWith('--allow-tool-ids=')) {
+      const value = takeValue();
+      if (typeof value === 'string') allowToolIds = value.split(',').map((id) => id.trim()).filter(Boolean);
+    }
+  }
+  if (boundThreadId === undefined) {
+    const fromEnv = env[RESTRICTED_ENV_THREAD_ID]?.trim();
+    if (fromEnv) boundThreadId = fromEnv;
+  }
+  if (allowToolIds === undefined) {
+    const fromEnv = env[RESTRICTED_ENV_ALLOW_TOOL_IDS];
+    if (typeof fromEnv === 'string' && fromEnv.trim() !== '') {
+      allowToolIds = fromEnv.split(',').map((id) => id.trim()).filter(Boolean);
+    }
+  }
+  const active = boundThreadId !== undefined || allowToolIds !== undefined;
+  return { active, boundThreadId, allowToolIds: new Set(allowToolIds ?? []) };
+}
+
+const RESTRICTED_LAUNCH = parseRestrictedLaunch(process.argv.slice(2));
+const ALLOW_TOOL_IDS = RESTRICTED_LAUNCH.allowToolIds;
+
+if (RESTRICTED_LAUNCH.active && (!RESTRICTED_LAUNCH.boundThreadId || ALLOW_TOOL_IDS.size === 0)) {
+  process.stderr.write(
+    `[juscite-gui] restricted_launch_refused: restricted launch requires both --bound-thread-id <threadId> and --allow-tool-ids <comma-separated exact catalog ids>`
+      + ` (boundThreadId=${RESTRICTED_LAUNCH.boundThreadId ? 'set' : 'missing'}, allowToolIds=${ALLOW_TOOL_IDS.size} entries)\n`,
+  );
+  process.exit(2);
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +334,13 @@ function hasHardArgumentIssues(issues: string[]): string[] {
   return issues.filter((issue) => !issue.startsWith('[soft]'));
 }
 
+/** A1233: 受限模式下动态目录只保留 allowToolIds 按 catalog ID（serverId/toolName）
+ * 精确列出的外部工具；generic mcp_search/describe/call/refresh 四件套不在闭集
+ * ——泛代理不能成为受限面借目录代理跳出的出口。 */
+function restrictDynamicTools(tools: DynamicTool[]): DynamicTool[] {
+  return tools.filter((tool) => tool.kind === 'external' && tool.toolId !== undefined && ALLOW_TOOL_IDS.has(tool.toolId));
+}
+
 /** Proxy one external MCP call through the runtime (approval gate + SDK client
  * live there; this process never holds a token). */
 async function proxyExternalCall(
@@ -378,11 +458,15 @@ async function handleRpc(msg: any): Promise<void> {
         // kernel that refreshes tools per turn sees the tool appear right after
         // the structural result; kernel cache cadence itself is kernel-side.
         const advertiseOfficeFallback = await officeFallbackEligible();
-        const staticVisible = TOOLS.filter((tool) => tool.name !== 'request_office_fallback' || advertiseOfficeFallback);
+        const advertised = TOOLS.filter((tool) => tool.name !== 'request_office_fallback' || advertiseOfficeFallback);
+        // A1233: restricted 下目录按 allowToolIds 具体过滤（静态工具名 = 精确
+        // catalog ID）；动态目录同样只看过滤后集合。默认（非受限）原样。
+        const staticVisible = RESTRICTED_LAUNCH.active ? advertised.filter((tool) => ALLOW_TOOL_IDS.has(tool.name)) : advertised;
         const catalog = await fetchCatalog();
-        const dynamic = dynamicTools(catalog).filter(
+        const dynamicCandidates = dynamicTools(catalog).filter(
           (tool) => !staticVisible.some((staticTool) => staticTool.name === tool.name),
         );
+        const dynamic = RESTRICTED_LAUNCH.active ? restrictDynamicTools(dynamicCandidates) : dynamicCandidates;
         const visible = [
           ...staticVisible.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
           ...dynamic.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
@@ -398,13 +482,27 @@ async function handleRpc(msg: any): Promise<void> {
         const name = String(msg.params?.name ?? '');
         const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
         const tool = TOOLS.find((t) => t.name === name);
+        // A1233: restricted 下闭集外具名工具（写工具/泛代理/越权目录名）具名拒绝
+        // 且不执行——零副作用；审批闸（approvalAsk）与 MCP 权限仍照常求交，不因
+        // 受限放宽。
+        if (RESTRICTED_LAUNCH.active && tool && !ALLOW_TOOL_IDS.has(tool.name)) {
+          send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText({ error: `tool_not_allowed: ${name} is not in the restricted allow-tool-ids set` }) }], isError: true } });
+          return;
+        }
         if (!tool) {
           // B5: external catalog tools (direct mode) and the BM25 discovery
           // quartet. The runtime endpoint owns the approval gate for calls.
           const catalog = await fetchCatalog();
-          const dynamic = dynamicTools(catalog).find((entry) => entry.name === name);
+          const dynamicPool = RESTRICTED_LAUNCH.active ? restrictDynamicTools(dynamicTools(catalog)) : dynamicTools(catalog);
+          const dynamic = dynamicPool.find((entry) => entry.name === name);
           if (!dynamic) {
-            send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool: ${name}` } });
+            // A1233(4): restricted 下未知/越权工具回 isError（MCP result 约定）；
+            // 默认（非受限）保持既有 -32602 协议错误原样。
+            if (RESTRICTED_LAUNCH.active) {
+              send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: boundToolPayloadText({ error: `unknown tool: ${name}` }) }], isError: true } });
+            } else {
+              send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `unknown tool: ${name}` } });
+            }
             return;
           }
           try {

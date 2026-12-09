@@ -16,6 +16,11 @@
  *   topKDefault=5, topKMax=10, minScore=0.15, bm25={k1:1.2,b:0.75};
  *   server.timeoutMs=30000; transport ∈ stdio|sse|streamable-http;
  *   trustScope ∈ user|workspace.
+ *
+ * P13-W29 (U0005 响应体上限): explicit-but-illegal maxResponseBytes (0/negative/
+ * non-integer) falls back to the default (2MiB, enforced by the provider) and
+ * leaves a named stderr diagnostic (normalizeMcpServer); the contract itself
+ * (maxResponseBytes?: number) was landed with the P04-W51 transport guard.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -135,6 +140,14 @@ export function normalizeMcpServer(serverId: string, raw: unknown): McpServerCon
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new Error(`MCP server ${serverId}: url must use http or https`);
     }
+  }
+  // U0005: 显式给出的非法 maxResponseBytes（0/负/非整数/非数字）回落缺省并记
+  // 具名诊断（stderr；缺省 2MiB=2097152 由 provider DEFAULT_MCP_MAX_RESPONSE_
+  // BYTES 收口——本文件不 import provider，避免循环依赖）。缺省（undefined）
+  // 不诊断。
+  if (raw.maxResponseBytes !== undefined
+      && !(typeof raw.maxResponseBytes === 'number' && Number.isInteger(raw.maxResponseBytes) && raw.maxResponseBytes > 0)) {
+    process.stderr.write(`[mcp] MCP server ${serverId}: invalid maxResponseBytes ${JSON.stringify(raw.maxResponseBytes)} - falling back to the default 2097152 bytes\n`);
   }
   return {
     enabled: raw.enabled !== false,

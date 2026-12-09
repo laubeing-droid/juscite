@@ -35,6 +35,14 @@
  *     refreshCatalog → lastError），绝不静默降级；未接线（undefined，进程
  *     内探针既有形态）→ 放行。闸开 = 逐点放行记录（建连结算 lastConnectedAt
  *     /调用回执），闸关 = 逐点具名拒绝（domain 具名到 serverId+transport）。
+ *
+ * P13-W29 (A0865 封闭启动环境): stdioMcpEnv no longer copies the whole
+ * process.env - whitelist construction (necessary system + encoding keys
+ * ∩ parent env + explicit server.env; Windows case-insensitive variable-name
+ * merge) and PATH normalization (dedupe, NUL rejection, Windows case folding).
+ * The SDK's default-environment inheritance is additionally dropped at the
+ * transport boundary in createTransport (stdio branch). Verified end-to-end
+ * with a real stdio child (probes/absorb-P13.suite.mjs).
  */
 import { createHash } from 'node:crypto';
 import { delimiter } from 'node:path';
@@ -204,25 +212,70 @@ export function serverWithStartupTimeout(
 const COMMON_EXEC_PATHS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
 function mergeExecutablePath(pathValue: string | undefined): string {
+  // A0865: PATH 规范化——拒绝含 NUL 的值（环境值物理不可含 NUL，防御性丢弃防
+  // 注入截断）；Windows 下条目大小写合并（`C:\x` 与 `c:\x` 同条目），其余平台
+  // 保持精确去重；去重与 COMMON_EXEC_PATHS 合并沿既有行为。
+  const raw = pathValue?.includes('\0') ? undefined : pathValue;
   const seen = new Set<string>();
   const parts: string[] = [];
-  for (const part of [...(pathValue ?? '').split(delimiter), ...COMMON_EXEC_PATHS]) {
+  const caseFold = (part: string): string => (process.platform === 'win32' ? part.toLowerCase() : part);
+  for (const part of [...(raw ?? '').split(delimiter), ...COMMON_EXEC_PATHS]) {
     const trimmed = part.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
+    if (!trimmed) continue;
+    const folded = caseFold(trimmed);
+    if (seen.has(folded)) continue;
+    seen.add(folded);
     parts.push(trimmed);
   }
   return parts.join(delimiter);
 }
 
-function stdioMcpEnv(extra: Record<string, string>): Record<string, string> {
-  const inherited: Record<string, string> = {};
+/** A0865 封闭启动环境白名单：必要系统键 + 编码类键。stdio MCP 子进程不再复制
+ * 宿主全量 env——白名单 ∩ 父 env + 显式 server.env（extra）。 */
+const STDIOMCP_ENV_KEEP_KEYS = [
+  'SystemRoot',
+  'windir',
+  'COMSPEC',
+  'TEMP',
+  'TMP',
+  'PATH',
+  'PATHEXT',
+  // 编码相关变量（locale / UTF-8 传递）
+  'LANG',
+  'LANGUAGE',
+  'LC_ALL',
+  'LC_CTYPE',
+  'LC_MESSAGES',
+] as const;
+
+/** A0865: stdio MCP 子进程环境白名单构造。仅取必要系统与编码字段（Windows 下
+ * 变量名大小写不敏感合并）+ 现显式 extra（同名覆盖继承键）；PATH 经
+ * mergeExecutablePath 规范化（去重、拒绝 NUL、Windows 条目大小写合并）。
+ * SDK 默认环境的额外继承在 transport 边界删除（createTransport stdio 分支）。 */
+export function stdioMcpEnv(extra: Record<string, string>): Record<string, string> {
+  const want = new Set(STDIOMCP_ENV_KEEP_KEYS.map((key) => key.toUpperCase()));
+  // lowerKey -> [actualKey, value]：Windows 变量名大小写不敏感（同名不同大小写
+  // 只保留先出现的一个真实键名，不产生重复环境条目）。
+  const inherited = new Map<string, [string, string]>();
   for (const [key, value] of Object.entries(process.env)) {
-    if (typeof value === 'string') inherited[key] = value;
+    if (typeof value !== 'string') continue;
+    if (value.includes('\0')) continue;
+    const lower = key.toUpperCase();
+    if (!want.has(lower) || inherited.has(lower)) continue;
+    inherited.set(lower, [key, value]);
+  }
+  const merged: Record<string, string> = {};
+  for (const [actualKey, value] of inherited.values()) merged[actualKey] = value;
+  for (const [key, value] of Object.entries(extra)) {
+    const lower = key.toUpperCase();
+    if (lower !== 'PATH') {
+      const shadowed = inherited.get(lower);
+      if (shadowed && shadowed[0] !== key) delete merged[shadowed[0]];
+    }
+    merged[key] = value;
   }
   return {
-    ...inherited,
-    ...extra,
+    ...merged,
     PATH: mergeExecutablePath(extra.PATH ?? process.env.PATH),
   };
 }
@@ -350,11 +403,26 @@ async function createTransport(server: McpServerConfig): Promise<StdioClientTran
   const limit = server.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
   switch (server.transport) {
     case 'stdio': {
-      const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+      const { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+      const env = stdioMcpEnv(server.env);
+      // A0865: SDK 的 StdioClientTransport.start() 会把 getDefaultEnvironment()
+      // （父进程必要键集）合并在我们给的 env 之前——其中白名单外的键（Windows:
+      // APPDATA/LOCALAPPDATA/USERPROFILE/USERNAME/PROGRAMFILES/HOMEDRIVE/
+      // HOMEPATH/PROCESSOR_ARCHITECTURE/SYSTEMDRIVE 等）属宿主继承面，transport
+      // 边界显式置 undefined 禁止（node spawn 跳过 undefined 值）；与白名单重合
+      // 的键（PATH/TEMP/SYSTEMROOT）由我们的 stdioMcpEnv 值覆盖（spread 顺序 =
+      // 后者胜）。经真实 stdio 子进程冒烟验证（probes/absorb-P13.suite.mjs）。
+      const sanitized: Record<string, string | undefined> = { ...env };
+      const envKeysLower = new Set(Object.keys(env).map((key) => key.toUpperCase()));
+      for (const key of DEFAULT_INHERITED_ENV_VARS) {
+        if (!envKeysLower.has(key.toUpperCase())) sanitized[key] = undefined;
+      }
       return new StdioClientTransport({
         command: server.command ?? '',
         args: server.args,
-        env: stdioMcpEnv(server.env),
+        // SDK 形状是 Record<string, string>；undefined 仅是删除标记（运行期
+        // 被 node spawn 跳过，不会出现在子进程环境块），故此处窄化断言。
+        env: sanitized as unknown as Record<string, string>,
         stderr: 'pipe',
       });
     }
