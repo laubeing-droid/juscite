@@ -1225,3 +1225,356 @@ section('P01-W13', '材料标注（区域图像服务与跨文档结构标注集
     await rig.close();
   }
 });
+
+section('P01-W61', '语音输入族（录音→转写→受控插入＋本地 Piper 朗读）与电子数据只读查看器', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { existsSync, readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { crc32 } = await import('node:zlib');
+  const { createHash } = await import('node:crypto');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (relative) => readFileSync(join(repo, relative), 'utf8');
+  const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex');
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const stripComments = (text) => text.split(/\r?\n/).filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
+
+  // ---- 合成材料：10 秒 16kHz 单声道 PCM16 WAV（正弦扫频，清晰非静音、非特定语义） ----
+  const buildWav = (seconds) => {
+    const rate = 16000, samples = Math.floor(rate * seconds);
+    const data = Buffer.alloc(samples * 2);
+    for (let index = 0; index < samples; index += 1) {
+      const t = index / rate;
+      const value = 0.4 * Math.sin(2 * Math.PI * (220 + 180 * Math.sin(2 * Math.PI * t / 5)) * t);
+      data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(value * 32767))), index * 2);
+    }
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0); header.writeUInt32LE(36 + data.length, 4); header.write('WAVE', 8);
+    header.write('fmt ', 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
+    header.write('data', 36); header.writeUInt32LE(data.length, 40);
+    return Buffer.concat([header, data]);
+  };
+
+  // ---- 合成材料：两 sheet XLSX（inlineStr 字符串；0/false/空值；sheet 第 82 行=第 81 条数据行命中） ----
+  const zipEntries = (entries) => {
+    const chunks = [], central = [];
+    let offset = 0;
+    for (const [name, body] of entries) {
+      const nameBytes = Buffer.from(name, 'utf8'), crc = crc32(body) >>> 0;
+      const local = Buffer.alloc(30 + nameBytes.length);
+      local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0, 8); local.writeUInt16LE(0, 10);
+      local.writeUInt32LE(crc, 14); local.writeUInt32LE(body.length, 18); local.writeUInt32LE(body.length, 22);
+      local.writeUInt16LE(nameBytes.length, 26); nameBytes.copy(local, 30);
+      chunks.push(local, body);
+      const dir = Buffer.alloc(46 + nameBytes.length);
+      dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt16LE(20, 4); dir.writeUInt16LE(20, 6); dir.writeUInt16LE(0, 10);
+      dir.writeUInt32LE(crc, 16); dir.writeUInt32LE(body.length, 20); dir.writeUInt32LE(body.length, 24);
+      dir.writeUInt16LE(nameBytes.length, 28); dir.writeUInt32LE(offset, 42); nameBytes.copy(dir, 46);
+      central.push(dir);
+      offset += local.length + body.length;
+    }
+    const directory = Buffer.concat(central), end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+    end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...chunks, directory, end]);
+  };
+  const xmlCell = (reference, value) => {
+    if (typeof value === 'number') return `<c r="${reference}"><v>${value}</v></c>`;
+    if (typeof value === 'boolean') return `<c r="${reference}" t="b"><v>${value ? 1 : 0}</v></c>`;
+    if (value === null || value === undefined) return '';
+    return `<c r="${reference}" t="inlineStr"><is><t>${String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</t></is></c>`;
+  };
+  const columnLetter = (index) => { let text = ''; index += 1; while (index > 0) { text = String.fromCharCode(64 + ((index - 1) % 26) + 1) + text; index = Math.floor((index - 1) / 26); } return text; };
+  const buildSheet = (rows) => rows.map((cells, rowIndex) => '<row r="' + (rowIndex + 1) + '">' +
+    cells.map((value, columnIndex) => xmlCell(columnLetter(columnIndex) + (rowIndex + 1), value)).join('') + '</row>').join('');
+  const HIT = '独键命中词-借据A-081';
+  const sheet1Rows = [['案号', '当事人', '金额', '已收款', '备注']];
+  for (let dataRow = 1; dataRow <= 81; dataRow += 1) {
+    sheet1Rows.push([
+      dataRow === 81 ? HIT : '案号-' + String(dataRow).padStart(3, '0'),
+      '当事人-' + dataRow,
+      dataRow % 4 === 1 ? 0 : dataRow * 100, // 0 与普通数值并存（?? 语义保 0）
+      dataRow % 2 === 0,                     // true/false 布尔并存
+      dataRow % 3 === 0 ? '备注' + dataRow : null, // 空值（缺单元格）与文本并存
+    ]);
+  }
+  const sheet2Rows = [['凭证号', '款项', '经手'], ['PZ-001', 1500, '甲'], ['PZ-002', 0, '乙'], ['PZ-003', 2700, null]];
+  const xlsx = zipEntries([
+    ['[Content_Types].xml', Buffer.from('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')],
+    ['_rels/.rels', Buffer.from('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')],
+    ['xl/workbook.xml', Buffer.from('<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="合同台账" sheetId="1" r:id="rId1"/><sheet name="付款明细" sheetId="2" r:id="rId2"/></sheets></workbook>')],
+    ['xl/_rels/workbook.xml.rels', Buffer.from('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>')],
+    ['xl/worksheets/sheet1.xml', Buffer.from('<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + buildSheet(sheet1Rows) + '</sheetData></worksheet>')],
+    ['xl/worksheets/sheet2.xml', Buffer.from('<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + buildSheet(sheet2Rows) + '</sheetData></worksheet>')],
+  ]);
+
+  const rig = await absorbRig({ plugins: ['workspace'] });
+  try {
+    const log = [];
+    let callSeq = 0;
+    const withContext = (label, error) => { throw new Error(label + ' → ' + error.message + (error.cause ? ' / cause: ' + (error.cause.message || error.cause.code || error.cause) : '')); };
+    // rig 是 node http 默认 keepAliveTimeout(5s)：长 dispose/挂载间隙里空闲连接会被服务端关，
+    // 客户端复用瞬间可能 ECONNRESET——幂等读面重试一次（重试在本代码里可见、可审计）。
+    const onceMore = async (label, run) => {
+      try { return await run() }
+      catch (error) {
+        const code = String(error.cause?.code || '');
+        if (code === 'ECONNRESET' || code === 'ECONNREFUSED') {
+          await sleep(300);
+          try { console.log('[' + label + '] 连接被重置，重试一次'); return await run() }
+          catch (retryError) { return withContext(label, retryError) }
+        }
+        return withContext(label, error);
+      }
+    };
+    const electronic = async (path, body) => { const seq = ++callSeq; return onceMore('electronic#' + seq + ' ' + path, async () => rig.request('/electronic/' + path, body, 'workspace')) };
+    const electronicRaw = (path) => onceMore('electronicRaw ' + path, async () => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/electronic/' + path);
+      return { status: response.status, body: await response.json() };
+    });
+    const voice = (path, body) => { const seq = ++callSeq; return onceMore('voice#' + seq + ' ' + path, async () => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/voice/' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() };
+    }) };
+    const pollVoice = async (kind, id, timeoutMs = 180_000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const value = await voice(kind + '-status?id=' + encodeURIComponent(id));
+        if (value.status === 200 && ['completed', 'failed', 'cancelled'].includes(value.body.job.status)) return value.body.job;
+        await sleep(500);
+      }
+      return { status: 'poll-timeout' };
+    };
+
+    // ===== 预期 1：未启用语音 0 次 getUserMedia；开始/停止、拒权、掉线、切线程/卸载都停 tracks =====
+    {
+      const audio = read('plugins/dsh-engine/workspace/client/voice/audio.ts');
+      const picker = read('plugins/dsh-engine/workspace/client/voice/MicrophonePicker.tsx');
+      const input = read('plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx');
+      assert.equal((stripComments(input).match(/getUserMedia/g) || []).length, 0, 'VoiceInput 不得直接取麦克风');
+      assert.equal((stripComments(picker).match(/getUserMedia/g) || []).length, 0, 'MicrophonePicker 不得直接取麦克风');
+      assert.ok(audio.includes('getUserMedia'), 'audio.ts 是唯一 getUserMedia 采集面');
+      const clientSource = read('plugins/dsh-engine/workspace/client/workspace-client.js');
+      assert.ok(clientSource.includes("'data-voice-settings'"), '麦克风选择面板挂在 details 折叠面板内（未展开不取麦克风）');
+      assert.ok(picker.includes("media?.addEventListener('devicechange'"), '设备掉线沿 devicechange 处置');
+      assert.ok(audio.includes('track.stop()') && audio.includes('this.lifetime.abort'), 'dispose 停全部 tracks 并作废待批授权');
+      assert.ok(input.includes('disposeRecording(active.capture)'), '切 session/卸载逐次 disposeRecording（停 tracks）');
+      assert.ok(input.includes('visibilitychange') && input.includes("'blur'"), '隐藏/失焦即取消录音（停 tracks）');
+      const bundle = read('plugins/dsh-engine/workspace/client/index.js');
+      assert.ok(bundle.includes('data-voice-settings') && bundle.includes('jv-trigger'), '构建产物含语音面板与触发按钮');
+      log.push('预期1 麦克风生命周期静态断言：通过');
+    }
+
+    // ===== 预期 2：转写晚回留 pending 不覆盖不自动发送（壳受控挂点语义） =====
+    {
+      const composer = read('shell-source/src/renderer/src/components/chat/FloatingComposer.tsx');
+      const insertFn = composer.slice(composer.indexOf('const insertVoiceText'), composer.indexOf('const [voiceActivity'));
+      assert.ok(insertFn.includes('(snapshot.threadId ?? \'\') !== (activeThreadId ?? \'\')'), '线程已变化 → 返回 false');
+      assert.ok(insertFn.includes('if (snapshot.text !== input) return false'), '草稿已变化 → 返回 false');
+      assert.ok(!/send|submit/i.test(insertFn), '插入不触发发送');
+      assert.ok(composer.includes('captureVoiceInsertion') && composer.includes('selectionStart'), 'capture 保存草稿快照与选区');
+      assert.ok(composer.includes('onActiveChange: setVoiceActivity') && composer.includes('data-voice-active'), 'onActiveChange 受控回传壳');
+      const voiceInput = read('plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx');
+      assert.ok(voiceInput.includes('insertText(result.value.text, active.span)'), '转写完成走受控插入');
+      assert.ok(voiceInput.includes('setPending(result.value.text)'), '插入失败时 pending 保留原文');
+      assert.ok(voiceInput.includes('草稿已变化'), '冲突文案具名提示');
+      log.push('预期2 受控插入/晚回 pending 静态断言：通过');
+    }
+
+    // ===== voice/environment：如实报告；TTS 显式默认本地 Piper =====
+    {
+      const environment = await voice('environment');
+      assert.equal(environment.status, 200, 'voice/environment 可读');
+      assert.ok(['available', 'unavailable'].includes(environment.body.asr.status), 'asr 状态如实二态');
+      assert.equal(environment.body.tts.provider, 'piper-local', 'TTS 显式默认本地 Piper（不沿默认 Edge 误称离线）');
+      log.push('voice/environment：asr=' + environment.body.asr.status + ' tts=' + environment.body.tts.status + ' modelPresent=' + environment.body.tts.modelPresent);
+    }
+    // ===== 检查入口：合成 WAV 走现 asr_worker 断言转写与取消 =====
+    {
+      const environment = await voice('environment');
+      assert.equal(environment.body.asr.status, 'available', '本机 faster-whisper 环境在场（合成 WAV 走现 asr_worker）');
+      const wav = buildWav(10);
+      const started = await voice('dictation', { audioBase64: wav.toString('base64') });
+      assert.equal(started.status, 200, 'dictation 受理：' + JSON.stringify(started.body));
+      const job = await pollVoice('dictation', started.body.id);
+      assert.equal(job.status, 'completed', '转写完成（现 asr_worker）：' + JSON.stringify({ status: job.status, error: job.error }).slice(0, 200));
+      assert.equal(typeof job.text, 'string', '转写草稿为可编辑文本字段');
+      assert.ok(Array.isArray(job.segments), '句级 segments 返回');
+      assert.ok(!existsSync(join(rig.root, 'runtime', 'voice', 'dictation', 'dictation-' + started.body.id + '.wav')), '终态后临时音频已清理');
+      const second = await voice('dictation', { audioBase64: wav.toString('base64') });
+      assert.equal(second.status, 200, '完成后可立即再录（终态即出表，不 409）');
+      const cancelled = await voice('dictation-cancel', { id: second.body.id });
+      assert.equal(cancelled.status, 200, '取消被受理');
+      assert.equal(cancelled.body.job.status, 'cancelled', '取消态如实返回');
+      log.push('dictation 真跑：completed(text.len=' + job.text.length + ',segments=' + job.segments.length + ') + cancel=cancelled');
+    }
+    // ===== 检查入口：Piper 出声冒烟——引擎缺席时具名不可用（不假成功） =====
+    {
+      const environment = await voice('environment');
+      assert.equal(environment.body.tts.modelPresent, true, '中文 Piper 模型随包在场（zh_CN-huayan-medium）');
+      if (environment.body.tts.status !== 'available') {
+        const refused = await voice('tts', { text: '合成朗读文本' });
+        assert.equal(refused.status, 503, 'Piper 引擎缺席时拒绝合成（不假成功）');
+        assert.equal(refused.body.error, 'voice_tts_unavailable', '具名 voice_tts_unavailable');
+        log.push('tts：piper-tts 未安装 → 具名 503（真实出声冒烟 not_run，见集成验收待办）');
+      } else {
+        const started = await voice('tts', { text: '这是本机朗读的合成冒烟文本。' });
+        assert.equal(started.status, 200, 'tts 受理');
+        const job = await pollVoice('tts', started.body.id, 120_000);
+        assert.equal(job.status, 'completed', 'Piper 合成完成');
+        assert.ok(job.audioBase64?.length > 1000, '出声产物为 WAV 字节');
+        log.push('tts：Piper 合成 completed（chunks=' + job.chunkCount + '）');
+      }
+    }
+
+    // ===== 预期 3：可切表分页、0/false 与空值区分、显示总数与 80 行上限、第 81 行命中、原件不变 =====
+    {
+      const dir = join(rig.root, 'electronic-fixtures');
+      mkdirSync(dir, { recursive: true });
+      const xlsxPath = join(dir, '两表台账.xlsx');
+      writeFileSync(xlsxPath, xlsx);
+      const before = sha256(readFileSync(xlsxPath));
+
+      const registered = await electronic('sources', { path: xlsxPath });
+      assert.equal(registered.status, 200, 'XLSX 登记成功');
+      const sourceId = registered.body.source.id;
+      assert.equal(registered.body.source.supported, true, 'xlsx 识别为支持格式');
+
+      const profile = await electronic('profile?sourceId=' + sourceId);
+      assert.equal(profile.status, 200, 'profile 可读');
+      assert.equal(profile.body.tables.length, 2, '两 sheet 都出表画像');
+      assert.equal(profile.body.tables[0].name, '合同台账');
+      assert.equal(profile.body.tables[0].rowCount, 81, '合同台账 81 条数据行（真实总数）');
+      assert.equal(profile.body.preview.rowsPerPage, 80, '每页 80 行预览上限如实声明');
+
+      const page1 = await electronic('rows?sourceId=' + sourceId + '&table=' + encodeURIComponent('合同台账') + '&offset=0');
+      assert.equal(page1.body.displayed, 80, '第 1 页展示 80 行');
+      assert.equal(page1.body.total, 81, '总数 81 与预览上限并列显示');
+      assert.ok(page1.body.note.includes('上限'), '注明预览上限不称穷尽');
+      const zeroCell = page1.body.rows.find((row) => row.originalRowNumber === 2).values[2];
+      assert.deepEqual([zeroCell.v, zeroCell.c], [0, 'number'], '数值 0 保类型不吞（?? 语义）');
+      const falseCell = page1.body.rows.find((row) => row.originalRowNumber === 2).values[3];
+      assert.deepEqual([falseCell.v, falseCell.c], [false, 'boolean'], '布尔 false 保类型');
+      const trueCell = page1.body.rows.find((row) => row.originalRowNumber === 3).values[3];
+      assert.deepEqual([trueCell.v, trueCell.c], [true, 'boolean'], '布尔 true 与 false 可区分');
+      const emptyCell = page1.body.rows.find((row) => row.originalRowNumber === 3).values[4];
+      assert.deepEqual([emptyCell.v, emptyCell.c], [null, 'empty'], '空单元格为 empty，不冒充 0/false');
+
+      const page2 = await electronic('rows?sourceId=' + sourceId + '&table=' + encodeURIComponent('合同台账') + '&offset=80');
+      assert.equal(page2.body.displayed, 1, '第 2 页余 1 行');
+      assert.equal(page2.body.rows[0].originalRowNumber, 82, '原行号 82（第 81 条数据行）翻页可达');
+      assert.equal(page2.body.rows[0].values[0].v, HIT, '第 81 条数据行内容正确');
+
+      const search = await electronic('rows?sourceId=' + sourceId + '&table=' + encodeURIComponent('合同台账') + '&offset=0&q=' + encodeURIComponent('借据A-081'));
+      assert.equal(search.status, 200, '搜索受理');
+      assert.equal(search.body.rows.length, 1, '第 81 行命中可搜到');
+      assert.equal(search.body.rows[0].values[0].v, HIT, '命中行内容正确');
+      assert.ok(search.body.note.includes('上限') || search.body.note.includes('预览'), '搜索结果注明上限');
+
+      const sheet2 = await electronic('rows?sourceId=' + sourceId + '&table=' + encodeURIComponent('付款明细') + '&offset=0');
+      assert.equal(sheet2.body.table, '付款明细', '切表生效');
+      assert.equal(sheet2.body.total, 3, '第二表总数 3');
+      const zeroPz = sheet2.body.rows.find((row) => row.originalRowNumber === 3).values[1];
+      assert.deepEqual([zeroPz.v, zeroPz.c], [0, 'number'], '第二表 0 值同样保类型');
+
+      assert.equal(sha256(readFileSync(xlsxPath)), before, '登记与全部读取后原件字节不变');
+      log.push('电子数据 XLSX：登记/画像/两页/0false空值/命中搜索/切表/原件不变 全通过');
+    }
+    {
+      // SQLite 源：分页 + 行内搜索 + 只读
+      const dbPath = join(rig.root, 'electronic-fixtures', '证据库.sqlite');
+      const db = new DatabaseSync(dbPath);
+      db.exec('CREATE TABLE 证据 (编号 TEXT, 名称 TEXT, 金额 REAL)');
+      for (let index = 1; index <= 90; index += 1) db.prepare('INSERT INTO 证据 VALUES (?, ?, ?)').run('ZJ-' + String(index).padStart(3, '0'), index === 88 ? HIT : '证据' + index, index * 10);
+      db.close();
+      const before = sha256(readFileSync(dbPath));
+      const registered = await electronic('sources', { path: dbPath });
+      assert.equal(registered.status, 200, 'SQLite 登记成功');
+      const profile = await electronic('profile?sourceId=' + registered.body.source.id);
+      assert.equal(profile.status, 200, 'SQLite profile 可读：' + JSON.stringify(profile).slice(0, 200));
+      assert.equal(profile.body.tables[0].rowCount, 90, 'SQLite 真实行数');
+      const page1 = await electronic('rows?sourceId=' + registered.body.source.id + '&table=' + encodeURIComponent('证据') + '&offset=0');
+      assert.equal(page1.status, 200, 'SQLite rows 可读：' + JSON.stringify(page1).slice(0, 200));
+      assert.equal(page1.body.displayed, 80, 'SQLite 第 1 页 80 行');
+      assert.equal(page1.body.total, 90, 'SQLite 总数 90');
+      const search = await electronic('rows?sourceId=' + registered.body.source.id + '&table=' + encodeURIComponent('证据') + '&offset=0&q=' + encodeURIComponent('借据A-081'));
+      assert.equal(search.status, 200, 'SQLite 搜索可读：' + JSON.stringify(search).slice(0, 300));
+      assert.equal(search.body.rows.length, 1, 'SQLite 命中搜索');
+      assert.equal(sha256(readFileSync(dbPath)), before, 'SQLite 只读打开（readOnly+query_only），原件不变');
+      log.push('电子数据 SQLite：画像/分页/搜索/只读不变 全通过');
+    }
+    {
+      // 未知格式：只封存源/指纹/来源，不解析不造内容
+      const txtPath = join(rig.root, 'electronic-fixtures', '说明.txt');
+      writeFileSync(txtPath, '这不是表格文件', 'utf8');
+      const registered = await electronic('sources', { path: txtPath });
+      assert.equal(registered.status, 200, '未知格式可登记（封存）');
+      assert.equal(registered.body.source.supported, false, 'supported=false');
+      const profile = await electronic('profile?sourceId=' + registered.body.source.id);
+      assert.equal(profile.body.supported, false, 'profile 如实报未支持');
+      assert.ok(profile.body.message.includes('封存'), '只封存来源/指纹/原件信息');
+      assert.equal(profile.body.tables, undefined, '未支持格式没有行表');
+      const rows = await electronicRaw('rows?sourceId=' + registered.body.source.id);
+      assert.equal(rows.status, 422, '未支持格式无行可读（具名 422）');
+      assert.equal(rows.body.error, 'electronic_source_unsupported', '具名错误码');
+      log.push('未知格式封存断言：通过');
+    }
+
+    // ===== 迟到响应不覆盖（代次取消）与只读读面（静态断言）=====
+    {
+      const viewer = read('plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx');
+      assert.ok(viewer.includes('run !== generation.current'), '查看器代次守卫：迟到响应不覆盖新 source/table/query');
+      assert.ok(viewer.includes('PREVIEW_ROWS_PER_PAGE = 80') && viewer.includes('PREVIEW_COLUMNS = 24'), '保留 80 行/24 列预览限制');
+      assert.ok(viewer.includes('data-viewer-counts') && viewer.includes('已展示') && viewer.includes('总数'), '显示已展示/总数');
+      assert.ok(viewer.includes('不是全表穷尽'), '搜索注明上限不称穷尽');
+      assert.ok(viewer.includes("cell?.v ?? ''"), '单元格显示用 ?? 保 0/false');
+      assert.ok(viewer.includes('loadRows') && viewer.includes('search'), '公开 loadRows/search props');
+      const reader = stripComments(read('plugins/dsh-engine/workspace/electronic-data.js'));
+      assert.ok(reader.includes('readOnly: true') && reader.includes('PRAGMA query_only'), 'SQLite 双重只读');
+      assert.ok(!/writeFileSync\((?!temporary)/.test(reader), '读面只写自己的登记 sidecar（sources.json），不写原件路径');
+      assert.ok(!reader.includes('分类'), '本读面不写分类候选（由 cases 显式采纳）');
+      const bundle = read('plugins/dsh-engine/workspace/client/index.js');
+      assert.ok(bundle.includes('data-electronic-preview') && bundle.includes('DataViewer'), '构建产物含材料预览挂点与查看器');
+      log.push('代次守卫/只读读面静态断言：通过');
+    }
+
+    // ===== 必补场景：重启恢复——附件引用与源 profile 读回 =====
+    {
+      await rig.reopen();
+      const sources = await electronic('sources');
+      console.log('[reopen] sources 原始响应：' + JSON.stringify(sources).slice(0, 260));
+      assert.equal(sources.status, 200, '重启后源列表可读');
+      if (!sources.body?.sources) throw new Error('reopen sources 响应缺 sources 字段：' + JSON.stringify(sources).slice(0, 300));
+      assert.ok(sources.body.sources.length >= 3, '重启恢复：登记源仍在（引用读回）');
+      const xlsxSource = sources.body.sources.find((row) => row.displayName === '两表台账.xlsx');
+      assert.ok(xlsxSource, 'XLSX 源引用在列');
+      const profile = await electronic('profile?sourceId=' + xlsxSource.id);
+      assert.equal(profile.status, 200, '重启后 profile 读回');
+      assert.equal(profile.body.tables[0].rowCount, 81, '重启后画像一致（指纹校验通过）');
+      log.push('重启恢复：sources=' + sources.body.sources.length + '，profile 读回一致');
+    }
+
+    // ===== 预期（负向）：voice.js 与语音面板不出现唤醒词动作/模型/开关 =====
+    {
+      for (const file of ['plugins/dsh-engine/workspace/voice.js', 'plugins/dsh-engine/workspace/voice/tts-worker.py', 'plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx']) {
+        assert.ok(!/wake|唤醒|hey_hermes|openwakeword/i.test(stripComments(read(file))), file + ' 无唤醒动作/模型/开关');
+      }
+      const bundle = read('plugins/dsh-engine/workspace/client/index.js');
+      assert.ok(!/hey_hermes|wakeword|wake_word|唤醒/i.test(bundle), '构建产物无唤醒入口');
+      assert.ok(!existsSync(join(repo, 'plugins/dsh-engine/workspace/voice/upstream/wake_word.py')), 'wake_word.py 未搬');
+      const upstream = stripComments(read('plugins/dsh-engine/workspace/voice/upstream/tts_tool.py'));
+      assert.ok(!/import\s+wake_word|from\s+wake_word|OpenWakeWord|hey_hermes\.onnx['"]/.test(upstream), 'upstream 照搬段不含唤醒实现');
+      const routes = [...stripComments(read('plugins/dsh-engine/workspace/voice.js')).matchAll(/'([a-z-]+)'/g)].map((match) => match[1]);
+      assert.ok(!routes.some((name) => name.includes('wake')), 'voice 路由表无唤醒动作');
+      log.push('唤醒词负向核对：通过（无动作/无模型/无开关）');
+    }
+
+    console.log('[P01-W61] 证据：\n' + log.map((line) => '  - ' + line).join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

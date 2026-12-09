@@ -1,0 +1,43 @@
+/*
+ * 来源仓库与版本：@deepseek-ai/dsh-experimental-client-ui-voice-input 0.2.2-rc.5（MIT，随包 LICENSE.txt）。
+ * 原文件路径：src/client/VoiceInput.module.css。
+ * 改了什么：DSH CSS module 类名改 jv- 前缀字面量类（构建不跑 CSS module）；声明值逐条保留，
+ * 仅把 --dsw-* 令牌映射到本平台现有 --ds-* 令牌；未随迁组件（PreparationCard/SetupDialog 等）
+ * 的准备/设置卡样式段删除。文件名保留 .module.css 以对应原件。
+ */
+.jv-trigger { width: 28px; padding: 0; flex: none; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; height: 28px; cursor: pointer; }
+.jv-trigger:hover:not(:disabled) { background: var(--ds-surface-subtle, rgba(128, 128, 128, 0.15)); }
+.jv-triggerAnchor { display: inline-flex; flex: none; }
+.jv-capture-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 34px; }
+.jv-round-button { width: 32px; height: 32px; padding: 0; border-radius: 50%; corner-shape: round; flex: none; background: var(--ds-surface-subtle, rgba(128, 128, 128, 0.18)); color: inherit; font: inherit; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+@media (hover: hover) {
+  .jv-round-button:hover:not(:disabled) { background: var(--ds-hover, var(--ds-surface-subtle, rgba(128, 128, 128, 0.25))); }
+}
+.jv-waveform { display: block; flex: 1; width: 0; height: 24px; min-width: 24px; color: var(--ds-text-muted, #999); }
+.jv-activity-message { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 12px; color: var(--ds-text-muted, #999); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.jv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-text-muted, #999); animation: jv-pulse 1.2s ease-in-out infinite; }
+@keyframes jv-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.jv-inline-action { flex: none; font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid var(--ds-border, #444); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+
+.jv-panel-picker { flex: none; font: inherit; font-size: 12px; }
+.jv-panel-picker summary { cursor: pointer; color: var(--ds-text-muted, #999); list-style: none; padding: 4px 8px; border: 1px solid var(--ds-border, #444); border-radius: 6px; }
+.jv-panel-picker[open] summary { color: var(--ds-text, inherit); }
+.jv-panel-device-pop { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 60; min-width: 300px; padding: 12px; background: var(--ds-surface-card, #1c1c1e); border: 1px solid var(--ds-border, #444); border-radius: 8px; box-shadow: var(--ds-shadow-panel, 0 8px 24px rgba(0, 0, 0, 0.3)); }
+
+.jv-device-row, .jv-panel-device-pop label { display: grid; font-size: 12px; }
+.jv-device-row { grid-template-columns: 64px minmax(120px, 240px); align-items: center; gap: 12px; }
+.jv-device-row select { font: inherit; font-size: 12px; border: 1px solid var(--ds-border, #444); border-radius: 6px; padding: 6px 10px; background: transparent; color: inherit; }
+
+.jv-device-field { position: relative; display: block; min-width: 0; }
+.jv-device-field select { width: 100%; }
+.jv-device-field select.jv-device-select-meter { padding-right: 72px; }
+.jv-device-meter { position: absolute; top: 50%; right: 24px; display: inline-flex; transform: translateY(-50%); pointer-events: none; }
+.jv-device-error { grid-column: 2; min-width: 0; color: var(--ds-danger, #d66); overflow-wrap: anywhere; font-size: 12px; }
+.jv-input-level { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.jv-input-level > span { width: 3px; height: 12px; border-radius: 1px; background: var(--ds-border, #555); }
+.jv-input-level > span[data-active='true'] { background: var(--ds-text, currentColor); }
+@media (max-width: 480px) {
+  .jv-device-row, .jv-panel-device-pop label { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+
+  .jv-device-error { grid-column: 1; }
+}

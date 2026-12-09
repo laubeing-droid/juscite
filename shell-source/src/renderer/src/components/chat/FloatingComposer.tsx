@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -1407,8 +1408,48 @@ export function FloatingComposer({
     draft.focusComposer()
   }
 
+  // P01-W61（A1045）受控挂点：语音插件经 conversation.input.activity 槽位拿到
+  // 受控草稿插入面。capture 保存当前草稿与 textarea 选区；异步转写回来时若
+  // 线程或草稿已变化，insertText 返回 false（语音侧保留 pending 文本，不覆盖
+  // 新输入、不自动发送）。语音业务逻辑不入壳组件，壳只提供受控 props。
+  const captureVoiceInsertion = useCallback(() => {
+    const textarea = draft.textareaRef.current
+    return {
+      threadId: activeThreadId ?? '',
+      text: input,
+      selectionStart: textarea?.selectionStart ?? input.length,
+      selectionEnd: textarea?.selectionEnd ?? input.length
+    }
+  }, [activeThreadId, input, draft.textareaRef])
+
+  const insertVoiceText = useCallback((text: string, span: unknown): boolean => {
+    const snapshot = span as {
+      threadId?: string
+      text?: string
+      selectionStart?: number
+      selectionEnd?: number
+    } | null
+    if (!text || !snapshot) return false
+    if ((snapshot.threadId ?? '') !== (activeThreadId ?? '')) return false
+    if (snapshot.text !== input) return false
+    const start = Math.min(Math.max(snapshot.selectionStart ?? input.length, 0), input.length)
+    const end = Math.min(Math.max(snapshot.selectionEnd ?? start, start), input.length)
+    const next = input.slice(0, start) + text + input.slice(end)
+    setInput(next)
+    const caret = start + text.length
+    requestAnimationFrame(() => {
+      const textarea = draft.textareaRef.current
+      if (!textarea) return
+      textarea.focus()
+      textarea.setSelectionRange(caret, caret)
+    })
+    return true
+  }, [activeThreadId, input, setInput, draft.textareaRef])
+
+  const [voiceActivity, setVoiceActivity] = useState(false)
+
   return (
-    <div className={compact
+    <div data-voice-active={voiceActivity || undefined} className={compact
       ? 'ds-floating-composer pointer-events-auto w-full pb-0 pt-0'
       : 'ds-floating-composer ds-chat-column-inset pointer-events-auto w-full max-w-4xl pb-3 pt-0'}
     >
@@ -2038,7 +2079,16 @@ export function FloatingComposer({
                     并挂工具栏左区（design.md §7.2 conversation.input.activity；
                     12px 圆角水洗底芯片形态，弹出面板类活动经 + 菜单的宿主代管
                     面后续轮次扩展）。 */}
-                <SlotOutlet slot="conversation.input.activity" ownerProps={{ mode }} />
+                <SlotOutlet slot="conversation.input.activity" ownerProps={{
+                  mode,
+                  threadId: activeThreadId ?? '',
+                  locked: busy,
+                  inputActions: {
+                    captureInsertion: captureVoiceInsertion,
+                    insertText: insertVoiceText
+                  },
+                  onActiveChange: setVoiceActivity
+                }} />
               </div>
             ) : null}
             <div

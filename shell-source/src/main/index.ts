@@ -22,7 +22,7 @@
  *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
  *     并接入 createMainWindow 的 will-navigate 守卫；同时维护 ShellContext.mainWindowId 供 ipc.ts 发送方校验使用。
  */
-import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session, type WebContents } from 'electron';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
@@ -608,7 +608,41 @@ async function bootstrap(): Promise<void> {
   registerShellLog((message) => logs.append({ category: 'editor', message }));
 
   // Network hardening: no permission prompts this shell never needs.
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // P01-W61 (A1045): 'media' is granted only for audio (never video), only from
+  // the trusted main window's top frame whose URL is the already-allowed
+  // renderer origin (P07-W09 nav-guard containment). Any embedded page, iframe,
+  // second window or video request stays denied. The permission check and
+  // request handlers agree; stopping recording releases its tracks in the
+  // renderer (Recording.dispose), so no main-process track tracking is added.
+  const audioMediaAllowed = (
+    webContents: WebContents | null,
+    permission: string,
+    details: { requestingUrl?: string; mediaTypes?: Array<'audio' | 'video'> }
+  ): boolean => {
+    if (permission !== 'media') return false;
+    const mediaTypes = details.mediaTypes;
+    if (mediaTypes && !(mediaTypes.includes('audio') && !mediaTypes.includes('video'))) return false;
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (!webContents || webContents.isDestroyed() || webContents !== mainWindow.webContents) return false;
+    const requestingUrl = details.requestingUrl ?? '';
+    if (!requestingUrl || requestingUrl !== mainWindow.webContents.getURL()) return false;
+    const target = resolveRendererIndex();
+    const root = target ? dirname(target) : '';
+    return isAllowedNavigation(requestingUrl, root);
+  };
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const allowed = audioMediaAllowed(webContents, permission, details);
+    if (permission === 'media') {
+      logs.append({
+        category: 'permission',
+        message: `microphone permission request ${allowed ? 'granted' : 'denied'} (audio-only, trusted main window top frame)`
+      });
+    }
+    callback(allowed);
+  });
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, _requestingOrigin, details) =>
+    audioMediaAllowed(webContents, permission, details)
+  );
   gateSession(session.defaultSession);
 
   ctx = {
