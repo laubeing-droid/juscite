@@ -30914,6 +30914,7 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
   const [selected, setSelected] = useState2(null), [form, setForm] = useState2(null), [link, setLink] = useState2(null), [deleting, setDeleting] = useState2(false);
   const [query, setQuery] = useState2(""), [category, setCategory] = useState2(""), [entity, setEntity] = useState2(""), [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
   const [conflict, setConflict] = useState2(false), [conflictId, setConflictId] = useState2("");
+  const [parseText, setParseText] = useState2(""), [parseResult, setParseResult] = useState2(null), [parseChecked, setParseChecked] = useState2([]), [parseQueue, setParseQueue] = useState2([]), [emailHint, setEmailHint] = useState2(null);
   const filters = () => new URLSearchParams({ q: query, category, entityType: entity });
   const run = async (fn) => {
     setBusy(true);
@@ -30977,12 +30978,19 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
     setDeleting(false);
     setError("");
     setNotice("");
+    setEmailHint(null);
   };
   const save = () => run(async () => {
     const result = await api(form.id ? "/clients/update" : "/clients", { ...form, ...form.id ? { expectedRevision: form.revision } : {} });
     await refresh();
     await open(result.id);
     setNotice("\u5F53\u4E8B\u4EBA\u6863\u6848\u5DF2\u4FDD\u5B58");
+    if (parseQueue.length) {
+      const [next, ...rest] = parseQueue;
+      setParseQueue(rest);
+      edit();
+      applyCandidate(next);
+    }
   });
   const navigate = (key, target) => {
     if (!onNavigateApplication?.(key, target)) setError("\u6765\u6E90\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u540E\u91CD\u8BD5");
@@ -31000,6 +31008,86 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
     const field = meta.fields.find((field2) => field2.key === key);
     return field?.options?.[value] || value || "\u672A\u767B\u8BB0";
   };
+  const checkContactEmail = (value) => {
+    if (!value.trim()) {
+      setEmailHint(null);
+      return;
+    }
+    api("/clients/email-check", { contact: value, ...form?.id ? { excludeId: form.id } : {} }).then((result) => setEmailHint(result.duplicate)).catch((checkError) => {
+      setEmailHint(null);
+      setError(checkError.message);
+    });
+  };
+  const applyCandidate = (candidate2) => {
+    setForm((current) => ({
+      ...current,
+      name: candidate2.name || current.name,
+      contact: candidate2.phone || current.contact || "",
+      profile: {
+        ...current.profile,
+        ...candidate2.idNumber && candidate2.idType === "id_number" ? { idNumber: candidate2.idNumber } : {},
+        ...candidate2.idNumber && candidate2.idType === "credit_code" ? { creditCode: candidate2.idNumber } : {},
+        ...candidate2.phone ? { phone: candidate2.phone } : {},
+        ...candidate2.address ? { address: candidate2.address } : {},
+        ...candidate2.entityType !== "unknown" ? { entityType: candidate2.entityType } : {}
+      }
+    }));
+  };
+  const fillFromParse = () => {
+    const chosen = (parseResult?.candidates || []).filter((_, index) => parseChecked.includes(index));
+    if (!chosen.length) {
+      setError("\u8BF7\u5148\u52FE\u9009\u8981\u586B\u5165\u7684\u5019\u9009");
+      return;
+    }
+    const [first, ...rest] = chosen;
+    edit();
+    applyCandidate(first);
+    setParseQueue(rest);
+    setNotice(rest.length ? "\u5DF2\u586B\u5165\u7B2C 1 \u4F4D\u5019\u9009\uFF1B\u4FDD\u5B58\u6210\u529F\u540E\u5C06\u7EE7\u7EED\u586B\u5165\u5269\u4F59 " + rest.length + " \u4F4D\uFF0C\u8BF7\u9010\u6761\u786E\u8BA4\u4FDD\u5B58" : "\u5019\u9009\u5DF2\u586B\u5165\u65B0\u5EFA\u8868\u5355\uFF08\u672A\u843D\u5E93\uFF09\uFF0C\u8BF7\u6838\u5BF9\u540E\u70B9\u300C\u4FDD\u5B58\u5F53\u4E8B\u4EBA\u6863\u6848\u300D");
+  };
+  const renderParsePreview = () => h2(
+    "details",
+    { "aria-label": "\u4ECE\u6587\u672C\u89E3\u6790", style: { marginTop: 14 } },
+    h2("summary", null, "\u4ECE\u6587\u672C\u89E3\u6790"),
+    h2("p", { className: "client-muted" }, "\u7C98\u8D34\u5F53\u4E8B\u4EBA\u6587\u672C\u5148\u505A\u9010\u9879\u5019\u9009\u9884\u89C8\uFF1B\u89E3\u6790\u4E0D\u843D\u5E93\u4E0D\u8C03\u6A21\u578B\uFF0C\u6B8B\u7F3A\u5B57\u6BB5\u4E0D\u8865\u9020\uFF0C\u786E\u8BA4\u52FE\u9009\u540E\u4ECD\u9700\u70B9\u300C\u4FDD\u5B58\u5F53\u4E8B\u4EBA\u6863\u6848\u300D\u5199\u5165\u3002"),
+    h2("label", null, "\u5F53\u4E8B\u4EBA\u6587\u672C", h2("textarea", { "aria-label": "\u5F53\u4E8B\u4EBA\u6587\u672C", rows: 6, value: parseText, onChange: (e) => setParseText(e.target.value), placeholder: "\u59D3\u540D\uFF1A\u5F20\u4E09\n\u7535\u8BDD\uFF1A\u2026\n\u8BC1\u4EF6\u53F7\uFF1A\u2026\n\u5730\u5740\uFF1A\u2026" })),
+    h2("div", { className: "client-actions", style: { marginTop: 8 } }, button("\u89E3\u6790\u9884\u89C8", () => run(async () => {
+      const result = await api("/clients/parse-preview", { text: parseText });
+      setParseResult(result);
+      setParseChecked([]);
+      setParseQueue([]);
+      setNotice("\u89E3\u6790\u5B8C\u6210\uFF1A\u5019\u9009 " + result.count + " \u6761\u3001\u672A\u8BC6\u522B\u5757 " + result.unparsed.length + " \u4E2A\uFF1B\u89E3\u6790\u4E0D\u843D\u5E93");
+    }), busy || !parseText.trim())),
+    parseResult && h2(
+      "div",
+      null,
+      parseResult.candidates.length ? parseResult.candidates.map((candidate2, index) => h2(
+        "label",
+        { key: index, style: { display: "block", margin: "8px 0", border: "1px solid " + color.border, borderRadius: 6, padding: 8 } },
+        h2("input", { type: "checkbox", "aria-label": "\u52FE\u9009\u5019\u9009" + (index + 1), checked: parseChecked.includes(index), onChange: (e) => setParseChecked(e.target.checked ? [...parseChecked, index] : parseChecked.filter((i) => i !== index)) }),
+        " \u5019\u9009" + (index + 1) + " \xB7 \u59D3\u540D " + (candidate2.name || "\u672A\u8BC6\u522B\uFF0C\u53EF\u624B\u5DE5\u8865") + " \xB7 \u7535\u8BDD " + (candidate2.phone || "\u672A\u8BC6\u522B\uFF0C\u53EF\u624B\u5DE5\u8865") + " \xB7 \u8BC1\u4EF6\u53F7 " + (candidate2.idNumber || "\u672A\u8BC6\u522B\uFF0C\u53EF\u624B\u5DE5\u8865") + (candidate2.idType === "id_number" ? "\uFF08\u8EAB\u4EFD\u8BC1\u53F7\uFF09" : candidate2.idType === "credit_code" ? "\uFF08\u7EDF\u4E00\u793E\u4F1A\u4FE1\u7528\u4EE3\u7801\uFF09" : "\uFF08\u7C7B\u578B\u672A\u8BC6\u522B\uFF0C\u4E0D\u731C\uFF09") + " \xB7 \u5730\u5740 " + (candidate2.address || "\u672A\u8BC6\u522B\uFF0C\u53EF\u624B\u5DE5\u8865") + " \xB7 \u4E3B\u4F53\u7C7B\u578B " + ({ organization: "\u7EC4\u7EC7", person: "\u81EA\u7136\u4EBA" }[candidate2.entityType] || "\u672A\u8BC6\u522B")
+      )) : h2("p", { className: "client-muted" }, "\u672C\u6BB5\u6CA1\u6709\u53EF\u786E\u8BA4\u7684\u4E3B\u4F53\u5019\u9009\uFF08\u7F3A\u59D3\u540D\u6216\u540D\u79F0\u6807\u7B7E\uFF09\uFF0C\u672A\u5199\u5165\u4EFB\u4F55\u6863\u6848\u3002"),
+      parseResult.candidates.length ? h2("div", { className: "client-actions" }, button("\u586B\u5165\u65B0\u5EFA\u8868\u5355", fillFromParse, busy)) : null,
+      parseResult.unparsed.length ? h2("div", null, h2("p", { className: "client-muted" }, "\u4EE5\u4E0B\u6574\u5757\u672A\u8BC6\u522B\u51FA\u4E3B\u4F53\u540D\u6807\u7B7E\uFF0C\u539F\u6837\u4FDD\u7559\uFF0C\u672A\u5199\u5165\u4EFB\u4F55\u6863\u6848\uFF1A"), parseResult.unparsed.map((block, index) => h2("pre", { key: index, style: { whiteSpace: "pre-wrap", fontSize: 12, background: color.card, border: "1px solid " + color.border, borderRadius: 6, padding: 8 } }, block))) : null
+    )
+  );
+  const renderDeleteConfirm = () => deleting && h2(
+    "div",
+    { role: "group", "aria-label": "\u786E\u8BA4\u5220\u9664\u5F53\u4E8B\u4EBA", style: { padding: 12, border: "1px solid var(--ds-border)", marginBottom: 16 } },
+    h2("p", null, "\u5220\u9664\u524D\u9884\u68C0\uFF08\u8BFB\u53D6\u5F53\u524D\u6863\u6848\u8BE6\u60C5\uFF09\uFF1A\u4EE5\u4E0B\u771F\u5B9E\u5173\u8054\u4F1A\u8BA9\u670D\u52A1\u7AEF\u62D2\u7EDD\u5220\u9664\u5E76\u4FDD\u7559\u6863\u6848\u3002"),
+    selected.links.length ? h2("div", null, h2("p", { style: { color: color.danger } }, "\u4E0D\u53EF\u5220\u9664\u539F\u56E0\uFF1A\u4ECD\u4EE5\u4E3B\u4F53ID\u5173\u8054 " + selected.links.length + " \u4E2A\u6848\u4EF6\u8EAB\u4EFD\uFF0C\u8BF7\u5148\u89E3\u7ED1\u3002"), h2("ul", null, selected.links.map((row) => h2("li", { key: row.partyId }, row.case.title + " \xB7 " + (meta.roles[row.role] || row.role) + " \xB7 " + row.case.id)))) : h2("p", { className: "client-muted" }, "\u6682\u65E0\u4EE5\u4E3B\u4F53ID\u786E\u8BA4\u7684\u6848\u4EF6\u5173\u8054\u3002"),
+    selected.history.length ? h2("div", null, h2("p", { style: { color: color.danger } }, "\u4E0D\u53EF\u5220\u9664\u539F\u56E0\uFF1A\u4ECD\u6709 " + selected.history.length + " \u6761\u6848\u6E90/\u54A8\u8BE2/\u975E\u8BC9\u8BB0\u5F55\u4EE5\u4E3B\u4F53ID\u5173\u8054\uFF0C\u5220\u9664\u4E0D\u4F1A\u7EA7\u8054\u79FB\u9664\u4E1A\u52A1\u8BB0\u5F55\u3002"), h2("ul", null, selected.history.map((row) => h2("li", { key: row.kind + row.id }, row.title + " \xB7 " + row.kind + " \xB7 " + (historyNames[row.status] || row.status))))) : h2("p", { className: "client-muted" }, "\u6682\u65E0\u4EE5\u4E3B\u4F53ID\u5173\u8054\u7684\u6848\u6E90\u3001\u54A8\u8BE2\u6216\u975E\u8BC9\u8BB0\u5F55\u3002"),
+    selected.legacyCandidates.length ? h2("div", null, h2("p", { className: "client-muted" }, "\u53E6\u6709 " + selected.legacyCandidates.length + " \u6761\u5019\u9009\uFF1A\u4EC5\u5386\u53F2\u540D\u79F0\u5339\u914D\uFF0C\u672A\u786E\u8BA4\u540C\u4E00\u4E3B\u4F53\uFF0C\u4E0D\u4F5C\u4E3A\u5220\u9664\u963B\u65AD\u3002")) : null,
+    h2("p", { className: "client-muted" }, "\u670D\u52A1\u7AEF\u4ECD\u6709\u5173\u8054\u65F6\u5220\u9664\u5C06\u88AB 409 \u62D2\u7EDD\u5E76\u539F\u6837\u663E\u793A\u539F\u56E0\u3002"),
+    button("\u4ECD\u8981\u5220\u9664", () => run(async () => {
+      await api("/clients/delete", { id: selected.client.id });
+      setSelected(null);
+      setDeleting(false);
+      await refresh();
+      setNotice("\u5F53\u4E8B\u4EBA\u6863\u6848\u5DF2\u5220\u9664");
+    }), busy),
+    button("\u53D6\u6D88\u5220\u9664\u5F53\u4E8B\u4EBA", () => setDeleting(false), busy)
+  );
   return h2(
     "section",
     { "data-client-profiles": true, style: { padding: 24, height: "100%", overflow: "auto", color: color.text, background: color.background, fontSize: 13 } },
@@ -31015,7 +31103,7 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
     conflict ? h2(ConflictApplication, { initialClientId: selected?.client.id, initialCheckId: conflictId, roles: meta.roles, onBack: () => setConflict(false) }) : form ? h2("form", { onSubmit: (e) => {
       e.preventDefault();
       save();
-    }, style: { maxWidth: 1100 } }, h2("h2", null, form.id ? "\u7F16\u8F91\u5F53\u4E8B\u4EBA\u6863\u6848" : "\u65B0\u5EFA\u5F53\u4E8B\u4EBA\u6863\u6848"), h2("div", { className: "client-fields" }, h2("label", null, "\u59D3\u540D\u6216\u540D\u79F0", h2("input", { "aria-label": "\u59D3\u540D\u6216\u540D\u79F0", required: true, value: form.name, onChange: (e) => setForm({ ...form, name: e.target.value }) })), ...meta.fields.map((field) => h2("label", { key: field.key }, field.label, field.options ? h2("select", { "aria-label": field.label, value: form.profile[field.key], onChange: (e) => setForm({ ...form, profile: { ...form.profile, [field.key]: e.target.value } }) }, Object.entries(field.options).map(([value, label]) => h2("option", { key: value, value }, label))) : h2("input", { "aria-label": field.label, value: form.profile[field.key], onChange: (e) => setForm({ ...form, profile: { ...form.profile, [field.key]: e.target.value } }) }))), h2("label", null, "\u5176\u4ED6\u8054\u7CFB\u65B9\u5F0F", h2("input", { "aria-label": "\u5176\u4ED6\u8054\u7CFB\u65B9\u5F0F", value: form.contact || "", onChange: (e) => setForm({ ...form, contact: e.target.value }) })), h2("label", null, "\u5F53\u4E8B\u4EBA\u5907\u6CE8", h2("textarea", { "aria-label": "\u5F53\u4E8B\u4EBA\u5907\u6CE8", rows: 3, value: form.note || "", onChange: (e) => setForm({ ...form, note: e.target.value }) }))), h2("p", { className: "client-muted" }, "\u672A\u767B\u8BB0\u5B57\u6BB5\u53EF\u5982\u5B9E\u7559\u7A7A\u3002\u540C\u540D\u6863\u6848\u5206\u522B\u4FDD\u5B58\u4E3B\u4F53ID\uFF0C\u4E0D\u81EA\u52A8\u5408\u5E76\u3002\u6848\u4EF6\u8EAB\u4EFD\u5728\u5173\u8054\u65F6\u5355\u72EC\u767B\u8BB0\u3002"), h2("div", { className: "client-actions", style: { marginTop: 20 } }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u5F53\u4E8B\u4EBA\u6863\u6848"), button("\u53D6\u6D88\u5F53\u4E8B\u4EBA\u7F16\u8F91", () => {
+    }, style: { maxWidth: 1100 } }, h2("h2", null, form.id ? "\u7F16\u8F91\u5F53\u4E8B\u4EBA\u6863\u6848" : "\u65B0\u5EFA\u5F53\u4E8B\u4EBA\u6863\u6848"), h2("div", { className: "client-fields" }, h2("label", null, "\u59D3\u540D\u6216\u540D\u79F0", h2("input", { "aria-label": "\u59D3\u540D\u6216\u540D\u79F0", required: true, value: form.name, onChange: (e) => setForm({ ...form, name: e.target.value }) })), ...meta.fields.map((field) => h2("label", { key: field.key }, field.label, field.options ? h2("select", { "aria-label": field.label, value: form.profile[field.key], onChange: (e) => setForm({ ...form, profile: { ...form.profile, [field.key]: e.target.value } }) }, Object.entries(field.options).map(([value, label]) => h2("option", { key: value, value }, label))) : h2("input", { "aria-label": field.label, value: form.profile[field.key], onChange: (e) => setForm({ ...form, profile: { ...form.profile, [field.key]: e.target.value } }) }))), h2("label", null, "\u5176\u4ED6\u8054\u7CFB\u65B9\u5F0F", h2("input", { "aria-label": "\u5176\u4ED6\u8054\u7CFB\u65B9\u5F0F", value: form.contact || "", onChange: (e) => setForm({ ...form, contact: e.target.value }), onBlur: (e) => checkContactEmail(e.target.value) }), emailHint && h2("span", { role: "note", style: { color: "#8a6d3b", fontWeight: 600 } }, "\u5DF2\u5B58\u5728\u540C\u90AE\u7BB1\u6863\u6848\uFF1A" + emailHint.name + "\uFF08" + emailHint.id.slice(-6) + " \u5C3E\u53F7\uFF09")), h2("label", null, "\u5F53\u4E8B\u4EBA\u5907\u6CE8", h2("textarea", { "aria-label": "\u5F53\u4E8B\u4EBA\u5907\u6CE8", rows: 3, value: form.note || "", onChange: (e) => setForm({ ...form, note: e.target.value }) }))), renderParsePreview(), h2("p", { className: "client-muted" }, "\u672A\u767B\u8BB0\u5B57\u6BB5\u53EF\u5982\u5B9E\u7559\u7A7A\u3002\u540C\u540D\u6863\u6848\u5206\u522B\u4FDD\u5B58\u4E3B\u4F53ID\uFF0C\u4E0D\u81EA\u52A8\u5408\u5E76\u3002\u6848\u4EF6\u8EAB\u4EFD\u5728\u5173\u8054\u65F6\u5355\u72EC\u767B\u8BB0\u3002"), h2("div", { className: "client-actions", style: { marginTop: 20 } }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u5F53\u4E8B\u4EBA\u6863\u6848"), button("\u53D6\u6D88\u5F53\u4E8B\u4EBA\u7F16\u8F91", () => {
       setForm(null);
       setNotice("\u5DF2\u53D6\u6D88\uFF0C\u672C\u6B21\u7F16\u8F91\u672A\u4FDD\u5B58");
     }, busy))) : selected ? h2(
@@ -31025,16 +31113,13 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
         setSelected(null);
         setLink(null);
         setDeleting(false);
-      }, busy), button("\u7F16\u8F91\u5F53\u4E8B\u4EBA\u6863\u6848", () => edit(selected.client), busy), button("\u5220\u9664\u5F53\u4E8B\u4EBA\u6863\u6848", () => setDeleting(true), busy)),
+      }, busy), button("\u7F16\u8F91\u5F53\u4E8B\u4EBA\u6863\u6848", () => edit(selected.client), busy), button("\u5220\u9664\u5F53\u4E8B\u4EBA\u6863\u6848", () => run(async () => {
+        setSelected(await api("/clients/profile?id=" + encodeURIComponent(selected.client.id)));
+        setDeleting(true);
+      }), busy)),
       h2("h2", null, selected.client.name),
       h2("p", { className: "client-muted" }, "\u4E3B\u4F53ID\uFF1A" + selected.client.id),
-      deleting && h2("div", { role: "group", "aria-label": "\u786E\u8BA4\u5220\u9664\u5F53\u4E8B\u4EBA", style: { padding: 12, border: "1px solid var(--ds-border)", marginBottom: 16 } }, h2("p", null, "\u5220\u9664\u8FD9\u4EFD\u6863\u6848\uFF1F\u4ECD\u88AB\u6848\u4EF6\u6216\u4E1A\u52A1\u8BB0\u5F55\u5F15\u7528\u65F6\u4F1A\u4FDD\u7559\u6863\u6848\u5E76\u8BF4\u660E\u539F\u56E0\u3002"), button("\u786E\u8BA4\u5220\u9664\u6B64\u6863\u6848", () => run(async () => {
-        await api("/clients/delete", { id: selected.client.id });
-        setSelected(null);
-        setDeleting(false);
-        await refresh();
-        setNotice("\u5F53\u4E8B\u4EBA\u6863\u6848\u5DF2\u5220\u9664");
-      }), busy), button("\u53D6\u6D88\u5220\u9664\u5F53\u4E8B\u4EBA", () => setDeleting(false), busy)),
+      renderDeleteConfirm(),
       h2("div", { className: "client-fields" }, meta.fields.map((field) => h2("div", { key: field.key, style: { padding: "7px 0", borderBottom: "1px solid var(--ds-border)" } }, h2("span", { className: "client-muted" }, field.label + "\uFF1A"), profileLabel(field.key, selected.client.profile[field.key]))), h2("div", null, "\u5176\u4ED6\u8054\u7CFB\u65B9\u5F0F\uFF1A" + (selected.client.contact || "\u672A\u767B\u8BB0")), h2("div", null, "\u5907\u6CE8\uFF1A" + (selected.client.note || "\u672A\u767B\u8BB0"))),
       h2("div", { className: "client-actions", style: { marginTop: 24 } }, h2("h2", null, "\u5DF2\u786E\u8BA4\u5173\u8054\u6848\u4EF6"), button("\u5173\u8054\u65E2\u6709\u6848\u4EF6", () => setLink({ caseId: "", role: "" }), busy)),
       link && h2("form", { onSubmit: (e) => {

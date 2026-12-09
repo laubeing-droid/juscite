@@ -43,6 +43,12 @@
  * 模型工具零新增：cases 域三工具（list_cases/get_case/check_party_conflict）
  * 仍在 runtime firstparty 面（执行路径重锚 plugin-api 分派行）。
  *
+ * 来源：产品仓 juscite plugins/dsh-engine/cases/registry.js（absorb 副本基线，自家代码 modify_existing）；
+ * P13-W18 改了什么：mountRegistryFace 内新增局部 normalizeEmailHint/contactDuplicateHit/
+ * contactDuplicateError，并在 /clients POST 与 /clients/update 分支 clients.create/update
+ * 调用前插入邮箱重复 409 闸（contact_duplicate_hint，不去点不自动合并）；/clients/delete、
+ * /clients/cases 与其余路由不改。
+ *
  * @module juscite-registry
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -1627,6 +1633,22 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     }
   }
   const q = (request, key) => new URL(request.url).searchParams.get(key)
+  // P13-W18（C101 保留薄行为）邮箱重复提示闸：保守归一化=仅去首尾空白+统一小写，
+  // 不去点、不把邮箱当主体 ID、不自动合并（沿用 fullToHalf 的保守变换口径）。
+  // 与 contacts.js 同一定义两处各自局部定义（不新增共享模块）。全表扫描 client，
+  // 命中他档即 409 contact_duplicate_hint（携带 existingId）。
+  const normalizeEmailHint = (value) => { const text = String(value || '').trim().toLowerCase(); return text.includes('@') ? text : '' }
+  const contactDuplicateHit = (normalized, excludeId) => {
+    if (!normalized) return undefined
+    return clients.db.prepare('SELECT id,name,contact FROM client').all()
+      .find((row) => normalizeEmailHint(row.contact) === normalized && row.id !== excludeId)
+  }
+  const contactDuplicateError = (hit) => new NamedApiError(
+    'contact_duplicate_hint',
+    `已存在使用同一邮箱（忽略大小写与首尾空白）的档案：${hit.name}（${hit.id}）；请核对后选择该档案或改用其他联系方式，未自动合并。`,
+    409,
+    { existingId: hit.id },
+  )
   const requireCase = (caseId) => {
     const id = assertSafeCaseId(caseId)
     if (!cases.get(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
@@ -2019,6 +2041,11 @@ export function mountRegistryFace(ctx, config, deps = {}) {
           throw new NamedApiError('validation_error', `client ${key} must be a string`)
         }
       }
+      // P13-W18 邮箱重复闸（新建）：大小写/首尾空白变体命中他档 → 409 提示未自动合并
+      if (typeof b.contact === 'string' && b.contact.includes('@')) {
+        const hit = contactDuplicateHit(normalizeEmailHint(b.contact), undefined)
+        if (hit) throw contactDuplicateError(hit)
+      }
       return clients.create({
         name: b.name,
         ...(b.profile!==undefined?{profile:validateClientProfile(b.profile)}:{}),
@@ -2044,6 +2071,11 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       if (b[key] !== undefined && b[key] !== null && typeof b[key] !== 'string') {
         throw new NamedApiError('validation_error', `client ${key} must be a string`)
       }
+    }
+    // P13-W18 邮箱重复闸（修改）：同规则，excludeId=本档案自身 id
+    if (typeof b.contact === 'string' && b.contact.includes('@')) {
+      const hit = contactDuplicateHit(normalizeEmailHint(b.contact), b.id)
+      if (hit) throw contactDuplicateError(hit)
     }
     const updated = clients.update(b.id, {
       ...(b.profile!==undefined?{profile:validateClientProfile(b.profile)}:{}),

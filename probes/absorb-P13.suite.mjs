@@ -396,3 +396,157 @@ section('P13-W29', 'MCP 中心薄补：受限本机服务端、封闭启动环�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// P13-W18 当事人档案薄补：文本解析预览（不落库）、删除阻断预检、邮箱重复提示（C101 负向裁定并包）。
+// 合成输入：隔离 dataDir；预置甲（contact='  USER@Example.COM '）与乙（机构含统一社会信用代码）；
+// 解析文本=自然人块（18 位数字残缺证号）+ 机构块（完整统一社会信用代码）+ 一块无主体名标签的地址块。
+section('P13-W18', '当事人档案薄补：文本解析预览、删除阻断预检、邮箱重复提示（负向裁定并包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' });
+  try {
+    const CLIENTS = '/clients';
+    const profilesTotal = async () => (await rig.api(CLIENTS + '/profiles?page=1&pageSize=200')).total;
+
+    // ---- 合成预置：甲（邮箱大小写+首尾空白变体原文）、乙（机构含统一社会信用代码）----
+    const jia = await rig.api(CLIENTS, { name: '甲某', contact: '  USER@Example.COM ', profile: { entityType: 'person', category: 'litigation' } });
+    const yi = await rig.api(CLIENTS, { name: '合成既有机构', contact: '0592-000000', profile: { entityType: 'organization', category: 'institution', creditCode: '91350000M000100Y43' } });
+    assert.ok(jia.id && yi.id && jia.id !== yi.id, `预置两档案落库（甲=${jia.id} 乙=${yi.id}）`);
+    const baseline = await profilesTotal();
+
+    // ---- 负向（C101 管理员字段不改变权限/无新字段入口）：meta 档案字段无注册/OTP/租户/管理员键 ----
+    const meta = await rig.api(CLIENTS + '/meta');
+    assert.ok(!meta.fields.some((f) => /\badmin\b|\botp\b|\bregister\b|\btenant\b/i.test(f.key)), `meta 档案字段无注册/OTP/租户/管理员新增键（${meta.fields.map((f) => f.key).join(',')}）`);
+
+    // ---- 预期① 文本解析预览：两候选（自然人 id_number 残缺证号原样、机构 credit_code）+ unparsed 一条；零 INSERT ----
+    const parseText = [
+      '姓名：自然人张三',
+      '电话：13800000002',
+      '证件号：110101199001011234',
+      '地址：合成市合成区合成路2号',
+      '',
+      '名称：合成测试有限公司',
+      '证件号：91350000M000100Y43',
+      '地址：合成市合成区合成路3号',
+      '',
+      '地址：合成市合成区无主体名块4号',
+    ].join('\n');
+    const preview = await rig.request(CLIENTS + '/parse-preview', { text: parseText });
+    assert.equal(preview.status, 200, `解析预览成功（got ${preview.status} ${JSON.stringify(preview.body).slice(0, 160)}）`);
+    const pv = preview.body;
+    assert.equal(pv.count, 2, `解析返回两候选（count=${pv.count}）且 unparsed 一条（${(pv.unparsed || []).length}）`);
+    assert.equal(pv.unparsed.length, 1, `无主体名标签块整块计入 unparsed 原文（${JSON.stringify(pv.unparsed)}）`);
+    const person = pv.candidates.find((c) => c.name === '自然人张三');
+    const org = pv.candidates.find((c) => c.name === '合成测试有限公司');
+    assert.ok(person && person.idType === 'id_number' && person.idNumber === '110101199001011234' && person.entityType === 'person', `自然人候选 id_number 且残缺证号保持原样不校验补全（${JSON.stringify(person)}）`);
+    assert.ok(org && org.idType === 'credit_code' && org.idNumber === '91350000M000100Y43' && org.entityType === 'organization', `机构候选 credit_code + entityType=organization（${JSON.stringify(org)}）`);
+    assert.equal(await profilesTotal(), baseline, `解析全程零 INSERT：刷新后档案总数不变（${baseline}）`);
+    // 候选为空照常返回空数组（只有无主体名标签块）
+    const emptyPreview = await rig.request(CLIENTS + '/parse-preview', { text: '地址：合成市合成区孤立块5号' });
+    assert.ok(emptyPreview.status === 200 && Array.isArray(emptyPreview.body.candidates) && emptyPreview.body.candidates.length === 0 && emptyPreview.body.unparsed.length === 1, `候选为空照常返回空数组不算错误（${JSON.stringify(emptyPreview.body).slice(0, 120)}）`);
+
+    // ---- 预期② 确认保存（模拟勾选两候选填入新建表单后逐条保存）：稳定 ID 落库；残缺证号原样；未勾选第三块不产生档案 ----
+    const bing = await rig.api(CLIENTS, { name: person.name, contact: person.phone, profile: { entityType: 'person', category: 'litigation', nationality: 'china', idType: '身份证', idNumber: person.idNumber, phone: person.phone, address: person.address } });
+    const ding = await rig.api(CLIENTS, { name: org.name, contact: '', profile: { entityType: 'organization', category: 'other', creditCode: org.idNumber, address: org.address } });
+    assert.ok(bing.id.startsWith('client_') && ding.id.startsWith('client_'), `候选保存以稳定 ID 落库（丙=${bing.id} 丁=${ding.id}）`);
+    const bingRead = await rig.api(CLIENTS + '/profile?id=' + encodeURIComponent(bing.id));
+    assert.equal(bingRead.client.profile.idNumber, '110101199001011234', `残缺证号保存后原样回读不校验补全（${bingRead.client.profile.idNumber}）`);
+    assert.equal(await profilesTotal(), baseline + 2, `只保存勾选的两候选：总数恰 +2，未勾选候选/unparsed 不产生档案（${await profilesTotal()}）`);
+
+    // ---- 预期③ 变体邮箱创建被拒：409 contact_duplicate_hint + existingId=甲；甲 contact 原文未改写；无部分写入 ----
+    const variant = await rig.request(CLIENTS, { name: '丙某变体', contact: 'user@example.com' });
+    assert.ok(variant.status === 409 && variant.body.code === 'contact_duplicate_hint' && variant.body.existingId === jia.id, `大小写/空白变体创建被拒 409 contact_duplicate_hint 且 existingId=甲（got ${variant.status} ${JSON.stringify(variant.body).slice(0, 200)}）`);
+    const jiaAfter = await rig.api(CLIENTS + '/profile?id=' + encodeURIComponent(jia.id));
+    assert.equal(jiaAfter.client.contact, '  USER@Example.COM ', `甲档案 contact 保持原文未改写存储值（${JSON.stringify(jiaAfter.client.contact)}）`);
+    const noPartial = await rig.request(CLIENTS + '/profiles?page=1&pageSize=200&q=' + encodeURIComponent('丙某变体'));
+    assert.equal(noPartial.body.total, 0, `服务端拒后无部分写入（查无「丙某变体」，total=${noPartial.body.total}）`);
+
+    // ---- 预期④（C101）email-check：变体标明已存在；excludeId 自身不报；带点变体不误并 ----
+    const check = await rig.request(CLIENTS + '/email-check', { contact: 'User@Example.com' });
+    assert.ok(check.status === 200 && check.body.normalized === 'user@example.com' && check.body.duplicate && check.body.duplicate.id === jia.id, `email-check 变体标明已存在档案（${JSON.stringify(check.body)}）`);
+    const checkSelf = await rig.request(CLIENTS + '/email-check', { contact: 'USER@example.com', excludeId: jia.id });
+    assert.ok(checkSelf.status === 200 && checkSelf.body.duplicate === null, `excludeId=甲 时自身不报重复（${JSON.stringify(checkSelf.body)}）`);
+    const checkDotted = await rig.request(CLIENTS + '/email-check', { contact: 'u.ser@example.com' });
+    assert.ok(checkDotted.status === 200 && checkDotted.body.duplicate === null, `带点变体不误并（normalized=${checkDotted.body.normalized} duplicate=null）`);
+    const dotted = await rig.api(CLIENTS, { name: '丁某带点', contact: 'u.ser@example.com', profile: { entityType: 'person', category: 'other' } });
+    assert.ok(dotted.id, `带点变体 u.ser@example.com 创建成功不去点（${dotted.id}）`);
+    const checkDottedAfter = await rig.request(CLIENTS + '/email-check', { contact: 'U.SER@example.com ' });
+    assert.ok(checkDottedAfter.body.duplicate && checkDottedAfter.body.duplicate.id === dotted.id, `带点档案建立后同变体可被标明（${JSON.stringify(checkDottedAfter.body.duplicate)}）`);
+
+    // ---- update 分支同规则闸 + K0545 CAS 回归 ----
+    const updConflict = await rig.request(CLIENTS + '/update', { id: yi.id, contact: 'User@Example.COM', expectedRevision: yi.revision });
+    assert.ok(updConflict.status === 409 && updConflict.body.code === 'contact_duplicate_hint' && updConflict.body.existingId === jia.id, `修改档案命中他档邮箱同样 409（got ${updConflict.status} ${JSON.stringify(updConflict.body).slice(0, 160)}）`);
+    const updSelf = await rig.request(CLIENTS + '/update', { id: jia.id, contact: ' USER@example.com ', expectedRevision: jia.revision });
+    assert.equal(updSelf.status, 200, `档案自身更新同邮箱（excludeId=自身）放行（got ${updSelf.status}）`);
+    const casClash = await rig.request(CLIENTS + '/update', { id: jia.id, contact: ' USER@example.com ', expectedRevision: jia.revision });
+    assert.ok(casClash.status === 409 && casClash.body.code === 'revision_conflict', `K0545 回归：过期版本号修改被 409 revision_conflict（got ${casClash.status} ${casClash.body.code}）`);
+
+    // ---- 必补：并发互斥——两窗同时对同一变体邮箱提交仅一窗成功 ----
+    const [winA, winB] = await Promise.all([
+      rig.request(CLIENTS, { name: '并发窗一', contact: 'Sync@Example.com' }),
+      rig.request(CLIENTS, { name: '并发窗二', contact: ' sync@example.com ' }),
+    ]);
+    assert.deepEqual([winA.status, winB.status].sort(), [200, 409], `并发两窗同变体邮箱恰一窗成功一窗 409（got ${winA.status}/${winB.status}）`);
+
+    // ---- 预期⑤ 删除链：详情三区（K0188）→ 关联时 409 原样 → 解绑后删除成功 → 同名主体不串删 ----
+    const caseE1 = await rig.api('/cases', { title: '合成案件E1' });
+    const linked = await rig.request(CLIENTS + '/link', { clientId: jia.id, caseId: caseE1.id, role: 'CLIENT' });
+    assert.equal(linked.status, 200, `甲关联案件E1（${JSON.stringify(linked.body).slice(0, 120)}）`);
+    const detail = await rig.api(CLIENTS + '/profile?id=' + encodeURIComponent(jia.id));
+    assert.ok(Array.isArray(detail.links) && detail.links.length === 1 && detail.links[0].partyId && detail.links[0].case.id === caseE1.id
+      && Array.isArray(detail.legacyCandidates) && Array.isArray(detail.history), `K0188 回归：360 详情三区可读且 links 带真实关联 ID（links=${detail.links.length} legacy=${detail.legacyCandidates.length} history=${detail.history.length}）`);
+    const delBlocked = await rig.request(CLIENTS + '/delete', { id: jia.id });
+    assert.ok(delBlocked.status === 409 && delBlocked.body.code === 'conflict' && /案件以主体ID关联/.test(delBlocked.body.message), `服务端仍有关联时 409 原样显示（${delBlocked.status} ${JSON.stringify(delBlocked.body.message)}）`);
+    const unbind = await rig.request('/parties/delete', { caseId: caseE1.id, partyId: detail.links[0].partyId });
+    assert.equal(unbind.status, 200, `解绑案件关联（${JSON.stringify(unbind.body).slice(0, 120)}）`);
+    const delOk = await rig.request(CLIENTS + '/delete', { id: jia.id });
+    assert.ok(delOk.status === 200 && delOk.body.deleted === true, `解绑后删除成功（${delOk.status} ${JSON.stringify(delOk.body)}）`);
+    const afterDelete = await rig.request(CLIENTS + '/profiles?page=1&pageSize=200&q=' + encodeURIComponent('甲某'));
+    assert.equal(afterDelete.body.total, 0, `删除后刷新无甲档案（total=${afterDelete.body.total}）`);
+    const twinA = await rig.api(CLIENTS, { name: '同名主体', contact: '', profile: { entityType: 'person', category: 'other' } });
+    const twinB = await rig.api(CLIENTS, { name: '同名主体', contact: '', profile: { entityType: 'person', category: 'other' } });
+    await rig.request(CLIENTS + '/delete', { id: twinA.id });
+    const twinBRead = await rig.request(CLIENTS + '/profile?id=' + encodeURIComponent(twinB.id));
+    assert.ok(twinBRead.status === 200 && twinBRead.body.client.id === twinB.id && twinB.id !== twinA.id, `K0351 回归：同名两主体独立稳定 ID，删除其一不串删（A=${twinA.id} B=${twinBRead.body.client.id}）`);
+
+    // ---- 必补：超过 20000 字符解析请求 400；abort 后无副作用 ----
+    const tooLong = await rig.request(CLIENTS + '/parse-preview', { text: '姓名：超长\n' + 'x'.repeat(20010) });
+    assert.ok(tooLong.status === 400 && tooLong.body.code === 'validation_error' && tooLong.body.message.includes('20000'), `超 20000 字符解析请求 400 具名拒绝（${tooLong.status} ${JSON.stringify(tooLong.body.message)}）`);
+    const beforeAbort = await profilesTotal();
+    const aborter = new AbortController();
+    aborter.abort();
+    await assert.rejects(
+      () => fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/clients/parse-preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '姓名：中断测试' }), signal: aborter.signal }),
+      (error) => error && /abort/i.test(String(error.name || error.message)),
+      '取消的解析请求按 AbortError 拒绝',
+    );
+    assert.equal(await profilesTotal(), beforeAbort, `解析请求 abort 后无副作用（总数仍 ${beforeAbort}）`);
+
+    // ---- 负向（C101）：全程零注册/OTP/租户/角色路由入口；离线（隔离环境无外部服务）解析与档案编辑不受阻 ----
+    for (const path of ['/api/juscite-cases/clients/register', '/api/juscite-cases/clients/otp', '/api/juscite-cases/clients/tenant', '/api/juscite-cases/clients/roles', '/api/juscite-cases/clients/parse-preview/confirm']) {
+      assert.equal(rig.host.connectionFetchResolve(path), undefined, `不存在的注册/OTP/租户/角色入口：${path} 无路由`);
+    }
+    const contactsSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/contacts.js'), 'utf8');
+    assert.ok(!/\bregister\b|\botp\b|\btenant\b/i.test(contactsSource.replace(/fetch\.register/g, '')), `contacts.js 无注册/OTP/租户代码入口（C101 裁定不做）`);
+    // 离线：本探针隔离环境（无任何外部模型/网络依赖）内解析预览、档案创建、修改、删除已全部成功=离线可用的事实断言。
+    const offlineCheck = await rig.request(CLIENTS + '/parse-preview', { text: '名称：离线测试中心（合成）' });
+    assert.ok(offlineCheck.status === 200 && offlineCheck.body.candidates[0].entityType === 'organization', `隔离（离线）环境解析与档案编辑不受阻（${JSON.stringify(offlineCheck.body.candidates[0])}）`);
+
+    // ---- K0050/K0356 轻量路由回归（完整呈现由现有套件/整组回归覆盖）----
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-cases/conflicts') && rig.host.connectionFetchResolve('/api/juscite-cases/conflicts/records'), `K0050 回归：利冲检索/记录路由在（现判定核呈现面）`);
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-cases/cases'), 'K0356 回归：案件工作台路由在（7 页面 sidebar 主体）');
+
+    // ---- 必补：重启恢复——新建档案重启后回读 ID 与关联不变（K0351）----
+    const bingBefore = await rig.api(CLIENTS + '/profile?id=' + encodeURIComponent(bing.id));
+    await rig.reopen();
+    const bingAfter = await rig.api(CLIENTS + '/profile?id=' + encodeURIComponent(bing.id));
+    assert.deepEqual(
+      { id: bingAfter.client.id, name: bingAfter.client.name, profile: bingAfter.client.profile, revision: bingAfter.client.revision, links: bingAfter.links.map((l) => l.partyId) },
+      { id: bingBefore.client.id, name: bingBefore.client.name, profile: bingBefore.client.profile, revision: bingBefore.client.revision, links: bingBefore.links.map((l) => l.partyId) },
+      `重启恢复：档案 ID/资料/版本/关联与离开前一致（${bingAfter.client.id}）`);
+  } finally {
+    await rig.close();
+  }
+});

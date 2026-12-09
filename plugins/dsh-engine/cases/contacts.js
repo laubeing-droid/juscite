@@ -1,4 +1,9 @@
-/** Full profiles extend client; case links extend case_parties. Names never merge identities. */
+/** Full profiles extend client; case links extend case_parties. Names never merge identities.
+ * 来源：产品仓 juscite plugins/dsh-engine/cases/contacts.js（absorb 副本基线，自家代码 modify_existing）；
+ * P13-W18 改了什么：新增 POST /clients/parse-preview（文本解析预览，纯函数不落库）与
+ * POST /clients/email-check（邮箱归一化重复提示）两个 route，及内部纯函数
+ * parsePartyBlocks/idTypeOf/entityTypeOf/normalizeEmailHint/usedByOtherEmail；不改 export/CSV 与筛选逻辑。
+ */
 import {NamedApiError} from './index.js'
 import {CLIENT_PROFILE_FIELDS,ROLE_LABEL,ROLES} from './registry.js'
 const invalid=message=>new NamedApiError('validation_error',message,400)
@@ -51,5 +56,46 @@ export function mountContacts(ctx,{cases,clients}) {
     const cell=value=>{let text=String(value??'');if(/^[=+\-@\t\r]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"'}
     const body=format==='json'?JSON.stringify(records,null,2):'\ufeff'+[header,...records.map(row=>[row.id,row.name,row.contact,row.note,...CLIENT_PROFILE_FIELDS.map(field=>row.profile[field.key]??''),row.revision,new Date(row.createdAt).toISOString(),new Date(row.updatedAt).toISOString()])].map(row=>row.map(cell).join(',')).join('\r\n')
     return{filename:'当事人档案.'+format,contentType:format==='csv'?'text/csv;charset=utf-8':'application/json;charset=utf-8',base64:Buffer.from(body,'utf8').toString('base64'),count:records.length,format}
+  })
+  // P13-W18（K0177）文本解析预览：纯函数、不落库、不调模型；残缺字段不补造不猜测。
+  const parsePartyBlocks=text=>String(text).split(/\n\s*\n/).map(block=>block.trim()).filter(Boolean).map(block=>{
+    const fields={}
+    for(const line of block.split(/\r?\n/)){
+      const match=/^(姓名|名称|电话|证件号|地址)\s*[:：]\s*(.*)$/.exec(line.trim())
+      if(!match)continue
+      const key={姓名:'name',名称:'name',电话:'phone',证件号:'idNumber',地址:'address'}[match[1]]
+      if(fields[key]===undefined||fields[key]==='')fields[key]=match[2].trim()
+    }
+    return{block,fields}
+  })
+  const idTypeOf=value=>{
+    if(/^\d{17}[\dXx]$/.test(value)||/^\d{18}$/.test(value)||/^\d{15}$/.test(value))return'id_number'
+    if(/^\d{15}[0-9A-Z]{2}$/.test(value)||/^[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}$/.test(value))return'credit_code'
+    return''
+  }
+  const entityTypeOf=name=>/公司|合伙|厂|中心|事务所/.test(name)?'organization':/公民|个人|自然人/.test(name)?'person':'unknown'
+  route('parse-preview',['POST'],async request=>{
+    let input;try{input=await request.json()}catch(error){if(error instanceof SyntaxError)throw invalid('JSON请求格式错误');throw error}
+    if(!input||typeof input!=='object'||typeof input.text!=='string'||!input.text.trim()||input.text.length>20000)throw invalid('解析文本须为不超过20000字符的文本')
+    const candidates=[],unparsed=[]
+    for(const {block,fields} of parsePartyBlocks(input.text)){
+      if(fields.name===undefined){unparsed.push(block);continue}
+      const idNumber=fields.idNumber||''
+      candidates.push({name:fields.name,phone:fields.phone||'',idNumber,idType:idNumber?idTypeOf(idNumber):'',address:fields.address||'',entityType:entityTypeOf(fields.name)})
+    }
+    return{candidates,unparsed,count:candidates.length}
+  })
+  // P13-W18（C101 保留薄行为）邮箱重复提示：仅去首尾空白+统一小写，不去点、不把邮箱当主体 ID。
+  const normalizeEmailHint=value=>{const text=String(value||'').trim().toLowerCase();return text.includes('@')?text:''}
+  const usedByOtherEmail=(normalized,excludeId)=>{
+    if(!normalized)return null
+    return clients.db.prepare('SELECT id,name,contact FROM client').all().map(row=>normalizeEmailHint(row.contact)===normalized&&row.id!==excludeId?{id:row.id,name:row.name}:null).find(Boolean)||null
+  }
+  route('email-check',['POST'],async request=>{
+    let input;try{input=await request.json()}catch(error){if(error instanceof SyntaxError)throw invalid('JSON请求格式错误');throw error}
+    if(!input||typeof input!=='object'||typeof input.contact!=='string')throw invalid('联系方式须为文本')
+    if(input.excludeId!==undefined&&input.excludeId!==null&&typeof input.excludeId!=='string')throw invalid('主体ID须为文本')
+    const normalized=normalizeEmailHint(input.contact)
+    return{normalized,duplicate:usedByOtherEmail(normalized,input.excludeId)}
   })
 }
