@@ -95,16 +95,27 @@ class LDIRBuilder:
                 page_number=1,
                 blocks=blocks,
             ))
+        else:
+            # 纯文本/DOCX 只有 text：补一个无坐标的一页文本块（不虚造 bbox/页尺寸）
+            text = (getattr(ocr_output, 'text', '') or '').strip()
+            if text:
+                pages.append(LDIRPage(
+                    page_number=1,
+                    blocks=[LDIRBlock(block_id="b000", type="paragraph", text=text)],
+                ))
 
+        structured_parser = getattr(ocr_output, 'structured_json', None) or {}
+        fallback_parser = {
+            "engine": getattr(ocr_output, 'engine', 'unknown'),
+            "version": getattr(ocr_output, 'engine_version', 'unknown'),
+        }
         return LDIRDocument(
             doc_id=doc_id,
             source_file=source_file,
             source_hash=source_hash,
             created_at=datetime.now().isoformat(),
-            parser=parser_info or {
-                "engine": getattr(ocr_output, 'engine', 'unknown'),
-                "version": getattr(ocr_output, 'engine_version', 'unknown'),
-            },
+            # parser metadata 沿实际 structured_json.parser，缺省用 OCR 实际引擎
+            parser=parser_info or dict(structured_parser.get("parser") or fallback_parser),
             pages=pages,
             metadata={
                 "ocr_confidence": getattr(ocr_output, 'confidence', 0.0),
@@ -139,6 +150,13 @@ class LDIRBuilder:
             pages=pages,
         )
 
+    @staticmethod
+    def _bbox_json(bbox: List[float]) -> Optional[List[float]]:
+        """schema 规定有 bbox 须 4 项：未知坐标省略该字段，不输出 []。"""
+        if len(bbox) == 4:
+            return [float(v) for v in bbox]
+        return None
+
     def to_json(self, ldir_doc: LDIRDocument) -> str:
         """序列化为 JSON 字符串"""
         data = {
@@ -150,24 +168,24 @@ class LDIRBuilder:
             "pages": [
                 {
                     "page_number": p.page_number,
-                    "width": p.width,
-                    "height": p.height,
+                    # 无尺寸数据（text-only）时省略，不虚造 0 尺寸
+                    **({"width": p.width, "height": p.height} if p.width and p.height else {}),
                     "blocks": [
                         {
                             "block_id": b.block_id,
                             "type": b.type,
                             "text": b.text,
-                            "bbox": b.bbox,
-                            "confidence": b.confidence,
+                            **({"bbox": bbox} if (bbox := self._bbox_json(b.bbox)) is not None else {}),
+                            **({"confidence": b.confidence} if b.confidence else {}),
                             "spans": [
                                 {
                                     "span_id": s.span_id,
                                     "text": s.text,
                                     "start": s.start,
                                     "end": s.end,
-                                    "bbox": s.bbox,
+                                    **({"bbox": bbox} if (bbox := self._bbox_json(s.bbox)) is not None else {}),
                                     "entity_type": s.entity_type,
-                                    "confidence": s.confidence,
+                                    **({"confidence": s.confidence} if s.confidence else {}),
                                 }
                                 for s in b.spans
                             ],

@@ -257,6 +257,9 @@ function DocsPage({ onAskAgent } = {}) {
   const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef("0"), openSequence = useRef(0);
   const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null);
   const stageInput = useRef();
+  const [ocrEngines, setOcrEngines] = useState(null), [ocrJobs, setOcrJobs] = useState([]), [ocrPaths, setOcrPaths] = useState([]), [ocrMode, setOcrMode] = useState("pipeline");
+  const [doclingReport, setDoclingReport] = useState(null);
+  const ocrInput = useRef(), doclingInput = useRef(), runningOcr = useRef(/* @__PURE__ */ new Set());
   const assetBase = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -402,6 +405,17 @@ function DocsPage({ onAskAgent } = {}) {
       refreshStaged().catch(() => {
       });
     }, 2e3);
+    const ocrPoll = setInterval(() => {
+      for (const id of [...runningOcr.current]) {
+        api("ocr/status?id=" + encodeURIComponent(id)).then((result) => {
+          if (!alive.current) return;
+          if (result.job && result.job.status !== "running") runningOcr.current.delete(id);
+          patchJob(id, { status: result.job?.status ?? "unknown" });
+        }).catch(() => {
+          runningOcr.current.delete(id);
+        });
+      }
+    }, 2e3);
     const autosave = setInterval(() => {
       if (dirtyRef.current && !operation.current) save().catch((failure) => {
         if (alive.current) setError(failure.message);
@@ -424,6 +438,7 @@ function DocsPage({ onAskAgent } = {}) {
       alive.current = false;
       clearInterval(poll);
       clearInterval(stagePoll);
+      clearInterval(ocrPoll);
       clearInterval(autosave);
       window.removeEventListener("blur", blur);
       window.removeEventListener("beforeunload", beforeUnload);
@@ -472,6 +487,51 @@ function DocsPage({ onAskAgent } = {}) {
     if (window.dsGui && typeof window.dsGui.openExternal === "function") window.dsGui.openExternal(url);
     else window.open(url, "_blank", "noopener");
   };
+  const localPathOf = (file) => {
+    const path = window.dsGui && typeof window.dsGui.getLocalFilePath === "function" ? window.dsGui.getLocalFilePath(file) : null;
+    if (!path) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u672C\u673A\u6587\u4EF6\u8DEF\u5F84\uFF0C\u8BF7\u4ECE\u684C\u9762\u6587\u4EF6\u9009\u62E9\u5668\u9009\u62E9");
+    return path;
+  };
+  const refreshEngines = () => api("ocr/engines").then((value) => {
+    if (alive.current) setOcrEngines(value);
+  });
+  const patchJob = (id, patch) => setOcrJobs((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
+  const startOcr = () => act(async () => {
+    if (!ocrPaths.length) throw new Error("\u5148\u9009\u62E9\u8981\u89E3\u6790\u7684\u6587\u4EF6");
+    const result = await api("ocr/start", { paths: ocrPaths, mode: ocrMode });
+    runningOcr.current.add(result.job.id);
+    if (alive.current) {
+      setOcrJobs((rows) => [{ ...result.job, mode: ocrMode }, ...rows]);
+      setNotice("OCR \u4F5C\u4E1A\u5DF2\u542F\u52A8 \xB7 " + result.job.id);
+    }
+  });
+  const cancelOcr = (job) => act(async () => {
+    const result = await api("ocr/cancel", { id: job.id });
+    runningOcr.current.delete(job.id);
+    patchJob(job.id, { status: result.status });
+    setNotice("\u5DF2\u53D6\u6D88\u4F5C\u4E1A\uFF0C\u5DF2\u6210\u4EA7\u7269\u4FDD\u7559 \xB7 " + job.id);
+  });
+  const loadArtifacts = (job) => act(async () => {
+    const result = await api("ocr/artifacts?id=" + encodeURIComponent(job.id));
+    patchJob(job.id, { artifacts: result.files });
+  });
+  const downloadArtifact = (job, name) => act(async () => {
+    const result = await api("ocr/artifacts?id=" + encodeURIComponent(job.id) + "&name=" + encodeURIComponent(name));
+    const blob = new Blob([result.content], { type: /\.md$/i.test(name) ? "text/markdown" : "application/json" }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = name.split("/").pop();
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+  });
+  const importDocling = (file) => act(async () => {
+    const sourcePath = localPathOf(file);
+    const stagedPath = await api("ocr/import-stage", { sourcePath });
+    const report = await api("ocr/docling-import", { path: stagedPath.path });
+    if (alive.current) {
+      setDoclingReport(report);
+      setNotice("Docling JSON \u5DF2\u5BFC\u5165 \xB7 \u6BB5\u843D " + report.paragraph_count + " \xB7 \u56FE " + report.image_count);
+    }
+  });
   const button = (text, callback, props = {}) => h("button", { type: "button", disabled: busy, onClick: callback, ...props }, text);
   const before = (row) => row.deletedText ?? row.replacement?.deleted?.excerpt ?? "";
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
@@ -569,6 +629,78 @@ function DocsPage({ onAskAgent } = {}) {
       h("input", { type: "file", accept: ".docx", ref: stageInput, hidden: true, onChange: (event) => {
         const file = event.target.files[0];
         if (file) stageUpload(file);
+        event.target.value = "";
+      } })
+    ),
+    // P01-W10：OCR 管线区（选件→启动→取消→产物下载）+ Docling JSON 导入动作。
+    h(
+      "section",
+      { className: "jd-stage", "aria-label": "OCR \u7BA1\u7EBF" },
+      h(
+        "div",
+        { className: "jd-stage-head" },
+        h("h2", null, "OCR \u7BA1\u7EBF"),
+        h("p", { className: "jd-muted" }, "\u672C\u673A\u89E3\u6790\u626B\u63CF\u4EF6/\u6570\u5B57 PDF/\u56FE\u7247/DOCX/TXT\uFF0C\u4EA7\u51FA raw/md/ldir/report\uFF08+semantic\uFF09\u56DB\u4EF6\uFF1B\u5168\u7A0B\u672C\u673A\uFF0C\u4E0D\u5916\u53D1\uFF0C\u4E0D\u81EA\u52A8\u8054\u7F51\u3002"),
+        button("\u67E5\u770B\u5F15\u64CE", () => act(refreshEngines))
+      ),
+      ocrEngines && h("p", { className: "jd-muted" }, "\u53EF\u7528\u5F15\u64CE\uFF1A" + ((ocrEngines.engines && ocrEngines.engines.available || []).join("\u3001") || "\u65E0\uFF08\u7F3A\u5F15\u64CE\u7684\u6587\u4EF6\u4F1A\u5177\u540D\u5931\u8D25\uFF0C\u6570\u5B57 PDF \u4ECD\u53EF\u89E3\u6790\uFF09") + "\u3000\u6CE8\u518C\uFF1A" + ((ocrEngines.engines && ocrEngines.engines.registered || []).join("\u3001") || "\u65E0")),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h(
+          "select",
+          { value: ocrMode, disabled: busy, onChange: (event) => setOcrMode(event.target.value), "aria-label": "\u4F5C\u4E1A\u6A21\u5F0F" },
+          ["pipeline", "batch", "scan", "auto"].map((item) => h("option", { value: item, key: item }, item))
+        ),
+        button("\u9009\u62E9\u6587\u4EF6", () => ocrInput.current.click()),
+        button("\u542F\u52A8\u4F5C\u4E1A", startOcr, { disabled: busy || !ocrPaths.length })
+      ),
+      ocrPaths.length > 0 && h("p", { className: "jd-muted" }, "\u5DF2\u9009 " + ocrPaths.length + " \u9879\uFF1A" + ocrPaths.map((path) => path.split(/[\\/]/).pop()).join("\u3001") + " ", button("\u6E05\u7A7A", () => setOcrPaths([]))),
+      ocrJobs.map((job) => h(
+        "article",
+        { className: "jd-change", key: job.id },
+        h("div", { className: "jd-change-meta" }, h("strong", null, (job.mode || "\u4F5C\u4E1A") + " \xB7 " + job.id), h("span", null, job.status || "running")),
+        h(
+          "div",
+          { className: "jd-actions" },
+          (job.status || "running") === "running" && button("\u53D6\u6D88", () => cancelOcr(job)),
+          button("\u67E5\u770B\u4EA7\u7269", () => act(() => loadArtifacts(job))),
+          button("\u79FB\u9664\u8BB0\u5F55", () => {
+            runningOcr.current.delete(job.id);
+            setOcrJobs((rows) => rows.filter((row) => row.id !== job.id));
+          })
+        ),
+        job.artifacts && h(
+          "details",
+          null,
+          h("summary", null, "\u4EA7\u7269 " + job.artifacts.length + " \u4EF6\uFF08\u70B9\u51FB\u6587\u4EF6\u540D\u4E0B\u8F7D\uFF09"),
+          job.artifacts.map((file) => h("div", { key: file.name }, button(file.name + " \xB7 " + file.bytes + "B", () => act(() => downloadArtifact(job, file.name)))))
+        )
+      )),
+      h("input", { type: "file", multiple: true, accept: ".pdf,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp,.docx,.txt,.md", ref: ocrInput, hidden: true, onChange: (event) => {
+        const files = [...event.target.files];
+        event.target.value = "";
+        if (files.length) act(async () => {
+          const paths = files.map(localPathOf);
+          if (alive.current) setOcrPaths((previous) => [...previous, ...paths]);
+        });
+      } }),
+      h("h2", null, "\u5BFC\u5165 Docling JSON"),
+      h("p", { className: "jd-muted" }, "\u9009\u672C\u673A Docling JSON \u5BFC\u5165\u4E3A\u6587\u4E66\u6765\u6E90\uFF1A\u6309\u9875/\u6807\u9898/\u8868\u884C\u6838\u5BF9\u7ED3\u6784\u4E0E bbox \u5750\u6807\u3001self_ref\uFF1B\u672A\u5173\u8054\u539F PDF \u65F6\u4EC5\u63D0\u4F9B JSON/prov \u5B9A\u4F4D\uFF0C\u4E0D\u4F2A\u88C5\u53EF\u6253\u5F00\u539F\u4EF6\uFF1Bcheckbox \u4E0E\u6A21\u578B\u89E3\u6790\u7ED3\u679C\u6807\u5F85\u4EBA\u5DE5\u6838\u3002"),
+      button("\u9009\u62E9 Docling JSON \u5E76\u5BFC\u5165", () => doclingInput.current.click()),
+      doclingReport && h(
+        "div",
+        null,
+        h("p", { className: "jd-muted" }, "\u6BB5\u843D " + doclingReport.paragraph_count + " \xB7 \u56FE " + doclingReport.image_count + " \xB7 \u7F3A\u56FE\u6309\u539F\u56E0\uFF1A" + JSON.stringify(doclingReport.unattached && doclingReport.unattached.missing_by_reason || {}) + "\u3000" + (doclingReport.unattached && doclingReport.unattached.note || "")),
+        doclingReport.paragraphs.slice(0, 50).map((row, index) => h(
+          "p",
+          { className: "jd-muted", key: index },
+          "[p" + (row.page_numbers || []).join(",") + "] " + (row.additional_context ? row.additional_context + " \xB7 " : "") + row.raw_text.slice(0, 120) + "\u3000self_ref=" + (row.custom_data && row.custom_data.docling && row.custom_data.docling.self_ref || "-")
+        ))
+      ),
+      h("input", { type: "file", accept: ".json", ref: doclingInput, hidden: true, onChange: (event) => {
+        const file = event.target.files[0];
+        if (file) importDocling(file);
         event.target.value = "";
       } })
     ),

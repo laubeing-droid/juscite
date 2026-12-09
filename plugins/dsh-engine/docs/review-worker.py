@@ -1,5 +1,6 @@
 """Plugin-owned deterministic OOXML comments and contract comparison (stdlib only)."""
 import difflib
+import importlib.util
 from datetime import datetime
 import json
 import os
@@ -399,8 +400,115 @@ def compare(request):
             "view": "当前正文（插入可见、删除修订不计入）", "legal_assessment": "not_performed"}
 
 
+def _docling_module():
+    """P01-W10：仅 docling-import / sat-segment 分支 lazy import 私有原模块。
+
+    upstream/contextgem/docling.py 按文件路径加载（避免与 pip docling 包撞名）；
+    未装 docling-core 时模块导入即抛 ImportError（源 _check_docling_core 具名检查）。
+    """
+    path = Path(__file__).resolve().parent / "upstream" / "contextgem" / "docling.py"
+    if not path.is_file():
+        raise ValueError(f"私有 Docling 转换模块缺失: {path}")
+    spec = importlib.util.spec_from_file_location("juscite_docling", path)
+    module = importlib.util.module_from_spec(spec)
+    # dataclass 解析注解会查 sys.modules.get(cls.__module__)，必须先注册再执行
+    sys.modules["juscite_docling"] = module
+    try:
+        spec.loader.exec_module(module)
+    except ImportError as error:
+        del sys.modules["juscite_docling"]
+        raise ValueError(f"docling-core 未安装，Docling JSON 导入仅此入口不可用（其余文书/OCR 路径不受影响）: {error}") from None
+    return module
+
+
+def _docling_convert(request):
+    """读受控目录内已存在的 Docling JSON，转换成段落/图全要素（原件不改）。"""
+    raw = required_string(request.get("path"), "Docling JSON 路径")
+    path = Path(raw)
+    if not path.is_file():
+        raise FileNotFoundError("Docling JSON 文件不存在")
+    module = _docling_module()
+    from docling_core.types.doc import DoclingDocument
+    document = DoclingDocument.load_from_json(str(path))
+    paragraphs, images = module._convert_docling_document(document)
+    return module, document, paragraphs, images
+
+
+def docling_import(request):
+    """Docling JSON → 普通 JSON（paragraphs/images/custom_data/未关联标记）。
+
+    未关联原 PDF 时只回 JSON/prov 定位，不伪可打开原件；URL 图不请求网络；
+    缺图分原因（无图数据/本地文件未授权/URL/数据不可读）；iCalendar 不在本转换器。
+    """
+    module, document, paragraphs, images = _docling_convert(request)
+    paragraph_entries = [{
+        "raw_text": paragraph.raw_text,
+        "additional_context": paragraph.additional_context,
+        "page_numbers": list(paragraph.page_numbers),
+        "sentences": [{"raw_text": sentence.raw_text} for sentence in paragraph.sentences],
+        "custom_data": paragraph.custom_data,
+    } for paragraph in paragraphs]
+    image_entries = [{
+        "mime_type": image.mime_type,
+        "base64_data": image.base64_data,
+        "custom_data": image.custom_data,
+    } for image in images]
+    pictures = list(getattr(document, "pictures", []) or [])
+    missing_by_reason = {}
+    for picture in pictures:
+        if module._image_data(picture, document) is None:
+            reason = module._missing_image_source(picture)
+            missing_by_reason[reason] = missing_by_reason.get(reason, 0) + 1
+    return {
+        "ok": True,
+        "importer": "contextgem-docling",
+        "paragraph_count": len(paragraph_entries),
+        "image_count": len(image_entries),
+        "paragraphs": paragraph_entries,
+        "images": image_entries,
+        "unattached": {
+            "pictures_total": len(pictures),
+            "images_attached": len(image_entries),
+            "missing_by_reason": missing_by_reason,
+            "note": "未关联原 PDF 时只回 JSON/prov 定位；URL 图不请求网络；iCalendar 内容归 schedule-links，不经本转换器",
+        },
+    }
+
+
+def sat_segment(request):
+    """同一私有原模块的段落/句子切分视图。
+
+    离线不跑 SaT 分句模型：仅 one_sentence 段（标题/表行/表单字段等）自带整段句，
+    其余段落整段标 unsegmented。
+    """
+    _, _, paragraphs, _ = _docling_convert(request)
+    segments = []
+    for paragraph in paragraphs:
+        if paragraph.sentences:
+            for sentence in paragraph.sentences:
+                segments.append({
+                    "raw_text": sentence.raw_text,
+                    "additional_context": sentence.additional_context,
+                    "page_numbers": list(sentence.page_numbers),
+                    "custom_data": sentence.custom_data,
+                })
+        else:
+            segments.append({
+                "raw_text": paragraph.raw_text,
+                "additional_context": paragraph.additional_context,
+                "page_numbers": list(paragraph.page_numbers),
+                "custom_data": paragraph.custom_data,
+                "unsegmented": True,
+            })
+    return {"ok": True, "segment_count": len(segments), "segments": segments}
+
+
 def main(request):
     operation = request.get("operation")
+    if operation == "docling-import":
+        return docling_import(request)
+    if operation == "sat-segment":
+        return sat_segment(request)
     if operation == "compare":
         return compare(request)
     source, parts = read_package(request.get("path"))

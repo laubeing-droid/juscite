@@ -1,0 +1,20 @@
+# 可选入口专用：仅 Docling JSON 导入（docling-import）需要，其余文书/OCR 路径不依赖。
+# 依据：contextgem 1.7.0 源 uv.lock 1177-1194 行 docling-core==2.108.0 及其传递依赖。
+# 构建时按目标 Office Python 3.11 实际 resolve，并 import 验证。
+# 未安装本清单时，docling-import 入口具名不可用，不引入 ContextGem 整框架
+# /AIOLimiter/LiteLLM/OpenAI 新核。
+docling-core==2.108.0
+defusedxml
+doclang
+jsonref
+jsonschema
+latex2mathml
+pandas
+pillow
+pydantic
+pydantic-settings
+pyyaml
+requests
+tabulate
+typer
+typing-extensions

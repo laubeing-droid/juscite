@@ -68,6 +68,9 @@ import { mountDocx } from './docx.js'
 // 模板 stage 准入通道（P01-W11）：上传先暂存解析确认，显式采纳才成正式模板；
 // LibreOffice 候选状态面透传 legacy_office_worker 的 candidates 结果。
 import { mountTemplateStaging } from './template-staging.js'
+// OCR 管线作业面（P01-W10）：ocr_jobs 作业目录/状态表 + owned Python 子进程 +
+// /ocr/{engines,start,status,cancel,artifacts} 路由与 document_ocr_* 模型工具。
+import { mountOcrPipeline } from './ocr-pipeline.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -1615,6 +1618,22 @@ export function createDocsService(db, dbPath) {
       return result
     },
 
+    /**
+     * P01-W10：把受控目录内的 Docling JSON 经 Office worker 链（operation
+     * 'docling-import'）转成段落/图全要素普通 JSON。path 必须已位于受控导入
+     * 目录（exports/ocr-jobs/imports）内——由调用方先 stage；原件不改。
+     */
+    async doclingImport(input = {}, options = {}) {
+      const payload = { ...input, operation: 'docling-import' }
+      return executeDocsReview(payload, { ...options, controlRoot: resolve(exportsDir, 'ocr-jobs') })
+    },
+
+    /** P01-W10：同一私有原模块的句子切分视图（operation 'sat-segment'）。 */
+    async doclingSegment(input = {}, options = {}) {
+      const payload = { ...input, operation: 'sat-segment' }
+      return executeDocsReview(payload, { ...options, controlRoot: resolve(exportsDir, 'ocr-jobs') })
+    },
+
     /** Summary counts for the panel footer and `/state`. */
     stats() {
       const count = (sql) => Number(db.prepare(sql).get().n)
@@ -2361,6 +2380,12 @@ export function apply(ctx, config) {
   mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。
   mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })
+  // P01-W10：OCR 管线作业面（接线位=mountDocx 之后，沿 P01-W11 同款惯例）。
+  mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
+  // P01-W10：Docling JSON 全要素导入（UI「导入 Docling JSON」入口；path 须先经
+  // stage 落在受控 imports 目录内，走 executeDocsReview→review-worker 既有链）。
+  apiRoute('/ocr/docling-import', ['POST'], async (request) => json(await docs.doclingImport(await request.json(), { signal: request.signal })))
+  apiRoute('/ocr/sat-segment', ['POST'], async (request) => json(await docs.doclingSegment(await request.json(), { signal: request.signal })))
 
   apiRoute('/review/comments', ['POST'], async (request) => json(await docs.docxComments(await request.json(), { signal: request.signal })))
   apiRoute('/review/compare', ['POST'], async (request) => json(await docs.contractCompare(await request.json(), { signal: request.signal })))

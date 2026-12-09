@@ -163,6 +163,10 @@
     // P01-W11：模板 stage 准入区 + LibreOffice 缺件引导状态。
     const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null)
     const stageInput = useRef()
+    // P01-W10：OCR 管线作业区 + Docling JSON 导入动作。
+    const [ocrEngines, setOcrEngines] = useState(null), [ocrJobs, setOcrJobs] = useState([]), [ocrPaths, setOcrPaths] = useState([]), [ocrMode, setOcrMode] = useState('pipeline')
+    const [doclingReport, setDoclingReport] = useState(null)
+    const ocrInput = useRef(), doclingInput = useRef(), runningOcr = useRef(new Set())
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -233,11 +237,21 @@
       refreshOffice().catch(() => { if (alive.current) setOffice({ candidates: [], counts: { available: 0, available_unverified: 0, incompatible: 0 }, reason: 'LibreOffice 检测不可用', download_url: 'https://www.libreoffice.org/' }) })
       const poll = setInterval(() => { receive().catch(failure => { if (alive.current) setError(failure.message) }) }, 500)
       const stagePoll = setInterval(() => { refreshStaged().catch(() => {}) }, 2000)
+      // P01-W10：本会话启动的 OCR 作业轮询（running → 终态，作业卡片就地更新）。
+      const ocrPoll = setInterval(() => {
+        for (const id of [...runningOcr.current]) {
+          api('ocr/status?id=' + encodeURIComponent(id)).then(result => {
+            if (!alive.current) return
+            if (result.job && result.job.status !== 'running') runningOcr.current.delete(id)
+            patchJob(id, { status: result.job?.status ?? 'unknown' })
+          }).catch(() => { runningOcr.current.delete(id) })
+        }
+      }, 2000)
       const autosave = setInterval(() => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }, 30000)
       const blur = () => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }
       const beforeUnload = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = '' } }
       window.addEventListener('blur', blur); window.addEventListener('beforeunload', beforeUnload)
-      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
+      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(ocrPoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
     }, [])
     async function decide(row, decision) {
       operation.current = true
@@ -261,6 +275,29 @@
     const stageRemove = row => act(async () => { await api('templates/stage/remove', { id: row.id }); await refreshStaged() })
     const stageCommit = row => act(async () => { await api('templates/stage/commit', { id: row.id }); await refreshStaged(); await refreshTemplates() })
     const openOfficeDownload = () => { const url = (office && office.download_url) || 'https://www.libreoffice.org/'; if (window.dsGui && typeof window.dsGui.openExternal === 'function') window.dsGui.openExternal(url); else window.open(url, '_blank', 'noopener') }
+    // P01-W10：OCR 管线动作（本机路径白名单选件，JSON 请求只传路径不传内容）+ Docling 导入。
+    const localPathOf = file => { const path = window.dsGui && typeof window.dsGui.getLocalFilePath === 'function' ? window.dsGui.getLocalFilePath(file) : null; if (!path) throw new Error('无法取得本机文件路径，请从桌面文件选择器选择'); return path }
+    const refreshEngines = () => api('ocr/engines').then(value => { if (alive.current) setOcrEngines(value) })
+    const patchJob = (id, patch) => setOcrJobs(rows => rows.map(row => row.id === id ? { ...row, ...patch } : row))
+    const startOcr = () => act(async () => {
+      if (!ocrPaths.length) throw new Error('先选择要解析的文件')
+      const result = await api('ocr/start', { paths: ocrPaths, mode: ocrMode })
+      runningOcr.current.add(result.job.id)
+      if (alive.current) { setOcrJobs(rows => [{ ...result.job, mode: ocrMode }, ...rows]); setNotice('OCR 作业已启动 · ' + result.job.id) }
+    })
+    const cancelOcr = job => act(async () => { const result = await api('ocr/cancel', { id: job.id }); runningOcr.current.delete(job.id); patchJob(job.id, { status: result.status }); setNotice('已取消作业，已成产物保留 · ' + job.id) })
+    const loadArtifacts = job => act(async () => { const result = await api('ocr/artifacts?id=' + encodeURIComponent(job.id)); patchJob(job.id, { artifacts: result.files }) })
+    const downloadArtifact = (job, name) => act(async () => {
+      const result = await api('ocr/artifacts?id=' + encodeURIComponent(job.id) + '&name=' + encodeURIComponent(name))
+      const blob = new Blob([result.content], { type: /\.md$/i.test(name) ? 'text/markdown' : 'application/json' }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = name.split('/').pop(); anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    })
+    const importDocling = file => act(async () => {
+      const sourcePath = localPathOf(file)
+      const stagedPath = await api('ocr/import-stage', { sourcePath })
+      const report = await api('ocr/docling-import', { path: stagedPath.path })
+      if (alive.current) { setDoclingReport(report); setNotice('Docling JSON 已导入 · 段落 ' + report.paragraph_count + ' · 图 ' + report.image_count) }
+    })
     const button = (text, callback, props = {}) => h('button', { type: 'button', disabled: busy, onClick: callback, ...props }, text)
     const before = row => row.deletedText ?? row.replacement?.deleted?.excerpt ?? ''
     const after = row => row.insertedText ?? row.replacement?.inserted?.excerpt ?? ''
@@ -306,6 +343,42 @@
         !templates.length && h('p', { className: 'jd-muted' }, '还没有正式模板。'),
         templates.map(row => h('p', { className: 'jd-muted', key: row.id }, row.name + '（' + (row.kind || '未分类') + ' · 占位符 ' + row.placeholders.length + ' 个）')),
         h('input', { type: 'file', accept: '.docx', ref: stageInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) stageUpload(file); event.target.value = '' } })),
+      // P01-W10：OCR 管线区（选件→启动→取消→产物下载）+ Docling JSON 导入动作。
+      h('section', { className: 'jd-stage', 'aria-label': 'OCR 管线' },
+        h('div', { className: 'jd-stage-head' }, h('h2', null, 'OCR 管线'),
+          h('p', { className: 'jd-muted' }, '本机解析扫描件/数字 PDF/图片/DOCX/TXT，产出 raw/md/ldir/report（+semantic）四件；全程本机，不外发，不自动联网。'),
+          button('查看引擎', () => act(refreshEngines))),
+        ocrEngines && h('p', { className: 'jd-muted' }, '可用引擎：' + ((ocrEngines.engines && ocrEngines.engines.available || []).join('、') || '无（缺引擎的文件会具名失败，数字 PDF 仍可解析）')
+          + '　注册：' + ((ocrEngines.engines && ocrEngines.engines.registered || []).join('、') || '无')),
+        h('div', { className: 'jd-actions' },
+          h('select', { value: ocrMode, disabled: busy, onChange: event => setOcrMode(event.target.value), 'aria-label': '作业模式' },
+            ['pipeline', 'batch', 'scan', 'auto'].map(item => h('option', { value: item, key: item }, item))),
+          button('选择文件', () => ocrInput.current.click()),
+          button('启动作业', startOcr, { disabled: busy || !ocrPaths.length })),
+        ocrPaths.length > 0 && h('p', { className: 'jd-muted' }, '已选 ' + ocrPaths.length + ' 项：' + ocrPaths.map(path => path.split(/[\\/]/).pop()).join('、') + ' ', button('清空', () => setOcrPaths([]))),
+        ocrJobs.map(job => h('article', { className: 'jd-change', key: job.id },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, (job.mode || '作业') + ' · ' + job.id), h('span', null, job.status || 'running')),
+          h('div', { className: 'jd-actions' },
+            (job.status || 'running') === 'running' && button('取消', () => cancelOcr(job)),
+            button('查看产物', () => act(() => loadArtifacts(job))),
+            button('移除记录', () => { runningOcr.current.delete(job.id); setOcrJobs(rows => rows.filter(row => row.id !== job.id)) })),
+          job.artifacts && h('details', null, h('summary', null, '产物 ' + job.artifacts.length + ' 件（点击文件名下载）'),
+            job.artifacts.map(file => h('div', { key: file.name }, button(file.name + ' · ' + file.bytes + 'B', () => act(() => downloadArtifact(job, file.name)))))))),
+        h('input', { type: 'file', multiple: true, accept: '.pdf,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp,.docx,.txt,.md', ref: ocrInput, hidden: true, onChange: event => {
+          const files = [...event.target.files]; event.target.value = ''
+          if (files.length) act(async () => { const paths = files.map(localPathOf); if (alive.current) setOcrPaths(previous => [...previous, ...paths]) })
+        } }),
+        h('h2', null, '导入 Docling JSON'),
+        h('p', { className: 'jd-muted' }, '选本机 Docling JSON 导入为文书来源：按页/标题/表行核对结构与 bbox 坐标、self_ref；未关联原 PDF 时仅提供 JSON/prov 定位，不伪装可打开原件；checkbox 与模型解析结果标待人工核。'),
+        button('选择 Docling JSON 并导入', () => doclingInput.current.click()),
+        doclingReport && h('div', null,
+          h('p', { className: 'jd-muted' }, '段落 ' + doclingReport.paragraph_count + ' · 图 ' + doclingReport.image_count
+            + ' · 缺图按原因：' + JSON.stringify(doclingReport.unattached && doclingReport.unattached.missing_by_reason || {})
+            + '　' + (doclingReport.unattached && doclingReport.unattached.note || '')),
+          doclingReport.paragraphs.slice(0, 50).map((row, index) => h('p', { className: 'jd-muted', key: index },
+            '[p' + (row.page_numbers || []).join(',') + '] ' + (row.additional_context ? row.additional_context + ' · ' : '')
+            + row.raw_text.slice(0, 120) + '　self_ref=' + ((row.custom_data && row.custom_data.docling && row.custom_data.docling.self_ref) || '-')))),
+        h('input', { type: 'file', accept: '.json', ref: doclingInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) importDocling(file); event.target.value = '' } })),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {

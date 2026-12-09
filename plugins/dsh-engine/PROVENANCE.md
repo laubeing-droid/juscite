@@ -1213,3 +1213,39 @@ core.autocrlf=true 在 add 时对文本件统一 CRLF→LF 归一
 - 探针：`probes/absorb-P12.suite.mjs` 末尾 P12-W02 段（rig 隔离树合成夹具：再生幂等/
   坏件具名/Notes 保留/workflow-schema 同脚本/lint 六规则/DOCX 对账/导入边界逐项具名拒绝/
   manifest 原串透传/破坏性改名守卫；不用真实模型）。
+
+## docs 包 P01-W10 双引擎 OCR+LDIR 解析管线与 Docling JSON 全要素导入（2026-12-09）
+
+- **docs/upstream/contextgem/docling.py**（new，A1179）：contextgem 1.7.0
+  （Apache-2.0，20261206_克隆）`contextgem/internal/converters/docling.py`
+  1683 行复制后适配——仅把 5 个 ContextGem 内部 import（`_Image`/`_Paragraph`/
+  `logger`/`_publicize`/`_is_text_content_empty`）换成本文件内 stdlib dataclass
+  （`Sentence`/`Paragraph`/`Image`；`Paragraph._make_sentence` 保留源页码/上下文
+  继承与 custom_data deepcopy）、`logging.getLogger`、构造替身、源同语义判空
+  （`_RE_CONTROL_CHARS_ALL` 正则照源）；类名 `_Paragraph`→`Paragraph`、
+  `_Image`→`Image` 全文对应改名。标题层级/列表编号/表格多级列头与合并单元格
+  去重/富单元格/图片/checkbox/field/key-value 有向图/TrackSource/prov
+  bbox+coord_origin/缺图原因逻辑全部保留；不搬 Document/LLM/Pydantic 框架。
+  原目录无 LICENSE/NOTICE → 仓库根 LICENSE 全文复制为该目录 LICENSE.txt；
+  目录登记见 `docs/upstream/contextgem/SOURCE.md`。**许可义务**：该复制件与
+  由其改成的文件按 Apache-2.0 保持，不标 MIT。
+- **docs/upstream/contextgem/requirements-docling.txt**（new）：仅 docling-import
+  可选入口的依赖清单，取源 uv.lock 1177–1194 行 `docling-core==2.108.0` 及传递
+  依赖逐项核对；不引入 ContextGem 整框架/AIOLimiter/LiteLLM/OpenAI 新核。
+- 调用链：`review-worker.py` 新 operation `docling-import`/`sat-segment` 分支
+  （`importlib.util.spec_from_file_location` 按文件路径加载，避开 pip `docling`
+  包撞名；仅这两分支 lazy import 私有原模块，write/read/verify/compare 路径
+  一字未动）；`tools.js executeDocsReview` 加 `controlRoot` 受控目录白名单
+  （docling-import/sat-segment 的 path 必须在 ocr-jobs 内）；未装 docling-core
+  时仅该入口具名不可用（源 `_check_docling_core` 原样触发）。
+- 其余接线（本仓代码，MIT）：`ocr-pipeline.js`/`ocr-pipeline-worker.py`（本包
+  新写，不复制外部识别算法，import 在库 assets-src 的 ocr_agent/document 包）、
+  `docs/index.js`（挂载 + doclingImport/doclingSegment + /ocr/docling-import|
+  sat-segment 路由）、`docs/package.json`（files + pi-schema 1.7.0 显式声明）、
+  `docs/client/docs-client.js`（OCR 管线区与 Docling 导入动作，客户端源追加）。
+- 在库资产改动（packaging/assets-src，MIT 正本树）：`ocr_agent.py` main 三处
+  （PDF/OOXML/纯文本显式分派禁 read_text 二进制、batch all/any 汇总、report
+  实际 parser/engine 与降级缺口）、`document/pipeline.py`（空产物 failed、
+  needs_review、report 补 status/parser/downgrade）、`document/ldir/builder.py`
+  （text-only 无坐标一页块、bbox 省略而非 []）——改动文件头未加外部来源声明
+  （本仓自有在库资产，无外部复制面）。

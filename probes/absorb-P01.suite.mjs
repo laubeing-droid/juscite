@@ -299,3 +299,295 @@ section('P01-W11', 'LibreOffice 检测下载引导与模板 stage 准入通道',
   }
 });
 
+section('P01-W10', '双引擎 OCR+LDIR 解析管线与 Docling JSON 全要素导入', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawn } = await import('node:child_process');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const ASSETS = join(repo, 'packaging', 'assets-src');
+  const WORKER = join(repo, 'plugins', 'dsh-engine', 'docs', 'ocr-pipeline-worker.py');
+  const logs = [];
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const parseJsonTail = (stdout) => {
+    const lines = String(stdout).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      try { const value = JSON.parse(lines[index]); if (value && typeof value === 'object' && !Array.isArray(value)) return value; } catch { /* 向前扫 */ }
+    }
+    return parseLastJsonBlock(stdout);
+  };
+  // CLI 侧 JSON 为多行 indent 且前面混有 [OCR] 进度 print：从末尾配平花括号取最后对象
+  const parseLastJsonBlock = (text) => {
+    const source = String(text);
+    for (let end = source.lastIndexOf('}'); end !== -1; end = source.lastIndexOf('}', end - 1)) {
+      let depth = 0;
+      for (let start = end; start >= 0; start -= 1) {
+        const ch = source[start];
+        if (ch === '{') depth += 1;
+        else if (ch === '}') depth -= 1;
+        if (depth === 0) {
+          try {
+            const value = JSON.parse(source.slice(start, end + 1));
+            if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+          } catch { /* 该段不完整，继续缩窗 */ }
+          break;
+        }
+      }
+    }
+    return undefined;
+  };
+  const spawnProc = (args, timeoutMs = 180_000) => new Promise((resolveResult) => {
+    const child = spawn('py', ['-X', 'utf8', ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '', err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on('error', () => { clearTimeout(timer); resolveResult({ code: -1, out, err }); });
+    child.on('close', (code) => { clearTimeout(timer); resolveResult({ code, out, err }); });
+  });
+
+  const rig = await absorbRig({ plugins: ['docs'] });
+  const request = (path, body) => rig.request(path, body, 'docs');
+  try {
+    const fixtureRoot = mkdtempSync(join(repo, 'probes', 'out', 'w10-'));
+    const runWorker = (mode, input, out) => spawnProc([WORKER, '--mode', mode, '--input', input, '--out', out, '--assets', ASSETS]);
+
+    // 合成材料：TXT / 数字 PDF（带文本层）/ 扫描 PDF（无文本层）/ DOCX（python-docx 生成）
+    writeFileSync(join(fixtureRoot, '租赁合同.txt'), '租赁合同\n甲方：张三\n乙方：李四\n租赁金额：每月人民币3000元。\n履行期限：2026年1月1日至2026年12月31日。\n', 'utf8');
+    const buildPdf = (text, path) => {
+      const content = Buffer.from(`BT /F1 14 Tf 72 720 Td (${text}) Tj ET`, 'latin1');
+      const objects = [
+        Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+        Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+        Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>'),
+        Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from('\nendstream')]),
+        Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+      ];
+      const chunks = [Buffer.from('%PDF-1.4\n')]; const offsets = [];
+      objects.forEach((body, index) => {
+        offsets.push(chunks.reduce((size, part) => size + part.length, 0));
+        chunks.push(Buffer.from(`${index + 1} 0 obj\n`), body, Buffer.from('\nendobj\n'));
+      });
+      const xrefAt = chunks.reduce((size, part) => size + part.length, 0);
+      chunks.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`));
+      offsets.forEach((offset) => chunks.push(Buffer.from(`${String(offset).padStart(10, '0')} 00000 n \n`)));
+      chunks.push(Buffer.from(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF`));
+      writeFileSync(path, Buffer.concat(chunks));
+    };
+    buildPdf('Service agreement. Monthly fee: 1,200 EUR. Term: Jan 1 to Dec 31, 2026.', join(fixtureRoot, 'digital.pdf'));
+    buildPdf('', join(fixtureRoot, 'scanned.pdf')); // 无文本层 → intake 判扫描件
+    const docxBuild = await spawnProc(['-c',
+      'from docx import Document;import sys;d=Document();[d.add_paragraph(t) for t in ["委托代理合同","委托人：王五","代理费用：人民币8000元。"]];d.save(sys.argv[1])',
+      join(fixtureRoot, '代理协议.docx')]);
+    assert.ok(docxBuild.code === 0 && existsSync(join(fixtureRoot, '代理协议.docx')), '合成 DOCX 生成');
+
+    // 预期1：engines 引擎清单（本机缺引擎如实 available:[]，注册表闭环）
+    const enginesRun = await runWorker('engines', '', join(fixtureRoot, 'job-engines'));
+    const enginesOut = parseJsonTail(enginesRun.out);
+    assert.ok(enginesOut?.success === true && Array.isArray(enginesOut?.engines?.registered)
+      && enginesOut.engines.registered.includes('paddleocr') && enginesOut.engines.registered.includes('tesseract'),
+      'engines 返回注册引擎清单: ' + JSON.stringify(enginesOut));
+    logs.push('engines available=' + JSON.stringify(enginesOut.engines.available) + '（本机缺 OCR 引擎）');
+
+    // 预期2：TXT pipeline 四件产物 + text-only LDIR 无坐标块 + schema 真检
+    const txtJob = join(fixtureRoot, 'job-txt');
+    const txtRun = await runWorker('pipeline', join(fixtureRoot, '租赁合同.txt'), txtJob);
+    const txtOut = parseJsonTail(txtRun.out);
+    assert.ok(txtOut?.success === true && ['markdown', 'ldir', 'semantic', 'ocr_report'].every((key) => existsSync(txtOut.outputs[key])),
+      'TXT pipeline 四件产物齐全');
+    const report = JSON.parse(readFileSync(txtOut.outputs.ocr_report, 'utf8'));
+    assert.equal(report.status, 'ok', 'TXT report status=ok');
+    assert.equal(report.parser.engine, 'direct_read', 'report parser.engine 记实际 direct_read');
+    const ldir = JSON.parse(readFileSync(txtOut.outputs.ldir, 'utf8'));
+    const schemaCheck = await spawnProc(['-c',
+      'import json,sys;from jsonschema import validate;validate(json.load(open(sys.argv[1],encoding="utf-8")),json.load(open(sys.argv[2],encoding="utf-8")));print("SCHEMA-OK")',
+      txtOut.outputs.ldir, join(ASSETS, 'document', 'ldir', 'schema.json')]);
+    assert.ok(schemaCheck.out.includes('SCHEMA-OK'), 'LDIR 按现 schema.json 通过检查');
+    const txtPage = ldir.pages[0], txtBlock = txtPage.blocks[0];
+    assert.ok(txtPage.page_number === 1 && txtBlock.text.includes('租赁金额') && !('bbox' in txtBlock) && !('width' in txtPage),
+      'text-only 有一页无坐标正文块（bbox/页尺寸省略而非 []）');
+
+    // 预期3：数字 PDF 不被 read_text 冒乱码成功（走 pypdfium2 fallback，parser/downgrade 记实际）
+    const pdfJob = join(fixtureRoot, 'job-pdf');
+    const pdfRun = await runWorker('pipeline', join(fixtureRoot, 'digital.pdf'), pdfJob);
+    const pdfOut = parseJsonTail(pdfRun.out);
+    assert.ok(pdfOut?.success === true, '数字 PDF pipeline 成功');
+    const pdfReport = JSON.parse(readFileSync(pdfOut.outputs.ocr_report, 'utf8'));
+    const pdfMd = readFileSync(pdfOut.outputs.markdown, 'utf8');
+    assert.ok(pdfReport.parser.engine === 'pypdfium2_fallback'
+      && pdfMd.includes('Service agreement. Monthly fee: 1,200 EUR')
+      && pdfReport.downgrade.includes('pypdfium2'),
+      '数字 PDF 走 pypdfium2 fallback 且 downgrade 记缺口、md 非乱码: engine=' + pdfReport.parser.engine);
+
+    // 预期4：DOCX pipeline text-only 无坐标块
+    const docxJob = join(fixtureRoot, 'job-docx');
+    const docxRun = await runWorker('pipeline', join(fixtureRoot, '代理协议.docx'), docxJob);
+    const docxOut = parseJsonTail(docxRun.out);
+    const docxLdir = docxOut?.success ? JSON.parse(readFileSync(docxOut.outputs.ldir, 'utf8')) : null;
+    assert.ok(docxOut?.success === true && docxLdir?.pages?.[0]?.blocks?.[0]?.text.includes('委托人：王五')
+      && !('bbox' in docxLdir.pages[0].blocks[0]),
+      'DOCX pipeline 成功且有一页无坐标正文块: ' + JSON.stringify(docxOut?.failure || docxOut?.error || ''));
+
+    // 预期5：扫描 PDF 无引擎 → 具名失败（empty_ocr_result）+ raw 保留 + report 落盘
+    const scanJob = join(fixtureRoot, 'job-scan');
+    const scanRun = await runWorker('pipeline', join(fixtureRoot, 'scanned.pdf'), scanJob);
+    const scanOut = parseJsonTail(scanRun.out);
+    assert.ok(scanOut?.success === false && scanOut?.failure === 'empty_ocr_result'
+      && existsSync(scanOut.outputs?.ocr_report) && existsSync(join(scanJob, 'raw', 'scanned.pdf')),
+      '缺全部引擎的扫描件具名失败（empty_ocr_result）且 raw/report 保留: ' + JSON.stringify(scanOut?.failure));
+
+    // 预期6：batch 两份同名不同内容文件落各自 slot 子目录互不覆盖（manifest 清单模式）
+    const sameDirA = join(fixtureRoot, 'batch-a'); mkdirSync(sameDirA);
+    const sameDirB = join(fixtureRoot, 'batch-b'); mkdirSync(sameDirB);
+    writeFileSync(join(sameDirA, '同名.txt'), '内容甲：第一份同名文件', 'utf8');
+    writeFileSync(join(sameDirB, '同名.txt'), '内容乙：第二份同名文件', 'utf8');
+    const batchJob = join(fixtureRoot, 'job-batch'); mkdirSync(batchJob);
+    const manifestPath = join(batchJob, 'manifest.json');
+    writeFileSync(manifestPath, JSON.stringify({ files: [join(sameDirA, '同名.txt'), join(sameDirB, '同名.txt')] }), 'utf8');
+    const batchRun = await runWorker('batch', manifestPath, batchJob);
+    const batchOut = parseJsonTail(batchRun.out);
+    const slots = batchOut?.results?.map((row) => row.slot) || [];
+    const slotTexts = slots.map((slot) => readFileSync(join(batchJob, slot, 'working', '同名.md'), 'utf8'));
+    assert.ok(batchOut?.success === true && new Set(slots).size === 2
+      && slotTexts[0].includes('内容甲') && slotTexts[1].includes('内容乙'),
+      '两份同名文件落各自 slot 子目录互不覆盖: slots=' + JSON.stringify(slots));
+
+    // 预期7：重试仅重跑失败件（混合批：TXT 成功 + 扫描 PDF 失败 → 二次跑成功件 skipped、partial 可见）
+    const mixedManifest = join(fixtureRoot, 'mixed.json');
+    writeFileSync(mixedManifest, JSON.stringify({ files: [join(fixtureRoot, '租赁合同.txt'), join(fixtureRoot, 'scanned.pdf')] }), 'utf8');
+    const mixedJob = join(fixtureRoot, 'job-mixed');
+    await runWorker('batch', mixedManifest, mixedJob);
+    const retryRun = await runWorker('batch', mixedManifest, mixedJob);
+    const retryOut = parseJsonTail(retryRun.out);
+    const skippedRow = retryOut?.results?.find((row) => row.file === '租赁合同.txt');
+    const failedRow = retryOut?.results?.find((row) => row.file === 'scanned.pdf');
+    assert.ok(retryOut?.partial === true && skippedRow?.skipped === true && failedRow?.success === false,
+      '重试仅重跑失败件（成功件 skipped，partial 可见）: ' + JSON.stringify(retryOut?.results?.map((row) => [row.file, row.success, row.skipped])));
+
+    // 预期8：全失败组合（空目录）batch → success:false + empty_input 具名 + 退出码 2
+    const emptyDir = join(fixtureRoot, 'empty-dir'); mkdirSync(emptyDir);
+    const emptyRun = await runWorker('batch', emptyDir, join(fixtureRoot, 'job-empty'));
+    const emptyOut = parseJsonTail(emptyRun.out);
+    assert.ok(emptyRun.code === 2 && emptyOut?.success === false && emptyOut?.code === 'empty_input',
+      '全失败 batch 返回 success:false 与 empty_input 具名（退出码 2）');
+
+    // 预期9：OCR 坐标排版重组（A0716）：同线中英混排组行、大行距分段、无 bbox 只文本
+    // （py -c 内联串在 Windows spawn 下引号转义不稳，落临时 .py 再跑）
+    const assemblePy = join(fixtureRoot, 'assemble-check.py');
+    writeFileSync(assemblePy, [
+      'import sys, json',
+      'sys.path.insert(0, sys.argv[1])',
+      'from document.ocr.router import _assemble_ocr_text',
+      'same = [{"text": "租金", "bbox": [10, 700, 80, 712]}, {"text": "rent 1,200 EUR", "bbox": [96, 700, 300, 712]}]',
+      'gap = [{"text": "第一段", "bbox": [10, 700, 90, 712]}, {"text": "第二段", "bbox": [10, 540, 90, 552]}]',
+      'nobbox = [{"text": "无坐标块"}, {"text": "另一块", "bbox": None}]',
+      'print(json.dumps({"same_line": _assemble_ocr_text(same), "gap_lines": _assemble_ocr_text(gap), "no_box": _assemble_ocr_text(nobbox)}, ensure_ascii=False))',
+    ].join('\n'), 'utf8');
+    const assembleRun = await spawnProc([assemblePy, ASSETS]);
+    const assembled = parseJsonTail(assembleRun.out) || {};
+    assert.ok((assembled.same_line || '').includes('租金') && (assembled.same_line || '').includes('rent 1,200 EUR'),
+      '同线中英混排按坐标组行保留: ' + assembled.same_line);
+    assert.ok((assembled.no_box || '').includes('无坐标块') && (assembled.no_box || '').includes('另一块'),
+      '无 bbox 只文本: ' + assembled.no_box);
+    assert.ok((assembled.gap_lines || '').includes('\n\n'), '大行距两段保留段落空行: ' + JSON.stringify(assembled.gap_lines));
+
+    // 预期10：CLI 五 mode（engines/scan/auto 通过；batch 混合目录 all/any 汇总 + partial）
+    const cliEngines = await spawnProc([join(ASSETS, 'ocr_agent.py'), 'engines']);
+    const cliScan = await spawnProc([join(ASSETS, 'ocr_agent.py'), 'scan', join(fixtureRoot, '租赁合同.txt')]);
+    const cliScanOut = parseJsonTail(cliScan.out);
+    const cliAuto = await spawnProc([join(ASSETS, 'ocr_agent.py'), 'auto', join(fixtureRoot, '租赁合同.txt')]);
+    const cliAutoOut = parseJsonTail(cliAuto.out);
+    const cliBatchDir = join(fixtureRoot, 'cli-batch'); mkdirSync(cliBatchDir);
+    // batch_scan 只认 OCR 类后缀（pdf/png/…），成功件用数字 PDF、失败件用损坏 PDF
+    writeFileSync(join(cliBatchDir, 'ok.pdf'), readFileSync(join(fixtureRoot, 'digital.pdf')));
+    writeFileSync(join(cliBatchDir, 'broken.pdf'), Buffer.from('%PDF-1.4\nbroken\n'));
+    const cliBatchRun = await spawnProc([join(ASSETS, 'ocr_agent.py'), 'batch', cliBatchDir]);
+    const cliBatchOut = parseJsonTail(cliBatchRun.out);
+    assert.ok(cliEngines.code === 0 && parseJsonTail(cliEngines.out)?.success === true
+      && cliScanOut?.success === true && String(cliScanOut?.engine).startsWith('direct_read')
+      && cliAutoOut?.success === true
+      && cliBatchOut?.success === false && cliBatchOut?.any_success === true && cliBatchOut?.partial === true
+      && Array.isArray(cliBatchOut?.results),
+      'CLI 五 mode：engines/scan(direct_read)/auto 通过，batch 混合目录 all/any 汇总 + partial: '
+      + JSON.stringify(cliBatchOut && { success: cliBatchOut.success, any: cliBatchOut.any_success, partial: cliBatchOut.partial, failed: cliBatchOut.failed_count }));
+
+    // 预期11：rig HTTP 面：/ocr/engines + start（TXT）→ done + ocr_jobs 表落 docs.db + artifacts 读回
+    const httpEngines = await request('/ocr/engines');
+    assert.ok(httpEngines.status === 200 && httpEngines.body?.success === true, 'HTTP /ocr/engines 可用');
+    const started = await request('/ocr/start', { paths: [join(fixtureRoot, '租赁合同.txt')], mode: 'pipeline' });
+    assert.ok(started.status === 200 && started.body?.job?.id && started.body?.pid, 'start 返回作业 id 与 owned pid');
+    const jobId = started.body.job.id;
+    let jobStatus = 'running', jobResult = null;
+    for (let deadline = Date.now() + 60_000; Date.now() < deadline; await sleep(500)) {
+      const poll = await request('/ocr/status?id=' + encodeURIComponent(jobId));
+      jobStatus = poll.body.job.status; jobResult = poll.body.result;
+      if (jobStatus !== 'running') break;
+    }
+    assert.equal(jobStatus, 'done', 'HTTP 作业跑到 done');
+    assert.ok(jobResult?.outputs?.ldir, '作业 result 带四件 outputs');
+    const { DatabaseSync } = await import('node:sqlite');
+    const docsDb = new DatabaseSync(join(rig.root, 'docs.db'));
+    const jobRow = docsDb.prepare('SELECT id, status, files_json, created_at, finished_at FROM ocr_jobs WHERE id = ?').get(jobId);
+    assert.ok(jobRow && jobRow.status === 'done' && JSON.parse(jobRow.files_json).length === 1 && jobRow.finished_at,
+      'ocr_jobs 表（node:sqlite 同 docs.db）落行且终态 finished_at');
+    docsDb.close();
+    const artifactList = await request('/ocr/artifacts?id=' + encodeURIComponent(jobId));
+    assert.ok(artifactList.status === 200 && artifactList.body.files.some((file) => file.name.endsWith('.ldir.json')),
+      'artifacts 列出 LDIR 产物');
+    const artifactName = artifactList.body.files.find((file) => file.name.endsWith('.ldir.json')).name;
+    const artifactRead = await request('/ocr/artifacts?id=' + encodeURIComponent(jobId) + '&name=' + encodeURIComponent(artifactName));
+    assert.ok(artifactRead.status === 200 && JSON.parse(artifactRead.body.content).doc_id, 'artifacts 按 name 读回 JSON 产物');
+
+    // 预期12：取消只终止本作业 owned Python，已成了保留，他作业不动（大 batch 制造长窗口）
+    const cancelManifest = join(fixtureRoot, 'cancel.json');
+    const cancelFiles = [];
+    for (let index = 0; index < 200; index += 1) {
+      const path = join(fixtureRoot, `cancel-${index}.txt`);
+      writeFileSync(path, `取消测试文件 ${index}\n甲方：张三\n金额：人民币${index}元。\n履行期限：2026年1月1日。\n`, 'utf8');
+      cancelFiles.push(path);
+    }
+    writeFileSync(cancelManifest, JSON.stringify({ files: cancelFiles }), 'utf8');
+    const cancelStart = await request('/ocr/start', { paths: [cancelManifest], mode: 'batch' });
+    assert.ok(cancelStart.status === 200, '取消场景作业已启动');
+    const cancelJobId = cancelStart.body.job.id;
+    await sleep(1500);
+    const cancelled = await request('/ocr/cancel', { id: cancelJobId });
+    assert.ok(cancelled.status === 200 && cancelled.body.ok === true, 'cancel 返回 ok');
+    await sleep(1500);
+    const afterCancel = await request('/ocr/status?id=' + encodeURIComponent(cancelJobId));
+    assert.equal(afterCancel.body.job.status, 'cancelled', '取消后作业状态=cancelled（owned Python 已终止）');
+    const cancelArtifacts = await request('/ocr/artifacts?id=' + encodeURIComponent(cancelJobId));
+    const kept = cancelArtifacts.body.files.filter((file) => file.name.includes('working/'));
+    assert.ok(cancelArtifacts.status === 200 && kept.length > 0,
+      '取消后已成产物保留（' + kept.length + ' 件 working 产物）');
+    const untouched = await request('/ocr/status?id=' + encodeURIComponent(jobId));
+    assert.equal(untouched.body.job.status, 'done', '取消只影响本作业，他作业不动');
+
+    // 预期13：docling-import path 白名单（受控目录外拒绝）
+    const outsidePath = join(fixtureRoot, '外置.json');
+    writeFileSync(outsidePath, '{}', 'utf8');
+    const outside = await request('/ocr/docling-import', { path: outsidePath });
+    assert.equal(outside.status, 400, '受控目录外的 Docling JSON 具名拒绝（400）');
+
+    // 预期14：import-stage 后导入；未装 docling-core → 仅该入口具名不可用（其余文书功能正常）
+    const staged = await request('/ocr/import-stage', { sourcePath: outsidePath });
+    assert.ok(staged.status === 200 && String(staged.body.path).includes('ocr-jobs'), 'import-stage 把 JSON 落受控 imports 目录');
+    const importBlocked = await request('/ocr/docling-import', { path: staged.body.path });
+    assert.ok(importBlocked.status === 400 && importBlocked.body.ok === false
+      && /docling-core/.test(importBlocked.body.error || ''),
+      '未装 docling-core 时 docling-import 具名不可用（400）: ' + (importBlocked.body.error || '').slice(0, 80));
+    const docsState = await request('/state');
+    assert.ok(docsState.status === 200 && Array.isArray(docsState.body.templates), '未装 core 其余文书功能正常（/state 可用）');
+    const doclingSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', 'contextgem', 'docling.py'), 'utf8');
+    assert.ok(!/icalendar/i.test(doclingSource), 'docling 转换器不含 iCalendar 处理（归 schedule-links）');
+    logs.push('⑦ Docling 全要素导入核对（结构/页/bbox/track/self_ref/重复图/URL 图/缺图分原因）not_run：本机无 docling-core');
+    logs.push('Paddle 故障降级 Tesseract 且中文实际识别 not_run：本机无任何 OCR 引擎（缺引擎具名失败已在预期5断言）');
+
+    console.log('P01-W10 证据：\n' + logs.join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

@@ -18,6 +18,10 @@
     "tools.js",
     "review.js",
     "review-worker.py",
+    "ocr-pipeline.js",
+    "ocr-pipeline-worker.py",
+    "upstream/contextgem/docling.py",
+    "upstream/contextgem/requirements-docling.txt",
     "docx.js",
     "upstream",
     "judgment-patterns.json",
@@ -27,6 +31,9 @@
     "cordis.patch.yml",
     "README.md"
   ],
+  "dependencies": {
+    "@earendil-works/pi-schema": "1.7.0"
+  },
   "license": "MIT",
   "dsh": {
     "client": { "platform": "web" },

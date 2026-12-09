@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 from datetime import datetime
 
-from .intake.router import DocumentIntakeRouter, IntakeDecision
+from .intake.router import DocumentIntakeRouter, IntakeDecision, LayoutNeed
 from .ocr.router import OCRRouter, OCROutput
 from .parser.mineru_adapter import MinerUAdapter
 from .ldir.builder import LDIRBuilder
@@ -76,16 +76,31 @@ class DocumentPipeline:
         print(f"[Pipeline] Step 2/4: 文档解析...")
         ocr_result: Optional[OCROutput] = None
         parser_result = None
+        # 产物状态：ok / needs_review / failed；downgrade 记实际降级缺口
+        status = "ok"
+        downgrade = ""
 
         if decision.ocr_required:
+            profile = self.ocr_router.get_profile(decision.suggested_profile or "fast_local_ocr")
+            primary_engine = profile.engine if profile else ""
             ocr_result = self.ocr_router.process(
                 str(raw_path),
                 profile_name=decision.suggested_profile or "fast_local_ocr",
             )
             print(f"[Pipeline]   OCR 引擎: {ocr_result.engine}, 置信度: {ocr_result.confidence}")
+            if ocr_result.engine and ocr_result.engine != "none" and primary_engine \
+                    and ocr_result.engine != primary_engine:
+                downgrade = f"OCR 降级: 首选 {primary_engine} 不可用，实际 {ocr_result.engine}"
+                print(f"[Pipeline]   {downgrade}")
         elif decision.detected_type.value == "pdf":
             parser_result = self.mineru.parse_pdf(str(raw_path))
-            print(f"[Pipeline]   解析器: {parser_result.name if hasattr(parser_result, 'name') else 'unknown'}")
+            if parser_result.success and not self.mineru.is_available():
+                # MinerU 占位实为 PDFium 兜底：记录降级缺口，不记作复杂版面成功
+                downgrade = "MinerU 未安装，PDF 实际由 pypdfium2 兜底解析"
+                if decision.layout_required == LayoutNeed.REQUIRED:
+                    status = "needs_review"
+                print(f"[Pipeline]   {downgrade}")
+            print(f"[Pipeline]   解析器: {(parser_result.structured_json.get('parser') or {}).get('engine', 'unknown')}")
         elif decision.detected_type.value == "docx":
             # DOCX 使用 python-docx 提取文本
             try:
@@ -101,6 +116,46 @@ class DocumentPipeline:
             # 纯文本直接读取
             text = raw_path.read_text(encoding="utf-8")
             ocr_result = OCROutput(text=text, markdown=text, engine="direct_read", confidence=1.0)
+
+        # --- Step 3.5: 空 OCR/空解析产物必须 failed，不造假产物；保留已成产物 ---
+        failure = ""
+        if ocr_result is not None and not (ocr_result.text or "").strip():
+            status = "failed"
+            failure = "empty_ocr_result"
+        elif parser_result is not None:
+            if not parser_result.success:
+                status = "failed"
+                failure = parser_result.error or "parser_failed"
+            elif not (parser_result.markdown or "").strip():
+                status = "failed"
+                failure = "empty_parser_result"
+        if decision.human_review_recommended and status == "ok":
+            status = "needs_review"
+
+        if status == "failed":
+            working_dir = matter_dir / "working"
+            working_dir.mkdir(parents=True, exist_ok=True)
+            report_path = working_dir / f"{path.stem}_ocr_report.json"
+            report_path.write_text(
+                json.dumps({
+                    "file_name": path.name,
+                    "doc_id": f"{matter_id}_doc_{path.stem}",
+                    "processed_at": datetime.now().isoformat(),
+                    "status": status,
+                    "failure": failure,
+                    "downgrade": downgrade,
+                    "intake_decision": asdict(decision),
+                }, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            print(f"[Pipeline] ❌ 失败: {path.name} ({failure})，已成产物保留")
+            return {
+                "success": False,
+                "status": status,
+                "failure": failure,
+                "file_path": str(raw_path),
+                "outputs": {"ocr_report": str(report_path)},
+            }
 
         # --- Step 4: LDIR Builder ---
         print(f"[Pipeline] Step 3/5: 生成 LDIR...")
@@ -118,6 +173,7 @@ class DocumentPipeline:
                 parser_result,
                 source_file=str(raw_path),
                 doc_id=doc_id,
+                parser_info=dict(parser_result.structured_json.get("parser") or {}),
             )
             markdown_text = parser_result.markdown
         else:
@@ -155,11 +211,16 @@ class DocumentPipeline:
             encoding="utf-8"
         )
 
-        # 保存 OCR 报告
+        # 保存 OCR 报告（status/parser 记实际，downgrade 记降级缺口）
+        actual_parser_engine = ""
+        if parser_result is not None:
+            actual_parser_engine = (parser_result.structured_json.get("parser") or {}).get("engine", "unknown")
         report = {
             "file_name": path.name,
             "doc_id": doc_id,
             "processed_at": datetime.now().isoformat(),
+            "status": status,
+            "downgrade": downgrade,
             "intake_decision": {
                 "detected_type": decision.detected_type.value,
                 "has_text_layer": decision.has_text_layer,
@@ -167,6 +228,10 @@ class DocumentPipeline:
                 "layout_required": decision.layout_required.value,
                 "human_review_recommended": decision.human_review_recommended,
                 "warnings": decision.warnings,
+            },
+            "parser": {
+                "engine": actual_parser_engine
+                or (getattr(ocr_result, 'engine', 'unknown') if ocr_result else 'none'),
             },
             "ocr_result": {
                 "engine": getattr(ocr_result, 'engine', 'unknown') if ocr_result else 'none',
@@ -196,6 +261,8 @@ class DocumentPipeline:
 
         return {
             "success": True,
+            "status": status,
+            "downgrade": downgrade,
             "file_path": str(raw_path),
             "outputs": {
                 "markdown": str(md_path),

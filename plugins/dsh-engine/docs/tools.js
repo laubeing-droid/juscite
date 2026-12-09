@@ -1099,13 +1099,26 @@ async function findPython(skillRoot, signal) {
 }
 
 /** #127/#130: use the existing Office runtime for the plugin-owned OOXML worker. */
-export async function executeDocsReview(input, { signal } = {}) {
+export async function executeDocsReview(input, { signal, controlRoot } = {}) {
   if (signal?.aborted) throw new Error('文书处理已取消')
   const skillRoot = documentSkillRoot()
   if (!skillRoot) throw Object.assign(new Error('文书运行环境不可用，请修复 Juscite 安装'), { docsStatus: 503 })
   const python = await findPython(skillRoot, signal)
   if (signal?.aborted) throw new Error('文书处理已取消')
   if (!python) throw Object.assign(new Error('Office Python 无法启动，请修复 Juscite 安装'), { docsStatus: 503 })
+  // P01-W10：docling-import / sat-segment 的 path 必须已位于受控目录内
+  // （ocr-jobs 导入目录），其余 operation 路径规则不变。
+  if (input.operation === 'docling-import' || input.operation === 'sat-segment') {
+    const rawPath = typeof input.path === 'string' ? input.path.trim() : ''
+    if (!rawPath) throw Object.assign(new Error('缺少 Docling JSON 路径（path）'), { docsStatus: 400 })
+    if (!controlRoot) throw Object.assign(new Error('受控目录未提供，拒绝导入'), { docsStatus: 503 })
+    const target = resolve(rawPath)
+    const root = resolve(controlRoot)
+    if (target !== root && !target.startsWith(`${root}${sep}`)) {
+      throw Object.assign(new Error('Docling JSON 必须先导入受控目录（ocr-jobs/imports）内'), { docsStatus: 400 })
+    }
+    if (!target.toLowerCase().endsWith('.json')) throw Object.assign(new Error('仅支持 .json 文件'), { docsStatus: 400 })
+  }
   const output = input.operation === 'write' ? input.output_path : undefined
   if (output && (typeof input.path !== 'string' || !input.path.trim())) throw Object.assign(new Error('文书路径必须是非空文本'), { docsStatus: 400 })
   if (output && (!isAbsolute(output) || !output.toLowerCase().endsWith('.docx'))) throw Object.assign(new Error('输出必须是 .docx 绝对路径'), { docsStatus: 400 })

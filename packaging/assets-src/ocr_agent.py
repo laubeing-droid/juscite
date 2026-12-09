@@ -21,6 +21,67 @@ from pathlib import Path
 # 确保当前包可导入
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# 允许不经 OCR 直接 read_text 的纯文本后缀；其余类型禁止 read_text 读二进制
+_TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".json", ".xml", ".html", ".htm", ".log", ".eml"}
+
+
+def _read_docx_text(path: Path) -> str:
+    """python-docx 提取正文文本；失败返回空串。"""
+    try:
+        from docx import Document
+        doc = Document(str(path))
+        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    except Exception:
+        return ""
+
+
+def _read_text_layer(path: Path) -> dict:
+    """
+    非 OCR 直接读取，按 PDF/OOXML/纯文本显式分派：
+    - PDF 调 MinerUAdapter（其实际 PDFium fallback），禁止 read_text 读二进制；
+    - 纯文本白名单逐编码 read_text；
+    - 其余返回具名失败。
+    """
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        from document.parser.mineru_adapter import MinerUAdapter
+        adapter = MinerUAdapter()
+        parsed = adapter.parse_pdf(str(path))
+        engine = (parsed.structured_json.get("parser") or {}).get("engine", "pypdfium2_fallback")
+        if parsed.success and (parsed.markdown or "").strip():
+            return {
+                "success": True,
+                "text": parsed.markdown,
+                "markdown": parsed.markdown,
+                "engine": engine,
+                "confidence": 0.9,
+                "ocr_performed": False,
+                "parser": engine,
+                "downgrade": "MinerU 未安装，实际 pypdfium2 兜底" if not adapter.is_available() else "",
+            }
+        return {
+            "success": False,
+            "error": parsed.error or "PDF 文本层解析失败",
+            "engine": engine,
+            "ocr_performed": False,
+        }
+    if suffix in _TEXT_SUFFIXES:
+        for enc in ("utf-8", "utf-8-sig", "gbk", "gb18030"):
+            try:
+                text = path.read_text(encoding=enc)
+                return {
+                    "success": True,
+                    "text": text,
+                    "markdown": text,
+                    "engine": f"direct_read({enc})",
+                    "confidence": 1.0,
+                    "ocr_performed": False,
+                }
+            except (UnicodeDecodeError, OSError):
+                continue
+        return {"success": False, "error": "文本文件解码失败", "engine": "direct_read"}
+    return {"success": False, "error": f"不支持直接读取的类型: {suffix or '(无后缀)'}", "engine": "none"}
+
 
 def scan_file(file_path: str, profile: str = "fast_local_ocr") -> dict:
     """
@@ -44,12 +105,10 @@ def scan_file(file_path: str, profile: str = "fast_local_ocr") -> dict:
     intake = DocumentIntakeRouter()
     decision = intake.route(str(path))
 
-    # DOCX 特殊处理：直接读取文本
+    # DOCX 特殊处理：python-docx 直接读正文；失败兜底走 OCR
     if path.suffix.lower() in {".docx", ".doc"}:
-        try:
-            from docx import Document
-            doc = Document(str(path))
-            text_content = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+        text_content = _read_docx_text(path)
+        if text_content:
             return {
                 "success": True,
                 "text": text_content,
@@ -59,24 +118,22 @@ def scan_file(file_path: str, profile: str = "fast_local_ocr") -> dict:
                 "confidence": 0.95,
                 "ocr_performed": False,
             }
-        except Exception as e:
-            # 兜底：继续走 OCR
-            pass
 
     if not decision.ocr_required:
-        # 文件已有文本层，直接读取
-        try:
-            text_content = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            text_content = path.read_text(encoding="gbk", errors="replace")
-
+        # 非 OCR 分支：PDF/OOXML/纯文本显式分派，PDF 不 read_text
+        direct = _read_text_layer(path)
+        if direct.get("success"):
+            direct.update({
+                "file_path": file_path,
+                "file_type": decision.detected_type.value,
+            })
+            return direct
         return {
-            "success": True,
-            "text": text_content,
+            "success": False,
             "file_path": file_path,
             "file_type": decision.detected_type.value,
-            "engine": "direct_read",
-            "confidence": 1.0,
+            "error": direct.get("error", "直接读取失败"),
+            "engine": direct.get("engine", "none"),
             "ocr_performed": False,
         }
 
@@ -141,11 +198,19 @@ def pipeline(file_path: str) -> dict:
 
     from document.pipeline import DocumentPipeline
 
+    # 每个任务用独立 matter_dir 子目录，避免同名文件互相覆盖
+    job_dir = path.parent / f"ocr-pipeline-{path.stem}"
+    seq = 1
+    while job_dir.exists():
+        seq += 1
+        job_dir = path.parent / f"ocr-pipeline-{path.stem}-{seq}"
+    job_dir.mkdir(parents=True, exist_ok=True)
+
     pipeline_runner = DocumentPipeline()
     result = pipeline_runner.process(
         str(path),
         matter_id="standalone",
-        matter_dir=path.parent,
+        matter_dir=job_dir,
     )
     return result
 
@@ -169,57 +234,23 @@ def auto_ocr(file_path: str) -> dict:
     decision = intake.route(str(path))
 
     if not decision.ocr_required:
-        # 尝试直接读取
-        for enc in ("utf-8", "utf-8-sig", "gbk", "gb18030"):
-            try:
-                text = path.read_text(encoding=enc)
-                return {
-                    "success": True,
-                    "text": text,
-                    "file_path": file_path,
-                    "engine": f"direct_read({enc})",
-                    "confidence": 1.0,
-                    "ocr_performed": False,
-                }
-            except (UnicodeDecodeError, Exception):
-                continue
+        # 非 OCR 分支：PDF/OOXML/纯文本显式分派，禁止 read_text 读二进制
+        direct = _read_text_layer(path)
+        if direct.get("success"):
+            direct["file_path"] = file_path
+            return direct
 
-        # 尝试读取 docx
-        try:
-            from docx import Document
-            doc = Document(str(path))
-            text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+        # DOCX 兜底（intake 未识别出的 OOXML）
+        text = _read_docx_text(path)
+        if text:
             return {
                 "success": True,
                 "text": text,
                 "file_path": file_path,
-                "engine": "docx",
+                "engine": "python-docx",
                 "confidence": 0.95,
                 "ocr_performed": False,
             }
-        except Exception:
-            pass
-
-        # 兜底：pypdfium2
-        try:
-            import pypdfium2 as pdfium
-            doc = pdfium.PdfDocument(str(path))
-            try:
-                pages = [p.get_textpage().get_text_range() for p in doc]
-            finally:
-                doc.close()
-            text = "\n\n".join(pages)
-            if text.strip():
-                return {
-                    "success": True,
-                    "text": text,
-                    "file_path": file_path,
-                    "engine": "pypdfium2",
-                    "confidence": 0.9,
-                    "ocr_performed": False,
-                }
-        except Exception:
-            pass
 
         # 兜底 OCR
         ocr = OCRRouter()
@@ -234,7 +265,7 @@ def auto_ocr(file_path: str) -> dict:
                 "ocr_performed": True,
             }
 
-        return {"success": False, "file_path": file_path, "error": "无法提取文本内容"}
+        return {"success": False, "file_path": file_path, "error": direct.get("error") or "无法提取文本内容"}
 
     # 需要 OCR
     ocr = OCRRouter()
@@ -286,7 +317,17 @@ def main():
             sys.exit(1)
         profile = sys.argv[3] if len(sys.argv) > 3 else "fast_local_ocr"
         results = batch_scan(sys.argv[2], profile)
-        result = {"success": True, "count": len(results), "results": results}
+        ok_count = sum(1 for item in results if item.get("success"))
+        # 逐件状态数组 + all/any 汇总：全失败不再报 success:true，部分失败标 partial
+        result = {
+            "success": bool(results) and all(item.get("success") for item in results),
+            "any_success": any(item.get("success") for item in results),
+            "count": len(results),
+            "ok_count": ok_count,
+            "failed_count": len(results) - ok_count,
+            "partial": 0 < ok_count < len(results),
+            "results": results,
+        }
 
     elif command == "pipeline":
         if len(sys.argv) < 3:
