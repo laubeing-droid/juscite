@@ -63,7 +63,11 @@ const walkFiles = (root) => {
 
 const sha256File = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const toRepoRel = (full) => relative(REPO, full).split(sep).join('/');
-const isCache = (full) => full.split(sep).includes('__pycache__') || full.toLowerCase().endsWith('.pyc');
+const isCache = (full) => {
+  const rel = toRepoRel(full);
+  if (rel.includes('/office-runtime/')) return false; // office-runtime/ 前缀=随发行 Python 入库的故意资产（含自带 pyc），非缓存（拆墙B 豁免）
+  return full.split(sep).includes('__pycache__') || full.toLowerCase().endsWith('.pyc');
+};
 
 /** assets-src 仓库相对路径 → app-dir 分发面路径（映射规则见头注） */
 function appDirFaceOf(assetsRepoRel) {
