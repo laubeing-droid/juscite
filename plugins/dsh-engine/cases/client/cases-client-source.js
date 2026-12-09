@@ -336,7 +336,15 @@
               if (!ready) { setNotice(`${label}动作尚未就绪：由本组后续施工包接线，当前不可用。`); return }
               if (!onNavigateApplication?.(page, { caseId: selected.case.id, ...(key === 'files' ? { view: 'evidence' } : {}) })) setError(`${label}入口暂不可用，请刷新应用入口。`)
               else setNotice(`${label}已打开（案卷目标 ${selected.case.id}）。`)
-            }, busy, { key, 'data-case-action': key, 'data-case-action-ready': ready ? 'true' : 'false', 'aria-label': '同案动作 ' + label }))),
+            }, busy, { key, 'data-case-action': key, 'data-case-action-ready': ready ? 'true' : 'false', 'aria-label': '同案动作 ' + label }),
+            /* P08-W02（K0040）：本案日程入口——先开庭日历，再原期限页办案日程子面
+               （view=case-schedule）；两处都不可用才显示 error。不新建日程 tab、
+               不注册新 sidebar key。 */
+            button('本案日程', () => {
+              if (onNavigateApplication?.('hearing-calendar', { caseId: selected.case.id })) { setNotice('已打开本案庭期日历（案卷目标 ' + selected.case.id + '）。'); return }
+              if (onNavigateApplication?.('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' })) { setNotice('已打开本案办案日程（案卷目标 ' + selected.case.id + '）。'); return }
+              setError('本案日程入口暂不可用，请刷新应用入口。')
+            }, busy, { key: 'case-schedule-entry', 'data-case-action': 'case-schedule', 'aria-label': '同案动作 本案日程' }))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
           h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['notes','办案笔记']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),

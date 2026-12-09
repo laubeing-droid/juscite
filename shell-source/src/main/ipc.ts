@@ -566,7 +566,23 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const failure = await shell.openPath(target);
     return failure ? { ok: false, message: failure } : { ok: true };
   });
-  put('notification:turn-complete', (payload) => ({ shown: showTurnComplete(payload) }));
+  // P08-W02（A0423）：提醒类系统通知 click→P 资源事件——payload 带 eventId 时经
+  // 现有 proxy helper 向插件 /reminders/viewed 回执该期限全部未查看投递；查看账
+  // 全部在插件侧（壳不写业务账）。无 eventId 的 turn-complete 通知行为不变；测试
+  // 通知路径不携带 eventId，天然不增账。
+  put('notification:turn-complete', (payload) => {
+    const p = (payload ?? {}) as { eventId?: unknown };
+    const eventId = typeof p.eventId === 'string' && p.eventId !== '' ? p.eventId : '';
+    const viewReminder = eventId === ''
+      ? undefined
+      : async (): Promise<void> => {
+          const res = (await proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/reminders/viewed')({ eventId })) as { ok?: boolean } | undefined;
+          if (!res?.ok) {
+            ctx.logs.append({ category: 'notifications', message: `reminders/viewed -> HTTP 请求未成功；点击回执未落账，投递保持未查看（eventId=${eventId}）` });
+          }
+        };
+    return { shown: showTurnComplete(payload, viewReminder) };
+  });
   // P08-W01 D004/D005：schedule:status / schedule:task:run 薄转发——此前
   // INVOKE_CHANNELS 已声明而主进程无 handler；只做 HTTP 转发与返回形状透传，
   // 不加业务逻辑（固定合同 9 条路由见 schedule-links 插件 scheduled-jobs.js）。
@@ -1667,8 +1683,8 @@ export function shapeModelCatalog(raw: unknown): { ok: boolean; modelIds: string
   return { ok: modelIds.length > 0, modelIds, modelGroups: groups };
 }
 
-function showTurnComplete(payload: unknown): boolean {
-  const p = (payload ?? {}) as { title?: unknown; body?: unknown };
+function showTurnComplete(payload: unknown, viewReminder?: () => Promise<void>): boolean {
+  const p = (payload ?? {}) as { title?: unknown; body?: unknown; eventId?: unknown };
   // Imported lazily to keep this module import-light and testable.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Notification } = require('electron') as typeof import('electron');
@@ -1677,6 +1693,16 @@ function showTurnComplete(payload: unknown): boolean {
     title: typeof p.title === 'string' ? p.title : 'Juscite',
     body: typeof p.body === 'string' ? p.body : '本轮回复已完成'
   });
+  // P08-W02（A0423）：仅 payload 带 eventId 且调用方给了回执闭包时挂 click 监听
+  //（单条点击=该期限全部未查看投递收敛 + 跳转定位在插件/渲染侧承接）；回执失败
+  // 记日志不落账（投递保持未查看，不把失败伪报已读）。无 eventId 的通知行为不变。
+  if (typeof p.eventId === 'string' && p.eventId !== '' && typeof viewReminder === 'function') {
+    notification.once('click', () => {
+      viewReminder().catch((error: unknown) => {
+        console.error('[notification] 提醒已读回执失败（投递保持未查看）：', error);
+      });
+    });
+  }
   notification.show();
   return true;
 }

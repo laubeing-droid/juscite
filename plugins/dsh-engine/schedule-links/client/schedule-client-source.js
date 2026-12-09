@@ -56,6 +56,9 @@ import React from 'react'
     const [detail, setDetail] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('')
     const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [conflict, setConflict] = useState(false)
     const [trayEnabled, setTrayEnabled] = useState(() => readTrayEnabled())
+    // P08-W02（A0423）：应用内摘要条（GET /reminders/summary）——'N 条未查看·M 个
+    // 期限'；单条点击收敛该期限全部未查看投递并定位；'只看概览'不调 viewed。
+    const [summary, setSummary] = useState(null)
     const serial = useRef(0), nodeSerial = useRef(0), heading = useId()
     const nameOfCase = id => cases.find(row => row.id === id)?.title || (id ? '关联案件 · ' + id.slice(-6) : '未关联案件')
     async function load() {
@@ -85,6 +88,17 @@ import React from 'react'
       reportReminderTrayStatus(unviewed, enabled)
     }
     const open = async id => { const value = await request('/deadlines/item?id=' + encodeURIComponent(id)); setDetail(value); return value }
+    const loadSummary = async () => { try { setSummary(await request('/reminders/summary')) } catch { setSummary(null) } }
+    useEffect(() => { void loadSummary(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void loadSummary() }, 30000); return () => clearInterval(timer) }, [])
+    const openReminderTarget = async entry => {
+      // A0423：单条点击=收敛该期限全部未查看投递（POST /reminders/viewed）+定位该
+      // 期限；定位失败仍保留已收敛结果。回执失败不伪报已读（未查看账保留）。
+      try { await request('/reminders/viewed', { eventId: entry.deadlineId }) } catch (failure) { setError('已读回执未落账（保持未查看）：' + failure.message) }
+      void loadSummary()
+      if (!onNavigateApplication || onNavigateApplication('butler-deadlines', { sourceId: entry.deadlineId, ...(entry.caseId ? { caseId: entry.caseId } : {}) }) === false) {
+        try { await open(entry.deadlineId) } catch (failure) { setError('期限定位未完成：' + failure.message) }
+      }
+    }
     useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState !== 'hidden') void load() }, 30000); return () => { clearInterval(timer); serial.current++ } }, [status, windowMode, caseId, query, page])
     useEffect(() => { let active = true; request('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases', undefined, true).then(value => { if (active) setCases(value.cases || []) }, failure => { if (active) setCaseError(failure.message) }); return () => { active = false } }, [])
     useEffect(() => {
@@ -153,6 +167,11 @@ import React from 'react'
     const deadlinesPanel = h('section', { className: 'juscite-schedule-page', 'aria-label': '期限管理' },
       h('header', { className: 'juscite-schedule-heading' }, h('div', null, h('h1', null, '期限管理'), h('p', { className: 'muted' }, data ? `当前筛选 ${data.total} 项 · 日期由人工登记或复核确认` : loading ? '正在读取期限…' : '期限汇总暂不可用')), h('div', { className: 'juscite-schedule-actions' }, h('label', { className: 'juscite-schedule-tray-toggle' }, h('input', { type: 'checkbox', checked: trayEnabled, onChange: event => toggleTrayEnabled(event.target.checked) }), ' 托盘未读提示'), button('登记期限', () => edit(), { className: 'juscite-schedule-button primary', disabled: busy }))),
       error && h('p', { role: 'alert', className: 'error' }, error), notice && h('p', { role: 'status', className: 'notice' }, notice),
+      summary && Number(summary.unviewedCount) > 0 && h('section', { className: 'juscite-schedule-detail', 'aria-label': '提醒摘要', role: 'status' },
+        h('p', null, `${summary.unviewedCount} 条未查看 · ${summary.deadlineCount} 个期限`),
+        h('div', { className: 'juscite-schedule-actions' },
+          (summary.deadlines || []).map(entry => button(`${entry.title || entry.deadlineId}（${entry.count} 条未查看）`, () => { void openReminderTarget(entry) }, { key: entry.deadlineId, disabled: busy })),
+          button('只看概览', () => { void loadSummary() }, { disabled: busy }))),
       caseError && h('p', { className: 'muted' }, '案件或节点清单暂不可读取：' + caseError),
       form && h('form', { className: 'juscite-schedule-editor', 'aria-labelledby': heading, onSubmit: save, onKeyDown: event => { if (event.key === 'Escape' && !busy) setForm(null) } },
         h('h2', { id: heading }, form.id ? '修改期限' : '登记期限'), h('div', { className: 'juscite-schedule-grid' },
@@ -420,6 +439,10 @@ import React from 'react'
   const caseScheduleDueLabels = { due_at: '到期', waiting_on: '等谁', waiting_since: '从何日起等' }
   function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateApplication }) {
     const [rows, setRows] = useState(null), [kind, setKind] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true)
+    // P08-W02（K0180）：详情/编辑表单（八类下拉带 expectedRevision 乐观锁）与撤销完成；
+    // （A0429）文本解析候选区（确认才入日程）。
+    const [form, setForm] = useState(null), [categories, setCategories] = useState([])
+    const [parseText, setParseText] = useState(''), [parsed, setParsed] = useState(null)
     const serial = useRef(0)
     const load = async () => {
       const sequence = ++serial.current; setLoading(true)
@@ -430,6 +453,7 @@ import React from 'react'
       finally { if (sequence === serial.current) setLoading(false) }
     }
     useEffect(() => { void load(); return () => { serial.current++ } }, [caseId])
+    useEffect(() => { let live = true; request('/reminders/categories').then(value => { if (live) setCategories(Array.isArray(value.categories) ? value.categories : []) }, () => { if (live) setCategories([]) }); return () => { live = false } }, [])
     const run = async (work, message) => {
       setBusy(true); setError(''); setNotice('')
       try { await work(); if (message) setNotice(message); await load() }
@@ -438,7 +462,17 @@ import React from 'react'
     }
     const confirm = row => run(() => request('/reminders/confirm', { id: row.id, expectedRevision: row.revision }), '已确认生效；要成为真实法律期限/庭期请到「期限管理」或「开庭日历」登记。')
     const done = row => run(() => request('/reminders/done', { id: row.id }), '已标为完成。')
+    const undo = row => run(() => request('/reminders/undo', { id: row.id }), '已撤销完成；记录恢复为未完成。')
     const openSource = row => { if (!onNavigateApplication || onNavigateApplication('juscite-cases-workbench', { caseId: row.case_id, sourceRef: row.meta.source_ref || undefined }) === false) setError('来源页面暂不可用；来源依据仍完整保留在本条记录里。') }
+    const locateCase = row => { if (!onNavigateApplication || onNavigateApplication('juscite-cases-workbench', { caseId: row.case_id }) === false) setError('案件入口暂不可用；记录保留不变。') }
+    const detailRow = row => run(async () => { const value = await request('/reminders/item?id=' + encodeURIComponent(row.id)); setForm(value.reminder) }, '')
+    const saveRow = event => {
+      event.preventDefault()
+      void run(async () => {
+        await request('/reminders/update', { id: form.id, expectedRevision: form.revision, title: form.title, due_at: form.due_at, note: form.note, category: form.category })
+        setForm(null)
+      }, '已保存；改到期时间后按新时点提醒，手录日期不会被当作法定期限。')
+    }
     const dueCell = row => {
       if (row.meta.due_type === 'waiting_on') return `等 ${row.meta.waiting_on || '—'}${row.meta.waiting_since ? `（自 ${row.meta.waiting_since} 起）` : ''}`
       if (row.meta.due_type === 'waiting_since') return `自 ${row.meta.waiting_since || '—'} 起等`
@@ -447,25 +481,63 @@ import React from 'react'
     const tableOf = (label, list, actions) => h('section', { 'aria-label': label },
       h('h2', null, `${label}（${list.length}）`),
       list.length === 0 ? h('p', { className: 'muted' }, '当前筛选下暂无记录。') : h('div', { className: 'juscite-schedule-table-wrap' }, h('table', null,
-        h('thead', null, h('tr', null, ['事项', '六类', '到期 / 等待', '来源依据', '关联案件', '操作'].map(text => h('th', { key: text }, text)))),
+        h('thead', null, h('tr', null, ['事项', '六类', '八类', '到期 / 等待', '来源依据', '来源材料', '关联案件', '操作'].map(text => h('th', { key: text }, text)))),
         h('tbody', null, list.map(row => h('tr', { key: row.id, 'data-case-schedule-id': row.id },
           h('td', { 'data-label': '事项' }, h('strong', null, row.title), row.note ? h('small', null, row.note) : null),
           h('td', { 'data-label': '六类' }, caseScheduleKinds[row.meta.kind] || row.meta.kind || '—', h('small', null, caseScheduleDueLabels[row.meta.due_type] || row.meta.due_type || '')),
+          h('td', { 'data-label': '八类' }, row.category || '其他'),
           h('td', { 'data-label': '到期 / 等待' }, dueCell(row)),
           h('td', { 'data-label': '来源依据' }, row.meta.source_ref || '—'),
+          h('td', { 'data-label': '来源材料' }, row.origin ? `${row.origin.materialId || '—'}${row.origin.revision !== undefined && row.origin.revision !== null ? ' · rev ' + row.origin.revision : ''}` : '—'),
           h('td', { 'data-label': '关联案件' }, nameOfCase(row.case_id)),
           h('td', { 'data-label': '操作' }, actions(row))))))))
     const filtered = (rows || []).filter(row => kind === '' || row.meta.kind === kind)
     const pending = filtered.filter(row => row.meta.state === 'proposed' && !row.done)
     const effective = filtered.filter(row => row.meta.state !== 'proposed' && !row.done)
+    // P08-W02（K0121）：等待=有来源材料（origin）但尚未确认生效的记录，单独成区；
+    // 分组视图（groupBy=origin）由后端按 case_id+category+due_at 分组、组内保留各自
+    // 法定依据/原日期——此处呈现只做筛选，不合并记录。
+    const waiting = filtered.filter(row => row.origin && row.meta.state !== 'confirmed' && !row.done)
     const rowActions = row => h('div', { className: 'juscite-schedule-actions' },
-      row.meta.state === 'proposed' ? button('确认生效', () => confirm(row), { disabled: busy }) : button('完成', () => done(row), { disabled: busy }),
-      row.meta.source_ref && button('查来源', () => openSource(row), { disabled: busy }))
+      row.meta.state === 'proposed' ? button('确认生效', () => confirm(row), { disabled: busy }) : row.done ? button('撤销完成', () => undo(row), { disabled: busy }) : button('完成', () => done(row), { disabled: busy }),
+      button('详情 / 编辑', () => { void detailRow(row) }, { disabled: busy }),
+      row.meta.source_ref && button('查来源', () => openSource(row), { disabled: busy }),
+      row.case_id && button('定位案件', () => locateCase(row), { disabled: busy }))
+    const parse = () => run(async () => {
+      const value = await request('/reminders/parse', { text: parseText })
+      setParsed(value)
+      if ((value.candidates || []).length === 0 && (value.unparsed || []).length === 0) setNotice('未从文本解析出候选；只认绝对日期（YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD / YYYY年MM月DD日），相对日期不猜。')
+    }, '')
+    const confirmCandidate = candidate => run(async () => {
+      if (candidate.confirmedEventId) { setNotice('该候选已入日程，不重复创建。'); return }
+      await request('/events', { title: candidate.title, start: candidate.date + 'T' + (candidate.time ?? '00:00') + ':00+08:00' })
+      const value = await request('/reminders/parse', { text: parseText })
+      setParsed(value)
+    }, '已确认入日程；重跑相同 span 不会再出现确认入口。')
     return h('section', { className: 'juscite-schedule-page', 'aria-label': '办案日程' },
       h('header', { className: 'juscite-schedule-heading' }, h('div', null, h('h1', null, '办案日程'),
-        h('p', { className: 'muted' }, rows ? `待确认 ${pending.length} 条 · 已生效 ${effective.length} 条 · 已完成 ${filtered.filter(row => row.done).length} 条；拟办不进真实期限/庭期统计` : loading ? '正在读取办案日程…' : '办案日程暂不可用')),
+        h('p', { className: 'muted' }, rows ? `待确认 ${pending.length} 条 · 等待来源确认 ${waiting.length} 条 · 已生效 ${effective.length} 条 · 已完成 ${filtered.filter(row => row.done).length} 条；拟办不进真实期限/庭期统计` : loading ? '正在读取办案日程…' : '办案日程暂不可用')),
         h('div', { className: 'juscite-schedule-actions' }, button('刷新', () => { void load() }, { disabled: loading || busy }))),
       error && h('p', { role: 'alert', className: 'error' }, error), notice && h('p', { role: 'status', className: 'notice' }, notice),
+      form && h('form', { className: 'juscite-schedule-editor', 'aria-label': '编辑办案日程提醒', onSubmit: saveRow, onKeyDown: event => { if (event.key === 'Escape' && !busy) setForm(null) } },
+        h('h2', null, '提醒详情 / 编辑'), h('div', { className: 'juscite-schedule-grid' },
+          h('label', null, '标题', h('input', { required: true, value: form.title, onChange: event => setForm(current => ({ ...current, title: event.target.value })) })),
+          h('label', null, '八类', h('select', { 'aria-label': '八类', value: form.category || '其他', onChange: event => setForm(current => ({ ...current, category: event.target.value })) }, (categories.length ? categories : ['其他']).map(value => h('option', { key: value, value }, value)))),
+          h('label', null, '到期时间', h('input', { value: form.due_at || '', onChange: event => setForm(current => ({ ...current, due_at: event.target.value })), placeholder: 'YYYY-MM-DD HH:mm；留空=未定日' })),
+          h('label', { className: 'wide' }, '备注（法定依据原文等）', h('textarea', { rows: 2, value: form.note || '', onChange: event => setForm(current => ({ ...current, note: event.target.value })) }))),
+        h('p', { className: 'muted' }, `记录版本 ${form.revision}${form.origin ? ` · 来源材料 ${form.origin.materialId || '—'}${form.origin.revision !== undefined && form.origin.revision !== null ? ' rev ' + form.origin.revision : ''}` : ''}；手录非日期与未知类型不会被伪报为法定期限。`),
+        h('div', { className: 'juscite-schedule-actions' }, h('button', { type: 'submit', className: 'juscite-schedule-button primary', disabled: busy }, busy ? '保存中…' : '保存修改'), button('取消编辑', () => setForm(null), { disabled: busy }))),
+      h('section', { 'aria-label': '文本解析建提醒（候选确认后才入日程）' },
+        h('h2', null, '从文本解析提醒候选'),
+        h('p', { className: 'muted' }, '粘贴含绝对日期与时间的材料文本；候选先预览，逐条确认才落正式日程；未指定时间的候选标注「未指定时间（可全天）」，不自动补 9 点。'),
+        h('form', { onSubmit: event => { event.preventDefault(); void parse() } },
+          h('textarea', { required: true, rows: 3, value: parseText, onChange: event => setParseText(event.target.value), 'aria-label': '待解析文本', placeholder: '例：2026年12月15日上午9点开庭；同日下午15点会见当事人。', style: { width: '100%', maxWidth: 880 } }),
+          h('div', { className: 'juscite-schedule-actions' }, h('button', { type: 'submit', className: 'juscite-schedule-button primary', disabled: busy || !parseText.trim() }, busy ? '解析中…' : '解析候选'))),
+        parsed?.unparsed?.length > 0 && h('p', { role: 'note' }, '以下日期片段无法构成真实日历日期，未入候选：' + parsed.unparsed.map(row => row.text).join('、')),
+        parsed?.candidates?.length ? h('ul', null, parsed.candidates.map((candidate, index) => h('li', { key: index },
+          h('strong', null, candidate.title),
+          h('span', null, ` · ${candidate.date}${candidate.time ? ' ' + candidate.time : ' · 未指定时间（可全天）'}`),
+          candidate.confirmedEventId ? h('span', { className: 'muted' }, ' · 已入日程') : button('确认入日程', () => { void confirmCandidate(candidate) }, { disabled: busy })))) : null),
       h('div', { className: 'juscite-schedule-filters' },
         h('label', null, '六类筛选', h('select', { 'aria-label': '六类筛选', value: kind, onChange: event => setKind(event.target.value) },
           h('option', { value: '' }, '全部六类'), Object.entries(caseScheduleKinds).map(([value, label]) => h('option', { key: value, value }, label)))),
@@ -473,6 +545,7 @@ import React from 'react'
           h('option', { value: '' }, '全部案件'), cases.map(row => h('option', { key: row.id, value: row.id }, row.title))))),
       loading && !rows ? h('p', { className: 'juscite-schedule-empty', role: 'status' }, '正在读取办案日程…') : h(React.Fragment, null,
         tableOf('待确认（来源提取候选）', pending, rowActions),
+        tableOf('等待来源确认（有来源材料、尚未确认生效）', waiting, rowActions),
         tableOf('已生效记录', effective, rowActions)))
   }
   const css = `

@@ -30075,14 +30075,30 @@ function CaseApplication({ navigationTarget, onNavigateApplication } = {}) {
              documents=docs 文书、contracts=合同审查（非诉与顾问）；analysis/
              prosecution/cross-exam=阅卷/举证/质证动作，对应包就绪后才接真实入口，
              当前点击给具名提示。透传 caseId（可用时带 sourceId），返回案卷目标。 */
-          CASE_ACTION_ROUTES.map(([key, label, page, ready]) => button(label, () => {
-            if (!ready) {
-              setNotice(`${label}\u52A8\u4F5C\u5C1A\u672A\u5C31\u7EEA\uFF1A\u7531\u672C\u7EC4\u540E\u7EED\u65BD\u5DE5\u5305\u63A5\u7EBF\uFF0C\u5F53\u524D\u4E0D\u53EF\u7528\u3002`);
-              return;
-            }
-            if (!onNavigateApplication?.(page, { caseId: selected.case.id, ...key === "files" ? { view: "evidence" } : {} })) setError(`${label}\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002`);
-            else setNotice(`${label}\u5DF2\u6253\u5F00\uFF08\u6848\u5377\u76EE\u6807 ${selected.case.id}\uFF09\u3002`);
-          }, busy, { key, "data-case-action": key, "data-case-action-ready": ready ? "true" : "false", "aria-label": "\u540C\u6848\u52A8\u4F5C " + label }))
+          CASE_ACTION_ROUTES.map(
+            ([key, label, page, ready]) => button(label, () => {
+              if (!ready) {
+                setNotice(`${label}\u52A8\u4F5C\u5C1A\u672A\u5C31\u7EEA\uFF1A\u7531\u672C\u7EC4\u540E\u7EED\u65BD\u5DE5\u5305\u63A5\u7EBF\uFF0C\u5F53\u524D\u4E0D\u53EF\u7528\u3002`);
+                return;
+              }
+              if (!onNavigateApplication?.(page, { caseId: selected.case.id, ...key === "files" ? { view: "evidence" } : {} })) setError(`${label}\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002`);
+              else setNotice(`${label}\u5DF2\u6253\u5F00\uFF08\u6848\u5377\u76EE\u6807 ${selected.case.id}\uFF09\u3002`);
+            }, busy, { key, "data-case-action": key, "data-case-action-ready": ready ? "true" : "false", "aria-label": "\u540C\u6848\u52A8\u4F5C " + label }),
+            /* P08-W02（K0040）：本案日程入口——先开庭日历，再原期限页办案日程子面
+               （view=case-schedule）；两处都不可用才显示 error。不新建日程 tab、
+               不注册新 sidebar key。 */
+            button("\u672C\u6848\u65E5\u7A0B", () => {
+              if (onNavigateApplication?.("hearing-calendar", { caseId: selected.case.id })) {
+                setNotice("\u5DF2\u6253\u5F00\u672C\u6848\u5EAD\u671F\u65E5\u5386\uFF08\u6848\u5377\u76EE\u6807 " + selected.case.id + "\uFF09\u3002");
+                return;
+              }
+              if (onNavigateApplication?.("butler-deadlines", { caseId: selected.case.id, view: "case-schedule" })) {
+                setNotice("\u5DF2\u6253\u5F00\u672C\u6848\u529E\u6848\u65E5\u7A0B\uFF08\u6848\u5377\u76EE\u6807 " + selected.case.id + "\uFF09\u3002");
+                return;
+              }
+              setError("\u672C\u6848\u65E5\u7A0B\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
+            }, busy, { key: "case-schedule-entry", "data-case-action": "case-schedule", "aria-label": "\u540C\u6848\u52A8\u4F5C \u672C\u6848\u65E5\u7A0B" })
+          )
         ),
         (["closed", "archived"].includes(selected.case.case_status) || selected.closure?.fee || selected.case.closureFee?.id) && h2("section", { "aria-label": "\u6848\u4EF6\u7ED3\u6848\u4EE3\u7406\u8D39", style: { padding: 14, border: "1px solid var(--ds-border)", borderRadius: 6, margin: "14px 0" } }, h2("h3", { style: { marginTop: 0 } }, "\u7ED3\u6848\u4EE3\u7406\u8D39"), h2("p", null, "\u4E3B\u6863\u7EA6\u5B9A\uFF1A" + (selected.case.agency_fee_cents === "" ? "\u5C1A\u672A\u786E\u8BA4" : money(selected.case.agency_fee_cents) + "\u5143") + " \xB7 \u7ED3\u6848\u65E5\u671F\uFF1A" + (selected.case.closed_on || "\u5C1A\u672A\u767B\u8BB0")), selected.closure?.partial?.fee && h2("p", { role: "note", style: { color: color.danger } }, selected.closure.partial.fee), selected.closure?.fee ? h2("div", null, h2("p", { "aria-label": "\u5B9E\u9645\u6848\u4EF6\u4EE3\u7406\u8D39" }, `${money(selected.closure.fee.amount_cents)}\u5143 \xB7 ${selected.closure.fee.status === "received" ? "\u5DF2\u6536\uFF0C\u5B9E\u9645\u5230\u8D26\u65E5 " + selected.closure.fee.received_on : "\u5F85\u6536"}`), button("\u6253\u5F00\u6848\u4EF6\u8D39\u7528\u53F0\u8D26", () => {
           if (!onNavigateApplication?.("juscite-revenue", { sourceId: selected.closure.fee.id, caseId: selected.case.id })) setError("\u8D39\u7528\u53F0\u8D26\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");

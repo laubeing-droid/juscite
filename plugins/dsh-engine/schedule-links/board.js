@@ -61,6 +61,9 @@ export const REMINDER_DEFAULTS = Object.freeze({
   windowSeconds: 60,
 })
 
+/** P08-W02（K0180）提醒八类闭集（词表而非八个计算器；A0429 解析 kind 与 /reminders/categories 同源单定义）。 */
+export const REMINDER_CATEGORIES = Object.freeze(['开庭', '财产保全到期', '举证到期', '上诉期到期', '诉讼时效到期', '缴费', '补正/材料提交', '其他'])
+
 /** 具名 API 错误（runtime RuntimeApiError 同语义：code + HTTP status）。 */
 export class BoardApiError extends Error {
   constructor(code, message, status = 400) {
@@ -124,6 +127,20 @@ export function openScheduleBoardDatabase(dbPath) {
     CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS hearing_calendar_uid ON schedule_event(ical_uid) WHERE kind='hearing';
     CREATE UNIQUE INDEX IF NOT EXISTS external_calendar_uid ON schedule_event(source_id,ical_uid) WHERE kind='external';`)
+  // P08-W02（A0423）：通道投递账（母本 doc-worker reminder_deliveries 状态转移薄译为同库
+  // SQLite）：queued/sent/viewed 及时间戳；window_key 沿 reminderWindowOf 的 key
+  // （锚定 start，改期=新窗口可再投），同窗同通道唯一性由主键保证。投递账与
+  // reminder_dispatch 去重账并存：delivery=通道账（摘要/已读口径），dispatch=窗口账。
+  db.exec(`CREATE TABLE IF NOT EXISTS reminder_delivery(
+    event_id TEXT NOT NULL,
+    window_key TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    queued_at INTEGER NOT NULL,
+    sent_at INTEGER,
+    viewed_at INTEGER,
+    PRIMARY KEY(event_id,window_key,channel)
+  );`)
   return db
 }
 
@@ -200,6 +217,126 @@ export function computeDeadline(start, days) {
       namedBasis: '新写（U-16：legal-cn-cases lcr/fees.py=费用分位、lcr/money.py=金额算术，均无期间/期限计算面）；时段校验借 money.py 半开段口径',
     },
   }
+}
+
+/* ------------------------------------------------ 提醒文本解析（A0429 纯叶） -- */
+// element-templates element-templatesHybridSystem backend/apps/reminders/services/reminder_parser_service.py
+// parse_reminders_from_text（MIT）转写为 JS 纯解析叶：只认绝对日期/时间＋上下文
+// span＋八类候选。改口两处（施工单口径，母本缺陷不随迁）：
+// ① 无时间 time=null（母本默认 09:00——「未指定时间不静默设 9 点」）；
+// ② 同一日期命中多个时间词各出一候选、去重键=日期+时间+span（母本按纯日期去重
+//    会把「同日9点开庭/15点会见」吃成一条）。不写 schedule_event；确认入日程由
+//    调用方复用现有 POST /events。相对日期（下周三等）不在绝对日期正则内，不猜。
+
+/** 绝对日期（YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD / YYYY年MM月DD日）。 */
+const REMINDER_DATE_RE = /(\d{4}[年/.\-]\d{1,2}[月/.\-]\d{1,2}[日]?)/gu
+/** 时间词（上午9点 / 下午3点半 / 15时30分 / 9:30 等）；g 供 matchAll 逐词出候选。 */
+const REMINDER_TIME_RE = /(上午|下午|晚间|晚上|凌晨|早上)?\s*(\d{1,2})\s*[点时：:]\s*(\d{1,2})?\s*(分|半)?/gu
+/** 关键词 → 八类候选（顺序敏感：先匹配更具体关键词；element-templates KEYWORD_TYPE_MAP 顺序原样）。 */
+const REMINDER_KEYWORD_KINDS = Object.freeze([
+  ['开庭', '开庭'], ['庭审', '开庭'], ['传票', '开庭'],
+  ['保全到期', '财产保全到期'], ['保全期限', '财产保全到期'], ['财产保全', '财产保全到期'],
+  ['举证期限', '举证到期'], ['举证', '举证到期'], ['证据交换', '举证到期'],
+  ['上诉期限', '上诉期到期'], ['上诉', '上诉期到期'],
+  ['时效到期', '诉讼时效到期'], ['诉讼时效', '诉讼时效到期'], ['时效', '诉讼时效到期'],
+  ['缴费期限', '缴费'], ['缴费', '缴费'], ['交费', '缴费'], ['交纳', '缴费'],
+  ['补正期限', '补正/材料提交'], ['补正', '补正/材料提交'], ['提交期限', '补正/材料提交'], ['提交', '补正/材料提交'],
+])
+
+/** 规范化日期串 → 真实日历日 ISO（2026-02-30 这类串具名拒，本仓 trueDate 同口径）。 */
+function parseReminderDate(raw) {
+  const text = raw.replace(/\s+/g, '')
+  for (const re of [/^(\d{4})-(\d{1,2})-(\d{1,2})$/, /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/, /^(\d{4})\.(\d{1,2})\.(\d{1,2})$/, /^(\d{4})年(\d{1,2})月(\d{1,2})日?$/]) {
+    const m = re.exec(text)
+    if (!m) continue
+    const month = Number(m[2]), day = Number(m[3])
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null
+    const iso = `${m[1]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    if (new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) !== iso) return null
+    return iso
+  }
+  return null
+}
+
+/** 时间词命中 → HH:MM（上下午/凌晨换算与「半」=30 分沿element-templates母本）；无效返回 null。 */
+function reminderTimeOf(match) {
+  let hour = Number(match[2])
+  if (!Number.isFinite(hour)) return null
+  const period = match[1] || ''
+  if (['下午', '晚间', '晚上'].includes(period) && hour < 12) hour += 12
+  else if (period === '凌晨' && hour === 12) hour = 0
+  let minute = 0
+  if (match[4] === '半') minute = 30
+  else if (match[3] !== undefined) minute = Number(match[3]) || 0
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+/** 日期/时间词所在句子片段（前后 30 半径＋句子边界；返回原文与原文内索引）。 */
+function reminderSpanOf(text, start, end) {
+  const radius = 30
+  let spanStart = Math.max(0, start - radius)
+  let spanEnd = Math.min(text.length, end + radius)
+  for (let i = start - 1; i >= Math.max(0, start - radius * 2); i--) {
+    if ('。\n；;！!？?'.includes(text[i])) { spanStart = i + 1; break }
+  }
+  for (let i = end; i < Math.min(text.length, end + radius * 2); i++) {
+    if ('。\n；;！!？?'.includes(text[i])) { spanEnd = i + 1; break }
+  }
+  return { text: text.slice(spanStart, spanEnd).trim(), spanStart, spanEnd }
+}
+
+/**
+ * 从材料文本解析提醒候选（纯函数，不读库不写库）。
+ * 返回 { candidates: [{date,time,title,spanStart,spanEnd,kind}], unparsed: [...] }：
+ * time=null 表示未指定时间（可全天，不静默设 9 点）；kind ∈ 八类闭集；unparsed
+ * 明确列出命中日期格式但无法构成真实日历日的片段（2026-02-30 这类）。
+ */
+export function parseReminderCandidates(text) {
+  if (typeof text !== 'string' || text.trim() === '') return { candidates: [], unparsed: [] }
+  const candidates = []
+  const unparsed = []
+  const seen = new Set()
+  for (const match of text.matchAll(REMINDER_DATE_RE)) {
+    const raw = match[1]
+    const date = parseReminderDate(raw)
+    const dateStart = match.index
+    const dateEnd = dateStart + raw.length
+    if (date === null) {
+      unparsed.push({ text: raw, index: dateStart, reason: '命中日期格式但不是真实日历日期（2026-02-30 这类串不猜测、不入候选）' })
+      continue
+    }
+    // 日期后 40 字符内的全部时间词各出一候选（同日 9 点开庭/15 点会见两候选完整保留）
+    const window = text.slice(dateEnd, Math.min(text.length, dateEnd + 40))
+    const timeMatches = [...window.matchAll(REMINDER_TIME_RE)]
+    if (timeMatches.length === 0) {
+      const span = reminderSpanOf(text, dateStart, dateEnd)
+      const kind = REMINDER_KEYWORD_KINDS.find(([word]) => span.text.includes(word))?.[1] ?? '其他'
+      const key = `${date}||${span.spanStart}|${span.spanEnd}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        candidates.push({ date, time: null, title: `${kind}：${span.text.length > 80 ? span.text.slice(0, 80) + '…' : span.text}`, spanStart: span.spanStart, spanEnd: span.spanEnd, kind })
+      }
+      continue
+    }
+    for (const tm of timeMatches) {
+      const time = reminderTimeOf(tm)
+      if (time === null) continue
+      const timeStart = dateEnd + tm.index
+      const timeEnd = timeStart + tm[0].length
+      // 第一个时间词的 span 含日期；后续时间词的 span 为各自小句（上下文半径同 30）
+      const span = tm === timeMatches[0]
+        ? reminderSpanOf(text, dateStart, timeEnd)
+        : reminderSpanOf(text, timeStart, timeEnd)
+      const kind = REMINDER_KEYWORD_KINDS.find(([word]) => span.text.includes(word))?.[1] ?? '其他'
+      // A0429 改口：按日期+时间+span 去重（不按纯日期——同日两事项两候选）
+      const key = `${date}|${time}|${span.spanStart}|${span.spanEnd}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      candidates.push({ date, time, title: `${kind}：${span.text.length > 80 ? span.text.slice(0, 80) + '…' : span.text}`, spanStart: span.spanStart, spanEnd: span.spanEnd, kind })
+    }
+  }
+  return { candidates, unparsed }
 }
 
 /* ----------------------------------------------------------------- 服务核 ---- */
@@ -504,8 +641,13 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
 
 /* --------------------------------------------------------------- 路由面 ---- */
 
-/** 具名时间字段校验（POST/PATCH 共用；文案与 runtime 逐字）。 */
+/** 具名时间字段校验（POST/PATCH 共用；文案与 runtime 逐字）。
+ * P08-W02（K0409）：create 与 update 同严格日期检查——ISO 标准形的日期部分加
+ * 真实日历 round-trip（V8 Date.parse('2026-02-30T09:00:00Z') 会滚动到 03-02 不为
+ * NaN，仅 NaN 检查挡不住 02-30 这类串；本仓 trueDate 同口径）。非 ISO 标准形
+ * （其余 Date.parse 可读串）保持原行为。 */
 const isoDateTime = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))
+  && (!/^\d{4}-\d{2}-\d{2}T/.test(v) || new Date(`${v.slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) === v.slice(0, 10))
 const leadMinutesOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1440
 
 /**
@@ -513,6 +655,10 @@ const leadMinutesOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >=
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  * @param {{ boardDbPath?: string, reminder?: { mode?: string, intervalSeconds?: number,
  *   leadMinutes?: number, windowSeconds?: number } }} [config] - board 配置。
+ * @param {{ readCalendarYear?: Function, readCase?: Function, now?: Function,
+ *   notify?: (notification: object) => boolean | Promise<boolean> }} [deps] - 可注入
+ *   依赖；notify=壳系统通知投递面（P08-W02 A0423：注入时投递成功才置 sent，未注入
+ *   或抛错保持 queued，不先标已送）。
  */
 export function mountBoardFace(ctx, config, deps = {}) {
   const db = openScheduleBoardDatabase(resolveBoardDbPath(config))
@@ -539,9 +685,37 @@ export function mountBoardFace(ctx, config, deps = {}) {
       : REMINDER_DEFAULTS.windowSeconds,
   }
   const decide = (ev, nowMs) => evaluateReminder(ev, nowMs, cfg, board.hasDispatched(ev.id, reminderWindowOf(ev, cfg).key))
+  /* P08-W02（A0423）：通道投递账——due 分支先 INSERT OR IGNORE reminder_delivery
+   * ('queued'；主键 (event_id,window_key,channel) 保证同窗同通道只一行)，投递动作
+   * 成功后才置 sent；投递构造/展示抛错保持 queued 可重试，不先标 sent/fired；
+   * recordDispatch 照旧写窗口去重账（两账并存：delivery=通道账、dispatch=窗口账）。
+   * 后台定时器不得先记已送——notify 依赖（壳投递面）缺省未注入时行保持 queued，
+   * 摘要/查看面照读（queued/sent 同计未查看，母本 listUnviewed 口径）。 */
+  const dispatchReminder = (ev, decision, now) => {
+    const windowKey = reminderWindowOf(ev, cfg).key
+    const inserted = Number(db.prepare(
+      "INSERT OR IGNORE INTO reminder_delivery(event_id,window_key,channel,status,queued_at) VALUES (?,?,?,'queued',?)",
+    ).run(ev.id, windowKey, 'system', now).changes) > 0
+    board.recordDispatch(ev.id, windowKey)
+    if (!inserted || typeof deps.notify !== 'function') return
+    try {
+      const delivered = deps.notify(decision.notification)
+      if (delivered !== null && typeof delivered === 'object' && typeof delivered.then === 'function') {
+        delivered.then((ok) => {
+          if (ok !== false) {
+            db.prepare("UPDATE reminder_delivery SET status='sent',sent_at=? WHERE event_id=? AND window_key=? AND channel=? AND status='queued'")
+              .run(Date.now(), ev.id, windowKey, 'system')
+          }
+        }).catch(() => { /* 投递动作 promise 拒绝：保持 queued 待重试 */ })
+      } else if (delivered !== false) {
+        db.prepare("UPDATE reminder_delivery SET status='sent',sent_at=? WHERE event_id=? AND window_key=? AND channel=? AND status='queued'")
+          .run(now, ev.id, windowKey, 'system')
+      }
+    } catch { /* 投递构造/展示抛错：保持 queued 待重试（A0423：发送异常留 queued） */ }
+  }
   const remind = (ev) => {
     const decision = decide(ev, Date.now())
-    if (decision.due) board.recordDispatch(ev.id, reminderWindowOf(ev, cfg).key)
+    if (decision.due) dispatchReminder(ev, decision, Date.now())
     return decision
   }
 
@@ -689,6 +863,58 @@ export function mountBoardFace(ctx, config, deps = {}) {
     const week=db.prepare("SELECT id,title,due_date date,case_id caseId FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=? ORDER BY due_date,id").all(today,end)
     return{ok:true,as_of:today,deadlines:Object.fromEntries(Object.entries(deadlineCounts).map(([key,value])=>[key,Number(value||0)])),hearing:{total:count("SELECT count(*) n FROM schedule_event WHERE kind='hearing'"),near7:next(7).length,near14:next(14)},week,excludedLegacyScheduleDates:count("SELECT count(*) n FROM schedule_event WHERE kind='event'"),boundary:'期限仅计已登记或复核的期限；未分类历史日程不自动认定为法律期限。近期开庭按当前时刻至未来7/14天，状态须为计划中或已确认。'}
   })
+  // P08-W02（A0423）：应用内摘要（母本口径=doc-worker reminderCenter.shared.js
+  // buildReminderStatusPayload：unviewedCount=未查看投递行数 queued+sent 不去重
+  // （托盘「N 条未查看」口径）；deadlines=按期限去重的摘要，每期限 count=其未查看
+  // 投递数）。只读面：不写任何已读账（看概览不批量已读，K0121）。
+  boardRoute('/reminders/summary', ['GET', 'HEAD'], () => {
+    const rows = db.prepare("SELECT event_id, window_key, channel, status, queued_at, sent_at FROM reminder_delivery WHERE status != 'viewed' ORDER BY queued_at, event_id, window_key").all()
+    const byEvent = new Map()
+    for (const row of rows) {
+      if (!byEvent.has(row.event_id)) byEvent.set(row.event_id, { deadlineId: row.event_id, count: 0 })
+      byEvent.get(row.event_id).count += 1
+    }
+    const deadlines = [...byEvent.values()].map((entry) => {
+      const event = db.prepare('SELECT id,title,start,case_id FROM schedule_event WHERE id=?').get(entry.deadlineId)
+      return { ...entry, title: event?.title ?? '', start: event?.start ?? '', caseId: event?.case_id ?? null }
+    })
+    return { ok: true, unviewedCount: rows.length, deadlineCount: deadlines.length, deadlines }
+  })
+
+  // P08-W02（A0423）：单条点击收敛——该 eventId 全部 status!='viewed' 的投递置
+  // viewed（母本 markAllViewedForDeadline 同口径；channel 可选限定单通道）。壳
+  // 系统通知 click 经此路由回执；简报/测试导航不调用它（不标已读）。
+  boardRoute('/reminders/viewed', ['POST'], async (request) => {
+    const body = await readBody(request)
+    const eventId = String(body?.eventId ?? '')
+    if (eventId === '') throw new BoardApiError('validation_error', 'viewed needs a non-empty string eventId', 400)
+    const viewedAt = Date.now()
+    const updated = typeof body?.channel === 'string' && body.channel !== ''
+      ? db.prepare("UPDATE reminder_delivery SET status='viewed', viewed_at=? WHERE event_id=? AND channel=? AND status!='viewed'")
+        .run(viewedAt, eventId, body.channel)
+      : db.prepare("UPDATE reminder_delivery SET status='viewed', viewed_at=? WHERE event_id=? AND status!='viewed'")
+        .run(viewedAt, eventId)
+    return { ok: true, eventId, viewed: Number(updated.changes) }
+  })
+
+  // P08-W02（A0429）：文本解析候选——parseReminderCandidates 纯叶只解析不写
+  // schedule_event；已确认入日程的候选按 date+time+span 原文比对标 confirmedEventId
+  // （重跑相同 span 不重复出确认入口）。确认写入复用现有 POST /events。
+  boardRoute('/reminders/parse', ['POST'], async (request) => {
+    const body = await readBody(request)
+    if (typeof body?.text !== 'string' || body.text.trim() === '') {
+      throw new BoardApiError('validation_error', 'parse needs a non-empty string text', 400)
+    }
+    const { candidates, unparsed } = parseReminderCandidates(body.text)
+    const rows = db.prepare("SELECT id,title,start FROM schedule_event WHERE kind='event'").all()
+    const marked = candidates.map((candidate) => {
+      const startPrefix = candidate.date + 'T' + (candidate.time ?? '00:00')
+      const hit = rows.find((row) => row.title === candidate.title && String(row.start).slice(0, 16) === startPrefix)
+      return hit ? { ...candidate, confirmedEventId: hit.id } : candidate
+    })
+    return { ok: true, candidates: marked, unparsed }
+  })
+
   mountCalendarFace(ctx,{db,hearings,deadlines,boardRoute,readBody,ownerRead,config,...deps})
 
   /* ---- interval 模式：插件内定时器扫描到期事件并记账（runtime 同缺省 off）。
@@ -699,7 +925,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
       const now = Date.now()
       for (const ev of board.list({ limit: 1000 })) {
         const decision = decide(ev, now)
-        if (decision.due) board.recordDispatch(ev.id, reminderWindowOf(ev, cfg).key)
+        if (decision.due) dispatchReminder(ev, decision, now)
       }
     }, cfg.intervalSeconds * 1000)
     timer.unref?.()

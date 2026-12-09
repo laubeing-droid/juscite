@@ -111,6 +111,7 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
   const [detail, setDetail] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [conflict, setConflict] = useState(false);
   const [trayEnabled, setTrayEnabled] = useState(() => readTrayEnabled());
+  const [summary, setSummary] = useState(null);
   const serial = useRef(0), nodeSerial = useRef(0), heading = useId();
   const nameOfCase = (id) => cases.find((row) => row.id === id)?.title || (id ? "\u5173\u8054\u6848\u4EF6 \xB7 " + id.slice(-6) : "\u672A\u5173\u8054\u6848\u4EF6");
   async function load() {
@@ -147,6 +148,35 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
     const value = await request("/deadlines/item?id=" + encodeURIComponent(id));
     setDetail(value);
     return value;
+  };
+  const loadSummary = async () => {
+    try {
+      setSummary(await request("/reminders/summary"));
+    } catch {
+      setSummary(null);
+    }
+  };
+  useEffect(() => {
+    void loadSummary();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") void loadSummary();
+    }, 3e4);
+    return () => clearInterval(timer);
+  }, []);
+  const openReminderTarget = async (entry) => {
+    try {
+      await request("/reminders/viewed", { eventId: entry.deadlineId });
+    } catch (failure) {
+      setError("\u5DF2\u8BFB\u56DE\u6267\u672A\u843D\u8D26\uFF08\u4FDD\u6301\u672A\u67E5\u770B\uFF09\uFF1A" + failure.message);
+    }
+    void loadSummary();
+    if (!onNavigateApplication || onNavigateApplication("butler-deadlines", { sourceId: entry.deadlineId, ...entry.caseId ? { caseId: entry.caseId } : {} }) === false) {
+      try {
+        await open(entry.deadlineId);
+      } catch (failure) {
+        setError("\u671F\u9650\u5B9A\u4F4D\u672A\u5B8C\u6210\uFF1A" + failure.message);
+      }
+    }
   };
   useEffect(() => {
     void load();
@@ -342,6 +372,21 @@ function DeadlinesPage({ navigationTarget, onNavigateApplication } = {}) {
     h("header", { className: "juscite-schedule-heading" }, h("div", null, h("h1", null, "\u671F\u9650\u7BA1\u7406"), h("p", { className: "muted" }, data ? `\u5F53\u524D\u7B5B\u9009 ${data.total} \u9879 \xB7 \u65E5\u671F\u7531\u4EBA\u5DE5\u767B\u8BB0\u6216\u590D\u6838\u786E\u8BA4` : loading ? "\u6B63\u5728\u8BFB\u53D6\u671F\u9650\u2026" : "\u671F\u9650\u6C47\u603B\u6682\u4E0D\u53EF\u7528")), h("div", { className: "juscite-schedule-actions" }, h("label", { className: "juscite-schedule-tray-toggle" }, h("input", { type: "checkbox", checked: trayEnabled, onChange: (event) => toggleTrayEnabled(event.target.checked) }), " \u6258\u76D8\u672A\u8BFB\u63D0\u793A"), button("\u767B\u8BB0\u671F\u9650", () => edit(), { className: "juscite-schedule-button primary", disabled: busy }))),
     error && h("p", { role: "alert", className: "error" }, error),
     notice && h("p", { role: "status", className: "notice" }, notice),
+    summary && Number(summary.unviewedCount) > 0 && h(
+      "section",
+      { className: "juscite-schedule-detail", "aria-label": "\u63D0\u9192\u6458\u8981", role: "status" },
+      h("p", null, `${summary.unviewedCount} \u6761\u672A\u67E5\u770B \xB7 ${summary.deadlineCount} \u4E2A\u671F\u9650`),
+      h(
+        "div",
+        { className: "juscite-schedule-actions" },
+        (summary.deadlines || []).map((entry) => button(`${entry.title || entry.deadlineId}\uFF08${entry.count} \u6761\u672A\u67E5\u770B\uFF09`, () => {
+          void openReminderTarget(entry);
+        }, { key: entry.deadlineId, disabled: busy })),
+        button("\u53EA\u770B\u6982\u89C8", () => {
+          void loadSummary();
+        }, { disabled: busy })
+      )
+    ),
     caseError && h("p", { className: "muted" }, "\u6848\u4EF6\u6216\u8282\u70B9\u6E05\u5355\u6682\u4E0D\u53EF\u8BFB\u53D6\uFF1A" + caseError),
     form && h(
       "form",
@@ -1136,6 +1181,8 @@ var caseScheduleKinds = { motion: "\u52A8\u8BAE", evidence: "\u8BC1\u636E", dead
 var caseScheduleDueLabels = { due_at: "\u5230\u671F", waiting_on: "\u7B49\u8C01", waiting_since: "\u4ECE\u4F55\u65E5\u8D77\u7B49" };
 function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateApplication }) {
   const [rows, setRows] = useState(null), [kind, setKind] = useState(""), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+  const [form, setForm] = useState(null), [categories, setCategories] = useState([]);
+  const [parseText, setParseText] = useState(""), [parsed, setParsed] = useState(null);
   const serial = useRef(0);
   const load = async () => {
     const sequence = ++serial.current;
@@ -1161,6 +1208,17 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
       serial.current++;
     };
   }, [caseId]);
+  useEffect(() => {
+    let live = true;
+    request("/reminders/categories").then((value) => {
+      if (live) setCategories(Array.isArray(value.categories) ? value.categories : []);
+    }, () => {
+      if (live) setCategories([]);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const run = async (work, message) => {
     setBusy(true);
     setError("");
@@ -1177,8 +1235,23 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
   };
   const confirm = (row) => run(() => request("/reminders/confirm", { id: row.id, expectedRevision: row.revision }), "\u5DF2\u786E\u8BA4\u751F\u6548\uFF1B\u8981\u6210\u4E3A\u771F\u5B9E\u6CD5\u5F8B\u671F\u9650/\u5EAD\u671F\u8BF7\u5230\u300C\u671F\u9650\u7BA1\u7406\u300D\u6216\u300C\u5F00\u5EAD\u65E5\u5386\u300D\u767B\u8BB0\u3002");
   const done = (row) => run(() => request("/reminders/done", { id: row.id }), "\u5DF2\u6807\u4E3A\u5B8C\u6210\u3002");
+  const undo = (row) => run(() => request("/reminders/undo", { id: row.id }), "\u5DF2\u64A4\u9500\u5B8C\u6210\uFF1B\u8BB0\u5F55\u6062\u590D\u4E3A\u672A\u5B8C\u6210\u3002");
   const openSource = (row) => {
     if (!onNavigateApplication || onNavigateApplication("juscite-cases-workbench", { caseId: row.case_id, sourceRef: row.meta.source_ref || void 0 }) === false) setError("\u6765\u6E90\u9875\u9762\u6682\u4E0D\u53EF\u7528\uFF1B\u6765\u6E90\u4F9D\u636E\u4ECD\u5B8C\u6574\u4FDD\u7559\u5728\u672C\u6761\u8BB0\u5F55\u91CC\u3002");
+  };
+  const locateCase = (row) => {
+    if (!onNavigateApplication || onNavigateApplication("juscite-cases-workbench", { caseId: row.case_id }) === false) setError("\u6848\u4EF6\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF1B\u8BB0\u5F55\u4FDD\u7559\u4E0D\u53D8\u3002");
+  };
+  const detailRow = (row) => run(async () => {
+    const value = await request("/reminders/item?id=" + encodeURIComponent(row.id));
+    setForm(value.reminder);
+  }, "");
+  const saveRow = (event) => {
+    event.preventDefault();
+    void run(async () => {
+      await request("/reminders/update", { id: form.id, expectedRevision: form.revision, title: form.title, due_at: form.due_at, note: form.note, category: form.category });
+      setForm(null);
+    }, "\u5DF2\u4FDD\u5B58\uFF1B\u6539\u5230\u671F\u65F6\u95F4\u540E\u6309\u65B0\u65F6\u70B9\u63D0\u9192\uFF0C\u624B\u5F55\u65E5\u671F\u4E0D\u4F1A\u88AB\u5F53\u4F5C\u6CD5\u5B9A\u671F\u9650\u3002");
   };
   const dueCell = (row) => {
     if (row.meta.due_type === "waiting_on") return `\u7B49 ${row.meta.waiting_on || "\u2014"}${row.meta.waiting_since ? `\uFF08\u81EA ${row.meta.waiting_since} \u8D77\uFF09` : ""}`;
@@ -1192,14 +1265,16 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
     list.length === 0 ? h("p", { className: "muted" }, "\u5F53\u524D\u7B5B\u9009\u4E0B\u6682\u65E0\u8BB0\u5F55\u3002") : h("div", { className: "juscite-schedule-table-wrap" }, h(
       "table",
       null,
-      h("thead", null, h("tr", null, ["\u4E8B\u9879", "\u516D\u7C7B", "\u5230\u671F / \u7B49\u5F85", "\u6765\u6E90\u4F9D\u636E", "\u5173\u8054\u6848\u4EF6", "\u64CD\u4F5C"].map((text) => h("th", { key: text }, text)))),
+      h("thead", null, h("tr", null, ["\u4E8B\u9879", "\u516D\u7C7B", "\u516B\u7C7B", "\u5230\u671F / \u7B49\u5F85", "\u6765\u6E90\u4F9D\u636E", "\u6765\u6E90\u6750\u6599", "\u5173\u8054\u6848\u4EF6", "\u64CD\u4F5C"].map((text) => h("th", { key: text }, text)))),
       h("tbody", null, list.map((row) => h(
         "tr",
         { key: row.id, "data-case-schedule-id": row.id },
         h("td", { "data-label": "\u4E8B\u9879" }, h("strong", null, row.title), row.note ? h("small", null, row.note) : null),
         h("td", { "data-label": "\u516D\u7C7B" }, caseScheduleKinds[row.meta.kind] || row.meta.kind || "\u2014", h("small", null, caseScheduleDueLabels[row.meta.due_type] || row.meta.due_type || "")),
+        h("td", { "data-label": "\u516B\u7C7B" }, row.category || "\u5176\u4ED6"),
         h("td", { "data-label": "\u5230\u671F / \u7B49\u5F85" }, dueCell(row)),
         h("td", { "data-label": "\u6765\u6E90\u4F9D\u636E" }, row.meta.source_ref || "\u2014"),
+        h("td", { "data-label": "\u6765\u6E90\u6750\u6599" }, row.origin ? `${row.origin.materialId || "\u2014"}${row.origin.revision !== void 0 && row.origin.revision !== null ? " \xB7 rev " + row.origin.revision : ""}` : "\u2014"),
         h("td", { "data-label": "\u5173\u8054\u6848\u4EF6" }, nameOfCase(row.case_id)),
         h("td", { "data-label": "\u64CD\u4F5C" }, actions(row))
       )))
@@ -1208,12 +1283,31 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
   const filtered = (rows || []).filter((row) => kind === "" || row.meta.kind === kind);
   const pending = filtered.filter((row) => row.meta.state === "proposed" && !row.done);
   const effective = filtered.filter((row) => row.meta.state !== "proposed" && !row.done);
+  const waiting = filtered.filter((row) => row.origin && row.meta.state !== "confirmed" && !row.done);
   const rowActions = (row) => h(
     "div",
     { className: "juscite-schedule-actions" },
-    row.meta.state === "proposed" ? button("\u786E\u8BA4\u751F\u6548", () => confirm(row), { disabled: busy }) : button("\u5B8C\u6210", () => done(row), { disabled: busy }),
-    row.meta.source_ref && button("\u67E5\u6765\u6E90", () => openSource(row), { disabled: busy })
+    row.meta.state === "proposed" ? button("\u786E\u8BA4\u751F\u6548", () => confirm(row), { disabled: busy }) : row.done ? button("\u64A4\u9500\u5B8C\u6210", () => undo(row), { disabled: busy }) : button("\u5B8C\u6210", () => done(row), { disabled: busy }),
+    button("\u8BE6\u60C5 / \u7F16\u8F91", () => {
+      void detailRow(row);
+    }, { disabled: busy }),
+    row.meta.source_ref && button("\u67E5\u6765\u6E90", () => openSource(row), { disabled: busy }),
+    row.case_id && button("\u5B9A\u4F4D\u6848\u4EF6", () => locateCase(row), { disabled: busy })
   );
+  const parse = () => run(async () => {
+    const value = await request("/reminders/parse", { text: parseText });
+    setParsed(value);
+    if ((value.candidates || []).length === 0 && (value.unparsed || []).length === 0) setNotice("\u672A\u4ECE\u6587\u672C\u89E3\u6790\u51FA\u5019\u9009\uFF1B\u53EA\u8BA4\u7EDD\u5BF9\u65E5\u671F\uFF08YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD / YYYY\u5E74MM\u6708DD\u65E5\uFF09\uFF0C\u76F8\u5BF9\u65E5\u671F\u4E0D\u731C\u3002");
+  }, "");
+  const confirmCandidate = (candidate) => run(async () => {
+    if (candidate.confirmedEventId) {
+      setNotice("\u8BE5\u5019\u9009\u5DF2\u5165\u65E5\u7A0B\uFF0C\u4E0D\u91CD\u590D\u521B\u5EFA\u3002");
+      return;
+    }
+    await request("/events", { title: candidate.title, start: candidate.date + "T" + (candidate.time ?? "00:00") + ":00+08:00" });
+    const value = await request("/reminders/parse", { text: parseText });
+    setParsed(value);
+  }, "\u5DF2\u786E\u8BA4\u5165\u65E5\u7A0B\uFF1B\u91CD\u8DD1\u76F8\u540C span \u4E0D\u4F1A\u518D\u51FA\u73B0\u786E\u8BA4\u5165\u53E3\u3002");
   return h(
     "section",
     { className: "juscite-schedule-page", "aria-label": "\u529E\u6848\u65E5\u7A0B" },
@@ -1224,7 +1318,7 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
         "div",
         null,
         h("h1", null, "\u529E\u6848\u65E5\u7A0B"),
-        h("p", { className: "muted" }, rows ? `\u5F85\u786E\u8BA4 ${pending.length} \u6761 \xB7 \u5DF2\u751F\u6548 ${effective.length} \u6761 \xB7 \u5DF2\u5B8C\u6210 ${filtered.filter((row) => row.done).length} \u6761\uFF1B\u62DF\u529E\u4E0D\u8FDB\u771F\u5B9E\u671F\u9650/\u5EAD\u671F\u7EDF\u8BA1` : loading ? "\u6B63\u5728\u8BFB\u53D6\u529E\u6848\u65E5\u7A0B\u2026" : "\u529E\u6848\u65E5\u7A0B\u6682\u4E0D\u53EF\u7528")
+        h("p", { className: "muted" }, rows ? `\u5F85\u786E\u8BA4 ${pending.length} \u6761 \xB7 \u7B49\u5F85\u6765\u6E90\u786E\u8BA4 ${waiting.length} \u6761 \xB7 \u5DF2\u751F\u6548 ${effective.length} \u6761 \xB7 \u5DF2\u5B8C\u6210 ${filtered.filter((row) => row.done).length} \u6761\uFF1B\u62DF\u529E\u4E0D\u8FDB\u771F\u5B9E\u671F\u9650/\u5EAD\u671F\u7EDF\u8BA1` : loading ? "\u6B63\u5728\u8BFB\u53D6\u529E\u6848\u65E5\u7A0B\u2026" : "\u529E\u6848\u65E5\u7A0B\u6682\u4E0D\u53EF\u7528")
       ),
       h("div", { className: "juscite-schedule-actions" }, button("\u5237\u65B0", () => {
         void load();
@@ -1232,6 +1326,48 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
     ),
     error && h("p", { role: "alert", className: "error" }, error),
     notice && h("p", { role: "status", className: "notice" }, notice),
+    form && h(
+      "form",
+      { className: "juscite-schedule-editor", "aria-label": "\u7F16\u8F91\u529E\u6848\u65E5\u7A0B\u63D0\u9192", onSubmit: saveRow, onKeyDown: (event) => {
+        if (event.key === "Escape" && !busy) setForm(null);
+      } },
+      h("h2", null, "\u63D0\u9192\u8BE6\u60C5 / \u7F16\u8F91"),
+      h(
+        "div",
+        { className: "juscite-schedule-grid" },
+        h("label", null, "\u6807\u9898", h("input", { required: true, value: form.title, onChange: (event) => setForm((current) => ({ ...current, title: event.target.value })) })),
+        h("label", null, "\u516B\u7C7B", h("select", { "aria-label": "\u516B\u7C7B", value: form.category || "\u5176\u4ED6", onChange: (event) => setForm((current) => ({ ...current, category: event.target.value })) }, (categories.length ? categories : ["\u5176\u4ED6"]).map((value) => h("option", { key: value, value }, value)))),
+        h("label", null, "\u5230\u671F\u65F6\u95F4", h("input", { value: form.due_at || "", onChange: (event) => setForm((current) => ({ ...current, due_at: event.target.value })), placeholder: "YYYY-MM-DD HH:mm\uFF1B\u7559\u7A7A=\u672A\u5B9A\u65E5" })),
+        h("label", { className: "wide" }, "\u5907\u6CE8\uFF08\u6CD5\u5B9A\u4F9D\u636E\u539F\u6587\u7B49\uFF09", h("textarea", { rows: 2, value: form.note || "", onChange: (event) => setForm((current) => ({ ...current, note: event.target.value })) }))
+      ),
+      h("p", { className: "muted" }, `\u8BB0\u5F55\u7248\u672C ${form.revision}${form.origin ? ` \xB7 \u6765\u6E90\u6750\u6599 ${form.origin.materialId || "\u2014"}${form.origin.revision !== void 0 && form.origin.revision !== null ? " rev " + form.origin.revision : ""}` : ""}\uFF1B\u624B\u5F55\u975E\u65E5\u671F\u4E0E\u672A\u77E5\u7C7B\u578B\u4E0D\u4F1A\u88AB\u4F2A\u62A5\u4E3A\u6CD5\u5B9A\u671F\u9650\u3002`),
+      h("div", { className: "juscite-schedule-actions" }, h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58\u4FEE\u6539"), button("\u53D6\u6D88\u7F16\u8F91", () => setForm(null), { disabled: busy }))
+    ),
+    h(
+      "section",
+      { "aria-label": "\u6587\u672C\u89E3\u6790\u5EFA\u63D0\u9192\uFF08\u5019\u9009\u786E\u8BA4\u540E\u624D\u5165\u65E5\u7A0B\uFF09" },
+      h("h2", null, "\u4ECE\u6587\u672C\u89E3\u6790\u63D0\u9192\u5019\u9009"),
+      h("p", { className: "muted" }, "\u7C98\u8D34\u542B\u7EDD\u5BF9\u65E5\u671F\u4E0E\u65F6\u95F4\u7684\u6750\u6599\u6587\u672C\uFF1B\u5019\u9009\u5148\u9884\u89C8\uFF0C\u9010\u6761\u786E\u8BA4\u624D\u843D\u6B63\u5F0F\u65E5\u7A0B\uFF1B\u672A\u6307\u5B9A\u65F6\u95F4\u7684\u5019\u9009\u6807\u6CE8\u300C\u672A\u6307\u5B9A\u65F6\u95F4\uFF08\u53EF\u5168\u5929\uFF09\u300D\uFF0C\u4E0D\u81EA\u52A8\u8865 9 \u70B9\u3002"),
+      h(
+        "form",
+        { onSubmit: (event) => {
+          event.preventDefault();
+          void parse();
+        } },
+        h("textarea", { required: true, rows: 3, value: parseText, onChange: (event) => setParseText(event.target.value), "aria-label": "\u5F85\u89E3\u6790\u6587\u672C", placeholder: "\u4F8B\uFF1A2026\u5E7412\u670815\u65E5\u4E0A\u53489\u70B9\u5F00\u5EAD\uFF1B\u540C\u65E5\u4E0B\u534815\u70B9\u4F1A\u89C1\u5F53\u4E8B\u4EBA\u3002", style: { width: "100%", maxWidth: 880 } }),
+        h("div", { className: "juscite-schedule-actions" }, h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy || !parseText.trim() }, busy ? "\u89E3\u6790\u4E2D\u2026" : "\u89E3\u6790\u5019\u9009"))
+      ),
+      parsed?.unparsed?.length > 0 && h("p", { role: "note" }, "\u4EE5\u4E0B\u65E5\u671F\u7247\u6BB5\u65E0\u6CD5\u6784\u6210\u771F\u5B9E\u65E5\u5386\u65E5\u671F\uFF0C\u672A\u5165\u5019\u9009\uFF1A" + parsed.unparsed.map((row) => row.text).join("\u3001")),
+      parsed?.candidates?.length ? h("ul", null, parsed.candidates.map((candidate, index) => h(
+        "li",
+        { key: index },
+        h("strong", null, candidate.title),
+        h("span", null, ` \xB7 ${candidate.date}${candidate.time ? " " + candidate.time : " \xB7 \u672A\u6307\u5B9A\u65F6\u95F4\uFF08\u53EF\u5168\u5929\uFF09"}`),
+        candidate.confirmedEventId ? h("span", { className: "muted" }, " \xB7 \u5DF2\u5165\u65E5\u7A0B") : button("\u786E\u8BA4\u5165\u65E5\u7A0B", () => {
+          void confirmCandidate(candidate);
+        }, { disabled: busy })
+      ))) : null
+    ),
     h(
       "div",
       { className: "juscite-schedule-filters" },
@@ -1252,6 +1388,7 @@ function CaseScheduleTab({ caseId, setCaseId, cases, nameOfCase, onNavigateAppli
       import_react.default.Fragment,
       null,
       tableOf("\u5F85\u786E\u8BA4\uFF08\u6765\u6E90\u63D0\u53D6\u5019\u9009\uFF09", pending, rowActions),
+      tableOf("\u7B49\u5F85\u6765\u6E90\u786E\u8BA4\uFF08\u6709\u6765\u6E90\u6750\u6599\u3001\u5C1A\u672A\u786E\u8BA4\u751F\u6548\uFF09", waiting, rowActions),
       tableOf("\u5DF2\u751F\u6548\u8BB0\u5F55", effective, rowActions)
     )
   );

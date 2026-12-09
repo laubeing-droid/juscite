@@ -53,7 +53,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { mountBoardFace } from './board.js'
+import { mountBoardFace, REMINDER_CATEGORIES } from './board.js'
 import { createScheduledJobsService } from './scheduled-jobs.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
@@ -341,6 +341,23 @@ CREATE INDEX IF NOT EXISTS scheduled_job_runs_status ON scheduled_job_runs(statu
   if (!reminderColumns.includes('origin_key')) {
     db.exec('ALTER TABLE case_reminders ADD COLUMN origin_key TEXT')
   }
+  // P08-W02（K0180/K0121/K0040）旧库迁移：case_reminders 补 category/origin_json/
+  // meta_json/revision 四列（照 board.js PRAGMA table_info＋ALTER TABLE 模式；已存在
+  // 的列跳过——revision P07-W52 已建 DEFAULT 0，守卫下无操作）。category 八类闭集
+  // 缺省「其他」=旧行回显其他；origin_json={materialId,revision,span} 只作来源元数据
+  // 保存；meta_json 留列位（显式时区等提醒级元数据，接调度写手时启用）。
+  if (!reminderColumns.includes('category')) {
+    db.exec("ALTER TABLE case_reminders ADD COLUMN category TEXT NOT NULL DEFAULT '其他'")
+  }
+  if (!reminderColumns.includes('origin_json')) {
+    db.exec('ALTER TABLE case_reminders ADD COLUMN origin_json TEXT')
+  }
+  if (!reminderColumns.includes('meta_json')) {
+    db.exec('ALTER TABLE case_reminders ADD COLUMN meta_json TEXT')
+  }
+  if (!reminderColumns.includes('revision')) {
+    db.exec('ALTER TABLE case_reminders ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+  }
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_case_reminders_origin
     ON case_reminders(origin_key) WHERE origin_key IS NOT NULL`)
   return db
@@ -373,7 +390,7 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
 
   const reminderSelect = `
     SELECT id, case_id, title, due_at, remind_minutes, note, done, legacy_id, created_at,
-           case_meta_json, revision, origin_key
+           case_meta_json, revision, origin_key, category, origin_json, meta_json
       FROM case_reminders
   `
   /** P07-W52（A0432）：case_meta_json → 六类元数据（kind/due_type/source_ref/
@@ -402,6 +419,15 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       return { meta: empty, metaError: 'case_meta_json 解析失败' }
     }
   }
+  /** P08-W02（K0180）：origin_json/meta_json → JSON 对象（坏 JSON/空回 null 不抛；
+   * 只作回显元数据，不作执行依据）。 */
+  const parseReminderJsonColumn = (raw) => {
+    if (typeof raw !== 'string' || raw.trim() === '') return null
+    try {
+      const value = JSON.parse(raw)
+      return value === null || typeof value !== 'object' || Array.isArray(value) ? null : value
+    } catch { return null }
+  }
   const toReminder = (row) => row === undefined ? undefined : (() => {
     const { meta, metaError } = parseReminderMeta(row.case_meta_json)
     return {
@@ -417,6 +443,11 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       meta,
       revision: Number(row.revision ?? 0),
       origin_key: row.origin_key ?? '',
+      // P08-W02（K0180）：category 旧行回显「其他」（列 DEFAULT），origin/reminder_meta
+      // 为来源/详情元数据回显。
+      category: row.category ?? '其他',
+      origin: parseReminderJsonColumn(row.origin_json),
+      reminder_meta: parseReminderJsonColumn(row.meta_json),
       ...(metaError === '' ? {} : { meta_error: metaError }),
     }
   })()
@@ -578,6 +609,14 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       const caseKey = str(input.caseId ?? input.case_id)
       const includeDone = input.includeDone === true || input.include_done === true
       const includeProposed = input.includeProposed === true || input.include_proposed === true
+      const groupBy = str(input.groupBy)
+      if (groupBy !== '' && groupBy !== 'origin') {
+        throw scheduleLinksError(`groupBy 只支持 'origin'（按 case_id+category+due_at 分组，组内保留各自 note/origin）`, 400)
+      }
+      const category = str(input.category)
+      if (category !== '' && !REMINDER_CATEGORIES.includes(category)) {
+        throw scheduleLinksError(`category 必须是提醒八类之一（${REMINDER_CATEGORIES.join('、')}）`, 400)
+      }
       const limit = Math.min(Math.max(Number(input.limit) || 100, 1), 500)
       const clauses = []
       const params = []
@@ -589,10 +628,33 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       if (!includeProposed) {
         clauses.push("COALESCE(CASE WHEN json_valid(case_meta_json) THEN json_extract(case_meta_json, '$.state') END, '') <> 'proposed'")
       }
+      // P08-W02（K0180）：八类分类过滤（/reminders?category=…）。
+      if (category !== '') {
+        clauses.push('category = ?')
+        params.push(category)
+      }
       const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
-      return db.prepare(`${reminderSelect} ${where}
+      const rows = db.prepare(`${reminderSelect} ${where}
         ORDER BY (due_at = '') ASC, due_at ASC, created_at ASC LIMIT ?`)
-        .all(...params, limit).map(toReminder)
+        .all(...params, limit)
+      if (groupBy === 'origin') {
+        // P08-W02（K0121）：重复来源按 case_id+category+due_at 分组，组内每条保留
+        // 各自 note/origin——不合并法定依据；本面只读不写已读账（看概览不批量已读）。
+        const groups = []
+        const index = new Map()
+        for (const row of rows) {
+          const reminder = toReminder(row)
+          const key = `${reminder.case_id}|${reminder.category}|${reminder.due_at}`
+          if (!index.has(key)) {
+            const group = { key, case_id: reminder.case_id, category: reminder.category, due_at: reminder.due_at, items: [] }
+            index.set(key, group)
+            groups.push(group)
+          }
+          index.get(key).items.push(reminder)
+        }
+        return { grouped: true, groups }
+      }
+      return rows.map(toReminder)
     },
 
     /**
@@ -650,6 +712,21 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
         throw scheduleLinksError(`state 只能是 ${REMINDER_STATES.join('|')}（proposed=材料提取候选待确认）`, 400)
       }
       const state = stateRaw === '' ? 'confirmed' : stateRaw
+      // P08-W02（K0180）：八类闭集校验（缺省「其他」；闭集外具名 400）。
+      const category = str(input.category) || '其他'
+      if (!REMINDER_CATEGORIES.includes(category)) {
+        throw scheduleLinksError(`category 必须是提醒八类之一（${REMINDER_CATEGORIES.join('、')}）`, 400)
+      }
+      // P08-W02（A0429/K0121）：origin={materialId,revision,span} 只作来源元数据保存
+      //（三键闭集），不据此自动认定法定期限。
+      const originInput = input.origin
+      const originJson = originInput === undefined || originInput === null || typeof originInput !== 'object'
+        ? null
+        : JSON.stringify({
+          materialId: str(originInput.materialId),
+          ...(Number.isFinite(Number(originInput.revision)) && originInput.revision !== null && originInput.revision !== '' ? { revision: Math.floor(Number(originInput.revision)) } : {}),
+          ...(originInput.span === undefined || originInput.span === null ? {} : { span: originInput.span }),
+        })
       const originKey = str(input.originKey ?? input.origin_key)
       if (originKey !== '') {
         const existing = db.prepare(`${reminderSelect} WHERE origin_key = ?`).get(originKey)
@@ -661,11 +738,11 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       const id = newId('reminder')
       const insert = () => db.prepare(`INSERT INTO case_reminders
         (id, case_id, title, due_at, remind_minutes, note, done, legacy_id, created_at,
-         case_meta_json, revision, origin_key)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?)`).run(
+         case_meta_json, revision, origin_key, category, origin_json, meta_json)
+        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?, ?)`).run(
         id, caseKey, title.slice(0, 200), dueAt, remindMinutes,
         str(input.note).slice(0, 1000), str(input.legacyId ?? input.legacy_id), nowIso(),
-        metaJson, originKey === '' ? null : originKey,
+        metaJson, originKey === '' ? null : originKey, category, originJson, null,
       )
       if (originKey === '') {
         insert()
@@ -718,6 +795,77 @@ export function createScheduleLinksService(db, resolveSchedule = () => null) {
       if (changed === 0) {
         throw scheduleLinksError('确认未生效：并发修改冲突，请重取后再确认', 409)
       }
+      return getReminderRow(reminderId)
+    },
+
+    /**
+     * Read one reminder by stable id（P08-W02 K0180 详情面；含 category/origin/
+     * reminder_meta 回显）。不存在具名 404。
+     * @param {string} id - reminder id.
+     */
+    getReminder(id) {
+      const reminderId = str(id)
+      if (reminderId === '') throw scheduleLinksError('缺少提醒 id', 400)
+      const row = getReminderRow(reminderId)
+      if (row === undefined) throw scheduleLinksError(`提醒不存在: ${reminderId}`, 404)
+      return row
+    },
+
+    /**
+     * Update one reminder（P08-W02 K0180：改时/改题/改类/改备注；K0040 改到期时间
+     * 后旧提醒不再按旧时点投递——本表不持调度，登记值以本面为准）。
+     * 校验 expectedRevision 与 row.revision 不等具名 409；UPDATE …,revision=revision+1
+     * WHERE id=? AND revision=?；changes=0 即 409（并发冲突）。due_at 过本仓
+     * round-trip 校验（手录非日期具名拒绝，不伪报法定期限）；category ∈ 八类闭集。
+     * @param {{ id?: string, reminder_id?: string, reminderId?: string,
+     *   expectedRevision?: number, expected_revision?: number, title?: string,
+     *   due_at?: string, dueAt?: string, note?: string, category?: string }} input
+     */
+    updateReminder(input = {}) {
+      const reminderId = str(input.id ?? input.reminder_id ?? input.reminderId)
+      if (reminderId === '') throw scheduleLinksError('缺少提醒 id', 400)
+      const raw = db.prepare(`${reminderSelect} WHERE id = ?`).get(reminderId)
+      if (raw === undefined) throw scheduleLinksError(`提醒不存在: ${reminderId}`, 404)
+      const current = toReminder(raw)
+      const expected = Number(input.expectedRevision ?? input.expected_revision)
+      if (!Number.isFinite(expected)) {
+        throw scheduleLinksError('更新需要 expectedRevision（当前记录 revision）', 400)
+      }
+      if (expected !== current.revision) {
+        throw scheduleLinksError(
+          `更新未生效：记录已被其他窗口修改（当前版本 ${current.revision}，请求版本 ${expected}），请重取后再更新`, 409,
+        )
+      }
+      const title = input.title === undefined ? current.title : str(input.title)
+      if (title === '') throw scheduleLinksError('提醒标题不能为空', 400)
+      const dueAt = input.due_at === undefined && input.dueAt === undefined
+        ? current.due_at
+        : reminderDateValue(input.dueAt ?? input.due_at, 'due_at')
+      const note = input.note === undefined ? current.note : str(input.note).slice(0, 1000)
+      const category = str(input.category) || current.category
+      if (!REMINDER_CATEGORIES.includes(category)) {
+        throw scheduleLinksError(`category 必须是提醒八类之一（${REMINDER_CATEGORIES.join('、')}）`, 400)
+      }
+      const changed = db.prepare(
+        'UPDATE case_reminders SET title = ?, due_at = ?, note = ?, category = ?, revision = revision + 1 WHERE id = ? AND revision = ?',
+      ).run(title.slice(0, 200), dueAt, note, category, reminderId, current.revision).changes
+      if (changed === 0) {
+        throw scheduleLinksError('更新未生效：并发修改冲突，请重取后再更新', 409)
+      }
+      return getReminderRow(reminderId)
+    },
+
+    /**
+     * Undo one completed reminder（P08-W02 K0180 撤销完成）：done=1 时改回 0 并
+     * revision+1；未完成的记录幂等返回原行不 bump（与 completeReminder 幂等先例同规）。
+     * @param {string} id - reminder id.
+     */
+    undoComplete(id) {
+      const reminderId = str(id)
+      if (reminderId === '') throw scheduleLinksError('缺少提醒 id', 400)
+      const current = getReminderRow(reminderId)
+      if (current === undefined) throw scheduleLinksError(`提醒不存在: ${reminderId}`, 404)
+      if (current.done) db.prepare('UPDATE case_reminders SET done = 0, revision = revision + 1 WHERE id = ?').run(reminderId)
       return getReminderRow(reminderId)
     },
 
@@ -1348,8 +1496,12 @@ export function apply(ctx, config) {
       caseId: url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '',
       includeDone: url.searchParams.get('includeDone') === '1' || url.searchParams.get('include_done') === '1',
       includeProposed: url.searchParams.get('includeProposed') === '1' || url.searchParams.get('include_proposed') === '1',
+      // P08-W02（K0180/K0121）：八类分类过滤与 origin 分组透传。
+      ...(url.searchParams.get('category') ? { category: url.searchParams.get('category') } : {}),
+      ...(url.searchParams.get('groupBy') ? { groupBy: url.searchParams.get('groupBy') } : {}),
       limit: url.searchParams.get('limit') ?? undefined,
     })
+    if (reminders?.grouped === true) return json({ ok: true, count: reminders.groups.length, groups: reminders.groups })
     return json({ ok: true, count: reminders.length, reminders })
   })
   apiRoute('/reminders/upcoming', ['GET', 'HEAD'], async (request) => {
@@ -1378,6 +1530,21 @@ export function apply(ctx, config) {
     const body = (await request.json()) ?? {}
     return json(links.deleteReminder(body.id))
   })
+  // P08-W02（K0180）：详情/更新/撤销完成/八类闭集四条路由（与现有 confirm/done/
+  // delete 同款 apiRoute 具名面；update 带 expectedRevision 乐观锁，409 具名）。
+  apiRoute('/reminders/item', ['GET', 'HEAD'], async (request) => {
+    const id = new URL(request.url).searchParams.get('id') ?? ''
+    return json({ ok: true, reminder: links.getReminder(id) })
+  })
+  apiRoute('/reminders/update', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, reminder: links.updateReminder(body) })
+  })
+  apiRoute('/reminders/undo', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, reminder: links.undoComplete(body.id ?? body.reminder_id) })
+  })
+  apiRoute('/reminders/categories', ['GET', 'HEAD'], () => json({ ok: true, categories: REMINDER_CATEGORIES }))
 
   /* ------------------------------------------ scheduled-jobs（9 条具名路由） -- */
   //

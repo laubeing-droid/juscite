@@ -1978,3 +1978,47 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
   已带 .js 扩展名，零适配改动。**许可：来源仓无 LICENSE 文件（未授予复制权）——
   该目录附 LICENSE.txt（同 cases/upstream/doc-worker 先例），清单与边界见该目录 SOURCE.md。**
   跨目录依赖未落位，接线归 P05 材料派生索引包；隔离探针以合成依赖注入验证。
+
+## P08-W02 期限与提醒中心来源登记（2026-12-10）
+
+本包取材方式=**只引用文件（语义转写/口径引用），不复制任何外部原件落位**——无原件
+文件新增，故无 LICENSE/NOTICE 复制义务；来源声明义务逐条如下：
+
+- **juscite-doc-worker-261205-v1.3.7（无许可文件＝未授予复制权，只引用不复制）**：
+  引用其口径，未复制任何字节：
+  - `source/out-tests/main/reminderCenter.shared.js` buildReminderStatusPayload 的
+    摘要口径（unviewedCount=未查看投递行数不去重＝托盘口径；unviewed 按 deadlineId
+    去重保最早一条）→ 薬本口径照搬到 `schedule-links/board.js` 的
+    `boardRoute('/reminders/summary')`（SQLite 同库薄译：reminder_delivery 表 +
+    按 event_id 去重统计）。
+  - `source/out-tests/main/services/reminderService.js` 投递状态转移
+    （enqueue queued → markSent sent+sentAt → markViewed viewed+viewedAt；
+    markAllViewedForDeadline=该期限全部 status!='viewed' 置 viewed）→
+    `schedule-links/board.js` reminder_delivery 表的 queued/sent/viewed 状态转移与
+    `boardRoute('/reminders/viewed')` 收敛口径；listUnviewed 的 status IN
+    (queued,sent) 口径照搬（sent 仍计未查看）。
+  - `source/out-tests/main/reminderCenter.js` AD-5 语义（单条点击=markViewed+
+    navigate；简报/测试点击仅 navigate 不标已读）→ 壳
+    `shell-source/src/main/ipc.ts` showTurnComplete 的 click→/reminders/viewed
+    回执只对携带 eventId 的提醒通知挂监听；测试通知不携带 eventId 不增账。
+- **element-templatesHybridSystem（MIT，只引用不复制）**：
+  `backend/apps/reminders/services/reminder_parser_service.py`
+  parse_reminders_from_text（209 行起）→ 转写为 JS 纯解析叶
+  `schedule-links/board.js` export function parseReminderCandidates（正则/上下文
+  span/关键词→八类映射沿母本顺序）。改了什么（施工单改口，母本缺陷不随迁）：
+  ① 无时间 time=null（母本默认 09:00——「未指定时间不静默设 9 点」）；② 同一日期
+  命中多个时间词各出一候选、去重键=日期+时间+span（母本按纯日期去重会把「同日
+  9 点开庭/15 点会见」吃成一条）；③ 坏日期（2026-02-30）进 unparsed 明确列出。
+  确认入日程复用现有 POST /events，解析面不写 schedule_event。
+
+改动落位（本仓既有文件，追加不改既有面）：`schedule-links/index.js`
+（case_reminders 补 category/origin_json/meta_json 列、八类闭集校验、
+getReminder/updateReminder/undoComplete、listReminders category/groupBy、
+/reminders/item|update|undo|categories 路由）、`schedule-links/board.js`
+（reminder_delivery 表、dispatchReminder 投递账、/reminders/summary|viewed|parse
+路由、parseReminderCandidates）、`schedule-links/client/schedule-client-source.js`
+（摘要条/来源·八类列/等待区块/编辑表单/撤销完成/文本解析区；构建产物
+schedule-client.js 由 build-dsh-client.mjs 生成不手改）、
+`cases/client/cases-client-source.js`（同案动作区「本案日程」按钮；产物
+cases-client.js 同款生成）、`shell-source/src/main/ipc.ts`（put handler +
+showTurnComplete click 回执薄改，与 SYS-01 同文件串行合并）。
