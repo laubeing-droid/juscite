@@ -2047,3 +2047,548 @@ section('P01-W57', '技能资产引用解析与技能私有材料托管', async 
     await rig.close();
   }
 });
+
+section('P01-W03', '材料作业平台：持久作业、加密准入、解析路由与失败恢复', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createHash, randomBytes } = await import('node:crypto');
+  const { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const materialJobsModule = await import('../plugins/dsh-engine/workspace/material-jobs.js');
+  const taskDurationModule = await import('../plugins/dsh-engine/workspace/task-duration.js');
+  const reviewMemoModule = await import('../plugins/dsh-engine/cases/review-memo.js');
+  const intakeDocumentModule = await import('../plugins/dsh-engine/workspace/intake-document.js');
+  const extractModule = await import('../plugins/dsh-engine/workspace/extract.mjs');
+  const jszipUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-worker/jszip/dist/jszip.min.js')).href;
+  const { default: JSZip } = await import(jszipUrl);
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (check, timeoutMs = 20000, what = '条件') => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await check();
+      if (value) return value;
+      if (Date.now() > deadline) throw new Error('等待超时：' + what);
+      await sleep(40);
+    }
+  };
+
+  // ---- 合成 PDF（二进制直拼；每页文本 ≥24 字避免触发页级 OCR 候选） ----
+  const pdfPageOps = (texts) => {
+    const ops = ['BT', '/F1 12 Tf', '1 0 0 1 72 720 Tm'];
+    texts.forEach((text) => ops.push(`(${String(text).replace(/[\\()]/g, '\\$&')}) Tj`, '0 -18 TD'));
+    ops.push('ET');
+    return ops.join('\n');
+  };
+  const buildPdf = (pages) => {
+    const objects = [];
+    const pageIds = [];
+    const contentIds = [];
+    const first = 3;
+    pages.forEach((_, i) => { pageIds.push(first + i * 2); contentIds.push(first + i * 2 + 1); });
+    objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+    objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`;
+    pages.forEach((pageTexts, i) => {
+      objects[pageIds[i]] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${first + pages.length * 2} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`;
+      const stream = pdfPageOps(pageTexts);
+      objects[contentIds[i]] = `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`;
+    });
+    objects[first + pages.length * 2] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+    let body = '%PDF-1.4\n';
+    const offsets = [0];
+    for (let i = 1; i < objects.length; i += 1) { offsets[i] = Buffer.byteLength(body); body += `${i} 0 obj\n${objects[i]}\nendobj\n`; }
+    const xrefStart = Buffer.byteLength(body);
+    body += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+    for (let i = 1; i < objects.length; i += 1) body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    body += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    return Buffer.from(body, 'binary');
+  };
+
+  // ---- 合成加密 PDF（规范 R2 RC4-40；user-password 与 owner-only 两形态） ----
+  const RC4_PAD = Buffer.from([0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A]);
+  const padPw = (pw) => Buffer.concat([Buffer.from(pw, 'latin1'), RC4_PAD]).subarray(0, 32);
+  const rc4 = (key, data) => {
+    const s = Array.from({ length: 256 }, (_, i) => i);
+    let j = 0;
+    for (let i = 0; i < 256; i += 1) { j = (j + s[i] + key[i % key.length]) & 255; [s[i], s[j]] = [s[j], s[i]]; }
+    const out = Buffer.alloc(data.length);
+    let i = 0;
+    j = 0;
+    for (let k = 0; k < data.length; k += 1) { i = (i + 1) & 255; j = (j + s[i]) & 255; [s[i], s[j]] = [s[j], s[i]]; out[k] = data[k] ^ s[(s[i] + s[j]) & 255]; }
+    return out;
+  };
+  const buildEncryptedPdf = ({ userPw = '', ownerPw = 'owner-secret' } = {}) => {
+    const pBuf = Buffer.alloc(4);
+    pBuf.writeInt32LE(-1, 0);
+    const id0 = createHash('md5').update(randomBytes(16)).digest();
+    const oKey = createHash('md5').update(padPw(ownerPw)).digest().subarray(0, 5); // Algorithm 3, R2：仅 ownerPw pad
+    const O = rc4(oKey, padPw(userPw));
+    const key = createHash('md5').update(Buffer.concat([padPw(userPw), O, pBuf, id0])).digest().subarray(0, 5); // Algorithm 2 前半
+    const U = rc4(key, RC4_PAD);
+    const objKey = (num, gen, data) => {
+      const k = createHash('md5').update(Buffer.concat([key, Buffer.from([num & 255, (num >> 8) & 255, (num >> 16) & 255, gen & 255, (gen >> 8) & 255])])).digest().subarray(0, 10);
+      return rc4(k, data);
+    };
+    const objects = [];
+    const stream = 'BT /F1 12 Tf 1 0 0 1 72 720 Tm (Synthetic encrypted body for probing only) Tj ET';
+    const enc4 = objKey(4, 0, Buffer.from(stream, 'latin1'));
+    objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+    objects[2] = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
+    objects[3] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>';
+    objects[4] = { dict: `<< /Length ${enc4.length} >>`, data: enc4 };
+    objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+    objects[6] = `<< /Filter /Standard /V 1 /R 2 /O <${O.toString('hex').toUpperCase()}> /U <${U.toString('hex').toUpperCase()}> /P -1 >>`;
+    let body = '%PDF-1.4\n';
+    const offsets = [0];
+    for (let i = 1; i < objects.length; i += 1) {
+      offsets[i] = Buffer.byteLength(body);
+      const value = objects[i];
+      if (typeof value === 'string') body += `${i} 0 obj\n${value}\nendobj\n`;
+      else body += `${i} 0 obj\n${value.dict}\nstream\n${value.data.toString('latin1')}\nendstream\nendobj\n`;
+    }
+    const xrefStart = Buffer.byteLength(body);
+    body += 'xref\n0 7\n0000000000 65535 f \n';
+    for (let i = 1; i < objects.length; i += 1) body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    body += `trailer\n<< /Size 7 /Root 1 0 R /Encrypt 6 0 R /ID [<${id0.toString('hex').toUpperCase()}> <${id0.toString('hex').toUpperCase()}>] >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    return Buffer.from(body, 'latin1');
+  };
+
+  // ---- 合成加密 ZIP（中央目录加密位 + AES extra field） ----
+  const buildFlaggedZip = ({ aes = false } = {}) => {
+    const name = Buffer.from('secret.txt', 'utf8');
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0001, 6); // 加密位
+    localHeader.writeUInt16LE(0, 8);
+    localHeader.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0001, 8); // 加密位
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(name.length, 30);
+    central.writeUInt32LE(0, 42); // local offset
+    let extra = Buffer.alloc(0);
+    if (aes) extra = Buffer.from([0x01, 0x99, 0x07, 0x00, 0x02, 0x01, 0x41, 0xe3]); // header id 0x9901（LE 01 99）+ 7 字节数据
+    central.writeUInt16LE(extra.length, 30);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(1, 8);
+    eocd.writeUInt16LE(1, 10);
+    const centralSize = central.length + extra.length + name.length;
+    eocd.writeUInt32LE(centralSize, 12);
+    const dataBytes = Buffer.from('ciphertext-placeholder', 'latin1');
+    eocd.writeUInt32LE(localHeader.length + name.length + dataBytes.length, 16);
+    return Buffer.concat([localHeader, name, dataBytes, central, name, extra, eocd]);
+  };
+
+  const buildSimpleDocx = async (bodyText) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + bodyText + '</w:t></w:r></w:p></w:body></w:document>');
+    return zip.generateAsync({ type: 'nodebuffer' });
+  };
+  const buildDelOnlyDocx = async () => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:del w:id="1" w:author="合成"><w:r><w:delText>被删除的正文不应出现</w:delText></w:r></w:del></w:p></w:body></w:document>');
+    return zip.generateAsync({ type: 'nodebuffer' });
+  };
+
+  const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+  const rig = await absorbRig({ plugins: ['workspace', 'cases'] });
+  const logs = [];
+  const ocrCalls = []; // 每轮缺失页调用记录
+  let ocrMode = 'ok'; // ok | failPage2 | gate
+  const ocrGate = { armed: false };
+  const fakeOcrRunner = (bytes, options = {}) => async (pageNumbers, abortSignal) => {
+    if (abortSignal?.aborted) throw abortSignal.reason ?? new Error('aborted');
+    ocrCalls.push([...pageNumbers]);
+    if (ocrMode === 'gate') {
+      // 占住识别段：直到信号取消（模拟运行中任务收到 signal 后停止）
+      ocrGate.armed = true;
+      await new Promise((resolvePromise, rejectPromise) => {
+        const onAbort = () => rejectPromise(abortSignal?.reason ?? new Error('aborted'));
+        abortSignal?.addEventListener('abort', onAbort, { once: true });
+        if (abortSignal?.aborted) onAbort();
+      });
+    }
+    if (ocrMode === 'failPage2') return pageNumbers.filter((page) => page !== 2).map((page) => ({ page, text: `OCR 识别第 ${page} 页合成正文内容，长度足以通过阈值` }));
+    await sleep(5);
+    return pageNumbers.map((page) => ({ page, text: `OCR 识别第 ${page} 页合成正文内容，长度足以通过阈值` }));
+  };
+  const gate = { pending: false, armed: false };
+  const hangingExtract = (buffer, name, options = {}) => {
+    if (String(name).includes('hang')) {
+      gate.pending = true;
+      return new Promise((resolvePromise, rejectPromise) => {
+        gate.armed = true;
+        const onAbort = () => rejectPromise(options.signal?.reason ?? new Error('aborted'));
+        if (options.signal?.aborted) onAbort();
+        else options.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return extractModule.extractFileDetailed(buffer, name, options);
+  };
+  const dataDirs = [];
+  const makeSampler = (dir) => {
+    const db = new DatabaseSync(join(dir, 'duration.db'));
+    return { db, sampler: taskDurationModule.createTaskDurationSampler(db) };
+  };
+
+  try {
+    /* ⓪ 真实挂载对照：挂载链上 /materials/jobs 叶子可用（真实 boot 链） */
+    const mountedListing = await rig.api('/materials/jobs?caseId=nothing', undefined, 'workspace');
+    assert.ok(mountedListing.ok === true && Array.isArray(mountedListing.jobs), '真实挂载链 GET /materials/jobs 可用');
+
+    /* ① 两案取消/排队/单飞：A 案运行中取消（排队件不启动、运行件收 signal 停止、成功段保留、状态 cancelled），B 案继续；同材料重复提交返回同一 job */
+    const caseA = mkdtempSync(join(tmpdir(), 'p01w03-a-'));
+    dataDirs.push(caseA);
+    const textPdfA = buildPdf([['Case A settlement agreement body text over threshold for text layer']]);
+    const mixedPdfA = buildPdf([['Case A mixed page one plain text layer content over threshold'], [], ['Case A mixed page three plain text layer content']]);
+    writeFileSync(join(caseA, 'a-text.pdf'), textPdfA);
+    writeFileSync(join(caseA, 'a-mixed.pdf'), mixedPdfA);
+    const caseB = mkdtempSync(join(tmpdir(), 'p01w03-b-'));
+    writeFileSync(join(caseB, 'b-text.pdf'), buildPdf([['Case B standalone agreement body text over threshold for text layer']]));
+
+    const dataDir1 = mkdtempSync(join(tmpdir(), 'p01w03-d1-'));
+    const service1 = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDir1, ocrRunner: fakeOcrRunner, extractDetailed: extractModule.extractFileDetailed, itemTimeoutMs: 20000,
+    });
+    ocrMode = 'gate';
+    ocrGate.armed = false;
+    const submittedA = await service1.submit({ caseId: 'caseA', paths: [join(caseA, 'a-text.pdf'), join(caseA, 'a-mixed.pdf')] });
+    const jobIdA = submittedA.job.id;
+    await waitFor(() => ocrGate.armed, 20000, '假 OCR gate 已挂起（A 案进入识别段）');
+    const resubmittedA = await service1.submit({ caseId: 'caseA', paths: [join(caseA, 'a-text.pdf'), join(caseA, 'a-mixed.pdf')] });
+    assert.equal(resubmittedA.reused, true, '同材料重复提交单飞：标记 reused');
+    assert.equal(resubmittedA.job.id, jobIdA, '同材料重复提交返回同一 job（单飞）');
+    const submittedB = await service1.submit({ caseId: 'caseB', paths: [join(caseB, 'b-text.pdf')] });
+    const jobIdB = submittedB.job.id;
+    assert.notEqual(jobIdA, jobIdB, '不同案提交不串作业');
+    const cancelledA = await service1.cancel(jobIdA);
+    ocrMode = 'ok';
+    assert.equal(cancelledA.job.status, 'cancelled', '取消案：作业状态 cancelled');
+    const itemA0 = cancelledA.job.items.find((item) => item.name === 'a-text.pdf');
+    const itemA1 = cancelledA.job.items.find((item) => item.name === 'a-mixed.pdf');
+    assert.equal(itemA0.status, 'done', '取消案：已成功材料保留 done');
+    assert.ok(['cancelled', 'partial'].includes(itemA1.status), '取消案：运行中材料收到 signal 后停止（' + itemA1.status + '）');
+    const doneB = await waitFor(() => { const { job } = service1.status(jobIdB); return ['completed', 'partial'].includes(job.status) ? job : null; }, 20000, 'B 案继续跑完');
+    assert.equal(doneB.status, 'completed', '另一案不受取消影响继续跑并完成');
+    assert.equal(doneB.items[0].status, 'done', 'B 案材料完成');
+
+    /* ② 混合 PDF 页级路由与重试：缺页 2/3 如实、重试只跑扫描页、页号不乱（A0598） */
+    const caseM = mkdtempSync(join(tmpdir(), 'p01w03-m-'));
+    const mixedPdfM = buildPdf([['Mixed volume page one plain text layer over threshold'], [], ['Mixed volume page three plain text layer over threshold']]);
+    const mixedPathM = join(caseM, 'm-mixed.pdf');
+    writeFileSync(mixedPathM, mixedPdfM);
+    ocrMode = 'failPage2';
+    const submittedM = await service1.submit({ caseId: 'caseM', paths: [mixedPathM] });
+    const jobIdM = submittedM.job.id;
+    const partialM = await waitFor(() => { const { job } = service1.status(jobIdM); return job.status === 'partial' ? job : null; }, 20000, 'M 案部分完成');
+    const itemM = partialM.items[0];
+    assert.equal(itemM.status, 'partial', '混合 PDF：OCR 失败页如实 partial');
+    assert.deepEqual(itemM.missing, [2], '混合 PDF：缺页定位=第 2 页');
+    assert.deepEqual(itemM.pages.map((row) => row.page), [1, 2, 3], '混合 PDF：页号不乱（1..3 原页序）');
+    assert.deepEqual(itemM.pages.map((row) => row.source), ['text-layer', 'missing', 'text-layer'], '混合 PDF：页级覆盖如实（2/3）');
+    ocrMode = 'ok';
+    ocrCalls.length = 0;
+    await service1.retry({ id: jobIdM });
+    const doneM = await waitFor(() => { const value = service1.status(jobIdM); return value.job.status === 'completed' ? value.job : null; }, 20000, 'M 案重试完成');
+    assert.deepEqual(ocrCalls, [[2]], '重试只跑扫描页（文字页缓存复用不重跑，仅第 2 页）');
+    assert.equal(doneM.items[0].status, 'done', '重试后整件完成');
+    assert.deepEqual(doneM.items[0].pages.map((row) => row.page), [1, 2, 3], '重试合并回原页序（页号不乱）');
+    assert.deepEqual(doneM.items[0].pages.map((row) => row.source), ['text-layer', 'ocr', 'text-layer'], '重试后页级覆盖 3/3');
+
+    /* ③ 加密准入（A0596）：locked/owner-only/unsupported/unknown/error 分态；locked 不入 OCR 段；其余材料继续 */
+    const caseE = mkdtempSync(join(tmpdir(), 'p01w03-e-'));
+    writeFileSync(join(caseE, 'enc-user.pdf'), buildEncryptedPdf({ userPw: 'synthetic123' }));
+    writeFileSync(join(caseE, 'enc-owner.pdf'), buildEncryptedPdf({ userPw: '' }));
+    writeFileSync(join(caseE, 'enc.zip'), buildFlaggedZip({ aes: false }));
+    writeFileSync(join(caseE, 'enc-aes.zip'), buildFlaggedZip({ aes: true }));
+    const normalDocx = await buildSimpleDocx('normal synthetic docx body text present');
+    writeFileSync(join(caseE, 'normal.docx'), normalDocx);
+    writeFileSync(join(caseE, 'ole-shell.docx'), Buffer.concat([OLE_MAGIC, normalDocx]));
+    writeFileSync(join(caseE, 'broken.docx'), normalDocx.subarray(0, Math.floor(normalDocx.length * 0.6)));
+    writeFileSync(join(caseE, 'del-only.docx'), await buildDelOnlyDocx());
+    ocrCalls.length = 0;
+    const submittedE = await service1.submit({ caseId: 'caseE', paths: [join(caseE, 'enc-user.pdf'), join(caseE, 'enc-owner.pdf'), join(caseE, 'enc.zip'), join(caseE, 'enc-aes.zip'), join(caseE, 'ole-shell.docx'), join(caseE, 'broken.docx'), join(caseE, 'normal.docx'), join(caseE, 'del-only.docx')] });
+    const doneE = await waitFor(() => { const value = service1.status(submittedE.job.id); return !['queued', 'running'].includes(value.job.status) ? value.job : null; }, 30000, 'E 案跑完');
+    const byName = (name) => doneE.items.find((item) => item.name === name);
+    assert.equal(byName('enc-user.pdf').encryption.state, 'locked', '有密码 PDF 记 locked');
+    assert.equal(byName('enc-user.pdf').route.mode, 'reject', '有密码 PDF 被拒不入解析/OCR 段');
+    assert.equal(byName('enc-owner.pdf').encryption.state, 'locked', 'owner-only PDF 记 locked');
+    assert.equal(byName('enc-owner.pdf').encryption.reason, 'owner-only', 'owner-only 具名 owner-only');
+    assert.equal(byName('enc.zip').encryption.state, 'locked', '加密 ZIP 记 locked');
+    assert.equal(byName('enc-aes.zip').encryption.state, 'unsupported', 'AES ZIP 记 unsupported');
+    assert.equal(byName('ole-shell.docx').encryption.state, 'unknown', 'OOXML OLE 外壳记 unknown（不当加密）');
+    assert.equal(byName('broken.docx').encryption.state, 'error', '损坏件读取失败不是 none（记 error）');
+    assert.equal(byName('normal.docx').status, 'done', '其余材料继续完成（normal docx done）');
+    assert.equal(byName('del-only.docx').status, 'done', '只含 w:del 的 DOCX 完成处理');
+    assert.equal(byName('del-only.docx').chars, 0, 'K0161：accepted 视图为空（已确认空正文，不回退 raw）');
+    assert.equal(byName('del-only.docx').view, 'accepted', 'K0161：材料记录 accepted 视图');
+    assert.equal(ocrCalls.length, 0, 'locked/unsupported 件不入 OCR 段（假 OCR 零调用）');
+    assert.match(byName('enc-user.pdf').error.message, /加密/, 'locked 件具名错误信息');
+    assert.match(byName('broken.docx').error.message, /损坏|失败|corrupt|不是/i, '损坏件带具名原因');
+    logs.push('E 案计数：' + JSON.stringify(doneE.counts));
+
+    /* ④ busy 与超时（U0086）：占位期间等待者超 9 返回具名 busy；挂死解析器超时被杀、下一任务能启动 */
+    const dataDir4 = mkdtempSync(join(tmpdir(), 'p01w03-d4-'));
+    const service4 = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDir4, ocrRunner: fakeOcrRunner, extractDetailed: hangingExtract, itemTimeoutMs: 60000,
+    });
+    const caseH = mkdtempSync(join(tmpdir(), 'p01w03-h-'));
+    writeFileSync(join(caseH, 'hang.txt'), Buffer.from('占位用的合成挂死材料', 'utf8'));
+    writeFileSync(join(caseH, 'ok.txt'), Buffer.from('占位期间可正常完成的合成材料', 'utf8'));
+    const holdJob = await service4.submit({ caseId: 'hold', paths: [join(caseH, 'hang.txt')] });
+    await waitFor(() => gate.pending, 20000, '占位作业进入挂死解析器');
+    const busyErrors = [];
+    let acceptedWaiters = 0;
+    for (let i = 0; i < 10; i += 1) {
+      const dirI = mkdtempSync(join(tmpdir(), 'p01w03-w' + i + '-'));
+      writeFileSync(join(dirI, 'w.txt'), Buffer.from('等待者合成材料' + i, 'utf8'));
+      try {
+        await service4.submit({ caseId: 'waiter' + i, paths: [join(dirI, 'w.txt')] });
+        acceptedWaiters += 1;
+      } catch (error) { busyErrors.push(error); }
+    }
+    assert.equal(acceptedWaiters, 9, '占位期间 9 个等待者接受排队');
+    assert.equal(busyErrors.length, 1, '第 10 个等待者被拒');
+    assert.equal(busyErrors[0].code, 'material_jobs_busy', 'busy 具名 material_jobs_busy');
+    assert.equal(busyErrors[0].waiters, 9, 'busy 带 waiters=9');
+    await service4.cancel(holdJob.job.id);
+    gate.pending = false;
+    const drained = await waitFor(() => {
+      const listing = service4.list();
+      const running = listing.jobs.filter((job) => ['queued', 'running'].includes(job.status));
+      return running.length === 0 ? listing : null;
+    }, 30000, '等待者依次跑完');
+    const waiterDone = drained.jobs.filter((job) => job.caseId.startsWith('waiter') && job.status === 'completed');
+    assert.equal(waiterDone.length, 9, 'busy 后排队作业依次正常启动并完成');
+
+    const dataDirT = mkdtempSync(join(tmpdir(), 'p01w03-dt-'));
+    const serviceT = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDirT, ocrRunner: fakeOcrRunner, extractDetailed: hangingExtract, itemTimeoutMs: 400,
+    });
+    const timeoutJob = await serviceT.submit({ caseId: 'tmo', paths: [join(caseH, 'hang.txt'), join(caseH, 'ok.txt')] });
+    const doneT = await waitFor(() => { const value = serviceT.status(timeoutJob.job.id); return !['queued', 'running'].includes(value.job.status) ? value.job : null; }, 20000, '超时案跑完');
+    const hangItem = doneT.items.find((item) => item.name === 'hang.txt');
+    const okItem = doneT.items.find((item) => item.name === 'ok.txt');
+    assert.equal(hangItem.status, 'failed', '挂死解析器超时：该件失败');
+    assert.equal(hangItem.error.code, 'material_item_timeout', '超时具名 material_item_timeout');
+    assert.equal(okItem.status, 'done', '超时只挂该件，下一任务能启动（ok.txt 完成）');
+    assert.equal(doneT.status, 'partial', '超时案整体 partial 如实');
+    gate.pending = false;
+
+    /* ⑤ 重启恢复与耗时采样（C005/U0086）：interrupted 可重试、缺失阶段补跑、done 不重付；duration 只记成功接受、重启回读一致、无样本不显示 0 */
+    const dataDir5 = mkdtempSync(join(tmpdir(), 'p01w03-d5-'));
+    dataDirs.push(dataDir5);
+    const sampler5a = makeSampler(dataDir5);
+    const service5 = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDir5, ocrRunner: fakeOcrRunner, extractDetailed: hangingExtract, sampler: sampler5a.sampler, itemTimeoutMs: 30000,
+    });
+    const caseR = mkdtempSync(join(tmpdir(), 'p01w03-r-'));
+    writeFileSync(join(caseR, 'ok-r.pdf'), buildPdf([['Restart case completed text material over threshold value']]));
+    writeFileSync(join(caseR, 'hang.txt'), Buffer.from('重启挂死合成材料', 'utf8'));
+    writeFileSync(join(caseR, 'empty.txt'), Buffer.from('', 'utf8'));
+    const restartJob = await service5.submit({ caseId: 'rr', paths: [join(caseR, 'ok-r.pdf'), join(caseR, 'hang.txt'), join(caseR, 'empty.txt')] });
+    await waitFor(() => { const { job } = service5.status(restartJob.job.id); return job.items.find((item) => item.name === 'ok-r.pdf')?.status === 'done'; }, 20000, '重启案 ok-r 完成');
+    const parseSamplesBefore = sampler5a.sampler.summarize('material-parse');
+    await service5.close(); // 杀进程等价：close 中断运行中作业（磁盘状态留 running）
+    gate.pending = false;
+    const sampler5b = makeSampler(dataDir5);
+    const service5b = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDir5, ocrRunner: fakeOcrRunner, extractDetailed: hangingExtract, sampler: sampler5b.sampler, itemTimeoutMs: 400,
+    });
+    const interruptedJob = service5b.status(restartJob.job.id).job;
+    assert.equal(interruptedJob.status, 'interrupted', '重启后 running 显示 interrupted');
+    const okItemR = interruptedJob.items.find((item) => item.name === 'ok-r.pdf');
+    const hangItemR = interruptedJob.items.find((item) => item.name === 'hang.txt');
+    assert.equal(okItemR.status, 'done', '重启后已完成材料保留 done');
+    assert.ok(['interrupted', 'cancelled', 'queued'].includes(hangItemR.status), '运行中材料标 interrupted/等效待重试态');
+    await service5b.retry({ id: restartJob.job.id });
+    const doneRestart = await waitFor(() => { const value = service5b.status(restartJob.job.id); return !['queued', 'running'].includes(value.job.status) ? value.job : null; }, 20000, '重启案重试完成');
+    const hangAfter = doneRestart.items.find((item) => item.name === 'hang.txt');
+    assert.equal(hangAfter.status, 'failed', '重试只补缺失阶段：挂死件按预算具名失败');
+    assert.equal(hangAfter.error.code, 'material_item_timeout', '重试运行缺失阶段（挂死件被预算终止）');
+    const parseSamplesAfter = sampler5b.sampler.summarize('material-parse');
+    assert.equal(parseSamplesAfter.samples, parseSamplesBefore.samples, '重启回读相同样本数');
+    assert.equal(parseSamplesAfter.avg_ms, parseSamplesBefore.avg_ms, '重启回读相同均值');
+    assert.ok(parseSamplesAfter.samples >= 1, '成功接受结果有样本（' + parseSamplesAfter.samples + '）');
+    const noSamples = sampler5b.sampler.summarize('material-nonexistent-kind');
+    assert.deepEqual(noSamples, { avg_ms: null, samples: 0 }, '无样本显示无样本而非 0');
+    assert.equal(service5b.durationSummary('material-parse').samples, parseSamplesAfter.samples, 'durationSummary 与 sampler 一致');
+    const emptyItemR = doneRestart.items.find((item) => item.name === 'empty.txt');
+    assert.equal(emptyItemR.status, 'done', '空文件件如实完成（accepted 空）');
+    // C005 窗口：51 条只取最新 50；重放完成信号不重复
+    for (let i = 0; i < 51; i += 1) {
+      sampler5b.sampler.begin({ id: 'window-job', attempt: 1 }, 'parse:win' + i);
+      sampler5b.sampler.end({ id: 'window-job', attempt: 1 }, 'parse:win' + i, { accepted: true, kind: 'material-window-kind', format: '.txt', terminalStatus: 'completed' });
+    }
+    sampler5b.sampler.begin({ id: 'window-job', attempt: 1 }, 'parse:win0');
+    const replayed = sampler5b.sampler.end({ id: 'window-job', attempt: 1 }, 'parse:win0', { accepted: true, kind: 'material-window-kind', format: '.txt', terminalStatus: 'completed' });
+    assert.equal(replayed, false, '重放完成信号无起点不入样本（不重复）');
+    const windowSummary = sampler5b.sampler.summarize('material-window-kind');
+    assert.equal(windowSummary.samples, 50, '51 条只取最新 50 条有效样本');
+    await sampler5a.db.close();
+    await sampler5b.db.close();
+    gate.pending = false;
+
+    /* ⑥ 扫描/移动/歧义/重链（A0810）：唯一移动复用 materialId；同名同大小两候选返回候选不猜；重链无效目录报错不改原绑定 */
+    const dataDir6 = mkdtempSync(join(tmpdir(), 'p01w03-d6-'));
+    const caseF = mkdtempSync(join(tmpdir(), 'p01w03-f-'));
+    const movePdfBytes = buildPdf([['Move detection synthetic material with stable content bytes']]);
+    writeFileSync(join(caseF, 'a-move.pdf'), movePdfBytes);
+    writeFileSync(join(caseF, 'b-stay.txt'), Buffer.from('留在原地的合成材料', 'utf8'));
+    const service6 = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDir6, ocrRunner: fakeOcrRunner, extractDetailed: extractModule.extractFileDetailed, resolveCaseRoot: (caseId) => ({ caseId, root: caseF }),
+    });
+    await service6.submit({ caseId: 'scanF', paths: [join(caseF, 'a-move.pdf'), join(caseF, 'b-stay.txt')] });
+    const scanBaseline = await service6.refresh({ caseId: 'scanF', root: caseF });
+    assert.equal(scanBaseline.scan.added, 2, '扫描登记 2 份材料');
+    const manifestOf = (caseId) => JSON.parse(readFileSync(join(dataDir6, 'workspace-data', 'material-jobs', 'cases', Buffer.from(caseId, 'utf8').toString('hex') + '.json'), 'utf8'));
+    const movedIdBefore = Object.entries(manifestOf('scanF').materials).find(([, row]) => row.name === 'a-move.pdf')?.[0];
+    mkdirSync(join(caseF, 'archived'));
+    writeFileSync(join(caseF, 'archived', 'a-move.pdf'), movePdfBytes);
+    rmSync(join(caseF, 'a-move.pdf'));
+    const scanMoved = await service6.refresh({ caseId: 'scanF', root: caseF });
+    assert.equal(scanMoved.scan.moved, 1, '唯一可判移动识别为 moved');
+    assert.equal(scanMoved.scan.deleted, 0, '唯一移动不当作删除');
+    assert.equal(scanMoved.moved[0].id, movedIdBefore, '唯一移动复用原 materialId');
+    assert.equal(manifestOf('scanF').materials[movedIdBefore].path, 'archived/a-move.pdf', 'materialId 指向新相对路径');
+    // 歧义：删除旧文件，两个同名同大小候选
+    rmSync(join(caseF, 'b-stay.txt'));
+    mkdirSync(join(caseF, 'copy1'), { recursive: true });
+    mkdirSync(join(caseF, 'copy2'), { recursive: true });
+    const stayBytes = Buffer.from('留在原地的合成材料', 'utf8');
+    writeFileSync(join(caseF, 'copy1', 'b-stay.txt'), stayBytes);
+    writeFileSync(join(caseF, 'copy2', 'b-stay.txt'), stayBytes);
+    const scanAmbiguous = await service6.refresh({ caseId: 'scanF', root: caseF });
+    const ambiguousWarning = (scanAmbiguous.scan.warnings || []).find((row) => row.type === 'ambiguous-move');
+    assert.ok(ambiguousWarning, '同名同大小两候选出现歧义警告');
+    assert.equal(ambiguousWarning.candidates.length, 2, '歧义返回两个候选不猜');
+    assert.deepEqual(ambiguousWarning.candidates.sort(), ['copy1/b-stay.txt', 'copy2/b-stay.txt'], '候选路径如实列出');
+    let relinkThrew = null;
+    try { await service6.relink({ caseId: 'scanF', newRoot: join(caseF, '不存在的目录') }); } catch (error) { relinkThrew = error; }
+    assert.equal(relinkThrew?.code, 'material_relink_invalid', '重链无效目录报具名错误');
+    assert.equal(manifestOf('scanF').caseRoot, caseF, '重链失败不改原绑定');
+    const caseF2 = mkdtempSync(join(tmpdir(), 'p01w03-f2-'));
+    const relinked = await service6.relink({ caseId: 'scanF', newRoot: caseF2 });
+    assert.equal(relinked.caseRoot, caseF2, '重链有效目录生效');
+
+    /* ⑦ 阅卷消费端（U0364）：页卡覆盖 5/6、缺页定位、sourceRevision；compose 仅显式启动；stale 如实 */
+    const dataDir7 = mkdtempSync(join(tmpdir(), 'p01w03-d7-'));
+    const caseG = mkdtempSync(join(tmpdir(), 'p01w03-g-'));
+    const volumeOne = buildPdf([['Memo volume one page one synthetic body text over threshold'], ['Memo volume one page two synthetic body text over threshold'], ['Memo volume one page three synthetic body text over threshold']]);
+    const volumeTwoBytes = buildPdf([['Memo volume two page one synthetic body text over threshold'], [], ['Memo volume two page three synthetic body text over threshold']]);
+    const memoMixedPath = join(caseG, 'volume-two.pdf');
+    writeFileSync(join(caseG, 'volume-one.pdf'), volumeOne);
+    writeFileSync(memoMixedPath, volumeTwoBytes);
+    const service7 = materialJobsModule.createMaterialJobsService({
+      dataDir: dataDir7, ocrRunner: fakeOcrRunner, extractDetailed: extractModule.extractFileDetailed,
+    });
+    ocrMode = 'failPage2';
+    await service7.refresh({ caseId: 'memo', root: caseG });
+    const memoJob = await service7.submit({ caseId: 'memo', paths: [join(caseG, 'volume-one.pdf'), memoMixedPath] });
+    const memoDone = await waitFor(() => { const value = service7.status(memoJob.job.id); return !['queued', 'running'].includes(value.job.status) ? value.job : null; }, 20000, '阅卷案跑完');
+    assert.equal(memoDone.items.find((item) => item.name === 'volume-two.pdf').status, 'partial', '阅卷第二卷缺页如实 partial');
+    const pageState = service7.pageState('memo');
+    assert.equal(pageState.coverage.total, 6, '两卷六页总页数 6');
+    assert.equal(pageState.coverage.covered, 5, '实际覆盖 5/6');
+    const memoRoutes = [];
+    reviewMemoModule.mountReviewMemoRoutes({ effect: (fn) => fn(), connection: { fetch: { register: (route) => memoRoutes.push(route) } } }, { materialJobs: service7 });
+    const memoResponse = await memoRoutes[0].fetch(new Request('http://127.0.0.1/api/juscite-cases/review-memo?caseId=memo&pageCards=' + encodeURIComponent(pageState.volumes[1].materialId)));
+    const memoBody = await memoResponse.json();
+    assert.equal(memoBody.ok, true, 'review-memo GET 可用');
+    const volumeTwoState = memoBody.volumes.find((volume) => volume.name === 'volume-two.pdf');
+    assert.equal(volumeTwoState.covered.length, 2, '页卡覆盖列实际覆盖（第二卷 2/3）');
+    assert.deepEqual(volumeTwoState.missing, [2], '缺页定位=第 2 页');
+    assert.ok(volumeTwoState.missingLocate[0].includes('volume-two.pdf') && volumeTwoState.missingLocate[0].includes('第 2 页'), '缺页定位带材料名+页号');
+    assert.ok(typeof volumeTwoState.sourceRevision === 'string' && volumeTwoState.sourceRevision.length > 0, '带 sourceRevision');
+    const composeResponse = await memoRoutes[0].fetch(new Request('http://127.0.0.1/api/juscite-cases/review-memo/compose', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ caseId: 'memo' }) }));
+    const composeBody = await composeResponse.json();
+    assert.equal(composeBody.started, true, 'compose 显式启动返回 started');
+    assert.equal(composeBody.autoRun, false, 'compose 不自动跑');
+    assert.equal(service7.list('memo').jobs.length, 1, 'compose 未产生新作业/未自动运行');
+    // stale：修改第二卷字节后，旧结果显示 stale
+    ocrMode = 'ok';
+    writeFileSync(memoMixedPath, buildPdf([['Memo volume two page one CHANGED bytes'], ['Memo volume two page two synthetic body text over threshold'], ['Memo volume two page three synthetic body text over threshold']]));
+    await service7.refresh({ caseId: 'memo', root: caseG });
+    const staleState = service7.pageState('memo');
+    const staleVolume = staleState.volumes.find((volume) => volume.name === 'volume-two.pdf');
+    assert.equal(staleVolume.stale, true, '源页 revision 变更后旧结果显示 stale');
+    assert.notEqual(staleVolume.currentRevision, staleVolume.sourceRevision, 'stale 展示新旧 revision 差异');
+
+    /* ⑧ 真实挂载链回接：workspace 作业状态被 cases 侧 review-memo 经 businessRequest 本机回接消费（U0364 生产路径） */
+    const loopDir = mkdtempSync(join(tmpdir(), 'p01w03-loop-'));
+    const loopPath = join(loopDir, 'loop.pdf');
+    writeFileSync(loopPath, buildPdf([['Loopback consumption material one body text over threshold'], ['Loopback consumption material one page two body text']]));
+    const loopSubmit = await rig.request('/materials/jobs', { caseId: 'loop', paths: [loopPath] }, 'workspace');
+    assert.equal(loopSubmit.status, 200, '真实挂载链 POST /materials/jobs 可用');
+    const loopJobId = loopSubmit.body.job.id;
+    await waitFor(async () => {
+      const value = await rig.request('/materials/job?id=' + encodeURIComponent(loopJobId), undefined, 'workspace');
+      return !['queued', 'running'].includes(value.body.job.status) ? value.body.job : null;
+    }, 30000, '真实链作业完成');
+    const loopRoutes = [];
+    // 裸 node 不能解析宿主包（leads.js→cases/index.js→@deepseek-ai/dsh-tools 需宿主 staging），
+    // 这里按 leads.js:16-28 businessRequest 纯运输段同款写法注入等价运输；产品默认仍懒加载 leads.js 单一实现。
+    const probeBusinessRequest = async (path, body, requestHeaders) => {
+      const url = new URL(path, process.env.JUSCITE_RUNTIME_URL);
+      const headers = { 'content-type': 'application/json' };
+      const cookie = new Headers(requestHeaders).get('cookie');
+      if (cookie) headers.cookie = cookie;
+      if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN;
+      const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || '业务接口HTTP ' + response.status);
+      return result;
+    };
+    reviewMemoModule.mountReviewMemoRoutes({ effect: (fn) => fn(), connection: { fetch: { register: (route) => loopRoutes.push(route) } } }, { businessRequest: probeBusinessRequest });
+    const loopMemo = await loopRoutes[0].fetch(new Request('http://127.0.0.1/api/juscite-cases/review-memo?caseId=loop'));
+    const loopMemoBody = await loopMemo.json();
+    assert.equal(loopMemoBody.ok, true, 'review-memo 无注入走 businessRequest 本机回接');
+    assert.equal(loopMemoBody.job.id, loopJobId, '回接读到真实挂载链作业');
+    assert.equal(loopMemoBody.volumes.length, 1, '回接卷列表来自真实作业');
+    assert.equal(loopMemoBody.coverage.total, 2, '回接页数如实（2 页）');
+
+    /* ⑨ intake-document 消费端（A0596/A0598）：perPage 标记与 locked 具名拒绝 */
+    const b64 = (buffer) => buffer.toString('base64');
+    const perPageResult = await intakeDocumentModule.extractIntakeDocument({ name: 'two-page.pdf', dataBase64: b64(buildPdf([['Intake per page marking page one body over threshold'], ['Intake per page marking page two body over threshold']])) });
+    assert.deepEqual(perPageResult.document.perPage, [{ page: 1, kind: 'text' }, { page: 2, kind: 'text' }], '抽取结果带 perPage 覆盖标记（text 页）');
+    let lockedError = null;
+    try { await intakeDocumentModule.extractIntakeDocument({ name: 'enc.pdf', dataBase64: b64(buildEncryptedPdf({ userPw: 'synthetic123' })) }); } catch (error) { lockedError = error; }
+    assert.equal(lockedError?.code, 'intake_encryption_locked', 'locked 件具名拒绝 intake_encryption_locked');
+    assert.equal(lockedError?.state, 'locked', '拒绝错误带 state 字段');
+    let unknownOutcome = 'no-error（解析链接受，未抛错）';
+    try { await intakeDocumentModule.extractIntakeDocument({ name: 'ole-shell.docx', dataBase64: b64(Buffer.concat([OLE_MAGIC, normalDocx])) }); } catch (error) { unknownOutcome = String(error.code || error.message || 'unknown-error'); }
+    assert.ok(!unknownOutcome.startsWith('intake_encryption_'), 'unknown 态继续进解析（结果=' + unknownOutcome + '，不是加密拦截）');
+    logs.push('ole-shell docx 进入解析后结果 code=' + unknownOutcome);
+
+    /* ⑩ probeEncryption 单元态补充与 parse-waiting 优先级（A0598 分派状态） */
+    const plainProbe = await materialJobsModule.probeEncryption(buildPdf([['plain text pdf body over threshold']]), '.pdf');
+    assert.equal(plainProbe.state, 'none', '普通 PDF 记 none');
+    const emptyProbe = await materialJobsModule.probeEncryption(Buffer.alloc(0), '.txt');
+    assert.equal(emptyProbe.state, 'unknown', '空输入记 unknown（不是 none）');
+    const probeRoute = materialJobsModule.classifyForParse({ extension: '.pdf', encryption: { state: 'none' } });
+    assert.equal(probeRoute.priority, 'parse-waiting', 'PDF 探测路由带 parse-waiting 优先级标记');
+    assert.equal(materialJobsModule.ocrIndexPriorityForParse({ mode: 'await-ocr' }), 'parse-waiting', 'await-ocr 队列优先级=parse-waiting');
+    assert.equal(materialJobsModule.ocrIndexPriorityForParse({ mode: 'direct' }), 'background', 'direct 队列优先级=background');
+    assert.equal(materialJobsModule.shouldQueueOcrIndexForParse({ extension: '.pdf' }, { mode: 'await-ocr' }), true, 'await-ocr 件应入 OCR 队列');
+    assert.equal(materialJobsModule.shouldQueueOcrIndexForParse({ extension: '.pdf' }, { mode: 'reject' }), false, 'reject 件不入 OCR 队列');
+
+    console.log('P01-W03 证据：\n' + logs.join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

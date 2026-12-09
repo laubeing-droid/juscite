@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {dirname,extname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {EXTRACTABLE_EXTENSIONS,MAX_EXTRACT_BYTES,extractFileDetailed} from './extract.mjs'
+import {probeEncryption} from './material-jobs.js'
 
 export const INTAKE_DOCUMENT_EXTENSIONS=[...EXTRACTABLE_EXTENSIONS,'.doc','.png','.jpg','.jpeg','.webp','.bmp','.tif','.tiff']
 const worker=fileURLToPath(new URL('./intake-document-worker.py',import.meta.url))
@@ -76,8 +77,9 @@ async function runOcrWorker(request,{signal}={}){
  }finally{await rm(directory,{recursive:true,force:true})}
 }
 
-/** K0080：PDF 无文本层页 → 本机 OCR（worker 按 pages 原页号逐页识别，回原页号合并）。 */
-function pdfPageRecognizer(bytes,{signal}={}){
+/** K0080：PDF 无文本层页 → 本机 OCR（worker 按 pages 原页号逐页识别，回原页号合并）。
+ * P01-W03：导出给 material-jobs ocrRunner（现本机 OCR 链，逐页信号已收）。 */
+export function pdfPageRecognizer(bytes,{signal}={}){
  return async (pageNumbers,abortSignal)=>{
   const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
   if(!existsSync(runtime.python)||!existsSync(executable))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
@@ -96,6 +98,14 @@ export async function extractIntakeDocument(input,{signal}={}) {
  const extension=extname(input.name).toLowerCase(),bytes=Buffer.from(input.dataBase64,'base64')
  if(!INTAKE_DOCUMENT_EXTENSIONS.includes(extension)||!bytes.length||bytes.length>MAX_EXTRACT_BYTES)throw failure('intake_document_invalid','文档类型不支持、为空或超过20MiB')
  signal?.throwIfAborted()
+ // A0596：入口先消费 material-jobs 的加密状态——locked/unsupported 直接具名拒绝该件
+ //（错误对象带 state 字段），none/unknown/error 才继续（error 交给真实解析给具名结果）
+ const encryption=await probeEncryption(bytes,extension)
+ if(encryption.state==='locked'||encryption.state==='unsupported'){
+  throw Object.assign(failure(encryption.state==='locked'?'intake_encryption_locked':'intake_encryption_unsupported',
+   encryption.state==='locked'?'材料已加密（'+(encryption.reason??'locked')+'），请先解锁原件或提供可读副本；未进入解析与识别，未调用联网模型'
+    :'材料加密格式不受支持（'+(encryption.reason??'unsupported')+'），未进入解析与识别',422),{state:encryption.state,reason:encryption.reason??''})
+ }
  if(EXTRACTABLE_EXTENSIONS.includes(extension)||extension==='.doc'){
   // K0066/K0080：统一走 extractFileDetailed（.doc 走 worker 的 word-extractor，不再走
   // extractFile 的拒绝分支；PDF 逐页文本层 + 无文本页转本机 OCR 按原页号合并；
@@ -107,19 +117,26 @@ export async function extractIntakeDocument(input,{signal}={}) {
   if(fullText.length>100000)throw failure('intake_document_text_too_long','提取文字超过10万字，请拆分文档后重试')
   if(fullText.trim()){
    const ocrPages=detailed.coverage?.filter(row=>row.source==='ocr').length??0
-   return{sourceText:fullText,document:{name:input.name,kind:detailed.kind,method:ocrPages>0?'text-layer+local-ocr':'text-layer',pages:pageTexts.length||detailed.pages,coverage:detailed.coverage,local:true,manualReviewRequired:true}}
+   return{sourceText:fullText,document:{name:input.name,kind:detailed.kind,method:ocrPages>0?'text-layer+local-ocr':'text-layer',pages:pageTexts.length||detailed.pages,coverage:detailed.coverage,
+    perPage:(detailed.coverage??[]).map(row=>({page:row.page,kind:row.source==='ocr'?'ocr':row.source==='missing'?'needs-ocr':'text'})),local:true,manualReviewRequired:true}}
   }
   if(!detailed.needs_ocr)throw failure('intake_document_empty','文档没有可读取的文字，请核对源文件')
   // 全部页都无文字且本机 OCR（recognizePages）已尝试未识别出：如实报空，不再补造文字
   throw failure('intake_document_empty','文档没有可读取的文字（扫描页本机OCR未识别出内容），请核对清晰度后重试')
  }
+ const value=await recognizeImageDocument(bytes,{signal},extension)
+ return{sourceText:value.text,document:{name:input.name,kind:extension.slice(1),method:'local-ocr',engine:value.engine,pages:value.pages,
+  perPage:[{page:1,kind:'ocr'}],local:true,manualReviewRequired:true}}
+}
+
+/** P01-W03：整件图片识别（runOcrWorker 现链原样封装），material-jobs ocrRunner 的图片分支复用。 */
+export async function recognizeImageDocument(bytes,{signal}={},extension='.png'){
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  if(!existsSync(runtime.python)||!existsSync(executable))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=join(directory,'source'+extension)
   await writeFile(source,bytes,{mode:0o600})
-  const value=await runOcrWorker({source},{signal})
-  return{sourceText:value.text,document:{name:input.name,kind:extension.slice(1),method:'local-ocr',engine:value.engine,pages:value.pages,local:true,manualReviewRequired:true}}
+  return await runOcrWorker({source},{signal})
  }finally{await rm(directory,{recursive:true,force:true})}
 }

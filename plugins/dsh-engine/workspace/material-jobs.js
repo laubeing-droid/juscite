@@ -1,0 +1,881 @@
+/**
+ * 材料批处理作业服务（P01-W03；来源=copy_adapt 综合优化成一套）。
+ *
+ * 来源登记（许可证义务第 2 条）：
+ * - 主体语义：case-ref `src/lib/api.ts`（20261206_克隆，PolyForm-Noncommercial-1.0.0，
+ *   许可全文随包复制为同目录 LICENSE-case-ref.txt；不得标 MIT 或其他宽许可）——
+ *   reextract_document / retry_failed_case_documents / cancel_case_extraction /
+ *   refresh_case_files(SyncStats 含 moved/scan_warnings) / relink_case_folder 的
+ *   文档级重抽、失败重试、按案取消、扫描 diff 与保守唯一移动识别语义。原 sqlx/Tauri
+ *   invoke 改为 Node fs + 现认证 HTTP 状态轮询，Rust 未搬。
+ * - 作业状态算法：doc-heuristics `source/out/main/index.js`（juscite-doc-heuristics-261205-v0.3.24，
+ *   无许可文件 NONE，仓库根与被复制目录均无 LICENSE/NOTICE 可迁，不设 LICENSE.txt、
+ *   不标任何宽许可）——classifyForParse(:14071) direct/await-ocr/reject 与
+ *   parse-waiting 优先级(:14103)、shouldQueueOcrIndexForParse(:14096)、
+ *   detectEncryption/probePdf/probeZip/probeOffice(:13669/:13589/:13619/:13656，
+ *   PDF 密码异常→locked、ZIP 加密位/AES extra→locked|unsupported、OOXML OLE 外壳
+ *   只是外壳线索) 的加密分态与解析改路算法。
+ * - 原子落盘/重启恢复/单槽 busy 样板：本仓自家 `workspace/video.js`（writeFileSync
+ *   .tmp+renameSync :26；启动扫描 running→interrupted :93-96；worker_busy 具名 :103）。
+ * - 超时/子进程树终止样板：本仓自家 `workspace/intake-document.js` :47-77。
+ *
+ * 与来源的差异（综合优化）：单实现一套作业目录（dataDir/workspace-data/material-jobs/
+ * <jobId>/），job.json 原子落盘；阶段流水 8→4→1 落为 scan/parse/recognize→publish
+ * 四段（四类产物=逐件文本结果文件，单次发布=每代际一份 publish 汇总，已完成段复用）；
+ * cacheKey=materialId+revision+配置代际，禁止按同名猜；同 revision 签名重复提交单飞；
+ * 案间 FIFO 单槽、等待超 9 具名 busy；Windows 只声明进程/IO/heap 预算（不冒称
+ * prlimit 内存上限）；locked 件不入 OCR/模型段。
+ *
+ * @module @juscite/dsh-workspace/material-jobs
+ */
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
+import { revisionKey } from './extract.mjs'
+
+/** 与 intake-document.js 同一材料面（EXTRACTABLE + .doc + 图片）。 */
+export const MATERIAL_JOB_EXTENSIONS = ['.pdf', '.docx', '.xlsx', '.xlsm', '.doc', '.txt', '.md', '.markdown', '.csv', '.json', '.xml', '.html', '.htm', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff', '.zip']
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff'])
+const ACTIVE_JOB_STATES = new Set(['running', 'queued'])
+const RERUN_ITEM_STATES = new Set(['queued', 'interrupted', 'failed', 'partial'])
+const MAX_MATERIAL_BYTES = 20 * 1024 * 1024
+const MAX_WAITERS = 9
+
+const fail = (code, message, status = 400) => { throw Object.assign(new Error(message), { code, status }) }
+const now = () => new Date().toISOString()
+const normalizedRel = (root, target) => relative(root, target).split(sep).join('/')
+const generationSlug = (generation) => String(generation || 'local').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80) || 'local'
+const rejectCode = (reason) => 'material_rejected_' + String(reason).replace(/[^a-z-]+/g, '_')
+
+/* ------------------------------------------------------------------ */
+/* A0596 加密探针（逐 material revision 登记 none/locked/unsupported/unknown/error） */
+/* ------------------------------------------------------------------ */
+
+const NOT_ENCRYPTED = { state: 'none', kind: null, reason: null }
+const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+
+let pdfProbeReady = null
+/** 与 extract.mjs loadPdf 同源：懒绑定 vendored unpdf/pdfjs（只读复用同一 vendor）。 */
+function loadPdfProbe() {
+  if (pdfProbeReady === null) {
+    pdfProbeReady = (async () => {
+      const module = await import('./vendor/unpdf/index.mjs')
+      await module.definePDFJSModule(() => import('./vendor/unpdf/pdfjs.mjs'))
+      return module
+    })()
+  }
+  return pdfProbeReady
+}
+
+/** PDF：读尾区 /Encrypt 字典线索 + pdfjs 空口令打开试探（doc-heuristics probePdf 同语义）。 */
+async function probePdfBuffer(buffer) {
+  const hasEncryptDict = /\/Encrypt\s+\d+\s+\d+\s+R/.test(buffer.subarray(Math.max(0, buffer.length - 4096)).toString('latin1'))
+  try {
+    const module = await loadPdfProbe()
+    const doc = await module.getDocumentProxy(new Uint8Array(buffer))
+    await doc.destroy?.()
+  } catch (error) {
+    if (error?.name === 'PasswordException') return { state: 'locked', kind: 'pdf', reason: error.code === 2 ? 'incorrect-password' : 'user-password' }
+    // 读取失败不是 none（A0596 纠偏：不把损坏/读失败说成未加密）
+    return { state: 'error', kind: 'pdf', reason: 'pdf-unreadable' }
+  }
+  if (hasEncryptDict) return { state: 'locked', kind: 'pdf', reason: 'owner-only' }
+  return NOT_ENCRYPTED
+}
+
+/** ZIP/OOXML：中央目录加密位 + AES extra field 0x9901（doc-heuristics probeZip 同语义；损坏报 error）。 */
+function probeZipBuffer(buffer, kind) {
+  let eocd = -1
+  const floor = Math.max(0, buffer.length - 66_000)
+  for (let index = buffer.length - 22; index >= floor; index -= 1) {
+    if (buffer.readUInt32LE(index) === 0x06054b50) { eocd = index; break }
+  }
+  if (eocd < 0) return { state: 'error', kind, reason: 'zip-directory-missing' }
+  const count = buffer.readUInt16LE(eocd + 10)
+  let offset = buffer.readUInt32LE(eocd + 16)
+  let encrypted = false
+  let aes = false
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > buffer.length || buffer.readUInt32LE(offset) !== 0x02014b50) return { state: 'error', kind, reason: 'zip-directory-corrupt' }
+    const flags = buffer.readUInt16LE(offset + 8)
+    if (flags & 1) encrypted = true
+    const nameLength = buffer.readUInt16LE(offset + 28)
+    const extraLength = buffer.readUInt16LE(offset + 30)
+    const commentLength = buffer.readUInt16LE(offset + 32)
+    const extraStart = offset + 46 + nameLength
+    for (let cursor = extraStart; cursor + 4 <= extraStart + extraLength;) {
+      const id = buffer.readUInt16LE(cursor)
+      const size = buffer.readUInt16LE(cursor + 2)
+      if (id === 0x9901) aes = true
+      cursor += 4 + size
+    }
+    offset = extraStart + extraLength + commentLength
+  }
+  if (!encrypted) return NOT_ENCRYPTED
+  return aes ? { state: 'unsupported', kind, reason: 'aes-zip' } : { state: 'locked', kind, reason: 'user-password' }
+}
+
+/**
+ * 加密探针：buffer+扩展名 → {state, kind?, reason?}。
+ * state ∈ none | locked | unsupported | unknown | error；unknown=线索不足（OOXML 的
+ * OLE 外壳、空输入），error=读取失败（不是 none）。locked/unsupported 件不入 OCR/模型段。
+ */
+export async function probeEncryption(buffer, extension = '') {
+  const ext = String(extension).toLowerCase()
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) return { state: 'unknown', kind: null, reason: 'empty-input' }
+  try {
+    if (ext === '.pdf') return await probePdfBuffer(buffer)
+    if (ext === '.zip') return probeZipBuffer(buffer, 'zip')
+    if (ext === '.docx' || ext === '.xlsx' || ext === '.xlsm') {
+      // Office OLE 魔数只是 OOXML 外壳线索（旧 DOC 的 OLE 是原生形态，不进此分支），不当加密
+      if (buffer.subarray(0, 8).equals(OLE_MAGIC)) return { state: 'unknown', kind: 'office', reason: 'ole-shell' }
+      return probeZipBuffer(buffer, 'office')
+    }
+    return NOT_ENCRYPTED
+  } catch (error) {
+    return { state: 'error', kind: null, reason: 'probe-failed:' + String(error?.code || error?.message || 'unknown').slice(0, 120) }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* A0598 解析改路（doc-heuristics classifyForParse 综合适配：direct/await-ocr/reject + parse-waiting） */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 逐件路由。material = { extension, encryption }（PDF 逐页文字检测在执行段的探针轮
+ * 产出 coverage 后由 refineRouteByCoverage 精化：needs_ocr → await-ocr，只对无文字页）。
+ * 未知探针错误走 route_error 可重试，不因异常回 direct 假完整。
+ */
+export function classifyForParse(material) {
+  const encryption = material?.encryption ?? { state: 'unknown', reason: 'not-probed' }
+  if (encryption.state === 'locked') return { mode: 'reject', reason: 'encryption-locked', encryption }
+  if (encryption.state === 'unsupported') return { mode: 'reject', reason: 'encryption-unsupported', encryption }
+  const ext = String(material?.extension ?? '').toLowerCase()
+  if (IMAGE_EXTENSIONS.has(ext)) return { mode: 'await-ocr', reason: 'image', priority: 'parse-waiting' }
+  if (ext === '.pdf') return { mode: 'probe', reason: 'pdf-page-detection', priority: 'parse-waiting' }
+  return { mode: 'direct' }
+}
+
+/** 覆盖精化：探针轮 coverage → direct / await-ocr（只列无文字页）。 */
+export function refineRouteByCoverage(route, coverage = []) {
+  if (route?.mode !== 'probe') return route
+  const missing = coverage.filter((row) => row.source === 'missing').map((row) => row.page)
+  if (missing.length > 0) return { mode: 'await-ocr', reason: 'scanned-pdf', priority: 'parse-waiting', pages: missing }
+  return { mode: 'direct', reason: 'text-layer' }
+}
+
+/** doc-heuristics shouldQueueOcrIndexForParse 同语义：OCR 队列消费 P01-W60，本包只落分派状态。 */
+export function shouldQueueOcrIndexForParse(item, route) {
+  if (!item || route?.mode === 'reject' || route?.mode === 'route_error') return false
+  if (route?.mode === 'await-ocr') return true
+  const ext = String(item?.extension ?? '').toLowerCase()
+  return ext === '.pdf' || ['.txt', '.md', '.csv'].includes(ext)
+}
+
+/** doc-heuristics ocrIndexPriorityForParse 同语义。 */
+export function ocrIndexPriorityForParse(route) {
+  return route?.mode === 'await-ocr' ? 'parse-waiting' : 'background'
+}
+
+/* ------------------------------------------------------------------ */
+/* 作业服务 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * @param {{ dataDir: string,
+ *   ocrRunner?: (buffer: Buffer, options: { signal?: AbortSignal, extension?: string }) =>
+ *     (pageNumbers: number[], abortSignal?: AbortSignal) => Promise<Array<{ page: number, text: string, engine?: string }>>,
+ *   extractDetailed: Function,
+ *   sampler?: { begin(job: {id: string, attempt: number}, phase: string): void,
+ *               end(job: {id: string, attempt: number}, phase: string, info: {accepted: boolean, kind: string, format: string, terminalStatus: string}): boolean },
+ *   resolveCaseRoot?: (caseId: string) => { caseId?: string, root: string },
+ *   itemTimeoutMs?: number }} dependencies
+ */
+export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed, sampler, resolveCaseRoot, itemTimeoutMs = 90_000 } = {}) {
+  if (typeof extractDetailed !== 'function') fail('material_jobs_dependency_missing', '材料解析器（extractDetailed）未接线', 503)
+  if (!isAbsolute(dataDir ?? '')) fail('material_jobs_storage_unavailable', '作业存储目录尚未配置', 503)
+  const root = join(dataDir, 'workspace-data', 'material-jobs')
+  const jobsDir = join(root, 'jobs')
+  const casesDir = join(root, 'cases')
+  mkdirSync(jobsDir, { recursive: true })
+  mkdirSync(casesDir, { recursive: true })
+  const idPattern = /^[a-f0-9]{12}$/
+  const active = new Map()
+  const queue = []
+  let closed = false
+
+  const write = (job) => {
+    const path = join(jobsDir, job.id, 'job.json')
+    writeFileSync(path + '.tmp', JSON.stringify(job, null, 2), { mode: 0o600 })
+    renameSync(path + '.tmp', path)
+  }
+  const read = (id) => {
+    if (!idPattern.test(String(id ?? ''))) fail('material_job_id_invalid', '作业编号无效')
+    const path = join(jobsDir, id, 'job.json')
+    if (!existsSync(path)) fail('material_job_not_found', '找不到材料作业', 404)
+    return JSON.parse(readFileSync(path, 'utf8'))
+  }
+  const resultPath = (jobId, materialId) => join(jobsDir, jobId, 'results', materialId + '.json')
+  const readResult = (item) => {
+    try { return JSON.parse(readFileSync(resultPath(item.jobId, item.materialId), 'utf8')) } catch { return undefined }
+  }
+  const saveResult = (job, item, payload) => {
+    mkdirSync(join(jobsDir, job.id, 'results'), { recursive: true })
+    const path = resultPath(job.id, item.materialId)
+    writeFileSync(path + '.tmp', JSON.stringify({ ...payload, jobId: job.id, generation: job.configVersion }, null, 2), { mode: 0o600 })
+    renameSync(path + '.tmp', path)
+  }
+
+  const itemDto = (item) => ({
+    materialId: item.materialId, name: item.name, path: item.path, extension: item.extension,
+    revision: item.revision ?? '', size: item.size ?? 0, status: item.status,
+    route: item.route, encryption: item.encryption, cached: item.cached === true,
+    view: item.view ?? 'accepted', extractorVersion: item.extractorVersion ?? '',
+    pages: (item.pages ?? []).map((row) => ({ page: row.page, source: row.source })),
+    missing: item.missing ?? [], chars: item.chars ?? 0,
+    durationMs: item.durationMs ?? null, error: item.error, attempt: item.attempt ?? 0,
+  })
+  const dto = (job) => ({
+    id: job.id, caseId: job.caseId, status: job.status, attempt: job.attempt, generation: job.configVersion,
+    createdAt: job.createdAt, updatedAt: job.updatedAt, message: job.message, error: job.error,
+    stages: job.stages, counts: job.counts, limits: job.limits,
+    items: (job.items ?? []).map(itemDto),
+  })
+  const countItems = (job) => {
+    const counts = { materials: job.items.length, done: 0, partial: 0, rejected: 0, failed: 0, cancelled: 0, cached: 0 }
+    for (const item of job.items) {
+      if (counts[item.status] !== undefined) counts[item.status] += 1
+      if (item.cached) counts.cached += 1
+    }
+    return counts
+  }
+
+  /* ---------- 重启恢复：running/queued → interrupted，等待用户重试（video.js :93-96 同写法） ---------- */
+  for (const entry of readdirSync(jobsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !idPattern.test(entry.name)) continue
+    const path = join(jobsDir, entry.name, 'job.json')
+    if (!existsSync(path)) continue
+    const job = JSON.parse(readFileSync(path, 'utf8'))
+    if (!ACTIVE_JOB_STATES.has(job.status)) continue
+    job.status = 'interrupted'
+    job.message = '上次进程已中断；已完成材料与阶段保留，可重试'
+    for (const item of job.items ?? []) if (item.status === 'parsing' || item.status === 'recognizing') item.status = 'interrupted'
+    job.updatedAt = now()
+    write(job)
+  }
+
+  /* ---------- 逐案材料清单（materialId 登记、保守唯一移动识别、重链） ---------- */
+  const manifestPath = (caseId) => join(casesDir, Buffer.from(String(caseId), 'utf8').toString('hex') + '.json')
+  const loadManifest = (caseId) => {
+    const path = manifestPath(caseId)
+    if (existsSync(path)) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { /* 坏档按空清单重建 */ } }
+    return { caseId, caseRoot: '', materials: {}, warnings: [] }
+  }
+  const saveManifest = (caseId, manifest) => {
+    const path = manifestPath(caseId)
+    writeFileSync(path + '.tmp', JSON.stringify(manifest, null, 2), { mode: 0o600 })
+    renameSync(path + '.tmp', path)
+  }
+  /** materialId=路径稳定键（大小写按平台归一）；manifest 里的移动配对可让新路径沿用旧 id。 */
+  const pathMaterialId = (absolutePath) => 'mat-' + createHash('sha256').update(process.platform === 'win32' ? absolutePath.toLowerCase() : absolutePath).digest('hex').slice(0, 12)
+  const materialIdFor = (manifest, absolutePath, revision, info) => {
+    const rel = normalizedRel(manifest.caseRoot, absolutePath)
+    for (const [id, row] of Object.entries(manifest.materials)) {
+      if (row.path === rel) return id
+    }
+    const id = pathMaterialId(absolutePath)
+    manifest.materials[id] = { path: rel, name: basename(absolutePath), revision, size: info.size }
+    return id
+  }
+
+  /* ---------- 队列：案间 FIFO 单槽；等待超 9 具名 busy ---------- */
+  const startNext = () => {
+    if (closed || active.size > 0) return
+    const next = queue.shift()
+    if (!next) return
+    run(read(next))
+  }
+  const enqueue = (job) => {
+    queue.push(job.id)
+    startNext()
+  }
+
+  /* ---------- 逐件执行（超时/取消样板：intake-document.js :47-77） ---------- */
+  async function withItemBudget(signal, fn) {
+    const controller = new AbortController()
+    const propagate = () => controller.abort(signal.reason)
+    if (signal.aborted) propagate()
+    signal.addEventListener('abort', propagate, { once: true })
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort(Object.assign(new Error(`材料解析超时（每件预算 ${Math.round(itemTimeoutMs / 1000)} 秒），子进程已终止`), { code: 'material_item_timeout', status: 504 }))
+    }, itemTimeoutMs)
+    try {
+      return await fn(controller.signal, () => timedOut)
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', propagate)
+    }
+  }
+
+  const rejectMessage = (route) => {
+    if (route.reason === 'encryption-locked') return '材料已加密（' + (route.encryption?.reason ?? 'locked') + '），未进入解析与识别；请先解锁原件或提供可读副本'
+    if (route.reason === 'encryption-unsupported') return '材料加密格式不受支持（' + (route.encryption?.reason ?? 'unsupported') + '），未进入解析与识别'
+    if (route.reason === 'size-limit') return '材料超过 20MiB 上限，未进入解析'
+    return '材料被拒（' + String(route.reason ?? 'unknown') + '）'
+  }
+
+  async function parseAndRecognize(job, item, buffer, signal) {
+    item.revision = revisionKey(buffer)
+    item.encryption = await probeEncryption(buffer, item.extension)
+    item.route = classifyForParse({ extension: item.extension, encryption: item.encryption })
+    if (item.route.mode === 'reject') {
+      item.status = 'rejected'
+      item.error = { code: rejectCode(item.route.reason), message: rejectMessage(item.route) }
+      return
+    }
+    const cacheKey = `${item.materialId}:${item.revision}:${job.configVersion}`
+    const stored = readResult(item)
+    const freshStored = stored && stored.cacheKey === cacheKey ? stored : undefined
+    item.cacheKey = cacheKey
+    item.cached = false // 缺页已全部由缓存种子复用才置 true（C005 缓存命中不入样本）
+    item.view = 'accepted'
+    item.extractorVersion = freshStored?.extractorVersion ?? ''
+    item.pages = []
+    item.missing = []
+    item.chars = 0
+    item.error = undefined
+    item.attempt = job.attempt
+    if (IMAGE_EXTENSIONS.has(item.extension)) {
+      item.route = { mode: 'await-ocr', reason: 'image', priority: 'parse-waiting', pages: [1] }
+      item.missing = [1]
+    } else {
+      item.status = 'parsing'
+      const parseStarted = performance.now()
+      if (!freshStored) sampler?.begin({ id: job.id, attempt: job.attempt }, 'parse:' + item.materialId)
+      let detailed
+      try {
+        detailed = await withItemBudget(signal, (itemSignal) => extractDetailed(buffer, item.name, { signal: itemSignal, view: 'accepted' }))
+        if (signal.aborted) throw signal.reason
+      } catch (error) {
+        if (!freshStored) sampler?.end({ id: job.id, attempt: job.attempt }, 'parse:' + item.materialId, { accepted: false, kind: 'material-parse', format: item.extension, terminalStatus: signal.aborted ? 'cancelled' : 'failed' })
+        throw error
+      }
+      item.pages = (detailed.pages ?? []).map((page) => ({ page: page.page, text: page.text, source: 'text-layer' }))
+      item.extractorVersion = detailed.extractorVersion ?? ''
+      item.route = refineRouteByCoverage(item.route, detailed.coverage ?? [])
+      if (item.route.mode !== 'await-ocr') {
+        // chars 口径=可读文字（与 intake 的 trim 语义一致）：纯删除修订的 DOCX 视为已确认空正文
+        item.chars = (detailed.text ?? '').trim().length
+        item.durationMs = Math.round(performance.now() - parseStarted)
+        item.status = 'done'
+        item.emptyAccepted = item.chars === 0
+        item.cached = Boolean(freshStored) // 缓存命中不当实际解析（C005 不入样本）
+        if (!freshStored) {
+          // C005：只有结果被接受（成功且非空）才入样本；空抽取不入样本
+          sampler?.end({ id: job.id, attempt: job.attempt }, 'parse:' + item.materialId, { accepted: item.chars > 0, kind: 'material-parse', format: item.extension, terminalStatus: item.chars > 0 ? 'completed' : 'empty-accepted' })
+          saveResult(job, item, { materialId: item.materialId, revision: item.revision, cacheKey, view: item.view, extractorVersion: item.extractorVersion, pages: item.pages, text: detailed.text ?? '', chars: item.chars, finishedAt: now() })
+        }
+        return
+      }
+      item.missing = item.route.pages
+      // 缓存种子：上一轮已识别成功的页直接复用，不重付 OCR（重试只跑缺失页）
+      for (const row of freshStored?.pages ?? []) {
+        if (row.source === 'ocr' && String(row.text ?? '').trim() !== '') {
+          const existing = item.pages.find((pageRow) => pageRow.page === row.page)
+          if (existing) { existing.text = row.text; existing.source = 'ocr' }
+          else item.pages.push({ page: row.page, text: row.text, source: 'ocr' })
+        }
+      }
+      const seeded = item.pages.filter((row) => row.source === 'ocr' && String(row.text ?? '').trim() !== '').map((row) => row.page)
+      item.cached = Boolean(freshStored) && item.missing.every((page) => seeded.includes(page))
+      if (item.cached) {
+        item.chars = item.pages.reduce((sum, row) => sum + (row.text ?? '').length, 0)
+        item.status = 'done'
+        return
+      }
+    }
+    await recognizeItem(job, item, buffer, signal)
+  }
+
+  async function recognizeItem(job, item, buffer, signal) {
+    const missing = (item.missing ?? []).filter((page) => !(item.pages ?? []).some((row) => row.page === page && row.source === 'ocr' && String(row.text ?? '').trim() !== ''))
+    item.missing = missing
+    if (item.route?.mode === 'await-ocr' && missing.length > 0) {
+      item.status = 'recognizing'
+      const recognize = ocrRunner?.(buffer, { signal, extension: item.extension })
+      if (typeof recognize !== 'function') {
+        item.status = 'partial'
+        item.error = { code: 'material_ocr_unavailable', message: '本机 OCR 通道未接线；缺页如实保留，可接线后重试' }
+        return
+      }
+      const started = performance.now()
+      if (!item.cached) sampler?.begin({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId)
+      let recognized
+      try {
+        recognized = await withItemBudget(signal, (itemSignal) => recognize(missing, itemSignal))
+        if (signal.aborted) throw signal.reason
+      } catch (error) {
+        if (!item.cached) sampler?.end({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId, { accepted: false, kind: 'material-ocr', format: item.extension, terminalStatus: signal.aborted ? 'cancelled' : 'failed' })
+        throw error
+      }
+      const byPage = new Map((Array.isArray(recognized) ? recognized : []).map((row) => [Number(row.page), row]))
+      let acceptedText = 0
+      for (const pageNumber of missing) {
+        const row = byPage.get(pageNumber)
+        const text = typeof row?.text === 'string' ? row.text : ''
+        const existing = (item.pages ?? []).find((pageRow) => pageRow.page === pageNumber)
+        if (existing) { existing.text = text; existing.source = text.trim() ? 'ocr' : 'missing' }
+        else item.pages.push({ page: pageNumber, text, source: text.trim() ? 'ocr' : 'missing' })
+        if (text.trim()) acceptedText += 1
+      }
+      item.missing = (item.pages ?? []).filter((pageRow) => pageRow.source === 'missing').map((pageRow) => pageRow.page)
+      item.chars = (item.pages ?? []).reduce((sum, pageRow) => sum + (pageRow.text ?? '').length, 0)
+      item.durationMs = Math.round(performance.now() - started)
+      item.status = item.missing.length > 0 ? 'partial' : 'done'
+      if (item.missing.length > 0) item.error = { code: 'material_pages_missing', message: '第 ' + item.missing.join('、') + ' 页未识别出内容；已得页保留' }
+      if (!item.cached) {
+        // C005：OCR 样本只记成功接受（有识别出文字）的执行
+        sampler?.end({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId, { accepted: acceptedText > 0, kind: 'material-ocr', format: item.extension, terminalStatus: item.status === 'done' ? 'completed' : 'partial' })
+        saveResult(job, item, { materialId: item.materialId, revision: item.revision, cacheKey: item.cacheKey, view: item.view, extractorVersion: item.extractorVersion, pages: item.pages, text: (item.pages ?? []).map((pageRow) => pageRow.text).filter((text) => text && text.trim()).join('\n\n'), chars: item.chars, finishedAt: now() })
+      }
+      return
+    }
+    if (item.route?.mode === 'await-ocr') {
+      item.status = (item.pages ?? []).some((row) => row.source === 'missing') ? 'partial' : 'done'
+    } else if (['parsing', 'recognizing', 'queued'].includes(item.status)) {
+      item.status = 'done'
+    }
+  }
+
+  /* ---------- 阶段流水：scan → parse → recognize → publish（单次发布，每代际一份） ---------- */
+  async function processJob(job, signal) {
+    const closeAbort = () => signal.reason?.code === 'material_jobs_closed'
+    try {
+      if (job.stages.scan !== 'completed') {
+        job.stages.scan = 'running'
+        for (const item of job.items) {
+          if (signal.aborted) throw signal.reason
+          if (item.status !== 'queued') continue
+          const buffer = readFileSync(item.absolutePath)
+          item.size = buffer.length
+          if (buffer.length > MAX_MATERIAL_BYTES) {
+            item.revision = 'over-limit:' + String(buffer.length)
+            item.route = { mode: 'reject', reason: 'size-limit' }
+            item.status = 'rejected'
+            item.error = { code: rejectCode('size-limit'), message: rejectMessage(item.route) }
+            continue
+          }
+          item.revision = revisionKey(buffer)
+          item.encryption = await probeEncryption(buffer, item.extension)
+          item.route = classifyForParse({ extension: item.extension, encryption: item.encryption })
+          if (item.route.mode === 'reject') {
+            item.status = 'rejected'
+            item.error = { code: rejectCode(item.route.reason), message: rejectMessage(item.route) }
+          }
+        }
+        job.stages.scan = 'completed'
+        write(job)
+      }
+
+      if (job.stages.parse !== 'completed') {
+        job.stages.parse = 'running'
+        for (const item of job.items) {
+          if (signal.aborted) throw signal.reason
+          if (!RERUN_ITEM_STATES.has(item.status)) continue
+          let buffer
+          try {
+            buffer = readFileSync(item.absolutePath)
+            await parseAndRecognize(job, item, buffer, signal)
+          } catch (error) {
+            if (closeAbort() || signal.aborted) throw signal.reason ?? error
+            if (error?.code === 'material_item_timeout') {
+              // 具名超时只挂该件（进程树已随信号终止），其余材料继续
+              item.status = 'failed'
+              item.error = { code: error.code, message: error.message }
+            } else {
+              // 未知探针/解析错误：route_error 可重试，不因异常假称完整
+              item.status = 'failed'
+              item.route = { mode: 'route_error', error: String(error?.code ?? 'unknown') }
+              item.error = { code: String(error?.code ?? 'material_parse_failed'), message: String(error?.message ?? '材料解析失败') }
+            }
+          }
+          write(job)
+        }
+        job.stages.parse = 'completed'
+        job.stages.recognize = 'completed'
+        write(job)
+      }
+
+      if (job.status !== 'cancelled') {
+        job.counts = countItems(job)
+        // 终态按本轮逐件如实重算（重试后可从 partial 转 completed）
+        const failedItems = job.items.filter((item) => item.status === 'failed').length
+        const partialItems = job.items.filter((item) => item.status === 'partial').length
+        job.status = failedItems > 0 || partialItems > 0 ? 'partial' : 'completed'
+        job.message = failedItems > 0 ? '部分材料失败已如实列明；成功材料保留，可重试失败件。'
+          : partialItems > 0 ? '部分页未识别出内容已如实列明；已得页保留，可重试缺页。'
+            : '材料处理完成；候选须由人对照原件核验。'
+        if (job.stages.publish !== 'completed') {
+          // 单次发布：每代际一份 publish 汇总；已完成段复用，不重复发布
+          const publishFile = join(jobsDir, job.id, `publish-${generationSlug(job.configVersion)}.json`)
+          if (!existsSync(publishFile)) {
+            writeFileSync(publishFile + '.tmp', JSON.stringify({
+              jobId: job.id, generation: job.configVersion, publishedAt: now(), counts: job.counts,
+              materials: job.items.map((item) => ({ materialId: item.materialId, name: item.name, status: item.status, chars: item.chars ?? 0, missing: item.missing ?? [] })),
+            }, null, 2), { mode: 0o600 })
+            renameSync(publishFile + '.tmp', publishFile)
+          }
+          job.stages.publish = 'completed'
+        }
+        write(job)
+      }
+    } catch (error) {
+      if (closeAbort()) throw error // close 不改状态：留 running，由下次启动标 interrupted
+      job.status = 'cancelled'
+      job.message = '任务已停止；已成功材料与阶段保留，可重试未完成部分。'
+      for (const item of job.items) if (['queued', 'parsing', 'recognizing', 'interrupted'].includes(item.status)) item.status = 'cancelled'
+      job.counts = countItems(job)
+      write(job)
+    }
+  }
+
+  async function run(job) {
+    const controller = new AbortController()
+    const operation = { controller, promise: null }
+    active.set(job.id, operation)
+    job.status = 'running'
+    job.attempt += 1
+    job.error = undefined
+    job.updatedAt = now()
+    for (const item of job.items) {
+      if (['interrupted', 'cancelled', 'failed'].includes(item.status)) {
+        item.status = 'queued'
+        item.cached = false
+      }
+    }
+    // 有待办件时重开执行段（重试只跑缺失阶段；scan 的加密/路由已登记，保持 completed 复用）
+    if (job.items.some((item) => item.status === 'queued')) {
+      job.stages.parse = 'pending'
+      job.stages.recognize = 'pending'
+    }
+    write(job)
+    operation.promise = (async () => {
+      try {
+        await processJob(job, controller.signal)
+      } catch (error) {
+        // close-abort：状态刻意留 running（重启标 interrupted），拒绝信号不外传（video.js close 同型）
+        if (error?.code !== 'material_jobs_closed') throw error
+      } finally {
+        write(job)
+        active.delete(job.id)
+        startNext()
+      }
+    })()
+  }
+
+  /* ---------- 对外服务 ---------- */
+  const listJobs = (caseId) => readdirSync(jobsDir).filter((id) => idPattern.test(id)).map((id) => read(id))
+    .filter((job) => !caseId || job.caseId === caseId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+
+  /** 「明确本机目录」入口：收集目录下支持的材料文件（跳过点开头，深度≤3）。 */
+  const collectDirectory = (directory, into, depth = 0) => {
+    if (depth > 3) return
+    let entries
+    try { entries = readdirSync(directory, { withFileTypes: true }) } catch (error) {
+      fail('material_directory_unreadable', `目录不可读：${basename(directory)}（${String(error?.message ?? '')}）`, 400)
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const target = join(directory, entry.name)
+      if (entry.isDirectory()) { collectDirectory(target, into, depth + 1); continue }
+      if (MATERIAL_JOB_EXTENSIONS.includes(extname(entry.name).toLowerCase())) into.push(target)
+    }
+  }
+
+  const service = {
+    list: (caseId) => ({ jobs: listJobs(caseId).map(dto) }),
+    status: (id) => ({ job: dto(read(id)) }),
+
+    /** 提交批量解析：同材料集+revision 签名重复提交单飞；案间单槽排队，等待超 9 具名 busy。 */
+    async submit(input = {}) {
+      if (closed) fail('material_jobs_closed_error', '材料作业服务已关闭', 503)
+      const caseId = String(input.caseId ?? '').trim()
+      if (!caseId) fail('material_case_required', '缺少案件 id')
+      const paths = Array.isArray(input.paths) ? input.paths.map(String) : []
+      for (const directory of Array.isArray(input.directories) ? input.directories.map(String) : []) {
+        if (!isAbsolute(directory) || !existsSync(directory)) fail('material_directory_invalid', `材料目录须为存在的本机绝对路径：${basename(directory)}`, 400)
+        collectDirectory(directory, paths)
+      }
+      if (!paths.length) fail('material_paths_required', '请先选择本机材料文件或明确材料目录')
+      const configVersion = String(input.configVersion ?? 'local-default')
+      const manifest = loadManifest(caseId)
+      const items = []
+      const seen = new Set()
+      for (const rawPath of paths) {
+        const target = String(rawPath)
+        if (!isAbsolute(target)) fail('material_path_invalid', `材料须为本机绝对路径：${basename(target)}`)
+        const extension = extname(target).toLowerCase()
+        if (!MATERIAL_JOB_EXTENSIONS.includes(extension)) fail('material_type_unsupported', `材料类型不支持：${basename(target)}`)
+        const info = statSync(target)
+        if (!info.isFile()) fail('material_path_invalid', `材料不是文件：${basename(target)}`)
+        const key = process.platform === 'win32' ? target.toLowerCase() : target
+        if (seen.has(key)) continue
+        seen.add(key)
+        const buffer = info.size > 0 && info.size <= MAX_MATERIAL_BYTES ? readFileSync(target) : Buffer.alloc(0)
+        const revision = info.size === 0 ? revisionKey(buffer) : info.size <= MAX_MATERIAL_BYTES ? revisionKey(buffer) : 'over-limit:' + String(info.size)
+        const materialId = manifest.caseRoot ? materialIdFor(manifest, target, revision, info) : pathMaterialId(target)
+        items.push({
+          materialId, name: basename(target), path: manifest.caseRoot ? normalizedRel(manifest.caseRoot, target) : '',
+          absolutePath: target, extension, size: info.size, revision, status: 'queued', attempt: 0,
+          encryption: undefined, route: undefined, pages: [], missing: [], chars: 0,
+        })
+      }
+      if (manifest.caseRoot) saveManifest(caseId, manifest)
+      const signature = items.map((item) => `${item.materialId}:${item.revision}`).sort().join('|') + ':' + configVersion
+      const existing = listJobs(caseId).find((job) => ACTIVE_JOB_STATES.has(job.status) && job.signature === signature)
+      if (existing) return { job: dto(existing), reused: true } // 同 revision 重复提交单飞
+      if (active.size > 0 && queue.length >= MAX_WAITERS) {
+        throw Object.assign(new Error(`解析执行槽已占用且等待作业已达 ${MAX_WAITERS} 个，请稍后再提交`), { code: 'material_jobs_busy', status: 409, waiters: queue.length })
+      }
+      const id = randomBytes(6).toString('hex')
+      const job = {
+        id, caseId, signature, configVersion, attempt: 0, createdAt: now(), updatedAt: now(),
+        status: 'queued', stages: { scan: 'pending', parse: 'pending', recognize: 'pending', publish: 'pending' },
+        counts: {}, limits: { perItemBudgetMs: itemTimeoutMs, platform: process.platform, scope: 'process/stdio/heap（Windows 无 prlimit 等价，不声明内存上限）' },
+        message: '排队等待执行',
+        items: items.map((item) => ({ ...item, jobId: id })),
+      }
+      mkdirSync(join(jobsDir, id), { recursive: true })
+      write(job)
+      enqueue(job)
+      return { job: dto(job) }
+    },
+
+    /** 重试：只跑失败/中断/取消/缺页件；done 且缓存键未变的件直接复用（不重付已成阶段）。 */
+    async retry(input = {}) {
+      if (closed) fail('material_jobs_closed_error', '材料作业服务已关闭', 503)
+      const job = read(input.id)
+      if (ACTIVE_JOB_STATES.has(job.status)) return { job: dto(job), reused: true }
+      const onlyMaterial = input.materialId ? String(input.materialId) : ''
+      let targets = 0
+      for (const item of job.items) {
+        const rerun = onlyMaterial ? item.materialId === onlyMaterial
+          : ['failed', 'interrupted', 'cancelled', 'partial'].includes(item.status) || item.route?.mode === 'route_error'
+        if (!rerun) continue
+        item.status = 'queued'
+        item.cached = false
+        item.error = undefined
+        targets += 1
+      }
+      if (!targets) return { job: dto(job), reused: true }
+      job.message = undefined
+      job.updatedAt = now()
+      write(job)
+      enqueue(job)
+      return { job: dto(job) }
+    },
+
+    /** U0322 repair：同 jobId 只补缺失/失败阶段；重复领取返回同一 job；换配置走新代际键。 */
+    async repair(input = {}) {
+      const job = read(input.id)
+      if (ACTIVE_JOB_STATES.has(job.status)) return { job: dto(job), reused: true }
+      const nextGeneration = input.configVersion ? String(input.configVersion) : job.configVersion
+      if (nextGeneration !== job.configVersion) {
+        // 改配置后新配置写新代际 key；旧代际产物保留（不覆盖旧任务已发布结果）
+        job.configVersion = nextGeneration
+        job.stages.publish = 'pending'
+        for (const item of job.items) item.cacheKey = `${item.materialId}:${item.revision}:${nextGeneration}`
+      }
+      for (const item of job.items) {
+        if (item.status === 'done' && item.cacheKey === `${item.materialId}:${item.revision}:${job.configVersion}`) continue
+        item.status = 'queued'
+        item.cached = false
+      }
+      job.updatedAt = now()
+      write(job)
+      enqueue(job)
+      return { job: dto(job) }
+    },
+
+    async cancel(id) {
+      const job = read(id)
+      const operation = active.get(id)
+      if (operation) {
+        operation.controller.abort(Object.assign(new Error('材料作业已取消'), { code: 'material_job_cancelled', status: 409 }))
+        await operation.promise
+      } else if (job.status === 'queued') {
+        const index = queue.indexOf(id)
+        if (index >= 0) queue.splice(index, 1)
+        const current = read(id)
+        current.status = 'cancelled'
+        current.message = '排队中已取消；已成功材料保留。'
+        for (const item of current.items) if (['queued', 'interrupted'].includes(item.status)) item.status = 'cancelled'
+        current.updatedAt = now()
+        write(current)
+      }
+      return service.status(id)
+    },
+
+    /** 案级取消登记：取消运行中作业并把本案排队作业全部撤下（case-ref cancel_case_extraction 语义）。 */
+    async caseCancel(caseId) {
+      let cancelled = 0
+      for (const job of listJobs(caseId)) {
+        if (!ACTIVE_JOB_STATES.has(job.status)) continue
+        await service.cancel(job.id)
+        cancelled += 1
+      }
+      return { cancelled }
+    },
+
+    /** 扫描刷新（case-ref refresh_case_files 语义）：保守唯一移动识别；权限失败子目录不删旧登记。 */
+    async refresh(input = {}) {
+      const caseId = String(input.caseId ?? '').trim()
+      if (!caseId) fail('material_case_required', '缺少案件 id')
+      const found = resolveCaseRoot ? resolveCaseRoot(caseId) : undefined
+      const caseRoot = input.root ? String(input.root) : found?.root
+      if (!caseRoot || !isAbsolute(caseRoot) || !existsSync(caseRoot)) fail('material_case_root_unavailable', '案件目录未就绪或不存在', 503)
+      const manifest = loadManifest(caseId)
+      const previousRoot = manifest.caseRoot
+      manifest.caseRoot = caseRoot
+      const warnings = []
+      const failedDirs = []
+      const scanned = []
+      const walk = (directory, depth = 0) => {
+        if (depth > 6) return
+        let entries
+        try { entries = readdirSync(directory, { withFileTypes: true }) } catch {
+          failedDirs.push(directory)
+          warnings.push({ type: 'scan-denied', path: normalizedRel(caseRoot, directory), message: '子目录不可读；其下登记保留，不当作删除' })
+          return
+        }
+        for (const entry of entries) {
+          if (entry.name.startsWith('.')) continue
+          const target = join(directory, entry.name)
+          if (entry.isDirectory()) { walk(target, depth + 1); continue }
+          const extension = extname(entry.name).toLowerCase()
+          if (!MATERIAL_JOB_EXTENSIONS.includes(extension)) continue
+          let info
+          let revision = ''
+          try {
+            info = statSync(target)
+            if (!info.isFile()) continue
+            revision = info.size <= MAX_MATERIAL_BYTES ? revisionKey(readFileSync(target)) : 'over-limit:' + String(info.size)
+          } catch (error) {
+            warnings.push({ type: 'scan-read-failed', path: normalizedRel(caseRoot, target), message: String(error?.message ?? '读取失败') })
+            continue
+          }
+          scanned.push({ absolutePath: target, rel: normalizedRel(caseRoot, target), name: entry.name, size: info.size, mtimeMs: info.mtimeMs, revision })
+        }
+      }
+      walk(caseRoot)
+      const failedPrefixes = failedDirs.map((directory) => normalizedRel(caseRoot, directory) + '/')
+      const isUnderFailedDir = (rel) => failedPrefixes.some((prefix) => rel.startsWith(prefix))
+      const before = new Map(Object.entries(manifest.materials).map(([id, row]) => [row.path, { id, ...row }]))
+      const moved = []
+      const deleted = []
+      const updated = []
+      let unchanged = 0
+      const usedNew = new Set()
+      for (const [rel, row] of before) {
+        if (isUnderFailedDir(rel)) { unchanged += 1; continue } // 扫描失败范围不删旧材料
+        const current = scanned.find((entry) => entry.rel === rel)
+        if (!current) { deleted.push(row); continue }
+        usedNew.add(rel)
+        if (current.revision === row.revision && current.size === row.size) unchanged += 1
+        else {
+          updated.push({ id: row.id, path: rel, oldRevision: row.revision, newRevision: current.revision })
+          manifest.materials[row.id] = { path: rel, name: current.name, revision: current.revision, size: current.size }
+        }
+      }
+      // 保守唯一移动识别：按 (name,size,revision) 配对，唯一才复用 materialId；歧义返回候选不猜
+      for (const row of deleted) {
+        const candidates = scanned.filter((entry) => !usedNew.has(entry.rel) && entry.name === row.name && entry.size === row.size && entry.revision === row.revision)
+        if (candidates.length === 1) {
+          const target = candidates[0]
+          manifest.materials[row.id] = { path: target.rel, name: target.name, revision: target.revision, size: target.size }
+          usedNew.add(target.rel)
+          moved.push({ id: row.id, from: row.path, to: target.rel })
+        } else if (candidates.length > 1) {
+          warnings.push({ type: 'ambiguous-move', name: row.name, size: row.size, candidates: candidates.map((entry) => entry.rel), message: '同名同大小多候选，不猜：原登记按删除处理、新路径按新材料登记' })
+        }
+      }
+      for (const row of scanned) {
+        if (usedNew.has(row.rel)) continue
+        const id = pathMaterialId(row.absolutePath)
+        manifest.materials[id] = { path: row.rel, name: row.name, revision: row.revision, size: row.size }
+      }
+      manifest.warnings = warnings
+      saveManifest(caseId, manifest)
+      return {
+        scan: { added: scanned.length - moved.length - unchanged - updated.length, updated: updated.length, unchanged, deleted: deleted.length - moved.length, moved: moved.length, warnings },
+        moved, updated,
+        deletedIds: deleted.filter((row) => !moved.some((entry) => entry.id === row.id)).map((row) => row.id),
+        ...(previousRoot && previousRoot !== caseRoot ? { previousRoot } : {}),
+      }
+    },
+
+    /** 重链（case-ref relink_case_folder 语义）：无效目录报错不改原绑定。 */
+    async relink(input = {}) {
+      const caseId = String(input.caseId ?? '').trim()
+      if (!caseId) fail('material_case_required', '缺少案件 id')
+      const newRoot = String(input.newRoot ?? input.root ?? '')
+      if (!newRoot || !isAbsolute(newRoot) || !existsSync(newRoot)) fail('material_relink_invalid', '重链目录无效：请选择存在的本机目录', 400)
+      try {
+        const entries = readdirSync(newRoot, { withFileTypes: true })
+        if (!Array.isArray(entries)) throw new Error('目录读取异常')
+      } catch (error) {
+        fail('material_relink_invalid', '重链目录不可读：' + String(error?.message ?? ''), 400)
+      }
+      const manifest = loadManifest(caseId)
+      const previous = manifest.caseRoot
+      manifest.caseRoot = newRoot
+      saveManifest(caseId, manifest)
+      return { caseRoot: newRoot, materials: Object.keys(manifest.materials).length, previousRoot: previous }
+    },
+
+    /** U0364 阅卷消费端数据面：只读页卡覆盖/缺页定位/来源版本（不含正文）。 */
+    pageState(caseId, materialIds = []) {
+      const job = listJobs(caseId)[0]
+      if (!job) return { caseId, job: null, volumes: [], coverage: { covered: 0, total: 0 } }
+      const manifest = loadManifest(caseId)
+      const wanted = new Set((materialIds ?? []).map(String))
+      const volumes = (job.items ?? []).filter((item) => wanted.size === 0 || wanted.has(item.materialId)).map((item) => {
+        const pages = item.pages ?? []
+        const covered = pages.filter((row) => (row.source === 'text-layer' || row.source === 'ocr') && String(row.text ?? '').trim() !== '').map((row) => row.page)
+        const missing = pages.filter((row) => row.source === 'missing').map((row) => row.page)
+        const registered = manifest.materials[item.materialId]
+        const currentRevision = registered?.revision ?? ''
+        return {
+          materialId: item.materialId, name: item.name, status: item.status,
+          pageCount: pages.length, covered, missing,
+          missingLocate: missing.map((page) => `${item.name} 第 ${page} 页`),
+          sourceRevision: item.revision ?? '',
+          stale: currentRevision !== '' && currentRevision !== (item.revision ?? ''),
+          currentRevision,
+          cards: pages.map((row) => ({ page: row.page, source: row.source })),
+        }
+      })
+      return {
+        caseId, job: { id: job.id, status: job.status, generation: job.configVersion }, volumes,
+        coverage: { covered: volumes.reduce((sum, volume) => sum + volume.covered.length, 0), total: volumes.reduce((sum, volume) => sum + volume.pageCount, 0) },
+      }
+    },
+
+    /** C005 本机耗时回读：按 kind 取最近 N 条有效样本；无样本显示无样本而非 0。 */
+    durationSummary(kind, limit = 50) {
+      if (!sampler) return { avg_ms: null, samples: 0, partial: 'sampler-not-wired' }
+      return sampler.summarize(String(kind ?? ''), limit)
+    },
+
+    async close() {
+      closed = true
+      const operations = [...active.values()]
+      for (const operation of operations) operation.controller.abort(Object.assign(new Error('材料作业服务已关闭'), { code: 'material_jobs_closed' }))
+      await Promise.all(operations.map((operation) => operation.promise))
+    },
+  }
+  return service
+}

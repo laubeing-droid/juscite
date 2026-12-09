@@ -63,6 +63,164 @@ var centsOf = (value) => {
 };
 var statusNames = { draft: "\u8349\u7A3F", active: "\u5728\u529E", closed: "\u5DF2\u7ED3\u6848", archived: "\u5DF2\u5F52\u6863" };
 var fresh = () => ({ title: "", party: "", caseNo: "", owner: "", case_type: "civil_first", cause: "", court: "", procedure_code: "", our_role: "", opponent: "", amount: "", agency_fee: "", opened_on: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE"), closed_on: "", case_status: "draft", conflictReviewed: false, conflictReason: "" });
+var WAPI = "/v1/dsh/plugin-api/api/juscite-workspace";
+var itemStatusNames = { queued: "\u6392\u961F", parsing: "\u89E3\u6790\u4E2D", recognizing: "\u8BC6\u522B\u4E2D", done: "\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", rejected: "\u62D2\u7EDD", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u5DF2\u4E2D\u65AD" };
+function CaseMaterialJobs({ caseId }) {
+  const [paths, setPaths] = useState([]), [folder, setFolder] = useState("");
+  const [job, setJob] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+  const pollRef = useRef(null), seqRef = useRef(0);
+  const wcall = async (path, body) => {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(WAPI + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+    let result;
+    try {
+      result = JSON.parse(response.body || "{}");
+    } catch {
+      throw new Error("\u672A\u6536\u5230\u53EF\u8BFB\u53D6\u7684\u54CD\u5E94\uFF0C\u8BF7\u91CD\u8BD5");
+    }
+    if (!response.ok) {
+      const e = new Error(typeof result.error === "string" ? result.error : result.error?.message || result.message || "\u64CD\u4F5C\u672A\u5B8C\u6210");
+      e.payload = result;
+      throw e;
+    }
+    return result;
+  };
+  const stopPoll = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
+  const poll = (jobId) => {
+    stopPoll();
+    const seq = seqRef.current;
+    pollRef.current = setInterval(async () => {
+      try {
+        const value = await wcall("/materials/job?id=" + encodeURIComponent(jobId));
+        if (seq !== seqRef.current) return;
+        setJob(value.job);
+        if (!["queued", "running"].includes(value.job.status)) stopPoll();
+      } catch {
+      }
+    }, 1500);
+  };
+  useEffect(() => {
+    seqRef.current += 1;
+    stopPoll();
+    setJob(null);
+    setPaths([]);
+    setError("");
+    setNotice("");
+    let active = true;
+    wcall("/materials/jobs?caseId=" + encodeURIComponent(caseId)).then((value) => {
+      if (!active) return;
+      const latest = (value.jobs || [])[0];
+      if (latest) {
+        setJob(latest);
+        if (["queued", "running"].includes(latest.status)) poll(latest.id);
+      }
+    }).catch(() => {
+    });
+    return () => {
+      active = false;
+      stopPoll();
+    };
+  }, [caseId]);
+  useEffect(() => () => stopPoll(), []);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pickFiles = async (event) => {
+    const files = [...event.target.files ?? []];
+    if (!files.length) return;
+    try {
+      const picked = [];
+      for (const file of files) {
+        const localPath = await window.dsGui.getLocalFilePath(file);
+        if (localPath) picked.push(localPath);
+      }
+      if (!picked.length) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u6240\u9009\u6587\u4EF6\u7684\u672C\u673A\u8DEF\u5F84\uFF0C\u8BF7\u5728\u684C\u9762\u5E94\u7528\u4E2D\u9009\u62E9");
+      setPaths(picked);
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const start = () => run(async () => {
+    const value = await wcall("/materials/jobs", { caseId, ...paths.length ? { paths } : { directories: folder.trim() ? [folder.trim()] : [] } });
+    setJob(value.job);
+    setNotice(value.reused ? "\u540C\u6279\u6750\u6599\u5DF2\u5728\u4F5C\u4E1A\u4E2D\uFF0C\u590D\u7528\u539F\u4F5C\u4E1A\u3002" : "\u6750\u6599\u4F5C\u4E1A\u5DF2\u63D0\u4EA4\u3002");
+    poll(value.job.id);
+  });
+  const cancel = () => run(async () => {
+    if (!job) return;
+    const value = await wcall("/materials/cancel", { id: job.id });
+    setJob(value.job);
+    setNotice("\u5DF2\u8BF7\u6C42\u53D6\u6D88\uFF1B\u5DF2\u5B8C\u6210\u6750\u6599\u4FDD\u7559\u3002");
+  });
+  const retryFailed = () => run(async () => {
+    if (!job) return;
+    const value = await wcall("/materials/retry", { id: job.id });
+    setJob(value.job);
+    setNotice("\u5931\u8D25/\u7F3A\u9875\u4EF6\u5DF2\u91CD\u65B0\u6392\u961F\uFF1B\u6210\u529F\u4EF6\u76F4\u63A5\u590D\u7528\u7F13\u5B58\u3002");
+    poll(value.job.id);
+  });
+  const retryOne = (materialId) => run(async () => {
+    if (!job) return;
+    const value = await wcall("/materials/retry", { id: job.id, materialId });
+    setJob(value.job);
+    poll(value.job.id);
+  });
+  const refresh = () => run(async () => {
+    const value = await wcall("/materials/refresh", { caseId, ...folder.trim() ? { root: folder.trim() } : {} });
+    const scan = value.scan || {};
+    setNotice(`\u626B\u63CF\u5B8C\u6210\uFF1A\u65B0\u589E ${scan.added ?? 0} \xB7 \u66F4\u65B0 ${scan.updated ?? 0} \xB7 \u79FB\u52A8 ${scan.moved ?? 0} \xB7 \u5220\u9664 ${scan.deleted ?? 0}` + ((scan.warnings || []).length ? ` \xB7 \u8B66\u544A ${scan.warnings.length} \u6761\uFF08\u89C1\u660E\u7EC6\uFF09` : ""));
+  });
+  const relink = () => run(async () => {
+    if (!folder.trim()) throw new Error("\u8BF7\u5148\u5728\u76EE\u5F55\u6846\u586B\u5199\u65B0\u7684\u672C\u673A\u6848\u4EF6\u76EE\u5F55");
+    const value = await wcall("/materials/relink", { caseId, newRoot: folder.trim() });
+    setNotice(`\u5DF2\u91CD\u94FE\u5230 ${value.caseRoot}\uFF1B\u767B\u8BB0\u6750\u6599 ${value.materials} \u4EFD\u3002`);
+  });
+  const shortPath = (value) => String(value).split(/[\\/]/).at(-1);
+  return h(
+    "section",
+    { "data-material-jobs": true, "aria-label": "\u6750\u6599\u89E3\u6790\u4F5C\u4E1A", style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 14 } },
+    h(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+      h("label", { style: control }, "\u9009\u6750\u6599\u6587\u4EF6 ", h("input", { type: "file", multiple: true, style: { maxWidth: 220 }, onChange: pickFiles, "aria-label": "\u9009\u62E9\u672C\u673A\u6750\u6599\u6587\u4EF6" })),
+      h("input", { value: folder, onChange: (e) => setFolder(e.target.value), placeholder: "\u6216\u660E\u786E\u672C\u673A\u6750\u6599\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09", "aria-label": "\u672C\u673A\u6750\u6599\u76EE\u5F55", style: { ...control, flex: "1 1 220px" } }),
+      button("\u5F00\u59CB\u89E3\u6790", start, busy || !paths.length && !folder.trim(), { "aria-label": "\u5F00\u59CB\u6750\u6599\u89E3\u6790" }),
+      button("\u6682\u505C\u53D6\u6D88", cancel, busy || !job || !["queued", "running"].includes(job.status)),
+      button("\u91CD\u8BD5\u5931\u8D25", retryFailed, busy || !job),
+      button("\u5237\u65B0\u626B\u63CF", refresh, busy),
+      button("\u91CD\u94FE\u76EE\u5F55", relink, busy || !folder.trim())
+    ),
+    paths.length > 0 && h("p", { style: { color: color.muted, margin: "6px 0 0" } }, `\u5DF2\u9009 ${paths.length} \u4EF6\uFF1A${paths.map(shortPath).join("\u3001")}`),
+    error && h("p", { role: "alert", style: { color: color.danger, margin: "6px 0 0" } }, error),
+    notice && h("p", { role: "status", style: { color: color.muted, margin: "6px 0 0" } }, notice),
+    job && h(
+      "div",
+      null,
+      h("p", { style: { color: color.muted, margin: "8px 0 4px" } }, `\u4F5C\u4E1A ${job.id} \xB7 ${itemStatusNames[job.status] || job.status} \xB7 \u7B2C ${job.attempt} \u8F6E \xB7 ${job.message || ""}`),
+      h("ul", { style: { listStyle: "none", margin: 0, padding: 0 } }, job.items.map((item) => h(
+        "li",
+        { key: item.materialId, style: { borderBottom: `1px solid ${color.border}`, padding: "6px 0" } },
+        h("span", null, `${item.name} \xB7 ${itemStatusNames[item.status] || item.status}${item.cached ? "\uFF08\u7F13\u5B58\u590D\u7528\uFF09" : ""}`),
+        h("span", { style: { color: color.muted } }, ` \xB7 \u8986\u76D6 ${(item.pages || []).filter((row) => row.source === "text-layer" || row.source === "ocr").length}/${(item.pages || []).length} \u9875${(item.missing || []).length ? ` \xB7 \u7F3A\u9875 ${item.missing.join("\u3001")}` : ""}${item.encryption && item.encryption.state !== "none" ? ` \xB7 \u52A0\u5BC6\uFF1A${item.encryption.state}${item.encryption.reason ? "\uFF08" + item.encryption.reason + "\uFF09" : ""}` : ""}`),
+        ["failed", "partial", "rejected", "cancelled", "interrupted"].includes(item.status) && h("div", { style: { color: color.danger } }, item.error?.message || itemStatusNames[item.status]),
+        ["failed", "partial", "rejected", "cancelled", "interrupted"].includes(item.status) && button("\u5355\u4EF6\u91CD\u8BC6\u522B", () => retryOne(item.materialId), busy, { "aria-label": "\u91CD\u8BC6\u522B " + item.name })
+      )))
+    )
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication } = {}) {
   const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({});
   const [query, setQuery] = useState(""), [status, setStatus] = useState("");
@@ -361,7 +519,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication } = {}) {
             setSource("");
             await open(selected.case.id);
           });
-        }, style: { display: "flex", gap: 8 } }, h("input", { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: "\u672C\u673A\u539F\u4EF6\u7684\u5B8C\u6574\u8DEF\u5F84", "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", style: { ...control, flex: 1 } }), h("button", { type: "submit", disabled: busy, style: control }, "\u767B\u8BB0\u539F\u4EF6")), evidence.map((item) => h("p", { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 }, `${item.name || item.fileName} \xB7 ${item.size} \u5B57\u8282${item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""}`))),
+        }, style: { display: "flex", gap: 8 } }, h("input", { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: "\u672C\u673A\u539F\u4EF6\u7684\u5B8C\u6574\u8DEF\u5F84", "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", style: { ...control, flex: 1 } }), h("button", { type: "submit", disabled: busy, style: control }, "\u767B\u8BB0\u539F\u4EF6")), evidence.map((item) => h("p", { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 }, `${item.name || item.fileName} \xB7 ${item.size} \u5B57\u8282${item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""}`)), h(CaseMaterialJobs, { caseId: selected.case.id })),
         tab === "notes" && h("div", null, selected.notes.map((n) => h("p", { key: n.id, style: { whiteSpace: "pre-wrap" } }, n.body)), h("form", { onSubmit: (e) => {
           e.preventDefault();
           run(async () => {

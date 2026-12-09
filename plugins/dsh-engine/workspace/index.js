@@ -27,7 +27,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -44,6 +44,9 @@ import { mountIntakeRoutes } from './intake.js'
 import { registerVideo } from './video.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
+import { createMaterialJobsService } from './material-jobs.js'
+import { createTaskDurationSampler } from './task-duration.js'
+import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -56,6 +59,9 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea
 
 /** 案卷目录的四件套（旧产品 `CASE_WORKSPACE_SUBDIRS`）。 */
 export const WORKSPACE_SUBDIRS = ['documents', 'evidence', 'notes', 'outputs']
+
+/** material-jobs ocrRunner 的整件图片分支扩展（P01-W03；PDF 逐页走 pdfPageRecognizer）。 */
+const IMAGE_OCR_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff'])
 
 /** Create the four case subdirectories; returns the ones that were missing. */
 async function ensureWorkspaceDirs(root) {
@@ -566,6 +572,30 @@ export function apply(ctx, config = {}) {
   })
   mountVoiceRoutes(ctx, { dataDir, video: config.video })
   mountElectronicDataRoutes(ctx, { dataDir })
+  // P01-W03 材料批处理作业：ocrRunner= intake-document 现本机 OCR 链（PDF 逐页 + 图片整件），
+  // extractDetailed = P01-W01 extractFileDetailed；C005 采样落 workspace 自己的 duration.db
+  //（cases.db 归 cases 拥有者，workspace 不往别家库加表——具名记账）。
+  const materialJobsDir = join(dataDir, 'workspace-data', 'material-jobs')
+  mkdirSync(materialJobsDir, { recursive: true })
+  const durationDb = new DatabaseSync(join(materialJobsDir, 'duration.db'))
+  ctx.effect(() => () => { try { durationDb.close() } catch { /* 已关闭可重复释放 */ } })
+  const sampler = createTaskDurationSampler(durationDb)
+  const materialJobs = createMaterialJobsService({
+    dataDir,
+    sampler,
+    extractDetailed: extractFileDetailed,
+    ocrRunner: (bytes, options = {}) => {
+      if (options.extension && IMAGE_OCR_EXTENSIONS.has(options.extension)) {
+        return async () => {
+          const value = await recognizeImageDocument(bytes, { signal: options.signal }, options.extension)
+          return [{ page: 1, text: value.text, engine: value.engine }]
+        }
+      }
+      return pdfPageRecognizer(bytes, options)
+    },
+    resolveCaseRoot: (caseId) => readWorkspacePath(caseId),
+  })
+  ctx.effect(() => () => materialJobs.close())
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:
@@ -980,6 +1010,46 @@ export function apply(ctx, config = {}) {
     presentCall: () => ({ card: 'generic', title: '自动回填', kind: 'other' }),
   }))
 
+  ctx.tools.register(defineTool({
+    name: 'case_material_jobs',
+    description:
+      '查询当前案件的材料解析作业状态与失败明细（作业按案串行、逐件落盘；加密件被拦在识别之前，'
+      + 'locked/unsupported/busy/错误各具名）。用户问「材料解析到哪了」「哪些材料失败了」时使用。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id.' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.jobs.length === 0
+          ? `案件 ${value.caseId} 还没有材料作业。`
+          : `案件 ${value.caseId} 共 ${value.jobs.length} 个作业：\n` + value.jobs.map((job) => {
+            const failures = [...job.failed.map((row) => `失败 ${row.name}（${row.code}：${row.message}）`),
+              ...job.rejected.map((row) => `拒绝 ${row.name}（${row.message}）`)]
+            return `- ${job.id} · ${job.status} · 第 ${job.attempt} 轮 · 成功${job.counts.done ?? 0}/部分${job.counts.partial ?? 0}/拒绝${job.counts.rejected ?? 0}/失败${job.counts.failed ?? 0}`
+              + (failures.length ? `\n  ${failures.join('\n  ')}` : '')
+          }).join('\n'),
+      }],
+    },
+    async execute(args) {
+      const caseId = str(args?.case_id)
+      if (caseId === '') throw workspaceError('缺少案件 id', 400)
+      const { jobs } = materialJobs.list(caseId)
+      return {
+        caseId,
+        jobs: jobs.map((job) => ({
+          id: job.id, status: job.status, attempt: job.attempt, generation: job.generation, counts: job.counts, message: job.message ?? '',
+          failed: job.items.filter((item) => item.status === 'failed')
+            .map((item) => ({ name: item.name, code: item.error?.code ?? '', message: item.error?.message ?? '' })),
+          rejected: job.items.filter((item) => item.status === 'rejected')
+            .map((item) => ({ name: item.name, message: item.error?.message ?? '' })),
+        })),
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: '材料作业状态', kind: 'read' }),
+  }))
+
   /* ------------------------------------------------------------------ HTTP ---- */
 
   const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -1122,5 +1192,53 @@ export function apply(ctx, config = {}) {
     const caseId = body.caseId ?? body.case_id ?? ''
     if (str(caseId) === '') throw workspaceError('缺少案件 id', 400)
     return json({ ok: true, record: await saveResearch(caseId, body) })
+  })
+  // ── P01-W03 材料批处理作业叶子（A0810/C005；具名错误带 material-jobs 的 status）──
+  const materialRoute = (fn) => async (...args) => {
+    try {
+      return await fn(...args)
+    } catch (error) {
+      if (error instanceof Error && typeof error.status === 'number' && !error.workspaceStatus) error.workspaceStatus = error.status
+      throw error
+    }
+  }
+  apiRoute('/materials/jobs', ['GET', 'HEAD', 'POST'], materialRoute(async (request) => {
+    if (request.method === 'POST') {
+      const body = (await request.json()) ?? {}
+      const result = await materialJobs.submit({ caseId: body.caseId ?? body.case_id, paths: body.paths, configVersion: body.configVersion })
+      return json({ ok: true, reused: result.reused === true, job: result.job })
+    }
+    const url = new URL(request.url)
+    return json({ ok: true, ...materialJobs.list(url.searchParams.get('caseId') ?? undefined) })
+  }))
+  apiRoute('/materials/job', ['GET', 'HEAD'], materialRoute(async (request) => {
+    const id = new URL(request.url).searchParams.get('id')
+    if (!id) throw workspaceError('缺少作业 id', 400)
+    return json({ ok: true, ...materialJobs.status(id) })
+  }))
+  apiRoute('/materials/retry', ['POST'], materialRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const result = await materialJobs.retry(body)
+    return json({ ok: true, reused: result.reused === true, job: result.job })
+  }))
+  apiRoute('/materials/cancel', ['POST'], materialRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    const caseId = body.caseId ?? body.case_id
+    const result = caseId ? await materialJobs.caseCancel(String(caseId)) : await materialJobs.cancel(body.id)
+    return json({ ok: true, ...result })
+  }))
+  apiRoute('/materials/refresh', ['POST'], materialRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...await materialJobs.refresh(body) })
+  }))
+  apiRoute('/materials/relink', ['POST'], materialRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, ...await materialJobs.relink(body) })
+  }))
+  apiRoute('/materials/duration', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const kind = url.searchParams.get('kind') ?? 'material-parse'
+    const summary = materialJobs.durationSummary(kind, Number(url.searchParams.get('limit')) || 50)
+    return json({ ok: true, kind, ...summary, note: '本机近 N 次有效样本均值；取消/空文/缓存不计入，无样本不显示 0 秒。' })
   })
 }

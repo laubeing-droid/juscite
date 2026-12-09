@@ -32,6 +32,116 @@
   const statusNames = { draft: '草稿', active: '在办', closed: '已结案', archived: '已归档' }
   const fresh = () => ({ title: '', party: '', caseNo: '', owner: '', case_type: 'civil_first', cause: '', court: '', procedure_code: '', our_role: '', opponent: '', amount: '', agency_fee: '', opened_on: new Date().toLocaleDateString('sv-SE'), closed_on: '', case_status: 'draft', conflictReviewed: false, conflictReason: '' })
 
+  /* P01-W03 材料作业控制条（A0810/U0364）：只读消费 workspace 材料作业公开状态。
+     选件/明确本机目录、开始、暂停取消、单件重识别、重试失败、刷新、重链；逐件显示
+     阶段/页缺口/错误详情；同 caseId+jobId 轮询 /materials/job，跨案切换作废旧轮询。
+     路径选择用现 window.dsGui.getLocalFilePath 桥，不新增 IPC。 */
+  const WAPI = '/v1/dsh/plugin-api/api/juscite-workspace'
+  const itemStatusNames = { queued: '排队', parsing: '解析中', recognizing: '识别中', done: '完成', partial: '部分完成', rejected: '拒绝', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
+  function CaseMaterialJobs({ caseId }) {
+    const [paths, setPaths] = useState([]), [folder, setFolder] = useState('')
+    const [job, setJob] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const pollRef = useRef(null), seqRef = useRef(0)
+    const wcall = async (path, body) => {
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(WAPI + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+      let result
+      try { result = JSON.parse(response.body || '{}') } catch { throw new Error('未收到可读取的响应，请重试') }
+      if (!response.ok) { const e = new Error(typeof result.error === 'string' ? result.error : result.error?.message || result.message || '操作未完成'); e.payload = result; throw e }
+      return result
+    }
+    const stopPoll = () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null } }
+    const poll = (jobId) => {
+      stopPoll()
+      const seq = seqRef.current
+      pollRef.current = setInterval(async () => {
+        try {
+          const value = await wcall('/materials/job?id=' + encodeURIComponent(jobId))
+          if (seq !== seqRef.current) return
+          setJob(value.job)
+          if (!['queued', 'running'].includes(value.job.status)) stopPoll()
+        } catch { /* 轮询失败保留上次状态，下轮再试 */ }
+      }, 1500)
+    }
+    useEffect(() => { // 跨案切换：作废旧轮询与本页状态
+      seqRef.current += 1
+      stopPoll()
+      setJob(null); setPaths([]); setError(''); setNotice('')
+      let active = true
+      wcall('/materials/jobs?caseId=' + encodeURIComponent(caseId)).then((value) => {
+        if (!active) return
+        const latest = (value.jobs || [])[0]
+        if (latest) { setJob(latest); if (['queued', 'running'].includes(latest.status)) poll(latest.id) }
+      }).catch(() => { /* 作业面不可用不影响证据材料区其他功能 */ })
+      return () => { active = false; stopPoll() }
+    }, [caseId])
+    useEffect(() => () => stopPoll(), [])
+    const run = async (fn) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const pickFiles = async (event) => {
+      const files = [...(event.target.files ?? [])]
+      if (!files.length) return
+      try {
+        const picked = []
+        for (const file of files) {
+          const localPath = await window.dsGui.getLocalFilePath(file)
+          if (localPath) picked.push(localPath)
+        }
+        if (!picked.length) throw new Error('无法取得所选文件的本机路径，请在桌面应用中选择')
+        setPaths(picked); setError('')
+      } catch (e) { setError(e.message) }
+    }
+    const start = () => run(async () => {
+      const value = await wcall('/materials/jobs', { caseId, ...(paths.length ? { paths } : { directories: folder.trim() ? [folder.trim()] : [] }) })
+      setJob(value.job); setNotice(value.reused ? '同批材料已在作业中，复用原作业。' : '材料作业已提交。')
+      poll(value.job.id)
+    })
+    const cancel = () => run(async () => {
+      if (!job) return
+      const value = await wcall('/materials/cancel', { id: job.id })
+      setJob(value.job); setNotice('已请求取消；已完成材料保留。')
+    })
+    const retryFailed = () => run(async () => {
+      if (!job) return
+      const value = await wcall('/materials/retry', { id: job.id })
+      setJob(value.job); setNotice('失败/缺页件已重新排队；成功件直接复用缓存。')
+      poll(value.job.id)
+    })
+    const retryOne = (materialId) => run(async () => {
+      if (!job) return
+      const value = await wcall('/materials/retry', { id: job.id, materialId })
+      setJob(value.job); poll(value.job.id)
+    })
+    const refresh = () => run(async () => {
+      const value = await wcall('/materials/refresh', { caseId, ...(folder.trim() ? { root: folder.trim() } : {}) })
+      const scan = value.scan || {}
+      setNotice(`扫描完成：新增 ${scan.added ?? 0} · 更新 ${scan.updated ?? 0} · 移动 ${scan.moved ?? 0} · 删除 ${scan.deleted ?? 0}` + ((scan.warnings || []).length ? ` · 警告 ${(scan.warnings).length} 条（见明细）` : ''))
+    })
+    const relink = () => run(async () => {
+      if (!folder.trim()) throw new Error('请先在目录框填写新的本机案件目录')
+      const value = await wcall('/materials/relink', { caseId, newRoot: folder.trim() })
+      setNotice(`已重链到 ${value.caseRoot}；登记材料 ${value.materials} 份。`)
+    })
+    const shortPath = (value) => String(value).split(/[\\/]/).at(-1)
+    return h('section', { 'data-material-jobs': true, 'aria-label': '材料解析作业', style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 14 } },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+        h('label', { style: control }, '选材料文件 ', h('input', { type: 'file', multiple: true, style: { maxWidth: 220 }, onChange: pickFiles, 'aria-label': '选择本机材料文件' })),
+        h('input', { value: folder, onChange: (e) => setFolder(e.target.value), placeholder: '或明确本机材料目录（绝对路径）', 'aria-label': '本机材料目录', style: { ...control, flex: '1 1 220px' } }),
+        button('开始解析', start, busy || (!paths.length && !folder.trim()), { 'aria-label': '开始材料解析' }),
+        button('暂停取消', cancel, busy || !job || !['queued', 'running'].includes(job.status)),
+        button('重试失败', retryFailed, busy || !job),
+        button('刷新扫描', refresh, busy),
+        button('重链目录', relink, busy || !folder.trim())),
+      paths.length > 0 && h('p', { style: { color: color.muted, margin: '6px 0 0' } }, `已选 ${paths.length} 件：${paths.map(shortPath).join('、')}`),
+      error && h('p', { role: 'alert', style: { color: color.danger, margin: '6px 0 0' } }, error),
+      notice && h('p', { role: 'status', style: { color: color.muted, margin: '6px 0 0' } }, notice),
+      job && h('div', null,
+        h('p', { style: { color: color.muted, margin: '8px 0 4px' } }, `作业 ${job.id} · ${itemStatusNames[job.status] || job.status} · 第 ${job.attempt} 轮 · ${job.message || ''}`),
+        h('ul', { style: { listStyle: 'none', margin: 0, padding: 0 } }, job.items.map((item) => h('li', { key: item.materialId, style: { borderBottom: `1px solid ${color.border}`, padding: '6px 0' } },
+          h('span', null, `${item.name} · ${itemStatusNames[item.status] || item.status}${item.cached ? '（缓存复用）' : ''}`),
+          h('span', { style: { color: color.muted } }, ` · 覆盖 ${(item.pages || []).filter((row) => row.source === 'text-layer' || row.source === 'ocr').length}/${(item.pages || []).length} 页${(item.missing || []).length ? ` · 缺页 ${item.missing.join('、')}` : ''}${item.encryption && item.encryption.state !== 'none' ? ` · 加密：${item.encryption.state}${item.encryption.reason ? '（' + item.encryption.reason + '）' : ''}` : ''}`),
+          ['failed', 'partial', 'rejected', 'cancelled', 'interrupted'].includes(item.status) && h('div', { style: { color: color.danger } }, item.error?.message || itemStatusNames[item.status]),
+          ['failed', 'partial', 'rejected', 'cancelled', 'interrupted'].includes(item.status) && button('单件重识别', () => retryOne(item.materialId), busy, { 'aria-label': '重识别 ' + item.name }))))))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -141,7 +251,7 @@
           ['tasks','deadlines','hearings'].includes(tab)&&h('section',{'aria-label':{tasks:'本案真实待办',deadlines:'本案法律期限',hearings:'本案真实庭期'}[tab]},h('p',{style:{color:color.muted}},tab==='tasks'?'由待办模块保存；手动事项与节点派生事项均按真实来源显示。':tab==='deadlines'?'仅显示期限拥有者已登记记录，工作节点日期不当作法定期限；节点完成也不自动完成法律期限。':'仅按案件关联真实庭期，不推断庭期与工作节点的关系。'),button({tasks:'打开本案待办',deadlines:'打开本案期限',hearings:'登记/查看本案庭期'}[tab],()=>navigateCaseLink({tasks:'butler-tasks',deadlines:'butler-deadlines',hearings:'hearing-calendar'}[tab],{caseId:selected.case.id}),busy),!links?h('p',null,'正在读取关联来源…'):!links.available[tab]?h('p',{role:'note',style:{color:color.danger}},'关联拥有者暂不可用：'+links.partial?.[tab]):!links[tab].length?h('p',{style:{color:color.muted}},'本案尚无对应登记，可通过上方入口办理。'):h('ul',null,links[tab].map(row=>h('li',{key:row.id,style:{margin:'14px 0'}},button(row.title,()=>navigateCaseLink({tasks:'butler-tasks',deadlines:'butler-deadlines',hearings:'hearing-calendar'}[tab],{caseId:selected.case.id,sourceId:row.id}),busy),h('span',null,' · '+({queued:'未完成',done:'已完成',cancelled:'已取消',planned:'计划中',confirmed:'已确认',rescheduled:'已改期',held:'已开庭'}[row.status]||row.status)+' · '+(row.dueDate||row.due||row.start||'日期未登记')))))),
           tab === 'parties' && h('div', null, parties.length ? parties.map((p) => h('p', { key: p.id }, `${p.name} · ${p.role}`)) : h('p', { style: { color: color.muted } }, '暂无单独登记的当事人；委托人已保存在案件主档。')),
           tab === 'schedule' && h('div', null, h('p', { style: { color: color.muted } }, '按六类记录本案办案待办（动议/证据/期限跟踪/等待外部/会访/其他办案事项）；来源提取的候选先待确认，拟办不进真实期限/庭期统计。'), button('打开本案办案日程', () => navigateCaseLink('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' }), busy)),
-          tab === 'evidence' && h('div', null, h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/evidence', { caseId: selected.case.id, fromPath: source, name: source.split(/[\\/]/).at(-1) }); setSource(''); await open(selected.case.id) }) }, style: { display: 'flex', gap: 8 } }, h('input', { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: '本机原件的完整路径', 'aria-label': '证据原件路径', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '登记原件')), evidence.map((item) => h('p', { key: item.id,'data-case-evidence-id':item.id,ref:targetNodeId===item.id?targetEvidenceRef:null,style:targetNodeId===item.id?{background:'var(--ds-accent-soft)',padding:8}:undefined }, `${item.name || item.fileName} · ${item.size} 字节${item.sha256 ? ' · 完整性已记录' : ''}`))),
+          tab === 'evidence' && h('div', null, h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/evidence', { caseId: selected.case.id, fromPath: source, name: source.split(/[\\/]/).at(-1) }); setSource(''); await open(selected.case.id) }) }, style: { display: 'flex', gap: 8 } }, h('input', { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: '本机原件的完整路径', 'aria-label': '证据原件路径', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '登记原件')), evidence.map((item) => h('p', { key: item.id,'data-case-evidence-id':item.id,ref:targetNodeId===item.id?targetEvidenceRef:null,style:targetNodeId===item.id?{background:'var(--ds-accent-soft)',padding:8}:undefined }, `${item.name || item.fileName} · ${item.size} 字节${item.sha256 ? ' · 完整性已记录' : ''}`)), h(CaseMaterialJobs, { caseId: selected.case.id })),
           tab === 'notes' && h('div', null, selected.notes.map((n) => h('p', { key: n.id, style: { whiteSpace: 'pre-wrap' } }, n.body)), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`

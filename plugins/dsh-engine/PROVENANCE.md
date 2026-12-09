@@ -1669,3 +1669,77 @@ OOXML/Markdown 引擎、不搬 Rust 二进制、不上 LibreOffice 主链），�
 - `plugins/dsh-engine/butler/index.js`（modify，共享文件 serial P07-W52 首位）：新导出纯函数 `groupIntakeEvents`（同 sourceId 事项聚合核：title=事项标题、detail=逐事件行\n 分隔、route='cases'、target={sourceId,caseId}，坏行具名拒绝）；`refreshNotifications` 加 cases intake 事件面分支（GET `/api/juscite-cases/intake/events`，事件面在场=intake 行全量由事件源聚合并替换巡检源（防同 id 两路），缺失/未实现/数据无效=降级既有 notification-sources 巡检源并在 sourceStatus 具名标注）；notifications.js validate/put 原样未动（id=kind:sourceId 自动同事项聚合、claim 删除经 refresh 失效面 active=0 而 read_at 原样=已投递不冒充已读、markRead 仅 /notifications/read 显式触发）。
 - 客户端三件（源入口追加，构建产物 `*/client/*.js` 由 build-dsh-client.mjs 重建，react 宿主 external 不打第二份）：`schedule-links/client/schedule-client-source.js` DeadlinesPage 内加第三子页签「办案日程」（`CaseScheduleTab`：六类筛选、待确认（proposed）与已生效两表、等谁/从何日起等列、来源跳转带 source_ref、确认走 `/reminders/confirm` 带 expectedRevision（409 提示已变更并重取）、完成走现行 `/reminders/done`；期限/庭期原 UI 不动；navigationTarget 新增 view=case-schedule 响应）；`cases/client/cases-client-source.js` CaseWorkbench 页签区加「办案日程」一项（tab='schedule' 段一行入口，经现 navigateCaseLink 跳 butler-deadlines 传 `{caseId, view:'case-schedule'}`；不建独立日程 tab 实现/不加第二 sidebar 页）；`butler/client/butler-client-source.js` Notifications 通知卡改聚合展示（多行 detail 正文最多列 3 条+『另有 N 条』摘要+逐件展开入口，单行 detail 渲染不变）、「查看」成功跳转后对该条单独 markRead（打开该事项才标已读）、同页同筛选下 intake 行消失出「已投递（来源已领取，不算已读）」痕迹（翻页/切筛选不比较不误报）。
 - 许可义务：本包未复制任何外部原件文件（无 LICENSE/NOTICE 新增义务）；agentor-ref 仅语义参照且原卡义务已在本节登记（义务 2/4 落实：来源仓库/版本路径/改动见上，`packaging/THIRD-PARTY-NOTICES.md` 系 gen-notices.mjs 生成不手改）。探针段=`probes/absorb-P07.suite.mjs` P07-W52 节（absorbRig＋fake cases intake 事件面）。
+
+## workspace 包 P01-W03 材料作业平台（持久作业/加密准入/解析路由/失败恢复，2026-12-10；来源=case-ref + doc-heuristics 两家综合优化成一套）
+
+- 来源两家综合（业主 2026-12-08 取材方式：不止一家=综合优化成一套，不逐家堆砌、不留两份重复实现）：
+  - `case-ref 20261206_克隆 case-board`（PolyForm-Noncommercial-1.0.0；LICENSE 全文随包复制为
+    `plugins/dsh-engine/workspace/LICENSE-case-ref.txt`、NOTICE 随迁为同目录 `NOTICE-case-ref.txt`，
+    Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref；不得标 MIT 或其他宽许可）——
+    `src/lib/api.ts` 的 reextract_document(:1324)/retry_failed_case_documents(:1638)/cancel_case_extraction(:1649)/
+    refresh_case_files(SyncStats 含 moved/scan_warnings :1659)/relink_case_folder(:1687) 语义：
+    文档级重抽、整案失败重试、按案取消、扫描 diff 与保守唯一移动识别。
+  - `juscite-doc-heuristics-261205-v0.3.24`（无许可文件 NONE，仓库根与被复制目录均无 LICENSE/NOTICE/AUTHOR 可迁，
+    实查 2026-12-10；不设 LICENSE.txt、不标任何宽许可）——`source/out/main/index.js`：
+    classifyForParse(:14071) direct/await-ocr/reject 与 parse-waiting 优先级(:14103 ocrIndexPriorityForParse)、
+    shouldQueueOcrIndexForParse(:14096)、detectEncryption(:13669)/probePdf(:13589)/probeZip(:13619)/
+    probeOffice(:13656)（PDF PasswordException→locked、owner-only→locked、ZIP 加密位/AES extra 0x9901→
+    locked|unsupported、OOXML OLE 外壳只是线索）加密分态与解析改路算法；doc-heuristics `(flags&1)===1` 位运算误写
+    不搬（按位与意图落 `flags & 1`）。
+- `plugins/dsh-engine/workspace/material-jobs.js`（new，本包独占建骨架；P13-W08/P01-W60/P01-W04/P01-W07
+  按共享表后续并入）：`createMaterialJobsService({dataDir, ocrRunner, extractDetailed, sampler,
+  resolveCaseRoot, itemTimeoutMs=90000})`＋导出 `probeEncryption/classifyForParse/refineRouteByCoverage/
+  shouldQueueOcrIndexForParse/ocrIndexPriorityForParse`。作业目录 `dataDir/workspace-data/material-jobs/
+  <jobId>/`（job.json 原子落盘 tmp+rename 照 video.js:26；重启扫描 running|queued→interrupted 照
+  video.js:93-96，不开机自动重跑）；阶段流水 8→4→1 落为 scan/parse/recognize→publish 四段（四类产物=
+  逐件 results/<materialId>.json，单次发布=每代际一份 `publish-<generation>.json`，终态每次完成按逐件
+  如实重算）；cacheKey=materialId+revision+配置代际（materialId=路径稳定键 sha256[0:12]，manifest 移动
+  配对可让新路径沿用旧 id），禁止按同名猜；同材料集+revision 签名重复提交单飞返回同 job；案间 FIFO
+  单槽、等待超 9 具名 busy（409 带 waiters）；逐件 90 秒预算（AbortController+setTimeout，种子取自
+  intake-document.js:47-77 spawn/stop/timeout 样板；执行期取服务闭包预算，job.limits 只作申报面；
+  Windows 只声明 process/stdio/heap，不冒称 prlimit 内存上限）；K0161：extractDetailed 传 view:'accepted'
+  并随材料记录 {view,extractorVersion}，accepted 空正文（纯 w:del 的 DOCX，mammoth 实测忽略 w:delText）
+  不回退 raw；A0598：探针轮 coverage→refineRouteByCoverage→await-ocr 只列无文字页，mixed PDF 只 OCR
+  缺页合回原页序，未知探针错误 route_error 可重试不假 direct，parse-waiting 优先级标记落分派状态
+  （OCR 队列本体归 P01-W60）；U0322：repair(jobId) 只补缺失/失败阶段复用同 jobId、重复 repair 返回同
+  job（领一次）、换配置走新代际键不覆盖旧代际产物；U0364：caseCancel(caseId) 案级取消登记＋pageState
+  只读消费面（页卡覆盖/缺页定位/sourceRevision/stale，不含正文）；C005 采样只在被接受执行边界
+  begin/end（失败/取消/空抽取/缓存命中不入样本）。
+- `plugins/dsh-engine/workspace/task-duration.js`（new，自研无外部原件）：`createTaskDurationSampler(db)`
+  幂等建表 task_duration(job_id,attempt,kind,phase,format,duration_ms,terminal_status,finished_at,
+  PRIMARY KEY(job_id,attempt,phase))；end 仅 accepted 落行、INSERT OR IGNORE＋按 changes 返回
+  （重放完成信号不重复）；summarize(kind,limit=50) 取最新 50 条算 {avg_ms,samples}，无样本
+  {avg_ms:null,samples:0} 不显示 0 秒。落库位置具名偏差：C005 施工单写「index.js 现开 SQLite 连接」，
+  实落 `workspace-data/material-jobs/duration.db`（cases.db 归 cases 拥有者，workspace 不往别家库加表）。
+- `plugins/dsh-engine/workspace/index.js`（modify，共享文件序 P01-W03 位；只动 apply 与模块头）：
+  import 区追加三行；apply 内 registerVideo/voice/electronic-data 之后接线 materialJobs（ocrRunner=
+  intake-document 现本机 OCR 链：PDF 逐页 pdfPageRecognizer + 图片整件 recognizeImageDocument；
+  extractDetailed=P01-W01 extractFileDetailed；sampler=duration.db 采样器；resolveCaseRoot=readWorkspacePath）；
+  `case_material_jobs` 只读工具（presentCall generic，列作业状态/逐件失败与拒绝明细）；HTTP 七叶：
+  GET|POST /materials/jobs、GET /materials/job、POST /materials/retry、/materials/cancel（带 caseId 走
+  caseCancel）、/materials/refresh、/materials/relink、GET /materials/duration（样本数口径注记），
+  全部走现 apiRoute 认证面，具名错误透传 material-jobs 的 status。
+- `plugins/dsh-engine/workspace/intake-document.js`（modify，共享文件序 P01-W03 位）：extractIntakeDocument
+  入口先 probeEncryption——locked/unsupported 具名拒绝该件（intake_encryption_locked|
+  intake_encryption_unsupported，错误对象带 state/reason 字段），none/unknown/error 继续交真实解析；
+  两种返回（text-layer+local-ocr 与 local-ocr 图片分支）都带 perPage 逐页覆盖标记
+  （text|ocr|needs-ocr，供 A0598 逐页路由与 P01-W60 队列消费）；原取消/超时语义零改动；
+  另导出既有 `pdfPageRecognizer`（material-jobs ocrRunner 的 PDF 分支）＋新增 `recognizeImageDocument`
+  （runOcrWorker 原链封装，extractIntakeDocument 图片分支与 ocrRunner 共用，不复制第二份 OCR 代码）。
+- `plugins/dsh-engine/cases/review-memo.js`（new，本包独占，共享表首写者）：`mountReviewMemoRoutes(ctx,
+  {materialJobs, businessRequest})` 挂 GET|POST /api/juscite-cases/review-memo（GET 页卡只读消费=
+  覆盖 N/M/缺页定位/sourceRevision/cards，pageCards 参数选卷；POST /review-memo/compose 仅显式启动
+  成稿：autoRun:false 只回快照，不自动跑解析/模型/文书装配，块装配留集成验收接 Office docx_worker）。
+  跨插件消费按 DSH-REAL-01 只取 leads.js:16-28 businessRequest 纯运输段本机回接（默认懒加载 leads.js
+  单一实现；materialJobs/businessRequest 可注入=宿主装配与探针 seam——裸 node 不能解析宿主包，
+  探针注入同款写法运输段，产品面单一实现不重复）。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（modify，共享文件序 P01-W03 位；只追加）：
+  新组件 `CaseMaterialJobs`（材料作业控制条：选件 window.dsGui.getLocalFilePath 桥/明确本机目录、
+  开始、暂停取消、单件重识别、重试失败、刷新扫描、重链目录；逐件显示阶段/页缺口/加密态/错误详情；
+  同 caseId+jobId 轮询 /materials/job 1.5s，跨案切换 seqRef+clearInterval 作废旧轮询）挂证据材料区
+  （evidence tab 一处 h(CaseMaterialJobs,{caseId}) 挂载点，原页签与函数零改动）；产物
+  cases-client.js 由 build-dsh-client.mjs 重建（react 宿主 external 不打第二份）。
+- 探针：`probes/absorb-P01.suite.mjs` 末尾 `P01-W03` 段（隔离 dataDir 直驱 createMaterialJobsService
+  ＋假 ocrRunner 免模型；两案取消/单飞/混合 PDF 页级路由重试/加密六态/挂死超时/busy 9 等待者/
+  重启 interrupted/51 取 50 重放幂等/移动与歧义/重链/阅卷 5/6 与 compose 不自动跑/真实挂载链回接/
+  intake perPage 与 locked 拒绝；加密 PDF 为规范 R2 RC4-40 真实合成件，pdfjs 实测 PasswordException）。
