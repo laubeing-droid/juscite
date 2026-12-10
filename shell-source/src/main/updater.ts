@@ -27,9 +27,9 @@
  */
 import { app, net, shell } from 'electron';
 import { createHash } from 'node:crypto';
-import { createWriteStream, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type {
   GuiUpdateChannel,
   GuiUpdateDownloadResult,
@@ -39,6 +39,7 @@ import type {
   GuiUpdateProgress,
   GuiUpdateState
 } from '../shared/gui-update.js';
+import { redactSecretText } from '../shared/secret-redaction.js';
 
 /** Feed manifest schema (see EQUIVALENCE STATUS above). */
 export type UpdateManifest = {
@@ -47,11 +48,104 @@ export type UpdateManifest = {
   sha512?: string;
   notes?: string;
   force?: boolean;
+  /** P13-W36 (A1080)：Windows 强更策略字段——仅当与当前版本严格相等且验签受信时生效。 */
+  force_update?: boolean;
 };
 
 interface NameFailure {
   message: string;
   code: GuiUpdateFailureCode;
+}
+
+/** P13-W36 (K0017)：更新失败候选原因——只按 error.code/message 分类，是候选原因不当因果断言。 */
+export type UpdateFailureCause = 'disk_full' | 'tls' | 'proxy' | 'not_found' | 'timeout' | 'unknown';
+
+/** P13-W36 (K0103)：上次检查状态（内存态，重启即清），供设置页打开时回显。 */
+export type UpdateLastStatus = {
+  checkedAt: string;
+  result: 'available' | 'not_available' | 'error' | 'not_configured';
+  candidateCause?: UpdateFailureCause;
+  /** 仅当验签受信且强更判定命中（manifest 版本与当前严格相等 + force_update）时为 true。 */
+  securityUpdateRequired?: boolean;
+  /** 受信策略的非 ok 结论原因码（如 unsupported／强制安全更新），只记原因不记原文。 */
+  policyReason?: string;
+};
+
+let lastStatus: UpdateLastStatus | null = null;
+
+/** P13-W36 (K0103)：getStatus 语义——设置页回显上次检查时间/结果/归因。 */
+export function getLastStatus(): UpdateLastStatus | null {
+  return lastStatus;
+}
+
+/**
+ * P13-W36 (K0017)：失败归因规则表——error.code 为 ENOSPC→'disk_full'、ERR_TLS 前缀／
+ * CERT_ 前缀→'tls'、404/ENOTFOUND→'not_found'、ETIMEDOUT/AbortError→'timeout'、
+ * ECONNREFUSED/EAI_AGAIN→'proxy'，其余 'unknown'（message 作同族兜底，按同序判定）。
+ */
+export function classifyUpdateFailure(error: unknown): UpdateFailureCause {
+  const candidate = (error ?? {}) as { code?: unknown; name?: unknown; message?: unknown };
+  const code = typeof candidate.code === 'string' ? candidate.code : '';
+  const name = typeof candidate.name === 'string' ? candidate.name : '';
+  const message = typeof candidate.message === 'string'
+    ? candidate.message
+    : error instanceof Error ? error.message : String(error ?? '');
+  if (code === 'ENOSPC' || /\bENOSPC\b/.test(message)) return 'disk_full';
+  if (code.startsWith('ERR_TLS') || code.startsWith('CERT_') || /ERR_TLS|CERT_/.test(message)) return 'tls';
+  if (code === 'ENOTFOUND' || /\bENOTFOUND\b/.test(message) || /\b404\b/.test(message)) return 'not_found';
+  if (code === 'ETIMEDOUT' || /\bETIMEDOUT\b/.test(message) || name === 'AbortError') return 'timeout';
+  if (code === 'ECONNREFUSED' || code === 'EAI_AGAIN' || /\bECONNREFUSED\b|\bEAI_AGAIN\b/.test(message)) return 'proxy';
+  return 'unknown';
+}
+
+/** P13-W36 (A1066)：validateDesktopManifest 的 environment 位（test 联调分支已按施工单删除，恒为生产语义）。 */
+const UPDATER_MANIFEST_ENVIRONMENT = 'production';
+
+/** P13-W36：updater-policy.cjs（no-store 请求选项/防缓存/强更判定纯函数）的载入形状。 */
+type UpdaterPolicyModule = {
+  appendUpdateManifestCacheBuster(url: string, now?: () => number): string;
+  createUpdateManifestRequestOptions(options?: Partial<RequestInit>): RequestInit;
+  readForceUpdatePolicy(payload: unknown, latestVersion: unknown): boolean;
+};
+
+/** P13-W36：manifest-policy.cjs（desktop-manifest 校验）的载入形状。 */
+type ManifestPolicyResult = {
+  accepted?: boolean;
+  block: boolean;
+  reason: string;
+  disabledCapabilities: string[];
+};
+
+type ManifestPolicyModule = {
+  compareSemver(a: string, b: string): number;
+  validateDesktopManifest(
+    manifest: unknown,
+    environment: string,
+    options?: { signatureVerified?: boolean; currentBridgeVersion?: string }
+  ): ManifestPolicyResult;
+  resolveManifest(
+    manifest: unknown,
+    environment: string,
+    options?: { signatureVerified?: boolean; currentBridgeVersion?: string }
+  ): Promise<ManifestPolicyResult & { manifest: unknown }>;
+};
+
+/**
+ * P13-W36：定位desktop-helpers bridge 策略模块（cjs 为原码资产不进 tsc 编译面，按 printing.cjs 同款
+ * createRequire 两级候选加载：编译产物同级 out/main/upstream/desktop-helpers/bridge/ → 源码树
+ * src/main/upstream/desktop-helpers/bridge/）。找不到时具名抛错，不静默降级。
+ */
+function resolvedesktop-helpersBridgeModule<T>(fileName: string): T {
+  const { createRequire } = require('node:module') as typeof import('node:module');
+  const localRequire = createRequire(__filename);
+  const candidates = [
+    join(__dirname, 'upstream', 'desktop-helpers', 'bridge', fileName),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'bridge', fileName)
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return localRequire(candidate) as T;
+  }
+  throw new Error(`更新策略原语缺失（${fileName} 不在已知路径：${candidates.join(' ; ')}）`);
 }
 
 export class Updater {
@@ -74,8 +168,9 @@ export class Updater {
     this.state = { status: 'idle' };
   }
 
-  getState(): GuiUpdateState {
-    return this.state;
+  /** P13-W36 (K0103)：gui:update-state 载荷随 getState() 透传 lastStatus，设置页打开时回显。 */
+  getState(): GuiUpdateState & { lastStatus: UpdateLastStatus | null } {
+    return { ...this.state, lastStatus };
   }
 
   private setState(state: GuiUpdateState): GuiUpdateState {
@@ -100,8 +195,15 @@ export class Updater {
     };
   }
 
-  private failureInfo(message: string, code: GuiUpdateFailureCode): GuiUpdateInfo {
-    return { ok: false, currentVersion: app.getVersion(), message, code };
+  private failureInfo(message: string, code: GuiUpdateFailureCode, candidateCause?: UpdateFailureCause): GuiUpdateInfo {
+    const info: GuiUpdateInfo = { ok: false, currentVersion: app.getVersion(), message, code };
+    if (candidateCause) (info as { candidateCause?: UpdateFailureCause }).candidateCause = candidateCause;
+    return info;
+  }
+
+  /** P13-W36 (K0103)：模块级 lastStatus 记录 { checkedAt, result, candidateCause, ... }，供设置页回显。 */
+  private recordLastStatus(patch: Omit<UpdateLastStatus, 'checkedAt'>): void {
+    lastStatus = { checkedAt: new Date().toISOString(), ...patch };
   }
 
   private failedResult(failure: NameFailure): GuiUpdateDownloadResult {
@@ -113,23 +215,56 @@ export class Updater {
     if (!base) {
       const failure = { message: 'update feed is not configured', code: 'not_configured' as const };
       this.setState(this.errorState(failure));
+      this.recordLastStatus({ result: 'not_configured' });
       return this.failureInfo(failure.message, failure.code);
     }
     this.setState({ status: 'checking' });
     try {
-      const res = await net.fetch(`${base.replace(/\/+$/, '')}/latest.json`, { method: 'GET' });
+      // P13-W36 (A1080)：更新请求带 no-store 请求选项 + 时间戳防缓存参数，代理不缓存 latest.json。
+      const manifestUrl = `${base.replace(/\/+$/, '')}/latest.json`;
+      const policy = resolvedesktop-helpersBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
+      const res = await net.fetch(
+        policy.appendUpdateManifestCacheBuster(manifestUrl),
+        policy.createUpdateManifestRequestOptions({ method: 'GET' })
+      );
+      // P13-W36 (A1066)：signatureVerified 仅当 manifest 来自现受信 feed（latest.json 域名匹配，
+      // 响应跨 origin 重定向即不可信）才为 true，否则 false。
+      const requestOrigin = new URL(manifestUrl).origin;
+      const responseUrl = typeof res.url === 'string' && res.url ? res.url : '';
+      const signatureVerified = responseUrl !== '' && new URL(responseUrl).origin === requestOrigin;
       if (!res.ok) {
-        const failure = { message: `feed answered HTTP ${res.status}`, code: 'unknown' as const };
+        const message = `feed answered HTTP ${res.status}`;
+        const candidateCause = classifyUpdateFailure({ message });
+        const failure = { message, code: 'unknown' as const };
         this.setState(this.errorState(failure));
-        return this.failureInfo(failure.message, failure.code);
+        // P13-W36 (K0017)：message 原文先经现 secret-redaction sink 再落日志；诊断只带 cause 代码。
+        this.options.log(redactSecretText(`${message} (candidateCause=${candidateCause})`));
+        this.recordLastStatus({ result: 'error', candidateCause });
+        return this.failureInfo(failure.message, failure.code, candidateCause);
       }
       const manifest = (await res.json()) as UpdateManifest;
       if (!manifest?.version || !manifest?.url) {
         const failure = { message: 'feed manifest is missing version or url', code: 'unknown' as const };
         this.setState(this.errorState(failure));
+        this.recordLastStatus({ result: 'error' });
         return this.failureInfo(failure.message, failure.code);
       }
+      // P13-W36 (A1066)：可信更新流程显式传 signatureVerified；unsupported 按『无有效策略』处理，
+      // 一切本地功能照常——校验结论只进 lastStatus/诊断，不改检查流。
+      const manifestPolicy = resolvedesktop-helpersBridgeModule<ManifestPolicyModule>('manifest-policy.cjs');
+      const policyResult = manifestPolicy.validateDesktopManifest(manifest, UPDATER_MANIFEST_ENVIRONMENT, {
+        signatureVerified,
+        currentBridgeVersion: app.getVersion()
+      });
+      // P13-W36 (A0808/A1080)：双线分流——严格更高版本走普通更新线；force 仅在 manifest 版本与
+      // 当前版本严格相等时置 securityUpdateRequired，且只在验签受信路径生效。
+      const securityUpdateRequired = signatureVerified && policy.readForceUpdatePolicy(manifest, app.getVersion());
       const newer = compareVersions(manifest.version, app.getVersion()) > 0;
+      this.recordLastStatus({
+        result: newer ? 'available' : 'not_available',
+        securityUpdateRequired,
+        policyReason: policyResult.accepted === false || policyResult.block === true ? policyResult.reason : undefined
+      });
       if (newer) {
         const info = this.okInfo(true, manifest);
         this.setState({ status: 'available', info });
@@ -139,12 +274,15 @@ export class Updater {
       this.setState({ status: 'not_available', info });
       return info;
     } catch (error) {
+      const cause = classifyUpdateFailure(error);
       const failure = {
         message: `update check failed: ${error instanceof Error ? error.message : String(error)}`,
         code: 'unknown' as const
       };
       this.setState(this.errorState(failure));
-      return this.failureInfo(failure.message, failure.code);
+      this.options.log(redactSecretText(`${failure.message} (candidateCause=${cause})`));
+      this.recordLastStatus({ result: 'error', candidateCause: cause });
+      return this.failureInfo(failure.message, failure.code, cause);
     }
   }
 
@@ -327,13 +465,30 @@ export class Updater {
 
   private async fetchManifest(base: string): Promise<{ manifest: UpdateManifest; failure: null } | { manifest: null; failure: NameFailure }> {
     try {
-      const res = await net.fetch(`${base.replace(/\/+$/, '')}/latest.json`, { method: 'GET' });
+      // P13-W36 (A1080)：与 check() 同款 no-store 请求选项 + 时间戳防缓存参数。
+      const manifestUrl = `${base.replace(/\/+$/, '')}/latest.json`;
+      const policy = resolvedesktop-helpersBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
+      const res = await net.fetch(
+        policy.appendUpdateManifestCacheBuster(manifestUrl),
+        policy.createUpdateManifestRequestOptions({ method: 'GET' })
+      );
+      // P13-W36 (A1066)：signatureVerified 仅当 manifest 来自现受信 feed（域名匹配）才为 true。
+      const requestOrigin = new URL(manifestUrl).origin;
+      const responseUrl = typeof res.url === 'string' && res.url ? res.url : '';
+      const signatureVerified = responseUrl !== '' && new URL(responseUrl).origin === requestOrigin;
       if (!res.ok) {
         return { manifest: null, failure: this.setFailure({ message: `feed answered HTTP ${res.status}`, code: 'download_failed' }) };
       }
       const manifest = (await res.json()) as UpdateManifest;
       if (!manifest?.version || !manifest?.url) {
         return { manifest: null, failure: this.setFailure({ message: 'feed manifest is missing version or url', code: 'download_failed' }) };
+      }
+      // P13-W36 (A1066)：可信更新流程显式传 signatureVerified；unsupported/阻断按『无有效策略』
+      // 处理——下载流照常，只把原因（不带原文）经脱敏落诊断日志。
+      const policyResult = resolvedesktop-helpersBridgeModule<ManifestPolicyModule>('manifest-policy.cjs')
+        .validateDesktopManifest(manifest, UPDATER_MANIFEST_ENVIRONMENT, { signatureVerified, currentBridgeVersion: app.getVersion() });
+      if (policyResult.accepted === false || policyResult.block === true) {
+        this.options.log(redactSecretText(`update manifest policy: ${policyResult.reason}`));
       }
       return { manifest, failure: null };
     } catch (error) {

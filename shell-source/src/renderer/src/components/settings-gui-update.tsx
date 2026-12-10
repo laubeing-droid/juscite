@@ -1,6 +1,33 @@
+import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { GuiUpdateInfo, GuiUpdateProgress } from '@shared/gui-update'
 import { AlertCircle, CheckCircle2, Download, Github, Loader2, Megaphone, RefreshCw } from 'lucide-react'
+
+/** P13-W36 (K0017)：candidateCause 候选原因文案映射——永远写候选原因，不写确定性因果。 */
+const CANDIDATE_CAUSE_TEXT: Record<string, string> = {
+  disk_full: '磁盘空间不足',
+  tls: '安全连接失败（可能是网络拦截）',
+  proxy: '代理或网络不可达',
+  not_found: '更新源地址无效',
+  timeout: '连接超时',
+  unknown: '原因未知，可手动安装完整安装包'
+}
+
+/** P13-W36 (K0103)：lastStatus 回显视图（main 侧 UpdateLastStatus 经 gui:update-state 透传）。 */
+type UpdateLastStatusView = {
+  checkedAt?: string
+  result?: 'available' | 'not_available' | 'error' | 'not_configured'
+  candidateCause?: string
+  securityUpdateRequired?: boolean
+  policyReason?: string
+}
+
+const LAST_STATUS_RESULT_TEXT: Record<string, string> = {
+  available: '发现新版本',
+  not_available: '已是最新版本',
+  error: '上次检查失败',
+  not_configured: '未配置更新源'
+}
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
@@ -41,6 +68,36 @@ export function GuiUpdateControl({
   t: (key: string, values?: Record<string, unknown>) => string
 }): ReactElement {
   const busy = checking || downloading || installing
+
+  // P13-W36 (K0103)：组件加载时经现 invoke 读 lastStatus（gui:update-state 载荷随
+  // updater.getState() 透传；回显尽力而为，状态通道不可用就不显示上次结果）。
+  const [lastStatus, setLastStatus] = useState<UpdateLastStatusView | null>(null)
+  useEffect(() => {
+    let active = true
+    void window.dsGui?.getGuiUpdateState?.()
+      .then((state) => {
+        if (!active) return
+        const carried = (state as { lastStatus?: UpdateLastStatusView }).lastStatus
+        if (carried) setLastStatus(carried)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+  const lastStatusLine = lastStatus
+    ? [
+        lastStatus.checkedAt ? `上次检查 ${new Date(lastStatus.checkedAt).toLocaleString()}` : '',
+        lastStatus.result ? LAST_STATUS_RESULT_TEXT[lastStatus.result] ?? lastStatus.result : '',
+        lastStatus.candidateCause
+          ? `候选原因：${CANDIDATE_CAUSE_TEXT[lastStatus.candidateCause] ?? CANDIDATE_CAUSE_TEXT.unknown}`
+          : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+  // P13-W36 (K0017/K0103)：上次检查失败时保留手动下载完整安装包入口（沿用现 openExternal 路径）。
+  const lastCheckFailed = lastStatus?.result === 'error'
 
   let title = ''
   let detail: string | null = null
@@ -122,6 +179,11 @@ export function GuiUpdateControl({
           </div>
         </div>
       </div>
+      {!busy && lastStatusLine ? (
+        <div className="mt-2 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[12px] leading-5 text-ds-muted shadow-sm">
+          <div className="break-words">{lastStatusLine}</div>
+        </div>
+      ) : null}
       {shouldShowHighlights ? (
         <div className="mt-2 rounded-xl border border-ds-border bg-ds-card px-3 py-2.5 text-ds-ink shadow-sm">
           <div className="flex items-center gap-1.5 text-[12px] font-semibold text-ds-ink">
@@ -190,7 +252,7 @@ export function GuiUpdateControl({
             className="inline-flex items-center gap-1.5 rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover"
           >
             <Github className="h-3.5 w-3.5" strokeWidth={1.75} />
-            {t('guiUpdateGithubDownload')}
+            {lastCheckFailed ? '手动下载完整安装包' : t('guiUpdateGithubDownload')}
           </button>
         ) : null}
       </div>
