@@ -411,6 +411,80 @@
       );
     }
 
+    // ------------------------------------------------------------------
+    // P14-W71 追加：库投票行（A0451 语料库投票）。
+    // up/down/撤票 + 本人票态 + 他人合计分列显示（个人评价不混公共 score）；
+    // 高票不解释为权威/现行有效——角标明示「使用反馈，不代表权威或现行有效」。
+    // ------------------------------------------------------------------
+
+    function VoteBlock(props) {
+      var wikiId = props.wikiId;
+      var sumState = useState(null); // {up, down, score} | null
+      var sum = sumState[0], setSum = sumState[1];
+      var mineState = useState(null); // 'up' | 'down' | null
+      var mine = mineState[0], setMine = mineState[1];
+      var busyState = useState(false);
+      var voteBusy = busyState[0], setVoteBusy = busyState[1];
+      var errState = useState('');
+      var voteError = errState[0], setVoteError = errState[1];
+      var liveRefSum = useRef(true);
+
+      var refresh = useCallback(function () {
+        if (!wikiId) return;
+        api('/votes/summary', { wiki_id: wikiId }).then(function (d) {
+          if (liveRefSum.current) setSum({ up: d.up, down: d.down, score: d.score });
+        }).catch(function () { if (liveRefSum.current) setSum(null); });
+        api('/votes/mine', { wiki_id: wikiId }).then(function (d) {
+          if (liveRefSum.current) setMine(d.vote || null);
+        }).catch(function () { if (liveRefSum.current) setMine(null); });
+      }, [wikiId]);
+      useEffect(function () {
+        liveRefSum.current = true;
+        refresh();
+        return function () { liveRefSum.current = false; };
+      }, [refresh]);
+
+      var cast = useCallback(function (vote) {
+        if (!wikiId || voteBusy) return;
+        setVoteBusy(true); setVoteError('');
+        api('/votes', { wiki_id: wikiId, vote: vote }).then(function () {
+          if (liveRefSum.current) { setVoteBusy(false); refresh(); }
+        }).catch(function (err) {
+          if (liveRefSum.current) {
+            setVoteBusy(false);
+            setVoteError(String(err && err.message ? err.message : err));
+          }
+        });
+      }, [wikiId, voteBusy, refresh]);
+
+      if (!wikiId) return null;
+      var mineText = mine === 'up' ? '我的票：赞成' : (mine === 'down' ? '我的票：反对' : '未投票');
+      return h('div', { 'data-kb-vote-block': '', style: { display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+          h('button', {
+            type: 'button', 'data-kb-vote-up': '', disabled: voteBusy,
+            onClick: function () { cast('up'); },
+            style: { fontSize: 12, padding: '4px 10px', borderRadius: 8, border: '1px solid ' + (mine === 'up' ? C.accent : C.borderSoft), background: mine === 'up' ? 'color-mix(in srgb, ' + C.accent + ' 12%, transparent)' : C.card, color: mine === 'up' ? C.accent : C.ink, cursor: voteBusy ? 'default' : 'pointer' }
+          }, '赞成'),
+          h('button', {
+            type: 'button', 'data-kb-vote-down': '', disabled: voteBusy,
+            onClick: function () { cast('down'); },
+            style: { fontSize: 12, padding: '4px 10px', borderRadius: 8, border: '1px solid ' + (mine === 'down' ? C.danger : C.borderSoft), background: mine === 'down' ? 'color-mix(in srgb, ' + C.danger + ' 12%, transparent)' : C.card, color: mine === 'down' ? C.danger : C.ink, cursor: voteBusy ? 'default' : 'pointer' }
+          }, '反对'),
+          h('button', {
+            type: 'button', 'data-kb-vote-withdraw': '', disabled: voteBusy || !mine,
+            onClick: function () { cast('none'); },
+            style: { fontSize: 12, padding: '4px 10px', borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: mine ? C.ink : C.faint, cursor: mine && !voteBusy ? 'pointer' : 'default' }
+          }, '撤票'),
+          h('span', { 'data-kb-vote-mine': '', style: { fontSize: 11, color: C.muted } }, mineText)
+        ),
+        h('div', { 'data-kb-vote-summary': '', style: { fontSize: 11, color: C.muted } },
+          sum ? '合计：赞成 ' + sum.up + ' · 反对 ' + sum.down + ' · 得分 ' + sum.score : '合计：—'),
+        h('span', { 'data-kb-vote-disclaimer': '', style: { fontSize: 10.5, color: C.faint } }, '使用反馈，不代表权威或现行有效'),
+        voteError ? h('div', { 'data-kb-vote-error': '', style: { fontSize: 11, color: C.danger, wordBreak: 'break-all' } }, voteError) : null
+      );
+    }
+
     /**
      * 页体主组件（sidebar.pages keyed slot 工厂目标）。owner props =
      * { activeThreadId }（宿主注入；本页不消费会话上下文）。
@@ -458,6 +532,9 @@
       var onFilesChosenRef = useRef(null);
       // P12-W19 追加：当前已登记库 id（/status 回填）、按需巡检状态、搜索反馈状态。
       var wikiIdRef = useRef(null);
+      // P14-W71 追加：同 id 的渲染态镜像（VoteBlock 依 wikiId 取/投票合计）。
+      var wikiIdState = useState(null);
+      var wikiId = wikiIdState[0], setWikiId = wikiIdState[1];
       var patrolState = useState({ busy: false, error: '', result: null });
       var patrol = patrolState[0], setPatrol = patrolState[1];
       var feedbackState = useState(null); // {receiptId, wikiId, open, busy, done, duplicate, error}
@@ -473,7 +550,10 @@
       var refreshStatus = useCallback(function () {
         return api('/status', {}).then(function (data) {
           // P12-W19 追加：回填当前已登记库 id（巡检/反馈的明确 wiki_id 来源）。
-          if (data && data.wiki && data.wiki.wiki_id) wikiIdRef.current = data.wiki.wiki_id;
+          if (data && data.wiki && data.wiki.wiki_id) {
+            wikiIdRef.current = data.wiki.wiki_id;
+            setWikiId(data.wiki.wiki_id); // P14-W71 追加：渲染态镜像，供投票行使用。
+          }
           setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
         });
       }, []);
@@ -919,6 +999,7 @@
         searchBlock,
         resultRows,
         pageRows,
+        h(VoteBlock, { wikiId: wikiId }), // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
         patrolBlock
       );
 

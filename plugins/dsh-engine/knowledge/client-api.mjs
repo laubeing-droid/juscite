@@ -19,7 +19,7 @@
  * @module @juscite/dsh-knowledge/client-api
  */
 
-import { DEFAULT_WIKI_NAME } from './ks-host.mjs';
+import { DEFAULT_WIKI_NAME, KS_SERVICE_ID } from './ks-host.mjs';
 import { runKnowledgePatrol } from './patrol.mjs';
 import { createSearchFeedbackStore } from './search-feedback.mjs';
 import { homedir } from 'node:os';
@@ -223,6 +223,83 @@ export function knowledgeClientRoutes(ks) {
     return json(outcome);
   });
 
+  // ---- P14-W71 追加面（A0451 语料库投票；沿用同款 route/guard/readBody/json）----
+
+  const KS_LOOPBACK_TIMEOUT_MS = 120_000;
+  /** KS 回环 GET/DELETE（ks.call 只发 POST；撤票 DELETE /votes、读合计 GET /votes
+   * 需要另两个方法）。错误语义与 ks.call 同表：不可达=knowledge_unreachable 具名，
+   * KS 具名错误=ks_http_NNN 原文透传（fail-closed 不静默降级）。 */
+  const ksCallMethod = async (method, path, body) => {
+    if (!ks.ready || !ks.child) {
+      throw new Error(`knowledge_unreachable: ${ks.deadReason ?? 'sidecar not ready'} (port=${ks.port})`);
+    }
+    let res;
+    try {
+      res = await fetch(`http://127.0.0.1:${ks.port}/v3${path}`, {
+        method,
+        headers: { 'content-type': 'application/json', 'x-tdai-service-id': KS_SERVICE_ID },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(KS_LOOPBACK_TIMEOUT_MS),
+        redirect: 'error',
+      });
+    } catch (err) {
+      throw new Error(`knowledge_unreachable: loopback ${method} failed: ${String(err?.message ?? err)}`);
+    }
+    let envelope = null;
+    try { envelope = await res.json(); } catch { /* 非 JSON → 走状态码分支 */ }
+    if (!res.ok || !envelope || envelope.code !== 0) {
+      throw new Error(`ks_http_${envelope?.code ?? res.status}: ${envelope?.message ?? `http ${res.status}`}`);
+    }
+    return envelope.data;
+  };
+
+  /** 投票人身份（A0451 每 principal 每库一票）。多人 principal/read 子能力
+   * （P14-W03）未接通的降级形态：缺省本机单一身份 'local'，与 KS_TEAM_ID 同源；
+   * 个人评价与公共合计分开——principal 不进合计展示面。 */
+  const votePrincipal = (body) => (typeof body.principal === 'string' && body.principal.trim() ? body.principal.trim() : 'local');
+
+  const voteWikiId = (body) => {
+    const wikiId = typeof body.wiki_id === 'string' ? body.wiki_id : '';
+    if (wikiId.trim() === '') throw new Error('votes_wiki_required: wiki_id 必填');
+    return wikiId;
+  };
+
+  /** 库投票（vote='up'|'down' 幂等改票 → KS POST /votes；vote='none' 撤票 →
+   * KS DELETE /votes）。创建者自投/无权库由 KS 具名 403/404 原文透传。 */
+  const votes = guard(async (request) => {
+    const body = await readBody(request);
+    const wikiId = voteWikiId(body);
+    const principal = votePrincipal(body);
+    if (body.vote === 'none') {
+      const data = await ksCallMethod('DELETE', '/votes', { wiki_id: wikiId, principal });
+      return json({ ok: true, ...data });
+    }
+    if (body.vote !== 'up' && body.vote !== 'down') {
+      return json({ ok: false, error: "votes_value_invalid: vote 需为 'up' | 'down' | 'none'" }, 400);
+    }
+    const data = await ks.call('/votes', { wiki_id: wikiId, principal, vote: body.vote });
+    return json({ ok: true, ...data });
+  });
+
+  /** 本人票态（KS GET /votes 的 mine 子集；个人票不进公共合计面）。 */
+  const votesMine = guard(async (request) => {
+    const body = await readBody(request);
+    const wikiId = voteWikiId(body);
+    const principal = votePrincipal(body);
+    const data = await ksCallMethod('GET', `/votes?wiki_id=${encodeURIComponent(wikiId)}&principal=${encodeURIComponent(principal)}`);
+    return json({ ok: true, corpus_id: wikiId, vote: data.mine?.vote ?? null, updated_at: data.mine?.updated_at ?? null });
+  });
+
+  /** 他人合计（KS GET /votes 的 up/down/score 子集）。高票只是使用反馈，
+   * 不解释为权威或现行有效——回带固定 note，壳 UI 原样展示。 */
+  const votesSummary = guard(async (request) => {
+    const body = await readBody(request);
+    const wikiId = voteWikiId(body);
+    const principal = votePrincipal(body);
+    const data = await ksCallMethod('GET', `/votes?wiki_id=${encodeURIComponent(wikiId)}&principal=${encodeURIComponent(principal)}`);
+    return json({ ok: true, corpus_id: wikiId, up: data.up, down: data.down, score: data.score, note: '使用反馈，不代表权威或现行有效' });
+  });
+
   return [
     {
       path: `${BASE}/backup-scope`, methods: ['GET', 'HEAD'], requestBody: 'buffered',
@@ -245,5 +322,8 @@ export function knowledgeClientRoutes(ks) {
     route('/patrol', patrol),
     route('/feedback/issue', feedbackIssue),
     route('/feedback', feedbackSubmit),
+    route('/votes', votes),
+    route('/votes/mine', votesMine),
+    route('/votes/summary', votesSummary),
   ];
 }

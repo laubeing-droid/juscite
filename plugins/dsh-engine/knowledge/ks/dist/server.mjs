@@ -6669,6 +6669,21 @@ function migrate(_db, raw) {
       enabled        INTEGER NOT NULL DEFAULT 1,
       updated_at     TEXT NOT NULL
     );
+
+    -- P14-W71: corpus-level up/down usage feedback (adapted from OpenContracts
+    -- CorpusVote, MIT; one row per (corpus, principal), counts recomputed at
+    -- read time — no Django anonymous-session/IP-hash machinery, no cached
+    -- count columns, wiki rows untouched).
+    CREATE TABLE IF NOT EXISTS corpus_votes (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      corpus_id  TEXT NOT NULL,
+      principal  TEXT NOT NULL,
+      vote       TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_corpus_votes_corpus_principal
+      ON corpus_votes(corpus_id, principal);
   `);
 	addColumnIfMissing(raw, "knowledge_code_graph", "service_url", "TEXT");
 	addColumnIfMissing(raw, "knowledge_code_graph", "summary", "TEXT");
@@ -22521,6 +22536,77 @@ function createWikiRoutes(deps) {
 	return app;
 }
 //#endregion
+//#region src/routes/corpus-votes.ts
+/**
+* Corpus Vote Routes — 库级 up/down 使用反馈（P14-W71；改自 OpenContracts
+* opencontractserver/corpuses 的 CorpusVote 模型，MIT，登记见插件 PROVENANCE.md）。
+*
+* Endpoints（路由挂载无 prefix，由 server.ts 统一加 /v3；对齐 auto-sync 同款挂法）：
+*   POST   /votes  { wiki_id, principal, vote: 'up'|'down' } → 幂等改票
+*   DELETE /votes  { wiki_id, principal }                    → 撤票
+*   GET    /votes  ?wiki_id=&principal=                      → 合计 up/down/score + 本人票
+*
+* 契约（照 OpenContracts CorpusVote「一票一 (corpus, creator)」+ signals.py
+* recompute-from-scratch 策略；不迁 Django 匿名 session/IP 哈希体系）：
+*   - 每 (corpus_id, principal) 恰一行（UNIQUE 索引 + upsert，同人重复投票只一条、
+*     改票走同一 upsert 路径）；
+*   - 只对当前 service 可读库投票/读计数（getById 出界=404，无权库不可见）；
+*   - 禁止给本人创建的库投票（创建者比对现库 owner_user_id 字段）；
+*   - 合计每次读时从当前票重算（SELECT COUNT GROUP BY），不写缓存列、不增量维护，
+*     不改库版本/原件（投票面与 knowledge_wiki 行零接触）。
+*/
+function createCorpusVoteRoutes(deps) {
+	const app = new Hono();
+	const { raw, wikiService } = deps;
+	const VOTE_VALUES = new Set(["up", "down"]);
+	const voteIds = (c, principal, wikiId) => {
+		const serviceId = extractServiceId(c.req.header("x-tdai-service-id"));
+		if (!serviceId) return null;
+		if (!isValidIdSegment(principal) || !isValidIdSegment(wikiId)) return null;
+		return { serviceId, principal, wikiId };
+	};
+	/** 从当前票重算合计（recompute-from-scratch，无缓存列）。 */
+	const recompute = (corpusId) => {
+		const rows = raw.prepare("SELECT vote, COUNT(*) AS n FROM corpus_votes WHERE corpus_id = ? GROUP BY vote").all(corpusId);
+		let up = 0;
+		let down = 0;
+		for (const r of rows) {
+			if (r.vote === "up") up = Number(r.n);
+			else if (r.vote === "down") down = Number(r.n);
+		}
+		return { up, down, score: up - down };
+	};
+	const mineOf = (corpusId, principal) => raw.prepare("SELECT vote, updated_at FROM corpus_votes WHERE corpus_id = ? AND principal = ?").get(corpusId, principal) ?? null;
+	app.post("/votes", async (c) => {
+		const body = await c.req.json();
+		const ids = voteIds(c, body.principal, body.wiki_id);
+		if (!ids) return c.json(wrapError(400, "x-tdai-service-id header, wiki_id and principal are required"), 400);
+		if (!VOTE_VALUES.has(body.vote)) return c.json(wrapError(400, "vote must be 'up' or 'down'"), 400);
+		const row = wikiService.getById(ids.serviceId, ids.wikiId);
+		if (!row) return c.json(wrapError(404, "wiki not found"), 404);
+		if (row.owner_user_id && row.owner_user_id === ids.principal) return c.json(wrapError(403, "cannot vote on your own corpus"), 403);
+		raw.prepare("INSERT INTO corpus_votes (corpus_id, principal, vote, updated_at) VALUES (?, ?, ?, ?)\n			ON CONFLICT(corpus_id, principal) DO UPDATE SET vote = excluded.vote, updated_at = excluded.updated_at").run(ids.wikiId, ids.principal, body.vote, new Date().toISOString());
+		return c.json(wrapOk({ corpus_id: ids.wikiId, principal: ids.principal, vote: body.vote, mine: mineOf(ids.wikiId, ids.principal), ...recompute(ids.wikiId) }));
+	});
+	app.delete("/votes", async (c) => {
+		const body = await c.req.json();
+		const ids = voteIds(c, body.principal, body.wiki_id);
+		if (!ids) return c.json(wrapError(400, "x-tdai-service-id header, wiki_id and principal are required"), 400);
+		const row = wikiService.getById(ids.serviceId, ids.wikiId);
+		if (!row) return c.json(wrapError(404, "wiki not found"), 404);
+		const info = raw.prepare("DELETE FROM corpus_votes WHERE corpus_id = ? AND principal = ?").run(ids.wikiId, ids.principal);
+		return c.json(wrapOk({ corpus_id: ids.wikiId, principal: ids.principal, removed: Number(info.changes) > 0, ...recompute(ids.wikiId) }));
+	});
+	app.get("/votes", (c) => {
+		const ids = voteIds(c, c.req.query("principal"), c.req.query("wiki_id"));
+		if (!ids) return c.json(wrapError(400, "wiki_id and principal query params are required"), 400);
+		const row = wikiService.getById(ids.serviceId, ids.wikiId);
+		if (!row) return c.json(wrapError(404, "wiki not found"), 404);
+		return c.json(wrapOk({ corpus_id: ids.wikiId, principal: ids.principal, mine: mineOf(ids.wikiId, ids.principal), ...recompute(ids.wikiId) }));
+	});
+	return app;
+}
+//#endregion
 //#region src/routes/tools.ts
 /**
 * Tools Routes — Agent self-discovery HTTP endpoints.
@@ -24579,7 +24665,7 @@ const log = createLogger$1("server");
 function createApp() {
 	const config = loadConfig();
 	const knowledgeTelemetry = createKnowledgeTelemetry(config.clickhouse);
-	const { db } = createDb({ path: config.dbPath });
+	const { db, raw } = createDb({ path: config.dbPath });
 	const sshKeyStore = new SshKeyStore({ rootDir: config.sshKeyDir });
 	const knowledgeModule = createKnowledgeModule({
 		dataDir: config.dataDir,
@@ -24600,6 +24686,8 @@ function createApp() {
 		wikiMgr: knowledgeModule.wikiMgr,
 		publicBaseUrl: config.publicBaseUrl
 	}));
+	// P14-W71: corpus votes（同 KS DB 小表 corpus_votes；挂载无 prefix 同 auto-sync 形）。
+	api.route("/", createCorpusVoteRoutes({ raw, wikiService: knowledgeModule.wikiService }));
 	api.route("/code-graph", createCodeGraphRoutes({
 		cgService: knowledgeModule.cgService,
 		instancePool: knowledgeModule.instancePool,

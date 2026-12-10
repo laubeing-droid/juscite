@@ -454,6 +454,99 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
     ) : null
   );
 }
+function VoteBlock(props) {
+  var wikiId = props.wikiId;
+  var sumState = useState(null);
+  var sum = sumState[0], setSum = sumState[1];
+  var mineState = useState(null);
+  var mine = mineState[0], setMine = mineState[1];
+  var busyState = useState(false);
+  var voteBusy = busyState[0], setVoteBusy = busyState[1];
+  var errState = useState("");
+  var voteError = errState[0], setVoteError = errState[1];
+  var liveRefSum = useRef(true);
+  var refresh = useCallback(function() {
+    if (!wikiId) return;
+    api("/votes/summary", { wiki_id: wikiId }).then(function(d) {
+      if (liveRefSum.current) setSum({ up: d.up, down: d.down, score: d.score });
+    }).catch(function() {
+      if (liveRefSum.current) setSum(null);
+    });
+    api("/votes/mine", { wiki_id: wikiId }).then(function(d) {
+      if (liveRefSum.current) setMine(d.vote || null);
+    }).catch(function() {
+      if (liveRefSum.current) setMine(null);
+    });
+  }, [wikiId]);
+  useEffect(function() {
+    liveRefSum.current = true;
+    refresh();
+    return function() {
+      liveRefSum.current = false;
+    };
+  }, [refresh]);
+  var cast = useCallback(function(vote) {
+    if (!wikiId || voteBusy) return;
+    setVoteBusy(true);
+    setVoteError("");
+    api("/votes", { wiki_id: wikiId, vote }).then(function() {
+      if (liveRefSum.current) {
+        setVoteBusy(false);
+        refresh();
+      }
+    }).catch(function(err) {
+      if (liveRefSum.current) {
+        setVoteBusy(false);
+        setVoteError(String(err && err.message ? err.message : err));
+      }
+    });
+  }, [wikiId, voteBusy, refresh]);
+  if (!wikiId) return null;
+  var mineText = mine === "up" ? "\u6211\u7684\u7968\uFF1A\u8D5E\u6210" : mine === "down" ? "\u6211\u7684\u7968\uFF1A\u53CD\u5BF9" : "\u672A\u6295\u7968";
+  return h(
+    "div",
+    { "data-kb-vote-block": "", style: { display: "flex", flexDirection: "column", gap: 4, paddingBottom: 8 } },
+    h(
+      "div",
+      { style: { display: "flex", alignItems: "center", gap: 6 } },
+      h("button", {
+        type: "button",
+        "data-kb-vote-up": "",
+        disabled: voteBusy,
+        onClick: function() {
+          cast("up");
+        },
+        style: { fontSize: 12, padding: "4px 10px", borderRadius: 8, border: "1px solid " + (mine === "up" ? C.accent : C.borderSoft), background: mine === "up" ? "color-mix(in srgb, " + C.accent + " 12%, transparent)" : C.card, color: mine === "up" ? C.accent : C.ink, cursor: voteBusy ? "default" : "pointer" }
+      }, "\u8D5E\u6210"),
+      h("button", {
+        type: "button",
+        "data-kb-vote-down": "",
+        disabled: voteBusy,
+        onClick: function() {
+          cast("down");
+        },
+        style: { fontSize: 12, padding: "4px 10px", borderRadius: 8, border: "1px solid " + (mine === "down" ? C.danger : C.borderSoft), background: mine === "down" ? "color-mix(in srgb, " + C.danger + " 12%, transparent)" : C.card, color: mine === "down" ? C.danger : C.ink, cursor: voteBusy ? "default" : "pointer" }
+      }, "\u53CD\u5BF9"),
+      h("button", {
+        type: "button",
+        "data-kb-vote-withdraw": "",
+        disabled: voteBusy || !mine,
+        onClick: function() {
+          cast("none");
+        },
+        style: { fontSize: 12, padding: "4px 10px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: mine ? C.ink : C.faint, cursor: mine && !voteBusy ? "pointer" : "default" }
+      }, "\u64A4\u7968"),
+      h("span", { "data-kb-vote-mine": "", style: { fontSize: 11, color: C.muted } }, mineText)
+    ),
+    h(
+      "div",
+      { "data-kb-vote-summary": "", style: { fontSize: 11, color: C.muted } },
+      sum ? "\u5408\u8BA1\uFF1A\u8D5E\u6210 " + sum.up + " \xB7 \u53CD\u5BF9 " + sum.down + " \xB7 \u5F97\u5206 " + sum.score : "\u5408\u8BA1\uFF1A\u2014"
+    ),
+    h("span", { "data-kb-vote-disclaimer": "", style: { fontSize: 10.5, color: C.faint } }, "\u4F7F\u7528\u53CD\u9988\uFF0C\u4E0D\u4EE3\u8868\u6743\u5A01\u6216\u73B0\u884C\u6709\u6548"),
+    voteError ? h("div", { "data-kb-vote-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, voteError) : null
+  );
+}
 function KnowledgeApp() {
   var tabState = useState("library");
   var tab = tabState[0], setTab = tabState[1];
@@ -493,6 +586,8 @@ function KnowledgeApp() {
   var liveRef = useRef(true);
   var onFilesChosenRef = useRef(null);
   var wikiIdRef = useRef(null);
+  var wikiIdState = useState(null);
+  var wikiId = wikiIdState[0], setWikiId = wikiIdState[1];
   var patrolState = useState({ busy: false, error: "", result: null });
   var patrol = patrolState[0], setPatrol = patrolState[1];
   var feedbackState = useState(null);
@@ -507,7 +602,10 @@ function KnowledgeApp() {
   }, []);
   var refreshStatus = useCallback(function() {
     return api("/status", {}).then(function(data) {
-      if (data && data.wiki && data.wiki.wiki_id) wikiIdRef.current = data.wiki.wiki_id;
+      if (data && data.wiki && data.wiki.wiki_id) {
+        wikiIdRef.current = data.wiki.wiki_id;
+        setWikiId(data.wiki.wiki_id);
+      }
       setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
     });
   }, []);
@@ -1047,6 +1145,8 @@ function KnowledgeApp() {
     searchBlock,
     resultRows,
     pageRows,
+    h(VoteBlock, { wikiId }),
+    // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
     patrolBlock
   );
   var detailView = detail ? h(

@@ -359,3 +359,178 @@ section('P14-W01', '本机访问保护增强：MFA 分级门禁与 SMS 第二步
     await rig.close();
   }
 });
+
+section('P14-W71', '知识库小口：语料库投票反馈与 sink 受权写契约固化', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { askToolApproval, ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+
+  const rig = await absorbRig({ plugins: ['knowledge'] });
+  try {
+    // ---- 隔离环境：rig 挂载 knowledge 拉起真实 KS（临时 KS 根；就绪文件回写端口）----
+    const ksDataDir = join(rig.root, 'dsh', 'data', 'dsh-plugins', 'knowledge', 'data');
+    const readyName = readdirSync(ksDataDir).find((n) => n.startsWith('.ks-ready-'));
+    assert.ok(readyName, 'KS 就绪文件在位：' + ksDataDir);
+    const ksPort = Number(readFileSync(join(ksDataDir, readyName), 'utf8').trim());
+    assert.ok(Number.isInteger(ksPort) && ksPort > 0, 'KS 端口=' + ksPort);
+    const ksFetch = async (method, path, body, service = 'juscite') => {
+      const res = await fetch('http://127.0.0.1:' + ksPort + '/v3' + path, {
+        method,
+        headers: { 'content-type': 'application/json', 'x-tdai-service-id': service },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(30000),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    const createCorpus = async (name, userId, service = 'juscite') => {
+      const r = await ksFetch('POST', '/wiki/create', { team_id: 'local', name, user_id: userId }, service);
+      assert.ok(r.status === 200 || r.status === 201, JSON.stringify(r.body));
+      return r.body.data;
+    };
+    const voteSnapshot = async (wikiId, principal) => {
+      const r = await ksFetch('GET', '/votes?wiki_id=' + wikiId + '&principal=' + principal);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const d = r.body.data;
+      return { up: d.up, down: d.down, score: d.score, mine: d.mine ? d.mine.vote : null };
+    };
+
+    // 合成库 ×2 principal（alice/bob 为创建者）+ 无权库（跨 service 不可见）+ 高票低质合成材料。
+    const corpusA = await createCorpus('synth-vote-a', 'alice');
+    const corpusB = await createCorpus('synth-vote-b', 'bob');
+    const corpusF = await createCorpus('synth-vote-foreign', 'carol', 'other-svc');
+    const rawBody = '---\ntitle: 高票低质合成材料\nsources: ["synth-high-vote.md"]\n---\n\n法律版本/来源待核：本材料为合成低质内容，仅作投票面验证。\n';
+    const put = await ksFetch('POST', '/wiki/raw/write', { team_id: 'local', wiki_id: corpusB.wiki_id, files: [{ filename: 'synth-high-vote.md', content: rawBody, encoding: 'utf8' }] });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    const detailBefore = await ksFetch('POST', '/wiki/get', { wiki_id: corpusB.wiki_id });
+    const versionBefore = detailBefore.body.data.version;
+
+    // ── 预期1（幂等：同人双窗口重复投票只一条；改票/撤票计数准确；库版本/原件未变）──
+    const w1 = await ksFetch('POST', '/votes', { wiki_id: corpusB.wiki_id, principal: 'alice', vote: 'up' });
+    assert.equal(w1.status, 200, JSON.stringify(w1.body));
+    const w2 = await ksFetch('POST', '/votes', { wiki_id: corpusB.wiki_id, principal: 'alice', vote: 'up' });
+    assert.equal(w2.status, 200, JSON.stringify(w2.body));
+    assert.deepEqual(await voteSnapshot(corpusB.wiki_id, 'alice'), { up: 1, down: 0, score: 1, mine: 'up' });
+    const del1 = await ksFetch('DELETE', '/votes', { wiki_id: corpusB.wiki_id, principal: 'alice' });
+    assert.equal(del1.body.data.removed, true, '同人重复投票只一条（首撤移除恰一行）');
+    const del2 = await ksFetch('DELETE', '/votes', { wiki_id: corpusB.wiki_id, principal: 'alice' });
+    assert.equal(del2.body.data.removed, false, '重复撤票幂等（无行可删）');
+    assert.deepEqual(await voteSnapshot(corpusB.wiki_id, 'alice'), { up: 0, down: 0, score: 0, mine: null });
+    const w3 = await ksFetch('POST', '/votes', { wiki_id: corpusB.wiki_id, principal: 'alice', vote: 'up' });
+    const w4 = await ksFetch('POST', '/votes', { wiki_id: corpusB.wiki_id, principal: 'alice', vote: 'down' });
+    assert.equal(w4.status, 200, JSON.stringify(w4.body));
+    assert.deepEqual(await voteSnapshot(corpusB.wiki_id, 'alice'), { up: 0, down: 1, score: -1, mine: 'down' });
+    const detail = await ksFetch('POST', '/wiki/get', { wiki_id: corpusB.wiki_id });
+    assert.equal(detail.body.data.version, versionBefore, '投票不改库版本');
+    const rawBack = await ksFetch('POST', '/wiki/raw/read', { wiki_id: corpusB.wiki_id, filenames: ['synth-high-vote.md'] });
+    assert.equal(rawBack.body.data.items[0].content, rawBody, '原件（含法律版本/来源待核标识）未被投票改动');
+
+    // ── 预期2（越权：无权库不能投票或读计数；创建者投自己的库被拒）──
+    const fVote = await ksFetch('POST', '/votes', { wiki_id: corpusF.wiki_id, principal: 'alice', vote: 'up' });
+    const fGet = await ksFetch('GET', '/votes?wiki_id=' + corpusF.wiki_id + '&principal=alice');
+    const fDel = await ksFetch('DELETE', '/votes', { wiki_id: corpusF.wiki_id, principal: 'alice' });
+    assert.ok(fVote.status === 404 && fGet.status === 404 && fDel.status === 404, '无权库投票/读计数/撤票全 404：' + [fVote.status, fGet.status, fDel.status].join('/'));
+    const selfVote = await ksFetch('POST', '/votes', { wiki_id: corpusA.wiki_id, principal: 'alice', vote: 'up' });
+    assert.equal(selfVote.status, 403, '创建者投自己的库被拒：' + JSON.stringify(selfVote.body));
+
+    // ── 必补场景（自用隔离：个人评价不混公共 score）＋ G2 三条薄接链路 ──
+    const bobUp = await ksFetch('POST', '/votes', { wiki_id: corpusA.wiki_id, principal: 'bob', vote: 'up' });
+    assert.equal(bobUp.status, 200, JSON.stringify(bobUp.body));
+    const g2Summary = await rig.request('/votes/summary', { wiki_id: corpusA.wiki_id }, 'knowledge');
+    assert.equal(g2Summary.status, 200);
+    assert.deepEqual({ up: g2Summary.body.up, score: g2Summary.body.score, note: g2Summary.body.note }, { up: 1, score: 1, note: '使用反馈，不代表权威或现行有效' });
+    const g2MineNone = await rig.request('/votes/mine', { wiki_id: corpusA.wiki_id }, 'knowledge');
+    assert.equal(g2MineNone.body.vote, null, 'G2 本人票与公共合计分列：local 未投票而合计=1');
+    const g2Up = await rig.request('/votes', { wiki_id: corpusA.wiki_id, vote: 'up' }, 'knowledge');
+    assert.equal(g2Up.status, 200);
+    assert.deepEqual(await voteSnapshot(corpusA.wiki_id, 'local'), { up: 2, down: 0, score: 2, mine: 'up' });
+    const g2Mine = await rig.request('/votes/mine', { wiki_id: corpusA.wiki_id }, 'knowledge');
+    assert.equal(g2Mine.body.vote, 'up', 'G2 /votes/mine 回带本人票态');
+    const g2Withdraw = await rig.request('/votes', { wiki_id: corpusA.wiki_id, vote: 'none' }, 'knowledge');
+    assert.equal(g2Withdraw.status, 200);
+    assert.deepEqual(await voteSnapshot(corpusA.wiki_id, 'local'), { up: 1, down: 0, score: 1, mine: null }, 'G2 撤票后个人票清零、他人票保留');
+
+    // ── 预期4（契约：写面必审批；读 auto 直行、untrusted 下仍 park；无 sink/grant 新授权面）──
+    const decls = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-knowledge');
+    assert.deepEqual(decls.map((d) => d.name).sort(), ['knowledge_ingest', 'knowledge_list_pages', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_search', 'knowledge_status'], '工具目录=六件闭集（无 knowledge_sink/grant/expire-due）');
+    const policyOf = Object.fromEntries(decls.map((d) => [d.name, d.policy]));
+    assert.deepEqual(
+      { knowledge_ingest: policyOf.knowledge_ingest, knowledge_migrate: policyOf.knowledge_migrate,
+        knowledge_search: policyOf.knowledge_search, knowledge_read_page: policyOf.knowledge_read_page,
+        knowledge_list_pages: policyOf.knowledge_list_pages, knowledge_status: policyOf.knowledge_status },
+      { knowledge_ingest: 'on-request', knowledge_migrate: 'on-request',
+        knowledge_search: 'auto', knowledge_read_page: 'auto', knowledge_list_pages: 'auto', knowledge_status: 'auto' });
+    const g2Paths = rig.host.connectionFetchRoutesList().map((r) => r.path).filter((p) => p.startsWith('/api/juscite-knowledge'));
+    for (const p of ['/votes', '/votes/mine', '/votes/summary']) assert.ok(g2Paths.includes('/api/juscite-knowledge' + p), 'G2 薄接在册：' + p);
+    assert.ok(!g2Paths.some((p) => /sink|grant|expire/i.test(p)), 'G2 面无 knowledge_sink/grant/expire 路由');
+    const toolsSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/knowledge/tools.mjs'), 'utf8');
+    assert.ok(!/knowledge_sink|expire-due|vault/i.test(toolsSource), 'tools.mjs 无 sink/grant/expire/Vault 面');
+    const indexSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/knowledge/index.js'), 'utf8');
+    assert.ok(!/knowledge_sink|expire-due|vault/i.test(indexSource), 'index.js 无第二 MCP 服务/Vault/定时过期接线');
+    const { DatabaseSync } = await import('node:sqlite');
+    const ksDb = new DatabaseSync(join(ksDataDir, 'knowledge.db'), { readOnly: true });
+    const tables = ksDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+    assert.ok(tables.includes('corpus_votes') && !tables.some((t) => /grant|usage|autonomy|vault/i.test(t)), 'KS DB 表闭集：只新增 corpus_votes，无 runtime 授权表/台账');
+    const uniqueIdx = ksDb.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_corpus_votes_corpus_principal'").get();
+    assert.ok(uniqueIdx && /UNIQUE/i.test(uniqueIdx.sql), 'UNIQUE(corpus_id, principal) 约束在位');
+    ksDb.close();
+
+    // 写面必审批（宿主现 park/批准链；同 ApprovalGate/askToolApproval 现接，
+    // bus 用同 store 自建实例——absorb-rig 不暴露宿主 bus，事件面走 gate.entries 轮询）
+    const { EventBus } = await import('../runtime/dist/server/events.js');
+    const gateBus = new EventBus(rig.store);
+    const gate = new ApprovalGate(rig.store, gateBus, { timeoutMs: 60000 });
+    const thId = 'th-p14w71';
+    const turnId = 'turn_p14w71';
+    rig.store.createThread({ id: thId, title: thId, status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: turnId, thread_id: thId, status: 'running' });
+    const waitPendingApproval = async (tool) => {
+      for (let i = 0; i < 200; i++) {
+        for (const record of gate.entries.values()) {
+          if (record.entry.toolName === tool && record.entry.status === 'pending') return record.entry.id;
+        }
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      return null;
+    };
+    const parkAndDecide = async (tool, args, policy, toolPolicy, decision) => {
+      const pending = askToolApproval(gate, rig.store, gateBus, policy, { threadId: thId, turnId, tool, args, toolPolicy });
+      const approvalId = await waitPendingApproval(tool);
+      assert.ok(approvalId, 'park 产生待批条目：' + tool);
+      assert.ok(gate.decide(approvalId, decision), '裁决面受理：' + decision);
+      return pending;
+    };
+    const ingestAsk = await parkAndDecide('knowledge_ingest', { filename: 'x.md', content: 'x' }, 'on-request', 'on-request', 'reject');
+    assert.equal(ingestAsk.required, true, '写工具（on-request）必经 park');
+    assert.equal(ingestAsk.decision, 'reject', '拒绝后不执行（宿主管线依 decision 拒发 raw/write/ingest）');
+    const lsAfterReject = await ksFetch('POST', '/wiki/raw/ls', { wiki_id: corpusA.wiki_id });
+    assert.deepEqual(lsAfterReject.body.data.items.map((f) => f.filename), [], '拒绝路径零写入（A 库 raw 源清单仍为空）');
+    const readAsk = await askToolApproval(gate, rig.store, gateBus, 'on-request', { threadId: thId, turnId, tool: 'knowledge_search', args: { query: 'synth' }, toolPolicy: 'auto' });
+    assert.deepEqual(readAsk, { required: false }, '读工具 auto 直行（on-request 宿主策略下不 park）');
+    const untrustedAsk = await parkAndDecide('knowledge_search', { query: 'synth' }, 'untrusted', 'auto', 'reject');
+    assert.equal(untrustedAsk.required, true, 'untrusted 策略下读工具仍 park');
+
+    // UI G2 上传不经模型审批也不冒称经过（宿主审批门条目零新增）
+    const hostGateEntriesBefore = rig.host.opts.gate.entries.size;
+    const uiUpload = await rig.request('/upload', { files: [{ filename: 'synth-ui-upload.md', content: 'UI 通道合成材料（不经模型审批链）。' }] }, 'knowledge');
+    assert.ok(uiUpload.status === 200 && uiUpload.body.ok === true, 'UI G2 上传成功：' + JSON.stringify(uiUpload.body));
+    assert.equal(rig.host.opts.gate.entries.size - hostGateEntriesBefore, 0, 'UI G2 上传零审批门条目（不冒称经过）');
+
+    // ── 预期3（高票材料仍保法律版本/来源待核标识，UI 明示使用反馈不代表权威/现行有效）──
+    const clientSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/knowledge/client/knowledge-client-source.js'), 'utf8');
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js'), 'utf8');
+    const disclaimer = '使用反馈，不代表权威或现行有效';
+    // esbuild 缺省 charset=ascii：产物里非 ASCII 以 \uXXXX 转义在位，两种形态任一即算在位。
+    const asciiEscaped = Array.from(disclaimer).map((ch) => (ch.codePointAt(0) > 126 ? '\\u' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : ch)).join('');
+    for (const surface of [clientSource, clientBundle]) {
+      assert.ok(surface.includes(disclaimer) || surface.includes(asciiEscaped), 'UI 角标文案在位');
+      assert.ok(surface.includes('data-kb-vote-up') && surface.includes('data-kb-vote-down') && surface.includes('data-kb-vote-withdraw'), '投票行（赞成/反对/撤票）在位');
+      assert.ok(surface.includes('data-kb-vote-summary') && surface.includes('data-kb-vote-mine'), '合计与本人票分列显示在位');
+    }
+    const g2SummaryNote = await rig.request('/votes/summary', { wiki_id: corpusB.wiki_id }, 'knowledge');
+    assert.equal(g2SummaryNote.body.note, '使用反馈，不代表权威或现行有效', '高票（B 库 alice 的一张反对票在册）合计仍只以使用反馈口径返回');
+  } finally {
+    await rig.close();
+  }
+});
