@@ -2733,3 +2733,240 @@ section('P01-W52', '问卷会话文件模型（DAFile 三形态）与合成回�
     await rig.close();
   }
 });
+
+section('P01-W54', 'AI 设置保存不中断回合（监督器租约裁定落地）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { tmpdir } = await import('node:os');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const settingsViewPath = join(repo, 'shell-source/src/renderer/src/components/SettingsView.tsx');
+  const settingsSource = readFileSync(settingsViewPath, 'utf8');
+  const logs = [];
+  const log = (line) => { logs.push(line); console.log('[P01-W54] ' + line); };
+
+  // ===== fake runtime 面：切片真源码 saveModelSettings / applyPendingRuntimeReconnect / saveMcpConfig，
+  // TS 转译后配 fake rendererRuntimeClient 执行（本包不起 rig、不跑 GUI、不用真实模型）。 =====
+  const requireShell = createRequire(join(repo, 'shell-source/package.json'));
+  const ts = requireShell('typescript');
+  const cut = (startMarker, endMarker) => {
+    const start = settingsSource.indexOf(startMarker);
+    assert.ok(start >= 0, '源码切片起点存在: ' + startMarker);
+    const end = settingsSource.indexOf(endMarker, start);
+    assert.ok(end > start, '源码切片终点存在: ' + endMarker);
+    return settingsSource.slice(start, end);
+  };
+  const saveRegion = cut('const saveModelSettings', 'const sharedApiKey'); // 含 applyPendingRuntimeReconnect
+  const mcpRegion = cut('const saveMcpConfig', 'const openMcpConfigDir');
+  const stripTypes = (src) => ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+
+  const makeFace = ({ busy }) => {
+    const calls = { reconnect: [], setSettings: [], pending: [], saveStatus: [], saveError: [], mcpNotice: [] };
+    let settingsSnapshot = { provider: { apiKey: 'old-key', baseUrl: 'https://old.example/v1' }, agents: { juscite: { model: 'old-model' } } };
+    const reconnectBox = { ready: true, throw: null };
+    const windowFake = { clearTimeout() {}, setTimeout() {} };
+    const env = {
+      saveTimer: { current: null },
+      window: windowFake,
+      draftVersion: { current: 0 },
+      coerceRendererSettings: (value) => value,
+      mergeSettings: (formValue, partial) => ({ ...formValue, ...partial }),
+      form: { provider: { apiKey: 'old-key', baseUrl: 'https://old.example/v1' }, agents: { juscite: { model: 'old-model' } } },
+      setForm: () => {},
+      emitRendererSettingsChanged: () => {},
+      setSaveStatus: (value) => calls.saveStatus.push(value),
+      setSaveError: (value) => calls.saveError.push(value),
+      busy,
+      setPendingRuntimeReconnect: (value) => calls.pending.push(value),
+      probeRuntime: () => {},
+      mcpConfigText: '<mcp/>',
+      setMcpBusy: () => {},
+      setMcpNotice: (value) => calls.mcpNotice.push(value),
+      ensureStepUp: async () => true,
+      t: (key) => key,
+      refreshJusciteDiagnostics: async () => {},
+      loadMcpConfig: async () => {},
+      setMcpConfigPath: () => {},
+      setMcpConfigExists: () => {},
+      setMcpConfigText: () => {},
+      setMcpConfigDirty: () => {},
+      rendererRuntimeClient: {
+        async setSettings(patch) {
+          calls.setSettings.push(patch);
+          settingsSnapshot = { ...settingsSnapshot, ...patch }; // 保存照常写入 settings
+          return settingsSnapshot;
+        },
+        async reconnectRuntime(options) {
+          calls.reconnect.push(options);
+          if (reconnectBox.throw) throw reconnectBox.throw;
+          return { ready: reconnectBox.ready, port: 8899, generation: 7 };
+        },
+      },
+    };
+    windowFake.dsGui = { async setDeepseekConfigFile() { return { path: '~/.juscite/mcp.json', nativeAudit: { recorded: true } }; } };
+    const factoryBody = `
+      const { saveTimer, window, draftVersion, coerceRendererSettings, rendererRuntimeClient, mergeSettings, form, setForm, emitRendererSettingsChanged, setSaveStatus, setSaveError, busy, setPendingRuntimeReconnect, probeRuntime, mcpConfigText, setMcpBusy, setMcpNotice, ensureStepUp, t, refreshJusciteDiagnostics, loadMcpConfig, setMcpConfigPath, setMcpConfigExists, setMcpConfigText, setMcpConfigDirty } = __env;
+      ${stripTypes(saveRegion)}
+      ${stripTypes(mcpRegion)}
+      return { saveModelSettings, applyPendingRuntimeReconnect, saveMcpConfig };
+    `;
+    const face = new Function('__env', factoryBody)(env);
+    return { face, calls, reconnectBox, snapshot: () => settingsSnapshot };
+  };
+
+  // ===== 预期1：保存成功且回合不被中断（子进程不重启）；设置页显示「已保存·待重连生效」 =====
+  const duringTurn = makeFace({ busy: true });
+  await duringTurn.face.saveModelSettings({ provider: { apiKey: 'new-key' } }, true);
+  assert.equal(duringTurn.calls.reconnect.length, 0, '预期1：回合进行中保存不触发 forceRestart（子进程不重启）');
+  assert.equal(duringTurn.calls.setSettings.length, 1, '预期1：setSettings 恰一次（配置照常写入 settings）');
+  assert.equal(duringTurn.snapshot().provider.apiKey, 'new-key', '预期1：保存即生效写入（快照持已保存值）');
+  assert.equal(duringTurn.calls.saveStatus[duringTurn.calls.saveStatus.length - 1], 'saved', '预期1：保存成功状态');
+  assert.deepEqual(duringTurn.calls.pending, [true], '预期1：置「存在待生效配置」状态');
+  assert.ok(settingsSource.includes('已保存·待重连生效'), '预期1：设置页显示「已保存·待重连生效」提示');
+  assert.ok(settingsSource.includes('立即重连'), '预期1：保存状态旁有「立即重连」按钮');
+  log('预期1 fake 面：reconnect=0 setSettings=1 pending=[true] saved=' + (duringTurn.calls.saveStatus.at(-1) === 'saved'));
+
+  // ===== 必补场景 取消：保存后不点重连，旧配置继续服务到显式重连 =====
+  assert.equal(duringTurn.calls.reconnect.length, 0, '取消：保存后不点重连——旧配置继续服务（0 次重连）');
+  await duringTurn.face.applyPendingRuntimeReconnect();
+  assert.equal(duringTurn.calls.reconnect.length, 1, '取消→显式重连：点「立即重连」恰一次');
+  assert.deepEqual(duringTurn.calls.reconnect[0], { forceRestart: true }, '取消→显式重连：用现有 reconnectRuntime({forceRestart:true})');
+  assert.deepEqual(duringTurn.calls.pending, [true, false], '取消→显式重连：成功后清待生效提示');
+  log('取消→显式重连 fake 面：reconnect=1 options=' + JSON.stringify(duringTurn.calls.reconnect[0]) + ' pending=[true,false]');
+
+  // ===== 必补场景 重启：应用重启后待生效配置以已保存值启动 =====
+  assert.equal(duringTurn.snapshot().provider.apiKey, 'new-key', '重启：待生效配置已以已保存值落盘（保存即生效写入，重启后 getSettings 读到该值）');
+
+  // ===== 预期2：回合结束后显式重连只启动一个新进程并应用新配置（源面：重连后失效设置缓存） =====
+  const runtimeClientSource = readFileSync(join(repo, 'shell-source/src/renderer/src/agent/runtime-client.ts'), 'utf8');
+  const rcBody = runtimeClientSource.slice(runtimeClientSource.indexOf('async reconnectRuntime'), runtimeClientSource.indexOf('startSse('));
+  assert.ok(rcBody.includes('window.dsGui.reconnectRuntime(options)'), '预期2：显式重连直通现 main 重连面');
+  assert.ok(rcBody.includes('this.invalidateSettings()'), '预期2：重连后失效设置缓存（下一次 getSettings 拉到新配置=应用新配置）');
+
+  // ===== 预期3：健康普通重连 generation 不变；故障恢复仍走现 watchdog，不被待应用配置阻塞 =====
+  const idle = makeFace({ busy: false });
+  await idle.face.saveModelSettings({ provider: { apiKey: 'idle-key' } }, true);
+  assert.deepEqual(idle.calls.reconnect, [{ forceRestart: true }], '预期3：无活动回合保存保持现状直接重连（现有调用形状不变）');
+  assert.deepEqual(idle.calls.pending, [], '预期3：无回合不置待生效状态');
+  assert.ok(rcBody.includes('this.runtimeGen = receipt.generation'), '预期3：重连回执记录进程代数（#165 S1 健康重连不变代）');
+  const navSource = readFileSync(join(repo, 'shell-source/src/renderer/src/store/chat-store-navigation-actions.ts'), 'utf8');
+  assert.ok(navSource.includes('await rendererRuntimeClient.reconnectRuntime()'), '预期3：健康普通重连不带 forceRestart（generation 不变路径仍在）');
+  const runtimeStoreSource = readFileSync(join(repo, 'shell-source/src/renderer/src/store/chat-store-runtime.ts'), 'utf8');
+  assert.ok(runtimeStoreSource.includes('armBusyWatchdog'), '预期3：崩溃 watchdog 仍在（故障恢复走现 watchdog）');
+  const walkSources = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    return entry.isDirectory() ? walkSources(full) : /\.(ts|tsx)$/.test(entry.name) ? [full] : [];
+  });
+  const pendingHits = walkSources(join(repo, 'shell-source/src/renderer/src')).filter((p) => readFileSync(p, 'utf8').includes('pendingRuntimeReconnect'));
+  assert.deepEqual(pendingHits, [settingsViewPath], '预期3：待生效状态只在设置页内部——watchdog/重连面不被待应用配置阻塞');
+  log('预期3 fake 面：idle 保存直连 reconnect=1；pendingRuntimeReconnect 仅出现在 SettingsView.tsx');
+
+  // ===== 必补场景 失败：重连失败保提示可重试 =====
+  const failing = makeFace({ busy: true });
+  await failing.face.saveModelSettings({ provider: { apiKey: 'f-key' } }, true);
+  failing.reconnectBox.ready = false;
+  await failing.face.applyPendingRuntimeReconnect();
+  assert.equal(failing.calls.reconnect.length, 1, '失败：未就绪回执也计一次重连尝试');
+  assert.ok(!failing.calls.pending.includes(false), '失败：重连失败保提示（待生效状态不清，可重试）');
+  failing.reconnectBox.throw = new Error('重连失败：端口被占用');
+  await failing.face.applyPendingRuntimeReconnect();
+  assert.equal(failing.calls.saveError[failing.calls.saveError.length - 1], '重连失败：端口被占用', '失败：异常经 setSaveError 具名提示（提示保留可重试）');
+  log('失败场景 fake 面：ready=false → pending 不清；throw → setSaveError 具名');
+
+  // ===== MCP 保存路径（保存模型/MCP 后的自动强杀路径另一半，同文件 saveMcpConfig） =====
+  const mcpDuring = makeFace({ busy: true });
+  assert.equal(await mcpDuring.face.saveMcpConfig('<mcp-new/>'), true, 'MCP：回合进行中保存成功');
+  assert.equal(mcpDuring.calls.reconnect.length, 0, 'MCP：回合进行中保存不触发 forceRestart');
+  assert.deepEqual(mcpDuring.calls.pending, [true], 'MCP：置待生效状态');
+  const mcpIdle = makeFace({ busy: false });
+  assert.equal(await mcpIdle.face.saveMcpConfig('<mcp-new/>'), true, 'MCP：无回合保存成功');
+  assert.deepEqual(mcpIdle.calls.reconnect, [{ forceRestart: true }], 'MCP：无回合保持现状直接重连');
+  log('MCP fake 面：busy 保存 reconnect=0 pending=[true]；idle 保存 reconnect=1');
+
+  // ===== verify A0824：现 FileAttachmentStore 图像构造行为核对（合成 PNG/JPEG/WEBP） =====
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'p01-w54-'));
+  try {
+    const { FileAttachmentStore, DEFAULT_ATTACHMENT_STORE_CONFIG } = await import(pathToFileURL(join(repo, 'runtime/dist/attachments/attachment-store.js')).href);
+    const config = { ...DEFAULT_ATTACHMENT_STORE_CONFIG, enabled: true, allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'] };
+    const store = new FileAttachmentStore({ rootDir: tmpRoot, config });
+    const ihdrDims = Buffer.alloc(8); ihdrDims.writeUInt32BE(4, 0); ihdrDims.writeUInt32BE(3, 4);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([0, 0, 0, 13]), Buffer.from('IHDR', 'ascii'), ihdrDims, Buffer.from('P01-W54-synthetic-png-payload')]);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('P01-W54-synthetic-jpeg-payload')]);
+    const webp = Buffer.concat([Buffer.from('RIFF', 'ascii'), Buffer.from([0, 0, 0, 0]), Buffer.from('WEBP', 'ascii'), Buffer.from('P01-W54-synthetic-webp-payload')]);
+    let pngMeta;
+    for (const [name, mime, bytes] of [['合成.png', 'image/png', png], ['合成.jpg', 'image/jpeg', jpeg], ['合成.webp', 'image/webp', webp]]) {
+      const meta = await store.create({ name, mimeType: mime, data: bytes, threadId: '回合线程甲' });
+      const resolved = await store.resolveContent(meta.id, { threadId: '回合线程甲' });
+      assert.ok(resolved.data.equals(bytes), 'A0824：' + name + ' 入库与读回字节相同');
+      assert.ok(readFileSync(resolved.localFilePath).equals(bytes), 'A0824：' + name + ' 具名内容副本字节相同');
+      if (name === '合成.png') pngMeta = meta;
+    }
+    await assert.rejects(store.create({ name: '伪报.png', mimeType: 'image/png', data: jpeg, threadId: '回合线程甲' }), /declared MIME type does not match image content/, 'A0824：伪报 MIME 被拒');
+    await assert.rejects(store.create({ name: '越类.pdf', mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4 synthetic') }), /not allowed/, 'A0824：不在允许清单的 MIME 被拒');
+    await assert.rejects(store.resolveContent(pngMeta.id, { threadId: '回合线程乙' }), /not authorized/, 'A0824：作用域不符被拒');
+    const storeSource = readFileSync(join(repo, 'runtime/src/attachments/attachment-store.ts'), 'utf8');
+    assert.ok(!storeSource.includes('PIL'), 'A0824：不宣称支持 Python PIL 对象同名 API');
+    assert.ok(storeSource.includes('async resolveContent(id: string, scope: ResolveScope)') && storeSource.includes('`${id}.bin`'), 'A0824：读取面只有内容寻址 id＋作用域授权（无任意本机路径绕授权）');
+    log('A0824：PNG/JPEG/WEBP 字节回读一致；伪报 MIME/越类 MIME/越权作用域均拒；源无 PIL 声明');
+
+    // ===== verify K0271：视觉直读跳过 OCR（依赖 JUSCITE_IMAGE_INPUT 模型能力接缝） =====
+    const { modelImageInput, resolveTurnAttachments } = await import(pathToFileURL(join(repo, 'runtime/dist/attachments/attachment-turn.js')).href);
+    const { shouldRunAttachmentOcr, extractImageAttachmentOcr } = await import(pathToFileURL(join(repo, 'runtime/dist/attachments/attachment-ocr.js')).href);
+    assert.equal(shouldRunAttachmentOcr('deepseek-chat'), true, 'K0271：deepseek 非 vision 族跑 OCR');
+    assert.equal(shouldRunAttachmentOcr('deepseek-vision'), false, 'K0271：deepseek vision 族不跑 OCR');
+    assert.equal(shouldRunAttachmentOcr('qwen-max-合成'), false, 'K0271：非 deepseek 模型不跑 OCR（字符串启发式不称全部模型）');
+    const prevImageInput = process.env.JUSCITE_IMAGE_INPUT;
+    try {
+      process.env.JUSCITE_IMAGE_INPUT = '1';
+      assert.equal(modelImageInput('vision-model-合成'), true, 'K0271：模型能力接缝显式开启才直读');
+      const vision = await resolveTurnAttachments({ store, attachmentIds: [pngMeta.id], threadId: '回合线程甲', model: 'vision-model-合成' });
+      assert.equal(vision.imageAttachments.length, 1, 'K0271：视觉模型收到原图片');
+      assert.equal(vision.imageAttachments[0].dataBase64, png.toString('base64'), 'K0271：原图字节未重压缩');
+      assert.equal(vision.ocrResults.length, 0, 'K0271：视觉模型无重复 OCR');
+      assert.ok(vision.visionInstruction.length > 0, 'K0271：视觉模型获直读说明');
+      delete process.env.JUSCITE_IMAGE_INPUT;
+      assert.equal(modelImageInput('vision-model-合成'), false, 'K0271：fail-closed——接缝未开不声称直接看图');
+      const textOnly = await resolveTurnAttachments({ store, attachmentIds: [pngMeta.id], threadId: '回合线程甲', model: 'qwen-max-合成' });
+      assert.equal(textOnly.imageAttachments.length, 0, 'K0271：无图能力模型不发原图');
+      assert.equal(textOnly.visionInstruction, '', 'K0271：无图能力模型不声称可直接看图');
+      assert.equal(textOnly.ocrResults.length, 0, 'K0271：非 deepseek 无图模型不走 OCR');
+      assert.equal(textOnly.textFallbacks.length, 1, 'K0271：图片走 textFallback 通道（内容不丢）');
+    } finally {
+      if (prevImageInput === undefined) delete process.env.JUSCITE_IMAGE_INPUT;
+      else process.env.JUSCITE_IMAGE_INPUT = prevImageInput;
+    }
+    const tmpPngPath = join(tmpRoot, 'probe.png'); writeFileSync(tmpPngPath, png);
+    const unavailable = await extractImageAttachmentOcr({ id: 'att_x', name: '缺文件.png', mimeType: 'image/png' });
+    assert.equal(unavailable.status, 'unavailable', 'K0271：OCR 未运行分态（缺 localFilePath=unavailable）');
+    const empty = await extractImageAttachmentOcr({ id: 'att_x', name: '空识别.png', mimeType: 'image/png', localFilePath: tmpPngPath }, { extractor: async () => ({ text: '   ' }) });
+    assert.equal(empty.status, 'empty', 'K0271：空识别分态');
+    const recognized = await extractImageAttachmentOcr({ id: 'att_x', name: '识别.png', mimeType: 'image/png', localFilePath: tmpPngPath }, { extractor: async () => ({ text: '合成识别文本' }) });
+    assert.equal(recognized.status, 'recognized', 'K0271：识别成功分态');
+    assert.equal(recognized.text, '合成识别文本', 'K0271：识别文本透传');
+    log('K0271：vision 直读无重复 OCR；fail-closed 不声称看图；unavailable/empty/recognized 分态（合成 extractor，未起真实 OCR）');
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  // ===== verify U0183：10 个原 UNKNOWN 行的 aliases 指向可导航；未实跑项保持 NOT_RUN =====
+  const planRoot = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/分包施工/施工包';
+  const aliases = ['K0257', 'K0261', 'K0262', 'K0269', 'K0270', 'K0276', 'K0279', 'K0285', 'K0292', 'M021'];
+  assert.equal(aliases.length, 10, 'U0183：10 个原 UNKNOWN 行全列');
+  const u0183 = JSON.parse(readFileSync(join(planRoot, 'P01-W54', '记录', 'U0183.json'), 'utf8'));
+  const aliasIndex = u0183.exact_changes.join('\n');
+  for (const id of aliases) {
+    const pkgDir = readdirSync(planRoot).find((name) => existsSync(join(planRoot, name, '记录', id + '.json')));
+    assert.ok(pkgDir, 'U0183：别名 ' + id + ' 记录卡可导航（施工包/' + pkgDir + '/记录）');
+    assert.ok(aliasIndex.includes(id), 'U0183：本行记录卡列出别名指向 ' + id);
+    const record = JSON.parse(readFileSync(join(planRoot, pkgDir, '记录', id + '.json'), 'utf8'));
+    assert.ok(String(record.active_acceptance || '').trim().length > 0, 'U0183：' + id + ' 有具体验收可导航');
+    const status = String((record.delivery_acceptance || {}).status || '');
+    assert.ok(!/pass|complete|done/i.test(status), 'U0183：' + id + ' 未实跑项保持 NOT_RUN（不自动 PASS），status=' + status);
+  }
+  log('U0183：10 别名记录卡全部可导航且保持 NOT_RUN 状态（' + aliases.join('/') + '）');
+
+  console.log('P01-W54 证据：\n' + logs.join('\n'));
+});

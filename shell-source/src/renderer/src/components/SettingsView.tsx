@@ -81,6 +81,8 @@ export function SettingsView(): ReactElement {
   const applyI18n = useChatStore((s) => s.applyI18nFromSettings)
   const reloadUiSettings = useChatStore((s) => s.reloadUiSettings)
   const probeRuntime = useChatStore((s) => s.probeRuntime)
+  // P01-W54：判定「当前是否有活动回合」用现 chat-store 运行状态面（busy），不新增 R 契约。
+  const busy = useChatStore((s) => s.busy)
   const [category, setCategory] = useState<SettingsCategory>('general')
   const [pluginSettingsKey, setPluginSettingsKey] = useState<string | null>(null)
   const pluginSettings = useSlotEntries('sidebar.pages').filter(entry => entry.decl.settingsTab)
@@ -93,6 +95,8 @@ export function SettingsView(): ReactElement {
   const [clawWorkspacePickerError, setClawWorkspacePickerError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
+  // P01-W54：保存模型/MCP 配置时有活动回合则不静默杀回合——置「待重连生效」，由「立即重连」按钮显式应用。
+  const [pendingRuntimeReconnect, setPendingRuntimeReconnect] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
   const [showRuntimeToken, setShowRuntimeToken] = useState(false)
   const [logPath, setLogPath] = useState('')
@@ -369,8 +373,13 @@ export function SettingsView(): ReactElement {
       setMcpConfigExists(true)
       setMcpConfigText(content)
       setMcpConfigDirty(false)
-      const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
-      if (!connected.ready) throw new Error('配置已保存，运行时尚未连接；请在连接状态中重试。')
+      // P01-W54：MCP 保存照常写入，但有活动回合时不静默杀回合——置「待重连生效」由「立即重连」应用；无回合保持现状直接重连。
+      if (busy) {
+        setPendingRuntimeReconnect(true)
+      } else {
+        const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+        if (!connected.ready) throw new Error('配置已保存，运行时尚未连接；请在连接状态中重试。')
+      }
       void refreshJusciteDiagnostics()
       await loadMcpConfig()
       setMcpNotice({
@@ -620,11 +629,29 @@ export function SettingsView(): ReactElement {
     setForm(next); emitRendererSettingsChanged(next); setSaveStatus(next.nativeAudit?.recorded === false ? 'partial' : 'saved')
     setSaveError(next.nativeAudit?.recorded === false ? '设置已保存在本机，但操作审计未写入：' + (next.nativeAudit.code || '审计通道不可用') : null)
     if (reconnect) {
-      const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
-      if (!connected.ready) throw new Error('设置已保存，运行时尚未连接；请在连接状态中重试。')
+      // P01-W54（A0952 裁定）：保存照常写入设置但不静默杀活动回合——有回合只置「待重连生效」，
+      // 由「立即重连」显式应用（点击才调现有 forceRestart 重连）；无活动回合保持现状直接重连。
+      // 判定用现 chat-store busy 面，不加新状态库/定时器；崩溃与用户明确重启仍走现 watchdog。
+      if (busy) {
+        setPendingRuntimeReconnect(true)
+      } else {
+        const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+        if (!connected.ready) throw new Error('设置已保存，运行时尚未连接；请在连接状态中重试。')
+      }
     }
     void probeRuntime('background')
     return next
+  }
+
+  const applyPendingRuntimeReconnect = async (): Promise<void> => {
+    try {
+      const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+      // P01-W54 必补场景「失败」：重连失败保提示可重试，不清待生效状态。
+      if (!connected.ready) return
+      setPendingRuntimeReconnect(false)
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   const sharedApiKey = provider.apiKey
@@ -799,28 +826,43 @@ export function SettingsView(): ReactElement {
               <h1 className="text-2xl font-semibold tracking-tight text-ds-ink">{t('title')}</h1>
               <p className="mt-1 text-[14px] text-ds-muted">{t('subtitle')}</p>
             </div>
-            <span
-              title={saveStatus === 'error' && saveError ? saveError : undefined}
-              className={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium ${
-                portError
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-200'
-                  : saveStatus === 'saved'
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'
-                    : saveStatus === 'error'
-                      ? 'bg-red-500/15 text-red-700 dark:text-red-200'
-                      : 'bg-ds-subtle text-ds-muted'
-              }`}
-            >
-              {portError
-                ? t('autoApplyBlocked')
-                : saveStatus === 'saving'
-                  ? t('applying')
-                  : saveStatus === 'saved'
-                    ? t('applied')
-                    : saveStatus === 'partial' ? '已保存，审计未记录' : saveStatus === 'error'
-                      ? t('applyFailed')
-                      : t('autoApplyHint')}
-            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                title={saveStatus === 'error' && saveError ? saveError : undefined}
+                className={`rounded-full px-3 py-1 text-[12px] font-medium ${
+                  portError
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-200'
+                    : saveStatus === 'saved'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'
+                      : saveStatus === 'error'
+                        ? 'bg-red-500/15 text-red-700 dark:text-red-200'
+                        : 'bg-ds-subtle text-ds-muted'
+                }`}
+              >
+                {portError
+                  ? t('autoApplyBlocked')
+                  : saveStatus === 'saving'
+                    ? t('applying')
+                    : saveStatus === 'saved'
+                      ? t('applied')
+                      : saveStatus === 'partial' ? '已保存，审计未记录' : saveStatus === 'error'
+                        ? t('applyFailed')
+                        : t('autoApplyHint')}
+              </span>
+              {/* P01-W54：有活动回合时保存只置待生效——保存状态旁显示提示与显式重连按钮（点击才调现有 forceRestart 重连）。 */}
+              {pendingRuntimeReconnect ? (
+                <span className="flex items-center gap-2 rounded-full bg-amber-500/15 px-3 py-1 text-[12px] font-medium text-amber-700 dark:bg-amber-950/35 dark:text-amber-200">
+                  已保存·待重连生效
+                  <button
+                    type="button"
+                    className="rounded-full border border-amber-500/40 px-2 py-0.5 text-[12px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-200"
+                    onClick={() => void applyPendingRuntimeReconnect()}
+                  >
+                    立即重连
+                  </button>
+                </span>
+              ) : null}
+            </div>
           </div> : null}
 
           {saveError && <p role="alert" className="mb-4 rounded-md border border-ds-border p-3 text-[13px] text-ds-ink">{saveStatus === 'partial' ? '部分完成：' : '设置操作未完成：'}{saveError}</p>}
