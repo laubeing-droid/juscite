@@ -403,6 +403,10 @@
     const [downloadAs, setDownloadAs] = useState('')
     // P02-W10：提案服务面板（待建议/待重核）+ HTML 净化预览（只进侧栏，不写原件）。
     const [serviceProposals, setServiceProposals] = useState([]), [htmlPreview, setHtmlPreview] = useState(null)
+    // P03-W02：结构提案区（structural-list 轮询）+ 双版本比较（按次可取消 worker 预览）。
+    const [structuralItems, setStructuralItems] = useState([])
+    const [compare, setCompare] = useState({ running: false, otherName: '', documentTitle: '', baseRevision: null, currentRevision: null, preview: null, notice: '', limitation: '' })
+    const compareInput = useRef(), compareWorker = useRef(null)
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -513,6 +517,62 @@
       const result = await api('review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(documentRef.current.id))
       if (alive.current) setCompliance(state => ({ ...state, manifest: result }))
     })
+    // P03-W02 A0114：结构提案区动作——列表轮询、应用、成组接受/拒绝（structural-*）。
+    // dirty 保草稿、冲突不自动载新稿：任何失败按 act 既有 error 面具名显示，不动本地稿。
+    const refreshStructural = async () => {
+      if (!documentRef.current) return
+      const result = await api('structural-list?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setStructuralItems(result.items || [])
+    }
+    const applyStructural = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('structural-apply', { proposalId: row.id, expectedRevision: documentRef.current.revision })
+      await refreshStructural()
+      if (alive.current) setNotice(result.status === 'applied'
+        ? '结构提案已按原生修订写入 · 版本 r' + result.revision + '，接受/拒绝请在下方决定'
+        : result.status === 'native_operation' ? '该段距目标走 OnlyOffice 原生 typed 修订（由编辑器面执行）' : '结构提案状态：' + result.status)
+    })
+    const decideStructural = (row, action) => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('structural-decide', { proposalId: row.id, expectedRevision: documentRef.current.revision, action })
+      await refreshStructural()
+      if (alive.current) setNotice('已' + (action === 'accept' ? '接受' : '拒绝') + '结构提案 · 版本 r' + result.revision)
+    })
+    // P03-W02 C029：对比参考版本——先保存未保存编辑（读当前已保存版本字节），再选
+    // 参考 DOCX；按次创建可取消 worker，compareDocuments+getRevisions 出预览；版本
+    // 或参考改变即作废（renderComparePanel 按 currentRevision 校验）。
+    const cancelCompare = () => { try { compareWorker.current?.terminate() } catch { } compareWorker.current = null; if (alive.current) setCompare(state => ({ ...state, running: false, notice: '比较已取消，无结果保留' })) }
+    const runCompare = file => act(async () => {
+      const entry = documentRef.current
+      if (!entry) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      const base = await fetchDocxOpen(entry.id, entry.revision)
+      if (alive.current) setCompare(state => ({ ...state, running: true, otherName: file.name, documentTitle: entry.title, baseRevision: base.revision, currentRevision: entry.revision, preview: null, notice: '', limitation: '覆盖范围：正文/页眉脚/脚注尾注的 Word 原生修订；仅格式差异或带既有修订的输入，结果只反映文字与修订面，不冒称格式比较。' }))
+      try {
+        const worker = await createWorkerDocxodus({ wasmBasePath: new URL('vendor/docxodus/dist/wasm/', assetBase).href, requestTimeoutMs: 180000 })
+        compareWorker.current = worker
+        const redline = await worker.compareDocuments(fromBase64(base.contentBase64), new Uint8Array(await file.arrayBuffer()), { authorName: 'juscite' })
+        const revisions = await worker.getRevisions(redline)
+        worker.terminate()
+        if (!compareWorker.current || compareWorker.current !== worker) return
+        compareWorker.current = null
+        if (alive.current) setCompare(state => ({ ...state, running: false, preview: { revisions, redlineBase64: toBase64(redline) }, currentRevision: documentRef.current?.revision ?? base.revision }))
+      } catch (failure) { cancelCompare(); throw failure }
+    })
+    const compareReference = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      compareInput.current.click()
+    })
+    const saveCompareResult = openAfter => act(async () => {
+      if (!compare.preview || !documentRef.current) throw new Error('先比较再另存')
+      if (documentRef.current.revision !== compare.currentRevision) throw new Error('当前版本已变化，预览作废——请重新比较')
+      const result = await api('compare', { documentId: documentRef.current.id, baseRevision: compare.baseRevision,
+        otherName: compare.otherName, otherBytes: compare.preview.redlineBase64 })
+      await refresh()
+      if (openAfter) await open(result.result.documentId, true)
+      if (alive.current) setNotice('比较红线已另存为新文书 ' + result.result.documentId + '（两份输入未改动）')
+    })
     async function save() {
       if (!editor.current || !documentRef.current) return
       if (savePromise.current) return savePromise.current
@@ -583,6 +643,8 @@
       refreshOffice().catch(() => { if (alive.current) setOffice({ candidates: [], counts: { available: 0, available_unverified: 0, incompatible: 0 }, reason: 'LibreOffice 检测不可用', download_url: 'https://www.libreoffice.org/' }) })
       const poll = setInterval(() => { receive().catch(failure => { if (alive.current) setError(failure.message) }) }, 500)
       const stagePoll = setInterval(() => { refreshStaged().catch(() => {}) }, 2000)
+      // P03-W02：结构提案列表轮询（与交付/提案服务同款静默失败）。
+      const structuralPoll = setInterval(() => { refreshStructural().catch(() => {}) }, 2000)
       // P01-W10：本会话启动的 OCR 作业轮询（running → 终态，作业卡片就地更新）。
       const ocrPoll = setInterval(() => {
         for (const id of [...runningOcr.current]) {
@@ -597,7 +659,7 @@
       const blur = () => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }
       const beforeUnload = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = '' } }
       window.addEventListener('blur', blur); window.addEventListener('beforeunload', beforeUnload)
-      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(ocrPoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
+      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(structuralPoll); clearInterval(ocrPoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); cancelCompare(); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
     }, [])
     async function decide(row, decision) {
       operation.current = true
@@ -762,7 +824,8 @@
             name = (opened && opened.filename) || stem + ' [Edited V' + current.revision + '].docx'
           }
           const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }))),
+        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }))),
+      h('input', { type: 'file', accept: '.docx', ref: compareInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runCompare(file); event.target.value = '' } }),
       h('input', { type: 'file', accept: '.doc,.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
         if (dirtyRef.current) await save()
         const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
@@ -932,6 +995,9 @@
               if (alive.current) setNotice('已拒绝提案 · ' + result.proposal.id)
             }),
           }),
+          // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
+          renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: row => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
+          renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
           h('h2', null, '修订审阅 ', h('span', null, reviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
@@ -948,6 +1014,111 @@
     return { ok: true, html: cleaned, documentId: documentId ?? null, revision: revision ?? null,
       images: { localData, remoteHttps },
       note: '白名单净化通过（本地处理零网络）；只进侧栏预览，未写原件——接受后由 Agent 按同一原件链写修订。' }
+  }
+
+  // P03-W02 C029：双版本比对入口——当前稿为基准 + 本地选参考 DOCX，按次创建可取消
+  // worker（vendor 原版 docxodus.worker.js 同源加载，消息协议照 vendor/worker-proxy.js
+  // 同款：{id,type,…}→{id,type,success,…}），compareDocuments(当前稿,参考稿,
+  // {authorName:'juscite'}) 出真实红线字节，getRevisions 出侧栏预览条目；无网络上传/
+  // 轮询。异常、取消终止 worker 并释放结果；当前版本或参考改变即作废预览。
+  // 打包注记：worker 与 wasm 从插件静态资产目录加载（不依赖根 node_modules）；
+  // worker-proxy.js 的模块相对 import 在打包产物内不可靠，故此处按同一协议直连
+  // 原版 worker 脚本，协议字段与取消语义与其保持一致。
+  function createWorkerDocxodus({ wasmBasePath, signal, requestTimeoutMs = 120000 } = {}) {
+    if (!wasmBasePath) throw new Error('缺少 docxodus wasm 资源地址（wasmBasePath）')
+    const workerUrl = new URL('vendor/docxodus/dist/docxodus.worker.js', assetBase).href
+    let sequence = 0, pending = new Map(), worker
+    const release = () => { for (const request of pending.values()) { clearTimeout(request.timeout); request.reject(new Error('比较已取消')) } pending = new Map(); try { worker?.terminate() } catch { } worker = null }
+    if (signal) signal.addEventListener('abort', release, { once: true })
+    const call = (type, payload = {}) => new Promise((resolve, reject) => {
+      if (!worker) throw new Error('比较 worker 已终止')
+      const id = 'juscite-compare-' + ++sequence
+      const timeout = setTimeout(() => { pending.delete(id); reject(new Error('Docxodus 操作超时：' + type)) }, requestTimeoutMs)
+      pending.set(id, { resolve, reject, timeout })
+      worker.postMessage({ id, type, ...payload })
+    })
+    const onMessage = event => {
+      const { id, type, success, error } = event.data || {}
+      if (type === 'ready') return
+      const request = pending.get(id)
+      if (!request) return
+      clearTimeout(request.timeout); pending.delete(id)
+      if (success === false) request.reject(new Error(error || 'Docxodus 操作失败：' + type))
+      else request.resolve(event.data)
+    }
+    return (async () => {
+      worker = new Worker(workerUrl, { type: 'module' })
+      worker.addEventListener('message', onMessage)
+      worker.addEventListener('error', event => { const first = pending.values().next(); if (!first.done) { release(); first.value.reject(new Error(event.message || 'Docxodus worker 加载失败')) } })
+      await new Promise((resolve, reject) => {
+        const readyTimeout = setTimeout(() => reject(new Error('Docxodus worker 未能在超时内就绪')), requestTimeoutMs)
+        const onReady = event => { if (event.data?.type === 'ready') { clearTimeout(readyTimeout); worker.removeEventListener('message', onReady); resolve() } }
+        worker.addEventListener('message', onReady)
+      })
+      await call('init', { wasmBasePath })
+      return {
+        compareDocuments: (left, right, options) => call('compareDocuments', { originalBytes: left, modifiedBytes: right, options })
+          .then(result => result.documentBytes),
+        getRevisions: bytes => call('getRevisions', { documentBytes: bytes }).then(result => result.revisions || []),
+        terminate: release,
+      }
+    })()
+  }
+  // P03-W02 C029/U0305：比较预览侧栏——方向/文档名/基准版本常显；预览条目与
+  // 另存入口同源同一字节；仅格式差异/既有修订输入的局限提示写明（文字比较不得
+  // 冒称格式比较，无差异也不给「整稿相同」误导结论）。状态/动作在 DocsPage。
+  function renderComparePanel({ busy, hasCurrent, compare, onCompare, onSaveResult, onOpenResult, onCancelCompare }) {
+    const invalidated = compare.preview && compare.baseRevision !== null && compare.currentRevision !== compare.baseRevision
+    return h('section', { className: 'jd-stage', 'aria-label': '双版本比较' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '双版本比较（红线）'),
+        h('p', { className: 'jd-muted' }, '当前已保存稿为基准，本地选参考 DOCX；Docxodus 引擎本地生成真实 Word 红线（插入/删除/移动），不做网络上传。'),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || !hasCurrent || compare.running, onClick: () => onCompare() }, '对比参考版本'),
+          compare.running && h('button', { type: 'button', onClick: () => onCancelCompare() }, '取消比较'))),
+      (compare.baseRevision !== null || compare.otherName) && h('p', { className: 'jd-muted' },
+        '方向：当前稿 ↔ 参考稿 · 基准：' + (compare.documentTitle || '当前稿') + '@V' + compare.baseRevision + ' · 参考：' + (compare.otherName || '—')),
+      compare.running && h('p', { className: 'jd-muted', role: 'status' }, 'Docxodus 比较运行中（首次运行需加载本地 WASM，可能需要数十秒）…'),
+      compare.limitation && h('p', { className: 'jd-muted' }, compare.limitation),
+      invalidated && h('p', { className: 'jd-error', role: 'alert' }, '当前版本已变化，比较预览作废——请重新比较后再另存。'),
+      compare.preview && !invalidated && h('div', null,
+        h('p', { className: 'jd-muted' }, '预览修订 ' + compare.preview.revisions.length + ' 条（与导出/另存为同一字节）'),
+        compare.preview.revisions.slice(0, 50).map((row, index) => h('p', { className: 'jd-muted', key: index },
+          (row.author ? row.author + ' · ' : '') + (row.type || row.revisionType || 'revision') + '：' + String(row.text || '').slice(0, 120))),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, onClick: () => onSaveResult() }, '另存为比较结果'),
+          h('button', { type: 'button', disabled: busy, onClick: () => onOpenResult() }, '以新文书打开'))),
+      compare.notice && h('p', { className: 'jd-muted', role: 'status' }, compare.notice))
+  }
+  // P03-W02 A0114：结构提案侧栏——structural-list 轮询数据就地展示：结构卡显示原
+  // view 里的段落/表/行/cells/直接 spacing/位置，与仅文本卡区分；prepared 卡先应用
+  // （structural-apply），applied 卡按组接受/拒绝（structural-decide）；native 分支
+  // 卡只显示将走的 OnlyOffice typed 指引（执行归 ENG-DOCX-NATIVE 面）。dirty 保草稿、
+  // 冲突不自动载新稿（按钮失败按既有 error 面具名显示）；OnlyOffice 原生对象 ID
+  // 不传给 Docxodus（结构卡只用 leaf 目标句柄）。
+  function renderStructuralPanel({ busy, hasCurrent, items, onApply, onDecide }) {
+    const kindLabel = row => ({ paragraph_insert: '段落插入', table_row_insert: '表行插入', table_row_delete: '表行删除', paragraph_spacing_after: '段距调整' }[row.kind] || row.kind)
+    const targetText = row => {
+      const target = row.view?.target || {}
+      if (row.kind === 'paragraph_insert') return '第 ' + (target.body_paragraph_number || '?') + ' 段' + (target.text ? '「' + String(target.text).slice(0, 40) + '」' + (row.operation?.position ? ' ' + row.operation.position : '') : '')
+      if (row.kind === 'table_row_insert' || row.kind === 'table_row_delete') return '表 ' + target.table + ' 第 ' + target.row + ' 行（' + (target.columns || (target.cells || []).length || '?') + ' 列）' + (row.kind === 'table_row_delete' && target.cells ? ' · 原 cells 已冻结核对' : '')
+      if (row.kind === 'paragraph_spacing_after') return '段「' + String(target.text || row.operation?.paragraphText || '').slice(0, 30) + '」段后距 ' + (row.operation?.spacingAfterPoints ?? '?') + 'pt（现 ' + (target.directAfter?.kind === 'twips' ? Number(target.directAfter.raw) / 20 + 'pt' : target.directAfter?.kind || '默认') + '）'
+      return row.kind
+    }
+    const statusLabel = { prepared: '待应用', applied: '已写入修订（待决定）', accepted: '已接受', rejected: '已拒绝', stale: '已过期' }
+    return h('section', { className: 'jd-stage', 'aria-label': '结构提案' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '结构提案 ', h('span', null, items.length)),
+        h('p', { className: 'jd-muted' }, '段落插入/表行增删/段距调整以原生 Word 修订成组写入；结构卡带目标位置与原 cells/段距，与仅文本卡区分。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书。'),
+      !items.length && h('p', { className: 'jd-muted' }, '当前文书没有结构提案（Agent 准备后出现在这里）。'),
+      items.map(row => h('article', { className: 'jd-change', key: row.id, 'data-proposal-id': row.id, 'data-kind': row.kind },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, kindLabel(row) + ' · ' + (row.author || 'Agent')), h('span', null, statusLabel[row.status] || row.status + ' · 基准 r' + row.baseRevision)),
+        h('p', { className: 'jd-muted' }, '目标：' + targetText(row)),
+        h('p', { className: 'jd-muted' }, '理由：' + (row.reason || '')),
+        row.operation?.nativeOperation && h('p', { className: 'jd-notice' }, '该目标走 OnlyOffice 原生 typed 修订（SetSpacingAfter），由编辑器面执行保存；此卡不写 OOXML 布局。'),
+        h('div', { className: 'jd-actions' },
+          row.status === 'prepared' && h('button', { type: 'button', disabled: busy || !!row.operation?.nativeOperation, onClick: () => onApply(row) }, '应用'),
+          row.status === 'applied' && h('button', { type: 'button', disabled: busy, onClick: () => onDecide(row, 'accept') }, '接受'),
+          row.status === 'applied' && h('button', { type: 'button', disabled: busy, onClick: () => onDecide(row, 'reject') }, '拒绝')))))
   }
 
   // P02-W10 U0070：提案面板——「待建议」（提案服务 pending/recheck，尚未写原件）

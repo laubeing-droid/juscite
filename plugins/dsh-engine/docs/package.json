@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Juscite docs Host half: document templates, document shelf, deterministic OOXML comments, contract comparison, judgment extraction and evidence catalogs, exposed through model tools and the authenticated same-origin docs API.",
   "main": "index.js",
-  "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/docs/client/docs-client.js @juscite/dsh-docs/client plugins/dsh-engine/docs/client/index.js" },
+  "scripts": {
+    "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/docs/client/docs-client.js @juscite/dsh-docs/client plugins/dsh-engine/docs/client/index.js"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client/index.js",
@@ -35,21 +37,30 @@
     "upstream/doc-bridge/docx-validation.js",
     "upstream/doc-bridge/vendor/fflate.js",
     "judgment-patterns.json",
+    "structural-proposals.js",
+    "comparison.js",
+    "upstream/redline",
     "client/index.js",
     "client/docs-client.js",
     "client/html-import.js",
     "client/vendor",
     "client/vendor/dompurify",
+    "client/vendor/docxodus",
     "cordis.patch.yml",
     "README.md"
   ],
   "dependencies": {
     "@earendil-works/pi-schema": "1.7.0",
-    "jszip": "^3.10.2"
+    "jszip": "^3.10.2",
+    "@xmldom/xmldom": "0.8.15",
+    "fflate": "0.8.3",
+    "docxodus": "14.3.0"
   },
   "license": "MIT",
   "dsh": {
-    "client": { "platform": "web" },
+    "client": {
+      "platform": "web"
+    },
     "channel": "public",
     "bundle": {
       "patch": "./cordis.patch.yml"

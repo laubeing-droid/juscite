@@ -2417,7 +2417,7 @@ function groupAgentChanges(native, proposals) {
   }
   return [...grouped, ...native.filter((row) => !paired.has(row.id))];
 }
-async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError }) {
+async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError }) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const frame = document.createElement("iframe"), pending = /* @__PURE__ */ new Map(), revisions = /* @__PURE__ */ new Map(), identities = /* @__PURE__ */ new WeakMap(), paragraphs = /* @__PURE__ */ new WeakMap();
   let sequence = 0, revisionSequence = 0, paragraphSequence = 0, poll;
@@ -2494,7 +2494,7 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, 
       frame.onload = resolve;
       frame.onerror = () => reject(new Error("Word \u9759\u6001\u8D44\u6E90\u672A\u80FD\u52A0\u8F7D"));
     });
-    frame.src = assetBase + "onlyoffice/index.html?embed=1&lang=zh-CN";
+    frame.src = assetBase2 + "onlyoffice/index.html?embed=1&lang=zh-CN";
     element.replaceChildren(frame);
     await loaded;
     await send("document:open-buffer", { fileName: /\.docx$/i.test(filename || "") ? filename : (filename || "\u6587\u4E66") + ".docx", buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false });
@@ -2905,7 +2905,10 @@ function DocsPage({ onAskAgent } = {}) {
   const [compliance, setCompliance] = useState({ method: "hiring-review", steps: {}, unverified_jurisdictions: "", manifest: null });
   const [downloadAs, setDownloadAs] = useState("");
   const [serviceProposals, setServiceProposals] = useState([]), [htmlPreview, setHtmlPreview] = useState(null);
-  const assetBase = new URL("dsh/docs/", document.baseURI).href;
+  const [structuralItems, setStructuralItems] = useState([]);
+  const [compare, setCompare] = useState({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
+  const compareInput = useRef(), compareWorker = useRef(null);
+  const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
     if (alive.current) setDocuments(result.documents || result.items || []);
@@ -3041,6 +3044,69 @@ function DocsPage({ onAskAgent } = {}) {
     const result = await api("review-deliveries/compliance-manifest?review_id=" + encodeURIComponent(documentRef.current.id));
     if (alive.current) setCompliance((state) => ({ ...state, manifest: result }));
   });
+  const refreshStructural = async () => {
+    if (!documentRef.current) return;
+    const result = await api("structural-list?documentId=" + encodeURIComponent(documentRef.current.id));
+    if (alive.current) setStructuralItems(result.items || []);
+  };
+  const applyStructural = (row) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const result = await api("structural-apply", { proposalId: row.id, expectedRevision: documentRef.current.revision });
+    await refreshStructural();
+    if (alive.current) setNotice(result.status === "applied" ? "\u7ED3\u6784\u63D0\u6848\u5DF2\u6309\u539F\u751F\u4FEE\u8BA2\u5199\u5165 \xB7 \u7248\u672C r" + result.revision + "\uFF0C\u63A5\u53D7/\u62D2\u7EDD\u8BF7\u5728\u4E0B\u65B9\u51B3\u5B9A" : result.status === "native_operation" ? "\u8BE5\u6BB5\u8DDD\u76EE\u6807\u8D70 OnlyOffice \u539F\u751F typed \u4FEE\u8BA2\uFF08\u7531\u7F16\u8F91\u5668\u9762\u6267\u884C\uFF09" : "\u7ED3\u6784\u63D0\u6848\u72B6\u6001\uFF1A" + result.status);
+  });
+  const decideStructural = (row, action) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const result = await api("structural-decide", { proposalId: row.id, expectedRevision: documentRef.current.revision, action });
+    await refreshStructural();
+    if (alive.current) setNotice("\u5DF2" + (action === "accept" ? "\u63A5\u53D7" : "\u62D2\u7EDD") + "\u7ED3\u6784\u63D0\u6848 \xB7 \u7248\u672C r" + result.revision);
+  });
+  const cancelCompare = () => {
+    try {
+      compareWorker.current?.terminate();
+    } catch {
+    }
+    compareWorker.current = null;
+    if (alive.current) setCompare((state) => ({ ...state, running: false, notice: "\u6BD4\u8F83\u5DF2\u53D6\u6D88\uFF0C\u65E0\u7ED3\u679C\u4FDD\u7559" }));
+  };
+  const runCompare = (file) => act(async () => {
+    const entry = documentRef.current;
+    if (!entry) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (dirtyRef.current) await save();
+    const base = await fetchDocxOpen(entry.id, entry.revision);
+    if (alive.current) setCompare((state) => ({ ...state, running: true, otherName: file.name, documentTitle: entry.title, baseRevision: base.revision, currentRevision: entry.revision, preview: null, notice: "", limitation: "\u8986\u76D6\u8303\u56F4\uFF1A\u6B63\u6587/\u9875\u7709\u811A/\u811A\u6CE8\u5C3E\u6CE8\u7684 Word \u539F\u751F\u4FEE\u8BA2\uFF1B\u4EC5\u683C\u5F0F\u5DEE\u5F02\u6216\u5E26\u65E2\u6709\u4FEE\u8BA2\u7684\u8F93\u5165\uFF0C\u7ED3\u679C\u53EA\u53CD\u6620\u6587\u5B57\u4E0E\u4FEE\u8BA2\u9762\uFF0C\u4E0D\u5192\u79F0\u683C\u5F0F\u6BD4\u8F83\u3002" }));
+    try {
+      const worker = await createWorkerDocxodus({ wasmBasePath: new URL("vendor/docxodus/dist/wasm/", assetBase2).href, requestTimeoutMs: 18e4 });
+      compareWorker.current = worker;
+      const redline = await worker.compareDocuments(fromBase64(base.contentBase64), new Uint8Array(await file.arrayBuffer()), { authorName: "juscite" });
+      const revisions = await worker.getRevisions(redline);
+      worker.terminate();
+      if (!compareWorker.current || compareWorker.current !== worker) return;
+      compareWorker.current = null;
+      if (alive.current) setCompare((state) => ({ ...state, running: false, preview: { revisions, redlineBase64: toBase64(redline) }, currentRevision: documentRef.current?.revision ?? base.revision }));
+    } catch (failure) {
+      cancelCompare();
+      throw failure;
+    }
+  });
+  const compareReference = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (dirtyRef.current) await save();
+    compareInput.current.click();
+  });
+  const saveCompareResult = (openAfter) => act(async () => {
+    if (!compare.preview || !documentRef.current) throw new Error("\u5148\u6BD4\u8F83\u518D\u53E6\u5B58");
+    if (documentRef.current.revision !== compare.currentRevision) throw new Error("\u5F53\u524D\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u9884\u89C8\u4F5C\u5E9F\u2014\u2014\u8BF7\u91CD\u65B0\u6BD4\u8F83");
+    const result = await api("compare", {
+      documentId: documentRef.current.id,
+      baseRevision: compare.baseRevision,
+      otherName: compare.otherName,
+      otherBytes: compare.preview.redlineBase64
+    });
+    await refresh();
+    if (openAfter) await open(result.result.documentId, true);
+    if (alive.current) setNotice("\u6BD4\u8F83\u7EA2\u7EBF\u5DF2\u53E6\u5B58\u4E3A\u65B0\u6587\u4E66 " + result.result.documentId + "\uFF08\u4E24\u4EFD\u8F93\u5165\u672A\u6539\u52A8\uFF09");
+  });
   async function save() {
     if (!editor.current || !documentRef.current) return;
     if (savePromise.current) return savePromise.current;
@@ -3085,7 +3151,7 @@ function DocsPage({ onAskAgent } = {}) {
       toolbar: toolbar.current,
       bytes: fromBase64(result.contentBase64),
       filename: result.document.title,
-      assetBase,
+      assetBase: assetBase2,
       onChange: changed,
       onChanges: (value) => {
         if (alive.current) setNative([...value.items]);
@@ -3160,6 +3226,10 @@ function DocsPage({ onAskAgent } = {}) {
       refreshStaged().catch(() => {
       });
     }, 2e3);
+    const structuralPoll = setInterval(() => {
+      refreshStructural().catch(() => {
+      });
+    }, 2e3);
     const ocrPoll = setInterval(() => {
       for (const id of [...runningOcr.current]) {
         api("ocr/status?id=" + encodeURIComponent(id)).then((result) => {
@@ -3193,10 +3263,12 @@ function DocsPage({ onAskAgent } = {}) {
       alive.current = false;
       clearInterval(poll);
       clearInterval(stagePoll);
+      clearInterval(structuralPoll);
       clearInterval(ocrPoll);
       clearInterval(autosave);
       window.removeEventListener("blur", blur);
       window.removeEventListener("beforeunload", beforeUnload);
+      cancelCompare();
       invalidateDocxBytesCache(documentRef.current?.id);
       editor.current?.destroy();
     };
@@ -3420,9 +3492,15 @@ function DocsPage({ onAskAgent } = {}) {
           anchor.click();
           setTimeout(() => URL.revokeObjectURL(url), 1e3);
         }), { disabled: busy || !current }),
-        button("\u5BFC\u51FA PDF", () => exportPdf(), { disabled: busy || !current })
+        button("\u5BFC\u51FA PDF", () => exportPdf(), { disabled: busy || !current }),
+        button("\u5BF9\u6BD4\u53C2\u8003\u7248\u672C", () => act(compareReference), { disabled: busy || !current })
       )
     ),
+    h("input", { type: "file", accept: ".docx", ref: compareInput, hidden: true, onChange: (event) => {
+      const file = event.target.files[0];
+      if (file) runCompare(file);
+      event.target.value = "";
+    } }),
     h("input", { type: "file", accept: ".doc,.docx", ref: fileInput, hidden: true, onChange: (event) => {
       const file = event.target.files[0];
       if (file) act(async () => {
@@ -3729,6 +3807,9 @@ function DocsPage({ onAskAgent } = {}) {
             if (alive.current) setNotice("\u5DF2\u62D2\u7EDD\u63D0\u6848 \xB7 " + result.proposal.id);
           })
         }),
+        // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
+        renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: (row) => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
+        renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
         h("h2", null, "\u4FEE\u8BA2\u5BA1\u9605 ", h("span", null, reviewRows.length)),
         h("p", { className: "jd-muted" }, "Agent \u7684\u4FEE\u6539\u4EE5\u539F\u751F Word \u4FEE\u8BA2\u5199\u5165\uFF0C\u4FDD\u5B58\u540E\u4ECD\u53EF\u5728 Word \u4E2D\u5BA1\u9605\u3002"),
         proposals.filter((row) => row.status === "pending" || row.revision > (current?.revision || 0)).map((row) => h("article", { key: row.id, className: "jd-change" }, h("strong", null, row.author || "Agent"), h("span", null, " \xB7 \u7B49\u5F85\u8F7D\u5165\u6700\u65B0\u7248\u672C"), h("small", null, "\u4FEE\u6539\u524D"), h("p", null, row.before), h("small", null, "\u4FEE\u6539\u540E"), h("p", null, row.after))),
@@ -3752,6 +3833,154 @@ async function importHtmlToSession({ html: html2, documentId, revision } = {}) {
     images: { localData, remoteHttps },
     note: "\u767D\u540D\u5355\u51C0\u5316\u901A\u8FC7\uFF08\u672C\u5730\u5904\u7406\u96F6\u7F51\u7EDC\uFF09\uFF1B\u53EA\u8FDB\u4FA7\u680F\u9884\u89C8\uFF0C\u672A\u5199\u539F\u4EF6\u2014\u2014\u63A5\u53D7\u540E\u7531 Agent \u6309\u540C\u4E00\u539F\u4EF6\u94FE\u5199\u4FEE\u8BA2\u3002"
   };
+}
+function createWorkerDocxodus({ wasmBasePath, signal, requestTimeoutMs = 12e4 } = {}) {
+  if (!wasmBasePath) throw new Error("\u7F3A\u5C11 docxodus wasm \u8D44\u6E90\u5730\u5740\uFF08wasmBasePath\uFF09");
+  const workerUrl = new URL("vendor/docxodus/dist/docxodus.worker.js", assetBase).href;
+  let sequence = 0, pending = /* @__PURE__ */ new Map(), worker;
+  const release = () => {
+    for (const request of pending.values()) {
+      clearTimeout(request.timeout);
+      request.reject(new Error("\u6BD4\u8F83\u5DF2\u53D6\u6D88"));
+    }
+    pending = /* @__PURE__ */ new Map();
+    try {
+      worker?.terminate();
+    } catch {
+    }
+    worker = null;
+  };
+  if (signal) signal.addEventListener("abort", release, { once: true });
+  const call = (type, payload = {}) => new Promise((resolve, reject) => {
+    if (!worker) throw new Error("\u6BD4\u8F83 worker \u5DF2\u7EC8\u6B62");
+    const id = "juscite-compare-" + ++sequence;
+    const timeout = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("Docxodus \u64CD\u4F5C\u8D85\u65F6\uFF1A" + type));
+    }, requestTimeoutMs);
+    pending.set(id, { resolve, reject, timeout });
+    worker.postMessage({ id, type, ...payload });
+  });
+  const onMessage = (event) => {
+    const { id, type, success, error } = event.data || {};
+    if (type === "ready") return;
+    const request = pending.get(id);
+    if (!request) return;
+    clearTimeout(request.timeout);
+    pending.delete(id);
+    if (success === false) request.reject(new Error(error || "Docxodus \u64CD\u4F5C\u5931\u8D25\uFF1A" + type));
+    else request.resolve(event.data);
+  };
+  return (async () => {
+    worker = new Worker(workerUrl, { type: "module" });
+    worker.addEventListener("message", onMessage);
+    worker.addEventListener("error", (event) => {
+      const first = pending.values().next();
+      if (!first.done) {
+        release();
+        first.value.reject(new Error(event.message || "Docxodus worker \u52A0\u8F7D\u5931\u8D25"));
+      }
+    });
+    await new Promise((resolve, reject) => {
+      const readyTimeout = setTimeout(() => reject(new Error("Docxodus worker \u672A\u80FD\u5728\u8D85\u65F6\u5185\u5C31\u7EEA")), requestTimeoutMs);
+      const onReady = (event) => {
+        if (event.data?.type === "ready") {
+          clearTimeout(readyTimeout);
+          worker.removeEventListener("message", onReady);
+          resolve();
+        }
+      };
+      worker.addEventListener("message", onReady);
+    });
+    await call("init", { wasmBasePath });
+    return {
+      compareDocuments: (left, right, options) => call("compareDocuments", { originalBytes: left, modifiedBytes: right, options }).then((result) => result.documentBytes),
+      getRevisions: (bytes) => call("getRevisions", { documentBytes: bytes }).then((result) => result.revisions || []),
+      terminate: release
+    };
+  })();
+}
+function renderComparePanel({ busy, hasCurrent, compare, onCompare, onSaveResult, onOpenResult, onCancelCompare }) {
+  const invalidated = compare.preview && compare.baseRevision !== null && compare.currentRevision !== compare.baseRevision;
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u53CC\u7248\u672C\u6BD4\u8F83" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u53CC\u7248\u672C\u6BD4\u8F83\uFF08\u7EA2\u7EBF\uFF09"),
+      h("p", { className: "jd-muted" }, "\u5F53\u524D\u5DF2\u4FDD\u5B58\u7A3F\u4E3A\u57FA\u51C6\uFF0C\u672C\u5730\u9009\u53C2\u8003 DOCX\uFF1BDocxodus \u5F15\u64CE\u672C\u5730\u751F\u6210\u771F\u5B9E Word \u7EA2\u7EBF\uFF08\u63D2\u5165/\u5220\u9664/\u79FB\u52A8\uFF09\uFF0C\u4E0D\u505A\u7F51\u7EDC\u4E0A\u4F20\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: busy || !hasCurrent || compare.running, onClick: () => onCompare() }, "\u5BF9\u6BD4\u53C2\u8003\u7248\u672C"),
+        compare.running && h("button", { type: "button", onClick: () => onCancelCompare() }, "\u53D6\u6D88\u6BD4\u8F83")
+      )
+    ),
+    (compare.baseRevision !== null || compare.otherName) && h(
+      "p",
+      { className: "jd-muted" },
+      "\u65B9\u5411\uFF1A\u5F53\u524D\u7A3F \u2194 \u53C2\u8003\u7A3F \xB7 \u57FA\u51C6\uFF1A" + (compare.documentTitle || "\u5F53\u524D\u7A3F") + "@V" + compare.baseRevision + " \xB7 \u53C2\u8003\uFF1A" + (compare.otherName || "\u2014")
+    ),
+    compare.running && h("p", { className: "jd-muted", role: "status" }, "Docxodus \u6BD4\u8F83\u8FD0\u884C\u4E2D\uFF08\u9996\u6B21\u8FD0\u884C\u9700\u52A0\u8F7D\u672C\u5730 WASM\uFF0C\u53EF\u80FD\u9700\u8981\u6570\u5341\u79D2\uFF09\u2026"),
+    compare.limitation && h("p", { className: "jd-muted" }, compare.limitation),
+    invalidated && h("p", { className: "jd-error", role: "alert" }, "\u5F53\u524D\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u6BD4\u8F83\u9884\u89C8\u4F5C\u5E9F\u2014\u2014\u8BF7\u91CD\u65B0\u6BD4\u8F83\u540E\u518D\u53E6\u5B58\u3002"),
+    compare.preview && !invalidated && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u9884\u89C8\u4FEE\u8BA2 " + compare.preview.revisions.length + " \u6761\uFF08\u4E0E\u5BFC\u51FA/\u53E6\u5B58\u4E3A\u540C\u4E00\u5B57\u8282\uFF09"),
+      compare.preview.revisions.slice(0, 50).map((row, index) => h(
+        "p",
+        { className: "jd-muted", key: index },
+        (row.author ? row.author + " \xB7 " : "") + (row.type || row.revisionType || "revision") + "\uFF1A" + String(row.text || "").slice(0, 120)
+      )),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: busy, onClick: () => onSaveResult() }, "\u53E6\u5B58\u4E3A\u6BD4\u8F83\u7ED3\u679C"),
+        h("button", { type: "button", disabled: busy, onClick: () => onOpenResult() }, "\u4EE5\u65B0\u6587\u4E66\u6253\u5F00")
+      )
+    ),
+    compare.notice && h("p", { className: "jd-muted", role: "status" }, compare.notice)
+  );
+}
+function renderStructuralPanel({ busy, hasCurrent, items, onApply, onDecide }) {
+  const kindLabel = (row) => ({ paragraph_insert: "\u6BB5\u843D\u63D2\u5165", table_row_insert: "\u8868\u884C\u63D2\u5165", table_row_delete: "\u8868\u884C\u5220\u9664", paragraph_spacing_after: "\u6BB5\u8DDD\u8C03\u6574" })[row.kind] || row.kind;
+  const targetText = (row) => {
+    const target = row.view?.target || {};
+    if (row.kind === "paragraph_insert") return "\u7B2C " + (target.body_paragraph_number || "?") + " \u6BB5" + (target.text ? "\u300C" + String(target.text).slice(0, 40) + "\u300D" + (row.operation?.position ? " " + row.operation.position : "") : "");
+    if (row.kind === "table_row_insert" || row.kind === "table_row_delete") return "\u8868 " + target.table + " \u7B2C " + target.row + " \u884C\uFF08" + (target.columns || (target.cells || []).length || "?") + " \u5217\uFF09" + (row.kind === "table_row_delete" && target.cells ? " \xB7 \u539F cells \u5DF2\u51BB\u7ED3\u6838\u5BF9" : "");
+    if (row.kind === "paragraph_spacing_after") return "\u6BB5\u300C" + String(target.text || row.operation?.paragraphText || "").slice(0, 30) + "\u300D\u6BB5\u540E\u8DDD " + (row.operation?.spacingAfterPoints ?? "?") + "pt\uFF08\u73B0 " + (target.directAfter?.kind === "twips" ? Number(target.directAfter.raw) / 20 + "pt" : target.directAfter?.kind || "\u9ED8\u8BA4") + "\uFF09";
+    return row.kind;
+  };
+  const statusLabel = { prepared: "\u5F85\u5E94\u7528", applied: "\u5DF2\u5199\u5165\u4FEE\u8BA2\uFF08\u5F85\u51B3\u5B9A\uFF09", accepted: "\u5DF2\u63A5\u53D7", rejected: "\u5DF2\u62D2\u7EDD", stale: "\u5DF2\u8FC7\u671F" };
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u7ED3\u6784\u63D0\u6848" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u7ED3\u6784\u63D0\u6848 ", h("span", null, items.length)),
+      h("p", { className: "jd-muted" }, "\u6BB5\u843D\u63D2\u5165/\u8868\u884C\u589E\u5220/\u6BB5\u8DDD\u8C03\u6574\u4EE5\u539F\u751F Word \u4FEE\u8BA2\u6210\u7EC4\u5199\u5165\uFF1B\u7ED3\u6784\u5361\u5E26\u76EE\u6807\u4F4D\u7F6E\u4E0E\u539F cells/\u6BB5\u8DDD\uFF0C\u4E0E\u4EC5\u6587\u672C\u5361\u533A\u5206\u3002")
+    ),
+    !hasCurrent && h("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u6587\u4E66\u3002"),
+    !items.length && h("p", { className: "jd-muted" }, "\u5F53\u524D\u6587\u4E66\u6CA1\u6709\u7ED3\u6784\u63D0\u6848\uFF08Agent \u51C6\u5907\u540E\u51FA\u73B0\u5728\u8FD9\u91CC\uFF09\u3002"),
+    items.map((row) => h(
+      "article",
+      { className: "jd-change", key: row.id, "data-proposal-id": row.id, "data-kind": row.kind },
+      h("div", { className: "jd-change-meta" }, h("strong", null, kindLabel(row) + " \xB7 " + (row.author || "Agent")), h("span", null, statusLabel[row.status] || row.status + " \xB7 \u57FA\u51C6 r" + row.baseRevision)),
+      h("p", { className: "jd-muted" }, "\u76EE\u6807\uFF1A" + targetText(row)),
+      h("p", { className: "jd-muted" }, "\u7406\u7531\uFF1A" + (row.reason || "")),
+      row.operation?.nativeOperation && h("p", { className: "jd-notice" }, "\u8BE5\u76EE\u6807\u8D70 OnlyOffice \u539F\u751F typed \u4FEE\u8BA2\uFF08SetSpacingAfter\uFF09\uFF0C\u7531\u7F16\u8F91\u5668\u9762\u6267\u884C\u4FDD\u5B58\uFF1B\u6B64\u5361\u4E0D\u5199 OOXML \u5E03\u5C40\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        row.status === "prepared" && h("button", { type: "button", disabled: busy || !!row.operation?.nativeOperation, onClick: () => onApply(row) }, "\u5E94\u7528"),
+        row.status === "applied" && h("button", { type: "button", disabled: busy, onClick: () => onDecide(row, "accept") }, "\u63A5\u53D7"),
+        row.status === "applied" && h("button", { type: "button", disabled: busy, onClick: () => onDecide(row, "reject") }, "\u62D2\u7EDD")
+      )
+    ))
+  );
 }
 function renderProposalsPanel({ proposals, nativeRows, onAccept, onReject, busy } = {}) {
   const pending = (proposals || []).filter((row) => row.status === "pending" || row.status === "recheck");

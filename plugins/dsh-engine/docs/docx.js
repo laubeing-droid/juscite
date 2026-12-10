@@ -190,9 +190,12 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       items: rows.map(row => ({ id: String(row.seq), document_id: row.document_id, revision: row.revision, kind: row.kind,
         status: row.status, pdf_path: row.pdf_path, error: row.error, engine: row.engine, created_at: row.created_at })) }
   }
-  const save = input => {
+  // P03-W02：save 增加可选 exec（取消面）——decode 之后、入事务之前检查
+  // exec.signal.aborted，已取消则不写库，抛 docsStatus 499 具名错误。
+  const save = (input, exec = {}) => {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) fail('保存需要读取时的文书版本')
     const bytes = decode(input.contentBase64), path = writeBlob(bytes)
+    if (exec.signal?.aborted) { unlinkSync(path); fail('保存已取消（未写入任何内容）', 499) }
     try {
       return transaction(() => {
         let previous = documentOf(input.documentId)
@@ -427,7 +430,7 @@ export function mountDocx(ctx, options) {
   // P01-W12：import 改 async（.doc 工作副本转换），路由面随 /docx/decide 同款加 await。
   apiRoute('/docx/import', ['POST'], async request => json(await service.import(await request.json())))
   apiRoute('/docx/open', ['GET'], async request => json(service.open(input(request))))
-  apiRoute('/docx/save', ['POST'], async request => json(service.save(await request.json())))
+  apiRoute('/docx/save', ['POST'], async request => json(service.save(await request.json(), { signal: request.signal })))
   apiRoute('/docx/changes', ['GET'], async request => json(service.changes(input(request))))
   apiRoute('/docx/changes/ack', ['POST'], async request => json(service.ack(await request.json())))
   apiRoute('/docx/decide', ['POST'], async request => json(await service.decide(await request.json())))

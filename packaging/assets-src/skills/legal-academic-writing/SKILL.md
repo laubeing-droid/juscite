@@ -331,3 +331,48 @@ python citation/scripts/docx_parser.py <论文.docx> -o footnotes.json
 - `citation/scripts/docx_parser.py`：脚注提取；
 - `citation/scripts/docx_revisor.py`：修订模式修改；
 - `citation/scripts/citation_checker.py`：引注分类辅助。
+
+---
+
+# 7. 结构修订与复杂对象
+
+对 DOCX 的结构性修改分两条路，先分清对象再动手：
+
+## 普通结构目标走 structural-proposals 服务
+
+段落插入、表行插入、表行删除、段后距调整这四类「普通结构目标」不直接改 OOXML，
+走 docs 的结构提案服务（`structural-targets` → `structural-prepare` →
+`structural-apply` → `structural-decide`），底层是 structural-leaf.mjs 的 12 个
+原函数（照搬 redline，不要另写第二套 OOXML 布局代码）：
+
+- 段落插入：`paragraphInsertionTargets` / `authorParagraphInsertionReview` /
+  `resolveParagraphInsertionReview`
+- 表行插入：`docxTableRowInsertionTargets` / `authorDocxTableRowReview` /
+  `resolveDocxTableRowReview`
+- 表行删除：`docxTableRowDeletionTargets` / `authorDocxTableRowDeletionReview` /
+  `resolveDocxTableRowDeletionReview`
+- 段后距：`inspectExactParagraphSpacing` / `authorExactParagraphSpacingReview` /
+  `resolveExactParagraphSpacingReview`
+
+边界（照原算法，不要绕）：
+- 只处理目标命中的普通结构；原算法不支持的（受保护文档、嵌套表、跨注释范围、
+  合并 cell、非 1/20pt 段距值、已有目标格式修订、未知 grid 级联）会具名拒绝，
+  原样把 reason 报给用户，不要假 ok、不要手工补 XML。
+- 段距目标若因 grid/stylesWithEffects 或空属性不可达（unresolved_spacing /
+  unsupported_empty_properties），提案会转 OnlyOffice 原生 typed 分支
+  （`ApiParagraph.SetSpacingAfter(afterTwips,false)`）由编辑器面执行；
+  不要在服务端重写 OOXML 布局。
+- 复杂对象（图表/公式/文本框）的自动改动不走本服务：走既有 OnlyOffice typed
+  操作 + 保旧修订 compare 分支（ENG-DOCX-NATIVE 面），不要拿本服务硬改复杂对象。
+- 作者身份用当前真实 Agent/律师身份；接受删除段后的空段、与既有他人修订共存
+  是原算法已处理的两类边界——拒绝路径会逐字节恢复原源，接受路径只保留目标
+  修订；禁止「全 accept 旧修订后覆盖原件」冒充清洁稿。
+
+## 独立脚注脚本沿既有解释器路径
+
+独立脚注脚本（`scripts/insert_true_legal_footnotes.py` 等）继续沿现
+documentSkill 解释器的解析/打包路径执行：
+
+- 解释器 Python 用 `JUSCITE_OFFICE_PYTHON` 的实际受管值；Windows 环境不探测
+  Mac 固定的 `bin/python3`。
+- 不要求用户或模型在正式安装态执行 pip；依赖缺失时具名报告，不静默换链。

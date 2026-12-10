@@ -65,6 +65,8 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 import { registerDocTools, documentSkillExecute } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
+import { createStructuralProposalService } from './structural-proposals.js'
+import { createComparisonService } from './comparison.js'
 // P02-W10 U0142：doc-bridge plugins/office/docx.js 有界原校验原函数（validateDocx）；
 // U0070：提案去重服务（anchor+kind pending 幂等；变 base_revision 重核）。
 import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
@@ -2486,6 +2488,17 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P03-W02：结构修订提案面与双版本真实比较面（接线位=mountDocx 之后；json
+  // 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板；不放 R）。取消沿
+  // 现边界：route 传 request.signal，服务在入事务前检查。
+  const structural = createStructuralProposalService({ db, docs, docx: docxService })
+  const comparison = createComparisonService({ db, docx: docxService })
+  apiRoute('/structural-targets', ['POST'], async request => json(await structural.targets(await request.json())))
+  apiRoute('/structural-prepare', ['POST'], async request => json(await structural.prepare(await request.json(), { signal: request.signal })))
+  apiRoute('/structural-apply', ['POST'], async request => json(await structural.apply(await request.json(), { signal: request.signal })))
+  apiRoute('/structural-decide', ['POST'], async request => json(await structural.decide(await request.json(), { signal: request.signal })))
+  apiRoute('/structural-list', ['GET'], async request => json(structural.list(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/compare', ['POST'], async request => json(await comparison.compare(await request.json(), { signal: request.signal })))
   // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
   // translateSegments 具名 503 translation_session_unavailable，fail closed）。
   mountTranslation(ctx, { db, docx: docxService, apiRoute, json })
