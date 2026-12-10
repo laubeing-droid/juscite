@@ -2149,3 +2149,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   - client-source.js：新增 QuickActionsPanel 组件与新挂载点 skills-quick-actions（owner props 的宿主 onAskAgent 发既有对话；需材料动作经现 docs 文档列表拿稳定 document_id/revision）；同一 build-dsh-client factory 重建 client.js，不加第二 React/新加载器。
 - **保原 DOCX ZIP 测试与引用检查**：`plugins/dsh-engine/skills/test/assets.test.js`（P01-W57 转写的 workflow_validation 语义）6/6 通过（2026-12-10 实跑）。
 - 探针：`probes/absorb-P02.suite.mjs` 末尾 P02-W56 段（三隔离 rig：skills=动作 CRUD/权限/资产校验/德国目录、calc=中国期限计算、docs=模板试填重开；+esbuild 直调 client-source 编译断言）。
+
+## 内置脱敏引擎（P10-W60，2026-12-10）
+
+- 来源 LegalTech CC（MIT，快照 juscite-LegalTechCC-261206-v1.4.1 的 `_support/tool` 目录，整目录 12 件原样，改动只在 `python/lcc_bridge.py` 这个新文件里）；落点 `packaging/assets-src/anonymizer-runtime/python/lcc`；适配层（`python/lcc_bridge.py` 桥与 `packages/engine/` Node CLI/lib）是本产品新写。许可义务件：`python/lcc/LICENSE.txt`（快照 LICENSE 全文，SHA-256 逐位同原件）与 `python/lcc/SOURCE.md`（来源登记）。

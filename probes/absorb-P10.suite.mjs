@@ -417,3 +417,186 @@ section('P10-W06', '本机服务面加固：IPC 发送方核验、HTTP 安全头
     try { rmSync(root, { recursive: true, force: true }); } catch { /* disposable */ }
   }
 });
+
+// P10-W60（2026-12-10）：内置脱敏引擎底座（LegalTech CC 原件＋Python 桥＋Node CLI＋产品接线）。
+// 不挂插件、不起 rig：直接子进程驱动内置引擎 CLI（Office Python 跑 Python 桥）＋
+// HTTP 驱动复核面板（GET /m/<sid> 取 csrf-token 后 POST /api/apply/<sid>，与面板
+// 「应用脱敏」按钮同链）＋产品侧 privacy-rules.js 校验入口与 privacyEngineReadiness。
+// 主审改口二（2026-12-10）：--builtin 打包（第五节动作 8）顺延至 P10-W62，本段不含其断言。
+section('P10-W60', '内置脱敏引擎底座：doctor/rules 四负例/review 全链/shutdown/restore/batch/校验入口/readiness', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawn, spawnSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFileSync, rmSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const LCA = join(repo, 'packaging/assets-src/anonymizer-runtime/packages/engine/dist/cli/lca.js');
+  const PYTHON = join(repo, 'packaging/assets-src/office-runtime/python/python.exe');
+  const ENGINE_ROOT = join(repo, 'packaging/assets-src/anonymizer-runtime');
+  const PRIVACY_RULES = join(repo, 'plugins/dsh-engine/workspace/privacy-rules.js');
+  const out = join(repo, 'probes/out/p10-w60-suite');
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(join(out, 'vault'), { recursive: true });
+  const run = (args, opts = {}) => spawnSync(process.execPath, [LCA, ...args], { encoding: 'utf8', timeout: 180000, env: { ...process.env, JUSCITE_PYTHON: PYTHON, LCA_VAULT_ROOT: join(out, 'vault'), ...(opts.env || {}) }, ...opts });
+
+  // —— 合成材料：合同 docx（四段版，识别占位符形状已实证）/ 回函 txt / 规则库（全合成，无真实数据）
+  const { createRequire } = await import('node:module');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>委托代理合同</w:t></w:r></w:p><w:p><w:r><w:t>甲方（委托人）：星辰科技（厦门）股份有限公司（以下简称"星辰科技"），联系人电话 13905921234，证件号 350203198811124567。</w:t></w:r></w:p><w:p><w:r><w:t>乙方收款账户：开户行厦门银行湖滨支行，账号 6222 0214 0600 1234567。</w:t></w:r></w:p><w:p><w:r><w:t>本合同争议解决适用《中华人民共和国民法典》合同编相关规定。</w:t></w:r></w:p></w:body></w:document>');
+  const contract = join(out, '合同.docx');
+  writeFileSync(contract, await zip.generateAsync({ type: 'nodebuffer' }));
+  writeFileSync(join(out, '回函.txt'), '贵方材料已收：[组织机构名称#1]（简称[组织机构名称#1]）经办人证件为[身份证号#1]；另[电话号码#9]待补。\n', { encoding: 'utf8' });
+  const rulesFile = join(out, 'rules.json');
+  const legalChange = { revision: 0, add: [{ id: 'r_phone', label: '手机号', pattern: '1[3-9][0-9]{9}', enabled: true, scope: 'global', track: 'entity' }], blacklist: { add: ['13800138000'] }, whitelist: { add: ['110101199003070011'] } };
+
+  // ① doctor：schemaVersion/engine.mode/缺 pdfplumber pypdf 只进 missing
+  {
+    const r = run(['doctor']);
+    assert.equal(r.status, 0, 'doctor 退出 0');
+    const report = JSON.parse(r.stdout);
+    assert.equal(report.schemaVersion, 'doctor-report-v0');
+    assert.equal(report.engine.mode, 'offline-rules');
+    assert.deepEqual(report.missing.filter(m => m === 'pdfplumber' || m === 'pypdf'), ['pdfplumber', 'pypdf']);
+    assert.equal(report.nerModel.integrity, 'rules-only');
+  }
+
+  // ② rules apply/list/重放/非法正则/revision 冲突
+  {
+    const ok = run(['rules', 'apply', '--rules', rulesFile], { input: JSON.stringify(legalChange) });
+    assert.equal(ok.status, 0, 'rules apply 退出 0');
+    const listed = JSON.parse(run(['rules', 'list', '--rules', rulesFile]).stdout);
+    assert.equal(listed.schemaVersion, 'custom-rules-v1');
+    assert.equal(listed.revision, 1);
+    assert.equal(listed.rules[0].id, 'r_phone');
+    assert.deepEqual(listed.blacklist, ['13800138000']);
+    assert.deepEqual(listed.whitelist, ['110101199003070011']);
+    const replay = run(['rules', 'apply', '--rules', rulesFile], { input: JSON.stringify(legalChange) });
+    assert.equal(replay.status, 1);
+    assert.equal(replay.stderr.trim(), 'rules_revision_conflict');
+    const badPattern = run(['rules', 'apply', '--rules', rulesFile], { input: JSON.stringify({ revision: 1, add: [{ id: 'r_bad', label: '坏正则', pattern: '[unclosed', enabled: true }] }) });
+    assert.equal(badPattern.status, 1);
+    assert.equal(badPattern.stderr.trim(), 'rules_bad_pattern');
+    const badRevision = run(['rules', 'apply', '--rules', rulesFile], { input: JSON.stringify({ revision: 99, add: [] }) });
+    assert.equal(badRevision.status, 1);
+    assert.equal(badRevision.stderr.trim(), 'rules_revision_conflict');
+  }
+
+  // ③ review 全链：面板地址实时回放、/api/state 契约、keep、应用脱敏（HTTP 等价驱动面板按钮）、产物与 kept 保留、端口释放
+  {
+    const vault = join(out, 'vault');
+    const child = spawn(process.execPath, [LCA, 'review', '--matter', 't1', '--in', contract, '--out', join(out, 'sanitized.docx'), '--rules', rulesFile], { encoding: 'utf8', env: { ...process.env, JUSCITE_PYTHON: PYTHON, LCA_VAULT_ROOT: vault } });
+    let stdoutAll = '', panelLine = '';
+    child.stdout.on('data', chunk => { stdoutAll += String(chunk); if (!panelLine) { const m = stdoutAll.match(/review panel: (http:\/\/127\.0\.0\.1:\d+\/m\/[^\s?]+)\r?\n/); if (m) panelLine = m[1]; } });
+    for (let i = 0; i < 120 && !panelLine; i++) await new Promise(r => setTimeout(r, 500));
+    assert.ok(panelLine, 'stdout 实时回放出 review panel 地址（无问号）');
+    const origin = panelLine.match(/^http:\/\/127\.0\.0\.1:\d+/)[0];
+    const api = path => panelLine.replace(/\/m\/[^/]+$/, path);
+    const state = await (await fetch(api('/api/state'))).json();
+    assert.equal(state.schemaVersion, 'review-state-v0');
+    assert.equal(state.matterId, 't1');
+    assert.equal(typeof state.text, 'string');
+    assert.equal(Array.isArray(state.spans), true);
+    assert.equal(Number.isInteger(state.eventCount), true);
+    const kept = await (await fetch(api('/api/decision'), { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ op: 'annotate', index: 0, action: 'keep' }) })).json();
+    assert.equal(kept.spans[0].keep, true);
+    const page = await (await fetch(panelLine)).text();
+    const token = page.match(/csrf-token" content="([^"]+)"/)?.[1];
+    assert.ok(token, '复核页带 csrf-token');
+    const spans = kept.spans.filter(s => !s.keep);
+    const apply = await (await fetch(api('/api/apply/mt1'), { method: 'POST', headers: { 'content-type': 'application/json', origin, 'x-contract-token': token }, body: JSON.stringify({ enabled_types: [...new Set(spans.map(s => s.type))], items: spans.map(s => ({ type: s.type, offset: s.offset })) }) })).json();
+    assert.equal(apply.ok, true, '应用脱敏 ok');
+    const code = await new Promise(done => child.on('close', done));
+    assert.equal(code, 0, 'review 退出 0');
+    assert.ok(existsSync(join(out, 'sanitized.docx')), 'sanitized.docx 生成');
+    assert.ok(existsSync(join(out, 'sanitized.docx.mapping.json')), 'mapping 生成');
+    const port = panelLine.match(/:(\d+)/)[1];
+    let portBusy = false;
+    try { spawnSync('netstat', ['-ano'], { encoding: 'utf8' }).stdout.split('\n').forEach(line => { if (line.includes('LISTENING') && line.includes(':' + port + ' ')) portBusy = true; }); } catch {}
+    assert.equal(portBusy, false, 'review 退出后端口释放');
+    // 用 Office Python 读回脱敏稿核对 kept 保留
+    const check = spawnSync(PYTHON, ['-X', 'utf8', '-c', "import zipfile,re,sys;x=zipfile.ZipFile(sys.argv[1]);t=re.sub(r'<[^>]+>','',x.read('word/document.xml').decode('utf-8'));sys.stdout.write('kept='+str('13905921234' in t)+',idcard_out='+str('350203198811124567' not in t)+',law_kept='+str('《中华人民共和国民法典》' in t))", join(out, 'sanitized.docx')], { encoding: 'utf8' });
+    assert.equal(check.stdout, 'kept=True,idcard_out=True,law_kept=True', 'kept 处未替换、其余替换、法律名称保留');
+  }
+
+  // ④ review + /api/shutdown：退出非 0、脱敏产物缺席
+  {
+    const out2 = join(out, 'shutdown');
+    mkdirSync(out2, { recursive: true });
+    const child = spawn(process.execPath, [LCA, 'review', '--matter', 't2', '--in', contract, '--out', join(out2, 'sanitized2.docx'), '--rules', rulesFile], { encoding: 'utf8', env: { ...process.env, JUSCITE_PYTHON: PYTHON, LCA_VAULT_ROOT: join(out, 'vault') } });
+    let stdoutAll = '', panelLine = '';
+    child.stdout.on('data', chunk => { stdoutAll += String(chunk); if (!panelLine) { const m = stdoutAll.match(/review panel: (http:\/\/127\.0\.0\.1:\d+\/m\/[^\s?]+)\r?\n/); if (m) panelLine = m[1]; } });
+    for (let i = 0; i < 120 && !panelLine; i++) await new Promise(r => setTimeout(r, 500));
+    assert.ok(panelLine, '第二轮面板地址');
+    const shut = await (await fetch(panelLine.replace(/\/m\/[^/]+$/, '/api/shutdown'), { method: 'POST', headers: { 'x-lca-review': '1', origin: panelLine.match(/^http:\/\/127\.0\.0\.1:\d+/)[0] } })).json();
+    assert.equal(shut.ok, true);
+    const code = await new Promise(done => child.on('close', done));
+    assert.notEqual(code, 0, 'shutdown 后退出非 0');
+    assert.equal(existsSync(join(out2, 'sanitized2.docx')), false, '脱敏副本未生成');
+    assert.equal(existsSync(join(out2, 'sanitized2.docx.mapping.json')), false, '映射未生成');
+  }
+
+  // ⑤ restore：占位符按映射还原+leftover；--matter 路径如实断言（work 目录无 sanitized*.mapping.json 约定名时零还原、退出 0）
+  {
+    const work = join(out, 'textwork');
+    mkdirSync(work, { recursive: true });
+    copyFileSync(join(out, 'sanitized.docx.mapping.json'), join(work, 'sanitized.docx.mapping.json'));
+    const r = run(['restore', '--work', work, '--in', join(out, '回函.txt'), '--out', join(out, 'restored.txt')]);
+    assert.equal(r.status, 0, 'restore 退出 0');
+    const receipt = JSON.parse(r.stderr.trim().split('\n').find(l => l.includes('restore-receipt-v0')));
+    assert.equal(receipt.schemaVersion, 'restore-receipt-v0');
+    assert.equal(receipt.restored, 3);
+    assert.deepEqual(receipt.leftover, ['[电话号码#9]']);
+    const restored = readFileSync(join(out, 'restored.txt'), 'utf8');
+    assert.ok(restored.includes('星辰科技（厦门）股份有限公司（简称星辰科技）'), '同占位符按序还原全称/简称');
+    assert.ok(restored.includes('350203198811124567'), '证件号还原');
+    assert.ok(restored.includes('[电话号码#9]'), '映射外占位符原样保留');
+    const matterRun = run(['restore', '--matter', 't1', '--in', join(out, '回函.txt'), '--out', join(out, 'restored-matter.txt')]);
+    assert.equal(matterRun.status, 0, 'restore --matter 退出 0');
+    const matterReceipt = JSON.parse(matterRun.stderr.trim().split('\n').find(l => l.includes('restore-receipt-v0')));
+    assert.equal(matterReceipt.restored, 0, '--matter 路径 work 目录无 sanitized*.mapping.json 时零还原（如实记账）');
+  }
+
+  // ⑥ batch：各件七样产物、png skipped、退出码只反映 failed
+  {
+    const inDir = join(out, 'batchin'), outDir = join(out, 'batchout');
+    mkdirSync(inDir, { recursive: true });
+    copyFileSync(contract, join(inDir, '合同.docx'));
+    writeFileSync(join(inDir, '说明.txt'), '联系人电话 13799887766，证件 350203199901012345。', 'utf8');
+    writeFileSync(join(inDir, 'logo.png'), Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex'));
+    const r = run(['batch', '--in', inDir, '--out', outDir]);
+    assert.equal(r.status, 0, 'batch 退出 0（无 failed）');
+    const report = JSON.parse(r.stdout);
+    const png = report.results.find(item => item.file === 'logo.png');
+    assert.deepEqual([png.status, png.reason], ['skipped', 'unsupported_type']);
+    for (const name of ['合同', '说明']) {
+      const sourceName = name === '合同' ? '合同.docx' : '说明.txt';
+      const item = report.results.find(x => x.file === sourceName);
+      assert.equal(item.status, 'done', sourceName + ' done');
+      for (const suffix of ['.mapping.json', '.report.json', '.report.md', '.report.csv', '.report.html', '.selection.json']) assert.ok(existsSync(join(outDir, name + suffix)), name + suffix);
+      assert.ok(readdirSync(outDir).some(f => f.startsWith(name + '_脱敏')), name + ' 脱敏副本');
+    }
+    const sanitized = readFileSync(join(outDir, '说明_脱敏.txt'), 'utf8');
+    assert.ok(!sanitized.includes('13799887766'), 'batch 文本已脱敏');
+  }
+
+  // ⑦ 产品校验入口：合法 0 / 非法 rules_bad_pattern
+  {
+    const ok = spawnSync(process.execPath, [PRIVACY_RULES, '--privacy-rules-validate', ENGINE_ROOT], { encoding: 'utf8', input: JSON.stringify({ rules: [{ id: 'r_ok', label: 'ok', pattern: '1[3-9][0-9]{9}', enabled: true }], blacklist: ['13800138000'], whitelist: ['110101199003070011'] }), timeout: 60000 });
+    assert.equal(ok.status, 0, '合法规则退出 0');
+    const bad = spawnSync(process.execPath, [PRIVACY_RULES, '--privacy-rules-validate', ENGINE_ROOT], { encoding: 'utf8', input: JSON.stringify({ rules: [{ id: 'r_bad', label: 'bad', pattern: '[unclosed', enabled: true }], blacklist: [], whitelist: [] }), timeout: 60000 });
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stderr.trim(), 'rules_bad_pattern');
+  }
+
+  // ⑧ 产品侧 privacyEngineReadiness：rules-only 引擎就绪
+  {
+    const { privacyEngineReadiness } = await import(pathToFileURL(PRIVACY_RULES).href);
+    const readiness = await privacyEngineReadiness({ anonymizerRoot: ENGINE_ROOT, vaultDir: join(out, 'vault') });
+    assert.equal(readiness.deliveryPrerequisitesAvailable, true);
+    assert.equal(readiness.reason, null);
+    assert.equal(readiness.modelOrigin, 'none');
+  }
+});

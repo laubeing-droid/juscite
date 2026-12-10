@@ -71,8 +71,9 @@ export async function privacyEngineReadiness(configuration){
  try{code=await new Promise((done,reject)=>{child.once('error',()=>reject(new PrivacyRulesError('privacy_engine_probe_unavailable',503)));child.once('close',done)})}finally{clearTimeout(timer)}
  let report;try{report=JSON.parse(output)}catch{throw new PrivacyRulesError('privacy_engine_probe_unavailable',503)}
  if(exceeded||report.schemaVersion!=='doctor-report-v0')throw new PrivacyRulesError('privacy_engine_probe_unavailable',503)
- const nerAvailable=code===0&&report.nerModel?.integrity==='ok',runtimeAvailable=report.ep?.onnxruntimeNode==='present'
- return{configured:true,nerAvailable,runtimeAvailable,deliveryPrerequisitesAvailable:nerAvailable&&runtimeAvailable,reason:!nerAvailable?'model_unavailable':!runtimeAvailable?'runtime_dependency_absent':null,modelOrigin:['master','vault','none'].includes(report.nerModel?.origin)?report.nerModel.origin:'unknown',readiness:'owner-doctor-only; actual-review-and-signature-still-required',manualReviewRequired:true}
+ const rulesOnly=code===0&&report.engine?.mode==='offline-rules'
+ const nerAvailable=rulesOnly||code===0&&report.nerModel?.integrity==='ok',runtimeAvailable=rulesOnly||report.ep?.onnxruntimeNode==='present'
+ return{configured:true,nerAvailable,runtimeAvailable,deliveryPrerequisitesAvailable:nerAvailable&&runtimeAvailable,reason:!nerAvailable?'model_unavailable':!runtimeAvailable?'runtime_dependency_absent':null,modelOrigin:rulesOnly?'none':['master','vault','none'].includes(report.nerModel?.origin)?report.nerModel.origin:'unknown',readiness:'owner-doctor-only; actual-review-and-signature-still-required',manualReviewRequired:true}
 }
 
 /** Exact public CLI validation primitives, isolated with stdin; no rule value is written to a validation cache. */
