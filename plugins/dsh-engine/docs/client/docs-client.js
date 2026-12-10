@@ -38,6 +38,35 @@
     for (let index = 0; index < bytes.length; index += 32768) text += String.fromCharCode(...bytes.subarray(index, index + 32768))
     return btoa(text)
   }
+  // P03-W13（A0167）：5 秒停顿保存计时器（response-schema AutoSaveManager 的 idle-debounce 行为
+  // 转写：输入重置计时；停满 idleMs 且 dirty 且无在途保存/操作时调用现 save()）。
+  // 与既有 30s 周期 autosave、blur 保存并联，同一 dirty/operation 条件；卸载 cancel。
+  // 保存失败或 409 时 error 由 onError 上升、dirtyRef 保持 true（本地字与提示不丢）。
+  function scheduleIdleSave({ isDirty, isBusy, save, idleMs = 5000, onError }) {
+    let timer = null
+    const arm = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        if (isDirty() && !isBusy()) Promise.resolve().then(save).catch(failure => { if (onError) onError(failure) })
+      }, idleMs)
+      if (timer && timer.unref) timer.unref()
+    }
+    return { reset: arm, cancel: () => { if (timer) { clearTimeout(timer); timer = null } } }
+  }
+  // P03-W13（A0178/A0535）：doc-bridge recovery UX——上次未保存外部编辑会话检测与
+  // 恢复/丢弃两钮。恢复只载已保存内容（重新打开当前版本；会话副本继续由服务端
+  // 观察器接管），不谎称回收未发送字节。状态/动作在 DocsPage，此处纯渲染
+  // （沿 renderCopyTemplateDialog 同款）。
+  function recoveryPane({ sessions, busy, onRecover, onDiscard }) {
+    return h('div', { className: 'jd-recovery', role: 'alert' },
+      h('strong', null, '上次的外部编辑会话未正常结束'),
+      h('p', null, '以下受管副本在上次退出时仍在编辑中。恢复只载入已保存回库的版本内容；副本里尚未回库的修改不会被伪装成已找回。'),
+      sessions.map(row => h('div', { className: 'jd-actions', key: row.id },
+        h('span', null, (row.copy_path || '').split(/[\\/]/).at(-1) + ' · 基线 r' + row.base_revision + (row.conflict ? ' · 有冲突待处理' : '')),
+        h('button', { type: 'button', disabled: busy, onClick: () => onRecover(row) }, '恢复'),
+        h('button', { type: 'button', disabled: busy, onClick: () => onDiscard(row) }, '丢弃副本'))))
+  }
   function groupAgentChanges(native, proposals) {
     const grouped = [], paired = new Set()
     const compare = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const order = (a[i] ?? -1) - (b[i] ?? -1); if (order) return order } return 0 }
@@ -426,12 +455,15 @@
     //（changePreview 走 props；无历史授权跳过）状态。
     const [refFormat, setRefFormat] = useState({ scope: 'all', name: '', result: null })
     const refFormatInput = useRef()
+    // P03-W13：外部编辑会话恢复区（recoveryPane）状态 + 5 秒停顿保存计时器句柄。
+    const [extSessions, setExtSessions] = useState([])
+    const idleSave = useRef(null)
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
     const refreshTemplates = async () => { const result = await api('state'); if (alive.current) setTemplates(result.templates || []) }
     const refreshOffice = async () => { const result = await api('templates/libreoffice'); if (alive.current) setOffice(result) }
-    const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true) }
+    const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true); if (idleSave.current) idleSave.current.reset() }
     // P01-W12：rendition 状态（成功行可下载真实派生文件；失败行给重试入口）。
     const refreshRenditions = async () => {
       if (!documentRef.current) return
@@ -757,6 +789,8 @@
       // P03-W04：打开文书即拉 Word 修订清单并按 changeId 批量水合侧栏旧卡状态。
       refreshTracked().catch(() => {})
       hydrateStatuses().catch(() => {})
+      // P03-W13：打开文书顺带检测上次未结束的外部编辑会话（recoveryPane 数据面）。
+      refreshExternalEditSessions().catch(() => {})
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
@@ -767,6 +801,23 @@
       await open(result.document.id, true)
       if (alive.current) setNotice('已另存为本地副本 · 版本 ' + result.document.revision)
     }
+    // P03-W13：外部编辑会话检测与恢复/丢弃动作（A0178 recovery UX 数据面）。
+    const refreshExternalEditSessions = async () => {
+      if (!documentRef.current) return
+      const result = await api('external-edit/status?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setExtSessions(result.sessions || [])
+    }
+    const recoverExternalSession = row => act(async () => {
+      await api('external-edit/recover', { id: row.id })
+      await refreshExternalEditSessions()
+      await open(documentRef.current.id, true)
+      if (alive.current) setNotice('已恢复会话：只载入已保存内容；副本中尚未回库的修改仍由观察器继续接管')
+    })
+    const discardExternalSession = row => act(async () => {
+      await api('external-edit/finish', { id: row.id, discard: true })
+      await refreshExternalEditSessions()
+      if (alive.current) setNotice('已丢弃外部编辑副本（文档版本不受影响）')
+    })
     async function receive() {
       if (!editor.current || !documentRef.current || operation.current || savePromise.current) return
       operation.current = true
@@ -811,10 +862,14 @@
         }
       }, 2000)
       const autosave = setInterval(() => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }, 30000)
+      // P03-W13（A0167）：5 秒停顿计时器与 30s 周期/blur 并联（同一 dirty/operation
+      // 条件；输入经 changed() 重置计时；失败/409 保本地字与 dirty 提示）。
+      idleSave.current = scheduleIdleSave({ isDirty: () => dirtyRef.current, isBusy: () => operation.current || Boolean(savePromise.current),
+        save: () => save(), onError: failure => { if (alive.current) setError(failure.message) } })
       const blur = () => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }
       const beforeUnload = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = '' } }
       window.addEventListener('blur', blur); window.addEventListener('beforeunload', beforeUnload)
-      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(structuralPoll); clearInterval(ocrPoll); clearInterval(autosave); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); cancelCompare(); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
+      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(structuralPoll); clearInterval(ocrPoll); clearInterval(autosave); if (idleSave.current) idleSave.current.cancel(); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); cancelCompare(); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
     }, [])
     async function decide(row, decision) {
       operation.current = true
@@ -1003,7 +1058,8 @@
         current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { setMode(event.target.value); editor.current.setMode(event.target.value) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
       error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
         if (!dirtyRef.current || confirm('载入最新版本会放弃尚未保存的本地编辑。请先下载 DOCX 保留副本。确认载入？')) act(() => open(documentRef.current.id, true))
-      })), notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      })), extSessions.length > 0 && recoveryPane({ sessions: extSessions, busy, onRecover: recoverExternalSession, onDiscard: discardExternalSession }),
+      notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
       h('section', { className: 'jd-stage', 'aria-label': '模板暂存' },
         office && !(office.candidates || []).some(row => row.status === 'available') && h('div', { className: 'jd-office', role: 'status' },
           h('span', null, office.reason || '未检测到可用的 LibreOffice'),
@@ -1539,7 +1595,7 @@
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

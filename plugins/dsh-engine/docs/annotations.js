@@ -443,3 +443,272 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
     presentCall: () => ({ card: 'generic', title: '标注区域图', kind: 'read' }),
   }))
 }
+
+/**
+ * P03-W13 版本树标注跨版继承（A0156）：转接 OpenContracts
+ * AnnotationVersionReviewService.carry_version/human_annotations/propose 语义
+ * （MIT，来源与适配细节登记 plugins/dsh-engine/PROVENANCE.md 本包节）。
+ *
+ * doc_annotation_carry 决策表（docs 同库追加）：唯一约束
+ * (document_id, annotation_id, target_revision)；decision 闭集：
+ *   auto      唯一文本匹配自动提议（=原 AUTO；自动重映射不等于人工接受，仍属待决）
+ *   stale     移位/删除句、0 或多于一处匹配 → 待人工（=原 STALE）
+ *   reapproved/corrected 人工批准（无/有重新落位）；dropped 人工丢弃
+ * 连续换版（三版快速连续上传）：同注至多一条待决（auto/stale），随 carry 重定向到
+ * 当前目标版本（target_revision 推进），不重复携带、不丢旧注、不指历史目标。
+ * 权限按同 doc 检查（本模型注只属于一个 document_id，继承不跨文书读源注）。
+ *
+ * @param {{ db: import('node:sqlite').DatabaseSync, docs: object }} args
+ */
+export function createAnnotationsService({ db, docs }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS doc_annotation_carry (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      annotation_id TEXT NOT NULL,
+      from_revision INTEGER NOT NULL,
+      target_revision INTEGER NOT NULL,
+      decision TEXT NOT NULL CHECK (decision IN ('auto','stale','reapproved','corrected','dropped')),
+      successor_id TEXT,
+      reviewer TEXT NOT NULL DEFAULT '',
+      reviewed_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_carry_unique
+      ON doc_annotation_carry(document_id, annotation_id, target_revision);
+    CREATE INDEX IF NOT EXISTS idx_doc_carry_doc
+      ON doc_annotation_carry(document_id, decision);
+  `)
+
+  const carryError = (code, message, status = 400) =>
+    Object.assign(new Error(message), { name: code, docsStatus: status })
+
+  /** 注行→对外形状（与 mountAnnotations.toAnnotation 同款字段；本闭包内独立定义）。 */
+  const toAnnotation = (row) => ({
+    id: row.id,
+    document_id: row.document_id,
+    revision: Number(row.revision),
+    annotation_id: row.annotation_id,
+    kind: row.kind,
+    page: Number(row.page),
+    bbox: JSON.parse(row.bbox_json || 'null'),
+    parser_version: row.parser_version ?? '',
+    payload: JSON.parse(row.payload_json || '{}'),
+    created_at: row.created_at,
+  })
+
+  /** 同 doc 权限核验（与 mountAnnotations.readable 同一 docs.getDocument 出线；
+   * 未经同 doc 权限不得借继承读源注）。 */
+  const readable = documentId => {
+    let document
+    try {
+      document = docs.getDocument(str(documentId))
+    } catch {
+      throw carryError('annotation_forbidden', '当前用户对该文书无读取授权', 403)
+    }
+    return document
+  }
+
+  const currentText = document => String(document.content ?? '')
+
+  /** propose（原 propose 转写）：唯一文本匹配→提议；0 或多处匹配→null（待人工）。 */
+  const proposeMatch = (needle, text) => {
+    const raw = String(needle ?? '').trim()
+    if (raw === '') return null
+    const start = text.indexOf(raw)
+    if (start < 0 || text.indexOf(raw, start + 1) >= 0) return null
+    return { start, end: start + raw.length, raw: text.slice(start, start + raw.length) }
+  }
+
+  const annotationText = row => {
+    let payload = {}
+    try { payload = JSON.parse(row.payload_json || '{}') } catch { payload = {} }
+    return String(payload?.text ?? payload?.rawText ?? payload?.raw_text ?? '')
+  }
+
+  /** 确保目标版本上的 successor 用户注行存在（同注同版不重复建；返回行 id）。 */
+  const ensureSuccessor = (document, targetRevision, sourceRow, proposal) => {
+    const existing = db.prepare(
+      "SELECT id FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user'",
+    ).get(document.id, targetRevision, sourceRow.annotation_id)
+    if (existing) return existing.id
+    let payload = {}
+    try { payload = JSON.parse(sourceRow.payload_json || '{}') } catch { payload = {} }
+    const id = `da-${randomUUID()}`
+    db.prepare(`INSERT INTO doc_annotations
+      (id, document_id, revision, annotation_id, kind, page, bbox_json, parser_version, payload_json, created_at)
+      VALUES (?, ?, ?, ?, 'user', ?, 'null', '', ?, ?)`).run(
+      id, document.id, targetRevision, sourceRow.annotation_id, 1,
+      JSON.stringify({ ...payload, carried: { from_revision: Number(sourceRow.revision), target_revision: targetRevision, proposed_at: new Date().toISOString() } }),
+      new Date().toISOString(),
+    )
+    return id
+  }
+
+  const removeSuccessor = successorId => {
+    if (!successorId) return
+    db.prepare('DELETE FROM doc_annotations WHERE id = ?').run(successorId)
+  }
+
+  /**
+   * carryVersion：把早前版本的人工注携带到目标版本（缺省当前版本）。
+   * 幂等：重复 carry 同一目标不重复建待决；连续换版时待决重定向到当前目标。
+   */
+  const carryVersion = input => {
+    const document = readable(input?.documentId ?? input?.document_id)
+    const targetRevision = input?.revision === undefined || input?.revision === null || input?.revision === ''
+      ? Number(document.revision) : Number(input.revision)
+    if (!Number.isSafeInteger(targetRevision) || targetRevision < 1) {
+      throw carryError('annotation_revision_not_found', '目标版本号无效', 404)
+    }
+    if (targetRevision !== Number(document.revision)) {
+      const version = db.prepare('SELECT revision FROM doc_versions WHERE document_id = ? AND revision = ?')
+        .get(document.id, targetRevision)
+      if (!version) throw carryError('annotation_revision_not_found', `该文书不存在版本 r${targetRevision}`, 404)
+    }
+    const text = currentText(document)
+    // 源注：目标版本之前的人工注，按 annotation_id 取最新 revision 行
+    const sourceRows = db.prepare(`
+      SELECT d.* FROM doc_annotations d
+      JOIN (SELECT annotation_id, MAX(revision) AS max_rev FROM doc_annotations
+            WHERE document_id = ? AND kind = 'user' AND revision < ?
+            GROUP BY annotation_id) m
+        ON d.document_id = ? AND d.annotation_id = m.annotation_id AND d.revision = m.max_rev AND d.kind = 'user'
+      ORDER BY d.annotation_id`).all(document.id, targetRevision, document.id)
+    let proposed = 0, stale = 0
+    const decisions = []
+    for (const row of sourceRows) {
+      const pending = db.prepare(`
+        SELECT * FROM doc_annotation_carry
+        WHERE document_id = ? AND annotation_id = ? AND decision IN ('auto','stale')
+        ORDER BY created_at DESC LIMIT 1`).get(document.id, row.annotation_id)
+      // 待决只指当前目标：旧目标待决重定向（target_revision 推进），不重复携带
+      let decisionRow = pending
+      if (pending && Number(pending.target_revision) !== targetRevision) {
+        db.prepare('UPDATE doc_annotation_carry SET from_revision=?, target_revision=? WHERE id=?')
+          .run(Number(row.revision), targetRevision, pending.id)
+        decisionRow = db.prepare('SELECT * FROM doc_annotation_carry WHERE id=?').get(pending.id)
+      } else if (pending && Number(pending.from_revision) !== Number(row.revision)) {
+        db.prepare('UPDATE doc_annotation_carry SET from_revision=? WHERE id=?').run(Number(row.revision), pending.id)
+        decisionRow = db.prepare('SELECT * FROM doc_annotation_carry WHERE id=?').get(pending.id)
+      }
+      if (!decisionRow) {
+        const id = `dac-${randomUUID()}`
+        db.prepare(`INSERT INTO doc_annotation_carry (id, document_id, annotation_id, from_revision, target_revision, decision, created_at)
+          VALUES (?,?,?,?,?, 'stale', ?)`).run(id, document.id, row.annotation_id, Number(row.revision), targetRevision, new Date().toISOString())
+        decisionRow = db.prepare('SELECT * FROM doc_annotation_carry WHERE id=?').get(id)
+      }
+      const proposal = proposeMatch(annotationText(row), text)
+      if (proposal) {
+        const successorId = ensureSuccessor(document, targetRevision, row, proposal)
+        db.prepare('UPDATE doc_annotation_carry SET decision=?, successor_id=? WHERE id=?')
+          .run('auto', successorId, decisionRow.id)
+        proposed += 1
+        decisions.push({ annotation_id: row.annotation_id, decision: 'auto', successor_id: successorId })
+      } else {
+        const current = db.prepare('SELECT successor_id, decision FROM doc_annotation_carry WHERE id=?').get(decisionRow.id)
+        if (current?.successor_id && current.decision === 'auto') removeSuccessor(current.successor_id)
+        db.prepare("UPDATE doc_annotation_carry SET decision='stale', successor_id=NULL WHERE id=?").run(decisionRow.id)
+        stale += 1
+        decisions.push({ annotation_id: row.annotation_id, decision: 'stale', successor_id: null })
+      }
+    }
+    return { ok: true, document_id: document.id, revision: targetRevision, carried: sourceRows.length, proposed, stale, decisions }
+  }
+
+  /**
+   * propose：人工审决一条待决（approve=批准/可重落位；drop=丢弃并撤 successor）。
+   * 只对「当前版本上的待决」可审（原 _lock_review：not awaiting review → 具名拒绝）。
+   */
+  const propose = input => {
+    const document = readable(input?.documentId ?? input?.document_id)
+    const annotationId = str(input?.annotationId ?? input?.annotation_id)
+    if (annotationId === '') throw carryError('annotation_not_found', '缺少标注 id（annotationId）', 400)
+    const action = input?.action === 'drop' ? 'drop' : input?.action === 'approve' ? 'approve' : ''
+    if (action === '') throw carryError('validation_error', 'propose 需要 action=approve/drop')
+    const documentRevision = Number(document.revision)
+    const decision = db.prepare(`
+      SELECT * FROM doc_annotation_carry
+      WHERE document_id = ? AND annotation_id = ? AND target_revision = ? AND decision IN ('auto','stale')
+      ORDER BY created_at DESC LIMIT 1`).get(document.id, annotationId, documentRevision)
+    if (!decision) {
+      throw carryError('carry_not_pending', '该标注在当前版本没有待决继承记录', 409)
+    }
+    const reviewer = str(input?.reviewer ?? input?.by) || '用户'
+    const timestamp = new Date().toISOString()
+    if (action === 'drop') {
+      removeSuccessor(decision.successor_id)
+      db.prepare("UPDATE doc_annotation_carry SET decision='dropped', successor_id=NULL, reviewer=?, reviewed_at=? WHERE id=?")
+        .run(reviewer, timestamp, decision.id)
+      return { ok: true, document_id: document.id, annotation_id: annotationId, decision: 'dropped' }
+    }
+    // approve：有重新落位（page/bbox）= corrected，否则 reapproved（自动提议不等于已接受）
+    const outcome = (input?.page !== undefined || input?.bbox !== undefined) ? 'corrected' : 'reapproved'
+    let successorId = decision.successor_id
+    if (!successorId) {
+      const row = db.prepare(`
+        SELECT * FROM doc_annotations WHERE document_id = ? AND annotation_id = ? AND kind = 'user'
+        ORDER BY revision DESC LIMIT 1`).get(document.id, annotationId)
+      if (!row) throw carryError('annotation_not_found', '源标注不存在，无法批准', 404)
+      successorId = ensureSuccessor(document, documentRevision, row, null)
+    }
+    const successor = db.prepare("SELECT * FROM doc_annotations WHERE id=?").get(successorId)
+    if (successor && Number(successor.revision) !== documentRevision) {
+      db.prepare('UPDATE doc_annotations SET revision=? WHERE id=?').run(documentRevision, successorId)
+    }
+    if (input?.page !== undefined && successor) {
+      db.prepare('UPDATE doc_annotations SET page=? WHERE id=?').run(Number(input.page), successorId)
+    }
+    if (input?.bbox !== undefined && successor) {
+      db.prepare('UPDATE doc_annotations SET bbox_json=? WHERE id=?').run(JSON.stringify(normalizeBbox(input.bbox)), successorId)
+    }
+    db.prepare('UPDATE doc_annotation_carry SET decision=?, successor_id=?, reviewer=?, reviewed_at=? WHERE id=?')
+      .run(outcome, successorId, reviewer, timestamp, decision.id)
+    return { ok: true, document_id: document.id, annotation_id: annotationId, decision: outcome, successor_id: successorId }
+  }
+
+  /**
+   * humanAnnotations：人工注清单+各自继承审决状态（原 human_annotations 过滤人工行；
+   * 结构注/共享投影不在本面）。
+   */
+  const humanAnnotations = input => {
+    const document = readable(input?.documentId ?? input?.document_id)
+    const revision = input?.revision === undefined || input?.revision === null || input?.revision === ''
+      ? Number(document.revision) : Number(input.revision)
+    const users = db.prepare(`
+      SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND kind = 'user' ORDER BY created_at, id`).all(document.id, revision)
+    const stateByAnnotation = new Map()
+    for (const row of db.prepare('SELECT * FROM doc_annotation_carry WHERE document_id = ? ORDER BY created_at, id').all(document.id)) {
+      stateByAnnotation.set(row.annotation_id, row)
+    }
+    const pendingCount = [...stateByAnnotation.values()]
+      .filter(row => ['auto', 'stale'].includes(row.decision) && Number(row.target_revision) === Number(document.revision)).length
+    const carryView = row => ({ decision: row.decision, from_revision: Number(row.from_revision),
+      target_revision: Number(row.target_revision), reviewer: row.reviewer, reviewed_at: row.reviewed_at })
+    const items = users.map(row => {
+      const state = stateByAnnotation.get(row.annotation_id)
+      return { ...toAnnotation(row), carry: state ? carryView(state) : null }
+    })
+    // 待人工且尚未落位的继承项（stale：移位/删除句）没有当前版本注行——按其源注
+    // 形状补进清单，否则待人工事项在列表里不可见（无法人工落位/丢弃）。
+    const atTarget = new Set(users.map(row => row.annotation_id))
+    for (const row of db.prepare("SELECT * FROM doc_annotation_carry WHERE document_id = ? AND target_revision = ? AND decision IN ('auto','stale')")
+      .all(document.id, Number(document.revision))) {
+      if (atTarget.has(row.annotation_id)) continue
+      const source = db.prepare("SELECT * FROM doc_annotations WHERE document_id = ? AND annotation_id = ? AND kind = 'user' ORDER BY revision DESC LIMIT 1")
+        .get(document.id, row.annotation_id)
+      items.push({ ...(source ? toAnnotation(source) : { id: `carry-${row.id}`, document_id: document.id, revision: source ? Number(source.revision) : row.from_revision,
+        annotation_id: row.annotation_id, kind: 'user', page: 1, bbox: null, parser_version: '', payload: {}, created_at: row.created_at }),
+        carried_from_source_revision: source ? Number(source.revision) : undefined, carry: carryView(row) })
+    }
+    return {
+      ok: true,
+      document_id: document.id,
+      revision,
+      pending_count: pendingCount,
+      items,
+    }
+  }
+
+  return { carryVersion, propose, humanAnnotations }
+}

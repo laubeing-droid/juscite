@@ -27,10 +27,10 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
@@ -287,6 +287,10 @@ function isInside(root, target) {
 /**
  * Resolve a caller-supplied relative path inside one workspace root.
  * Absolute paths and `..` escapes are rejected with a 400.
+ * P03-W13（A0587）：根内 junction/符号链接指向根外的读写也具名拒绝——已存在目标按
+ * realpath、未存在目标按最近存在祖先 realpath 复核词法越界（probe-56 修法同型；
+ * node 同步 fs 无 openat/O_NOFOLLOW，TOCTOU 残窗为具名边界）。错案 ID/目录缺失由
+ * readWorkspacePath/readCaseRow 具名拒绝，不另建空库。
  * @param {string} root - absolute workspace root.
  * @param {string} [input] - relative path ('' / '.' = root).
  */
@@ -296,7 +300,19 @@ function resolveInside(root, input = '') {
   if (raw.includes('\u0000')) throw workspaceError('路径包含非法字符', 400)
   const target = resolve(root, raw)
   if (!isInside(root, target)) throw workspaceError('路径越界：只能访问案卷目录内的文件', 400)
-  return target
+  // 真实路径面：目录内链接（junction/symlink）指向根外即拒绝
+  let probe = target
+  let rest = ''
+  for (;;) {
+    try { probe = realpathSync(probe); break } catch {
+      const parent = dirname(probe)
+      if (parent === probe) break
+      rest = join(basename(probe), rest)
+      probe = parent
+    }
+  }
+  if (probe !== target && !isInside(root, probe)) throw workspaceError('路径越界：案卷目录内的链接指向目录外（junction/symlink）', 400)
+  return rest === '' ? probe : resolve(probe, rest)
 }
 
 /** Look up one case's workspace_path through the read-only cases database. */

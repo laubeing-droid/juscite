@@ -118,6 +118,32 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     if (value.deleted_at) fail('文书在回收站，请先恢复', 409)
     return value
   }
+  // P03-W13（A0165）：锁稿面——docx_locks 一文一锁；docx_lock_events 记操作者/原因/
+  // flow 历史（A0165「锁/解锁有操作者/原因历史；历史可回溯」）；documents 业务不动。
+  // save/edit/decide 统一走 save()（edit/decide 内部调 save），restore 经下方对
+  // docs.restoreVersion 的入口包裹——锁稿后四类写面全部具名拒绝（423）不升版。
+  db.exec(`CREATE TABLE IF NOT EXISTS docx_locks (
+    document_id TEXT PRIMARY KEY, locked_by TEXT NOT NULL, locked_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS docx_lock_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL, action TEXT NOT NULL,
+    by TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', flow TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_docx_lock_events_document ON docx_lock_events(document_id, seq);
+    CREATE TABLE IF NOT EXISTS docx_source_bindings (
+    fid TEXT PRIMARY KEY, document_id TEXT NOT NULL, last_published_revision INTEGER)`)
+  const lockRowOf = documentId => db.prepare('SELECT * FROM docx_locks WHERE document_id=?').get(documentId) ?? null
+  const assertNotLocked = documentId => {
+    const row = lockRowOf(documentId)
+    if (row) fail(`文书已被 ${row.locked_by} 锁稿（${row.locked_at}）：保存/修改/恢复被拒绝，请先解锁`, 423)
+  }
+  const lastLockFlow = documentId =>
+    db.prepare("SELECT flow FROM docx_lock_events WHERE document_id=? AND action='lock' ORDER BY seq DESC LIMIT 1").get(documentId)?.flow ?? ''
+  const lockEvent = (documentId, action, by, reason, flow) =>
+    db.prepare('INSERT INTO docx_lock_events (document_id, action, by, reason, flow, created_at) VALUES (?,?,?,?,?,?)')
+      .run(documentId, action, String(by || ''), String(reason || ''), String(flow || ''), new Date().toISOString())
+  // P03-W13（A0165）：restore 入口同样查锁（版本恢复在锁稿后具名拒绝不升版）；
+  // 解锁后原未决修订仍在（docx_changes 行不因锁/解锁变动）。
+  const restoreVersionWithLock = docs.restoreVersion.bind(docs)
+  docs.restoreVersion = (id, versionId) => { assertNotLocked(String(id || '')); return restoreVersionWithLock(id, versionId) }
   const decode = value => {
     if (typeof value !== 'string' || !value || value.length > Math.ceil(MAX_BYTES / 3) * 4) fail('请选择不超过64MiB的DOCX原文件', 413)
     const bytes = Buffer.from(value, 'base64')
@@ -218,6 +244,8 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   // 共同变化。不加 hash 协议、不引入第二引擎。
   const save = (input, exec = {}) => {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) fail('保存需要读取时的文书版本')
+    // P03-W13（A0165）：锁稿后写面具名拒绝不升版（save 是 save/edit/decide 的统一写入口）
+    assertNotLocked(input.documentId)
     const bytes = decode(input.contentBase64), path = writeBlob(bytes)
     if (exec.signal?.aborted) { unlinkSync(path); fail('保存已取消（未写入任何内容）', 499) }
     const bound = input.boundDecision && typeof input.boundDecision === 'object' ? input.boundDecision : null
@@ -247,9 +275,69 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
             }
           }
         }
-        return { ok: true, document, revision: document.revision, changeIds }
+        // P03-W13（A1025）：input.sourceFid 存在时记录 FID↔documentId 绑定（一份
+        // canonical：同 FID 已绑定另一文书=分叉，具名拒绝）。发布回原路径由
+        // external-edit 的 publish 执行（只读失败返回两状态），本处只登记绑定。
+        let sourceFid
+        if (typeof input.sourceFid === 'string' && input.sourceFid.trim() !== '') {
+          sourceFid = input.sourceFid.trim()
+          const existing = db.prepare('SELECT document_id FROM docx_source_bindings WHERE fid=?').get(sourceFid)
+          if (existing && existing.document_id !== document.id) {
+            fail(`项目文件（${sourceFid}）已绑定另一文书（${existing.document_id}）：一个项目文件只绑定一份 canonical`, 409)
+          }
+          if (!existing) {
+            db.prepare('INSERT INTO docx_source_bindings (fid, document_id, last_published_revision) VALUES (?,?,NULL)').run(sourceFid, document.id)
+          }
+        }
+        return { ok: true, document, revision: document.revision, changeIds, ...(sourceFid !== undefined ? { sourceFid } : {}) }
       })
     } catch (error) { unlinkSync(path); throw error }
+  }
+  // P03-W13（A0165）：锁稿/解锁与历史读面——普通未选流程文书（无锁）仍直接编辑；
+  // 解锁只允许锁稿作者或宿主有权者（owner=true）；解锁不隐式接受未决修订。
+  const lockDocument = input => {
+    const document = documentOf(input?.documentId ?? input?.document_id)
+    const by = String(input?.by ?? '').trim()
+    if (by === '') fail('锁稿需要操作者（by）')
+    const flow = String(input?.flow ?? '').trim()
+    const existing = lockRowOf(document.id)
+    if (existing) {
+      const lockedFlow = lastLockFlow(document.id)
+      fail(flow !== '' && lockedFlow !== '' && flow !== lockedFlow
+        ? `文书已被 ${existing.locked_by} 按 flow=${lockedFlow} 锁稿：不能按其他 flow（${flow}）重复加锁或改状态`
+        : `文书已被 ${existing.locked_by} 锁稿（${existing.locked_at}）：不能重复加锁`, 409)
+    }
+    const timestamp = new Date().toISOString()
+    db.prepare('INSERT INTO docx_locks (document_id, locked_by, locked_at) VALUES (?,?,?)').run(document.id, by, timestamp)
+    lockEvent(document.id, 'lock', by, input?.reason, flow)
+    return { ok: true, document_id: document.id, locked_by: by, locked_at: timestamp, flow }
+  }
+  const unlockDocument = input => {
+    const documentId = String(input?.documentId ?? input?.document_id ?? '')
+    const by = String(input?.by ?? '').trim()
+    if (by === '') fail('解锁需要操作者（by）')
+    const row = lockRowOf(documentId)
+    if (!row) fail('该文书没有锁稿记录', 404)
+    const lockedFlow = lastLockFlow(documentId), flow = String(input?.flow ?? '').trim()
+    if (flow !== '' && lockedFlow !== '' && flow !== lockedFlow) {
+      fail(`锁稿按 flow=${lockedFlow} 登记：拒绝按其他 flow（${flow}）解锁`, 409)
+    }
+    const authorized = by === row.locked_by || input?.owner === true
+    if (!authorized) fail(`只有锁稿作者（${row.locked_by}）或宿主有权者可解锁`, 403)
+    db.prepare('DELETE FROM docx_locks WHERE document_id=?').run(documentId)
+    lockEvent(documentId, 'unlock', by, input?.reason, lockedFlow)
+    return { ok: true, document_id: documentId, unlocked_by: by }
+  }
+  const lockState = documentId => {
+    const row = lockRowOf(String(documentId || ''))
+    return row ? { locked: true, locked_by: row.locked_by, locked_at: row.locked_at, flow: lastLockFlow(row.document_id) }
+      : { locked: false }
+  }
+  const lockHistory = documentId => {
+    const document = documentOf(documentId)
+    const rows = db.prepare('SELECT * FROM docx_lock_events WHERE document_id=? ORDER BY seq DESC LIMIT 100').all(document.id)
+    return { ok: true, document_id: document.id, items: rows.map(row => ({ seq: row.seq, action: row.action,
+      by: row.by, reason: row.reason, flow: row.flow, created_at: row.created_at })) }
   }
   // P01-W12 导入面：旧 .doc 先用现 legacy/convert（本机 soffice）生成 DOCX 工作
   // 副本再进库；.doc 二进制不交 docx.decode/OOXML 解析；原 DOC 来源字节另存并
@@ -360,6 +448,10 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   }
   return {
     filesDir,
+    lockDocument,
+    unlockDocument,
+    lockState,
+    lockHistory,
     copyTemplate,
     import: importDocument,
     // P02-W01（fixed_contract.document_registration）：批量生成产物登记面——复用

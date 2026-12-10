@@ -2387,6 +2387,40 @@ function toBase64(bytes) {
   for (let index = 0; index < bytes.length; index += 32768) text2 += String.fromCharCode(...bytes.subarray(index, index + 32768));
   return btoa(text2);
 }
+function scheduleIdleSave({ isDirty, isBusy, save, idleMs = 5e3, onError }) {
+  let timer = null;
+  const arm = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (isDirty() && !isBusy()) Promise.resolve().then(save).catch((failure) => {
+        if (onError) onError(failure);
+      });
+    }, idleMs);
+    if (timer && timer.unref) timer.unref();
+  };
+  return { reset: arm, cancel: () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  } };
+}
+function recoveryPane({ sessions, busy, onRecover, onDiscard }) {
+  return h(
+    "div",
+    { className: "jd-recovery", role: "alert" },
+    h("strong", null, "\u4E0A\u6B21\u7684\u5916\u90E8\u7F16\u8F91\u4F1A\u8BDD\u672A\u6B63\u5E38\u7ED3\u675F"),
+    h("p", null, "\u4EE5\u4E0B\u53D7\u7BA1\u526F\u672C\u5728\u4E0A\u6B21\u9000\u51FA\u65F6\u4ECD\u5728\u7F16\u8F91\u4E2D\u3002\u6062\u590D\u53EA\u8F7D\u5165\u5DF2\u4FDD\u5B58\u56DE\u5E93\u7684\u7248\u672C\u5185\u5BB9\uFF1B\u526F\u672C\u91CC\u5C1A\u672A\u56DE\u5E93\u7684\u4FEE\u6539\u4E0D\u4F1A\u88AB\u4F2A\u88C5\u6210\u5DF2\u627E\u56DE\u3002"),
+    sessions.map((row) => h(
+      "div",
+      { className: "jd-actions", key: row.id },
+      h("span", null, (row.copy_path || "").split(/[\\/]/).at(-1) + " \xB7 \u57FA\u7EBF r" + row.base_revision + (row.conflict ? " \xB7 \u6709\u51B2\u7A81\u5F85\u5904\u7406" : "")),
+      h("button", { type: "button", disabled: busy, onClick: () => onRecover(row) }, "\u6062\u590D"),
+      h("button", { type: "button", disabled: busy, onClick: () => onDiscard(row) }, "\u4E22\u5F03\u526F\u672C")
+    ))
+  );
+}
 function groupAgentChanges(native, proposals) {
   const grouped = [], paired = /* @__PURE__ */ new Set();
   const compare = (a, b) => {
@@ -2920,6 +2954,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
   const batchInput = useRef();
   const [refFormat, setRefFormat] = useState({ scope: "all", name: "", result: null });
   const refFormatInput = useRef();
+  const [extSessions, setExtSessions] = useState([]);
+  const idleSave = useRef(null);
   const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -2941,6 +2977,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     changeSequence.current++;
     dirtyRef.current = true;
     if (alive.current) setDirty(true);
+    if (idleSave.current) idleSave.current.reset();
   };
   const refreshRenditions = async () => {
     if (!documentRef.current) return;
@@ -3332,6 +3369,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     });
     hydrateStatuses().catch(() => {
     });
+    refreshExternalEditSessions().catch(() => {
+    });
   }
   async function saveAsCopy() {
     if (!editor.current || !documentRef.current) return;
@@ -3342,6 +3381,22 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     await open(result.document.id, true);
     if (alive.current) setNotice("\u5DF2\u53E6\u5B58\u4E3A\u672C\u5730\u526F\u672C \xB7 \u7248\u672C " + result.document.revision);
   }
+  const refreshExternalEditSessions = async () => {
+    if (!documentRef.current) return;
+    const result = await api("external-edit/status?documentId=" + encodeURIComponent(documentRef.current.id));
+    if (alive.current) setExtSessions(result.sessions || []);
+  };
+  const recoverExternalSession = (row) => act(async () => {
+    await api("external-edit/recover", { id: row.id });
+    await refreshExternalEditSessions();
+    await open(documentRef.current.id, true);
+    if (alive.current) setNotice("\u5DF2\u6062\u590D\u4F1A\u8BDD\uFF1A\u53EA\u8F7D\u5165\u5DF2\u4FDD\u5B58\u5185\u5BB9\uFF1B\u526F\u672C\u4E2D\u5C1A\u672A\u56DE\u5E93\u7684\u4FEE\u6539\u4ECD\u7531\u89C2\u5BDF\u5668\u7EE7\u7EED\u63A5\u7BA1");
+  });
+  const discardExternalSession = (row) => act(async () => {
+    await api("external-edit/finish", { id: row.id, discard: true });
+    await refreshExternalEditSessions();
+    if (alive.current) setNotice("\u5DF2\u4E22\u5F03\u5916\u90E8\u7F16\u8F91\u526F\u672C\uFF08\u6587\u6863\u7248\u672C\u4E0D\u53D7\u5F71\u54CD\uFF09");
+  });
   async function receive() {
     if (!editor.current || !documentRef.current || operation.current || savePromise.current) return;
     operation.current = true;
@@ -3408,6 +3463,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
         if (alive.current) setError(failure.message);
       });
     }, 3e4);
+    idleSave.current = scheduleIdleSave({
+      isDirty: () => dirtyRef.current,
+      isBusy: () => operation.current || Boolean(savePromise.current),
+      save: () => save(),
+      onError: (failure) => {
+        if (alive.current) setError(failure.message);
+      }
+    });
     const blur = () => {
       if (dirtyRef.current && !operation.current) save().catch((failure) => {
         if (alive.current) setError(failure.message);
@@ -3428,6 +3491,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
       clearInterval(structuralPoll);
       clearInterval(ocrPoll);
       clearInterval(autosave);
+      if (idleSave.current) idleSave.current.cancel();
       window.removeEventListener("blur", blur);
       window.removeEventListener("beforeunload", beforeUnload);
       cancelCompare();
@@ -3701,6 +3765,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     externalRevision && h("div", { className: "jd-actions" }, button("\u53E6\u5B58\u4E3A\u526F\u672C", () => act(saveAsCopy)), button("\u8F7D\u5165\u6700\u65B0\u7248\u672C " + externalRevision, () => {
       if (!dirtyRef.current || confirm("\u8F7D\u5165\u6700\u65B0\u7248\u672C\u4F1A\u653E\u5F03\u5C1A\u672A\u4FDD\u5B58\u7684\u672C\u5730\u7F16\u8F91\u3002\u8BF7\u5148\u4E0B\u8F7D DOCX \u4FDD\u7559\u526F\u672C\u3002\u786E\u8BA4\u8F7D\u5165\uFF1F")) act(() => open(documentRef.current.id, true));
     })),
+    extSessions.length > 0 && recoveryPane({ sessions: extSessions, busy, onRecover: recoverExternalSession, onDiscard: discardExternalSession }),
     notice && h("p", { className: "jd-notice", role: "status" }, notice),
     h(
       "section",
@@ -4558,7 +4623,7 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

@@ -64,7 +64,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -74,6 +74,10 @@ import { NamedApiError } from './index.js'
 import { CASE_COLUMNS, requireCalendarDate } from './workbench.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
 import { NoteApiError } from './upstream/doc-worker/main/services/noteApiError.shared.js'
+// P03-W13（A0587）：案件工作区 AGENTS.md 待办块同步走 butler 现有 syncCaseWorkspaceTodos
+// ——cases 建案/改名处经 businessRequest 触发但ler /tasks/workspace-sync（附属面
+// fail-silent，不阻断建案/改名主操作；待办清单以 butler 库为准，cases 不直读别家主库）。
+import { businessRequest } from './leads.js'
 
 /** P07-W01：旧纯文本正文 → 富文本 doc JSON（迁移/旧入口写路径共用同一转换）。 */
 function noteSpaceLegacyTextToJson(text) {
@@ -466,6 +470,62 @@ const CASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
 /** 案件文件区四子目录（ensureCaseDir 与 createFromFolder 扫描 skipDirs 共用）。 */
 const CASE_DIR_SUBDIRS = ['documents', 'evidence', 'notes', 'outputs']
+
+// ---------------------------------------------------------------------------
+// P03-W13（A0587）案件盘上工作区元数据：case.yaml 首次生成与显式导出、AGENTS.md
+// 产品块（四目录说明）首次生成。母本 channel dist-electron/workspace.js 的
+// buildCaseYaml/buildAgentsMd 只取「首次生成与导出模板」职责（原默认覆盖语义不搬）；
+// 标量值统一 JSON.stringify（JSON 字符串=合法 YAML 标量：冒号/多行/中文/引号不破坏
+// YAML，ID/案件库仍是唯一事实源，yaml 是便携快照）。已有文件一律不覆盖手工内容；
+// 显式 exportCaseMeta 才刷新 case.yaml。登记见 plugins/dsh-engine/PROVENANCE.md 本包节。
+// ---------------------------------------------------------------------------
+
+/** 按 cases 主档字段组装 case.yaml 文本（闭集字段；未登记写空串，值=JSON 字符串标量）。 */
+export function caseYamlText(meta) {
+  const fields = [
+    ['id', meta.id ?? ''],
+    ['title', meta.title ?? ''],
+    ['case_no', meta.caseNo ?? ''],
+    ['party', meta.party ?? ''],
+    ['owner', meta.owner ?? ''],
+    ['stage', meta.stage ?? ''],
+  ]
+  return `${fields.map(([key, value]) => `${key}: ${JSON.stringify(String(value ?? ''))}`).join('\n')}\n`
+}
+
+/** AGENTS.md 初始内容：产品块=四目录约定 + 『## 待办』标记块（与 butler
+ * syncCaseWorkspaceTodos 的 owned-block 边界一致；正文其余部分留给用户）。 */
+export function agentsMdText(title) {
+  return `# ${title}\n\n## 工作区约定\n\n- documents/ 存放成文文书（docx/pdf 导出物）\n- evidence/ 存放证据材料原件副本\n- notes/ 存放 AI 与律师的工作笔记（Markdown）\n- outputs/ 存放智能体产出（分析、检索报告等）\n\n## 待办\n\n- （暂无待办）\n`
+}
+
+/**
+ * 目录首次创建时生成 case.yaml / AGENTS.md；已存在文件不覆盖（手工内容不动）。
+ * @param {string} caseDir - 案件文件区目录（绝对路径）。
+ * @param {{ id?: string, title?: string, caseNo?: string, party?: string, owner?: string, stage?: string }} meta
+ * @returns {{ caseYamlPath: string, agentsMdPath: string, created: string[] }}
+ */
+export function ensureCaseMeta(caseDir, meta = {}) {
+  const caseYamlPath = join(caseDir, 'case.yaml')
+  const agentsMdPath = join(caseDir, 'AGENTS.md')
+  const created = []
+  if (!existsSync(caseYamlPath)) {
+    writeFileSync(caseYamlPath, caseYamlText(meta), 'utf8')
+    created.push('case.yaml')
+  }
+  if (!existsSync(agentsMdPath)) {
+    writeFileSync(agentsMdPath, agentsMdText(meta.title ?? ''), 'utf8')
+    created.push('AGENTS.md')
+  }
+  return { caseYamlPath, agentsMdPath, created }
+}
+
+/** 显式导出：无条件用当前主档字段刷新 case.yaml（AGENTS.md 不动——手工内容保护）。 */
+export function exportCaseMeta(caseDir, meta = {}) {
+  const caseYamlPath = join(caseDir, 'case.yaml')
+  writeFileSync(caseYamlPath, caseYamlText(meta), 'utf8')
+  return { ok: true, caseYamlPath }
+}
 
 /** 原 PARSEABLE_EXTS：可解析文档扩展名白名单。 */
 const PARSEABLE_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt']
@@ -1578,10 +1638,15 @@ export class CasesRegistryStore {
 
   ensureCaseDir(id) {
     const dir = this.caseDir(id)
-    if (!dir) return
+    if (!dir) return null
     for (const sub of CASE_DIR_SUBDIRS) {
       mkdirSync(join(dir, sub), { recursive: true })
     }
+    // P03-W13（A0587）：目录就位后首次生成 case.yaml/AGENTS.md（已有文件不覆盖
+    // 手工内容）；返回对象带两份元数据路径（caseYamlPath/agentsMdPath）。
+    const row = this.get(id)
+    const meta = ensureCaseMeta(dir, { id, title: row?.title ?? '', caseNo: row?.caseNo ?? '', party: row?.party ?? '', owner: row?.owner ?? '', stage: row?.stage ?? '' })
+    return { caseYamlPath: meta.caseYamlPath, agentsMdPath: meta.agentsMdPath }
   }
 
   removeCaseDir(id) {
@@ -1852,6 +1917,18 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     return id
   }
 
+  // P03-W13（A0587）：建案/改名后同步一次案件工作区 AGENTS.md 待办块——经回环投
+  // butler /tasks/workspace-sync（其内用现 syncCaseWorkspaceTodos，待办清单以 butler
+  // 库为准）。附属面 fail-silent：同步失败不阻断建案/改名主操作（回环未接通/但ler
+  // 未挂载时静默，与原版 syncCaseTodos 收敛语义一致）。
+  const syncWorkspaceAfterCaseWrite = caseId => {
+    try {
+      const headers = { ...(ctx.connection?.requestHeaders?.() ?? {}) }
+      businessRequest('/v1/dsh/plugin-api/api/juscite-butler/tasks/workspace-sync', { caseId }, headers)
+        .catch(() => { /* 附属面：同步失败不回滚主操作 */ })
+    } catch { /* 同步入口构造失败同样不阻断主操作 */ }
+  }
+
   // ---- cases CRUD ----
   regRoute('/cases', ['GET', 'HEAD', 'POST'], async (request) => {
     if (request.method === 'POST') {
@@ -1865,7 +1942,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
           throw new NamedApiError('validation_error', `case ${key} must be a string`)
         }
       }
-      return cases.create({
+      const created = cases.create({
         ...(typeof b.id === 'string' ? { id: b.id } : {}),
         title: b.title,
         ...(typeof b.caseNo === 'string' ? { caseNo: b.caseNo } : {}),
@@ -1873,6 +1950,8 @@ export function mountRegistryFace(ctx, config, deps = {}) {
         ...(typeof b.owner === 'string' ? { owner: b.owner } : {}),
         ...(typeof b.stage === 'string' ? { stage: b.stage } : {}),
       })
+      syncWorkspaceAfterCaseWrite(created.id)
+      return created
     }
     const limit = q(request, 'limit')
     const rows = cases.list({ ...(limit !== null ? { limit: Number(limit) } : {}) })
@@ -1916,6 +1995,8 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       ...(typeof b.stage === 'string' ? { stage: b.stage } : {}),
     }, b.expectedRevision)
     if (!updated) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+    // P03-W13（A0587）：改名（含任何主档更新）后同步一次案件工作区待办块
+    if (typeof b.title === 'string') syncWorkspaceAfterCaseWrite(id)
     return updated
   })
 

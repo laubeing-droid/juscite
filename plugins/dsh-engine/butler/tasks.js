@@ -719,5 +719,15 @@ export function mountTasksFace(ctx, config, deps = {}) {
     return{ok:true,tasks,total:tasks.length,from,to}
   })
   tasksRoute('/tasks/dashboard',['GET','HEAD'],()=>svc.dashboard())
+  // P03-W13（A0587）：案件建案/改名后的工作区待办块同步入口——cases 侧经回环调本
+  // 路由，落到现 svc.syncTodos（内部走既有 syncCaseWorkspaceTodos，函数体未改）。
+  // syncTodos 本身 fail-silent（案件文件区/提供方读不着落时静默返回），路由恒 ok。
+  tasksRoute('/tasks/workspace-sync', ['POST'], async request => {
+    const b = await readBody(request)
+    const caseId = String(b?.caseId ?? b?.case_id ?? '')
+    if (!caseId) throw new TasksApiError('validation_error', 'workspace-sync 需要案件 id（caseId）', 400)
+    await svc.syncTodos(caseId, request)
+    return { ok: true, synced: true, caseId }
+  })
   return { svc, db }
 }

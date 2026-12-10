@@ -87,7 +87,10 @@ import { mountTemplateStaging } from './template-staging.js'
 import { mountOcrPipeline } from './ocr-pipeline.js'
 // 材料标注面（P01-W13）：doc_annotations 用户注/结构注分储 + /annotations/
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
-import { mountAnnotations } from './annotations.js'
+import { mountAnnotations, createAnnotationsService } from './annotations.js'
+// P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
+import { createExternalEditService } from './external-edit.js'
+import { createWopiService } from './wopi.js'
 // P02-W54 C046：按段对照人工确认翻译草稿（/translations/* 路由；translate 适配器
 // 由挂载方注入——生产未配置模型会话时具名失败，不建离线翻译服务）。
 import { mountTranslation } from './translation.js'
@@ -2650,6 +2653,28 @@ export function apply(ctx, config) {
   mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
   // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。
   mountAnnotations(ctx, { db, apiRoute, json, defineTool, docs })
+  // P03-W13（A0535/A0156/A0165/A1025）：外部编辑会话 + 标注跨版继承 + 锁稿三组路由
+  //（原写「P03-W11 挂载行后追加」——共享序本包先于 P03-W11 写本文件，该行尚不存在，
+  // 按序插在既有标注挂载行之后具名记账）。shellOpen 由宿主 config 注入（无则外部
+  // 编辑 openSession 具名拒绝，会话/观察器其余面不受影响）。
+  const externalEdit = createExternalEditService({ db, docx: docxService, shellOpen: typeof config?.shellOpen === 'function' ? config.shellOpen : null })
+  ctx.effect(() => () => externalEdit.close())
+  const annotations = createAnnotationsService({ db, docs })
+  apiRoute('/external-edit/open', ['POST'], async request => json(await externalEdit.openSession(await request.json())))
+  apiRoute('/external-edit/status', ['GET', 'HEAD'], async request => json(externalEdit.status(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/external-edit/finish', ['POST'], async request => json(await externalEdit.finish(await request.json())))
+  apiRoute('/external-edit/recover', ['POST'], async request => json(await externalEdit.recover(await request.json())))
+  apiRoute('/annotations/carry', ['POST'], async request => json(annotations.carryVersion(await request.json())))
+  apiRoute('/annotations/propose', ['POST'], async request => json(annotations.propose(await request.json())))
+  apiRoute('/annotations/decisions', ['GET', 'HEAD'], async request => json(annotations.humanAnnotations(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/lock', ['POST'], async request => json(docxService.lockDocument(await request.json())))
+  apiRoute('/unlock', ['POST'], async request => json(docxService.unlockDocument(await request.json())))
+  // P03-W13（A0567）：WOPI 可选适配——config.wopiEnabled 显式为真才创建并挂载
+  // （默认关闭；本地 OnlyOffice 主编辑入口零替换）。
+  if (config?.wopiEnabled === true) {
+    const wopi = createWopiService({ db, docs, docx: docxService, apiRoute, json, providerUrl: typeof config?.wopiProviderUrl === 'string' ? config.wopiProviderUrl : '' })
+    ctx.effect(() => () => wopi.close())
+  }
   // P01-W10：Docling JSON 全要素导入（UI「导入 Docling JSON」入口；path 须先经
   // stage 落在受控 imports 目录内，走 executeDocsReview→review-worker 既有链）。
   apiRoute('/ocr/docling-import', ['POST'], async (request) => json(await docs.doclingImport(await request.json(), { signal: request.signal })))

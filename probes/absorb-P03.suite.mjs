@@ -1282,3 +1282,423 @@ section('P03-W50', '文书产出规范五件套＋补丁预览与审批 grants�
     await rig.close();
   }
 });
+
+section('P03-W13', '工作面保存闭环与版本治理（停顿保存/外部编辑回写/FID 发布/标注跨版继承/锁稿/WOPI 可选/案件盘上工作区）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync, unlinkSync, renameSync, symlinkSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+  const { DatabaseSync } = await import('node:sqlite');
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const waitFor = async (cond, timeout = 8000, label = 'condition') => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) { if (await cond()) return true; await sleep(120); }
+    return assert.ok(await cond(), `等待超时：${label}`);
+  };
+  const rig = await absorbRig({ prefix: 'abs-p03-w13-', plugins: ['butler', 'cases', 'data-provider', 'docs', 'workspace'] });
+  const step = label => console.log('P03W13::' + label);
+  try {
+    /* ---------- 合成材料：STORE（不压缩）DOCX，便于同长度原位补丁与原文断言 ---------- */
+    const makeDocx = async (paragraphs) => {
+      const zip = new JSZip();
+      const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+      const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="' + R + '/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="' + R + '/settings" Target="settings.xml"/></Relationships>');
+      const body = paragraphs.map(text => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('') + '<w:sectPr/>';
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body}</w:body></w:document>`);
+      zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`);
+      zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"/>`);
+      return Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' }));
+    };
+    const docXmlOf = async (bytes) => {
+      const zip = await JSZip.loadAsync(bytes);
+      return zip.file('word/document.xml').async('string');
+    };
+    const bytesOf = (buffer) => Buffer.from(buffer, 'base64');
+    const openDoc = async (documentId, revision) => rig.request('/docx/open?documentId=' + encodeURIComponent(documentId) + (revision !== undefined ? '&revision=' + revision : ''), undefined, 'docs');
+
+    /* ---------- 1) 客户端 5 秒停顿保存：真实 scheduleIdleSave 函数行为 + 构建产物标记 ---------- */
+    step('1 停手 5 秒触发一次保存；输入重置计时；409 保本地字提示；keepAlive 不销毁');
+    const clientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
+    const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
+    const fnText = clientSource.slice(clientSource.indexOf('function scheduleIdleSave'), clientSource.indexOf('// P03-W13（A0178/A0535）'));
+    const scheduleIdleSave = new Function(`${fnText}; return scheduleIdleSave;`)();
+    let dirty = false, busy = false, saves = 0;
+    const handle = scheduleIdleSave({ isDirty: () => dirty, isBusy: () => busy, save: async () => { saves += 1; }, idleMs: 80, onError: () => {} });
+    dirty = true; handle.reset(); await sleep(200);
+    assert.equal(saves, 1, '停满 idle（5s 生产值，测试 80ms）应触发恰一次保存');
+    saves = 0; dirty = true; handle.reset(); await sleep(40); handle.reset(); await sleep(40);
+    assert.equal(saves, 0, '输入重置计时（response-schema idle debounce）：未停满不保存');
+    await sleep(160);
+    assert.equal(saves, 1, '重置后停满仍保存一次');
+    saves = 0; dirty = false; handle.reset(); await sleep(200);
+    assert.equal(saves, 0, '非 dirty 不保存');
+    saves = 0; busy = true; dirty = true; handle.reset(); await sleep(200);
+    assert.equal(saves, 0, '有在途操作（operation）不并发保存');
+    busy = false; handle.cancel();
+    const idleErrors = [];
+    const failing = scheduleIdleSave({ isDirty: () => true, isBusy: () => false, save: async () => { throw new Error('文书已有新版本（409）'); }, idleMs: 60, onError: e => idleErrors.push(e) });
+    failing.reset(); await sleep(220); failing.cancel();
+    assert.ok(idleErrors.some(e => e.message.includes('409')), '保存 409 经 onError 上升为提示；本地 dirty/文字不受影响（dirtyRef 只在成功保存路径改写）');
+    assert.ok(clientSource.includes('dirtyRef.current = changeSequence.current !== sequence'), '保存期间新字在 export 后保持 dirty（既有序列守卫未被本包破坏）');
+    assert.ok(clientSource.includes('if (idleSave.current) idleSave.current.reset()') && clientSource.includes('scheduleIdleSave({ isDirty'), 'changed() 重置 5 秒计时器且 useEffect 装配同一 dirty/operation 条件');
+    assert.ok(builtClient.includes('jd-recovery') && builtClient.includes('scheduleIdleSave'), '构建产物含停顿保存与恢复面板（客户端一次构建）');
+    assert.ok(clientSource.includes("keepAlive: true, category: 'documents'"), '切页 keepAlive 不销毁编辑器（既有 slot 注册保留）');
+    assert.ok(clientSource.includes("api('external-edit/status?documentId='"), 'recoveryPane 数据面接 external-edit/status 路由');
+
+    /* ---------- 共用：HTTP 形 docx 面 + 第二连接（供 WOPI/外部编辑直驱服务实例） ---------- */
+    const docsDbPath = process.env.JUSCITE_DOCS_DB;
+    const db2 = new DatabaseSync(docsDbPath);
+    const httpDocx = {
+      filesDir: join(rig.root, 'docx-direct'),
+      async open(input) { const value = await openDoc(input.documentId, input.revision); if (value.status !== 200) { const e = new Error(value.body.error || 'docx/open 失败'); e.docsStatus = value.status; throw e } return value.body; },
+      async save(input) { const value = await rig.request('/docx/save', { documentId: input.documentId, expectedRevision: input.expectedRevision, contentBase64: input.contentBase64, note: input.note }, 'docs'); if (value.status !== 200) { const e = new Error(value.body.error || 'docx/save 失败'); e.docsStatus = value.status; throw e } return value.body; },
+    };
+
+    /* ---------- 2) 外部编辑受管副本（A0535） ---------- */
+    step('2 外部编辑：open 具名拒绝（无 shellOpen）→ 注入 shellOpen 建会话');
+    const docA = await rig.api('/docx/import', { filename: '外部编辑样本.docx', contentBase64: (await makeDocx(['首期款项十日内支付。', '本合同适用中华人民共和国法律。'])).toString('base64') }, 'docs');
+    const bytesV1 = bytesOf((await openDoc(docA.document.id)).body.contentBase64);
+    const shellRejected = await rig.request('/external-edit/open', { documentId: docA.document.id }, 'docs');
+    assert.equal(shellRejected.status, 503, '宿主未注入 shellOpen 时外部编辑功能具名拒绝（503）');
+    assert.ok(String(shellRejected.body.error).includes('shellOpen'), '具名原因指向 shellOpen 缺失');
+    const { createExternalEditService } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/external-edit.js')).href);
+    const opened = [];
+    const ext = createExternalEditService({ db: db2, docx: httpDocx, shellOpen: async (p) => { opened.push(p); } });
+    const sessionA = await ext.openSession({ documentId: docA.document.id });
+    assert.ok(sessionA.ok && sessionA.session.status === 'open', 'openSession 建立受管副本会话');
+    assert.ok(opened.length === 1 && opened[0] === sessionA.session.copy_path, '受管副本经 shellOpen 交给外部 Office（原 canonical 不直接给外部改）');
+    assert.ok(readFileSync(sessionA.session.copy_path).equals(bytesV1), '受管副本字节=现原件字节（原封）');
+
+    step('3 同长度原位改写仍导入；重复事件不重复升版');
+    const bytesV2 = Buffer.from(bytesV1);
+    const patchFrom = Buffer.from('首期款项', 'utf8'), patchTo = Buffer.from('二期款项', 'utf8');
+    const at = bytesV2.indexOf(patchFrom);
+    assert.ok(at >= 0, 'STORE 形 DOCX 可原位定位文本');
+    patchTo.copy(bytesV2, at);
+    assert.equal(bytesV2.length, bytesV1.length, '同长度改写（字节数不变、内容已变）');
+    writeFileSync(sessionA.session.copy_path, bytesV2);
+    await waitFor(async () => (await openDoc(docA.document.id)).body.revision === 2, 8000, '同长度改写导入为 r2');
+    assert.ok(bytesOf((await openDoc(docA.document.id)).body.contentBase64).equals(bytesV2), '外部 bytes 原封成新版本（r2 字节=改写后字节）');
+    writeFileSync(sessionA.session.copy_path, bytesV2);
+    await sleep(1600);
+    assert.equal((await openDoc(docA.document.id)).body.revision, 2, '连续重复事件（同内容）不重复升版');
+
+    step('4 原子 rename 与短暂 0 字节兜底');
+    const bytesV3 = Buffer.from(bytesV2);
+    const at3 = bytesV3.indexOf(Buffer.from('本合同适用中华人民共和国法律。', 'utf8'));
+    Buffer.from('争议由被告住所地法院管辖。', 'utf8').copy(bytesV3, at3);
+    const tempName = sessionA.session.copy_path + '.tmp-save';
+    writeFileSync(tempName, bytesV3);
+    unlinkSync(sessionA.session.copy_path);
+    renameSync(tempName, sessionA.session.copy_path);
+    await waitFor(async () => (await openDoc(docA.document.id)).body.revision === 3, 8000, '原子 rename 保存导入为 r3');
+    writeFileSync(sessionA.session.copy_path, Buffer.alloc(0));
+    await sleep(1600);
+    assert.equal((await openDoc(docA.document.id)).body.revision, 3, '短暂 0 字节不升版（重试等待保存完成）');
+    const bytesV4 = Buffer.from(bytesV3);
+    const at4 = bytesV4.indexOf(Buffer.from('二期款项', 'utf8'));
+    Buffer.from('首期款项', 'utf8').copy(bytesV4, at4);
+    writeFileSync(sessionA.session.copy_path, bytesV4);
+    await waitFor(async () => (await openDoc(docA.document.id)).body.revision === 4, 8000, '0 字节后完整保存导入为 r4');
+
+    step('5 Agent 先升版 → 外部回写具名冲突保外部 bytes，不默覆盖');
+    const bytesAgent = await makeDocx(['Agent 独立改写的新正文。']);
+    const agentSave = await rig.api('/docx/save', { documentId: docA.document.id, expectedRevision: 4, contentBase64: bytesAgent.toString('base64'), note: 'Agent 抢先保存' }, 'docs');
+    assert.equal(agentSave.revision, 5, 'Agent 先升到 r5');
+    const bytesExt5 = await makeDocx(['外部编辑者尚未见过 Agent 版本。']);
+    writeFileSync(sessionA.session.copy_path, bytesExt5);
+    await waitFor(() => Boolean(ext.listSessions({ documentId: docA.document.id })[0]?.conflict), 8000, '外部回写撞 Agent 新版本出现 conflict');
+    assert.equal((await openDoc(docA.document.id)).body.revision, 5, 'Agent 的 r5 不被外部 bytes 默覆盖');
+    assert.ok(readFileSync(sessionA.session.copy_path).equals(bytesExt5), '外部 bytes 原封保留（原 r4/r5 均不变）');
+    assert.ok(String(ext.listSessions({ documentId: docA.document.id })[0].conflict || '').includes('升版'), '会话冲突具名可见');
+    const finishConflict = await ext.finish({ id: sessionA.session.id });
+    assert.equal(finishConflict.ok, false, '冲突态 finish 不释放状态不删副本');
+    assert.ok(existsSync(sessionA.session.copy_path), 'finish 失败时受管副本仍在（唯一修改不丢）');
+    const discardA = await ext.finish({ id: sessionA.session.id, discard: true });
+    assert.ok(discardA.discarded && !existsSync(sessionA.session.copy_path), '显式丢弃关闭会话并清副本');
+
+    step('6 两文档同目录互不挡（~$ 锁文件不挡另一文档）');
+    const extDir = join(rig.root, 'docx-direct', 'external-edits');
+    writeFileSync(join(extDir, '~$有人正在编辑.docx'), Buffer.from('Office lock placeholder'));
+    const docB = await rig.api('/docx/import', { filename: '另一文档.docx', contentBase64: (await makeDocx(['另一文档的原始正文。'])).toString('base64') }, 'docs');
+    const sessionB = await ext.openSession({ documentId: docB.document.id });
+    const bytesB2 = await makeDocx(['另一文档被外部改过。']);
+    writeFileSync(sessionB.session.copy_path, bytesB2);
+    await waitFor(async () => (await openDoc(docB.document.id)).body.revision === 2, 8000, '~$ 存在时另一文档外部保存仍回库');
+    assert.ok(existsSync(join(extDir, '~$有人正在编辑.docx')), '~$ 锁文件原样（不挡另一文档）');
+    const finishB = await ext.finish({ id: sessionB.session.id });
+    assert.ok(finishB.ok && !existsSync(sessionB.session.copy_path), '结束时最后修改完成回库并清受管 staging');
+
+    step('7 退出重开可找未保存 session；recover 回库');
+    const docC = await rig.api('/docx/import', { filename: '重启恢复样本.docx', contentBase64: (await makeDocx(['重启前的外部编辑。'])).toString('base64') }, 'docs');
+    const sessionC = await ext.openSession({ documentId: docC.document.id });
+    ext.close();
+    await rig.reopen();
+    const bytesC2 = await makeDocx(['重启前外部编辑已完成。']);
+    writeFileSync(sessionC.session.copy_path, bytesC2);
+    const reopenedList = await rig.request('/external-edit/status?documentId=' + docC.document.id, undefined, 'docs');
+    assert.equal(reopenedList.status, 200, '重启后 status 路由可用');
+    assert.ok(reopenedList.body.sessions.some(row => row.id === sessionC.session.id && row.status === 'open'), '退出重开可找到未保存 session');
+    const ext2 = createExternalEditService({ db: db2, docx: httpDocx, shellOpen: async () => {} });
+    const recovered = await ext2.recover({ id: sessionC.session.id });
+    assert.ok(recovered.ok && recovered.imported === true, 'recover 重挂观察器并回库');
+    assert.ok(bytesOf((await openDoc(docC.document.id)).body.contentBase64).equals(bytesC2), '恢复只载已保存内容（回库字节=副本字节）');
+
+    /* ---------- 8) 项目 FID 发布（A1025） ---------- */
+    step('8 FID 绑定→原生修订→发布回原路径；漏版本/库外改写/只读三面具名');
+    const projectDir = join(rig.root, 'project');
+    mkdirSync(projectDir, { recursive: true });
+    const fid = join(projectDir, '起诉状.docx');
+    const fidOrigin = await makeDocx(['项目里的原始起诉状正文。', '首期款项十日内支付。']);
+    writeFileSync(fid, fidOrigin);
+    const docP = await rig.api('/docx/import', { filename: '起诉状.docx', contentBase64: fidOrigin.toString('base64') }, 'docs');
+    const bindSave = await rig.api('/docx/save', { documentId: docP.document.id, expectedRevision: docP.document.revision, contentBase64: fidOrigin.toString('base64'), sourceFid: fid, note: 'FID 绑定' }, 'docs');
+    assert.equal(bindSave.sourceFid, fid, 'save 返回体带 sourceFid（绑定已记录）');
+    const edited = await rig.tool('docx_edit', { document_id: docP.document.id, expected_revision: bindSave.revision, edits: [{ find: '首期款项', replace: '二期款项', reason: 'FID 发布断言' }] }, 'juscite.bridge.juscite-docs');
+    assert.equal(edited.revision, bindSave.revision + 1, 'Agent 修改后版本链仍一 document_id');
+    const published = await ext2.publish({ fid, expectedRevision: edited.revision });
+    assert.ok(published.ok && published.published_revision === edited.revision, '发布成功：发布版本=当前版本（路径/FID 不分叉）');
+    const publishedXml = await docXmlOf(readFileSync(fid));
+    const publishedPlain = publishedXml.replace(/<[^>]+>/g, '');
+    assert.ok(/<w:ins /.test(publishedXml) && publishedPlain.includes('二期款项'), '指定项目那份确有原生修订（w:ins 在位、改后文字在原文）');
+    try { await ext2.publish({ fid: fid + '.missing', expectedRevision: 1 }); assert.fail('未绑定 FID 应具名失败'); } catch (e) { assert.ok(String(e.message).includes('绑定'), '未绑定 FID 具名失败'); }
+    try { await ext2.publish({ fid, expectedRevision: 1 }); assert.fail('漏/旧 expectedRevision 应 409'); } catch (e) { assert.ok(String(e.message).includes('expectedRevision') || String(e.message).includes('新版本'), '漏/旧 expectedRevision 拒绝覆盖'); }
+    writeFileSync(fid, await makeDocx(['别人刚刚在库外改写了这份文件。']));
+    try { await ext2.publish({ fid, expectedRevision: edited.revision }); assert.fail('库外改写应拒绝'); } catch (e) { assert.ok(String(e.message).includes('库外被改写'), '同秒外部改写拒绝覆盖（字节不对应任何已知版本）'); }
+    const latestBytes = bytesOf((await openDoc(docP.document.id, edited.revision)).body.contentBase64);
+    writeFileSync(fid, latestBytes);
+    chmodSync(fid, 0o444);
+    const readonlyOutcome = await ext2.publish({ fid, expectedRevision: edited.revision });
+    assert.ok(readonlyOutcome && readonlyOutcome.ok === false && readonlyOutcome.document_saved === true && readonlyOutcome.published === false && readonlyOutcome.recoverable === true,
+      '只读失败返回两状态：文书已保存（true）/项目文件未同步（false），可恢复重试');
+    chmodSync(fid, 0o644);
+
+    /* ---------- 9) 标注跨版继承（A0156） ---------- */
+    step('9 唯一句自动提议；重复/删除句待人工；三版连续上传待决只指当前目标');
+    const docN = await rig.api('/docx/import', { filename: '标注继承样本.docx', contentBase64: (await makeDocx(['唯一句甲在此。', '重复句出现两次的开头。', '将被删除的句子。'])).toString('base64') }, 'docs');
+    const mkAnn = (payloadText) => rig.api('/annotations/create', { documentId: docN.document.id, revision: 1, page: 1, payload: { text: payloadText } }, 'docs');
+    const ann1 = await mkAnn('唯一句甲在此。');
+    const ann2 = await mkAnn('将被删除的句子。');
+    const ann3 = await mkAnn('重复句出现两次的开头。');
+    const bytesN2 = await makeDocx(['重复句出现两次的开头。', '唯一句甲在此。', '重复句出现两次的开头。']);
+    const saveN2 = await rig.api('/docx/save', { documentId: docN.document.id, expectedRevision: 1, contentBase64: bytesN2.toString('base64'), note: 'r2：移位唯一句/重复句×2/删除句' }, 'docs');
+    assert.equal(saveN2.revision, 2, 'r2 就位');
+    const carry1 = await rig.api('/annotations/carry', { documentId: docN.document.id }, 'docs');
+    assert.equal(carry1.proposed, 1, '唯一句自动提议 1 条');
+    assert.equal(carry1.stale, 2, '重复/删除句待人工 2 条');
+    const decisions1 = await rig.api('/annotations/decisions?documentId=' + docN.document.id, undefined, 'docs');
+    const carryOf = (annotationKey) => (decisions1.items.find(row => row.annotation_id === annotationKey) || {}).carry || null;
+    assert.equal(carryOf(ann1.annotation.annotation_id)?.decision, 'auto', '唯一句=auto 提议（自动重映射不等于人工接受）');
+    assert.equal(carryOf(ann2.annotation.annotation_id)?.decision, 'stale', '删除句=stale 待人工');
+    assert.equal(carryOf(ann3.annotation.annotation_id)?.decision, 'stale', '重复句（多处匹配）=stale 待人工');
+    assert.equal(decisions1.pending_count, 3, '待决共 3 条');
+    const bytesN3 = await makeDocx(['重复句出现两次的开头。', '中间新段落。', '唯一句甲在此。', '重复句出现两次的开头。']);
+    await rig.api('/docx/save', { documentId: docN.document.id, expectedRevision: 2, contentBase64: bytesN3.toString('base64'), note: 'r3：三版快速连续上传' }, 'docs');
+    const carry2 = await rig.api('/annotations/carry', { documentId: docN.document.id }, 'docs');
+    assert.equal(carry2.revision, 3, 'carry 重定向到 r3');
+    const decisions2 = await rig.api('/annotations/decisions?documentId=' + docN.document.id, undefined, 'docs');
+    assert.equal(decisions2.pending_count, 3, '连续换版后待决仍 3 条（不重复携带/不丢旧注）');
+    for (const row of decisions2.items) {
+      assert.ok(row.carry === null || row.carry.target_revision === 3, `待决只指当前目标 r3（注 ${row.annotation_id} → ${row.carry && row.carry.target_revision}）`);
+    }
+    const annotationKeys = decisions2.items.map(row => row.annotation_id);
+    assert.equal(new Set(annotationKeys).size, annotationKeys.length, '待决无重复（同注单条待决）');
+    const proposeApprove = await rig.api('/annotations/propose', { documentId: docN.document.id, annotationId: ann1.annotation.annotation_id, action: 'approve' }, 'docs');
+    assert.equal(proposeApprove.decision, 'reapproved', '人工批准待决（auto≠已接受）');
+    const proposeDrop = await rig.api('/annotations/propose', { documentId: docN.document.id, annotationId: ann2.annotation.annotation_id, action: 'drop' }, 'docs');
+    assert.equal(proposeDrop.decision, 'dropped', '人工丢弃待决');
+    const forbidden = await rig.request('/annotations/carry', { documentId: 'document-不存在' }, 'docs');
+    assert.equal(forbidden.status, 403, '未经同 doc 权限不得借继承读源注（403 具名）');
+
+    /* ---------- 10) 锁稿（A0165） ---------- */
+    step('10 锁稿后 save/edit/decide/restore 四类写面全部具名拒绝不升版');
+    const docL = await rig.api('/docx/import', { filename: '锁稿样本.docx', contentBase64: (await makeDocx(['锁稿样本的原始正文。'])).toString('base64') }, 'docs');
+    const editBeforeLock = await rig.tool('docx_edit', { document_id: docL.document.id, expected_revision: docL.document.revision, edits: [{ find: '原始正文', replace: '一次改稿', reason: '锁前修订' }] }, 'juscite.bridge.juscite-docs');
+    const pendingChangeIds = (editBeforeLock.changes || []).map(row => (row.wIds || []).map(String)).flat();
+    assert.ok(pendingChangeIds.length > 0, '锁前存在未决修订');
+    const lockIt = await rig.api('/lock', { documentId: docL.document.id, by: '律师A', flow: '诉讼', reason: '定稿送审' }, 'docs');
+    assert.ok(lockIt.ok, '锁稿成功');
+    const revisionAtLock = (await openDoc(docL.document.id)).body.revision;
+    const saveLocked = await rig.request('/docx/save', { documentId: docL.document.id, expectedRevision: revisionAtLock, contentBase64: (await makeDocx(['锁稿后的手动修改。'])).toString('base64') }, 'docs');
+    assert.equal(saveLocked.status, 423, '锁稿后手动保存具名拒绝（423）');
+    try { await rig.tool('docx_edit', { document_id: docL.document.id, expected_revision: revisionAtLock, edits: [{ find: '一次改稿', replace: '二次改稿' }] }, 'juscite.bridge.juscite-docs'); assert.fail('锁稿后 Agent 改动应拒绝'); } catch (e) { assert.ok(String(e.message).includes('锁稿'), '锁稿后 Agent 改动具名拒绝'); }
+    const decideLocked = await rig.request('/docx/decide', { document_id: docL.document.id, expected_revision: revisionAtLock, action: 'accept', change_ids: pendingChangeIds }, 'docs');
+    assert.equal(decideLocked.status, 423, '锁稿后修订决定具名拒绝（423）');
+    const versions = await rig.api('/documents/versions?id=' + docL.document.id, undefined, 'docs');
+    assert.ok(versions.versions.length > 0, '有历史版本可试 restore');
+    const restoreLocked = await rig.request('/documents/restore-version', { id: docL.document.id, version_id: versions.versions[0].id }, 'docs');
+    assert.equal(restoreLocked.status, 423, '锁稿后 restore 具名拒绝（423）');
+    assert.equal((await openDoc(docL.document.id)).body.revision, revisionAtLock, '四类写面全部拒绝后版本不升（仍 r' + revisionAtLock + '）');
+    const unlockForeign = await rig.request('/unlock', { documentId: docL.document.id, by: '律师B' }, 'docs');
+    assert.equal(unlockForeign.status, 403, '非锁稿作者且无权者解锁被拒（403）');
+    const unlockFlowWrong = await rig.request('/unlock', { documentId: docL.document.id, by: '律师A', flow: '合同' }, 'docs');
+    assert.equal(unlockFlowWrong.status, 409, '跨 flow 状态拒绝（flow=合同 ≠ 锁稿 flow=诉讼）');
+    const unlockIt = await rig.api('/unlock', { documentId: docL.document.id, by: '律师A' }, 'docs');
+    assert.ok(unlockIt.ok, '锁稿作者解锁成功');
+    const changesAfterUnlock = await rig.api('/docx/changes?documentId=' + docL.document.id + '&after=0', undefined, 'docs');
+    assert.ok(changesAfterUnlock.items.length > 0, '解锁后原未决修订仍在（docx_changes 不因锁/解锁变动）');
+    assert.equal(changesAfterUnlock.revision, revisionAtLock, '解锁不隐式接受未决修订（版本不变）');
+    const lockEvents = db2.prepare('SELECT action, by FROM docx_lock_events WHERE document_id=? ORDER BY seq').all(docL.document.id);
+    assert.deepEqual(lockEvents.map(row => [row.action, row.by]), [['lock', '律师A'], ['unlock', '律师A']], '锁/解锁有操作者历史（原因/flow 同行记录）');
+    await rig.api('/lock', { documentId: docL.document.id, by: '律师C', flow: '诉讼' }, 'docs');
+    const crossFlow = await rig.request('/lock', { documentId: docL.document.id, by: '律师D', flow: '合同' }, 'docs');
+    assert.equal(crossFlow.status, 409, '在锁文书按其他 flow 加锁被拒');
+    assert.ok(String(crossFlow.body.error).includes('合同') && String(crossFlow.body.error).includes('诉讼'), '跨 flow 具名信息含两侧 flow');
+
+    /* ---------- 11) WOPI 可选适配（A0567）：默认不挂 + 直接服务实例合同面 ---------- */
+    step('11 WOPI：默认关闭路由不存在；令牌绑定/过期/签名错；Put 旧 revision 409；锁一致 409');
+    const wopiDefault = await rig.request('/wopi/files/info?documentId=x&access_token=y', undefined, 'docs');
+    assert.equal(wopiDefault.status, 404, '未配 wopiEnabled 时 WOPI 路由不挂载（默认关闭；令牌无处可用）');
+    const { createWopiService } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/wopi.js')).href);
+    const routes = new Map();
+    const wopiDocsShim = {
+      getDocument(id) { const row = db2.prepare('SELECT * FROM documents WHERE id=?').get(String(id || '')); if (!row) throw new Error('文书不存在: ' + id); return row; },
+    };
+    const wopiJson = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+    const wopi = createWopiService({ db: db2, docs: wopiDocsShim, docx: httpDocx, apiRoute: (path, methods, handler) => routes.set(path, { methods, handler }), json: wopiJson, providerUrl: '' });
+    const callWopi = async (path, request) => {
+      const route = routes.get(path);
+      assert.ok(route, `WOPI 路由已注册：${path}`);
+      // 与真实 apiRoute 包装同款：docsStatus 具名错误 → 对应状态 Response
+      try { return await route.handler(request); }
+      catch (error) { const status = Number(error?.docsStatus) || 400; return new Response(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }), { status }); }
+    };
+    const jsonRequest = (url, { method = 'GET', headers = {}, body } = {}) => new Request('http://127.0.0.1' + url, { method, headers, ...(body === undefined ? {} : { body }) });
+    const docW = await rig.api('/docx/import', { filename: 'wopi样本A.docx', contentBase64: (await makeDocx(['WOPI 样本 A 的正文。'])).toString('base64') }, 'docs');
+    const docW2 = await rig.api('/docx/import', { filename: 'wopi样本B.docx', contentBase64: (await makeDocx(['WOPI 样本 B 的正文。'])).toString('base64') }, 'docs');
+    const mintRes = await callWopi('/wopi/token', jsonRequest('/wopi/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ documentId: docW.document.id, user: '律师A' }) }));
+    const mintBody = await mintRes.json();
+    assert.ok(mintBody.ok && mintBody.ttl_seconds <= 12 * 60 * 60, '令牌 TTL ≤12h');
+    const info = await callWopi('/wopi/files/info', jsonRequest('/wopi/files/info?documentId=' + docW.document.id + '&access_token=' + mintBody.token));
+    assert.equal(info.status, 200, 'CheckFileInfo：A 令牌读 A 文档');
+    assert.equal((await info.json()).BaseFileName, docW.document.title, 'CheckFileInfo 返回文档元数据');
+    const crossRead = await callWopi('/wopi/files/info', jsonRequest('/wopi/files/info?documentId=' + docW2.document.id + '&access_token=' + mintBody.token));
+    assert.equal(crossRead.status, 401, 'A 令牌不能读 B（文档绑定核验）');
+    const tampered = await callWopi('/wopi/files/info', jsonRequest('/wopi/files/info?documentId=' + docW.document.id + '&access_token=' + mintBody.token.slice(0, -2) + 'xy'));
+    assert.equal(tampered.status, 401, '签名错拒绝');
+    const shortTtlRes = await callWopi('/wopi/token', jsonRequest('/wopi/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ documentId: docW.document.id, user: '律师A', ttlSeconds: 1 }) }));
+    const shortTtl = await shortTtlRes.json();
+    await sleep(1300);
+    const expired = await callWopi('/wopi/files/info', jsonRequest('/wopi/files/info?documentId=' + docW.document.id + '&access_token=' + shortTtl.token));
+    assert.equal(expired.status, 401, '过期令牌拒绝');
+    const putBytes = await makeDocx(['WOPI 编辑后的 A 正文。']);
+    const putFresh = await callWopi('/wopi/files/contents', jsonRequest('/wopi/files/contents?documentId=' + docW.document.id + '&access_token=' + mintBody.token, {
+      method: 'POST', headers: { 'x-juscite-expected-revision': String(docW.document.revision), 'content-type': 'application/octet-stream' }, body: putBytes }));
+    assert.equal(putFresh.status, 200, 'Put 当前 revision 成功（走现 docx.save CAS）');
+    assert.equal(Number((await putFresh.json()).Version), docW.document.revision + 1, 'Put 后版本 +1（Agent 事件与历史同 docs 库）');
+    const putStale = await callWopi('/wopi/files/contents', jsonRequest('/wopi/files/contents?documentId=' + docW.document.id + '&access_token=' + mintBody.token, {
+      method: 'POST', headers: { 'x-juscite-expected-revision': String(docW.document.revision), 'content-type': 'application/octet-stream' }, body: await makeDocx(['旧 revision 的覆写尝试。']) }));
+    assert.equal(putStale.status, 409, 'Put 旧 revision 409 不覆盖新稿');
+    const putNoRev = await callWopi('/wopi/files/contents', jsonRequest('/wopi/files/contents?documentId=' + docW.document.id + '&access_token=' + mintBody.token, {
+      method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await makeDocx(['漏版本号的覆写尝试。']) }));
+    assert.equal(putNoRev.status, 409, '漏 expectedRevision 409');
+    const lockU1 = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'LOCK', 'x-wopi-lock': 'lock-A' } }));
+    assert.equal(lockU1.status, 200, '首锁成功');
+    const lockU2 = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'LOCK', 'x-wopi-lock': 'lock-B' } }));
+    assert.equal(lockU2.status, 409, '2 用户锁冲突 409');
+    assert.equal(lockU2.headers.get('x-wopi-lock'), 'lock-A', '冲突响应回当前锁');
+    const refreshWrong = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'REFRESH_LOCK', 'x-wopi-lock': 'lock-B' } }));
+    assert.equal(refreshWrong.status, 409, 'REFRESH_LOCK 不匹配 409');
+    const unlockWrong = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'UNLOCK', 'x-wopi-lock': 'lock-B' } }));
+    assert.equal(unlockWrong.status, 409, 'UNLOCK 不匹配 409');
+    const relockWrong = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'UNLOCK_AND_RELOCK', 'x-wopi-oldlock': 'lock-B', 'x-wopi-lock': 'lock-C' } }));
+    assert.equal(relockWrong.status, 409, 'UNLOCK_AND_RELOCK oldLock 不匹配 409');
+    const relockOk = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'UNLOCK_AND_RELOCK', 'x-wopi-oldlock': 'lock-A', 'x-wopi-lock': 'lock-C' } }));
+    assert.equal(relockOk.status, 200, 'relock 匹配成功');
+    db2.prepare('UPDATE wopi_locks SET expires_at=? WHERE file_id=?').run(Math.floor(Date.now() / 1000) - 5, docW.document.id);
+    const getLockExpired = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'GET_LOCK' } }));
+    assert.equal((await getLockExpired.json()).lock, '', '锁到期后 GET_LOCK 为空（重启同一判定：表持久+到期即清）');
+    const relockAfterExpiry = await callWopi('/wopi/files/lock', jsonRequest('/wopi/files/lock?documentId=' + docW.document.id + '&access_token=' + mintBody.token, { method: 'POST', headers: { 'x-wopi-override': 'LOCK', 'x-wopi-lock': 'lock-D' } }));
+    assert.equal(relockAfterExpiry.status, 200, '到期后可重新持有锁');
+    const editorOff = await (await callWopi('/wopi/editor-config', jsonRequest('/wopi/editor-config?documentId=' + docW.document.id))).json();
+    assert.equal(editorOff.available, false, 'provider 未配置明确 unavailable（主编辑入口不受影响）');
+
+    /* ---------- 12) 案件盘上工作区（A0587） ---------- */
+    step('12 建案（标题含冒号/引号/换行）→case.yaml/AGENTS.md；改名不刷 yaml；显式导出才刷新');
+    const trickyTitle = '张三诉李四：借款"合同"纠纷\n二审';
+    const created = await rig.request('/cases', { title: trickyTitle }, 'cases');
+    assert.equal(created.status, 200, '建案（含冒号/引号/换行标题）');
+    const caseId = created.body.id;
+    const caseDir = join(process.env.JUSCITE_CASES_REGISTRY_ROOT, caseId);
+    assert.ok(existsSync(join(caseDir, 'documents')) && existsSync(join(caseDir, 'evidence')) && existsSync(join(caseDir, 'notes')) && existsSync(join(caseDir, 'outputs')), '建案后四目录与现 workspace 一致');
+    const yamlText = readFileSync(join(caseDir, 'case.yaml'), 'utf8');
+    const yamlFields = Object.fromEntries(yamlText.trim().split('\n').map(line => { const at = line.indexOf(': '); return [line.slice(0, at), JSON.parse(line.slice(at + 2))]; }));
+    assert.equal(yamlFields.title, trickyTitle, 'case.yaml 可读且标题字段原样（冒号/引号/换行经 YAML 字符串转义）');
+    assert.equal(yamlFields.id, caseId, 'case.yaml id 字段一致');
+    const agentsText = readFileSync(join(caseDir, 'AGENTS.md'), 'utf8');
+    assert.ok(agentsText.includes('## 工作区约定') && agentsText.includes('documents/') && agentsText.includes('## 待办'), 'AGENTS.md 产品块（四目录说明+待办标记块）首次生成');
+    // butler 侧 fail-silent：同步目标=JUSCITE_DATA_DIR 默认布局（生产=registry caseRoot
+    // 同布局；rig 里 env 显式分家，故预建该目录再验同步链路）
+    mkdirSync(join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.cases.registry', 'cases', caseId), { recursive: true });
+    const renamed = await rig.request('/cases/update', { id: caseId, title: '新案名：物业费纠纷', expectedRevision: created.body.revision }, 'cases');
+    assert.equal(renamed.status, 200, '改案名成功');
+    await waitFor(() => existsSync(join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.cases.registry', 'cases', caseId, 'AGENTS.md')), 8000, '改名后 butler 工作区同步触发');
+    const syncedAgents = readFileSync(join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.cases.registry', 'cases', caseId, 'AGENTS.md'), 'utf8');
+    assert.ok(syncedAgents.includes('新案名：物业费纠纷') && syncedAgents.includes('## 待办'), '改名后经 workspace-sync 落 butler 布局 AGENTS.md（产品块更新）');
+    assert.ok(readFileSync(join(caseDir, 'case.yaml'), 'utf8').includes('借款'), '改名不刷新 case.yaml（便携快照只在显式导出时刷新）');
+    // registry.js 直 import 会连带 cases/index.js 的宿主依赖（dsh-tools）——纯函数块
+    // 按源码切片提取后注入 fs/path 直驱（同 scheduleIdleSave 手法）
+    const registrySource = readFileSync(join(repo, 'plugins/dsh-engine/cases/registry.js'), 'utf8');
+    const metaBlock = registrySource.slice(registrySource.indexOf('export function caseYamlText'), registrySource.indexOf('/** 原 PARSEABLE_EXTS')).replace(/export function/g, 'function');
+    const { ensureCaseMeta, exportCaseMeta } = new Function('join', 'existsSync', 'writeFileSync',
+      `${metaBlock}; return { ensureCaseMeta, exportCaseMeta };`)(join, existsSync, writeFileSync);
+    exportCaseMeta(caseDir, { id: caseId, title: '新案名：物业费纠纷' });
+    assert.ok(readFileSync(join(caseDir, 'case.yaml'), 'utf8').includes('新案名：物业费纠纷'), '显式 exportCaseMeta 刷新 case.yaml');
+    const metaAgain = ensureCaseMeta(caseDir, { id: caseId, title: '不应覆盖' });
+    assert.deepEqual(metaAgain.created, [], 'ensureCaseMeta 幂等：已有文件不覆盖手工内容');
+
+    step('13 workspace resolveInside：junction/根外/错案 ID 具名拒绝，不另建空库');
+    const legacyDbPath = join(rig.root, 'legacy-cases.db');
+    process.env.JUSCITE_CASES_DB = legacyDbPath;
+    const legacy = new DatabaseSync(legacyDbPath);
+    legacy.exec('CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT DEFAULT \'\')');
+    const outsideDir = join(rig.root, 'ws-outside');
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, 'note.txt'), '根外文件');
+    const wsRoot = join(rig.root, 'ws-root');
+    mkdirSync(join(wsRoot, 'documents'), { recursive: true });
+    legacy.prepare('INSERT INTO cases (id, title, workspace_path) VALUES (?,?,?)').run('ws-junc', 'junction 案例', wsRoot);
+    legacy.close();
+    // Windows junction 只支持目录：链接指向根外目录，经 leak/note.txt 穿出
+    symlinkSync(outsideDir, join(wsRoot, 'leak'), 'junction');
+    const junctionRead = await rig.request('/file?caseId=ws-junc&path=' + encodeURIComponent('leak/note.txt'), undefined, 'workspace');
+    assert.equal(junctionRead.status, 400, '根内 junction 指向根外：具名拒绝（400）');
+    assert.ok(String(junctionRead.body.error).includes('越界'), '具名越界信息：' + junctionRead.status + JSON.stringify(junctionRead.body));
+    const traversal = await rig.request('/file?caseId=ws-junc&path=' + encodeURIComponent('../outside.txt'), undefined, 'workspace');
+    assert.equal(traversal.status, 400, '根外相对路径具名拒绝');
+    const ghost = await rig.request('/file?caseId=ghost-case&path=documents/x.txt', undefined, 'workspace');
+    assert.equal(ghost.status, 404, '错案 ID 具名拒绝（404）');
+    assert.ok(!existsSync(join(process.env.JUSCITE_CASES_REGISTRY_ROOT, 'ghost-case')), '错案 ID 不另建空目录');
+    const normalRead = await rig.request('/file?caseId=ws-junc&path=' + encodeURIComponent('documents'), undefined, 'workspace');
+    assert.notEqual(normalRead.status, 500, '合法路径不因 realpath 面回归（返回非 500）');
+    delete process.env.JUSCITE_CASES_DB;
+
+    /* ---------- 14) ZIP 预算具名失败 + 重启恢复（锁状态一致） ---------- */
+    step('14 ZIP 预算超限/伪 ZIP 具名失败；锁状态重启一致');
+    const { validateDocx } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/doc-bridge/docx-validation.js')).href);
+    assert.throws(() => validateDocx(Buffer.alloc(10)), /OFFICE_INVALID_DOCX/, '伪 ZIP（<22 字节）具名失败');
+    const fakeZip = Buffer.from('PK\u0005\u0000not-a-real-zip-structure-at-all');
+    assert.throws(() => validateDocx(fakeZip), /OFFICE_INVALID_DOCX/, '伪 ZIP 具名失败');
+    const tinyZip = await makeDocx(['tiny']);
+    assert.doesNotThrow(() => validateDocx(tinyZip), '普通 DOCX 直接通过');
+    const fakeZip2 = Buffer.alloc(40); fakeZip2.writeUInt32LE(0x06054B50, fakeZip2.length - 22);
+    assert.throws(() => validateDocx(fakeZip2), /OFFICE_INVALID_DOCX/, 'EOCD 在但目录坏：具名失败');
+    const docM = await rig.api('/docx/import', { filename: '重启锁样本.docx', contentBase64: (await makeDocx(['重启锁样本正文。'])).toString('base64') }, 'docs');
+    await rig.api('/lock', { documentId: docM.document.id, by: '律师A' }, 'docs');
+    ext2.close();
+    await rig.reopen();
+    const saveAfterRestart = await rig.request('/docx/save', { documentId: docM.document.id, expectedRevision: docM.document.revision, contentBase64: (await makeDocx(['重启后的修改。'])).toString('base64') }, 'docs');
+    assert.equal(saveAfterRestart.status, 423, '重启恢复：锁状态重开一致（save 仍 423）');
+    assert.ok(db2.prepare('SELECT COUNT(*) AS n FROM docx_source_bindings WHERE fid=?').get(fid).n === 1, 'FID 绑定持久（重启不丢）');
+  } finally {
+    delete process.env.JUSCITE_CASES_DB;
+    await rig.close();
+  }
+});
