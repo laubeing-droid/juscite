@@ -24,6 +24,9 @@ Docxodus 比较面）。许可与逐文件来源如下；改了什么（宿主�
 | `redline-round-trip.js` | redline redline/lib/redline-round-trip.ts | TS→JS 类型擦除；真实文字/修订检查范围保留；图表/公式/嵌入/媒体未核不报 lossless |
 | `LICENSE.txt` | redline 仓根 LICENSE | 原样复制（GPL-3.0 全文） |
 | `vendor/docxodus-14.3.0.tgz` | 补读源码\docxodus-14.3.0\docxodus-14.3.0.tgz | 原字节复制（MIT 包，含完整同版本 WASM；安装源） |
+| `safe-file-name.js`（P02-W01） | redline redline/lib/safe-file-name.ts | 原 23 行命名函数逐字复制；唯一适配=TS 参数类型注解擦除 |
+| `template-batch.js`（P02-W01） | redline redline/lib/template-batch.ts | 整文件复制为 ESM：TS 类型擦除（BatchField/RowFill 注解、`instruction[1]!` 非空断言改合法写法）、import 补 .js 扩展名；两处按固定决定 DOCS-TEMPLATE-BATCH-01 data_rules 收窄：YES/NO 集补中文「是/包含/否/不含」、UNSAFE 由方括号+控制字符收窄为仅控制字符（合法「[支行]」值不拒）；其余函数体逐行保原 |
+| `template-fill-leaf.mjs`（P02-W01） | 方案目录 补读源码\模板纯闭包原件\leaf\template-fill-leaf.mjs | 原字节复制，零改动（cmp 逐字节一致；导出原 fillTemplate/fillTemplateDocx，唯一外部依赖 docxodus/core） |
 
 客户端 `client/vendor/docxodus/`（P03-W02 新资产目录）：按原 dist 布局从同一 tgz
 抽取 `dist/worker-proxy.js`、`dist/verification-request.js`、`dist/docxodus.worker.js`、

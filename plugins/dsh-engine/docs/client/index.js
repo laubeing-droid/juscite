@@ -2908,6 +2908,8 @@ function DocsPage({ onAskAgent } = {}) {
   const [structuralItems, setStructuralItems] = useState([]);
   const [compare, setCompare] = useState({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
   const compareInput = useRef(), compareWorker = useRef(null);
+  const [batch, setBatch] = useState({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
+  const batchInput = useRef();
   const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -3069,6 +3071,77 @@ function DocsPage({ onAskAgent } = {}) {
     compareWorker.current = null;
     if (alive.current) setCompare((state) => ({ ...state, running: false, notice: "\u6BD4\u8F83\u5DF2\u53D6\u6D88\uFF0C\u65E0\u7ED3\u679C\u4FDD\u7559" }));
   };
+  const batchTemplateRef = (template) => ({ templateId: template.id, templateRevision: template.revision, documentId: template.docx_document_id || "", documentRevision: template.source_revision });
+  const batchUpload = (file) => act(async () => {
+    const template = templates.find((row) => row.id === batch.templateId);
+    if (!template) throw new Error("\u5148\u9009\u62E9\u4E00\u4E2A DOCX \u6A21\u677F");
+    const result = await api("template-batches/read", {
+      templateRef: batchTemplateRef(template),
+      filename: file.name,
+      contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())),
+      encoding: batch.encoding
+    });
+    if (alive.current) setBatch((state) => ({
+      ...state,
+      phase: "mapping",
+      read: result,
+      mapping: result.mapping,
+      preview: null,
+      notice: "\u5DF2\u8BFB\u53D6 " + result.rows.length + " \u884C\uFF08\u81EA\u52A8\u5339\u914D\u5B8C\u6210\uFF0C\u8BF7\u6838\u5BF9\u5217\u6620\u5C04" + (result.remembered ? " \xB7 \u5DF2\u590D\u7528\u4E0A\u6B21\u6620\u5C04" : "") + "\uFF09"
+    }));
+  });
+  const batchSetMapping = (fieldKey, column) => setBatch((state) => ({ ...state, mapping: { ...state.mapping, [fieldKey]: column || null } }));
+  const batchPreview = () => act(async () => {
+    const read = batch.read;
+    if (!read || !read.rows.length) throw new Error("\u5148\u5BFC\u5165\u6570\u636E\u8868");
+    const first = read.rows[0];
+    const result = await api("template-batches/preview", { templateRef: read.template, columns: read.columns, mapping: batch.mapping, row: { row: first.row, values: first.values } });
+    if (alive.current) setBatch((state) => ({ ...state, preview: result, notice: "\u9996\u884C\u9884\u89C8\u5B8C\u6210\uFF08" + result.engine + "\uFF09\xB7 \u7F3A\u9879 " + result.missing.length + " \u4E2A" }));
+  });
+  const pollBatch = async (id) => {
+    const result = await api("template-batches/get?id=" + encodeURIComponent(id));
+    if (!alive.current) return;
+    setBatch((state) => ({ ...state, batchStatus: result.batch.status, rows: result.rows, phase: result.batch.status === "running" ? "running" : state.phase }));
+    if (result.batch.status === "running") setTimeout(() => {
+      if (alive.current) pollBatch(id);
+    }, 800);
+  };
+  const batchStart = () => act(async () => {
+    const read = batch.read;
+    if (!read) throw new Error("\u5148\u5BFC\u5165\u6570\u636E\u8868");
+    const created = await api("template-batches/create", {
+      caseId: current?.case_id || "",
+      templateRef: read.template,
+      columns: read.columns,
+      mapping: batch.mapping,
+      rows: read.rows,
+      source: read.source
+    });
+    const started = await api("template-batches/start", { id: created.id, mode: "all" });
+    if (alive.current) setBatch((state) => ({ ...state, phase: "running", batchId: created.id, notice: "\u6279\u6B21\u5DF2\u5F00\u59CB \xB7 " + started.started + " \u884C" }));
+    pollBatch(created.id);
+  });
+  const batchRetry = () => act(async () => {
+    if (!batch.batchId) throw new Error("\u8FD8\u6CA1\u6709\u6279\u6B21");
+    const started = await api("template-batches/start", { id: batch.batchId, mode: "failed" });
+    if (alive.current) setBatch((state) => ({ ...state, phase: "running", notice: "\u53EA\u91CD\u8BD5\u5931\u8D25\u884C \xB7 " + started.started + " \u884C\uFF08\u5DF2\u6210\u529F\u884C\u4E0D\u91CD\u9020\uFF09" }));
+    pollBatch(batch.batchId);
+  });
+  const batchCancel = () => act(async () => {
+    if (!batch.batchId) throw new Error("\u8FD8\u6CA1\u6709\u6279\u6B21");
+    await api("template-batches/cancel", { id: batch.batchId });
+    if (alive.current) setBatch((state) => ({ ...state, notice: "\u5DF2\u8BF7\u6C42\u505C\u6B62\uFF1A\u672A\u5F00\u59CB\u884C\u4E0D\u518D\u8DD1\uFF0C\u5728\u8DD1\u884C\u4E0D\u767B\u8BB0\u7ED3\u679C\uFF0C\u6210\u529F\u884C\u4FDD\u7559" }));
+    pollBatch(batch.batchId);
+  });
+  const batchDownload = (row) => act(async () => {
+    if (!row.documentId) throw new Error("\u8BE5\u884C\u6CA1\u6709\u4EA7\u7269");
+    const result = await fetchDocxOpen(row.documentId, row.revision);
+    const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = result.filename || "\u6279\u6B21\u884C " + row.row + ".docx";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+  });
   const runCompare = (file) => act(async () => {
     const entry = documentRef.current;
     if (!entry) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -3568,7 +3641,23 @@ function DocsPage({ onAskAgent } = {}) {
         const file = event.target.files[0];
         if (file) stageUpload(file);
         event.target.value = "";
-      } })
+      } }),
+      // P02-W01：模板批处理区块（导入数据→列映射→逐行结果）。
+      renderTemplateBatchArea({
+        busy,
+        batch,
+        templates,
+        onTemplate: (templateId) => setBatch((state) => ({ ...state, templateId })),
+        onEncoding: (encoding) => setBatch((state) => ({ ...state, encoding })),
+        onFile: (file) => batchUpload(file),
+        onMapping: batchSetMapping,
+        onPreview: () => act(batchPreview),
+        onStart: batchStart,
+        onRetry: batchRetry,
+        onCancel: batchCancel,
+        onDownload: batchDownload,
+        batchInput
+      })
     ),
     // P01-W10：OCR 管线区（选件→启动→取消→产物下载）+ Docling JSON 导入动作。
     h(
@@ -4008,8 +4097,84 @@ function renderProposalsPanel({ proposals, nativeRows, onAccept, onReject, busy 
     ))
   );
 }
+function renderTemplateBatchArea({ busy, batch, templates, onTemplate, onEncoding, onFile, onMapping, onPreview, onStart, onRetry, onCancel, onDownload, batchInput }) {
+  const read = batch.read;
+  const fields = read && read.fields || [];
+  const columns = read && read.columns || [];
+  const statusLabel = { queued: "\u6392\u961F", running: "\u751F\u6210\u4E2D", completed: "\u6210\u529F", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u5DF2\u4E2D\u65AD", skipped: "\u5DF2\u8DF3\u8FC7" };
+  return h(
+    "div",
+    { className: "jd-batch", "aria-label": "\u6A21\u677F\u6279\u5904\u7406" },
+    h("h2", null, "\u6A21\u677F\u6279\u5904\u7406 ", h("span", null, batch.rows.length ? batch.rows.length + " \u884C" : "\u5BFC\u5165\u6570\u636E\u2192\u5217\u6620\u5C04\u2192\u9010\u884C\u7ED3\u679C")),
+    h("p", { className: "jd-muted" }, "\u9009\u4E00\u4E2A DOCX \u6A21\u677F\uFF0C\u5BFC\u5165 Excel/CSV \u6570\u636E\uFF0C\u6838\u5BF9\u5217\u6620\u5C04\u540E\u9010\u884C\u751F\u6210\u72EC\u7ACB\u6210\u54C1\uFF1B\u5931\u8D25\u884C\u53EF\u53EA\u91CD\u8BD5\uFF0C\u6E90\u6A21\u677F\u539F\u4EF6\u4E0D\u6539\u3002"),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h(
+        "select",
+        { value: batch.templateId, disabled: busy, onChange: (event) => onTemplate(event.target.value), "aria-label": "\u9009\u62E9\u6A21\u677F" },
+        h("option", { value: "", key: "" }, "\u9009\u62E9 DOCX \u6A21\u677F\u2026"),
+        templates.filter((row) => row.docx_document_id).map((row) => h("option", { value: row.id, key: row.id }, row.name + "\uFF08" + (row.engine || "legacy") + "\uFF09"))
+      ),
+      h(
+        "select",
+        { value: batch.encoding, disabled: busy, onChange: (event) => onEncoding(event.target.value), "aria-label": "CSV \u7F16\u7801" },
+        ["utf-8", "gb18030"].map((item) => h("option", { value: item, key: item }, "CSV \u7F16\u7801 " + item))
+      ),
+      h("button", { type: "button", disabled: busy || !batch.templateId, onClick: () => batchInput.current.click() }, "\u5BFC\u5165\u6570\u636E\u8868"),
+      read && h("button", { type: "button", disabled: busy, onClick: onPreview }, "\u9996\u884C\u9884\u89C8"),
+      read && h("button", { type: "button", disabled: busy, onClick: onStart }, "\u5F00\u59CB\u751F\u6210"),
+      batch.batchId && batch.batchStatus === "running" && h("button", { type: "button", disabled: busy, onClick: onCancel }, "\u505C\u6B62"),
+      batch.batchId && h("button", { type: "button", disabled: busy, onClick: onRetry }, "\u53EA\u91CD\u8BD5\u5931\u8D25\u884C")
+    ),
+    h("input", { type: "file", accept: ".csv,.xlsx,.xls", ref: batchInput, hidden: true, onChange: (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (file) onFile(file);
+    } }),
+    read && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u6570\u636E\u8868\uFF1A" + read.source + " \xB7 " + read.rows.length + " \u884C \xD7 " + read.columns.length + " \u5217 \xB7 \u5F15\u64CE " + (read.template.engine || "legacy") + " \xB7 \u6E90 r" + read.template.sourceRevision + (read.dropped.blank ? " \xB7 \u7A7A\u884C " + read.dropped.blank : "") + (read.dropped.header ? " \xB7 \u91CD\u590D\u8868\u5934 " + read.dropped.header : "")),
+      h(
+        "details",
+        null,
+        h("summary", null, "\u5217\u6620\u5C04 " + fields.length + " \u4E2A\u5B57\u6BB5\uFF08\u9009\u5217\u6216\u7559\u7A7A\uFF09"),
+        fields.map((field) => h(
+          "div",
+          { className: "jd-actions", key: field.key, style: { margin: "4px 0" } },
+          h("span", { style: { minWidth: 180 } }, field.label + (field.kind === "optional" ? "\uFF08\u53EF\u9009\u6761\u6B3E\uFF09" : "")),
+          h(
+            "select",
+            { value: batch.mapping[field.key] || "", disabled: busy, onChange: (event) => onMapping(field.key, event.target.value), "aria-label": field.label + " \u6620\u5C04\u5217" },
+            h("option", { value: "", key: "" }, "\uFF08\u4E0D\u586B\uFF0C\u4FDD\u7559\u5360\u4F4D\uFF09"),
+            columns.map((column) => h("option", { value: column, key: column }, column))
+          )
+        ))
+      ),
+      batch.preview && h("p", { className: "jd-muted" }, "\u9996\u884C\u9884\u89C8\uFF1A" + (batch.preview.missing.length ? "\u7F3A\u9879 " + batch.preview.missing.join("\u3001") + "\uFF08\u5360\u4F4D\u4FDD\u7559\u9AD8\u4EAE\uFF09" : "\u5168\u90E8\u5B57\u6BB5\u53EF\u586B \xB7 \u5F15\u64CE " + batch.preview.engine))
+    ),
+    batch.batchId && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u6279\u6B21 " + batch.batchId.slice(0, 8) + " \xB7 \u72B6\u6001 " + (batch.batchStatus || "\u2026")),
+      batch.rows.map((row) => h(
+        "article",
+        { className: "jd-change", key: row.row, "data-batch-row": row.row },
+        h("div", { className: "jd-change-meta" }, h("strong", null, "\u8868\u683C\u7B2C " + row.row + " \u884C"), h("span", null, (statusLabel[row.status] || row.status) + (row.documentId ? " \xB7 \u4EA7\u7269 r" + row.revision : ""))),
+        row.status === "failed" && h("p", { className: "jd-error" }, (row.error && row.error.code ? row.error.code + "\uFF1A" : "") + (row.error && row.error.message || "\u5931\u8D25") + (row.missing.length ? "\uFF08\u7F3A\uFF1A" + row.missing.join("\u3001") + "\uFF09" : "")),
+        !!(row.missing.length && row.status !== "failed") && h("p", { className: "jd-muted" }, "\u672A\u586B\uFF08\u5360\u4F4D\u4FDD\u7559\uFF09\uFF1A" + row.missing.join("\u3001")),
+        h(
+          "div",
+          { className: "jd-actions" },
+          !!row.documentId && h("button", { type: "button", disabled: busy, onClick: () => onDownload(row) }, "\u4E0B\u8F7D\u6210\u54C1")
+        )
+      ))
+    )
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

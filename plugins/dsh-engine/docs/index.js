@@ -93,6 +93,9 @@ import { mountTranslation } from './translation.js'
 // 核销/待签/已发送 + 白话解释派生文档路由）；登记走现 documents/doc_versions，
 // 不另起文书主库；确定性长度/收件人核销函数在 review-delivery.js。
 import { mountReviewDelivery } from './review-delivery.js'
+// P02-W01：模板批处理面（/template-batches/* 8 条固定路由；doc_templates 六列
+// 迁移与三张批次表在其挂载时执行；legacy 叶子/docxtpl worker 分派在模块内）。
+import { mountTemplateBatches } from './template-batches.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -251,6 +254,19 @@ function parseJsonArray(value) {
     if (Array.isArray(parsed)) return parsed.map((entry) => str(entry)).filter((entry) => entry !== '')
   } catch {}
   return []
+}
+
+/** P02-W01：JSON 对象列读取（field_schema/default_values）；损坏/非对象回 {}，
+ * 不抛（toTemplate 纯映射面）。 */
+function parseJsonObjectOrEmpty(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (text === '') return {}
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+  } catch {}
+  return {}
 }
 
 /**
@@ -1038,7 +1054,8 @@ function seedDefaultTemplates(db) {
 export function createDocsService(db, dbPath) {
   const exportsDir = join(dirname(dbPath), 'exports')
   const templateSelect = `
-    SELECT id, name, kind, body, placeholders, created_at, updated_at
+    SELECT id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
+           title_template, default_values, engine, created_at, updated_at
       FROM doc_templates
   `
   const renderSelect = `
@@ -1061,6 +1078,15 @@ export function createDocsService(db, dbPath) {
     kind: row.kind ?? '',
     body: row.body ?? '',
     placeholders: parseJsonArray(row.placeholders),
+    // P02-W01（fixed_contract.metadata_rules）：getTemplate 返回新增字段——
+    // revision/docx_document_id/field_schema/title_template/default_values/engine
+    //（旧正文模板保缺省值，原调用兼容）。
+    revision: Number(row.revision ?? 1),
+    docx_document_id: row.docx_document_id ?? '',
+    field_schema: parseJsonObjectOrEmpty(row.field_schema),
+    title_template: row.title_template ?? '',
+    default_values: parseJsonObjectOrEmpty(row.default_values),
+    engine: row.engine || 'text',
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -1130,6 +1156,9 @@ export function createDocsService(db, dbPath) {
 
     /**
      * Read one template by id.
+     * P02-W01（fixed_contract.metadata_rules）：docx_document_id 非空时经
+     * docs.getDocument 读 sourceRevision 并随模板返回（批 API 的 templateRef
+     * documentRevision 语义面）。
      * @param {string} id - template id.
      */
     getTemplate(id) {
@@ -1137,27 +1166,44 @@ export function createDocsService(db, dbPath) {
       if (templateId === '') throw docsError('缺少模板 id', 400)
       const template = getTemplateRow(templateId)
       if (template === undefined) throw docsError(`模板不存在: ${templateId}`, 404)
+      if (template.docx_document_id !== '') template.source_revision = this.getDocument(template.docx_document_id).revision
       return template
     },
 
     /**
      * Create one template; placeholders are extracted from the body unless an
      * explicit list is provided.
-     * @param {{ name: string, kind?: string, body: string,
-     *   placeholders?: string[] | string }} input
+     * P02-W01（fixed_contract.metadata_rules）：只扩新字段——docx_document_id/
+     * engine（四值闭集）/field_schema/title_template/default_values；body 为空且
+     * 绑定 DOCX 原件时允许纯 DOCX 模板（原正文调用保兼容：带 body 时校验不变）。
+     * @param {{ name: string, kind?: string, body?: string,
+     *   placeholders?: string[] | string, docx_document_id?: string,
+     *   docxDocumentId?: string, engine?: string, field_schema?: object,
+     *   fieldSchema?: object, title_template?: string, titleTemplate?: string,
+     *   default_values?: object, defaultValues?: object }} input
      */
     createTemplate(input = {}) {
       const templateName = str(input?.name)
       if (templateName === '') throw docsError('模板名称不能为空', 400)
-      const body = bodyText(input?.body)
-      if (body.trim() === '') throw docsError('模板正文不能为空', 400)
-      const placeholders = normalizePlaceholders(input?.placeholders, body)
+      const body = bodyText(input?.body ?? '')
+      const docxDocumentId = str(input?.docx_document_id ?? input?.docxDocumentId)
+      const engine = str(input?.engine) || (docxDocumentId !== '' ? 'legacy' : 'text')
+      if (!['text', 'legacy', 'docxtpl', 'mixed'].includes(engine)) throw docsError(`engine 只能是 text/legacy/docxtpl/mixed: ${engine}`, 400)
+      if (body.trim() === '' && docxDocumentId === '') throw docsError('模板正文不能为空', 400)
+      const placeholders = body.trim() === '' ? [] : normalizePlaceholders(input?.placeholders, body)
+      const fieldSchema = input?.field_schema ?? input?.fieldSchema
+      const defaultValues = input?.default_values ?? input?.defaultValues
+      if (fieldSchema !== undefined && fieldSchema !== null && (typeof fieldSchema !== 'object' || Array.isArray(fieldSchema))) throw docsError('field_schema 必须是对象', 400)
+      if (defaultValues !== undefined && defaultValues !== null && (typeof defaultValues !== 'object' || Array.isArray(defaultValues))) throw docsError('default_values 必须是对象', 400)
       const timestamp = nowIso()
       const id = newId('template')
       db.prepare(`INSERT INTO doc_templates
-        (id, name, kind, body, placeholders, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-        id, templateName, str(input?.kind), body, JSON.stringify(placeholders), timestamp, timestamp,
+        (id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
+         title_template, default_values, engine, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).run(
+        id, templateName, str(input?.kind), body, JSON.stringify(placeholders), docxDocumentId,
+        JSON.stringify(fieldSchema ?? {}), str(input?.title_template ?? input?.titleTemplate),
+        JSON.stringify(defaultValues ?? {}), engine, timestamp, timestamp,
       )
       return getTemplateRow(id)
     },
@@ -1198,7 +1244,40 @@ export function createDocsService(db, dbPath) {
         fields.push('placeholders = ?')
         params.push(JSON.stringify(normalizePlaceholders(patch.placeholders, body)))
       }
+      // P02-W01（fixed_contract.metadata_rules）：createTemplate/updateTemplate
+      // 只扩新字段（docx_document_id/engine/field_schema/title_template/
+      // default_values）；engine 固定四值闭集（text/legacy/docxtpl/mixed）。
+      if (patch.docx_document_id !== undefined || patch.docxDocumentId !== undefined) {
+        fields.push('docx_document_id = ?')
+        params.push(str(patch.docx_document_id ?? patch.docxDocumentId))
+      }
+      if (patch.engine !== undefined) {
+        const engine = str(patch.engine)
+        if (!['text', 'legacy', 'docxtpl', 'mixed'].includes(engine)) throw docsError(`engine 只能是 text/legacy/docxtpl/mixed: ${engine}`, 400)
+        fields.push('engine = ?')
+        params.push(engine)
+      }
+      if (patch.field_schema !== undefined || patch.fieldSchema !== undefined) {
+        const schema = patch.field_schema ?? patch.fieldSchema
+        if (schema !== null && (typeof schema !== 'object' || Array.isArray(schema))) throw docsError('field_schema 必须是对象', 400)
+        fields.push('field_schema = ?')
+        params.push(JSON.stringify(schema ?? {}))
+      }
+      if (patch.title_template !== undefined || patch.titleTemplate !== undefined) {
+        fields.push('title_template = ?')
+        params.push(str(patch.title_template ?? patch.titleTemplate))
+      }
+      if (patch.default_values !== undefined || patch.defaultValues !== undefined) {
+        const defaults = patch.default_values ?? patch.defaultValues
+        if (defaults !== null && (typeof defaults !== 'object' || Array.isArray(defaults))) throw docsError('default_values 必须是对象', 400)
+        fields.push('default_values = ?')
+        params.push(JSON.stringify(defaults ?? {}))
+      }
       if (fields.length === 0) return existing
+      // P02-W01：模板元数据每次实际修改 revision+1（老调用改 name/kind/body
+      // 同样计数——"实际修改"以落到本函数的 patch 字段为准）。
+      fields.push('revision = ?')
+      params.push(existing.revision + 1)
       fields.push('updated_at = ?')
       params.push(nowIso(), templateId)
       db.prepare(`UPDATE doc_templates SET ${fields.join(', ')} WHERE id = ?`).run(...params)
@@ -2471,7 +2550,10 @@ export function apply(ctx, config) {
         return await handler(request)
       } catch (error) {
         const status = Number(error?.docsStatus) || 400
-        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+        // P02-W01：可带 error.code（如 template_changed，409 原样透传）与
+        // error.reasonCode（400 时宿主按合同闭集归一 code，自定义命名错误经
+        // reason_code 字段透传），不换 { ok:false, error } 协议。
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error), ...(error?.code ? { code: String(error.code) } : {}), ...(error?.reasonCode ? { reason_code: String(error.reasonCode) } : {}) }, status)
       }
     },
   }), `juscite-docs: /api/juscite-docs${path}`)
@@ -2488,6 +2570,9 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P02-W01：模板批处理挂载（接线位=mountDocx 之后；六列迁移+三张批次表在
+  // mountTemplateBatches 内执行；/template-batches/* 8 条固定路由挂同一 apiRoute）。
+  mountTemplateBatches(ctx, { db, docs, docxService, apiRoute, json, defineTool })
   // P03-W02：结构修订提案面与双版本真实比较面（接线位=mountDocx 之后；json
   // 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板；不放 R）。取消沿
   // 现边界：route 传 request.signal，服务在入事务前检查。

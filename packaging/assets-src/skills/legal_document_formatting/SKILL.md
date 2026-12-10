@@ -147,8 +147,26 @@ worker 会优先使用可用的 LibreOffice/soffice headless 转为 `.docx/.xlsx
 
 `kind:"docx"` 支持 `inspect`、`normalize`、`page`、`from-markdown`、`replace`、`template-fill`、`legal-opinion`、`case-ref-filing`、`format-audit`、`format-normalize`、`word-to-markdown`。
 
-### 法律意见书（`legal-opinion`）
+### 模板填充（`template-fill`）
 
+```json
+{ "kind": "docx", "operation": "template-fill", "args": ["--engine", "docxtpl", "--input", "模板.docx", "--values", "数据.json", "--output", "成品.docx"] }
+```
+
+复杂/新原 DOCX 模板（含循环、条件、表行循环）统一传 `--engine docxtpl`（纯 Jinja 语法）；legacy 方括号/optional 模板不传 `--engine`（缺省 auto 按模板内 `{{ }}` 自动判定，老调用行为不变）。两套语法显式区分，不做字符串替换冒充等价。docxtpl 的 `--values` JSON 保留 list/dict/bool 原类型；实际必需的缺变量由 StrictUndefined 具名失败（不产半个文件），`potential_missing` 仅提示可补件，不拦合法 `{% if %}`/`default` 分支；渲染成功才写输出（源模板不写回）。结构标签写法：
+
+```text
+{{ 委托人 }}                                   ← 标量占位（保字符样式）
+{% for 条款 in 条款列表 %}…{% endfor %}        ← 段落循环（值是 JSON 数组）
+{% if 争议解决 %}…{% endif %}                  ← 条件段（值是 JSON 布尔/对象）
+表格行循环：表头行下第一列单元格写
+  {% for 行 in 明细 %} | {{ 行.项目 }} | {{ 行.金额 }} |
+  {% endfor %}
+```
+
+用户动作仍是选模板、给数据、预览、生成；未填字段按模板原样保留，不得宣称「已全部填充」。
+
+### 法律意见书（`legal-opinion`）
 ```json
 { "kind": "docx", "operation": "legal-opinion", "args": ["--input", "意见书素材.json", "--output", "法律意见书.docx"] }
 ```

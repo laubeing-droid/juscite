@@ -41,6 +41,19 @@ except Exception as exc:  # pragma: no cover - environment-dependent
 else:
     IMPORT_ERROR = ""
 
+# P02-W01（fixed_contract.render_boundary.docxtpl）：纯 Jinja 模板引擎——
+# template-fill --engine docxtpl 走 docxtpl（StrictUndefined+autoescape）；与
+# legacy 方括号是两套语法，engine 显式区分，不用字符串替换冒充等价。缺件时
+# docxtpl 分支具名 unsupported，不静默降级 legacy。
+try:
+    from docxtpl import DocxTemplate
+    import jinja2
+    DOCXTPL_IMPORT_ERROR = ""
+except Exception as exc:  # pragma: no cover - environment-dependent
+    DocxTemplate = None  # type: ignore[assignment]
+    jinja2 = None  # type: ignore[assignment]
+    DOCXTPL_IMPORT_ERROR = str(exc)
+
 PROFILES: dict[str, dict[str, Any]] = {
     "legal-default": {
         "body_east_asia": "宋体",
@@ -1302,10 +1315,90 @@ def cmd_from_markdown(args: argparse.Namespace) -> None:
         fail(str(exc), operation=operation)
 
 
+def docx_has_jinja_markers(path: Path) -> bool:
+    """auto 引擎判定：word/*.xml 正文/页眉脚任一处含 {{ }} 即判 docxtpl 语法；
+    其余（legacy 方括号/纯文本）走 legacy。"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            for name in zf.namelist():
+                if not name.startswith("word/") or not name.endswith(".xml") or "media/" in name:
+                    continue
+                if "{{" in zf.read(name).decode("utf-8", "ignore"):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
+def cmd_template_fill_docxtpl(src: Path, values_path: str, output: str, operation: str) -> None:
+    """docxtpl 分支（ENG-DOCX-COMPLEX necessary_changes 逐点）：
+    - values JSON 按 dict 读取，list/dict/bool 原类型不字符串化；
+    - DocxTemplate(src) + Jinja2 StrictUndefined + render(values, jinja_env=env,
+      autoescape=True)，save 由库完成；
+    - 渲染成功前不写 dst：先存同目录临时 DOCX，os.replace 后 finally 清临时件；
+    - StrictUndefined 阻断实际必需缺名称/嵌套字段（具名失败，不产半个文件）；
+    - get_undeclared_template_variables 只列 potential_missing 供补件，不拦
+      合法 default/is defined 分支；
+    - 不捏造 replacements=len(values)：回真实 engine/potential_missing/输出路径。"""
+    if DocxTemplate is None or jinja2 is None:
+        unsupported(
+            f"docxtpl engine unavailable in this runtime: {DOCXTPL_IMPORT_ERROR}",
+            operation=operation,
+            detail={"engine": "docxtpl", "reason": "docxtpl_dependency_missing"},
+        )
+    try:
+        values = json.loads(Path(values_path).read_text(encoding="utf-8"))
+    except Exception as exc:
+        fail(f"values JSON could not be read: {exc}", operation=operation)
+    if not isinstance(values, dict):
+        fail("values JSON must be an object", operation=operation)
+    dst = Path(output).expanduser().resolve()
+    if dst.suffix.lower() != ".docx":
+        fail("output must end with .docx", operation=operation)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.parent / (dst.name + ".docxtpl-tmp")
+    try:
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined, autoescape=True)
+        doc = DocxTemplate(str(src))
+        doc.render(values, jinja_env=env, autoescape=True)
+        doc.save(str(tmp))  # 渲染成功才落临时件（源模板不写回，错误不登记为成功）
+        os.replace(tmp, dst)
+        # get_undeclared_template_variables 传 context：只列模板有而 values 未给
+        # 的变量（potential_missing 供补件提示）；已提供的不再列。
+        potential = sorted(doc.get_undeclared_template_variables(jinja_env=env, context=values))
+        emit({
+            "status": "ok",
+            "operation": operation,
+            "engine": "docxtpl",
+            "output": str(dst),
+            "potential_missing": potential,
+        })
+    except SystemExit:
+        raise
+    except Exception as exc:
+        # StrictUndefined 的未定义变量错误原样具名上抛（带模板上下文），不回空成功。
+        fail(str(exc), operation=operation)
+    finally:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def cmd_template_fill(args: argparse.Namespace) -> None:
     operation = "template-fill"
     require_docx(operation)
     src = ensure_docx_path(args.input, operation)
+    # P02-W01：--engine {auto,legacy,docxtpl}，缺省 auto 按 {{ }} 判 docxtpl，
+    # 其余走 legacy（原无 --engine 调用行为兼容）。
+    engine = (getattr(args, "engine", None) or "auto").lower()
+    if engine not in ("auto", "legacy", "docxtpl"):
+        fail(f"engine must be auto/legacy/docxtpl (got {engine})", operation=operation)
+    if engine == "auto":
+        engine = "docxtpl" if docx_has_jinja_markers(src) else "legacy"
+    if engine == "docxtpl":
+        cmd_template_fill_docxtpl(src, args.values, args.output, operation)
+        return
     dst = copy_for_output(src, args.output, operation)
     try:
         values = json.loads(Path(args.values).read_text(encoding="utf-8"))
@@ -1327,7 +1420,7 @@ def cmd_template_fill(args: argparse.Namespace) -> None:
                 detail={"keys": unresolved[:20]},
             )
         doc.save(str(dst))
-        emit({"status": "ok", "operation": operation, "output": str(dst), "replacements": total})
+        emit({"status": "ok", "operation": operation, "engine": "legacy", "output": str(dst), "replacements": total})
     except SystemExit:
         raise
     except Exception as exc:
@@ -3417,6 +3510,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--values", required=True)
+    # P02-W01：纯 Jinja（循环/条件/表行）模板统一传 --engine docxtpl；缺省 auto
+    # 按模板内 {{ }} 判 docxtpl、其余走 legacy（方括号/optional）。
+    p.add_argument("--engine", choices=("auto", "legacy", "docxtpl"), default="auto",
+                   help="docxtpl=纯 Jinja 语法（{{ }}/{%% %%}）；legacy=方括号标量替换；auto=按模板内 {{ }} 判定")
     p.set_defaults(func=cmd_template_fill)
     return parser
 

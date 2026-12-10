@@ -123,10 +123,14 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 })
     return path
   }
+  // P02-W01（fixed_contract.row_commit_pseudocode）：事务 helper 由
+  // BEGIN IMMEDIATE/COMMIT 改 SAVEPOINT/RELEASE 包裹——批次逐行登记
+  // （SAVEPOINT docs_template_row）可与外层事务共存，嵌套不炸；行为语义不变
+  // （work() 抛错 ROLLBACK TO 后向上抛）。readBytes 的原件 CAS 与 64MiB 上限不动。
   const transaction = work => {
-    db.exec('BEGIN IMMEDIATE')
-    try { const result = work(); db.exec('COMMIT'); return result }
-    catch (error) { db.exec('ROLLBACK'); throw error }
+    db.exec('SAVEPOINT docx_write')
+    try { const result = work(); db.exec('RELEASE docx_write'); return result }
+    catch (error) { db.exec('ROLLBACK TO docx_write'); db.exec('RELEASE docx_write'); throw error }
   }
   const event = (document, baseRevision, change = {}) => {
     const result = db.prepare(`INSERT INTO docx_changes
@@ -301,27 +305,46 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     return { ok: true, source: { documentId: sourceId, revision }, count: created.length,
       partial: failed.length > 0, documents: created, failed }
   }
+  // P02-W01：import 实现提取为具名函数——registerGenerated 与人工导入共用同一
+  // 私有写入路径（对象字面量内 `import(...)` 会被解析成动态 import 语法，无法
+  // 按方法名自引用）。
+  const importDocument = async input => {
+    // P02-W54：copy-template 复用现 import 事务面——带 sourceDocId 即分流（清单接口
+    // /documents/copy-template 同走这里）。
+    if (input.sourceDocId !== undefined || input.sourceDocumentId !== undefined) return copyTemplate(input)
+    if (typeof input.filename !== 'string' || !/\.(docx|doc)$/i.test(input.filename)) fail('请选择 DOCX 或 DOC 文件')
+    if (/\.doc$/i.test(input.filename)) return importLegacyDoc(input)
+    const bytes = decode(input.contentBase64), path = writeBlob(bytes)
+    try {
+      return transaction(() => {
+        // P02-W54 A0036：生成 DOCX 产物入库可显式登记 deliverable 角色/生成来源/批关联
+        // （不传时维持原 manual 导入语义，老数据不自动当任何证据角色）。
+        const document = docs.createDocument({ title: basename(input.filename.replaceAll('\\', '/')), content: plainText(bytes),
+          attachment_path: path, case_id: input.caseId || '', kind: '其他',
+          artifact_role: input.artifactRole, source_of: input.sourceOf, deliverable_batch: input.deliverableBatch })
+        event(document, 0, { status: 'imported', author: '用户' })
+        return { ok: true, document, revision: document.revision }
+      })
+    } catch (error) { unlinkSync(path); throw error }
+  }
   return {
     filesDir,
     copyTemplate,
-    async import(input) {
-      // P02-W54：copy-template 复用现 import 事务面——带 sourceDocId 即分流（清单接口
-      // /documents/copy-template 同走这里）。
-      if (input.sourceDocId !== undefined || input.sourceDocumentId !== undefined) return copyTemplate(input)
-      if (typeof input.filename !== 'string' || !/\.(docx|doc)$/i.test(input.filename)) fail('请选择 DOCX 或 DOC 文件')
-      if (/\.doc$/i.test(input.filename)) return importLegacyDoc(input)
-      const bytes = decode(input.contentBase64), path = writeBlob(bytes)
-      try {
-        return transaction(() => {
-          // P02-W54 A0036：生成 DOCX 产物入库可显式登记 deliverable 角色/生成来源/批关联
-          // （不传时维持原 manual 导入语义，老数据不自动当任何证据角色）。
-          const document = docs.createDocument({ title: basename(input.filename.replaceAll('\\', '/')), content: plainText(bytes),
-            attachment_path: path, case_id: input.caseId || '', kind: '其他',
-            artifact_role: input.artifactRole, source_of: input.sourceOf, deliverable_batch: input.deliverableBatch })
-          event(document, 0, { status: 'imported', author: '用户' })
-          return { ok: true, document, revision: document.revision }
-        })
-      } catch (error) { unlinkSync(path); throw error }
+    import: importDocument,
+    // P02-W01（fixed_contract.document_registration）：批量生成产物登记面——复用
+    // 现 import 的 decode/writeBlob/createDocument/event 私有写入路径（人工导入
+    // 与生成共用同一链），按 A0036 写 artifact_role='deliverable' 及生成出处
+    // （derived_from：模板引用+批次+行，落 source_of/deliverable_batch 同一文书），
+    // 不进旧 shelf 表；模板原件字节从不被覆盖。
+    registerGenerated(input) {
+      return importDocument({
+        filename: input.filename,
+        contentBase64: input.contentBase64,
+        caseId: input.caseId || '',
+        artifactRole: 'deliverable',
+        sourceOf: input.sourceOf || '',
+        deliverableBatch: input.deliverableBatch || '',
+      })
     },
     open(input) {
       const document = documentOf(input.documentId)

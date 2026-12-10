@@ -40,6 +40,11 @@
     "structural-proposals.js",
     "comparison.js",
     "upstream/redline",
+    "template-batches.js",
+    "tabular-export-guard.mjs",
+    "upstream/redline/template-batch.js",
+    "upstream/redline/safe-file-name.js",
+    "upstream/redline/template-fill-leaf.mjs",
     "client/index.js",
     "client/docs-client.js",
     "client/html-import.js",
@@ -51,10 +56,11 @@
   ],
   "dependencies": {
     "@earendil-works/pi-schema": "1.7.0",
-    "jszip": "^3.10.2",
     "@xmldom/xmldom": "0.8.15",
+    "docxodus": "14.3.0",
     "fflate": "0.8.3",
-    "docxodus": "14.3.0"
+    "jszip": "^3.10.2",
+    "xlsx": "0.20.3"
   },
   "license": "MIT",
   "dsh": {

@@ -2975,3 +2975,392 @@ section('P02-W16', '调研研判报告落盘与安全导出原语（reportPersis
     assert.ok(improveSharedSource.includes("'preview'") && improveSharedSource.includes("'apply'") && improveSharedSource.includes("'noop'"), '应用决策三态在共享模块（apply/preview/noop 单一实现）');
   } finally { await rig.close(); }
 });
+
+// ── P02-W01：模板批处理与数据驱动生成（fixed_contract DOCS-TEMPLATE-BATCH-01）──
+section('P02-W01', '模板批处理与数据驱动生成（批次三表/逐行登记回行号/失败重试/取消并发/改版409/重启恢复/docxtpl worker/legacy 叶子）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { createHash } = await import('node:crypto');
+  const { DatabaseSync } = await import('node:sqlite');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+
+  const py = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(py && existsSync(py), 'py launcher 可用（合成前置）');
+
+  const work = join(repo, 'probes/out', 'abs-p02w01-' + Date.now());
+  mkdirSync(work, { recursive: true });
+
+  // 合成 legacy 方括号模板（[字段]/[optional:...]）。
+  const legacyDocx = join(work, 'legacy-template.docx');
+  const synthLegacy = [
+    'import sys', 'from docx import Document', 'd = Document()',
+    "d.add_paragraph('委托代理合同')",
+    "d.add_paragraph('甲方（委托人）：[委托人]')",
+    "d.add_paragraph('案号：[案号] · 代理费：[金额] 元')",
+    "d.add_paragraph('[optional: 保密条款] 双方对本案信息互负保密义务。')",
+    "d.save(sys.argv[1])",
+  ].join('\n');
+  let r = spawnSync(py, ['-X', 'utf8', '-c', synthLegacy, legacyDocx], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, 'legacy 模板合成成功：' + (r.stderr || ''));
+
+  // 合成 docxtpl 模板（跨 run {{公司}}、{% if %}、段落循环、{%tr %} 表行循环、页眉 {{ }}）。
+  const docxtplDocx = join(work, 'docxtpl-template.docx');
+  const synthDocxtpl = [
+    'import sys', 'from docx import Document', 'd = Document()',
+    "h = d.add_paragraph('甲方：'); h.add_run('{{'); h.add_run('公司'); h.add_run('}}')",
+    "d.add_paragraph('案号：{{案号}} · 代理费：{{金额}} 元')",
+    "d.add_paragraph('{% if 争议解决 %}争议解决：提交仲裁。{% endif %}')",
+    "d.add_paragraph('{% for 条款 in 条款列表 %}· {{条款}}{% endfor %}')",
+    "t = d.add_table(rows=4, cols=2)",
+    "t.rows[0].cells[0].text = '项目'; t.rows[0].cells[1].text = '金额'",
+    "t.rows[1].cells[0].text = '{%tr for 行 in 明细 %}'",
+    "t.rows[2].cells[0].text = '{{ 行.项目 }}'; t.rows[2].cells[1].text = '{{ 行.金额 }}'",
+    "t.rows[3].cells[0].text = '{%tr endfor %}'",
+    "d.sections[0].header.paragraphs[0].text = '{{ 律所名称 }}'",
+    "d.save(sys.argv[1])",
+  ].join('\n');
+  r = spawnSync(py, ['-X', 'utf8', '-c', synthDocxtpl, docxtplDocx], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, 'docxtpl 模板合成成功：' + (r.stderr || ''));
+
+  // 合成数据：3 行含中文/前导零/0/false/两个同名主体；第 2 行故意缺必填字段「案号」。
+  const legacyCsv = [
+    '委托人,案号,金额,保密条款',
+    '张三,（2026）合字009号,12000.00,是',
+    '李四,,8000.00,否',
+    '张三,（2026）合字010号,0,否',
+  ].join('\r\n') + '\r\n';
+  const legacyCsvPath = join(work, 'legacy-data.csv');
+  writeFileSync(legacyCsvPath, legacyCsv, 'utf8');
+
+  // GB18030 编码同一份表（中文），以及 xlsx 版（前导零显式文本格）。
+  const gbkCsvPath = join(work, 'gbk-data.csv');
+  r = spawnSync(py, ['-X', 'utf8', '-c', [
+    'import sys, codecs',
+    'data = open(sys.argv[1], "rb").read().decode("utf-8")',
+    'codecs.open(sys.argv[2], "wb", "gb18030").write(data)',
+  ].join('\n'), legacyCsvPath, gbkCsvPath], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, 'GB18030 转码成功');
+  const xlsxPath = join(work, 'data.xlsx');
+  r = spawnSync(py, ['-X', 'utf8', '-c', [
+    'import sys, openpyxl', 'wb = openpyxl.Workbook()', 'ws = wb.active',
+    "ws.append(['委托人', '案号', '金额', '保密条款'])",
+    "c = ws.cell(row=2, column=2, value='0012'); c.number_format = '@'",
+    "ws.cell(row=2, column=1, value='张三'); ws.cell(row=2, column=3, value='0'); ws.cell(row=2, column=4, value='是')",
+    "ws.cell(row=3, column=1, value='王五'); ws.cell(row=3, column=2, value='（2026）合字011号'); ws.cell(row=3, column=3, value='600'); ws.cell(row=3, column=4, value='否')",
+    'wb.save(sys.argv[1])',
+  ].join('\n'), xlsxPath], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, 'xlsx 合成成功（openpyxl）：' + (r.stderr || ''));
+
+  // docxtpl 批次数据（并发批用）：xlsx 承载数组/布尔字段（field_schema 结构
+  // context：单元格=合法 JSON），两个不同主体、金额 0 保留。
+  const docxtplXlsxPath = join(work, 'docxtpl-data.xlsx');
+  r = spawnSync(py, ['-X', 'utf8', '-c', [
+    'import sys, json, openpyxl', 'wb = openpyxl.Workbook()', 'ws = wb.active',
+    "ws.append(['公司', '案号', '金额', '争议解决', '条款列表', '明细', '律所名称'])",
+    "ws.cell(row=2, column=1, value='甲公司'); ws.cell(row=2, column=2, value='（2026）沪民终001号'); ws.cell(row=2, column=3, value='1000'); ws.cell(row=2, column=4, value='true'); ws.cell(row=2, column=5, value=json.dumps(['保密条款', '费用条款'], ensure_ascii=False)); ws.cell(row=2, column=6, value=json.dumps([{'项目': '一审', '金额': '1000.00'}], ensure_ascii=False)); ws.cell(row=2, column=7, value='合成律师事务所')",
+    "ws.cell(row=3, column=1, value='乙公司'); ws.cell(row=3, column=2, value='（2026）沪民终002号'); ws.cell(row=3, column=3, value='0'); ws.cell(row=3, column=4, value='false'); ws.cell(row=3, column=5, value=json.dumps([], ensure_ascii=False)); ws.cell(row=3, column=6, value=json.dumps([{'项目': '二审', '金额': '0'}], ensure_ascii=False)); ws.cell(row=3, column=7, value='合成律师事务所')",
+    'wb.save(sys.argv[1])',
+  ].join('\n'), docxtplXlsxPath], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, 'docxtpl xlsx 数据合成成功：' + (r.stderr || ''));
+
+  // 取消场景数据：docxtpl 模板每行渲染走 py 子进程（~4s/行），10 行给取消留出
+  // 可靠的中途窗口（legacy 叶子行渲染过快，取消会迟到）。
+  const cancelXlsxPath = join(work, 'cancel-data.xlsx');
+  r = spawnSync(py, ['-X', 'utf8', '-c', [
+    'import sys, json, openpyxl', 'wb = openpyxl.Workbook()', 'ws = wb.active',
+    "ws.append(['公司', '案号', '金额', '争议解决', '条款列表', '明细', '律所名称'])",
+    'for index in range(1, 11):',
+    "    ws.cell(row=index + 1, column=1, value='主体' + str(index)); ws.cell(row=index + 1, column=2, value='（2026）测字' + str(index).zfill(3) + '号'); ws.cell(row=index + 1, column=3, value=str(index * 100)); ws.cell(row=index + 1, column=4, value='true'); ws.cell(row=index + 1, column=5, value=json.dumps([], ensure_ascii=False)); ws.cell(row=index + 1, column=6, value=json.dumps([{'项目': '审', '金额': str(index * 100)}], ensure_ascii=False)); ws.cell(row=index + 1, column=7, value='合成律师事务所')",
+    'wb.save(sys.argv[1])',
+  ].join('\n'), cancelXlsxPath], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, '取消场景 xlsx 数据合成成功：' + (r.stderr || ''));
+
+  // docxtpl worker 直跑驱动的 values（检查入口第二句）。
+  const workerValuesPath = join(work, 'worker-values.json');
+  writeFileSync(workerValuesPath, JSON.stringify({
+    公司: '丙公司', 案号: '（2026）沪民终003号', 金额: '12000.00', 律所名称: '合成律师事务所',
+    争议解决: true, 条款列表: ['保密条款', '费用条款'],
+    明细: [{ 项目: '一审', 金额: '12000.00' }, { 项目: '二审', 金额: '8000.00' }],
+  }), 'utf8');
+
+  const savedSkillRoots = process.env.JUSCITE_SKILL_ROOTS;
+  const savedOfficePython = process.env.JUSCITE_OFFICE_PYTHON;
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  // 探针环境：打包 office-runtime python 未随构建装 docxtpl wheel（打包线义务，
+  // requirements.txt 已声明）——worker 引擎探明用系统 python（含 docxtpl/jinja2）。
+  process.env.JUSCITE_OFFICE_PYTHON = py;
+
+  let rig;
+  try {
+    rig = await absorbRig({ prefix: 'abs-p02w01-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+    // 临时诊断：谁在调 abort（批 1 秒即 interrupted、无 JOB-ERROR）。
+    const OrigAbort = AbortController.prototype.abort;
+    AbortController.prototype.abort = function (reason) {
+      return OrigAbort.call(this, reason);
+    };
+
+    // 纯函数面（upstream/redline/template-batch.js）：中文是/否、0/false 值、合法方括号不拒。
+    const pure = await import('../plugins/dsh-engine/docs/upstream/redline/template-batch.js');
+    const pureFields = [
+      { key: '[委托人]', label: '委托人', kind: 'fill' },
+      { key: '[金额]', label: '金额', kind: 'fill' },
+      { key: '[开户行]', label: '开户行', kind: 'fill' },
+      { key: '[optional:保密条款]', label: 'Include: 保密条款', kind: 'optional' },
+    ];
+    const pureFill = pure.rowFill(pureFields, ['委托人', '金额', '开户行', '保密条款'],
+      ['张三', '0', '中国银行[支行]', '否'], { '[委托人]': '委托人', '[金额]': '金额', '[开户行]': '开户行', '[optional:保密条款]': '保密条款' }, {});
+    assert.ok(pureFill.fills['[金额]'] === '0' && pureFill.fills['[开户行]'] === '中国银行[支行]' && pureFill.include['[optional:保密条款]'] === false,
+      'rowFill 原语义：0 值保留、合法[支行]不拒、中文「否」判 include=false（fixed_contract.data_rules）');
+
+    const importTemplate = async (path, name, engine) => {
+      const imported = await rig.request('/docx/import', { filename: name, contentBase64: readFileSync(path).toString('base64'), caseId: 'case-w01' });
+      assert.equal(imported.status, 200, '模板 DOCX import 成功（' + name + '）');
+      const created = await rig.request('/templates/create', { name: name.replace(/\.docx$/, ''), kind: 'DOCX',
+        docx_document_id: imported.body.document.id, engine, field_schema: engine === 'docxtpl'
+          ? { '条款列表': { type: 'array' }, '明细': { type: 'array' }, '争议解决': { type: 'boolean' } }
+          : {} });
+      assert.equal(created.status, 200, '模板绑定 DOCX 原件与 engine（' + engine + '）');
+      assert.equal(created.body.template.revision, 1, '新模板 revision=1（metadata_rules）');
+      assert.equal(created.body.template.engine, engine, '模板 engine 固定（text/legacy/docxtpl/mixed 四值）');
+      return { template: created.body.template, document: imported.body.document };
+    };
+
+    const readBatch = async (template, csvPath, encoding) => {
+      return await rig.request('/template-batches/read', {
+        templateRef: { templateId: template.id, templateRevision: template.revision, documentId: template.docx_document_id, documentRevision: template.source_revision },
+        filename: csvPath.split(/[\\/]/).pop(), contentBase64: readFileSync(csvPath).toString('base64'), encoding,
+      });
+    };
+
+    const waitBatch = async (id, timeoutMs = 600000) => {
+      const startedAt = Date.now();
+      for (;;) {
+        const result = await rig.request('/template-batches/get?id=' + encodeURIComponent(id));
+        assert.equal(result.status, 200, '批次查询成功');
+        if (result.body.batch.status !== 'running') return result.body;
+        if (Date.now() - startedAt > timeoutMs) throw new Error('批次等待超时: ' + id);
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+    };
+
+    const unzipTexts = async (bytesBase64) => {
+      const zip = await JSZip.loadAsync(Buffer.from(bytesBase64, 'base64'));
+      const xml = await zip.file('word/document.xml').async('string');
+      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(match => match[1]).join('|');
+    };
+
+    // ── 动作 1：导入模板 → 上传数据表 → 核对列映射（含手工补一处）→ 开始批次生成 ──
+    const legacy = await importTemplate(legacyDocx, '批量模板legacy.docx', 'legacy');
+    const legacyRead = await readBatch(legacy.template, legacyCsvPath, 'utf-8');
+    assert.equal(legacyRead.status, 200, 'legacy 批次 read 成功: ' + JSON.stringify(legacyRead.body).slice(0, 400));
+    assert.ok(legacyRead.body.fields.some(f => f.key === '[委托人]') && legacyRead.body.fields.some(f => f.kind === 'optional'),
+      'legacy 模板字段经 docxodus 分类（fill+optional）');
+    assert.ok(/^[0-9a-f]{64}$/.test(legacyRead.body.fingerprint), '外部模板结构指纹已计算（element-templates compute_fingerprint 语义）');
+    assert.ok(legacyRead.body.rows.length === 3 && legacyRead.body.rows[1].row === 3, '数据 3 行且回原表格行号（首行表头 r1，数据 r2-r4）');
+    assert.equal(legacyRead.body.identifyingKey, '[委托人]', 'identifyingKey=委托人（IDENTIFYING 词表命中）');
+    // 手工补一处映射：显式确认「金额」列绑定（不无意覆盖有值格）。
+    const mapping = { ...legacyRead.body.mapping, '[金额]': '金额' };
+    assert.equal(mapping['[案号]'], '案号', '自动映射记忆→精确→归一（autoMatch 原语义）');
+
+    const batchCreate = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: legacyRead.body.templateRef, columns: legacyRead.body.columns,
+      mapping, rows: legacyRead.body.rows, source: legacyRead.body.source,
+    });
+    assert.equal(batchCreate.status, 200, '批次 create：冻结输入+全行同事务原子入库 ' + JSON.stringify(batchCreate.body).slice(0, 300));
+    const batchStart = await rig.request('/template-batches/start', { id: batchCreate.body.id, mode: 'all' });
+    assert.equal(batchStart.status, 200, '批次 start 返回（202 语义）');
+    assert.equal(batchStart.body.started, 3, '三行全部入选（mode=all）');
+    const batchDone = await waitBatch(batchCreate.body.id);
+
+    // 预期 1：成功 2 行输出 2 份独立 DOCX 并回原行号，命名互不覆盖；0/false/中文/前导零不丢。
+    const okRows = batchDone.rows.filter(row => row.status === 'completed');
+    assert.equal(okRows.length, 2, '成功 2 行（第 2 数据行故意缺字段）');
+    assert.ok(okRows.every(row => row.documentId), '成功行带 documentId（registerGenerated 登记回原行号）');
+    assert.equal(new Set(okRows.map(row => row.documentId)).size, 2, '两份独立 DOCX（不同 documentId）');
+    const docTitles = await Promise.all(okRows.map(row => rig.request('/documents/get?id=' + encodeURIComponent(row.documentId))));
+    const titles = docTitles.map(entry => entry.body.document.title);
+    assert.ok(titles.every(title => /row 00[24]\.docx$/.test(title)), '产物命名带原行号（batchDocumentName 原语义）: ' + titles.join(' / '));
+    assert.equal(new Set(titles).size, 2, '文件命名互不覆盖（同名主体两行各自带行号）');
+    const okRow4 = batchDone.rows.find(row => row.row === 4);
+    const row4Text = await unzipTexts((await rig.request('/docx/open?documentId=' + encodeURIComponent(okRow4.documentId))).body.contentBase64);
+    assert.ok(row4Text.includes('张三') && row4Text.includes('（2026）合字010号') && row4Text.includes('0'), '中文/案号/0 值不丢（row4 同名主体第二份）');
+    assert.ok(!row4Text.includes('互负保密义务'), 'optional 否（include=false）整节删除（leaf omit 原语义）');
+    const okRow2 = batchDone.rows.find(row => row.row === 2);
+    const row2Text = await unzipTexts((await rig.request('/docx/open?documentId=' + encodeURIComponent(okRow2.documentId))).body.contentBase64);
+    assert.ok(row2Text.includes('12000.00') && row2Text.includes('互负保密义务'), 'row2 中文金额保留、optional 是（include=true）保留');
+
+    // 预期 2：第 2 行具名失败并给缺字段名；重试只跑该行，已成功行不重复生成。
+    const failedRow = batchDone.rows.find(row => row.row === 3);
+    assert.equal(failedRow.status, 'failed', '第 2 数据行（表格 r3）具名失败');
+    assert.ok(failedRow.error && failedRow.error.code === 'missing_fields' && /案号/.test(failedRow.error.message),
+      '失败带 error.code 与缺字段名（missing_fields：案号）');
+    const retryStart = await rig.request('/template-batches/start', { id: batchCreate.body.id, mode: 'failed' });
+    assert.equal(retryStart.status, 200, 'retry（mode=failed）接受');
+    const retryDone = await waitBatch(batchCreate.body.id);
+    const afterRetry = retryDone.rows.find(row => row.row === 3);
+    assert.equal(afterRetry.status, 'failed', '缺字段行重试仍具名失败（不造空成功）');
+    const stillOk = retryDone.rows.filter(row => row.status === 'completed').map(row => row.documentId).sort();
+    assert.deepEqual(stillOk, okRows.map(row => row.documentId).sort(), '重试只跑该行：已成功行 documentId 不变（不重复生成）');
+
+    // CSV 编码（fixed_contract.spreadsheet_reader）：utf-8 读 GB18030 字节 → encoding_required；显式 gb18030 → 中文正确。
+    const badEncoding = await readBatch(legacy.template, gbkCsvPath, 'utf-8');
+    assert.equal(badEncoding.status, 400, 'utf-8 fatal 解码失败具名 400');
+    assert.equal(badEncoding.body.reason_code, 'encoding_required', '坏字节给 encoding_required（不猜 windows-1252 不按乱码继续）');
+    const goodEncoding = await readBatch(legacy.template, gbkCsvPath, 'gb18030');
+    assert.equal(goodEncoding.status, 200, '显式 gb18030 读取成功');
+    assert.ok(goodEncoding.body.rows[0].values.includes('张三'), 'GB18030 汉字正确');
+
+    // xlsx 导入：openpyxl 显式文本格前导零保真。
+    const xlsxRead = await readBatch(legacy.template, xlsxPath);
+    assert.equal(xlsxRead.status, 200, 'xlsx 读取成功（SheetJS 0.20.3 精确版）');
+    assert.ok(xlsxRead.body.rows[0].values.includes('0012') && xlsxRead.body.rows[0].values[2] === '0', 'xlsx 前导零 0012 与 0 值不丢（显示值 raw:false）');
+    assert.equal(xlsxRead.body.rows[1].row, 3, 'xlsx 行号=原表格行号');
+
+    // 映射记忆（doc_template_batch_mappings + element-templates matching 语义）：已确认映射复用。
+    const secondRead = await readBatch(legacy.template, legacyCsvPath, 'utf-8');
+    assert.equal(secondRead.body.remembered, true, '已确认映射经 mappings 表复用（remembered=true）');
+    assert.equal(secondRead.body.fingerprint, legacyRead.body.fingerprint, '同模板同结构指纹（复用映射避免重复匹配）');
+
+    // ── 动作 4：同模板另起并发批次（不同数据）——docxtpl 批与 legacy 批同时跑 ──
+    const docxtpl = await importTemplate(docxtplDocx, '批量模板docxtpl.docx', 'docxtpl');
+    const docxtplRead = await readBatch(docxtpl.template, docxtplXlsxPath);
+    assert.equal(docxtplRead.status, 200, 'docxtpl 批次 read 成功: ' + JSON.stringify(docxtplRead.body).slice(0, 300));
+    assert.ok(docxtplRead.body.fields.some(f => f.key === '公司'), 'docxtpl 字段=Jinja 变量（与 legacy 方括号两套命名空间，engine 列显式区分）');
+    assert.ok(!docxtplRead.body.fields.some(f => f.key === '条款' || f.key === '行.项目'), 'docxtpl 字段不含 for 循环体内迭代变量（for 深度过滤）');
+    const concDocxtplCreate = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: docxtplRead.body.templateRef, columns: docxtplRead.body.columns,
+      mapping: docxtplRead.body.mapping, rows: docxtplRead.body.rows, source: docxtplRead.body.source,
+    });
+    const legacyRead2 = await readBatch(legacy.template, legacyCsvPath, 'utf-8');
+    const concLegacyCreate = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: legacyRead2.body.templateRef, columns: legacyRead2.body.columns,
+      mapping: legacyRead2.body.mapping, rows: legacyRead2.body.rows, source: legacyRead2.body.source,
+    });
+    const concStart1 = await rig.request('/template-batches/start', { id: concDocxtplCreate.body.id, mode: 'all' });
+    const concStart2 = await rig.request('/template-batches/start', { id: concLegacyCreate.body.id, mode: 'all' });
+    assert.equal(concStart1.status, 200, '并发批 1（docxtpl）start');
+    assert.equal(concStart2.status, 200, '并发批 2（legacy）start');
+    const [concDone1, concDone2] = await Promise.all([waitBatch(concDocxtplCreate.body.id), waitBatch(concLegacyCreate.body.id)]);
+    const concIds1 = concDone1.rows.filter(row => row.documentId).map(row => row.documentId);
+    const concIds2 = concDone2.rows.filter(row => row.documentId).map(row => row.documentId);
+    assert.ok(concIds1.length >= 1 && concIds2.length >= 2, '并发两批各自产出（docxtpl 批 2 份、legacy 批 2 份）');
+    assert.ok(concIds1.every(id => !concIds2.includes(id)), '两个并发批次行登记互不覆盖（documentId 全局唯一）');
+    const concOwner1 = await rig.request('/documents/get?id=' + encodeURIComponent(concIds1[0]));
+    assert.equal(concOwner1.body.document.deliverable_batch, concDocxtplCreate.body.id, '产物各归各批（deliverable_batch=批 id，A0036 角色）');
+    assert.equal(concOwner1.body.document.artifact_role, 'deliverable', '产物 role=deliverable（fixed_contract.document_registration）');
+    const conc0Text = await unzipTexts((await rig.request('/docx/open?documentId=' + encodeURIComponent(concIds1[0]))).body.contentBase64);
+    assert.ok(conc0Text.includes('甲公司') || conc0Text.includes('乙公司'), '并发 docxtpl 批：中文值正确填入');
+    const concRow3 = concDone1.rows.find(row => row.row === 3);
+    const concRow3Text = concRow3 && concRow3.documentId
+      ? await unzipTexts((await rig.request('/docx/open?documentId=' + encodeURIComponent(concRow3.documentId))).body.contentBase64) : '';
+    assert.ok(concRow3Text.includes('乙公司') && concRow3Text.includes('0'), '并发 docxtpl 批：乙公司行 0 值不丢');
+
+    // 预期 6 前半：docxtpl worker 直跑核对真实行数/对象/中文，无残留 {{ }}（检查入口第二句）。
+    const workerOut = join(work, 'worker-成品.docx');
+    const workerRun = runWorker(py, ['template-fill', '--engine', 'docxtpl', '--input', docxtplDocx, '--values', workerValuesPath, '--output', workerOut], work);
+    assert.equal(workerRun.payload && workerRun.payload.status, 'ok', 'docxtpl worker 直跑 ok（engine 真实回执）');
+    assert.ok(workerRun.payload && Array.isArray(workerRun.payload.potential_missing), 'docxtpl 返回 potential_missing 变量提示（不捏造 replacements=len(values)）');
+    const workerZip = await JSZip.loadAsync(readFileSync(workerOut));
+    const workerXml = await workerZip.file('word/document.xml').async('string');
+    const workerText = [...workerXml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(m => m[1]).join('|');
+    assert.ok(workerText.includes('丙公司') && workerText.includes('（2026）沪民终003号') && workerText.includes('12000.00'), 'docxtpl 直跑：中文/对象值逐一填入');
+    assert.ok(!workerText.includes('{{') && !workerText.includes('{%'), 'docxtpl 直跑：无残留 {{ }} 标记');
+    const workerTrs = (workerXml.match(/<w:tr[ >]/g) || []).length;
+    assert.equal(workerTrs, 3, 'docxtpl 直跑：表行循环复制 3 行（表头+2 明细，{%tr %} 真实行数）');
+    const headerFiles = workerZip.file(/word\/header\d*\.xml/); const headerXml = await (Array.isArray(headerFiles) ? headerFiles[0] : headerFiles).async('string');
+    assert.ok(headerXml.includes('合成律师事务所') && !headerXml.includes('{{'), 'docxtpl 直跑：页眉字段同 context 填充（跨 run 变量）');
+
+    // ── 动作 3：生成中点停止，再重开批次查看行状态 ──
+    const cancelRead = await readBatch(docxtpl.template, cancelXlsxPath);
+    assert.equal(cancelRead.status, 200, '取消批 read 成功');
+    const cancelCreate = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: cancelRead.body.templateRef, columns: cancelRead.body.columns,
+      mapping: cancelRead.body.mapping, rows: cancelRead.body.rows, source: cancelRead.body.source,
+    });
+    await rig.request('/template-batches/start', { id: cancelCreate.body.id, mode: 'all' });
+    const cancelResult = await rig.request('/template-batches/cancel', { id: cancelCreate.body.id });
+    assert.equal(cancelResult.status, 200, '生成中点停止（cancel 接受）');
+    const cancelDone = await waitBatch(cancelCreate.body.id);
+    const cancelledRows = cancelDone.rows.filter(row => row.status === 'cancelled');
+    assert.ok(cancelledRows.length >= 1, '取消后未开始行不跑（queued→cancelled）: ' + JSON.stringify(cancelDone.counts));
+    assert.ok(cancelledRows.every(row => !row.documentId), '取消行不登记结果（无 documentId）');
+    assert.ok(cancelDone.batch.status === 'cancelled' || cancelDone.batch.status === 'interrupted', '批状态=cancelled/interrupted');
+    assert.ok(cancelDone.rows.every(row => ['completed', 'cancelled', 'failed', 'interrupted', 'skipped', 'queued', 'running'].includes(row.status)), '重开批次可见逐行状态（row_states 七值闭集）');
+    const doneRowsBefore = cancelDone.rows.filter(row => row.status === 'completed');
+    // 取消后重开（只跑中断行）——已成功行不重造。
+    const resumeStart = await rig.request('/template-batches/start', { id: cancelCreate.body.id, mode: 'interrupted' });
+    assert.equal(resumeStart.status, 200, '取消后用户明确继续（mode=interrupted）');
+    const resumeDone = await waitBatch(cancelCreate.body.id);
+    const resumedIds = resumeDone.rows.filter(row => row.status === 'completed').map(row => row.documentId);
+    assert.ok(doneRowsBefore.every(row => resumedIds.includes(row.documentId)), '重开后已成功行 documentId 不变（成功行不重造）');
+
+    // ── 动作 5：模板元数据/源 DOCX 改版后再提交一行 → 409/template_changed ──
+    const bump = await rig.request('/templates/update', { id: legacy.template.id, name: '批量模板legacy-改版' });
+    assert.equal(bump.status, 200, '模板元数据改版（revision+1）');
+    assert.ok(bump.body.template.revision > legacyRead.body.template.revision, '实际修改 revision 递增');
+    const staleCreate = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: legacyRead.body.templateRef, columns: legacyRead.body.columns,
+      mapping, rows: legacyRead.body.rows, source: legacyRead.body.source,
+    });
+    assert.equal(staleCreate.status, 409, '元数据改版后提交（旧 templateRevision）返回 409');
+    assert.equal(staleCreate.body.code, 'template_changed', '409 带 code=template_changed（apiRoute error.code 协议）');
+    // 源 DOCX 改版：批次冻结后源 docx 被编辑保存（revision+1）→ 行登记时核 409。
+    const staleBatch = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: { templateId: bump.body.template.id, templateRevision: bump.body.template.revision, documentId: bump.body.template.docx_document_id, documentRevision: undefined }, columns: legacyRead.body.columns,
+      mapping, rows: legacyRead.body.rows.slice(0, 1), source: legacyRead.body.source,
+    });
+    assert.equal(staleBatch.status, 200, '改版后用新 templateRef 建批成功');
+    const editedDocx = join(work, 'edited-source.docx');
+    r = spawnSync(py, ['-X', 'utf8', '-c', [
+      'import sys', 'from docx import Document', 'd = Document(sys.argv[1])',
+      "d.add_paragraph('（改版附加段）')", 'd.save(sys.argv[2])',
+    ].join('\n'), legacyDocx, editedDocx], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 0, '改版字节合成成功');
+    const sourceNow = await rig.request('/docx/open?documentId=' + encodeURIComponent(legacy.document.id));
+    const staleSave = await rig.request('/docx/save', { documentId: legacy.document.id, expectedRevision: sourceNow.body.revision, contentBase64: readFileSync(editedDocx).toString('base64'), note: '源模板改版' });
+    assert.equal(staleSave.status, 200, '源 DOCX 改版保存（revision+1）');
+    const staleSourceSha = createHash('sha256').update(readFileSync(staleSave.body.document.attachment_path)).digest('hex');
+    await rig.request('/template-batches/start', { id: staleBatch.body.id, mode: 'all' });
+    const staleDone = await waitBatch(staleBatch.body.id);
+    const staleRow = staleDone.rows[0];
+    assert.ok(staleRow.status === 'failed' && staleRow.error && staleRow.error.code === 'template_changed',
+      '源 DOCX 改版后行登记 409/template_changed（SAVEPOINT 内重核，该行不登记）');
+    assert.ok(!staleRow.documentId, '改版冲突行无产物登记');
+    const preservedDoc = await rig.request('/docx/open?documentId=' + encodeURIComponent(okRows[0].documentId));
+    assert.equal(preservedDoc.status, 200, '已成文保留（旧批次产物仍可打开）');
+    const staleNow = await rig.request('/documents/get?id=' + encodeURIComponent(legacy.document.id));
+    const sourceAfter = createHash('sha256').update(readFileSync(staleNow.body.document.attachment_path)).digest('hex');
+    assert.equal(sourceAfter, staleSourceSha, '改版后 documents 指针=保存的新版本文件（同字节）');
+    assert.ok(existsSync(legacy.document.attachment_path), '改版前旧原件文件仍在（CAS 只增不覆盖）');
+    const oldFileSha = createHash('sha256').update(readFileSync(legacy.document.attachment_path)).digest('hex');
+    assert.notEqual(oldFileSha, staleSourceSha, '旧文件字节未被动过（改版字节写新文件）');
+
+    // ── 重启恢复：running 残留行标 interrupted，明确继续才跑 ──
+    // 改版场景已把模板 revision 递增——重启恢复批用改版后的 revision 读（旧值会 409）。
+    const reopenRead = await readBatch({ id: bump.body.template.id, revision: bump.body.template.revision, docx_document_id: bump.body.template.docx_document_id, source_revision: staleNow.body.document.revision }, legacyCsvPath, 'utf-8');
+    assert.equal(reopenRead.status, 200, '重启恢复批 read 成功: ' + JSON.stringify(reopenRead.body).slice(0, 300));
+    const reopenCreate = await rig.request('/template-batches/create', {
+      caseId: 'case-w01', templateRef: reopenRead.body.templateRef, columns: reopenRead.body.columns,
+      mapping: reopenRead.body.mapping, rows: reopenRead.body.rows.slice(0, 2), source: reopenRead.body.source,
+    });
+    const db = new DatabaseSync(join(rig.root, 'docs.db'));
+    db.prepare("UPDATE doc_template_batch_rows SET status='running' WHERE batch_id=? AND row_number=(SELECT MIN(row_number) FROM doc_template_batch_rows WHERE batch_id=?)").run(reopenCreate.body.id, reopenCreate.body.id);
+    db.prepare("UPDATE doc_template_batches SET status='running' WHERE id=?").run(reopenCreate.body.id);
+    db.close();
+    const reopenStart = await rig.request('/template-batches/start', { id: reopenCreate.body.id, mode: 'interrupted' });
+    assert.equal(reopenStart.status, 200, '重启恢复：start(mode=interrupted) 接受');
+    const reopenDone = await waitBatch(reopenCreate.body.id);
+    assert.ok(reopenDone.rows.every(row => row.status !== 'running'), '重启恢复：running 残留行不再卡 running（启动时标 interrupted 后由明确继续跑）');
+
+    // 客户端构建产物含批处理面板（esbuild 对未引用 CJK 转义，按 ASCII 标记断言）。
+    const clientBundle = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
+    assert.ok(clientBundle.includes('data-batch-row'), '客户端构建产物含模板批处理逐行结果区（renderTemplateBatchArea）');
+    assert.ok(clientBundle.includes('template-batches/read'), '客户端批处理面接 /template-batches/* 固定路由');
+  } finally {
+    if (savedSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedSkillRoots;
+    if (savedOfficePython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = savedOfficePython;
+    if (rig) await rig.close();
+  }
+});

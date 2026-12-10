@@ -4,3 +4,10 @@ openpyxl>=3.1,<4
 lxml>=5,<7
 Pillow>=10,<13
 reportlab>=4.2,<5
+# P02-W01：docxtpl（纯 Jinja 模板引擎，template-fill --engine docxtpl）。源包=
+# 方案目录已备完整 commit 1f143fbe86c19ecb28c3205d5f4b1547c7e2d7ad
+# （补读源码/docxtpl完整原包/python-docx-template-1f143fbe86c19ecb28c3205d5f4b1547c7e2d7ad），
+# 以其构建 wheel 随原 office-runtime 分发；保留现有 python-docx==1.2.0 与 lxml，
+# 不加第二 Docxodus 或旧 xlsx。
+docxtpl==0.20.2
+Jinja2==3.1.6

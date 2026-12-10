@@ -407,6 +407,9 @@
     const [structuralItems, setStructuralItems] = useState([])
     const [compare, setCompare] = useState({ running: false, otherName: '', documentTitle: '', baseRevision: null, currentRevision: null, preview: null, notice: '', limitation: '' })
     const compareInput = useRef(), compareWorker = useRef(null)
+    // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
+    const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
+    const batchInput = useRef()
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -542,6 +545,57 @@
     // 参考 DOCX；按次创建可取消 worker，compareDocuments+getRevisions 出预览；版本
     // 或参考改变即作废（renderComparePanel 按 currentRevision 校验）。
     const cancelCompare = () => { try { compareWorker.current?.terminate() } catch { } compareWorker.current = null; if (alive.current) setCompare(state => ({ ...state, running: false, notice: '比较已取消，无结果保留' })) }
+    // P02-W01：模板批处理动作（上传数据表→列映射→开始生成→逐行状态/重试/停止）。
+    const batchTemplateRef = template => ({ templateId: template.id, templateRevision: template.revision, documentId: template.docx_document_id || '', documentRevision: template.source_revision })
+    const batchUpload = file => act(async () => {
+      const template = templates.find(row => row.id === batch.templateId)
+      if (!template) throw new Error('先选择一个 DOCX 模板')
+      const result = await api('template-batches/read', { templateRef: batchTemplateRef(template), filename: file.name,
+        contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())), encoding: batch.encoding })
+      if (alive.current) setBatch(state => ({ ...state, phase: 'mapping', read: result, mapping: result.mapping, preview: null,
+        notice: '已读取 ' + result.rows.length + ' 行（自动匹配完成，请核对列映射' + (result.remembered ? ' · 已复用上次映射' : '') + '）' }))
+    })
+    const batchSetMapping = (fieldKey, column) => setBatch(state => ({ ...state, mapping: { ...state.mapping, [fieldKey]: column || null } }))
+    const batchPreview = () => act(async () => {
+      const read = batch.read
+      if (!read || !read.rows.length) throw new Error('先导入数据表')
+      const first = read.rows[0]
+      const result = await api('template-batches/preview', { templateRef: read.template, columns: read.columns, mapping: batch.mapping, row: { row: first.row, values: first.values } })
+      if (alive.current) setBatch(state => ({ ...state, preview: result, notice: '首行预览完成（' + result.engine + '）· 缺项 ' + result.missing.length + ' 个' }))
+    })
+    const pollBatch = async id => {
+      const result = await api('template-batches/get?id=' + encodeURIComponent(id))
+      if (!alive.current) return
+      setBatch(state => ({ ...state, batchStatus: result.batch.status, rows: result.rows, phase: result.batch.status === 'running' ? 'running' : state.phase }))
+      if (result.batch.status === 'running') setTimeout(() => { if (alive.current) pollBatch(id) }, 800)
+    }
+    const batchStart = () => act(async () => {
+      const read = batch.read
+      if (!read) throw new Error('先导入数据表')
+      const created = await api('template-batches/create', { caseId: current?.case_id || '', templateRef: read.template,
+        columns: read.columns, mapping: batch.mapping, rows: read.rows, source: read.source })
+      const started = await api('template-batches/start', { id: created.id, mode: 'all' })
+      if (alive.current) setBatch(state => ({ ...state, phase: 'running', batchId: created.id, notice: '批次已开始 · ' + started.started + ' 行' }))
+      pollBatch(created.id)
+    })
+    const batchRetry = () => act(async () => {
+      if (!batch.batchId) throw new Error('还没有批次')
+      const started = await api('template-batches/start', { id: batch.batchId, mode: 'failed' })
+      if (alive.current) setBatch(state => ({ ...state, phase: 'running', notice: '只重试失败行 · ' + started.started + ' 行（已成功行不重造）' }))
+      pollBatch(batch.batchId)
+    })
+    const batchCancel = () => act(async () => {
+      if (!batch.batchId) throw new Error('还没有批次')
+      await api('template-batches/cancel', { id: batch.batchId })
+      if (alive.current) setBatch(state => ({ ...state, notice: '已请求停止：未开始行不再跑，在跑行不登记结果，成功行保留' }))
+      pollBatch(batch.batchId)
+    })
+    const batchDownload = row => act(async () => {
+      if (!row.documentId) throw new Error('该行没有产物')
+      const result = await fetchDocxOpen(row.documentId, row.revision)
+      const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = result.filename || ('批次行 ' + row.row + '.docx'); anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    })
     const runCompare = file => act(async () => {
       const entry = documentRef.current
       if (!entry) throw new Error('先打开文书')
@@ -863,7 +917,10 @@
         h('h2', null, '正式模板 ', h('span', null, templates.length)),
         !templates.length && h('p', { className: 'jd-muted' }, '还没有正式模板。'),
         templates.map(row => h('p', { className: 'jd-muted', key: row.id }, row.name + '（' + (row.kind || '未分类') + ' · 占位符 ' + row.placeholders.length + ' 个）')),
-        h('input', { type: 'file', accept: '.docx', ref: stageInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) stageUpload(file); event.target.value = '' } })),
+        h('input', { type: 'file', accept: '.docx', ref: stageInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) stageUpload(file); event.target.value = '' } }),
+        // P02-W01：模板批处理区块（导入数据→列映射→逐行结果）。
+        renderTemplateBatchArea({ busy, batch, templates, onTemplate: templateId => setBatch(state => ({ ...state, templateId })), onEncoding: encoding => setBatch(state => ({ ...state, encoding })),
+          onFile: file => batchUpload(file), onMapping: batchSetMapping, onPreview: () => act(batchPreview), onStart: batchStart, onRetry: batchRetry, onCancel: batchCancel, onDownload: batchDownload, batchInput })),
       // P01-W10：OCR 管线区（选件→启动→取消→产物下载）+ Docling JSON 导入动作。
       h('section', { className: 'jd-stage', 'aria-label': 'OCR 管线' },
         h('div', { className: 'jd-stage-head' }, h('h2', null, 'OCR 管线'),
@@ -1141,8 +1198,56 @@
         h('div', { className: 'jd-actions' }, actionButton('接受', () => onAccept?.(row)), actionButton('拒绝', () => onReject?.(row))))))
   }
 
+  // P02-W01：模板批处理区块——「导入数据→列映射→逐行结果」。上传 xlsx/csv →
+  // 字段/列映射预览（手工补映射）→ 首行预览 → 开始生成 → 逐行成功/失败/重试/
+  // 停止列表，产物按行号回执可下载。
+  function renderTemplateBatchArea({ busy, batch, templates, onTemplate, onEncoding, onFile, onMapping, onPreview, onStart, onRetry, onCancel, onDownload, batchInput }) {
+    const read = batch.read
+    const fields = (read && read.fields) || []
+    const columns = (read && read.columns) || []
+    const statusLabel = { queued: '排队', running: '生成中', completed: '成功', failed: '失败', cancelled: '已取消', interrupted: '已中断', skipped: '已跳过' }
+    return h('div', { className: 'jd-batch', 'aria-label': '模板批处理' },
+      h('h2', null, '模板批处理 ', h('span', null, batch.rows.length ? batch.rows.length + ' 行' : '导入数据→列映射→逐行结果')),
+      h('p', { className: 'jd-muted' }, '选一个 DOCX 模板，导入 Excel/CSV 数据，核对列映射后逐行生成独立成品；失败行可只重试，源模板原件不改。'),
+      h('div', { className: 'jd-actions' },
+        h('select', { value: batch.templateId, disabled: busy, onChange: event => onTemplate(event.target.value), 'aria-label': '选择模板' },
+          h('option', { value: '', key: '' }, '选择 DOCX 模板…'),
+          templates.filter(row => row.docx_document_id).map(row => h('option', { value: row.id, key: row.id }, row.name + '（' + (row.engine || 'legacy') + '）'))),
+        h('select', { value: batch.encoding, disabled: busy, onChange: event => onEncoding(event.target.value), 'aria-label': 'CSV 编码' },
+          ['utf-8', 'gb18030'].map(item => h('option', { value: item, key: item }, 'CSV 编码 ' + item))),
+        h('button', { type: 'button', disabled: busy || !batch.templateId, onClick: () => batchInput.current.click() }, '导入数据表'),
+        read && h('button', { type: 'button', disabled: busy, onClick: onPreview }, '首行预览'),
+        read && h('button', { type: 'button', disabled: busy, onClick: onStart }, '开始生成'),
+        batch.batchId && batch.batchStatus === 'running' && h('button', { type: 'button', disabled: busy, onClick: onCancel }, '停止'),
+        batch.batchId && h('button', { type: 'button', disabled: busy, onClick: onRetry }, '只重试失败行')),
+      h('input', { type: 'file', accept: '.csv,.xlsx,.xls', ref: batchInput, hidden: true, onChange: event => { const file = event.target.files[0]; event.target.value = ''; if (file) onFile(file) } }),
+      read && h('div', null,
+        h('p', { className: 'jd-muted' }, '数据表：' + read.source + ' · ' + read.rows.length + ' 行 × ' + read.columns.length + ' 列'
+          + ' · 引擎 ' + (read.template.engine || 'legacy') + ' · 源 r' + read.template.sourceRevision
+          + (read.dropped.blank ? ' · 空行 ' + read.dropped.blank : '') + (read.dropped.header ? ' · 重复表头 ' + read.dropped.header : '')),
+        h('details', null, h('summary', null, '列映射 ' + fields.length + ' 个字段（选列或留空）'),
+          fields.map(field => h('div', { className: 'jd-actions', key: field.key, style: { margin: '4px 0' } },
+            h('span', { style: { minWidth: 180 } }, field.label + (field.kind === 'optional' ? '（可选条款）' : '')),
+            h('select', { value: batch.mapping[field.key] || '', disabled: busy, onChange: event => onMapping(field.key, event.target.value), 'aria-label': field.label + ' 映射列' },
+              h('option', { value: '', key: '' }, '（不填，保留占位）'),
+              columns.map(column => h('option', { value: column, key: column }, column)))))),
+        batch.preview && h('p', { className: 'jd-muted' }, '首行预览：' + (batch.preview.missing.length
+          ? '缺项 ' + batch.preview.missing.join('、') + '（占位保留高亮）'
+          : '全部字段可填 · 引擎 ' + batch.preview.engine))),
+      batch.batchId && h('div', null,
+        h('p', { className: 'jd-muted' }, '批次 ' + batch.batchId.slice(0, 8) + ' · 状态 ' + (batch.batchStatus || '…')),
+        batch.rows.map(row => h('article', { className: 'jd-change', key: row.row, 'data-batch-row': row.row },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, '表格第 ' + row.row + ' 行'), h('span', null, (statusLabel[row.status] || row.status)
+            + (row.documentId ? ' · 产物 r' + row.revision : ''))),
+          row.status === 'failed' && h('p', { className: 'jd-error' }, (row.error && row.error.code ? row.error.code + '：' : '') + ((row.error && row.error.message) || '失败')
+            + (row.missing.length ? '（缺：' + row.missing.join('、') + '）' : '')),
+          !!(row.missing.length && row.status !== 'failed') && h('p', { className: 'jd-muted' }, '未填（占位保留）：' + row.missing.join('、')),
+          h('div', { className: 'jd-actions' },
+            !!row.documentId && h('button', { type: 'button', disabled: busy, onClick: () => onDownload(row) }, '下载成品'))))))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

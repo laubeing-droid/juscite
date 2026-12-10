@@ -1303,7 +1303,9 @@ export async function documentSkillExecute(args, exec) {
   } catch (error) {
     return errorOutcome(errorMessage(error))
   }
-  const python = await findPython(skillRoot)
+  // P02-W01（fixed_contract.cancel_fix）：findPython 带取消信号——批次取消真实
+  // 中断子进程探测。
+  const python = await findPython(skillRoot, exec?.signal)
   if (!python) {
     return {
       output: {
@@ -1322,12 +1324,15 @@ export async function documentSkillExecute(args, exec) {
   } catch (error) {
     return errorOutcome(errorMessage(error))
   }
+  // P02-W01（fixed_contract.cancel_fix）：runProcess 第 6 实参透传 exec?.signal——
+  // 取消真实 kill 子进程（模板批处理停止时在跑的 docxtpl/legacy worker 一起停）。
   const result = await runProcess(
     python.command,
     [...python.prefix, runner, kind, operation, ...prepared.workerArgs],
     skillRoot,
     WORKER_TIMEOUT_MS,
     python.env,
+    exec?.signal,
   ).finally(prepared.cleanup)
   if (result.error) {
     return { output: { status: 'error', stage: 'runtime', error: result.error, office_fallback_allowed: false }, isError: true }
@@ -1397,7 +1402,9 @@ export async function documentSkillExecute(args, exec) {
     kind,
     ...(fallbackAvailable ? { fallback_available: true } : { office_fallback_allowed: false }),
   }
-  return { output, isError: result.exitCode !== 0 || payload.status === 'error' }
+  // P02-W01（施工单 tools.js 改法）：结果分支判定——unsupported 输出或空输出
+  // （无 status）一律具名失败，不当成功。
+  return { output, isError: result.exitCode !== 0 || payload.status === 'error' || payload.status === 'unsupported' || !payload.status }
 }
 
 // ---------------------------------------------------------------------------

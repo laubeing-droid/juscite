@@ -17,7 +17,9 @@ from pathlib import Path, PureWindowsPath
 from typing import Iterable
 
 RUNTIME_VERSION = "v5"
-REQUIRED_IMPORTS = ("docx", "pptx", "openpyxl", "lxml", "PIL", "reportlab")
+# P02-W01：REQUIRED_IMPORTS 加 docxtpl/jinja2（template-fill --engine docxtpl 的
+# 构建产物内核真实导入面；沿现有 imports_ok/ensure_runtime 机制，不新写安装器）。
+REQUIRED_IMPORTS = ("docx", "pptx", "openpyxl", "lxml", "PIL", "reportlab", "docxtpl", "jinja2")
 MAX_ERROR_CHARS = 2400
 
 
