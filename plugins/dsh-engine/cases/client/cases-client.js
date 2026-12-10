@@ -29832,7 +29832,7 @@ function CaseReviewPanel({ caseId, evidence, notes, onChanged, busy }) {
     )
   );
 }
-function CaseApplication({ navigationTarget, onNavigateApplication } = {}) {
+function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId } = {}) {
   const [rows, setRows] = useState2([]), [procedures, setProcedures] = useState2({});
   const [query, setQuery] = useState2(""), [status, setStatus] = useState2("");
   const [courtFilter, setCourtFilter] = useState2(""), [roleFilter, setRoleFilter] = useState2("");
@@ -29972,6 +29972,39 @@ function CaseApplication({ navigationTarget, onNavigateApplication } = {}) {
   });
   const navigateCaseLink = (page, target) => {
     if (!onNavigateApplication?.(page, target)) setError("\u5173\u8054\u5E94\u7528\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
+  };
+  const [memoryBindBusy, setMemoryBindBusy] = useState2(false);
+  const [memoryBindNotice, setMemoryBindNotice] = useState2("");
+  const bindMemoryForSession = () => {
+    if (!selected?.case?.id) return;
+    if (!activeThreadId) {
+      setMemoryBindNotice("");
+      setError("\u5F53\u524D\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u4F1A\u8BDD\u7EBF\u7A0B\uFF0C\u65E0\u6CD5\u7ED1\u5B9A\u8BB0\u5FC6\u3002");
+      return;
+    }
+    setMemoryBindBusy(true);
+    setError("");
+    setNotice("");
+    setMemoryBindNotice("");
+    const runBind = async () => {
+      await api("/workbench/case?id=" + encodeURIComponent(selected.case.id));
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-memory/thread/bind", "POST", JSON.stringify({ threadId: activeThreadId, caseId: selected.case.id }));
+      let result;
+      try {
+        result = JSON.parse(response.body || "{}");
+      } catch {
+        result = {};
+      }
+      if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : result.error?.message || result.message || "\u8BB0\u5FC6\u7ED1\u5B9A\u672A\u5B8C\u6210");
+      return result;
+    };
+    runBind().then((result) => {
+      setMemoryBindBusy(false);
+      setMemoryBindNotice("\u5DF2\u7ED1\u5B9A\u5F53\u524D\u4F1A\u8BDD\u5230\u672C\u6848\uFF08\u7ED1\u5B9A\u7248\u672C " + (result.bindingRevision ?? "") + "\uFF09\uFF1B\u65B0\u7EBF\u7A0B\u5C06\u53EC\u56DE\u672C\u6848\u80CC\u666F\u3002");
+    }).catch((e) => {
+      setMemoryBindBusy(false);
+      setError(e.message);
+    });
   };
   const commitNodeState = (node, status2) => run(async () => {
     const result = await caseRequest("/workbench/node-state", { caseId: selected.case.id, nodeId: node.id, status: status2, expectedRevision: selected.case.revision });
@@ -30188,7 +30221,22 @@ function CaseApplication({ navigationTarget, onNavigateApplication } = {}) {
                 return;
               }
               setError("\u672C\u6848\u65E5\u7A0B\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
-            }, busy, { key: "case-schedule-entry", "data-case-action": "case-schedule", "aria-label": "\u540C\u6848\u52A8\u4F5C \u672C\u6848\u65E5\u7A0B" })
+            }, busy, { key: "case-schedule-entry", "data-case-action": "case-schedule", "aria-label": "\u540C\u6848\u52A8\u4F5C \u672C\u6848\u65E5\u7A0B" }),
+            /* P15-W02（C011）：把当前会话绑定到本案——绑定后新线程召回本案背景；
+               成功后给「打开记忆库」（进 memory-library 插件页）。 */
+            h2(
+              "span",
+              { key: "bind-memory-group", style: { display: "inline-flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+              button("\u7528\u4E8E\u672C\u4F1A\u8BDD", bindMemoryForSession, busy || memoryBindBusy, { key: "bind-memory", "data-case-action": "bind-memory", "aria-label": "\u540C\u6848\u52A8\u4F5C \u7528\u4E8E\u672C\u4F1A\u8BDD" }),
+              memoryBindNotice && h2(
+                "span",
+                { key: "bind-memory-notice", role: "status", "data-memory-bind-notice": true, style: { color: color.muted, fontSize: 12 } },
+                memoryBindNotice + " ",
+                onNavigateApplication && button("\u6253\u5F00\u8BB0\u5FC6\u5E93", () => {
+                  if (!onNavigateApplication?.("memory-library")) setError("\u8BB0\u5FC6\u5E93\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
+                }, false, { key: "open-memory-library", "data-open-memory-library": true })
+              )
+            )
           )
         ),
         (["closed", "archived"].includes(selected.case.case_status) || selected.closure?.fee || selected.case.closureFee?.id) && h2("section", { "aria-label": "\u6848\u4EF6\u7ED3\u6848\u4EE3\u7406\u8D39", style: { padding: 14, border: "1px solid var(--ds-border)", borderRadius: 6, margin: "14px 0" } }, h2("h3", { style: { marginTop: 0 } }, "\u7ED3\u6848\u4EE3\u7406\u8D39"), h2("p", null, "\u4E3B\u6863\u7EA6\u5B9A\uFF1A" + (selected.case.agency_fee_cents === "" ? "\u5C1A\u672A\u786E\u8BA4" : money(selected.case.agency_fee_cents) + "\u5143") + " \xB7 \u7ED3\u6848\u65E5\u671F\uFF1A" + (selected.case.closed_on || "\u5C1A\u672A\u767B\u8BB0")), selected.closure?.partial?.fee && h2("p", { role: "note", style: { color: color.danger } }, selected.closure.partial.fee), selected.closure?.fee ? h2("div", null, h2("p", { "aria-label": "\u5B9E\u9645\u6848\u4EF6\u4EE3\u7406\u8D39" }, `${money(selected.closure.fee.amount_cents)}\u5143 \xB7 ${selected.closure.fee.status === "received" ? "\u5DF2\u6536\uFF0C\u5B9E\u9645\u5230\u8D26\u65E5 " + selected.closure.fee.received_on : "\u5F85\u6536"}`), button("\u6253\u5F00\u6848\u4EF6\u8D39\u7528\u53F0\u8D26", () => {
@@ -32427,7 +32475,7 @@ function DataRequestPanel({ projectId, caseId }) {
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {
-  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h2(CaseApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
+  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h2(CaseApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, activeThreadId: ownerProps?.activeThreadId })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-notes", id: "case-notes", scope: "application", category: "cases", order: 45, label: "\u7B14\u8BB0" }, (ownerProps) => h2(NotesRoot2, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === "string" ? ownerProps.navigationTarget.notebookId : void 0 })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-leads", id: "case-leads", scope: "application", category: "cases", order: 5, label: "\u6848\u6E90\u7A7A\u95F4" }, (ownerProps) => h2(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-consultations", id: "case-consultations", scope: "application", category: "cases", order: 20, label: "\u6CD5\u5F8B\u54A8\u8BE2" }, (ownerProps) => h2(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));

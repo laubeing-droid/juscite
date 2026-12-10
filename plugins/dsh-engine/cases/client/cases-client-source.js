@@ -234,7 +234,9 @@
         preview && material && material.sha256 && h('p', { style: { color: color.muted, fontSize: 12 } }, `当前材料完整性 ${material.sha256.slice(0, 8)}；阅卷笔记按记录时版本对照，换版会具名提示。`)))
   }
 
-  function CaseApplication({ navigationTarget,onNavigateApplication } = {}) {
+  /* P15-W02：activeThreadId 由 sidebar.pages 槽 ownerProps 提供（Workbench.tsx 同款通道），
+     案件页「用于本会话」绑定记忆用。 */
+  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
     const [courtFilter,setCourtFilter]=useState(''),[roleFilter,setRoleFilter]=useState('')
@@ -306,6 +308,23 @@
       await refresh(); await open(result.case.id); setNotice('案件已保存')
     })
     const navigateCaseLink=(page,target)=>{if(!onNavigateApplication?.(page,target))setError('关联应用入口暂不可用，请刷新应用入口。')}
+    /* P15-W02「用于本会话」：先经现 GET /workbench/case 核实案件存在，再 POST
+       /api/juscite-memory/thread/bind 绑定当前线程；失败具名提示不静默、不写绑定。 */
+    const [memoryBindBusy,setMemoryBindBusy]=useState(false)
+    const [memoryBindNotice,setMemoryBindNotice]=useState('')
+    const bindMemoryForSession=()=>{
+      if(!selected?.case?.id)return
+      if(!activeThreadId){setMemoryBindNotice('');setError('当前没有进行中的会话线程，无法绑定记忆。');return}
+      setMemoryBindBusy(true);setError('');setNotice('');setMemoryBindNotice('')
+      const runBind=async()=>{
+        await api('/workbench/case?id=' + encodeURIComponent(selected.case.id))
+        const response=await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-memory/thread/bind','POST',JSON.stringify({threadId:activeThreadId,caseId:selected.case.id}))
+        let result;try{result=JSON.parse(response.body||'{}')}catch{result={}}
+        if(!response.ok)throw new Error(typeof result.error==='string'?result.error:(result.error?.message||result.message||'记忆绑定未完成'))
+        return result
+      }
+      runBind().then((result)=>{setMemoryBindBusy(false);setMemoryBindNotice('已绑定当前会话到本案（绑定版本 '+(result.bindingRevision??'')+'）；新线程将召回本案背景。')}).catch((e)=>{setMemoryBindBusy(false);setError(e.message)})
+    }
     const commitNodeState=(node,status)=>run(async()=>{const result=await caseRequest('/workbench/node-state',{caseId:selected.case.id,nodeId:node.id,status,expectedRevision:selected.case.revision});await open(selected.case.id);setNotice(result.partial?.task||(result.taskSync?.reason==='manual_state_preserved'?'节点状态已保存；关联待办保持用户手动状态。':'节点状态已保存，法律期限状态独立保留。'))})
     const moveNode=(node,move)=>run(async()=>{await caseRequest('/workbench/node',{caseId:selected.case.id,nodeId:node.id,expectedRevision:selected.case.revision,move});await open(selected.case.id);setNotice('节点顺序已保存。')})
     const field = (label, key, type = 'text', required = false) => h('label', { style: { display: 'grid', gap: 5 } },
@@ -390,7 +409,13 @@
               if (onNavigateApplication?.('hearing-calendar', { caseId: selected.case.id })) { setNotice('已打开本案庭期日历（案卷目标 ' + selected.case.id + '）。'); return }
               if (onNavigateApplication?.('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' })) { setNotice('已打开本案办案日程（案卷目标 ' + selected.case.id + '）。'); return }
               setError('本案日程入口暂不可用，请刷新应用入口。')
-            }, busy, { key: 'case-schedule-entry', 'data-case-action': 'case-schedule', 'aria-label': '同案动作 本案日程' }))),
+            }, busy, { key: 'case-schedule-entry', 'data-case-action': 'case-schedule', 'aria-label': '同案动作 本案日程' }),
+            /* P15-W02（C011）：把当前会话绑定到本案——绑定后新线程召回本案背景；
+               成功后给「打开记忆库」（进 memory-library 插件页）。 */
+            h('span', { key: 'bind-memory-group', style: { display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+              button('用于本会话', bindMemoryForSession, busy || memoryBindBusy, { key: 'bind-memory', 'data-case-action': 'bind-memory', 'aria-label': '同案动作 用于本会话' }),
+              memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
+                onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
           h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['notes','办案笔记']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
@@ -984,7 +1009,7 @@
         letters['exemption-analysis']&&h('div',{style:{border:'1px solid var(--ds-danger)',padding:12,marginTop:10}},h('strong',null,'内部豁免分析（不外发）'),h('pre',{style:{whiteSpace:'pre-wrap',font:'inherit'}},letters['exemption-analysis'].text))):null)
   }
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication,activeThreadId:ownerProps?.activeThreadId })))
     // P07-W01 笔记空间页（doc-worker 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-notes', id: 'case-notes', scope: 'application', category: 'cases', order: 45, label: '笔记' }, (ownerProps) => h(NotesRoot, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === 'string' ? ownerProps.navigationTarget.notebookId : undefined })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-leads', id: 'case-leads', scope: 'application', category: 'cases', order: 5, label: '案源空间' }, (ownerProps) => h(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))

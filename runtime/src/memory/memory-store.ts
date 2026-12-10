@@ -72,9 +72,24 @@ export class FileMemoryStore {
    * config.enabled/maxInjectedRecords from it. */
   readonly options: FileMemoryStoreOptions;
   private lastInjectedIds: string[] = [];
+  /**
+   * P15-W02: single-writer chain serializing each read-validate-write mutation.
+   * Without it two concurrent CAS updates both read the pre-write revision and
+   * both pass the comparison (the fs awaits yield the event loop between the
+   * read and the write), so the guard would be decorative.
+   */
+  private writeChain: Promise<unknown> = Promise.resolve();
 
   constructor(options: FileMemoryStoreOptions) {
     this.options = options;
+  }
+
+  /** P15-W02: run `task` as the only in-flight mutation (one writer at a time;
+   * a failing task must not stall the chain). */
+  private enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.writeChain.then(task, task);
+    this.writeChain = run.then(() => undefined, () => undefined);
+    return run;
   }
 
   async create(input: MemoryCreateInput): Promise<MemoryRecord> {
@@ -105,6 +120,8 @@ export class FileMemoryStore {
         confidence: Math.max(duplicate.confidence, normalized.confidence),
         disabledAt: undefined,
         deletedAt: undefined,
+        // P15-W02: 去重复活也是一次成功修改 → revision 恰 +1（单调不回拨）。
+        revision: revisionOf(duplicate) + 1,
         updatedAt: now,
       });
       await this.write(revived);
@@ -113,6 +130,8 @@ export class FileMemoryStore {
     const parsed = parseMemoryRecordOrThrow({
       id: this.options.idGenerator?.() ?? `mem_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`,
       ...normalized,
+      // P15-W02: 新建记录版本起点 0（旧件无字段读取时同样按 0）。
+      revision: 0,
       createdAt: now,
       updatedAt: now,
     });
@@ -121,63 +140,70 @@ export class FileMemoryStore {
   }
 
   async update(id: string, patch: MemoryUpdateRequest): Promise<MemoryRecord> {
-    const current = await this.mustGet(id);
-    const parsedPatch = validateUpdateOrThrow(patch);
-    // P15-W02: CAS guard inside the existing read-validate-write chain —
-    // request without expectedRevision skips the comparison (back-compat);
-    // unequal revision throws memory_revision_conflict before any write.
-    assertExpectedRevision(current, parsedPatch.expectedRevision);
-    if (parsedPatch.content !== undefined) {
-      assertMemoryContentHasNoSecrets(parsedPatch.content);
-    }
-    const now = this.now();
-    const scope = parsedPatch.scope ?? current.scope;
-    const workspace = parsedPatch.workspace ?? current.workspace;
-    const project = parsedPatch.project ?? current.project ?? workspace;
-    assertScopeContext(scope, workspace, project);
-    const next = parseMemoryRecordOrThrow({
-      ...current,
-      ...(parsedPatch.content !== undefined ? { content: parsedPatch.content.trim() } : {}),
-      ...(parsedPatch.scope !== undefined ? { scope: parsedPatch.scope } : {}),
-      ...(parsedPatch.category !== undefined ? { category: parsedPatch.category } : {}),
-      ...(parsedPatch.recallPolicy !== undefined ? { recallPolicy: parsedPatch.recallPolicy } : {}),
-      ...(workspace !== undefined ? { workspace } : {}),
-      ...(project !== undefined ? { project } : {}),
-      ...(parsedPatch.tags !== undefined ? { tags: normalizedTags(parsedPatch.tags) } : {}),
-      ...(parsedPatch.confidence !== undefined ? { confidence: parsedPatch.confidence } : {}),
-      ...(parsedPatch.disabled === true ? { disabledAt: current.disabledAt ?? now } : {}),
-      ...(parsedPatch.disabled === false ? { disabledAt: undefined } : {}),
-      ...(parsedPatch.restore === true ? { deletedAt: undefined } : {}),
-      // 成功修改版本单调 +1（软删/恢复同样；失败路径不写任何字段）。
-      revision: revisionOf(current) + 1,
-      updatedAt: now,
+    // P15-W02: CAS read-validate-write chain runs inside the single-writer
+    // mutation queue — the comparison always sees the post-write revision.
+    return this.enqueueMutation(async () => {
+      const current = await this.mustGet(id);
+      const parsedPatch = validateUpdateOrThrow(patch);
+      // request without expectedRevision skips the comparison (back-compat);
+      // unequal revision throws memory_revision_conflict before any write.
+      assertExpectedRevision(current, parsedPatch.expectedRevision);
+      if (parsedPatch.content !== undefined) {
+        assertMemoryContentHasNoSecrets(parsedPatch.content);
+      }
+      const now = this.now();
+      const scope = parsedPatch.scope ?? current.scope;
+      const workspace = parsedPatch.workspace ?? current.workspace;
+      const project = parsedPatch.project ?? current.project ?? workspace;
+      assertScopeContext(scope, workspace, project);
+      const next = parseMemoryRecordOrThrow({
+        ...current,
+        ...(parsedPatch.content !== undefined ? { content: parsedPatch.content.trim() } : {}),
+        ...(parsedPatch.scope !== undefined ? { scope: parsedPatch.scope } : {}),
+        ...(parsedPatch.category !== undefined ? { category: parsedPatch.category } : {}),
+        ...(parsedPatch.recallPolicy !== undefined ? { recallPolicy: parsedPatch.recallPolicy } : {}),
+        ...(workspace !== undefined ? { workspace } : {}),
+        ...(project !== undefined ? { project } : {}),
+        ...(parsedPatch.tags !== undefined ? { tags: normalizedTags(parsedPatch.tags) } : {}),
+        ...(parsedPatch.confidence !== undefined ? { confidence: parsedPatch.confidence } : {}),
+        ...(parsedPatch.disabled === true ? { disabledAt: current.disabledAt ?? now } : {}),
+        ...(parsedPatch.disabled === false ? { disabledAt: undefined } : {}),
+        ...(parsedPatch.restore === true ? { deletedAt: undefined } : {}),
+        // 成功修改版本单调 +1（软删/恢复同样；失败路径不写任何字段）。
+        revision: revisionOf(current) + 1,
+        updatedAt: now,
+      });
+      await this.write(next);
+      return next;
     });
-    await this.write(next);
-    return next;
   }
 
   async delete(id: string, options: { expectedRevision?: number } = {}): Promise<MemoryRecord> {
-    const current = await this.mustGet(id);
-    assertExpectedRevision(current, options.expectedRevision);
-    const now = this.now();
-    const next = parseMemoryRecordOrThrow({
-      ...current,
-      deletedAt: current.deletedAt ?? now,
-      revision: revisionOf(current) + 1,
-      updatedAt: now,
+    return this.enqueueMutation(async () => {
+      const current = await this.mustGet(id);
+      assertExpectedRevision(current, options.expectedRevision);
+      const now = this.now();
+      const next = parseMemoryRecordOrThrow({
+        ...current,
+        deletedAt: current.deletedAt ?? now,
+        revision: revisionOf(current) + 1,
+        updatedAt: now,
+      });
+      await this.write(next);
+      return next;
     });
-    await this.write(next);
-    return next;
   }
 
   async purge(id: string, options: { expectedRevision?: number } = {}): Promise<{ id: string; purged: boolean }> {
-    const current = await this.mustGet(id);
-    assertExpectedRevision(current, options.expectedRevision);
-    if (!current.deletedAt) {
-      throw new Error(`memory must be deleted before it can be permanently removed: ${id}`);
-    }
-    await rm(this.recordPath(current.id), { force: true });
-    return { id: current.id, purged: true };
+    return this.enqueueMutation(async () => {
+      const current = await this.mustGet(id);
+      assertExpectedRevision(current, options.expectedRevision);
+      if (!current.deletedAt) {
+        throw new Error(`memory must be deleted before it can be permanently removed: ${id}`);
+      }
+      await rm(this.recordPath(current.id), { force: true });
+      return { id: current.id, purged: true };
+    });
   }
 
   async list(filter: Omit<MemoryListFilter, 'limit' | 'offset'> = {}): Promise<MemoryRecord[]> {
